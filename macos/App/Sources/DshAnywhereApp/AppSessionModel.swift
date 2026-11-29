@@ -425,9 +425,10 @@ final class AppSessionModel {
             // 服务端 state 前进：收敛已完成的乐观补丁（补拉失败残留由此清理）。
             manage.settlePatches()
         }
-        if next.screen == .connected, next.team != previousTeam || next.stateRaw != previousStateRaw {
-            // Agent 会话不走 feed message：任何 state 视图变化都重读当前会话（macos-agents；
-            // 模型内有防抖+单飞+补跑，revision/liveKey 不动的 live 合并也能触发）。
+        if next.screen == .connected {
+            // Agent 会话不走 feed message：每次快照应用都让模型自查是否重读当前会话
+            //（macos-agents；模型内有防抖+单飞+补跑，幂等低成本——revision/liveKey 不动的
+            // live 合并、state 视图等价更新都不会产生多余请求）。
             agentChat.snapshotDidChange()
         }
 
