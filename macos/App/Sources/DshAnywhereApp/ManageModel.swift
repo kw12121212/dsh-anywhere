@@ -77,6 +77,8 @@ final class ManageModel {
 
     var inspectorTab: InspectorTab = .side
     var sheet: Sheet?
+    /// 待呈现的确认框（删除/释放/引擎切换；统一在窗口根呈现——挂在 Menu 内的 sheet 不会呈现）。
+    var confirm: ManageConfirm?
     /// 写失败的服务端原因（由打开中的面板/表单显示，可收起）。
     var notice: String?
 

@@ -449,7 +449,6 @@ struct BotSettingsSheet: View {
     }
 
     @State private var picker: PickerKind?
-    @State private var confirm: ManageConfirm?
     @State private var efforts: BotManage.Efforts?
 
     var body: some View {
@@ -476,23 +475,6 @@ struct BotSettingsSheet: View {
         }
         .sheet(item: $picker) { kind in
             pickerSheet(kind)
-        }
-        .sheet(item: $confirm) { c in
-            VStack(spacing: 12) {
-                Text(c.title).font(.headline)
-                Text(c.text).font(.callout).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button(I18n.tr("取消", "Cancel"), role: .cancel) { confirm = nil }
-                        .keyboardShortcut(.cancelAction)
-                    Button(c.confirmLabel) {
-                        confirm = nil
-                        c.action()
-                    }
-                    .keyboardShortcut(.defaultAction)
-                }
-            }
-            .padding(20)
-            .frame(minWidth: 320)
         }
     }
 
@@ -631,7 +613,7 @@ struct BotSettingsSheet: View {
                                 label: I18n.tr("删除", "Delete"), value: "›", hint: I18n.tr("删除后不能恢复。", "This cannot be undone."),
                                 enabled: !manage.busy("\(botId):delete")
                             ) {
-                                confirm = ManageConfirm(
+                                manage.confirm = ManageConfirm(
                                     title: I18n.tr("请确认", "Please confirm"),
                                     text: I18n.tr("删除 \(p.name)？聊天与记忆会一并移除，不能恢复。", "Delete \(p.name)? Its chats and memory go too; this cannot be undone."),
                                     confirmLabel: I18n.tr("删除", "Delete")
@@ -753,7 +735,7 @@ struct BotSettingsSheet: View {
                              effect: .fields(kind: "bots", id: botId, fields: jfields(("model", .string(id)))))
             }
             if BotManage.needsEngineConfirm(current: p.currentModel, next: id) {
-                confirm = ManageConfirm(
+                manage.confirm = ManageConfirm(
                     title: I18n.tr("切换运行方式？", "Change what it runs on?"),
                     text: I18n.tr("本地 Agent 与模型之间切换会为它的每个聊天开始新的分段。", "Switching between a local agent and a model starts a new part in each of its chats."),
                     confirmLabel: I18n.tr("确认", "Confirm")
@@ -900,7 +882,7 @@ struct RoomSettingsPanelView: View {
                             hint: I18n.tr("成员仍留在团队里；群的记录会归档。", "Its members stay on the team; its history is archived."),
                             enabled: !manage.busy("\(roomId):delete")
                         ) {
-                            confirm = ManageConfirm(
+                            manage.confirm = ManageConfirm(
                                 title: I18n.tr("请确认", "Please confirm"),
                                 text: I18n.tr("删除群聊「\(room.name)」？成员仍留在团队里，群的记录会归档。", "Delete \"\(room.name)\"? Its members stay on the team; its history is archived."),
                                 confirmLabel: I18n.tr("删除", "Delete")
@@ -950,9 +932,6 @@ struct RoomSettingsPanelView: View {
                     )
                 }
             }
-            .sheet(item: $confirm) { c in
-                ManageConfirmSheet(confirm: c)
-            }
         } else {
             VStack(spacing: 10) {
                 Text(I18n.tr("找不到这个群聊，它可能已被删除", "This group chat was not found. It may have been deleted"))
@@ -970,7 +949,6 @@ struct RoomSettingsPanelView: View {
     @State private var showingMembers = false
     @State private var showingAdmin = false
     @State private var showingPermission = false
-    @State private var confirm: ManageConfirm?
 }
 
 /// 面板内分节内容盒。
@@ -1350,8 +1328,6 @@ struct PrivateArchivesSheet: View {
     @Bindable var model: AppSessionModel
     @Environment(\.dismiss) private var dismiss
 
-    @State private var confirm: ManageConfirm?
-
     private var manage: ManageModel { model.manage }
     private var archives: [BotManage.PrivateArchive] { BotManage.privateArchives(model.snapshot.stateRaw) }
 
@@ -1389,7 +1365,7 @@ struct PrivateArchivesSheet: View {
                             }
                             Spacer()
                             Button(I18n.tr("释放", "Release"), role: .destructive) {
-                                confirm = ManageConfirm(
+                                manage.confirm = ManageConfirm(
                                     title: I18n.tr("请确认", "Please confirm"),
                                     text: I18n.tr("释放 \(archive.name) 保留的文件夹、记忆和聊天？其他 Bot 将可以访问。", "Release what \(archive.name) kept closed? Other Bots will be able to read it."),
                                     confirmLabel: I18n.tr("释放", "Release")
@@ -1409,9 +1385,6 @@ struct PrivateArchivesSheet: View {
             }
         }
         .frame(minWidth: 420, minHeight: 300)
-        .sheet(item: $confirm) { c in
-            ManageConfirmSheet(confirm: c)
-        }
     }
 }
 
@@ -1422,8 +1395,6 @@ struct PrivateArchivesSheet: View {
 struct ModelQuickMenu: View {
     @Bindable var model: AppSessionModel
     let botId: String
-
-    @State private var confirm: ManageConfirm?
 
     private var manage: ManageModel { model.manage }
     private var state: JsonObject? { model.snapshot.stateRaw }
@@ -1474,9 +1445,6 @@ struct ModelQuickMenu: View {
                 await manage.fetchEfforts(ref)
             }
         }
-        .sheet(item: $confirm) { c in
-            ManageConfirmSheet(confirm: c)
-        }
     }
 
     private func pick(_ ref: String) {
@@ -1486,7 +1454,7 @@ struct ModelQuickMenu: View {
                          effect: .fields(kind: "bots", id: botId, fields: jfields(("model", .string(ref)))))
         }
         if BotManage.needsEngineConfirm(current: p.currentModel, next: ref) {
-            confirm = ManageConfirm(
+            manage.confirm = ManageConfirm(
                 title: I18n.tr("切换运行方式？", "Change what it runs on?"),
                 text: I18n.tr("本地 Agent 与模型之间切换会为它的每个聊天开始新的分段。", "Switching between a local agent and a model starts a new part in each of its chats."),
                 confirmLabel: I18n.tr("确认", "Confirm")

@@ -192,6 +192,13 @@ struct ContentView: View {
         )) { presented in
             manageSheet(presented)
         }
+        .sheet(item: Binding(
+            get: { model.manage.confirm },
+            set: { model.manage.confirm = $0 }
+        )) { c in
+            // 确认框统一在窗口根呈现（挂在 Menu 内的 sheet 不会呈现）
+            ManageConfirmSheet(confirm: c)
+        }
     }
 
     /// 管理 sheet（macos-bot-group-manage）：新建 Bot/群、Bot 设置、已删除私有 Bot。
