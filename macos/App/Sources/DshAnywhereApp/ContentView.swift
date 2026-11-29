@@ -247,10 +247,12 @@ struct ContentView: View {
         return team.sections.flatMap(\.entries).first { $0.id == id }
     }
 
-    /// 聊天内容区（macos-bot-chat 已填私聊；群聊由 macos-group-chat 承接）。
+    /// 聊天内容区（macos-bot-chat 已填私聊；群聊由 macos-group-chat 承接；DSH Agent 由 macos-agents 承接）。
     @ViewBuilder
     private var chatContentPlaceholder: some View {
-        if let entry = selectedEntry, entry.kind == .bot, model.chat.botId == entry.id {
+        if let agentId = model.selectedAgent {
+            AgentChatView(model: model, agentId: agentId)
+        } else if let entry = selectedEntry, entry.kind == .bot, model.chat.botId == entry.id {
             ChatView(model: model, chrome: chrome, entry: entry)
                 .sheet(item: Binding(
                     get: { statsSheetPresented },

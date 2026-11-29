@@ -7,24 +7,24 @@ sections:
   Implementation:
     dshcore-dsh-agents:
       text: DshCore 移植 DshAgents（agents 数组/对象映射双形态解码、currentSession、live work.agents running、canAdd 门控、titleProblem 80 字、Requests：add-agent/agent-chat(cursor 原样透传)/agent-session/agent-archive/agent-rename/remove-agent/stop-agent）与 send 载荷复用，同语义同夹具可测
-      status: pending
+      status: complete
     dshcore-local-agents:
       text: DshCore 移植 LocalAgents（View/Model 解码、shortVersion、signInText/canSignIn、commandLine、splitArgs、formProblem 本地预校验、Requests list/refresh/models/add/update/remove、SLOW_ENDPOINTS）
-      status: pending
+      status: complete
     app-agent-chat:
-      text: macos/App AgentChatModel/AgentChatView：agent-chat 首页+更早分页（cursor 透传）、条目 ChatRender 只读渲染、Outbox 发送箱（chatKey agent:<id>、send 当前会话）、running 停止（stop-agent）、快照 stateRevision/liveKey 变化重读当前会话、会话菜单（新会话/重命名 sheet 1-80 校验/归档行内确认切上一会话/移除行内确认回团队）；侧栏底部 DSH Agent 区块（门控+添加 add-agent）与内容区路由（选中 agent 不参与已读）
-      status: pending
+      text: macos/App AgentChatModel/AgentChatView：agent-chat 首页+更早分页（cursor 透传、应答 sessionId 校验防串会话、「加载更早」入口）、条目 ChatRender 只读渲染、Outbox 发送箱（chatKey 含 host 前缀、send 当前会话）、running 停止（stop-agent 失败显示原因）、快照变化重读当前会话（单飞+补跑；Agent 被别处移除回团队）、会话菜单（新会话/重命名行内面板 1-80 校验/归档行内确认切上一会话/移除行内确认成功后回团队）；侧栏底部 DSH Agent 区块（门控+添加 add-agent 失败显示原因）与内容区路由（选中 agent 不参与已读、互斥高亮）
+      status: complete
     app-local-agents-page:
       text: macos/App Settings 加 TabView（连接/本地 Agent）；LocalAgentsModel（local-agents 读取、local-agent-refresh、模型按 route 缓存展开 local-agent-models、自定义 add/update/remove 编排，慢端点独立 Task 与进行中提示）+ 本地 Agent 页 UI（检测列表含登录命令复制、自定义列表+表单校验、删除行内确认、服务端原因显示）
-      status: pending
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：新增 DshAgentsTest/LocalAgentsTest（真实夹具解码、请求体字面值、校验与文案）全绿；既有 209 测试不回退
-      status: pending
+      status: complete
       command: swift test --package-path macos/Core
     macos-app-local-build:
       text: 推送前本机 swift build --package-path macos/App 确认 SwiftUI 可编译（完整输出核对，不用 grep 过滤）
-      status: pending
+      status: complete
       command: swift build --package-path macos/App
     full-regression:
       text: 完整项目回归

@@ -30,6 +30,15 @@ final class AppSessionModel {
     /// Bot/群管理编排（macos-bot-group-manage）：乐观写、efforts 缓存、检查器面板与 sheet。
     let manage: ManageModel
 
+    /// DSH Agent 聊天编排（macos-agents）。
+    let agentChat: AgentChatModel
+
+    /// 本地 Agent 设置页编排（macos-agents）。
+    let localAgents: LocalAgentsModel
+
+    /// 当前选中的 DSH Agent（nil 为未选；macos-agents）。
+    var selectedAgent: String?
+
     /// 聊天条动作盒（私聊与群共用；init 末尾组装，经闭包持有本模型动作）。
     private(set) var barActions: ChatBarActions!
 
@@ -51,6 +60,8 @@ final class AppSessionModel {
         let cookieStore = SessionCookieStore(directory: dataDir)
         let probeTransport = UrlSessionHttpTransport(requestTimeout: 10, resourceTimeout: 10)
         let apiTransport = UrlSessionHttpTransport(requestTimeout: 30, resourceTimeout: 60)
+        // 慢端点（local-agents 族会扫描电脑/启动 CLI）长超时（对齐 Android slowExecutor 300 秒）
+        let slowTransport = UrlSessionHttpTransport(requestTimeout: 300, resourceTimeout: 300)
         let sseStream = UrlSessionSseStream()
 
         // 本机偏好（应用内提醒开关，默认开）：横幅门控经线程安全闭包注入控制器。
@@ -64,6 +75,8 @@ final class AppSessionModel {
         self.roomChat = RoomChatModel()
         self.sideChat = SideChatModel()
         self.manage = ManageModel()
+        self.agentChat = AgentChatModel()
+        self.localAgents = LocalAgentsModel()
 
         let pendingSelf = PendingChatRouter()
         self.controller = MacosSessionController(
@@ -71,6 +84,7 @@ final class AppSessionModel {
             cookieStore: cookieStore,
             probeTransport: probeTransport,
             apiTransport: apiTransport,
+            slowTransport: slowTransport,
             sseStream: sseStream,
             electronConfigDirectories: electronDirs,
             noticesEnabled: { noticePrefs.value },
@@ -146,6 +160,8 @@ final class AppSessionModel {
         roomChat.bind(self)
         sideChat.bind(self)
         manage.bind(self)
+        agentChat.bind(self)
+        localAgents.bind(self)
         pendingSelf.attach(chat, roomChat: roomChat, sideChat: sideChat)
         barActions = ChatBarActions(
             notify: { [weak self] text in
@@ -217,6 +233,41 @@ final class AppSessionModel {
 
     /// 选中某聊天（侧栏点击或横幅点按）：标记已读、联动提醒抑制并立即打开聊天视图
     ///（Bot 条目；群聊由后续变更承接——保持占位）。
+    /// 选中 DSH Agent（侧栏区块；nil 清除并回团队视图）。选中时清除聊天行选中（避免双高亮）。
+    func selectAgent(_ id: String?) {
+        selectedAgent = id
+        sidebar.selection = nil
+        if id == nil {
+            agentChat.close()
+        } else {
+            Task { [weak self] in
+                await self?.controller.setCurrentTarget(nil)
+            }
+        }
+    }
+
+    /// 添加团队的 DSH Agent（agents 能力门控；至多一个；失败显示服务端原因）。
+    func addDshAgent() {
+        Task { [weak self] in
+            guard let self else { return }
+            let result = await self.chatAction(endpoint: "add-agent", payloadJson: DshAgents.Requests.add())
+            guard case .ok(let value) = result, let id = value.objectValue?.string("id") else {
+                switch result {
+                case .botError(let code, let message):
+                    self.manage.notice = BotManage.errorText(code: code, message: message)
+                case .failure:
+                    self.manage.notice = BotManage.errorText(code: nil, message: nil)
+                case .ok:
+                    self.manage.notice = I18n.tr("添加 DSH Agent 失败", "Could not add a DSH Agent")
+                }
+                return
+            }
+            await self.refreshState()
+            self.selectedAgent = id
+            self.agentChat.open(agentId: id)
+        }
+    }
+
     /// 清除选中（删除 Bot/群后回到团队视图）。
     func clearChatSelection() {
         sidebar.selection = nil
@@ -226,6 +277,8 @@ final class AppSessionModel {
     }
 
     func selectChatById(_ id: String) {
+        selectedAgent = nil
+        agentChat.close()
         sidebar.select(id: id, team: snapshot.team)
         let selection = sidebar.selection
         if let selection,
@@ -363,13 +416,16 @@ final class AppSessionModel {
         let previousScreen = snapshot.screen
         let previousTeam = snapshot.team
         let previousRevision = snapshot.stateRevision
+        let previousLiveKey = snapshot.liveKey
         snapshot = next
         // 离开在线态：乐观写在途补丁与在途键作废（新连接周期由服务端 state 重建展示）。
         if next.screen != .connected {
             manage.connectionReset()
-        } else if next.stateRevision != previousRevision {
+        } else if next.stateRevision != previousRevision || next.liveKey != previousLiveKey {
             // 服务端 state 前进：收敛已完成的乐观补丁（补拉失败残留由此清理）。
             manage.settlePatches()
+            // Agent 会话不走 feed message：快照变化重读当前会话（macos-agents）。
+            agentChat.snapshotDidChange()
         }
 
         // 侧栏联动（macos-team-sidebar）：主机标识跟随连接地址（换主机清空选中并解除

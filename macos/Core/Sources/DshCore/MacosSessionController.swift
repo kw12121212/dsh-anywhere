@@ -156,6 +156,8 @@ public actor MacosSessionController {
     private let cookieStore: SessionCookieStore
     private let probeTransport: any HttpTransport
     private let apiTransport: any HttpTransport
+    /// 慢端点专用传输（local-agents 族：扫描电脑/探测 CLI，长读超时；缺省与 apiTransport 同）。
+    private let slowTransport: any HttpTransport
     private let sseStream: any SseStream
     private let electronConfigDirectories: [URL]
     private let sleepMs: @Sendable (Int64) async throws -> Void
@@ -190,12 +192,15 @@ public actor MacosSessionController {
 
     /// 当前连接周期的聊天用传输客户端（feed 循环创建，聊天 API 复用同源）。
     private var chatClient: DsbotTransportClient?
+    /// 慢端点客户端（local-agents 族长超时）。
+    private var slowClient: DsbotTransportClient?
 
     public init(
         configStore: HarnessConfigStore,
         cookieStore: SessionCookieStore,
         probeTransport: any HttpTransport,
         apiTransport: any HttpTransport,
+        slowTransport: (any HttpTransport)? = nil,
         sseStream: any SseStream,
         electronConfigDirectories: [URL] = [],
         sleepMs: @escaping @Sendable (Int64) async throws -> Void = { ms in
@@ -209,6 +214,7 @@ public actor MacosSessionController {
         self.cookieStore = cookieStore
         self.probeTransport = probeTransport
         self.apiTransport = apiTransport
+        self.slowTransport = slowTransport ?? apiTransport
         self.sseStream = sseStream
         self.electronConfigDirectories = electronConfigDirectories
         self.sleepMs = sleepMs
@@ -475,7 +481,11 @@ public actor MacosSessionController {
 
     /// 聊天动作端点共用（stop-member-work / resume / bot-new-part / bot-open-part / run-stats / exchange）。
     public func chatAction(endpoint: String, payloadJson: String) async -> DsbotApi.Result {
-        await chatPost(endpoint: endpoint, payloadJson: payloadJson)
+        // 慢端点（local-agents 族：扫描电脑/探测/启动 CLI）走长超时传输
+        if LocalAgents.slowEndpoints.contains(endpoint), let slow = slowClient {
+            return await slow.postBot(endpoint: endpoint, payloadJson: payloadJson)
+        }
+        return await chatPost(endpoint: endpoint, payloadJson: payloadJson)
     }
 
     /// 动作后重取整体 state（在线时；不做完整重连，避免拆掉界面）。
@@ -679,6 +689,8 @@ public actor MacosSessionController {
 
         let client = DsbotTransportClient(baseUrl: cleanUrl, transport: scopedApi)
         chatClient = client
+        let scopedSlow = OriginScopedHttpTransport(baseUrl: cleanUrl, transport: slowTransport, cookieStore: cookieStore)
+        slowClient = DsbotTransportClient(baseUrl: cleanUrl, transport: scopedSlow)
         if let gateAbort = await refreshVersionAndCapabilities(client: client, gen: gen) {
             guard !Task.isCancelled, generation == gen, isActive else { return }
             switch gateAbort {

@@ -29,12 +29,70 @@ struct TeamSidebarView: View {
             searchField
             Divider()
             content
+            if dshAgentVisible {
+                Divider()
+                dshAgentSection
+            }
             Divider()
             footerBar
         }
         .background(.thinMaterial)
         .onChange(of: model.sidebarSearchFocusTick) {
             searchFocused = true
+        }
+    }
+
+    /// DSH Agent 区块是否显示（agents 能力且有条目或可添加）。
+    private var dshAgentVisible: Bool {
+        guard model.snapshot.capabilities.has(DshAgents.capability) else { return false }
+        return !DshAgents.agents(model.snapshot.stateRaw).isEmpty
+            || DshAgents.canAdd(model.snapshot.capabilities, model.snapshot.stateRaw)
+    }
+
+    /// DSH Agent 区块（macos-agents）：agents 能力门控；有条目显示行、可加时显示添加按钮。
+    @ViewBuilder
+    private var dshAgentSection: some View {
+        let agents = DshAgents.agents(model.snapshot.stateRaw)
+        if let agent = agents.first {
+            Button {
+                model.selectAgent(agent.id)
+            } label: {
+                HStack(spacing: 10) {
+                    ZStack(alignment: .bottomTrailing) {
+                        Image(systemName: "person.crop.circle.fill")
+                            .font(.system(size: 22))
+                            .foregroundStyle(Color.accentColor)
+                        if DshAgents.running(model.snapshot.stateRaw, agent.id) {
+                            Circle().fill(Color.accentColor).frame(width: 8, height: 8)
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(agent.name).lineLimit(1)
+                        Text(I18n.tr("DSH Agent", "DSH Agent"))
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .contentShape(Rectangle())
+                .background(
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(model.selectedAgent == agent.id ? Color.accentColor.opacity(0.12) : Color.clear)
+                )
+            }
+            .buttonStyle(.plain)
+        } else if DshAgents.canAdd(model.snapshot.capabilities, model.snapshot.stateRaw) {
+            Button {
+                model.addDshAgent()
+            } label: {
+                Label(I18n.tr("添加 DSH Agent", "Add a DSH Agent"), systemImage: "plus.circle")
+                    .font(.callout)
+            }
+            .buttonStyle(.link)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
         }
     }
 

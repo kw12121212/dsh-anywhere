@@ -58,7 +58,8 @@ struct SettingsView: View {
         let liveError = HarnessUrl.errorCategory(draftUrl).map(ConnectionCopy.urlErrorText)
         let isValidInput = liveError == nil
 
-        VStack(spacing: 0) {
+        TabView {
+            VStack(spacing: 0) {
             Form {
                 Section("连接地址") {
                     VStack(alignment: .leading, spacing: 8) {
@@ -221,8 +222,18 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
+            }
+            .tabItem {
+                Label(I18n.tr("连接", "Connection"), systemImage: "antenna.radiowaves.left.and.right")
+            }
+
+            // 本地 Agent（macos-agents）：设备级 CLI 配置，与聊天界面无关。
+            LocalAgentsSettingsView(model: model)
+                .tabItem {
+                    Label(I18n.tr("本地 Agent", "Local Agents"), systemImage: "person.crop.square.and.at.rectangle")
+                }
         }
-        .frame(minWidth: 520, idealWidth: 520, maxWidth: 520, minHeight: 420)
+        .frame(minWidth: 520, idealWidth: 520, maxWidth: 560, minHeight: 440)
         .background(SettingsWindowAccessor(box: windowBox))
         .onAppear {
             draftUrl = model.snapshot.cleanUrl ?? ""
