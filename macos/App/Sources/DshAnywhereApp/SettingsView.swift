@@ -49,6 +49,7 @@ struct SettingsView: View {
     @State private var diagDraft: String = ""
     @State private var diagSaveError: String?
     @State private var windowBox = WeakWindowBox()
+    @State private var showingLocalAgents = false
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -222,6 +223,10 @@ struct SettingsView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
+            }
+            .sheet(isPresented: $showingLocalAgents) {
+                LocalAgentsSettingsView(model: model)
+                    .frame(minWidth: 540, minHeight: 460)
             }
             .tabItem {
                 Label(I18n.tr("连接", "Connection"), systemImage: "antenna.radiowaves.left.and.right")
