@@ -27,6 +27,9 @@ final class AppSessionModel {
     /// Side chat 编排（macos-side-chat）。
     let sideChat: SideChatModel
 
+    /// Bot/群管理编排（macos-bot-group-manage）：乐观写、efforts 缓存、检查器面板与 sheet。
+    let manage: ManageModel
+
     /// 聊天条动作盒（私聊与群共用；init 末尾组装，经闭包持有本模型动作）。
     private(set) var barActions: ChatBarActions!
 
@@ -60,6 +63,7 @@ final class AppSessionModel {
         self.dock = CardsDockModel()
         self.roomChat = RoomChatModel()
         self.sideChat = SideChatModel()
+        self.manage = ManageModel()
 
         let pendingSelf = PendingChatRouter()
         self.controller = MacosSessionController(
@@ -141,6 +145,7 @@ final class AppSessionModel {
         dock.bind(self)
         roomChat.bind(self)
         sideChat.bind(self)
+        manage.bind(self)
         pendingSelf.attach(chat, roomChat: roomChat, sideChat: sideChat)
         barActions = ChatBarActions(
             notify: { [weak self] text in
@@ -212,6 +217,14 @@ final class AppSessionModel {
 
     /// 选中某聊天（侧栏点击或横幅点按）：标记已读、联动提醒抑制并立即打开聊天视图
     ///（Bot 条目；群聊由后续变更承接——保持占位）。
+    /// 清除选中（删除 Bot/群后回到团队视图）。
+    func clearChatSelection() {
+        sidebar.selection = nil
+        Task {
+            await controller.setCurrentTarget(nil)
+        }
+    }
+
     func selectChatById(_ id: String) {
         sidebar.select(id: id, team: snapshot.team)
         let selection = sidebar.selection
@@ -255,7 +268,8 @@ final class AppSessionModel {
         await controller.fetchRoomChatPage(roomId: roomId, cursor: cursor)
     }
 
-    func refreshState() async {
+    @discardableResult
+    func refreshState() async -> Bool {
         await controller.refreshState()
     }
 
@@ -286,6 +300,15 @@ final class AppSessionModel {
                     try await AttachmentAssembly.makeMuxCaller()(endpoint, requestJson, context)
                 }
             )
+            // 乐观写状态装饰器（macos-bot-group-manage）：控制器对每份新 state 叠加在途补丁。
+            await self.controller.setStateDecorator(self.manage.patchBox.overlay)
+        }
+    }
+
+    /// 补丁登记/清理后立即重发快照（不发起网络；乐观上屏）。
+    func reemitState() {
+        Task { [weak self] in
+            await self?.controller.reemitState()
         }
     }
 
@@ -339,7 +362,15 @@ final class AppSessionModel {
         guard next != snapshot else { return }
         let previousScreen = snapshot.screen
         let previousTeam = snapshot.team
+        let previousRevision = snapshot.stateRevision
         snapshot = next
+        // 离开在线态：乐观写在途补丁与在途键作废（新连接周期由服务端 state 重建展示）。
+        if next.screen != .connected {
+            manage.connectionReset()
+        } else if next.stateRevision != previousRevision {
+            // 服务端 state 前进：收敛已完成的乐观补丁（补拉失败残留由此清理）。
+            manage.settlePatches()
+        }
 
         // 侧栏联动（macos-team-sidebar）：主机标识跟随连接地址（换主机清空选中并解除
         // 提醒抑制的当前聊天）；首次见到该主机的团队时打底已读，避免整页未读点。

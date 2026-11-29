@@ -29,11 +29,43 @@ struct TeamSidebarView: View {
             searchField
             Divider()
             content
+            Divider()
+            footerBar
         }
         .background(.thinMaterial)
         .onChange(of: model.sidebarSearchFocusTick) {
             searchFocused = true
         }
+    }
+
+    /// 侧栏底部：新建 Bot / 新建群聊入口与已删除私有 Bot 释放（macos-bot-group-manage）。
+    private var footerBar: some View {
+        HStack(spacing: 10) {
+            Menu {
+                Button(I18n.tr("新建 Bot…", "New Bot…")) { model.manage.sheet = .newBot }
+                Button(I18n.tr("新建群聊…", "New group chat…")) { model.manage.sheet = .newRoom }
+            } label: {
+                Image(systemName: "plus.circle.fill")
+                    .font(.system(size: 16))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            .frame(width: 34, height: 26)
+            .help(I18n.tr("新建 Bot 或群聊", "New Bot or group chat"))
+            if !BotManage.privateArchives(model.snapshot.stateRaw).isEmpty {
+                Button {
+                    model.manage.sheet = .privateArchives
+                } label: {
+                    Image(systemName: "lock.shield")
+                        .font(.system(size: 13))
+                }
+                .buttonStyle(.link)
+                .help(I18n.tr("已删除的私有 Bot", "Deleted private Bots"))
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
     }
 
     private var searchField: some View {
@@ -123,6 +155,24 @@ struct TeamSidebarView: View {
             entryRowContent(entry, selected: selected, unread: unread)
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            switch entry.kind {
+            case .bot:
+                Button(I18n.tr("详情", "Details")) {
+                    model.selectChatById(entry.id)
+                    model.manage.inspectorTab = .detail
+                }
+                Button(I18n.tr("设置…", "Settings…")) {
+                    model.selectChatById(entry.id)
+                    model.manage.sheet = .botSettings(entry.id)
+                }
+            case .room:
+                Button(I18n.tr("群设置", "Group settings")) {
+                    model.selectChatById(entry.id)
+                    model.manage.inspectorTab = .detail
+                }
+            }
+        }
     }
 
     private func entryRowContent(_ entry: TeamHome.Entry, selected: Bool, unread: Bool) -> some View {

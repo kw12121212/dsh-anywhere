@@ -1,0 +1,54 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-bot-group-manage
+sections:
+  Implementation:
+    dshcore-manage-logic:
+      text: DshCore 移植 BotManage（SHAPES/COLORS/色值、profileOf/botNames/models/engineOf/needsEngineConfirm、efforts/permissions/privateArchives 解码、nameProblem 校验与文案、canTogglePrivate/canToggleMain/canDelete/canDuplicate/canPin/canHide 显隐、Requests 请求体、errorText）与 GroupManage（roomOf/bots/candidates、memberProblem/noticeProblem、shownMode/modeLabel/modeHint、Requests 请求体、createdId），与 Kotlin 同语义同夹具可测
+      status: complete
+    dshcore-manage-writes:
+      text: DshCore 新增 ManageWrites 乐观叠加纯逻辑：Patch（目标 bot/room id + 字段补丁，null=清除；set-main 改 mainBotIds；整对象插入）登记/清理、overlay(state) 对在途补丁重新叠加产出展示态（bot 不存在则按插入补丁追加）、失败清理后恢复原文；全部走 Json/JsonObject 无 Foundation 序列化
+      status: complete
+    controller-state-decorator:
+      text: MacosSessionController 注入状态装饰器：setStateDecorator（Sendable 闭包）+ reemitState（对 lastState 重新装饰并重发快照）；fetchState 组装 team/stateRaw 前应用装饰器，lastState/revision 游标恒存服务端原文；无装饰器时行为与现状一致
+      status: complete
+    app-manage-model:
+      text: macos/App ManageModel：线程安全补丁盒挂接控制器装饰器；字段级写动作（防重入键）发出前登记补丁立即上屏（reemitState），成功后 refreshState 再清理，失败丢弃补丁+refreshState 重取并显示 errorText 原因；create-bot/duplicate-bot/create-room 以应答对象生成插入补丁并回调新 id；efforts 按模型 ref 缓存读取；local-* 引擎切换确认由调用方触发 changeEngine:true
+      status: complete
+    bot-detail-ui:
+      text: Bot 详情检查器面板（摘要：头像色/名称/标签/Main/私有、模型、工作文件夹只读、错误行）+ 设置 sheet 分节表单（资料：名称/标签/指令带本地校验与保存还原；模型：按服务商分组选择+思考强度仅所选模型级别；权限预设；外观：20 形象+12 色；隐私：私有开关门控与原因；Main Bot 开关；侧栏：置顶/隐藏按 canPin/canHide；管理：复制/删除二次确认）；检查器 detail/side 面板切换；已删除私有 Bot 释放入口（二次确认）
+      status: complete
+    room-settings-ui:
+      text: 群设置检查器表单：群名（空=自动名）与公告（≤2000 本地校验）编辑、成员展示+管理成员 sheet（可搜索多选、私有 Bot 不入候选、2–12 与管理员本地校验）、管理员选择（成员或无）、回复模式按 shownMode 显示与切换（无管理员不能选管理员优先）、统一权限预设（或各 Bot 自己）、置顶/隐藏开关、删除群二次确认（回团队）；群选中时检查器承载
+      status: complete
+    create-and-quick-switch-ui:
+      text: 侧栏底部新建入口：新建 Bot sheet（名称本地校验重名/禁字符/保留词、标签/指令可选、模型+思考强度）成功后直接打开新私聊；新建群聊 sheet（可选群名、管理员默认第一个 Main Bot、其他成员可搜索多选）成功后进入新群聊；私聊聊天头部模型快速切换弹出菜单（按服务商分组、当前项标记、思考强度子菜单按 efforts 缓存、引擎切换先确认）
+      status: complete
+  Testing:
+    swift-core-tests:
+      text: swift test --package-path macos/Core：新增 BotManageTest/GroupManageTest（真实 state-full 夹具解码、请求体字面值断言、校验与显隐判定）与 ManageWritesTest（叠加/插入/set-main/清除语义/清理恢复、新 state 到达重叠加）全绿；既有 189 测试不回退
+      status: complete
+      command: swift test --package-path macos/Core
+    macos-app-local-build:
+      text: 推送前本机 swift build --package-path macos/App 确认 SwiftUI 可编译
+      status: complete
+      command: swift build --package-path macos/App
+    full-regression:
+      text: 完整项目回归
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: complete
+    macos-ci-and-device-acceptance:
+      text: 沿用持续授权：推送→CI→产物真机验收（mock --manage：新建/编辑/复制/删除 Bot、设 Main、私有门控与归档释放、新建群/改成员/回复模式/公告、乐观写入上屏与服务端拒绝回滚、模型快速切换与思考强度；真实团队只读核对），通过后归档；阻塞缺陷停下报告
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta-spec/delta-tech 与实现一致、平台差异标注、合并无残留；roadmap 状态推进核对
+      status: pending
+testing_gates:
+  validation_task: macos-app-local-build
+  unit_test_task: swift-core-tests

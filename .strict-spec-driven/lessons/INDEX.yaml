@@ -136,6 +136,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/wkcontentrulelist-json-fail-closed-08b625.yaml
+    swiftui-sheet-item-b75bc2:
+      title: SwiftUI sheet(item:) 内容的按钮必须显式收起；取消语义要与「选空值」分离
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/swiftui-sheet-item-b75bc2.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运

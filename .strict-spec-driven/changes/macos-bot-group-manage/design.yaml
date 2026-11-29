@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-bot-group-manage
+approach:
+  - 从 Kotlin BotManage/GroupManage 移植纯逻辑到 DshCore（同语义：state 解码、名称/成员/公告本地校验、入口显隐判定、请求体字面值、错误文案），新增 ManageWrites 乐观叠加纯逻辑：字段级写（update-bot/set-main/set-flags/update-room）在发出前生成补丁（目标 bot/room id + 字段值，null=清除；set-main 改 mainBotIds；create/duplicate 以应答对象整量插入），每份新 state 到达时对在途补丁重新叠加产出展示态；补丁只存在于装饰层，lastState 恒为服务端原文，成功后补拉 state 再移除补丁，失败丢弃补丁并整体重取。MacosSessionController 注入可换装饰器（fetchState 组装 team/stateRaw 前应用、reemitState 按需重发）。App 层 ManageModel 以线程安全补丁盒挂接装饰器并编排写动作（防重入、成功补拉、失败回滚与原因显示、efforts 按模型 ref 缓存、local-* 引擎切换确认）。UI 按里程碑布局：Bot 详情=检查器摘要+设置 sheet 分节表单；群设置=检查器表单+成员管理 sheet；新建 Bot/群=sheet（侧栏底部入口）；聊天头部模型快速切换菜单（按服务商分组+思考强度子菜单）
+decisions:
+  optimistic-overlay-snapshot-only:
+    decision: 乐观写入补丁只叠加在快照装饰层：控制器 lastState 与 revision 游标恒存服务端原文，装饰器在每次 fetchState 组装 team/stateRaw 时重叠加在途补丁，写成功后补拉 state 并移除补丁，失败丢弃补丁并 refreshState 整体重取（无需重置 revision——lastState 未被污染）
+    rationale: 上游手机端参考指出在途写会被旧轮询 state 覆盖，朴素本地改写需重置 revision 整体重取；装饰层方案让 feed 增量合并与 revision 机制零改动，失败路径只需丢弃补丁即回到真实服务端态，纯叠加逻辑可整体放 DshCore 以 swift test 覆盖
+  whole-object-writes-refresh:
+    decision: create-bot/duplicate-bot/create-room 以应答携带的新对象生成插入补丁立即上屏并直接打开新聊天；delete-bot/delete-room/private-release/set-main 的整份 state 视图应答不本地采用，统一在成功后补拉 state 落定
+    rationale: 应答里的新对象是服务端权威数据可直接上屏（新聊天立即可开）；删除与 set-main 的应答视图绕过控制器会与在途增量及通知游标竞争，补拉 state 复用既有同步路径更稳（Android 同做法）
+  detail-inspector-sheet-split:
+    decision: Bot 详情在检查器显示摘要（头像色/名称/标签/Main/私有/模型/工作文件夹只读）与操作入口，完整编辑用 sheet 分节表单；群设置字段少直接在检查器表单编辑，成员管理用 sheet 可搜索多选（私有 Bot 不入候选）
+    rationale: 里程碑 notes 指定 Bot/群详情放检查器或 sheet；Bot 字段多（资料/模型/权限/外观/隐私/Main/侧栏/管理）超出检查器可用宽度，sheet 分节表单符合桌面习惯；群字段一行一项适合检查器直排
+alternatives:
+  - option: 照搬 Android 在途去重+成功补拉 state（不做乐观上屏）
+    reason: roadmap details 明确要求 macos-bot-group-manage 采用乐观写入（在途补丁叠加、失败重取），且后续 bot-capability 等管理写复用同一机制；只补拉会让开关在慢网络下长时间无响应
+risks:
+  - 写端点形态为源码核对、未对真实团队执行写入：以 mock --manage 全端点验收，真实团队只读核对字段形态
+  - 乐观补丁与 feed 增量并发出错可能展示错值：叠加只在装饰层且每份新 state 重叠，成功/失败均以补拉 state 收敛，DshCore 测试覆盖叠加与清理路径

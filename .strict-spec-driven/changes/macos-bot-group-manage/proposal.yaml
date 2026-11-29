@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-bot-group-manage
+  status: proposed
+summary:
+  what:
+    - Bot 与群管理（macOS 原生）：Bot 详情检查器摘要与设置 sheet 分节表单（新建、编辑名称/标签/指令/模型/思考强度/权限预设/外观、复制、删除二次确认、Main Bot、私有与置顶隐藏标记、已删除私有 Bot 释放）、聊天头部模型快速切换菜单（按服务商分组、思考强度、efforts 按模型缓存）、群设置检查器表单（新建、群名/公告/成员可搜索多选/管理员/回复模式/统一权限预设/置顶隐藏、删除二次确认）、字段级写乐观写入（在途补丁叠加快照、失败重取回滚）
+  why:
+    - macos-native-manage 里程碑第 1 个计划变更：macos-native-chat 六变更归档后原生客户端已能对话但无法管理团队（建 Bot/建群/改设置都只能回网页端），对应 Android dsbot-bot-manage 与 dsbot-group-manage 已归档规格，端点形态在主技术标准 bot-manage-endpoints-0310/room-manage-endpoints-0310
+scope:
+  in:
+    - DshCore 纯逻辑：BotManage（profile/models/efforts/permissions/privateArchives 解码、名称校验、入口显隐、请求体、错误文案）与 GroupManage（room 解码、候选搜索、成员/公告校验、shownMode、请求体）移植 + ManageWrites 乐观叠加纯逻辑（在途补丁对新 state 重叠加、insert/merge、set-main mainBotIds 修改、清理）
+    - macos/App：ManageModel 编排（在途登记/成功补拉/失败丢弃重取、efforts 按模型缓存、引擎切换确认）；MacosSessionController 状态装饰器注入（快照装饰、lastState 恒服务端原文）；Bot 详情检查器+设置 sheet、群设置检查器表单、成员管理 sheet、新建 Bot/群 sheet 与侧栏入口、聊天头部模型快速切换菜单
+  out:
+    - 头像库与工作文件夹选择（macos-avatars-folders 承接；Bot 详情工作文件夹只读显示）；记忆/浏览器/能力/日程/用量入口（后续里程碑承接）；侧栏分组管理（macos-prefs-appearance 承接）；系统通知与 Touch ID（里程碑 out）
+unchanged_behavior:
+  - 私聊/群聊内容区、停靠区、Side chat、附件、通知条、侧栏列表与搜索等既有行为不变；写操作不自动重试，失败显示服务端原因；只读显示不下沉的既有 spec 不变
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-bot-group-manage

@@ -64,6 +64,11 @@ struct ChatView: View {
             }
             if let notice = chat.notice {
                 noticeBar(notice)
+            } else if let manageNotice = model.manage.notice {
+                // 管理写失败原因（模型快速切换等；检查器收起或停在旁路面板时也可见）
+                ManageNoticeLine(text: manageNotice) { model.manage.dismissNotice() }
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 4)
             }
             composer
         }
@@ -116,10 +121,17 @@ struct ChatView: View {
                 }
             }
             .disabled(entry.isMain)
+            // 模型快速切换（macos-bot-group-manage）：按服务商分组、思考强度、efforts 缓存。
+            ModelQuickMenu(model: model, botId: entry.id)
+            Button(I18n.tr("详情", "Details")) {
+                chrome.inspectorVisible = true
+                model.manage.inspectorTab = .detail
+            }
             Spacer()
             Button("统计") { chat.showStats() }
             Button(I18n.tr("旁路提问", "Side chat")) {
                 chrome.inspectorVisible = true
+                model.manage.inspectorTab = .side
                 model.sideChat.open(botId: entry.id)
                 if model.sideChat.sideChatId == nil {
                     model.sideChat.newSide()

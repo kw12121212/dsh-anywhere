@@ -176,6 +176,12 @@ public actor MacosSessionController {
     private var lastRemoteVersion: DsbotVersions.Remote?
     private var capabilities: Capabilities = .legacy
     private var backoffAttempt: Int = 0
+    /// 最近一次 fetchState 是否成功应答（refreshState 返回值用）。
+    private var lastFetchOk = false
+
+    /// 状态装饰器（macos-bot-group-manage 乐观写入）：对每份新 state 的展示原文做装饰
+    /// （在途管理写补丁叠加）。lastState/revision 游标恒存服务端原文，不被装饰污染。
+    private var stateDecorator: (@Sendable (JsonObject) -> JsonObject)?
 
     // 应用内提醒（in-app-notice-banner）：(boot, seq) 游标与横幅序号；当前聊天用于抑制。
     private var noticeCursor = NoticeCursor()
@@ -473,9 +479,42 @@ public actor MacosSessionController {
     }
 
     /// 动作后重取整体 state（在线时；不做完整重连，避免拆掉界面）。
-    public func refreshState() async {
-        guard snapshot.screen == .connected, let client = chatClient else { return }
-        _ = await fetchState(client: client, gen: generation)
+    /// 返回本次拉取是否成功（乐观写据此决定是否移除在途补丁）。
+    @discardableResult
+    public func refreshState() async -> Bool {
+        guard snapshot.screen == .connected, let client = chatClient else { return false }
+        let control = await fetchState(client: client, gen: generation)
+        return control == .continueLoop && lastFetchOk
+    }
+
+    /// 注入/更换状态装饰器（乐观写入补丁叠加；nil 清除，行为回到无装饰）。
+    public func setStateDecorator(_ decorator: (@Sendable (JsonObject) -> JsonObject)?) {
+        stateDecorator = decorator
+    }
+
+    /// 对当前 lastState 重新装饰并重发快照（不发起网络；补丁登记/清理后立即上屏用）。
+    public func reemitState() {
+        guard let lastState else { return }
+        applyStateView(lastState)
+        emitSnapshot()
+    }
+
+    /// 装饰后的类型化 state（无装饰器或装饰后无法解码时原样返回）。
+    private func decoratedState(_ state: DsbotModels.State) -> DsbotModels.State {
+        guard let stateDecorator else { return state }
+        let raw = stateDecorator(state.raw)
+        guard raw != state.raw else { return state }
+        return DsbotModels.decodeState(.object(raw)) ?? state
+    }
+
+    /// 把（装饰后的）state 视图写入快照（team/stateRaw/计数/偏好）。
+    private func applyStateView(_ state: DsbotModels.State) {
+        let shown = decoratedState(state)
+        snapshot.botCount = shown.bots.count
+        snapshot.roomCount = shown.rooms.count
+        snapshot.team = TeamHome.assemble(shown)
+        snapshot.stateRaw = shown.raw
+        snapshot.enterToSend = shown.raw.object("prefs")?.bool("enterToSend") ?? true
     }
 
     // MARK: - 附件 API（macos-attachments-files）
@@ -907,17 +946,14 @@ public actor MacosSessionController {
 
         switch res {
         case .ok(let value):
+            lastFetchOk = true
             if let full = DsbotModels.decodeState(value) {
                 lastState = full
                 localRevision = full.revision
                 if let lk = full.liveKey { liveKey = lk }
                 snapshot.stateRevision = localRevision
                 snapshot.liveKey = liveKey
-                snapshot.botCount = full.bots.count
-                snapshot.roomCount = full.rooms.count
-                snapshot.team = TeamHome.assemble(full)
-                snapshot.stateRaw = full.raw
-                snapshot.enterToSend = full.raw.object("prefs")?.bool("enterToSend") ?? true
+                applyStateView(full)
                 markOnline()
             } else if let delta = DsbotModels.decodeStateDelta(value) {
                 if let rev = delta.revision { localRevision = rev }
@@ -925,11 +961,7 @@ public actor MacosSessionController {
                 if let current = lastState {
                     let merged = DsbotModels.mergeDelta(state: current, delta: delta)
                     lastState = merged
-                    snapshot.botCount = merged.bots.count
-                    snapshot.roomCount = merged.rooms.count
-                    snapshot.team = TeamHome.assemble(merged)
-                    snapshot.stateRaw = merged.raw
-                    snapshot.enterToSend = merged.raw.object("prefs")?.bool("enterToSend") ?? true
+                    applyStateView(merged)
                 }
                 snapshot.stateRevision = localRevision
                 snapshot.liveKey = liveKey
@@ -937,12 +969,15 @@ public actor MacosSessionController {
             }
             return .continueLoop
         case .failure(_, .authExpired):
+            lastFetchOk = false
             setAuthExpiredScreen()
             return .stopLoop
         case .failure(_, .forbiddenHost):
+            lastFetchOk = false
             setForbiddenHostScreen()
             return .stopLoop
         case .botError, .failure:
+            lastFetchOk = false
             return .continueLoop
         }
     }

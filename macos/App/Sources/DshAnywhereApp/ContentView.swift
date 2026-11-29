@@ -186,6 +186,27 @@ struct ContentView: View {
         .inspector(isPresented: $chrome.inspectorVisible) {
             inspectorPlaceholder
         }
+        .sheet(item: Binding(
+            get: { model.manage.sheet },
+            set: { model.manage.sheet = $0 }
+        )) { presented in
+            manageSheet(presented)
+        }
+    }
+
+    /// 管理 sheet（macos-bot-group-manage）：新建 Bot/群、Bot 设置、已删除私有 Bot。
+    @ViewBuilder
+    private func manageSheet(_ presented: ManageModel.Sheet) -> some View {
+        switch presented {
+        case .newBot:
+            NewBotSheet(model: model)
+        case .newRoom:
+            NewRoomSheet(model: model)
+        case .botSettings(let botId):
+            BotSettingsSheet(model: model, botId: botId)
+        case .privateArchives:
+            PrivateArchivesSheet(model: model)
+        }
     }
 
     private enum StatsShown: Identifiable {
@@ -279,11 +300,30 @@ struct ContentView: View {
         }
     }
 
-    /// 右侧检查器：Side chat 面板（macos-side-chat；私聊选中时可用，否则提示）。
+    /// 右侧检查器：群聊为群设置面板；Bot 私聊按面板切换（默认旁路提问，详情可切）。
     @ViewBuilder
     private var inspectorPlaceholder: some View {
-        if let entry = selectedEntry, entry.kind == .bot {
-            SideChatPanelView(model: model, botId: entry.id)
+        if let entry = selectedEntry, entry.kind == .room {
+            RoomSettingsPanelView(model: model, roomId: entry.id)
+        } else if let entry = selectedEntry, entry.kind == .bot {
+            VStack(spacing: 0) {
+                Picker(I18n.tr("面板", "Panel"), selection: Binding(
+                    get: { model.manage.inspectorTab },
+                    set: { model.manage.inspectorTab = $0 }
+                )) {
+                    Text(I18n.tr("详情", "Details")).tag(ManageModel.InspectorTab.detail)
+                    Text(I18n.tr("旁路", "Side")).tag(ManageModel.InspectorTab.side)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                Divider()
+                if model.manage.inspectorTab == .detail {
+                    BotDetailPanelView(model: model, botId: entry.id)
+                } else {
+                    SideChatPanelView(model: model, botId: entry.id)
+                }
+            }
         } else {
             VStack(spacing: 10) {
                 Text("详情")

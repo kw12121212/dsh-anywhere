@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: swiftui-sheet-item-b75bc2
+  title: SwiftUI sheet(item:) 内容的按钮必须显式收起；取消语义要与「选空值」分离
+category: coding
+status: active
+created_at: '2026-11-29T08:01:50.447Z'
+updated_at: '2026-11-29T08:01:50.447Z'
+context: macos-bot-group-manage 评审（2026-11-29，全新上下文评审在 ManageViews.swift 发现两个 MUST FIX）：ManageConfirmSheet 的确认/取消按钮只调 action 不清理 item 也不调 dismiss，sheet 永不收起（macOS sheet 模态阻塞整窗）；ManagePickerSheet 的「关闭」按钮复用 onPick(nil)，而 nil 在管理员/统一权限选择里是合法业务值（清空管理员/重置权限），点取消或 Esc 会真实写服务端
+observation: sheet(item:) 的内容视图不持有父绑定：按钮 action 不把 item 置 nil、也不用 @Environment(\.dismiss) 时 sheet 永远不关；把「关闭」复用为 onPick(nil) 会在 nil 有业务含义的选择器里把取消变成一次真实写入
+takeaway: sheet(item:) 内容里的每个关闭路径都要显式收起（dismiss() 或回调置 nil，两个按钮都要）；选择类 sheet 的取消（Close/Esc）必须走独立 onDismiss 回调，onPick 只在点击选项行时携带值——nil 选项与取消是两条路径
+applies_when: 在 macos/App 写任何 SwiftUI sheet/确认框/选择器（含后续管理类变更：models-capabilities、secrets-connectors 等的选择 sheet）
+occurrences:
+  - origin: macos-bot-group-manage 评审发现 1/2（ManageViews.swift ManageConfirmSheet/ManagePickerSheet）
+    date: '2026-11-29'
+    evidence: '评审报告 MUST FIX #1/#2；修复后真机 mock --manage 验收 delete-room 取消路径实证可关闭'
