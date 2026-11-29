@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-avatars-folders
+  status: proposed
+summary:
+  what:
+    - 头像库与工作文件夹（macOS 原生）：Bot 详情照片头像（从头像库选择/移除照片保留形象颜色）；头像库分页网格（最新在前）、经打开面板或 Finder 拖入导入、逐张方形裁剪（拖动缩放）压缩到服务端上限内、一次导入显示新增/重复/失败结果、点选即设为头像、删除二次确认；工作文件夹选择 sheet（folders+folder-list 面包屑逐级浏览、隐藏项开关、截断提示、手输完整路径校验、最近文件夹、Bot 改回团队工作区/群改回各 Bot 用自己的）、侧栏「团队工作区…」入口（team-workspace 带确认）
+  why:
+    - macos-native-manage 里程碑第 3 个计划变更（依赖 macos-bot-group-manage 已归档）：对应 Android dsbot-avatars 与 dsbot-folders 已归档规格；原生客户端 Bot 目前只能显示形象不能设置照片头像，也无法为 Bot/群选择工作文件夹或查看团队工作区
+scope:
+  in:
+    - DshCore 纯逻辑：AvatarLibrary（上限/魔数 data URL 编解码、分页与导入结果解码、cropSquare、请求体；图片内容不写日志）与 WorkFolders（overview/listing 解码、visible、unquote/isFullPath、ListingGate、请求体、teamOf/roomFolder/roomName）移植 + BotManage 补 updatePhoto/removePhoto 请求体
+    - macos/App：AvatarImage（AppKit CGImage 方形裁剪 256×256 + JPEG 85/70/55/40 逐级压缩）、AvatarLibrarySheet（网格/导入面板与拖入/裁剪视图/删除行内确认/点选设头像）、FolderPickerSheet（面包屑浏览/手输/最近/快捷项/团队工作区确认）、Bot 设置接入照片行与文件夹行、群设置工作文件夹行接入、侧栏团队工作区入口
+  out:
+    - Android 相册/相机导入（macOS 用打开面板与 Finder 拖入）；本机 NSOpenPanel 选服务器路径（App 与 dsh 可能不在同一台电脑——一律经 folder-list 浏览或手输）；folder-pick 端点（桌面弹对话框）；记忆/浏览器等其他入口（后续变更承接）
+unchanged_behavior:
+  - 私聊/群聊/Side chat/停靠区/附件/通知条/侧栏列表与搜索/Bot 与群管理/Agent 行为不变；头像图片不写入日志与诊断上报；文件夹保存单飞、成功才关闭、代次号丢弃过期列表；被拒位置显示服务端原因且设置不变
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-avatars-folders

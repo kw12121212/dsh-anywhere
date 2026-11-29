@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-avatars-folders
+approach:
+  - 从 Kotlin AvatarLibrary/WorkFolders 移植纯逻辑到 DshCore（同语义同夹具：MAX_URL 160000/MAX_BYTES 换算、PNG/JPEG/GIF/WebP 魔数先判大小再判格式、cropSquare zoom 1..4 夹取、folder unquote/isFullPath 覆盖 POSIX 与 Windows 形态、ListingGate 代次号），BotManage 补回 updatePhoto（{id,avatar:{shape?,image}}）与 removePhoto（有形象留形象否则 avatar:null）。App 层：AvatarImage 用 AppKit 在后台队列做 CGImage 方形裁剪+256 缩放+JPEG 逐级压缩（85/70/55/40，同 Android）；AvatarLibrarySheet 从 Bot 设置「从头像库选择」进入——LazyVGrid 分页、导入经 NSOpenPanel 多选图片或 onDrop Finder 拖入、每张进方形裁剪视图（拖动定位+缩放滑杆，cropSquare 计算区域）后一次 avatar-import、结果摘要行内显示、点选网格项即 update-bot 设头像并关闭、删除行内二次确认；FolderPickerSheet 从 Bot 设置「文件夹」/群设置「工作文件夹」进入——先读 folders、canBrowse 时 folder-list 面包屑逐级浏览（gate 代次号、隐藏项开关、截断提示、起点读不到退回主目录）、手输完整路径本地校验、最近文件夹快捷项、Bot 空串改回团队工作区/群空串改回各 Bot 自己的、保存单飞成功才关闭并回显「新分段继续」提示、群选团队工作区禁用并说明、被拒显示服务端原因；团队工作区入口放侧栏 + 菜单第三项（FolderTarget.Team，team-workspace 保存前确认「影响所有无自己文件夹的 Bot、路径不存在会新建」）
+decisions:
+  crop-jpeg-coregraphics:
+    decision: 方形裁剪与压缩：cropSquare（DshCore）算像素区域，App 层 CGImage 裁剪→256×256 缩放→JPEG 85/70/55/40 逐级压缩直到 AvatarLibrary.encode 通过，解码缩略图直接 CGImageSource 采样
+    rationale: 与 Android AvatarImage 同算法；JPEG 压缩等级序列与上限校验复用 DshCore 同一套纯逻辑，跨端结果一致
+  folder-sheet-not-openpanel:
+    decision: 工作文件夹一律在 FolderPickerSheet 内经 folder-list 浏览或手输完整路径，绝不用本机 NSOpenPanel 选服务器路径
+    rationale: planned change 明确：App 与 dsh 可能不在同一台电脑，本机文件面板选的是本机路径，与服务端视角不符（tech folder-endpoints-0310：folder-pick 在电脑桌面弹对话框、手机客户端不得调用）
+  confirm-inline-everywhere:
+    decision: 删除头像与修改团队工作区的二次确认用行内确认条（ManageInlineConfirm）
+    rationale: tech/macos-client 已登记的呈现抑制教训：同视图第二个 sheet/alert 被静默抑制；行内展开零呈现依赖且真机已实证
+  import-panel-and-drop:
+    decision: 导入来源：NSOpenPanel（多选 PNG/JPEG/GIF/WebP）与 Finder 拖入（onDrop fileURL）双通道，统一进同一批待裁剪队列
+    rationale: planned change 明确「打开面板或从 Finder 拖入」；对应 Android 相册/相机两通道的桌面等价物
+alternatives: []
+risks:
+  - avatar-import data URL 大载荷经 POST /api/bot：分批单次导入（一次一批，同 Android），失败附服务端原因
+  - 文件夹浏览在宿主不可用（picker 非 browse）：降级为手输+最近（spec 已要求）

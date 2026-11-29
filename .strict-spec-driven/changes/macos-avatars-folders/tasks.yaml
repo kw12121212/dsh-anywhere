@@ -1,0 +1,48 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-avatars-folders
+sections:
+  Implementation:
+    dshcore-avatar-library:
+      text: DshCore 移植 AvatarLibrary（MAX_URL/MAX_BYTES、mimeOf 魔数 PNG/JPEG/GIF/WebP、encode 先大小后格式、decode data URL、problemText、decodePage/decodeImport/importSummary、cropSquare zoom1..4、Requests library/import/delete）与 BotManage 补 updatePhoto/removePhoto 请求体；图片内容不写日志
+      status: pending
+    dshcore-work-folders:
+      text: DshCore 移植 WorkFolders（decodeOverview canBrowse、decodeListing、visible、unquote、isFullPath POSIX/Windows 形态、pathProblemText、ListingGate 代次号、Requests list/teamWorkspace/botFolder/roomFolder、teamOf、roomFolder/roomName 读 state）
+      status: pending
+    app-avatar-image:
+      text: macos/App AvatarImage：后台队列 CGImage 方形裁剪+256×256 缩放+JPEG 85/70/55/40 逐级压缩直到 AvatarLibrary.encode 通过；data URL 缩略图解码（CGImageSource 采样）；NSOpenPanel 多选图片与 fileURL 读取
+      status: pending
+    app-avatar-library-sheet:
+      text: macos/App AvatarLibrarySheet（从 Bot 设置「从头像库选择」进入）：LazyVGrid 分页（最新在前、加载更多）、导入队列（面板/拖入→逐张方形裁剪视图：拖动定位+缩放滑杆→一次 avatar-import→新增/重复/失败摘要）、点选即 update-bot 设头像并关闭、删除行内二次确认；Bot 设置外观分节加照片行（缩略图/移除照片）
+      status: pending
+    app-folder-picker:
+      text: macos/App FolderPickerSheet（FolderTarget bot/room/team）：folders 读取（失败重试/不支持浏览降级说明）、canBrowse 时 folder-list 面包屑逐级浏览（gate 代次号、隐藏项开关、截断提示、起点失败退回主目录）、手输完整路径本地校验、最近文件夹、Bot/群改回默认快捷项、保存单飞成功才关闭+新分段提示、群选团队工作区禁用说明、被拒服务端原因；接入 Bot 设置文件夹行、群设置工作文件夹行、侧栏 + 菜单「团队工作区…」（确认条）
+      status: pending
+  Testing:
+    swift-core-tests:
+      text: swift test --package-path macos/Core：新增 AvatarLibraryTest/WorkFoldersTest（真实夹具解码、魔数与上限边界、cropSquare、unquote/isFullPath 全形态、请求体字面值、ListingGate 时序）全绿；既有 218 不回退
+      status: pending
+      command: swift test --package-path macos/Core
+    macos-app-local-build:
+      text: 推送前本机 swift build --package-path macos/App（完整输出核对）
+      status: pending
+      command: swift build --package-path macos/App
+    full-regression:
+      text: 完整项目回归
+      status: pending
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: pending
+    macos-ci-and-device-acceptance:
+      text: 沿用持续授权：推送→CI→产物真机验收（mock：头像库/导入裁剪/超限拦截/设头像/删除确认/文件夹浏览/手输校验/被拒原因/改回默认/团队工作区确认；真实团队只读核对），通过后归档；阻塞缺陷停下报告
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta-spec 与实现一致、平台差异标注、合并无残留；roadmap 状态推进核对
+      status: pending
+testing_gates:
+  validation_task: macos-app-local-build
+  unit_test_task: swift-core-tests
