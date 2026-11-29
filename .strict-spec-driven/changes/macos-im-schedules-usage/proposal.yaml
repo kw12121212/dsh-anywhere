@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-im-schedules-usage
+  status: proposed
+summary:
+  what:
+    - IM、日程与用量（macOS 原生，三入口经侧栏底部菜单打开 sheet）：IM 接入——state.im 门控，等你允许（允许/拒绝）、我的 IM 机器人（状态：已连接/连接中/正在重试/已停用/无法连接及原因）、添加（内置 8 平台目录：字段/选项/密钥不回显/开通步骤/后台链接；微信扫码登录：窗口显示二维码或复制链接/在浏览器打开，依次显示获取中/待扫码/已扫码/已过期可换），详情可重试/启停/换对话 Bot/允许拒绝/群聊绑定 Bot 或群或解绑/移除账号聊天与整个机器人（行内二次确认），写单飞不自动重试
+    - 定时任务——schedules 分组列表（按 Bot 与群聊；名称/时间规则（一次/每天/每周（工作日周末每天简写）/每隔/cron，时区不同注明）/所在群聊/下次运行或已逾期/已暂停已结束/点按展开内容），canPause 时暂停恢复（到点一次性不可暂停）、删除行内二次确认、新建（发给谁/名称 120/做什么/一次将来时间/每天时刻/每周至少一天/每隔 1 分钟–7 天，本地校验不过不能提交，服务端拒绝显示原因），Bot 详情「定时任务」行显示进行中数并可只看该 Bot，页面打开约每分钟刷新，DSH 未开启说明
+    - 用量——usage/usage-summary 解码与网页端同口径计算：范围预设 24 小时/7 天/30 天/12 周/12 个月或日历起止（最早到有记录月份或 12 个月前），本范围总数与上期升降百分比、缓存命中率、输出与调用次数，Swift Charts 堆叠柱状图按 Bot（Bot+Agent 前 7 其余合并，群聊其他排后）/按模型切换、点段明细，Bot 排行与模型排行（token 与占比），近一年每日热力图，详情页（占比/同套图表/用过的模型或使用者/按用途分布），远端支持时 Bot 详情「用量」行（24 小时/7 天/30 天），页面可见且前台自动刷新（扫描 3 秒/平时 20 秒/失败 10 秒）离开即停，空态与不支持说明
+  why:
+    - macos-native-manage 里程碑第 5 个计划变更（依赖 macos-bot-group-manage 已归档）：对应 Android dsbot-im-bridges、dsbot-schedules 与 dsbot-usage 三个已归档规格；原生客户端目前无法管理 IM 接入、定时任务与查看用量，都要回网页端
+scope:
+  in:
+    - DshCore 纯逻辑移植：ImBridges（state.im/live imStatus 解码、平台目录、状态合成与文案、聊天名称绑定、添加校验、扫码登录应答、im-* 请求体，密钥只进请求体）、Schedules（schedules 解码、timingText/nextText/canPause、byChat 分组、新建校验与 whenJson、schedule-* 请求体）、Usage（usage/usage-summary 解码、范围分桶 spanRange/bucketsOf/spanOf、summarize 汇总与上期对比、排行、命中率百分比紧凑数字、53 周热力图、刻度标题文案、pollDelay）+ swift test 全覆盖（与 Android 同夹具）
+    - macos/App：三个 sheet（ImBridgesSheet/SchedulesSheet/UsageSheet）+ 侧栏底部菜单入口（IM 接入…/定时任务…/用量…）+ Bot 详情检查器「定时任务」与「用量」行；二维码窗口内显示（CoreImage 生成或系统服务）与复制链接/浏览器打开；Swift Charts 堆叠柱状图与热力图；UsageModel 轮询（可见前台门控、pollDelay 节流、离开停）；ManageModel.Sheet 扩展与控制器 slowEndpoints 接入 im-* 慢端点
+  out:
+    - macOS 专属 IM 客户端功能（只管理接入）；schedule 的系统级通知；用量的费用金额（只显示 token 数）；把热力图/图表导出图片；mock 端点新增（im/schedules/usage 三组 Android 变更时已建好）
+unchanged_behavior:
+  - 既有聊天、Bot/群管理、Agent、头像文件夹、浏览器 sheet、停靠区、设置行为不变；IM 密钥不写日志诊断上报、不回显；写操作不自动重试；用量不显示费用；未打开用量 sheet 不发 usage 请求；同一时区同范围数字与网页端一致
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-im-schedules-usage

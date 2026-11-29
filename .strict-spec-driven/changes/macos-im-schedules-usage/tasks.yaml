@@ -1,0 +1,54 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-im-schedules-usage
+sections:
+  Implementation:
+    dshcore-schedules:
+      text: DshCore 移植 Schedules：TITLE_MAX=120/EVERY_MAX_MINUTES、Task/View 解码、clock/dayAndTime（同年简写）/dayName/weekdayNames/everyText/timingText（一次/每天/每周工作日周末每天/每隔/cron+时区注明）/isOverdue/nextText/lateOnce/canPause、groups（bots 后 rooms、onlyOwner）/roomName/activeCount、When(once/daily/weekly/every)+createProblem+whenJson、Requests list/create/pause/delete（注入 now/zone）
+      status: pending
+    dshcore-im-bridges:
+      text: DshCore 移植 ImBridges：SLOW_ENDPOINTS、Field/Platform 与 8 平台目录（telegram/weixin/feishu/dingtalk/wecom/qq/discord/slack 字段选项密钥步骤链接）、platformOf/linkOf、has/view/conn 解码（paired/requests/chats target）、statusOf/stateOf/stateText/title/openable/chatName/addablePlatforms/unknownPlatforms/waiting/bots/rooms/targetName、formValues/addProblem、LoginStart/loginStatus/loginCaption、Requests add/setEnabled/setBot/remove/retry/pair/unpair/bindChat(null 解绑)/removeChat/loginStart/loginWait
+      status: pending
+    dshcore-usage:
+      text: DshCore 移植 Usage：Owner/Model/Row/View 解码（小时键校验、count/index 容错）、Totals/BotSummary/decodeSummary/SUMMARY_CAPABILITY、Requests view/summary(timeZone)、Range/Unit/PRESETS/preset/span/spanBuckets/presetBuckets/window、Sum/summarize（keep/seriesOf）/ranked/isBot/modelRanks/ownerRanks、shape/Series/ColumnView/TOP_SERIES/showsTick/niceTop、HeatCell/heat（sqrt 分级）/oldest/today/pollDelayMs、compact/full/percent/hitRate/changeText、rangeLabel/unitLabel/partLabel/kindLabel/ownerName/ownerSub/roster/modelName/modelSub、spanText/lastText/compareText/shareText/activeText/tickOf/titleOf/dayTitle/monthLabel
+      status: pending
+    app-schedules-sheet:
+      text: macos/App SchedulesSheet：分组列表（展开内容/时间规则/群聊注明/下次或逾期/暂停恢复/删除行内确认/每 60 秒刷新）、新建子视图（发给谁 Picker/名称/做什么/When 四形态表单/本地校验/服务端原因）、不可用说明、Bot 详情「定时任务…」行（activeCount）+ 只看该 Bot 切换
+      status: pending
+    app-im-bridges-sheet:
+      text: macos/App ImBridgesSheet：state.im 门控、等你允许列表（允许/拒绝）、我的机器人列表（状态文案/对话 Bot/待允许数）、添加子视图（平台选择/步骤与链接/字段表单 SecureField 密钥/Bot 选择/本地校验）、微信扫码子视图（CoreImage 二维码/复制链接/浏览器打开/login-wait 轮询四态/过期换码）、详情子视图（重试/启停/换 Bot/请求允许拒绝/账号聊天绑定 Bot 或群或解绑/移除账号聊天与机器人行内确认）；im-* 慢端点接入控制器 slowEndpoints
+      status: pending
+    app-usage-sheet:
+      text: macos/App UsageSheet+UsageModel：范围切换（预设+DatePicker 起止，oldest 下限）、统计卡（总数/升降/命中率/输出/调用）、Swift Charts 堆叠柱状图（按 Bot/按模型切换、前 7 合并 rest）、柱段点选明细列表、Bot/模型排行、53 周热力图网格、详情子视图（占比/同套图表/用途分布）、Bot 详情「用量…」行（usage-summary 门控）+ 24h/7d/30d 摘要、轮询 pollDelay 门控离开停、空态/不支持/失败重试
+      status: pending
+    app-entries:
+      text: 入口：TeamSidebarView footerBar 菜单加「IM 接入…/定时任务…/用量…」；ManageModel.Sheet 扩展三 case 与 ContentView 分支
+      status: pending
+  Testing:
+    swift-core-tests:
+      text: swift test --package-path macos/Core：SchedulesTests/ImBridgesTests/UsageTests（与 Android 同夹具：解码容错、文案断言、分组、校验、请求体字面值、范围分桶边界、汇总对比、排行、热力图分级、紧凑数字、刻度标题）全绿；既有 252 不回退
+      status: pending
+      command: swift test --package-path macos/Core
+    macos-app-local-build:
+      text: 推送前本机 swift build --package-path macos/App（完整输出核对）
+      status: pending
+      command: swift build --package-path macos/App
+    full-regression:
+      text: 完整项目回归
+      status: pending
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: pending
+    macos-ci-and-device-acceptance:
+      text: 沿用持续授权：推送→CI→产物真机验收（mock：IM 添加/扫码四态/配对/绑定/启停/移除；日程分组/新建四形态/暂停/删除；用量范围/图表数字与 mock 数据一致/排行/热力图/Bot 摘要；真实团队只读核对），通过后归档；阻塞缺陷停下报告
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta-spec 三需求与实现一致、平台差异标注、合并无残留；roadmap 状态推进核对
+      status: pending
+testing_gates:
+  validation_task: macos-app-local-build
+  unit_test_task: swift-core-tests

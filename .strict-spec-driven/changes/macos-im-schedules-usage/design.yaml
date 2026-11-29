@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-im-schedules-usage
+approach:
+  - 纯逻辑下沉 DshCore 三个模块（对齐 Android 同名 core）：ImBridges（平台目录含字段/选项/密钥标记/扫码/步骤/链接、view/conn/statusOf/stateOf 文案、chatName/targetName、formValues/addProblem、loginStart/loginStatus/loginCaption、Requests add/setEnabled/setBot/remove/retry/pair/unpair/bindChat/removeChat/loginStart/loginWait）、Schedules（decode、clock/dayAndTime/dayName/weekdayNames/everyText/timingText/isOverdue/nextText/lateOnce/canPause、groups/roomName/activeCount、When 四形态 createProblem/whenJson、Requests list/create/pause/delete，时间以注入 now/zone 计算）、Usage（decode/decodeSummary、Range/Unit/presets/span/spanBuckets/presetBuckets/window、Sum/summarize/ranked/isBot/modelRanks/ownerRanks、shape/Series/ColumnView/showsTick/niceTop、heat/oldest/today/pollDelayMs、compact/full/percent/hitRate/changeText、rangeLabel/unitLabel/partLabel/kindLabel/ownerName/ownerSub/roster/modelName、spanText/lastText/compareText/shareText/activeText/tickOf/titleOf/dayTitle/monthLabel），全部 swift test 覆盖（与 Android 同夹具对齐）
+  - 'macos/App：ManageModel.Sheet 新增 imBridges/schedules/usage(botId?)/scheduleCreate(botId?)/usageDetail 复合入口？——不做复合：imBridges、schedules(botId: String?)、usage 三个 sheet + TeamSidebarView footerBar 菜单加入口；BotDetailPanelView 加「定时任务…」「用量…」行（usage 门控 hello capabilities usage-summary）。IM 添加与扫码在 sheet 内子视图推进（列表→添加表单/扫码→详情）；二维码用 CoreImage CIQRCodeGenerator 生成 NSImage 窗口内显示，链接可复制（NSPasteboard）与浏览器打开（NSWorkspace）'
+  - 用量图表：Swift Charts（macOS 14+）堆叠 BarMark（series 键→颜色按 ownerRanks/modelRanks 调色板）、点选柱段经 chartOverlay 选区或简洁的「点击明细行列表」实现（AX 可达优先：柱状图下置柱段明细列表，点选列表行联动）——若 chartOverlay 交互 AX 不可达则用列表点选；热力图 53×7 网格 Rectangle 网格着色（不用图表框架）
+  - UsageModel 轮询：sheet 呈现 + NSApp 活跃 + 在线门控，pollDelayMs(scanning,failed) 节流，离开 sheet 取消 Task；schedules 打开期间每 60 秒刷新（同门控）；im 写走 ManageModel.write 通道（im-add 等慢端点接 MacosSessionController slowEndpoints→LocalAgents.slowEndpoints 或 ImBridges.SLOW_ENDPOINTS 并入）
+decisions:
+  secrets-only-in-requests:
+    decision: IM 密钥字段值只进请求体：SecureField 不回显、不写日志与诊断上报、视图状态只含密钥字段名；解码后的 settings 不展示密钥值
+    rationale: 对齐 Android dsbot-im-bridges 同名约束与项目安全规则（报告与日志不含凭据）
+  time-injection-in-core:
+    decision: Schedules/Usage 的时间计算全部以注入的 now 毫秒与时区（ZoneId→TimeZone）为参数，不在 DshCore 内取当前时间
+    rationale: 保持纯函数可测（Android 同法），swift test 用固定夹具时间断言文案
+  charts-ax-accessible:
+    decision: 图表柱状图用 Swift Charts 渲染但点选明细走柱下列表（AX 可达），热力图用原生网格不用图表框架
+    rationale: 遵守 AX 自动化验收先例（chartOverlay 手势不可 AX 驱动）；列表联动同时提供无障碍读数
+  qr-in-window:
+    decision: 扫码二维码经 CoreImage CIQRCodeGenerator 在窗口内显示（内存 only），并提供复制链接与在浏览器打开（NSWorkspace.open）
+    rationale: macOS 无手机扫码场景，窗口二维码供手机 App 扫描；不落磁盘
+alternatives:
+  - option: 用量图表全自绘 Canvas
+    reason: Swift Charts 已在 macOS 14 提供，自绘增加维护成本；交互经列表保 AX
+risks:
+  - Swift Charts 在 CI 产物（sdk 26.5）的渲染差异未知：真机验收核对；不可用时降级为柱状列表
+  - 三模块一次合入体量大：按 Schedules→ImBridges→Usage 顺序逐模块实现+测试+构建，App 层同序接线
