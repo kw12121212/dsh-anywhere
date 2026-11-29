@@ -420,6 +420,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/strict-spec-cli-design-remove-approach-approach-549633.yaml
+    macos-jxa-press-ax-applescript-perform-action-569d3d:
+      title: macos 真机验收：JXA press 失效的 AX 控件用 AppleScript perform action 与位置定位兜底
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/macos-jxa-press-ax-applescript-perform-action-569d3d.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

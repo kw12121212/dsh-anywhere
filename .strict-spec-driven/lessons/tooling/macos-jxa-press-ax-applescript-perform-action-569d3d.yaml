@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: macos-jxa-press-ax-applescript-perform-action-569d3d
+  title: macos 真机验收：JXA press 失效的 AX 控件用 AppleScript perform action 与位置定位兜底
+category: tooling
+status: active
+created_at: '2026-11-29T15:42:22.654Z'
+updated_at: '2026-11-29T15:42:22.654Z'
+context: macos-bot-browser CI 产物（sdk 26.5）真机 AX 驱动验收：SwiftUI segmented Picker（AXRadioGroup/AXRadioButton）与停靠区折叠行 Button 无标签文本
+observation: 同一控件三类工具结果不同：JXA el.actions['press'].perform() 对 AXRadioButton 报 press-fail，而 AppleScript perform action "AXPress" of <element> 成功；SwiftUI 按钮的 label 文本不导出（AXButton description 恒为空），按文本查找 NOT-FOUND；JXA el.position() 返回 NaN，AppleScript position of 可用；折叠的停靠行整行是 Button 时其子文本完全不入 AX 树（展开后 body 文本可见）
+takeaway: AX 驱动分层兜底：文本查找用 AppleScript 递归 UI elements（value/description 精确等于而非 contains——标题包含按钮文案时 contains 会命中错误元素）；无标签按钮用 AppleScript position/size 全树收集后按 (x,y) 匹配 AXPress（注意提示行出现会推移 y，每次按压前重新收集）；segmented Picker 的 AXRadioButton 只用 AppleScript perform action；折叠行先按压整行按钮（位置在滚动区内按行序推导）展开后子控件才可见；screencapture 黑屏先用 caffeinate -u 唤醒显示器
+applies_when: 在 macOS 上用 System Events/AppleScript/JXA 驱动 SwiftUI 应用做真机验收，控件按压失败或找不到时
+occurrences:
+  - origin: macos-bot-browser
+    date: '2026-11-29'
+    evidence: /tmp/browser-acc/pressat.applescript 位置匹配按压、pressbtn3.applescript 精确文本查找、btnpos.applescript 位置收集；JXA radiopress.js 对详情段 press-fail 而同名 AppleScript PRESSED；frameCalls 实证轮询行为

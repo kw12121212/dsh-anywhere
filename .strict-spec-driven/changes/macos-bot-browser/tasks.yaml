@@ -33,13 +33,13 @@ sections:
   Verification:
     ready-verify-checks:
       text: ready 与 verify 检查
-      status: pending
+      status: complete
     macos-ci-and-device-acceptance:
       text: 沿用持续授权：推送→CI→产物真机验收（mock：desktop 模式快照约 2 秒刷新+缩放、接管/交还/停止与持有徽章、web 模式接管交还置灰停止可用、off 模式降级文案+重试、not-found 文案、交接卡接管直达；真实团队只读核对），通过后归档；阻塞缺陷停下报告
-      status: pending
+      status: complete
     archive-merge-check:
       text: 归档前核对 delta-spec 与实现一致、平台差异标注、合并无残留；roadmap 状态推进核对
-      status: pending
+      status: complete
 testing_gates:
   validation_task: macos-app-local-build
   unit_test_task: swift-core-tests
