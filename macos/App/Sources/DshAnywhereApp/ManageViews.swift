@@ -779,26 +779,26 @@ struct BotSettingsSheet: View {
             selectedId: profile?.currentModel,
             headers: headers,
             onPick: { id in
-            picker = nil
-            guard let id, let p = profile, id != p.currentModel else { return }
-            let save = { (changeEngine: Bool) in
-                manage.write(key: "\(botId):model", endpoint: "update-bot", payloadJson: BotManage.Requests.updateModel(botId, id, changeEngine: changeEngine),
-                             effect: .fields(kind: "bots", id: botId, fields: jfields(("model", .string(id)))))
-            }
-            if BotManage.needsEngineConfirm(current: p.currentModel, next: id) {
-                manage.confirm = ManageConfirm(
-                    title: I18n.tr("切换运行方式？", "Change what it runs on?"),
-                    text: I18n.tr("本地 Agent 与模型之间切换会为它的每个聊天开始新的分段。", "Switching between a local agent and a model starts a new part in each of its chats."),
-                    confirmLabel: I18n.tr("确认", "Confirm")
-                ) {
-                    save(true)
+                picker = nil
+                guard let id, let p = profile, id != p.currentModel else { return }
+                if BotManage.needsEngineConfirm(current: p.currentModel, next: id) {
+                    engineConfirm = EngineConfirm(next: id)
+                } else {
+                    saveModel(id, changeEngine: false)
                 }
-            } else {
-                save(false)
-            }
             },
             onDismiss: { picker = nil }
         )
+    }
+
+    private func saveModel(_ ref: String, changeEngine: Bool) {
+        manage.write(key: "\(botId):model", endpoint: "update-bot", payloadJson: BotManage.Requests.updateModel(botId, ref, changeEngine: changeEngine),
+                     effect: .fields(kind: "bots", id: botId, fields: jfields(("model", .string(ref)))))
+    }
+
+    /// 待确认的引擎切换（行内确认条）。
+    struct EngineConfirm: Equatable {
+        let next: String
     }
 }
 
