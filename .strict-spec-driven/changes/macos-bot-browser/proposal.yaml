@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-bot-browser
+  status: proposed
+summary:
+  what:
+    - Bot 浏览器（macOS 原生）：Bot 详情检查器新增「浏览器」入口打开 Bot 浏览器 sheet——窗口可见且应用活跃且在线时经 browser-frame 约每 2 秒单飞刷新画面快照（离开 sheet、应用失活或离线立即停止并丢弃过期结果），显示页面标题/地址，画面可缩放平移双击复位，快照只存内存不写日志与磁盘；显示持有状态（Bot 使用中/等待用户交接/用户已接管/已停止）并提供接管（browser-takeover）、交还（browser-give-back 不带 outcome）与停止（browser-stop），按宿主能力降级（bot/browser-off 显示此宿主未启用及启用方法、bot/not-found 显示尚未打开浏览器、dsh Web 宿主接管交还置灰提示需在桌面应用中操作而停止可用）
+    - 私聊待处理停靠区的浏览器交接卡新增「接管」按钮直达该 Bot 的浏览器 sheet（原已完成/跳过作答不变）
+  why:
+    - macos-native-manage 里程碑第 4 个计划变更（依赖 macos-bot-group-manage 已归档）：对应 Android dsbot-bot-browser 已归档规格；原生客户端目前无法查看 Bot 浏览器画面快照，也无法在需要时停止 Bot 或配合宿主接管/交还浏览器
+scope:
+  in:
+    - DshCore 纯逻辑：BotBrowser 移植（state.browser 宿主能力与 live browserHolds 持有状态派生、browser-frame 应答与错误码降级映射、单飞/代际过期丢弃/host-off 停轮询 PollController 状态机、takeover/give-back/stop 请求体与控制结果解码）+ swift test 全覆盖
+    - macos/App：BotBrowserSheet（持有状态徽章、标题/URL、缩放平移画面区、HostOff/未打开浏览器/错误降级态与重试、接管/交还/停止控制条）、BotBrowserModel（2 秒节拍驱动 PollController、后台解码 PNG/JPEG 到 NSImage、窗口可见+应用活跃+在线判定、控制动作单飞）、Bot 详情检查器「浏览器」入口、交接卡「接管」按钮直达
+  out:
+    - 在原生客户端点击输入滚动 Bot 浏览器画面与实时视频流（/api/bot 无输入端点）；原生客户端充当浏览器宿主（不调用 browser-wait 与 browser-result）；在 App 内修改服务端 browserPlugin 团队配置；把快照保存到磁盘或诊断上报；mock --manage 浏览器端点新增（Android 变更时已建好）
+unchanged_behavior:
+  - 私聊停靠区浏览器交接卡原有的「已完成」与「跳过」作答（带 callId 与 outcome=done|skip）不变；Bot 详情检查器、设置 sheet、侧栏、聊天与停靠区其余行为不变；未打开 Bot 浏览器 sheet 时不发起任何 browser-frame 请求；快照与页面标题地址不写入日志
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-bot-browser

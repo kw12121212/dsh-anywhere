@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-bot-browser
+approach:
+  - 纯逻辑下沉 macos/Core 的 BotBrowser（对齐 Android 同名模块）：HoldState/HoldInfo 持有状态派生（state.browserHolds[botId]）、hostHasDesktopChannel（state.browser）、controlsOf 按钮可用性（HostOff 全禁；dsh Web 宿主接管交还置灰停止可用；桌面宿主按持有状态启用）、decodeFrameResult（base64 上限 10MiB 校验、bot/browser-off 与 bot/not-found 降级映射、authExpired/网络文案）、decodeControlResult（takeover/give-back 收 bot/browser-off 转 DesktopOnly）、Requests 请求体与 PollController（可见/前台/在线门控、单飞、代际过期丢弃、host-off 停轮询、retry），全部经 swift test 覆盖（BotBrowserTests）
+  - macos/App 新增 BotBrowserModel + BotBrowserSheet（manage.sheet 新 case browser(botId)）：模型以 2 秒节拍驱动 PollController，每次发 browser-frame 前重估门控（sheet 呈现中=可见、NSApp.isActive 且窗口未最小化=应用活跃、快照 screen==connected=在线），应答经 BotBrowser.decodeFrameResult 分类后在后台队列解码 NSImage（CGImageSource 采样上限 2048），只存模型内存状态；接管/交还/停止经 chatAction 单飞发出（inFlight 键 browser:botId:动作），takeoverUnsupported 收 bot/browser-off 置位；sheet onDisappear 停轮询并清空画面与标题地址
+  - 入口两处：BotDetailPanelView 增加「浏览器…」按钮（打开 manage.sheet = .browser(botId)）；CardsDockView HandoffBody 增加「接管」按钮直达同一 sheet（原已完成/跳过与降级说明保留）
+decisions:
+  pure-poller-in-core:
+    decision: 将可见/活跃/在线门控、单飞请求、代际过期丢弃与 host-off 停轮询状态机下沉为 DshCore 的 BotBrowser.PollController（非 Sendable 纯类，仅由 @MainActor 模型驱动），App 侧只负责 2 秒节拍与门控求值
+    rationale: 遵守 macos-client/core-pure-logic 下沉规则，把轮询并发与过期丢弃的边界条件变成确定性 swift test 回归，与 Android BotBrowserTest 同夹具对齐
+  web-host-degrade-dual-guard:
+    decision: dsh Web 宿主降级双重判定：state.browser 明确 false 时立即置灰接管/交还并提示「需在桌面应用中接管或交还」；takeover/give-back 实际返回 bot/browser-off 时同样切入降级态不报错；browser-stop 始终可用（HostOff 除外）
+    rationale: 对齐 Android web-host-degrade-dual-guard（ds-bot 0.3.10 channel.js/browser.js 源码核对）：dsh Web 宿主 rt.browserChannel 为 undefined，takeover/give-back 必返 bot/browser-off 而 stop 不依赖 browserChannel；双重判定兼顾即时提示与 state.browser 缺失宿主的兜底
+  panel-give-back-no-outcome:
+    decision: '浏览器 sheet 的「交还」只发 browser-give-back {botId}（不带 outcome 与 callId），与交接卡的 {botId, callId, outcome: done|skip} 区分'
+    rationale: 对齐 ds-bot 0.3.10 channel.js 面板交还语义：只表示把控制权还给 Bot，不带结果枚举
+  snapshot-memory-only:
+    decision: browser-frame 快照后台队列解码为 NSImage（采样上限 2048）仅存模型内存，退出 sheet 即清空释放；不写磁盘缓存、日志与诊断上报，Frame 的 description 不输出 URL/标题/字节
+    rationale: 防止含登录态的网页截图泄露到持久存储或日志；遵守 android-client/server-image-handling 同源的内存约束
+alternatives:
+  - option: 用 WKWebView 或临时缓存文件展示画面
+    reason: 违反敏感快照不得写磁盘的约束，且增加渲染开销与依赖
+risks:
+  - dsh Web 宿主上 browser-stop 不写 browserHolds（无 browserChannel）：成功回调给出「已停止 Bot 工作」提示，桌面宿主时由 live browserHolds 同步反映已停止态
+  - 本机真实服务是否启用 browserPlugin 由用户服务端决定（不改动用户服务端配置）：对真实团队只做只读核对，完整多模式验收在 mock --manage 覆盖（端点 Android 变更时已建好）

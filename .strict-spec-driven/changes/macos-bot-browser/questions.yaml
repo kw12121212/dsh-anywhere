@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-bot-browser
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. What it changes: this becomes the proposals why, and it decides whether the change is worth making.'
+    answer: macOS 原生客户端用户看不到 Bot 浏览器当前画面快照，也无法在需要时停止 Bot 或配合宿主接管/交还浏览器——这些都要回网页端或桌面宿主操作
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: macos-app-acceptance-gate
+    question: macos-bot-browser 真机验收沿用授权是否继续适用？（CI 产物安装、mock browser 端点构造验收、真实团队只读核对、完成后自动归档）
+    context: 沿用 2026-11-27「这一切你都可以自动完成」持续授权：推送→CI（workflow_dispatch）→产物 vtool 核对→Mac 真机逐项验收（mock：快照轮询刷新/缩放、接管/交还/停止、宿主降级三态、交接卡直达；真实团队只读核对不触碰写端点）→通过后自动归档；仅发现阻塞缺陷时停下报告
+    answer: 继续适用：沿用 2026-11-27 用户持续授权——代理自动提交推送、workflow_dispatch 触发 CI、下载产物 vtool 核对后在 Mac 真机逐项验收（mock --manage 构造浏览器快照轮询与持有状态全流程含三宿主模式降级，辅以真实团队只读核对，不触碰真实团队写端点），通过后自动归档；仅发现阻塞缺陷时停下报告
+    status: resolved
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. What it changes: this becomes the delta specs scenarios and the acceptance evidence at review time.'
+    answer: Bot 详情检查器可打开浏览器 sheet 看到画面快照约 2 秒自动刷新（标题/地址显示、可缩放），持有状态徽章随接管/交还/停止变化且与网页端一致；未启用插件/未打开浏览器/dsh Web 宿主各有明确降级文案，dsh Web 上停止仍可用；交接卡「接管」直达该 sheet
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most likely thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: macos-native-manage 里程碑顺序推进，依赖的 macos-bot-group-manage 已归档；对应 Android dsbot-bot-browser 已归档可对等，mock --manage 浏览器端点已具备
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. What it changes: these become the proposals unchanged_behavior items, which review checks the finished result against.'
+    answer: 交接卡已完成/跳过作答（callId+outcome）不变；Bot 详情检查器、设置 sheet、侧栏、聊天、停靠区其余行为不变；未打开浏览器 sheet 不发 browser-frame；快照不落磁盘/日志/诊断；不调用 browser-wait/browser-result、不改服务端 browserPlugin
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked.'
+    answer: 按 android-dsbot bot-browser 规格复刻，macOS 平台映射（里程碑 details）：Android 页面→manage.sheet browser(botId)；Android 双指缩放→触控板捏合+拖动+双击复位；前台/可见→sheet 呈现中+NSApp.isActive+窗口未最小化；Bot 详情页入口→BotDetailPanelView；交接卡接管直达同一 sheet；验收按 mock --manage 的 browser-* 端点与 /mock/browser-stats（模式 off/web/desktop、open、handoff、resetStats）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
