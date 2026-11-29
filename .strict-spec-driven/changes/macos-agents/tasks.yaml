@@ -1,0 +1,45 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-agents
+sections:
+  Implementation:
+    dshcore-dsh-agents:
+      text: DshCore 移植 DshAgents（agents 数组/对象映射双形态解码、currentSession、live work.agents running、canAdd 门控、titleProblem 80 字、Requests：add-agent/agent-chat(cursor 原样透传)/agent-session/agent-archive/agent-rename/remove-agent/stop-agent）与 send 载荷复用，同语义同夹具可测
+      status: pending
+    dshcore-local-agents:
+      text: DshCore 移植 LocalAgents（View/Model 解码、shortVersion、signInText/canSignIn、commandLine、splitArgs、formProblem 本地预校验、Requests list/refresh/models/add/update/remove、SLOW_ENDPOINTS）
+      status: pending
+    app-agent-chat:
+      text: macos/App AgentChatModel/AgentChatView：agent-chat 首页+更早分页（cursor 透传）、条目 ChatRender 只读渲染、Outbox 发送箱（chatKey agent:<id>、send 当前会话）、running 停止（stop-agent）、快照 stateRevision/liveKey 变化重读当前会话、会话菜单（新会话/重命名 sheet 1-80 校验/归档行内确认切上一会话/移除行内确认回团队）；侧栏底部 DSH Agent 区块（门控+添加 add-agent）与内容区路由（选中 agent 不参与已读）
+      status: pending
+    app-local-agents-page:
+      text: macos/App Settings 加 TabView（连接/本地 Agent）；LocalAgentsModel（local-agents 读取、local-agent-refresh、模型按 route 缓存展开 local-agent-models、自定义 add/update/remove 编排，慢端点独立 Task 与进行中提示）+ 本地 Agent 页 UI（检测列表含登录命令复制、自定义列表+表单校验、删除行内确认、服务端原因显示）
+      status: pending
+  Testing:
+    swift-core-tests:
+      text: swift test --package-path macos/Core：新增 DshAgentsTest/LocalAgentsTest（真实夹具解码、请求体字面值、校验与文案）全绿；既有 209 测试不回退
+      status: pending
+      command: swift test --package-path macos/Core
+    macos-app-local-build:
+      text: 推送前本机 swift build --package-path macos/App 确认 SwiftUI 可编译（完整输出核对，不用 grep 过滤）
+      status: pending
+      command: swift build --package-path macos/App
+    full-regression:
+      text: 完整项目回归
+      status: pending
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: pending
+    macos-ci-and-device-acceptance:
+      text: 沿用持续授权：推送→CI→产物真机验收（mock：添加 DSH Agent/发送回复/停止/新会话/重命名/归档/移除、本地 Agent 检测/刷新/模型/自定义增删改含行内确认；真实团队只读核对），通过后归档；阻塞缺陷停下报告
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta-spec 与实现一致、平台差异标注、合并无残留；roadmap 状态推进核对
+      status: pending
+testing_gates:
+  validation_task: macos-app-local-build
+  unit_test_task: swift-core-tests

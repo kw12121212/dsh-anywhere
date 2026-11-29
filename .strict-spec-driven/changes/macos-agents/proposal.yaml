@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-agents
+  status: proposed
+summary:
+  what:
+    - Agent（macOS 原生）：团队 DSH Agent——agents 能力门控的侧栏入口与添加（至多一个）、聊天（agent-chat 分页只读渲染、send 沿用发送箱、工作中停止 stop-agent、live 状态变化重读）、会话管理（新会话/重命名 1-80/归档/移除，行内二次确认）；本地 Agent 设置分页——local-agents 检测列表（名称/简短版本/路径/登录状态/登录命令复制）、刷新、模型展开（local-agent-models）、自定义 Agent 增删改（本地校验、服务端原因、删除行内二次确认）
+  why:
+    - macos-native-manage 里程碑第 2 个计划变更（依赖 macos-bot-group-manage 已归档）：对应 Android dsbot-member-agents 与 dsbot-local-agents 已归档规格；原生客户端还无法使用团队的 DSH Agent 会话或配置本机 Agent CLI
+scope:
+  in:
+    - DshCore 纯逻辑：DshAgents（agents 解码/running/canAdd/titleProblem/全端点请求体）与 LocalAgents（View/Model 解码/shortVersion/formProblem/请求体）移植，同夹具测试
+    - macos/App：AgentChatModel/AgentChatView（复用 ChatRender 与 Outbox 模式）、侧栏 DSH Agent 区块与选中路由、Settings 本地 Agent 分页（检测/自定义/表单）
+  out:
+    - 成员 Agent 的浏览器接管画面（macos-bot-browser 承接）；Agent 会话的 feed stream/message（上游不发布，tech 已登记）；本地 Agent 的实际安装与登录（在电脑终端完成）；系统通知（里程碑 out）
+unchanged_behavior:
+  - 私聊/群聊/Side chat/停靠区/附件/通知条/侧栏列表与搜索既有行为不变；Bot/群管理行为不变；本地 Agent 写操作不自动重试，失败显示服务端原因；Agent 聊天不参与已读标记
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-agents

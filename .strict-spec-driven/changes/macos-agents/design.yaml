@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-agents
+approach:
+  - '从 Kotlin DshAgents/LocalAgents 移植纯逻辑到 DshCore（同语义：agents 数组/对象映射双形态解码、sessions 末尾为当前会话、live work.agents 判工作中、titleProblem 80 字、全端点请求体含 cursor 原样透传；LocalAgents 的 shortVersion 正则、validateCustom 预校验、splitArgs、SLOW 端点集）。App 层：侧栏底部新增 DSH Agent 区块（agents 能力门控；有条目显示行、无条目且可加显示「添加 DSH Agent」），选中进入 AgentChatView——agent-chat 首页+更早分页、条目用 ChatRender 只读渲染、发送经 Outbox（chatKey agent:<id>，send {sessionId: 当前会话}）、running 时头部停止按钮、每次快照 stateRevision/liveKey 变化重读当前会话（Agent 会话不走 feed message，tech dsh-agent-endpoints-0310）、会话菜单（新会话/重命名 sheet/归档行内确认→切上一会话/移除行内确认→回团队）。Settings 加 Tab：现有连接表单为「连接」页，新增「本地 Agent」页——LocalAgentsModel 编排 local-agents 读取与 local-agent-refresh、模型按 route 缓存展开、自定义表单（formProblem 本地校验后 add/update、删除行内确认）；写操作沿用不自动重试+服务端原因（复用 BotManage.errorText）'
+decisions:
+  agent-entry-sidebar-not-teamhome:
+    decision: DSH Agent 条目放侧栏底部独立区块而不并入 TeamHome.assemble：TeamHome 承载 Bot/群排序/已读/搜索，Agent 是单例特殊会话（无已读、不参与搜索排序），并入会牵动既有排序与已读语义
+    rationale: Android 团队页也是把 DSH Agent 作为特殊条目单独处理；独立区块对 macos-team-sidebar 零改动，行为不变约束更稳
+  agent-chat-reread-on-snapshot:
+    decision: Agent 聊天回复的呈现：打开时读 agent-chat，之后每次 applySnapshot（stateRevision 或 liveKey 变化）重读当前会话首页并合并尾部；不依赖 feed message 事件
+    rationale: tech dsh-agent-endpoints-0310 实证 Agent 会话不发布 feed stream/message、只在状态变化时发 live——Bot 聊天的事件驱动路径对 Agent 不适用，快照驱动重读是与上游同步机制匹配的最小实现
+  confirm-inline-everywhere:
+    decision: 归档会话/移除 DSH Agent/删除自定义 Agent 的二次确认全部用行内确认条（ManageInlineConfirm），不用模态 sheet/alert
+    rationale: tech/macos-client 新登记的呈现抑制教训（macos-swiftui-sheet-alert-ac6ace）：同视图链第二个 sheet/alert 修饰符被静默抑制；行内展开零呈现依赖，macos-bot-group-manage 真机已实证两条路径
+  local-agents-settings-tab:
+    decision: 本地 Agent 放 Settings 的「本地 Agent」标签页（TabView 两页：连接/本地 Agent），不在主窗口
+    rationale: 里程碑 notes 指定设置类页面放 Settings 场景分页；本地 Agent 是设备级配置与聊天界面无关
+alternatives: []
+risks:
+  - agent-chat items 形态与 chat 共用 partPage 但无实测样本（源码核对）：以 mock --manage 的 agent 会话条目验收，畸形条目降级不崩溃
+  - 本地 Agent 端点会扫描/启动本机 CLI（慢端点）：请求独立 Task 发出不阻塞主线程，进行中有提示

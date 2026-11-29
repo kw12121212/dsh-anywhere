@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED:
+    macos-dsh-agent:
+      strength: MUST
+      statement: 'macOS 原生客户端提供团队的 DSH Agent：远端声明 agents 能力且团队已有 DSH Agent 时侧栏显示其条目（点开进入 Agent 聊天视图），尚无且可添加时提供「添加 DSH Agent」（add-agent，团队至多一个）；Agent 聊天显示最新会话（agent-chat 分页可加载更早，条目只读渲染），发送消息沿用发送箱（发送中、失败重试与服务端确认后消去本地行，send {sessionId: 当前会话}），Agent 工作中可停止（stop-agent），回复在状态变化（live）或重读后出现（Agent 会话不走 feed message）；会话菜单提供新建会话（agent-session）、重命名当前会话（1–80 字本地校验）、归档当前会话（行内二次确认，之后显示上一个会话）与移除 DSH Agent（行内二次确认，之后回到团队）；Agent 聊天不参与已读标记；所有操作结果与网页端一致，被拒绝时显示服务端原因；远端未声明 agents 能力时不显示任何 Agent 入口'
+      scenarios:
+        add-and-chat:
+          - GIVEN: 远端声明 agents 能力，团队还没有 DSH Agent
+          - WHEN: 在侧栏点添加 DSH Agent，进入其聊天发送「你好」
+          - THEN: Agent 出现在侧栏；发送箱显示发送中并在服务端确认后消去；Agent 回复出现（状态变化重读）
+        session-manage:
+          - GIVEN: 已有 DSH Agent 且当前会话有聊天记录
+          - WHEN: 新建会话并重命名为「调研」，再归档它（行内确认）
+          - THEN: 聊天切到新会话（空）；重命名后网页端同标题；归档确认后显示上一个会话，取消则不变
+        remove-agent:
+          - GIVEN: 已有 DSH Agent
+          - WHEN: 在会话菜单点移除 DSH Agent 并确认（行内确认）
+          - THEN: 回到团队视图，Agent 从两端消失；取消则不移除
+    macos-local-agents:
+      strength: MUST
+      statement: macOS 原生客户端在设置窗口提供「本地 Agent」页：「检测到的 Agent」列出电脑上找到的 Agent CLI（名称、简短版本、路径、已登录或未登录），可刷新重新检测（local-agent-refresh，刷新进行中有提示）；未登录的显示登录命令并可复制，提示在电脑终端运行；「自定义 Agent」列出按命令添加的 Agent（名称、命令与参数、不可用时标注）；每个 Agent 可展开查看其可用模型（local-agent-models，按 route 缓存）；可新增与修改自定义 Agent：名称必填（≤40 字）、命令须为程序名/绝对路径或 ~/ 路径且不含空白、参数以空格分隔不含换行，不符合时本地提示不发送，服务端拒绝（如找不到程序）时显示原因；删除须行内二次确认；写操作不自动重试，成功后重新读取列表与网页端一致；远端不支持本地 Agent 时页面给出说明
+      scenarios:
+        detect-and-refresh:
+          - GIVEN: 电脑上装有一个已登录和一个未登录的 Agent CLI
+          - WHEN: 进入本地 Agent 页点刷新，复制未登录那个的登录命令，展开已登录那个的可用模型
+          - THEN: 列表显示两者与各自状态；登录命令进入剪贴板；模型列表展开显示且重复展开不再发请求
+        custom-agent-crud:
+          - GIVEN: 本地 Agent 页
+          - WHEN: 新增自定义 Agent（名称「mycli」、命令 ~/bin/mycli、参数 --fast）保存；编辑参数；删除（行内确认）
+          - THEN: 新增与修改成功后列表重新读取与网页端一致；名称为空或命令含空白时本地提示不发请求；删除取消则保留
+  MODIFIED: {}
+  REMOVED: {}
