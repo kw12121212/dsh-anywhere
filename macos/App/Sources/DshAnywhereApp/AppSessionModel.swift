@@ -414,17 +414,20 @@ final class AppSessionModel {
     private func applySnapshot(_ next: MacosSessionSnapshot) {
         guard next != snapshot else { return }
         let previousScreen = snapshot.screen
-        let previousTeam = snapshot.team
         let previousRevision = snapshot.stateRevision
-        let previousLiveKey = snapshot.liveKey
+        let previousTeam = snapshot.team
+        let previousStateRaw = snapshot.stateRaw
         snapshot = next
         // 离开在线态：乐观写在途补丁与在途键作废（新连接周期由服务端 state 重建展示）。
         if next.screen != .connected {
             manage.connectionReset()
-        } else if next.stateRevision != previousRevision || next.liveKey != previousLiveKey {
+        } else if next.stateRevision != previousRevision {
             // 服务端 state 前进：收敛已完成的乐观补丁（补拉失败残留由此清理）。
             manage.settlePatches()
-            // Agent 会话不走 feed message：快照变化重读当前会话（macos-agents）。
+        }
+        if next.screen == .connected, next.team != previousTeam || next.stateRaw != previousStateRaw {
+            // Agent 会话不走 feed message：任何 state 视图变化都重读当前会话（macos-agents；
+            // 模型内有防抖+单飞+补跑，revision/liveKey 不动的 live 合并也能触发）。
             agentChat.snapshotDidChange()
         }
 
