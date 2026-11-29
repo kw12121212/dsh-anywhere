@@ -15,7 +15,7 @@ sections:
       text: macos/App BotBrowserSheet（manage.sheet 新 case browser(botId)）：头部 Bot 名·浏览器 + 持有状态徽章 + 等待交接 note + 页面标题/地址；错误/提示行；控制条（接管/交还/停止 + desktopOnly 提示，HostOff 时隐藏）；画面区（捏合缩放 1x–5x + 拖动平移 + 双击复位 + 还原缩放按钮、刷新失败浮层）；HostOff/未打开浏览器/错误/加载中降级态（HostOff 与错误带重试）；ManageModel.Sheet 枚举与 ContentView 分支接入
       status: complete
     app-entry-points:
-      text: 入口：BotDetailPanelView 概览后「浏览器…」按钮（manage.sheet = .browser(botId)）；CardsDockView HandoffBody 增「接管」按钮直达同一 sheet（原已完成/跳过与降级说明保留）
+      text: 入口：BotDetailPanelView 概览后「浏览器…」按钮（manage.sheet = .browser(botId)）；CardsDockView HandoffBody 增「接管」按钮直达同一 sheet（原已完成/跳过作答带 callId 与 outcome 不变；移除旧的「接管需在桌面应用中操作」说明，宿主降级提示由浏览器 sheet 承接——与 Android 归档实现及 delta-spec 一致）
       status: complete
   Testing:
     swift-core-tests:
@@ -28,7 +28,7 @@ sections:
       command: swift build --package-path macos/App
     full-regression:
       text: 完整项目回归
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
   Verification:
     ready-verify-checks:

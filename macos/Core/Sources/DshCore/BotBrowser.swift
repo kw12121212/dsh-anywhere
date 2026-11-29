@@ -152,7 +152,7 @@ public enum BotBrowser {
             guard let raw = Data(base64Encoded: data), !raw.isEmpty, raw.count <= maxFrameBytes else {
                 return .error(I18n.tr("浏览器画面数据无效", "Invalid browser frame data"))
             }
-            let mime = obj.nonEmptyString("mime") ?? "image/jpeg"
+            let mime = obj.nonBlankString("mime") ?? "image/jpeg"
             let url = obj.string("url") ?? ""
             let title = obj.string("title") ?? ""
             return .ready(Frame(mime: mime, bytes: [UInt8](raw), url: url, title: title))

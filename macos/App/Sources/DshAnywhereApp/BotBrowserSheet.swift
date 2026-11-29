@@ -17,6 +17,8 @@ struct BotBrowserSheet: View {
     @State private var scale: CGFloat = 1
     @State private var offset: CGSize = .zero
     @State private var pinchBase: CGFloat?
+    /// 拖动起点的既有偏移（value.translation 是本手势起点起的总位移，需锚定累积）。
+    @State private var panBase: CGSize?
     @State private var viewportSize: CGSize = .zero
 
     private var state: JsonObject? { model.snapshot.stateRaw }
@@ -235,8 +237,11 @@ struct BotBrowserSheet: View {
                     DragGesture()
                         .onChanged { value in
                             guard scale > 1.01 else { return }
-                            applyPan(translation: value.translation)
+                            let base = panBase ?? offset
+                            panBase = base
+                            applyPan(base: base, translation: value.translation)
                         }
+                        .onEnded { _ in panBase = nil }
                 )
                 .onTapGesture(count: 2) { resetZoom() }
             if case .error(let text)? = browser.frameOutcome {
@@ -290,8 +295,8 @@ struct BotBrowserSheet: View {
         }
     }
 
-    private func applyPan(translation: CGSize) {
-        offset = translation
+    private func applyPan(base: CGSize, translation: CGSize) {
+        offset = CGSize(width: base.width + translation.width, height: base.height + translation.height)
         clampPan()
     }
 
@@ -308,6 +313,7 @@ struct BotBrowserSheet: View {
         scale = 1
         offset = .zero
         pinchBase = nil
+        panBase = nil
     }
 
     /// 视口变化后原偏移可能越界，收回到界内。

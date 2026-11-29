@@ -115,7 +115,11 @@ final class BotBrowserModel {
     }
 
     private func fetch(ticket: BotBrowser.PollController.Ticket) async {
-        guard let session else { return }
+        guard let session else {
+            // 会话已拆除（退出中）：结算票据以免在途悬挂，结果不再展示
+            _ = poller.onResponse(ticket, .error(I18n.tr("连接已断开", "Disconnected")))
+            return
+        }
         let result = await session.chatAction(endpoint: "browser-frame", payloadJson: BotBrowser.Requests.frame(botId: ticket.botId))
         // base64 解码与图片采样在后台队列完成，不阻塞主线程
         let decoded: (BotBrowser.FrameOutcome, NSImage?) = await withCheckedContinuation { continuation in
@@ -128,6 +132,8 @@ final class BotBrowserModel {
                 continuation.resume(returning: (outcome, image))
             }
         }
+        // 结算前重估门控：等待期间失活/离线即作废本次在途回包
+        poller.setActive(visible: true, foreground: isAppActive, online: isOnline)
         // 已关闭 sheet / 失活 / 切换目标：旧回包丢弃
         guard let accepted = poller.onResponse(ticket, decoded.0) else { return }
         apply(accepted, image: decoded.1)
