@@ -141,6 +141,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/swiftui-sheet-item-b75bc2.yaml
+    macos-swiftui-sheet-alert-ac6ace:
+      title: macOS SwiftUI 同视图链上第二个 sheet/alert 修饰符被静默抑制：确认类交互用行内展开
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/macos-swiftui-sheet-alert-ac6ace.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运

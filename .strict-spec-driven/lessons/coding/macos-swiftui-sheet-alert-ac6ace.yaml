@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: macos-swiftui-sheet-alert-ac6ace
+  title: macOS SwiftUI 同视图链上第二个 sheet/alert 修饰符被静默抑制：确认类交互用行内展开
+category: coding
+status: active
+created_at: '2026-11-29T09:19:13.316Z'
+updated_at: '2026-11-29T09:19:13.316Z'
+context: 'macos-bot-group-manage 真机验收（2026-11-29，CI 产物 sdk 26.5）：挂在 Menu 内的 .sheet(item:) 从不呈现；移到窗口根后仍被抑制——ContentView shellView 上已有 .sheet(item: manage.sheet)，追加的第二个 .sheet(item: confirm) 与改用的 .alert 均不呈现且无任何编译/运行警告；本地 debug 构建（非 bundle 启动）上 sheet 内按钮 AXPress 还会静默失效，CI 产物上有效——本地快速迭代结论不可信'
+observation: 同一视图链上第一个呈现修饰符占用通道后，后续 sheet/alert 修饰符静默失效；CGEvent 坐标点击在该环境被阻止；SwiftUI 深层内容的 AX 导出不稳定（link 按钮文本、sheet 底部分区、侧栏行文本可能全部缺失），坐标估算会因布局重排失效
+takeaway: macOS SwiftUI 的二次确认一律用行内展开（ManageInlineConfirm 模式：点触发行后原地渲染确认条+取消/确认按钮），零呈现依赖；真机驱动用 AppleScript 递归遍历+AXParent 上溯+按元素位置 AXPress，并以像素扫描（蓝/橙行分析）交叉定位；grep 检查编译输出要用完整输出而非 'grep -c " error"'（颜色码导致假阴性，本变更因此推过一次必然失败的 CI）
+applies_when: macos/App 任何需要确认框、弹层或第二呈现通道的变更；以及真机 AX 驱动验收的脚本编写
+occurrences:
+  - origin: macos-bot-group-manage 真机验收两轮修复（提交 7ad1e84 alert 尝试无效 → a2aede1/9a0750c 行内确认）
+    date: '2026-11-29'
+    evidence: 真机日志：update-bot id,model,changeEngine ok（行内确认后）；删除取消路径 0 请求；CI run 46245158885 因 grep 假阴性推送了编译失败代码
