@@ -1,6 +1,7 @@
 import DshCore
 import Foundation
 import Observation
+import os
 
 /// DSH Agent 聊天编排（macos-agents）：agent-chat 首页与更早分页（cursor 原样透传）、
 /// 条目只读渲染（复用 ChatRender）、发送经发送箱（send {sessionId: 当前会话}）、
@@ -10,6 +11,7 @@ import Observation
 @MainActor
 @Observable
 final class AgentChatModel {
+    private static let diag = Logger(subsystem: "work.keepwriting.dshanywhere", category: "agents-diag")
     private(set) var agentId: String?
     private(set) var items: [ChatRender.Item] = []
     private(set) var loading = false
@@ -76,7 +78,11 @@ final class AgentChatModel {
 
     /// 读当前会话首页（合并本地行；会话切换时重置）。
     func refresh() {
-        guard let session = sessionBox?.model, let agentId, let id = currentSessionTarget else { return }
+        Self.diag.info("refresh agentId=\(String(describing: self.agentId), privacy: .public)")
+        guard let session = sessionBox?.model, let agentId, let id = currentSessionTarget else {
+            Self.diag.info("refresh guard failed")
+            return
+        }
         refreshTask?.cancel()
         refreshTask = Task { [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -104,6 +110,7 @@ final class AgentChatModel {
     /// 快照变化（stateRevision/liveKey 变化）重读当前会话——Agent 回复的呈现通道。
     /// Agent 已不在 state（别处移除）时回团队。
     func snapshotDidChange() {
+        Self.diag.info("snapshotDidChange agentId=\(String(describing: self.agentId), privacy: .public) refreshTask=\(self.refreshTask == nil ? "nil" : "busy", privacy: .public)")
         guard let agentId else { return }
         guard let agent else {
             sessionBox?.model?.selectAgent(nil)
@@ -120,10 +127,12 @@ final class AgentChatModel {
             refreshTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard let self, !Task.isCancelled else { return }
+                Self.diag.info("debounce fired -> refresh")
                 self.refreshTask = nil
                 self.refresh()
             }
         } else {
+            Self.diag.info("debounce skipped (busy)")
             pendingRerun = true
         }
     }
