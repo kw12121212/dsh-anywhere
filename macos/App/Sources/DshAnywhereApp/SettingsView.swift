@@ -203,6 +203,10 @@ struct SettingsView: View {
 
             HStack {
                 // 固定在底栏而不放进表单：窗口较矮时表单会滚动裁切，关于入口必须保持可见。
+                Button(I18n.tr("本地 Agent…", "Local Agents…")) {
+                    showingLocalAgents = true
+                }
+
                 Button("关于 \(AppIdentity.displayName)…") {
                     NSApplication.shared.orderFrontStandardAboutPanel(nil)
                 }
