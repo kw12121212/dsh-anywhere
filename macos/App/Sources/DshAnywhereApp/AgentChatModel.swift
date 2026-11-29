@@ -1,7 +1,6 @@
 import DshCore
 import Foundation
 import Observation
-import os
 
 /// DSH Agent 聊天编排（macos-agents）：agent-chat 首页与更早分页（cursor 原样透传）、
 /// 条目只读渲染（复用 ChatRender）、发送经发送箱（send {sessionId: 当前会话}）、
@@ -11,7 +10,6 @@ import os
 @MainActor
 @Observable
 final class AgentChatModel {
-    private static let diag = Logger(subsystem: "work.keepwriting.dshanywhere", category: "agents-diag")
     private(set) var agentId: String?
     private(set) var items: [ChatRender.Item] = []
     private(set) var loading = false
@@ -78,28 +76,38 @@ final class AgentChatModel {
 
     /// 读当前会话首页（合并本地行；会话切换时重置）。
     func refresh() {
-        Self.diag.info("refresh agentId=\(String(describing: self.agentId), privacy: .public)")
-        guard let session = sessionBox?.model, let agentId, let id = currentSessionTarget else {
-            Self.diag.info("refresh guard failed")
+        guard let session = sessionBox?.model, let agentId, let id = currentSessionTarget else { return }
+        if refreshTask != nil {
+            // 在途：排队为完成后补跑一次（不丢快照变化事件）
+            pendingRerun = true
             return
         }
-        refreshTask?.cancel()
         refreshTask = Task { [weak self] in
-            guard let self, !Task.isCancelled else { return }
-            self.loading = items.isEmpty
-            let result = await session.chatAction(endpoint: "agent-chat", payloadJson: DshAgents.Requests.chat(agentId: agentId))
-            self.loading = false
-            guard !Task.isCancelled, self.agentId == agentId, self.currentSessionTarget == id else { return }
-            guard case .ok(let value) = result else {
-                if self.items.isEmpty {
-                    self.notice = I18n.tr("聊天加载失败", "Could not load the chat")
-                }
-                return
-            }
-            let page = DsbotModels.decodeChatPage(value)
-            self.currentSession = page.sessionId
-            self.applyPage(page, reset: true)
+            await self?.runRefresh(session: session, agentId: agentId, target: id)
         }
+    }
+
+    private func runRefresh(session: AppSessionModel, agentId: String, target: String?) async {
+        defer {
+            refreshTask = nil
+            if pendingRerun {
+                pendingRerun = false
+                refresh()
+            }
+        }
+        loading = items.isEmpty
+        let result = await session.chatAction(endpoint: "agent-chat", payloadJson: DshAgents.Requests.chat(agentId: agentId))
+        loading = false
+        guard agentId == self.agentId, currentSessionTarget == target else { return }
+        guard case .ok(let value) = result else {
+            if items.isEmpty {
+                notice = I18n.tr("聊天加载失败", "Could not load the chat")
+            }
+            return
+        }
+        let page = DsbotModels.decodeChatPage(value)
+        currentSession = page.sessionId
+        applyPage(page, reset: true)
     }
 
     /// 当前应读的会话（state 里的最新会话；读页期间以本地记录的目标为准）。
@@ -110,7 +118,6 @@ final class AgentChatModel {
     /// 快照变化（stateRevision/liveKey 变化）重读当前会话——Agent 回复的呈现通道。
     /// Agent 已不在 state（别处移除）时回团队。
     func snapshotDidChange() {
-        Self.diag.info("snapshotDidChange agentId=\(String(describing: self.agentId), privacy: .public) refreshTask=\(self.refreshTask == nil ? "nil" : "busy", privacy: .public)")
         guard let agentId else { return }
         guard let agent else {
             sessionBox?.model?.selectAgent(nil)
@@ -127,12 +134,10 @@ final class AgentChatModel {
             refreshTask = Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 250_000_000)
                 guard let self, !Task.isCancelled else { return }
-                Self.diag.info("debounce fired -> refresh")
                 self.refreshTask = nil
                 self.refresh()
             }
         } else {
-            Self.diag.info("debounce skipped (busy)")
             pendingRerun = true
         }
     }
