@@ -77,8 +77,26 @@ final class ManageModel {
 
     var inspectorTab: InspectorTab = .side
     var sheet: Sheet?
-    /// 待呈现的确认框（删除/释放/引擎切换；统一在窗口根呈现——挂在 Menu 内的 sheet 不会呈现）。
-    var confirm: ManageConfirm?
+    /// 头部快速切换的待确认引擎切换（行内确认条，ChatView 渲染；模态确认会被既有呈现通道抑制）。
+    var pendingEngine: PendingEngine?
+
+    struct PendingEngine: Equatable {
+        let botId: String
+        let ref: String
+    }
+
+    /// 确认引擎切换（带 changeEngine:true 写入）。
+    func confirmPendingEngine() {
+        guard let pending = pendingEngine else { return }
+        pendingEngine = nil
+        write(key: "\(pending.botId):model", endpoint: "update-bot",
+              payloadJson: BotManage.Requests.updateModel(pending.botId, pending.ref, changeEngine: true),
+              effect: .fields(kind: "bots", id: pending.botId, fields: jfields(("model", .string(pending.ref)))))
+    }
+
+    func cancelPendingEngine() {
+        pendingEngine = nil
+    }
     /// 写失败的服务端原因（由打开中的面板/表单显示，可收起）。
     var notice: String?
 

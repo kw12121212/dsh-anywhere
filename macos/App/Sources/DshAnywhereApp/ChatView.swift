@@ -58,6 +58,17 @@ struct ChatView: View {
             GeometryReader { geo in
                 VStack(spacing: 0) {
                     messageList
+                    if let pending = model.manage.pendingEngine, pending.botId == (chat.botId ?? entry.id) {
+                        ManageInlineConfirm(
+                            title: I18n.tr("切换运行方式？", "Change what it runs on?"),
+                            text: I18n.tr("本地 Agent 与模型之间切换会为它的每个聊天开始新的分段。", "Switching between a local agent and a model starts a new part in each of its chats."),
+                            confirmLabel: I18n.tr("确认切换", "Confirm switch"),
+                            onConfirm: { model.manage.confirmPendingEngine() },
+                            onCancel: { model.manage.cancelPendingEngine() }
+                        )
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 4)
+                    }
                     privateBars
                     CardsDockView(model: model, entry: entry, availableHeight: geo.size.height)
                 }

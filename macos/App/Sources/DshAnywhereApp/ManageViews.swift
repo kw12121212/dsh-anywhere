@@ -343,6 +343,37 @@ struct ManageConfirm: Identifiable {
     let action: () -> Void
 }
 
+/// 行内二次确认（非模态：同视图上第二个 sheet/alert 修饰符会被抑制，行内展开零呈现依赖）。
+struct ManageInlineConfirm: View {
+    let title: String
+    let text: String
+    let confirmLabel: String
+    let onConfirm: () -> Void
+    let onCancel: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+                Text(title).font(.callout.weight(.medium))
+            }
+            Text(text)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button(I18n.tr("取消", "Cancel"), action: onCancel)
+                Button(confirmLabel, role: .destructive, action: onConfirm)
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(8)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+    }
+}
+
 // MARK: - Bot 详情检查器面板
 
 /// Bot 详情检查器（macos-bot-group-manage）：摘要（头像色、名称、标签、Main/私有、模型、
@@ -450,6 +481,8 @@ struct BotSettingsSheet: View {
 
     @State private var picker: PickerKind?
     @State private var efforts: BotManage.Efforts?
+    @State private var confirmingDelete = false
+    @State private var engineConfirm: EngineConfirm?
 
     var body: some View {
         Group {
@@ -533,6 +566,18 @@ struct BotSettingsSheet: View {
                                 enabled: !manage.busy("\(botId):effort")
                             ) { picker = .effort }
                         }
+                        if let pending = engineConfirm {
+                            ManageInlineConfirm(
+                                title: I18n.tr("切换运行方式？", "Change what it runs on?"),
+                                text: I18n.tr("本地 Agent 与模型之间切换会为它的每个聊天开始新的分段。", "Switching between a local agent and a model starts a new part in each of its chats."),
+                                confirmLabel: I18n.tr("确认切换", "Confirm switch"),
+                                onConfirm: {
+                                    engineConfirm = nil
+                                    saveModel(pending.next, changeEngine: true)
+                                },
+                                onCancel: { engineConfirm = nil }
+                            )
+                        }
                     }
 
                     if let perms = permissions {
@@ -597,6 +642,21 @@ struct BotSettingsSheet: View {
                     }
 
                     section(I18n.tr("管理", "Manage")) {
+                        if confirmingDelete {
+                            ManageInlineConfirm(
+                                title: I18n.tr("删除 \(p.name)？", "Delete \(p.name)?"),
+                                text: I18n.tr("聊天与记忆会一并移除，不能恢复。", "Its chats and memory go too; this cannot be undone."),
+                                confirmLabel: I18n.tr("删除", "Delete"),
+                                onConfirm: {
+                                    confirmingDelete = false
+                                    manage.write(key: "\(botId):delete", endpoint: "delete-bot", payloadJson: BotManage.Requests.idOnly(botId), effect: nil) { _ in
+                                        dismiss()
+                                        model.clearChatSelection()
+                                    }
+                                },
+                                onCancel: { confirmingDelete = false }
+                            )
+                        }
                         if BotManage.canDuplicate(p) {
                             ManageValueRow(
                                 label: I18n.tr("复制", "Duplicate"), value: "›", hint: I18n.tr("同样的设置，全新的记忆。", "Same settings, fresh memory."),
@@ -611,18 +671,9 @@ struct BotSettingsSheet: View {
                         if BotManage.canDelete(p) {
                             ManageValueRow(
                                 label: I18n.tr("删除", "Delete"), value: "›", hint: I18n.tr("删除后不能恢复。", "This cannot be undone."),
-                                enabled: !manage.busy("\(botId):delete")
+                                enabled: !manage.busy("\(botId):delete") && !confirmingDelete
                             ) {
-                                manage.confirm = ManageConfirm(
-                                    title: I18n.tr("请确认", "Please confirm"),
-                                    text: I18n.tr("删除 \(p.name)？聊天与记忆会一并移除，不能恢复。", "Delete \(p.name)? Its chats and memory go too; this cannot be undone."),
-                                    confirmLabel: I18n.tr("删除", "Delete")
-                                ) {
-                                    manage.write(key: "\(botId):delete", endpoint: "delete-bot", payloadJson: BotManage.Requests.idOnly(botId), effect: nil) { _ in
-                                        dismiss()
-                                        model.clearChatSelection()
-                                    }
-                                }
+                                confirmingDelete = true
                             }
                         }
                     }
@@ -877,20 +928,26 @@ struct RoomSettingsPanelView: View {
 
                     ManageSectionTitle(text: I18n.tr("管理", "Manage"))
                     panelBox {
+                        if confirmingDelete {
+                            ManageInlineConfirm(
+                                title: I18n.tr("删除群聊「\(room.name)」？", "Delete \"\(room.name)\"?"),
+                                text: I18n.tr("成员仍留在团队里；群的记录会归档。", "Its members stay on the team; its history is archived."),
+                                confirmLabel: I18n.tr("删除", "Delete"),
+                                onConfirm: {
+                                    confirmingDelete = false
+                                    manage.write(key: "\(roomId):delete", endpoint: "delete-room", payloadJson: GroupManage.Requests.delete(roomId), effect: nil) { _ in
+                                        model.clearChatSelection()
+                                    }
+                                },
+                                onCancel: { confirmingDelete = false }
+                            )
+                        }
                         ManageValueRow(
                             label: I18n.tr("删除群聊", "Delete group"), value: "›",
                             hint: I18n.tr("成员仍留在团队里；群的记录会归档。", "Its members stay on the team; its history is archived."),
-                            enabled: !manage.busy("\(roomId):delete")
+                            enabled: !manage.busy("\(roomId):delete") && !confirmingDelete
                         ) {
-                            manage.confirm = ManageConfirm(
-                                title: I18n.tr("请确认", "Please confirm"),
-                                text: I18n.tr("删除群聊「\(room.name)」？成员仍留在团队里，群的记录会归档。", "Delete \"\(room.name)\"? Its members stay on the team; its history is archived."),
-                                confirmLabel: I18n.tr("删除", "Delete")
-                            ) {
-                                manage.write(key: "\(roomId):delete", endpoint: "delete-room", payloadJson: GroupManage.Requests.delete(roomId), effect: nil) { _ in
-                                    model.clearChatSelection()
-                                }
-                            }
+                            confirmingDelete = true
                         }
                     }
                 }
@@ -949,6 +1006,7 @@ struct RoomSettingsPanelView: View {
     @State private var showingMembers = false
     @State private var showingAdmin = false
     @State private var showingPermission = false
+    @State private var confirmingDelete = false
 }
 
 /// 面板内分节内容盒。
@@ -960,30 +1018,6 @@ private func panelBox(@ViewBuilder content: () -> some View) -> some View {
     .padding(10)
     .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
     .frame(maxWidth: .infinity, alignment: .leading)
-}
-
-/// 确认 sheet（删除/释放/引擎切换共用）：两个按钮都先收起再执行动作。
-struct ManageConfirmSheet: View {
-    let confirm: ManageConfirm
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        VStack(spacing: 12) {
-            Text(confirm.title).font(.headline)
-            Text(confirm.text).font(.callout).fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button(I18n.tr("取消", "Cancel"), role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button(confirm.confirmLabel) {
-                    dismiss()
-                    confirm.action()
-                }
-                .keyboardShortcut(.defaultAction)
-            }
-        }
-        .padding(20)
-        .frame(minWidth: 320)
-    }
 }
 
 // MARK: - 成员管理 sheet
@@ -1328,6 +1362,8 @@ struct PrivateArchivesSheet: View {
     @Bindable var model: AppSessionModel
     @Environment(\.dismiss) private var dismiss
 
+    @State private var releasing: String?
+
     private var manage: ManageModel { model.manage }
     private var archives: [BotManage.PrivateArchive] { BotManage.privateArchives(model.snapshot.stateRaw) }
 
@@ -1356,24 +1392,32 @@ struct PrivateArchivesSheet: View {
                             .padding(.top, 8)
                     }
                     ForEach(archives, id: \.id) { archive in
-                        HStack(alignment: .firstTextBaseline) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(archive.name)
-                                if let dir = archive.workDir {
-                                    Text(dir).font(.caption2).foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            HStack(alignment: .firstTextBaseline) {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(archive.name)
+                                    if let dir = archive.workDir {
+                                        Text(dir).font(.caption2).foregroundStyle(.secondary)
+                                    }
                                 }
-                            }
-                            Spacer()
-                            Button(I18n.tr("释放", "Release"), role: .destructive) {
-                                manage.confirm = ManageConfirm(
-                                    title: I18n.tr("请确认", "Please confirm"),
-                                    text: I18n.tr("释放 \(archive.name) 保留的文件夹、记忆和聊天？其他 Bot 将可以访问。", "Release what \(archive.name) kept closed? Other Bots will be able to read it."),
-                                    confirmLabel: I18n.tr("释放", "Release")
-                                ) {
-                                    manage.write(key: "release:\(archive.id)", endpoint: "private-release", payloadJson: BotManage.Requests.idOnly(archive.id), effect: nil)
+                                Spacer()
+                                Button(I18n.tr("释放", "Release"), role: .destructive) {
+                                    releasing = archive.id
                                 }
+                                .disabled(manage.busy("release:\(archive.id)") || releasing == archive.id)
                             }
-                            .disabled(manage.busy("release:\(archive.id)"))
+                            if releasing == archive.id {
+                                ManageInlineConfirm(
+                                    title: I18n.tr("释放 \(archive.name)？", "Release \(archive.name)?"),
+                                    text: I18n.tr("其他 Bot 将可以访问它保留的文件夹、记忆和聊天。", "Other Bots will be able to read what it kept closed."),
+                                    confirmLabel: I18n.tr("释放", "Release"),
+                                    onConfirm: {
+                                        releasing = nil
+                                        manage.write(key: "release:\(archive.id)", endpoint: "private-release", payloadJson: BotManage.Requests.idOnly(archive.id), effect: nil)
+                                    },
+                                    onCancel: { releasing = nil }
+                                )
+                            }
                         }
                         .padding(8)
                         .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
@@ -1449,20 +1493,16 @@ struct ModelQuickMenu: View {
 
     private func pick(_ ref: String) {
         guard let p = profile, ref != p.currentModel else { return }
-        let save = { (changeEngine: Bool) in
-            manage.write(key: "\(botId):model", endpoint: "update-bot", payloadJson: BotManage.Requests.updateModel(botId, ref, changeEngine: changeEngine),
-                         effect: .fields(kind: "bots", id: botId, fields: jfields(("model", .string(ref)))))
-        }
         if BotManage.needsEngineConfirm(current: p.currentModel, next: ref) {
-            manage.confirm = ManageConfirm(
-                title: I18n.tr("切换运行方式？", "Change what it runs on?"),
-                text: I18n.tr("本地 Agent 与模型之间切换会为它的每个聊天开始新的分段。", "Switching between a local agent and a model starts a new part in each of its chats."),
-                confirmLabel: I18n.tr("确认", "Confirm")
-            ) {
-                save(true)
-            }
+            // 引擎切换确认走行内确认条（ChatView 渲染；模态 sheet 会被既有呈现通道抑制）
+            manage.pendingEngine = .init(botId: botId, ref: ref)
         } else {
-            save(false)
+            saveModel(ref, changeEngine: false)
         }
+    }
+
+    private func saveModel(_ ref: String, changeEngine: Bool) {
+        manage.write(key: "\(botId):model", endpoint: "update-bot", payloadJson: BotManage.Requests.updateModel(botId, ref, changeEngine: changeEngine),
+                     effect: .fields(kind: "bots", id: botId, fields: jfields(("model", .string(ref)))))
     }
 }
