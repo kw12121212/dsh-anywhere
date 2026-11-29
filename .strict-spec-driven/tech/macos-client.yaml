@@ -91,3 +91,10 @@ rules:
         - 'WindowGroup(AppIdentity.displayName) { ContentView(...) } 配 CommandGroup(replacing: .newItem) {}，关窗后进程存活、Dock 重开按 window-state.json 恢复'
       bad:
         - 'Window("DSH Anywhere", id: "main") { ContentView(...) }——真机关窗即退出应用'
+  macos-manage-optimistic-writes:
+    strength: MUST
+    statement: macOS 原生客户端的 Bot/群管理字段级写端点（update-bot、set-main、set-flags、update-room 及后续 bot-capability 等同族）必须采用乐观写入：写请求发出前登记字段补丁（目标 bot/room id + 字段值，null=清除该键；set-main 改 mainBotIds；create-bot/duplicate-bot/create-room 以应答携带的新对象作插入补丁）并立即在快照装饰层上屏，每份新 state 到达时对全部在途补丁重新叠加（防止旧增量覆盖乐观值）；控制器 lastState 与 revision 游标恒存服务端原文、不被补丁污染；写成功后补拉 state 再移除补丁，失败丢弃补丁并整体重取，显示服务端原因。叠加纯逻辑必须位于 DshCore 并有 swift test 覆盖；整对象删除类写（delete-bot/delete-room/private-release）不做本地删除乐观，以成功后补拉 state 落定
+    rationale: 上游手机端参考（DS-Bot 0.3.10 mobile/）指出在途写会被旧轮询 state 覆盖，朴素本地改写需重置 revision 整体重取；装饰层方案让 feed 增量合并与 revision 机制零改动，失败路径只需丢弃补丁即回到真实服务端态；后续 models-capabilities 等管理写复用同一机制，规则先行避免各变更自造写入语义
+    enforcement:
+      method: test
+      detail: DshCore ManageWrites：补丁登记/清理/overlay(state)；MacosSessionController.setStateDecorator+reemitState 注入；DshCore 测试覆盖叠加、插入、set-main、null 清除、清理恢复与新 state 重叠加

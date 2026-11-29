@@ -344,7 +344,7 @@ requirements:
         - THEN: 两条 @提及 随消息提交，被提及成员并行开工，回复实时呈现不重复
   macos-side-chat-shell:
     strength: MUST
-    statement: 右侧检查器 Side chat 面板（macOS 原生）：私聊选中时检查器显示该 Bot 的旁路会话——新建（side-new）、提问（side-ask recent:true，不运行工具不打断工作）、取消（side-cancel）、关闭（side-close）；回答条目经 state.sideChats 刷新取回（不走 feed），进行中状态跨聊天切换与后台返回保留；回答区标注「基于目前进度回答，未运行任何工具」；不接受附件（提示与网页端一致）；入口为聊天头部「旁路提问」按钮与输入 /side；「详情与 Side chat 将在后续版本提供」占位移除（详情页由后续里程碑承接时检查器承载）
+    statement: 右侧检查器 Side chat 面板（macOS 原生）：私聊选中时检查器默认显示该 Bot 的旁路会话——新建（side-new）、提问（side-ask recent:true，不运行工具不打断工作）、取消（side-cancel）、关闭（side-close）；回答条目经 state.sideChats 刷新取回（不走 feed），进行中状态跨聊天切换与后台返回保留；回答区标注「基于目前进度回答，未运行任何工具」；不接受附件（提示与网页端一致）；入口为聊天头部「旁路提问」按钮与输入 /side；检查器顶部提供「详情 / 旁路」面板切换（详情面板与设置 sheet 由 macos-bot-manage 承接），群聊选中时检查器显示群设置面板（macos-group-manage 承接）；「详情与 Side chat 将在后续版本提供」占位已移除
     scenarios:
       sidechat-ask-keeps-working:
         - GIVEN: Bot 正在工作中，私聊已选中
@@ -354,3 +354,55 @@ requirements:
         - GIVEN: 私聊输入框输入 /side 今天进度如何 并发送
         - WHEN: 命令被识别
         - THEN: 不发送到主聊天，Side chat 面板打开并以此文本提问
+      panel-switch-keeps-sidechat:
+        - GIVEN: 私聊选中且检查器显示详情面板
+        - WHEN: 切回「旁路」面板
+        - THEN: 该 Bot 的旁路会话与进行中状态原样保留显示
+  macos-bot-manage:
+    strength: MUST
+    statement: macOS 原生客户端提供 Bot 管理：侧栏提供新建 Bot（名称为空、含 @/反引号/换行、为保留词（all/everyone/所有人/全体/user/you，忽略大小写）或与已有 Bot 重名时本地先提示不发请求；可选标签（≤24）、指令、模型与思考强度），创建成功后直接进入新 Bot 的私聊；Bot 详情在右侧检查器显示摘要（头像色、名称、标签、Main/私有标记、当前模型、工作文件夹只读），完整编辑用 sheet 分节表单：资料（名称 ≤40、标签、指令）、模型（按服务商分组选择，思考强度只列所选模型的级别且无级别时不显示）、权限预设（state.permissions 缺失或无选项时整节隐藏）、外观（20 形象与 12 色及默认）、隐私（私有开关：Main Bot、在群聊中或无自己的工作文件夹时禁用并说明原因；已私有可随时关闭）、Main Bot（私有 Bot 不可设、唯一 Main Bot 不可取消）、侧栏（磁贴不提供置顶；任何 Main Bot 不提供隐藏）、管理（复制：私有 Bot 不提供，成功后进入副本私聊；删除：Main Bot 不提供，须二次确认，删除后回到团队）；切换运行引擎（local-* 服务商与模型之间）须先确认再带 changeEngine:true 保存；团队有保留关闭的已删除私有 Bot 时可逐个释放（二次确认）；私聊聊天头部提供模型快速切换弹出菜单（按服务商分组、标记当前项、思考强度子菜单，efforts 按模型缓存）。字段级修改（update-bot/set-main/set-flags）采用乐观写入：提交后立即在界面上屏，服务端确认后落定；被服务端拒绝时显示服务端给出的原因、界面回滚为服务端当前设置。所有修改保存后网页端显示相同设置
+    scenarios:
+      edit-syncs:
+        - GIVEN: 已连接且团队中有非 Main 的 Bot A
+        - WHEN: 在 A 的设置表单把标签改为「研究」、模型改为另一个服务商的模型、思考强度选 High、权限预设选只读并保存
+        - THEN: 表单显示新设置（提交即上屏），网页端 A 的设置页显示相同的标签、模型、思考强度与权限预设
+      create-bot:
+        - GIVEN: 团队已有名为 Alice 的 Bot
+        - WHEN: 在新建 Bot 表单输入 alice 尝试创建，再改为 Bob、填写标签与指令、选择模型后创建
+        - THEN: 第一次本地提示重名且不发出请求；第二次创建成功并直接进入 Bob 的私聊，网页端出现 Bob 且设置相同
+      duplicate-delete:
+        - GIVEN: Bot A 非私有、非 Main Bot
+        - WHEN: 在 A 的详情点复制；再在副本详情点删除并在确认框确认
+        - THEN: 复制后进入副本私聊、网页端出现副本；确认删除后回到团队，副本从两端消失；在确认框取消则不删除
+      main-private-gating:
+        - GIVEN: Bot A 是唯一的 Main Bot，Bot B 在一个群聊中
+        - WHEN: 分别打开 A 与 B 的设置表单
+        - THEN: A 的 Main Bot 开关不可关闭且不提供删除；B 的私有开关禁用并说明需先离开群聊；把非私有的 Bot C 设为 Main Bot 后网页端 C 显示为 Main Bot
+      engine-confirm:
+        - GIVEN: Bot A 运行在普通模型上
+        - WHEN: 在模型选择或头部快速切换菜单选择一个本地 Agent
+        - THEN: 先弹出确认说明将切换运行方式；确认后保存成功，取消则模型不变
+      optimistic-rollback:
+        - GIVEN: 服务端会拒绝某项修改（如保留中的名称，客户端无从提前得知）
+        - WHEN: 在设置表单保存该修改
+        - THEN: 提交后界面立即显示修改值；被拒绝后显示服务端给出的原因，界面回滚为服务端当前设置
+  macos-group-manage:
+    strength: MUST
+    statement: macOS 原生客户端提供群管理：侧栏提供新建群聊（可选群名；管理员默认第一个 Main Bot，没有则第一个 Bot，可改选；其他成员从可搜索的 Bot 列表勾选，私有 Bot 不出现在候选），创建成功后直接进入新群聊（与网页端一致由管理员打招呼）；群设置在右侧检查器以表单呈现：群名（留空保存回到按成员自动命名）、公告（最多 2000 字）、成员（展示与管理成员 sheet：可搜索多选、全量一次提交；至少 2 个至多 12 个、私有 Bot 不能加入，人数不对时本地先提示；管理员离开时提示将失去管理员而不拦截）、管理员（成员之一或无）、回复模式（管理员优先/全员轮流；按实际生效模式显示——仅 mode 为 admin 且管理员仍是团队成员时为管理员优先，否则全员轮流；无管理员时不能选管理员优先）、统一权限预设（对所有成员相同或各 Bot 用自己的，state.permissions 缺失时隐藏）、侧栏置顶与隐藏、删除群（二次确认，删除后回到团队，成员仍留在团队）。update-room/set-flags 字段修改采用乐观写入：提交后立即上屏，服务端确认后落定；被服务端拒绝时显示服务端给出的原因、界面回滚为服务端当前设置（如群名与其他群重名）。所有修改保存后网页端显示相同设置
+    scenarios:
+      create-room:
+        - GIVEN: 团队有 Bot A（Main）、B、C
+        - WHEN: 在新建群聊表单选 A 为管理员、勾选 B 与 C、群名填「发布组」并创建
+        - THEN: 进入「发布组」群聊；网页端出现该群，成员 A、B、C，管理员 A
+      edit-room:
+        - GIVEN: 群 G 有成员 A、B，管理员 A，回复模式管理员优先
+        - WHEN: 在 G 的检查器设置改公告、加入成员 C、把管理员改为 B、回复模式改为全员轮流、统一权限设为只读
+        - THEN: 设置表单显示新设置（提交即上屏），网页端 G 的设置相同
+      delete-room:
+        - GIVEN: 群 G 存在
+        - WHEN: 在 G 的设置点删除并确认
+        - THEN: 回到团队，G 从两端消失；在确认框取消则不删除
+      member-limits:
+        - GIVEN: 群 G 有成员 A、B；团队里有私有 Bot P；另一个群叫「闲聊群」
+        - WHEN: 在成员管理取消 B 后保存；查看候选列表；再把 G 改名为「闲聊群」
+        - THEN: 第一次本地提示群聊至少需要 2 个 Bot 且不发请求；候选列表不出现 P；改名时显示服务端给出的重名原因，群名回滚不变
