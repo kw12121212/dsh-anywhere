@@ -365,6 +365,7 @@ struct ManageInlineConfirm: View {
             HStack {
                 Spacer()
                 Button(I18n.tr("取消", "Cancel"), action: onCancel)
+                    .keyboardShortcut(.cancelAction)
                 Button(confirmLabel, role: .destructive, action: onConfirm)
                     .keyboardShortcut(.defaultAction)
             }

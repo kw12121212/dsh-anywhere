@@ -114,7 +114,9 @@ struct AgentChatView: View {
                         HStack {
                             Spacer()
                             Button(I18n.tr("取消", "Cancel")) { renaming = false }
+                                .keyboardShortcut(.cancelAction)
                             Button(I18n.tr("保存", "Save")) { applyRename() }
+                                .keyboardShortcut(.defaultAction)
                                 .disabled(renameProblem != nil)
                         }
                     }
