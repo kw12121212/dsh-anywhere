@@ -3,27 +3,7 @@ schema_version: 1
 artifact_type: question_list
 schema_file: templates/strict-spec-driven/schemas/question-list.yaml
 change: macos-avatars-folders
-open:
-  - id: requirement-outcome
-    question: What observable difference proves the problem is solved?
-    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
-    status: open
-    kind: requirement
-  - id: requirement-trigger
-    question: Why now — what forced this?
-    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
-    status: open
-    kind: requirement
-  - id: requirement-non-goals
-    question: What must explicitly not change?
-    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
-    status: open
-    kind: requirement
-  - id: requirement-interpretation
-    question: Which reading of the request is intended, where more than one is possible?
-    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
-    status: open
-    kind: requirement
+open: []
 resolved:
   - id: requirement-problem
     question: What is concretely going wrong today, and for whom?
@@ -38,3 +18,31 @@ resolved:
     answer: 继续适用：沿用 2026-11-27 用户持续授权——代理自动提交推送、workflow_dispatch 触发 CI、下载产物 vtool 核对后在 Mac 真机逐项验收（mock 构造头像与文件夹全流程含裁剪压缩与被拒路径，辅以真实团队只读核对，不触碰真实团队写端点），通过后自动归档；仅发现阻塞缺陷时停下报告
     status: resolved
     answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: Bot 详情可从头像库选择照片（网页端同照片）、移除照片保留形象；头像库可导入（方形裁剪压缩后新增/重复/失败结果可见）、删除（行内二次确认）；Bot/群设置可经面包屑浏览或手输完整路径选择工作文件夹、改回默认，被拒位置显示原因；侧栏可进入团队工作区设置（确认后生效，网页端一致）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most likely thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: macos-native-manage 里程碑顺序推进，macos-bot-group-manage 已归档、本变更依赖已满足；对应 Android dsbot-avatars/dsbot-folders 已归档可对等
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 私聊/群聊/Side chat/停靠区/附件/通知条/侧栏列表/Bot 群管理/Agent 行为不变；头像图片不写日志与诊断上报；不用本机文件面板选服务器路径；folder-pick 不调用；保存不自动重试
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked.'
+    answer: 按 android-dsbot avatar-library 与 work-folder-picker 规格复刻，macOS 平台映射（里程碑 details）：相册/相机→NSOpenPanel 多选与 Finder 拖入；手机裁剪页→sheet 内方形裁剪视图（拖动+缩放滑杆）；文件夹选择页→sheet；团队页入口→侧栏 + 菜单；二次确认→行内确认条；验收按 mock --manage 的 avatar-*/folder-* 端点与网页端一致性
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
