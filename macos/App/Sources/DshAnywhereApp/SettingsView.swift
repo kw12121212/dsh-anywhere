@@ -226,12 +226,14 @@ struct SettingsView: View {
             .tabItem {
                 Label(I18n.tr("连接", "Connection"), systemImage: "antenna.radiowaves.left.and.right")
             }
+            .keyboardShortcut("1", modifiers: .command)
 
             // 本地 Agent（macos-agents）：设备级 CLI 配置，与聊天界面无关。
             LocalAgentsSettingsView(model: model)
                 .tabItem {
                     Label(I18n.tr("本地 Agent", "Local Agents"), systemImage: "person.crop.square.and.at.rectangle")
                 }
+                .keyboardShortcut("2", modifiers: .command)
         }
         .frame(minWidth: 520, idealWidth: 520, maxWidth: 560, minHeight: 440)
         .background(SettingsWindowAccessor(box: windowBox))
