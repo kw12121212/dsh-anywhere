@@ -7,24 +7,24 @@ sections:
   Implementation:
     dshcore-bot-browser:
       text: DshCore 移植 BotBrowser：POLL_INTERVAL_MS=2000ms、MAX_IMAGE_EDGE=2048、MAX_FRAME_BYTES=10MiB；HoldState/HoldInfo（by/reason/note/callId/sessionId）、hostHasDesktopChannel、holdOf、controlsOf（HostOff 全禁；desktopOnly 接管交还置灰停止可用；桌面宿主按持有状态）、Frame（description 不输出 URL/标题/字节）、FrameOutcome/ActionOutcome、decodeFrameResult（base64 上限与有效性、bot/browser-off 与 bot/not-found 映射、authExpired/网络文案、mime 缺省 image/jpeg）、decodeControlResult（takeover/give-back 收 browser-off 转 DesktopOnly）、holdLabel/hostOffTitle/hostOffDetail/noOpenBrowserText/desktopOnlyHintText、Requests frame/takeover/giveBack/stop、PollController（setTarget/setActive/shouldPoll/tryStart/onResponse 过期丢弃/retry、host-off 停轮询）
-      status: pending
+      status: complete
     app-browser-model:
       text: macos/App BotBrowserModel（@MainActor）：2 秒节拍驱动 PollController（每次发请求前重估门控：sheet 呈现中=可见、NSApp.isActive 且窗口未最小化=活跃、screen==connected=在线），browser-frame 应答分类后后台队列解码 NSImage（CGImageSource 采样上限 2048），frameUrl/frameTitle/frameOutcome/takeoverUnsupported/error/info 内存状态，onDisappear 停轮询清空画面；接管/交还/停止经 chatAction 单飞（键 browser:botId:动作），成功提示、browser-off 转 DesktopOnly、失败显示服务端原因
-      status: pending
+      status: complete
     app-browser-sheet:
       text: macos/App BotBrowserSheet（manage.sheet 新 case browser(botId)）：头部 Bot 名·浏览器 + 持有状态徽章 + 等待交接 note + 页面标题/地址；错误/提示行；控制条（接管/交还/停止 + desktopOnly 提示，HostOff 时隐藏）；画面区（捏合缩放 1x–5x + 拖动平移 + 双击复位 + 还原缩放按钮、刷新失败浮层）；HostOff/未打开浏览器/错误/加载中降级态（HostOff 与错误带重试）；ManageModel.Sheet 枚举与 ContentView 分支接入
-      status: pending
+      status: complete
     app-entry-points:
       text: 入口：BotDetailPanelView 概览后「浏览器…」按钮（manage.sheet = .browser(botId)）；CardsDockView HandoffBody 增「接管」按钮直达同一 sheet（原已完成/跳过与降级说明保留）
-      status: pending
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：新增 BotBrowserTests（持有状态派生四态、controlsOf 全分支含双重降级、decodeFrameResult 各形态与上限边界、decodeControlResult browser-off 转换、PollController 时序：单飞/代际丢弃/host-off 停轮询/retry、请求体字面值）全绿；既有 234 不回退
-      status: pending
+      status: complete
       command: swift test --package-path macos/Core
     macos-app-local-build:
       text: 推送前本机 swift build --package-path macos/App（完整输出核对）
-      status: pending
+      status: complete
       command: swift build --package-path macos/App
     full-regression:
       text: 完整项目回归

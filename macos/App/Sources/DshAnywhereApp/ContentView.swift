@@ -215,6 +215,8 @@ struct ContentView: View {
                 title: folderTitle(target),
                 current: current
             )
+        case .browser(let botId):
+            BotBrowserSheet(model: model, botId: botId)
         }
     }
 

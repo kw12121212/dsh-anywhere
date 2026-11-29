@@ -114,7 +114,9 @@ struct CardsDockView: View {
         case .view(let p):
             PendingViewCard(sessionId: p.sessionId, raw: p.raw, fallbackTitle: p.title, answer: answer(item))
         case .handoff(let p):
-            HandoffBody(payload: p, answer: answer(item))
+            HandoffBody(payload: p, answer: answer(item)) {
+                model.manage.sheet = .browser(p.botId)
+            }
         case .learning(let proposal):
             LearningBody(proposal: proposal, answer: answer(item))
         case .connector(let request):
@@ -285,20 +287,21 @@ private struct SecretBody: View {
     }
 }
 
-// MARK: - 浏览器交接（原生端无浏览器通道：接管按降级规则提示，已完成/跳过照常）
+// MARK: - 浏览器交接（macos-bot-browser：「接管」直达浏览器 sheet；已完成/跳过照常作答）
 
 private struct HandoffBody: View {
     let payload: PendingDock.Payload.HandoffEntry
     let answer: (String, String) -> Void
+    let openBrowser: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(payload.note ?? I18n.tr("Bot 请你在浏览器里完成一步操作", "The Bot asks you to finish a step in the browser"))
                 .font(.callout.weight(.semibold))
-            Text(I18n.tr("接管浏览器需在桌面应用中操作，这里可直接反馈结果", "Taking over the browser requires the desktop app; you can report the result here"))
-                .font(.caption)
-                .foregroundStyle(.secondary)
             HStack {
+                Button(I18n.tr("接管", "Take over")) {
+                    openBrowser()
+                }
                 Button(I18n.tr("已完成", "Done")) {
                     answer("browser-give-back", PendingDock.Requests.giveBack(botId: payload.botId, callId: payload.callId, done: true))
                 }

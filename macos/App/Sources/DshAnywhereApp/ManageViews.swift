@@ -414,6 +414,9 @@ struct BotDetailPanelView: View {
                     Button(I18n.tr("设置…", "Settings…")) {
                         manage.sheet = .botSettings(botId)
                     }
+                    Button(I18n.tr("浏览器…", "Browser…")) {
+                        manage.sheet = .browser(botId)
+                    }
                     if !archives.isEmpty {
                         Divider()
                         Button(I18n.tr("已删除的私有 Bot（\(archives.count)）", "Deleted private Bots (\(archives.count))")) {
