@@ -7,16 +7,16 @@ sections:
   Implementation:
     dshcore-avatar-library:
       text: DshCore 移植 AvatarLibrary（MAX_URL/MAX_BYTES、mimeOf 魔数 PNG/JPEG/GIF/WebP、encode 先大小后格式、decode data URL、problemText、decodePage/decodeImport/importSummary、cropSquare zoom1..4、Requests library/import/delete）与 BotManage 补 updatePhoto/removePhoto 请求体；图片内容不写日志
-      status: pending
+      status: complete
     dshcore-work-folders:
       text: DshCore 移植 WorkFolders（decodeOverview canBrowse、decodeListing、visible、unquote、isFullPath POSIX/Windows 形态、pathProblemText、ListingGate 代次号、Requests list/teamWorkspace/botFolder/roomFolder、teamOf、roomFolder/roomName 读 state）
-      status: pending
+      status: complete
     app-avatar-image:
       text: macos/App AvatarImage：后台队列 CGImage 方形裁剪+256×256 缩放+JPEG 85/70/55/40 逐级压缩直到 AvatarLibrary.encode 通过；data URL 缩略图解码（CGImageSource 采样）；NSOpenPanel 多选图片与 fileURL 读取
-      status: pending
+      status: complete
     app-avatar-library-sheet:
       text: macos/App AvatarLibrarySheet（从 Bot 设置「从头像库选择」进入）：LazyVGrid 分页（最新在前、加载更多）、导入队列（面板/拖入→逐张方形裁剪视图：拖动定位+缩放滑杆→一次 avatar-import→新增/重复/失败摘要）、点选即 update-bot 设头像并关闭、删除行内二次确认；Bot 设置外观分节加照片行（缩略图/移除照片）
-      status: pending
+      status: complete
     app-folder-picker:
       text: macos/App FolderPickerSheet（FolderTarget bot/room/team）：folders 读取（失败重试/不支持浏览降级说明）、canBrowse 时 folder-list 面包屑逐级浏览（gate 代次号、隐藏项开关、截断提示、起点失败退回主目录）、手输完整路径本地校验、最近文件夹、Bot/群改回默认快捷项、保存单飞成功才关闭+新分段提示、群选团队工作区禁用说明、被拒服务端原因；接入 Bot 设置文件夹行、群设置工作文件夹行、侧栏 + 菜单「团队工作区…」（确认条）
       status: pending

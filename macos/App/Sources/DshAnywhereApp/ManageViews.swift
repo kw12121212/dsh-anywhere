@@ -599,6 +599,44 @@ struct BotSettingsSheet: View {
                             value: BotManage.shapeLabel(p.shape),
                             enabled: !manage.busy("\(botId):look")
                         ) { picker = .look }
+                        HStack(spacing: 10) {
+                            AvatarPhotoThumb(photo: p.photo, color: p.color, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(I18n.tr("照片头像", "Photo avatar"))
+                                Text(p.hasPhoto ? I18n.tr("已设照片头像", "Photo avatar set") : I18n.tr("未设照片，显示形象", "No photo; the character is shown"))
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button(I18n.tr("从头像库选择…", "Choose from library…")) {
+                                manage.sheet = .avatarLibrary(botId)
+                            }
+                            .buttonStyle(.link)
+                            .font(.caption)
+                            if p.hasPhoto {
+                                Button(I18n.tr("移除照片", "Remove photo"), role: .destructive) {
+                                    // 移除照片：有形象留形象（乐观），无形象清头像（直接写，成功回读）
+                                    let effect: ManageWrites.Effect? = p.shape.map { shape in
+                                        .fields(kind: "bots", id: botId, fields: jfields(("avatar", .object(jfields(("shape", .string(shape)))))))
+                                    }
+                                    manage.write(key: "\(botId):photo", endpoint: "update-bot", payloadJson: BotManage.Requests.removePhoto(botId, p.shape), effect: effect)
+                                }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                                .disabled(manage.busy("\(botId):photo"))
+                            }
+                        }
+                    }
+
+                    section(I18n.tr("工作文件夹", "Working folder")) {
+                        ManageValueRow(
+                            label: I18n.tr("文件夹", "Folder"),
+                            value: p.workDir ?? I18n.tr("团队工作区", "Team workspace"),
+                            hint: I18n.tr("保存后这个聊天会在新文件夹的新分段继续。", "After saving, this chat continues in a new part in the new folder."),
+                            enabled: true
+                        ) {
+                            manage.sheet = .folder(.bot(botId), p.workDir)
+                        }
                     }
 
                     section(I18n.tr("隐私", "Privacy")) {
@@ -904,9 +942,14 @@ struct RoomSettingsPanelView: View {
 
                     ManageSectionTitle(text: I18n.tr("工作文件夹", "Working folder"))
                     panelBox {
-                        Text(room.workDir ?? I18n.tr("各 Bot 用自己的文件夹", "Each Bot uses its own folder"))
-                            .font(.callout)
-                            .foregroundStyle(room.workDir == nil ? Color.secondary : Color.primary)
+                        ManageValueRow(
+                            label: I18n.tr("文件夹", "Folder"),
+                            value: room.workDir ?? I18n.tr("各 Bot 用自己的文件夹", "Each Bot uses its own folder"),
+                            hint: I18n.tr("设了群文件夹时，所有成员在群里都在这个文件夹工作。", "With a group folder, every member works there in this group."),
+                            enabled: true
+                        ) {
+                            manage.sheet = .folder(.room(roomId), room.workDir)
+                        }
                     }
 
                     ManageSectionTitle(text: I18n.tr("侧栏", "Sidebar"))

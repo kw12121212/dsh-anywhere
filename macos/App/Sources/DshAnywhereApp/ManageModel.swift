@@ -64,6 +64,8 @@ final class ManageModel {
         case newRoom
         case botSettings(String)
         case privateArchives
+        case avatarLibrary(String)
+        case folder(FolderTarget, String?)
 
         var id: String {
             switch self {
@@ -71,6 +73,8 @@ final class ManageModel {
             case .newRoom: return "new-room"
             case .botSettings(let id): return "bot-settings:\(id)"
             case .privateArchives: return "private-archives"
+            case .avatarLibrary(let id): return "avatar-library:\(id)"
+            case .folder(let target, _): return "folder:\(target)"
             }
         }
     }
@@ -158,7 +162,8 @@ final class ManageModel {
         endpoint: String,
         payloadJson: String,
         effect: ManageWrites.Effect?,
-        onOk: ((JsonValue) -> Void)? = nil
+        onOk: ((JsonValue) -> Void)? = nil,
+        onFailure: ((String) -> Void)? = nil
     ) {
         guard !inFlight.contains(key) else { return }
         if let effect {
@@ -168,7 +173,7 @@ final class ManageModel {
         inFlight.insert(key)
         notice = nil
         Task { [weak self] in
-            await self?.run(key: key, endpoint: endpoint, payloadJson: payloadJson, effect: effect, onOk: onOk)
+            await self?.run(key: key, endpoint: endpoint, payloadJson: payloadJson, effect: effect, onOk: onOk, onFailure: onFailure)
         }
     }
 
@@ -177,7 +182,8 @@ final class ManageModel {
         endpoint: String,
         payloadJson: String,
         effect: ManageWrites.Effect?,
-        onOk: ((JsonValue) -> Void)?
+        onOk: ((JsonValue) -> Void)?,
+        onFailure: ((String) -> Void)? = nil
     ) async {
         defer { inFlight.remove(key) }
         guard let session else { return }
@@ -200,14 +206,18 @@ final class ManageModel {
                 session.reemitState()
                 await session.refreshState()
             }
-            notice = BotManage.errorText(code: code, message: message)
+            let text = BotManage.errorText(code: code, message: message)
+            notice = text
+            onFailure?(text)
         case .failure:
             if effect != nil {
                 patchBox.remove(key: key)
                 session.reemitState()
                 await session.refreshState()
             }
-            notice = BotManage.errorText(code: nil, message: nil)
+            let text = BotManage.errorText(code: nil, message: nil)
+            notice = text
+            onFailure?(text)
         }
     }
 

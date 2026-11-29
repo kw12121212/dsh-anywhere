@@ -206,6 +206,29 @@ struct ContentView: View {
             BotSettingsSheet(model: model, botId: botId)
         case .privateArchives:
             PrivateArchivesSheet(model: model)
+        case .avatarLibrary(let botId):
+            AvatarLibrarySheet(model: model, botId: botId)
+        case .folder(let target, let current):
+            FolderPickerSheet(
+                model: model,
+                target: target,
+                title: folderTitle(target),
+                current: current
+            )
+        }
+    }
+
+    /// 文件夹选择 sheet 标题。
+    private func folderTitle(_ target: FolderTarget) -> String {
+        switch target {
+        case .bot(let id):
+            let name = BotManage.profileOf(model.snapshot.stateRaw, id)?.name ?? ""
+            return I18n.tr("工作文件夹 · \(name)", "Working folder · \(name)")
+        case .room(let id):
+            let name = WorkFolders.roomName(model.snapshot.stateRaw, id) ?? ""
+            return I18n.tr("工作文件夹 · \(name)", "Working folder · \(name)")
+        case .team:
+            return I18n.tr("团队工作区", "Team workspace")
         }
     }
 

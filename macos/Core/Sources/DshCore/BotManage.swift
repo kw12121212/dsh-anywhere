@@ -398,6 +398,18 @@ public enum BotManage: Sendable {
             "{" + field("id", id) + ",\(JsonString.of("avatar")):{" + field("shape", shape) + "}}"
         }
 
+        /// 设照片头像（macos-avatars-folders）：保留形象，换上照片（网页端 {...bot.avatar, image}）。
+        public static func updatePhoto(_ id: String, _ shape: String?, _ image: String) -> String {
+            let avatar = (shape.map { "{\(field("shape", $0))," } ?? "{") + field("image", image) + "}"
+            return "{" + field("id", id) + ",\"avatar\":" + avatar + "}"
+        }
+
+        /// 移除照片：有形象时只留形象，否则清除头像。
+        public static func removePhoto(_ id: String, _ shape: String?) -> String {
+            let avatar = shape.map { "{\(field("shape", $0))}" } ?? "null"
+            return "{" + field("id", id) + ",\"avatar\":" + avatar + "}"
+        }
+
         public static func idOnly(_ id: String) -> String {
             "{" + field("id", id) + "}"
         }

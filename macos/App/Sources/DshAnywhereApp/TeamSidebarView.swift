@@ -102,6 +102,8 @@ struct TeamSidebarView: View {
             Menu {
                 Button(I18n.tr("新建 Bot…", "New Bot…")) { model.manage.sheet = .newBot }
                 Button(I18n.tr("新建群聊…", "New group chat…")) { model.manage.sheet = .newRoom }
+                Divider()
+                Button(I18n.tr("团队工作区…", "Team workspace…")) { model.manage.sheet = .folder(.team, nil) }
             } label: {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 16))
