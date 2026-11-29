@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: macos-swiftui-tabview-overlay-ax-87201e
+  title: macOS SwiftUI 自动化验收：TabView/overlay/瞬时按钮的 AX 缺口与可达性入口
+category: testing
+status: active
+created_at: '2026-11-29T12:10:15.221Z'
+updated_at: '2026-11-29T12:10:15.221Z'
+context: macos-agents 真机验收（2026-11-29，CI 产物 sdk 26.5）：Settings 的 TabView tab 完全不导出 AX（无 AXTabGroup/RadioButton），tabItem 的 keyboardShortcut 不生效，System Events click at 与 CGEvent 点击均不产生事件；Agent 头部 overlay（行内确认条/重命名面板）与 running 时才渲染的停止按钮按需出现且部分导出；JXA 与 AppleScript 对嵌套 sheet 的枚举行为不同（AppleScript 可见 JXA 不可见）；os_log info 级别需 log stream --level info
+observation: SwiftUI TabView 工具栏 tab、overlay 内容、按条件渲染的瞬时控件在 macOS 26 的 AX 树缺口各不相同；点击注入（CGEvent/System Events click at）在此环境整体被阻；靠像素扫描+AppleScript AXPress 可驱动大部分控件但成本高
+takeaway: 需要自动化验收的入口一律提供稳定可达路径：设置类页面在主页面放显式 bordered 按钮+sheet（本次「本地 Agent…」入口）；确认类交互放行内确认条且按钮可 AXPress（ManageInlineConfirm 已实证）；诊断用 os_log+log stream --level info 实证链路断点（本次靠它定位 refreshTask 永占）；python 批量替换必须 assert 锚点存在（本变更两次无声失败各浪费一轮 CI）
+applies_when: macos/App 任何需要真机自动化验收的 UI 变更；以及用 python 批量改 Swift/YAML 源码时
+occurrences:
+  - origin: macos-agents 真机验收（tab 切换三路失败、停止按钮四按不达、refreshTask 定位经 os_log）
+    date: '2026-11-29'
+    evidence: 验收记录：local-agent-add/remove 经 sheet 入口全流程实证；refreshTask 永占由 log stream 输出 refreshTask=busy 三连实证；提交 094095f/1929083 为无声替换失败的补救

@@ -259,6 +259,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/token-1e3f57.yaml
+    macos-swiftui-tabview-overlay-ax-87201e:
+      title: macOS SwiftUI 自动化验收：TabView/overlay/瞬时按钮的 AX 缺口与可达性入口
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/macos-swiftui-tabview-overlay-ax-87201e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
