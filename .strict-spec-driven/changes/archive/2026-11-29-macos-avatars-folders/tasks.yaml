@@ -19,30 +19,30 @@ sections:
       status: complete
     app-folder-picker:
       text: macos/App FolderPickerSheet（FolderTarget bot/room/team）：folders 读取（失败重试/不支持浏览降级说明）、canBrowse 时 folder-list 面包屑逐级浏览（gate 代次号、隐藏项开关、截断提示、起点失败退回主目录）、手输完整路径本地校验、最近文件夹、Bot/群改回默认快捷项、保存单飞成功才关闭+新分段提示、群选团队工作区禁用说明、被拒服务端原因；接入 Bot 设置文件夹行、群设置工作文件夹行、侧栏 + 菜单「团队工作区…」（确认条）
-      status: pending
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：新增 AvatarLibraryTest/WorkFoldersTest（真实夹具解码、魔数与上限边界、cropSquare、unquote/isFullPath 全形态、请求体字面值、ListingGate 时序）全绿；既有 218 不回退
-      status: pending
+      status: complete
       command: swift test --package-path macos/Core
     macos-app-local-build:
       text: 推送前本机 swift build --package-path macos/App（完整输出核对）
-      status: pending
+      status: complete
       command: swift build --package-path macos/App
     full-regression:
       text: 完整项目回归
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
   Verification:
     ready-verify-checks:
       text: ready 与 verify 检查
-      status: pending
+      status: complete
     macos-ci-and-device-acceptance:
       text: 沿用持续授权：推送→CI→产物真机验收（mock：头像库/导入裁剪/超限拦截/设头像/删除确认/文件夹浏览/手输校验/被拒原因/改回默认/团队工作区确认；真实团队只读核对），通过后归档；阻塞缺陷停下报告
-      status: pending
+      status: complete
     archive-merge-check:
       text: 归档前核对 delta-spec 与实现一致、平台差异标注、合并无残留；roadmap 状态推进核对
-      status: pending
+      status: complete
 testing_gates:
   validation_task: macos-app-local-build
   unit_test_task: swift-core-tests

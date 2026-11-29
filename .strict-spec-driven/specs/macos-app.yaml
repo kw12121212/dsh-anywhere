@@ -434,3 +434,55 @@ requirements:
         - GIVEN: 本地 Agent 页
         - WHEN: 新增自定义 Agent（名称「mycli」、命令 ~/bin/mycli、参数 --fast）保存；编辑参数；删除（行内确认）
         - THEN: 新增与修改成功后列表重新读取与网页端一致；名称为空或命令含空白时本地提示不发请求；删除取消则保留
+  macos-avatar-library:
+    strength: MUST
+    statement: macOS 原生客户端提供照片头像与头像库：Bot 设置的外观分节显示该 Bot 的照片头像（有照片时）并提供「从头像库选择」与「移除照片」（移除后保留形象与颜色）；头像库 sheet 按最新在前分页显示头像库照片，可经打开面板多选或从 Finder 拖入导入，每张导入前经方形裁剪（可拖动定位与缩放）并缩放压缩到服务端单张上限之内（JPEG 逐级压缩），一次导入后显示新增、重复与失败（失败附服务端原因）的结果；压缩后仍超出上限或无法读取的图片在发送前本地提示且不发送、同批其他照常；点选头像库中的照片即设为该 Bot 的头像并返回，网页端显示同一照片；删除头像库照片须行内二次确认，删除后显示服务端结果，已在使用该照片的 Bot 保留其头像；头像图片不写入日志与诊断上报
+    scenarios:
+      import-two:
+        - GIVEN: 头像库为空，电脑上有两张图片
+        - WHEN: 在头像库 sheet 经打开面板选中这两张，逐张裁剪确认导入
+        - THEN: 头像库显示两张新照片，结果显示新增 2 张；网页端头像库同样出现这两张
+      duplicate-import:
+        - GIVEN: 头像库已有照片 P
+        - WHEN: 再次以相同裁剪导入 P
+        - THEN: 结果显示 1 张重复，头像库数量不变
+      set-photo:
+        - GIVEN: Bot A 当前只有形象，头像库有照片 P
+        - WHEN: 从 A 的设置进入头像库并点选 P
+        - THEN: 返回 A 的设置并显示照片 P；网页端 A 的头像为 P；再点「移除照片」后两端都只显示形象
+      delete-in-use:
+        - GIVEN: 照片 P 正被 Bot A 使用
+        - WHEN: 在头像库对 P 选择删除并在行内确认条确认
+        - THEN: P 从头像库消失并显示删除结果，A 的头像仍为该照片；取消则不删除
+      oversize-guard:
+        - GIVEN: 一张经最低质量压缩后仍超出服务端单张上限，或无法读取的图片
+        - WHEN: 尝试导入
+        - THEN: 本地提示该图片无法导入的原因，不发出导入请求；同批其他图片照常导入
+  macos-work-folder-picker:
+    strength: MUST
+    statement: macOS 原生客户端提供工作文件夹选择：Bot 设置「文件夹」行、群设置「工作文件夹」行与侧栏「团队工作区…」入口打开文件夹选择 sheet：显示当前浏览位置的面包屑（可跳回任一上级）与子文件夹（隐藏文件夹默认不显示、可切换，列表不完整时提示），可进入子文件夹、选择当前文件夹，也可输入完整路径（非完整路径本地提示不发请求）或点选最近用过的文件夹；远端不支持浏览时只提供输入路径与最近文件夹（不调用本机系统选文件夹对话框与 folder-pick）；Bot 可改回团队工作区，群可改回「各 Bot 用自己的文件夹」（团队工作区不能设为群文件夹并说明）；保存后设置行显示新位置并提示该聊天将在新文件夹的新分段继续，网页端显示相同设置；服务端拒绝的位置显示服务端给出的原因且设置不变；团队工作区修改须行内确认（影响所有没有自己文件夹的 Bot、不存在的路径会在电脑上新建），成功后显示服务端返回的实际路径
+    scenarios:
+      browse-select:
+        - GIVEN: Bot A 当前在团队工作区工作
+        - WHEN: 在 A 的设置打开文件夹选择，逐级进入 /home/user/projects/alpha，再点面包屑回到 /home/user 后重新进入 alpha 并选择
+        - THEN: A 的设置显示 /home/user/projects/alpha 并提示将在新分段继续；网页端 A 的工作文件夹相同
+      refused-location:
+        - GIVEN: Bot A 的文件夹为 alpha
+        - WHEN: 选择 DeepSeek Harness 数据目录下的文件夹并保存
+        - THEN: sheet 显示服务端给出的原因，A 的文件夹仍为 alpha
+      back-to-team:
+        - GIVEN: Bot A 有自己的文件夹
+        - WHEN: 在选择 sheet 选「改回团队工作区」
+        - THEN: A 的设置显示团队工作区，网页端一致
+      room-folder:
+        - GIVEN: 群 G 没有群文件夹
+        - WHEN: 在 G 的设置选择文件夹 notes 保存，之后再改回「各 Bot 用自己的文件夹」
+        - THEN: 保存后 G 显示 notes；改回后 G 显示各 Bot 用自己的文件夹，网页端一致
+      team-workspace:
+        - GIVEN: 团队工作区为默认位置
+        - WHEN: 在侧栏打开团队工作区选择另一文件夹并确认（行内）
+        - THEN: 显示新位置（服务端返回的实际路径）；选择数据目录下的位置时显示服务端原因且不变
+      path-input:
+        - GIVEN: 在文件夹选择 sheet
+        - WHEN: 输入 projects/alpha（不是完整路径）并点使用
+        - THEN: 本地提示需要完整路径，不发出请求
