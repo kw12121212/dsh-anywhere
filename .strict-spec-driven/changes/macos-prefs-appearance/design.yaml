@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-prefs-appearance
+approach:
+  - 对齐 Android dsbot-prefs-theme/dsbot-sidebar-sections/dsbot-phone-prefs 归档规格：DshCore 纯逻辑移植（TeamPrefs：state.prefs 读形态与缺省、ACCENT_INKS/主题配色锁定、accent/theme/layout/motion/enterToSend/defaultBotModel/memoryAutoRecall/memoryLimits/backgroundAfterSec 的解析校验与 set-prefs 请求体——仅发被改键；TeamSections：section-save/order/delete 请求体）；App 层 Settings 第四分页「偏好」分段 团队/本机；团队段渲染各偏好控件（主题四选、强调色候选色板、布局气泡/平铺、动画三档、Enter 开关、默认模型选择经模型目录、memoryLimits 前置 1000-200000 整数校验防服务端静默清空、backgroundAfterSec 0-600）；本机段外观三选（NSApp.appearance）与语言三选（驱动 DshCore I18n.lang 并重渲染），存 Application Support JSON；侧栏分组：分组头右键菜单（新建/重命名/删除行内确认）+ List onMove 拖动写 section-order
+decisions:
+  settings-fourth-tab:
+    decision: 偏好放 Settings 第四分页「偏好」，内部分段 团队/本机
+    rationale: 桌面习惯：设置类在 Settings 窗口；团队与本机都是偏好，分段切换与模型页一致
+  inline-i18n-not-xcstrings:
+    decision: 语言切换用既有 DshCore I18n.tr(zh,en) 应用内双语机制（切 I18n.lang 触发重渲染），不做 xcstrings 全量迁移
+    rationale: 全仓 ~百处已用 I18n.tr 双语；xcstrings 迁移与观察行为等价但改动面巨大，超出本变更范围（proposal out 已登记）
+  local-prefs-storage:
+    decision: 本机外观与语言存 Application Support JSON（NativeDataDirectory），与 Electron prefs.json 语义对齐
+    rationale: 设备级偏好不入团队 state；Application Support 是 macOS 约定位置
+alternatives: []
+risks: []

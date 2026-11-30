@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED:
+    macos-prefs-appearance:
+      strength: MUST
+      statement: macOS 原生客户端提供偏好与外观管理：Settings「偏好」分页中，团队偏好显示并可修改主题配色（deepseek/mono/paper/moonlight，未知回退默认）、强调色（候选色板，#rrggbb，可清除）、消息布局（气泡/平铺）、头像动画（安静/正常/活泼）、Enter 行为（默认发送，可改为换行）、新 Bot 默认模型（按模型目录选择）、记忆自动召回与记忆上限（作用域 1000–200000 整数，本地前置校验）与转后台等待秒数（0–600）；写经 set-prefs 只发被修改的键，被拒显示服务端原因；侧栏分组可新建、重命名、拖动排序（section-order）与二次确认删除；本机外观可选跟随系统/浅色/深色、界面语言可选跟随系统/简体中文/English，切换即时生效并跨启动保持
+      scenarios:
+        team-prefs-write:
+          - GIVEN: 团队偏好已从远端读取（含 theme=paper 与手机设过的 width=90）
+          - WHEN: 把主题改为 moonlight 并保存
+          - THEN: 请求只含 theme 键；成功后界面配色切换；width=90 等其他键不被发送或清除；被拒时显示服务端原因且不保存
+        memory-limits-guard:
+          - GIVEN: 记忆上限输入框显示当前 bot=8000
+          - WHEN: 输入 999 或 200001 或非整数并尝试保存
+          - THEN: 本地前置校验拒绝（1000–200000 整数），不发请求（避免服务端静默过滤后误清已有上限）
+        sidebar-sections:
+          - GIVEN: 侧栏已有分组「常用」
+          - WHEN: 新建分组、重命名、拖动调整顺序、删除空分组
+          - THEN: section-save/order/delete 正确写入；删除经二次确认且非空分组被拒时显示原因；顺序即时生效
+        local-appearance-language:
+          - GIVEN: 打开偏好本机段
+          - WHEN: 选深色外观与 English 语言
+          - THEN: 窗口立即转深色、文案切英文；重启后保持
+  MODIFIED: {}
+  REMOVED: {}

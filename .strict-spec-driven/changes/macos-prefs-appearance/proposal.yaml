@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-prefs-appearance
+  status: proposed
+summary:
+  what:
+    - macOS 原生提供偏好与外观管理：团队偏好（主题配色、强调色、消息布局、头像动画、Enter 行为、新 Bot 默认模型）经 set-prefs 只发改动键读写；侧栏分组新建/重命名/拖动排序（section-order）/删除（二次确认）；本机外观（跟随系统/浅色/深色）与语言（跟随系统/简体中文/English，驱动既有 I18n 应用内双语文案）
+  why:
+    - macOS 用户无法在原生端调整团队偏好与侧栏分组、无法固定明暗外观与界面语言
+scope:
+  in:
+    - DshCore 移植 TeamPrefs（prefs 解析缺省/主题配色方案/校验/请求体只发改动键）与 TeamSections（section-save/order/delete 请求体、排序）+ 共享夹具测试；App 层 Settings 第四分页「偏好」（分段 团队/本机：团队偏好各控件、本机外观与语言经 Application Support 存取并驱动 I18n 与 preferredAppearance）；侧栏分组右键菜单（新建/重命名/删除行内确认）与拖动排序
+  out:
+    - 聊天页主题渲染重做；第三方语言包；xcstrings 全量迁移（用既有 I18n.tr 双语机制）
+unchanged_behavior:
+  - 既有聊天/侧栏行为不变；团队偏好只发被修改的键（不发 width/flatWidth 等手机端键）；写不自动重试被拒显示服务端原因
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-prefs-appearance
