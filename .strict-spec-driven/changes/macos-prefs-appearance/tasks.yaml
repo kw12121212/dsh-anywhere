@@ -17,6 +17,9 @@ sections:
     app-sidebar-sections:
       text: 侧栏分组：分组头右键菜单（新建分组、重命名、删除二次确认/仅空分组）与分组拖动排序（section-order）；Bot/群移入分组沿用既有入口
       status: complete
+    review-fixes:
+      text: 评审修复：P0×3（本机偏好启动初始化+languageTick 整树重渲染、跟随系统按 Locale 解析、拖动排序 performDrop 单次提交）+P1×8（含 Settings TabView 补 tag——同时修复既有第三分页切换与修复卡深链）+P2×4
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：TeamPrefsTests 与 TeamSectionsTests（与 Kotlin 同语义：夹具解码缺省、配色方案字面值、校验边界、请求体字面值、排序）全绿；既有 305 不回退
