@@ -188,6 +188,10 @@ final class SchedulesTests: XCTestCase {
         XCTAssertEqual(#"{"kind":"at","at":"2026-11-24T05:00:00Z"}"#, Schedules.whenJson(.once(at: local(2026, 11, 24, 13, 0)), zone: zone))
         XCTAssertEqual(#"{"kind":"every","minutes":120}"#, Schedules.whenJson(.every(count: 2, unitMinutes: 60), zone: zone))
         XCTAssertEqual(#"{"sessionId":"s-b1","id":"t1","active":false}"#, Schedules.Requests.pause(t("t1"), active: false))
+        // 真机验收缺陷回归锁定：暂停 active 任务必须发 active:false（上游 schedule-pause 视 active 为目标态）
+        XCTAssertEqual(false, t("t1").status == "paused")
+        XCTAssertEqual(#"{"sessionId":"s-b1","id":"t1","active":false}"#, Schedules.Requests.pause(t("t1"), active: t("t1").status == "paused"))
+        XCTAssertEqual(#"{"sessionId":"s-b1","id":"t2","active":true}"#, Schedules.Requests.pause(t("t2"), active: t("t2").status == "paused"))
         XCTAssertEqual(#"{"sessionId":"s-b1","id":"t1"}"#, Schedules.Requests.delete(t("t1")))
     }
 }

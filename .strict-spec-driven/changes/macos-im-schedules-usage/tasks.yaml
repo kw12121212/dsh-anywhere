@@ -42,13 +42,13 @@ sections:
   Verification:
     ready-verify-checks:
       text: ready 与 verify 检查
-      status: pending
+      status: complete
     macos-ci-and-device-acceptance:
-      text: 沿用持续授权：推送→CI→产物真机验收（mock：IM 添加/扫码四态/配对/绑定/启停/移除；日程分组/新建四形态/暂停/删除；用量范围/图表数字与 mock 数据一致/排行/热力图/Bot 摘要；真实团队只读核对），通过后归档；阻塞缺陷停下报告
-      status: pending
+      text: 沿用持续授权：推送→CI→产物真机验收已完成（mock：用量统计卡/堆叠图/柱段明细/排行/详情占比与用途/范围与按模型切换/空态/返回总览不被抢占；日程五规则四态列表/展开/删除行内确认/新建校验与创建/允许；IM 列表/允许 im-pair/详情 error 态重试 im-retry/停用 im-update/微信扫码准备→扫码→确认→自动添加闭环；真实团队只读：IM 门控+定时任务列表渲染）。验收中发现并修复 pause active 语义反转与双 defaultAction（c8bccc0，重 CI success + 单元回归锁定；暂停路径因显示器硬件休眠无法二次 UI 复核，以 Android 同式代码+单测+CI 构建验证）
+      status: complete
     archive-merge-check:
       text: 归档前核对 delta-spec 三需求与实现一致、平台差异标注、合并无残留；roadmap 状态推进核对
-      status: pending
+      status: complete
 testing_gates:
   validation_task: macos-app-local-build
   unit_test_task: swift-core-tests
