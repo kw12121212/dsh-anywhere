@@ -1,0 +1,48 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-models-capabilities
+sections:
+  Implementation:
+    dshcore-model-providers:
+      text: DshCore 移植 ModelProviders+BotModelBatch：SLOW_ENDPOINTS={providers,models,provider-models,provider-add,provider-models-save}、decode（available:false 视图/无效跳过/revision 原样文本）、keyText/hint/protocolName、bots/users（isLocal 按 AGENT_CLIS）、draftFrom（端点返回在前去重默认全选）、affected（非本地 Agent 且当前模型被移除）、keyProblem/endpointOk/typedIds/customModels/customProblem、Requests list/refreshCatalog/efforts/setKey/clearKey/addKnown/addCustom/discoverStored/discoverEndpoint/saveModels/remove；BotModelBatch plan/summarize/statusText/request
+      status: pending
+    dshcore-capability-library:
+      text: DshCore 移植 CapabilityLibrary：hasLibrary 门控、library 解码排序、Item/needsApproval、savedMode/botSummary/botStatuses/severity/teamStatus/users/sourceBot/listStatus/statusText/kindLabel/secondary/listOrder、botRows（能力包在前/经由包/待批准/常驻状态）、nameProblem 三态与文案、Draft/draftOf（JSON 两空格缩进）/packCandidates、build（四种类型/本地拒绝/编辑不校验同名）、Requests delete/approve/attach
+      status: pending
+    app-models-tab:
+      text: macos/App Settings 第三分页「模型与能力」（Cmd+3，分段切换模型/能力）：服务商列表（名称/模型数或错误/key 状态/hint、使用者）+ 展开 key 编辑（SecureField+清除确认 value:null）+ 模型草稿（provider-models 拉取勾选、新增/移除计数、受影响 Bot 提示、saveModels 带 revision）+ 新增服务商（已知下拉+key、自定义表单 provider/baseURL/api/协议/key/模型勾选与手填）+ provider-remove 二次确认；模型思考强度查看（efforts）
+      status: pending
+    app-capabilities-ui:
+      text: 能力子页：列表（kindLabel/secondary/listStatus/listOrder/使用者/来源）+ 待批准置顶行内批准 + 编辑表单（名称/kind/transport/command/args 每行一项/env JSON 对象/URL/headers/content 多行等宽编辑/能力包子项勾选；新建校验名称三态）+ 删除二次确认；Bot 详情能力入口（hasLibrary 门控 + botSummary 行）与能力 sheet（botRows 三态 always/catalog/off 开关经 bot-capability）
+      status: pending
+    app-repair-link-and-slow:
+      text: ChatBars 修复卡（fixInProviders）点击直达设置模型分页；控制器 chatAction 慢端点并入 ModelProviders.slowEndpoints；入口门控（模型分页 available=false 提示、能力 hasLibrary）
+      status: pending
+  Testing:
+    swift-core-tests:
+      text: swift test --package-path macos/Core：ModelProvidersTests（与 Android 同形内联 JSON：解码/isLocal/keyText/hint/users/draft/affected/keyProblem/customProblem/请求体字面值/BotModelBatch）+ CapabilityLibraryTests（state-full 夹具：库解码排序/挂载模式/状态合成/botSummary/botRows/名称校验/save 请求体四类型/本地拒绝/草稿往返）全绿；既有 286 不回退
+      status: pending
+      command: swift test --package-path macos/Core
+    macos-app-local-build:
+      text: 推送前本机 swift build --package-path macos/App（完整输出核对）
+      status: pending
+      command: swift build --package-path macos/App
+    full-regression:
+      text: 完整项目回归
+      status: pending
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: pending
+    macos-ci-and-device-acceptance:
+      text: 沿用持续授权：推送→CI→产物真机验收（mock：服务商/key/新增/模型草稿/移除/能力列表/批准/编辑/删除/按 Bot 开关/修复卡直达；真实团队只读核对，远端不可达按先例以实测夹具记录），通过后归档；阻塞缺陷停下报告
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta-spec 与实现一致、合并无残留；roadmap 状态推进核对
+      status: pending
+testing_gates:
+  validation_task: macos-app-local-build
+  unit_test_task: swift-core-tests

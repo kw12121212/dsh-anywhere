@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-models-capabilities
+  status: proposed
+summary:
+  what:
+    - macOS 原生客户端提供模型与能力管理：Settings 新增「模型与能力」分页——模型与服务商（查看模型/思考强度、新增已知或自定义服务商、SecureField 填 key 不回显、value:null 移除、provider-models 拉取勾选保存、provider-remove 二次确认）与能力库（MCP stdio/HTTP、技能、能力包的列表/保存多行编辑/批准/删除二次确认）；Bot 详情提供能力入口（按 Bot 开关 always/catalog/off）；状态按严重程度合成（DshCore）；模型失败修复卡直达本页
+  why:
+    - macOS 用户无法在原生端管理模型服务商与 key、无法维护团队能力库与按 Bot 挂载能力，都要回网页端
+scope:
+  in:
+    - DshCore 移植 ModelProviders（providers 解析/key 校验/模型草稿/受影响 Bot/请求体）与 CapabilityLibrary（能力库解码/挂载模式/状态合成/表单构建/请求体）+ 共享夹具测试；App 层 Settings 第三分页（服务商列表/key 编辑 SecureField/新增表单/模型草稿勾选/移除确认/能力列表/能力编辑表单）+ Bot 详情能力入口 + ChatBars 修复卡跳转；控制器慢端点并入 providers 族；mock 已有 providers/capabilities 端点与控制开关
+  out:
+    - 原生端新增模型服务商实现（只显示服务端目录）；流式用量页；连接器页；偏好设置页；关于页
+unchanged_behavior:
+  - 既有 Bot 设置的模型选择行为不变（仍写 update-bot）；写操作不自动重试、失败显示服务端原因；key 只进请求体不写日志；能力 env/headers 中的密钥引用按原文处理
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-models-capabilities

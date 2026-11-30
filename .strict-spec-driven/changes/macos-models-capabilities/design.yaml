@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-models-capabilities
+approach:
+  - 对齐 Android dsbot-models-providers 与 dsbot-capabilities 归档规格：DshCore 纯逻辑移植（ModelProviders+BotModelBatch、CapabilityLibrary，I18n 文案与请求体字面值与 Kotlin 一致，测试用同形内联 JSON 与 state-full 夹具）；App 层 Settings TabView 加第三分页「模型与能力」（内部上下两段或 Picker 切换模型/能力），服务商行展开 key 编辑（SecureField）与模型草稿（勾选+保存+受影响 Bot 提示），能力列表行内批准/编辑/删除（ManageInlineConfirm），能力编辑用表单+多行 TextEditor（等宽），Bot 详情加能力行（botSummary）与入口 sheet（三态开关）；ChatBars 修复卡（fixInProviders）点击打开设置并选中模型分页；控制器 chatAction 并入 ModelProviders.slowEndpoints
+decisions:
+  settings-third-tab:
+    decision: 模型与能力放进 Settings 第三个分页（Cmd+3），内部用分段 Picker 切换「模型」「能力」两个子页，与连接/本地 Agent 并列
+    rationale: 桌面习惯：设置类管理页在 Settings 窗口；模型与能力都是团队级设置，Android 分两页而桌面用分段切换减少窗口数量；修复卡直达用 tab 选择参数
+  securefield-no-echo:
+    decision: key 编辑用 SecureField 且不回显已设置值（视图只有 configured/writable），清除用 value:null 独立按钮+确认
+    rationale: key 只进请求体不落 UI 状态，与 Android 一致
+alternatives: []
+risks: []
