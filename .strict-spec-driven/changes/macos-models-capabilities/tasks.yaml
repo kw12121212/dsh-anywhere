@@ -20,6 +20,9 @@ sections:
     app-repair-link-and-slow:
       text: ChatBars 修复卡（fixInProviders）点击直达设置模型分页；控制器 chatAction 慢端点并入 ModelProviders.slowEndpoints；入口门控（模型分页 available=false 提示、能力 hasLibrary）
       status: complete
+    review-fixes:
+      text: 评审修复：providers/capability 写成功补拉 state（dropCatalog 不推 revision、bot-capability 防回弹）、models 应答 {modelsKey} 不误作 providersView、查找模型不默认全选、修复卡 openSettings 环境+键常量去重、Bot 详情能力 botSummary 行
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：ModelProvidersTests（与 Android 同形内联 JSON：解码/isLocal/keyText/hint/users/draft/affected/keyProblem/customProblem/请求体字面值/BotModelBatch）+ CapabilityLibraryTests（state-full 夹具：库解码排序/挂载模式/状态合成/botSummary/botRows/名称校验/save 请求体四类型/本地拒绝/草稿往返）全绿；既有 286 不回退
