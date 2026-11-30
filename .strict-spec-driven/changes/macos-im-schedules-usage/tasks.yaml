@@ -7,16 +7,16 @@ sections:
   Implementation:
     dshcore-schedules:
       text: DshCore 移植 Schedules：TITLE_MAX=120/EVERY_MAX_MINUTES、Task/View 解码、clock/dayAndTime（同年简写）/dayName/weekdayNames/everyText/timingText（一次/每天/每周工作日周末每天/每隔/cron+时区注明）/isOverdue/nextText/lateOnce/canPause、groups（bots 后 rooms、onlyOwner）/roomName/activeCount、When(once/daily/weekly/every)+createProblem+whenJson、Requests list/create/pause/delete（注入 now/zone）
-      status: pending
+      status: complete
     dshcore-im-bridges:
       text: DshCore 移植 ImBridges：SLOW_ENDPOINTS、Field/Platform 与 8 平台目录（telegram/weixin/feishu/dingtalk/wecom/qq/discord/slack 字段选项密钥步骤链接）、platformOf/linkOf、has/view/conn 解码（paired/requests/chats target）、statusOf/stateOf/stateText/title/openable/chatName/addablePlatforms/unknownPlatforms/waiting/bots/rooms/targetName、formValues/addProblem、LoginStart/loginStatus/loginCaption、Requests add/setEnabled/setBot/remove/retry/pair/unpair/bindChat(null 解绑)/removeChat/loginStart/loginWait
-      status: pending
+      status: complete
     dshcore-usage:
       text: DshCore 移植 Usage：Owner/Model/Row/View 解码（小时键校验、count/index 容错）、Totals/BotSummary/decodeSummary/SUMMARY_CAPABILITY、Requests view/summary(timeZone)、Range/Unit/PRESETS/preset/span/spanBuckets/presetBuckets/window、Sum/summarize（keep/seriesOf）/ranked/isBot/modelRanks/ownerRanks、shape/Series/ColumnView/TOP_SERIES/showsTick/niceTop、HeatCell/heat（sqrt 分级）/oldest/today/pollDelayMs、compact/full/percent/hitRate/changeText、rangeLabel/unitLabel/partLabel/kindLabel/ownerName/ownerSub/roster/modelName/modelSub、spanText/lastText/compareText/shareText/activeText/tickOf/titleOf/dayTitle/monthLabel
-      status: pending
+      status: complete
     app-schedules-sheet:
       text: macos/App SchedulesSheet：分组列表（展开内容/时间规则/群聊注明/下次或逾期/暂停恢复/删除行内确认/每 60 秒刷新）、新建子视图（发给谁 Picker/名称/做什么/When 四形态表单/本地校验/服务端原因）、不可用说明、Bot 详情「定时任务…」行（activeCount）+ 只看该 Bot 切换
-      status: pending
+      status: complete
     app-im-bridges-sheet:
       text: macos/App ImBridgesSheet：state.im 门控、等你允许列表（允许/拒绝）、我的机器人列表（状态文案/对话 Bot/待允许数）、添加子视图（平台选择/步骤与链接/字段表单 SecureField 密钥/Bot 选择/本地校验）、微信扫码子视图（CoreImage 二维码/复制链接/浏览器打开/login-wait 轮询四态/过期换码）、详情子视图（重试/启停/换 Bot/请求允许拒绝/账号聊天绑定 Bot 或群或解绑/移除账号聊天与机器人行内确认）；im-* 慢端点接入控制器 slowEndpoints
       status: pending
