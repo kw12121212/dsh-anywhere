@@ -256,6 +256,13 @@ struct SettingsView: View {
                     Label(I18n.tr("模型与能力", "Models & Capabilities"), systemImage: "cpu")
                 }
                 .keyboardShortcut("3", modifiers: .command)
+
+            // 偏好（macos-prefs-appearance）：团队偏好（set-prefs）与本机外观/语言。
+            PrefsTabView(model: model)
+                .tabItem {
+                    Label(I18n.tr("偏好", "Preferences"), systemImage: "paintpalette")
+                }
+                .keyboardShortcut("4", modifiers: .command)
         }
         .frame(minWidth: 520, idealWidth: 520, maxWidth: 560, minHeight: 440)
         .background(SettingsWindowAccessor(box: windowBox))

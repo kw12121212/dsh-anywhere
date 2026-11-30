@@ -7,6 +7,12 @@ import SwiftUI
 struct TeamSidebarView: View {
     @Bindable var model: AppSessionModel
     @Bindable private var sidebar: TeamSidebarModel
+    /// 分组管理（macos-prefs-appearance）：重命名表单与删除二次确认。
+    @State private var renamingSection: TeamHome.Section?
+    @State private var renamingText = ""
+    @State private var deletingSection: TeamHome.Section?
+    @State private var creatingSection = false
+    @State private var creatingText = ""
     @FocusState private var searchFocused: Bool
 
     init(model: AppSessionModel) {
@@ -37,6 +43,27 @@ struct TeamSidebarView: View {
             footerBar
         }
         .background(.thinMaterial)
+        // 分组新建/重命名（macos-prefs-appearance）：条件呈现的单 sheet + 键入确认
+        .sheet(isPresented: sectionFormPresented) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(renamingSection == nil ? I18n.tr("新建分组", "New Section") : I18n.tr("重命名分组", "Rename Section")).font(.headline)
+                TextField(I18n.tr("分组名称", "Section name"), text: renamingSection == nil ? $creatingText : $renamingText)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(applySectionForm)
+                if let problem = sectionFormProblem {
+                    Text(problem).font(.caption).foregroundStyle(.red)
+                }
+                HStack {
+                    Spacer()
+                    Button(I18n.tr("取消", "Cancel")) { sectionFormPresented.wrappedValue = false }
+                    Button(I18n.tr("保存", "Save")) { applySectionForm() }
+                        .keyboardShortcut(.defaultAction)
+                        .disabled(sectionFormProblem != nil)
+                }
+            }
+            .padding(16)
+            .frame(width: 360)
+        }
         .onChange(of: model.sidebarSearchFocusTick) {
             searchFocused = true
         }
@@ -201,13 +228,73 @@ struct TeamSidebarView: View {
                 .foregroundStyle(Color.accentColor)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
+                .contextMenu {
+                    Button(I18n.tr("新建分组", "New Section")) { startCreatingSection() }
+                }
         } else {
-            // 分组按远端 sections 原样显示（名称与条数）；折叠写回与管理由后续变更承接。
-            Text("\(section.name)（\(section.entries.count)）")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
+            // 命名分组：右键管理（macos-prefs-appearance）；拖动排序经 onDrag/onDrop + section-order。
+            HStack(spacing: 4) {
+                if section.collapsed {
+                    Image(systemName: "chevron.right").font(.caption2)
+                }
+                Text("\(section.name)（\(section.entries.count)）")
+            }
+            .font(.caption.weight(.medium))
+            .foregroundStyle(Color.accentColor)
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .contentShape(Rectangle())
+            .contextMenu { sectionMenu(section) }
+            .onDrag { NSItemProvider(object: (section.id ?? "") as NSString) }
+            .onDrop(of: [.plainText], delegate: SectionDropDelegate(target: section, model: model))
+        }
+    }
+
+    /// 分组管理菜单（macos-prefs-appearance）：重命名、上移/下移、折叠、删除（空分组二次确认）。
+    @ViewBuilder
+    private func sectionMenu(_ section: TeamHome.Section) -> some View {
+        let ids = TeamSections.decode(model.snapshot.stateRaw).map(\.id)
+        Button(I18n.tr("重命名…", "Rename…")) { beginRenaming(section) }
+        Button(I18n.tr("上移", "Move Up")) {
+            guard let id = section.id, let from = ids.firstIndex(of: id), from > 0 else { return }
+            reorder(TeamSections.move(ids, from: from, to: from - 1))
+        }
+        .disabled(ids.first == section.id)
+        Button(I18n.tr("下移", "Move Down")) {
+            guard let id = section.id, let from = ids.firstIndex(of: id), from < ids.count - 1 else { return }
+            reorder(TeamSections.move(ids, from: from, to: from + 1))
+        }
+        .disabled(ids.last == section.id)
+        Button(section.collapsed ? I18n.tr("展开", "Expand") : I18n.tr("折叠", "Collapse")) {
+            guard let id = section.id else { return }
+            sectionAct("section-save", TeamSections.Requests.collapse(id: id, collapsed: !section.collapsed))
+        }
+        Divider()
+        if deletingSection?.id == section.id {
+            Button(I18n.tr("确认删除分组（条目回到未分组）", "Confirm Delete (entries go ungrouped)"), role: .destructive) {
+                if let id = section.id {
+                    deletingSection = nil
+                    sectionAct("section-delete", TeamSections.Requests.delete(id: id))
+                }
+            }
+            Button(I18n.tr("取消", "Cancel")) { deletingSection = nil }
+        } else {
+            Button(I18n.tr("删除分组…", "Delete Section…"), role: .destructive) { deletingSection = section }
+        }
+    }
+
+    private func reorder(_ ids: [String]) {
+        sectionAct("section-order", TeamSections.Requests.order(ids))
+    }
+
+    /// section-* 写：成功补拉 state（sections 顺序与名称即时反映）；失败经管理通知。
+    private func sectionAct(_ endpoint: String, _ payloadJson: String) {
+        Task {
+            let result = await model.chatAction(endpoint: endpoint, payloadJson: payloadJson)
+            switch result {
+            case .ok: await model.refreshState()
+            case .botError, .failure: break
+            }
         }
     }
 
@@ -360,5 +447,84 @@ struct NoticeBannerView: View {
         }
         .buttonStyle(.plain)
         .background(Color.accentColor.opacity(0.1))
+    }
+}
+
+
+// MARK: - 分组表单与拖动排序（macos-prefs-appearance）
+
+extension TeamSidebarView {
+    var sectionFormPresented: Binding<Bool> {
+        Binding(
+            get: { renamingSection != nil || creatingSection },
+            set: { shown in
+                if !shown {
+                    renamingSection = nil
+                    creatingSection = false
+                    creatingText = ""
+                    renamingText = ""
+                }
+            }
+        )
+    }
+
+    var sectionFormProblem: String? {
+        let sections = TeamSections.decode(model.snapshot.stateRaw)
+        let name = renamingSection == nil ? creatingText : renamingText
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return TeamSections.nameProblem(sections: sections, name: name, selfId: renamingSection?.id)
+    }
+
+    func startCreatingSection() {
+        renamingSection = nil
+        creatingText = ""
+        creatingSection = true
+    }
+
+    func applySectionForm() {
+        if let section = renamingSection, let id = section.id {
+            guard TeamSections.nameProblem(sections: TeamSections.decode(model.snapshot.stateRaw),
+                                           name: renamingText, selfId: id) == nil else { return }
+            sectionAct("section-save", TeamSections.Requests.rename(id: id, name: renamingText))
+        } else {
+            sectionAct("section-save", TeamSections.Requests.create(creatingText))
+        }
+        renamingSection = nil
+        creatingSection = false
+        creatingText = ""
+        renamingText = ""
+    }
+
+    /// 菜单里发起重命名：进入表单。
+    func beginRenaming(_ section: TeamHome.Section) {
+        creatingSection = false
+        renamingText = section.name
+        renamingSection = section
+    }
+}
+
+/// 分组拖动排序：拖到目标分组头上时计算新顺序并发 section-order。
+struct SectionDropDelegate: DropDelegate {
+    let target: TeamHome.Section
+    let model: AppSessionModel
+
+    func dropEntered(info: DropInfo) {
+        guard let targetId = target.id else { return }
+        guard let provider = info.itemProviders(for: [.plainText]).first else { return }
+        provider.loadObject(ofClass: NSString.self) { object, _ in
+            guard let dragged = object as? String, !dragged.isEmpty, dragged != targetId else { return }
+            Task { @MainActor in
+                let ids = TeamSections.decode(model.snapshot.stateRaw).map(\.id)
+                guard let from = ids.firstIndex(of: dragged), let to = ids.firstIndex(of: targetId), from != to else { return }
+                let next = TeamSections.move(ids, from: from, to: to)
+                let result = await model.chatAction(endpoint: "section-order", payloadJson: TeamSections.Requests.order(next))
+                if case .ok = result { await model.refreshState() }
+            }
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool { true }
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
     }
 }
