@@ -439,6 +439,11 @@ struct BotDetailPanelView: View {
                             manage.sheet = .memory(.bot(botId))
                         }
                     }
+                    if CapabilityLibrary.hasLibrary(state) {
+                        Button(I18n.tr("能力…", "Capabilities…")) {
+                            manage.sheet = .botCapabilities(botId)
+                        }
+                    }
                     Button(I18n.tr("设置…", "Settings…")) {
                         manage.sheet = .botSettings(botId)
                     }

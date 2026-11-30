@@ -50,6 +50,8 @@ struct SettingsView: View {
     @State private var diagSaveError: String?
     @State private var windowBox = WeakWindowBox()
     @State private var showingLocalAgents = false
+    /// 深链目标分页（修复卡直达模型页）：0 连接 / 1 本地 Agent / 2 模型与能力。
+    @AppStorage("settings.selectedTab") private var selectedTab = 0
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
@@ -59,7 +61,7 @@ struct SettingsView: View {
         let liveError = HarnessUrl.errorCategory(draftUrl).map(ConnectionCopy.urlErrorText)
         let isValidInput = liveError == nil
 
-        TabView {
+        TabView(selection: $selectedTab) {
             VStack(spacing: 0) {
             Form {
                 Section("连接地址") {
@@ -243,6 +245,13 @@ struct SettingsView: View {
                     Label(I18n.tr("本地 Agent", "Local Agents"), systemImage: "person.crop.square.and.at.rectangle")
                 }
                 .keyboardShortcut("2", modifiers: .command)
+
+            // 模型与能力（macos-models-capabilities）：服务商/key/模型目录与团队能力库。
+            ModelsAndCapabilitiesTab(model: model)
+                .tabItem {
+                    Label(I18n.tr("模型与能力", "Models & Capabilities"), systemImage: "cpu")
+                }
+                .keyboardShortcut("3", modifiers: .command)
         }
         .frame(minWidth: 520, idealWidth: 520, maxWidth: 560, minHeight: 440)
         .background(SettingsWindowAccessor(box: windowBox))

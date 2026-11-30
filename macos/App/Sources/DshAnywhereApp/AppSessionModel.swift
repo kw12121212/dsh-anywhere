@@ -41,6 +41,13 @@ final class AppSessionModel {
 
     /// 聊天条动作盒（私聊与群共用；init 末尾组装，经闭包持有本模型动作）。
     private(set) var barActions: ChatBarActions!
+    /// 深链打开设置窗口（DshAnywhereApp 注入 NSApp sendAction；macos-models-capabilities 修复卡直达）。
+    var openSettings: (() -> Void)?
+    /// 深链目标分页（0 连接 / 1 本地 Agent / 2 模型与能力）；SettingsView 经 AppStorage 读取。
+    var openSettingsTab: Int {
+        get { UserDefaults.standard.integer(forKey: "settings.selectedTab") }
+        set { UserDefaults.standard.set(newValue, forKey: "settings.selectedTab") }
+    }
 
     private var controller: MacosSessionController!
     private var lifecycleMonitor: AppLifecycleMonitor?
@@ -174,6 +181,10 @@ final class AppSessionModel {
             },
             refreshState: { [weak self] in
                 await self?.refreshState()
+            },
+            openModelsSettings: { [weak self] in
+                self?.openSettingsTab = 2
+                self?.openSettings?()
             }
         )
         attachAssembly()

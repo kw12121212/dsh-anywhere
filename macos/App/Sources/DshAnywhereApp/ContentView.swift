@@ -225,6 +225,8 @@ struct ContentView: View {
             UsageSheet(model: model, focusBotId: ownerKey)
         case .memory(let owner):
             MemorySheet(model: model, owner: owner)
+        case .botCapabilities(let botId):
+            BotCapabilitiesSheet(model: model, botId: botId)
         }
     }
 

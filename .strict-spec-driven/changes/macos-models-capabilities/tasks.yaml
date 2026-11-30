@@ -7,10 +7,10 @@ sections:
   Implementation:
     dshcore-model-providers:
       text: DshCore 移植 ModelProviders+BotModelBatch：SLOW_ENDPOINTS={providers,models,provider-models,provider-add,provider-models-save}、decode（available:false 视图/无效跳过/revision 原样文本）、keyText/hint/protocolName、bots/users（isLocal 按 AGENT_CLIS）、draftFrom（端点返回在前去重默认全选）、affected（非本地 Agent 且当前模型被移除）、keyProblem/endpointOk/typedIds/customModels/customProblem、Requests list/refreshCatalog/efforts/setKey/clearKey/addKnown/addCustom/discoverStored/discoverEndpoint/saveModels/remove；BotModelBatch plan/summarize/statusText/request
-      status: pending
+      status: complete
     dshcore-capability-library:
       text: DshCore 移植 CapabilityLibrary：hasLibrary 门控、library 解码排序、Item/needsApproval、savedMode/botSummary/botStatuses/severity/teamStatus/users/sourceBot/listStatus/statusText/kindLabel/secondary/listOrder、botRows（能力包在前/经由包/待批准/常驻状态）、nameProblem 三态与文案、Draft/draftOf（JSON 两空格缩进）/packCandidates、build（四种类型/本地拒绝/编辑不校验同名）、Requests delete/approve/attach
-      status: pending
+      status: complete
     app-models-tab:
       text: macos/App Settings 第三分页「模型与能力」（Cmd+3，分段切换模型/能力）：服务商列表（名称/模型数或错误/key 状态/hint、使用者）+ 展开 key 编辑（SecureField+清除确认 value:null）+ 模型草稿（provider-models 拉取勾选、新增/移除计数、受影响 Bot 提示、saveModels 带 revision）+ 新增服务商（已知下拉+key、自定义表单 provider/baseURL/api/协议/key/模型勾选与手填）+ provider-remove 二次确认；模型思考强度查看（efforts）
       status: pending

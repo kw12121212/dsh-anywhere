@@ -71,6 +71,7 @@ final class ManageModel {
         case imBridges
         case usage(String?)
         case memory(MemoryPanel.Owner)
+        case botCapabilities(String)
 
         var id: String {
             switch self {
@@ -85,6 +86,7 @@ final class ManageModel {
             case .imBridges: return "im-bridges"
             case .usage(let key): return "usage:\(key ?? "all")"
             case .memory(let owner): return "memory:\(owner.id)"
+            case .botCapabilities(let id): return "bot-capabilities:\(id)"
             }
         }
     }

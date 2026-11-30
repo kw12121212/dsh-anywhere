@@ -12,15 +12,19 @@ final class ChatBarActions {
     private(set) var notify: (String) -> Void
     private let perform: @Sendable (_ endpoint: String, _ payloadJson: String) async -> DsbotApi.Result
     private let refreshState: @Sendable () async -> Void
+    /// 打开设置并选中「模型与能力」分页（修复卡直达；macos-models-capabilities）。
+    private(set) var openModelsSettings: () -> Void
 
     init(
         notify: @escaping (String) -> Void,
         perform: @escaping @Sendable (_ endpoint: String, _ payloadJson: String) async -> DsbotApi.Result,
-        refreshState: @escaping @Sendable () async -> Void
+        refreshState: @escaping @Sendable () async -> Void,
+        openModelsSettings: @escaping () -> Void = {}
     ) {
         self.notify = notify
         self.perform = perform
         self.refreshState = refreshState
+        self.openModelsSettings = openModelsSettings
     }
 
     func busy(_ key: String) -> Bool {
@@ -74,9 +78,9 @@ struct RepairCardView: View {
                 }
                 .disabled(actions.busy("resume:\(botId)"))
                 if repair.fixInProviders {
-                    // 模型与服务商页尚未在 macOS 上线（macos-native-manage 承接）：指引网页端。
+                    // 直达设置「模型与能力」分页（macos-models-capabilities）
                     Button(I18n.tr("模型与服务商", "Models & providers")) {
-                        actions.notify(I18n.tr("请在电脑上的网页端打开「模型与服务商」设置", "Open Models & providers in the web app on your computer"))
+                        actions.openModelsSettings()
                     }
                     .buttonStyle(.link)
                     .font(.caption)
