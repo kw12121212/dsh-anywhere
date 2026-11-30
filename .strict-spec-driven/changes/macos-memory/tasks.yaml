@@ -7,7 +7,7 @@ sections:
   Implementation:
     dshcore-memory-panel:
       text: DshCore 移植 MemoryPanel：ENTRY_MAX_DEFAULT=300/ASK_MAX=2000/SLOW_ENDPOINTS={memory-ask}、tidyOpLabel、Owner(bot/room)、Entry/Tidy/Place/View/Group/HistoryRow/History/Change/AskResult、decodeView（缺 entries 数组 nil、条目缺 text 跳过、limits.entry 缺省）、decodeHistory/decodeAsk、groups（own→team→group+未知、置顶在前）、rowKey、scopeLabel、entryProblem、moveTargets、enabled、Requests view/ask/pin/forget/edit/add/move/layer/history/restore/tidyUndo
-      status: pending
+      status: complete
     app-memory-sheet:
       text: macos/App MemorySheet+MemoryModel：分组列表（置顶图标/到期标记/长文展开/复制）、行操作（置顶切换/编辑行内表单/移动 Menu/遗忘行内确认/团队条目 always 切换）、新增行内表单（300 校验）、提问子视图（memory-ask 慢通道→回答+逐条变更）、历史子视图（分页+恢复行内确认）、整理撤销行内确认、被拒原因显示且列表不变
       status: pending
