@@ -16,28 +16,28 @@ sections:
       status: complete
     app-schedules-sheet:
       text: macos/App SchedulesSheet：分组列表（展开内容/时间规则/群聊注明/下次或逾期/暂停恢复/删除行内确认/每 60 秒刷新）、新建子视图（发给谁 Picker/名称/做什么/When 四形态表单/本地校验/服务端原因）、不可用说明、Bot 详情「定时任务…」行（activeCount）+ 只看该 Bot 切换
-      status: pending
+      status: complete
     app-im-bridges-sheet:
       text: macos/App ImBridgesSheet：state.im 门控、等你允许列表（允许/拒绝）、我的机器人列表（状态文案/对话 Bot/待允许数）、添加子视图（平台选择/步骤与链接/字段表单 SecureField 密钥/Bot 选择/本地校验）、微信扫码子视图（CoreImage 二维码/复制链接/浏览器打开/login-wait 轮询四态/过期换码）、详情子视图（重试/启停/换 Bot/请求允许拒绝/账号聊天绑定 Bot 或群或解绑/移除账号聊天与机器人行内确认）；im-* 慢端点接入控制器 slowEndpoints
-      status: pending
+      status: complete
     app-usage-sheet:
       text: macos/App UsageSheet+UsageModel：范围切换（预设+DatePicker 起止，oldest 下限）、统计卡（总数/升降/命中率/输出/调用）、Swift Charts 堆叠柱状图（按 Bot/按模型切换、前 7 合并 rest）、柱段点选明细列表、Bot/模型排行、53 周热力图网格、详情子视图（占比/同套图表/用途分布）、Bot 详情「用量…」行（usage-summary 门控）+ 24h/7d/30d 摘要、轮询 pollDelay 门控离开停、空态/不支持/失败重试
-      status: pending
+      status: complete
     app-entries:
       text: 入口：TeamSidebarView footerBar 菜单加「IM 接入…/定时任务…/用量…」；ManageModel.Sheet 扩展三 case 与 ContentView 分支
-      status: pending
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：SchedulesTests/ImBridgesTests/UsageTests（与 Android 同夹具：解码容错、文案断言、分组、校验、请求体字面值、范围分桶边界、汇总对比、排行、热力图分级、紧凑数字、刻度标题）全绿；既有 252 不回退
-      status: pending
+      status: complete
       command: swift test --package-path macos/Core
     macos-app-local-build:
       text: 推送前本机 swift build --package-path macos/App（完整输出核对）
-      status: pending
+      status: complete
       command: swift build --package-path macos/App
     full-regression:
       text: 完整项目回归
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
   Verification:
     ready-verify-checks:

@@ -33,7 +33,7 @@ final class SchedulesModel {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard let self, !Task.isCancelled else { break }
-                if self.session?.snapshot.screen == .connected {
+                if isAppActiveForUsage() && self.session?.snapshot.screen == .connected {
                     await self.load(quiet: true)
                 }
             }

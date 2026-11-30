@@ -275,16 +275,16 @@ public enum Schedules {
 
     /// 本地预校验（网页端 TaskForm 与上游 selectorOf）；通过时 nil。
     public static func createProblem(target: String?, title: String, prompt: String, whenValue: When, now: Int64) -> String? {
-        if target == nil || target!.isEmpty || target!.trimmingCharacters(in: .whitespaces).isEmpty {
+        if target == nil || target!.isEmpty || target!.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return I18n.tr("选择发送给谁", "Choose who it goes to")
         }
-        if title.trimmingCharacters(in: .whitespaces).isEmpty {
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return I18n.tr("给任务起个名字", "Give the task a name")
         }
-        if title.trimmingCharacters(in: .whitespaces).count > titleMax {
+        if title.trimmingCharacters(in: .whitespacesAndNewlines).utf16.count > titleMax {
             return I18n.tr("名称不超过 \(titleMax) 字", "Keep the name under \(titleMax) characters")
         }
-        if prompt.trimmingCharacters(in: .whitespaces).isEmpty {
+        if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return I18n.tr("写下 Bot 要做的事", "Say what the Bot should do")
         }
         switch whenValue {
@@ -335,7 +335,7 @@ public enum Schedules {
     public enum Requests {
         public static func list() -> String { "{}" }
         public static func create(target: String, title: String, prompt: String, w: When, zone: TimeZone) -> String {
-            "{\"target\":\(JsonString.of(target)),\"title\":\(JsonString.of(title.trimmingCharacters(in: .whitespaces))),\"prompt\":\(JsonString.of(prompt.trimmingCharacters(in: .whitespaces))),\"when\":\(whenJson(w, zone: zone))}"
+            "{\"target\":\(JsonString.of(target)),\"title\":\(JsonString.of(title.trimmingCharacters(in: .whitespacesAndNewlines))),\"prompt\":\(JsonString.of(prompt.trimmingCharacters(in: .whitespacesAndNewlines))),\"when\":\(whenJson(w, zone: zone))}"
         }
         public static func pause(_ t: Task, active: Bool) -> String {
             "{\"sessionId\":\(JsonString.of(t.sessionId ?? "")),\"id\":\(JsonString.of(t.id)),\"active\":\(active)}"

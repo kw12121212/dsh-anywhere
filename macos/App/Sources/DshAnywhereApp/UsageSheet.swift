@@ -28,6 +28,7 @@ final class UsageModel {
 
     private weak var session: AppSessionModel?
     private var pollTask: Task<Void, Never>?
+    private var loadInFlight = false
 
     init(session: AppSessionModel?) {
         self.session = session
@@ -39,7 +40,16 @@ final class UsageModel {
         if let presetId {
             return Usage.preset(presetId)
         }
-        return Usage.span(customFrom, customTo)
+        return Usage.span(utcDayLiteral(customFrom), utcDayLiteral(customTo))
+    }
+
+    /// DatePicker 的本地日 → Usage 的 UTC 字面量日（yyyy-MM-dd 按本地日历取分量、UTC 午夜承载）。
+    func utcDayLiteral(_ localDay: Date) -> Date {
+        let cal = Calendar.current
+        let comps = cal.dateComponents([.year, .month, .day], from: localDay)
+        var utcComps = DateComponents()
+        utcComps.year = comps.year; utcComps.month = comps.month; utcComps.day = comps.day
+        return Usage.utcCalendar.date(from: utcComps) ?? localDay
     }
 
     var shaped: Usage.Shaped? {
@@ -78,7 +88,9 @@ final class UsageModel {
     func dismissError() { error = nil }
 
     private func load() async {
-        guard let session else { return }
+        guard let session, !loadInFlight else { return }
+        loadInFlight = true
+        defer { loadInFlight = false }
         loading = view == nil
         let result = await session.chatAction(endpoint: "usage", payloadJson: Usage.Requests.view(zone))
         loading = false
@@ -89,14 +101,16 @@ final class UsageModel {
                 failed = false
                 unsupported = false
                 view = v
-                if let pendingBotId, focus == nil {
-                    focus = v.owners.first { $0.id == pendingBotId && ($0.kind == "bot" || $0.kind == "agent") }
+                if let pending = pendingBotId, focus == nil {
+                    focus = v.owners.first { ($0.key == "bot-\(pending)" || $0.id == pending) && ($0.kind == "bot" || $0.kind == "agent") }
                         .map { Usage.Focus.owner($0) }
+                    pendingBotId = nil
                 }
                 if customFrom == .distantPast {
-                    let today = Usage.today(v)
+                    let cal = Calendar.current
+                    let today = cal.startOfDay(for: Date())
                     customTo = today
-                    customFrom = Usage.utcCalendar.date(byAdding: .day, value: -6, to: today)!
+                    customFrom = cal.date(byAdding: .day, value: -6, to: today)!
                 }
             } else {
                 failed = true
@@ -220,9 +234,13 @@ private struct UsageSheetBody: View {
                 VStack(alignment: .leading, spacing: 14) {
                     headerBar
                     statsCards
+                    let shaped = usage.shaped
                     chartSection
                     rankings(view)
-                    heatSection(view)
+                    focusExtraSections(view)
+                    if let shaped {
+                        heatSection(view, shaped: shaped)
+                    }
                 }
                 .padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -343,12 +361,20 @@ private struct UsageSheetBody: View {
                     y: .value("tokens", Double(part.1))
                 )
                 .foregroundStyle(by: .value("series", part.0))
-                .position(by: .value("series", part.0))
             }
         }
+        .chartForegroundStyleScale(domain: s.series.map(\.key), range: seriesScalePairs(s).map(\.1))
         .chartYScale(domain: 0...Double(top))
         .chartLegend(.hidden)
         .frame(height: 220)
+    }
+
+    /// 图表系列 → 调色板映射（与图例一致，按键值对数组传入 chart scale）。
+    private func seriesScalePairs(_ s: Usage.Shaped) -> [(String, Color)] {
+        let ranks = seriesRanks(s)
+        return s.series.enumerated().map { i, series in
+            (series.key, UsagePalette.color(ranks[series.key] ?? i))
+        }
     }
 
     /// 柱段点按明细：柱列表（刻度 + 总数）选段后显示该时段各系列值（详情页为输出/输入/缓存命中）。
@@ -522,17 +548,74 @@ private struct UsageSheetBody: View {
         }
     }
 
-    // MARK: - 热力图
+    // MARK: - 详情补充：用过的模型 / 使用者 / 用途分布
 
     @ViewBuilder
-    private func heatSection(_ view: Usage.View) -> some View {
-        if let s = usage.shaped {
-            let heat = Usage.heat(view, keep: s.keep)
-            VStack(alignment: .leading, spacing: 4) {
-                ManageSectionTitle(text: I18n.tr("近一年每日用量", "Daily usage, last year"))
-                Text(Usage.activeText(heat.active)).font(.caption).foregroundStyle(.secondary)
-                HeatGrid(heat: heat)
+    private func focusExtraSections(_ view: Usage.View) -> some View {
+        if let s = usage.shaped, s.focused {
+            if s.ownerAt >= 0 {
+                let models = Usage.ranked(s.part.models)
+                if !models.isEmpty {
+                    ManageSectionTitle(text: I18n.tr("用过的模型", "Models used"))
+                    VStack(spacing: 0) {
+                        ForEach(models, id: \.0) { at, sum in
+                            HStack {
+                                Text(Usage.modelName(view.models[at])).font(.callout)
+                                Spacer()
+                                Text(Usage.compact(sum.total)).monospacedDigit()
+                                Text(percentOf(sum.total, s.part.total.total) + "%").foregroundStyle(.secondary).monospacedDigit()
+                            }
+                            .padding(.vertical, 3)
+                            Divider()
+                        }
+                    }
+                }
             }
+            if s.modelAt >= 0 {
+                let owners = Usage.ranked(s.part.owners)
+                if !owners.isEmpty {
+                    ManageSectionTitle(text: I18n.tr("谁在用", "Who uses it"))
+                    VStack(spacing: 0) {
+                        ForEach(owners, id: \.0) { at, sum in
+                            HStack {
+                                Text(Usage.ownerName(view.owners[at], Usage.roster(state)[view.owners[at].id ?? ""]?.name)).font(.callout)
+                                Spacer()
+                                Text(Usage.compact(sum.total)).monospacedDigit()
+                                Text(percentOf(sum.total, s.part.total.total) + "%").foregroundStyle(.secondary).monospacedDigit()
+                            }
+                            .padding(.vertical, 3)
+                            Divider()
+                        }
+                    }
+                }
+            }
+            let kinds = Usage.ranked(s.part.kinds)
+            if !kinds.isEmpty {
+                ManageSectionTitle(text: I18n.tr("按用途", "By purpose"))
+                VStack(spacing: 0) {
+                    ForEach(kinds, id: \.0) { at, sum in
+                        HStack {
+                            Text(Usage.kindLabel(view.kinds[at], botFocus: s.ownerAt >= 0)).font(.callout)
+                            Spacer()
+                            Text(Usage.compact(sum.total)).monospacedDigit()
+                            Text(percentOf(sum.total, s.part.total.total) + "%").foregroundStyle(.secondary).monospacedDigit()
+                        }
+                        .padding(.vertical, 3)
+                        Divider()
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 热力图
+
+    private func heatSection(_ view: Usage.View, shaped s: Usage.Shaped) -> some View {
+        let heat = Usage.heat(view, keep: s.keep)
+        return VStack(alignment: .leading, spacing: 4) {
+            ManageSectionTitle(text: I18n.tr("近一年每日用量", "Daily usage, last year"))
+            Text(Usage.activeText(heat.active)).font(.caption).foregroundStyle(.secondary)
+            HeatGrid(heat: heat)
         }
     }
 }

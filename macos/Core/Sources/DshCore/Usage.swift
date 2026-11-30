@@ -532,7 +532,8 @@ public enum Usage {
 
         /// 与上期相比的升降百分比；上期为 0 时 nil。
         public var change: Int64? {
-            previous > 0 ? Int64((Double(total.total - previous) / Double(previous) * 100).rounded(.toNearestOrAwayFromZero)) : nil
+            // Kotlin Math.round：floor(x + 0.5)（负半值向正无穷取整）
+            previous > 0 ? Int64(floor(Double(total.total - previous) / Double(previous) * 100 + 0.5)) : nil
         }
     }
 

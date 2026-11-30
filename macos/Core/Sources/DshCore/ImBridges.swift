@@ -66,7 +66,10 @@ public enum ImBridges {
 
         public static func == (lhs: Platform, rhs: Platform) -> Bool {
             lhs.id == rhs.id && lhs.zh == rhs.zh && lhs.en == rhs.en && lhs.fields == rhs.fields
-                && lhs.qrLogin == rhs.qrLogin && lhs.steps.map(\.0) == rhs.steps.map(\.0) && lhs.link?.0 == rhs.link?.0
+                && lhs.qrLogin == rhs.qrLogin
+                && lhs.steps.map { "\($0.0)\u{1}\($0.1)" } == rhs.steps.map { "\($0.0)\u{1}\($0.1)" }
+                && lhs.link?.0 == rhs.link?.0 && lhs.link?.1 == rhs.link?.1
+                && lhs.larkLink?.0 == rhs.larkLink?.0 && lhs.larkLink?.1 == rhs.larkLink?.1
         }
     }
 
@@ -421,7 +424,7 @@ public enum ImBridges {
         if botId == nil || botId!.isEmpty {
             return I18n.tr("先选择对话的 Bot", "Choose a Bot first")
         }
-        if let f = platform.fields.first(where: { $0.options.isEmpty && (typed[$0.key] ?? "").trimmingCharacters(in: .whitespaces).isEmpty }) {
+        if let f = platform.fields.first(where: { $0.options.isEmpty && (typed[$0.key] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) {
             return I18n.tr("填写 \(f.label)", "\(f.label) is required")
         }
         return nil
@@ -470,7 +473,7 @@ public enum ImBridges {
         static func idBody(_ id: String) -> String { "{\"id\":\(JsonString.of(id))}" }
 
         public static func add(_ platform: String, _ botId: String, _ fields: [(String, String)]) -> String {
-            let body = fields.map { "\(JsonString.of($0.0)):\(JsonString.of($0.1.trimmingCharacters(in: .whitespaces)))" }
+            let body = fields.map { "\(JsonString.of($0.0)):\(JsonString.of($0.1.trimmingCharacters(in: .whitespacesAndNewlines)))" }
                 .joined(separator: ",")
             return "{\"platform\":\(JsonString.of(platform)),\"botId\":\(JsonString.of(botId)),\"fields\":{\(body)}}"
         }

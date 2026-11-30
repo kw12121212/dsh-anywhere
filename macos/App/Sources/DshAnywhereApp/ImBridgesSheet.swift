@@ -15,6 +15,8 @@ final class ImBridgesModel {
     enum Section: Equatable {
         case list
         case add(String)
+        /// 扫码准备：选好对话的 Bot 后再开始（spec weixin-qr 的 WHEN）。
+        case qrPrepare(String)
         case login(String, String)
         case detail(String)
     }
@@ -41,6 +43,11 @@ final class ImBridgesModel {
         botId = ImBridges.bots(session?.snapshot.stateRaw).first?.0
         error = nil
         section = .add(platformId)
+    }
+
+    func openQrPrepare(_ platformId: String) {
+        error = nil
+        section = .qrPrepare(platformId)
     }
 
     func openDetail(_ id: String) {
@@ -94,7 +101,10 @@ final class ImBridgesModel {
 
     /// 开始扫码：login-start 取码，随后循环 login-wait（每次约 35 秒）直到 done/expired。
     func startLogin(_ platformId: String) {
-        guard let botId else { return }
+        guard let botId, !botId.isEmpty else {
+            error = I18n.tr("先选择对话的 Bot", "Choose a Bot first")
+            return
+        }
         cancelLogin()
         login = nil
         loginStatus = "waiting"
@@ -129,6 +139,8 @@ final class ImBridgesModel {
                             return
                         }
                         if status == "expired" { return }
+                        try? await Task.sleep(for: .milliseconds(1500))
+                        guard !Task.isCancelled else { return }
                     case .botError(let code, let message):
                         self.error = BotManage.errorText(code: code, message: message)
                         return
@@ -211,6 +223,8 @@ struct ImBridgesSheet: View {
                 listView(im)
             case .add(let platformId):
                 AddPlatformForm(model: model, im: im, platform: ImBridges.platformOf(platformId))
+            case .qrPrepare(let platformId):
+                QrPrepareView(model: model, im: im, platformId: platformId)
             case .login(let platformId, _):
                 QrLoginView(im: im, platformId: platformId)
             case .detail(let connId):
@@ -240,11 +254,11 @@ struct ImBridgesSheet: View {
                                 }
                                 Spacer()
                                 Button(I18n.tr("拒绝", "Deny")) {
-                                    im.act(key: "im:pair:\(req.id)", endpoint: "im-pair",
+                                    im.act(key: "im:\(conn.id):pair:\(req.id)", endpoint: "im-pair",
                                            payloadJson: ImBridges.Requests.pair(conn.id, req.id, false))
                                 }
                                 Button(I18n.tr("允许", "Allow")) {
-                                    im.act(key: "im:pair:\(req.id)", endpoint: "im-pair",
+                                    im.act(key: "im:\(conn.id):pair:\(req.id)", endpoint: "im-pair",
                                            payloadJson: ImBridges.Requests.pair(conn.id, req.id, true))
                                 }
                             }
@@ -293,7 +307,7 @@ struct ImBridgesSheet: View {
                         Button {
                             if platform.qrLogin {
                                 im.botId = ImBridges.bots(state).first?.0
-                                im.startLogin(platform.id)
+                                im.openQrPrepare(platform.id)
                             } else {
                                 im.openAdd(platform.id)
                             }
@@ -423,7 +437,9 @@ struct QrLoginView: View {
                         .interpolation(.none)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 220, height: 220)
+                        .frame(width: 200, height: 200)
+                        .padding(10)
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: 8))
                         .accessibilityLabel(I18n.tr("微信登录二维码", "WeChat login QR code"))
                 }
                 HStack {
@@ -477,6 +493,7 @@ struct ImDetailView: View {
 
     @State private var confirmingRemove: String?
     @State private var confirmingChatRemove: String?
+    @State private var removingPair: ImBridges.Paired?
 
     private var state: JsonObject? { model.snapshot.stateRaw }
     private var conn: ImBridges.Conn? { ImBridges.conn(state, connId) }
@@ -488,19 +505,20 @@ struct ImDetailView: View {
                     Text(ImBridges.stateText(conn, ImBridges.statusOf(state, conn.id)))
                         .font(.callout)
                     HStack {
-                        Button(I18n.tr("重试", "Retry")) {
-                            im.act(key: "im:retry", endpoint: "im-retry", payloadJson: ImBridges.Requests.retry(conn.id))
+                        if ImBridges.stateOf(conn, ImBridges.statusOf(state, conn.id)) == "error" {
+                            Button(I18n.tr("重试", "Retry")) {
+                                im.act(key: "im:retry", endpoint: "im-retry", payloadJson: ImBridges.Requests.retry(conn.id))
+                            }
                         }
-                        .disabled(!conn.enabled)
                         Button(conn.enabled ? I18n.tr("停用", "Disable") : I18n.tr("启用", "Enable")) {
-                            im.act(key: "im:enabled", endpoint: "im-set-enabled",
+                            im.act(key: "im:enabled", endpoint: "im-update",
                                    payloadJson: ImBridges.Requests.setEnabled(conn.id, !conn.enabled))
                         }
                         Picker(I18n.tr("对话的 Bot", "Bot that answers"), selection: Binding(
                             get: { conn.botId },
                             set: { newBot in
                                 if let newBot {
-                                    im.act(key: "im:setbot", endpoint: "im-set-bot",
+                                    im.act(key: "im:setbot", endpoint: "im-update",
                                            payloadJson: ImBridges.Requests.setBot(conn.id, newBot))
                                 }
                             }
@@ -518,12 +536,37 @@ struct ImDetailView: View {
                                 Text(req.name)
                                 Spacer()
                                 Button(I18n.tr("拒绝", "Deny")) {
-                                    im.act(key: "im:pair:\(req.id)", endpoint: "im-pair",
+                                    im.act(key: "im:\(conn.id):pair:\(req.id)", endpoint: "im-pair",
                                            payloadJson: ImBridges.Requests.pair(conn.id, req.id, false))
                                 }
                                 Button(I18n.tr("允许", "Allow")) {
-                                    im.act(key: "im:pair:\(req.id)", endpoint: "im-pair",
+                                    im.act(key: "im:\(conn.id):pair:\(req.id)", endpoint: "im-pair",
                                            payloadJson: ImBridges.Requests.pair(conn.id, req.id, true))
+                                }
+                            }
+                        }
+                    }
+                }
+                if !conn.paired.isEmpty {
+                    Section(I18n.tr("已连接的账号", "Connected accounts")) {
+                        ForEach(conn.paired, id: \.id) { account in
+                            HStack {
+                                Text(account.name)
+                                Spacer()
+                                if removingPair?.id == account.id {
+                                    ManageInlineConfirm(
+                                        title: I18n.tr("移除「\(account.name)」", "Remove “\(account.name)”"),
+                                        text: I18n.tr("移除后需要重新允许才能再次对话。", "It must be allowed again to chat."),
+                                        confirmLabel: I18n.tr("移除", "Remove"),
+                                        onConfirm: {
+                                            removingPair = nil
+                                            im.act(key: "im:\(conn.id):unpair", endpoint: "im-unpair",
+                                                   payloadJson: ImBridges.Requests.unpair(conn.id, account.id))
+                                        },
+                                        onCancel: { removingPair = nil }
+                                    )
+                                } else {
+                                    Button(I18n.tr("移除…", "Remove…")) { removingPair = account }
                                 }
                             }
                         }
@@ -544,7 +587,9 @@ struct ImDetailView: View {
                                     Text(I18n.tr("群聊", "Group chat")).font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
-                            bindPicker(conn: conn, chat: chat)
+                            if chat.kind != "direct" {
+                                bindPicker(conn: conn, chat: chat)
+                            }
                             removeChatRow(conn: conn, chat: chat)
                         }
                         .padding(.vertical, 2)
@@ -570,18 +615,18 @@ struct ImDetailView: View {
     private func bindPicker(conn: ImBridges.Conn, chat: ImBridges.Chat) -> some View {
         Menu {
             Button(I18n.tr("解除绑定", "Unbind")) {
-                im.act(key: "im:bind:\(chat.key)", endpoint: "im-bind-chat",
+                im.act(key: "im:bind:\(chat.key)", endpoint: "im-chat",
                        payloadJson: ImBridges.Requests.bindChat(conn.id, chat.key, nil))
             }
             ForEach(ImBridges.bots(state), id: \.0) { b in
                 Button(I18n.tr("Bot：\(b.1)", "Bot: \(b.1)")) {
-                    im.act(key: "im:bind:\(chat.key)", endpoint: "im-bind-chat",
+                    im.act(key: "im:bind:\(chat.key)", endpoint: "im-chat",
                            payloadJson: ImBridges.Requests.bindChat(conn.id, chat.key, ImBridges.Target(botId: b.0, roomId: nil)))
                 }
             }
             ForEach(ImBridges.rooms(state), id: \.0) { r in
                 Button(I18n.tr("群聊：\(r.1)", "Group: \(r.1)")) {
-                    im.act(key: "im:bind:\(chat.key)", endpoint: "im-bind-chat",
+                    im.act(key: "im:bind:\(chat.key)", endpoint: "im-chat",
                            payloadJson: ImBridges.Requests.bindChat(conn.id, chat.key, ImBridges.Target(botId: nil, roomId: r.0)))
                 }
             }
@@ -610,7 +655,7 @@ struct ImDetailView: View {
                 confirmLabel: I18n.tr("移除", "Remove"),
                 onConfirm: {
                     confirmingChatRemove = nil
-                    im.act(key: "im:removechat:\(chat.key)", endpoint: "im-remove-chat",
+                    im.act(key: "im:removechat:\(chat.key)", endpoint: "im-chat",
                            payloadJson: ImBridges.Requests.removeChat(conn.id, chat.key))
                 },
                 onCancel: { confirmingChatRemove = nil }
@@ -651,4 +696,43 @@ struct WaitingRow: Identifiable {
     let conn: ImBridges.Conn
     let request: ImBridges.Request
     var id: String { request.id }
+}
+
+
+// MARK: - 扫码准备（选择对话的 Bot）
+
+/// 微信扫码前选择对话的 Bot 与查看步骤；点「开始扫码」进入轮询。
+struct QrPrepareView: View {
+    @Bindable var model: AppSessionModel
+    @Bindable var im: ImBridgesModel
+    let platformId: String
+
+    private var state: JsonObject? { model.snapshot.stateRaw }
+    private var platform: ImBridges.Platform { ImBridges.platformOf(platformId) }
+
+    var body: some View {
+        Form {
+            Section(I18n.tr("步骤", "Steps")) {
+                ForEach(Array(platform.steps.enumerated()), id: \.offset) { i, step in
+                    Text("\(i + 1). \(I18n.tr(step.0, step.1))").font(.callout)
+                }
+                Text(I18n.tr("二维码会显示在这里，请用另一台设备的微信扫描。", "The code appears here — scan it with WeChat on another device."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            Section(I18n.tr("连接", "Connect")) {
+                Picker(I18n.tr("对话的 Bot", "Bot that answers"), selection: $im.botId) {
+                    ForEach(ImBridges.bots(state), id: \.0) { b in
+                        Text(b.1).tag(String?.some(b.0))
+                    }
+                }
+                Button(I18n.tr("开始扫码", "Start scanning")) {
+                    im.startLogin(platformId)
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(im.botId == nil || im.botId?.isEmpty == true)
+            }
+        }
+        .formStyle(.grouped)
+    }
 }
