@@ -32,6 +32,8 @@ final class MemoryModel {
 
     private weak var session: AppSessionModel?
     private var loadTask: Task<Void, Never>?
+    /// 写代数：只采用最后一次发起的写的应答视图，较旧的写应答后到时丢弃（对齐 Android writeGen）。
+    private var writeGen = 0
 
     init(owner: MemoryPanel.Owner, session: AppSessionModel?) {
         self.owner = owner
@@ -80,20 +82,30 @@ final class MemoryModel {
 
     func busy(_ key: String) -> Bool { inFlight.contains(key) }
 
-    /// 写操作：单飞；成功后重取列表（服务端返回为准）；失败显示原因且列表不变。
+    /// 写操作：单飞；成功后以应答里的最新视图替换列表（写端点都返回视图），解码失败才补拉；
+    /// 失败显示原因且列表不变。写可能并发，只采用最后一次发起的写的应答（writeGen）。
     func act(key: String, endpoint: String, payloadJson: String, doneHint: String? = nil, done: (() -> Void)? = nil) {
         guard !inFlight.contains(key) else { return }
         inFlight.insert(key)
         error = nil
+        info = nil
+        writeGen += 1
+        let gen = writeGen
         Task { [weak self] in
             guard let self else { return }
             defer { self.inFlight.remove(key) }
             let result = await self.session?.chatAction(endpoint: endpoint, payloadJson: payloadJson)
                 ?? .failure(status: nil, reason: .network)
             switch result {
-            case .ok:
+            case .ok(let value):
+                if gen == self.writeGen {
+                    if let v = MemoryPanel.decodeView(value) {
+                        self.view = v
+                    } else {
+                        await self.load()
+                    }
+                }
                 if let hint = doneHint { self.info = hint }
-                await self.load()
                 done?()
             case .botError(let code, let message):
                 self.error = BotManage.errorText(code: code, message: message)
@@ -123,8 +135,14 @@ final class MemoryModel {
                 self.section = .ask
             case .botError(let code, let message):
                 self.error = BotManage.errorText(code: code, message: message)
+                    + I18n.tr("。请求可能已在服务端完成，已重新读取记忆，请先查看列表。",
+                              ". The request may have completed on the server; the memory was reloaded — check the list first.")
+                await self.load()
             case .failure:
                 self.error = BotManage.errorText(code: nil, message: nil)
+                    + I18n.tr("。请求可能已在服务端完成，已重新读取记忆，请先查看列表。",
+                              ". The request may have completed on the server; the memory was reloaded — check the list first.")
+                await self.load()
             }
         }
     }
@@ -164,7 +182,8 @@ final class MemoryModel {
         case .ok(let value):
             error = nil
             let page = MemoryPanel.decodeHistory(value)
-            historyRows = reset ? page.rows : historyRows + page.rows
+            // 防御性按 id 去重（服务端正常分页不会重复；对齐 Android）
+            historyRows = reset ? page.rows : historyRows + page.rows.filter { n in !historyRows.contains(where: { $0.id == n.id }) }
             historyMore = page.more
         case .botError(let code, let message):
             error = BotManage.errorText(code: code, message: message)
@@ -273,30 +292,57 @@ struct MemorySheet: View {
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
+                        // 摘要状态（上游 summary/summarizing/error）
+                        if view.summarizing {
+                            Text(I18n.tr("正在生成摘要…", "Writing the summary…"))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        if let summaryError = view.error {
+                            Text(I18n.tr("摘要生成失败：", "Summary failed: ") + summaryError)
+                                .font(.caption)
+                                .foregroundStyle(.red)
+                        }
+                        if let summary = view.summary {
+                            Text(I18n.tr("摘要：", "Summary: ") + summary)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         if let tidy = view.tidy {
                             tidyCard(memory, tidy)
                         }
-                        ForEach(memory.groups, id: \.scope) { group in
-                            VStack(alignment: .leading, spacing: 6) {
-                                HStack {
-                                    ManageSectionTitle(text: MemoryPanel.scopeLabel(group.scope))
-                                    Spacer()
-                                    Button(I18n.tr("新增…", "Add…")) {
-                                        addingScope = group.scope
-                                        addDraft = ""
-                                    }
-                                    .font(.caption)
-                                }
-                                ForEach(zip(group.entries.indices, group.entries).map { ($1, MemoryPanel.rowKey(group.scope, $0, $1)) }, id: \.1) { entry, key in
-                                    entryRow(memory, entry, key: key, view: view)
-                                }
-                                if addingScope == group.scope {
-                                    addForm(memory, scope: group.scope, limit: view.entryLimit)
-                                }
-                            }
+                        // 组头按「已有分组 + 可新增作用域」渲染：空作用域也显示组头与新增入口（首个记忆建得出）
+                        let isRoom: Bool = { if case .room = owner { return true }; return false }()
+                        let addScopes: [String] = isRoom ? ["group"] : ["own", "team"]
+                        let scopes = (memory.groups.map(\.scope) + addScopes).reduce(into: [String]()) { acc, s in
+                            if !acc.contains(s) { acc.append(s) }
                         }
                         if memory.groups.isEmpty {
-                            emptyNote(I18n.tr("还没有记忆", "No memories yet"))
+                            Text(I18n.tr("还没有记忆", "No memories yet"))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        }
+                        ForEach(scopes, id: \.self) { scope in
+                            let entries = memory.groups.first(where: { $0.scope == scope })?.entries ?? []
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    ManageSectionTitle(text: "\(MemoryPanel.scopeLabel(scope))（\(entries.count)）")
+                                    Spacer()
+                                    if addScopes.contains(scope) {
+                                        Button(I18n.tr("新增…", "Add…")) {
+                                            addingScope = scope
+                                            addDraft = ""
+                                        }
+                                        .font(.caption)
+                                    }
+                                }
+                                ForEach(zip(entries.indices, entries).map { ($1, MemoryPanel.rowKey(scope, $0, $1)) }, id: \.1) { entry, _ in
+                                    entryRow(memory, entry, view: view)
+                                }
+                                if addingScope == scope {
+                                    addForm(memory, scope: scope, limit: view.entryLimit)
+                                }
+                            }
                         }
                     }
                     .padding(12)
@@ -318,13 +364,13 @@ struct MemorySheet: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    /// 最近一次自动整理：计数与条目，可撤销（行内确认）。
+    /// 最近一次自动整理：计数与条目（至多 5 条），可撤销（行内确认）。
     @ViewBuilder
     private func tidyCard(_ memory: MemoryModel, _ tidy: MemoryPanel.Tidy) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(I18n.tr("最近整理：合并 \(tidy.merged) · 移动 \(tidy.moved) · 淘汰 \(tidy.retired)",
-                             "Last tidy: merged \(tidy.merged) · moved \(tidy.moved) · retired \(tidy.retired)"))
+                Text(I18n.tr("最近一次自动整理（\(MemoryPanel.scopeLabel(tidy.scope))）：合并 \(tidy.merged) · 移动 \(tidy.moved) · 淘汰 \(tidy.retired)",
+                             "Last tidy (\(MemoryPanel.scopeLabel(tidy.scope))): merged \(tidy.merged) · moved \(tidy.moved) · retired \(tidy.retired)"))
                     .font(.callout)
                 Spacer()
                 if undoingTidy {
@@ -345,7 +391,7 @@ struct MemorySheet: View {
                         .font(.caption)
                 }
             }
-            ForEach(Array(tidy.items.enumerated()), id: \.offset) { _, item in
+            ForEach(Array(tidy.items.prefix(5).enumerated()), id: \.offset) { _, item in
                 Text("\(MemoryPanel.tidyOpLabel(item.0))：\(item.1)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -356,8 +402,20 @@ struct MemorySheet: View {
         .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
     }
 
-    private func entryRow(_ memory: MemoryModel, _ entry: MemoryPanel.Entry, key: String, view: MemoryPanel.View) -> some View {
-        let open = expanded.contains(key)
+    /// 展开状态按（范围, id/正文）记（对齐 Android entryKey）：置顶引起组内重排时展开态不错位。
+    private func entryKey(_ e: MemoryPanel.Entry) -> String {
+        "\(e.scope)|\(e.id ?? "-")|\(e.topic ?? "-")|\(e.text)"
+    }
+
+    private func entryRow(_ memory: MemoryModel, _ entry: MemoryPanel.Entry, view: MemoryPanel.View) -> some View {
+        let contentKey = entryKey(entry)
+        let open = expanded.contains(contentKey)
+        // 元信息行：主题 · 到期（未过期时）· 添加日（过期与置顶用图标/胶囊表达）
+        let meta = [entry.topic.map { I18n.tr("主题 \($0)", "Topic \($0)") },
+                    entry.expired ? nil : entry.until.map { I18n.tr("到 \($0)", "Until \($0)") },
+                    entry.added]
+            .compactMap { $0 }
+            .joined(separator: " · ")
         return VStack(alignment: .leading, spacing: 4) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 if entry.pinned {
@@ -380,12 +438,12 @@ struct MemorySheet: View {
                 }
             }
             HStack(spacing: 8) {
-                if let topic = entry.topic {
-                    Text(topic).font(.caption2).foregroundStyle(.secondary)
+                if !meta.isEmpty {
+                    Text(meta).font(.caption2).foregroundStyle(.secondary)
                 }
                 if entry.text.count > 60 {
                     Button(open ? I18n.tr("收起", "Collapse") : I18n.tr("展开", "Expand")) {
-                        if open { expanded.remove(key) } else { expanded.insert(key) }
+                        if open { expanded.remove(contentKey) } else { expanded.insert(contentKey) }
                     }
                     .font(.caption2)
                     .buttonStyle(.link)
@@ -537,6 +595,10 @@ struct MemorySheet: View {
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(2...4)
                 .onSubmit { submitAsk(memory) }
+                // 提问成功后清空输入（askResult 只在成功时非 nil；失败保留正文便于重试，对齐 Android）
+                .onChange(of: memory.askResult) { _, r in
+                    if r != nil { question = "" }
+                }
             HStack {
                 Spacer()
                 Button(I18n.tr("发送", "Send")) { submitAsk(memory) }
@@ -620,12 +682,17 @@ struct MemorySheet: View {
     }
 
     private func historyRow(_ memory: MemoryModel, _ row: MemoryPanel.HistoryRow) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        // 时间取前 16 位（ISO → 「YYYY-MM-DD HH:mm」），by 的 user 译「你」（对齐 Android）
+        let meta = [row.time.map { String($0.prefix(16)).replacingOccurrences(of: "T", with: " ") },
+                    row.by.map { $0 == "user" ? I18n.tr("你", "you") : $0 }]
+            .compactMap { $0 }
+            .joined(separator: " · ")
+        return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Text(MemoryPanel.opLabel(row.op)).font(.caption.weight(.semibold))
                 Text(MemoryPanel.scopeLabel(row.scope)).font(.caption2).foregroundStyle(.secondary)
-                if let time = row.time {
-                    Text(time).font(.caption2).foregroundStyle(.secondary)
+                if !meta.isEmpty {
+                    Text(meta).font(.caption2).foregroundStyle(.secondary)
                 }
                 if row.restored {
                     Text(I18n.tr("已恢复", "Restored"))

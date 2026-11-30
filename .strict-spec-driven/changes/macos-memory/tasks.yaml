@@ -14,6 +14,12 @@ sections:
     app-entries-and-slow:
       text: 入口：BotDetailPanelView「记忆…」按钮 + 群设置（RoomSettingsPanelView）「记忆…」行；ManageModel.Sheet 新 case memory(owner) 与 ContentView 分支；controller slowEndpoints 并入 memory-ask
       status: complete
+    mock-memory-module:
+      text: mock --manage 记忆模拟器独立为 scripts/mock-dsh-memory.mjs（memory-* 端点、/mock/memory 控制、state.memory 开关），并移除 mock-dsh-manage.mjs 内旧的内联记忆模拟（避免两套漂移）
+      status: complete
+    review-fixes:
+      text: 评审修复：ask 失败重读视图并提示（spec MUST）、空作用域组头与新增入口（baseScopes）、写应答视图直接替换+writeGen 代际、摘要/元信息/历史行 parity、ask UTF-16 截断、Tidy 等值含正文、rowKey 去 abs、展开态内容键、ask 成功清空输入与 act 清 info、历史按 id 去重
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：MemoryPanelTests（与 Android 同夹具：解码容错/分组排序/rowKey/校验/moveTargets/enabled/请求体字面值/整理与操作文案）全绿；既有 283 不回退

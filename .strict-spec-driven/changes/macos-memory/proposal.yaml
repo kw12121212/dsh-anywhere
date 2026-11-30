@@ -15,7 +15,7 @@ scope:
     - DshCore 纯逻辑移植 MemoryPanel（view/history/ask 解码容错、groups 分组排序、rowKey 稳定键、entryProblem 校验、moveTargets、enabled 门控、tidyOpLabel/opLabel/scopeLabel 文案、Requests 全端点请求体）+ swift test 与 Android 同夹具
     - macos/App：MemorySheet（分组列表/展开复制/行操作：置顶编辑遗忘移动行内确认/团队层级切换）、提问子视图（慢通道+回答与变更结果）、历史子视图（分页+恢复）、整理撤销、Bot 详情与群设置入口、manage.sheet 新 case、memory-ask 接入慢端点
   out:
-    - 原生端新增记忆引擎或存储（只显示服务端返回内容）；导出记忆；mock 端点新增（Android 变更时已建）
+    - 原生端新增记忆引擎或存储（只显示服务端返回内容）；导出记忆
 unchanged_behavior:
   - 既有检查器/设置/聊天行为不变；记忆正文只用于显示不进日志；写操作不自动重试、被拒显示服务端原因且列表不变；私有 Bot 可见性由服务端执行
 roadmap:

@@ -4,8 +4,8 @@
 // 日志只记端点与参数键，不打印记忆正文。
 const refused = (message) => Object.assign(new Error(message), { code: 'bot/refused' })
 
-// 上游 entryId：无 meta.id 时取正文 sha256 前 4 位（同一记忆范围内唯一）
-function entryId(text, seq) {
+// 简化版条目 id：顺序编号（上游无 meta.id 时取正文 sha256 前 4 位；模拟器只求同一记忆范围内唯一）
+function entryId(seq) {
   return 'm-' + String(seq).padStart(3, '0')
 }
 
@@ -191,7 +191,7 @@ export function createMemory({ team, botExists, roomExists }) {
       if (/sk-[a-z0-9]{8,}/i.test(text)) throw refused('That looks like a key; do not store secrets in memory')
       const scope = p.scope === 'team' ? 'team' : panel.isBot ? 'own' : 'group'
       const storeKey = storeKeyOf(panel, scope)
-      ;(memories[storeKey] ??= []).unshift({ scope, topic: p.topic ?? null, text, id: entryId(text, ++entrySeq), added: new Date().toISOString().slice(0, 10), by: 'user', until: null, pinned: false, expired: false })
+      ;(memories[storeKey] ??= []).unshift({ scope, topic: p.topic ?? null, text, id: entryId(++entrySeq), added: new Date().toISOString().slice(0, 10), by: 'user', until: null, pinned: false, expired: false })
       record(panel, 'add', { scope, text })
       return view(panel)
     },

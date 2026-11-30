@@ -92,6 +92,7 @@ public enum MemoryPanel {
         public static func == (lhs: Tidy, rhs: Tidy) -> Bool {
             lhs.scope == rhs.scope && lhs.batch == rhs.batch && lhs.at == rhs.at && lhs.merged == rhs.merged
                 && lhs.moved == rhs.moved && lhs.retired == rhs.retired && lhs.items.map(\.0) == rhs.items.map(\.0)
+                && lhs.items.map(\.1) == rhs.items.map(\.1)
         }
     }
 
@@ -262,7 +263,7 @@ public enum MemoryPanel {
     /// 列表行的稳定键：上游条目 id 只在同一记忆范围内唯一（无 meta.id 时取正文 sha256 前 4 位，搬移保留原 id），
     /// 同一页并列 own 与 team 两组时必须带范围与组内位置，否则列表键重复。
     public static func rowKey(_ scope: String, _ index: Int, _ e: Entry) -> String {
-        "e:\(scope):\(index):\(e.id ?? String(abs(e.text.hashValue)))"
+        "e:\(scope):\(index):\(e.id ?? "h\(e.text.hashValue)")"
     }
 
     public static func scopeLabel(_ scope: String) -> String {
@@ -359,7 +360,10 @@ public enum MemoryPanel {
         public static func view(_ o: Owner) -> String { "{" + owner(o) + "}" }
 
         public static func ask(_ o: Owner, _ text: String) -> String {
-            let clipped = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(askMax))
+            // 上游按 UTF-16 计数截断（同 Kotlin take/JS slice）：按 utf16 单位截，grapheme 截断对 emoji 密集文本会超限
+            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let units = trimmed.utf16
+            let clipped = units.count > askMax ? String(decoding: units.prefix(askMax), as: UTF16.self) : trimmed
             return "{" + owner(o) + ",\"text\":" + JsonString.of(clipped) + "}"
         }
 
