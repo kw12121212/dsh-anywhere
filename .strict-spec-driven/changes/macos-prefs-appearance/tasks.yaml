@@ -7,28 +7,28 @@ sections:
   Implementation:
     dshcore-team-prefs:
       text: DshCore 移植 TeamPrefs：state.prefs 解析与缺省（theme/accent/layout/motion/enterToSend/defaultBotModel/memoryAutoRecall/memoryLimits/backgroundAfterSec）、主题配色方案与明暗、ACCENT_INKS、accentInk 判定、各值校验（memoryLimits 1000-200000 整数前置、backgroundAfterSec 0-600）、set-prefs 请求体（只发被修改键；defaultBotModel 语义与 theme/layout/motion/enterToSend/memoryAutoRecall 的删除式写法）
-      status: pending
+      status: complete
     dshcore-team-sections:
       text: DshCore 移植 TeamSections：section-save（新建/重命名）与 section-order（id 有序列表）、section-delete 请求体
-      status: pending
+      status: complete
     app-prefs-tab:
       text: Settings 第四分页「偏好」（分段 团队/本机）：团队段各控件（主题四选/强调色色板/布局/动画/Enter/新 Bot 默认模型/memoryLimits 输入前置校验/backgroundAfterSec）经 set-prefs 只发改动键；本机段外观三选（preferredAppearance）与语言三选（I18n.lang 即时重渲染），存 Application Support JSON
-      status: pending
+      status: complete
     app-sidebar-sections:
       text: 侧栏分组：分组头右键菜单（新建分组、重命名、删除二次确认/仅空分组）与分组拖动排序（section-order）；Bot/群移入分组沿用既有入口
-      status: pending
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：TeamPrefsTests 与 TeamSectionsTests（与 Kotlin 同语义：夹具解码缺省、配色方案字面值、校验边界、请求体字面值、排序）全绿；既有 305 不回退
-      status: pending
+      status: complete
       command: swift test --package-path macos/Core
     macos-app-local-build:
       text: 推送前本机 swift build --package-path macos/App（完整输出核对）
-      status: pending
+      status: complete
       command: swift build --package-path macos/App
     full-regression:
       text: 完整项目回归
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
   Verification:
     ready-verify-checks:
