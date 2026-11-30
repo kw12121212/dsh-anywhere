@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-memory
+approach:
+  - 纯逻辑下沉 DshCore MemoryPanel（对齐 Android 同名模块）：Entry/Tidy/Place/View/Group/HistoryRow/History/Change/AskResult 解码（缺 text/entries 数组的条目跳过、limits.entry 缺省 300）、groups（own→team→group 后未知 scope、组内置顶在前）、rowKey（scope+组内位置+id 或正文 hash 防重复键）、entryProblem、moveTargets（places+team 去重排除当前）、enabled（state.memory != false）、Requests view/ask(2000 截断)/pin/forget/edit/add/move/layer/history(before 分页)/restore/tidyUndo，全部 swift test 与 Android 同夹具
+  - macos/App MemorySheet（manage.sheet 新 case memory(owner)）：列表（分组标题/置顶图标/到期标记/展开长文/复制）、行操作菜单（置顶切换/编辑行内表单/移动目标 Menu/遗忘行内确认/团队条目 always 切换）、新增行内表单、提问子视图（记忆或指令输入→memory-ask 慢通道→回答+逐条变更 ok/错误）、历史子视图（分页加载更早+恢复行内确认）、整理撤销行内确认；BotDetailPanelView「记忆…」与群设置「记忆…」入口；controller slowEndpoints 并入 memory-ask
+decisions:
+  memory-ask-slow:
+    decision: memory-ask 单次模型调用上游上限 120 秒：接入控制器慢通道（与 im-* 同法）
+    rationale: 对齐 Android MemoryPanel.SLOW_ENDPOINTS 与上游 memoryAsk 行为
+  inline-forms-no-nested-sheet:
+    decision: 编辑/新增/提问/恢复/遗忘全部行内展开或子视图切换，不嵌套 sheet（lesson macos-swiftui-sheet-alert-ac6ace）
+    rationale: 同视图第二个 sheet 会被抑制
+alternatives: []
+risks:
+  - 记忆正文不进日志：视图与模型只显示，请求体经既有通道（无日志）
+  - 长列表性能：分组 List 惰性渲染

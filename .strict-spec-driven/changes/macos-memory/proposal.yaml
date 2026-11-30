@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-memory
+  status: proposed
+summary:
+  what:
+    - 记忆（macOS 原生）：Bot 详情检查器与群设置提供「记忆」入口打开记忆 sheet——Bot 分「它自己的记忆」与「团队共享记忆」、群显示「群记忆」，每条显示正文（长文可展开与复制）、主题、置顶与到期/已过期标记，组内置顶在前；可置顶/取消、编辑、新增（单条 300 字上限本地提示）、遗忘（行内二次确认）、移动到其他 Bot/群或团队记忆、团队条目设为所有 Bot 总是读到或放回主题；可对记忆提问或下指令（进行中加载态，完成后显示回答与逐条变更结果）；查看变更历史（分页）并恢复某次变更；有最近自动整理时显示结果并可撤销；memory-ask 走长超时慢通道
+  why:
+    - macos-native-manage 里程碑第 6 个计划变更（依赖 macos-bot-group-manage 已归档）：对应 Android dsbot-memory 已归档规格；原生客户端无法查看与管理记忆，都要回网页端
+scope:
+  in:
+    - DshCore 纯逻辑移植 MemoryPanel（view/history/ask 解码容错、groups 分组排序、rowKey 稳定键、entryProblem 校验、moveTargets、enabled 门控、tidyOpLabel/opLabel/scopeLabel 文案、Requests 全端点请求体）+ swift test 与 Android 同夹具
+    - macos/App：MemorySheet（分组列表/展开复制/行操作：置顶编辑遗忘移动行内确认/团队层级切换）、提问子视图（慢通道+回答与变更结果）、历史子视图（分页+恢复）、整理撤销、Bot 详情与群设置入口、manage.sheet 新 case、memory-ask 接入慢端点
+  out:
+    - 原生端新增记忆引擎或存储（只显示服务端返回内容）；导出记忆；mock 端点新增（Android 变更时已建）
+unchanged_behavior:
+  - 既有检查器/设置/聊天行为不变；记忆正文只用于显示不进日志；写操作不自动重试、被拒显示服务端原因且列表不变；私有 Bot 可见性由服务端执行
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-memory

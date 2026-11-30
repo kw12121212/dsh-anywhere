@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED:
+    macos-memory:
+      strength: MUST
+      statement: macOS 原生客户端提供记忆管理：团队开启记忆时（state.memory 不为 false），Bot 详情检查器与群设置提供「记忆」入口打开记忆 sheet：Bot 的记忆分为它自己的记忆与团队共享记忆、群的记忆页显示群记忆，每条显示正文（长文可展开、可复制）、主题、置顶与到期/已过期标记，同组内置顶在前；可置顶/取消置顶、编辑、新增（单条不超过服务端上限缺省 300 字，超出本地提示）、遗忘（行内二次确认）、移动到另一个 Bot 或群的记忆、把团队条目设为所有 Bot 总是读到或放回主题；可对记忆提问或下指令（经 memory-ask 长超时通道，进行中显示加载状态，完成后显示回答与逐条变更结果）；可查看变更历史（分页）并恢复某次变更；有最近一次自动整理时显示其结果并可撤销。私有 Bot 的记忆可见性以服务端为准；记忆正文只用于显示不进日志；写操作不自动重试，所有操作结果与网页端一致，被拒绝时显示服务端给出的原因且列表不变
+      scenarios:
+        view-groups:
+          - GIVEN: Bot A 有自己的记忆与团队共享记忆，其中一条已置顶、一条已过期
+          - WHEN: 从 A 的详情检查器打开记忆
+          - THEN: 按「它自己的记忆」「团队共享记忆」分组显示，置顶的在组内前面，已过期的带标记；内容与网页端一致
+        pin-edit-forget-move:
+          - GIVEN: 记忆 sheet 显示 A 的多条记忆
+          - WHEN: 置顶一条、编辑一条、行内确认遗忘一条、把一条移动到群记忆
+          - THEN: 置顶条目移到组内最前；编辑后正文更新；遗忘经行内确认后消失；移动后出现在群记忆组；全部与网页端一致；取消确认则不变
+        ask-and-changes:
+          - GIVEN: 记忆 sheet 打开
+          - WHEN: 对记忆提问（如「把它喜欢简洁风格改成总是用中文回答」）并等待完成
+          - THEN: 进行中显示加载状态；完成后显示回答与逐条变更结果（新增/删除/修改与 ok/错误）；列表按返回的 view 刷新
+        history-and-tidy:
+          - GIVEN: 记忆有历史记录且最近有一次自动整理
+          - WHEN: 打开历史翻到更早一页并恢复某次变更；查看整理结果并撤销
+          - THEN: 历史分页加载更早记录；恢复后列表反映该变更且标记已恢复；整理显示合并/移动/淘汰计数与条目并可撤销，撤销后条目回到整理前
+        gate-and-reject:
+          - GIVEN: 远端 state.memory 为 false；或服务端拒绝某次操作（如疑似密钥）
+          - WHEN: 打开 Bot 详情；执行该操作
+          - THEN: 不显示记忆入口；被拒时显示服务端给出的原因且列表不变
+  MODIFIED: {}
+  REMOVED: {}
