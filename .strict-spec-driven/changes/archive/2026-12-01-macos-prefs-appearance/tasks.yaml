@@ -36,13 +36,13 @@ sections:
   Verification:
     ready-verify-checks:
       text: ready 与 verify 检查
-      status: pending
+      status: complete
     macos-ci-and-device-acceptance:
       text: 沿用持续授权：推送→CI→产物真机验收（mock：团队偏好读写只发改动键/校验/侧栏分组增删排序/本机外观语言即时生效；真实团队只读核对，远端不可达按先例记录），通过后归档；阻塞缺陷停下报告
-      status: pending
+      status: complete
     archive-merge-check:
       text: 归档前核对 delta-spec 与实现一致、合并无残留；roadmap 状态推进核对
-      status: pending
+      status: complete
 testing_gates:
   validation_task: macos-app-local-build
   unit_test_task: swift-core-tests
