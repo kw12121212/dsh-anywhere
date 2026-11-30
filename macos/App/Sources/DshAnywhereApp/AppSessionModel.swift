@@ -41,6 +41,8 @@ final class AppSessionModel {
 
     /// 聊天条动作盒（私聊与群共用；init 末尾组装，经闭包持有本模型动作）。
     private(set) var barActions: ChatBarActions!
+    /// 本机偏好（外观/语言，macos-prefs-appearance）：启动即加载应用；languageTick 供根视图读取驱动整树重渲染。
+    let localPrefs = LocalPrefsModel()
 
     private var controller: MacosSessionController!
     private var lifecycleMonitor: AppLifecycleMonitor?

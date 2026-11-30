@@ -58,6 +58,8 @@ struct ContentView: View {
     }
 
     var body: some View {
+        // 语言切换（macos-prefs-appearance）：读取 tick 建立观察，I18n 非观察对象、靠根 body 重算整树刷新文案
+        let _ = model.localPrefs.languageTick
         VStack(spacing: 0) {
             topStatusBar
             Divider()

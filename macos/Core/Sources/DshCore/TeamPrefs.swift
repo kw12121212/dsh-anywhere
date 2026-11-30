@@ -134,6 +134,12 @@ public enum TeamPrefs {
         let dark: Palette
     }
 
+    /// #rrggbb 严格校验（7 字节：# + 六个十六进制）。
+    static func accentValid(_ a: String) -> Bool {
+        guard a.utf8.count == 7, a.hasPrefix("#") else { return false }
+        return a.dropFirst().allSatisfy { $0.isHexDigit && $0.isASCII }
+    }
+
     static func hex(_ s: String) -> Int {
         Int(String(s.dropFirst(s.hasPrefix("#") ? 1 : 0)), radix: 16) ?? 0
     }
@@ -189,16 +195,13 @@ public enum TeamPrefs {
 
     static func intInRange(_ o: JsonObject, _ k: String, _ range: ClosedRange<Int>) -> Int? {
         guard let raw = o[k]?.numberRaw else { return nil }
-        let parsed: Int?
         if let n = Int(raw) {
-            parsed = n
-        } else if let d = Double(raw), d.isFinite, d == (d).rounded(), d >= Double(Int.min), d <= Double(Int.max) {
-            parsed = Int(d)
-        } else {
-            parsed = nil
+            return range.contains(n) ? n : nil
         }
-        guard let n = parsed, range.contains(n) else { return nil }
-        return n
+        // 64 位 Swift：Double(Int.max) 上舍入会超 Int.max（trap），先按目标范围夹取再转
+        guard let d = Double(raw), d.isFinite, d == d.rounded(),
+              d >= Double(range.lowerBound), d <= Double(range.upperBound) else { return nil }
+        return Int(d)
     }
 
     /// 从 state 解码（state.prefs 只含与默认不同的键）；没有 state 时为 nil。
@@ -217,13 +220,10 @@ public enum TeamPrefs {
         } else {
             memoryLimits = defaultMemoryLimits
         }
-        let accentRegex = try? NSRegularExpression(pattern: "^#[0-9a-fA-F]{6}$")
         return Prefs(
             theme: (str(p, "theme").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 }) ?? defaults.theme,
-            accent: str(p, "accent").flatMap { a in
-                guard let r = accentRegex, r.firstMatch(in: a, range: NSRange(a.startIndex..., in: a)) != nil else { return nil }
-                return a
-            },
+            // #rrggbb（不依赖正则：ICU 的 $ 会放过末尾换行，与 Kotlin matches 语义不同）
+            accent: str(p, "accent").flatMap { a in accentValid(a) ? a : nil },
             layout: str(p, "layout") == "flat" ? "flat" : "bubble",
             motion: (str(p, "motion").flatMap { $0 == "quiet" || $0 == "lively" ? $0 : nil }) ?? "normal",
             enterToSend: p["enterToSend"]?.boolValue != false,

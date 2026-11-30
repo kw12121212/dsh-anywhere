@@ -19,6 +19,12 @@ final class TeamPrefsTests: XCTestCase {
         I18n.lang = .zh
     }
 
+    override func tearDown() {
+        I18n.source = nil
+        I18n.lang = .zh
+        super.tearDown()
+    }
+
     func testRealPrefs() throws {
         // 实测：{theme:"paper", width:90, defaultBotModel}；其余（含高级项）取缺省
         let p = try XCTUnwrap(TeamPrefs.decode(real))

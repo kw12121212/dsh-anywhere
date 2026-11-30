@@ -242,6 +242,7 @@ struct SettingsView: View {
                 Label(I18n.tr("连接", "Connection"), systemImage: "antenna.radiowaves.left.and.right")
             }
             .keyboardShortcut("1", modifiers: .command)
+                .tag(0)
 
             // 本地 Agent（macos-agents）：设备级 CLI 配置，与聊天界面无关。
             LocalAgentsSettingsView(model: model)
@@ -249,6 +250,7 @@ struct SettingsView: View {
                     Label(I18n.tr("本地 Agent", "Local Agents"), systemImage: "person.crop.square.and.at.rectangle")
                 }
                 .keyboardShortcut("2", modifiers: .command)
+                .tag(1)
 
             // 模型与能力（macos-models-capabilities）：服务商/key/模型目录与团队能力库。
             ModelsAndCapabilitiesTab(model: model)
@@ -256,6 +258,7 @@ struct SettingsView: View {
                     Label(I18n.tr("模型与能力", "Models & Capabilities"), systemImage: "cpu")
                 }
                 .keyboardShortcut("3", modifiers: .command)
+                .tag(2)
 
             // 偏好（macos-prefs-appearance）：团队偏好（set-prefs）与本机外观/语言。
             PrefsTabView(model: model)
@@ -263,6 +266,7 @@ struct SettingsView: View {
                     Label(I18n.tr("偏好", "Preferences"), systemImage: "paintpalette")
                 }
                 .keyboardShortcut("4", modifiers: .command)
+                .tag(3)
         }
         .frame(minWidth: 520, idealWidth: 520, maxWidth: 560, minHeight: 440)
         .background(SettingsWindowAccessor(box: windowBox))

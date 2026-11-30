@@ -13,6 +13,9 @@ struct TeamSidebarView: View {
     @State private var deletingSection: TeamHome.Section?
     @State private var creatingSection = false
     @State private var creatingText = ""
+    /// 分组写错误（可关闭提示条）与在途防重（macos-prefs-appearance）。
+    @State private var sectionError: String?
+    @State private var sectionInFlight: Set<String> = []
     @FocusState private var searchFocused: Bool
 
     init(model: AppSessionModel) {
@@ -34,6 +37,10 @@ struct TeamSidebarView: View {
         VStack(spacing: 0) {
             searchField
             Divider()
+            if let sectionError {
+                ManageNoticeLine(text: sectionError) { self.sectionError = nil }
+                    .padding(.vertical, 4)
+            }
             content
             if dshAgentVisible {
                 Divider()
@@ -49,7 +56,6 @@ struct TeamSidebarView: View {
                 Text(renamingSection == nil ? I18n.tr("新建分组", "New Section") : I18n.tr("重命名分组", "Rename Section")).font(.headline)
                 TextField(I18n.tr("分组名称", "Section name"), text: renamingSection == nil ? $creatingText : $renamingText)
                     .textFieldStyle(.roundedBorder)
-                    .onSubmit(applySectionForm)
                 if let problem = sectionFormProblem {
                     Text(problem).font(.caption).foregroundStyle(.red)
                 }
@@ -212,8 +218,11 @@ struct TeamSidebarView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(team.sections, id: \.sectionKey) { section in
                     sectionHeader(section)
-                    ForEach(section.entries, id: \.id) { entry in
-                        entryRow(entry)
+                    // 折叠分组不渲染条目（macos-prefs-appearance）；搜索时保持全展开便于查找
+                    if !section.collapsed || isSearching {
+                        ForEach(section.entries, id: \.id) { entry in
+                            entryRow(entry)
+                        }
                     }
                 }
             }
@@ -246,7 +255,23 @@ struct TeamSidebarView: View {
             .contentShape(Rectangle())
             .contextMenu { sectionMenu(section) }
             .onDrag { NSItemProvider(object: (section.id ?? "") as NSString) }
-            .onDrop(of: [.plainText], delegate: SectionDropDelegate(target: section, model: model))
+            .onDrop(of: [.plainText], delegate: SectionDropDelegate(target: section, model: model, act: { self.sectionAct("section-order", $0) }))
+        }
+        if deletingSection?.id == section.id {
+            // 删除二次确认（行内条，macos-prefs-appearance）：条目回到未分组
+            ManageInlineConfirm(
+                title: I18n.tr("删除分组「\(section.name)」？", "Delete section \"\(section.name)\"?"),
+                text: I18n.tr("分组里的条目会回到未分组。", "Its entries go back to ungrouped."),
+                confirmLabel: I18n.tr("删除", "Delete"),
+                onConfirm: {
+                    if let id = section.id {
+                        deletingSection = nil
+                        sectionAct("section-delete", TeamSections.Requests.delete(id: id))
+                    }
+                },
+                onCancel: { deletingSection = nil }
+            )
+            .padding(.horizontal, 10)
         }
     }
 
@@ -270,30 +295,31 @@ struct TeamSidebarView: View {
             sectionAct("section-save", TeamSections.Requests.collapse(id: id, collapsed: !section.collapsed))
         }
         Divider()
-        if deletingSection?.id == section.id {
-            Button(I18n.tr("确认删除分组（条目回到未分组）", "Confirm Delete (entries go ungrouped)"), role: .destructive) {
-                if let id = section.id {
-                    deletingSection = nil
-                    sectionAct("section-delete", TeamSections.Requests.delete(id: id))
-                }
-            }
-            Button(I18n.tr("取消", "Cancel")) { deletingSection = nil }
-        } else {
-            Button(I18n.tr("删除分组…", "Delete Section…"), role: .destructive) { deletingSection = section }
-        }
+        // 新建入口挂在具名分组菜单（未分组头也有；全部分组化后仍有入口）
+        Button(I18n.tr("新建分组…", "New Section…")) { startCreatingSection() }
+        Button(I18n.tr("删除分组…", "Delete Section…"), role: .destructive) { deletingSection = section }
     }
 
     private func reorder(_ ids: [String]) {
         sectionAct("section-order", TeamSections.Requests.order(ids))
     }
 
-    /// section-* 写：成功补拉 state（sections 顺序与名称即时反映）；失败经管理通知。
+    /// section-* 写：单飞防重；成功补拉 state（sections 顺序与名称即时反映）；
+    /// 失败显示服务端原因（可关闭提示条），不自动重试。
     private func sectionAct(_ endpoint: String, _ payloadJson: String) {
+        let key = "section:\(endpoint):\(payloadJson)"
+        guard !sectionInFlight.contains(key) else { return }
+        sectionInFlight.insert(key)
+        sectionError = nil
         Task {
+            defer { sectionInFlight.remove(key) }
             let result = await model.chatAction(endpoint: endpoint, payloadJson: payloadJson)
             switch result {
             case .ok: await model.refreshState()
-            case .botError, .failure: break
+            case .botError(let code, let message):
+                sectionError = BotManage.errorText(code: code, message: message)
+            case .failure:
+                sectionError = BotManage.errorText(code: nil, message: nil)
             }
         }
     }
@@ -470,9 +496,13 @@ extension TeamSidebarView {
 
     var sectionFormProblem: String? {
         let sections = TeamSections.decode(model.snapshot.stateRaw)
-        let name = renamingSection == nil ? creatingText : renamingText
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return TeamSections.nameProblem(sections: sections, name: name, selfId: renamingSection?.id)
+        if renamingSection == nil {
+            // 新建：清洗后为空可以（服务端取「New section」）
+            guard !TeamSections.clean(creatingText).isEmpty else { return nil }
+            return TeamSections.nameProblem(sections: sections, name: creatingText)
+        }
+        // 重命名：空串必须报错（服务端拒绝空名）
+        return TeamSections.nameProblem(sections: sections, name: renamingText, selfId: renamingSection?.id)
     }
 
     func startCreatingSection() {
@@ -482,11 +512,13 @@ extension TeamSidebarView {
     }
 
     func applySectionForm() {
+        // 双提交防护：任一途径触发后状态清零，再次进入直接返回（避免远端多建空分组）
+        guard sectionFormProblem == nil else { return }
         if let section = renamingSection, let id = section.id {
-            guard TeamSections.nameProblem(sections: TeamSections.decode(model.snapshot.stateRaw),
-                                           name: renamingText, selfId: id) == nil else { return }
-            sectionAct("section-save", TeamSections.Requests.rename(id: id, name: renamingText))
-        } else {
+            if TeamSections.clean(renamingText) != section.name {
+                sectionAct("section-save", TeamSections.Requests.rename(id: id, name: renamingText))
+            }
+        } else if creatingSection {
             sectionAct("section-save", TeamSections.Requests.create(creatingText))
         }
         renamingSection = nil
@@ -503,27 +535,29 @@ extension TeamSidebarView {
     }
 }
 
-/// 分组拖动排序：拖到目标分组头上时计算新顺序并发 section-order。
+/// 分组拖动排序（macos-prefs-appearance）：松手（performDrop）时单次计算新顺序并提交
+/// section-order——悬停经过不发请求（避免多次改写与取消时远端已被改动），对齐 Android 松手一次提交。
 struct SectionDropDelegate: DropDelegate {
     let target: TeamHome.Section
     let model: AppSessionModel
+    let act: (String) -> Void
 
-    func dropEntered(info: DropInfo) {
-        guard let targetId = target.id else { return }
-        guard let provider = info.itemProviders(for: [.plainText]).first else { return }
+    func dropEntered(info: DropInfo) {}
+
+    func performDrop(info: DropInfo) -> Bool {
+        guard let targetId = target.id,
+              let provider = info.itemProviders(for: [.plainText]).first else { return true }
         provider.loadObject(ofClass: NSString.self) { object, _ in
             guard let dragged = object as? String, !dragged.isEmpty, dragged != targetId else { return }
             Task { @MainActor in
                 let ids = TeamSections.decode(model.snapshot.stateRaw).map(\.id)
                 guard let from = ids.firstIndex(of: dragged), let to = ids.firstIndex(of: targetId), from != to else { return }
-                let next = TeamSections.move(ids, from: from, to: to)
-                let result = await model.chatAction(endpoint: "section-order", payloadJson: TeamSections.Requests.order(next))
-                if case .ok = result { await model.refreshState() }
+                act(TeamSections.Requests.order(TeamSections.move(ids, from: from, to: to)))
             }
         }
+        return true
     }
 
-    func performDrop(info: DropInfo) -> Bool { true }
     func dropUpdated(info: DropInfo) -> DropProposal? {
         DropProposal(operation: .move)
     }

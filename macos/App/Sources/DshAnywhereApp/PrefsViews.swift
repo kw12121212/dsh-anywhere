@@ -27,9 +27,18 @@ final class LocalPrefsModel {
         NativeDataDirectory.url.appendingPathComponent("local-prefs.json")
     }
 
+    /// 语言切换的渲染版本号：根视图读取一次即随切换整树重算（I18n.tr 非观察对象）。
+    private(set) var languageTick = 0
+
     init() {
         load()
         apply()
+    }
+
+    /// 系统首选语言解析（对齐 Android PhonePrefs：zh 前缀 → 中文，否则英文）。
+    static func systemLanguage() -> Language {
+        let preferred = Locale.preferredLanguages.first ?? "en"
+        return preferred.lowercased().hasPrefix("zh") ? .zh : .en
     }
 
     private func load() {
@@ -52,24 +61,31 @@ final class LocalPrefsModel {
     }
 
     private func save() {
+        // 首次运行数据目录可能尚不存在：先确保目录再原子写（0600 语义交由默认 umask + 单用户目录）
+        try? FileManager.default.createDirectory(at: NativeDataDirectory.url, withIntermediateDirectories: true)
         let payload: [String: String] = ["appearance": appearance.rawValue, "language": language.rawValue]
         if let data = try? JSONSerialization.data(withJSONObject: payload) {
             try? data.write(to: Self.fileURL, options: .atomic)
         }
     }
 
-    /// 应用：外观写 NSApp.appearance；语言固定 DshCore I18n（nil source = 跟随系统）。
+    /// 应用：外观写 NSApp.appearance；语言写 DshCore I18n（跟随系统 = 按系统首选解析，重进应用时跟随）。
     private func apply() {
         switch appearance {
-        case .system: NSApp.appearance = nil
-        case .light: NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark: NSApp.appearance = NSAppearance(named: .darkAqua)
+        case .system: NSApp?.appearance = nil
+        case .light: NSApp?.appearance = NSAppearance(named: .aqua)
+        case .dark: NSApp?.appearance = NSAppearance(named: .darkAqua)
         }
         switch language {
-        case .system: I18n.source = nil; I18n.lang = .zh
-        case .zh: I18n.source = nil; I18n.lang = .zh
-        case .en: I18n.source = { .en }
+        case .system:
+            let resolved: I18n.Lang = Self.systemLanguage() == .zh ? .zh : .en
+            I18n.source = { resolved }
+        case .zh:
+            I18n.source = { .zh }
+        case .en:
+            I18n.source = { .en }
         }
+        languageTick += 1
     }
 }
 
@@ -105,7 +121,7 @@ private struct TeamPrefsView: View {
     @State private var inFlight: Set<String> = []
     /// 记忆上限三个输入框的草稿（提交前本地校验）。
     @State private var limitDrafts: [TeamPrefs.MemoryScope: String] = [:]
-    @State private var bgDraft: String = ""
+    @State private var bgDraft: String? = nil
 
     private var prefs: TeamPrefs.Prefs {
         TeamPrefs.decode(model.snapshot.stateRaw) ?? TeamPrefs.defaults
@@ -135,7 +151,7 @@ private struct TeamPrefsView: View {
     private var themeSection: some View {
         Section(I18n.tr("主题", "Theme")) {
             Picker("", selection: themeBinding) {
-                ForEach(TeamPrefs.themeIds, id: \.self) { id in
+                ForEach(themeChoices, id: \.self) { id in
                     Text(TeamPrefs.themeLabel(id)).tag(id)
                 }
             }
@@ -145,23 +161,24 @@ private struct TeamPrefsView: View {
 
     private var accentSection: some View {
         Section(I18n.tr("强调色", "Accent")) {
+            // 深色下按网页端 darkAccent 用第二色渲染（发送值仍是首色，深色映射由配色计算处理）
             HStack(spacing: 8) {
                 ForEach(TeamPrefs.accents, id: \.name) { ink in
                     Button {
                         act("prefs:accent", TeamPrefs.Requests.accent(prefs.accent == ink.light ? nil : ink.light))
                     } label: {
                         Circle()
-                            .fill(Color(hex: ink.light))
-                            .frame(width: 20, height: 20)
-                            .overlay {
-                                if prefs.accent == ink.light {
-                                    Circle().strokeBorder(Color.primary, lineWidth: 2).padding(2)
+                            .fill(Color(hex: colorScheme == .dark ? ink.dark : ink.light))
+                                .frame(width: 20, height: 20)
+                                .overlay {
+                                    if prefs.accent == ink.light {
+                                        Circle().strokeBorder(Color.primary, lineWidth: 2).padding(2)
+                                    }
                                 }
-                            }
+                        }
+                        .buttonStyle(.plain)
+                        .help(TeamPrefs.accentLabel(ink.name))
                     }
-                    .buttonStyle(.plain)
-                    .help(TeamPrefs.accentLabel(ink.name))
-                }
                 if let accent = prefs.accent, TeamPrefs.presetAccent(accent) == nil {
                     Circle().fill(Color(hex: accent)).frame(width: 20, height: 20)
                         .overlay { Circle().strokeBorder(Color.primary, lineWidth: 2).padding(2) }
@@ -193,43 +210,82 @@ private struct TeamPrefsView: View {
         }
     }
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// 主题候选：四内置 + 远端未知的当前值（回退标签，避免无效选择）。
+    private var themeChoices: [String] {
+        TeamPrefs.themeIds.contains(prefs.theme) ? TeamPrefs.themeIds : TeamPrefs.themeIds + [prefs.theme]
+    }
+
     private var themeBinding: Binding<String> {
-        Binding<String>(get: { prefs.theme }, set: { v in act("prefs:theme", TeamPrefs.Requests.theme(v)) })
+        Binding<String>(get: { prefs.theme }, set: { v in
+            guard v != prefs.theme else { return }
+            act("prefs:theme", TeamPrefs.Requests.theme(v))
+        })
     }
 
     private var layoutBinding: Binding<String> {
-        Binding<String>(get: { prefs.layout }, set: { v in act("prefs:layout", TeamPrefs.Requests.layout(v)) })
+        Binding<String>(get: { prefs.layout }, set: { v in
+            guard v != prefs.layout else { return }
+            act("prefs:layout", TeamPrefs.Requests.layout(v))
+        })
     }
 
     private var motionBinding: Binding<String> {
-        Binding<String>(get: { prefs.motion }, set: { v in act("prefs:motion", TeamPrefs.Requests.motion(v)) })
+        Binding<String>(get: { prefs.motion }, set: { v in
+            guard v != prefs.motion else { return }
+            act("prefs:motion", TeamPrefs.Requests.motion(v))
+        })
     }
 
     private var enterBinding: Binding<Bool> {
-        Binding<Bool>(get: { prefs.enterToSend }, set: { v in act("prefs:enter", TeamPrefs.Requests.enterToSend(v)) })
+        Binding<Bool>(get: { prefs.enterToSend }, set: { v in
+            guard v != prefs.enterToSend else { return }
+            act("prefs:enter", TeamPrefs.Requests.enterToSend(v))
+        })
     }
 
     private var recallBinding: Binding<Bool> {
-        Binding<Bool>(get: { prefs.memoryAutoRecall }, set: { v in act("prefs:recall", TeamPrefs.Requests.memoryAutoRecall(v)) })
+        Binding<Bool>(get: { prefs.memoryAutoRecall }, set: { v in
+            guard v != prefs.memoryAutoRecall else { return }
+            act("prefs:recall", TeamPrefs.Requests.memoryAutoRecall(v))
+        })
     }
 
     private var defaultModelBinding: Binding<String> {
         Binding<String>(
             get: { prefs.defaultBotModel ?? "" },
-            set: { ref in act("prefs:model", TeamPrefs.Requests.defaultBotModel(ref.isEmpty ? nil : ref)) }
+            set: { ref in
+                let next = ref.isEmpty ? nil : ref
+                guard next != prefs.defaultBotModel else { return }
+                act("prefs:model", TeamPrefs.Requests.defaultBotModel(next))
+            }
         )
+    }
+
+    /// 目录中的可选模型（过滤本地 Agent：defaultBotModel 拒绝 local-* 路由）。
+    private var modelChoices: [(provider: String, ref: String, name: String)] {
+        BotManage.models(model.snapshot.stateRaw).flatMap { group in
+            group.models
+                .filter { BotManage.engineOf($0.ref) == "model" }
+                .map { (provider: group.providerName, ref: $0.ref, name: $0.name) }
+        }
     }
 
     private var modelSection: some View {
         Section(I18n.tr("新 Bot 默认模型", "Default model for new Bots")) {
             Picker(I18n.tr("模型", "Model"), selection: defaultModelBinding) {
                 Text(I18n.tr("跟随 DSH 默认", "Follow DSH default")).tag("")
-                ForEach(BotManage.models(model.snapshot.stateRaw), id: \.providerName) { group in
-                    Section(group.providerName) {
-                        ForEach(group.models, id: \.ref) { m in
+                ForEach(Array(Set(modelChoices.map(\.provider))).sorted(), id: \.self) { provider in
+                    Section(provider) {
+                        ForEach(modelChoices.filter { $0.provider == provider }, id: \.ref) { m in
                             Text(m.name).tag(m.ref)
                         }
                     }
+                }
+                // 当前值不在目录（如已下线的模型）：补回退项避免无效选择
+                if let current = prefs.defaultBotModel, !modelChoices.contains(where: { $0.ref == current }) {
+                    Text(current).tag(current)
                 }
             }
         }
@@ -252,16 +308,25 @@ private struct TeamPrefsView: View {
                 Button(I18n.tr("还原高级项为默认", "Reset advanced to defaults")) {
                     act("prefs:reset", TeamPrefs.Requests.resetAdvanced()) {
                         limitDrafts = [:]
-                        bgDraft = ""
+                        bgDraft = nil
                     }
                 }
             }
         }
-        .onAppear {
-            for scope in TeamPrefs.MemoryScope.allCases where limitDrafts[scope] == nil {
-                limitDrafts[scope] = String(prefs.memoryLimits.of(scope))
+        .onAppear { syncDrafts() }
+        .onChange(of: prefs.memoryLimits) { _, _ in syncDrafts() }
+        .onChange(of: prefs.backgroundAfterSec) { _, _ in if bgDraft == nil { syncDrafts() } }
+    }
+
+    /// 草稿与远端值同步：未编辑的框跟随远端更新；已编辑（含非法输入）的保留待用户处理。
+    private func syncDrafts() {
+        for scope in TeamPrefs.MemoryScope.allCases {
+            if limitDrafts[scope] == nil || limitDrafts[scope] == String(prefs.memoryLimits.of(scope)) {
+                limitDrafts[scope] = nil
             }
-            if bgDraft.isEmpty { bgDraft = String(prefs.backgroundAfterSec) }
+        }
+        if let raw = bgDraft, case .valid(let n) = TeamPrefs.parseBackgroundAfterSec(raw), n == prefs.backgroundAfterSec {
+            bgDraft = nil
         }
     }
 
@@ -283,25 +348,34 @@ private struct TeamPrefsView: View {
         HStack {
             Text(I18n.tr("命令转后台等待（秒）", "Wait before commands go to the background (s)"))
             Spacer()
-            TextField("", text: $bgDraft)
+            TextField("", text: Binding(
+                get: { bgDraft ?? String(prefs.backgroundAfterSec) },
+                set: { bgDraft = $0 }
+            ))
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 110)
                 .onSubmit { submitBackground() }
             Button(I18n.tr("保存", "Save")) { submitBackground() }
-                .disabled(bgProblem != nil)
+                .disabled(bgProblem != nil || bgUnchanged)
                 .buttonStyle(.link)
         }
+    }
+
+    private var bgUnchanged: Bool {
+        guard let raw = bgDraft else { return true }
+        if case .valid(let n) = TeamPrefs.parseBackgroundAfterSec(raw) { return n == prefs.backgroundAfterSec }
+        return false
     }
 
     private func bindingFor(_ scope: TeamPrefs.MemoryScope) -> Binding<String> {
         Binding(
             get: { limitDrafts[scope] ?? String(prefs.memoryLimits.of(scope)) },
-            set: { limitDrafts[scope] = $0 }
+            set: { limitDrafts[scope] = $0.isEmpty ? nil : $0 }
         )
     }
 
     private func limitProblem(_ scope: TeamPrefs.MemoryScope) -> String? {
-        guard let raw = limitDrafts[scope], raw != String(prefs.memoryLimits.of(scope)) else { return nil }
+        guard let raw = limitDrafts[scope] else { return nil }
         if case .invalid(let message) = TeamPrefs.parseMemoryLimit(raw) { return message }
         return nil
     }
@@ -314,19 +388,25 @@ private struct TeamPrefsView: View {
     }
 
     private var bgProblem: String? {
-        guard !bgDraft.isEmpty, bgDraft != String(prefs.backgroundAfterSec) else { return nil }
-        if case .invalid(let message) = TeamPrefs.parseBackgroundAfterSec(bgDraft) { return message }
+        guard let raw = bgDraft else { return nil }
+        if case .invalid(let message) = TeamPrefs.parseBackgroundAfterSec(raw) { return message }
         return nil
     }
 
     private func submitLimit(_ scope: TeamPrefs.MemoryScope) {
-        guard let raw = limitDrafts[scope], case .valid(let n) = TeamPrefs.parseMemoryLimit(raw) else { return }
-        act("prefs:limit:\(scope.key)", TeamPrefs.Requests.memoryLimit(scope, n))
+        guard let raw = limitDrafts[scope], case .valid(let n) = TeamPrefs.parseMemoryLimit(raw),
+              n != prefs.memoryLimits.of(scope) else { return }
+        act("prefs:limit:\(scope.key)", TeamPrefs.Requests.memoryLimit(scope, n)) {
+            limitDrafts[scope] = nil
+        }
     }
 
     private func submitBackground() {
-        guard case .valid(let n) = TeamPrefs.parseBackgroundAfterSec(bgDraft) else { return }
-        act("prefs:background", TeamPrefs.Requests.backgroundAfterSec(n))
+        guard let raw = bgDraft, case .valid(let n) = TeamPrefs.parseBackgroundAfterSec(raw),
+              n != prefs.backgroundAfterSec else { return }
+        act("prefs:background", TeamPrefs.Requests.backgroundAfterSec(n)) {
+            bgDraft = nil
+        }
     }
 
     /// set-prefs：只发被修改键；成功后补拉 state（prefs 不在 SSE live 键内）；失败显示服务端原因。
