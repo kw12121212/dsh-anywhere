@@ -250,10 +250,12 @@ public enum TeamPrefs {
 
     /// WCAG 相对亮度（与网页端 luminance 相同）。
     public static func luminance(_ rgb: Int) -> Double {
-        let channels = [16, 8, 0].map { shift in
-            Double((rgb >> shift) & 0xFF) / 255.0
-        }.map { c in
-            c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+        // 拆显式步骤：链式 map 在 CI 编译器会超时（type-check in reasonable time）
+        var channels: [Double] = []
+        for shift in [16, 8, 0] {
+            let raw = Double((rgb >> shift) & 0xFF) / 255.0
+            let linear = raw <= 0.04045 ? raw / 12.92 : pow((raw + 0.055) / 1.055, 2.4)
+            channels.append(linear)
         }
         return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2]
     }
