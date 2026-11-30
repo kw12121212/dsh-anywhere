@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED:
+    macos-secrets-connectors:
+      strength: MUST
+      statement: macOS 原生客户端提供密钥与连接器管理：Settings「密钥与连接器」分页中，密钥页列出名称、作用 Bot 与更新时间，可新增与更新（值经安全输入不回显、保存后清空）并经二次确认删除；连接器页按服务端目录列出连接器与邮箱，动作按鉴权类型提供：直接连接、OAuth（经系统默认浏览器完成，与 Android 内嵌 WebView 的差异在界面上注明）、key/token 表单、设备码（复制后打开验证地址并在 60 秒后清理剪贴板）、断开、重试、取消、登录码、客户端配置与导入扫描；邮箱区显示账号、规则并对待发邮件经行内确认放行；聊天中的连接器请求卡可直达对应连接器。密钥与令牌只进请求体不回显不写日志；写操作不自动重试，被拒显示服务端原因
+      scenarios:
+        secret-lifecycle:
+          - GIVEN: 密钥页显示既有密钥（含作用 Bot 与更新时间）
+          - WHEN: 新增一个密钥、更新一个（旧值不回显）、二次确认删除一个
+          - THEN: 三种操作经对应端点写入并即时反映；值仅出现在请求体；删除经行内确认
+        connector-auth-flows:
+          - GIVEN: 连接器目录含 OAuth 型、key 型、设备码型与直连型
+          - WHEN: 分别发起连接
+          - THEN: OAuth 打开系统浏览器并在回调后完成；key 型经表单提交；设备码复制到剪贴板并打开验证地址，60 秒后剪贴板被清理；直连型即时连接；状态与进度与网页端一致
+        mail-approve:
+          - GIVEN: 邮箱连接器有待发确认邮件
+          - WHEN: 查看待发列表并放行/拒绝一封
+          - THEN: 经行内确认发送或删除，列表即时更新
+        request-card-link:
+          - GIVEN: 聊天中出现连接器请求卡
+          - WHEN: 点击「连接」
+          - THEN: 打开设置并定位到对应连接器
+  MODIFIED: {}
+  REMOVED: {}

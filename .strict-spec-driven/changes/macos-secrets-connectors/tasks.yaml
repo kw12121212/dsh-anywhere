@@ -1,0 +1,48 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-secrets-connectors
+sections:
+  Implementation:
+    dshcore-secrets:
+      text: DshCore 移植 SecretsSettings：state.secrets 解码（名称/作用 Bot/更新时间）、值脱敏规则、secret-set/secret-delete 请求体
+      status: pending
+    dshcore-connectors:
+      text: DshCore 移植 ConnectorSettings：连接器目录与状态解码、按鉴权类型的动作请求体（connect/disconnect/retry/cancel/login-code/client-config/import）
+      status: pending
+    dshcore-mail:
+      text: DshCore 移植 MailSettings+ConnectBridge：邮箱账号/规则/待发邮件确认解码与请求体、连接流程状态机（等待/登录码/完成/失败）
+      status: pending
+    app-secrets-tab:
+      text: Settings 第五分页「密钥与连接器」（分段 密钥/连接器）：密钥列表+SecureField 新增更新（不回显、保存清空）+删除二次确认；连接器卡片（状态/断开/重试/取消/OAuth 系统浏览器/设备码剪贴板 60s 清理/key-token 表单/登录码/客户端配置/导入扫描）；邮箱分区（账号/规则/待发确认）
+      status: pending
+    app-request-card-link:
+      text: 聊天连接器请求卡「连接」动作直达密钥与连接器分页对应连接器；入口门控
+      status: pending
+  Testing:
+    swift-core-tests:
+      text: swift test --package-path macos/Core：Secrets/Connectors/Mail/Bridge 测试与 Kotlin 同语义（解码容错/脱敏/请求体字面值/状态机）全绿；既有 314 不回退
+      status: pending
+      command: swift test --package-path macos/Core
+    macos-app-local-build:
+      text: 推送前本机 swift build --package-path macos/App
+      status: pending
+      command: swift build --package-path macos/App
+    full-regression:
+      text: 完整项目回归
+      status: pending
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: pending
+    macos-ci-and-device-acceptance:
+      text: 沿用持续授权：推送→CI→真机验收（机器恢复后与 prefs-appearance 一并：密钥/连接器/邮箱/请求卡），通过后归档；阻塞缺陷停下报告
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta-spec 与实现一致、合并无残留
+      status: pending
+testing_gates:
+  validation_task: macos-app-local-build
+  unit_test_task: swift-core-tests

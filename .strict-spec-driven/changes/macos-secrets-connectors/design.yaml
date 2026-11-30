@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-secrets-connectors
+approach:
+  - 对齐 Android dsbot-secrets-settings/dsbot-connectors-mail 归档规格：DshCore 纯逻辑移植四个对象（Secrets：state.secrets 解码/作用 Bot/请求体；Connectors：state.connectors 目录与状态/动作请求体；MailSettings：邮箱账号规则与待发确认解码请求体；ConnectBridge：连接流程状态机）；App 层 Settings 第五分页「密钥与连接器」分段 密钥/连接器：密钥列表行（名称/作用 Bot/更新时间）+ SecureField 新增更新（不回显）+ 删除二次确认；连接器分区（每连接器卡片：状态/动作按钮按鉴权类型分支——OAuth 用 NSWorkspace 打开系统浏览器并轮询、设备码复制+NSPasteboard 延时清理、表单型行内输入）；邮箱区（账号/规则/待发确认行内确认）；聊天连接器请求卡动作直达对应连接器滚动定位
+decisions:
+  settings-fifth-tab:
+    decision: 密钥与连接器放 Settings 第五分页（Cmd+5），分段 密钥/连接器，与模型能力、偏好并列
+    rationale: 团队级设置在 Settings 窗口的既有模式；两域同属外部集成故同分页分段
+  oauth-system-browser:
+    decision: OAuth 连接器经 NSWorkspace 打开系统默认浏览器完成，回调在本机浏览器内闭环（Mac 与 Android 内嵌 WebView 的差异在 delta-spec 标注）
+    rationale: 桌面习惯；复用既有电脑操作卡的外部浏览器打开模式
+  clipboard-device-code:
+    decision: 设备码流程：复制码到剪贴板并打开验证地址，60 秒后清空剪贴板（防残留）
+    rationale: 对齐 Android；NSPasteboard changeCount 校验后覆盖写入
+alternatives: []
+risks: []

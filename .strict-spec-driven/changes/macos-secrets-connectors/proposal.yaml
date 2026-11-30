@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-secrets-connectors
+  status: proposed
+summary:
+  what:
+    - macOS 原生提供密钥与连接器管理：密钥设置页（名称、作用 Bot、更新时间列表，新增/更新/删除，值经 SecureField 不回显）；连接器与邮箱（按鉴权类型连接：直接连接、OAuth 经系统浏览器、key/token 表单、设备码复制后打开验证地址并在之后清理剪贴板；断开/重试/取消/登录码/客户端配置/导入扫描；邮箱账号、规则与待发邮件确认）；聊天中的连接器请求卡点「连接」直达对应项
+  why:
+    - macOS 用户无法在原生端管理服务密钥与第三方连接器（GitHub/邮箱等），都要回网页端
+scope:
+  in:
+    - DshCore 移植 SecretsSettings/ConnectorSettings/MailSettings/ConnectBridge（解码、脱敏、状态机、请求体）+ 测试；App 层 Settings 或 sheet 页：密钥列表+SecureField 编辑、连接器流程（OAuth NSWorkspace 打开系统浏览器、设备码剪贴板与延时清理）、邮箱分区；聊天连接器请求卡直达；mock 已有 secrets/connectors 端点
+  out:
+    - 新增连接器类型的原生实现（只渲染服务端目录）；iOS/手机特有流程；聊天密钥卡之外的密钥用途
+unchanged_behavior:
+  - 既有聊天密钥卡行为不变（共用脱敏规则）；key/密码只进请求体不回显不写日志；写不自动重试被拒显示服务端原因
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-secrets-connectors
