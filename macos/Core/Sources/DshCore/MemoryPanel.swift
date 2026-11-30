@@ -25,7 +25,7 @@ public enum MemoryPanel {
         case bot(String)
         case room(String)
 
-        var id: String {
+        public var id: String {
             switch self {
             case .bot(let id): return id
             case .room(let id): return id

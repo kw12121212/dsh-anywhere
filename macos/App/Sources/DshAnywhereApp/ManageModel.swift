@@ -70,6 +70,7 @@ final class ManageModel {
         case schedules(String?)
         case imBridges
         case usage(String?)
+        case memory(MemoryPanel.Owner)
 
         var id: String {
             switch self {
@@ -83,6 +84,7 @@ final class ManageModel {
             case .schedules(let id): return "schedules:\(id ?? "all")"
             case .imBridges: return "im-bridges"
             case .usage(let key): return "usage:\(key ?? "all")"
+            case .memory(let owner): return "memory:\(owner.id)"
             }
         }
     }

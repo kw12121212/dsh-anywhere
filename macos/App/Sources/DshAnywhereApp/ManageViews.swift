@@ -434,6 +434,11 @@ struct BotDetailPanelView: View {
                         }
                         .disabled(usageSummary == nil && usageSummaryFailed)
                     }
+                    if MemoryPanel.enabled(state) {
+                        Button(I18n.tr("记忆…", "Memory…")) {
+                            manage.sheet = .memory(.bot(botId))
+                        }
+                    }
                     Button(I18n.tr("设置…", "Settings…")) {
                         manage.sheet = .botSettings(botId)
                     }
@@ -994,6 +999,18 @@ struct RoomSettingsPanelView: View {
                             enabled: true
                         ) {
                             manage.sheet = .folder(.room(roomId), room.workDir)
+                        }
+                    }
+
+                    if MemoryPanel.enabled(state) {
+                        ManageSectionTitle(text: I18n.tr("记忆", "Memory"))
+                        panelBox {
+                            ManageValueRow(
+                                label: I18n.tr("群记忆", "Group memory"), value: "›",
+                                enabled: true
+                            ) {
+                                manage.sheet = .memory(.room(roomId))
+                            }
                         }
                     }
 

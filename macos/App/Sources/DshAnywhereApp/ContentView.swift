@@ -223,6 +223,8 @@ struct ContentView: View {
             ImBridgesSheet(model: model)
         case .usage(let ownerKey):
             UsageSheet(model: model, focusBotId: ownerKey)
+        case .memory(let owner):
+            MemorySheet(model: model, owner: owner)
         }
     }
 
