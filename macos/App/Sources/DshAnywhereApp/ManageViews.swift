@@ -424,6 +424,9 @@ struct BotDetailPanelView: View {
                                        value: I18n.tr("24 小时 \(Usage.compact(usageSummary.day.tokens)) · 7 天 \(Usage.compact(usageSummary.week.tokens)) · 30 天 \(Usage.compact(usageSummary.month.tokens))",
                                                       "24h \(Usage.compact(usageSummary.day.tokens)) · 7d \(Usage.compact(usageSummary.week.tokens)) · 30d \(Usage.compact(usageSummary.month.tokens))"))
                         }
+                        if CapabilityLibrary.hasLibrary(state) {
+                            LabelValue(key: I18n.tr("能力", "Capabilities"), value: CapabilityLibrary.botSummary(state, botId))
+                        }
                     }
                     Button(I18n.tr("定时任务…", "Scheduled tasks…")) {
                         manage.sheet = .schedules(botId)

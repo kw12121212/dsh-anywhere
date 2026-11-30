@@ -5,7 +5,7 @@ import SwiftUI
 // MARK: - 能力库（macos-models-capabilities）
 
 /// 能力库子页：列表（待批准置顶/状态合成/使用者/来源）、行内批准、编辑表单（多行等宽编辑）、
-/// 删除二次确认；写操作经 capability-*（返回完整 state，界面按快照重算）。
+/// 删除二次确认；写操作经 capability-*，成功后补拉 state 按快照重算。
 struct CapabilitiesView: View {
     @Bindable var model: AppSessionModel
     @State private var editing: CapabilityLibrary.Draft?
@@ -119,7 +119,8 @@ struct CapabilitiesView: View {
 
     private func busy(_ key: String) -> Bool { inFlight.contains(key) }
 
-    /// 写操作：capability-* 返回完整 state，控制器刷新快照后界面自动重算。
+    /// 写操作：capability-*（save→能力对象/delete→true/approve→true）不返回完整 state，
+    /// 成功后补拉 state 让快照重算（与 Android api.action 成功补拉一致；写不自动重试）。
     private func act(key: String, endpoint: String, payloadJson: String) {
         guard !inFlight.contains(key) else { return }
         inFlight.insert(key)
@@ -129,7 +130,7 @@ struct CapabilitiesView: View {
             let result = await model.chatAction(endpoint: endpoint, payloadJson: payloadJson)
             switch result {
             case .ok:
-                break
+                await model.refreshState()
             case .botError(let code, let message):
                 error = BotManage.errorText(code: code, message: message)
             case .failure:
@@ -271,6 +272,7 @@ private struct CapabilityEditSheet: View {
             saving = false
             switch result {
             case .ok:
+                await model.refreshState()
                 dismiss()
             case .botError(let code, let message):
                 error = BotManage.errorText(code: code, message: message)
@@ -382,6 +384,8 @@ struct BotCapabilitiesSheet: View {
                                                 payloadJson: CapabilityLibrary.Requests.attach(botId, name, next))
             switch result {
             case .ok:
+                // 先补拉 state（保存的挂载落进快照）再清在途模式，避免旧 savedMode 短暂回弹
+                await model.refreshState()
                 pending[name] = nil
             case .botError(let code, let message):
                 pending[name] = previous

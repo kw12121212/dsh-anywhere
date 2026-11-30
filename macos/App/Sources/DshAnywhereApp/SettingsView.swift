@@ -38,8 +38,12 @@ private struct SettingsWindowAccessor: NSViewRepresentable {
     }
 }
 
+/// 深链分页键：设置窗口分页选择（0 连接 / 1 本地 Agent / 2 模型与能力）；修复卡直达用同一键。
+let settingsSelectedTabKey = "settings.selectedTab"
+
 /// 标准 macOS `Settings` 设置窗口（⌘,）：独立维护地址草稿，查看连接状态与关于信息。
 struct SettingsView: View {
+    static let selectedTabKey = settingsSelectedTabKey
     @Bindable var model: AppSessionModel
     @Environment(\.dismiss) private var dismiss
 
@@ -51,7 +55,7 @@ struct SettingsView: View {
     @State private var windowBox = WeakWindowBox()
     @State private var showingLocalAgents = false
     /// 深链目标分页（修复卡直达模型页）：0 连接 / 1 本地 Agent / 2 模型与能力。
-    @AppStorage("settings.selectedTab") private var selectedTab = 0
+    @AppStorage(SettingsView.selectedTabKey) private var selectedTab = 0
 
     private var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"

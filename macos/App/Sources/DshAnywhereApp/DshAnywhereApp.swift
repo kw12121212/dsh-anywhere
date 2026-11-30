@@ -17,10 +17,6 @@ struct DshAnywhereApp: App {
             )
         }
         _chrome = State(initialValue: WindowChromeModel(store: store, screens: screens))
-        // 修复卡直达：NSApp 打开设置窗口（Settings scene 的 showSettingsWindow 动作；macos-models-capabilities）
-        model.openSettings = {
-            NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil)
-        }
     }
 
     var body: some Scene {

@@ -12,19 +12,14 @@ final class ChatBarActions {
     private(set) var notify: (String) -> Void
     private let perform: @Sendable (_ endpoint: String, _ payloadJson: String) async -> DsbotApi.Result
     private let refreshState: @Sendable () async -> Void
-    /// 打开设置并选中「模型与能力」分页（修复卡直达；macos-models-capabilities）。
-    private(set) var openModelsSettings: () -> Void
-
     init(
         notify: @escaping (String) -> Void,
         perform: @escaping @Sendable (_ endpoint: String, _ payloadJson: String) async -> DsbotApi.Result,
-        refreshState: @escaping @Sendable () async -> Void,
-        openModelsSettings: @escaping () -> Void = {}
+        refreshState: @escaping @Sendable () async -> Void
     ) {
         self.notify = notify
         self.perform = perform
         self.refreshState = refreshState
-        self.openModelsSettings = openModelsSettings
     }
 
     func busy(_ key: String) -> Bool {
@@ -56,6 +51,7 @@ final class ChatBarActions {
 // MARK: - 模型失败修复卡（私聊）
 
 struct RepairCardView: View {
+    @Environment(\.openSettings) private var openSettings
     let repair: ChatBars.Repair
     let actions: ChatBarActions
     let botId: String
@@ -80,7 +76,8 @@ struct RepairCardView: View {
                 if repair.fixInProviders {
                     // 直达设置「模型与能力」分页（macos-models-capabilities）
                     Button(I18n.tr("模型与服务商", "Models & providers")) {
-                        actions.openModelsSettings()
+                        UserDefaults.standard.set(2, forKey: settingsSelectedTabKey)
+                        openSettings()
                     }
                     .buttonStyle(.link)
                     .font(.caption)

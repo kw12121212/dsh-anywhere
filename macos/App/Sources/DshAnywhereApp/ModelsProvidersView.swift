@@ -62,8 +62,11 @@ final class ProvidersModel {
 
     func dismissError() { error = nil }
 
-    /// 写操作：成功后直接采用应答视图（并让在途读取失效）。
-    func act(key: String, endpoint: String, payloadJson: String, done: (() -> Void)? = nil) {
+    /// 写操作：成功后直接采用应答视图（并让在途读取失效），并补拉 state——providers 族写端点只换
+    /// 模型目录（dropCatalog）不推进 revision，SSE 不会触发重取；不补拉则 Bot 的模型选择长期陈旧
+    ///（tech/dsbot-api provider-endpoints；Android 写通道成功即带 modelsKey 补拉）。
+    /// models 端点（刷新目录）应答只是 {modelsKey}，不是 providersView：adoptView=false 只补拉并重读。
+    func act(key: String, endpoint: String, payloadJson: String, adoptView: Bool = true, done: (() -> Void)? = nil) {
         guard !inFlight.contains(key) else { return }
         inFlight.insert(key)
         error = nil
@@ -73,10 +76,11 @@ final class ProvidersModel {
             let result = await self.model.chatAction(endpoint: endpoint, payloadJson: payloadJson)
             switch result {
             case .ok(let value):
-                if let v = ModelProviders.decode(value) {
+                if adoptView, let v = ModelProviders.decode(value) {
                     self.gen += 1
                     self.load = .ok(v)
                 }
+                await self.model.refreshState()
                 done?()
             case .botError(let code, let message):
                 self.error = BotManage.errorText(code: code, message: message)
@@ -187,7 +191,7 @@ private struct ModelsProvidersContent: View {
                     Section {
                         Button(I18n.tr("＋ 新增服务商", "+ Add a provider")) { adding = true }
                         Button(I18n.tr("刷新模型目录", "Refresh catalog")) {
-                            providers.act(key: "pv:catalog", endpoint: "models", payloadJson: ModelProviders.Requests.refreshCatalog()) {
+                            providers.act(key: "pv:catalog", endpoint: "models", payloadJson: ModelProviders.Requests.refreshCatalog(), adoptView: false) {
                                 providers.reload()
                             }
                         }
@@ -676,8 +680,8 @@ private struct ProviderAddSheet: View {
             finding = false
             switch result {
             case .ok(let value):
+                // 查找结果不默认勾选（对齐 Android CustomForm：手动勾选要加的）
                 found = ModelProviders.discovered(value)
-                for m in found ?? [] { foundPicked.insert(m.id) }
             case .botError(let code, let message):
                 error = BotManage.errorText(code: code, message: message)
             case .failure:
