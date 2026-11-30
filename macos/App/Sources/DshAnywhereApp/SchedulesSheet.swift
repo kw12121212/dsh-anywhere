@@ -272,7 +272,7 @@ struct SchedulesSheet: View {
                             schedules.act(
                                 key: "schedule:pause:\(task.id)",
                                 endpoint: "schedule-pause",
-                                payloadJson: Schedules.Requests.pause(task, active: task.status != "paused")
+                                payloadJson: Schedules.Requests.pause(task, active: task.status == "paused")
                             )
                         }
                         .disabled(schedules.busy("schedule:pause:\(task.id)"))
@@ -377,7 +377,7 @@ struct ScheduleCreateForm: View {
                 Spacer()
                 Button(I18n.tr("取消", "Cancel")) { close() }
                 Button(I18n.tr("创建", "Create")) { submit() }
-                    .keyboardShortcut(.defaultAction)
+                    // 不设 .defaultAction：sheet 头部的「完成」已占用默认回车，双默认会让回车误关表单
                     .disabled(problem != nil || schedules.busy("schedule:create"))
             }
             .padding(12)
