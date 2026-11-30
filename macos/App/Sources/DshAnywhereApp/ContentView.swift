@@ -217,6 +217,12 @@ struct ContentView: View {
             )
         case .browser(let botId):
             BotBrowserSheet(model: model, botId: botId)
+        case .schedules(let botId):
+            SchedulesSheet(model: model, focusBotId: botId)
+        case .imBridges:
+            ImBridgesSheet(model: model)
+        case .usage(let ownerKey):
+            UsageSheet(model: model, focusBotId: ownerKey)
         }
     }
 

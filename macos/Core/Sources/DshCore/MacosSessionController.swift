@@ -482,7 +482,7 @@ public actor MacosSessionController {
     /// 聊天动作端点共用（stop-member-work / resume / bot-new-part / bot-open-part / run-stats / exchange）。
     public func chatAction(endpoint: String, payloadJson: String) async -> DsbotApi.Result {
         // 慢端点（local-agents 族：扫描电脑/探测/启动 CLI）走长超时传输
-        if LocalAgents.slowEndpoints.contains(endpoint), let slow = slowClient {
+        if LocalAgents.slowEndpoints.contains(endpoint) || ImBridges.slowEndpoints.contains(endpoint), let slow = slowClient {
             return await slow.postBot(endpoint: endpoint, payloadJson: payloadJson)
         }
         return await chatPost(endpoint: endpoint, payloadJson: payloadJson)

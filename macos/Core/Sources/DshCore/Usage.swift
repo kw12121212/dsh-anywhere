@@ -339,7 +339,8 @@ public enum Usage {
         String(dayString(d).prefix(7))
     }
 
-    static var utcCalendar: Calendar {
+    /// UTC 日历（小时键/日期部分运算与 App 层选日换算共用）。
+    public static var utcCalendar: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
         return c

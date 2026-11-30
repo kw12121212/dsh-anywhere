@@ -382,6 +382,11 @@ struct ManageInlineConfirm: View {
 struct BotDetailPanelView: View {
     @Bindable var model: AppSessionModel
     let botId: String
+    /// 定时任务进行中数（懒加载，macos-im-schedules-usage）。
+    @State private var scheduleCount: Int?
+    /// 近 24 小时 / 7 天 / 30 天 token（远端支持 usage-summary 时懒加载）。
+    @State private var usageSummary: Usage.BotSummary?
+    @State private var usageSummaryFailed = false
 
     private var manage: ManageModel { model.manage }
     private var state: JsonObject? { model.snapshot.stateRaw }
@@ -410,6 +415,24 @@ struct BotDetailPanelView: View {
                         ManageSectionTitle(text: I18n.tr("概览", "Overview"))
                         LabelValue(key: I18n.tr("模型", "Model"), value: BotManage.modelName(state, profile.currentModel) ?? I18n.tr("未选择", "None"))
                         LabelValue(key: I18n.tr("工作文件夹", "Working folder"), value: profile.workDir ?? I18n.tr("团队工作区", "Team workspace"))
+                        if let scheduleCount {
+                            LabelValue(key: I18n.tr("定时任务", "Scheduled tasks"),
+                                       value: scheduleCount > 0 ? I18n.tr("\(scheduleCount) 个进行中", "\(scheduleCount) active") : I18n.tr("无进行中任务", "None active"))
+                        }
+                        if let usageSummary {
+                            LabelValue(key: I18n.tr("用量", "Usage"),
+                                       value: I18n.tr("24 小时 \(Usage.compact(usageSummary.day.tokens)) · 7 天 \(Usage.compact(usageSummary.week.tokens)) · 30 天 \(Usage.compact(usageSummary.month.tokens))",
+                                                      "24h \(Usage.compact(usageSummary.day.tokens)) · 7d \(Usage.compact(usageSummary.week.tokens)) · 30d \(Usage.compact(usageSummary.month.tokens))"))
+                        }
+                    }
+                    Button(I18n.tr("定时任务…", "Scheduled tasks…")) {
+                        manage.sheet = .schedules(botId)
+                    }
+                    if model.snapshot.capabilities.has(Usage.summaryCapability) {
+                        Button(I18n.tr("用量…", "Usage…")) {
+                            manage.sheet = .usage(botId)
+                        }
+                        .disabled(usageSummary == nil && usageSummaryFailed)
                     }
                     Button(I18n.tr("设置…", "Settings…")) {
                         manage.sheet = .botSettings(botId)
@@ -429,6 +452,9 @@ struct BotDetailPanelView: View {
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .task(id: botId) {
+                await loadPanelCounts()
+            }
         } else {
             VStack(spacing: 10) {
                 Text(I18n.tr("找不到它，可能已被删除", "Not found. It may have been deleted"))
@@ -440,6 +466,22 @@ struct BotDetailPanelView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .padding(20)
+        }
+    }
+
+    /// 拉取该 Bot 的定时任务数与用量摘要（capabilities 声明支持时）。
+    private func loadPanelCounts() async {
+        if case .ok(let value) = await model.chatAction(endpoint: "schedules", payloadJson: Schedules.Requests.list()) {
+            scheduleCount = Schedules.activeCount(Schedules.decode(value), botId)
+        } else {
+            scheduleCount = nil
+        }
+        guard model.snapshot.capabilities.has(Usage.summaryCapability) else { return }
+        if case .ok(let value) = await model.chatAction(endpoint: "usage-summary", payloadJson: Usage.Requests.summary(botId, TimeZone.current)) {
+            usageSummary = Usage.decodeSummary(value)
+            usageSummaryFailed = usageSummary == nil
+        } else {
+            usageSummaryFailed = true
         }
     }
 

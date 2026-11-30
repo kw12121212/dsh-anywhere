@@ -104,6 +104,12 @@ struct TeamSidebarView: View {
                 Button(I18n.tr("新建群聊…", "New group chat…")) { model.manage.sheet = .newRoom }
                 Divider()
                 Button(I18n.tr("团队工作区…", "Team workspace…")) { model.manage.sheet = .folder(.team, nil) }
+                Divider()
+                if ImBridges.has(model.snapshot.stateRaw) {
+                    Button(I18n.tr("IM 接入…", "IM bridges…")) { model.manage.sheet = .imBridges }
+                }
+                Button(I18n.tr("定时任务…", "Scheduled tasks…")) { model.manage.sheet = .schedules(nil) }
+                Button(I18n.tr("用量…", "Usage…")) { model.manage.sheet = .usage(nil) }
             } label: {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 16))
