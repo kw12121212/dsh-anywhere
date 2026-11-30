@@ -13,25 +13,25 @@ sections:
       status: complete
     app-models-tab:
       text: macos/App Settings 第三分页「模型与能力」（Cmd+3，分段切换模型/能力）：服务商列表（名称/模型数或错误/key 状态/hint、使用者）+ 展开 key 编辑（SecureField+清除确认 value:null）+ 模型草稿（provider-models 拉取勾选、新增/移除计数、受影响 Bot 提示、saveModels 带 revision）+ 新增服务商（已知下拉+key、自定义表单 provider/baseURL/api/协议/key/模型勾选与手填）+ provider-remove 二次确认；模型思考强度查看（efforts）
-      status: pending
+      status: complete
     app-capabilities-ui:
       text: 能力子页：列表（kindLabel/secondary/listStatus/listOrder/使用者/来源）+ 待批准置顶行内批准 + 编辑表单（名称/kind/transport/command/args 每行一项/env JSON 对象/URL/headers/content 多行等宽编辑/能力包子项勾选；新建校验名称三态）+ 删除二次确认；Bot 详情能力入口（hasLibrary 门控 + botSummary 行）与能力 sheet（botRows 三态 always/catalog/off 开关经 bot-capability）
-      status: pending
+      status: complete
     app-repair-link-and-slow:
       text: ChatBars 修复卡（fixInProviders）点击直达设置模型分页；控制器 chatAction 慢端点并入 ModelProviders.slowEndpoints；入口门控（模型分页 available=false 提示、能力 hasLibrary）
-      status: pending
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：ModelProvidersTests（与 Android 同形内联 JSON：解码/isLocal/keyText/hint/users/draft/affected/keyProblem/customProblem/请求体字面值/BotModelBatch）+ CapabilityLibraryTests（state-full 夹具：库解码排序/挂载模式/状态合成/botSummary/botRows/名称校验/save 请求体四类型/本地拒绝/草稿往返）全绿；既有 286 不回退
-      status: pending
+      status: complete
       command: swift test --package-path macos/Core
     macos-app-local-build:
       text: 推送前本机 swift build --package-path macos/App（完整输出核对）
-      status: pending
+      status: complete
       command: swift build --package-path macos/App
     full-regression:
       text: 完整项目回归
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
   Verification:
     ready-verify-checks:
