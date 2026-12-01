@@ -1,0 +1,42 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-system-about
+sections:
+  Implementation:
+    dshcore-dsbot-system:
+      text: DshCore 移植 DsbotSystem：SLOW_ENDPOINTS={update-check,repo-stars}、decodeUpdate/decodeDsh（未知 phase/source 保留）、isWebLink、baseline/baselineText（复用 DsbotVersions）、botRow/dshRow（提示与按钮状态机、showsDsh 只认 kind=npm）、installing/POLL_MS、stars/starText（中文万/亿）、decodeReport/factLines/entrySummary（turn 失败码友好文案）/sourceLabel/entryMeta/codeTag、logText、Requests（diagnostics surface=macos）
+      status: pending
+    app-about-tab:
+      text: Settings 第六分页「关于 DS Bot」（Cmd+6）：版本与基准、botRow/dshRow 按钮流（检查/安装二次确认说明重启/安装中 2s 轮询）、链接与星数、diagnostics 事实与条目列表、诊断日志内存显示与复制、清理行内确认；端点降级（不支持/失败重试）
+      status: pending
+    app-slow-and-standalone:
+      text: 控制器慢端点并入 DsbotSystem.slowEndpoints；安装中轮询仅页面可见时（onAppear/onDisappear 控制）；与连接页本应用关于信息的区分注释
+      status: pending
+  Testing:
+    swift-core-tests:
+      text: swift test --package-path macos/Core：DsbotSystemTests 与 Kotlin 同语义（更新视图解码/botRow/dshRow 状态机分支/基准/stars/starText/diagnostics 解码与失败码/请求体）；既有 325 不回退
+      status: pending
+      command: swift test --package-path macos/Core
+    macos-app-local-build:
+      text: 推送前本机 swift build --package-path macos/App
+      status: pending
+      command: swift build --package-path macos/App
+    full-regression:
+      text: 完整项目回归
+      status: pending
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: pending
+    macos-ci-and-device-acceptance:
+      text: 沿用持续授权：推送→CI→真机验收（GUI 恢复后批量补验），通过后归档；阻塞缺陷停下报告
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta-spec 与实现一致、合并无残留
+      status: pending
+testing_gates:
+  validation_task: macos-app-local-build
+  unit_test_task: swift-core-tests

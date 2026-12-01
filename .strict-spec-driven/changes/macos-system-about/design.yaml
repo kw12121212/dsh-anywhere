@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-system-about
+approach:
+  - 对齐 Android dsbot-system-about：DshCore 纯逻辑移植 DsbotSystem.kt（复用既有 DsbotVersions 基准比对与 SecretsSettings.formatTime）；App 层 Settings 第六分页「关于 DS Bot」（Cmd+6）：版本区（botRow/dshRow 提示与按钮——检查/安装（ManageInlineConfirm 二次确认说明重启后果）/安装中轮询 2s）、更新源与笔记/仓库链接（http(s) 过滤后系统浏览器）、星数紧凑显示；诊断区（diagnostics 事实行+条目摘要列表+诊断日志 Toggle 显示纯文本可复制+清理行内确认）；端点失败 bot/not-found 显示远端不支持、其他显示原因可重试
+decisions:
+  surface-macos:
+    decision: diagnostics 请求的 client.surface 用 macos（Android 用 android；上游按任意界面标识透传）
+    rationale: 如实标识来源便于服务端区分；语言随 I18n
+  in-memory-log:
+    decision: 诊断日志只在内存中显示，复制经用户显式按钮；不写 App 日志/诊断上报/磁盘
+    rationale: spec 强制（system-endpoints-0310）
+alternatives: []
+risks: []

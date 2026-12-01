@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-system-about
+  status: proposed
+summary:
+  what:
+    - macOS 原生提供关于 DS Bot 页：显示远端 DS-Bot 与 dsh 版本、与 App 已测基准比对、update-check 检查与 update-install/dsh-update-install 安装（执行前说明服务可能重启与会话失效并二次确认，安装中 2 秒单飞轮询）、repo-stars 链接与星数；diagnostics 诊断报告（事实行+条目列表+失败码友好文案）与 diagnostics-log（只读显示、可复制、不落盘）、diagnostics-clear（二次确认）；与本应用自身的关于/诊断上报区分
+  why:
+    - macOS 用户无法在原生端查看远端版本与更新、无法查看 DS-Bot 诊断日志，都要回网页端
+scope:
+  in:
+    - DshCore 移植 DsbotSystem（update/dsh 视图解码、botRow/dshRow 状态机、基准比对、diagnostics 解码与摘要、请求体——surface 用 macos）+ 测试；App 层 Settings 第六分页「关于 DS Bot」：版本与基准行、更新按钮流、链接、诊断分区（条目/日志/清理）；入口不门控按端点降级；mock --manage 已有全套端点
+  out:
+    - 本应用自更新（release 里程碑承接）；诊断 markdown 视图（用条目列表）
+unchanged_behavior:
+  - 远端诊断文本只在内存显示不写日志/上报/剪贴板/磁盘；安装端点二次确认不自动重试；既有连接页关于本应用的信息不变
+roadmap:
+  milestone: macos-native-manage
+  planned_change: macos-system-about

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED:
+    macos-system-about:
+      strength: MUST
+      statement: macOS 原生客户端提供关于 DS Bot 页：Settings「关于 DS Bot」分页显示远端 DS-Bot 与 dsh（如远端报告）的当前版本并与 App 已测基准比对（一致/不一致/无法判断）；可检查更新（update-check）并按状态安装（update-install/dsh-update-install）——执行前说明服务可能重启、会话会失效并经二次确认，安装中约 2 秒轮询且仅页面可见时进行，安装端点不自动重试；更新源、发行说明与仓库为 http(s) 链接时经系统浏览器打开，仓库星数紧凑显示；诊断区显示报告事实（版本/系统/团队等）与条目列表（模型调用失败码显示友好文案），可查看已脱敏的纯文本日志（只在内存中显示，复制经显式操作）并经二次确认清理；远端不支持相应端点时显示提示，其他失败显示原因并可重试
+      scenarios:
+        version-and-baseline:
+          - GIVEN: 远端 update-check 返回 current=0.3.10 且 dsh 子视图有版本
+          - WHEN: 打开关于分页
+          - THEN: 显示 DS-Bot 与 dsh 版本、与基准比对结论；提示行与按钮按 botRow/dshRow 状态机显示
+        install-confirm-and-poll:
+          - GIVEN: 有可用 DS-Bot 更新
+          - WHEN: 点安装并在确认条确认
+          - THEN: 确认条说明服务重启与会话失效；确认后发起安装并约 2 秒轮询；结果（installed/failed）读回后更新提示；取消确认则不发送
+        diagnostics-lifecycle:
+          - GIVEN: 远端有诊断条目
+          - WHEN: 查看报告、展开日志并复制、二次确认清理
+          - THEN: 事实与条目按摘要显示（失败码友好文案）；日志只在内存显示；清理经行内确认后条目清空
+  MODIFIED: {}
+  REMOVED: {}
