@@ -13,10 +13,10 @@ scope:
     - 暂停工作：live.work.paused[] 与 room.idlePaused，resume-work {id}、cancel-work {id, reason?}、resume-room-pause {roomId}
     - 聊天恢复：new-part {botId, sessionId?}（仅上下文溢出时可用）与 recover-session {botId}，按 CONTEXT_WINDOW_EXCEEDED 修复卡与打开聊天失败触发
     - 发送图片与文件：stage-image、stage-file（单个 ≤16MB）后 send {sessionId, text, images[], files[], requestId}；state.imageLimits 本地预校验；显示用户消息 fileRefs 与群消息 files 并经 file-download 下载
-    - 排队插话与转后台：send mode=steer（宿主不可用时自动排队）、live.sessionQueues 显示、bot-steer-queue {sessionId, ids?}、bot-move-to-background（按 live.work.canBackground 显隐）
     - 模型代审批：审批项 review.status=reviewing 显示「正在复核」且不计入待处理、manual 显示退回原因；state.approvalReviews 审计列表；团队偏好 approvalModel 设置
     - DSH 提问与计划审阅：live.userQuestions[]（question/plan-review，含截止时间）作答 session-question-answer、关闭 session-question-dismiss
     - '增量同步：live.botTails 更新列表预览、live.work.activeRooms、room-chat {after: tip} 增量拉取（有疑点退回整页）'
+    - 排队插话与转后台：send mode=steer（宿主不可用时自动排队）、live.sessionQueues 显示、排队消息逐条插话/编辑/删除（session-queue-update）与全部插话（bot-steer-queue {sessionId, ids?}）、bot-move-to-background（按 live.work.canBackground 显隐）
   out:
     - 推送注册、语音听写、外部 API、Agent 预设、本地 Agent 配置档、聊天背景与主题等设置类功能（dsbot-043-manage 承接）
     - Classic/桌面专属：session-* 日志、job-*、workspace-*、terminal-*、engine-*、plugins-*、chatgpt-*、telemetry-*、release-notes-claim、schedule-enable
@@ -42,7 +42,7 @@ intake_questions:
     question: 手机端是否支持删除与编辑排队中的消息？
     context: 上游删除/编辑排队项走 session-queue-update（session-* 前缀，S/remote-endpoints.js 归为仅电脑端），一键插话 bot-steer-queue 与转后台属 TEAM 端点
     impact: 决定 dsbot043-queue-steer 是否包含删除/编辑排队项
-    recommendation: 首版只做插话/排队选择、全部插话与转后台；删除/编辑排队项待实测 session-queue-update 经 /api/bot 可用后再加
+    recommendation: 已决定（用户 2026-12-01）：要做——排队消息支持逐条插话、编辑与删除；提案时实测 session-queue-update 经 /api/bot 的可用性，不可用则按端点存在降级
 planned_changes: {}
 dependencies:
   - dsbot-compat-043 已归档（0.4.3 基准、feed 续传、mock --v043 验收模式）
@@ -56,4 +56,5 @@ notes:
   - 来源：2026-12-01 对照 DS-Bot 0.4.3 与 0.3.10 源码盘点（channel.js 端点与 READS、mobile.js CAPABILITIES/NOTICE_KINDS、inbox.js、handoffs.js、parts.js、session-controls.js、approvals.js、S/remote-endpoints.js）
   - Android 经 /api/bot 调用时 handle() 只传 requestOrigin，不按 remote 剔除 userQuestions/sessionQueues 等字段（H/channel.js:672、1891）；上游给配对手机定的端点范围见 S/remote-endpoints.js，可作参考
   - 发送图片在 0.3.10 已有（send-images 能力），属既有欠账，一并在本里程碑补齐
+  - 2026-12-01 用户决定：排队消息的删除与编辑要做（intake queue-edit-scope）
 details: 沿用 dsbot-native-* 里程碑约定：入口按字段存在或 hello 能力门控（0.4.3 hello 只新增 room-avatars 与 push-register），新端点应答形态在各变更以 runSpike 对本机真实 0.4.3 实测并登记 dsbot-api 技术标准与 FINDINGS；写操作经 dsbot-api-client 单次发出、不自动重试，成功后以 feed 或返回视图刷新；纯逻辑放 android/core 以 JUnit 覆盖；设备验收用 mock --manage --v043 扩展对应形态

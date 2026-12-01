@@ -30,9 +30,10 @@ dependencies:
   - dsbot-compat-043 已归档（规则 feed-rotation-resume-043、provider-endpoints、secret-endpoints-0310 等已在 tech/dsbot-api）
   - macOS 真机验收需要可用的 macOS 机器与 GUI 会话（macos-prefs-appearance 先例：GUI 会话退化时以单测、完整回归与 CI 证据归档，待恢复后补验）
 risks:
-  - macOS 客户端已随 1.10.0 发布：连接 0.4.3 时 MCP 访问页失效、服务商保存报 Unknown endpoint、feed 每 6 秒按断线处理——属线上缺陷，应优先于 Windows 原生里程碑
   - Swift 并发模型与 Android executor 不同，代际守卫与游标推进须在同一 actor/串行队列上完成，避免旧连接迟到帧
+  - macOS 客户端已随 1.10.0 发布：连接 0.4.3 时 MCP 访问页失效、服务商保存报 Unknown endpoint、feed 每 6 秒按断线处理——属线上缺陷；按用户决定排在 Windows 原生里程碑之后，期间 macOS 用户连接 0.4.3 远端会遇到上述问题
 status: proposed
 notes:
   - Android 对应实现：android/core SseParser/HttpSocket.feed/FeedSync/DsbotConnection/ModelProviders/PendingDock/SecretsSettings 与 app NativeShell.connectFeed（提交 df81d21）；评审要点见 dsbot-compat-043 归档与经验教训「SSE 续传游标只能在帧派发并处理后推进」
+  - 2026-12-01 用户决定：新增的 dsbot-043-chat、dsbot-043-manage、macos-dsbot-043 全部排在 Windows 原生里程碑（windows-native-foundation…windows-native-release）之后
 details: 按 tech/macos-client 约定：纯逻辑放 DshCore（仅 Foundation，Linux 可测），App 只做装配与 UI；DshCore 测试不得引用 CryptoKit 等 Apple 专有框架；协议形态以 tech/dsbot-api 已登记的 0.4.3 规则为准，不重复取证
