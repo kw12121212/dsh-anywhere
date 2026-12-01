@@ -14,6 +14,9 @@ sections:
     app-slow-and-standalone:
       text: 控制器慢端点并入 DsbotSystem.slowEndpoints；安装中轮询仅页面可见时（onAppear/onDisappear 控制）；与连接页本应用关于信息的区分注释
       status: complete
+    review-fixes:
+      text: 评审修复：P0×1（error 只写不读、check 失败整页替换）+P1×3（轮询 fresh、代次 gen、starText 区域）+P2（安装应答合并）
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：DsbotSystemTests 与 Kotlin 同语义（更新视图解码/botRow/dshRow 状态机分支/基准/stars/starText/diagnostics 解码与失败码/请求体）；既有 325 不回退
