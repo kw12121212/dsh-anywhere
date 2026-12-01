@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-self-update
+sections:
+  Implementation:
+    dshcore-mac-update:
+      text: DshCore MacUpdate：parseManifest（latest.json 顶层 Android 字段+macos 子对象 {version,zip,sha256,size}）、isNewer（VersionSpec 比较）、verifySha256（sha256 十六进制比对）、源地址 httpsOnly 校验、下载 URL 拼接（<源>/dsh-anywhere_<v>_macos_universal.zip）
+      status: pending
+    app-update-ui:
+      text: App SelfUpdateModel+设置窗口「更新」条目：源地址输入（仅 https）持久 UserDefaults、检查更新（latest.json）、下载 zip 进度、sha256 校验（不符删除并提示）、解压与安装（replace.sh 分离进程：等退出→替换→xattr 清理→重开；目标不可写回退打开 dmg 或提示手动）
+      status: pending
+    macos-release-script:
+      text: scripts/macos-release.mts：gh 下载 Release 的 macOS zip+sha256 同步到 DSH_UPDATES_DIR；latest.json 读改写（Android 字段保留、macos 条目替换、临时文件原子写）；前置校验（工作区干净/tag 一致/Release 存在/DSH_UPDATES_DIR 存在）同 android-release；Runner 注入
+      status: pending
+  Testing:
+    swift-core-tests:
+      text: swift test --package-path macos/Core：MacUpdateTests（manifest 解析含 Android 兼容字段/版本比较边界/sha256 校验/https 校验/URL 拼接）全绿；既有 336 不回退
+      status: pending
+      command: swift test --package-path macos/Core
+    script-and-regression:
+      text: macos-release.test.mts（Runner 注入：前置失败路径与命令序列+latest.json 合并写入）+ actionlint（无工作流变更则空跑）+ 完整回归
+      status: pending
+      command: npm run test && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: pending
+    ci-and-archive:
+      text: 沿用持续授权：推送→CI 产物验证，通过后归档；自更新替换流程以单测+脚本测试+审查为证据（不强制真机 destructive 替换）
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta 与实现一致
+      status: pending
+testing_gates:
+  validation_task: script-and-regression
+  unit_test_task: swift-core-tests

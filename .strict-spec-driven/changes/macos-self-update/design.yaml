@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-self-update
+approach:
+  - DshCore MacUpdate 纯函数：parseManifest（latest.json 顶层 Android 字段保留+macos 子对象{version,zip,sha256,size}）、isNewer（VersionSpec 比较）、verifySha256（数据流式 sha256 与期望比对）；App SelfUpdateModel（源地址 UserDefaults 持久、检查（URLSession latest.json）、下载 zip 到临时目录（进度）、sha256 校验不符即删、解压 .app）；安装：写 replace.sh（等待旧进程退出→rm -rf 旧.app→ditto 新.app→xattr -dr quarantine→open 新应用）到临时目录并 NSTask 分离启动后 exit(0)；目标目录不可写（非 /Applications 或只读）回退 NSWorkspace 打开 dmg（若源提供了 dmg）或提示手动；scripts/macos-release.mts：gh 下载 Release 的 macOS zip+sha256，同步到 DSH_UPDATES_DIR，latest.json 读改写（Android 字段保留、macos 条目替换，原子写）
+decisions:
+  manifest-macos-subobject:
+    decision: latest.json 增加嵌套 macos:{version,zip,sha256,size} 子对象；顶层 Android 字段不动——Android 客户端忽略未知字段天然兼容
+    rationale: 两端共用一个清单文件，同步脚本一次写
+  helper-shell-script:
+    decision: 替换经临时目录的 replace.sh：轮询等待旧 PID 退出→替换→清 quarantine→重开；App 自身 exit(0)
+    rationale: 未签名应用不能改自身 bundle；脚本分离进程最简单可靠，与 dmg 手动安装路径一致
+  https-only-source:
+    decision: 更新源地址仅接受 https（明文 http 可被劫持替换应用）
+    rationale: 安全底线；与 Android 自托管源 https 约定一致
+alternatives: []
+risks: []

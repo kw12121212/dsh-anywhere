@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-self-update
+  status: proposed
+summary:
+  what:
+    - macOS 原生自更新：设置中配置自托管更新源（仅 https），检查 latest.json 的 macOS 条目、下载 zip、校验 sha256、退出后由辅助脚本替换自身并重启，失败回退打开 dmg；本地发布脚本把 Release 中的 macOS 资产同步到 DSH_UPDATES_DIR 并更新 latest.json（与 Android 条目合并写入）
+  why:
+    - 原生 macOS 用户无更新通道，每次要手动下载替换
+scope:
+  in:
+    - DshCore：MacUpdate（latest.json macOS 条目解析、版本比较复用 VersionSpec、sha256 校验判定；扩展字段向后兼容 Android 客户端）+测试；App：设置窗口「更新」条目（源地址校验/检查/下载进度/安装），下载临时目录校验 sha256 后由 Helper 替换脚本（退出后 rm 旧 .app+mv 新+xattr 清理+重开）；目标不可写回退打开 dmg；scripts/macos-release.mts 同步 Release 资产到 DSH_UPDATES_DIR（前置校验同 android-release）+Runner 注入测试
+  out:
+    - Sparkle 框架；GitHub 直连更新；自动后台静默安装
+unchanged_behavior:
+  - Android 更新流程不变；latest.json 既有 Android 字段向后兼容；不打 tag 不发 Release
+roadmap:
+  milestone: macos-native-release
+  planned_change: macos-self-update
