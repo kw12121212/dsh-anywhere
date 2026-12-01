@@ -14,6 +14,9 @@ sections:
     macos-release-script:
       text: scripts/macos-release.mts：gh 下载 Release 的 macOS zip+sha256 同步到 DSH_UPDATES_DIR；latest.json 读改写（Android 字段保留、macos 条目替换、临时文件原子写）；前置校验（工作区干净/tag 一致/Release 存在/DSH_UPDATES_DIR 存在）同 android-release；Runner 注入
       status: complete
+    review-fixes:
+      text: 评审修复：P1×2（zip 名推导校验、替换脚本回滚+osascript 通知）+P2×6（实算复核/用例/文案/delegate/守卫/随机后缀）
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：MacUpdateTests（manifest 解析含 Android 兼容字段/版本比较边界/sha256 校验/https 校验/URL 拼接）全绿；既有 336 不回退
