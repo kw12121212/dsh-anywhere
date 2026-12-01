@@ -275,6 +275,14 @@ struct SettingsView: View {
                 }
                 .keyboardShortcut("5", modifiers: .command)
                 .tag(4)
+
+            // 关于 DS Bot（macos-system-about）：远端版本/更新/诊断。与本应用自身信息（连接页）区分。
+            SystemAboutView(model: model)
+                .tabItem {
+                    Label(I18n.tr("关于 DS Bot", "About DS Bot"), systemImage: "info.circle")
+                }
+                .keyboardShortcut("6", modifiers: .command)
+                .tag(5)
         }
         .frame(minWidth: 520, idealWidth: 520, maxWidth: 560, minHeight: 440)
         .background(SettingsWindowAccessor(box: windowBox))

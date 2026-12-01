@@ -485,7 +485,7 @@ public actor MacosSessionController {
         // 登录验证与发信 60–120 秒、OAuth 发现与导入扫描）走长超时传输
         if LocalAgents.slowEndpoints.contains(endpoint) || ImBridges.slowEndpoints.contains(endpoint)
             || MemoryPanel.slowEndpoints.contains(endpoint) || ModelProviders.slowEndpoints.contains(endpoint)
-            || ConnectorSettings.slowEndpoints.contains(endpoint), let slow = slowClient {
+            || ConnectorSettings.slowEndpoints.contains(endpoint) || DsbotSystem.slowEndpoints.contains(endpoint), let slow = slowClient {
             return await slow.postBot(endpoint: endpoint, payloadJson: payloadJson)
         }
         return await chatPost(endpoint: endpoint, payloadJson: payloadJson)
