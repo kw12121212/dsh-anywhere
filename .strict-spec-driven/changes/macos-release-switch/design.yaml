@@ -12,5 +12,8 @@ decisions:
   keep-filenames:
     decision: 产物名 dsh-anywhere_<版本>_macos_universal.{dmg,zip,sha256} 与既有 Release 校验约定完全一致
     rationale: 下游（自更新/同步脚本/Release 断言）零改动
+  no-delta-spec:
+    decision: 本变更不修改任何用户可见行为需求：桌面主规格的 macOS 部分由 macos-app 规格承接（归档规格已覆盖），打包产物形态属工程交付物记录在 tech/packaging（delta-tech 已建）
+    rationale: 技术-only 变更：工作流/构建配置/死代码清理/文档，无主规格行为变化
 alternatives: []
 risks: []
