@@ -3,8 +3,8 @@
 // 从仓库根 package.json 读取 version 写入 Info.plist 的 CFBundleShortVersionString 与 CFBundleVersion；
 // CI 由 .github/workflows/package.yml 的 package-macos-native job 调用（仅构建 artifact，不进 Release）。
 import { spawnSync } from 'node:child_process'
-import { chmodSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { readPackageVersion } from './package-version.mts'
 
@@ -45,6 +45,7 @@ export interface BuildMacosAppResult {
   version: string
   appPath: string
   zipPath: string
+  dmgPath: string
 }
 
 export function escapeXml(value: string): string {
@@ -201,17 +202,35 @@ export function buildMacosApp(options: BuildMacosAppOptions = {}): BuildMacosApp
   runOrThrow(runner, 'plutil', ['-lint', infoPlistPath], repoRoot)
   runOrThrow(runner, 'codesign', ['--force', '--deep', '--sign', '-', appPath], repoRoot)
 
-  const zipPath = join(outDir, `dsh-anywhere_${version}_macos_native_app.zip`)
+  // Release 产物命名（macos-release-switch）：universal dmg 与 zip 各带 .sha256，
+  // 与 Release 校验约定及 Android 客户端自更新源约定一致。
+  const zipPath = join(outDir, `dsh-anywhere_${version}_macos_universal.zip`)
   rmSync(zipPath, { force: true })
   runOrThrow(runner, 'ditto', ['-c', '-k', '--sequesterRsrc', '--keepParent', appPath, zipPath], repoRoot)
 
-  return { version, appPath, zipPath }
+  const dmgPath = join(outDir, `dsh-anywhere_${version}_macos_universal.dmg`)
+  rmSync(dmgPath, { force: true })
+  const dmgStaging = join(outDir, 'dmg-staging')
+  rmSync(dmgStaging, { recursive: true, force: true })
+  mkdirSync(dmgStaging, { recursive: true })
+  cpSync(appPath, join(dmgStaging, basename(appPath)), { recursive: true })
+  runOrThrow(runner, 'ln', ['-s', '/Applications', join(dmgStaging, 'Applications')], repoRoot)
+  const dmgVolume = `dsh-anywhere-${version}`
+  runOrThrow(runner, 'hdiutil', ['create', '-volname', dmgVolume, '-srcfolder', dmgStaging, '-format', 'UDZO', dmgPath], repoRoot)
+  rmSync(dmgStaging, { recursive: true, force: true })
+
+  for (const file of [dmgPath, zipPath]) {
+    const line = runOrThrow(runner, 'shasum', ['-a', '256', basename(file)], outDir).trim()
+    writeFileSync(`${file}.sha256`, `${line.split(/[\\t ]/)[0]}  ${basename(file)}\n`, 'utf8')
+  }
+
+  return { version, appPath, zipPath, dmgPath }
 }
 
 function main(): void {
   const { outDir } = parseArgs(process.argv.slice(2))
   const result = buildMacosApp({ outDir })
-  console.log(`macos-package：已构建 ${result.appPath}（${result.version}）并打包 ${result.zipPath}`)
+  console.log(`macos-package：已构建 ${result.appPath}（${result.version}）并打包 ${result.zipPath} 与 ${result.dmgPath}（含 .sha256）`)
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

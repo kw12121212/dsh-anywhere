@@ -358,7 +358,7 @@ if (app.requestSingleInstanceLock()) {
     })
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
-        buildMenuTemplate(process.platform, { reload: () => void navigator?.open(), openSettings, showAbout })
+        buildMenuTemplate({ reload: () => void navigator?.open(), openSettings, showAbout })
       )
     )
     createMainWindow()

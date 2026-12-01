@@ -128,11 +128,14 @@ describe('package.yml', () => {
     const release = repoFile('.github', 'workflows', 'release.yml')
     for (const fragment of [
       'package-macos-native:',
-      "if: github.ref_type != 'tag'",
       'runs-on: macos-latest',
       'node scripts/macos-package.mts',
       'name: dsh-anywhere-macos-native',
-      'dist/macos-native/dsh-anywhere_*_macos_native_app.zip'
+      // 原生产物 dmg/zip 各带 .sha256，Release 断言与自更新源共用命名（macos-release-switch）
+      'dist/macos-native/dsh-anywhere_*_macos_universal.dmg',
+      'dist/macos-native/dsh-anywhere_*_macos_universal.dmg.sha256',
+      'dist/macos-native/dsh-anywhere_*_macos_universal.zip',
+      'dist/macos-native/dsh-anywhere_*_macos_universal.zip.sha256'
     ]) {
       expect(workflow).toContain(fragment)
     }
@@ -140,9 +143,9 @@ describe('package.yml', () => {
     for (const forbidden of ['swift build', 'codesign', 'xcodebuild', 'ditto']) {
       expect(workflow).not.toContain(forbidden)
     }
-    // Release 期间只发布 Electron 四类安装包，不得混入原生产物。
-    expect(release).not.toContain('macos-native')
-    expect(release).not.toContain('macos_native')
+    // Electron 矩阵不再包含 macOS（原生 job 承接）。
+    expect(workflow).toContain('os: [ubuntu-latest, windows-latest]')
+    expect(workflow).not.toContain('os: [ubuntu-latest, macos-latest')
   })
 })
 
@@ -254,17 +257,19 @@ describe('electron-builder.yml', () => {
     expect(config).not.toContain('afterPack:')
   })
 
-  it('四类产物命名模板与 release.yml 的断言一一对应', () => {
-    for (const name of [
-      'windows_amd64_installer.exe',
-      'macos_universal.dmg',
-      'linux_amd64.AppImage',
-      'linux_amd64.deb'
-    ]) {
-      // electron-builder 模板用 ${version}，release.yml 断言用 ${VERSION}，其余字符必须一致。
+  it('产物命名模板与 release.yml 的断言一一对应（macOS 由原生脚本承接，macos-release-switch）', () => {
+    // electron-builder 只打 Windows/Linux；模板用 ${version}，release.yml 断言用 ${VERSION}
+    for (const name of ['windows_amd64_installer.exe', 'linux_amd64.AppImage', 'linux_amd64.deb']) {
       expect(config).toContain(`dsh-anywhere_\${version}_${name}`)
       expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
     }
+    // macOS dmg/zip 由 scripts/macos-package.mts 产出并断言。
+    for (const name of ['macos_universal.dmg', 'macos_universal.zip']) {
+      expect(repoFile('scripts', 'macos-package.mts')).toContain('dsh-anywhere_${version}_' + name)
+      expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
+    }
+    // Electron 配置不再包含 macOS 打包段。
+    expect(config).not.toContain('mac:')
   })
 })
 

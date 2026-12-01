@@ -58,106 +58,52 @@ const WIN_LINUX_EDIT_ITEMS = [
   { type: 'separator' },
   { role: 'selectAll', label: '全选' }
 ]
-const MAC_EDIT_ITEMS = [
-  ...COMMON_EDIT_ITEMS,
-  { role: 'pasteAndMatchStyle', label: '粘贴并匹配样式' },
-  { role: 'delete', label: '删除' },
-  { role: 'selectAll', label: '全选' },
-  { type: 'separator' },
-  {
-    label: '语音',
-    submenu: [
-      { role: 'startSpeaking', label: '开始朗读' },
-      { role: 'stopSpeaking', label: '停止朗读' }
-    ]
-  }
-]
 
 const ACTIONS = { reload: () => {}, openSettings: () => {}, showAbout: () => {} }
 
 describe('buildMenuTemplate', () => {
-  it('三平台都有“重新加载”（CmdOrCtrl+R），点击调用重新探测而不是 Chromium reload', () => {
-    for (const platform of ['darwin', 'win32', 'linux'] as const) {
-      let reloads = 0
-      const reload = findReload(buildMenuTemplate(platform, { ...ACTIONS, reload: () => reloads++ }))
-      expect(reload?.accelerator).toBe(RELOAD_ACCELERATOR)
-      expect(reload?.role).toBeUndefined()
-      ;(reload?.click as () => void)()
-      expect(reloads).toBe(1)
-    }
+  it('“重新加载”（CmdOrCtrl+R）点击调用重新探测而不是 Chromium reload', () => {
+    let reloads = 0
+    const reload = findReload(buildMenuTemplate({ ...ACTIONS, reload: () => reloads++ }))
+    expect(reload?.accelerator).toBe(RELOAD_ACCELERATOR)
+    expect(reload?.role).toBeUndefined()
+    ;(reload?.click as () => void)()
+    expect(reloads).toBe(1)
   })
 
-  it('三平台都有“关于 DSH Anywhere”，点击调用 showAbout', () => {
-    for (const platform of ['darwin', 'win32', 'linux'] as const) {
-      let abouts = 0
-      const about = findAbout(buildMenuTemplate(platform, { ...ACTIONS, showAbout: () => abouts++ }))
-      expect(about?.label).toBe(ABOUT_TITLE)
-      ;(about?.click as () => void)()
-      expect(abouts).toBe(1)
-    }
+  it('“关于 DSH Anywhere”点击调用 showAbout', () => {
+    let abouts = 0
+    const about = findAbout(buildMenuTemplate({ ...ACTIONS, showAbout: () => abouts++ }))
+    expect(about?.label).toBe(ABOUT_TITLE)
+    ;(about?.click as () => void)()
+    expect(abouts).toBe(1)
   })
 
-  it('三平台都有“设置…”（CmdOrCtrl+,），点击调用 openSettings', () => {
-    for (const platform of ['darwin', 'win32', 'linux'] as const) {
-      let opens = 0
-      const settings = findSettings(buildMenuTemplate(platform, { ...ACTIONS, openSettings: () => opens++ }))
-      expect(settings?.label).toBe(SETTINGS_LABEL)
-      expect(settings?.accelerator).toBe(SETTINGS_ACCELERATOR)
-      expect(SETTINGS_ACCELERATOR).toBe('CmdOrCtrl+,')
-      ;(settings?.click as () => void)()
-      expect(opens).toBe(1)
-    }
+  it('“设置…”（CmdOrCtrl+,）点击调用 openSettings', () => {
+    let opens = 0
+    const settings = findSettings(buildMenuTemplate({ ...ACTIONS, openSettings: () => opens++ }))
+    expect(settings?.label).toBe(SETTINGS_LABEL)
+    expect(settings?.accelerator).toBe(SETTINGS_ACCELERATOR)
+    expect(SETTINGS_ACCELERATOR).toBe('CmdOrCtrl+,')
+    ;(settings?.click as () => void)()
+    expect(opens).toBe(1)
   })
 
-  it('macOS 应用菜单自建：首项为关于，设置…紧随其后，其余逐项复刻默认 appMenu 角色，标签为中文', () => {
-    const template = buildMenuTemplate('darwin', ACTIONS)
-    expect(template[0]).toEqual({
-      label: DISPLAY_NAME,
-      submenu: [
-        { label: ABOUT_TITLE, click: expect.any(Function) },
-        { label: SETTINGS_LABEL, accelerator: SETTINGS_ACCELERATOR, click: expect.any(Function) },
-        { type: 'separator' },
-        { role: 'services', label: '服务' },
-        { type: 'separator' },
-        { role: 'hide', label: `隐藏 ${DISPLAY_NAME}` },
-        { role: 'hideOthers', label: '隐藏其他' },
-        { role: 'unhide', label: '显示全部' },
-        { type: 'separator' },
-        { role: 'quit', label: `退出 ${DISPLAY_NAME}` }
-      ]
-    })
-    expect(topLabels(template.slice(1))).toEqual(['编辑', '视图', '窗口'])
-    expect(template[3]).toEqual({
-      role: 'windowMenu',
-      label: '窗口',
-      submenu: [
-        { role: 'minimize', label: '最小化' },
-        { role: 'zoom', label: '缩放' },
-        { type: 'separator' },
-        { role: 'front', label: '前置全部窗口' }
-      ]
-    })
-  })
 
-  it('Windows 与 Linux 的菜单栏为文件、编辑、视图、帮助，“文件”中提供设置…与退出，“帮助”中提供关于', () => {
-    for (const platform of ['win32', 'linux'] as const) {
-      const template = buildMenuTemplate(platform, ACTIONS)
-      expect(topLabels(template)).toEqual(['文件', '编辑', '视图', '帮助'])
-      expect(template[0]?.submenu).toEqual([
-        { label: SETTINGS_LABEL, accelerator: SETTINGS_ACCELERATOR, click: expect.any(Function) },
-        { role: 'quit', label: '退出' }
-      ])
-      expect(template[3]?.submenu).toEqual([{ label: ABOUT_TITLE, click: expect.any(Function) }])
-    }
+  it('菜单栏为文件、编辑、视图、帮助，“文件”中提供设置…与退出，“帮助”中提供关于', () => {
+    const template = buildMenuTemplate(ACTIONS)
+    expect(topLabels(template)).toEqual(['文件', '编辑', '视图', '帮助'])
+    expect(template[0]?.submenu).toEqual([
+      { label: SETTINGS_LABEL, accelerator: SETTINGS_ACCELERATOR, click: expect.any(Function) },
+      { role: 'quit', label: '退出' }
+    ])
+    expect(template[3]?.submenu).toEqual([{ label: ABOUT_TITLE, click: expect.any(Function) }])
   })
 
   it('编辑菜单子项为中文，结构与 Electron 默认编辑菜单一致并保留系统编辑角色', () => {
-    const expected = { darwin: MAC_EDIT_ITEMS, win32: WIN_LINUX_EDIT_ITEMS, linux: WIN_LINUX_EDIT_ITEMS }
-    for (const platform of ['darwin', 'win32', 'linux'] as const) {
-      const edit = buildMenuTemplate(platform, ACTIONS).find((item) => item.label === '编辑')
-      expect(edit?.role).toBeUndefined()
-      expect(edit?.submenu).toEqual(expected[platform])
-    }
+    const edit = buildMenuTemplate(ACTIONS).find((item) => item.label === '编辑')
+    expect(edit?.role).toBeUndefined()
+    expect(edit?.submenu).toEqual(WIN_LINUX_EDIT_ITEMS)
   })
 })
 

@@ -20,7 +20,7 @@
     "flip-fuses": "node scripts/flip-fuses.mts",
     "dist": "node scripts/dist.mts",
     "dist:win": "node scripts/dist.mts --win",
-    "dist:mac": "node scripts/dist.mts --mac",
+    "dist:mac": "node scripts/macos-package.mts",
     "dist:linux": "node scripts/dist.mts --linux"
   },
   "devDependencies": {

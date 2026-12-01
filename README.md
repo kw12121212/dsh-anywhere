@@ -19,7 +19,7 @@
 
 安装包未做代码签名与公证，首次启动会触发系统警告，属预期行为：
 
-### macOS（Gatekeeper）
+### macOS（原生应用，Gatekeeper）
 
 打开 dmg 并拖入「应用程序」后，首次启动会提示「无法打开，因为无法验证开发者」。任选其一：
 
@@ -66,4 +66,10 @@ swift test --package-path macos/Core   # 运行纯 Foundation Core 测试（Linu
 node scripts/macos-package.mts         # 在 macOS 上构建通用二进制（arm64 + x86_64）未签名 .app 与 .zip
 ```
 
-当前基础设施阶段 GitHub Release 仍发布 Electron macOS 安装包（`dmg`）；原生 `.app` 仅在非 tag 触发的 `Package` 工作流中作为工作流 artifact（`dsh-anywhere-macos-native`）构建产出，下载解压后首次打开同样需按上文 Gatekeeper 绕过步骤放行。
+自 macos-release-switch 起，macOS 安装包（`dsh-anywhere_<版本>_macos_universal.dmg` 与 `.zip`，各带 `.sha256`）由原生工程构建发布；Electron 打包仅覆盖 Windows 与 Linux。
+
+**从 Electron 版迁移到原生版**：
+
+1. 安装并打开新版 dmg（拖入「应用程序」替换或与旧版并存），首次启动按上文 Gatekeeper 步骤放行；
+2. 原生版首次启动时填入与旧版相同的 harness 地址（或从旧版 Electron 数据目录的 config 复制），登录流程与旧版一致；
+3. 确认团队与聊天正常后，可删除旧版应用（`/Applications/DSH Anywhere.app` 的 Electron 版本）。

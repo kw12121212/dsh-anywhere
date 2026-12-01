@@ -192,9 +192,10 @@ describe('macos-package', () => {
 
     expect(result.version).toBe('1.9.0')
     expect(result.appPath).toBe(join(outDir, 'DSH Anywhere.app'))
-    expect(result.zipPath).toBe(join(outDir, 'dsh-anywhere_1.9.0_macos_native_app.zip'))
+    expect(result.zipPath).toBe(join(outDir, 'dsh-anywhere_1.9.0_macos_universal.zip'))
+    expect(result.dmgPath).toBe(join(outDir, 'dsh-anywhere_1.9.0_macos_universal.dmg'))
 
-    expect(calls.map((c) => c.command)).toEqual(['swift', 'swift', 'lipo', 'plutil', 'codesign', 'ditto'])
+    expect(calls.map((c) => c.command)).toEqual(['swift', 'swift', 'lipo', 'plutil', 'codesign', 'ditto', 'ln', 'hdiutil', 'shasum', 'shasum'])
     expect(calls[0].args).toContain('arm64')
     expect(calls[0].args).toContain('x86_64')
     expect(calls[4].args).toEqual(['--force', '--deep', '--sign', '-', result.appPath])

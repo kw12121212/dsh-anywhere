@@ -14,7 +14,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        # macOS 产物由原生 job（package-macos-native）承接；Electron 仅打包 Windows/Linux。
+        os: [ubuntu-latest, windows-latest]
     defaults:
       run:
         shell: bash
@@ -58,11 +59,10 @@ jobs:
             dist/*_installer.exe
           if-no-files-found: error
 
-  # macOS 原生工程预览构建（仅非 tag 运行产出工作流 artifact，不进 Release；
-  # release.yml 经 workflow_call 复用本工作流时 github.ref_type == 'tag' 会跳过此 job）。
+  # macOS 原生产物（macos-release-switch）：universal dmg + zip 各带 .sha256，
+  # 命名与 Release 校验约定一致；Electron 打包不再包含 macOS。
   package-macos-native:
     name: Package (macOS native)
-    if: github.ref_type != 'tag'
     runs-on: macos-latest
     timeout-minutes: 30
     defaults:
@@ -75,12 +75,16 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: 22
-      - name: Build native macOS .app
+      - name: Build native macOS .app with universal dmg/zip and .sha256
         run: node scripts/macos-package.mts
       - name: Upload native macOS artifact
         uses: actions/upload-artifact@v7
         with:
           name: dsh-anywhere-macos-native
           retention-days: 3
-          path: dist/macos-native/dsh-anywhere_*_macos_native_app.zip
+          path: |
+            dist/macos-native/dsh-anywhere_*_macos_universal.dmg
+            dist/macos-native/dsh-anywhere_*_macos_universal.dmg.sha256
+            dist/macos-native/dsh-anywhere_*_macos_universal.zip
+            dist/macos-native/dsh-anywhere_*_macos_universal.zip.sha256
           if-no-files-found: error

@@ -28,13 +28,6 @@ win:
 nsis:
   # 文件命名与 release.yml 的发布产物断言保持同一约定（技术标准 packaging/installer-filename-scheme）。
   artifactName: dsh-anywhere_${version}_windows_amd64_installer.exe
-mac:
-  minimumSystemVersion: 12.0.0
-  target:
-    - target: dmg
-      arch:
-        - universal
-  artifactName: dsh-anywhere_${version}_macos_universal.dmg
 linux:
   # 桌面条目与可执行名保持 Go 版身份：Name 取 productName，Exec/Icon 指向 dsh-anywhere；
   # desktopName（package.json）+ syncDesktopName 让条目文件名与 StartupWMClass 同为 dsh-anywhere，
