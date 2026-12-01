@@ -481,10 +481,11 @@ public actor MacosSessionController {
 
     /// 聊天动作端点共用（stop-member-work / resume / bot-new-part / bot-open-part / run-stats / exchange）。
     public func chatAction(endpoint: String, payloadJson: String) async -> DsbotApi.Result {
-        // 慢端点（local-agents 族：扫描电脑/探测/启动 CLI；im-* 族：平台校验与扫码长轮询；
-        // memory-ask：等模型写完记忆才返回，上游单次上限 120 秒；providers 族：请求外部端点或重算目录）走长超时传输
+        // 慢端点（local-agents/im-*/memory-ask/providers 族见各自注释；connector-*/mail-* 族：
+        // 登录验证与发信 60–120 秒、OAuth 发现与导入扫描）走长超时传输
         if LocalAgents.slowEndpoints.contains(endpoint) || ImBridges.slowEndpoints.contains(endpoint)
-            || MemoryPanel.slowEndpoints.contains(endpoint) || ModelProviders.slowEndpoints.contains(endpoint), let slow = slowClient {
+            || MemoryPanel.slowEndpoints.contains(endpoint) || ModelProviders.slowEndpoints.contains(endpoint)
+            || ConnectorSettings.slowEndpoints.contains(endpoint), let slow = slowClient {
             return await slow.postBot(endpoint: endpoint, payloadJson: payloadJson)
         }
         return await chatPost(endpoint: endpoint, payloadJson: payloadJson)

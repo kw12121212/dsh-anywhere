@@ -7,13 +7,13 @@ sections:
   Implementation:
     dshcore-secrets:
       text: DshCore 移植 SecretsSettings：state.secrets 解码（名称/作用 Bot/更新时间）、值脱敏规则、secret-set/secret-delete 请求体
-      status: pending
+      status: complete
     dshcore-connectors:
       text: DshCore 移植 ConnectorSettings：连接器目录与状态解码、按鉴权类型的动作请求体（connect/disconnect/retry/cancel/login-code/client-config/import）
-      status: pending
+      status: complete
     dshcore-mail:
       text: DshCore 移植 MailSettings+ConnectBridge：邮箱账号/规则/待发邮件确认解码与请求体、连接流程状态机（等待/登录码/完成/失败）
-      status: pending
+      status: complete
     app-secrets-tab:
       text: Settings 第五分页「密钥与连接器」（分段 密钥/连接器）：密钥列表+SecureField 新增更新（不回显、保存清空）+删除二次确认；连接器卡片（状态/断开/重试/取消/OAuth 系统浏览器/设备码剪贴板 60s 清理/key-token 表单/登录码/客户端配置/导入扫描）；邮箱分区（账号/规则/待发确认）
       status: pending

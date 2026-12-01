@@ -437,6 +437,7 @@ private struct LearningDiffLines: View {
 // MARK: - 连接器请求（取消即拒绝；去连接提示到网页端）
 
 private struct ConnectorBody: View {
+    @Environment(\.openSettings) private var openSettings
     let request: ConnectorRequest
     let answer: (String, String) -> Void
     let notify: (String) -> Void
@@ -455,7 +456,9 @@ private struct ConnectorBody: View {
                     answer("connector-request-cancel", PendingDock.Requests.connectorCancel(request.id))
                 }
                 Button(I18n.tr("去连接", "Connect")) {
-                    notify(I18n.tr("请在电脑上的网页端完成连接器连接", "Connect the connector in the web app on your computer"))
+                    // 直达设置「密钥与连接器」分页（macos-secrets-connectors）
+                    UserDefaults.standard.set(4, forKey: settingsSelectedTabKey)
+                    openSettings()
                 }
             }
         }

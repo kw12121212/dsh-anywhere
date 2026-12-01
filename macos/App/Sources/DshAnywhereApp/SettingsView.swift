@@ -267,6 +267,14 @@ struct SettingsView: View {
                 }
                 .keyboardShortcut("4", modifiers: .command)
                 .tag(3)
+
+            // 密钥与连接器（macos-secrets-connectors）：密钥（secret-*）与连接器/邮箱（connector-*/mail-*）。
+            SecretsConnectorsView(model: model)
+                .tabItem {
+                    Label(I18n.tr("密钥与连接器", "Keys & Connectors"), systemImage: "key")
+                }
+                .keyboardShortcut("5", modifiers: .command)
+                .tag(4)
         }
         .frame(minWidth: 520, idealWidth: 520, maxWidth: 560, minHeight: 440)
         .background(SettingsWindowAccessor(box: windowBox))
