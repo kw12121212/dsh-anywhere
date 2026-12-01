@@ -1,7 +1,7 @@
 // macOS 原生通用二进制（arm64 + x86_64）未签名 .app 组装与归档脚本。
 // 版本号单一来源（技术标准 packaging/package-version-single-source）：经 scripts/package-version.mts
 // 从仓库根 package.json 读取 version 写入 Info.plist 的 CFBundleShortVersionString 与 CFBundleVersion；
-// CI 由 .github/workflows/package.yml 的 package-macos-native job 调用（仅构建 artifact，不进 Release）。
+// CI 由 .github/workflows/package.yml 的 package-macos-native job 调用；产物 dmg/zip 各带 .sha256，tag 构建进 Release（macos-release-switch）。
 import { spawnSync } from 'node:child_process'
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'

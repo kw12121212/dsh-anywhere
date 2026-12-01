@@ -36,9 +36,6 @@ jobs:
       # 版本号从 package.json 注入 define 与 extraMetadata.version，fuses 由
       # electron-builder 内建 electronFuses 配置），不得在工作流复制打包命令
       # （技术标准 packaging/ci-calls-electron-builder-package）。
-      - name: Package (macOS)
-        if: runner.os == 'macOS'
-        run: npm run dist:mac
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: npm run dist:linux
@@ -53,7 +50,6 @@ jobs:
           # Artifact 存储配额（artifact-cleanup.yml 每日兜底清理）。
           retention-days: 3
           path: |
-            dist/*.dmg
             dist/*.AppImage
             dist/*.deb
             dist/*_installer.exe

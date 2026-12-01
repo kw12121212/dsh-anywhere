@@ -1,5 +1,5 @@
 import type { MenuItemConstructorOptions } from 'electron'
-import { ABOUT_TITLE, DISPLAY_NAME } from './app-info'
+import { ABOUT_TITLE } from './app-info'
 
 export const RELOAD_LABEL = '重新加载'
 // macOS 上为 Cmd+R，其他平台为 Ctrl+R。
@@ -33,9 +33,6 @@ function editMenu(): MenuItemConstructorOptions {
   }
 }
 
-// macOS 应用菜单自建而非 role:'appMenu'：系统默认的 about 项无法显示版本号，
-// “关于 DSH Anywhere”必须显示名称与版本（app-identity 主规格）；其余子项逐项
-// 复刻 Electron 默认 appMenu 的角色与顺序（设计决策 macos-custom-app-menu）。
 // buildMenuTemplate 生成应用菜单。“重新加载”重新探测并打开已保存地址，不使用 Chromium 的 reload 角色；
 // “文件”提供设置与退出、“帮助”提供关于（macOS 不再由 Electron 打包，darwin 分支已删除）。
 export function buildMenuTemplate(actions: MenuActions): MenuItemConstructorOptions[] {

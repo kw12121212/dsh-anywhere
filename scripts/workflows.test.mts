@@ -93,12 +93,10 @@ describe('package.yml', () => {
       'workflow_call',
       'node-version: 22',
       'npm ci',
-      'npm run dist:mac',
       'npm run dist:linux',
       'npm run dist:win',
       'uses: actions/upload-artifact@v7',
       'if-no-files-found: error',
-      'dist/*.dmg',
       'dist/*.AppImage',
       'dist/*.deb',
       'dist/*_installer.exe'

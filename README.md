@@ -71,5 +71,5 @@ node scripts/macos-package.mts         # 在 macOS 上构建通用二进制（ar
 **从 Electron 版迁移到原生版**：
 
 1. 安装并打开新版 dmg（拖入「应用程序」替换或与旧版并存），首次启动按上文 Gatekeeper 步骤放行；
-2. 原生版首次启动时填入与旧版相同的 harness 地址（或从旧版 Electron 数据目录的 config 复制），登录流程与旧版一致；
+2. 原生版首次启动会自动从旧版 Electron 数据目录带入连接地址与诊断端点设置，但会话凭据不迁移：需要重新粘贴一次 dsh-url 完成认证；
 3. 确认团队与聊天正常后，可删除旧版应用（`/Applications/DSH Anywhere.app` 的 Electron 版本）。

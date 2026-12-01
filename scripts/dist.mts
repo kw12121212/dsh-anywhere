@@ -1,4 +1,4 @@
-// 打包入口（npm run dist / dist:win / dist:mac / dist:linux）。
+// 打包入口（npm run dist / dist:win / dist:linux；macOS 由原生工程 scripts/macos-package.mts 承接）。
 // 版本号单一来源（技术标准 packaging/package-version-single-source）：package.json
 // 的 version 字段。同一 VERSION 经 electron-vite 构建配置的 __APP_VERSION__ define
 // 注入关于页（两者都读同一 package.json），再经 extraMetadata.version 注入

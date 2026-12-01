@@ -185,6 +185,13 @@ describe('macos-package', () => {
         const zipTarget = args[args.length - 1]
         writeFileSync(zipTarget, Buffer.from('PK-zip-placeholder'))
       }
+      if (command === 'hdiutil') {
+        const dmgTarget = args[args.length - 1]
+        writeFileSync(dmgTarget, Buffer.from('dmg-placeholder'))
+      }
+      if (command === 'shasum') {
+        return { status: 0, stdout: `deadbeef${args.length}  ${args[args.length - 1]}\n`, stderr: '' }
+      }
       return { status: 0, stdout: '', stderr: '' }
     }
 
@@ -196,6 +203,15 @@ describe('macos-package', () => {
     expect(result.dmgPath).toBe(join(outDir, 'dsh-anywhere_1.9.0_macos_universal.dmg'))
 
     expect(calls.map((c) => c.command)).toEqual(['swift', 'swift', 'lipo', 'plutil', 'codesign', 'ditto', 'ln', 'hdiutil', 'shasum', 'shasum'])
+    // .sha256 sidecar：-a 256、按文件名逐一计算，输出重写为 "<hash>  <name>" 两空格格式
+    const shasumCalls = calls.filter((c) => c.command === 'shasum')
+    expect(shasumCalls.map((c) => c.args.join(' '))).toEqual([
+      '-a 256 dsh-anywhere_1.9.0_macos_universal.dmg',
+      '-a 256 dsh-anywhere_1.9.0_macos_universal.zip'
+    ])
+    // sidecar 内容为 "<hash>  <name>"（两空格）——校验和取 shasum 行首字段
+    expect(readFileSync(`${result.dmgPath}.sha256`, 'utf8')).toBe('deadbeef3  dsh-anywhere_1.9.0_macos_universal.dmg\n')
+    expect(readFileSync(`${result.zipPath}.sha256`, 'utf8')).toBe('deadbeef3  dsh-anywhere_1.9.0_macos_universal.zip\n')
     expect(calls[0].args).toContain('arm64')
     expect(calls[0].args).toContain('x86_64')
     expect(calls[4].args).toEqual(['--force', '--deep', '--sign', '-', result.appPath])
