@@ -35,7 +35,7 @@ risks:
   - 管理与集成端点数量多且随 DS-Bot 版本变化：每个变更提案时须核对 tech/dsbot-api 与 Android 实现的最新状态，未知字段降级为只读
   - OAuth 回调类登录在 Mac 上可直接用系统浏览器完成，可能与 Android 的替代做法不同：须逐个确认并在规格中标注平台差异，而不是照搬手机做法
   - 服务商 key、密钥、邮箱密码经 Mac 输入：须用 SecureField，不回显、不入日志与诊断、不留剪贴板
-status: proposed
+status: complete
 notes:
   - 2026-11-22 用户确认：SwiftUI 原生、宽屏分栏；高权限操作与 Android 一致不做生物识别
   - 布局：设置类页面放在 Settings 场景的分页（模型、能力、密钥、连接器、IM、本地 Agent、日程、用量、关于）；Bot/群详情与设置放在右侧检查器或 sheet；记忆与 Bot 浏览器可在检查器中打开或独立窗口

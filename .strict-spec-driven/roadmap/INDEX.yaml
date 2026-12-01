@@ -54,7 +54,7 @@ milestones:
   macos-native-manage:
     title: macOS 原生：管理、集成与设置
     path: roadmap/milestones/macos-native-manage.yaml
-    status: proposed
+    status: complete
   macos-native-release:
     title: macOS 原生：发布切换与自更新
     path: roadmap/milestones/macos-native-release.yaml
