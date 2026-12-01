@@ -7,6 +7,6 @@ planned_change:
   milestone: windows-ui-polish
 status: planned
 summary: Windows 接入共享令牌与团队偏好配色：Dsh.Core 一致性测试、浅深高对比资源字典、强调色覆盖、主题/布局/动态效果生效
-details: Dsh.Core 新增 DesignTokens 常量与 xUnit：读取 testdata/design/tokens.json 逐项断言 themes/accents/botColors/semantic/spacing/radius 一致。App：ThemeDictionaries（Light/Dark/HighContrast）提供语义色、Bot 色与间距圆角资源，Bot 颜色名映射只有一处；连接后按 TeamPrefs.palette 覆盖 SystemAccentColor 系列资源，主题背景、layout=flat 平铺与 motion=quiet 关闭非必要动画生效；高对比度下回退系统色。对照 macos-design-tokens 归档规格。
+details: Dsh.Core 新增 DesignTokens 常量与 xUnit：读取 testdata/design/tokens.json 逐项断言 themes/accents/botColors/semantic/spacing/radius 一致。App：ThemeDictionaries（Light/Dark/HighContrast）提供语义色、Bot 色与间距圆角资源，Bot 颜色名映射只有一处；高对比度下回退系统色。团队配色（TeamPrefs.palette 覆盖 SystemAccentColor 系列资源、主题背景、layout=flat 平铺、motion=quiet 关闭非必要动画）若已由 windows-prefs-appearance 实现，本变更只核对与令牌一致并消除散落颜色，不重复实现；未实现部分对照 macos-design-tokens 归档规格补齐。
 depends_on:
   - shared-design-tokens
