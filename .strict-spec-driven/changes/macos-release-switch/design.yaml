@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-release-switch
+approach:
+  - package.yml 的 macOS native job 已产出 zip；本变更加 dmg 产物（hdiutil UDZO 含Applications symlink 的临时卷）与 .sha256，产出名对齐约定 dsh-anywhere_<v>_macos_universal.{dmg,zip}；release.yml 复用同 job 断言三资产；Electron package job 的 mac 矩阵删除；electron-builder.yml 删 mac 段；dist:mac 脚本改为提示用 scripts/macos-package.mts（npm script 保留别名调 node scripts/macos-package.mts）；src/main 仅 macOS 分支（Dock 菜单等）删除并跑覆盖率；README macOS 段改原生 Gatekeeper（未签名首次打开右键打开/ xattr）与迁移三步；tech/packaging+build-identity 经 CLI 更新登记
+decisions:
+  dmg-via-hdiutil:
+    decision: dmg 用 hdiutil create -format UDZO 从含 .app 与 Applications 符号链接的临时目录生成（无第三方依赖）
+    rationale: CI runner 自带 hdiutil；electron-builder 不再参与 mac 打包
+  keep-filenames:
+    decision: 产物名 dsh-anywhere_<版本>_macos_universal.{dmg,zip,sha256} 与既有 Release 校验约定完全一致
+    rationale: 下游（自更新/同步脚本/Release 断言）零改动
+alternatives: []
+risks: []

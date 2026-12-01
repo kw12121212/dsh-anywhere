@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-release-switch
+  status: proposed
+summary:
+  what:
+    - Release 与 Package 工作流的 macOS 产物切换为原生应用：macOS job 构建原生 .app 并产出 universal dmg、zip 与 .sha256（文件名约定不变），Release 资产断言同步；Electron job 只保留 Windows/Linux；electron-builder.yml 删除 mac 段、dist:mac 改调原生构建或移除；仅 macOS 生效的 Electron 分支成死代码则清理并保持覆盖率；README Gatekeeper 说明改原生并写迁移步骤；tech/packaging 与 build-identity 登记原生构建；桌面主规格平台标注
+  why:
+    - macOS 原生客户端已覆盖全部管理功能，Release 继续发布 Electron mac 包会与原生版并存造成混淆
+scope:
+  in:
+    - release.yml/package.yml 的 macOS job 改造（macos-package.mts 产出 dmg：hdiutil create；zip 与 sha256）；actionlint+workflows.test.mts 断言更新；electron-builder.yml/src/main/npm scripts 清理；README 与 tech 标准更新
+  out:
+    - Electron mac 包继续发布；本应用自更新（下一变更）
+unchanged_behavior:
+  - Windows/Linux 打包不变；文件名约定与 Release 校验规则不变；npm run build 等回归命令不变
+roadmap:
+  milestone: macos-native-release
+  planned_change: macos-release-switch

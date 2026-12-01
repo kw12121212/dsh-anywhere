@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: packaging
+operations:
+  ADDED: {}
+  MODIFIED:
+    macos-native-artifacts:
+      strength: MUST
+      statement: Package 与 Release 工作流的 macOS 产物为原生应用：universal dmg（hdiutil UDZO，含 Applications 符号链接）、zip 与对应 .sha256，命名 dsh-anywhere_<版本>_macos_universal.{dmg,zip,.sha256}；Electron 打包仅 Windows/Linux；对 .github/workflows 的变更须过 actionlint 且 workflows.test.mts 断言同步
+      rationale: 原生客户端覆盖管理功能后继续发布 Electron mac 包造成双版本混淆
+      enforcement:
+        method: ci
+        detail: release.yml 资产断言三件套；README 记录 Gatekeeper 与迁移步骤
+  REMOVED: {}

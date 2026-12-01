@@ -1,0 +1,34 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-release-switch
+sections:
+  Implementation:
+    ci-macos-artifacts:
+      text: package.yml macOS native job：产出 universal dmg（hdiutil UDZO+Applications symlink）、zip 与 .sha256，命名 dsh-anywhere_<版本>_macos_universal.*；macos-package.mts 扩展或 CI 内联；release.yml 复用并断言三资产
+      status: pending
+    electron-cleanup:
+      text: Electron job 删 mac 矩阵；electron-builder.yml 删 mac 段；dist:mac 指向原生构建提示或移除；src/main 仅 macOS 生效分支清理；覆盖率门槛保持
+      status: pending
+    docs-and-standards:
+      text: README macOS 段：原生 Gatekeeper 说明与 Electron→原生迁移三步；tech/packaging 与 build-identity 经 CLI 登记原生 mac 构建与 dmg 产物；桌面主规格平台标注
+      status: pending
+  Testing:
+    workflow-and-regression:
+      text: actionlint 本地校验两工作流 + npm run test（workflows.test.mts 断言更新）+ 完整回归
+      status: pending
+      command: npx actionlint .github/workflows/package.yml .github/workflows/release.yml && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    ready-verify-checks:
+      text: ready 与 verify 检查
+      status: pending
+    ci-artifact-acceptance:
+      text: 沿用持续授权：推送→CI 产物验证（dmg/zip/sha256 三资产存在与命名；不打 tag 不发 Release），通过后归档
+      status: pending
+    archive-merge-check:
+      text: 归档前核对 delta（tech 为主）与实现一致
+      status: pending
+testing_gates:
+  validation_task: workflow-and-regression
+  unit_test_task: workflow-and-regression
