@@ -20,6 +20,9 @@ sections:
     app-request-card-link:
       text: 聊天连接器请求卡「连接」动作直达密钥与连接器分页对应连接器；入口门控
       status: complete
+    review-fixes:
+      text: 评审修复：P0×3（connector-set/mail-rule-set 端点名、NavigationStack）+P1×3（登录码粘贴入口、normalizeName 分隔符折叠、解密确认流）+P2×6（ASCII 校验、URL 安全、死代码、加载态、设备码 token 切换、导入单项）
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：Secrets/Connectors/Mail/Bridge 测试与 Kotlin 同语义（解码容错/脱敏/请求体字面值/状态机）全绿；既有 314 不回退
