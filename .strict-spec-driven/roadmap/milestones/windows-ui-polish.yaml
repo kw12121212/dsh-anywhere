@@ -1,0 +1,43 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  windows-ui-polish:
+    title: Windows 原生：界面美观与易用性打磨
+order: 2200
+goal: 在 Windows 原生（WinUI 3）客户端完成发布切换后，按 Fluent 设计习惯打磨界面：接入共享品牌令牌与团队偏好配色，采用 Mica 背景与扩展标题栏，侧栏与聊天对齐 macos-ui-polish 已完成的打磨项（键盘导航、可折叠分组、照片头像、气泡与输入框、命令与快捷键），并完成本地化、无障碍与高对比度收尾，使三端原生客户端在品牌与易用性上一致
+scope:
+  in:
+    - 令牌与配色：Dsh.Core 以 xUnit 锁定与 testdata/design/tokens.json 一致；App 资源字典按浅色/深色/高对比度提供语义色与 Bot 色，团队强调色覆盖系统强调色资源，主题、布局与动态效果偏好生效
+    - 窗口外壳：Mica 背景、扩展到标题栏的内容（应用图标、名称、当前聊天与连接状态）、NavigationView 侧栏 ListView 键盘导航与可折叠分组、AutoSuggestBox 搜索、聊天头部 CommandBar（图标加标签）、空状态与错误状态统一样式、窗口最小尺寸
+    - 聊天：用户气泡贴右与发送确认不跳动、统一多行输入框（占位符、Enter/Shift+Enter 遵守偏好、空文本禁用发送）、拖放高亮与粘贴、代码块悬停复制、MenuFlyout 右键菜单、照片头像
+    - 命令与无障碍：KeyboardAccelerators 与 macOS 命令集一一对应（⌘ 换 Ctrl）、ContentDialog 主按钮与关闭按钮默认键、AutomationProperties.Name 覆盖仅图标按钮、状态不只靠颜色、English 模式无未本地化中文
+  out:
+    - DS-Bot 新功能；改变任何写操作语义；Toast 通知、托盘、任务栏角标
+    - Android 与 macOS 原生端；Electron 客户端（用户 2026-12-01 决定本轮不覆盖）；MSIX、代码签名与 ARM64
+done_criteria:
+  - Dsh.Core 的 dotnet test 含令牌一致性测试并随完整回归在 Linux 通过
+  - 在偏好中切换强调色、主题、布局与动态效果后主窗口立即呈现对应变化；系统高对比度主题下所有文本与控件可辨
+  - 主窗口为 Mica 背景，标题栏区域显示当前聊天与连接状态；侧栏可用方向键选择、分组可折叠、显示照片头像
+  - 宽窗口中用户气泡贴右且发送确认前后位置不变；Ctrl 快捷键集合与 macOS 命令一一对应且在菜单或工具提示中可见
+  - Narrator 能读出所有图标按钮；English 模式下无未本地化中文
+  - GAMEPC 上浅色/深色 × 中/英主窗口、侧栏、聊天、设置截图验收通过；完整回归命令通过
+intake_questions:
+  - id: windows-ui-gap-audit
+    question: windows-native-* 归档后，哪些打磨项已经达标？
+    context: Windows 原生按 macOS 原生一一对应实现，而 macOS 的问题（无工具栏、侧栏非原生列表、气泡对齐等）可能被照搬或已在实现时避免
+    impact: 决定本里程碑各计划变更的实际范围，避免重复立项
+    recommendation: 在 windows-native-release 归档后、提案第一个变更前，对 windows/App 做一次与本里程碑 scope 对照的只读审计，用 strict-roadmap-transition refine 收窄或删除已达标项
+planned_changes: {}
+dependencies:
+  - windows-native-release 完成（Windows 原生已替代 Electron 发布）
+  - android-ui-polish 的 shared-design-tokens 与 macos-ui-polish 全部计划变更已归档（作为打磨项与交互的对照基准）
+risks:
+  - Windows 原生 UI 尚未实现，本里程碑部分打磨项可能已在 windows-native-* 中做到；提案前须先做差距审计，已达标项不重复立项
+  - Mica 需 Windows 11，最低支持的 Windows 10 1809 上须回退到纯色背景且外观不劣化
+  - WinUI 3 非打包模式下扩展标题栏与拖动区域需自行处理，易出现无法拖动或按钮不可点
+status: proposed
+notes:
+  - 2026-12-01 用户决定：UI 优化排在全部现有里程碑之后；覆盖 Windows 原生；方向为各端原生风格 + 共享品牌令牌
+details: 遵循 windows-native-foundation 约定：令牌常量与一致性测试放 Dsh.Core（只用 BCL，Linux 可测），资源字典、Mica、标题栏与视图只在 App。交互以 macos-ui-polish 归档后的规格为基准换成 Fluent 控件（NavigationView、ListView、CommandBar、MenuFlyout、ContentDialog、InfoBar、AutoSuggestBox）。设备验收在 GAMEPC 上进行，不进回归命令。

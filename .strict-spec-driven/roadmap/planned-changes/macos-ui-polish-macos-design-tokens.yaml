@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: macos-design-tokens
+  milestone: macos-ui-polish
+status: planned
+summary: macOS 接入共享令牌并让团队偏好生效：单一 Bot 调色板、Metrics 与样式修饰符、根视图 .tint、主题/布局/动态效果
+details: DshCore 新增 DesignTokens 常量与 XCTest：读取 testdata/design/tokens.json 逐项断言 TeamPrefs.themes/accents、botColors、semantic、spacing、radius 一致（Linux 可运行）。App：BotPalette.color(name, dark) 取代 TeamSidebarView.swift:429-442、ManageViews.swift:332 manageColor、ChatView.swift:715-727、RoomChatView.swift:347 dotColor 四份映射；Metrics（间距与圆角）与 CardBackground/RowStyle 修饰符替换 4/5/6/8/10 混用的圆角与 padding。ContentView 根与设置窗口按 TeamPrefs.palette(prefs, dark) 应用 .tint 与背景色；layout=flat 时聊天改平铺、motion=quiet 时关闭非必要动画。代码块背景 ChatView.swift:832 改语义色以适配深色；去掉侧栏多余 .thinMaterial（TeamSidebarView.swift:52）。
+depends_on:
+  - shared-design-tokens

@@ -1,0 +1,56 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  android-ui-polish:
+    title: Android：界面美观与易用性打磨
+order: 2000
+goal: 在 DS-Bot 0.4.3 功能全部落地后，按 Material 3 原生风格系统性打磨 Android 客户端：建立三端共享的品牌设计令牌（主题配色、强调色、Bot 颜色、语义状态色、间距与圆角）与 Android 主题模块，补上全局顶栏与页面过渡，统一状态页与反馈，重做团队首页与聊天页的视觉与常用操作路径，使界面在浅色/深色、中文/English 下一致美观、常用操作步数更少
+scope:
+  in:
+    - 共享设计令牌：仓库根 testdata/design/tokens.json 登记网页端主题与强调色表（现 TeamPrefs THEMES/ACCENTS）、Bot 颜色名到浅/深色值、语义色（成功/警告/危险/信息/链接/差异增删）、间距阶梯与圆角阶梯；android/core 以 JUnit 断言与之逐项一致
+    - Android 主题模块：Typography、Shapes、ExtendedColors（语义色与 Bot 色）、Dimens；替换 app 内全部 Color(0x…) 字面量与两份不一致的 Bot 颜色映射（TeamPage.kt:419、RoomChatPage.kt:575）；未连接状态的配色来源按 intake 决定
+    - 外壳：拆分 NativeShell.kt 的路由与返回栈，接入 Scaffold 与 TopAppBar（返回、当前 Bot/群名与头像、溢出菜单、带文字的连接状态），所有子页统一页头，页面切换动画（遵守减少动态效果）与预测性返回
+    - 状态与反馈：统一 StatusPanel（错误/重认证/禁止/隧道/空状态）、列表骨架占位替代裸「加载中」文本、Snackbar 承载成功与普通提示（不再用错误色）、团队页与设置总览下拉刷新
+    - 团队首页：渲染头像图片（缩写回退）、最近活动时间、标签与未读徽标、新建入口收进 FAB 菜单、返回时保留滚动与搜索、长按底部菜单与滑动操作（置顶、标记已读、移动分组）
+    - 聊天页：Android 15+ 输入框随软键盘上移、动作行收为图标工具栏加溢出、内联图片缩略图、单击不再复制（长按菜单承接）、按时间间隔显示时间、附件选择改底部面板、停止与移除附件改图标按钮
+    - 设置与首次设置：共享 SettingsRow/SectionCard/PageHeader 组件统一约 20 个子页、可点卡片波纹裁切正确、拖动手柄用图标；首次设置加品牌标识与分步结构
+    - 无障碍：图标按钮 contentDescription、触控目标不小于 48dp、状态不只靠颜色区分
+  out:
+    - DS-Bot 新功能或新端点（dsbot-043-chat 与 dsbot-043-manage 承接）；改变任何写操作语义
+    - macOS 与 Windows 原生端（macos-ui-polish、windows-ui-polish 承接）
+    - Electron 客户端：用户 2026-12-01 决定本轮不覆盖；审计发现（启动白屏闪烁、视图菜单缺缩放、设置窗口尺寸与分组、本地页无浅色主题与焦点态）留待另立里程碑
+    - 自定义字体文件、插画资源包、平板专用双栏布局
+done_criteria:
+  - testdata/design/tokens.json 存在，android/core JUnit 断言 TeamPrefs 主题与强调色、Bot 颜色、语义色、间距与圆角和它逐项一致，并随完整回归运行
+  - android/app 源码中 Color(0x 字面量只出现在主题模块内，Bot 颜色名映射只有一处定义（grep 可验证）
+  - 每个私聊与群聊页顶栏显示当前 Bot/群名与头像并有返回按钮；所有子页使用统一页头；页面切换有过渡且在减少动态效果开启时关闭
+  - 错误、重认证、空列表与加载状态均由统一组件呈现，app 中不再有仅含「加载中」文本的整页；成功提示以 Snackbar 呈现
+  - Android 15+ 模拟器上软键盘弹出时聊天输入框完整可见；从聊天返回团队页保留滚动位置与搜索词
+  - 浅色/深色 × 简体中文/English 下团队页、私聊、群聊、停靠区、设置总览、首次设置前后对照截图验收通过；TalkBack 能读出所有图标按钮
+  - 完整回归命令通过
+intake_questions:
+  - id: android-unconnected-palette
+    question: 未连接团队（首次设置、错误页、连接中）时配色用什么来源？
+    context: 现状：无团队偏好时 Android 12+ 用系统动态配色，其余用 Material 默认色，与连接后的 DeepSeek 主题不一致
+    impact: 决定 android-theme-system 中未连接分支的配色与品牌一致性
+    recommendation: 统一用 DeepSeek 默认主题（#4d6bfe）作为品牌色，去掉动态配色分支
+  - id: android-ui-acceptance-device
+    question: 界面验收用哪些设备与系统版本？
+    context: Android 15+ 强制 edge-to-edge，输入框遮挡问题只在新系统出现；模拟器在 Windows 侧
+    impact: 决定各变更 Verification 任务的截图矩阵
+    recommendation: Windows 侧模拟器 API 35 与 API 29 各一台，外加用户真机抽查手势与触感
+planned_changes: {}
+dependencies:
+  - dsbot-043-chat 与 dsbot-043-manage 完成（打磨覆盖 0.4.3 新增的收件箱、附件、聊天背景与主题等页面）
+  - Android 设备验收在 Windows 侧 SDK 模拟器（WSL 无 /dev/kvm，经 interop 驱动）
+risks:
+  - NativeShell.kt 约 1955 行、40 余分支直接读取连接快照，拆分路由时易回归返回栈与设置覆盖层（settings-entry-reachable）行为，须先补测试再拆
+  - 主题与语言重组不得用 key(lang) 重建（经验教训 compose-key-compose-7f09bd，会清空草稿与滚动）；新增滑动与长按须遵守嵌套手势教训 swipe-dfa893
+  - 纯视觉改动难以单测，验收依赖截图对照；须在每个变更保留前后截图证据
+status: proposed
+notes:
+  - 2026-12-01 用户决定：UI 优化排在全部现有里程碑之后；覆盖 Android、macOS 原生、Windows 原生；方向为各端原生风格 + 共享品牌令牌
+  - 审计依据（2026-12-01 只读代码审计）：无 Typography/Shapes 定制、39 处 Color(0x 字面量分布 13 个文件、0 个 TopAppBar 与动画 API、头像已在 core 解析（TeamHome.kt:182）但 app 从未渲染、通知一律用错误色、聊天输入框无 imePadding
+details: 令牌文件为纯数据 JSON（无构建期代码生成），各端核心层以测试锁定一致，避免第二来源漂移；Android 视觉沿用 Material 3 组件（TopAppBar、ListItem、ModalBottomSheet、SnackbarHost、PullToRefreshBox），团队主题存在时配色仍取 TeamPrefs.palette。每个变更的验收在模拟器上截取前后对照图并随变更归档。

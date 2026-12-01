@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: macos-l10n-a11y
+  milestone: macos-ui-polish
+status: planned
+summary: macOS 本地化与无障碍收尾，并做浅深色与中英文截图验收
+details: 把 ChatView（约 38）、ContentView（28）、SettingsView（25）、TeamSidebarView（11）、DshAnywhereApp 菜单标题（6）等未经 I18n.tr 的中文字面量本地化；加一条 Linux 可跑的检查（脚本或测试）扫描 App 源码中 I18n.tr 外的中文字面量（日志与注释除外）。手绘勾选框（CapabilitiesViews.swift:229、ModelsProvidersView.swift:477/647、SecretsConnectorsView.swift:223、ManageViews.swift:1205/1420、CardsDockView.swift:198、ViewCardViews.swift:608）改 Toggle(.checkbox)；仅图标按钮加 accessibilityLabel；状态点加形状或文字。按 intake macos-ui-acceptance-host 做浅色/深色 × 中/英主窗口、侧栏、聊天、设置截图验收与 VoiceOver 走查。
+depends_on:
+  - macos-sidebar-list
+  - macos-chat-composer
+  - macos-commands-windows

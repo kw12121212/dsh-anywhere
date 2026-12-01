@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-a11y-acceptance
+  milestone: android-ui-polish
+status: planned
+summary: 无障碍收尾与全局截图验收：图标描述、48dp 触控目标、非颜色状态、浅深色与中英文矩阵
+details: 全 app 扫描：所有仅图标按钮有 contentDescription（现仅 19 处），可点击元素触控区不小于 48dp，未读与工作状态除颜色外有形状或文字（TeamPage.kt:379、NativeShell StatusDot 已在外壳变更中替换）。在 intake 决定的设备上按 浅色/深色 × 简体中文/English 截取团队页、私聊、群聊、停靠区、收件箱、设置总览与首次设置，与里程碑开始前截图对照归档；TalkBack 走查主流程（打开聊天、发送、审批卡片、返回）。修复走查中发现的残留问题，范围限于本里程碑已改动的视觉与无障碍。
+depends_on:
+  - android-team-home
+  - android-chat-polish
+  - android-settings-polish
