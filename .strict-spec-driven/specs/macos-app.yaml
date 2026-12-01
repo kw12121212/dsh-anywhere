@@ -666,3 +666,19 @@ requirements:
         - GIVEN: 远端有诊断条目
         - WHEN: 查看报告、展开日志并复制、二次确认清理
         - THEN: 事实与条目按摘要显示（失败码友好文案）；日志只在内存显示；清理经行内确认后条目清空
+  macos-self-update:
+    strength: MUST
+    statement: macOS 原生客户端提供自更新：设置中可配置自托管更新源地址（仅接受 https），检查 latest.json 的 macOS 条目并在有新版本时下载 universal zip、校验 sha256（不符即删除并提示、不安装），校验通过后经替换流程安装（等待应用退出→替换 .app→移除 quarantine→重新打开）；目标目录不可写时回退为打开同版本 dmg 或提示手动安装；本地发布脚本把 Release 中的 macOS zip 与 .sha256 同步到自托管目录并合并更新 latest.json（保留 Android 字段）
+    scenarios:
+      check-and-download:
+        - GIVEN: 更新源已配置且 latest.json 的 macos 条目版本高于当前
+        - WHEN: 检查更新并确认下载
+        - THEN: 显示新版本与大小，下载进度可见，完成后自动校验 sha256；无新版本显示已是最新
+      bad-hash-rejected:
+        - GIVEN: 下载的 zip 与清单 sha256 不符
+        - WHEN: 下载完成
+        - THEN: 删除已下载文件并提示校验失败，不进入安装
+      install-or-fallback:
+        - GIVEN: sha256 校验通过
+        - WHEN: 确认安装
+        - THEN: 应用退出后由辅助脚本替换并重启；目标不可写时打开 dmg 或提示手动步骤，不损坏当前安装

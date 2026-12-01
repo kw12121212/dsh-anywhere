@@ -33,7 +33,7 @@ risks:
   - 未签名应用自替换：从网络下载的 zip 若被打上 quarantine 属性，替换后的应用会再次触发 Gatekeeper；须在 URLSession 下载路径上验证无 quarantine 或在替换前处理，并在 README 写明首次安装的绕过步骤
   - 替换正在运行的 .app 需借助独立的辅助进程或脚本在退出后完成，并处理 /Applications 无写权限（非管理员账户）的情况：失败时回退为打开下载好的 dmg 让用户手动拖拽
   - 发布流程分为 CI（构建 macOS 包）与本地（同步自托管源）两段：与 Android 发布一样须强制前置校验与先同步后上传的顺序，避免半发布
-status: proposed
+status: complete
 notes:
   - 2026-11-22 用户确认：CI 构建未签名 dmg 并加自更新；仓库私有，客户端无法匿名访问 GitHub API，自托管源是唯一更新通道（与 tech/packaging 中 Android 规则一致）
   - 后续（2026-11-22）：windows-native-release 将复用本里程碑建立的 latest.json 扩展与发布同步流程，脚本与契约设计须便于追加 Windows 条目，避免届时重构

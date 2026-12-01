@@ -58,7 +58,7 @@ milestones:
   macos-native-release:
     title: macOS 原生：发布切换与自更新
     path: roadmap/milestones/macos-native-release.yaml
-    status: proposed
+    status: complete
   windows-native-foundation:
     title: Windows 原生：骨架、连接与会话
     path: roadmap/milestones/windows-native-foundation.yaml
