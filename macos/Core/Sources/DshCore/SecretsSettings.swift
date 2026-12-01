@@ -144,21 +144,30 @@ public enum SecretsSettings {
         if s.count >= envPrefix.count, s.lowercased().hasPrefix(envPrefix.lowercased()) {
             s.removeFirst(envPrefix.count)
         }
-        // 空白与连字符转下划线并大写
-        let mapped = s.map { ch -> Character in
-            if ch.isWhitespace || ch == "-" { return "_" }
-            return ch
+        // 连续空白/连字符折叠为单个下划线（上游 [\s-]+ → _），再大写
+        var out = ""
+        var lastUnderscore = false
+        for ch in s {
+            if ch.isWhitespace || ch == "-" {
+                if !lastUnderscore { out.append("_") }
+                lastUnderscore = true
+            } else {
+                out.append(ch)
+                lastUnderscore = false
+            }
         }
-        return String(mapped).uppercased()
+        return out.uppercased()
     }
 
     /// 密钥名称预校验（通过返回 nil）。
     public static func nameProblem(_ raw: String) -> String? {
         let normalized = normalizeName(raw)
         if normalized.isEmpty { return I18n.tr("请输入密钥名称", "Enter a key name") }
+        let asciiUpper: (Character) -> Bool = { ("A"..."Z").contains($0) }
+        let asciiDigit: (Character) -> Bool = { ("0"..."9").contains($0) }
         let valid = normalized.count <= 64
-            && normalized.first!.isLetter && normalized.first!.isUppercase
-            && normalized.allSatisfy { ($0.isUppercase && $0.isLetter) || $0.isNumber || $0 == "_" }
+            && normalized.first.map(asciiUpper) == true
+            && normalized.allSatisfy { asciiUpper($0) || asciiDigit($0) || $0 == "_" }
         if !valid {
             return I18n.tr("名称须以字母开头，仅含大写字母、数字和下划线（不超过 64 字符）",
                            "Use capitals, digits, and underscores, starting with a letter (up to 64 characters)")

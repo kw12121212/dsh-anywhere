@@ -48,6 +48,10 @@ final class SecretsConnectorTests: XCTestCase {
         XCTAssertEqual("MY_KEY", SecretsSettings.normalizeName(" dsh_secret_my-key "))
         XCTAssertEqual("MY_KEY", SecretsSettings.normalizeName("$env:dsh_secret_my_key"))
         XCTAssertEqual("MY_KEY", SecretsSettings.normalizeName("$MY_KEY"))
+        XCTAssertEqual("MY_KEY", SecretsSettings.normalizeName("my  key"))      // 连续空白折叠为单个 _
+        XCTAssertEqual("MY_KEY", SecretsSettings.normalizeName("MY--KEY"))
+        XCTAssertNotNil(SecretsSettings.nameProblem("密钥"))                      // 非 ASCII 拒绝
+        XCTAssertNotNil(SecretsSettings.nameProblem("MY_É"))
         XCTAssertNil(SecretsSettings.nameProblem("GOOD_NAME"))
         XCTAssertNotNil(SecretsSettings.nameProblem(""))
         XCTAssertNotNil(SecretsSettings.nameProblem("1BAD"))

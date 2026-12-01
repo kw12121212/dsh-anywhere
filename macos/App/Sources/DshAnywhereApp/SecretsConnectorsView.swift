@@ -24,7 +24,9 @@ struct SecretsConnectorsView: View {
             if section == 0 {
                 SecretsListView(model: model)
             } else if ConnectorSettings.has(model.snapshot.stateRaw) {
-                ConnectorsListView(model: model)
+                NavigationStack {
+                    ConnectorsListView(model: model)
+                }
             } else {
                 VStack {
                     Text(I18n.tr("此远端没有连接器。", "This server does not offer connectors."))
@@ -127,20 +129,25 @@ private struct SecretsListView: View {
                     }
                     .disabled(SecretsSettings.encryptProblem(passphrase, passphrase2) != nil || busy("secrets:encrypt"))
                 } else {
-                    if confirmingStore != nil {
+                    SecureField(I18n.tr("口令", "Passphrase"), text: $passphrase)
+                    if let p = SecretsSettings.passphraseProblem(passphrase), !passphrase.isEmpty {
+                        Text(p).font(.caption).foregroundStyle(.red)
+                    }
+                    if confirmingStore == "decrypt" {
+                        // 口令合法后点关闭弹确认，确认即发送（取消回到输入）
                         ManageInlineConfirm(
                             title: I18n.tr("关闭加密？", "Turn off encryption?"),
                             text: I18n.tr("密钥将以明文保存在磁盘上。", "Keys will be stored on disk without encryption."),
                             confirmLabel: I18n.tr("关闭", "Turn off"),
-                            onConfirm: { confirmingStore = nil; askPassphraseForDecrypt() },
+                            onConfirm: {
+                                confirmingStore = nil
+                                act("secrets:decrypt", "secret-decrypt", SecretsSettings.Requests.decrypt(passphrase)) { passphrase = "" }
+                            },
                             onCancel: { confirmingStore = nil }
                         )
                     } else {
-                        SecureField(I18n.tr("口令", "Passphrase"), text: $passphrase)
                         Button(I18n.tr("关闭加密", "Turn off encryption")) {
                             if SecretsSettings.passphraseProblem(passphrase) == nil {
-                                act("secrets:decrypt", "secret-decrypt", SecretsSettings.Requests.decrypt(passphrase)) { passphrase = "" }
-                            } else {
                                 confirmingStore = "decrypt"
                             }
                         }
@@ -149,12 +156,6 @@ private struct SecretsListView: View {
                 }
             }
         }
-    }
-
-    /// 未输口令就点关闭加密：先弹确认，确认后要求补口令再发。
-    private func askPassphraseForDecrypt() {
-        // 确认后仍需口令：保持输入框可见（下次输入合法即按已确认执行）
-        confirmingStore = "confirmed"
     }
 
     // ---- 列表行 ----
@@ -338,6 +339,15 @@ private struct ConnectorsListView: View {
     private var view: ConnectorSettings.View? { ConnectorSettings.view(state) }
 
     var body: some View {
+        if view == nil {
+            AnyView(HStack { ProgressView().controlSize(.small); Text(I18n.tr("读取中…", "Loading…")) }
+                .frame(maxWidth: .infinity, maxHeight: .infinity))
+        } else {
+            connectorsForm
+        }
+    }
+
+    private var connectorsForm: some View {
         Form {
             if let error { Section { Text(error).foregroundStyle(.red) } }
             if let info { Section { Text(info).foregroundStyle(.secondary) } }
@@ -389,7 +399,7 @@ private struct ConnectorsListView: View {
                 if ConnectorSettings.showReadOnly(row), let readOnly = row.readOnly {
                     Toggle(I18n.tr("只读", "Read-only"), isOn: Binding(
                         get: { readOnly },
-                        set: { act("conn:ro:\(row.id)", "connector-set-read-only", ConnectorSettings.Requests.setReadOnly(row.id, $0)) }
+                        set: { act("conn:ro:\(row.id)", "connector-set", ConnectorSettings.Requests.setReadOnly(row.id, $0)) }
                     ))
                     .toggleStyle(.switch)
                     .controlSize(.mini)
@@ -416,14 +426,16 @@ private struct ConnectorsListView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(I18n.tr("在浏览器中完成登录。", "Finish signing in in your browser.")).font(.caption)
                 HStack {
-                    Button(I18n.tr("打开授权页", "Open the authorization page")) { NSWorkspace.shared.open(URL(string: url)!) }
+                    Button(I18n.tr("打开授权页", "Open the authorization page")) { openURL(url) }
                         .buttonStyle(.link).font(.caption)
+                        .disabled(URL(string: url) == nil)
                     Button(I18n.tr("取消登录", "Cancel sign-in")) {
                         act("conn:cancel:\(row.id)", "connector-cancel", ConnectorSettings.Requests.cancel(row.id))
                     }
                     .buttonStyle(.link).font(.caption)
                     .disabled(busy("conn:cancel:\(row.id)"))
                 }
+                signInCodeField(row, address: nil)
             }
             .padding(8)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
@@ -434,21 +446,43 @@ private struct ConnectorsListView: View {
                              "Copied (cleared in 60s). Enter it at \(ConnectorSettings.hostOf(verificationUri))."))
                     .font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Button(I18n.tr("打开验证页", "Open the verification page")) {
-                        NSWorkspace.shared.open(URL(string: verificationUri)!)
-                    }
+                    Button(I18n.tr("打开验证页", "Open the verification page")) { openURL(verificationUri) }
                     .buttonStyle(.link).font(.caption)
+                    .disabled(URL(string: verificationUri) == nil)
                     Button(I18n.tr("再次复制", "Copy again")) { copyDeviceCode(userCode) }
                         .buttonStyle(.link).font(.caption)
+                    if ConnectorSettings.deviceAllowsToken(row) {
+                        NavigationLink {
+                            tokenForm(row)
+                        } label: {
+                            Text(I18n.tr("改用 token", "Use a token instead"))
+                        }
+                        .font(.caption)
+                    }
                     Button(I18n.tr("取消登录", "Cancel sign-in")) {
                         act("conn:cancel:\(row.id)", "connector-cancel", ConnectorSettings.Requests.cancel(row.id))
                     }
                     .buttonStyle(.link).font(.caption)
                 }
+                signInCodeField(row, address: nil)
             }
             .padding(8)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
         }
+    }
+
+    /// 登录码/落地地址粘贴（connector-sign-in-code）：浏览器回调无法送达本机时的完成路径。
+    private func signInCodeField(_ row: ConnectorSettings.Row, address: String?) -> some View {
+        HStack(spacing: 6) {
+            TextField(I18n.tr("粘贴登录后的地址或授权码", "Paste the landing URL or code"), text: $codeInput)
+                .textFieldStyle(.roundedBorder)
+            Button(I18n.tr("提交", "Submit")) {
+                act("conn:code:\(row.id)", "connector-sign-in-code",
+                    ConnectorSettings.Requests.signInCode(row.id, codeInput)) { codeInput = "" }
+            }
+            .disabled(codeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy("conn:code:\(row.id)"))
+        }
+        .font(.caption)
     }
 
     /// 设备码复制：写入剪贴板并 60 秒后清空（防残留）。
@@ -544,10 +578,9 @@ private struct ConnectorsListView: View {
         Form {
             Section {
                 if let keyUrl = row.auth.keyUrl {
-                    Button(I18n.tr("打开获取 key 的页面", "Open the page to get a key")) {
-                        NSWorkspace.shared.open(URL(string: keyUrl)!)
-                    }
+                    Button(I18n.tr("打开获取 key 的页面", "Open the page to get a key")) { openURL(keyUrl) }
                     .buttonStyle(.link)
+                    .disabled(URL(string: keyUrl) == nil)
                 }
                 SecureField(I18n.tr("API key", "API key"), text: $keyValue)
                 Button(I18n.tr("连接", "Connect")) {
@@ -578,12 +611,13 @@ private struct ConnectorsListView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(I18n.tr("这个服务需要你自己的应用客户端。", "This service needs your own app client.")).font(.caption)
             if let appUrl = row.auth.clientSetupAppUrl {
-                Button(I18n.tr("打开应用设置", "Open app settings")) { NSWorkspace.shared.open(URL(string: appUrl)!) }
+                Button(I18n.tr("打开应用设置", "Open app settings")) { openURL(appUrl) }
                     .buttonStyle(.link).font(.caption)
+                    .disabled(URL(string: appUrl) == nil)
             }
             TextField(I18n.tr("Client ID", "Client ID"), text: Binding(
-                get: { clientSecret.isEmpty ? clientFormIds[row.id]?.0 ?? "" : clientFormIds[row.id]?.0 ?? "" },
-                set: { clientFormIds[row.id] = ($0, clientFormIds[row.id]?.1 ?? "") }
+                get: { clientFormIds[row.id]?.0 ?? "" },
+                set: { clientFormIds[row.id] = ($0, "") }
             ))
             SecureField(I18n.tr("Client Secret（可选）", "Client Secret (optional)"), text: $clientSecret)
             Button(I18n.tr("保存并连接", "Save and connect")) {
@@ -631,10 +665,24 @@ private struct ConnectorsListView: View {
                 }
             }
             ForEach(Array(mail.pending.enumerated()), id: \.offset) { _, pending in
-                HStack(spacing: 8) {
-                    Text(I18n.tr("等待 Google 登录", "Waiting for Google sign-in")).font(.caption)
-                    Button(I18n.tr("打开授权页", "Open")) { NSWorkspace.shared.open(URL(string: pending.url)!) }
-                        .buttonStyle(.link).font(.caption)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(I18n.tr("等待 Google 登录", "Waiting for Google sign-in")).font(.caption)
+                        Button(I18n.tr("打开授权页", "Open")) { openURL(pending.url) }
+                            .buttonStyle(.link).font(.caption)
+                            .disabled(URL(string: pending.url) == nil)
+                    }
+                    // mail-sign-in-code：浏览器回调无法送达时的完成路径
+                    HStack(spacing: 6) {
+                        TextField(I18n.tr("粘贴登录后的地址或授权码", "Paste the landing URL or code"), text: $codeInput)
+                            .textFieldStyle(.roundedBorder)
+                        Button(I18n.tr("提交", "Submit")) {
+                            act("mail:code", "mail-sign-in-code",
+                                MailSettings.Requests.signInCode(pending.address, codeInput)) { codeInput = "" }
+                        }
+                        .disabled(codeInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || busy("mail:code"))
+                    }
+                    .font(.caption)
                 }
             }
             mailAddForm(mail)
@@ -651,9 +699,7 @@ private struct ConnectorsListView: View {
                 .textFieldStyle(.roundedBorder)
             let provider = MailSettings.chosenProvider(picked: mailProvider.isEmpty ? nil : mailProvider, address: mailAddress)
             Picker(I18n.tr("服务商", "Provider"), selection: $mailProvider) {
-                Text(MailSettings.chosenProvider(picked: nil, address: mailAddress) == provider && mailProvider.isEmpty
-                     ? MailSettings.providers.first { $0.id == provider }?.name ?? provider
-                     : MailSettings.providers.first { $0.id == provider }?.name ?? provider).tag("")
+                Text(I18n.tr("自动（", "Auto (") + (MailSettings.providers.first { $0.id == provider }?.name ?? provider) + ")").tag("")
                 ForEach(MailSettings.providers, id: \.id) { p in
                     Text(p.name).tag(p.id)
                 }
@@ -710,13 +756,13 @@ private struct ConnectorsListView: View {
                         case .recipient(let address):
                             Text(I18n.tr("允许发给 \(address)", "Allow sending to \(address)")).font(.caption)
                             Button(I18n.tr("移除", "Remove")) {
-                                act("mail:rule-r", "mail-rules", MailSettings.Requests.removeRecipient(address))
+                                act("mail:rule-r", "mail-rule-set", MailSettings.Requests.removeRecipient(address))
                             }
                             .buttonStyle(.link).font(.caption)
                         case .bot(let botId, let name):
                             Text(I18n.tr("\(name) 可直接发送", "\(name) can send directly")).font(.caption)
                             Button(I18n.tr("移除", "Remove")) {
-                                act("mail:rule-b:\(botId)", "mail-rules", MailSettings.Requests.botDirectOff(botId))
+                                act("mail:rule-b:\(botId)", "mail-rule-set", MailSettings.Requests.botDirectOff(botId))
                             }
                             .buttonStyle(.link).font(.caption)
                         }
@@ -783,7 +829,7 @@ private struct ConnectorsListView: View {
                         Button(I18n.tr("导入", "Import")) {
                             act("conn:import:\(item.id)", "connector-import",
                                 ConnectorSettings.Requests.`import`([item])) {
-                                importItems = nil
+                                importItems = (importItems ?? []).filter { $0.id != item.id }
                             }
                         }
                         .buttonStyle(.link).font(.caption)
@@ -800,6 +846,10 @@ private struct ConnectorsListView: View {
     }
 
     private func busy(_ key: String) -> Bool { inFlight.contains(key) }
+
+    private func openURL(_ s: String) {
+        if let url = URL(string: s) { NSWorkspace.shared.open(url) }
+    }
 
     /// connector-*/mail-* 写：应答多为新视图（state 快照随后补拉刷新）；失败显示服务端原因。
     private func act(_ key: String, _ endpoint: String, _ payloadJson: String, done: (() -> Void)? = nil) {
