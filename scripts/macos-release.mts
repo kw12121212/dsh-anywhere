@@ -11,6 +11,7 @@
 //
 // 密钥纪律：不回显任何凭据。外部命令全部经可注入 Runner（默认 spawnSync），Vitest 以假 Runner 锁定序列。
 import { spawnSync } from 'node:child_process'
+import { createHash, randomBytes } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync, copyFileSync, statSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -125,6 +126,11 @@ export function syncMacosRelease(options: SyncOptions = {}): { version: string; 
   if (hash === null) {
     fail(`${sha256} 内容格式不符（应为 "<64位hex>  <文件名>"）`)
   }
+  // sidecar 声明的哈希须与 zip 实算一致（下载损坏不把坏哈希发进清单；同 android-release 产物实算纪律）
+  const actual = createHash('sha256').update(readFileSync(zipPath)).digest('hex')
+  if (actual !== hash) {
+    fail(`zip 实算 sha256（${actual.slice(0, 12)}…）与 ${sha256} 声明不符：下载可能损坏，请重跑`)
+  }
   const size = statSync(zipPath).size
 
   // 同步 zip 与 .sha256（先落产物，清单最后原子写——同 android-release 顺序）
@@ -142,7 +148,7 @@ export function syncMacosRelease(options: SyncOptions = {}): { version: string; 
     }
   }
   manifest.macos = { version, zip, sha256: hash, size }
-  const tmpLatest = `${latestPath}.tmp`
+  const tmpLatest = `${latestPath}.${randomBytes(6).toString('hex')}.tmp`
   writeFileSync(tmpLatest, `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
   renameSync(tmpLatest, latestPath)
 

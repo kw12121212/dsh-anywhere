@@ -86,7 +86,9 @@ final class SelfUpdateModel {
         Task {
             defer { busyKey = false }
             do {
-                let zipURL = URL(string: MacUpdate.zipURL(source: sourceRoot, manifest: manifest))!
+                guard let zipURL = URL(string: MacUpdate.zipURL(source: sourceRoot, manifest: manifest)) else {
+                    throw UpdateError.badManifest
+                }
                 let (tmpURL, response) = try await URLSession.shared.download(from: zipURL, delegate: progressDelegate(manifest))
                 _ = response
                 phase = .verifying(manifest)
@@ -124,7 +126,10 @@ final class SelfUpdateModel {
     private func progressDelegate(_ manifest: MacUpdate.Manifest) -> URLSessionTaskDelegate {
         ProgressDelegate(manifest: manifest) { [weak self] fraction in
             Task { @MainActor in
-                self?.phase = .downloading(manifest, progress: fraction)
+                // 晚到的进度回调不打回已进入校验/失败的状态
+                if case .downloading = self?.phase {
+                    self?.phase = .downloading(manifest, progress: fraction)
+                }
             }
         }
     }
@@ -144,25 +149,29 @@ final class SelfUpdateModel {
             try? FileManager.default.removeItem(at: probe)
         } else {
             phase = .failed(I18n.tr(
-                "目标目录不可写（应用不在可写位置）。请打开 dmg 手动安装：",
-                "The app folder is not writable. Install manually from the dmg:"))
+                "目标目录不可写（应用不在可写位置）。请从更新源下载 zip 解压后手动替换。",
+                "The app folder is not writable. Download the zip from the update source and replace the app manually."))
             return
         }
         phase = .installing(manifest)
         // shell 脚本按行拼装（双引号与 $ 不经 Swift 转义）
+        // 回滚语义：ditto 到 .new → 旧改 .old → 新就位；任何一步失败把旧应用放回原位并系统通知
         let scriptLines: [String] = [
             "#!/bin/bash",
             "# dsh-self-update replace helper (macos-self-update)",
             "APP_PID=\"$1\"",
             "OLD_APP=\"$2\"",
             "NEW_APP=\"$3\"",
+            "NOTIFY=/usr/bin/osascript",
             "for i in {1..100}; do",
             "  kill -0 \"$APP_PID\" 2>/dev/null || break",
             "  sleep 0.1",
             "done",
             "sleep 0.5",
-            "rm -rf \"$OLD_APP\" || exit 1",
-            "/usr/bin/ditto \"$NEW_APP\" \"$OLD_APP\" || exit 2",
+            "/usr/bin/ditto \"$NEW_APP\" \"$OLD_APP.new\" || { $NOTIFY -e 'display notification \"Update failed while copying\" with title \"DSH Anywhere\"'; exit 2; }",
+            "mv \"$OLD_APP\" \"$OLD_APP.old\" || { rm -rf \"$OLD_APP.new\"; $NOTIFY -e 'display notification \"Update failed\" with title \"DSH Anywhere\"'; exit 3; }",
+            "mv \"$OLD_APP.new\" \"$OLD_APP\" || { mv \"$OLD_APP.old\" \"$OLD_APP\"; $NOTIFY -e 'display notification \"Update failed; previous app restored\" with title \"DSH Anywhere\"'; exit 4; }",
+            "rm -rf \"$OLD_APP.old\"",
             "/usr/bin/xattr -dr com.apple.quarantine \"$OLD_APP\" 2>/dev/null",
             "open \"$OLD_APP\""
         ]
@@ -198,8 +207,8 @@ final class SelfUpdateModel {
     }
 }
 
-/// 下载进度桥：URLSession delegate 回调投回 MainActor 更新 phase。
-private final class ProgressDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+/// 下载进度桥：URLSession download delegate 回调投回 MainActor 更新 phase。
+private final class ProgressDelegate: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     let manifest: MacUpdate.Manifest
     let onFraction: (Double) -> Void
 
@@ -211,6 +220,10 @@ private final class ProgressDelegate: NSObject, URLSessionTaskDelegate, @uncheck
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didWriteData bytesWritten: Int64, totalBytesWritten: Int64, totalBytesExpectedToWrite: Int64) {
         guard totalBytesExpectedToWrite > 0 else { return }
         onFraction(Double(totalBytesWritten) / Double(totalBytesExpectedToWrite))
+    }
+
+    func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
+        // download(with:delegate:) 已自管落地；此协议方法为必需实现，无需处理
     }
 }
 

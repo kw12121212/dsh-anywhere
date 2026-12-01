@@ -28,7 +28,8 @@ public enum MacUpdate {
         guard let o = value?.objectValue,
               let mac = o["macos"]?.objectValue else { return nil }
         guard let version = mac["version"]?.stringValue, (try? VersionSpec.parse(version)) != nil else { return nil }
-        guard let zip = mac["zip"]?.stringValue, !zip.isEmpty else { return nil }
+        // 资产名从版本号推导校验（不信任清单任意文件名：Android UpdateCheck 同契约；亦防 URL 非法字符）
+        guard let zip = mac["zip"]?.stringValue, zip == "dsh-anywhere_\(version)_macos_universal.zip" else { return nil }
         guard let sha = mac["sha256"]?.stringValue, hex64(sha) else { return nil }
         let size = mac["size"]?.numberRaw.flatMap(Double.init).flatMap { $0 == $0.rounded() ? Int64($0) : nil }
         return Manifest(version: version, zip: zip, sha256: sha.lowercased(), size: size)

@@ -1,12 +1,14 @@
 // macos-release 同步脚本测试（macos-self-update）：假 Runner 与注入目录锁定前置失败路径、
 // 资产同步与 latest.json 合并（Android 字段保留、macos 条目替换、原子写形态由临时文件+改名体现）。
 import { describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { macosArtifactNames, parseSha256, syncMacosRelease } from './macos-release.mts'
 
-const SHA = 'a'.repeat(64)
+const ZIP_BODY = Buffer.from('zip-placeholder-content')
+const SHA = createHash('sha256').update(ZIP_BODY).digest('hex')
 const SHA_LINE = `${SHA}  dsh-anywhere_1.9.0_macos_universal.zip\n`
 
 function setupDirs() {
@@ -16,7 +18,8 @@ function setupDirs() {
 }
 
 function writeAssets(downloadDir: string) {
-  writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip'), Buffer.from('zip-placeholder'))
+  // sidecar 哈希与 zip 实算一致（脚本会复核）
+  writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip'), ZIP_BODY)
   writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip.sha256'), SHA_LINE)
 }
 
@@ -44,7 +47,7 @@ describe('macos-release', () => {
     expect(result.sha256).toBe(SHA)
     expect(result.zip).toBe('dsh-anywhere_1.9.0_macos_universal.zip')
     // 资产落盘
-    expect(readFileSync(join(updatesDir, result.zip), 'utf8')).toBe('zip-placeholder')
+    expect(readFileSync(join(updatesDir, result.zip), 'utf8')).toBe('zip-placeholder-content')
     expect(readFileSync(join(updatesDir, `${result.zip}.sha256`), 'utf8')).toBe(SHA_LINE)
     // 清单：Android 顶层字段保留 + macos 子对象
     const manifest = JSON.parse(readFileSync(join(updatesDir, 'latest.json'), 'utf8'))
@@ -82,6 +85,13 @@ describe('macos-release', () => {
     // sha 内容非法
     writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip.sha256'), 'garbage\n')
     expect(() => syncMacosRelease({ skipPreconditions: true, updatesDir, downloadDir })).toThrow(/exit|格式不符/)
+  })
+
+  it('sidecar 哈希与 zip 实算不符即拒绝（不把坏哈希发进清单）', () => {
+    const { downloadDir, updatesDir } = setupDirs()
+    writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip'), Buffer.from('corrupted-body'))
+    writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip.sha256'), SHA_LINE)
+    expect(() => syncMacosRelease({ skipPreconditions: true, updatesDir, downloadDir })).toThrow(/exit|实算/)
   })
 
   it('latest.json 已存在但非法 JSON 即拒绝', () => {
