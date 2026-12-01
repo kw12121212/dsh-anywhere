@@ -68,21 +68,40 @@ class HttpSocket(
     }
 
     /**
-     * 订阅 SSE：GET [url] 并把每个 (event, data) 帧回调给 [onFrame]，直到 [stop]
-     * 返回 true、读超时或服务端关流。返回收到的帧数；HTTP 非 200 抛
-     * [FeedHttpException]。注释保活行由 [SseParser] 处理。
+     * 一次 feed 订阅的结束形态（tech/dsbot-api 的 feed-rotation-resume-043）：[frames] 收到的帧数，
+     * [lastEventId] 最近事件 id（续传游标，0.3.10 为 null），[rotated] 是否收到 `: rotate`，
+     * [cleanEof] 是否由服务端正常关流结束（读异常/超时与 [stop] 均为 false），[durationMs] 连接存活时长。
+     */
+    data class FeedEnd(
+        val frames: Int,
+        val lastEventId: String?,
+        val rotated: Boolean,
+        val cleanEof: Boolean,
+        val durationMs: Long,
+    )
+
+    /**
+     * 订阅 SSE：GET [url] 并把每个 (event, data) 帧回调给 [onFrame]（带 id 的帧随后回调 [onFrameId]），直到 [stop]
+     * 返回 true、读超时或服务端关流。[lastEventId] 非空时以 Last-Event-ID 请求头续传。
+     * 返回结束形态 [FeedEnd]；HTTP 非 200 抛 [FeedHttpException]。注释保活行由 [SseParser] 处理。
      */
     fun feed(
         url: String,
         headers: List<Pair<String, String>>,
         stop: () -> Boolean,
+        lastEventId: String? = null,
+        clock: () -> Long = System::currentTimeMillis,
+        /** 每个带 id 的帧在 [onFrame] 之后回调其 id（调用方据此在处理完该帧后推进续传游标）。 */
+        onFrameId: (String) -> Unit = {},
         onFrame: (event: String, data: String) -> Unit,
-    ): Int {
+    ): FeedEnd {
         val u = URI(url)
         val host = u.host ?: throw IllegalArgumentException("URL 缺主机")
         val port = if (u.port > 0) u.port else if (u.scheme?.lowercase() == "https") 443 else 80
         val parser = SseParser()
         var frames = 0
+        var cleanEof = false
+        val startedAt = clock()
         open(u, host, port).use { s ->
             val out = s.getOutputStream()
             val sb = StringBuilder("GET ${u.rawPath ?: "/"}${if (!u.rawQuery.isNullOrEmpty()) "?" + u.rawQuery else ""} HTTP/1.1\r\n")
@@ -92,6 +111,8 @@ class HttpSocket(
             }
             sb.append("Accept: text/event-stream\r\n")
             for ((k, v) in headers) sb.append("$k: $v\r\n")
+            // 续传游标只含 boot:seq（字母数字、连字符与冒号）；含 CR/LF 等控制字符时不发，防请求头注入
+            if (lastEventId != null && lastEventId.none { it.isISOControl() }) sb.append("Last-Event-ID: $lastEventId\r\n")
             sb.append("Connection: close\r\n\r\n")
             out.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
             out.flush()
@@ -120,18 +141,23 @@ class HttpSocket(
                 } catch (_: Exception) {
                     break // 读超时或连接结束：订阅窗口自然关闭
                 }
-                if (n < 0) break
+                if (n < 0) {
+                    cleanEof = true
+                    break
+                }
                 for (frame in parser.feed(String(cbuf, 0, n))) {
                     onFrame(frame.event, frame.data)
+                    frame.id?.let(onFrameId)
                     frames++
                 }
             }
             for (frame in parser.finish()) {
                 onFrame(frame.event, frame.data)
+                frame.id?.let(onFrameId)
                 frames++
             }
         }
-        return frames
+        return FeedEnd(frames, parser.lastEventId, parser.rotated, cleanEof, clock() - startedAt)
     }
 
     // ---- 底层读写 ----

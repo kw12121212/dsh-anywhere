@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot-compat-043
+  status: proposed
+summary:
+  what:
+    - 把 Android 原生 DS-Bot 的已测基准从 DS-Bot 0.3.10 升到 0.4.3（dsh 基准保持 0.2.2-rc.3），连接本机 0.4.3 时不再显示版本提示条
+    - 'feed 轮换续传：0.4.3 的 /api/bot/feed 每 6 秒由服务端轮换关闭（: rotate），并以 SSE id（boot:seq）支持 Last-Event-ID 续传；Android 记录事件 id、正常轮换时带 Last-Event-ID 立即重连，不切换为「正在重连」、不累加退避、续传成功（hello.resumed=true）时不重拉当前聊天页'
+    - 模型服务商保存迁移：0.4.3 删除 provider-models-save，改为 provider-detail 读取服务商详情（revision 与已存模型）后经 provider-save {provider, revision, patch:{models}} 整表保存；远端不支持 provider-detail（0.3.10）时沿用 provider-models-save
+    - 本地 Agent 配置档路由：0.4.3 新增 local-<cli>@<profileId> 路由，Android 本地路由判定与上游 cliOf/splitProfileRoute 对齐，批量切换模型、受影响 Bot 与概览计数不再把配置档 Bot 当模型 API Bot
+    - 密钥兼容：聊天停靠区的密钥请求卡按 0.4.3 的 delivery（vault/ref/file）区分——file 用多行输入并原样提交（保留首尾空白与结尾换行，OpenSSH 私钥需要），ref/file 显示对应说明；密钥设置页对 kind=external（1Password 引用）条目显示 1Password 标签与出错状态、不提供「替换值」（避免把外部引用静默改成存储值）
+  why:
+    - 用户本机 dsh 的 ds-bot 插件已是 npm 最新 0.4.3（2026-11-29），App 基准仍是 0.3.10，手机连上后一直显示版本不一致提示条；请求者要求 Android 与最新 ds bot 版本匹配，并在问答中限定本变更只做 Android 兼容
+    - runSpike 对本机 0.4.3 实测与两路源码审计确认：feed 每 6 秒轮换导致状态条在线/重连反复闪烁、当前聊天每 7 秒整页重拉且流式气泡闪烁、断开窗口内 live 事件丢失；服务商模型保存端点已删除（Unknown endpoint provider-models-save）；配置档 Bot 在批量切换中显示失败；文件型密钥被 trim 与单行输入破坏；外部密钥被「替换值」静默改成存储值
+scope:
+  in:
+    - core：DsbotVersions 基准常量 0.4.3；SseParser 解析 id 行与 rotate 注释；HttpSocket.feed 接受 Last-Event-ID 并返回结束形态（帧数、最后事件 id、是否轮换、是否正常结束）；FeedSync/DsbotConnection 新增轮换判定与续传游标；DsbotHello.FeedHello 解码 resumed；ModelProviders 的 provider-detail 解码、provider-save 请求体构造与 isLocal 配置档路由；PendingDock 密钥请求解码 delivery；SecretsSettings 条目解码 kind/externalStatus
+    - App：NativeShell feed 循环按轮换立即重连并仅在未续传时重拉聊天页；模型服务商页保存走 provider-detail+provider-save（旧远端回退）；停靠区密钥请求卡按 delivery 呈现；密钥设置页外部条目只读值
+    - 实测登记：runSpike 新增 0.4.3 探针（feed 轮换与 Last-Event-ID 续传、provider-detail 只读形态、provider-save 未知服务商错误形态），FINDINGS.md 新增 0.4.3 章节；tech/dsbot-api 与 android-dsbot 规格以 delta 更新；core JUnit 覆盖全部新增纯逻辑
+    - macOS 测试 Linux 兼容（请求者 2026-12-01 决定）：macos/Core/Tests/DshCoreTests/MacUpdateTests.swift 去掉 CryptoKit 依赖，改用 sha256("dsh") 已知常量，使完整回归在 Linux 上可运行；DshCore 源码与 macOS App 不改
+  out:
+    - 0.4.x 新功能：聊天层插话队列/转后台/取消与恢复工作/新对话段/会话恢复/群暂停恢复/文件暂存/聊天背景、语音听写 speech-*、新增 notice 种类（secret/connector/handoff/learning/mail/computer/goal/blocked/paused/alert）的横幅、External API（api-set/api-token-*/api-audit，替代 MCP 访问）、Agent presets、本地 Agent 配置档管理、遥测、schedule-enable、secret-refresh-external、外部密钥引用编辑、fei 与用户自定义主题、审批自动复核状态文案、服务商详情页的其他字段（端点、协议、重试策略、模型覆盖）——另行规划
+    - 推送注册 push-register、ChatGPT 登录、手机配对；macOS 原生客户端与 Electron 的同步对齐；dsh 基准升级（保持 0.2.2-rc.3）
+    - 审计顺带发现的 0.3.10 既有问题（私聊/群成员「停止」发送 stop-member-work {roomId:""}）不在本变更修复，作为发现报告
+unchanged_behavior:
+  - 连接 DS-Bot 0.3.10 远端时一切行为不变：0.3.10 feed 无 id 行、不轮换，断线仍按指数退避并显示「正在重连」，重连后重拉当前聊天页；服务商保存仍走 provider-models-save
+  - MCP 访问页按既有 state.mcp 字段存在门控：0.4.3 不再下发 mcp，入口自动隐藏（不新增替代页面）
+  - 真正的断线（读异常、HTTP 错误、服务不可达）仍显示「已断开，正在重连」并按指数退避重连；401 仍走重新认证分流
+  - 密钥值与口令不写入日志、诊断上报、剪贴板与持久存储；vault 类密钥请求卡与设置页非外部条目的行为不变；版本读取仍来自 update-check 的 value.current 与 value.dsh.current

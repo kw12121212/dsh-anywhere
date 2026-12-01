@@ -181,4 +181,36 @@ class PendingDockTest {
         assertTrue(PendingDock.collect(st, setOf("s-bot-1"), null, "room-1", emptySet()).none { it.kind == PendingDock.Kind.MAIL })
         assertTrue(PendingDock.collect(st, setOf("s-bot-1"), "bot-1", null, setOf("mr-1")).none { it.id == "mr-1" })
     }
+    @Test
+    fun secretRequestDeliveryDecodesAndKeepsRawValue() {
+        // 0.4.3：request_secret 可带 delivery（secrets.js secret-set 的 ref/file 分支）
+        val st = obj(
+            """{"secretRequests":{"bot-1":[
+              {"id":"sr-v","sessionId":"s-bot-1","name":"A_KEY","kind":"fill","status":"pending"},
+              {"id":"sr-r","sessionId":"s-bot-1","name":"B_KEY","kind":"fill","status":"pending","delivery":"ref"},
+              {"id":"sr-f","sessionId":"s-bot-1","name":"SSH_KEY","kind":"fill","status":"pending","delivery":"file"},
+              {"id":"sr-u","sessionId":"s-bot-1","name":"C_KEY","kind":"fill","status":"pending","delivery":"future"}]}}""",
+        )
+        val secrets = PendingDock.collect(st, setOf("s-bot-1"), "bot-1", null, emptySet()).map { assertIs<PendingDock.Payload.Secret>(it.payload) }
+        assertEquals(listOf("vault", "ref", "file", "vault"), secrets.map { it.delivery }) // 缺省与未知按 vault
+        assertEquals(listOf(false, true, true, false), secrets.map { it.rawValue })
+        val key = "-----BEGIN OPENSSH PRIVATE KEY-----\nabc\n-----END OPENSSH PRIVATE KEY-----\n"
+        val file = secrets[2]
+        assertEquals(key, file.submitted(key)) // 结尾换行原样保留
+        assertEquals(
+            "{\"requestId\":\"sr-f\",\"value\":\"-----BEGIN OPENSSH PRIVATE KEY-----\\nabc\\n-----END OPENSSH PRIVATE KEY-----\\n\"}",
+            PendingDock.Requests.secretSet("sr-f", file.submitted(key)),
+        )
+        assertEquals("  tok  ", secrets[1].submitted("  tok  "))
+        assertEquals("tok", secrets[0].submitted("  tok  ")) // vault 既有行为：去首尾空白
+        // file 按原长校验（上游 cleanFileValue）：trim 后合规但含大量首尾空白的值本地即拦下
+        val padded = "abcd" + " ".repeat(SecretsSettings.MAX_VALUE)
+        assertNull(secrets[0].problem(padded))
+        assertTrue(file.problem(padded) != null)
+        assertNull(file.problem(key))
+        assertTrue(file.problem("ab\n") != null) // trim 后不足 4 字符
+        // 0.3.10 夹具形态（无 delivery）不变
+        val legacy = PendingDock.collect(state, setOf("s-bot-1"), "bot-1", null, emptySet()).first { it.id == "sr-1" }
+        assertEquals("vault", assertIs<PendingDock.Payload.Secret>(legacy.payload).delivery)
+    }
 }

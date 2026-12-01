@@ -263,17 +263,38 @@ private fun SecretBody(p: PendingDock.Payload.Secret, busy: Boolean, answer: (St
             onChange = { value = it },
             label = tr("输入密钥值（不回显，至少 4 个字符）", "Enter the key (hidden, at least 4 characters)"),
             enabled = !busy,
+            multiline = p.rawValue,
         )
+        // 0.4.3 交付方式说明（网页端 SecretRequestCard 的 note/fileWarn）
+        when (p.delivery) {
+            "ref" -> Text(
+                tr("一次性引用：不保存到密钥设置，首次使用后删除，24 小时后过期。", "One-time reference: not saved to Secrets, deleted on first use, and expires in 24 hours."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            "file" -> Text(
+                tr("将原样存入只有你的用户可读的临时文件（保留换行），24 小时后删除；Bot 只拿到文件路径。", "Saved as-is (line breaks kept) to a temporary file only your user can read and deleted after 24 hours; the Bot gets only the file path."),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (p.kind == "allow") {
             OutlinedButton(enabled = !busy, onClick = { answer("secret-allow", R.secretAllow(p.id)) }) { Text(tr("允许使用已保存的", "Allow the saved key")) }
         } else {
-            // 与密钥设置页共用 core SecretsSettings.valueProblem（trim 后 4..16384 字符）
+            // 与密钥设置页共用 core SecretsSettings.valueProblem（trim 后 4..16384 字符），file 交付另按原长校验（Payload.Secret.problem）
             OutlinedButton(
-                onClick = { answer("secret-set", R.secretSet(p.id, value.trim())) },
-                enabled = !busy && work.keepwriting.core.SecretsSettings.valueProblem(value) == null,
-            ) { Text(if (busy) tr("提交中…", "Submitting…") else tr("提交", "Submit")) }
+                onClick = { answer("secret-set", R.secretSet(p.id, p.submitted(value))) },
+                enabled = !busy && p.problem(value) == null,
+            ) {
+                Text(
+                    when {
+                        busy -> tr("提交中…", "Submitting…")
+                        p.delivery == "ref" -> tr("提供一次", "Provide once")
+                        p.delivery == "file" -> tr("存入文件", "Save to file")
+                        else -> tr("提交", "Submit")
+                    },
+                )
+            }
         }
         TextButton(enabled = !busy, onClick = { answer("secret-cancel", R.secretCancel(p.id)) }) { Text(tr("取消", "Cancel")) }
     }

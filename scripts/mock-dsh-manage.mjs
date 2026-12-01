@@ -26,7 +26,7 @@ const MODELS = [
 ]
 const EFFORTS = { 'deepseek/v4': { efforts: MODELS[0].reasoning.efforts } }
 
-export function createManageTeam(pushRevision, pushLive = () => {}) {
+export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = false } = {}) {
   const team = {
     revision: 100,
     mainBotIds: ['bot-1'],
@@ -172,13 +172,13 @@ export function createManageTeam(pushRevision, pushLive = () => {}) {
   // 本地 Agent（dsbot-local-agents，见 mock-dsh-local-agents.mjs）：不在 state 中
   const localAgents = createLocalAgents()
   // 模型服务商（dsbot-models-providers，见 mock-dsh-providers.mjs）：也是 state.models 目录的来源
-  const providers = createProviders()
+  const providers = createProviders({ v043 })
   // DeepSeek 服务（dsbot-deepseek-services，见 mock-dsh-deepseek-services.mjs）：key 状态联动 providers.deepseek
   const deepseekServices = createDeepSeekServices({ bump, isDeepSeekKeyConfigured: () => providers.keyConfigured('deepseek') })
   // 定时任务（dsbot-schedules，见 mock-dsh-schedules.mjs）：不在 state 中
   const schedules = createSchedules({ botExists: (id) => Boolean(team.bots[id]), roomExists: (id) => Boolean(team.rooms[id]) })
   // 密钥设置与落盘加密（dsbot-secrets-settings，见 mock-dsh-secrets.mjs）
-  const secrets = createSecrets({ bump, pushLive, botExists: (id) => Boolean(team.bots[id]) })
+  const secrets = createSecrets({ bump, pushLive, botExists: (id) => Boolean(team.bots[id]), v043 })
   // 关于 DS Bot 与诊断（dsbot-system-about，见 mock-dsh-system.mjs）：不在 state 中，--manage 下也应答连接时的 update-check
   const system = createSystem()
   // 用量（dsbot-usage，见 mock-dsh-usage.mjs）：不在 state 中，按团队当前名称描述 owner

@@ -59,6 +59,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/api/spike-sanitize-88b57d.yaml
+    sse-afbe33:
+      title: SSE 续传游标只能在帧派发并处理后推进，且旧连接的帧要按代际丢弃
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/api/sse-afbe33.yaml
   architecture:
     dom-2a8261:
       title: 向第三方页面注入的全局点击拦截脚本容易漏掉 DOM 变体并与页面处理器冲突
@@ -269,6 +274,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/macos-prefs-secrets-about-79a488.yaml
+    macos-apple-linux-a3239f:
+      title: macOS 测试引用仅 Apple 平台可用的框架会让 Linux 上的完整回归编译失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/macos-apple-linux-a3239f.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

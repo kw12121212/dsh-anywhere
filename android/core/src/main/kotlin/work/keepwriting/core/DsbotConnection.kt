@@ -93,6 +93,22 @@ class DsbotConnection(
         return delay
     }
 
+    /**
+     * feed 连接结束（tech/dsbot-api 的 feed-rotation-resume-043）：记下续传游标；服务端轮换且前台仍需要 feed 时
+     * 返回 0——调用方立即重连，连接状态与退避都不变（不闪「正在重连」）；其余按 [onFeedDisconnected] 断线处理。
+     */
+    fun onFeedEnded(rotated: Boolean, lastEventId: String?, cleanEof: Boolean, durationMs: Long): Long {
+        feedSync.onFeedId(lastEventId)
+        if (feedWanted && inForeground && FeedSync.isRotation(rotated, lastEventId, cleanEof, durationMs)) return 0L
+        return onFeedDisconnected()
+    }
+
+    /** 已处理完一个带 id 的 feed 帧（App 在 executor 上于该帧事件之后调用）：推进续传游标。 */
+    fun onFeedFrameId(id: String) = feedSync.onFeedId(id)
+
+    /** 重连时带上的 Last-Event-ID（新连接周期清空；0.3.10 远端始终为 null）。 */
+    fun feedResumeId(): String? = feedSync.resumeId
+
     /** 退避到点（App 定时器触发）：前台且仍需要 feed 才重连。 */
     fun onBackoffElapsed() {
         if (feedWanted && inForeground) listener.connectFeed()

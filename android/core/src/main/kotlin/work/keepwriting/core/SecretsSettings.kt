@@ -47,7 +47,14 @@ object SecretsSettings {
         val createdAt: Long?,
         val updatedAt: Long?,
         val lastUsedAt: Long?,
-    )
+        /** 0.4.3 起引用外部密码管理器（1Password）的条目（kind=external）。 */
+        val external: Boolean = false,
+        /** 外部引用读取出错（externalStatus=error）。 */
+        val externalError: Boolean = false,
+    ) {
+        /** 外部引用条目不提供「替换值」（网页端 SecretRow 对 external 不渲染 ValueEditor），避免把引用静默改成存储值。 */
+        val canReplaceValue: Boolean get() = !external
+    }
 
     data class StoreStatus(
         val mode: String,
@@ -97,6 +104,8 @@ object SecretsSettings {
             createdAt = o.num("createdAt"),
             updatedAt = o.num("updatedAt"),
             lastUsedAt = o.num("lastUsedAt"),
+            external = o.str("kind") == "external",
+            externalError = o.str("kind") == "external" && o.str("externalStatus") == "error",
         )
     }
 

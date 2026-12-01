@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot-compat-043
+open: []
+resolved:
+  - id: requirement-problem
+    question: 今天具体哪里出了问题、影响谁？
+    context: 需求来自请求者原话「匹配 android app 与最新 ds bot, dsh 版本，包括功能」与本轮问答；problem 指用户今天遭遇的情况而非方案。
+    answer: 用户本机 dsh 的 ds-bot 插件已是 npm 最新 0.4.3（2026-11-29 发布），而 Android App 的已测基准仍是 DS-Bot 0.3.10：手机连上后一直显示版本不一致提示条，且 0.4.3 删除或改动了部分 0.3.10 端点，手机上依赖这些端点的既有功能（如服务商模型保存）会失败。请求者要求 Android 与最新 ds bot 版本匹配。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 什么可观察的结果证明问题已解决？
+    context: 成功条件需可从系统外部检查。
+    answer: Android 连接 DS-Bot 0.4.3 + dsh 0.2.2-rc.3 时不显示版本提示条；既有 Android 功能在 0.4.3 上照常可用，上游已删除的能力按既有规格降级（入口隐藏或说明不支持）而不是报错；完整回归命令通过。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 为什么是现在？
+    context: 捕获没有真实驱动的请求。
+    answer: 上游 DS-Bot 在 2026-11-27 至 11-29 连续发布 0.4.0–0.4.3，本机服务已升级到 0.4.3；请求者于 2026-12-01 提出对齐。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些明确不做？
+    context: 非目标约束范围。
+    answer: 请求者在问答中确定：本变更只做 Android 兼容。0.4.x 新功能（聊天层插话队列/转后台/取消恢复/新对话段/聊天背景/语音听写/新通知种类的专门呈现、External API 令牌替代 MCP、Agent presets、本地 Agent 配置档、遥测等）、推送注册与 macOS 原生客户端对齐都不在本变更；ChatGPT 登录与手机配对排除；dsh 基准保持 0.2.2-rc.3 不升级。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 对请求的理解是否正确？
+    context: 请求原话范围宽（包括功能），经两轮问答收敛。
+    answer: 请求者在澄清问题中选择「只做 Android 兼容」：本变更把 Android 的 DS-Bot 已测基准升到 0.4.3（dsh 保持 0.2.2-rc.3），并修复或降级 0.4.3 下失效的既有功能；新功能另行规划。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: macos-test-linux
+    question: 完整回归在 Linux 上因 MacUpdateTests.swift 引用 CryptoKit 而编译失败，是否在本变更修复？
+    context: 影响：归档所需的完整回归命令（swift test --package-path macos/Core）在本机无法通过；问题由 macos-self-update 引入，与本变更的 Android 改动无关，修复超出「只做 Android」的范围。
+    answer: 请求者选择顺手修：只改测试文件，用 sha256("dsh") 的已知常量替换 CryptoKit 实算，断言含义不变，DshCore 源码不动。
+    status: resolved
+    kind: technical
+    answered_by: human

@@ -227,10 +227,27 @@ private fun ProviderRow(
                         return@read
                     }
                     api.read("provider-models", ModelProviders.Requests.discoverStored(p.id)) { r2 ->
-                        refreshing = false
-                        errorOf(r2)?.let { error = it; return@read }
-                        if (!openState.value) return@read // 刷新期间已收起：丢弃结果
-                        draft = ModelProviders.draftFrom(fp, ModelProviders.discovered((r2 as DsbotApi.Result.Ok).value), fresh.revision ?: pageRevision)
+                        errorOf(r2)?.let { refreshing = false; error = it; return@read }
+                        val found = ModelProviders.discovered((r2 as DsbotApi.Result.Ok).value)
+                        // 0.4.3：provider-detail 给出当前保存着的条目与 revision，保存走 provider-save 整表替换；
+                        // 0.3.10 不认识该端点（Unknown endpoint）→ 无详情草稿，保存沿用 provider-models-save（provider-endpoints）
+                        api.read("provider-detail", ModelProviders.Requests.detail(p.id)) { r3 ->
+                            refreshing = false
+                            val detail = when (r3) {
+                                is DsbotApi.Result.Ok -> ModelProviders.decodeDetail(r3.value)
+                                    ?: run { error = tr("服务端应答无法识别", "The server answer could not be read"); return@read }
+                                is DsbotApi.Result.BotError ->
+                                    if (ModelProviders.detailUnsupported(r3.code, r3.message)) null
+                                    else { error = errorOf(r3); return@read }
+                                is DsbotApi.Result.Failure -> { error = errorOf(r3); return@read }
+                            }
+                            if (!openState.value) return@read // 刷新期间已收起：丢弃结果
+                            if (detail != null && !detail.canSaveModels) {
+                                error = tr("这个服务商的模型不能在这里修改", "This provider's models can't be changed here")
+                                return@read
+                            }
+                            draft = ModelProviders.draftFrom(fp, found, fresh.revision ?: pageRevision, detail)
+                        }
                     }
                 }
             }) { Text(if (refreshing) tr("刷新中…", "Refreshing…") else tr("刷新模型", "Refresh models")) }
@@ -251,7 +268,26 @@ private fun ProviderRow(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(horizontal = 12.dp)) {
             TextButton(onClick = { draft = null }) { Text(tr("取消", "Cancel")) }
             OutlinedButton(enabled = d.selected.isNotEmpty() && !busy("models"), onClick = {
-                val save = { act("models", "provider-models-save", ModelProviders.Requests.saveModels(p.id, d)) { draft = null } }
+                val detail = d.detail
+                val save = if (detail == null) {
+                    { act("models", "provider-models-save", ModelProviders.Requests.saveModels(p.id, d)) { draft = null } }
+                } else {
+                    {
+                        error = null
+                        // provider-save 应答是服务商详情而非 providers 视图：成功后重读 providers 刷新列表
+                        api.action(
+                            "pv:${p.id}:models", "provider-save",
+                            ModelProviders.Requests.saveDetailModels(p.id, d.revision, ModelProviders.entriesToSave(detail, d)),
+                            { _ ->
+                                draft = null
+                                api.read("providers", ModelProviders.Requests.list()) { r ->
+                                    if (r is DsbotApi.Result.Ok) onView(r.value)
+                                    else error = tr("已保存，但刷新列表失败：", "Saved, but the list could not be refreshed: ") + errorOf(r)
+                                }
+                            },
+                        ) { error = it }
+                    }
+                }
                 val affected = ModelProviders.affected(p, d, bots)
                 if (affected.isEmpty()) save()
                 else confirm = tr(

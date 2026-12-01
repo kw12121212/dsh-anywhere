@@ -194,4 +194,21 @@ class SecretsSettingsTest {
         assertTrue(SecretsSettings.lockedReasonText("passphrase-source").contains("DS_BOT_SECRETS_PASSPHRASE_FILE"))
         assertTrue(SecretsSettings.lockedReasonText("format").contains("damaged"))
     }
+    @Test
+    fun externalEntriesAreMarkedAndCannotReplaceValue() {
+        // 0.4.3 secrets.js secretView：1Password 引用条目带 kind=external 与 externalStatus
+        val state = obj(
+            """{"secrets":[
+              {"name":"OP_OK","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1,"kind":"external","reference":"op://v/i/f","externalStatus":"ok"},
+              {"name":"OP_BAD","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1,"kind":"external","externalStatus":"error","externalError":"locked"},
+              {"name":"PLAIN","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1}]}""",
+        )
+        val byName = SecretsSettings.entries(state)!!.associateBy { it.name }
+        assertTrue(byName.getValue("OP_OK").external)
+        assertFalse(byName.getValue("OP_OK").externalError)
+        assertFalse(byName.getValue("OP_OK").canReplaceValue)
+        assertTrue(byName.getValue("OP_BAD").externalError)
+        assertFalse(byName.getValue("PLAIN").external)
+        assertTrue(byName.getValue("PLAIN").canReplaceValue) // 0.3.10 形态不变
+    }
 }

@@ -1,0 +1,64 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot-compat-043
+sections:
+  Implementation:
+    findings-043:
+      text: runSpike 新增 Probes043（只读/写入前被拒）：feed 轮换窗口、SSE id 形态、rotate 注释、带 Last-Event-ID 重连得到 hello.resumed=true 与补发、失效游标得到 resumed=false；provider-detail 对已有服务商的只读形态（只记键集、不记 key 与模型名）；provider-save 未知服务商与非法 patch 字段的错误形态；登记 FINDINGS.md 新节「DS-Bot 0.4.3 兼容」并产出脱敏夹具（feed 帧片段、provider-detail）
+      status: complete
+    core-baseline:
+      text: core：DsbotVersions.BASELINE_DS_BOT 改为 0.4.3（dsh 仍 0.2.2-rc.3），同步注释与既有基准测试
+      status: complete
+    core-feed-resume:
+      text: core：SseParser 解析 id 行（Frame.id 与 lastEventId）与 rotate 注释；HttpSocket.feed 返回 FeedEnd（frames、lastEventId、rotated、cleanEof、durationMs）；FeedSync 保存续传 id、新连接周期清空、按 feed-rotation-classify 分类结束；DsbotConnection.onFeedEnded 对轮换返回立即重连且不改状态与退避；DsbotHello.FeedHello 解码 resumed 并提供是否需重拉聊天的判定；JUnit 覆盖
+      status: complete
+    core-providers:
+      text: core：ModelProviders 新增 provider-detail 解码（family、declared、revision、fields、models.user/overrides/inherited/installed/served）、按上游 modelRows/materialize 物化保留条目、adopt 新增项、provider-save 请求体、Unknown endpoint 回退判定；SLOW_ENDPOINTS 增加 provider-detail 与 provider-save；isLocal 支持 local-<cli>@<profileId>；JUnit 覆盖
+      status: complete
+    core-secrets:
+      text: core：PendingDock 密钥请求解码 delivery（缺省 vault）并提供 ref/file 原样值请求体；SecretsSettings.Entry 解码 kind/externalStatus 并提供是否可替换值判定；JUnit 覆盖
+      status: complete
+    app-feed:
+      text: App：NativeSession.feed 透传 Last-Event-ID 请求头与 FeedEnd；NativeShell.connectFeed 不再在连接时无条件 refreshIfOpen，改为 onFeedHello 按 resumed 判定；结束时按 DsbotConnection 分类：轮换立即重连（同代际），断线走既有退避
+      status: complete
+    app-providers:
+      text: App：模型与服务商页保存模型先读 provider-detail，按 core 物化生成整表经 provider-save 保存，成功后重读 providers；provider-detail 回 Unknown endpoint 时沿用 provider-models-save
+      status: complete
+    app-secrets:
+      text: App：停靠区密钥请求卡按 delivery 呈现（ref/file 多行不回显输入、原样提交、说明文案）；密钥设置页 external 条目显示 1Password/出错标签并隐藏替换值
+      status: complete
+    mock-043:
+      text: 'mock：scripts/mock-dsh-server.mjs 增加 0.4.3 形态开关——feed 帧带 id、约 6 秒轮换（空队列写 : rotate）与 Last-Event-ID 续传、provider-detail/provider-save（删除 provider-models-save）、file 交付密钥请求与 external 密钥条目，供设备验收；node --check 通过'
+      status: complete
+    review-fixes:
+      text: 评审修复：M1 SseParser 只在帧派发时更新最近事件 id（半帧不推进游标）；S1 App 按代际守卫投递 feed 帧并逐帧推进续传游标（HttpSocket.feed onFrameId），退避到点核对代际；S2 轮换两分支都要求存活≥1s；S3 退避只在新连接收到首帧后重置；S4 file 交付密钥按原长校验；M3 delta-tech enforcement 改为真实测试名并修双标点；NITS：保存后重读 providers 失败提示、Probes043 注释与服务商 id 脱敏、0.4.3 feed 夹具解析断言；mock 增加 /mock/feed-reboot 与 v043 端点日志
+      status: complete
+    macos-test-linux:
+      text: MacUpdateTests.swift 去掉 CryptoKit，改用 sha256("dsh") 已知常量，swift test --package-path macos/Core 在 Linux 341 全绿（请求者决定，questions macos-test-linux）
+      status: complete
+  Testing:
+    core-junit:
+      text: 运行 Android core 纯 JVM 单元测试
+      status: complete
+      command: android/gradlew -p android/core test
+    app-build:
+      text: 构建 Android :app 调试 APK 确认编译无误
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    full-regression:
+      text: 运行完整项目级回归命令（含覆盖率门槛、Android core JUnit 与 macOS DshCore 测试）
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
+  Verification:
+    device-acceptance:
+      text: 设备验收（API 31 模拟器）。mock --manage --v043：App 约每 6.0 秒带 Last-Event-ID 立即重连且除首连外均 resumed=true，版本与能力只在首连读取；团队页 14 次连续采样状态点均为在线绿色；私聊约 35 秒长流式回复跨约 6 次轮换连续增长至第 63 段、不清空不重载；4 次轮换期间无因轮换触发的 chat 重拉（仅 15 秒兜底轮询），/mock/feed-reboot 使游标失效后 resumed=false 并立即重拉当前私聊页、重读版本与能力；停掉 mock 后状态点转琥珀色（正在重连）；mock 报 0.3.10 时显示与基准 0.4.3 不一致的提示条；My Gateway 保存经 provider-save 整表写入、gw-a 保留 contextWindow/input、列表刷新为 A、C；file 交付密钥卡多行输入（FLAG_SECURE 截屏为空），mock 记录 sha256 与本地一致、长度 28、保留结尾换行，logcat 无密钥值；1Password 条目显示标签与出错标签、无替换值、删除可用。mock --manage（0.3.10 形态）：保存模型时 provider-detail 回 Unknown endpoint，回退 provider-models-save 成功，列表为 A、C。评审修复后重新构建 APK 完成上述 0.3.10 回退与游标失效重载核验
+      status: complete
+    strict-ready-verify:
+      text: 执行 strict verify 校验全部变更产物结构、场景覆盖与门禁状态
+      status: complete
+      command: strict-spec-cli verify dsbot-compat-043
+testing_gates:
+  validation_task: full-regression
+  unit_test_task: core-junit

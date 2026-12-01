@@ -3,6 +3,7 @@ package work.keepwriting.core
 import org.junit.jupiter.api.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 /**
  * DsbotConnection 状态机测试（dsbot-native-shell）：状态迁移与动作输出按
@@ -161,5 +162,54 @@ class DsbotConnectionTest {
         val res = DsbotConnectionTest::class.java.getResource("/dsbot/state-full.json")
         val root = checkNotNull(Json.parse(checkNotNull(res).readText(Charsets.UTF_8)))
         return (root as Json.Value.Object).members.getValue("value")
+    }
+    @Test
+    fun `feed 轮换立即重连且状态与退避不变`() {
+        val r = Recorder()
+        val m = machine(r)
+        m.beginConnect()
+        m.onGate(DsbotConnection.NativeGate.OK)
+        m.onFeedConnected()
+        m.onFeedEvent("hello", """{"revision":1694}""")
+        assertEquals(DsbotConnection.Status.ONLINE, m.status)
+        val before = r.statuses.size
+        // 0.4.3 每约 6 秒轮换：返回 0（立即重连），不闪「正在重连」
+        assertEquals(0L, m.onFeedEnded(rotated = true, lastEventId = "b:41", cleanEof = true, durationMs = 6_000))
+        assertEquals(DsbotConnection.Status.ONLINE, m.status)
+        assertEquals(before, r.statuses.size)
+        assertEquals("b:41", m.feedResumeId())
+        // 忙时无注释的正常关流同样按轮换
+        assertEquals(0L, m.onFeedEnded(rotated = false, lastEventId = "b:57", cleanEof = true, durationMs = 6_100))
+        assertEquals("b:57", m.feedResumeId())
+        // 轮换不累加退避：随后真实断线仍从 1 秒起
+        assertEquals(1_000L, m.onFeedEnded(rotated = false, lastEventId = null, cleanEof = false, durationMs = 2_000))
+        assertEquals(DsbotConnection.Status.RECONNECTING, m.status)
+        assertEquals("b:57", m.feedResumeId()) // 断线保留游标，重连时续传
+        // 逐帧推进：已处理的帧 id 立即成为游标（被取代连接的帧由 App 按代际丢弃，不会调用）
+        m.onFeedFrameId("b:60")
+        assertEquals("b:60", m.feedResumeId())
+        // 连接结束时没有更新的 id 不回退游标
+        m.onFeedEnded(rotated = false, lastEventId = null, cleanEof = false, durationMs = 2_000)
+        assertEquals("b:60", m.feedResumeId())
+    }
+
+    @Test
+    fun `0_3_10 无 id 的关流按断线、后台轮换不立即重连、新周期清游标`() {
+        val r = Recorder()
+        val m = machine(r)
+        m.beginConnect()
+        m.onGate(DsbotConnection.NativeGate.OK)
+        m.onFeedConnected()
+        m.onFeedEvent("hello", """{"revision":1694}""")
+        assertEquals(1_000L, m.onFeedEnded(rotated = false, lastEventId = null, cleanEof = true, durationMs = 60_000))
+        assertEquals(DsbotConnection.Status.RECONNECTING, m.status)
+        assertNull(m.feedResumeId())
+        m.onFeedConnected()
+        m.onFeedEvent("hello", """{"revision":1694}""")
+        m.onBackground()
+        assertTrue(m.onFeedEnded(rotated = true, lastEventId = "b:3", cleanEof = true, durationMs = 6_000) > 0)
+        assertEquals(DsbotConnection.Status.CONNECTING, m.status)
+        m.onForeground() // beginConnect：新连接周期
+        assertNull(m.feedResumeId())
     }
 }

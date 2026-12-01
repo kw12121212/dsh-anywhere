@@ -720,3 +720,18 @@ defaultBotModel 经 resolveModel 解析、本地 Agent 拒绝「A local agent ca
   - **定时任务（`Scheduled tasks`）**：调用 `schedules` 端点统计 `status == "active"` 数量及最早 `scheduledAt` 的 `nextText`；`schedules` 返回 `bot/not-found` 时隐藏该磁贴。
   - **外观（`Appearance`）**：读取 `state.prefs` 的 `theme`、`accent`、`layout` 与 `effects`（`full` / `reduced` / `off`，`effects` 在手机端仅作只读摘要展示，如「平铺 · 减弱」），展示明暗双色板与主题名称，点按进入「团队偏好」页。
 - **分组设置列表（`HomeList`）与实时状态徽标**：按常规与外观、模型、团队、连接、工具、用量与关于分组列出已有原生设置页并跳往对应页面，带出实时徽标：`capabilityStatuses` 出错优先于 `needsApproval` 待批准、`imStatus` 出错优先于 `requests` 待允许、`mcp` 状态（已开启/连接中/出错/已关闭）、`secretStore.locked` 已锁定、`update-check` 的 `bot.available || dsh.available` 显示「有更新」，不支持的字段或 `bot/not-found` 端点对应行隐藏。
+
+## 46. DS-Bot 0.4.3 兼容（2026-12-01，dsbot-compat-043）
+
+服务器 ds-bot 插件升级 0.3.10 → **0.4.3**（npm latest，2026-11-29 发布），dsh 仍 **0.2.2-rc.3**（npm `latest` 为 0.2.2-rc.5，请求者决定基准不升 dsh）。`runSpike` 全量回归 `FAIL=0`；update-check 读到 `value.current=0.4.3`、`value.dsh.current=0.2.2-rc.3`（夹具 `testdata/dsbot/update-check-043.json`），hello `api=1`、capabilities 只比 0.3.10 多 `room-avatars` 与 `push-register`。两路源码审计（0.3.10 与 0.4.3 的 `channel.js`/`feed.js`/`mobile.js`/`providers.js`/`secrets.js`/`local-agents/engines.js`/`client.js` 逐端点比对）确认 Android 用到的约 150 个端点名中只有 `mcp-set`、`mcp-client-add/update/remove` 与 `provider-models-save` 被删除，其余请求参数与应答形态兼容。
+
+**实测（`Probes043`，只读或写入前被拒；未写服务商设置与 key）：**
+
+- **feed 轮换**：连接存活 **6054ms** 后服务端正常关流，关流前写 `: rotate` 注释（上游 `feed.js` `MAX_LIFETIME_MS = 6_000`，仅在待发队列为空时写注释，忙时直接关流）；每帧带 `id: <boot>:<seq>`（hello 帧 id 为当前 `feedSeq`），feed hello 键为 `api, boot, feedSeq, resumed, revision, seq`。
+- **Last-Event-ID 续传**：以上一连接最后的 id 重连 → hello `resumed:true`、`feedSeq` 等于游标、首帧 id 等于游标，随后按序补发其后的帧；boot 不一致的游标（`spike-bad-boot:0`）→ `resumed:false`（此时上游改为重放进行中流式的 start/累计文本，不补发历史）。
+- **生产判定**：用生产 `HttpSocket.feed` 带游标订阅一个完整周期，结束形态 `rotated=true cleanEof=true 存活≈6053ms 有 id` → `FeedSync.isRotation=true`。脱敏夹具 `testdata/dsbot/feed-stream-043.sse`（boot 换为合成 UUID）。
+- **provider-detail**（READS）：对已有自定义服务商返回 `{id, name, family:'pi-ai', declared:true, revision(数字), writable, removable, key{ref, configured, writable, source?, masked?}, env[], fields:[displayName, baseURL, api, models, retryPolicy], displayName, baseURL, api{value, choices}, models{user[], overrides, inherited[], installed[], served[{id, ref, name, input}], defaults, reasoningLevels, levelsOnly, listable}, retry}`；`models.user` 条目保留已存字段（含 0.3.10 写入的 `inputModalities`）。脱敏夹具 `testdata/dsbot/provider-detail-043.json`（服务商与模型 id 换为合成值）。未知服务商 → `bot/invalid` `<id> is not set up`。
+- **provider-save**：未知服务商 → `bot/invalid` `<id> is not set up`；已有服务商带不允许字段的 patch → `bot/invalid` `<id> cannot change spikeNone here`（`fieldsOf` 校验先于 `settings.mutate`，不写入）。成功形态（整表替换、返回 providerDetail、`inputModalities` 改名 `input`、revision 不一致回 `bot/stale`）按 0.4.3 `providers.js` `saveProvider`/`cleanModels` 源码核对，由 mock `--manage --v043` 覆盖。
+- **provider-models-save** → `bot/not-found` `Unknown endpoint provider-models-save`（夹具 `provider-models-save-removed-043.json`）；`mcp-*` 四个端点同样 Unknown endpoint，state 不再下发 `mcp`（MCP 访问入口按既有字段门控自动隐藏）。
+
+**源码核对（未在本机产生样本）**：密钥请求 `delivery: vault|ref|file`（`secrets.js` `secret-set`：ref 发一次性引用、file 经 `cleanFileValue` 原样写 0600 临时文件，保留首尾空白与结尾换行）；`state.secrets` 条目 `kind:'external'` 带 `reference`、`externalStatus`、`externalError`（1Password 引用，网页端不提供替换值）；本地 Agent 配置档路由 `local-<cli>@<profileId>`（`engines.js` `splitProfileRoute`，`PROFILE_ID_RE=/^[a-z0-9][a-z0-9_-]{0,31}$/`）。

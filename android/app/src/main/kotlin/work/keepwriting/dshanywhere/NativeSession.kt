@@ -123,9 +123,15 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
     }
 
 
-    /** feed 订阅：带 dsh-auth cookie 的 SSE 订阅（stop/onFrame 语义同 HttpSocket.feed）。 */
-    fun feed(url: String, stop: () -> Boolean, onFrame: (String, String) -> Unit): Int =
-        http.feed(url, listOfNotNull(cookieHeader()?.let { "Cookie" to it }), stop, onFrame)
+    /** feed 订阅：带 dsh-auth cookie 的 SSE 订阅（stop/onFrame 语义同 HttpSocket.feed；[lastEventId] 非空时续传）。 */
+    fun feed(
+        url: String,
+        lastEventId: String?,
+        stop: () -> Boolean,
+        onFrameId: (String) -> Unit,
+        onFrame: (String, String) -> Unit,
+    ): work.keepwriting.core.HttpSocket.FeedEnd =
+        http.feed(url, listOfNotNull(cookieHeader()?.let { "Cookie" to it }), stop, lastEventId = lastEventId, onFrameId = onFrameId, onFrame = onFrame)
 
     /** 供后续原生界面的 API 调用入口（本变更先由核心逻辑测试覆盖，界面在后续变更接入）。 */
     fun apiRequest(method: String, url: String, contentType: String?, body: ByteArray?, slow: Boolean = false): HttpSocket.Response {

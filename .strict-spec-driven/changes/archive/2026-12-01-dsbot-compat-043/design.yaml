@@ -1,0 +1,50 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot-compat-043
+approach:
+  - 以 0.4.3 实测为准逐项兼容：先扩展 runSpike 对本机 0.4.3 实测 feed 轮换/续传、provider-detail 与 provider-save 错误形态并登记 FINDINGS 与 tech/dsbot-api（delta-tech），再在 core 落地纯逻辑并以 JUnit 覆盖，最后改 App 装配；所有新行为按 0.4.3 的字段或端点存在触发，0.3.10 远端行为保持原样
+  - feed：SseParser 记录 id 行（boot:seq）与 rotate 注释；HttpSocket.feed 接受额外请求头并返回结束形态；FeedSync 保存续传 id 并按结束形态分类（轮换/断线），DsbotConnection 对轮换立即重连且不改状态与退避；App 重连时带 Last-Event-ID，当前聊天页只在 feed hello 未续传（resumed 不为 true）时重拉
+  - 服务商：保存前读 provider-detail，按上游 client.js modelRows/materialize/adopt 生成整表 models（保留项用已存条目、新增项用 adopt 只取 id/name/contextWindow/maxTokens/输入类型），经 provider-save {provider, revision, patch:{models}} 写入，成功后重读 providers 刷新列表；provider-detail 回 Unknown endpoint 时回退 provider-models-save
+decisions:
+  feed-rotation-classify:
+    decision: feed 连接结束分为「轮换」与「断线」：收到 rotate 注释，或本连接已收到带 id 的帧且正常 EOF 结束、存活不少于 1 秒，即为轮换——立即带 Last-Event-ID 重连，不切换为 RECONNECTING、不累加退避；读异常、HTTP 错误、存活不足 1 秒或无 id 的正常结束按断线走既有指数退避
+    rationale: '上游 feed.js 只在待发队列为空时才写 : rotate，忙时直接关闭，因此不能只凭注释；以「有 id（0.4.x 才有）+ 正常结束 + 存活下限」兜底可识别忙时轮换，同时防止服务端立即关闭造成紧密重连循环；0.3.10 无 id 行，自然落入既有断线路径（tech/dsbot-api incremental-sync 与 version-baseline-and-degrade 的未知降级要求）'
+  resume-refresh-on-hello:
+    decision: 重连时不再无条件重拉当前私聊/群聊页，改为收到 feed hello 后判定：resumed 为 true（服务端已补发断开期间事件）不重拉，否则（首连、游标失效、0.3.10 无该字段）重拉
+    rationale: 上游 canResume 分支会按 seq 补发 history 中的 message/stream/live 事件，重拉会清空流式气泡造成闪烁；resumed:false 分支不补发，仍需重拉补齐（既有 feed 断线窗口事件不可重放的处理保留）
+  provider-save-detail-first:
+    decision: 0.4.3 的模型保存以 provider-detail 为前置：取 revision 与已存模型条目，按上游 modelRows 规则确定保留项（user 列表 → 继承列表 → 声明且空 → 目录 installed/served 叠加 overrides），新增项按 adopt 构造，整表经 provider-save 写入；应答是服务商详情而非 providers 视图，成功后重读 providers；provider-detail 回 bot/not-found 且 message 含 Unknown endpoint 时按 0.3.10 回退 provider-models-save
+    rationale: 0.4.3 providers.js saveProvider 对 models 整表替换、不与已存条目合并也不补目录信息，照搬旧请求体（保留项只带 id）会丢失上下文窗口等已存字段；以 detail 为前置与网页端 ProviderEditor 一致（pure-logic-in-core：条目物化与请求体在 core 以 JUnit 覆盖）
+  local-profile-route:
+    decision: 本地路由判定对齐上游 cliOf：local-acp- 前缀为自定义 ACP Agent；local-<base>@<profileId>（profileId 匹配 ^[a-z0-9][a-z0-9_-]{0,31}$ 且只含一个 @）取 base 判定已知 CLI；其余同既有
+    rationale: 0.4.3 engines.js splitProfileRoute 与 client.js cliOf；不对齐会使批量切换对配置档 Bot 发 update-bot 而失败、受影响 Bot 与概览本地计数出错
+  secret-delivery-raw:
+    decision: 停靠区密钥请求卡按 request.delivery 区分：vault（缺省）保持既有单行不回显输入与 trim；ref 与 file 使用不回显多行输入，提交原始值不 trim（服务端 cleanValue/cleanFileValue 自行处理），并显示「一次性引用 / 存入临时文件」说明；本地预校验仍按 trim 后 4–16384 字符
+    rationale: 0.4.3 secrets.js cleanFileValue 保留首尾空白与结尾换行（OpenSSH 私钥需要），网页端 ref/file 用多行 MaskedInput 且原样发送；客户端 trim 或单行会破坏密钥
+  external-secret-readonly:
+    decision: 密钥设置页对 kind=external 条目显示「1Password」标签，externalStatus=error 时显示出错标签，不提供「替换值」；作用 Bot、用途与删除保持可用；外部引用（op://）编辑不在本变更
+    rationale: 网页端 SecretRow 对 external 条目不渲染 ValueEditor 而是 ReferenceEditor；Android 的替换值会把外部引用静默改成存储值，属数据破坏，最小兼容做法是隐藏该操作
+  data-presence-gating:
+    decision: delivery、kind/externalStatus、SSE id 与 hello.resumed 均按字段存在生效、不经 capabilities.has 判定；delta-tech 以 MODIFIED 完整复刻 hello-capabilities 并追加本变更例外
+    rationale: 0.4.3 hello CAPABILITIES 无对应能力名（mobile.js 仅新增 room-avatars 与 push-register）；按经验教训 ds-bot-delta-tech-hello-capabilities 在 delta-tech 中完整复刻规则并追加例外
+  android-only-scope:
+    decision: 只改 Android（android/core 与 android/app）；macOS DshCore 的基准与同类问题、0.4.x 新功能另行规划；共享夹具 testdata/ 只增不改，避免影响 macOS 测试
+    rationale: 请求者在澄清问题中选择「只做 Android 兼容」
+  macos-test-linux-fix:
+    decision: MacUpdateTests.testSha256 的实算样本改为已知常量 sha256("dsh")=55512bf72ce69bd61f9c8ba1821c00c6db6c02a2dc0ddfbd911f63d8a63a809e，删除 import CryptoKit
+    rationale: tech/macos-client 要求 DshCore 测试可在 Linux 运行并进入完整回归；CryptoKit 仅 Apple 平台可用。常量与实算等价，断言含义不变；请求者明确同意在本变更修复（questions macos-test-linux）
+alternatives:
+  - option: 把 feed 轮换当作普通断线但缩短退避
+    reason: 仍会切换状态条并重拉聊天页，且断开窗口内 live 事件依旧丢失
+  - option: 用 ?after=boot:seq 查询参数续传
+    reason: 与 Last-Event-ID 等价，但改动 URL 拼接（exact-path-construction）；请求头方式不影响既有路径与 Host 约束，且是 SSE 标准做法
+  - option: provider-save 沿用旧请求体（保留项只带 id）
+    reason: 0.4.3 整表替换会丢失已存模型的上下文窗口、输入类型与覆盖设置
+  - option: 顺带实现 External API 页替代 MCP 访问
+    reason: 属新功能，请求者限定本变更只做兼容
+risks:
+  - feed 轮换判定误把真实断线当轮换：立即重连失败会走既有断线路径并显示正在重连，最多延迟一次重连尝试
+  - provider-save 的整表语义对目录型服务商会写入显式列表并清除 modelOverrides（上游同样行为，物化时已把覆盖并入条目）
+  - 多行密钥输入在不回显模式下难以核对：沿用网页端做法，仅显示长度校验与说明，不显示内容

@@ -1,4 +1,3 @@
-import CryptoKit
 import XCTest
 @testable import DshCore
 
@@ -42,10 +41,10 @@ final class MacUpdateTests: XCTestCase {
         XCTAssertTrue(MacUpdate.sha256Matches(h.uppercased(), expected: h))
         XCTAssertFalse(MacUpdate.sha256Matches(String(repeating: "cd", count: 32), expected: h))
         XCTAssertFalse(MacUpdate.sha256Matches("short", expected: h))
-        // 与 CryptoKit 实算对齐：对一段已知数据算 sha256 再比对
-        let digest = SHA256.hash(data: Data("dsh".utf8))
-        let hex = digest.map { String(format: "%02x", $0) }.joined()
+        // 真实 sha256 样本：sha256("dsh") 的已知值（不依赖 CryptoKit，DshCore 测试须能在 Linux 运行）
+        let hex = "55512bf72ce69bd61f9c8ba1821c00c6db6c02a2dc0ddfbd911f63d8a63a809e"
         XCTAssertTrue(MacUpdate.sha256Matches(hex, expected: hex))
+        XCTAssertTrue(MacUpdate.sha256Matches(hex.uppercased(), expected: hex))
     }
 
     func testSourceValidation() {

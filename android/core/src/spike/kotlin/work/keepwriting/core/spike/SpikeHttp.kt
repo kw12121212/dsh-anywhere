@@ -131,6 +131,51 @@ class SpikeHttp(
         }
     }
 
+    /** SSE 原始行读取（dsbot-compat-043 取证：需要看到 id 行与 `: rotate` 注释）：订阅 [url]，
+     *  每读到一行回调 [onLine]，直到服务端关流（返回 true）、读超时/异常（返回 false）或 [stop]。 */
+    fun feedRaw(
+        url: String,
+        headers: List<Pair<String, String>>,
+        stop: () -> Boolean,
+        onLine: (String) -> Unit,
+    ): Boolean {
+        val u = URI(url)
+        val host = u.host ?: throw IllegalArgumentException("URL 缺主机")
+        val port = if (u.port > 0) u.port else 443
+        val sock = open(u, host, port)
+        sock.use { s ->
+            val hostHeader = host + if (port != 80 && port != 443) ":$port" else ""
+            val out = s.getOutputStream()
+            val sb = StringBuilder("GET /api/bot/feed HTTP/1.1\r\n")
+            sb.append("Host: $hostHeader\r\n")
+            sb.append("Accept: text/event-stream\r\n")
+            for ((k, v) in headers) sb.append("$k: $v\r\n")
+            sb.append("Connection: close\r\n\r\n")
+            out.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
+            out.flush()
+            val input = s.getInputStream()
+            val statusLine = readLine(input) ?: throw IOException2("feed: 无状态行")
+            val status = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: throw IOException2("feed: 状态行异常")
+            if (status != 200) throw IOException2("feed: HTTP $status")
+            var chunked = false
+            while (true) {
+                val line = readLine(input) ?: throw IOException2("feed: 头部中断")
+                if (line.isEmpty()) break
+                if (line.substringBefore(':').trim().equals("transfer-encoding", true) && line.lowercase().contains("chunked")) chunked = true
+            }
+            val source: InputStream = if (chunked) ChunkedInput(input) else input
+            while (!stop()) {
+                val line = try {
+                    readLine(source, idleLimit = readTimeoutMs)
+                } catch (e: IOException2) {
+                    return false
+                } ?: return true
+                onLine(line)
+            }
+            return false
+        }
+    }
+
     // ---- 底层读写 ----
 
     private fun open(u: URI, host: String, port: Int): Socket {

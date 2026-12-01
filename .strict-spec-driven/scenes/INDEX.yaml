@@ -20,6 +20,10 @@ areas:
       title: 在手机端查看并配置 DeepSeek 服务与试听语音
       status: draft
       path: .strict-spec-driven/scenes/android/android-deepseek-services.yaml
+    android-dsbot-043-session:
+      title: 在 DS-Bot 0.4.3 远端上持续使用手机端聊天与设置
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-dsbot-043-session.yaml
     android-first-setup:
       title: Android 首次设置并验证连接
       status: draft

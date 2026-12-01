@@ -1,0 +1,62 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-dsbot-043-session
+scene:
+  title: 在 DS-Bot 0.4.3 远端上持续使用手机端聊天与设置
+  area: android
+  actors:
+    - name: 手机用户
+      role: 在 Android App 上与 Bot 聊天、处理密钥请求并调整服务商与密钥设置
+    - name: DS-Bot 0.4.3 远端
+      role: 经 dsh 的 /api/bot 与 /api/bot/feed 提供团队数据，并约每 6 秒轮换 feed 连接
+  preconditions:
+    - 用户 dsh 的 ds-bot 插件为 0.4.3、dsh 为 0.2.2-rc.3，App 已完成首次设置且会话有效
+operations:
+  ADDED:
+    exception_flows:
+      real-disconnect:
+        trigger: 远端服务停止或网络中断（不是轮换）
+        steps:
+          show-reconnecting:
+            action: 状态条显示已断开并按退避重连，恢复后补齐状态并重新加载当前聊天页
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: connection-status-bar
+      older-remote:
+        trigger: 远端仍为 DS-Bot 0.3.10
+        steps:
+          banner-and-legacy:
+            action: 显示版本提示条，feed 与服务商保存按 0.3.10 既有方式工作
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: version-banner
+    main_flow:
+      connect:
+        action: 用户打开 App，App 连接远端并读取版本
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: version-banner
+      chat-long-reply:
+        action: 用户进入私聊，Bot 流式输出长回复，期间远端多次轮换 feed，状态条保持在线、回复连续显示
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: connection-status-bar
+      file-secret:
+        action: Bot 请求以临时文件交付的 SSH 私钥，用户在停靠区卡片粘贴多行私钥并提交
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: secrets-settings
+      provider-models:
+        action: 用户在模型与服务商页刷新某服务商模型、调整勾选后保存
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: model-providers
+      external-secret:
+        action: 用户在密钥设置页查看引用 1Password 的密钥
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: secrets-settings
+  MODIFIED: {}
+  REMOVED: {}

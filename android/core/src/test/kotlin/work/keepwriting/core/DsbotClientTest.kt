@@ -97,6 +97,62 @@ class DsbotClientTest {
         assertEquals("a\nb", frames[0].data)
     }
 
+    @Test
+    fun `id 行跨帧记录最近游标且 rotate 注释置位`() {
+        // DS-Bot 0.4.3 feed 形态（feed-rotation-resume-043）
+        val parser = SseParser()
+        val frames = parser.feed("id: b00t:41\nevent: hello\ndata: {\"revision\":7}\n\n: keepalive\n\nevent: live\ndata: {}\n\n")
+        assertEquals(listOf("b00t:41", null), frames.map { it.id })
+        assertEquals("b00t:41", parser.lastEventId) // 无 id 的帧不清空最近游标
+        assertEquals(false, parser.rotated) // keepalive 不是轮换
+        parser.feed("id: b00t:42\nevent: live\ndata: {}\n\n: rotate\n\n")
+        assertEquals("b00t:42", parser.lastEventId)
+        assertTrue(parser.rotated)
+    }
+
+    @Test
+    fun `id 行后帧未收完不推进游标`() {
+        // SSE 规范：最近事件 id 在帧派发时才更新；id 行之后、帧尾前断开的半帧若推进游标，续传会跳过这一帧
+        val parser = SseParser()
+        parser.feed("id: b:119\nevent: live\ndata: {}\n\n")
+        assertTrue(parser.feed("id: b:120\nevent: message\ndata: {\"te").isEmpty())
+        assertEquals("b:119", parser.lastEventId)
+        // 半帧的 data 行未结束：finish 只冲刷完整的行，半行 JSON 仍会成帧时才推进
+        val tail = parser.feed("xt\":\"x\"}\n\n")
+        assertEquals(listOf("b:120"), tail.map { it.id })
+        assertEquals("b:120", parser.lastEventId)
+    }
+
+    @Test
+    fun `真实 0_4_3 feed 夹具解析出带 id 的 hello 与轮换注释`() {
+        val parser = SseParser()
+        val frames = parser.feed(fixture("feed-stream-043.sse")) + parser.finish()
+        assertEquals(listOf("hello"), frames.map { it.event })
+        val id = checkNotNull(frames[0].id)
+        assertTrue(Regex("^[A-Za-z0-9-]+:\\d+$").matches(id))
+        assertEquals(id, parser.lastEventId)
+        assertTrue(parser.rotated)
+        val hello = checkNotNull(DsbotHello.decodeFeedHello(frames[0].data))
+        assertEquals(false, hello.resumed)
+        assertTrue(hello.needsChatReload)
+        assertEquals(hello.boot, id.substringBeforeLast(':')) // id 的 boot 与 hello 同源
+    }
+
+    @Test
+    fun `空 id 清空游标且含 NUL 的 id 忽略`() {
+        val parser = SseParser()
+        parser.feed("id: a:1\ndata: {}\n\n")
+        parser.feed("id: x\u0000y\ndata: {}\n\n")
+        assertEquals("a:1", parser.lastEventId)
+        parser.feed("id\ndata: {}\n\n")
+        assertNull(parser.lastEventId)
+        // 0.3.10 形态：无 id 行始终为 null
+        val old = SseParser()
+        old.feed(fixture("feed-stream-0310.sse"))
+        assertNull(old.lastEventId)
+        assertEquals(false, old.rotated)
+    }
+
     // ---- DsbotModels 解码 ----
 
     @Test
@@ -164,18 +220,23 @@ class DsbotClientTest {
 
     @Test
     fun `update-check 夹具解码双版本并与基准比对`() {
-        val remote = DsbotVersions.fromUpdateCheck(fixtureValue("update-check.json"))
-        assertEquals("0.3.10", remote.dsBot)
+        // 0.4.3 真实应答（dsbot-compat-043 runSpike 脱敏）与基准一致：不显示提示条
+        val remote = DsbotVersions.fromUpdateCheck(fixtureValue("update-check-043.json"))
+        assertEquals("0.4.3", remote.dsBot)
         assertEquals("0.2.2-rc.3", remote.dsh)
         assertEquals(DsbotVersions.Verdict.MATCHED, DsbotVersions.againstBaseline(remote))
-        // 升级前的旧基准 0.3.6 远端：版本不一致（提示条），dsh 不一致同理
+        // 上一基准 0.3.10 远端（真实夹具）：版本不一致，显示提示条但尽力可用
+        val previous = DsbotVersions.fromUpdateCheck(fixtureValue("update-check.json"))
+        assertEquals("0.3.10", previous.dsBot)
+        assertEquals(DsbotVersions.Verdict.MISMATCHED, DsbotVersions.againstBaseline(previous))
+        // 更早的 0.3.6 远端：版本不一致（提示条），dsh 不一致同理
         assertEquals(
             DsbotVersions.Verdict.MISMATCHED,
             DsbotVersions.againstBaseline(DsbotVersions.Remote("0.3.6", "0.2.2-rc.3")),
         )
         assertEquals(
             DsbotVersions.Verdict.MISMATCHED,
-            DsbotVersions.againstBaseline(DsbotVersions.Remote("0.3.10", "0.2.2-rc.1")),
+            DsbotVersions.againstBaseline(DsbotVersions.Remote("0.4.3", "0.2.2-rc.1")),
         )
         assertEquals(DsbotVersions.Verdict.UNKNOWN, DsbotVersions.againstBaseline(DsbotVersions.Remote(null, "0.2.2")))
     }
@@ -250,6 +311,43 @@ class DsbotClientTest {
         sync.onConnected()
         assertEquals(1_000L, sync.onDisconnected())
         assertEquals(60_000L, FeedSync.defaultBackoffMs(10))
+    }
+
+    @Test
+    fun `轮换判定：注释或有 id 的正常关流且存活达下限`() {
+        assertTrue(FeedSync.isRotation(rotated = true, lastEventId = null, cleanEof = false, durationMs = 6_000))
+        // rotate 注释也要求存活下限：异常时立即写注释关流不得造成零延迟死循环
+        assertEquals(false, FeedSync.isRotation(rotated = true, lastEventId = "b:9", cleanEof = true, durationMs = 0))
+        assertTrue(FeedSync.isRotation(rotated = false, lastEventId = "b:9", cleanEof = true, durationMs = 6_000))
+        assertTrue(FeedSync.isRotation(rotated = false, lastEventId = "b:9", cleanEof = true, durationMs = FeedSync.ROTATION_MIN_LIFETIME_MS))
+        // 存活过短（服务端立即关流）、读异常、0.3.10 无 id 都是断线
+        assertEquals(false, FeedSync.isRotation(rotated = false, lastEventId = "b:9", cleanEof = true, durationMs = 999))
+        assertEquals(false, FeedSync.isRotation(rotated = false, lastEventId = "b:9", cleanEof = false, durationMs = 6_000))
+        assertEquals(false, FeedSync.isRotation(rotated = false, lastEventId = null, cleanEof = true, durationMs = 60_000))
+    }
+
+    @Test
+    fun `续传游标保留到新连接周期清空`() {
+        val sync = FeedSync(Recorder())
+        sync.onFeedId("b:5")
+        sync.onFeedId(null) // 本连接没收到 id：保留上一个
+        assertEquals("b:5", sync.resumeId)
+        sync.onFeedId("b:9")
+        assertEquals("b:9", sync.resumeId)
+        sync.reset()
+        assertNull(sync.resumeId)
+    }
+
+    @Test
+    fun `feed hello 的 resumed 决定是否重拉聊天页`() {
+        val resumed = checkNotNull(DsbotHello.decodeFeedHello("""{"revision":7,"boot":"b","seq":3,"resumed":true,"feedSeq":41}"""))
+        assertEquals(true, resumed.resumed)
+        assertEquals(false, resumed.needsChatReload)
+        assertTrue(checkNotNull(DsbotHello.decodeFeedHello("""{"revision":7,"resumed":false}""")).needsChatReload)
+        // 0.3.10 无该字段：照旧重拉
+        val legacy = checkNotNull(DsbotHello.decodeFeedHello("""{"revision":7}"""))
+        assertNull(legacy.resumed)
+        assertTrue(legacy.needsChatReload)
     }
 
     // ---- SessionCookies ----

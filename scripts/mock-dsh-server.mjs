@@ -2,7 +2,7 @@
 // 监听 127.0.0.1:13080，模拟器经 10.0.2.2:13080 访问宿主。
 // 页面包含：流式 chunked 输出、同源链接、外部链接、window.open（同源/外部）、
 // file: 打开按钮、跨主机 http 子资源引用。
-// 用法：node scripts/mock-dsh-server.mjs [--port 13080] [--status <code>] [--delay <ms>] [--chat-bars] [--chat-cache] [--notices] [--outbox] [--dock] [--read-state] [--reader] [--rich] [--manage] [--group-rounds]
+// 用法：node scripts/mock-dsh-server.mjs [--port 13080] [--status <code>] [--delay <ms>] [--chat-bars] [--chat-cache] [--notices] [--outbox] [--dock] [--read-state] [--reader] [--rich] [--manage] [--group-rounds] [--v043]
 import { createServer } from 'node:http'
 import { writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
@@ -65,11 +65,15 @@ const richMode = process.argv.includes('--rich')
 // --manage：可变的内存团队与 Bot/群/团队管理端点（dsbot-native-manage 里程碑模拟器验收，见 mock-dsh-manage.mjs）；
 // 写入后经 feed 推 revision，日志只记端点与参数键。
 const manageMode = process.argv.includes('--manage')
+// --v043：DS-Bot 0.4.3 形态（dsbot-compat-043 模拟器验收）——feed 帧带 id（boot:seq）、约 6 秒轮换（队列空时先写
+// : rotate）与 Last-Event-ID 续传（hello.resumed/feedSeq + 补发），私聊 send 回一段约 35 秒的长流式回复；
+// 与 --manage 同用时服务商改走 provider-detail/provider-save、密钥带 delivery 与 external 条目
+const v043Mode = process.argv.includes('--v043')
 // --group-rounds：room-chat 回 0.3.10 实测形态（running 布尔、speaking 单个 botId），条目含服务端展开的
 // 已结束轮次行（id 为 callId:index、带 duration）、全部 ROUND_EVENTS 轮次事件与进行中轮次的 live 行
 // （dsbot-group-rounds 模拟器验收；形态见 FINDINGS 第 40 节）。
 const groupRoundsMode = process.argv.includes('--group-rounds')
-const manage = manageMode ? createManageTeam((revision) => setTimeout(() => feedClients.forEach((write) => write(`event: revision\ndata: ${JSON.stringify({ revision })}\n\n`)), 50), () => setTimeout(() => feedClients.forEach((write) => write(`event: live\ndata: {}\n\n`)), 50)) : null
+const manage = manageMode ? createManageTeam((revision) => setTimeout(() => feedClients.forEach((write) => write(`event: revision\ndata: ${JSON.stringify({ revision })}\n\n`)), 50), () => setTimeout(() => feedClients.forEach((write) => write(`event: live\ndata: {}\n\n`)), 50), { v043: v043Mode }) : null
 const richClosed = new Set()
 const richRevision = { n: 30 }
 function richViews() {
@@ -255,6 +259,18 @@ const MOCK_TXT_SHA = createHash('sha256').update(MOCK_TXT).digest('hex')
 uploads.set('s-bot-1:' + MOCK_TXT_SHA, { data: MOCK_TXT, name: 'note.txt' })
 
 const feedClients = new Set() // 首次增量应答带 live 变化档，之后回最小 unchanged
+// --v043 feed：所有推送经单一发布者编号并入历史（上游 feed.js history/feedSeq），各连接只收带 id 的帧
+// boot 与 hello 端点一致（上游 feed hello 的 boot 来自 noticeCursor，与 hello 同源；不一致会让客户端每次重连都重读能力）
+const feed043 = { boot: manageMode ? 'manage' : `mock043-${Date.now().toString(36)}`, seq: 0, history: [], clients: new Set() }
+if (v043Mode) {
+  feedClients.add((chunk) => {
+    feed043.seq += 1
+    const framed = `id: ${feed043.boot}:${feed043.seq}\n${chunk}`
+    feed043.history.push({ seq: feed043.seq, framed })
+    if (feed043.history.length > 512) feed043.history.shift()
+    for (const write of feed043.clients) write(framed)
+  })
+}
 function sessionCookie(req) {
   const header = req.headers.cookie ?? ''
   const m = /(?:^|;\s*)dsh-auth-emu1=([^;]+)/.exec(header)
@@ -441,6 +457,7 @@ const server = createServer((req, res) => {
         return
       }
       const endpoint = /"endpoint":"([^"]+)"/.exec(body)?.[1] ?? ''
+      if (v043Mode) console.log(`[mock] endpoint ${endpoint}`) // 0.4.3 验收：核对轮换期间是否重拉 chat/room-chat
       // --manage 下由 mock-dsh-system.mjs 应答（关于 DS Bot 验收）
       if (endpoint === 'update-check' && !manageMode) {
         res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -1046,6 +1063,31 @@ const server = createServer((req, res) => {
         setTimeout(() => feedClients.forEach((write) => write(`event: message\ndata: ${JSON.stringify({ botId: 'bot-1', sessionId: 's-bot-1', item })}\n\n`)), 300)
         return
       }
+      if (endpoint === 'send' && v043Mode) {
+        // 0.4.3 验收：约 35 秒的长流式回复（70 段 × 500ms），期间 feed 轮换约 6 次；收尾定格 message
+        const attemptId = 'long-' + Date.now()
+        const sid = JSON.parse(body).payload?.sessionId ?? 's-bot-1'
+        const push = (event, data) => feedClients.forEach((write) => write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`))
+        let n = 0
+        let text = ''
+        setTimeout(() => {
+          push('stream', { botId: 'bot-1', sessionId: sid, attemptId, phase: 'start' })
+          const timer = setInterval(() => {
+            n += 1
+            const piece = `第${n}段 `
+            text += piece
+            push('stream', { botId: 'bot-1', sessionId: sid, attemptId, text: piece })
+            if (n >= 70) {
+              clearInterval(timer)
+              push('stream', { botId: 'bot-1', sessionId: sid, attemptId, phase: 'end' })
+              push('message', { botId: 'bot-1', sessionId: sid, item: { kind: 'bot', text, seq: 500 + Math.floor(Date.now() / 1000) % 1000 } })
+            }
+          }, 500)
+        }, 1000)
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify({ ok: true, value: true }))
+        return
+      }
       if (endpoint === 'send') {
         // 发送后 3s 发 stream（start/text/end）与 message 定格（经 feed 推送）
         setTimeout(() => {
@@ -1203,6 +1245,25 @@ data: {"botId":"bot-1","sessionId":"s-bot-1","item":{"kind":"bot","text":"好的
     if (!sid || !sessions.has(sid)) {
       res.writeHead(401, { 'Content-Type': 'text/plain' })
       res.end(EXPIRED_MARKER)
+      return
+    }
+    if (v043Mode) {
+      // 续传：Last-Event-ID 的 boot 与本次运行一致且 seq 仍在历史窗口内 → resumed:true 并补发其后的帧
+      const raw = String(req.headers['last-event-id'] ?? '').trim()
+      const colon = raw.lastIndexOf(':')
+      const after = colon > 0 && /^\d+$/.test(raw.slice(colon + 1)) ? Number(raw.slice(colon + 1)) : null
+      const oldest = feed043.history.length ? feed043.history[0].seq - 1 : feed043.seq
+      const resumed = after !== null && raw.slice(0, colon) === feed043.boot && after <= feed043.seq && after >= oldest
+      const write = res.write.bind(res)
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Transfer-Encoding': 'chunked' })
+      const feedSeq = resumed ? after : feed043.seq
+      res.write(`id: ${feed043.boot}:${feedSeq}\nevent: hello\ndata: ${JSON.stringify({ revision: 7, api: 1, boot: feed043.boot, seq: 0, resumed, feedSeq })}\n\n`)
+      if (resumed) for (const e of feed043.history) if (e.seq > after) res.write(e.framed)
+      console.log(`[mock] feed v043 connect resumed=${resumed} after=${after ?? '-'} replay=${resumed ? feed043.seq - after : 0}`)
+      feed043.clients.add(write)
+      feedResponses.add(res)
+      const lifetime = setTimeout(() => { res.write(': rotate\n\n'); res.end() }, 6000)
+      res.on('close', () => { clearTimeout(lifetime); feed043.clients.delete(write); feedResponses.delete(res) })
       return
     }
     const writeFeed = res.write.bind(res)
@@ -1398,6 +1459,15 @@ data: {"revision":8}
     return
   }
   // --manage 下同样可断开 feed（关于 DS Bot 验收：模拟电脑上更新后服务重启、App 重连）
+  // --v043：模拟远端重启——boot 换新、历史清空后断开 feed，客户端带旧游标重连得到 resumed:false（应整页重拉当前聊天）
+  if (v043Mode && url === '/mock/feed-reboot') {
+    feed043.boot = `reboot-${Date.now().toString(36)}`
+    feed043.history.length = 0
+    for (const r of feedResponses) r.destroy()
+    res.writeHead(200, { 'Content-Type': 'text/plain' })
+    res.end('rebooted ' + feed043.boot)
+    return
+  }
   if ((noticesMode || manageMode) && url === '/mock/drop-feed') {
     for (const r of feedResponses) r.destroy()
     res.writeHead(200, { 'Content-Type': 'text/plain' })

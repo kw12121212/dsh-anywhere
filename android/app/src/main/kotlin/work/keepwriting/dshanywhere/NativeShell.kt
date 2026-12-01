@@ -1677,22 +1677,32 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     override fun connectFeed() {
         val generation = feedGeneration.incrementAndGet()
+        // 续传游标在 executor 上读取（connectFeed 由状态机在 executor 上回调）；0.3.10 远端始终为 null
+        val resumeId = machine.feedResumeId()
         Thread({
             val clean = graph.cleanUrl ?: return@Thread
+            var end: work.keepwriting.core.HttpSocket.FeedEnd? = null
+            var first = true
             try {
-                executor.execute {
-                    machine.onFeedConnected() // 重置退避；ONLINE 由首帧/应答确认
-                    // feed 断线窗口内发布的 message/stream 事件不可重放：重连即补取当前聊天页（私聊与群聊）
-                    chatController.refreshIfOpen()
-                    roomChatController.refreshIfOpen()
-                }
-                graph.nativeSession.feed(
+                // 当前聊天页是否补取由 feed hello 判定（onFeedHello：未续传才重拉，feed-rotation-resume-043）。
+                // 帧投递、退避重置与游标推进都只认当前代际：被取代的旧连接迟到的帧不再投递、也不推进游标，
+                // 否则新连接从较早的游标续传会把旧连接已投递的流式增量再补发一遍（重复拼进气泡）。
+                end = graph.nativeSession.feed(
                     DsbotApi.url(clean, "/api/bot/feed"),
+                    lastEventId = resumeId,
                     stop = { feedGeneration.get() != generation },
-                ) { event, data -> executor.execute {
-                    machine.onFeedEvent(event, data)
-                    forwardChatEvent(event, data)
-                } }
+                    onFrameId = { id -> executor.execute { if (feedGeneration.get() == generation) machine.onFeedFrameId(id) } },
+                ) { event, data ->
+                    val isFirst = first
+                    first = false
+                    executor.execute {
+                        if (feedGeneration.get() != generation) return@execute
+                        // 收到首帧才算订阅建立并重置退避（连接失败不得把退避清零，否则断线重连恒为 1 秒）
+                        if (isFirst) machine.onFeedConnected()
+                        machine.onFeedEvent(event, data)
+                        forwardChatEvent(event, data)
+                    }
+                }
             } catch (e: Exception) {
                 // feed HTTP 401：会话中途失效——路由 gate 复查（AUTH_EXPIRED 分流）而非盲退避；
                 // 只信当前代际（复审修复：被取代的旧订阅迟到 401 不得误伤新会话）
@@ -1704,11 +1714,20 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                 }
             }
             if (feedGeneration.get() == generation) {
-                // 正常断线（非代际作废）：断开迁移入队 executor（不等待、不丢弃——复审修复），
-                // 迁移得到的退避时长在 scheduler 上定时，到点仍回 executor 触发重连
+                // 连接结束（非代际作废）：迁移入队 executor（不等待、不丢弃——复审修复）。0.4.3 服务端轮换（约 6 秒）
+                // 返回 0 → 同代际立即带游标重连，状态与退避不变；其余为断线，退避时长在 scheduler 上定时、到点回 executor
+                val ended = end
                 executor.execute {
-                    val delay = machine.onFeedDisconnected()
-                    scheduleReconnect(delay, generation)
+                    val delay = if (ended != null) {
+                        machine.onFeedEnded(ended.rotated, ended.lastEventId, ended.cleanEof, ended.durationMs)
+                    } else {
+                        machine.onFeedDisconnected()
+                    }
+                    if (delay == 0L) {
+                        if (feedGeneration.get() == generation) connectFeed()
+                    } else {
+                        scheduleReconnect(delay, generation)
+                    }
                 }
             }
         }, "dsbot-feed").apply { isDaemon = true }.start()
@@ -1717,7 +1736,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     private fun scheduleReconnect(delayMs: Long, generation: Long) {
         if (delayMs <= 0 || feedGeneration.get() != generation) return
         scheduler.schedule(
-            { executor.execute { machine.onBackoffElapsed() } },
+            // 到点时再核对代际：期间若已有新连接（如 state 取回失败触发的重连），不再重复建连
+            { executor.execute { if (feedGeneration.get() == generation) machine.onBackoffElapsed() } },
             delayMs,
             TimeUnit.MILLISECONDS,
         )
@@ -1837,6 +1857,12 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     /** feed 首帧 hello：远端重启/换插件（boot 变化或不再带 boot）时整体重读版本与能力集合；
      *  再按 (boot, seq) 游标决定提醒补齐或重取整体状态（dsbot-notices-banner）。 */
     override fun onFeedHello(hello: DsbotHello.FeedHello) {
+        // 未续传（首连、游标失效、0.3.10 无 resumed）时断开窗口内的 message/stream 不会补发：补取当前聊天页（私聊与群聊）；
+        // 0.4.3 续传成功（resumed=true）时服务端已按序补发，重拉会清空流式气泡，跳过
+        if (hello.needsChatReload) {
+            chatController.refreshIfOpen()
+            roomChatController.refreshIfOpen()
+        }
         if (capabilities.shouldReread(hello)) graph.cleanUrl?.let(::checkVersion)
         when (val action = noticeCursor.onHello(hello.boot, hello.seq)) {
             is NoticeCursor.HelloAction.Fill -> if (capabilities.has(NOTICES_CAPABILITY)) fetchNotices(action.boot, action.since)

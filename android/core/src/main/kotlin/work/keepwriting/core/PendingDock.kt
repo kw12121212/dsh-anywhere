@@ -37,7 +37,26 @@ object PendingDock {
             data class Option(val label: String, val description: String?)
         }
         data class Approval(val id: String, val tool: String, val reason: String?, val taskTitle: String?) : Payload
-        data class Secret(val id: String, val name: String, val purpose: String?, val kind: String?) : Payload
+        /**
+         * 密钥请求；[delivery] 为 0.4.3 起的交付方式（vault 缺省 / ref 一次性引用 / file 临时文件，
+         * tech/dsbot-api 的 secret-endpoints-0310）。ref 与 file 的值原样提交（[rawValue]）：服务端自行规整，
+         * file 保留首尾空白与结尾换行（OpenSSH 私钥需要）。
+         */
+        data class Secret(val id: String, val name: String, val purpose: String?, val kind: String?, val delivery: String = "vault") : Payload {
+            val rawValue: Boolean get() = delivery == "ref" || delivery == "file"
+
+            /** 提交的值：vault 去首尾空白（既有行为），ref/file 原样。 */
+            fun submitted(typed: String): String = if (rawValue) typed else typed.trim()
+
+            /** 本地预校验（通过为 null）：trim 后 4..16384；file 另按原长不超过 16384（上游 cleanFileValue 按原长校验）。 */
+            fun problem(typed: String): String? =
+                SecretsSettings.valueProblem(typed)
+                    ?: if (delivery == "file" && typed.length > SecretsSettings.MAX_VALUE) {
+                        I18n.tr("密钥值（含首尾空白）不能超过 ${SecretsSettings.MAX_VALUE} 个字符", "At most ${SecretsSettings.MAX_VALUE} characters, including surrounding whitespace")
+                    } else {
+                        null
+                    }
+        }
         /** show_view 卡片；[raw] 是 state.views 的原始项（dsbot-rich-render 原生绘制用 ViewCard.decode）。 */
         data class View(val sessionId: String, val id: String, val title: String?, val raw: Json.Value.Object? = null) : Payload
         data class Handoff(val botId: String, val callId: String, val note: String?) : Payload
@@ -139,7 +158,8 @@ object PendingDock {
             if (o.s("status") != "pending") return@mapNotNull null
             val sid = o.s("sessionId")
             if (sid != null && sid !in sessionIds) return@mapNotNull null
-            Payload.Secret(id, o.s("name") ?: I18n.tr("密钥", "Key"), o.s("purpose")?.takeIf { it.isNotBlank() }, o.s("kind"))
+            val delivery = o.s("delivery")?.takeIf { it == "ref" || it == "file" } ?: "vault"
+            Payload.Secret(id, o.s("name") ?: I18n.tr("密钥", "Key"), o.s("purpose")?.takeIf { it.isNotBlank() }, o.s("kind"), delivery)
         }.take(ChatBars.LIST_MAX)
 
     /** live browserHolds[botId]：Bot 发起的交接（带 callId）才需要用户处理。 */

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: macos-apple-linux-a3239f
+  title: macOS 测试引用仅 Apple 平台可用的框架会让 Linux 上的完整回归编译失败
+category: testing
+status: active
+created_at: '2026-12-01T10:30:56.520Z'
+updated_at: '2026-12-01T10:30:56.520Z'
+context: 完整回归命令包含 swift test --package-path macos/Core，约定 DshCore 及其测试须能在 Linux 运行
+observation: macos-self-update 的 MacUpdateTests.swift 用 import CryptoKit 实算 sha256，在 macOS 上通过并归档；下一个变更在 Linux 上跑完整回归时编译失败（no such module CryptoKit），挡住了与之无关的 Android 变更归档
+takeaway: 'DshCore 测试只用 Foundation/XCTest；需要密码学样本时用已知常量（或 #if canImport 守卫），并在 Linux（本机）跑一遍 swift test 再归档 macOS 变更'
+applies_when: 为 macos/Core（DshCore）新增或修改测试、引入任何 Apple 专有框架（CryptoKit、AppKit、Security 等）时；或在 Linux 上完整回归的 swift 步骤编译失败时
+occurrences:
+  - origin: dsbot-compat-043 完整回归
+    date: '2026-12-01'
+    evidence: macos/Core/Tests/DshCoreTests/MacUpdateTests.swift 改为 sha256("dsh") 常量后 Linux 341 全绿

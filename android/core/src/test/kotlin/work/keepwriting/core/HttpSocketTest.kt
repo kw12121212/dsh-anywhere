@@ -180,7 +180,7 @@ class HttpSocketTest {
             frames.add(e to d)
             count.incrementAndGet()
         }
-        assertEquals(2, n)
+        assertEquals(2, n.frames)
         assertEquals("hello", frames[0].first)
         assertEquals("""{"revision":7}""", frames[0].second)
         assertEquals("stream", frames[1].first)
@@ -215,6 +215,65 @@ class HttpSocketTest {
         assertEquals(1, frames.size)
         assertEquals("message", frames[0].first)
         assertEquals("""{"text":"消息内容测试"}""", frames[0].second)
+    }
+
+    @Test
+    fun `feed 带 Last-Event-ID 续传并报告轮换结束形态`() {
+        // 0.4.3 形态：帧带 id，队列空时写 : rotate 后服务端关流（feed-rotation-resume-043）
+        val head = java.util.concurrent.atomic.AtomicReference<String>()
+        val port = serve { client ->
+            head.set(readHead(client))
+            val out = client.getOutputStream()
+            out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n".toByteArray())
+            out.write("id: b00t:41\nevent: hello\ndata: {\"revision\":7,\"resumed\":true,\"feedSeq\":41}\n\n".toByteArray())
+            out.write("id: b00t:42\nevent: live\ndata: {}\n\n: rotate\n\n".toByteArray())
+            out.flush()
+        }
+        var now = 0L
+        val frames = mutableListOf<String>()
+        val end = HttpSocket(::dialLocal, readTimeoutMs = 8_000).feed(
+            "http://dsh.test:$port/api/bot/feed",
+            emptyList(),
+            stop = { false },
+            lastEventId = "b00t:40",
+            clock = { now.also { now += 6_000 } },
+            onFrameId = { frames.add("id=$it") }, // 每帧在事件之后回调 id（App 据此推进游标）
+        ) { e, _ -> frames.add(e) }
+        assertTrue(head.get().contains("Last-Event-ID: b00t:40\r\n"))
+        assertEquals(listOf("hello", "id=b00t:41", "live", "id=b00t:42"), frames)
+        assertEquals(HttpSocket.FeedEnd(frames = 2, lastEventId = "b00t:42", rotated = true, cleanEof = true, durationMs = 6_000), end)
+    }
+
+    @Test
+    fun `feed 无游标不发 Last-Event-ID，含换行的游标被拒发`() {
+        val heads = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val port = serve { client ->
+            heads.add(readHead(client))
+            client.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nevent: hello\ndata: {}\n\n".toByteArray())
+        }
+        val http = HttpSocket(::dialLocal, readTimeoutMs = 8_000)
+        val plain = http.feed("http://dsh.test:$port/api/bot/feed", emptyList(), stop = { false }) { _, _ -> }
+        http.feed("http://dsh.test:$port/api/bot/feed", emptyList(), stop = { false }, lastEventId = "a:1\r\nX-Evil: 1") { _, _ -> }
+        assertEquals(2, heads.size)
+        assertTrue(heads.none { it.contains("Last-Event-ID") || it.contains("X-Evil") })
+        // 0.3.10 形态：无 id 行、无注释的正常关流
+        assertEquals(null, plain.lastEventId)
+        assertEquals(false, plain.rotated)
+        assertEquals(true, plain.cleanEof)
+    }
+
+    @Test
+    fun `feed 读超时结束不算正常关流`() {
+        val port = serve { client ->
+            readHead(client)
+            val out = client.getOutputStream()
+            out.write("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\nid: b:1\nevent: hello\ndata: {}\n\n".toByteArray())
+            out.flush()
+            Thread.sleep(3_000)
+        }
+        val end = HttpSocket(::dialLocal, readTimeoutMs = 500).feed("http://dsh.test:$port/api/bot/feed", emptyList(), stop = { false }) { _, _ -> }
+        assertEquals("b:1", end.lastEventId)
+        assertEquals(false, end.cleanEof)
     }
 
     @Test

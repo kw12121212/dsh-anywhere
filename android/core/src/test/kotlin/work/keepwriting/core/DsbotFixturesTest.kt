@@ -204,6 +204,7 @@ class DsbotFixturesTest {
             "group-search-page1.json",
             "rooms-board-empty.json", "room-todo-unknown-room.json", "room-todo-refused.json",
             "room-todo-clear-empty.json", "task-cancel-refused.json", "task-note-unknown-room.json",
+            "update-check-043.json", "feed-stream-043.sse", "provider-detail-043.json", "provider-models-save-removed-043.json",
         )
         for (name in names) {
             val text = fixture(name)
@@ -226,11 +227,12 @@ class DsbotFixturesTest {
             "group-search-page1.json",
             "rooms-board-empty.json", "room-todo-unknown-room.json", "room-todo-refused.json",
             "room-todo-clear-empty.json", "task-cancel-refused.json", "task-note-unknown-room.json",
+            "update-check-043.json", "provider-detail-043.json", "provider-models-save-removed-043.json",
         )) {
             assertContentRedacted(parse(name), inContent = false, name)
         }
         // feed 流的 data 行逐帧校验
-        for (sse in listOf("feed-stream.sse", "feed-stream-0310.sse")) {
+        for (sse in listOf("feed-stream.sse", "feed-stream-0310.sse", "feed-stream-043.sse")) {
             var data: String? = null
             for (line in fixture(sse).lineSequence()) {
                 if (line.startsWith("data:")) data = (data ?: "") + line.substringAfter(':').trim()

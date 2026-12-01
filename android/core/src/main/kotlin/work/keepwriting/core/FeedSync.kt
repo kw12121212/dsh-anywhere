@@ -31,13 +31,23 @@ class FeedSync(
     var liveKey: String? = null
         private set
 
+    /** 续传游标：最近一次 feed 连接收到的事件 id（0.4.3 的 boot:seq；0.3.10 为 null）。 */
+    var resumeId: String? = null
+        private set
+
     private var backoffAttempt = 0
     private var connected = false
 
-    /** 清空本地同步态（下次 hello 必然不同 → 触发全量取 state；刷新/会话重建用）。 */
+    /** 清空本地同步态（下次 hello 必然不同 → 触发全量取 state；刷新/会话重建用）。新连接周期不续传。 */
     fun reset() {
         localRevision = null
         liveKey = null
+        resumeId = null
+    }
+
+    /** 已处理完一个带 id 的帧（或连接结束时的最近 id）：推进续传游标；null 时保留上一个。 */
+    fun onFeedId(lastEventId: String?) {
+        if (lastEventId != null) resumeId = lastEventId
     }
 
     /** 订阅建立（收到 hello 前也算已连接：hello 只是第一帧）。 */
@@ -94,6 +104,18 @@ class FeedSync(
         }
 
     companion object {
+        /** 正常结束被视为轮换所需的最短存活（防服务端立即关流造成紧密重连循环）。 */
+        const val ROTATION_MIN_LIFETIME_MS = 1_000L
+
+        /**
+         * feed 连接结束是否为服务端轮换（tech/dsbot-api 的 feed-rotation-resume-043）：连接存活不少于
+         * [ROTATION_MIN_LIFETIME_MS]（两个分支都要，防异常代理或服务端立即关流造成零延迟死循环），且收到 `: rotate`
+         * 注释，或本连接收到过带 id 的帧（0.4.x 才有）并由服务端正常关流——上游忙时不写注释直接关流。
+         * 其余（读异常、超时、存活过短、0.3.10 无 id）都是断线。
+         */
+        fun isRotation(rotated: Boolean, lastEventId: String?, cleanEof: Boolean, durationMs: Long): Boolean =
+            durationMs >= ROTATION_MIN_LIFETIME_MS && (rotated || (lastEventId != null && cleanEof))
+
         /** 指数退避：1s、2s、4s … 封顶 60s（无抖动，确定性便于测试；App 可自行叠加）。 */
         fun defaultBackoffMs(attempt: Int): Long =
             minOf(1_000L shl attempt.coerceIn(0, 16), 60_000L)

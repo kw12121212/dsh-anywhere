@@ -26,7 +26,11 @@ object DsbotHello {
     )
 
     /** feed 首帧 hello：revision 之外，0.3.10 起附带 api 与 notices 游标。 */
-    data class FeedHello(val revision: String?, val api: Int?, val boot: String?, val seq: Long?)
+    /** feed 首帧 hello；[resumed] 为 0.4.3 起的续传结果（true = 服务端已补发断开期间的事件，旧版缺省 null）。 */
+    data class FeedHello(val revision: String?, val api: Int?, val boot: String?, val seq: Long?, val resumed: Boolean? = null) {
+        /** 是否需要重拉当前聊天页：只有服务端确认续传（resumed=true）时断开期间的 message/stream 已补发。 */
+        val needsChatReload: Boolean get() = resumed != true
+    }
 
     /** 解码 hello 应答；没有 capabilities 数组即不是可信的握手应答，返回 null。 */
     fun decode(value: Json.Value): Hello? {
@@ -51,6 +55,7 @@ object DsbotHello {
             api = intOf(obj.members["api"]),
             boot = (obj.members["boot"] as? Json.Value.StringValue)?.value,
             seq = longOf(obj.members["seq"]),
+            resumed = (obj.members["resumed"] as? Json.Value.BoolValue)?.value,
         )
     }
 

@@ -8,7 +8,7 @@ package work.keepwriting.core
  */
 object ModelProviders {
     /** 会请求外部端点或重算模型目录的端点：长读超时、独立线程。 */
-    val SLOW_ENDPOINTS: Set<String> = setOf("providers", "models", "provider-models", "provider-add", "provider-models-save")
+    val SLOW_ENDPOINTS: Set<String> = setOf("providers", "models", "provider-models", "provider-add", "provider-models-save", "provider-detail", "provider-save")
 
     const val MAX_MODELS = 500
     const val NAME_MAX = 80
@@ -105,14 +105,21 @@ object ModelProviders {
         "auggie", "mistral-vibe", "junie", "iflow",
     )
 
+    /** 0.4.3 本地 Agent 配置档 id（上游 engines.js PROFILE_ID_RE）。 */
+    private val PROFILE_ID = Regex("^[a-z0-9][a-z0-9_-]{0,31}$")
+
     /**
-     * 是否本地 Agent 的路由（上游 isLocalRoute/badgeOf）：local-acp-<id> 的自定义 ACP Agent，或 local-<已知 CLI>。
+     * 是否本地 Agent 的路由（上游 isLocalRoute/badgeOf/cliOf）：local-acp-<id> 的自定义 ACP Agent，或 local-<已知 CLI>，
+     * 以及 0.4.3 起的配置档路由 local-<已知 CLI>@<profileId>（splitProfileRoute：恰有一个 @、id 合法才按配置档取基础路由）。
      * 评审发现：只看 local- 前缀会把自定义服务商（如 local-ollama）的模型误当本地 Agent。
      */
     fun isLocal(ref: String?): Boolean {
         val route = ref?.substringBefore('/') ?: return false
         if (route.startsWith("local-acp-")) return true
-        return route.startsWith("local-") && route.removePrefix("local-") in AGENT_CLIS
+        if (!route.startsWith("local-")) return false
+        val at = route.indexOf('@')
+        val base = if (at > 0 && route.indexOf('@', at + 1) < 0 && PROFILE_ID.matches(route.substring(at + 1))) route.substring(0, at) else route
+        return base.removePrefix("local-") in AGENT_CLIS
     }
 
     /** 正在使用该服务商模型的 Bot（网页端 usersOf：model 或 appliedModel 命中其模型 ref）。 */
@@ -135,16 +142,111 @@ object ModelProviders {
 
     data class Row(val id: String, val ref: String, val name: String, val existing: Boolean, val returned: Boolean, val selected: Boolean, val raw: Json.Value.Object?)
 
-    data class Draft(val rows: List<Row>, val revision: String?) {
+    /**
+     * 0.4.3 provider-detail 应答中保存模型所需的部分（tech/dsbot-api 的 provider-endpoints）：[revision] 为原样 JSON 文本，
+     * [user]/[inherited]/[installed]/[served] 为模型条目原对象，[overrides] 为目录路由的逐模型覆盖。
+     */
+    data class Detail(
+        val id: String,
+        val family: String?,
+        val declared: Boolean,
+        val revision: String?,
+        val fields: List<String>,
+        val user: List<Json.Value.Object>?,
+        val overrides: Json.Value.Object?,
+        val inherited: List<Json.Value.Object>,
+        val installed: List<Json.Value.Object>,
+        val served: List<Json.Value.Object>,
+    ) {
+        val canSaveModels: Boolean get() = "models" in fields
+    }
+
+    fun decodeDetail(value: Json.Value?): Detail? {
+        val o = value as? Json.Value.Object ?: return null
+        val id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null
+        val models = o.members["models"] as? Json.Value.Object
+        return Detail(
+            id = id,
+            family = o.str("family"),
+            declared = o.bool("declared"),
+            revision = when (val r = o.members["revision"]) {
+                is Json.Value.NumberValue -> r.raw
+                is Json.Value.StringValue -> Json.encode(r)
+                else -> null
+            },
+            fields = ((o.members["fields"] as? Json.Value.Array)?.items ?: emptyList()).mapNotNull { (it as? Json.Value.StringValue)?.value },
+            user = (models?.members?.get("user") as? Json.Value.Array)?.items?.mapNotNull { it as? Json.Value.Object },
+            overrides = models?.members?.get("overrides") as? Json.Value.Object,
+            inherited = models?.objects("inherited") ?: emptyList(),
+            installed = models?.objects("installed") ?: emptyList(),
+            served = models?.objects("served") ?: emptyList(),
+        )
+    }
+
+    private fun idOf(m: Json.Value.Object) = m.str("id")?.takeIf { it.isNotEmpty() }
+
+    /**
+     * 当前保存着的模型条目（上游 client.js modelRows + materialize，初始草稿 models=user）：有 user 列表即其条目；
+     * DeepSeek 或已声明且有继承列表 → 继承条目；已声明无继承 → 空；目录路由 → installed（空则 served）各取 id 叠加 overrides。
+     */
+    fun keptEntries(d: Detail): List<Json.Value.Object> {
+        if (d.family == null) return emptyList()
+        d.user?.let { list -> return list.filter { idOf(it) != null } }
+        if (d.family == "deepseek" || (d.declared && d.inherited.isNotEmpty())) return d.inherited.filter { idOf(it) != null }
+        if (d.declared) return emptyList()
+        val base = d.installed.ifEmpty { d.served }
+        return base.mapNotNull { m ->
+            val id = idOf(m) ?: return@mapNotNull null
+            val extra = (d.overrides?.members?.get(id) as? Json.Value.Object)?.members ?: emptyMap()
+            Json.Value.Object(linkedMapOf<String, Json.Value>("id" to Json.Value.StringValue(id)).apply { putAll(extra) })
+        }
+    }
+
+    /** 端点新返回的模型转为条目（上游 client.js adopt）：id、与 id 不同的 name、正数上下文窗口与最大输出、按 family 的输入类型键。 */
+    fun adopt(candidate: Json.Value.Object, family: String?): Json.Value.Object {
+        val out = linkedMapOf<String, Json.Value>()
+        val id = idOf(candidate) ?: ""
+        out["id"] = Json.Value.StringValue(id)
+        candidate.str("name")?.takeIf { it.isNotEmpty() && it != id }?.let { out["name"] = Json.Value.StringValue(it) }
+        for (k in listOf("contextWindow", "maxTokens")) {
+            val n = candidate.members[k] as? Json.Value.NumberValue
+            if (n != null && (n.raw.toDoubleOrNull() ?: 0.0) > 0) out[k] = n
+        }
+        val input = (candidate.members["inputModalities"] ?: candidate.members["input"]) as? Json.Value.Array
+        if (input != null && input.items.isNotEmpty()) out[if (family == "deepseek") "inputModalities" else "input"] = input
+        return Json.Value.Object(out)
+    }
+
+    /** 保存的整表（provider-save 整表替换）：保留项用已存条目，新增项按 [adopt]，两者都没有时只带 id。 */
+    fun entriesToSave(d: Detail, draft: Draft): List<Json.Value.Object> {
+        val kept = keptEntries(d).associateBy { idOf(it) }
+        return draft.selected.map { r ->
+            kept[r.id] ?: r.raw?.let { adopt(it, d.family) } ?: Json.Value.Object(linkedMapOf("id" to Json.Value.StringValue(r.id)))
+        }
+    }
+
+    /** 0.3.10 远端没有 provider-detail（bot/not-found Unknown endpoint）：模型保存回退 provider-models-save。 */
+    fun detailUnsupported(code: String, message: String): Boolean =
+        code == "bot/not-found" && message.contains("Unknown endpoint", ignoreCase = true)
+
+    /** [detail]：0.4.3 远端的服务商详情（保存走 provider-save）；null 表示旧远端（保存走 provider-models-save）。 */
+    data class Draft(val rows: List<Row>, val revision: String?, val detail: Detail? = null) {
         val selected: List<Row> get() = rows.filter { it.selected }
         val added: Int get() = selected.count { !it.existing }
         val removed: Int get() = rows.count { it.existing && !it.selected }
         fun toggle(id: String) = copy(rows = rows.map { if (it.id == id) it.copy(selected = !it.selected) else it })
     }
 
-    /** 草稿（网页端 draftFrom）：端点返回的在前（去重），端点未返回的已有模型在后，默认全选。已有 = declaredModels，否则 models。 */
-    fun draftFrom(p: Provider, found: List<Discovered>, revision: String?): Draft {
-        val existing = p.declaredModels.ifEmpty { p.models }
+    /**
+     * 草稿（网页端 draftFrom）：端点返回的在前（去重），端点未返回的已有模型在后，默认全选。已有 = declaredModels，否则 models；
+     * 0.4.3 带 [detail] 时已有 = 详情中当前保存着的条目（[keptEntries]），保存与显示同源。
+     */
+    fun draftFrom(p: Provider, found: List<Discovered>, revision: String?, detail: Detail? = null): Draft {
+        val existing = if (detail != null) {
+            keptEntries(detail).mapNotNull { m -> idOf(m)?.let { ModelRef(it, "${p.id}/$it", m.str("name")?.takeIf { n -> n.isNotBlank() } ?: it) } }
+        } else {
+            p.declaredModels.ifEmpty { p.models }
+        }
         val existingIds = existing.map { it.id }.toSet()
         val seen = HashSet<String>()
         val rows = mutableListOf<Row>()
@@ -156,7 +258,7 @@ object ModelProviders {
             if (!seen.add(m.id)) continue
             rows.add(Row(m.id, m.ref, m.name, existing = true, returned = false, selected = true, raw = null))
         }
-        return Draft(rows, revision)
+        return Draft(rows, detail?.revision ?: revision, detail)
     }
 
     /**
@@ -237,6 +339,11 @@ object ModelProviders {
             val models = draft.selected.joinToString(",") { r -> r.raw?.let { Json.encode(it) } ?: ("{\"id\":" + q(r.id) + "}") }
             return "{\"provider\":" + q(provider) + ",\"models\":[" + models + "]" + (draft.revision?.let { ",\"revision\":$it" } ?: "") + "}"
         }
+        fun detail(provider: String) = "{\"provider\":" + q(provider) + "}"
+        /** 0.4.3 保存模型：provider-save 整表替换，revision 取自详情原样回传（上游以 !== 比较）。 */
+        fun saveDetailModels(provider: String, revision: String?, entries: List<Json.Value.Object>) =
+            "{\"provider\":" + q(provider) + (revision?.let { ",\"revision\":$it" } ?: "") +
+                ",\"patch\":{\"models\":[" + entries.joinToString(",") { Json.encode(it) } + "]}}"
         fun remove(provider: String) = "{\"provider\":" + q(provider) + "}"
     }
 }

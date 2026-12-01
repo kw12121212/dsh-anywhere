@@ -49,7 +49,13 @@ class DsbotSystemTest {
         assertFalse(u.bot.available)
         assertEquals("0.2.2-rc.3", u.dsh?.current)
         assertTrue(DsbotSystem.showsDsh(u.dsh))
-        assertEquals(DsbotSystem.Baseline.MATCHED, DsbotSystem.baseline(u))
+        // 上一基准 0.3.10 的真实应答：与当前基准 0.4.3 不一致
+        assertEquals(DsbotSystem.Baseline.MISMATCHED, DsbotSystem.baseline(u))
+        val current = DsbotSystem.decodeUpdate((Json.parse(javaClass.getResource("/dsbot/update-check-043.json")!!.readText()) as Json.Value.Object).members["value"])
+        assertNotNull(current)
+        assertEquals("0.4.3", current.bot.current)
+        assertEquals("https://github.com/Fei-Craft/DS-Bot", current.bot.repoUrl)
+        assertEquals(DsbotSystem.Baseline.MATCHED, DsbotSystem.baseline(current))
         assertFalse(DsbotSystem.installing(u))
     }
 

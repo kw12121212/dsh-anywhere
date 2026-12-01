@@ -1,6 +1,10 @@
 // mock-dsh-server --manage 的密钥设置与落盘加密（dsbot-secrets-settings 模拟器验收）：
 // 按 DS-Bot 0.3.10 src/host/secrets.js 与 secrets-crypto.js 源码核对的形态模拟。
 // 调用记录与控制接口绝不返回或记录任何密钥值与口令，只记端点名与参数键。
+// --v043（dsbot-compat-043）：密钥请求可带 delivery（ref/file），file 原样保存（cleanFileValue），另有 kind=external 的 1Password 条目；
+// 控制接口对 file 交付只回值的 sha256、长度与是否以换行结尾，供验收逐字节核对而不暴露值。
+import { createHash } from 'node:crypto'
+
 const refused = (message) => Object.assign(new Error(message), { code: 'bot/refused' })
 
 const SECRET_NAME = /^[A-Z][A-Z0-9_]{0,63}$/
@@ -28,7 +32,16 @@ const cleanPassphrase = (raw) => {
   return raw
 }
 
-export function createSecrets({ bump, pushLive, botExists }) {
+const cleanFileValue = (raw) => {
+  if (typeof raw !== 'string') throw refused('Type the key first')
+  if (raw.includes('\0')) throw refused('A key cannot contain null bytes')
+  if (raw.trim().length < MIN_VALUE) throw refused(`A key must have at least ${MIN_VALUE} characters`)
+  if (raw.length > MAX_VALUE) throw refused(`A key can have at most ${MAX_VALUE} characters`)
+  return raw
+}
+
+export function createSecrets({ bump, pushLive, botExists, v043 = false }) {
+  let lastFile = null
   let enabled = true
   let storeEnabled = true
   let readOnly = null
@@ -46,7 +59,12 @@ export function createSecrets({ bump, pushLive, botExists }) {
     entries = new Map([
       ['GITHUB_TOKEN', { name: 'GITHUB_TOKEN', value: 'mock-ghp-1234', purpose: 'GitHub API 访问', scope: 'all', requestedBy: null, createdAt: now - 7_200_000, updatedAt: now - 7_200_000, lastUsedAt: now - 600_000 }],
       ['STRIPE_KEY', { name: 'STRIPE_KEY', value: 'mock-sk-5678', purpose: '账单与订阅查询', scope: ['bot-1'], requestedBy: 'bot-1', createdAt: now - 86_400_000, updatedAt: now - 3_600_000 }],
+      ...(v043 ? [
+        ['OP_DB_PASSWORD', { name: 'OP_DB_PASSWORD', kind: 'external', reference: 'op://Dev/db/password', externalStatus: 'ok', purpose: '数据库只读账号', scope: 'all', requestedBy: null, createdAt: now - 5_000_000, updatedAt: now - 5_000_000 }],
+        ['OP_DEPLOY_KEY', { name: 'OP_DEPLOY_KEY', kind: 'external', reference: 'op://Dev/deploy/key', externalStatus: 'error', externalError: '1Password is locked', purpose: '发布', scope: 'all', requestedBy: null, createdAt: now - 4_000_000, updatedAt: now - 4_000_000 }],
+      ] : []),
     ])
+    lastFile = null
     requests = {}
   }
   reset()
@@ -59,6 +77,7 @@ export function createSecrets({ bump, pushLive, botExists }) {
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     ...(s.lastUsedAt !== undefined ? { lastUsedAt: s.lastUsedAt } : {}),
+    ...(s.kind === 'external' ? { kind: 'external', reference: s.reference, externalStatus: s.externalStatus, ...(s.externalError ? { externalError: s.externalError } : {}) } : {}),
   })
 
   const secretsView = () =>
@@ -139,8 +158,24 @@ export function createSecrets({ bump, pushLive, botExists }) {
     'secret-set'(p) {
       checkUnlocked()
       checkWritable()
-      const value = cleanValue(p.value)
       const now = Date.now()
+      // 0.4.3 交付方式：ref 只发一次性引用、file 原样写临时文件，均不进密钥库（secrets.js secret-set）
+      if (p.requestId !== undefined) {
+        const pending = findPendingRequest(String(p.requestId))
+        const delivery = pending?.req.delivery ?? 'vault'
+        if (pending && pending.req.status === 'pending' && delivery !== 'vault') {
+          const raw = delivery === 'file' ? cleanFileValue(p.value) : cleanValue(p.value)
+          if (delivery === 'file') {
+            lastFile = { name: pending.req.name, sha256: createHash('sha256').update(raw).digest('hex'), length: raw.length, endsWithNewline: raw.endsWith('\n'), lines: raw.split('\n').length }
+            console.log('[mock] secret file saved ' + JSON.stringify(lastFile))
+          }
+          pending.req.status = 'saved'
+          pending.req.settledAt = now
+          bump()
+          return delivery === 'file' ? { name: pending.req.name, delivery: 'file', expiresAt: now + 86_400_000, status: 'saved' } : { name: pending.req.name, delivery: 'ref', status: 'saved' }
+        }
+      }
+      const value = cleanValue(p.value)
       if (p.requestId !== undefined) {
         const found = findPendingRequest(String(p.requestId))
         if (!found) throw refused('This request is gone')
@@ -257,7 +292,7 @@ export function createSecrets({ bump, pushLive, botExists }) {
     }
   }
 
-  // /mock/secrets：?enabled=0|1；?storeEnabled=0|1；?readOnly=<文案或空>；?lock=1[&reason=...]；?request=0|1；?reset=1；?resetCalls=1
+  // /mock/secrets：?enabled=0|1；?storeEnabled=0|1；?readOnly=<文案或空>；?lock=1[&reason=...]；?request=0|1|file|ref；?reset=1；?resetCalls=1
   function set(params) {
     const en = params.get('enabled')
     if (en === '0' || en === '1') enabled = en === '1'
@@ -279,13 +314,17 @@ export function createSecrets({ bump, pushLive, botExists }) {
       requests = {
         'bot-1': [{ id: 'sreq-1', sessionId: 's-bot-1', name: 'DEPLOY_TOKEN', purpose: '发布脚本鉴权', kind: 'fill', status: 'pending', askedAt: Date.now() }],
       }
+    } else if (reqParam === 'file' || reqParam === 'ref') {
+      requests = {
+        'bot-1': [{ id: 'sreq-' + reqParam, sessionId: 's-bot-1', name: reqParam === 'file' ? 'SSH_DEPLOY_KEY' : 'ONE_TIME_TOKEN', purpose: reqParam === 'file' ? '部署机 SSH 私钥' : '一次性登录令牌', kind: 'fill', delivery: reqParam, status: 'pending', askedAt: Date.now() }],
+      }
     } else if (reqParam === '0') {
       requests = {}
     }
     if (params.get('reset') === '1') reset()
     if (params.get('resetCalls') === '1') calls.length = 0
     bump()
-    return { enabled, storeEnabled, readOnly, store: storeStatus(), secrets: secretsView(), pendingRequests: Object.values(requests).flat().filter((r) => r.status === 'pending').length, calls }
+    return { enabled, storeEnabled, readOnly, store: storeStatus(), secrets: secretsView(), pendingRequests: Object.values(requests).flat().filter((r) => r.status === 'pending').length, lastFile, calls }
   }
 
   return { view, liveFields, liveKey, handle, set }

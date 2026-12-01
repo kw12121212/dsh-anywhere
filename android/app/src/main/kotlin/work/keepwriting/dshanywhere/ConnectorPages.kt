@@ -157,12 +157,14 @@ internal fun SecureWhileShown() {
 
 /** 不回显的密钥输入框（不自动更正、密码键盘）。 */
 @Composable
-internal fun SecretField(value: String, onChange: (String) -> Unit, label: String, enabled: Boolean = true) {
+internal fun SecretField(value: String, onChange: (String) -> Unit, label: String, enabled: Boolean = true, multiline: Boolean = false) {
     OutlinedTextField(
         value = value,
         onValueChange = onChange,
         label = { Text(label) },
-        singleLine = true,
+        // multiline：0.4.3 一次性引用/临时文件交付的密钥（如多行 SSH 私钥），允许粘贴换行；仍不回显
+        singleLine = !multiline,
+        minLines = if (multiline) 3 else 1,
         enabled = enabled,
         visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

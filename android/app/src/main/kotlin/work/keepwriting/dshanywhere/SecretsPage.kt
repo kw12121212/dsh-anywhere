@@ -180,6 +180,22 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier.weight(1f),
                     )
+                    // 0.4.3 外部密码管理器引用：1Password 标签，读取出错另显示出错标签（网页端 SecretRow）
+                    if (entry.external) {
+                        Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small, modifier = Modifier.padding(end = 4.dp)) {
+                            Text("1Password", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                        }
+                    }
+                    if (entry.externalError) {
+                        Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.padding(end = 4.dp)) {
+                            Text(
+                                tr("出错", "Error"),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) {
                         Text(
                             SecretsSettings.scopeSummary(entry.scope, bots),
@@ -569,27 +585,36 @@ private fun SecretDetailEditor(
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             ) { Text(tr("保存用途", "Save")) }
 
-            Text(
-                tr("替换密钥值", "Replace the value"),
-                style = MaterialTheme.typography.labelMedium,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
-            )
-            SecretField(
-                value = newValue,
-                onChange = { newValue = it },
-                label = tr("输入新值（不回显，至少 4 个字符）", "New value (hidden, at least 4 characters)"),
-                enabled = !busy,
-            )
-            if (newValue.isNotEmpty() && valueProblem != null) SecretNote(valueProblem, error = true)
+            if (entry.canReplaceValue) {
+                Text(
+                    tr("替换密钥值", "Replace the value"),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+                )
+                SecretField(
+                    value = newValue,
+                    onChange = { newValue = it },
+                    label = tr("输入新值（不回显，至少 4 个字符）", "New value (hidden, at least 4 characters)"),
+                    enabled = !busy,
+                )
+                if (newValue.isNotEmpty() && valueProblem != null) SecretNote(valueProblem, error = true)
+            } else {
+                // 外部引用（kind=external）：值由 1Password 按需解锁，在此替换会把引用改成存储值，不提供（dsbot-compat-043）
+                SecretNote(tr("这个密钥引用 1Password，值不能在这里替换；请在电脑上的 DS Bot 设置中修改引用。", "This key points to 1Password, so its value can't be replaced here. Change the reference in DS Bot settings on the computer."))
+            }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedButton(
-                    enabled = valueProblem == null && !busy,
-                    onClick = { onReplaceValue(newValue) { newValue = "" } },
-                ) { Text(tr("替换值", "Replace")) }
+                if (entry.canReplaceValue) {
+                    OutlinedButton(
+                        enabled = valueProblem == null && !busy,
+                        onClick = { onReplaceValue(newValue) { newValue = "" } },
+                    ) { Text(tr("替换值", "Replace")) }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 TextButton(enabled = !busy, onClick = onDelete) {
                     Text(tr("删除", "Delete"), color = MaterialTheme.colorScheme.error)
                 }
