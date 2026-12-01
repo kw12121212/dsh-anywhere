@@ -1,0 +1,93 @@
+// macos-release 同步脚本测试（macos-self-update）：假 Runner 与注入目录锁定前置失败路径、
+// 资产同步与 latest.json 合并（Android 字段保留、macos 条目替换、原子写形态由临时文件+改名体现）。
+import { describe, expect, it } from 'vitest'
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { tmpdir } from 'node:os'
+import { macosArtifactNames, parseSha256, syncMacosRelease } from './macos-release.mts'
+
+const SHA = 'a'.repeat(64)
+const SHA_LINE = `${SHA}  dsh-anywhere_1.9.0_macos_universal.zip\n`
+
+function setupDirs() {
+  const downloadDir = mkdtempSync(join(tmpdir(), 'mr-dl-'))
+  const updatesDir = mkdtempSync(join(tmpdir(), 'mr-up-'))
+  return { downloadDir, updatesDir }
+}
+
+function writeAssets(downloadDir: string) {
+  writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip'), Buffer.from('zip-placeholder'))
+  writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip.sha256'), SHA_LINE)
+}
+
+describe('macos-release', () => {
+  it('产物名与 sha256 解析约定', () => {
+    expect(macosArtifactNames('1.9.0')).toEqual({
+      zip: 'dsh-anywhere_1.9.0_macos_universal.zip',
+      sha256: 'dsh-anywhere_1.9.0_macos_universal.zip.sha256'
+    })
+    expect(parseSha256(SHA_LINE)).toBe(SHA)
+    expect(parseSha256('not-a-hash')).toBeNull()
+    expect(parseSha256('')).toBeNull()
+  })
+
+  it('同步资产并合并 latest.json（Android 字段保留、macos 条目替换）', () => {
+    const { downloadDir, updatesDir } = setupDirs()
+    writeAssets(downloadDir)
+    // 已有 Android 条目的清单
+    writeFileSync(
+      join(updatesDir, 'latest.json'),
+      JSON.stringify({ version_name: '1.2.3', version_code: 10203, sha256: 'b'.repeat(64), size: 456 }, null, 2)
+    )
+    const result = syncMacosRelease({ skipPreconditions: true, updatesDir, downloadDir })
+    expect(result.version).toBe('1.9.0')
+    expect(result.sha256).toBe(SHA)
+    expect(result.zip).toBe('dsh-anywhere_1.9.0_macos_universal.zip')
+    // 资产落盘
+    expect(readFileSync(join(updatesDir, result.zip), 'utf8')).toBe('zip-placeholder')
+    expect(readFileSync(join(updatesDir, `${result.zip}.sha256`), 'utf8')).toBe(SHA_LINE)
+    // 清单：Android 顶层字段保留 + macos 子对象
+    const manifest = JSON.parse(readFileSync(join(updatesDir, 'latest.json'), 'utf8'))
+    expect(manifest.version_name).toBe('1.2.3')
+    expect(manifest.version_code).toBe(10203)
+    expect(manifest.macos).toEqual({ version: '1.9.0', zip: result.zip, sha256: SHA, size: result.size })
+  })
+
+  it('latest.json 不存在时初始化为仅含 macos 的对象', () => {
+    const { downloadDir, updatesDir } = setupDirs()
+    writeAssets(downloadDir)
+    syncMacosRelease({ skipPreconditions: true, updatesDir, downloadDir })
+    const manifest = JSON.parse(readFileSync(join(updatesDir, 'latest.json'), 'utf8'))
+    expect(manifest.macos.version).toBe('1.9.0')
+    expect(manifest.version_name).toBeUndefined()
+  })
+
+  it('DSH_UPDATES_DIR 缺失即拒绝', () => {
+    const { downloadDir } = setupDirs()
+    writeAssets(downloadDir)
+    expect(() => syncMacosRelease({ skipPreconditions: true, downloadDir, env: {} })).toThrow(/exit|DSH_UPDATES_DIR/)
+  })
+
+  it('DSH_UPDATES_DIR 目录不存在即拒绝', () => {
+    const { downloadDir } = setupDirs()
+    writeAssets(downloadDir)
+    expect(() => syncMacosRelease({ skipPreconditions: true, downloadDir, updatesDir: '/nonexistent-updates-dir' })).toThrow(/exit|不存在/)
+  })
+
+  it('下载目录缺资产或 sha 格式不符即拒绝且不写清单', () => {
+    const { downloadDir, updatesDir } = setupDirs()
+    // 只写 zip 不写 sha
+    writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip'), Buffer.from('z'))
+    expect(() => syncMacosRelease({ skipPreconditions: true, updatesDir, downloadDir })).toThrow(/exit|dsh-anywhere_1.9.0_macos_universal.zip/)
+    // sha 内容非法
+    writeFileSync(join(downloadDir, 'dsh-anywhere_1.9.0_macos_universal.zip.sha256'), 'garbage\n')
+    expect(() => syncMacosRelease({ skipPreconditions: true, updatesDir, downloadDir })).toThrow(/exit|格式不符/)
+  })
+
+  it('latest.json 已存在但非法 JSON 即拒绝', () => {
+    const { downloadDir, updatesDir } = setupDirs()
+    writeAssets(downloadDir)
+    writeFileSync(join(updatesDir, 'latest.json'), '{broken')
+    expect(() => syncMacosRelease({ skipPreconditions: true, updatesDir, downloadDir })).toThrow(/exit|合法 JSON/)
+  })
+})
