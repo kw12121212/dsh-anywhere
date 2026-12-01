@@ -17,18 +17,18 @@ sections:
   Testing:
     workflow-and-regression:
       text: actionlint 本地校验两工作流 + npm run test（workflows.test.mts 断言更新）+ 完整回归
-      status: pending
+      status: complete
       command: npx actionlint .github/workflows/package.yml .github/workflows/release.yml && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
   Verification:
     ready-verify-checks:
       text: ready 与 verify 检查
-      status: pending
+      status: complete
     ci-artifact-acceptance:
       text: 沿用持续授权：推送→CI 产物验证（dmg/zip/sha256 三资产存在与命名；不打 tag 不发 Release），通过后归档
-      status: pending
+      status: complete
     archive-merge-check:
       text: 归档前核对 delta（tech 为主）与实现一致
-      status: pending
+      status: complete
 testing_gates:
   validation_task: workflow-and-regression
   unit_test_task: workflow-and-regression

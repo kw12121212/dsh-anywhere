@@ -94,3 +94,10 @@ rules:
     enforcement:
       method: test
       detail: scripts/android-release.test.mts 以注入 Runner 断言五类前置失败（工作区脏、tag/HEAD 不符、Release 缺失、keystore 缺失、DSH_UPDATES_DIR 未设置或目录不存在）、资产冲突与命令序列；成功路径断言自托管三件套内容（latest.json 字段与 version_code 派生、.sha256 内容、无 .tmp 残片）与「同步先于 gh release upload」顺序（upload 命中时记录落盘状态），并覆盖 gh 上传失败时自托管已先落盘的收敛路径；完整发布由真实 v* tag 环境验收（tag 提交、Release 已建、DSH_UPDATES_DIR 指向 pca 目录）
+  macos-native-artifacts:
+    strength: MUST
+    statement: Package 与 Release 工作流的 macOS 产物为原生应用：universal dmg（hdiutil UDZO，含 Applications 符号链接）、zip 与对应 .sha256，命名 dsh-anywhere_<版本>_macos_universal.{dmg,zip,.sha256}；Electron 打包仅 Windows/Linux；对 .github/workflows 的变更须过 actionlint 且 workflows.test.mts 断言同步
+    rationale: 原生客户端覆盖管理功能后继续发布 Electron mac 包造成双版本混淆
+    enforcement:
+      method: ci
+      detail: release.yml 资产断言三件套；README 记录 Gatekeeper 与迁移步骤
