@@ -21,6 +21,8 @@ struct SystemAboutView: View {
     @State private var confirmingDshInstall = false
     @State private var confirmingClear = false
     @State private var pollTask: Task<Void, Never>?
+    /// 应答代次：update-check 慢端点（8s+）乱序返回时丢弃过期应答（对齐 Android gen）。
+    @State private var gen = 0
 
     enum Load: Equatable {
         case loading
@@ -38,6 +40,9 @@ struct SystemAboutView: View {
 
     var body: some View {
         Form {
+            if let error {
+                Section { Text(error).foregroundStyle(.red) }
+            }
             switch load {
             case .loading:
                 Section { HStack { ProgressView().controlSize(.small); Text(I18n.tr("读取中…", "Loading…")) } }
@@ -277,25 +282,50 @@ struct SystemAboutView: View {
         guard !busy("sys:check") else { return }
         inFlight.insert("sys:check")
         error = nil
+        gen += 1
+        let mine = gen
         Task {
             defer { inFlight.remove("sys:check") }
             let result = await model.chatAction(endpoint: "update-check", payloadJson: DsbotSystem.Requests.check(fresh: fresh))
+            guard mine == gen else { return } // 过期应答丢弃
             switch result {
             case .ok(let value):
                 if let u = DsbotSystem.decodeUpdate(value) {
-                    load = .ok(u)
-                    if DsbotSystem.installing(u) { startPolling() }
+                    applyUpdate(u)
                 } else {
                     load = .failed(BotManage.errorText(code: nil, message: nil))
                 }
             case .botError(let code, let message) where code == "bot/not-found":
                 load = .unsupported
             case .botError(let code, let message):
-                load = .failed(BotManage.errorText(code: code, message: message))
+                // 已有内容时保留视图只显错误行（对齐 Android check 失败不换页）
+                if case .ok = load {
+                    error = BotManage.errorText(code: code, message: message)
+                } else {
+                    load = .failed(BotManage.errorText(code: code, message: message))
+                }
             case .failure:
-                load = .failed(BotManage.errorText(code: nil, message: nil))
+                if case .ok = load {
+                    error = BotManage.errorText(code: nil, message: nil)
+                } else {
+                    load = .failed(BotManage.errorText(code: nil, message: nil))
+                }
             }
         }
+    }
+
+    /// 应用更新视图：按目标合并（保留另一侧子视图与基准，避免安装应答缺 dsh 时闪「无法判断」）。
+    private func applyUpdate(_ u: DsbotSystem.Update) {
+        if case .ok(let current) = load {
+            let merged = DsbotSystem.Update(
+                bot: u.bot.current != nil ? u.bot : current.bot,
+                dsh: u.dsh ?? current.dsh
+            )
+            load = .ok(merged)
+        } else {
+            load = .ok(u)
+        }
+        if DsbotSystem.installing(update) { startPolling() }
     }
 
     /// 安装中约 2 秒单飞轮询 update-check（仅页面可见时；onDisappear 取消）。
@@ -314,10 +344,10 @@ struct SystemAboutView: View {
         guard !busy("sys:poll") else { return }
         inFlight.insert("sys:poll")
         defer { inFlight.remove("sys:poll") }
-        let result = await model.chatAction(endpoint: "update-check", payloadJson: DsbotSystem.Requests.check(fresh: true))
-        if case .ok(let value) = result, let u = DsbotSystem.decodeUpdate(value) {
-            load = .ok(u)
-        }
+        // 轮询用非 fresh：让服务端走 10 分钟缓存，避免每 2 秒强制外呼（上游 wakeUpdate 语义）
+        let result = await model.chatAction(endpoint: "update-check", payloadJson: DsbotSystem.Requests.check(fresh: false))
+        guard case .ok(let value) = result, let u = DsbotSystem.decodeUpdate(value) else { return }
+        applyUpdate(u)
     }
 
     private func fetchStars() async {
@@ -374,10 +404,13 @@ struct SystemAboutView: View {
             let result = await model.chatAction(endpoint: endpoint, payloadJson: payloadJson)
             switch result {
             case .ok(let value):
-                if endpoint == "update-install" || endpoint == "dsh-update-install",
-                   let u = DsbotSystem.decodeUpdate(value) {
-                    load = .ok(u)
-                    if DsbotSystem.installing(u) { startPolling() }
+                if endpoint == "update-install" || endpoint == "dsh-update-install" {
+                    gen += 1 // 安装应答立即生效：让在途检查应答过期
+                    if let u = DsbotSystem.decodeUpdate(value) {
+                        applyUpdate(u)
+                    } else {
+                        check(fresh: false) // 应答不可解码：回读一次
+                    }
                 }
                 done?()
             case .botError(let code, let message):

@@ -39,6 +39,11 @@ public enum DsbotSystem {
     public struct Update: Equatable, Sendable {
         public let bot: BotUpdate
         public let dsh: DshUpdate?
+
+        public init(bot: BotUpdate, dsh: DshUpdate?) {
+            self.bot = bot
+            self.dsh = dsh
+        }
     }
 
     /// 更新行右侧的按钮。
@@ -274,7 +279,8 @@ public enum DsbotSystem {
     /// Star 数紧凑显示（上游 Intl compact）：中文按万、英文按 K/M，保留一位小数。
     public static func starText(_ count: Int) -> String {
         func one(_ x: Double) -> String {
-            let s = String(format: "%.1f", x)
+            // 固定点号小数（系统区域如 de 会输出 1,5）
+            let s = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), x)
             return s.hasSuffix(".0") ? String(s.dropLast(2)) : s
         }
         if I18n.lang == .en {
