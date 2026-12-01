@@ -7,13 +7,13 @@ sections:
   Implementation:
     ci-macos-artifacts:
       text: package.yml macOS native job：产出 universal dmg（hdiutil UDZO+Applications symlink）、zip 与 .sha256，命名 dsh-anywhere_<版本>_macos_universal.*；macos-package.mts 扩展或 CI 内联；release.yml 复用并断言三资产
-      status: pending
+      status: complete
     electron-cleanup:
       text: Electron job 删 mac 矩阵；electron-builder.yml 删 mac 段；dist:mac 指向原生构建提示或移除；src/main 仅 macOS 生效分支清理；覆盖率门槛保持
-      status: pending
+      status: complete
     docs-and-standards:
       text: README macOS 段：原生 Gatekeeper 说明与 Electron→原生迁移三步；tech/packaging 与 build-identity 经 CLI 登记原生 mac 构建与 dmg 产物；桌面主规格平台标注
-      status: pending
+      status: complete
   Testing:
     workflow-and-regression:
       text: actionlint 本地校验两工作流 + npm run test（workflows.test.mts 断言更新）+ 完整回归

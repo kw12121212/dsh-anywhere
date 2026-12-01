@@ -180,45 +180,19 @@ test.describe('主窗口', () => {
         items: (item.submenu?.items ?? []).filter((sub) => sub.type !== 'separator').map((sub) => `${sub.role ?? ''}:${sub.label}`)
       }))
     )
-    if (process.platform === 'darwin') {
-      // macOS 为独立菜单设计（app-menu.ts darwin 分支，设计决策 macos-custom-app-menu
-      // 与 settings-menu-placement）：自建应用菜单承载关于/设置/退出，无“文件/帮助”。
-      expect(menu.map((m) => m.label)).toEqual(['DSH Anywhere', '编辑', '视图', '窗口'])
-      // Electron 返回的 role 为小写（pasteandmatchstyle/hideothers），设置项带省略号。
-      expect(menu[0]?.items).toEqual([
-        ':关于 DSH Anywhere',
-        ':设置…',
-        'services:服务',
-        'hide:隐藏 DSH Anywhere',
-        'hideothers:隐藏其他',
-        'unhide:显示全部',
-        'quit:退出 DSH Anywhere'
-      ])
-      expect(menu[1]?.items).toEqual([
-        'undo:撤销',
-        'redo:重做',
-        'cut:剪切',
-        'copy:复制',
-        'paste:粘贴',
-        'pasteandmatchstyle:粘贴并匹配样式',
-        'delete:删除',
-        'selectall:全选',
-        ':语音'
-      ])
-    } else {
-      expect(menu.map((m) => m.label)).toEqual(['文件', '编辑', '视图', '帮助'])
-      // “帮助”中提供“关于 DSH Anywhere”（app-identity 主规格，无系统角色）。
-      expect(menu[3]?.items).toEqual([':关于 DSH Anywhere'])
-      expect(menu[1]?.items).toEqual([
-        'undo:撤销',
-        'redo:重做',
-        'cut:剪切',
-        'copy:复制',
-        'paste:粘贴',
-        'delete:删除',
-        'selectall:全选'
-      ])
-    }
+    // macOS 不再由 Electron 打包（macos-release-switch）：darwin 菜单分支已删除，各平台菜单一致。
+    expect(menu.map((m) => m.label)).toEqual(['文件', '编辑', '视图', '帮助'])
+    // “帮助”中提供“关于 DSH Anywhere”（app-identity 主规格，无系统角色）。
+    expect(menu[3]?.items).toEqual([':关于 DSH Anywhere'])
+    expect(menu[1]?.items).toEqual([
+      'undo:撤销',
+      'redo:重做',
+      'cut:剪切',
+      'copy:复制',
+      'paste:粘贴',
+      'delete:删除',
+      'selectall:全选'
+    ])
   })
 
   test('编辑菜单的“复制”“粘贴”执行系统编辑动作', async () => {
