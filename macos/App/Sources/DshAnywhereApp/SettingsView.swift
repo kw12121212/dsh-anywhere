@@ -195,6 +195,8 @@ struct SettingsView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
+                SelfUpdateSection()
+
                 Section("关于") {
                     LabeledContent("应用名称", value: AppIdentity.displayName)
                     LabeledContent("版本", value: appVersion)
@@ -358,3 +360,5 @@ struct SettingsView: View {
         }
     }
 }
+
+
