@@ -16,22 +16,22 @@ sections:
       status: complete
     app-secrets-tab:
       text: Settings 第五分页「密钥与连接器」（分段 密钥/连接器）：密钥列表+SecureField 新增更新（不回显、保存清空）+删除二次确认；连接器卡片（状态/断开/重试/取消/OAuth 系统浏览器/设备码剪贴板 60s 清理/key-token 表单/登录码/客户端配置/导入扫描）；邮箱分区（账号/规则/待发确认）
-      status: pending
+      status: complete
     app-request-card-link:
       text: 聊天连接器请求卡「连接」动作直达密钥与连接器分页对应连接器；入口门控
-      status: pending
+      status: complete
   Testing:
     swift-core-tests:
       text: swift test --package-path macos/Core：Secrets/Connectors/Mail/Bridge 测试与 Kotlin 同语义（解码容错/脱敏/请求体字面值/状态机）全绿；既有 314 不回退
-      status: pending
+      status: complete
       command: swift test --package-path macos/Core
     macos-app-local-build:
       text: 推送前本机 swift build --package-path macos/App
-      status: pending
+      status: complete
       command: swift build --package-path macos/App
     full-regression:
       text: 完整项目回归
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core
   Verification:
     ready-verify-checks:
