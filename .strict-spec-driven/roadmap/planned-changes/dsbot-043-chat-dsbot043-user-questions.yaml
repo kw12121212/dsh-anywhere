@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot043-user-questions
+  milestone: dsbot-043-chat
+status: planned
+summary: DSH 提问与计划审阅：会话里的结构化提问与计划审阅可在手机作答或关闭
+details: 数据：live.userQuestions[] {id, sessionId, callId?, kind:"question"|"plan-review", mode, timed?, deadlineAt?, questions:[{id, question, header?, detail?, options?[{label, description?}], multiSelect?, intent?}], at}（session-controls.js:508）。端点：session-question-answer {sessionId, requestId, answers:[{id, selected[], custom?}]}（:919，规范化 :244）、session-question-dismiss。前提：只对 Classic 与前台 Bot 会话生效（:289），经 /api/bot 是否触发待实测（里程碑 intake user-questions-reach）。core：解码、作答构造、截止倒计时；App：停靠区新卡片（多题、单/多选、自定义答案、计划审阅的批准/修改意见），超时后只读。验收：runSpike 实测可达性；不可达时缩为只读显示并在提案中说明。
+depends_on: []

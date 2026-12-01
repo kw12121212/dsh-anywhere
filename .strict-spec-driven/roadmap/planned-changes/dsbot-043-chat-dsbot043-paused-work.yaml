@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot043-paused-work
+  milestone: dsbot-043-chat
+status: planned
+summary: 暂停工作的继续与取消：交接或任务因限制暂停时可在手机继续或取消，群聊因接力上限停住时可续跑
+details: 数据：live.work.paused[] {id, ref, from, fromName, to, toName, reason, kind, goal, question?, bounces?}（channel.js:405，handoffs.js:1124-1150）；room.idlePaused {at, limit, count}。端点（均非 READS，TEAM 端点）：resume-work {id} → true（失效 bot/stale，channel.js:849）、cancel-work {id, reason?}（:853）、resume-room-pause {roomId}（:857）。core：paused 解码、展示文案、请求体；App：私聊/群聊顶部暂停条（原因、发起与接手成员、目标）与继续/取消按钮（取消可填原因并二次确认），收件箱 fix 组跳转同一操作；写操作在途禁用、不自动重试，stale 时提示已变化并刷新。门控：字段存在。验收：mock 构造暂停项与群上限，操作后网页端一致；runSpike 实测错误形态（未知 id）。
+depends_on:
+  - dsbot043-inbox

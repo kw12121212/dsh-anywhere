@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot043-inbox
+  milestone: dsbot-043-chat
+status: planned
+summary: 统一「需要你处理」收件箱与 0.4.3 扩展提醒：读 live.inbox 显示分组列表与角标，16 种 notice 都可弹横幅并跳到对应处理处
+details: 数据：live.inbox = {count, counts:{decide,fix,suggest}, items[]}（ds-bot 0.4.3 src/host/inbox.js:205-209，channel.js:436），item {id, kind, group, ref, at, botId?, roomId?, sessionId?, taskId?, text?} 按 kind 另带 tool/need/connectorId/to/surface/reason/limit/count/status/provider/proposal；kind 归组见 inbox.js:13-19。notice：NOTICE_KINDS 新增 secret connector handoff learning mail computer goal blocked paused alert（mobile.js:62-68），onInboxAdded 发 notice（mobile.js:283-290），群级项无 botId 只有 name。core：Inbox 解码、分组排序、notice 种类映射与跳转目标（无 botId 时按 roomId 跳群聊）；Notices.KINDS 与 shown() 放开新种类并保留旧种类开关语义。App：团队页「需要你处理」入口与计数角标、收件箱页按 decide/fix/suggest 分组，点按跳到既有停靠区卡片、密钥/连接器/邮件页或聊天；paused/room-paused/blocked/model 项在 dsbot043-paused-work 落地前只读显示。门控：live.inbox 字段存在；0.3.10 远端不显示入口、notice 维持 6 种。验收：mock --v043 生成各 kind 项，与网页端收件箱一致；runSpike 实测 live.inbox 形态。
+depends_on: []

@@ -75,3 +75,15 @@ milestones:
     title: Windows 原生：发布切换与自更新
     path: roadmap/milestones/windows-native-release.yaml
     status: proposed
+  dsbot-043-chat:
+    title: 原生 DS-Bot：0.4.3 聊天与待处理新功能
+    path: roadmap/milestones/dsbot-043-chat.yaml
+    status: proposed
+  dsbot-043-manage:
+    title: 原生 DS-Bot：0.4.3 设置、集成与外观新功能
+    path: roadmap/milestones/dsbot-043-manage.yaml
+    status: proposed
+  macos-dsbot-043:
+    title: macOS 原生：DS-Bot 0.4.3 兼容
+    path: roadmap/milestones/macos-dsbot-043.yaml
+    status: proposed

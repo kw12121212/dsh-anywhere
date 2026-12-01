@@ -1,0 +1,38 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  macos-dsbot-043:
+    title: macOS 原生：DS-Bot 0.4.3 兼容
+order: 1900
+goal: 把 Android dsbot-compat-043 已落地的 DS-Bot 0.4.3 兼容移植到 macOS 原生客户端（DshCore + SwiftUI App）：已测基准升到 0.4.3，feed 轮换按 Last-Event-ID 续传而不闪断线、不重拉聊天，服务商模型保存迁移到 provider-detail/provider-save，本地 Agent 配置档路由识别，密钥按 delivery 与外部引用正确呈现，MCP 访问在 0.4.3 上自动隐藏
+scope:
+  in:
+    - 'DshCore：DsbotVersions.baselineDsBot 改 0.4.3（dsh 0.2.2-rc.3）；SSE 解析 id 行（帧派发时更新游标）与 : rotate；feed 传输带 Last-Event-ID 并返回结束形态；轮换判定（存活≥1s 且 rotate 注释或有 id 的正常关流）；FeedHello.resumed；ModelProviders 的 provider-detail 解码、保留条目物化、adopt、provider-save 请求体与 Unknown endpoint 回退；isLocal 识别 local-<cli>@<profileId>；密钥请求 delivery 与外部条目判定'
+    - App：MacosSessionController 的 feed 循环按轮换立即重连（状态与退避不变）、按代际丢弃旧连接帧、逐帧推进游标、仅在未续传时重拉聊天；模型与服务商页保存迁移；停靠区密钥卡 ref/file 多行原样提交；密钥页外部条目只读值
+    - 复用仓库根 testdata/dsbot 下 dsbot-compat-043 新增的 0.4.3 脱敏夹具（update-check-043、feed-stream-043、provider-detail-043、provider-models-save-removed-043）做 XCTest
+  out:
+    - DS-Bot 0.4.x 新功能（收件箱、附件、外部 API 等）：待 Android dsbot-043-chat 与 dsbot-043-manage 完成后另立 macOS 里程碑移植
+    - Electron 客户端
+done_criteria:
+  - macOS App 连接 0.4.3 远端不显示版本提示条；feed 约每 6 秒轮换时状态保持在线、长流式回复连续不清空、远端重启后聊天页重载
+  - 模型与服务商页在 0.4.3 上保存成功且保留已存模型设置，0.3.10 回退旧端点；配置档 Bot 不再在批量切换中失败；file 交付密钥原样提交；1Password 条目无替换值
+  - swift test --package-path macos/Core 覆盖新增纯逻辑（含 Linux 运行），完整回归命令通过；Package 工作流 macOS 原生产物构建成功
+intake_questions:
+  - id: macos-acceptance-host
+    question: 本里程碑的 macOS 真机验收在哪台机器、何时进行？
+    context: 此前 macos-native-manage 多个变更因机器级 GUI 会话退化改以单测与 CI 证据归档
+    impact: 决定各变更的 Verification 任务形式
+    recommendation: 有可用 macOS GUI 时连 mock --manage --v043 做真机验收；不可用时以 DshCore 单测、完整回归与 Package 工作流产物为证据归档并登记补验
+planned_changes: {}
+dependencies:
+  - dsbot-compat-043 已归档（规则 feed-rotation-resume-043、provider-endpoints、secret-endpoints-0310 等已在 tech/dsbot-api）
+  - macOS 真机验收需要可用的 macOS 机器与 GUI 会话（macos-prefs-appearance 先例：GUI 会话退化时以单测、完整回归与 CI 证据归档，待恢复后补验）
+risks:
+  - macOS 客户端已随 1.10.0 发布：连接 0.4.3 时 MCP 访问页失效、服务商保存报 Unknown endpoint、feed 每 6 秒按断线处理——属线上缺陷，应优先于 Windows 原生里程碑
+  - Swift 并发模型与 Android executor 不同，代际守卫与游标推进须在同一 actor/串行队列上完成，避免旧连接迟到帧
+status: proposed
+notes:
+  - Android 对应实现：android/core SseParser/HttpSocket.feed/FeedSync/DsbotConnection/ModelProviders/PendingDock/SecretsSettings 与 app NativeShell.connectFeed（提交 df81d21）；评审要点见 dsbot-compat-043 归档与经验教训「SSE 续传游标只能在帧派发并处理后推进」
+details: 按 tech/macos-client 约定：纯逻辑放 DshCore（仅 Foundation，Linux 可测），App 只做装配与 UI；DshCore 测试不得引用 CryptoKit 等 Apple 专有框架；协议形态以 tech/dsbot-api 已登记的 0.4.3 规则为准，不重复取证

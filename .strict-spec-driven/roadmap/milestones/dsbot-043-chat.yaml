@@ -1,0 +1,59 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  dsbot-043-chat:
+    title: 原生 DS-Bot：0.4.3 聊天与待处理新功能
+order: 1700
+goal: 让 Android 原生聊天覆盖 DS-Bot 0.4.3 经 /api/bot 可达的聊天层新功能：统一收件箱与扩展提醒、暂停工作的继续与取消、上下文溢出与丢失会话的恢复、发送图片与文件、忙碌时的排队插话与转后台、模型代审批状态、DSH 提问与计划审阅、增量同步字段；布局适合手机，0.3.10 远端按字段或端点存在降级
+scope:
+  in:
+    - 统一收件箱：live.inbox（count、counts.decide/fix/suggest、items[]，H/inbox.js:205-209）做「需要你处理」页与角标，点按跳到既有卡片或页面；notice 种类扩到 0.4.3 的 16 种（secret connector handoff learning mail computer goal blocked paused alert）并支持无 botId 的群级提醒
+    - 暂停工作：live.work.paused[] 与 room.idlePaused，resume-work {id}、cancel-work {id, reason?}、resume-room-pause {roomId}
+    - 聊天恢复：new-part {botId, sessionId?}（仅上下文溢出时可用）与 recover-session {botId}，按 CONTEXT_WINDOW_EXCEEDED 修复卡与打开聊天失败触发
+    - 发送图片与文件：stage-image、stage-file（单个 ≤16MB）后 send {sessionId, text, images[], files[], requestId}；state.imageLimits 本地预校验；显示用户消息 fileRefs 与群消息 files 并经 file-download 下载
+    - 排队插话与转后台：send mode=steer（宿主不可用时自动排队）、live.sessionQueues 显示、bot-steer-queue {sessionId, ids?}、bot-move-to-background（按 live.work.canBackground 显隐）
+    - 模型代审批：审批项 review.status=reviewing 显示「正在复核」且不计入待处理、manual 显示退回原因；state.approvalReviews 审计列表；团队偏好 approvalModel 设置
+    - DSH 提问与计划审阅：live.userQuestions[]（question/plan-review，含截止时间）作答 session-question-answer、关闭 session-question-dismiss
+    - '增量同步：live.botTails 更新列表预览、live.work.activeRooms、room-chat {after: tip} 增量拉取（有疑点退回整页）'
+  out:
+    - 推送注册、语音听写、外部 API、Agent 预设、本地 Agent 配置档、聊天背景与主题等设置类功能（dsbot-043-manage 承接）
+    - Classic/桌面专属：session-* 日志、job-*、workspace-*、terminal-*、engine-*、plugins-*、chatgpt-*、telemetry-*、release-notes-claim、schedule-enable
+    - macOS 原生端同步（macos-dsbot-043 承接）
+done_criteria:
+  - 远端 0.4.3：收件箱计数与网页端一致，16 种提醒都能弹横幅并跳到对应处理处；暂停的交接可在手机继续或取消，群接力上限可续跑，结果与网页端一致
+  - 上下文溢出的私聊可在手机开新段继续；丢失会话可恢复；可发送相册图片与文件（超限本地拦下），对方与网页端看到同一附件
+  - Bot 忙碌时发送的消息可选择插话或排队，排队可一键插话，可把进行中的回合转到后台；代审批复核中的审批不出现作答按钮，退回时显示原因
+  - DSH 提问与计划审阅可在手机作答或关闭；列表预览在 revision 不变时也随 botTails 更新；群聊增量拉取与整页结果一致
+  - 远端 0.3.10 时上述入口隐藏或降级而既有功能不变；core JUnit 覆盖新增纯逻辑；完整回归命令通过
+intake_questions:
+  - id: user-questions-reach
+    question: DSH 提问与计划审阅（live.userQuestions）在仅有手机端时是否会出现在 Bot 会话中？
+    context: session-controls.js:289 注释为 Classic 与 own-window fallback，桌面窗口不在时 Bot 会话是否触发未知
+    impact: 决定 dsbot043-user-questions 是否可交付或只做降级
+    recommendation: 在该变更提案时用 runSpike 与真实服务实测；不触发则缩为只读显示或移出范围
+  - id: attachments-limits
+    question: 手机端发送图片的压缩与大小策略？
+    context: state.imageLimits 给出 maxImageBytes/maxBatchBytes 与类型（jpeg/png/webp/gif），既有 photo-compress 规格有压缩约定
+    impact: 决定上传前是否压缩、超限如何提示
+    recommendation: 沿用既有 photo-compress 规格压缩到 imageLimits 以内，超限本地拦下并说明
+  - id: queue-edit-scope
+    question: 手机端是否支持删除与编辑排队中的消息？
+    context: 上游删除/编辑排队项走 session-queue-update（session-* 前缀，S/remote-endpoints.js 归为仅电脑端），一键插话 bot-steer-queue 与转后台属 TEAM 端点
+    impact: 决定 dsbot043-queue-steer 是否包含删除/编辑排队项
+    recommendation: 首版只做插话/排队选择、全部插话与转后台；删除/编辑排队项待实测 session-queue-update 经 /api/bot 可用后再加
+planned_changes: {}
+dependencies:
+  - dsbot-compat-043 已归档（0.4.3 基准、feed 续传、mock --v043 验收模式）
+  - 验收需要本机 dsh 的 ds-bot 插件为 0.4.3；附件与 DSH 提问需宿主具备 fileUploads 与对应会话
+risks:
+  - session-question-answer 属上游归为仅电脑端的 session-* 前缀，经 /api/bot 是否在 Bot 会话触发需实测（见 intake user-questions-reach）
+  - 附件经 base64 走 /api/bot，单批上限 64MB，手机内存与上传超时需按 imageLimits 控制并分批
+  - 插话与转后台会改变进行中回合，写操作不得自动重试，operationId/requestId 去重须与上游一致
+status: proposed
+notes:
+  - 来源：2026-12-01 对照 DS-Bot 0.4.3 与 0.3.10 源码盘点（channel.js 端点与 READS、mobile.js CAPABILITIES/NOTICE_KINDS、inbox.js、handoffs.js、parts.js、session-controls.js、approvals.js、S/remote-endpoints.js）
+  - Android 经 /api/bot 调用时 handle() 只传 requestOrigin，不按 remote 剔除 userQuestions/sessionQueues 等字段（H/channel.js:672、1891）；上游给配对手机定的端点范围见 S/remote-endpoints.js，可作参考
+  - 发送图片在 0.3.10 已有（send-images 能力），属既有欠账，一并在本里程碑补齐
+details: 沿用 dsbot-native-* 里程碑约定：入口按字段存在或 hello 能力门控（0.4.3 hello 只新增 room-avatars 与 push-register），新端点应答形态在各变更以 runSpike 对本机真实 0.4.3 实测并登记 dsbot-api 技术标准与 FINDINGS；写操作经 dsbot-api-client 单次发出、不自动重试，成功后以 feed 或返回视图刷新；纯逻辑放 android/core 以 JUnit 覆盖；设备验收用 mock --manage --v043 扩展对应形态

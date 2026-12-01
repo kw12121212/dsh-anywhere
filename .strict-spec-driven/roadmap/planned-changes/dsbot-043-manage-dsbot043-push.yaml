@@ -1,0 +1,17 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot043-push
+  milestone: dsbot-043-manage
+status: planned
+summary: 推送注册：按里程碑 intake push-channel 的决定，引入上游配对通道与 UnifiedPush 后台推送，或移出本里程碑
+details: 上游现状：push-register 只在配对手机的中继链路上处理（ds-bot 0.4.3 src/host/phone.js:388-404），经 /api/bot 不可达；只支持 kind=unifiedpush 与 https 端点，推送内容用设备身份密钥加密封装（phone.js:198-240），配对走 Noise IK（phone/mobile/remote 模块）。落地需要：配对二维码或 dsbot://pair 深链、设备身份密钥（Android Keystore）、Noise IK 中继客户端、UnifiedPush 分发器集成与通知渲染；与现有 dsh URL + 内嵌 Tailscale 接入并存。若决定移出，在里程碑 notes 记录原因并删除本计划变更。
+depends_on: []
+team:
+  blocked:
+    status: true
+    reason: 等待里程碑 intake 决定：push-channel
+  labels:
+    - blocked-on-decision

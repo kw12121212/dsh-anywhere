@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot043-appearance
+  milestone: dsbot-043-manage
+status: planned
+summary: 团队主题与聊天背景：fei 与自定义主题在手机配色中呈现并可选择，可查看与设置私聊/群聊背景
+details: 主题：0.4.3 新增内置主题 fei（client.js:32994）与用户主题 prefs.themes（键 my-*，最多 32 个，颜色键见 THEME_KEYS，appearance.js:100-121）；Android TeamPrefs.THEMES 目前对未知主题回退 DeepSeek 配色并显示原始 id。聊天背景：set-chat-background {botId|roomId, background|null}，background 为 color/gradient/image（64 位 hex 图片 id）可带 blur/dim/surface（appearance.js:127-135，S/appearance.js:82-111）；background-picture {id} → {id, mime, image:dataURL}（READS）。背景图上传 background-add 与仅电脑外观字段不做。core：fei 调色板、my-* 主题派生、背景解码与渲染参数；App：团队偏好页主题列表含 fei 与自定义主题，聊天页按背景渲染（颜色/渐变/图片+模糊/变暗），聊天详情可选择或清除背景。验收：团队设 fei/自定义主题与背景后手机呈现与网页端一致。
+depends_on: []

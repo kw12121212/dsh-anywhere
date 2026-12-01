@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: macos-feed-resume-043
+  milestone: macos-dsbot-043
+status: planned
+summary: macOS feed 轮换续传与 0.4.3 基准：轮换不闪断线、逐帧推进 Last-Event-ID 游标、仅未续传时重拉聊天，DshCore 基准升到 0.4.3
+details: 'DshCore：DsbotVersions.baselineDsBot = 0.4.3；SSE 解析器记录帧派发时的 id 与 : rotate（同 Android SseParser 修复后语义：半帧不推进、含 NUL 的 id 忽略、空 id 清空）；feed 传输请求头带 Last-Event-ID（控制字符拒发）并返回结束形态 {frames, lastEventId, rotated, cleanEof, durationMs}；FeedSync/连接状态机新增 isRotation（存活≥1s 且 rotate 或有 id 正常关流）、onFeedEnded、逐帧 onFeedFrameId、新连接周期清游标、退避只在新连接首帧后重置；FeedHello 解码 resumed 与 needsChatReload。App：MacosSessionController 的 feed 循环按代际守卫投递帧与推进游标，轮换立即重连不改状态，onFeedHello 仅在未续传时重拉当前聊天。XCTest：复用 testdata/dsbot/update-check-043.json 与 feed-stream-043.sse，覆盖与 Android DsbotClientTest/DsbotConnectionTest/HttpSocketTest 对应的用例。验收：mock --manage --v043（scripts/mock-dsh-server.mjs 已有）下长流式回复跨轮换连续、/mock/feed-reboot 后重载。'
+depends_on: []

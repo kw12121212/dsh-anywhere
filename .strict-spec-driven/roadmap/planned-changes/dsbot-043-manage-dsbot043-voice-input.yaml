@@ -1,0 +1,17 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot043-voice-input
+  milestone: dsbot-043-manage
+status: planned
+summary: 语音听写：按里程碑 intake voice-input-approach 的决定，在输入栏提供按住说话转文字
+details: 宿主转写方案：speech-transcribe {audioBase64, providerId?, language?}，按 live.speech 门控（channel.js:441,1507-1531）；deepseek-asr 要求 WAV 16-bit PCM、≤8MiB、≤120 秒（deepseek-services.js:284-320）；speech-catalog/prepare/cancel/configure 为配套端点。Android 录音为 16kHz 单声道 PCM 封装 WAV，音频只在内存中处理、不写磁盘与日志，超时或超限本地截断提示。本机识别方案：Android SpeechRecognizer（依赖设备语音服务）。提案时先实测经 /api/bot 调用 speech-transcribe 的可用性与错误形态，再按决定实现；需要 RECORD_AUDIO 权限与运行时申请。
+depends_on: []
+team:
+  blocked:
+    status: true
+    reason: 等待里程碑 intake 决定：voice-input-approach
+  labels:
+    - blocked-on-decision

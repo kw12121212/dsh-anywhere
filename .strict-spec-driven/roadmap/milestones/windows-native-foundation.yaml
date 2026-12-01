@@ -48,6 +48,7 @@ risks:
   - WinUI 3 只能在 Windows 上构建：界面改动依赖 GAMEPC interop 或 CI 产物验证；可测逻辑须尽量下沉 Dsh.Core 在 Linux 覆盖
   - dsh 共享 /api 通道按 Host 白名单与 Origin 校验：HttpClient 不能带 Origin，cookie 绑定 host:port 且为 SameSite=Strict、HttpOnly，需自管 cookie（不用 CookieContainer 默认策略），存储用 DPAPI 加密的用户私有文件
   - Electron 版 NSIS 安装与原生版安装可能共用卸载注册表项或开始菜单快捷方式名称：须在 windows-setup-settings 与 windows-release-switch 中明确安装位置、快捷方式与旧版卸载策略
+  - 参照实现版本漂移：macOS 原生端在 macos-dsbot-043 完成前仍是 DS-Bot 0.3.10 行为（feed 按断线处理、provider-models-save），Windows 移植协议与 feed 循环须以 android/core 的 0.4.3 实现与 tech/dsbot-api 已登记规则为准，不得照搬 macOS 旧行为
 status: proposed
 notes:
   - 2026-11-22 用户确认：Windows 桌面端采用与 macOS 相同的设计——原生代码（C# + WinUI 3 / Windows App SDK）、不内置 Tailscale（tailnet 依赖系统 Tailscale 客户端）、宽屏分栏、CI 构建未签名安装包并加自更新，排在 macOS 四个里程碑之后；Linux 继续使用 Electron，不在本次规划

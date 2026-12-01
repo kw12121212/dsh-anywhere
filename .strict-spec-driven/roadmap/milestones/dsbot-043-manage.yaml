@@ -1,0 +1,52 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  dsbot-043-manage:
+    title: 原生 DS-Bot：0.4.3 设置、集成与外观新功能
+order: 1800
+goal: 让 Android 原生设置覆盖 DS-Bot 0.4.3 新增的设置与集成：外部 API 网关（取代已删除的 MCP 访问）、Bot 的 Agent 预设与群头像、本地 Agent 配置档、1Password 外部密钥引用、团队主题与聊天背景，并就语音听写与推送注册两项需要接入方案的功能做出决定后落地或明确移出
+scope:
+  in:
+    - 外部 API：live.api 状态页（开关、端口、OpenAI 兼容、局域网暴露状态、baseUrl/mcpUrl/openaiUrl）、令牌列表与吊销、审计日志 api-audit；令牌新建与高风险 scope 按 intake 决定
+    - Agent 预设与群头像：presets 列表，create-bot/update-bot 的 agentPreset；update-room {avatar} 与 room-avatars 能力下的群头像读取
+    - 本地 Agent 配置档：local-agent-profile-add/update/remove，本地 Agent 页列出各 CLI 的配置档
+    - 外部密钥：secret-set {name, reference} 编辑 1Password 引用、secret-refresh-external 刷新状态
+    - 外观：团队主题 fei 与用户主题 my-*（prefs.themes）在手机配色中呈现与选择；set-chat-background 与 background-picture 显示与设置聊天背景（颜色/渐变/已有图片）
+    - 语音听写与推送注册：先按 intake 决定接入方案，可行则各自落地，不可行则在里程碑内明确移出
+  out:
+    - ChatGPT 登录、遥测设置、release-notes-claim、schedule-enable、背景图上传 background-add 与仅电脑外观字段（css/mode/fonts/material）
+    - 聊天层新功能（dsbot-043-chat 承接）与 macOS 原生端（macos-dsbot-043 承接）
+done_criteria:
+  - 远端 0.4.3 上团队页显示「外部 API」入口，开关与端口修改、令牌吊销与审计日志与网页端一致，令牌明文不入日志与诊断；远端 0.3.10 仍显示既有 MCP 访问页
+  - 可为 Bot 选择 Agent 预设、为群设置头像；本地 Agent 页可增删改配置档；1Password 引用可编辑与刷新；团队选 fei 或自定义主题时手机配色一致，可设置聊天背景
+  - 语音听写与推送注册各自已按决定落地并验收，或已从里程碑移出并记录原因；core JUnit 覆盖新增纯逻辑；完整回归命令通过
+intake_questions:
+  - id: api-token-on-phone
+    question: 手机端外部 API 页是只读（状态、吊销、审计）还是也允许新建令牌与开关局域网暴露？
+    context: api-token-create 返回一次性明文令牌，可带 team:manage、memory:write 等高风险 scope；api-set confirmLan 会把服务暴露到局域网
+    impact: 决定 dsbot043-api-access 的写操作范围与安全约束
+    recommendation: 手机端允许开关与改端口、吊销令牌、查看审计，新建令牌只允许低风险 scope 且一次性显示加敏感剪贴板；局域网暴露与高风险 scope 只在电脑上操作
+  - id: voice-input-approach
+    question: 语音听写用宿主转写（speech-transcribe）还是 Android 本机语音识别？
+    context: speech-transcribe {audioBase64} 要求 WAV 16-bit PCM、≤8MiB、≤120 秒（deepseek-services.js:284-320），上游网页端未调用且归为仅电脑端；本机识别依赖设备语音服务
+    impact: 决定 dsbot043-voice-input 的实现与隐私边界
+    recommendation: 优先宿主转写（与网页端/电脑一致、走用户已配置的 DeepSeek key），按 live.speech 门控；不可用时不显示麦克风
+  - id: push-channel
+    question: 是否为手机推送引入上游配对通道与 UnifiedPush？
+    context: push-register 只在 Noise IK 配对的中继链路上可用，经 dsh URL 接入的本 App 当前不可达；引入需实现配对、加密封装与 UnifiedPush 分发器
+    impact: 决定 dsbot043-push 是落地、改走其他方案还是移出
+    recommendation: 移出本里程碑，另立里程碑评估配对通道；在此之前保留应用内提醒横幅
+planned_changes: {}
+dependencies:
+  - dsbot-compat-043 已归档
+  - 推送注册依赖上游配对通道（Noise IK）与 UnifiedPush 分发器，需人决定是否引入
+risks:
+  - 外部 API 令牌与局域网暴露属高敏感操作：令牌只在新建应答中出现一次，必须不入日志、诊断与持久存储；局域网暴露与高风险 scope 在手机上操作需二次确认或不提供
+  - api-* 与 speech-* 被上游 S/remote-endpoints.js 归为仅电脑端，经 /api/bot 虽可调用但需实测并在提案中说明取舍
+status: proposed
+notes:
+  - 来源：2026-12-01 对照 DS-Bot 0.4.3 与 0.3.10 源码盘点（api/index.js、api/auth.js、roster.js、local-agents/index.js、secrets.js、appearance.js、phone.js、deepseek-services.js、S/remote-endpoints.js）
+  - push-register 只在配对手机的中继链路上处理（H/phone.js:388-404），经 /api/bot 不可达；载荷用设备身份密钥封装（phone.js:198-240），只支持 kind=unifiedpush 的 https 端点
+details: 沿用 dsbot-native-integrations 约定：设置页为分组列表、子页全屏；敏感值走 SecureWhileShown 与敏感剪贴板；写操作单次发出、不自动重试，成功后采用返回视图或 feed 刷新；纯逻辑放 core 以 JUnit 覆盖；新端点形态以 runSpike 对本机 0.4.3 实测（只读或写入前被拒）并登记 dsbot-api 与 FINDINGS
