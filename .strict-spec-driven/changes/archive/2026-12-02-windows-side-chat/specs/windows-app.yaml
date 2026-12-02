@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-side-chat-and-btw:
+      strength: MUST
+      statement: 私聊命令栏提供「旁路 /side」入口且输入框支持 /side 指令打开右侧详情面板中的 Side chat：支持新建旁路会话（side-new）、附最近消息快照提问（side-ask 含 recent:true，明确标注未运行任何工具且不打断主聊天工作、不接受附件）、跨聊天切换与最小化保留进行中状态、取消进行中回答（side-cancel）与关闭移除会话（side-close）；聊天流中的 btw 卡支持查看与删除（btw-delete）并同步服务端。
+      scenarios:
+        side-chat-ask-cancel-close-and-btw-delete:
+          - GIVEN: 用户打开一个正在工作的 Bot 私聊
+          - WHEN: 经 /side 或按钮发起旁路提问、切换聊天后返回、取消或关闭旁路会话，并删除一条 btw 卡
+          - THEN: 主聊天不被打断、旁路状态跨切换保留、取消/关闭与 btw-delete 均调用对应端点并同步
+  MODIFIED: {}
+  REMOVED: {}

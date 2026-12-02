@@ -1,0 +1,39 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-core-protocol
+sections:
+  Implementation:
+    windows-core-json-and-url:
+      text: 实现 Dsh.Core 协议基座：DshJson.cs（严格 RFC 8259 保序解析/编码，MAX_DEPTH=512、拒绝前导零/尾随字符、数字原文保留）、JsonString.cs、HarnessUrl.cs（校验/token 剥离/脱敏/hasToken/tailnet 主机判定，序列化镜像 WHATWG URL.href 形态）、HarnessConfigStore.cs（config.json 原子读写与 readConfig 向量语义）与对应测试（读取 testdata/harness-url-vectors.json 全部 normalize/readConfig 向量）
+      status: complete
+    windows-core-session-and-api:
+      text: 实现会话与 API 层：SessionAuth.cs（401+text/plain+固定标记判定、历史 token 检查）、SessionCookies.cs（dsh-auth-* 筛选、Set-Cookie 合并头拆分、序列化/反序列化）、SetupCheck.cs（先验证再保存编排与 tailnet 提示）、Transport.cs（IHttpTransport/ISseStream/IMuxTextSession 抽象与请求/响应描述）、DsbotApi.cs（请求信封构造、exact-path-construction、响应信封解码、401/403 映射与 bot/* 错误码到 Reason 映射）与对应测试
+      status: complete
+    windows-core-feed-043:
+      text: '实现 DS-Bot 0.4.3 feed 与连接层：SseParser.cs（增量喂入、data 多行、keepalive 注释、id 帧派发时推进 lastEventId、: rotate 识别）、FeedSync.cs（revision/live 补齐、Last-Event-ID 续传游标、IsRotation 存活≥1s 判定、指数退避）、DsbotConnection.cs（Connecting/Online/Reconnecting/Offline/AuthExpired/ForbiddenHost 状态机、onFeedEnded 轮换立即重连不闪退避）、DsbotHello.cs（hello 能力位、FeedHello.Resumed/NeedsChatReload、Capabilities DECLARED/LEGACY/INCOMPATIBLE）、DsbotVersions.cs（基准 DS-Bot 0.4.3 / dsh 0.2.2-rc.3、update-check 解码、UNKNOWN 降级、语义化比较含预发布段）与对应测试（读取 testdata/dsbot 的 hello.json、hello-api-unsupported.json、update-check-043.json、feed-stream.sse、feed-stream-0310.sse、feed-stream-043.sse、error-401-body.txt、error-envelope.json、error-unknown-endpoint.json）'
+      status: complete
+    windows-core-models-cards-chat:
+      text: 实现模型与渲染层：DsbotModels.cs（State/StateDelta/Bot/Room/ChatPage/ChatItem 可降级解码、modelsKey、statePayload、mergeDelta）、Cards.cs（Approval/Question/View/SecretRequest/Learning/BrowserHandoff/SandboxHtml/ReadOnly、深度 16/条目 64/字符 64000 上限降级、作答 payload 构造）、ChatRender.cs（render/renderItem/extras/gallery、StreamBuffer 流式拼接、appendBotMessage）、MarkdownParse.cs（块级/行内解析与 tsv）、RoomChat.cs（群聊解码、名册、0.3.10 轮次事件渲染、群端点请求构造）、SideChat.cs（旁路会话与问答解码、快照构造）、I18n.cs（中英文案与 clip）、WorkPhrase.cs、TeamSections.cs、TeamPreview.cs、TeamHome.cs、BotStatsText.cs 与对应测试（读取 testdata/dsbot 的 state-full.json、chat-page.json、room-chat-rounds.json、view-blueprint-choice.json、notices.json、notices-reset.json 等夹具）
+      status: complete
+    windows-core-mux-ws:
+      text: 实现 mux 与 WebSocket 层：WsFrameCodec.cs（RFC 6455 帧编解码、随机掩码、64MB 上限、握手请求构造与 Sec-WebSocket-Accept 校验、纯 C# SHA-1）、WsMessageAssembler.cs（分片重组、ping/pong/close）、DshMux.cs（open/item/end/error 帧编解码、call 请求-应答）、AttachmentMessages.cs（client-request/server-response 信封、uploadFileBinary 解码、prompt/attachment 请求构造）与对应测试
+      status: complete
+  Testing:
+    unit-test-suite:
+      text: 运行 dotnet test windows/Core（全量 xUnit，跨平台共享向量与夹具）
+      status: complete
+      command: dotnet test windows/Core
+  Verification:
+    full-regression:
+      text: 在本地逐字运行完整回归命令（含新增 Dsh.Core 测试）
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-core-protocol && strict-spec-cli verify windows-core-protocol
+      status: complete
+      command: strict-spec-cli ready windows-core-protocol && strict-spec-cli verify windows-core-protocol
+testing_gates:
+  validation_task: unit-test-suite
+  unit_test_task: unit-test-suite

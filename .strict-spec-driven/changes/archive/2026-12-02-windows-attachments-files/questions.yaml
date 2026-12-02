@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-attachments-files
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: 私聊目前只能发送纯文本且附件条目仅显示静态占位，用户无法发送图片/文件、在应用内查看聊天图片、分块下载服务器交付文件或阅读被截断的长消息全文。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 5 条前半。
+    answer: 用户可通过文件对话框、拖放或 Ctrl+V 粘贴选取图片/文件随消息发送（失败支持单件重试），聊天图片可在应用内查看切换，文件与服务器交付文件可分块下载并用默认应用打开或另存为，长消息支持阅读全文，且所有附件内容不进日志与诊断。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: roadmap-recommend 顺序选择。
+    answer: windows-bot-chat 已归档，roadmap-recommend 选出 windows-attachments-files 作为当前下一变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 不做交互卡片停靠区、群聊高级特性或 Side chat；附件字节不进日志或诊断；不改动既有纯文本私聊与连接状态机。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-attachments-files 界定。
+    answer: 按 planned change windows-attachments-files 交付 Dsh.Core 附件与分块下载纯逻辑（共享夹具覆盖）及 BotChatView 的上传、查看、另存为与全文阅读 UI。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

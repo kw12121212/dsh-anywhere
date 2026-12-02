@@ -1,0 +1,37 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-self-update
+sections:
+  Implementation:
+    core-windows-update:
+      text: 在 windows/Core 新增 WindowsUpdate.cs（latest.json windows 条目解析、文件名防篡改校验、版本比较、sha256 判定、https 更新源校验、静默安装重启 PowerShell 命令构造）与扩展 NativePrefs.UpdateSourceUrl，补齐 WindowsUpdateTests.cs
+      status: complete
+    app-self-update-ui:
+      text: 在 windows/App 新增 WindowsSelfUpdater.cs（独立无 Cookie HttpClient、流式下载进度、边下边算 sha256、不符即删、校验通过启动静默升级引导并退出，失败回退手动运行）与在 MainWindow 设置页集成「更新」卡片
+      status: complete
+    release-sync-script:
+      text: 新增 scripts/windows-release.mts（复用 macos-release 强制前置校验、gh release download、实算 sha256 复核、保留 Android/macOS 字段原子合并 latest.json 的 windows 子对象）及 scripts/windows-release.test.mts，同步更新 README 与 AGENTS.md
+      status: complete
+  Testing:
+    unit-tests:
+      text: 运行 Dsh.Core xUnit 与 Vitest windows-release 脚本单测
+      status: complete
+      command: dotnet test windows/Core && npx vitest run scripts/windows-release.test.mts scripts/macos-release.test.mts scripts/windows-installer.test.mts scripts/workflows.test.mts
+  Verification:
+    app-build-and-smoke:
+      text: 构建 windows/App 并执行启动冒烟验证，同时实测自更新脚本与安装包链路
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-self-update && strict-spec-cli verify windows-self-update
+      status: complete
+      command: strict-spec-cli ready windows-self-update && strict-spec-cli verify windows-self-update
+testing_gates:
+  validation_task: unit-tests
+  unit_test_task: unit-tests

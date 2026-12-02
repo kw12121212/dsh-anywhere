@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-attachments-upload-and-send:
+      strength: MUST
+      statement: 聊天输入区支持通过文件对话框、资源管理器拖放与 Ctrl+V 粘贴选取图片和文件：每件附件在待发栏独立展示上传进度与状态，失败时提供单件重试与移除，全部回执就绪后随消息提交；图片按长边上限缩放，附件内容不写日志与诊断。
+      scenarios:
+        pick-drop-paste-and-single-retry:
+          - GIVEN: 用户打开聊天页面并选取、拖入或粘贴图片/文件
+          - WHEN: 上传成功或某件上传失败后用户点击单件重试
+          - THEN: 成功项获得 receiptId 随消息提交，失败项可单独重试或移除且附件内容不写入日志
+    windows-files-download-and-reader:
+      strength: MUST
+      statement: 聊天中的图片条目支持在应用内查看器展示并左右切换；文件与服务器交付文件按 512 KiB 分块下载（校验 version 一致性，版本变化中止并提示），下载后支持用系统默认应用打开与通过另存为对话框保存；带 whole.file 的长消息提供「阅读全文」在可选择文本对话框展示完整内容。
+      scenarios:
+        view-image-chunked-download-and-full-text:
+          - GIVEN: 聊天包含图片、服务器交付文件与截断长消息
+          - WHEN: 用户分别点击查看图片、下载/另存为文件或点击阅读全文
+          - THEN: 图片在应用内展示切换，文件按 512 KiB 分块校验落盘后可打开或另存为，长消息显示完整可选正文
+  MODIFIED: {}
+  REMOVED: {}

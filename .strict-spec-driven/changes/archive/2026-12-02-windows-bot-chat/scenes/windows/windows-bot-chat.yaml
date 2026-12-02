@@ -1,0 +1,39 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-bot-chat
+scene:
+  title: Windows 原生私聊：发送、流式、分页、发送箱与控制
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，与 Bot 进行私聊、翻页、控制工作与重试失败消息
+    - name: host
+      role: 远端 DS-Bot 0.4.3 服务
+  preconditions:
+    - 客户端在线连接并在团队侧栏选中一个 Bot
+operations:
+  ADDED:
+    exception_flows:
+      send-failed-outbox:
+        trigger: 发送消息时网络断开或服务端报错
+        steps:
+          manual-retry-no-dup:
+            action: 消息留在发送箱标记未发送且绝不自动重发；网络恢复后用户点重试只发送一次，服务端确认后对账移除发送箱条目
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: windows-bot-chat-outbox-retry
+    main_flow:
+      send-and-stream:
+        action: 用户输入消息（按团队 Enter 偏好发送）后流式渲染回复（原生 Markdown、代码块复制、外链用默认浏览器、工具步骤可折叠），上滚时不跳动并显示回到最新
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-bot-chat-render-and-stream
+      paginate-and-control:
+        action: 用户向上加载更早历史、切换或新建对话分段、停止/恢复 Bot 工作、查看运行统计与 Bot 间消息，并在切换聊天后命中内存缓存与滚动记忆
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-bot-chat-controls-and-cache
+  MODIFIED: {}
+  REMOVED: {}

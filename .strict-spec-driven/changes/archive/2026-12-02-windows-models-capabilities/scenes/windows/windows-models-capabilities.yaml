@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-models-capabilities
+scene:
+  title: Windows 原生模型服务商（0.4.3）与能力库管理
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，配置模型服务商、API key、可用模型与团队能力
+  preconditions:
+    - 客户端在线连接
+operations:
+  ADDED:
+    exception_flows:
+      legacy-provider-fallback:
+        trigger: 连接 0.3.10 宿主时 provider-detail 返回 Unknown endpoint
+        steps:
+          fallback-models-save:
+            action: 自动回退调用 provider-models-save 完成保存，不中断用户流程
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: windows-models-providers-043
+    main_flow:
+      manage-providers-043:
+        action: 用户在设置页新增/删除（二次确认）服务商、经 PasswordBox 配置或清除 API key，拉取并按 DS-Bot 0.4.3 provider-detail + provider-save 流程保存模型；聊天模型失败修复卡可直达本页
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-models-providers-043
+      manage-capabilities:
+        action: 用户查看能力列表与合成状态，编辑保存 MCP/技能/能力包、批准 Bot 提议的本地 MCP、二次确认删除并按 Bot 开关挂载
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-capabilities-management
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,17 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-diagnostics
+approach:
+  - 1. 纯 BCL 下沉 Dsh.Core：DiagnosticsReport.cs 移植与 Kotlin/Swift 对齐的封闭字段集（platform=dsh_desktop，上限 message 4KiB、stack 64KiB、breadcrumbs ≤200 行且单行 ≤1KiB、每批 ≤20 份且 ≤1MiB）、DiagText UTF-8 字节安全截断与全套脱敏正则（URL 经 HarnessUrl.Redact、JSON 敏感字段、secret-set、Authorization 头、KV 敏感键、dsb_ MCP 令牌、token=）；DiagnosticsQueue.cs 在独立子目录 diagnostics-queue/ 每份报告原子写为 <19位毫秒时间戳>-<id>.json（超限 50 份删最旧，损坏文件读取时丢弃）；DiagnosticsRuntime.cs 提供线程安全同步崩溃落盘（ReportCrashSync）、同会话同原因去重错误上报（RecordLoadErrorAsync）与并发合并冲刷（FlushAsync：2xx/4xx 删除批次，网络/5xx 保留队列）。2. windows/App 装配：App.xaml.cs 持有共享 DiagnosticsRuntime 与 DiagnosticsEndpointStore，在启动时注册 AppDomain.CurrentDomain.UnhandledException、TaskScheduler.UnobservedTaskException 与 Application.UnhandledException（已配置端点时同步落盘，不阻断系统默认崩溃终止）；MainWindow 进入 Error 画面时调用 RecordLoadErrorAsync 并启动时触发 FlushAsync；SettingsPanel 新增「诊断上报」卡片，默认未配置状态，实时校验仅合法 https 可保存，清除时删除 diagnostics.json 并清空待发队列。
+decisions:
+  reuse-dsh-desktop-platform-and-scene:
+    decision: 沿用 pca 既定 dsh_desktop 平台枚举与既有 diagnostics/report-client-errors 场景，在 diagnostics-reporting 主规格的五条桌面需求中补充原生 Windows 口径与场景
+    rationale: 与 macos-diagnostics 一致，pca 零改动即可接收 Windows 原生报告，且既有 scene 已完整覆盖桌面诊断主流程与异常流，无需重复造场景。
+  crash-sync-persist-no-network:
+    decision: 崩溃处理器（AppDomain/TaskScheduler/WinUI UnhandledException）只在已配置端点时同步原子落盘脱敏报告，不发起网络请求，不吞掉致命异常
+    rationale: 遵循 diagnostics-reporting/crash-persist-next-launch：崩溃期间网络不可靠且不可阻断系统默认终止，下次启动由 FlushAsync 补报。
+alternatives: []
+risks:
+  - TaskScheduler.UnobservedTaskException 在后台 GC 终结器线程触发：ReportCrashSync 必须完全同步且无锁死风险，直接经 DiagnosticsQueue 原子写盘。

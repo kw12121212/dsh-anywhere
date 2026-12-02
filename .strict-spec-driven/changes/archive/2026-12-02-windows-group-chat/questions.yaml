@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-group-chat
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: 群聊目前缺少群公告、@ 成员补全、引用其他聊天、停止单个成员、群目标与进度查看，且聊天页尚未显示后台任务条、电脑操作请求与模型失败修复卡。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 3 条。
+    answer: 群聊展示成员归属与颜色、群公告，输入 @ 弹出成员补全支持多选，可引用其他聊天、停止群或单个成员工作、查看群目标/阶段与群进度；后台任务可逐个停止，电脑操作请求可拒绝/本次/总是或停止，模型失败显示修复卡指引。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: roadmap-recommend 顺序选择。
+    answer: windows-cards-dock 已归档，windows-group-chat 阻塞后续管理里程碑的 windows-bot-group-manage。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 不做 Side chat、不做群设置编辑；不改动既有私聊、附件、停靠区与连接行为。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-group-chat 界定。
+    answer: 按 planned change windows-group-chat 在 Dsh.Core 与 BotChatView 完整落地群聊协作与 0.3.10+ 聊天状态条。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

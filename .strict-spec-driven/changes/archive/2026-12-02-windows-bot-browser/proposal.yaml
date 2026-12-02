@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-bot-browser
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地 Bot 浏览器查看与控制：Dsh.Core 实现 BotBrowser.cs（宿主能力与持有状态派生、Web 宿主双守卫降级 Controls、browser-frame 解码与 10 MiB 字节上限、Frame.ToString 脱敏、bot/browser-off 与 bot/not-found 降级提示、可见/在线单飞与代际防过期的 PollController 调度状态机，以及 browser-frame/takeover/give-back/stop 请求体）与 Dsh.Core.Tests/BotBrowserTests.cs；windows/App 实现 BotBrowserDialog.cs（仅弹窗可见时约 2 秒轮询、内存解码可缩放展示不写磁盘与日志、Web 宿主接管与交还置灰提示、停止可用）并在 MainWindow 详情面板挂载入口；新增场景 windows/windows-bot-browser 与 windows-app 主规格需求。
+  why:
+    - 完成里程碑完成标准第 4 条前半，使用户可在 Windows 原生端查看 Bot 浏览器实时快照并按宿主能力安全控制接管、交还与停止。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：BotBrowser.cs 与 Dsh.Core.Tests/BotBrowserTests.cs
+    - windows/App/：BotBrowserDialog.cs 与 MainWindow 详情面板「浏览器」入口
+    - 新增场景 windows/windows-bot-browser 与 specs/windows-app.yaml 需求
+  out:
+    - 在 Windows 端充当浏览器宿主或直接远程操控画面；其余管理设置页（im-schedules-usage/memory/models-capabilities/prefs-appearance/secrets-connectors/system-about）
+unchanged_behavior:
+  - 快照仅存内存，绝不写磁盘或日志；既有管理、聊天、连接与 8 段完整回归口径不变
+roadmap:
+  milestone: windows-native-manage
+  planned_change: windows-bot-browser

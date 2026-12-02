@@ -1,0 +1,29 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-bot-group-manage
+  title: Windows 原生 Bot 与群管理及乐观写入
+area: windows
+status: draft
+actors:
+  - name: user
+    role: Windows 桌面客户端用户，新建与管理团队中的 Bot 与群
+preconditions:
+  - 客户端在线连接并加载团队 state
+main_flow:
+  manage-bots-and-rooms:
+    action: 用户新建、编辑、复制、删除（二次确认）Bot 与群、调整 Main Bot/成员/回复模式/公告，或在聊天命令栏快速切换模型与思考强度，字段级写立即乐观上屏并与服务端同步
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-bot-and-group-management
+exception_flows:
+  write-rejected:
+    trigger: 管理写被服务端拒绝（如重名、权限不足或只读宿主）
+    steps:
+      rollback-and-show-reason:
+        action: 丢弃本地乐观补丁恢复服务端真实状态并显示服务端返回的原因，不自动重试
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-bot-and-group-management

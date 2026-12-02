@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-bot-group-manage
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: Windows 原生端目前只能聊天而无法新建、编辑、复制、删除 Bot 与群，也无法在聊天中快速切换模型与思考强度。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 1 条前两项。
+    answer: 用户可新建/编辑/复制/删除（二次确认）Bot 与群、设置 Main Bot/私有/标记/外观/权限预设/群成员与回复模式，在聊天命令栏快速切换模型与思考强度，且字段级写立即乐观生效、失败回退并显示服务端原因。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: manage 里程碑首个变更。
+    answer: windows-native-chat 已全部归档，windows-bot-group-manage 是 manage 里程碑的核心前置。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 不做头像库/文件夹/Agent/记忆/模型服务商等独立子页；写操作绝不自动重试；不改动既有聊天与连接行为。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-bot-group-manage 界定。
+    answer: 落地 Dsh.Core ManageWrites/BotManage/GroupManage、控制器乐观装饰层与 WinUI 3 Bot/群管理对话框及模型快速切换。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

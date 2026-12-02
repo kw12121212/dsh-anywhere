@@ -1,0 +1,41 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-three-column-shell:
+      strength: MUST
+      statement: Windows 原生客户端主窗口启用 Mica 系统背景（不支持的系统平滑回退默认背景）；会话在线后主界面呈现三栏外壳：左侧 NavigationView 团队侧栏（含底部设置入口，窗口收窄时自动折叠为紧凑/最小模式）、中间聊天内容区与右侧可开合详情面板，顶部全局连接状态条与版本提示条常驻且不遮挡三栏内容；关闭主窗口即退出应用。
+      scenarios:
+        online-shows-three-column-and-narrow-collapses:
+          - GIVEN: Windows 原生客户端已在线连接
+          - WHEN: 在宽屏查看主窗口、切换右侧详情面板并把窗口收窄
+          - THEN: 宽屏呈现三栏布局、右侧详情面板可开合、窄窗时左侧 NavigationView 自动折叠且内容区保持可用，关闭主窗口退出应用
+    windows-commands-and-shortcuts:
+      strength: MUST
+      statement: 主窗口提供常用命令与快捷键：重新加载（F5 与 Ctrl+R）、打开设置（Ctrl+, 或 NavigationView 底部设置项）、开关右侧详情面板（按钮与 Esc 收起）以及「关于 DSH Anywhere」对话框（显示 DSH Anywhere 与取自 package.json 的当前版本号，关闭不影响当前连接状态）。
+      scenarios:
+        shortcuts-and-about-dialog:
+          - GIVEN: Windows 原生客户端主窗口已打开
+          - WHEN: 用户按 F5 / Ctrl+R、Ctrl+, 或点击关于 DSH Anywhere
+          - THEN: 分别触发重新加载、打开应用内设置页、或弹出显示 DSH Anywhere 与 package.json 版本号的关于对话框且不破坏主状态
+    windows-window-state-memory:
+      strength: MUST
+      statement: 关闭主窗口时应用把窗口位置、尺寸、最大化状态、侧栏与详情开合及侧栏宽度原子保存到独立 window-state.json（不含地址/token/cookie，不影响 config.json）；下次启动若保存矩形与当前任一显示器相交则恢复位置尺寸（含最大化），若全部显示器不相交（如拔掉外接屏）或文件缺失/损坏/数值越界则回退默认尺寸并在主显示器工作区居中显示（离屏最大化在主屏最大化显示）。
+      scenarios:
+        restore-visible-and-fallback-offscreen-or-corrupt:
+          - GIVEN: 已保存窗口位置尺寸或保存坐标在已断开的外接显示器上，或 window-state.json 损坏
+          - WHEN: 重新启动 Windows 原生应用
+          - THEN: 可见矩形原样恢复、离屏或损坏文件按默认尺寸主屏居中启动且不显示配置无效提示
+    windows-single-instance:
+      strength: MUST
+      statement: Windows 原生客户端采用单实例运行（Windows App SDK AppInstance.FindOrRegisterForKey）：应用已运行时再次启动不会创建第二个主窗口，新进程把激活重定向到已有实例后以退出码 0 退出，已有主窗口取消最小化并被带到前台，当前连接页面与配置保持不变。
+      scenarios:
+        second-launch-redirects-and-exits-cleanly:
+          - GIVEN: DshAnywhere.exe 已在运行
+          - WHEN: 再次启动 DshAnywhere.exe
+          - THEN: 不出现第二个主窗口，已有主窗口前置获焦，新进程干净退出且已保存配置不变
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-agents
+scene:
+  title: Windows 原生 Agent 与本地 Agent 管理
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，管理成员 Agent、DSH Agent 与本地 Agent
+  preconditions:
+    - 客户端在线连接
+operations:
+  ADDED:
+    exception_flows:
+      invalid-custom-agent:
+        trigger: 自定义本地 Agent 缺少名称或命令，或写请求被服务端拒绝
+        steps:
+          reject-with-reason:
+            action: 本地表单拦截无效输入并给出提示；服务端拒绝时展示原因不自动重试
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: windows-agents-management
+    main_flow:
+      manage-member-and-dsh-agents:
+        action: 用户在详情面板添加、查看只读会话、接管、重命名、归档或移除成员 Agent，并可添加 DSH Agent 聊天与停止
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-agents-management
+      manage-local-agents:
+        action: 用户在设置页查看与刷新本地 Agent、查看其模型并增改删自定义 Agent（删除二次确认）
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-agents-management
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: rfc-tech-dsbot-api-a55f95
+  title: 跨语言协议移植必须独立对照 RFC 与 tech/dsbot-api 核查，不可照搬参照实现弱校验
+category: testing
+status: active
+created_at: '2026-12-01T14:27:23.472Z'
+updated_at: '2026-12-01T14:27:23.472Z'
+context: 将 Kotlin/Swift 协议核心（WsFrameCodec、DsbotModels、DsbotApi、SseParser 测试）移植到 C# Dsh.Core
+observation: 直译参照实现连带复制了 RFC 6455 漏校验缺失 Sec-WebSocket-Accept 且大小写不敏感比较 Base64、StatePayload 宽松数字判定拼非法 JSON 等历史瑕疵，且测试预剥 CRLF 导致 Windows 换行路径零覆盖
+takeaway: 移植协议代码时逐条核对 RFC 与 tech/dsbot-api MUST 规则（如 exact-path-construction 405 SPA 兜底、RFC 6455 §4.1 精确 Accept 校验），并对任务清单中点名的每份共享夹具与 LF/CRLF 双路径建立显式断言
+applies_when: 跨平台移植协议解析器、握手校验、JSON 构造或共享测试夹具断言
+occurrences:
+  - origin: 'windows-core-protocol 独立评审 MUST FIX #1-#3'
+    date: '2026-12-01'
+    evidence: 独立评审捕获 DsbotApi 缺失 IsSpaFallback、WsFrameCodec 漏检缺失 Accept 头与 OrdinalIgnoreCase、5 份夹具漏读与 SseParser CRLF 抹平

@@ -223,7 +223,9 @@ describe('macos-package', () => {
     const infoPlistPath = join(result.appPath, 'Contents', 'Info.plist')
 
     expect(existsSync(exePath)).toBe(true)
-    expect(statSync(exePath).mode & 0o111).toBe(0o111)
+    if (process.platform !== 'win32') {
+      expect(statSync(exePath).mode & 0o111).toBe(0o111)
+    }
     expect(readFileSync(iconTarget)).toEqual(Buffer.from('icns-dummy-bytes'))
     expect(readFileSync(pkgInfoPath, 'utf8')).toBe('APPL????')
     expect(readFileSync(infoPlistPath, 'utf8')).toContain('<string>1.9.0</string>')

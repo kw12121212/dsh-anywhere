@@ -1,0 +1,67 @@
+schema: strict-spec-driven/main-tech/v1
+schema_version: 1
+artifact_type: main_tech
+schema_file: templates/strict-spec-driven/schemas/main-tech.yaml
+standard:
+  id: windows-client
+  title: Windows 原生客户端工程约定
+  category: tooling
+rules:
+  windows-project-layout:
+    strength: MUST
+    statement: windows/ 采用纯 .NET 10 类库与 WinUI 3 非打包自包含应用双层工程：windows/Core/Dsh.Core.sln 聚合 windows/Core/Dsh.Core（net10.0，Nullable 启用，仅使用 BCL、零第三方及 WinRT/WinUI/Windows 专有 API 依赖，可在 Linux 直接运行 dotnet test windows/Core）与 windows/Core/Dsh.Core.Tests（xUnit）；windows/App 为 WinUI 3 桌面应用（net10.0-windows10.0.19041.0、TargetPlatformMinVersion 10.0.17763.0、WindowsPackageType=None、WindowsAppSDKSelfContained=true、x64、引用 Dsh.Core、复用 build/icon.ico）；windows/DshAnywhere.sln 聚合全部工程，windows/Directory.Build.props 在构建期从仓库根 package.json 读取并校验 version 注入程序集版本与文件版本。
+    rationale: 里程碑决定 Windows 原生端与 Electron、Android、macOS 并存且门禁分层：Core 保持纯 BCL 并拥有独立解决方案是「Linux/Windows 均可执行 dotnet test windows/Core 进入完整回归」的结构前提；非打包自包含部署无需 MSIX 与签名，Directory.Build.props 保证单一版本来源。
+    enforcement:
+      method: review
+      detail: 评审检查 windows/Core/Dsh.Core/Dsh.Core.csproj 仅目标 net10.0、开启 Nullable、无第三方与 Windows API 引用，windows/Core/Dsh.Core.sln 仅含 Core 与 Core.Tests，windows/App/Dsh.App.csproj 为 unpackaged 自包含 x64 WinUI 3 且引用 Dsh.Core，windows/Directory.Build.props 读取 package.json 且无硬编码版本号
+  pure-logic-in-windows-core:
+    strength: SHOULD
+    statement: Windows 原生功能中不依赖 WinUI/WinRT/Windows 专有 API 的协议、解析与状态机逻辑（URL 校验与 token 剥离、DS-Bot API、SSE 解析、feed 同步、版本比对、mux 帧编解码、卡片与聊天解码等）应下沉到 windows/Core（Dsh.Core）并以 xUnit 覆盖，windows/App 只保留界面与系统集成（HttpClient、DPAPI、文件对话框、窗口与单实例）；不下沉时 design.yaml 必须说明理由。
+    rationale: windows/Core 是唯一进本地完整回归的 .NET 测试面：纯逻辑留在 windows/App 会失去 Linux 门禁回归保护，也无法在无 Windows 环境复现协议行为。
+    enforcement:
+      method: review
+      detail: 评审检查 windows/App 新增逻辑是否可下沉到 windows/Core 并附 xUnit 测试用例
+    exceptions:
+      - 依赖 WinUI 3、Microsoft.UI.Xaml、WinRT、DPAPI、HttpClient、文件对话框或 AppInstance 单实例激活的装配与界面代码
+  windows-core-tests-in-regression:
+    strength: MUST
+    statement: windows/Core 的测试必须以 dotnet test windows/Core 接入 config.yaml review_evidence.project_regression.command 的完整回归命令（仅依赖 .NET 10 SDK，Linux 与 Windows 均可直接执行，不依赖 Windows App SDK 或 WinUI）；C# 代码不设覆盖率门槛（review_evidence.coverage.scope 维持 src/**/*.ts 与 scripts/**/*.mts）。
+    rationale: 纯 BCL Core 测试进本地回归能在跨平台开发机拦截协议与版本公式回退，同时维持 Node 覆盖率门禁口径不被非 Node 代码稀释或破坏。
+    enforcement:
+      method: test
+      detail: config.yaml 回归命令逐字包含 dotnet test windows/Core，由 scripts/workflows.test.mts 断言锁定；门禁实际执行作为归档证据
+  windows-app-build-and-ci:
+    strength: MUST
+    statement: windows/App 的 WinUI 3 编译发布、Inno Setup 安装器构建与 Windows 桌面界面验收不得进入 config.yaml 本地完整回归命令；CI 仅在 .github/workflows/package.yml 通过独立 package-windows-installer job 调用 node scripts/windows-installer.mts 在 windows-latest 构建自包含 x64 安装程序（dsh-anywhere_<版本>_windows_amd64_installer.exe）与 .sha256 并上传工作流 artifact（dsh-anywhere-windows-installer），该产物随 release.yml 进入正式 Release 与 SHA256SUMS。
+    rationale: Linux 开发机无法编译 WinUI 3 与 Inno Setup，App 与安装器构建不进本地回归；自 windows-release-switch 起原生安装程序取代 Electron NSIS 包成为 Windows 正式发布包。
+    enforcement:
+      method: test
+      detail: scripts/workflows.test.mts 断言 package.yml 包含 package-windows-installer、node scripts/windows-installer.mts 与 dsh-anywhere-windows-installer 且不跳过 Release tag，release.yml 校验 installer.exe 与 .sha256；scripts/windows-installer.test.mts 断言安装器脚本行为
+  windows-core-xunit-and-newline-hygiene:
+    strength: SHOULD
+    statement: windows/Core 的 xUnit 测试类默认并行执行：测试中临时切换语言必须使用 I18n.WithLang(Lang)（AsyncLocal 作用域隔离），不得直接修改全局 I18n.Current；跨平台文本与 SSE 夹具测试不得在喂入解析器前用 Replace("\r\n", "\n") 抹平换行，必须同时覆盖原始 LF 与 CRLF（含跨块拆分 \r 与 \n）双路径。
+    rationale: windows-core-protocol 独立评审指出：全局静态 I18n.Current 在 xUnit 并行测试下会产生竞态，而预处理统一换行会导致 Windows CRLF 路径零覆盖。
+    enforcement:
+      method: review
+      detail: 评审检查 Dsh.Core.Tests 中切语言均使用 using (I18n.WithLang(...))，且 SSE/文本解析测试同时验证 LF 与 CRLF 原始输入
+  windows-app-network-and-storage-boundary:
+    strength: SHOULD
+    statement: windows/App 私有配置与会话数据必须存放在 %LOCALAPPDATA%\DSH Anywhere Native\（与 Electron 的 %APPDATA%\DSH Anywhere\ 目录隔离），dsh-auth-* 会话 cookie 必须经 Windows DPAPI（DataProtectionScope.CurrentUser）加密后原子落盘；全部原生网络请求必须使用禁用 CookieContainer 与自动重定向的 SocketsHttpHandler（UseCookies=false、AllowAutoRedirect=false）并经 Dsh.Core 的 OriginScopedHttpTransport/OriginHeaderPolicy 发出，SSE 长连接须以 HttpCompletionOption.ResponseHeadersRead 按原始字节流读取并保留空行喂入 SseParser。
+    rationale: windows-session-transport 确立了后续全部 windows-native-* 变更共用的数据目录隔离、DPAPI 加密 cookie、无系统 cookie/重定向干扰与原始字节 SSE 分帧边界，防止与 Electron 配置冲突并满足 auth-cookie-and-host 安全要求。
+    enforcement:
+      method: review
+      detail: 评审检查 windows/App 数据目录为 %LOCALAPPDATA%\DSH Anywhere Native\、DpapiCookieProtector 使用 CurrentUser 作用域、SocketsHttpHandler 设置 UseCookies=false 与 AllowAutoRedirect=false、SSE 使用 ResponseHeadersRead 保留空行且所有请求经源隔离策略发出
+  windows-native-vector-charts:
+    strength: MUST
+    statement: Windows 原生客户端的全部图表（show_view 的 bar/hbar/line/area/donut 与用量页图表）必须使用纯 WinUI 3 内置 Canvas 与 Shapes 矢量自绘（NativeChartControl），禁止使用 WebView2 或 HTML/JS 渲染图表；畸形或超限数据（序列 > 8 或点数 > 50）必须降级为只读文本摘要且不得崩溃。
+    rationale: windows-cards-dock 确定零第三方原生依赖的纯 WinUI 3 矢量绘图方案，既避免 WebView2 承载普通图表又供 windows-im-schedules-usage 统一复用。
+    enforcement:
+      method: review
+      detail: 评审检查图表渲染位于 NativeChartControl（仅用 Microsoft.UI.Xaml.Controls.Canvas 与 Shapes），ViewCard 校验规则由 Dsh.Core.Tests 锁定
+  windows-manage-optimistic-writes:
+    strength: MUST
+    statement: Windows 原生客户端的 Bot/群管理字段级写端点（update-bot、set-main、set-flags、update-room 及后续 bot-capability 等同族）必须采用装饰层乐观写入（ManageWrites.Overlay）：发前登记补丁立即上屏，新 state 到达时重新叠加；控制器 _lastState 与 _localRevision 恒存服务端原文不被补丁污染；成功后补拉 state 再清补丁，失败丢弃补丁并显示服务端原因；整对象删除类写（delete-bot/delete-room）不做本地删除乐观。
+    rationale: 与 Android、macOS 三端管理写语义一致，避免在途写被旧增量覆盖且失败可零成本回退。
+    enforcement:
+      method: test
+      detail: Dsh.Core.Tests/BotGroupManageTests.cs 锁定 ManageWrites.Overlay 与装饰层叠加行为

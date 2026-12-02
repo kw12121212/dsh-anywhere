@@ -1,0 +1,56 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-scaffold
+sections:
+  Implementation:
+    windows-core-project:
+      text: 建立 windows/Directory.Build.props（构建期读取并校验仓库根 package.json 的 version，注入 Version/AssemblyVersion/FileVersion/InformationalVersion 与应用身份元数据，缺失或非 x.y.z 时报错）、windows/Core/Dsh.Core.sln、windows/Core/Dsh.Core/Dsh.Core.csproj（net10.0，Nullable 启用，纯 BCL 零第三方与 Windows API 依赖，含 AppIdentity.cs 与 VersionSpec.cs）及 windows/Core/Dsh.Core.Tests/Dsh.Core.Tests.csproj（xUnit，含 VersionSpecTests.cs 读取仓库根 package.json 校验格式与 VersionCode 派生及 AppIdentity 常量）
+      status: complete
+    windows-app-scaffold:
+      text: 建立 windows/DshAnywhere.sln 与 windows/App/Dsh.App.csproj（WinUI 3 桌面应用，net10.0-windows10.0.19041.0、TargetPlatformMinVersion 10.0.17763.0、OutputType=WinExe、WindowsPackageType=None、WindowsAppSDKSelfContained=true、x64、引用 Dsh.Core、复用 build/icon.ico），编写 App.xaml/App.xaml.cs、MainWindow.xaml/MainWindow.xaml.cs（占位主窗口，标题 DSH Anywhere，显示应用名、版本号与占位说明）与 app.manifest
+      status: complete
+    windows-package-script:
+      text: 编写 scripts/windows-package.mts（仅用 Node 22 内置模块与 scripts/package-version.mts：校验 win32 平台、读 package.json version、校验 build/icon.ico、调用 dotnet publish windows/App/Dsh.App.csproj -c Release -r win-x64 --self-contained true、校验主可执行文件存在、打包 dist/windows-native/dsh-anywhere_<version>_windows_native_x64.zip 与 .sha256）及 Vitest 单测 scripts/windows-package.test.mts
+      status: complete
+    ci-package-workflow:
+      text: '更新 .github/workflows/package.yml 新增 package-windows-native job（if: github.ref_type != ''tag''、runs-on: windows-latest、Node 22 + .NET 10 SDK、运行 node scripts/windows-package.mts、上传 dsh-anywhere-windows-native artifact，Electron 打包与 release.yml 保持不变），并更新 scripts/workflows.test.mts（断言 package.yml 原生 Windows job 正负向规则、release.yml 不含原生产物、以及 config.yaml 回归命令包含 dotnet test windows/Core）'
+      status: complete
+    regression-gate-config:
+      text: 通过 strict-spec-cli config-edit 更新 .strict-spec-driven/config.yaml：review_evidence.project_regression.command 尾部追加 && dotnet test windows/Core，context 补充 Windows 原生工程说明（windows/Core 进回归、windows/App 与桌面验收出门禁、C# 不设覆盖率门槛），coverage.scope 保持不变
+      status: complete
+    gitignore-windows:
+      text: 更新 .gitignore 追加 windows/**/bin/、windows/**/obj/、windows/**/.vs/ 与 windows/evidence/，确保本地 dotnet test 与构建后 git status 保持干净
+      status: complete
+    docs-windows-sections:
+      text: 同步 AGENTS.md（技术栈、常用命令含 WSL .NET 10 SDK 说明与 Windows 构建命令、完整回归命令追加 Windows 原生部分）与 README.md（新增 Windows 原生客户端工程与测试/构建说明章节）
+      status: complete
+    windows-host-regression-compat:
+      text: '修复 Windows 开发宿主执行完整回归时的 4 处兼容问题（不改变 macOS/Linux 行为）：scripts/macos-release.test.mts 改用 readPackageVersion 读取当前版本、scripts/macos-package.test.mts 在 win32 跳过 POSIX 0o111 断言、macos/Core 四处 replaceItemAt 增加 #if os(Windows) 回退、TeamSidebarNoticesTests.swift 规范化 CRLF 换行'
+      status: complete
+  Testing:
+    workflow-lint-and-structure:
+      text: 运行 actionlint 校验工作流 YAML，并运行 Vitest 校验工作流结构与 Windows 打包脚本单测
+      status: complete
+      command: actionlint .github/workflows/package.yml && npx vitest run scripts/workflows.test.mts scripts/windows-package.test.mts
+    unit-test-suite:
+      text: 运行全量 Vitest 单测与 windows/Core .NET 测试
+      status: complete
+      command: npm run test && dotnet test windows/Core
+  Verification:
+    windows-app-build-and-run:
+      text: 在本机 Windows 运行 node scripts/windows-package.mts 构建自包含 windows/App 产物，启动可执行文件验证占位主窗口显示与版本元数据，并核对产物 zip 与 .sha256
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 在本地逐字运行更新后的 config.yaml 完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-scaffold && strict-spec-cli verify windows-scaffold 确认全部任务与工件就绪
+      status: complete
+      command: strict-spec-cli ready windows-scaffold && strict-spec-cli verify windows-scaffold
+testing_gates:
+  validation_task: workflow-lint-and-structure
+  unit_test_task: unit-test-suite

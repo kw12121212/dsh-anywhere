@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-self-update:
+      strength: MUST
+      statement: 设置页提供「更新」分区供用户配置仅 https 的自托管更新源并检查 latest.json 中的 windows 条目（version/installer/sha256/size，其中 installer 必须严格匹配 dsh-anywhere_<version>_windows_amd64_installer.exe）；发现高于当前版本的新版时，支持带进度流式下载到 %TEMP% 并校验 sha256，校验不符时立即删除临时文件并给出可读错误拒绝安装，校验通过后启动静默安装程序并在安装完成后自动重新启动新版本，静默安装失败时改为打开安装程序交给用户手动完成；所有更新请求与 harness 会话完全隔离，不附带任何认证 cookie。
+      scenarios:
+        update-check-and-silent-install:
+          - GIVEN: 已在设置页配置合法 https 自托管更新源，且源的 latest.json 含更高版本的 windows 条目与匹配 sha256 的安装程序
+          - WHEN: 用户点击「检查更新」并确认「下载并安装」
+          - THEN: 应用流式下载安装程序至临时目录并显示进度，实算 sha256 与清单一致后启动静默升级引导并退出当前进程，安装完成后自动启动新版且关于页显示新版本
+        update-sha256-mismatch-rejected:
+          - GIVEN: 自托管更新源返回的安装程序内容与 latest.json 声明的 sha256 不一致
+          - WHEN: 用户点击「下载并安装」
+          - THEN: 应用在校验失败后立即删除临时文件、给出可读错误提示且不启动安装程序
+        update-non-https-source-rejected:
+          - GIVEN: 用户在设置页更新源输入框填写 http:// 或非法 URL
+          - WHEN: 尝试保存或检查更新
+          - THEN: 应用拒绝保存与请求并提示更新源仅支持 https
+  MODIFIED: {}
+  REMOVED: {}

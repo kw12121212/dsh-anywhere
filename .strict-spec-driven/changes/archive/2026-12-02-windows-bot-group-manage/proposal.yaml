@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-bot-group-manage
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地 Bot 与群管理及乐观写入：Dsh.Core 实现 ManageWrites（字段补丁/插入/set-main 乐观叠加装饰层，不污染服务端原文与 revision 游标）、BotManage（20 形象/12 配色/资料解码/重名校验与 create-bot/update-bot/duplicate-bot/delete-bot/set-main/set-flags/efforts 请求体）与 GroupManage（群资料解码/成员候选搜索/shownMode 与 create-room/update-room/delete-room 请求体），并在 WindowsSessionController 接入 SetStateDecorator 与 ReemitState；windows/App 新增 Bot/群新建与编辑 ContentDialog、删除二次确认、侧栏新建入口、右侧详情面板管理入口以及聊天命令栏模型与思考强度快速切换菜单（efforts 按模型缓存）；通过 delta-tech 在 tech/windows-client 登记乐观写入规则，新增场景 windows/windows-bot-group-manage 与 windows-app 主规格需求。
+  why:
+    - windows-bot-group-manage 是整个 windows-native-manage 里程碑其余 7 个管理变更的共同前置，且乐观写入装饰层会被后续能力/模型等管理写统一复用。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：ManageWrites.cs、BotManage.cs、GroupManage.cs、WindowsSessionController.cs（SetStateDecorator/ReemitState）与 Dsh.Core.Tests/BotGroupManageTests.cs
+    - windows/App/：BotGroupManageDialogs.cs、MainWindow 侧栏新建 Bot/群入口与详情管理按钮、BotChatView 模型与思考强度快速切换下拉
+    - delta-tech（tech/windows-client 登记 windows-manage-optimistic-writes）、delta-scene 与 delta-spec（windows-app）
+  out:
+    - 头像导入、工作文件夹、Agent、记忆、模型服务商、能力、密钥连接器、IM/日程/用量、Bot 浏览器、偏好与关于 DS Bot（由 manage 其余 9 个变更分别承接）
+unchanged_behavior:
+  - 既有连接、0.4.3 轮换、私聊、群聊、停靠区卡片、附件、Side chat 与 8 段完整回归口径保持不变
+roadmap:
+  milestone: windows-native-manage
+  planned_change: windows-bot-group-manage

@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-release-switch
+approach:
+  - 1. 安装器工具选型：Inno Setup（iscc）打包 dotnet publish 自包含产物，安装到 %LOCALAPPDATA%\Programs\DSH Anywhere（无需管理员），创建开始菜单快捷方式、卸载注册表项（与 Electron 版区分命名）与静默安装 /VERYSILENT /NORESTART 参数；安装时 [Code] 检测 HKCU/HKLM 下 Electron 版卸载键并提示先卸载。CI 在 windows-latest 经 setup-innosetup action 安装 iscc（或 choco install innosetup）。2. scripts/windows-installer.mts：调用 dotnet publish -> 复制产物到 staging -> 生成 .iss（版本号读 package.json）-> iscc 编译出 dsh-anywhere_<版本>_windows_amd64_installer.exe 与 .sha256，单测锁定 .iss 生成与命名。3. 工作流：package.yml Windows 矩阵 job 改为 node scripts/windows-installer.mts 并上传 installer.exe+sha256（进入 Release），package-windows-native 预览 job 复用安装器构建；electron-builder.yml 删除 win/nsis、scripts/dist.mts 与 npm dist:win 移除、workflows.test.mts 断言同步。
+decisions:
+  inno-setup-user-mode-installer:
+    decision: 选用 Inno Setup 作为原生 Windows 安装器：PrivilegesRequired=lowest 按用户安装 + /VERYSILENT 静默参数，检测并提示卸载 Electron 版
+    rationale: 零额外运行时依赖、脚本化生成 .iss 可单测、静默安装参数稳定可被 windows-self-update 复用，CI 安装方便。
+  no-delta-spec:
+    decision: 本变更是发布工程切换：安装器脚本、CI 工作流、electron-builder 配置与技术标准/文档更新，不改变任何用户可观察的产品行为主规格要求
+    rationale: 产物形态与文件名约定已由 app-identity 主规格 unified-packaging-identity 覆盖（安装器仍满足其元数据场景），原生 Windows 客户端行为由 windows-app 主规格承载，发布切换本身属工程技术变更
+alternatives: []
+risks: []

@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-im-schedules-and-usage:
+      strength: MUST
+      statement: 设置页提供 IM 接入（增改删、配对/解除、指定聊天、重试与登录链接复制，凭据经 PasswordBox 输入不回显不写日志）、定时日程（查看、新建 at/every/daily/weekly/cron、暂停/恢复与删除二次确认）与用量统计（携带本机时区查询 usage/usage-summary，按时间范围/按 Bot/按模型聚合并以纯 WinUI 3 NativeChartControl 矢量图表展示）。
+      scenarios:
+        im-schedule-and-usage-charts:
+          - GIVEN: 客户端在线连接并打开设置页
+          - WHEN: 管理 IM 通道、创建/暂停/删除日程或查看用量图表
+          - THEN: 全部请求对齐对应端点，删除须二次确认，用量以纯矢量图表与明细呈现且凭据不泄露
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-shell-window
+approach:
+  - 1. 窗口状态纯逻辑下沉 Dsh.Core：WindowStateStore.cs 定义 ScreenRect（X/Y/Width/Height，像素坐标）与 WindowsWindowState（X/Y/Width/Height/IsMaximized/SidebarOpen/InspectorOpen/SidebarWidth），提供 DshJson 编解码、尺寸合理范围校验（宽 320..16384、高 240..16384）、与屏幕矩形面积>0相交判定（IntersectsAnyScreen）、主屏工作区居中回退计算（CenteredRect，默认 1100x720）以及临时文件+File.Move 原子持久化到 window-state.json；损坏或数值越界返回 null 不抛错。2. App 单实例入口：在 Dsh.App.csproj 启用 DefineConstants+=DISABLE_XAML_GENERATED_MAIN 并编写 Program.cs，调用 AppInstance.FindOrRegisterForKey("work.keepwriting.dsh-anywhere.main")；非首实例调用 RedirectActivationToAsync 同步等待后退出（exit 0）；首实例监听 Activated 事件，把已有主窗口经 Win32 ShowWindow(SW_RESTORE) 取消最小化并 SetForegroundWindow + Activate() 置前。3. WinUI 3 三栏外壳：MainWindow 开启 MicaBackdrop（若 MicaController.IsSupported()）；在线态显示 NavigationView（PaneDisplayMode=Auto 窄窗折叠、内置底部设置项、头部团队侧栏占位）+ 中间聊天内容区占位 + 右侧可开合详情列占位（命令栏按钮与 Esc 控制）；快捷键通过 KeyboardAccelerator 绑定 F5/Ctrl+R 重新加载、Ctrl+, 打开设置；提供关于 DSH Anywhere ContentDialog 显示名称、版本与版权；通过 DisplayArea.FindAll() 采集屏幕工作区完成启动恢复并在窗口移动/缩放/关闭时持久化窗口状态。
+decisions:
+  pure-window-state-in-core:
+    decision: 将窗口几何校验、多屏相交判定、主屏居中计算与 window-state.json 原子持久化下沉 Dsh.Core，App 层仅采集 DisplayArea 矩形与 Win32/AppWindow 位置尺寸
+    rationale: 遵循 tech/windows-client pure-logic-in-windows-core 与 tech/state-persistence separate-state-files，可在跨平台 xUnit 覆盖断屏回退、最大化离屏恢复、损坏文件容错与原子写无残留。
+  appinstance-single-instance:
+    decision: 启用 DISABLE_XAML_GENERATED_MAIN 与自定义 Program.cs，使用 Windows App SDK AppInstance.FindOrRegisterForKey 实现单实例激活重定向
+    rationale: 遵循 planned change windows-shell-window 要求；比命名 Mutex + FindWindow 更可靠，且是 Windows App SDK 非打包应用的官方单实例机制。
+  close-main-window-exits:
+    decision: 关闭主窗口即清理资源并退出整个应用（Windows 惯例，与 macOS 关窗常驻区分）
+    rationale: 遵循 planned change windows-shell-window 明确的 Windows 平台生命周期习惯。
+alternatives: []
+risks:
+  - AppInstance.FindOrRegisterForKey 在无打包模式（WindowsPackageType=None）下需与 Windows App SDK 1.8 运行时正确初始化（Bootstrap/SelfContained）；需在本机真实双开 DshAnywhere.exe 验证单实例重定向与退出码 0

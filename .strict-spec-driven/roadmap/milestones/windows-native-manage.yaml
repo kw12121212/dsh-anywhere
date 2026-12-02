@@ -34,7 +34,7 @@ dependencies:
 risks:
   - 管理与集成端点多且随 DS-Bot 版本变化：每个变更提案时须核对 tech/dsbot-api、Android 与 macOS 实现的最新状态，未知字段降级为只读
   - 服务商 key、密钥、邮箱密码经 Windows 输入：须用 PasswordBox，不回显、不入日志与诊断、不留剪贴板
-status: proposed
+status: complete
 notes:
   - 2026-11-22 用户确认：Windows 桌面端采用与 macOS 相同的设计——原生代码（C# + WinUI 3 / Windows App SDK）、不内置 Tailscale（tailnet 依赖系统 Tailscale 客户端）、宽屏分栏、CI 构建未签名安装包并加自更新，排在 macOS 四个里程碑之后；Linux 继续使用 Electron，不在本次规划
   - 布局：设置类页面放在 NavigationView 的设置区分页（模型、能力、密钥、连接器、IM、本地 Agent、日程、用量、关于）；Bot/群详情与设置放在右侧详情面板或 ContentDialog；记忆与 Bot 浏览器可在详情面板或独立窗口打开

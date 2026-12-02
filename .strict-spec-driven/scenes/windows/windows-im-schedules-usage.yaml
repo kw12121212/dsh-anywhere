@@ -1,0 +1,29 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-im-schedules-usage
+  title: Windows 原生 IM 接入、定时日程与用量统计
+area: windows
+status: draft
+actors:
+  - name: user
+    role: Windows 桌面客户端用户，在设置页管理 IM 通道、定时日程并查看用量图表
+preconditions:
+  - 客户端在线连接
+main_flow:
+  manage-im-schedules-usage:
+    action: 用户在设置页增改删/配对/登录 IM 通道（凭据不回显）、新建/暂停/恢复/删除定时日程，并按时间范围/Bot/模型查看原生矢量用量图表
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-im-schedules-and-usage
+exception_flows:
+  invalid-schedule-or-empty-usage:
+    trigger: 日程表单输入无效，或用量数据为空
+    steps:
+      validate-and-empty-state:
+        action: 日程表单本地拦截无效参数；空用量或畸形响应安全展示空态不崩溃
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-im-schedules-and-usage

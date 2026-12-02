@@ -1,0 +1,41 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-diagnostics
+sections:
+  Implementation:
+    core-diagnostics-impl:
+      text: 在 Dsh.Core 实现纯 BCL 诊断上报模块：DiagnosticsReport.cs（DiagKind、DiagPlatform=dsh_desktop、DiagLimits、DiagReport、DiagText UTF-8 字节安全截断与全套脱敏正则、DiagJson 封闭字段编解码）、DiagnosticsQueue.cs（有界 50 份原子队列、损坏丢弃、DiagBatching ≤20 份/≤1MiB 组包）与 DiagnosticsRuntime.cs（未配置零行为、同会话去重、ReportCrashSync 同步落盘、RecordLoadErrorAsync 与 FlushAsync 并发合并冲刷）
+      status: complete
+    core-diagnostics-tests:
+      text: 编写 Dsh.Core.Tests/DiagnosticsTests.cs：覆盖 DiagText 全部敏感模式脱敏（URL token/密码、token=、JSON 密钥/口令、secret-set、Authorization 头、KV dsh-auth/DSH_SECRET_、dsb_ MCP 令牌）与 UTF-8 字节截断不切半字符、DiagJson 编解码往返、DiagnosticsQueue 原子写/超限删最旧/损坏丢弃/清空、DiagBatching 计数与字节上限分批、DiagnosticsRuntime 未配置零行为/崩溃同步落盘下次启动补报/错误态去重/4xx 丢弃/失败保留队列
+      status: complete
+    app-diagnostics-wiring:
+      text: 在 windows/App 装配诊断上报：WindowsDiagnosticsSender.cs（SocketsHttpHandler UseCookies=false 直连 POST <端点>/api/diagnostics/reports 映射 2xx/4xx/失败）；App.xaml.cs 初始化共享 DiagnosticsRuntime 并挂接 AppDomain.UnhandledException、TaskScheduler.UnobservedTaskException 与 Application.UnhandledException 同步落盘崩溃报告；MainWindow.xaml/.cs 启动时冲刷队列、进入 Error 画面时按原因记录脱敏错误态报告，并在 SettingsPanel 新增「诊断上报」卡片（未配置提示、实时校验仅合法 https、保存与清除删除配置与队列）
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core 验证诊断与全部 Core 测试通过
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64 确认 WinUI 3 零警告编通
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 运行 node scripts/windows-package.mts 构建并启动 DshAnywhere.exe 验证主窗口正常打开与退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 在本地逐字运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-diagnostics && strict-spec-cli verify windows-diagnostics
+      status: complete
+      command: strict-spec-cli ready windows-diagnostics && strict-spec-cli verify windows-diagnostics
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

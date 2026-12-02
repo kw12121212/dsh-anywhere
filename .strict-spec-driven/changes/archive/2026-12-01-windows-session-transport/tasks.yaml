@@ -1,0 +1,43 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-session-transport
+sections:
+  Implementation:
+    core-session-orchestration:
+      text: 在 Dsh.Core 实现纯 BCL 会话与传输编排：HttpLocation.cs（RFC 3986 相对 Location 解析）、SessionCookieStore.cs（ICookieProtector 抽象、按 canonical origin 隔离 dsh-auth-* 原子落盘与 ToString 脱敏）、OriginScopedTransport.cs（OriginHeaderPolicy 剥离 Origin/Referer/Sec-Fetch-* 并强校验同源 + OriginScopedHttpTransport）、SessionEstablisher.cs（单次带 token 请求、独立收集新鲜 dsh-auth-*、<=5 次同源重定向）、ConnectionCopy.cs（状态/错误/URL 错误文案）与 WindowsSessionController.cs（DS-Bot 0.4.3 feed 轮换续传循环：Last-Event-ID、首帧重置退避、每帧处理后按代际推进游标、存活>=1s 轮换不闪重连不累加退避、hello.Resumed!=true 才重拉聊天、睡眠/锁屏恢复保游标补齐、401 重试一次/403/版本提示条）
+      status: complete
+    core-session-tests:
+      text: 编写 Dsh.Core.Tests/SessionTransportControllerTests.cs：覆盖 HttpLocation、SessionCookieStore 加密/隔离/脱敏/原子写、OriginHeaderPolicy 跨源拦截与头剥离、SessionEstablisher 单次 token/同源重定向/跨源拦截/防旧 cookie 误判、WindowsSessionController 完整 0.4.3 轮换续传（Last-Event-ID、不闪重连、首帧重置退避、旧代际丢帧、resumed=true 不重拉聊天）、401 重试与无重启恢复、403、DNS/拒绝/超时/TLS 错误页与 tailnet 提示、睡眠恢复保游标补齐与版本提示条
+      status: complete
+    app-http-dpapi-lifecycle:
+      text: 在 windows/App 实现平台层：引入 System.Security.Cryptography.ProtectedData 包引用；实现 DpapiCookieProtector.cs（ProtectedData CurrentUser）、WindowsPaths.cs（%LOCALAPPDATA%\DSH Anywhere Native\）、WindowsHttpTransport.cs（SocketsHttpHandler UseCookies=false、AllowAutoRedirect=false、探测 10s 超时、ResponseHeadersRead 按原始字节读行保留空行喂入 SseParser 并上报 401/403）与 SystemLifecycleMonitor.cs（Win32 WM_POWERBROADCAST / WTSRegisterSessionNotification 监听睡眠唤醒与会话锁定解锁，窗口最小化不触发断开）
+      status: complete
+    app-session-ui:
+      text: 更新 windows/App MainWindow.xaml 与 MainWindow.xaml.cs：挂载 WindowsSessionController，经 DispatcherQueue 切主线程渲染顶部连接状态条、可关闭版本提示条、首次/修改地址内联表单（实时校验与不含 token 报错）、401 本地重新认证页、按原因分类本地错误页（含 tailnet Tailscale 提示、重试与修改地址按钮）、403 trusted-host 提示页与已连接占位内容区
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core 验证新增会话与 0.4.3 编排单测全通过
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 在本机 Windows 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64 确认 WinUI 3 与 DPAPI/HttpClient 代码零警告编译通过
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    mock-v043-e2e-check:
+      text: 在本机启动 mock-dsh-server.mjs --v043 对真实 WindowsHttpTransport + DpapiCookieProtector + WindowsSessionController 端到端实测建会话、DPAPI 持久化重启复用、0.4.3 轮换续传（Last-Event-ID + resumed:true）、401/403 与断网恢复，并构建启动 DshAnywhere.exe 确认界面正常启动退出
+      status: complete
+    full-regression:
+      text: 在本地逐字运行完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-session-transport && strict-spec-cli verify windows-session-transport
+      status: complete
+      command: strict-spec-cli ready windows-session-transport && strict-spec-cli verify windows-session-transport
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

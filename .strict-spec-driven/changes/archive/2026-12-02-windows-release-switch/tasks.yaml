@@ -1,0 +1,37 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-release-switch
+sections:
+  Implementation:
+    windows-installer-script:
+      text: 编写 scripts/windows-installer.mts（dotnet publish + 生成 .iss：版本读 package.json、PrivilegesRequired=lowest、开始菜单快捷方式、卸载项、Electron 卸载检测提示与 /VERYSILENT 静默参数，iscc 编译产出 dsh-anywhere_<版本>_windows_amd64_installer.exe 与 .sha256）及 scripts/windows-installer.test.mts
+      status: complete
+    workflows-and-builder-switch:
+      text: 更新 .github/workflows/package.yml（Windows job 改为 node scripts/windows-installer.mts 并上传 installer+sha256、预览 job 复用安装器构建、安装 Inno Setup）、release.yml 资产断言、electron-builder.yml 删除 win/nsis、scripts/dist.mts 与 package.json 移除 dist:win、scripts/workflows.test.mts 同步断言
+      status: complete
+    docs-and-standards-update:
+      text: 更新 README（SmartScreen 原生安装程序说明与从 Electron 迁移步骤）、AGENTS.md、tech/packaging 与 build-identity 登记 windows-native-installer 规则、桌面主规格平台标注
+      status: complete
+  Testing:
+    installer-and-workflow-tests:
+      text: 运行 Vitest 安装器脚本与工作流断言测试及 actionlint
+      status: complete
+      command: npx vitest run scripts/windows-installer.test.mts scripts/workflows.test.mts && actionlint .github/workflows/package.yml .github/workflows/release.yml
+  Verification:
+    local-installer-build:
+      text: 在本机运行 node scripts/windows-installer.mts 产出安装程序与 .sha256 并验证命名与版本注入
+      status: complete
+      command: node scripts/windows-installer.mts
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-release-switch && strict-spec-cli verify windows-release-switch
+      status: complete
+      command: strict-spec-cli ready windows-release-switch && strict-spec-cli verify windows-release-switch
+testing_gates:
+  validation_task: installer-and-workflow-tests
+  unit_test_task: installer-and-workflow-tests

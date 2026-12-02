@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-im-schedules-usage
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: Windows 原生端尚无 IM 通道管理、定时日程管理与用量统计图表页面。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 3 条第三、四项。
+    answer: 设置页支持 IM 通道增改删/配对/重试/登录流程、日程查看/新建/暂停恢复/删除二次确认，以及用量按时间范围/按 Bot/按模型的原生矢量图表与聚合统计。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: roadmap-recommend 顺序选择。
+    answer: windows-bot-browser 已归档，windows-im-schedules-usage 为当前推荐变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: IM 凭据不回显不进日志；用量图表禁止网页渲染；不改动既有聊天、连接与管理功能。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-im-schedules-usage 界定。
+    answer: 落地 Dsh.Core ImBridges/Schedules/Usage（覆盖共享用量夹具）与 App 设置页 IM/日程/用量界面。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

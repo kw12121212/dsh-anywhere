@@ -1,0 +1,13 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-agents
+approach:
+  - 1. Dsh.Core/AgentsLogic.cs 纯 BCL 实现 DshAgents 与 LocalAgents 全部解码、校验与请求体构造（含能力位 agents 门控与 slowEndpoints 标记）。2. windows/App/AgentsDialogs.cs 提供成员/DSH Agent 弹窗（含 agent-session 只读聊天渲染与 DSH Agent 对话/停止）以及设置页「本地 Agent」管理区块（local-agents 刷新、模型查看与自定义 Agent 增改删二次确认）。
+decisions:
+  pure-agents-in-core:
+    decision: DshAgents 与 LocalAgents 全部解码、校验与参数切分下沉 Dsh.Core 并以 xUnit 覆盖
+    rationale: 遵循 pure-logic-in-windows-core，保证跨平台回归锁定校验与请求体形态。
+alternatives: []
+risks: []

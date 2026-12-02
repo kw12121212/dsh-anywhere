@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-bot-chat
+sections:
+  Implementation:
+    core-bot-chat-logic:
+      text: 在 Dsh.Core 实现 BotChatApi.cs、Outbox.cs（发送箱状态与两轮对账）与 ChatCache.cs（内存 LRU 16 聊天缓存与 ScrollMemory 50 条滚动记忆），并扩展 WindowsSessionController.cs 暴露 FetchChatPageAsync/FetchEarlierAsync/SendChatMessageAsync/CallBotActionAsync/RefreshStateAsync；编写 Dsh.Core.Tests/BotChatCoreTests.cs 全覆盖测试
+      status: complete
+    app-markdown-and-chat-view:
+      text: 在 windows/App 实现原生 MarkdownRenderer.cs（RichTextBlock 文本可选、代码块复制、表格横向滚+TSV 复制、Launcher 外部链接与文件链接回调）与 BotChatView.xaml/.cs（私聊条目流、工具折叠、向上分页、流式拼接不跳滚、回到最新/N 条新消息、发送箱手动重试/删除、Enter 偏好与命令栏停止/恢复/分段/统计/Bot 间消息），并在 MainWindow 集成 SSE 聊天事件与 resumed 重拉联动
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 构建并启动 DshAnywhere.exe 验证正常渲染与退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-bot-chat && strict-spec-cli verify windows-bot-chat
+      status: complete
+      command: strict-spec-cli ready windows-bot-chat && strict-spec-cli verify windows-bot-chat
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

@@ -1,0 +1,13 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-secrets-connectors
+approach:
+  - 1. Dsh.Core/SecretsAndConnectors.cs 移植 Android/macOS SecretsSettings、ConnectorSettings 与 MailSettings 纯逻辑（含 0.4.3 external/delivery）。2. windows/App/SecretsConnectorsDialogs.cs 提供「密钥」与「连接器与邮箱」两个对话框：密钥用 PasswordBox 新增/更新/删除（值不回显）；连接器按鉴权类型分流（浏览器 OAuth、key/token 表单、设备码复制验证链接并在完成后清理剪贴板、导入扫描）；邮箱账号与发送规则管理、待发邮件确认。PendingDock 的密钥卡与连接器请求卡点「连接」直达对应项。
+decisions:
+  secrets-clipboard-clear-after-device-code:
+    decision: 设备码登录复制验证链接到剪贴板后，在登录完成或对话框关闭时自动清空剪贴板
+    rationale: 防止验证链接残留剪贴板造成凭据泄露。
+alternatives: []
+risks: []

@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-team-sidebar
+approach:
+  - 1. 纯 BCL 下沉 Dsh.Core：ReadState 值类型按 host 存各条目最后已读毫秒时间戳（单调递增、首次打底 seed 防止初装满屏未读、JSON 容错编解码与 ReadStateStore 原子写）；NativePrefs 存 noticeBannerEnabled（默认 true）与 lastChatId；NoticeCursor 维护 (boot, seq) 游标并在同 boot 重连时请求 notices {boot, since} 补齐、boot 变化或 reset=true 时重拉 state；NeedsYou.Collect 汇集 state 中待审批/提问/卡片/密钥/连接器/学习项按类型分节输出总数与跳转目标。2. WindowsSessionController 接入 noticesEnabled 委托与 SetCurrentTarget/DismissNotice，在 feed hello 与 notice 帧驱动 NoticeCursor 产出递增 id 的 NoticeBanner（仅在白名单内、开启且 target!=currentTarget 时弹出）。3. windows/App：MainWindow 在 ConnectedShell 的 PaneHeader 放搜索框（Ctrl+K 聚焦），MenuItems 动态渲染「需要你」入口（含计数）与分组条目（颜色圈、名称、置顶/工作/未读点、预览摘要），选中条目即标已读并记录当前目标，顶部挂 8 秒计时 InfoBar 横幅（点查看切到目标聊天），设置页增加应用内提醒 ToggleSwitch。
+decisions:
+  pure-sidebar-logic-in-core:
+    decision: ReadState、NativePrefs、NoticeCursor 与 NeedsYou 汇总全部下沉 Dsh.Core 并以 xUnit 覆盖
+    rationale: 遵循 pure-logic-in-windows-core，保证跨平台回归直接锁定排序、未读、打底、游标去重与汇总计数。
+  infobar-in-app-notices-no-toast:
+    decision: 非当前聊天提醒采用应用内 InfoBar（约 8 秒自动收起、点按切换），不接 Windows 系统 Toast 通知
+    rationale: 遵循 windows-native-chat 里程碑 scope.out 与 planned change windows-team-sidebar 约定。
+alternatives: []
+risks: []

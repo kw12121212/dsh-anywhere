@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-setup-settings
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图 planned change 描述当前缺口。
+    answer: Windows 原生端目前只有内联基础表单，缺少完整首次设置引导、应用内设置页（含连接状态与关于信息、在线未改不重连），也无法在首次启动时为已装 Electron 版的 Windows 用户自动带入已保存的 harness URL 与诊断端点。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 验收标准来自 planned change 与里程碑完成标准第 5 条。
+    answer: 全新 Windows 首次启动显示完整首次设置页并支持实时校验、原子去 token 保存与建会话；应用内设置页支持查看/修改地址（在线未改无 token 不重连）、显示连接状态与关于信息；已装 Electron 版的 Windows 首次启动自动只读带入 harness URL 与合法 https 诊断端点，不改 Electron 文件、不迁移 cookie，并显示带迁移说明的本地重新认证页。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 路线图顺序驱动。
+    answer: windows-session-transport 已归档，windows-setup-settings 是 windows-shell-window 与 windows-diagnostics 的共同前置。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: Electron 配置目录绝对只读；不实现诊断端点编辑/上报（windows-diagnostics）、不实现三栏外壳/窗口记忆/单实例（windows-shell-window）；不改动 Electron/Android/macOS 与 CI 工作流。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-setup-settings 范围界定。
+    answer: 严格对齐 macos-setup-settings 与 planned change windows-setup-settings：Dsh.Core 落地 DiagnosticsEndpointConfig/ElectronConfigMigrator/SaveSettingsUrlAsync，App 落地首次设置、应用内设置页与迁移重认证提示。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

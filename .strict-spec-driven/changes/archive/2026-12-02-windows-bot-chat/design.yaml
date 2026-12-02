@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-bot-chat
+approach:
+  - 1. 纯 BCL 下沉 Dsh.Core：BotChatApi.cs 构造 chat/earlier/send/stop-member-work/resume/bot-new-part/bot-open-part/run-stats/exchange 请求体；Outbox.cs 实现两轮对账（先匹配非失败行再匹配失败行，严格要求服务端 seq > 发送窗口且规范化文本一致），永不自动重发；ChatCache.cs 提供内存 LRU 缓存（容量 16）、ScrollMemory（容量 50）与回到最新/未读新消息计数逻辑。2. WindowsSessionController 暴露异步聊天 API 方法复用当前连接周期的 OriginScopedHttpTransport。3. windows/App：MarkdownRenderer.cs 将 MarkdownParse.ParseBlocks 结果构建为原生 WinUI 3 控件树（RichTextBlock IsTextSelectionEnabled=true、等宽代码块带复制按钮、ScrollViewer 包裹的表格带 TSV 复制、http/https Hyperlink 调 Launcher.LaunchUriAsync）；BotChatView 绑定缓存秒切、分页加载更早记录、ChatRender.StreamBuffer 实时流式拼接、ScrollViewer 底部粘滞（用户上滚时不强制拉底并显示「回到最新 / N 条新消息」）、发送箱行（失败显示手动重试与删除）、Enter 遵循 EnterToSend 偏好及命令栏停止/恢复/分段/统计/Bot 间消息弹窗。
+decisions:
+  pure-chat-state-in-core:
+    decision: BotChatApi、Outbox 两轮对账与 ChatCache/ScrollMemory 全部下沉 Dsh.Core，零磁盘落盘（聊天内容仅驻内存）
+    rationale: 遵循 pure-logic-in-windows-core 与隐私边界，使发送箱防重与 LRU 缓存可由跨平台 xUnit 确定性锁定。
+  native-winui-markdown-no-webview:
+    decision: 普通聊天消息 Markdown 使用原生 WinUI 3 RichTextBlock + 代码块 Border/Button + 原生表格 Grid 渲染，不引入 WebView2
+    rationale: 遵循 planned change windows-bot-chat 要求，轻量可控、文字原生可选可复制，WebView2 仅保留给 windows-cards-dock 的沙箱 HTML 卡。
+alternatives: []
+risks: []

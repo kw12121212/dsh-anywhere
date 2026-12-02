@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-cards-dock
+approach:
+  - 1. 纯 BCL 下沉 Dsh.Core：PendingDock.cs 汇集 state 中全部待办项按优先级稳定排序，支持 DS-Bot 0.4.3 密钥 delivery（vault 去首尾空白，ref/file 原样提交且 file 按原长 <=16384 校验）；ViewFormula.cs 移植 deep-view 公式表达式解析与求值（min/max/abs/floor/ceil/sqrt/pow/round/clamp/fixed/format/percent）；ViewCard.cs 校验组件树上限（8 层、64 节点、8 列 50 行、8 序列 50 点、64000 字符），畸形返回 Invalid 降级只读。2. 原生矢量图表选型：选用纯 WinUI 3 内置 Microsoft.UI.Xaml.Controls.Canvas + Shapes（Rectangle/Polyline/Polygon/Path）自绘五类图表（bar/hbar/line/area/donut），零额外原生依赖、零网页渲染，畸形数据降级文本，后续 windows-im-schedules-usage 用量页直接复用。3. 沙箱 HTML 卡：SandboxHtmlCard 使用 WebView2 配独立临时 UserDataFolder，初始化后强制关闭 AreHostObjectsAllowed、IsWebMessageEnabled、AreDefaultScriptDialogsEnabled、AreDevToolsEnabled，经 CoreWebView2.AddWebResourceRequestedFilter("*", All) 拦截全部外部/文件请求返回空 403，NavigationStarting 取消一切非初始加载导航；未安装 WebView2 运行时降级为只读文本摘要。4. PendingDockPanel 以一次仅展开一张的手风琴挂载在 BotChatView.DockSlot，提交后立即标记本地 answered 集合并调用 RefreshStateAsync。
+decisions:
+  winui-canvas-shapes-native-charts:
+    decision: Windows 原生图表统一采用纯 WinUI 3 内置 Canvas 与 Shapes（Rectangle/Polyline/Polygon/Path）矢量自绘，禁止 WebView/HTML 渲染图表，并登记为 tech/windows-client 规则
+    rationale: 零外部原生 DLL 依赖（无需绑定 Win2D C++ 运行时或第三方图表库）、跨 x64 自包含发布稳定且与 DPI 原生对齐，同时满足 windows-cards-dock 与 windows-im-schedules-usage 共用。
+  webview2-hardened-sandbox-html:
+    decision: 沙箱 HTML 卡使用独立临时用户数据目录的 WebView2，关闭全部宿主桥并经 WebResourceRequested 拦截全部网络/文件请求、NavigationStarting 禁导航，缺运行时降级只读
+    rationale: 遵循 planned change windows-cards-dock 安全要求，确保不可信 Bot HTML 内容无法联网或读取本地文件。
+alternatives: []
+risks: []

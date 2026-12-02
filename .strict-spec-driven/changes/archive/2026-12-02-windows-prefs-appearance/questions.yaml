@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-prefs-appearance
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: Windows 原生端尚无法读写团队偏好、管理侧栏分组排序或切换本机浅色/深色主题与中英文界面语言。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 1 条第三项与第 2 条第四项。
+    answer: 团队偏好经 set-prefs 读写（仅发改动键）；侧栏分组可新建、重命名、排序与二次确认删除；本机外观（跟随系统/浅色/深色）与语言（跟随系统/简体中文/English）即时生效并跨重启保留。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: roadmap-recommend 顺序选择。
+    answer: windows-models-capabilities 已归档，windows-prefs-appearance 为当前推荐变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 明暗仅由本机外观决定；未知主题回退默认；不改动既有聊天、连接与管理功能。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-prefs-appearance 界定。
+    answer: 落地 Dsh.Core TeamPrefs 差异构造与 App 团队偏好、分组管理及本机外观/语言即时切换。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

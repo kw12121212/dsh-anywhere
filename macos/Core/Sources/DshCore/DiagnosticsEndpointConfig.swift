@@ -236,7 +236,12 @@ public final class DiagnosticsEndpointStore: Sendable {
         try? fm.setAttributes([.posixPermissions: NSNumber(value: 0o600)], ofItemAtPath: tmpURL.path)
 
         if fm.fileExists(atPath: fileURL.path) {
+            #if os(Windows)
+            try fm.removeItem(at: fileURL)
+            try fm.moveItem(at: tmpURL, to: fileURL)
+            #else
             _ = try fm.replaceItemAt(fileURL, withItemAt: tmpURL)
+            #endif
         } else {
             try fm.moveItem(at: tmpURL, to: fileURL)
         }

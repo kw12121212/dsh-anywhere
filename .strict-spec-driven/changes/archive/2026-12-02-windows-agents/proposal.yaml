@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-agents
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地 Agent 管理全链路：Dsh.Core 实现 AgentsLogic.cs（DshAgents 成员/DSH Agent 解码、标题校验与 agent-add/session/takeover/rename/archive/remove/agent-chat/stop-agent 请求体；LocalAgents 列表与模型解码、自定义表单校验与参数切分及 local-agents/refresh/models/add/update/remove 请求体）并附 xUnit 测试；windows/App 在 Bot 详情面板新增「Agent」管理入口（成员 Agent 添加、只读查看会话、接管、重命名、归档与移除；DSH Agent 添加、聊天与停止）并在设置页新增「本地 Agent」区块（列表、刷新、查看模型与自定义 Agent 增删改且删除二次确认）；新增场景 windows/windows-agents 与 windows-app 主规格需求。
+  why:
+    - 完成里程碑完成标准第 5 条中成员 Agent、DSH Agent 与本地 Agent 全部能力，使 Windows 原生客户端与网页端及 macOS 对齐。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：AgentsLogic.cs 与 Dsh.Core.Tests/AgentsTests.cs
+    - windows/App/：AgentsDialogs.cs 及 MainWindow 详情面板 Agent 入口与设置页本地 Agent 区块
+    - 新增场景 windows/windows-agents 与 specs/windows-app.yaml 需求
+  out:
+    - 头像库/工作文件夹、记忆、模型服务商、能力、密钥连接器、IM/日程/用量、Bot 浏览器与关于 DS Bot
+unchanged_behavior:
+  - 既有 Bot/群管理、乐观写入、对话、侧栏、连接与 8 段完整回归口径不变
+roadmap:
+  milestone: windows-native-manage
+  planned_change: windows-agents

@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-team-sidebar-and-read-state:
+      strength: MUST
+      statement: 在线连接同步到 state 后，左侧 NavigationView 按服务端分组与 Main Bot 在前、置顶优先、最近活跃倒序渲染 Bot 与群条目（显示颜色圈头像、名称、工作状态、预览优先级与本机未读点）；本机已读状态按 harness 主机隔离持久化到独立 read-state.json（首次见某主机以当前 lastAt 打底避免满屏未读），打开聊天后未读点消失并跨重启保持。
+      scenarios:
+        sidebar-order-preview-and-read-state:
+          - GIVEN: 团队含 Main Bot、置顶项、普通分组条目与新的活动时间戳
+          - WHEN: 打开某未读条目并退出重启
+          - THEN: 侧栏按 Main Bot→置顶→最近活跃展示且打开后未读点消失并跨重启保持
+    windows-sidebar-search-and-needs-you:
+      strength: MUST
+      statement: 侧栏提供搜索框（快捷键 Ctrl+K 聚焦）按名称、预览摘要与角色大小写不敏感筛选条目；侧栏顶部提供「需要你」汇总入口并显示当前待处理总数，点击后内容区按类型分节列出所有待处理项并支持点按跳转到对应聊天。
+      scenarios:
+        ctrl-k-search-and-needs-you-jump:
+          - GIVEN: 团队存在多个 Bot/群以及待审批/待回答项
+          - WHEN: 用户按 Ctrl+K 搜索或点击「需要你」汇总中的某一项
+          - THEN: 搜索即时过滤侧栏；「需要你」显示正确计数且点按条目切换到目标聊天
+    windows-in-app-notice-banner:
+      strength: MUST
+      statement: 当应用内提醒开关开启（默认开启，持久化于 prefs.json）且非当前打开聊天收到白名单提醒（question/approval/message/group/done）时，顶部弹出 InfoBar 提醒横幅（约 8 秒自动收起，含查看按钮可切换到对应聊天）；当前打开聊天的提醒被抑制，设置页关闭开关后不再弹出横幅，不使用 Windows 系统 Toast 通知。
+      scenarios:
+        non-current-chat-shows-banner-and-toggleable:
+          - GIVEN: 应用打开 A 聊天，B 聊天产生白名单提醒
+          - WHEN: feed 收到 notice 事件或重连经 notices 补齐，随后用户点击查看或在设置页关闭开关
+          - THEN: 顶部弹出含 B 来源摘要的横幅、点按切换到 B，关闭开关后不再弹出
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-cards-dock
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: Bot 发起审批、提问、show_view 卡片、密钥请求、学习提案、连接器请求与浏览器交接时，Windows 原生端尚无停靠区可交互作答，也无原生图表与隔离 HTML 沙箱。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 4 条。
+    answer: 输入框上方停靠区按优先级列出当前聊天待办项且一次仅展开一张，支持审批、提问、show_view（含公式联动与原生矢量图表、畸形降级只读）、0.4.3 密钥卡（PasswordBox / ref-file 多行且不写日志）、学习/连接器/交接与断网隔离 WebView2 沙箱 HTML 卡，作答同步服务端。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: roadmap-recommend 顺序选择。
+    answer: windows-attachments-files 已归档，windows-cards-dock 是 Bot/群管理里程碑的前置依赖。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 禁止使用网页/WebView 渲染图表；密钥值绝不回显不进日志；不做群聊 @ 补全与 Side chat。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 图表选型与 0.4.3 密钥交付。
+    answer: 图表选定纯 WinUI 3 Canvas/Shapes 矢量绘制并登记 tech/windows-client；密钥卡同步支持 DS-Bot 0.4.3 delivery（vault/ref/file）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

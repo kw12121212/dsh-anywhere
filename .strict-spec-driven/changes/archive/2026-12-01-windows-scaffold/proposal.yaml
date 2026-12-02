@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-scaffold
+  status: proposed
+summary:
+  what:
+    - '建立 windows/ 原生工程骨架与门禁接入：纯 .NET 10 的 windows/Core（Dsh.Core 类库与 Dsh.Core.Tests xUnit 测试，带 Dsh.Core.sln 使 dotnet test windows/Core 在 Linux 与 Windows 均可直接运行）与 windows/App（WinUI 3 非打包自包含桌面应用，net10.0-windows10.0.19041.0、最低 10.0.17763.0、x64、复用 build/icon.ico、空主窗口占位）及根解决方案 windows/DshAnywhere.sln；通过 windows/Directory.Build.props 在构建期从仓库根 package.json 读取 version 写入程序集版本与文件版本，沿用显示名 DSH Anywhere 与身份元数据；新增 scripts/windows-package.mts 与单测，并在 .github/workflows/package.yml 增加 package-windows-native job（windows-latest、if: github.ref_type != ''tag''、上传工作流 artifact dsh-anywhere-windows-native，不进 Release，Electron dist:win 不变），同步 scripts/workflows.test.mts 结构断言；config.yaml 完整回归命令追加 dotnet test windows/Core；新增 tech/windows-client 并扩展 tech/packaging 版本单一来源规则；同步 .gitignore、AGENTS.md 与 README.md。'
+  why:
+    - windows-native-foundation 里程碑其余 5 个 planned change 及后续 windows-native-chat、windows-native-manage、windows-native-release 全部直接或间接依赖 windows-scaffold；必须先确立 windows/Core 纯逻辑测试门禁、WinUI 3 非打包自包含工程形态、版本号单一来源与 CI 原生打包链路，后续协议重写与界面交付才能推进。
+scope:
+  in:
+    - windows/ 解决方案与构建属性（DshAnywhere.sln、Directory.Build.props）
+    - windows/Core（Dsh.Core.sln、Dsh.Core 类库含 AppIdentity 与 VersionSpec、Dsh.Core.Tests xUnit 测试）
+    - windows/App（WinUI 3 非打包自包含占位应用，net10.0-windows10.0.19041.0、x64、使用 build/icon.ico）
+    - scripts/windows-package.mts 及 Vitest 单测 scripts/windows-package.test.mts
+    - .github/workflows/package.yml 新增 package-windows-native job 与 scripts/workflows.test.mts 结构断言更新
+    - .strict-spec-driven/config.yaml 完整回归命令与 context 更新
+    - .strict-spec-driven/changes/windows-scaffold/tech/（新建 windows-client、更新 packaging）
+    - .gitignore、AGENTS.md 与 README.md 同步
+    - 'Windows 开发宿主回归兼容修复（不改变 macOS/Linux 运行时行为）：scripts/macos-release.test.mts 读取 package.json 版本、scripts/macos-package.test.mts 在 win32 跳过 POSIX 0o111 断言、macos/Core 四处 replaceItemAt 增补 #if os(Windows) 分支'
+  out:
+    - 内置 Tailscale、tsnet、SOCKS5 分流或任何 VPN 驱动
+    - DS-Bot 协议层实现（windows-core-protocol）与网络、会话、设置、界面功能（后续变更交付）
+    - Release 切换、卸载 Electron 旧版与自更新（windows-native-release 承接）
+    - MSIX 打包、代码签名、Microsoft Store 与 ARM64 构建
+    - Electron Windows/Linux 打包（dist:win / dist:linux）、macOS 原生与 Android 端任何行为或发布流程改动
+unchanged_behavior:
+  - Electron 桌面端全部主规格行为与 Windows/Linux 打包产出（dist:win / dist:linux）不变
+  - release.yml 在 v* tag 发布时仍只发布既定四类安装包与 SHA256SUMS，不混入原生 Windows 产物
+  - package.json 仍为全仓库唯一版本登记处
+  - Android core JVM 测试、macOS Core Swift 测试及 80% 行覆盖率门槛范围（src/**/*.ts 与 scripts/**/*.mts）不变，C# 代码不设覆盖率门槛
+  - .github/workflows/ 仍仅包含 package.yml、release.yml 与 artifact-cleanup.yml
+roadmap:
+  milestone: windows-native-foundation
+  planned_change: windows-scaffold

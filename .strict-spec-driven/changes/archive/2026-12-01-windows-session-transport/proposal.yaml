@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-session-transport
+  status: proposed
+summary:
+  what:
+    - 在 Dsh.Core 补充纯 BCL 会话与传输编排层（HttpLocation、SessionCookieStore 含可注入 ICookieProtector、OriginHeaderPolicy/OriginScopedHttpTransport、SessionEstablisher 单次 token 建会话与 <=5 次同源重定向、ConnectionCopy 文案、WindowsSessionController 完整 DS-Bot 0.4.3 feed 轮换续传与连接/门禁/退避/版本提示编排），并在 windows/App 实现 SocketsHttpHandler（UseCookies=false、AllowAutoRedirect=false）传输与 ResponseHeadersRead 流式 SSE、DPAPI CurrentUser 加密 cookie 持久化（存 %LOCALAPPDATA%\DSH Anywhere Native\）、系统睡眠/会话锁定恢复补齐（最小化不断开）以及带顶部状态条/可关闭版本提示条/本地连接错误页（含 tailnet Tailscale 提示）/本地重新认证页/403 trusted-host 提示页与基础地址输入表单的 WinUI 3 主界面；新建 windows/windows-connect-and-session 场景、windows-app 主规格及 tech/windows-client 网络与存储边界规则。
+  why:
+    - windows-core-protocol 已提供纯协议核心，但 windows/App 仍为静态占位窗口，尚无法通过系统网络建立 dsh 会话、DPAPI 加密持久化 cookie、执行 DS-Bot 0.4.3 轮换续传 feed 订阅或在 401/403/断网时给出本地引导；落地后后续设置页、分栏外壳、诊断上报与对话/管理界面才能在此连接引擎上构建。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：HttpLocation.cs、SessionCookieStore.cs（ICookieProtector 抽象）、OriginScopedTransport.cs、SessionEstablisher.cs、ConnectionCopy.cs、WindowsSessionController.cs（含 DS-Bot 0.4.3 Last-Event-ID 续传、>=1s 轮换不闪重连、首帧重置退避、代际守卫、resumed!=true 才重拉聊天）及全量 xUnit 测试
+    - windows/App/：SocketsHttpHandler 传输（UseCookies=false、AllowAutoRedirect=false、10 秒探测超时、ResponseHeadersRead 原始按行 SSE 读取）、DpapiCookieProtector（System.Security.Cryptography.ProtectedData CurrentUser）、系统电源休眠/会话解锁监听（最小化不断开）、WinUI 3 主视图（状态条、可关闭版本提示条、连接错误页含 tailnet 提示、401 重认证页、403 trusted-host 提示页、内联地址输入表单）
+    - 新建场景 windows/windows-connect-and-session、新建主规格 windows-app、delta-tech 扩展 tech/windows-client（网络与存储边界规则）
+  out:
+    - 内置 Tailscale、tsnet、SOCKS5 分流或任何 VPN 驱动（完全依赖系统 Tailscale 客户端）
+    - 完整首次设置引导页、NavigationView 设置页与 Electron 配置迁移（下一变更 windows-setup-settings 承接）
+    - NavigationView 三栏外壳、快捷键、窗口状态记忆与单实例（windows-shell-window 承接）
+    - 诊断上报、团队/聊天/管理业务界面与 Release 切换自更新
+unchanged_behavior:
+  - Electron 桌面端及 %APPDATA%\DSH Anywhere\ 配置目录不被原生端读写或修改
+  - Android 客户端、macOS 原生客户端与共享 testdata/ 夹具行为不变
+  - windows/Core 保持纯 BCL 零第三方与 Windows API 依赖，dotnet test windows/Core 跨平台可直接通过
+  - config.yaml 完整回归命令、80% Node 覆盖率门槛范围及 package.yml/release.yml 产物隔离规则不变
+roadmap:
+  milestone: windows-native-foundation
+  planned_change: windows-session-transport

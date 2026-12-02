@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-memory-management:
+      strength: MUST
+      statement: Windows 原生客户端支持按 Bot、群与团队查看记忆（memory-view/memory-layer，长条目可展开复制）、向记忆提问（memory-ask，进行中可见）、新增（memory-add）、编辑（memory-edit）、置顶（memory-pin）、在层级间移动（memory-move）、遗忘（memory-forget，须二次确认）、查看历史与恢复（memory-history/memory-restore）及撤销整理（memory-tidy-undo）；仅展示服务端返回内容，记忆正文不写入日志。
+      scenarios:
+        memory-view-ask-edit-history-and-forget:
+          - GIVEN: 客户端在线连接并打开 Bot/群/团队记忆面板
+          - WHEN: 查看记忆、提问、新增/编辑/置顶/移动/遗忘或查看历史恢复
+          - THEN: 请求发往对应 memory-* 端点并刷新视图，遗忘须二次确认，失败保留列表并展示服务端原因
+  MODIFIED: {}
+  REMOVED: {}

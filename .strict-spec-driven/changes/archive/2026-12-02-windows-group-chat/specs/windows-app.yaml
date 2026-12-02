@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-group-chat-collaboration:
+      strength: MUST
+      statement: 群聊渲染成员归属名称与色标、群公告条（存在时显示）及轮次事件；输入 @ 在输入框上方弹出成员补全列表支持键盘/点按插入与多次 @；支持引用其他聊天摘要插入输入框、查看群目标与阶段进度及群进度（room-progress）、以及停止整个群工作（stop-room-work）或单个正在工作的成员（stop-member-work）。
+      scenarios:
+        group-mention-announcement-and-stop:
+          - GIVEN: 用户打开含多个成员与群公告的群聊
+          - WHEN: 输入 @ 选择成员、点击群进度或停止群/单个成员工作
+          - THEN: 显示群公告与成员归属，@ 补全准确插入，停止与进度请求发往对应端点并同步状态
+    windows-chat-status-bars:
+      strength: MUST
+      statement: 聊天页顶部按 state 字段存在显隐状态条：后台任务条列出运行中任务并支持逐个停止（bot-stop-task）；电脑操作请求条支持拒绝/本次/总是（computer-app-answer）与停止操控（computer-stop）；模型失败修复卡展示可读原因与修复指引（余额不足附公开充值页链接）；字段缺失或畸形时安全隐藏不崩溃。
+      scenarios:
+        tasks-computer-asks-and-repair-bar:
+          - GIVEN: state 含后台任务、电脑操作请求或模型失败修复项
+          - WHEN: 打开对应聊天并点击停止任务或作答电脑操作请求
+          - THEN: 分别调用 bot-stop-task / computer-app-answer 生效，畸形数据降级隐藏不崩溃
+  MODIFIED: {}
+  REMOVED: {}

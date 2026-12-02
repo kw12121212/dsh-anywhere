@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-memory
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: Windows 原生端尚无法查看或管理 Bot、群与团队记忆及历史版本。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 2 条第三项。
+    answer: 支持按 Bot、群与团队查看记忆、提问（进行中可见）、新增、编辑、置顶、层级移动、遗忘（二次确认）、查看历史与恢复、撤销整理，长条目可展开复制且只显示服务端返回内容。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: roadmap-recommend 顺序选择。
+    answer: windows-im-schedules-usage 已归档，windows-memory 为当前推荐变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 记忆正文不写入日志；不改动既有聊天与管理功能。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-memory 界定。
+    answer: 落地 Dsh.Core MemoryPanel（覆盖全部共享夹具）与 App 记忆管理弹窗。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

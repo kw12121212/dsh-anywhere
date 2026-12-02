@@ -33,7 +33,7 @@ risks:
   - 未签名安装程序与自更新下载的文件会触发 SmartScreen 或 Mark-of-the-Web：须验证 HttpClient 下载文件无 Zone.Identifier 时静默安装不被拦截，并在 README 写明首次安装的绕过步骤
   - 安装程序工具选型（Inno Setup、WiX 或 NSIS 包装自包含产物）影响静默安装、按用户安装与卸载 Electron 版的实现，须在 windows-release-switch 提案中确定并登记 tech/packaging
   - 发布流程分 CI 构建与本地同步两段：沿用强制前置校验与先同步后上传的顺序，避免半发布
-status: proposed
+status: complete
 notes:
   - 2026-11-22 用户确认：Windows 桌面端采用与 macOS 相同的设计——原生代码（C# + WinUI 3 / Windows App SDK）、不内置 Tailscale（tailnet 依赖系统 Tailscale 客户端）、宽屏分栏、CI 构建未签名安装包并加自更新，排在 macOS 四个里程碑之后；Linux 继续使用 Electron，不在本次规划
 details: 构建：release.yml 的 Windows job 改为 dotnet publish 自包含原生应用并用选定的安装程序工具打包为按用户安装的安装程序，生成 .sha256；版本由 package.json 注入并在打包前校验 tag。自更新：latest.json Windows 条目（版本、安装程序文件名、sha256），解析与比较放 Dsh.Core 测试；App 下载到临时目录、校验后退出并以静默参数启动安装程序，安装程序完成后重新启动应用。发布脚本：复用 macos-release 时建立的同步流程（或同一脚本扩展）用 gh 下载 Windows 资产同步到 DSH_UPDATES_DIR，沿用强制前置校验。

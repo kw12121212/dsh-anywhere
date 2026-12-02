@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-core-protocol
+  status: proposed
+summary:
+  what:
+    - '在 windows/Core（Dsh.Core 纯 BCL .NET 10 类库，零网络 IO、零第三方与 Windows API 依赖）中以 C# 实现 DS-Bot 0.4.3 协议层与解码模型：严格保序 JSON 解析/编码器（DshJson）、harness URL 校验/token 剥离/脱敏/tailnet 判定与配置文件原子读写（HarnessUrl、HarnessConfigStore）、dsh 会话失效判定与 cookie 解析筛选（SessionAuth、SessionCookies）、先验证再保存编排（SetupCheck）、传输抽象（IHttpTransport、ISseStream、IMuxTextSession、DsbotTransportClient）、DS-Bot API 信封与错误码映射（DsbotApi）、状态与聊天模型（DsbotModels）、DS-Bot 0.4.3 SSE 解析（含帧派发 id 与 : rotate 注释）、feed 同步状态机与连接状态机（含轮换判定、Last-Event-ID 续传游标与 FeedHello.Resumed）、版本比对（基准 DS-Bot 0.4.3 / dsh 0.2.2-rc.3）与 hello 能力位（DsbotHello、Capabilities、DsbotVersions）、RFC 6455 WebSocket 帧编解码与 dsh mux/附件 RPC（WsFrameCodec、DshMux、AttachmentMessages）、团队列表/预览/分组/工作短语/统计（I18n、WorkPhrase、TeamSections、TeamPreview、TeamHome、BotStatsText）以及卡片/聊天/Markdown/群聊/SideChat 解码（Cards、ChatRender、MarkdownParse、RoomChat、SideChat）；并在 Dsh.Core.Tests 中直接读取仓库根共享 testdata/harness-url-vectors.json 与 testdata/dsbot/*（含全部 *-043 夹具）完成全量 xUnit 覆盖。'
+  why:
+    - windows-native-foundation 后续的传输会话、首次设置/设置页、窗口外壳与诊断，以及整个 windows-native-chat 与 windows-native-manage 里程碑全部依赖 Dsh.Core 提供跨平台可测、与 Kotlin（0.4.3）和 Swift 语义一致的纯协议层；同时按 DS-Bot 0.4.3 最新协议直接落地，避免引入 macOS 0.3.10 旧行为漂移。
+scope:
+  in:
+    - windows/Core/Dsh.Core/ 协议层与解码模型全部 C# 源文件（纯 BCL，零第三方与平台依赖，无网络 IO）
+    - windows/Core/Dsh.Core.Tests/ 全量 xUnit 测试，读取仓库根共享 testdata/harness-url-vectors.json 与 testdata/dsbot/*（含 update-check-043、feed-stream-043、provider-detail-043、provider-models-save-removed-043）
+  out:
+    - windows/App 的 WinUI 3 界面、HttpClient 具体传输、DPAPI 加密存储与窗口功能（后续变更交付）
+    - 内置 Tailscale、tsnet、SOCKS5 分流或任何网络 IO 实现
+    - Electron、Android、macOS 客户端的任何行为、构建或发布流程改动
+unchanged_behavior:
+  - Electron 桌面端、Android :app 与 android/core、macOS 原生全部既有行为与回归通过状态不变
+  - windows/Core 纯 BCL 约束、VersionSpec 单源版本公式与 AppIdentity 常量不变
+  - windows/App 占位外壳、scripts/windows-package.mts 与 CI 工作流行为不变
+  - 共享 testdata/ 目录内容不被破坏，Kotlin 与 Swift 回归继续通过
+roadmap:
+  milestone: windows-native-foundation
+  planned_change: windows-core-protocol

@@ -1,0 +1,63 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-scaffold
+open: []
+resolved:
+  - id: windows-stack
+    question: Windows 原生版用什么技术？
+    context: 里程碑 intake 问题 windows-stack 已确认（2026-11-22）：决定代码复用、工程结构与回归命令。
+    answer: C# + WinUI 3（.NET 10 / Windows App SDK 非打包自包含），协议层在 Dsh.Core 中用 C# 重写并与 Kotlin、Swift 共享测试向量。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: windows-order-linux
+    question: Windows 原生排在哪，Linux 怎么处理？
+    context: 里程碑 intake 问题 windows-order-linux 已确认（2026-11-22）：决定推荐顺序与 Electron 工程去留。
+    answer: 排在 macOS 四个里程碑之后（已完成）；Linux 保留 Electron，不在本次规划。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: windows-min-version
+    question: 最低支持的 Windows 版本与架构？
+    context: 里程碑 intake 问题 windows-min-version 建议默认 Windows 10 1809+、仅 x64；未提出更改。
+    answer: 最低 Windows 10 1809（10.0.17763.0），目标 SDK 10.0.19041.0，仅 x64。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 里程碑与计划变更说明当前缺口。
+    answer: 仓库目前尚无 windows/ 原生工程骨架与 .NET 回归门禁，windows-native-foundation 其余 5 个计划变更以及后续 windows-native-chat/manage/release 共 23 个计划变更因依赖 windows-scaffold 均无法开工。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 验收标准来自计划变更与里程碑 done_criteria。
+    answer: windows/Core 可直接通过 dotnet test windows/Core 运行并校验版本单一来源与身份常量（已接入 config.yaml 完整回归命令）；windows/App 可在 Windows 上构建发布并在桌面启动显示带正确应用名与版本号的占位主窗口；package.yml 的 package-windows-native job 可在 windows-latest 构建并上传自包含产物 artifact 且不混入 Release。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 里程碑推进顺序触发。
+    answer: macos-native-release 已全部完成，用户要求按 strict-roadmap-recommend 依次推进并完成全部 Windows 原生里程碑，windows-scaffold 是唯一前置依赖已满足的首个计划变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 里程碑 scope.out 与既有平台保护要求。
+    answer: 不内置 Tailscale/tsnet/SOCKS5；不实现 DS-Bot 协议或业务页面；不修改 Electron dist:win / dist:linux、macOS 原生、Android 与 release.yml 发布产物；不做 MSIX、签名、Store 或 ARM64。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-scaffold 范围界定。
+    answer: 严格按 planned change windows-scaffold 建立 C#/.NET 10 Dsh.Core 与 WinUI 3 非打包自包含 App 骨架、版本单一来源、打包脚本与 CI artifact job、回归门禁接入、tech/windows-client 与 tech/packaging 标准更新及文档同步。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

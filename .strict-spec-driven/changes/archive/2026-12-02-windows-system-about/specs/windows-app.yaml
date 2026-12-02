@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-system-about-page:
+      strength: MUST
+      statement: 设置页提供「关于 DS Bot」页：显示远端 DS-Bot 与 dsh 当前版本及与已测基准（0.4.3 / 0.2.2-rc.3）的比对、检查（update-check）与安装（update-install / dsh-update-install）DS-Bot 与 dsh 更新（安装前二次确认并说明服务可能重启与会话失效，完成后刷新版本提示）、repo-stars 紧凑星数与仓库跳转，以及查看/复制与二次确认清理（diagnostics / diagnostics-log / diagnostics-clear）DS-Bot 诊断日志；与本应用自身的关于、诊断上报与自更新相互独立。
+      scenarios:
+        versions-update-install-and-diag-logs:
+          - GIVEN: 客户端在线连接并打开「关于 DS Bot」
+          - WHEN: 查看版本、检查/安装更新或查看/清理诊断日志
+          - THEN: 版本与基准正确显示、安装须二次确认、日志可查看复制且清理须二次确认，拒绝时显示服务端原因
+  MODIFIED: {}
+  REMOVED: {}

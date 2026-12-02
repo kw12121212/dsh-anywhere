@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: windows-git-bash-ci-windows-latest-node-tar-zip-262f09
+  title: Windows Git Bash 与 CI windows-latest 中 Node 调用 tar 打包 zip 必须显式指定 System32\tar.exe
+category: tooling
+status: active
+created_at: '2026-12-01T13:17:28.669Z'
+updated_at: '2026-12-01T13:17:28.669Z'
+context: '在 Windows 上使用 Node spawnSync 调用 tar -a -c -f <zip> 打包自包含产物（包括本地 Git Bash 与 GitHub Actions windows-latest 的 shell: bash）'
+observation: '裸调用 tar 会命中 Git 附带的 GNU tar，把 C:\... 盘符误判为远程主机并报 tar: Cannot connect to C: resolve failed（exit 128）'
+takeaway: Windows 打包脚本调用 bsdtar 打包 zip 时必须显式定位 %SystemRoot%\System32\tar.exe（或改用非 tar 工具），切勿依赖 PATH 中的裸 tar
+applies_when: '在 Windows 宿主或 GitHub Actions windows-latest (shell: bash) 的脚本中调用 tar 打包或解压 Windows 路径'
+occurrences:
+  - origin: windows-scaffold
+    date: '2026-12-01'
+    evidence: 'node scripts/windows-package.mts 在 Git Bash 首次执行报 tar: Cannot connect to C: resolve failed (exit 128)，改为 resolveWindowsTar() 指向 System32\tar.exe 后一次通过'

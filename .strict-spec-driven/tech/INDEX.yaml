@@ -55,3 +55,7 @@ standards:
     title: webview 远程内容隔离
     category: security
     path: .strict-spec-driven/tech/webview-isolation.yaml
+  - id: windows-client
+    title: Windows 原生客户端工程约定
+    category: tooling
+    path: .strict-spec-driven/tech/windows-client.yaml

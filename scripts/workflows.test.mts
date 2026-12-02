@@ -79,6 +79,10 @@ describe('config.yaml 完整回归口径', () => {
     expect(regressionCommand()).toContain('swift test --package-path macos/Core')
   })
 
+  it('回归命令尾部包含 Windows Core .NET 测试段（tech/windows-client 的 windows-core-tests-in-regression）', () => {
+    expect(regressionCommand()).toContain('dotnet test windows/Core')
+  })
+
   it('android/gradlew 在 git 索引中可执行（100755），回归命令末段可直接运行', () => {
     // Windows 提交不保留可执行位：100644 会让 Linux/macOS 上的回归命令以 permission denied 失败。
     const entry = execFileSync('git', ['ls-files', '-s', 'android/gradlew'], { cwd: repoRoot, encoding: 'utf8' })
@@ -93,16 +97,14 @@ describe('package.yml', () => {
       'workflow_call',
       'node-version: 22',
       'npm ci',
-      'npm run dist:linux',
-      'npm run dist:win',
-      'uses: actions/upload-artifact@v7',
-      'if-no-files-found: error',
-      'dist/*.AppImage',
-      'dist/*.deb',
-      'dist/*_installer.exe'
+      'npm run dist:linux'
     ]) {
       expect(workflow).toContain(fragment)
     }
+    // Electron 矩阵只剩 Linux：Windows 产物由原生安装器 job 承接（windows-release-switch）。
+    expect(workflow).toContain('os: [ubuntu-latest]')
+    expect(workflow).not.toContain('npm run dist:win')
+    expect(workflow).not.toContain('dist/*_installer.exe')
     // 负向断言：Go/Wails/GTK 与 NSIS choco 步骤不得回流，也不得直接调 electron-builder；
     // 版本号来自 package.json，不再需要为 git describe 深拉取标签。
     for (const forbidden of [
@@ -119,6 +121,25 @@ describe('package.yml', () => {
     ]) {
       expect(workflow).not.toContain(forbidden)
     }
+  })
+
+  it('包含原生 Windows Inno Setup 安装器 job 且产出 installer.exe 与 .sha256', () => {
+    const workflow = repoFile('.github', 'workflows', 'package.yml')
+    for (const fragment of [
+      'package-windows-installer:',
+      'runs-on: windows-latest',
+      "dotnet-version: '10.0.x'",
+      'choco install innosetup',
+      'node scripts/windows-installer.mts',
+      'name: dsh-anywhere-windows-installer',
+      'dist/windows-installer/dsh-anywhere_*_windows_amd64_installer.exe',
+      'dist/windows-installer/dsh-anywhere_*_windows_amd64_installer.exe.sha256'
+    ]) {
+      expect(workflow).toContain(fragment)
+    }
+    // 打包逻辑集中在 scripts/windows-installer.mts，不得在工作流内直接复制 dotnet publish / iscc 命令。
+    expect(workflow).not.toContain('dotnet publish')
+    expect(workflow).not.toContain('ISCC.exe dist')
   })
 
   it('包含 macOS 原生 .app 预览打包 job 且 Release tag 期间跳过', () => {
@@ -141,9 +162,24 @@ describe('package.yml', () => {
     for (const forbidden of ['swift build', 'codesign', 'xcodebuild', 'ditto']) {
       expect(workflow).not.toContain(forbidden)
     }
-    // Electron 矩阵不再包含 macOS（原生 job 承接）。
-    expect(workflow).toContain('os: [ubuntu-latest, windows-latest]')
+    // Electron 矩阵不再包含 macOS 与 Windows（均由原生 job 承接）。
+    expect(workflow).toContain('os: [ubuntu-latest]')
     expect(workflow).not.toContain('os: [ubuntu-latest, macos-latest')
+    expect(workflow).not.toContain('os: [ubuntu-latest, windows-latest')
+  })
+
+  it('Windows 安装器 job 随 Release tag 一并构建并进入 release.yml 断言（取代旧预览 zip job）', () => {
+    const workflow = repoFile('.github', 'workflows', 'package.yml')
+    const release = repoFile('.github', 'workflows', 'release.yml')
+    const winInstBlock = workflow.split('  package-windows-installer:')[1] ?? ''
+    expect(winInstBlock).toContain('node scripts/windows-installer.mts')
+    expect(winInstBlock).not.toContain("if: github.ref_type != 'tag'")
+    // 旧预览 zip job 不再保留在 package.yml 中。
+    expect(workflow).not.toContain('package-windows-native:')
+    expect(workflow).not.toContain('Compress-Archive')
+    expect(release).not.toContain('windows_native_x64')
+    expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe')
+    expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe.sha256')
   })
 })
 
@@ -255,19 +291,25 @@ describe('electron-builder.yml', () => {
     expect(config).not.toContain('afterPack:')
   })
 
-  it('产物命名模板与 release.yml 的断言一一对应（macOS 由原生脚本承接，macos-release-switch）', () => {
-    // electron-builder 只打 Windows/Linux；模板用 ${version}，release.yml 断言用 ${VERSION}
-    for (const name of ['windows_amd64_installer.exe', 'linux_amd64.AppImage', 'linux_amd64.deb']) {
+  it('产物命名模板与 release.yml 的断言一一对应（macOS 与 Windows 由原生脚本承接）', () => {
+    // electron-builder 只打 Linux；模板用 ${version}，release.yml 断言用 ${VERSION}
+    for (const name of ['linux_amd64.AppImage', 'linux_amd64.deb']) {
       expect(config).toContain(`dsh-anywhere_\${version}_${name}`)
       expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
     }
+    // Windows 原生安装程序由 scripts/windows-installer.mts 产出并断言。
+    expect(repoFile('scripts', 'windows-installer.mts')).toContain('windows_amd64_installer')
+    expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe')
+    expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe.sha256')
     // macOS dmg/zip 由 scripts/macos-package.mts 产出并断言。
     for (const name of ['macos_universal.dmg', 'macos_universal.zip']) {
       expect(repoFile('scripts', 'macos-package.mts')).toContain('dsh-anywhere_${version}_' + name)
       expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
     }
-    // Electron 配置不再包含 macOS 打包段。
+    // Electron 配置不再包含 macOS 与 Windows NSIS 打包段。
     expect(config).not.toContain('mac:')
+    expect(config).not.toContain('nsis:')
+    expect(config).toContain('win: []')
   })
 })
 

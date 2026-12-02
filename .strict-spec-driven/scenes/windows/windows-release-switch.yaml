@@ -1,0 +1,31 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-release-switch
+  title: Windows 原生发布切换与 Electron 卸载检测
+area: windows
+status: draft
+actors:
+  - name: maintainer
+    role: 维护者，打 v* tag 发布原生 Windows 安装程序
+  - name: user
+    role: 已装 Electron 版的 Windows 用户，安装原生版
+preconditions:
+  - windows-native-manage 已完成且变更分支合入 main
+main_flow:
+  build-and-release-installer:
+    action: 维护者打 v* tag 触发 Release 工作流，在 Windows runner 构建 Inno Setup 原生安装程序与 .sha256 并发布（Electron 只产出 Linux 包，tag 与 package.json 版本一致性校验保持）
+    covered_by:
+      - spec_id: app-identity
+        requirement_id: unified-packaging-identity
+exception_flows:
+  electron-version-present:
+    trigger: 用户机器上仍存在 Electron 版卸载注册表项
+    steps:
+      prompt-uninstall:
+        action: 原生安装程序提示先卸载 Electron 版再继续安装
+        covered_by:
+          - spec_id: app-identity
+            requirement_id: unified-packaging-identity

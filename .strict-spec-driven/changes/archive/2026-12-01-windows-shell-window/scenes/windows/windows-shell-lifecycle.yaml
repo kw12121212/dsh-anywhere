@@ -1,0 +1,42 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-shell-lifecycle
+scene:
+  title: Windows 原生主窗口外壳、状态记忆与单实例
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，使用三栏外壳、快捷键、多屏窗口恢复与单实例启动
+  preconditions:
+    - Windows 原生客户端已启动或已在线连接
+operations:
+  ADDED:
+    exception_flows:
+      second-launch:
+        trigger: 应用已在运行时用户再次启动 DshAnywhere.exe
+        steps:
+          activate-existing:
+            action: 新进程经 AppInstance 重定向激活到已有实例后立即退出（exit 0），已有主窗口取消最小化并置前获焦，当前页面与配置不受影响
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: windows-single-instance
+    main_flow:
+      use-three-column-shell:
+        action: 在线态主窗口呈现 Mica 背景三栏外壳（左 NavigationView 团队侧栏与底部设置入口、中聊天内容区、右可开合详情面板），窄窗自动折叠侧栏，顶部状态条与版本提示条不遮挡内容
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-three-column-shell
+      invoke-shell-commands:
+        action: 用户经命令栏或快捷键触发重新加载（F5 / Ctrl+R）、打开设置（Ctrl+,）、开关详情面板或查看关于 DSH Anywhere 对话框，关闭主窗口退出应用
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-commands-and-shortcuts
+      save-and-restore-window-state:
+        action: 关闭主窗口时原子保存位置、尺寸、最大化及侧栏/详情开合状态到 window-state.json；下次启动与任一可见显示器相交则恢复，离屏或文件损坏时按默认尺寸主屏居中
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-window-state-memory
+  MODIFIED: {}
+  REMOVED: {}

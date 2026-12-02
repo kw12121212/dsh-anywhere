@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-secrets-connectors
+sections:
+  Implementation:
+    core-secrets-connectors:
+      text: 实现 Dsh.Core/SecretsAndConnectors.cs（SecretsSettings/Connectors/Mail 含 0.4.3 external 与 delivery）及 Dsh.Core.Tests/SecretsConnectorsTests.cs
+      status: complete
+    app-secrets-connectors-ui:
+      text: 实现 windows/App/SecretsConnectorsDialogs.cs 并在 MainWindow 设置页接入「密钥」「连接器与邮箱」入口，PendingDock 密钥卡/连接器请求卡接入直达联动
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 构建并启动 DshAnywhere.exe 验证正常渲染与退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-secrets-connectors && strict-spec-cli verify windows-secrets-connectors
+      status: complete
+      command: strict-spec-cli ready windows-secrets-connectors && strict-spec-cli verify windows-secrets-connectors
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

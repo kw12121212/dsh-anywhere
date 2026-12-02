@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-bot-chat
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地完整私聊体验：Dsh.Core 新增 BotChatApi（chat/earlier/send/stop-member-work/resume/bot-new-part/bot-open-part/run-stats/exchange 请求体构造）、Outbox（发送中/待确认/未发送与两轮对账防重复、永不自动重发）、ChatCache（按 host:kind:id 16 条内存 LRU 缓存、ScrollMemory 50 条滚动记忆与回到最新计数状态），并在 WindowsSessionController 暴露聊天读写动作接口；windows/App 新增原生 MarkdownRenderer（基于 MarkdownParse 渲染可选择 RichTextBlock、等宽代码块带复制按钮、横向可滚动表格带 TSV 复制、http/https 经系统默认浏览器 Launcher 打开、服务器文件链接回调打开）与 BotChatView（私聊条目流、折叠工具步骤、向上分页、SSE 流式回复拼接不跳滚、发送箱状态行与手动重试/删除、Enter 遵循团队偏好、命令栏停止/恢复/分段切换/新分段/运行统计/Bot 间消息、缓存秒切与「回到最新 / N 条新消息」按钮）；新增场景 windows/windows-bot-chat 与 windows-app 主规格需求。
+  why:
+    - windows-team-sidebar 已完成团队浏览与选择，落地私聊核心能力后用户即可在 Windows 原生客户端与 Bot 进行完整流式对话、翻阅历史、管理分段与发送箱重试，同时形成供后续群聊、卡片停靠区、Side chat 与附件复用的聊天渲染组件。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：BotChatApi.cs、Outbox.cs、ChatCache.cs、WindowsSessionController.cs 暴露聊天 API（FetchChatPageAsync/FetchEarlierAsync/SendChatMessageAsync/CallBotActionAsync/RefreshStateAsync）、Dsh.Core.Tests/BotChatCoreTests.cs
+    - windows/App/：MarkdownRenderer.cs（原生 WinUI 3 RichTextBlock/代码块复制/表格/链接）、BotChatView.xaml/.cs（私聊完整界面）、MainWindow 集成 BotChatView 与 SSE 聊天事件/resumed 重拉联动
+    - 新增场景 windows/windows-bot-chat 与 specs/windows-app.yaml 需求
+  out:
+    - 交互卡片停靠区与图表/WebView2 沙箱（windows-cards-dock 承接）
+    - 群聊 @ 补全、群目标与后台任务条（windows-group-chat 承接）
+    - Side chat 旁路会话（windows-side-chat 承接）与附件上传/分块下载（windows-attachments-files 承接）
+unchanged_behavior:
+  - 既有连接、0.4.3 轮换续传、设置、迁移、诊断、窗口状态、单实例与团队侧栏行为保持不变
+  - 聊天正文与缓存仅驻留内存，绝不写入磁盘或日志
+  - windows/Core 纯 BCL 零外部依赖与完整 8 段回归口径不变
+roadmap:
+  milestone: windows-native-chat
+  planned_change: windows-bot-chat

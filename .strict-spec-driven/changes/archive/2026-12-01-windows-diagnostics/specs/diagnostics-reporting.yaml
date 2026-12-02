@@ -1,0 +1,49 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: diagnostics-reporting
+operations:
+  ADDED: {}
+  MODIFIED:
+    endpoint-config-desktop:
+      strength: MUST
+      statement: 桌面设置窗口/设置页(Electron 于 Windows/Linux、原生 macOS 与原生 Windows)提供「诊断上报」条目,语义与 Android 侧一致:默认未配置即应用零行为变化(不产生、不保存、不发送任何报告);实时校验,仅合法 https 地址可保存,保存后原子持久化到配置目录的独立文件并开启;可清除,清除时删除配置与本地待发队列并回到未配置;设置页的打开、聚焦、取消与保存交互不影响主窗口连接。
+      scenarios:
+        windows-settings-entry-validation:
+          - GIVEN: 原生 Windows 客户端设置页已打开且诊断上报未配置
+          - WHEN: 查看「诊断上报」条目,分别输入 http://insecure.test/ 与 https://diag.example.ts.net:18790 并尝试保存,随后清除
+          - THEN: 未配置状态可见;http 地址保存不可用并显示仅接受 https 的原因;合法地址保存后原生数据目录独立 diagnostics.json 持久化该端点并开启上报;清除后删除配置与待发队列回到未配置
+    crash-persist-next-launch:
+      strength: MUST
+      statement: 崩溃类事件发生时,客户端先把脱敏后的报告原子写入本地(写入中断不留半份文件),安卓未捕获异常、Electron 主进程未捕获异常、原生 macOS 未捕获异常/致命信号与原生 Windows 未捕获异常(AppDomain/TaskScheduler/WinUI UnhandledException)随后按系统默认行为终止进程,进程本次不尝试网络发送;下次启动发现未发送报告时连同待发队列批量补报;桌面渲染进程崩溃时进程仍存活,报告落盘后进入待发队列即时尝试。
+      scenarios:
+        windows-crash-then-restart-reports:
+          - GIVEN: 原生 Windows 客户端已配置诊断端点
+          - WHEN: 应用发生未捕获异常崩溃后重新启动
+          - THEN: 崩溃前仅同步原子落盘脱敏报告不发网络请求,下次启动时崩溃报告连同待发队列被补报且不含 token 与 cookie
+    error-state-capture:
+      strength: MUST
+      statement: 诊断上报开启时:主窗口或主页面显示本地错误页的同时产生一份按原因分类的错误态报告;桌面(Electron、原生 macOS 与原生 Windows)在主界面显示本地连接错误页时同样产生一份按原因分类(如无法解析主机名、连接被拒绝、超时、TLS 失败)的报告;安卓隧道卡片进入失败状态、检查更新失败或聊天页加载失败时同样产生对应分类报告;同一会话内同类错误态至多上报一次;没有任何错误态时不产生任何报告。诊断上报未配置时,错误页的既有行为不变,不产生报告。
+      scenarios:
+        windows-error-page-one-report:
+          - GIVEN: 原生 Windows 客户端已配置诊断端点,已保存地址连接被拒绝
+          - WHEN: 主界面显示按原因分类的本地错误页
+          - THEN: 产生一份按原因分类(refused)的 kind=error 报告,同会话同类至多一份;报告不含 token、cookie、API 载荷与聊天内容,地址为脱敏形态
+    send-path-and-queue:
+      strength: MUST
+      statement: 上报发送与队列:安卓端点为 tailnet 目标时经内嵌节点转发(隧道已连接),其余目标与桌面端点(Electron、原生 macOS 与原生 Windows)经系统网络直连;发送失败静默进入有界本地队列(超限丢弃最旧),仅在启动与新的错误触发点重试,不做定时轮询;pca 返回 4xx 时该批丢弃不再重试;发送与重试在任何情况下不阻塞界面与主流程、不弹出提示;上报不触发隧道启动。上报请求只针对已配置的诊断端点发出。
+      scenarios:
+        windows-flush-on-launch-and-error:
+          - GIVEN: 原生 Windows 客户端已配置端点,待发队列有上次会话保留的报告
+          - WHEN: 应用启动或新的错误态报告产生
+          - THEN: 队列按批经系统网络直连发送直至排空或再次失败(4xx 丢弃),全程不弹提示不阻塞界面
+    report-content-redaction:
+      strength: MUST
+      statement: 报告内容与脱敏:崩溃类报告包含线程、消息与堆栈——安卓 kind=crash/anr、Electron 主进程/渲染进程崩溃、原生 macOS 未捕获异常/致命信号与原生 Windows 未捕获异常(线程、异常消息与堆栈);错误态报告 kind=error,按失败原因分类;报告附带应用版本与设备信息;任何字段中出现的地址一律经过脱敏,token、cookie、API key、密钥与口令绝不出现在报告、本地队列或日志中;无法解析的地址不回显原文。
+      scenarios:
+        windows-crash-report-fields-redacted:
+          - GIVEN: 原生 Windows 客户端已配置诊断端点
+          - WHEN: 发生包含 token、dsh-auth cookie、Bearer 令牌与 dsb_ 令牌文本的未捕获异常
+          - THEN: 落盘并补报的 kind=crash 报告包含线程、脱敏消息、脱敏堆栈、应用版本与设备信息,任何字段不含明文凭据
+  REMOVED: {}

@@ -1,0 +1,32 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-cards-dock
+scene:
+  title: Windows 原生交互卡片、停靠区与原生图表
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，在聊天停靠区处理 Bot 发起的各类待办卡片
+  preconditions:
+    - 客户端在线连接并打开包含待处理项的聊天
+operations:
+  ADDED:
+    exception_flows:
+      malformed-or-untrusted-card:
+        trigger: show_view 卡片数据畸形超限，或沙箱 HTML 卡尝试发起网络请求/跳转/运行时缺失
+        steps:
+          degrade-and-block:
+            action: 畸形卡片安全降级为只读摘要不崩溃；沙箱 HTML 卡阻断全部网络/文件请求与导航，缺失 WebView2 运行时时降级为只读文本
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: windows-native-charts-and-sandbox-html
+    main_flow:
+      expand-and-answer-dock:
+        action: 输入框上方停靠区按优先级展示当前聊天的待处理项且一次仅展开一张，用户完成审批、提问、show_view（含公式与原生矢量图表）、0.4.3 密钥卡、学习审批、连接器或浏览器交接并提交到服务端
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-pending-dock-and-cards
+  MODIFIED: {}
+  REMOVED: {}

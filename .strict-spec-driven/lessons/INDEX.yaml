@@ -62,7 +62,7 @@ categories:
     sse-afbe33:
       title: SSE 续传游标只能在帧派发并处理后推进，且旧连接的帧要按代际丢弃
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/api/sse-afbe33.yaml
   architecture:
     dom-2a8261:
@@ -279,6 +279,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/macos-apple-linux-a3239f.yaml
+    rfc-tech-dsbot-api-a55f95:
+      title: 跨语言协议移植必须独立对照 RFC 与 tech/dsbot-api 核查，不可照搬参照实现弱校验
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/rfc-tech-dsbot-api-a55f95.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -440,6 +445,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/macos-jxa-press-ax-applescript-perform-action-569d3d.yaml
+    windows-git-bash-ci-windows-latest-node-tar-zip-262f09:
+      title: Windows Git Bash 与 CI windows-latest 中 Node 调用 tar 打包 zip 必须显式指定 System32\tar.exe
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/windows-git-bash-ci-windows-latest-node-tar-zip-262f09.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

@@ -53,16 +53,16 @@ rules:
       detail: 评审 package.yml 与 release.yml：打包步骤只出现 npm run dist 之类入口，不出现 electron-vite/electron-builder 的直接调用与参数复制
   package-version-single-source:
     strength: MUST
-    statement: 安装包元数据、安装包文件名与应用内关于页显示的版本号必须同源于 package.json 的 version 字段：electron-vite 构建（__APP_VERSION__ define）与 electron-builder 打包（extraMetadata.version、artifactName 的 ${version}）在构建期读取同一 package.json 注入；Android APK 同样以 package.json 为唯一版本来源——versionName 构建期直接取该值，versionCode 按 MAJOR*10000+MINOR*100+PATCH 派生，读取、解析或校验失败时 Android 构建直接报错退出，Gradle 文件中不得登记第二个版本号；macOS 原生 .app 同样由 scripts/macos-package.mts 在构建期经 scripts/package-version.mts 读取同一 package.json 写入 Info.plist 的 CFBundleShortVersionString 与 CFBundleVersion（未打包的 swift run 场景以外不得硬编码发布版本）；版本号必须是 x.y.z 形式，任何一侧读取或校验失败时打包入口直接报错退出，不得静默回退到 dev 或 0.0.0，也不得引入第二个版本登记处。
-    rationale: 版本号只登记在 package.json 一处，npm ci、关于页、桌面安装包元数据与文件名、Release tag、Android APK 的 versionName/versionCode 以及 macOS 原生 .app 的 CFBundleShortVersionString/CFBundleVersion 才能全部对齐；任一侧静态或回退写入都会造成版本漂移。
+    statement: 安装包元数据、安装包文件名与应用内关于页显示的版本号必须同源于 package.json 的 version 字段：electron-vite 构建（__APP_VERSION__ define）与 electron-builder 打包（extraMetadata.version、artifactName 的 ${version}）在构建期读取同一 package.json 注入；Android APK 同样以 package.json 为唯一版本来源——versionName 构建期直接取该值，versionCode 按 MAJOR*10000+MINOR*100+PATCH 派生，读取、解析或校验失败时 Android 构建直接报错退出，Gradle 文件中不得登记第二个版本号；macOS 原生 .app 同样由 scripts/macos-package.mts 在构建期经 scripts/package-version.mts 读取同一 package.json 写入 Info.plist 的 CFBundleShortVersionString 与 CFBundleVersion（未打包的 swift run 场景以外不得硬编码发布版本）；Windows 原生工程同样由 windows/Directory.Build.props 与 scripts/windows-package.mts 在构建期读取同一 package.json 注入程序集版本（Version/AssemblyVersion/FileVersion/InformationalVersion）与产物文件名，读取或校验失败时构建直接报错退出，.csproj 中不得登记第二个版本号；版本号必须是 x.y.z 形式，任何一侧读取或校验失败时打包入口直接报错退出，不得静默回退到 dev 或 0.0.0，也不得引入第二个版本登记处。
+    rationale: 版本号只登记在 package.json 一处，npm ci、关于页、桌面安装包元数据与文件名、Release tag、Android APK、macOS 原生 .app 以及 Windows 原生 .exe 与产物包才能全部对齐；任一侧静态或回退写入都会造成版本漂移。
     enforcement:
       method: test
-      detail: 桌面侧沿用 scripts/package-version.mts 及其测试；Android 侧由 :app 的 printVersion 任务与 core 的 VersionSpecTest（回归命令内）锁定；macOS 原生侧由 scripts/macos-package.test.mts 与 macos/Core 的 VersionSpecTests（回归命令内）双重锁定
+      detail: 桌面侧沿用 scripts/package-version.mts 及其测试；Android 侧由 :app 的 printVersion 任务与 core 的 VersionSpecTest（回归命令内）锁定；macOS 原生侧由 scripts/macos-package.test.mts 与 macos/Core 的 VersionSpecTests（回归命令内）双重锁定；Windows 原生侧由 scripts/windows-package.test.mts 与 windows/Core 的 VersionSpecTests（回归命令内）双重锁定
     examples:
       good:
-        - package.json version 为 1.0.1 时，APK versionName 为 1.0.1、versionCode 为 10001；macOS 原生 Info.plist 的 CFBundleShortVersionString 与 CFBundleVersion 均为 1.0.1
+        - package.json version 为 1.10.0 时，Windows 原生 Directory.Build.props 注入 Version=1.10.0、AssemblyVersion=1.10.0.0、FileVersion=1.10.0.0，且产物归档名为 dsh-anywhere_1.10.0_windows_native_x64.zip
       bad:
-        - Gradle 文件里硬编码 versionName "1.2.0"，或 macOS Info.plist 与 Swift 源码中写死发布版本号
+        - 在 windows/App/Dsh.App.csproj 或 C# 源码中硬编码版本号 1.10.0
   version-semver-policy:
     strength: MUST
     statement: 版本采用语义化版本（MAJOR.MINOR.PATCH）并自 1.0.0 起步（v0.1.0 为 Electron 迁移前的初始预览版，不延续 0.x 线）：不兼容行为变更升 MAJOR，向后兼容的新功能升 MINOR，缺陷修复升 PATCH；版本号只随发布准备提交到 dev 分支的 package.json（用 npm version --no-git-tag-version 同步 package-lock.json），dev 合入 main 后在 main 上打 v + 版本的发布 tag。
@@ -101,3 +101,17 @@ rules:
     enforcement:
       method: ci
       detail: release.yml 资产断言三件套；README 记录 Gatekeeper 与迁移步骤
+  windows-native-installer:
+    strength: MUST
+    statement: Windows 正式发布产物为 Inno Setup 打包的原生安装程序 dsh-anywhere_<版本>_windows_amd64_installer.exe（PrivilegesRequired=lowest 按用户安装到 %LOCALAPPDATA%\Programs\DSH Anywhere，含开始菜单快捷方式、独立命名的卸载项与 /VERYSILENT /NORESTART 静默参数，安装时检测 Electron 版卸载注册表项并提示卸载）并附 .sha256；electron-builder 只保留 Linux；安装器由 scripts/windows-installer.mts 在构建期读取 package.json 版本生成 .iss 并编译，CI 安装 Inno Setup 的方式由该脚本与工作流断言锁定。
+    rationale: 原生客户端功能追平后继续发布 Electron Windows 包造成双版本混淆；按用户安装免管理员且静默参数供 windows-self-update 复用。
+    enforcement:
+      method: test
+      detail: scripts/windows-installer.test.mts 断言 .iss 生成（版本注入、按用户安装、卸载检测与静默参数）与产物命名；scripts/workflows.test.mts 断言 package.yml/release.yml 的 Windows 安装器产物与 Electron 仅 Linux
+  windows-self-update-and-sync:
+    strength: MUST
+    statement: 原生 Windows 自更新与自托管发布同步遵循统一契约：本地同步脚本 scripts/windows-release.mts 强制校验工作区干净、HEAD 位于 v<package.json version> tag、GitHub Release 已存在且 DSH_UPDATES_DIR 已设置并存在后，经 gh release download 拉取 dsh-anywhere_<版本>_windows_amd64_installer.exe 与 .sha256、实算哈希复核 sidecar，先复制产物再以临时文件加改名原子合并写入 latest.json 的 windows 子对象（{ version, installer, sha256, size }，完整保留 Android 顶层字段与 macos 子对象）；客户端更新源仅接受 https，下载后必须校验 sha256 一致才允许执行静默安装。
+    rationale: 与 Android、macOS 共用同一自托管 latest.json 清单且互不破坏；先校验后落盘与客户端 sha256 强制验证构成端到端防篡改与防半发布闭环。
+    enforcement:
+      method: test
+      detail: scripts/windows-release.test.mts 以假 Runner 锁定前置校验、产物实算复核与 latest.json 保留合并；windows/Core/Dsh.Core.Tests/WindowsUpdateTests.cs 锁定清单解析、版本比较、https 校验与 sha256 判定

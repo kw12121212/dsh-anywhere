@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-bot-and-group-management:
+      strength: MUST
+      statement: Windows 原生客户端支持 Bot 与群的完整管理：新建（重名检查并打开新聊天）、编辑、复制、删除（二次确认）、设置 Main Bot、私有/置顶标记、外观形象配色、权限预设、群成员（可搜索选择）、管理员、回复模式与群公告，并在聊天命令栏提供模型与思考强度快速切换（efforts 按模型缓存）；字段级写采用装饰层乐观写入，写操作不自动重试，失败丢弃补丁并显示服务端原因。
+      scenarios:
+        manage-bot-room-optimistic-and-rollback:
+          - GIVEN: 团队已在线加载
+          - WHEN: 用户新建/编辑/复制/删除 Bot 或群、切换模型与思考强度，或写请求被服务端拒绝
+          - THEN: 成功操作立即乐观生效并同步服务端，删除须二次确认，拒绝时回退至服务端真实态并提示原因
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-side-chat
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地 Side chat 旁路提问与 btw 卡管理：Dsh.Core 扩展 SideChat.cs（支持 /side 命令解析、recent:true 的 side-ask 请求体与按 botId 解码 state.sideChats 列表并附单元覆盖）；windows/App 新增挂载在右侧详情面板的 SideChatPanel（新建旁路会话 side-new、附最近消息快照经 side-ask 提问且明确标注不运行工具不打断主工作、不接受附件、流式/进行中回答状态跨切换聊天与最小化保留、支持 side-cancel 取消与 side-close 关闭），BotChatView 命令栏增加「旁路 /side」入口、输入框识别 /side 命令打开旁路面板，并为聊天中的 btw 卡提供 btw-delete 删除按钮；新增场景 windows/windows-side-chat 与 windows-app 主规格需求。
+  why:
+    - windows-side-chat 是 windows-native-chat 里程碑的最后一项变更：落地后用户可在 Bot 工作中随时在右侧详情面板发起不打断主任务的旁路提问并清理 btw 卡片，自此完整收尾整个团队与对话里程碑。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：SideChat.cs 扩展（AskRecent、DecodeForBot、TryParseSideCommand）与 Dsh.Core.Tests/SideChatTests.cs
+    - windows/App/：SideChatPanel.xaml/.cs 挂载至 MainWindow 右侧详情面板、BotChatView 增补「旁路 /side」命令与 /side 快捷指令及 btw-delete 删除按钮
+    - 新增场景 windows/windows-side-chat 与 specs/windows-app.yaml 需求
+  out:
+    - 管理与设置页（windows-native-manage 承接）与 Release 切换自更新（windows-native-release 承接）
+unchanged_behavior:
+  - 既有私聊、群聊、停靠区卡片、附件、侧栏、连接与 8 段完整回归口径保持不变
+roadmap:
+  milestone: windows-native-chat
+  planned_change: windows-side-chat

@@ -1,0 +1,13 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-prefs-appearance
+approach:
+  - 1. Dsh.Core/TeamPrefs.cs 实现不可变 PrefsRecord 与 BuildDiffPayload(before, after)：逐键比对仅输出发生变化的字段，全部未变时返回 null 拦截冗余写请求；未知主题回退 default；复用既有 TeamSections.Requests 与 NativePrefsStore。2. windows/App：MainWindow 在启动和设置页切换时即时把 NativePrefs.ThemeMode 映射为 RootGrid.RequestedTheme（Default/Light/Dark），把 LanguageMode 映射为 I18n.Current 并重绘界面；PrefsAppearanceDialogs 提供团队偏好与侧栏分组管理（新建、重命名、上移/下移排序调用 section-order、二次确认删除调用 section-delete）。
+decisions:
+  set-prefs-diff-only-with-noop-guard:
+    decision: set-prefs 仅发送相比当前 state.prefs 实际改动的键，无任何变化时直接跳过网络请求
+    rationale: 防止客户端用本地默认值覆盖服务端新增偏好键，与 Android/macOS 实测约定保持一致。
+alternatives: []
+risks: []

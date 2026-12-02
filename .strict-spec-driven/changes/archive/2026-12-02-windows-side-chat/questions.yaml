@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-side-chat
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: Bot 正在执行任务时用户无法在不打断工作的前提下发起旁路提问，聊天中的 btw 卡也缺少删除操作。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 5 条后半。
+    answer: 用户可经命令栏按钮或 /side 在右侧详情面板新建旁路会话、附最近消息快照提问（标注不运行工具、不接受附件）、切换聊天后保留进行中状态、取消进行中回答与关闭会话；btw 卡可删除并同步服务端。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: chat 里程碑最后一项。
+    answer: windows-group-chat 已归档，windows-side-chat 是完成 windows-native-chat 里程碑（6/6）的最后一项变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: Side chat 不接受附件、不运行工具；不做 Bot/群管理或系统设置页；不改动既有私聊/群聊/附件/停靠区行为。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-side-chat 界定。
+    answer: 按 planned change windows-side-chat 在右侧详情面板交付 Side chat 旁路提问与聊天流 btw-delete 删除。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

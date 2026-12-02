@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-group-chat
+sections:
+  Implementation:
+    core-chat-bars-and-mentions:
+      text: 在 Dsh.Core 实现 ChatBars.cs（后台任务、电脑操作请求、模型失败修复卡、群目标阶段进度派生、端点请求体与 @ 成员补全逻辑）并编写 Dsh.Core.Tests/ChatBarsAndGroupTests.cs
+      status: complete
+    app-group-chat-and-bars-ui:
+      text: 扩展 BotChatView.xaml/.cs 落地群公告条、成员色标、@ 成员补全弹出列表、引用聊天对话框、停止群/单成员工作、群目标/进度条、后台任务条、电脑操作请求条与模型失败修复卡
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 构建并启动 DshAnywhere.exe 验证正常渲染与退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-group-chat && strict-spec-cli verify windows-group-chat
+      status: complete
+      command: strict-spec-cli ready windows-group-chat && strict-spec-cli verify windows-group-chat
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

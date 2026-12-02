@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-bot-chat
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: 选中侧栏中的 Bot 后中间内容区目前只有名称与摘要占位，无法阅读历史消息、发送消息、接收流式回复、管理分段或查看运行统计。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 2 条。
+    answer: 在私聊中发送文字后回复流式出现且支持 Markdown/代码块复制/链接打开/工具步骤折叠；支持加载更早记录、停止/恢复/分段切换、运行统计与 Bot 间消息；断网发送进发送箱显示未发送且恢复后手动重试只发一次；聊天缓存与滚动位置切换保留，上滚流式不跳动并显示回到最新按钮。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 路线图顺序触发。
+    answer: windows-team-sidebar 已归档，windows-bot-chat 是 cards-dock/group-chat/side-chat/attachments 四个后续变更的共同前置。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 不做交互卡片停靠区/图表/沙箱 HTML、群聊 @ 补全、Side chat 与附件上传；聊天内容不落盘；不改动既有连接、侧栏、设置与诊断行为。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-bot-chat 界定。
+    answer: 按 planned change windows-bot-chat 交付 Dsh.Core 聊天 API/发送箱/LRU 缓存与 WinUI 3 原生 Markdown 私聊组件，复用并接入 DS-Bot 0.4.3 流式事件与 resumed 续传控制。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

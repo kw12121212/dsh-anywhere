@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-team-sidebar
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: 三栏外壳的左侧目前只有静态占位项，用户无法查看团队分组、Bot/群列表、未读状态、搜索筛选、待处理「需要你」汇总或收到非当前聊天提醒。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 1 条。
+    answer: 连接后侧栏显示与服务端一致的分组、Main Bot 在前与置顶、工作状态与预览优先级；打开聊天未读点消失并跨重启保持；Ctrl+K 聚焦搜索；「需要你」带计数并可跳转；非当前聊天收到提醒时显示约 8 秒 InfoBar 横幅可点击切换且可在设置页关闭。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 路线图顺序触发。
+    answer: windows-native-foundation 已全部归档，windows-team-sidebar 是 windows-native-chat 的首个变更并阻塞后续所有聊天变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 不做 Windows Toast 系统通知、不做私聊/群聊消息体渲染、不做分组管理写操作；不改动基础连接/会话/设置/诊断/窗口状态与单实例。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-team-sidebar 界定。
+    answer: 按 planned change windows-team-sidebar 在 Dsh.Core 与 WinUI 3 完整交付团队侧栏、本机已读未读、Ctrl+K 搜索、「需要你」汇总与 8 秒 InfoBar 应用内提醒横幅。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

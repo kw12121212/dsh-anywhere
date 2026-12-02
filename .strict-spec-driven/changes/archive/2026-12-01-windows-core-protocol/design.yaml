@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-core-protocol
+approach:
+  - '在 windows/Core/Dsh.Core/ 中完全使用 .NET 10 BCL（System.Text.Json 仅保留于 VersionSpec，协议报文与保序透传使用独立的严格 RFC 8259 解析/编码器 DshJson，确保与 Kotlin Json.kt 和 Swift Json.swift 在键序保留、数字原文 revision 保留、拒绝前导零/尾随字符、MAX_DEPTH=512 上语义完全一致）。网络与底层流抽象为 IHttpTransport、ISseStream、IMuxTextSession 接口供 windows/App 注入；Dsh.Core 本身不发任何网络 IO，仅保留文件原子写于 HarnessConfigStore（支持目录注入用于单测）。DS-Bot 0.4.3 协议以 android/core 最新实现与 tech/dsbot-api 为准：SseParser 在空行派发帧时才推进 LastEventId（半帧不推进游标）并识别 : rotate；FeedSync.IsRotation(rotated, lastEventId, cleanEof, durationMs) 要求存活 >= 1000ms；DsbotHello.FeedHello 携带 Resumed 与 NeedsChatReload；DsbotVersions 基准为 DS-Bot 0.4.3 / dsh 0.2.2-rc.3。所有测试在 Dsh.Core.Tests 中直接向上定位仓库根 testdata/ 读取共享向量与夹具。'
+decisions:
+  strict-ordered-json-in-core:
+    decision: 在 Dsh.Core 中实现独立的严格保序 DshJsonValue / DshJsonObject / DshJson 解析与编码器，与 Kotlin Json.kt 和 Swift Json.swift 对齐
+    rationale: DS-Bot 协议需要保留 JSON 对象键插入顺序（如 show_view 段落顺序）、保留 revision 数字原文（避免精度与格式化差异）以及严格拒绝非标准数字（如 readConfig 向量中的 01、-、1.5e）；独立解析器确保三端行为零漂移。
+  dsbot-043-protocol-baseline:
+    decision: 协议与状态机直接按 android/core 的 DS-Bot 0.4.3 实现与 tech/dsbot-api 规则落地（SSE id/rotate、FeedSync 轮换判定、FeedHello.Resumed、基准 0.4.3 / 0.2.2-rc.3），不照搬 macOS 尚未升级的 0.3.10 旧行为
+    rationale: 遵循里程碑风险项「参照实现版本漂移」与用户补充的「ds-bot 已升级，要用最新版本」要求，且直接读取 testdata/dsbot/*-043 共享夹具锁定。
+  pure-bcl-injected-io:
+    decision: Dsh.Core 仅使用 .NET 10 BCL，不引用第三方库或 Windows 专有 API；HTTP、SSE 与 WebSocket 会话通过 IHttpTransport、ISseStream、IMuxTextSession 接口注入
+    rationale: 遵循 tech/windows-client 的 windows-project-layout（MUST）与 pure-logic-in-windows-core（SHOULD）规则，确保 dotnet test windows/Core 在 Linux 与 Windows 均可无外部服务稳定运行。
+  no-delta-spec:
+    decision: 本变更仅在 windows/Core 实现纯 BCL 协议层与单元测试，不改变任何外部可观察行为，因此不产生 delta-spec 也不产生 delta-scene（场景先导路由确认无新增用户操作流）
+    rationale: 主规格仅记录用户可观察行为；纯内部协议库遵循既定 tech/dsbot-api 与 tech/windows-client 标准，完整应用可观察行为由 windows-session-transport 及后续界面变更建入主规格。
+alternatives:
+  - option: 直接使用 System.Text.Json JsonNode/JsonDocument 作为全部协议模型底层
+    reason: System.Text.Json 的 JsonNode 对重复键、原始数字文本透传及深层嵌套行为与 Kotlin/Swift 共享向量（如 readConfig 的严格语法校验与 Cards 顺序透传）存在细微差异，独立轻量 DshJson 更易保证三端一致。
+risks:
+  - C# 协议实现与 Kotlin/Swift 三端并存存在语义漂移风险：所有向量与夹具测试必须直接读取仓库根 testdata/ 同一份文件，并逐项对齐断言语义
+  - Windows 检出夹具文件可能为 CRLF：SSE 与文本夹具测试须覆盖 LF 与 CRLF 换行形态，保证 Linux 与 Windows 运行结果一致

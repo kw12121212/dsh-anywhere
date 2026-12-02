@@ -1,0 +1,13 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-bot-group-manage
+approach:
+  - 1. 纯 BCL 下沉 Dsh.Core：ManageWrites.cs 实现不可变装饰层 Overlay(stateRaw, patches)（Fields 支持 null 清除键、Insert 支持新建/复制、MainBot 更新 mainBotIds 并清除 hidden），WindowsSessionController 仅在视图派发前叠加装饰器，内部 _lastState/_localRevision 恒为服务端原文；BotManage.cs 与 GroupManage.cs 对齐 Kotlin/Swift 形态与请求体。2. windows/App：BotGroupManageDialogs 提供新建/编辑 Bot 与群的表单 ContentDialog 与删除二次确认；MainWindow 侧栏加「+ Bot」「+ 群聊」入口并在详情面板提供「编辑设置」「设为 Main」「复制」「删除」；BotChatView 命令栏提供模型与思考强度快速切换（efforts 按模型缓存），字段级写发前登记乐观补丁立即上屏、成功后 RefreshStateAsync 再清补丁、失败立即丢弃补丁并显示服务端原因。
+decisions:
+  optimistic-writes-decorator-layer:
+    decision: Bot/群字段级写采用装饰层乐观写入（ManageWrites.Overlay），控制器 _lastState 与 _localRevision 恒存服务端原文，整对象删除不做本地删除乐观
+    rationale: 与 tech/macos-client macos-manage-optimistic-writes 对齐，避免在途写被旧增量 state 覆盖且失败即刻回退真实态。
+alternatives: []
+risks: []

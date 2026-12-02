@@ -1,0 +1,24 @@
+<Project>
+  <PropertyGroup>
+    <_DshRepoRoot>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..'))</_DshRepoRoot>
+    <_DshPackageJsonPath>$(_DshRepoRoot)package.json</_DshPackageJsonPath>
+    <_DshRawPackageVersion Condition="Exists('$(_DshPackageJsonPath)')">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(_DshPackageJsonPath)')), '"version"\s*:\s*"([^"]+)"').Groups[1].Value)</_DshRawPackageVersion>
+    <_DshValidPackageVersion Condition="'$(_DshRawPackageVersion)' != '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_DshRawPackageVersion)', '^\d+\.\d+\.\d+$'))">$(_DshRawPackageVersion)</_DshValidPackageVersion>
+
+    <Version Condition="'$(_DshValidPackageVersion)' != ''">$(_DshValidPackageVersion)</Version>
+    <AssemblyVersion Condition="'$(_DshValidPackageVersion)' != ''">$(_DshValidPackageVersion).0</AssemblyVersion>
+    <FileVersion Condition="'$(_DshValidPackageVersion)' != ''">$(_DshValidPackageVersion).0</FileVersion>
+    <InformationalVersion Condition="'$(_DshValidPackageVersion)' != ''">$(_DshValidPackageVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+
+    <Product>DSH Anywhere</Product>
+    <Company>Keepwriting</Company>
+    <Copyright>© 2026 Keepwriting</Copyright>
+    <Authors>Keepwriting</Authors>
+  </PropertyGroup>
+
+  <Target Name="ValidateDshPackageVersion" BeforeTargets="BeforeBuild;GetAssemblyVersion;GenerateAssemblyInfo">
+    <Error Condition="!Exists('$(_DshPackageJsonPath)')" Text="找不到仓库根 package.json：$(_DshPackageJsonPath)" />
+    <Error Condition="'$(_DshValidPackageVersion)' == ''" Text="仓库根 package.json 的 version 必须是 x.y.z 格式，实际为 '$(_DshRawPackageVersion)'" />
+  </Target>
+</Project>

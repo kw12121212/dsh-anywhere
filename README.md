@@ -2,7 +2,7 @@
 
 多平台（Windows / macOS / Linux）桌面客户端，接入用户指定的远程 DeepSeek harness URL，在本地提供交互界面。
 
-- 技术栈：Electron + TypeScript（electron-vite 构建，electron-builder 打包三平台安装包）。
+- 技术栈：Linux 桌面端使用 Electron + TypeScript（electron-vite / electron-builder），macOS 与 Windows 桌面端使用各自原生工程（SwiftUI / WinUI 3），Android 使用 Kotlin + Jetpack Compose。
 - 远程 harness URL 与凭据只来自用户配置，不内置任何地址或密钥。
 
 ## 安装
@@ -11,8 +11,8 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| Windows | `dsh-anywhere_<版本>_windows_amd64_installer.exe`（NSIS 安装器） |
-| macOS | `dsh-anywhere_<版本>_macos_universal.dmg`（arm64 + amd64 通用） |
+| Windows | `dsh-anywhere_<版本>_windows_amd64_installer.exe`（原生 Inno Setup 安装程序，附 `.sha256`） |
+| macOS | `dsh-anywhere_<版本>_macos_universal.dmg`（arm64 + amd64 通用，原生应用，附 `.sha256`） |
 | Linux | `dsh-anywhere_<版本>_linux_amd64.deb` 或 `dsh-anywhere_<版本>_linux_amd64.AppImage` |
 
 ## 首次启动：绕过未签名警告
@@ -28,19 +28,19 @@
 
 命令行等价方式（可选）：`xattr -cr /Applications/DSH\ Anywhere.app`
 
-### Windows（SmartScreen）
+### Windows（原生安装程序，SmartScreen）
 
-运行安装器或首次启动时，SmartScreen 可能提示「Windows 已保护你的电脑」。点击 **「更多信息」**，再点击 **「仍要运行」** 即可继续。
+运行安装器或首次启动时，SmartScreen 可能提示「Windows 已保护你的电脑」。点击 **「更多信息」**，再点击 **「仍要运行」** 即可继续。安装时如检测到旧版 Electron 版 DSH Anywhere，请先卸载旧版再继续安装。
 
 ## 从源码构建
 
 需要 Node.js 22+（`engines` 约束见 `package.json`）：
 
 ```bash
-npm install    # 安装依赖
-npm run dev    # 开发模式（electron-vite）
-npm run build  # 生产构建（输出 out/）
-npm run dist:win   # 打包当前版本 Windows NSIS 安装包（dist:mac / dist:linux 同理）
+npm install               # 安装依赖
+npm run dev               # 开发模式（electron-vite）
+npm run build             # 生产构建（输出 out/）
+npm run dist:linux        # 打包当前版本 Linux AppImage / deb（dist:mac / dist:win-installer 分别打包 macOS / Windows 原生安装包）
 ```
 
 打包版本号取自 `package.json` 的 `version`（唯一版本来源），同一版本号注入应用内关于页、安装包元数据与文件名。完整回归与打包流程见 `.github/workflows/`。
@@ -66,10 +66,30 @@ swift test --package-path macos/Core   # 运行纯 Foundation Core 测试（Linu
 node scripts/macos-package.mts         # 在 macOS 上构建通用二进制（arm64 + x86_64）未签名 .app 与 .zip
 ```
 
-自 macos-release-switch 起，macOS 安装包（`dsh-anywhere_<版本>_macos_universal.dmg` 与 `.zip`，各带 `.sha256`）由原生工程构建发布；Electron 打包仅覆盖 Windows 与 Linux。
+自 macos-release-switch 起，macOS 安装包（`dsh-anywhere_<版本>_macos_universal.dmg` 与 `.zip`，各带 `.sha256`）由原生工程构建发布；自 windows-release-switch 起，Electron 打包仅覆盖 Linux。
 
 **从 Electron 版迁移到原生版**：
 
 1. 安装并打开新版 dmg（拖入「应用程序」替换或与旧版并存），首次启动按上文 Gatekeeper 步骤放行；
 2. 原生版首次启动会自动从旧版 Electron 数据目录带入连接地址与诊断端点设置，但会话凭据不迁移：需要重新粘贴一次 dsh-url 完成认证；
 3. 确认团队与聊天正常后，可删除旧版应用（`/Applications/DSH Anywhere.app` 的 Electron 版本）。
+
+## Windows 原生客户端
+
+`windows/` 下是 C# / .NET 10 + WinUI 3 原生客户端工程（`windows/Core` 为纯 BCL 的 `Dsh.Core` 类库与 xUnit 测试，`windows/App` 为最低支持 Windows 10 1809 的非打包自包含 `x64` WinUI 3 应用）：
+
+```bash
+dotnet test windows/Core                                  # 运行纯 BCL Core 测试（Linux / Windows 均可执行，需 .NET 10 SDK）
+dotnet build windows/App/Dsh.App.csproj -p:Platform=x64   # 在 Windows 上构建 WinUI 3 应用
+npm run dist:win-installer                                # 在 Windows 上构建原生 Inno Setup 安装程序与 .sha256（需 Inno Setup 6 / ISCC.exe）
+node scripts/windows-release.mts                          # 在干净 tag 提交上将 Release 中的 Windows 安装程序与 .sha256 同步到 DSH_UPDATES_DIR 并更新 latest.json
+node scripts/windows-package.mts                          # 在 Windows 上发布自包含 x64 便携 zip 与 .sha256
+```
+
+自 windows-release-switch 起，GitHub Releases 的 Windows 安装包（`dsh-anywhere_<版本>_windows_amd64_installer.exe` 与 `.sha256`）由原生工程经 Inno Setup 构建发布（按当前用户安装到 `%LocalAppData%\Programs\DSH Anywhere`，无需管理员权限，支持 `/VERYSILENT` 静默升级）。
+
+**从 Electron 版迁移到原生版**：
+
+1. 如安装程序检测到旧版 Electron 版 DSH Anywhere，请先在「设置 → 应用」中卸载旧版后再运行新版安装程序；
+2. 首次启动按上文 SmartScreen 步骤放行；
+3. 原生版首次启动会自动从旧版 Electron 数据目录（只读读取）带入连接地址与诊断端点设置，不修改旧目录；但会话凭据不迁移，需重新粘贴一次 dsh-url 完成认证。

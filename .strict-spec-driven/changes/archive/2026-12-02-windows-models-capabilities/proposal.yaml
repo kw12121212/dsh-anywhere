@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-models-capabilities
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地模型与服务商（对齐 DS-Bot 0.4.3）及能力库管理：Dsh.Core 实现 ModelsAndCapabilities.cs（ModelProviders 解码 providers/provider-detail-043、按 DS-Bot 0.4.3 先读 provider-detail 取 revision 与已存条目整表经 provider-save 保存且 Unknown endpoint 时回退 provider-models-save、local-<cli>@<profileId> 配置档路由判定、provider-key/add/models/remove 请求体；CapabilityLibrary 解码 state.capabilities 与 live capabilityStatuses 按严重程度合成状态、校验名称与保留字、构造 capability-save/approve/delete 与 bot-capability 请求体）及 Dsh.Core.Tests/ModelsAndCapabilitiesTests.cs；windows/App 实现 ModelsCapabilitiesDialogs.cs 并在设置页接入「模型与服务商」与「能力库」，聊天页模型失败修复卡直达模型页；新增场景与 windows-app 主规格需求。
+  why:
+    - 完成里程碑完成标准第 3 条第一项与第 5 条能力操作，使 Windows 原生客户端全面兼容 DS-Bot 0.4.3 模型服务商管理与能力装配。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：ModelsAndCapabilities.cs 与 Dsh.Core.Tests/ModelsAndCapabilitiesTests.cs（覆盖 0.4.3 共享夹具）
+    - windows/App/：ModelsCapabilitiesDialogs.cs、MainWindow 设置页入口与 BotChatView 模型失败修复卡直达模型页
+    - 新增场景 windows/windows-models-capabilities 与 specs/windows-app.yaml 需求
+  out:
+    - 偏好与外观、密钥与连接器、关于 DS Bot（manage 其余 3 个变更承接）
+unchanged_behavior:
+  - API key 绝不回显或写日志；既有功能与 8 段完整回归口径不变
+roadmap:
+  milestone: windows-native-manage
+  planned_change: windows-models-capabilities

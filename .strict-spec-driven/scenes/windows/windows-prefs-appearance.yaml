@@ -1,0 +1,29 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-prefs-appearance
+  title: Windows 原生团队偏好、侧栏分组与本机外观语言
+area: windows
+status: draft
+actors:
+  - name: user
+    role: Windows 桌面客户端用户，配置团队偏好、调整侧栏分组并切换本机主题与语言
+preconditions:
+  - 客户端已运行（团队偏好与分组需在线）
+main_flow:
+  update-prefs-sections-appearance:
+    action: 用户修改团队偏好经 set-prefs 仅发改动键、管理侧栏分组新建/重命名/排序/删除，并在设置页切换本机浅色/深色外观与中英文语言即时生效并跨重启保留
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-prefs-sections-and-appearance
+exception_flows:
+  unchanged-or-unknown-theme:
+    trigger: 团队偏好未改动即点击保存，或远端返回未知主题名
+    steps:
+      noop-and-fallback:
+        action: 无变化时不发送 set-prefs 请求；未知主题安全回退默认配色不崩溃
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-prefs-sections-and-appearance

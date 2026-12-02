@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-scaffold
+approach:
+  - 'windows/ 采用纯 .NET 10 类库 + WinUI 3 非打包自包含应用双层布局：windows/Core/Dsh.Core.sln 仅包含 windows/Core/Dsh.Core（net10.0，Nullable 启用，零第三方与平台依赖，仅用 BCL，提供 AppIdentity 与 VersionSpec）和 windows/Core/Dsh.Core.Tests（net10.0，xUnit），保证 dotnet test windows/Core 在 Linux 与 Windows 均可直接运行而不触及 WinUI 3；windows/App/Dsh.App.csproj 为 WinUI 3 桌面应用（net10.0-windows10.0.19041.0、TargetPlatformMinVersion=10.0.17763.0、WindowsPackageType=None、WindowsAppSDKSelfContained=true、win-x64、引用 Dsh.Core、复用 build/icon.ico、占位主窗口显示应用名与版本号）；windows/DshAnywhere.sln 聚合全部工程供 Windows 构建。windows/Directory.Build.props 在 MSBuild 构建期读取仓库根 package.json 的 version 并校验 x.y.z 格式（缺失或非法时构建失败），统一注入 Version、AssemblyVersion、FileVersion、InformationalVersion 及公司/版权/产品元数据。scripts/windows-package.mts 仅用 Node 22 内置模块与 scripts/package-version.mts 调用 dotnet publish 产出 win-x64 自包含目录并打包为 dsh-anywhere_<version>_windows_native_x64.zip 及 .sha256；package.yml 新增 package-windows-native job（if: github.ref_type != ''tag''、runs-on: windows-latest）调用该脚本并上传 dsh-anywhere-windows-native artifact，不触碰 release.yml。'
+decisions:
+  core-isolated-solution:
+    decision: 在 windows/Core 下放置独立解决方案 windows/Core/Dsh.Core.sln 聚合 Dsh.Core 与 Dsh.Core.Tests，同时在 windows/ 根放 DshAnywhere.sln 聚合 Core 与 App
+    rationale: dotnet test windows/Core 会自动定位目录内唯一解决方案文件；将 Core 独立成 sln 可确保完整回归命令在 Linux 上只编译测试纯 BCL 项目，不触发 WinUI 3 的 Windows SDK 依赖。
+  msbuild-package-json-version:
+    decision: 通过 windows/Directory.Build.props 在 MSBuild 构建期读取并校验仓库根 package.json 的 version，注入程序集版本与文件版本；缺失或非 x.y.z 时以 Error 目标中断构建
+    rationale: 遵循 tech/packaging 的 package-version-single-source 规则：无论通过 dotnet build/publish 还是 scripts/windows-package.mts 构建，版本号均唯一来自 package.json，不引入第二版本登记处或静默回退。
+  windows-package-script-and-ci-gate:
+    decision: '打包逻辑封装在 scripts/windows-package.mts（配 Vitest 单测），package.yml 新增 package-windows-native job 并以 if: github.ref_type != ''tag'' 在 Release 期间跳过，上传 artifact dsh-anywhere-windows-native'
+    rationale: 与 tech/macos-client 及 tech/packaging 保持一致：CI 不复制 dotnet publish 细节参数，且利用 github.ref_type != 'tag' 防止 release.yml 复用 package.yml 时将原生产物混入正式 Release 与 SHA256SUMS。
+  reuse-existing-build-ico:
+    decision: windows/App 直接复用仓库已入库的 build/icon.ico（与 electron-builder 同源）作为 ApplicationIcon 与窗口图标源
+    rationale: build/icon.ico 已存在于仓库且由 build/appicon.png 生成，直接引用满足 app-identity 图标同源要求，避免重复维护副本。
+  no-delta-spec:
+    decision: 本变更为纯工程脚手架与技术标准变更，不产生 specs/ delta-spec 也不产生 scenes/ delta-scene（场景先导路由确认无新增用户操作流）
+    rationale: 占位窗口无业务交互行为可入主规格，Windows 原生外壳与连接主规格由后续功能变更建立。
+alternatives:
+  - option: 直接在 package.yml 内联 dotnet publish 与 Compress-Archive 命令
+    reason: 工作流内联命令难以做单元断言且与本地打包脚本易漂移，封装为 scripts/windows-package.mts 更易测试与复用。
+  - option: 在 windows/Core/Dsh.Core.csproj 中硬编码版本号并由脚本替换
+    reason: 违反单一版本来源原则且易产生脏工作区，Directory.Build.props 直接读取 package.json 零写入、零漂移。
+risks:
+  - WinUI 3 unpackaged 自包含模式在 .NET 10 + Windows App SDK 下的发布体积与依赖项需在真实 Windows 与 CI windows-latest 实测确认，确保解压后双击即可启动无缺失 DLL
+  - Linux 侧完整回归命令依赖 .NET 10 SDK，需在 AGENTS.md 与 README.md 明确安装说明与跨平台构建方式

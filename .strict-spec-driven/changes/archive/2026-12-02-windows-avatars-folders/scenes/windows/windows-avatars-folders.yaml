@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-avatars-folders
+scene:
+  title: Windows 原生头像库与工作文件夹管理
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，管理 Bot 头像与 Bot/群/团队工作文件夹
+  preconditions:
+    - 客户端在线连接
+operations:
+  ADDED:
+    exception_flows:
+      invalid-image-or-rejected-path:
+        trigger: 导入非图片/超限文件或服务端拒绝所选工作路径
+        steps:
+          show-reason:
+            action: 非图片或超限本地拦截提示；路径被拒时显示服务端原因且不关闭选择器
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: windows-avatars-and-folders
+    main_flow:
+      manage-avatars:
+        action: 用户浏览头像库、通过文件对话框或资源管理器拖入图片（方形裁剪压缩）导入、二次确认删除头像并设给 Bot
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-avatars-and-folders
+      pick-work-folders:
+        action: 用户通过面包屑浏览服务器目录、选最近文件夹或手输路径为 Bot、群（支持各 Bot 用自己的文件夹）与团队设置工作区
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-avatars-and-folders
+  MODIFIED: {}
+  REMOVED: {}

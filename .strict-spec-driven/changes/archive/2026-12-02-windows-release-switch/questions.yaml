@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-release-switch
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: Release 工作流仍发布 Electron NSIS 安装包，功能已追平的原生 WinUI 3 版只以工作流 artifact 预览，Windows 用户无法获得原生正式版且双版本可能冲突。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 1、3 条。
+    answer: 打 v* tag 后 Release 发布原生安装程序 dsh-anywhere_<版本>_windows_amd64_installer.exe 与 .sha256（Electron 只产出 Linux 包），安装按用户免管理员、含开始菜单快捷方式与卸载项，检测 Electron 版并提示卸载，README 含 SmartScreen 与迁移说明，完整回归与 workflows 断言通过。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: manage 里程碑已收尾。
+    answer: windows-native-manage 10/10 已归档、功能已追平，按里程碑默认时序执行发布切换。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 不做代码签名/Store/winget；不改 Linux 技术栈；文件名约定与版本一致性校验保持不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 安装器工具选型按 planned change 要求在提案确定。
+    answer: 按 planned change windows-release-switch 用 Inno Setup 打包 dotnet publish 产物完成发布切换并登记 tech/packaging。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

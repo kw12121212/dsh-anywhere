@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-cards-dock
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地交互卡片与停靠区：Dsh.Core 实现 PendingDock（按学习/审批→提问→密钥/连接器/邮件→交接→卡片排序、已答排除、DS-Bot 0.4.3 密钥 delivery=vault/ref/file 校验与保留空白/换行、各作答端点 payload 构造）与 ViewFormula/ViewCard（deep-view 0.1.2 蓝图校验、公式求值、深度/节点/图表上限校验与畸形降级）；windows/App 新增纯 WinUI 3 矢量绘图 NativeChartControl（bar/hbar/line/area/donut，零网页渲染）、断网隔离 WebView2 沙箱 SandboxHtmlCard（独立临时数据目录、禁宿主对象与消息桥、WebResourceRequested 阻断全部网络与本地文件请求、NavigationStarting 禁导航、缺运行时降级只读）及挂载在输入框上方的单展开手风琴 PendingDockPanel（审批/提问/show_view 含公式实时联动与图表/密钥 PasswordBox 与 0.4.3 ref-file 多行/学习差异/连接器/浏览器交接/邮件确认）；通过 delta-tech 在 tech/windows-client 登记原生图表选型规则，新增场景 windows/windows-cards-dock 与 windows-app 主规格需求。
+  why:
+    - Bot 发起的审批、提问、show_view 表单/图表、密钥请求与浏览器交接是日常协作核心交互；落地停靠区与原生图表/沙箱卡后用户无需切回网页即可处理全部待办项，同时确定原生矢量图表方案供后续用量页复用。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：PendingDock.cs（含 0.4.3 Secret delivery）、ViewFormula.cs、ViewCard.cs 及 Dsh.Core.Tests/CardsDockAndViewTests.cs（含 testdata/dsbot/view-blueprint-choice.json）
+    - windows/App/：NativeChartControl.cs（纯 WinUI 3 Canvas/Shapes 矢量图表）、SandboxHtmlCard.cs（完全断网隔离 WebView2 沙箱）、PendingDockPanel.xaml/.cs 及 BotChatView DockSlot 接入
+    - delta-tech（tech/windows-client 登记原生矢量图表选型）、delta-scene（windows/windows-cards-dock）、delta-spec（specs/windows-app.yaml）
+  out:
+    - 群聊 @ 补全与后台任务条（windows-group-chat）、Side chat（windows-side-chat）与设置页完整连接器/密钥管理（windows-native-manage）
+unchanged_behavior:
+  - 密钥值绝不回显或写日志/诊断；沙箱 HTML 卡绝不发起网络请求或访问本地文件；既有私聊、附件、侧栏与连接行为不变
+  - windows/Core 纯 BCL 零外部依赖与完整 8 段回归口径不变
+roadmap:
+  milestone: windows-native-chat
+  planned_change: windows-cards-dock

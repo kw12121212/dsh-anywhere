@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-group-chat
+scene:
+  title: Windows 原生群聊协作与聊天状态条
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，在群聊中 @ 成员、控制群工作并处理后台任务与电脑操作请求
+  preconditions:
+    - 客户端在线连接并打开群聊或包含状态条的私聊
+operations:
+  ADDED:
+    exception_flows:
+      malformed-bar-data:
+        trigger: 远端 state 缺少聊天条字段或返回畸形结构
+        steps:
+          hide-safely:
+            action: 对应状态条安全降级为不显示，不崩溃且不影响正常聊天收发
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: windows-chat-status-bars
+    main_flow:
+      group-mention-and-control:
+        action: 用户查看群公告与成员归属色标，输入 @ 弹出补全选择多个成员、引用其他聊天发消息、查看群目标阶段与群进度、停止群或单个成员工作
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-group-chat-collaboration
+      handle-chat-bars:
+        action: 聊天顶部状态条展示后台任务（支持逐个停止）、电脑操作请求（拒绝/本次/总是与停止）及模型失败修复卡指引
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-chat-status-bars
+  MODIFIED: {}
+  REMOVED: {}

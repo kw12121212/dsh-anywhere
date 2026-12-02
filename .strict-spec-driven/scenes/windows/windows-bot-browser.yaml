@@ -1,0 +1,29 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-bot-browser
+  title: Windows 原生 Bot 浏览器快照与持有控制
+area: windows
+status: draft
+actors:
+  - name: user
+    role: Windows 桌面客户端用户，查看 Bot 浏览器快照并控制接管、交还或停止
+preconditions:
+  - 客户端在线连接并选中一个 Bot
+main_flow:
+  poll-snapshot-and-control:
+    action: 用户打开 Bot 浏览器视图，前台约 2 秒轮询拉取内存快照可缩放查看，按宿主能力执行接管、交还或停止，关闭即停止轮询
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-bot-browser-viewer
+exception_flows:
+  host-off-or-web-degrade:
+    trigger: 宿主未启用浏览器插件（bot/browser-off）、Bot 未打开浏览器（bot/not-found）或为 dsh Web 宿主
+    steps:
+      show-degrade-hint:
+        action: 分别停止轮询并提示未启用与启用方法、提示未打开浏览器、或在 Web 宿主置灰接管/交还仅保留停止
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-bot-browser-viewer

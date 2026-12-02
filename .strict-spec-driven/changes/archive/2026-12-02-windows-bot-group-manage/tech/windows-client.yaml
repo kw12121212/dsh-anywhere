@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: windows-client
+operations:
+  ADDED:
+    windows-manage-optimistic-writes:
+      strength: MUST
+      statement: Windows 原生客户端的 Bot/群管理字段级写端点（update-bot、set-main、set-flags、update-room 及后续 bot-capability 等同族）必须采用装饰层乐观写入（ManageWrites.Overlay）：发前登记补丁立即上屏，新 state 到达时重新叠加；控制器 _lastState 与 _localRevision 恒存服务端原文不被补丁污染；成功后补拉 state 再清补丁，失败丢弃补丁并显示服务端原因；整对象删除类写（delete-bot/delete-room）不做本地删除乐观。
+      rationale: 与 Android、macOS 三端管理写语义一致，避免在途写被旧增量覆盖且失败可零成本回退。
+      enforcement:
+        method: test
+        detail: Dsh.Core.Tests/BotGroupManageTests.cs 锁定 ManageWrites.Overlay 与装饰层叠加行为
+  MODIFIED: {}
+  REMOVED: {}

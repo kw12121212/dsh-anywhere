@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-session-transport
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图 planned change 描述当前缺口。
+    answer: windows/App 目前只是静态占位窗口，无法通过系统网络向 dsh 建立会话、安全持久化 cookie、调用 /api/bot 与订阅 DS-Bot 0.4.3 feed，也无法在断网、401 会话失效、403 trusted-host 或版本不一致时给出本地可恢复引导。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 3、4 条。
+    answer: 用户粘贴带 token 地址一次即可建立会话并经 DPAPI 加密持久化 cookie、配置只存干净地址、退出重开保持在线；401 时显示本地重新认证页且粘贴新地址无需重启即恢复；断网/DNS/拒绝/超时/TLS 显示按原因分类的本地错误页（tailnet 提示检查 Tailscale）并可重试恢复；403 显示 trusted-host 提示；DS-Bot 0.4.3 轮换不断流不闪状态；版本不一致显示可关闭提示条。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 路线图顺序触发。
+    answer: windows-core-protocol 已归档，windows-session-transport 是 roadmap-recommend 推荐的下一变更且是设置页、主窗口外壳与全部对话功能的前置。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 边界约束。
+    answer: 不内置 Tailscale/tsnet/SOCKS5；不修改 Electron、Android、macOS 行为与 Electron 配置目录；不做完整设置页/Electron 迁移（留待 windows-setup-settings）或三栏外壳/单实例（留待 windows-shell-window）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 规格归属与 0.4.3 协议基线。
+    answer: 新建独立主规格 windows-app（避免污染已归档的 macos-app 平台条款），传输与 feed 循环严格遵循 DS-Bot 0.4.3 轮换续传规范，版本基准为 DS-Bot 0.4.3 / dsh 0.2.2-rc.3。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

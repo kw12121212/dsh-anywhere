@@ -1,0 +1,44 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-self-update
+  title: Windows 原生客户端自更新与自托管发布同步
+area: windows
+status: draft
+actors:
+  - name: user
+    role: Windows 原生桌面端用户
+  - name: maintainer
+    role: 执行本地同步发布的维护者
+preconditions:
+  - GitHub Release 已由 release.yml 产出原生 Windows 安装程序与 .sha256，维护者本地配置 DSH_UPDATES_DIR
+main_flow:
+  sync-windows-release:
+    action: 维护者在干净的 v<version> tag 提交运行 node scripts/windows-release.mts，拉取 Release 中的 Windows 安装程序与 .sha256、复核哈希后同步到 DSH_UPDATES_DIR 并原子合并 latest.json 的 windows 条目
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-self-update
+  check-and-install-update:
+    action: 用户在设置页配置 https 更新源、点击检查更新并下载安装，校验 sha256 通过后静默安装并自动重启至新版本
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-self-update
+exception_flows:
+  sha256-mismatch:
+    trigger: 下载的安装程序实算 sha256 与 latest.json 声明不一致
+    steps:
+      reject-and-delete:
+        action: 应用立即删除临时安装程序文件并展示可读校验失败提示，不执行安装
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-self-update
+  silent-install-failed:
+    trigger: 静默安装程序返回非零退出码
+    steps:
+      fallback-manual:
+        action: 升级引导改以交互模式打开安装程序交给用户手动完成
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-self-update

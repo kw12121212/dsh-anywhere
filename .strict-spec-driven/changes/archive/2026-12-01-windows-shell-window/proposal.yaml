@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-shell-window
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地完整主窗口外壳：Mica 背景（不支持的系统自动回退默认画刷）；在线态主界面呈现三栏外壳（左侧 NavigationView 团队侧栏占位与底部设置入口、中间聊天内容区占位、右侧可开合详情面板占位，窄窗口自动折叠侧栏），顶部全局连接状态条与版本提示条常驻不遮挡内容；提供命令栏与快捷键（重新加载 F5 / Ctrl+R、设置 Ctrl+,、开关详情面板、关于 DSH Anywhere 对话框）；关闭主窗口即退出应用；在 Dsh.Core 实现纯 BCL 窗口状态记忆 WindowStateStore（位置/尺寸/最大化/侧栏与详情开合/侧栏宽度，原子写独立 window-state.json、容错读、多屏相交判定与主屏居中回退）；基于 Windows App SDK AppInstance.FindOrRegisterForKey 实现单实例激活（重复启动重定向激活已有主窗口并取消最小化前置，新进程干净退出）；同步新增 windows-app 主规格四条 MUST 需求与对应场景。
+  why:
+    - windows-diagnostics 归档后，基础连接、设置与诊断能力已完备，但主界面仍为单页占位且缺少三栏外壳、快捷键、窗口状态记忆与单实例保护；完成 windows-shell-window 即收尾整个 windows-native-foundation 里程碑，为 windows-native-chat 团队侧栏与对话页面提供即插即用的原生外壳。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：WindowStateStore.cs（ScreenRect、WindowsWindowState 模型、DshJson 编解码、数值校验、屏幕相交判定、居中回退计算与原子持久化）及 Dsh.Core.Tests/WindowStateTests.cs
+    - windows/App/：Program.cs（DISABLE_XAML_GENERATED_MAIN + AppInstance.FindOrRegisterForKey 单实例重定向激活与窗口前置恢复）、MainWindow.xaml/.cs（Mica 背景、NavigationView 三栏外壳含底部设置项、右侧可开合详情列、F5/Ctrl+R/Ctrl+,/Esc 快捷键、关于 DSH Anywhere 对话框、DisplayArea 多屏矩形采集与窗口状态恢复/退出保存）
+    - 新增场景 windows/windows-shell-lifecycle 与 specs/windows-app.yaml 四条 MUST 需求（三栏外壳、命令与快捷键、窗口状态记忆、单实例激活）
+  out:
+    - 团队侧栏、聊天内容与详情面板的真实业务内容（windows-native-chat 承接，本变更只提供占位）
+    - DS-Bot 管理页与 Release 切换自更新；Electron/Android/macOS 行为与回归口径改动
+unchanged_behavior:
+  - 已建立的会话传输、DPAPI cookie、0.4.3 轮换续传、401/403/错误页、首次设置、应用内设置、Electron 迁移与诊断上报行为全部不变
+  - window-state.json 独立于 config.json 与 diagnostics.json，不含任何地址、token 或 cookie，保存窗口状态绝不改动其他配置
+  - windows/Core 保持纯 BCL 零第三方与 Windows API 依赖，完整 8 段回归命令与覆盖率门槛不变
+roadmap:
+  milestone: windows-native-foundation
+  planned_change: windows-shell-window

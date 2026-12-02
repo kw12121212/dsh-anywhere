@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-agents-management:
+      strength: MUST
+      statement: Windows 原生客户端支持成员 Agent（添加、只读查看会话、接管、归档、重命名与移除）、DSH Agent（按 agents 能力位门控添加、聊天 agent-chat 与停止 stop-agent，不参与已读）以及设置页本地 Agent（列表 local-agents、刷新 local-agent-refresh、模型查看 local-agent-models 与自定义增改删，删除须二次确认）。
+      scenarios:
+        agents-and-local-agents-crud:
+          - GIVEN: 客户端在线连接
+          - WHEN: 用户管理成员 Agent、与 DSH Agent 聊天或在设置页刷新与增改删本地 Agent
+          - THEN: 全部请求发往对应端点并同步状态，自定义表单拦截空名称/空命令，删除须二次确认
+  MODIFIED: {}
+  REMOVED: {}

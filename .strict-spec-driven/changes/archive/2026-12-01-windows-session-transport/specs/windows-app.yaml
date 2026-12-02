@@ -1,0 +1,76 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+spec:
+  title: Windows 原生 App
+  path: .strict-spec-driven/specs/windows-app.yaml
+operations:
+  ADDED:
+    session-establish-and-persist:
+      strength: MUST
+      statement: 在 Windows 原生客户端提交带 token 的 harness 地址后，应用只向该带 token 地址发起一次原生建立会话请求（仅在同源 scheme/host/port 下跟随不超过 5 次重定向），取得 dsh-auth-* 会话 cookie 后按目标源隔离、经当前用户 DPAPI（DataProtectionScope.CurrentUser）加密持久化到 %LOCALAPPDATA%\DSH Anywhere Native\ 私有文件，配置中只保存去掉 token 的干净地址；带 token 地址与 cookie 值不写入配置、界面文本或日志；退出并重启应用后直接复用已持久化会话进入在线状态。
+      scenarios:
+        first-token-url-establishes-once:
+          - GIVEN: Windows 原生客户端尚未保存配置，dsh 服务可凭一次带 token 请求签发 dsh-auth 会话 cookie（含同源 303 重定向）
+          - WHEN: 用户粘贴 dsh-url 输出的带 token 地址并提交
+          - THEN: 客户端只请求一次该带 token 地址即建立会话，配置仅保存去掉 token 的干净地址，cookie 经 DPAPI CurrentUser 加密落盘，token 不出现在配置与界面文本中，状态进入在线
+        restart-keeps-session:
+          - GIVEN: 用户已在 Windows 原生客户端成功建立会话
+          - WHEN: 退出并重新启动应用
+          - THEN: 客户端无需重新输入地址或重新认证，直接以已保存干净地址与持久化 DPAPI 会话进入在线状态
+        cross-origin-redirect-does-not-leak-cookie:
+          - GIVEN: 建立会话请求返回指向不同源的 302/303 重定向
+          - WHEN: 客户端处理该重定向响应
+          - THEN: 客户端不跟随跨源重定向、不向跨源目标发送任何 cookie 或 token，且不将此前残留旧 cookie 误判为建会话成功
+    origin-scoped-transport-and-headers:
+      strength: MUST
+      statement: Windows 原生客户端的全部探测、会话、/api/bot 与 /api/bot/feed 网络请求直接通过系统网络栈发出（不内置 Tailscale、tsnet 或任何本地代理），使用禁用系统 CookieContainer 与自动重定向的 SocketsHttpHandler，请求目标严格限定为已保存 harness 的同源地址，携带与目标一致的 Host 头及当前源对应的 dsh-auth-* cookie，且不发送 Origin、Referer 或 Sec-Fetch-* 跨站标记头。
+      scenarios:
+        api-and-feed-carry-cookie-and-host:
+          - GIVEN: Windows 原生客户端已保存 harness 地址并持有对应源的 dsh-auth 会话 cookie
+          - WHEN: 客户端向 /api/bot 与 /api/bot/feed 发起请求
+          - THEN: 请求命中已保存源，携带匹配的 Host 与 Cookie 头且不含 Origin、Referer 与 Sec-Fetch-*；不同源地址不共用会话 cookie
+    session-expired-reauth:
+      strength: MUST
+      statement: 当远端对干净地址的门禁检查、/api/bot 或 /api/bot/feed 返回 401 会话失效（门禁阶段先自动重试一次仍为 401），或当前目标源在私有存储中缺少 dsh-auth-* 会话 cookie 时，客户端显示本地重新认证页（引导运行 dsh-url 粘贴新带 token 地址，不含旧 token 或 cookie 原文）；用户粘贴新带 token 地址并提交后无需重启即重建会话恢复在线。
+      scenarios:
+        expired-401-and-reauth-without-restart:
+          - GIVEN: Windows 原生客户端已保存干净地址但会话已失效（返回 401 或本地缺 cookie）
+          - WHEN: 启动或在线期间触发 401，随后用户在重新认证页粘贴新的带 token 地址并提交
+          - THEN: 先显示本地重新认证页（不含旧 token/cookie 原文），提交后无需重启即重建会话并恢复在线
+    connection-error-page:
+      strength: MUST
+      statement: 连接探测（默认 10 秒超时；任何 HTTP 响应视为可达）遇到 DNS 解析失败、连接被拒绝、超时或 TLS 安全连接失败时，主界面显示按原因分类的本地错误页：展示不含 token 的干净地址、对应原因说明以及「重试」与「修改地址」入口；若目标主机为 tailnet 地址（*.ts.net、100.64.0.0/10、fd7a:115c:a1e0::/48），错误页额外提示确认系统 Tailscale 客户端已连接；点击「重试」在服务恢复后回到在线状态。
+      scenarios:
+        categorized-error-with-tailnet-hint-and-retry:
+          - GIVEN: 已保存本地地址无服务监听，或已保存 tailnet 地址当前不可达
+          - WHEN: 触发连接探测失败，并在服务恢复后点击「重试」
+          - THEN: 分别显示对应失败原因与不含 token 的干净地址（tailnet 额外提示确认系统 Tailscale 已连接），点击重试后恢复在线
+    forbidden-host-hint:
+      strength: MUST
+      statement: 当远端对已保存 harness 源返回 403（Host 未列入 dsh trusted-host 白名单）时，主界面显示本地提示页说明需在 DSH 主机将当前访问主机名加入 trusted-host，并提供修改地址与重试入口，不显示 token 与 cookie。
+      scenarios:
+        forbidden-403-shows-trusted-host-hint:
+          - GIVEN: 已保存地址的 Host 未在 dsh trusted-host 白名单中，门禁或 API 返回 403
+          - WHEN: 客户端连接该地址
+          - THEN: 主界面显示本地 trusted-host 配置提示页与修改地址/重试入口，不显示 token 或 cookie
+    feed-status-and-lifecycle:
+      strength: MUST
+      statement: '会话通过后客户端订阅 /api/bot/feed SSE 事件流并在顶部状态条显示连接中、在线与重连状态：按 DS-Bot 0.4.3 约定在重连请求头携带合法 Last-Event-ID（控制字符不发），连接存活不少于 1 秒且收到 : rotate 或收到带 id 帧正常关流时立即重连且不切换为重连状态、不累加退避；断线时按指数退避（1s 起步、封顶 60s）重连，退避只在新连接收到首帧后重置；按连接代际丢弃旧连接迟到帧并在每帧处理后推进游标；仅在 hello.resumed 不为 true 时触发当前聊天页重拉；窗口最小化不断开 feed，系统进入睡眠或会话锁定时断开并保留同步游标，唤醒或解锁后重新探测门禁并按保留游标增量补齐。'
+      scenarios:
+        rotation-043-seamless-and-sleep-resume:
+          - GIVEN: 客户端在线连接 DS-Bot 0.4.3 服务并已同步到某一 revision
+          - WHEN: '服务端每约 6 秒按 : rotate 轮换关流，以及随后发生系统睡眠/会话锁定再恢复'
+          - THEN: 轮换立即以 Last-Event-ID 续传且状态条不闪烁重连、不累加退避；窗口最小化保持在线；睡眠或锁屏恢复后按保留的 revision/liveKey 增量补齐回到在线
+    version-banner:
+      strength: MUST
+      statement: 连接建立时读取远端 update-check 与 hello 能力集合，与已测基准（DS-Bot 0.4.3、dsh 0.2.2-rc.3）及共同 api 版本比对：版本或能力版本不一致时在主界面顶部显示可关闭的版本提示条（展示远端版本号并说明部分功能可能受限，但当前连接仍尽力可用）；版本匹配或远端未返回版本信息时不显示版本提示条。
+      scenarios:
+        mismatch-shows-dismissible-banner-matched-hides:
+          - GIVEN: 远端返回与 0.4.3 / 0.2.2-rc.3 不一致的版本或不支持的 api 版本，对比返回一致或缺失版本
+          - WHEN: 连接建立完成，并在不一致场景下用户点击关闭提示条
+          - THEN: 不一致时显示可关闭提示条且关闭后本次会话不再出现；匹配或未知时不显示提示条
+  MODIFIED: {}
+  REMOVED: {}

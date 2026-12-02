@@ -1,0 +1,13 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-avatars-folders
+approach:
+  - 1. Dsh.Core/AvatarAndFolders.cs 移植 AvatarLibrary 与 WorkFolders 纯逻辑并用共享夹具锁定（avatar-library-empty.json、folders.json、folder-list-usr.json、folder-list-missing.json）。2. windows/App/AvatarFolderDialogs.cs 使用 Windows.Graphics.Imaging 将用户选取或拖入的图片按 AvatarLibrary.CenterSquare 裁剪为方形并缩放至 256x256 编码 data URL 上传；工作文件夹按 folders 应答的 picker 形态以面包屑浏览 folder-list（单飞代际防旧列表覆盖新列表）、手输或选最近文件夹，被拒绝位置显示服务端原因，需审批时提示等待审批卡。
+decisions:
+  server-folder-browser-no-local-picker:
+    decision: 服务器工作文件夹仅通过 folder-list 面包屑、最近列表或手输路径选择，绝不调用本机 FolderPicker
+    rationale: DS-Bot 工作目录位于远端宿主（如 WSL 或远程主机），本机路径对话框不代表服务器文件系统。
+alternatives: []
+risks: []

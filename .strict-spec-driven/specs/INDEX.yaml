@@ -45,3 +45,6 @@ specs:
   - id: window-state
     title: 窗口状态记忆
     path: .strict-spec-driven/specs/window-state.yaml
+  - id: windows-app
+    title: Windows 原生 App
+    path: .strict-spec-driven/specs/windows-app.yaml

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-pending-dock-and-cards:
+      strength: MUST
+      statement: 聊天输入框上方提供待处理停靠区，按学习/审批→提问→密钥/连接器/邮件→交接→卡片排序汇集当前聊天的待办项且一次仅展开一张；支持审批、单选/多选/自填提问、show_view 表单与控件（含公式实时联动）、DS-Bot 0.4.3 密钥卡（vault 用 PasswordBox，ref/file 多行原样提交且 file 按原长 ≤16384 校验，值不回显不进日志）、学习审批、连接器请求、浏览器交接与邮件确认，作答后立即同步服务端并隐藏已答项。
+      scenarios:
+        single-expanded-dock-and-043-secret-card:
+          - GIVEN: 当前聊天同时存在审批、提问、show_view 与 0.4.3 密钥请求
+          - WHEN: 用户展开并逐项作答提交
+          - THEN: 停靠区按优先级排序且每次仅展开一张，密钥值不进日志且 ref/file 原样提交，作答提交后该项从停靠区消失
+    windows-native-charts-and-sandbox-html:
+      strength: MUST
+      statement: show_view 中的 bar/hbar/line/area/donut 图表使用纯 WinUI 3 矢量绘制（非网页渲染），对超过深度/节点/序列/点数上限或畸形的数据安全降级为只读摘要；沙箱 HTML 卡使用独立临时用户数据目录的 WebView2，关闭宿主对象与 Web 消息桥并拦截阻断全部网络与文件请求及外部导航，WebView2 运行时缺失时降级为只读文本。
+      scenarios:
+        native-chart-degrade-and-offline-sandbox-html:
+          - GIVEN: 收到正常图表卡、畸形图表卡与含外链 fetch 的 HTML 卡
+          - WHEN: 分别在停靠区渲染
+          - THEN: 正常图表以原生矢量绘制，畸形卡降级只读不崩，HTML 沙箱阻断全部网络请求与导航
+  MODIFIED: {}
+  REMOVED: {}

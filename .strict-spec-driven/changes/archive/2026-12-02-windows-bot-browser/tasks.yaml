@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-bot-browser
+sections:
+  Implementation:
+    core-bot-browser:
+      text: 实现 Dsh.Core/BotBrowser.cs（宿主能力/持有状态/Web 宿主降级/Frame 解码与脱敏/PollController 调度）及 Dsh.Core.Tests/BotBrowserTests.cs
+      status: complete
+    app-bot-browser-ui:
+      text: 实现 windows/App/BotBrowserDialog.cs 并在 MainWindow 详情面板接入 Bot 浏览器入口
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 构建并启动 DshAnywhere.exe 验证正常渲染与退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-bot-browser && strict-spec-cli verify windows-bot-browser
+      status: complete
+      command: strict-spec-cli ready windows-bot-browser && strict-spec-cli verify windows-bot-browser
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

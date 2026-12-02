@@ -1,0 +1,348 @@
+schema: strict-spec-driven/main-spec/v1
+schema_version: 1
+artifact_type: main_spec
+schema_file: templates/strict-spec-driven/schemas/main-spec.yaml
+spec:
+  id: windows-app
+  title: Windows 原生 App
+requirements:
+  session-establish-and-persist:
+    strength: MUST
+    statement: 在 Windows 原生客户端提交带 token 的 harness 地址后，应用只向该带 token 地址发起一次原生建立会话请求（仅在同源 scheme/host/port 下跟随不超过 5 次重定向），取得 dsh-auth-* 会话 cookie 后按目标源隔离、经当前用户 DPAPI（DataProtectionScope.CurrentUser）加密持久化到 %LOCALAPPDATA%\DSH Anywhere Native\ 私有文件，配置中只保存去掉 token 的干净地址；带 token 地址与 cookie 值不写入配置、界面文本或日志；退出并重启应用后直接复用已持久化会话进入在线状态。
+    scenarios:
+      first-token-url-establishes-once:
+        - GIVEN: Windows 原生客户端尚未保存配置，dsh 服务可凭一次带 token 请求签发 dsh-auth 会话 cookie（含同源 303 重定向）
+        - WHEN: 用户粘贴 dsh-url 输出的带 token 地址并提交
+        - THEN: 客户端只请求一次该带 token 地址即建立会话，配置仅保存去掉 token 的干净地址，cookie 经 DPAPI CurrentUser 加密落盘，token 不出现在配置与界面文本中，状态进入在线
+      restart-keeps-session:
+        - GIVEN: 用户已在 Windows 原生客户端成功建立会话
+        - WHEN: 退出并重新启动应用
+        - THEN: 客户端无需重新输入地址或重新认证，直接以已保存干净地址与持久化 DPAPI 会话进入在线状态
+      cross-origin-redirect-does-not-leak-cookie:
+        - GIVEN: 建立会话请求返回指向不同源的 302/303 重定向
+        - WHEN: 客户端处理该重定向响应
+        - THEN: 客户端不跟随跨源重定向、不向跨源目标发送任何 cookie 或 token，且不将此前残留旧 cookie 误判为建会话成功
+  origin-scoped-transport-and-headers:
+    strength: MUST
+    statement: Windows 原生客户端的全部探测、会话、/api/bot 与 /api/bot/feed 网络请求直接通过系统网络栈发出（不内置 Tailscale、tsnet 或任何本地代理），使用禁用系统 CookieContainer 与自动重定向的 SocketsHttpHandler，请求目标严格限定为已保存 harness 的同源地址，携带与目标一致的 Host 头及当前源对应的 dsh-auth-* cookie，且不发送 Origin、Referer 或 Sec-Fetch-* 跨站标记头。
+    scenarios:
+      api-and-feed-carry-cookie-and-host:
+        - GIVEN: Windows 原生客户端已保存 harness 地址并持有对应源的 dsh-auth 会话 cookie
+        - WHEN: 客户端向 /api/bot 与 /api/bot/feed 发起请求
+        - THEN: 请求命中已保存源，携带匹配的 Host 与 Cookie 头且不含 Origin、Referer 与 Sec-Fetch-*；不同源地址不共用会话 cookie
+  session-expired-reauth:
+    strength: MUST
+    statement: 当远端对干净地址的门禁检查、/api/bot 或 /api/bot/feed 返回 401 会话失效（门禁阶段先自动重试一次仍为 401），或当前目标源在私有存储中缺少 dsh-auth-* 会话 cookie 时，客户端显示本地重新认证页（引导运行 dsh-url 粘贴新带 token 地址，不含旧 token 或 cookie 原文）；用户粘贴新带 token 地址并提交后无需重启即重建会话恢复在线。
+    scenarios:
+      expired-401-and-reauth-without-restart:
+        - GIVEN: Windows 原生客户端已保存干净地址但会话已失效（返回 401 或本地缺 cookie）
+        - WHEN: 启动或在线期间触发 401，随后用户在重新认证页粘贴新的带 token 地址并提交
+        - THEN: 先显示本地重新认证页（不含旧 token/cookie 原文），提交后无需重启即重建会话并恢复在线
+  connection-error-page:
+    strength: MUST
+    statement: 连接探测（默认 10 秒超时；任何 HTTP 响应视为可达）遇到 DNS 解析失败、连接被拒绝、超时或 TLS 安全连接失败时，主界面显示按原因分类的本地错误页：展示不含 token 的干净地址、对应原因说明以及「重试」与「修改地址」入口；若目标主机为 tailnet 地址（*.ts.net、100.64.0.0/10、fd7a:115c:a1e0::/48），错误页额外提示确认系统 Tailscale 客户端已连接；点击「重试」在服务恢复后回到在线状态。
+    scenarios:
+      categorized-error-with-tailnet-hint-and-retry:
+        - GIVEN: 已保存本地地址无服务监听，或已保存 tailnet 地址当前不可达
+        - WHEN: 触发连接探测失败，并在服务恢复后点击「重试」
+        - THEN: 分别显示对应失败原因与不含 token 的干净地址（tailnet 额外提示确认系统 Tailscale 已连接），点击重试后恢复在线
+  forbidden-host-hint:
+    strength: MUST
+    statement: 当远端对已保存 harness 源返回 403（Host 未列入 dsh trusted-host 白名单）时，主界面显示本地提示页说明需在 DSH 主机将当前访问主机名加入 trusted-host，并提供修改地址与重试入口，不显示 token 与 cookie。
+    scenarios:
+      forbidden-403-shows-trusted-host-hint:
+        - GIVEN: 已保存地址的 Host 未在 dsh trusted-host 白名单中，门禁或 API 返回 403
+        - WHEN: 客户端连接该地址
+        - THEN: 主界面显示本地 trusted-host 配置提示页与修改地址/重试入口，不显示 token 或 cookie
+  feed-status-and-lifecycle:
+    strength: MUST
+    statement: '会话通过后客户端订阅 /api/bot/feed SSE 事件流并在顶部状态条显示连接中、在线与重连状态：按 DS-Bot 0.4.3 约定在重连请求头携带合法 Last-Event-ID（控制字符不发），连接存活不少于 1 秒且收到 : rotate 或收到带 id 帧正常关流时立即重连且不切换为重连状态、不累加退避；断线时按指数退避（1s 起步、封顶 60s）重连，退避只在新连接收到首帧后重置；按连接代际丢弃旧连接迟到帧并在每帧处理后推进游标；仅在 hello.resumed 不为 true 时触发当前聊天页重拉；窗口最小化不断开 feed，系统进入睡眠或会话锁定时断开并保留同步游标，唤醒或解锁后重新探测门禁并按保留游标增量补齐。'
+    scenarios:
+      rotation-043-seamless-and-sleep-resume:
+        - GIVEN: 客户端在线连接 DS-Bot 0.4.3 服务并已同步到某一 revision
+        - WHEN: '服务端每约 6 秒按 : rotate 轮换关流，以及随后发生系统睡眠/会话锁定再恢复'
+        - THEN: 轮换立即以 Last-Event-ID 续传且状态条不闪烁重连、不累加退避；窗口最小化保持在线；睡眠或锁屏恢复后按保留的 revision/liveKey 增量补齐回到在线
+  version-banner:
+    strength: MUST
+    statement: 连接建立时读取远端 update-check 与 hello 能力集合，与已测基准（DS-Bot 0.4.3、dsh 0.2.2-rc.3）及共同 api 版本比对：版本或能力版本不一致时在主界面顶部显示可关闭的版本提示条（展示远端版本号并说明部分功能可能受限，但当前连接仍尽力可用）；版本匹配或远端未返回版本信息时不显示版本提示条。
+    scenarios:
+      mismatch-shows-dismissible-banner-matched-hides:
+        - GIVEN: 远端返回与 0.4.3 / 0.2.2-rc.3 不一致的版本或不支持的 api 版本，对比返回一致或缺失版本
+        - WHEN: 连接建立完成，并在不一致场景下用户点击关闭提示条
+        - THEN: 不一致时显示可关闭提示条且关闭后本次会话不再出现；匹配或未知时不显示提示条
+  first-run-setup-and-live-validation:
+    strength: MUST
+    statement: 首次启动且原生 config.json 缺失（且未命中可迁移的 Electron 配置）时，主窗口显示首次设置页（含欢迎说明、粘贴提示、地址输入框与提交按钮，不显示配置无效提示）；若原生 config.json 损坏或地址无效，则显示首次设置页并提示已有配置无效（不得触发迁移）。用户输入时实时校验：空值禁用提交且不显示错误，非法地址禁用提交并展示不含输入原文或 token 的固定原因；提交合法地址后先探测可达，带 token 时按原始输入建立一次会话，再剥离 token 原子保存干净地址进入主界面；任一步失败均停留在首次设置页并显示不含 token 的错误。
+    scenarios:
+      fresh-setup-live-validation-and-save:
+        - GIVEN: 原生数据目录与 Electron 目录均无配置，远端 dsh 服务可达
+        - WHEN: 启动应用，先后输入空值、非法地址 ftp://bad/?token=sec123 与合法地址 http://127.0.0.1:13080/?token=abc123 并提交
+        - THEN: 首次无配置无效提示；非法输入禁用提交且错误不含 sec123；合法提交后 config.json 原子保存干净地址（不含 abc123）并进入在线
+      corrupt-native-shows-invalid-notice:
+        - GIVEN: 原生 config.json 损坏，且 Electron 目录存在有效配置
+        - WHEN: 启动 Windows 原生应用
+        - THEN: 显示带已有配置无效提示的首次设置页，不触发 Electron 迁移覆盖
+  in-app-settings-page:
+    strength: MUST
+    statement: 应用提供应用内设置页，展示当前已保存的 harness 地址（可编辑并实时校验）、当前连接状态概要以及「关于 DSH Anywhere」信息（显示名称 DSH Anywhere 与取自 package.json 的当前版本号）。保存时：若当前在线、规范化后的地址与已保存地址一致且不含 token，直接返回未变化且不中断或重连当前会话；若地址变化、非在线或粘贴了带新 token 地址，则先验证（带 token 时建立一次会话）再原子保存干净地址并无需重启即生效；任一步失败时保留原配置与主窗口状态并显示不含 token 的错误；取消修改不改变配置与主窗口连接。
+    scenarios:
+      unchanged-online-save-keeps-connection:
+        - GIVEN: 应用已在线连接，用户在应用内设置页未修改地址且未粘贴 token 点击保存
+        - WHEN: 执行保存
+        - THEN: 返回未变化，当前在线连接与 feed 不中断不重建，关于区显示 DSH Anywhere 与 package.json 版本号
+      changed-or-token-save-applies-without-restart:
+        - GIVEN: 用户在应用内设置页输入新地址或带新 token 的同一地址并保存
+        - WHEN: 远端可达并验证通过
+        - THEN: 原子保存干净地址并无需重启即切换连接；验证失败时保留原配置并展示不含 token 的错误
+  electron-config-readonly-migration:
+    strength: MUST
+    statement: 首次启动且原生 %LOCALAPPDATA%\DSH Anywhere Native\config.json 缺失时，应用只读扫描原版 Electron 配置目录（优先 %APPDATA%\DSH Anywhere\，兼容 %APPDATA%\dsh-anywhere\）：存在有效 harnessURL 时将其去 token 后写入原生 config.json，同时若存在合法 https diagnosticsEndpoint 且原生尚无诊断配置则一并写入原生 diagnostics.json；Electron 源目录与其中任何文件绝对只读不被改动，不迁移 Electron cookie；因原生无会话 cookie，迁移后自动进入本地重新认证页并展示已从 Electron 迁移配置的说明提示。
+    scenarios:
+      electron-readonly-migrate-and-reauth-notice:
+        - GIVEN: 原生 config.json 缺失，%APPDATA%\DSH Anywhere\ 下存在合法 config.json 与合法 https diagnostics.json
+        - WHEN: 启动 Windows 原生应用
+        - THEN: 原生目录写入干净 harnessURL 与合法 diagnosticsEndpoint，Electron 目录文件零修改、不迁移 cookie，界面进入带迁移提示的本地重新认证页
+      invalid-electron-diagnostics-ignored:
+        - GIVEN: 原生 config.json 缺失，Electron 目录含合法 harnessURL 但 diagnostics.json 为非 https 地址
+        - WHEN: 启动 Windows 原生应用
+        - THEN: 仅迁移合法 harnessURL，忽略非法诊断端点且不报错，Electron 目录保持只读不变
+  windows-three-column-shell:
+    strength: MUST
+    statement: Windows 原生客户端主窗口启用 Mica 系统背景（不支持的系统平滑回退默认背景）；会话在线后主界面呈现三栏外壳：左侧 NavigationView 团队侧栏（含底部设置入口，窗口收窄时自动折叠为紧凑/最小模式）、中间聊天内容区与右侧可开合详情面板，顶部全局连接状态条与版本提示条常驻且不遮挡三栏内容；关闭主窗口即退出应用。
+    scenarios:
+      online-shows-three-column-and-narrow-collapses:
+        - GIVEN: Windows 原生客户端已在线连接
+        - WHEN: 在宽屏查看主窗口、切换右侧详情面板并把窗口收窄
+        - THEN: 宽屏呈现三栏布局、右侧详情面板可开合、窄窗时左侧 NavigationView 自动折叠且内容区保持可用，关闭主窗口退出应用
+  windows-commands-and-shortcuts:
+    strength: MUST
+    statement: 主窗口提供常用命令与快捷键：重新加载（F5 与 Ctrl+R）、打开设置（Ctrl+, 或 NavigationView 底部设置项）、开关右侧详情面板（按钮与 Esc 收起）以及「关于 DSH Anywhere」对话框（显示 DSH Anywhere 与取自 package.json 的当前版本号，关闭不影响当前连接状态）。
+    scenarios:
+      shortcuts-and-about-dialog:
+        - GIVEN: Windows 原生客户端主窗口已打开
+        - WHEN: 用户按 F5 / Ctrl+R、Ctrl+, 或点击关于 DSH Anywhere
+        - THEN: 分别触发重新加载、打开应用内设置页、或弹出显示 DSH Anywhere 与 package.json 版本号的关于对话框且不破坏主状态
+  windows-window-state-memory:
+    strength: MUST
+    statement: 关闭主窗口时应用把窗口位置、尺寸、最大化状态、侧栏与详情开合及侧栏宽度原子保存到独立 window-state.json（不含地址/token/cookie，不影响 config.json）；下次启动若保存矩形与当前任一显示器相交则恢复位置尺寸（含最大化），若全部显示器不相交（如拔掉外接屏）或文件缺失/损坏/数值越界则回退默认尺寸并在主显示器工作区居中显示（离屏最大化在主屏最大化显示）。
+    scenarios:
+      restore-visible-and-fallback-offscreen-or-corrupt:
+        - GIVEN: 已保存窗口位置尺寸或保存坐标在已断开的外接显示器上，或 window-state.json 损坏
+        - WHEN: 重新启动 Windows 原生应用
+        - THEN: 可见矩形原样恢复、离屏或损坏文件按默认尺寸主屏居中启动且不显示配置无效提示
+  windows-single-instance:
+    strength: MUST
+    statement: Windows 原生客户端采用单实例运行（Windows App SDK AppInstance.FindOrRegisterForKey）：应用已运行时再次启动不会创建第二个主窗口，新进程把激活重定向到已有实例后以退出码 0 退出，已有主窗口取消最小化并被带到前台，当前连接页面与配置保持不变。
+    scenarios:
+      second-launch-redirects-and-exits-cleanly:
+        - GIVEN: DshAnywhere.exe 已在运行
+        - WHEN: 再次启动 DshAnywhere.exe
+        - THEN: 不出现第二个主窗口，已有主窗口前置获焦，新进程干净退出且已保存配置不变
+  windows-team-sidebar-and-read-state:
+    strength: MUST
+    statement: 在线连接同步到 state 后，左侧 NavigationView 按服务端分组与 Main Bot 在前、置顶优先、最近活跃倒序渲染 Bot 与群条目（显示颜色圈头像、名称、工作状态、预览优先级与本机未读点）；本机已读状态按 harness 主机隔离持久化到独立 read-state.json（首次见某主机以当前 lastAt 打底避免满屏未读），打开聊天后未读点消失并跨重启保持。
+    scenarios:
+      sidebar-order-preview-and-read-state:
+        - GIVEN: 团队含 Main Bot、置顶项、普通分组条目与新的活动时间戳
+        - WHEN: 打开某未读条目并退出重启
+        - THEN: 侧栏按 Main Bot→置顶→最近活跃展示且打开后未读点消失并跨重启保持
+  windows-sidebar-search-and-needs-you:
+    strength: MUST
+    statement: 侧栏提供搜索框（快捷键 Ctrl+K 聚焦）按名称、预览摘要与角色大小写不敏感筛选条目；侧栏顶部提供「需要你」汇总入口并显示当前待处理总数，点击后内容区按类型分节列出所有待处理项并支持点按跳转到对应聊天。
+    scenarios:
+      ctrl-k-search-and-needs-you-jump:
+        - GIVEN: 团队存在多个 Bot/群以及待审批/待回答项
+        - WHEN: 用户按 Ctrl+K 搜索或点击「需要你」汇总中的某一项
+        - THEN: 搜索即时过滤侧栏；「需要你」显示正确计数且点按条目切换到目标聊天
+  windows-in-app-notice-banner:
+    strength: MUST
+    statement: 当应用内提醒开关开启（默认开启，持久化于 prefs.json）且非当前打开聊天收到白名单提醒（question/approval/message/group/done）时，顶部弹出 InfoBar 提醒横幅（约 8 秒自动收起，含查看按钮可切换到对应聊天）；当前打开聊天的提醒被抑制，设置页关闭开关后不再弹出横幅，不使用 Windows 系统 Toast 通知。
+    scenarios:
+      non-current-chat-shows-banner-and-toggleable:
+        - GIVEN: 应用打开 A 聊天，B 聊天产生白名单提醒
+        - WHEN: feed 收到 notice 事件或重连经 notices 补齐，随后用户点击查看或在设置页关闭开关
+        - THEN: 顶部弹出含 B 来源摘要的横幅、点按切换到 B，关闭开关后不再弹出
+  windows-bot-chat-render-and-stream:
+    strength: MUST
+    statement: 私聊消息区采用原生 WinUI 3 控件渲染 Markdown（文字可选择、代码块等宽带复制按钮、表格横向可滚带 TSV 复制、http/https 链接由系统默认浏览器打开、工具步骤可折叠展开）；发送输入遵循团队偏好 enterToSend；通过 SSE stream/message 事件实时流式追加回复，用户已上滚离开底部时不强制跳底并显示「回到最新 / N 条新消息」按钮。
+    scenarios:
+      stream-markdown-and-no-scroll-jump:
+        - GIVEN: 用户打开某个 Bot 私聊并发送消息
+        - WHEN: 服务端推送 stream/message 帧（含代码块与链接），期间用户向上滚动浏览历史
+        - THEN: 回复流式增量呈现且可复制代码与打开链接，用户上滚时不强制拉回底部并显示回到最新提示
+  windows-bot-chat-outbox-retry:
+    strength: MUST
+    statement: 私聊发送经内存发送箱管理（发送中/待确认/未发送）：发送失败标记为未发送并提供手动重试与删除按钮，绝不自动重发；服务端返回对应顺序号且规范化文本一致的用户行后通过两轮对账自动移除发送箱条目，防止重试重复发送。
+    scenarios:
+      failed-send-stays-in-outbox-until-manual-retry:
+        - GIVEN: 发送消息时请求失败
+        - WHEN: 消息留在发送箱，随后网络恢复用户点击重试并收到服务端确认
+        - THEN: 断网期间不自动重发，手动重试仅发送一次，服务端用户行到达后发送箱条目移除且无重复消息
+  windows-bot-chat-controls-and-cache:
+    strength: MUST
+    statement: 私聊命令栏提供向上分页（earlier）、停止工作（stop-member-work）、恢复（resume）、分段切换与新建分段（bot-open-part / bot-new-part）、运行统计（run-stats）与 Bot 间消息（exchange）入口；最近访问的聊天（LRU 容量 16）与滚动位置（容量 50）仅缓存在内存中，切换聊天时即时上屏并恢复位置，不将聊天内容写入磁盘。
+    scenarios:
+      pagination-controls-and-memory-cache:
+        - GIVEN: Bot 存在多页历史与多个分段
+        - WHEN: 用户加载更早记录、切换分段/停止/查看统计并在聊天间切换
+        - THEN: 分页与控制调用对应端点生效，切回已访问聊天立即命中内存缓存并恢复滚动位置，且磁盘无聊天缓存文件
+  windows-attachments-upload-and-send:
+    strength: MUST
+    statement: 聊天输入区支持通过文件对话框、资源管理器拖放与 Ctrl+V 粘贴选取图片和文件：每件附件在待发栏独立展示上传进度与状态，失败时提供单件重试与移除，全部回执就绪后随消息提交；图片按长边上限缩放，附件内容不写日志与诊断。
+    scenarios:
+      pick-drop-paste-and-single-retry:
+        - GIVEN: 用户打开聊天页面并选取、拖入或粘贴图片/文件
+        - WHEN: 上传成功或某件上传失败后用户点击单件重试
+        - THEN: 成功项获得 receiptId 随消息提交，失败项可单独重试或移除且附件内容不写入日志
+  windows-files-download-and-reader:
+    strength: MUST
+    statement: 聊天中的图片条目支持在应用内查看器展示并左右切换；文件与服务器交付文件按 512 KiB 分块下载（校验 version 一致性，版本变化中止并提示），下载后支持用系统默认应用打开与通过另存为对话框保存；带 whole.file 的长消息提供「阅读全文」在可选择文本对话框展示完整内容。
+    scenarios:
+      view-image-chunked-download-and-full-text:
+        - GIVEN: 聊天包含图片、服务器交付文件与截断长消息
+        - WHEN: 用户分别点击查看图片、下载/另存为文件或点击阅读全文
+        - THEN: 图片在应用内展示切换，文件按 512 KiB 分块校验落盘后可打开或另存为，长消息显示完整可选正文
+  windows-pending-dock-and-cards:
+    strength: MUST
+    statement: 聊天输入框上方提供待处理停靠区，按学习/审批→提问→密钥/连接器/邮件→交接→卡片排序汇集当前聊天的待办项且一次仅展开一张；支持审批、单选/多选/自填提问、show_view 表单与控件（含公式实时联动）、DS-Bot 0.4.3 密钥卡（vault 用 PasswordBox，ref/file 多行原样提交且 file 按原长 ≤16384 校验，值不回显不进日志）、学习审批、连接器请求、浏览器交接与邮件确认，作答后立即同步服务端并隐藏已答项。
+    scenarios:
+      single-expanded-dock-and-043-secret-card:
+        - GIVEN: 当前聊天同时存在审批、提问、show_view 与 0.4.3 密钥请求
+        - WHEN: 用户展开并逐项作答提交
+        - THEN: 停靠区按优先级排序且每次仅展开一张，密钥值不进日志且 ref/file 原样提交，作答提交后该项从停靠区消失
+  windows-native-charts-and-sandbox-html:
+    strength: MUST
+    statement: show_view 中的 bar/hbar/line/area/donut 图表使用纯 WinUI 3 矢量绘制（非网页渲染），对超过深度/节点/序列/点数上限或畸形的数据安全降级为只读摘要；沙箱 HTML 卡使用独立临时用户数据目录的 WebView2，关闭宿主对象与 Web 消息桥并拦截阻断全部网络与文件请求及外部导航，WebView2 运行时缺失时降级为只读文本。
+    scenarios:
+      native-chart-degrade-and-offline-sandbox-html:
+        - GIVEN: 收到正常图表卡、畸形图表卡与含外链 fetch 的 HTML 卡
+        - WHEN: 分别在停靠区渲染
+        - THEN: 正常图表以原生矢量绘制，畸形卡降级只读不崩，HTML 沙箱阻断全部网络请求与导航
+  windows-group-chat-collaboration:
+    strength: MUST
+    statement: 群聊渲染成员归属名称与色标、群公告条（存在时显示）及轮次事件；输入 @ 在输入框上方弹出成员补全列表支持键盘/点按插入与多次 @；支持引用其他聊天摘要插入输入框、查看群目标与阶段进度及群进度（room-progress）、以及停止整个群工作（stop-room-work）或单个正在工作的成员（stop-member-work）。
+    scenarios:
+      group-mention-announcement-and-stop:
+        - GIVEN: 用户打开含多个成员与群公告的群聊
+        - WHEN: 输入 @ 选择成员、点击群进度或停止群/单个成员工作
+        - THEN: 显示群公告与成员归属，@ 补全准确插入，停止与进度请求发往对应端点并同步状态
+  windows-chat-status-bars:
+    strength: MUST
+    statement: 聊天页顶部按 state 字段存在显隐状态条：后台任务条列出运行中任务并支持逐个停止（bot-stop-task）；电脑操作请求条支持拒绝/本次/总是（computer-app-answer）与停止操控（computer-stop）；模型失败修复卡展示可读原因与修复指引（余额不足附公开充值页链接）；字段缺失或畸形时安全隐藏不崩溃。
+    scenarios:
+      tasks-computer-asks-and-repair-bar:
+        - GIVEN: state 含后台任务、电脑操作请求或模型失败修复项
+        - WHEN: 打开对应聊天并点击停止任务或作答电脑操作请求
+        - THEN: 分别调用 bot-stop-task / computer-app-answer 生效，畸形数据降级隐藏不崩溃
+  windows-side-chat-and-btw:
+    strength: MUST
+    statement: 私聊命令栏提供「旁路 /side」入口且输入框支持 /side 指令打开右侧详情面板中的 Side chat：支持新建旁路会话（side-new）、附最近消息快照提问（side-ask 含 recent:true，明确标注未运行任何工具且不打断主聊天工作、不接受附件）、跨聊天切换与最小化保留进行中状态、取消进行中回答（side-cancel）与关闭移除会话（side-close）；聊天流中的 btw 卡支持查看与删除（btw-delete）并同步服务端。
+    scenarios:
+      side-chat-ask-cancel-close-and-btw-delete:
+        - GIVEN: 用户打开一个正在工作的 Bot 私聊
+        - WHEN: 经 /side 或按钮发起旁路提问、切换聊天后返回、取消或关闭旁路会话，并删除一条 btw 卡
+        - THEN: 主聊天不被打断、旁路状态跨切换保留、取消/关闭与 btw-delete 均调用对应端点并同步
+  windows-bot-and-group-management:
+    strength: MUST
+    statement: Windows 原生客户端支持 Bot 与群的完整管理：新建（重名检查并打开新聊天）、编辑、复制、删除（二次确认）、设置 Main Bot、私有/置顶标记、外观形象配色、权限预设、群成员（可搜索选择）、管理员、回复模式与群公告，并在聊天命令栏提供模型与思考强度快速切换（efforts 按模型缓存）；字段级写采用装饰层乐观写入，写操作不自动重试，失败丢弃补丁并显示服务端原因。
+    scenarios:
+      manage-bot-room-optimistic-and-rollback:
+        - GIVEN: 团队已在线加载
+        - WHEN: 用户新建/编辑/复制/删除 Bot 或群、切换模型与思考强度，或写请求被服务端拒绝
+        - THEN: 成功操作立即乐观生效并同步服务端，删除须二次确认，拒绝时回退至服务端真实态并提示原因
+  windows-agents-management:
+    strength: MUST
+    statement: Windows 原生客户端支持成员 Agent（添加、只读查看会话、接管、归档、重命名与移除）、DSH Agent（按 agents 能力位门控添加、聊天 agent-chat 与停止 stop-agent，不参与已读）以及设置页本地 Agent（列表 local-agents、刷新 local-agent-refresh、模型查看 local-agent-models 与自定义增改删，删除须二次确认）。
+    scenarios:
+      agents-and-local-agents-crud:
+        - GIVEN: 客户端在线连接
+        - WHEN: 用户管理成员 Agent、与 DSH Agent 聊天或在设置页刷新与增改删本地 Agent
+        - THEN: 全部请求发往对应端点并同步状态，自定义表单拦截空名称/空命令，删除须二次确认
+  windows-avatars-and-folders:
+    strength: MUST
+    statement: Windows 原生客户端提供头像库（浏览、文件对话框或资源管理器拖入方形裁剪 256x256 压缩导入、二次确认删除、设给 Bot，魔数与 160000 字符上限校验，图片不进日志）与服务器工作文件夹选择（基于 folders 与 folder-list 面包屑逐级浏览、隐藏项过滤、最近与手输路径、代际防过期、群支持各 Bot 用自己的文件夹及团队工作区设置，不用本机文件夹对话框，被拒路径显示服务端原因）。
+    scenarios:
+      avatar-import-and-folder-browse:
+        - GIVEN: 客户端在线连接并打开 Bot/群详情或设置
+        - WHEN: 导入图片设给 Bot，或浏览并保存服务器工作文件夹
+        - THEN: 图片裁剪压缩为合法 data URL 并生效；工作文件夹仅用服务端浏览/手输并按响应落定或显示拒绝原因
+  windows-bot-browser-viewer:
+    strength: MUST
+    statement: Bot 详情面板提供 Bot 浏览器查看入口：仅在视图可见且在线时约 2 秒单飞轮询 browser-frame（代际过期结果丢弃，快照仅存内存可缩放，绝不落盘或写日志）；显示持有状态并按宿主能力提供接管（browser-takeover）、交还（browser-give-back）与停止（browser-stop）；bot/browser-off 时停止轮询并提示启用方法，bot/not-found 时提示未打开浏览器，dsh Web 宿主上接管与交还置灰提示在桌面应用中操作且停止可用。
+    scenarios:
+      browser-poll-degrade-and-stop:
+        - GIVEN: 选中一个 Bot 并打开 Bot 浏览器视图
+        - WHEN: 宿主启用浏览器、未启用（bot/browser-off）或为 Web 宿主
+        - THEN: 启用时前台约 2 秒轮询并内存显示快照，关闭即停轮询；未启用自动停轮询提示原因；Web 宿主接管/交还置灰仅停止可用
+  windows-im-schedules-and-usage:
+    strength: MUST
+    statement: 设置页提供 IM 接入（增改删、配对/解除、指定聊天、重试与登录链接复制，凭据经 PasswordBox 输入不回显不写日志）、定时日程（查看、新建 at/every/daily/weekly/cron、暂停/恢复与删除二次确认）与用量统计（携带本机时区查询 usage/usage-summary，按时间范围/按 Bot/按模型聚合并以纯 WinUI 3 NativeChartControl 矢量图表展示）。
+    scenarios:
+      im-schedule-and-usage-charts:
+        - GIVEN: 客户端在线连接并打开设置页
+        - WHEN: 管理 IM 通道、创建/暂停/删除日程或查看用量图表
+        - THEN: 全部请求对齐对应端点，删除须二次确认，用量以纯矢量图表与明细呈现且凭据不泄露
+  windows-memory-management:
+    strength: MUST
+    statement: Windows 原生客户端支持按 Bot、群与团队查看记忆（memory-view/memory-layer，长条目可展开复制）、向记忆提问（memory-ask，进行中可见）、新增（memory-add）、编辑（memory-edit）、置顶（memory-pin）、在层级间移动（memory-move）、遗忘（memory-forget，须二次确认）、查看历史与恢复（memory-history/memory-restore）及撤销整理（memory-tidy-undo）；仅展示服务端返回内容，记忆正文不写入日志。
+    scenarios:
+      memory-view-ask-edit-history-and-forget:
+        - GIVEN: 客户端在线连接并打开 Bot/群/团队记忆面板
+        - WHEN: 查看记忆、提问、新增/编辑/置顶/移动/遗忘或查看历史恢复
+        - THEN: 请求发往对应 memory-* 端点并刷新视图，遗忘须二次确认，失败保留列表并展示服务端原因
+  windows-models-providers-043:
+    strength: MUST
+    statement: 设置页提供模型与服务商管理：支持新增已知与自定义服务商（provider-add）、删除服务商（provider-remove，二次确认）、经 PasswordBox 填写与 value:null 移除 API key（绝不回显或写日志）、拉取远端模型（provider-models）；保存模型优先按 DS-Bot 0.4.3 读 provider-detail 取 revision 与已存条目整表经 provider-save 保存并重读 providers，仅在 provider-detail 回 Unknown endpoint 时回退 provider-models-save；本地路由判定识别 local-acp-*、local-<已知 CLI> 与 local-<已知 CLI>@<profileId>；聊天模型失败修复卡提供按钮直达本页。
+    scenarios:
+      save-models-043-and-legacy-fallback:
+        - GIVEN: 客户端连接 DS-Bot 0.4.3 或 0.3.10 宿主
+        - WHEN: 用户填写 key、选择模型并保存，或点击聊天模型失败修复卡入口
+        - THEN: 0.4.3 走 provider-detail + provider-save 保留已存条目，0.3.10 自动回退 provider-models-save，key 不回显不进日志
+  windows-capabilities-management:
+    strength: MUST
+    statement: 设置页提供能力库管理（MCP stdio/HTTP、技能、能力包）：按严重程度合成能力状态，支持多行编辑保存（capability-save）、批准 Bot 提议的本地命令 MCP（capability-approve）、删除（capability-delete，二次确认）与按 Bot 开关挂载（bot-capability）；密钥引用按原文提交不解析不写日志。
+    scenarios:
+      capability-save-approve-delete-and-bot-toggle:
+        - GIVEN: 团队能力库已加载
+        - WHEN: 用户保存能力、批准待审 MCP、删除能力或为 Bot 开关能力
+        - THEN: 请求发往对应能力端点并同步状态，删除须二次确认
+  windows-prefs-sections-and-appearance:
+    strength: MUST
+    statement: 设置页支持团队偏好读写（set-prefs 仅发送改动键、无变化不发请求、未知主题回退默认、记忆上限 1000..200000 与命令转后台 0..600s 校验）、侧栏分组管理（新建、重命名、排序 section-order 与二次确认删除 section-delete）、以及本机外观（跟随系统/浅色/深色，即时应用 RequestedTheme）与本机语言（跟随系统/简体中文/English，即时生效并跨重启持久化于 prefs.json）。
+    scenarios:
+      prefs-diff-sections-and-local-theme-lang:
+        - GIVEN: 客户端已运行并打开设置页
+        - WHEN: 保存团队偏好、调整分组顺序或切换本机外观与语言并重启
+        - THEN: set-prefs 只发改动键、分组排序与服务端同步、本机外观与语言即时生效且跨重启保持
+  windows-secrets-connectors-mail:
+    strength: MUST
+    statement: 设置页提供密钥管理（secret-add/update/remove，PasswordBox 输入值不回显不写日志；DS-Bot 0.4.3 kind=external 条目仅显示标签与出错状态且不提供替换值；聊天密钥卡按 delivery 呈现：vault 用 PasswordBox、ref/file 多行原样提交且 file 按原长 ≤16384 校验）与连接器/邮箱管理（按鉴权类型直接连接、OAuth 经系统默认浏览器、key/token 表单、设备码复制验证链接并在完成后清理剪贴板、断开、重试、取消、导入扫描；邮箱账号、发送规则与待发邮件确认 mail-send-answer）；聊天连接器请求卡点「连接」直达连接器页对应项。
+    scenarios:
+      secrets-connectors-mail-management:
+        - GIVEN: 客户端在线连接并打开设置页
+        - WHEN: 管理密钥、完成连接器授权或确认待发邮件
+        - THEN: 请求发往对应端点并同步状态，凭据不回显不写日志，external 条目不提供替换值，设备码链接用后清空剪贴板
+  windows-system-about-page:
+    strength: MUST
+    statement: 设置页提供「关于 DS Bot」页：显示远端 DS-Bot 与 dsh 当前版本及与已测基准（0.4.3 / 0.2.2-rc.3）的比对、检查（update-check）与安装（update-install / dsh-update-install）DS-Bot 与 dsh 更新（安装前二次确认并说明服务可能重启与会话失效，完成后刷新版本提示）、repo-stars 紧凑星数与仓库跳转，以及查看/复制与二次确认清理（diagnostics / diagnostics-log / diagnostics-clear）DS-Bot 诊断日志；与本应用自身的关于、诊断上报与自更新相互独立。
+    scenarios:
+      versions-update-install-and-diag-logs:
+        - GIVEN: 客户端在线连接并打开「关于 DS Bot」
+        - WHEN: 查看版本、检查/安装更新或查看/清理诊断日志
+        - THEN: 版本与基准正确显示、安装须二次确认、日志可查看复制且清理须二次确认，拒绝时显示服务端原因
+  windows-self-update:
+    strength: MUST
+    statement: 设置页提供「更新」分区供用户配置仅 https 的自托管更新源并检查 latest.json 中的 windows 条目（version/installer/sha256/size，其中 installer 必须严格匹配 dsh-anywhere_<version>_windows_amd64_installer.exe）；发现高于当前版本的新版时，支持带进度流式下载到 %TEMP% 并校验 sha256，校验不符时立即删除临时文件并给出可读错误拒绝安装，校验通过后启动静默安装程序并在安装完成后自动重新启动新版本，静默安装失败时改为打开安装程序交给用户手动完成；所有更新请求与 harness 会话完全隔离，不附带任何认证 cookie。
+    scenarios:
+      update-check-and-silent-install:
+        - GIVEN: 已在设置页配置合法 https 自托管更新源，且源的 latest.json 含更高版本的 windows 条目与匹配 sha256 的安装程序
+        - WHEN: 用户点击「检查更新」并确认「下载并安装」
+        - THEN: 应用流式下载安装程序至临时目录并显示进度，实算 sha256 与清单一致后启动静默升级引导并退出当前进程，安装完成后自动启动新版且关于页显示新版本
+      update-sha256-mismatch-rejected:
+        - GIVEN: 自托管更新源返回的安装程序内容与 latest.json 声明的 sha256 不一致
+        - WHEN: 用户点击「下载并安装」
+        - THEN: 应用在校验失败后立即删除临时文件、给出可读错误提示且不启动安装程序
+      update-non-https-source-rejected:
+        - GIVEN: 用户在设置页更新源输入框填写 http:// 或非法 URL
+        - WHEN: 尝试保存或检查更新
+        - THEN: 应用拒绝保存与请求并提示更新源仅支持 https

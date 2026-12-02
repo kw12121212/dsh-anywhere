@@ -14,8 +14,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS 产物由原生 job（package-macos-native）承接；Electron 仅打包 Windows/Linux。
-        os: [ubuntu-latest, windows-latest]
+        # macOS 产物由原生 job（package-macos-native）承接；Windows 产物由原生安装器 job
+        # （package-windows-installer）承接；Electron 仅打包 Linux。
+        os: [ubuntu-latest]
     defaults:
       run:
         shell: bash
@@ -39,9 +40,6 @@ jobs:
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: npm run dist:linux
-      - name: Package (Windows)
-        if: runner.os == 'Windows'
-        run: npm run dist:win
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
@@ -52,7 +50,6 @@ jobs:
           path: |
             dist/*.AppImage
             dist/*.deb
-            dist/*_installer.exe
           if-no-files-found: error
 
   # macOS 原生产物（macos-release-switch）：universal dmg + zip 各带 .sha256，
@@ -83,4 +80,40 @@ jobs:
             dist/macos-native/dsh-anywhere_*_macos_universal.dmg.sha256
             dist/macos-native/dsh-anywhere_*_macos_universal.zip
             dist/macos-native/dsh-anywhere_*_macos_universal.zip.sha256
+          if-no-files-found: error
+
+  # Windows 原生正式安装程序（windows-release-switch）：Inno Setup 封装自包含发布产物，
+  # 按用户安装并检测 Electron 旧版；产物进入 Release（release.yml 复用本工作流）。
+  package-windows-installer:
+    name: Package (Windows installer)
+    runs-on: windows-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Set up .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Set up Inno Setup
+        run: choco install innosetup --no-progress
+      - name: Build native Windows installer with sha256
+        run: node scripts/windows-installer.mts
+        env:
+          DSH_ISCC_PATH: C:\Program Files (x86)\Inno Setup 6\ISCC.exe
+      - name: Upload Windows installer artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: dsh-anywhere-windows-installer
+          retention-days: 3
+          path: |
+            dist/windows-installer/dsh-anywhere_*_windows_amd64_installer.exe
+            dist/windows-installer/dsh-anywhere_*_windows_amd64_installer.exe.sha256
           if-no-files-found: error

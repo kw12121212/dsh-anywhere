@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-bot-chat-render-and-stream:
+      strength: MUST
+      statement: 私聊消息区采用原生 WinUI 3 控件渲染 Markdown（文字可选择、代码块等宽带复制按钮、表格横向可滚带 TSV 复制、http/https 链接由系统默认浏览器打开、工具步骤可折叠展开）；发送输入遵循团队偏好 enterToSend；通过 SSE stream/message 事件实时流式追加回复，用户已上滚离开底部时不强制跳底并显示「回到最新 / N 条新消息」按钮。
+      scenarios:
+        stream-markdown-and-no-scroll-jump:
+          - GIVEN: 用户打开某个 Bot 私聊并发送消息
+          - WHEN: 服务端推送 stream/message 帧（含代码块与链接），期间用户向上滚动浏览历史
+          - THEN: 回复流式增量呈现且可复制代码与打开链接，用户上滚时不强制拉回底部并显示回到最新提示
+    windows-bot-chat-outbox-retry:
+      strength: MUST
+      statement: 私聊发送经内存发送箱管理（发送中/待确认/未发送）：发送失败标记为未发送并提供手动重试与删除按钮，绝不自动重发；服务端返回对应顺序号且规范化文本一致的用户行后通过两轮对账自动移除发送箱条目，防止重试重复发送。
+      scenarios:
+        failed-send-stays-in-outbox-until-manual-retry:
+          - GIVEN: 发送消息时请求失败
+          - WHEN: 消息留在发送箱，随后网络恢复用户点击重试并收到服务端确认
+          - THEN: 断网期间不自动重发，手动重试仅发送一次，服务端用户行到达后发送箱条目移除且无重复消息
+    windows-bot-chat-controls-and-cache:
+      strength: MUST
+      statement: 私聊命令栏提供向上分页（earlier）、停止工作（stop-member-work）、恢复（resume）、分段切换与新建分段（bot-open-part / bot-new-part）、运行统计（run-stats）与 Bot 间消息（exchange）入口；最近访问的聊天（LRU 容量 16）与滚动位置（容量 50）仅缓存在内存中，切换聊天时即时上屏并恢复位置，不将聊天内容写入磁盘。
+      scenarios:
+        pagination-controls-and-memory-cache:
+          - GIVEN: Bot 存在多页历史与多个分段
+          - WHEN: 用户加载更早记录、切换分段/停止/查看统计并在聊天间切换
+          - THEN: 分页与控制调用对应端点生效，切回已访问聊天立即命中内存缓存并恢复滚动位置，且磁盘无聊天缓存文件
+  MODIFIED: {}
+  REMOVED: {}

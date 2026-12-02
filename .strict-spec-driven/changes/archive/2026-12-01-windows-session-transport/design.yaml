@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-session-transport
+approach:
+  - 1. 纯 BCL 编排下沉 Dsh.Core：实现 HttpLocation（RFC 3986 相对 Location 解析）、ICookieProtector + SessionCookieStore（按 canonical origin 隔离 dsh-auth-* cookie，经注入的 ICookieProtector 加密后临时文件+File.Move 原子落盘，ToString 脱敏）、OriginHeaderPolicy + OriginScopedHttpTransport（强校验同源、注入 Host/Cookie、剥离 Origin/Referer/Sec-Fetch-*）、SessionEstablisher（单次带 token 请求、独立收集新鲜 dsh-auth-*、最多 5 次同源重定向）、ConnectionCopy（本地错误/状态/URL 错误文案）与 WindowsSessionController（注入 IHttpTransport/ISseStream/时钟/延迟/配置与 cookie 存储，按 DS-Bot 0.4.3 规范实现 Last-Event-ID 续传、轮换判定、首帧后重置退避、代际守卫、仅 resumed!=true 时回调重拉聊天、挂起恢复保留游标补齐）。2. 薄层 windows/App 装配：WindowsHttpTransport 封装 SocketsHttpHandler（UseCookies=false、AllowAutoRedirect=false、探测 10s 超时）与 ResponseHeadersRead 流式 SSE（直接读字节流按 0x0A 切分并保留空行喂入 SseParser，绝不吞空行）；DpapiCookieProtector 使用 ProtectedData.Protect/Unprotect（DataProtectionScope.CurrentUser）落盘到 %LOCALAPPDATA%\DSH Anywhere Native\session-cookies.dat；PowerModeChanged/SessionSwitch 监听系统睡眠唤醒与会话锁定解锁（窗口最小化不触发断开）并调用控制器恢复补齐；MainWindow 绑定控制器快照渲染顶部状态条、可关闭版本提示条、内联配置/重认证/连接错误/403 提示与已连接占位页。
+decisions:
+  orchestrator-in-dsh-core:
+    decision: 将会话建立、cookie 加密存储编排、源隔离头策略与 DS-Bot 0.4.3 feed 轮换续传控制器全部下沉 Dsh.Core，通过接口注入 HttpClient/DPAPI/时钟
+    rationale: 遵循 tech/windows-client 的 pure-logic-in-windows-core 与 windows-project-layout，使全部会话建立、401 重试、403、错误分类、0.4.3 轮换续传与代际守卫均可由跨平台 dotnet test windows/Core 确定性覆盖。
+  dpapi-current-user-via-protector:
+    decision: 在 Dsh.Core 定义 ICookieProtector 接口供 SessionCookieStore 加密落盘，windows/App 注入基于 ProtectedData（DataProtectionScope.CurrentUser）的 DpapiCookieProtector，数据目录固定为 %LOCALAPPDATA%\DSH Anywhere Native\
+    rationale: 既满足计划变更「cookie 经 DPAPI CurrentUser 加密存 %LOCALAPPDATA%\DSH Anywhere Native\、不写日志」与 Electron 目录隔离要求，又保持 Dsh.Core 零 Windows 专有依赖以便 Linux 跑通回归。
+  dsbot-043-feed-loop:
+    decision: WindowsSessionController 的 feed 循环直接按 tech/dsbot-api 的 feed-rotation-resume-043 规则实现：发 Last-Event-ID（经 SanitizeLastEventId 过滤控制字符）、首帧后重置退避、每帧处理完后按代际推进游标、存活>=1s 的轮换立即重连且不切重连状态不累加退避、仅 hello.Resumed!=true 时触发聊天重拉
+    rationale: 遵循里程碑风险项「不得照搬 macOS 0.3.10 旧行为」与教训 sse-afbe33，确保连接 DS-Bot 0.4.3 时每 6 秒轮换无状态闪烁、不丢帧、不重复拼接流式消息。
+  minimize-stays-connected-sleep-resumes:
+    decision: Windows 桌面端窗口最小化不断开 feed 订阅，仅在系统进入睡眠（Suspend）或会话锁定（SessionLock）时断开并保留同步游标，系统唤醒（Resume）或解锁（SessionUnlock）时重连补齐
+    rationale: 严格遵循 planned change windows-session-transport 的 Windows 平台生命周期要求（与 macOS 窗口全隐藏即断开区分）。
+  inline-setup-reauth-bridge:
+    decision: 在 windows-setup-settings 交付正式首次设置页、设置页与 Electron 迁移前，MainWindow 提供内联地址输入/修改与重新认证表单，直接复用 HarnessConfigStore 与 WindowsSessionController
+    rationale: 使本变更可独立在 Windows 本机针对 mock-dsh-server --v043 与真实服务验证首次建会话、退出重开、401 重认证、断网错误页与版本提示条。
+alternatives:
+  - option: 使用 HttpClient 默认 HttpClientHandler + CookieContainer 与自动重定向
+    reason: 默认 CookieContainer 会自动保存非 dsh-auth cookie 且难以严格按 host:port 隔离，自动重定向还会吞掉中间 302/303 的 Set-Cookie 并存在跨源泄露风险。
+risks:
+  - System.Security.Cryptography.ProtectedData 仅适用于 Windows：需仅在 windows/App/Dsh.App.csproj 引入包引用，严禁引入 windows/Core
+  - WinUI 3 控件更新必须在 UI 线程 DispatcherQueue 执行：控制器快照回调须经 DispatcherQueue.TryEnqueue 切回主线程更新界面

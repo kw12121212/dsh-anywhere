@@ -33,3 +33,9 @@ macos/**/.build/
 macos/**/.swiftpm/
 macos/**/xcuserdata/
 .DS_Store
+
+# Windows 原生工程（windows/，.NET 构建输出、IDE 缓存与本地验收证据不入库）
+windows/**/bin/
+windows/**/obj/
+windows/**/.vs/
+windows/evidence/

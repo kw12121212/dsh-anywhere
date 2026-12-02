@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-self-update
+approach:
+  - Dsh.Core 新增 WindowsUpdate 纯逻辑：解析 latest.json 的 windows 子对象（version/installer/sha256/size），从 version 推导并严格校验 installer 文件名为 dsh-anywhere_<version>_windows_amd64_installer.exe；复用 MAJOR*10000+MINOR*100+PATCH 公式做版本比较；强制更新源仅接受 https:// 且带非空主机；提供 sha256 十六进制比对与静默安装重启 PowerShell 包装命令构造（等待主进程 PID 退出 -> /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS 安装 -> 成功则拉起新版 DshAnywhere.exe，失败则不带静默参数启动安装程序交给用户手动完成）。
+  - NativePrefs 扩展 UpdateSourceUrl 持久化至 prefs.json（仅保存合法 https 源或空）；windows/App 新增 WindowsSelfUpdater（独立 SocketsHttpHandler，UseCookies=false，绝不携带 dsh-auth cookie），流式下载安装程序至 %TEMP%\dsh-anywhere-update\ 并实时汇报进度与边下边算 SHA-256；校验不符立即删除临时文件并显示可读错误；校验通过启动独立后台升级引导脚本后关闭当前应用。
+  - 新增 scripts/windows-release.mts，沿用 macos-release.mts 的强制前置校验（工作区干净、HEAD 位于 v<version> tag、GitHub Release 已存在、DSH_UPDATES_DIR 已设置且存在），通过可注入 Runner 调用 gh release download 拉取 dsh-anywhere_<version>_windows_amd64_installer.exe 与 .sha256，实算 sha256 复核 sidecar，先复制产物再原子合并写入 latest.json 的 windows 子对象（完整保留 Android 顶层字段与 macos 子对象）。
+decisions:
+  windows-latest-json-subobject:
+    decision: latest.json 新增顶层 windows 子对象 { version, installer, sha256, size }，保留 Android 顶层字段与 macos 子对象不变
+    rationale: 与 macos-self-update 的 macos 子对象设计同构，保证 Android 客户端忽略未知键、macOS 与 Windows 各自独立同步互不覆盖。
+  detached-upgrade-helper:
+    decision: 校验通过后启动独立无窗口 PowerShell 升级引导命令：先等待当前进程 PID 退出，再以 /VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS 运行安装程序，exit 0 时自动启动新版 DshAnywhere.exe，非 0 时改以交互方式打开安装程序
+    rationale: Inno Setup 静默安装本身不带失败后自动切交互界面的能力，且主进程若未释放文件锁会导致覆盖失败；独立等待 PID 退出既消除文件占用竞态又满足成功自动重启与失败交给用户手动完成双路径。
+  isolated-update-http-client:
+    decision: WindowsSelfUpdater 使用独立无 Cookie 容器的 HttpClient，完全绕开 OriginScopedHttpTransport 与 dsh-auth CookieStore
+    rationale: 自托管更新源与远程 harness 属不同信任边界，独立无 Cookie 客户端可从结构上杜绝会话凭据泄露，且 HttpClient 写入的临时文件不带 Mark-of-the-Web Zone.Identifier，避免静默安装被拦截。
+alternatives:
+  - option: 复用单一 scripts/desktop-release.mts 同时下载 macOS 与 Windows
+    reason: macOS 与 Windows 同步往往按平台独立执行或重跑；独立 scripts/windows-release.mts 与 scripts/macos-release.mts 对称、各自失败面最小且不改动既有 macos-release CLI 接口。
+risks:
+  - 若更新源返回的 latest.json 被篡改或下载中断导致内容不完整，边下边算的 sha256 校验必将拦截并立即删除临时文件，拒绝启动任何未校验可执行文件。

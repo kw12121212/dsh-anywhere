@@ -1,0 +1,41 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-team-sidebar
+sections:
+  Implementation:
+    core-sidebar-readstate-notices:
+      text: 在 Dsh.Core 实现 ReadState.cs（ReadState + ReadStateStore）、NativePrefs.cs（NativePrefs + NativePrefsStore）、扩展 Notices.cs（NoticeCursor 与 NeedsYouSummary），并在 WindowsSessionController.cs 接入 feed notice、notices 补齐、NoticeBanner、SetCurrentTarget 与 DismissNotice
+      status: complete
+    core-sidebar-tests:
+      text: 编写 Dsh.Core.Tests/TeamSidebarNoticesTests.cs：覆盖 ReadState 打底/单调前移/未读/跨主机隔离/原子持久化/容错解码、NativePrefs 编解码与存储、NoticeCursor hello 补齐/重启 reset/实时去重、NeedsYouSummary 计数与分节、以及 WindowsSessionController 的非当前聊天横幅弹出/当前聊天抑制/关闭开关抑制
+      status: complete
+    app-team-sidebar-ui:
+      text: 更新 windows/App MainWindow.xaml/.cs：在 ConnectedShell 落地搜索框（Ctrl+K 聚焦）、「需要你」入口与分节汇总跳转页、真实分组与条目列表（颜色圈、名称、工作/置顶/未读点、预览摘要）、8 秒自动收起的可点击 Notice InfoBar 横幅及设置页「应用内提醒」开关
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 构建并启动 DshAnywhere.exe 验证主窗口正常渲染与干净退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-team-sidebar && strict-spec-cli verify windows-team-sidebar
+      status: complete
+      command: strict-spec-cli ready windows-team-sidebar && strict-spec-cli verify windows-team-sidebar
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

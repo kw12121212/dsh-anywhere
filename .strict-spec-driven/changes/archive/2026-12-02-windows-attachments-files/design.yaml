@@ -1,0 +1,13 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-attachments-files
+approach:
+  - 1. 纯 BCL 下沉 Dsh.Core：AttachmentLogic.cs 提供 uploadFileBinary URL 查询串构造、ImageSizing 长边缩放算法（上限 2048px）、FileDownload 分块（512 KiB）解码与版本变化检测（chunk.Version 突变立即中止防拼接损坏）、FileText/ImagePreview/MarkdownImage 响应解码；全部读取 testdata/dsbot 共享夹具锁定。2. WindowsSessionController 经同源 OriginScopedHttpTransport 实现 UploadFileBinaryAsync（POST /api/remote/uploadFileBinary）、DownloadPresentedFileAsync（循环调用 file-download 拼接全部块并检测版本一致性）、ReadFileTextAsync、FetchImageAsync 与 SendWithReceiptsAsync（复用 AttachmentMessages.PromptRequest 提交带回执消息）。3. windows/App：BotChatView 启用 AllowDrop 接受资源管理器文件拖放、提供添加附件按钮（FileOpenPicker）与 Ctrl+V 剪贴板图片粘贴；上传队列每件独立状态、失败可单件重试；聊天中图片条目点击弹出应用内查看器支持左右切换；文件/交付文件下载到临时目录后支持默认应用打开（Launcher.LaunchFileAsync）与另存为（FileSavePicker）；带 WholeFileJson 的长消息显示「阅读全文」按钮弹出可选择文本对话框。
+decisions:
+  chunked-download-version-guard:
+    decision: file-download 按 512 KiB 分块拉取并全程校验 version 一致性，中途文件版本变化立即报错中止而不是拼出损坏文件
+    rationale: 遵循 testdata/dsbot/file-download-version-changed.json 与 Android/macOS 共同契约。
+alternatives: []
+risks: []

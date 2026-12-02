@@ -1,0 +1,1287 @@
+namespace Dsh.Core;
+
+public sealed record ChatFeedEvent(string? SessionId, string Event, string Data);
+
+public sealed record NoticeBanner(ulong Id, string Text, string Target);
+
+public abstract record SettingsSaveOutcome
+{
+    public sealed record Saved : SettingsSaveOutcome
+    {
+        public static readonly Saved Instance = new();
+        private Saved() { }
+    }
+
+    public sealed record Unchanged : SettingsSaveOutcome
+    {
+        public static readonly Unchanged Instance = new();
+        private Unchanged() { }
+    }
+
+    public sealed record Failed(string Message) : SettingsSaveOutcome;
+}
+
+public sealed record WindowsSessionSnapshot(
+    WindowsScreenKind Screen = WindowsScreenKind.Setup,
+    bool InvalidConfig = false,
+    WindowsConnectionStatus Status = WindowsConnectionStatus.Disconnected,
+    string? CleanUrl = null,
+    ProbeFailureReason? ErrorReason = null,
+    string? ErrorHint = null,
+    (string DsBot, string Dsh)? VersionBanner = null,
+    bool VersionBannerDismissed = false,
+    Capabilities? Capabilities = null,
+    string? StateRevision = null,
+    string? LiveKey = null,
+    int BotCount = 0,
+    int RoomCount = 0,
+    TeamHome.Team? Team = null,
+    DshJsonObject? StateRaw = null,
+    NeedsYou.Summary? NeedsYouSummary = null,
+    bool EnterToSend = true,
+    NoticeBanner? NoticeBanner = null,
+    bool IsSubmitting = false,
+    string? FormError = null,
+    bool MigratedFromElectron = false,
+    bool MigratedDiagnosticsEndpoint = false);
+
+/// <summary>
+/// 纯 BCL Windows 会话与传输编排控制器（IHttpTransport/ISseStream/时钟/延迟均可注入并在跨平台回归）。
+/// 严格遵循 DS-Bot 0.4.3 feed-rotation-resume-043 与教训 sse-afbe33：
+/// - 重连携带合法 Last-Event-ID（控制字符不发）
+/// - 退避只在新连接收到首帧后重置
+/// - 每帧处理完成后在锁内校验当前代际再推进游标，旧连接迟到帧全部丢弃；EOF 不派发无空行半帧
+/// - 存活 >= 1s 且收到 : rotate 或有 id 正常关流按轮换立即重连（不切重连状态、不累加退避）
+/// - 仅在 hello.Resumed != true 时触发当前聊天页重拉
+/// - 窗口最小化不断开；仅系统睡眠/会话锁定调用 SetSuspended(true) 断开并保留游标，恢复时按游标增量补齐
+/// </summary>
+public sealed class WindowsSessionController
+{
+    private enum LoopControl { ContinueLoop, StopLoop }
+    private enum GateOutcomeKind { Ok, Unreachable, AuthExpired, ForbiddenHost }
+    private readonly record struct GateOutcome(GateOutcomeKind Kind, ProbeFailureReason? Reason = null);
+
+    private readonly HarnessConfigStore _configStore;
+    private readonly SessionCookieStore _cookieStore;
+    private readonly IHttpTransport _probeTransport;
+    private readonly IHttpTransport _apiTransport;
+    private readonly ISseStream _sseStream;
+    private readonly IReadOnlyList<string> _electronConfigDirectories;
+    private readonly Func<long> _clockMs;
+    private readonly Func<long, CancellationToken, Task> _sleepMs;
+    private readonly Func<bool> _noticesEnabled;
+    private readonly Action<WindowsSessionSnapshot>? _onSnapshot;
+    private readonly Action<ChatFeedEvent>? _onChatEvent;
+    private readonly Action? _onChatReloadRequired;
+
+    private readonly object _stateLock = new();
+    private WindowsSessionSnapshot _snapshot = new(Capabilities: Capabilities.Legacy);
+    private ulong _generation;
+    private CancellationTokenSource? _activeCts;
+    private bool _isSuspended;
+    private bool _wasPausedWhileActive;
+
+    private string? _localRevision;
+    private string? _liveKey;
+    private string? _resumeId;
+    private DsbotModels.State? _lastState;
+    private DsbotVersions.Remote? _lastRemoteVersion;
+    private Capabilities _capabilities = Capabilities.Legacy;
+    private int _backoffAttempt;
+    private NoticeCursor _noticeCursor = new();
+    private ulong _noticeId;
+    private string? _currentTarget;
+    private OriginScopedHttpTransport? _activeApiTransport;
+    private string? _activeCleanUrl;
+    private Func<DshJsonObject, DshJsonObject>? _stateDecorator;
+
+    public WindowsSessionController(
+        HarnessConfigStore configStore,
+        SessionCookieStore cookieStore,
+        IHttpTransport probeTransport,
+        IHttpTransport apiTransport,
+        ISseStream sseStream,
+        IReadOnlyList<string>? electronConfigDirectories = null,
+        Func<long>? clockMs = null,
+        Func<long, CancellationToken, Task>? sleepMs = null,
+        Func<bool>? noticesEnabled = null,
+        Action<WindowsSessionSnapshot>? onSnapshot = null,
+        Action<ChatFeedEvent>? onChatEvent = null,
+        Action? onChatReloadRequired = null)
+    {
+        _configStore = configStore;
+        _cookieStore = cookieStore;
+        _probeTransport = probeTransport;
+        _apiTransport = apiTransport;
+        _sseStream = sseStream;
+        _electronConfigDirectories = electronConfigDirectories ?? [];
+        _clockMs = clockMs ?? (() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        _sleepMs = sleepMs ?? ((ms, ct) => Task.Delay((int)Math.Clamp(ms, 0, int.MaxValue), ct));
+        _noticesEnabled = noticesEnabled ?? (() => true);
+        _onSnapshot = onSnapshot;
+        _onChatEvent = onChatEvent;
+        _onChatReloadRequired = onChatReloadRequired;
+    }
+
+    public void SetCurrentTarget(string? target)
+    {
+        lock (_stateLock) _currentTarget = target;
+    }
+
+    public void DismissNotice(ulong id) =>
+        UpdateSnapshot(s => s.NoticeBanner?.Id == id ? s with { NoticeBanner = null } : s);
+
+    /// <summary>在线时向 /api/bot 发起任意端点调用（聊天/管理/统计共用）。</summary>
+    public async Task<DsbotApi.Result> CallBotActionAsync(
+        string endpoint,
+        string payloadJson = "{}",
+        CancellationToken cancellationToken = default)
+    {
+        OriginScopedHttpTransport? transport;
+        string? cleanUrl;
+        lock (_stateLock)
+        {
+            transport = _activeApiTransport;
+            cleanUrl = _activeCleanUrl;
+        }
+        if (transport is null || cleanUrl is null)
+        {
+            return new DsbotApi.Result.Failure(null, DsbotApi.Reason.Network);
+        }
+        return await SafeCallBotAsync(transport, cleanUrl, endpoint, payloadJson, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<DsbotModels.ChatPage?> FetchChatPageAsync(string botId, DshJsonValue? cursor = null, CancellationToken cancellationToken = default)
+    {
+        var res = await CallBotActionAsync("chat", BotChatApi.ChatPayload(botId, cursor), cancellationToken).ConfigureAwait(false);
+        return res is DsbotApi.Result.Ok ok ? DsbotModels.DecodeChatPage(ok.Value) : null;
+    }
+
+    public async Task<DsbotModels.ChatPage?> FetchEarlierAsync(string sessionId, DshJsonValue cursor, CancellationToken cancellationToken = default)
+    {
+        var res = await CallBotActionAsync("earlier", BotChatApi.EarlierPayload(sessionId, cursor), cancellationToken).ConfigureAwait(false);
+        return res is DsbotApi.Result.Ok ok ? DsbotModels.DecodeChatPage(ok.Value) : null;
+    }
+
+    public async Task<RoomChat.RoomPage?> FetchRoomChatPageAsync(string roomId, DshJsonValue? cursor = null, CancellationToken cancellationToken = default)
+    {
+        var cursorJson = cursor is not null ? DshJson.Encode(cursor) : null;
+        var res = await CallBotActionAsync("room-chat", RoomChat.RoomChatRequest(roomId, cursorJson), cancellationToken).ConfigureAwait(false);
+        return res is DsbotApi.Result.Ok ok ? RoomChat.DecodeRoomPage(ok.Value) : null;
+    }
+
+    public async Task<bool> SendChatMessageAsync(string sessionId, string text, CancellationToken cancellationToken = default)
+    {
+        var res = await CallBotActionAsync("send", BotChatApi.SendPayload(sessionId, text), cancellationToken).ConfigureAwait(false);
+        return res is DsbotApi.Result.Ok;
+    }
+
+    public async Task<AttachmentMessages.UploadResult?> UploadFileBinaryAsync(
+        string sessionId,
+        string name,
+        string? mediaType,
+        byte[] data,
+        CancellationToken cancellationToken = default)
+    {
+        OriginScopedHttpTransport? transport;
+        string? cleanUrl;
+        lock (_stateLock)
+        {
+            transport = _activeApiTransport;
+            cleanUrl = _activeCleanUrl;
+        }
+        if (transport is null || cleanUrl is null) return null;
+        var url = DsbotApi.Url(cleanUrl, AttachmentLogic.UploadPath(sessionId, name, mediaType));
+        var contentType = string.IsNullOrWhiteSpace(mediaType) ? "application/octet-stream" : mediaType;
+        try
+        {
+            var resp = await transport.SendAsync(
+                new HttpRequestSpec("POST", url, [("Content-Type", contentType)], data),
+                cancellationToken).ConfigureAwait(false);
+            var parsed = DsbotApi.ParseResponse(resp.StatusCode, resp.BodyText, resp.Header("Allow"));
+            return parsed is DsbotApi.Result.Ok ok ? AttachmentMessages.DecodeUpload(ok.Value) : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    public async Task<bool> SendWithReceiptsAsync(
+        string sessionId,
+        IReadOnlyList<string> receiptIds,
+        string text,
+        CancellationToken cancellationToken = default)
+    {
+        if (receiptIds.Count == 0)
+        {
+            return await SendChatMessageAsync(sessionId, text, cancellationToken).ConfigureAwait(false);
+        }
+        var payload = $"{{\"sessionId\":{JsonString.Of(sessionId)},\"text\":{JsonString.Of(text)},\"receipts\":[{string.Join(",", receiptIds.Select(JsonString.Of))}]}}";
+        var res = await CallBotActionAsync("send", payload, cancellationToken).ConfigureAwait(false);
+        return res is DsbotApi.Result.Ok;
+    }
+
+    public async Task<(bool Ok, string Name, byte[]? Bytes, string? Error)> DownloadPresentedFileAsync(
+        string sessionId,
+        long seq,
+        int index,
+        CancellationToken cancellationToken = default)
+    {
+        using var ms = new MemoryStream();
+        long offset = 0;
+        string? pinnedVersion = null;
+        var fileName = "file";
+
+        while (true)
+        {
+            var payload = AttachmentLogic.FileDownloadPayload(sessionId, seq, index, offset, AttachmentLogic.ChunkSizeBytes, pinnedVersion);
+            var res = await CallBotActionAsync("file-download", payload, cancellationToken).ConfigureAwait(false);
+            if (res is DsbotApi.Result.BotError err)
+            {
+                return (false, fileName, null, string.IsNullOrWhiteSpace(err.Message) ? err.Code : err.Message);
+            }
+            if (res is not DsbotApi.Result.Ok ok || AttachmentLogic.DecodeDownloadChunk(ok.Value) is not { } chunk)
+            {
+                return (false, fileName, null, "下载文件分块失败");
+            }
+            fileName = chunk.Name;
+            if (pinnedVersion is not null && chunk.Version is not null && pinnedVersion != chunk.Version)
+            {
+                return (false, fileName, null, "文件在下载过程中已变更，请重试");
+            }
+            pinnedVersion ??= chunk.Version;
+            try
+            {
+                var raw = Convert.FromBase64String(chunk.BytesBase64);
+                ms.Write(raw, 0, raw.Length);
+            }
+            catch
+            {
+                return (false, fileName, null, "文件分块内容解码失败");
+            }
+            if (chunk.Done || chunk.NextOffset <= offset)
+            {
+                return (true, fileName, ms.ToArray(), null);
+            }
+            offset = chunk.NextOffset;
+        }
+    }
+
+    public async Task<AttachmentLogic.FileTextResult?> ReadFileTextAsync(
+        string sessionId,
+        string attachmentJson,
+        CancellationToken cancellationToken = default)
+    {
+        var res = await CallBotActionAsync("file-text", BotChatApi.FileTextPayload(sessionId, attachmentJson), cancellationToken).ConfigureAwait(false);
+        return res is DsbotApi.Result.Ok ok ? AttachmentLogic.DecodeFileText(ok.Value) : null;
+    }
+
+    public async Task<AttachmentLogic.ImagePayload?> FetchImageAsync(
+        string sessionId,
+        string attachmentJson,
+        bool preview,
+        CancellationToken cancellationToken = default)
+    {
+        var res = await CallBotActionAsync("image", AttachmentLogic.ImageRequestPayload(sessionId, attachmentJson, preview), cancellationToken).ConfigureAwait(false);
+        return res is DsbotApi.Result.Ok ok ? AttachmentLogic.DecodeImage(ok.Value) : null;
+    }
+
+    public async Task<bool> RefreshStateAsync(CancellationToken cancellationToken = default)
+    {
+        OriginScopedHttpTransport? transport;
+        string? cleanUrl;
+        ulong gen;
+        lock (_stateLock)
+        {
+            transport = _activeApiTransport;
+            cleanUrl = _activeCleanUrl;
+            gen = _generation;
+        }
+        if (transport is null || cleanUrl is null) return false;
+        var ctrl = await FetchStateAsync(transport, cleanUrl, gen, cancellationToken).ConfigureAwait(false);
+        return ctrl == LoopControl.ContinueLoop;
+    }
+
+    public WindowsSessionSnapshot CurrentSnapshot
+    {
+        get { lock (_stateLock) return _snapshot; }
+    }
+
+    public string? CurrentResumeId
+    {
+        get { lock (_stateLock) return _resumeId; }
+    }
+
+    public void ClearFormError() => UpdateSnapshot(s => s with { FormError = null });
+
+    public void Start()
+    {
+        _cookieStore.Load();
+        var migratedFromElectron = false;
+        var migratedDiagnostics = false;
+        var configLoad = _configStore.Load();
+        if (configLoad.Status == HarnessConfigStatus.Missing && _electronConfigDirectories.Count > 0)
+        {
+            var migration = ElectronConfigMigrator.MigrateIfNeeded(_configStore.DirectoryPath, _electronConfigDirectories);
+            if (migration.DidMigrateHarnessUrl)
+            {
+                migratedFromElectron = true;
+                migratedDiagnostics = migration.MigratedDiagnosticsEndpoint is not null;
+                configLoad = _configStore.Load();
+            }
+        }
+        switch (configLoad.Status)
+        {
+            case HarnessConfigStatus.Missing:
+                StopActiveTask();
+                ResetSyncCursor();
+                UpdateSnapshot(_ => new WindowsSessionSnapshot(
+                    Screen: WindowsScreenKind.Setup,
+                    InvalidConfig: false,
+                    Status: WindowsConnectionStatus.Disconnected,
+                    Capabilities: Capabilities.Legacy));
+                break;
+            case HarnessConfigStatus.Invalid:
+                StopActiveTask();
+                ResetSyncCursor();
+                UpdateSnapshot(_ => new WindowsSessionSnapshot(
+                    Screen: WindowsScreenKind.Setup,
+                    InvalidConfig: true,
+                    Status: WindowsConnectionStatus.Disconnected,
+                    Capabilities: Capabilities.Legacy));
+                break;
+            case HarnessConfigStatus.Ok:
+                ResetSyncCursor();
+                UpdateSnapshot(s => s with
+                {
+                    MigratedFromElectron = migratedFromElectron,
+                    MigratedDiagnosticsEndpoint = migratedDiagnostics
+                });
+                LaunchConnect(configLoad.Url!, preserveSyncCursor: false, skipInitialProbe: false);
+                break;
+        }
+    }
+
+    /// <summary>
+    /// 从应用内设置页保存 harness 地址：
+    /// - 在线且地址未变（不含 token）时直接返回 Unchanged，不中断当前连接；
+    /// - 非在线但地址未变（不含 token）时触发重连并返回 Saved；
+    /// - 地址变化或带 token 时先探测（并按需建会话）再原子保存干净地址，无需重启即生效；
+    /// - 任一步失败均保留旧配置与主窗口状态，返回不含 token 的错误信息。
+    /// </summary>
+    public async Task<SettingsSaveOutcome> SaveSettingsUrlAsync(string rawUrl, CancellationToken cancellationToken = default)
+    {
+        WindowsSessionSnapshot before;
+        lock (_stateLock)
+        {
+            if (_snapshot.IsSubmitting)
+            {
+                return new SettingsSaveOutcome.Failed(I18n.Tr("正在保存，请稍候。", "Saving, please wait."));
+            }
+            before = _snapshot;
+        }
+
+        var trimmed = rawUrl.Trim();
+        string cleanUrl;
+        try
+        {
+            cleanUrl = HarnessUrl.Normalize(trimmed);
+        }
+        catch (HarnessUrl.ValidationException ex)
+        {
+            return new SettingsSaveOutcome.Failed(ConnectionCopy.UrlErrorText(ex.Category));
+        }
+
+        var previous = _configStore.Load();
+        var hasToken = HarnessUrl.HasToken(trimmed);
+        if (previous.Status == HarnessConfigStatus.Ok && previous.Url == cleanUrl && !hasToken)
+        {
+            if (before.Screen == WindowsScreenKind.Connected && before.Status == WindowsConnectionStatus.Online)
+            {
+                return SettingsSaveOutcome.Unchanged.Instance;
+            }
+            UpdateSnapshot(s => s with { FormError = null });
+            LaunchConnect(cleanUrl, preserveSyncCursor: false, skipInitialProbe: false);
+            return SettingsSaveOutcome.Saved.Instance;
+        }
+
+        UpdateSnapshot(s => s with { IsSubmitting = true });
+        var (ok, probeStatus, errorMessage) = await ProbeEstablishAndSaveAsync(cleanUrl, trimmed, hasToken, cancellationToken).ConfigureAwait(false);
+        if (!ok)
+        {
+            UpdateSnapshot(s => s with { IsSubmitting = false });
+            return new SettingsSaveOutcome.Failed(errorMessage ?? I18n.Tr("保存失败", "Save failed"));
+        }
+
+        ApplySavedConnection(cleanUrl, hasToken, probeStatus);
+        return SettingsSaveOutcome.Saved.Instance;
+    }
+
+    private async Task<(bool Ok, int? ProbeStatus, string? ErrorMessage)> ProbeEstablishAndSaveAsync(
+        string cleanUrl,
+        string trimmedInput,
+        bool hasToken,
+        CancellationToken cancellationToken)
+    {
+        int? probeStatus = null;
+        if (hasToken)
+        {
+            var establisher = new SessionEstablisher(_probeTransport, _cookieStore);
+            var establish = await establisher.EstablishAsync(trimmedInput, cancellationToken).ConfigureAwait(false);
+            switch (establish)
+            {
+                case SessionEstablishResult.Ok:
+                    break;
+                case SessionEstablishResult.Rejected rej:
+                    if (rej.StatusCode == 403)
+                    {
+                        probeStatus = 403;
+                        break;
+                    }
+                    return (false, null, I18n.Tr($"建立会话被拒绝（HTTP {rej.StatusCode}），请重新运行 dsh-url 获取最新地址。", $"Session rejected (HTTP {rej.StatusCode}); run dsh-url for a fresh URL."));
+                case SessionEstablishResult.NetworkError net:
+                    return (false, null, $"{ConnectionCopy.ErrorTitle(net.Reason)}。{ConnectionCopy.ErrorHint(cleanUrl)}");
+            }
+        }
+        else
+        {
+            var scopedProbe = new OriginScopedHttpTransport(cleanUrl, _probeTransport, _cookieStore);
+            try
+            {
+                var resp = await scopedProbe.SendAsync(new HttpRequestSpec("GET", cleanUrl, []), cancellationToken).ConfigureAwait(false);
+                probeStatus = resp.StatusCode;
+            }
+            catch (Exception ex)
+            {
+                var reason = ProbeFailure.Classify(ex);
+                return (false, null, $"{ConnectionCopy.ErrorTitle(reason)}。{ConnectionCopy.ErrorHint(cleanUrl)}");
+            }
+        }
+
+        try
+        {
+            _configStore.Save(cleanUrl);
+        }
+        catch
+        {
+            return (false, null, I18n.Tr("保存配置文件失败，请检查目录权限后重试。", "Failed to save configuration file."));
+        }
+        return (true, probeStatus, null);
+    }
+
+    private void ApplySavedConnection(string cleanUrl, bool hasToken, int? probeStatus)
+    {
+        UpdateSnapshot(s => s with
+        {
+            IsSubmitting = false,
+            FormError = null,
+            VersionBannerDismissed = false,
+            MigratedFromElectron = false,
+            MigratedDiagnosticsEndpoint = false
+        });
+
+        if (probeStatus == 403)
+        {
+            StopActiveTask();
+            ResetSyncCursor();
+            UpdateSnapshot(s => s with
+            {
+                CleanUrl = cleanUrl,
+                Screen = WindowsScreenKind.ForbiddenHost,
+                Status = WindowsConnectionStatus.ForbiddenHost,
+                VersionBanner = null,
+                VersionBannerDismissed = false,
+                BotCount = 0,
+                RoomCount = 0,
+                Team = null,
+                StateRaw = null
+            });
+            return;
+        }
+        LaunchConnect(cleanUrl, preserveSyncCursor: false, skipInitialProbe: hasToken);
+    }
+
+    public async Task SubmitUrlAsync(string rawUrl, CancellationToken cancellationToken = default)
+    {
+        lock (_stateLock)
+        {
+            if (_snapshot.IsSubmitting) return;
+        }
+
+        var trimmed = rawUrl.Trim();
+        string cleanUrl;
+        try
+        {
+            cleanUrl = HarnessUrl.Normalize(trimmed);
+        }
+        catch (HarnessUrl.ValidationException ex)
+        {
+            UpdateSnapshot(s => s with { FormError = ConnectionCopy.UrlErrorText(ex.Category) });
+            return;
+        }
+
+        UpdateSnapshot(s => s with { IsSubmitting = true, FormError = null });
+
+        var hasToken = HarnessUrl.HasToken(trimmed);
+        var (ok, probeStatus, errorMessage) = await ProbeEstablishAndSaveAsync(cleanUrl, trimmed, hasToken, cancellationToken).ConfigureAwait(false);
+        if (!ok)
+        {
+            UpdateSnapshot(s => s with { IsSubmitting = false, FormError = errorMessage });
+            return;
+        }
+        ApplySavedConnection(cleanUrl, hasToken, probeStatus);
+    }
+
+    public void Retry()
+    {
+        var loaded = _configStore.Load();
+        var target = loaded.Status == HarnessConfigStatus.Ok ? loaded.Url : CurrentSnapshot.CleanUrl;
+        if (target is null)
+        {
+            Start();
+            return;
+        }
+        UpdateSnapshot(s => s with { FormError = null });
+        LaunchConnect(target, preserveSyncCursor: false, skipInitialProbe: false);
+    }
+
+    public void DismissVersionBanner() =>
+        UpdateSnapshot(s => s with { VersionBannerDismissed = true });
+
+    /// <summary>
+    /// 系统睡眠/会话锁定调用 SetSuspended(true) 断开 feed 并保留 revision/liveKey 游标；
+    /// 唤醒/解锁调用 SetSuspended(false) 重新门禁并按保留游标补齐。窗口最小化不应调用此方法。
+    /// </summary>
+    public void SetSuspended(bool suspended)
+    {
+        string? resumeUrl = null;
+        WindowsSessionSnapshot? toEmit = null;
+        lock (_stateLock)
+        {
+            if (suspended == _isSuspended) return;
+            _isSuspended = suspended;
+            if (suspended)
+            {
+                _generation++;
+                _activeCts?.Cancel();
+                _activeCts?.Dispose();
+                _activeCts = null;
+                if (_snapshot.Screen is WindowsScreenKind.Connected or WindowsScreenKind.Connecting)
+                {
+                    _wasPausedWhileActive = true;
+                    _snapshot = _snapshot with { Status = WindowsConnectionStatus.Disconnected };
+                    toEmit = _snapshot;
+                }
+                else
+                {
+                    _wasPausedWhileActive = false;
+                }
+            }
+            else if (_wasPausedWhileActive && _snapshot.CleanUrl is { } url)
+            {
+                _wasPausedWhileActive = false;
+                resumeUrl = url;
+            }
+        }
+
+        if (toEmit is not null) _onSnapshot?.Invoke(toEmit);
+        if (resumeUrl is not null)
+        {
+            LaunchConnect(resumeUrl, preserveSyncCursor: true, skipInitialProbe: false);
+        }
+    }
+
+    public void Stop() => StopActiveTask();
+
+    private void StopActiveTask()
+    {
+        lock (_stateLock)
+        {
+            _generation++;
+            _activeCts?.Cancel();
+            _activeCts?.Dispose();
+            _activeCts = null;
+            _wasPausedWhileActive = false;
+        }
+    }
+
+    private void ResetSyncCursor()
+    {
+        lock (_stateLock)
+        {
+            _localRevision = null;
+            _liveKey = null;
+            _resumeId = null;
+            _lastState = null;
+            _lastRemoteVersion = null;
+            _capabilities = Capabilities.Legacy;
+            _backoffAttempt = 0;
+            _noticeCursor = new NoticeCursor();
+            _snapshot = _snapshot with { NoticeBanner = null };
+        }
+    }
+
+    private void LaunchConnect(string cleanUrl, bool preserveSyncCursor, bool skipInitialProbe)
+    {
+        ulong gen;
+        CancellationToken ct;
+        WindowsSessionSnapshot emitted;
+        bool suspendedNow;
+        lock (_stateLock)
+        {
+            _generation++;
+            _activeCts?.Cancel();
+            _activeCts?.Dispose();
+            _activeCts = null;
+            gen = _generation;
+
+            if (!preserveSyncCursor)
+            {
+                _localRevision = null;
+                _liveKey = null;
+                _resumeId = null;
+                _lastState = null;
+                _lastRemoteVersion = null;
+                _capabilities = Capabilities.Legacy;
+                _backoffAttempt = 0;
+                _snapshot = _snapshot with
+                {
+                    CleanUrl = cleanUrl,
+                    Screen = WindowsScreenKind.Connecting,
+                    Status = _isSuspended ? WindowsConnectionStatus.Disconnected : WindowsConnectionStatus.Connecting,
+                    ErrorReason = null,
+                    ErrorHint = null,
+                    VersionBanner = null,
+                    VersionBannerDismissed = false,
+                    StateRevision = null,
+                    LiveKey = null,
+                    BotCount = 0,
+                    RoomCount = 0,
+                    Team = null,
+                    StateRaw = null,
+                    Capabilities = _capabilities
+                };
+            }
+            else
+            {
+                // 新连接周期清空续传游标，但保留 localRevision/liveKey 做 state 增量补齐
+                _resumeId = null;
+                _backoffAttempt = 0;
+                _snapshot = _snapshot with
+                {
+                    CleanUrl = cleanUrl,
+                    Screen = WindowsScreenKind.Connecting,
+                    Status = _isSuspended ? WindowsConnectionStatus.Disconnected : WindowsConnectionStatus.Connecting,
+                    ErrorReason = null,
+                    ErrorHint = null,
+                    StateRevision = _localRevision,
+                    LiveKey = _liveKey,
+                    Capabilities = _capabilities
+                };
+            }
+
+            suspendedNow = _isSuspended;
+            if (suspendedNow)
+            {
+                _wasPausedWhileActive = true;
+                ct = CancellationToken.None;
+            }
+            else
+            {
+                _activeCts = new CancellationTokenSource();
+                ct = _activeCts.Token;
+            }
+            emitted = _snapshot;
+        }
+
+        _onSnapshot?.Invoke(emitted);
+        if (suspendedNow) return;
+
+        _ = Task.Run(() => RunConnectAsync(cleanUrl, gen, skipInitialProbe, ct), CancellationToken.None);
+    }
+
+    private bool IsCurrentGeneration(ulong gen, CancellationToken ct)
+    {
+        if (ct.IsCancellationRequested) return false;
+        lock (_stateLock) return _generation == gen && !_isSuspended;
+    }
+
+    private async Task RunConnectAsync(string cleanUrl, ulong gen, bool skipInitialProbe, CancellationToken ct)
+    {
+        if (!IsCurrentGeneration(gen, ct)) return;
+
+        var scopedProbe = new OriginScopedHttpTransport(cleanUrl, _probeTransport, _cookieStore);
+        var scopedApi = new OriginScopedHttpTransport(cleanUrl, _apiTransport, _cookieStore);
+        lock (_stateLock)
+        {
+            if (_generation == gen)
+            {
+                _activeApiTransport = scopedApi;
+                _activeCleanUrl = cleanUrl;
+            }
+        }
+
+        if (!skipInitialProbe)
+        {
+            var gate = await CheckGateAsync(cleanUrl, scopedProbe, allowRetryOn401: true, ct).ConfigureAwait(false);
+            if (!IsCurrentGeneration(gen, ct)) return;
+            switch (gate.Kind)
+            {
+                case GateOutcomeKind.Ok:
+                    break;
+                case GateOutcomeKind.Unreachable:
+                    SetErrorScreenForGen(gen, cleanUrl, gate.Reason ?? ProbeFailureReason.Other);
+                    return;
+                case GateOutcomeKind.AuthExpired:
+                    SetAuthExpiredScreenForGen(gen, cleanUrl);
+                    return;
+                case GateOutcomeKind.ForbiddenHost:
+                    SetForbiddenHostScreenForGen(gen, cleanUrl);
+                    return;
+            }
+        }
+
+        if (!_cookieStore.HasAuthCookies(cleanUrl))
+        {
+            SetAuthExpiredScreenForGen(gen, cleanUrl);
+            return;
+        }
+
+        var abort = await RefreshVersionAndCapabilitiesAsync(scopedApi, cleanUrl, gen, ct).ConfigureAwait(false);
+        if (!IsCurrentGeneration(gen, ct)) return;
+        if (abort == GateOutcomeKind.AuthExpired) { SetAuthExpiredScreenForGen(gen, cleanUrl); return; }
+        if (abort == GateOutcomeKind.ForbiddenHost) { SetForbiddenHostScreenForGen(gen, cleanUrl); return; }
+
+        while (IsCurrentGeneration(gen, ct))
+        {
+            var feedUrl = DsbotApi.Url(cleanUrl, "/api/bot/feed");
+            var extraHeaders = new List<(string Name, string Value)>
+            {
+                ("Accept", "text/event-stream"),
+                ("Cache-Control", "no-cache")
+            };
+            string? resumeId;
+            lock (_stateLock) resumeId = _generation == gen ? _resumeId : null;
+            if (FeedSync.SanitizeLastEventId(resumeId) is { } safeResume)
+            {
+                extraHeaders.Add(("Last-Event-ID", safeResume));
+            }
+
+            IReadOnlyList<(string Name, string Value)> feedHeaders;
+            try
+            {
+                feedHeaders = OriginHeaderPolicy.Sanitize(feedUrl, cleanUrl, _cookieStore.CookieHeader(cleanUrl), extraHeaders);
+            }
+            catch
+            {
+                SetErrorScreenForGen(gen, cleanUrl, ProbeFailureReason.Other);
+                return;
+            }
+
+            var parser = new SseParser();
+            var cleanEof = false;
+            var receivedAnyFrame = false;
+            var openedAtMs = _clockMs();
+
+            try
+            {
+                var stream = await _sseStream.OpenAsync(feedUrl, feedHeaders, ct).ConfigureAwait(false);
+                openedAtMs = _clockMs();
+
+                // 始终获取并 Dispose 枚举器，防止代际变更提前退出时泄漏响应与流句柄
+                await using var enumerator = stream.GetAsyncEnumerator(ct);
+                while (IsCurrentGeneration(gen, ct))
+                {
+                    if (!await enumerator.MoveNextAsync().ConfigureAwait(false))
+                    {
+                        cleanEof = true;
+                        break;
+                    }
+                    if (!IsCurrentGeneration(gen, ct)) return;
+
+                    var chunk = enumerator.Current;
+                    foreach (var frame in parser.Feed(chunk))
+                    {
+                        if (!IsCurrentGeneration(gen, ct)) return;
+                        if (!receivedAnyFrame)
+                        {
+                            receivedAnyFrame = true;
+                            lock (_stateLock)
+                            {
+                                if (_generation == gen && !_isSuspended) _backoffAttempt = 0; // 退避只在收到首帧后重置
+                            }
+                        }
+                        var control = await HandleFeedFrameAsync(frame, scopedApi, cleanUrl, gen, ct).ConfigureAwait(false);
+                        if (!IsCurrentGeneration(gen, ct)) return;
+                        if (frame.Id is not null)
+                        {
+                            // 教训 sse-afbe33：仅在该帧事件处理完成后按当前代际逐帧推进续传游标；EOF 不派发无空行半帧
+                            lock (_stateLock)
+                            {
+                                if (_generation == gen && !_isSuspended) _resumeId = frame.Id;
+                            }
+                        }
+                        if (control == LoopControl.StopLoop) return;
+                    }
+                }
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (FeedStreamException streamErr)
+            {
+                if (!IsCurrentGeneration(gen, ct)) return;
+                if (streamErr.Kind == FeedStreamErrorKind.AuthExpired || streamErr.StatusCode == 401)
+                {
+                    SetAuthExpiredScreenForGen(gen, cleanUrl);
+                    return;
+                }
+                if (streamErr.Kind == FeedStreamErrorKind.ForbiddenHost || streamErr.StatusCode == 403)
+                {
+                    SetForbiddenHostScreenForGen(gen, cleanUrl);
+                    return;
+                }
+            }
+            catch
+            {
+                if (!IsCurrentGeneration(gen, ct)) return;
+            }
+
+            if (!IsCurrentGeneration(gen, ct)) return;
+
+            var durationMs = Math.Max(0L, _clockMs() - openedAtMs);
+            // DS-Bot 0.4.3 轮换判定：存活 >= 1s 且 (: rotate 或有 id 正常关流) -> 立即重连，不切 Reconnecting、不累加退避
+            if (FeedSync.IsRotation(parser.Rotated, parser.LastEventId, cleanEof, durationMs))
+            {
+                continue;
+            }
+
+            UpdateSnapshotForGen(gen, s => s with { Status = WindowsConnectionStatus.Reconnecting });
+            long delay;
+            lock (_stateLock)
+            {
+                if (_generation != gen || _isSuspended) return;
+                delay = FeedSync.DefaultBackoffMs(_backoffAttempt);
+                _backoffAttempt++;
+            }
+            try
+            {
+                await _sleepMs(delay, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+        }
+    }
+
+    private async Task<GateOutcome> CheckGateAsync(
+        string cleanUrl,
+        OriginScopedHttpTransport transport,
+        bool allowRetryOn401,
+        CancellationToken ct)
+    {
+        try
+        {
+            var resp = await transport.SendAsync(new HttpRequestSpec("GET", cleanUrl, []), ct).ConfigureAwait(false);
+            if (resp.StatusCode == 403) return new GateOutcome(GateOutcomeKind.ForbiddenHost);
+            if (resp.StatusCode == 401)
+            {
+                if (allowRetryOn401 && _cookieStore.HasAuthCookies(cleanUrl))
+                {
+                    return await CheckGateAsync(cleanUrl, transport, allowRetryOn401: false, ct).ConfigureAwait(false);
+                }
+                return new GateOutcome(GateOutcomeKind.AuthExpired);
+            }
+            return new GateOutcome(GateOutcomeKind.Ok);
+        }
+        catch (Exception ex)
+        {
+            return new GateOutcome(GateOutcomeKind.Unreachable, ProbeFailure.Classify(ex));
+        }
+    }
+
+    private async Task<GateOutcomeKind?> RefreshVersionAndCapabilitiesAsync(
+        OriginScopedHttpTransport apiTransport,
+        string cleanUrl,
+        ulong gen,
+        CancellationToken ct)
+    {
+        var updateRes = await SafeCallBotAsync(apiTransport, cleanUrl, "update-check", "{}", ct).ConfigureAwait(false);
+        if (!IsCurrentGeneration(gen, ct)) return null;
+        switch (updateRes)
+        {
+            case DsbotApi.Result.Ok ok:
+                lock (_stateLock)
+                {
+                    if (_generation == gen) _lastRemoteVersion = DsbotVersions.FromUpdateCheck(ok.Value);
+                }
+                break;
+            case DsbotApi.Result.Failure { Reason: DsbotApi.Reason.AuthExpired }:
+                return GateOutcomeKind.AuthExpired;
+            case DsbotApi.Result.Failure { Reason: DsbotApi.Reason.ForbiddenHost }:
+                return GateOutcomeKind.ForbiddenHost;
+        }
+
+        var helloRes = await SafeCallBotAsync(apiTransport, cleanUrl, "hello", DsbotHello.RequestPayload, ct).ConfigureAwait(false);
+        if (!IsCurrentGeneration(gen, ct)) return null;
+        if (helloRes is DsbotApi.Result.Failure { Reason: DsbotApi.Reason.AuthExpired }) return GateOutcomeKind.AuthExpired;
+        if (helloRes is DsbotApi.Result.Failure { Reason: DsbotApi.Reason.ForbiddenHost }) return GateOutcomeKind.ForbiddenHost;
+
+        var caps = Capabilities.From(helloRes);
+        DsbotVersions.Remote? remote;
+        lock (_stateLock)
+        {
+            if (_generation != gen) return null;
+            _capabilities = caps;
+            remote = _lastRemoteVersion;
+        }
+        var banner = DsbotVersions.Banner(remote, caps);
+        UpdateSnapshotForGen(gen, s => s with { Capabilities = caps, VersionBanner = banner });
+        return null;
+    }
+
+    private async Task<LoopControl> HandleFeedFrameAsync(
+        SseParser.Frame frame,
+        OriginScopedHttpTransport apiTransport,
+        string cleanUrl,
+        ulong gen,
+        CancellationToken ct)
+    {
+        switch (frame.Event)
+        {
+            case "hello":
+                {
+                    var hello = DsbotHello.DecodeFeedHello(frame.Data);
+                    if (hello is not null)
+                    {
+                        bool shouldReread;
+                        lock (_stateLock) shouldReread = _capabilities.ShouldReread(hello);
+                        if (shouldReread)
+                        {
+                            var abort = await RefreshVersionAndCapabilitiesAsync(apiTransport, cleanUrl, gen, ct).ConfigureAwait(false);
+                            if (!IsCurrentGeneration(gen, ct)) return LoopControl.StopLoop;
+                            if (abort == GateOutcomeKind.AuthExpired) { SetAuthExpiredScreenForGen(gen, cleanUrl); return LoopControl.StopLoop; }
+                            if (abort == GateOutcomeKind.ForbiddenHost) { SetForbiddenHostScreenForGen(gen, cleanUrl); return LoopControl.StopLoop; }
+                        }
+
+                        string? currentRev;
+                        lock (_stateLock) currentRev = _localRevision;
+                        if (hello.Revision != currentRev)
+                        {
+                            var ctrl = await FetchStateAsync(apiTransport, cleanUrl, gen, ct).ConfigureAwait(false);
+                            if (ctrl == LoopControl.StopLoop) return LoopControl.StopLoop;
+                        }
+                        else
+                        {
+                            MarkOnlineForGen(gen);
+                        }
+
+                        // notices (boot, seq) 游标处理：同一 boot 重连补齐、重启 reset 重拉 state
+                        NoticeCursor.HelloAction noticeAction;
+                        bool canFetchNotices;
+                        lock (_stateLock)
+                        {
+                            noticeAction = _noticeCursor.OnHello(hello.Boot, hello.Seq);
+                            canFetchNotices = _capabilities.Has("notices");
+                        }
+                        if (noticeAction is NoticeCursor.HelloAction.Reset)
+                        {
+                            var ctrl = await FetchStateAsync(apiTransport, cleanUrl, gen, ct).ConfigureAwait(false);
+                            if (ctrl == LoopControl.StopLoop) return LoopControl.StopLoop;
+                        }
+                        else if (noticeAction is NoticeCursor.HelloAction.Fill fill && canFetchNotices)
+                        {
+                            var payload = $"{{\"boot\":{JsonString.Of(fill.Boot)},\"since\":{fill.Since}}}";
+                            var noticeRes = await SafeCallBotAsync(apiTransport, cleanUrl, "notices", payload, ct).ConfigureAwait(false);
+                            if (!IsCurrentGeneration(gen, ct)) return LoopControl.StopLoop;
+                            if (noticeRes is DsbotApi.Result.Ok ok && Notices.DecodeBatch(ok.Value) is { } batch)
+                            {
+                                NoticeCursor.BatchResult batchResult;
+                                lock (_stateLock) batchResult = _noticeCursor.OnBatch(batch);
+                                if (batchResult.Refetch)
+                                {
+                                    var ctrl = await FetchStateAsync(apiTransport, cleanUrl, gen, ct).ConfigureAwait(false);
+                                    if (ctrl == LoopControl.StopLoop) return LoopControl.StopLoop;
+                                }
+                                else if (batchResult.Fresh.Count > 0)
+                                {
+                                    TryEmitNoticeBannerForGen(gen, batchResult.Fresh);
+                                }
+                            }
+                        }
+
+                        // DS-Bot 0.4.3：仅在 hello.Resumed != true 时通知重拉当前聊天页
+                        if (hello.NeedsChatReload && IsCurrentGeneration(gen, ct))
+                        {
+                            _onChatReloadRequired?.Invoke();
+                        }
+                    }
+                    else
+                    {
+                        var ctrl = await FetchStateAsync(apiTransport, cleanUrl, gen, ct).ConfigureAwait(false);
+                        if (ctrl == LoopControl.StopLoop) return LoopControl.StopLoop;
+                        if (IsCurrentGeneration(gen, ct)) _onChatReloadRequired?.Invoke();
+                    }
+                    return LoopControl.ContinueLoop;
+                }
+            case "notice":
+                {
+                    if (Notices.Decode(DshJson.Parse(frame.Data)) is { } notice)
+                    {
+                        bool accepted;
+                        lock (_stateLock) accepted = _noticeCursor.OnLiveNotice(notice);
+                        if (accepted) TryEmitNoticeBannerForGen(gen, [notice]);
+                    }
+                    MarkOnlineForGen(gen);
+                    return LoopControl.ContinueLoop;
+                }
+            case "revision":
+                {
+                    var remoteRev = DshJson.Parse(frame.Data)?.AsObject?.GetScalar("revision");
+                    string? currentRev;
+                    lock (_stateLock) currentRev = _localRevision;
+                    if (remoteRev is not null && remoteRev == currentRev)
+                    {
+                        MarkOnlineForGen(gen);
+                        return LoopControl.ContinueLoop;
+                    }
+                    return await FetchStateAsync(apiTransport, cleanUrl, gen, ct).ConfigureAwait(false);
+                }
+            case "live":
+                return await FetchStateAsync(apiTransport, cleanUrl, gen, ct).ConfigureAwait(false);
+            case "message":
+            case "stream":
+                {
+                    if (!IsCurrentGeneration(gen, ct)) return LoopControl.StopLoop;
+                    var sid = DshJson.Parse(frame.Data)?.AsObject?.GetNonEmptyString("sessionId");
+                    _onChatEvent?.Invoke(new ChatFeedEvent(sid, frame.Event, frame.Data));
+                    MarkOnlineForGen(gen);
+                    return LoopControl.ContinueLoop;
+                }
+            default:
+                MarkOnlineForGen(gen);
+                return LoopControl.ContinueLoop;
+        }
+    }
+
+    private async Task<LoopControl> FetchStateAsync(
+        OriginScopedHttpTransport apiTransport,
+        string cleanUrl,
+        ulong gen,
+        CancellationToken ct)
+    {
+        string? since;
+        string? live;
+        string? modelsKey;
+        lock (_stateLock)
+        {
+            if (_generation != gen) return LoopControl.StopLoop;
+            since = _localRevision;
+            live = _liveKey;
+            modelsKey = DsbotModels.ModelsKey(_lastState?.Raw);
+        }
+
+        var payload = DsbotModels.StatePayload(since, live, modelsKey);
+        var res = await SafeCallBotAsync(apiTransport, cleanUrl, "state", payload, ct).ConfigureAwait(false);
+        if (!IsCurrentGeneration(gen, ct)) return LoopControl.StopLoop;
+
+        switch (res)
+        {
+            case DsbotApi.Result.Failure { Reason: DsbotApi.Reason.AuthExpired }:
+                SetAuthExpiredScreenForGen(gen, cleanUrl);
+                return LoopControl.StopLoop;
+            case DsbotApi.Result.Failure { Reason: DsbotApi.Reason.ForbiddenHost }:
+                SetForbiddenHostScreenForGen(gen, cleanUrl);
+                return LoopControl.StopLoop;
+            case DsbotApi.Result.Ok ok:
+                if (DsbotModels.DecodeState(ok.Value) is { } full)
+                {
+                    lock (_stateLock)
+                    {
+                        if (_generation != gen) return LoopControl.StopLoop;
+                        _lastState = full;
+                        _localRevision = full.Revision;
+                        if (full.LiveKey is not null) _liveKey = full.LiveKey;
+                    }
+                    ApplyStateOnlineForGen(gen, full);
+                }
+                else if (DsbotModels.DecodeStateDelta(ok.Value) is { } delta)
+                {
+                    DsbotModels.State? updated = null;
+                    lock (_stateLock)
+                    {
+                        if (_generation != gen) return LoopControl.StopLoop;
+                        if (delta.Revision is not null) _localRevision = delta.Revision;
+                        if (delta.LiveKey is not null) _liveKey = delta.LiveKey;
+                        if (_lastState is not null)
+                        {
+                            _lastState = DsbotModels.MergeDelta(_lastState, delta);
+                            updated = _lastState;
+                        }
+                    }
+                    if (updated is not null) ApplyStateOnlineForGen(gen, updated);
+                    else MarkOnlineForGen(gen);
+                }
+                else
+                {
+                    MarkOnlineForGen(gen);
+                }
+                return LoopControl.ContinueLoop;
+            default:
+                return LoopControl.ContinueLoop;
+        }
+    }
+
+    private static async Task<DsbotApi.Result> SafeCallBotAsync(
+        IHttpTransport transport,
+        string cleanUrl,
+        string endpoint,
+        string payloadJson,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await DsbotTransportClient.CallBotEndpointAsync(transport, cleanUrl, endpoint, payloadJson, cancellationToken: ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            return new DsbotApi.Result.Failure(null, DsbotApi.Reason.Network);
+        }
+    }
+
+    private void TryEmitNoticeBannerForGen(ulong gen, IReadOnlyList<Notices.Notice> fresh)
+    {
+        if (!_noticesEnabled()) return;
+        string? currentTarget;
+        lock (_stateLock) currentTarget = _currentTarget;
+        var picked = Notices.PickBanner(fresh, currentTarget);
+        if (picked is null) return;
+        var text = Notices.Banner(picked);
+        var target = Notices.Target(picked);
+        UpdateSnapshotForGen(gen, s =>
+        {
+            _noticeId++;
+            return s with { NoticeBanner = new NoticeBanner(_noticeId, text, target) };
+        });
+    }
+
+    public void SetStateDecorator(Func<DshJsonObject, DshJsonObject>? decorator)
+    {
+        lock (_stateLock) _stateDecorator = decorator;
+    }
+
+    public void ReemitState()
+    {
+        DsbotModels.State? current;
+        ulong gen;
+        lock (_stateLock)
+        {
+            current = _lastState;
+            gen = _generation;
+        }
+        if (current is not null) ApplyStateOnlineForGen(gen, current);
+    }
+
+    private void ApplyStateOnlineForGen(ulong gen, DsbotModels.State state)
+    {
+        Func<DshJsonObject, DshJsonObject>? decorator;
+        lock (_stateLock) decorator = _stateDecorator;
+        var shown = state;
+        if (decorator is not null)
+        {
+            var decoratedRaw = decorator(state.Raw);
+            if (!Equals(decoratedRaw, state.Raw) && DsbotModels.DecodeState(decoratedRaw) is { } decoded)
+            {
+                shown = decoded;
+            }
+        }
+        var team = TeamHome.Assemble(shown);
+        var needsYou = NeedsYou.Collect(shown);
+        var enterToSend = shown.Raw.GetObject("prefs")?.GetBool("enterToSend") ?? true;
+        UpdateSnapshotForGen(gen, s => s with
+        {
+            Screen = WindowsScreenKind.Connected,
+            Status = WindowsConnectionStatus.Online,
+            StateRevision = state.Revision,
+            LiveKey = state.LiveKey ?? s.LiveKey,
+            BotCount = shown.Bots.Count,
+            RoomCount = shown.Rooms.Count,
+            Team = team,
+            StateRaw = shown.Raw,
+            NeedsYouSummary = needsYou,
+            EnterToSend = enterToSend
+        });
+    }
+
+    private void MarkOnlineForGen(ulong gen) =>
+        UpdateSnapshotForGen(gen, s => s with
+        {
+            Screen = WindowsScreenKind.Connected,
+            Status = WindowsConnectionStatus.Online,
+            StateRevision = _localRevision,
+            LiveKey = _liveKey
+        });
+
+    private void SetErrorScreenForGen(ulong gen, string cleanUrl, ProbeFailureReason reason) =>
+        UpdateSnapshotForGen(gen, s => s with
+        {
+            CleanUrl = cleanUrl,
+            Screen = WindowsScreenKind.Error,
+            Status = WindowsConnectionStatus.Disconnected,
+            ErrorReason = reason,
+            ErrorHint = ConnectionCopy.ErrorHint(cleanUrl),
+            VersionBanner = null
+        });
+
+    private void SetAuthExpiredScreenForGen(ulong gen, string cleanUrl) =>
+        UpdateSnapshotForGen(gen, s => s with
+        {
+            CleanUrl = cleanUrl,
+            Screen = WindowsScreenKind.AuthExpired,
+            Status = WindowsConnectionStatus.AuthExpired,
+            VersionBanner = null
+        });
+
+    private void SetForbiddenHostScreenForGen(ulong gen, string cleanUrl) =>
+        UpdateSnapshotForGen(gen, s => s with
+        {
+            CleanUrl = cleanUrl,
+            Screen = WindowsScreenKind.ForbiddenHost,
+            Status = WindowsConnectionStatus.ForbiddenHost,
+            VersionBanner = null
+        });
+
+    private void UpdateSnapshot(Func<WindowsSessionSnapshot, WindowsSessionSnapshot> transform)
+    {
+        WindowsSessionSnapshot? emitted = null;
+        lock (_stateLock)
+        {
+            var next = transform(_snapshot);
+            if (!Equals(next, _snapshot))
+            {
+                _snapshot = next;
+                emitted = next;
+            }
+        }
+        if (emitted is not null) _onSnapshot?.Invoke(emitted);
+    }
+
+    private void UpdateSnapshotForGen(ulong gen, Func<WindowsSessionSnapshot, WindowsSessionSnapshot> transform)
+    {
+        WindowsSessionSnapshot? emitted = null;
+        lock (_stateLock)
+        {
+            if (_generation != gen || _isSuspended) return;
+            var next = transform(_snapshot);
+            if (!Equals(next, _snapshot))
+            {
+                _snapshot = next;
+                emitted = next;
+            }
+        }
+        if (emitted is not null) _onSnapshot?.Invoke(emitted);
+    }
+}

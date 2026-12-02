@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-models-capabilities
+sections:
+  Implementation:
+    core-models-capabilities:
+      text: 实现 Dsh.Core/ModelsAndCapabilities.cs（ModelProviders 0.4.3 与 CapabilityLibrary）及 Dsh.Core.Tests/ModelsAndCapabilitiesTests.cs（覆盖 provider-detail-043/provider-models-save-removed-043/state-full 共享夹具）
+      status: complete
+    app-models-capabilities-ui:
+      text: 实现 windows/App/ModelsCapabilitiesDialogs.cs 并在 MainWindow 设置页接入「模型与服务商」「能力库」入口，在 BotChatView 模型失败修复卡接入直达入口
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 构建并启动 DshAnywhere.exe 验证正常渲染与退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-models-capabilities && strict-spec-cli verify windows-models-capabilities
+      status: complete
+      command: strict-spec-cli ready windows-models-capabilities && strict-spec-cli verify windows-models-capabilities
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

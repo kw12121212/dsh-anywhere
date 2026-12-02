@@ -1,0 +1,49 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-setup-and-settings
+scene:
+  title: Windows 原生首次设置、应用内设置与 Electron 迁移
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户（全新安装或从 Electron 版切换）
+    - name: host
+      role: 远端 dsh 服务与本机既有 Electron 配置目录
+  preconditions:
+    - 用户首次启动 Windows 原生客户端，或在运行中打开应用内设置页查看/修改配置
+operations:
+  ADDED:
+    exception_flows:
+      electron-migration:
+        trigger: 原生 config.json 缺失但 %APPDATA%\DSH Anywhere\（或 dsh-anywhere\）存在有效 Electron 配置
+        steps:
+          readonly-import-and-reauth:
+            action: 只读带入干净 harness URL 与合法 https 诊断端点（不改 Electron 目录、不迁移 cookie），进入带迁移提示的本地重新认证页供用户粘贴一次 dsh-url 完成认证
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: electron-config-readonly-migration
+      corrupt-native-config:
+        trigger: 原生 config.json 存在但内容损坏或地址无效
+        steps:
+          show-invalid-no-migrate:
+            action: 直接显示带「已有配置无效」提示的首次设置页，绝不触发 Electron 迁移覆盖
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: first-run-setup-and-live-validation
+              - spec_id: windows-app
+                requirement_id: electron-config-readonly-migration
+    main_flow:
+      first-run-validation-and-save:
+        action: 全新启动且无原生与 Electron 配置时显示首次设置页；用户粘贴地址实时校验并在提交后先探测可达（带 token 时建立一次会话），剥离 token 原子保存干净地址后进入主界面
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: first-run-setup-and-live-validation
+      open-in-app-settings:
+        action: 用户在运行中打开应用内设置页，查看当前 harness 地址、连接状态与关于 DSH Anywhere 版本信息；地址未改动且在线无 token 时保存不中断连接，地址变化或带新 token 时验证后保存无需重启生效
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: in-app-settings-page
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-prefs-appearance
+sections:
+  Implementation:
+    core-team-prefs:
+      text: 实现 Dsh.Core/TeamPrefs.cs（解码/校验/未知主题回退/仅发改动键 BuildDiffPayload）及 Dsh.Core.Tests/TeamPrefsTests.cs
+      status: complete
+    app-prefs-appearance-ui:
+      text: 实现 windows/App/PrefsAppearanceDialogs.cs 并在 MainWindow 落地本机外观 RequestedTheme 与语言即时切换及团队偏好/分组管理入口
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 构建并启动 DshAnywhere.exe 验证正常渲染与退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-prefs-appearance && strict-spec-cli verify windows-prefs-appearance
+      status: complete
+      command: strict-spec-cli ready windows-prefs-appearance && strict-spec-cli verify windows-prefs-appearance
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

@@ -1,0 +1,29 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-memory
+  title: Windows 原生 Bot、群与团队记忆管理
+area: windows
+status: draft
+actors:
+  - name: user
+    role: Windows 桌面客户端用户，查阅、提问与维护 Bot/群/团队记忆
+preconditions:
+  - 客户端在线连接
+main_flow:
+  view-ask-and-edit-memory:
+    action: 用户查看 Bot/群/团队记忆（长条目可展开与复制），发起记忆提问（进行中可见），新增/编辑/置顶/层级移动/遗忘（二次确认）记忆，查看历史并恢复或撤销整理
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-memory-management
+exception_flows:
+  restore-unknown-or-rejected:
+    trigger: 历史恢复遇到未知版本或写请求被服务端拒绝
+    steps:
+      show-server-reason:
+        action: 保留当前列表不变并向用户展示服务端返回原因
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-memory-management

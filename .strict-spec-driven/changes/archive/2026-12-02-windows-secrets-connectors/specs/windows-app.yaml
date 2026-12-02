@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-secrets-connectors-mail:
+      strength: MUST
+      statement: 设置页提供密钥管理（secret-add/update/remove，PasswordBox 输入值不回显不写日志；DS-Bot 0.4.3 kind=external 条目仅显示标签与出错状态且不提供替换值；聊天密钥卡按 delivery 呈现：vault 用 PasswordBox、ref/file 多行原样提交且 file 按原长 ≤16384 校验）与连接器/邮箱管理（按鉴权类型直接连接、OAuth 经系统默认浏览器、key/token 表单、设备码复制验证链接并在完成后清理剪贴板、断开、重试、取消、导入扫描；邮箱账号、发送规则与待发邮件确认 mail-send-answer）；聊天连接器请求卡点「连接」直达连接器页对应项。
+      scenarios:
+        secrets-connectors-mail-management:
+          - GIVEN: 客户端在线连接并打开设置页
+          - WHEN: 管理密钥、完成连接器授权或确认待发邮件
+          - THEN: 请求发往对应端点并同步状态，凭据不回显不写日志，external 条目不提供替换值，设备码链接用后清空剪贴板
+  MODIFIED: {}
+  REMOVED: {}

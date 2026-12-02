@@ -1,0 +1,62 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-connect-and-session
+scene:
+  title: Windows 原生连接、会话与异常恢复
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，粘贴 dsh-url 地址并在断网或会话失效时恢复连接
+    - name: host
+      role: 远端 dsh 与 DS-Bot 0.4.3 宿主服务（可位于本机或系统 Tailscale tailnet）
+  preconditions:
+    - 用户已运行 Windows 原生客户端，网络可达或经系统 Tailscale 客户端接入目标 dsh 服务
+operations:
+  ADDED:
+    exception_flows:
+      session-expired:
+        trigger: 门禁检查（401 自动重试一次后）、API/feed 返回 401 或本地缺少该源 cookie
+        steps:
+          show-reauth:
+            action: 主界面显示本地重新认证页并引导粘贴新的 dsh-url，提交后无需重启即重建会话恢复在线
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: session-expired-reauth
+      network-unreachable:
+        trigger: 探测超时（10 秒）或遇到 DNS、连接被拒绝、TLS 错误
+        steps:
+          show-error:
+            action: 主界面显示按原因分类的本地错误页与不含 token 的干净地址（tailnet 主机提示检查系统 Tailscale），点击重试恢复在线或修改地址
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: connection-error-page
+      host-forbidden:
+        trigger: 远端返回 403（Host 未在 dsh trusted-host 白名单）
+        steps:
+          show-trusted-host:
+            action: 主界面显示 trusted-host 本地提示页与修改地址/重试入口
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: forbidden-host-hint
+    main_flow:
+      paste-token-url:
+        action: 用户在客户端粘贴带 token 的 harness 地址并提交，客户端仅请求一次建立会话、经 DPAPI 加密保存 dsh-auth-* cookie 并只落盘干净地址
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: session-establish-and-persist
+      scoped-api-and-feed:
+        action: 客户端直接通过系统网络携带同源 Host 与 Cookie（不含 Origin/Referer/Sec-Fetch-*）调用 /api/bot 并订阅 /api/bot/feed（支持 DS-Bot 0.4.3 Last-Event-ID 轮换续传），顶部状态条进入在线
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: origin-scoped-transport-and-headers
+          - spec_id: windows-app
+            requirement_id: feed-status-and-lifecycle
+      version-check-banner:
+        action: 连接建立时读取 update-check 与 hello 能力集合，与 DS-Bot 0.4.3 / dsh 0.2.2-rc.3 基准比对并在不一致时展示可关闭的版本提示条
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: version-banner
+  MODIFIED: {}
+  REMOVED: {}

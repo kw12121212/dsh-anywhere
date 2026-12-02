@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-secrets-connectors
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图描述当前缺口。
+    answer: Windows 原生端尚无密钥设置页，也无法管理连接器与邮箱（连接、断开、重试、登录码、导入扫描与待发邮件确认）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 里程碑完成标准第 3 条第二项。
+    answer: 密钥可增改删（值不回显不进日志）、kind=external 条目显示标签与出错状态且不提供替换值；连接器按鉴权类型完成连接/断开/重试/取消/登录码/导入扫描，聊天密钥卡按 delivery 呈现（ref/file 多行原样提交）并可直达连接器页；邮箱账号、规则与待发邮件确认可用。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: roadmap-recommend 顺序选择。
+    answer: windows-prefs-appearance 已归档，windows-secrets-connectors 为当前推荐变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 凭据绝不回显或写日志；不改动既有聊天、连接与管理功能。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-secrets-connectors 与 DS-Bot 0.4.3 界定。
+    answer: 落地 Dsh.Core Secrets/Connectors/Mail 纯逻辑与 App 密钥及连接器邮箱界面（含 0.4.3 external 与 delivery）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-im-schedules-usage
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地 IM 接入、定时日程与用量统计：Dsh.Core 实现 ImSchedulesUsage.cs（ImBridges 通道解码/状态与配对/登录链接与 im-* 请求体，凭据绝不回显与写日志；Schedules 应答解码、timing 文案、at/every/daily/weekly/cron 新建校验与 schedule-* 请求体；Usage 应答解码、usage-summary 解码、按时间范围/按 Bot/按模型聚合统计与缓存命中率计算，覆盖 testdata/dsbot 的 usage-summary.json 与 usage-view.json 共享夹具）；windows/App 实现 ImSchedulesUsageDialogs.cs 在设置页提供「IM 接入」（通道增改删、配对/解除、指定聊天、重试与登录二维码链接复制）、「定时日程」（列表、新建、暂停/恢复、删除二次确认）与「用量」（按范围/按 Bot/按模型聚合，复用 NativeChartControl 纯 WinUI 3 矢量图表）；新增场景 windows/windows-im-schedules-usage 与 windows-app 主规格需求。
+  why:
+    - 完成里程碑完成标准第 3 条第三、四项，使 Windows 原生客户端完整覆盖 IM 通道、定时日程与用量可视化。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：ImSchedulesUsage.cs 与 Dsh.Core.Tests/ImSchedulesUsageTests.cs（覆盖 usage-summary.json 与 usage-view.json 共享夹具）
+    - windows/App/：ImSchedulesUsageDialogs.cs 及 MainWindow 设置页入口（IM 接入、定时日程、用量）
+    - 新增场景 windows/windows-im-schedules-usage 与 specs/windows-app.yaml 需求
+  out:
+    - 记忆、模型能力、偏好外观、密钥连接器与关于 DS Bot（manage 其余 5 个变更承接）
+unchanged_behavior:
+  - IM 密钥凭据仅进请求体不回显不写日志；用量图表沿用纯 WinUI 3 NativeChartControl 禁止网页渲染；既有功能与 8 段完整回归口径不变
+roadmap:
+  milestone: windows-native-manage
+  planned_change: windows-im-schedules-usage

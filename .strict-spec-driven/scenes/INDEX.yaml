@@ -67,3 +67,88 @@ areas:
       title: 发布新版本
       status: draft
       path: .strict-spec-driven/scenes/release/release-new-version.yaml
+  windows:
+    windows-agents:
+      title: Windows 原生 Agent 与本地 Agent 管理
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-agents.yaml
+    windows-attachments-files:
+      title: Windows 原生附件上传、查看、分块下载与长消息阅读
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-attachments-files.yaml
+    windows-avatars-folders:
+      title: Windows 原生头像库与工作文件夹管理
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-avatars-folders.yaml
+    windows-bot-browser:
+      title: Windows 原生 Bot 浏览器快照与持有控制
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-bot-browser.yaml
+    windows-bot-chat:
+      title: Windows 原生私聊：发送、流式、分页、发送箱与控制
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-bot-chat.yaml
+    windows-bot-group-manage:
+      title: Windows 原生 Bot 与群管理及乐观写入
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-bot-group-manage.yaml
+    windows-cards-dock:
+      title: Windows 原生交互卡片、停靠区与原生图表
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-cards-dock.yaml
+    windows-connect-and-session:
+      title: Windows 原生连接、会话与异常恢复
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-connect-and-session.yaml
+    windows-group-chat:
+      title: Windows 原生群聊协作与聊天状态条
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-group-chat.yaml
+    windows-im-schedules-usage:
+      title: Windows 原生 IM 接入、定时日程与用量统计
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-im-schedules-usage.yaml
+    windows-memory:
+      title: Windows 原生 Bot、群与团队记忆管理
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-memory.yaml
+    windows-models-capabilities:
+      title: Windows 原生模型服务商（0.4.3）与能力库管理
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-models-capabilities.yaml
+    windows-prefs-appearance:
+      title: Windows 原生团队偏好、侧栏分组与本机外观语言
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-prefs-appearance.yaml
+    windows-release-switch:
+      title: Windows 原生发布切换与 Electron 卸载检测
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-release-switch.yaml
+    windows-secrets-connectors:
+      title: Windows 原生密钥、连接器与邮箱管理
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-secrets-connectors.yaml
+    windows-self-update:
+      title: Windows 原生客户端自更新与自托管发布同步
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-self-update.yaml
+    windows-setup-and-settings:
+      title: Windows 原生首次设置、应用内设置与 Electron 迁移
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-setup-and-settings.yaml
+    windows-shell-lifecycle:
+      title: Windows 原生主窗口外壳、状态记忆与单实例
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-shell-lifecycle.yaml
+    windows-side-chat:
+      title: Windows 原生 Side chat 旁路提问与 btw 卡管理
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-side-chat.yaml
+    windows-system-about:
+      title: Windows 原生关于 DS Bot：版本、更新与诊断日志
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-system-about.yaml
+    windows-team-sidebar:
+      title: Windows 原生团队侧栏、未读、搜索与提醒横幅
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-team-sidebar.yaml

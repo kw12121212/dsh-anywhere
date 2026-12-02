@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-system-about
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地「关于 DS Bot」系统页：Dsh.Core 实现 DsbotSystemPage.cs（update-check/update-install/dsh-update-install/repo-stars/diagnostics/diagnostics-log/diagnostics-clear 视图解码与请求体、更新按钮状态机、基准比对 Facts、星数紧凑显示与日志条目解码，覆盖 update-check.json/update-check-043.json 共享夹具）及 Dsh.Core.Tests/DsbotSystemPageTests.cs；windows/App 实现 SystemAboutDialog.cs 并在设置页接入入口（显示远端 DS-Bot 与 dsh 版本及基准、检查与安装 DS-Bot/dsh 更新（说明服务可能重启与会话失效并二次确认）、repo-stars 跳转、查看与复制诊断日志、二次确认清理），更新安装后重连刷新版本提示条；新增场景 windows/windows-system-about 与 windows-app 主规格需求。
+  why:
+    - 完成里程碑完成标准第 4 条后半，并补齐 windows-native-release 的前置依赖 windows-system-about。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：DsbotSystemPage.cs 与 Dsh.Core.Tests/DsbotSystemPageTests.cs（覆盖 update-check 与 update-check-043 共享夹具）
+    - windows/App/：SystemAboutDialog.cs 与 MainWindow 设置页「关于 DS Bot」入口
+    - 新增场景 windows/windows-system-about 与 specs/windows-app.yaml 需求
+  out:
+    - 本应用自身的关于、诊断上报与自更新（既有功能）与 Release 切换（windows-native-release）
+unchanged_behavior:
+  - 更新安装说明服务可能重启与会话失效；日志只读展示与复制不含凭据；既有功能与 8 段完整回归口径不变
+roadmap:
+  milestone: windows-native-manage
+  planned_change: windows-system-about

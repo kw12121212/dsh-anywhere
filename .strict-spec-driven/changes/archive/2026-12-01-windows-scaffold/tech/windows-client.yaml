@@ -1,0 +1,42 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: windows-client
+standard:
+  title: Windows 原生客户端工程约定
+  category: tooling
+operations:
+  ADDED:
+    windows-project-layout:
+      strength: MUST
+      statement: windows/ 采用纯 .NET 10 类库与 WinUI 3 非打包自包含应用双层工程：windows/Core/Dsh.Core.sln 聚合 windows/Core/Dsh.Core（net10.0，Nullable 启用，仅使用 BCL、零第三方及 WinRT/WinUI/Windows 专有 API 依赖，可在 Linux 直接运行 dotnet test windows/Core）与 windows/Core/Dsh.Core.Tests（xUnit）；windows/App 为 WinUI 3 桌面应用（net10.0-windows10.0.19041.0、TargetPlatformMinVersion 10.0.17763.0、WindowsPackageType=None、WindowsAppSDKSelfContained=true、x64、引用 Dsh.Core、复用 build/icon.ico）；windows/DshAnywhere.sln 聚合全部工程，windows/Directory.Build.props 在构建期从仓库根 package.json 读取并校验 version 注入程序集版本与文件版本。
+      rationale: 里程碑决定 Windows 原生端与 Electron、Android、macOS 并存且门禁分层：Core 保持纯 BCL 并拥有独立解决方案是「Linux/Windows 均可执行 dotnet test windows/Core 进入完整回归」的结构前提；非打包自包含部署无需 MSIX 与签名，Directory.Build.props 保证单一版本来源。
+      enforcement:
+        method: review
+        detail: 评审检查 windows/Core/Dsh.Core/Dsh.Core.csproj 仅目标 net10.0、开启 Nullable、无第三方与 Windows API 引用，windows/Core/Dsh.Core.sln 仅含 Core 与 Core.Tests，windows/App/Dsh.App.csproj 为 unpackaged 自包含 x64 WinUI 3 且引用 Dsh.Core，windows/Directory.Build.props 读取 package.json 且无硬编码版本号
+    pure-logic-in-windows-core:
+      strength: SHOULD
+      statement: Windows 原生功能中不依赖 WinUI/WinRT/Windows 专有 API 的协议、解析与状态机逻辑（URL 校验与 token 剥离、DS-Bot API、SSE 解析、feed 同步、版本比对、mux 帧编解码、卡片与聊天解码等）应下沉到 windows/Core（Dsh.Core）并以 xUnit 覆盖，windows/App 只保留界面与系统集成（HttpClient、DPAPI、文件对话框、窗口与单实例）；不下沉时 design.yaml 必须说明理由。
+      rationale: windows/Core 是唯一进本地完整回归的 .NET 测试面：纯逻辑留在 windows/App 会失去 Linux 门禁回归保护，也无法在无 Windows 环境复现协议行为。
+      enforcement:
+        method: review
+        detail: 评审检查 windows/App 新增逻辑是否可下沉到 windows/Core 并附 xUnit 测试用例
+      exceptions:
+        - 依赖 WinUI 3、Microsoft.UI.Xaml、WinRT、DPAPI、HttpClient、文件对话框或 AppInstance 单实例激活的装配与界面代码
+    windows-core-tests-in-regression:
+      strength: MUST
+      statement: windows/Core 的测试必须以 dotnet test windows/Core 接入 config.yaml review_evidence.project_regression.command 的完整回归命令（仅依赖 .NET 10 SDK，Linux 与 Windows 均可直接执行，不依赖 Windows App SDK 或 WinUI）；C# 代码不设覆盖率门槛（review_evidence.coverage.scope 维持 src/**/*.ts 与 scripts/**/*.mts）。
+      rationale: 纯 BCL Core 测试进本地回归能在跨平台开发机拦截协议与版本公式回退，同时维持 Node 覆盖率门禁口径不被非 Node 代码稀释或破坏。
+      enforcement:
+        method: test
+        detail: config.yaml 回归命令逐字包含 dotnet test windows/Core，由 scripts/workflows.test.mts 断言锁定；门禁实际执行作为归档证据
+    windows-app-build-and-ci:
+      strength: MUST
+      statement: 'windows/App 的 WinUI 3 编译发布与 Windows 桌面界面验收不得进入 config.yaml 本地完整回归命令；CI 仅在 .github/workflows/package.yml 通过独立 package-windows-native job 调用 node scripts/windows-package.mts 在 windows-latest 构建自包含 x64 产物并上传工作流 artifact（dsh-anywhere-windows-native），且在发布切换里程碑前必须以 if: github.ref_type != ''tag'' 在 Release 期间跳过，不得混入 Release 与 SHA256SUMS。'
+      rationale: Linux 开发机无法编译 WinUI 3，App 构建进本地门禁会导致非 Windows 开发机无法跑通回归；同时发布切换前 Electron NSIS 安装包仍是 Windows 正式发布包，必须防止原生产物在 release.yml 复用 package.yml 时污染 Release。
+      enforcement:
+        method: test
+        detail: 'scripts/workflows.test.mts 断言 package.yml 包含 package-windows-native、if: github.ref_type != ''tag''、node scripts/windows-package.mts 与 dsh-anywhere-windows-native，且 release.yml 不含原生产物；scripts/windows-package.test.mts 断言打包脚本组装逻辑'
+  MODIFIED: {}
+  REMOVED: {}

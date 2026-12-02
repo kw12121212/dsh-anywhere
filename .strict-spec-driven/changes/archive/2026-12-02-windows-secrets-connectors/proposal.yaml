@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-secrets-connectors
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地密钥设置与连接器/邮箱管理：Dsh.Core 实现 SecretsAndConnectors.cs（SecretsSettings：state.secrets/secretStore 解码、kind=external 1Password 条目标签与出错状态不提供替换值、名称规范化校验与 secret-add/update/remove 请求体，值与口令只进请求体不回显不写日志；Connectors：live connectors 视图解码、按鉴权类型与状态派生可用动作、添加校验、导入扫描结果与 connector-* 请求体；Mail：邮箱账号/发送规则/mailRequests 解码与 mail-* 请求体）及 Dsh.Core.Tests/SecretsConnectorsTests.cs；windows/App 实现 SecretsConnectorsDialogs.cs 并在设置页接入「密钥」与「连接器与邮箱」入口（PasswordBox、OAuth 经系统默认浏览器、设备码复制验证链接并之后清理剪贴板），聊天密钥卡与连接器请求卡按 0.4.3 delivery/external 呈现且点「连接」直达连接器页对应项；新增场景 windows/windows-secrets-connectors 与 windows-app 主规格需求。
+  why:
+    - 完成里程碑完成标准第 3 条第二项，使 Windows 原生客户端覆盖密钥、连接器与邮箱的完整管理并与 DS-Bot 0.4.3 对齐。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：SecretsAndConnectors.cs 与 Dsh.Core.Tests/SecretsConnectorsTests.cs
+    - windows/App/：SecretsConnectorsDialogs.cs、MainWindow 设置页入口与 PendingDock 密钥卡/连接器请求卡直达联动
+    - 新增场景 windows/windows-secrets-connectors 与 specs/windows-app.yaml 需求
+  out:
+    - 关于 DS Bot、更新与诊断日志（windows-system-about 承接）及自更新（windows-native-release）
+unchanged_behavior:
+  - 密钥值与口令只进请求体，绝不回显或写日志/诊断；既有功能与 8 段完整回归口径不变
+roadmap:
+  milestone: windows-native-manage
+  planned_change: windows-secrets-connectors

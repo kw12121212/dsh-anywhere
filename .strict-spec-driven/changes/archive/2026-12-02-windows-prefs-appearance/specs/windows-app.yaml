@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-prefs-sections-and-appearance:
+      strength: MUST
+      statement: 设置页支持团队偏好读写（set-prefs 仅发送改动键、无变化不发请求、未知主题回退默认、记忆上限 1000..200000 与命令转后台 0..600s 校验）、侧栏分组管理（新建、重命名、排序 section-order 与二次确认删除 section-delete）、以及本机外观（跟随系统/浅色/深色，即时应用 RequestedTheme）与本机语言（跟随系统/简体中文/English，即时生效并跨重启持久化于 prefs.json）。
+      scenarios:
+        prefs-diff-sections-and-local-theme-lang:
+          - GIVEN: 客户端已运行并打开设置页
+          - WHEN: 保存团队偏好、调整分组顺序或切换本机外观与语言并重启
+          - THEN: set-prefs 只发改动键、分组排序与服务端同步、本机外观与语言即时生效且跨重启保持
+  MODIFIED: {}
+  REMOVED: {}

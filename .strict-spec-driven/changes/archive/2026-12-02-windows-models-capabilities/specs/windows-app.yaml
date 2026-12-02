@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-models-providers-043:
+      strength: MUST
+      statement: 设置页提供模型与服务商管理：支持新增已知与自定义服务商（provider-add）、删除服务商（provider-remove，二次确认）、经 PasswordBox 填写与 value:null 移除 API key（绝不回显或写日志）、拉取远端模型（provider-models）；保存模型优先按 DS-Bot 0.4.3 读 provider-detail 取 revision 与已存条目整表经 provider-save 保存并重读 providers，仅在 provider-detail 回 Unknown endpoint 时回退 provider-models-save；本地路由判定识别 local-acp-*、local-<已知 CLI> 与 local-<已知 CLI>@<profileId>；聊天模型失败修复卡提供按钮直达本页。
+      scenarios:
+        save-models-043-and-legacy-fallback:
+          - GIVEN: 客户端连接 DS-Bot 0.4.3 或 0.3.10 宿主
+          - WHEN: 用户填写 key、选择模型并保存，或点击聊天模型失败修复卡入口
+          - THEN: 0.4.3 走 provider-detail + provider-save 保留已存条目，0.3.10 自动回退 provider-models-save，key 不回显不进日志
+    windows-capabilities-management:
+      strength: MUST
+      statement: 设置页提供能力库管理（MCP stdio/HTTP、技能、能力包）：按严重程度合成能力状态，支持多行编辑保存（capability-save）、批准 Bot 提议的本地命令 MCP（capability-approve）、删除（capability-delete，二次确认）与按 Bot 开关挂载（bot-capability）；密钥引用按原文提交不解析不写日志。
+      scenarios:
+        capability-save-approve-delete-and-bot-toggle:
+          - GIVEN: 团队能力库已加载
+          - WHEN: 用户保存能力、批准待审 MCP、删除能力或为 Bot 开关能力
+          - THEN: 请求发往对应能力端点并同步状态，删除须二次确认
+  MODIFIED: {}
+  REMOVED: {}

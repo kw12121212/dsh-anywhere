@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-group-chat
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地完整群聊与聊天条能力：Dsh.Core 实现 ChatBars.cs（后台任务条、电脑操作请求、模型失败修复卡、群目标与阶段进度派生，以及 bot-stop-task/computer-app-answer/computer-stop/room-progress 请求体构造和群 @ 成员补全匹配逻辑）；windows/App 扩展 BotChatView 在群聊态呈现群公告条、成员归属与色标、输入框上方 @ 成员补全弹出列表（支持键盘选择与多次 @）、引用其他聊天摘要、停止群或单个正在工作的成员、群目标/阶段进度条与群进度查看，并在私聊与群聊共用呈现后台任务条（逐个停止）、电脑操作请求（拒绝/本次/总是与停止）及模型失败修复卡；新增场景 windows/windows-group-chat 与 windows-app 主规格需求。
+  why:
+    - windows-bot-chat 与 windows-cards-dock 已落地私聊与停靠区，补齐群聊专属协作（@ 补全、成员归属、群公告、目标进度、停止群/成员）与 0.3.10+ 聊天状态条后，Windows 原生端达到完整的群协作与运行监控体验，同时满足 windows-bot-group-manage 依赖。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：ChatBars.cs（TasksOf/ComputerAsksOf/RepairOf/GoalOf、MentionCompletion、控制端点请求体）与 Dsh.Core.Tests/ChatBarsAndGroupTests.cs
+    - windows/App/：BotChatView.xaml/.cs 落地群公告条、@ 补全弹出列表、引用聊天按钮、停止群/单成员工作、群目标进度条与群进度对话框、后台任务条、电脑操作请求条与模型失败修复卡
+    - 新增场景 windows/windows-group-chat 与 specs/windows-app.yaml 需求
+  out:
+    - Side chat 与 btw 删除（windows-side-chat 承接）；群设置编辑与成员增删（windows-bot-group-manage 承接）
+unchanged_behavior:
+  - 既有私聊、附件、停靠区卡片、侧栏与连接行为保持不变；windows/Core 纯 BCL 与 8 段完整回归口径不变
+roadmap:
+  milestone: windows-native-chat
+  planned_change: windows-group-chat

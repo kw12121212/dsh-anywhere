@@ -1,0 +1,39 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-team-sidebar
+  title: Windows 原生团队侧栏、未读、搜索与提醒横幅
+area: windows
+status: draft
+actors:
+  - name: user
+    role: Windows 桌面客户端用户，在侧栏浏览搜索团队、处理未读与待办并响应提醒横幅
+preconditions:
+  - Windows 原生客户端已在线连接并同步到团队 state
+main_flow:
+  browse-and-unread:
+    action: 侧栏按分组与 Main Bot/置顶/最近活跃排序呈现 Bot 与群条目（含工作状态与预览优先级），点击打开后本机未读点消失并跨重启保持
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-team-sidebar-and-read-state
+  search-and-needs-you:
+    action: 用户按 Ctrl+K 聚焦搜索框按名称/摘要/角色筛选，或点击顶部「需要你」入口在内容区查看待处理分节汇总并一键跳转
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-sidebar-search-and-needs-you
+  notice-banner:
+    action: 非当前打开聊天收到白名单提醒时顶部弹出约 8 秒 InfoBar 横幅，点按切换到该聊天，设置页可关闭应用内提醒
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-in-app-notice-banner
+exception_flows:
+  notice-suppressed:
+    trigger: 应用内提醒在设置页已关闭，或提醒目标正是当前已打开的聊天
+    steps:
+      suppress-banner:
+        action: 抑制顶部 InfoBar 提醒横幅不弹出，避免打扰当前聊天或违背用户设置
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-in-app-notice-banner

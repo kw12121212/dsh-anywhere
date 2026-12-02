@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Dsh.App.SideChatPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
+            <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Side chat 旁路提问" VerticalAlignment="Center" />
+            <Button x:Name="NewSideButton" Grid.Column="1" Content="新建" FontSize="12" Padding="8,2,8,2" Click="OnNewSideClick" />
+        </Grid>
+
+        <TextBlock
+            Grid.Row="1"
+            FontSize="11"
+            Opacity="0.72"
+            Text="不运行任何工具、不打断主聊天工作、不接受附件。"
+            TextWrapping="Wrap" />
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="SessionsStack" Spacing="8" />
+        </ScrollViewer>
+
+        <Grid Grid.Row="3" ColumnDefinitions="*,Auto" ColumnSpacing="6">
+            <TextBox
+                x:Name="SideInputBox"
+                PlaceholderText="向当前 Bot 旁路提问..."
+                TextWrapping="Wrap"
+                MaxHeight="90" />
+            <Button
+                x:Name="SideAskButton"
+                Grid.Column="1"
+                Content="提问"
+                Style="{StaticResource AccentButtonStyle}"
+                VerticalAlignment="Bottom"
+                Click="OnAskClick" />
+        </Grid>
+    </Grid>
+</UserControl>

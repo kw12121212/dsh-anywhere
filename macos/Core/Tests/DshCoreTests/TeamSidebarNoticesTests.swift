@@ -172,7 +172,8 @@ final class TeamSidebarNoticesTests: XCTestCase {
 
     func testNoticesDecodesRealFeedNoticeEvent() throws {
         let lines = try TestFixtures.dsbotText("feed-stream-0310.sse")
-            .components(separatedBy: .newlines)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: "\n")
         let i = try XCTUnwrap(lines.firstIndex(of: "event: notice"))
         let data = try XCTUnwrap(lines[i + 1].hasPrefix("data: ") ? String(lines[i + 1].dropFirst(6)) : nil)
         let notice = try XCTUnwrap(Notices.decode(Json.parse(data)))

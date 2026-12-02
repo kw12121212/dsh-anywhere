@@ -1,0 +1,32 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-side-chat
+scene:
+  title: Windows 原生 Side chat 旁路提问与 btw 卡管理
+  area: windows
+  actors:
+    - name: user
+      role: Windows 桌面客户端用户，在 Bot 工作时经右侧详情面板发起旁路提问并清理 btw 卡
+  preconditions:
+    - 客户端在线连接并打开某个 Bot 私聊
+operations:
+  ADDED:
+    exception_flows:
+      cancel-or-delete-btw:
+        trigger: 用户取消进行中的旁路回答，或删除聊天流中的 btw 卡
+        steps:
+          cancel-and-delete:
+            action: 调用 side-cancel 停止旁路回答、side-close 移除旁路会话、或 btw-delete 删除 btw 卡并与服务端同步
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: windows-side-chat-and-btw
+    main_flow:
+      ask-in-side-chat:
+        action: 用户点击「旁路 /side」或输入 /side 在右侧详情面板新建并提交附最近消息快照的旁路问题（不运行工具、不打断主聊天、不接受附件），切换聊天后状态保留并可取消或关闭会话
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-side-chat-and-btw
+  MODIFIED: {}
+  REMOVED: {}

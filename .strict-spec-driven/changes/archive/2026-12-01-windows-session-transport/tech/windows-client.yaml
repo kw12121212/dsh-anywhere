@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: windows-client
+operations:
+  ADDED:
+    windows-app-network-and-storage-boundary:
+      strength: SHOULD
+      statement: windows/App 私有配置与会话数据必须存放在 %LOCALAPPDATA%\DSH Anywhere Native\（与 Electron 的 %APPDATA%\DSH Anywhere\ 目录隔离），dsh-auth-* 会话 cookie 必须经 Windows DPAPI（DataProtectionScope.CurrentUser）加密后原子落盘；全部原生网络请求必须使用禁用 CookieContainer 与自动重定向的 SocketsHttpHandler（UseCookies=false、AllowAutoRedirect=false）并经 Dsh.Core 的 OriginScopedHttpTransport/OriginHeaderPolicy 发出，SSE 长连接须以 HttpCompletionOption.ResponseHeadersRead 按原始字节流读取并保留空行喂入 SseParser。
+      rationale: windows-session-transport 确立了后续全部 windows-native-* 变更共用的数据目录隔离、DPAPI 加密 cookie、无系统 cookie/重定向干扰与原始字节 SSE 分帧边界，防止与 Electron 配置冲突并满足 auth-cookie-and-host 安全要求。
+      enforcement:
+        method: review
+        detail: 评审检查 windows/App 数据目录为 %LOCALAPPDATA%\DSH Anywhere Native\、DpapiCookieProtector 使用 CurrentUser 作用域、SocketsHttpHandler 设置 UseCookies=false 与 AllowAutoRedirect=false、SSE 使用 ResponseHeadersRead 保留空行且所有请求经源隔离策略发出
+  MODIFIED: {}
+  REMOVED: {}

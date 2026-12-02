@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-core-protocol
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图 planned change 说明当前缺口。
+    answer: windows/Core 目前仅有 AppIdentity 与 VersionSpec 骨架，缺少 URL 校验、DS-Bot API/SSE/feed/版本握手、mux 帧、团队与聊天/卡片解码协议层，导致 windows-session-transport 及后续所有 Windows 界面变更无法开展。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 路线图验收标准。
+    answer: dotnet test windows/Core 在跨平台环境通过并完整覆盖共享 testdata/harness-url-vectors.json 与 testdata/dsbot/*（含 *-043 夹具），断言语义与 Kotlin 0.4.3 / Swift 一致，且完整回归命令全绿。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 依赖关系驱动。
+    answer: windows-scaffold 已归档，windows-core-protocol 是 roadmap-recommend 推荐的下一变更且阻塞全部后续 Windows 变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 不实现 windows/App 的 HttpClient/DPAPI/UI；不内置 Tailscale；不改动 Electron、Android、macOS 与 CI 发布行为；不破坏共享 testdata 夹具。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 协议版本基线确认。
+    answer: 按 planned change windows-core-protocol 与用户要求采用 DS-Bot 0.4.3 最新协议（以 android/core 0.4.3 与 tech/dsbot-api 为准），全部在纯 BCL Dsh.Core 实现并由共享夹具锁定。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

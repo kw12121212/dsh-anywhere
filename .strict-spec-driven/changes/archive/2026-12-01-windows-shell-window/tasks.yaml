@@ -1,0 +1,41 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-shell-window
+sections:
+  Implementation:
+    core-window-state-store:
+      text: 在 Dsh.Core 实现 WindowStateStore.cs（ScreenRect、WindowsWindowState 含位置/尺寸/最大化/侧栏与详情开合/侧栏宽度、DshJson 编解码、数值校验、多屏相交判定 IntersectsAnyScreen、主屏工作区居中计算 ResolveStartupPlacement 与独立 window-state.json 原子读写）并编写 Dsh.Core.Tests/WindowStateTests.cs 覆盖全部场景
+      status: complete
+    app-single-instance-program:
+      text: 在 windows/App/Dsh.App.csproj 增加 DISABLE_XAML_GENERATED_MAIN 并编写 Program.cs：通过 AppInstance.FindOrRegisterForKey("work.keepwriting.dsh-anywhere.main") 实现单实例检测与 RedirectActivationToAsync 重定向；App.xaml.cs 订阅 Activated 事件，通过 MainWindow.BringToFront() 取消最小化并置前主窗口
+      status: complete
+    app-three-column-shell-ui:
+      text: 更新 MainWindow.xaml 与 MainWindow.xaml.cs：启用 MicaBackdrop（MicaController.IsSupported()）；在线态落地三栏外壳（NavigationView 含底部设置项与窄窗折叠 + 中间聊天区占位 + 右侧可开合详情列占位）；绑定 F5/Ctrl+R、Ctrl+,、Esc 快捷键与关于 DSH Anywhere ContentDialog；接入 DisplayArea 多屏采集与 WindowStateStore 启动恢复与关闭原子保存
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core 验证 WindowStateTests 与全部 Core 测试通过
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64 确认 WinUI 3 与单实例入口零警告编通
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-single-instance-smoke:
+      text: 构建并双开 DshAnywhere.exe 验证单实例（第二进程重定向后以 exit 0 退出且不产生第二个窗口），随后关闭主窗口确认生成 window-state.json 且进程干净退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 在本地逐字运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-shell-window && strict-spec-cli verify windows-shell-window
+      status: complete
+      command: strict-spec-cli ready windows-shell-window && strict-spec-cli verify windows-shell-window
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

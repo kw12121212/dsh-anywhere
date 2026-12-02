@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Dsh.App.BotChatView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid
+        RowDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto"
+        AllowDrop="True"
+        DragOver="OnChatDragOver"
+        Drop="OnChatDrop">
+        <!-- 聊天顶部命令栏 -->
+        <Grid
+            Grid.Row="0"
+            Padding="16,10"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,0,0,1"
+            ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="2" VerticalAlignment="Center">
+                <TextBlock x:Name="ChatHeaderTitle" Style="{StaticResource SubtitleTextBlockStyle}" TextTrimming="CharacterEllipsis" />
+                <TextBlock x:Name="ChatHeaderSubtitle" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                <ComboBox x:Name="PartSelector" Width="130" PlaceholderText="分段" SelectionChanged="OnPartSelectionChanged" Visibility="Collapsed" />
+                <Button x:Name="RoomProgressButton" Content="群进度" Visibility="Collapsed" Click="OnRoomProgressClick" />
+                <Button x:Name="StopMemberButton" Content="停止成员" Visibility="Collapsed" Click="OnStopMemberClick" />
+                <Button x:Name="QuoteChatButton" Content="引用聊天" Click="OnQuoteChatClick" />
+                <Button x:Name="QuickModelButton" Content="模型" Click="OnQuickModelClick" />
+                <Button x:Name="SideChatButton" Content="旁路 /side" Click="OnOpenSideChatClick" />
+                <Button x:Name="NewPartButton" Content="新分段" Click="OnNewPartClick" />
+                <Button x:Name="StopButton" Content="停止" Click="OnStopClick" />
+                <Button x:Name="ResumeButton" Content="恢复" Click="OnResumeClick" />
+                <Button x:Name="StatsButton" Content="统计" Click="OnRunStatsClick" />
+                <Button x:Name="ExchangeButton" Content="Bot 间" Click="OnExchangeClick" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 群公告、群目标、后台任务、电脑操作请求与模型失败修复条 -->
+        <StackPanel x:Name="StatusBarsStack" Grid.Row="1" Spacing="4" Padding="16,4,16,0" Visibility="Collapsed" />
+
+        <!-- 消息区（支持向上分页、流式不跳滚与浮动「回到最新」） -->
+        <Grid Grid.Row="2">
+            <ScrollViewer
+                x:Name="MessageScroller"
+                Padding="20,14"
+                VerticalScrollBarVisibility="Auto"
+                ViewChanged="OnMessageScrollChanged">
+                <StackPanel Spacing="10">
+                    <Button
+                        x:Name="LoadEarlierButton"
+                        Content="加载更早记录"
+                        HorizontalAlignment="Center"
+                        Visibility="Collapsed"
+                        Click="OnLoadEarlierClick" />
+                    <TextBlock
+                        x:Name="ChatStatusNotice"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        HorizontalAlignment="Center"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                    <StackPanel x:Name="MessagesStack" Spacing="10" />
+                    <Border
+                        x:Name="StreamingBubble"
+                        Visibility="Collapsed"
+                        Padding="12"
+                        CornerRadius="8"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"
+                        BorderThickness="1">
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="正在回复..." FontSize="11" Opacity="0.7" />
+                            <ContentPresenter x:Name="StreamingMarkdownHost" />
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="OutboxStack" Spacing="8" />
+                </StackPanel>
+            </ScrollViewer>
+
+            <Button
+                x:Name="JumpToLatestButton"
+                Content="回到最新"
+                Style="{StaticResource AccentButtonStyle}"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Margin="0,0,0,12"
+                Visibility="Collapsed"
+                Click="OnJumpToLatestClick" />
+        </Grid>
+
+        <!-- 停靠区插槽 -->
+        <ContentPresenter x:Name="DockSlot" Grid.Row="3" />
+
+        <!-- 群聊 @ 成员补全弹出列表 -->
+        <Border
+            x:Name="MentionPopupBorder"
+            Grid.Row="4"
+            Visibility="Collapsed"
+            Margin="16,2"
+            Padding="8"
+            CornerRadius="6"
+            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1">
+            <StackPanel x:Name="MentionListStack" Orientation="Horizontal" Spacing="6" />
+        </Border>
+
+        <!-- 待发附件栏（上传状态、失败单件重试与移除） -->
+        <StackPanel
+            x:Name="PendingAttachmentsBar"
+            Grid.Row="5"
+            Orientation="Horizontal"
+            Spacing="8"
+            Padding="16,6"
+            Visibility="Collapsed" />
+
+        <!-- 输入区（支持文件选择、拖放、Ctrl+V 粘贴图片、@ 补全与团队偏好 enterToSend） -->
+        <Grid
+            Grid.Row="6"
+            Padding="16,10"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,1,0,0"
+            ColumnDefinitions="Auto,*,Auto"
+            ColumnSpacing="10">
+            <Button
+                x:Name="AttachButton"
+                Content="附件"
+                ToolTipService.ToolTip="选择图片或文件（也支持直接拖入或 Ctrl+V 粘贴图片）"
+                VerticalAlignment="Bottom"
+                Click="OnPickAttachmentClick" />
+            <TextBox
+                x:Name="ComposerBox"
+                Grid.Column="1"
+                AcceptsReturn="True"
+                TextWrapping="Wrap"
+                MaxHeight="140"
+                PlaceholderText="输入消息（Enter 发送，Shift+Enter 换行）"
+                TextChanged="OnComposerTextChanged"
+                PreviewKeyDown="OnComposerPreviewKeyDown" />
+            <Button
+                x:Name="SendButton"
+                Grid.Column="2"
+                Content="发送"
+                Style="{StaticResource AccentButtonStyle}"
+                VerticalAlignment="Bottom"
+                Click="OnSendClick" />
+        </Grid>
+    </Grid>
+</UserControl>

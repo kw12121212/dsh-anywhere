@@ -1,0 +1,13 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-bot-browser
+approach:
+  - 1. Dsh.Core/BotBrowser.cs 移植 Android/macOS 同名纯逻辑模块，包含 PollController（单飞、代际过期丢弃、host-off 自动停轮询）与 Web 宿主接管/交还双守卫降级。2. windows/App/BotBrowserDialog.cs 以约 2 秒 DispatcherQueueTimer 在对话框打开期间轮询 browser-frame，响应字节在内存流直接解码为 BitmapImage 放入可缩放 ScrollViewer，关闭即停轮询并释放，绝不落盘。
+decisions:
+  memory-only-browser-snapshots:
+    decision: Bot 浏览器画面快照仅驻留内存并在关闭弹窗时释放，绝不写入磁盘、日志或诊断报告
+    rationale: 遵循 planned change windows-bot-browser 与隐私安全约束。
+alternatives: []
+risks: []

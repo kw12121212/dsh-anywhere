@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-team-sidebar
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端落地完整团队侧栏：Dsh.Core 补齐 ReadState/ReadStateStore（按 harness 主机隔离的本机已读未读与首次打底）、NativePrefs/NativePrefsStore（prefs.json 保存应用内提醒开关与上次聊天 id）、NoticeCursor（boot/seq 游标、断线 notices 补齐与实时去重）与 NeedsYou 汇总派生，并在 WindowsSessionController 接入 feed notice 事件、notices 补齐与当前聊天抑制；windows/App 在 NavigationView 侧栏渲染真实分组与 Bot/群条目（颜色圈头像、Main Bot 与置顶标记、工作状态、预览优先级、未读点）、顶部搜索框（Ctrl+K 聚焦）、顶部「需要你」入口（带计数、内容区分节汇总并可点击跳转）、非当前聊天 8 秒自动收起的可点击 InfoBar 提醒横幅以及设置页「应用内提醒」开关；新增场景 windows/windows-team-sidebar 与 windows-app 主规格需求。
+  why:
+    - windows-shell-window 提供了三栏占位外壳，落地团队侧栏后用户即可浏览与搜索完整团队、区分未读与等待项、接收非当前聊天提醒并选中目标聊天，直接支撑下一变更 windows-bot-chat 私聊渲染。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：ReadState.cs（ReadState + ReadStateStore）、NativePrefs.cs（NativePrefs + NativePrefsStore）、Notices.cs 扩展 NoticeCursor 与 NeedsYouSummary、WindowsSessionController.cs 接入 notice 事件与补齐及 NoticeBanner/EnterToSend 快照字段、Dsh.Core.Tests/TeamSidebarNoticesTests.cs
+    - windows/App/：MainWindow.xaml/.cs 落地 NavigationView 真实分组与条目列表、Ctrl+K 搜索框、「需要你」汇总视图与跳转、可点按 8 秒自动收起的 InfoBar 提醒横幅及设置页提醒开关
+    - 新增场景 windows/windows-team-sidebar 与 specs/windows-app.yaml 需求
+  out:
+    - 私聊与群聊消息渲染、流式与发送箱（windows-bot-chat / windows-group-chat 承接）
+    - 侧栏分组新建/重命名/拖动排序/删除（windows-prefs-appearance 承接）
+    - Windows 系统 Toast 通知、任务栏角标与托盘常驻（里程碑明确不做）
+unchanged_behavior:
+  - 既有连接、会话、0.4.3 轮换续传、设置、迁移、诊断、窗口状态记忆与单实例行为保持不变
+  - read-state.json 与 prefs.json 独立于 config.json/window-state.json，不含任何聊天正文或凭据
+  - windows/Core 纯 BCL 零外部依赖与完整 8 段回归口径不变
+roadmap:
+  milestone: windows-native-chat
+  planned_change: windows-team-sidebar

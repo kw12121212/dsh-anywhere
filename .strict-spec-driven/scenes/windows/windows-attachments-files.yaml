@@ -1,0 +1,36 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-attachments-files
+  title: Windows 原生附件上传、查看、分块下载与长消息阅读
+area: windows
+status: draft
+actors:
+  - name: user
+    role: Windows 桌面客户端用户，在聊天中发送、查看、保存附件与阅读长消息
+preconditions:
+  - 客户端在线连接并打开聊天页面
+main_flow:
+  attach-and-send:
+    action: 用户经文件对话框、资源管理器拖放或 Ctrl+V 粘贴添加图片/文件，上传完成后随消息一并提交
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-attachments-upload-and-send
+  view-download-and-read:
+    action: 用户点击聊天图片在应用内左右切换查看、点击文件分块下载并用默认应用打开或另存为、点击长消息「阅读全文」查看完整文本
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-files-download-and-reader
+exception_flows:
+  upload-or-version-error:
+    trigger: 单件附件上传失败，或分块下载中途服务器文件版本变化
+    steps:
+      retry-or-abort:
+        action: 上传失败项保留在待发栏提供单件重试与移除；分块下载版本变化立即中止并提示可读原因，不输出损坏文件
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-attachments-upload-and-send
+          - spec_id: windows-app
+            requirement_id: windows-files-download-and-reader

@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-setup-settings
+  status: proposed
+summary:
+  what:
+    - 在 Windows 原生客户端补齐首次启动设置页（实时校验与原子保存）、应用内设置页（查看与修改 harness 地址、展示当前连接状态与关于 DSH Anywhere 信息，保存后无需重启生效，在线未改无 token 不中断连接）以及首次启动从原版 Electron（%APPDATA%\DSH Anywhere\ 与 dsh-anywhere\）只读迁移已保存 harness URL 与合法 https 诊断端点（不改写 Electron 目录、不迁移 cookie，自动进入带迁移提示的本地重新认证页）；纯校验、存储与迁移逻辑全部下沉 Dsh.Core 并以 xUnit 覆盖，新增场景 windows-setup-and-settings 与 windows-app 主规格三条需求。
+  why:
+    - windows-session-transport 已打通传输与会话，但缺少正式的应用内设置页、在线未改地址不重连语义以及从 Electron 版自动带入配置的平滑迁移路径；完成后用户可在全新 Windows 与已装 Electron 版的 Windows 上无痛完成初始化与设置修改，并为 windows-shell-window 与 windows-diagnostics 奠基。
+scope:
+  in:
+    - windows/Core/Dsh.Core/：DiagnosticsEndpointConfig.cs（https 诊断端点校验、DshJson 解析与原子落盘）、ElectronConfigMigrator.cs（仅原生 config.json 缺失时只读迁移 Electron 目录的 harnessURL 与 diagnosticsEndpoint，绝不改写源目录、不迁移 cookie）；扩展 WindowsSessionController（启动迁移编排、MigratedFromElectron/MigratedDiagnosticsEndpoint 快照字段、SettingsSaveOutcome 与 SaveSettingsUrlAsync 语义）及完整 xUnit 测试
+    - windows/App/：WindowsPaths.DefaultElectronDataDirectories()（%APPDATA%\DSH Anywhere 与 dsh-anywhere）、MainWindow 完善首次设置引导页与迁移重认证提示、新增应用内设置页（harness 地址实时校验保存/取消、连接状态概要、关于 DSH Anywhere 版本与版权信息）
+    - 新增场景 windows/windows-setup-and-settings 与 specs/windows-app.yaml 三条 MUST 需求
+  out:
+    - 设置页中的诊断上报端点编辑 UI 与崩溃/错误上报逻辑（windows-diagnostics 承接，本变更仅迁移 Electron 合法诊断端点落盘）
+    - NavigationView 三栏主窗口外壳、快捷键、窗口状态记忆与单实例（windows-shell-window 承接）
+    - 自更新源设置项与 Release 切换（windows-native-release 承接）、Electron/Android/macOS 行为改动
+unchanged_behavior:
+  - 原版 Electron 配置目录（%APPDATA%\DSH Anywhere\ 与 dsh-anywhere\）及其全部文件与 cookie 数据库绝对只读，不被原生端修改、覆盖或删除
+  - windows-session-transport 已建立的会话建立、DPAPI cookie 加密存储、同源隔离、0.4.3 轮换续传、401/403/错误页与版本提示条行为保持不变
+  - windows/Core 保持纯 BCL 零第三方与 Windows API 依赖，dotnet test windows/Core 跨平台直接通过
+  - config.yaml 完整回归命令、80% Node 覆盖率门槛与 CI 工作流隔离规则不变
+roadmap:
+  milestone: windows-native-foundation
+  planned_change: windows-setup-settings

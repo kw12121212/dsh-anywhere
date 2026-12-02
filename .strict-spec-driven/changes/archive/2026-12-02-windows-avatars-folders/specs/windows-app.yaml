@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-avatars-and-folders:
+      strength: MUST
+      statement: Windows 原生客户端提供头像库（浏览、文件对话框或资源管理器拖入方形裁剪 256x256 压缩导入、二次确认删除、设给 Bot，魔数与 160000 字符上限校验，图片不进日志）与服务器工作文件夹选择（基于 folders 与 folder-list 面包屑逐级浏览、隐藏项过滤、最近与手输路径、代际防过期、群支持各 Bot 用自己的文件夹及团队工作区设置，不用本机文件夹对话框，被拒路径显示服务端原因）。
+      scenarios:
+        avatar-import-and-folder-browse:
+          - GIVEN: 客户端在线连接并打开 Bot/群详情或设置
+          - WHEN: 导入图片设给 Bot，或浏览并保存服务器工作文件夹
+          - THEN: 图片裁剪压缩为合法 data URL 并生效；工作文件夹仅用服务端浏览/手输并按响应落定或显示拒绝原因
+  MODIFIED: {}
+  REMOVED: {}

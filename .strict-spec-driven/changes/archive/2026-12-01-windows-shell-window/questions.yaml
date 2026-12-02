@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-shell-window
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 路线图 planned change 描述当前缺口。
+    answer: Windows 原生端在线态目前只是居中文字占位，没有三栏 NavigationView 布局、快捷命令、窗口位置尺寸记忆与单实例保护，无法承接下一里程碑的团队侧栏与对话界面。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 路线图验收标准。
+    answer: 在线态呈现带 Mica 背景的三栏外壳（左 NavigationView 可窄窗折叠、中内容区、右可开合详情面板），支持 F5/Ctrl+R 重新加载、Ctrl+, 设置与关于对话框；退出重开恢复窗口位置尺寸最大化与面板状态且离屏自动回主屏居中；重复启动激活已有窗口（含取消最小化）且新进程以 0 退出。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: foundation 里程碑最后一项。
+    answer: windows-diagnostics 已归档，windows-shell-window 是 windows-native-foundation 的最后一个变更且是整个 windows-native-chat 里程碑的前置依赖。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 范围边界。
+    answer: 不填充团队列表/聊天/详情真实业务（windows-native-chat 承接）；不改动既有连接/会话/设置/诊断/迁移行为；window-state.json 不影响其他配置且不含凭据。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 按 planned change windows-shell-window 界定。
+    answer: 落地 Mica 三栏 NavigationView 外壳、快捷键命令、关于对话框、Dsh.Core 窗口状态记忆与 AppInstance 单实例激活，关闭主窗口即退出。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

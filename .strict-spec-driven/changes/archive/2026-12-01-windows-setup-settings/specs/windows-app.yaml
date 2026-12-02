@@ -1,0 +1,45 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    first-run-setup-and-live-validation:
+      strength: MUST
+      statement: 首次启动且原生 config.json 缺失（且未命中可迁移的 Electron 配置）时，主窗口显示首次设置页（含欢迎说明、粘贴提示、地址输入框与提交按钮，不显示配置无效提示）；若原生 config.json 损坏或地址无效，则显示首次设置页并提示已有配置无效（不得触发迁移）。用户输入时实时校验：空值禁用提交且不显示错误，非法地址禁用提交并展示不含输入原文或 token 的固定原因；提交合法地址后先探测可达，带 token 时按原始输入建立一次会话，再剥离 token 原子保存干净地址进入主界面；任一步失败均停留在首次设置页并显示不含 token 的错误。
+      scenarios:
+        fresh-setup-live-validation-and-save:
+          - GIVEN: 原生数据目录与 Electron 目录均无配置，远端 dsh 服务可达
+          - WHEN: 启动应用，先后输入空值、非法地址 ftp://bad/?token=sec123 与合法地址 http://127.0.0.1:13080/?token=abc123 并提交
+          - THEN: 首次无配置无效提示；非法输入禁用提交且错误不含 sec123；合法提交后 config.json 原子保存干净地址（不含 abc123）并进入在线
+        corrupt-native-shows-invalid-notice:
+          - GIVEN: 原生 config.json 损坏，且 Electron 目录存在有效配置
+          - WHEN: 启动 Windows 原生应用
+          - THEN: 显示带已有配置无效提示的首次设置页，不触发 Electron 迁移覆盖
+    in-app-settings-page:
+      strength: MUST
+      statement: 应用提供应用内设置页，展示当前已保存的 harness 地址（可编辑并实时校验）、当前连接状态概要以及「关于 DSH Anywhere」信息（显示名称 DSH Anywhere 与取自 package.json 的当前版本号）。保存时：若当前在线、规范化后的地址与已保存地址一致且不含 token，直接返回未变化且不中断或重连当前会话；若地址变化、非在线或粘贴了带新 token 地址，则先验证（带 token 时建立一次会话）再原子保存干净地址并无需重启即生效；任一步失败时保留原配置与主窗口状态并显示不含 token 的错误；取消修改不改变配置与主窗口连接。
+      scenarios:
+        unchanged-online-save-keeps-connection:
+          - GIVEN: 应用已在线连接，用户在应用内设置页未修改地址且未粘贴 token 点击保存
+          - WHEN: 执行保存
+          - THEN: 返回未变化，当前在线连接与 feed 不中断不重建，关于区显示 DSH Anywhere 与 package.json 版本号
+        changed-or-token-save-applies-without-restart:
+          - GIVEN: 用户在应用内设置页输入新地址或带新 token 的同一地址并保存
+          - WHEN: 远端可达并验证通过
+          - THEN: 原子保存干净地址并无需重启即切换连接；验证失败时保留原配置并展示不含 token 的错误
+    electron-config-readonly-migration:
+      strength: MUST
+      statement: 首次启动且原生 %LOCALAPPDATA%\DSH Anywhere Native\config.json 缺失时，应用只读扫描原版 Electron 配置目录（优先 %APPDATA%\DSH Anywhere\，兼容 %APPDATA%\dsh-anywhere\）：存在有效 harnessURL 时将其去 token 后写入原生 config.json，同时若存在合法 https diagnosticsEndpoint 且原生尚无诊断配置则一并写入原生 diagnostics.json；Electron 源目录与其中任何文件绝对只读不被改动，不迁移 Electron cookie；因原生无会话 cookie，迁移后自动进入本地重新认证页并展示已从 Electron 迁移配置的说明提示。
+      scenarios:
+        electron-readonly-migrate-and-reauth-notice:
+          - GIVEN: 原生 config.json 缺失，%APPDATA%\DSH Anywhere\ 下存在合法 config.json 与合法 https diagnostics.json
+          - WHEN: 启动 Windows 原生应用
+          - THEN: 原生目录写入干净 harnessURL 与合法 diagnosticsEndpoint，Electron 目录文件零修改、不迁移 cookie，界面进入带迁移提示的本地重新认证页
+        invalid-electron-diagnostics-ignored:
+          - GIVEN: 原生 config.json 缺失，Electron 目录含合法 harnessURL 但 diagnostics.json 为非 https 地址
+          - WHEN: 启动 Windows 原生应用
+          - THEN: 仅迁移合法 harnessURL，忽略非法诊断端点且不报错，Electron 目录保持只读不变
+  MODIFIED: {}
+  REMOVED: {}

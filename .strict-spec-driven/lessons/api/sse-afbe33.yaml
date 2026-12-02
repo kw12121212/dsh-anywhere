@@ -8,7 +8,7 @@ lesson:
 category: api
 status: active
 created_at: '2026-12-01T10:30:56.314Z'
-updated_at: '2026-12-01T10:30:56.314Z'
+updated_at: '2026-12-01T15:19:08.117Z'
 context: dsbot-compat-043 为 DS-Bot 0.4.3 的 feed 轮换实现 Last-Event-ID 续传，续传成功（resumed=true）后不再整页重拉聊天页
 observation: '初版 SseParser 读到 id: 行就更新 lastEventId，并在连接结束时一次性记录游标；独立评审指出：id 行后、帧尾前断线会让游标超前一帧，续传从下一帧开始，该帧永久丢失；被取代的旧连接仍投递帧而游标落后，新连接续传会把流式增量重复拼进气泡。以前每次重连整页重拉掩盖了这两类问题'
 takeaway: 按 SSE 规范在帧派发时才更新最近事件 id；App 在该帧事件处理完后逐帧推进游标，帧投递与游标推进都只认当前连接代际；任何绕过退避的立即重连都要有存活下限
@@ -17,3 +17,6 @@ occurrences:
   - origin: dsbot-compat-043 评审 M1/S1/S2
     date: '2026-12-01'
     evidence: android/core SseParser.kt 收帧处更新 lastEventId；DsbotClientTest「id 行后帧未收完不推进游标」；NativeShell connectFeed 代际守卫与 onFrameId
+  - origin: windows-session-transport 独立评审 M3/M1
+    date: '2026-12-01'
+    evidence: WindowsSessionController 初版在 SSE 流 EOF 调用 parser.Finish() 派发了无空行半帧并推进 _resumeId，且缺少旧代际迟到帧丢弃单测；修复为 EOF 不调用 Finish() 并补充半帧与旧代际丢帧测试

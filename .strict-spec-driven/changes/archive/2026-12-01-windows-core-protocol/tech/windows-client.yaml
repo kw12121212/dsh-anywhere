@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: windows-client
+operations:
+  ADDED:
+    windows-core-xunit-and-newline-hygiene:
+      strength: SHOULD
+      statement: windows/Core 的 xUnit 测试类默认并行执行：测试中临时切换语言必须使用 I18n.WithLang(Lang)（AsyncLocal 作用域隔离），不得直接修改全局 I18n.Current；跨平台文本与 SSE 夹具测试不得在喂入解析器前用 Replace("\r\n", "\n") 抹平换行，必须同时覆盖原始 LF 与 CRLF（含跨块拆分 \r 与 \n）双路径。
+      rationale: windows-core-protocol 独立评审指出：全局静态 I18n.Current 在 xUnit 并行测试下会产生竞态，而预处理统一换行会导致 Windows CRLF 路径零覆盖。
+      enforcement:
+        method: review
+        detail: 评审检查 Dsh.Core.Tests 中切语言均使用 using (I18n.WithLang(...))，且 SSE/文本解析测试同时验证 LF 与 CRLF 原始输入
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,44 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-setup-settings
+sections:
+  Implementation:
+    core-diag-config-and-migrator:
+      text: 在 Dsh.Core 实现 DiagnosticsEndpointConfig.cs（严格 https 诊断端点校验、DshJson 解析与 DiagnosticsEndpointStore 原子落盘/清理）与 ElectronConfigMigrator.cs（仅原生 config.json 缺失时只读扫描候选 Electron 目录迁移干净 harnessURL 与合法 https diagnosticsEndpoint，绝不改写源目录与不迁移 cookie）
+      status: complete
+    core-controller-migration-and-settings:
+      text: 扩展 WindowsSessionController.cs 与 WindowsSessionSnapshot：支持注入 electronConfigDirectories 并在 Start() 自动执行只读迁移、暴露 MigratedFromElectron/MigratedDiagnosticsEndpoint 标记、实现 SettingsSaveOutcome 与 SaveSettingsUrlAsync（在线未改无 token 返回 Unchanged 不中断连接；否则验证/按需建会话/原子保存/无需重启切换；失败保旧配置）
+      status: complete
+    core-setup-settings-tests:
+      text: 编写 Dsh.Core.Tests/SetupSettingsMigrationTests.cs：覆盖 DiagnosticsEndpointConfig（合法 https、拒绝 http/query/userInfo/控制字符、原子读写与清理）、ElectronConfigMigrator（正常双迁、优先 DSH Anywhere 兜底 dsh-anywhere、损坏原生不覆盖、非法诊断端点忽略、源目录零改动校验）、WindowsSessionController 迁移后进 AuthExpired 且带迁移标记以及 SaveSettingsUrlAsync（在线未改不重连、带新 token 重连、改地址生效、失败保留原配置）
+      status: complete
+    app-setup-settings-ui:
+      text: 更新 windows/App：WindowsPaths.cs 增补 DefaultElectronDataDirectories()（%APPDATA%\DSH Anywhere 与 dsh-anywhere）；MainWindow.xaml/.cs 接入迁移候选目录、完善首次设置页、在 ReauthPanel 显示从 Electron 迁移配置的 InfoBar 提示，并实现应用内设置页（SettingsPanel：harness 地址编辑与实时校验、SaveSettingsUrlAsync 保存/取消、连接状态概要、关于 DSH Anywhere 名称/版本号/版权信息）
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 运行 dotnet test windows/Core 验证全部 Core 与迁移/设置单测通过
+      status: complete
+      command: dotnet test windows/Core
+    app-build-check:
+      text: 运行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64 确认 WinUI 3 编译零警告通过
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    app-smoke-launch:
+      text: 构建并启动 DshAnywhere.exe 验证首次设置/应用内设置界面正常渲染与干净退出
+      status: complete
+      command: node scripts/windows-package.mts
+    full-regression:
+      text: 在本地逐字运行完整 8 段回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    ready-verify:
+      text: 运行 strict-spec-cli ready windows-setup-settings && strict-spec-cli verify windows-setup-settings
+      status: complete
+      command: strict-spec-cli ready windows-setup-settings && strict-spec-cli verify windows-setup-settings
+testing_gates:
+  validation_task: app-build-check
+  unit_test_task: core-unit-tests

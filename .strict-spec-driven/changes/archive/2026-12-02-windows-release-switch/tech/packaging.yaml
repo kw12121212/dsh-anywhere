@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: packaging
+operations:
+  ADDED:
+    windows-native-installer:
+      strength: MUST
+      statement: Windows 正式发布产物为 Inno Setup 打包的原生安装程序 dsh-anywhere_<版本>_windows_amd64_installer.exe（PrivilegesRequired=lowest 按用户安装到 %LOCALAPPDATA%\Programs\DSH Anywhere，含开始菜单快捷方式、独立命名的卸载项与 /VERYSILENT /NORESTART 静默参数，安装时检测 Electron 版卸载注册表项并提示卸载）并附 .sha256；electron-builder 只保留 Linux；安装器由 scripts/windows-installer.mts 在构建期读取 package.json 版本生成 .iss 并编译，CI 安装 Inno Setup 的方式由该脚本与工作流断言锁定。
+      rationale: 原生客户端功能追平后继续发布 Electron Windows 包造成双版本混淆；按用户安装免管理员且静默参数供 windows-self-update 复用。
+      enforcement:
+        method: test
+        detail: scripts/windows-installer.test.mts 断言 .iss 生成（版本注入、按用户安装、卸载检测与静默参数）与产物命名；scripts/workflows.test.mts 断言 package.yml/release.yml 的 Windows 安装器产物与 Electron 仅 Linux
+  MODIFIED: {}
+  REMOVED: {}
