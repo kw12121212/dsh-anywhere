@@ -139,6 +139,8 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
         data class MemoryHistory(val owner: work.keepwriting.core.MemoryPanel.Owner) : ShellPage
         /** 团队偏好（dsbot-prefs-theme）。 */
         data object TeamPrefs : ShellPage
+        /** 代审批记录（dsbot043-approval-review）：全队、单 Bot 或单群的审计列表。 */
+        data class ApprovalReviews(val filter: work.keepwriting.core.ApprovalReview.Filter) : ShellPage
         /** 分组管理（dsbot-sidebar-sections）。 */
         data object SectionsManage : ShellPage
         /** 保留关闭的已删除私有 Bot（dsbot-bot-manage）。 */
@@ -393,6 +395,9 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                                 val name = work.keepwriting.core.WorkFolders.roomName(snapshot, current.targetId) ?: ""
                                 connection.openMemory(work.keepwriting.core.MemoryPanel.Owner.Room(current.targetId), tr("群记忆：", "Group memory: ") + name)
                             },
+                            onOpenApprovalReviews = {
+                                connection.openApprovalReviews(work.keepwriting.core.ApprovalReview.Filter.Room(current.targetId))
+                            },
                         )
                     } else {
                         BotDetailsPage(
@@ -417,6 +422,9 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                             showUsage = connection.capabilities.has(work.keepwriting.core.Usage.SUMMARY_CAPABILITY),
                             onOpenUsage = { connection.openUsage("owner:" + current.targetId) },
                             onOpenComputer = { connection.openComputerSettings() },
+                            onOpenApprovalReviews = {
+                                connection.openApprovalReviews(work.keepwriting.core.ApprovalReview.Filter.Bot(current.targetId))
+                            },
                         )
                     }
                 }
@@ -427,7 +435,18 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                     onOpenHistory = { connection.openMemoryHistory(current.owner) },
                 )
                 current is ShellPage.MemoryHistory -> MemoryHistoryPage(current.owner, connection.manageApi)
-                current is ShellPage.TeamPrefs -> TeamPrefsPage(connection.stateSnapshot?.raw, connection.manageApi)
+                current is ShellPage.TeamPrefs -> TeamPrefsPage(
+                    state = connection.stateSnapshot?.raw,
+                    api = connection.manageApi,
+                    onOpenApprovalReviews = {
+                        connection.openApprovalReviews(work.keepwriting.core.ApprovalReview.Filter.All)
+                    },
+                )
+                current is ShellPage.ApprovalReviews -> ApprovalReviewsPage(
+                    state = connection.stateSnapshot?.raw,
+                    filter = current.filter,
+                    onBack = { connection.goBack() },
+                )
                 current is ShellPage.SectionsManage -> SectionsManagePage(
                     team = connection.team,
                     sections = work.keepwriting.core.TeamSections.decode(connection.stateSnapshot?.raw),
@@ -1417,6 +1436,9 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     fun openNewRoom() = push(ShellPage.NewRoom)
 
     fun openTeamPrefs() = push(ShellPage.TeamPrefs)
+
+    fun openApprovalReviews(filter: work.keepwriting.core.ApprovalReview.Filter) =
+        push(ShellPage.ApprovalReviews(filter))
 
     fun openSectionsManage() = push(ShellPage.SectionsManage)
 

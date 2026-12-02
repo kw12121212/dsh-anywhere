@@ -228,4 +228,15 @@ class TeamPrefsTest {
             I18n.lang = before
         }
     }
+
+    @Test
+    fun approvalModelDecodeAndRequestBody() {
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"theme":"paper"}}"""))!!.approvalModel)
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"approvalModel":"  "}}"""))!!.approvalModel)
+        assertEquals("deepseek/v4", TeamPrefs.decode(obj("""{"prefs":{"approvalModel":"deepseek/v4"}}"""))!!.approvalModel)
+        assertEquals("""{"approvalModel":"deepseek/v4"}""", TeamPrefs.Requests.approvalModel("deepseek/v4"))
+        assertEquals("""{"approvalModel":null}""", TeamPrefs.Requests.approvalModel(null))
+        // resetAdvanced 不触碰 approvalModel
+        assertFalse(TeamPrefs.Requests.resetAdvanced().contains("approvalModel"))
+    }
 }

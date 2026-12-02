@@ -190,11 +190,15 @@ object TeamHome {
         val approvals = work?.members?.get("approvals") as? Json.Value.Array
         approvals?.items?.forEach { a ->
             val obj = a as? Json.Value.Object ?: return@forEach
+            // 排除不可作答或模型正在自动复核中（review.status=reviewing）的审批（对齐 0.4.3 inbox.js:76）
+            if ((obj.members["answerable"] as? Json.Value.BoolValue)?.value == false) return@forEach
+            if (ApprovalReview.isReviewing(obj)) return@forEach
+            val roomId = str(obj, "roomId")
             out.add(
                 PendingItem(
                     kind = PendingItem.Kind.APPROVAL,
-                    sessionId = str(obj, "sessionId"),
-                    botId = str(obj, "botId"),
+                    sessionId = roomId ?: str(obj, "sessionId"),
+                    botId = if (roomId != null) null else str(obj, "botId"),
                     summary = str(obj, "title") ?: str(obj, "text") ?: I18n.tr("待审批", "Awaiting approval"),
                 ),
             )

@@ -129,7 +129,7 @@ object TeamPreview {
     private fun approvals(raw: Json.Value.Object): List<Json.Value.Object> =
         (obj(raw, "work")?.members?.get("approvals") as? Json.Value.Array)?.items.orEmpty()
             .mapNotNull { it as? Json.Value.Object }
-            .filter { (it.members["answerable"] as? Json.Value.BoolValue)?.value != false }
+            .filter { (it.members["answerable"] as? Json.Value.BoolValue)?.value != false && !ApprovalReview.isReviewing(it) }
 
     private fun pendingRequest(raw: Json.Value.Object, key: String, botId: String): Boolean =
         (obj(raw, key)?.members?.get(botId) as? Json.Value.Array)?.items.orEmpty()

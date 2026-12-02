@@ -273,6 +273,9 @@ fun main() {
     // ---- 5t. DS-Bot 0.4.3 兼容（dsbot-compat-043）：feed 轮换与 Last-Event-ID 续传、provider-detail 只读形态与写入前被拒的 provider-save ----
     Probes043("$apiBase/api/bot/feed", cookieHeader, http, dial) { endpoint, payload -> post(endpoint, payload) }.run()
 
+    // ---- 5u. 模型代审批状态（dsbot043-approval-review）：state.approvalReviews/permissions/prefs 只读形态与 set-prefs approvalModel 写入前被拒 ----
+    ProbesApprovalReview { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
     // ---- 6. send（可选）+ feed SSE 订阅 ----
     // feed 先在后台线程订阅，再 send——流式回复的 stream start/chunk/end 紧跟 send
     // 触发，订阅晚了就会错过；证据收齐（hello + stream + message/live）即提前收窗。

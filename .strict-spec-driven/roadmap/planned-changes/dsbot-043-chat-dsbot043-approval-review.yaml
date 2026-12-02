@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: dsbot043-approval-review
   milestone: dsbot-043-chat
-status: planned
+status: complete
 summary: 模型代审批状态：复核中的审批不出现作答按钮并显示「正在复核」，被退回时显示原因，可查看代审批记录与设置审核模型
 details: 数据：权限选项新增 review（permissions.js:23-24，宿主有 approval+sandbox 服务时出现）；审批项 review.status=reviewing（不计入收件箱）或 manual（退回用户，带 reason）（approvals.js:379,432）；state.approvalReviews[] 最多 100 条 {id, botId, roomId?, tool, at, outcome, reason, reasonCode?, riskLevel?, authorization?, model?}（channel.js:388，approvals.js:329-339）；set-prefs {approvalModel}，本地 Agent 模型被拒（channel.js:494-499）。core：review 状态判定、审计解码与文案；App：停靠区与团队页审批角标排除 reviewing，卡片显示复核状态与退回原因（同网页端 ApprovalCard）；Bot 详情权限可选 review；团队偏好页「审核模型」选择与代审批记录页。验收：mock 构造三种状态；与网页端一致。
 depends_on: []

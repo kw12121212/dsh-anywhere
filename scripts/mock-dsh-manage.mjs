@@ -54,6 +54,19 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     agentRunning: {},
     // 团队偏好（dsbot-prefs-theme）：初始主题 Paper、网页端设过消息宽度 90%（手机改其他项时必须保留）
     prefs: { theme: 'paper', width: 90 },
+    // 0.4.3 模型代审批（dsbot043-approval-review）：三种审批状态（普通/reviewing/manual）与审计记录
+    approvals: v043 ? [
+      { id: 'ap-reviewing', sessionId: 's-bot-2', botId: 'bot-2', tool: 'bash', reason: 'npm run build', at: Date.now() - 15_000, answerable: true, review: { status: 'reviewing', model: 'deepseek/v4' } },
+      { id: 'ap-manual', sessionId: 's-bot-1', botId: 'bot-1', tool: 'bash', reason: 'rm -rf dist/', at: Date.now() - 45_000, answerable: true, review: { status: 'manual', reason: 'This is a high-risk action without enough trusted user authorization.', reasonCode: 'authorization-insufficient', model: 'deepseek/v4' } },
+      { id: 'ap-plain', sessionId: 's-bot-3', botId: 'bot-3', tool: 'write', reason: 'Update README.md', at: Date.now() - 30_000, answerable: true },
+    ] : [],
+    approvalReviews: v043 ? [
+      { id: 'rev-1', botId: 'bot-1', tool: 'bash', at: Date.now() - 3_600_000, outcome: 'allow', reason: 'The risk review approved this action once.', reasonCode: 'policy-allowed', riskLevel: 'low', authorization: 'medium', model: 'deepseek/v4' },
+      { id: 'rev-2', botId: 'bot-2', tool: 'bash', at: Date.now() - 2_400_000, outcome: 'reject', reason: 'A hard safety rule denied this action.', reasonCode: 'hard-denied', riskLevel: 'critical', authorization: 'unknown', model: 'deepseek/v4' },
+      { id: 'rev-3', botId: 'bot-1', roomId: 'room-1', tool: 'write', at: Date.now() - 1_200_000, outcome: 'manual', reason: 'This is a high-risk action without enough trusted user authorization.', reasonCode: 'authorization-insufficient', riskLevel: 'high', authorization: 'low', model: 'deepseek/v4-flash' },
+      { id: 'rev-4', botId: 'bot-2', tool: 'edit', at: Date.now() - 600_000, outcome: 'cancelled', reason: 'The approval was cancelled.', reasonCode: 'cancelled' },
+      { id: 'rev-5', botId: 'bot-1', tool: 'bash', at: Date.now() - 120_000, outcome: 'superseded', reason: 'The automatic review was withdrawn.', reasonCode: 'superseded', model: 'deepseek/v4' },
+    ] : null,
   }
   const library = []
   // 能力库（dsbot-capabilities，ds-bot 0.3.10 capabilities.js 形态）：web-pack 含 search 与 notes；local-fs 为运维值班提议、未批准的 stdio MCP；
@@ -115,8 +128,8 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     const raw = Buffer.concat(Array.from({ length: h }, () => row))
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
   }
-  // live 键随 Agent 工作状态与浏览器持有状态变化（上游 liveAnswer 按 live 内容生成键）
-  const liveKey = () => 'manage-' + team.revision + '-' + Object.keys(team.agentRunning).sort().join(',') + '-' + JSON.stringify(browser.holds) + '-' + JSON.stringify(caps.enabled ? capabilityStatuses() : {}) + '-' + conn.liveKey() + '-' + im.liveKey() + '-' + secrets.liveKey() + '-' + mcp.liveKey()
+  // live 键随 Agent 工作状态、浏览器持有状态与待审批列表变化（上游 liveAnswer 按 live 内容生成键）
+  const liveKey = () => 'manage-' + team.revision + '-' + Object.keys(team.agentRunning).sort().join(',') + '-' + JSON.stringify(team.approvals) + '-' + JSON.stringify(browser.holds) + '-' + JSON.stringify(caps.enabled ? capabilityStatuses() : {}) + '-' + conn.liveKey() + '-' + im.liveKey() + '-' + secrets.liveKey() + '-' + mcp.liveKey()
   // 工作文件夹（dsbot-folders，ds-bot 0.3.10 folders.js 形态）：内存目录树；/home/user/.dsh 是数据目录（guarded）
   const DIRS = new Set(['/', '/home', '/home/user', '/home/user/projects', '/home/user/projects/alpha', '/home/user/projects/beta',
     '/home/user/notes', '/home/user/.config', '/home/user/.dsh', '/home/user/.dsh/ds-bot', '/home/user/.dsh/ds-bot/workspace',
@@ -139,7 +152,7 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     return path === teamDir ? undefined : path
   }
   const ROOM_MODES = ['everyone', 'admin']
-  const PRESETS = ['read-only', 'workspace-write', 'danger-full-access']
+  const PRESETS = v043 ? ['read-only', 'workspace-write', 'danger-full-access', 'review'] : ['read-only', 'workspace-write', 'danger-full-access']
   function checkMembers(members) {
     if (members.length < 2) throw new Error('A group chat needs at least two Bots')
     if (members.length > 12) throw new Error('A group chat holds at most 12 Bots')
@@ -213,14 +226,23 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
       models: providers.catalog(),
       modelsKey: providers.modelsKey(),
       defaultModel: 'deepseek/v4',
-      permissions: { options: [{ value: 'read-only', name: '只读' }, { value: 'workspace-write', name: '工作区可写' }, { value: 'danger-full-access', name: '完全访问' }], defaultPreset: 'danger-full-access' },
+      permissions: {
+        options: [
+          { value: 'read-only', name: '只读' },
+          { value: 'workspace-write', name: '工作区可写' },
+          { value: 'danger-full-access', name: '完全访问' },
+          ...(v043 ? [{ value: 'review', name: 'Review for me', description: 'Workspace sandbox with model review; uncertain decisions come back to you.' }] : []),
+        ],
+        defaultPreset: 'danger-full-access',
+      },
       colors: ['deepseek', 'blue', 'violet', 'orange', 'green', 'magenta', 'cyan', 'red', 'yellow', 'brown', 'gray', 'black', 'aurora'],
       prefs: { ...team.prefs },
+      ...(v043 ? { approvalReviews: [...team.approvalReviews] } : {}),
       browser: browser.mode === 'desktop',
       browserHolds: { ...browser.holds },
       ...memory.stateFields(),
       agents: Object.values(team.agents),
-      work: { bots: {}, rooms: {}, approvals: [], agents: Object.fromEntries(Object.keys(team.agentRunning).map((id) => [id, { since: team.agentRunning[id] }])) },
+      work: { bots: {}, rooms: {}, approvals: [...team.approvals], agents: Object.fromEntries(Object.keys(team.agentRunning).map((id) => [id, { since: team.agentRunning[id] }])) },
       ...(caps.enabled ? { capabilities: capLibraryView(), capabilityStatuses: capabilityStatuses() } : {}),
       ...conn.view(),
       ...im.view(),
@@ -311,7 +333,14 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
           return ok(view())
         // DSH Agent（dsbot-member-agents，ds-bot 0.3.10 agents.js / parts.js agentPage / turns.js stopAgent 形态）
         case 'hello':
-          return ok({ api: 1, apiMin: 1, apiMax: 1, plugin: { name: 'ds-bot', version: '0.3.10' }, capabilities: ['state', 'chat', 'room-chat', 'agents', 'send', 'feed', 'stop-agent', 'stop-chat', ...(usage.summaryOn() ? ['usage-summary'] : [])], boot: 'manage', seq: 0, revision: team.revision })
+          return ok({ api: 1, apiMin: 1, apiMax: 1, plugin: { name: 'ds-bot', version: v043 ? '0.4.3' : '0.3.10' }, capabilities: ['state', 'chat', 'room-chat', 'agents', 'send', 'feed', 'stop-agent', 'stop-chat', ...(usage.summaryOn() ? ['usage-summary'] : [])], boot: 'manage', seq: 0, revision: team.revision })
+        case 'approval-answer': {
+          const idx = team.approvals.findIndex((a) => a.id === p.id)
+          if (idx < 0) return ok(false)
+          team.approvals.splice(idx, 1)
+          pushLive()
+          return ok(true)
+        }
         case 'add-agent': {
           if (Object.keys(team.agents).length > 0) throw new Error('The team already has a DSH Agent')
           const id = 'agent-' + ++team.seq
@@ -400,6 +429,13 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
             else if (engine(p.defaultBotModel) !== 'model') return invalid('A local agent cannot be the default model: a new Bot chooses to run on one when it is created')
             else if (!providers.catalog().some((m) => m.ref === p.defaultBotModel)) return invalid('Unknown model')
             else pr.defaultBotModel = p.defaultBotModel
+          }
+          if (p.approvalModel !== undefined) {
+            if (p.approvalModel === null || p.approvalModel === '') delete pr.approvalModel
+            else if (typeof p.approvalModel !== 'string') return invalid('Choose an approval model')
+            else if (engine(p.approvalModel) !== 'model') return invalid('Choose a model API for approval review')
+            else if (!providers.catalog().some((m) => m.ref === p.approvalModel)) return invalid('Unknown model')
+            else pr.approvalModel = p.approvalModel
           }
           if (p.enterToSend !== undefined) { if (p.enterToSend === false) pr.enterToSend = false; else if (p.enterToSend === true || p.enterToSend === null) delete pr.enterToSend }
           if (p.backgroundAfterSec !== undefined) {
@@ -833,7 +869,36 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     }
   }
 
-  return { handle, team, browser, setBrowser, setCapabilities, setConnectors: (params) => conn.set(params), setIm: (params) => im.set(params), setLocalAgents: (params) => localAgents.set(params), setDeepSeekServices: (params) => deepseekServices.set(params), setSchedules: (params) => schedules.set(params), setSecrets: (params) => secrets.set(params), setSystem: (params) => system.set(params), setUsage: (params) => usage.set(params), setBotTasks: (params) => botTasks.set(params), setComputer: (params) => computer.set(params), setMcp: (params) => mcp.set(params), setMemory: (params) => memory.set(params), setProviders: (params) => {
+  function setApprovals(params) {
+    const promote = params.get('promote')
+    if (promote) {
+      const target = team.approvals.find((a) => a.id === promote)
+      if (target) {
+        target.review = {
+          status: 'manual',
+          reason: params.get('reason') ?? 'The action or its context is not completely known, so it needs your review.',
+          reasonCode: params.get('reasonCode') ?? 'evidence-incomplete',
+          model: target.review?.model ?? 'deepseek/v4',
+        }
+        pushLive()
+      }
+    }
+    const mode = params.get('mode')
+    if (mode === 'clear') {
+      team.approvals = []
+      pushLive()
+    } else if (mode === 'reset' && v043) {
+      team.approvals = [
+        { id: 'ap-reviewing', sessionId: 's-bot-2', botId: 'bot-2', tool: 'bash', reason: 'npm run build', at: Date.now() - 15_000, answerable: true, review: { status: 'reviewing', model: 'deepseek/v4' } },
+        { id: 'ap-manual', sessionId: 's-bot-1', botId: 'bot-1', tool: 'bash', reason: 'rm -rf dist/', at: Date.now() - 45_000, answerable: true, review: { status: 'manual', reason: 'This is a high-risk action without enough trusted user authorization.', reasonCode: 'authorization-insufficient', model: 'deepseek/v4' } },
+        { id: 'ap-plain', sessionId: 's-bot-3', botId: 'bot-3', tool: 'write', reason: 'Update README.md', at: Date.now() - 30_000, answerable: true },
+      ]
+      pushLive()
+    }
+    return { approvals: team.approvals, approvalReviews: team.approvalReviews, approvalModel: team.prefs.approvalModel ?? null }
+  }
+
+  return { handle, team, browser, setBrowser, setApprovals, setCapabilities, setConnectors: (params) => conn.set(params), setIm: (params) => im.set(params), setLocalAgents: (params) => localAgents.set(params), setDeepSeekServices: (params) => deepseekServices.set(params), setSchedules: (params) => schedules.set(params), setSecrets: (params) => secrets.set(params), setSystem: (params) => system.set(params), setUsage: (params) => usage.set(params), setBotTasks: (params) => botTasks.set(params), setComputer: (params) => computer.set(params), setMcp: (params) => mcp.set(params), setMemory: (params) => memory.set(params), setProviders: (params) => {
       const out = providers.set(params)
       // ?block=<botId>&code=<失败代码>&provider=<id>：让该 Bot 处于模型失败阻塞（修复卡验收）；?unblock=<botId> 清除
       const block = params.get('block')

@@ -4,6 +4,10 @@ artifact_type: scenes_index
 schema_file: templates/strict-spec-driven/schemas/scenes-index.yaml
 areas:
   android:
+    android-approval-review:
+      title: 在 DS-Bot 0.4.3 远端处理模型代审批状态、设置审核模型与查看代审批记录
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-approval-review.yaml
     android-bot-task-detail:
       title: 在私聊后台任务条查看后台任务详情、步骤与输出并向运行中任务追加消息
       status: draft

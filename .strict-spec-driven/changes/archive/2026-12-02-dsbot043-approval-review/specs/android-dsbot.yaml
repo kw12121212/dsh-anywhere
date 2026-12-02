@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    approval-review:
+      strength: MUST
+      statement: 连接 DS-Bot 0.4.3 远端时，Android 客户端支持模型代审批状态与设置：(1) 权限预设：远端 state.permissions.options 含 review 时，Bot 详情页与群详情页的权限预设可选「替我审批」（Review for me）并显示其说明，保存后与网页端一致；(2) 复核中与退回状态：工具审批带 review.status=reviewing 时，团队页审批待办标签与「等你审批」预览及聊天停靠区的待处理计数均排除该项，停靠区卡片显示「正在复核」且不出现允许/拒绝作答按钮；当审批转为 review.status=manual（被模型退回用户）时，团队页与停靠区计入待处理，卡片原位显示宿主提供的退回原因（缺省时按 reasonCode 显示本地化说明）并出现允许/拒绝作答按钮，作答后消隐并与网页端同步；无 review 字段的普通审批保持原样；(3) 审核模型设置：远端 state 含 approvalReviews 字段时，团队偏好页显示「审批」分节并提供「审核模型」选择（可选「跟随团队默认」或非本地 Agent 的模型 API，列表排除本地 Agent 路由），经 set-prefs 仅发送 approvalModel 键，单次发出不自动重试，服务端拒绝（如只读宿主或非法模型）时显示服务端原因且当前显示不变，不影响已存的消息宽度与其他偏好；(4) 代审批记录：团队偏好页「审批」分节提供「代审批记录」入口进入全屏列表页，按新到旧展示 state.approvalReviews 中最多 100 条记录（显示按团队名册优先归属的 Bot 或群名称、工具、结果标签——已允许一次/已拒绝/人工审批/已取消/已撤回、原因、时间与审核模型；无记录时显示空状态）；Bot 详情页与群详情页在该 Bot 或群存在代审批记录时亦提供对应筛选记录入口；审批原因与代审批记录不写入 App 日志、诊断上报与本地持久存储；(5) 旧版降级：远端为 DS-Bot 0.3.10（state 不含 approvalReviews、permissions.options 不含 review）时，团队偏好页隐藏「审批」分节，Bot/群详情无 review 选项与代审批记录入口，既有审批与偏好功能不变；文案随 App 语言切换中英文。
+      scenarios:
+        reviewing-hides-buttons-and-badge:
+          - GIVEN: 团队已连接 DS-Bot 0.4.3，某 Bot 开启了「替我审批」并有一条 review.status=reviewing 的工具审批
+          - WHEN: 查看团队页该 Bot 条目并进入其私聊页查看停靠区
+          - THEN: 团队页该 Bot 不显示审批待办标签与「等你审批」预览；私聊停靠区不把该项计入待处理数量，卡片显示「正在复核」且不出现允许/拒绝按钮
+        manual-shows-reason-and-buttons:
+          - GIVEN: 上述工具审批被模型退回用户（review.status=manual 且携带退回原因）
+          - WHEN: 状态推送更新后在团队页与私聊停靠区查看并点按「允许」
+          - THEN: 团队页显示审批待办标签与「等你审批」预览；私聊停靠区待处理计数包含该项，卡片显示退回原因与允许/拒绝按钮；点按允许后卡片移出并与网页端同步
+        permission-review-and-approval-model:
+          - GIVEN: 团队已连接 DS-Bot 0.4.3，state.permissions.options 含 review，模型目录含模型 API 与本地 Agent
+          - WHEN: 在 Bot 详情页选择「替我审批」保存，并在团队偏好页打开「审核模型」选择列表、选中一个模型 API 后再改回「跟随团队默认」
+          - THEN: Bot 详情权限显示「替我审批」；审核模型列表不出现本地 Agent 路由，两次修改均仅提交 approvalModel 键且保存后与网页端一致，服务端已存消息宽度不变
+        browse-approval-reviews-team-and-bot:
+          - GIVEN: state.approvalReviews 中包含多个 Bot 与群的代审批记录（含 allow/reject/manual/cancelled/superseded 结果）
+          - WHEN: 从团队偏好页进入「代审批记录」页查看，再从其中一个 Bot 详情页进入该 Bot 的代审批记录
+          - THEN: 全队记录页按新到旧显示所有记录及名册优先的 Bot/群名称、工具、结果标签、原因、时间与模型；Bot 详情进入的记录页仅显示该 Bot 的私聊记录；相关记录文本不写入 App 日志与诊断上报
+        legacy-0310-degrades:
+          - GIVEN: 远端为 DS-Bot 0.3.10（state 不含 approvalReviews 且 permissions.options 不含 review）
+          - WHEN: 打开团队偏好页、Bot 详情页与含普通工具审批的私聊页
+          - THEN: 团队偏好页不显示「审批」分节，Bot 详情权限无 review 选项与代审批记录入口，普通工具审批卡片、团队页角标与既有偏好设置照常工作
+  MODIFIED: {}
+  REMOVED: {}

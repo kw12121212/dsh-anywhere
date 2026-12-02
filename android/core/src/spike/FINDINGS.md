@@ -735,3 +735,22 @@ defaultBotModel 经 resolveModel 解析、本地 Agent 拒绝「A local agent ca
 - **provider-models-save** → `bot/not-found` `Unknown endpoint provider-models-save`（夹具 `provider-models-save-removed-043.json`）；`mcp-*` 四个端点同样 Unknown endpoint，state 不再下发 `mcp`（MCP 访问入口按既有字段门控自动隐藏）。
 
 **源码核对（未在本机产生样本）**：密钥请求 `delivery: vault|ref|file`（`secrets.js` `secret-set`：ref 发一次性引用、file 经 `cleanFileValue` 原样写 0600 临时文件，保留首尾空白与结尾换行）；`state.secrets` 条目 `kind:'external'` 带 `reference`、`externalStatus`、`externalError`（1Password 引用，网页端不提供替换值）；本地 Agent 配置档路由 `local-<cli>@<profileId>`（`engines.js` `splitProfileRoute`，`PROFILE_ID_RE=/^[a-z0-9][a-z0-9_-]{0,31}$/`）。
+
+## 47. 模型代审批状态与设置（2026-12-02，dsbot043-approval-review）
+
+**实测（只读及写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesApprovalReview` 探针组，`FAIL=0`，遵守 `spike-write-probes-non-mutating`，未改动用户真实偏好、权限与审批）：**
+
+- **`state.approvalReviews`**：0.4.3 顶层始终下发 `approvalReviews` 字段（本机当前 `count=0` 为空数组 `[]`，0.3.10 `state-full.json` 无此键），客户端据此作为团队偏好页「审批」分节（审核模型与代审批记录入口）的字段存在门控。
+- **`state.permissions.options`**：实测 `options=[read-only, workspace-write, danger-full-access, review]`，`review` 项存在且键集为 `[description, name, value]`（`permissions.js:24` 在宿主具备 `approval.setPolicy` 与 `sandboxPolicy` 时追加 `{value:'review', name:'Review for me', description:'Workspace sandbox with model review; uncertain decisions come back to you.'}`）。
+- **`state.prefs.approvalModel`**：本机未配置时缺键（`hasApprovalModel=false`），表示跟随团队默认模型。
+- **`set-prefs` 写入前被拒**：
+  - `set-prefs {"approvalModel":"local-claude-code/default"}` → HTTP 200、`ok:false`、`error.code="bot/invalid"`、`message="Choose a model API for approval review"`（`channel.js:500` 早于 `applyPrefs` 与 `rt.save()` 拒绝；夹具 `testdata/dsbot/set-prefs-approval-model-local-043.json`）。
+  - `set-prefs {"approvalModel":123}` → HTTP 200、`ok:false`、`error.code="bot/invalid"`、`message="Choose an approval model"`（`channel.js:499` 早于 `applyPrefs` 与 `rt.save()` 拒绝；夹具 `testdata/dsbot/set-prefs-approval-model-invalid-043.json`）。
+
+**源码核对（未在本机真实团队触发写操作或真实工具审批，按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **`live.work.approvals[].review`**（`src/host/approvals.js:379,432,521`、`approval-review.js:29-49`）：进入自动复核时 `review:{status:'reviewing', model?}`；退回人工时 `review:{status:'manual', reason, reasonCode?, model?}`，其中 `reason` 为宿主 `REASON_COPY` 受控文案、绝不含模型内部 rationale 或载荷。`inbox.js:76` 排除 `answerable===false || approval.review?.status==='reviewing'`。
+- **`state.approvalReviews[]`**（`src/host/approvals.js:328-339,601`、`channel.js:388`）：最多保留最近 100 条 `{id, botId, roomId?, tool, at, outcome:'allow'|'reject'|'manual'|'cancelled'|'superseded', reason, reasonCode?, riskLevel?, authorization?, model?}`，服务端按追加顺序存储、网页端 `client.js` `approval-settings.js`（48135–48158 行）倒序展示（最新在前）。
+- **`set-prefs {approvalModel}`**（`src/host/channel.js:496-502,641-645`、`client.js` 72121–72139 行）：传模型 API ref 写入 `state.prefs.approvalModel`，传 `null`/空串清除；本地 Agent 路由（含 `local-<cli>@<profileId>`）在写入前被拒；`client.js` 下拉框以 `!isLocalRoute` 过滤掉本地路由。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下提供 `review` 权限、`ap-reviewing`/`ap-manual`/`ap-plain` 三种审批、`approvalReviews` 5 种结果样本、`set-prefs {approvalModel}` 与 `/mock/approvals?promote=ap-reviewing|mode=clear|reset` 实时状态切换；非 `--v043` 模式不输出 `approvalReviews` 与 `review` 选项以验证 0.3.10 降级。
+

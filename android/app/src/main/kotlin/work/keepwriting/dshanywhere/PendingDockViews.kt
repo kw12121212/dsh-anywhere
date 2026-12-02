@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import work.keepwriting.core.ApprovalReview
 import work.keepwriting.core.LineDiff
 import work.keepwriting.core.MailSettings
 import work.keepwriting.core.PendingDock
@@ -100,8 +101,14 @@ fun DockArea(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
     ) {
         Column(modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
+            val actionable = PendingDock.actionableCount(items)
+            val headerText = if (actionable > 0) {
+                tr("待处理 $actionable 项", "$actionable pending")
+            } else {
+                ApprovalReview.dockReviewingHeader(items.size)
+            }
             Text(
-                tr("待处理 ${items.size} 项", "${items.size} pending"),
+                headerText,
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 12.dp, top = 6.dp),
@@ -123,9 +130,9 @@ fun DockArea(
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                     ) {
                         Text(
-                            item.kind.label,
+                            if (item.isReviewing) tr("正在复核", "Reviewing") else item.kind.label,
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (item.isReviewing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(end = 8.dp),
                         )
                         Text(item.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -156,9 +163,19 @@ private fun DockBody(
             is PendingDock.Payload.Approval -> {
                 Text(tr("${p.taskTitle?.let { "$it · " } ?: ""}请求使用工具「${p.tool.ifEmpty { "?" }}」", "${p.taskTitle?.let { "$it · " } ?: ""}Wants to use the tool “${p.tool.ifEmpty { "?" }}”"), style = MaterialTheme.typography.titleSmall)
                 p.reason?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { answer("approval-answer", R.approval(p.id, true)) }) { Text(tr("允许", "Allow")) }
-                    TextButton(onClick = { answer("approval-answer", R.approval(p.id, false)) }) { Text(tr("拒绝", "Deny")) }
+                p.review?.let { review ->
+                    Text(
+                        review.displayText(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (review.isReviewing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(top = 4.dp, bottom = if (review.isReviewing) 6.dp else 2.dp),
+                    )
+                }
+                if (!p.isReviewing) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(enabled = !busy, onClick = { answer("approval-answer", R.approval(p.id, true)) }) { Text(tr("允许", "Allow")) }
+                        TextButton(enabled = !busy, onClick = { answer("approval-answer", R.approval(p.id, false)) }) { Text(tr("拒绝", "Deny")) }
+                    }
                 }
             }
             is PendingDock.Payload.Question -> QuestionBody(p, answer)

@@ -213,4 +213,79 @@ class PendingDockTest {
         val legacy = PendingDock.collect(state, setOf("s-bot-1"), "bot-1", null, emptySet()).first { it.id == "sr-1" }
         assertEquals("vault", assertIs<PendingDock.Payload.Secret>(legacy.payload).delivery)
     }
+
+    @Test
+    fun approvalReviewStatesAndActionableCount() {
+        val st = obj(
+            """{"work":{"approvals":[
+              {"id":"ap-rev","sessionId":"s-bot-1","botId":"bot-1","tool":"bash","reason":"npm test","answerable":true,"review":{"status":"reviewing","model":"deepseek/v4"}},
+              {"id":"ap-man","sessionId":"s-bot-1","botId":"bot-1","tool":"bash","reason":"rm -rf dist","answerable":true,"review":{"status":"manual","reason":"High risk without authorization.","reasonCode":"authorization-insufficient"}},
+              {"id":"ap-plain","sessionId":"s-bot-1","botId":"bot-1","tool":"write","reason":"README","answerable":true}
+            ]}}""",
+        )
+        val items = PendingDock.collect(st, setOf("s-bot-1"), "bot-1", null, emptySet())
+        assertEquals(3, items.size)
+        // 可作答项排在 reviewing 前，actionableCount 排除 reviewing
+        assertEquals(listOf("ap-man", "ap-plain", "ap-rev"), items.map { it.id })
+        assertEquals(2, PendingDock.actionableCount(items))
+        assertEquals(0, PendingDock.expandedIndex(items))
+        assertEquals(ApprovalReview.Status.MANUAL, assertIs<PendingDock.Payload.Approval>(items[0].payload).review?.status)
+        assertNull(assertIs<PendingDock.Payload.Approval>(items[1].payload).review)
+        assertTrue(items[2].isReviewing)
+
+        // 仅有 reviewing 审批时：actionableCount=0，expandedIndex 仍展开 0 以展示「正在复核」卡片
+        val onlyReviewing = PendingDock.collect(
+            obj("""{"work":{"approvals":[{"id":"ap-rev","sessionId":"s-bot-1","botId":"bot-1","tool":"bash","answerable":true,"review":{"status":"reviewing"}}]}}"""),
+            setOf("s-bot-1"),
+            "bot-1",
+            null,
+            emptySet(),
+        )
+        assertEquals(1, onlyReviewing.size)
+        assertEquals(0, PendingDock.actionableCount(onlyReviewing))
+        assertEquals(0, PendingDock.expandedIndex(onlyReviewing))
+        assertTrue(onlyReviewing.single().isReviewing)
+
+        // 跨档展开优先级：rank 0 仅有 reviewing 审批、rank 1 有提问时，expandedIndex 优先展开下标 1 的提问
+        val crossRank = PendingDock.collect(
+            obj(
+                """{
+                  "work":{"approvals":[{"id":"ap-rev","sessionId":"s-bot-1","botId":"bot-1","tool":"bash","answerable":true,"review":{"status":"reviewing"}}]},
+                  "questions":{"s-bot-1":{"id":"q-1","question":"继续？","options":[{"label":"是"}]}}
+                }""",
+            ),
+            setOf("s-bot-1"),
+            "bot-1",
+            null,
+            emptySet(),
+        )
+        assertEquals(listOf("ap-rev", "q-1"), crossRank.map { it.id })
+        assertEquals(1, PendingDock.actionableCount(crossRank))
+        assertEquals(1, PendingDock.expandedIndex(crossRank))
+
+        // 同一审批 id 从 reviewing 原位转为 manual：未计入 answered 时立即恢复可作答并带退回原因
+        val beforeManual = PendingDock.collect(
+            obj("""{"work":{"approvals":[{"id":"ap-same","sessionId":"s-bot-1","botId":"bot-1","tool":"bash","answerable":true,"review":{"status":"reviewing"}}]}}"""),
+            setOf("s-bot-1"),
+            "bot-1",
+            null,
+            emptySet(),
+        )
+        assertTrue(beforeManual.single().isReviewing)
+        assertEquals(0, PendingDock.actionableCount(beforeManual))
+
+        val afterManual = PendingDock.collect(
+            obj("""{"work":{"approvals":[{"id":"ap-same","sessionId":"s-bot-1","botId":"bot-1","tool":"bash","answerable":true,"review":{"status":"manual","reason":"The automatic review timed out.","reasonCode":"timeout"}}]}}"""),
+            setOf("s-bot-1"),
+            "bot-1",
+            null,
+            emptySet(),
+        )
+        assertEquals(1, afterManual.size)
+        assertTrue(!afterManual.single().isReviewing)
+        assertEquals(1, PendingDock.actionableCount(afterManual))
+        val payload = assertIs<PendingDock.Payload.Approval>(afterManual.single().payload)
+        assertEquals(ApprovalReview.Status.MANUAL, payload.review?.status)
+        assertEquals("The automatic review timed out.", payload.review?.displayText())
+    }
 }

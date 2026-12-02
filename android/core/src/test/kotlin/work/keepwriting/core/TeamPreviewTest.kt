@@ -115,4 +115,22 @@ class TeamPreviewTest {
             I18n.lang = before
         }
     }
+
+    @Test
+    fun reviewingApprovalExcludedFromWaitingPreview() {
+        val reviewing = state(
+            ""","work":{"approvals":[{"id":"a1","botId":"b1","tool":"bash","answerable":true,"review":{"status":"reviewing"}}]}""",
+        )
+        assertEquals(TeamPreview.Kind.SUMMARY, bot(reviewing)?.kind)
+
+        val manual = state(
+            ""","work":{"approvals":[{"id":"a1","botId":"b1","tool":"bash","answerable":true,"review":{"status":"manual","reason":"Needs check"}}]}""",
+        )
+        assertEquals(TeamPreview.Kind.APPROVAL, bot(manual)?.kind)
+
+        val roomReviewing = state(
+            ""","work":{"approvals":[{"id":"a2","botId":"b1","roomId":"r1","tool":"bash","answerable":true,"review":{"status":"reviewing"}}]}""",
+        )
+        assertEquals(TeamPreview.Kind.SUMMARY, room(roomReviewing)?.kind)
+    }
 }

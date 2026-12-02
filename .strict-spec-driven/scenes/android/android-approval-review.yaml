@@ -1,0 +1,59 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-approval-review
+  title: 在 DS-Bot 0.4.3 远端处理模型代审批状态、设置审核模型与查看代审批记录
+area: android
+status: draft
+actors:
+  - name: 手机用户
+    role: 在 Android App 中为 Bot 或群开启「替我审批」权限、观察复核中与退回人工的审批卡片、配置审核模型并查阅代审批记录
+  - name: DS-Bot 0.4.3 远端
+    role: 按 review 权限对工具审批执行模型自动复核，推送 reviewing/manual 状态与退回原因，并在 state.approvalReviews 中记录最多 100 条代审批结果
+preconditions:
+  - 远端为 DS-Bot 0.4.3 且具备 approval 与 sandboxPolicy 服务，App 已连接且会话有效
+main_flow:
+  enable-review-preset:
+    action: 用户在 Bot 详情页或群详情页的权限预设中选择「替我审批」（review）并保存，服务端生效后两端显示一致
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: approval-review
+  observe-reviewing-approval:
+    action: Bot 触发工具审批并进入模型自动复核（review.status=reviewing），团队页不显示该审批的待办标签与「等你审批」预览，当前聊天停靠区待处理数不计入该项，卡片显示「正在复核」且不出现允许/拒绝按钮
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: approval-review
+  answer-manual-fallback:
+    action: 模型无法自动放行并将该审批退回用户（review.status=manual 带 reason），团队页与停靠区计数立即计入该待处理项，卡片显示宿主提供的退回原因并出现允许/拒绝按钮，用户作答后卡片消隐并与网页端同步
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: approval-review
+  configure-approval-model:
+    action: 用户在团队偏好页的「审批」分节选择非本地 Agent 的 API 模型作为审核模型（或切回跟随团队默认），单次提交 set-prefs {approvalModel} 并刷新显示
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: approval-review
+  browse-approval-reviews:
+    action: 用户从团队偏好页进入「代审批记录」页查看全队最多 100 条代审批记录（新到旧，显示 Bot/群名、工具、结果、原因、时间与模型），也可从有记录的 Bot 详情页或群详情页查看该对象的代审批记录
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: approval-review
+exception_flows:
+  legacy-0310-remote:
+    trigger: 远端为 DS-Bot 0.3.10（state 不含 approvalReviews 且 permissions.options 不含 review）
+    steps:
+      hide-review-entries:
+        action: 团队偏好页隐藏审核模型与代审批记录入口，Bot/群详情权限无 review 选项，既有工具审批与团队偏好照常工作
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: approval-review
+  set-approval-model-refused:
+    trigger: 设置审核模型时网络失败、远端只读或服务端拒绝（如本地 Agent 模型）
+    steps:
+      show-reason-keep-state:
+        action: 页面显示服务端给出的原因或可读网络提示，App 不自动重试，当前生效的审核模型保持原显示
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: approval-review

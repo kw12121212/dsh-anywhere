@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-approval-review
+approach:
+  - 数据与纯逻辑下沉 android/core（遵守 android-client 的 pure-logic-in-core）：新增 ApprovalReview.kt 承载全部 DS-Bot 0.4.3 模型代审批纯逻辑——isSupported(state) 以 state 含 approvalReviews 键判定远端支持（0.4.3 channel.js:388 始终下发数组，0.3.10 不含该键）；ReviewState 解码 live.work.approvals[].review（status=reviewing|manual、reason、reasonCode、model）；isReviewing(obj) 统一供 PendingDock、TeamHome 与 TeamPreview 复用；AuditEntry 解码 state.approvalReviews[]（上限 100 条，倒序新到旧，支持 All/Bot/Room 筛选）；outcomeLabel/reasonCopy/permissionLabel 提供中英文案；归属名称按 member-attribution-roster-first 以 state.bots/state.rooms 为先、缺失显示「某个 Bot」/「某个群聊」。
+  - '既有 core 模块最小增量扩展：PendingDock.Payload.Approval 新增 review: ApprovalReview.ReviewState? 字段，approvalsOf 解码 review，PendingDock 提供 actionableCount(items) 排除 reviewing 审批并在 expandedIndex 中优先展开首个可作答项；TeamHome.pendingOf 与 TeamPreview.approvals 统一排除 answerable==false 与 ApprovalReview.isReviewing(obj)；TeamPrefs.Prefs 新增 approvalModel: String? 并补齐 Requests.approvalModel(ref) 仅发送 approvalModel 键（resetAdvanced 不触碰）；BotManage.Permission 新增 description: String? 并本地化 review 预设名称与说明。'
+  - Android :app 装配与 UI：PendingDockViews 的 DockArea 头部计数采用 PendingDock.actionableCount(items)（仅剩 reviewing 时显示「正在复核」），DockBody 的 Approval 分支在 reviewing 时显示「正在复核」（不渲染允许/拒绝按钮），在 manual 时显示宿主提供的退回原因（review.reason 或 reasonCode 本地化兜底）与允许/拒绝按钮；TeamPrefsPage 在 ApprovalReview.isSupported(state) 时增加「审批」分节（审核模型选择器排除本地 Agent 路由、走 ManageApi 单次提交不自动重试，以及「代审批记录」入口）；新增 ApprovalReviewsPage.kt 展示全队或按 Bot/群筛选的代审批记录，注册为 NativeShell 的 ShellPage.ApprovalReviews，并在 BotDetailsPage 与 RoomDetailsPage 有记录时提供直达入口。
+  - '取证与验收：在 android/core/src/spike 新增 ProbesApprovalReview（接入 SpikeMain），对本机真实 0.4.3 宿主做只读与写入前被拒探测（state.approvalReviews、state.permissions.options、state.prefs.approvalModel、set-prefs {approvalModel: local-claude-code/default} 触发 bot/invalid），遵守 spike-write-probes-non-mutating 不改动真实团队，结果登记 FINDINGS.md 并产出脱敏夹具；扩展 scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs 的 --manage --v043 支持三种审批状态（普通/reviewing/manual）、review 权限、approvalModel 与 approvalReviews 用于模拟器验收。'
+decisions:
+  data-presence-gating:
+    decision: 团队偏好页「审批」分节（审核模型与代审批记录入口）以 state 含 approvalReviews 键为门控，Bot/群详情权限预设随 state.permissions.options 自然显隐，不经 hello capabilities 判定；在 dsbot-api 的 hello-capabilities 登记例外
+    rationale: DS-Bot 0.4.3 hello capabilities 只新增 room-avatars 与 push-register，不含 approval-review 能力名；而 channel.js:388 在 0.4.3 state 始终下发 approvalReviews 数组（空时为 []），0.3.10 不含该键，permissions.js:24 仅在宿主具备 approval+sandboxPolicy 时下发 review 选项，按字段存在门控可在 0.3.10 上零误显且无需按版本号硬编码
+  reviewing-in-dock-excluded-from-count:
+    decision: review.status=reviewing 的审批在团队页角标、团队页预览与停靠区待处理计数中一律排除，但在当前聊天停靠区中以只读状态卡片显示「正在复核」且不出现允许/拒绝按钮；同一审批转为 manual 时在原位更新为退回原因与作答按钮
+    rationale: 对齐上游 inbox.js:76（排除 reviewing）与 client.js ApprovalCard（展示复核状态），同时满足路线图 planned_change 与里程碑 done_criteria「复核中的审批不出现作答按钮并显示正在复核、停靠区与团队页审批角标排除 reviewing、被退回时显示原因」；不把 reviewing 放入 answered 集合可确保状态从 reviewing 变为 manual 时即时可作答
+  host-controlled-reason-copy:
+    decision: 退回原因与代审批记录原因优先展示服务端下发的 review.reason / entry.reason，缺失时按 reasonCode 查内置本地化文案表（对齐 approval-review.js REASON_COPY），绝不把服务端未暴露的模型内部 rationale 或敏感凭据写入日志与诊断
+    rationale: 上游 approval-review.js:26-49 明确规定卡片与审计原因由宿主受控文案决定、不含动作载荷与模型推理原文；当旧/异常载荷缺失 reason 字符串时按 reasonCode 兜底可避免空白行
+  approval-model-picker-filter:
+    decision: 团队偏好页「审核模型」选择器复用既有 ModelPicker 逻辑，过滤掉本地 Agent 路由（以 ModelProviders.isLocalRoute 判定，兼容 0.4.3 local-<cli>@<profileId> 配置档路由），提供「跟随团队默认」（提交 null）与非本地 API 模型，经 ManageApi 单次提交 set-prefs {approvalModel} 不自动重试
+    rationale: 'channel.js:500 明确拒绝本地 Agent 路由（bot/invalid: Choose a model API for approval review），client.js:72129 同样用 !isLocalRoute 过滤候选列表；遵循 manage-write-feedback 与 team-prefs-0310 只发改动键、在途禁用、失败显示服务端原因'
+  approval-reviews-entry-points:
+    decision: 新增原生全屏页 ApprovalReviewsPage，既可从团队偏好页「审批 → 代审批记录」查看全队最多 100 条记录（新到旧，显示 Bot/群归属），也可从 Bot 详情页与群详情页（该对象有记录时）直达按该 Bot（roomId==null）或群（roomId==id）筛选的视图
+    rationale: 既满足计划变更「团队偏好页审核模型选择与代审批记录页」的全局查阅需求，又对齐网页端 client.js ApprovalSettings 在 Bot 详情与群详情各自展示最近记录的位置，共用一个页面组件避免重复维护
+alternatives:
+  - option: 把 reviewing 审批完全从停靠区过滤掉、只在聊天消息流或顶部条提示
+    reason: 用户处于当前聊天时看不到 Bot 正在等待模型自动复核的状态，且违背 planned_change「卡片显示复核状态与退回原因（同网页端 ApprovalCard）、复核中的审批不出现作答按钮并显示正在复核」的要求
+  - option: 按版本号 >= 0.4.3 门控审核模型与代审批记录入口
+    reason: 违反 dsbot-api 的 hello-capabilities 与既有 0.4.3 降级约定；版本号可能缺失（UNKNOWN）或由自定义构建返回，字段存在判定更直接且与服务端实际能力严格同步
+  - option: 仅在 Bot 详情和群详情内联折叠展示最近 20 条代审批记录，不提供团队级代审批记录页
+    reason: 团队级查看全部最多 100 条记录（跨所有 Bot/群审计）在计划变更中明确要求，独立全屏页更适合手机竖屏阅读长原因与时间/模型元信息
+risks:
+  - 真实本机 0.4.3 宿主运行着用户的真实团队，无法在真实宿主上直接触发写操作（修改 approvalModel、将 Bot 权限改为 review 或驱动 Bot 发起工具审批以实时观察 reviewing→manual 转换），需由 open question real-host-consistency-evidence 让用户确认替代验收证据口径
+  - 若远端 state.approvalReviews 条目缺失可选字段或出现未知 outcome/reasonCode，需确保 core 解码全部容错降级且不崩溃
+  - 同一审批项在停靠区从 reviewing 转为 manual 时，若 DockArea 误缓存旧状态或把它标为已作答会导致按钮不出现，需用 JUnit 与 mock 状态切换验证

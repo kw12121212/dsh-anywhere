@@ -205,6 +205,7 @@ class DsbotFixturesTest {
             "rooms-board-empty.json", "room-todo-unknown-room.json", "room-todo-refused.json",
             "room-todo-clear-empty.json", "task-cancel-refused.json", "task-note-unknown-room.json",
             "update-check-043.json", "feed-stream-043.sse", "provider-detail-043.json", "provider-models-save-removed-043.json",
+            "set-prefs-approval-model-local-043.json", "set-prefs-approval-model-invalid-043.json",
         )
         for (name in names) {
             val text = fixture(name)
@@ -228,6 +229,7 @@ class DsbotFixturesTest {
             "rooms-board-empty.json", "room-todo-unknown-room.json", "room-todo-refused.json",
             "room-todo-clear-empty.json", "task-cancel-refused.json", "task-note-unknown-room.json",
             "update-check-043.json", "provider-detail-043.json", "provider-models-save-removed-043.json",
+            "set-prefs-approval-model-local-043.json", "set-prefs-approval-model-invalid-043.json",
         )) {
             assertContentRedacted(parse(name), inContent = false, name)
         }

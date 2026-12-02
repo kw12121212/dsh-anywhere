@@ -45,6 +45,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.unit.dp
+import work.keepwriting.core.ApprovalReview
 import work.keepwriting.core.BotManage
 import work.keepwriting.core.Json
 import work.keepwriting.core.TeamPrefs
@@ -116,11 +117,18 @@ fun teamColorScheme(p: TeamPrefs.Palette, dark: Boolean): ColorScheme {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun TeamPrefsPage(state: Json.Value.Object?, api: ManageApi) {
+fun TeamPrefsPage(
+    state: Json.Value.Object?,
+    api: ManageApi,
+    /** 打开全队代审批记录页（dsbot043-approval-review；远端不支持时入口不显示）。 */
+    onOpenApprovalReviews: () -> Unit = {},
+) {
     val prefs = TeamPrefs.decode(state) ?: TeamPrefs.DEFAULT
     val memoryEnabled = (state?.members?.get("memory") as? Json.Value.BoolValue)?.value != false
+    val approvalReviewSupported = ApprovalReview.isSupported(state)
     var error by remember { mutableStateOf<String?>(null) }
     var pickModel by remember { mutableStateOf(false) }
+    var pickApprovalModel by remember { mutableStateOf(false) }
     var advancedOpen by remember { mutableStateOf(false) }
     var resetGen by remember { mutableStateOf(0) }
     fun set(key: String, payload: String, onOk: () -> Unit = {}) {
@@ -199,6 +207,23 @@ fun TeamPrefsPage(state: Json.Value.Object?, api: ManageApi) {
 
         SectionTitle(tr("新 Bot 默认模型", "Default model for new Bots"))
         ValueRow(tr("模型", "Model"), BotManage.modelName(state, prefs.defaultBotModel) ?: tr("跟随 DSH 默认", "DSH default"), enabled = !busy("model")) { pickModel = true }
+
+        if (approvalReviewSupported) {
+            val reviewCount = remember(state) { ApprovalReview.decodeEntries(state).size }
+            SectionTitle(tr("审批", "Approvals"))
+            ValueRow(
+                label = tr("审核模型", "Approval model"),
+                value = BotManage.modelName(state, prefs.approvalModel) ?: tr("跟随团队默认", "Follow team default"),
+                hint = tr("审核待批准的操作；无法确定时交回给你。", "Reviews pending approval requests; uncertain decisions come back to you."),
+                enabled = !busy("approvalModel"),
+            ) { pickApprovalModel = true }
+            ValueRow(
+                label = tr("代审批记录", "Approval reviews"),
+                value = if (reviewCount > 0) tr("$reviewCount 条 ›", "$reviewCount ›") else tr("暂无 ›", "None ›"),
+                hint = tr("查看最近由模型自动复核或退回的记录（最多 100 条）。", "View recent automatic review verdicts and fallbacks (up to 100)."),
+                onClick = onOpenApprovalReviews,
+            )
+        }
 
         HorizontalDivider(modifier = Modifier.padding(top = 12.dp))
         Row(
@@ -315,6 +340,26 @@ fun TeamPrefsPage(state: Json.Value.Object?, api: ManageApi) {
         PickerDialog(tr("新 Bot 默认模型", "Default model for new Bots"), options, prefs.defaultBotModel, headers,
             onPick = { ref -> pickModel = false; if (ref != prefs.defaultBotModel) set("model", TeamPrefs.Requests.defaultBotModel(ref)) },
             onDismiss = { pickModel = false })
+    }
+    if (pickApprovalModel) {
+        val groups = ApprovalReview.approvalModelGroups(state)
+        val options = mutableListOf<Triple<String?, String, String?>>(Triple(null, tr("跟随团队默认", "Follow team default"), null))
+        val headers = mutableMapOf<Int, String>()
+        for (g in groups) {
+            headers[options.size] = g.providerName
+            for (m in g.models) options += Triple(m.ref, m.name, if (m.needsKey) tr("需要先设置密钥", "Needs a key first") else null)
+        }
+        PickerDialog(
+            tr("审核模型", "Approval model"),
+            options,
+            prefs.approvalModel,
+            headers,
+            onPick = { ref ->
+                pickApprovalModel = false
+                if (ref != prefs.approvalModel) set("approvalModel", TeamPrefs.Requests.approvalModel(ref))
+            },
+            onDismiss = { pickApprovalModel = false },
+        )
     }
 }
 

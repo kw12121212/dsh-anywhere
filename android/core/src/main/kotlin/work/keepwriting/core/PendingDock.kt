@@ -36,7 +36,16 @@ object PendingDock {
         ) : Payload {
             data class Option(val label: String, val description: String?)
         }
-        data class Approval(val id: String, val tool: String, val reason: String?, val taskTitle: String?) : Payload
+        data class Approval(
+            val id: String,
+            val tool: String,
+            val reason: String?,
+            val taskTitle: String?,
+            /** 0.4.3 模型代审批状态（reviewing 复核中 / manual 退回用户）；0.3.10 或普通审批为 null。 */
+            val review: ApprovalReview.ReviewState? = null,
+        ) : Payload {
+            val isReviewing: Boolean get() = review?.isReviewing == true
+        }
         /**
          * 密钥请求；[delivery] 为 0.4.3 起的交付方式（vault 缺省 / ref 一次性引用 / file 临时文件，
          * tech/dsbot-api 的 secret-endpoints-0310）。ref 与 file 的值原样提交（[rawValue]）：服务端自行规整，
@@ -66,7 +75,10 @@ object PendingDock {
         data class Mail(val request: MailSettings.SendRequest) : Payload
     }
 
-    data class Item(val id: String, val kind: Kind, val title: String, val payload: Payload)
+    data class Item(val id: String, val kind: Kind, val title: String, val payload: Payload) {
+        /** 是否为模型正在自动复核中的只读审批项（不计入停靠区待处理角标，也不提供作答按钮）。 */
+        val isReviewing: Boolean get() = (payload as? Payload.Approval)?.isReviewing == true
+    }
 
     /**
      * 从 state 汇集。[sessionIds]：当前聊天的会话 id（私聊为 Bot 当前分段；群聊为群会话与成员的群内会话，
@@ -97,11 +109,19 @@ object PendingDock {
             handoffOf(state, botId)?.let { out.add(Item("handoff:$botId:${it.callId}", Kind.HANDOFF, it.note ?: I18n.tr("浏览器交接", "Browser handoff"), it)) }
         }
         for (v in viewsOf(state, sessionIds)) out.add(Item(v.id, Kind.VIEW, v.title ?: I18n.tr("卡片", "Card"), v))
-        return out.filter { it.id !in answered }.sortedBy { it.kind.rank } // 稳定排序：同档保持上面的来源顺序
+        return out.filter { it.id !in answered }
+            .sortedWith(compareBy<Item> { it.kind.rank }.thenBy { it.isReviewing }) // 稳定排序：同档可作答在前，reviewing 在后
     }
 
-    /** 默认展开项：第一项；空列表为 -1。 */
-    fun expandedIndex(items: List<Item>): Int = if (items.isEmpty()) -1 else 0
+    /** 真正等待用户作答的待处理数（排除模型自动复核中的 reviewing 审批，与团队页角标一致）。 */
+    fun actionableCount(items: List<Item>): Int = items.count { !it.isReviewing }
+
+    /** 默认展开项：优先第一项可作答的待处理项，全为 reviewing 时展开第一项；空列表为 -1。 */
+    fun expandedIndex(items: List<Item>): Int {
+        if (items.isEmpty()) return -1
+        val actionable = items.indexOfFirst { !it.isReviewing }
+        return if (actionable >= 0) actionable else 0
+    }
 
     /** live learning[botId] 的待审提案。 */
     fun learningOf(state: Json.Value.Object?, botId: String): List<LearningProposal> =
@@ -121,7 +141,13 @@ object PendingDock {
             if ((o.members["answerable"] as? Json.Value.BoolValue)?.value == false) return@mapNotNull null
             val belongs = if (roomId != null) o.s("roomId") == roomId else (botId != null && o.s("botId") == botId && o.s("roomId") == null)
             if (!belongs) return@mapNotNull null
-            Payload.Approval(id, o.s("tool").orEmpty(), o.s("reason")?.takeIf { it.isNotBlank() }, o.s("taskTitle"))
+            Payload.Approval(
+                id = id,
+                tool = o.s("tool").orEmpty(),
+                reason = o.s("reason")?.takeIf { it.isNotBlank() },
+                taskTitle = o.s("taskTitle"),
+                review = ApprovalReview.decodeReview(o),
+            )
         }.take(ChatBars.LIST_MAX)
 
     /** state questions{sessionId → 提问}：只取当前聊天会话的。 */

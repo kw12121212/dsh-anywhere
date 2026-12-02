@@ -215,4 +215,46 @@ class TeamHomeTest {
         val team = TeamHome.assemble(checkNotNull(DsbotModels.decodeState(checkNotNull(Json.parse(stateJson)))))
         assertTrue(team.isEmpty)
     }
+
+    @Test
+    fun `模型复核中与不可作答审批不计入团队页待办角标，退回人工与普通审批计入`() {
+        val stateJson = """
+            {"revision":1,"bots":[
+              {"id":"b1","name":"复核中Bot","sessionId":"s1"},
+              {"id":"b2","name":"退回人工Bot","sessionId":"s2"},
+              {"id":"b3","name":"不可作答Bot","sessionId":"s3"}],
+             "rooms":[],"sections":[],
+             "work":{"approvals":[
+               {"id":"a1","botId":"b1","sessionId":"s1","tool":"bash","answerable":true,"review":{"status":"reviewing"}},
+               {"id":"a2","botId":"b2","sessionId":"s2","tool":"bash","answerable":true,"review":{"status":"manual","reason":"Need review"}},
+               {"id":"a3","botId":"b3","sessionId":"s3","tool":"bash","answerable":false}
+             ]}}
+        """.trimIndent()
+        val team = TeamHome.assemble(checkNotNull(DsbotModels.decodeState(checkNotNull(Json.parse(stateJson)))))
+        val byId = team.sections.flatMap { it.entries }.associateBy { it.id }
+        assertTrue(byId.getValue("b1").pendingKinds.isEmpty(), "reviewing 不应触发团队页审批角标")
+        assertEquals(listOf(TeamHome.PendingItem.Kind.APPROVAL), byId.getValue("b2").pendingKinds)
+        assertTrue(byId.getValue("b3").pendingKinds.isEmpty(), "answerable=false 不应触发团队页审批角标")
+    }
+
+    @Test
+    fun `群内审批归属群聊行而非成员 Bot，且群内 reviewing 同样排除`() {
+        val stateJson = """
+            {"revision":1,"bots":[
+              {"id":"b1","name":"成员甲","sessionId":"s-b1"}],
+             "rooms":[
+              {"id":"r1","name":"退回群","members":["b1"],"sessionId":"r1"},
+              {"id":"r2","name":"复核群","members":["b1"],"sessionId":"r2"}],
+             "sections":[],
+             "work":{"approvals":[
+               {"id":"a1","botId":"b1","roomId":"r1","sessionId":"s-r1-b1","tool":"bash","answerable":true,"review":{"status":"manual","reason":"Need check"}},
+               {"id":"a2","botId":"b1","roomId":"r2","sessionId":"s-r2-b1","tool":"bash","answerable":true,"review":{"status":"reviewing"}}
+             ]}}
+        """.trimIndent()
+        val team = TeamHome.assemble(checkNotNull(DsbotModels.decodeState(checkNotNull(Json.parse(stateJson)))))
+        val byId = team.sections.flatMap { it.entries }.associateBy { it.id }
+        assertTrue(byId.getValue("b1").pendingKinds.isEmpty(), "群内审批不应标到成员 Bot 行")
+        assertEquals(listOf(TeamHome.PendingItem.Kind.APPROVAL), byId.getValue("r1").pendingKinds)
+        assertTrue(byId.getValue("r2").pendingKinds.isEmpty(), "群内 reviewing 审批不应标到群行")
+    }
 }

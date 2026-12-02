@@ -107,7 +107,13 @@ object BotManage {
 
     data class Efforts(val efforts: List<Effort>, val defaultEffort: String?)
 
-    data class Permission(val value: String, val name: String)
+    data class Permission(val value: String, val name: String, val description: String? = null) {
+        /** 界面展示名（对 0.4.3 review 预设做本地化）。 */
+        val displayName: String get() = ApprovalReview.permissionLabel(value, name)
+
+        /** 界面说明（对 0.4.3 review 预设做本地化）。 */
+        val displayDescription: String? get() = ApprovalReview.permissionDescription(value, description)
+    }
 
     data class Permissions(val options: List<Permission>, val defaultPreset: String?)
 
@@ -209,7 +215,7 @@ object BotManage {
         val options = o.arr("options").mapNotNull { p ->
             val po = p as? Json.Value.Object ?: return@mapNotNull null
             val v = po.str("value") ?: return@mapNotNull null
-            Permission(v, po.str("name") ?: v)
+            Permission(v, po.str("name") ?: v, po.str("description"))
         }
         if (options.isEmpty()) return null
         return Permissions(options, o.str("defaultPreset"))

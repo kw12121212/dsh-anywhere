@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-approval-review
+  status: proposed
+summary:
+  what:
+    - 在 Android 原生端接入 DS-Bot 0.4.3 模型代审批状态：复核中（review.status=reviewing）的审批不计入团队页审批角标/预览与停靠区待处理数，在聊天停靠区卡片显示「正在复核」且不出现作答按钮；被退回（review.status=manual）的审批计入待处理、在卡片显示宿主提供的退回原因并保留允许/拒绝作答按钮
+    - Bot 详情页与群详情页的权限预设支持 0.4.3 新增的 review（「替我审批」/ Review for me）选项及其说明（随 state.permissions.options 出现）
+    - 团队偏好页在远端支持时（state 含 approvalReviews）新增「审批」分节：支持设置与清除审核模型（set-prefs {approvalModel}，排除本地 Agent 模型并在服务端拒绝时显示原因），并提供「代审批记录」入口查看团队全部代审批记录（state.approvalReviews，最多 100 条、新到旧，名册优先展示 Bot/群名称、工具、结果、原因、时间与模型）；Bot 详情页与群详情页在存在该对象代审批记录时亦可直接查看对应记录
+    - 在 core 下沉审批 review 状态判定、审计记录解码、结果/原因文案与审核模型请求体构造并以 JUnit 覆盖；扩展 runSpike 只读/写入前被拒探针登记 0.4.3 真实形态，扩展 mock --manage --v043 构造普通/复核中/退回三种审批状态、审核模型设置与代审批记录用于模拟器验收
+  why:
+    - DS-Bot 0.4.3 新增模型代审批（review 权限预设）后，审批请求在模型自动复核期间处于 reviewing 状态、被退回时带 manual 退回原因，同时新增团队级审核模型 approvalModel 与代审批审计列表 state.approvalReviews
+    - 当前 Android 端会把 reviewing 审批误计入团队页待办标签/预览与停靠区待处理数并渲染允许/拒绝按钮，无法展示退回原因、不能查看代审批记录，也不能在手机端配置审核模型
+scope:
+  in:
+    - android/core：新增 ApprovalReview 纯逻辑模块（ReviewState/Status、AuditEntry、Filter、isSupported 门控、review 状态判定、审计解码与按 Bot/群筛选、结果与 reasonCode 本地化文案、名册优先归属）；更新 PendingDock.Payload.Approval 与 approvalsOf 携带 review 状态与退回原因、提供 actionableCount 与展开优先级；更新 TeamHome.pendingOf 与 TeamPreview 排除 reviewing 及 answerable=false 审批；更新 TeamPrefs 解码 prefs.approvalModel 与 Requests.approvalModel；更新 BotManage.Permission 解码 description 并本地化 review 权限预设名称与说明
+    - android/app：PendingDockViews 卡片渲染复核中（显示「正在复核」、隐藏允许/拒绝按钮）与退回人工（显示退回原因 + 允许/拒绝按钮），停靠区标题待处理计数排除 reviewing；TeamPrefsPage 新增「审批」分节（审核模型选择器排除本地 Agent 模型并支持跟随团队默认，入口直达代审批记录页）；新增 ApprovalReviewsPage 原生全屏页并在 NativeShell 注册 ShellPage.ApprovalReviews；BotDetailsPage 与 RoomDetailsPage 在有记录时提供「代审批记录」入口并在权限选择中展示 review 说明
+    - 探针、规格与测试：android/core JUnit 全量覆盖新增纯逻辑与 0.4.3 脱敏夹具；android/core/src/spike 新增 ProbesApprovalReview 对本机真实 0.4.3 做只读/写入前被拒实测并登记 FINDINGS.md 与 tech/dsbot-api；scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs 的 --manage --v043 构造三种审批状态、approvalReviews 与 approvalModel 用于模拟器验收
+  out:
+    - dsbot-043-chat 里程碑的其他计划变更（统一收件箱 live.inbox 与 16 种提醒、暂停工作、上下文溢出与丢失会话恢复、发送图片与文件、排队插话与转后台、DSH 提问与计划审阅、增量同步 botTails/activeRooms）
+    - 审批卡片的 Always allow 文件夹持久化授权扩展、DS-Bot 服务端评审策略/模型提示词改动、macOS / Windows / Electron 客户端同步
+unchanged_behavior:
+  - 连接 DS-Bot 0.3.10 远端（state 不含 approvalReviews、permissions.options 不含 review、审批项不含 review 字段）时，团队偏好页不显示审核模型与代审批记录入口，Bot/群详情页权限列表与既有行为不变，普通工具审批卡片、团队页角标与预览照常工作
+  - 普通工具审批（无 review 字段）及提问、卡片、密钥、连接器、邮件、学习审批、浏览器交接在停靠区中的排序、手风琴展开行为、单次提交不自动重试与触感反馈不变
+  - 团队偏好页修改其他偏好或点击「高级 → 恢复默认」时，不触碰服务端已存的消息宽度与未改动的 approvalModel；修改 approvalModel 时只发送 approvalModel 键
+  - 审批原因与代审批记录内容只保存在内存并在界面展示，不写入 App 日志、诊断上报与本地持久存储
+roadmap:
+  milestone: dsbot-043-chat
+  planned_change: dsbot043-approval-review

@@ -275,6 +275,8 @@ fun BotDetailsPage(
     onOpenUsage: () -> Unit = {},
     /** 打开电脑操控设置（dsbot-computer-settings）。 */
     onOpenComputer: () -> Unit = {},
+    /** 打开该 Bot 的代审批记录页（dsbot043-approval-review）。 */
+    onOpenApprovalReviews: () -> Unit = {},
 ) {
     val profile = remember(state, botId) { BotManage.profileOf(state, botId) }
     if (profile == null) {
@@ -340,15 +342,36 @@ fun BotDetailsPage(
             ValueRow(tr("思考强度", "Thinking"), current, enabled = !busy("effort")) { picker = "effort" }
         }
 
-        if (permissions != null) {
+        val botReviewCount = if (work.keepwriting.core.ApprovalReview.isSupported(state)) {
+            remember(state, botId) {
+                work.keepwriting.core.ApprovalReview.countFor(state, work.keepwriting.core.ApprovalReview.Filter.Bot(botId))
+            }
+        } else {
+            0
+        }
+        if (permissions != null || botReviewCount > 0) {
             SectionTitle(tr("权限", "Permissions"))
-            val cur = profile.permission ?: permissions.defaultPreset
-            val label = permissions.options.firstOrNull { it.value == cur }?.name ?: (cur ?: "—")
-            ValueRow(
-                tr("权限预设", "Permission preset"), label,
-                hint = if (profile.permission == null) tr("未单独设置，使用默认", "Not set; uses the default") else null,
-                enabled = !busy("permission"),
-            ) { picker = "permission" }
+            if (permissions != null) {
+                val cur = profile.permission ?: permissions.defaultPreset
+                val selectedPerm = permissions.options.firstOrNull { it.value == cur }
+                val label = selectedPerm?.displayName ?: (cur ?: "—")
+                val permHint = when {
+                    profile.permission == null -> tr("未单独设置，使用默认", "Not set; uses the default")
+                    else -> selectedPerm?.displayDescription
+                }
+                ValueRow(
+                    tr("权限预设", "Permission preset"), label,
+                    hint = permHint,
+                    enabled = !busy("permission"),
+                ) { picker = "permission" }
+            }
+            if (botReviewCount > 0) {
+                ValueRow(
+                    tr("代审批记录", "Recent approval reviews"),
+                    tr("$botReviewCount 条 ›", "$botReviewCount ›"),
+                    onClick = onOpenApprovalReviews,
+                )
+            }
         }
 
         SectionTitle(tr("外观", "Appearance"))
@@ -472,7 +495,13 @@ fun BotDetailsPage(
         "permission" -> permissions?.let { p ->
             PickerDialog(
                 tr("权限预设", "Permission preset"),
-                p.options.map { Triple(it.value, it.name, if (it.value == p.defaultPreset) tr("默认", "Default") else null) },
+                p.options.map { opt ->
+                    val desc = listOfNotNull(
+                        opt.displayDescription,
+                        if (opt.value == p.defaultPreset) tr("默认", "Default") else null,
+                    ).joinToString(" · ").ifEmpty { null }
+                    Triple(opt.value, opt.displayName, desc)
+                },
                 profile.permission ?: p.defaultPreset,
                 onPick = { v -> picker = null; act("permission", "update-bot", R.updateText(botId, "permission", v)) },
                 onDismiss = { picker = null },

@@ -69,6 +69,8 @@ fun RoomDetailsPage(
     onDeleted: () -> Unit,
     /** 打开群记忆（dsbot-memory）。 */
     onOpenMemory: () -> Unit = {},
+    /** 打开该群的代审批记录页（dsbot043-approval-review）。 */
+    onOpenApprovalReviews: () -> Unit = {},
 ) {
     val room = GroupManage.roomOf(state, roomId)
     if (room == null) {
@@ -129,14 +131,31 @@ fun RoomDetailsPage(
             }
         }
 
-        if (permissions != null) {
+        val roomReviewCount = if (work.keepwriting.core.ApprovalReview.isSupported(state)) {
+            remember(state, roomId) {
+                work.keepwriting.core.ApprovalReview.countFor(state, work.keepwriting.core.ApprovalReview.Filter.Room(roomId))
+            }
+        } else {
+            0
+        }
+        if (permissions != null || roomReviewCount > 0) {
             SectionTitle(tr("权限", "Permissions"))
-            ValueRow(
-                tr("统一权限预设", "Same permissions for all"),
-                room.permission?.let { p -> permissions.options.firstOrNull { it.value == p }?.name ?: p } ?: tr("各 Bot 用自己的", "Each Bot's own"),
-                hint = tr("设了统一预设时，所有成员在这个群里都用它。", "With a shared preset, every member uses it in this group."),
-                enabled = !busy("permission"),
-            ) { picker = "permission" }
+            if (permissions != null) {
+                val selectedPerm = room.permission?.let { p -> permissions.options.firstOrNull { it.value == p } }
+                ValueRow(
+                    tr("统一权限预设", "Same permissions for all"),
+                    selectedPerm?.displayName ?: room.permission ?: tr("各 Bot 用自己的", "Each Bot's own"),
+                    hint = selectedPerm?.displayDescription ?: tr("设了统一预设时，所有成员在这个群里都用它。", "With a shared preset, every member uses it in this group."),
+                    enabled = !busy("permission"),
+                ) { picker = "permission" }
+            }
+            if (roomReviewCount > 0) {
+                ValueRow(
+                    tr("代审批记录", "Recent approval reviews"),
+                    tr("$roomReviewCount 条 ›", "$roomReviewCount ›"),
+                    onClick = onOpenApprovalReviews,
+                )
+            }
         }
 
         SectionTitle(tr("工作文件夹", "Working folder"))
@@ -171,7 +190,8 @@ fun RoomDetailsPage(
         "permission" -> permissions?.let { p ->
             PickerDialog(
                 tr("统一权限预设", "Same permissions for all"),
-                listOf(Triple<String?, String, String?>(null, tr("各 Bot 用自己的", "Each Bot's own"), null)) + p.options.map { Triple<String?, String, String?>(it.value, it.name, null) },
+                listOf(Triple<String?, String, String?>(null, tr("各 Bot 用自己的", "Each Bot's own"), null)) +
+                    p.options.map { Triple<String?, String, String?>(it.value, it.displayName, it.displayDescription) },
                 room.permission,
                 onPick = { v -> picker = null; if (v != room.permission) act("permission", "update-room", R.permission(roomId, v)) },
                 onDismiss = { picker = null },

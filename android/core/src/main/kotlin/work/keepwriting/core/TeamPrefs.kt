@@ -57,6 +57,8 @@ object TeamPrefs {
         val motion: String,
         val enterToSend: Boolean,
         val defaultBotModel: String?,
+        /** 0.4.3 模型代审批使用的审核模型；null 表示跟随团队默认模型。 */
+        val approvalModel: String? = null,
         /** 自动带上相关记忆（缺省 true；服务端仅在 false 时落盘）。 */
         val memoryAutoRecall: Boolean = true,
         /** 群 / Bot / 团队记忆主文件字符上限（缺省 12000 / 8000 / 4000）。 */
@@ -165,6 +167,7 @@ object TeamPrefs {
             motion = p.str("motion")?.takeIf { it == "quiet" || it == "lively" } ?: "normal",
             enterToSend = (p.members["enterToSend"] as? Json.Value.BoolValue)?.value != false,
             defaultBotModel = p.str("defaultBotModel"),
+            approvalModel = p.str("approvalModel")?.takeIf { it.isNotBlank() },
             memoryAutoRecall = (p.members["memoryAutoRecall"] as? Json.Value.BoolValue)?.value != false,
             memoryLimits = memoryLimits,
             backgroundAfterSec = p.intInRange("backgroundAfterSec", BACKGROUND_AFTER_MIN_SEC..BACKGROUND_AFTER_MAX_SEC)
@@ -272,6 +275,8 @@ object TeamPrefs {
         fun enterToSend(on: Boolean) = "{\"enterToSend\":$on}"
         /** null = 跟随 DSH 默认（清除）。 */
         fun defaultBotModel(ref: String?) = "{\"defaultBotModel\":" + (ref?.let(::q) ?: "null") + "}"
+        /** 0.4.3 审核模型：null = 跟随团队默认模型（清除）；本地 Agent 路由会被服务端拒绝。 */
+        fun approvalModel(ref: String?) = "{\"approvalModel\":" + (ref?.let(::q) ?: "null") + "}"
         fun memoryAutoRecall(on: Boolean) = "{\"memoryAutoRecall\":$on}"
         /** 只发单个作用域，服务端浅合并进 state.prefs.memoryLimits；禁止构造越界值以防服务端静默清空全部上限。 */
         fun memoryLimit(scope: MemoryScope, chars: Int): String {

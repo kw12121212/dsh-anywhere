@@ -1,0 +1,49 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-approval-review
+sections:
+  Implementation:
+    core-approval-review:
+      text: 在 android/core 新增 ApprovalReview.kt，实现 isSupported(state) 门控、ReviewState 解码与 isReviewing 判定、AuditEntry 解码（最多 100 条、新到旧）与团队/Bot/群筛选、outcome/reasonCode/review 权限本地化文案及名册优先归属解析。
+      status: complete
+    core-dock-team-prefs:
+      text: 更新 android/core 的 PendingDock.kt（Approval 携带 review、actionableCount 排除 reviewing、expandedIndex 优先可作答项）、TeamHome.kt（pendingOf 排除 reviewing 与 answerable=false）、TeamPreview.kt（approvals 排除 reviewing）、TeamPrefs.kt（解码 approvalModel 与 Requests.approvalModel）、BotManage.kt（Permission 解码 description 并本地化 review 预设）。
+      status: complete
+    app-dock-review-card:
+      text: 更新 android/app 的 PendingDockViews.kt：停靠区待处理数改用 PendingDock.actionableCount（仅剩 reviewing 时显示「正在复核」），Approval 卡片在 reviewing 时显示「正在复核」且不出现允许/拒绝按钮，在 manual 时显示退回原因并保留允许/拒绝按钮。
+      status: complete
+    app-prefs-reviews-permissions:
+      text: 更新 TeamPrefsPage.kt（state 含 approvalReviews 时显示「审批」分节：审核模型选择排除本地 Agent 且支持跟随团队默认、代审批记录入口），新增 ApprovalReviewsPage.kt 并接入 NativeShell 的 ShellPage.ApprovalReviews，在 BotManagePages.kt 与 GroupPages.kt 展示 review 权限说明并在有记录时提供代审批记录入口。
+      status: complete
+    spike-and-mock-v043:
+      text: 在 android/core/src/spike 新增 ProbesApprovalReview 并接入 SpikeMain（只读探测 0.4.3 state.approvalReviews/permissions/prefs.approvalModel 与写入前被拒探针，更新 FINDINGS.md 与脱敏夹具）；扩展 scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs 的 --manage --v043 构造普通/复核中/退回三种审批状态、review 权限、approvalModel 与 approvalReviews。
+      status: complete
+  Testing:
+    core-junit-tests:
+      text: 新增 ApprovalReviewTest 并扩展 PendingDockTest、TeamHomeTest、TeamPreviewTest、TeamPrefsTest、BotManageTest 与 DsbotFixturesTest，运行 core 纯 JVM JUnit 套件。
+      status: complete
+      command: android/gradlew -p android/core test
+    app-assemble-debug:
+      text: 构建 Android :app 调试包验证 Compose UI 与导航装配编译通过。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    project-regression:
+      text: 运行仓库完整项目回归命令验证无回归且覆盖率达标。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    spike-real-043-probe:
+      text: 对本机真实 0.4.3 服务运行只读/写入前被拒探针（ProbesApprovalReview）并将实测形态与脱敏夹具登记到 FINDINGS.md（不改动真实团队）。
+      status: complete
+    emulator-mock-v043-acceptance:
+      text: 在 Android 模拟器连接 mock --manage --v043 与 0.3.10 模式验收三种审批状态、角标排除 reviewing、reviewing→manual 转换、review 权限、审核模型与代审批记录页、中英文切换、0.3.10 降级隐藏与日志脱敏。
+      status: complete
+    spec-verify-and-diff:
+      text: 运行 strict-spec-cli verify dsbot043-approval-review 并核对全部产物与实际实现一致。
+      status: complete
+      command: strict-spec-cli verify dsbot043-approval-review
+testing_gates:
+  validation_task: project-regression
+  unit_test_task: core-junit-tests

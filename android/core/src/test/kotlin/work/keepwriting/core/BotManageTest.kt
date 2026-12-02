@@ -194,4 +194,31 @@ class BotManageTest {
         for (s in BotManage.SHAPES) assertTrue(BotManage.shapeLabel(s) != s, s)
         assertEquals("custom", BotManage.shapeLabel("custom"))
     }
+
+    @Test
+    fun reviewPermissionPresetDecodesDescriptionAndLocalizes() {
+        val st = obj(
+            """{"permissions":{"defaultPreset":"danger-full-access","options":[
+              {"value":"read-only","name":"Read only"},
+              {"value":"review","name":"Review for me","description":"Workspace sandbox with model review; uncertain decisions come back to you."}
+            ]}}""",
+        )
+        val perms = BotManage.permissions(st)!!
+        assertEquals(2, perms.options.size)
+        val review = perms.options[1]
+        assertEquals("review", review.value)
+        assertEquals("Workspace sandbox with model review; uncertain decisions come back to you.", review.description)
+        val before = I18n.lang
+        try {
+            I18n.lang = ChatBars.Lang.ZH
+            assertEquals("替我审批", review.displayName)
+            assertTrue(review.displayDescription!!.contains("模型"))
+            I18n.lang = ChatBars.Lang.EN
+            assertEquals("Review for me", review.displayName)
+            assertEquals("Workspace sandbox with model review; uncertain decisions come back to you.", review.displayDescription)
+        } finally {
+            I18n.lang = before
+        }
+        assertEquals("""{"id":"b1","permission":"review"}""", BotManage.Requests.updateText("b1", "permission", "review"))
+    }
 }
