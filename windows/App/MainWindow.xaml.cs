@@ -38,11 +38,15 @@ public sealed partial class MainWindow : Window
     private readonly ReadStateStore _readStateStore;
     private readonly NativePrefsStore _prefsStore;
     private readonly WindowsSelfUpdater _selfUpdater = new();
+    private Windows.UI.ViewManagement.AccessibilitySettings? _accessibilitySettings;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _noticeTimer;
     private readonly CancellationTokenSource _windowCts = new();
 
     private ReadState _readState;
     private NativePrefs _nativePrefs;
+    private TeamPrefsRecord _teamPrefs = new();
+    private readonly HashSet<string> _collapsedSections = new(StringComparer.Ordinal);
+    private bool _suppressSidebarSelection;
     private WindowsUpdate.Manifest? _availableUpdate;
     private bool _updateBusy;
     private bool _showingSettings;
@@ -86,21 +90,26 @@ public sealed partial class MainWindow : Window
             SystemBackdrop = new MicaBackdrop();
         }
 
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(AppTitleBarDragRegion);
+
         _hwnd = WindowNative.GetWindowHandle(this);
         var iconPath = System.IO.Path.Combine(AppContext.BaseDirectory, "Assets", "icon.ico");
         if (File.Exists(iconPath))
         {
             AppWindow.SetIcon(iconPath);
+            try
+            {
+                TitleBarAppIcon.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(iconPath));
+            }
+            catch
+            {
+                // 图标加载失败不阻塞主窗口启动
+            }
         }
 
-        // Ctrl+, 快捷键（VK_OEM_COMMA）绑定到根容器
-        var settingsAccel = new KeyboardAccelerator
-        {
-            Key = CommaKey,
-            Modifiers = VirtualKeyModifiers.Control
-        };
-        settingsAccel.Invoked += OnSettingsAcceleratorInvoked;
-        RootGrid.KeyboardAccelerators.Add(settingsAccel);
+        // 注册完整桌面键盘命令集（对齐 macOS 命令集，⌘ 换 Ctrl，避开系统与编辑保留键）
+        RegisterWindowAccelerators();
 
         RestoreWindowState();
         AppWindow.Changed += OnAppWindowChanged;
@@ -164,6 +173,16 @@ public sealed partial class MainWindow : Window
         };
 
         _lifecycleMonitor = new SystemLifecycleMonitor(_hwnd, suspended => _controller.SetSuspended(suspended));
+        try
+        {
+            _accessibilitySettings = new Windows.UI.ViewManagement.AccessibilitySettings();
+            _accessibilitySettings.HighContrastChanged += OnHighContrastChanged;
+        }
+        catch
+        {
+            _accessibilitySettings = null;
+        }
+        RootGrid.ActualThemeChanged += OnRootActualThemeChanged;
         Closed += OnWindowClosed;
 
         RenderSnapshot(_controller.CurrentSnapshot);
@@ -232,10 +251,14 @@ public sealed partial class MainWindow : Window
         }
         var pos = sender.Position;
         var size = sender.Size;
-        if (size.Width >= WindowsWindowState.MinWindowWidth && size.Height >= WindowsWindowState.MinWindowHeight)
+        if (size.Width < WindowsWindowState.MinWindowWidth || size.Height < WindowsWindowState.MinWindowHeight)
         {
-            _lastNormalBounds = new ScreenRect(pos.X, pos.Y, size.Width, size.Height);
+            sender.Resize(new SizeInt32(
+                Math.Max(size.Width, WindowsWindowState.MinWindowWidth),
+                Math.Max(size.Height, WindowsWindowState.MinWindowHeight)));
+            return;
         }
+        _lastNormalBounds = new ScreenRect(pos.X, pos.Y, size.Width, size.Height);
     }
 
     private void SaveCurrentWindowState()
@@ -263,6 +286,11 @@ public sealed partial class MainWindow : Window
     private void OnWindowClosed(object sender, WindowEventArgs args)
     {
         _closed = true;
+        if (_accessibilitySettings is not null)
+        {
+            _accessibilitySettings.HighContrastChanged -= OnHighContrastChanged;
+        }
+        RootGrid.ActualThemeChanged -= OnRootActualThemeChanged;
         _noticeTimer.Stop();
         try { SaveCurrentWindowState(); } catch { /* ignore save error on exit */ }
         _windowCts.Cancel();
@@ -285,14 +313,20 @@ public sealed partial class MainWindow : Window
             ? Visibility.Visible
             : Visibility.Collapsed;
 
-        StatusLabel.Text = ConnectionCopy.StatusText(snap.Status);
-        StatusDot.Fill = new SolidColorBrush(snap.Status switch
+        _teamPrefs = TeamPrefsRecord.Decode(snap.StateRaw);
+        ApplyCurrentTeamAppearance();
+
+        var dark = ThemeColorHelper.IsDark(RootGrid);
+        var statusBrush = ThemeColorHelper.ConnectionStatusBrush(snap.Status, dark);
+        StatusShapeText.Text = snap.Status switch
         {
-            WindowsConnectionStatus.Online => Colors.LimeGreen,
-            WindowsConnectionStatus.Connecting or WindowsConnectionStatus.Reconnecting => Colors.Goldenrod,
-            WindowsConnectionStatus.AuthExpired or WindowsConnectionStatus.ForbiddenHost => Colors.OrangeRed,
-            _ => Colors.Gray
-        });
+            WindowsConnectionStatus.Online => "●",
+            WindowsConnectionStatus.Connecting or WindowsConnectionStatus.Reconnecting => "◐",
+            WindowsConnectionStatus.AuthExpired or WindowsConnectionStatus.ForbiddenHost => "▲",
+            _ => "○"
+        };
+        StatusShapeText.Foreground = statusBrush;
+        StatusLabel.Text = ConnectionCopy.StatusText(snap.Status);
         CleanUrlHeader.Text = snap.CleanUrl ?? "";
 
         SettingsStatusText.Text = $"状态：{ConnectionCopy.StatusText(snap.Status)}（rev {snap.StateRevision ?? "-"}）";
@@ -602,12 +636,80 @@ public sealed partial class MainWindow : Window
         {
             "en" => Lang.En,
             "zh" => Lang.Zh,
-            _ => Lang.Zh
+            _ => System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("zh", StringComparison.OrdinalIgnoreCase)
+                ? Lang.Zh
+                : Lang.En
         };
+        ApplyLocalization();
         if (_controller is not null)
         {
             RenderSnapshot(_controller.CurrentSnapshot);
         }
+    }
+
+    private void ApplyLocalization()
+    {
+        ToggleInspectorButton.Content = I18n.Tr("详情面板", "Inspector");
+        ReloadButton.Content = I18n.Tr("重新加载", "Reload");
+        SettingsButton.Content = I18n.Tr("设置", "Settings");
+        AboutButton.Content = I18n.Tr("关于", "About");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ToggleInspectorButton, I18n.Tr("切换详情面板 (Ctrl+I)", "Toggle inspector (Ctrl+I)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ReloadButton, I18n.Tr("重新加载 (F5 / Ctrl+R)", "Reload (F5 / Ctrl+R)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SettingsButton, I18n.Tr("打开设置 (Ctrl+,)", "Open settings (Ctrl+,)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ShortcutsButton, I18n.Tr("快捷键一览 (Ctrl+/)", "Keyboard shortcuts (Ctrl+/)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(AboutButton, I18n.Tr("关于 DSH Anywhere", "About DSH Anywhere"));
+        ToolTipService.SetToolTip(ToggleInspectorButton, I18n.Tr("显示或隐藏右侧详情面板（Ctrl+I / Esc 关闭）", "Toggle inspector panel (Ctrl+I / Esc)"));
+        ToolTipService.SetToolTip(ReloadButton, I18n.Tr("重新加载（F5 / Ctrl+R）", "Reload (F5 / Ctrl+R)"));
+        ToolTipService.SetToolTip(SettingsButton, I18n.Tr("打开设置（Ctrl+,）", "Open settings (Ctrl+,)"));
+        ToolTipService.SetToolTip(ShortcutsButton, I18n.Tr("快捷键一览（Ctrl+/）", "Keyboard shortcuts (Ctrl+/)"));
+        ToolTipService.SetToolTip(AboutButton, I18n.Tr("关于 DSH Anywhere", "About DSH Anywhere"));
+
+        VersionBannerBar.Title = I18n.Tr("远端版本提示", "Remote version notice");
+        NoticeBannerBar.Title = I18n.Tr("新提醒", "New notice");
+        SetupWelcomeTitle.Text = I18n.Tr("欢迎使用 DSH Anywhere", "Welcome to DSH Anywhere");
+        InvalidConfigNotice.Text = I18n.Tr("已有配置无效或已损坏，请重新输入有效的 harness 地址。", "Existing configuration is invalid or corrupted. Enter a valid harness URL.");
+        SetupHintText.Text = I18n.Tr(
+            "请粘贴在远端运行的 dsh-url 输出的地址（可含一次性 token；保存时会自动剥离 token，仅保留干净地址）。",
+            "Paste the URL printed by dsh-url on your remote host (one-time token is stripped automatically on save).");
+        SetupSubmitButton.Content = I18n.Tr("开始使用", "Get started");
+
+        SettingsPageTitle.Text = I18n.Tr("设置", "Settings");
+        SettingsBackButton.Content = I18n.Tr("返回", "Back");
+        SettingsSaveButton.Content = I18n.Tr("保存", "Save");
+        ThemeModeBox.Header = I18n.Tr("外观", "Appearance");
+        LanguageModeBox.Header = I18n.Tr("界面语言", "Language");
+        NoticeBannerToggle.Header = I18n.Tr("应用内提醒横幅", "In-app notice banner");
+        NoticeBannerToggle.OnContent = I18n.Tr("开启（非当前聊天顶部提示约 8 秒）", "On (8s banner for inactive chats)");
+        NoticeBannerToggle.OffContent = I18n.Tr("关闭", "Off");
+        DiagSaveButton.Content = I18n.Tr("保存端点", "Save endpoint");
+        DiagClearButton.Content = I18n.Tr("清除", "Clear");
+        UpdateSaveButton.Content = I18n.Tr("保存更新源", "Save source");
+        UpdateClearButton.Content = I18n.Tr("清除", "Clear");
+        UpdateCheckButton.Content = I18n.Tr("检查更新", "Check for updates");
+        UpdateInstallButton.Content = I18n.Tr("下载并安装", "Download & install");
+
+        ConnectingTitleText.Text = I18n.Tr("正在连接远程 harness...", "Connecting to remote harness...");
+        ConnectedShell.PaneTitle = I18n.Tr("团队", "Team");
+        SidebarSearchBox.PlaceholderText = I18n.Tr("搜索 Bot / 群聊 (Ctrl+K)", "Search Bots / Groups (Ctrl+K)");
+        CreateBotButton.Content = I18n.Tr("+ Bot", "+ Bot");
+        CreateGroupButton.Content = I18n.Tr("+ 群聊", "+ Group");
+        InspectorTitleText.Text = I18n.Tr("详情面板", "Inspector");
+        InspectorCloseButton.Content = I18n.Tr("关闭", "Close");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(InspectorCloseButton, I18n.Tr("关闭详情面板", "Close inspector"));
+
+        // 设置页团队管理按钮组按顺序双语刷新
+        string[] manageZh = ["本地 Agent", "头像库", "团队工作区", "IM 接入", "定时日程", "用量", "团队记忆", "模型与服务商", "能力库", "团队偏好", "侧栏分组", "密钥", "连接器与邮箱", "关于 DS Bot"];
+        string[] manageEn = ["Local Agents", "Avatars", "Workspace", "IM Bridges", "Schedules", "Usage", "Team Memory", "Models & Providers", "Capabilities", "Team Prefs", "Sections", "Secrets", "Connectors & Mail", "About DS Bot"];
+        for (var i = 0; i < ManageSettingsButtons.Children.Count && i < manageZh.Length; i++)
+        {
+            if (ManageSettingsButtons.Children[i] is Button b)
+            {
+                b.Content = I18n.Tr(manageZh[i], manageEn[i]);
+            }
+        }
+
+        ChatView.ApplyLocalization();
+        SideChatView.ApplyLocalization();
     }
 
     private void OnThemeModeChanged(object sender, SelectionChangedEventArgs e)
@@ -689,16 +791,66 @@ public sealed partial class MainWindow : Window
         args.Handled = true;
         ConnectedShell.IsPaneOpen = true;
         SidebarSearchBox.Focus(FocusState.Programmatic);
-        SidebarSearchBox.SelectAll();
     }
 
-    private void OnSidebarSearchChanged(object sender, TextChangedEventArgs e)
+    private void OnSidebarSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
-        _sidebarSearchQuery = SidebarSearchBox.Text;
+        _sidebarSearchQuery = sender.Text;
         if (_controller.CurrentSnapshot.Screen == WindowsScreenKind.Connected)
         {
             RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
         }
+    }
+
+    private void OnSidebarSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
+    {
+        _sidebarSearchQuery = args.QueryText;
+        if (_controller.CurrentSnapshot.Screen == WindowsScreenKind.Connected)
+        {
+            RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
+            // 若过滤结果存在可打开条目，直接回车跳进第一个匹配聊天
+            if (_controller.CurrentSnapshot.Team is { } team)
+            {
+                var first = TeamHome.Search(team, _sidebarSearchQuery).Sections.SelectMany(s => s.Entries).FirstOrDefault();
+                if (first is not null) SelectChatTarget(first.Id);
+            }
+        }
+    }
+
+    private void OnSidebarListItemClick(object sender, ItemClickEventArgs e)
+    {
+        if (e.ClickedItem is FrameworkElement { Tag: string tag })
+        {
+            HandleSidebarTagClick(tag);
+        }
+    }
+
+    private void OnSidebarListSelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSidebarSelection) return;
+        if (SidebarListView.SelectedItem is FrameworkElement { Tag: string tag })
+        {
+            if (tag.StartsWith("section:", StringComparison.Ordinal)) return;
+            HandleSidebarTagClick(tag);
+        }
+    }
+
+    private void HandleSidebarTagClick(string tag)
+    {
+        if (tag.StartsWith("section:", StringComparison.Ordinal))
+        {
+            var secKey = tag["section:".Length..];
+            if (!_collapsedSections.Add(secKey)) _collapsedSections.Remove(secKey);
+            RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
+            return;
+        }
+        if (tag == NeedsYouTag)
+        {
+            _showingNeedsYou = true;
+            RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
+            return;
+        }
+        SelectChatTarget(tag);
     }
 
     private void OnNoticeBannerClosed(InfoBar sender, object args)
@@ -768,6 +920,7 @@ public sealed partial class MainWindow : Window
     {
         var host = snap.CleanUrl is not null ? HarnessUrl.HostHeader(snap.CleanUrl) : null;
         ChatView.UpdatePreferences(snap.EnterToSend, host);
+        SideChatView.UpdatePreferences(snap.EnterToSend);
         ChatView.UpdateStateRaw(snap.StateRaw);
         var allEntries = snap.Team?.Sections.SelectMany(s => s.Entries).ToList() ?? [];
 
@@ -785,48 +938,109 @@ public sealed partial class MainWindow : Window
             _controller.SetCurrentTarget(_selectedTargetId);
         }
 
-        ConnectedShell.MenuItems.Clear();
+        var dark = ThemeColorHelper.IsDark(RootGrid);
+        _suppressSidebarSelection = true;
+        try
+        {
+            SidebarListView.Items.Clear();
+            FrameworkElement? selectedContainer = null;
 
-        // 顶部「需要你」入口（带待处理计数）
-        var needsYouCount = snap.NeedsYouSummary?.TotalCount ?? 0;
-        var needsYouItem = new NavigationViewItem
-        {
-            Tag = NeedsYouTag,
-            Content = needsYouCount > 0 ? $"需要你 ({needsYouCount})" : "需要你",
-            Icon = new SymbolIcon(Symbol.Important),
-            IsSelected = _showingNeedsYou
-        };
-        if (needsYouCount > 0)
-        {
-            needsYouItem.InfoBadge = new InfoBadge { Value = needsYouCount };
-        }
-        ConnectedShell.MenuItems.Add(needsYouItem);
-
-        if (snap.Team is { } rawTeam)
-        {
-            var filtered = TeamHome.Search(rawTeam, _sidebarSearchQuery);
-            foreach (var sec in filtered.Sections)
+            // 顶部「需要你」入口（带图标与待处理计数徽章）
+            var needsYouCount = snap.NeedsYouSummary?.TotalCount ?? 0;
+            var needsYouRow = new Grid
             {
-                if (sec.Id is not null || filtered.Sections.Count > 1)
+                Tag = NeedsYouTag,
+                Padding = new Thickness(6, 6, 6, 6),
+                ColumnDefinitions =
                 {
-                    ConnectedShell.MenuItems.Add(new NavigationViewItemHeader { Content = sec.Name });
-                }
-                foreach (var entry in sec.Entries)
+                    new ColumnDefinition { Width = GridLength.Auto },
+                    new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
+                    new ColumnDefinition { Width = GridLength.Auto }
+                },
+                ColumnSpacing = 8
+            };
+            var bellIcon = new FontIcon { Glyph = "\uEA8F", FontSize = 15, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(bellIcon, 0);
+            needsYouRow.Children.Add(bellIcon);
+            var needsYouLabel = new TextBlock
+            {
+                Text = I18n.Tr("需要你", "Needs You"),
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            Grid.SetColumn(needsYouLabel, 1);
+            needsYouRow.Children.Add(needsYouLabel);
+            if (needsYouCount > 0)
+            {
+                var badge = new InfoBadge { Value = needsYouCount, VerticalAlignment = VerticalAlignment.Center };
+                Grid.SetColumn(badge, 2);
+                needsYouRow.Children.Add(badge);
+            }
+            SidebarListView.Items.Add(needsYouRow);
+            if (_showingNeedsYou) selectedContainer = needsYouRow;
+
+            if (snap.Team is { } rawTeam)
+            {
+                var filtered = TeamHome.Search(rawTeam, _sidebarSearchQuery);
+                var searching = !string.IsNullOrWhiteSpace(_sidebarSearchQuery);
+                foreach (var sec in filtered.Sections)
                 {
-                    var isOpen = !_showingNeedsYou && entry.Id == _selectedTargetId;
-                    var isUnread = host is not null && _readState.IsUnread(host, entry.Id, entry.LastAt, isOpen);
-                    var navItem = BuildSidebarItem(entry, isUnread, isOpen);
-                    ConnectedShell.MenuItems.Add(navItem);
+                    var secKey = sec.Id ?? $"__named:{sec.Name}";
+                    var collapsed = !searching && _collapsedSections.Contains(secKey);
+                    if (sec.Id is not null || filtered.Sections.Count > 1)
+                    {
+                        var secHeader = new StackPanel
+                        {
+                            Tag = "section:" + secKey,
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 6,
+                            Padding = new Thickness(4, 6, 4, 4)
+                        };
+                        secHeader.Children.Add(new TextBlock
+                        {
+                            Text = collapsed ? "▸" : "▾",
+                            FontSize = 11,
+                            Foreground = ThemeColorHelper.ThemeBrush("TextFillColorSecondaryBrush"),
+                            VerticalAlignment = VerticalAlignment.Center
+                        });
+                        secHeader.Children.Add(new TextBlock
+                        {
+                            Text = $"{sec.Name} ({sec.Entries.Count})",
+                            FontSize = 12,
+                            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                            Foreground = ThemeColorHelper.ThemeBrush("TextFillColorSecondaryBrush"),
+                            VerticalAlignment = VerticalAlignment.Center
+                        });
+                        SidebarListView.Items.Add(secHeader);
+                    }
+                    if (collapsed) continue;
+
+                    foreach (var entry in sec.Entries)
+                    {
+                        var isOpen = !_showingNeedsYou && entry.Id == _selectedTargetId;
+                        var isUnread = host is not null && _readState.IsUnread(host, entry.Id, entry.LastAt, isOpen);
+                        var rowItem = BuildSidebarItem(entry, isUnread, _teamPrefs, dark);
+                        SidebarListView.Items.Add(rowItem);
+                        if (isOpen) selectedContainer = rowItem;
+                    }
                 }
             }
+
+            SidebarListView.SelectedItem = selectedContainer;
+        }
+        finally
+        {
+            _suppressSidebarSelection = false;
         }
 
         if (_showingNeedsYou)
         {
             NeedsYouPanel.Visibility = Visibility.Visible;
             ChatContentHost.Visibility = Visibility.Collapsed;
+            TitleBarChatSep.Visibility = Visibility.Visible;
+            TitleBarChatName.Visibility = Visibility.Visible;
+            TitleBarChatName.Text = I18n.Tr("需要你", "Needs You");
             RenderNeedsYouPanel(snap.NeedsYouSummary);
-            InspectorDetailText.Text = "正在查看「需要你」汇总。";
+            InspectorDetailText.Text = I18n.Tr("正在查看「需要你」汇总。", "Viewing Needs You inbox.");
             return;
         }
 
@@ -838,12 +1052,17 @@ public sealed partial class MainWindow : Window
         {
             EmptyChatPlaceholder.Visibility = Visibility.Collapsed;
             ChatView.Visibility = Visibility.Visible;
+            TitleBarChatSep.Visibility = Visibility.Visible;
+            TitleBarChatName.Visibility = Visibility.Visible;
+            TitleBarChatName.Text = selected.Name;
             var isRoom = selected.Kind == TeamHome.EntryKind.Room;
-            var kindText = isRoom ? $"群聊（{selected.MembersList.Count} 位成员）" : (selected.Role ?? "Bot 私聊");
-            InspectorDetailText.Text = $"{selected.Name}\n类型：{kindText}\n状态：{(selected.Working ? "工作中" : "空闲")}";
+            var kindText = isRoom
+                ? I18n.Tr($"群聊（{selected.MembersList.Count} 位成员）", $"Group ({selected.MembersList.Count} members)")
+                : (selected.Role ?? I18n.Tr("Bot 私聊", "Direct Bot"));
+            InspectorDetailText.Text = $"{selected.Name}\n{I18n.Tr("类型：", "Type: ")}{kindText}\n{I18n.Tr("状态：", "Status: ")}{(selected.Working ? I18n.Tr("工作中", "Working") : I18n.Tr("空闲", "Idle"))}";
             InspectorActionsPanel.Visibility = Visibility.Visible;
             InspectorMainButton.Visibility = isRoom ? Visibility.Collapsed : Visibility.Visible;
-            InspectorMainButton.Content = selected.IsMain ? "取消 Main" : "设为 Main";
+            InspectorMainButton.Content = selected.IsMain ? I18n.Tr("取消 Main", "Unset Main") : I18n.Tr("设为 Main", "Set as Main");
             InspectorDuplicateButton.Visibility = isRoom ? Visibility.Collapsed : Visibility.Visible;
             InspectorBrowserButton.Visibility = isRoom ? Visibility.Collapsed : Visibility.Visible;
             SideChatView.Update(snap.StateRaw, isRoom ? null : selected.Id, isRoom ? null : (selected.SessionId ?? selected.Id));
@@ -857,41 +1076,49 @@ public sealed partial class MainWindow : Window
         {
             ChatView.Visibility = Visibility.Collapsed;
             EmptyChatPlaceholder.Visibility = Visibility.Visible;
+            TitleBarChatSep.Visibility = Visibility.Collapsed;
+            TitleBarChatName.Visibility = Visibility.Collapsed;
             ConnectedTitleText.Text = AppIdentity.DisplayName;
-            ConnectedSummaryText.Text = $"已连接（Bot {snap.BotCount} · 群 {snap.RoomCount} · rev {snap.StateRevision ?? "-"}）";
-            ConnectedVersionText.Text = $"版本 {_appVersion}";
+            ConnectedSummaryText.Text = I18n.Tr(
+                $"已连接（Bot {snap.BotCount} · 群 {snap.RoomCount} · rev {snap.StateRevision ?? "-"}）",
+                $"Connected (Bots {snap.BotCount} · Groups {snap.RoomCount} · rev {snap.StateRevision ?? "-"})");
+            ConnectedVersionText.Text = $"{I18n.Tr("版本", "Version")} {_appVersion}";
         }
     }
 
-    private static NavigationViewItem BuildSidebarItem(TeamHome.Entry entry, bool isUnread, bool isSelected)
+    private FrameworkElement BuildSidebarItem(TeamHome.Entry entry, bool isUnread, TeamPrefsRecord teamPrefs, bool dark)
     {
         var row = new Grid
         {
+            Tag = entry.Id,
+            Padding = new Thickness(4, 6, 4, 6),
             ColumnDefinitions =
             {
                 new ColumnDefinition { Width = GridLength.Auto },
                 new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) },
                 new ColumnDefinition { Width = GridLength.Auto }
             },
-            ColumnSpacing = 8
+            ColumnSpacing = 10
         };
 
-        var avatarDot = new Ellipse
-        {
-            Width = 10,
-            Height = 10,
-            VerticalAlignment = VerticalAlignment.Center,
-            Fill = new SolidColorBrush(ColorFromName(entry.Color))
-        };
-        Grid.SetColumn(avatarDot, 0);
-        row.Children.Add(avatarDot);
+        var avatar = AvatarBadgeHelper.Create(
+            entry.Name,
+            entry.Color,
+            entry.Avatar,
+            dark,
+            28,
+            _controller,
+            DispatcherQueue);
+        Grid.SetColumn(avatar, 0);
+        row.Children.Add(avatar);
 
-        var textStack = new StackPanel { Spacing = 1 };
+        var textStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
         var titlePrefix = entry.IsMain ? "★ " : (entry.Pinned ? "📌 " : "");
-        var statusSuffix = entry.Working ? " · 工作中" : "";
+        var statusSuffix = entry.Working ? I18n.Tr(" · 工作中", " · Working") : "";
         textStack.Children.Add(new TextBlock
         {
             Text = $"{titlePrefix}{entry.Name}{statusSuffix}",
+            FontWeight = isUnread ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal,
             TextTrimming = TextTrimming.CharacterEllipsis
         });
         if (entry.Preview?.Text is { Length: > 0 } preview)
@@ -914,38 +1141,89 @@ public sealed partial class MainWindow : Window
                 Width = 8,
                 Height = 8,
                 VerticalAlignment = VerticalAlignment.Center,
-                Fill = new SolidColorBrush(Colors.DodgerBlue)
+                Fill = ThemeColorHelper.UnreadBadgeBrush(teamPrefs, dark)
             };
             Grid.SetColumn(unreadDot, 2);
             row.Children.Add(unreadDot);
         }
 
-        return new NavigationViewItem
+        row.ContextFlyout = BuildSidebarContextFlyout(entry);
+        return row;
+    }
+
+    private MenuFlyout BuildSidebarContextFlyout(TeamHome.Entry entry)
+    {
+        var flyout = new MenuFlyout();
+        var isRoom = entry.Kind == TeamHome.EntryKind.Room;
+        var targetId = entry.Id;
+
+        var openItem = new MenuFlyoutItem { Text = I18n.Tr("打开聊天", "Open chat"), Icon = new SymbolIcon(Symbol.Message) };
+        openItem.Click += (_, _) => SelectChatTarget(targetId);
+        flyout.Items.Add(openItem);
+
+        var editItem = new MenuFlyoutItem { Text = I18n.Tr("编辑设置", "Edit settings"), Icon = new SymbolIcon(Symbol.Edit) };
+        editItem.Click += (_, _) => { SelectChatTarget(targetId); OnEditSelectedTargetClick(this, new RoutedEventArgs()); };
+        flyout.Items.Add(editItem);
+
+        if (!isRoom)
         {
-            Tag = entry.Id,
-            Content = row,
-            IsSelected = isSelected
+            var mainItem = new MenuFlyoutItem
+            {
+                Text = entry.IsMain ? I18n.Tr("取消 Main", "Unset Main") : I18n.Tr("设为 Main", "Set as Main"),
+                Icon = new SymbolIcon(Symbol.OutlineStar)
+            };
+            mainItem.Click += (_, _) => { SelectChatTarget(targetId); OnToggleMainBotClick(this, new RoutedEventArgs()); };
+            flyout.Items.Add(mainItem);
+
+            var dupItem = new MenuFlyoutItem { Text = I18n.Tr("复制 Bot", "Duplicate Bot"), Icon = new SymbolIcon(Symbol.Copy) };
+            dupItem.Click += (_, _) => { SelectChatTarget(targetId); OnDuplicateBotClick(this, new RoutedEventArgs()); };
+            flyout.Items.Add(dupItem);
+        }
+
+        var pinItem = new MenuFlyoutItem
+        {
+            Text = entry.Pinned ? I18n.Tr("取消置顶", "Unpin") : I18n.Tr("置顶", "Pin"),
+            Icon = new SymbolIcon(Symbol.Pin)
         };
+        var pinKind = isRoom ? "rooms" : "bots";
+        var nextPinned = !entry.Pinned;
+        pinItem.Click += async (_, _) =>
+        {
+            var patchObj = DshJson.Parse($"{{\"pinned\":{(nextPinned ? "true" : "false")}}}")?.AsObject;
+            if (patchObj is null) return;
+            await _optimistic.RunOptimisticAsync(
+                $"pin:{targetId}",
+                new ManageWrites.Effect.Fields(pinKind, targetId, patchObj),
+                "set-flags",
+                $"{{\"id\":{JsonString.Of(targetId)},\"pinned\":{(nextPinned ? "true" : "false")}}}");
+        };
+        flyout.Items.Add(pinItem);
+
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        var delItem = new MenuFlyoutItem { Text = I18n.Tr("删除", "Delete"), Icon = new SymbolIcon(Symbol.Delete) };
+        delItem.Click += (_, _) => { SelectChatTarget(targetId); OnDeleteSelectedTargetClick(this, new RoutedEventArgs()); };
+        flyout.Items.Add(delItem);
+
+        return flyout;
     }
 
     private void RenderNeedsYouPanel(NeedsYou.Summary? summary)
     {
         NeedsYouList.Children.Clear();
-        NeedsYouList.Children.Add(new TextBlock
-        {
-            Text = summary is { TotalCount: > 0 } ? $"需要你（共 {summary.TotalCount} 项）" : "需要你（当前没有待处理项）",
-            Style = (Style)Application.Current.Resources["TitleLargeTextBlockStyle"]
-        });
-
         if (summary is null || summary.TotalCount == 0)
         {
-            NeedsYouList.Children.Add(new TextBlock
-            {
-                Text = "所有审批、提问、卡片和请求均已处理完毕。",
-                Opacity = 0.72
-            });
+            NeedsYouList.Children.Add(EmptyStateView.Build(
+                "\uE73E",
+                I18n.Tr("一切已处理完毕", "All caught up"),
+                I18n.Tr("当前没有待处理的审批、提问、卡片或请求。", "There are no pending approvals, questions, cards, or requests.")));
             return;
         }
+
+        NeedsYouList.Children.Add(new TextBlock
+        {
+            Text = I18n.Tr($"需要你（共 {summary.TotalCount} 项）", $"Needs You ({summary.TotalCount})"),
+            Style = (Style)Application.Current.Resources["TitleLargeTextBlockStyle"]
+        });
 
         foreach (var sec in summary.Sections)
         {
@@ -969,20 +1247,137 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private static Color ColorFromName(string? name) => (name?.ToLowerInvariant()) switch
+    private void ApplyCurrentTeamAppearance()
     {
-        "red" => Color.FromArgb(255, 255, 62, 81),
-        "orange" => Color.FromArgb(255, 255, 107, 26),
-        "yellow" => Color.FromArgb(255, 255, 176, 32),
-        "green" => Color.FromArgb(255, 16, 185, 129),
-        "cyan" => Color.FromArgb(255, 6, 182, 212),
-        "blue" or "deepseek" => Color.FromArgb(255, 77, 107, 254),
-        "violet" => Color.FromArgb(255, 139, 92, 246),
-        "magenta" or "rose" => Color.FromArgb(255, 244, 63, 133),
-        "brown" => Color.FromArgb(255, 154, 107, 68),
-        "black" or "charcoal" => Color.FromArgb(255, 45, 45, 45),
-        _ => Color.FromArgb(255, 138, 143, 152)
-    };
+        ThemeColorHelper.ApplyTeamAppearance(RootGrid, RootGrid, _teamPrefs);
+        // motion=quiet 关闭非必要动画过渡
+        var quiet = _teamPrefs.IsQuietMotion;
+        NoticeBannerBar.Transitions = quiet ? null : new Microsoft.UI.Xaml.Media.Animation.TransitionCollection();
+        VersionBannerBar.Transitions = quiet ? null : new Microsoft.UI.Xaml.Media.Animation.TransitionCollection();
+        // Windows 10 无 Mica 时回退到主题纯色底，避免半透明空背景
+        if (!MicaController.IsSupported() && !ThemeColorHelper.IsHighContrast() && RootGrid.Background is null)
+        {
+            var pal = DesignTokens.ResolvePalette(_teamPrefs, ThemeColorHelper.IsDark(RootGrid));
+            RootGrid.Background = new SolidColorBrush(ThemeColorHelper.FromHex(pal.Bg));
+        }
+    }
+
+    private void OnHighContrastChanged(Windows.UI.ViewManagement.AccessibilitySettings sender, object args)
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_closed) return;
+            ApplyCurrentTeamAppearance();
+            if (_controller is not null) RenderSnapshot(_controller.CurrentSnapshot);
+        });
+    }
+
+    private void OnRootActualThemeChanged(FrameworkElement sender, object args)
+    {
+        if (_closed) return;
+        ApplyCurrentTeamAppearance();
+    }
+
+    private void RegisterWindowAccelerators()
+    {
+        void AddAccel(VirtualKey key, VirtualKeyModifiers mod, Windows.Foundation.TypedEventHandler<KeyboardAccelerator, KeyboardAcceleratorInvokedEventArgs> handler)
+        {
+            var accel = new KeyboardAccelerator { Key = key, Modifiers = mod };
+            accel.Invoked += handler;
+            RootGrid.KeyboardAccelerators.Add(accel);
+        }
+
+        AddAccel(CommaKey, VirtualKeyModifiers.Control, OnSettingsAcceleratorInvoked);
+        AddAccel(VirtualKey.B, VirtualKeyModifiers.Control, (_, args) =>
+        {
+            if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
+            args.Handled = true;
+            ConnectedShell.IsPaneOpen = !ConnectedShell.IsPaneOpen;
+        });
+        AddAccel(VirtualKey.I, VirtualKeyModifiers.Control, (_, args) =>
+        {
+            if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
+            args.Handled = true;
+            SetInspectorOpen(!_inspectorOpen);
+        });
+        AddAccel(VirtualKey.Number1, VirtualKeyModifiers.Control, (_, args) =>
+        {
+            if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
+            args.Handled = true;
+            _showingNeedsYou = true;
+            RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
+        });
+        AddAccel(VirtualKey.Up, VirtualKeyModifiers.Control, (_, args) =>
+        {
+            if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
+            args.Handled = true;
+            SelectRelativeChat(-1);
+        });
+        AddAccel(VirtualKey.Down, VirtualKeyModifiers.Control, (_, args) =>
+        {
+            if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
+            args.Handled = true;
+            SelectRelativeChat(1);
+        });
+        AddAccel(VirtualKey.N, VirtualKeyModifiers.Control, (_, args) =>
+        {
+            if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings || _showingNeedsYou) return;
+            args.Handled = true;
+            ChatView.TriggerNewPart();
+        });
+        AddAccel(VirtualKey.L, VirtualKeyModifiers.Control, (_, args) =>
+        {
+            if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings || _showingNeedsYou) return;
+            args.Handled = true;
+            ChatView.FocusComposer();
+        });
+        AddAccel(VirtualKey.S, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, (s, args) =>
+        {
+            if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
+            args.Handled = true;
+            SetInspectorOpen(true);
+            _ = SideChatView.FocusAndOptionalAskAsync(null);
+        });
+        // Ctrl+/ (VK_OEM_2 = 191) 打开快捷键一览
+        AddAccel((VirtualKey)191, VirtualKeyModifiers.Control, (_, args) =>
+        {
+            args.Handled = true;
+            OnShowShortcutsClick(this, new RoutedEventArgs());
+        });
+    }
+
+    private void SelectRelativeChat(int delta)
+    {
+        var entries = _controller.CurrentSnapshot.Team?.Sections.SelectMany(s => s.Entries).ToList();
+        if (entries is null || entries.Count == 0) return;
+        var idx = entries.FindIndex(e => e.Id == _selectedTargetId);
+        var next = idx < 0 ? 0 : (idx + delta + entries.Count) % entries.Count;
+        SelectChatTarget(entries[next].Id);
+    }
+
+    private async void OnShowShortcutsClick(object sender, RoutedEventArgs e)
+    {
+        if (_closed || Content?.XamlRoot is null) return;
+        var dlg = new ContentDialog
+        {
+            Title = I18n.Tr("键盘快捷键", "Keyboard Shortcuts"),
+            Content = new ScrollViewer
+            {
+                MaxHeight = 420,
+                Content = new TextBlock
+                {
+                    Text = WindowsCommands.FormatHelpText(),
+                    FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
+                    FontSize = 13,
+                    IsTextSelectionEnabled = true,
+                    TextWrapping = TextWrapping.Wrap
+                }
+            },
+            CloseButtonText = I18n.Tr("关闭", "Close"),
+            XamlRoot = Content.XamlRoot
+        };
+        await dlg.ShowWithDefaultsAsync();
+    }
 
     private void OnReloadAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
     {
@@ -1031,7 +1426,7 @@ public sealed partial class MainWindow : Window
                 CloseButtonText = "关闭",
                 XamlRoot = Content.XamlRoot
             };
-            await dialog.ShowAsync();
+            await dialog.ShowWithDefaultsAsync();
         }
         finally
         {

@@ -142,13 +142,21 @@ public static class MarkdownRenderer
     private static UIElement BuildCodeBlock(string code)
     {
         var header = new Grid { ColumnDefinitions = { new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, new ColumnDefinition { Width = GridLength.Auto } } };
-        header.Children.Add(new TextBlock { Text = "代码", FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
-        var copyBtn = new Button { Content = "复制代码", FontSize = 11, Padding = new Thickness(8, 2, 8, 2) };
+        header.Children.Add(new TextBlock { Text = I18n.Tr("代码", "Code"), FontSize = 11, Opacity = 0.7, VerticalAlignment = VerticalAlignment.Center });
+        var copyBtn = new Button
+        {
+            Content = I18n.Tr("复制代码", "Copy code"),
+            FontSize = 11,
+            Padding = new Thickness(8, 2, 8, 2),
+            Opacity = 0 // 默认隐藏，悬停或键盘聚焦时显示
+        };
         copyBtn.Click += (_, _) =>
         {
             CopyTextToClipboard(code);
-            copyBtn.Content = "已复制";
+            copyBtn.Content = I18n.Tr("已复制", "Copied");
         };
+        copyBtn.GotFocus += (_, _) => copyBtn.Opacity = 1;
+        copyBtn.LostFocus += (_, _) => copyBtn.Opacity = 0;
         Grid.SetColumn(copyBtn, 1);
         header.Children.Add(copyBtn);
 
@@ -171,15 +179,21 @@ public static class MarkdownRenderer
         panel.Children.Add(header);
         panel.Children.Add(scroller);
 
-        return new Border
+        var border = new Border
         {
             Padding = new Thickness(10),
-            CornerRadius = new CornerRadius(6),
-            Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 128, 128, 128)),
-            BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(48, 128, 128, 128)),
+            CornerRadius = new CornerRadius(DesignTokens.Radius.Md),
+            Background = ThemeColorHelper.ThemeBrush("DshCodeBlockBgBrush"),
+            BorderBrush = ThemeColorHelper.ThemeBrush("DshCodeBlockBorderBrush"),
             BorderThickness = new Thickness(1),
             Child = panel
         };
+        border.PointerEntered += (_, _) => copyBtn.Opacity = 1;
+        border.PointerExited += (_, _) =>
+        {
+            if (copyBtn.FocusState == FocusState.Unfocused) copyBtn.Opacity = 0;
+        };
+        return border;
     }
 
     private static UIElement BuildTableBlock(
@@ -232,8 +246,8 @@ public static class MarkdownRenderer
         return new Border
         {
             Padding = new Thickness(8),
-            CornerRadius = new CornerRadius(6),
-            BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(48, 128, 128, 128)),
+            CornerRadius = new CornerRadius(DesignTokens.Radius.Md),
+            BorderBrush = ThemeColorHelper.ThemeBrush("DshCodeBlockBorderBrush"),
             BorderThickness = new Thickness(1),
             Child = outer
         };

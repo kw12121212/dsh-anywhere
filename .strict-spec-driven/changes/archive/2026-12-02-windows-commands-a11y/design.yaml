@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-commands-a11y
+approach:
+  - Dsh.Core 新增 WindowsCommands.cs 定义 12 条桌面命令（Id / Shortcut / LabelZh / LabelEn / Category），xUnit 断言：无重复快捷键、不含系统保留键（Ctrl+C/V/X/A/Z/W/Q/Tab）、全部英文标签不含任何 CJK 字符；同时为 I18n/ConnectionCopy 补全英文模式下无中文残留的单元测试。
+  - windows/App 新增 DialogHelper.ConfigureDefaultButtons(ContentDialog) 并审计全仓所有 ContentDialog 确保统一设置 DefaultButton（有 PrimaryButtonText 时设为 Primary，否则 Close）与 CloseButtonText，使 Enter 确认、Esc 取消在全部对话框一致生效。
+  - MainWindow 注册完整 KeyboardAccelerators（含 Ctrl+B 切侧栏、Ctrl+I 切详情、Ctrl+1 需要你、Ctrl+Up/Down 上下聊天、Ctrl+N 新分段、Ctrl+L 聚焦输入、Ctrl+Shift+S 旁路、Ctrl+/ 快捷键一览），所有按钮与 CommandBar 项通过 ToolTipService.ToolTip 展示对应快捷键并设置 AutomationProperties.Name；MainWindow、BotChatView、SideChatPanel 暴露 ApplyLocalization() 在语言切换（含系统语言自动识别）时即时刷新全部界面文案，English 模式下无未本地化中文。
+decisions:
+  avoid-system-reserved-shortcuts:
+    decision: 桌面命令集全部采用 Ctrl(+Shift) 组合且避开 Ctrl+C/V/X/A/Z/Y/W/Q/F4 等系统与编辑保留键
+    rationale: 避免在输入框内与剪贴板/撤销/全选等基本文本编辑快捷键冲突。
+  runtime-localization-refresh:
+    decision: 在 MainWindow/BotChatView/SideChatPanel 实现显式 ApplyLocalization() 方法，按 I18n.Current 刷新所有静态 XAML 文本、占位符、工具提示与 AutomationProperties.Name
+    rationale: WinUI 3 非打包应用在运行时即时切换中/英语言时，XAML 静态 Text 属性不会自动重载；显式刷新确保切到 English 后立即生效且无需重启。
+alternatives:
+  - option: 依赖 .resw 资源文件并要求用户重启应用生效
+    reason: 非打包模式下 PRI 资源热切成本高且与既有 I18n.Tr 双语体系割裂，显式刷新既统一又零重启。
+risks:
+  - 若后续新增 XAML 控件忘记加入 ApplyLocalization() 可能引入英文模式中文残留；在核心与视图层用单测与源码扫描守卫。

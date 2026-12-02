@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-design-tokens
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: Windows 原生端尚未接入 shared-design-tokens，视图层散落与 tokens.json 漂移的硬编码色值，且团队偏好的主题配色、强调色、平铺布局与安静动效尚未在主窗口生效，也未针对高对比度模式提供系统色回退。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: shared-design-tokens 已归档建立 testdata/design/tokens.json，启动 windows-ui-polish 里程碑第 1/4 项。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 完成 Dsh.Core 令牌常量与 xUnit 锁定、TeamPrefs 真实 DS-Bot 外观字段对齐、App 浅/深/高对比资源字典与唯一颜色解析入口、清除散落硬编码色值并让团队配色/强调色/layout=flat/motion=quiet 实时生效。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: dotnet test windows/Core 通过 DesignTokensTests 逐项锁定与 WCAG 对比度断言；App 无散落漂移硬编码色值；切换团队主题/强调色/layout=flat/motion=quiet 实时反映在主窗口与聊天区，系统高对比度下自动回退系统色。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改动标题栏/侧栏导航结构与聊天输入控件（由后续 windows-fluent-shell 与 windows-chat-composer 承接）；不改 Android/macOS 客户端。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: windows-ui-gap-audit
+    question: windows-native-* 归档后，哪些打磨项已经达标？
+    context: windows-ui-polish intake 要求实施前对 windows/App 做只读差距审计。
+    answer: 审计确认：MicaBackdrop 已初步启用但缺 Win10 纯色回退；其余四类（共享令牌与高对比资源字典、扩展标题栏/ListView 可折叠侧栏/照片头像/CommandBar/AutoSuggestBox、气泡贴右不跳动/统一多行输入框/代码块悬停复制/右键菜单、完整 Ctrl 快捷键/无障碍名称/全量英文模式）均存在明确差距，全部保留实施。
+    status: resolved
+    kind: technical
+    answered_by: roadmap

@@ -32,16 +32,20 @@ public sealed partial class BotChatView : UserControl
         public string? ReceiptId { get; set; }
     }
 
+    private const double UserBubbleMaxWidth = 620;
+
     private readonly ChatCache<ChatRender.Item> _cache = new();
     private readonly ScrollMemory _scrollMemory = new();
     private readonly Outbox _outbox = new();
     private readonly ChatRender.StreamBuffer _streamBuffer = new();
     private readonly List<PendingAttachment> _pendingAttachments = [];
     private readonly PendingDockPanel _dockPanel = new();
+    private readonly UnifiedComposerControl _composer = new(showAttachButton: true);
 
     private WindowsSessionController? _controller;
     private OptimisticWriteCoordinator? _optimistic;
     private DshJsonObject? _latestStateRaw;
+    private TeamPrefsRecord _teamPrefs = new();
     private nint _hwnd;
     private string? _hostKey;
     private TeamHome.Entry? _currentEntry;
@@ -82,6 +86,11 @@ public sealed partial class BotChatView : UserControl
     {
         InitializeComponent();
         DockSlot.Content = _dockPanel;
+        _composer.SendRequested += () => _ = SendComposerAsync();
+        _composer.AttachRequested += () => _ = PickAttachmentAsync();
+        _composer.InputTextChanged += OnComposerTextChanged;
+        _composer.PasteImageRequested += TryPasteClipboardImageAsync;
+        ComposerSlot.Content = _composer;
     }
 
     public void BindController(WindowsSessionController controller, nint hwnd = 0, OptimisticWriteCoordinator? optimistic = null)
@@ -95,9 +104,20 @@ public sealed partial class BotChatView : UserControl
     public void UpdateStateRaw(DshJsonObject? stateRaw)
     {
         _latestStateRaw = stateRaw;
+        var nextPrefs = TeamPrefsRecord.Decode(stateRaw);
+        var appearanceChanged = nextPrefs.Theme != _teamPrefs.Theme
+            || nextPrefs.Accent != _teamPrefs.Accent
+            || nextPrefs.IsFlatLayout != _teamPrefs.IsFlatLayout
+            || nextPrefs.IsQuietMotion != _teamPrefs.IsQuietMotion;
+        _teamPrefs = nextPrefs;
         _currentRoster = RoomChat.Roster(stateRaw);
         RefreshDock();
         RefreshStatusBars();
+        if (appearanceChanged && _currentEntry is not null)
+        {
+            RenderMessages();
+            RenderOutbox();
+        }
     }
 
     private void RefreshDock()
@@ -119,9 +139,42 @@ public sealed partial class BotChatView : UserControl
     {
         _enterToSend = enterToSend;
         _hostKey = hostKey;
-        ComposerBox.PlaceholderText = enterToSend
-            ? "输入消息（Enter 发送，Shift+Enter 换行）"
-            : "输入消息（Ctrl+Enter 发送，Enter 换行）";
+        _composer.EnterToSend = enterToSend;
+        ApplyLocalization();
+    }
+
+    public void ApplyLocalization()
+    {
+        _composer.SetLabels(I18n.Tr("发送", "Send"));
+        DropHighlightText.Text = I18n.Tr("松开鼠标以添加附件", "Drop files to attach");
+        PartSelector.PlaceholderText = I18n.Tr("分段", "Part");
+        StopButton.Label = I18n.Tr("停止", "Stop");
+        ResumeButton.Label = I18n.Tr("恢复", "Resume");
+        SideChatButton.Label = I18n.Tr("旁路", "Side");
+        NewPartButton.Label = I18n.Tr("新分段", "New part");
+        QuickModelButton.Label = I18n.Tr("模型", "Model");
+        RoomProgressButton.Label = I18n.Tr("群进度", "Group progress");
+        StopMemberButton.Label = I18n.Tr("停止成员", "Stop member");
+        QuoteChatButton.Label = I18n.Tr("引用聊天", "Quote chat");
+        StatsButton.Label = I18n.Tr("运行统计", "Run stats");
+        ExchangeButton.Label = I18n.Tr("Bot 间消息", "Bot exchange");
+        LoadEarlierButton.Content = I18n.Tr("加载更早记录", "Load earlier messages");
+        JumpToLatestButton.Content = I18n.Tr("回到最新", "Jump to latest");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(StopButton, I18n.Tr("停止当前工作", "Stop current work"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ResumeButton, I18n.Tr("恢复工作", "Resume work"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(SideChatButton, I18n.Tr("打开旁路提问 (Ctrl+Shift+S)", "Open Side chat (Ctrl+Shift+S)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(NewPartButton, I18n.Tr("新建聊天分段 (Ctrl+N)", "New chat part (Ctrl+N)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(QuickModelButton, I18n.Tr("切换模型", "Switch model"));
+        ToolTipService.SetToolTip(SideChatButton, I18n.Tr("打开旁路提问 (Ctrl+Shift+S)", "Open Side chat (Ctrl+Shift+S)"));
+        ToolTipService.SetToolTip(NewPartButton, I18n.Tr("新建聊天分段 (Ctrl+N)", "New chat part (Ctrl+N)"));
+    }
+
+    public void FocusComposer() => _composer.FocusInput();
+    public void TriggerNewPart() => OnNewPartClick(this, new RoutedEventArgs());
+    public void TriggerStopOrResume()
+    {
+        if (StopButton.Visibility == Visibility.Visible) OnStopClick(this, new RoutedEventArgs());
+        else OnResumeClick(this, new RoutedEventArgs());
     }
 
     public async Task OpenTargetAsync(TeamHome.Entry entry, IReadOnlyDictionary<string, RoomChat.Speaker>? roster = null)
@@ -325,9 +378,19 @@ public sealed partial class BotChatView : UserControl
     {
         LoadEarlierButton.Visibility = _cursor is not null ? Visibility.Visible : Visibility.Collapsed;
         MessagesStack.Children.Clear();
-        foreach (var item in _items)
+        if (_items.Count == 0 && _currentEntry is not null && StreamingBubble.Visibility != Visibility.Visible)
         {
-            MessagesStack.Children.Add(BuildItemElement(item));
+            MessagesStack.Children.Add(EmptyStateView.Build(
+                "\uE8BD",
+                I18n.Tr($"与 {_currentEntry.Name} 开始对话", $"Start chatting with {_currentEntry.Name}"),
+                I18n.Tr("在下方输入消息、拖入文件或粘贴图片即可开始。", "Type a message, drop files, or paste an image below.")));
+        }
+        else
+        {
+            foreach (var item in _items)
+            {
+                MessagesStack.Children.Add(BuildItemElement(item));
+            }
         }
         RenderOutbox();
     }
@@ -349,19 +412,51 @@ public sealed partial class BotChatView : UserControl
                         readMoreBtn.Click += async (_, _) => await OpenFullTextDialogAsync(wholeJson);
                         stack.Children.Add(readMoreBtn);
                     }
-                    return new Border
+                    var dark = ThemeColorHelper.IsDark(this);
+                    Border bubble;
+                    if (_teamPrefs.IsFlatLayout)
                     {
-                        Padding = new Thickness(12),
-                        CornerRadius = new CornerRadius(8),
-                        HorizontalAlignment = m.Data.FromUser ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
-                        MaxWidth = m.Data.FromUser ? 620 : double.PositiveInfinity,
-                        Background = m.Data.FromUser
-                            ? new SolidColorBrush(Windows.UI.Color.FromArgb(32, 77, 107, 254))
-                            : (Brush)Application.Current.Resources["CardBackgroundFillColorDefaultBrush"],
-                        BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
-                        BorderThickness = new Thickness(1),
-                        Child = stack
-                    };
+                        bubble = new Border
+                        {
+                            Padding = new Thickness(DesignTokens.Spacing.Md),
+                            CornerRadius = new CornerRadius(0),
+                            HorizontalAlignment = m.Data.FromUser ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
+                            MaxWidth = m.Data.FromUser ? UserBubbleMaxWidth : double.PositiveInfinity,
+                            Background = m.Data.FromUser
+                                ? ThemeColorHelper.UserBubbleBrush(_teamPrefs, dark)
+                                : null,
+                            BorderBrush = m.Data.FromUser
+                                ? ThemeColorHelper.UserBubbleBorderBrush(_teamPrefs, dark)
+                                : ThemeColorHelper.ThemeBrush("CardStrokeColorDefaultBrush"),
+                            BorderThickness = m.Data.FromUser ? new Thickness(2, 0, 0, 0) : new Thickness(0, 0, 0, 1),
+                            Child = stack
+                        };
+                    }
+                    else
+                    {
+                        bubble = new Border
+                        {
+                            Padding = new Thickness(DesignTokens.Spacing.Md),
+                            CornerRadius = new CornerRadius(DesignTokens.Radius.Md),
+                            HorizontalAlignment = m.Data.FromUser ? HorizontalAlignment.Right : HorizontalAlignment.Stretch,
+                            MaxWidth = m.Data.FromUser ? UserBubbleMaxWidth : double.PositiveInfinity,
+                            Background = m.Data.FromUser
+                                ? ThemeColorHelper.UserBubbleBrush(_teamPrefs, dark)
+                                : ThemeColorHelper.ThemeBrush("CardBackgroundFillColorDefaultBrush"),
+                            BorderBrush = m.Data.FromUser
+                                ? ThemeColorHelper.UserBubbleBorderBrush(_teamPrefs, dark)
+                                : ThemeColorHelper.ThemeBrush("CardStrokeColorDefaultBrush"),
+                            BorderThickness = new Thickness(1),
+                            Child = stack
+                        };
+                    }
+                    var msgFlyout = new MenuFlyout();
+                    var copyMsg = new MenuFlyoutItem { Text = I18n.Tr("复制消息内容", "Copy message"), Icon = new SymbolIcon(Symbol.Copy) };
+                    var capturedMarkdown = m.Data.Markdown;
+                    copyMsg.Click += (_, _) => MarkdownRenderer.CopyTextToClipboard(capturedMarkdown);
+                    msgFlyout.Items.Add(copyMsg);
+                    bubble.ContextFlyout = msgFlyout;
+                    return bubble;
                 }
             case ChatRender.Item.Image img:
                 {
@@ -384,40 +479,71 @@ public sealed partial class BotChatView : UserControl
                     saveBtn.Click += async (_, _) => await DownloadAndHandleFileAsync(pf, saveAs: true);
                     row.Children.Add(openBtn);
                     row.Children.Add(saveBtn);
-                    return new Border
+                    var fileBorder = new Border
                     {
                         Padding = new Thickness(10),
-                        CornerRadius = new CornerRadius(6),
-                        BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                        CornerRadius = new CornerRadius(DesignTokens.Radius.Md),
+                        BorderBrush = ThemeColorHelper.ThemeBrush("CardStrokeColorDefaultBrush"),
                         BorderThickness = new Thickness(1),
                         Child = row
                     };
+                    var fileFlyout = new MenuFlyout();
+                    var openItem = new MenuFlyoutItem { Text = I18n.Tr("打开", "Open"), Icon = new SymbolIcon(Symbol.OpenFile) };
+                    openItem.Click += async (_, _) => await DownloadAndHandleFileAsync(pf, saveAs: false);
+                    var saveItem = new MenuFlyoutItem { Text = I18n.Tr("另存为", "Save as"), Icon = new SymbolIcon(Symbol.Save) };
+                    saveItem.Click += async (_, _) => await DownloadAndHandleFileAsync(pf, saveAs: true);
+                    var copyNameItem = new MenuFlyoutItem { Text = I18n.Tr("复制文件名", "Copy file name"), Icon = new SymbolIcon(Symbol.Copy) };
+                    copyNameItem.Click += (_, _) => MarkdownRenderer.CopyTextToClipboard(pf.Name);
+                    fileFlyout.Items.Add(openItem);
+                    fileFlyout.Items.Add(saveItem);
+                    fileFlyout.Items.Add(copyNameItem);
+                    fileBorder.ContextFlyout = fileFlyout;
+                    return fileBorder;
                 }
             case ChatRender.Item.FileAttachment fa:
                 {
                     var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-                    row.Children.Add(new TextBlock { Text = $"📎 {fa.Name ?? "文件附件"}", VerticalAlignment = VerticalAlignment.Center });
-                    var readBtn = new Button { Content = "阅读文本", FontSize = 12, Padding = new Thickness(8, 2, 8, 2) };
+                    row.Children.Add(new TextBlock { Text = $"📎 {fa.Name ?? I18n.Tr("文件附件", "Attachment")}", VerticalAlignment = VerticalAlignment.Center });
+                    var readBtn = new Button { Content = I18n.Tr("阅读文本", "Read text"), FontSize = 12, Padding = new Thickness(8, 2, 8, 2) };
                     var refJson = fa.RefJson;
                     readBtn.Click += async (_, _) => await OpenFullTextDialogAsync(refJson);
                     row.Children.Add(readBtn);
-                    return new Border
+                    var faBorder = new Border
                     {
                         Padding = new Thickness(10),
-                        CornerRadius = new CornerRadius(6),
-                        BorderBrush = (Brush)Application.Current.Resources["CardStrokeColorDefaultBrush"],
+                        CornerRadius = new CornerRadius(DesignTokens.Radius.Md),
+                        BorderBrush = ThemeColorHelper.ThemeBrush("CardStrokeColorDefaultBrush"),
                         BorderThickness = new Thickness(1),
                         Child = row
                     };
+                    var faFlyout = new MenuFlyout();
+                    var readItem = new MenuFlyoutItem { Text = I18n.Tr("阅读文本", "Read text"), Icon = new SymbolIcon(Symbol.Document) };
+                    readItem.Click += async (_, _) => await OpenFullTextDialogAsync(refJson);
+                    var copyFaName = new MenuFlyoutItem { Text = I18n.Tr("复制文件名", "Copy file name"), Icon = new SymbolIcon(Symbol.Copy) };
+                    copyFaName.Click += (_, _) => MarkdownRenderer.CopyTextToClipboard(fa.Name ?? "");
+                    faFlyout.Items.Add(readItem);
+                    faFlyout.Items.Add(copyFaName);
+                    faBorder.ContextFlyout = faFlyout;
+                    return faBorder;
                 }
             case ChatRender.Item.ToolCard t:
-                return new Expander
                 {
-                    Header = $"工具：{t.Name ?? "步骤"}",
-                    Content = new TextBlock { Text = t.Summary ?? "已执行", TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    IsExpanded = false
-                };
+                    var toolTitle = t.Name ?? I18n.Tr("步骤", "Step");
+                    var toolSummary = t.Summary ?? I18n.Tr("已执行", "Completed");
+                    var expander = new Expander
+                    {
+                        Header = $"{I18n.Tr("工具：", "Tool: ")}{toolTitle}",
+                        Content = new TextBlock { Text = toolSummary, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true },
+                        HorizontalAlignment = HorizontalAlignment.Stretch,
+                        IsExpanded = false
+                    };
+                    var toolFlyout = new MenuFlyout();
+                    var copyTool = new MenuFlyoutItem { Text = I18n.Tr("复制工具输出", "Copy tool summary"), Icon = new SymbolIcon(Symbol.Copy) };
+                    copyTool.Click += (_, _) => MarkdownRenderer.CopyTextToClipboard($"{toolTitle}\n{toolSummary}");
+                    toolFlyout.Items.Add(copyTool);
+                    expander.ContextFlyout = toolFlyout;
+                    return expander;
+                }
             case ChatRender.Item.SystemLine s:
                 return new TextBlock
                 {
@@ -466,8 +592,8 @@ public sealed partial class BotChatView : UserControl
                     return new Border
                     {
                         Padding = new Thickness(10),
-                        CornerRadius = new CornerRadius(6),
-                        Background = new SolidColorBrush(Windows.UI.Color.FromArgb(20, 128, 128, 128)),
+                        CornerRadius = new CornerRadius(DesignTokens.Radius.Md),
+                        Background = ThemeColorHelper.ThemeBrush("DshSurfaceSubtleBrush"),
                         Child = row
                     };
                 }
@@ -484,35 +610,60 @@ public sealed partial class BotChatView : UserControl
         foreach (var entry in _outbox.Entries(key))
         {
             var stack = new StackPanel { Spacing = 4 };
-            stack.Children.Add(new TextBlock { Text = entry.Display, TextWrapping = TextWrapping.Wrap });
+            // 与已确认用户气泡保持完全一致的头部标签、宽度、内边距与右对齐，消除确认瞬间跳动
+            stack.Children.Add(new TextBlock { Text = I18n.Tr("你", "You"), FontSize = 11, Opacity = 0.7 });
+            stack.Children.Add(new TextBlock { Text = entry.Display, TextWrapping = TextWrapping.Wrap, IsTextSelectionEnabled = true });
             var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             var stateText = entry.State switch
             {
-                Outbox.EntryState.Sending => "发送中...",
-                Outbox.EntryState.Sent => "已发送，等待确认...",
-                _ => "未发送"
+                Outbox.EntryState.Sending => I18n.Tr("发送中...", "Sending..."),
+                Outbox.EntryState.Sent => I18n.Tr("已发送，等待确认...", "Sent, awaiting confirmation..."),
+                _ => I18n.Tr("未发送", "Not sent")
             };
             footer.Children.Add(new TextBlock { Text = stateText, FontSize = 11, Opacity = 0.75, VerticalAlignment = VerticalAlignment.Center });
+            var entryId = entry.Id;
             if (entry.State == Outbox.EntryState.Failed)
             {
-                var id = entry.Id;
-                var retryBtn = new Button { Content = "重试", FontSize = 11, Padding = new Thickness(8, 2, 8, 2) };
-                retryBtn.Click += async (_, _) => await RetryOutboxEntryAsync(id);
-                var delBtn = new Button { Content = "删除", FontSize = 11, Padding = new Thickness(8, 2, 8, 2) };
-                delBtn.Click += (_, _) => { _outbox.Remove(id); RenderOutbox(); };
+                var retryBtn = new Button { Content = I18n.Tr("重试", "Retry"), FontSize = 11, Padding = new Thickness(8, 2, 8, 2) };
+                retryBtn.Click += async (_, _) => await RetryOutboxEntryAsync(entryId);
+                var delBtn = new Button { Content = I18n.Tr("删除", "Delete"), FontSize = 11, Padding = new Thickness(8, 2, 8, 2) };
+                delBtn.Click += (_, _) => { _outbox.Remove(entryId); RenderOutbox(); };
                 footer.Children.Add(retryBtn);
                 footer.Children.Add(delBtn);
             }
             stack.Children.Add(footer);
-            OutboxStack.Children.Add(new Border
+            var dark = ThemeColorHelper.IsDark(this);
+            var outboxBorder = new Border
             {
-                Padding = new Thickness(10),
-                CornerRadius = new CornerRadius(8),
+                Padding = new Thickness(DesignTokens.Spacing.Md),
+                CornerRadius = new CornerRadius(_teamPrefs.IsFlatLayout ? 0 : DesignTokens.Radius.Md),
                 HorizontalAlignment = HorizontalAlignment.Right,
-                MaxWidth = 560,
-                Background = new SolidColorBrush(Windows.UI.Color.FromArgb(24, 255, 165, 0)),
+                MaxWidth = UserBubbleMaxWidth,
+                Background = entry.State == Outbox.EntryState.Failed
+                    ? ThemeColorHelper.SemanticContainerBrush("warning", dark)
+                    : ThemeColorHelper.UserBubbleBrush(_teamPrefs, dark),
+                BorderBrush = entry.State == Outbox.EntryState.Failed
+                    ? ThemeColorHelper.SemanticFgBrush("warning", dark)
+                    : ThemeColorHelper.UserBubbleBorderBrush(_teamPrefs, dark),
+                BorderThickness = _teamPrefs.IsFlatLayout ? new Thickness(2, 0, 0, 0) : new Thickness(1),
                 Child = stack
-            });
+            };
+            var flyout = new MenuFlyout();
+            var copyItem = new MenuFlyoutItem { Text = I18n.Tr("复制消息内容", "Copy message"), Icon = new SymbolIcon(Symbol.Copy) };
+            var capturedDisplay = entry.Display;
+            copyItem.Click += (_, _) => MarkdownRenderer.CopyTextToClipboard(capturedDisplay);
+            flyout.Items.Add(copyItem);
+            if (entry.State == Outbox.EntryState.Failed)
+            {
+                var retryItem = new MenuFlyoutItem { Text = I18n.Tr("重试发送", "Retry send"), Icon = new SymbolIcon(Symbol.Refresh) };
+                retryItem.Click += async (_, _) => await RetryOutboxEntryAsync(entryId);
+                flyout.Items.Add(retryItem);
+            }
+            var deleteItem = new MenuFlyoutItem { Text = I18n.Tr("删除", "Delete"), Icon = new SymbolIcon(Symbol.Delete) };
+            deleteItem.Click += (_, _) => { _outbox.Remove(entryId); RenderOutbox(); };
+            flyout.Items.Add(deleteItem);
+            outboxBorder.ContextFlyout = flyout;
+            OutboxStack.Children.Add(outboxBorder);
         }
     }
 
@@ -545,10 +696,10 @@ public sealed partial class BotChatView : UserControl
             return;
         }
         var receipts = _pendingAttachments.Where(a => a.ReceiptId is not null).Select(a => a.ReceiptId!).ToList();
-        var text = ComposerBox.Text.Trim();
+        var text = _composer.Text.Trim();
         if (receipts.Count == 0 && _currentEntry.Kind == TeamHome.EntryKind.Bot && SideChat.TryParseSideCommand(text, out var sideQ))
         {
-            ComposerBox.Text = "";
+            _composer.Text = "";
             OpenSideChatRequested?.Invoke(sideQ);
             return;
         }
@@ -562,7 +713,7 @@ public sealed partial class BotChatView : UserControl
             ? (text.Length > 0 ? $"{text}\n[已附 {receipts.Count} 个附件]" : $"[已附 {receipts.Count} 个附件]")
             : text;
 
-        ComposerBox.Text = "";
+        _composer.Text = "";
         _pendingAttachments.Clear();
         RenderPendingAttachments();
         ShowNotice(null);
@@ -589,14 +740,14 @@ public sealed partial class BotChatView : UserControl
         RenderOutbox();
     }
 
-    private void OnComposerTextChanged(object sender, TextChangedEventArgs e)
+    private void OnComposerTextChanged(string text)
     {
         if (_currentEntry?.Kind != TeamHome.EntryKind.Room)
         {
             MentionPopupBorder.Visibility = Visibility.Collapsed;
             return;
         }
-        var query = ChatBars.ExtractMentionQuery(ComposerBox.Text);
+        var query = ChatBars.ExtractMentionQuery(text);
         if (query is null)
         {
             MentionPopupBorder.Visibility = Visibility.Collapsed;
@@ -618,10 +769,10 @@ public sealed partial class BotChatView : UserControl
             var btn = new Button { Content = $"@{name}", FontSize = 12, Padding = new Thickness(8, 2, 8, 2) };
             btn.Click += (_, _) =>
             {
-                ComposerBox.Text = ChatBars.InsertMention(ComposerBox.Text, name);
-                ComposerBox.SelectionStart = ComposerBox.Text.Length;
+                _composer.Text = ChatBars.InsertMention(_composer.Text, name);
+                _composer.SelectionStart = _composer.Text.Length;
                 MentionPopupBorder.Visibility = Visibility.Collapsed;
-                ComposerBox.Focus(FocusState.Programmatic);
+                _composer.FocusInput();
             };
             MentionListStack.Children.Add(btn);
         }
@@ -655,7 +806,7 @@ public sealed partial class BotChatView : UserControl
             };
             panel.Children.Add(btn);
         }
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     private async void OnQuoteChatClick(object sender, RoutedEventArgs e)
@@ -671,12 +822,12 @@ public sealed partial class BotChatView : UserControl
             var btn = new Button { Content = $"{entry.Name}：{I18n.Clip(excerpt, 60)}", HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left };
             btn.Click += (_, _) =>
             {
-                ComposerBox.Text = ChatBars.FormatQuotedChat(entry.Name, excerpt) + ComposerBox.Text;
+                _composer.Text = ChatBars.FormatQuotedChat(entry.Name, excerpt) + _composer.Text;
                 dlg.Hide();
             };
             panel.Children.Add(btn);
         }
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     private void RefreshStatusBars()
@@ -774,30 +925,7 @@ public sealed partial class BotChatView : UserControl
         StatusBarsStack.Visibility = StatusBarsStack.Children.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
-    private async void OnSendClick(object sender, RoutedEventArgs e) => await SendComposerAsync();
-
-    private async void OnComposerPreviewKeyDown(object sender, KeyRoutedEventArgs e)
-    {
-        var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control).HasFlag(CoreVirtualKeyStates.Down);
-        if (ctrl && e.Key == VirtualKey.V)
-        {
-            if (await TryPasteClipboardImageAsync())
-            {
-                e.Handled = true;
-                return;
-            }
-        }
-        if (e.Key != VirtualKey.Enter) return;
-        var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift).HasFlag(CoreVirtualKeyStates.Down);
-        var shouldSend = _enterToSend ? !shift : ctrl;
-        if (shouldSend)
-        {
-            e.Handled = true;
-            await SendComposerAsync();
-        }
-    }
-
-    private async void OnPickAttachmentClick(object sender, RoutedEventArgs e)
+    private async Task PickAttachmentAsync()
     {
         if (_hwnd == 0) return;
         var picker = new FileOpenPicker();
@@ -816,11 +944,18 @@ public sealed partial class BotChatView : UserControl
         if (e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
+            DropHighlightOverlay.Visibility = Visibility.Visible;
         }
+    }
+
+    private void OnChatDragLeave(object sender, DragEventArgs e)
+    {
+        DropHighlightOverlay.Visibility = Visibility.Collapsed;
     }
 
     private async void OnChatDrop(object sender, DragEventArgs e)
     {
+        DropHighlightOverlay.Visibility = Visibility.Collapsed;
         if (!e.DataView.Contains(StandardDataFormats.StorageItems)) return;
         var items = await e.DataView.GetStorageItemsAsync();
         foreach (var item in items)
@@ -837,12 +972,37 @@ public sealed partial class BotChatView : UserControl
         try
         {
             var content = Clipboard.GetContent();
+            if (content.Contains(StandardDataFormats.StorageItems))
+            {
+                var items = await content.GetStorageItemsAsync();
+                var handled = false;
+                foreach (var item in items)
+                {
+                    if (item is StorageFile file)
+                    {
+                        await EnqueueStorageFileAsync(file);
+                        handled = true;
+                    }
+                }
+                if (handled) return true;
+            }
             if (!content.Contains(StandardDataFormats.Bitmap)) return false;
             var streamRef = await content.GetBitmapAsync();
             using var rawStream = await streamRef.OpenReadAsync();
+            // 先读原始字节识别魔数格式（PNG/JPEG/WebP/GIF），大图按长边缩放后按真实魔数命名
+            var rawBytes = new byte[rawStream.Size];
+            rawStream.Seek(0);
+            await rawStream.ReadAsync(rawBytes.AsBuffer(), (uint)rawBytes.Length, InputStreamOptions.None);
+            rawStream.Seek(0);
+            var detectedRaw = AttachmentLogic.DetectImageFormatAndName(rawBytes);
             var pngBytes = await EncodeStreamToResizedPngAsync(rawStream);
             if (pngBytes.Length == 0) return false;
-            await UploadAndTrackAttachmentAsync($"paste-{DateTimeOffset.UtcNow.ToUnixTimeSeconds()}.png", "image/png", pngBytes);
+            var detectedOut = AttachmentLogic.DetectImageFormatAndName(pngBytes);
+            // 若原始图像未缩放且为 JPEG/WebP/GIF 则保留原字节与真实扩展名，否则输出缩放后 PNG
+            var useOriginal = rawBytes.Length > 0 && rawBytes.Length <= 4 * 1024 * 1024 && detectedRaw.Extension != "png";
+            var finalBytes = useOriginal ? rawBytes : pngBytes;
+            var finalMeta = useOriginal ? detectedRaw : detectedOut;
+            await UploadAndTrackAttachmentAsync(finalMeta.SuggestedName, finalMeta.Mime, finalBytes);
             return true;
         }
         catch
@@ -930,6 +1090,7 @@ public sealed partial class BotChatView : UserControl
     private void RenderPendingAttachments()
     {
         PendingAttachmentsBar.Children.Clear();
+        _composer.HasExternalPayload = _pendingAttachments.Any(a => a.State == UploadState.Ready);
         PendingAttachmentsBar.Visibility = _pendingAttachments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         foreach (var item in _pendingAttachments)
         {
@@ -1007,7 +1168,7 @@ public sealed partial class BotChatView : UserControl
 
         await LoadCurrentAsync();
         var dlg = new ContentDialog { Title = "图片查看", Content = panel, CloseButtonText = "关闭", XamlRoot = XamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     private async Task DownloadAndHandleFileAsync(ChatRender.Item.PresentedFile pf, bool saveAs)
@@ -1146,7 +1307,7 @@ public sealed partial class BotChatView : UserControl
             CloseButtonText = "关闭",
             XamlRoot = XamlRoot
         };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     private void OnMessageScrollChanged(object sender, ScrollViewerViewChangedEventArgs e)

@@ -77,7 +77,7 @@ public static class PrefsAppearanceDialogs
             }
         };
 
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     public static async Task ShowSectionsDialogAsync(XamlRoot xamlRoot, WindowsSessionController controller)
@@ -123,7 +123,7 @@ public static class PrefsAppearanceDialogs
                 {
                     var nameBox = new TextBox { Header = "新名称", Text = secCopy.Name };
                     var renameDlg = new ContentDialog { Title = $"重命名分组「{secCopy.Name}」", Content = nameBox, PrimaryButtonText = "保存", CloseButtonText = "取消", XamlRoot = xamlRoot };
-                    if (await renameDlg.ShowAsync() == ContentDialogResult.Primary)
+                    if (await renameDlg.ShowWithDefaultsAsync() == ContentDialogResult.Primary)
                     {
                         await controller.CallBotActionAsync("section-save", TeamSections.Requests.Rename(secCopy.Id, nameBox.Text));
                         await controller.RefreshStateAsync();
@@ -142,7 +142,7 @@ public static class PrefsAppearanceDialogs
                         DefaultButton = ContentDialogButton.Close,
                         XamlRoot = xamlRoot
                     };
-                    if (await confirm.ShowAsync() == ContentDialogResult.Primary)
+                    if (await confirm.ShowWithDefaultsAsync() == ContentDialogResult.Primary)
                     {
                         await controller.CallBotActionAsync("section-delete", TeamSections.Requests.Delete(secCopy.Id));
                         await controller.RefreshStateAsync();
@@ -178,6 +178,6 @@ public static class PrefsAppearanceDialogs
 
         RenderList();
         var dlg = new ContentDialog { Title = "侧栏分组管理", Content = new ScrollViewer { MaxHeight = 440, Content = root }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 }

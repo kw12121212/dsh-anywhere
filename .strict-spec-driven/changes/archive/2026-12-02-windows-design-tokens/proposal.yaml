@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-design-tokens
+  status: proposed
+summary:
+  what:
+    - 在 Dsh.Core 新增 DesignTokens.cs（与 testdata/design/tokens.json 一致的强类型主题/强调色/Bot 色/语义色/间距/圆角常量及 WCAG 对比度函数）与 DesignTokensTests.cs（xUnit 逐项锁定与 JSON 一致且验证浅/深语义色对比度 ≥ 4.5:1）
+    - 对齐 Dsh.Core TeamPrefsRecord 至真实 DS-Bot state.prefs 契约（theme/accent/layout/motion/enterToSend/defaultBotModel/memoryLimits/backgroundAfterSec）并接入 DesignTokens.ResolvePalette
+    - 在 windows/App 新增 ThemeResources.xaml（Light/Dark/HighContrast ThemeDictionaries 提供语义色、Bot 色、间距与圆角资源，高对比度回退系统色）与 ThemeColorHelper 单一 Bot/语义色映射，消除散落硬编码色值，并使团队偏好强调色（覆盖 SystemAccentColor）、主题背景、layout=flat 与 motion=quiet 实时生效
+  why:
+    - 确保 Windows 原生端与 Android、macOS 共用单一品牌令牌源，消除视图层散落与漂移的硬编码色值，并在浅色/深色/系统高对比度下保持可读性与团队偏好一致
+scope:
+  in:
+    - Dsh.Core DesignTokens.cs、TeamPrefs.cs 扩展与 DesignTokensTests.cs
+    - windows/App ThemeResources.xaml、ThemeColorHelper.cs 与 App.xaml MergedDictionaries
+    - MainWindow、BotChatView、NativeChartControl、MarkdownRenderer 消除散落色值并响应团队偏好配色/layout/motion
+  out:
+    - 窗口标题栏扩展、侧栏 ListView 与聊天输入控件重构（由后续 windows-fluent-shell 与 windows-chat-composer 承接）
+unchanged_behavior:
+  - 用户自定义主题 my-* 保持原样回退 deepseek，不写入共享静态令牌
+roadmap:
+  milestone: windows-ui-polish
+  planned_change: windows-design-tokens

@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: shared-design-tokens
+  status: proposed
+summary:
+  what:
+    - 新增三端共享品牌设计令牌文件 testdata/design/tokens.json（schema 版本号、themes、accents、botColors、semantic、spacing、radius）
+    - 在 android/core 新增 DesignTokens 纯 Kotlin 常量与 DesignTokensTest（JUnit 锁定与 testdata/design/tokens.json 逐项一致并校验 semantic 浅/深两组 WCAG 对比度 ≥ 4.5:1）
+    - 新增技术标准 tech/design-tokens.yaml（design-tokens-single-source 规则：令牌唯一来源为 testdata/design/tokens.json，各端常量须由测试锁定）
+  why:
+    - Android、macOS 与 Windows 三端原生 UI 打磨需要统一的品牌配色、Bot 色、语义色、间距与圆角基准，避免各端散落硬编码色值发生漂移
+scope:
+  in:
+    - testdata/design/tokens.json 纯数据令牌文件
+    - android/core DesignTokens.kt 与 DesignTokensTest.kt
+    - tech/design-tokens.yaml 技术标准
+  out:
+    - 不改 Android App、macOS App 或 Windows App 界面代码
+unchanged_behavior:
+  - TeamPrefs.THEMES 与 TeamPrefs.ACCENTS 的既有值与行为不变
+roadmap:
+  milestone: android-ui-polish
+  planned_change: shared-design-tokens

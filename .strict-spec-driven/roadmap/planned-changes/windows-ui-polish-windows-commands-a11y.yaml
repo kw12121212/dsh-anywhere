@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: windows-commands-a11y
   milestone: windows-ui-polish
-status: planned
+status: complete
 summary: Windows 快捷键与 macOS 命令对齐、对话框默认键、无障碍与本地化收尾及截图验收
 details: KeyboardAccelerators 覆盖 macos-commands-windows 定稿的命令集（⌘ 换 Ctrl，避开系统保留键），并在工具提示与菜单中显示；ContentDialog 统一 DefaultButton 与 CloseButton（Esc 取消、Enter 确认）。仅图标按钮设 AutomationProperties.Name，状态除颜色外有形状或文字；扫描 App 中未本地化中文（与 macos-l10n-a11y 的检查方式一致）。GAMEPC 上浅色/深色/高对比度 × 中/英主窗口、侧栏、聊天、设置截图验收与 Narrator 走查。
 depends_on:

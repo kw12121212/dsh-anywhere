@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-commands-a11y
+  status: proposed
+summary:
+  what:
+    - 在 Dsh.Core 新增 WindowsCommands 命令与快捷键表（对齐 macOS 命令集，⌘ 换 Ctrl 并避开系统保留键，附 xUnit 冲突与双语完整性测试）并在 MainWindow 注册全部 KeyboardAccelerators 及快捷键一览面板（Ctrl+/）
+    - 统一全部 ContentDialog 的 DefaultButton（Primary/Close）与 CloseButtonText（Enter 确认、Esc 取消）
+    - 为全部仅图标按钮、CommandBar 项与连接状态补全 AutomationProperties.Name 供 Narrator 朗读，确认状态不只靠颜色
+    - 完善主窗口、标题栏、侧栏、聊天头部、发送箱、设置页的动态双语本地化（ApplyLocalization），确保 LanguageMode=en 下界面与工具提示无未本地化中文，并完成浅/深 × 中/英本机启动验证与完整 8 段回归
+  why:
+    - 完成 windows-ui-polish 最后一环：键盘效率与 macOS 一致、屏幕阅读器与键盘无障碍达标、英文模式彻底本地化
+scope:
+  in:
+    - Dsh.Core WindowsCommands.cs 与 WindowsCommandsTests.cs（锁定快捷键无冲突/无系统保留键/英文文案无中文）
+    - MainWindow 全套 KeyboardAccelerators、Ctrl+Up/Down 聊天切换、Ctrl+B/I/N/1/L/Shift+S、Ctrl+/ 快捷键说明对话框
+    - 全部 ContentDialog 统一 DefaultButton 与 CloseButtonText
+    - MainWindow / BotChatView / SideChatPanel AutomationProperties.Name 与 ApplyLocalization 动态双语刷新
+  out:
+    - 不改业务 API 协议与既有写操作语义；不增 Toast/托盘
+unchanged_behavior:
+  - 已有 F5 / Ctrl+R / Ctrl+K / Ctrl+, / Esc 快捷键行为与现有工作流/安装包约定不变
+roadmap:
+  milestone: windows-ui-polish
+  planned_change: windows-commands-a11y

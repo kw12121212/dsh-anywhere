@@ -75,7 +75,7 @@ public static class SecretsConnectorsDialogs
 
         RenderList();
         var dlg = new ContentDialog { Title = "密钥设置", Content = new ScrollViewer { MaxHeight = 480, Content = root }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     public static async Task ShowConnectorsDialogAsync(XamlRoot xamlRoot, WindowsSessionController controller, string? focusConnectorId = null)
@@ -195,6 +195,6 @@ public static class SecretsConnectorsDialogs
 
         RenderList();
         var dlg = new ContentDialog { Title = "连接器与邮箱", Content = new ScrollViewer { MaxHeight = 500, Content = root }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 }

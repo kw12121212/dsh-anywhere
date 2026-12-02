@@ -143,6 +143,31 @@ public sealed class WsMuxAndAttachmentsTests
     }
 
     [Fact]
+    public void AttachmentLogic_DetectsPasteImageMagicFormatAndNames()
+    {
+        var ts = new DateTimeOffset(2026, 12, 2, 14, 30, 5, TimeSpan.Zero);
+        var png = AttachmentLogic.DetectImageFormatAndName([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00], ts);
+        Assert.Equal("png", png.Extension);
+        Assert.Equal("image/png", png.Mime);
+        Assert.Equal("paste-20261202-143005.png", png.SuggestedName);
+
+        var jpg = AttachmentLogic.DetectImageFormatAndName([0xFF, 0xD8, 0xFF, 0xE0], ts);
+        Assert.Equal("jpg", jpg.Extension);
+        Assert.Equal("image/jpeg", jpg.Mime);
+        Assert.Equal("paste-20261202-143005.jpg", jpg.SuggestedName);
+
+        var webp = AttachmentLogic.DetectImageFormatAndName("RIFF\x00\x00\x00\x00WEBP"u8, ts);
+        Assert.Equal("webp", webp.Extension);
+        Assert.Equal("image/webp", webp.Mime);
+        Assert.Equal("paste-20261202-143005.webp", webp.SuggestedName);
+
+        var gif = AttachmentLogic.DetectImageFormatAndName("GIF89a"u8, ts);
+        Assert.Equal("gif", gif.Extension);
+        Assert.Equal("image/gif", gif.Mime);
+        Assert.Equal("paste-20261202-143005.gif", gif.SuggestedName);
+    }
+
+    [Fact]
     public void AttachmentMessages_ClientRequest_ServerResponse_UploadAndPrompt()
     {
         var req = AttachmentMessages.ClientRequest("r1", "upload", """{"name":"a.png"}""");

@@ -1,0 +1,26 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: shared-design-tokens
+sections:
+  Implementation:
+    tokens-json:
+      text: 编写 testdata/design/tokens.json（schemaVersion、themes、accents、botColors、semantic、spacing、radius）
+      status: complete
+    android-core-constants:
+      text: 编写 android/core DesignTokens.kt 常量与 DesignTokensTest.kt（classpath /design/tokens.json 逐项断言 + WCAG 对比度校验）
+      status: complete
+  Testing:
+    token-tests:
+      text: 运行 android/core JUnit 测试
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    token-verify:
+      text: 运行 strict-spec-cli ready shared-design-tokens && strict-spec-cli verify shared-design-tokens
+      status: complete
+      command: strict-spec-cli ready shared-design-tokens && strict-spec-cli verify shared-design-tokens
+testing_gates:
+  validation_task: token-tests
+  unit_test_task: token-tests

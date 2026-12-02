@@ -1,0 +1,29 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-commands-a11y
+sections:
+  Implementation:
+    core-commands-and-tests:
+      text: 在 Dsh.Core 新增 WindowsCommands.cs 命令集定义与 WindowsCommandsTests.cs（锁定快捷键无冲突/无系统保留键/英文模式全文案无 CJK 字符）
+      status: complete
+    app-shortcuts-dialogs-a11y:
+      text: 在 MainWindow 注册全套 KeyboardAccelerators 与 Ctrl+/ 快捷键一览；统一全仓 ContentDialog DefaultButton/CloseButtonText；补全全部仅图标按钮与状态的 AutomationProperties.Name
+      status: complete
+    app-english-localization:
+      text: 在 MainWindow / BotChatView / SideChatPanel 实现 ApplyLocalization() 覆盖全部标题栏、侧栏、聊天、设置页文案与工具提示，支持 system/zh/en 即时切换无未本地化中文
+      status: complete
+  Testing:
+    commands-and-build-tests:
+      text: 运行 dotnet test windows/Core && dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet test windows/Core && dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    matrix-smoke-and-full-regression:
+      text: 在本机验证浅色/深色 × 中/英启动冒烟并运行完整 8 段回归及 strict-spec-cli ready/verify
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+testing_gates:
+  validation_task: commands-and-build-tests
+  unit_test_task: commands-and-build-tests

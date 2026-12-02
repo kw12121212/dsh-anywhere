@@ -85,7 +85,7 @@ public static class ImSchedulesUsageDialogs
         panel.Children.Add(statusText);
 
         var dlg = new ContentDialog { Title = "IM 接入", Content = new ScrollViewer { MaxHeight = 460, Content = panel }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     public static async Task ShowSchedulesDialogAsync(XamlRoot xamlRoot, WindowsSessionController controller)
@@ -146,7 +146,7 @@ public static class ImSchedulesUsageDialogs
 
         _ = ReloadAsync();
         var dlg = new ContentDialog { Title = "定时日程", Content = new ScrollViewer { MaxHeight = 480, Content = panel }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     public static async Task ShowUsageDialogAsync(XamlRoot xamlRoot, WindowsSessionController controller)
@@ -189,6 +189,6 @@ public static class ImSchedulesUsageDialogs
         _ = LoadUsageAsync();
 
         var dlg = new ContentDialog { Title = "用量统计", Content = new ScrollViewer { MaxHeight = 500, Content = panel }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 }

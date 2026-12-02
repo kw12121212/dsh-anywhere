@@ -188,7 +188,7 @@ public static class BotGroupManageDialogs
             }
         };
 
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
         return createdId;
     }
 
@@ -315,7 +315,7 @@ public static class BotGroupManageDialogs
             }
         };
 
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
         return createdId;
     }
 
@@ -330,7 +330,7 @@ public static class BotGroupManageDialogs
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = xamlRoot
         };
-        return await dlg.ShowAsync() == ContentDialogResult.Primary;
+        return await dlg.ShowWithDefaultsAsync() == ContentDialogResult.Primary;
     }
 
     public static async Task ShowQuickModelSwitchAsync(
@@ -380,7 +380,7 @@ public static class BotGroupManageDialogs
             CloseButtonText = "取消",
             XamlRoot = xamlRoot
         };
-        if (await dlg.ShowAsync() == ContentDialogResult.Primary)
+        if (await dlg.ShowWithDefaultsAsync() == ContentDialogResult.Primary)
         {
             var m = modelBox.SelectedItem as string ?? modelBox.Text.Trim();
             var e = effortBox.SelectedItem as string;

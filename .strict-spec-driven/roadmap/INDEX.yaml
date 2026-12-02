@@ -98,4 +98,4 @@ milestones:
   windows-ui-polish:
     title: Windows 原生：界面美观与易用性打磨
     path: roadmap/milestones/windows-ui-polish.yaml
-    status: proposed
+    status: complete

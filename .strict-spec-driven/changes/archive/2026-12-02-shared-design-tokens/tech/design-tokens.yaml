@@ -1,0 +1,19 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: design-tokens
+standard:
+  title: 跨端共享品牌设计令牌
+  category: architecture
+operations:
+  ADDED:
+    design-tokens-single-source:
+      strength: MUST
+      statement: 三端原生客户端（Android / macOS / Windows）共享品牌设计令牌的唯一来源为仓库根 testdata/design/tokens.json（包含 themes、accents、botColors、semantic、spacing、radius 与 schemaVersion）；各端 Core 层必须暴露强类型常量并以纯逻辑单元测试（JUnit / swift test / xUnit）读取该 JSON 逐项锁定一致且验证语义色浅/深两组 WCAG 对比度 ≥ 4.5:1，禁止各端在视图层散落与令牌漂移的硬编码色值。
+      rationale: 三端原生实现独立演进极易导致品牌主题、强调色、Bot 头像色与语义状态色发生漂移；单一 JSON 真相源加各端回归单测可在不增加运行期 IO 的前提下杜绝漂移。
+      enforcement:
+        method: test
+        detail: android/core/src/test/.../DesignTokensTest.kt、windows/Core/Dsh.Core.Tests/DesignTokensTests.cs（及后续 macOS 对应测试）直接读取 testdata/design/tokens.json 逐项断言并进完整回归命令
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-chat-composer
+  status: proposed
+summary:
+  what:
+    - 确保宽窗口中用户气泡贴右且发送箱行与服务端确认后气泡采用完全一致的右对齐、宽度与内边距，避免发送确认跳动
+    - 抽出共享多行输入控件 UnifiedComposerControl，供私聊/群聊（BotChatView）与 Side chat（SideChatPanel）共用：自动增高到上限后滚动、占位符、Enter/Shift+Enter 遵守团队偏好 enterToSend、空文本且无附件时禁用发送按钮
+    - 实现拖入文件高亮边框与提示覆盖层、粘贴图片按字节魔数识别真实格式（PNG/JPEG/WebP/GIF）命名、代码块复制按钮悬停/聚焦显示，以及为消息气泡、工具卡、文件条目和发送箱行提供 MenuFlyout 右键菜单
+  why:
+    - 对齐 macos-chat-composer 的聊天打磨体验，解决发送确认跳动、输入行为不统一、缺少拖放视觉反馈与右键快捷操作等桌面易用性问题
+scope:
+  in:
+    - Dsh.Core AttachmentLogic 补强粘贴图片格式魔数识别与命名函数（带 xUnit 覆盖）
+    - windows/App UnifiedComposerControl（BotChatView 与 SideChatPanel 共用）
+    - BotChatView 气泡与发送箱同几何右对齐、拖放高亮、代码块悬停复制、气泡/工具卡/文件条目/发送箱行 MenuFlyout 右键菜单
+  out:
+    - 快捷键全集、对话框默认键、无障碍标注与全量英文模式（由下一变更 windows-commands-a11y 承接）
+unchanged_behavior:
+  - Outbox 重试语义、附件上传回执协议与 Side chat 不接附件约束不变
+roadmap:
+  milestone: windows-ui-polish
+  planned_change: windows-chat-composer

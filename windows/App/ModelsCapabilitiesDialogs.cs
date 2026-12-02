@@ -126,7 +126,7 @@ public static class ModelsCapabilitiesDialogs
 
         _ = ReloadAsync();
         var dlg = new ContentDialog { Title = "模型与服务商", Content = new ScrollViewer { MaxHeight = 500, Content = root }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     public static async Task ShowCapabilitiesDialogAsync(XamlRoot xamlRoot, WindowsSessionController controller, string? botId)
@@ -188,6 +188,6 @@ public static class ModelsCapabilitiesDialogs
         root.Children.Add(saveBtn);
 
         var dlg = new ContentDialog { Title = "能力库（MCP / 技能 / 能力包）", Content = new ScrollViewer { MaxHeight = 480, Content = root }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 }

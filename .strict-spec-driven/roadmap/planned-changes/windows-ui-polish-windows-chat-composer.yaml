@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: windows-chat-composer
   milestone: windows-ui-polish
-status: planned
+status: complete
 summary: Windows 聊天打磨：气泡贴右不跳动、统一多行输入框、拖放与粘贴、代码块悬停复制、右键菜单
 details: 对照 macos-chat-composer 归档规格：用户气泡贴右且发送箱行与确认后的气泡同位置；私聊、Agent 聊天与 Side chat 共用同一输入控件（多行自动增高到上限后滚动、占位符、Enter/Shift+Enter 遵守 enterToSend、空文本禁用发送）；拖入文件高亮，粘贴图片按实际格式命名；代码块复制按钮悬停显示；工具卡、文件条目、发送箱行 MenuFlyout 右键菜单（复制、重试、删除等已有操作）。具体项以 intake windows-ui-gap-audit 结果收窄。
 depends_on:

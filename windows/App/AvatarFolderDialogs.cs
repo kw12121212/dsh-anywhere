@@ -123,7 +123,7 @@ public static class AvatarFolderDialogs
 
         _ = ReloadAsync();
         var dlg = new ContentDialog { Title = "头像库", Content = new ScrollViewer { MaxHeight = 460, Content = root }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     public static async Task ShowWorkFolderPickerAsync(XamlRoot xamlRoot, WindowsSessionController controller, string? botId, string? roomId)
@@ -223,6 +223,6 @@ public static class AvatarFolderDialogs
         };
 
         _ = InitAsync();
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 }

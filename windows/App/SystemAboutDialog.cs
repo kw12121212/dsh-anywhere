@@ -67,7 +67,7 @@ public static class SystemAboutDialog
                     DefaultButton = ContentDialogButton.Close,
                     XamlRoot = xamlRoot
                 };
-                if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+                if (await confirm.ShowWithDefaultsAsync() != ContentDialogResult.Primary) return;
                 await controller.CallBotActionAsync("update-install", DsbotSystemPage.UpdateInstallPayload());
                 statusText.Text = "更新安装已发起，服务可能重启；完成后可重新检查版本。";
                 await controller.RefreshStateAsync();
@@ -121,7 +121,7 @@ public static class SystemAboutDialog
                 DefaultButton = ContentDialogButton.Close,
                 XamlRoot = xamlRoot
             };
-            if (await confirm.ShowAsync() != ContentDialogResult.Primary) return;
+            if (await confirm.ShowWithDefaultsAsync() != ContentDialogResult.Primary) return;
             await controller.CallBotActionAsync("diagnostics-clear", DsbotSystemPage.DiagnosticsClearPayload());
             logText.Text = "诊断日志已清理。";
         };
@@ -137,6 +137,6 @@ public static class SystemAboutDialog
 
         _ = ReloadFactsAsync();
         var dlg = new ContentDialog { Title = "关于 DS Bot", Content = new ScrollViewer { MaxHeight = 480, Content = root }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 }

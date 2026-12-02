@@ -15,6 +15,10 @@ standards:
     title: CI 回归矩阵
     category: tooling
     path: .strict-spec-driven/tech/ci-regression.yaml
+  - id: design-tokens
+    title: 跨端共享品牌设计令牌
+    category: architecture
+    path: .strict-spec-driven/tech/design-tokens.yaml
   - id: diagnostics
     title: 诊断上报端点与被动能力
     category: security

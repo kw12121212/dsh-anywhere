@@ -12,44 +12,104 @@
             <KeyboardAccelerator Key="Escape" Invoked="OnEscapeAcceleratorInvoked" />
         </Grid.KeyboardAccelerators>
 
-        <!-- 顶部全局连接状态条（常驻且不遮挡下方内容） -->
+        <!-- 扩展到标题栏的 Fluent 顶部栏（独立可拖动区 + 应用图标/名称/当前聊天/形状+文字连接状态） -->
         <Grid
+            x:Name="AppTitleBarGrid"
             Grid.Row="0"
-            Padding="16,8"
-            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+            Height="42"
+            Padding="12,0,0,0"
+            Background="Transparent"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
             BorderThickness="0,0,0,1"
             ColumnDefinitions="Auto,*,Auto">
-            <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Ellipse x:Name="StatusDot" Width="10" Height="10" Fill="Gray" />
-                <TextBlock x:Name="StatusLabel" FontWeight="SemiBold" VerticalAlignment="Center" />
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Image x:Name="TitleBarAppIcon" Width="16" Height="16" VerticalAlignment="Center" />
                 <TextBlock
-                    x:Name="CleanUrlHeader"
+                    x:Name="TitleBarAppName"
+                    Text="DSH Anywhere"
+                    FontWeight="SemiBold"
+                    FontSize="13"
+                    VerticalAlignment="Center" />
+                <TextBlock
+                    x:Name="TitleBarChatSep"
+                    Text="·"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    VerticalAlignment="Center"
+                    Visibility="Collapsed" />
+                <TextBlock
+                    x:Name="TitleBarChatName"
+                    FontSize="13"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     VerticalAlignment="Center"
                     TextTrimming="CharacterEllipsis"
-                    MaxWidth="420" />
+                    MaxWidth="220"
+                    Visibility="Collapsed" />
+                <Border
+                    Padding="6,2"
+                    CornerRadius="10"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    VerticalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                        <TextBlock
+                            x:Name="StatusShapeText"
+                            Text="○"
+                            FontSize="10"
+                            VerticalAlignment="Center" />
+                        <TextBlock x:Name="StatusLabel" FontSize="11" FontWeight="SemiBold" VerticalAlignment="Center" />
+                    </StackPanel>
+                </Border>
+                <TextBlock
+                    x:Name="CleanUrlHeader"
+                    FontSize="11"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    VerticalAlignment="Center"
+                    TextTrimming="CharacterEllipsis"
+                    MaxWidth="220" />
             </StackPanel>
-            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6">
+            <!-- 仅将空白区域设为窗口拖动区，避免吞掉右侧按钮点击 -->
+            <Grid x:Name="AppTitleBarDragRegion" Grid.Column="1" Background="Transparent" />
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="0,0,140,0">
                 <Button
                     x:Name="ToggleInspectorButton"
                     Content="详情面板"
-                    ToolTipService.ToolTip="显示或隐藏右侧详情面板（Esc 关闭）"
+                    Padding="8,4"
+                    FontSize="12"
+                    AutomationProperties.Name="切换详情面板"
+                    ToolTipService.ToolTip="显示或隐藏右侧详情面板（Ctrl+I / Esc 关闭）"
                     Visibility="Collapsed"
                     Click="OnToggleInspectorClick" />
                 <Button
                     x:Name="ReloadButton"
                     Content="重新加载"
+                    Padding="8,4"
+                    FontSize="12"
+                    AutomationProperties.Name="重新加载"
                     ToolTipService.ToolTip="重新加载（F5 / Ctrl+R）"
                     Click="OnReloadClick" />
                 <Button
                     x:Name="SettingsButton"
                     Content="设置"
+                    Padding="8,4"
+                    FontSize="12"
+                    AutomationProperties.Name="打开设置"
                     ToolTipService.ToolTip="打开设置（Ctrl+,）"
                     Click="OnOpenSettingsClick" />
                 <Button
+                    x:Name="ShortcutsButton"
+                    Content="?"
+                    Padding="8,4"
+                    FontSize="12"
+                    AutomationProperties.Name="快捷键一览"
+                    ToolTipService.ToolTip="快捷键一览（Ctrl+/）"
+                    Click="OnShowShortcutsClick" />
+                <Button
                     x:Name="AboutButton"
                     Content="关于"
+                    Padding="8,4"
+                    FontSize="12"
+                    AutomationProperties.Name="关于 DSH Anywhere"
                     ToolTipService.ToolTip="关于 DSH Anywhere"
                     Click="OnShowAboutClick" />
             </StackPanel>
@@ -90,7 +150,7 @@
                 VerticalAlignment="Center"
                 Spacing="12"
                 Visibility="Collapsed">
-                <TextBlock Style="{StaticResource TitleLargeTextBlockStyle}" Text="欢迎使用 DSH Anywhere" />
+                <TextBlock x:Name="SetupWelcomeTitle" Style="{StaticResource TitleLargeTextBlockStyle}" Text="欢迎使用 DSH Anywhere" />
                 <TextBlock
                     x:Name="InvalidConfigNotice"
                     Foreground="{ThemeResource SystemFillColorCriticalBrush}"
@@ -98,6 +158,7 @@
                     TextWrapping="Wrap"
                     Visibility="Collapsed" />
                 <TextBlock
+                    x:Name="SetupHintText"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="请粘贴在远端运行的 dsh-url 输出的地址（可含一次性 token；保存时会自动剥离 token，仅保留干净地址）。"
                     TextWrapping="Wrap" />
@@ -126,8 +187,8 @@
                 VerticalScrollBarVisibility="Auto">
                 <StackPanel MaxWidth="620" HorizontalAlignment="Center" Spacing="20">
                     <Grid ColumnDefinitions="*,Auto">
-                        <TextBlock Style="{StaticResource TitleLargeTextBlockStyle}" Text="设置" VerticalAlignment="Center" />
-                        <Button Grid.Column="1" Content="返回" Click="OnCloseSettingsClick" />
+                        <TextBlock x:Name="SettingsPageTitle" Style="{StaticResource TitleLargeTextBlockStyle}" Text="设置" VerticalAlignment="Center" />
+                        <Button x:Name="SettingsBackButton" Grid.Column="1" Content="返回" Click="OnCloseSettingsClick" />
                     </Grid>
 
                     <!-- Harness 地址 -->
@@ -387,7 +448,7 @@
                 Spacing="12"
                 Visibility="Collapsed">
                 <ProgressRing IsActive="True" Width="36" Height="36" />
-                <TextBlock HorizontalAlignment="Center" Text="正在连接远程 harness..." />
+                <TextBlock x:Name="ConnectingTitleText" HorizontalAlignment="Center" Text="正在连接远程 harness..." />
                 <TextBlock
                     x:Name="ConnectingUrlText"
                     HorizontalAlignment="Center"
@@ -410,16 +471,28 @@
                 PaneClosed="OnShellPaneChanged">
                 <NavigationView.PaneHeader>
                     <StackPanel Padding="12,4,12,8" Spacing="6">
-                        <TextBox
+                        <AutoSuggestBox
                             x:Name="SidebarSearchBox"
+                            QueryIcon="Find"
                             PlaceholderText="搜索 Bot / 群聊 (Ctrl+K)"
-                            TextChanged="OnSidebarSearchChanged" />
+                            TextChanged="OnSidebarSearchChanged"
+                            QuerySubmitted="OnSidebarSearchSubmitted" />
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Button Content="+ Bot" FontSize="12" Padding="8,2,8,2" Click="OnCreateBotClick" />
-                            <Button Content="+ 群聊" FontSize="12" Padding="8,2,8,2" Click="OnCreateGroupClick" />
+                            <Button x:Name="CreateBotButton" Content="+ Bot" FontSize="12" Padding="8,2,8,2" Click="OnCreateBotClick" />
+                            <Button x:Name="CreateGroupButton" Content="+ 群聊" FontSize="12" Padding="8,2,8,2" Click="OnCreateGroupClick" />
                         </StackPanel>
                     </StackPanel>
                 </NavigationView.PaneHeader>
+                <NavigationView.PaneCustomContent>
+                    <ListView
+                        x:Name="SidebarListView"
+                        SelectionMode="Single"
+                        IsItemClickEnabled="True"
+                        SingleSelectionFollowsFocus="False"
+                        Padding="4,0"
+                        ItemClick="OnSidebarListItemClick"
+                        SelectionChanged="OnSidebarListSelectionChanged" />
+                </NavigationView.PaneCustomContent>
 
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -435,9 +508,10 @@
 
                         <Grid x:Name="ChatContentHost">
                             <local:BotChatView x:Name="ChatView" Visibility="Collapsed" />
-                            <StackPanel x:Name="EmptyChatPlaceholder" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10">
-                                <TextBlock x:Name="ConnectedTitleText" HorizontalAlignment="Center" Style="{StaticResource TitleLargeTextBlockStyle}" />
-                                <TextBlock x:Name="ConnectedSummaryText" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
+                            <StackPanel x:Name="EmptyChatPlaceholder" Padding="24" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10" MaxWidth="440">
+                                <FontIcon Glyph="&#xE8BD;" FontSize="36" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock x:Name="ConnectedTitleText" HorizontalAlignment="Center" Style="{StaticResource SubtitleTextBlockStyle}" TextAlignment="Center" />
+                                <TextBlock x:Name="ConnectedSummaryText" HorizontalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextAlignment="Center" TextWrapping="Wrap" />
                                 <TextBlock x:Name="ConnectedVersionText" HorizontalAlignment="Center" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                         </Grid>
@@ -454,8 +528,8 @@
                         BorderThickness="1,0,0,0">
                         <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="10">
                             <Grid Grid.Row="0" ColumnDefinitions="*,Auto">
-                                <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="详情面板" VerticalAlignment="Center" />
-                                <Button Grid.Column="1" Content="关闭" Click="OnCloseInspectorClick" />
+                                <TextBlock x:Name="InspectorTitleText" Style="{StaticResource SubtitleTextBlockStyle}" Text="详情面板" VerticalAlignment="Center" />
+                                <Button x:Name="InspectorCloseButton" Grid.Column="1" Content="关闭" AutomationProperties.Name="关闭详情面板" Click="OnCloseInspectorClick" />
                             </Grid>
                             <TextBlock
                                 x:Name="InspectorDetailText"

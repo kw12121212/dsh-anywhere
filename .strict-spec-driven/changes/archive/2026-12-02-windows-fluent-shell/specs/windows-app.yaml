@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-fluent-shell-experience:
+      strength: MUST
+      statement: Windows 原生主窗口采用 Fluent 外壳：Windows 11 启用 Mica 背景、Windows 10 回退纯色底，内容扩展至标题栏（含可拖动区、应用图标、名称、当前聊天名与带形状加文字的连接状态）并维持最小窗口尺寸；侧栏使用支持键盘方向键导航的原生 ListView、可折叠分组、照片头像（无照片回退 Bot 色首字缩写）、MenuFlyout 右键菜单与 AutoSuggestBox 搜索（Ctrl+K 聚焦）；聊天头部使用 Fluent CommandBar（图标加标签、低频项进溢出）；无选中、空聊天与错误状态使用统一空状态模板。
+      scenarios:
+        extended-titlebar-and-status:
+          - GIVEN: Windows 原生主窗口已打开并连接远程 harness
+          - WHEN: 查看窗口顶部并拖动标题栏空白区、点击右侧按钮
+          - THEN: 标题栏显示应用图标、名称、当前聊天与带形状和文字的连接状态，空白区可拖动窗口，按钮正常响应
+        sidebar-keyboard-fold-avatar-context:
+          - GIVEN: 团队包含多个分组与带/不带照片头像的 Bot 与群聊
+          - WHEN: 在侧栏使用方向键切换选中、点击分组标题折叠/展开、右键点击条目或在 AutoSuggestBox 中搜索
+          - THEN: 方向键可平滑切换聊天，分组可折叠展开，有照片显示头像无照片回退 Bot 色缩写，右键弹出 MenuFlyout，AutoSuggestBox 实时过滤列表
+        chat-header-commandbar-and-empty-state:
+          - GIVEN: 打开任意聊天或处于无选中/空聊天/错误状态
+          - WHEN: 查看聊天头部操作栏或空状态区域
+          - THEN: 聊天头部以 CommandBar 展示带图标与标签的高频命令及溢出低频命令，空状态与错误页采用统一图标、标题、说明与动作样式
+  MODIFIED: {}
+  REMOVED: {}

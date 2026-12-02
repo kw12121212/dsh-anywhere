@@ -1,0 +1,29 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-chat-composer
+sections:
+  Implementation:
+    core-paste-format:
+      text: 在 Dsh.Core.AttachmentLogic 新增魔数识别粘贴图片格式与命名纯函数并补齐 xUnit 测试
+      status: complete
+    unified-composer-and-bubbles:
+      text: 新建 UnifiedComposerControl 并接入 BotChatView 与 SideChatPanel（空文本禁用发送、enterToSend 遵守、自动增高滚动）；统一用户气泡与发送箱行几何右对齐不跳动
+      status: complete
+    drag-hover-and-context-menus:
+      text: 在 BotChatView 增加拖放高亮覆盖层与按格式命名粘贴图片；MarkdownRenderer 代码块复制按钮改为悬停/聚焦显示；为消息/工具卡/文件/发送箱行附加 MenuFlyout 右键菜单
+      status: complete
+  Testing:
+    chat-composer-tests:
+      text: 运行 dotnet test windows/Core && dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet test windows/Core && dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    smoke-and-verify:
+      text: 执行启动冒烟与 strict-spec-cli ready/verify
+      status: complete
+      command: strict-spec-cli ready windows-chat-composer && strict-spec-cli verify windows-chat-composer
+testing_gates:
+  validation_task: chat-composer-tests
+  unit_test_task: chat-composer-tests

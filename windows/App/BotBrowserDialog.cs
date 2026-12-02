@@ -115,7 +115,7 @@ public static class BotBrowserDialog
         };
         try
         {
-            await dlg.ShowAsync();
+            await dlg.ShowWithDefaultsAsync();
         }
         finally
         {

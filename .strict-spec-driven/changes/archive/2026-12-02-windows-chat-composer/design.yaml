@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-chat-composer
+approach:
+  - Dsh.Core.AttachmentLogic 新增 DetectImageFormatAndName(byte[] bytes, DateTimeOffset timestamp) 纯函数，通过魔数识别 PNG/JPEG/WebP/GIF 并产出规范文件名（如 paste-20261202-120000.jpg）与准确 MIME，以 xUnit 锁定。
+  - windows/App 新增 UnifiedComposerControl（可配是否显示附件按钮、发送标签、占位符、EnterToSend 与最大高度），内部托管 AcceptsReturn=True + TextWrapping=Wrap 的多行 TextBox 与自动禁用的发送按钮（空或全空白且无就绪附件时禁用），支持 Ctrl+V 图片粘贴回调与 Enter/Shift+Enter/Ctrl+Enter 遵守 enterToSend；BotChatView 与 SideChatPanel 统一接入该控件。
+  - BotChatView 中用户气泡与发送箱行共用 UserBubbleMaxWidth = 620、HorizontalAlignment.Right 与 Padding(12)（发送箱顶部同样保留「你」标签与完全一致的间距），发送确认切换时几何位置零跳动；DragOver/DragLeave/Drop 控制全聊天区高亮边框与提示横幅；MarkdownRenderer 代码块复制按钮默认 Opacity=0（悬停 PointerEntered 或按钮 GotFocus 时 Opacity=1，离开恢复 0，键盘可达）；为消息气泡、工具卡、文件条目、发送箱行附加 MenuFlyout（复制、重试、删除、打开、另存为）。
+decisions:
+  hover-copy-keyboard-accessible:
+    decision: 代码块复制按钮使用 Opacity 切换（默认 0，PointerEntered/GotFocus 变为 1）而非 Visibility.Collapsed
+    rationale: 保持按钮在视觉树与 Tab 顺序中可达，既实现鼠标悬停显隐又不破坏键盘导航与无障碍焦点。
+  unified-composer-usercontrol:
+    decision: 将多行输入框封装为无 XAML 依赖的纯代码 Grid 派生控件 UnifiedComposerControl，供 BotChatView 与 SideChatPanel 共用
+    rationale: 避免多份重复键盘处理与禁用逻辑，且可由两个视图分别传入 EnterToSend 与附件回调。
+alternatives:
+  - option: 各自复制一份 TextBox + PreviewKeyDown 逻辑
+    reason: 容易在 enterToSend、空文本禁用或自动增高上限上出现行为分叉。
+risks:
+  - 拖放文件离开窗口边缘时需同时在 DragLeave 与 Drop 清除高亮层，避免高亮卡死。

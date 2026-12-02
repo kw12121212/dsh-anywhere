@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-design-tokens-and-team-palette:
+      strength: MUST
+      statement: Windows 原生客户端接入跨端共享品牌令牌（testdata/design/tokens.json）：Dsh.Core 提供与该 JSON 完全一致的 DesignTokens 常量并由 xUnit 逐项锁定（含语义色浅/深 WCAG 对比度 ≥ 4.5:1）；App 经 Light/Dark/HighContrast 资源字典与单一映射提供语义色、Bot 色、间距与圆角（高对比度回退系统色），消除视图层散落硬编码色值；团队偏好中的主题配色、强调色（覆盖 SystemAccentColor）、layout=flat 平铺样式与 motion=quiet 关闭非必要动画在主窗口与聊天区实时生效。
+      scenarios:
+        tokens-locked-by-xunit:
+          - GIVEN: 仓库包含 testdata/design/tokens.json
+          - WHEN: 运行 dotnet test windows/Core
+          - THEN: DesignTokensTests 逐项校验 themes/accents/botColors/semantic/spacing/radius 与 JSON 一致，并验证浅/深两组 semantic 对比度 ≥ 4.5:1
+        team-palette-and-prefs-applied:
+          - GIVEN: 团队偏好切换 theme（如 paper/moonlight）、accent、layout=flat 或 motion=quiet
+          - WHEN: 主窗口收到最新 state.prefs
+          - THEN: 主窗口与聊天区立即应用对应主题背景/气泡/强调色、平铺布局与安静动效；系统高对比度模式下回退系统色保证可读
+  MODIFIED: {}
+  REMOVED: {}

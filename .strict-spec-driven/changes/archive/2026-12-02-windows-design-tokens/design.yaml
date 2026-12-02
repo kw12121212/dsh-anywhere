@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-design-tokens
+approach:
+  - Dsh.Core 新增 DesignTokens.cs（ThemePalette/ThemeToken/AccentToken/DualColor/SemanticPair/SemanticToken/Spacing/Radius/ResolvePalette/BotColorHex/ContrastRatio/InkOnAccent），全部十六进制与数值与 testdata/design/tokens.json 一一对应，由 DesignTokensTests.cs 直接读取仓库根 testdata/design/tokens.json 逐项断言并校验 7 组 semantic 浅/深对比度 ≥ 4.5:1。
+  - '扩展 TeamPrefsRecord 支持真实 DS-Bot state.prefs 字段（theme 默认 deepseek、accent 可空 #rrggbb、layout 默认 bubble 支持 flat、motion 默认 normal 支持 quiet/lively、enterToSend、defaultBotModel、memoryLimit、backgroundAfterSec），保持与原有测试向后兼容；新增 DesignTokens.ResolvePalette(TeamPrefsRecord, bool dark) 计算浅/深 7 色及深色下预设强调色映射。'
+  - windows/App 新增 ThemeResources.xaml 并在 App.xaml 合入：ThemeDictionaries 定义 Light/Dark（取自 DesignTokens 语义色与 Bot 色）与 HighContrast（全部绑定 SystemColor* 系统高对比度画刷），另定义全局 Spacing/Radius 资源。新增 ThemeColorHelper.cs 作为全 App 唯一颜色解析入口（Bot 颜色、语义画刷、连接状态画刷、团队配色应用到主窗口根资源与 SystemAccentColor 覆盖）；layout=flat 取消气泡背景卡片化改为平铺分隔样式，motion=quiet 关闭非必要动画过渡与进度动效。
+decisions:
+  high-contrast-system-fallback:
+    decision: ThemeResources.xaml 的 HighContrast 字典将全部语义前景/容器与 Bot 色回退到 SystemColorWindowTextColor/SystemColorHighlightColor/SystemColorButtonFaceColor 等系统高对比度键，且在高对比度下不覆写 SystemAccentColor
+    rationale: Windows 高对比度模式要求尊重用户系统主题色，强制覆盖自定义品牌色会破坏辅助可读性。
+  single-color-resolver:
+    decision: 删除 MainWindow.ColorFromName 与各视图中的硬编码 RGB/Colors.*，统一经 ThemeColorHelper 从 Dsh.Core.DesignTokens 与 ThemeResources 解析
+    rationale: 满足 tech/design-tokens 的 design-tokens-single-source 规则，杜绝多处色表漂移。
+alternatives:
+  - option: 在运行时从磁盘加载 tokens.json 构造资源字典
+    reason: WinUI 3 XAML StaticResource/ThemeResource 需在 XAML 解析期可用，且发布产物不携带 testdata 目录；编译期常量 + 单测锁定 JSON 既零运行时 IO 又绝对防漂移。
+risks:
+  - 若高对比度切换发生在应用运行期间，须通过 AccessibilitySettings.HighContrastChanged 刷新调色板避免残留自定义强调色。

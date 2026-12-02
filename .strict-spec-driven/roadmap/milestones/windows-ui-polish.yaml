@@ -37,7 +37,7 @@ risks:
   - Windows 原生 UI 尚未实现，本里程碑部分打磨项可能已在 windows-native-* 中做到；提案前须先做差距审计，已达标项不重复立项
   - Mica 需 Windows 11，最低支持的 Windows 10 1809 上须回退到纯色背景且外观不劣化
   - WinUI 3 非打包模式下扩展标题栏与拖动区域需自行处理，易出现无法拖动或按钮不可点
-status: proposed
+status: complete
 notes:
   - 2026-12-01 用户决定：UI 优化排在全部现有里程碑之后；覆盖 Windows 原生；方向为各端原生风格 + 共享品牌令牌
 details: 遵循 windows-native-foundation 约定：令牌常量与一致性测试放 Dsh.Core（只用 BCL，Linux 可测），资源字典、Mica、标题栏与视图只在 App。交互以 macos-ui-polish 归档后的规格为基准换成 Fluent 控件（NavigationView、ListView、CommandBar、MenuFlyout、ContentDialog、InfoBar、AutoSuggestBox）。设备验收在 GAMEPC 上进行，不进回归命令。

@@ -94,7 +94,7 @@ public static class AgentsDialogs
             CloseButtonText = "关闭",
             XamlRoot = xamlRoot
         };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 
     public static async Task ShowLocalAgentsDialogAsync(XamlRoot xamlRoot, WindowsSessionController controller)
@@ -191,6 +191,6 @@ public static class AgentsDialogs
             CloseButtonText = "关闭",
             XamlRoot = xamlRoot
         };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 }

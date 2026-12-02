@@ -1,0 +1,29 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-fluent-shell
+sections:
+  Implementation:
+    titlebar-and-minsize:
+      text: 在 MainWindow 实现 ExtendsContentIntoTitleBar、SetTitleBar 独立拖动区、应用图标/名称/当前聊天/形状+文字连接状态、最小窗口尺寸约束及 Win10 纯色回退
+      status: complete
+    sidebar-listview-avatars:
+      text: 在 NavigationView 内以 ListView 实现键盘导航、可折叠分组、照片头像加载缓存与首字缩写回退、右键 MenuFlyout 及 AutoSuggestBox 搜索（Ctrl+K 聚焦）
+      status: complete
+    commandbar-and-emptystate:
+      text: 新建 EmptyStateView 统一空/错误/无待处理状态模板；将 BotChatView 聊天头部重构为 Fluent CommandBar（PrimaryCommands 图标+标签 + SecondaryCommands 溢出）
+      status: complete
+  Testing:
+    core-and-app-build:
+      text: 运行 dotnet test windows/Core 与 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+      status: complete
+      command: dotnet test windows/Core && dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+  Verification:
+    smoke-and-verify:
+      text: 执行 DshAnywhere.exe 启动冒烟验证并运行 strict-spec-cli ready/verify
+      status: complete
+      command: strict-spec-cli ready windows-fluent-shell && strict-spec-cli verify windows-fluent-shell
+testing_gates:
+  validation_task: core-and-app-build
+  unit_test_task: core-and-app-build

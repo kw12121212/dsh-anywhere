@@ -135,6 +135,6 @@ public static class MemoryDialog
 
         _ = ReloadAsync();
         var dlg = new ContentDialog { Title = $"记忆 · {title}", Content = new ScrollViewer { MaxHeight = 500, Content = root }, CloseButtonText = "关闭", XamlRoot = xamlRoot };
-        await dlg.ShowAsync();
+        await dlg.ShowWithDefaultsAsync();
     }
 }

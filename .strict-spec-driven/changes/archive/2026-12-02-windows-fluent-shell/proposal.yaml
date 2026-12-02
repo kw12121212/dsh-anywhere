@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-fluent-shell
+  status: proposed
+summary:
+  what:
+    - 启用 ExtendsContentIntoTitleBar 并在主窗口顶部建立自定义 Fluent 标题栏（应用图标、名称、当前聊天名称、形状+文字连接状态、拖动区域与顶部命令按钮），同时在 Windows 10 回退纯色底并施加最小窗口尺寸约束
+    - 升级侧栏为 NavigationView 内嵌 ListView 键盘方向键导航 + 可折叠分组、照片头像（AvatarImageView/PersonPicture，无照片回退 Bot 品牌色首字缩写）与 MenuFlyout 右键菜单（设为 Main/置顶/编辑/复制/删除），搜索框替换为 AutoSuggestBox（Ctrl+K 聚焦）
+    - 将聊天头部一排文字按钮升级为 Fluent CommandBar（高频项带图标+标签，低频项进入 SecondaryCommands 溢出）并建立统一空状态/未连接/加载失败状态模板（EmptyStateView）
+  why:
+    - 将 Windows 原生客户端外壳从基础布局提升为贴合 Windows 11/10 Fluent Design 的原生桌面体验，补齐侧栏键盘导航、分组折叠、照片头像、命令栏与扩展标题栏
+scope:
+  in:
+    - MainWindow 扩展标题栏（ExtendsContentIntoTitleBar + SetTitleBar）、最小窗口尺寸（640x480）、Mica/Win10 纯色回退
+    - 侧栏 ListView 键盘导航、分组折叠状态持久化、照片头像缓存加载与首字缩写回退、右键 MenuFlyout、AutoSuggestBox 搜索
+    - BotChatView 聊天头部 CommandBar 与统一 EmptyStateView 控件（用于无选中/空聊天/连接失败/无待处理）
+  out:
+    - 聊天消息气泡与输入框重构（由 windows-chat-composer 承接）；完整 Ctrl 快捷键与全量英文模式（由 windows-commands-a11y 承接）
+unchanged_behavior:
+  - 侧栏条目排序、未读点机制、需要你汇总数据模型与各管理操作协议不变
+roadmap:
+  milestone: windows-ui-polish
+  planned_change: windows-fluent-shell

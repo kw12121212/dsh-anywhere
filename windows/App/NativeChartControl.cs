@@ -17,17 +17,8 @@ public static class NativeChartControl
 {
     public sealed record Series(string Name, IReadOnlyList<double> Values);
 
-    private static readonly Color[] Palette =
-    [
-        Color.FromArgb(255, 77, 107, 254),
-        Color.FromArgb(255, 16, 185, 129),
-        Color.FromArgb(255, 245, 158, 11),
-        Color.FromArgb(255, 239, 68, 68),
-        Color.FromArgb(255, 139, 92, 246),
-        Color.FromArgb(255, 6, 182, 212),
-        Color.FromArgb(255, 236, 72, 153),
-        Color.FromArgb(255, 100, 116, 139)
-    ];
+    private static Color SeriesColor(int index) =>
+        ThemeColorHelper.ChartSeriesColor(index, ThemeColorHelper.IsDark());
 
     public static UIElement Build(string kind, IReadOnlyList<string> categories, IReadOnlyList<Series> series, string? unit = null, string? caption = null)
     {
@@ -65,14 +56,14 @@ public static class NativeChartControl
         {
             for (var i = 0; i < categories.Count; i++)
             {
-                legend.Children.Add(LegendChip(Palette[i % Palette.Length], $"{categories[i]}: {series[0].Values[i]:0.##}{unit ?? ""}"));
+                legend.Children.Add(LegendChip(SeriesColor(i), $"{categories[i]}: {series[0].Values[i]:0.##}{unit ?? ""}"));
             }
         }
         else
         {
             for (var s = 0; s < series.Count; s++)
             {
-                legend.Children.Add(LegendChip(Palette[s % Palette.Length], string.IsNullOrEmpty(series[s].Name) ? $"系列 {s + 1}" : series[s].Name));
+                legend.Children.Add(LegendChip(SeriesColor(s), string.IsNullOrEmpty(series[s].Name) ? $"系列 {s + 1}" : series[s].Name));
             }
         }
         container.Children.Add(legend);
@@ -112,7 +103,7 @@ public static class NativeChartControl
                     Height = Math.Max(1, bh),
                     RadiusX = 2,
                     RadiusY = 2,
-                    Fill = new SolidColorBrush(Palette[s % Palette.Length])
+                    Fill = new SolidColorBrush(SeriesColor(s))
                 };
                 ToolTipService.SetToolTip(rect, $"{cats[i]} · {series[s].Name}: {val:0.##}");
                 Canvas.SetLeft(rect, gx + s * barW);
@@ -152,7 +143,7 @@ public static class NativeChartControl
                     Height = Math.Max(2, barH - 2),
                     RadiusX = 2,
                     RadiusY = 2,
-                    Fill = new SolidColorBrush(Palette[s % Palette.Length])
+                    Fill = new SolidColorBrush(SeriesColor(s))
                 };
                 ToolTipService.SetToolTip(rect, $"{cats[i]}: {val:0.##}");
                 Canvas.SetLeft(rect, labelW);
@@ -172,7 +163,7 @@ public static class NativeChartControl
 
         for (var s = 0; s < series.Count; s++)
         {
-            var color = Palette[s % Palette.Length];
+            var color = SeriesColor(s);
             var pts = new PointCollection();
             for (var i = 0; i < cats.Count; i++)
             {
@@ -245,7 +236,7 @@ public static class NativeChartControl
 
             var geom = new PathGeometry();
             geom.Figures.Add(fig);
-            var slice = new Microsoft.UI.Xaml.Shapes.Path { Data = geom, Fill = new SolidColorBrush(Palette[i % Palette.Length]) };
+            var slice = new Microsoft.UI.Xaml.Shapes.Path { Data = geom, Fill = new SolidColorBrush(SeriesColor(i)) };
             ToolTipService.SetToolTip(slice, $"{cats[i]}: {v:0.##}");
             canvas.Children.Add(slice);
             angle = endAngle;

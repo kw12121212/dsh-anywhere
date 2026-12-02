@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-fluent-shell
+approach:
+  - 主窗口启用 ExtendsContentIntoTitleBar = true 并调用 SetTitleBar(AppTitleBarDragRegion)，左侧呈现应用图标（Assets/icon.ico）、应用名、当前打开的聊天名与形状+文字连接状态徽章（● 在线 / ◐ 连接中 / ▲ 需重认证 / ○ 离线，不只靠颜色），右侧放置顶部快捷按钮（不遮挡拖动区且为系统标题栏按钮预留 PaddingRight）。在 AppWindow.Changed / Win32 子类钩子或 OverlappedPresenter 中保证窗口最小尺寸（640x480）。
+  - 侧栏在 NavigationView.PaneCustomContent 中使用原生 ListView（SelectionMode=Single，完整支持键盘上下方向键与 Enter 选择）承载「需要你」入口、可折叠分组标题（点击切换折叠/展开并记录在内存集合中）与聊天条目；每个条目左侧使用 28x28 圆形头像容器（支持从远端 /dsbot/avatar/<id> 异步加载照片，无照片或失败时回退 Bot 品牌色圆形 + 名称首字缩写），右键弹出 MenuFlyout 提供设为 Main、置顶/取消置顶、编辑、复制、删除操作。搜索框升级为 AutoSuggestBox（QueryIcon=Find，Ctrl+K 聚焦并全选）。
+  - 聊天头部（BotChatView）改用 Fluent CommandBar（DefaultLabelPosition=Right）：高频项（停止/恢复、旁路、新分段、模型）放 PrimaryCommands 带 SymbolIcon 与标签，低频项（群进度、停止成员、引用聊天、统计、Bot 间）进 SecondaryCommands 溢出菜单；分段 ComboBox 置于 CommandBar 左侧。新建 EmptyStateView（Glyph 图标 + 标题 + 副标题 + 可选操作按钮）统一用于无选中、空聊天、无待处理与连接失败视图。
+decisions:
+  titlebar-drag-zone-separation:
+    decision: 将标题栏网格分为左侧信息与中间空白拖动区（AppTitleBarDragRegion）及右侧交互按钮区，仅将非交互拖动区传给 SetTitleBar
+    rationale: WinUI 3 非打包模式下若把含 Button 的整行传给 SetTitleBar，按钮会吞掉拖动或变得不可点击；独立拖动区同时保证可拖动与所有按钮可点击。
+  sidebar-listview-in-pane:
+    decision: 在 NavigationView.PaneCustomContent 中放置原生 ListView 替代扁平 NavigationView.MenuItems，保留 NavigationView 的自适应折叠与 PaneTitle 外壳
+    rationale: NavigationView.MenuItems 原生不支持分组折叠、条目右键 MenuFlyout 与 ListView 级自定义选择控制；内嵌 ListView 兼得 Fluent NavigationView 外壳与完整键盘导航、可折叠分组与右键菜单。
+alternatives:
+  - option: 保留 NavigationView.MenuItems 仅修改模板
+    reason: NavigationViewItemHeader 不支持点击折叠，且每次重建 MenuItems 会丢失键盘焦点与选中高亮。
+risks:
+  - 侧栏异步加载照片头像时需防列表刷新导致的视图复用错位与重复网络请求，应按 avatarId 内存缓存 BitmapImage。

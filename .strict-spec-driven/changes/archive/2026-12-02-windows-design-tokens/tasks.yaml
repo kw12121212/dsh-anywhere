@@ -1,0 +1,26 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-design-tokens
+sections:
+  Implementation:
+    core-design-tokens:
+      text: 在 windows/Core 新增 DesignTokens.cs 与 DesignTokensTests.cs（读取 testdata/design/tokens.json 逐项断言 themes/accents/botColors/semantic/spacing/radius 一致并校验 WCAG ≥ 4.5:1），并扩展 TeamPrefsRecord 对齐 DS-Bot theme/accent/layout/motion
+      status: complete
+    app-theme-resources:
+      text: 新增 windows/App/ThemeResources.xaml（Light/Dark/HighContrast 资源字典与 Spacing/Radius）、ThemeColorHelper.cs 单一映射并合入 App.xaml；消除 MainWindow/BotChatView/NativeChartControl/MarkdownRenderer 散落硬编码色值，实现团队配色/强调色/layout=flat/motion=quiet 与高对比度回退实时生效
+      status: complete
+  Testing:
+    core-token-tests:
+      text: 运行 dotnet test windows/Core 验证令牌一致性与对比度测试
+      status: complete
+      command: dotnet test windows/Core
+  Verification:
+    app-build-and-regression:
+      text: 构建 windows/App 并运行完整 8 段回归
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+testing_gates:
+  validation_task: core-token-tests
+  unit_test_task: core-token-tests
