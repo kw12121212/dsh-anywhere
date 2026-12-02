@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-state-feedback
+  milestone: android-ui-polish
+status: planned
+summary: 统一状态页、骨架占位、Snackbar 与下拉刷新
+details: 新增 StatusPanel(icon, title, body, actions) 组件，替换 NativeShell.kt:784-880 的错误、重认证、禁止访问与隧道四个近似面板，以及团队页、私聊、群聊和各列表的空状态（BotChatPage.kt:153、RoomChatPage.kt:167、TeamPage CenteredHint）。新增列表骨架占位（遵守减少动态效果时不闪烁），替换 SkeletonPage（NativeShell.kt:771）与整页「加载中/Loading」文本。Scaffold 挂 SnackbarHost：保存成功等普通提示改走 Snackbar，BotChatPage.kt:302-308 只在真实错误时用错误色。团队页与设置总览接 PullToRefreshBox，触发与顶栏刷新相同的读取，不新增请求类型。
+depends_on:
+  - android-shell-scaffold

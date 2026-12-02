@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: macos-commands-windows
+  milestone: macos-ui-polish
+status: planned
+summary: macOS 菜单命令与快捷键、大工具改独立窗口、设置窗口加宽、表单键盘默认动作
+details: DshAnywhereApp 菜单：新建 Bot、新建群、停止当前工作、开合详情面板、上/下一个聊天、打开用量、打开日程，用 CommandGroup 放入系统菜单合适位置（替代自建「视图」菜单中与系统重复的项），快捷键在提案中定稿并避开系统保留键。用量、记忆、日程、Bot 浏览器由 ContentView.swift:191-233 的统一 .sheet 改为 Window/openWindow 场景，记忆与 IM 去掉模态内自建返回导航（MemorySheet.swift:250、ImBridgesSheet.swift:205）；详情面板按 intake macos-tool-windows 决定的模型改造。设置窗口去掉 maxWidth 560 限制（SettingsView.swift:289）加宽到约 720，本地 Agent 只保留一个入口。所有取消/关闭按钮加 .cancelAction、确认按钮加 .defaultAction（TeamSidebarView.swift:64、MemorySheet.swift:533/560/576、CapabilitiesViews.swift:167、SchedulesSheet.swift:378、SecretsConnectorsView.swift:235/271、ChatView.swift:993/1087/1131 等）。
+depends_on:
+  - macos-toolbar-shell

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-chat-polish
+  milestone: android-ui-polish
+status: planned
+summary: 聊天页打磨：输入框随键盘上移、图标工具栏、内联缩略图、长按复制、时间分隔、附件底部面板
+details: 私聊与群聊输入区加 imePadding 并核对 Android 15+ edge-to-edge 下与停靠区的叠放（参考 PendingDockViews.kt:63 注释）。ChatActionRow（BotChatPage.kt:703-715，5 个）与群聊动作行（RoomChatPage.kt:298-307，7 个）改为图标工具栏，低频项收进溢出菜单，图标均有 contentDescription。图片消息由「🖼️ 文件名」文本行改为内联缩略图（点按进入已有图片查看器）。去掉单击气泡即复制（BotChatPage.kt:641、RoomChatPage.kt:551），复制只在长按菜单。相邻消息 ChatItem.time 间隔超过阈值（提案定，建议 5 分钟）时插入时间分隔，time 缺失时不插。附件入口以 dsbot043-attachments 归档后的实现为基础：仍为 AlertDialog（BotChatPage.kt:504）则改 ModalBottomSheet，已改则只统一样式；停止按钮与移除附件「✕」改 Material 图标。气泡圆角与间距取主题令牌，群聊发言者显示头像；气泡、时间分隔与工具栏在 dsbot043-appearance 的聊天背景（颜色/渐变/图片）上保持可读。
+depends_on:
+  - android-state-feedback

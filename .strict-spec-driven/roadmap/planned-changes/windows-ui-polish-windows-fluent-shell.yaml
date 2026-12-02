@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: windows-fluent-shell
+  milestone: windows-ui-polish
+status: planned
+summary: Windows 外壳 Fluent 化：Mica、扩展标题栏、NavigationView 侧栏键盘导航与分组、AutoSuggestBox、CommandBar、统一空状态
+details: 主窗口 SystemBackdrop 用 MicaBackdrop（Windows 10 回退纯色）；ExtendsContentIntoTitleBar 并设拖动区域，标题栏显示应用图标、名称、当前聊天与连接状态（形状加文字）。侧栏 NavigationView 内 ListView 支持方向键选择、分组可折叠、照片头像（无照片回退 Bot 色缩写）、悬停与 MenuFlyout 右键菜单（与 macos-sidebar-list 相同的已有操作）；搜索用 AutoSuggestBox（Ctrl+K 聚焦）。聊天头部用 CommandBar（图标加标签，低频项进溢出）。无选中、空聊天、未连接与加载失败用统一空状态模板。具体项以 intake windows-ui-gap-audit 结果收窄。
+depends_on:
+  - windows-design-tokens

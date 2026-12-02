@@ -33,6 +33,7 @@ dependencies:
 risks:
   - WinUI 3 ItemsRepeater/ListView 在流式追加与反向分页时的滚动定位须专门验证，避免长聊天跳动
   - 沙箱 HTML 卡用 WebView2：须独立用户数据目录、禁用宿主对象与 Web 消息桥、拦截全部网络请求（WebResourceRequested 阻断）与导航，确保不可信 Bot 内容无法联网或访问本地文件；WebView2 运行时随 Windows 10/11 预装与否须在验收中确认
+  - macOS 参照实现存在已由 2026-12-01 审计确认的 UI 缺陷（ChatView.swift:701 用户气泡在宽窗口不贴右、发送箱行确认时跳动、侧栏为 ScrollView 按钮而非可键盘导航的列表、聊天头部为文字按钮行而非工具栏）：移植时按 WinUI 原生控件（ListView 选择、CommandBar）实现且不照搬这些缺陷，其余视觉打磨由 windows-ui-polish 承接
 status: complete
 notes:
   - 2026-11-22 用户确认：Windows 桌面端采用与 macOS 相同的设计——原生代码（C# + WinUI 3 / Windows App SDK）、不内置 Tailscale（tailnet 依赖系统 Tailscale 客户端）、宽屏分栏、CI 构建未签名安装包并加自更新，排在 macOS 四个里程碑之后；Linux 继续使用 Electron，不在本次规划

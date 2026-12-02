@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-theme-system
+  milestone: android-ui-polish
+status: planned
+summary: Android 主题模块：Typography、Shapes、ExtendedColors、Dimens，替换全部硬编码颜色与重复的 Bot 颜色映射
+details: 新建 app 内 ui/theme 包：AppTheme 包装 MaterialTheme（colorScheme 仍由 MainActivity 现有逻辑与 TeamPrefs.palette 决定，未连接分支按 intake android-unconnected-palette）、Typography（中文友好行高的 display/title/body/label 阶梯）、Shapes（取 DesignTokens.radius）、Dimens（取 DesignTokens.spacing）、ExtendedColors CompositionLocal（semantic 与 botColors，按明暗取值）。替换 13 个文件中的 Color(0x…)：NativeShell.kt:756-758、DeepSeekServicesPage.kt:159、BotTaskDetailPage.kt:676-677、RoomBoardPage.kt:206 状态色；MarkdownText.kt:258 链接色；PendingDockViews.kt:324-325 差异色；UsagePages、ViewCardView、TeamPrefsPage、BotManagePages、SettingsOverviewPage 调色板；TeamPage.kt:419 与 RoomChatPage.kt:575 两份 Bot 颜色映射合为 ExtendedColors.bot(name)。ViewCardView.kt:119 大号数值改用语义容器配对色以保证深色对比度。验收：grep Color(0x 仅命中 ui/theme；浅/深色主要页面截图对照无视觉回归。
+depends_on:
+  - shared-design-tokens

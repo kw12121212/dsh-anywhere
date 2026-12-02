@@ -1,0 +1,53 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  macos-ui-polish:
+    title: macOS 原生：界面美观与易用性打磨
+order: 2100
+goal: 按 macOS 原生习惯系统性打磨 SwiftUI 客户端：接入共享品牌令牌并让团队强调色、主题、布局与动态效果偏好真正生效，改用系统工具栏与原生侧栏列表，修正聊天气泡与输入框，补齐菜单命令与键盘快捷键，把大工具从模态表单移到独立窗口，完成本地化与无障碍收尾，使界面接近一流原生 Mac 应用的观感与效率
+scope:
+  in:
+    - 令牌与配色：DshCore 以 XCTest 锁定与 testdata/design/tokens.json 一致；App 侧单一 BotPalette 取代 4 份调色板（TeamSidebarView.swift:429、ManageViews.swift:332、ChatView.swift:715、RoomChatView.swift:347），Metrics 与卡片/行样式修饰符；根视图与设置窗口按 TeamPrefs.palette 应用 .tint，主题、布局（气泡/平铺）与动态效果偏好生效
+    - 窗口外壳：去掉自绘状态栏改用 .toolbar、navigationTitle 与副标题（当前聊天与连接状态），聊天头部按钮改 SF Symbols 工具栏项，侧栏全高，空状态与未连接用 ContentUnavailableView，窗口最小尺寸按侧栏加详情面板重定
+    - 侧栏：List(selection:) + .sidebar 样式、Section(isExpanded:) 可折叠分组、.searchable 侧栏搜索、方向键选择、照片头像（侧栏、聊天头部、群发言者）、悬停态与更完整的右键菜单
+    - 聊天：用户气泡贴右与发送确认不跳动、三处输入框统一（多行滚动、占位符、边框、遵守 Enter 发送偏好）、空文本禁用发送、拖放文件路径解码与拖入高亮、粘贴图片类型、代码块悬停复制、卡片与文件右键菜单
+    - 命令与窗口：菜单命令与快捷键（新建 Bot、新建群、停止、开合详情面板、上/下一个聊天、用量、日程）、用量/记忆/日程/Bot 浏览器改独立窗口、设置窗口加宽并去掉重复入口、所有取消/关闭与完成按钮有键盘默认动作
+    - 本地化与无障碍：约 110 处未经 I18n.tr 的中文字面量本地化、勾选框改原生 checkbox Toggle、仅图标按钮有无障碍标签、状态不只靠颜色
+  out:
+    - DS-Bot 0.4.x 新功能移植（另立 macOS 里程碑）；改变任何写操作语义
+    - Android 与 Windows 原生端；Electron 客户端（用户 2026-12-01 决定本轮不覆盖）
+    - 代码签名与公证、App Store；自定义窗口外观（无边框或自绘标题栏）
+done_criteria:
+  - swift test --package-path macos/Core 含令牌一致性测试并在 Linux 通过；App 源码中 Bot 颜色名映射只有一处定义
+  - 在偏好中切换强调色、主题、气泡/平铺布局与动态效果后，主窗口与设置窗口立即呈现对应变化
+  - 主窗口标题栏显示当前聊天名与连接状态副标题，聊天操作位于系统工具栏；侧栏可用 ↑/↓ 选择聊天、分组可折叠、显示照片头像
+  - 宽窗口中用户气泡贴右且发送确认前后位置不变；私聊、Agent 聊天与 Side chat 输入框行为一致
+  - 菜单栏列出新增命令及快捷键并可用；用量、记忆、日程、Bot 浏览器以独立窗口打开；所有表单 Esc 取消、Return 执行默认动作
+  - English 模式下 App 界面无未本地化中文（App 源码 grep I18n.tr 之外的中文字面量为零，日志与注释除外）；VoiceOver 能读出所有图标按钮
+  - 完整回归命令通过；Package 工作流 macOS 原生产物构建成功；浅色/深色 × 中/英截图验收或按先例登记补验
+intake_questions:
+  - id: macos-ui-acceptance-host
+    question: 本里程碑的 macOS 视觉验收在哪台机器、何时进行？
+    context: 视觉打磨依赖截图对照；此前多个 macOS 变更因 GUI 会话退化改以单测与 CI 证据归档
+    impact: 决定各变更 Verification 任务是否能当场截图
+    recommendation: 有可用 macOS GUI 时逐变更截前后对照图；不可用时以单测、完整回归与 Package 产物归档并登记补验
+  - id: macos-tool-windows
+    question: 用量、记忆、日程、Bot 浏览器改独立窗口后，详情面板的「详情」按钮组如何处理？
+    context: 现状：详情面板是一列打开表单的按钮（ManageViews.swift:431-455），记忆与 IM 在模态内自建返回导航
+    impact: 决定 macos-commands-windows 的窗口模型
+    recommendation: Bot 设置并入详情面板表单；用量、记忆、日程、Bot 浏览器为可多开的独立窗口，从工具栏、菜单与详情面板均可打开
+planned_changes: {}
+dependencies:
+  - macos-dsbot-043 完成
+  - android-ui-polish 的 shared-design-tokens 已归档（testdata/design/tokens.json 与 tech 规则就位）
+risks:
+  - List(selection:) 改造侧栏会影响已读、置顶、分组拖动等现有交互，须保留 TeamSidebarModel 行为测试并逐项回归
+  - 独立窗口改造后多窗口共享同一 AppSessionModel，须避免窗口关闭导致会话或 feed 循环被释放
+  - macOS GUI 验收机器不稳定（macos-native-manage 先例），视觉验收可能需登记补验
+status: proposed
+notes:
+  - 审计依据（2026-12-01 只读代码审计）：App 中 .toolbar 为 0 处、TeamPrefs 只在 PrefsViews 写入从未被读取、.tint 未在根视图应用、ChatView.swift:701 气泡 frame 对齐使用户气泡不贴右、快捷键仅 ⌘R 与 ⌘K、onHover 为 0、accessibilityLabel 仅 4 处
+  - 2026-12-01 用户决定：UI 优化排在全部现有里程碑之后；方向为各端原生风格 + 共享品牌令牌
+details: 遵循 tech/macos-client：令牌常量与一致性测试放 DshCore（仅 Foundation，Linux 可测），颜色转换与视图修饰符只在 App。视觉以系统原生控件为主（NavigationSplitView、List、.toolbar、Window 场景、Settings 场景、ContentUnavailableView），品牌只通过强调色与 Bot 色体现。快捷键避免与系统保留键冲突，聊天切换用 ⌃⌘↑/↓ 或同类方案，在 macos-commands-windows 提案中最终确定。
