@@ -89,6 +89,8 @@ fun BotChatPage(
     barInFlight: List<String> = emptyList(),
     /** 聊天条写操作：(在途键, 端点, payload JSON)。 */
     onBarAction: (String, String, String) -> Unit = { _, _, _ -> },
+    /** 0.4.3 session-queue-update 是否可用；false 时排队条仅保留经 bot-steer-queue 的插话操作。 */
+    queueUpdateSupported: Boolean = true,
     /** 文件与图片取回（dsbot-reader-files）；null 时不显示交付文件操作与图片查看器（旧行为）。 */
     media: ChatMedia? = null,
     /** 打开该 Bot 的浏览器页（停靠区浏览器交接卡「接管」直达；dsbot-bot-browser）。 */
@@ -113,20 +115,25 @@ fun BotChatPage(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
 
-    // 相册（Photo Picker，无需存储权限；字节读取在 executor 后台）
+    // 相册（Photo Picker，无需存储权限；字节读取在 attachIo 后台）
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri)
+        if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri, pickedAsImage = true)
     }
     // 文件选择器
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri)
+        if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri, pickedAsImage = false)
     }
-    // 相机（拍完从 FileProvider URI 读字节，读后删临时文件）
+    // 相机（拍完从 FileProvider URI 读字节，读后或取消均立即删临时文件；tech/android-client server-image-handling）
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     val takePicture = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) {
-            val uri = cameraUri
-            if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri, deleteAfterRead = true)
+        val uri = cameraUri
+        cameraUri = null
+        if (uri != null) {
+            if (ok) {
+                controller.addAttachmentFromUri(context.contentResolver, uri, deleteAfterRead = true, pickedAsImage = true)
+            } else {
+                runCatching { context.contentResolver.delete(uri, null, null) }
+            }
         }
     }
     // 文件附件保存（系统文件保存器；结果回调写回字节）
@@ -149,14 +156,77 @@ fun BotChatPage(
         if (controller.rows.isNotEmpty()) listState.scrollToItem(controller.rows.size)
     }
 
+    val botExists = remember(state, botId) { work.keepwriting.core.ChatRecovery.botExists(state, botId) }
+    val sessionMissing = remember(state, botId, agentMode) { !agentMode && work.keepwriting.core.ChatRecovery.isSessionMissing(state, botId) }
+    val canRecover = remember(botExists, agentMode, sessionMissing, controller.loadErrorCode, controller.loadErrorMessage, controller.rows.size) {
+        work.keepwriting.core.ChatRecovery.shouldOfferSessionRecovery(
+            botExists = botExists,
+            agentMode = agentMode,
+            sessionMissing = sessionMissing,
+            loadErrorCode = controller.loadErrorCode,
+            loadErrorMessage = controller.loadErrorMessage,
+            hasRows = controller.rows.isNotEmpty(),
+        )
+    }
+
+    val pausedWorks = remember(state, botId, agentMode) {
+        if (agentMode) emptyList() else work.keepwriting.core.PausedWork.forBot(state, botId)
+    }
+    val shownSid = controller.shownSessionId
+    val viewingCurrent = shownSid != null && shownSid == entrySessionId
+    val canBackgroundTarget = remember(state, shownSid, botId, agentMode, viewingCurrent) {
+        if (agentMode || !viewingCurrent) null
+        else work.keepwriting.core.QueueSteer.canBackgroundFor(state, shownSid)?.takeIf { it.botId == botId }
+    }
+
     Column(modifier = Modifier.fillMaxSize()) {
+        if (canBackgroundTarget != null) {
+            MoveToBackgroundBar(
+                busy = "move-bg:${canBackgroundTarget.sessionId}" in barInFlight,
+                onMoveToBackground = {
+                    val opId = work.keepwriting.core.QueueSteer.newOperationId()
+                    onBarAction(
+                        "move-bg:${canBackgroundTarget.sessionId}",
+                        work.keepwriting.core.QueueSteer.ENDPOINT_MOVE_TO_BACKGROUND,
+                        work.keepwriting.core.QueueSteer.moveToBackgroundRequest(canBackgroundTarget, opId),
+                    )
+                },
+            )
+        }
+        if (pausedWorks.isNotEmpty()) {
+            androidx.compose.runtime.key(botId) {
+                PausedWorkBar(
+                    items = pausedWorks,
+                    state = state,
+                    inFlight = barInFlight,
+                    onResume = { item ->
+                        onBarAction("paused:${item.id}", "resume-work", work.keepwriting.core.PausedWork.resumeWorkRequest(item.id))
+                    },
+                    onCancel = { item, reason ->
+                        onBarAction("paused:${item.id}", "cancel-work", work.keepwriting.core.PausedWork.cancelWorkRequest(item.id, reason))
+                    },
+                )
+            }
+        }
         Box(modifier = Modifier.weight(1f)) {
             if (controller.rows.isEmpty() && controller.outbox.isEmpty()) {
-                Text(
-                    tr("还没有消息，发送第一条开始对话", "No messages yet. Send the first one to start."),
-                    style = MaterialTheme.typography.bodyMedium,
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                if (controller.loadErrorCode != null || sessionMissing) {
+                    SessionRecoveryCard(
+                        sessionMissing = sessionMissing,
+                        loadErrorCode = controller.loadErrorCode,
+                        canRecover = canRecover,
+                        recovering = controller.recoveringSession,
+                        onRetry = { controller.retryOpen() },
+                        onRecover = { controller.recoverSession() },
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                } else {
+                    Text(
+                        tr("还没有消息，发送第一条开始对话", "No messages yet. Send the first one to start."),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                }
             } else {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     if (controller.canLoadEarlier) {
@@ -182,6 +252,7 @@ fun BotChatPage(
                             is ChatRender.Item.Message -> MessageBubble(
                                 fromUser = item.fromUser,
                                 markdown = item.markdown,
+                                via = item.via,
                                 onCopy = { clipboard.setText(AnnotatedString(item.markdown)) },
                                 onLongPress = { mediaUi.menuFor = item },
                                 onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
@@ -191,6 +262,12 @@ fun BotChatPage(
                                 item = item,
                                 progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
                                 onClick = { if (media != null) mediaUi.fileSheet = item },
+                                onCancel = { media?.cancel() },
+                            )
+                            is ChatRender.Item.UserFile -> UserFileRow(
+                                item = item,
+                                progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
+                                onClick = { if (media != null) mediaUi.userFileSheet = item },
                                 onCancel = { media?.cancel() },
                             )
                             is ChatRender.Item.ToolCard -> ToolCardRow(item)
@@ -256,6 +333,14 @@ fun BotChatPage(
                                     }
                                 }
                             }
+                            is ChatRender.Item.ViaTag -> work.keepwriting.core.StagedAttachments.viaLabel(item.via)?.let { label ->
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                                )
+                            }
                             is ChatRender.Item.SystemLine -> Text(
                                 item.text ?: "",
                                 style = MaterialTheme.typography.labelSmall,
@@ -308,45 +393,28 @@ fun BotChatPage(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
             )
         }
-        // 附件栏：缩略图/文件 chip + 上传状态 + 移除/重试（dsbot-attachments）
-        if (controller.attachments.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(controller.attachments, key = { it.id }) { att ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.small,
-                    ) {
-                        Column(modifier = Modifier.padding(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    if (att.isImage) "🖼 ${att.name.take(12)}" else "📄 ${att.name.take(12)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.widthIn(max = 140.dp),
-                                    maxLines = 1,
-                                )
-                                Spacer(Modifier.size(4.dp))
-                                TextButton(onClick = { controller.removeAttachment(att.id) }) { Text("✕") }
-                            }
-                            when (att.status) {
-                                "uploading" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                    ThinkingPill()
-                                    Text(tr(" 上传中", " Uploading"), style = MaterialTheme.typography.labelSmall)
-                                }
-                                "ready" -> Text(tr("已就绪", "Ready"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                "failed" -> TextButton(onClick = { controller.retryAttachment(att.id) }) {
-                                    Text(tr("重试（${att.failReason ?: "失败"}）", "Retry (${att.failReason ?: "failed"})"), style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        // 附件栏：后台采样缩略图/文件 chip + 大小 + 上传状态 + 移除/重试（dsbot-attachments / dsbot043-attachments）
+        AttachmentPreviewStrip(
+            attachments = controller.attachments,
+            onRemove = { controller.removeAttachment(it) },
+            onRetry = { controller.retryAttachment(it) },
+        )
+        // 列表已有旧缓存行但远端标记 sessionMissing 时，仍在输入区上方显式展示恢复卡（避免停留在陈旧缓存上）
+        if (sessionMissing && (controller.rows.isNotEmpty() || controller.outbox.isNotEmpty())) {
+            SessionRecoveryCard(
+                sessionMissing = true,
+                loadErrorCode = controller.loadErrorCode,
+                canRecover = canRecover,
+                recovering = controller.recoveringSession,
+                onRetry = { controller.retryOpen() },
+                onRecover = { controller.recoverSession() },
+            )
         }
-        // 0.3.10 聊天条：按远端是否返回对应字段显隐（字段缺失时整块不渲染，页面与原来一致）
-        val repair = remember(state, botId) { work.keepwriting.core.ChatBars.repair(state, botId) }
+        // 0.3.10 聊天条与 0.4.3 上下文溢出修复卡：按远端字段存在显隐（字段缺失时整块不渲染，页面与原来一致）
+        val activeSid = controller.shownSessionId ?: entrySessionId
+        val repair = remember(state, botId, activeSid, work.keepwriting.core.I18n.lang) {
+            work.keepwriting.core.ChatBars.repair(state, botId, sessionId = activeSid)
+        }
         val asks = remember(state, botId) { work.keepwriting.core.ChatBars.computerAsks(state, botId = botId) }
         val tasks = remember(state, botId) { work.keepwriting.core.ChatBars.tasks(state, botId) }
         val computerBusy = remember(state, botId) { work.keepwriting.core.ChatBars.computerBusy(state, botId) }
@@ -359,6 +427,9 @@ fun BotChatPage(
                 onRetry = { onBarAction("resume:$botId", "resume", "{\"botId\":$idJson}") },
                 onTopUp = { onOpenLink(work.keepwriting.core.ChatBars.TOP_UP_URL, false) },
                 onOpenProviders = onOpenProviders,
+                newPartBusy = controller.startingNewPart,
+                onStartNewPart = if (!agentMode) ({ controller.newPart(repair.failureSessionId) }) else null,
+                onSwitchModel = if (!agentMode) onOpenDetails else null,
             )
         }
         ComputerAskCards(asks = asks, inFlight = barInFlight) { ask, answer ->
@@ -386,8 +457,6 @@ fun BotChatPage(
         }
         // 待处理停靠区：从 state 汇集本聊天（当前显示的会话）的审批、提问、密钥/连接器请求、学习审批、交接与卡片；
         // 打开旧分段时不显示只属于当前分段的学习审批与交接
-        val shownSid = controller.shownSessionId
-        val viewingCurrent = shownSid != null && shownSid == entrySessionId
         val dockItems = remember(state, shownSid, viewingCurrent, dockAnswered.size, work.keepwriting.core.I18n.lang) {
             // 会话确认前不显示（避免先按「旧分段」过滤再出现学习审批，把展开项固定到错误的那一项）
             if (shownSid == null) return@remember emptyList()
@@ -422,7 +491,103 @@ fun BotChatPage(
             }
             WorkPhraseLine(phrase, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
         }
-        // 发送/停止/恢复合一的图标按钮（现代聊天输入区形态）：Bot 工作中=停止、
+        // 0.4.3 排队消息条（输入框上方）：仅查看当前分段且非 Agent 时展示 live.sessionQueues[shownSid]
+        val supportsQueue = remember(state, agentMode, viewingCurrent) {
+            !agentMode && viewingCurrent && work.keepwriting.core.QueueSteer.supportsQueue(state)
+        }
+        val queuedItems = remember(state, shownSid, supportsQueue) {
+            if (supportsQueue) work.keepwriting.core.QueueSteer.queueFor(state, shownSid) else emptyList()
+        }
+        if (queuedItems.isNotEmpty() && shownSid != null) {
+            androidx.compose.runtime.key(shownSid) {
+                QueueBar(
+                    sessionId = shownSid,
+                    items = queuedItems,
+                    inFlight = barInFlight,
+                    queueUpdateSupported = queueUpdateSupported,
+                    onSteerOne = { item ->
+                        val lockKey = "queue:$shownSid:${item.id}"
+                        if (queueUpdateSupported) {
+                            onBarAction(
+                                lockKey,
+                                work.keepwriting.core.QueueSteer.ENDPOINT_QUEUE_UPDATE,
+                                work.keepwriting.core.QueueSteer.queueUpdateSteerRequest(shownSid, item.id),
+                            )
+                        } else {
+                            onBarAction(
+                                lockKey,
+                                work.keepwriting.core.QueueSteer.ENDPOINT_STEER_QUEUE,
+                                work.keepwriting.core.QueueSteer.steerQueueRequest(shownSid, listOf(item.id)),
+                            )
+                        }
+                    },
+                    onEditOne = { item, newText ->
+                        onBarAction(
+                            "queue:$shownSid:${item.id}",
+                            work.keepwriting.core.QueueSteer.ENDPOINT_QUEUE_UPDATE,
+                            work.keepwriting.core.QueueSteer.queueUpdateEditRequest(shownSid, item.id, newText),
+                        )
+                    },
+                    onRemoveOne = { item ->
+                        onBarAction(
+                            "queue:$shownSid:${item.id}",
+                            work.keepwriting.core.QueueSteer.ENDPOINT_QUEUE_UPDATE,
+                            work.keepwriting.core.QueueSteer.queueUpdateRemoveRequest(shownSid, item.id),
+                        )
+                    },
+                    onSteerAll = {
+                        val lockKey = "queue:$shownSid:steer-all"
+                        if (queueUpdateSupported) {
+                            onBarAction(
+                                lockKey,
+                                work.keepwriting.core.QueueSteer.ENDPOINT_QUEUE_UPDATE,
+                                work.keepwriting.core.QueueSteer.queueUpdateSteerAllRequest(shownSid, queuedItems.map { it.id }),
+                            )
+                        } else {
+                            onBarAction(
+                                lockKey,
+                                work.keepwriting.core.QueueSteer.ENDPOINT_STEER_QUEUE,
+                                work.keepwriting.core.QueueSteer.steerQueueRequest(shownSid),
+                            )
+                        }
+                    },
+                )
+            }
+        }
+        val attachmentsReady = controller.attachments.all { it.status == "ready" }
+        val hasDraft = input.isNotBlank() || controller.attachments.isNotEmpty()
+        // 0.4.3 忙碌时保留停止按钮，并在输入框有文字或已备好附件时提供「插话」(steer) 与「排队」(queue) 快捷栏
+        if (controller.working && supportsQueue && hasDraft) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val text = input.trim()
+                        if ((text.isNotEmpty() || controller.attachments.isNotEmpty()) &&
+                            controller.sendOrAttach(text, mode = work.keepwriting.core.QueueSteer.MODE_QUEUE)
+                        ) {
+                            input = ""
+                        }
+                    },
+                    enabled = attachmentsReady,
+                ) { Text(tr("排队", "Queue")) }
+                androidx.compose.material3.Button(
+                    onClick = {
+                        val text = input.trim()
+                        if ((text.isNotEmpty() || controller.attachments.isNotEmpty()) &&
+                            controller.sendOrAttach(text, mode = work.keepwriting.core.QueueSteer.MODE_STEER)
+                        ) {
+                            input = ""
+                        }
+                    },
+                    enabled = attachmentsReady,
+                ) { Text(tr("插话", "Steer")) }
+            }
+        }
+        // 发送/停止/恢复合一的图标按钮（现代聊天输入区形态）：Bot 工作中=停止（0.4.3 忙碌输入时仍保留停止按钮）、
         // 会话被中断=恢复、其余=发送；发送中（busy）以思考条占位。
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -433,8 +598,7 @@ fun BotChatPage(
                     Icon(Icons.Filled.Add, contentDescription = tr("添加附件", "Add attachment"))
                 }
             }
-            val attachmentsReady = controller.attachments.all { it.status == "ready" }
-            // 回车发送（团队偏好 Enter 键发送）：与发送按钮同条件——工作中、待恢复、发送中或附件未就绪时不发
+            // 回车发送（团队偏好 Enter 键发送）：空闲正常发送；0.4.3 忙碌时不劫持为默认发送，由用户显式点选「插话」或「排队」
             val enterToSend = LocalTeamPrefs.current.enterToSend
             val sendFromKey = {
                 val text = input.trim()
@@ -619,6 +783,7 @@ object CameraOutput {
 internal fun MessageBubble(
     fromUser: Boolean,
     markdown: String,
+    via: String? = null,
     onCopy: () -> Unit,
     onLongPress: () -> Unit,
     onCopyBlock: (String) -> Unit,
@@ -626,9 +791,10 @@ internal fun MessageBubble(
 ) {
     // 平铺布局（团队偏好，dsbot-prefs-theme）：不画气泡、整宽靠左，自己的消息以「你」标注
     val flat = LocalTeamPrefs.current.flat
-    Row(
+    val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
+    Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = if (fromUser && !flat) Arrangement.End else Arrangement.Start,
+        horizontalAlignment = if (fromUser && !flat) Alignment.End else Alignment.Start,
     ) {
         Surface(
             color = when {
@@ -645,6 +811,14 @@ internal fun MessageBubble(
                 if (flat && fromUser) Text(tr("你", "You"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
             }
+        }
+        if (viaText != null) {
+            Text(
+                viaText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
+            )
         }
     }
 }
@@ -704,7 +878,9 @@ private fun ChatActionRow(controller: ChatController, parts: List<String>, onPic
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        TextButton(onClick = { controller.newPart() }) { Text(tr("新分段", "New part")) }
+        TextButton(onClick = { controller.newPart() }, enabled = !controller.startingNewPart) {
+            Text(if (controller.startingNewPart) tr("开新段…", "Starting…") else tr("新分段", "New part"))
+        }
         if (parts.size > 1) {
             TextButton(onClick = onPickPart) { Text(tr("旧分段", "Earlier parts")) }
         }

@@ -151,6 +151,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/macos-swiftui-sheet-alert-ac6ace.yaml
+    android-on-resume-notice-f92767:
+      title: Android 系统选择器返回触发 ON_RESUME 刷新时，不得无条件清空非加载类 notice
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/android-on-resume-notice-f92767.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运

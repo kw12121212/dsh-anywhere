@@ -7,15 +7,22 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.LinearProgressIndicator
@@ -127,16 +134,50 @@ fun PresentedFileRow(item: ChatRender.Item.PresentedFile, progress: ChatMedia.Pr
             Text("📄 ${item.name}", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Default, modifier = Modifier.padding(10.dp))
         }
         if (progress != null) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                if (progress.total > 0) {
-                    LinearProgressIndicator(progress = { (progress.received.toFloat() / progress.total).coerceIn(0f, 1f) }, modifier = Modifier.weight(1f))
-                } else {
-                    LinearProgressIndicator(modifier = Modifier.weight(1f))
+            DownloadProgressRow(progress, onCancel)
+        }
+    }
+}
+
+/** 用户文件附件条目（dsbot043-attachments，fileRefs）：文件名与字节大小，点击经 file-download 分块下载。 */
+@Composable
+fun UserFileRow(item: ChatRender.Item.UserFile, progress: ChatMedia.Progress?, onClick: () -> Unit, onCancel: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.End,
+    ) {
+        Surface(
+            onClick = onClick,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            shape = MaterialTheme.shapes.small,
+        ) {
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                Text("📎 ${item.name}", style = MaterialTheme.typography.bodyMedium, fontFamily = FontFamily.Default)
+                item.bytes?.let { bytes ->
+                    Text(
+                        work.keepwriting.core.StagedAttachments.formatBytes(bytes),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                    )
                 }
-                Text(sizeText(progress.received, progress.total), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 8.dp))
-                TextButton(onClick = onCancel) { Text(tr("取消", "Cancel")) }
             }
         }
+        if (progress != null) {
+            DownloadProgressRow(progress, onCancel)
+        }
+    }
+}
+
+@Composable
+private fun DownloadProgressRow(progress: ChatMedia.Progress, onCancel: () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        if (progress.total > 0) {
+            LinearProgressIndicator(progress = { (progress.received.toFloat() / progress.total).coerceIn(0f, 1f) }, modifier = Modifier.weight(1f))
+        } else {
+            LinearProgressIndicator(modifier = Modifier.weight(1f))
+        }
+        Text(sizeText(progress.received, progress.total), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(start = 8.dp))
+        TextButton(onClick = onCancel) { Text(tr("取消", "Cancel")) }
     }
 }
 
@@ -251,6 +292,7 @@ class ChatMediaUi {
     var reader by mutableStateOf<Pair<String, String?>?>(null)
     var loading by mutableStateOf<String?>(null)
     var fileSheet by mutableStateOf<ChatRender.Item.PresentedFile?>(null)
+    var userFileSheet by mutableStateOf<ChatRender.Item.UserFile?>(null)
     var gallery by mutableStateOf<Pair<List<ChatRender.Item.Image>, Int>?>(null)
 
     /** 「阅读全文」请求号：关闭加载框即作废，迟到的结果不再弹出阅读器。主线程读写。 */
@@ -326,6 +368,57 @@ fun ChatMediaOverlays(
             } else null,
         )
     }
+    ui.userFileSheet?.let { f ->
+        FileActionSheet(
+            name = f.name,
+            onDismiss = { ui.userFileSheet = null },
+            onOpen = {
+                val sid = f.sessionId ?: sessionId
+                if (sid == null) {
+                    onNotice(tr("会话未就绪，无法下载文件", "Session not ready, cannot download file"))
+                } else {
+                    media.downloadAttachment(sid, f) { file, error ->
+                        main.post {
+                            if (file == null) error?.let(onNotice)
+                            else if (!FileShare.open(context, file)) onNotice(tr("没有应用能打开 ${f.name}", "No app can open ${f.name}"))
+                        }
+                    }
+                }
+            },
+            onShare = {
+                val sid = f.sessionId ?: sessionId
+                if (sid == null) {
+                    onNotice(tr("会话未就绪，无法下载文件", "Session not ready, cannot download file"))
+                } else {
+                    media.downloadAttachment(sid, f) { file, error ->
+                        main.post {
+                            if (file == null) error?.let(onNotice)
+                            else if (!FileShare.share(context, file)) onNotice(tr("无法分享 ${f.name}", "Could not share ${f.name}"))
+                        }
+                    }
+                }
+            },
+            onReadFull = if (FileShare.isText(f.name)) {
+                {
+                    val sid = f.sessionId ?: sessionId
+                    if (sid == null) {
+                        onNotice(tr("会话未就绪，无法读取全文", "Session not ready, cannot read full text"))
+                    } else {
+                        val token = ++ui.readToken
+                        ui.loading = tr("正在取回全文…", "Fetching the full text…")
+                        media.readAttachmentText(sid, f) { text, cut, error ->
+                            main.post {
+                                if (token != ui.readToken) return@post
+                                ui.loading = null
+                                if (text == null) error?.let(onNotice)
+                                else ui.reader = text to (if (cut) tr("只显示了开头 512 KB", "Showing the first 512 KB only") else null)
+                            }
+                        }
+                    }
+                }
+            } else null,
+        )
+    }
     ui.loading?.let { label ->
         LoadingDialog(label, media.progress) {
             ui.readToken++
@@ -340,10 +433,11 @@ fun ChatMediaOverlays(
             start = start,
             load = { image, preview, cb ->
                 val ref = image.attachmentRefJson
-                if (ref == null || sessionId == null) {
+                val sid = image.sessionId ?: sessionId
+                if (ref == null || sid == null) {
                     if (!preview && ref != null) readAttachment(ref, cb) else cb(null)
                 } else {
-                    media.image(sessionId, ref, preview) { bytes ->
+                    media.image(sid, ref, preview) { bytes ->
                         // 原图取不到（旧形态附件不在 image 端点）时退回 session/attachment
                         if (bytes == null && !preview) readAttachment(ref, cb) else cb(bytes)
                     }
@@ -364,6 +458,70 @@ private fun readWhole(ui: ChatMediaUi, media: ChatMedia, fileJson: String, onNot
             ui.loading = null
             if (result == null) error?.let(onNotice)
             else ui.reader = result.text to (if (!result.whole) tr("服务器只返回了开头部分", "The server returned only the beginning") else null)
+        }
+    }
+}
+
+/** 输入栏待发送附件预览条（私聊与群聊共用，dsbot043-attachments）：后台已解码缩略图 + 文件名/大小 + 移除与状态/重试。 */
+@Composable
+fun AttachmentPreviewStrip(
+    attachments: List<ChatController.PendingAttachment>,
+    onRemove: (Long) -> Unit,
+    onRetry: (Long) -> Unit,
+) {
+    if (attachments.isEmpty()) return
+    LazyRow(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        items(attachments, key = { it.id }) { att ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.small,
+            ) {
+                Row(
+                    modifier = Modifier.padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val thumb = att.preview
+                    if (thumb != null) {
+                        androidx.compose.foundation.Image(
+                            bitmap = thumb.asImageBitmap(),
+                            contentDescription = att.name,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(6.dp)),
+                        )
+                        Spacer(Modifier.size(8.dp))
+                    }
+                    Column {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                (if (thumb != null) "" else if (att.isImage) "🖼 " else "📄 ") + att.name.take(16),
+                                style = MaterialTheme.typography.labelMedium,
+                                modifier = Modifier.widthIn(max = 140.dp),
+                                maxLines = 1,
+                            )
+                            Spacer(Modifier.size(4.dp))
+                            TextButton(onClick = { onRemove(att.id) }) { Text("✕") }
+                        }
+                        Text(
+                            work.keepwriting.core.StagedAttachments.formatBytes(att.bytes.size.toLong()),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        when (att.status) {
+                            "uploading" -> Row(verticalAlignment = Alignment.CenterVertically) {
+                                ThinkingPill()
+                                Text(tr(" 上传中", " Uploading"), style = MaterialTheme.typography.labelSmall)
+                            }
+                            "ready" -> Text(tr("已就绪", "Ready"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            "failed" -> TextButton(onClick = { onRetry(att.id) }) {
+                                Text(tr("重试（${att.failReason ?: "失败"}）", "Retry (${att.failReason ?: "failed"})"), style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

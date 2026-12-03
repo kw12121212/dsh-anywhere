@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: dsbot043-queue-steer
   milestone: dsbot-043-chat
-status: planned
+status: complete
 summary: 忙碌时排队与插话、转后台：Bot 正在回复时发的消息可插话或排队，排队消息可逐条插话、编辑或删除，可一键全部插话，进行中的回合可转到后台
 details: 插话：send 带 mode:"steer"，宿主不支持插话时自动退回排队（channel.js:1773-1795）。排队：live.sessionQueues {sessionId:[{id, content, source}]}（session-controls.js:566）；bot-steer-queue {sessionId, ids?} → {steered}（channel.js:1457，TEAM 端点）。转后台：bot-move-to-background {botId, sessionId?, expectedTurn?, operationId}（channel.js:1442），按 live.work.canBackground[sessionId] = {botId, turn} 显示（bot-tasks.js:1799）。删除/编辑排队项（用户 2026-12-01 决定要做）：session-queue-update {sessionId, itemId, action:{kind:"steer"|"remove"|"edit", text?}} 或 {sessionId, action:{kind:"steer-all"}, itemIds}（session-controls.js:968-1075）；该端点属上游 S/remote-endpoints.js 归为仅电脑端的 session-* 前缀，提案时先以 runSpike 实测经 /api/bot 的可用性与错误形态，不可用时按端点存在降级为只提供插话与全部插话。core：队列解码、插话/排队选择、operationId 生成；App：忙碌时发送按钮变为「插话/排队」选择，输入框上方显示排队条（逐条插话、编辑文本、删除，在途禁用、不自动重试）与「全部插话」，聊天顶部「转到后台」。验收：mock 模拟忙碌回合与队列，结果与网页端一致。
 depends_on:

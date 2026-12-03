@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-inbox
+sections:
+  Implementation:
+    spike-probe-inbox-043:
+      text: 新增 android/core/src/spike ProbesInbox043 并接入 SpikeMain，对本机真实 0.4.3 只读实测 state.inbox 形态与 counts 一致性，落盘脱敏夹具 live-inbox-043.json 并登记 FINDINGS.md 第 50 节
+      status: complete
+    core-team-inbox:
+      text: 在 android/core 新增 TeamInbox.kt，实现 has(state)、decode(state)（count/counts/items 与全部 14 种内置 kind 及 alert 扩展字段、去重排序）、groupLabel/kindTag/summary 与 navTarget（中英双语）
+      status: complete
+    core-notices-16-kinds:
+      text: 扩展 android/core Notices.kt：支持无 botId 但带 roomId 的群级提醒解码与不重复群名的横幅文案、补齐 16 种 NOTICE_KINDS 双语标签，shown()/pickBanner() 新增默认 false 的 extended 参数（0.4.3 放开 16 种、0.3.10 维持既有 5 种）
+      status: complete
+    app-inbox-page-and-shell:
+      text: 新增 android/app InboxPage.kt 并更新 TeamPage.kt 与 NativeShell.kt：团队页按 TeamInbox.has(state) 显示「需要你处理」入口与角标；收件箱页按三分组展示条目与快捷跳转（paused/room-paused/blocked/model 只读）；NativeShell 接入 ShellPage.Inbox 与 16 种动态本地化提醒横幅
+      status: complete
+    mock-v043-inbox-notices:
+      text: 扩展 scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs：在 --manage --v043 输出实时 live.inbox 并提供 /mock/inbox 控制开关（seed=all|clear|reset 与 16 种含无 botId 群级 notice 推送）
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 新增 TeamInboxTest.kt，扩展 NoticesTest.kt 与 DsbotFixturesTest.kt，覆盖 inbox 解码/排序/全 kind 摘要/导航目标、16 种 notice 门控与无 botId 群级提醒及脱敏夹具
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行 strict-spec-cli verify dsbot043-inbox、android assembleDebug 与仓库完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 在模拟器用 mock --manage --v043 验收：团队页「需要你处理」角标、收件箱三分组条目展示与点按跳转（私聊/群聊/任务详情/浏览器/密钥/连接器/邮箱）、空态文案、16 种及无 botId 群级提醒横幅与点按跳转
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-unit-tests

@@ -45,19 +45,55 @@ class ChatMedia(
 
     fun keyOf(f: ChatRender.Item.PresentedFile): String = "${f.sessionId}#${f.seq}#${f.index}"
 
+    fun keyOf(f: ChatRender.Item.UserFile): String = "att:${f.sessionId ?: ""}#${f.attachmentId}"
+
     /**
      * 下载交付文件到缓存；完成回调 (文件, null)，失败回调 (null, 可读原因)；取消不回调。executor 内回调。
      * [stopAfter]：收到这么多字节即停止请求后续块并当作完成（「阅读全文」只需要开头）。
      */
-    fun download(f: ChatRender.Item.PresentedFile, stopAfter: Long = Long.MAX_VALUE, onDone: (File?, String?) -> Unit) {
+    fun download(f: ChatRender.Item.PresentedFile, stopAfter: Long = Long.MAX_VALUE, onDone: (File?, String?) -> Unit) =
+        downloadChunked(
+            key = keyOf(f),
+            name = f.name,
+            requestPayload = { offset, version -> FileDownload.presented(f.sessionId, f.seq, f.index, offset, version) },
+            stopAfter = stopAfter,
+            onDone = onDone,
+        )
+
+    /**
+     * 下载用户消息 fileRefs 附件到缓存（dsbot043-attachments）：经既有 file-download {sessionId, attachmentId, offset}
+     * 分块接口流式写盘，支持进度、取消与版本校验。优先使用条目自带的 sessionId（旧分段归属），缺失用当前会话。
+     */
+    fun downloadAttachment(
+        sessionId: String,
+        f: ChatRender.Item.UserFile,
+        stopAfter: Long = Long.MAX_VALUE,
+        onDone: (File?, String?) -> Unit,
+    ) {
+        val targetSession = f.sessionId ?: sessionId
+        downloadChunked(
+            key = keyOf(f),
+            name = f.name,
+            requestPayload = { offset, _ -> FileDownload.attachment(targetSession, f.attachmentId, offset) },
+            stopAfter = stopAfter,
+            onDone = onDone,
+        )
+    }
+
+    private fun downloadChunked(
+        key: String,
+        name: String,
+        requestPayload: (offset: Long, version: String?) -> String,
+        stopAfter: Long,
+        onDone: (File?, String?) -> Unit,
+    ) {
         execute(Runnable {
             val gen = ++generation
             val dir = File(cacheRoot, "$DOWNLOADS/${UUID.randomUUID()}")
             val asm = FileDownload.Assembler(MAX_BYTES)
             var target: File? = null
             var out: FileOutputStream? = null
-            val key = keyOf(f)
-            progress = Progress(key, f.name, 0, -1)
+            progress = Progress(key, name, 0, -1)
 
             fun abandon() {
                 runCatching { out?.close() }
@@ -71,7 +107,7 @@ class ChatMedia(
             }
 
             fun request(offset: Long, version: String?) {
-                readApi("file-download", FileDownload.presented(f.sessionId, f.seq, f.index, offset, version)) { res ->
+                readApi("file-download", requestPayload(offset, version)) { res ->
                     if (generation != gen) {
                         abandon()
                         return@readApi
@@ -85,7 +121,7 @@ class ChatMedia(
                                 wrote = try {
                                     if (out == null) {
                                         dir.mkdirs()
-                                        target = File(dir, FileDownload.safeName(chunk.name.ifEmpty { f.name }))
+                                        target = File(dir, FileDownload.safeName(chunk.name.ifEmpty { name }))
                                         out = FileOutputStream(target!!)
                                     }
                                     out!!.write(chunk.bytes)
@@ -101,7 +137,7 @@ class ChatMedia(
                                     is FileDownload.Assembler.Step.Fail -> fail(reasonOf(step.reason))
                                     else -> {
                                         if (!wrote) return@Runnable fail(tr("写入缓存失败（空间不足？）", "Could not write to cache (out of space?)"))
-                                        progress = Progress(key, f.name, asm.offset, asm.size)
+                                        progress = Progress(key, name, asm.offset, asm.size)
                                         if (step is FileDownload.Assembler.Step.Next && asm.offset < stopAfter) {
                                             request(step.offset, step.version)
                                         } else {
@@ -138,31 +174,38 @@ class ChatMedia(
      * 字符边界；回调 (文本, 是否截断, 错误)，executor 内回调。
      */
     fun readText(f: ChatRender.Item.PresentedFile, onResult: (String?, Boolean, String?) -> Unit) {
-        download(f, stopAfter = READ_MAX + 1L) { file, error ->
-            if (file == null) return@download onResult(null, false, error)
-            io.execute {
-                val decoded = try {
-                    file.inputStream().use { input ->
-                        val buf = ByteArray(READ_MAX + 1)
-                        var n = 0
-                        while (n < buf.size) {
-                            val r = input.read(buf, n, buf.size - n)
-                            if (r < 0) break
-                            n += r
-                        }
-                        val cut = n > READ_MAX
-                        String(buf, 0, if (cut) utf8Boundary(buf, READ_MAX) else n, Charsets.UTF_8) to cut
+        download(f, stopAfter = READ_MAX + 1L) { file, error -> decodeTextFile(file, error, onResult) }
+    }
+
+    /** 文本类用户文件附件（fileRefs）「阅读全文」：复用同一有界 UTF-8 读取与截断逻辑。 */
+    fun readAttachmentText(sessionId: String, f: ChatRender.Item.UserFile, onResult: (String?, Boolean, String?) -> Unit) {
+        downloadAttachment(sessionId, f, stopAfter = READ_MAX + 1L) { file, error -> decodeTextFile(file, error, onResult) }
+    }
+
+    private fun decodeTextFile(file: File?, error: String?, onResult: (String?, Boolean, String?) -> Unit) {
+        if (file == null) return onResult(null, false, error)
+        io.execute {
+            val decoded = try {
+                file.inputStream().use { input ->
+                    val buf = ByteArray(READ_MAX + 1)
+                    var n = 0
+                    while (n < buf.size) {
+                        val r = input.read(buf, n, buf.size - n)
+                        if (r < 0) break
+                        n += r
                     }
-                } catch (_: Exception) {
-                    null
-                } finally {
-                    file.parentFile?.deleteRecursively()
+                    val cut = n > READ_MAX
+                    String(buf, 0, if (cut) utf8Boundary(buf, READ_MAX) else n, Charsets.UTF_8) to cut
                 }
-                execute(Runnable {
-                    if (decoded == null) onResult(null, false, tr("文件读取失败", "Could not read the file"))
-                    else onResult(decoded.first, decoded.second, null)
-                })
+            } catch (_: Exception) {
+                null
+            } finally {
+                file.parentFile?.deleteRecursively()
             }
+            execute(Runnable {
+                if (decoded == null) onResult(null, false, tr("文件读取失败", "Could not read the file"))
+                else onResult(decoded.first, decoded.second, null)
+            })
         }
     }
 

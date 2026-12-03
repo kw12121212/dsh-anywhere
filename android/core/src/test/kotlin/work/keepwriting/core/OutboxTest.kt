@@ -149,4 +149,29 @@ class OutboxTest {
         assertEquals(4, ImageSizing.sampleSize(9000, 6000)) // 9000/4=2250 ≥ 2048，/8 不够
         assertEquals(1, ImageSizing.sampleSize(800, 600))
     }
+
+    @Test
+    fun stagedEntryRetainsRequestIdAndIdsAcrossRetry() {
+        val o = Outbox()
+        val e = o.add(
+            chatKey = "h:bot:a",
+            text = "",
+            display = "[附件] photo.jpg\n[附件] doc.pdf",
+            receipts = emptyList(),
+            window = 10,
+            stagedImages = listOf("stg-img-1"),
+            stagedFiles = listOf("stg-file-1"),
+            requestId = "req-fixed-uuid",
+            useBotSend = true,
+        )
+        o.setState(e.id, Outbox.State.FAILED)
+        val retrying = o.setState(e.id, Outbox.State.SENDING)!!
+        assertEquals("req-fixed-uuid", retrying.requestId)
+        assertEquals(listOf("stg-img-1"), retrying.stagedImages)
+        assertEquals(listOf("stg-file-1"), retrying.stagedFiles)
+        assertTrue(retrying.useBotSend)
+        // 空文本纯附件消息由同聊天新到的空文本用户行对账确认
+        assertEquals(listOf(e.id), o.reconcile("h:bot:a", listOf(row(11, ""))))
+        assertEquals(emptyList(), o.entries("h:bot:a"))
+    }
 }

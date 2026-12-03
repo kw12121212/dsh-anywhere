@@ -73,7 +73,7 @@ const v043Mode = process.argv.includes('--v043')
 // 已结束轮次行（id 为 callId:index、带 duration）、全部 ROUND_EVENTS 轮次事件与进行中轮次的 live 行
 // （dsbot-group-rounds 模拟器验收；形态见 FINDINGS 第 40 节）。
 const groupRoundsMode = process.argv.includes('--group-rounds')
-const manage = manageMode ? createManageTeam((revision) => setTimeout(() => feedClients.forEach((write) => write(`event: revision\ndata: ${JSON.stringify({ revision })}\n\n`)), 50), () => setTimeout(() => feedClients.forEach((write) => write(`event: live\ndata: {}\n\n`)), 50), { v043: v043Mode }) : null
+const manage = manageMode ? createManageTeam((revision) => setTimeout(() => feedClients.forEach((write) => write(`event: revision\ndata: ${JSON.stringify({ revision })}\n\n`)), 50), () => setTimeout(() => feedClients.forEach((write) => write(`event: live\ndata: {}\n\n`)), 50), { v043: v043Mode, pushFeed: (chunk) => feedClients.forEach((write) => write(chunk)) }) : null
 const richClosed = new Set()
 const richRevision = { n: 30 }
 function richViews() {
@@ -1257,7 +1257,8 @@ data: {"botId":"bot-1","sessionId":"s-bot-1","item":{"kind":"bot","text":"好的
       const write = res.write.bind(res)
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Transfer-Encoding': 'chunked' })
       const feedSeq = resumed ? after : feed043.seq
-      res.write(`id: ${feed043.boot}:${feedSeq}\nevent: hello\ndata: ${JSON.stringify({ revision: 7, api: 1, boot: feed043.boot, seq: 0, resumed, feedSeq })}\n\n`)
+      const noticeSeq = manage ? manage.noticeSeq() : 0
+      res.write(`id: ${feed043.boot}:${feedSeq}\nevent: hello\ndata: ${JSON.stringify({ revision: manage ? manage.team.revision : 7, api: 1, boot: feed043.boot, seq: noticeSeq, resumed, feedSeq })}\n\n`)
       if (resumed) for (const e of feed043.history) if (e.seq > after) res.write(e.framed)
       console.log(`[mock] feed v043 connect resumed=${resumed} after=${after ?? '-'} replay=${resumed ? feed043.seq - after : 0}`)
       feed043.clients.add(write)
@@ -1364,6 +1365,48 @@ data: {"revision":8}
     const q = new URLSearchParams(url.split('?')[1] ?? '')
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(manage.setApprovals(q)))
+    return
+  }
+  if (manage && url.startsWith('/mock/attachments')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setAttachments(q)))
+    return
+  }
+  if (manage && url.startsWith('/mock/recovery')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setRecovery(q)))
+    return
+  }
+  if (manage && url.startsWith('/mock/inbox')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setInbox(q)))
+    return
+  }
+  if (manage && url.startsWith('/mock/live-sync')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setLiveSync(q)))
+    return
+  }
+  if (manage && url.startsWith('/mock/paused')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setPaused(q)))
+    return
+  }
+  if (manage && url.startsWith('/mock/queue')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setQueue(q)))
+    return
+  }
+  if (manage && url.startsWith('/mock/user-questions')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setUserQuestions(q)))
     return
   }
   if (manage && url.startsWith('/mock/secrets')) {

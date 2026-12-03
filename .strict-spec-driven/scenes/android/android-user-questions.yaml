@@ -1,0 +1,39 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-user-questions
+  title: Android 0.4.3 DSH 结构化提问与计划审阅
+area: android
+status: draft
+actors:
+  - name: user
+    role: 使用 Android 原生客户端在会话中响应 DSH 提问与计划审阅的用户
+preconditions:
+  - 已连接 DS-Bot 0.4.3 远端并进入包含 live.userQuestions[] 待处理项的聊天会话
+main_flow:
+  answer-structured-question:
+    action: 在停靠区展开结构化多题提问卡，完成单选/多选或填写自定义答案后提交（session-question-answer）
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot043-user-questions-dock-and-answer
+  review-plan:
+    action: 在停靠区展开计划审阅卡阅读计划详情，选择「批准计划」或输入修改意见提交（session-question-answer）；blocking 态也可关闭（session-question-dismiss）
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot043-user-questions-dock-and-answer
+  observe-timed-expiry:
+    action: 查看限时提问的剩余倒计时并在超时后看到卡片切换为只读不可提交状态
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot043-user-questions-countdown-and-expiry
+exception_flows:
+  timed-out-or-stale:
+    trigger: 限时提问超过 deadlineAt 或在提交前已被别处关闭（bot/stale）
+    steps:
+      readonly-and-refresh:
+        action: 超时后卡片控件立即只读；若提交遇到 bot/stale 则提示已关闭或超时并静默刷新 state
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot043-user-questions-countdown-and-expiry

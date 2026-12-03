@@ -1,0 +1,35 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-live-sync
+sections:
+  Implementation:
+    spike-probe-live-sync-043:
+      text: 新增 android/core/src/spike ProbesLiveSync043 并接入 SpikeMain，对本机真实 0.4.3 只读实测 state.botTails、work.activeRooms、room-chat tip、合法 tip 增量命中与非法 boot 退回整页，落盘脱敏夹具到 testdata/dsbot/ 并登记 FINDINGS.md 第 51 节
+      status: complete
+    core-live-sync:
+      text: '在 android/core 新增 LiveSync.kt 并扩展 TeamHome.kt、TeamPreview.kt、ChatRecovery.kt、RoomChat.kt：支持 botTails 叠加、activeRooms 群忙碌与预览、room-chat tip 编解码与 {after: tip} 请求、mergeRoomPage 增量/整页合并、feed room 事件解码及 messageId/turn/claims/changes 容错解码'
+      status: complete
+    app-room-incremental-sync:
+      text: '更新 android/app RoomChatController.kt 与 NativeShell.kt：按聊天键保存内存 tip 并在轮询/重连/重进/feed room 时发 room-chat {after: tip}，增量命中保留公告与 cursor 并对账发送箱，退回整页无缝走 ChatRefresh；NativeShell 转发 event: room 到 RoomChatController'
+      status: complete
+    mock-v043-live-sync:
+      text: 扩展 scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs：在 --manage --v043 输出 live.botTails、work.activeRooms、room-chat tip 与 after 增量应答，并提供 /mock/live-sync 控制开关
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 新增 LiveSyncTest.kt，扩展 TeamHomeTest.kt、RoomChatTest.kt 与 DsbotFixturesTest.kt，覆盖 botTails/activeRooms/tip/增量与整页等价/回退整页/room 事件/扩展元数据与脱敏夹具
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行 strict-spec-cli verify dsbot043-live-sync、android assembleDebug 与仓库完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: '在模拟器用 mock --manage --v043 验收：不升 revision 推送 botTails 实时更新团队列表预览/排序、activeRooms 切换群忙碌标记、群聊收到 event: room 后走 room-chat {after: tip} 增量拉取并落屏、强制退回整页不丢消息'
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-unit-tests

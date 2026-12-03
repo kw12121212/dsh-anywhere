@@ -1,0 +1,70 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-live-sync
+open: []
+resolved:
+  - id: gating-boundary
+    question: 增量同步如何门控并兼容 0.3.10 与 0.3.6？
+    context: dsbot-043-chat 里程碑无 hello 新能力名约定
+    answer: 按字段存在门控：botTails 存在时叠加预览/时间/latestTurn；work.activeRooms 存在时按 activeRooms+work.rooms 判群忙碌、缺失时维持旧成员聚合；room-chat 返回 tip 时后续刷新携带 after，旧版忽略或服务端有疑点时自然退回整页。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: privacy-boundary
+    question: botTails 预览、群增量条目与 tip 是否允许落盘或写日志？
+    context: 隐私与日志边界
+    answer: 全部仅存内存，不落盘、不写日志与诊断上报。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: spike-safety
+    question: 真实 0.4.3 探针是否只读无副作用？
+    context: spike-write-probes-non-mutating 规则
+    answer: ProbesLiveSync043 仅调用只读 state、state {since} 与 room-chat（全量、合法 tip 增量、非法 boot 退回），不发送任何消息、不改动团队。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: claims-changes-scope
+    question: 群消息新增的 messageId/turn/claims/changes 在本变更做到什么程度？
+    context: dsbot043-live-sync 范围界定
+    answer: 在 core 容错解码并供测试断言，保持既有消息与附件渲染不变，不新增独立 claims/changes 弹窗 UI。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: '0.4.3 普通回复与停止重发不再推进 state.revision，改由 live.botTails 更新预览与时间；群活跃状态改在 live.work.activeRooms[]；群聊新提供 room-chat {after: tip} 与 feed room 事件，客户端尚未接入。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 按 dsbot-043-chat 里程碑路线图推进第 5/8 项，无未完成依赖，直接改善日常列表刷新与群聊同步效率。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: '不升 revision 时 botTails 实时刷新团队列表预览/排序/未读；activeRooms 准确标记群忙碌；群聊通过 room-chat {after: tip} 与 feed room 增量拉取并在有疑点时安全退回整页，与整页等价且 0.3.10 无损降级。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: '按字段存在门控实现 live.botTails、live.work.activeRooms、room-chat {after: tip} 与 feed room 转发，群消息 messageId/turn/claims/changes 容错解码。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改动私聊 chat 分页，不新增 claims/changes 独立弹窗 UI，不涉及 macOS/Windows/Electron 客户端，不把聊天预览或 tip 落盘/写日志。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

@@ -1,0 +1,39 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-queue-steer
+  title: Android 0.4.3 忙碌时插话、排队管理与转到后台
+area: android
+status: draft
+actors:
+  - name: user
+    role: 使用 Android 原生客户端与 0.4.3 Bot 私聊的用户
+preconditions:
+  - 已连接 DS-Bot 0.4.3 远端，打开某 Bot 私聊当前分段且该 Bot 正在工作
+main_flow:
+  busy-send:
+    action: 在 Bot 忙碌时输入补充文字，保留停止按钮的同时选择「插话」或「排队」发送（send 携带 mode=steer|queue）
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot043-queue-steer-busy-send
+  manage-queue:
+    action: 在输入框上方的排队消息条查看全部排队项，逐条插话、编辑纯文本项、删除项或点击全部插话（含附件项禁止编辑）
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot043-queue-steer-list-and-background
+  move-to-background:
+    action: 当顶部出现「转到后台」条（live.work.canBackground[sessionId]）时点按转后台，当前回合转入后台任务
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot043-queue-steer-list-and-background
+exception_flows:
+  queue-update-fallback:
+    trigger: 远端对 session-queue-update 返回 Unknown endpoint 或 bot/forbidden
+    steps:
+      degrade-to-steer-only:
+        action: 隐藏编辑与删除按钮，改由 bot-steer-queue 执行逐条插话与全部插话并提示远端不支持编辑/删除
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot043-queue-steer-list-and-background

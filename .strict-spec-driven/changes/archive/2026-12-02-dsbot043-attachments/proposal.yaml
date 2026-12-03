@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-attachments
+  status: proposed
+summary:
+  what:
+    - 在 Android 原生端接入 DS-Bot 0.4.3 经 /api/bot 的图片与文件暂存发送链路：按 state.imageLimits 本地预校验单文件/图片上限、允许的图片类型（jpeg/png/webp/gif）与 64 MB 单批上限，照片按 photo-compress 规格压缩后逐个经 stage-image / stage-file 上传并随 send {sessionId, text, images[], files[], requestId} 提交（私聊与群聊共用），支持 requestId 重试去重
+    - 保留既有 dsh 附件链路（POST /api/session/uploadFileBinary + session/prompt）作为旧远端降级：state.imageLimits 存在时全量走 0.4.3 暂存发送；仅 hello 声明 send-images 时纯图片走 stage-image + send、含普通文件回退旧链路；旧版（LEGACY）保持既有链路不变
+    - 在私聊与群聊消息流中解码并展示用户消息的 fileRefs[{attachmentId,name,bytes}]、来源标记 via 与群消息 files/fileRefs，点击文件附件经既有 file-download 分块下载打开/分享/阅读全文；优化输入栏附件栏，在后台线程采样解码并展示已选图片缩略图预览与移除/重试状态，并清理取消拍照留下的临时空文件
+    - 在 android/core 下沉 StagedAttachments 限制解码、校验、canonical base64 编码、请求体/requestId 构造与 via 文案并以 JUnit 覆盖；新增 ProbesAttachments043 对本机真实 0.4.3 做只读与写入前被拒实测并登记 FINDINGS.md 与脱敏夹具；扩展 mock --manage --v043 支持 stage-image/stage-file/send/file-download/image 与 fileRefs/via 样本用于模拟器验收
+  why:
+    - DS-Bot 0.4.3 将图片与文件上传收口到 /api/bot 的 stage-image/stage-file + send（带 state.imageLimits 限制声明与 requestId 去重），并在私聊与群聊用户条目上输出 fileRefs 与 via 字段；当前 Android 端仍固定走 0.3.5 的 uploadFileBinary + session/prompt 链路、未读取 state.imageLimits 本地拦下超限附件、未解码用户消息的 fileRefs 与 via，也未用 file-download 分块下载用户文件附件
+scope:
+  in:
+    - android/core：新增 StagedAttachments.kt（Limits 解码、Mode 门控、文件名清洗、单件与 64 MB 批量/数量预校验、canonical base64 编码、stage-image/stage-file/send 请求体与 requestId 生成、错误文案、via 来源文案）；更新 ChatRender.kt（Message 增加 via、新增 Item.UserFile、extras 解码 fileRefs[] 与 sessionId、无正文纯附件用户消息不渲染空气泡）；更新 Outbox.kt（Entry 携带 stagedImages/stagedFiles/requestId/useBotSend，手动重试复用同一 requestId 去重）
+    - android/app：ChatMedia.kt 新增 downloadAttachment 与 readAttachmentText 经 file-download {sessionId,attachmentId,offset} 分块下载 fileRefs；ChatViewers.kt 新增 UserFileRow 与 ChatMediaOverlays 支持文件附件操作面板；ChatController.kt 与 RoomChatController.kt 接入按 Mode 分流的顺序暂存上传（离状态 executor、长超时）、选前尺寸与 imageLimits 本地拦截、attachIo 采样缩略图预览、空文本附件消息发送箱对账；BotChatPage.kt 与 RoomChatPage.kt 展示附件缩略图预览、UserFileRow、via 来源标注并清理取消拍照的空文件；NativeShell.kt 注入 0.4.3 暂存通道与门控状态
+    - 探针、规格与测试：android/core JUnit 全量覆盖新增纯逻辑与 0.4.3 脱敏夹具；android/core/src/spike 新增 ProbesAttachments043 并接入 SpikeMain；scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs 的 --manage --v043 支持 imageLimits、stage-image/stage-file、send(images/files/requestId)、file-download(attachmentId) 与 fileRefs/via 样本
+  out:
+    - dsbot-043-chat 里程碑的其他计划变更（统一收件箱 live.inbox 与 16 种提醒、暂停工作、聊天恢复、排队插话与转后台、DSH 提问与计划审阅、增量同步 botTails/activeRooms）
+    - 语音听写、群头像、推送注册、聊天背景等 dsbot-043-manage 设置类功能，以及 macOS / Windows / Electron 客户端同步
+unchanged_behavior:
+  - 连接 0.3.6（LEGACY）远端时，继续走既有 uploadFileBinary + session/prompt 附件发送路径与 session/attachment 读取路径，所有既有私聊、群聊、卡片与交付文件功能行为不变
+  - 连接 0.3.10 远端（无 state.imageLimits、hello 声明 send-images）时，普通文件附件仍可经既有 uploadFileBinary + session/prompt 发送，不会因缺少 stage-file 而失效
+  - 照片压缩继续遵循 photo-compress 规格（长边 > 2048 按 EXIF 校正后等比缩小并以 JPEG 82 重编码，≤ 2048、PNG、GIF 与非图片文件原样保留）；发送失败从不自动重试，由用户手动重试或删除；附件字节、base64 与文件名隐私内容不写入 App 日志与诊断上报
+  - 既有 Bot 交付文件（files[] -> PresentedFile）的分块下载、阅读全文、图片查看器与长按菜单交互不变
+roadmap:
+  milestone: dsbot-043-chat
+  planned_change: dsbot043-attachments

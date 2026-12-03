@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    chat-recovery-043:
+      strength: MUST
+      statement: 连接 DS-Bot 0.4.3 时，Android 客户端为私聊提供上下文溢出恢复与丢失会话找回能力：(1) 上下文溢出修复：当 Bot 当前会话记录了未结算的 CONTEXT_WINDOW_EXCEEDED 回合失败（来自 state.bots[].failures[sessionId] 或 blocked）时，私聊页修复卡说明对话已超出上下文窗口，提供「开新段继续」（POST /api/bot new-part {botId, sessionId?} → {sessionId}）与「换模型」（直达 Bot 详情页）入口；点按「开新段继续」期间按钮禁用防重复提交，成功后刷新团队状态与私聊页并进入新分段，非溢出或只读/忙碌时展示可读失败原因且不自动重试；私聊顶部「新分段」入口在 0.4.3 同样调用 new-part，若远端不支持 new-part（返回 Unknown endpoint）则自动降级调用既有 bot-new-part；(2) 丢失会话找回：当远端标记 Bot 当前会话丢失（state.bots[].sessionMissing）或打开非 Agent 私聊发生非网络/非未知 Bot 的加载失败时，私聊页展示可读的失败恢复界面（而非空白「还没有消息」），提供「重试」与「找回会话」（POST /api/bot recover-session {botId} → {sessionId, recovered}）；点按「找回会话」期间按钮禁用防重复提交，成功后刷新状态并重新打开私聊（区分「已找回并新建会话」与「会话已恢复可用」），失败时展示可读原因（旧远端返回 Unknown endpoint 时提示该远端版本不支持找回会话）且不自动重试；(3) 兼容与降级：既有 model-repair-card 的全部阻塞失败码行为与 DSH Agent 会话流程保持不变，0.3.10 与 0.3.6 远端无新字段/新端点时平滑降级；所有新增文案随 App 语言设置切换中英文，且不向界面或日志泄露内部堆栈与凭据。
+      scenarios:
+        overflow-repair-new-part:
+          - GIVEN: 远端 0.4.3 的某个 Bot 当前会话记录了 CONTEXT_WINDOW_EXCEEDED 失败
+          - WHEN: 打开该 Bot 私聊页并点按修复卡上的「开新段继续」
+          - THEN: 修复卡显示上下文溢出说明及「开新段继续」与「换模型」按钮；点按后调用 new-part 并在途禁用按钮，成功后切换到新分段并清除溢出修复卡
+        overflow-switch-model:
+          - GIVEN: 私聊页因 CONTEXT_WINDOW_EXCEEDED 显示上下文溢出修复卡
+          - WHEN: 点按修复卡上的「换模型」
+          - THEN: 导航到该 Bot 的详情页以便选择其他模型
+        non-overflow-new-part-refused:
+          - GIVEN: 远端 0.4.3 的 Bot 当前对话未发生上下文溢出
+          - WHEN: 触发 new-part 请求
+          - THEN: 远端返回 bot/refused 拒绝，界面显示可读提示说明当前对话无需溢出恢复开新段，不自动重试也不误回退旧端点
+        missing-session-recover:
+          - GIVEN: 远端 0.4.3 标记某 Bot 的前台会话丢失（sessionMissing 或打开 chat 失败）
+          - WHEN: 打开该 Bot 私聊页并点按「找回会话」
+          - THEN: 私聊页展示恢复界面（含「重试」与「找回会话」）而非空对话提示；点按后调用 recover-session，成功后刷新状态并加载找回后的新会话
+        legacy-host-degrade:
+          - GIVEN: 连接不包含 new-part 与 recover-session 端点的 0.3.10 / 0.3.6 远端
+          - WHEN: 在私聊点按「新分段」或打开失败后点按「找回会话」
+          - THEN: 「新分段」在收到 Unknown endpoint 后自动降级回既有 bot-new-part；「找回会话」收到 Unknown endpoint 时显示远端版本不支持的可读提示，既有聊天与修复卡功能不受影响
+  MODIFIED: {}
+  REMOVED: {}

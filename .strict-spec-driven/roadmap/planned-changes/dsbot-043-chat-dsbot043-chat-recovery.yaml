@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: dsbot043-chat-recovery
   milestone: dsbot-043-chat
-status: planned
+status: complete
 summary: 聊天恢复：上下文溢出时在手机开新段继续，会话丢失时一键找回
 details: 端点：new-part {botId, sessionId?} → {sessionId}，仅在上下文溢出时可用、否则拒绝（channel.js:870，parts.js:5158-5189）；recover-session {botId}（channel.js:877，parts.js:5191）。触发：网页端在回合失败码 CONTEXT_WINDOW_EXCEEDED 时修复卡给出 new-part 与换模型两项，打开聊天读不到会话时调用 recover-session。现状：Android 已有 bot-new-part/resume（另一套端点）与模型修复卡（model-repair-card 规格），本变更在 0.4.3 上切到新端点并按端点存在降级回旧路径。core：失败码判定、请求体与降级判定；App：修复卡增加「开新段继续」，聊天打开失败页增加「找回会话」。验收：mock 构造溢出与丢失会话；runSpike 实测非溢出时 new-part 的拒绝形态。
 depends_on: []

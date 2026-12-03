@@ -1,0 +1,46 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-inbox-notices
+  title: Android 统一收件箱与 0.4.3 扩展提醒横幅
+area: android
+status: draft
+actors:
+  - name: user
+    role: 使用 Android 原生客户端查看全团队待处理项与接收应用内提醒的用户
+  - name: dsbot-host
+    role: 提供 live.inbox 与 16 种 NOTICE_KINDS 的 DS-Bot 0.4.3 宿主（或 0.3.10 旧远端）
+preconditions:
+  - Android 客户端已连接远程 harness 且加载团队状态
+main_flow:
+  team-home-inbox-badge:
+    action: 0.4.3 团队页顶部显示「需要你处理」入口与 live.inbox.count 实时角标
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: inbox-and-notices-043
+  inbox-grouped-list:
+    action: 进入收件箱页，按「等你决定」「需要修复」「Bot 的建议」三组展示各类型条目摘要（空时显示「没有等你处理的事」）
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: inbox-and-notices-043
+  inbox-item-jump:
+    action: 点按条目或快捷按钮跳到对应聊天停靠区、任务详情、浏览器交接、Bot 详情或密钥/连接器/邮箱页（paused/room-paused/blocked/model 只读展示）
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: inbox-and-notices-043
+  extended-notice-banner:
+    action: 收到 0.4.3 全部 16 种提醒（含无 botId 群级提醒）时弹出顶部横幅，点按进入对应私聊或群聊
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: inbox-and-notices-043
+exception_flows:
+  legacy-or-muted:
+    trigger: 远端为 0.3.10（无 live.inbox）或用户关闭了「应用内提醒」开关
+    steps:
+      degrade-or-mute:
+        action: 0.3.10 隐藏收件箱入口并维持旧 5 种提醒白名单；开关关闭时不弹任何横幅
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: inbox-and-notices-043

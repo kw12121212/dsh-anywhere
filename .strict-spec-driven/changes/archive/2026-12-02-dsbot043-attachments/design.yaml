@@ -1,0 +1,36 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-attachments
+approach:
+  - 纯逻辑全部下沉 android/core（遵守 android-client pure-logic-in-core）：新增 StagedAttachments.kt 承载 DS-Bot 0.4.3 暂存附件契约——decodeLimits(state) 解码 state.imageLimits（maxImageBytes/maxFileBytes/maxBatchBytes/mediaTypes?），modeOf(state, capabilities) 按 state.imageLimits 存在（STAGED_ALL）、仅 hello 含 send-images（STAGED_IMAGES_ONLY）与 LEGACY 三档门控；validateCandidate 在上传前校验图片格式（jpeg/png/webp/gif 与 limits.mediaTypes 交集）、非空、单件上限、每类最多 20 件与 64 MB 批量预算（图片按 base64 字符长度、文件按原始字节计，对齐 channel.js:107-108）；提供 sanitizeFileName、canonical base64 编码、stage-image/stage-file/send 请求体构造、UUID requestId 生成、错误文案映射与 viaLabel（对齐 client.js ViaTag 与 ImBridges 平台名）。
+  - 下载与呈现：ChatMedia 新增 downloadAttachment / readAttachmentText 复用 FileDownload.Assembler 与 file-download {sessionId, attachmentId, offset} 分块下载用户 fileRefs（流式写缓存盘、支持进度与取消、版本变化中止）；ChatViewers 新增 UserFileRow 与 ChatMediaOverlays 的 userFileSheet 接入「打开 / 分享 / 阅读全文」；BotChatPage 与 RoomChatPage 渲染 UserFileRow、消息 via 来源标注与带缩略图预览的附件栏。
+  - 取证与验收：android/core/src/spike 新增 ProbesAttachments043（接入 SpikeMain），对本机真实 0.4.3 只读探测 state.imageLimits、hello send-images，并执行写入前被拒探针（stage-image 非法类型/base64、stage-file 空名/非法 base64、send 重复引用与未知 staged id 触发 bot/stale），遵守 spike-write-probes-non-mutating 与 spike-probe-precondition；扩展 mock --manage --v043 支持 imageLimits、stage-image/stage-file、send(images/files/requestId)、file-download(attachmentId)、image 预览原图及 /mock/attachments 控制开关，供模拟器端到端验收。
+  - '扩展既有 core 模块：ChatRender.kt 在 Item.Message 新增 via: String?，新增 Item.UserFile(name, attachmentId, bytes, sessionId?)；extras() 解码 user 条目的 fileRefs[{attachmentId, name, bytes}]（连同条目 sessionId）并保留既有 files[] 与 imageRefs[]；当 user 条目 text 为空且含 imageRefs/fileRefs 时不产生空白文本气泡（带 via 时生成保留原始键与 seq 的 Item.ViaTag 由界面组合期动态本地化）。Outbox.kt 的 Entry 新增可选字段 stagedImages、stagedFiles、requestId 与 useBotSend，保持既有构造函数默认兼容，使手动重试原样复用同一 requestId 与 staged id。'
+  - Android :app 装配与 UI：在 NativeShellConnection 新增专用单线程顺序上传队列（uploadExecutor，长超时 300 秒（复用 NativeSession.slowHttp），遵守 slow-endpoints-executor，不阻塞单线程 state executor 与 2 线程聊天读取池），一次只对一个附件编码 base64 并发出 stage-image/stage-file，降低大文件峰值内存。ChatController 与 RoomChatController 统一按 StagedAttachments.modeOf 与 effectiveLimits 选路：选件前先查 OpenableColumns.SIZE 拦截明显超限大文件，照片经 ImageCompress.maybeCompress 压缩后再经 validateCandidate 终检；图片在 attachIo 线程按 96dp 采样解码缩略图供附件栏预览（遵守 server-image-handling）；拍照取消与读后均删除相机临时文件；ChatController 同步记录 pageUserRows（含空正文附件消息）以保证 Outbox 对账准确。
+decisions:
+  mode-gating-and-fallback:
+    decision: 按三档门控选择附件上传链路：state.imageLimits 存在时（0.4.3）图片与文件全部走 stage-image / stage-file + send；仅 hello 声明 send-images 时（0.3.10）纯图片批次走 stage-image + send、含普通文件的批次走既有 uploadFileBinary + session/prompt；两者皆无时（0.3.6 / LEGACY）走既有 uploadFileBinary + session/prompt。同时在 dsbot-api 的 hello-capabilities 登记 state.imageLimits/stage-file/fileRefs/via 例外
+    rationale: 0.3.10 的 hello 声明了 send-images（支持 stage-image）但不下发 state.imageLimits 也没有 stage-file；0.4.3 始终下发 state.imageLimits 并新增 stage-file 与 send.files/requestId；三档门控既覆盖 0.4.3 新路径、补齐 0.3.10 send-images 欠账，又保证 0.3.10 发普通文件和 0.3.6 旧远端完全不退化
+  sequential-off-executor-staging:
+    decision: stage-image 与 stage-file 的 base64 编码与 HTTP 请求在专用单线程上传队列（独立于 state executor 与 2 线程 readExecutor，读超时 300 秒（复用 NativeSession.slowHttp））顺序执行，base64 字符串仅在单次请求体构造期间短暂存活、不常驻 PendingAttachment 对象
+    rationale: 单个文件最大 16 MB（base64 约 21.4 MB）、单批最大 64 MB，若在 state executor 上同步发出会阻塞 feed 合并与界面操作，并发多件同时编码会叠加内存峰值并挤占聊天读取池；顺序单飞兼顾内存可控与 30 秒以上移动网络上传不误超时（符合 slow-endpoints-executor）
+  request-id-dedup-and-stale-handling:
+    decision: 每条经 send 发出的 Outbox.Entry 在创建时生成一次 UUID requestId，手动重试原样复用同一 requestId 与 staged id；不自动重试；若服务端返回 bot/stale（暂存超 30 分钟过期或被淘汰），提示附件已过期请重新选择发送
+    rationale: channel.js:1729 通过 requestId 经 findAdmittedForSend 去重，且 send 失败时 channel.js:1286 会将未过期的 staged 条目放回暂存池，因此重试复用同一 requestId + staged id 可防止网络超时重试产生重复消息；而在 Outbox 中长驻 64 MB 原始字节会造成内存压力，bot/stale 时明确提示重新选择更安全
+  file-refs-chunked-download:
+    decision: 私聊与群聊用户消息的 fileRefs[{attachmentId, name, bytes}] 解码为独立条目 ChatRender.Item.UserFile，统一经既有 file-download 分块端点（{sessionId, attachmentId, offset}）下载到缓存目录后打开/分享/阅读全文；保留既有 Item.FileAttachment（0.3.5 kind=file）与 Item.PresentedFile（Bot 交付 files[]）
+    rationale: DS-Bot 0.4.3 mobile.js:813-907 的 file-download 原生支持 attachmentId 分块且返回与 presented 文件完全同构的分块信封（version=attachmentId），直接复用 FileDownload.Assembler 与 ChatMedia 的流式写盘、取消与安全文件名校验，无需新增协议也不影响旧版消息
+  preview-thumbnail-off-main-thread:
+    decision: 已选图片在 attachIo 后台线程经 BitmapFactory 采样解码为 ≤96dp 缩略图，组合期仅绘制已解码位图；选取前优先读取 OpenableColumns.SIZE 拦下明显超限文件防 OOM，拍照取消与读完字节后均删除 FileProvider 临时文件
+    rationale: 严格遵守 android-client 的 server-image-handling 规则，避免 4000x3000 照片在主线程解码卡顿或大文件 readBytes() OOM，且不在 cacheDir 残留相机临时原图
+alternatives:
+  - option: 移除旧版 uploadFileBinary + session/prompt 路径，全部远端统一只用 stage-image/stage-file
+    reason: 违反 planned_change 明确要求「既有附件路径保留为旧远端降级」，会导致 0.3.6 远端与 0.3.10 发普通文件失效
+  - option: 为每个已选附件并发发起 stage-image/stage-file 上传
+    reason: 单批最多 64 MB，多个 16 MB 文件同时在内存里持有原始字节、base64 串与 HTTP 缓冲极易在手机端 OOM，且违背上游「逐张暂存、控制单次链路负载」的初衷
+risks:
+  - 真实本机 0.4.3 宿主运行着用户的真实团队，发送真实图片/文件会触发真实模型调用并写入用户会话记录，违反 spike-write-probes-non-mutating，需经 open question real-host-consistency-evidence 由用户确认替代验收证据口径
+  - 部分 0.4.3 宿主可能未挂载 fileUploads 能力（stage-file 返回 bot/refused），客户端必须向用户清晰呈现拒绝原因且允许移除该文件继续发送其余内容
+  - 若不同设备上传的图片采用 HEIC 等非 jpeg/png/webp/gif 格式且分辨率 ≤2048 未触发 photo-compress 重编码，直接发 stage-image 会被服务端 bot/invalid 拒绝，需在 ImageCompress/StagedAttachments 校验中妥善处理（超限或非允许图片格式本地转 JPEG 或明确拦截）

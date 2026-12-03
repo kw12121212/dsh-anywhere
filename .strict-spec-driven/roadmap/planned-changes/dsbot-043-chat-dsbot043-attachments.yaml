@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: dsbot043-attachments
   milestone: dsbot-043-chat
-status: planned
+status: complete
 summary: 发送图片与文件：私聊与群聊可从相册或文件选择附件发送，并显示与下载对方的附件
 details: 上传：stage-image {data, mediaType, name?} → {id}；stage-file {name, data(base64)} → {id}，单个 ≤16MB，宿主无 fileUploads 时 bot/refused（channel.js:1215-1252）。发送：send {sessionId, text, images[], files[], requestId?, mode?}（:1254-1280），requestId 去重。限制：state.imageLimits {maxImageBytes, maxFileBytes, maxBatchBytes, mediaTypes?}（:372-387），图片仅 jpeg/png/webp/gif，单批 ≤64MB。显示：用户消息 fileRefs[{attachmentId,name,bytes}] 与 via（parts.js:4466-4470），群消息 files/fileRefs；下载走既有 file-download 分块。注意：既有附件路径（dsh session/uploadFileBinary + session/prompt，attachments-send 规格）保留为旧远端降级。core：限制校验、base64 分批、请求体与 requestId 生成；App：输入栏附件按钮、选择后预览与移除、按 photo-compress 规格压缩、超限本地拦下。门控：state.imageLimits 存在或 hello 声明 send-images。验收：设备发送图片与文件，网页端与 Bot 看到同一附件。
 depends_on: []

@@ -1,0 +1,41 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-paused-work
+  title: Android 暂停工作的继续、取消与群接力暂停续跑
+area: android
+status: draft
+actors:
+  - name: user
+    role: 使用 Android 客户端处理 Bot 交接暂停或群接力暂停的用户
+  - name: dsbot-host
+    role: 提供 live.work.paused[]、rooms[].idlePaused 与 resume-work/cancel-work/resume-room-pause 的 DS-Bot 0.4.3 宿主
+preconditions:
+  - Android 客户端已连接 0.4.3 远端且存在暂停工作或群接力暂停状态
+main_flow:
+  show-paused-work-bar:
+    action: 在私聊/群聊顶部（或从收件箱 fix 组跳入）看到暂停条，含发起与接手成员、暂停原因与目标/追问详情
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: paused-work-043
+  resume-paused-work-or-room:
+    action: 点按「继续」调用 resume-work {id} 或 resume-room-pause {roomId}，在途禁用且成功后刷新 state 清除暂停条
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: paused-work-043
+  cancel-paused-work-confirm:
+    action: 点按「取消」打开二次确认弹窗（可选填原因），确认后调用 cancel-work {id, reason?} 并刷新 state
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: paused-work-043
+exception_flows:
+  stale-or-readonly:
+    trigger: 暂停项已被别处处理（bot/stale）或宿主处于只读模式（bot/read-only）
+    steps:
+      report-and-sync:
+        action: 不自动重试，提示可读原因；遇 bot/stale 立即静默补拉 state 移除过期暂停条
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: paused-work-043

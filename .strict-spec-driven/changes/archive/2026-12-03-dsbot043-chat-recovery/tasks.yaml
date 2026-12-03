@@ -1,0 +1,41 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-chat-recovery
+sections:
+  Implementation:
+    spike-probe-recovery-043:
+      text: 新增 android/core/src/spike ProbesRecovery043 并接入 SpikeMain，对本机真实 0.4.3 实测非溢出 Bot 调用 new-part 与未知 Bot 调用 new-part/recover-session 的拒绝形态（严格无副作用），写入 FINDINGS.md 新节并落盘脱敏夹具到 testdata/dsbot/
+      status: complete
+    core-chat-recovery:
+      text: 在 android/core 新增 ChatRecovery.kt，实现 CONTEXT_WINDOW_EXCEEDED（state.bots[].failures[sessionId] 与 latestTurn 结算过滤）、sessionMissing 与打开失败恢复判定、new-part/recover-session 请求体与应答解码、Unknown endpoint 降级判定与中英双语错误文案
+      status: complete
+    core-chat-bars-overflow:
+      text: 扩展 android/core ChatBars.kt 的 Repair 模型与 repair()：支持 canStartNewPart、canSwitchModel、failureSessionId，并识别当前会话未结算的 CONTEXT_WINDOW_EXCEEDED 失败生成溢出修复卡（既有全部阻塞失败码行为不变）
+      status: complete
+    app-chat-controller-recovery:
+      text: 更新 ChatController.kt 与 NativeShell.kt：记录打开私聊的结构化失败状态与操作在途态；newPart(sessionId?) 优先调用 0.4.3 new-part 并在 Unknown endpoint 时降级 bot-new-part；新增 recoverSession() 调用 recover-session，成功后刷新 state 与聊天页且全链路不自动重试
+      status: complete
+    app-ui-recovery-cards:
+      text: 更新 ChatBarViews.kt 与 BotChatPage.kt：RepairCard 新增「开新段继续」与「换模型」按钮，空态打开失败与 sessionMissing 时渲染 SessionRecoveryCard（「重试」与「找回会话」），确保在途禁用、中英双语且不误显示空对话文案
+      status: complete
+    mock-v043-recovery:
+      text: 扩展 scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs：支持 --manage --v043 下的 new-part、bot-new-part、recover-session、state.bots[].failures 与 sessionMissing 及 /mock/recovery 控制开关（溢出、丢失会话、旧远端无端点降级）
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 新增 ChatRecoveryTest.kt，扩展 ChatBarsTest.kt 与 DsbotFixturesTest.kt，覆盖溢出判定、结算过滤、sessionMissing/打开失败判定、请求体与应答解码、Unknown endpoint 降级、双语错误文案与脱敏夹具
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行 strict-spec-cli verify dsbot043-chat-recovery、android assembleDebug 与仓库完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 在模拟器用 mock --manage --v043 验收：CONTEXT_WINDOW_EXCEEDED 修复卡展示「开新段继续」与「换模型」、点击「开新段继续」切到新段清除修复卡、非溢出拒绝提示、sessionMissing / chat 失败页展示「找回会话」并成功找回、以及 noEndpoints=1 模拟 0.3.10 降级
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-unit-tests

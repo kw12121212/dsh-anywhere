@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-queue-steer
+approach:
+  - 在 android/core 新增 QueueSteer.kt 集中解码 live.sessionQueues[sessionId] 与 live.work.canBackground[sessionId]，构造 bot-steer-queue、session-queue-update（steer/remove/edit/steer-all）与 bot-move-to-background（带 UUID operationId 与可选 expectedTurn）请求体，并扩展 StagedAttachments.sendRequest 与 Outbox.Entry 透传可选 mode（steer/queue）。ChatController.sendOrAttach 增加 mode 参数；在 0.4.3（state 含 sessionQueues 且查看当前分段、非 Agent）下 Bot 忙碌且输入非空（或有附件）时，输入栏并列保留停止按钮并显示「插话」「排队」按钮（输入为空时只显停止按钮）。输入框上方渲染 QueueBar（展示全部排队消息文本/附件提示、全部插话按钮与逐条插话/编辑/删除按钮，含非文本块的项禁编辑，编辑经对话框提交；若远端返回 Unknown endpoint 或 bot/forbidden 导致 session-queue-update 不可用，标记回退仅经 bot-steer-queue 提供插话与全部插话）。聊天顶部按 canBackground[sessionId] 渲染 MoveToBackgroundBar（单飞 operationId，在途禁用不自动重试）。
+decisions:
+  field-presence-gating-and-endpoint-fallback:
+    decision: 以 state.sessionQueues / state.work.canBackground 字段存在门控入口，session-queue-update 不可用时运行时降级到 bot-steer-queue
+    rationale: ProbesQueueSteer043 实测证实直连 /api/bot 时 session-queue-update 可达，但若未来经仅允许 TEAM 端点的中继连接会返回 bot/forbidden 或 Unknown endpoint；运行时自动降级可兼顾完整编辑/删除体验与跨通道健壮性。
+  busy-composer-with-stop-kept:
+    decision: 0.4.3 忙碌时保留停止按钮，并在用户键入文本或添加附件后提供「插话」与「排队」发送动作
+    rationale: 确保用户随时能一键停止失控回合，同时无需先停止即可插入纠偏指令或排队后续任务。
+  non-text-queue-edit-disabled:
+    decision: 含图片/文件块的排队项禁用编辑按钮，仅允许插话或删除
+    rationale: 对齐 DS-Bot 0.4.3 session-controls.js:1049（拒绝编辑含非文本块的排队项以防丢失附件）。
+alternatives:
+  - option: 把插话/排队塞进长按发送按钮的隐藏菜单
+    reason: 移动端长按不易发现，直接提供清晰的「插话」「排队」按钮并在空输入时只显停止按钮更直观无误触。
+risks:
+  - 转后台操作生成 operationId 若误重试可能产生重复意图：写操作绝不自动重试，点按时生成一次 operationId 并由 barInFlight 在途锁定直至应答并刷新 state。

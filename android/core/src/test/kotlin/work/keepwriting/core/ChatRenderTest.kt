@@ -198,4 +198,55 @@ class ChatRenderTest {
         assertEquals("普通事件", line.text)
     }
 
+    @Test
+    fun `0_4_3 用户消息 fileRefs、via 与纯附件空正文消息渲染`() {
+        I18n.lang = ChatBars.Lang.ZH
+        val json = """
+            {"sessionId":"s-cur","items":[
+              {"kind":"user","text":"看这个报告","seq":10,"turn":3,"sessionId":"s-part-1","via":"weixin",
+               "imageRefs":[{"attachmentId":"img-1","mime":"image/png","name":"chart.png"}],
+               "fileRefs":[{"attachmentId":"file-1","name":"report.pdf","bytes":4096},{"name":"bad-no-id"}]},
+              {"kind":"user","text":"","seq":11,"turn":4,"sessionId":"s-cur",
+               "fileRefs":[{"attachmentId":"file-2","name":"only.txt","bytes":128}]}]}
+        """.trimIndent()
+        val page = ChatRender.render(DsbotModels.decodeChatPage(checkNotNull(Json.parse(json))))
+        // 第一条：文本消息（带 via）+ imageRef（带 sessionId）+ fileRef（跳过缺 attachmentId 的项）
+        val msg = page.items[0] as ChatRender.Item.Message
+        assertTrue(msg.fromUser)
+        assertEquals("看这个报告", msg.markdown)
+        assertEquals("weixin", msg.via)
+        val img = page.items[1] as ChatRender.Item.Image
+        assertEquals("chart.png", img.name)
+        assertEquals("s-part-1", img.sessionId)
+        val file1 = page.items[2] as ChatRender.Item.UserFile
+        assertEquals(ChatRender.Item.UserFile("report.pdf", "file-1", 4096L, "s-part-1"), file1)
+        // 第二条：空正文纯附件用户消息不渲染空气泡，直接出 UserFile
+        val file2 = page.items[3] as ChatRender.Item.UserFile
+        assertEquals(ChatRender.Item.UserFile("only.txt", "file-2", 128L, "s-cur"), file2)
+        assertEquals(4, page.items.size)
+    }
+
+    @Test
+    fun `无正文纯附件且带 via 的用户消息生成 ViaTag 保留原始键与 seq 不烘焙语言`() {
+        val json = """
+            {"sessionId":"s-cur","items":[
+              {"kind":"user","text":"","seq":21,"turn":5,"via":"weixin",
+               "fileRefs":[{"attachmentId":"f-1","name":"a.txt","bytes":12}]},
+              {"kind":"user","seq":22,"turn":6,"via":"api:bot-hook",
+               "imageRefs":[{"attachmentId":"i-1","mime":"image/png","name":"p.png"}]}]}
+        """.trimIndent()
+        I18n.lang = ChatBars.Lang.ZH
+        val pageZh = ChatRender.render(DsbotModels.decodeChatPage(checkNotNull(Json.parse(json))))
+        I18n.lang = ChatBars.Lang.EN
+        val pageEn = ChatRender.render(DsbotModels.decodeChatPage(checkNotNull(Json.parse(json))))
+        I18n.lang = ChatBars.Lang.ZH
+        // 渲染模型与当前语言无关（切换语言由界面层组合期格式化）
+        assertEquals(pageZh.items, pageEn.items)
+        assertEquals(ChatRender.Item.ViaTag("weixin", 21L), pageZh.items[0])
+        assertEquals(ChatRender.Item.UserFile("a.txt", "f-1", 12L, null), pageZh.items[1])
+        assertEquals(ChatRender.Item.ViaTag("api:bot-hook", 22L), pageZh.items[2])
+        assertEquals("p.png", (pageZh.items[3] as ChatRender.Item.Image).name)
+        assertEquals(4, pageZh.items.size)
+    }
+
 }

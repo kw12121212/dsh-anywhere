@@ -220,6 +220,193 @@ private fun DockBody(
                 onManageRules = onOpenConnector?.let { open -> { open("mail") } },
                 onAnswer = { payload -> answer("mail-send-answer", payload) },
             )
+            is PendingDock.Payload.UserQuestion -> UserQuestionBody(p.request, busy, answer)
+        }
+    }
+}
+
+/**
+ * 0.4.3 DSH 结构化提问与计划审阅卡（dsbot043-user-questions）：
+ * - 支持多题、单选/多选与自定义输入（kind=question）；
+ * - 支持计划审阅的计划详情、批准计划与修改意见（kind=plan-review）；
+ * - 带 deadlineAt 时每秒刷新倒计时，到达 deadlineAt 后全部控件自动切换只读；
+ * - 仅 mode=blocking 显示「关闭」触发 session-question-dismiss，mode=continued 隐藏关闭按钮。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun UserQuestionBody(
+    request: work.keepwriting.core.UserQuestions.Request,
+    busy: Boolean,
+    answer: (String, String) -> Unit,
+) {
+    var nowMs by remember(request.id, request.deadlineAt) { mutableStateOf(System.currentTimeMillis()) }
+    androidx.compose.runtime.LaunchedEffect(request.id, request.deadlineAt) {
+        val dl = request.deadlineAt ?: return@LaunchedEffect
+        while (true) {
+            val now = System.currentTimeMillis()
+            nowMs = now
+            if (now >= dl) break
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
+    val expired = work.keepwriting.core.UserQuestions.isExpired(request, nowMs)
+    val interactive = !busy && !expired
+    val countdown = work.keepwriting.core.UserQuestions.countdownText(request, nowMs)
+
+    if (countdown != null) {
+        Text(
+            countdown,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (expired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(bottom = 4.dp),
+        )
+    }
+
+    if (request.isPlanReview) {
+        val q = request.questions.first()
+        var feedback by remember(request.id) { mutableStateOf("") }
+        q.header?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Text(q.question, style = MaterialTheme.typography.titleSmall)
+        q.detail?.let { detail ->
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                shape = MaterialTheme.shapes.small,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+            ) {
+                Text(
+                    detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(8.dp).heightIn(max = 200.dp).verticalScroll(rememberScrollState()),
+                )
+            }
+        }
+        androidx.compose.material3.OutlinedTextField(
+            value = feedback,
+            onValueChange = { feedback = it.take(4000) },
+            enabled = interactive,
+            label = { Text(tr("修改意见（如需修改请填写）", "Revision feedback (if requesting changes)")) },
+            singleLine = false,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+        )
+        val approvePayload = remember(request) { work.keepwriting.core.UserQuestions.planApproveRequest(request) }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            androidx.compose.material3.Button(
+                enabled = interactive && approvePayload != null,
+                onClick = {
+                    if (approvePayload != null) {
+                        answer(work.keepwriting.core.UserQuestions.ENDPOINT_ANSWER, approvePayload)
+                    }
+                },
+            ) { Text(tr("批准计划", "Approve plan")) }
+            OutlinedButton(
+                enabled = interactive && feedback.trim().isNotEmpty(),
+                onClick = {
+                    answer(
+                        work.keepwriting.core.UserQuestions.ENDPOINT_ANSWER,
+                        work.keepwriting.core.UserQuestions.planReviseRequest(request, feedback),
+                    )
+                },
+            ) { Text(tr("提交修改意见", "Request changes")) }
+            if (request.canDismiss) {
+                TextButton(
+                    enabled = interactive,
+                    onClick = {
+                        answer(
+                            work.keepwriting.core.UserQuestions.ENDPOINT_DISMISS,
+                            work.keepwriting.core.UserQuestions.dismissRequest(request),
+                        )
+                    },
+                ) { Text(tr("关闭", "Dismiss")) }
+            }
+        }
+        return
+    }
+
+    // 结构化提问（支持单题或多题、单选/多选与自定义输入）
+    val drafts = remember(request.id) {
+        androidx.compose.runtime.mutableStateMapOf<String, work.keepwriting.core.UserQuestions.AnswerDraft>()
+    }
+    request.questions.forEachIndexed { idx, q ->
+        val draft = drafts[q.id] ?: work.keepwriting.core.UserQuestions.AnswerDraft()
+        if (idx > 0) {
+            androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp))
+        }
+        val prefix = if (request.questions.size > 1) "${idx + 1}. " else ""
+        q.header?.let {
+            Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.primary)
+        }
+        Text(prefix + q.question, style = MaterialTheme.typography.titleSmall)
+        q.detail?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        for (opt in q.options) {
+            val selected = opt.label in draft.selected
+            TextButton(
+                enabled = interactive,
+                onClick = {
+                    val nextSel = if (q.multiSelect) {
+                        if (selected) draft.selected - opt.label else draft.selected + opt.label
+                    } else {
+                        if (selected) emptyList() else listOf(opt.label)
+                    }
+                    drafts[q.id] = draft.copy(selected = nextSel)
+                },
+            ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    val mark = if (q.multiSelect) {
+                        if (selected) "☑ " else "☐ "
+                    } else {
+                        if (selected) "● " else "○ "
+                    }
+                    Text(mark + opt.label)
+                    opt.description?.let {
+                        Text(it, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+        }
+        androidx.compose.material3.OutlinedTextField(
+            value = draft.custom,
+            onValueChange = { drafts[q.id] = draft.copy(custom = it.take(2000)) },
+            enabled = interactive,
+            placeholder = {
+                Text(
+                    if (q.options.isEmpty()) tr("请输入答案", "Type your answer")
+                    else tr("自定义答案或补充说明（可选）", "Custom answer or note (optional)"),
+                )
+            },
+            singleLine = false,
+            maxLines = 3,
+            modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp),
+        )
+    }
+    val canSubmit = interactive && work.keepwriting.core.UserQuestions.canSubmit(request, drafts, nowMs)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
+        androidx.compose.material3.Button(
+            enabled = canSubmit,
+            onClick = {
+                answer(
+                    work.keepwriting.core.UserQuestions.ENDPOINT_ANSWER,
+                    work.keepwriting.core.UserQuestions.answerRequest(request, drafts),
+                )
+            },
+        ) { Text(if (busy) tr("提交中…", "Submitting…") else tr("提交", "Submit")) }
+        if (request.canDismiss) {
+            TextButton(
+                enabled = interactive,
+                onClick = {
+                    answer(
+                        work.keepwriting.core.UserQuestions.ENDPOINT_DISMISS,
+                        work.keepwriting.core.UserQuestions.dismissRequest(request),
+                    )
+                },
+            ) { Text(tr("关闭", "Dismiss")) }
         }
     }
 }

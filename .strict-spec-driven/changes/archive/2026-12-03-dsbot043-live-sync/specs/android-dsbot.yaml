@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    live-sync-043:
+      strength: MUST
+      statement: '连接 DS-Bot 0.4.3 时，Android 客户端支持三项增量同步能力并对旧远端无损降级：(1) live.botTails 实时预览与活动时间：state 增量携带 botTails {botId: {lastAt, lastBotAt?, latestTurn?, preview}} 时，即使 state.revision 未变，团队列表条目排序、第二行清洗后预览、未读红点判定以及上下文溢出结算（latestTurn）均按 botTails 实时刷新；缺失时回落到 bots[] 原字段；(2) live.work.activeRooms[] 群忙碌判定：state.work 含 activeRooms 数组时，团队页群聊的「工作中」标记按 roomId in activeRooms || work.rooms[roomId] 非空判定（群聊无单成员短语但处于 activeRooms 时显示「讨论进行中…」双语预览），避免成员私聊工作误报群忙碌；0.3.10 缺失 activeRooms 时维持既有成员聚合；(3) room-chat {after: tip} 增量同步与 feed room 信号：群聊全量加载保存 tip 游标（{boot, sessionId, part, seq, roomSeq, openCounts}）；后续轮询、重连补取、重进缓存群聊或收到 SSE event: room {roomId} 时，若已有缓存行与 tip 且不带 cursor，发送 room-chat {roomId, after: tip}；服务端回 incremental:true 时空增量零变更、非空增量去重追加并保留既有 cursor 与公告，且增量结果与整页拉取等价；服务端退回整页（无 incremental 或 incremental=false，含旧版远端与 boot/part/session 变化）时无缝走现有 ChatRefresh 整页合并并刷新 tip；群消息新增的 messageId/turn/claims/changes 容错解码不破坏渲染；所有预览、消息与 tip 仅存内存、不写日志与诊断上报。'
+      scenarios:
+        bottails-updates-list-without-revision:
+          - GIVEN: 团队页已加载 0.4.3 state，revision 未变
+          - WHEN: 收到 live 事件并经 state {since, live} 合并到新的 botTails（更新某 Bot 的 lastAt 与 preview）
+          - THEN: 团队列表立即更新该 Bot 的预览、未读状态与最近活动排序，无需全量 state 刷新
+        active-rooms-marks-group-working:
+          - GIVEN: 远端 0.4.3 state.work 含 activeRooms 数组
+          - WHEN: 某群在 activeRooms 中且无成员在 work.bots 中，另一群不在 activeRooms 但成员在私聊工作中
+          - THEN: 前者群行显示工作中标记与讨论进行中预览，后者群行不因成员私聊工作被误标为工作中
+        room-chat-incremental-and-fallback:
+          - GIVEN: 打开 0.4.3 群聊并已拿到首次 room-chat 的 tip 游标
+          - WHEN: '收到 feed event: room {roomId} 触发 room-chat {roomId, after: tip} 返回 incremental:true（空或新增条目），以及 boot 变化或旧远端返回非增量整页'
+          - THEN: 增量命中时保留既有历史/公告/cursor 并仅追加新条目（与整页等价）；退回整页时按 ChatRefresh 对账合并并更新 tip
+        legacy-0310-degrade:
+          - GIVEN: 连接不含 botTails、activeRooms 与 room-chat tip 的 0.3.10 远端
+          - WHEN: 加载团队列表与刷新群聊
+          - THEN: 团队列表沿用 bots[] 原字段与旧成员聚合，群聊每次请求不带 after 并走整页刷新，行为不变
+  MODIFIED: {}
+  REMOVED: {}

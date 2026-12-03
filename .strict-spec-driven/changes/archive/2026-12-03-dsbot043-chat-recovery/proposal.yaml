@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-chat-recovery
+  status: proposed
+summary:
+  what:
+    - 为 Android 原生客户端接入 DS-Bot 0.4.3 聊天恢复能力：当私聊发生上下文溢出（CONTEXT_WINDOW_EXCEEDED，来自 state.bots[].failures[sessionId] 或 blocked）时，在模型修复卡提供「开新段继续」（POST /api/bot new-part {botId, sessionId?} → {sessionId}）与「换模型」入口，并让私聊「新分段」在 0.4.3 优先走 new-part、旧远端（Unknown endpoint）降级回 bot-new-part；当 Bot 前台会话丢失（state.bots[].sessionMissing 或打开私聊失败）时，提供可读的失败恢复界面与「找回会话」（POST /api/bot recover-session {botId} → {sessionId, recovered}）及「重试」入口，旧远端缺失端点时可读降级。
+  why:
+    - DS-Bot 0.4.3 移除了旧的 bot-new-part，改用 new-part 作为连续上下文溢出时的手动脱困出口（非溢出时拒绝），并新增 recover-session 用于找回从 DSH 会话库丢失的 Bot 前台会话（#1929）。当前 Android 客户端的修复卡只读 bot.blocked（不含记录在 bot.failures 中的 CONTEXT_WINDOW_EXCEEDED）且没有「开新段继续」，私聊打开失败时只显示通用空态文案与顶部错误条、没有「找回会话」入口，导致手机端在上下文溢出或会话丢失时陷入死胡同。
+scope:
+  in:
+    - android/core 新增 ChatRecovery.kt（CONTEXT_WINDOW_EXCEEDED 判定与 state.bots[].failures[sessionId] 解码、state.bots[].sessionMissing 与打开失败恢复触发判定、new-part/recover-session 请求体构造与应答解码、Unknown endpoint 降级判定、中英双语可读错误文案）
+    - 扩展 android/core ChatBars.kt：Repair 增加 canStartNewPart、canSwitchModel、failureSessionId；repair() 在 blocked 之外识别当前会话未结算的 CONTEXT_WINDOW_EXCEEDED 失败并给出对应修复卡文案
+    - android/app 更新 ChatController.kt、ChatBarViews.kt、BotChatPage.kt 与 NativeShell.kt：RepairCard 增加「开新段继续」与「换模型」按钮，newPart() 在 0.4.3 走 new-part 并在 Unknown endpoint 时降级 bot-new-part；记录私聊打开失败码/消息，在 sessionMissing 或打开失败时展示恢复卡片/空态页提供「重试」与「找回会话」（recover-session），操作在途防重复点击且不自动重试，成功后刷新 state 与聊天页
+    - android/core/src/spike 新增 ProbesRecovery043（接入 SpikeMain）：对本机真实 0.4.3 实测非溢出 Bot 调用 new-part 与未知 Bot 调用 new-part/recover-session 的拒绝形态（完全无副作用），登记 FINDINGS.md 与脱敏夹具，扩展 mock --manage --v043（/mock/recovery 控制溢出、丢失会话、旧远端无端点降级）供模拟器端到端验收
+  out:
+    - 不实现 dsbot-043-chat 其他计划变更（收件箱、暂停工作、排队插话、DSH 提问、增量同步）
+    - 不改动 DSH Agent 会话管理流程（Agent 有独立新建/切换会话菜单，不走 recover-session/new-part）
+    - 不改服务端，不同步 macOS/Windows/Electron；不对本机真实团队触发真实溢出或替换真实 Bot 会话
+unchanged_behavior:
+  - 既有 model-repair-card 的全部阻塞失败码（缺 key、key 无效、AUTH、QUOTA、ACCOUNT_*、LOCAL_AGENT_*）的文案、去充值、去模型与服务商与重试行为保持不变
+  - 0.3.10 与 0.3.6 远端没有 new-part / recover-session 端点时：手动新分段自动降级回 bot-new-part，点击找回会话提示远端版本不支持，既有私聊/群聊/分段切换/Agent 功能不受影响
+  - 所有写操作（new-part、recover-session、resume）单次发出、不自动重试、在途禁用防连点；不泄露内部堆栈或凭据到界面与日志
+roadmap:
+  milestone: dsbot-043-chat
+  planned_change: dsbot043-chat-recovery

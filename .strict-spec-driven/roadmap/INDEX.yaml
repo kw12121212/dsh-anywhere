@@ -78,7 +78,7 @@ milestones:
   dsbot-043-chat:
     title: 原生 DS-Bot：0.4.3 聊天与待处理新功能
     path: roadmap/milestones/dsbot-043-chat.yaml
-    status: proposed
+    status: complete
   dsbot-043-manage:
     title: 原生 DS-Bot：0.4.3 设置、集成与外观新功能
     path: roadmap/milestones/dsbot-043-manage.yaml

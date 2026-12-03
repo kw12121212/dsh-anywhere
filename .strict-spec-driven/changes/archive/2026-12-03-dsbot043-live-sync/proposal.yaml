@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-live-sync
+  status: proposed
+summary:
+  what:
+    - '在 android/core 新增 LiveSync 纯逻辑并接入 TeamHome、TeamPreview、ChatRecovery、RoomChat；在 App 侧转发 feed room 事件并在 RoomChatController 接入 room-chat {after: tip} 增量合并（有疑点安全退回整页）；在真实 0.4.3 运行只读探针 ProbesLiveSync043 并落盘脱敏夹具；扩展 mock --manage --v043 与测试完成端到端验收。'
+  why:
+    - 'DS-Bot 0.4.3 将普通回合的末条时间与预览改走 live.botTails（不推进 state.revision），把进行中的群讨论标在 live.work.activeRooms[]，并为 room-chat 提供基于 tip 游标的 {after: tip} 增量拉取与 feed room 实时事件；当前 Android 客户端仍仅读 state.bots[].preview/lastAt、仅靠 work.bots 聚合推断群忙碌、且忽略 feed room 事件并每次全量拉取 room-chat，导致 0.4.3 下团队列表预览与未读不及时更新、群聊工作状态失准、群聊刷新流量偏高。'
+scope:
+  in:
+    - live.botTails 合并到团队列表（lastAt/preview/排序/未读）与 ChatRecovery（latestTurn）
+    - live.work.activeRooms[] 驱动群聊工作中标记与预览，缺失时兼容 0.3.10 成员聚合
+    - 'room-chat {after: tip} 增量拉取、tip 游标维护、incremental 合并与 fail-closed 整页退回'
+    - 群消息新元数据（messageId/turn/claims/changes）容错解码与 feed room 事件转发
+    - 真实 0.4.3 只读探针 ProbesLiveSync043、脱敏夹具与 FINDINGS 新节，以及 mock --manage --v043 模拟器验收
+  out:
+    - 不改私聊 chat 端点分页协议（私聊走 stream/message 实时推送）
+    - 不新增 claims/changes 独立审阅弹窗 UI（仅容错解码并保持既有消息渲染）
+    - 不涉及 macOS/Windows/Electron 客户端
+unchanged_behavior:
+  - 0.3.10 与 0.3.6 远端（无 botTails、无 activeRooms、room-chat 无 tip）既有团队列表排序、群忙碌判定与整页拉取完全不变；所有聊天与预览仅存内存、不写日志与诊断上报。
+roadmap:
+  milestone: dsbot-043-chat
+  planned_change: dsbot043-live-sync

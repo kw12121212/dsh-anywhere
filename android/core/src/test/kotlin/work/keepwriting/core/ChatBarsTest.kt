@@ -196,6 +196,38 @@ class ChatBarsTest {
     }
 
     @Test
+    fun repairContextOverflowFromBotFailuresOffersNewPartAndSwitchModel() {
+        val state = obj(
+            """
+            {"bots":[
+              {"id":"bot-ov","name":"研究主管","sessionId":"s-ov","latestTurn":4,
+               "failures":{"s-ov":{"turn":4,"code":"CONTEXT_WINDOW_EXCEEDED","provider":"deepseek-official","status":400}}},
+              {"id":"bot-settled","name":"已继续","sessionId":"s-ok","latestTurn":5,
+               "failures":{"s-ok":{"turn":4,"code":"CONTEXT_WINDOW_EXCEEDED"}}}
+            ]}
+            """.trimIndent(),
+        )
+        val r = assertNotNull(ChatBars.repair(state, "bot-ov"))
+        assertEquals("CONTEXT_WINDOW_EXCEEDED", r.code)
+        assertTrue(r.canStartNewPart)
+        assertTrue(r.canSwitchModel)
+        assertFalse(r.topUp)
+        assertFalse(r.fixInProviders)
+        assertEquals("s-ov", r.failureSessionId)
+        assertTrue(r.title.contains("上下文窗口"))
+        assertTrue(r.guidance.contains("开新段继续"))
+        // 英文切换
+        val rEn = assertNotNull(ChatBars.repair(state, "bot-ov", ChatBars.Lang.EN))
+        assertTrue(rEn.title.contains("context window"))
+        assertTrue(rEn.guidance.contains("Start a new part"))
+        // 查看旧分段或已结算不显示溢出修复卡
+        assertNull(ChatBars.repair(state, "bot-ov", sessionId = "s-older"))
+        assertNull(ChatBars.repair(state, "bot-settled"))
+        // 既有阻塞失败码不启用 canStartNewPart / canSwitchModel
+        assertFalse(ChatBars.repairOf("MISSING_CREDENTIAL", "openai", null, "B").canStartNewPart)
+    }
+
+    @Test
     fun repairAbsentOrMalformedIsNull() {
         assertNull(ChatBars.repair(sample(), "bot-c"))
         assertNull(ChatBars.repair(obj("""{"bots":[{"id":"a","blocked":"x"}]}"""), "a"))

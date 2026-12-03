@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-chat-recovery
+approach:
+  - 纯逻辑下沉 android/core：新增 ChatRecovery.kt 封装 DS-Bot 0.4.3 聊天恢复契约（对照 channel.js:870-881、parts.js:5155-5295、turns.js:20,849-861 与 client.js:31881,32188-32206,77100-77315,81401-81440）：overflowFailure(state, botId, sessionId?) 从 state.bots[].failures[targetId]（及兼容 blocked）识别未结算的 CONTEXT_WINDOW_EXCEEDED（按 bot.latestTurn > failure.turn 过滤已结算旧失败）；isSessionMissing(state, botId) 识别 bot.sessionMissing === bot.sessionId；shouldOfferSessionRecovery 综合判断何时展示「找回会话」（排除 Agent、已删除 Bot 与纯网络断开）；提供 newPartRequest/decodeNewPartResult、recoverSessionRequest/decodeRecoverResult、Unknown endpoint 降级判定与中英双语错误文案映射（bot/internal 不泄露原文）。
+  - 扩展 ChatBars.kt：Repair 新增默认兼容字段 canStartNewPart、canSwitchModel、failureSessionId；ChatBars.repair(state, botId, sessionId = null, lang = I18n.lang) 先按既有逻辑检查 bot.blocked（含对 blocked.code=CONTEXT_WINDOW_EXCEEDED 的支持），若无 blocked 再查询 ChatRecovery.overflowFailure，匹配时生成上下文溢出修复卡（标题/指引对齐网页端，启用「开新段继续」与「换模型」）。
+  - App 层装配与交互：ChatController 记录结构化加载失败（loadErrorCode/loadErrorMessage）与在途标记（startingNewPart/recoveringSession，切换 Bot 或加载成功时清零）；newPart(sessionId?) 优先调 0.4.3 new-part {botId, sessionId?}，若收到 Unknown endpoint 自动回退一次旧端点 bot-new-part {botId}，成功后清缓存、触发 state 刷新并重读新段；recoverSession() 调 recover-session {botId}，成功后按 recovered 字段给出可读反馈、清缓存、触发 state 刷新并重读会话。BotChatPage 在空态加载失败或 sessionMissing 时渲染 SessionRecoveryCard（「重试」与「找回会话」），避免在加载失败时误显「还没有消息」；RepairCard 按 canStartNewPart/canSwitchModel 展示「开新段继续」与「换模型」（直达 Bot 详情页）。
+  - 取证与验收：android/core/src/spike 新增 ProbesRecovery043（接入 SpikeMain），对本机真实 0.4.3 实测非溢出 Bot 调用 new-part 与未知 Bot 调用 new-part/recover-session 的拒绝形态（严格遵守 spike-write-probes-non-mutating 与 spike-probe-precondition），写入 FINDINGS.md 新节与脱敏夹具；扩展 mock --manage --v043（新增 /mock/recovery 开关与 new-part/bot-new-part/recover-session 处理）在模拟器上完整验收溢出开新段、丢失会话找回、非溢出拒绝与 0.3.10 降级。
+decisions:
+  overflow-from-failures-and-blocked:
+    decision: 上下文溢出（CONTEXT_WINDOW_EXCEEDED）优先兼容 bot.blocked 并重点读取 state.bots[].failures[sessionId]，当 bot.latestTurn 未超过 failure.turn 时驱动修复卡展示「开新段继续」与「换模型」
+    rationale: 实查 DS-Bot 0.4.3 turns.js:20 与 849-850 发现 CONTEXT_WINDOW_EXCEEDED 不属于 BLOCKING_CODES（不写 bot.blocked），而是写入 state.bots[].failures[sessionId] 并在 channel.js:320 view() 原样下发；仅查 bot.blocked 会导致真实 0.4.3 上下文溢出时修复卡永不出现，同时按 latestTurn 过滤已结算失败与网页端 FailureCell 保持一致
+  new-part-endpoint-with-legacy-fallback:
+    decision: 开新段入口统一先调用 0.4.3 的 new-part {botId, sessionId?}，仅当远端返回 bot/not-found 且消息含 Unknown endpoint 时降级调用旧版 bot-new-part {botId}；收到业务拒绝（如非溢出 bot/refused）直接向用户展示可读原因而不误降级
+    rationale: 0.4.3 channel.js 已无 bot-new-part，仅提供用于上下文溢出恢复的 new-part；0.3.x 旧远端没有 new-part 而依赖 bot-new-part；按 Unknown endpoint 精确识别旧远端既满足 0.4.3 契约又完全保留旧版兼容，且不会把 0.4.3 正常的非溢出拒绝错误回退到不存在的端点
+  session-recovery-dual-trigger:
+    decision: 「找回会话」（recover-session {botId}）由两个信号共同触发：state.bots[].sessionMissing 命中当前会话，或私聊 chat 打开失败且非网络/未知 Bot 错误；均提供「重试」与「找回会话」，在途禁用防连点，成功后刷新 state 并重开私聊
+    rationale: DS-Bot 0.4.3 在 roster/models 探测到会话丢失时会持久化 bot.sessionMissing 供客户端直接展示恢复入口，但若丢失发生在探测之前，客户端也会先在打开 chat 时收到服务端错误；双信号触发配合空态错误页可避免用户停留在误导性的「还没有消息」或陈旧缓存上
+  data-and-endpoint-presence-gating:
+    decision: 上下文溢出修复卡与会话丢失横幅按 state.bots[].failures / sessionMissing 字段存在驱动；new-part 与 recover-session 按端点应答降级（Unknown endpoint 识别旧远端），不经 hello.capabilities 门控，并在 tech/dsbot-api hello-capabilities 登记例外
+    rationale: DS-Bot 0.4.3 hello.capabilities 仅新增 room-avatars 与 push-register，不含 new-part、recover-session 或 failures/sessionMissing 能力名，按字段与端点存在降级是既定 0.4.3 约定
+alternatives:
+  - option: 只在聊天顶部操作行保留旧版 bot-new-part，不接入 new-part
+    reason: 0.4.3 已移除 bot-new-part 且将溢出恢复收口到 new-part，旧入口在 0.4.3 必然返回 bot/not-found 导致上下文溢出无法脱困
+  - option: 在 chat 打开失败时自动静默调用 recover-session
+    reason: recover-session 会替换前台会话并迁移日程/静默笔记，属于有副作用的写操作；自动触发可能因瞬时故障误替换有效会话，必须由用户主动点击确认且不自动重试
+risks:
+  - 本机真实 0.4.3 运行用户的真实团队，不能人为制造溢出或删除会话；按里程碑约定采用源码核对 + 非溢出/未知 Bot 无副作用 runSpike 探针 + core JUnit + mock --manage --v043 模拟器全链路验收替代
+  - 若私聊打开失败时页面保留了 ChatCache 中的旧缓存行，仅在 rows.isEmpty() 展示恢复入口会遗漏 sessionMissing 场景，因此 sessionMissing 为 true 时即使列表非空也要在顶部展示恢复提示卡

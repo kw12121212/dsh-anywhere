@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-inbox
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 计划变更 dsbot043-inbox 明确：DS-Bot 0.4.3 引入 live.inbox 统一汇总全团队待处理项并将 NOTICE_KINDS 扩至 16 种（含无 botId 群级提醒），当前 Android 端缺少集中「需要你处理」收件箱与角标，且 Notices 仅放行 5 种旧类型并丢弃无 botId 提醒。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 里程碑 done_criteria 明确：远端 0.4.3 时收件箱计数与网页端一致、按 decide/fix/suggest 分组并可点按跳到对应处理处；16 种提醒（含无 botId 群级提醒）都能弹横幅并跳到对应聊天；0.3.10 远端隐藏收件箱入口并维持旧提醒行为。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: '承接里程碑 #19 dsbot-043-chat 的既定计划变更 dsbot043-inbox，并作为后续 dsbot043-paused-work 的前置依赖。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 本变更不实现暂停工作的继续/取消写操作（dsbot043-paused-work 承接）、不做系统推送注册、不改服务端或桌面端、不改动本机真实团队。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 严格按 DS-Bot 0.4.3 inbox.js/mobile.js/client.js 实现：live.inbox 驱动团队页角标与三分组收件箱页，点按跳往既有处理面（paused/room-paused/blocked/model 本变更只读展示）；Notices 扩展到 16 种并支持无 botId 群级提醒，按 live.inbox 存在门控。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

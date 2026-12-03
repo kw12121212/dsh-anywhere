@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-chat-recovery
+open: []
+resolved:
+  - id: real-host-recovery-evidence
+    question: 真实本机 0.4.3 运行用户的真实团队，能否在真实团队上制造上下文溢出或删除会话来实测 new-part/recover-session 成功分支？
+    context: spike-write-probes-non-mutating 禁止改动用户真实团队与会话；new-part 仅在上下文溢出时成功，recover-session 仅在会话真正丢失时创建新会话。
+    answer: 按里程碑 dsbot-043-chat 与计划变更 dsbot043-chat-recovery 约定，严格不改动用户真实团队：对本机真实 0.4.3 仅运行无副作用探针（非溢出 Bot 调 new-part 验证 bot/refused 拒绝形态，未知 Bot 调 new-part 与 recover-session 验证错误码与信封），成功分支、溢出开新段与丢失会话找回通过 0.4.3 源码逐行核对 + android/core JUnit + mock --manage --v043 模拟器端到端验收验证。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 计划变更 dsbot043-chat-recovery 明确指出：DS-Bot 0.4.3 移除旧的 bot-new-part，改用 new-part 作为上下文溢出时的恢复出口并新增 recover-session 找回丢失的前台会话；当前 Android 客户端修复卡只读 bot.blocked（不含写在 bot.failures 中的 CONTEXT_WINDOW_EXCEEDED）且没有开新段入口，私聊打开失败时也无找回会话入口。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 里程碑 done_criteria 与 planned_change 明确：上下文溢出的私聊在手机修复卡出现「开新段继续」（new-part）与「换模型」，点击后切到新段继续；丢失会话在手机打开失败或 sessionMissing 时出现「找回会话」（recover-session）一键恢复；非溢出调用 new-part 可读拒绝；0.3.10 旧远端降级回 bot-new-part 或提示不支持。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: '承接里程碑 #19 dsbot-043-chat（原生 DS-Bot：0.4.3 聊天与待处理新功能）的既定计划变更 dsbot043-chat-recovery，对齐 DS-Bot 0.4.3 协议。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改动既有 model-repair-card 其他阻塞失败码、不改动 DSH Agent 会话流程、不同步桌面端/服务端、不提前实现里程碑其他计划变更，也不改动真实用户的 DSH 团队。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 严格按 DS-Bot 0.4.3 源码与计划变更说明实现：从 state.bots[].failures[sessionId]（兼容 blocked）识别未结算 CONTEXT_WINDOW_EXCEEDED，在修复卡加「开新段继续」（new-part，Unknown endpoint 时降级 bot-new-part）与「换模型」；在 sessionMissing 或私聊打开失败页加「找回会话」（recover-session）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

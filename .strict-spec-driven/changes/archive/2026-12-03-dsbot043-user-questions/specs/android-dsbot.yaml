@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    dsbot043-user-questions-dock-and-answer:
+      strength: MUST
+      statement: DS-Bot 0.4.3 远端下发 live.userQuestions[] 时，当前会话停靠区必须呈现匹配 sessionId 的结构化提问（kind=question：支持多题、单选/多选与自定义答案，提交时按各 question.id 完整提交 session-question-answer）与计划审阅（kind=plan-review：展示计划内容并提供批准计划与提交修改意见）；仅 mode=blocking 显示关闭按钮调用 session-question-dismiss，mode=continued 隐藏关闭按钮；作答答案与修改意见不得写入日志。
+      scenarios:
+        multi-question-answer:
+          - GIVEN: live.userQuestions[] 包含匹配当前会话的多题提问（含单选、多选与自定义输入）
+          - WHEN: 用户完成各题作答并点按提交
+          - THEN: 调用 POST /api/bot session-question-answer 携带 sessionId、requestId 与匹配全部 question.id 的 answers 数组，成功后刷新状态并移出停靠区
+        plan-review-approve-and-revise:
+          - GIVEN: live.userQuestions[] 包含 kind=plan-review 的计划审阅项
+          - WHEN: 用户点按批准计划，或填写修改意见后提交修改意见
+          - THEN: 调用 session-question-answer 提交批准选项或修改意见 custom 文本，mode=blocking 可点关闭触发 session-question-dismiss，mode=continued 不显示关闭按钮
+    dsbot043-user-questions-countdown-and-expiry:
+      strength: MUST
+      statement: 带 deadlineAt 的限时 DSH 提问或计划审阅必须在停靠区实时展示剩余倒计时，到达 deadlineAt 后自动切换为只读状态（禁用全部选项、输入框、提交与关闭按钮）；0.3.10 及更早远端无 userQuestions 字段时停靠区行为不变。
+      scenarios:
+        timed-countdown-expires-readonly:
+          - GIVEN: live.userQuestions[] 包含带 deadlineAt 的限时提问项
+          - WHEN: 倒计时走完并到达或超过 deadlineAt
+          - THEN: 卡片提示已超时（只读），所有选择、输入、提交与关闭控件立即禁用
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-paused-work
+approach:
+  - 在 android/core 新增 PausedWork.kt 集中处理 live.work.paused[] 与 rooms[].idlePaused 解码、按 botId/roomId 过滤、中英双语标题/原因文案、resume-work/cancel-work/resume-room-pause 请求体构造与错误文案（bot/stale 归为已变化需刷新，bot/internal 不泄露原文）。UI 侧在 ChatBarViews.kt 新增 PausedWorkBar（每条暂停工作一张卡片：#ref、标题、原因、目标/追问详情、继续按钮、取消按钮触发带可选原因输入的二次确认对话框）与 RoomIdlePauseBar（群接力暂停提示与继续按钮），分别挂入 BotChatPage 与 RoomChatPage 顶部条区；写操作复用 NativeShellConnection.barAction 经 barInFlight 判重禁用且不自动重试，遇到 bot/stale 时给出可读提示并立即触发 refreshStateQuietly。InboxPage 保留 paused/room-paused 跳到对应私聊/群聊的入口并更新副标题引导。
+decisions:
+  field-presence-gating:
+    decision: 以 state.work.paused 非空与 room.idlePaused 存在门控暂停条展示，无需 hello 能力位
+    rationale: DS-Bot 0.4.3 hello capabilities 不含 paused-work 能力名，以 state 字段存在驱动可在 0.3.10 与空闲团队下零额外请求且完全隐藏。
+  cancel-confirmation-with-reason:
+    decision: 取消暂停工作必须经二次确认对话框并支持可选填写取消原因
+    rationale: 取消操作不可逆，带可选 reason 的确认弹窗既防误触又完整支持 channel.js:853 cancel-work {id, reason?} 契约。
+  stale-refreshes-state:
+    decision: 写操作返回 bot/stale 时明确提示「该暂停项已变化」并立即静默补拉 state
+    rationale: 多端并发或宿主自动推进可能导致暂停项在点击前已关闭；立即刷新 state 能消除滞留卡片而不自动重发写操作。
+alternatives:
+  - option: 在收件箱行内直接嵌继续/取消按钮并重复维护一套确认弹窗与在途态
+    reason: 收件箱点按即进对应聊天页并把暂停条固定在顶部，与审批/提问/表单在停靠区处理一致，避免两处重复弹窗和状态分叉。
+risks:
+  - barAction 此前仅在 Ok 时补拉 state，若 bot/stale 不补拉，过期暂停条会滞留直到下一次轮询；在 NativeShell.barAction 对 bot/stale 同样触发静默补拉 state 解决。

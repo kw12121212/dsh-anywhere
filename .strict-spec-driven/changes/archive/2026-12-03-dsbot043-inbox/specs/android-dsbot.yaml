@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    inbox-and-notices-043:
+      strength: MUST
+      statement: 连接 DS-Bot 0.4.3（state 含 live.inbox 对象）时，Android 客户端提供统一「需要你处理」收件箱与 16 种扩展提醒：(1) 团队页入口与角标：团队页顶部展示「需要你处理」入口及与 live.inbox.count 一致的计数角标（大于 99 显示 99+，为 0 不显数字）；0.3.10 与 0.3.6 远端（无 live.inbox）隐藏该入口；(2) 收件箱页：按 decide（等你决定）、fix（需要修复）、suggest（Bot 的建议）三组顺序展示 live.inbox.items[]（组内按等待时间升序、去重），每项显示来源名称（Bot 或群）、类型徽标、与网页端一致的可读摘要与等待时长；无待处理项时显示「没有等你处理的事」；点按条目跳转到对应处理处——后台任务项进任务详情页、浏览器交接进 Bot 浏览器页、未选模型进 Bot 详情页、群级项进对应群聊、其余 Bot 项进对应私聊停靠区/修复卡，secret/connector/mail 兼提供快捷跳密钥/连接器/邮箱页；paused、room-paused、blocked、model 项在暂停工作变更落地前只读展示；(3) 16 种扩展提醒：远端含 live.inbox 且声明 notices 能力时，应用内提醒横幅放开 DS-Bot 0.4.3 全部 16 种 NOTICE_KINDS（message、group、done、question、view、approval、secret、connector、handoff、learning、mail、computer、goal、blocked、paused、alert），并支持无 botId 但带 roomId 的群级提醒解码与展示（不重复群名），点按横幅跳到对应群聊或私聊；未知种类仍忽略，当前打开聊天仍不弹横幅，应用内提醒开关与 (boot, seq) 补齐游标语义不变；0.3.10 远端维持既有 5 种横幅白名单；(4) 隐私与语言：收件箱摘要与提醒文本不写入日志与诊断上报，所有新增文案随 App 语言切换中英文。
+      scenarios:
+        inbox-badge-and-groups:
+          - GIVEN: 远端 0.4.3 的 live.inbox 包含 decide、fix、suggest 三组多项待处理条目
+          - WHEN: 打开团队页并进入「需要你处理」收件箱页
+          - THEN: 团队页入口显示与 live.inbox.count 一致的角标；收件箱页按等你决定、需要修复、Bot 的建议三组展示各条目来源、类型与摘要
+        inbox-item-navigation:
+          - GIVEN: 收件箱页显示审批、浏览器交接、后台任务审批、密钥/连接器/邮件请求与群级暂停项
+          - WHEN: 分别点按条目或其快捷跳转入口
+          - THEN: 后台任务项进入任务详情页、浏览器交接进入 Bot 浏览器页、群级项进入对应群聊、密钥/连接器/邮件可进私聊停靠区或对应设置页、paused/room-paused 只读展示且可跳对应聊天
+        extended-16-notices-and-group-only:
+          - GIVEN: 连接支持 live.inbox 与 notices 的 0.4.3 远端且应用内提醒开关开启
+          - WHEN: 收到新增类型提醒（如 secret、handoff、blocked、alert）以及无 botId 的群级提醒（如 roomId=room-1 的 paused）
+          - THEN: 顶部弹出约 8 秒对应类型的双语横幅且群级提醒不重复群名，点按横幅进入对应 Bot 私聊或群聊
+        legacy-0310-degrade:
+          - GIVEN: 连接不含 live.inbox 的 0.3.10 远端
+          - WHEN: 查看团队页或收到 view/未知类型提醒
+          - THEN: 团队页不显示「需要你处理」入口；提醒横幅维持既有 5 种白名单，view 与未知类型不弹出，既有功能不变
+  MODIFIED: {}
+  REMOVED: {}

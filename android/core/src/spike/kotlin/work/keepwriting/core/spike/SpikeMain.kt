@@ -276,6 +276,27 @@ fun main() {
     // ---- 5u. 模型代审批状态（dsbot043-approval-review）：state.approvalReviews/permissions/prefs 只读形态与 set-prefs approvalModel 写入前被拒 ----
     ProbesApprovalReview { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
 
+    // ---- 5v. 0.4.3 暂存图片与文件（dsbot043-attachments）：state.imageLimits 只读形态与 stage-image/stage-file/send 写入前被拒 ----
+    ProbesAttachments043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
+    // ---- 5w. 0.4.3 聊天恢复（dsbot043-chat-recovery）：failures/sessionMissing 只读形态与 new-part/recover-session 写入前被拒 ----
+    ProbesRecovery043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
+    // ---- 5x. 0.4.3 统一收件箱（dsbot043-inbox）：state 全量与增量 live.inbox 只读形态 ----
+    ProbesInbox043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal, revision)
+
+    // ---- 5y. 0.4.3 增量同步（dsbot043-live-sync）：botTails、work.activeRooms 与 room-chat {after: tip} 只读形态 ----
+    ProbesLiveSync043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal, revision, firstRoomId)
+
+    // ---- 5z. 0.4.3 暂停工作与群接力暂停（dsbot043-paused-work）：只读扫描与不存在 id 的 bot/stale 拒绝 ----
+    ProbesPausedWork043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
+    // ---- 5aa. 0.4.3 排队与插话、转后台（dsbot043-queue-steer）：只读扫描与不存在 id 端点可达性实测 ----
+    ProbesQueueSteer043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
+    // ---- 5ab. 0.4.3 DSH 提问与计划审阅（dsbot043-user-questions）：只读扫描与不存在 id 端点可达性实测 ----
+    ProbesUserQuestions043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
     // ---- 6. send（可选）+ feed SSE 订阅 ----
     // feed 先在后台线程订阅，再 send——流式回复的 stream start/chunk/end 紧跟 send
     // 触发，订阅晚了就会错过；证据收齐（hello + stream + message/live）即提前收窗。

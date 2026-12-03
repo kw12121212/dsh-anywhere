@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-queue-steer
+  status: proposed
+summary:
+  what:
+    - 在 android/core 新增 QueueSteer.kt（队列与 canBackground 解码、operationId 生成、send mode / bot-steer-queue / session-queue-update / bot-move-to-background 请求体与错误映射）；在 ChatController/Outbox/StagedAttachments 透传 send mode；在 BotChatPage 增加忙碌时插话/排队发送按钮（同时保留停止按钮）、输入框上方排队条（逐条插话、编辑纯文本项、删除、全部插话，并在 session-queue-update 不可用时自动降级为 bot-steer-queue 仅插话）与顶部「转到后台」操作条；补齐实测夹具、单测、mock --manage --v043 与模拟器验收。
+  why:
+    - DS-Bot 0.4.3 支持在 Bot 忙碌回复时选择「插话」或「排队」继续发送消息（send mode=steer|queue），通过 live.sessionQueues 展示待发队列并支持逐条插话/编辑/删除与全部插话，同时按 live.work.canBackground 允许把当前前台长回合转到后台任务；当前 Android 私聊在 Bot 忙碌时隐藏发送按钮，无法插话、排队管理或转后台。
+scope:
+  in:
+    - QueueSteer.kt：live.sessionQueues 与 live.work.canBackground 解码、非文本附件项禁止编辑判定、operationId 生成、各端点请求体与错误文案
+    - StagedAttachments.sendRequest 与 Outbox.Entry / ChatController 支持可选 mode（steer / queue）
+    - BotChatPage / ChatBarViews / NativeShell：忙碌时提供停止 + 插话/排队发送选择；输入框上方展示排队条（逐条插话、编辑、删除、全部插话，在途禁用不自动重试，遇 session-queue-update 不可用自动降级为仅插话）；顶部按 canBackground[sessionId] 显示「转到后台」条
+    - 真实 0.4.3 只读与不存在 id 探针 ProbesQueueSteer043、脱敏夹具与 FINDINGS 第 53 节，mock --manage --v043 与模拟器验收
+  out:
+    - 不改变群聊发送逻辑（sessionQueues 与 canBackground 为前台 Bot 私聊能力）；不涉及 macOS/Windows/Electron 客户端
+unchanged_behavior:
+  - 0.3.10 与 0.3.6 远端（无 sessionQueues 与 canBackground）忙碌时维持既有单一停止按钮、不显示排队条与转后台按钮；队列正文与编辑文本不写入日志与诊断上报。
+roadmap:
+  milestone: dsbot-043-chat
+  planned_change: dsbot043-queue-steer

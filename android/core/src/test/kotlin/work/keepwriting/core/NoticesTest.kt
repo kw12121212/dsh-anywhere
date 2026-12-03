@@ -203,4 +203,59 @@ class NoticesTest {
         // 真实 reset 夹具同样判为重取
         assertTrue(c.onBatch(Notices.decodeBatch(value("notices-reset.json"))!!).refetch)
     }
+
+    @Test
+    fun extended043WhitelistCoversAll16KindsAndPreserves0310Default() {
+        val all16 = listOf(
+            "message", "group", "done", "question", "approval",
+            "view", "secret", "connector", "handoff", "learning",
+            "mail", "computer", "goal", "blocked", "paused", "alert",
+        )
+        assertEquals(16, Notices.EXTENDED_KINDS.size)
+        for (k in all16) {
+            assertTrue(Notices.shown(n(1, k), extended = true), "0.4.3 应允许 kind=$k")
+        }
+        assertFalse(Notices.shown(n(1, "weird"), extended = true))
+        // 默认 extended=false（0.3.10）仍拦截新增的 11 种
+        for (k in all16.drop(5)) {
+            assertFalse(Notices.shown(n(1, k)), "0.3.10 默认应忽略 kind=$k")
+        }
+        // pickBanner 在 extended=true 下可选出新增提醒
+        val sec = n(10, "secret", bot = "bot-2")
+        assertNull(Notices.pickBanner(listOf(sec), currentTarget = null, extended = false))
+        assertEquals(sec, Notices.pickBanner(listOf(sec), currentTarget = null, extended = true))
+        assertNull(Notices.pickBanner(listOf(sec), currentTarget = "bot-2", extended = true))
+    }
+
+    @Test
+    fun decodesGroupOnlyNoticeWithoutBotIdAndAvoidsDuplicateRoomName() {
+        // DS-Bot 0.4.3 onInboxAdded：room-paused / 无管理员 goal 仅含 roomId、无 botId，name 与 title 均为 room.name
+        val groupPaused = assertNotNull(
+            Notices.decode(obj("""{"seq":21,"time":1700000,"kind":"paused","roomId":"room-1","name":"项目群","title":"项目群","text":"已达轮次上限"}""")),
+        )
+        assertEquals("", groupPaused.botId)
+        assertEquals("room-1", groupPaused.roomId)
+        assertEquals("room-1", Notices.target(groupPaused))
+        assertTrue(Notices.shown(groupPaused, extended = true))
+        // 不重复群名（「项目群 · 已暂停：已达轮次上限」，而非「项目群 · 项目群 · ...」）
+        assertEquals("项目群 · 已暂停：已达轮次上限", Notices.banner(groupPaused))
+        // 当前正打开该群时压制横幅
+        assertNull(Notices.pickBanner(listOf(groupPaused), currentTarget = "room-1", extended = true))
+        assertEquals(groupPaused, Notices.pickBanner(listOf(groupPaused), currentTarget = "bot-1", extended = true))
+
+        // botId 与 roomId 皆缺失或空串仍拒绝
+        assertNull(Notices.decode(obj("""{"seq":22,"kind":"paused","botId":"","roomId":""}""")))
+        assertNull(Notices.decode(obj("""{"seq":23,"kind":"paused"}""")))
+
+        // 英文标签核对（测后复位中文）
+        try {
+            I18n.lang = ChatBars.Lang.EN
+            assertEquals("项目群 · paused: 已达轮次上限", Notices.banner(groupPaused))
+            assertEquals("名 · secret request: 文本", Notices.banner(n(24, "secret")))
+            assertEquals("名 · hand-off: 文本", Notices.banner(n(25, "handoff")))
+            assertEquals("名 · alert: 文本", Notices.banner(n(26, "alert")))
+        } finally {
+            I18n.lang = ChatBars.Lang.ZH
+        }
+    }
 }

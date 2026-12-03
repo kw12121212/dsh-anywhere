@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-user-questions
+open: []
+resolved:
+  - id: requirement-problem
+    question: 当前痛点是什么？
+    context: dsbot043-user-questions 计划
+    answer: 0.4.3 的 DSH 结构化提问（多题/限时）与计划审阅经 live.userQuestions 下发，手机端当前无法展示或作答。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 为什么现在做？
+    context: dsbot-043-chat 里程碑最后一项
+    answer: roadmap-recommend 推进至里程碑第 8/8 项收官变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成标准是什么？
+    context: dsbot-043-chat 验收
+    answer: 停靠区完整呈现 0.4.3 结构化多题提问（单/多选+自定义答案）与计划审阅（批准/修改意见），支持截止倒计时与超时只读、blocking 关闭与 continued 隐藏关闭；真实 0.4.3 探针、单测、模拟器验收、独立评审与全仓库回归全部通过。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: user-questions 经 /api/bot 的可达性与触发范围如何？
+    context: 里程碑 intake user-questions-reach 实测要求
+    answer: ProbesUserQuestions043 在真实 0.4.3 实测确认 state.userQuestions 存在，且 session-question-answer 与 session-question-dismiss 经 /api/bot 均可达（回 bot/not-found Unknown session）。源码核对同时记录：阻塞式挂钩仅在 DS Bot 自有桌面窗口开启，而 continued 提问在任意 DSH 宿主均会出现在 live.userQuestions 并可作答。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 明确不做什么？
+    context: 范围边界
+    answer: 不改旧版 state.questions 与 answer-question 链路，不涉及其他端客户端，不将提问答案或修改意见写入日志与诊断。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

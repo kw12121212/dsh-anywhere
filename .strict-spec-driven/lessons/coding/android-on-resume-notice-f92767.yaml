@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: android-on-resume-notice-f92767
+  title: Android 系统选择器返回触发 ON_RESUME 刷新时，不得无条件清空非加载类 notice
+category: coding
+status: active
+created_at: '2026-12-02T15:24:41.311Z'
+updated_at: '2026-12-02T15:24:41.311Z'
+context: 在 Android 模拟器验收 dsbot043-attachments 超限文件本地拦截，从系统 Document Picker 选完大文件返回聊天页。
+observation: 本地校验写入 notice「文件超过大小上限（最大 10 B）」后瞬间消失；原因是系统选择器返回触发 ON_RESUME，聊天页后台重读成功后无条件执行 notice = null。
+takeaway: 被 ON_RESUME/轮询/feed 静默刷新的页面控制器若共享单一 notice 槽位，需区分加载失败提示（noticeIsLoadError）与用户操作提示，刷新成功仅清除加载失败类提示。
+applies_when: 在 Android/移动端控制器中处理系统选择器、相机或外部 Activity 返回，或给页面控制器新增用户操作 notice 提示时。
+occurrences:
+  - origin: dsbot043-attachments
+    date: '2026-12-02'
+    evidence: android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt 与 RoomChatController.kt 引入 noticeIsLoadError 修复，模拟器复验超限提示持久可见。

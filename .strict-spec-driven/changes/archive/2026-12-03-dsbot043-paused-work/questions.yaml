@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-paused-work
+open: []
+resolved:
+  - id: requirement-problem
+    question: 当前痛点是什么？
+    context: dsbot043-paused-work 里程碑计划
+    answer: 0.4.3 中 Bot 交接返工/追问超限或群接力达上限后会暂停，目前手机端仅在收件箱只读展示，无法直接继续或取消。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 为什么现在做？
+    context: dsbot-043-chat 里程碑依赖顺序
+    answer: 前置依赖 dsbot043-inbox 已归档，roadmap-recommend 推荐按序推进第 6/8 项。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成标准是什么？
+    context: dsbot-043-chat 验收标准
+    answer: 私聊与群聊顶部显示暂停条与群接力暂停条，支持继续、带可选原因二次确认取消、在途禁用不重试、bot/stale 提示并刷新，收件箱 fix 组可直达同一操作；真实 0.4.3 未知 id 拒绝形态已实测入夹具，mock 与模拟器验收及全仓库回归通过。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何解读范围与门控？
+    context: dsbot043-paused-work 计划细节
+    answer: 按 state.work.paused 与 room.idlePaused 字段存在门控；三个端点均属 TEAM 端点直接经 /api/bot 调用。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 明确不做什么？
+    context: 范围约束
+    answer: 不改动既有 0.3.10 聊天条、不涉及其他平台客户端、不把暂停目标/追问/取消原因写入日志或诊断。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

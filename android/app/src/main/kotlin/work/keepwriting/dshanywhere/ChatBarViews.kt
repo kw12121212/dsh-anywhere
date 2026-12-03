@@ -65,9 +65,19 @@ private fun BarSurface(content: @Composable () -> Unit) {
     }
 }
 
-/** 模型失败修复卡：原因、指引、重试与（DeepSeek 额度时）去充值。 */
+/** 模型失败修复卡：原因、指引、重试、（DeepSeek 额度时）去充值、（key 失败时）去服务商页与（上下文溢出时）开新段继续/换模型。 */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun RepairCard(repair: ChatBars.Repair, busy: Boolean, onRetry: () -> Unit, onTopUp: () -> Unit, onOpenProviders: (() -> Unit)? = null) {
+fun RepairCard(
+    repair: ChatBars.Repair,
+    busy: Boolean,
+    onRetry: () -> Unit,
+    onTopUp: () -> Unit,
+    onOpenProviders: (() -> Unit)? = null,
+    newPartBusy: Boolean = false,
+    onStartNewPart: (() -> Unit)? = null,
+    onSwitchModel: (() -> Unit)? = null,
+) {
     Surface(
         color = MaterialTheme.colorScheme.errorContainer,
         shape = MaterialTheme.shapes.medium,
@@ -84,11 +94,77 @@ fun RepairCard(repair: ChatBars.Repair, busy: Boolean, onRetry: () -> Unit, onTo
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (repair.canStartNewPart && onStartNewPart != null) {
+                    OutlinedButton(onClick = onStartNewPart, enabled = !newPartBusy) {
+                        Text(if (newPartBusy) tr("正在开新段…", "Starting a new part…") else tr("开新段继续", "Start a new part"))
+                    }
+                }
+                if (repair.canSwitchModel && onSwitchModel != null) {
+                    TextButton(onClick = onSwitchModel) { Text(tr("换模型", "Pick another model")) }
+                }
                 if (repair.topUp) TextButton(onClick = onTopUp) { Text(tr("去充值", "Top up")) }
                 // key 类失败直达「模型与服务商」页（dsbot-models-providers）
                 if (repair.fixInProviders && onOpenProviders != null) TextButton(onClick = onOpenProviders) { Text(tr("去模型与服务商", "Models & providers")) }
                 TextButton(onClick = onRetry, enabled = !busy) { Text(if (busy) tr("重试中…", "Retrying…") else tr("重试", "Retry")) }
+            }
+        }
+    }
+}
+
+/** 丢失会话 / 私聊打开失败恢复卡（dsbot043-chat-recovery）：提供「重试」与（可恢复时）「找回会话」（recover-session）。 */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun SessionRecoveryCard(
+    sessionMissing: Boolean,
+    loadErrorCode: String?,
+    canRecover: Boolean,
+    recovering: Boolean,
+    onRetry: () -> Unit,
+    onRecover: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.errorContainer,
+        shape = MaterialTheme.shapes.medium,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+            val title = when {
+                sessionMissing -> tr("原对话会话已丢失", "This session is no longer available")
+                loadErrorCode == "network" -> tr("暂时无法打开对话（网络异常）", "Could not open chat (network)")
+                else -> tr("无法打开此会话", "Could not open this session")
+            }
+            val guidance = when {
+                canRecover -> tr(
+                    "可点「找回会话」重新建立对话并保留后续日程与笔记，或点「重试」再次加载。",
+                    "Tap Recover session to restore this conversation, or Try again to reload.",
+                )
+                else -> tr("请检查网络连接后点「重试」。", "Check your connection and tap Try again.")
+            }
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+            )
+            Text(
+                guidance,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onErrorContainer,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+            androidx.compose.foundation.layout.FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                if (canRecover) {
+                    OutlinedButton(onClick = onRecover, enabled = !recovering) {
+                        Text(if (recovering) tr("找回中…", "Recovering…") else tr("找回会话", "Recover session"))
+                    }
+                }
+                TextButton(onClick = onRetry, enabled = !recovering) {
+                    Text(tr("重试", "Try again"))
+                }
             }
         }
     }
@@ -245,3 +321,341 @@ fun WorkPhraseLine(phrase: String?, modifier: Modifier = Modifier) {
         }
     }
 }
+
+/**
+ * 0.4.3 暂停工作条（dsbot043-paused-work）：展示 live.work.paused[] 中归属当前私聊/群聊的暂停项
+ * （#ref、发起与接手成员标题、暂停原因、目标或追问详情），提供「继续」（resume-work）与带二次确认和
+ * 可选原因输入的「取消」（cancel-work）；写操作经 barInFlight 在途禁用且不自动重试。
+ */
+@Composable
+fun PausedWorkBar(
+    items: List<work.keepwriting.core.PausedWork.Item>,
+    state: work.keepwriting.core.Json.Value.Object?,
+    inFlight: List<String>,
+    onResume: (work.keepwriting.core.PausedWork.Item) -> Unit,
+    onCancel: (work.keepwriting.core.PausedWork.Item, reason: String?) -> Unit,
+) {
+    if (items.isEmpty()) return
+    var confirmCancel by remember { mutableStateOf<work.keepwriting.core.PausedWork.Item?>(null) }
+    var cancelReason by remember { mutableStateOf("") }
+    // 目标暂停项若在弹窗打开期间已由别处关闭并从列表消失，立即关闭弹窗并清空输入
+    androidx.compose.runtime.LaunchedEffect(items) {
+        val current = confirmCancel
+        if (current != null && items.none { it.id == current.id }) {
+            confirmCancel = null
+            cancelReason = ""
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 220.dp)
+            .verticalScroll(rememberScrollState()),
+    ) {
+        for (item in items) {
+            val busy = "paused:${item.id}" in inFlight
+            val detail = work.keepwriting.core.PausedWork.detailText(item)
+            BarSurface {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (item.ref != null) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            shape = MaterialTheme.shapes.small,
+                        ) {
+                            Text(
+                                "#${item.ref}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        work.keepwriting.core.PausedWork.title(item, state),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Text(
+                    work.keepwriting.core.PausedWork.reasonText(item),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                if (!detail.isNullOrBlank()) {
+                    Text(
+                        detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 4.dp),
+                    )
+                }
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            cancelReason = ""
+                            confirmCancel = item
+                        },
+                        enabled = !busy,
+                    ) { Text(tr("取消", "Cancel")) }
+                    androidx.compose.material3.Button(
+                        onClick = { onResume(item) },
+                        enabled = !busy,
+                    ) { Text(tr("继续", "Continue")) }
+                }
+            }
+        }
+    }
+
+    confirmCancel?.let { target ->
+        val dialogBusy = "paused:${target.id}" in inFlight
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                confirmCancel = null
+                cancelReason = ""
+            },
+            title = { Text(tr("取消暂停中的工作", "Cancel paused work")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        work.keepwriting.core.PausedWork.title(target, state),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    androidx.compose.material3.OutlinedTextField(
+                        value = cancelReason,
+                        onValueChange = { cancelReason = it.take(300) },
+                        label = { Text(tr("取消原因（可选）", "Reason (optional)")) },
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    enabled = !dialogBusy,
+                    onClick = {
+                        val reason = cancelReason.trim().takeIf { it.isNotEmpty() }
+                        confirmCancel = null
+                        cancelReason = ""
+                        onCancel(target, reason)
+                    },
+                ) { Text(tr("确认取消", "Confirm cancel")) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        confirmCancel = null
+                        cancelReason = ""
+                    },
+                ) { Text(tr("返回", "Back")) }
+            },
+        )
+    }
+}
+
+/** 0.4.3 群接力上限暂停条（dsbot043-paused-work）：展示 rooms[].idlePaused 提示与「继续」（resume-room-pause）。 */
+@Composable
+fun RoomIdlePauseBar(
+    pause: work.keepwriting.core.PausedWork.RoomIdlePause,
+    busy: Boolean,
+    onContinue: () -> Unit,
+) {
+    BarSurface {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                work.keepwriting.core.PausedWork.roomPauseText(pause),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.weight(1f),
+            )
+            androidx.compose.material3.Button(
+                onClick = onContinue,
+                enabled = !busy,
+            ) { Text(tr("继续", "Continue")) }
+        }
+    }
+}
+
+/**
+ * 0.4.3 顶部「转到后台」操作条（dsbot043-queue-steer）：当 live.work.canBackground[sessionId]
+ * 存在时展示，点按触发 bot-move-to-background（单飞 UUID operationId，在途禁用防重）。
+ */
+@Composable
+fun MoveToBackgroundBar(
+    busy: Boolean,
+    onMoveToBackground: () -> Unit,
+) {
+    BarSurface {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                tr("当前回复可转入后台继续运行", "This turn can continue in the background"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = onMoveToBackground,
+                enabled = !busy,
+            ) {
+                Text(if (busy) tr("转后台中…", "Moving…") else tr("转到后台", "Background"))
+            }
+        }
+    }
+}
+
+/**
+ * 0.4.3 输入框上方排队消息条（dsbot043-queue-steer）：展示 live.sessionQueues[sessionId] 中
+ * 全部排队项，支持逐条「插话」「编辑」（纯文本项可用，含图片/文件项禁用）、「删除」及顶部「全部插话」；
+ * 当远端不支持 session-queue-update（[queueUpdateSupported] == false）时自动隐藏编辑与删除，
+ * 仅保留逐条插话与全部插话经 bot-steer-queue 执行。
+ */
+@Composable
+fun QueueBar(
+    sessionId: String,
+    items: List<work.keepwriting.core.QueueSteer.QueueItem>,
+    inFlight: List<String>,
+    queueUpdateSupported: Boolean,
+    onSteerOne: (work.keepwriting.core.QueueSteer.QueueItem) -> Unit,
+    onEditOne: (work.keepwriting.core.QueueSteer.QueueItem, String) -> Unit,
+    onRemoveOne: (work.keepwriting.core.QueueSteer.QueueItem) -> Unit,
+    onSteerAll: () -> Unit,
+) {
+    if (items.isEmpty()) return
+    var editingItem by remember { mutableStateOf<work.keepwriting.core.QueueSteer.QueueItem?>(null) }
+    var editingText by remember { mutableStateOf("") }
+    // 目标排队项消失或远端降级不支持 session-queue-update 时，立即关闭编辑弹窗并清空草稿
+    androidx.compose.runtime.LaunchedEffect(items, queueUpdateSupported) {
+        val current = editingItem
+        if (current != null && (!queueUpdateSupported || items.none { it.id == current.id })) {
+            editingItem = null
+            editingText = ""
+        }
+    }
+    val prefix = "queue:$sessionId:"
+    val steerAllBusy = "${prefix}steer-all" in inFlight
+    val anyQueueBusy = inFlight.any { it.startsWith(prefix) }
+    BarSurface {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(
+                tr("排队中（${items.size}）", "Queued (${items.size})"),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onSteerAll,
+                enabled = !anyQueueBusy,
+            ) {
+                Text(if (steerAllBusy) tr("插话中…", "Steering…") else tr("全部插话", "Steer all"))
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 188.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            for (item in items) {
+                val busy = steerAllBusy || "$prefix${item.id}" in inFlight
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        work.keepwriting.core.QueueSteer.summaryText(item),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.End),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        TextButton(
+                            onClick = { onSteerOne(item) },
+                            enabled = !busy,
+                        ) { Text(tr("插话", "Steer")) }
+                        if (queueUpdateSupported) {
+                            TextButton(
+                                onClick = {
+                                    editingText = item.text
+                                    editingItem = item
+                                },
+                                enabled = !busy && item.canEdit,
+                            ) { Text(tr("编辑", "Edit")) }
+                            TextButton(
+                                onClick = { onRemoveOne(item) },
+                                enabled = !busy,
+                            ) { Text(tr("删除", "Remove")) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingItem?.let { target ->
+        val dialogBusy = steerAllBusy || "$prefix${target.id}" in inFlight
+        val trimmed = editingText.trim()
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = {
+                editingItem = null
+                editingText = ""
+            },
+            title = { Text(tr("编辑排队消息", "Edit queued message")) },
+            text = {
+                androidx.compose.material3.OutlinedTextField(
+                    value = editingText,
+                    onValueChange = { editingText = it },
+                    label = { Text(tr("消息内容", "Message")) },
+                    singleLine = false,
+                    maxLines = 5,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                androidx.compose.material3.Button(
+                    enabled = !dialogBusy && trimmed.isNotEmpty(),
+                    onClick = {
+                        editingItem = null
+                        editingText = ""
+                        onEditOne(target, trimmed)
+                    },
+                ) { Text(tr("保存", "Save")) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        editingItem = null
+                        editingText = ""
+                    },
+                ) { Text(tr("取消", "Cancel")) }
+            },
+        )
+    }
+}
+

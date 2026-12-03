@@ -1,0 +1,35 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-paused-work
+sections:
+  Implementation:
+    spike-probe-paused-work-043:
+      text: 新增 android/core/src/spike ProbesPausedWork043 并接入 SpikeMain，对本机真实 0.4.3 只读扫描 state.work.paused 与 rooms[].idlePaused，并以不存在 id 验证 resume-work/cancel-work/resume-room-pause 返回 bot/stale，落盘脱敏夹具到 testdata/dsbot/ 并登记 FINDINGS.md 第 52 节
+      status: complete
+    core-paused-work:
+      text: 在 android/core 新增 PausedWork.kt：实现 live.work.paused[] 与 rooms[].idlePaused 解码、按 botId/roomId 过滤、中英双语标题/原因/详情文案、三端点请求体构造与 stale/read-only/internal 错误文案
+      status: complete
+    app-paused-work-bars:
+      text: 更新 android/app ChatBarViews.kt、BotChatPage.kt、RoomChatPage.kt、InboxPage.kt 与 NativeShell.kt：渲染私聊/群聊顶部暂停条与群接力暂停条（继续按钮 + 取消可选原因二次确认弹窗）、在途禁用不重试、bot/stale 提示并静默刷新 state、更新收件箱 paused/room-paused 引导文案
+      status: complete
+    mock-v043-paused-work:
+      text: 扩展 scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs：在 --manage --v043 支持 live.work.paused[]、rooms[].idlePaused、resume-work/cancel-work/resume-room-pause 及 /mock/paused 控制开关（含 stale 模拟）
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 新增 PausedWorkTest.kt 并扩展 DsbotFixturesTest.kt，覆盖暂停工作与群暂停解码、过滤、双语文案、请求体、错误文案（含 bot/stale 与不泄露 bot/internal）及真实 0.4.3 脱敏夹具
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行 strict-spec-cli verify dsbot043-paused-work、android assembleDebug 与仓库完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 在模拟器用 mock --manage --v043 验收：从收件箱或私聊打开含暂停项的 Bot 看到暂停条并测试继续/带原因取消二次确认，打开含 idlePaused 的群聊测试继续续跑，以及 stale 提示并自动刷新
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-unit-tests

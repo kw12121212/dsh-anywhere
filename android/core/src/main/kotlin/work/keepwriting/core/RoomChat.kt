@@ -9,13 +9,15 @@ package work.keepwriting.core
  */
 object RoomChat {
 
-    /** room-chat 应答：群历史一页。 */
+    /** room-chat 应答：群历史一页（0.4.3 起首页含 tip，带 after 请求命中时 incremental=true）。 */
     data class RoomPage(
         val roomId: String?,
         val items: List<DsbotModels.ChatItem>,
         val running: List<String>,
         val speaking: List<String>,
         val cursor: Json.Value?,
+        val incremental: Boolean = false,
+        val tip: LiveSync.RoomTip? = null,
     )
 
     fun decodeRoomPage(value: Json.Value): RoomPage {
@@ -38,6 +40,8 @@ object RoomChat {
             speaking = idsOf(obj?.members?.get("speaking")),
             // 上游到最早时回 cursor:null：与缺键同样视为到最早，否则「更早消息」会重取最新一页并前插造成重复
             cursor = obj?.members?.get("cursor")?.takeUnless { it is Json.Value.NullValue },
+            incremental = (obj?.members?.get("incremental") as? Json.Value.BoolValue)?.value == true,
+            tip = LiveSync.decodeTip(obj?.members?.get("tip")),
         )
     }
 
@@ -98,10 +102,12 @@ object RoomChat {
         }.toMap()
     }
 
-    /** room-chat 请求。 */
-    fun roomChatRequest(roomId: String, cursorJson: String? = null): String =
-        if (cursorJson == null) "{\"roomId\":${JsonString.of(roomId)}}"
-        else "{\"roomId\":${JsonString.of(roomId)},\"cursor\":$cursorJson}"
+    /** room-chat 请求：翻更早历史传 cursor；0.4.3 增量同步传 after（二者互斥）。 */
+    fun roomChatRequest(roomId: String, cursorJson: String? = null, afterTipJson: String? = null): String = when {
+        cursorJson != null -> "{\"roomId\":${JsonString.of(roomId)},\"cursor\":$cursorJson}"
+        afterTipJson != null -> "{\"roomId\":${JsonString.of(roomId)},\"after\":$afterTipJson}"
+        else -> "{\"roomId\":${JsonString.of(roomId)}}"
+    }
 
     /** stop-room-work / room-progress / goal-draft / goal-control 的 payload。 */
     fun stopRoomWork(roomId: String): String = "{\"roomId\":${JsonString.of(roomId)}}"

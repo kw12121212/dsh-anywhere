@@ -754,3 +754,122 @@ defaultBotModel 经 resolveModel 解析、本地 Agent 拒绝「A local agent ca
 - **`set-prefs {approvalModel}`**（`src/host/channel.js:496-502,641-645`、`client.js` 72121–72139 行）：传模型 API ref 写入 `state.prefs.approvalModel`，传 `null`/空串清除；本地 Agent 路由（含 `local-<cli>@<profileId>`）在写入前被拒；`client.js` 下拉框以 `!isLocalRoute` 过滤掉本地路由。
 - **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下提供 `review` 权限、`ap-reviewing`/`ap-manual`/`ap-plain` 三种审批、`approvalReviews` 5 种结果样本、`set-prefs {approvalModel}` 与 `/mock/approvals?promote=ap-reviewing|mode=clear|reset` 实时状态切换；非 `--v043` 模式不输出 `approvalReviews` 与 `review` 选项以验证 0.3.10 降级。
 
+## 48. 0.4.3 暂存图片与文件发送（2026-12-02，dsbot043-attachments）
+
+**实测（只读及写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesAttachments043` 探针组，`FAIL=0`，遵守 `spike-write-probes-non-mutating` 与 `spike-probe-precondition`，未暂存有效附件、未发出真实消息）：**
+
+- **`state.imageLimits`**：0.4.3 顶层始终下发 `imageLimits` 对象（0.3.10 `state-full.json` 无此键），本机实测键集 `[maxBatchBytes, maxFileBytes, maxImageBytes, mediaTypes]`，`maxImageBytes=16777216`（16 MiB）、`maxFileBytes=16777216`（16 MiB）、`maxBatchBytes=67108864`（64 MiB）、`mediaTypes=[image/gif, image/jpeg, image/png, image/webp]`。
+- **`hello.capabilities`**：实测含 `send-images`、`images`、`image-preview`、`file-download`、`file-download-chunks`，不含 `stage-file`/`imageLimits` 单独能力名。
+- **`stage-image` 写入前被拒**：非法 `mediaType`（`text/plain`）与非法 base64（`not-valid!!!`）均返回 HTTP 200、`ok:false`、`error.code="bot/invalid"`、`message="This is not a photo DS Bot can send"`（夹具 `testdata/dsbot/stage-image-invalid-043.json`）。
+- **`stage-file` 写入前被拒**（仅在 `state.imageLimits` 存在时发出）：空文件名（`{"name":"","data":""}`）与非法 base64（`{"name":"a.txt","data":"not-valid!!!"}`）均返回 HTTP 200、`ok:false`、`error.code="bot/invalid"`、`message="This is not a file DS Bot can send"`（证实本机 0.4.3 宿主已挂载 `fileUploads.uploadStream`；夹具 `testdata/dsbot/stage-file-invalid-043.json`）。
+- **`send` 写入前被拒**：重复引用（`images:["a","a"]`）→ `bot/invalid`、`Duplicate attachment reference`（夹具 `testdata/dsbot/send-dup-attachment-043.json`）；未知暂存图片 id（`images:["spike-none"]`）→ `bot/stale`、`A photo did not arrive. Send it again.`；未知暂存文件 id（`files:["spike-none"]`）→ `bot/stale`、`A file did not arrive. Send it again.`（夹具 `testdata/dsbot/send-stale-file-043.json`）。
+
+**源码核对（未在本机真实团队触发真实上传/发送，按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **`stage-image` / `stage-file` 与限制**（`src/host/channel.js:15-39,102-134,372-387,1210-1253`）：`STAGED_TYPES` 仅允许 `image/jpeg|png|webp|gif`；`STAGED_FILE_MAX=16 MiB`、`STAGED_TOTAL_MAX=64 MiB`、`STAGED_MAX_ENTRIES=20`、`STAGED_MS=30 min`；`decodeCanonicalBase64` 要求标准无换行带填充 base64；`stage-image` 不允许空串并按 base64 字符数计入批量预算，`stage-file` 允许空文件并按字节数计入批量预算，无 `fileUploads.uploadStream` 时回 `bot/refused` `"File uploads are not available on this host"`。
+- **`send {sessionId, text, images[], files[], requestId?, mode?}`**（`channel.js:1254-1295,1720-1805`）：私聊 `sessionId` 与群聊 `roomId` 均经 `sendUser` 路由；`requestId` 经 `findAdmittedForSend` 去重；发送失败时未过期的暂存项由服务端归还暂存池以支持手动重试复用同一 id 与 `requestId`。
+- **显示与分块下载**（`parts.js:4462-4470,4581`、`mobile.js:169-199,781-913`、`shared/im-platforms.js:90-100`、`client.js:50977-51000,51087-51093,52031-52054`）：私聊与群聊用户条目带 `fileRefs[{attachmentId, name, bytes}]` 与 `imageRefs[{attachmentId, mime, name}]`，私聊用户条目可带 `via`（IM 平台 id 或 `api`）；`file-download {sessionId, attachmentId, offset}` 返回与交付文件同构的 512 KiB 分块（`version=attachmentId`）。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下提供 `state.imageLimits`、`stage-image`/`stage-file`/`send`（含 `requestId` 去重与私聊/群聊消息落定）、`file-download`（`attachmentId` 与 `seq/index`）、`image`、预置 `fileRefs`/`imageRefs`/`via`/`files` 样本与 `/mock/attachments` 控制开关；非 `--v043` 模式不下发 `imageLimits` 验证旧版降级。
+
+## 49. 0.4.3 聊天恢复：`new-part` 与 `recover-session`（2026-12-02，dsbot043-chat-recovery）
+
+**实测（只读及写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesRecovery043` 探针组，`FAIL=0`，遵守 `spike-write-probes-non-mutating` 与 `spike-probe-precondition`，未触发真实分段切换、未对真实 Bot 调用 `recover-session`）：**
+
+- **只读扫描 `state.bots[]`**：本机 0.4.3 团队 12 个 Bot 正常空闲时均无 `failures` 与 `sessionMissing` 键（`withFailures=0, withSessionMissing=0`）。
+- **`new-part` 非溢出空闲 Bot**：`POST /api/bot new-part {botId}` → HTTP 200、`ok:false`、`error.code="bot/refused"`、`message="This conversation does not need an overflow recovery switch"`（`details:{}`；夹具 `testdata/dsbot/new-part-not-overflow-043.json`），证实非溢出时在 `startSwitch` 前被拒绝。
+- **`new-part` 未知 Bot**：`POST /api/bot new-part {botId:"spike-nonexistent-bot-043"}` → HTTP 200、`ok:false`、`error.code="bot/refused"`、`message="Unknown Bot"`（夹具 `testdata/dsbot/new-part-unknown-bot-043.json`）。
+- **`recover-session` 未知 Bot**：`POST /api/bot recover-session {botId:"spike-nonexistent-bot-043"}` → HTTP 200、`ok:false`、`error.code="bot/not-found"`、`message="Unknown Bot"`（夹具 `testdata/dsbot/recover-session-unknown-bot-043.json`）。
+
+**源码核对（未在本机真实团队制造上下文溢出或删除会话，按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **上下文溢出状态**（`src/host/turns.js:20,849-861,1604`、`channel.js:320`、`client.js:1860-1862,77100-77315`）：`CONTEXT_WINDOW_EXCEEDED` 不在 `BLOCKING_CODES` 中，不写 `bot.blocked`，而是记录在 `state.bots[].failures[sessionId] = {turn, code, message?, status?, requestId?, provider?, at}` 并随 `view()` 下发；若 `bot.latestTurn > failure.turn` 视为已结算。网页端修复卡为 `CONTEXT_WINDOW_EXCEEDED` 给出 `["new-part", "model"]` 两项操作与重试。
+- **`new-part {botId, sessionId?}`**（`src/host/channel.js:870-875`、`parts.js:5155-5184`、`client.js:31881`）：成功返回 `{sessionId}`，开启干净新段并清除 `bot.failures[targetId]`；运行中回 `bot/refused` `"Wait for the current turn to finish before starting a new part"`，切换中回 `bot/refused` `"This conversation is already moving to a new part"`，只读回 `bot/refused` `"DS Bot is read-only in this window"`。0.4.3 已无旧版 `bot-new-part` 端点。
+- **`recover-session {botId}` 与 `state.bots[].sessionMissing`**（`src/host/channel.js:877-881`、`parts.js:5191-5295`、`roster.js:551-575`、`client.js:32188-32206,81401-81440`）：`bot.sessionMissing` 等于丢失的 `sessionId`；成功返回 `{sessionId, recovered: boolean}`（会话重新可读时 `recovered=false` 且清陈旧标记；确认丢失时新建前台会话并迁移静默笔记与日程，返回 `recovered=true`）；只读回 `bot/read-only`，切换中回 `bot/busy`，未知 Bot 回 `bot/not-found`。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下提供 `new-part`、`bot-new-part`、`recover-session`、`bots[].failures`/`sessionMissing` 及 `/mock/recovery` 控制开关（溢出、丢失会话、旧远端无端点降级）。
+
+## 50. 0.4.3 统一收件箱 `live.inbox` 与 16 种提醒（2026-12-03，dsbot043-inbox）
+
+**实测（只读，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesInbox043` 探针组，`FAIL=0`，未改动真实团队）：**
+
+- **`state.inbox`（全量与增量）**：0.4.3 全量 `state` 与 `state {since}` 增量均在顶层下发 `inbox` 对象（0.3.10 `state-full.json` 无此键），键集 `[count, counts, items]`，`counts` 键集 `[decide, fix, suggest]`。本机实测命中一条真实的 `question` 条目（`count=1`、`counts={decide:1,fix:0,suggest:0}`，`items[0]` 键集 `[id, kind, group, ref, at, botId, sessionId, text]`，`id="question:<ref>"`，脱敏夹具 `testdata/dsbot/live-inbox-043.json`）。
+- **`hello.capabilities`**：实测含 `notices`、`questions`、`views`、`approvals`，不含 `inbox` 能力名；客户端据此以 `state.inbox` 对象存在门控统一收件箱入口与 16 种提醒白名单。
+
+**源码核对（14 种内置 kind、自定义 `alert` 与无 `botId` 群级提醒按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **`live.inbox` 组装与排序**（`src/host/inbox.js:1-210`、`channel.js:436`、`client.js:2800-2830,55338-55510`）：分组顺序 `decide`（等你决定）→ `fix`（需要修复）→ `suggest`（Bot 的建议）；`GROUP_OF` 归属：`decide` 含 `approval`（排除 `answerable===false || review?.status==='reviewing'`）、`question`、`view`、`secret`、`connector`、`mail`、`computer`、`handoff`、`goal`，`fix` 含 `blocked`、`model`、`paused`、`room-paused` 及外部 source 缺省，`suggest` 含 `learning`；同组按 `at` 升序（等最久在前）、`id` 字典序并按 `id` 去重。空态文案为「没有等你处理的事」/「Nothing waits for you」。
+- **`NOTICE_KINDS` 与群级提醒**（`src/host/mobile.js:62-68,238-295`）：共 16 种（`message`、`group`、`done`、`question`、`view`、`approval`、`secret`、`connector`、`handoff`、`learning`、`mail`、`computer`、`goal`、`blocked`、`paused`、`alert`）；`INBOX_NOTICE_KIND` 将 `model→blocked`、`room-paused→paused`、未知外部项→`alert`；`onInboxAdded` 对无 `botId` 的群级条目（如 `room-paused`、无管理员 `goal`）发出 `{name: room.name, kind, roomId: room.id, title: room.name, text}`（不含 `botId`）。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下实时组装 `live.inbox` 并提供 `/mock/inbox` 控制开关（三分组全类型样本、清空空态及 16 种/无 `botId` 群级提醒推送）；非 `--v043` 模式不下发 `inbox` 验证 0.3.10 降级。
+
+## 51. 0.4.3 增量同步：`botTails`、`activeRooms` 与 `room-chat {after: tip}`（2026-12-03，dsbot043-live-sync）
+
+**实测（只读，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesLiveSync043` 探针组，`FAIL=0`，未改动真实团队）：**
+
+- **`state.botTails`（全量与增量）**：0.4.3 全量 `state` 与 `state {since}` 增量均在顶层下发 `botTails` 对象（0.3.10 `state-full.json` 无此键），本机 12 个 Bot 键集为 `[lastAt, preview, lastBotAt, latestTurn]`；实测发现仅带 `latestTurn` 的冷会话条目会出现 `{"lastAt":0,"preview":"","latestTurn":11}`，客户端叠加时须仅以正值 `lastAt` 与非空（或更新时间戳）`preview` 覆盖 `bots[]` 原字段（脱敏夹具 `testdata/dsbot/live-sync-bottails-043.json`）。
+- **`state.work.activeRooms`（全量与增量）**：0.4.3 全量与增量 `state.work` 均携带 `activeRooms` 字符串数组（本机实测空闲时为 `[]`）。
+- **`room-chat` 首页 `tip` 与条目元数据**：实测返回 125 条群条目，顶层携带 `tip`（键集 `[boot, sessionId, part, seq, roomSeq, openCounts]`），条目中 `messageId=93`、`turn=125`、`changes=3`、`claims=0`。
+- **`room-chat {roomId, after: tip}` 增量命中与 fail-closed 退回**：
+  - 紧接首页以合法 `tip` 调用 `room-chat {roomId, after: tip}` → HTTP 200、`ok:true`、`value` 键集 `[roomId, items, incremental, tip, running, speaking]`、`incremental:true`、`items:[]`、不含 `cursor` 与 `announcement`（脱敏夹具 `testdata/dsbot/live-sync-room-inc-043.json`）。
+  - 传入篡改的 `boot="spike-wrong-boot-043"` → 服务端按 `mobile.js` fail-closed 退回完整 125 条整页（无 `incremental` 键，带新 `tip`）。
+- **`feed` 事件**：6 秒订阅窗口内同时观察到 `event: room` 推送。
+
+**源码核对（非空增量追加、活动群 `activeRooms` 切换与 `claims`/`changes` 形态按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **`live.botTails` 与 `live.work.activeRooms`**（`src/host/channel.js:299-310,411,446-456`、`client.js:30030-30034`）：普通回合不升 `revision` 而更新 `liveKey` 与 `botTails`；`client.js` 以 `activeRooms.has(room.id) || (work.rooms[room.id]?.length ?? 0) > 0` 判定群聊运行态。
+- **`room-chat {after: tip}` 与 `feed room`**（`src/host/mobile.js:129-215,256-260,395-560`）：`roomChanged(roomId)` 经 150ms 防抖推送 `event: room {roomId}`；服务端仅在无 `cursor`、非 `steps`、末分段、`boot/sessionId/part` 一致、无历史 open 轮次且 `seqGap <= 60` 时返回 `incremental:true` 增量条目，其余情况一律退回完整整页；群消息 `messageId` 为 `line:<roomSeq>` 或 `post:<exchangeId>`。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下输出 `botTails`、`work.activeRooms`、`room-chat` `tip` 与 `after` 增量应答，并提供 `/mock/live-sync` 控制开关（不升 `revision` 推 `botTails` + `live`、切 `activeRooms`、追加群消息推 `event: room`、强制退回整页与请求计数统计）。
+
+## 52. 0.4.3 暂停工作与群接力暂停（2026-12-03，dsbot043-paused-work）
+
+**实测（只读及不存在 ID 写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesPausedWork043` 探针组，`FAIL=0`，遵守 `spike-write-probes-non-mutating`，未改动真实团队）：**
+
+- **只读扫描 `state.work.paused` 与 `state.rooms[].idlePaused`**：0.4.3 顶层 `work` 始终下发 `paused` 数组（空闲团队实测 `work.paused.size=0, idlePausedRooms=0`；0.3.10 无此字段）。
+- **三个写端点不存在 ID 返回 `bot/stale`**：
+  - `POST /api/bot resume-work {"id":"spike-nonexistent-work-043"}` → HTTP 200、`ok:false`、`error.code="bot/stale"`、`message="That paused work is no longer open"`（夹具 `testdata/dsbot/resume-work-stale-043.json`）。
+  - `POST /api/bot cancel-work {"id":"spike-nonexistent-work-043"}` → HTTP 200、`ok:false`、`error.code="bot/stale"`、`message="That work is no longer open"`（夹具 `testdata/dsbot/cancel-work-stale-043.json`）。
+  - `POST /api/bot resume-room-pause {"roomId":"spike-nonexistent-room-043"}` → HTTP 200、`ok:false`、`error.code="bot/stale"`、`message="That group is not paused"`（夹具 `testdata/dsbot/resume-room-pause-stale-043.json`）。
+
+**源码核对（未在真实团队制造暂停工作或群接力上限，按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **`live.work.paused[]` 与 `rooms[].idlePaused`**（`src/host/channel.js:411,849-858`、`src/host/handoffs.js:1124-1150`、`client.js:52817-52866,54820-54920`）：暂停项含 `{id, ref?, from?, fromName?, to?, toName?, reason, kind, goal?, question?, bounces?, rounds?, roomId?, at?}`；`reason` 含 `idle_loop`、`ask_back_limit`、`rework_limit`、`interrupted_tools`；`cancel-work` 接受可选 `reason` 字符串。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下支持 `work.paused`、`rooms[].idlePaused`、`resume-work`/`cancel-work`/`resume-room-pause` 及 `/mock/paused` 控制开关（构造暂停项、群接力上限、模拟 stale 与 reset）。
+
+## 53. 0.4.3 忙碌时排队与插话、转后台（2026-12-03，dsbot043-queue-steer）
+
+**实测（只读及不存在 ID 写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesQueueSteer043` 探针组，`FAIL=0`，遵守 `spike-write-probes-non-mutating`，未改动真实会话）：**
+
+- **只读扫描 `state.sessionQueues` 与 `state.work.canBackground`**：0.4.3 顶层下发 `sessionQueues` 对象、`work` 下发 `canBackground` 对象（本机空闲实测 `sessionQueues=0, canBackground=0`；0.3.10 无此二字段）。
+- **三端点经 `/api/bot` 可达性与不存在 ID 拒绝形态**：
+  - `POST /api/bot bot-steer-queue {"sessionId":"session-spike-nonexistent-043"}` → HTTP 200、`ok:false`、`error.code="bot/not-found"`、`message="Unknown Bot session"`（夹具 `testdata/dsbot/bot-steer-queue-unknown-043.json`）。
+  - `POST /api/bot bot-move-to-background {"botId":"spike-nonexistent-bot-043"}` → HTTP 200、`ok:false`、`error.code="bot/not-found"`、`message="Unknown Bot"`（夹具 `testdata/dsbot/bot-move-to-background-unknown-043.json`）。
+  - `POST /api/bot session-queue-update {"sessionId":"session-spike-nonexistent-043","itemId":"spike-none","action":{"kind":"remove"}}` → HTTP 200、`ok:false`、`error.code="bot/not-found"`、`message="Unknown session"`（证实直连 `/api/bot` 经 `channel.js:1649` 路由至 `sessionControlsEndpoint('queue-update')` 完全可达；夹具 `testdata/dsbot/session-queue-update-unknown-043.json`）。
+
+**源码核对（按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **`send {sessionId, text, images?, files?, requestId?, mode: 'steer'|'queue'}`**（`src/host/channel.js:1773-1795`）：`mode:'steer'` 优先插话，若宿主回 `session/steer-unavailable` 服务端自动降级为 `mode:'queue'` 排队。
+- **`live.sessionQueues[sessionId]`**（`src/host/session-controls.js:200-213,566`）：`[{id, content: [{type:'text',text}|{type:'image'|'file',attachment}], source: {kind,...}}]`；含非文本块的排队项 `edit` 会被服务端拒绝（客户端据此禁用编辑、仅允许插话或删除）。
+- **`session-queue-update` 与 `bot-steer-queue`**（`session-controls.js:968-1075`、`channel.js:1457`）：`session-queue-update` 支持 `{sessionId, itemId, action:{kind:'steer'|'remove'|'edit', text?}}` 与 `{sessionId, action:{kind:'steer-all'}, itemIds?}`；若经代理/旧宿主不可用（`Unknown endpoint` / `bot/forbidden`），客户端自动降级为仅经 `bot-steer-queue {sessionId, ids?}` 提供逐条插话与全部插话。
+- **`bot-move-to-background {botId, sessionId?, expectedTurn?, operationId}`**（`channel.js:1442`、`bot-tasks.js:1799`）：按 `live.work.canBackground[sessionId] = {botId, turn}` 门控展示。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下提供 `sessionQueues`、`work.canBackground`、`send(mode)`、`bot-steer-queue`、`session-queue-update`、`bot-move-to-background` 及 `/mock/queue` 控制开关。
+
+## 54. 0.4.3 DSH 提问与计划审阅（2026-12-03，dsbot043-user-questions）
+
+**实测（只读及不存在 ID 写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesUserQuestions043` 探针组，`FAIL=0`，遵守 `spike-write-probes-non-mutating`，未改动真实会话）：**
+
+- **只读扫描 `state.userQuestions`**：0.4.3 顶层下发 `userQuestions` 数组（本机空闲实测 `userQuestions=0`；0.3.10 无此键）。
+- **两端点经 `/api/bot` 可达性与不存在 ID 拒绝形态**：
+  - `POST /api/bot session-question-answer {"sessionId":"session-spike-nonexistent-043","requestId":"req-spike-none","answers":[]}` → HTTP 200、`ok:false`、`error.code="bot/not-found"`、`message="Unknown session"`（夹具 `testdata/dsbot/session-question-answer-unknown-043.json`）。
+  - `POST /api/bot session-question-dismiss {"sessionId":"session-spike-nonexistent-043","requestId":"req-spike-none"}` → HTTP 200、`ok:false`、`error.code="bot/not-found"`、`message="Unknown session"`（夹具 `testdata/dsbot/session-question-dismiss-unknown-043.json`）。
+  - 证实经 `/api/bot` 路由至 `sessionControlsEndpoint('question-answer'|'question-dismiss')` 完全可达（回 `"Unknown session"` 而非 `"Unknown endpoint"`）。
+
+**源码核对（按 DS-Bot 0.4.3 `src/host/session-controls.js` 核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **触发范围说明（里程碑 intake `user-questions-reach`）**：`session-controls.js:2-7,289-365` 中阻塞式 `user-questions/request` 挂钩仅在 DS Bot 自有桌面窗口模式（`ownWindowActive`）接管，而在任意 DSH 宿主上持久化的 `continued` 提问（`mode:"continued"`，`id:"continued:<callId>"`）均经 `live.userQuestions` 下发并可通过 `/api/bot session-question-answer` 作答；`session-question-dismiss` 仅对 `mode:"blocking"` 有效（对 `continued` 回 `bot/stale`，客户端据此仅对阻塞态显示关闭按钮）。
+- **`live.userQuestions[]` 字段形态**（`session-controls.js:215-242,508-565`）：`{id, sessionId, callId?, kind:"question"|"plan-review", mode:"blocking"|"continued", timed?, deadlineAt?, questions:[{id, question, header?, detail?, options?:[{label, description?}], multiSelect?, intent?}], at}`。
+- **`session-question-answer` 作答校验**（`session-controls.js:244-264,919-951`）：`{sessionId, requestId, answers:[{id, selected:string[], custom?}]}`，`normalizeAnswers` 要求 `answers` 与 `questions` 每个 `id` 精确一一匹配；`timed` 带 `deadlineAt` 的提问超时后客户端切为只读展示。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下提供 `live.userQuestions`、`session-question-answer`、`session-question-dismiss` 及 `/mock/user-questions` 控制开关（多题单/多选+自定义答案、计划审阅批准/修改意见、限时倒计时与超时只读、continued 态隐藏关闭按钮）。
+
+
+
+
+
+

@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    paused-work-043:
+      strength: MUST
+      statement: '连接 DS-Bot 0.4.3 且 state 含 live.work.paused[] 或 rooms[].idlePaused 时，Android 客户端提供暂停工作的继续与取消及群接力暂停续跑：(1) 私聊与群聊暂停条：私聊页过滤 from==botId || to==botId 的 paused 项、群聊页过滤 roomId==currentRoomId 的 paused 项，每条在顶部展示 #ref（若有）、发起与接手成员标题（区分 ask_back 追问与交接）、暂停原因（idle_loop/ask_back_limit/rework_limit/interrupted_tools 等双语文案）、目标或追问详情，并提供「继续」与「取消」按钮；(2) 群接力暂停条：群聊页在当前群 rooms[].idlePaused 存在时于顶部展示群接力上限暂停提示（含 count/limit）与「继续」按钮；(3) 写操作与二次确认：「继续」发送 resume-work {id} 或 resume-room-pause {roomId}；「取消」先弹出二次确认对话框（含可选原因输入框），确认后发送 cancel-work {id, reason?}；所有写操作在途禁用、不自动重试，返回 bot/stale 时提示「该暂停项已变化，正在刷新」并立即静默刷新 state，bot/internal 不泄露服务端异常细节；(4) 收件箱联动与 0.3.10 降级：收件箱 fix 组的 paused 与 room-paused 条目点按进入对应私聊或群聊即可操作上述暂停条；0.3.10 与 0.3.6 远端无对应字段时完全隐藏；暂停目标、追问与取消原因不写入日志与诊断上报，文案随 App 语言切换中英文。'
+      scenarios:
+        resume-and-cancel-paused-work:
+          - GIVEN: 0.4.3 远端 live.work.paused[] 包含某 Bot 的暂停交接项
+          - WHEN: 打开该 Bot 私聊（或从收件箱 fix 组跳入），查看暂停条并执行继续或经二次确认带原因取消
+          - THEN: 顶部显示发起/接手成员、原因与目标；点继续发 resume-work {id}，点取消经确认弹窗发 cancel-work {id, reason?}，在途禁用且成功后刷新移除暂停条
+        resume-room-idle-pause:
+          - GIVEN: 0.4.3 远端某群的 rooms[].idlePaused 存在（count/limit）
+          - WHEN: 打开该群聊（或从收件箱 room-paused 跳入）并点按「继续」
+          - THEN: 发送 resume-room-pause {roomId}，在途禁用且成功后刷新移除暂停条
+        stale-error-refreshes-state:
+          - GIVEN: 暂停项在点击前已由别处关闭
+          - WHEN: 点按继续或取消，远端返回 bot/stale
+          - THEN: 不自动重试，界面提示该暂停项已变化并立即静默刷新 state 清理过期条
+        legacy-0310-hidden:
+          - GIVEN: 连接不含 work.paused 与 room.idlePaused 的 0.3.10 远端
+          - WHEN: 打开私聊与群聊页
+          - THEN: 不显示任何暂停条，既有聊天条与行为不受影响
+  MODIFIED: {}
+  REMOVED: {}

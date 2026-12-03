@@ -1,0 +1,56 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-chat-recovery
+  title: Android 私聊上下文溢出开新段与丢失会话找回
+area: android
+status: draft
+actors:
+  - name: user
+    role: 使用 Android 原生客户端与远程 DS-Bot 0.4.3 私聊并在上下文溢出或会话丢失时自助恢复的用户
+  - name: dsbot-host
+    role: 远程 DS-Bot 0.4.3 宿主（提供 state.bots[].failures/sessionMissing、new-part 与 recover-session）或 0.3.10 旧远端
+preconditions:
+  - Android 客户端已接入远程 harness 并加载团队状态，进入指定非 Agent Bot 的私聊页
+main_flow:
+  overflow-card-visible:
+    action: Bot 当前会话触发 CONTEXT_WINDOW_EXCEEDED 后，私聊页展示上下文溢出修复卡，提供「开新段继续」与「换模型」按钮
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: chat-recovery-043
+  overflow-new-part:
+    action: 用户点按「开新段继续」发起 new-part {botId, sessionId?}，在途禁用防连点，成功后刷新状态并加载新分段且修复卡消失
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: chat-recovery-043
+  overflow-switch-model:
+    action: 用户点按修复卡上的「换模型」进入 Bot 详情页更换上下文更大的模型
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: chat-recovery-043
+  missing-session-surface:
+    action: 当 state.bots[].sessionMissing 命中当前会话或打开私聊返回服务端失败时，私聊页展示恢复界面与「重试」「找回会话」入口
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: chat-recovery-043
+  recover-session-action:
+    action: 用户点按「找回会话」发起 recover-session {botId}，在途禁用防连点，成功后刷新状态并重新打开私聊加载新会话
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: chat-recovery-043
+  non-overflow-and-legacy-degrade:
+    action: 0.4.3 非溢出调用 new-part 返回 bot/refused 时给出可读提示且不误降级；0.3.10 旧远端无 new-part 时自动回退 bot-new-part、无 recover-session 时提示远端不支持
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: chat-recovery-043
+exception_flows:
+  non-overflow-or-legacy:
+    trigger: 远端 0.4.3 未溢出拒绝 new-part、团队只读/忙碌，或远端为 0.3.10/0.3.6 缺失 new-part / recover-session 端点
+    steps:
+      degrade-or-notice:
+        action: 0.4.3 业务拒绝向用户展示可读提示且不自动重试；0.3.10 缺失 new-part 时自动回退 bot-new-part，缺失 recover-session 时提示远端版本不支持
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-recovery-043

@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-live-sync
+approach:
+  - '核心纯逻辑集中到 android/core/LiveSync.kt：解码 live.botTails、live.work.activeRooms、room-chat tip 游标、群消息扩展元数据（messageId/turn/claims/changes）及 feed room 事件，并提供与 ChatRefresh.merge 同源的 mergeRoomPage 合并器。TeamHome/TeamPreview/ChatRecovery 叠加 live.botTails 并在存在 work.activeRooms 时精确判定群聊忙碌状态。RoomChatController 按聊天键保存内存 tip，在已有行且非强制全量时发 room-chat {roomId, after: tip}，收到 incremental=true 时增量追加去重并保留原 cursor/announcement，非增量时无缝退回整页合并；NativeShell 将 SSE event: room 转发给 RoomChatController.onRoomEvent。'
+decisions:
+  live-bottails-overlay:
+    decision: 以 live.botTails 叠加全量 bots 字段而不改动 DsbotModels.Bot 主结构
+    rationale: DsbotModels.mergeDelta 已自动把增量 live 字段写入 state.raw；由 LiveSync 提供 effectiveLastAt/effectivePreview/effectiveLatestTurn 供 TeamHome、TeamPreview、ChatRecovery 消费，0.3.10 无 botTails 时零成本回落到 bot.raw 原值。
+  active-rooms-gating:
+    decision: state.work.activeRooms 存在时以 activeRooms 与 work.rooms 判定群忙碌，缺失时维持 0.3.10 成员聚合
+    rationale: 对齐 DS-Bot 0.4.3 client.js:30033（activeRooms.has(room.id) || work.rooms[room.id].length > 0），避免成员仅在私聊工作时误报群忙碌，同时保证 0.3.10 与既有 TeamHomeTest 零回归。
+  room-tip-fail-closed:
+    decision: 'room-chat {after: tip} 仅在已有行、无 cursor 且有缓存 tip 时发出，非 incremental 应答自动退回 ChatRefresh.merge 整页对账'
+    rationale: 服务端 mobile.js:395-535 采用 fail-closed 策略（boot/part/session 变化或活动轮次变化均退回整页），客户端同步保留 announcement 与 pageUserRows 可确保增量与整页结果严格等价且兼容旧版。
+alternatives:
+  - option: 在 DsbotModels.mergeDelta 里直接改写 bots[] 数组里的每个 Bot 对象
+    reason: 每次 live 事件都要深拷贝整个 bots 数组且易破坏既有夹具与不可变快照假设，由 LiveSync 读时叠加更简洁零侵入。
+risks:
+  - room-chat 增量应答不含 announcement 且 items 可能为空：若直接覆盖 announcement 或 pageUserRows 会清空群公告或打断发送箱对账；通过在增量分支保留 announcement 并增量累加 pageUserRows 消除。
+  - feed room 事件频繁触发导致并发 room-chat 请求：复用 RoomChatController 既有 ReadFlight 单飞机制（在途最多排队一次）避免堆积。

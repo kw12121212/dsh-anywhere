@@ -10,9 +10,10 @@ class Outbox {
     enum class State { SENDING, SENT, FAILED }
 
     /**
-     * 本地行：[text] 为实际提交的文本（对账用），[display] 为显示文本（含附件名），[receipts] 为附件
+     * 本地行：[text] 为实际提交的文本（对账用），[display] 为显示文本（含附件名），[receipts] 为旧版附件
      * 回执（重试时原样重发），[window] 为发送时该聊天已知的最大顺序值（私聊为 seq，群聊为服务端 time）——
-     * 只有顺序值更大的服务端行才能确认它。
+     * 只有顺序值更大的服务端行才能确认它。[stagedImages]/[stagedFiles] 为 0.4.3 暂存附件 id，
+     * [requestId] 为单条发送固定的去重 id（手动重试原样复用），[useBotSend] 标记经 POST /api/bot send 提交。
      */
     data class Entry(
         val id: Long,
@@ -22,6 +23,11 @@ class Outbox {
         val receipts: List<String>,
         val state: State,
         val window: Long,
+        val stagedImages: List<String> = emptyList(),
+        val stagedFiles: List<String> = emptyList(),
+        val requestId: String? = null,
+        val useBotSend: Boolean = false,
+        val mode: String? = null,
     )
 
     /** 服务端用户行：order 为顺序值（私聊 seq、群聊服务端 time），为空时无法判断先后，不参与对账。 */
@@ -30,8 +36,32 @@ class Outbox {
     private val byChat = LinkedHashMap<String, MutableList<Entry>>()
     private var nextId = 1L
 
-    fun add(chatKey: String, text: String, display: String, receipts: List<String>, window: Long): Entry {
-        val e = Entry(nextId++, chatKey, text, display, receipts, State.SENDING, window)
+    fun add(
+        chatKey: String,
+        text: String,
+        display: String,
+        receipts: List<String>,
+        window: Long,
+        stagedImages: List<String> = emptyList(),
+        stagedFiles: List<String> = emptyList(),
+        requestId: String? = null,
+        useBotSend: Boolean = false,
+        mode: String? = null,
+    ): Entry {
+        val e = Entry(
+            id = nextId++,
+            chatKey = chatKey,
+            text = text,
+            display = display,
+            receipts = receipts,
+            state = State.SENDING,
+            window = window,
+            stagedImages = stagedImages,
+            stagedFiles = stagedFiles,
+            requestId = requestId,
+            useBotSend = useBotSend,
+            mode = mode,
+        )
         byChat.getOrPut(chatKey) { mutableListOf() }.add(e)
         return e
     }

@@ -1,0 +1,41 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-live-sync
+  title: Android 0.4.3 增量同步（botTails、activeRooms 与群聊 after 增量）
+area: android
+status: draft
+actors:
+  - name: user
+    role: 使用 Android 客户端查看团队列表实时动态与群聊新发言的用户
+  - name: dsbot-host
+    role: '提供 live.botTails、live.work.activeRooms、feed room 与 room-chat {after: tip} 的 DS-Bot 0.4.3 宿主'
+preconditions:
+  - Android 客户端已连接远程 harness 且建立 feed 订阅
+main_flow:
+  live-bottails-refresh:
+    action: state.revision 不变时通过 live.botTails 更新团队列表 Bot 的预览、最近活动排序与未读红点
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: live-sync-043
+  active-rooms-status:
+    action: 按 live.work.activeRooms[] 与 work.rooms 准确标记群聊工作中状态与预览
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: live-sync-043
+  room-feed-incremental-sync:
+    action: '收到 feed room 事件或轮询时以 room-chat {after: tip} 增量拉取并合并新发言（保留历史、cursor 与公告）'
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: live-sync-043
+exception_flows:
+  tip-fallback-or-legacy:
+    trigger: 服务端因 boot/part/session 变化或活动轮次改写拒绝增量，或远端为 0.3.10 旧版
+    steps:
+      full-page-reconcile:
+        action: 服务端返回非增量整页（或不返回 tip），客户端无缝走 ChatRefresh 整页合并并刷新/清空 tip，不丢历史且不报错
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: live-sync-043

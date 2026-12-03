@@ -12,6 +12,7 @@ object PendingDock {
         LEARNING(0, "学习审批", "Learning"),
         APPROVAL(0, "审批", "Approval"),
         QUESTION(1, "提问", "Question"),
+        PLAN_REVIEW(1, "计划审阅", "Plan review"),
         SECRET(2, "密钥请求", "Key request"),
         CONNECTOR(2, "连接器请求", "Connector"),
         MAIL(2, "邮件发送", "Mail"),
@@ -73,6 +74,8 @@ object PendingDock {
         data class Connector(val request: ConnectorRequest) : Payload
         /** 邮件发送确认（state.mailRequests，dsbot-connectors-mail）。 */
         data class Mail(val request: MailSettings.SendRequest) : Payload
+        /** 0.4.3 DSH 结构化提问与计划审阅（live.userQuestions[]，dsbot043-user-questions）。 */
+        data class UserQuestion(val request: UserQuestions.Request) : Payload
     }
 
     data class Item(val id: String, val kind: Kind, val title: String, val payload: Payload) {
@@ -99,6 +102,10 @@ object PendingDock {
         }
         for (a in approvalsOf(state, botId, roomId)) out.add(Item(a.id, Kind.APPROVAL, a.taskTitle?.let { "$it · ${a.tool}" } ?: a.tool.ifEmpty { I18n.tr("工具审批", "Tool approval") }, a))
         for (q in questionsOf(state, sessionIds)) out.add(Item(q.id, Kind.QUESTION, q.question.ifEmpty { I18n.tr("提问", "Question") }, q))
+        for (uq in UserQuestions.forSessions(state, sessionIds)) {
+            val dockKind = if (uq.isPlanReview) Kind.PLAN_REVIEW else Kind.QUESTION
+            out.add(Item("uq:${uq.id}", dockKind, uq.title(), Payload.UserQuestion(uq)))
+        }
         if (botId != null) {
             for (r in secretsOf(state, botId, sessionIds)) out.add(Item(r.id, Kind.SECRET, r.name, r))
             for (c in connectorsOf(state, botId, sessionIds)) out.add(Item(c.id, Kind.CONNECTOR, c.name ?: c.connectorId ?: I18n.tr("连接器", "Connector"), Payload.Connector(c)))

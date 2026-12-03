@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: dsbot043-live-sync
   milestone: dsbot-043-chat
-status: planned
+status: complete
 summary: 增量同步：列表预览随 botTails 实时更新，群聊按 tip 增量拉取，减少整页刷新与流量
 details: '数据：live.botTails {botId:{lastAt, lastBotAt?, latestTurn?, preview}}，revision 不变也能更新预览（channel.js:446-456）；live.work.activeRooms[]（:404）；room-chat {after: tip} → {incremental:true, items, tip}，tip = {boot, sessionId, part, seq, roomSeq, openCounts}，有疑点退回整页（mobile.js:397-529）；群消息新带 messageId（line:/post:）、turn、claims、changes。core：botTails 合并到团队列表模型、tip 游标与增量合并（与 ChatCache 合并规则一致）、退回整页判定；App：团队页预览与工作中标记接入、群聊页增量拉取。验收：mock 推送 botTails 与 room 事件，列表与群聊和网页端一致；JUnit 覆盖增量与整页结果等价。'
 depends_on: []

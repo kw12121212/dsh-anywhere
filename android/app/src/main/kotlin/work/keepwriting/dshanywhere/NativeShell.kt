@@ -205,6 +205,8 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
         data class RoomBoard(val roomId: String) : ShellPage
         /** Settings 概览页（dsbot-settings-overview）：团队状态汇总与各原生设置子页跳转。 */
         data object SettingsOverview : ShellPage
+        /** 0.4.3 统一收件箱页（dsbot043-inbox）：全团队待处理事项分组与跳转。 */
+        data object Inbox : ShellPage
     }
 
 @Composable
@@ -238,7 +240,7 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                 }
             }
         }
-        // 应用内提醒横幅（dsbot-notices-banner）：约 8 秒自动收起，点按进入对应聊天
+        // 应用内提醒横幅（dsbot-notices-banner / dsbot043-inbox）：约 8 秒自动收起，点按进入对应聊天
         connection.noticeBanner?.let { notice ->
             androidx.compose.runtime.LaunchedEffect(notice.id) {
                 kotlinx.coroutines.delay(NOTICE_BANNER_MS)
@@ -254,7 +256,7 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                     .clickable { connection.openNotice(notice) },
             ) {
                 Text(
-                    notice.text,
+                    Notices.banner(notice.notice),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     maxLines = 2,
@@ -351,6 +353,7 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                             onBarAction = { key, endpoint, payload ->
                                 connection.barAction(key, endpoint, payload) { connection.chatController.postNotice(it) }
                             },
+                            queueUpdateSupported = connection.queueUpdateSupported,
                             media = connection.media,
                             onOpenDetails = { connection.openDetails(current.targetId) },
                             onOpenBrowser = { bid -> connection.openBotBrowser(bid) },
@@ -617,6 +620,11 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                     visible = connection.resumed && !connection.covered,
                     onNavigate = { target -> navigateOverview(connection, target) },
                 )
+                current is ShellPage.Inbox -> InboxPage(
+                    state = connection.stateSnapshot?.raw,
+                    onBack = { connection.goBack() },
+                    onNavigate = { target -> navigateInbox(connection, target) },
+                )
                 current is ShellPage.DsbotDiagnostics -> DsbotDiagnosticsPage(connection.manageApi)
                 current is ShellPage.BotTaskDetail -> key(current) {
                     BotTaskDetailPage(
@@ -677,6 +685,8 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                     isUnread = { e -> connection.isUnread(e, open = false) },
                     onNewBot = { connection.openNewBot() },
                     onOverview = { connection.openSettingsOverview() },
+                    inboxCount = work.keepwriting.core.TeamInbox.countOf(connection.stateSnapshot?.raw),
+                    onInbox = if (work.keepwriting.core.TeamInbox.has(connection.stateSnapshot?.raw)) ({ connection.openInbox() }) else null,
                     onNewRoom = { connection.openNewRoom() },
                     // 团队的 DSH Agent（dsbot-member-agents）：只在远端声明 agents 能力时出现
                     agents = if (connection.capabilities.has(work.keepwriting.core.DshAgents.CAPABILITY)) work.keepwriting.core.DshAgents.agents(connection.stateSnapshot?.raw) else emptyList(),
@@ -762,6 +772,19 @@ private fun navigateOverview(connection: NativeShellConnection, target: work.kee
         work.keepwriting.core.SettingsOverview.NavTarget.Usage -> connection.openUsage(null)
         work.keepwriting.core.SettingsOverview.NavTarget.AboutDsBot -> connection.openAboutDsBot()
         work.keepwriting.core.SettingsOverview.NavTarget.Diagnostics -> connection.openDsbotDiagnostics()
+    }
+}
+
+private fun navigateInbox(connection: NativeShellConnection, target: work.keepwriting.core.TeamInbox.Target) {
+    when (target) {
+        is work.keepwriting.core.TeamInbox.Target.Chat -> connection.openChat(target.targetId, keepBackStack = true)
+        is work.keepwriting.core.TeamInbox.Target.BotTask -> connection.openBotTaskDetail(target.botId, target.taskId)
+        is work.keepwriting.core.TeamInbox.Target.BotBrowser -> connection.openBotBrowser(target.botId)
+        is work.keepwriting.core.TeamInbox.Target.BotDetails -> connection.openDetails(target.botId)
+        is work.keepwriting.core.TeamInbox.Target.Connector -> connection.openConnector(target.connectorId)
+        work.keepwriting.core.TeamInbox.Target.Mailbox -> connection.openMailbox()
+        work.keepwriting.core.TeamInbox.Target.Secrets -> connection.openSecrets()
+        work.keepwriting.core.TeamInbox.Target.ComputerSettings -> connection.openComputerSettings()
     }
 }
 
@@ -1024,35 +1047,66 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     val barInFlight = androidx.compose.runtime.mutableStateListOf<String>()
 
     /**
-     * 聊天条写操作（bot-stop-task、computer-app-answer、computer-stop、resume），主线程调用：
+     * 0.4.3 session-queue-update 可用性标记（dsbot043-queue-steer）：默认认为可用（ProbesQueueSteer043 实测直连 /api/bot 可达），
+     * 若远端返回 Unknown endpoint / bot/forbidden 则自动降级为 false（隐藏编辑与删除，仅用 bot-steer-queue 插话）；切连新地址时重置。
+     */
+    var queueUpdateSupported by mutableStateOf(true)
+        private set
+
+    /**
+     * 聊天条写操作（bot-stop-task、computer-app-answer、computer-stop、resume、暂停工作、排队管理与转后台），主线程调用：
      * 同键在途时直接忽略；成功后不本地改写，静默补取一次增量 state 让服务端结论尽快上屏
      * （电脑操作请求的变化不一定伴随 feed live 事件）；失败经 [onError] 给可读原因。
      */
     fun barAction(key: String, endpoint: String, payloadJson: String, onError: (String) -> Unit) {
-        if (key in barInFlight) return
+        if (stopped || key in barInFlight) return
         barInFlight.add(key)
-        executor.execute {
-            val clean = graph.cleanUrl
-            val result = if (clean == null) {
-                DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
-            } else {
+        val isPausedEndpoint = endpoint == "resume-work" || endpoint == "cancel-work" || endpoint == "resume-room-pause"
+        val isQueueEndpoint = endpoint == work.keepwriting.core.QueueSteer.ENDPOINT_STEER_QUEUE ||
+            endpoint == work.keepwriting.core.QueueSteer.ENDPOINT_QUEUE_UPDATE ||
+            endpoint == work.keepwriting.core.QueueSteer.ENDPOINT_MOVE_TO_BACKGROUND
+        val dispatched = runCatching {
+            readOffExecutor(endpoint, payloadJson) { result ->
+                var releaseDeferred = false
                 try {
-                    val res = graph.nativeSession.apiRequest(
-                        "POST", DsbotApi.url(clean, "/api/bot"),
-                        "application/json", DsbotApi.buildRequest(endpoint, payloadJson).toByteArray(),
-                    )
-                    DsbotApi.parseResponse(res.status, res.bodyText())
-                } catch (_: Exception) {
-                    DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+                    when (result) {
+                        is DsbotApi.Result.Ok -> {
+                            releaseDeferred = true
+                            refreshStateQuietly { mainHandler.post { barInFlight.remove(key) } }
+                        }
+                        is DsbotApi.Result.BotError -> {
+                            if (endpoint == work.keepwriting.core.QueueSteer.ENDPOINT_QUEUE_UPDATE &&
+                                work.keepwriting.core.QueueSteer.isQueueUpdateUnavailable(result.code, result.message)
+                            ) {
+                                mainHandler.post { queueUpdateSupported = false }
+                            }
+                            val errText = when {
+                                isPausedEndpoint -> work.keepwriting.core.PausedWork.errorMessage(result.code, result.message)
+                                isQueueEndpoint -> work.keepwriting.core.QueueSteer.errorMessage(endpoint, result.code, result.message)
+                                else -> work.keepwriting.core.ChatBars.actionError(result.code)
+                            }
+                            onError(errText)
+                            if (work.keepwriting.core.PausedWork.isStale(result.code) ||
+                                (isQueueEndpoint && result.code == "bot/not-found" && !work.keepwriting.core.QueueSteer.isQueueUpdateUnavailable(result.code, result.message))
+                            ) {
+                                releaseDeferred = true
+                                refreshStateQuietly { mainHandler.post { barInFlight.remove(key) } }
+                            }
+                        }
+                        is DsbotApi.Result.Failure -> onError(
+                            when {
+                                isPausedEndpoint -> work.keepwriting.core.PausedWork.errorMessage(null, null)
+                                isQueueEndpoint -> work.keepwriting.core.QueueSteer.errorMessage(endpoint, null, null)
+                                else -> work.keepwriting.core.ChatBars.actionError("network")
+                            },
+                        )
+                    }
+                } finally {
+                    if (!releaseDeferred) mainHandler.post { barInFlight.remove(key) }
                 }
             }
-            when (result) {
-                is DsbotApi.Result.Ok -> lastState.let { fetchStateOnce(it?.revision, it?.liveKey, quiet = true) }
-                is DsbotApi.Result.BotError -> onError(work.keepwriting.core.ChatBars.actionError(result.code))
-                is DsbotApi.Result.Failure -> onError(work.keepwriting.core.ChatBars.actionError("network"))
-            }
-            barInFlight.remove(key)
         }
+        if (dispatched.isFailure) barInFlight.remove(key)
     }
 
     /**
@@ -1093,7 +1147,44 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             onLoadFailure = { code -> graph.diagnostics.recordChatLoadError("bot", code) },
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
+            stageUpload = ::stageUpload,
+            attachmentMode = { work.keepwriting.core.StagedAttachments.modeOf(stateSnapshot?.raw, capabilities) },
+            imageLimits = { work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw) },
+            onStateRefresh = ::refreshStateQuietly,
         )
+    }
+
+    /** 写操作成功后的静默 state 补拉（网络在 readExecutor，合并在 executor），刷新 failures/sessionMissing/sessionId/queue/canBackground；无论成败均触发 [onDone]。 */
+    private fun refreshStateQuietly(onDone: (() -> Unit)? = null) {
+        if (stopped) {
+            onDone?.invoke()
+            return
+        }
+        val base = lastState
+        val queued = runCatching {
+            readExecutor.execute {
+                if (stopped) {
+                    onDone?.invoke()
+                    return@execute
+                }
+                val parsed = requestState(base?.revision, base?.liveKey)
+                if (parsed == null || stopped) {
+                    onDone?.invoke()
+                    return@execute
+                }
+                val posted = runCatching {
+                    executor.execute {
+                        try {
+                            if (!stopped) applyStateResult(parsed, quiet = true)
+                        } finally {
+                            onDone?.invoke()
+                        }
+                    }
+                }
+                if (posted.isFailure) onDone?.invoke()
+            }
+        }
+        if (queued.isFailure) onDone?.invoke()
     }
 
     /**
@@ -1108,6 +1199,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             agent = true,
+            onStateRefresh = ::refreshStateQuietly,
         )
     }
 
@@ -1228,6 +1320,10 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             onLoadFailure = { code -> graph.diagnostics.recordChatLoadError("room", code) },
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
+            stageUpload = ::stageUpload,
+            attachmentMode = { work.keepwriting.core.StagedAttachments.modeOf(stateSnapshot?.raw, capabilities) },
+            imageLimits = { work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw) },
+            onStateRefresh = ::refreshStateQuietly,
         )
     }
 
@@ -1257,9 +1353,15 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         )
     }
 
-    /** feed 事件转发给私聊与群聊控制器（各自按 sessionId/botId 过滤）；notice 交应用内提醒。 */
+    /** feed 事件转发给私聊与群聊控制器（各自按 sessionId/botId 过滤）；notice 交应用内提醒；room 驱动群增量同步。 */
     private fun forwardChatEvent(event: String, dataJson: String) {
         if (event == "notice") handleNotice(dataJson)
+        if (event == "room") {
+            val rid = work.keepwriting.core.LiveSync.decodeRoomFeedEvent(dataJson)
+            if (rid != null && (page as? ShellPage.Chat)?.targetId == rid && inForeground) {
+                roomChatController.onRoomEvent(rid)
+            }
+        }
         if (event == "stream" || event == "message") {
             chatController.onFeedEvent(event, dataJson)
             roomChatController.onFeedEvent(event, dataJson)
@@ -1319,9 +1421,13 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         flash = null // 一次性提示只属于返回到的那一页
     }
 
-    fun openChat(id: String) {
-        backStack.clear()
-        backStack.add(ShellPage.Team)
+    fun openChat(id: String, keepBackStack: Boolean = false) {
+        if (keepBackStack) {
+            backStack.add(page)
+        } else {
+            backStack.clear()
+            backStack.add(ShellPage.Team)
+        }
         flash = null
         page = ShellPage.Chat(id)
         // 记住上次打开的聊天（只存 id 与类型，启动预取用；dsbot-chat-cache）
@@ -1344,14 +1450,35 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
      */
     private val slowExecutor = Executors.newCachedThreadPool { r -> Thread(r, "dsbot-slow").apply { isDaemon = true } }
 
-    /** 等外部服务的慢端点（tech/dsbot-api slow-endpoints-executor）：连接器与邮箱、IM 接入、本地 Agent、服务商、版本检查、DeepSeek 语音合成。 */
+    /** 0.4.3 暂存附件专用顺序上传队列（dsbot043-attachments）：单件逐个 base64 编码并发出，控制内存峰值且不阻塞状态与聊天读池。 */
+    private val uploadExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-upload").apply { isDaemon = true } }
+    @Volatile private var stopped = false
+
+    /** 等外部服务的慢端点（tech/dsbot-api slow-endpoints-executor）：连接器与邮箱、IM 接入、本地 Agent、服务商、版本检查、DeepSeek 语音合成、暂存附件上传。 */
     private fun isSlowEndpoint(endpoint: String) =
         endpoint in work.keepwriting.core.ConnectorSettings.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.ImBridges.SLOW_ENDPOINTS ||
             endpoint in work.keepwriting.core.LocalAgents.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.ModelProviders.SLOW_ENDPOINTS ||
-            endpoint in work.keepwriting.core.DsbotSystem.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.DeepSeekServices.SLOW_ENDPOINTS
+            endpoint in work.keepwriting.core.DsbotSystem.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.DeepSeekServices.SLOW_ENDPOINTS ||
+            endpoint in work.keepwriting.core.StagedAttachments.UPLOAD_ENDPOINTS
 
     private fun executorFor(endpoint: String) =
         if (isSlowEndpoint(endpoint)) slowExecutor else readExecutor
+
+    /** 0.4.3 暂存上传（stage-image / stage-file）：在专用单线程顺序构造 payload 并长超时发出，结果投回状态 executor。 */
+    private fun stageUpload(endpoint: String, buildPayload: () -> String, onResult: (DsbotApi.Result) -> Unit) {
+        if (stopped) return
+        runCatching {
+            uploadExecutor.execute {
+                if (stopped) return@execute
+                val result = try {
+                    postBot(endpoint, buildPayload())
+                } catch (_: Exception) {
+                    DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+                }
+                if (!stopped) runCatching { executor.execute { onResult(result) } }
+            }
+        }
+    }
 
     /** POST /api/bot 同步调用（调用方线程执行）。 */
     private fun postBot(endpoint: String, payloadJson: String): DsbotApi.Result {
@@ -1504,6 +1631,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     fun openSettingsOverview() = push(ShellPage.SettingsOverview)
 
+    fun openInbox() = push(ShellPage.Inbox)
+
     fun openScheduleCreate(start: String?) = push(ShellPage.ScheduleCreate(start))
 
     fun openSecrets() = push(ShellPage.Secrets)
@@ -1598,11 +1727,13 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     }
 
     fun stop() {
+        stopped = true
         sideChatController.dispose()
         feedGeneration.incrementAndGet()
         scheduler.shutdownNow()
         readExecutor.shutdownNow()
         slowExecutor.shutdownNow()
+        uploadExecutor.shutdownNow()
         executor.shutdownNow()
     }
 
@@ -1817,6 +1948,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                 // 团队偏好（dsbot-prefs-theme）：供配色与聊天布局使用；只在变化时写，避免无谓重组
                 val prefs = work.keepwriting.core.TeamPrefs.decode(stateSnapshot?.raw)
                 if (prefs != graph.teamPrefs) graph.teamPrefs = prefs
+                // 预取群聊前同步团队名册，避免首屏缓存缺成员颜色与当前名称
+                roomChatController.roster = work.keepwriting.core.RoomChat.roster(stateSnapshot?.raw)
                 refreshAgentChat(quiet)
             }
             is DsbotApi.Result.BotError -> {}
@@ -1862,8 +1995,9 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     /** 最近一次 update-check 读到的远端版本（能力重读后重算提示条用）。 */
     private var lastRemoteVersion: DsbotVersions.Remote? = null
 
-    /** 读 hello 能力集合并重算版本提示条（executor 线程）。 */
+    /** 读 hello 能力集合并重算版本提示条（executor 线程）；新连接或远端重启时重置 session-queue-update 可用性探测。 */
     private fun readCapabilities(clean: String) {
+        mainHandler.post { queueUpdateSupported = true }
         capabilities = try {
             val res = graph.nativeSession.apiRequest(
                 "POST", DsbotApi.url(clean, "/api/bot"),
@@ -1893,10 +2027,10 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         }
     }
 
-    // ---- 应用内提醒（dsbot-notices-banner；executor 线程读写）----
+    // ---- 应用内提醒（dsbot-notices-banner / dsbot043-inbox；executor 线程读写）----
 
-    /** 横幅：id 每次递增（重新计时 8 秒），text 为「名称 · 类型：摘要」，target 为点按进入的聊天。 */
-    data class NoticeBanner(val id: Long, val text: String, val target: String)
+    /** 横幅：id 每次递增（重新计时 8 秒），保存原始 Notice 供组合期按当前语言动态生成文案，target 为点按进入的聊天。 */
+    data class NoticeBanner(val id: Long, val notice: Notices.Notice, val target: String)
 
     var noticeBanner by mutableStateOf<NoticeBanner?>(null)
         private set
@@ -1923,12 +2057,18 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         showNotices(listOf(notice))
     }
 
-    /** 从一批新提醒中经 core 的 pickBanner 选出要显示的一条（白名单内、非当前聊天的最后一条）；
-     *  开关关闭时不显示；新提醒替换旧横幅并重新计时。 */
+    /**
+     * 从一批新提醒中经 core 的 pickBanner 选出要显示的一条（白名单内、非当前聊天的最后一条）：
+     * 0.4.3（lastState 含 live.inbox）放开全部 16 种 NOTICE_KINDS，0.3.10 维持基础 5 种白名单；
+     * 开关关闭时不显示；新提醒替换旧横幅并重新计时。
+     */
     private fun showNotices(fresh: List<Notices.Notice>) {
         if (!bannerEnabled()) return
-        val notice = Notices.pickBanner(fresh, (page as? ShellPage.Chat)?.targetId) ?: return
-        noticeBanner = NoticeBanner(++noticeId, Notices.banner(notice), Notices.target(notice))
+        val extended = work.keepwriting.core.TeamInbox.has(lastState?.raw)
+        val notice = Notices.pickBanner(fresh, (page as? ShellPage.Chat)?.targetId, extended = extended) ?: return
+        val target = Notices.target(notice)
+        if (target.isEmpty()) return
+        noticeBanner = NoticeBanner(++noticeId, notice, target)
     }
 
     /** 同一 boot 断线重连：notices {boot, since} 补齐（IO 线程请求，应答回 executor），只显示最新一条。 */

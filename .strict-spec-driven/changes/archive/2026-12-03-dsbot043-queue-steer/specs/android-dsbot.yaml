@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    dsbot043-queue-steer-busy-send:
+      strength: MUST
+      statement: DS-Bot 0.4.3 远端（state 含 sessionQueues）私聊查看当前分段（非 Agent）时，Bot 忙碌回复期间输入栏必须保留停止按钮，并在输入框有文字或已备好附件时提供「插话」（mode=steer）与「排队」（mode=queue）发送入口；0.3.10 及更早远端无 sessionQueues 时忙碌维持单一停止按钮。
+      scenarios:
+        busy-steer-or-queue:
+          - GIVEN: 0.4.3 私聊当前分段且 Bot 正在回复，用户在输入框键入文本
+          - WHEN: 点按「插话」或「排队」
+          - THEN: 携带对应 mode（steer 或 queue）与 requestId 发出 send 请求并清空输入框，停止按钮仍可用
+        legacy-busy-stop-only:
+          - GIVEN: 0.3.10 远端私聊 Bot 正在回复
+          - WHEN: 查看输入栏
+          - THEN: 只显示停止按钮，不出现插话或排队按钮
+    dsbot043-queue-steer-list-and-background:
+      strength: MUST
+      statement: 私聊输入框上方必须按 live.sessionQueues[sessionId] 展示排队消息条（逐条展示正文或附件提示，提供「插话」「编辑」「删除」及顶部「全部插话」；含图片或文件的项禁用编辑；session-queue-update 不可用时自动降级为仅经 bot-steer-queue 提供逐条与全部插话）；聊天顶部必须按 live.work.canBackground[sessionId] 展示「转到后台」操作条（单飞 UUID operationId，在途禁用不自动重试，队列正文与编辑内容不得写入日志）。
+      scenarios:
+        manage-queue-items:
+          - GIVEN: live.sessionQueues[sessionId] 含纯文本与带附件两条排队消息
+          - WHEN: 对纯文本项点编辑并保存，对附件项查看按钮，点全部插话
+          - THEN: 编辑发出 session-queue-update edit，附件项编辑禁用，全部插话发出 steer-all 且操作在途禁用
+        fallback-when-queue-update-unavailable:
+          - GIVEN: 远端对 session-queue-update 返回 Unknown endpoint 或 bot/forbidden
+          - WHEN: 用户操作队列条
+          - THEN: 自动降级隐藏编辑与删除，保留逐条与全部插话经 bot-steer-queue 执行
+        move-turn-to-background:
+          - GIVEN: live.work.canBackground[sessionId] 存在 {botId, turn}
+          - WHEN: 点按顶部「转到后台」
+          - THEN: 携带该 botId、sessionId、expectedTurn 与新 UUID operationId 调用 bot-move-to-background，成功后刷新 state 隐藏该条
+  MODIFIED: {}
+  REMOVED: {}

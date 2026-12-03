@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-inbox
+approach:
+  - 纯逻辑下沉 android/core：新增 TeamInbox.kt 对照 DS-Bot 0.4.3 src/host/inbox.js 与 client.js(2800-2830,55338-55510)：has(state) 按 state.inbox 为对象门控；decode(state) 解析 count、counts(decide/fix/suggest) 与 items[]（支持全部 14 种内置 kind 及外部 alert/未知 source kind，保留各 kind 专属字段 tool/note/taskId/taskTitle/need/connectorId/to/surface/reason/limit/count/status/provider/proposal），按 decide→fix→suggest、at 升序、id 字典序去重排序；提供 groupLabel、kindTag、summary(item, nameOf) 与 navTarget(item, hasSecrets, hasConnectors) 纯函数，文案中英双语。
+  - 扩展 Notices.kt 保持向后兼容：新增 LEGACY_KINDS（既有 5 种）与 EXTENDED_KINDS（view + 新增 10 种，合计 16 种与 mobile.js:62 NOTICE_KINDS 逐项一致）；decode() 允许无 botId 但带有效 roomId 的群级提醒（两者皆缺仍拒）；banner() 补齐全部 16 种双语标签且在群级无 botId（或 name==title）时不重复输出群名；shown(n, extended=false) 与 pickBanner(fresh, currentTarget, extended=false) 默认维持 0.3.10 语义，0.4.3（extended=true）放开全部 16 种。
+  - App 层装配与界面：NativeShell 新增 ShellPage.Inbox 与 openInbox()；TeamPage 在 onInbox != null（仅 TeamInbox.has(state) 时传入）在入口行首位显示「需要你处理」及计数角标（>99 显示 99+）；新增 InboxPage.kt 按 decide/fix/suggest 三组展示计数与条目（来源名称、类型徽标、摘要与相对等待时间），点击按 TeamInbox.navTarget 跳往 BotChat / RoomChat / BotTaskDetail / BotBrowser / BotDetails / Secrets / ConnectorDetail / Mailbox；对 secret/connector/mail 兼提供快捷直达设置页按钮；paused/room-paused/blocked/model 项只读展示并可跳往对应聊天或详情页；NativeShell 的 NoticeBanner 持有原始 Notices.Notice 在组合期调用 Notices.banner(notice) 以即时响应语言切换，并传 extended = TeamInbox.has(stateSnapshot?.raw)。
+  - 取证与验收：android/core/src/spike 新增 ProbesInbox043（只读扫描本机真实 0.4.3 state.inbox 结构与计数一致性），登记 FINDINGS.md 第 50 节与脱敏夹具 live-inbox-043.json；扩展 mock --manage --v043 输出实时 live.inbox 并提供 /mock/inbox?seed=all|clear|reset&notice=<kind>&room=&bot=&text= 控制端点，在模拟器端到端验收角标、三分组展示、空态、跳转、16 种提醒横幅（含无 botId 群级提醒）及 0.3.10 降级。
+decisions:
+  inbox-presence-gating:
+    decision: 以 state 顶层 live.inbox 字段存在（TeamInbox.has(state)）作为 0.4.3 统一收件箱入口与 16 种扩展提醒的门控依据，同时在 tech/dsbot-api hello-capabilities 登记例外
+    rationale: DS-Bot 0.4.3 channel.js:436 在 live() 始终下发 inbox 对象而 0.3.10 不含该字段，hello.capabilities 未新增 inbox 能力名；用 live.inbox 存在判定即可同时精确门控收件箱入口与 16 种扩展提醒白名单，0.3.10 零退化
+  notices-extended-flag-backward-compat:
+    decision: Notices.shown 与 pickBanner 通过默认值为 false 的 extended 参数区分 0.3.10（5 种）与 0.4.3（16 种），Notice.botId 维持 String 类型在群级无 botId 提醒中置空串并由 target() 优先返回 roomId
+    rationale: 既完全兼容 0.3.10 既有测试与行为（0.3.10 仍隐藏 view 与未知类型），又无缝支持 0.4.3 的 16 种提醒与 mobile.js:289 无 botId 的群级提醒，且不破坏既有调用方签名
+  inbox-navigation-and-readonly-boundary:
+    decision: 收件箱条目主点击按最直接的处理面导航（后台任务→BotTaskDetail、浏览器交接→BotBrowser、未选模型→BotDetails、群项→RoomChat、其余 Bot 项→BotChat 停靠区/修复卡），secret/connector/mail 兼提供快捷跳密钥/连接器/邮箱页；paused/room-paused/blocked/model 本变更保持只读展示不内嵌操作按钮
+    rationale: 对齐 planned_change「点按跳到既有停靠区卡片、密钥/连接器/邮件页或聊天；paused/room-paused/blocked/model 项在 dsbot043-paused-work 落地前只读显示」，复用既有原生页面避免重复造轮子与越界实现下一变更
+alternatives:
+  - option: 直接在收件箱页内嵌所有卡片（审批、提问、表单、暂停继续/取消）的内联作答控件
+    reason: 会与既有聊天停靠区 DockArea 及后续 dsbot043-paused-work 严重重复且超出本变更范围；点按直达对应既有处理面更契合手机单栏布局与分期交付计划
+risks:
+  - 本机真实 0.4.3 在空闲时 state.inbox.items 可能为空数组，各 kind 字段形态需同时结合 inbox.js 源码逐行核对并用 mock --manage --v043 全种类覆盖验证

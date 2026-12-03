@@ -264,4 +264,26 @@ class RoomChatTest {
         assertEquals("乙", msgs[2].speakerName)
         assertEquals("green", msgs[2].speakerColor)
     }
+
+    @Test
+    fun `群聊用户消息 fileRefs 与 Bot 交付 files 同步渲染`() {
+        val json = """
+            {"roomId":"room-1","running":false,"speaking":null,"items":[
+              {"id":"1","kind":"user","text":"群里同步文档","time":100,
+               "fileRefs":[{"attachmentId":"att-g1","name":"plan.md","bytes":2048}]},
+              {"id":"2","kind":"user","text":"","time":101,
+               "imageRefs":[{"attachmentId":"att-g2","mime":"image/jpeg","name":"shot.jpg"}]},
+              {"id":"3","kind":"bot","botId":"b1","name":"甲","color":"blue","text":"收到","time":102,
+               "files":[{"name":"summary.pdf","sessionId":"room-1","seq":3,"index":0}]}]}
+        """.trimIndent()
+        val page = RoomChat.decodeRoomPage(checkNotNull(Json.parse(json)))
+        val items = RoomChat.renderRoom(page)
+        assertEquals(5, items.size)
+        assertTrue((items[0] as ChatRender.Item.Message).fromUser)
+        assertEquals(ChatRender.Item.UserFile("plan.md", "att-g1", 2048L, null), items[1])
+        // 空文本纯图片用户消息不渲染空气泡
+        assertEquals("shot.jpg", (items[2] as ChatRender.Item.Image).name)
+        assertEquals("甲", (items[3] as ChatRender.Item.Message).speakerName)
+        assertEquals(ChatRender.Item.PresentedFile("summary.pdf", "room-1", 3L, 0), items[4])
+    }
 }

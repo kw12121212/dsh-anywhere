@@ -1,0 +1,60 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-staged-attachments
+scene:
+  title: 在 DS-Bot 0.4.3 远端私聊与群聊发送图片和文件并查看下载附件
+  area: android
+  actors:
+    - name: 手机用户
+      role: 在 Android 私聊或群聊中从相册、相机或文件选择器添加图片与文件，预览缩略图并可移除，发送消息，并查看或下载消息中的图片与文件附件
+    - name: DS-Bot 0.4.3 远端
+      role: 下发 state.imageLimits 限制声明，接收 stage-image/stage-file 暂存与 send {images, files, requestId} 提交，并在聊天条目中返回 imageRefs、fileRefs、via 与群 files，支持 file-download 分块下载
+  preconditions:
+    - 远端为 DS-Bot 0.4.3（state 含 imageLimits）或支持 send-images，App 已连接且会话有效
+operations:
+  ADDED:
+    exception_flows:
+      exceeds-limits:
+        trigger: 所选图片或文件超过 state.imageLimits 单件上限、单批 64 MB 上限、20 件上限或图片类型不在允许集合内
+        steps:
+          block-locally:
+            action: App 在上传前于本地拦下超限附件并给出可读原因提示，不发出无效的大体积上传请求，已选的其他合法附件不受影响
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: staged-attachments-043
+      host-no-file-uploads-or-failure:
+        trigger: 远端宿主未提供 fileUploads（stage-file 返回 bot/refused）、网络中断或暂存超 30 分钟过期（send 返回 bot/stale）
+        steps:
+          surface-and-retry:
+            action: App 不自动重试，呈现可读失败原因：单件上传失败可重试或移除，send 失败在发送箱手动重试复用同一 requestId 去重，bot/stale 时提示附件已过期请重新选择
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: staged-attachments-043
+      legacy-remote-degrade:
+        trigger: 远端为 DS-Bot 0.3.10（无 state.imageLimits 但 hello 含 send-images）或 0.3.6（LEGACY）
+        steps:
+          fallback-legacy-path:
+            action: 0.3.10 纯图片批次走 stage-image + send、含普通文件回退既有 uploadFileBinary + session/prompt；0.3.6 维持既有附件链路不变
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: staged-attachments-043
+    main_flow:
+      pick-and-preview:
+        action: 用户在私聊或群聊点按附件入口选取相册图片或文件，本地按 state.imageLimits 与 photo-compress 规格校验并压缩照片，附件栏显示图片缩略图预览或文件项并可移除
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: staged-attachments-043
+      stage-and-send:
+        action: 所选图片与文件逐个经 stage-image/stage-file 顺序上传暂存，全部就绪后随文字经 send {sessionId, text, images[], files[], requestId} 提交，输入框与附件栏清空，本地发送箱条目在服务端用户消息到达后取代，网页端与 Bot 看到同一附件
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: staged-attachments-043
+      view-and-download-refs:
+        action: 用户查看私聊与群聊消息中的 imageRefs、fileRefs（含文件大小）、来源标注 via 与 Bot 交付 files，点按文件附件经 file-download 分块下载并打开、分享或阅读全文
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: staged-attachments-043
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-paused-work
+  status: proposed
+summary:
+  what:
+    - 在 android/core 新增 PausedWork.kt 解码 live.work.paused[] 与 rooms[].idlePaused、生成中英双语文案与请求体及错误映射；在私聊页与群聊页顶部渲染暂停条（支持继续、带可选原因二次确认的取消，以及群接力暂停续跑），并让收件箱 fix 组 paused/room-paused 项直达同一操作；补齐真实 0.4.3 未知 id 拒绝探针、脱敏夹具、单测与 mock --manage --v043 模拟器验收。
+  why:
+    - DS-Bot 0.4.3 引入交接/返工/追问上限暂停（live.work.paused[]）与群聊接力上限暂停（rooms[].idlePaused），并在团队端点提供 resume-work、cancel-work 与 resume-room-pause；此前 dsbot043-inbox 对 paused 与 room-paused 仅做只读展示，用户无法在手机上继续或取消暂停中的工作与群接力。
+scope:
+  in:
+    - android/core PausedWork.kt：live.work.paused[] 与 rooms[].idlePaused 解码、双语标题/原因/详情文案、resume-work/cancel-work/resume-room-pause 请求体与 stale/read-only/internal 错误文案
+    - android/app ChatBarViews.kt / BotChatPage.kt / RoomChatPage.kt / InboxPage.kt / NativeShell.kt：私聊与群聊顶部暂停条（继续按钮 + 取消二次确认与可选原因弹窗）、群接力暂停续跑条、写操作在途禁用与不自动重试、bot/stale 时提示已变化并静默刷新 state、收件箱 paused/room-paused 跳到同一操作
+    - 真实 0.4.3 只读及未知 id 写入前被拒探针 ProbesPausedWork043、脱敏夹具与 FINDINGS 第 52 节
+    - mock --manage --v043 与模拟器端到端验收
+  out:
+    - 不改变旧版 0.3.10 已有聊天条（后台任务、电脑操控、修复卡、群目标）与既有 abandon-work
+    - 不涉及 macOS/Windows/Electron 客户端
+unchanged_behavior:
+  - 0.3.10 与 0.3.6 远端（无 work.paused 与 rooms[].idlePaused）完全不显示暂停条；暂停工作目标/提问/取消原因不写入日志与诊断上报。
+roadmap:
+  milestone: dsbot-043-chat
+  planned_change: dsbot043-paused-work

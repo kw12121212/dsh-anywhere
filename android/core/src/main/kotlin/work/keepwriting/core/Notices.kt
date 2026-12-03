@@ -6,8 +6,14 @@ package work.keepwriting.core
  * （notices.json、notices-reset.json、feed-stream-0310.sse）。提醒文本只用于界面，不进日志。
  */
 object Notices {
-    /** 计划变更约定的白名单；kind=view 与未知类型忽略。 */
+    /** 0.3.10 基础白名单（5 种）；kind=view 与未知类型忽略。 */
     val KINDS = setOf("question", "approval", "message", "group", "done")
+
+    /** DS-Bot 0.4.3 全部 16 种 NOTICE_KINDS（src/host/mobile.js:62-68）；以 live.inbox 存在门控启用。 */
+    val EXTENDED_KINDS = KINDS + setOf(
+        "view", "secret", "connector", "handoff", "learning",
+        "mail", "computer", "goal", "blocked", "paused", "alert",
+    )
 
     const val SUMMARY_MAX = 80
 
@@ -26,13 +32,19 @@ object Notices {
     /** notices 应答：reset=true 表示陌生 boot 或缓冲已越过 since，须重取整体状态。 */
     data class Batch(val boot: String?, val seq: Long?, val reset: Boolean, val notices: List<Notice>)
 
-    /** 解码单条提醒（feed notice 的 data 或 notices[] 的元素）；缺 seq/botId/kind 返回 null。 */
+    /**
+     * 解码单条提醒（feed notice 的 data 或 notices[] 的元素）；缺 seq/kind 返回 null。
+     * 0.4.3 的群级提醒（如 room-paused、无管理员 goal）允许省略 botId，只要带有效 roomId；
+     * botId 与 roomId 两者皆缺时仍返回 null。
+     */
     fun decode(value: Json.Value?): Notice? {
         val o = value as? Json.Value.Object ?: return null
         val seq = o.long("seq") ?: return null
-        val botId = o.str("botId")?.takeIf { it.isNotEmpty() } ?: return null
-        val kind = o.str("kind") ?: return null
-        return Notice(seq, o.long("time"), botId, o.str("name"), kind, o.str("sessionId"), o.str("roomId"), o.str("title"), o.str("text"))
+        val kind = o.str("kind")?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        val botId = o.str("botId")?.trim().orEmpty()
+        val roomId = o.str("roomId")?.trim()?.takeIf { it.isNotEmpty() }
+        if (botId.isEmpty() && roomId == null) return null
+        return Notice(seq, o.long("time"), botId, o.str("name"), kind, o.str("sessionId"), roomId, o.str("title"), o.str("text"))
     }
 
     fun decodeBatch(value: Json.Value?): Batch? {
@@ -46,13 +58,14 @@ object Notices {
         )
     }
 
-    /** 是否显示为横幅（白名单内）。 */
-    fun shown(n: Notice): Boolean = n.kind in KINDS
+    /** 是否显示为横幅（0.3.10 维持 5 种白名单；0.4.3 传 extended=true 放开全部 16 种 NOTICE_KINDS）。 */
+    fun shown(n: Notice, extended: Boolean = false): Boolean =
+        n.kind in (if (extended) EXTENDED_KINDS else KINDS)
 
     /**
      * 横幅文案：「[群名 · ]名称 · 类型：摘要」。上游 mobile.js 中 title 只在群场景出现、值为群名
-     * （roomLineAdded / approvalWaiting 的 room.name），摘要一律取 text（群消息正文、审批的工具名、
-     * 提问卡文本）；text 为空（如群任务完成）时只显示来源与类型。
+     * （roomLineAdded / approvalWaiting / onInboxAdded 的 room.name）；无 botId 群级提醒的 name 与 title
+     * 同为群名，去重不重复群名；text 为空（如群任务完成）时只显示来源与类型。
      */
     fun banner(n: Notice): String {
         val label = when (n.kind) {
@@ -61,11 +74,28 @@ object Notices {
             "message" -> I18n.tr("回复", "reply")
             "group" -> I18n.tr("群消息", "group message")
             "done" -> I18n.tr("任务完成", "task done")
+            "view" -> I18n.tr("表单", "form")
+            "secret" -> I18n.tr("密钥请求", "secret request")
+            "connector" -> I18n.tr("连接器请求", "connector request")
+            "handoff" -> I18n.tr("等待接管", "hand-off")
+            "learning" -> I18n.tr("新提议", "proposal")
+            "mail" -> I18n.tr("邮件待确认", "email")
+            "computer" -> I18n.tr("电脑操控", "computer")
+            "goal" -> I18n.tr("目标待决定", "goal")
+            "blocked" -> I18n.tr("已停止", "stopped")
+            "paused" -> I18n.tr("已暂停", "paused")
+            "alert" -> I18n.tr("提醒", "alert")
             else -> n.kind
         }
-        val name = n.name?.trim()?.takeIf { it.isNotEmpty() } ?: "Bot"
+        val name = n.name?.trim()?.takeIf { it.isNotEmpty() }
         val room = n.title?.trim()?.takeIf { it.isNotEmpty() && !n.roomId.isNullOrEmpty() }
-        val source = if (room != null) "${ChatBars.clip(room, 24)} · $name" else name
+        val source = when {
+            room != null && name != null && room != name -> "${ChatBars.clip(room, 24)} · $name"
+            room != null -> ChatBars.clip(room, 24)
+            name != null -> name
+            n.botId.isEmpty() && !n.roomId.isNullOrEmpty() -> I18n.tr("群聊", "Group")
+            else -> "Bot"
+        }
         val summary = n.text.orEmpty().replace(Regex("\\s+"), " ").trim()
         val head = "$source · $label"
         return if (summary.isEmpty()) head else head + I18n.tr("：", ": ") + ChatBars.clip(summary, SUMMARY_MAX)
@@ -75,8 +105,8 @@ object Notices {
      * 从一批新提醒（按到达顺序）中选出要显示的那一条：最后一条在白名单内、且目标不是当前打开聊天的提醒；
      * 都不符合时返回 null。实时与补齐共用，避免「最新一条恰是当前聊天」时把其他人在等的提醒一并压掉。
      */
-    fun pickBanner(fresh: List<Notice>, currentTarget: String?): Notice? =
-        fresh.lastOrNull { shown(it) && target(it) != currentTarget }
+    fun pickBanner(fresh: List<Notice>, currentTarget: String?, extended: Boolean = false): Notice? =
+        fresh.lastOrNull { shown(it, extended) && target(it) != currentTarget }
 
     /** 点按横幅进入的聊天：群提醒进群（roomId），否则进该 Bot 私聊。 */
     fun target(n: Notice): String = n.roomId?.takeIf { it.isNotEmpty() } ?: n.botId

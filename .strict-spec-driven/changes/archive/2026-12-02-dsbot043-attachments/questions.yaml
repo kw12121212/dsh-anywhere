@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-attachments
+open: []
+resolved:
+  - id: requirement-problem
+    question: 今天具体哪里出了问题、影响谁？
+    context: 来源于路线图里程碑 dsbot-043-chat 与计划变更 dsbot043-attachments 的 summary/details。
+    answer: DS-Bot 0.4.3 新增经 /api/bot 的 stage-image/stage-file + send 附件链路（带 state.imageLimits 限制声明与 requestId 去重），并在私聊与群聊用户条目上输出 fileRefs 与 via。当前 Android 端仍固定走旧版 uploadFileBinary + session/prompt 链路、未按 state.imageLimits 在本地拦下超限附件、附件栏无图片缩略图预览，也未解码与分块下载用户消息的 fileRefs 与显示 via。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 什么可观察的结果证明问题已解决？
+    context: 来源于路线图里程碑 dsbot-043-chat 的 done_criteria 与计划变更 dsbot043-attachments。
+    answer: 连接 DS-Bot 0.4.3 时，私聊与群聊均可从相册或文件选择附件，在输入栏预览缩略图并可移除，超限（单图/单文件超限、图片类型不支持、单批超 64 MB）在本地拦下并说明原因，照片按 photo-compress 规格压缩后经 stage-image/stage-file + send（带 requestId 去重）发送，网页端与 Bot 看到同一附件；私聊与群聊均能显示用户 fileRefs、via 与群消息 files/fileRefs，并经 file-download 分块下载打开/分享/阅读全文；旧远端（0.3.10/0.3.6）降级走既有附件链路；core JUnit 与完整回归命令通过。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 为什么是现在？
+    context: 来源于路线图顺序：dsbot043-approval-review 已归档，roadmap-recommend 自动推荐 dsbot-043-chat 里程碑下一项无依赖计划变更 dsbot043-attachments，且后续 dsbot043-queue-steer 依赖本变更。
+    answer: dsbot043-attachments 是 dsbot-043-chat 里程碑当前的无依赖推荐项，同时是 dsbot043-queue-steer（排队与插话）的前置依赖。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些明确不做？
+    context: 来源于里程碑 dsbot-043-chat 的 scope.out 与计划变更边界。
+    answer: 不实现排队插话（mode=steer）、统一收件箱、暂停工作、聊天恢复、DSH 提问与计划审阅、botTails 增量同步等其他计划变更；不实现语音听写、群头像、推送等 dsbot-043-manage 功能；不改动服务端代码，不同步 macOS/Windows/Electron 客户端；不把附件内容、base64 与敏感信息写入日志或诊断上报。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 对计划变更范围与交互的理解是否正确？
+    context: 对照 DS-Bot 0.4.3 源码（channel.js:372-387,1210-1295,1720-1805、parts.js:4462-4470、mobile.js:169-199,813-913、client.js:31898-31906,50977-51000,51087-51093）与 planned-change 的核对结论。
+    answer: 按 state.imageLimits 存在与 hello send-images 三档门控接入 stage-image/stage-file + send（带 requestId 去重），保留既有 uploadFileBinary + session/prompt 为旧远端降级；私聊与群聊统一支持附件选择、缩略图预览与移除、photo-compress 压缩、本地超限拦截、用户 fileRefs 与 via 显示，以及经既有 file-download 分块下载。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: real-host-consistency-evidence
+    question: 本变更的验收要求「设备发送图片与文件，网页端与 Bot 看到同一附件」，但在本机真实 0.4.3 宿主上发送真实消息会写入用户团队会话并触发真实模型调用（项目规则 spike-write-probes-non-mutating 禁止改动真实团队），请确认验收证据口径？
+    context: 影响：决定本变更如何满足「设备发送图片与文件，网页端与 Bot 看到同一附件」的 MUST 验收而不违反 spike-write-probes-non-mutating（参见教训 must-mock-open-question-82a79a）。推荐选项（推荐）：1) 接受替代证据——以 DS-Bot 0.4.3 源码逐字段核对（channel.js/parts.js/mobile.js/client.js）+ runSpike 对本机真实 0.4.3 的只读及写入前被拒探针（state.imageLimits、hello send-images、stage-image/stage-file 非法参数、send 重复引用与未知 staged id 触发 bot/stale）+ core JUnit 逐字锁定校验/base64/请求体与解码 + mock --manage --v043 在 Android 模拟器上端到端验收私聊/群聊发送图片与文件、超限拦截、requestId 去重、fileRefs/via 显示、file-download 分块下载与 0.3.10/0.3.6 降级；2) 由用户在真实 0.4.3 宿主上手动发送测试图片与文件并对照网页端自测反馈；3) 授权在真实 0.4.3 宿主上向指定测试会话发送一次真实图片与文件并验证网页端。
+    answer: 按里程碑 roadmap/milestones/dsbot-043-chat.yaml 的 details 约定（「新端点应答形态在各变更以 runSpike 对本机真实 0.4.3 实测并登记 dsbot-api 技术标准与 FINDINGS；写操作经 dsbot-api-client 单次发出、不自动重试……纯逻辑放 android/core 以 JUnit 覆盖；设备验收用 mock --manage --v043 扩展对应形态」）与 tech/dsbot-api 的 spike-write-probes-non-mutating 规则执行：采用 DS-Bot 0.4.3 源码逐字段核对 + runSpike 本机真实 0.4.3 只读及写入前被拒探针 + core JUnit 逐字锁定请求体/解码 + mock --manage --v043 Android 模拟器端到端验收作为替代证据，不改动用户真实团队数据。
+    status: resolved
+    kind: technical
+    answered_by: roadmap

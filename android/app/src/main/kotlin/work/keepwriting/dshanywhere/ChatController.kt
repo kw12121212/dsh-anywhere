@@ -49,6 +49,16 @@ class ChatController(
      * 读 agent-chat{agentId}、停止用 stop-agent，不标已读（不记 newest），也不处理 feed stream/message（Agent 会话不推送）。
      */
     private val agent: Boolean = false,
+    /** 0.4.3 暂存上传通道（专用单线程顺序上传队列、长读超时，回调投回状态 executor；dsbot043-attachments）。 */
+    private val stageUpload: (endpoint: String, buildPayload: () -> String, onResult: (DsbotApi.Result) -> Unit) -> Unit = { ep, build, onRes ->
+        api(ep, build(), onRes)
+    },
+    /** 当前远端附件发送模式（STAGED_ALL / STAGED_IMAGES_ONLY / LEGACY）。 */
+    private val attachmentMode: () -> work.keepwriting.core.StagedAttachments.Mode = { work.keepwriting.core.StagedAttachments.Mode.LEGACY },
+    /** 当前远端 state.imageLimits（缺省为上游默认常量）。 */
+    private val imageLimits: () -> work.keepwriting.core.StagedAttachments.Limits = { work.keepwriting.core.StagedAttachments.Limits() },
+    /** 写操作（如 0.4.3 new-part / recover-session）成功后的静默 state 补拉，刷新 failures/sessionMissing/sessionId。 */
+    private val onStateRefresh: (() -> Unit)? = null,
 ) {
     /** 读取当前聊天的端点与 payload（按种类）。 */
     private fun readRequest(id: String): Pair<String, String> =
@@ -82,6 +92,18 @@ class ChatController(
     var interrupted by mutableStateOf(false)
         private set
     var notice by mutableStateOf<String?>(null)
+        private set
+    /** 最近一次打开聊天失败的错误码（bot 错误码或 "network"；加载成功或切换聊天时清空）。 */
+    var loadErrorCode by mutableStateOf<String?>(null)
+        private set
+    /** 最近一次打开聊天失败的服务端消息（仅用于识别 Unknown Bot 等结构化语义，不向日志泄露）。 */
+    var loadErrorMessage by mutableStateOf<String?>(null)
+        private set
+    /** 0.4.3 开新段（new-part / 降级 bot-new-part）在途：按钮禁用防重复提交。 */
+    var startingNewPart by mutableStateOf(false)
+        private set
+    /** 0.4.3 找回会话（recover-session）在途：按钮禁用防重复提交。 */
+    var recoveringSession by mutableStateOf(false)
         private set
     var canLoadEarlier by mutableStateOf(false)
         private set
@@ -158,10 +180,12 @@ class ChatController(
     private val stream = ChatRender.StreamBuffer()
     private var botId: String? = null
     /** 至少成功读过一次当前聊天（区分「还在读取」与「读到了但没有会话」）。 */
-    private var openedOnce = false
-    private var currentSessionId: String? = null
+    @Volatile private var openedOnce = false
+    @Volatile private var currentSessionId: String? = null
     private var earlierCursor: Json.Value? = null
     private var openPending = false
+    /** 当前 notice 是否来自聊天加载失败：后台/回前台刷新成功时只清除加载失败，不覆盖附件超限或发送失败等用户操作提示。 */
+    private var noticeIsLoadError = false
     private var nextRowKey = 0L
 
     /** open 在途期间到达的实时条目（message/stream end）：重取快照可能尚未包含
@@ -229,9 +253,16 @@ class ChatController(
             shownSessionId = null
             streamingText = null
             liveInFlight.clear()
+            pageUserRows = emptyList()
+            pageMaxSeq = -1L
             queuedDone = null
             queuedJump = false
             forceReset = false
+            loadErrorCode = null
+            loadErrorMessage = null
+            startingNewPart = false
+            recoveringSession = false
+            attachments.clear() // 0.4.3 暂存池不绑定 sessionId，切换聊天必须清空草稿附件，避免跨会话串发
             refreshOutboxView() // 发送箱按聊天保存：换聊天显示目标聊天自己的本地行
             val hit = cache[keyOf(id)]
             if (hit != null) {
@@ -239,10 +270,13 @@ class ChatController(
                 earlierCursor = hit.cursor
                 canLoadEarlier = hit.cursor != null
                 notice = null
+                noticeIsLoadError = false
             } else {
                 rows.clear()
                 earlierCursor = null
                 canLoadEarlier = false
+                notice = null
+                noticeIsLoadError = false
             }
         } else if (!keepStream) {
             streamingText = null
@@ -280,6 +314,7 @@ class ChatController(
                 is DsbotApi.Result.Ok -> {
                     val page = DsbotModels.decodeChatPage(res.value)
                     val rendered = ChatRender.render(page)
+                    notePage(page)
                     bumpNewest(id, page.items.maxOfOrNull { it.time ?: 0L })
                     currentSessionId = page.sessionId
                     shownSessionId = page.sessionId
@@ -294,19 +329,31 @@ class ChatController(
                         earlierCursor = rendered.cursor
                         canLoadEarlier = rendered.cursor != null
                     }
-                    // 回放在途实时条目（快照未含的重取期间到达的消息；按文本+方向去重）
+                    // 回放在途实时条目（快照未含的重取期间到达的消息与纯附件条目）
                     val replay = liveInFlight.toList()
                     liveInFlight.clear()
                     for (extra in replay) {
-                        val msg = extra as? ChatRender.Item.Message ?: continue
-                        // 带 seq 的按 seq 去重（同文本的旧消息不应吞掉新到的这条），无 seq 才退回按文本
-                        val dup = rows.any {
-                            val m = it.item as? ChatRender.Item.Message
-                            m != null && if (msg.seq != null) m.seq == msg.seq else (m.fromUser == msg.fromUser && m.markdown == msg.markdown)
+                        val dup = when (extra) {
+                            is ChatRender.Item.Message -> rows.any {
+                                val m = it.item as? ChatRender.Item.Message
+                                m != null && if (extra.seq != null) m.seq == extra.seq else (m.fromUser == extra.fromUser && m.markdown == extra.markdown)
+                            }
+                            is ChatRender.Item.ViaTag -> rows.any {
+                                val v = it.item as? ChatRender.Item.ViaTag
+                                v != null && if (extra.seq != null) v.seq == extra.seq else v.via == extra.via
+                            }
+                            is ChatRender.Item.UserFile, is ChatRender.Item.Image, is ChatRender.Item.PresentedFile ->
+                                rows.any { it.item == extra }
+                            else -> true
                         }
                         if (!dup) appendItem(extra)
                     }
-                    notice = null
+                    loadErrorCode = null
+                    loadErrorMessage = null
+                    if (noticeIsLoadError) {
+                        notice = null
+                        noticeIsLoadError = false
+                    }
                     openedOnce = true
                     if (wasEmpty || jump) jumpSignal++
                     saveToCache()
@@ -314,13 +361,19 @@ class ChatController(
                 }
                 is DsbotApi.Result.BotError -> {
                     liveInFlight.clear() // 重取失败：丢弃在途缓冲，避免下次回放过期条目
+                    loadErrorCode = res.code
+                    loadErrorMessage = res.message
                     notice = tr("加载聊天失败：${res.code}", "Could not load chat: ${res.code}")
+                    noticeIsLoadError = true
                     // 已被移除的 DSH Agent 回 not-found 属于正常结局（连接层随即离开该页），不作为加载失败上报
                     if (!(agent && res.code == "bot/not-found")) onLoadFailure?.invoke(res.code)
                 }
                 is DsbotApi.Result.Failure -> {
                     liveInFlight.clear()
+                    loadErrorCode = "network"
+                    loadErrorMessage = null
                     notice = tr("加载聊天失败（网络）", "Could not load chat (network)")
+                    noticeIsLoadError = true
                     onLoadFailure?.invoke("network")
                 }
             }
@@ -390,60 +443,119 @@ class ChatController(
         outbox = botId?.let { outboxStore.entries(keyOf(it)) } ?: emptyList()
     }
 
-    /** 当前列表已知的最大 seq：新本地行的对账窗口（只有更新的服务端用户行能确认它）。 */
-    /** 私聊的对账窗口：当前列表已知的最大 seq。 */
-    private fun maxKnownSeq(): Long = rows.maxOfOrNull { (it.item as? ChatRender.Item.Message)?.seq ?: -1L } ?: -1L
+    /** 最近一次读取/实时事件记录的用户行（含纯附件空正文消息），供 Outbox 对账。 */
+    private var pageUserRows: List<work.keepwriting.core.Outbox.UserRow> = emptyList()
+    private var pageMaxSeq: Long = -1L
 
-    /** 用当前列表中的服务端用户行对账，消掉已被确认的本地行。 */
+    private fun notePage(page: DsbotModels.ChatPage) {
+        pageUserRows = page.items.filter { it.kind == "user" }
+            .map { work.keepwriting.core.Outbox.UserRow(it.seq, it.text ?: "") }
+        pageMaxSeq = maxOf(pageMaxSeq, page.items.maxOfOrNull { it.seq ?: -1L } ?: -1L)
+    }
+
+    /** 私聊的对账窗口：当前列表与原始页已知的最大 seq。 */
+    private fun maxKnownSeq(): Long {
+        val fromRows = rows.maxOfOrNull { (it.item as? ChatRender.Item.Message)?.seq ?: -1L } ?: -1L
+        return maxOf(fromRows, pageMaxSeq)
+    }
+
+    /** 用原始页用户行（含纯附件空文本消息）与当前列表用户行对账，消掉已被确认的本地行。 */
     private fun reconcileOutbox() {
         val id = botId ?: return
-        val users = rows.mapNotNull { r ->
+        val fromRows = rows.mapNotNull { r ->
             (r.item as? ChatRender.Item.Message)?.takeIf { it.fromUser }?.let { work.keepwriting.core.Outbox.UserRow(it.seq, it.markdown) }
         }
-        if (outboxStore.reconcile(keyOf(id), users).isNotEmpty()) refreshOutboxView()
+        val combined = if (pageUserRows.isEmpty()) fromRows else pageUserRows
+        if (outboxStore.reconcile(keyOf(id), combined).isNotEmpty()) refreshOutboxView()
     }
 
     /**
      * 发送文字：进入发送箱（输入框立即清空，本地行显示「发送中」）并返回 true；失败转「未发送」等待
      * 用户手动重试，从不自动重发。会话未就绪（open 未完成）直接拒绝，不得以 botId 冒充 sessionId。
      */
-    fun send(text: String): Boolean {
+    fun send(text: String, mode: String? = null): Boolean {
         if (currentSessionId == null) {
             // Agent 的会话全部归档后没有会话可发：提示去「会话」菜单新建，而不是让用户等待
             notice = if (agent && openedOnce) tr("还没有会话，请在「会话」菜单新建", "No session yet. Create one from the Sessions menu")
             else tr("会话未就绪，稍候再发", "Session not ready, try again shortly")
+            noticeIsLoadError = false
             return false
         }
-        execute(Runnable { enqueue(text, text, emptyList()) })
+        execute(Runnable {
+            val rid = if (!agent && (mode != null || attachmentMode() != work.keepwriting.core.StagedAttachments.Mode.LEGACY)) {
+                work.keepwriting.core.StagedAttachments.newRequestId()
+            } else null
+            enqueue(text, text, emptyList(), requestId = rid, useBotSend = true, mode = mode)
+        })
         return true
     }
 
-    private fun enqueue(text: String, display: String, receipts: List<String>) {
+    private fun enqueue(
+        text: String,
+        display: String,
+        receipts: List<String>,
+        stagedImages: List<String> = emptyList(),
+        stagedFiles: List<String> = emptyList(),
+        requestId: String? = null,
+        useBotSend: Boolean = false,
+        mode: String? = null,
+    ) {
         val sid = currentSessionId ?: run {
             notice = tr("会话未就绪，稍候再发", "Session not ready, try again shortly")
             return
         }
         val id = botId ?: return
-        val entry = outboxStore.add(keyOf(id), text, display, receipts, maxKnownSeq())
+        val entry = outboxStore.add(
+            chatKey = keyOf(id),
+            text = text,
+            display = display,
+            receipts = receipts,
+            window = maxKnownSeq(),
+            stagedImages = stagedImages,
+            stagedFiles = stagedFiles,
+            requestId = requestId,
+            useBotSend = useBotSend,
+            mode = mode,
+        )
         refreshOutboxView()
         sendScrollSignal++
         dispatch(entry, sid)
     }
 
-    /** 发出一条本地行：无附件走 send，带附件走 session/prompt（与原来相同的请求）。 */
+    /** 发出一条本地行：0.4.3/纯文本走 POST /api/bot send（带 requestId 去重与可选 steer/queue mode），旧版附件走 session/prompt。 */
     private fun dispatch(entry: work.keepwriting.core.Outbox.Entry, sid: String) {
-        if (entry.receipts.isEmpty()) {
-            api("send", "{\"sessionId\":${JsonString.of(sid)},\"text\":${JsonString.of(entry.text)}}") { res ->
+        if (entry.useBotSend || (entry.receipts.isEmpty() && entry.stagedImages.isEmpty() && entry.stagedFiles.isEmpty())) {
+            val payload = work.keepwriting.core.StagedAttachments.sendRequest(
+                sessionId = sid,
+                text = entry.text,
+                images = entry.stagedImages,
+                files = entry.stagedFiles,
+                requestId = entry.requestId,
+                mode = entry.mode,
+            )
+            val hasStaged = entry.stagedImages.isNotEmpty() || entry.stagedFiles.isNotEmpty()
+            api("send", payload) { res ->
                 val why = when (res) {
-                    is DsbotApi.Result.Ok -> null
-                    is DsbotApi.Result.BotError -> tr("发送失败：${res.code}", "Send failed: ${res.code}")
+                    is DsbotApi.Result.Ok -> {
+                        if (entry.mode != null) onStateRefresh?.invoke()
+                        null
+                    }
+                    is DsbotApi.Result.BotError ->
+                        if (hasStaged) work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message)
+                        else tr("发送失败：${res.code}", "Send failed: ${res.code}")
                     is DsbotApi.Result.Failure -> tr("发送失败（网络）", "Send failed (network)")
                 }
                 onDispatched(entry.id, why)
+                // 忙碌插话/排队经 live.sessionQueues 呈现（steer 遇不可插话时服务端亦会降级排队，未必立即出历史 user 行），
+                // 请求已被服务端确认接收后即清掉本地发送中占位行，避免与队列条重复或滞留；失败仍留发送箱并保留原 mode 供手动重试
+                if (why == null && entry.mode != null) {
+                    outboxStore.remove(entry.id)
+                    refreshOutboxView()
+                }
             }
         } else {
             val request = work.keepwriting.core.AttachmentMessages.promptRequest(
-                requestId = java.util.UUID.randomUUID().toString(),
+                requestId = entry.requestId ?: java.util.UUID.randomUUID().toString(),
                 sessionId = sid,
                 receiptIds = entry.receipts,
                 text = entry.text.trim(),
@@ -461,9 +573,11 @@ class ChatController(
             outboxStore.setState(id, work.keepwriting.core.Outbox.State.SENT)
             sentSignal++
             notice = null
+            noticeIsLoadError = false
         } else {
             outboxStore.setState(id, work.keepwriting.core.Outbox.State.FAILED)
             notice = tr("$failure，可点按重试", "$failure. Tap to retry")
+            noticeIsLoadError = false
         }
         refreshOutboxView()
     }
@@ -532,15 +646,36 @@ class ChatController(
                         is ChatRender.AppendDecision.Upgrade ->
                             rows[decision.index] = Row(rows[decision.index].key, decision.item)
                     }
-                } else if (kind == "user" && text != null) {
+                } else if (kind == "user") {
                     // 用户消息实时上屏（本机发出的据此消掉发送箱本地行，网页端发出的也即时可见）；
                     // 事件带 sessionId 时须是当前会话（同一 Bot 其他分段/会话的用户行不插进来）
                     val frameSession = (obj.members["sessionId"] as? Json.Value.StringValue)?.value
                     if (frameSession != null && currentSessionId != null && frameSession != currentSessionId) return
                     val seq = (item.members["seq"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()
                     val turn = (item.members["turn"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()
-                    val known = seq != null && rows.any { (it.item as? ChatRender.Item.Message)?.let { m -> m.fromUser && m.seq == seq } == true }
-                    if (seq != null && !known) appendItem(ChatRender.Item.Message(fromUser = true, markdown = text, turn = turn, seq = seq))
+                    val via = (item.members["via"] as? Json.Value.StringValue)?.value
+                    val hasRefs = ((item.members["imageRefs"] as? Json.Value.Array)?.items?.isNotEmpty() == true) ||
+                        ((item.members["fileRefs"] as? Json.Value.Array)?.items?.isNotEmpty() == true)
+                    if (seq != null) {
+                        pageMaxSeq = maxOf(pageMaxSeq, seq)
+                        if (pageUserRows.none { it.order == seq }) {
+                            pageUserRows = pageUserRows + work.keepwriting.core.Outbox.UserRow(seq, text ?: "")
+                        }
+                    }
+                    val known = seq != null && rows.any { row ->
+                        when (val existing = row.item) {
+                            is ChatRender.Item.Message -> existing.fromUser && existing.seq == seq
+                            is ChatRender.Item.ViaTag -> existing.seq == seq
+                            else -> false
+                        }
+                    }
+                    if (seq != null && !known) {
+                        if (!text.isNullOrEmpty() || !hasRefs) {
+                            if (text != null) appendItem(ChatRender.Item.Message(fromUser = true, markdown = text, turn = turn, seq = seq, via = via))
+                        } else if (via != null) {
+                            appendItem(ChatRender.Item.ViaTag(via, seq))
+                        }
+                    }
                     reconcileOutbox()
                 }
                 // 实时条目附带的交付文件与图片引用即时显示（dsbot-reader-files；重取时由合并对齐）
@@ -581,24 +716,131 @@ class ChatController(
         flight.reset()
         openPending = false
         liveInFlight.clear() // 旧分段的在途实时条目不回放到新分段
+        pageUserRows = emptyList()
+        pageMaxSeq = -1L
         queuedDone = null
         queuedJump = false
         forceReset = true
     }
 
-    fun newPart() {
-        val id = botId ?: return
-        api("bot-new-part", "{\"botId\":${JsonString.of(id)}}") { res ->
-            when (res) {
-                is DsbotApi.Result.Ok -> {
-                    interrupted = false
-                    invalidate(id)
-                    openOnExecutor(id, { notice = tr("已新开分段", "Started a new part") }, jump = true) // 提示在重取完成后生效
-                }
-                is DsbotApi.Result.BotError -> notice = tr("新开分段失败：${res.code}", "Could not start a new part: ${res.code}")
-                is DsbotApi.Result.Failure -> notice = tr("新开分段失败（网络）", "Could not start a new part (network)")
+    /** 重试打开当前聊天（加载失败页「重试」按钮调用）。 */
+    fun retryOpen() {
+        execute(Runnable {
+            val id = botId ?: return@Runnable
+            openOnExecutor(id, jump = true)
+        })
+    }
+
+    /**
+     * 开新段继续（dsbot043-chat-recovery）：0.4.3 优先调 POST /api/bot new-part {botId, sessionId?}；
+     * 仅在旧远端返回 Unknown endpoint 时降级回既有 bot-new-part；非溢出等业务拒绝直接提示不降级、不自动重试。
+     */
+    fun newPart(sessionId: String? = null) {
+        if (startingNewPart) return
+        startingNewPart = true
+        execute(Runnable {
+            val id = botId ?: run {
+                startingNewPart = false
+                return@Runnable
             }
-        }
+            val targetSid = sessionId ?: shownSessionId ?: currentSessionId
+            api("new-part", work.keepwriting.core.ChatRecovery.newPartRequest(id, targetSid)) { res ->
+                if (botId != id) return@api
+                when (res) {
+                    is DsbotApi.Result.Ok -> {
+                        startingNewPart = false
+                        interrupted = false
+                        loadErrorCode = null
+                        loadErrorMessage = null
+                        invalidate(id)
+                        onStateRefresh?.invoke()
+                        openOnExecutor(id, {
+                            notice = tr("已开新段，可继续对话", "Started a new part")
+                            noticeIsLoadError = false
+                        }, jump = true)
+                    }
+                    is DsbotApi.Result.BotError -> {
+                        if (work.keepwriting.core.ChatRecovery.shouldFallbackNewPart(res.code, res.message)) {
+                            api("bot-new-part", work.keepwriting.core.ChatRecovery.legacyNewPartRequest(id)) { legacyRes ->
+                                if (botId != id) return@api
+                                startingNewPart = false
+                                when (legacyRes) {
+                                    is DsbotApi.Result.Ok -> {
+                                        interrupted = false
+                                        loadErrorCode = null
+                                        loadErrorMessage = null
+                                        invalidate(id)
+                                        onStateRefresh?.invoke()
+                                        openOnExecutor(id, {
+                                            notice = tr("已新开分段", "Started a new part")
+                                            noticeIsLoadError = false
+                                        }, jump = true)
+                                    }
+                                    is DsbotApi.Result.BotError -> {
+                                        notice = work.keepwriting.core.ChatRecovery.newPartErrorMessage(legacyRes.code, legacyRes.message)
+                                        noticeIsLoadError = false
+                                    }
+                                    is DsbotApi.Result.Failure -> {
+                                        notice = work.keepwriting.core.ChatRecovery.newPartErrorMessage("network", null)
+                                        noticeIsLoadError = false
+                                    }
+                                }
+                            }
+                        } else {
+                            startingNewPart = false
+                            notice = work.keepwriting.core.ChatRecovery.newPartErrorMessage(res.code, res.message)
+                            noticeIsLoadError = false
+                        }
+                    }
+                    is DsbotApi.Result.Failure -> {
+                        startingNewPart = false
+                        notice = work.keepwriting.core.ChatRecovery.newPartErrorMessage("network", null)
+                        noticeIsLoadError = false
+                    }
+                }
+            }
+        })
+    }
+
+    /**
+     * 找回丢失会话（dsbot043-chat-recovery）：POST /api/bot recover-session {botId} → {sessionId, recovered}；
+     * Agent 模式不触发，单次发出不自动重试，成功后刷新 state 并重开私聊。
+     */
+    fun recoverSession() {
+        if (agent || recoveringSession) return
+        recoveringSession = true
+        execute(Runnable {
+            val id = botId ?: run {
+                recoveringSession = false
+                return@Runnable
+            }
+            api("recover-session", work.keepwriting.core.ChatRecovery.recoverSessionRequest(id)) { res ->
+                if (botId != id) return@api
+                recoveringSession = false
+                when (res) {
+                    is DsbotApi.Result.Ok -> {
+                        val decoded = work.keepwriting.core.ChatRecovery.decodeRecoverResult(res.value)
+                        loadErrorCode = null
+                        loadErrorMessage = null
+                        interrupted = false
+                        invalidate(id)
+                        onStateRefresh?.invoke()
+                        openOnExecutor(id, {
+                            notice = work.keepwriting.core.ChatRecovery.recoverSuccessMessage(decoded)
+                            noticeIsLoadError = false
+                        }, jump = true)
+                    }
+                    is DsbotApi.Result.BotError -> {
+                        notice = work.keepwriting.core.ChatRecovery.recoverSessionErrorMessage(res.code, res.message)
+                        noticeIsLoadError = false
+                    }
+                    is DsbotApi.Result.Failure -> {
+                        notice = work.keepwriting.core.ChatRecovery.recoverSessionErrorMessage("network", null)
+                        noticeIsLoadError = false
+                    }
+                }
+            }
+        })
     }
 
     /** 打开旧分段（或切回当前分段）：切换后重取显示对应分段条目。 */
@@ -636,19 +878,25 @@ class ChatController(
         statsText = null
     }
 
-    // ---- 附件（dsbot-attachments）----
+    // ---- 附件（dsbot-attachments / dsbot043-attachments）----
 
-    /** 待发送附件：Idle 待上传 / Uploading / Ready(receipt) / Failed(原因，可重试)。 */
-    data class PendingAttachment(
+    /** 待发送附件：Idle 待上传 / Uploading / Ready(receiptId 或 stagedId) / Failed(原因，可重试)。 */
+    class PendingAttachment(
         val id: Long,
         val name: String,
         val bytes: ByteArray,
         val isImage: Boolean,
         val mediaType: String?,
+        var staged: Boolean = false,
+        /** attachIo 后台线程采样解码好的缩略图（不占主线程，也不写入日志）。 */
+        val preview: android.graphics.Bitmap? = null,
     ) {
         var status by mutableStateOf("idle") // idle|uploading|ready|failed
         var receiptId by mutableStateOf<String?>(null)
+        var stagedId by mutableStateOf<String?>(null)
         var failReason by mutableStateOf<String?>(null)
+
+        override fun toString(): String = "PendingAttachment(id=$id, isImage=$isImage, bytes=${bytes.size}, staged=$staged, status=$status)"
     }
 
     val attachments = mutableStateListOf<PendingAttachment>()
@@ -656,68 +904,115 @@ class ChatController(
 
     /** 选取完成加入附件栏并立即上传（App 主线程调用；状态变更经 executor）。 */
     fun addAttachment(name: String?, mediaType: String?, bytes: ByteArray) {
-        val att = PendingAttachment(
-            id = nextAttachmentId++,
-            name = name?.takeIf { it.isNotBlank() } ?: "file",
-            bytes = bytes,
-            isImage = mediaType?.startsWith("image/") == true,
-            mediaType = mediaType,
-        )
         execute(Runnable {
-            attachments.add(att)
-            uploadAttachment(att)
+            val isImage = mediaType?.lowercase()?.startsWith("image/") == true
+            val cleanName = name?.takeIf { it.isNotBlank() } ?: "file"
+            enqueuePickedAttachment(cleanName, mediaType, bytes, isImage, preview = null)
         })
     }
 
     /**
-     * 从 ContentResolver URI 读取附件（相册/文件选择器/相机输出）：读字节与查显示名
-     * 都在 executor 后台执行（大文件不阻塞主线程）。相机临时文件读后即删。
+     * 从 ContentResolver URI 读取附件（相册/文件选择器/相机输出）：先按系统元数据预拦明显超限大文件，
+     * 读取、照片压缩（photo-compress）与缩略图采样解码都在 attachIo 后台线程执行（不阻塞主线程与状态 executor）。
+     * 相机临时文件读后及任何异常路径均立即删除（tech/android-client server-image-handling）。
      */
-    fun addAttachmentFromUri(resolver: android.content.ContentResolver, uri: android.net.Uri, deleteAfterRead: Boolean = false) {
-        // 读取与照片压缩（解码/旋转/编码可达秒级）在附件 IO 线程执行，不阻塞状态 executor；
-        // 结果投回 executor 入附件栏并上传（dsbot-outbox-retry）
-        attachIo.execute {
-            val packed = runCatching {
-                val rawName = queryDisplayName(resolver, uri)
-                val rawType = resolver.getType(uri)
-                val raw = resolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
-                if (raw.isEmpty()) null else ImageCompress.maybeCompress(raw, rawType, rawName)
-            }.getOrNull()
-            if (deleteAfterRead) runCatching { resolver.delete(uri, null, null) }
-            execute(Runnable {
-                if (packed == null) {
-                    notice = tr("无法读取所选内容", "Cannot read the selected item")
-                    return@Runnable
-                }
-                val att = PendingAttachment(
-                    id = nextAttachmentId++,
-                    name = packed.name,
-                    bytes = packed.bytes,
-                    isImage = packed.mediaType?.startsWith("image/") == true,
-                    mediaType = packed.mediaType,
+    fun addAttachmentFromUri(
+        resolver: android.content.ContentResolver,
+        uri: android.net.Uri,
+        deleteAfterRead: Boolean = false,
+        pickedAsImage: Boolean = false,
+    ) {
+        execute(Runnable {
+            val originBotId = botId
+            val snapshotMode = attachmentMode()
+            val snapshotLimits = imageLimits()
+            val snapshotBatch = attachments.map { work.keepwriting.core.StagedAttachments.BatchItem(it.isImage, it.bytes.size.toLong()) }
+            val snapshotAllStaged = attachments.all { it.staged }
+            attachIo.execute {
+                val read = ImageCompress.readPickedUri(
+                    resolver = resolver,
+                    uri = uri,
+                    mode = snapshotMode,
+                    limits = snapshotLimits,
+                    existingBatch = snapshotBatch,
+                    existingAllStaged = snapshotAllStaged,
+                    pickedAsImage = pickedAsImage,
+                    deleteAfterRead = deleteAfterRead,
                 )
-                attachments.add(att)
-                uploadAttachment(att)
-            })
-        }
+                execute(Runnable {
+                    if (botId != originBotId) {
+                        (read as? ImageCompress.PickedRead.Ready)?.preview?.recycle()
+                        return@Runnable
+                    }
+                    when (read) {
+                        is ImageCompress.PickedRead.Rejected -> {
+                            notice = work.keepwriting.core.StagedAttachments.validationMessage(read.error, snapshotLimits)
+                            noticeIsLoadError = false
+                        }
+                        ImageCompress.PickedRead.Unreadable -> {
+                            notice = tr("无法读取所选内容", "Cannot read the selected item")
+                            noticeIsLoadError = false
+                        }
+                        is ImageCompress.PickedRead.Ready ->
+                            enqueuePickedAttachment(read.name, read.mediaType, read.bytes, read.isImage, read.preview)
+                    }
+                })
+            }
+        })
     }
 
-    private val attachIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "attach-io").apply { isDaemon = true } }
-
-
-    private fun queryDisplayName(resolver: android.content.ContentResolver, uri: android.net.Uri): String {
-        runCatching {
-            resolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
-                if (c.moveToFirst()) {
-                    val idx = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (idx >= 0) {
-                        c.getString(idx)?.takeIf { it.isNotBlank() }?.let { return it }
-                    }
+    /** 在 executor 线程终检 state.imageLimits 并按当前远端模式入栏上传；单批保持同一上传通道，禁止混合提交。 */
+    private fun enqueuePickedAttachment(
+        name: String,
+        mediaType: String?,
+        bytes: ByteArray,
+        isImage: Boolean,
+        preview: android.graphics.Bitmap?,
+    ) {
+        val mode = attachmentMode()
+        val limits = imageLimits()
+        val existing = attachments.map { work.keepwriting.core.StagedAttachments.BatchItem(it.isImage, it.bytes.size.toLong()) }
+        val useStaged = work.keepwriting.core.StagedAttachments.shouldUseStaged(mode, isImage, attachments.all { it.staged })
+        if (useStaged) {
+            val err = work.keepwriting.core.StagedAttachments.validateCandidate(
+                isImage = isImage,
+                name = name,
+                mediaType = mediaType,
+                byteCount = bytes.size.toLong(),
+                existing = existing,
+                limits = limits,
+            )
+            if (err != null) {
+                preview?.recycle()
+                notice = work.keepwriting.core.StagedAttachments.validationMessage(err, limits)
+                noticeIsLoadError = false
+                return
+            }
+        }
+        // 目标通道落回旧链路（0.3.10 混合图片+普通文件，或重连降级为旧远端）时，整批迁移重传到旧链路
+        if (!useStaged) {
+            for (prev in attachments) {
+                if (prev.staged) {
+                    prev.staged = false
+                    prev.stagedId = null
+                    uploadAttachment(prev)
                 }
             }
         }
-        return uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "file"
+        val att = PendingAttachment(
+            id = nextAttachmentId++,
+            name = name.ifBlank { "file" },
+            bytes = bytes,
+            isImage = isImage,
+            mediaType = mediaType,
+            staged = useStaged,
+            preview = preview,
+        )
+        attachments.add(att)
+        uploadAttachment(att)
     }
+
+    private val attachIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "attach-io").apply { isDaemon = true } }
 
     fun removeAttachment(id: Long) {
         execute(Runnable { attachments.removeAll { it.id == id } })
@@ -731,14 +1026,53 @@ class ChatController(
     }
 
     private fun uploadAttachment(att: PendingAttachment) {
+        att.status = "uploading"
+        att.failReason = null
+        if (att.staged) {
+            att.stagedId = null
+            val endpoint = if (att.isImage) "stage-image" else "stage-file"
+            stageUpload(
+                endpoint,
+                {
+                    val b64 = work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(att.bytes)
+                    if (att.isImage) {
+                        work.keepwriting.core.StagedAttachments.stageImageRequest(att.mediaType ?: "image/jpeg", b64, att.name)
+                    } else {
+                        work.keepwriting.core.StagedAttachments.stageFileRequest(att.name, b64)
+                    }
+                },
+            ) { res ->
+                if (attachments.none { it.id == att.id } || !att.staged) return@stageUpload
+                when (res) {
+                    is DsbotApi.Result.Ok -> {
+                        val id = work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)
+                        if (id != null) {
+                            att.stagedId = id
+                            att.status = "ready"
+                        } else {
+                            att.status = "failed"
+                            att.failReason = tr("暂存应答无法解析", "Stage response could not be read")
+                        }
+                    }
+                    is DsbotApi.Result.BotError -> {
+                        att.status = "failed"
+                        att.failReason = work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = !att.isImage)
+                    }
+                    is DsbotApi.Result.Failure -> {
+                        att.status = "failed"
+                        att.failReason = tr("上传失败（网络）", "Upload failed (network)")
+                    }
+                }
+            }
+            return
+        }
         val sid = currentSessionId ?: run {
             att.status = "failed"
             att.failReason = tr("会话未就绪", "Session not ready")
             return
         }
-        att.status = "uploading"
-        att.failReason = null
         upload(sid, att.name, att.mediaType, att.bytes) { res ->
+            if (attachments.none { it.id == att.id } || att.staged) return@upload
             when (res) {
                 is DsbotApi.Result.Ok -> {
                     val decoded = work.keepwriting.core.AttachmentMessages.decodeUpload(res.value)
@@ -763,58 +1097,125 @@ class ChatController(
     }
 
     /**
-     * 发送：有附件时要求全部 ready（uploading/failed 提示），经 mux session/prompt 提交
-     * （content = file receipts + text），成功后清附件栏并乐观上屏；纯文本仍走 send。
+     * 发送：有附件时要求全部 ready（uploading/failed 提示），0.4.3/send-images 经 POST /api/bot send 提交
+     * （images/files + requestId 去重），旧远端经 mux session/prompt 提交；纯文本仍走 send。
      */
-    fun sendOrAttach(text: String): Boolean {
-        if (attachments.isEmpty()) return send(text)
-        // 校验与提交整体收敛 executor（attachments/currentSessionId 只在 executor 读写）；
-        // 拒绝路径经 notice 反馈（UI 的发送按钮在附件 uploading/failed 时已禁用）
+    fun sendOrAttach(text: String, mode: String? = null): Boolean {
+        if (attachments.isEmpty()) return send(text, mode = mode)
+        // 同步前检会话与附件就绪态，避免 0.4.3 暂存就绪但会话尚未就绪时返回 true 误清空输入框草稿
+        if (currentSessionId == null) {
+            notice = tr("会话未就绪，稍候再发", "Session not ready, try again shortly")
+            noticeIsLoadError = false
+            return false
+        }
+        if (attachments.any { it.status == "uploading" }) {
+            notice = tr("附件还在上传", "Attachments are still uploading")
+            noticeIsLoadError = false
+            return false
+        }
+        if (attachments.any { it.status == "failed" }) {
+            notice = tr("有附件上传失败，重试或移除后再发", "An attachment failed to upload. Retry or remove it, then send")
+            noticeIsLoadError = false
+            return false
+        }
+        if (attachments.any { it.status != "ready" }) return false
+        // 最终状态校验与提交仍收敛 executor（attachments/currentSessionId 在 executor 串行修改）
         execute(Runnable {
             val sid = currentSessionId ?: run {
                 notice = tr("会话未就绪，稍候再发", "Session not ready, try again shortly")
+                noticeIsLoadError = false
                 return@Runnable
             }
             if (attachments.any { it.status == "uploading" }) {
                 notice = tr("附件还在上传", "Attachments are still uploading")
+                noticeIsLoadError = false
                 return@Runnable
             }
             if (attachments.any { it.status == "failed" }) {
                 notice = tr("有附件上传失败，重试或移除后再发", "An attachment failed to upload. Retry or remove it, then send")
+                noticeIsLoadError = false
                 return@Runnable
             }
             if (attachments.any { it.status != "ready" }) return@Runnable
             if (attachments.isEmpty()) return@Runnable // 连点：上一次已把附件转入发送箱，不再发出空消息
-            sendAttachmentsOnExecutor(sid, text)
+            sendAttachmentsOnExecutor(sid, text, mode = mode)
         })
         return true
     }
 
-    /** 带附件消息进入发送箱：回执与附件名转入本地行并清空附件栏，重试时原样重发（dsbot-outbox-retry）。 */
-    private fun sendAttachmentsOnExecutor(@Suppress("UNUSED_PARAMETER") sid: String, text: String) {
-        val receipts = attachments.mapNotNull { it.receiptId }
+    /** 带附件消息进入发送箱：staged id 或旧版回执转入本地行并清空附件栏，重试时原样重发（含 requestId 去重）。 */
+    private fun sendAttachmentsOnExecutor(@Suppress("UNUSED_PARAMETER") sid: String, text: String, mode: String? = null) {
+        val allStaged = attachments.all { it.staged }
+        val allLegacy = attachments.none { it.staged }
+        if (!allStaged && !allLegacy) {
+            notice = tr("附件上传通道不一致，请重新选择", "Attachment upload mode changed. Please re-select")
+            noticeIsLoadError = false
+            return
+        }
         val visible = buildString {
             if (text.isNotEmpty()) append(text).append('\n')
             attachments.forEach { append(tr("[附件] ", "[Attachment] ")).append(it.name).append('\n') }
         }.trimEnd()
-        attachments.clear()
-        enqueue(text.trim(), visible, receipts)
+        if (allStaged) {
+            val images = attachments.filter { it.isImage }.mapNotNull { it.stagedId }
+            val files = attachments.filter { !it.isImage }.mapNotNull { it.stagedId }
+            if (images.size + files.size != attachments.size) {
+                notice = tr("有附件暂存未完成，请重试", "An attachment is not staged yet. Please retry")
+                noticeIsLoadError = false
+                return
+            }
+            attachments.clear()
+            enqueue(
+                text = text.trim(),
+                display = visible,
+                receipts = emptyList(),
+                stagedImages = images,
+                stagedFiles = files,
+                requestId = work.keepwriting.core.StagedAttachments.newRequestId(),
+                useBotSend = true,
+                mode = mode,
+            )
+        } else {
+            val receipts = attachments.mapNotNull { it.receiptId }
+            if (receipts.size != attachments.size) {
+                notice = tr("有附件上传未完成，请重试", "An attachment upload is incomplete. Please retry")
+                noticeIsLoadError = false
+                return
+            }
+            attachments.clear()
+            enqueue(text.trim(), visible, receipts, requestId = work.keepwriting.core.StagedAttachments.newRequestId(), useBotSend = false)
+        }
     }
 
     /** UI 侧提示写入（图片保存结果等）。 */
 
-    /** 卡片作答（dsbot-interactive-cards）：/api/bot 写端点，成功后回调（调用方消隐卡片）。 */
+    /** 卡片作答（dsbot-interactive-cards / dsbot043-user-questions）：/api/bot 写端点，成功后回调（调用方消隐卡片）。 */
     fun answerCard(endpoint: String, payloadJson: String, onDone: (Boolean) -> Unit) {
+        val isUserQuestion = work.keepwriting.core.UserQuestions.isEndpoint(endpoint)
         execute(Runnable {
             api(endpoint, payloadJson) { res ->
                 when (res) {
-                    is DsbotApi.Result.Ok -> onDone(true)
+                    is DsbotApi.Result.Ok -> {
+                        if (isUserQuestion) onStateRefresh?.invoke()
+                        onDone(true)
+                    }
                     is DsbotApi.Result.BotError -> {
-                        notice = work.keepwriting.core.ChatBars.actionError(res.code)
+                        notice = if (isUserQuestion) {
+                            work.keepwriting.core.UserQuestions.errorMessage(res.code, res.message)
+                        } else {
+                            work.keepwriting.core.ChatBars.actionError(res.code)
+                        }
+                        noticeIsLoadError = false
+                        if (isUserQuestion && res.code == "bot/stale") onStateRefresh?.invoke()
                         onDone(false)
                     }
                     is DsbotApi.Result.Failure -> {
-                        notice = work.keepwriting.core.ChatBars.actionError("network")
+                        notice = if (isUserQuestion) {
+                            work.keepwriting.core.UserQuestions.errorMessage(null, null)
+                        } else {
+                            work.keepwriting.core.ChatBars.actionError("network")
+                        }
+                        noticeIsLoadError = false
                         onDone(false)
                     }
                 }

@@ -206,6 +206,13 @@ class DsbotFixturesTest {
             "room-todo-clear-empty.json", "task-cancel-refused.json", "task-note-unknown-room.json",
             "update-check-043.json", "feed-stream-043.sse", "provider-detail-043.json", "provider-models-save-removed-043.json",
             "set-prefs-approval-model-local-043.json", "set-prefs-approval-model-invalid-043.json",
+            "stage-image-invalid-043.json", "stage-file-invalid-043.json", "send-stale-file-043.json", "send-dup-attachment-043.json",
+            "new-part-not-overflow-043.json", "new-part-unknown-bot-043.json", "recover-session-unknown-bot-043.json",
+            "live-inbox-043.json",
+            "live-sync-bottails-043.json", "live-sync-room-inc-043.json",
+            "resume-work-stale-043.json", "cancel-work-stale-043.json", "resume-room-pause-stale-043.json",
+            "bot-steer-queue-unknown-043.json", "bot-move-to-background-unknown-043.json", "session-queue-update-unknown-043.json",
+            "session-question-answer-unknown-043.json", "session-question-dismiss-unknown-043.json",
         )
         for (name in names) {
             val text = fixture(name)
@@ -230,6 +237,13 @@ class DsbotFixturesTest {
             "room-todo-clear-empty.json", "task-cancel-refused.json", "task-note-unknown-room.json",
             "update-check-043.json", "provider-detail-043.json", "provider-models-save-removed-043.json",
             "set-prefs-approval-model-local-043.json", "set-prefs-approval-model-invalid-043.json",
+            "stage-image-invalid-043.json", "stage-file-invalid-043.json", "send-stale-file-043.json", "send-dup-attachment-043.json",
+            "new-part-not-overflow-043.json", "new-part-unknown-bot-043.json", "recover-session-unknown-bot-043.json",
+            "live-inbox-043.json",
+            "live-sync-bottails-043.json", "live-sync-room-inc-043.json",
+            "resume-work-stale-043.json", "cancel-work-stale-043.json", "resume-room-pause-stale-043.json",
+            "bot-steer-queue-unknown-043.json", "bot-move-to-background-unknown-043.json", "session-queue-update-unknown-043.json",
+            "session-question-answer-unknown-043.json", "session-question-dismiss-unknown-043.json",
         )) {
             assertContentRedacted(parse(name), inContent = false, name)
         }

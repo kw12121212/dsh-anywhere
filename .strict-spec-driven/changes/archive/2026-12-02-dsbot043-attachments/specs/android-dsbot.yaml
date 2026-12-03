@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    staged-attachments-043:
+      strength: MUST
+      statement: 连接支持 0.4.3 暂存附件的远端（state 含 imageLimits）或声明 send-images 能力的远端时，Android 原生私聊与群聊支持经 /api/bot 发送图片与文件并查看下载附件：(1) 门控与降级：state.imageLimits 存在时，图片经 stage-image、文件经 stage-file 逐个顺序暂存并随 send {sessionId, text, images[], files[], requestId} 提交（私聊与群聊共用）；仅 hello 声明 send-images 且无 state.imageLimits 时（0.3.10），纯图片批次走 stage-image + send，含普通文件的批次保留既有 uploadFileBinary + session/prompt 链路；两者皆无（0.3.6 / LEGACY）保持既有附件链路不变；(2) 本地预校验与压缩：照片继续遵循 photo-compress 规格（长边 > 2048 按 EXIF 校正后等比缩小并以 JPEG 82 重编码），上传前按 state.imageLimits（缺省单图/单文件 16 MB、单批 64 MB、每类最多 20 件、图片仅 jpeg/png/webp/gif）在本地拦下超限或不支持类型的附件并给出可读提示；大文件在读入内存前先按系统元数据拦下；(3) 预览与重试去重：附件栏在后台线程采样解码显示已选图片缩略图预览与文件名、支持移除与单件失败重试，取消拍照时删除临时空文件；每条消息固定一个 UUID requestId，发送失败进入发送箱不自动重试，手动重试复用同一 requestId 防重复投递，远端无 fileUploads（bot/refused）或暂存过期（bot/stale）给出可读原因；(4) 显示与分块下载：私聊与群聊用户消息展示 imageRefs、fileRefs（文件名与大小）与来源标注 via（IM 平台或 API），无正文纯附件用户消息不显示空白文本气泡；点击 fileRefs 文件附件经既有 file-download 分块下载并支持打开、分享与文本类阅读全文，支持进度展示与取消；附件字节、base64 与隐私文件名不写入日志与诊断上报；文案随 App 语言切换中英文。
+      scenarios:
+        send-image-and-file-v043:
+          - GIVEN: 团队已连接 DS-Bot 0.4.3（state 含 imageLimits），打开私聊或群聊
+          - WHEN: 从相册选择一张图片与从文件选择器选择一个文件，确认附件栏出现缩略图预览与文件项且状态就绪后提交发送
+          - THEN: 图片经 stage-image、文件经 stage-file 顺序暂存后随 send {sessionId, text, images, files, requestId} 提交；输入框与附件栏清空；消息落定后网页端与 Bot 看到同一图片与文件，聊天气泡下方显示可查看的图片与可下载的 fileRefs 条目
+        exceeds-limit-blocked-locally:
+          - GIVEN: 远端 state.imageLimits 限制单文件不超过 16 MB、单批不超过 64 MB、图片仅限 jpeg/png/webp/gif
+          - WHEN: 用户选择超出单件上限、超出单批 64 MB 上限或非允许图片类型的附件
+          - THEN: App 在本地立即拦下并显示可读原因提示，不发起 stage-image/stage-file 上传，已选合法附件保持不变
+        file-refs-chunked-download-and-via:
+          - GIVEN: 私聊或群聊中存在携带 fileRefs（{attachmentId, name, bytes}）与 via（如 weixin 或 api）的用户消息
+          - WHEN: 查看该消息并点击文件附件条目选择打开或阅读全文
+          - THEN: 消息显示来源标注与带大小的文件附件行，点击后经 file-download {sessionId, attachmentId, offset} 分块下载（显示进度并可取消）并交系统打开或进入文本阅读器
+        retry-reuses-request-id-and-refusal:
+          - GIVEN: 在 0.4.3 聊天中发送带附件消息时发生网络失败，或宿主无 fileUploads 导致 stage-file 回 bot/refused
+          - WHEN: 查看失败提示并手动点按发送箱重试
+          - THEN: App 不自动重试；宿主拒绝显示可读原因且允许移除该附件；手动重试发送箱条目时复用原 requestId 与暂存引用，服务端去重后只落定一条消息
+        legacy-0310-and-036-degrade:
+          - GIVEN: 远端为 0.3.10（无 state.imageLimits、hello 声明 send-images）或 0.3.6（LEGACY）
+          - WHEN: 在 0.3.10 发送纯图片与发送普通文件，以及在 0.3.6 发送图片或文件
+          - THEN: 0.3.10 纯图片走 stage-image + send、含普通文件走既有 uploadFileBinary + session/prompt；0.3.6 全部走既有附件链路，既有功能不受影响
+  MODIFIED: {}
+  REMOVED: {}

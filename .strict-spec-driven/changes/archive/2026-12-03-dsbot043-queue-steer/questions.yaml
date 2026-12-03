@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-queue-steer
+open: []
+resolved:
+  - id: requirement-problem
+    question: 当前痛点是什么？
+    context: dsbot043-queue-steer 计划
+    answer: Bot 忙碌回复时手机端无法继续发消息插话或排队，也无法管理已排队消息或将长回合转到后台。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 为什么现在做？
+    context: dsbot-043-chat 里程碑依赖顺序
+    answer: 前置依赖 dsbot043-attachments 已归档，roadmap-recommend 推荐推进第 7/8 项。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成标准是什么？
+    context: dsbot-043-chat 验收
+    answer: 0.4.3 下忙碌时可选择插话/排队发送，队列条可逐条插话、编辑纯文本、删除及全部插话（session-queue-update 不可用时降级为仅插话），顶部可按 canBackground 转到后台；0.3.10 维持旧行为；真实 0.4.3 探针、单测、模拟器验收与全仓库回归全部通过。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: session-queue-update 经 /api/bot 是否可用？
+    context: 提案前实测要求
+    answer: 已由 ProbesQueueSteer043 在本机真实 0.4.3 实测确认可达（回 bot/not-found Unknown session），故默认开启逐条插话/编辑/删除与全部插话，并保留端点不可用时自动降级到 bot-steer-queue 的防护。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 明确不做什么？
+    context: 范围边界
+    answer: 不改群聊发送模式，不涉及其他平台客户端，不将排队消息正文或编辑内容写入日志与诊断上报。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

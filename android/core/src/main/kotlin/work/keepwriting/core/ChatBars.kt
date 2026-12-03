@@ -46,9 +46,21 @@ object ChatBars {
         val appName: String,
     )
 
-    /** 修复卡：title 为可读原因，guidance 为修复指引；topUp 时显示「去充值」（TOP_UP_URL）。 */
-    /** [fixInProviders]：修复手段（填写或更换 API key）在 App 的「模型与服务商」页（dsbot-models-providers）。 */
-    data class Repair(val code: String, val title: String, val guidance: String, val topUp: Boolean, val fixInProviders: Boolean = false)
+    /**
+     * 修复卡：title 为可读原因，guidance 为修复指引；topUp 时显示「去充值」（TOP_UP_URL）；
+     * fixInProviders 时提供直达「模型与服务商」页；canStartNewPart/canSwitchModel 用于 0.4.3
+     * CONTEXT_WINDOW_EXCEEDED 提供「开新段继续」（new-part）与「换模型」（dsbot043-chat-recovery）。
+     */
+    data class Repair(
+        val code: String,
+        val title: String,
+        val guidance: String,
+        val topUp: Boolean,
+        val fixInProviders: Boolean = false,
+        val canStartNewPart: Boolean = false,
+        val canSwitchModel: Boolean = false,
+        val failureSessionId: String? = null,
+    )
 
     data class Stage(val title: String, val status: String)
 
@@ -147,17 +159,27 @@ object ChatBars {
 
     // ---- 模型失败修复卡 ----
 
-    fun repair(state: Json.Value.Object?, botId: String, lang: Lang = I18n.lang): Repair? {
+    fun repair(state: Json.Value.Object?, botId: String, lang: Lang = I18n.lang, sessionId: String? = null): Repair? {
         val bot = botOf(state, botId) ?: return null
-        val blocked = bot.obj("blocked") ?: return null
-        val code = blocked.str("code")?.takeIf { it.isNotEmpty() } ?: return null
-        val provider = blocked.str("provider")
-        val status = blocked.num("status")
         val name = clip(bot.str("name") ?: botId, TITLE_MAX)
-        return repairOf(code, provider, status, name, lang)
+        val blocked = bot.obj("blocked")
+        if (blocked != null) {
+            val code = blocked.str("code")?.takeIf { it.isNotEmpty() }
+            if (code != null) {
+                val base = repairOf(code, blocked.str("provider"), blocked.num("status"), name, lang)
+                return if (code == ChatRecovery.OVERFLOW_CODE) {
+                    base.copy(failureSessionId = sessionId ?: bot.str("sessionId"))
+                } else {
+                    base
+                }
+            }
+        }
+        val overflow = ChatRecovery.overflowFailure(state, botId, sessionId) ?: return null
+        return repairOf(ChatRecovery.OVERFLOW_CODE, overflow.provider, overflow.status, name, lang)
+            .copy(failureSessionId = overflow.sessionId)
     }
 
-    /** blocked 代码到文案（对齐网页端 failureText/fixesFor；密钥内容从不出现）。 */
+    /** blocked / 溢出失败代码到文案（对齐网页端 failureText/fixesFor；密钥内容从不出现）。 */
     fun repairOf(code: String, provider: String?, status: Long?, botName: String, lang: Lang = I18n.lang): Repair {
         val zh = lang == Lang.ZH
         val p = providerName(provider, lang)
@@ -171,6 +193,9 @@ object ChatBars {
         val localFix = if (zh) "请在运行 dsh 的电脑上检查该本地 Agent，处理后点「重试」。"
         else "Check this local agent on the computer running dsh, then tap Retry."
         val (title, guidance) = when (code) {
+            ChatRecovery.OVERFLOW_CODE -> (if (zh) "对话已超出模型的上下文窗口" else "This conversation no longer fits in the context window") to
+                (if (zh) "这段对话已超出上下文窗口。可点「开新段继续」换到新的一段，或在 Bot 详情更换上下文更大的模型。"
+                else "Start a new part to continue, or switch to another model in the Bot's details.")
             "MISSING_CREDENTIAL" -> (if (zh) "$botName 使用的模型还没有 API key" else "$botName's model has no API key yet") to keyFix
             "INVALID_CREDENTIAL" -> (if (zh) "API key 格式不对" else "This API key is not in the right format") to keyFix
             "AUTH" -> (if (zh) "$p 未接受当前 API key$st" else "$p did not accept the current API key$stEn") to keyFix
@@ -193,7 +218,16 @@ object ChatBars {
                 (if (zh) "请在电脑上的网页端查看原因并处理，然后点「重试」。"
                 else "Check the cause in the web app on your computer, then tap Retry.")
         }
-        return Repair(code, title, guidance, topUp, fixInProviders = code in KEY_CODES)
+        val isOverflow = code == ChatRecovery.OVERFLOW_CODE
+        return Repair(
+            code = code,
+            title = title,
+            guidance = guidance,
+            topUp = topUp,
+            fixInProviders = code in KEY_CODES,
+            canStartNewPart = isOverflow,
+            canSwitchModel = isOverflow,
+        )
     }
 
     /** 修复手段是填写或更换 API key 的失败代码（可直达「模型与服务商」页）。 */

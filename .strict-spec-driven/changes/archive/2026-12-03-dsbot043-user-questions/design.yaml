@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-user-questions
+approach:
+  - 在 android/core 新增 UserQuestions.kt 负责解码 state.userQuestions[]，区分 kind=question（单/多题、单选/多选、自定义输入）与 kind=plan-review（计划详情展示、批准按钮与修改意见输入提交），区分 mode=blocking（可作答可关闭）与 mode=continued（持久化续答，不展示关闭按钮避免必然触发 bot/stale），提供 deadlineAt 剩余秒数与超时只读判定，构造完全匹配 normalizeAnswers 语义的 session-question-answer 与 session-question-dismiss 请求体。PendingDock.collect 汇集匹配当前 sessionIds 的 userQuestions 条目（Kind.USER_QUESTION 与 Kind.PLAN_REVIEW），PendingDockViews.kt 在 DockArea 内按类型渲染对应交互卡并由 1 秒 LaunchedEffect 驱动倒计时，超时后立即禁用全部输入与操作按钮保持只读。ChatController.answerCard 对 session-question-* 端点采用 UserQuestions.errorMessage 映射并在 bot/stale 或成功后触发静默 state 刷新。
+decisions:
+  field-presence-gating-and-mode-aware-dismiss:
+    decision: 以 state.userQuestions 数组字段存在门控消费，并按 mode 区分关闭按钮（仅 blocking 显示关闭）
+    rationale: ProbesUserQuestions043 已在真实 0.4.3 证实 session-question-answer 与 session-question-dismiss 经 /api/bot 均可达；session-controls.js:953 仅对 blocking 挂起项允许 dismiss、对 continued 返回 bot/stale，因此按 mode 显隐关闭按钮可避免无意义报错。
+  strict-all-questions-answered-before-submit:
+    decision: 多题提交前校验每道题均已选选项或填写非空自定义内容，请求体按题目顺序覆盖全部 question.id
+    rationale: 对齐上游 session-controls.js:244 normalizeAnswers（要求每个 question.id 精确出现一次），避免无效往返与局部遗漏。
+  client-countdown-and-readonly-on-expiry:
+    decision: 带 deadlineAt 的限时提问在停靠区每秒刷新倒计时，到达 deadlineAt 后所有交互控件切换只读
+    rationale: 防止用户在远端已触发 ASK_TIMED_OUT 后仍白费输入或误点提交，与需求「超时后只读」一致。
+alternatives:
+  - option: 将 live.userQuestions 与旧 state.questions 合并成同一 Payload.Question 数据类
+    reason: 0.4.3 userQuestions 支持多题数组、plan-review 意图、mode、timed/deadlineAt 且端点与请求体（requestId + answers[]）均与旧版单题 answer-question 不同，独立模型更清晰且零回归风险。
+risks:
+  - 客户端与服务端时钟可能存在轻微偏差：若超时临界点提交返回 bot/stale，控制器给出清晰提示并立即静默刷新 state 同步最新状态。

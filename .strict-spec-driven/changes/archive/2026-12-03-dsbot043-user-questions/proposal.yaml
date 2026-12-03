@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-user-questions
+  status: proposed
+summary:
+  what:
+    - 在 android/core 新增 UserQuestions.kt（解码 live.userQuestions[]、构造 session-question-answer / session-question-dismiss 请求体、多题完整性校验、计划审阅批准/修改意见构造、截止倒计时与超时判定及安全错误映射），并接入 PendingDock.kt；在 PendingDockViews.kt 新增结构化提问与计划审阅卡片（多题、单/多选、自定义输入、计划审阅批准与修改意见、1 秒倒计时与超时后只读）；补齐 ProbesUserQuestions043、两份实测脱敏夹具、FINDINGS 第 54 节、单测与 mock --manage --v043 模拟器验收。
+  why:
+    - DS-Bot 0.4.3 通过 live.userQuestions[] 下发来自 DSH 会话的结构化提问（含多题、单选/多选、自定义答案、限时截止）与计划审阅（plan-review），并提供 session-question-answer / session-question-dismiss 端点；当前 Android 停靠区仅消费旧版 state.questions，无法在手机上查看、作答或关闭 0.4.3 的结构化提问与计划审阅。
+scope:
+  in:
+    - UserQuestions.kt：解码 live.userQuestions[]、answer/dismiss 请求体、多题完整作答校验、计划审阅批准/修改意见、倒计时与超时只读、错误文案与防日志泄露
+    - PendingDock.kt 与 PendingDockViews.kt：停靠区汇集当前会话的 live.userQuestions[] 并渲染结构化提问卡与计划审阅卡（含超时只读与 continued 模式隐藏关闭按钮）
+    - ChatController.kt：session-question-answer / session-question-dismiss 作答报错可读映射与 bot/stale 静默刷新 state
+    - 真实 0.4.3 探针 ProbesUserQuestions043、两份脱敏夹具与 FINDINGS 第 54 节，mock --manage --v043 与模拟器验收
+  out:
+    - 不改动旧版 state.questions / answer-question / dismiss-question 链路；不涉及 macOS/Windows/Electron 客户端
+unchanged_behavior:
+  - 0.3.10 及更早远端无 userQuestions 字段时停靠区行为与原有一致；用户自定义答案与计划修改意见不写入日志与诊断上报。
+roadmap:
+  milestone: dsbot-043-chat
+  planned_change: dsbot043-user-questions

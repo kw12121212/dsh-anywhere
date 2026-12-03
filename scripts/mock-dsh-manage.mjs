@@ -26,7 +26,7 @@ const MODELS = [
 ]
 const EFFORTS = { 'deepseek/v4': { efforts: MODELS[0].reasoning.efforts } }
 
-export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = false } = {}) {
+export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = false, pushFeed = () => {} } = {}) {
   const team = {
     revision: 100,
     mainBotIds: ['bot-1'],
@@ -67,6 +67,153 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
       { id: 'rev-4', botId: 'bot-2', tool: 'edit', at: Date.now() - 600_000, outcome: 'cancelled', reason: 'The approval was cancelled.', reasonCode: 'cancelled' },
       { id: 'rev-5', botId: 'bot-1', tool: 'bash', at: Date.now() - 120_000, outcome: 'superseded', reason: 'The automatic review was withdrawn.', reasonCode: 'superseded', model: 'deepseek/v4' },
     ] : null,
+  }
+  // 0.4.3 暂存图片与文件（dsbot043-attachments）：state.imageLimits、stage-image/stage-file、send(images/files/requestId)、
+  // 私聊与群聊 fileRefs/via/files 预置与已发消息、file-download 分块与 image 预览/原图
+  const STAGED_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif'])
+  const attCfg = {
+    enabled: v043,
+    fileUploads: true,
+    maxImageBytes: 16 * 1024 * 1024,
+    maxFileBytes: 16 * 1024 * 1024,
+    maxBatchBytes: 64 * 1024 * 1024,
+    mediaTypes: ['image/jpeg', 'image/png', 'image/webp', 'image/gif'],
+  }
+  const stagedImages = new Map()
+  const stagedFiles = new Map()
+  const storedAttachments = new Map()
+  const seenRequestIds = new Set()
+  const attStats = { stageImages: 0, stageFiles: 0, sends: [], dedupHits: 0, downloads: 0 }
+  const seedPng = makeMockPng(64, 64, [45, 130, 220])
+  const seedReport = Buffer.from('# 0.4.3 附件验收文档\n\n这是通过 file-download 分块下载的文本附件内容。\n'.repeat(12), 'utf8')
+  const seedGroupDoc = Buffer.from('群聊用户附件：需求清单 v0.4.3\n1. 图片压缩\n2. 文件暂存\n', 'utf8')
+  storedAttachments.set('att-seed-img', { name: 'preview.png', mime: 'image/png', data: seedPng })
+  storedAttachments.set('att-seed-doc', { name: 'report-043.md', mime: 'text/markdown', data: seedReport })
+  storedAttachments.set('att-room-doc', { name: 'group-spec.txt', mime: 'text/plain', data: seedGroupDoc })
+  const botChats = {
+    'bot-1': v043 ? [
+      { kind: 'user', text: '这是从微信转发过来的参考文件', turn: 1, seq: 1, time: Date.now() - 120_000, sessionId: 's-bot-1', via: 'weixin',
+        imageRefs: [{ attachmentId: 'att-seed-img', mime: 'image/png', name: 'preview.png' }],
+        fileRefs: [{ attachmentId: 'att-seed-doc', name: 'report-043.md', bytes: seedReport.length }] },
+      { kind: 'bot', text: '已收到来自微信的图片与 report-043.md。', turn: 1, seq: 2, time: Date.now() - 110_000, sessionId: 's-bot-1' },
+    ] : [
+      { kind: 'user', text: '你好', turn: 1, seq: 1 },
+      { kind: 'bot', text: '我是 研究主管。', turn: 1, seq: 2 },
+    ],
+  }
+  const roomChats = {
+    'room-1': v043 ? [
+      { id: '1', kind: 'user', text: '群里同步一份文档', turn: 1, seq: 1, time: Date.now() - 90_000,
+        fileRefs: [{ attachmentId: 'att-room-doc', name: 'group-spec.txt', bytes: seedGroupDoc.length }] },
+      { id: '2', kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'deepseek', text: '已查看 group-spec.txt，附上汇总报告。', turn: 1, seq: 2, time: Date.now() - 80_000,
+        files: [{ name: 'report-043.md', sessionId: 'room-1', seq: 2, index: 0 }] },
+    ] : [
+      { id: '1', kind: 'user', text: '大家好', turn: 1, seq: 1, time: Date.now() - 90_000 },
+      { id: '2', kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'deepseek', text: '群聊已就绪。', turn: 1, seq: 2, time: Date.now() - 80_000 },
+    ],
+  }
+  const botSessions = Object.fromEntries(Object.keys(team.bots).map((id) => [id, 's-' + id]))
+  const botParts = {}
+  const recCfg = { enabled: v043, readOnly: false }
+  const recStats = { newParts: 0, legacyNewParts: 0, recovers: 0 }
+  // 0.4.3 统一收件箱与 16 种提醒（dsbot043-inbox）
+  const inboxCfg = { enabled: v043, extraItems: [] }
+  const noticeLog = { boot: 'manage', seq: 0, list: [] }
+  // 0.4.3 增量同步（dsbot043-live-sync）：live.botTails、live.work.activeRooms 与 room-chat {after: tip}
+  const liveSync = {
+    enabled: v043,
+    forceFull: false,
+    activeRooms: new Set(),
+    botTails: {},
+    stats: { roomFull: 0, roomInc: 0, roomFallback: 0 },
+  }
+  // 0.4.3 暂停工作与群接力暂停（dsbot043-paused-work）
+  const pausedWork = {
+    items: [],
+    roomIdlePaused: {},
+    staleNext: false,
+    stats: { resumed: [], cancelled: [], roomResumed: [] },
+  }
+  // 0.4.3 忙碌时排队与插话、转后台（dsbot043-queue-steer）
+  const queueSteer = {
+    workingBots: {},
+    sessionQueues: {},
+    canBackground: {},
+    queueUpdateEnabled: true,
+    stats: { sends: [], steered: [], edited: [], removed: [], steerAll: [], backgrounded: [] },
+  }
+  // 0.4.3 DSH 提问与计划审阅（dsbot043-user-questions）
+  const userQuestions = {
+    items: [],
+    stats: { answered: [], dismissed: [] },
+  }
+  const INBOX_GROUP_ORDER = { decide: 0, fix: 1, suggest: 2 }
+  function seedInboxItems() {
+    const now = Date.now()
+    return [
+      { id: 'question:q-043', kind: 'question', group: 'decide', ref: 'q-043', at: now - 300_000, botId: 'bot-1', sessionId: botSessions['bot-1'], text: '确认本周发布窗口？' },
+      { id: 'approval:ap-task-1', kind: 'approval', group: 'decide', ref: 'ap-task-1', at: now - 260_000, botId: 'bot-1', sessionId: botSessions['bot-1'], taskId: 'task-run-1', taskTitle: 'nightly-audit', tool: 'bash', text: 'bash', note: 'run audit script' },
+      { id: 'secret:sr-043', kind: 'secret', group: 'decide', ref: 'sr-043', at: now - 220_000, botId: 'bot-2', sessionId: botSessions['bot-2'], text: 'PROD_API_KEY', need: 'fill' },
+      { id: 'connector:cr-043', kind: 'connector', group: 'decide', ref: 'cr-043', at: now - 180_000, botId: 'bot-1', sessionId: botSessions['bot-1'], connectorId: 'github', text: 'GitHub' },
+      { id: 'mail:mr-043', kind: 'mail', group: 'decide', ref: 'mr-043', at: now - 150_000, botId: 'bot-3', sessionId: botSessions['bot-3'], text: '周报汇总', to: 'team@example.com' },
+      { id: 'handoff:bot-1:browser', kind: 'handoff', group: 'decide', ref: 'bot-1', at: now - 120_000, botId: 'bot-1', sessionId: botSessions['bot-1'], surface: 'browser', reason: '需要扫码登录后台' },
+      { id: 'blocked:bot-2', kind: 'blocked', group: 'fix', ref: 'bot-2', at: now - 200_000, botId: 'bot-2', sessionId: botSessions['bot-2'], text: 'MISSING_CREDENTIAL', provider: 'glm', status: 401 },
+      { id: 'model:bot-4', kind: 'model', group: 'fix', ref: 'bot-4', at: now - 170_000, botId: 'bot-4', sessionId: botSessions['bot-4'] },
+      { id: 'paused:p-043', kind: 'paused', group: 'fix', ref: 'p-043', at: now - 140_000, botId: 'bot-3', sessionId: botSessions['bot-3'], reason: '等待外部接口恢复' },
+      { id: 'room-paused:room-1', kind: 'room-paused', group: 'fix', ref: 'room-1', at: now - 110_000, roomId: 'room-1', limit: 20, count: 20 },
+      { id: 'learning:lp-043', kind: 'learning', group: 'suggest', ref: 'lp-043', at: now - 90_000, botId: 'bot-1', sessionId: botSessions['bot-1'], proposal: 'skill', text: 'skills/weekly-report.md' },
+    ]
+  }
+  function inboxView() {
+    const map = new Map()
+    const pushItem = (it) => { if (it?.id && !map.has(it.id)) map.set(it.id, it) }
+    for (const a of team.approvals) {
+      if (a.answerable === false || a.review?.status === 'reviewing') continue
+      pushItem({
+        id: `approval:${a.id}`, kind: 'approval', group: 'decide', ref: a.id, at: a.at ?? Date.now(),
+        botId: a.botId, ...(a.roomId ? { roomId: a.roomId } : {}), sessionId: a.sessionId,
+        tool: a.tool, text: a.tool, ...(a.reason ? { note: a.reason } : {}),
+        ...(a.taskId ? { taskId: a.taskId } : {}), ...(a.taskTitle ? { taskTitle: a.taskTitle } : {}),
+      })
+    }
+    for (const pw of pausedWork.items) {
+      pushItem({
+        id: `paused:${pw.id}`, kind: 'paused', group: 'fix', ref: pw.id, at: pw.at ?? Date.now(),
+        botId: pw.from ?? pw.to, ...(pw.roomId ? { roomId: pw.roomId } : {}),
+        reason: pw.reason, text: pw.goal ?? pw.question ?? '',
+      })
+    }
+    for (const [rid, ip] of Object.entries(pausedWork.roomIdlePaused)) {
+      pushItem({
+        id: `room-paused:${rid}`, kind: 'room-paused', group: 'fix', ref: rid, at: ip.at ?? Date.now(),
+        roomId: rid, limit: ip.limit, count: ip.count,
+      })
+    }
+    for (const it of inboxCfg.extraItems) pushItem(it)
+    const items = Array.from(map.values()).sort((a, b) =>
+      (INBOX_GROUP_ORDER[a.group] ?? 1) - (INBOX_GROUP_ORDER[b.group] ?? 1) ||
+      (a.at ?? 0) - (b.at ?? 0) ||
+      String(a.id).localeCompare(String(b.id)),
+    )
+    const counts = { decide: 0, fix: 0, suggest: 0 }
+    for (const it of items) if (it.group in counts) counts[it.group] += 1
+    return { count: items.length, counts, items }
+  }
+  let chatSeq = 20
+  function decodeCanonicalB64(str, maxBytes, allowEmpty) {
+    if (typeof str !== 'string') return { invalid: true }
+    if (str === '') return allowEmpty ? { bytes: Buffer.alloc(0) } : { invalid: true }
+    if (str.length > Math.ceil(maxBytes / 3) * 4) return { tooLarge: true }
+    if (str.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(str)) return { invalid: true }
+    const bytes = Buffer.from(str, 'base64')
+    if (bytes.length > maxBytes) return { tooLarge: true }
+    if (bytes.toString('base64') !== str) return { invalid: true }
+    return { bytes }
+  }
+  function sanitizeName(raw) {
+    const base = String(raw ?? '').split(/[\\/]/).pop() ?? ''
+    const clean = base.replace(/[\x00-\x1f\x7f]/g, '').trim().slice(0, 255)
+    return clean === '.' || clean === '..' ? '' : clean
   }
   const library = []
   // 能力库（dsbot-capabilities，ds-bot 0.3.10 capabilities.js 形态）：web-pack 含 search 与 notes；local-fs 为运维值班提议、未批准的 stdio MCP；
@@ -128,8 +275,8 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     const raw = Buffer.concat(Array.from({ length: h }, () => row))
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
   }
-  // live 键随 Agent 工作状态、浏览器持有状态与待审批列表变化（上游 liveAnswer 按 live 内容生成键）
-  const liveKey = () => 'manage-' + team.revision + '-' + Object.keys(team.agentRunning).sort().join(',') + '-' + JSON.stringify(team.approvals) + '-' + JSON.stringify(browser.holds) + '-' + JSON.stringify(caps.enabled ? capabilityStatuses() : {}) + '-' + conn.liveKey() + '-' + im.liveKey() + '-' + secrets.liveKey() + '-' + mcp.liveKey()
+  // live 键随 Agent 工作状态、浏览器持有状态、待审批列表、0.4.3 收件箱、增量同步、暂停工作与排队/转后台变化（上游 liveAnswer 按 live 内容生成键）
+  const liveKey = () => 'manage-' + team.revision + '-' + Object.keys(team.agentRunning).sort().join(',') + '-' + JSON.stringify(team.approvals) + '-' + JSON.stringify(browser.holds) + '-' + JSON.stringify(caps.enabled ? capabilityStatuses() : {}) + '-' + conn.liveKey() + '-' + im.liveKey() + '-' + secrets.liveKey() + '-' + mcp.liveKey() + '-' + (inboxCfg.enabled ? JSON.stringify(inboxView()) : 'no-inbox') + '-' + (liveSync.enabled ? JSON.stringify({ botTails: liveSync.botTails, activeRooms: [...liveSync.activeRooms] }) : 'no-live-sync') + '-' + JSON.stringify(pausedWork.items) + '-' + JSON.stringify(pausedWork.roomIdlePaused) + '-' + JSON.stringify(queueSteer.workingBots) + '-' + JSON.stringify(queueSteer.sessionQueues) + '-' + JSON.stringify(queueSteer.canBackground) + '-' + JSON.stringify(userQuestions.items)
   // 工作文件夹（dsbot-folders，ds-bot 0.3.10 folders.js 形态）：内存目录树；/home/user/.dsh 是数据目录（guarded）
   const DIRS = new Set(['/', '/home', '/home/user', '/home/user/projects', '/home/user/projects/alpha', '/home/user/projects/beta',
     '/home/user/notes', '/home/user/.config', '/home/user/.dsh', '/home/user/.dsh/ds-bot', '/home/user/.dsh/ds-bot/workspace',
@@ -218,9 +365,9 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
       mainBotIds: team.mainBotIds,
       bots: Object.values(team.bots).map((b) => {
         const tasks = botTasks.tasksViewOf(b.id)
-        return { ...b, sessionId: 's-' + b.id, parts: [], ...(tasks.length > 0 ? { tasks } : {}) }
+        return { ...b, sessionId: botSessions[b.id] ?? ('s-' + b.id), parts: botParts[b.id] ?? [], ...(tasks.length > 0 ? { tasks } : {}) }
       }),
-      rooms: Object.values(team.rooms).map((r) => ({ ...r, sessionId: r.id, parts: [] })),
+      rooms: Object.values(team.rooms).map((r) => ({ ...r, sessionId: r.id, parts: [], ...(pausedWork.roomIdlePaused[r.id] ? { idlePaused: pausedWork.roomIdlePaused[r.id] } : {}) })),
       sections: team.sections,
       privateArchives: team.privateArchives,
       models: providers.catalog(),
@@ -237,12 +384,16 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
       },
       colors: ['deepseek', 'blue', 'violet', 'orange', 'green', 'magenta', 'cyan', 'red', 'yellow', 'brown', 'gray', 'black', 'aurora'],
       prefs: { ...team.prefs },
+      ...(attCfg.enabled ? { imageLimits: { maxImageBytes: attCfg.maxImageBytes, maxFileBytes: attCfg.maxFileBytes, maxBatchBytes: attCfg.maxBatchBytes, mediaTypes: [...attCfg.mediaTypes] } } : {}),
       ...(v043 ? { approvalReviews: [...team.approvalReviews] } : {}),
+      ...(inboxCfg.enabled ? { inbox: inboxView() } : {}),
+      ...(liveSync.enabled ? { botTails: { ...liveSync.botTails } } : {}),
+      ...(v043 ? { sessionQueues: queueSteer.sessionQueues, userQuestions: [...userQuestions.items] } : {}),
       browser: browser.mode === 'desktop',
       browserHolds: { ...browser.holds },
       ...memory.stateFields(),
       agents: Object.values(team.agents),
-      work: { bots: {}, rooms: {}, approvals: [...team.approvals], agents: Object.fromEntries(Object.keys(team.agentRunning).map((id) => [id, { since: team.agentRunning[id] }])) },
+      work: { bots: { ...queueSteer.workingBots }, rooms: {}, ...(liveSync.enabled ? { activeRooms: [...liveSync.activeRooms] } : {}), ...(v043 ? { paused: [...pausedWork.items], canBackground: { ...queueSteer.canBackground } } : {}), approvals: [...team.approvals], agents: Object.fromEntries(Object.keys(team.agentRunning).map((id) => [id, { since: team.agentRunning[id] }])) },
       ...(caps.enabled ? { capabilities: capLibraryView(), capabilityStatuses: capabilityStatuses() } : {}),
       ...conn.view(),
       ...im.view(),
@@ -327,19 +478,199 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     try {
       switch (endpoint) {
         case 'state':
-          // 上游 channel.js：since 命中且 live 键相同只回三键；live 键变了附带 live 字段（work / browserHolds / secrets / secretStore 等）
+          // 上游 channel.js：since 命中且 live 键相同只回三键；live 键变了附带 live 字段（work / browserHolds / inbox / secrets / secretStore 等）
           // 上游：since 命中且 models 未给或与当前目录签名相同才回 unchanged
-          if (p.since === team.revision && (p.models === undefined || p.models === providers.modelsKey())) return ok(p.live === liveKey() ? { revision: team.revision, unchanged: true, liveKey: liveKey() } : { revision: team.revision, unchanged: true, liveKey: liveKey(), work: view().work, browserHolds: view().browserHolds, ...(caps.enabled ? { capabilityStatuses: capabilityStatuses() } : {}), ...secrets.liveFields(), ...mcp.liveFields() })
+          if (p.since === team.revision && (p.models === undefined || p.models === providers.modelsKey())) return ok(p.live === liveKey() ? { revision: team.revision, unchanged: true, liveKey: liveKey() } : { revision: team.revision, unchanged: true, liveKey: liveKey(), work: view().work, browserHolds: view().browserHolds, ...(inboxCfg.enabled ? { inbox: inboxView() } : {}), ...(liveSync.enabled ? { botTails: { ...liveSync.botTails } } : {}), ...(v043 ? { sessionQueues: queueSteer.sessionQueues, userQuestions: [...userQuestions.items] } : {}), ...(caps.enabled ? { capabilityStatuses: capabilityStatuses() } : {}), ...secrets.liveFields(), ...mcp.liveFields() })
           return ok(view())
         // DSH Agent（dsbot-member-agents，ds-bot 0.3.10 agents.js / parts.js agentPage / turns.js stopAgent 形态）
         case 'hello':
-          return ok({ api: 1, apiMin: 1, apiMax: 1, plugin: { name: 'ds-bot', version: v043 ? '0.4.3' : '0.3.10' }, capabilities: ['state', 'chat', 'room-chat', 'agents', 'send', 'feed', 'stop-agent', 'stop-chat', ...(usage.summaryOn() ? ['usage-summary'] : [])], boot: 'manage', seq: 0, revision: team.revision })
+          return ok({ api: 1, apiMin: 1, apiMax: 1, plugin: { name: 'ds-bot', version: v043 ? '0.4.3' : '0.3.10' }, capabilities: ['state', 'chat', 'room-chat', 'agents', 'send', ...(v043 ? ['notices', 'send-images', 'images', 'image-preview', 'file-download', 'file-download-chunks'] : []), 'feed', 'stop-agent', 'stop-chat', ...(usage.summaryOn() ? ['usage-summary'] : [])], boot: noticeLog.boot, seq: noticeLog.seq, revision: team.revision })
+        case 'notices': {
+          const sameBoot = p.boot === noticeLog.boot
+          const since = Number(p.since ?? 0)
+          return ok({
+            boot: noticeLog.boot,
+            seq: noticeLog.seq,
+            reset: !sameBoot,
+            notices: sameBoot ? noticeLog.list.filter((n) => n.seq > since) : [],
+          })
+        }
         case 'approval-answer': {
           const idx = team.approvals.findIndex((a) => a.id === p.id)
           if (idx < 0) return ok(false)
           team.approvals.splice(idx, 1)
           pushLive()
           return ok(true)
+        }
+        case 'resume-work': {
+          if (!v043) return null
+          const id = typeof p.id === 'string' ? p.id.trim() : ''
+          if (pausedWork.staleNext) {
+            pausedWork.staleNext = false
+            pausedWork.items = pausedWork.items.filter((it) => it.id !== id)
+            pushLive()
+            return { ok: false, error: { code: 'bot/stale', message: 'That paused work is no longer open', details: {} } }
+          }
+          const idx = pausedWork.items.findIndex((it) => it.id === id)
+          if (!id || idx < 0) return { ok: false, error: { code: 'bot/stale', message: 'That paused work is no longer open', details: {} } }
+          pausedWork.items.splice(idx, 1)
+          pausedWork.stats.resumed.push(id)
+          pushLive()
+          return ok(true)
+        }
+        case 'cancel-work': {
+          if (!v043) return null
+          const id = typeof p.id === 'string' ? p.id.trim() : ''
+          if (pausedWork.staleNext) {
+            pausedWork.staleNext = false
+            pausedWork.items = pausedWork.items.filter((it) => it.id !== id)
+            pushLive()
+            return { ok: false, error: { code: 'bot/stale', message: 'That work is no longer open', details: {} } }
+          }
+          const idx = pausedWork.items.findIndex((it) => it.id === id)
+          if (!id || idx < 0) return { ok: false, error: { code: 'bot/stale', message: 'That work is no longer open', details: {} } }
+          pausedWork.items.splice(idx, 1)
+          const reason = typeof p.reason === 'string' && p.reason.trim() !== '' ? p.reason.trim() : null
+          pausedWork.stats.cancelled.push({ id, reason })
+          pushLive()
+          return ok(true)
+        }
+        case 'resume-room-pause': {
+          if (!v043) return null
+          const rid = typeof p.roomId === 'string' ? p.roomId.trim() : ''
+          if (pausedWork.staleNext) {
+            pausedWork.staleNext = false
+            delete pausedWork.roomIdlePaused[rid]
+            bump()
+            return { ok: false, error: { code: 'bot/stale', message: 'That group is not paused', details: {} } }
+          }
+          if (!rid || !pausedWork.roomIdlePaused[rid]) return { ok: false, error: { code: 'bot/stale', message: 'That group is not paused', details: {} } }
+          delete pausedWork.roomIdlePaused[rid]
+          pausedWork.stats.roomResumed.push(rid)
+          bump()
+          return ok(true)
+        }
+        case 'bot-steer-queue': {
+          if (!v043) return null
+          const sid = typeof p.sessionId === 'string' ? p.sessionId.trim() : ''
+          const list = queueSteer.sessionQueues[sid]
+          if (!sid || !Array.isArray(list)) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown Bot session', details: {} } }
+          const idSet = Array.isArray(p.ids) && p.ids.length > 0 ? new Set(p.ids.map(String)) : null
+          const taken = idSet ? list.filter((it) => idSet.has(it.id)) : [...list]
+          queueSteer.sessionQueues[sid] = idSet ? list.filter((it) => !idSet.has(it.id)) : []
+          if (queueSteer.sessionQueues[sid].length === 0) delete queueSteer.sessionQueues[sid]
+          queueSteer.stats.steered.push({ endpoint: 'bot-steer-queue', sessionId: sid, ids: taken.map((it) => it.id) })
+          pushLive()
+          return ok({ steered: taken.length })
+        }
+        case 'session-queue-update': {
+          if (!v043 || !queueSteer.queueUpdateEnabled) {
+            return { ok: false, error: { code: 'bot/not-found', message: 'Unknown endpoint: session-queue-update', details: {} } }
+          }
+          const sid = typeof p.sessionId === 'string' ? p.sessionId.trim() : ''
+          const list = queueSteer.sessionQueues[sid]
+          if (!sid || !Array.isArray(list)) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown session', details: {} } }
+          const action = p.action && typeof p.action === 'object' ? p.action : null
+          if (!action || typeof action.kind !== 'string') return invalid('action.kind required')
+          if (action.kind === 'steer-all') {
+            const idSet = Array.isArray(p.itemIds) && p.itemIds.length > 0 ? new Set(p.itemIds.map(String)) : null
+            const taken = idSet ? list.filter((it) => idSet.has(it.id)) : [...list]
+            queueSteer.sessionQueues[sid] = idSet ? list.filter((it) => !idSet.has(it.id)) : []
+            if (queueSteer.sessionQueues[sid].length === 0) delete queueSteer.sessionQueues[sid]
+            queueSteer.stats.steerAll.push({ sessionId: sid, ids: taken.map((it) => it.id) })
+            pushLive()
+            return ok({ accepted: true, steered: taken.length })
+          }
+          const itemId = typeof p.itemId === 'string' ? p.itemId.trim() : ''
+          const idx = list.findIndex((it) => it.id === itemId)
+          if (!itemId || idx < 0) return { ok: false, error: { code: 'bot/stale', message: 'Queued item no longer exists', details: {} } }
+          const item = list[idx]
+          if (action.kind === 'remove') {
+            list.splice(idx, 1)
+            if (list.length === 0) delete queueSteer.sessionQueues[sid]
+            queueSteer.stats.removed.push({ sessionId: sid, itemId })
+            pushLive()
+            return ok({ accepted: true })
+          }
+          if (action.kind === 'steer') {
+            list.splice(idx, 1)
+            if (list.length === 0) delete queueSteer.sessionQueues[sid]
+            queueSteer.stats.steered.push({ endpoint: 'session-queue-update', sessionId: sid, ids: [itemId] })
+            pushLive()
+            return ok({ accepted: true, steered: 1 })
+          }
+          if (action.kind === 'edit') {
+            if ((item.content ?? []).some((b) => b.type !== 'text')) return invalid('Queued items with attachments cannot be edited')
+            const nextText = typeof action.text === 'string' ? action.text.trim() : ''
+            if (!nextText) return invalid('text required')
+            item.content = [{ type: 'text', text: nextText }]
+            queueSteer.stats.edited.push({ sessionId: sid, itemId, text: nextText })
+            pushLive()
+            return ok({ accepted: true })
+          }
+          return invalid('Unsupported queue action')
+        }
+        case 'bot-move-to-background': {
+          if (!v043) return null
+          const bid = typeof p.botId === 'string' ? p.botId.trim() : ''
+          const sid = typeof p.sessionId === 'string' ? p.sessionId.trim() : (botSessions[bid] ?? '')
+          if (!bid || !team.bots[bid]) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown Bot', details: {} } }
+          const entry = queueSteer.canBackground[sid]
+          if (!entry || entry.botId !== bid) return { ok: false, error: { code: 'bot/stale', message: 'No foreground turn to background', details: {} } }
+          delete queueSteer.canBackground[sid]
+          delete queueSteer.workingBots[bid]
+          queueSteer.stats.backgrounded.push({ botId: bid, sessionId: sid, expectedTurn: p.expectedTurn ?? null, operationId: p.operationId ?? null })
+          pushLive()
+          return ok(true)
+        }
+        case 'session-question-answer': {
+          if (!v043) return null
+          const sid = typeof p.sessionId === 'string' ? p.sessionId.trim() : ''
+          const reqId = typeof p.requestId === 'string' ? p.requestId.trim() : ''
+          if (!sid) return invalid('sessionId required')
+          const knownSession = Object.values(botSessions).includes(sid) || Boolean(team.rooms[sid])
+          if (!knownSession) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown session', details: {} } }
+          if (!reqId) return invalid('A question id is required')
+          const idx = userQuestions.items.findIndex((it) => it.id === reqId && it.sessionId === sid)
+          if (idx < 0) return { ok: false, error: { code: 'bot/stale', message: 'This question is no longer open', details: {} } }
+          const entry = userQuestions.items[idx]
+          if (!Array.isArray(p.answers)) return invalid('Answers must be a list')
+          const expected = new Set((entry.questions ?? []).map((q) => q.id))
+          const seen = new Set()
+          const normalized = []
+          for (const a of p.answers) {
+            if (!a || typeof a !== 'object' || typeof a.id !== 'string' || !expected.has(a.id) || seen.has(a.id)) {
+              return invalid('Answers must match each question once')
+            }
+            seen.add(a.id)
+            normalized.push({
+              id: a.id,
+              selected: Array.isArray(a.selected) ? a.selected.map(String) : [],
+              ...(typeof a.custom === 'string' && a.custom.trim() !== '' ? { custom: a.custom.trim() } : {}),
+            })
+          }
+          if (seen.size !== expected.size) return invalid('Answers must match each question once')
+          userQuestions.items.splice(idx, 1)
+          userQuestions.stats.answered.push({ sessionId: sid, requestId: reqId, answers: normalized })
+          pushLive()
+          return ok({ accepted: true })
+        }
+        case 'session-question-dismiss': {
+          if (!v043) return null
+          const sid = typeof p.sessionId === 'string' ? p.sessionId.trim() : ''
+          const reqId = typeof p.requestId === 'string' ? p.requestId.trim() : ''
+          if (!sid) return invalid('sessionId required')
+          const knownSession = Object.values(botSessions).includes(sid) || Boolean(team.rooms[sid])
+          if (!knownSession) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown session', details: {} } }
+          if (!reqId) return invalid('A question id is required')
+          const idx = userQuestions.items.findIndex((it) => it.id === reqId && it.sessionId === sid)
+          if (idx < 0 || userQuestions.items[idx].mode === 'continued') {
+            return { ok: false, error: { code: 'bot/stale', message: 'This question is no longer open', details: {} } }
+          }
+          userQuestions.items.splice(idx, 1)
+          userQuestions.stats.dismissed.push({ sessionId: sid, requestId: reqId })
+          pushLive()
+          return ok({ accepted: true })
         }
         case 'add-agent': {
           if (Object.keys(team.agents).length > 0) throw new Error('The team already has a DSH Agent')
@@ -397,22 +728,187 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
           if (was) pushLive()
           return ok(was)
         }
+        case 'stage-image': {
+          if (!v043) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown endpoint stage-image', details: {} } }
+          const mediaType = String(p.mediaType ?? '')
+          if (!STAGED_TYPES.has(mediaType)) return invalid('This is not a photo DS Bot can send')
+          const dec = decodeCanonicalB64(p.data, attCfg.maxImageBytes, false)
+          if (dec.tooLarge) return fail('This file is too large to send')
+          if (dec.invalid) return invalid('This is not a photo DS Bot can send')
+          const name = p.name === undefined ? '' : sanitizeName(p.name)
+          const id = 'stg-img-' + (++chatSeq)
+          stagedImages.set(id, { mediaType, bytes: dec.bytes, name: name || 'photo.jpg' })
+          attStats.stageImages += 1
+          return ok({ id })
+        }
+        case 'stage-file': {
+          if (!v043) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown endpoint stage-file', details: {} } }
+          if (!attCfg.fileUploads) return fail('File uploads are not available on this host')
+          const name = sanitizeName(p.name)
+          if (name === '' || typeof p.data !== 'string') return invalid('This is not a file DS Bot can send')
+          const dec = decodeCanonicalB64(p.data, attCfg.maxFileBytes, true)
+          if (dec.tooLarge) return fail('This file is too large to send (max 16 MB)')
+          if (dec.invalid) return invalid('This is not a file DS Bot can send')
+          const id = 'stg-file-' + (++chatSeq)
+          stagedFiles.set(id, { name, bytes: dec.bytes })
+          attStats.stageFiles += 1
+          return ok({ id })
+        }
+        case 'file-download': {
+          if (!v043) return null
+          const offset = p.offset ?? 0
+          if (!Number.isSafeInteger(offset) || offset < 0) return invalid('Invalid file offset')
+          let stored = null
+          let version = null
+          if (typeof p.attachmentId === 'string') {
+            stored = storedAttachments.get(p.attachmentId)
+            version = p.attachmentId
+          } else if (p.sessionId === 'room-1' && p.seq === 2 && (p.index ?? 0) === 0) {
+            stored = storedAttachments.get('att-seed-doc')
+            version = 'v-room-1-2-0'
+          }
+          if (!stored || offset > stored.data.length) return { ok: false, error: { code: 'bot/not-found', message: 'This file is no longer available', details: {} } }
+          const part = stored.data.subarray(offset, offset + 512 * 1024)
+          attStats.downloads += 1
+          return ok({ name: stored.name, mime: stored.mime, bytes: part.toString('base64'), size: stored.data.length, version, nextOffset: offset + part.length, done: offset + part.length === stored.data.length })
+        }
+        case 'image': {
+          if (!v043) return null
+          const stored = storedAttachments.get(String(p.attachmentId ?? ''))
+          if (!stored) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown attachment', details: {} } }
+          return ok({ mime: stored.mime, data: stored.data.toString('base64'), ...(p.preview ? { preview: true } : {}) })
+        }
+        case 'room-chat': {
+          if (!v043) return null
+          const roomId = String(p.roomId ?? '')
+          if (!team.rooms[roomId]) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown group chat', details: {} } }
+          const items = roomChats[roomId] ?? []
+          const tip = { boot: noticeLog.boot, sessionId: roomId, part: 0, seq: items.length, roomSeq: items.length, openCounts: {} }
+          const running = liveSync.activeRooms.has(roomId)
+          if (liveSync.enabled && !p.cursor && p.after && typeof p.after === 'object') {
+            const a = p.after
+            const matched = !liveSync.forceFull &&
+              a.boot === noticeLog.boot &&
+              a.sessionId === roomId &&
+              a.part === 0 &&
+              Number.isInteger(a.seq) && a.seq >= 0 && a.seq <= items.length
+            if (matched) {
+              liveSync.stats.roomInc += 1
+              return ok({ roomId, items: items.slice(a.seq), incremental: true, tip, running, speaking: null })
+            }
+            liveSync.stats.roomFallback += 1
+            return ok({ roomId, running, speaking: null, items, cursor: null, tip })
+          }
+          liveSync.stats.roomFull += 1
+          return ok({ roomId, running, speaking: null, items, cursor: null, ...(liveSync.enabled ? { tip } : {}) })
+        }
         case 'send': {
-          // 只接管发往 Agent 会话的消息；其余交回 mock 主体（Bot 私聊）
+          // 1) Agent 会话（保持 12 秒回复与 stop-agent 守卫不变）
           const agent = Object.values(team.agents).find((a) => a.sessions.includes(p.sessionId))
-          if (!agent) return null
-          const chat = team.agentChats[p.sessionId]
-          const seq = chat.length + 1
-          chat.push({ kind: 'user', text: String(p.text ?? ''), turn: seq, seq, time: Date.now() })
-          team.agentRunning[agent.id] = Date.now()
-          pushLive()
-          // 12 秒后回复（留出经 adb 点停止的时间）；回复后推 live（Agent 会话没有 stream/message）
-          agentTimers[agent.id] = setTimeout(() => {
-            if (team.agentRunning[agent.id] === undefined) return
-            chat.push({ kind: 'bot', text: `收到：${p.text}`, turn: seq, seq: seq + 1, time: Date.now() })
-            delete team.agentRunning[agent.id]
+          if (agent) {
+            const chat = team.agentChats[p.sessionId]
+            const seq = chat.length + 1
+            chat.push({ kind: 'user', text: String(p.text ?? ''), turn: seq, seq, time: Date.now() })
+            team.agentRunning[agent.id] = Date.now()
             pushLive()
-          }, 12000)
+            // 12 秒后回复（留出经 adb 点停止的时间）；回复后推 live（Agent 会话没有 stream/message）
+            agentTimers[agent.id] = setTimeout(() => {
+              if (team.agentRunning[agent.id] === undefined) return
+              chat.push({ kind: 'bot', text: `收到：${p.text}`, turn: seq, seq: seq + 1, time: Date.now() })
+              delete team.agentRunning[agent.id]
+              pushLive()
+            }, 12000)
+            return ok(true)
+          }
+          // 2) 0.4.3 私聊或群聊带 images/files/requestId 的 send
+          if (!v043) return null
+          const text = String(p.text ?? '').trim()
+          const imgIds = Array.isArray(p.images) ? p.images.map(String) : []
+          const fileIds = Array.isArray(p.files) ? p.files.map(String) : []
+          if ((text === '' && imgIds.length === 0 && fileIds.length === 0) || typeof p.sessionId !== 'string') return invalid('Nothing to send')
+          if (new Set(imgIds).size !== imgIds.length || new Set(fileIds).size !== fileIds.length) return invalid('Duplicate attachment reference')
+          const isRoomSend = Boolean(team.rooms[p.sessionId])
+          const mode = p.mode === 'steer' || p.mode === 'queue' ? p.mode : null
+          // 0.4.3 私聊忙碌时的插话/排队发送（含纯文本与附件）
+          if (!isRoomSend && mode !== null) {
+            const reqId = typeof p.requestId === 'string' && p.requestId.trim() !== '' ? p.requestId.trim() : null
+            if (reqId && seenRequestIds.has(reqId)) {
+              attStats.dedupHits += 1
+              return ok(true)
+            }
+            if (reqId) seenRequestIds.add(reqId)
+            const botId = Object.entries(botSessions).find(([, s]) => s === p.sessionId)?.[0] ?? (p.sessionId.startsWith('s-') ? p.sessionId.slice(2) : p.sessionId)
+            queueSteer.stats.sends.push({ sessionId: p.sessionId, text, mode, images: imgIds.length, files: fileIds.length, requestId: reqId })
+            if (mode === 'queue') {
+              const content = []
+              if (text !== '') content.push({ type: 'text', text })
+              for (const id of imgIds) content.push({ type: 'image', attachment: { attachmentId: id } })
+              for (const id of fileIds) content.push({ type: 'file', attachment: { attachmentId: id } })
+              const qList = (queueSteer.sessionQueues[p.sessionId] ??= [])
+              qList.push({ id: 'q-' + (++chatSeq), content, source: { kind: 'user' } })
+              pushLive()
+              return ok(true)
+            }
+            // mode === 'steer'：立即作为用户行上屏
+            const list = (botChats[botId] ??= [{ kind: 'user', text: '你好', turn: 1, seq: 1 }, { kind: 'bot', text: `我是 ${team.bots[botId]?.name ?? 'Bot'}。`, turn: 1, seq: 2 }])
+            const seq = ++chatSeq
+            const userItem = { kind: 'user', text, turn: seq, seq, time: Date.now(), sessionId: p.sessionId }
+            list.push(userItem)
+            setTimeout(() => pushFeed(`event: message\ndata: ${JSON.stringify({ botId, sessionId: p.sessionId, item: userItem })}\n\n`), 40)
+            pushLive()
+            return ok(true)
+          }
+          // 私聊纯文本不走附件分支，交回 mock 主体测试长流式轮换（不污染 attStats/seenRequestIds）
+          if (!isRoomSend && imgIds.length === 0 && fileIds.length === 0) return null
+          const reqId = typeof p.requestId === 'string' && p.requestId.trim() !== '' ? p.requestId.trim() : null
+          if (reqId && seenRequestIds.has(reqId)) {
+            attStats.dedupHits += 1
+            return ok(true)
+          }
+          const imgs = imgIds.map((id) => stagedImages.get(id))
+          if (imgs.some((e) => e === undefined)) return { ok: false, error: { code: 'bot/stale', message: 'A photo did not arrive. Send it again.', details: {} } }
+          const fls = fileIds.map((id) => stagedFiles.get(id))
+          if (fls.some((e) => e === undefined)) return { ok: false, error: { code: 'bot/stale', message: 'A file did not arrive. Send it again.', details: {} } }
+          for (const id of imgIds) stagedImages.delete(id)
+          for (const id of fileIds) stagedFiles.delete(id)
+          if (reqId) seenRequestIds.add(reqId)
+          const imageRefs = imgs.map((img, i) => {
+            const aid = 'att-img-' + (++chatSeq) + '-' + i
+            storedAttachments.set(aid, { name: img.name, mime: img.mediaType, data: img.bytes })
+            return { attachmentId: aid, mime: img.mediaType, name: img.name }
+          })
+          const fileRefs = fls.map((f, i) => {
+            const aid = 'att-file-' + (++chatSeq) + '-' + i
+            storedAttachments.set(aid, { name: f.name, mime: 'application/octet-stream', data: f.bytes })
+            return { attachmentId: aid, name: f.name, bytes: f.bytes.length }
+          })
+          attStats.sends.push({ sessionId: p.sessionId, text, images: imageRefs.length, files: fileRefs.length, requestId: reqId })
+          // 群聊
+          if (isRoomSend) {
+            const list = (roomChats[p.sessionId] ??= [])
+            const seq = ++chatSeq
+            const now = Date.now()
+            const userItem = { id: String(seq), kind: 'user', text, turn: seq, seq, time: now, ...(imageRefs.length ? { images: imageRefs.length, imageRefs } : {}), ...(fileRefs.length ? { fileRefs } : {}) }
+            list.push(userItem)
+            const replySeq = ++chatSeq
+            const summary = [imageRefs.length ? `${imageRefs.length} 张图` : '', fileRefs.length ? `${fileRefs.length} 个文件` : ''].filter(Boolean).join('、')
+            list.push({ id: String(replySeq), kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'deepseek', text: summary ? `群里已收到附件（${summary}）` : `群里已收到：${text}`, turn: seq, seq: replySeq, time: now + 50 })
+            return ok(true)
+          }
+          const botId = p.sessionId.startsWith('s-') ? p.sessionId.slice(2) : p.sessionId
+          const list = (botChats[botId] ??= [{ kind: 'user', text: '你好', turn: 1, seq: 1 }, { kind: 'bot', text: `我是 ${team.bots[botId]?.name ?? 'Bot'}。`, turn: 1, seq: 2 }])
+          const seq = ++chatSeq
+          const now = Date.now()
+          const userItem = { kind: 'user', text, turn: seq, seq, time: now, sessionId: p.sessionId, ...(imageRefs.length ? { images: imageRefs.length, imageRefs } : {}), ...(fileRefs.length ? { fileRefs } : {}) }
+          list.push(userItem)
+          const replySeq = ++chatSeq
+          const summary = [imageRefs.length ? `${imageRefs.length} 张图` : '', fileRefs.length ? `${fileRefs.length} 个文件` : ''].filter(Boolean).join('、')
+          const botItem = { kind: 'bot', text: `已收到附件（${summary}）：${[...imageRefs.map(x => x.name), ...fileRefs.map(x => x.name)].join('、')}`, turn: seq, seq: replySeq, time: now + 80, sessionId: p.sessionId }
+          list.push(botItem)
+          setTimeout(() => {
+            pushFeed(`event: message\ndata: ${JSON.stringify({ botId, sessionId: p.sessionId, item: userItem })}\n\n`)
+            pushFeed(`event: message\ndata: ${JSON.stringify({ botId, sessionId: p.sessionId, item: botItem })}\n\n`)
+          }, 80)
           return ok(true)
         }
         case 'set-prefs': {
@@ -459,8 +955,70 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
         }
         case 'efforts':
           return ok(EFFORTS[p.ref] ?? { efforts: [] })
-        case 'chat':
-          return ok({ sessionId: 's-' + (p.botId ?? ''), items: [{ kind: 'user', text: '你好', turn: 1, seq: 1 }, { kind: 'bot', text: `我是 ${team.bots[p.botId]?.name ?? 'Bot'}。`, turn: 1, seq: 2 }] })
+        case 'chat': {
+          const bid = String(p.botId ?? '')
+          const bot = team.bots[bid]
+          if (!bot) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown Bot', details: {} } }
+          const curSid = botSessions[bid] ?? ('s-' + bid)
+          if (bot.sessionMissing === curSid) return fail('This session is no longer available')
+          const items = botChats[bid] ?? [{ kind: 'user', text: '你好', turn: 1, seq: 1 }, { kind: 'bot', text: `我是 ${bot.name}。`, turn: 1, seq: 2 }]
+          return ok({ sessionId: curSid, items })
+        }
+        case 'new-part': {
+          if (!recCfg.enabled) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown endpoint new-part', details: {} } }
+          if (recCfg.readOnly) return fail('DS Bot is read-only in this window')
+          const bid = String(p.botId ?? '')
+          const bot = team.bots[bid]
+          if (!bot) return fail('Unknown Bot')
+          const curSid = botSessions[bid] ?? ('s-' + bid)
+          const targetSid = typeof p.sessionId === 'string' && p.sessionId.trim() !== '' ? p.sessionId.trim() : curSid
+          if (targetSid !== curSid) return fail('Unknown conversation part')
+          const hasOverflow = bot.failures?.[targetSid]?.code === 'CONTEXT_WINDOW_EXCEEDED' || bot.blocked?.code === 'CONTEXT_WINDOW_EXCEEDED'
+          if (!hasOverflow) return fail('This conversation does not need an overflow recovery switch')
+          ;(botParts[bid] ??= []).push(curSid)
+          const freshId = curSid + '-p' + (++chatSeq)
+          botSessions[bid] = freshId
+          delete bot.failures
+          if (bot.blocked?.code === 'CONTEXT_WINDOW_EXCEEDED') delete bot.blocked
+          botChats[bid] = [{ kind: 'bot', text: '已切换到新的一段，可继续对话。', turn: 1, seq: ++chatSeq, sessionId: freshId }]
+          recStats.newParts += 1
+          bump()
+          return ok({ sessionId: freshId })
+        }
+        case 'bot-new-part': {
+          const bid = String(p.botId ?? '')
+          const bot = team.bots[bid]
+          if (!bot) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown Bot', details: {} } }
+          const curSid = botSessions[bid] ?? ('s-' + bid)
+          ;(botParts[bid] ??= []).push(curSid)
+          const freshId = 's-' + bid + '-legacy-' + (++chatSeq)
+          botSessions[bid] = freshId
+          botChats[bid] = [{ kind: 'bot', text: '旧版接口已新开分段。', turn: 1, seq: ++chatSeq, sessionId: freshId }]
+          recStats.legacyNewParts += 1
+          bump()
+          return ok({ sessionId: freshId })
+        }
+        case 'recover-session': {
+          if (!recCfg.enabled) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown endpoint recover-session', details: {} } }
+          if (recCfg.readOnly) return { ok: false, error: { code: 'bot/read-only', message: 'DS Bot is read-only in this window', details: {} } }
+          const bid = String(p.botId ?? '')
+          const bot = team.bots[bid]
+          if (!bot) return { ok: false, error: { code: 'bot/not-found', message: 'Unknown Bot', details: {} } }
+          const curSid = botSessions[bid] ?? ('s-' + bid)
+          recStats.recovers += 1
+          if (bot.sessionMissing === curSid) {
+            const freshId = 's-' + bid + '-rec-' + (++chatSeq)
+            botSessions[bid] = freshId
+            delete bot.sessionMissing
+            delete bot.failures
+            botChats[bid] = [{ kind: 'bot', text: '会话已找回，可以继续聊天了。', turn: 1, seq: ++chatSeq, sessionId: freshId }]
+            bump()
+            return ok({ sessionId: freshId, recovered: true })
+          }
+          delete bot.sessionMissing
+          bump()
+          return ok({ sessionId: curSid, recovered: false })
+        }
         case 'create-bot': { const b = createBot(p); bump(); return ok(b) }
         case 'update-bot': { const b = updateBot(p); bump(); return ok(b) }
         case 'duplicate-bot': {
@@ -898,7 +1456,383 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     return { approvals: team.approvals, approvalReviews: team.approvalReviews, approvalModel: team.prefs.approvalModel ?? null }
   }
 
-  return { handle, team, browser, setBrowser, setApprovals, setCapabilities, setConnectors: (params) => conn.set(params), setIm: (params) => im.set(params), setLocalAgents: (params) => localAgents.set(params), setDeepSeekServices: (params) => deepseekServices.set(params), setSchedules: (params) => schedules.set(params), setSecrets: (params) => secrets.set(params), setSystem: (params) => system.set(params), setUsage: (params) => usage.set(params), setBotTasks: (params) => botTasks.set(params), setComputer: (params) => computer.set(params), setMcp: (params) => mcp.set(params), setMemory: (params) => memory.set(params), setProviders: (params) => {
+  function setAttachments(params) {
+    if (params.get('imageLimits') === '0') attCfg.enabled = false
+    if (params.get('imageLimits') === '1') attCfg.enabled = true
+    if (params.get('noFileUploads') === '1') attCfg.fileUploads = false
+    if (params.get('noFileUploads') === '0') attCfg.fileUploads = true
+    const maxImg = Number(params.get('maxImageBytes'))
+    if (Number.isFinite(maxImg) && maxImg > 0) attCfg.maxImageBytes = maxImg
+    const maxFile = Number(params.get('maxFileBytes'))
+    if (Number.isFinite(maxFile) && maxFile > 0) attCfg.maxFileBytes = maxFile
+    const maxBatch = Number(params.get('maxBatchBytes'))
+    if (Number.isFinite(maxBatch) && maxBatch > 0) attCfg.maxBatchBytes = maxBatch
+    if (params.get('clearStaged') === '1') { stagedImages.clear(); stagedFiles.clear() }
+    if (params.get('reset') === '1') {
+      attCfg.enabled = v043
+      attCfg.fileUploads = true
+      attCfg.maxImageBytes = 16 * 1024 * 1024
+      attCfg.maxFileBytes = 16 * 1024 * 1024
+      attCfg.maxBatchBytes = 64 * 1024 * 1024
+      stagedImages.clear()
+      stagedFiles.clear()
+    }
+    bump()
+    return { cfg: attCfg, stats: attStats, stagedImages: stagedImages.size, stagedFiles: stagedFiles.size }
+  }
+
+  function setRecovery(params) {
+    if (params.get('noEndpoints') === '1') recCfg.enabled = false
+    if (params.get('noEndpoints') === '0') recCfg.enabled = true
+    if (params.get('readOnly') === '1') recCfg.readOnly = true
+    if (params.get('readOnly') === '0') recCfg.readOnly = false
+    const ov = params.get('overflow')
+    if (ov === 'clear') {
+      for (const b of Object.values(team.bots)) delete b.failures
+    } else if (ov && team.bots[ov]) {
+      const sid = botSessions[ov] ?? ('s-' + ov)
+      team.bots[ov].failures = { [sid]: { turn: 2, code: 'CONTEXT_WINDOW_EXCEEDED', message: 'Context window exceeded', provider: 'deepseek-official', at: Date.now() } }
+    }
+    const ms = params.get('missing')
+    if (ms === 'clear') {
+      for (const b of Object.values(team.bots)) delete b.sessionMissing
+    } else if (ms && team.bots[ms]) {
+      team.bots[ms].sessionMissing = botSessions[ms] ?? ('s-' + ms)
+    }
+    if (params.get('reset') === '1') {
+      recCfg.enabled = v043
+      recCfg.readOnly = false
+      for (const b of Object.values(team.bots)) {
+        delete b.failures
+        delete b.sessionMissing
+        botSessions[b.id] = 's-' + b.id
+        delete botParts[b.id]
+      }
+    }
+    bump()
+    return { cfg: recCfg, stats: recStats, sessions: botSessions }
+  }
+
+  function setInbox(params) {
+    if (params.get('enabled') === '0') inboxCfg.enabled = false
+    if (params.get('enabled') === '1') inboxCfg.enabled = true
+    const seed = params.get('seed')
+    if (seed === 'all') {
+      inboxCfg.enabled = true
+      inboxCfg.extraItems = seedInboxItems()
+      pushLive()
+    } else if (seed === 'clear') {
+      team.approvals = []
+      inboxCfg.extraItems = []
+      pushLive()
+    } else if (seed === 'reset') {
+      inboxCfg.enabled = v043
+      inboxCfg.extraItems = []
+      if (v043) {
+        team.approvals = [
+          { id: 'ap-reviewing', sessionId: 's-bot-2', botId: 'bot-2', tool: 'bash', reason: 'npm run build', at: Date.now() - 15_000, answerable: true, review: { status: 'reviewing', model: 'deepseek/v4' } },
+          { id: 'ap-manual', sessionId: 's-bot-1', botId: 'bot-1', tool: 'bash', reason: 'rm -rf dist/', at: Date.now() - 45_000, answerable: true, review: { status: 'manual', reason: 'This is a high-risk action without enough trusted user authorization.', reasonCode: 'authorization-insufficient', model: 'deepseek/v4' } },
+          { id: 'ap-plain', sessionId: 's-bot-3', botId: 'bot-3', tool: 'write', reason: 'Update README.md', at: Date.now() - 30_000, answerable: true },
+        ]
+      }
+      pushLive()
+    }
+    const kind = params.get('notice')
+    let emitted = null
+    if (kind) {
+      const groupOnly = params.get('groupOnly') === '1'
+      const roomId = params.get('roomId') || (groupOnly ? 'room-1' : null)
+      const botId = groupOnly ? null : (params.get('botId') || 'bot-2')
+      const room = roomId ? team.rooms[roomId] : null
+      const bot = botId ? team.bots[botId] : null
+      emitted = {
+        seq: ++noticeLog.seq,
+        time: Date.now(),
+        ...(botId ? { botId } : {}),
+        ...(roomId ? { roomId } : {}),
+        name: groupOnly ? (room?.name ?? '项目群') : (bot?.name ?? '运维值班'),
+        ...(room ? { title: room.name } : {}),
+        kind,
+        text: params.get('text') ?? `测试提醒 ${kind}`,
+      }
+      noticeLog.list.push(emitted)
+      if (noticeLog.list.length > 64) noticeLog.list.shift()
+      pushFeed(`event: notice\ndata: ${JSON.stringify(emitted)}\n\n`)
+    }
+    if (params.has('enabled')) bump()
+    return { enabled: inboxCfg.enabled, inbox: inboxCfg.enabled ? inboxView() : null, noticeSeq: noticeLog.seq, emitted }
+  }
+
+  function setLiveSync(params) {
+    if (params.get('enabled') === '0') { liveSync.enabled = false; bump() }
+    if (params.get('enabled') === '1') { liveSync.enabled = true; bump() }
+    if (params.get('forceFull') === '1') liveSync.forceFull = true
+    if (params.get('forceFull') === '0') liveSync.forceFull = false
+    const bt = params.get('botTail')
+    if (bt && team.bots[bt]) {
+      const lastAt = Number(params.get('lastAt')) || Date.now()
+      const preview = params.get('preview') ?? '增量更新预览'
+      const latestTurn = params.has('latestTurn') ? Number(params.get('latestTurn')) : undefined
+      liveSync.botTails[bt] = {
+        lastAt,
+        lastBotAt: lastAt,
+        preview,
+        ...(Number.isInteger(latestTurn) ? { latestTurn } : {}),
+      }
+      pushLive()
+    }
+    const ar = params.get('activeRoom')
+    if (ar && team.rooms[ar]) {
+      if (params.get('active') === '0') liveSync.activeRooms.delete(ar)
+      else liveSync.activeRooms.add(ar)
+      pushLive()
+    }
+    const rm = params.get('roomMsg')
+    let appended = null
+    if (rm && team.rooms[rm]) {
+      if (!roomChats[rm]) roomChats[rm] = []
+      const botId = params.get('botId') || 'bot-2'
+      const bot = team.bots[botId]
+      const seq = roomChats[rm].length + 1
+      appended = {
+        id: String(seq),
+        messageId: `line:${seq}`,
+        turn: seq,
+        kind: 'bot',
+        botId,
+        name: bot?.name ?? '运维值班',
+        color: bot?.color ?? 'green',
+        text: params.get('text') ?? `增量群消息 #${seq}`,
+        time: Date.now(),
+        claims: { missingFiles: [] },
+        changes: { sessionId: rm, seq, turn: seq, total: 1, added: 1, deleted: 0, files: [{ path: 'README.md' }] },
+      }
+      roomChats[rm].push(appended)
+      pushFeed(`event: room\ndata: ${JSON.stringify({ roomId: rm })}\n\n`)
+    }
+    if (params.get('reset') === '1') {
+      liveSync.enabled = v043
+      liveSync.forceFull = false
+      liveSync.activeRooms.clear()
+      liveSync.botTails = {}
+      liveSync.stats = { roomFull: 0, roomInc: 0, roomFallback: 0 }
+      pushLive()
+    }
+    return {
+      enabled: liveSync.enabled,
+      forceFull: liveSync.forceFull,
+      activeRooms: [...liveSync.activeRooms],
+      botTails: liveSync.botTails,
+      stats: liveSync.stats,
+      appended,
+    }
+  }
+
+  function setPaused(params) {
+    const seed = params.get('seed')
+    if (seed === 'all') {
+      const now = Date.now()
+      pausedWork.items = [
+        {
+          id: 'pw-1', ref: 'W1', from: 'bot-1', fromName: '研究主管', to: 'bot-2', toName: '运维值班',
+          reason: 'rework_limit', kind: 'no_progress', bounces: 4,
+          goal: '核对生产发布脚本与回滚预案', at: now - 120_000,
+        },
+        {
+          id: 'pw-2', ref: 'W2', from: 'bot-1', fromName: '研究主管', to: 'bot-3', toName: '写作搭档',
+          reason: 'ask_back_limit', kind: 'ask_back', rounds: 2,
+          goal: '撰写发布公告', question: '是否包含性能基准数据？', at: now - 60_000,
+        },
+      ]
+      pausedWork.roomIdlePaused = { 'room-1': { at: now - 90_000, limit: 12, count: 12 } }
+      bump()
+    } else if (seed === 'clear' || params.get('reset') === '1') {
+      pausedWork.items = []
+      pausedWork.roomIdlePaused = {}
+      pausedWork.staleNext = false
+      if (params.get('reset') === '1') pausedWork.stats = { resumed: [], cancelled: [], roomResumed: [] }
+      bump()
+    }
+    if (params.get('staleNext') === '1') pausedWork.staleNext = true
+    if (params.get('staleNext') === '0') pausedWork.staleNext = false
+    return {
+      paused: pausedWork.items,
+      roomIdlePaused: pausedWork.roomIdlePaused,
+      staleNext: pausedWork.staleNext,
+      stats: pausedWork.stats,
+    }
+  }
+
+  function setQueue(params) {
+    const seed = params.get('seed')
+    if (seed === 'busy') {
+      const sid1 = botSessions['bot-1'] ?? 's-bot-1'
+      queueSteer.workingBots['bot-1'] = { since: Date.now(), note: '分析发布方案' }
+      queueSteer.canBackground[sid1] = { botId: 'bot-1', turn: 3 }
+      queueSteer.sessionQueues[sid1] = [
+        { id: 'q-txt', content: [{ type: 'text', text: '排队第一条纯文本' }], source: { kind: 'user' } },
+        { id: 'q-img', content: [{ type: 'text', text: '带图排队项' }, { type: 'image', attachment: { attachmentId: 'att-mock-1' } }], source: { kind: 'user' } },
+      ]
+      pushLive()
+    } else if (seed === 'clear' || params.get('reset') === '1') {
+      queueSteer.workingBots = {}
+      queueSteer.sessionQueues = {}
+      queueSteer.canBackground = {}
+      if (params.get('reset') === '1') {
+        queueSteer.queueUpdateEnabled = true
+        queueSteer.stats = { sends: [], steered: [], edited: [], removed: [], steerAll: [], backgrounded: [] }
+      }
+      pushLive()
+    }
+    if (params.get('queueUpdate') === '0') queueSteer.queueUpdateEnabled = false
+    if (params.get('queueUpdate') === '1') queueSteer.queueUpdateEnabled = true
+    return {
+      workingBots: queueSteer.workingBots,
+      sessionQueues: queueSteer.sessionQueues,
+      canBackground: queueSteer.canBackground,
+      queueUpdateEnabled: queueSteer.queueUpdateEnabled,
+      stats: queueSteer.stats,
+    }
+  }
+
+  function setUserQuestions(params) {
+    const sid1 = botSessions['bot-1'] ?? 's-bot-1'
+    const seed = params.get('seed')
+    const now = Date.now()
+    if (seed === 'multi') {
+      userQuestions.items = [
+        {
+          id: 'continued:call-multi-1',
+          sessionId: sid1,
+          callId: 'call-multi-1',
+          kind: 'question',
+          mode: 'continued',
+          at: now - 20_000,
+          questions: [
+            {
+              id: 'q-env',
+              header: '发布环境',
+              question: '选择目标发布环境',
+              options: [{ label: '预发环境', description: '先灰度验证' }, { label: '生产环境' }],
+              multiSelect: false,
+            },
+            {
+              id: 'q-checks',
+              header: '附加检查',
+              question: '需要开启哪些检查项？',
+              options: [{ label: '日志监控' }, { label: '告警通知' }],
+              multiSelect: true,
+            },
+          ],
+        },
+      ]
+      pushLive()
+    } else if (seed === 'plan') {
+      userQuestions.items = [
+        {
+          id: 'uq-plan-1',
+          sessionId: sid1,
+          kind: 'plan-review',
+          mode: 'blocking',
+          at: now - 15_000,
+          questions: [
+            {
+              id: 'p-1',
+              header: '版本发布计划',
+              question: '请审阅以下发布步骤',
+              detail: '1. 运行四端回归\n2. 灰度 10% 流量\n3. 观察指标后全量',
+              options: [{ label: '批准执行' }, { label: '提出修改' }],
+              intent: { kind: 'plan-review', approveOption: '批准执行', reviseOption: '提出修改' },
+            },
+          ],
+        },
+      ]
+      pushLive()
+    } else if (seed === 'plan-revise') {
+      userQuestions.items = [
+        {
+          id: 'uq-plan-revise',
+          sessionId: sid1,
+          kind: 'plan-review',
+          mode: 'blocking',
+          at: now - 12_000,
+          questions: [
+            {
+              id: 'p-revise',
+              header: '修改计划',
+              question: '确认执行备选方案？',
+              detail: '方案详情：切换备用通道',
+              options: [{ label: '批准执行' }, { label: '提出修改' }],
+              intent: { kind: 'plan-review', approveOption: '批准执行', reviseOption: '提出修改' },
+            },
+          ],
+        },
+      ]
+      pushLive()
+    } else if (seed === 'plan-dismiss') {
+      userQuestions.items = [
+        {
+          id: 'uq-plan-dismiss',
+          sessionId: sid1,
+          kind: 'plan-review',
+          mode: 'blocking',
+          at: now - 10_000,
+          questions: [
+            {
+              id: 'p-dismiss',
+              header: '待关闭计划',
+              question: '是否关闭此计划审阅？',
+              detail: '方案详情：验证关闭端点',
+              options: [{ label: '批准执行' }, { label: '提出修改' }],
+              intent: { kind: 'plan-review', approveOption: '批准执行', reviseOption: '提出修改' },
+            },
+          ],
+        },
+      ]
+      pushLive()
+    } else if (seed === 'timed') {
+      const ttlMs = Number(params.get('ttlMs')) || 2500
+      userQuestions.items = [
+        {
+          id: 'uq-timed-1',
+          sessionId: sid1,
+          kind: 'question',
+          mode: 'blocking',
+          timed: true,
+          deadlineAt: now + ttlMs,
+          at: now - 5_000,
+          questions: [
+            {
+              id: 'q-time',
+              header: '限时确认',
+              question: '请在倒计时内确认',
+              options: [{ label: '确认执行' }],
+            },
+          ],
+        },
+      ]
+      pushLive()
+    } else if (seed === 'open') {
+      userQuestions.items = [
+        {
+          id: 'uq-open-1',
+          sessionId: sid1,
+          kind: 'question',
+          mode: 'blocking',
+          at: now - 4_000,
+          questions: [{ id: 'q-open', header: '自由补充', question: '请说明期望的输出格式' }],
+        },
+      ]
+      pushLive()
+    } else if (params.get('reset') === '1' || seed === 'clear') {
+      userQuestions.items = []
+      if (params.get('reset') === '1') userQuestions.stats = { answered: [], dismissed: [] }
+      pushLive()
+    }
+    return { items: userQuestions.items, stats: userQuestions.stats }
+  }
+
+  return { handle, team, browser, setBrowser, setApprovals, setAttachments, setRecovery, setInbox, setLiveSync, setPaused, setQueue, setUserQuestions, noticeSeq: () => noticeLog.seq, setCapabilities, setConnectors: (params) => conn.set(params), setIm: (params) => im.set(params), setLocalAgents: (params) => localAgents.set(params), setDeepSeekServices: (params) => deepseekServices.set(params), setSchedules: (params) => schedules.set(params), setSecrets: (params) => secrets.set(params), setSystem: (params) => system.set(params), setUsage: (params) => usage.set(params), setBotTasks: (params) => botTasks.set(params), setComputer: (params) => computer.set(params), setMcp: (params) => mcp.set(params), setMemory: (params) => memory.set(params), setProviders: (params) => {
       const out = providers.set(params)
       // ?block=<botId>&code=<失败代码>&provider=<id>：让该 Bot 处于模型失败阻塞（修复卡验收）；?unblock=<botId> 清除
       const block = params.get('block')

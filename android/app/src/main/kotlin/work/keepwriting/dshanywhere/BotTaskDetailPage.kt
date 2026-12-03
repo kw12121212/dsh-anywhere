@@ -496,6 +496,7 @@ fun BotTaskDetailPage(
                                         is ChatRender.Item.Message -> MessageBubble(
                                             fromUser = item.fromUser,
                                             markdown = item.markdown,
+                                            via = item.via,
                                             onCopy = {
                                                 clipboard.setText(AnnotatedString(item.markdown))
                                                 showNotice(tr("已复制", "Copied"), isError = false)
@@ -508,6 +509,12 @@ fun BotTaskDetailPage(
                                             item = item,
                                             progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
                                             onClick = { if (media != null) mediaUi.fileSheet = item },
+                                            onCancel = { media?.cancel() },
+                                        )
+                                        is ChatRender.Item.UserFile -> UserFileRow(
+                                            item = item,
+                                            progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
+                                            onClick = { if (media != null) mediaUi.userFileSheet = item },
                                             onCancel = { media?.cancel() },
                                         )
                                         is ChatRender.Item.ToolCard -> ToolCardRow(item)
@@ -535,6 +542,14 @@ fun BotTaskDetailPage(
                                             style = MaterialTheme.typography.bodySmall,
                                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                                         )
+                                        is ChatRender.Item.ViaTag -> work.keepwriting.core.StagedAttachments.viaLabel(item.via)?.let { label ->
+                                            Text(
+                                                label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                                            )
+                                        }
                                         is ChatRender.Item.SystemLine -> Text(
                                             item.text ?: "",
                                             style = MaterialTheme.typography.labelSmall,

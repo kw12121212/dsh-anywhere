@@ -1258,3 +1258,159 @@ requirements:
         - GIVEN: 远端为 DS-Bot 0.3.10（state 不含 approvalReviews 且 permissions.options 不含 review）
         - WHEN: 打开团队偏好页、Bot 详情页与含普通工具审批的私聊页
         - THEN: 团队偏好页不显示「审批」分节，Bot 详情权限无 review 选项与代审批记录入口，普通工具审批卡片、团队页角标与既有偏好设置照常工作
+  staged-attachments-043:
+    strength: MUST
+    statement: 连接支持 0.4.3 暂存附件的远端（state 含 imageLimits）或声明 send-images 能力的远端时，Android 原生私聊与群聊支持经 /api/bot 发送图片与文件并查看下载附件：(1) 门控与降级：state.imageLimits 存在时，图片经 stage-image、文件经 stage-file 逐个顺序暂存并随 send {sessionId, text, images[], files[], requestId} 提交（私聊与群聊共用）；仅 hello 声明 send-images 且无 state.imageLimits 时（0.3.10），纯图片批次走 stage-image + send，含普通文件的批次保留既有 uploadFileBinary + session/prompt 链路；两者皆无（0.3.6 / LEGACY）保持既有附件链路不变；(2) 本地预校验与压缩：照片继续遵循 photo-compress 规格（长边 > 2048 按 EXIF 校正后等比缩小并以 JPEG 82 重编码），上传前按 state.imageLimits（缺省单图/单文件 16 MB、单批 64 MB、每类最多 20 件、图片仅 jpeg/png/webp/gif）在本地拦下超限或不支持类型的附件并给出可读提示；大文件在读入内存前先按系统元数据拦下；(3) 预览与重试去重：附件栏在后台线程采样解码显示已选图片缩略图预览与文件名、支持移除与单件失败重试，取消拍照时删除临时空文件；每条消息固定一个 UUID requestId，发送失败进入发送箱不自动重试，手动重试复用同一 requestId 防重复投递，远端无 fileUploads（bot/refused）或暂存过期（bot/stale）给出可读原因；(4) 显示与分块下载：私聊与群聊用户消息展示 imageRefs、fileRefs（文件名与大小）与来源标注 via（IM 平台或 API），无正文纯附件用户消息不显示空白文本气泡；点击 fileRefs 文件附件经既有 file-download 分块下载并支持打开、分享与文本类阅读全文，支持进度展示与取消；附件字节、base64 与隐私文件名不写入日志与诊断上报；文案随 App 语言切换中英文。
+    scenarios:
+      send-image-and-file-v043:
+        - GIVEN: 团队已连接 DS-Bot 0.4.3（state 含 imageLimits），打开私聊或群聊
+        - WHEN: 从相册选择一张图片与从文件选择器选择一个文件，确认附件栏出现缩略图预览与文件项且状态就绪后提交发送
+        - THEN: 图片经 stage-image、文件经 stage-file 顺序暂存后随 send {sessionId, text, images, files, requestId} 提交；输入框与附件栏清空；消息落定后网页端与 Bot 看到同一图片与文件，聊天气泡下方显示可查看的图片与可下载的 fileRefs 条目
+      exceeds-limit-blocked-locally:
+        - GIVEN: 远端 state.imageLimits 限制单文件不超过 16 MB、单批不超过 64 MB、图片仅限 jpeg/png/webp/gif
+        - WHEN: 用户选择超出单件上限、超出单批 64 MB 上限或非允许图片类型的附件
+        - THEN: App 在本地立即拦下并显示可读原因提示，不发起 stage-image/stage-file 上传，已选合法附件保持不变
+      file-refs-chunked-download-and-via:
+        - GIVEN: 私聊或群聊中存在携带 fileRefs（{attachmentId, name, bytes}）与 via（如 weixin 或 api）的用户消息
+        - WHEN: 查看该消息并点击文件附件条目选择打开或阅读全文
+        - THEN: 消息显示来源标注与带大小的文件附件行，点击后经 file-download {sessionId, attachmentId, offset} 分块下载（显示进度并可取消）并交系统打开或进入文本阅读器
+      retry-reuses-request-id-and-refusal:
+        - GIVEN: 在 0.4.3 聊天中发送带附件消息时发生网络失败，或宿主无 fileUploads 导致 stage-file 回 bot/refused
+        - WHEN: 查看失败提示并手动点按发送箱重试
+        - THEN: App 不自动重试；宿主拒绝显示可读原因且允许移除该附件；手动重试发送箱条目时复用原 requestId 与暂存引用，服务端去重后只落定一条消息
+      legacy-0310-and-036-degrade:
+        - GIVEN: 远端为 0.3.10（无 state.imageLimits、hello 声明 send-images）或 0.3.6（LEGACY）
+        - WHEN: 在 0.3.10 发送纯图片与发送普通文件，以及在 0.3.6 发送图片或文件
+        - THEN: 0.3.10 纯图片走 stage-image + send、含普通文件走既有 uploadFileBinary + session/prompt；0.3.6 全部走既有附件链路，既有功能不受影响
+  chat-recovery-043:
+    strength: MUST
+    statement: 连接 DS-Bot 0.4.3 时，Android 客户端为私聊提供上下文溢出恢复与丢失会话找回能力：(1) 上下文溢出修复：当 Bot 当前会话记录了未结算的 CONTEXT_WINDOW_EXCEEDED 回合失败（来自 state.bots[].failures[sessionId] 或 blocked）时，私聊页修复卡说明对话已超出上下文窗口，提供「开新段继续」（POST /api/bot new-part {botId, sessionId?} → {sessionId}）与「换模型」（直达 Bot 详情页）入口；点按「开新段继续」期间按钮禁用防重复提交，成功后刷新团队状态与私聊页并进入新分段，非溢出或只读/忙碌时展示可读失败原因且不自动重试；私聊顶部「新分段」入口在 0.4.3 同样调用 new-part，若远端不支持 new-part（返回 Unknown endpoint）则自动降级调用既有 bot-new-part；(2) 丢失会话找回：当远端标记 Bot 当前会话丢失（state.bots[].sessionMissing）或打开非 Agent 私聊发生非网络/非未知 Bot 的加载失败时，私聊页展示可读的失败恢复界面（而非空白「还没有消息」），提供「重试」与「找回会话」（POST /api/bot recover-session {botId} → {sessionId, recovered}）；点按「找回会话」期间按钮禁用防重复提交，成功后刷新状态并重新打开私聊（区分「已找回并新建会话」与「会话已恢复可用」），失败时展示可读原因（旧远端返回 Unknown endpoint 时提示该远端版本不支持找回会话）且不自动重试；(3) 兼容与降级：既有 model-repair-card 的全部阻塞失败码行为与 DSH Agent 会话流程保持不变，0.3.10 与 0.3.6 远端无新字段/新端点时平滑降级；所有新增文案随 App 语言设置切换中英文，且不向界面或日志泄露内部堆栈与凭据。
+    scenarios:
+      overflow-repair-new-part:
+        - GIVEN: 远端 0.4.3 的某个 Bot 当前会话记录了 CONTEXT_WINDOW_EXCEEDED 失败
+        - WHEN: 打开该 Bot 私聊页并点按修复卡上的「开新段继续」
+        - THEN: 修复卡显示上下文溢出说明及「开新段继续」与「换模型」按钮；点按后调用 new-part 并在途禁用按钮，成功后切换到新分段并清除溢出修复卡
+      overflow-switch-model:
+        - GIVEN: 私聊页因 CONTEXT_WINDOW_EXCEEDED 显示上下文溢出修复卡
+        - WHEN: 点按修复卡上的「换模型」
+        - THEN: 导航到该 Bot 的详情页以便选择其他模型
+      non-overflow-new-part-refused:
+        - GIVEN: 远端 0.4.3 的 Bot 当前对话未发生上下文溢出
+        - WHEN: 触发 new-part 请求
+        - THEN: 远端返回 bot/refused 拒绝，界面显示可读提示说明当前对话无需溢出恢复开新段，不自动重试也不误回退旧端点
+      missing-session-recover:
+        - GIVEN: 远端 0.4.3 标记某 Bot 的前台会话丢失（sessionMissing 或打开 chat 失败）
+        - WHEN: 打开该 Bot 私聊页并点按「找回会话」
+        - THEN: 私聊页展示恢复界面（含「重试」与「找回会话」）而非空对话提示；点按后调用 recover-session，成功后刷新状态并加载找回后的新会话
+      legacy-host-degrade:
+        - GIVEN: 连接不包含 new-part 与 recover-session 端点的 0.3.10 / 0.3.6 远端
+        - WHEN: 在私聊点按「新分段」或打开失败后点按「找回会话」
+        - THEN: 「新分段」在收到 Unknown endpoint 后自动降级回既有 bot-new-part；「找回会话」收到 Unknown endpoint 时显示远端版本不支持的可读提示，既有聊天与修复卡功能不受影响
+  inbox-and-notices-043:
+    strength: MUST
+    statement: 连接 DS-Bot 0.4.3（state 含 live.inbox 对象）时，Android 客户端提供统一「需要你处理」收件箱与 16 种扩展提醒：(1) 团队页入口与角标：团队页顶部展示「需要你处理」入口及与 live.inbox.count 一致的计数角标（大于 99 显示 99+，为 0 不显数字）；0.3.10 与 0.3.6 远端（无 live.inbox）隐藏该入口；(2) 收件箱页：按 decide（等你决定）、fix（需要修复）、suggest（Bot 的建议）三组顺序展示 live.inbox.items[]（组内按等待时间升序、去重），每项显示来源名称（Bot 或群）、类型徽标、与网页端一致的可读摘要与等待时长；无待处理项时显示「没有等你处理的事」；点按条目跳转到对应处理处——后台任务项进任务详情页、浏览器交接进 Bot 浏览器页、未选模型进 Bot 详情页、群级项进对应群聊、其余 Bot 项进对应私聊停靠区/修复卡，secret/connector/mail 兼提供快捷跳密钥/连接器/邮箱页；paused、room-paused、blocked、model 项在暂停工作变更落地前只读展示；(3) 16 种扩展提醒：远端含 live.inbox 且声明 notices 能力时，应用内提醒横幅放开 DS-Bot 0.4.3 全部 16 种 NOTICE_KINDS（message、group、done、question、view、approval、secret、connector、handoff、learning、mail、computer、goal、blocked、paused、alert），并支持无 botId 但带 roomId 的群级提醒解码与展示（不重复群名），点按横幅跳到对应群聊或私聊；未知种类仍忽略，当前打开聊天仍不弹横幅，应用内提醒开关与 (boot, seq) 补齐游标语义不变；0.3.10 远端维持既有 5 种横幅白名单；(4) 隐私与语言：收件箱摘要与提醒文本不写入日志与诊断上报，所有新增文案随 App 语言切换中英文。
+    scenarios:
+      inbox-badge-and-groups:
+        - GIVEN: 远端 0.4.3 的 live.inbox 包含 decide、fix、suggest 三组多项待处理条目
+        - WHEN: 打开团队页并进入「需要你处理」收件箱页
+        - THEN: 团队页入口显示与 live.inbox.count 一致的角标；收件箱页按等你决定、需要修复、Bot 的建议三组展示各条目来源、类型与摘要
+      inbox-item-navigation:
+        - GIVEN: 收件箱页显示审批、浏览器交接、后台任务审批、密钥/连接器/邮件请求与群级暂停项
+        - WHEN: 分别点按条目或其快捷跳转入口
+        - THEN: 后台任务项进入任务详情页、浏览器交接进入 Bot 浏览器页、群级项进入对应群聊、密钥/连接器/邮件可进私聊停靠区或对应设置页、paused/room-paused 只读展示且可跳对应聊天
+      extended-16-notices-and-group-only:
+        - GIVEN: 连接支持 live.inbox 与 notices 的 0.4.3 远端且应用内提醒开关开启
+        - WHEN: 收到新增类型提醒（如 secret、handoff、blocked、alert）以及无 botId 的群级提醒（如 roomId=room-1 的 paused）
+        - THEN: 顶部弹出约 8 秒对应类型的双语横幅且群级提醒不重复群名，点按横幅进入对应 Bot 私聊或群聊
+      legacy-0310-degrade:
+        - GIVEN: 连接不含 live.inbox 的 0.3.10 远端
+        - WHEN: 查看团队页或收到 view/未知类型提醒
+        - THEN: 团队页不显示「需要你处理」入口；提醒横幅维持既有 5 种白名单，view 与未知类型不弹出，既有功能不变
+  live-sync-043:
+    strength: MUST
+    statement: '连接 DS-Bot 0.4.3 时，Android 客户端支持三项增量同步能力并对旧远端无损降级：(1) live.botTails 实时预览与活动时间：state 增量携带 botTails {botId: {lastAt, lastBotAt?, latestTurn?, preview}} 时，即使 state.revision 未变，团队列表条目排序、第二行清洗后预览、未读红点判定以及上下文溢出结算（latestTurn）均按 botTails 实时刷新；缺失时回落到 bots[] 原字段；(2) live.work.activeRooms[] 群忙碌判定：state.work 含 activeRooms 数组时，团队页群聊的「工作中」标记按 roomId in activeRooms || work.rooms[roomId] 非空判定（群聊无单成员短语但处于 activeRooms 时显示「讨论进行中…」双语预览），避免成员私聊工作误报群忙碌；0.3.10 缺失 activeRooms 时维持既有成员聚合；(3) room-chat {after: tip} 增量同步与 feed room 信号：群聊全量加载保存 tip 游标（{boot, sessionId, part, seq, roomSeq, openCounts}）；后续轮询、重连补取、重进缓存群聊或收到 SSE event: room {roomId} 时，若已有缓存行与 tip 且不带 cursor，发送 room-chat {roomId, after: tip}；服务端回 incremental:true 时空增量零变更、非空增量去重追加并保留既有 cursor 与公告，且增量结果与整页拉取等价；服务端退回整页（无 incremental 或 incremental=false，含旧版远端与 boot/part/session 变化）时无缝走现有 ChatRefresh 整页合并并刷新 tip；群消息新增的 messageId/turn/claims/changes 容错解码不破坏渲染；所有预览、消息与 tip 仅存内存、不写日志与诊断上报。'
+    scenarios:
+      bottails-updates-list-without-revision:
+        - GIVEN: 团队页已加载 0.4.3 state，revision 未变
+        - WHEN: 收到 live 事件并经 state {since, live} 合并到新的 botTails（更新某 Bot 的 lastAt 与 preview）
+        - THEN: 团队列表立即更新该 Bot 的预览、未读状态与最近活动排序，无需全量 state 刷新
+      active-rooms-marks-group-working:
+        - GIVEN: 远端 0.4.3 state.work 含 activeRooms 数组
+        - WHEN: 某群在 activeRooms 中且无成员在 work.bots 中，另一群不在 activeRooms 但成员在私聊工作中
+        - THEN: 前者群行显示工作中标记与讨论进行中预览，后者群行不因成员私聊工作被误标为工作中
+      room-chat-incremental-and-fallback:
+        - GIVEN: 打开 0.4.3 群聊并已拿到首次 room-chat 的 tip 游标
+        - WHEN: '收到 feed event: room {roomId} 触发 room-chat {roomId, after: tip} 返回 incremental:true（空或新增条目），以及 boot 变化或旧远端返回非增量整页'
+        - THEN: 增量命中时保留既有历史/公告/cursor 并仅追加新条目（与整页等价）；退回整页时按 ChatRefresh 对账合并并更新 tip
+      legacy-0310-degrade:
+        - GIVEN: 连接不含 botTails、activeRooms 与 room-chat tip 的 0.3.10 远端
+        - WHEN: 加载团队列表与刷新群聊
+        - THEN: 团队列表沿用 bots[] 原字段与旧成员聚合，群聊每次请求不带 after 并走整页刷新，行为不变
+  paused-work-043:
+    strength: MUST
+    statement: '连接 DS-Bot 0.4.3 且 state 含 live.work.paused[] 或 rooms[].idlePaused 时，Android 客户端提供暂停工作的继续与取消及群接力暂停续跑：(1) 私聊与群聊暂停条：私聊页过滤 from==botId || to==botId 的 paused 项、群聊页过滤 roomId==currentRoomId 的 paused 项，每条在顶部展示 #ref（若有）、发起与接手成员标题（区分 ask_back 追问与交接）、暂停原因（idle_loop/ask_back_limit/rework_limit/interrupted_tools 等双语文案）、目标或追问详情，并提供「继续」与「取消」按钮；(2) 群接力暂停条：群聊页在当前群 rooms[].idlePaused 存在时于顶部展示群接力上限暂停提示（含 count/limit）与「继续」按钮；(3) 写操作与二次确认：「继续」发送 resume-work {id} 或 resume-room-pause {roomId}；「取消」先弹出二次确认对话框（含可选原因输入框），确认后发送 cancel-work {id, reason?}；所有写操作在途禁用、不自动重试，返回 bot/stale 时提示「该暂停项已变化，正在刷新」并立即静默刷新 state，bot/internal 不泄露服务端异常细节；(4) 收件箱联动与 0.3.10 降级：收件箱 fix 组的 paused 与 room-paused 条目点按进入对应私聊或群聊即可操作上述暂停条；0.3.10 与 0.3.6 远端无对应字段时完全隐藏；暂停目标、追问与取消原因不写入日志与诊断上报，文案随 App 语言切换中英文。'
+    scenarios:
+      resume-and-cancel-paused-work:
+        - GIVEN: 0.4.3 远端 live.work.paused[] 包含某 Bot 的暂停交接项
+        - WHEN: 打开该 Bot 私聊（或从收件箱 fix 组跳入），查看暂停条并执行继续或经二次确认带原因取消
+        - THEN: 顶部显示发起/接手成员、原因与目标；点继续发 resume-work {id}，点取消经确认弹窗发 cancel-work {id, reason?}，在途禁用且成功后刷新移除暂停条
+      resume-room-idle-pause:
+        - GIVEN: 0.4.3 远端某群的 rooms[].idlePaused 存在（count/limit）
+        - WHEN: 打开该群聊（或从收件箱 room-paused 跳入）并点按「继续」
+        - THEN: 发送 resume-room-pause {roomId}，在途禁用且成功后刷新移除暂停条
+      stale-error-refreshes-state:
+        - GIVEN: 暂停项在点击前已由别处关闭
+        - WHEN: 点按继续或取消，远端返回 bot/stale
+        - THEN: 不自动重试，界面提示该暂停项已变化并立即静默刷新 state 清理过期条
+      legacy-0310-hidden:
+        - GIVEN: 连接不含 work.paused 与 room.idlePaused 的 0.3.10 远端
+        - WHEN: 打开私聊与群聊页
+        - THEN: 不显示任何暂停条，既有聊天条与行为不受影响
+  dsbot043-queue-steer-busy-send:
+    strength: MUST
+    statement: DS-Bot 0.4.3 远端（state 含 sessionQueues）私聊查看当前分段（非 Agent）时，Bot 忙碌回复期间输入栏必须保留停止按钮，并在输入框有文字或已备好附件时提供「插话」（mode=steer）与「排队」（mode=queue）发送入口；0.3.10 及更早远端无 sessionQueues 时忙碌维持单一停止按钮。
+    scenarios:
+      busy-steer-or-queue:
+        - GIVEN: 0.4.3 私聊当前分段且 Bot 正在回复，用户在输入框键入文本
+        - WHEN: 点按「插话」或「排队」
+        - THEN: 携带对应 mode（steer 或 queue）与 requestId 发出 send 请求并清空输入框，停止按钮仍可用
+      legacy-busy-stop-only:
+        - GIVEN: 0.3.10 远端私聊 Bot 正在回复
+        - WHEN: 查看输入栏
+        - THEN: 只显示停止按钮，不出现插话或排队按钮
+  dsbot043-queue-steer-list-and-background:
+    strength: MUST
+    statement: 私聊输入框上方必须按 live.sessionQueues[sessionId] 展示排队消息条（逐条展示正文或附件提示，提供「插话」「编辑」「删除」及顶部「全部插话」；含图片或文件的项禁用编辑；session-queue-update 不可用时自动降级为仅经 bot-steer-queue 提供逐条与全部插话）；聊天顶部必须按 live.work.canBackground[sessionId] 展示「转到后台」操作条（单飞 UUID operationId，在途禁用不自动重试，队列正文与编辑内容不得写入日志）。
+    scenarios:
+      manage-queue-items:
+        - GIVEN: live.sessionQueues[sessionId] 含纯文本与带附件两条排队消息
+        - WHEN: 对纯文本项点编辑并保存，对附件项查看按钮，点全部插话
+        - THEN: 编辑发出 session-queue-update edit，附件项编辑禁用，全部插话发出 steer-all 且操作在途禁用
+      fallback-when-queue-update-unavailable:
+        - GIVEN: 远端对 session-queue-update 返回 Unknown endpoint 或 bot/forbidden
+        - WHEN: 用户操作队列条
+        - THEN: 自动降级隐藏编辑与删除，保留逐条与全部插话经 bot-steer-queue 执行
+      move-turn-to-background:
+        - GIVEN: live.work.canBackground[sessionId] 存在 {botId, turn}
+        - WHEN: 点按顶部「转到后台」
+        - THEN: 携带该 botId、sessionId、expectedTurn 与新 UUID operationId 调用 bot-move-to-background，成功后刷新 state 隐藏该条
+  dsbot043-user-questions-dock-and-answer:
+    strength: MUST
+    statement: DS-Bot 0.4.3 远端下发 live.userQuestions[] 时，当前会话停靠区必须呈现匹配 sessionId 的结构化提问（kind=question：支持多题、单选/多选与自定义答案，提交时按各 question.id 完整提交 session-question-answer）与计划审阅（kind=plan-review：展示计划内容并提供批准计划与提交修改意见）；仅 mode=blocking 显示关闭按钮调用 session-question-dismiss，mode=continued 隐藏关闭按钮；作答答案与修改意见不得写入日志。
+    scenarios:
+      multi-question-answer:
+        - GIVEN: live.userQuestions[] 包含匹配当前会话的多题提问（含单选、多选与自定义输入）
+        - WHEN: 用户完成各题作答并点按提交
+        - THEN: 调用 POST /api/bot session-question-answer 携带 sessionId、requestId 与匹配全部 question.id 的 answers 数组，成功后刷新状态并移出停靠区
+      plan-review-approve-and-revise:
+        - GIVEN: live.userQuestions[] 包含 kind=plan-review 的计划审阅项
+        - WHEN: 用户点按批准计划，或填写修改意见后提交修改意见
+        - THEN: 调用 session-question-answer 提交批准选项或修改意见 custom 文本，mode=blocking 可点关闭触发 session-question-dismiss，mode=continued 不显示关闭按钮
+  dsbot043-user-questions-countdown-and-expiry:
+    strength: MUST
+    statement: 带 deadlineAt 的限时 DSH 提问或计划审阅必须在停靠区实时展示剩余倒计时，到达 deadlineAt 后自动切换为只读状态（禁用全部选项、输入框、提交与关闭按钮）；0.3.10 及更早远端无 userQuestions 字段时停靠区行为不变。
+    scenarios:
+      timed-countdown-expires-readonly:
+        - GIVEN: live.userQuestions[] 包含带 deadlineAt 的限时提问项
+        - WHEN: 倒计时走完并到达或超过 deadlineAt
+        - THEN: 卡片提示已超时（只读），所有选择、输入、提交与关闭控件立即禁用

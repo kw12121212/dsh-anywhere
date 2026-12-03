@@ -43,7 +43,7 @@ object TeamPreview {
                 ?: I18n.tr("群聊", "a group chat")
             return Preview(Kind.GROUP_WORK, more("$name · ${WorkPhrase.phrase(doing)}", groups.size - 1))
         }
-        clean(str(bot.raw, "preview"))?.let { return Preview(Kind.SUMMARY, it) }
+        clean(LiveSync.effectivePreview(bot.raw, raw, bot.id))?.let { return Preview(Kind.SUMMARY, it) }
         return str(bot.raw, "role")?.let { Preview(Kind.ROLE, it) }
     }
 
@@ -62,6 +62,9 @@ object TeamPreview {
             val who = str(first, "botId")?.let { id -> state.bots.firstOrNull { it.id == id }?.let { str(it.raw, "name") } ?: id }
             val phrase = WorkPhrase.phrase(first)
             return Preview(Kind.GROUP_WORK, more(if (who != null) "$who · $phrase" else phrase, entries.size - 1))
+        }
+        if (room.id in LiveSync.activeRooms(raw)) {
+            return Preview(Kind.GROUP_WORK, LiveSync.activeRoomPhrase())
         }
         return clean(str(room.raw, "preview"))?.let { Preview(Kind.SUMMARY, it) }
     }

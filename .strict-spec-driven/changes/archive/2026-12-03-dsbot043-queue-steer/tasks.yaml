@@ -1,0 +1,31 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-queue-steer
+sections:
+  Implementation:
+    t1-spike-fixtures:
+      text: 补齐真实 0.4.3 探针 ProbesQueueSteer043、三份脱敏夹具与 FINDINGS 第 53 节登记
+      status: complete
+    t2-core-queue-steer:
+      text: 在 android/core 新增 QueueSteer.kt 并扩展 Outbox.kt 支持 send mode，补齐 QueueSteerTest 与 DsbotFixturesTest
+      status: complete
+    t3-android-ui-and-wiring:
+      text: 接入 ChatController、ChatBarViews（QueueBar 与 MoveToBackgroundBar）、BotChatPage（忙碌时停止+插话/排队、队列条、转后台条）与 NativeShell（端点调用与 session-queue-update 降级）
+      status: complete
+    t4-mock-v043:
+      text: 扩展 mock-dsh-manage / mock-dsh-server 支持 0.4.3 sessionQueues、canBackground、send(mode)、bot-steer-queue、session-queue-update 与 bot-move-to-background
+      status: complete
+  Testing:
+    t5-unit-and-regression:
+      text: 运行全仓库四端回归（Electron + Android core + macOS DshCore + Windows Dsh.Core）
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    t6-emulator-acceptance-and-review:
+      text: 构建 debug APK 并在 Android 模拟器（mock --manage --v043）完成插话/排队/编辑/删除/全部插话/转后台与降级验收及独立只读评审
+      status: complete
+testing_gates:
+  validation_task: t5-unit-and-regression
+  unit_test_task: t5-unit-and-regression

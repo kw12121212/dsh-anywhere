@@ -98,10 +98,10 @@ fun RoomChatPage(
 
     // 附件选取（相册 / 文件；与私聊同通道：加入附件栏即上传，就绪后随消息提交）
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri)
+        if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri, pickedAsImage = true)
     }
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri)
+        if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri, pickedAsImage = false)
     }
 
     // 名册先于首读设置：成员名称与颜色以 state.bots 为先（dsbot-group-rounds）
@@ -122,9 +122,36 @@ fun RoomChatPage(
     val board = remember(roomRaw, work.keepwriting.core.I18n.lang) { work.keepwriting.core.RoomBoard.board(roomRaw) }
     val roomAsks = remember(state, roomId) { work.keepwriting.core.ChatBars.computerAsks(state, roomId = roomId) }
     val roomWork = remember(state, roomId) { work.keepwriting.core.ChatBars.roomWork(state, roomId) }
+    val roomIdlePause = remember(state, roomId) { work.keepwriting.core.PausedWork.roomIdlePause(state, roomId) }
+    val roomPausedWorks = remember(state, roomId) { work.keepwriting.core.PausedWork.forRoom(state, roomId) }
     val idToName = remember(memberIds, members) { memberIds.zip(members).toMap() }
 
     Column(modifier = Modifier.fillMaxSize()) {
+        // 0.4.3 群接力上限暂停条与群内暂停工作条（dsbot043-paused-work）
+        if (roomIdlePause != null) {
+            RoomIdlePauseBar(
+                pause = roomIdlePause,
+                busy = "room-pause:$roomId" in barInFlight,
+                onContinue = {
+                    onBarAction("room-pause:$roomId", "resume-room-pause", work.keepwriting.core.PausedWork.resumeRoomPauseRequest(roomId))
+                },
+            )
+        }
+        if (roomPausedWorks.isNotEmpty()) {
+            androidx.compose.runtime.key(roomId) {
+                PausedWorkBar(
+                    items = roomPausedWorks,
+                    state = state,
+                    inFlight = barInFlight,
+                    onResume = { item ->
+                        onBarAction("paused:${item.id}", "resume-work", work.keepwriting.core.PausedWork.resumeWorkRequest(item.id))
+                    },
+                    onCancel = { item, reason ->
+                        onBarAction("paused:${item.id}", "cancel-work", work.keepwriting.core.PausedWork.cancelWorkRequest(item.id, reason))
+                    },
+                )
+            }
+        }
         // 群目标条（进行中/起草中/已暂停才显示），点按打开既有目标操作对话框
         if (goal != null) GoalBar(goal) { showGoalDialog = true }
         // 运行中成员的工作短语（live work.rooms；远端未返回时保留原「工作中」行）
@@ -181,6 +208,7 @@ fun RoomChatPage(
                                 markdown = item.markdown,
                                 speakerName = item.speakerName,
                                 speakerColorKey = item.speakerColor,
+                                via = item.via,
                                 onCopy = { clipboard.setText(AnnotatedString(item.markdown)) },
                                 onLongPress = { mediaUi.menuFor = item },
                                 onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
@@ -192,6 +220,12 @@ fun RoomChatPage(
                                 item = item,
                                 progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
                                 onClick = { if (media != null) mediaUi.fileSheet = item },
+                                onCancel = { media?.cancel() },
+                            )
+                            is ChatRender.Item.UserFile -> UserFileRow(
+                                item = item,
+                                progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
+                                onClick = { if (media != null) mediaUi.userFileSheet = item },
                                 onCancel = { media?.cancel() },
                             )
                             is ChatRender.Item.ToolCard -> Text(
@@ -231,6 +265,14 @@ fun RoomChatPage(
                                 style = MaterialTheme.typography.bodySmall,
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
                             )
+                            is ChatRender.Item.ViaTag -> work.keepwriting.core.StagedAttachments.viaLabel(item.via)?.let { label ->
+                                Text(
+                                    label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                                )
+                            }
                             is ChatRender.Item.SystemLine -> Text(
                                 item.text ?: "",
                                 style = MaterialTheme.typography.labelSmall,
@@ -313,43 +355,12 @@ fun RoomChatPage(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
             )
         }
-        // 附件栏：缩略/文件 chip + 上传状态 + 移除/重试（与私聊同构）
-        if (controller.attachments.isNotEmpty()) {
-            LazyRow(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                items(controller.attachments, key = { it.id }) { att ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceVariant,
-                        shape = MaterialTheme.shapes.small,
-                    ) {
-                        Column(modifier = Modifier.padding(6.dp)) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    if (att.isImage) "🖼 ${att.name.take(12)}" else "📄 ${att.name.take(12)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.widthIn(max = 140.dp),
-                                    maxLines = 1,
-                                )
-                                Spacer(Modifier.size(4.dp))
-                                TextButton(onClick = { controller.removeAttachment(att.id) }) { Text("✕") }
-                            }
-                            when (att.status) {
-                                "uploading" -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                    ThinkingPill()
-                                    Text(tr(" 上传中", " Uploading"), style = MaterialTheme.typography.labelSmall)
-                                }
-                                "ready" -> Text(tr("已就绪", "Ready"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                                "failed" -> TextButton(onClick = { controller.retryAttachment(att.id) }) {
-                                    Text(tr("重试（${att.failReason ?: "失败"}）", "Retry (${att.failReason ?: "failed"})"), style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        // 附件栏：后台采样缩略图/文件 chip + 大小 + 上传状态 + 移除/重试（与私聊同构）
+        AttachmentPreviewStrip(
+            attachments = controller.attachments,
+            onRemove = { controller.removeAttachment(it) },
+            onRetry = { controller.retryAttachment(it) },
+        )
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -365,7 +376,7 @@ fun RoomChatPage(
             }
             val sendFromKey = {
                 val text = input.trim()
-                val ready = controller.attachments.none { it.status == "uploading" || it.status == "failed" }
+                val ready = controller.attachments.all { it.status == "ready" }
                 if (!controller.busy && ready && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) input = ""
             }
             OutlinedTextField(
@@ -394,7 +405,7 @@ fun RoomChatPage(
                         if ((text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) input = ""
                     },
                     enabled = (input.isNotBlank() || controller.attachments.isNotEmpty()) &&
-                        controller.attachments.none { it.status == "uploading" || it.status == "failed" },
+                        controller.attachments.all { it.status == "ready" },
                 ) {
                     Icon(Icons.Filled.Send, contentDescription = tr("发送", "Send"))
                 }
@@ -530,6 +541,7 @@ private fun MessageBubble(
     markdown: String,
     speakerName: String?,
     speakerColorKey: String?,
+    via: String? = null,
     onCopy: () -> Unit,
     onLongPress: () -> Unit,
     onCopyBlock: (String) -> Unit,
@@ -538,9 +550,10 @@ private fun MessageBubble(
 ) {
     // 平铺布局（团队偏好，dsbot-prefs-theme）：不画气泡、整宽靠左，自己的消息以「你」标注
     val flat = LocalTeamPrefs.current.flat
-    Row(
+    val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
+    Column(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        horizontalArrangement = if (fromUser && !flat) Arrangement.End else Arrangement.Start,
+        horizontalAlignment = if (fromUser && !flat) Alignment.End else Alignment.Start,
     ) {
         Surface(
             color = when {
@@ -566,6 +579,14 @@ private fun MessageBubble(
                     TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }
                 }
             }
+        }
+        if (viaText != null) {
+            Text(
+                viaText,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
+            )
         }
     }
 }

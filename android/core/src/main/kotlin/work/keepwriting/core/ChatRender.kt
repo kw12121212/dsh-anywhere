@@ -10,7 +10,7 @@ object ChatRender {
     /** 渲染条目（气泡级）：用户/Bot 消息、工具调用卡、图片引用等。 */
     sealed interface Item {
         /** 用户或 Bot 的文本消息；markdown 为原始 Markdown（App 渲染）。群聊成员消息带
-         *  speakerName/speakerColor（room-chat 条目顶层归属，私聊为 null）。 */
+         *  speakerName/speakerColor（room-chat 条目顶层归属，私聊为 null）；用户消息可带 via（IM 平台或 api）。 */
         data class Message(
             val fromUser: Boolean,
             val markdown: String,
@@ -20,13 +20,15 @@ object ChatRender {
             val speakerColor: String? = null,
             /** 群里被截断的长帖的全文文件（room-chat bot 条目 whole.file 原始 JSON；「阅读全文」经 file-text）。 */
             val wholeFileJson: String? = null,
+            /** 0.4.3 用户消息来源通道（parts.js:4469 viaOf：IM 平台 id 或 api / api:<name>）。 */
+            val via: String? = null,
         ) : Item
         /** 工具调用折叠卡（call 名与状态摘要）。 */
         data class ToolCard(val name: String?, val summary: String?) : Item
         /** 图片引用（消息内可显示的图片形态）。attachmentRefJson 为 dsh 附件引用对象的
          *  原始 JSON（0.3.x 服务端存储引用：attachmentId/mediaType/bytes/width/height），
-         *  点击时经 mux session/attachment 取字节；ref 为直链兜底。 */
-        data class Image(val ref: String?, val name: String?, val attachmentRefJson: String? = null) : Item
+         *  点击时经 image 或 mux session/attachment 取字节；ref 为直链兜底；sessionId 为条目归属分段会话（若有）。 */
+        data class Image(val ref: String?, val name: String?, val attachmentRefJson: String? = null, val sessionId: String? = null) : Item
         /** 其他已知 kind（answer/closed/event…）：有文本时降级为不可见或系统行，缺文本跳过。 */
         data class SystemLine(val text: String?) : Item
 
@@ -44,6 +46,23 @@ object ChatRender {
          * 是 file-download 的定位符（seq 属于交付事件所在会话，不是消息自己的 seq）。
          */
         data class PresentedFile(val name: String, val sessionId: String, val seq: Long, val index: Int) : Item
+
+        /**
+         * 用户消息附带的文件引用（dsbot043-attachments，parts.js:4466-4470 / mobile.js:173-177）：
+         * user 条目 fileRefs[] 的一项，{attachmentId, name, bytes}；下载经既有 file-download {sessionId, attachmentId, offset} 分块。
+         */
+        data class UserFile(
+            val name: String,
+            val attachmentId: String,
+            val bytes: Long? = null,
+            val sessionId: String? = null,
+        ) : Item
+
+        /**
+         * 无正文纯附件用户消息的来源通道标记（dsbot043-attachments）：保留原始 via 值与 seq，
+         * 由界面在组合期经 StagedAttachments.viaLabel 动态按当前语言格式化，避免语言切换残留旧文案，并支持实时帧按 seq 去重。
+         */
+        data class ViaTag(val via: String, val seq: Long? = null) : Item
     }
 
     /** 分页信息（earlier/chat 的下一页 cursor，原始值形态透传）。 */
@@ -67,7 +86,16 @@ object ChatRender {
     fun renderItem(raw: DsbotModels.ChatItem): Item? {
         val obj = raw.raw as? Json.Value.Object ?: return null
         return when (raw.kind) {
-            "user" -> raw.text?.let { Item.Message(fromUser = true, markdown = it, turn = raw.turn, seq = raw.seq) }
+            "user" -> {
+                val via = obj.stringOr("via")
+                val hasRefs = hasNonEmptyArray(obj, "imageRefs") || hasNonEmptyArray(obj, "fileRefs")
+                val text = raw.text
+                when {
+                    text == null -> if (via != null && hasRefs) Item.ViaTag(via, raw.seq) else null
+                    text.isEmpty() && hasRefs -> if (via != null) Item.ViaTag(via, raw.seq) else null
+                    else -> Item.Message(fromUser = true, markdown = text, turn = raw.turn, seq = raw.seq, via = via)
+                }
+            }
             "bot" -> raw.text?.let {
                 val whole = obj.members["whole"] as? Json.Value.Object
                 val file = whole?.members?.get("file") as? Json.Value.Object
@@ -117,12 +145,15 @@ object ChatRender {
     }
 
     /**
-     * 条目附带的可见内容（dsbot-reader-files，0.3.10 实测形态）：bot 条目的 files[]（交付文件）逐项成
-     * [Item.PresentedFile]；user 条目的 imageRefs[]（{attachmentId, mime, name}）逐项成 [Item.Image]。
+     * 条目附带的可见内容（dsbot-reader-files / dsbot043-attachments）：
+     * - bot 条目的 files[]（交付文件）逐项成 [Item.PresentedFile]；
+     * - user 条目的 imageRefs[]（{attachmentId, mime, name}）逐项成 [Item.Image]；
+     * - user 条目的 fileRefs[]（{attachmentId, name, bytes}，0.4.3 私聊与群聊）逐项成 [Item.UserFile]。
      * 形态不符的项跳过。
      */
     fun extras(raw: DsbotModels.ChatItem): List<Item> {
         val obj = raw.raw as? Json.Value.Object ?: return emptyList()
+        val ownerSessionId = obj.stringOr("sessionId")
         val out = mutableListOf<Item>()
         (obj.members["files"] as? Json.Value.Array)?.items?.forEach { f ->
             val o = f as? Json.Value.Object ?: return@forEach
@@ -134,10 +165,26 @@ object ChatRender {
         (obj.members["imageRefs"] as? Json.Value.Array)?.items?.forEach { r ->
             val o = r as? Json.Value.Object ?: return@forEach
             if (o.stringOr("attachmentId") == null) return@forEach
-            out.add(Item.Image(ref = null, name = o.stringOr("name"), attachmentRefJson = Json.encode(o)))
+            out.add(Item.Image(ref = null, name = o.stringOr("name"), attachmentRefJson = Json.encode(o), sessionId = ownerSessionId))
+        }
+        (obj.members["fileRefs"] as? Json.Value.Array)?.items?.forEach { r ->
+            val o = r as? Json.Value.Object ?: return@forEach
+            val attachmentId = o.stringOr("attachmentId") ?: return@forEach
+            val bytes = (o.members["bytes"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()?.takeIf { it >= 0L }
+            out.add(
+                Item.UserFile(
+                    name = o.stringOr("name") ?: "file",
+                    attachmentId = attachmentId,
+                    bytes = bytes,
+                    sessionId = ownerSessionId,
+                ),
+            )
         }
         return out
     }
+
+    private fun hasNonEmptyArray(obj: Json.Value.Object, key: String): Boolean =
+        ((obj.members[key] as? Json.Value.Array)?.items?.isNotEmpty()) == true
 
     /** 图片查看器的序列（dsbot-reader-files）：当前条目里可取字节的图片（带附件引用）与点开的位置。 */
     fun gallery(items: List<Item>, tapped: Item.Image): Pair<List<Item.Image>, Int> {

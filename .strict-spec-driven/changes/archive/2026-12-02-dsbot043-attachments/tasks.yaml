@@ -1,0 +1,49 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-attachments
+sections:
+  Implementation:
+    core-staged-attachments:
+      text: 在 android/core 新增 StagedAttachments.kt：实现 state.imageLimits 解码、三档门控（STAGED_ALL / STAGED_IMAGES_ONLY / LEGACY）、文件名清洗、图片类型/单件上限/20 件上限/64 MB 批量预算预校验、canonical base64 编码、stage-image/stage-file/send 请求体与 UUID requestId 生成、错误码文案与 via 来源文案。
+      status: complete
+    core-chat-render-outbox:
+      text: 更新 android/core 的 ChatRender.kt（Item.Message 增加 via、新增 Item.UserFile、extras 解码 fileRefs[] 与 sessionId、无正文纯附件用户消息避免渲染空白气泡）与 Outbox.kt（Entry 增加 stagedImages/stagedFiles/requestId/useBotSend 保持向后兼容，重试复用同一 requestId）。
+      status: complete
+    app-media-download-viewers:
+      text: 更新 android/app 的 ChatMedia.kt（新增 downloadAttachment 与 readAttachmentText 经 file-download {sessionId,attachmentId,offset} 分块下载 fileRefs）与 ChatViewers.kt（新增 UserFileRow 与 ChatMediaOverlays 的 userFileSheet 支持打开/分享/阅读全文）。
+      status: complete
+    app-controllers-and-chat-ui:
+      text: 更新 android/app 的 NativeShell.kt（接入长超时顺序上传队列与附件模式/imageLimits 注入）、ChatController.kt 与 RoomChatController.kt（按模式分流 stage-image/stage-file + send 与旧链路降级、选前尺寸与 imageLimits 拦截、attachIo 采样缩略图、空正文用户消息对账、Bot 拍照取消删除空文件）、BotChatPage.kt 与 RoomChatPage.kt（附件栏缩略图预览与移除/重试、UserFileRow、via 来源标注）。
+      status: complete
+    spike-and-mock-v043:
+      text: 在 android/core/src/spike 新增 ProbesAttachments043 并接入 SpikeMain（只读探测 0.4.3 state.imageLimits 与 hello send-images 及写入前被拒探针，登记 FINDINGS.md 与脱敏夹具）；扩展 scripts/mock-dsh-manage.mjs 与 scripts/mock-dsh-server.mjs 的 --manage --v043 支持 imageLimits、stage-image/stage-file、send(images/files/requestId)、file-download(attachmentId)、image 预览原图与 fileRefs/via 样本。
+      status: complete
+  Testing:
+    core-junit-tests:
+      text: 新增 StagedAttachmentsTest 并扩展 ChatRenderTest、RoomChatTest、OutboxTest、FileDownloadTest 与 DsbotFixturesTest，运行 core 纯 JVM JUnit 套件。
+      status: complete
+      command: android/gradlew -p android/core test
+    app-assemble-debug:
+      text: 构建 Android :app 调试包验证 Compose UI 与导航装配编译通过。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    project-regression:
+      text: 运行仓库完整项目回归命令验证无回归且覆盖率达标。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    spike-real-043-probe:
+      text: 对本机真实 0.4.3 服务运行只读与写入前被拒探针（ProbesAttachments043），将实测形态与脱敏夹具登记到 FINDINGS.md（不改动真实团队）。
+      status: complete
+    emulator-mock-v043-acceptance:
+      text: 在 Android 模拟器连接 mock --manage --v043 与旧版模式验收私聊/群聊选择图片与文件、缩略图预览与移除、photo-compress 压缩、超限本地拦截、发送与 Bot 确认、fileRefs/via 显示、file-download 分块下载、0.3.10/0.3.6 降级与中英文切换。
+      status: complete
+    spec-verify-and-diff:
+      text: 运行 strict-spec-cli verify dsbot043-attachments 并核对全部产物与实际实现一致。
+      status: complete
+      command: strict-spec-cli verify dsbot043-attachments
+testing_gates:
+  validation_task: project-regression
+  unit_test_task: core-junit-tests

@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-inbox
+  status: proposed
+summary:
+  what:
+    - 为 Android 原生客户端接入 DS-Bot 0.4.3 统一「需要你处理」收件箱（live.inbox）与 16 种扩展提醒（NOTICE_KINDS）：在团队页按 live.inbox 字段存在展示「需要你处理」入口与实时计数角标，新增原生收件箱页按 decide（等你决定）/ fix（需要修复）/ suggest（Bot 的建议）分组展示全部待处理项并支持点按跳到对应聊天、后台任务详情、浏览器交接、密钥/连接器/邮箱或 Bot 详情页（paused/room-paused/blocked/model 项在 dsbot043-paused-work 落地前只读展示并可跳往对应位置）；同时扩展 Notices 支持 0.4.3 全部 16 种提醒与无 botId 的群级提醒，在 0.4.3 放开新种类横幅并保留 0.3.10 旧远端门控与开关语义。
+  why:
+    - DS-Bot 0.4.3 引入统一的 live.inbox 聚合全团队待处理事项并将移动端提醒扩至 16 种（含密钥/连接器/邮件/电脑操控/交接/学习建议/群目标/模型受阻/暂停/告警及无 botId 的群级提醒）。当前 Android 端既没有集中收件箱与角标，又在 Notices 中硬编码 5 种旧白名单并丢弃无 botId 的群级提醒，导致手机用户遗漏新类型等待项且必须在多个聊天之间逐个排查。
+scope:
+  in:
+    - android/core 新增 TeamInbox.kt（live.inbox 解码、has(state) 存在性门控、decide/fix/suggest 分组与等待时长排序、全 kind 标签与摘要文案、导航目标解析，中英双语）
+    - 扩展 android/core Notices.kt：支持无 botId 但带 roomId 的群级提醒解码与不重复群名的横幅文案；扩展 16 种 NOTICE_KINDS 的双语类型标签；shown()/pickBanner() 新增 extended 参数（0.4.3 放开全部 16 种、0.3.10 默认保持既有 5 种白名单）
+    - android/app 新增 InboxPage.kt 并更新 TeamPage.kt 与 NativeShell.kt：团队页顶部按 TeamInbox.has(state) 展示「需要你处理」入口与角标（0.3.10 隐藏）；收件箱页按三组折叠/分节展示各条目来源、类型标签、摘要与快捷跳转，空态显示「没有等你处理的事」；NativeShell 接入 ShellPage.Inbox 与 0.4.3 扩展横幅（组合期动态本地化，点按跳目标聊天）
+    - android/core/src/spike 新增 ProbesInbox043（接入 SpikeMain）：对本机真实 0.4.3 只读实测 state.inbox 形态、counts 一致性与条目键集，落盘脱敏夹具与 FINDINGS.md 新节；扩展 mock --manage --v043（live.inbox 实时汇总与 /mock/inbox 测试开关和 16 种 notice 推送）供模拟器端到端验收
+  out:
+    - 不在收件箱页实现暂停工作的直接继续/取消按钮（留待依赖本变更的 dsbot043-paused-work 实现，本变更对 paused/room-paused/blocked/model 仅只读展示与跳转）
+    - 不实现系统推送通知注册（push-register 属 dsbot-043-manage）
+    - 不改服务端，不同步 macOS/Windows/Electron；不对本机真实团队写入数据
+unchanged_behavior:
+  - 0.3.10 与 0.3.6 远端（state 不含 inbox 字段）：团队页不显示「需要你处理」入口，提醒横幅维持既有 5 种白名单（view 与未知类型不弹），应用内提醒开关与 (boot, seq) 补齐游标语义完全不变
+  - 既有团队页列表行待办标签、聊天页 PendingDock 停靠区与 ChatBars 修复卡/任务条行为不变
+  - 提醒正文与收件箱摘要文本不写入日志或诊断上报；密钥/凭据内容绝不出入收件箱与横幅
+roadmap:
+  milestone: dsbot-043-chat
+  planned_change: dsbot043-inbox

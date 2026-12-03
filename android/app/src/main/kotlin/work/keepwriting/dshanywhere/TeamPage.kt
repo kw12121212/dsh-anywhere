@@ -43,8 +43,9 @@ import work.keepwriting.core.TeamSections
 
 /**
  * 团队页（dsbot-team-home）：分组列表（字段存在时显示、缺失降级）、搜索、空团队首次
- * 创建引导。待办（审批/提问/卡片）直接在对应对话行的标签位提示（原「需要你」汇总入口
- * 已移除）。数据来自 NativeShellConnection 的 team 缓存（state 同步产物），本页无网络逻辑。
+ * 创建引导。待办（审批/提问/卡片）直接在对应对话行的标签位提示；DS-Bot 0.4.3 远端
+ * （state 含 live.inbox）在顶部操作行提供「需要你处理」统一收件箱入口与计数角标，
+ * 0.3.10 与 0.3.6 隐藏。数据来自 NativeShellConnection 的 team 缓存，本页无网络逻辑。
  */
 @Composable
 fun TeamPage(
@@ -108,6 +109,9 @@ fun TeamPage(
     /** 添加 DSH Agent；参数为失败回调（可读原因）。 */
     onAddAgent: (onError: (String) -> Unit) -> Unit = {},
     onOpenAgent: (String) -> Unit = {},
+    /** 0.4.3 统一收件箱（dsbot043-inbox）：远端 state 含 inbox 时由 onInbox != null 启用。 */
+    inboxCount: Int = 0,
+    onInbox: (() -> Unit)? = null,
 ) {
     var query by remember { mutableStateOf("") }
     var agentError by remember { mutableStateOf<String?>(null) }
@@ -119,6 +123,27 @@ fun TeamPage(
         if (team != null) {
             // 入口按钮可横向滚动：窄屏上放不下时不挤压
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (onInbox != null) {
+                    val badge = work.keepwriting.core.TeamInbox.badgeText(inboxCount)
+                    TextButton(onClick = onInbox) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(tr("需要你处理", "Needs you"))
+                            if (badge != null) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.error,
+                                    shape = CircleShape,
+                                ) {
+                                    Text(
+                                        badge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onError,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 if (onOverview != null) {
                     TextButton(onClick = onOverview) { Text(tr("概览", "Overview")) }
                 }
