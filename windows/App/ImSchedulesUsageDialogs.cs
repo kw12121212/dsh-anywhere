@@ -173,14 +173,14 @@ public static class ImSchedulesUsageDialogs
             if (byBot.Count > 0)
             {
                 chartHost.Children.Add(new TextBlock { Text = "按 Bot 用量排行（Token）", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                chartHost.Children.Add(NativeChartControl.Build("hbar", byBot.Select(x => x.Label).ToList(), [new NativeChartControl.Series("Tokens", byBot.Select(x => (double)x.TotalTokens).ToList())]));
+                chartHost.Children.Add(NativeChartControl.Build("hbar", byBot.Select(x => x.Label).ToList(), new[] { new NativeChartControl.Series("Tokens", byBot.Select(x => (double)x.TotalTokens).ToList()) }));
             }
 
             var byModel = UsageAnalytics.RankByModel(view, topN: 6);
             if (byModel.Count > 0)
             {
                 chartHost.Children.Add(new TextBlock { Text = "按模型用量分布（Token）", FontWeight = Microsoft.UI.Text.FontWeights.SemiBold });
-                chartHost.Children.Add(NativeChartControl.Build("donut", byModel.Select(x => x.Label).ToList(), [new NativeChartControl.Series("Tokens", byModel.Select(x => (double)x.TotalTokens).ToList())]));
+                chartHost.Children.Add(NativeChartControl.Build("donut", byModel.Select(x => x.Label).ToList(), new[] { new NativeChartControl.Series("Tokens", byModel.Select(x => (double)x.TotalTokens).ToList()) }));
             }
         }
 

@@ -130,7 +130,7 @@ public sealed partial class PendingDockPanel : UserControl
                     Content = opt.Description is not null ? $"{opt.Label} — {opt.Description}" : opt.Label
                 };
                 var label = opt.Label;
-                btn.Click += async (_, _) => await SubmitAndMarkAsync(itemId, "answer", PendingDock.AnswerPayload(q.SessionId, q.Id, [label]));
+                btn.Click += async (_, _) => await SubmitAndMarkAsync(itemId, "answer", PendingDock.AnswerPayload(q.SessionId, q.Id, new[] { label }));
                 panel.Children.Add(btn);
             }
         }

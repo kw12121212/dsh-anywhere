@@ -309,7 +309,7 @@ describe('electron-builder.yml', () => {
     // Electron 配置不再包含 macOS 与 Windows NSIS 打包段。
     expect(config).not.toContain('mac:')
     expect(config).not.toContain('nsis:')
-    expect(config).toContain('win: []')
+    expect(config).not.toContain('win:')
   })
 })
 
