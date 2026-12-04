@@ -2,6 +2,7 @@ package work.keepwriting.dshanywhere
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,12 +16,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -45,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -62,6 +66,10 @@ fun RoomChatPage(
     controller: RoomChatController,
     roomId: String,
     entry: TeamHome.Entry?,
+    /** 头像引用解析（dsbot043-presets-room-avatar）：0.4.3 imageRef 经只读 avatar 端点取回。 */
+    avatarApi: ManageApi? = null,
+    /** 语音听写转写通道（dsbot043-voice-input）：null（或 state 的 live.speech 非真）时不显示麦克风。 */
+    voiceTranscribe: ((audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit)? = null,
     memberNames: List<String> = emptyList(),
     memberIds: List<String> = emptyList(),
     onOpenLink: (String, Boolean) -> Unit = { _, _ -> },
@@ -79,6 +87,10 @@ fun RoomChatPage(
     legacyHost: Boolean = true,
     /** 打开群共享待办与任务看板（dsbot-room-todos-tasks）。 */
     onOpenBoard: () -> Unit = {},
+    /** 聊天背景（dsbot043-appearance）：群自身背景优先、无则团队背景；null 不渲染任何层。 */
+    background: work.keepwriting.core.ChatBackground.Background? = null,
+    /** 背景图取回通道（background-picture 只读端点）；null 时图片背景降级为无图。 */
+    pictureOf: ((id: String, onReady: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val jump = rememberJumpButton(roomId)
@@ -126,7 +138,17 @@ fun RoomChatPage(
     val roomPausedWorks = remember(state, roomId) { work.keepwriting.core.PausedWork.forRoom(state, roomId) }
     val idToName = remember(memberIds, members) { memberIds.zip(members).toMap() }
 
+    // 聊天背景（dsbot043-appearance）：群自身背景优先、无则团队背景；三层绘制垫在整个页面之下
+    Box(modifier = Modifier.fillMaxSize()) {
+        background?.let { ChatBackgroundLayer(it, pictureOf) }
     Column(modifier = Modifier.fillMaxSize()) {
+        // 群头像头部（dsbot043-presets-room-avatar）：有照片时显示头像与群名；无照片不占位
+        rememberAvatarImage(entry?.avatar, entry?.avatarRef, roomId = roomId, api = avatarApi)?.let { bmp ->
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Image(bmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(32.dp).clip(CircleShape))
+                entry?.name?.let { Text("  $it", style = MaterialTheme.typography.titleSmall) }
+            }
+        }
         // 0.4.3 群接力上限暂停条与群内暂停工作条（dsbot043-paused-work）
         if (roomIdlePause != null) {
             RoomIdlePauseBar(
@@ -361,6 +383,12 @@ fun RoomChatPage(
             onRemove = { controller.removeAttachment(it) },
             onRetry = { controller.retryAttachment(it) },
         )
+        // 语音听写（dsbot043-voice-input）：live.speech 为真时输入栏左侧按住说话，转写文字追加进输入框
+        val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
+            rememberVoiceDictation(voiceTranscribe).also { d -> d.onTranscribed = { text -> input += text } }
+        } else {
+            null
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -368,6 +396,7 @@ fun RoomChatPage(
             IconButton(onClick = { showAttachMenu = true }) {
                 Icon(Icons.Filled.Add, contentDescription = tr("添加附件", "Add attachment"))
             }
+            dictation?.let { VoiceDictationButton(it) }
             // 回车发送（团队偏好 Enter 键发送）：与发送按钮同条件
             val enterToSend = LocalTeamPrefs.current.enterToSend
             // 切回单行时草稿里的换行折成空格（单行框只显示首行，避免看不见的换行被发出去）
@@ -411,6 +440,8 @@ fun RoomChatPage(
                 }
             }
         }
+        dictation?.let { VoiceDictationNotice(it) }
+    }
     }
 
     // 群统计弹窗：逐成员汇总（core 的 BotStatsText 翻译）

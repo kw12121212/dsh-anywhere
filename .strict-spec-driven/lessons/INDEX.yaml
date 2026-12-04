@@ -289,6 +289,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/rfc-tech-dsbot-api-a55f95.yaml
+    lesson-d91b39:
+      title: 写拒绝探针的输入必须在服务端规范化之后仍非法
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-d91b39.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

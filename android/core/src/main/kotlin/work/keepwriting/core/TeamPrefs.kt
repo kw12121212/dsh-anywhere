@@ -92,6 +92,10 @@ object TeamPrefs {
     private data class Theme(val label: String, val light: Palette, val dark: Palette)
 
     private fun hex(s: String): Int = s.removePrefix("#").toInt(16)
+
+    /** #rrggbb（大小写均可）→ 0xRRGGBB；非法返回 null。 */
+    fun hexOrNull(s: String): Int? = s.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }?.let { hex(it) }
+
     private fun pal(bg: String, bubble: String, card: String, text: String, user: String, userText: String, accent: String) =
         Palette(hex(bg), hex(bubble), hex(card), hex(text), hex(user), hex(userText), hex(accent))
 
@@ -117,11 +121,62 @@ object TeamPrefs {
             pal("#f7f9fc", "#e5ebf5", "#ffffff", "#121826", "#1e3a8a", "#ffffff", "#1e86ff"),
             pal("#0b1020", "#1a2340", "#141c33", "#e8edf7", "#3b6fd8", "#ffffff", "#4f9dff"),
         ),
+        // 0.4.3 新增（client.js THEMES 的 fei；网页端另带 serif 回复字体 css，手机只取配色）
+        "fei" to Theme(
+            "Fei",
+            pal("#faf6ee", "#efe8db", "#fdfbf7", "#211f1b", "#e2eeec", "#163f46", "#1e8294"),
+            pal("#1d1c19", "#2d2b26", "#27251f", "#f2ede3", "#1f4a51", "#e6f1f0", "#3fa9ba"),
+        ),
     )
 
     val THEME_IDS: List<String> get() = THEMES.keys.toList()
 
     fun themeLabel(id: String): String = THEMES[id]?.label ?: id
+
+    /**
+     * 0.4.3 用户自定义主题（prefs.themes 的 my-* 项，dsbot043-appearance）：
+     * label 与明暗各一套配色；只采用手机用到的 7 个色键都为合法 #rrggbb 的项（sidebar 手机不用、可缺），
+     * 畸形项丢弃——与网页端 readAppearance 丢弃不可用字段同取向，坏主题不破坏整个 App 配色。
+     */
+    data class UserTheme(val id: String, val label: String, val light: Palette, val dark: Palette)
+
+    /** 用户主题 id（shared/appearance.js USER_THEME）。 */
+    val USER_THEME_ID = Regex("^my-[a-z0-9-]{1,28}$")
+
+    private fun palOf(o: Json.Value.Object): Palette? {
+        fun hexOf(k: String): Int? = (o.members[k] as? Json.Value.StringValue)?.value?.let(::hexOrNull)
+        val bg = hexOf("bg") ?: return null
+        val bubble = hexOf("bubble") ?: return null
+        val card = hexOf("card") ?: return null
+        val text = hexOf("text") ?: return null
+        val user = hexOf("user") ?: return null
+        val userText = hexOf("userText") ?: return null
+        val accent = hexOf("accent") ?: return null
+        return Palette(bg, bubble, card, text, user, userText, accent)
+    }
+
+    /** 解码 state.prefs.themes：my-* 且明暗两套 7 色齐全的项才采用；无表或全畸形得空表。 */
+    fun decodeThemes(state: Json.Value.Object?): Map<String, UserTheme> {
+        val prefs = state?.members?.get("prefs") as? Json.Value.Object ?: return emptyMap()
+        val themes = prefs.members["themes"] as? Json.Value.Object ?: return emptyMap()
+        val out = linkedMapOf<String, UserTheme>()
+        for ((id, v) in themes.members) {
+            if (!USER_THEME_ID.matches(id)) continue
+            val o = v as? Json.Value.Object ?: continue
+            val light = (o.members["light"] as? Json.Value.Object)?.let(::palOf) ?: continue
+            val dark = (o.members["dark"] as? Json.Value.Object)?.let(::palOf) ?: continue
+            val label = (o.members["label"] as? Json.Value.StringValue)?.value?.takeIf { it.isNotBlank() } ?: id
+            out[id] = UserTheme(id, label.take(40), light, dark)
+        }
+        return out
+    }
+
+    /** 主题选项 id 列表：内置在前，用户主题（prefs.themes 解码结果）按保存顺序在后。 */
+    fun themeIds(userThemes: Map<String, UserTheme>): List<String> = THEME_IDS + userThemes.keys.filter { it !in THEMES }
+
+    /** 主题名称：内置表优先，用户主题取其 label，未知 id 显示原始 id（team-prefs-0310 行为）。 */
+    fun themeLabel(id: String, userThemes: Map<String, UserTheme>): String =
+        THEMES[id]?.label ?: userThemes[id]?.label ?: id
 
     /** 网页端 ACCENT_INKS：(名称, 浅色首色, 深色第二色)。 */
     val ACCENTS: List<Triple<String, String, String>> = listOf(
@@ -179,9 +234,18 @@ object TeamPrefs {
      * 配色：按本机明暗取主题对应一组（未知主题回退 deepseek）；有强调色时覆盖，深色下 ACCENT_INKS 首色映射为第二色
      *（网页端 darkAccent），其他自定义颜色两种明暗都原样用。
      */
-    fun palette(prefs: Prefs, dark: Boolean): Palette {
-        val theme = THEMES[prefs.theme] ?: THEMES.getValue("deepseek")
-        val base = if (dark) theme.dark else theme.light
+    fun palette(prefs: Prefs, dark: Boolean): Palette = palette(prefs, dark, emptyMap())
+
+    /**
+     * 配色（dsbot043-appearance）：用户主题（my-*）按其明暗两套呈现；被删除或畸形的在用主题回退 deepseek
+     * （服务端删除在用主题时 prefs.theme 一并回落，此处兜底另一种到达时序）。
+     */
+    fun palette(prefs: Prefs, dark: Boolean, userThemes: Map<String, UserTheme>): Palette {
+        val builtIn = THEMES[prefs.theme]
+        val base = when {
+            builtIn != null -> if (dark) builtIn.dark else builtIn.light
+            else -> userThemes[prefs.theme]?.let { if (dark) it.dark else it.light } ?: THEMES.getValue("deepseek").let { if (dark) it.dark else it.light }
+        }
         val accent = prefs.accent ?: return base
         // 严格相等（与网页端 darkAccent 的 === 一致）：取色器得到的小写值算自定义色，深色下原样显示
         val mapped = if (dark) ACCENTS.firstOrNull { it.second == accent }?.third ?: accent else accent

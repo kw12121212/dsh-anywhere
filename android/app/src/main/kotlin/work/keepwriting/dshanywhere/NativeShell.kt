@@ -32,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -146,7 +147,7 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
         /** 保留关闭的已删除私有 Bot（dsbot-bot-manage）。 */
         data object PrivateArchives : ShellPage
         /** 头像库，为某个 Bot 选照片（dsbot-avatars）。 */
-        data class AvatarLibrary(val botId: String) : ShellPage
+        data class AvatarLibrary(val botId: String, val roomId: String? = null) : ShellPage
         /** 工作文件夹选择（dsbot-folders）。 */
         data class FolderPick(val target: FolderTarget) : ShellPage
         /** Bot 浏览器页（dsbot-bot-browser）。 */
@@ -191,6 +192,8 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
         data object ComputerSettings : ShellPage
         /** MCP 访问（dsbot-mcp-access）：开关与端口、外部客户端令牌与可访问范围。 */
         data object McpAccess : ShellPage
+        /** 外部 API（dsbot043-api-access）：0.4.3 统一 API 网关状态、令牌与审计（取代 MCP 访问）。 */
+        data object ApiAccess : ShellPage
         /** 用量（dsbot-usage）：[focus] 为 owner:<key> 或 model:<key> 时为该对象的详情；带上一页的范围与分组方式。 */
         data class Usage(val focus: String?, val range: work.keepwriting.core.Usage.Range? = null, val by: work.keepwriting.core.Usage.By = work.keepwriting.core.Usage.By.BOT) : ShellPage
         /** 关于 DS Bot：远端版本、基准比对与更新（dsbot-system-about）。 */
@@ -326,6 +329,9 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                             controller = connection.roomChatController,
                             roomId = current.targetId,
                             entry = entry,
+                            avatarApi = connection.manageApi,
+                            // 语音听写（dsbot043-voice-input）：转写通道（页面按 live.speech 门控）
+                            voiceTranscribe = connection.manageApi.transcribe,
                             memberNames = roster.map { it.second },
                             memberIds = roster.map { it.first },
                             onOpenLink = { url, chooser -> connection.openChatLink(linkContext, url, chooser) },
@@ -339,6 +345,11 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                             onOpenSearch = { connection.openGroupSearch(current.targetId) },
                             legacyHost = connection.capabilities.mode == work.keepwriting.core.Capabilities.Mode.LEGACY,
                             onOpenBoard = { connection.openRoomBoard(current.targetId) },
+                            // 聊天背景（dsbot043-appearance）：群自身背景优先、无则团队背景；图片经只读通道拉取
+                            background = work.keepwriting.core.ChatBackground.effective(connection.stateSnapshot?.raw, null, current.targetId),
+                            pictureOf = { id, onReady ->
+                                BackgroundPictures.fetch(id, connection.manageApi.read) { b -> onReady(b?.asImageBitmap()) }
+                            },
                         )
                     } else {
                         LaunchedEffect(entry?.working) { connection.chatController.syncWorking(entry?.working ?: false) }
@@ -348,6 +359,8 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                             parts = entry?.parts ?: emptyList(),
                             onOpenLink = { url, chooser -> connection.openChatLink(linkContext, url, chooser) },
                             state = connection.stateSnapshot?.raw,
+                            // 语音听写（dsbot043-voice-input）：转写通道（页面按 live.speech 门控）
+                            voiceTranscribe = connection.manageApi.transcribe,
                             entrySessionId = entry?.sessionId,
                             barInFlight = connection.barInFlight,
                             onBarAction = { key, endpoint, payload ->
@@ -362,6 +375,11 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                             onOpenProviders = { connection.openModelProviders() },
                             // 后台任务条点按任务进入任务详情页（dsbot-bot-task-detail）
                             onOpenTask = { tid -> connection.openBotTaskDetail(current.targetId, tid) },
+                            // 聊天背景（dsbot043-appearance）：Bot 自身背景优先、无则团队背景；图片经只读通道拉取
+                            background = work.keepwriting.core.ChatBackground.effective(connection.stateSnapshot?.raw, current.targetId, null),
+                            pictureOf = { id, onReady ->
+                                BackgroundPictures.fetch(id, connection.manageApi.read) { b -> onReady(b?.asImageBitmap()) }
+                            },
                             onOpenConnector = if (work.keepwriting.core.ConnectorSettings.has(connection.stateSnapshot?.raw)) ({ cid -> connection.openConnector(cid) }) else null,
                             onOpenSide = {
                                 val sid = entry?.sessionId
@@ -394,6 +412,8 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                             onDismissFlash = { connection.flash = null },
                             onPickFolder = { connection.openFolderPick(FolderTarget.Room(current.targetId)) },
                             onDeleted = { if (connection.page == current) connection.goHome() },
+                            roomAvatars = connection.capabilities.has("room-avatars"),
+                            onOpenAvatars = { connection.openRoomAvatarLibrary(current.targetId) },
                             onOpenMemory = {
                                 val name = work.keepwriting.core.WorkFolders.roomName(snapshot, current.targetId) ?: ""
                                 connection.openMemory(work.keepwriting.core.MemoryPanel.Owner.Room(current.targetId), tr("群记忆：", "Group memory: ") + name)
@@ -498,11 +518,12 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                 )
                 current is ShellPage.PrivateArchives -> PrivateArchivesPage(connection.stateSnapshot?.raw, connection.manageApi)
                 current is ShellPage.AvatarLibrary -> AvatarLibraryPage(
-                    botId = current.botId,
-                    botShape = work.keepwriting.core.BotManage.profileOf(connection.stateSnapshot?.raw, current.botId)?.shape,
+                    botId = current.botId.takeIf { current.roomId == null },
+                    botShape = if (current.roomId == null) work.keepwriting.core.BotManage.profileOf(connection.stateSnapshot?.raw, current.botId)?.shape else null,
                     api = connection.manageApi,
                     // 设好照片后回到详情页（只在仍停留在头像库页时）
                     onDone = { if (connection.page == current) connection.goBack() },
+                    roomId = current.roomId,
                 )
                 current is ShellPage.Capabilities -> CapabilitiesPage(
                     state = connection.stateSnapshot?.raw,
@@ -586,6 +607,7 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                 )
                 current is ShellPage.Secrets -> SecretsPage(connection.stateSnapshot?.raw, connection.manageApi)
                 current is ShellPage.McpAccess -> McpAccessPage(connection.stateSnapshot?.raw, connection.manageApi)
+                current is ShellPage.ApiAccess -> ApiAccessPage(connection.stateSnapshot?.raw, connection.manageApi)
                 current is ShellPage.ComputerSettings -> ComputerSettingsPage(
                     state = connection.stateSnapshot?.raw,
                     api = connection.manageApi,
@@ -682,6 +704,7 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                     TeamPage(
                     team = connection.team,
                     onOpenChat = { id -> connection.openChat(id ?: "unknown") },
+                    avatarApi = connection.manageApi,
                     isUnread = { e -> connection.isUnread(e, open = false) },
                     onNewBot = { connection.openNewBot() },
                     onOverview = { connection.openSettingsOverview() },
@@ -723,9 +746,13 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                     // 电脑操控（dsbot-computer-settings）：state 含 computer 时出现
                     showComputer = work.keepwriting.core.ComputerSettings.has(connection.stateSnapshot?.raw),
                     onComputer = { connection.openComputerSettings() },
-                    // MCP 访问（dsbot-mcp-access）：state 含 mcp 时出现
-                    showMcp = work.keepwriting.core.McpAccess.has(connection.stateSnapshot?.raw),
+                    // MCP 访问（dsbot-mcp-access）：state 含 mcp 时出现（0.4.3 含 api 时由外部 API 取代）
+                    showMcp = work.keepwriting.core.McpAccess.has(connection.stateSnapshot?.raw) &&
+                        !work.keepwriting.core.ApiAccess.has(connection.stateSnapshot?.raw),
                     onMcp = { connection.openMcpAccess() },
+                    // 外部 API（dsbot043-api-access）：state 含 api 时出现（0.4.3）
+                    showApi = work.keepwriting.core.ApiAccess.has(connection.stateSnapshot?.raw),
+                    onApi = { connection.openApiAccess() },
                     // 关于 DS Bot（dsbot-system-about）：不门控，页面按各端点应答降级
                     onAboutDsBot = { connection.openAboutDsBot() },
                     sections = work.keepwriting.core.TeamSections.decode(connection.stateSnapshot?.raw),
@@ -766,6 +793,7 @@ private fun navigateOverview(connection: NativeShellConnection, target: work.kee
         work.keepwriting.core.SettingsOverview.NavTarget.Connectors -> connection.openConnectors()
         work.keepwriting.core.SettingsOverview.NavTarget.Im -> connection.openIm()
         work.keepwriting.core.SettingsOverview.NavTarget.McpAccess -> connection.openMcpAccess()
+        work.keepwriting.core.SettingsOverview.NavTarget.ApiAccess -> connection.openApiAccess()
         work.keepwriting.core.SettingsOverview.NavTarget.ComputerSettings -> connection.openComputerSettings()
         work.keepwriting.core.SettingsOverview.NavTarget.Capabilities -> connection.openCapabilities()
         work.keepwriting.core.SettingsOverview.NavTarget.Secrets -> connection.openSecrets()
@@ -1459,6 +1487,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         endpoint in work.keepwriting.core.ConnectorSettings.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.ImBridges.SLOW_ENDPOINTS ||
             endpoint in work.keepwriting.core.LocalAgents.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.ModelProviders.SLOW_ENDPOINTS ||
             endpoint in work.keepwriting.core.DsbotSystem.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.DeepSeekServices.SLOW_ENDPOINTS ||
+            endpoint in work.keepwriting.core.VoiceInput.SLOW_ENDPOINTS ||
             endpoint in work.keepwriting.core.StagedAttachments.UPLOAD_ENDPOINTS
 
     private fun executorFor(endpoint: String) =
@@ -1577,6 +1606,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     fun openAvatarLibrary(botId: String) = push(ShellPage.AvatarLibrary(botId))
 
+    fun openRoomAvatarLibrary(roomId: String) = push(ShellPage.AvatarLibrary(botId = "", roomId = roomId))
+
     fun openFolderPick(target: FolderTarget) = push(ShellPage.FolderPick(target))
 
     fun openBotBrowser(botId: String) = push(ShellPage.BotBrowser(botId))
@@ -1638,6 +1669,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     fun openSecrets() = push(ShellPage.Secrets)
     fun openComputerSettings() = push(ShellPage.ComputerSettings)
     fun openMcpAccess() = push(ShellPage.McpAccess)
+    fun openApiAccess() = push(ShellPage.ApiAccess)
 
     fun openAboutDsBot() = push(ShellPage.AboutDsBot)
 
@@ -1714,6 +1746,17 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                     val r = postBot("efforts", work.keepwriting.core.BotManage.Requests.efforts(ref))
                     val e = work.keepwriting.core.BotManage.efforts((r as? DsbotApi.Result.Ok)?.value)
                     mainHandler.post { cb(e) }
+                }
+            },
+            // 语音转写（dsbot043-voice-input）：慢执行器（转写秒级），成功取 text（空转写静默）、失败取服务端 message
+            transcribe = { audioBase64, onDone ->
+                slowExecutor.execute {
+                    val r = postBot("speech-transcribe", work.keepwriting.core.VoiceInput.transcribeBody(audioBase64))
+                    val text = work.keepwriting.core.VoiceInput.textOf((r as? DsbotApi.Result.Ok)?.value)
+                    // 失败不静默丢弃：服务端拒绝带其 message，传输/会话失败给通用网络文案（同 manageAction 的 errorText 约定）
+                    val error = (r as? DsbotApi.Result.BotError)?.message
+                        ?: if (r is DsbotApi.Result.Failure) work.keepwriting.core.BotManage.errorText(null, null) else null
+                    mainHandler.post { onDone(text, error) }
                 }
             },
             read = { endpoint, payload, cb ->
@@ -1948,6 +1991,9 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                 // 团队偏好（dsbot-prefs-theme）：供配色与聊天布局使用；只在变化时写，避免无谓重组
                 val prefs = work.keepwriting.core.TeamPrefs.decode(stateSnapshot?.raw)
                 if (prefs != graph.teamPrefs) graph.teamPrefs = prefs
+                // 用户自定义主题（dsbot043-appearance）：随 teamPrefs 一并更新（配色与主题列表用）
+                val userThemes = work.keepwriting.core.TeamPrefs.decodeThemes(stateSnapshot?.raw)
+                if (userThemes != graph.userThemes) graph.userThemes = userThemes
                 // 预取群聊前同步团队名册，避免首屏缓存缺成员颜色与当前名称
                 roomChatController.roster = work.keepwriting.core.RoomChat.roster(stateSnapshot?.raw)
                 refreshAgentChat(quiet)

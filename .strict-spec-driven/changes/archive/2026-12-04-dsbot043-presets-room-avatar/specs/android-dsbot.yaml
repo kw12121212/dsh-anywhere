@@ -1,0 +1,73 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    bot-manage:
+      strength: MUST
+      statement: 私聊页提供进入 Bot 详情页的入口；详情页分节显示并可编辑该 Bot 的名称、标签、指令、模型、思考强度、权限预设、外观（形象与颜色）、私有、Main Bot、置顶与隐藏，并只读显示工作文件夹；模型按服务商分组选择，思考强度只列出所选模型提供的级别（无级别时不显示该项），切换到不同运行引擎（本地 Agent 与模型之间）须二次确认；远端支持 Agent 预设（presets 端点可达）时，详情编辑与新建 Bot 另提供「Agent 预设」选择：列出预设（名称或 id，附描述），损坏的预设禁选并显示服务端给出的原因，可不选或清除（不发送 agentPreset 键或置空）；保存经 create-bot/update-bot 携带 agentPreset，预设缺失或不可用被服务端拒绝时显示原因且不改变设置，不静默回退；远端无 presets 端点（0.3.10 或未装预设服务）时不显示该项，其余照常。团队页提供新建 Bot（本地先提示名称为空、含禁用字符、为保留词或与已有 Bot 重名），成功后进入新 Bot 的私聊；详情页提供复制（私有 Bot 不提供，成功后进入副本私聊）与删除（Main Bot 不提供，须二次确认，删除后回到团队页）；私有开关在 Bot 为 Main Bot、在群聊中或没有自己的工作文件夹时禁用并说明原因，Main Bot 开关在唯一 Main Bot 上不可关闭、在私有 Bot 上禁用；团队有保留关闭的已删除私有 Bot 时可逐个释放（二次确认）。所有修改保存后网页端显示相同设置；被服务端拒绝时显示服务端给出的原因且不改变显示的设置。
+      scenarios:
+        edit-syncs:
+          - GIVEN: 已连接且团队中有非 Main 的 Bot A
+          - WHEN: 在 A 的详情页把标签改为「研究」、模型改为另一个服务商的模型、思考强度选 High、权限预设选只读并保存
+          - THEN: 详情页显示新设置，网页端 A 的设置页显示相同的标签、模型、思考强度与权限预设
+        create-bot:
+          - GIVEN: 团队已有名为 Alice 的 Bot
+          - WHEN: 在新建 Bot 页输入 alice 并尝试创建，再改为 Bob、填写标签与指令、选择模型后创建
+          - THEN: 第一次在本地提示重名且不发出请求；第二次创建成功并进入 Bob 的私聊，网页端出现 Bob 且设置相同
+        duplicate-delete:
+          - GIVEN: Bot A 非私有、非 Main Bot
+          - WHEN: 在 A 的详情页点复制；再在副本详情页点删除并在确认框确认
+          - THEN: 复制后进入副本私聊、网页端出现副本；确认删除后回到团队页，副本从两端消失；在确认框取消则不删除
+        main-and-private:
+          - GIVEN: Bot A 是唯一的 Main Bot，Bot B 在一个群聊中
+          - WHEN: 分别打开 A 与 B 的详情页
+          - THEN: A 的 Main Bot 开关不可关闭且不显示删除；B 的私有开关禁用并说明需先离开群聊；把非私有的 Bot C 设为 Main Bot 后网页端 C 显示为 Main Bot
+        engine-confirm:
+          - GIVEN: Bot A 运行在普通模型上
+          - WHEN: 在模型选择页选择一个本地 Agent
+          - THEN: 先弹出确认说明将切换运行方式；确认后保存成功，取消则模型不变
+        server-refusal:
+          - GIVEN: 服务端会拒绝某项修改（如改成服务端保留中的名称，客户端无从提前得知）
+          - WHEN: 在详情页保存该修改
+          - THEN: 页面显示服务端给出的原因；详情页标题仍为原名，输入框保留未保存的修改并标为未保存、可一键还原
+        preset-pick:
+          - GIVEN: 远端为 0.4.3 且 presets 返回一个可用预设、一个损坏预设，Bot A 未设预设
+          - WHEN: 在 A 的详情编辑把 Agent 预设选为可用预设并保存；再在新建 Bot 页选损坏预设
+          - THEN: 损坏预设禁选并显示原因；保存后详情与网页端显示同一预设；新建页同样禁选损坏项；清除后两端均不再显示预设
+        preset-absent:
+          - GIVEN: 远端无 presets 端点（0.3.10）
+          - WHEN: 打开 Bot 详情编辑与新建 Bot 页
+          - THEN: 不出现「Agent 预设」项，其余编辑功能照常
+    group-manage:
+      strength: MUST
+      statement: 群详情页提供群设置：群名（留空使用按成员生成的名称）、公告（最多 2000 字）、成员（从可搜索的 Bot 列表增删，至少 2 个、至多 12 个，私有 Bot 不能加入）、管理员（成员之一或无）、回复模式（管理员优先 / 全员轮流）、统一权限预设（对所有成员相同，或各 Bot 用自己的权限）、侧栏置顶与隐藏，以及删除群（须二次确认，删除后回到团队页）；远端声明 room-avatars 能力（DS-Bot 0.4.3）时另提供「群头像」：复用头像库选择照片设为群头像或移除（经 update-room 的 avatar 写入，移除发送 null），头像图片不写入日志与诊断上报；保存后团队页的群条目与群聊头部显示该头像——手机 state 中头像 image 被替换为 imageRef 时经 avatar 端点（READS）读取并按 ref 缓存，无头像或读取失败时回落既有色块显示；远端未声明该能力时不显示群头像设置，其余照常。团队页提供新建群聊（选管理员与成员、可选群名），成功后进入新群聊。所有修改保存后网页端显示相同设置；服务端拒绝时显示服务端给出的原因且设置不变；成员数不在 2–12 之间、管理员不在成员中或公告超长时在本地先提示。
+      scenarios:
+        create-room:
+          - GIVEN: 团队有 Bot A（Main）、B、C
+          - WHEN: 在新建群聊页选 A 为管理员、勾选 B 与 C、群名填「发布组」并创建
+          - THEN: 进入「发布组」群聊；网页端出现该群，成员 A、B、C，管理员 A
+        edit-room:
+          - GIVEN: 群 G 有成员 A、B，管理员 A，回复模式管理员优先
+          - WHEN: 在 G 的详情页改公告、加入成员 C、把管理员改为 B、回复模式改为全员轮流、统一权限设为只读
+          - THEN: 详情页显示新设置，网页端 G 的设置相同
+        delete-room:
+          - GIVEN: 群 G 存在
+          - WHEN: 在 G 的详情页点删除并确认
+          - THEN: 回到团队页，G 从两端消失；在确认框取消则不删除
+        member-limits:
+          - GIVEN: 群 G 有成员 A、B；团队里有私有 Bot P；另一个群叫「闲聊群」
+          - WHEN: 在成员选择页取消 B 后保存；查看候选列表；再把 G 改名为「闲聊群」
+          - THEN: 第一次本地提示群聊至少需要 2 个 Bot 且不发请求；候选列表不出现 P；改名时显示服务端给出的重名原因，群名不变
+        room-avatar:
+          - GIVEN: 远端为 0.4.3 且声明 room-avatars，群 G 无头像，头像库有一张照片
+          - WHEN: 在 G 的详情页把群头像设为该照片，再移除
+          - THEN: 保存后团队页 G 的条目与群聊头部显示该照片（imageRef 经 avatar 端点读取），网页端显示同一头像；移除后两端回落为无头像；头像图片不出现在日志与诊断上报
+        room-avatar-absent:
+          - GIVEN: 远端未声明 room-avatars（0.3.10）
+          - WHEN: 打开群 G 的详情页
+          - THEN: 不出现「群头像」设置，其余群设置照常
+  REMOVED: {}

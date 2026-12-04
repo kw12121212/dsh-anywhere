@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,8 @@ fun TeamPage(
     onOverview: (() -> Unit)? = null,
     /** 新建群聊（dsbot-group-manage）。 */
     onNewRoom: () -> Unit = {},
+    /** 头像引用解析（dsbot043-presets-room-avatar）：0.4.3 imageRef 经只读 avatar 端点取回；null 时仅显示内嵌形态。 */
+    avatarApi: ManageApi? = null,
     /** 团队工作区（dsbot-folders）。 */
     onTeamWorkspace: () -> Unit = {},
     /** 团队偏好（dsbot-prefs-theme）。 */
@@ -91,6 +94,9 @@ fun TeamPage(
     /** MCP 访问（dsbot-mcp-access）：远端 state 含 mcp 时显示入口。 */
     showMcp: Boolean = false,
     onMcp: () -> Unit = {},
+    /** 外部 API（dsbot043-api-access）：远端 state 含 api 时显示入口（0.4.3 取代 MCP 访问）。 */
+    showApi: Boolean = false,
+    onApi: () -> Unit = {},
     /** 关于 DS Bot（dsbot-system-about）：入口不门控；为 null 时不显示。 */
     onAboutDsBot: (() -> Unit)? = null,
     /** 团队分组（dsbot-sidebar-sections）。 */
@@ -179,6 +185,9 @@ fun TeamPage(
                 if (showMcp) {
                     TextButton(onClick = onMcp) { Text(tr("MCP 访问", "MCP access")) }
                 }
+                if (showApi) {
+                    TextButton(onClick = onApi) { Text(tr("外部 API", "External API")) }
+                }
                 if (onModelProviders != null) {
                     TextButton(onClick = onModelProviders) { Text(tr("模型与服务商", "Models & providers")) }
                 }
@@ -233,6 +242,7 @@ fun TeamPage(
                 onToggleSection = { id, collapsed -> sectionError = null; onToggleSection(id, collapsed) { sectionError = it } },
                 onManageSections = onManageSections,
                 onLongPressEntry = { e -> if (!e.isMain) entryMenu = e },
+                avatarApi = avatarApi,
             )
         }
     }
@@ -279,6 +289,7 @@ private fun TeamList(
     onToggleSection: (String, Boolean) -> Unit,
     onManageSections: () -> Unit,
     onLongPressEntry: (TeamHome.Entry) -> Unit,
+    avatarApi: ManageApi? = null,
 ) {
     val sections = team.sections
     if (searching && sections.all { it.entries.isEmpty() }) {
@@ -325,6 +336,7 @@ private fun TeamList(
                         unread = isUnread(e),
                         onClick = { onOpenChat(e.id) },
                         onLongClick = if (!e.isMain) { { onLongPressEntry(e) } } else null,
+                        avatarApi = avatarApi,
                     )
                 }
             }
@@ -334,7 +346,7 @@ private fun TeamList(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TeamEntryRow(e: TeamHome.Entry, unread: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null) {
+private fun TeamEntryRow(e: TeamHome.Entry, unread: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, avatarApi: ManageApi? = null) {
     val clickMod = if (onLongClick != null) {
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
     } else {
@@ -353,6 +365,16 @@ private fun TeamEntryRow(e: TeamHome.Entry, unread: Boolean, onClick: () -> Unit
                 shape = CircleShape,
                 modifier = Modifier.size(44.dp),
             ) {}
+            // 群头像（dsbot043-presets-room-avatar）：内嵌 image 或 imageRef（经只读 avatar 端点解析）
+            if (e.kind == TeamHome.Entry.Kind.ROOM) {
+                rememberAvatarImage(e.avatar, e.avatarRef, roomId = e.id, api = avatarApi)?.let { bmp ->
+                    androidx.compose.foundation.Image(
+                        bmp, contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        modifier = Modifier.size(44.dp).clip(CircleShape),
+                    )
+                }
+            }
             Surface(
                 color = if (e.working) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
                 shape = CircleShape,

@@ -257,4 +257,23 @@ class TeamHomeTest {
         assertEquals(listOf(TeamHome.PendingItem.Kind.APPROVAL), byId.getValue("r1").pendingKinds)
         assertTrue(byId.getValue("r2").pendingKinds.isEmpty(), "群内 reviewing 审批不应标到群行")
     }
+
+    @Test
+    fun `0_4_3 群条目携带 imageRef 头像引用`() {
+        // 手机 state 的 slim 形态（mobile.js slimAvatars）：头像 image 换成 imageRef，
+        // 照片经 avatar {roomId}（READS）解析；内嵌形态仍走 avatar 键
+        val stateJson = """
+            {"revision":1,"bots":[{"id":"b1","name":"A","sessionId":"s1"}],
+             "rooms":[
+              {"id":"r1","name":"群","members":["b1"],"sessionId":"r1","avatar":{"imageRef":"d38a48ca"}},
+              {"id":"r2","name":"旧","members":["b1"],"sessionId":"r2","avatar":{"image":"data:image/png;base64,x"}}],
+             "sections":[]}
+        """.trimIndent()
+        val team = TeamHome.assemble(checkNotNull(DsbotModels.decodeState(checkNotNull(Json.parse(stateJson)))))
+        val byId = team.sections.flatMap { it.entries }.associateBy { it.id }
+        assertEquals("d38a48ca", byId.getValue("r1").avatarRef)
+        assertNull(byId.getValue("r1").avatar)
+        assertEquals("data:image/png;base64,x", byId.getValue("r2").avatar)
+        assertNull(byId.getValue("r2").avatarRef)
+    }
 }

@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-voice-input
+sections:
+  Implementation:
+    spike-speech-endpoints:
+      text: runSpike 对本机 0.4.3 实测：speech-catalog {}（READS）应答形态；live.speech 键存在性；speech-transcribe 空 audioBase64 → bot/invalid 错误形态；宿主无 speechController 时 bot/unavailable（若本机即无服务则实测之）；一次最小真实转写（1 秒静音 WAV）的应答键集；音频内容不落日志；ok=true 绊线仅对错误探针；登记 FINDINGS 新节。
+      status: complete
+    core-voice-input:
+      text: core VoiceInput：PCM→WAV 封装（RIFF/fmt/data、16-bit PCM 单声道 16kHz）；时长与字节限额（120 秒/8MiB 先达限计算）；speech-transcribe 请求体（audioBase64 必填，providerId/language 省略）；应答 text 容错解码；live.speech 布尔解码（缺键为不可用）。
+      status: complete
+    app-voice-mic:
+      text: App：私聊与群聊输入栏麦克风按钮（live.speech 门控；按住录音松开转写；AudioRecord 16kHz 单声道 16-bit PCM 全内存）；RECORD_AUDIO 运行时权限申请（拒绝提示去设置）；120 秒本地截断提示；转写忙碌态与失败显示服务端原因；转写 text 追加插入输入框不自动发送。
+      status: complete
+    mock-speech:
+      text: mock-dsh-server --manage --v043：live.speech 视图键；speech-catalog（READS）样例；speech-transcribe（校验 audioBase64 必填与 WAV 头，回固定可核对转写文本，带 audioSeconds）；无 --v043 时 live.speech 缺键、speech 端点落入 Unknown endpoint。
+      status: complete
+    findings-section-speech:
+      text: FINDINGS 新节：speech-catalog/transcribe 实测键集与错误形态、与源码核对位置（channel.js speech 分派与 READS、deepseek-services.js WAV 限额、live.speech）。
+      status: complete
+  Testing:
+    core-voice-tests:
+      text: VoiceInputTest：WAV 封装头与数据块字节、限额计算（时长先达限）、请求体字面值、text 容错解码、live.speech 解码（真/假/缺键）。
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行完整回归（安装依赖+类型检查+构建+覆盖率+端到端+Android core+macOS DshCore+Windows Dsh.Core）与 android assembleDebug，随后 strict-spec-cli verify dsbot043-voice-input 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 模拟器验收（mock --manage --v043）：输入栏见麦克风，按住说话松开后转写文字出现在输入框（mock 固定文本核对），不自动发送；转写失败（mock 断言 audioBase64 缺失路径由 core 测试覆盖）提示路径可见；RECORD_AUDIO 权限弹窗出现一次；0.3.10（无 --v043）无麦克风。
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-voice-tests

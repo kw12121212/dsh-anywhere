@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-local-agent-profiles
+  status: proposed
+summary:
+  what:
+    - 本地 Agent 页「检测到的 Agent」每个 CLI 下列出其配置档（id、名称、路由 local-<cli>@<profileId>）；可新增配置档：表单只填 id 与名称，id 按 ^[a-z0-9][a-z0-9_-]{0,31}$ 本地校验不通过不发送，名称必填限长，重名或非法由服务端拒绝并显示原因；configDir 与 env 属电脑路径与变量，手机端不填写、应答带回时只读显示。新增经 local-agent-profile-add，改名经 local-agent-profile-update，删除须二次确认经 local-agent-profile-remove；写操作单次发出不自动重试，成功后按应答视图更新与网页端一致；0.3.10 远端无 profiles 字段与端点，不显示配置档 UI，检测与自定义 Agent 功能照常。
+    - 本地 Agent 页：支持配置档的内置 CLI（应答 supportsProfiles 为 true）在其条目下列出配置档（名称、id、路由 local-<cli>@<profileId>，应答带回 configDir/env 时只读显示）；可新增配置档：表单只填 id 与名称（id 去首尾空白并转小写后按 ^[a-z0-9][a-z0-9_-]{0,31}$ 本地校验不通过不发送，名称必填不超过 32 字，重名或删除过的 id 由服务端拒绝并显示原因）；configDir 与 env 属电脑路径与变量，手机端不填写。新增经 local-agent-profile-add {baseRoute, id, name}，改名经 local-agent-profile-update {baseRoute, id, name}，删除须二次确认经 local-agent-profile-remove {baseRoute, id}；写操作单次发出不自动重试，成功后按应答视图更新与网页端一致；0.3.10 无 profiles 字段与端点，不显示配置档 UI，检测与自定义 Agent 功能照常。
+  why:
+    - 0.4.3 为电脑上检测到的每个内置 Agent CLI 引入配置档：同一 CLI 可按不同账号或目录以 local-cli@profileId 路由并列使用，网页端本地 Agent 页已支持列出、新增、改名与删除，手机端本地 Agent 页需对齐。
+scope:
+  in:
+    - milestone dsbot-043-manage 与 planned change dsbot043-local-agent-profiles 的全部范围界定：端点 local-agent-profile-add/update/remove（0.4.3 src/host/local-agents/index.js:702-775）、local-agents 应答 detected[].profiles[]、id 正则 engines.js:13-14、路由 local-<cli>@<profileId>；手机端新增默认宿主托管目录只填 id 与名称，高级字段只读显示（spike 实测确认）；Bot 模型选择已能显示配置档路由（dsbot-compat-043）。
+  out:
+    - ChatGPT 登录、遥测与 release-notes-claim 等网页端其余新设置；自定义 Agent 与检测逻辑的行为变更；Bot 模型选择对配置档路由判定的改动（已由 dsbot-compat-043 落地）；macOS 与 Windows 原生端（各自里程碑承接）。
+unchanged_behavior:
+  - 本地 Agent 页既有的检测/刷新/登录命令复制、自定义 Agent 增删改、可用模型展开、不支持远端的降级说明不变；修复卡与模型失败指引不变。
+roadmap:
+  milestone: dsbot-043-manage
+  planned_change: dsbot043-local-agent-profiles

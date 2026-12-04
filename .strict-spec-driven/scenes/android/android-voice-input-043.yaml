@@ -1,0 +1,39 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-voice-input-043
+  title: 语音听写：按住说话转文字
+area: android
+status: draft
+actors:
+  - name: user
+    role: 手机用户
+preconditions:
+  - 已连接 0.4.3 宿主（live.speech 真）且授予麦克风权限
+main_flow:
+  open-chat:
+    action: 打开私聊或群聊，输入栏出现麦克风按钮
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: voice-input
+  hold-talk:
+    action: 按住麦克风说话数秒后松开
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: voice-input
+  review-send:
+    action: 转写文字出现在输入框，校对后手动发送
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: voice-input
+exception_flows:
+  speech-unavailable:
+    trigger: speech-transcribe 被服务端拒绝（宿主无 Voice Input 服务或只读宿主）
+    steps:
+      show-reason:
+        action: 输入栏下方显示服务端原因，已有输入内容保留
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: voice-input

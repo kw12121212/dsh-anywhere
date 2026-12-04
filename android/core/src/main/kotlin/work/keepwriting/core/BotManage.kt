@@ -94,6 +94,10 @@ object BotManage {
         /** 唯一的 Main Bot：不能取消 Main 角色。 */
         val onlyMain: Boolean,
         val inGroup: Boolean,
+        /** Agent 预设 id（0.4.3；state 不携带且未设置过时为 null）。 */
+        val agentPreset: String? = null,
+        /** 照片头像引用形态（0.4.3 手机 state 的 avatar.imageRef；内嵌 image 时为 null）。 */
+        val photoRef: String? = null,
     ) {
         /** 模型显示用：要求的模型优先，其次最近实际使用的。 */
         val currentModel: String? get() = model ?: appliedModel
@@ -155,7 +159,23 @@ object BotManage {
             isTile = mains.firstOrNull() == botId,
             onlyMain = mains.size == 1 && mains[0] == botId,
             inGroup = inGroup,
+            agentPreset = bot.str("agentPreset")?.takeIf { it.isNotBlank() },
+            photoRef = avatar?.str("imageRef")?.takeIf { it.isNotBlank() },
         )
+    }
+
+    /** Agent 预设条目（0.4.3 presets 应答，roster.js agentPresetRows）：broken 为服务端给出的不可用原因。 */
+    data class AgentPreset(val id: String, val name: String?, val description: String?, val broken: String?)
+
+    /** presets 应答解码；非对象（端点不存在时不达）返回 null。 */
+    fun agentPresets(value: Json.Value?): List<AgentPreset>? {
+        val o = value as? Json.Value.Object ?: return null
+        val arr = o.members["presets"] as? Json.Value.Array ?: return null
+        return arr.items.mapNotNull { v ->
+            val e = v as? Json.Value.Object ?: return@mapNotNull null
+            val id = e.str("id")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            AgentPreset(id, e.str("name")?.takeIf { it.isNotBlank() }, e.str("description")?.takeIf { it.isNotBlank() }, e.str("broken")?.takeIf { it.isNotBlank() })
+        }
     }
 
     /** 团队里全部 Bot 的名字（重名检查用），按 id。 */
@@ -292,7 +312,7 @@ object BotManage {
         private fun field(k: String, v: String?) = q(k) + ":" + (v?.let(::q) ?: "null")
 
         /** create-bot：空的可选项不发送（服务端取默认）；effort 只在选了模型时发送。 */
-        fun createBot(name: String, role: String, instructions: String, model: String?, effort: String?, color: String?, shape: String?): String {
+        fun createBot(name: String, role: String, instructions: String, model: String?, effort: String?, color: String?, shape: String?, agentPreset: String? = null): String {
             val parts = mutableListOf(field("name", name.trim()))
             if (role.isNotBlank()) parts += field("role", role.trim())
             if (instructions.isNotBlank()) parts += field("instructions", instructions.trim())
@@ -302,6 +322,7 @@ object BotManage {
             }
             if (!color.isNullOrEmpty()) parts += field("color", color)
             if (!shape.isNullOrEmpty()) parts += q("avatar") + ":{" + field("shape", shape) + "}"
+            if (!agentPreset.isNullOrEmpty()) parts += field("agentPreset", agentPreset)
             return "{" + parts.joinToString(",") + "}"
         }
 
@@ -313,6 +334,9 @@ object BotManage {
         /** 换模型：引擎变化时带 changeEngine:true（用户已确认）。 */
         fun updateModel(id: String, ref: String, changeEngine: Boolean): String =
             "{" + field("id", id) + "," + field("model", ref) + (if (changeEngine) ",\"changeEngine\":true" else "") + "}"
+
+        /** Agent 预设（0.4.3）：设置传 id，清除传 null（cleanPreset：undefined 不变、null 清除、串校验后设置）。 */
+        fun updatePreset(id: String, preset: String?) = "{" + field("id", id) + ",\"agentPreset\":" + (preset?.let(::q) ?: "null") + "}"
 
         /** 换形象：只改 shape（照片头像保留在 dsbot-avatars 处理；这里设形象即换成形象头像）。 */
         fun updateShape(id: String, shape: String): String = "{" + field("id", id) + ",\"avatar\":{" + field("shape", shape) + "}}"

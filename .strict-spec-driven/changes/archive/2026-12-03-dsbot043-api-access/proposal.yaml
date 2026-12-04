@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-api-access
+  status: proposed
+summary:
+  what:
+    - 为 Android 原生客户端接入 DS-Bot 0.4.3 的「外部 API」管理页，取代 0.4.3 上已删除的 MCP 访问：团队页与设置概览按 state 顶层 api 字段存在显示「外部 API」入口（同时隐藏既有「MCP 访问」入口），新增原生页面提供外部 API 网关状态（开关、端口、OpenAI 兼容与局域网暴露状态、baseUrl/mcpUrl/openaiUrl）、令牌列表与吊销（二次确认）、按里程碑 intake 范围的低风险令牌新建（read/message/event:ingest/memory:write，一次性显示走 SecureWhileShown 与敏感剪贴板）与审计日志分页查看（api-audit）；只读宿主禁用全部写操作。
+  why:
+    - DS-Bot 0.4.3 以统一外部 API 网关（api/index.js、api/auth.js）取代 0.3.10 的 MCP 访问，旧 mcp.json 无缝迁移、state.mcp 不再下发；经 dsh URL 接入的 Android 端目前只有 MCP 访问页，在 0.4.3 远端上手机用户完全无法查看外部 API 状态、管理令牌或查看审计日志。
+scope:
+  in:
+    - android/core 新增 ApiAccess.kt：解码 state 顶层 api 视图（enabled/host/port/boundPort/openaiCompat/lanExposed/status(readOnly 值时附 readOnly)/error?/baseUrl/mcpUrl/openaiUrl/endpointPath/scopes/tokens[]）、has(state) 字段存在门控、令牌 meta 解码（keyId/name/prefix/scopes/targetScope/botIds/roomIds/privateBotIds/createdAt/expiresAt/lastUsedAt/paused/revoked/maxConcurrentRuns/rateLimitPerMin）、状态文案（对齐 client.js statusHint）、targetSummary 目标摘要、审计条目解码（time/tokenName?/method/path/action?/targetName?/status/durationMs 等）、端口校验（0–65535 整数，api-set 契约）、令牌名称规整（trim 后非空截断 80）、scope 风险判定（approval/team:manage 为高风险）、一次性 Token 类型 toString 脱敏（dsb_live_ 前缀）与 api-* 请求体构造，文案中英双语
+    - android/app 新增 ApiAccessPage.kt 并更新 TeamPage.kt、NativeShell.kt 与 SettingsOverview 接线：api 字段存在时显示「外部 API」入口并隐藏 MCP 访问入口（团队页与设置概览两处）；页面含状态卡（开关与端口修改单次发出、在途禁用、不自动重试，成功后采用返回视图）、端点地址显示与复制、令牌列表（名称、prefix…、scopes、目标摘要、最近使用）与二次确认吊销、低风险新建令牌表单（名称 + 低风险 scope 勾选 + 目标范围 selected 勾选 Bot/群或 all_public；高风险 scope 与私有 Bot 授权不提供并说明在电脑上操作）、一次性令牌卡（SecureWhileShown + SensitiveClipboard，只在内存）、审计日志分页（默认 50/页，向上加载更早）
+    - android/core/src/spike 新增 ProbesApi043（接入 SpikeMain）：对本机真实 0.4.3 只读实测 live.api 与 api-audit 形态，写端点只取写入前被拒的错误形态（api-token-revoke 未知 keyId、api-token-create 空名称、api-set 非法端口），落盘脱敏夹具并登记 FINDINGS.md 新节
+    - 扩展 scripts/mock-dsh-manage.mjs 与 mock-dsh-server.mjs 的 --manage --v043：下发同形 live.api 视图并实现 api-set/api-token-create/api-token-revoke/api-audit 端点与 /mock/api 控制开关，供模拟器端到端验收（0.3.10 模式不下发 api 字段维持 MCP 访问页）
+  out:
+    - 手机端不提供：局域网暴露（host 修改与 confirmLan）、高风险 scope（approval、team:manage）令牌、私有 Bot 授权（confirmPrivate）、api-token-update（暂停/恢复/改名/改范围）与 api-audit-clear——这些只在电脑网页端操作（里程碑 intake api-token-on-phone 决定）
+    - 不改服务端；不同步 macOS/Windows/Electron 端（各自里程碑承接）；不改动本机真实团队；聊天消息的 api 来源标注（via api:<name>）已由 dsbot043-chat 落地，本变更不重复
+unchanged_behavior:
+  - 远端 0.3.10/0.3.6（state 含 mcp 不含 api）：团队页与设置概览仍显示「MCP 访问」入口，MCP 访问页及其 mcp-* 写操作、一次性令牌卡行为完全不变
+  - 令牌明文只在一次性令牌卡出现于内存，不写入日志、诊断上报、剪贴板持久化与任何存储；离开页面即丢弃；审计日志与令牌列表不含任何令牌明文
+  - 既有聊天、收件箱、团队偏好、模型服务商等其余功能与页面不受影响；写操作仍遵循单次发出、在途禁用、不自动重试、成功后采用返回视图或由 state 刷新
+roadmap:
+  milestone: dsbot-043-manage
+  planned_change: dsbot043-api-access

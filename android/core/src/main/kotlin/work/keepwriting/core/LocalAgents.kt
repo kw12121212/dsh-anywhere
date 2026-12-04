@@ -1,26 +1,49 @@
 package work.keepwriting.core
 
 /**
- * 本地 Agent（dsbot-local-agents）：local-agents 应答（{available, detected[], custom[]}）与 local-agent-models 应答解码、
- * 简短版本、登录状态文案、自定义 Agent 表单校验与参数切分、local-agent-* 请求体。复刻 ds-bot 0.3.10 的
- * src/host/local-agents/index.js（localAgentsEndpoint）、engines.js（validateCustom）与 client.js（LocalAgentsPage、
- * AgentSignInRow、AgentForm、shortVersion）（tech/dsbot-api 的 local-agent-endpoints）。0.3.6 已有，入口不门控。
+ * 本地 Agent（dsbot-local-agents）：local-agents 应答（{available, detected[], custom[], 0.4.3 起另有顶层 profiles[]}）与
+ * local-agent-models 应答解码、简短版本、登录状态文案、自定义 Agent 表单校验与参数切分、local-agent-* 请求体；
+ * 0.4.3 配置档（dsbot043-local-agent-profiles）：profiles 解码、supportsProfiles 标记、id 规范化后校验（trim+lowercase 再
+ * ^[a-z0-9][a-z0-9_-]{0,31}$，服务端 validateProfile 同款，cf. lesson-d91b39）、名称限长 32、profile-add/update/remove 请求体。
+ * 复刻 ds-bot 0.4.3 的 src/host/local-agents/index.js（localAgentsEndpoint、profileViewOf、findProfile）与 engines.js
+ * （validateProfile、PROFILE_ID_RE、supportsProfile）（tech/dsbot-api 的 local-agent-endpoints）。0.3.6 已有，入口不门控。
  */
 object LocalAgents {
     /** 服务端会扫描电脑、运行 CLI 探测或启动 CLI 的端点：长读超时、独立线程。 */
-    val SLOW_ENDPOINTS: Set<String> = setOf("local-agents", "local-agent-refresh", "local-agent-models", "local-agent-add")
+    val SLOW_ENDPOINTS: Set<String> = setOf(
+        "local-agents", "local-agent-refresh", "local-agent-models", "local-agent-add",
+        "local-agent-profile-add", "local-agent-profile-update", "local-agent-profile-remove",
+    )
 
     const val NAME_MAX = 40
 
-    data class Detected(val route: String, val name: String, val path: String?, val version: String?, val signIn: String?, val signedIn: Boolean?)
+    /** 配置档名称上限（服务端 validateProfile slice(0,32)；自定义 Agent 名称才是 40）。 */
+    const val PROFILE_NAME_MAX = 32
+
+    data class Detected(val route: String, val name: String, val path: String?, val version: String?, val signIn: String?, val signedIn: Boolean?, val supportsProfiles: Boolean = false)
     data class Custom(val id: String, val name: String, val command: String, val args: List<String>, val route: String?, val available: Boolean)
-    data class View(val available: Boolean, val detected: List<Detected>, val custom: List<Custom>)
+
+    /** 0.4.3 配置档条目（profileViewOf）：configDir 为实际生效目录、customConfigDir 为用户自设（null 即宿主托管）、env 只读展示。 */
+    data class Profile(
+        val id: String,
+        val baseRoute: String,
+        val route: String,
+        val name: String,
+        val displayName: String,
+        val configDir: String?,
+        val customConfigDir: String?,
+        val env: Map<String, String>,
+        val available: Boolean,
+        val signedIn: Boolean?,
+    )
+
+    data class View(val available: Boolean, val detected: List<Detected>, val custom: List<Custom>, val profiles: List<Profile> = emptyList())
     data class Model(val id: String, val name: String)
 
     private fun Json.Value.Object.str(k: String) = (members[k] as? Json.Value.StringValue)?.value
     private fun Json.Value.Object.objects(k: String) = ((members[k] as? Json.Value.Array)?.items ?: emptyList()).mapNotNull { it as? Json.Value.Object }
 
-    /** local-agents / local-agent-refresh 应答；不是对象时 null。available 缺省视为可用（只有明确 false 才不可用）。 */
+    /** local-agents / local-agent-refresh 应答；不是对象时 null。available 缺省视为可用（只有明确 false 才不可用）；0.3.10 无 profiles 键时为空表。 */
     fun decode(value: Json.Value?): View? {
         val o = value as? Json.Value.Object ?: return null
         return View(
@@ -30,6 +53,7 @@ object LocalAgents {
                 Detected(
                     route, d.str("name") ?: route, d.str("path")?.takeIf { it.isNotEmpty() }, d.str("version")?.takeIf { it.isNotEmpty() },
                     d.str("signIn")?.takeIf { it.isNotBlank() }, (d.members["signedIn"] as? Json.Value.BoolValue)?.value,
+                    (d.members["supportsProfiles"] as? Json.Value.BoolValue)?.value == true,
                 )
             },
             custom = o.objects("custom").mapNotNull { c ->
@@ -40,6 +64,28 @@ object LocalAgents {
                     c.str("route"), (c.members["available"] as? Json.Value.BoolValue)?.value != false,
                 )
             },
+            profiles = o.objects("profiles").mapNotNull(::decodeProfile),
+        )
+    }
+
+    /** profiles 条目（profileViewOf 键集的解码子集：UI 只需 id/baseRoute/route/name/displayName/configDir/
+     *  customConfigDir/env/available/signedIn；path/version/signIn 属 CLI 条目信息，由 detected 列表承载）。 */
+    fun decodeProfile(value: Json.Value?): Profile? {
+        val o = value as? Json.Value.Object ?: return null
+        val id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return null
+        val baseRoute = o.str("baseRoute")?.takeIf { it.isNotEmpty() } ?: return null
+        val route = o.str("route")?.takeIf { it.isNotEmpty() } ?: return null
+        return Profile(
+            id, baseRoute, route,
+            name = o.str("name")?.takeIf { it.isNotBlank() } ?: id,
+            displayName = o.str("displayName")?.takeIf { it.isNotBlank() } ?: "",
+            configDir = o.str("configDir")?.takeIf { it.isNotBlank() },
+            customConfigDir = o.str("customConfigDir")?.takeIf { it.isNotBlank() },
+            env = (o.members["env"] as? Json.Value.Object)?.members?.mapNotNull { (k, v) ->
+                (v as? Json.Value.StringValue)?.value?.let { k to it }
+            }?.toMap() ?: emptyMap(),
+            available = (o.members["available"] as? Json.Value.BoolValue)?.value != false,
+            signedIn = (o.members["signedIn"] as? Json.Value.BoolValue)?.value,
         )
     }
 
@@ -99,5 +145,33 @@ object LocalAgents {
         fun add(name: String, command: String, args: String) = "{" + form(name, command, args) + "}"
         fun update(id: String, name: String, command: String, args: String) = "{\"id\":" + q(id) + "," + form(name, command, args) + "}"
         fun remove(id: String) = "{\"id\":" + q(id) + "}"
+
+        /** 0.4.3 配置档：手机端只发 id 与名称（configDir/env 缺省由宿主用托管目录）；id 留空则省略键，服务端按名称 slug 生成。 */
+        fun profileAdd(baseRoute: String, id: String, name: String): String =
+            "{\"baseRoute\":" + q(baseRoute) + (normalizeProfileId(id).takeIf { it.isNotEmpty() }?.let { ",\"id\":" + q(it) } ?: "") +
+                ",\"name\":" + q(name.trim().take(PROFILE_NAME_MAX)) + "}"
+        fun profileUpdate(baseRoute: String, id: String, name: String): String =
+            "{\"baseRoute\":" + q(baseRoute) + ",\"id\":" + q(normalizeProfileId(id)) + ",\"name\":" + q(name.trim().take(PROFILE_NAME_MAX)) + "}"
+        fun profileRemove(baseRoute: String, id: String): String =
+            "{\"baseRoute\":" + q(baseRoute) + ",\"id\":" + q(normalizeProfileId(id)) + "}"
+    }
+
+    /** 配置档 id 规范化（服务端 validateProfile 同款：去首尾空白 + 转小写）后再校验。 */
+    private val PROFILE_ID_RE = Regex("^[a-z0-9][a-z0-9_-]{0,31}$")
+
+    fun normalizeProfileId(input: String): String = input.trim().lowercase()
+
+    fun isProfileIdValid(input: String): Boolean = PROFILE_ID_RE.matches(normalizeProfileId(input))
+
+    /** 配置档表单本地预校验（validateProfile 拒绝形态）；通过时 null。id 留空表示由名称生成（合法）。 */
+    fun profileProblem(id: String, name: String): String? {
+        val trimmedName = name.trim()
+        val normalizedId = normalizeProfileId(id)
+        return when {
+            trimmedName.isEmpty() -> I18n.tr("填写名称", "Name is required")
+            normalizedId.isNotEmpty() && !PROFILE_ID_RE.matches(normalizedId) ->
+                I18n.tr("id 以小写字母或数字开头，仅含小写字母、数字、- 与 _（不超过 32 字符）", "The ID starts with a lowercase letter or digit and uses only a-z, 0-9, -, _ (up to 32 characters)")
+            else -> null
+        }
     }
 }

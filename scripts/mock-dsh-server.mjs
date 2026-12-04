@@ -1337,6 +1337,12 @@ data: {"revision":8}
     res.end(JSON.stringify(manage.setUsage(q)))
     return
   }
+  if (manage && url.startsWith('/mock/speech')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setSpeech(q)))
+    return
+  }
   if ((manage || chatBars) && url.startsWith('/mock/bot-tasks')) {
     const q = new URLSearchParams(url.split('?')[1] ?? '')
     res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -1353,6 +1359,21 @@ data: {"revision":8}
     const q = new URLSearchParams(url.split('?')[1] ?? '')
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(manage.setMcp(q)))
+    return
+  }
+  // 外部 API（dsbot043-api-access）：?enabled=0|1&port=&busy=&readOnly=&host=&audit=<n>&reset=1&resetCalls=1
+  // 外观（dsbot043-appearance）：?themes=0|1、?teamBg=、?botBg=<id>:、?roomBg=<id>:、?sample=1、?reset=1
+  if (manage && url.startsWith('/mock/appearance')) {
+    const q = new URL(url, 'http://mock').searchParams
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setAppearance(q)))
+    return
+  }
+  // 外部 API（dsbot043-api-access）：?enabled=0|1&port=…&busy=…&readOnly=…&host=…&audit=n&reset=1&resetCalls=1
+  if (manage && url.startsWith('/mock/api')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setApi(q)))
     return
   }
   if (manage && url.startsWith('/mock/computer')) {

@@ -4,6 +4,14 @@ artifact_type: scenes_index
 schema_file: templates/strict-spec-driven/schemas/scenes-index.yaml
 areas:
   android:
+    android-api-access:
+      title: 在手机端管理 DS-Bot 外部 API 网关
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-api-access.yaml
+    android-appearance-043:
+      title: 选择团队主题并查看与设置聊天背景
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-appearance-043.yaml
     android-approval-review:
       title: 在 DS-Bot 0.4.3 远端处理模型代审批状态、设置审核模型与查看代审批记录
       status: draft
@@ -32,6 +40,10 @@ areas:
       title: 在 DS-Bot 0.4.3 远端上持续使用手机端聊天与设置
       status: draft
       path: .strict-spec-driven/scenes/android/android-dsbot-043-session.yaml
+    android-external-secrets-043:
+      title: 查看并维护 1Password 外部密钥引用
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-external-secrets-043.yaml
     android-first-setup:
       title: Android 首次设置并验证连接
       status: draft
@@ -56,6 +68,10 @@ areas:
       title: Android 0.4.3 增量同步（botTails、activeRooms 与群聊 after 增量）
       status: draft
       path: .strict-spec-driven/scenes/android/android-live-sync.yaml
+    android-local-agent-profiles-043:
+      title: 维护本地 Agent 配置档
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-local-agent-profiles-043.yaml
     android-mcp-access:
       title: 在手机端管理 DS-Bot MCP 访问
       status: draft
@@ -64,6 +80,10 @@ areas:
       title: Android 暂停工作的继续、取消与群接力暂停续跑
       status: draft
       path: .strict-spec-driven/scenes/android/android-paused-work.yaml
+    android-presets-room-avatar-043:
+      title: 为 Bot 选 Agent 预设并为群设置头像
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-presets-room-avatar-043.yaml
     android-queue-steer:
       title: Android 0.4.3 忙碌时插话、排队管理与转到后台
       status: draft
@@ -80,6 +100,10 @@ areas:
       title: Android 0.4.3 DSH 结构化提问与计划审阅
       status: draft
       path: .strict-spec-driven/scenes/android/android-user-questions.yaml
+    android-voice-input-043:
+      title: 语音听写：按住说话转文字
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-voice-input-043.yaml
   diagnostics:
     report-client-errors:
       title: 客户端错误上报诊断

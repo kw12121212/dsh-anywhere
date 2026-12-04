@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import work.keepwriting.core.BotManage
+import work.keepwriting.core.DsbotApi
 import work.keepwriting.core.Json
 
 /**
@@ -54,6 +55,8 @@ class ManageApi(
     val inFlight: List<String>,
     val action: (key: String, endpoint: String, payload: String, onOk: (Json.Value) -> Unit, onError: (String) -> Unit) -> Unit,
     val efforts: (ref: String, cb: (BotManage.Efforts) -> Unit) -> Unit,
+    /** 语音转写（dsbot043-voice-input）：audioBase64 发 speech-transcribe，结果回主线程（text 或错误文案）。 */
+    val transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit,
     /** 只读端点（读线程发出，结果回到主线程）；dsbot-avatars 起用于头像库等列表。 */
     val read: (endpoint: String, payload: String, cb: (work.keepwriting.core.DsbotApi.Result) -> Unit) -> Unit,
     /** 写操作原始应答入口（保留主线程在途去重与成功补拉 state，交调用方区分错误码；dsbot-bot-browser）。 */
@@ -136,9 +139,17 @@ internal fun EditableField(label: String, saved: String, busy: Boolean, multilin
     }
 }
 
-/** 全屏选择页：[options] 为 (值, 标题, 说明)；选中即回调并关闭。 */
+/** 全屏选择页：[options] 为 (值, 标题, 说明)；选中即回调并关闭；[disabled] 为 true 的行不可选（灰显）。 */
 @Composable
-internal fun <T> PickerDialog(title: String, options: List<Triple<T, String, String?>>, selected: T?, headers: Map<Int, String> = emptyMap(), onPick: (T) -> Unit, onDismiss: () -> Unit) {
+internal fun <T> PickerDialog(
+    title: String,
+    options: List<Triple<T, String, String?>>,
+    selected: T?,
+    headers: Map<Int, String> = emptyMap(),
+    disabled: (T) -> Boolean = { false },
+    onPick: (T) -> Unit,
+    onDismiss: () -> Unit,
+) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize()) {
             Column {
@@ -151,9 +162,13 @@ internal fun <T> PickerDialog(title: String, options: List<Triple<T, String, Str
                     options.forEachIndexed { i, (value, label, hint) ->
                         headers[i]?.let { h -> item(key = "h$i") { SectionTitle(h) } }
                         item(key = "o$i") {
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().clickable { onPick(value) }.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                            val off = disabled(value)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().let { m -> if (off) m else m.clickable { onPick(value) } }.padding(horizontal = 16.dp, vertical = 12.dp),
+                            ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text(label, style = MaterialTheme.typography.bodyLarge)
+                                    Text(label, style = MaterialTheme.typography.bodyLarge, color = if (off) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
                                     if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                                 if (value == selected) Text("✓", color = MaterialTheme.colorScheme.primary)
@@ -176,7 +191,7 @@ private fun ModelPicker(state: Json.Value.Object?, selected: String?, allowDefau
         headers[options.size] = g.providerName
         for (m in g.models) options += Triple(m.ref, m.name, if (m.needsKey) tr("需要先设置密钥", "Needs a key first") else null)
     }
-    PickerDialog(tr("选择模型", "Choose a model"), options, selected, headers, onPick, onDismiss)
+    PickerDialog(tr("选择模型", "Choose a model"), options, selected, headers = headers, onPick = onPick, onDismiss = onDismiss)
 }
 
 @Composable
@@ -289,14 +304,24 @@ fun BotDetailsPage(
         return
     }
     var error by remember(botId) { mutableStateOf<String?>(null) }
-    // 照片头像缩略图（dsbot-avatars）：IO 线程采样解码一次，页头与外观分节共用
-    val photo = rememberThumbnail(profile.photo)
+    // 照片头像缩略图（dsbot-avatars；dsbot043-presets-room-avatar）：内嵌 image 或 0.4.3 手机
+    // state 的 imageRef（经只读 avatar 端点解析并按 ref 缓存），页头与外观分节共用
+    val photo = rememberAvatarImage(profile.photo, profile.photoRef, botId = botId, api = api)
     var picker by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<Pair<String, () -> Unit>?>(null) }
     var efforts by remember(profile.currentModel) { mutableStateOf<BotManage.Efforts?>(null) }
     LaunchedEffect(profile.currentModel) {
         val ref = profile.currentModel
         if (ref != null) api.efforts(ref) { if (profile.currentModel == ref) efforts = it }
+    }
+    // Agent 预设（dsbot043-presets-room-avatar）：presets 端点应答降级——不可达（0.3.10 或未装预设服务）即不显示该项
+    var presets by remember(botId) { mutableStateOf<List<BotManage.AgentPreset>?>(null) }
+    var presetsLoaded by remember(botId) { mutableStateOf(false) }
+    LaunchedEffect(botId) {
+        api.read("presets", "{}") { r ->
+            presets = (r as? DsbotApi.Result.Ok)?.value?.let(BotManage::agentPresets)
+            presetsLoaded = true
+        }
     }
     val names = remember(state) { BotManage.botNames(state) }
     val permissions = remember(state) { BotManage.permissions(state) }
@@ -332,6 +357,20 @@ fun BotDetailsPage(
         }
         EditableField(tr("指令（它在团队里负责什么）", "Instructions (its job on the team)"), profile.instructions, busy("instructions"), multiline = true) {
             act("instructions", "update-bot", R.updateText(botId, "instructions", it))
+        }
+        // presets 端点可达（0.4.3 且 Harness 装了预设服务）才显示；列表为空显示「无可用预设」
+        if (presetsLoaded && presets != null) {
+            if (presets!!.isEmpty()) {
+                ValueRow(tr("Agent 预设", "Agent preset"), tr("无可用预设", "No presets available"), enabled = false) {}
+            } else {
+                val current = presets!!.firstOrNull { it.id == profile.agentPreset }
+                ValueRow(
+                    tr("Agent 预设", "Agent preset"),
+                    profile.agentPreset?.let { current?.name ?: it } ?: tr("不使用预设", "No preset"),
+                    hint = current?.description,
+                    enabled = !busy("preset"),
+                ) { picker = "preset" }
+            }
         }
 
         SectionTitle(tr("模型", "Model"))
@@ -399,6 +438,8 @@ fun BotDetailsPage(
                 TextButton(enabled = !busy("photo"), onClick = { act("photo", "update-bot", R.removePhoto(botId, profile.shape)) }) { Text(tr("移除照片", "Remove photo")) }
             }
         }
+        // 聊天背景（dsbot043-appearance）：Bot 自身背景（颜色/渐变/清除；0.3.10 远端不显示）
+        ChatBackgroundRow(state, botId = botId, roomId = null, api = api)
 
         SectionTitle(tr("工作文件夹", "Working folder"))
         ValueRow(tr("文件夹", "Folder"), profile.workDir ?: tr("团队工作区", "Team workspace"), enabled = !busy("folder"), onClick = onPickFolder)
@@ -507,6 +548,23 @@ fun BotDetailsPage(
                 onDismiss = { picker = null },
             )
         }
+        "preset" -> presets?.let { list ->
+            PickerDialog(
+                tr("Agent 预设", "Agent preset"),
+                listOf(Triple<String?, String, String?>(null, tr("不使用预设", "No preset"), null)) + list.map { p ->
+                    Triple<String?, String, String?>(
+                        p.id,
+                        p.name ?: p.id,
+                        listOfNotNull(p.description, p.broken?.let { tr("不可用：$it", "Unavailable: $it") }).joinToString(" · ").ifEmpty { null },
+                    )
+                },
+                profile.agentPreset,
+                // 损坏预设禁选并显示原因（与服务端 presetUsable 一致，不静默回退）
+                disabled = { id -> id != null && list.firstOrNull { it.id == id }?.broken != null },
+                onPick = { id -> picker = null; act("preset", "update-bot", R.updatePreset(botId, id)) },
+                onDismiss = { picker = null },
+            )
+        }
         "look" -> AppearanceDialog(
             profile.shape, profile.color,
             onShape = { s -> picker = null; act("look", "update-bot", R.updateShape(botId, s)) },
@@ -531,6 +589,16 @@ fun NewBotPage(state: Json.Value.Object?, api: ManageApi, onCreated: (String) ->
     var picker by remember { mutableStateOf<String?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var tried by remember { mutableStateOf(false) }
+    // Agent 预设（dsbot043-presets-room-avatar）：与详情页同款应答降级
+    var agentPreset by remember { mutableStateOf<String?>(null) }
+    var presets by remember { mutableStateOf<List<BotManage.AgentPreset>?>(null) }
+    var presetsLoaded by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        api.read("presets", "{}") { r ->
+            presets = (r as? DsbotApi.Result.Ok)?.value?.let(BotManage::agentPresets)
+            presetsLoaded = true
+        }
+    }
     LaunchedEffect(model) {
         effort = null
         efforts = null
@@ -556,13 +624,23 @@ fun NewBotPage(state: Json.Value.Object?, api: ManageApi, onCreated: (String) ->
         if (levels.isNotEmpty()) {
             ValueRow(tr("思考强度", "Thinking"), levels.firstOrNull { it.id == effort }?.name ?: tr("模型默认", "Model default")) { picker = "effort" }
         }
+        if (presetsLoaded && presets != null) {
+            if (presets!!.isEmpty()) {
+                ValueRow(tr("Agent 预设", "Agent preset"), tr("无可用预设", "No presets available"), enabled = false) {}
+            } else {
+                ValueRow(
+                    tr("Agent 预设", "Agent preset"),
+                    agentPreset?.let { id -> presets!!.firstOrNull { it.id == id }?.let { it.name ?: it.id } ?: id } ?: tr("不使用预设", "No preset"),
+                ) { picker = "preset" }
+            }
+        }
         Button(
             enabled = !busy,
             onClick = {
                 tried = true
                 if (problem == null) {
                     error = null
-                    api.action("new-bot", "create-bot", BotManage.Requests.createBot(name, role, instructions, model, effort, null, null), { v -> idOf(v)?.let(onCreated) }) { error = it }
+                    api.action("new-bot", "create-bot", BotManage.Requests.createBot(name, role, instructions, model, effort, null, null, agentPreset), { v -> idOf(v)?.let(onCreated) }) { error = it }
                 }
             },
             modifier = Modifier.fillMaxWidth().padding(16.dp),
@@ -575,6 +653,22 @@ fun NewBotPage(state: Json.Value.Object?, api: ManageApi, onCreated: (String) ->
             listOf(Triple<String?, String, String?>(null, tr("模型默认", "Model default"), null)) + efforts?.efforts.orEmpty().map { Triple(it.id, it.name, it.description) },
             effort, onPick = { picker = null; effort = it }, onDismiss = { picker = null },
         )
+        "preset" -> presets?.let { list ->
+            PickerDialog(
+                tr("Agent 预设", "Agent preset"),
+                listOf(Triple<String?, String, String?>(null, tr("不使用预设", "No preset"), null)) + list.map { p ->
+                    Triple<String?, String, String?>(
+                        p.id,
+                        p.name ?: p.id,
+                        listOfNotNull(p.description, p.broken?.let { tr("不可用：$it", "Unavailable: $it") }).joinToString(" · ").ifEmpty { null },
+                    )
+                },
+                agentPreset,
+                disabled = { id -> id != null && list.firstOrNull { it.id == id }?.broken != null },
+                onPick = { id -> picker = null; agentPreset = id },
+                onDismiss = { picker = null },
+            )
+        }
     }
 }
 

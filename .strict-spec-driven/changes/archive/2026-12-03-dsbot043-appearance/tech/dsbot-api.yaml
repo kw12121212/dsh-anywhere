@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED:
+    appearance-043:
+      strength: MUST
+      statement: '外观（DS-Bot 0.4.3，src/host/appearance.js、src/shared/appearance.js、channel.js 与 client.js themes.js）：①主题：内置主题加 fei（label Fei；light #faf6ee/#f3ede2/#efe8db/#fdfbf7/#211f1b/#e2eeec/#163f46/#1e8294 对应 bg/sidebar/bubble/card/text/user/userText/accent，dark #1d1c19/#23221e/#2d2b26/#27251f/#f2ede3/#1f4a51/#e6f1f0/#3fa9ba；网页端另带 serif 回复字体 css，手机只取配色）；state.prefs.themes 为用户主题表（键须匹配 ^my-[a-z0-9-]{1,28}$，至多 32 个），每项 {label(≤40), light/dark 各含 THEME_KEYS 8 色 #rrggbb（bg sidebar bubble card text user userText accent）与可选 base 7 色}，缺失时整表不落盘；set-prefs {themes:{id:theme|null}} 合并写（null 删除；超 32 个或形态非法回 bot/invalid；删除在用 my-* 主题时同时删除 prefs.theme 回落默认）；legacy 主题 grok→mono、celadon→fei。②背景：聊天自身背景存于 bots/rooms 条目的 background（null 跟随团队），团队背景存于 prefs.appearance.background；形态经 cleanBackground 校验：kind color {color:#rrggbb}、gradient {from,to,#可选 angle 0-359 缺省 180}、image {image:64 位小写 hex id, 可选 fit cover|contain|tile 缺省 cover}，公共参数 blur 0-40、dim 0-80、surface 70-100（缺省 88），0 值不落盘；端点 set-chat-background {botId|roomId, background|null} → 新 background 或 null（未知对象 bot/not-found「Unknown Bot」/「Unknown group chat」，非法背景 bot/invalid），background-picture {id} → {id, mime, image:dataURL} 或 null（READS 白名单，只读宿主可读；图片以内容 sha256 寻址、至多 12MB、png/jpeg/webp/gif），background-add 上传仅电脑；未用图片由宿主约 10 分钟清扫。③set-prefs {appearance:{field:null|值}} 经 patchAppearance 增量改 prefs.appearance（未知字段 bot/invalid）；css/mode/uiFont/codeFont/fontSize/lineHeight/material 为仅电脑字段（COMPUTER_APPEARANCE_FIELDS，配对设备经中继修改回 bot/refused）；background/radius/density 为团队字段。④网页端渲染三层：背景 paint（含 blur 滤镜）→ 变暗遮罩（浅色白、深色黑，alpha=dim%）→ 主题面色遮罩（alpha=surface%），客户端复刻此顺序即得一致视觉。客户端门控：0.4.3 标识可用 capabilities 含 room-avatars（0.3.10 无）或 imageLimits 等字段存在判定；背景字段缺省不落盘，读取须容错。'
+      rationale: 0.4.3 外观（fei/自定义主题与聊天背景）为团队共享状态的新增字段与端点，Android 端解码、渲染与写操作必须与上游契约一致，否则配色与背景和网页端不一致或写入被拒。
+      enforcement:
+        method: test
+        detail: core JUnit（TeamPrefsTest/ChatBackgroundTest）锁定 fei 调色板、my-* 主题解析容错与回退、背景字段解码边界（blur/dim/surface/fit/angle 越界回落）、请求体字面值与 background-picture 应答解码；mock --manage --v043 提供同形 prefs.themes/appearance/背景与 set-chat-background/background-picture 端点供模拟器验收；源码核对位置：ds-bot 0.4.3 src/shared/appearance.js（THEME_KEYS/cleanTheme/cleanBackground/patchAppearance/SURFACE/BLUR/DIM）、src/host/appearance.js（applyPrefs/setChatBackground/readPicture/sweep）、src/host/channel.js（READS 白名单含 background-picture、set-prefs appearancePrefs、COMPUTER_APPEARANCE_FIELDS 拒绝）、client.js THEMES（fei）与 body::before/::after 三层绘制；FINDINGS 章节登记实测与核对结论。
+  MODIFIED: {}
+  REMOVED: {}

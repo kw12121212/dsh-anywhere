@@ -82,7 +82,7 @@ milestones:
   dsbot-043-manage:
     title: 原生 DS-Bot：0.4.3 设置、集成与外观新功能
     path: roadmap/milestones/dsbot-043-manage.yaml
-    status: proposed
+    status: complete
   macos-dsbot-043:
     title: macOS 原生：DS-Bot 0.4.3 兼容
     path: roadmap/milestones/macos-dsbot-043.yaml

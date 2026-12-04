@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED:
+    external-secrets-043:
+      strength: MUST
+      statement: '外部密钥引用（DS-Bot 0.4.3，src/host/secrets.js 与 src/host/secret-providers/onepassword.js）：state.secrets 条目 kind=external 时额外携带 {providerId("onepassword"), reference(op://…), externalStatus: pending|ready|error, externalError?(≤200 字符，仅 error 时)}——状态由服务端按解析缓存实时派生（无缓存 pending、解析成功 ready、失败 error 带原因），无缓存与错误字段缺省容错。secret-set 带 reference（非空字符串即走引用分支，与 value 互斥）：{name, reference, purpose?, scope?} → secretView（外部条目）；引用经 cleanReference→providerRegistry.findForReference 校验，非法回错误「Enter a valid 1Password reference like op://vault/item/field」（1Password 语法：^op://段/段/段(/段)?$，段 [A-Za-z0-9._:@+-]+、总长 ≤512、段不得为 . 或 ..）；名称校验 SECRET_NAME 同存储值分支。secret-refresh-external {providerId?, resolve?}（READS 白名单，只读宿主可用）：空参（网页端刷新按钮）→ {refreshed:true} 并使解析缓存失效（状态经后续 state 读取重派生）；resolve:true 同步解析返回 {resolved, failed, errors}（客户端不使用）。外部条目的 secret-delete 会失效不再被引用的解析缓存；secret-update 改作用/用途照常。密钥值与引用一律不入日志与诊断上报。'
+      rationale: 0.4.3 外部密钥引用的条目字段与端点契约为手机端编辑引用、刷新与状态显示的依据，解码或校验与上游不一致会导致编辑被拒或状态误显。
+      enforcement:
+        method: test
+        detail: core JUnit（SecretsSettingsTest 扩展）锁定外部字段解码容错、parseReference 边界（3/4 段、非法段字符、./.. 段、超长、缺前缀）、setExternal/refreshExternal 请求体字面值与状态文案；mock --manage --v043 提供 reference 分支（同文案校验）、refresh 端点与外部状态控制（并修正历史样本 externalStatus "ok"→"ready"）；源码核对位置：ds-bot 0.4.3 src/host/secrets.js（cleanReference 869-877、secretView 879-898、secret-set 1094-1215、secret-refresh-external 1217-1224、READS 含 secret-refresh-external）、src/host/secret-providers/onepassword.js（OP_REF_RE/SEGMENT/MAX_REF_LENGTH 19-33、kind "onepassword"）、client.js secretRefreshExternal（43522 空参调用）；FINDINGS 章节登记实测与核对结论。
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-presets-room-avatar
+  status: proposed
+summary:
+  what:
+    - 团队页群条目、群聊头部与 Bot 详情页头显示头像——0.4.3 手机 state 的 bots/rooms 头像 image 被替换为 imageRef（mobile.js slimAvatars 对两者一致）时经 avatar {botId|roomId}（READS）读取 {ref,image} 并按 ref 进程内缓存
+  why:
+    - 0.4.3 让 Bot 可以选用 DeepSeek Harness 的 Agent 预设（组合预设接管工具与行为，取代手写指令的一部分）、群聊可以设置照片头像并在团队页与群聊头部显示；网页端已支持，手机端缺失，milestone dsbot-043-manage 剩余范围。
+scope:
+  in:
+    - milestone dsbot-043-manage 与 planned change 全部范围：presets（channel.js:700、roster.js:194-211 agentPresetRows、presetUsable 文案）、create-bot/update-bot agentPreset（channel.js:837）、update-room avatar（roster.js:1142-1146）、mobile.js slimAvatars/imageRef 与 avatar 读取（mobile.js:368-390）；Android 已有 avatar-library 规格（BotManage.kt hasPhoto 已容错 imageRef），本变更复用其选择器与缓存。
+  out:
+    - 预设的新建/编辑/管理（网页端电脑场景）；Bot 头像既有功能的行为变更；聊天内消息渲染；macOS 与 Windows 原生端。
+unchanged_behavior:
+  - Bot 详情的名称/标签/指令/模型/思考强度/权限预设/外观/私有/Main/置顶隐藏与工作文件夹不变；头像库页既有导入/裁剪/删除流程不变；群管理的群名/公告/成员/管理员/回复模式/统一权限/置顶隐藏与删除不变；0.3.10 的全部既有行为不变。
+roadmap:
+  milestone: dsbot-043-manage
+  planned_change: dsbot043-presets-room-avatar

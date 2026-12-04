@@ -6,6 +6,8 @@
     <!-- 自更新：调起系统安装器与下载完成通知（android-self-update）。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- 语音听写（dsbot043-voice-input）：按住说话录音，运行时申请。 -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- 明文策略（里程碑 intake 问题 cleartext-http）：清单层允许明文，运行时经
          shouldInterceptRequest 只放行已保存 harness 源的 http，其他主机的 http 被拦截。 -->

@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-voice-input
+  status: proposed
+summary:
+  what:
+    - 私聊与群聊输入栏增加语音听写：live.speech 为真时显示麦克风按钮，按住录音（Android AudioRecord 16kHz 单声道 16-bit PCM，内存中封装 WAV，不落磁盘不写日志），松开后经 speech-transcribe {audioBase64}（providerId 省略走服务端默认）转写并把文字插入输入框（不自动发送）；录音超过 120 秒或超过 8MiB 本地截断并提示（16kHz 单声道下时长先达限）；speech-transcribe 失败显示服务端原因不静默丢弃；live.speech 缺失或为假（0.3.10）不显示麦克风；首次使用运行时申请 RECORD_AUDIO 权限，拒绝时提示去设置开启
+  why:
+    - 里程碑 intake voice-input-approach 决定采用宿主转写（与网页端/电脑一致、走用户已配置的 DeepSeek key），按 live.speech 门控；0.4.3 的 speech-* 端点与 live.speech 字段是上游为手机端准备的语音输入通道
+scope:
+  in:
+    - Android :app 输入栏（BotChatPage/RoomChatPage 共用组件处）与 :core 纯逻辑（WAV 封装、时长/字节限额、请求体、live.speech 解码）；speech-catalog（READS）用于实测应答形态，speech-prepare/cancel/configure 不在本次范围（无界面消费面）；mock --manage --v043 提供 speech-catalog/speech-transcribe/live.speech 用于模拟器验收
+  out:
+    - speech-prepare/speech-cancel/speech-configure 的设置界面（无手机消费面）；Android 本机 SpeechRecognizer 方案（intake 已否）；音频持久化或波形可视化；发送端集成（听写只填输入框）；macOS/Windows 端
+unchanged_behavior:
+  - 既有聊天输入、附件、发送与停止流程不变；live 视图其余键的解析不变；0.3.10 的全部既有行为不变（无麦克风即无新增 UI）；音频之外无新增持久化；speech-transcribe 为新增调用面，不影响既有写端点
+roadmap:
+  milestone: dsbot-043-manage
+  planned_change: dsbot043-voice-input

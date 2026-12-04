@@ -1,0 +1,1 @@
+{"enabled":false,"host":"127.0.0.1","port":17830,"boundPort":null,"openaiCompat":false,"lanExposed":false,"status":"off","baseUrl":null,"mcpUrl":null,"openaiUrl":null,"endpointPath":"/home/user/.dsh/bot/api-endpoint.json","scopes":["read","message","event:ingest","memory:write","approval","team:manage"],"tokens":[]}

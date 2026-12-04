@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-local-agent-profiles
+approach:
+  - 分层：core 的 LocalAgents 增加 profiles 解码（detected[].profiles[]，id/name/configDir?/env? 容错）、PROFILE_ID_RE 校验与 profileProblem、Requests.profileAdd/profileUpdate/profileRemove 字面值；App 本地 Agent 页在已登录/检测到的 CLI 条目下渲染配置档行（名称、id、路由徽章）并提供新增表单（id+名称）、行内改名与二次确认删除，写走既有单次 act 模式并采用应答视图；mock --manage --v043 为内置 CLI 样例种 profiles 并实现三端点（含重名/非法 id 拒绝）；0.3.10 无 profiles 数组即整块 UI 不出现。spike 以 runSpike 对本机 0.4.3 实测 local-agents 应答 profiles 键集与写端点写入前被拒形态（只读或被拒，不落任何写入）。
+decisions:
+  profile-id-local-validation:
+    decision: id 本地校验先做与服务端一致的规范化（去首尾空白、转小写）再按 ^[a-z0-9][a-z0-9_-]{0,31}$ 校验（cf. lesson-d91b39：预校验必须按规范化之后的形态），不通过不发送；名称去空白后必填、截断上限 32（服务端 slice(0,32)）。
+    rationale: 服务端 validateProfile 对 id 先 toLowerCase 再校验，大写输入会被规范化为合法而非拒绝；本地按同款规范化后校验可正确拦截含空格、非法首字符等形态。名称上限 32 与服务端一致（自定义 Agent 名称才是 40）。
+  phone-minimal-profile-fields:
+    decision: 手机端新增配置档只填 id 与名称：configDir/env 是电脑上的路径与变量，宿主未提供取值途径，缺省由服务端用托管目录；应答带回 configDir/env 时在条目下只读显示。
+    rationale: roadmap intake 决策（手机端默认宿主托管目录、只填 id 与名称，高级字段只读显示）；避免手机端构造无法验证的电脑路径。
+  profiles-response-view:
+    decision: 写端点成功后以应答中的条目视图更新对应 CLI 的 profiles，不整页刷新。
+    rationale: 三个写端点按上游返回 CLI 条目+profiles 视图，成功后直接采用应答并使该 CLI 的旧读取失效，避免整页重扫（local-agents 是慢端点）。
+alternatives:
+  - option: 提供 configDir/env 编辑
+    reason: 手机无法验证电脑路径与变量取值，错误输入只会得到服务端拒绝；网页端已覆盖该高级场景。
+risks:
+  - profile-add 的 configDir 缺省行为依赖服务端托管目录：若实测发现必填或语义不同，按实测结果修正请求体并更新 dsbot-api 与本设计。

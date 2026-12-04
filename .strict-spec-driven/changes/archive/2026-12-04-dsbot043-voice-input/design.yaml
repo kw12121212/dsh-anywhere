@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-voice-input
+approach:
+  - core 增加 VoiceInput 纯逻辑：PCM→WAV 封装（RIFF 头、fmt/data 块、16-bit PCM 单声道）、时长与字节限额计算、speech-transcribe 请求体（audioBase64 必填、providerId/language 省略）、应答 text 容错解码、live.speech 布尔解码（live 视图缺键视为不可用）；App 在聊天输入组件加麦克风按钮（按住开始/松开结束），RecorderController 用 AudioRecord 录 16kHz 单声道 16-bit PCM 进内存，结束时 WAV 封装转 base64 经 speech-transcribe 转写，结果 text 追加插入输入框；RECORD_AUDIO 运行时权限先例申请，拒绝显示提示；超过 120 秒本地停止并截断提示；转写中按钮忙碌、失败显示服务端原因。门控按应答：live.speech 为真才渲染麦克风。spike 以 runSpike 对本机 0.4.3 实测 speech-catalog 应答形态、speech-transcribe 错误形态（空 audioBase64→bot/invalid、宿主无服务→bot/unavailable）与一次最小真实转写的应答键集，不落任何音频内容到日志。
+decisions:
+  voice-gate-by-live-field:
+    decision: '麦克风按钮按 live.speech 布尔门控（channel.js:441 speech: Boolean(speechController)）：live 视图缺该键或为假（0.3.10）一律不显示，与 capability-handshake 的按应答降级先例一致，不做版本探测。'
+    rationale: live.speech 是上游为手机端准备的显式开关；speech-* 端点在宿主无 speechController 时统一 bot/unavailable，界面先隐藏可避免必然失败的调用。
+  transcribe-default-provider:
+    decision: speech-transcribe 只传 audioBase64，providerId/language 省略走服务端默认；speech-catalog 仅实测应答形态，不提供 provider 选择界面。
+    rationale: channel.js 对省略字段原样透传（providerId/language 仅在提供时携带）；最小请求面降低耦合，catalog 的 provider 选择是电脑端配置界面的消费面。
+  audio-memory-only:
+    decision: 录音全程内存处理：AudioRecord PCM 读入内存，结束封装 WAV 转 base64 后立即丢弃；不写磁盘、不写日志、不进诊断；120 秒或 8MiB 先达限即本地截断并提示（16kHz 单声道 16-bit 约 32KiB/s，120 秒约 3.75MiB，时长先达限）。
+    rationale: planned change 与项目安全约束明示音频只经内存与 API；上游 deepseek-asr 以 WAV 头算时长限 120 秒（deepseek-services.js:284-320），本地先截断避免必失败请求。
+  insert-not-send:
+    decision: 转写文字追加插入输入框（现有文本之后），不自动发送；转写期间输入框可继续编辑。
+    rationale: 听写是输入辅助；自动发送的误识别代价高，由用户校对后手动发送。
+  record-press-hold:
+    decision: 按住说话：按下开始录音、松开结束并转写；权限拒绝时不进入录音并提示去系统设置开启，不反复申请。
+    rationale: 按住说话是移动端听写的惯用交互，避免误触发长录音。
+alternatives:
+  - option: 转写结果直接发送
+    reason: 误识别直接发出的代价高且不可撤回（消息已上屏），插入输入框让用户校对。
+  - option: Android SpeechRecognizer 本机识别
+    reason: intake voice-input-approach 已否：依赖设备语音服务且与网页端/电脑不一致，宿主转写走用户已配置的 key。
+risks:
+  - 本机宿主 speechController 可能未启用（Voice Input 插件未装）：spike 实测确认——若 bot/unavailable 则记录形态，实现按 live.speech 门控不受影响，模拟器验收用 mock 覆盖 UI 流。

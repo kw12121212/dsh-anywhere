@@ -221,4 +221,61 @@ class BotManageTest {
         }
         assertEquals("""{"id":"b1","permission":"review"}""", BotManage.Requests.updateText("b1", "permission", "review"))
     }
+
+    @Test
+    fun `decodes agent presets with tolerance`() {
+        // 真实夹具回读（本机 0.4.3 presets 应答的脱敏样例：4 条，键集 {id} 与 {id, broken}，
+        // 本机无 name/description 条目——name/description 解码由下方源码核对样例覆盖）
+        val fixture = Json.parse(javaClass.getResource("/dsbot/presets-043.json")!!.readText())
+        val list = BotManage.agentPresets(fixture)!!
+        assertEquals(4, list.size)
+        assertEquals(listOf("standard", "ptc", "minimal", "cordis"), list.map { it.id })
+        assertTrue(list.all { it.name == null && it.description == null })
+        assertTrue(list[2].broken != null) // 脱敏占位非空白，broken 原样带回
+        // 源码核对样例（roster.js agentPresetRows）：name/description 非空才携带
+        val sourced = BotManage.agentPresets(
+            Json.parse("""{"presets":[{"id":"spike-research","name":"Spike 研究","description":"带检索与引用的研究流水线"}]}"""),
+        )!!
+        assertEquals("spike-research", sourced[0].id)
+        assertEquals("Spike 研究", sourced[0].name)
+        assertEquals("带检索与引用的研究流水线", sourced[0].description)
+        assertNull(sourced[0].broken)
+        // 容错：非对象 null；presets 非数组 null；缺 id 条目丢弃；空白 name 视为无
+        assertNull(BotManage.agentPresets(null))
+        assertNull(BotManage.agentPresets(Json.parse("""{}""")))
+        assertNull(BotManage.agentPresets(Json.parse("""{"presets":"x"}""")))
+        val messy = BotManage.agentPresets(Json.parse("""{"presets":[{"id":"a"},{"name":"x"},{"id":"b","name":"  ","broken":""}]}"""))!!
+        assertEquals(listOf("a", "b"), messy.map { it.id })
+        assertNull(messy[1].name)
+        assertNull(messy[1].broken) // 空白 broken 视为无
+    }
+
+    @Test
+    fun `profile decodes agent preset and photo ref`() {
+        val state = obj("""{"mainBotIds":["b1"],"bots":[
+          {"id":"b1","name":"A","agentPreset":"spike-research","avatar":{"imageRef":"abc123","shape":"cat"}},
+          {"id":"b2","name":"B","agentPreset":"","avatar":{"image":"data:image/png;base64,x"}}]}""")
+        val a = BotManage.profileOf(state, "b1")!!
+        assertEquals("spike-research", a.agentPreset)
+        assertEquals("abc123", a.photoRef)
+        assertTrue(a.hasPhoto)
+        assertNull(a.photo)
+        val b = BotManage.profileOf(state, "b2")!!
+        assertNull(b.agentPreset) // 空白视为未设置
+        assertNull(b.photoRef)
+        assertEquals("data:image/png;base64,x", b.photo)
+    }
+
+    @Test
+    fun `agent preset request bodies match upstream`() {
+        val R = BotManage.Requests
+        assertEquals("""{"id":"b1","agentPreset":"spike-research"}""", R.updatePreset("b1", "spike-research"))
+        assertEquals("""{"id":"b1","agentPreset":null}""", R.updatePreset("b1", null))
+        assertEquals(
+            """{"name":"New","model":"m","agentPreset":"standard"}""",
+            R.createBot("New", "", "", "m", null, null, null, "standard"),
+        )
+        // 不选预设时 create-bot 不带键
+        assertFalse("agentPreset" in R.createBot("New", "", "", null, null, null, null, null))
+    }
 }

@@ -1,0 +1,45 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    secrets-settings:
+      strength: MUST
+      statement: 远端 state 含密钥视图时，团队页提供「密钥」入口进入密钥设置页：列表只显示密钥名称、用途、作用 Bot（所有 Bot / 指定 Bot / 无）及添加与最近使用时间，绝不显示密钥值；可新增密钥（名称自动规范化为大写字母、数字与下划线且以字母开头、不超过 64 字符，值去首尾空白后至少 4 字符、至多 16384 字符，默认对所有 Bot 可用，本地预校验不通过时不发送；0.4.3 起也可选择存为 1Password 引用——名称 + op:// 引用 + 用途 + 作用范围，经 secret-set {name, reference}，与网页端 ReferenceEditor 同构）；展开密钥可修改作用 Bot 与用途（secret-update）、在不回显输入框中替换密钥值（secret-set，成功后清空输入并提示已替换），以及二次确认后删除（secret-delete）；引用外部密码管理器（1Password）的密钥显示「1Password」标签与读取状态（读取中/已就绪/出错，出错时显示服务端给出的原因 externalError），展开可查看并编辑其 op:// 引用（本地按服务端语法严格校验 op://vault/item/[section/]field，不合法本地提示且不发送），页面提供「刷新外部引用」（secret-refresh-external 空参调用，READS 白名单，只读宿主同样可用，成功后状态随 state 更新）；外部密钥仍不提供替换值（避免把外部引用改成存储值），作用 Bot、用途与删除照常。聊天待处理停靠区的密钥请求卡按请求的交付方式呈现：一次性引用与存入临时文件的请求使用不回显的多行输入并原样提交（保留首尾空白与换行，例如 SSH 私钥），并说明该密钥是一次性引用或会存入只有用户可读、24 小时后删除的临时文件；保存到密钥库的请求保持原有输入方式。远端 state 含密钥存储状态时，页面顶部显示「落盘加密」状态卡：明文模式下可用口令（8–1024 字符，需重复输入确认一致）加密为加密信封（secret-encrypt）；已加密且已解锁时可输入口令并在二次确认后关闭加密写回明文（secret-decrypt）；已加密且锁定时显示锁定原因，可输入口令为当前进程解锁（secret-unlock，不修改磁盘文件），也可在二次确认后输入口令解密写回明文作为恢复路径。密钥值与口令一律使用不回显密码输入框，并在输入表单显示期间禁止截屏与最近任务预览（聊天待处理停靠区的密钥请求卡共用同一敏感输入组件与校验规则），值、口令与外部引用不写入日志、诊断上报、剪贴板与持久存储；写操作不自动重试，只读宿主或服务端拒绝时显示服务端给出的原因且状态不变，成功后与网页端一致；远端 state 不含密钥视图时不显示入口，不含存储状态时隐藏落盘加密卡；0.3.10 远端无外部密钥字段时不显示引用、状态与刷新界面（行为与现状一致）。
+      scenarios:
+        list-add-update-delete:
+          - GIVEN: 团队已连接且远端含密钥视图，已有密钥 GITHUB_TOKEN（作用所有 Bot）
+          - WHEN: 进入密钥设置页，新增密钥 OPENAI_KEY，展开修改其作用 Bot 为指定 Bot 与用途，最后二次确认删除
+          - THEN: 列表只显示名称、用途、作用 Bot 与时间而不显示值；新增与修改后网页端密钥页一致；删除须二次确认，确认后两端均不再显示
+        replace-value-and-masking:
+          - GIVEN: 密钥设置页已有密钥 GITHUB_TOKEN，且私聊停靠区有一张待填写的密钥请求卡
+          - WHEN: 在设置页展开 GITHUB_TOKEN 输入新值替换（先尝试不足 4 字符），并在聊天停靠区填写密钥请求卡
+          - THEN: 不足 4 字符时本地禁用提交不发请求；输入过程均不回显且表单显示期间禁止截屏；替换成功后输入框清空并提示，密钥值不出现在日志与诊断上报中
+        store-encrypt-unlock-decrypt:
+          - GIVEN: 远端密钥存储当前为明文模式
+          - WHEN: 在落盘加密卡输入两次一致的 8 位以上口令开启加密；随后在锁定状态下用口令解锁；最后输入口令并在二次确认后关闭加密写回明文（或于锁定态直接二次确认解密恢复）
+          - THEN: 加密、解锁与解密后的存储模式及锁定状态与网页端一致；两次口令不一致或不足 8 字符时不发送；解密前须二次确认；口令不回显且不写入日志、诊断上报、剪贴板与持久存储
+        readonly-and-no-secrets-degrade:
+          - GIVEN: 远端为只读宿主，或远端 state 不含密钥视图
+          - WHEN: 在只读宿主上尝试修改或加密密钥；或在不含密钥视图的远端打开团队页
+          - THEN: 只读宿主按服务端拒绝原因提示且不改变状态（「刷新外部引用」属 READS 仍可用）；不含密钥视图时团队页不显示「密钥」入口，其余功能照常
+        file-delivery-multiline:
+          - GIVEN: 远端为 DS-Bot 0.4.3，某 Bot 发起以临时文件交付的密钥请求（例如 SSH 私钥）
+          - WHEN: 在私聊停靠区的密钥请求卡粘贴一段多行且以换行结尾的私钥并提交
+          - THEN: 输入不回显且允许多行，卡片说明将存入临时文件；提交成功后 Bot 收到文件路径，文件内容与粘贴内容逐字节一致（含结尾换行），密钥值不进入日志与诊断上报
+        external-secret-no-replace:
+          - GIVEN: 远端为 DS-Bot 0.4.3，密钥设置页有一项引用 1Password 的密钥，另一项读取出错
+          - WHEN: 展开这两项
+          - THEN: 均显示 1Password 标签，出错项另显示出错标签与服务端原因；不出现替换值输入，作用 Bot、用途修改与删除照常可用
+        external-reference-edit:
+          - GIVEN: 远端为 DS-Bot 0.4.3，密钥设置页有一项引用 1Password 的密钥（op://Dev/db/password）
+          - WHEN: 展开后把引用改为 op://Dev/db/readonly（先尝试粘贴一个非法引用）
+          - THEN: 非法引用本地提示且不发送；合法引用保存经 secret-set {name, reference} 单次发出、在途禁用，成功后条目引用与网页端一致，原引用失效由服务端处理
+        external-refresh-and-add:
+          - GIVEN: 远端为 DS-Bot 0.4.3，一项外部密钥读取出错（1Password locked）
+          - WHEN: 点「刷新外部引用」（只读宿主同样可点）；再以「存为 1Password 引用」新增一项密钥
+          - THEN: 刷新经 secret-refresh-external 空参调用返回 refreshed，状态随 state 更新（出错原因仍显示直至服务端解析恢复）；新增经 secret-set {name, reference} 成功后列表出现外部条目且网页端一致；引用不进入日志与诊断上报
+  REMOVED: {}

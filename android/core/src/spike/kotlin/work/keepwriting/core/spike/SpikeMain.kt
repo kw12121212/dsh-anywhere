@@ -297,6 +297,24 @@ fun main() {
     // ---- 5ab. 0.4.3 DSH 提问与计划审阅（dsbot043-user-questions）：只读扫描与不存在 id 端点可达性实测 ----
     ProbesUserQuestions043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
 
+    // ---- 5ac. 0.4.3 外部 API（dsbot043-api-access）：只读扫描 live.api 与 api-audit，写端点只取写入前被拒形态 ----
+    ProbesApi043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
+    // ---- 5ad. 0.4.3 外观（dsbot043-appearance）：prefs themes/appearance 与 bots/rooms background 只读形态、background-picture 只读，写端点只取写入前被拒形态 ----
+    ProbesAppearance043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
+    // ---- 5ae. 0.4.3 外部密钥引用（dsbot043-external-secrets）：external 条目键集与状态只读、secret-refresh-external 空参应答，写端点只取写入前被拒形态 ----
+    ProbesExternalSecrets043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
+    // ---- 5af. 0.4.3 本地 Agent 配置档（dsbot043-local-agent-profiles）：local-agents 顶层 profiles 键集与 supportsProfiles 只读，写端点只取写入前被拒形态 ----
+    ProbesLocalAgentProfiles043 { endpoint, payload -> post(endpoint, payload) }.run()
+
+    // ---- 5ag. 0.4.3 Agent 预设与群头像（dsbot043-presets-room-avatar）：presets/state 键集与 avatar 只读，写端点只取写入前被拒形态 ----
+    ProbesPresetsRoomAvatar043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
+    // ---- 5ah. 0.4.3 语音听写（dsbot043-voice-input）：live.speech 键、speech-catalog（READS）形态、speech-transcribe 错误形态与一次最小真实转写 ----
+    ProbesSpeech043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
     // ---- 6. send（可选）+ feed SSE 订阅 ----
     // feed 先在后台线程订阅，再 send——流式回复的 stream start/chunk/end 紧跟 send
     // 触发，订阅晚了就会错过；证据收齐（hello + stream + message/live）即提前收窗。

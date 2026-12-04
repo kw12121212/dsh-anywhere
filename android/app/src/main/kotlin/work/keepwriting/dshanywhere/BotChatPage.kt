@@ -101,6 +101,12 @@ fun BotChatPage(
     onOpenProviders: (() -> Unit)? = null,
     /** 打开后台任务详情页（任务条点按任务进入；dsbot-bot-task-detail）。 */
     onOpenTask: ((String) -> Unit)? = null,
+    /** 聊天背景（dsbot043-appearance）：自身背景优先、无则团队背景；null 不渲染任何层。 */
+    background: work.keepwriting.core.ChatBackground.Background? = null,
+    /** 背景图取回通道（background-picture 只读端点）；null 时图片背景降级为无图。 */
+    pictureOf: ((id: String, onReady: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit) -> Unit)? = null,
+    /** 语音听写转写通道（dsbot043-voice-input）：null（或 state 的 live.speech 非真）时不显示麦克风。 */
+    voiceTranscribe: ((audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit)? = null,
 ) {
     val listState = rememberLazyListState()
     val jump = rememberJumpButton(botId)
@@ -179,6 +185,10 @@ fun BotChatPage(
         else work.keepwriting.core.QueueSteer.canBackgroundFor(state, shownSid)?.takeIf { it.botId == botId }
     }
 
+    // 聊天背景（dsbot043-appearance）：自身背景优先、无则团队背景、都无不渲染任何层；
+    // 三层绘制垫在整个页面内容（含输入区）之下，对齐网页端 body::before/::after
+    Box(modifier = Modifier.fillMaxSize()) {
+        background?.let { ChatBackgroundLayer(it, pictureOf) }
     Column(modifier = Modifier.fillMaxSize()) {
         if (canBackgroundTarget != null) {
             MoveToBackgroundBar(
@@ -589,6 +599,12 @@ fun BotChatPage(
         }
         // 发送/停止/恢复合一的图标按钮（现代聊天输入区形态）：Bot 工作中=停止（0.4.3 忙碌输入时仍保留停止按钮）、
         // 会话被中断=恢复、其余=发送；发送中（busy）以思考条占位。
+        // 语音听写（dsbot043-voice-input）：live.speech 为真时输入栏左侧按住说话，转写文字追加进输入框
+        val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
+            rememberVoiceDictation(voiceTranscribe).also { d -> d.onTranscribed = { text -> input += text } }
+        } else {
+            null
+        }
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -598,6 +614,7 @@ fun BotChatPage(
                     Icon(Icons.Filled.Add, contentDescription = tr("添加附件", "Add attachment"))
                 }
             }
+            dictation?.let { VoiceDictationButton(it) }
             // 回车发送（团队偏好 Enter 键发送）：空闲正常发送；0.4.3 忙碌时不劫持为默认发送，由用户显式点选「插话」或「排队」
             val enterToSend = LocalTeamPrefs.current.enterToSend
             val sendFromKey = {
@@ -643,6 +660,8 @@ fun BotChatPage(
                 }
             }
         }
+        dictation?.let { VoiceDictationNotice(it) }
+    }
     }
 
     // 统计 / Bot 间记录：人话摘要弹窗（core 的 BotStatsText 翻译，可滚动可复制）

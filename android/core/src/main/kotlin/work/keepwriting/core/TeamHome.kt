@@ -11,6 +11,8 @@ object TeamHome {
         val name: String,
         val color: String?,
         val avatar: String?,
+        /** 头像引用形态（0.4.3 手机 state 的 avatar.imageRef；内嵌 image 时为 null），经 avatar 端点解析。 */
+        val avatarRef: String? = null,
         val role: String?,
         val isMain: Boolean,
         val isPrivate: Boolean,
@@ -122,7 +124,8 @@ object TeamHome {
         kind = Entry.Kind.ROOM,
         name = str(room.raw, "name") ?: room.id,
         color = str(room.raw, "color"),
-        avatar = avatarOf(room.raw),
+        avatar = roomAvatarOf(room.raw, "image"),
+        avatarRef = roomAvatarOf(room.raw, "imageRef"),
         role = null,
         isMain = false,
         isPrivate = false,
@@ -182,6 +185,12 @@ object TeamHome {
     private fun avatarOf(raw: Json.Value.Object): String? {
         val look = raw.members["look"] as? Json.Value.Object ?: return null
         return str(look, "image")
+    }
+
+    /** 群头像键（0.4.3 room-avatars）：state 内嵌 avatar.image 或手机形态 avatar.imageRef。 */
+    private fun roomAvatarOf(raw: Json.Value.Object, key: String): String? {
+        val avatar = raw.members["avatar"] as? Json.Value.Object ?: return null
+        return str(avatar, key)
     }
 
     private fun pendingOf(state: DsbotModels.State): List<PendingItem> {

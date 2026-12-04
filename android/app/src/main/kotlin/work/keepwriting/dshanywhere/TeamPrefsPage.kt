@@ -124,6 +124,8 @@ fun TeamPrefsPage(
     onOpenApprovalReviews: () -> Unit = {},
 ) {
     val prefs = TeamPrefs.decode(state) ?: TeamPrefs.DEFAULT
+    // 用户自定义主题（dsbot043-appearance）：prefs.themes 的 my-* 项，列表与名称按它显示
+    val userThemes = remember(state) { TeamPrefs.decodeThemes(state) }
     val memoryEnabled = (state?.members?.get("memory") as? Json.Value.BoolValue)?.value != false
     val approvalReviewSupported = ApprovalReview.isSupported(state)
     var error by remember { mutableStateOf<String?>(null) }
@@ -153,11 +155,19 @@ fun TeamPrefsPage(
 
         SectionTitle(tr("主题", "Theme"))
         FlowRow(modifier = Modifier.padding(horizontal = 12.dp)) {
-            val ids = (TeamPrefs.THEME_IDS + prefs.theme).distinct()
+            // 内置主题在前、自定义主题（my-*）在后，最后补在用但未知的 id（显示原始 id，回退 DeepSeek 配色）；
+            // fei 为 0.4.3 新增：0.3.10 远端不提供（四套内置不变），但在用时仍显示当前选择
+            val v043 = work.keepwriting.core.ChatBackground.isSupported(state)
+            val ids = (TeamPrefs.themeIds(userThemes) + prefs.theme).distinct()
+                .filter { v043 || it != "fei" || it == prefs.theme }
             for (id in ids) {
                 FilterChip(selected = prefs.theme == id, enabled = !busy("theme"), onClick = { if (prefs.theme != id) set("theme", TeamPrefs.Requests.theme(id)) },
-                    label = { Text(TeamPrefs.themeLabel(id)) }, modifier = Modifier.padding(4.dp))
+                    label = { Text(TeamPrefs.themeLabel(id, userThemes)) }, modifier = Modifier.padding(4.dp))
             }
+        }
+        if (userThemes.isNotEmpty()) {
+            Text(tr("自定义主题在电脑上的网页端创建与编辑。", "Custom themes are created and edited in the web app on the computer."),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         }
 
         SectionTitle(tr("强调色", "Accent"))

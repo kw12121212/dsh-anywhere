@@ -21,9 +21,9 @@ class DsbotFixturesTest {
         "selected",
         "note", "content", "summary", "description", "goal", "draft", "kickoff",
         "label", "caption", "transcript", "role", "why", "after", "old", "purpose", "detail",
-        "url", "endpoint", "baseurl", "name", "title",
+        "url", "endpoint", "baseurl", "name", "displayname", "title",
         "data", "dataurl", "audiobase64",
-        "progress", "result",
+        "progress", "result", "broken",
     )
 
     private fun fixture(name: String): String {
@@ -213,6 +213,10 @@ class DsbotFixturesTest {
             "resume-work-stale-043.json", "cancel-work-stale-043.json", "resume-room-pause-stale-043.json",
             "bot-steer-queue-unknown-043.json", "bot-move-to-background-unknown-043.json", "session-queue-update-unknown-043.json",
             "session-question-answer-unknown-043.json", "session-question-dismiss-unknown-043.json",
+            "live-api-043.json", "api-audit-empty-043.json",
+            "secret-refresh-external-043.json", "secrets-external-043.json",
+            "local-agents-profiles-043.json",
+            "presets-043.json",
         )
         for (name in names) {
             val text = fixture(name)
@@ -244,6 +248,10 @@ class DsbotFixturesTest {
             "resume-work-stale-043.json", "cancel-work-stale-043.json", "resume-room-pause-stale-043.json",
             "bot-steer-queue-unknown-043.json", "bot-move-to-background-unknown-043.json", "session-queue-update-unknown-043.json",
             "session-question-answer-unknown-043.json", "session-question-dismiss-unknown-043.json",
+            "live-api-043.json", "api-audit-empty-043.json",
+            "secret-refresh-external-043.json", "secrets-external-043.json",
+            "local-agents-profiles-043.json",
+            "presets-043.json",
         )) {
             assertContentRedacted(parse(name), inContent = false, name)
         }

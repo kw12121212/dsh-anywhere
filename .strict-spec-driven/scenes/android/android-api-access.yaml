@@ -1,0 +1,62 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-api-access
+  title: 在手机端管理 DS-Bot 外部 API 网关
+area: android
+status: draft
+actors:
+  - name: 团队管理员
+    role: 经 dsh URL 接入 DS-Bot 0.4.3 远端的手机用户，负责外部 API 网关与令牌管理
+preconditions:
+  - 远端为 DS-Bot 0.4.3 且 App 已连接，state 顶层含 api 视图
+main_flow:
+  open-page:
+    action: 从团队页点按「外部 API」进入原生外部 API 页
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: api-access
+  view-status:
+    action: 查看网关状态：开关、监听端口、OpenAI 兼容与局域网暴露状态、运行地址（baseUrl/mcpUrl/openaiUrl）与运行/关闭/出错/只读说明
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: api-access
+  toggle-and-port:
+    action: 开关外部 API 服务器并修改监听端口，保存后页面显示新状态
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: api-access
+  create-token:
+    action: 新建低风险令牌：填写名称、勾选 scope 与目标范围（选定 Bot/群或全部公开），创建成功后一次性令牌卡显示并复制，完成关闭
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: api-access
+  revoke-token:
+    action: 在令牌列表展开旧令牌并点按吊销，二次确认后令牌从列表消失
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: api-access
+  view-audit:
+    action: 展开审计日志查看最近的 API 请求记录并向上翻页加载更早条目
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: api-access
+exception_flows:
+  readonly-host:
+    trigger: 另一处窗口持有团队使远端进入只读
+    steps:
+      degrade:
+        action: 页面显示只读说明，开关、端口、新建与吊销均禁用，状态与审计仍可查看
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: api-access
+  server-reject:
+    trigger: 服务端拒绝某次写操作（如端口被占用绑定失败）
+    steps:
+      shown:
+        action: 页面显示服务端给出的原因，显示的设置不变，不自动重试
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: api-access

@@ -109,5 +109,76 @@ class LocalAgentsTest {
         val longName = R.add("x".repeat(50), "a", "").substringAfter("\"name\":\"").substringBefore("\"")
         assertEquals(40, longName.length) // 名称截 40（同上游 slice(0, 40)）
         assertTrue("local-agent-models" in LocalAgents.SLOW_ENDPOINTS)
+        // 0.4.3 配置档：手机端只发 baseRoute/id/name；id 留空则省略键（服务端按名称 slug 生成）
+        assertEquals(
+            """{"baseRoute":"local-claude-code","id":"work","name":"Work"}""",
+            R.profileAdd("local-claude-code", " Work ", " Work "),
+        )
+        assertEquals("""{"baseRoute":"local-claude-code","name":"Spike"}""", R.profileAdd("local-claude-code", "", "Spike"))
+        assertEquals(
+            """{"baseRoute":"local-claude-code","id":"work","name":"Work2"}""",
+            R.profileUpdate("local-claude-code", "WORK", "Work2"),
+        )
+        assertEquals("""{"baseRoute":"local-claude-code","id":"work"}""", R.profileRemove("local-claude-code", "work"))
+        val longProfileName = R.profileAdd("local-claude-code", "w", "y".repeat(50)).substringAfter("\"name\":\"").substringBefore("\"")
+        assertEquals(32, longProfileName.length) // 配置档名称截 32（同上游 slice(0, 32)）
+        assertTrue("local-agent-profile-add" in LocalAgents.SLOW_ENDPOINTS)
+        assertTrue("local-agent-profile-update" in LocalAgents.SLOW_ENDPOINTS)
+        assertTrue("local-agent-profile-remove" in LocalAgents.SLOW_ENDPOINTS)
+    }
+
+    @Test
+    fun `decodes profiles and supportsProfiles with tolerance`() {
+        // 真实夹具回读（本机 0.4.3 实测键集的脱敏样例）
+        val fixture = Json.parse(javaClass.getResource("/dsbot/local-agents-profiles-043.json")!!.readText())
+        val view = LocalAgents.decode(fixture)!!
+        assertTrue(view.available)
+        assertEquals(2, view.detected.size)
+        assertTrue(view.detected[0].supportsProfiles)
+        assertEquals(2, view.profiles.size)
+        val work = view.profiles.first { it.id == "work" }
+        assertEquals("local-claude-code@work", work.route)
+        assertEquals("local-claude-code", work.baseRoute)
+        assertTrue(work.signedIn == true)
+        assertNull(work.customConfigDir) // 宿主托管
+        assertTrue(work.configDir!!.endsWith("claude-code-work"))
+        val personal = view.profiles.first { it.id == "personal" }
+        assertEquals("/home/user/.claude-personal", personal.customConfigDir)
+        assertEquals(mapOf("SPIKE_FLAG" to "1"), personal.env)
+        assertTrue(personal.signedIn == false)
+        // 0.3.10 应答（无 profiles 键、无 supportsProfiles）：profiles 为空表、supportsProfiles 为 false
+        val old = LocalAgents.decode(Json.parse("""{"available":true,"detected":[{"route":"local-codex-cli","name":"Codex","signedIn":false}],"custom":[]}"""))!!
+        assertTrue(old.profiles.isEmpty())
+        assertFalse(old.detected[0].supportsProfiles)
+        // 容错：profiles 条目缺 id/baseRoute/route 丢弃；env 非字符串值丢弃
+        val messy = LocalAgents.decode(
+            Json.parse(
+                """{"detected":[],"custom":[],"profiles":[
+                   {"baseRoute":"local-claude-code","id":"a","route":"local-claude-code@a"},
+                   {"id":"b"},{"baseRoute":"x"},{"route":"y"},
+                   {"baseRoute":"local-claude-code","id":"c","route":"local-claude-code@c","env":{"K":1,"J":"v"}}
+                ]}""",
+            ),
+        )!!
+        assertEquals(listOf("a", "c"), messy.profiles.map { it.id })
+        assertEquals(mapOf("J" to "v"), messy.profiles[1].env)
+    }
+
+    @Test
+    fun `profile id validation mirrors server normalization`() {
+        // 服务端 validateProfile：id 先 trim+lowercase 再 ^[a-z0-9][a-z0-9_-]{0,31}$（lesson-d91b39：按规范化之后校验）
+        assertTrue(LocalAgents.isProfileIdValid("work"))
+        assertTrue(LocalAgents.isProfileIdValid(" Work-2 ")) // trim + 转小写后合法
+        assertTrue(LocalAgents.isProfileIdValid("a".repeat(32)))
+        assertFalse(LocalAgents.isProfileIdValid("a".repeat(33)))
+        assertFalse(LocalAgents.isProfileIdValid("9spike bad id")) // 含空格：规范化后仍非法
+        assertFalse(LocalAgents.isProfileIdValid("-abc")) // 首字符 -
+        assertFalse(LocalAgents.isProfileIdValid("工作")) // 非 ASCII
+        assertFalse(LocalAgents.isProfileIdValid("a@b")) // @ 是路由分隔符
+        // 表单预校验：名称必填、id 留空合法（由名称生成）、非法 id 提示
+        assertNull(LocalAgents.profileProblem("", "Work"))
+        assertNull(LocalAgents.profileProblem("work", "Work"))
+        assertEquals("填写名称", LocalAgents.profileProblem("work", " "))
+        assertEquals("id 以小写字母或数字开头，仅含小写字母、数字、- 与 _（不超过 32 字符）", LocalAgents.profileProblem("9spike bad id", "Work"))
     }
 }

@@ -134,6 +134,18 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
         }
 
         SectionTitle(tr("已保存的密钥（${entries.size}）", "Secrets · ${entries.size}"))
+        // 刷新外部引用（dsbot043-external-secrets）：READS 白名单，只读宿主同样可用；空参调用与网页端一致
+        if (entries.any { it.external } && !adding) {
+            TextButton(
+                enabled = "secret:refresh-external" !in api.inFlight,
+                onClick = {
+                    act("secret:refresh-external", "secret-refresh-external", SecretsSettings.Requests.refreshExternal()) {
+                        info = tr("已刷新外部引用，状态稍后随同步更新。", "Refreshed. Statuses update as the state syncs.")
+                    }
+                },
+                modifier = Modifier.padding(horizontal = 8.dp),
+            ) { Text(tr("刷新外部引用", "Refresh external")) }
+        }
         if (!adding) {
             TextButton(
                 onClick = { error = null; info = null; adding = true },
@@ -144,12 +156,21 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
         } else {
             AddSecretForm(
                 busy = "secret:add" in api.inFlight,
+                readOnlyHost = readOnly != null,
+                v043 = SecretsSettings.hostIs043(state),
                 onCancel = { adding = false },
                 onSave = { name, purpose, value, clear ->
                     act("secret:add", "secret-set", SecretsSettings.Requests.setNew(name, value, purpose)) {
                         clear()
                         adding = false
                         info = tr("已保存密钥 ${SecretsSettings.normalizeName(name)}。", "Saved ${SecretsSettings.normalizeName(name)}.")
+                    }
+                },
+                onSaveReference = { name, purpose, reference, clear ->
+                    act("secret:add", "secret-set", SecretsSettings.Requests.setExternal(name, reference, purpose)) {
+                        clear()
+                        adding = false
+                        info = tr("已保存密钥 ${SecretsSettings.normalizeName(name)}（1Password 引用）。", "Saved ${SecretsSettings.normalizeName(name)} as a 1Password reference.")
                     }
                 },
             )
@@ -186,14 +207,22 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
                             Text("1Password", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
                         }
                     }
-                    if (entry.externalError) {
-                        Surface(color = MaterialTheme.colorScheme.errorContainer, shape = MaterialTheme.shapes.small, modifier = Modifier.padding(end = 4.dp)) {
-                            Text(
-                                tr("出错", "Error"),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                            )
+                    if (entry.external) {
+                        // 读取状态（dsbot043-external-secrets）：出错红色，读取中/已就绪中性
+                        val statusLabel = SecretsSettings.externalStatusLabel(entry.externalPending, entry.externalReady, entry.externalError)
+                        if (statusLabel.isNotBlank()) {
+                            Surface(
+                                color = if (entry.externalError) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceVariant,
+                                shape = MaterialTheme.shapes.small,
+                                modifier = Modifier.padding(end = 4.dp),
+                            ) {
+                                Text(
+                                    statusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (entry.externalError) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
                         }
                     }
                     Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) {
@@ -224,6 +253,7 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
                     entry = entry,
                     bots = bots,
                     busy = rowBusy,
+                    readOnlyHost = readOnly != null,
                     onSaveScope = { scope ->
                         act("secret:item:${entry.name}:scope", "secret-update", SecretsSettings.Requests.update(entry.name, scope = scope)) {
                             info = tr("已更新 ${entry.name} 的使用范围。", "Updated access for ${entry.name}.")
@@ -238,6 +268,12 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
                         act("secret:item:${entry.name}:value", "secret-set", SecretsSettings.Requests.replaceValue(entry.name, value)) {
                             onReplaced()
                             info = tr("已替换 ${entry.name} 的值，Bot 下次运行命令时生效。", "Replaced ${entry.name}. Bots get the new value on their next command.")
+                        }
+                    },
+                    onReplaceReference = { reference, onReplaced ->
+                        act("secret:item:${entry.name}:reference", "secret-set", SecretsSettings.Requests.replaceReference(entry.name, reference)) {
+                            onReplaced()
+                            info = tr("已更新 ${entry.name} 的引用。", "Updated the reference for ${entry.name}.")
                         }
                     },
                     onDelete = { deleting = entry },
@@ -447,17 +483,24 @@ private fun SecretStoreCard(
 @Composable
 private fun AddSecretForm(
     busy: Boolean,
+    readOnlyHost: Boolean,
+    v043: Boolean,
     onCancel: () -> Unit,
     onSave: (name: String, purpose: String, value: String, clear: () -> Unit) -> Unit,
+    onSaveReference: (name: String, purpose: String, reference: String, clear: () -> Unit) -> Unit,
 ) {
     SecureWhileShown()
     var name by remember { mutableStateOf("") }
     var purpose by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
+    // 存为 1Password 引用（dsbot043-external-secrets）：引用输入代替值输入
+    var asReference by remember { mutableStateOf(false) }
+    var reference by remember { mutableStateOf("") }
 
     val nameProblem = SecretsSettings.nameProblem(name)
     val valueProblem = SecretsSettings.valueProblem(value)
-    val ready = nameProblem == null && valueProblem == null
+    val referenceProblem = SecretsSettings.referenceProblem(reference)
+    val ready = nameProblem == null && if (asReference && v043) referenceProblem == null else valueProblem == null
 
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         OutlinedTextField(
@@ -482,23 +525,82 @@ private fun AddSecretForm(
             enabled = !busy,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
         )
-        SecretField(
-            value = value,
-            onChange = { value = it },
-            label = tr("密钥值（至少 4 个字符，不回显）", "Value (at least 4 characters, hidden)"),
-            enabled = !busy,
-        )
-        if (value.isNotEmpty() && valueProblem != null) SecretNote(valueProblem, error = true)
+        // 「存为 1Password 引用」仅 0.4.3 宿主显示（按 imageLimits 判定，0.3.10 无新界面）
+        if (v043) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp)) {
+                FilterChip(
+                    selected = asReference,
+                    enabled = !busy,
+                    onClick = { asReference = !asReference },
+                    label = { Text(tr("存为 1Password 引用", "Save as a 1Password reference")) },
+                )
+            }
+        }
+        if (asReference && v043) {
+            OutlinedTextField(
+                value = reference,
+                onValueChange = { reference = it },
+                label = { Text(tr("引用（op://保险库/条目/字段）", "Reference (op://vault/item/field)")) },
+                singleLine = true,
+                enabled = !busy,
+                keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            )
+            if (reference.isNotBlank() && referenceProblem != null) SecretNote(referenceProblem, error = true)
+            SecretNote(tr("值保存在 1Password 里；DS Bot 运行命令时按引用解锁，在这里只能改引用。", "The value stays in 1Password; DS Bot unlocks it by reference when a command runs. Only the reference can be changed here."))
+        } else {
+            SecretField(
+                value = value,
+                onChange = { value = it },
+                label = tr("密钥值（至少 4 个字符，不回显）", "Value (at least 4 characters, hidden)"),
+                enabled = !busy,
+            )
+            if (value.isNotEmpty() && valueProblem != null) SecretNote(valueProblem, error = true)
+        }
         SecretNote(tr("新建密钥默认对所有 Bot 可用，保存后可按需收窄范围。", "New keys are for all Bots; narrow it down afterwards."))
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Button(
-                enabled = ready && !busy,
-                onClick = { onSave(name, purpose, value) { name = ""; purpose = ""; value = "" } },
+                enabled = ready && !busy && !readOnlyHost,
+                onClick = {
+                    if (asReference && v043) onSaveReference(name, purpose, reference) { name = ""; purpose = ""; reference = "" }
+                    else onSave(name, purpose, value) { name = ""; purpose = ""; value = "" }
+                },
             ) { Text(if (busy) tr("保存中…", "Saving…") else tr("保存密钥", "Save key")) }
-            TextButton(enabled = !busy, onClick = { value = ""; onCancel() }) { Text(tr("取消", "Cancel")) }
+            TextButton(enabled = !busy, onClick = { value = ""; reference = ""; onCancel() }) { Text(tr("取消", "Cancel")) }
+        }
+    }
+}
+
+/** 外部条目引用编辑：草稿与已保存不同时显示「保存/还原」，本地按 op:// 语法校验，非法不发送。 */
+@Composable
+private fun ExternalReferenceEditor(
+    saved: String,
+    busy: Boolean,
+    readOnly: Boolean,
+    onSave: (String, () -> Unit) -> Unit,
+) {
+    var draft by remember(saved) { mutableStateOf(saved) }
+    val problem = SecretsSettings.referenceProblem(draft)
+    val dirty = draft.trim() != saved
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { draft = it },
+            label = { Text(tr("修改引用（op://…）", "Change the reference (op://…)")) },
+            singleLine = true,
+            enabled = !busy && !readOnly,
+            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (dirty && problem != null) SecretNote(problem, error = true)
+        if (dirty) {
+            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                TextButton(enabled = !busy && !readOnly, onClick = { draft = saved }) { Text(tr("还原", "Revert")) }
+                TextButton(enabled = !busy && !readOnly && problem == null, onClick = { onSave(draft) { draft = draft.trim() } }) { Text(tr("保存引用", "Save")) }
+            }
         }
     }
 }
@@ -510,9 +612,11 @@ private fun SecretDetailEditor(
     entry: SecretsSettings.Entry,
     bots: List<SecretsSettings.BotRef>,
     busy: Boolean,
+    readOnlyHost: Boolean,
     onSaveScope: (SecretsSettings.Scope) -> Unit,
     onSavePurpose: (String) -> Unit,
     onReplaceValue: (String, () -> Unit) -> Unit,
+    onReplaceReference: (String, () -> Unit) -> Unit,
     onDelete: () -> Unit,
 ) {
     SecureWhileShown()
@@ -599,8 +703,40 @@ private fun SecretDetailEditor(
                 )
                 if (newValue.isNotEmpty() && valueProblem != null) SecretNote(valueProblem, error = true)
             } else {
-                // 外部引用（kind=external）：值由 1Password 按需解锁，在此替换会把引用改成存储值，不提供（dsbot-compat-043）
-                SecretNote(tr("这个密钥引用 1Password，值不能在这里替换；请在电脑上的 DS Bot 设置中修改引用。", "This key points to 1Password, so its value can't be replaced here. Change the reference in DS Bot settings on the computer."))
+                // 外部引用（dsbot043-external-secrets）：显示引用与状态，可编辑引用；不提供替换值（把引用改成存储值）
+                Text(
+                    tr("1Password 引用", "1Password reference"),
+                    style = MaterialTheme.typography.labelMedium,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+                )
+                Text(
+                    entry.reference ?: "",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+                val statusLine = SecretsSettings.externalStatusLabel(entry.externalPending, entry.externalReady, entry.externalError)
+                Text(
+                    tr("读取状态：$statusLine", "Status: $statusLine"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (entry.externalError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                )
+                entry.externalErrorText?.let { reason ->
+                    Text(
+                        reason,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                    )
+                }
+                ExternalReferenceEditor(
+                    saved = entry.reference ?: "",
+                    busy = busy,
+                    readOnly = readOnlyHost,
+                    onSave = onReplaceReference,
+                )
+                SecretNote(tr("值由 1Password 按需解锁，不在此替换（替换会把引用改成存储值）。", "The value is unlocked by 1Password as needed; it is not replaced here (that would turn the reference into a stored value)."))
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),

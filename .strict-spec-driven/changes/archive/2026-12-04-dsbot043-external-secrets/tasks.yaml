@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-external-secrets
+sections:
+  Implementation:
+    spike-external-secrets:
+      text: Spike（遵守 spike-write-probes-non-mutating 与 spike-probe-precondition）：只读实测 secret-refresh-external {} 的应答形态（READS 白名单）；写入前被拒：secret-set {name 合法, reference:"op://bad ref"}（cleanReference 拒绝，Enter a valid 1Password reference…）、secret-set {name:"bad-name", reference:合法}（名称校验拒绝）；state.secrets 外部条目键集核对（kind/providerId/reference/externalStatus/externalError）；形态按 secrets.js 与 secret-providers/onepassword.js 源码核对；脱敏夹具入 testdata/dsbot/。
+      status: complete
+    core-external-reference:
+      text: android/core：SecretsSettings.Entry 增加 reference/providerId/externalStatus(pending|ready|error，其他值容错回落)/externalError(≤200) 解码与 externalPending/externalReady 派生；op:// 引用本地校验 parseReference（OP_REF_RE 同服务端：段 [A-Za-z0-9._:@+-]+、3–4 段、总长 ≤512、段非 . 或 ..）；请求体 setExternal（{name, reference, purpose?, scope?}）与 refreshExternal（{}）；状态与错误文案（中英双语）。
+      status: complete
+    app-external-secrets-page:
+      text: android/app：SecretsPage 外部条目展开区显示引用（等宽字体）与状态行（读取中/已就绪/出错 + externalError 原因），引用编辑表单（本地 parseReference 校验，保存经 secret-set {name, reference}，成功提示），列表区「刷新外部引用」按钮（secret-refresh-external，在途禁用、成功提示已刷新）；AddSecretForm 增加「存为 1Password 引用」切换（引用输入代替值输入，共用名称/用途/范围）；0.3.10 远端（无 external 字段）不显示新界面。
+      status: complete
+    mock-external-secrets:
+      text: scripts/mock：secret-set 的 reference 分支（严格同服务端校验与错误文案，成功更新条目为 external 并推进 liveKey）；secret-refresh-external 端点（{} → {refreshed:true}，READS 只读宿主可用）；/mock/secrets 控制外部状态（如 ?opStatus=ready|pending|error&opError=文案，刷新后按控制重派生）；修正既有样本 externalStatus "ok" → "ready"。
+      status: complete
+    findings-section:
+      text: android/core/src/spike/FINDINGS.md 新增本变更章节：实测与源码核对结论、mock 覆盖说明。
+      status: complete
+  Testing:
+    core-external-tests:
+      text: android/core 单元测试：Entry 外部字段解码（含 malformed 容错与状态回落）、parseReference 边界（合法 3/4 段、段字符集外、空段、./.. 段、超 512、缺 op:// 前缀）、setExternal/refreshExternal 请求体字面值、状态与错误文案；夹具回读。
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行完整回归（安装依赖+类型检查+构建+覆盖率+端到端+Android core+macOS DshCore+Windows Dsh.Core）与 android assembleDebug，随后 strict-spec-cli verify dsbot043-external-secrets 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 模拟器验收（mock-dsh-server --manage --v043）：外部条目展开见引用与状态、出错条目见原因；编辑引用保存后两端一致（/mock/secrets 核对）；「刷新」后状态按控制更新；新增密钥选「存为 1Password 引用」成功；非法引用本地提示不发送；只读宿主下刷新可用而编辑禁用；0.3.10 无新界面。
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-external-tests

@@ -49,10 +49,11 @@ class MainActivity : ComponentActivity() {
             val phone = graph.phone
             val dark = PhonePrefs.isDark(phone.appearance, androidx.compose.foundation.isSystemInDarkTheme())
             val baseContext = androidx.compose.ui.platform.LocalContext.current
-            // 团队偏好（dsbot-prefs-theme）：有团队主题时配色取主题与强调色，明暗仍按本机外观
+            // 团队偏好（dsbot-prefs-theme）：有团队主题时配色取主题与强调色，明暗仍按本机外观；
+            // 自定义主题（dsbot043-appearance）按 prefs.themes 的明暗两套呈现
             val team = graph.teamPrefs
             val scheme = when {
-                team != null -> teamColorScheme(work.keepwriting.core.TeamPrefs.palette(team, dark), dark)
+                team != null -> teamColorScheme(work.keepwriting.core.TeamPrefs.palette(team, dark, graph.userThemes), dark)
                 android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S ->
                     if (dark) androidx.compose.material3.dynamicDarkColorScheme(baseContext) else androidx.compose.material3.dynamicLightColorScheme(baseContext)
                 dark -> androidx.compose.material3.darkColorScheme()
