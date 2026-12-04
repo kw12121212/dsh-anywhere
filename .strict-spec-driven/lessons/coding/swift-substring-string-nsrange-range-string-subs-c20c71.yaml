@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: swift-substring-string-nsrange-range-string-subs-c20c71
+  title: Swift 的 Substring 索引不得跨 String 实例用于 NSRange/Range 构造：String(substring) 会重建存储使索引失效崩溃
+category: coding
+status: active
+created_at: '2026-12-04T10:41:28.427Z'
+updated_at: '2026-12-04T10:41:28.427Z'
+context: macos-settings-compat-043 在 DshCore ModelProviders.isLocal 解析配置档路由（local-<cli>@<profileId>）时，对 route 切出的 Substring 先取 startIndex 再以 String(profile) 构造 NSRange 做正则校验
+observation: 'ICU 正则校验需要 String 与 NSRange；把 Substring 的 startIndex 直接配新建的 String(substring) 传入 NSRange(profile.startIndex..., in: String(profile))，运行时崩溃 Fatal error: Range requires lowerBound <= upperBound——String(substring) 重新分配存储，Substring 的索引对新实例越界，且此错误编译期完全不可见（首个触发的测试以 signal 5 崩掉整个 xctest 进程）'
+takeaway: 凡是要对切片做 NSRange/Range 构造或正则匹配，先把切片物化成本地常量 let text = String(sub)，之后只用 text 自身的 startIndex/endIndex；同理 NSRegularExpression 的美元符号会匹配结尾换行之前，整串校验须用反斜杠 z（Kotlin matches() 语义）
+applies_when: 在 Swift 里对 String 切片（Substring 或字符串前缀后缀）做正则校验、NSRange 构造或任何索引算术，尤其移植 Kotlin/JS 的 matches() 整串锚定语义时
+occurrences:
+  - origin: macos-settings-compat-043 实现期踩坑
+    date: '2026-12-04'
+    evidence: 'macos/Core/Sources/DshCore/ModelProviders.swift isLocal 修复为先 let profileText = String(rest) 再 NSRange(profileText.startIndex..., in: profileText)；修复前 SettingsCompat043Tests 以 unexpected signal code 5 崩溃，修复后 362 测试全过'

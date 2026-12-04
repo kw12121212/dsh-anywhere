@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-settings-compat-043
+approach:
+  - 按 tech/macos-client 分层移植 Android dsbot-compat-043 的设置族兼容：1) ModelProviders 对齐 Android——Detail 结构与 decodeDetail（revision 数字取 raw、字符串再编码保持原样文本）；keptEntries 按上游 materialize 语义四分支（family 为 nil → 空；user 非 nil → user；deepseek 或已声明有继承 → 继承；已声明 → 空；否则目录 installed（空则 served）叠 overrides 逐 id 合并）；adopt 只带 id、与 id 不同的 name、正数 contextWindow/maxTokens、按 family 选 inputModalities/input 键；entriesToSave 保留项优先 kept、次选 adopt、兜底 id-only；saveDetailModels 形如 {provider, revision?, patch:{models:[...]}}；detailUnsupported 判 bot/not-found + Unknown endpoint；Draft 增 detail 字段，draftFrom 有详情时已有条目与保存同源（keptEntries）、revision 取详情优先。2) isLocal 增配置档：route 中恰一个 @ 且后段匹配 PROFILE_ID 时取前段为基础路由再判已知 CLI。3) PendingDock.SecretEntry 增 delivery（解码时非 ref/file 一律回 vault），rawValue/submitted（ref/file 原样、vault trim）与 problem（vault 走 valueProblem，file 另按原长 ≤16384）。4) SecretsSettings.Entry 增 external（kind=external）、reference、externalStatus（pending/ready/error 之外回 nil）、externalErrorText（≤200）与派生 canReplaceValue/externalError/externalPending/externalReady、externalStatusLabel 文案。5) App：ProvidersModel.refreshDraft 第三步并取 provider-detail（Ok 解码失败提示应答无法识别；BotError 命中 detailUnsupported 则无详情继续；Failure 提示），保存分流——有详情经 provider-save（应答是详情不是视图：不采用应答、成功后重读 providers，重读失败提示「已保存，但刷新列表失败：…」），无详情走既有 provider-models-save；CardsDockView 密钥卡 ref/file 用多行等宽编辑器（macOS 无内建多行安全输入，与 Android multiline SecretField 同为可见输入）并显示 ref/file 交付说明与按钮文案；SecretsListView 行内外部条目显示 1Password 与状态标签（出错附原因），「更新值…」仅 canReplaceValue 提供。6) MCP 访问：代码核实 macOS 从未实现该入口，无需门控，不产生代码。XCTest 用 0.4.3 夹具锁定以上全部纯逻辑。
+decisions:
+  provider-save-fallback:
+    decision: 保存端点按详情存在分流：刷新草稿时 provider-detail 应答 Ok→详情驱动 provider-save；bot/not-found Unknown endpoint→无详情回退 provider-models-save；其余错误如实提示不静默回退
+    rationale: 0.4.3 已删除 provider-models-save（夹具 provider-models-save-removed-043 实证），但 0.3.10 无 provider-detail（同判定），按端点存在分流可同时服务两版且不掩盖真实服务端错误（tech/dsbot-api provider-endpoints data-presence-gating，Android 同款）。
+  mcp-access-noop:
+    decision: MCP 访问项在 macOS 上为无需实现的核实结论：dsbot-native-parity 的 dsbot-mcp-access 变更只实现于 Android，macOS 代码与规范均无该入口，0.4.3 无可隐藏项
+    rationale: 计划变更该项针对的是「入口在 0.4.3 上失效」的客户端；仓库证据（App 源码全量检索无 mcp-set/mcp-client/McpView、macos-app 规范无该需求）表明 macOS 不在此列，实现一个只为隐藏它的入口违背 YNOI/YAGNI。
+  multiline-visible-input:
+    decision: ref/file 交付的密钥卡用多行等宽明文编辑器而非尝试多行遮罩输入
+    rationale: SwiftUI 无内建多行安全输入；自绘圆点遮罩与真实光标/换行交互极易出错，Android 参照亦为可见多行输入（凭 SecureWhileShown 防截屏）；vault 交付保持单行 SecureField 不回显，明文仅限 0.4.3 的 ref/file 交付且值照旧不写日志。
+alternatives: []
+risks: []

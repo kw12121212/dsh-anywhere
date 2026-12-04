@@ -1,0 +1,73 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED: {}
+  MODIFIED:
+    macos-models-capabilities:
+      strength: MUST
+      statement: macOS 原生客户端提供模型与能力管理：Settings「模型与能力」分页中，模型与服务商页显示各服务商的模型（含思考强度查看）、key 状态（key 不回显，填写用安全输入，清除经确认以 value:null 发送）、使用者与错误提示；可新增已知服务商（带 key）或自定义服务商（id/端点/协议/key/模型，本地预校验），可拉取服务商模型勾选后保存（默认全选、显示将移除模型上受影响的 Bot）：DS-Bot 0.4.3 远端刷新时并取服务商详情（provider-detail），保存走 provider-save 整表替换——未列出的已存模型条目按原对象保留（上下文窗口等设置不丢失），保存成功后重读服务商列表；0.3.10 远端保存沿用既有 provider-models-save 端点；本地 Agent 配置档路由（local-<cli>@<配置档>）按本地 Agent 识别，不进入批量切换与受影响 Bot 提示；可经二次确认移除自定义服务商；能力页显示团队能力库（MCP 本地命令/HTTP、技能、能力包）与各自状态（待批准置顶、错误/连接中/就绪按严重程度合成）、使用者与来源，可批准待批准项、新建或编辑（名称/种类/参数/环境变量/请求头为值文本 JSON 对象、技能正文与能力包子项，本地校验与服务端一致）、二次确认删除；Bot 详情提供能力入口（远端有能力库字段时）按 Bot 设置 always/catalog/off。模型失败修复卡可直达模型分页。key 只进请求体不写日志；写操作不自动重试，被拒显示服务端原因
+      scenarios:
+        providers-page:
+          - GIVEN: 远端 providers 应答含多个服务商（含需 key、不可移除、自定义可刷新、带错误的）
+          - WHEN: 打开设置模型分页
+          - THEN: 逐行显示名称、模型数或错误、key 状态与使用中的 Bot，与网页端一致
+        key-set-clear:
+          - GIVEN: 某服务商 key 可写且已设置
+          - WHEN: 展开该行用安全输入填写新 key 保存；再经确认清除
+          - THEN: 保存发送 value 为新 key（不回显旧值），清除发送 value:null；失败显示服务端原因
+        models-draft:
+          - GIVEN: 某自定义服务商 refreshable
+          - WHEN: 拉取模型、取消勾选一个已有模型并保存
+          - THEN: 默认全选、显示新增/移除计数与受影响 Bot 提示；0.4.3 保存经 provider-save 带详情 revision 与保留条目原对象；被移除模型上的非本地 Agent Bot 被列出
+        models-save-keeps-settings-043:
+          - GIVEN: DS-Bot 0.4.3 远端，某已声明服务商已保存带上下文窗口设置的模型
+          - WHEN: 刷新模型后仅取消勾选另一个模型并保存
+          - THEN: 保存走 provider-save：保留的模型条目原样（含上下文窗口），被移除的模型不再列出，服务商列表保存后重读；0.3.10 远端同一操作走 provider-models-save 成功
+        profile-route-local-043:
+          - GIVEN: 某 Bot 运行在本地 Agent 配置档路由（如 local-claude-code@work）
+          - WHEN: 打开批量切换模型
+          - THEN: 该 Bot 按本地 Agent 跳过，不出现在受影响 Bot 提示中
+        capability-lifecycle:
+          - GIVEN: 能力库含待批准的本地命令 MCP 与已就绪能力包
+          - WHEN: 批准待批准项、编辑一个技能正文、二次确认删除一个能力
+          - THEN: 待批准置顶并可批准；编辑保存后列表更新；删除经确认后消失；名称与 JSON 校验与服务端规则一致
+        bot-capability-modes:
+          - GIVEN: Bot 详情打开能力入口
+          - WHEN: 把一项能力设为常驻、另一项设为按需、再关闭第三项
+          - THEN: 三态经 bot-capability 写入（off 发 attached=false），经由能力包生效的项显示来源，状态按常驻显示
+        repair-link:
+          - GIVEN: 聊天中出现模型失败修复卡
+          - WHEN: 点击修复卡
+          - THEN: 打开设置并定位到模型分页
+    macos-secrets-connectors:
+      strength: MUST
+      statement: macOS 原生客户端提供密钥与连接器管理：Settings「密钥与连接器」分页中，密钥页列出名称、作用 Bot 与更新时间，可新增与更新（值经安全输入不回显、保存后清空）并经二次确认删除；外部密码管理器条目（kind=external）显示来源标签（如 1Password）与读取状态（读取中/已就绪/出错，出错附原因），且不提供替换值入口（避免把引用静默改成存储值）；私聊待处理停靠区的密钥请求卡按交付方式作答：存储交付（缺省）用单行安全输入去空白提交，一次性引用与临时文件交付（0.4.3 起）用多行输入按原样提交（保留首尾空白与换行）并显示对应交付说明；连接器页按服务端目录列出连接器与邮箱，动作按鉴权类型提供：直接连接、OAuth（经系统默认浏览器完成，与 Android 内嵌 WebView 的差异在界面上注明）、key/token 表单、设备码（复制后打开验证地址并在 60 秒后清理剪贴板）、断开、重试、取消、登录码、客户端配置与导入扫描；邮箱区显示账号、规则并对待发邮件经行内确认放行；聊天中的连接器请求卡可直达对应连接器。密钥与令牌只进请求体不回显不写日志；写操作不自动重试，被拒显示服务端原因
+      scenarios:
+        secret-lifecycle:
+          - GIVEN: 密钥页显示既有密钥（含作用 Bot 与更新时间）
+          - WHEN: 新增一个密钥、更新一个（旧值不回显）、二次确认删除一个
+          - THEN: 三种操作经对应端点写入并即时反映；值仅出现在请求体；删除经行内确认
+        secret-external-readonly:
+          - GIVEN: 0.4.3 远端的密钥列表含 1Password 外部条目（其一读取状态为出错并带原因）
+          - WHEN: 查看密钥页
+          - THEN: 外部条目显示 1Password 标签与读取状态（出错附服务端原因），不显示「更新值」入口；存储密钥的更新入口不受影响
+        secret-card-delivery:
+          - GIVEN: 私聊停靠区出现一次性引用交付的密钥请求卡
+          - WHEN: 粘贴含换行的引用值并提交
+          - THEN: 值按原样（含换行与首尾空白）提交，卡片显示一次性引用的交付说明；临时文件交付同理原样提交并显示文件说明；存储交付仍去空白提交
+        connector-auth-flows:
+          - GIVEN: 连接器目录含 OAuth 型、key 型、设备码型与直连型
+          - WHEN: 分别发起连接
+          - THEN: OAuth 打开系统浏览器并在回调后完成；key 型经表单提交；设备码复制到剪贴板并打开验证地址，60 秒后剪贴板被清理；直连型即时连接；状态与进度与网页端一致
+        mail-approve:
+          - GIVEN: 邮箱连接器有待发确认邮件
+          - WHEN: 查看待发列表并放行/拒绝一封
+          - THEN: 经行内确认发送或删除，列表即时更新
+        request-card-link:
+          - GIVEN: 聊天中出现连接器请求卡
+          - WHEN: 点击「连接」
+          - THEN: 打开设置并定位到对应连接器
+  REMOVED: {}

@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-settings-compat-043
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: macOS 客户端（已发布）连接 0.4.3 远端时：保存模型报 Unknown endpoint（provider-models-save 已删除）且无法保留已存模型设置；配置档路由 Bot 在批量切换中失败；ref/file 交付密钥被去空白提交损坏引用与私钥；外部密钥条目被提示替换值会静默把 1Password 引用改成存储值。每次相应操作都会发生。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 里程碑 done_criteria：模型与服务商页在 0.4.3 上保存成功且保留已存模型设置、0.3.10 回退旧端点；配置档 Bot 不再在批量切换中失败；file 交付密钥原样提交；1Password 条目无替换值。可由 DshCore XCTest（provider-detail-043 等夹具）与完整回归验证，GUI 呈现部分按验收策略补验。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: macOS 客户端已随 1.10.0 发布，上述均为线上缺陷（里程碑 risks 登记）；Android dsbot-compat-043 已落地同一契约并归档（tech/dsbot-api provider-endpoints、secret-endpoints-0310、local-agent-endpoints），macos-dsbot-043 里程碑按 2026-12-01 用户决定在 Windows 里程碑之后启动，macos-feed-resume-043 已完成，本变更是该里程碑剩余最后一项。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 0.3.10 行为完全不变（既有端点与请求体、vault 密钥卡单行安全输入去空白提交、存储密钥增删改流程）；key 只进请求体不回显不写日志；DS-Bot 0.4.x 新功能（收件箱、外部 API、代审批、附件暂存）、新建 1Password 引用的编辑器与 secret-refresh-external 刷新按钮、本地 Agent 配置档完整管理 UI 均不在本变更；Electron/Android/Windows 不动。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 只有一种读法：按 tech/dsbot-api 已登记的 0.4.3 规则把设置族兼容移植到 DshCore 与 macOS App，对齐 Android 修复后语义（keptEntries 同源、adopt 条目化、整表替换、按端点存在分流回退、delivery 原样提交、外部条目只读呈现）；MCP 访问项经代码核实 macOS 从未实现该入口，为无需实现的结论（design 决策 mcp-access-noop）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: macos-acceptance-host
+    question: 本变更的 macOS 验收（mock --manage --v043 与默认 0.3.10 形态各保存一次模型、外部密钥条目与 ref/file 密钥卡呈现）何时、如何进行？
+    context: 沿用 macos-feed-resume-043 已按里程碑 intake 策略解决的同类问题：影响 Verification 任务 mock-acceptance 的执行形式与归档证据构成（不影响 proposal 范围、spec delta、实现文件与测试——DshCore XCTest 均无 GUI 可运行）。推荐：先做协议级 mock 验证（provider-detail/provider-save 往返、0.3.10 回退、密钥卡夹具形状），GUI 会话可用时再构建 App 目验；不可用时以 DshCore 单测、完整回归与 App 构建成功为归档证据并登记补验（先例 macos-prefs-appearance、macos-feed-resume-043）。
+    answer: 沿用 macos-feed-resume-043 同一已决策略：先做协议级 mock 验证（--manage --v043 的 provider-detail/provider-save 往返与 0.3.10 默认形态回退）；GUI 会话可用时构建 App 目验呈现，不可用或无法进行时以 DshCore 单测、完整回归与 App 构建成功为归档证据并登记补验。
+    status: resolved
+    answered_by: roadmap

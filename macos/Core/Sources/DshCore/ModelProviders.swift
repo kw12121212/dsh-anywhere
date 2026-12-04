@@ -6,7 +6,7 @@ import Foundation
 /// API key 只进请求体：不写日志与诊断上报；视图只含 key 是否已设置。
 public enum ModelProviders {
     /// 会请求外部端点或重算模型目录的端点：长读超时。
-    public static let slowEndpoints: Set<String> = ["providers", "models", "provider-models", "provider-add", "provider-models-save"]
+    public static let slowEndpoints: Set<String> = ["providers", "models", "provider-models", "provider-add", "provider-models-save", "provider-detail", "provider-save"]
 
     public static let maxModels = 500
     public static let nameMax = 80
@@ -205,13 +205,28 @@ public enum ModelProviders {
         "auggie", "mistral-vibe", "junie", "iflow",
     ]
 
-    /// 是否本地 Agent 的路由（上游 isLocalRoute/badgeOf）：local-acp-<id> 的自定义 ACP Agent，或 local-<已知 CLI>。
-    /// 只看 local- 前缀会把自定义服务商（如 local-ollama）的模型误当本地 Agent。
+    /// 0.4.3 本地 Agent 配置档 id（上游 engines.js PROFILE_ID_RE；\z 为整串结尾，$ 会放过结尾换行）。
+    private static let profileId = try! NSRegularExpression(pattern: "^[a-z0-9][a-z0-9_-]{0,31}\\z")
+
+    /// 是否本地 Agent 的路由（上游 isLocalRoute/badgeOf/cliOf）：local-acp-<id> 的自定义 ACP Agent，或
+    /// local-<已知 CLI>，以及 0.4.3 起的配置档路由 local-<已知 CLI>@<配置档>（splitProfileRoute：
+    /// 恰有一个 @ 且配置档 id 合法才按配置档取基础路由）。只看 local- 前缀会把自定义服务商
+    /// （如 local-ollama）的模型误当本地 Agent。
     public static func isLocal(_ ref: String?) -> Bool {
         guard let ref else { return false }
         let route = String(ref.split(separator: "/").first ?? "")
         if route.hasPrefix("local-acp-") { return true }
-        return route.hasPrefix("local-") && agentClis.contains(String(route.dropFirst("local-".count)))
+        guard route.hasPrefix("local-") else { return false }
+        var base = Substring(route)
+        if let at = route.firstIndex(of: "@") {
+            let rest = route[route.index(after: at)...]
+            let profileText = String(rest)
+            if !rest.contains("@"),
+               profileId.firstMatch(in: profileText, range: NSRange(profileText.startIndex..., in: profileText)) != nil {
+                base = route[..<at]
+            }
+        }
+        return agentClis.contains(String(base.dropFirst("local-".count)))
     }
 
     /// 正在使用该服务商模型的 Bot（网页端 usersOf：model 或 appliedModel 命中其模型 ref）。
@@ -243,6 +258,129 @@ public enum ModelProviders {
         }
     }
 
+    /// 0.4.3 provider-detail 应答中保存模型所需的部分（tech/dsbot-api 的 provider-endpoints）：
+    /// revision 为原样 JSON 文本，user/inherited/installed/served 为模型条目原对象，
+    /// overrides 为目录路由的逐模型覆盖。
+    public struct Detail: Equatable, Sendable {
+        public let id: String
+        public let family: String?
+        public let declared: Bool
+        public let revision: String?
+        public let fields: [String]
+        public let user: [JsonObject]?
+        public let overrides: JsonObject?
+        public let inherited: [JsonObject]
+        public let installed: [JsonObject]
+        public let served: [JsonObject]
+
+        public init(id: String, family: String?, declared: Bool, revision: String?, fields: [String],
+                    user: [JsonObject]?, overrides: JsonObject?, inherited: [JsonObject],
+                    installed: [JsonObject], served: [JsonObject]) {
+            self.id = id
+            self.family = family
+            self.declared = declared
+            self.revision = revision
+            self.fields = fields
+            self.user = user
+            self.overrides = overrides
+            self.inherited = inherited
+            self.installed = installed
+            self.served = served
+        }
+
+        public var canSaveModels: Bool { fields.contains("models") }
+    }
+
+    /// provider-detail 应答；不是含非空 id 的对象时 nil。
+    public static func decodeDetail(_ value: JsonValue?) -> Detail? {
+        guard let o = value?.objectValue, let id = str(o, "id"), !id.isEmpty else { return nil }
+        let models = o["models"]?.objectValue
+        let revision: String?
+        switch o["revision"] {
+        case .number(let raw): revision = raw
+        case .string(let s): revision = Json.encode(.string(s))
+        default: revision = nil
+        }
+        return Detail(
+            id: id,
+            family: str(o, "family"),
+            declared: bool(o, "declared"),
+            revision: revision,
+            fields: (o["fields"]?.arrayValue ?? []).compactMap { $0.stringValue },
+            user: models?["user"]?.arrayValue?.compactMap { $0.objectValue },
+            overrides: models?["overrides"]?.objectValue,
+            inherited: models.flatMap { objects($0, "inherited") } ?? [],
+            installed: models.flatMap { objects($0, "installed") } ?? [],
+            served: models.flatMap { objects($0, "served") } ?? []
+        )
+    }
+
+    private static func idOf(_ m: JsonObject) -> String? {
+        str(m, "id").flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// 当前保存着的模型条目（上游 client.js modelRows + materialize，初始草稿 models=user）：
+    /// 有 user 列表即其条目；DeepSeek 或已声明且有继承列表 → 继承条目；已声明无继承 → 空；
+    /// 目录路由 → installed（空则 served）各取 id 叠加 overrides。
+    public static func keptEntries(_ d: Detail) -> [JsonObject] {
+        guard let family = d.family else { return [] }
+        if let user = d.user {
+            return user.filter { idOf($0) != nil }
+        }
+        if family == "deepseek" || (d.declared && !d.inherited.isEmpty) {
+            return d.inherited.filter { idOf($0) != nil }
+        }
+        if d.declared { return [] }
+        let base = d.installed.isEmpty ? d.served : d.installed
+        return base.compactMap { (m: JsonObject) -> JsonObject? in
+            guard let id = idOf(m) else { return nil }
+            var out = JsonObject()
+            out["id"] = .string(id)
+            if let extra = d.overrides?[id]?.objectValue {
+                for (k, v) in extra.entries { out[k] = v }
+            }
+            return out
+        }
+    }
+
+    /// 端点新返回的模型转为条目（上游 client.js adopt）：id、与 id 不同的 name、正数上下文窗口与
+    /// 最大输出、按 family 的输入类型键。
+    public static func adopt(_ candidate: JsonObject, _ family: String?) -> JsonObject {
+        var out = JsonObject()
+        out["id"] = .string(idOf(candidate) ?? "")
+        if let name = str(candidate, "name"), !name.isEmpty, name != idOf(candidate) {
+            out["name"] = .string(name)
+        }
+        for k in ["contextWindow", "maxTokens"] {
+            if let raw = candidate[k]?.numberRaw, let n = Double(raw), n > 0 {
+                out[k] = .number(raw)
+            }
+        }
+        if let input = (candidate["inputModalities"] ?? candidate["input"])?.arrayValue, !input.isEmpty {
+            out[family == "deepseek" ? "inputModalities" : "input"] = .array(input)
+        }
+        return out
+    }
+
+    /// 保存的整表（provider-save 整表替换）：保留项用已存条目，新增项按 adopt，两者都没有时只带 id。
+    /// 已存条目按 id 去重取最后一条（远端数据不做去重保证，重复 id 不得让保存崩溃）。
+    public static func entriesToSave(_ d: Detail, _ draft: Draft) -> [JsonObject] {
+        let kept = Dictionary(keptEntries(d).compactMap { m in idOf(m).map { ($0, m) } },
+                              uniquingKeysWith: { _, last in last })
+        return draft.selected.map { r -> JsonObject in
+            if let keptEntry = kept[r.id] { return keptEntry }
+            if let raw = r.raw { return adopt(raw, d.family) }
+            var out = JsonObject()
+            out["id"] = .string(r.id)
+            return out
+        }
+    }
+
+    /// 0.3.10 远端没有 provider-detail（bot/not-found Unknown endpoint）：模型保存回退 provider-models-save。
+    public static func detailUnsupported(code: String, message: String) -> Bool {
+        code == "bot/not-found" && message.lowercased().contains("unknown endpoint")
+    }
+
     public struct Row: Equatable, Sendable {
         public let id: String
         public let ref: String
@@ -257,10 +395,13 @@ public enum ModelProviders {
     public struct Draft: Equatable, Sendable {
         public let rows: [Row]
         public let revision: String?
+        /// 0.4.3 远端的服务商详情（保存走 provider-save）；nil 表示旧远端（保存走 provider-models-save）。
+        public let detail: Detail?
 
-        public init(rows: [Row], revision: String?) {
+        public init(rows: [Row], revision: String?, detail: Detail? = nil) {
             self.rows = rows
             self.revision = revision
+            self.detail = detail
         }
 
         public var selected: [Row] { rows.filter(\.selected) }
@@ -268,13 +409,23 @@ public enum ModelProviders {
         public var removed: Int { rows.filter { $0.existing && !$0.selected }.count }
 
         public func toggle(_ id: String) -> Draft {
-            Draft(rows: rows.map { $0.id == id ? Row(id: $0.id, ref: $0.ref, name: $0.name, existing: $0.existing, returned: $0.returned, selected: !$0.selected, raw: $0.raw) : $0 }, revision: revision)
+            Draft(rows: rows.map { $0.id == id ? Row(id: $0.id, ref: $0.ref, name: $0.name, existing: $0.existing, returned: $0.returned, selected: !$0.selected, raw: $0.raw) : $0 }, revision: revision, detail: detail)
         }
     }
 
-    /// 草稿（网页端 draftFrom）：端点返回的在前（去重），端点未返回的已有模型在后，默认全选。已有 = declaredModels，否则 models。
-    public static func draftFrom(_ p: Provider, _ found: [Discovered], _ revision: String?) -> Draft {
-        let existing = p.declaredModels.isEmpty ? p.models : p.declaredModels
+    /// 草稿（网页端 draftFrom）：端点返回的在前（去重），端点未返回的已有模型在后，默认全选。
+    /// 已有 = declaredModels，否则 models；0.4.3 带 detail 时已有 = 详情中当前保存着的条目
+    /// （keptEntries），保存与显示同源。
+    public static func draftFrom(_ p: Provider, _ found: [Discovered], _ revision: String?, detail: Detail? = nil) -> Draft {
+        let existing: [ModelRef]
+        if let detail {
+            existing = keptEntries(detail).compactMap { m in
+                guard let id = idOf(m) else { return nil }
+                return ModelRef(id: id, ref: "\(p.id)/\(id)", name: str(m, "name").flatMap { $0.isEmpty ? nil : $0 } ?? id)
+            }
+        } else {
+            existing = p.declaredModels.isEmpty ? p.models : p.declaredModels
+        }
         let existingIds = Set(existing.map(\.id))
         var seen = Set<String>()
         var rows: [Row] = []
@@ -286,7 +437,7 @@ public enum ModelProviders {
             guard seen.insert(m.id).inserted else { continue }
             rows.append(Row(id: m.id, ref: m.ref, name: m.name, existing: true, returned: false, selected: true, raw: nil))
         }
-        return Draft(rows: rows, revision: revision)
+        return Draft(rows: rows, revision: detail?.revision ?? revision, detail: detail)
     }
 
     /// 保存会移除的模型上、非本地 Agent 的 Bot：按 Bot 当前模型（model 优先于 appliedModel）判断——网页端
@@ -388,6 +539,13 @@ public enum ModelProviders {
             }.joined(separator: ",")
             return "{\"provider\":" + JsonString.of(provider) + ",\"models\":[" + models + "]"
                 + (draft.revision.map { ",\"revision\":" + $0 } ?? "") + "}"
+        }
+        public static func detail(_ provider: String) -> String { "{\"provider\":" + JsonString.of(provider) + "}" }
+        /// 0.4.3 保存模型：provider-save 整表替换，revision 取自详情原样回传（上游以 !== 比较）。
+        public static func saveDetailModels(_ provider: String, _ revision: String?, _ entries: [JsonObject]) -> String {
+            "{\"provider\":" + JsonString.of(provider)
+                + (revision.map { ",\"revision\":" + $0 } ?? "")
+                + ",\"patch\":{\"models\":[" + entries.map { Json.encode(.object($0)) }.joined(separator: ",") + "]}}"
         }
         public static func remove(_ provider: String) -> String { "{\"provider\":" + JsonString.of(provider) + "}" }
     }

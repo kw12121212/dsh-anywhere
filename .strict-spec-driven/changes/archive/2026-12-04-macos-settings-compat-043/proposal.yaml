@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-settings-compat-043
+  status: proposed
+summary:
+  what:
+    - macOS 原生客户端的设置族兼容 DS-Bot 0.4.3：模型与服务商页刷新时并取 provider-detail（0.4.3 服务商详情：当前保存条目与 revision），保存改走 provider-save 整表替换——保留未列出已存模型的条目原对象（上下文窗口等设置不丢），0.3.10 远端（Unknown endpoint）自动回退既有 provider-models-save；本地 Agent 配置档路由 local-<cli>@<profileId> 按本地 Agent 识别（批量切换不再失败）；停靠区密钥卡按 delivery（ref 一次性引用 / file 临时文件）多行输入原样提交并显示交付说明；密钥页外部密码管理器条目（kind=external，1Password）显示来源与读取状态标签、不提供替换值。
+  why:
+    - macOS 客户端连接 0.4.3 远端时：provider-models-save 已删除（Unknown endpoint）导致保存模型失败且丢失已存模型设置；配置档路由的 Bot 在批量切换中被当普通模型处理而失败；ref/file 交付的密钥被去空白后提交导致引用与私钥损坏；外部密钥条目被当存储密钥提示替换值会静默把引用改成存储值。均为线上缺陷（Android dsbot-compat-043 已落地同一契约）。
+scope:
+  in:
+    - DshCore：ModelProviders 新增 Detail 解码（family/declared/revision/fields/user/overrides/inherited/installed/served）、keptEntries（user → 继承 → 已声明空 → 目录 installed/served 叠加 overrides）、adopt（新模型条目化）、entriesToSave、Requests.detail 与 saveDetailModels（patch.models 整表 + revision 原样回传）、detailUnsupported（bot/not-found + Unknown endpoint）、slowEndpoints 增 provider-detail/provider-save、Draft 携带 detail、draftFrom 详情分支（已有=keptEntries 同源）；isLocal 识别配置档路由（PROFILE_ID ^[a-z0-9][a-z0-9_-]{0,31}$、恰一个 @、基础路由为已知 CLI）；PendingDock.SecretEntry 增 delivery（缺省/未知按 vault；ref/file 原样提交 submitted、file 按原长 ≤16384 校验 problem）；SecretsSettings.Entry 增 external/reference/externalStatus/externalErrorText 与 canReplaceValue、externalStatusLabel。App：ModelsProvidersView 刷新草稿时并取 provider-detail（Unknown endpoint 回退无详情草稿；应答不可识别提示；canSaveModels=false 提示不可在此修改）、保存按有无详情分流（详情→provider-save 成功后重读 providers、失败提示「已保存，但刷新列表失败」；无详情→既有 provider-models-save）；CardsDockView 密钥卡 ref/file 多行输入（等宽编辑器）+ 交付说明文案 + 按钮文案（提供一次/存入文件）；SecretsConnectorsView 密钥行外部条目标签与无替换值。XCTest 复用 provider-detail-043.json、provider-models-save-removed-043.json、secrets-external-043.json、secret-refresh-external-043.json、local-agents-profiles-043.json，覆盖与 Android ModelProvidersTest/PendingDockTest/SecretsSettingsTest 对应用例。
+  out:
+    - DS-Bot 0.4.x 新功能（收件箱、外部 API、代审批、附件暂存等）；密钥页新建 1Password 引用的编辑器与 secret-refresh-external 刷新按钮（Android dsbot043-external-secrets 的创建侧，macOS 里程碑范围为呈现与交付）；本地 Agent 配置档的完整管理 UI（profiles 列表）；MCP 访问入口——经代码核实 macOS 从未实现该入口（dsbot-native-parity 的 dsbot-mcp-access 只落在 Android），0.4.3 上无需隐藏任何东西；Electron / Android / Windows 客户端
+unchanged_behavior:
+  - 0.3.10 远端行为：providers/provider-models/provider-models-save 等既有端点与请求体不变，密钥卡 vault 交付仍为单行安全输入去空白提交，密钥页存储密钥的新增/替换/删除流程不变；key 只进请求体不回显不写日志；写操作不自动重试、被拒显示服务端原因；模型与能力页其余功能（key 编辑、自定义服务商、能力库、批量切换交互）不变
+roadmap:
+  milestone: macos-dsbot-043
+  planned_change: macos-settings-compat-043

@@ -74,11 +74,41 @@ public enum PendingDock: Sendable {
             public let taskTitle: String?
         }
 
+        /// 密钥请求；delivery 为 0.4.3 起的交付方式（vault 缺省 / ref 一次性引用 / file 临时文件，
+        /// tech/dsbot-api 的 secret-endpoints-0310）。ref 与 file 的值原样提交（rawValue）：服务端自行
+        /// 规整，file 保留首尾空白与结尾换行（OpenSSH 私钥需要）。
         public struct SecretEntry: Equatable, Sendable {
             public let id: String
             public let name: String
             public let purpose: String?
             public let kind: String?
+            public let delivery: String
+
+            public init(id: String, name: String, purpose: String?, kind: String?, delivery: String = "vault") {
+                self.id = id
+                self.name = name
+                self.purpose = purpose
+                self.kind = kind
+                self.delivery = delivery
+            }
+
+            public var rawValue: Bool { delivery == "ref" || delivery == "file" }
+
+            /// 提交的值：vault 去首尾空白（既有行为），ref/file 原样。
+            public func submitted(_ typed: String) -> String {
+                rawValue ? typed : typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+
+            /// 本地预校验（通过为 nil）：trim 后 4..16384；file 另按原长不超过 16384
+            /// （上游 cleanFileValue 按原长校验）。
+            public func problem(_ typed: String) -> String? {
+                if let p = SecretsSettings.valueProblem(typed) { return p }
+                if delivery == "file", typed.count > SecretsSettings.maxValue {
+                    return I18n.tr("密钥值（含首尾空白）不能超过 \(SecretsSettings.maxValue) 个字符",
+                                   "At most \(SecretsSettings.maxValue) characters, including surrounding whitespace")
+                }
+                return nil
+            }
         }
 
         /// show_view 卡片；raw 是 state.views 的原始项（dsbot-rich-render 原生绘制用 ViewCard.decode）。
@@ -260,7 +290,11 @@ public enum PendingDock: Sendable {
                 id: id,
                 name: o.string("name") ?? I18n.tr("密钥", "Key"),
                 purpose: nonBlank(o.string("purpose")),
-                kind: o.string("kind")
+                kind: o.string("kind"),
+                delivery: {
+                    let raw = o.string("delivery") ?? "vault"
+                    return raw == "ref" || raw == "file" ? raw : "vault"
+                }()
             )
         }
         .prefix(listMax).map { $0 }

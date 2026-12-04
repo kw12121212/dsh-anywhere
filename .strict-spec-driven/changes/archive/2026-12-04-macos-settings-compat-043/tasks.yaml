@@ -1,0 +1,64 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-settings-compat-043
+sections:
+  Implementation:
+    providers-detail-decode:
+      text: DshCore ModelProviders：新增 Detail 结构（id/family/declared/revision 原样 JSON 文本/fields/user?/overrides?/inherited/installed/served 与 canSaveModels）与 decodeDetail；Requests.detail(provider)；slowEndpoints 增 provider-detail 与 provider-save
+      status: complete
+    providers-detail-save:
+      text: DshCore ModelProviders：keptEntries 四分支（user → deepseek/已声明有继承 → 已声明空 → 目录 installed 空则 served 叠 overrides）；adopt（id、异名 name、正数 contextWindow/maxTokens、按 family 的 inputModalities/input）；entriesToSave（kept 优先、adopt 次之、id 兜底）；Requests.saveDetailModels（{provider, revision?, patch:{models:[…]}}）；detailUnsupported（bot/not-found 且 Unknown endpoint）；Draft 增 detail、draftFrom 详情分支（已有=keptEntries 同源、revision 详情优先）
+      status: complete
+    is-local-profiles:
+      text: DshCore ModelProviders.isLocal 识别 0.4.3 配置档路由：route 中恰一个 @ 且后段匹配 PROFILE_ID ^[a-z0-9][a-z0-9_-]{0,31}$ 时取前段为基础路由再判已知 CLI；local-acp- 与既有行为不变
+      status: complete
+    secrets-external-entry:
+      text: DshCore SecretsSettings：Entry 增 external（kind=external）、reference、externalStatus（仅 pending/ready/error）、externalErrorText（≤200）与派生 canReplaceValue/externalError/externalPending/externalReady；externalStatusLabel 文案（出错/读取中/已就绪）
+      status: complete
+    dock-secret-delivery:
+      text: DshCore PendingDock：SecretEntry 增 delivery（解码非 ref/file 一律按 vault）、rawValue（ref/file）、submitted（ref/file 原样、vault 去首尾空白）与 problem（valueProblem 基础上 file 按原长 ≤16384）
+      status: complete
+    app-providers-detail-flow:
+      text: App ModelsProvidersView/ProvidersModel：refreshDraft 第三步并取 provider-detail——Ok 但解码失败提示「服务端应答无法识别」，BotError 命中 detailUnsupported 时无详情继续（0.3.10 回退），其余错误如实提示；canSaveModels=false 提示「这个服务商的模型不能在这里修改」；保存分流——草稿带详情经 provider-save（应答不采用为视图，成功后重读 providers 列表，重读失败提示「已保存，但刷新列表失败：…」），无详情沿用 provider-models-save
+      status: complete
+    app-dock-secret-card:
+      text: App CardsDockView 密钥卡：ref/file 交付用多行等宽编辑器（vault 保持单行 SecureField 不回显），显示交付说明（ref 一次性引用 24 小时；file 原样存临时文件保留换行、24 小时删除、Bot 只拿路径），按钮文案按交付（提供一次/存入文件/提交），提交值经 SecretEntry.submitted（ref/file 原样）并按 problem 校验
+      status: complete
+    app-secrets-external:
+      text: App SecretsConnectorsView 密钥行：外部条目（kind=external）显示「1Password」来源标签与读取状态标签（读取中/已就绪/出错，出错附 externalError 原因）；「更新值…」仅 canReplaceValue 的条目提供（外部引用不提供替换值，避免把引用静默改成存储值）
+      status: complete
+  Testing:
+    test-providers-detail:
+      text: XCTest（DshCore）：decodeDetail 用 provider-detail-043.json 断言各字段与 revision 原样文本；keptEntries 四分支（user 列表、deepseek/已声明继承、已声明空、目录叠加 overrides 的逐 id 合并）；adopt（异名 name、正数窗口、family 键选择）；entriesToSave（kept 优先/adopt/id 兜底）；saveDetailModels 请求体形状；detailUnsupported 用 provider-models-save-removed-043.json 断言 true、其他 bot/not-found false；draftFrom 详情分支（已有=keptEntries、revision 详情优先）；isLocal 配置档（local-claude-code@work 为真，@@/大写/超 32 位/未知 CLI/local-ollama 为假）
+      status: complete
+      command: swift test --package-path macos/Core --filter ModelProviders
+    test-secrets-external-dock:
+      text: XCTest（DshCore）：secrets-external-043.json 逐条解码（external/reference/externalStatus 三态/canReplaceValue=false）；externalStatusLabel 文案；SecretEntry delivery 解码（缺省与未知值回 vault、ref/file 保留）、submitted（ref/file 原样含换行、vault 去空白）、problem（file 原长超 16384 拒绝、trim 后过短拒绝、ref 按 trim 校验）；secret-refresh-external-043.json 应答可解析
+      status: complete
+      command: swift test --package-path macos/Core --filter SecretsSettings
+    core-regression:
+      text: DshCore 全量测试通过，无既有用例回归
+      status: complete
+      command: swift test --package-path macos/Core
+  Verification:
+    verify-ready:
+      text: strict-spec-cli ready macos-settings-compat-043 通过
+      status: complete
+      command: strict-spec-cli ready macos-settings-compat-043
+    verify-change:
+      text: strict-spec-cli verify macos-settings-compat-043 通过
+      status: complete
+      command: strict-spec-cli verify macos-settings-compat-043
+    full-regression:
+      text: 完整回归命令通过
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    mock-acceptance:
+      text: mock 验收（按 macos-feed-resume-043 已决的验收策略）：协议级——mock --manage --v043 下 provider-detail/provider-save 往返与默认 0.3.10 形态保存回退各验证一次；GUI 会话不可用时以 DshCore 单测、完整回归与 App 构建为归档证据并登记补验
+      status: complete
+      command: node scripts/mock-dsh-server.mjs --manage --v043
+testing_gates:
+  validation_task: test-providers-detail
+  unit_test_task: core-regression

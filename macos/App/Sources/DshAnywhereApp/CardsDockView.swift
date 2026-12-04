@@ -243,10 +243,9 @@ private struct SecretBody: View {
 
     @State private var value = ""
 
-    /// 与密钥设置页同口径校验：trim 后 4–16384 字符（SecretsSettings.valueProblem）。
-    private var problem: Bool {
-        let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.count < 4 || trimmed.count > 16384
+    /// 与密钥设置页同口径校验（SecretsSettings.valueProblem），file 交付另按原长校验（SecretEntry.problem）。
+    private var problem: String? {
+        payload.problem(value)
     }
 
     var body: some View {
@@ -259,8 +258,38 @@ private struct SecretBody: View {
                     .foregroundStyle(.secondary)
             }
             if payload.kind != "allow" {
-                SecureField(I18n.tr("输入密钥值（不回显，至少 4 个字符）", "Enter the key (hidden, at least 4 characters)"), text: $value)
-                    .disabled(busy)
+                if payload.rawValue {
+                    // 0.4.3 ref/file 交付：多行等宽输入（SwiftUI 无内建多行安全输入；值照旧不写日志），
+                    // 提交按原样（保留首尾空白与换行）
+                    TextEditor(text: $value)
+                        .font(.system(.caption, design: .monospaced))
+                        .frame(minHeight: 72)
+                        .overlay(alignment: .topLeading) {
+                            Text(I18n.tr("按原样粘贴（保留换行）", "Paste as-is (line breaks kept)"))
+                                .font(.system(.caption, design: .monospaced))
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 8).padding(.leading, 4)
+                                .allowsHitTesting(false)
+                                .opacity(value.isEmpty ? 1 : 0)
+                        }
+                        .disabled(busy)
+                } else {
+                    SecureField(I18n.tr("输入密钥值（不回显，至少 4 个字符）", "Enter the key (hidden, at least 4 characters)"), text: $value)
+                        .disabled(busy)
+                }
+                // 0.4.3 交付方式说明（网页端 SecretRequestCard 的 note/fileWarn）
+                switch payload.delivery {
+                case "ref":
+                    Text(I18n.tr("一次性引用：不保存到密钥设置，首次使用后删除，24 小时后过期。",
+                                 "One-time reference: not saved to Secrets, deleted on first use, and expires in 24 hours."))
+                        .font(.caption).foregroundStyle(.secondary)
+                case "file":
+                    Text(I18n.tr("将原样存入只有你的用户可读的临时文件（保留换行），24 小时后删除；Bot 只拿到文件路径。",
+                                 "Saved as-is (line breaks kept) to a temporary file only your user can read and deleted after 24 hours; the Bot gets only the file path."))
+                        .font(.caption).foregroundStyle(.secondary)
+                default:
+                    EmptyView()
+                }
             }
             HStack {
                 if payload.kind == "allow" {
@@ -269,13 +298,13 @@ private struct SecretBody: View {
                     }
                     .disabled(busy)
                 } else {
-                    Button(busy ? I18n.tr("提交中…", "Submitting…") : I18n.tr("提交", "Submit")) {
+                    Button(busy ? I18n.tr("提交中…", "Submitting…") : submitLabel) {
                         answer("secret-set", PendingDock.Requests.secretSet(
                             requestId: payload.id,
-                            value: value.trimmingCharacters(in: .whitespacesAndNewlines)
+                            value: payload.submitted(value)
                         ))
                     }
-                    .disabled(busy || problem)
+                    .disabled(busy || problem != nil)
                 }
                 Button(I18n.tr("取消", "Cancel")) {
                     answer("secret-cancel", PendingDock.Requests.secretCancel(payload.id))
@@ -284,6 +313,14 @@ private struct SecretBody: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var submitLabel: String {
+        switch payload.delivery {
+        case "ref": return I18n.tr("提供一次", "Provide once")
+        case "file": return I18n.tr("存入文件", "Save to file")
+        default: return I18n.tr("提交", "Submit")
+        }
     }
 }
 

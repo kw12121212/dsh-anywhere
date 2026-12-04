@@ -156,6 +156,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/android-on-resume-notice-f92767.yaml
+    swift-substring-string-nsrange-range-string-subs-c20c71:
+      title: Swift 的 Substring 索引不得跨 String 实例用于 NSRange/Range 构造：String(substring) 会重建存储使索引失效崩溃
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/swift-substring-string-nsrange-range-string-subs-c20c71.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运

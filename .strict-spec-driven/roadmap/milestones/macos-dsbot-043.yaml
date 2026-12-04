@@ -32,7 +32,7 @@ dependencies:
 risks:
   - Swift 并发模型与 Android executor 不同，代际守卫与游标推进须在同一 actor/串行队列上完成，避免旧连接迟到帧
   - macOS 客户端已随 1.10.0 发布：连接 0.4.3 时 MCP 访问页失效、服务商保存报 Unknown endpoint、feed 每 6 秒按断线处理——属线上缺陷；按用户决定排在 Windows 原生里程碑之后，期间 macOS 用户连接 0.4.3 远端会遇到上述问题
-status: proposed
+status: complete
 notes:
   - Android 对应实现：android/core SseParser/HttpSocket.feed/FeedSync/DsbotConnection/ModelProviders/PendingDock/SecretsSettings 与 app NativeShell.connectFeed（提交 df81d21）；评审要点见 dsbot-compat-043 归档与经验教训「SSE 续传游标只能在帧派发并处理后推进」
   - 2026-12-01 用户决定：新增的 dsbot-043-chat、dsbot-043-manage、macos-dsbot-043 全部排在 Windows 原生里程碑（windows-native-foundation…windows-native-release）之后
