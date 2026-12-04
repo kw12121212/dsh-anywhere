@@ -2,7 +2,7 @@ import Foundation
 
 /// 远端 DS-Bot / dsh 版本读取、基准比对与语义化比较（与 `DsbotVersions.kt` 对齐）。
 public enum DsbotVersions: Sendable {
-    public static let baselineDsBot = "0.3.10"
+    public static let baselineDsBot = "0.4.3"
     public static let baselineDsh = "0.2.2-rc.3"
 
     public struct Remote: Equatable, Sendable {

@@ -161,8 +161,11 @@ public actor MacosSessionController {
     private let sseStream: any SseStream
     private let electronConfigDirectories: [URL]
     private let sleepMs: @Sendable (Int64) async throws -> Void
+    private let nowMs: @Sendable () -> Int64
     private let noticesEnabled: @Sendable () -> Bool
     private let onChatEvent: @Sendable (ChatFeedEvent) -> Void
+    /// feed hello 未确认续传（resumed != true）时通知 App 重拉当前聊天页（feed-rotation-resume-043）。
+    private let onChatReload: @Sendable () -> Void
     private let onSnapshot: @Sendable (MacosSessionSnapshot) -> Void
 
     private var snapshot = MacosSessionSnapshot()
@@ -174,6 +177,8 @@ public actor MacosSessionController {
 
     private var localRevision: String?
     private var liveKey: String?
+    /// feed 续传游标（0.4.3 的 boot:seq；同一连接周期内跨轮换保留，新连接周期清空）。
+    private var feedResumeId: String?
     private var lastState: DsbotModels.State?
     private var lastRemoteVersion: DsbotVersions.Remote?
     private var capabilities: Capabilities = .legacy
@@ -206,8 +211,10 @@ public actor MacosSessionController {
         sleepMs: @escaping @Sendable (Int64) async throws -> Void = { ms in
             try await Task.sleep(nanoseconds: UInt64(max(ms, 0)) * 1_000_000)
         },
+        nowMs: @escaping @Sendable () -> Int64 = { Int64(Date.now.timeIntervalSince1970 * 1_000) },
         noticesEnabled: @escaping @Sendable () -> Bool = { true },
         onChatEvent: @escaping @Sendable (ChatFeedEvent) -> Void = { _ in },
+        onChatReload: @escaping @Sendable () -> Void = {},
         onSnapshot: @escaping @Sendable (MacosSessionSnapshot) -> Void = { _ in }
     ) {
         self.configStore = configStore
@@ -218,8 +225,10 @@ public actor MacosSessionController {
         self.sseStream = sseStream
         self.electronConfigDirectories = electronConfigDirectories
         self.sleepMs = sleepMs
+        self.nowMs = nowMs
         self.noticesEnabled = noticesEnabled
         self.onChatEvent = onChatEvent
+        self.onChatReload = onChatReload
         self.onSnapshot = onSnapshot
     }
 
@@ -635,6 +644,9 @@ public actor MacosSessionController {
     private func launchConnect(cleanUrl: String, preserveSyncCursor: Bool, skipInitialProbe: Bool) {
         stopActiveTask()
         let gen = generation
+        // 新连接周期（启动、回前台、会话重建）清空续传游标：游标只在同一周期内跨轮换保留
+        //（feed-rotation-resume-043）；revision/liveKey 按 preserveSyncCursor 决定是否保留。
+        feedResumeId = nil
         if !preserveSyncCursor {
             resetSyncCursor()
         } else {
@@ -708,40 +720,60 @@ public actor MacosSessionController {
 
         while !Task.isCancelled, generation == gen, isActive {
             let feedUrl = DsbotApi.url(base: cleanUrl, path: "/api/bot/feed")
+            // 续传游标只含 boot:seq（字母数字、连字符与冒号）；含 CR/LF 等控制字符时不发，防请求头注入
+            //（对齐 Java Character.isISOControl：C0、DEL 与 C1 区都不发）
+            var frameHeaders: [(name: String, value: String)] = [
+                ("Accept", "text/event-stream"), ("Cache-Control", "no-cache")
+            ]
+            if let resumeId = feedResumeId, !resumeId.isEmpty, !resumeId.unicodeScalars.contains(where: { $0.value < 0x20 || (0x7F...0x9F).contains($0.value) }) {
+                frameHeaders.append(("Last-Event-ID", resumeId))
+            }
             let feedHeaders: [(name: String, value: String)]
             do {
                 feedHeaders = try OriginHeaderPolicy.sanitize(
                     url: feedUrl,
                     allowedBaseUrl: cleanUrl,
                     cookieHeader: cookieStore.cookieHeader(forUrl: cleanUrl),
-                    headers: [("Accept", "text/event-stream"), ("Cache-Control", "no-cache")]
+                    headers: frameHeaders
                 )
             } catch {
                 setErrorScreen(cleanUrl: cleanUrl, reason: .other)
                 return
             }
 
+            let startedAt = nowMs()
+            var cleanEof = false
+            var sawFrame = false
+            let parser = SseParser()
             do {
                 let stream = try await sseStream.open(url: feedUrl, headers: feedHeaders)
                 guard !Task.isCancelled, generation == gen, isActive else { return }
-                backoffAttempt = 0
-                let parser = SseParser()
-
-                for try await chunk in stream {
-                    guard !Task.isCancelled, generation == gen, isActive else { return }
-                    for frame in parser.feed(chunk) {
-                        let control = await handleFeedFrame(frame, client: client, gen: gen)
-                        if control == .stopLoop {
-                            return
+                do {
+                    for try await chunk in stream {
+                        guard !Task.isCancelled, generation == gen, isActive else { return }
+                        for frame in parser.feed(chunk) {
+                            // 收到首帧才算订阅建立并重置退避（连接失败不得把退避清零，
+                            // 否则断线重连恒为 1 秒——feed-rotation-resume-043）
+                            if !sawFrame {
+                                sawFrame = true
+                                backoffAttempt = 0
+                            }
+                            let control = await handleFeedFrame(frame, client: client, gen: gen)
+                            if control == .stopLoop {
+                                return
+                            }
+                            // 该帧事件处理完成后才推进续传游标；旧连接迟到的帧因代际守卫已在上行退出
+                            if let id = frame.id {
+                                feedResumeId = id
+                            }
                         }
                     }
-                }
-                for frame in parser.finish() {
+                    cleanEof = true
+                    // 连接 EOF 不冲刷半帧（经验教训 sse-afbe33）：无空行结尾的帧不应派发，
+                    // 否则游标越过服务端未确认的帧造成永久丢帧。
+                } catch {
                     guard !Task.isCancelled, generation == gen, isActive else { return }
-                    let control = await handleFeedFrame(frame, client: client, gen: gen)
-                    if control == .stopLoop {
-                        return
-                    }
+                    // 读异常：cleanEof 保持 false，按断线分类
                 }
             } catch let streamErr as FeedStreamError {
                 guard !Task.isCancelled, generation == gen, isActive else { return }
@@ -766,6 +798,12 @@ public actor MacosSessionController {
             }
 
             guard !Task.isCancelled, generation == gen, isActive else { return }
+            let durationMs = nowMs() - startedAt
+            if FeedSync.isRotation(rotated: parser.rotated, lastEventId: parser.lastEventId, cleanEof: cleanEof, durationMs: durationMs) {
+                // 服务端轮换（约 6 秒）：同代际立即带游标重连，连接状态与退避都不变（不闪「正在重连」）
+                continue
+            }
+            // 断线：按指数退避重连
             snapshot.status = .reconnecting
             emitSnapshot()
             let delay = FeedSync.defaultBackoffMs(attempt: backoffAttempt)
@@ -852,6 +890,12 @@ public actor MacosSessionController {
         switch frame.event {
         case "hello":
             let feedHello = DsbotHello.decodeFeedHello(frame.data)
+            // 未续传（首连、游标失效、0.3.10 无 resumed）时断开窗口内的 message/stream 不会补发：
+            // 通知 App 补拉当前聊天页；0.4.3 续传成功（resumed=true）时服务端已按序补发，
+            // 重拉会清空流式气泡，跳过（feed-rotation-resume-043）。
+            if let feedHello, feedHello.needsChatReload {
+                onChatReload()
+            }
             if let feedHello, capabilities.shouldReread(feedHello) {
                 if let abort = await refreshVersionAndCapabilities(client: client, gen: gen) {
                     switch abort {

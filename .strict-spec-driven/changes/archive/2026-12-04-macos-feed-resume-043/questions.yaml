@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-feed-resume-043
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: macOS 原生客户端（已随 1.10.0 发布）连接 DS-Bot 0.4.3 远端时，feed 约每 6 秒被服务端轮换关闭而客户端按断线处理：状态条反复闪「正在重连」、当前聊天整页重拉并清空流式气泡、断开窗口内（Android dsbot-compat-043 实测 6056ms）live 事件丢失；远端重启后聊天也不重载。受影响的是连接 0.4.3 宿主的 macOS 用户，每次轮换（约每 6-7 秒）都会发生。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 里程碑 done_criteria：macOS App 连接 0.4.3 远端不显示版本提示条；feed 约每 6 秒轮换时状态保持在线、长流式回复跨轮换连续不清空、远端重启（/mock/feed-reboot）后聊天页重载。可由 mock --manage --v043 验收或 DshCore XCTest（feed-stream-043.sse 夹具）与完整回归观察验证。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: macOS 客户端已发布（1.10.0），0.4.3 兼容问题属线上缺陷（里程碑 risks 登记在案）；Android dsbot-compat-043 已落地并归档同一契约（tech/dsbot-api feed-rotation-resume-043），2026-12-01 用户决定 macos-dsbot-043 排在 Windows 原生里程碑之后启动，现在轮到本里程碑。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 0.3.10 远端行为完全不变（无 id 行、不轮换，按既有断线与指数退避路径）；连接状态条各状态语义、退避参数、失活断开与回前台补齐、notices 补齐、版本提示条交互不变（仅基准数值 0.3.10→0.4.3）；服务商保存迁移、本地 Agent 配置档、密钥 delivery、MCP 隐藏归 macos-settings-compat-043 变更；Electron/Android/Windows 客户端不动。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 只有一种读法：把 tech/dsbot-api feed-rotation-resume-043 已登记的 0.4.3 feed 轮换续传契约按 tech/macos-client 分层移植到 DshCore（纯逻辑）与 macOS App（装配），对齐 Android 修复后语义（半帧不推进、NUL 忽略、空 id 清空、存活≥1s 双分支轮换判定、退避只在新连接首帧后重置）；不引入 0.4.x 新功能（收件箱、附件、代审批等归后续里程碑）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: macos-acceptance-host
+    question: 本变更的 macOS 真机验收（mock --manage --v043 下长流式跨轮换连续、/mock/feed-reboot 后重载）何时、在哪台机器上进行？
+    context: 里程碑 macos-dsbot-043 的 intake 问题：此前 macos-native-manage 多个变更因机器级 GUI 会话退化改以单测与 CI 证据归档。影响 Verification 任务 mock-acceptance 的执行形式与本变更归档证据的构成（不影响 proposal 范围、spec delta、实现文件与测试——DshCore XCTest 均可在 Linux/macOS 无 GUI 运行）。推荐：有可用 macOS GUI 会话时构建 App 连 mock --manage --v043 做真机验收；不可用时以 DshCore 单测、完整回归与 Package 工作流 macOS 产物构建成功为证据归档并登记补验（先例 macos-prefs-appearance）。备选：仅记录自动化证据、验收无限期后补。
+    answer: 按里程碑 macos-dsbot-043 intake 登记的决策策略执行：当前开发机即 macOS（本仓库宿主），实现完成后先尝试真机验收——构建 App 连 node scripts/mock-dsh-server.mjs --manage --v043，验证长流式回复跨轮换连续、状态条在线、/mock/feed-reboot 后聊天重载；若 GUI 会话不可用或验收无法进行，则按 macos-prefs-appearance 先例以 DshCore 单测、完整回归命令通过与 Package 工作流 macOS 产物构建成功为归档证据，并在里程碑登记补验待办。
+    status: resolved
+    answered_by: roadmap

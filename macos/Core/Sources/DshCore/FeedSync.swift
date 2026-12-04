@@ -16,6 +16,8 @@ public final class FeedSync {
 
     public private(set) var localRevision: String?
     public private(set) var liveKey: String?
+    /// 续传游标：最近一次 feed 连接收到的事件 id（0.4.3 的 boot:seq；0.3.10 为 nil）。
+    public private(set) var resumeId: String?
     public private(set) var isConnected: Bool = false
     private var backoffAttempt: Int = 0
 
@@ -30,6 +32,14 @@ public final class FeedSync {
     public func reset() {
         localRevision = nil
         liveKey = nil
+        resumeId = nil
+    }
+
+    /// 已处理完一个带 id 的帧（或连接结束时的最近 id）：推进续传游标；nil 时保留上一个。
+    public func onFeedId(_ lastEventId: String?) {
+        if let lastEventId {
+            resumeId = lastEventId
+        }
     }
 
     public func onConnected() {
@@ -92,5 +102,16 @@ public final class FeedSync {
     public static func defaultBackoffMs(attempt: Int) -> Int64 {
         let clamped = min(max(attempt, 0), 16)
         return min(Int64(1_000) << clamped, 60_000)
+    }
+
+    /// 正常结束被视为轮换所需的最短存活（防服务端立即关流造成紧密重连循环）。
+    public static let rotationMinLifetimeMs: Int64 = 1_000
+
+    /// feed 连接结束是否为服务端轮换（tech/dsbot-api 的 feed-rotation-resume-043）：连接存活不少于
+    /// `rotationMinLifetimeMs`（两个分支都要，防异常代理或服务端立即关流造成零延迟死循环），且收到
+    /// `: rotate` 注释，或本连接收到过带 id 的帧（0.4.x 才有）并由服务端正常关流——上游忙时不写注释直接关流。
+    /// 其余（读异常、超时、存活过短、0.3.10 无 id）都是断线。
+    public static func isRotation(rotated: Bool, lastEventId: String?, cleanEof: Bool, durationMs: Int64) -> Bool {
+        durationMs >= rotationMinLifetimeMs && (rotated || (lastEventId != nil && cleanEof))
     }
 }

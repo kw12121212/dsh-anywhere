@@ -44,7 +44,8 @@ final class DsbotSystemTests: XCTestCase {
         XCTAssertFalse(u.bot.available)
         XCTAssertEqual("0.2.2-rc.3", u.dsh?.current)
         XCTAssertTrue(DsbotSystem.showsDsh(u.dsh))
-        XCTAssertEqual(DsbotSystem.Baseline.matched, DsbotSystem.baseline(u))
+        // 已测基准升到 0.4.3（macos-feed-resume-043）：0.3.10 夹具现为不一致
+        XCTAssertEqual(DsbotSystem.Baseline.mismatched, DsbotSystem.baseline(u))
         XCTAssertFalse(DsbotSystem.installing(u))
     }
 

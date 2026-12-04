@@ -32,12 +32,20 @@ public enum DsbotHello: Sendable {
         public let api: Int?
         public let boot: String?
         public let seq: Int64?
+        /// 0.4.3 起的续传结果：true = 服务端已按游标补发断开期间的事件；旧版缺省 nil。
+        public let resumed: Bool?
 
-        public init(revision: String?, api: Int?, boot: String?, seq: Int64?) {
+        public init(revision: String?, api: Int?, boot: String?, seq: Int64?, resumed: Bool? = nil) {
             self.revision = revision
             self.api = api
             self.boot = boot
             self.seq = seq
+            self.resumed = resumed
+        }
+
+        /// 是否需要重拉当前聊天页：只有服务端确认续传（resumed == true）时断开期间的 message/stream 已补发。
+        public var needsChatReload: Bool {
+            resumed != true
         }
     }
 
@@ -64,7 +72,8 @@ public enum DsbotHello: Sendable {
             revision: obj.scalarString("revision"),
             api: obj.int("api"),
             boot: obj.string("boot"),
-            seq: obj.int64("seq")
+            seq: obj.int64("seq"),
+            resumed: obj.bool("resumed")
         )
     }
 }

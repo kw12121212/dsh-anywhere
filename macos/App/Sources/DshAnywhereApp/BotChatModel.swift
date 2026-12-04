@@ -106,6 +106,12 @@ final class BotChatModel {
         exchangesText = nil
     }
 
+    /// feed hello 未确认续传时补拉当前私聊（feed-rotation-resume-043）；未打开时不动。
+    func refreshFromFeed() {
+        guard botId != nil else { return }
+        refresh(jumpToBottomOnFirst: false)
+    }
+
     /// 后台刷新（ReadFlight 单飞 + ChatRefresh 合并）。
     private func refresh(jumpToBottomOnFirst: Bool) {
         guard let botId else { return }
