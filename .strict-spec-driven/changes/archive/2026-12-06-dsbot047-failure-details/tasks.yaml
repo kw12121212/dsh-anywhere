@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-failure-details
+sections:
+  Implementation:
+    failure-detail-render:
+      text: ChatRender event 分支：failed 事件（obj.event=="failed"）的 SystemLine 文本追加 failureDetail（status → 「 · HTTP <n>」、requestId → 「 · 请求 id <id>」，EN「 · request id <id>」；缺省不追加）；ChatItem 无需新字段（读 raw）
+      status: complete
+  Testing:
+    unit-tests:
+      text: core JUnit：failureDetail 组装（status/requestId 组合、缺省、非 failed 事件不受影响）与 event 分支渲染断言
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    shape-check:
+      text: 0.4.7 源码核对（replyItem 事件分支透传 status/requestId）已由 diff 审计登记；无独立真实验收样本（本机团队无 failed 事件），按源码形态覆盖
+      status: complete
+testing_gates:
+  validation_task: unit-tests
+  unit_test_task: unit-tests

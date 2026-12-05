@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-047-baseline
+sections:
+  Implementation:
+    bump-macos-baseline:
+      text: DshCore DsbotVersions.baselineDsBot 0.4.3→0.4.7，文档注释同步 dsbot-compat-047 实测出处；FeedResumeTests/SessionTransportTests 的干净连接用例改用 update-check-047.json；DsbotSystemTests 基准用例补 0.4.3 旧基准 mismatched 断言并改用 047 夹具 matched
+      status: complete
+  Testing:
+    macos-core-tests:
+      text: swift test --package-path macos/Core 全绿（Linux 宿主同命令；Windows 经 WSL）
+      status: complete
+      command: swift test --package-path macos/Core
+  Verification:
+    no-verification-extra:
+      text: 回归验证由完整回归命令承担（compat-047-android 的 full-regression 已在本轮跑通；本变更只动常量/测试/规格，macos-core-tests 为专项门）
+      status: complete
+testing_gates:
+  validation_task: macos-core-tests
+  unit_test_task: macos-core-tests

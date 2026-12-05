@@ -123,7 +123,76 @@ final class ProvidersModel {
                 }
                 return
             }
-            self.drafts[p.id] = ModelProviders.draftFrom(fp, ModelProviders.discovered(v2), fresh.revision)
+            // 0.4.3：provider-detail 给出当前保存着的条目与 revision，保存走 provider-save 整表替换；
+            // 0.3.10 不认识该端点（Unknown endpoint）→ 无详情草稿，保存沿用 provider-models-save
+            //（tech/dsbot-api provider-endpoints）。
+            let r3 = await self.model.chatAction(endpoint: "provider-detail", payloadJson: ModelProviders.Requests.detail(p.id))
+            var detail: ModelProviders.Detail?
+            switch r3 {
+            case .ok(let v3):
+                guard let d = ModelProviders.decodeDetail(v3) else {
+                    self.error = I18n.tr("服务端应答无法识别", "The server answer could not be read")
+                    return
+                }
+                detail = d
+            case .botError(let code, let message):
+                guard ModelProviders.detailUnsupported(code: code, message: message) else {
+                    self.error = BotManage.errorText(code: code, message: message)
+                    return
+                }
+                detail = nil
+            case .failure:
+                self.error = BotManage.errorText(code: nil, message: nil)
+                return
+            }
+            if let detail, !detail.canSaveModels {
+                self.error = I18n.tr("这个服务商的模型不能在这里修改", "This provider's models can't be changed here")
+                return
+            }
+            self.drafts[p.id] = ModelProviders.draftFrom(fp, ModelProviders.discovered(v2), fresh.revision, detail: detail)
+        }
+    }
+
+    /// 0.4.3 保存（provider-save）：应答是服务商详情而非 providers 视图——不采用应答，
+    /// 成功后重读 providers 刷新列表（重读失败提示已保存但列表未刷新）。
+    func saveDetail(_ p: ModelProviders.Provider, _ d: ModelProviders.Draft) {
+        let key = "pv:\(p.id):models"
+        guard !inFlight.contains(key) else { return }
+        guard let detail = d.detail else { return }
+        inFlight.insert(key)
+        error = nil
+        Task { [weak self] in
+            guard let self else { return }
+            defer { self.inFlight.remove(key) }
+            let result = await self.model.chatAction(
+                endpoint: "provider-save",
+                payloadJson: ModelProviders.Requests.saveDetailModels(p.id, d.revision, ModelProviders.entriesToSave(detail, d))
+            )
+            switch result {
+            case .ok:
+                self.drafts[p.id] = nil
+                // provider 族写端点只换模型目录（dropCatalog）不推进 revision，SSE 不会触发重取：
+                // 保存成功即补拉 state（与 act() 同理），无论后续列表重读成败
+                await self.model.refreshState()
+                let reread = await self.model.chatAction(endpoint: "providers", payloadJson: ModelProviders.Requests.list())
+                switch reread {
+                case .ok(let value):
+                    if let v = ModelProviders.decode(value) {
+                        self.gen += 1
+                        self.load = .ok(v)
+                    }
+                case .botError(let code, let message):
+                    self.error = I18n.tr("已保存，但刷新列表失败：", "Saved, but the list could not be refreshed: ")
+                        + BotManage.errorText(code: code, message: message)
+                case .failure:
+                    self.error = I18n.tr("已保存，但刷新列表失败：", "Saved, but the list could not be refreshed: ")
+                        + BotManage.errorText(code: nil, message: nil)
+                }
+            case .botError(let code, let message):
+                self.error = BotManage.errorText(code: code, message: message)
+            case .failure:
+                self.error = BotManage.errorText(code: nil, message: nil)
+            }
         }
     }
 
@@ -465,9 +534,14 @@ private struct ProviderRowView: View {
     }
 
     private func save(_ d: ModelProviders.Draft) {
-        providers.act(key: "pv:\(p.id):models", endpoint: "provider-models-save",
-                      payloadJson: ModelProviders.Requests.saveModels(p.id, d)) {
-            providers.cancelDraft(p.id)
+        // 0.4.3 草稿带详情 → provider-save 整表替换；无详情（0.3.10）→ 既有端点
+        if d.detail != nil {
+            providers.saveDetail(p, d)
+        } else {
+            providers.act(key: "pv:\(p.id):models", endpoint: "provider-models-save",
+                          payloadJson: ModelProviders.Requests.saveModels(p.id, d)) {
+                providers.cancelDraft(p.id)
+            }
         }
     }
 

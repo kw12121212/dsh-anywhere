@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    voice-input:
+      strength: MUST
+      statement: 私聊与群聊输入栏的语音听写：远端 live 视图 speech 键为真时输入栏显示麦克风按钮，按住录音、松开转写，转写文字追加插入输入框（不自动发送）；录音只在内存处理（不写磁盘、不写日志），时长或字节超限本地截断并提示；speech-transcribe 失败显示服务端原因且不丢弃已有输入内容；speech 键缺失或为假（0.3.10）不显示麦克风；首次使用申请 RECORD_AUDIO 权限，拒绝时提示去系统设置开启
+      scenarios:
+        mic-shown-when-speech-live:
+          - GIVEN: 远端为 0.4.3 且 live 视图 speech 为真
+          - WHEN: 用户打开私聊或群聊
+          - THEN: 输入栏显示麦克风按钮（speech 为假或缺失时不显示）
+        hold-transcribe-insert:
+          - GIVEN: 麦克风可见且 RECORD_AUDIO 已授权
+          - WHEN: 用户按住麦克风说话数秒后松开
+          - THEN: 录音经 speech-transcribe 转写，文字追加插入输入框，用户可编辑后手动发送
+        transcribe-fail-shown:
+          - GIVEN: 麦克风可见
+          - WHEN: 转写请求被服务端拒绝（bot/invalid 或 bot/unavailable）
+          - THEN: 输入栏区域显示服务端原因，已有输入内容保留
+        over-limit-truncated:
+          - GIVEN: 录音持续到 120 秒
+          - WHEN: 时限到达
+          - THEN: 本地停止录音并截断提示，已录音频继续走转写
+        permission-denied-hint:
+          - GIVEN: RECORD_AUDIO 未授权
+          - WHEN: 用户按住麦克风
+          - THEN: 不录音并提示去系统设置开启，不反复申请
+  MODIFIED: {}
+  REMOVED: {}

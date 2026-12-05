@@ -16,6 +16,8 @@ import { createBotTasks } from './mock-dsh-bot-tasks.mjs'
 import { createDeepSeekServices } from './mock-dsh-deepseek-services.mjs'
 import { createComputer } from './mock-dsh-computer.mjs'
 import { createMcp } from './mock-dsh-mcp.mjs'
+import { createApi } from './mock-dsh-api.mjs'
+import { createAppearance } from './mock-dsh-appearance.mjs'
 import { createMemory } from './mock-dsh-memory.mjs'
 
 const MODELS = [
@@ -27,22 +29,25 @@ const MODELS = [
 const EFFORTS = { 'deepseek/v4': { efforts: MODELS[0].reasoning.efforts } }
 
 export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = false, pushFeed = () => {} } = {}) {
+  // android-team-home 证据数据：条目 lastAt 新旧梯度（15s 前到 2 天前）
+  const nowMs = Date.now()
+  const eLastAt = [30_000, 6 * 3_600_000, 90_000, 48 * 3_600_000, 2 * 24 * 3_600_000, 15_000, 5 * 3_600_000, 26 * 3_600_000].map((d) => nowMs - d)
   const team = {
     revision: 100,
     mainBotIds: ['bot-1'],
     bots: {
-      'bot-1': { id: 'bot-1', name: '研究主管', role: '研究', instructions: '负责团队研究计划。', color: 'deepseek', avatar: { shape: 'whale' }, model: 'deepseek/v4', appliedModel: 'deepseek/v4', effort: 'high', capabilities: ['notes', 'web-pack'], packs: [] },
-      'bot-2': { id: 'bot-2', name: '运维值班', role: '运维', instructions: '处理告警。', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/work/ops', sectionId: 'sec-1', capabilities: [], packs: ['local-fs'] },
-      'bot-3': { id: 'bot-3', name: '写作搭档', role: '写作', instructions: '', model: 'deepseek/v4', appliedModel: 'deepseek/v4', workDir: '/work/writing', permission: 'workspace-write' },
-      'bot-4': { id: 'bot-4', name: '采购助理', role: '', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash' },
+      'bot-1': { id: 'bot-1', lastAt: eLastAt[0], name: '研究主管', role: '研究', instructions: '负责团队研究计划。', color: 'deepseek', avatar: { shape: 'whale' }, model: 'deepseek/v4', appliedModel: 'deepseek/v4', effort: 'high', capabilities: ['notes', 'web-pack'], packs: [] },
+      'bot-2': { id: 'bot-2', lastAt: eLastAt[1], name: '运维值班', role: '运维', instructions: '处理告警。', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/work/ops', sectionId: 'sec-1', capabilities: [], packs: ['local-fs'] },
+      'bot-3': { id: 'bot-3', lastAt: eLastAt[2], name: '写作搭档', role: '写作', instructions: '', model: 'deepseek/v4', appliedModel: 'deepseek/v4', workDir: '/work/writing', permission: 'workspace-write' },
+      'bot-4': { id: 'bot-4', lastAt: eLastAt[3], name: '采购助理', role: '', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash' },
       // 工作文件夹已在电脑上被删除（不在目录树里）：选择页起点读不到时应退回主目录（dsbot-folders）
       // 私有 Bot：不能进群（dsbot-group-manage 候选列表不显示）
-      'bot-6': { id: 'bot-6', name: '私密助理', role: '', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/home/user/notes', private: true },
-      'bot-5': { id: 'bot-5', name: '归档助理', role: '归档', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/work/gone' },
+      'bot-6': { id: 'bot-6', lastAt: eLastAt[4], name: '私密助理', role: '', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/home/user/notes', private: true },
+      'bot-5': { id: 'bot-5', lastAt: eLastAt[5], name: '归档助理', role: '归档', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/work/gone' },
     },
     rooms: {
-      'room-1': { id: 'room-1', name: '项目群', named: true, color: 'violet', members: ['bot-1', 'bot-2'], admin: 'bot-1', mode: 'admin', notice: '' },
-      'room-2': { id: 'room-2', name: '闲聊群', named: true, members: ['bot-3', 'bot-4'], admin: null, mode: 'everyone', notice: '周五下午茶' },
+      'room-1': { id: 'room-1', lastAt: eLastAt[6], name: '项目群', named: true, color: 'violet', members: ['bot-1', 'bot-2'], admin: 'bot-1', mode: 'admin', notice: '' },
+      'room-2': { id: 'room-2', lastAt: eLastAt[7], name: '闲聊群', named: true, members: ['bot-3', 'bot-4'], admin: null, mode: 'everyone', notice: '周五下午茶' },
     },
     sections: [{ id: 'sec-1', name: '常用' }],
     privateArchives: [{ id: 'old-1', name: '旧私有助理', workDir: '/work/old-private' }],
@@ -92,7 +97,7 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
   storedAttachments.set('att-room-doc', { name: 'group-spec.txt', mime: 'text/plain', data: seedGroupDoc })
   const botChats = {
     'bot-1': v043 ? [
-      { kind: 'user', text: '这是从微信转发过来的参考文件', turn: 1, seq: 1, time: Date.now() - 120_000, sessionId: 's-bot-1', via: 'weixin',
+      { kind: 'user', text: '这是从微信转发过来的参考文件', turn: 1, seq: 1, time: Date.now() - 3_600_000, sessionId: 's-bot-1', via: 'weixin',
         imageRefs: [{ attachmentId: 'att-seed-img', mime: 'image/png', name: 'preview.png' }],
         fileRefs: [{ attachmentId: 'att-seed-doc', name: 'report-043.md', bytes: seedReport.length }] },
       { kind: 'bot', text: '已收到来自微信的图片与 report-043.md。', turn: 1, seq: 2, time: Date.now() - 110_000, sessionId: 's-bot-1' },
@@ -103,7 +108,7 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
   }
   const roomChats = {
     'room-1': v043 ? [
-      { id: '1', kind: 'user', text: '群里同步一份文档', turn: 1, seq: 1, time: Date.now() - 90_000,
+      { id: '1', kind: 'user', text: '群里同步一份文档', turn: 1, seq: 1, time: Date.now() - 3_600_000,
         fileRefs: [{ attachmentId: 'att-room-doc', name: 'group-spec.txt', bytes: seedGroupDoc.length }] },
       { id: '2', kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'deepseek', text: '已查看 group-spec.txt，附上汇总报告。', turn: 1, seq: 2, time: Date.now() - 80_000,
         files: [{ name: 'report-043.md', sessionId: 'room-1', seq: 2, index: 0 }] },
@@ -276,7 +281,7 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
   }
   // live 键随 Agent 工作状态、浏览器持有状态、待审批列表、0.4.3 收件箱、增量同步、暂停工作与排队/转后台变化（上游 liveAnswer 按 live 内容生成键）
-  const liveKey = () => 'manage-' + team.revision + '-' + Object.keys(team.agentRunning).sort().join(',') + '-' + JSON.stringify(team.approvals) + '-' + JSON.stringify(browser.holds) + '-' + JSON.stringify(caps.enabled ? capabilityStatuses() : {}) + '-' + conn.liveKey() + '-' + im.liveKey() + '-' + secrets.liveKey() + '-' + mcp.liveKey() + '-' + (inboxCfg.enabled ? JSON.stringify(inboxView()) : 'no-inbox') + '-' + (liveSync.enabled ? JSON.stringify({ botTails: liveSync.botTails, activeRooms: [...liveSync.activeRooms] }) : 'no-live-sync') + '-' + JSON.stringify(pausedWork.items) + '-' + JSON.stringify(pausedWork.roomIdlePaused) + '-' + JSON.stringify(queueSteer.workingBots) + '-' + JSON.stringify(queueSteer.sessionQueues) + '-' + JSON.stringify(queueSteer.canBackground) + '-' + JSON.stringify(userQuestions.items)
+  const liveKey = () => 'manage-' + team.revision + '-' + Object.keys(team.agentRunning).sort().join(',') + '-' + JSON.stringify(team.approvals) + '-' + JSON.stringify(browser.holds) + '-' + JSON.stringify(caps.enabled ? capabilityStatuses() : {}) + '-' + conn.liveKey() + '-' + im.liveKey() + '-' + secrets.liveKey() + '-' + mcp.liveKey() + '-' + api.liveKey() + '-' + (inboxCfg.enabled ? JSON.stringify(inboxView()) : 'no-inbox') + '-' + (liveSync.enabled ? JSON.stringify({ botTails: liveSync.botTails, activeRooms: [...liveSync.activeRooms] }) : 'no-live-sync') + '-' + JSON.stringify(pausedWork.items) + '-' + JSON.stringify(pausedWork.roomIdlePaused) + '-' + JSON.stringify(queueSteer.workingBots) + '-' + JSON.stringify(queueSteer.sessionQueues) + '-' + JSON.stringify(queueSteer.canBackground) + '-' + JSON.stringify(userQuestions.items)
   // 工作文件夹（dsbot-folders，ds-bot 0.3.10 folders.js 形态）：内存目录树；/home/user/.dsh 是数据目录（guarded）
   const DIRS = new Set(['/', '/home', '/home/user', '/home/user/projects', '/home/user/projects/alpha', '/home/user/projects/beta',
     '/home/user/notes', '/home/user/.config', '/home/user/.dsh', '/home/user/.dsh/ds-bot', '/home/user/.dsh/ds-bot/workspace',
@@ -330,7 +335,7 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
   // 连接器与邮箱（dsbot-connectors-mail，见 mock-dsh-connectors.mjs）
   const conn = createConnectors({ bump, botExists: (id) => Boolean(team.bots[id]) })
   // 本地 Agent（dsbot-local-agents，见 mock-dsh-local-agents.mjs）：不在 state 中
-  const localAgents = createLocalAgents()
+  const localAgents = createLocalAgents({ v043 })
   // 模型服务商（dsbot-models-providers，见 mock-dsh-providers.mjs）：也是 state.models 目录的来源
   const providers = createProviders({ v043 })
   // DeepSeek 服务（dsbot-deepseek-services，见 mock-dsh-deepseek-services.mjs）：key 状态联动 providers.deepseek
@@ -341,6 +346,12 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
   const secrets = createSecrets({ bump, pushLive, botExists: (id) => Boolean(team.bots[id]), v043 })
   // 关于 DS Bot 与诊断（dsbot-system-about，见 mock-dsh-system.mjs）：不在 state 中，--manage 下也应答连接时的 update-check
   const system = createSystem()
+  // 语音听写失败注入（dsbot043-voice-input 验收）：/mock/speech?fail=1 让 speech-transcribe 回 bot/unavailable
+  let speechFail = false
+  const setSpeech = (params) => {
+    speechFail = String(params.get('fail') ?? '0') === '1'
+    return { fail: speechFail }
+  }
   // 用量（dsbot-usage，见 mock-dsh-usage.mjs）：不在 state 中，按团队当前名称描述 owner
   const usage = createUsage({ team })
   // IM 接入（dsbot-im-bridges，见 mock-dsh-im.mjs）
@@ -354,8 +365,34 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     bots: () => Object.fromEntries(Object.values(team.bots).map((b) => [b.id, { ...b, main: team.mainBotIds.includes(b.id) }])),
     roomExists: (id) => Boolean(team.rooms[id]),
   })
+  // 外部 API（dsbot043-api-access，见 mock-dsh-api.mjs）：0.4.3 的 live.api 视图与 api-* 端点，
+  // 取代 mcp 视图（上游 0.4.3 不再下发 state.mcp），不推进 revision
+  const api = createApi({
+    pushLive,
+    v043,
+    bots: () => Object.fromEntries(Object.values(team.bots).map((b) => [b.id, { ...b, main: team.mainBotIds.includes(b.id) }])),
+    roomExists: (id) => Boolean(team.rooms[id]),
+  })
+  // 外观（dsbot043-appearance，见 mock-dsh-appearance.mjs）：prefs.themes/appearance 与 bots/rooms 的
+  // background、set-chat-background（rt.save → bump）与 background-picture（READS），v043=false 不启用
+  const appearance = createAppearance({
+    pushLive,
+    bump,
+    v043,
+    botsMap: () => team.bots,
+    roomsMap: () => team.rooms,
+    prefs: () => team.prefs,
+    readOnly: () => [mcp.readOnly(), computer.readOnly(), api.readOnly()].find((r) => r !== null) ?? null,
+  })
   // 记忆面板（dsbot-memory，见 mock-dsh-memory.mjs）：不在 state 中；state.memory 开关经 stateFields 并入
   const memory = createMemory({ team, botExists: (id) => Boolean(team.bots[id]), roomExists: (id) => Boolean(team.rooms[id]) })
+
+  // 0.4.3 手机 state 的 slim 形态（mobile.js slimAvatars 对 bots 与 rooms 一致处理）：
+  // 头像 image 换成 imageRef（内容寻址 ref），照片经 avatar {botId|roomId} 读取
+  const slimAvatar = (entry) => {
+    if (!v043 || !entry.avatar?.image) return entry
+    return { ...entry, avatar: { ...entry.avatar, imageRef: avatarRefOf(entry.avatar.image), image: undefined } }
+  }
 
   function view() {
     return {
@@ -365,11 +402,16 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
       mainBotIds: team.mainBotIds,
       bots: Object.values(team.bots).map((b) => {
         const tasks = botTasks.tasksViewOf(b.id)
-        return { ...b, sessionId: botSessions[b.id] ?? ('s-' + b.id), parts: botParts[b.id] ?? [], ...(tasks.length > 0 ? { tasks } : {}) }
+        return slimAvatar({ ...b, sessionId: botSessions[b.id] ?? ('s-' + b.id), parts: botParts[b.id] ?? [], ...(tasks.length > 0 ? { tasks } : {}) })
       }),
-      rooms: Object.values(team.rooms).map((r) => ({ ...r, sessionId: r.id, parts: [], ...(pausedWork.roomIdlePaused[r.id] ? { idlePaused: pausedWork.roomIdlePaused[r.id] } : {}) })),
+      rooms: Object.values(team.rooms).map((r) => {
+        return slimAvatar({ ...r, sessionId: r.id, parts: [], ...(pausedWork.roomIdlePaused[r.id] ? { idlePaused: pausedWork.roomIdlePaused[r.id] } : {}) })
+      }),
       sections: team.sections,
       privateArchives: team.privateArchives,
+      // 0.4.3 live 视图键（channel.js live() 随 state 应答下发）：speech 表示宿主
+      // speechController 存在；mock 按 v043 开关模拟「宿主装了 Voice Input 服务」
+      ...(v043 ? { speech: true } : {}),
       models: providers.catalog(),
       modelsKey: providers.modelsKey(),
       defaultModel: 'deepseek/v4',
@@ -399,9 +441,14 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
       ...im.view(),
       ...secrets.view(),
       computer: computer.view(),
-      ...mcp.liveFields(),
-      // /mock/computer?readOnly=… 与 /mock/mcp?readOnly=… 同时体现在 state.readOnly（上游只有一个只读来源）
-      ...((mcp.readOnly() ?? computer.readOnly()) !== null ? { readOnly: mcp.readOnly() ?? computer.readOnly() } : {}),
+      // 0.4.3 由 api 视图取代 mcp（dsbot043-api-access 设计决策 api-presence-gating）
+      ...(v043 ? {} : mcp.liveFields()),
+      ...api.liveFields(),
+      // /mock/computer?readOnly=… 与 /mock/mcp?readOnly=…（0.4.3 为 /mock/api?readOnly=…）同时体现在 state.readOnly（上游只有一个只读来源）
+      ...(() => {
+        const reason = [mcp.readOnly(), computer.readOnly(), api.readOnly()].find((r) => r !== null)
+        return reason !== undefined ? { readOnly: reason } : {}
+      })(),
     }
   }
 
@@ -425,17 +472,40 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     return `${stem} ${index}`
   }
 
+  // 0.4.3 Agent 预设样例（roster.js agentPresetRows 形态；broken 为不可用原因）与手机头像引用形态
+  const agentPresets = [
+    { id: 'standard' },
+    { id: 'spike-research', name: 'Spike 研究', description: '带检索与引用的研究流水线' },
+    { id: 'spike-broken', broken: 'its persona replaces the Bot identity' },
+  ]
+  const avatarRefOf = (image) => createHash('sha256').update(image).digest('hex')
+  const cleanPresetPick = (value) => {
+    if (value === undefined) return undefined
+    if (value === null) return null
+    const id = String(value).trim()
+    return id === '' ? null : id
+  }
+  // presetUsable 文案（FINDINGS §59 实测/源码核对）
+  const checkedPreset = (id) => {
+    const row = agentPresets.find((preset) => preset.id === id)
+    if (row === undefined) throw new Error(`The agent preset "${id}" is not available in this DeepSeek Harness. Pick another preset in the Bot's settings.`)
+    if (row.broken !== undefined) throw new Error(`The agent preset "${id}" cannot run: ${row.broken}. Pick another preset in the Bot's settings.`)
+    return id
+  }
+
   function createBot(p) {
     const name = String(p.name ?? '').trim().slice(0, 40)
     if (!name) throw new Error('A Bot needs a name')
     if (nameTaken(name)) throw new Error(`A Bot named ${name} already exists`)
     if (p.effort && !p.model) throw new Error('Pick a model before choosing a thinking level')
+    const presetPick = v043 ? cleanPresetPick(p.agentPreset) : undefined
+    if (presetPick) checkedPreset(presetPick)
     const id = 'bot-' + ++team.seq
     team.bots[id] = {
       id, name, role: String(p.role ?? '').trim().slice(0, 24), instructions: String(p.instructions ?? '').trim(),
       ...(p.color ? { color: p.color } : {}), ...(p.avatar ? { avatar: p.avatar } : {}),
       model: p.model ?? 'deepseek/v4', appliedModel: p.model ?? 'deepseek/v4', ...(p.effort ? { effort: p.effort } : {}),
-      ...(p.workDir ? { workDir: p.workDir } : {}),
+      ...(p.workDir ? { workDir: p.workDir } : {}), ...(presetPick ? { agentPreset: presetPick } : {}),
     }
     return team.bots[id]
   }
@@ -443,6 +513,12 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
   function updateBot(p) {
     const bot = team.bots[p.id]
     if (!bot) throw new Error('Unknown Bot')
+    // Agent 预设先校验（roster.js:681：checked first，被拒时其余字段也不改）；cleanPreset：undefined 不变、null 清除
+    let presetPick
+    if (v043 && p.agentPreset !== undefined) {
+      presetPick = cleanPresetPick(p.agentPreset)
+      if (presetPick) checkedPreset(presetPick)
+    }
     // 文件夹先校验（上游先检查，失败时其余字段也不改）
     const moving = p.workDir !== undefined
     const workDir = moving ? cleanWorkDir(p.workDir) : undefined
@@ -469,22 +545,62 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     if (p.permission !== undefined) bot.permission = p.permission
     if (p.private !== undefined) { if (p.private) bot.private = true; else delete bot.private }
     if (moving) { if (workDir) bot.workDir = workDir; else delete bot.workDir }
+    if (presetPick !== undefined) { if (presetPick === null) delete bot.agentPreset; else bot.agentPreset = presetPick }
     return bot
   }
 
   function handle(endpoint, p) {
-    const connected = conn.handle(endpoint, p, ok, fail) ?? im.handle(endpoint, p, ok, fail) ?? localAgents.handle(endpoint, p, ok, fail) ?? providers.handle(endpoint, p, ok, fail) ?? deepseekServices.handle(endpoint, p, ok, fail) ?? schedules.handle(endpoint, p, ok, fail) ?? secrets.handle(endpoint, p, ok, fail) ?? system.handle(endpoint, p, ok, fail) ?? usage.handle(endpoint, p, ok) ?? botTasks.handle(endpoint, p, ok, fail) ?? computer.handle(endpoint, p, ok, fail) ?? mcp.handle(endpoint, p, ok, fail) ?? memory.handle(endpoint, p, ok, fail)
+    const connected = conn.handle(endpoint, p, ok, fail) ?? im.handle(endpoint, p, ok, fail) ?? localAgents.handle(endpoint, p, ok, fail) ?? providers.handle(endpoint, p, ok, fail) ?? deepseekServices.handle(endpoint, p, ok, fail) ?? schedules.handle(endpoint, p, ok, fail) ?? secrets.handle(endpoint, p, ok, fail) ?? system.handle(endpoint, p, ok, fail) ?? usage.handle(endpoint, p, ok) ?? botTasks.handle(endpoint, p, ok, fail) ?? computer.handle(endpoint, p, ok, fail) ?? mcp.handle(endpoint, p, ok, fail) ?? api.handle(endpoint, p, ok, fail) ?? appearance.handle(endpoint, p, ok, fail) ?? memory.handle(endpoint, p, ok, fail)
     if (connected) return connected
     try {
       switch (endpoint) {
         case 'state':
           // 上游 channel.js：since 命中且 live 键相同只回三键；live 键变了附带 live 字段（work / browserHolds / inbox / secrets / secretStore 等）
           // 上游：since 命中且 models 未给或与当前目录签名相同才回 unchanged
-          if (p.since === team.revision && (p.models === undefined || p.models === providers.modelsKey())) return ok(p.live === liveKey() ? { revision: team.revision, unchanged: true, liveKey: liveKey() } : { revision: team.revision, unchanged: true, liveKey: liveKey(), work: view().work, browserHolds: view().browserHolds, ...(inboxCfg.enabled ? { inbox: inboxView() } : {}), ...(liveSync.enabled ? { botTails: { ...liveSync.botTails } } : {}), ...(v043 ? { sessionQueues: queueSteer.sessionQueues, userQuestions: [...userQuestions.items] } : {}), ...(caps.enabled ? { capabilityStatuses: capabilityStatuses() } : {}), ...secrets.liveFields(), ...mcp.liveFields() })
+          if (p.since === team.revision && (p.models === undefined || p.models === providers.modelsKey())) return ok(p.live === liveKey() ? { revision: team.revision, unchanged: true, liveKey: liveKey() } : { revision: team.revision, unchanged: true, liveKey: liveKey(), work: view().work, browserHolds: view().browserHolds, ...(inboxCfg.enabled ? { inbox: inboxView() } : {}), ...(liveSync.enabled ? { botTails: { ...liveSync.botTails } } : {}), ...(v043 ? { sessionQueues: queueSteer.sessionQueues, userQuestions: [...userQuestions.items] } : {}), ...(caps.enabled ? { capabilityStatuses: capabilityStatuses() } : {}), ...secrets.liveFields(), ...(v043 ? {} : mcp.liveFields()), ...api.liveFields() })
           return ok(view())
         // DSH Agent（dsbot-member-agents，ds-bot 0.3.10 agents.js / parts.js agentPage / turns.js stopAgent 形态）
+        case 'speech-catalog': {
+          // 0.4.3 speech-catalog（READS）：宿主转写服务形态（本机真实宿主 bot/unavailable，形态按源码核对合成）
+          if (!v043) break
+          return ok({ available: true, providers: [{ id: 'deepseek-asr', name: 'DeepSeek 语音' }] })
+        }
+        case 'speech-transcribe': {
+          // 0.4.3 speech-transcribe：audioBase64 必填 + WAV 魔数；回固定可核对文本（真实宿主本机 bot/unavailable，见 FINDINGS §60）。
+          // /mock/speech?fail=1 注入 bot/unavailable（验收转写失败提示路径）
+          if (!v043) break
+          if (speechFail) {
+            const e = new Error('Speech recognition service is not available on this host')
+            e.code = 'bot/unavailable'
+            throw e
+          }
+          if (typeof p.audioBase64 !== 'string' || p.audioBase64 === '') throw new Error('Audio data is required')
+          const wav = Buffer.from(p.audioBase64, 'base64')
+          if (wav.length < 44 || wav.toString('ascii', 0, 4) !== 'RIFF' || wav.toString('ascii', 8, 12) !== 'WAVE') throw new Error('Audio data is required')
+          const rate = wav.readUInt32LE(24)
+          const seconds = Math.round(wav.readUInt32LE(40) / 2 / rate)
+          return ok({ text: `语音听写 ${seconds} 秒`, audioSeconds: seconds, inferenceSeconds: 0.4 })
+        }
+        case 'presets': {
+          // 0.4.3 presets（READS；0.3.10 无此端点，break 落入 Unknown endpoint）
+          if (!v043) break
+          return ok({ presets: agentPresets.map((preset) => ({ ...preset })) })
+        }
+        case 'avatar': {
+          // avatar 读取（READS，0.3.10 已有）：{botId|roomId} → {botId|roomId, ref, image}；无头像 ref/image 为 null
+          if (p.roomId !== undefined) {
+            const room = team.rooms[String(p.roomId)]
+            if (!room) throw new Error('Unknown group chat')
+            const image = room.avatar?.image ?? null
+            return ok({ roomId: room.id, ref: image === null ? null : avatarRefOf(image), image })
+          }
+          const bot = team.bots[String(p.botId ?? '')]
+          if (!bot) throw new Error('Unknown Bot')
+          const image = bot.avatar?.image ?? null
+          return ok({ botId: bot.id, ref: image === null ? null : avatarRefOf(image), image })
+        }
         case 'hello':
-          return ok({ api: 1, apiMin: 1, apiMax: 1, plugin: { name: 'ds-bot', version: v043 ? '0.4.3' : '0.3.10' }, capabilities: ['state', 'chat', 'room-chat', 'agents', 'send', ...(v043 ? ['notices', 'send-images', 'images', 'image-preview', 'file-download', 'file-download-chunks'] : []), 'feed', 'stop-agent', 'stop-chat', ...(usage.summaryOn() ? ['usage-summary'] : [])], boot: noticeLog.boot, seq: noticeLog.seq, revision: team.revision })
+          return ok({ api: 1, apiMin: 1, apiMax: 1, plugin: { name: 'ds-bot', version: v043 ? '0.4.3' : '0.3.10' }, capabilities: ['state', 'chat', 'room-chat', 'agents', 'send', ...(v043 ? ['notices', 'send-images', 'images', 'image-preview', 'file-download', 'file-download-chunks', 'room-avatars'] : []), 'feed', 'stop-agent', 'stop-chat', ...(usage.summaryOn() ? ['usage-summary'] : [])], boot: noticeLog.boot, seq: noticeLog.seq, revision: team.revision })
         case 'notices': {
           const sameBoot = p.boot === noticeLog.boot
           const since = Number(p.since ?? 0)
@@ -950,6 +1066,12 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
             if (sizes.length === 0) delete pr.memoryLimits
             else pr.memoryLimits = { ...pr.memoryLimits, ...Object.fromEntries(sizes) }
           }
+          // 外观键（dsbot043-appearance）：themes/appearance 经 appearance 模块按上游 applyPrefs 校验（非法回 bot/invalid）
+          try {
+            appearance.applyPrefs(p)
+          } catch (error) {
+            return error.code ? { ok: false, error: { code: error.code, message: error.message, details: {} } } : invalid(error.message)
+          }
           bump()
           return ok({ ...pr })
         }
@@ -1204,6 +1326,8 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
           if (!room.named) room.name = autoRoomName(members)
           if (p.permission !== undefined) { if (p.permission) room.permission = p.permission; else delete room.permission }
           if (p.workDir !== undefined) { if (wd) room.workDir = wd; else delete room.workDir }
+          // 群头像（0.4.3 room-avatars；roster.js 不做深校验，仅按 image 有无设置/清除）
+          if (v043 && p.avatar !== undefined) { if (p.avatar === null) delete room.avatar; else room.avatar = { image: String(p.avatar?.image ?? '') } }
           bump()
           return ok({ room: view().rooms.find((r) => r.id === room.id), changes: [] })
         }
@@ -1238,7 +1362,15 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
           for (const item of Array.isArray(p.items) ? p.items : []) {
             const name = String(item?.name ?? '').trim().slice(0, 120)
             const m = /^data:(image\/(png|jpeg|webp|gif));base64,([A-Za-z0-9+/=]+)$/.exec(String(item?.image ?? ''))
-            if (!m) { result.failed.push({ name, message: 'The avatar data URL must hold a PNG, JPEG, WebP, or GIF image.' }); continue }
+            // 上游按魔数判定格式（avatar-library-endpoints-0310）：字符集合法但字节不是所声明图片的同样拒绝
+            const magic = (buf) => buf.length > 12 && (
+              (buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) ||
+              (buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ||
+              (buf[0] === 0x52 && buf[1] === 0x49 && buf[2] === 0x46 && buf[3] === 0x46 && buf[8] === 0x57 && buf[9] === 0x45 && buf[10] === 0x42 && buf[11] === 0x50) ||
+              (buf[0] === 0x47 && buf[1] === 0x49 && buf[2] === 0x46)
+            )
+            const pre = m ? Buffer.from(m[3].slice(0, 32), 'base64') : Buffer.alloc(0)
+            if (!m || !magic(pre)) { result.failed.push({ name, message: 'The avatar data URL must hold a PNG, JPEG, WebP, or GIF image.' }); continue }
             const bytes = Buffer.from(m[3], 'base64')
             if (bytes.length > 119982) { result.failed.push({ name, message: `The avatar image is too large: ${bytes.length} bytes, and the limit is 119982 bytes (about 120 KB).` }); continue }
             const id = createHash('sha256').update(bytes).digest('hex')
@@ -1374,7 +1506,8 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
           return null
       }
     } catch (error) {
-      return fail(error.message)
+      // 端点自带错误码（如 speech-transcribe 注入的 bot/unavailable）原样保留，其余按 bot/refused
+      return error.code ? { ok: false, error: { code: error.code, message: error.message, details: {} } } : fail(error.message)
     }
   }
 
@@ -1832,7 +1965,7 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
     return { items: userQuestions.items, stats: userQuestions.stats }
   }
 
-  return { handle, team, browser, setBrowser, setApprovals, setAttachments, setRecovery, setInbox, setLiveSync, setPaused, setQueue, setUserQuestions, noticeSeq: () => noticeLog.seq, setCapabilities, setConnectors: (params) => conn.set(params), setIm: (params) => im.set(params), setLocalAgents: (params) => localAgents.set(params), setDeepSeekServices: (params) => deepseekServices.set(params), setSchedules: (params) => schedules.set(params), setSecrets: (params) => secrets.set(params), setSystem: (params) => system.set(params), setUsage: (params) => usage.set(params), setBotTasks: (params) => botTasks.set(params), setComputer: (params) => computer.set(params), setMcp: (params) => mcp.set(params), setMemory: (params) => memory.set(params), setProviders: (params) => {
+  return { handle, team, browser, setBrowser, setApprovals, setAttachments, setRecovery, setInbox, setLiveSync, setPaused, setQueue, setUserQuestions, noticeSeq: () => noticeLog.seq, setCapabilities, setConnectors: (params) => conn.set(params), setIm: (params) => im.set(params), setLocalAgents: (params) => localAgents.set(params), setDeepSeekServices: (params) => deepseekServices.set(params), setSchedules: (params) => schedules.set(params), setSecrets: (params) => secrets.set(params), setSystem: (params) => system.set(params), setUsage: (params) => usage.set(params), setSpeech, setBotTasks: (params) => botTasks.set(params), setComputer: (params) => computer.set(params), setMcp: (params) => mcp.set(params), setApi: (params) => api.set(params), setAppearance: (params) => appearance.set(params), setMemory: (params) => memory.set(params), setProviders: (params) => {
       const out = providers.set(params)
       // ?block=<botId>&code=<失败代码>&provider=<id>：让该 Bot 处于模型失败阻塞（修复卡验收）；?unblock=<botId> 清除
       const block = params.get('block')

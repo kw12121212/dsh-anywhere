@@ -1,0 +1,65 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-feed-resume-043
+sections:
+  Implementation:
+    sse-parser-id-rotate:
+      text: 'DshCore SseParser 对齐 Android 修复后语义：Frame 增加 id；解析 id 行（含 NUL 的 id 忽略、空 id 清空最近 id）；lastEventId 只在帧派发（空行收帧或 finish 冲刷）时更新，半帧不推进；: rotate 注释置 rotated 标记；feed()/finish() 返回的帧携带帧 id'
+      status: complete
+    baseline-043:
+      text: DsbotVersions.baselineDsBot 由 0.3.10 升到 0.4.3（baselineDsh 保持 0.2.2-rc.3），同步注释
+      status: complete
+    feed-sync-resume:
+      text: FeedSync 增加续传游标：resumeId（private set）、onFeedId 仅非 null 推进、reset 连带清空；新增静态 isRotation(rotated:lastEventId:cleanEof:durationMs:)——存活≥1s 且（rotate 或 有 lastEventId 且 cleanEof），常量 ROTATION_MIN_LIFETIME_MS=1000
+      status: complete
+    connection-rotation:
+      text: DsbotConnection 新增 onFeedEnded(rotated:lastEventId:cleanEof:durationMs:)——先经 FeedSync.onFeedId 推进游标，前台且仍要 feed 且 isRotation 命中时返回 0（不改状态、不加退避），否则回落 onFeedDisconnected；新增 onFeedFrameId(id) 与 feedResumeId()
+      status: complete
+    feed-hello-resumed:
+      text: 'DsbotHello.FeedHello 增加 resumed: Bool?（解码 feed hello 的 resumed 字段）与计算属性 needsChatReload（resumed != true），注释说明 0.3.10 缺省 nil 视为需要重拉'
+      status: complete
+    controller-feed-loop:
+      text: MacosSessionController 的 feed 循环改为记录单连接结束形态：请求头带续传游标 Last-Event-ID（含 ISO 控制字符的游标不发）；以注入时钟计连接存活时长，流正常迭代结束视为 cleanEof；逐帧在事件处理完成后推进游标、代际不符立即退出丢弃迟到帧；连接结束按 isRotation 分类——轮换同代际立即重连（不置 reconnecting、退避计数不动），断线才置 reconnecting 走退避且退避只在收到首帧后重置；feed hello 处理中 needsChatReload 为真时经新增 onChatReload 回调通知（新连接周期清游标）
+      status: complete
+    app-chat-reload:
+      text: App 装配：AppSessionModel 把控制器 onChatReload 回调接到当前打开的私聊（BotChatModel 单飞后台刷新）与群聊（RoomChatModel 重载），未打开时不发请求
+      status: complete
+  Testing:
+    test-sse-parser-043:
+      text: 'XCTest（DshCore，Linux 可运行）：SseParser 覆盖 id 行解析（含 NUL 忽略、空 id 清空）、半帧（id 行后断开）不推进 lastEventId、: rotate 置位、跨块切分喂入、finish 冲刷推进；用 testdata/dsbot/feed-stream-043.sse 真实夹具断言帧序列、id 序列与 rotated'
+      status: complete
+      command: swift test --package-path macos/Core --filter SseParser
+    test-sync-rotation:
+      text: XCTest：FeedSync.isRotation 分类（rotate+存活≥1s、有 id+cleanEof+存活≥1s、存活<1s、无 id 正常关流均按断线）、resumeId 推进与 reset 清空、onFeedId(null) 保留；DsbotConnection.onFeedEnded 轮换返回 0 且状态与退避不变、断线路径不变、onFeedFrameId 推进；DsbotHello.FeedHello 解码 resumed/needsChatReload（含 0.3.10 缺省）；DsbotVersions 基准 0.4.3 用 update-check-043.json 判 matched
+      status: complete
+      command: swift test --package-path macos/Core --filter FeedSync
+    test-controller-loop:
+      text: XCTest（假 SseStream + 假时钟驱动 MacosSessionController）：重连请求带上一连接最后帧 id 的 Last-Event-ID 头；游标含控制字符时不发该头；轮换结束（rotate 或 id+cleanEof 且存活≥1s）同代际立即重连、状态保持在线、退避计数不动且不触发 onChatReload；断线结束置 reconnecting 走退避、退避只在首帧后重置；hello resumed:true 不重拉聊天、resumed 缺省/false 触发 onChatReload；被取代代际的旧连接迟到帧不投递不推进游标；新连接周期（重连建新周期）清游标
+      status: complete
+      command: swift test --package-path macos/Core --filter SessionController
+    core-regression:
+      text: DshCore 全量测试（Linux/macOS 可运行）通过，无既有用例回归
+      status: complete
+      command: swift test --package-path macos/Core
+  Verification:
+    verify-ready:
+      text: strict-spec-cli ready macos-feed-resume-043 通过（无确定性阻塞）
+      status: complete
+      command: strict-spec-cli ready macos-feed-resume-043
+    verify-change:
+      text: strict-spec-cli verify macos-feed-resume-043 通过（工件结构、任务完成、无未解决问题、未变行为声明核对）
+      status: complete
+      command: strict-spec-cli verify macos-feed-resume-043
+    full-regression:
+      text: 完整回归命令通过（typecheck/build/test:coverage/test:e2e/android core/macOS DshCore/Windows Core）
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    mock-acceptance:
+      text: mock --manage --v043 验收（按里程碑 intake macos-acceptance-host 的答案执行）：有可用 macOS GUI 会话时构建 App 连 mock，验证长流式回复跨多次轮换连续不清空、状态条保持在线、/mock/feed-reboot 后聊天页重载；GUI 会话不可用时以 DshCore 单测、完整回归与 Package 工作流 macOS 产物构建成功为归档证据并登记补验
+      status: complete
+      command: node scripts/mock-dsh-server.mjs --manage --v043
+testing_gates:
+  validation_task: test-controller-loop
+  unit_test_task: core-regression

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot047-send-idempotency
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: 0.4.7 把 send 的 requestId 升级为幂等键（重放去重、落盘确认失败回 bot/unavailable+details.requestId 须同 id 重试）、新增二进制上传路由 POST /api/bot/upload（文件 ≤64MB 免 base64）与 imageLimits 新字段（maxImagesPerMessage/maxMessageImageBytes）；Android 未消费这些能力
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 用户可见状态
+    answer: 落盘确认失败的消息经同一 requestId 重试不双发；大文件（≤64MB）经二进制上传发送（0.4.7 远端）；图片张数与总字节超限在本地拦下并提示；0.4.3 远端回退既有链路
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 0.4.7 源码审计（channel.js send 幂等与 /api/bot/upload 路由）与 spike 实测 imageLimits 新值
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不做自动重试策略变更（发送箱仍手动重试）；不做流式分片上传；macOS/Windows 对齐
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: 聊天侧 0.4.7 发送链路升级
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

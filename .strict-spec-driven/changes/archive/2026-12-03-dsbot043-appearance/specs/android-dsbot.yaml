@@ -1,0 +1,65 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    chat-background-043:
+      strength: MUST
+      statement: 私聊与群聊页按背景渲染：所属 Bot/群条目的 background 优先，未设置时跟随团队背景（prefs.appearance.background），都未设置时不渲染任何背景层；背景支持颜色、渐变（双色与角度）与图片（经 background-picture 按 id 拉取，按 cover/contain/tile 铺法，模糊与变暗按参数，主题面色以 surface% 透明度浮于背景之上），三层绘制（背景 → 变暗遮罩 → 主题色遮罩）对齐网页端；图片拉取失败或不存在时回退为无图（其余遮罩保留）且不弹错误，只读宿主同样可渲染。Bot 详情页与群详情页提供「聊天背景」设置：显示当前背景摘要（跟随团队/颜色/渐变/图片），可选择颜色或渐变背景（本地按服务端 cleanBackground 规则校验，非法输入本地提示且不发送）或清除（null，回到跟随团队）；写操作经 set-chat-background 单次发出、在途禁用、失败显示服务端原因；远端不支持（0.4.3 之前）时不显示该设置入口。
+      scenarios:
+        team-background-fallback:
+          - GIVEN: 团队背景为渐变且某 Bot 未设置自身背景
+          - WHEN: 打开该 Bot 的私聊页
+          - THEN: 背景按团队渐变（双色与角度）呈现，与网页端一致；其他未设自身背景的聊天同样呈现
+        own-background-overrides:
+          - GIVEN: 某群设置了图片背景（带模糊与变暗参数）
+          - WHEN: 打开该群聊页
+          - THEN: 图片按其铺法呈现并应用模糊与变暗遮罩、其上为主题面色遮罩，消息气泡仍按团队主题配色；该群以外的聊天不受影响
+        picture-failure-degrades:
+          - GIVEN: 某聊天的图片背景在 background-picture 返回 null 或读取失败
+          - WHEN: 打开该聊天
+          - THEN: 聊天回退为无图背景（变暗与主题色遮罩按参数保留），不显示错误弹窗，其余聊天正常
+        set-and-clear:
+          - GIVEN: Bot 详情页显示「聊天背景：跟随团队」
+          - WHEN: '选择颜色 #223344 保存，随后再选择清除'
+          - THEN: 保存经 set-chat-background 发送 {botId, background:{kind:color,color:"#223344"}}，成功后该私聊立即呈现该色；清除发送 background:null，聊天回到团队背景；两次均为单次请求且在途期间按钮禁用
+        invalid-input-blocked:
+          - GIVEN: 背景选择器打开
+          - WHEN: '输入非 #rrggbb 的颜色或越界角度（≥360）并尝试保存'
+          - THEN: 本地提示且不发送请求；只读宿主下设置入口禁用而背景渲染保留
+        0310-no-entry:
+          - GIVEN: 远端为 DS-Bot 0.3.10
+          - WHEN: 打开 Bot 详情页与群详情页
+          - THEN: 不显示「聊天背景」行，聊天页无背景层，视觉与现状一致
+  MODIFIED:
+    team-prefs:
+      strength: MUST
+      statement: 团队页提供「团队偏好」：可修改主题（DeepSeek、Mono、Paper、Moonlight、Fei 与团队的自定义主题——prefs.themes 的 my-* 项，显示其名称；未知或已不存在的主题回退 DeepSeek 配色、名称显示原始 id）、强调色（或主题默认）、消息布局（气泡或平铺）、头像动画等级（安静、普通、活泼）、Enter 键发送或换行与新 Bot 默认模型，保存后网页端显示相同偏好；消息宽度不在手机上提供，手机修改其他偏好时服务端已存的宽度、外观（appearance）与主题表（themes）不变。App 按团队偏好显示：界面配色取团队主题与强调色（明暗仍按本机外观，自定义主题按其明暗两套 8 色呈现），私聊与群聊按布局显示气泡或平铺，动画等级为安静时工作中指示不做动画，Enter 键发送开启时输入法回车即发送；网页端改了偏好后 App 随之更新。0.3.10 远端主题仍为四套内置且行为不变。
+      scenarios:
+        theme-accent:
+          - GIVEN: 团队主题为 Paper、本机外观为浅色
+          - WHEN: 在团队偏好页改为 Moonlight 并选一个强调色
+          - THEN: App 立即换成 Moonlight 浅色配色与所选强调色，网页端同步；把本机外观改为深色后显示 Moonlight 深色配色，团队偏好不变
+        layout:
+          - GIVEN: 消息布局为气泡
+          - WHEN: 改为平铺
+          - THEN: 私聊与群聊的消息不再画气泡、整宽显示；网页端同样为平铺
+        motion:
+          - GIVEN: 动画等级为普通，某个 Bot 正在工作
+          - WHEN: 改为安静
+          - THEN: 该 Bot 私聊里的工作中指示不再动画；网页端同步为安静
+        enter:
+          - GIVEN: Enter 键发送开启
+          - WHEN: 关闭后在私聊输入框按回车
+          - THEN: 回车换行而不发送；重新开启后回车即发送
+        width-kept:
+          - GIVEN: 网页端把消息宽度设为 90%
+          - WHEN: 在手机上修改主题
+          - THEN: 服务端的消息宽度仍为 90%；手机上不显示宽度设置
+        fei-and-custom-theme:
+          - GIVEN: 团队当前主题为 fei，且网页端建有一个自定义主题（my-*，名称「夜航」）
+          - WHEN: 打开团队偏好页并选择「夜航」
+          - THEN: App 配色按「夜航」的明暗两套 8 色呈现、本机明暗切换随之取对应一套，网页端同步；Fei 仍在列表中；团队删除「夜航」后 App 回退 DeepSeek 配色且列表不再显示该项
+  REMOVED: {}

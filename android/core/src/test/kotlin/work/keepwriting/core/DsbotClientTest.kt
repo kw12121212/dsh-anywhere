@@ -220,12 +220,16 @@ class DsbotClientTest {
 
     @Test
     fun `update-check 夹具解码双版本并与基准比对`() {
-        // 0.4.3 真实应答（dsbot-compat-043 runSpike 脱敏）与基准一致：不显示提示条
-        val remote = DsbotVersions.fromUpdateCheck(fixtureValue("update-check-043.json"))
-        assertEquals("0.4.3", remote.dsBot)
+        // 0.4.7 真实应答（dsbot-compat-047 runSpike 脱敏）与基准一致：不显示提示条
+        val remote = DsbotVersions.fromUpdateCheck(fixtureValue("update-check-047.json"))
+        assertEquals("0.4.7", remote.dsBot)
         assertEquals("0.2.2-rc.3", remote.dsh)
         assertEquals(DsbotVersions.Verdict.MATCHED, DsbotVersions.againstBaseline(remote))
-        // 上一基准 0.3.10 远端（真实夹具）：版本不一致，显示提示条但尽力可用
+        // 上一基准 0.4.3 远端（真实夹具）：版本不一致，显示提示条但尽力可用
+        val previous043 = DsbotVersions.fromUpdateCheck(fixtureValue("update-check-043.json"))
+        assertEquals("0.4.3", previous043.dsBot)
+        assertEquals(DsbotVersions.Verdict.MISMATCHED, DsbotVersions.againstBaseline(previous043))
+        // 更早基准 0.3.10 远端（真实夹具）：版本不一致，显示提示条但尽力可用
         val previous = DsbotVersions.fromUpdateCheck(fixtureValue("update-check.json"))
         assertEquals("0.3.10", previous.dsBot)
         assertEquals(DsbotVersions.Verdict.MISMATCHED, DsbotVersions.againstBaseline(previous))
@@ -236,7 +240,7 @@ class DsbotClientTest {
         )
         assertEquals(
             DsbotVersions.Verdict.MISMATCHED,
-            DsbotVersions.againstBaseline(DsbotVersions.Remote("0.4.3", "0.2.2-rc.1")),
+            DsbotVersions.againstBaseline(DsbotVersions.Remote("0.4.7", "0.2.2-rc.1")),
         )
         assertEquals(DsbotVersions.Verdict.UNKNOWN, DsbotVersions.againstBaseline(DsbotVersions.Remote(null, "0.2.2")))
     }
@@ -371,5 +375,24 @@ class DsbotClientTest {
         val restored = SessionCookies.deserialize(SessionCookies.serialize(auth))
         assertEquals(auth, restored)
         assertTrue(SessionCookies.deserialize("garbage\n\ndsh-auth-x\t").isEmpty())
+    }
+
+    @Test
+    fun `0_4_7 cleanParts 解码与 cleanPartsOf 派生`() {
+        // 条件键：有干净分段才出现；缺省为空表
+        val state = Json.parse("""{"bots":[{"id":"b1","sessionId":"s3","parts":["s1","s2","s3"],"cleanParts":["s1"],"waiting":false},
+            {"id":"b2","sessionId":"t1","parts":["t1"],"waiting":false}],
+            "rooms":[{"id":"r1","sessionId":"g1","members":["b1","b2"],"cleanParts":["g0"]},{"id":"r2","sessionId":"g2","members":["b1"]}],
+            "revision":1,"liveKey":"k"}""") as Json.Value.Object
+        val decoded = DsbotModels.decodeState(state)!!
+        assertEquals(listOf("s1"), decoded.bots.first { it.id == "b1" }.cleanParts)
+        assertEquals(emptyList<String>(), decoded.bots.first { it.id == "b2" }.cleanParts)
+        assertEquals(listOf("g0"), decoded.rooms.first { it.id == "r1" }.cleanParts)
+        assertEquals(emptyList<String>(), decoded.rooms.first { it.id == "r2" }.cleanParts)
+        // 从原始 state 派生（BotChatPage 使用路径）
+        assertEquals(setOf("s1"), DsbotModels.cleanPartsOf(state, "b1"))
+        assertEquals(emptySet<String>(), DsbotModels.cleanPartsOf(state, "b2"))
+        assertEquals(emptySet<String>(), DsbotModels.cleanPartsOf(state, "missing"))
+        assertEquals(emptySet<String>(), DsbotModels.cleanPartsOf(null, "b1"))
     }
 }

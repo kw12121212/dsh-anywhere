@@ -1,0 +1,56 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-presets-room-avatar
+open: []
+resolved:
+  - id: preset-response-shape
+    question: presets 应答与 state 中 Bot 当前预设的确切形态？
+    context: agentPresetRows 源码给出 {id,name?,description?,broken?}；state bots 是否带 agentPreset 需实测。
+    answer: spike 实测：presets {} 键集、state bots 键集（agentPreset 存在与否）、avatar {roomId} 空头像应答；写端点（update-bot 未知 agentPreset、update-room 未知 roomId/非法 avatar）写入前被拒形态；登记 FINDINGS 与 dsbot-api。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: room-avatar-gating
+    question: 群头像设置与显示的门控？
+    context: 0.3.10 rooms 无 avatar；0.4.3 hello capabilities 新增 room-avatars。
+    answer: 设置入口按 hello capabilities 含 room-avatars；显示层对 imageRef/image/ref:null 双形态兼容并按 avatar 端点读取，不做版本探测（roadmap details 已界定）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: '''Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''''s why, and it decides whether the change is worth making.'''
+    answer: 0.4.3 起 Harness 的 Agent 预设可接管 Bot 的工具与行为，群聊可设置照片头像；手机端 Bot 表单没有预设选择（只能到电脑网页端设置），群详情没有群头像设置，团队页与群聊头部也显示不了群头像。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: '''Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''''s scenarios and the acceptance evidence at review time.'''
+    answer: 手机端可为 Bot 选择/清除 Agent 预设（损坏项禁选带原因）、为群设置/移除头像；保存后网页端一致；团队页与群聊头部显示群头像；0.3.10 无这两项新界面。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: '''Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'''
+    answer: dsbot-043-manage 里程碑盘点 0.4.3 新设置项列入本 planned change；本轮目标把里程碑全部完成或明确移出。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: '''Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''''s unchanged_behavior items, which review checks the finished result against.'''
+    answer: 预设的新建/编辑/管理不变（电脑场景）；Bot 头像既有功能与头像库导入流程不变；群管理的群名/公告/成员/管理员/回复模式/权限/置顶隐藏/删除不变；0.3.10 全部既有行为不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: '''Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'''
+    answer: 「Agent 预设」指 Harness agentPresets 注册表中的组合预设（presets 端点列出，写入 create-bot/update-bot 的 agentPreset 键），不是权限预设（approval preset）也不是本地 Agent 配置档；「群头像」是 update-room avatar 写入的照片头像（复用头像库图片），不是群名颜色或图标形状。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

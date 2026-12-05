@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-a11y-acceptance
+  status: proposed
+summary:
+  what:
+    - 无障碍基线收尾：全 app 仅图标可点元素朗读描述复核（静态扫描零残留）、可点元素触控区不小于 48dp（修复 SmallFloatingActionButton 40dp 违规与精查 36dp 及以下小尺寸可点击点）、团队条目工作/空闲状态点在颜色之外增加形状差异（工作中实心加同心描边环、空闲空心）并带朗读名。
+    - TalkBack 主流程走查（打开聊天、发送、审批卡片、返回）；镜像缺 TalkBack 时以 uiautomator 语义树断言（全部可点节点有可朗读名）等价走查并如实记录限制；修复走查发现的残留问题（限本里程碑已改动的视觉与无障碍区域）。
+    - 全局矩阵截图验收：在里程碑既定 api31 模拟器上按 浅色/深色 × 简体中文/English 截取团队页、私聊（含停靠区）、群聊、收件箱、设置总览五页四态（20 张）与首次设置页浅/深两态（2 张，共 22 张，同页同态成组命名）；停靠区与私聊同屏由私聊证据承载；首启页 zh 态经系统语言切换未生效（settings 直写不刷新 activity 配置），如实缺失并记录；深色经 App 内 设置→外观→Dark 采集（系统 uimode 切换会杀 activity，已弃用）。与里程碑各变更归档的 before 证据对照归档。
+  why:
+    - 里程碑 android-ui-polish done_criteria 收尾项：浅/深×中/英矩阵截图验收、TalkBack 读出图标按钮、触控目标与非颜色状态；planned change android-a11y-acceptance 指定此收尾。
+scope:
+  in:
+    - 触控目标修复：FabMenuItem 小 FAB 40dp 提升至 48dp 触控区（minimumInteractiveComponentSize 或等价手段）；BotManagePages.kt:208、SettingsOverviewPage.kt:363/404/534 等小尺寸元素的可点击性精查与修复。
+    - 工作/空闲状态点形状差异与朗读名（TeamPage 条目行）；未读点既有形状+朗读名复核。
+    - TalkBack 走查或语义树等价断言；走查残留修复。
+    - 矩阵截图采集（语言经设置页 LanguageCard 即时切换、深色经 App 内 设置→外观→Dark 即时切换）与归档证据组织（NOTES 说明对照关系）。
+  out:
+    - 新功能、新端点或写操作语义变化（无）；非本里程碑改动区域的视觉重做；macOS 与 Windows 原生端；自定义字体、插画资源包；Electron 客户端。
+unchanged_behavior:
+  - 团队列表排序/分组/未读判定机制；主题令牌与既有 chat-page/team-page 基线；交互语义（长按/滑动/FAB 菜单结构）；连接与会话行为。
+roadmap:
+  milestone: android-ui-polish
+  planned_change: android-a11y-acceptance

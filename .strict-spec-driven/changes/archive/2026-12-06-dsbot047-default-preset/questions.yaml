@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot047-default-preset
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: 0.4.7 新增团队默认 Agent 预设（set-prefs defaultBotPreset + presets 应答的 dsBotDefault 键），Android 无该设置且新建 Bot 不采用团队默认
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 用户可见状态
+    answer: 团队偏好可设「新建 Bot 默认预设」（选项含 DS Bot 默认与 presets 可用项，损坏项不可选）；新建 Bot 表单的预设初值取团队默认；服务端拒绝显示原因
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 0.4.7 release notes（team-wide default agent preset）与 channel.js defaultPresetOf 源码
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不做预设管理页（编辑/安装预设）；macOS/Windows 对齐
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: 管理侧 0.4.7 新功能：团队默认预设
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

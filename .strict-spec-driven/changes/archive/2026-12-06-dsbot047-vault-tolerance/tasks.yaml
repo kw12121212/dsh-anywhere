@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-vault-tolerance
+sections:
+  Implementation:
+    imwithheld-decode-and-hint:
+      text: PendingDock.Question 增 imWithheld {reason,platform?} 解码（缺省/畸形容忍）；PendingDockViews 的 QuestionBody 增「回复无法送回 IM」提示行；vault 脱敏文本与 answerPending 形态经既有渲染/等待态路径天然容忍（测试固化）
+      status: complete
+  Testing:
+    unit-tests:
+      text: core JUnit：imWithheld 解码（缺省/畸形）、脱敏文本 SystemLine 原样渲染
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    tolerance-note:
+      text: answerPending 已由服务端归一为 status=pending（设计决策 server-normalized-answer-pending），既有等待态展示即正确；本地 CLI 群密钥卡被服务端过滤无需客户端处理
+      status: complete
+testing_gates:
+  validation_task: unit-tests
+  unit_test_task: unit-tests

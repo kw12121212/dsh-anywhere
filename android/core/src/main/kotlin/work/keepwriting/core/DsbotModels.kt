@@ -40,6 +40,8 @@ object DsbotModels {
         val sessionId: String?,
         val parts: List<String>,
         val waiting: Boolean,
+        /** 0.4.7 干净分段（cleanParts，因 contentBlocked 或手动 clean 结束的归档段；条件键，缺省空）。 */
+        val cleanParts: List<String> = emptyList(),
         val raw: Json.Value.Object,
     )
 
@@ -47,6 +49,8 @@ object DsbotModels {
         val id: String,
         val sessionId: String?,
         val members: List<String>,
+        /** 0.4.7 干净分段（条件键，缺省空；本端只解码不展示）。 */
+        val cleanParts: List<String> = emptyList(),
         val raw: Json.Value.Object,
     )
 
@@ -87,6 +91,17 @@ object DsbotModels {
         )
     }
 
+    /** 从原始 state 取指定 Bot 的干净分段集合（0.4.7 条件键，缺省空；找不到 Bot 亦空）。 */
+    fun cleanPartsOf(state: Json.Value.Object?, botId: String?): Set<String> {
+        if (state == null || botId == null) return emptySet()
+        val bots = state.members["bots"] as? Json.Value.Array ?: return emptySet()
+        val bot = bots.items.firstOrNull {
+            ((it as? Json.Value.Object)?.members?.get("id") as? Json.Value.StringValue)?.value == botId
+        } as? Json.Value.Object ?: return emptySet()
+        return (bot.members["cleanParts"] as? Json.Value.Array)?.items
+            ?.mapNotNull { (it as? Json.Value.StringValue)?.value }?.toSet() ?: emptySet()
+    }
+
     private fun decodeBot(value: Json.Value): Bot? {
         val obj = value as? Json.Value.Object ?: return null
         val id = obj.stringOf("id") ?: return null
@@ -94,6 +109,7 @@ object DsbotModels {
             id = id,
             sessionId = obj.stringOf("sessionId"),
             parts = obj.stringList("parts"),
+            cleanParts = obj.stringList("cleanParts"),
             waiting = (obj.members["waiting"] as? Json.Value.BoolValue)?.value ?: false,
             raw = obj,
         )
@@ -106,6 +122,7 @@ object DsbotModels {
             id = id,
             sessionId = obj.stringOf("sessionId"),
             members = obj.stringList("members"),
+            cleanParts = obj.stringList("cleanParts"),
             raw = obj,
         )
     }

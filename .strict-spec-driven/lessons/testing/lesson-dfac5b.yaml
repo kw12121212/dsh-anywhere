@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-dfac5b
+  title: 证据工作流必须先证实安装的是新构建
+category: testing
+status: active
+created_at: '2026-12-05T03:02:23.497Z'
+updated_at: '2026-12-05T03:02:23.497Z'
+context: android-state-feedback 下拉刷新验证：manifest 注释误写在 <application> 标签内部使 processDebugMainManifest 解析失败，assembleDebug 管道经 grep -E '^e:' 过滤后无输出、adb install 反复对旧 APK 报 Success，形成「构建成功」假象
+observation: 连续多轮手势调试（swipe/draganddrop/裸 modifier/1dp 阈值/root sendevent）都得出「手势不触发」的错误结论，实际是模拟器上一直运行不含该代码的旧包；直到比对 APK 与源码时间戳（00:45 vs 10:54）才暴露构建早已失败
+takeaway: 在模拟器上验证新代码前，先确认产物时间戳晚于源码改动（ls --time-style 对比），或以 assembleDebug 的 BUILD SUCCESSFUL 行为准；管道过滤构建输出时必须显式传播 BUILD FAILED（set -o pipefail 或检查退出码），安装后可用新增日志/字符串点验包内确实包含新代码
+applies_when: 任何「adb/模拟器上行为与代码不符」的调试会话，尤其是构建输出经 grep/静默过滤、安装命令总能成功的场景
+occurrences:
+  - origin: android-state-feedback
+    date: '2026-12-05'
+    evidence: app/build/outputs/apk/debug/app-debug.apk 时间戳 00:45 与 NativeShell.kt 10:54 的对比；修复 manifest 注释后 BUILD SUCCESSFUL，手势立即触发完整 retry（mock 日志 GET / 探测 + state + feed）

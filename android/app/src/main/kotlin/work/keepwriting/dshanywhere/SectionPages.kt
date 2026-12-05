@@ -77,7 +77,7 @@ internal fun SectionNameDialog(
 }
 
 /**
- * 分组管理页（dsbot-sidebar-sections）：新建、重命名、拖动「≡」排序（松手一次提交完整顺序，失败恢复原顺序并显示原因）、
+ * 分组管理页（dsbot-sidebar-sections）：新建、重命名、拖动手柄排序（松手一次提交完整顺序，失败恢复原顺序并显示原因）、
  * 删除（二次确认，组内条目回到未分组）。显示顺序以 state 为准；拖动与提交期间用本地顺序。
  */
 @Composable
@@ -112,9 +112,8 @@ fun SectionsManagePage(team: TeamHome.Team?, sections: List<TeamSections.Section
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(tr("管理分组", "Manage sections"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         Text(
-            tr("拖动 ≡ 调整顺序，松手后保存；与网页端侧栏共用。", "Drag ≡ to reorder; the order saves when you let go. Shared with the web sidebar."),
+            tr("拖动手柄调整顺序，松手后保存；与网页端侧栏共用。", "Drag the handle to reorder; the order saves when you let go. Shared with the web sidebar."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp),
         )
         ErrorLine(error) { error = null }
@@ -146,10 +145,9 @@ fun SectionsManagePage(team: TeamHome.Team?, sections: List<TeamSections.Section
                         .graphicsLayer { translationY = shiftY },
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(end = 8.dp)) {
-                        Text(
-                            "≡",
-                            style = MaterialTheme.typography.titleLarge,
-                            color = if (ordering) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
+                        // 拖拽手柄：三线图标（替代裸「≡」文本），带「拖动排序」朗读名（android-settings-polish）
+                        work.keepwriting.dshanywhere.ui.components.DragHandleIcon(
+                            tint = if (ordering) MaterialTheme.colorScheme.outline else MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                         )
                         Column(modifier = Modifier.weight(1f)) {

@@ -90,3 +90,111 @@ rules:
     enforcement:
       method: review
       detail: 评审检查新增音频播放是否复用纯内存 MediaDataSource（零临时文件）、是否在 core 校验容器头与上限并覆写字节包装类 toString()、是否在 onDispose/退后台/覆盖层时停止释放 MediaPlayer 并丢弃过期回调。
+  app-color-literals-in-theme:
+    strength: MUST
+    statement: android/app 视图层不得出现 Color(0x 颜色字面量、逐文件的 Bot 颜色名到颜色映射或手拼透明度底色：全部字面色值（含图表色阶）只能定义在 ui/theme 模块内，语义状态色与 Bot 色一律经 core DesignTokens 派生（ExtendedColors/语义色对），24 位 RGB 值经 ui/theme 的帮助函数构色。
+    rationale: design-tokens-single-source 禁止视图层散落与令牌漂移的硬编码色值；android-ui-polish 以 grep 验收字面量只出现在主题模块，此规则把该约束固化为后续变更的常驻验收口径，防止 39 处字面量回潮。
+    enforcement:
+      method: review
+      detail: 评审时执行 grep -rn "Color(0x" android/app/src/main --include=*.kt，命中只允许位于 work/keepwriting/dshanywhere/ui/theme/ 下；同时 grep Bot 颜色名映射（red/orange/violet 等成串 when 分支）确认只有 ExtendedColors 一处定义。
+    examples:
+      good:
+        - ExtendedColors.bot(name) 取 Bot 圈色；toneColor 经语义色对（fg/container）取 good/warn/bad
+      bad:
+        - 在 ChatView 或列表项里写 Color(0xFF4CAF50)、再抄一份 red->Color(0xFFE53935) 映射
+  android-visual-evidence:
+    strength: SHOULD
+    statement: 改变 Android 端视觉呈现（配色、排版、组件样式、布局）的变更，应在 Windows 侧模拟器（含 API 31 级设备）以浅色/深色两档、同一 mock 环境（mock-dsh-server --manage --v043 及所需富化开关）截取同名页面的 before/after 对照图，存入变更 evidence/before 与 evidence/after（命名 api31-{light|dark}-NN-页名.png）；评审以布局与信息层次无回归为对照依据，关键配色可用像素采样核验。
+    rationale: android-ui-polish 里程碑要求每个变更保留前后对照截图；本变更实际形成的做法（基线先行任务 + 命名约定 + 统一 mock 环境 + 像素级核验）此前只存在于单个变更的 tasks 里，后续 shell-scaffold、state-feedback、team-home、chat-polish、settings-polish 都要重复，应固化为可复用约定。
+    enforcement:
+      method: review
+      detail: 评审时检查 evidence/before 与 evidence/after 存在同页面对（文件名成对），抽查关键色（状态色、品牌强调色）与变更声明的令牌值一致。
+    examples:
+      good:
+        - '浅/深 × 团队页、私聊、群聊、设置总览、首次设置 before/after 成对截图，未连接品牌色像素采样为 #4D6BFE/#5B7BFF'
+      bad:
+        - 只截改动后单张截图、或前后截图使用不同 mock 数据与语言环境
+  android-settings-ui-components:
+    strength: SHOULD
+    statement: 设置族页面（SettingsScreen、SettingsOverviewPage 与各管理/密钥/连接器/IM/日程/用量/记忆/本地 Agent 子页）新增或修改行、分组时必须复用 ui/components 的共享组件：值行/开关行经 SettingsRow/ListItem 委托（ValueRow/SwitchRow 签名不变）、分组外壳取 SectionCard；外壳子页（shell 路由内的全部页面）不自绘页头——标题统一由外壳 TopAppBar 提供（决策 topbar-title-map），PageHeader 组件已随之删除；不得新写裸 Row+HorizontalDivider 设置行或自建 Text(titleLarge) 页头。富媒体行、双按钮尾、可拖拽行等特殊行可保留自定义布局，但分组外壳应取 SectionCard 并在变更 design 中说明。
+    rationale: android-settings-polish 建立组件基线时子页页头取 PageHeader；android-shell-scaffold 把标题上移 TopAppBar 后子页页头退役、PageHeader 无调用点而删除，规则口径随之更新，避免后续变更回潮自绘页头。
+    enforcement:
+      method: review
+      detail: 评审对设置族文件 grep 新增的 HorizontalDivider 设置行与 typography.titleLarge 页头模式，命中需指向变更 design 中的特殊行理由；shell 路由内页面的页头一律由 ShellTopBar 标题映射提供，页面内再出现页名级标题即为违规。
+  android-icons-core-only:
+    strength: SHOULD
+    statement: android/app 的图标一律优先取 androidx.compose.material.icons 核心集（material3 传递依赖）；核心集缺失的图标（如 DragHandle）以自绘 Canvas/矢量资源实现并带 contentDescription，不引入 material-icons-extended 依赖。
+    rationale: icons-extended 体积数 MB，一旦引入难以回退；android-settings-polish 的 DragHandleIcon 已形成「核心集缺失即自绘」的做法，固化口径防止顺手加依赖。
+    enforcement:
+      method: review
+      detail: 评审检查 android/app/build.gradle.kts 无 material-icons-extended 坐标；新增图标先在核心集内查找，缺失时按 DragHandleIcon 先例自绘并带朗读名。
+    examples:
+      good:
+        - DragHandleIcon：14dp Canvas 三线 + contentDescription「拖动排序」
+      bad:
+        - 为单个图标 implementation("androidx.compose.material:material-icons-extended")
+  shell-page-anatomy:
+    strength: SHOULD
+    statement: 新增或修改外壳路由内页面时按既定解剖结构落位：页面目标进 ShellPage 密封接口（带参页用数据类），导航入口收口在 ShellNavigator 的 open*（连接保留门面一行委托），分发分支进 ShellRouter 的 AnimatedContent when，顶栏标题进 ShellTopBar 的 shellTopBarTitle 集中映射（带参页用参数、无参页用本地化页名，与页面文案同源 tr/stringResource），页面内容区不得自绘页名级页头或页内返回按钮（返回由顶栏箭头与 BackHandler 承接；空状态提示的返回按钮除外）。页面内新增动画必须经 rememberReducedMotion 门控（系统动画时长缩放=0 或团队 motion=quiet 时无位移）。
+    rationale: android-shell-scaffold 建立了外壳的统一页头、返回与过渡；后续 state-feedback/team-home/chat-polish 会持续加页与改页，无常驻口径会回潮自绘页头、绕过导航收口或引入不受减少动态效果门控的动画。
+    enforcement:
+      method: review
+      detail: 评审对外壳路由内的新页面检查五处落位（ShellPage/ShellNavigator/ShellRouter/ShellTopBar 标题/无页内页头），并 grep 新增 remember { mutableStateOf } 直读普通字段推导重组的写法。
+    examples:
+      good:
+        - 新子页：ShellPage.Capabilities 分支 + navigator.openCapabilities() + when 分支 + 标题表 tr("能力", "Capabilities")，内容区直接从列表开始
+  android-state-feedback-components:
+    strength: SHOULD
+    statement: 外壳与列表的状态反馈组件基线：整页面板与空态复用 ui/components 的 StatusPanel（icon/title/body/actions 四槽 + tonal 分级），首次加载占位复用 ListSkeleton（内部经 rememberReducedMotion 门控，减少动态效果时静态）；成功/信息类一次性提示经 ShellScaffold 的 SnackbarHost 呈现，不新写常驻成功提示行；列表页下拉刷新用 material3 PullToRefreshBox 且 onRefresh 复用既有刷新通道。不得新增近似整页面板、常驻「读取中」整页文本或绕过门控的骨架动画。
+    rationale: android-state-feedback 建立状态反馈组件基线；后续 android-team-home/android-chat-polish 会大面积触碰列表与空态，无常驻口径会回潮四面板式的近似实现。
+    enforcement:
+      method: review
+      detail: 评审 grep 新增的整页 Column+Text 错误面板、tr("读取中…") 整页用法与自写 Shimmer/alpha 动画，命中需指向变更 design 的特殊理由；StatusPanel/ListSkeleton 的新用法检查 reduced-motion 门控。
+  android-chat-page-anatomy:
+    strength: SHOULD
+    statement: 聊天页（私聊/群聊/侧问共用族）界面基线：输入容器（发送行、排队/插话栏、听写条）统一带 imePadding 且随输入法上移；会话操作一律经图标工具栏（高频常驻）+溢出菜单（低频文本项）承载，不得平铺整行 TextButton；附件入口用共享 ModalBottomSheet（相册/拍照/文件），不用 AlertDialog；聊天内联图片一律经 ChatMedia 的 image(preview=true) 通道取数并按 attachmentId 进程内缓存，不得自连 image 端点、引入图片库或用「🖼️ 文件名」emoji 文本行占位；消息时间分隔由 core ChatRender 纯逻辑插入（阈值常量、缺失不插），页面层不自算；群聊头像按团队条目取图、无图回退团队色圆底+首字符。
+    rationale: android-chat-polish 建立聊天页形态基线；后续 android-a11y-acceptance 与聊天相关迭代会继续触碰此区域，无基线则文本按钮行、emoji 占位与旁路取图会回潮。
+    enforcement:
+      method: review
+      detail: 评审 grep 聊天页族文件新增的整行 TextButton 会话操作、AlertDialog 附件入口、🖼️ 占位行与绕过 ChatMedia 的 api.image 直调；新会话动作应落工具栏常驻或溢出；新增图标按 android-icons-core-only 核查。
+    examples:
+      good:
+        - IconButton(自绘 QuoteIcon, contentDescription=tr("引用","Quote")) 常驻；溢出 DropdownMenuItem 文本项承载「统计」
+      bad:
+        - Row { TextButton(统计) TextButton(详情) … } 平铺回潮；Image(ref) 直链渲染绕过 preview 缓存
+  android-team-page-anatomy:
+    strength: SHOULD
+    statement: 团队页（团队根页）界面基线：新建类入口（Bot/群聊/分组/DSH Agent）一律经悬浮 FAB 菜单承载，不再平铺整行文字按钮；「需要你处理」「概览」经顶栏图标（带徽标）承载；其余设置类入口经概览页分组列表到达，团队页不得恢复平铺文字按钮行；条目行长视觉元素次序为头像（图片或色圆底+首字符）→名称+徽标（Main/私有/待处理计数）→预览+最近活动时间→未读点；条目快捷操作经长按底部菜单（置顶/标记已读/移到分组/详情）与行内滑动（标记已读/置顶）承载，滑动组件只在水平命中时接管（swipe-dfa893）；列表滚动位置与搜索词上提到连接层，页面重组不重置。
+    rationale: android-team-home 建立团队页基线；后续 android-a11y-acceptance 与团队相关迭代继续触碰此区域，无基线则文字按钮行与旁路状态会回潮。
+    enforcement:
+      method: review
+      detail: 评审 grep 团队页新增的整行 TextButton 入口、页面内 remember 的列表滚动/搜索状态（应来自连接层）、绕过长按底部菜单自绘的条目操作弹层；新入口应落 FAB/顶栏/概览之一。
+    examples:
+      good:
+        - FloatingActionButton 展开「新建 Bot/新建群聊/新建分组」；connection.teamListState 传入 TeamPage
+      bad:
+        - Row { TextButton(定时任务) TextButton(密钥) … } 平铺回潮；行内 Modifier.draggable 自绘滑动与列表抢手势
+  m3-swipe-enable-dynamic-rebuild:
+    strength: SHOULD
+    statement: m3 SwipeToDismissBox 的 enableDismissFromStartToEnd/EndToStart 依赖可变状态（如未读/置顶态）时，必须用 key(条目id, 该状态) 包裹滑动组件整体，状态翻转时重建（state 与 anchors 以正确 enable 首布局）；不得在运行期切换 enable 并指望 confirmValueChange 仍触发——material3 1.4.0 的 draggable anchors lambda 捕获 enable 布尔且不随切换重建，方向会在「后启用」的行上失效（拖动弹回、动作不执行）。替代方案：方向恒启用，把状态守卫留在 confirmValueChange 分支内。
+    rationale: android-team-home 实测：右滑标记已读仅在未读时启用，远端推送使行变为未读后右滑完全失效（锚点缺失），恒启用的左滑正常；force-stop 重进后立即生效，反汇编 material3-android 1.4.0 证实 anchors lambda 的 remember 化捕获。教训 m3-swipetodismissbox-enable-anchors-124f8e 已入库，本规则把结论固化为评审可查约定。
+    enforcement:
+      method: review
+      detail: 评审 grep enableDismissFromStartToEnd/EndToStart 的取值：若来自可变状态，检查同一 items 块内是否有 key(id, state) 包裹 rememberSwipeToDismissBoxState 与 SwipeToDismissBox；无包裹且取值非恒真/恒假即违反。
+    examples:
+      good:
+        - key(e.id, unreadNow) { val state = rememberSwipeToDismissBoxState(...); SwipeToDismissBox(enableDismissFromStartToEnd = unreadNow, ...) }
+      bad:
+        - SwipeToDismissBox(state, enableDismissFromStartToEnd = isUnread(e), ...)（无 key 包裹，unreadNow 运行期 false→true 后右滑失效）
+  a11y-touch-desc-shape:
+    strength: SHOULD
+    statement: 无障碍三线基线：① 仅图标可点元素必须带 contentDescription（双语经 tr）；装饰性图形（相邻文字承载语义）desc 为 null；② 可点元素交互区不小于 48dp——material3 组件（IconButton/SmallFloatingActionButton 等）默认有最小交互强化，不得以 Modifier.size() 压掉（如 IconButton(..., modifier = Modifier.size(28.dp)) 会把交互区压到 28dp）；自定义可点元素（Box.clickable 等）无默认强化，须用 minimumInteractiveComponentSize 或外层 48dp 容器补足；③ 状态不得只靠颜色：状态点需形状差异（如实心+描边环 vs 空心）并带朗读名。
+    rationale: android-a11y-acceptance 收尾确立基线：静态扫描显示图标描述已达标，但 ChatViewers 附件移除 IconButton 以 size(28.dp) 压掉默认交互强化（28dp 触控区）、自定义 ColorDot 36dp 无强化，均为实测违规；后续迭代触碰图标按钮/状态显示时无基线会回潮。
+    enforcement:
+      method: review
+      detail: 评审检查新增 Icon/IconButton/自绘图标：无文字标签处必须有 desc；新增可点元素检查触控区手段（组件不压 size、自定义补 minimumInteractiveComponentSize）；新增状态显示检查是否纯颜色。里程碑级验收以矩阵截图与语义树 dump 复核。
+    examples:
+      good:
+        - IconButton(onClick) { Icon(X, contentDescription = tr("移除","Remove"), modifier = Modifier.size(20.dp)) }（容器 48dp、图标小）；自定义 Box 用 Modifier.minimumInteractiveComponentSize()
+      bad:
+        - IconButton(onClick, modifier = Modifier.size(28.dp))——size 压掉 material3 默认最小交互强化，触控区只剩 28dp；12dp 圆点仅以 primary/outlineVariant 颜色区分工作状态

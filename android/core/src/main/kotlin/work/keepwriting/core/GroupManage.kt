@@ -27,6 +27,10 @@ object GroupManage {
         val workDir: String?,
         val pinned: Boolean,
         val hidden: Boolean,
+        /** 照片头像（0.4.3 room-avatars）：state 内嵌 image 或手机形态 imageRef（以引用形态下发时 photo 为 null）。 */
+        val hasPhoto: Boolean = false,
+        val photo: String? = null,
+        val photoRef: String? = null,
     )
 
     data class Candidate(val id: String, val name: String, val isMain: Boolean, val isPrivate: Boolean)
@@ -37,6 +41,7 @@ object GroupManage {
 
     fun roomOf(state: Json.Value.Object?, id: String): Room? {
         val o = state?.arr("rooms")?.mapNotNull { it as? Json.Value.Object }?.firstOrNull { it.str("id") == id } ?: return null
+        val avatar = o.members["avatar"] as? Json.Value.Object
         return Room(
             id = id,
             name = o.str("name") ?: id,
@@ -50,6 +55,9 @@ object GroupManage {
             workDir = o.str("workDir"),
             pinned = o.bool("pinned"),
             hidden = o.bool("hidden"),
+            hasPhoto = avatar?.members?.containsKey("image") == true || avatar?.members?.containsKey("imageRef") == true,
+            photo = avatar?.str("image"),
+            photoRef = avatar?.str("imageRef"),
         )
     }
 
@@ -131,6 +139,15 @@ object GroupManage {
         fun permission(id: String, preset: String?) = "{\"id\":" + q(id) + ",\"permission\":" + (preset?.let(::q) ?: "null") + "}"
 
         fun delete(id: String) = "{\"id\":" + q(id) + "}"
+
+        /** 群头像（0.4.3 room-avatars）：设为头像库照片（update-room avatar.image）或清除（null）。 */
+        fun setRoomAvatar(id: String, image: String) = "{\"id\":" + q(id) + ",\"avatar\":{\"image\":" + q(image) + "}}"
+
+        fun clearRoomAvatar(id: String) = "{\"id\":" + q(id) + ",\"avatar\":null}"
+
+        /** avatar 读取（READS，0.3.10 已有）：imageRef 形态下按 botId 或 roomId 取回 {ref, image}。 */
+        fun avatarRead(botId: String? = null, roomId: String? = null): String =
+            if (roomId != null) "{\"roomId\":" + q(roomId) + "}" else "{\"botId\":" + q(botId.orEmpty()) + "}"
     }
 
     /** create-room 应答里的新群 id。 */

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-appearance
+open: []
+resolved:
+  - id: requirement-problem
+    question: 解决什么问题？
+    context: 路线图计划变更 dsbot043-appearance：0.4.3 新增内置主题 fei 与用户自定义主题（prefs.themes，my-*），Android 目前对未知主题回退 DeepSeek 配色并显示原始 id；聊天背景（set-chat-background）在手机上无法查看与设置。
+    answer: DS-Bot 0.4.3 团队启用了 fei 或自定义主题与聊天背景时，手机端配色与聊天背景呈现与网页端一致，且可在手机上选择这些主题、为私聊/群聊选择或清除背景。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 可观察的结果是什么？
+    context: 验收标准来自计划变更 details：团队设 fei/自定义主题与背景后手机呈现与网页端一致。
+    answer: 团队偏好页主题列表含 Fei 与团队的自定义主题（显示其名称），选择后 App 全局配色按该主题明暗两套呈现；私聊与群聊页按所属 Bot/群自己的背景渲染（无自己的背景时跟随团队背景），颜色/渐变/图片（含模糊与变暗）与网页端一致；聊天详情页可选择颜色/渐变背景或清除（回到跟随团队）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这个变更？
+    context: 0.4.3 升级引入的外观能力（appearance.js/shared/appearance.js/client.js 主题 fei 与 my-* 主题、set-chat-background、background-picture）。
+    answer: DS-Bot 0.3.10 → 0.4.3 升级新增的外观功能需要 Android 客户端跟进（里程碑 dsbot-043-manage 的计划变更）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 不做什么？
+    context: 计划变更 details 明确：背景图上传 background-add 与仅电脑外观字段不做。
+    answer: 不做：背景图上传（background-add）、手机端新建/编辑自定义主题（set-prefs themes 写）、仅电脑外观字段（css/mode/字体/字号/行高/材质）、blur/dim/surface 微调滑杆（电脑端调）、团队级背景（prefs.appearance.background）的设置入口（只读渲染）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 怎么理解需求？
+    context: 「手机呈现与网页端一致」指配色与背景的视觉效果一致，不逐像素复刻网页端 CSS。
+    answer: 主题：fei 调色板与 my-* 主题（label + 明暗各 8 色）按网页端同值呈现，未知或缺失主题回退 DeepSeek；背景：paint（颜色/渐变/图片+fit）→ 变暗遮罩 → 主题色 surface% 遮罩的三层模型对齐网页端 body::before/::after，图片经 background-picture（READS）按 id 拉取。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

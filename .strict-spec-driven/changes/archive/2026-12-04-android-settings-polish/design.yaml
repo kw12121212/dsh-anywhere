@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-settings-polish
+approach:
+  - 共享组件落在 ui/components：SettingsRow 为 M3 ListItem 封装的「标题+副标题+尾部值文字」行（开关行由 SwitchRow 以 ListItem+尾部 Switch 独立委托；「›」箭头与前置图标槽暂未纳入，后续 shell-scaffold 需要时再扩展）；SectionCard 为 surfaceContainer 圆角分组容器（外距 12/4 内建）；PageHeader 渲染标题与副标题。落地：ValueRow/SwitchRow 签名不变、实现委托新组件（16 个子页的行瞬时统一）；25+4 处子页标题换 PageHeader；设置总览 GroupSection、SettingsScreen ChoiceCard、模型/连接器/IM/日程/密钥实体列表收敛到 SectionCard（特殊行保留自定义布局）；InboxPage/ApprovalReviewsPage/BotBrowserPage 为全屏信息流页（返回头+LazyColumn 分组），不属设置表单族，留待 shell/state-feedback 统一。AlertCard 改 Card(onClick=)；手柄改自绘三线 DragHandleIcon（icons-core 无 DragHandle 且不引 extended）+contentDescription；FirstRunScreen 品牌块+三步指示，输入与验证流程不动。
+decisions:
+  firstrun-steps-presentation-only:
+    decision: 首次设置的分步结构实现为呈现层步骤指示：步骤一集中全部输入（Tailscale key、地址、开始使用），验证期为步骤二，完成即进入主页面；不把输入拆到多个导航步骤
+    rationale: first-run-setup-page 与 first-run-verify 的既有场景要求输入元素、实时校验与错误就地显示同页可用；拆页会改动作路径与错误定位，属行为变更，超出本变更「不改读写语义」的边界。步骤指示同样传达进度且零回归风险
+  settings-row-listitem:
+    decision: SettingsRow 基于 M3 ListItem（而非继续手搭 Row）：leading/trailing 槽、内置 divider 与 48dp 最小高度、波纹与无障碍角色继承 M3
+    rationale: 里程碑 scope 明示「按 Material 3 原生风格」用 ListItem；手搭行正是现状不一致的根源，组件收敛到 M3 原语可同时解决触达面积与无障碍两项 done_criteria
+  pages-pageheader-component-only:
+    decision: PageHeader 本变更只作为组件落地并用于设置族子页；全局顶栏/返回栈接线留给 android-shell-scaffold
+    rationale: planned-change 归属本变更的是组件与设置子页统一；外壳路由在 NativeShell 上动刀是 shell-scaffold 的核心风险区（里程碑风险提示须先补测试再拆），混入会放大回归面
+  no-delta-spec:
+    decision: 不写 delta spec：共享组件替换、波纹裁切与手柄图标是纯视觉/工程统一，不改变任何既有 requirement 的陈述与场景；首次设置的品牌标识与步骤指示在 first-run-setup-page/first-run-verify 既有陈述下全部成立（输入元素同页、实时校验、验证阶段与错误就地显示不变）
+    rationale: spec-artifact-routing 要求 delta spec 仅在主规格 requirement 变化时存在；本变更的可观察差异属于视觉打磨（由 android-visual-evidence 规则以截图对照核验），没有需要修改或新增的 requirement
+  no-delta-scene:
+    decision: 不立 delta scene：设置与首次设置的演员流程（打开页、改值、保存、验证）无任何新步骤或分流，既有场景覆盖不变
+    rationale: scene-first 路由要求场景先于 delta spec 回答谁在做什么；本变更不新增操作路径，强行造流程违反「不发明演员流程」约束
+alternatives:
+  - option: 把约 20 个子页一次性全部重构为全新信息架构（分组重排、合并页面）
+    reason: planned-change 明确不改变设置项读写语义且以视觉统一为目标；信息架构重排会牵动 specs 中各页面的入口与场景描述，超出范围
+  - option: 首次设置做真向导（每步独立导航页）
+    reason: 会改变 first-run-setup-page 场景描述的输入同页性与错误就地显示，属行为变更；步骤指示达成同样的认知减负
+risks:
+  - 约 20 个文件的机械替换面大，个别行形状特殊（双按钮尾、可拖拽行）不适合 SettingsRow；以「范式先行 + 逐页核对截图」控制，特殊行保留自定义布局但取用 SectionCard/间距令牌
+  - ListItem 默认样式（颜色/字阶）与现视觉有差异，批量替换后观感变化明显；替换时用 ui/theme 的 Typography/Dimens 调校并以 before/after 截图对照把关

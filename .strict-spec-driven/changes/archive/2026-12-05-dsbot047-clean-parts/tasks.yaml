@@ -1,0 +1,25 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-clean-parts
+sections:
+  Implementation:
+    core-clean-parts-decode:
+      text: DsbotModels：Bot 与 Room 数据类增加 cleanParts（解码 0.4.7 条件键，缺省空表）；ChatRecovery.newPartRequest 增加 manual/clean 布尔参数（缺省 false 时请求体与既有逐字节一致）；newPartErrorMessage 的恢复切换拒绝文案匹配补 0.4.7 "does not need a recovery switch"（无 overflow 字样）形态
+      status: complete
+    app-clean-parts-ui:
+      text: BotChatPage：从 state 派生当前 Bot 的 cleanParts 集合，「旧分段」对话框对命中段显示「已弃置」并置灰（CleanPartsLabel 样式）；ChatActionRow 溢出菜单新增「开干净新段」入口，经 ChatController.newPart(clean=true)（controller 增加 clean 参数透传）复用既有 new-part 执行路径
+      status: complete
+  Testing:
+    unit-tests:
+      text: core JUnit：cleanParts 解码（缺省/多段）、newPartRequest 构造（manual/clean 组合与既有形态不变）、0.4.7/0.4.3 两版拒绝文案映射
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    mock-acceptance:
+      text: 真实服务 spike 夹具（new-part-unknown-bot-047/new-part-clean-needs-manual-047）已覆盖 0.4.7 形态（compat-047 的 ProbesCompat047）；mock 的 0.4.7 cleanParts 下发与 new-part manual/clean 留待 send-idempotency 变更统一扩展（届时 --v047 一并补 upload/幂等）
+      status: complete
+testing_gates:
+  validation_task: unit-tests
+  unit_test_task: unit-tests

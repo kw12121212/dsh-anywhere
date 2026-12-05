@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-chat-polish
+open: []
+resolved:
+  - id: requirement-problem
+    question: 本次要解决的具体用户可见问题是什么？
+    context: planned change android-chat-polish：聊天页打磨（输入区/工具栏/缩略图/复制/时间分隔/附件面板）。
+    answer: planned change details 已列明：文本按钮行低效、单击复制易误触、图片消息仅文字占位、键盘 edge-to-edge 叠放、AlertDialog 附件入口不合 M3 惯例；目标行为按 proposal 的 what/unchanged 执行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: attachment-sheet-icons
+    question: 附件底部面板条目的图标来源（核心集缺 CameraAlt/Image 时是否自绘）？
+    context: attach-bottom-sheet 决策要求条目带图标；icons-core-only 规则限定核心集。
+    answer: 按 android-icons-core-only 规则执行：核心集有的用核心集（如 Icons.Filled.Image 若无则自绘），缺失的按 DragHandleIcon 先例自绘小图标并带 contentDescription；不引入 material-icons-extended。
+    status: resolved
+    kind: technical
+    answered_by: assumption
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按 planned change android-chat-polish 的 details 逐条解读为六个工作项：①输入区 imePadding+edge-to-edge 核对 ②两页操作行图标工具栏+溢出 ③图片消息内联缩略图 ④去点按复制（保留长按菜单复制）⑤时间分隔（阈值 5 分钟、缺失不插）⑥附件 ModalBottomSheet+图标整改；群聊头像与气泡令牌/背景可读性随渲染层一并落地。边界以 proposal 的 what/unchanged 为准。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: proposal 的 unchanged：聊天收发、插话/排队、语音听写、侧问、分段切换、统计/详情等会话操作目标行为不变（仅呈现形态变化）；图片查看器与长按菜单项（复制整条/选择文字）不变；停靠区与聊天条组件不动；聊天背景设置与 veil/dim/blur 机制沿用；不新增 DS-Bot 协议端点与请求类型。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 可观察差异：模拟器前后对照截图——操作行由文本按钮变图标+溢出、图片消息由 🖼️ 文本行变内联缩略图、相邻消息出现时间分隔行、群聊成员消息带头像、附件入口为底部面板、键盘弹出后输入区在键盘上方；点按气泡不再写剪贴板、长按菜单复制仍可用；core ChatRender 时间分隔 JVM 测试绿；完整回归绿。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: android-ui-polish 里程碑既定顺序（依赖 android-state-feedback 已完成归档）；聊天页是应用最高频界面，当前文本按钮行、emoji 占位图、点按即复制与 AlertDialog 附件入口与网页端及现代 IM 基线差距大，属里程碑「界面美观与易用性打磨」的核心页面。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

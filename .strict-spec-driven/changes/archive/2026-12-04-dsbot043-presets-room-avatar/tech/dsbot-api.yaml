@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED:
+    presets-room-avatar-043:
+      strength: MUST
+      statement: 'Agent 预设与群头像端点（DS-Bot 0.4.3，经 /api/bot）：(1) presets {} → {presets:[{id, name?, description?, broken?}]}（READS 白名单，只读宿主可用；roster.js agentPresetRows——broken 为字符串原因，fit 检查会剔除会替换 Bot 自身提示词的组合预设并列出原因；列表按 id 过滤非空）；(2) create-bot / update-bot 携带 agentPreset（预设 id 字符串），服务端经 presetUsable 校验：未知 id 拒绝 ''The agent preset "<id>" is not available in this DeepSeek Harness. Pick another preset in the Bot\''s settings.''、损坏拒绝 ''The agent preset "<id>" cannot run: <reason>. Pick another preset...''、不适配拒绝 ''The agent preset "<id>" cannot be used for a Bot: <reason>...''（bot/refused）；state 的 bots 条目在设置后携带 agentPreset（channel.js line 320 只剥离 agentPresetDefault/agentPresetDefaultPending）；(3) update-room {avatar:{image}} 或 {avatar:null} 设置/移除群头像（roster.js:1142-1146，0.4.3 且 hello capabilities 含 room-avatars；未知群 bot/not-found）；(4) 手机 state 头像引用形态（mobile.js slimAvatars，0.4.3）：bots/rooms 条目 avatar.image 被替换为 avatar.imageRef（内容寻址 ref），读取经 avatar {botId} 或 {roomId}（READS，0.3.10 已有）→ {botId|roomId, ref, image(dataURL)}，无头像 {ref:null, image:null}，未知对象 bot/not-found。客户端门控：预设项按 presets 端点应答降级（bot/not-found 即隐藏）；群头像设置按 hello capabilities 含 room-avatars；头像显示对 image/imageRef/ref:null 三形态兼容并按 ref 缓存。实测与源码核对界定：presets 应答、state bots/rooms 键集与 avatar 空头像应答为本机 0.4.3 只读实测（FINDINGS 登记），写端点（update-bot agentPreset、update-room avatar）只取写入前被拒实测，成功路径与 imageRef 形态按源码核对并由 mock --manage --v043 覆盖。'
+      rationale: 0.4.3 的 Agent 预设与群头像为手机端新消费面：presets 校验文案、state agentPreset、imageRef 引用形态与 room-avatars 能力门控都是网页端行为对齐的单一事实来源，避免客户端自行猜测回退。
+      enforcement:
+        method: test
+        detail: core JUnit（BotManageTest、GroupManageTest）覆盖 presets 解码容错、agentPreset 与 update-room avatar 请求体、imageRef/ref 解码；源码核对位置：ds-bot 0.4.3 src/host/channel.js（READS presets、create-bot/update-bot agentPreset、state bots 映射）、roster.js（agentPresetRows、presetUsable、update-room avatar）、mobile.js（slimAvatars、avatar 读取）；FINDINGS 登记 runSpike 只读与写入前被拒实测。
+  MODIFIED: {}
+  REMOVED: {}

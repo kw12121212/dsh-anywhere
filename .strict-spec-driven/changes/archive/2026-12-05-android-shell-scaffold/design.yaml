@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-shell-scaffold
+approach:
+  - 分四步先测后拆：(1) core 新增 NavStack<T>（root、push、back、resetToRoot、keep-stack/replace 两种聊天进入、canGoBack、lastDirection 前进/后退标记）+ JUnit 全路径覆盖，进完整回归；(2) NativeShellConnection 的 page/backStack/push/goBack/goHome/openChat 委托 NavStack（observable 语义逐项不变），大 when 迁 ShellRouter.kt、打开函数收拢 ShellNavigator，纯搬移零行为差；(3) 外壳 Column 换 Scaffold+TopAppBar：title 槽按 ShellPage 计算（Chat=Bot/群名+头像、其余=页名映射表），导航图标=返回箭头（canGoBack 时）、actions=溢出菜单（设置、刷新）+连接状态胶囊（图标+文字，在线/连接中/离线三态），删除子页 PageHeader/titleLarge 页头；(4) AnimatedContent(targetState=page) 按 lastDirection 定 slide 方向，PhonePrefs 减少动态效果或 TeamPrefs.motion==quiet 时用 Crossfade/无动画，manifest 加 enableOnBackInvokedCallback。
+decisions:
+  navstack-in-core:
+    decision: 返回栈下沉 android/core 纯类 NavStack（不依赖 android.*），JUnit 测试进完整回归；app 侧状态经 mutableStateOf 包 current() 保持重组语义
+    rationale: tech 规则 pure-logic-in-core：不依赖 android.* 的判定逻辑应下沉 core；:app 构建不进回归（android-build-outside-gate MUST），只有 core 测试能常驻拦截返回栈回归，满足里程碑风险「先补测试再拆」
+  router-behavior-identical:
+    decision: ShellRouter/ShellNavigator 为纯搬移：页面 when 分支与打开函数逐分支复制，不合并不改签名；搬移后用编译与前后截图对照验证零行为差
+    rationale: NativeShell 拆分的风险是回归 40 余分支的路由行为；与视觉改造（Scaffold）分步走，任何差异都能归因到单一步骤
+  topbar-title-map:
+    decision: TopAppBar 标题用 ShellPage→标题 的映射函数：Chat 取连接快照的 Bot/群名+头像，带参页用其参数（Memory.title 等），无参页用本地化页名表；子页自绘 PageHeader 全部移除
+    rationale: 统一页头是 done_criteria；映射函数集中维护避免 40 处散落；标题上移后子页顶部空间归内容
+  transitions-gated:
+    decision: AnimatedContent 按返回栈方向滑动过渡；系统「动画时长缩放=0」（Settings.Global.ANIMATOR_DURATION_SCALE，复用 rememberReducedMotion 的 dsbot-prefs-theme 口径）或团队 motion=quiet 时退化为无位移的淡切
+    rationale: done_criteria 要求过渡在减少动态效果开启时关闭；方向感（前进左滑/后退右滑）依赖 NavStack.lastDirection，是返回栈下沉时一并提供的纯状态；本机侧无 PhonePrefs 键，Android 的减少动态效果以系统动画时长缩放为准
+alternatives:
+  - option: 用 navigation-compose 库重写路由
+    reason: 引入新依赖与背靠背迁移 40 余页面的双重风险；NavStack 十余行即可表达现有语义，库的收益在当前单 Activity 手动栈下不成比例
+  - option: 一次 PR 同时完成拆分与 Scaffold 改造
+    reason: 里程碑风险明示拆分易回归；分步（先测→搬移→视觉）让每步可独立验证，回归可归因
+risks:
+  - 40 余 when 分支搬移时的遗漏或参数错位；以「编译器穷尽检查 + 搬移前后同页截图对照」兜底，ShellPage 密封接口保证 when 穷尽
+  - 预测性返回在 API 31 不可用（Android 13+ 特性）；manifest 开关无害，31 上仍走 BackHandler 路径，验收以 API 31 行为为准
+  - AnimatedContent 包裹聊天页可能打断草稿/滚动 remember（教训 compose-key-compose-7f09bd 同族）；过渡用 targetState 键且不 key() 重建子树，聊天页验证输入草稿与滚动在过渡后保留
+  - TopAppBar 标题映射缺页或文案不一致（中英文）；标题表与页面清单核对（评审已对 44 分支逐支核对、文案与被移除页头逐字一致），截图证据覆盖无页头页样本 GroupSearch 与 Usage；BotTaskDetail 与 RoomBoard 补 smoke 截图佐证（smoke-bottaskdetail/smoke-roomboard），BotBrowser 入口依赖真实浏览器交接卡、mock 无此数据，标题经评审逐分支核对

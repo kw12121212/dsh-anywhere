@@ -119,11 +119,18 @@ object ChatRecovery {
         return !hasRows && loadErrorCode != null && loadErrorCode != "network"
     }
 
-    /** 构造 POST /api/bot new-part 请求体：{botId, sessionId?}（channel.js:870-875）。 */
-    fun newPartRequest(botId: String, sessionId: String? = null): String = buildString {
+    /**
+     * 构造 POST /api/bot new-part 请求体：{botId, sessionId?}；0.4.7 起可带
+     * manual/clean（/new-part 命令：手动开段与干净新段，parts.js recoverNewPart 校验
+     * manual 仅私聊当前段、clean 产生 manualClean 分段）。false 的键不携带，保持既有请求体形态；
+     * clean=true 自动携带 manual（clean 无 manual 会被服务端按无恢复理由拒绝）。
+     */
+    fun newPartRequest(botId: String, sessionId: String? = null, manual: Boolean = false, clean: Boolean = false): String = buildString {
         append("{\"botId\":").append(JsonString.of(botId))
         val sid = sessionId?.trim()?.takeIf { it.isNotEmpty() }
         if (sid != null) append(",\"sessionId\":").append(JsonString.of(sid))
+        if (manual || clean) append(",\"manual\":true")
+        if (clean) append(",\"clean\":true")
         append('}')
     }
 
@@ -160,9 +167,10 @@ object ChatRecovery {
                 if (zh) "远端当前只读，无法开新段" else "Remote host is read-only; cannot start a new part"
             isUnknownEndpoint(code, msg) ->
                 if (zh) "此远端版本不支持开新段继续" else "This remote version does not support starting a new part"
-            msg.contains("does not need an overflow recovery switch", ignoreCase = true) ->
-                if (zh) "当前对话未超出上下文窗口，无需溢出恢复开新段"
-                else "This conversation does not need an overflow recovery switch"
+            msg.contains("does not need an overflow recovery switch", ignoreCase = true) ||
+                msg.contains("does not need a recovery switch", ignoreCase = true) ->
+                if (zh) "当前对话未超出上下文窗口，无需恢复开新段"
+                else "This conversation does not need a recovery switch"
             msg.contains("Wait for the current turn to finish", ignoreCase = true) ->
                 if (zh) "请等待当前回复完成后再开新段"
                 else "Wait for the current turn to finish before starting a new part"

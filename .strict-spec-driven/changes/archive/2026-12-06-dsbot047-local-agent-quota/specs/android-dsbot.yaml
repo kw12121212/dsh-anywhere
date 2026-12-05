@@ -1,0 +1,49 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    local-agents-settings:
+      strength: MUST
+      statement: 团队页提供「本地 Agent」入口进入本地 Agent 页：「检测到的 Agent」列出电脑上找到的 Agent CLI（名称、简短版本、路径、已登录或未登录），可刷新重新检测，刷新进行中有提示；未登录的显示登录命令并可复制，提示在电脑终端运行；「自定义 Agent」列出按命令添加的 Agent（名称、命令与参数、不可用时标注）。每个 Agent 可展开查看其可用模型。可新增与修改自定义 Agent：名称必填（不超过 40 字），命令须为程序名、绝对路径或 ~/ 路径且不含空白，参数以空格分隔且不含换行，不符合时在本地提示而不发送，服务端拒绝（如电脑上找不到该程序）时显示原因；删除须二次确认。远端为 DS-Bot 0.4.3 时，支持配置档的内置 CLI（应答 supportsProfiles 为 true）在其条目下列出配置档（名称、id 与 local-cli@profileId 路由，应答带回 configDir 或 env 时只读显示）：可新增配置档，手机端表单只填 id 与名称（id 去首尾空白并转小写后须以小写字母或数字开头、仅含小写字母、数字、连字符与下划线且不超过 32 字符，名称必填不超过 32 字，本地预校验不通过时不发送；configDir 与 env 属电脑路径与变量，不由手机端填写）；可修改配置档名称（local-agent-profile-update）；删除须二次确认（local-agent-profile-remove，删除后的 id 不可复用须换新 id）；重名或其他服务端拒绝时显示服务端给出的原因且状态不变。写操作不自动重试，成功后采用应答视图与网页端一致；远端不支持本地 Agent 时页面给出说明，远端 0.3.10 无配置档字段时不显示配置档界面，检测与自定义 Agent 功能照常。远端为 DS-Bot 0.4.7 且检测条目声明 supportsQuota 时，该条目另提供「配额」：展示 local-agent-quota 各订阅组的用量窗口（组名与说明、窗口名、剩余比例进度条、重置时间、禁用标注），可刷新（refresh=true 绕过服务端 60 秒缓存）；status=unsupported 或 error 时按原因可读降级（引擎不支持 / CLI 未检出 / 版本过旧 / 探测超时 / 探测失败 / 应答无法识别）；supportsQuota 缺失（0.4.3- 远端）不显示配额入口，其余照常。
+      scenarios:
+        detect-and-refresh:
+          - GIVEN: 电脑上装有一个已登录和一个未登录的 Agent CLI
+          - WHEN: 进入本地 Agent 页并点刷新，复制未登录那个的登录命令，再展开已登录那个的可用模型
+          - THEN: 两个 CLI 分别显示已登录与未登录及版本，刷新期间有进行中提示；登录命令已复制并提示在电脑终端运行；展开后列出该 CLI 的可用模型
+        custom-crud:
+          - GIVEN: 本地 Agent 页没有自定义 Agent
+          - WHEN: 新增一个自定义 Agent（先以含空格的命令尝试），再修改其参数，最后二次确认删除
+          - THEN: 含空格的命令在本地提示且不发送；新增与修改后网页端本地 Agent 页显示相同的名称、命令与参数；删除须确认，确认后两端都不再显示
+        unsupported-remote:
+          - GIVEN: 远端不支持本地 Agent（local-agents 未知或 DSH 无法注册路由）
+          - WHEN: 进入本地 Agent 页
+          - THEN: 页面说明此远端不支持本地 Agent，不显示列表与新增入口
+        profile-crud:
+          - GIVEN: 远端为 DS-Bot 0.4.3 且某支持配置档的内置 CLI 已有一个配置档
+          - WHEN: 新增一个配置档（先以含空格的 id 尝试），再改其名称，最后二次确认删除
+          - THEN: 非法 id 在本地提示且不发送；新增与改名后网页端本地 Agent 页显示相同的配置档名称与路由；删除须确认，确认后两端都不再显示，且该 id 不能再被新建（提示换用新 id）
+        profile-dup-and-readonly:
+          - GIVEN: 远端为 DS-Bot 0.4.3，某支持配置档的 CLI 已有配置档 work，其应答带回了 configDir
+          - WHEN: 新增同名 id 的配置档，再查看已有配置档条目
+          - THEN: 服务端拒绝的原因显示且列表状态不变；已有条目只读显示 configDir，不出现编辑它的输入
+        no-profiles-0310:
+          - GIVEN: 远端为 DS-Bot 0.3.10
+          - WHEN: 打开本地 Agent 页
+          - THEN: 无配置档列表与新增配置档入口，检测、登录命令与自定义 Agent 功能照常
+        quota-view:
+          - GIVEN: 0.4.7 远端，检测条目 antigravity 声明 supportsQuota=true 且有订阅配额数据
+          - WHEN: 展开该条目的「配额」后点刷新
+          - THEN: 列出各订阅组的组名、说明与用量窗口：窗口名、剩余比例进度条、重置时间与禁用标注；刷新后数据更新；网页端同样可见这些窗口
+        quota-unsupported:
+          - GIVEN: 0.4.7 远端，某 supportsQuota=true 的引擎不支持配额探测（status=unsupported，原因 engine）
+          - WHEN: 展开该条目的「配额」
+          - THEN: 显示「该引擎不支持配额探测」类可读说明，无窗口列表，其余本地 Agent 功能不受影响
+        quota-hidden-on-043:
+          - GIVEN: 0.4.3 远端（detected 条目无 supportsQuota 键）
+          - WHEN: 进入本地 Agent 页展开任一检测条目
+          - THEN: 不出现「配额」入口；检测、登录命令、模型与配置档功能照常
+  REMOVED: {}

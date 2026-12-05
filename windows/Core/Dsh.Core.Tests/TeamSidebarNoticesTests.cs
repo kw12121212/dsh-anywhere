@@ -164,7 +164,7 @@ public sealed class TeamSidebarNoticesTests
             {
                 var body = Encoding.UTF8.GetString(req.Body ?? []);
                 if (body.Contains("\"endpoint\":\"update-check\""))
-                    return new HttpResponseSpec(200, [], Encoding.UTF8.GetBytes(TestFixtures.DsbotText("update-check-043.json")));
+                    return new HttpResponseSpec(200, [], Encoding.UTF8.GetBytes(TestFixtures.DsbotText("update-check-047.json")));
                 if (body.Contains("\"endpoint\":\"hello\""))
                     return new HttpResponseSpec(200, [], Encoding.UTF8.GetBytes(TestFixtures.DsbotText("hello.json")));
                 return new HttpResponseSpec(200, [], Encoding.UTF8.GetBytes(TestFixtures.DsbotText("state-full.json")));

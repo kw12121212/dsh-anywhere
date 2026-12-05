@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-clean-parts
+  status: proposed
+summary:
+  what:
+    - Android 私聊分段列表对干净分段（state.bots[].cleanParts，0.4.7：因 contentBlocked 或用户手动 clean 结束的归档段）显示「已弃置」标注与置灰样式
+    - 私聊溢出菜单新增「开干净新段」入口：new-part {botId, sessionId?, manual:true, clean:true}（0.4.7 /new-part 命令等价），成功后进入 bare 起步、无 handoff note 的新段；拒绝时显示可读原因且不自动重试
+    - new-part 0.4.7 拒绝文案映射同步："This conversation does not need a recovery switch"（0.4.7 起无 overflow 字样）与 0.4.3 旧文案均映射到既有本地化提示
+  why:
+    - 0.4.7 引入干净分段与 /new-part 命令（release notes：clean-part recovery、/new-part command for clean conversation parts）；spike 实测 new-part 参数与错误形态（new-part-unknown-bot-047/new-part-clean-needs-manual-047 夹具）；无该能力时用户无法辨识弃置分段也无法主动弃置上下文
+scope:
+  in:
+    - core：DsbotModels Bot/Room 解码 cleanParts（缺省空）；ChatRecovery.newPartRequest 增 manual/clean 参数、newPartErrorMessage 补 0.4.7 文案映射；App：BotChatPage 分段对话框标注弃置段（从 state 派生 cleanParts）、ChatActionRow 溢出菜单「开干净新段」经 ChatController.newPart(clean) 调用；JUnit：cleanParts 解码（缺省/有值）、newPartRequest 构造（manual/clean 组合）、0.4.7 拒绝文案映射
+  out:
+    - 群聊分段 UI（rooms.cleanParts 仅解码）；mentionRefs 渲染；溢出修复卡与找回会话行为（chat-recovery-043 既有）；macOS/Windows 对齐
+unchanged_behavior:
+  - 既有「新分段」入口（普通开段）与溢出修复卡、找回会话、旧分段浏览行为不变；0.4.3 远端点「开干净新段」得到 bot/refused 可读拒绝（0.4.3 handler 忽略 manual/clean 且无溢出时拒绝），0.3.10 走既有降级链路；分段切换缓存失效语义不变
+roadmap:
+  milestone: dsbot-047-chat
+  planned_change: dsbot047-clean-parts

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-composition-d007ed
+  title: Compose 减少动态效果判定缓存于页面 composition，改系统开关后须重进页面
+category: ui
+status: active
+created_at: '2026-12-05T04:23:05.045Z'
+updated_at: '2026-12-05T04:23:05.045Z'
+context: android-state-feedback 为 ListSkeleton 的 reduced-motion 门控取证：期望改 animator_duration_scale 后骨架切换静态/呼吸。
+observation: rememberReducedMotion 以 remember(resolver) 读 Settings.Global.ANIMATOR_DURATION_SCALE，值在页面 composition 存续期间缓存；在已显示的页面上改 scale 0/1 并连拍两帧，帧完全相同，误判为门控失真——实为该页仍用进入时缓存的判定。新进入的页面才读到新值。
+takeaway: 验证 rememberReducedMotion/remember+系统设置类读取时，改设置后必须重新进入目标页（或重建 composition）再取证；同时用对照对（scale=1.0 新页面两帧应有差异）证明拍摄方法能检测到动画，避免把静态内容误当门控生效。
+applies_when: 在模拟器上验证 Compose 动画门控/减少动态效果行为，或任何依赖 Settings.Global 快照外状态的 remember 读取时。
+occurrences:
+  - origin: android-state-feedback
+    date: '2026-12-05'
+    evidence: evidence/smoke-skeleton-reduced-a.png 与 -b.png 逐位一致（团队页 composition 始于 scale=0）；smoke-skeleton-anim-a/b.png（新进入页，scale=1.0）骨架区有差异。

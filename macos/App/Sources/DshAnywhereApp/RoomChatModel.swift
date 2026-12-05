@@ -85,6 +85,12 @@ final class RoomChatModel {
         RoomChat.roster(from: session?.snapshot.stateRaw.map(JsonValue.object))
     }
 
+    /// feed hello 未确认续传时补拉当前群聊（feed-rotation-resume-043）；未打开时不动。
+    func reloadFromFeed() {
+        guard roomId != nil else { return }
+        reload()
+    }
+
     /// 重读群首页（打开/发送成功/刷新）。
     func reload(keepStream: Bool = false) {
         guard let roomId else { return }

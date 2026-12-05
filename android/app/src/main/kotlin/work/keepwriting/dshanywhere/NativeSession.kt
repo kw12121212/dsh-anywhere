@@ -134,10 +134,22 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
         http.feed(url, listOfNotNull(cookieHeader()?.let { "Cookie" to it }), stop, lastEventId = lastEventId, onFrameId = onFrameId, onFrame = onFrame)
 
     /** 供后续原生界面的 API 调用入口（本变更先由核心逻辑测试覆盖，界面在后续变更接入）。 */
-    fun apiRequest(method: String, url: String, contentType: String?, body: ByteArray?, slow: Boolean = false): HttpSocket.Response {
+    fun apiRequest(method: String, url: String, contentType: String?, body: ByteArray?, slow: Boolean = false): HttpSocket.Response =
+        apiRequest(method, url, contentType, body, emptyList(), slow)
+
+    /** 带自定义头的 API 调用（dsbot047-send-idempotency 的 /api/bot/upload 二进制路由：x-upload-kind/x-file-name/x-media-type）。 */
+    fun apiRequest(
+        method: String,
+        url: String,
+        contentType: String?,
+        body: ByteArray?,
+        extraHeaders: List<Pair<String, String>>,
+        slow: Boolean = false,
+    ): HttpSocket.Response {
         val headers = buildList {
             cookieHeader()?.let { add("Cookie" to it) }
             contentType?.let { add("Content-Type" to it) }
+            addAll(extraHeaders)
         }
         return (if (slow) slowHttp else http).request(method, url, headers, body)
     }

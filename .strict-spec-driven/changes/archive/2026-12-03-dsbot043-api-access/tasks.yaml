@@ -1,0 +1,35 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-api-access
+sections:
+  Implementation:
+    spike-probe-api-043:
+      text: 新增 android/core/src/spike ProbesApi043 并接入 SpikeMain：对本机真实 0.4.3 只读实测 live.api 与 api-audit 形态，写端点只取写入前被拒的错误形态（revoke 未知 keyId、create 空名称、set 非法端口），落盘脱敏夹具并登记 FINDINGS.md 新节
+      status: complete
+    core-api-access:
+      text: 在 android/core 新增 ApiAccess.kt：has/decode（视图与令牌 meta 全字段容错解码）、status 文案、targetSummary、审计条目解码与分页参数、parsePort（0–65535）、normalizeName（≤80）、高风险 scope 判定、Token 脱敏类型与 api-* 请求体构造（中英双语）
+      status: complete
+    app-api-page:
+      text: 新增 android/app ApiAccessPage.kt 并更新 TeamPage.kt、NativeShell.kt 与 SettingsOverview：api 字段存在时显示「外部 API」入口并隐藏 MCP 访问入口；页面含开关与端口修改、地址复制、令牌列表与二次确认吊销、低风险新建令牌（一次性令牌卡 SecureWhileShown + SensitiveClipboard）、审计分页；只读宿主禁用写操作
+      status: complete
+    mock-v043-api:
+      text: 扩展 scripts/mock-dsh-manage.mjs 与 mock-dsh-server.mjs：--manage --v043 下发同形 live.api 视图并实现 api-set/api-token-create/api-token-revoke/api-audit 端点与 /mock/api 控制开关（含 running/error/readonly 状态与令牌样本）
+      status: complete
+  Testing:
+    core-unit-tests:
+      text: 新增 ApiAccessTest.kt 并扩展 DsbotFixturesTest.kt：视图/令牌/审计解码容错、状态文案、端口与名称校验、高风险判定、请求体字面值、脱敏夹具回读与 Token toString 脱敏
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行 strict-spec-cli verify dsbot043-api-access、android assembleDebug 与仓库完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 在模拟器用 mock --manage --v043 验收：团队页「外部 API」入口与 MCP 入口互斥、开关与端口修改、低风险新建令牌一次性显示与敏感剪贴板、吊销二次确认、审计分页显示、只读降级与 0.3.10 保留 MCP 访问页
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-unit-tests

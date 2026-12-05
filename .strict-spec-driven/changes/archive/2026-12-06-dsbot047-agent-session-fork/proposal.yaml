@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-agent-session-fork
+  status: proposed
+summary:
+  what:
+    - Android Agent 会话菜单新增「分叉当前会话」：POST /api/bot session-fork {sessionId}（0.4.7 起可选 atSeq，v1 不传即从当前末尾分叉）→ {sessionId, agentId}，成功后打开分叉出的新会话（sessionChanged 刷新）；服务端拒绝显示可读原因且不自动重试；旧远端 Unknown endpoint 提示该远端版本不支持
+  why:
+    - 0.4.7 引入 Classic 会话分叉（从历史重开/试跑），手机端无法使用该能力
+scope:
+  in:
+    - core：DshAgents.Requests.fork(sessionId, atSeq?=null) 与应答 {sessionId, agentId} 解码；App：AgentPages 会话菜单增「分叉当前会话」项（act 通道复用）；JUnit：请求构造（不传 atSeq）与应答/错误解码
+  out:
+    - atSeq 定点分叉 UI（从消息长按分叉）；分叉预览与对比；macOS/Windows 对齐
+unchanged_behavior:
+  - 既有新会话/重命名/归档/移除行为不变；非 Agent 会话不显示分叉入口；0.4.3 远端点分叉得到「该远端版本不支持」提示且无副作用
+roadmap:
+  milestone: dsbot-047-manage
+  planned_change: dsbot047-agent-session-fork

@@ -1,9 +1,10 @@
 package work.keepwriting.core
 
 /**
- * 工作文件夹（dsbot-folders）：folders / folder-list 应答解码、隐藏项过滤、完整路径校验、列表请求代号与写端点请求体。
- * 端点形态见 tech/dsbot-api 的 folder-endpoints-0310（folders 与 folder-list 实测；写端点按 ds-bot 0.3.10
- * folders.js / roster.js 源码核对）。手机端不调用 folder-pick（它在电脑桌面弹对话框）。
+ * 工作文件夹（dsbot-folders / dsbot047-folder-create）：folders / folder-list 应答解码、隐藏项过滤、完整路径校验、
+ * 列表请求代号与写端点请求体；0.4.6 起 folder-mkdir 请求构造、应答解码、按路径形态的 win32/posix 名称预校验与
+ * 父目录拼接。端点形态见 tech/dsbot-api 的 folder-endpoints-0310 与 0.4.7 实测登记（folder-list 无 browse 能力
+ * 时内置兜底，应答形态同构）。手机端不调用 folder-pick（它在电脑桌面弹对话框）。
  */
 object WorkFolders {
     data class Folder(val path: String, val title: String)
@@ -45,6 +46,62 @@ object WorkFolders {
         return Listing(path, o.str("home"), entries(o.arr("crumbs")), entries(o.arr("entries")), o.bool("truncated"))
     }
 
+    /** folder-mkdir 应答 {path, name}（0.4.6 起；回显请求字段）；字段不全为 null。 */
+    data class MkdirResult(val path: String, val name: String)
+
+    fun decodeMkdir(value: Json.Value?): MkdirResult? {
+        val o = value as? Json.Value.Object ?: return null
+        val path = o.str("path")?.takeIf { it.isNotBlank() } ?: return null
+        val name = o.str("name")?.takeIf { it.isNotBlank() } ?: return null
+        return MkdirResult(path, name)
+    }
+
+    /** Windows 形态路径（盘符 X: 或 UNC \\server）——名称校验与拼接按 win32 规则处理。 */
+    fun pathLooksWindows(path: String): Boolean =
+        path.length >= 2 && path[0].isLetter() && path[1] == ':' || path.startsWith("\\\\")
+
+    /** 父目录 + 单级名称 → 完整路径（win32 用反斜杠，其余用正斜杠；不重复分隔符；~ 原样交给服务端 expandHome）。 */
+    fun joinPath(parent: String, name: String): String {
+        val sep = if (pathLooksWindows(parent)) '\\' else '/'
+        return if (parent.endsWith('\\') || parent.endsWith('/')) parent + name else parent + sep + name
+    }
+
+    private val WINDOWS_RESERVED = setOf(
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    )
+
+    private val WINDOWS_ILLEGAL = Regex("[<>:\"/\\\\|?*]")
+
+    /**
+     * 新建文件夹名称的本地预校验（dsbot047-folder-create，规则集按当前浏览路径形态选择）：
+     * 返回 null 表示可用；否则返回可读原因（不发出请求）。服务端仍是最终裁决。
+     */
+    fun nameProblem(name: String, windows: Boolean): String? {
+        val n = name.trim()
+        if (n.isEmpty()) return I18n.tr("请输入文件夹名称。", "Enter a folder name.")
+        if (n.length > 255) return I18n.tr("名称太长（最多 255 个字符）。", "Name is too long (255 characters at most).")
+        if (windows) {
+            if (WINDOWS_ILLEGAL.containsMatchIn(n)) {
+                return I18n.tr("名称不能包含这些字符：< > : \" / \\ | ? *", "The name cannot contain these characters: < > : \" / \\ | ? *")
+            }
+            val stem = n.substringBefore('.').uppercase()
+            if (stem in WINDOWS_RESERVED) return I18n.tr("这是 Windows 保留名称。", "This is a reserved Windows name.")
+            if (n.endsWith('.') || n.endsWith(' ')) {
+                return I18n.tr("名称不能以点或空格结尾。", "The name cannot end with a dot or a space.")
+            }
+        } else {
+            if (n.contains('/')) return I18n.tr("名称不能包含 /。", "The name cannot contain /.")
+            if (n == "." || n == "..") return I18n.tr("不能使用 . 或 .. 作为名称。", ". and .. cannot be used as a name.")
+        }
+        return null
+    }
+
+    /** 旧远端（0.4.5-）无 folder-mkdir 的提示。 */
+    fun mkdirUnsupportedText(): String =
+        I18n.tr("此远端不支持新建文件夹。", "This remote does not support creating folders here.")
+
     /** 列表中要显示的子文件夹：默认隐藏以 hidden 标记的项。 */
     fun visible(listing: Listing, showHidden: Boolean): List<Entry> =
         if (showHidden) listing.entries else listing.entries.filter { !it.hidden }
@@ -81,6 +138,10 @@ object WorkFolders {
 
     object Requests {
         fun list(path: String?): String = if (path.isNullOrEmpty()) "{}" else "{\"path\":" + JsonString.of(path) + "}"
+
+        /** 0.4.6 起 folder-mkdir：在 [path]（父目录完整路径，支持 ~）下创建单级 [name]。 */
+        fun mkdir(path: String, name: String): String =
+            "{\"path\":" + JsonString.of(path.trim()) + ",\"name\":" + JsonString.of(name.trim()) + "}"
 
         fun teamWorkspace(path: String): String = "{\"path\":" + JsonString.of(path.trim()) + "}"
 

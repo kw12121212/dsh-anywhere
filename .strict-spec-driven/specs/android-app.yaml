@@ -338,3 +338,19 @@ requirements:
         - GIVEN: 已保存地址的 Host 未列入 dsh 服务的 trusted-host（原生探测返回 403）
         - WHEN: 启动 App 或刷新
         - THEN: 主页面显示 trusted-host 配置提示页与「打开设置」按钮，不显示 403 原文
+  unconnected-theme:
+    strength: MUST
+    statement: 'App 在未载入任何团队偏好时（首次设置页、冷启动后尚未取得首个 state 前出现的本地连接错误页、重新认证提示页、隧道等待面板与连接中状态）统一以 DeepSeek 默认主题配色呈现：明暗随本机外观，品牌强调色浅色为 #4d6bfe、深色为 #5b7bff；不使用系统动态配色（Android 12+ 壁纸取色）或 Material 默认色。已载入团队偏好后（含已连接会话中途失效等待重新认证、连接中断重试），界面继续按团队主题配色（见 android-dsbot 的 dsbot-prefs-theme），建立会话前后不因配色来源切换出现布局或组件变化。'
+    scenarios:
+      unconnected-branded:
+        - GIVEN: 从未建立会话（无团队偏好），本机外观为浅色，系统支持动态配色
+        - WHEN: 启动 App 进入首次设置页
+        - THEN: '界面以 DeepSeek 默认主题呈现，强调色为 #4d6bfe，系统壁纸动态配色不生效'
+      unconnected-dark:
+        - GIVEN: 本机外观为深色，harness 地址不可达且 App 冷启动（未载入团队偏好）
+        - WHEN: 启动 App 显示本地连接错误页
+        - THEN: '错误页以 DeepSeek 深色主题呈现，强调色为 #5b7bff'
+      reauth-branded:
+        - GIVEN: 会话已失效且 App 冷启动（尚未载入团队偏好）
+        - WHEN: 启动 App 显示重新认证提示页
+        - THEN: 提示页配色与未连接状态一致（DeepSeek 默认主题）；而会话失效发生在已连接会话中时，提示页保持团队主题配色，保存新地址恢复团队页后仍为团队配色

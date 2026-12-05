@@ -25,9 +25,9 @@ object Sanitize {
         "selected",
         "note", "content", "summary", "description", "goal", "draft", "kickoff",
         "label", "caption", "transcript", "role", "why", "after", "old", "purpose", "detail",
-        "url", "endpoint", "baseurl", "name", "title",
+        "url", "endpoint", "baseurl", "name", "displayname", "title",
         "data", "dataurl", "audiobase64",
-        "progress", "result",
+        "progress", "result", "broken",
     )
 
     private const val PLACEHOLDER = "<redacted"

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot047-delegations
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: 0.4.7 新增 live.work.delegations（群内 Bot 间工作委派视图，active 100+settled 12），Android 群聊无该状态可见性
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 用户可见状态
+    answer: 群聊头部按委派状态显示「委派给某成员：进行中/已暂停/待确认/已完成/失败/已停止」及完成时间，经 live 事件实时刷新；0.4.3 远端无该字段时不显示
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 0.4.6 release notes 的 group delegation status；spike 实测 live.work.delegations 形态
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不做 resultSeq 消息锚点跳转（展示状态与时间即可，跳转另行规划）；不做群详情页委派历史列表；不改既有成员工作短语显示
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: 聊天侧 0.4.7 新功能之一，只读状态展示
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

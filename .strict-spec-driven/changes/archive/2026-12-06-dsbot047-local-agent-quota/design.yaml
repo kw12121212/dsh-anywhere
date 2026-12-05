@@ -1,0 +1,17 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-local-agent-quota
+approach:
+  - 'core：Detected 增 supportsQuota（decode 缺省 false）；新增 Quota/QuotaGroup/QuotaWindow 数据族与 decodeQuota（status: ok|error|unsupported，groups/unsupportedReason/error 全可缺省容错）；Requests.quota(route, refresh) 恒带 refresh 布尔；baseRouteForQuota 去 local- 前缀与 @ 后缀；quotaStatusText(q) 输出 unsupported/error 的可读降级。app：LaQuota 三态（Loading/Ok/Failed）mutableStateMap 按 route 存取；检测条目下 QuotaRow：展开读（refresh=false）、组内「刷新」按钮（refresh=true 置 Loading 再读）、组行 LinearProgressIndicator(remainingFraction.coerceIn(0,1)) + 窗口名 + resetAt（Instant 解析失败原样显示）+ disabled 标注；status 非 ok 时整块显示降级文案。读取经 api.read（local-agent-quota 不进 SLOW_ENDPOINTS——服务端有 60s 缓存，探测在宿主侧异步）。'
+decisions:
+  quota-entry-gated-by-supportsQuota:
+    decision: 配额入口只出现在 supportsQuota=true 的 detected 条目（0.4.7 条件键）。
+    rationale: 数据在场门控惯例：0.4.3 远端无该键自然隐藏，不需要版本判断；unsupported 状态留给已声明支持但探测失败的宿主。
+  refresh-reloads-not-patch:
+    decision: 刷新按钮以 refresh=true 重新整读并替换当前视图（置 Loading），不做增量合并。
+    rationale: 60s 缓存在服务端，客户端无旧半新数据可合并；Loading 态与检测刷新的既有模式一致。
+alternatives: []
+risks:
+  - remainingFraction 可能缺省或超界，显示时 coerceIn(0,1) 且缺省显示未知而非进度条

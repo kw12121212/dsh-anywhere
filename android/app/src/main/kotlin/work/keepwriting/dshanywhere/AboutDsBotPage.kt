@@ -160,11 +160,10 @@ fun AboutDsBotPage(
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(tr("关于 DS Bot", "About DS Bot"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         ErrorLine(error) { error = null }
         when (val l = load) {
             // 未连接时首读不会发出：说明原因，连上后自动读取（评审发现：原先一直显示读取中）
-            SysLoad.Loading -> SysHint(if (online) tr("读取中…", "Loading…") else tr("未连接，连接后自动读取。", "Not connected. It loads once connected."))
+            SysLoad.Loading -> if (online) work.keepwriting.dshanywhere.ui.components.ListSkeleton() else work.keepwriting.dshanywhere.ui.components.StatusPanel(title = tr("未连接，连接后自动读取。", "Not connected. It loads once connected."))
             is SysLoad.Failed -> {
                 if (l.unsupported) Text(tr("此远端不支持版本检查。", "This server does not offer version checks."), modifier = Modifier.padding(16.dp))
                 else {
@@ -311,7 +310,6 @@ fun DsbotDiagnosticsPage(api: ManageApi) {
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(tr("反馈与诊断", "Feedback & diagnostics"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         SysHint(tr("远端 DS-Bot 记录的版本、系统与最近错误；密钥、令牌与家目录已由服务端隐藏。", "Versions, system, and recent errors recorded by DS Bot on the server. Keys, tokens, and the home folder are hidden by the server."))
         ErrorLine(error) { error = null }
         note?.let { SysHint(it) }

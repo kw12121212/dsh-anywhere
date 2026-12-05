@@ -230,11 +230,6 @@ fun McpAccessPage(state: Json.Value.Object?, api: ManageApi) {
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(
-            tr("MCP 访问", "MCP access"),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        )
         Note(
             tr(
                 "让运行 DS Bot 的电脑上的其他 Agent（Claude Desktop、Cursor、Codex 或脚本）经 MCP 与 Bot 和群对话。每个客户端有自己的令牌，只能访问给它开放的 Bot 与群。",

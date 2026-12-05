@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-team-home
+open: []
+resolved:
+  - id: requirement-problem
+    question: 本次要解决的具体用户可见问题是什么？
+    context: planned change android-team-home：团队首页重做。
+    answer: planned change details 列明：19 个文字按钮行低效、条目行缺头像图片与最近活动时间、长按菜单不全、返回丢滚动位置与搜索词；目标按 proposal 的 what/unchanged 执行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按 planned change details 逐条解读为五个工作项：①条目行视觉（头像图片双类型/lastAt 时间/计数徽标/标签/Agent 图标）②入口分流（FAB 新建四项、顶栏两图标、设置类经概览）③状态上提（列表滚动+搜索词）④长按底部菜单四项⑤行内双向滑动；边界以 proposal 的 what/unchanged 为准（排序/分组/未读判定机制不变）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: proposal 的 unchanged：条目排序与分组折叠逻辑不变；未读仍走本机 ReadState 且不显示条数；搜索过滤、下拉刷新、空团队引导、Needs you 汇总行为不变；概览页既有磁贴与分组列表结构不变（只补缺失入口行）；聊天/详情/分组管理页不动；不新增协议端点。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 可观察差异：前后对照截图——条目行有头像图片/首字符回退、最近活动时间、计数徽标；顶部按钮行消失、FAB 展开新建四项、顶栏出现两图标；长按出底部四项菜单；滑动两向生效（未读点消失/置顶排序变化）；进入聊天返回后滚动位置与搜索词保持；TeamSections pin 构造 JVM 测试绿；完整回归绿。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: android-ui-polish 里程碑既定顺序（依赖 state-feedback 与 chat-polish 均已归档）；团队首页是 App 门面，19 个文字按钮、无头像/时间的条目行与位置丢失的返回体验和现代 IM 基线差距大，属里程碑「界面美观与易用性打磨」核心页面。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

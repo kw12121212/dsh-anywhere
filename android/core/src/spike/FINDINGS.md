@@ -873,3 +873,114 @@ defaultBotModel 经 resolveModel 解析、本地 Agent 拒绝「A local agent ca
 
 
 
+
+## 55. 0.4.3 外部 API 网关（2026-12-03，dsbot043-api-access）
+
+**实测（只读及写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesApi043` 探针组，`FAIL=0`，遵守 `spike-write-probes-non-mutating`，未改动真实团队）：**
+
+- **`state.api`（live.api 视图）**：键集 `[baseUrl, boundPort, enabled, endpointPath, host, lanExposed, mcpUrl, openaiCompat, openaiUrl, port, scopes, status, tokens]`；本机 api 未开启实测 `enabled=false, host=127.0.0.1, port=17830, status=off, lanExposed=false, openaiCompat=false, baseUrl/mcpUrl/openaiUrl=null`（键存在、值为 null），`scopes=[read, message, event:ingest, memory:write, approval, team:manage]`，`tokens=[]`；`endpointPath` 为服务端本机端点文件路径（夹具中合成化）；`tokens` 条目无 `hash/salt` 字段（视图只含 publicTokenMeta，绝无令牌明文）。`state.apiVia` 为对象（本机空 `{}`，用于用户消息 `api:<name>` 来源标注，消息级 `via` 字段已覆盖）。夹具 `testdata/dsbot/live-api-043.json`。
+- **`api-audit {limit:5}`（READS，只读宿主可读）**：`{entries:[], total:0}`（本机无 API 请求记录；夹具 `testdata/dsbot/api-audit-empty-043.json`）。
+- **写端点写入前被拒形态**：
+  - `POST /api/bot api-set {"port":70000}` → HTTP 200、`ok:false`、`error.code="bot/invalid"`、`message="Port must be a whole number from 0 to 65535"`（端口校验先于 saveConfig）。
+  - `POST /api/bot api-token-create {"name":"   "}` → `bot/invalid` `"Give the token a name"`（名称校验先于生成令牌与写入）。
+  - `POST /api/bot api-token-create {"name":"spike","scopes":["team:manage"]}` → `bot/invalid` `"High-risk scopes (approval, team:manage) require explicit confirmation"`（高风险校验先于写入）。
+  - `POST /api/bot api-token-revoke {"keyId":"spike-none-043"}` → HTTP 200、`ok:false`、`error.code="bot/not-found"`、`message="Unknown token"`（reload 后找不到即抛出，不落盘）。
+
+**源码核对（running/error/readonly 状态、非空审计条目与令牌创建成功应答未在本机取证，按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **`apiView()`（`src/host/api/index.js:195-219`）**：`status` 为 `readOnly!==undefined ? 'readonly' : running ? 'running' : (enabled && lastError) ? 'error' : 'off'`；只读时附带 `readOnly` 原因、出错时附带 `error`；`running` 时 `baseUrl=http://[host]:boundPort`（IPv6 加方括号）、`mcpUrl=baseUrl/mcp`、`openaiCompat` 时 `openaiUrl=baseUrl/compat/openai/v1`，否则三者 null；`lanExposed=!isLoopbackHost(host)`；`tokens=auth.listTokens()`（不含已吊销）。
+- **端点（`api/index.js:221-250` `apiEndpoint`）**：`api-set {enabled?, openaiCompat?, port?(0–65535), host?, confirmLan?, rateLimitPerMin?(1–10000), maxConcurrentRuns?(1–500)}` → apiView；`api-token-create` → `{token, meta, view}`；`api-token-update {keyId,…}` → `{meta, view}`；`api-token-revoke {keyId}` → `{view}`；`api-audit {limit≤500 缺省 100, offset}` → `{entries, total}`；`api-audit-clear` → `{entries:[], total:0}`。
+- **`api/auth.js`**：`TOKEN_PREFIX="dsb_live_"`（令牌 `dsb_live_<keyId>_<secret>`，只此一次）；`DEFAULT_HOST=127.0.0.1`、`DEFAULT_PORT=17830`、`DEFAULT_SCOPES=[read,message]`、`HIGH_RISK_SCOPES={approval, team:manage}`；名称 trim 后非空、截断 80；非回环 host 须 `confirmLan:true` 否则拒绝；私有 Bot 授权须 `confirmPrivate:true`；`expiresAt` 须未来时间；`maxConcurrentRuns` 1–500、`rateLimitPerMin` 1–10000；`normalizeConfig` 缺省 `openaiCompat=false`（与 client.js OFF 常量 `openaiCompat:true` 不同，解码以视图为准）。旧 `mcp.json` 启动时无缝迁移入 `api-config.json`/`api-tokens.json`（prefix `dsb_mcp`、scopes `[read,message]`）。
+- **审计条目（`auth.js recordAudit`）**：`{time, tokenId?, tokenName?, method, path(去查询串), action?, targetKind?, targetId?, targetName?(≤80), status, runId?, durationMs}`，只记元数据，绝不含令牌明文与消息文本；`readAudit` 新到旧、上限 5000 条。
+- **client.js ApiPage（展示语义）**：`statusHint` readonly→「只读窗口」、error→错误文本、running→「运行于 {url}」、off→关闭说明；`targetSummary` all_public→「全部公开」/N Bots · N groups · N private；端口校验 0–65535；令牌行显示 `prefix…`、scopes、`lastUsedAt`（无则 Never used）；审计行 `method path → targetName`、tokenName（无则 Unauthenticated）、时间、durationMs、status（≥400 出错样式）。
+- **Mock 覆盖**：`scripts/mock-dsh-manage.mjs` 与 `scripts/mock-dsh-server.mjs` 在 `--manage --v043` 下下发同形 `live.api` 并实现 `api-set`/`api-token-create`/`api-token-revoke`/`api-audit` 端点与 `/mock/api` 控制开关（running/error/readonly 状态切换、令牌样本与审计条目样本）。
+
+## 56. 0.4.3 外观：fei 与 my-* 主题、聊天背景（2026-12-03，dsbot043-appearance）
+
+**实测（只读及写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesAppearance043` 探针组，`FAIL=0`，遵守 `spike-write-probes-non-mutating` 与 `spike-probe-precondition`，未创建主题、未改外观、未为任何聊天设置背景）：**
+
+- **state 形态（缺省不落盘）**：本机团队 `state.prefs` 键集 `[defaultBotModel, theme, width]`——`themes`（用户主题表）与 `appearance` 均未设置时整键不存在；`bots`/`rooms` 条目在未设置背景时无 `background` 键（与 0.3.10 `state-full.json` 键集一致，字段存在即 0.4.3 特征）。
+- **`background-picture {id}`（READS 白名单）**：64 位全零 id（合法格式、必然不存在）→ HTTP 200 `ok:true value:null`。
+- **写入前被拒形态（全部 HTTP 200 `ok:false`）**：`set-prefs {"themes":{"spike-not-my":null}}` → `bot/invalid` "A theme of your own has an id that starts with my-"；`set-prefs {"themes":{"my-spike-appearance-043-probe":{"label":"spike"}}}`（缺色）→ `bot/invalid` "Theme light.bg must be a #rrggbb color"；`set-prefs {"appearance":{"spikeUnknown":null}}` → `bot/invalid` "Unknown appearance field: spikeUnknown"；`set-prefs {"appearance":{"background":{"kind":"spike"}}}` → `bot/invalid` "A background is a color, a gradient or an image"；`set-chat-background` 未知 Bot → `bot/not-found` "Unknown Bot"；真实主 Bot 配 `{"kind":"spike"}` → `bot/invalid` "A background is a color, a gradient or an image"（cleanBackground 校验先于赋值，未写入）。
+
+**源码核对（未对真实团队写入成功形态，按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **主题（`src/client` 打包产物 client.js `THEMES` 与 `src/shared/appearance.js`）**：内置主题五套——deepseek、mono、paper、moonlight、**fei**（label "Fei"；light `#faf6ee/#f3ede2/#efe8db/#fdfbf7/#211f1b/#e2eeec/#163f46/#1e8294`、dark `#1d1c19/#23221e/#2d2b26/#27251f/#f2ede3/#1f4a51/#e6f1f0/#3fa9ba`，按 bg/sidebar/bubble/card/text/user/userText/accent 顺序；fei 另带 serif 回复字体的 css 注入，手机只取配色）；legacy 主题 `grok→mono`、`celadon→fei`。用户主题存 `state.prefs.themes`（键 `^my-[a-z0-9-]{1,28}$`，至多 32 个），每项 `{label(≤40), light/dark 各含 THEME_KEYS 8 色 #rrggbb 与可选 base 7 色}`；`cleanTheme` 缺任一色即拒。删除在用 my-* 主题时服务端同时删除 `prefs.theme`（回落默认 deepseek）。
+- **背景（`src/shared/appearance.js cleanBackground`、`src/host/appearance.js`）**：`cleanBackground` 三形态——color `{color:#rrggbb}`、gradient `{from,to,angle? 0-359 缺省 180}`、image `{image:64 位小写 hex id, fit? cover|contain|tile 缺省 cover}`，公共参数 `blur 0-40`、`dim 0-80`、`surface 70-100（缺省 88）`，0 值不落盘；聊天自身背景存 `bots`/`rooms` 条目的 `background`（null 跟随团队），团队背景存 `prefs.appearance.background`。端点：`set-chat-background {botId|roomId, background|null}` → 新 background 或 null（`rt.save()` 推进 revision；未知对象 `bot/not-found` "Unknown Bot"/"Unknown group chat"）；`background-picture {id}` → `{id, mime, image:dataURL}` 或 null（READS；图片以内容 sha256 寻址、至多 12MB、png/jpeg/webp/gif）；`background-add`（dataURL 上传）仅电脑。未用图片由宿主每 10 分钟清扫（刚保存的图留待引用它的变更到达）。
+- **`set-prefs` 外观键（`src/host/appearance.js applyPrefs`、`channel.js`）**：`{appearance:{field:null|值}}` 经 `patchAppearance` 增量改（未知字段 `bot/invalid`）；`{themes:{id:theme|null}}` 合并写（非 my- id、缺色、超 32 个均 `bot/invalid`）。`css/mode/uiFont/codeFont/fontSize/lineHeight/material` 为仅电脑字段（COMPUTER_APPEARANCE_FIELDS，配对设备经中继修改回 `bot/refused` "These appearance fields can only be changed on this computer"）；background/radius/density 为团队字段。`background-picture` 在 READS 白名单（channel.js:479）。
+- **网页端渲染（client.js `body::before/::after` 三层）**：背景 paint（color/gradient(angle)/image+fit，blur 为 CSS filter，inset 外扩 blur*2 防边缘）→ 其上 `body::after` 双层遮罩 `linear-gradient(wash,wash),linear-gradient(dimVeil,dimVeil)`——wash=rgba(theme.bg, surface%)、dimVeil=rgba(白|黑, dim%)（浅色白、深色黑）；body 表面 `--bt-skin-card` 为 rgba(card, max(0.94, surface%+0.06)) 即 ≥94% 不透明。`gradientEnds` 换算：梯线长度 = |w·sin|+|h·cos|，端点为中心 ±（长度/2）·(sin, -cos)（0° 向上、顺时针）。
+- **Mock 覆盖**：`scripts/mock-dsh-appearance.mjs`（经 `mock-dsh-manage.mjs`/`mock-dsh-server.mjs` 接入）在 `--manage --v043` 下模拟 `prefs.themes`（`/mock/appearance?themes=1` 种 `my-mock` 样例）、`prefs.appearance.background` 与 `bots`/`rooms` 条目 background（`?teamBg=`/`?botBg=<id>:`/`?roomBg=<id>:`，`?sample=1` 一键种齐团队渐变+Bot 颜色+群图片背景）；`set-chat-background`（校验同 cleanBackground、成功推进 revision 并 pushLive、只读宿主拒绝）、`background-picture`（样例 2x2 PNG 程序化生成、id=其 sha256，其余 id 回 null）；set-prefs 的 themes/appearance 键经 `applyPrefs` 同上游校验（非法回 `bot/invalid`）。
+
+## 57. 0.4.3 外部密钥引用（2026-12-03，dsbot043-external-secrets）
+
+**实测（只读及写入前被拒，本机 dsh 0.2.2-rc.3 + DS-Bot 0.4.3，`runSpike` 的 `ProbesExternalSecrets043` 探针组，最终 `FAIL=0`，遵守 `spike-write-probes-non-mutating`）：**
+
+- **`secret-refresh-external {}`**（READS 白名单，网页端刷新按钮同款空参调用，client.js secretRefreshExternal()）：HTTP 200 `ok:true value={refreshed:true}`；空参调用使服务端解析缓存失效但不落盘，状态经后续 state 读取重派生。
+- **写入前被拒形态（HTTP 200 `ok:false`，错误码均为 `bot/refused`——secrets.js 抛普通 Error 经 channel fail() 映射）**：`secret-set {"name":"SPIKE_REF_PROBE","reference":"op://bad ref"}` → `Enter a valid 1Password reference like op://vault/item/field`（cleanReference 先于写入）；`secret-set {"name":"9spike-invalid","reference":"op://Dev/db/password"}` → `A name uses capitals, digits, and underscores, and starts with a letter`（名称校验先于写入）。
+- **external 条目键集（真实条目实测）**：`[createdAt, externalStatus, kind, name, providerId, purpose, reference, requestedBy, scope, updatedAt]`（secretView 对 external 附加 kind/providerId/reference/externalStatus，error 时另有 externalError；初始状态 externalStatus=pending）。
+
+**事故记录（已还原）**：本探针组首版用 `{"name":"bad-name",...}` 做名称拒绝探针——服务端 `normalizeName`（secrets.js:38）把分隔符转下划线并大写，"bad-name" 被规范化为合法名 `BAD_NAME` 而真实写入（引用 op://Dev/db/password）。已立即经 `secret-delete {"name":"BAD_NAME"}` 删除并复跑确认还原（secrets=5、external=0，与探针前一致）。教训：**写拒绝探针的输入必须在服务端规范化之后仍非法**（如首字符数字），"看起来非法"的输入会被规范化放行。
+
+**源码核对（按 DS-Bot 0.4.3 源码核对并由 `mock --manage --v043` 覆盖验收）：**
+
+- **引用语法（secret-providers/onepassword.js）**：`^op://(段)/(段)/(段)(/(段))?$`，段 `[A-Za-z0-9._:@+-]+`，总长 ≤512，段不得为 `.` 或 `..`（拒绝空白、控制字符、引号、shell 元字符）；`ONEPASSWORD_KIND="onepassword"`；providerRegistry.findForReference 遍历驱动（当前仅 1Password）。
+- **secret-set 引用分支（secrets.js:1173-1204）**：`hasRefInput`（reference 为非空字符串）即走引用分支（与 value 互斥）：cleanReference → 覆盖现有条目（保留 purpose/scope/requestedBy/createdAt/lastUsedAt 缺省）→ `{name, kind:"external", providerId, reference, …}`，旧引用失联时失效其解析缓存；返回 secretView。
+- **secret-refresh-external（secrets.js:1217-1224）**：`{providerId?, resolve?}`（READS）；空参 → invalidateExternal() + `{refreshed:true}`；`resolve:true` 同步解析返回 `{resolved, failed, errors}`（网页端不用，客户端不使用）。
+- **secretView（secrets.js:879-898）**：external 条目按解析缓存派生 `externalStatus: pending（无缓存）| ready | error`，error 时 `externalError` 截 200 字符。
+- **既有 mock 偏差修正**：mock-dsh-secrets.mjs 样本 `externalStatus:"ok"` 与真实取值不符（pending|ready|error），本变更修正为 `ready`。
+- **Mock 覆盖**：secret-set reference 分支（同服务端校验与错误文案）、secret-refresh-external 端点（{} → {refreshed:true}，只读宿主可用）、/mock/secrets 外部状态控制。
+
+## 58. 0.4.3 本地 Agent 配置档（2026-12-04，dsbot043-local-agent-profiles）
+
+- **local-agents 应答（实测）**：顶层键 `[available, custom, detected, profiles]`；本机 `profiles=0`（无既有配置档，条目键集以源码 profileViewOf 核对为准）；`detected`（8 个 CLI）条目键集 `[name, path, route, signIn, signedIn, supportsProfiles, version]`，`supportsProfiles` 为布尔项且 8 个 CLI 全部携带。
+- **profileViewOf（源码核对，index.js:573-593）**：条目 `{id, baseRoute, route, name, displayName, configDir, customConfigDir, env, available, path, version, signIn, signedIn}`——configDir 是实际生效目录、customConfigDir 是用户自设（null 表示托管）、env 为对象、signedIn 为探测状态。
+- **findProfile（index.js:599-611）**：update/remove 接受 `{route}` 或 `{baseRoute, id}` 两种定位方式；未命中抛 `Unknown profile`。
+- **写端点写入前被拒形态（实测，全部 bot/refused，HTTP 200）**：
+  - `local-agent-profile-add` 非法 id（含空格，规范化 trim+lowercase 后仍非法）→ `Profile ID must start with a lowercase letter or digit and use only a-z, 0-9, -, _`
+  - `local-agent-profile-add` 未知 baseRoute → `Choose a built-in local agent`
+  - `local-agent-profile-update` 未知条目 → `Unknown profile`
+  - `local-agent-profile-remove` 未知条目 → `Unknown profile`
+- **validateProfile（engines.js:418-470）**：baseRoute 须为 ENGINES 内键且 supportsProfiles；名称去空白必填截 32；**id 先 trim+toLowerCase 再校验 ^[a-z0-9][a-z0-9_-]{0,31}$，缺省由名称 slug 生成**（lesson-d91b39 适用：本地预校验须按规范化之后的形态，大写 id 会被服务端转小写而非拒绝）；configDir 须专用绝对子目录且非根/家/全局目录；env 键名 ENV_KEY_RE 且拒 PATH/DS_BOT_* 等被禁键。
+- **删除语义（index.js:760-779）**：remove 把路由记入 retiredProfiles，同 id 再 add 被 `Profile ID "…" … was previously removed or is still referenced by a Bot; choose a different ID` 拒绝——删除后的 id 不可复用。
+- **成功路径会在电脑上建目录并触发登录探测**（ensureProfileDir/probeProfileSignIn），spike 全部探针均被拒于写入之前，未触发；ok=true 即 FAIL 绊线保持挂载。
+- **Mock 覆盖**：local-agents 应答带 profiles 样例与 supportsProfiles、三个 profile 端点（重名/退役 id、非法 id、未知 baseRoute/条目拒绝与 bot/refused 文案）、/mock 控制便于验收。
+- **补充（源码核对）**：重名拒绝文案 `A profile with ID "<id>" already exists for <CLI 名>`（index.js profile-add 分支）；id 缺省时由 slugifyProfileId 从名称生成（冲突加序号，仍不可用回退 p-<hex>）——mock 已按此实现。
+
+## 59. 0.4.3 Agent 预设与群头像（2026-12-04，dsbot043-presets-room-avatar）
+
+- **presets 应答（实测，READS）**：顶层键 `[presets]`，本机 4 个条目，键集 `{id}` 与 `{id, broken}`（本机无 name/description 的条目——源码 agentPresetRows：name/description 非空才携带，broken 为字符串原因），broken 项 1 个。
+- **state bots 键集（实测）**：14 个 Bot 无一携带 agentPreset（本团队未设置过预设；源码 channel.js:320 只剥离 agentPresetDefault/agentPresetDefaultPending——设置过的 Bot 会携带 agentPreset）。rooms 无 avatar 键（本团队无群头像；有头像时为 avatar {image(完整) 或 imageRef(slim 手机形态), shape?}）。
+- **avatar 读取（实测，READS）**：`avatar {}`（空参走 botId 分支）→ bot/not-found；未知对象同。mobile.js:381-390：`avatar {roomId}` → `{roomId, ref, image}`，无头像 `{roomId, ref:null, image:null}`；`avatar {botId}` 同构。
+- **写端点写入前被拒形态（实测，全部 bot/refused，HTTP 200）**：
+  - `update-bot` 未知 agentPreset → `The agent preset "spike-none" is not available in this DeepSeek Harness. Pick another preset in the Bot's settings.`（cleanPreset 先于一切写入，roster.js:681 注释明示）
+  - `update-bot` 未知 Bot → `Unknown Bot`
+  - `update-room` 未知群 + avatar → `Unknown group chat`（applyRoomUpdate 首行即拒）
+- **源码核对**：update-room 对 avatar 形态不做深校验（roster.js:1142-1146 只比对 image）——探针不得用「合法 id + 非法 avatar 形态」探测（会真实写入坏形态）；损坏/不适配预设的另两条文案（cannot run / cannot be used for a Bot）由 presetUsable 生成（roster.js:248-255），仅源码核对，mock 未呈现该两条。
+- **Mock 覆盖**：presets 端点（样例含 broken 与 name/description）、create-bot/update-bot agentPreset 校验（未知/损坏两文案）、设置后 state bot 携带 agentPreset、update-room avatar（含 room-avatars 能力开关）、avatar {botId|roomId} 读取、手机 state slim 形态（bots 与 rooms 的 avatar.image → imageRef，同 mobile.js slimAvatars）。
+
+## 60. 0.4.3 语音听写（2026-12-04，dsbot043-voice-input）
+
+- **live.speech（实测）**：state 全量应答携带 `speech:false`（channel.js live() 随全量/增量一并下发，`{...view(), liveKey, ...liveValue}`）——客户端从常规 state 应答即可读该键；本机宿主未装 Voice Input 服务（speechController 不存在）。
+- **speech-catalog（实测，READS）**：本机 `bot/unavailable`，message=`Speech recognition service is not available on this host`（channel.js:1513 speechController 存在性检查先于一切分支）。
+- **speech-transcribe 错误形态（实测）**：空 `{}` 同样 `bot/unavailable`（服务存在性先于 audioBase64 校验）；`bot/invalid` 'Audio data is required' 的空参形态仅源码核对（channel.js:1527-1528，本机不可达）。一次 1 秒静音 WAV 的真实转写同样 `bot/unavailable`——成功应答键集本机不可测，按源码核对（本地 deepseek-asr 提供方返回 {text, audioSeconds, inferenceSeconds}，deepseek-services.js:284-320），解码对缺 text 容错为空串。
+- **经 /api/bot 可达性（实测）**：speech-* 经 /api/bot 调用不会被 computer-only 分类拒绝——应答来自 channel 层（bot/unavailable）而非 S/remote-endpoints 的 bot/refused（'Voice input settings and transcription are available on the computer' 只在配对手机中继链路 remote.js call() 生效）；与 api-* 端点经 /api/bot 可用的先例一致。宿主装了 Voice Input 服务时 speech-transcribe 可用。
+- **音频约束（源码核对）**：deepseek-asr 以 WAV 头算时长（RIFF/fmt/data、16-bit PCM 才解析），>8MiB 或 >120 秒拒绝；16kHz 单声道 16-bit 约 32KiB/s，120 秒约 3.75MiB——时长先达限，客户端本地 120 秒截断。
+
+## 61. DS-Bot 0.4.7 兼容基线（2026-12-05，dsbot-compat-047）
+
+**实测（本机 WSL dsh-web + npm `ds-bot@0.4.7`，dsh 仍 0.2.2-rc.3，`runSpike` 全量含新增 `ProbesCompat047` 探针组，`PASS=113 / FAIL=0`；基线切换前首跑 `97 PASS / 1 FAIL`，唯一 FAIL 即下述 move-to-background 退役差异）：**
+
+- **协议不变性（0.4.3 → 0.4.7 无 breaking）**：hello 的 `api` 仍为 1（`apiMin:1, apiMax:1`）、`CAPABILITIES` 名单逐项相同（含条件附加的 `rpc`）；feed SSE 帧格式、`: rotate` 轮换与 `Last-Event-ID`（boot:seq）续传、`hello.resumed` 语义均不变（feed.js 仅内部 writing 清理）；`state`/`chat`/`room-chat`/`earlier`/`send`/`stage-image`/`stage-file` 及 0.4.3 全部已登记端点实测照旧可达、错误形态一致；dsh 仍 0.2.2-rc.3。
+- **退役端点（0.4.5 起，per-Bot 后台任务会话整体退役 #2808）**：`bot-move-to-background`、`bot-stop-task`、`bot-task-send` 对任意参数恒回 HTTP 200 `ok:false` `error.code="bot/unsupported"`（实测 message 分别为 104 字符的 "Moving a live turn to a background task has been retired.…" 与 54 字符的 "Per-Bot background task sessions were retired (#2808)."；夹具 `testdata/dsbot/retired-*-047.json`）。`bot-task-read` 保留（legacy 只读）；`live.work.canBackground` 恒空对象、`bots[].tasks` 经上游升级安全归档后基本不出现——客户端按字段存在门控的入口在 0.4.7 上自然退隐，0.4.3 远端照常。
+- **`new-part` 参数扩展（0.4.7 `/new-part` 命令）**：请求 `{botId, sessionId?, manual?: true, clean?: true}`；未知 Bot → `bot/refused "Unknown Bot"`（夹具 `new-part-unknown-bot-047.json`）；`clean:true` 无 `manual` → `bot/refused "This conversation does not need a recovery switch"`（夹具 `new-part-clean-needs-manual-047.json`）；manual 仅限私聊当前段，clean 产生 manualClean 干净分段（bare 起步、无 handover note）。
+- **`folder-mkdir {path, name} → {path, name}`（0.4.6 多项目文件夹）**：空 path → `bot/refused "Give the full path of the folder, not "`（夹具 `folder-mkdir-047.json`，无专用错误码）；`folder-list` 在无 browse 能力主机内置兜底（`{path,parent,home,crumbs,entries,truncated}`，FOLDER_LIST_MAX=500）。
+- **`session-mentions {sessionId, seqs≤64} → {[seq]: mentionData}`（READS 白名单）**：>64 个 seq → `bot/invalid "Expected a Session and up to 64 message sequence numbers"`（夹具 `session-mentions-limit-047.json`）；不存在会话的合法请求 → `ok` 空对象 `{}`（查不到的 seq 直接缺省；夹具 `session-mentions-empty-047.json`）。
+- **state 新键实测**：顶层 `memoryReview:true`、`memoryReviewAvailable:true`（布尔，0.4.7 必有）；`live.work.delegations` 对象（本机 1 群 12 条历史委派）；`imageLimits = {maxImageBytes:16777216, maxFileBytes:67108864, maxBatchBytes:67108864, maxImagesPerMessage:20, maxMessageImageBytes:209715200, mediaTypes:[png,jpeg,webp,gif]}`（maxFileBytes 16MB→64MB 为二进制上传路由上限，stage-file base64 暂存仍 16MB；maxImagesPerMessage/maxMessageImageBytes 为 host 注入提示值、可缺省）；`bots[].cleanParts` 条件键（本机 16 Bot 全部缺省即无干净分段）；`local-agents` detected 条目（8 个）全部新增 `supportsQuota` 键（实测键集 `[name,path,route,signIn,signedIn,supportsProfiles,supportsQuota,version]`）。
+- **update-check**：`current=0.4.7`、`dsh.current=0.2.2-rc.3`（夹具 `update-check-047.json`）——基准切换后连接 0.4.7 不再显示版本提示条。
+
+**源码核对（0.4.3 → 0.4.7 全量 diff 审计，149 个变更文件；新功能的客户端接入由 dsbot-047-chat 与 dsbot-047-manage 各自登记实测）：**
+
+- **新端点**：`folder-mkdir`、`local-agent-quota {route, refresh} → {status: ok|error|unsupported, fetchedAt, groups[{label,description,windows[{window,remainingFraction,resetAt,disabled}]}], unsupportedReason: engine|unavailable|version|null, error: timeout|probe-failed|invalid-response|null}`（READS，现仅 antigravity 引擎有数据，60s 缓存）、`session-mentions`（READS）、`session-fork {sessionId, atSeq?} → {sessionId, agentId}`（仅 Classic Agent 会话）、`session-trace`/`session-subagents`（仅 Classic）、`stop-subagent {sessionId, parentSessionId?}`、`engine-inactive-sessions`（READS）、二进制上传路由 **`POST /api/bot/upload`**（头 `x-upload-kind=image|file`、`x-file-name`、`x-media-type`|`content-type`、可选 `x-session-id`；应答同 /api/bot 信封；file ≤64MB 可流式直传 DSH、image ≤16MB base64 暂存；与 /api/bot 同源 cookie 与受信 Host）。
+- **既有端点行为变化**：`send` 的 `requestId` 升级为幂等键——服务端 `randomUUID()` 兜底、重放去重（同 requestId 已受理则直接确认返回 ok）、发送成功须落盘确认，失败回 `bot/unavailable "The message could not be confirmed saved to disk. Retry with the same requestId."` + `details.requestId`（客户端应同 id 重试）；`earlier` 新增 `deliverables: true` 参数（页内出现 `kind:'deliverables'` item）；`set-prefs` 新键 `memoryReview`（false 关/true 删键）、`memoryReviewModel`（非本地 Agent 模型 ref）、`defaultBotPreset`（新建 Bot 默认预设）、`usageModelColors`（≤500 项模型着色偏好）。
+- **消息与视图字段**：`chat`/`earlier`/`room-chat`/`group-rows` 的 user/bot/post item 新增 `mentionRefs: [{start,end,botId}]`（UTF-16 code unit 偏移，长文 post 另有 `whole.mentionRefs`；event/answer 不带）；failed 事件 item 透传 `status`（HTTP 状态码）与 `requestId`（供应商请求 id，0.4.7 新增）；群消息文本/预览/下载文件名经 `redactGroupVault` 脱敏为 `[secret]` / `[hidden until vault unlocks]`（vault 锁定态），**文本被改写时该 item 的 mentionRefs 被删除**；`state.questions` 卡可带 `imWithheld: {reason: unknown-request|api-turn|unroutable|mixed-origin, platform?}`；`state.secretRequests` 过滤本地 CLI 成员的群请求、`answerPending:true` 对外改写 `status:'pending'`；`live.sessionQueues`（0.4.3 已有）群会话行文本同样 vault 脱敏；`rooms` 的 `lastAt/preview` 取脱敏后投影行。
+- **CAPABILITIES/通知**：`NOTICE_KINDS` 16 种不变；`phone.js` 仅新增 `computer-app-answer {answer:'full'}` 的 `bot/refused`（本客户端不提供 full 选项，无影响）。

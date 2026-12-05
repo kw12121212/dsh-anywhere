@@ -1,0 +1,49 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-chat-polish
+sections:
+  Implementation:
+    core-time-separator:
+      text: 'core ChatRender 落时间分隔纯逻辑：Item.Message 增 at: Long?（renderItem 从 ChatItem.time 填充）、新条目 Item.TimeSeparator(at)；render 全量渲染与 feed 追加路径在相邻 Message 的 at 均存在且间隔 > 5 分钟时插入，缺失不插、首条不插；ChatRenderTest 补场景（跨阈值/不足/单侧缺失/追加/翻页边界）。'
+      status: complete
+    input-ime-insets:
+      text: BotChatPage 与 RoomChatPage 输入容器（发送行、排队/插话快捷栏、听写条）加 Modifier.imePadding()；核对 API 31（adjustResize 下 inset 已消费、无重复 pad）实拍，Android 15+ edge-to-edge 叠放按 PendingDockViews.kt 注释代码级核对并记录（无 API 35 设备）。
+      status: complete
+    action-toolbar:
+      text: 两页会话操作行改图标工具栏+溢出菜单（toolbar-overflow-split 划分）：私聊常驻新分段/侧问，群聊常驻搜索/＋引用，其余收溢出文本菜单；核心集图标直用（Search 等），缺失的按 DragHandleIcon 先例自绘并带 contentDescription。
+      status: complete
+    tap-copy-removal:
+      text: 气泡 combinedClickable 移除 onClick=onCopy（私聊 BotChatPage 与群聊 RoomChatPage 两处），单击不再复制；复制保留在既有长按菜单。
+      status: complete
+    inline-thumbnails:
+      text: 图片消息内联缩略图：经 ChatMedia.image(preview=true) 取字节、BitmapFactory 降采样（≤480px）、attachmentId 键 LruCache，替换「🖼️ 文件名」文本行（两页）；点按仍进既有 ImageGalleryDialog；ref 直链与 attachmentRefJson 两条路径都覆盖。
+      status: complete
+    attach-bottom-sheet:
+      text: 附件入口统一共享 ModalBottomSheet（相册/拍照/文件+取消），替换两页 AlertDialog；移除附件「✕」改 Icons.Filled.Close；停止按钮保留自绘方块（stop-close-icon-sourcing）。
+      status: complete
+    bubble-avatar-render:
+      text: 消息渲染层：Item.TimeSeparator 行（labelSmall 半透明胶囊、本地时间格式化）、群聊 Bot 发言者头像（speakerName 匹配 TeamHome 条目、rememberAvatarImage 图片/团队色圆底+首字符回退，fromUser 不显示）、气泡圆角/间距取 MaterialTheme.shapes 令牌；图片背景下可读性沿用 veil/dim/blur。
+      status: complete
+  Testing:
+    app-build:
+      text: android/gradlew -p android assembleDebug 构建通过（tech 规则 android-build-outside-gate）。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    full-regression:
+      text: 完整回归（安装依赖+类型检查+构建+覆盖率门槛+端到端+Android core+macOS DshCore+Windows Dsh.Core）通过，含新增 ChatRender 时间分隔测试；随后 strict-spec-cli verify android-chat-polish。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    chat-before-baseline:
+      text: 实施前按 android-visual-evidence 截基线（api31 浅/深）：私聊（操作行/输入区/长按复制/图片消息文本行/附件 AlertDialog）、群聊（操作行/发言者标识/时间无分隔）、键盘弹出对照。
+      status: complete
+      command: adb
+    chat-after-screenshots:
+      text: 复验行为（长按菜单复制、缩略图点按查看器、附件 sheet、溢出菜单、滚动恢复与「回到最新」不受时间分隔插行影响）后截 after 对照（api31 浅/深 × 与基线同页）；含图片消息缩略图、时间分隔行、群聊头像、附件 ModalBottomSheet、键盘弹出后输入区位置的实拍证据。
+      status: complete
+      command: adb
+testing_gates:
+  validation_task: full-regression
+  unit_test_task: app-build

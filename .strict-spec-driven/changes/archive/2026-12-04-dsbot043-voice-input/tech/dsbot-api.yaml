@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED:
+    speech-endpoints-043:
+      strength: MUST
+      statement: 语音端点（DS-Bot 0.4.3，经 /api/bot）：(1) live 视图 speech 布尔键（channel.js:441，speechController 是否存在）；(2) speech-catalog {}（READS 白名单）列出宿主转写服务形态；(3) speech-transcribe {audioBase64, providerId?, language?}——audioBase64 缺失 bot/invalid 'Audio data is required'；providerId/language 仅提供时携带；宿主无 speechController 一律 bot/unavailable 'Speech recognition service is not available on this host'；上游 deepseek-asr 提供方要求 WAV 16-bit PCM、≤8MiB、≤120 秒（deepseek-services.js:284-320，wavSeconds 按 RIFF/fmt/data 头计算）；speech-prepare {providerId} / speech-cancel {providerId} / speech-configure {补丁对象} 为配套端点不在手机消费面。客户端约束：麦克风按 live.speech 门控；音频只在内存封装 WAV（16kHz 单声道 16-bit 时长先达限）后 base64 发送，不落磁盘与日志；超限本地截断。
+      rationale: 语音听写是 0.4.3 为手机端准备的通道：门控键、错误形态与 WAV 限额都以网页端行为为单一事实来源，客户端不自行猜测回退；音频属敏感内容，内存处理与不落日志是安全底线。
+      enforcement:
+        method: test
+        detail: core JUnit（VoiceInputTest）覆盖 WAV 封装、限额、请求体与解码；spike 对本机 0.4.3 实测 catalog 形态与 transcribe 错误形态并登记 FINDINGS；模拟器验收用 mock --manage --v043 的 speech 端点。
+  MODIFIED: {}
+  REMOVED: {}

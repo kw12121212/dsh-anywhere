@@ -44,7 +44,14 @@ final class DsbotSystemTests: XCTestCase {
         XCTAssertFalse(u.bot.available)
         XCTAssertEqual("0.2.2-rc.3", u.dsh?.current)
         XCTAssertTrue(DsbotSystem.showsDsh(u.dsh))
-        XCTAssertEqual(DsbotSystem.Baseline.matched, DsbotSystem.baseline(u))
+        // 已测基准升到 0.4.7（macos-047-baseline）：0.3.10 夹具为不一致
+        XCTAssertEqual(DsbotSystem.Baseline.mismatched, DsbotSystem.baseline(u))
+        let previous = try XCTUnwrap(DsbotSystem.decodeUpdate(try TestFixtures.dsbotValue("update-check-043.json")))
+        XCTAssertEqual("0.4.3", previous.bot.current)
+        XCTAssertEqual(DsbotSystem.Baseline.mismatched, DsbotSystem.baseline(previous), "旧基准 0.4.3 现为不一致")
+        let current = try XCTUnwrap(DsbotSystem.decodeUpdate(try TestFixtures.dsbotValue("update-check-047.json")))
+        XCTAssertEqual("0.4.7", current.bot.current)
+        XCTAssertEqual(DsbotSystem.Baseline.matched, DsbotSystem.baseline(current))
         XCTAssertFalse(DsbotSystem.installing(u))
     }
 

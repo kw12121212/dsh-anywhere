@@ -1,6 +1,7 @@
 package work.keepwriting.dshanywhere
 
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -14,7 +15,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -22,8 +22,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -32,7 +30,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -69,47 +66,6 @@ fun enterImeOptions(enterToSend: Boolean) = androidx.compose.foundation.text.Key
     imeAction = if (enterToSend) androidx.compose.ui.text.input.ImeAction.Send else androidx.compose.ui.text.input.ImeAction.Default,
 )
 
-private fun c(rgb: Int) = Color(0xFF000000.toInt() or rgb)
-
-/**
- * 团队主题配色 → Material3 配色（dsbot-prefs-theme）：primary/secondary/tertiary=强调色（文字墨色同网页端 accentInk）、
- * 背景/卡片/气泡/用户气泡按主题，分隔线取文字色的网页端透明度；不加色调叠层（surfaceTint=背景）。
- */
-fun teamColorScheme(p: TeamPrefs.Palette, dark: Boolean): ColorScheme {
-    val base = if (dark) darkColorScheme() else lightColorScheme()
-    val accent = c(p.accent)
-    val ink = c(TeamPrefs.inkOnAccent(p.accent))
-    val text = c(p.text)
-    return base.copy(
-        primary = accent,
-        onPrimary = ink,
-        secondary = accent,
-        onSecondary = ink,
-        tertiary = accent,
-        onTertiary = ink,
-        background = c(p.bg),
-        onBackground = text,
-        surface = c(p.bg),
-        onSurface = text,
-        surfaceTint = c(p.bg),
-        surfaceVariant = c(p.bubble),
-        onSurfaceVariant = text.copy(alpha = 0.7f),
-        primaryContainer = c(p.user),
-        onPrimaryContainer = c(p.userText),
-        secondaryContainer = c(p.bubble),
-        onSecondaryContainer = text,
-        tertiaryContainer = c(p.bubble),
-        onTertiaryContainer = text,
-        surfaceContainerLowest = c(p.bg),
-        surfaceContainerLow = c(p.bg),
-        surfaceContainer = c(p.card),
-        surfaceContainerHigh = c(p.card),
-        surfaceContainerHighest = c(p.bubble),
-        outline = text.copy(alpha = 0.36f),
-        outlineVariant = text.copy(alpha = 0.15f),
-    )
-}
-
 /**
  * 团队偏好页（dsbot-prefs-theme / dsbot-general-advanced）：主题、强调色、消息布局、头像动画等级、
  * Enter 键行为、新 Bot 默认模型，以及可折叠的「高级」分组（记忆自动召回、记忆容量上限、命令转后台秒数）。
@@ -124,11 +80,20 @@ fun TeamPrefsPage(
     onOpenApprovalReviews: () -> Unit = {},
 ) {
     val prefs = TeamPrefs.decode(state) ?: TeamPrefs.DEFAULT
+    // 用户自定义主题（dsbot043-appearance）：prefs.themes 的 my-* 项，列表与名称按它显示
+    val userThemes = remember(state) { TeamPrefs.decodeThemes(state) }
     val memoryEnabled = (state?.members?.get("memory") as? Json.Value.BoolValue)?.value != false
     val approvalReviewSupported = ApprovalReview.isSupported(state)
+    // 0.4.7 新建 Bot 默认预设（dsbot047-default-preset）：presets 只读加载，dsBotDefault 键门控
+    var presetsValue by remember { mutableStateOf<Json.Value?>(null) }
+    var pickDefaultPreset by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { api.read("presets", "{}") { r -> presetsValue = (r as? work.keepwriting.core.DsbotApi.Result.Ok)?.value } }
+    val presetDefaultId = remember(presetsValue) { BotManage.defaultPresetId(presetsValue) }
+    val availablePresets = remember(presetsValue) { BotManage.agentPresets(presetsValue).orEmpty().filter { it.broken == null } }
     var error by remember { mutableStateOf<String?>(null) }
     var pickModel by remember { mutableStateOf(false) }
     var pickApprovalModel by remember { mutableStateOf(false) }
+    var pickMemoryReviewModel by remember { mutableStateOf(false) }
     var advancedOpen by remember { mutableStateOf(false) }
     var resetGen by remember { mutableStateOf(0) }
     fun set(key: String, payload: String, onOk: () -> Unit = {}) {
@@ -145,7 +110,6 @@ fun TeamPrefsPage(
         // 错误条固定在滚动容器上方：滚动到底部操作「高级」分组失败时仍立即可见
         ErrorLine(error) { error = null }
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text(tr("团队偏好", "Team preferences"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
             Text(
                 tr("与网页端共用；明暗按本机「外观」设置。消息宽度只在电脑网页端设置。", "Shared with the web app; light or dark follows this phone's Appearance. Message width is set on the computer only."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp),
@@ -153,11 +117,19 @@ fun TeamPrefsPage(
 
         SectionTitle(tr("主题", "Theme"))
         FlowRow(modifier = Modifier.padding(horizontal = 12.dp)) {
-            val ids = (TeamPrefs.THEME_IDS + prefs.theme).distinct()
+            // 内置主题在前、自定义主题（my-*）在后，最后补在用但未知的 id（显示原始 id，回退 DeepSeek 配色）；
+            // fei 为 0.4.3 新增：0.3.10 远端不提供（四套内置不变），但在用时仍显示当前选择
+            val v043 = work.keepwriting.core.ChatBackground.isSupported(state)
+            val ids = (TeamPrefs.themeIds(userThemes) + prefs.theme).distinct()
+                .filter { v043 || it != "fei" || it == prefs.theme }
             for (id in ids) {
                 FilterChip(selected = prefs.theme == id, enabled = !busy("theme"), onClick = { if (prefs.theme != id) set("theme", TeamPrefs.Requests.theme(id)) },
-                    label = { Text(TeamPrefs.themeLabel(id)) }, modifier = Modifier.padding(4.dp))
+                    label = { Text(TeamPrefs.themeLabel(id, userThemes)) }, modifier = Modifier.padding(4.dp))
             }
+        }
+        if (userThemes.isNotEmpty()) {
+            Text(tr("自定义主题在电脑上的网页端创建与编辑。", "Custom themes are created and edited in the web app on the computer."),
+                style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         }
 
         SectionTitle(tr("强调色", "Accent"))
@@ -170,7 +142,7 @@ fun TeamPrefsPage(
                 val on = prefs.accent == hex
                 val label = TeamPrefs.accentLabel(name)
                 FilterChip(selected = on, enabled = !busy("accent"), onClick = { if (!on) set("accent", TeamPrefs.Requests.accent(hex)) },
-                    label = { Text("●", color = c((if (darkNow) darkHex else hex).removePrefix("#").toInt(16)), modifier = Modifier.clearAndSetSemantics {}) },
+                    label = { Text("●", color = work.keepwriting.dshanywhere.ui.theme.fromRgb((if (darkNow) darkHex else hex).removePrefix("#").toInt(16)), modifier = Modifier.clearAndSetSemantics {}) },
                     modifier = Modifier.padding(4.dp).semantics { contentDescription = label })
             }
             // 网页端取色器选的其他颜色：显示为选中的「自定义」（只读，改用上面的预设或主题默认）
@@ -207,6 +179,18 @@ fun TeamPrefsPage(
 
         SectionTitle(tr("新 Bot 默认模型", "Default model for new Bots"))
         ValueRow(tr("模型", "Model"), BotManage.modelName(state, prefs.defaultBotModel) ?: tr("跟随 DSH 默认", "DSH default"), enabled = !busy("model")) { pickModel = true }
+
+        // 0.4.7 新建 Bot 默认预设（dsbot047-default-preset）：presets 应答含 dsBotDefault 键才显示（0.4.3 隐藏）
+        if (presetDefaultId != null) {
+            ValueRow(
+                label = tr("默认 Agent 预设", "Default Agent preset"),
+                value = when (val current = prefs.defaultBotPreset) {
+                    null -> tr("DS Bot 默认", "DS Bot default")
+                    else -> availablePresets.firstOrNull { it.id == current }?.let { it.name ?: it.id } ?: current
+                },
+                enabled = !busy("defaultPreset"),
+            ) { pickDefaultPreset = true }
+        }
 
         if (approvalReviewSupported) {
             val reviewCount = remember(state) { ApprovalReview.decodeEntries(state).size }
@@ -272,6 +256,27 @@ fun TeamPrefsPage(
                 enabled = !busy("memoryAutoRecall") && !resetBusy,
             ) { on ->
                 set("memoryAutoRecall", TeamPrefs.Requests.memoryAutoRecall(on))
+            }
+            // 0.4.7 自动记忆评审（dsbot047-memory-review）：按 state.memoryReviewAvailable 门控
+            if (TeamPrefs.memoryReviewAvailable(state)) {
+                SwitchRow(
+                    label = tr("自动记忆评审", "Automatic memory review"),
+                    hint = if (TeamPrefs.memoryReviewOn(state)) {
+                        tr("写入记忆的条目由模型自动评审。", "Memory entries are reviewed by a model automatically.")
+                    } else {
+                        tr("已关闭自动记忆评审。", "Automatic memory review is off.")
+                    },
+                    on = TeamPrefs.memoryReviewOn(state),
+                    enabled = !busy("memoryReview") && !resetBusy,
+                ) { on ->
+                    set("memoryReview", TeamPrefs.Requests.memoryReview(on))
+                }
+                ValueRow(
+                    label = tr("评审模型", "Review model"),
+                    value = BotManage.modelName(state, prefs.memoryReviewModel) ?: tr("跟随团队默认", "Follow team default"),
+                    hint = tr("评审写入记忆的条目；无法确定时按原样保留。", "Reviews memory entries; uncertain ones are kept as-is."),
+                    enabled = !busy("memoryReviewModel"),
+                ) { pickMemoryReviewModel = true }
             }
             for (scope in TeamPrefs.MemoryScope.entries) {
                 val saved = prefs.memoryLimits.of(scope)
@@ -360,6 +365,47 @@ fun TeamPrefsPage(
             },
             onDismiss = { pickApprovalModel = false },
         )
+
+    if (pickMemoryReviewModel) {
+        // 0.4.7 记忆评审模型：与审核模型同约束（非本地 Agent，needsKey 标注）
+        val groups = ApprovalReview.approvalModelGroups(state)
+        val options = mutableListOf<Triple<String?, String, String?>>(Triple(null, tr("跟随团队默认", "Follow team default"), null))
+        val headers = mutableMapOf<Int, String>()
+        for (g in groups) {
+            headers[options.size] = g.providerName
+            for (m in g.models) options += Triple(m.ref, m.name, if (m.needsKey) tr("需要先设置密钥", "Needs a key first") else null)
+        }
+        PickerDialog(
+            tr("评审模型", "Review model"),
+            options,
+            prefs.memoryReviewModel,
+            headers,
+            onPick = { ref ->
+                pickMemoryReviewModel = false
+                if (ref != prefs.memoryReviewModel) set("memoryReviewModel", TeamPrefs.Requests.memoryReviewModel(ref))
+            },
+            onDismiss = { pickMemoryReviewModel = false },
+        )
+    }
+
+        if (pickDefaultPreset && presetDefaultId != null) {
+            val presetOptions = buildList {
+                add(Triple(presetDefaultId, tr("DS Bot 默认", "DS Bot default"), null))
+                for (preset in availablePresets) add(Triple(preset.id, preset.name ?: preset.id, null))
+                add(Triple(null, tr("不使用预设", "No preset"), null))
+            }
+            PickerDialog(
+                tr("新建 Bot 默认预设", "Default Agent preset for new Bots"),
+                presetOptions,
+                prefs.defaultBotPreset,
+                emptyMap(),
+                onPick = { id ->
+                    pickDefaultPreset = false
+                    if (id != prefs.defaultBotPreset) set("defaultPreset", TeamPrefs.Requests.defaultBotPreset(id))
+                },
+                onDismiss = { pickDefaultPreset = false },
+            )
+        }
     }
 }
 

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot047-agent-session-fork
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: 0.4.7 新增 session-fork（DSH Agent 会话在指定 seq 处分叉出新会话），Android Agent 会话菜单无该入口
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 用户可见状态
+    answer: Agent 会话菜单提供「从这里分叉」：session-fork {sessionId} → 打开分叉出的新会话；远端不支持（bot/not-found Unknown endpoint）时提示且入口保留；仅 Agent 会话显示
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 0.4.7 release notes（Classic session fork）与源码 agents.js forkAgentSession
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不做历史某条消息处 atSeq 分叉（v1 从当前末尾分叉，atSeq 留接口）；不做分叉预览；macOS/Windows 对齐
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: 管理侧 0.4.7 新功能：Agent 会话分叉
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

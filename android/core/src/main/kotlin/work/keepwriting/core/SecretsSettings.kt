@@ -49,11 +49,20 @@ object SecretsSettings {
         val lastUsedAt: Long?,
         /** 0.4.3 起引用外部密码管理器（1Password）的条目（kind=external）。 */
         val external: Boolean = false,
-        /** 外部引用读取出错（externalStatus=error）。 */
-        val externalError: Boolean = false,
+        /** 外部引用的 op:// 地址（仅 external 条目）。 */
+        val reference: String? = null,
+        /** 引用读取状态：pending（读取中）/ ready（已就绪）/ error（出错）；非 external 或未知取值为 null。 */
+        val externalStatus: String? = null,
+        /** 引用读取出错原因（服务端 externalError，≤200 字符）。 */
+        val externalErrorText: String? = null,
+        /** 外部密码管理器标识（当前仅 "onepassword"）。 */
+        val providerId: String? = null,
     ) {
         /** 外部引用条目不提供「替换值」（网页端 SecretRow 对 external 不渲染 ValueEditor），避免把引用静默改成存储值。 */
         val canReplaceValue: Boolean get() = !external
+        val externalError: Boolean get() = external && externalStatus == "error"
+        val externalPending: Boolean get() = external && (externalStatus == null || externalStatus == "pending")
+        val externalReady: Boolean get() = external && externalStatus == "ready"
     }
 
     data class StoreStatus(
@@ -73,6 +82,9 @@ object SecretsSettings {
 
     /** 远端 state 是否含密钥视图（团队页「密钥」入口门控）。 */
     fun hasSecrets(state: Json.Value.Object?): Boolean = state?.members?.get("secrets") is Json.Value.Array
+
+    /** 远端是否 DS-Bot 0.4.3（外部密钥引用的「存为 1Password 引用」入口门控，按 imageLimits 字段存在判定）。 */
+    fun hostIs043(state: Json.Value.Object?): Boolean = state?.members?.get("imageLimits") is Json.Value.Object
 
     /** 远端 state 是否含存储加密状态（页内落盘加密卡显隐）。 */
     fun hasSecretStore(state: Json.Value.Object?): Boolean = state?.members?.get("secretStore") is Json.Value.Object
@@ -105,7 +117,10 @@ object SecretsSettings {
             updatedAt = o.num("updatedAt"),
             lastUsedAt = o.num("lastUsedAt"),
             external = o.str("kind") == "external",
-            externalError = o.str("kind") == "external" && o.str("externalStatus") == "error",
+            reference = o.str("reference")?.takeIf { it.isNotBlank() },
+            externalStatus = o.str("externalStatus")?.takeIf { it == "pending" || it == "ready" || it == "error" },
+            externalErrorText = o.str("externalError")?.takeIf { it.isNotBlank() }?.take(200),
+            providerId = o.str("providerId")?.takeIf { it.isNotBlank() },
         )
     }
 
@@ -126,6 +141,37 @@ object SecretsSettings {
         ((state?.members?.get("bots") as? Json.Value.Array)?.items ?: emptyList())
             .mapNotNull { it as? Json.Value.Object }
             .mapNotNull { o -> o.str("id")?.takeIf { it.isNotBlank() }?.let { BotRef(it, o.str("name") ?: it) } }
+
+    // ---- 外部密钥引用（dsbot043-external-secrets） ----
+
+    /** 1Password 引用语法（onepassword.js OP_REF_RE）：op://vault/item/[section/]field，段 [A-Za-z0-9._:@+-]+。 */
+    private val OP_REF_SEGMENT = "[A-Za-z0-9._:@+-]+"
+    private val OP_REF_RE = Regex("^op://($OP_REF_SEGMENT)/($OP_REF_SEGMENT)/($OP_REF_SEGMENT)(/($OP_REF_SEGMENT))?$")
+    const val REFERENCE_MAX = 512
+
+    /**
+     * 引用预校验（通过返回 null）：去首尾空白后须匹配 op:// 三或四段语法、总长 ≤512，
+     * 且任一段不得为 . 或 ..（与 onepassword.js isOnePasswordReference 一致）。
+     */
+    fun referenceProblem(input: String): String? {
+        val ref = input.trim()
+        if (ref.isEmpty()) return I18n.tr("填写一个 1Password 引用，如 op://vault/item/field。", "Enter a 1Password reference like op://vault/item/field.")
+        val m = OP_REF_RE.matchEntire(ref) ?: return I18n.tr("引用须形如 op://保险库/条目/字段（可多一段分区）。", "The reference must look like op://vault/item/field (an extra section is allowed).")
+        if (ref.length > REFERENCE_MAX) return I18n.tr("引用至多 $REFERENCE_MAX 个字符。", "The reference holds at most $REFERENCE_MAX characters.")
+        if (m.groupValues.drop(1).any { it == "." || it == ".." }) return I18n.tr("引用的一段不能是 . 或 ..。", "A segment of the reference cannot be . or ..")
+        return null
+    }
+
+    /** 引用是否合法（去首尾空白后）。 */
+    fun isReferenceValid(input: String): Boolean = referenceProblem(input) == null
+
+    /** 外部状态文案（列表标签与展开说明共用）。 */
+    fun externalStatusLabel(pending: Boolean, ready: Boolean, error: Boolean): String = when {
+        error -> I18n.tr("出错", "Error")
+        pending -> I18n.tr("读取中", "Pending")
+        ready -> I18n.tr("已就绪", "Ready")
+        else -> ""
+    }
 
     // ---- 规范化与校验 ----
 
@@ -315,6 +361,17 @@ object SecretsSettings {
         }
 
         fun delete(name: String): String = "{\"name\":${q(normalizeName(name))}}"
+
+        /** 设置页保存外部密钥引用（secret-set 引用分支，dsbot043-external-secrets；与网页端 ReferenceEditor 同构）。 */
+        fun setExternal(name: String, reference: String, purpose: String = "", scope: Scope = Scope.All): String =
+            "{\"name\":${q(normalizeName(name))},\"reference\":${q(reference.trim())},\"purpose\":${q(purpose.trim().take(PURPOSE_MAX))},\"scope\":${scopeJson(scope)}}"
+
+        /** 已有外部条目改引用（secret-set，仅传 name 与 reference，保留既有 scope 与 purpose）。 */
+        fun replaceReference(name: String, reference: String): String =
+            "{\"name\":${q(normalizeName(name))},\"reference\":${q(reference.trim())}}"
+
+        /** 刷新外部引用解析缓存（secret-refresh-external 空参调用，READS 白名单；网页端刷新按钮同款）。 */
+        fun refreshExternal(): String = "{}"
 
         /** 口令不做 trim（空白字符有意义，与 secrets-crypto.js cleanPassphrase 一致）。 */
         fun unlock(passphrase: String): String = "{\"passphrase\":${q(passphrase)}}"

@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot043-appearance
+  status: proposed
+summary:
+  what:
+    - 团队主题列表加入 0.4.3 新增的内置主题 Fei 与团队的自定义主题（prefs.themes 的 my-*，显示其名称，配色按其明暗两套 8 色呈现；未知或缺失主题仍回退 DeepSeek 配色），选择后 App 全局配色随之切换
+    - 私聊与群聊页按所属 Bot/群自己的背景（bots/rooms 条目的 background）渲染，无自己的背景时跟随团队背景（prefs.appearance.background）：颜色、渐变（角度+双色）、图片（经 background-picture 按 64 位 hex id 拉取，支持 cover/contain/tile、模糊与变暗、主题面色 surface% 遮罩），视觉模型对齐网页端三层绘制
+    - Bot 详情页与群详情页提供聊天背景设置：选择颜色或渐变背景（本地按服务端 cleanBackground 规则校验）或清除（null，回到跟随团队背景）；写操作经 set-chat-background 单次发出、在途禁用、失败显示服务端原因
+  why:
+    - DS-Bot 0.4.3 新增 fei 主题、用户自定义主题与聊天背景，团队启用后手机端目前回退 DeepSeek 配色并显示原始 id、聊天背景完全不呈现，与网页端不一致
+scope:
+  in:
+    - android/app：团队偏好页主题列表含 Fei 与自定义主题；BotChatPage/RoomChatPage 背景三层渲染（paint → 变暗遮罩 → 主题色 surface 遮罩）与图片拉取内存缓存；BotDetailsPage/RoomDetailsPage 背景选择/清除；SettingsOverview 外观摘要的主题名称随之正确
+    - scripts/mock：--manage --v043 下 prefs.themes/prefs.appearance/bots[].background/rooms[].background 形态模拟，set-chat-background 与 background-picture 端点（含校验拒绝），/mock/appearance 控制开关
+    - spike：只读探针与写入前被拒探针（set-prefs themes/appearance 非法形态、set-chat-background 未知对象与非法背景、background-picture 非法 id），FINDINGS 记录；testdata 脱敏夹具
+    - android/core：TeamPrefs 增加 fei 调色板与 my-* 主题解析（prefs.themes 容错解码、名称与配色、回退规则）；新增聊天背景解码（kind color/gradient/image 及 blur/dim/surface/fit/angle）、渲染参数派生、set-chat-background 请求体构造与 background-picture 应答解码
+    - 共享设计令牌单源同步（tech/design-tokens 的 design-tokens-single-source 约束）：testdata/design/tokens.json 增加第五套主题 fei，android/core 与 windows/Core 的 DesignTokens 常量镜像同步（机械锁定，Windows 测试读同一 tokens.json）；macOS 不读 tokens.json、其主题列表维持四套（后续 macos-settings-compat-043 计划变更跟进）
+  out:
+    - 背景图上传 background-add（仅电脑）
+    - 手机端新建/编辑/删除自定义主题（set-prefs themes 写；网页端主题编辑器功能）
+    - 仅电脑外观字段（css/mode/uiFont/codeFont/fontSize/lineHeight/material）与 blur/dim/surface 微调滑杆
+    - 团队级背景（prefs.appearance.background）的设置入口（手机只读渲染）
+unchanged_behavior:
+  - 0.3.10 远端：主题仍为四套内置、无背景渲染与设置入口（字段不存在时行为与现在一致）
+  - 既有偏好写行为：主题/强调色/布局/动画/Enter/默认模型/高级项的请求体与保存流程不变；手机修改偏好不动服务端已存的其他键（宽度、外观、主题表）
+  - 未设置背景的聊天页视觉与现在一致（无额外遮罩层）
+  - 聊天页消息渲染、流式回复与既有交互不受背景层影响
+roadmap:
+  milestone: dsbot-043-manage
+  planned_change: dsbot043-appearance

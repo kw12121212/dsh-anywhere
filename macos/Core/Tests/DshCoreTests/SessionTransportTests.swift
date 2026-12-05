@@ -206,7 +206,8 @@ final class SessionTransportTests: XCTestCase {
         let configStore = HarnessConfigStore(directory: tmpDir)
         let cookieStore = SessionCookieStore(directory: tmpDir)
         let stateJson = try TestFixtures.dsbotText("state-full.json")
-        let updateJson = try TestFixtures.dsbotText("update-check.json")
+        // 已测基准 0.4.7（macos-047-baseline）：用 0.4.7 夹具保持「干净连接无提示条」语义
+        let updateJson = try TestFixtures.dsbotText("update-check-047.json")
         let helloJson = try TestFixtures.dsbotText("hello.json")
 
         let probeMock = ScriptedHttpTransport()

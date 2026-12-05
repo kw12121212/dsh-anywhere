@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: dsbot043-api-access
   milestone: dsbot-043-manage
-status: planned
+status: complete
 summary: 外部 API 页取代 MCP 访问：0.4.3 远端显示外部 API 网关状态、令牌与审计，0.3.10 远端保留既有 MCP 访问页
 details: 数据：live.api {enabled, host, port, boundPort, openaiCompat, lanExposed, status(running/off/error/readonly), error?, baseUrl, mcpUrl, openaiUrl, endpointPath, scopes, tokens[]} 与 live.apiVia（ds-bot 0.4.3 src/host/api/index.js:195-219，channel.js:420-423）。端点（api/index.js:221-250）：api-set {enabled?, openaiCompat?, port?, host?, confirmLan?, rateLimitPerMin?, maxConcurrentRuns?} → apiView；api-token-create {name, scopes, targetScope, botIds, roomIds, privateBotIds, confirmPrivate, confirmHighRisk, expiresAt, maxConcurrentRuns, rateLimitPerMin} → {token, meta, view}，明文令牌只此一次（api/auth.js:308-361）；api-token-update {keyId,…}；api-token-revoke {keyId}；api-audit {limit, offset} → {entries, total}（READS，auth.js:769）；api-audit-clear。scope：read、message、event:ingest、memory:write、approval、team:manage，后两者高风险（auth.js:12-14）。写操作范围按里程碑 intake api-token-on-phone 决定。core：api 视图解码、状态文案、令牌请求体与 scope 风险判定、令牌 toString 脱敏；App：团队页按 live.api 字段存在显示「外部 API」（存在时隐藏 MCP 访问入口），状态页、令牌列表与吊销、审计分页；令牌一次性显示走 SecureWhileShown 与敏感剪贴板。验收：mock --v043 扩展 api 视图；runSpike 只读实测 live.api 与 api-audit 形态，写端点只取写入前被拒的错误形态。
 depends_on: []

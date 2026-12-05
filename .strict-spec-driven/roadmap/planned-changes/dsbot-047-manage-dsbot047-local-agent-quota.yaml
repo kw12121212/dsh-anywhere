@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-local-agent-quota
+  milestone: dsbot-047-manage
+status: complete
+summary: 本地 Agent 配额探测：supportsQuota 条目与 local-agent-quota 用量窗口展示
+details: 'core：local-agents detected 条目新增 supportsQuota 解码（0.4.7 起有，缺省 false）；local-agent-quota 请求 {route（基础路由，去 local- 前缀与 @profile）, refresh} 与应答解码（{status: ok|error|unsupported, fetchedAt, groups:[{label,description,windows:[{window,remainingFraction,resetAt,disabled}]}], unsupportedReason: engine|unavailable|version|null, error: timeout|probe-failed|invalid-response|null}）；本地 Agent 页 supportsQuota=true 的条目提供「配额」入口：展示各订阅组用量窗口（剩余比例条、重置时间），可刷新（refresh=true 绕过 60s 缓存）；unsupported/error 状态按原因可读降级（引擎不支持/CLI 未检出/版本过旧/探测失败）。JUnit 覆盖：条目解码缺省、请求构造、应答三态解码。'
+depends_on:
+  - compat-047-android

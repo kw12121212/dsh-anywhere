@@ -93,6 +93,14 @@ final class AppSessionModel {
             onChatEvent: { event in
                 pendingSelf.route(event)
             },
+            // feed hello 未确认续传（resumed != true）时重拉当前打开的聊天页
+            //（feed-rotation-resume-043：轮换续传成功不重拉，避免清空流式气泡）。
+            onChatReload: { [weak chat, weak roomChat] in
+                Task { @MainActor in
+                    chat?.refreshFromFeed()
+                    roomChat?.reloadFromFeed()
+                }
+            },
             onSnapshot: { [weak self] next in
                 Task { @MainActor [weak self] in
                     self?.applySnapshot(next)

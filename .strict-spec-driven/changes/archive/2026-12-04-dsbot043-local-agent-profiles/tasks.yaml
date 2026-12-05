@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-local-agent-profiles
+sections:
+  Implementation:
+    spike-local-agent-profiles:
+      text: runSpike 对本机 0.4.3 实测：local-agents 应答 detected[].profiles 键集（只读登记，不打印敏感值）；local-agent-profile-add/update/remove 以非法 id 与未知 baseRoute 触发写入前被拒的错误形态（ok=true 即 FAIL 绊线）；登记 FINDINGS 新节与脱敏夹具入 testdata/dsbot/。
+      status: complete
+      command: android/gradlew -p android/core runSpike
+    core-local-profiles:
+      text: core LocalAgents：profiles 解码（id/name/configDir?/env? 容错）、PROFILE_ID_RE 与 profileProblem、名称限长、Requests.profileAdd/profileUpdate/profileRemove 请求体字面值。
+      status: complete
+    app-local-agent-profiles-page:
+      text: App 本地 Agent 页：每个检测到的 CLI 下配置档列表（名称、id、路由）、新增表单（id+名称，本地校验）、行内改名、二次确认删除；写单次发出不自动重试，成功采用应答视图；configDir/env 只读显示；0.3.10 无 profiles 不显示。
+      status: complete
+    mock-local-agent-profiles:
+      text: mock-dsh-server --manage --v043：local-agents 应答带 profiles 样例；local-agent-profile-add/update/remove 端点（重名/非法 id/未知 baseRoute 拒绝与 bot/refused 形态）；/mock 控制便于验收。
+      status: complete
+    findings-section-profiles:
+      text: FINDINGS 新节：实测应答键集、写端点错误形态、与源码核对位置（src/host/local-agents/index.js:702-775、engines.js PROFILE_ID_RE/splitProfileRoute）。
+      status: complete
+  Testing:
+    core-local-profiles-tests:
+      text: LocalAgentsTest 扩展：profiles 解码容错、PROFILE_ID_RE 边界（合法/首字符非小写字母数字/超长/非法字符）、名称限长、请求体字面值、脱敏夹具回读。
+      status: complete
+    full-regression-and-verify:
+      text: 运行完整回归（安装依赖+类型检查+构建+覆盖率+端到端+Android core+macOS DshCore+Windows Dsh.Core）与 android assembleDebug，随后 strict-spec-cli verify dsbot043-local-agent-profiles 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 模拟器验收（mock-dsh-server --manage --v043）：CLI 下见配置档列表与路由；新增（非法 id 本地拦截、合法保存两端一致 /mock 核对）；改名生效；删除须二次确认；重名/退役 id 拒绝显示原因；0.3.10（重启 mock 不带 --v043）无配置档 UI。
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-local-profiles-tests

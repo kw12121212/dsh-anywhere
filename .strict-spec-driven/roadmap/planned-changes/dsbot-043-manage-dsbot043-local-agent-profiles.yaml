@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: dsbot043-local-agent-profiles
   milestone: dsbot-043-manage
-status: planned
+status: complete
 summary: 本地 Agent 配置档：本地 Agent 页列出每个 CLI 的配置档，可新增、改名与删除
 details: 端点：local-agent-profile-add {baseRoute, id, name, configDir?, env?}、local-agent-profile-update {…}、local-agent-profile-remove（ds-bot 0.4.3 src/host/local-agents/index.js:702-775，TEAM 端点）；配置档路由 local-<cli>@<profileId>，id 匹配 ^[a-z0-9][a-z0-9_-]{0,31}$（engines.js:13-14，splitProfileRoute）。local-agents 应答新带 profiles[]（实测登记）。configDir/env 是电脑上的路径与变量：手机端新建时默认用宿主托管目录、只填 id 与名称，高级字段只读显示（提案时按实测确认）。core：配置档解码、id 校验、请求体；App：本地 Agent 页每个 CLI 下的配置档列表、新增/改名/删除（二次确认），Bot 模型选择中显示配置档路由。验收：mock 与 runSpike 写入前被拒错误形态。
 depends_on: []

@@ -1,7 +1,6 @@
 package work.keepwriting.dshanywhere
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,11 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,13 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.DsbotApi
-import work.keepwriting.core.SetupCheck
 import work.keepwriting.core.TeamHome
 import work.keepwriting.core.DsbotConnection
 import work.keepwriting.core.DsbotModels
@@ -146,7 +137,7 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
         /** 保留关闭的已删除私有 Bot（dsbot-bot-manage）。 */
         data object PrivateArchives : ShellPage
         /** 头像库，为某个 Bot 选照片（dsbot-avatars）。 */
-        data class AvatarLibrary(val botId: String) : ShellPage
+        data class AvatarLibrary(val botId: String, val roomId: String? = null) : ShellPage
         /** 工作文件夹选择（dsbot-folders）。 */
         data class FolderPick(val target: FolderTarget) : ShellPage
         /** Bot 浏览器页（dsbot-bot-browser）。 */
@@ -191,6 +182,8 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
         data object ComputerSettings : ShellPage
         /** MCP 访问（dsbot-mcp-access）：开关与端口、外部客户端令牌与可访问范围。 */
         data object McpAccess : ShellPage
+        /** 外部 API（dsbot043-api-access）：0.4.3 统一 API 网关状态、令牌与审计（取代 MCP 访问）。 */
+        data object ApiAccess : ShellPage
         /** 用量（dsbot-usage）：[focus] 为 owner:<key> 或 model:<key> 时为该对象的详情；带上一页的范围与分组方式。 */
         data class Usage(val focus: String?, val range: work.keepwriting.core.Usage.Range? = null, val by: work.keepwriting.core.Usage.By = work.keepwriting.core.Usage.By.BOT) : ShellPage
         /** 关于 DS Bot：远端版本、基准比对与更新（dsbot-system-about）。 */
@@ -211,705 +204,74 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
 
 @Composable
 private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () -> Unit) {
-    val linkContext = androidx.compose.ui.platform.LocalContext.current
     var showSidePanel by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.End,
-        ) {
-            StatusDot(connection.status)
-            TextButton(onClick = onOpenSettings) { Text(stringResource(R.string.main_open_settings)) }
-            TextButton(onClick = { connection.retry() }) { Text(stringResource(R.string.main_refresh)) }
-        }
-        val banner = connection.versionBanner
-        if (banner != null && !connection.versionBannerDismissed) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.version_banner_mismatch, banner.first, banner.second),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(onClick = { connection.dismissVersionBanner() }) {
-                    Text(stringResource(R.string.version_banner_dismiss), style = MaterialTheme.typography.labelSmall)
-                }
+    // Snackbar（android-state-feedback）：成功/信息类一次性提示经连接队列投递，这里常驻串行消费展示。
+    // 不以 size 为 LaunchedEffect 键：removeAt 会让键归零重启、取消进行中的展示（实测发现）。
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { connection.snackbars.size }.collect {
+            while (connection.snackbars.isNotEmpty()) {
+                val text = connection.snackbars.removeAt(0)
+                snackbarHostState.showSnackbar(text, duration = androidx.compose.material3.SnackbarDuration.Short)
             }
         }
-        // 应用内提醒横幅（dsbot-notices-banner / dsbot043-inbox）：约 8 秒自动收起，点按进入对应聊天
-        connection.noticeBanner?.let { notice ->
-            androidx.compose.runtime.LaunchedEffect(notice.id) {
-                kotlinx.coroutines.delay(NOTICE_BANNER_MS)
-                connection.dismissNotice(notice.id)
-            }
-            androidx.compose.material3.Surface(
-                color = MaterialTheme.colorScheme.secondaryContainer,
-                shape = MaterialTheme.shapes.medium,
-                tonalElevation = 3.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                    .clickable { connection.openNotice(notice) },
-            ) {
-                Text(
-                    Notices.banner(notice.notice),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 2,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                )
-            }
-        }
-        Box(modifier = Modifier.fillMaxSize()) {
-            val current: ShellPage = connection.page
-            when {
-                connection.tunnelPanel != null -> {
-                    val panel = connection.tunnelPanel!!
-                    TunnelGatePanel(
-                        title = panel.titleArg?.let { stringResource(panel.titleRes, it) }
-                            ?: stringResource(panel.titleRes),
-                        detail = panel.detail,
-                        hint = stringResource(panel.hintRes),
-                        showRetry = panel.showRetry,
-                        onOpenSettings = onOpenSettings,
-                        onRetryTunnel = { connection.retryTunnel() },
+    }
+    // 外壳统一顶栏（android-shell-scaffold）：Scaffold 承接内边距（含状态栏），设置/刷新与状态收进顶栏
+    androidx.compose.material3.Scaffold(
+        modifier = Modifier.fillMaxSize(),
+        topBar = { ShellTopBar(connection = connection, onOpenSettings = onOpenSettings) },
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
+    ) { padding ->
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            val banner = connection.versionBanner
+            if (banner != null && !connection.versionBannerDismissed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.version_banner_mismatch, banner.first, banner.second),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.weight(1f),
                     )
-                }
-                connection.errorMessage != null -> NativeErrorPage(
-                    url = connection.cleanUrlText,
-                    message = connection.errorMessage!!,
-                    hintText = stringResource(
-                        when (SetupCheck.errorHint(connection.cleanUrlText)) {
-                            SetupCheck.Hint.CHECK_TAILSCALE -> R.string.error_hint_tailscale
-                            SetupCheck.Hint.CHECK_ADDRESS -> R.string.error_hint_address
-                        },
-                    ),
-                    onRetry = { connection.retry() },
-                    onChangeAddress = onOpenSettings,
-                )
-                connection.status == DsbotConnection.Status.AUTH_EXPIRED -> ReauthPanel(onOpenSettings)
-                connection.status == DsbotConnection.Status.FORBIDDEN_HOST -> ForbiddenPanel(onOpenSettings)
-                current is ShellPage.Chat -> {
-                    // working/parts 联动：state 刷新的 Entry 字段同步进控制器与分段入口；
-                    // 群（ROOM）走群聊页，Bot 走私聊页
-                    val entry = connection.team?.sections
-                        ?.flatMap { it.entries }
-                        ?.firstOrNull { it.id == current.targetId }
-                    // 本机已读（dsbot-read-state）：前台可见时以 max(条目 lastAt, 聊天内最新条目时间) 标记；
-                    // 控制器的 newest 只认当前聊天 id，避免切换时把上一个聊天的时间记过来
-                    val newest = if (entry?.kind == TeamHome.Entry.Kind.ROOM) connection.roomChatController.newest else connection.chatController.newest
-                    val readAt = work.keepwriting.core.ReadState.readAt(current.targetId, entry?.lastAt, newest)
-                    val readHost = connection.readHost
-                    val visible = connection.resumed && !connection.covered
-                    LaunchedEffect(readHost, current.targetId, readAt, visible) {
-                        if (visible && readHost != null) connection.markRead(readHost, current.targetId, readAt)
+                    TextButton(onClick = { connection.dismissVersionBanner() }) {
+                        Text(stringResource(R.string.version_banner_dismiss), style = MaterialTheme.typography.labelSmall)
                     }
-                    // Markdown 图片取图入口（dsbot-rich-render）：本地路径按当前会话经 markdown-image 取回
-                    val imageSession = if (entry?.kind == TeamHome.Entry.Kind.ROOM) current.targetId else connection.chatController.shownSessionId
-                    androidx.compose.runtime.CompositionLocalProvider(
-                        LocalMarkdownImageLoader provides { src: String, cb: (ByteArray?) -> Unit -> connection.media.markdownImage(imageSession, src, cb) },
-                    ) {
-                    if (entry?.kind == TeamHome.Entry.Kind.ROOM) {
-                        // 成员名册：room.members（bot id）→ 团队 Bot 名映射（提及/停止成员入口）
-                        val botNames = connection.team?.sections.orEmpty()
-                            .flatMap { it.entries }
-                            .filter { it.kind == TeamHome.Entry.Kind.BOT }
-                            .associate { it.id to it.name }
-                        // 成对构造（id 与名一一对应——避免 mapNotNull 丢项后 zip 错位停错 bot）
-                        val roster = entry.members.mapNotNull { id -> botNames[id]?.let { id to it } }
-                        RoomChatPage(
-                            controller = connection.roomChatController,
-                            roomId = current.targetId,
-                            entry = entry,
-                            memberNames = roster.map { it.second },
-                            memberIds = roster.map { it.first },
-                            onOpenLink = { url, chooser -> connection.openChatLink(linkContext, url, chooser) },
-                            state = connection.stateSnapshot?.raw,
-                            barInFlight = connection.barInFlight,
-                            onBarAction = { key, endpoint, payload ->
-                                connection.barAction(key, endpoint, payload) { connection.roomChatController.postNotice(it) }
-                            },
-                            media = connection.media,
-                            onOpenDetails = { connection.openDetails(current.targetId) },
-                            onOpenSearch = { connection.openGroupSearch(current.targetId) },
-                            legacyHost = connection.capabilities.mode == work.keepwriting.core.Capabilities.Mode.LEGACY,
-                            onOpenBoard = { connection.openRoomBoard(current.targetId) },
-                        )
-                    } else {
-                        LaunchedEffect(entry?.working) { connection.chatController.syncWorking(entry?.working ?: false) }
-                        BotChatPage(
-                            controller = connection.chatController,
-                            botId = current.targetId,
-                            parts = entry?.parts ?: emptyList(),
-                            onOpenLink = { url, chooser -> connection.openChatLink(linkContext, url, chooser) },
-                            state = connection.stateSnapshot?.raw,
-                            entrySessionId = entry?.sessionId,
-                            barInFlight = connection.barInFlight,
-                            onBarAction = { key, endpoint, payload ->
-                                connection.barAction(key, endpoint, payload) { connection.chatController.postNotice(it) }
-                            },
-                            queueUpdateSupported = connection.queueUpdateSupported,
-                            media = connection.media,
-                            onOpenDetails = { connection.openDetails(current.targetId) },
-                            onOpenBrowser = { bid -> connection.openBotBrowser(bid) },
-                            // 连接器请求卡「去连接」与邮件卡「管理规则」（dsbot-connectors-mail）：远端无连接器视图时为 null，提示到网页端
-                            // 模型失败修复卡直达模型与服务商页（dsbot-models-providers）
-                            onOpenProviders = { connection.openModelProviders() },
-                            // 后台任务条点按任务进入任务详情页（dsbot-bot-task-detail）
-                            onOpenTask = { tid -> connection.openBotTaskDetail(current.targetId, tid) },
-                            onOpenConnector = if (work.keepwriting.core.ConnectorSettings.has(connection.stateSnapshot?.raw)) ({ cid -> connection.openConnector(cid) }) else null,
-                            onOpenSide = {
-                                val sid = entry?.sessionId
-                                if (sid != null) {
-                                    // 主聊天快照来源：主聊天 rows 尾部文本条目（side-ask 附最近消息）
-                                    connection.sideChatController.snapshotProvider = {
-                                        connection.chatController.rows
-                                            .mapNotNull { r -> (r.item as? work.keepwriting.core.ChatRender.Item.Message)?.let { m -> m.fromUser to m.markdown } }
-                                    }
-                                    connection.sideChatController.open(sid)
-                                    showSidePanel = true
-                                } else {
-                                    connection.sideChatController.postNoticeStatic(tr("会话信息不可用，无法侧问", "Session info unavailable, cannot open side chat"))
-                                }
-                            },
-                        )
-                    }
-                    }
-                }
-                current is ShellPage.Details -> {
-                    // 是 state 里的 Bot → Bot 详情页；否则是群（团队列表或 state 里有）→ 群详情页；都没有（已在别处删除）→ Bot 详情页的中性「找不到」
-                    val snapshot = connection.stateSnapshot?.raw
-                    val isBot = work.keepwriting.core.BotManage.profileOf(snapshot, current.targetId) != null
-                    if (!isBot && (isRoomEntry(connection, current.targetId) || work.keepwriting.core.GroupManage.roomOf(snapshot, current.targetId) != null)) {
-                        RoomDetailsPage(
-                            state = connection.stateSnapshot?.raw,
-                            roomId = current.targetId,
-                            api = connection.manageApi,
-                            flash = connection.flash,
-                            onDismissFlash = { connection.flash = null },
-                            onPickFolder = { connection.openFolderPick(FolderTarget.Room(current.targetId)) },
-                            onDeleted = { if (connection.page == current) connection.goHome() },
-                            onOpenMemory = {
-                                val name = work.keepwriting.core.WorkFolders.roomName(snapshot, current.targetId) ?: ""
-                                connection.openMemory(work.keepwriting.core.MemoryPanel.Owner.Room(current.targetId), tr("群记忆：", "Group memory: ") + name)
-                            },
-                            onOpenApprovalReviews = {
-                                connection.openApprovalReviews(work.keepwriting.core.ApprovalReview.Filter.Room(current.targetId))
-                            },
-                        )
-                    } else {
-                        BotDetailsPage(
-                            state = connection.stateSnapshot?.raw,
-                            botId = current.targetId,
-                            api = connection.manageApi,
-                            // 写完成时用户可能已离开该页：只在仍停留在本详情页时跳转
-                            onOpenChat = { id -> if (connection.page == current) connection.openChat(id) },
-                            onDeleted = { if (connection.page == current) connection.goHome() },
-                            onOpenAvatars = { connection.openAvatarLibrary(current.targetId) },
-                            onPickFolder = { connection.openFolderPick(FolderTarget.Bot(current.targetId)) },
-                            flash = connection.flash,
-                            onDismissFlash = { connection.flash = null },
-                            onOpenMemory = {
-                                val name = work.keepwriting.core.BotManage.profileOf(snapshot, current.targetId)?.name ?: ""
-                                connection.openMemory(work.keepwriting.core.MemoryPanel.Owner.Bot(current.targetId), tr("记忆：", "Memory: ") + name)
-                            },
-                            onOpenBrowser = { connection.openBotBrowser(current.targetId) },
-                            onOpenCapabilities = { connection.openBotCapabilities(current.targetId) },
-                            onOpenSchedules = { connection.openSchedules(current.targetId) },
-                            // 用量摘要（dsbot-usage）：远端 hello 声明 usage-summary 时显示
-                            showUsage = connection.capabilities.has(work.keepwriting.core.Usage.SUMMARY_CAPABILITY),
-                            onOpenUsage = { connection.openUsage("owner:" + current.targetId) },
-                            onOpenComputer = { connection.openComputerSettings() },
-                            onOpenApprovalReviews = {
-                                connection.openApprovalReviews(work.keepwriting.core.ApprovalReview.Filter.Bot(current.targetId))
-                            },
-                        )
-                    }
-                }
-                current is ShellPage.Memory -> MemoryPage(
-                    owner = current.owner,
-                    title = current.title,
-                    api = connection.manageApi,
-                    onOpenHistory = { connection.openMemoryHistory(current.owner) },
-                )
-                current is ShellPage.MemoryHistory -> MemoryHistoryPage(current.owner, connection.manageApi)
-                current is ShellPage.TeamPrefs -> TeamPrefsPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    onOpenApprovalReviews = {
-                        connection.openApprovalReviews(work.keepwriting.core.ApprovalReview.Filter.All)
-                    },
-                )
-                current is ShellPage.ApprovalReviews -> ApprovalReviewsPage(
-                    state = connection.stateSnapshot?.raw,
-                    filter = current.filter,
-                    onBack = { connection.goBack() },
-                )
-                current is ShellPage.SectionsManage -> SectionsManagePage(
-                    team = connection.team,
-                    sections = work.keepwriting.core.TeamSections.decode(connection.stateSnapshot?.raw),
-                    api = connection.manageApi,
-                )
-                current is ShellPage.FolderPick -> {
-                    val snapshot = connection.stateSnapshot?.raw
-                    val target = current.target
-                    val (title, folder) = when (target) {
-                        is FolderTarget.Bot -> tr("工作文件夹：", "Working folder: ") + (work.keepwriting.core.BotManage.profileOf(snapshot, target.id)?.name ?: "") to
-                            work.keepwriting.core.BotManage.profileOf(snapshot, target.id)?.workDir
-                        is FolderTarget.Room -> tr("群文件夹：", "Group folder: ") + (work.keepwriting.core.WorkFolders.roomName(snapshot, target.id) ?: "") to
-                            work.keepwriting.core.WorkFolders.roomFolder(snapshot, target.id)
-                        FolderTarget.Team -> tr("团队工作区", "Team workspace") to null
-                    }
-                    FolderPickerPage(
-                        target = target, title = title, current = folder, api = connection.manageApi,
-                        // Bot/群保存成功：只在仍停留在选择页时返回详情页，并在那里提示新分段（团队工作区留在本页刷新）
-                        onSaved = {
-                            if (connection.page == current) {
-                                connection.flash = folderSavedText()
-                                connection.goBack()
-                            }
-                        },
-                    )
-                }
-                current is ShellPage.AgentChat -> AgentChatPage(
-                    controller = connection.agentChatController,
-                    state = connection.stateSnapshot?.raw,
-                    agentId = current.agentId,
-                    api = connection.manageApi,
-                    onOpenLink = { url, chooser -> connection.openChatLink(linkContext, url, chooser) },
-                    media = connection.media,
-                    // 移除成功：只在仍停留在该 Agent 聊天时回团队页
-                    onRemoved = { if (connection.page == current) connection.goHome() },
-                )
-                current is ShellPage.NewRoom -> NewRoomPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    onCreated = { id -> if (connection.page == ShellPage.NewRoom) connection.openChat(id) },
-                )
-                current is ShellPage.NewBot -> NewBotPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    onCreated = { id -> if (connection.page == ShellPage.NewBot) connection.openChat(id) },
-                )
-                current is ShellPage.PrivateArchives -> PrivateArchivesPage(connection.stateSnapshot?.raw, connection.manageApi)
-                current is ShellPage.AvatarLibrary -> AvatarLibraryPage(
-                    botId = current.botId,
-                    botShape = work.keepwriting.core.BotManage.profileOf(connection.stateSnapshot?.raw, current.botId)?.shape,
-                    api = connection.manageApi,
-                    // 设好照片后回到详情页（只在仍停留在头像库页时）
-                    onDone = { if (connection.page == current) connection.goBack() },
-                )
-                current is ShellPage.Capabilities -> CapabilitiesPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    onAdd = { connection.openCapabilityEdit(null) },
-                    onEdit = { name -> connection.openCapabilityEdit(name) },
-                )
-                // 保存成功后返回（只在仍停留在本编辑页时）
-                current is ShellPage.CapabilityEdit -> CapabilityEditPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    name = current.name,
-                    onDone = { if (connection.page == current) connection.goBack() },
-                )
-                current is ShellPage.BotCapabilities -> BotCapabilitiesPage(
-                    state = connection.stateSnapshot?.raw,
-                    botId = current.botId,
-                    botName = work.keepwriting.core.BotManage.profileOf(connection.stateSnapshot?.raw, current.botId)?.name ?: current.botId,
-                    api = connection.manageApi,
-                    onGone = { connection.goHome() },
-                )
-                current is ShellPage.Connectors -> ConnectorsPage(
-                    state = connection.stateSnapshot?.raw,
-                    onOpen = { id -> connection.openConnector(id) },
-                    onOpenMailbox = { connection.openMailbox() },
-                    onAdd = { connection.openConnectorAdd() },
-                )
-                current is ShellPage.ConnectorDetail -> ConnectorDetailPage(
-                    state = connection.stateSnapshot?.raw,
-                    id = current.id,
-                    api = connection.manageApi,
-                    onBack = { if (connection.page == current) connection.goBack() },
-                )
-                // 添加成功后返回列表（只在仍停留在添加页时）
-                current is ShellPage.ConnectorAdd -> ConnectorAddPage(
-                    api = connection.manageApi,
-                    onDone = { if (connection.page == current) connection.goBack() },
-                )
-                current is ShellPage.Mailbox -> MailboxPage(connection.stateSnapshot?.raw, connection.manageApi)
-                current is ShellPage.Im -> ImPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    onOpen = { id -> connection.openImDetail(id) },
-                    onAdd = { p -> connection.openImAdd(p) },
-                )
-                // 添加成功或扫码完成后返回 IM 页（只在仍停留在添加页时）
-                current is ShellPage.ImAdd -> ImAddPage(
-                    state = connection.stateSnapshot?.raw,
-                    platformId = current.platform,
-                    api = connection.manageApi,
-                    onDone = { if (connection.page == current) connection.goBack() },
-                )
-                current is ShellPage.LocalAgents -> LocalAgentsPage(connection.manageApi)
-                current is ShellPage.ModelProviders -> ModelProvidersPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    onAdd = { connection.openProviderAdd() },
-                    onBotModels = { connection.openBotModels() },
-                    onDeepSeekServices = { connection.openDeepSeekServices() },
-                )
-                // 添加成功后返回服务商列表（只在仍停留在添加页时）；返回后列表重读
-                current is ShellPage.ProviderAdd -> ProviderAddPage(connection.manageApi, onDone = { if (connection.page == current) connection.goBack() })
-                current is ShellPage.BotModels -> BotModelsPage(connection.stateSnapshot?.raw, connection.manageApi)
-                current is ShellPage.DeepSeekServices -> DeepSeekServicesPage(
-                    api = connection.manageApi,
-                    visible = connection.resumed && !connection.covered,
-                    onOpenModels = { connection.openModelProviders() },
-                )
-                current is ShellPage.Schedules -> SchedulesPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    filterOwner = current.owner,
-                    onCreate = { start -> connection.openScheduleCreate(start) },
-                )
-                // 创建成功后返回日程页（只在仍停留在新建页时）；返回后列表重读
-                current is ShellPage.ScheduleCreate -> ScheduleCreatePage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    start = current.start,
-                    onDone = { if (connection.page == current) connection.goBack() },
-                )
-                current is ShellPage.Secrets -> SecretsPage(connection.stateSnapshot?.raw, connection.manageApi)
-                current is ShellPage.McpAccess -> McpAccessPage(connection.stateSnapshot?.raw, connection.manageApi)
-                current is ShellPage.ComputerSettings -> ComputerSettingsPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    visible = connection.resumed && !connection.covered,
-                )
-                // 用量（dsbot-usage）：页面可见（未被设置页覆盖）且 App 在前台时轮询；点按对象进入其详情
-                current is ShellPage.Usage -> key(current) {
-                    UsagePage(
-                        state = connection.stateSnapshot?.raw,
-                        api = connection.manageApi,
-                        store = connection.usageStore,
-                        focusId = current.focus,
-                        initialRange = current.range,
-                        initialBy = current.by,
-                        active = connection.resumed && !connection.covered,
-                        onOpen = { focus, range, by -> if (connection.page == current) connection.openUsage(focus, range, by) },
-                    )
-                }
-                current is ShellPage.AboutDsBot -> AboutDsBotPage(
-                    api = connection.manageApi,
-                    visible = connection.resumed && !connection.covered,
-                    online = connection.status == DsbotConnection.Status.ONLINE,
-                    onDiagnostics = { if (connection.page == current) connection.openDsbotDiagnostics() },
-                    onUpdateLoaded = { connection.cacheUpdate(it) },
-                )
-                current is ShellPage.SettingsOverview -> SettingsOverviewPage(
-                    state = connection.stateSnapshot?.raw,
-                    api = connection.manageApi,
-                    usageStore = connection.usageStore,
-                    cachedUpdate = connection.lastUpdate,
-                    onUpdateLoaded = { connection.cacheUpdate(it) },
-                    visible = connection.resumed && !connection.covered,
-                    onNavigate = { target -> navigateOverview(connection, target) },
-                )
-                current is ShellPage.Inbox -> InboxPage(
-                    state = connection.stateSnapshot?.raw,
-                    onBack = { connection.goBack() },
-                    onNavigate = { target -> navigateInbox(connection, target) },
-                )
-                current is ShellPage.DsbotDiagnostics -> DsbotDiagnosticsPage(connection.manageApi)
-                current is ShellPage.BotTaskDetail -> key(current) {
-                    BotTaskDetailPage(
-                        botId = current.botId,
-                        taskId = current.taskId,
-                        state = connection.stateSnapshot?.raw,
-                        api = connection.manageApi,
-                        store = connection.botTaskReadStore,
-                        visible = connection.resumed && !connection.covered,
-                        media = connection.media,
-                        onOpenLink = { url, chooser -> connection.openChatLink(linkContext, url, chooser) },
-                        onSyncState = { connection.syncStateQuiet() },
-                        onBack = { if (connection.page == current) connection.goBack() },
-                    )
-                }
-                current is ShellPage.GroupSearch -> key(current) {
-                    GroupSearchPage(
-                        roomId = current.roomId,
-                        state = connection.stateSnapshot?.raw,
-                        api = connection.manageApi,
-                        onBack = { if (connection.page == current) connection.goBack() },
-                    )
-                }
-                current is ShellPage.RoomBoard -> key(current) {
-                    RoomBoardPage(
-                        roomId = current.roomId,
-                        state = connection.stateSnapshot?.raw,
-                        api = connection.manageApi,
-                    )
-                }
-                current is ShellPage.ImDetail -> ImDetailPage(
-                    state = connection.stateSnapshot?.raw,
-                    id = current.id,
-                    api = connection.manageApi,
-                    onBack = { if (connection.page == current) connection.goBack() },
-                )
-                current is ShellPage.BotBrowser -> BotBrowserPage(
-                    botId = current.botId,
-                    botName = work.keepwriting.core.BotManage.profileOf(connection.stateSnapshot?.raw, current.botId)?.name ?: current.botId,
-                    state = connection.stateSnapshot?.raw,
-                    resumed = connection.resumed,
-                    covered = connection.covered,
-                    online = connection.status == DsbotConnection.Status.ONLINE,
-                    api = connection.manageApi,
-                )
-                else -> {
-                    // 某主机首次出现团队：以当前最近活动打底，免得整页未读（之后的新活动照常显示）
-                    val team = connection.team
-                    val host = connection.readHost
-                    LaunchedEffect(team, host) {
-                        if (team != null && host != null) {
-                            connection.seedRead(host, team.sections.flatMap { it.entries }.associate { it.id to it.lastAt })
-                        }
-                    }
-                    TeamPage(
-                    team = connection.team,
-                    onOpenChat = { id -> connection.openChat(id ?: "unknown") },
-                    isUnread = { e -> connection.isUnread(e, open = false) },
-                    onNewBot = { connection.openNewBot() },
-                    onOverview = { connection.openSettingsOverview() },
-                    inboxCount = work.keepwriting.core.TeamInbox.countOf(connection.stateSnapshot?.raw),
-                    onInbox = if (work.keepwriting.core.TeamInbox.has(connection.stateSnapshot?.raw)) ({ connection.openInbox() }) else null,
-                    onNewRoom = { connection.openNewRoom() },
-                    // 团队的 DSH Agent（dsbot-member-agents）：只在远端声明 agents 能力时出现
-                    agents = if (connection.capabilities.has(work.keepwriting.core.DshAgents.CAPABILITY)) work.keepwriting.core.DshAgents.agents(connection.stateSnapshot?.raw) else emptyList(),
-                    agentRunning = { id -> work.keepwriting.core.DshAgents.running(connection.stateSnapshot?.raw, id) },
-                    canAddAgent = work.keepwriting.core.DshAgents.canAdd(connection.capabilities, connection.stateSnapshot?.raw),
-                    onAddAgent = { onErr -> connection.manageAction("add-agent", "add-agent", work.keepwriting.core.DshAgents.Requests.add(), {}, onErr) },
-                    onOpenAgent = { id -> connection.openAgentChat(id) },
-                    archivedPrivate = work.keepwriting.core.BotManage.privateArchives(connection.stateSnapshot?.raw).size,
-                    onOpenArchived = { connection.openPrivateArchives() },
-                    onTeamWorkspace = { connection.openFolderPick(FolderTarget.Team) },
-                    onTeamPrefs = { connection.openTeamPrefs() },
-                    // 能力库（dsbot-capabilities）：state 含能力库字段时出现
-                    showCapabilities = work.keepwriting.core.CapabilityLibrary.hasLibrary(connection.stateSnapshot?.raw),
-                    onCapabilities = { connection.openCapabilities() },
-                    // 连接器（dsbot-connectors-mail）：state 含 connectors 时出现
-                    showConnectors = work.keepwriting.core.ConnectorSettings.has(connection.stateSnapshot?.raw),
-                    onConnectors = { connection.openConnectors() },
-                    // IM 接入（dsbot-im-bridges）：state 含 im 时出现
-                    showIm = work.keepwriting.core.ImBridges.has(connection.stateSnapshot?.raw),
-                    onIm = { connection.openIm() },
-                    // 本地 Agent（dsbot-local-agents）：0.3.6 已有端点，不门控，页面按应答说明不支持
-                    onLocalAgents = { connection.openLocalAgents() },
-                    // 模型与服务商（dsbot-models-providers）：不门控，页面按 providers 应答说明不支持
-                    onModelProviders = { connection.openModelProviders() },
-                    // DeepSeek 服务（dsbot-deepseek-services）：不门控，页面按 deepseek-services 应答说明不支持
-                    onDeepSeekServices = { connection.openDeepSeekServices() },
-                    // 定时任务（dsbot-schedules）：不门控，页面按 schedules 应答说明不支持或未开启
-                    onSchedules = { connection.openSchedules(null) },
-                    // 用量（dsbot-usage）：不门控，页面按 usage 应答说明不支持
-                    onUsage = { connection.openUsage(null) },
-                    // 密钥设置（dsbot-secrets-settings）：state 含 secrets 时出现
-                    showSecrets = work.keepwriting.core.SecretsSettings.hasSecrets(connection.stateSnapshot?.raw),
-                    onSecrets = { connection.openSecrets() },
-                    // 电脑操控（dsbot-computer-settings）：state 含 computer 时出现
-                    showComputer = work.keepwriting.core.ComputerSettings.has(connection.stateSnapshot?.raw),
-                    onComputer = { connection.openComputerSettings() },
-                    // MCP 访问（dsbot-mcp-access）：state 含 mcp 时出现
-                    showMcp = work.keepwriting.core.McpAccess.has(connection.stateSnapshot?.raw),
-                    onMcp = { connection.openMcpAccess() },
-                    // 关于 DS Bot（dsbot-system-about）：不门控，页面按各端点应答降级
-                    onAboutDsBot = { connection.openAboutDsBot() },
-                    sections = work.keepwriting.core.TeamSections.decode(connection.stateSnapshot?.raw),
-                    onCreateSection = { name, onErr ->
-                        connection.manageAction("section:create", "section-save", work.keepwriting.core.TeamSections.Requests.create(name), {}, onErr)
-                    },
-                    onToggleSection = { id, collapsed, onErr ->
-                        connection.manageAction("section:collapse:$id", "section-save", work.keepwriting.core.TeamSections.Requests.collapse(id, collapsed), {}, onErr)
-                    },
-                    onMoveToSection = { entryId, sectionId, onErr ->
-                        connection.manageAction("section:move:$entryId", "set-flags", work.keepwriting.core.TeamSections.Requests.moveEntry(entryId, sectionId), {}, onErr)
-                    },
-                    onManageSections = { connection.openSectionsManage() },
-                )
                 }
             }
-        }
-        if (showSidePanel) {
-            SideChatPanel(controller = connection.sideChatController, onDismiss = { showSidePanel = false })
-        }
-    }
-}
-
-private fun navigateOverview(connection: NativeShellConnection, target: work.keepwriting.core.SettingsOverview.NavTarget) {
-    when (target) {
-        work.keepwriting.core.SettingsOverview.NavTarget.TeamHome -> connection.goHome()
-        work.keepwriting.core.SettingsOverview.NavTarget.NewBot -> connection.openNewBot()
-        is work.keepwriting.core.SettingsOverview.NavTarget.BotDetails -> connection.openDetails(target.botId)
-        work.keepwriting.core.SettingsOverview.NavTarget.TeamPrefs -> connection.openTeamPrefs()
-        work.keepwriting.core.SettingsOverview.NavTarget.TeamWorkspace -> connection.openFolderPick(FolderTarget.Team)
-        work.keepwriting.core.SettingsOverview.NavTarget.SectionsManage -> connection.openSectionsManage()
-        work.keepwriting.core.SettingsOverview.NavTarget.ModelProviders -> connection.openModelProviders()
-        work.keepwriting.core.SettingsOverview.NavTarget.BotModels -> connection.openBotModels()
-        work.keepwriting.core.SettingsOverview.NavTarget.LocalAgents -> connection.openLocalAgents()
-        work.keepwriting.core.SettingsOverview.NavTarget.DeepSeekServices -> connection.openDeepSeekServices()
-        work.keepwriting.core.SettingsOverview.NavTarget.Schedules -> connection.openSchedules(null)
-        work.keepwriting.core.SettingsOverview.NavTarget.PrivateArchives -> connection.openPrivateArchives()
-        work.keepwriting.core.SettingsOverview.NavTarget.Connectors -> connection.openConnectors()
-        work.keepwriting.core.SettingsOverview.NavTarget.Im -> connection.openIm()
-        work.keepwriting.core.SettingsOverview.NavTarget.McpAccess -> connection.openMcpAccess()
-        work.keepwriting.core.SettingsOverview.NavTarget.ComputerSettings -> connection.openComputerSettings()
-        work.keepwriting.core.SettingsOverview.NavTarget.Capabilities -> connection.openCapabilities()
-        work.keepwriting.core.SettingsOverview.NavTarget.Secrets -> connection.openSecrets()
-        work.keepwriting.core.SettingsOverview.NavTarget.Usage -> connection.openUsage(null)
-        work.keepwriting.core.SettingsOverview.NavTarget.AboutDsBot -> connection.openAboutDsBot()
-        work.keepwriting.core.SettingsOverview.NavTarget.Diagnostics -> connection.openDsbotDiagnostics()
-    }
-}
-
-private fun navigateInbox(connection: NativeShellConnection, target: work.keepwriting.core.TeamInbox.Target) {
-    when (target) {
-        is work.keepwriting.core.TeamInbox.Target.Chat -> connection.openChat(target.targetId, keepBackStack = true)
-        is work.keepwriting.core.TeamInbox.Target.BotTask -> connection.openBotTaskDetail(target.botId, target.taskId)
-        is work.keepwriting.core.TeamInbox.Target.BotBrowser -> connection.openBotBrowser(target.botId)
-        is work.keepwriting.core.TeamInbox.Target.BotDetails -> connection.openDetails(target.botId)
-        is work.keepwriting.core.TeamInbox.Target.Connector -> connection.openConnector(target.connectorId)
-        work.keepwriting.core.TeamInbox.Target.Mailbox -> connection.openMailbox()
-        work.keepwriting.core.TeamInbox.Target.Secrets -> connection.openSecrets()
-        work.keepwriting.core.TeamInbox.Target.ComputerSettings -> connection.openComputerSettings()
-    }
-}
-
-private fun isRoomEntry(connection: NativeShellConnection, id: String): Boolean =
-    connection.team?.sections.orEmpty().flatMap { it.entries }.firstOrNull { it.id == id }?.kind == TeamHome.Entry.Kind.ROOM
-
-@Composable
-private fun StatusDot(status: DsbotConnection.Status) {
-    // 顶栏连接状态圆点：绿=在线、琥珀=连接中/重连、红=离线（含会话失效/被拒）。
-    val (color, desc) = when (status) {
-        DsbotConnection.Status.ONLINE -> Color(0xFF4CAF50) to stringResource(R.string.status_online)
-        DsbotConnection.Status.CONNECTING, DsbotConnection.Status.RECONNECTING ->
-            Color(0xFFFFA000) to stringResource(R.string.main_connecting)
-        else -> MaterialTheme.colorScheme.error to stringResource(R.string.status_offline)
-    }
-    Box(
-        modifier = Modifier
-            .padding(end = 4.dp)
-            .size(12.dp)
-            .background(color, CircleShape)
-            .semantics { contentDescription = desc },
-    )
-}
-
-@Composable
-private fun SkeletonPage(label: String) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(stringResource(R.string.page_skeleton_title), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(label, style = MaterialTheme.typography.bodySmall)
-    }
-}
-
-@Composable
-private fun NativeErrorPage(url: String, message: String, hintText: String, onRetry: () -> Unit, onChangeAddress: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(message, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
-        Spacer(Modifier.height(8.dp))
-        Text(url, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(hintText, style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(24.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onChangeAddress) { Text(stringResource(R.string.error_change_address)) }
-            Button(onClick = onRetry) { Text(stringResource(R.string.error_retry)) }
-        }
-    }
-}
-
-@Composable
-private fun ReauthPanel(onOpenSettings: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(stringResource(R.string.reauth_title), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.reauth_hint), style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onOpenSettings) { Text(stringResource(R.string.reauth_open_settings)) }
-    }
-}
-
-@Composable
-private fun ForbiddenPanel(onOpenSettings: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(stringResource(R.string.forbidden_host_title), style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.forbidden_host_hint), style = MaterialTheme.typography.bodyMedium)
-        Spacer(Modifier.height(24.dp))
-        Button(onClick = onOpenSettings) { Text(stringResource(R.string.reauth_open_settings)) }
-    }
-}
-
-data class TunnelPanelData(
-    val titleRes: Int,
-    val titleArg: String? = null,
-    val detail: String,
-    val hintRes: Int,
-    val showRetry: Boolean,
-)
-
-@Composable
-private fun TunnelGatePanel(
-    title: String,
-    detail: String,
-    hint: String,
-    showRetry: Boolean,
-    onOpenSettings: () -> Unit,
-    onRetryTunnel: () -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(title, style = MaterialTheme.typography.titleMedium)
-        if (detail.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(detail, style = MaterialTheme.typography.bodyMedium)
-        }
-        if (hint.isNotEmpty()) {
-            Spacer(Modifier.height(8.dp))
-            Text(hint, style = MaterialTheme.typography.bodyMedium)
-        }
-        Spacer(Modifier.height(24.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedButton(onClick = onOpenSettings) { Text(stringResource(R.string.reauth_open_settings)) }
-            if (showRetry) {
-                Button(onClick = onRetryTunnel) { Text(stringResource(R.string.tunnel_retry_connect)) }
+            // 应用内提醒横幅（dsbot-notices-banner / dsbot043-inbox）：约 8 秒自动收起，点按进入对应聊天
+            connection.noticeBanner?.let { notice ->
+                androidx.compose.runtime.LaunchedEffect(notice.id) {
+                    kotlinx.coroutines.delay(NOTICE_BANNER_MS)
+                    connection.dismissNotice(notice.id)
+                }
+                androidx.compose.material3.Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    tonalElevation = 3.dp,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                        .clickable { connection.openNotice(notice) },
+                ) {
+                    Text(
+                        Notices.banner(notice.notice),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            }
+            Box(modifier = Modifier.weight(1f)) {
+                ShellRouter(connection = connection, onOpenSettings = onOpenSettings, onOpenSideChat = { showSidePanel = true })
             }
         }
+    }
+    if (showSidePanel) {
+        SideChatPanel(controller = connection.sideChatController, onDismiss = { showSidePanel = false })
     }
 }
 
@@ -999,8 +361,22 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
      */
     var capabilities by mutableStateOf(Capabilities.LEGACY)
         private set
-    var page by mutableStateOf<ShellPage>(ShellPage.Team)
+    /** 外壳导航（android-shell-scaffold）：返回栈纯逻辑在 core.NavStack，纯导航 open* 收口于此。 */
+    val navigator = ShellNavigator()
+
+    /** Snackbar 通道（android-state-feedback）：成功/信息类一次性提示；任意线程投递、主线程入队，ShellScaffold 消费。 */
+    val snackbars = androidx.compose.runtime.mutableStateListOf<String>()
+
+    /** 手动刷新进行中（android-state-feedback）：retry 置真，state 上屏、错误面板或隧道面板出现即假；
+     * 会话失效/被拒面板不经这些路径，停留在真直至下次 state 上屏——彼时页面已换、指示不可见，影响有界。 */
+    var refreshing by mutableStateOf(false)
         private set
+
+    fun postSnackbar(text: String) {
+        mainHandler.post { snackbars.add(text) }
+    }
+
+    val page: ShellPage get() = navigator.page
     var errorMessage by mutableStateOf<String?>(null)
         private set
     var tunnelPanel by mutableStateOf<TunnelPanelData?>(null)
@@ -1023,6 +399,26 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     /** 团队页未读点：组合期间调用即订阅已读状态。 */
     fun isUnread(e: TeamHome.Entry, open: Boolean): Boolean = graph.readStore.isUnread(readHost, e.id, e.lastAt, open)
+
+    /** 团队页条目一键已读（android-team-home）：条目带 lastAt 用之，缺失按当前时间。主线程。 */
+    fun markEntryRead(e: TeamHome.Entry) {
+        val host = readHost ?: return
+        markRead(host, e.id, e.lastAt ?: System.currentTimeMillis())
+    }
+
+    /** 团队页置顶/取消置顶（android-team-home）：经 set-flags {id, pinned}，与移入分组同一执行通道。 */
+    fun setEntryPinned(entryId: String, pinned: Boolean, onError: (String) -> Unit) =
+        manageAction("pin:$entryId", "set-flags", work.keepwriting.core.TeamSections.Requests.pin(entryId, pinned), {}, onError)
+
+    /** 团队页列表状态上提（android-team-home）：滚动位置与搜索词在进出聊天间保持，页面重组不重置。 */
+    val teamListState = androidx.compose.foundation.lazy.LazyListState()
+
+    var teamQuery by mutableStateOf("")
+        private set
+
+    fun updateTeamQuery(q: String) {
+        teamQuery = q
+    }
 
     /** 最近一次同步的团队视图（团队页渲染输入；feed 事件驱动的刷新经 onStateFetched 流经此处）。 */
     var team by mutableStateOf<TeamHome.Team?>(null)
@@ -1148,6 +544,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             stageUpload = ::stageUpload,
+            // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
+            binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
             attachmentMode = { work.keepwriting.core.StagedAttachments.modeOf(stateSnapshot?.raw, capabilities) },
             imageLimits = { work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw) },
             onStateRefresh = ::refreshStateQuietly,
@@ -1226,12 +624,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         agentChatController.pollRefresh()
     }
 
-    fun openAgentChat(id: String) {
-        backStack.clear()
-        backStack.add(ShellPage.Team)
-        flash = null
-        page = ShellPage.AgentChat(id)
-    }
+    fun openAgentChat(id: String) = navigator.enterAgentChat(id)
 
     /** 附件上传（dsbot-attachments）：POST /api/session/uploadFileBinary（octet-stream）。 */
     private fun uploadAttachment(
@@ -1321,6 +714,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             stageUpload = ::stageUpload,
+            // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
+            binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
             attachmentMode = { work.keepwriting.core.StagedAttachments.modeOf(stateSnapshot?.raw, capabilities) },
             imageLimits = { work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw) },
             onStateRefresh = ::refreshStateQuietly,
@@ -1386,11 +781,17 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     }
 
     fun retry() {
+        refreshing = true
         executor.execute {
             errorMessage = null
             versionBannerDismissed = false
             evaluateTunnelGate { machine.beginConnect() }
         }
+    }
+
+    /** 刷新指示兜底（android-state-feedback）：gate/隧道面板与失败路径不经 applyStateResult，出现面板即复位。 */
+    private fun endRefresh() {
+        refreshing = false
     }
 
     fun retryTunnel() {
@@ -1412,24 +813,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         executor.execute { machine.onBackground() }
     }
 
-    /** 返回栈（主线程读写）：团队页为根；聊天页总在团队页之上，详情/新建等页压在当前页之上。 */
-    private val backStack = ArrayList<ShellPage>()
-
-    private fun push(next: ShellPage) {
-        backStack.add(page)
-        page = next
-        flash = null // 一次性提示只属于返回到的那一页
-    }
-
     fun openChat(id: String, keepBackStack: Boolean = false) {
-        if (keepBackStack) {
-            backStack.add(page)
-        } else {
-            backStack.clear()
-            backStack.add(ShellPage.Team)
-        }
-        flash = null
-        page = ShellPage.Chat(id)
+        navigator.enterChat(id, keepBackStack)
         // 记住上次打开的聊天（只存 id 与类型，启动预取用；dsbot-chat-cache）
         val kind = if (isRoom(id)) "room" else "bot"
         runCatching { graph.chatPrefs.edit().putString(LAST_CHAT_ID, id).putString(LAST_CHAT_KIND, kind).apply() }
@@ -1459,6 +844,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         endpoint in work.keepwriting.core.ConnectorSettings.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.ImBridges.SLOW_ENDPOINTS ||
             endpoint in work.keepwriting.core.LocalAgents.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.ModelProviders.SLOW_ENDPOINTS ||
             endpoint in work.keepwriting.core.DsbotSystem.SLOW_ENDPOINTS || endpoint in work.keepwriting.core.DeepSeekServices.SLOW_ENDPOINTS ||
+            endpoint in work.keepwriting.core.VoiceInput.SLOW_ENDPOINTS ||
             endpoint in work.keepwriting.core.StagedAttachments.UPLOAD_ENDPOINTS
 
     private fun executorFor(endpoint: String) =
@@ -1479,6 +865,51 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             }
         }
     }
+
+    /**
+     * 0.4.7 二进制上传（dsbot047-send-idempotency）：POST /api/bot/upload 原始字节流
+     * （头 x-upload-kind=file、x-file-name、x-media-type），应答同 /api/bot 信封；
+     * 只用于普通文件（图片仍走 stage-image）。调用方线程执行（slow 长超时）。
+     */
+    private fun postBotUpload(name: String, mediaType: String?, bytes: ByteArray): DsbotApi.Result {
+        val clean = graph.cleanUrl ?: return DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+        return try {
+            val headers = buildList {
+                add("x-upload-kind" to "file")
+                add("x-file-name" to name)
+                mediaType?.let { add("x-media-type" to it) }
+            }
+            val res = graph.nativeSession.apiRequest(
+                "POST", DsbotApi.url(clean, "/api/bot/upload"),
+                mediaType ?: "application/octet-stream", bytes, headers, slow = true,
+            )
+            DsbotApi.parseResponse(res.status, res.bodyText())
+        } catch (_: Exception) {
+            DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+        }
+    }
+
+    /** 二进制上传通道（dsbot047-send-idempotency）：uploadExecutor 顺序执行、slow 长超时，结果投回状态 executor。 */
+    private fun binaryUploadChannel(name: String, mediaType: String?, bytes: ByteArray, onResult: (DsbotApi.Result) -> Unit) {
+        if (stopped) return
+        runCatching {
+            uploadExecutor.execute {
+                if (stopped) return@execute
+                val result = try {
+                    postBotUpload(name, mediaType, bytes)
+                } catch (_: Exception) {
+                    DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+                }
+                if (!stopped) runCatching { executor.execute { onResult(result) } }
+            }
+        }
+    }
+
+    /** 二进制上传可用判定（0.4.7 imageLimits.maxFileBytes>16MB；executor 线程读取 stateSnapshot）。 */
+    internal fun binaryUploadAvailable(): Boolean =
+        work.keepwriting.core.StagedAttachments.binaryUploadAvailable(
+            work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw),
+        )
 
     /** POST /api/bot 同步调用（调用方线程执行）。 */
     private fun postBot(endpoint: String, payloadJson: String): DsbotApi.Result {
@@ -1556,98 +987,98 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         if (prefs.getString(LAST_CHAT_KIND, "bot") == "room") roomChatController.prefetch(id) else chatController.prefetch(id)
     }
 
-    fun openDetails(id: String) = push(ShellPage.Details(id))
+    // 纯导航 open*（android-shell-scaffold）：收口在 ShellNavigator，这里保留门面供页面调用。
 
-    fun openNewBot() = push(ShellPage.NewBot)
+    fun openDetails(id: String) = navigator.openDetails(id)
 
-    fun openNewRoom() = push(ShellPage.NewRoom)
+    fun openNewBot() = navigator.openNewBot()
 
-    fun openTeamPrefs() = push(ShellPage.TeamPrefs)
+    fun openNewRoom() = navigator.openNewRoom()
 
-    fun openApprovalReviews(filter: work.keepwriting.core.ApprovalReview.Filter) =
-        push(ShellPage.ApprovalReviews(filter))
+    fun openTeamPrefs() = navigator.openTeamPrefs()
 
-    fun openSectionsManage() = push(ShellPage.SectionsManage)
+    fun openApprovalReviews(filter: work.keepwriting.core.ApprovalReview.Filter) = navigator.openApprovalReviews(filter)
 
-    fun openMemory(owner: work.keepwriting.core.MemoryPanel.Owner, title: String) = push(ShellPage.Memory(owner, title))
+    fun openSectionsManage() = navigator.openSectionsManage()
 
-    fun openMemoryHistory(owner: work.keepwriting.core.MemoryPanel.Owner) = push(ShellPage.MemoryHistory(owner))
+    fun openMemory(owner: work.keepwriting.core.MemoryPanel.Owner, title: String) = navigator.openMemory(owner, title)
 
-    fun openPrivateArchives() = push(ShellPage.PrivateArchives)
+    fun openMemoryHistory(owner: work.keepwriting.core.MemoryPanel.Owner) = navigator.openMemoryHistory(owner)
 
-    fun openAvatarLibrary(botId: String) = push(ShellPage.AvatarLibrary(botId))
+    fun openPrivateArchives() = navigator.openPrivateArchives()
 
-    fun openFolderPick(target: FolderTarget) = push(ShellPage.FolderPick(target))
+    fun openAvatarLibrary(botId: String) = navigator.openAvatarLibrary(botId)
 
-    fun openBotBrowser(botId: String) = push(ShellPage.BotBrowser(botId))
+    fun openRoomAvatarLibrary(roomId: String) = navigator.openRoomAvatarLibrary(roomId)
 
-    fun openCapabilities() = push(ShellPage.Capabilities)
+    fun openFolderPick(target: FolderTarget) = navigator.openFolderPick(target)
 
-    fun openCapabilityEdit(name: String?) = push(ShellPage.CapabilityEdit(name))
+    fun openBotBrowser(botId: String) = navigator.openBotBrowser(botId)
 
-    fun openBotCapabilities(botId: String) = push(ShellPage.BotCapabilities(botId))
+    fun openCapabilities() = navigator.openCapabilities()
 
-    fun openConnectors() = push(ShellPage.Connectors)
+    fun openCapabilityEdit(name: String?) = navigator.openCapabilityEdit(name)
+
+    fun openBotCapabilities(botId: String) = navigator.openBotCapabilities(botId)
+
+    fun openConnectors() = navigator.openConnectors()
 
     /** 打开某个连接器（mail 为邮箱页）；停靠区的连接器请求卡经此直达。 */
-    fun openConnector(id: String) = push(if (id == "mail") ShellPage.Mailbox else ShellPage.ConnectorDetail(id))
+    fun openConnector(id: String) = navigator.openConnector(id)
 
-    fun openConnectorAdd() = push(ShellPage.ConnectorAdd)
+    fun openConnectorAdd() = navigator.openConnectorAdd()
 
-    fun openMailbox() = push(ShellPage.Mailbox)
+    fun openMailbox() = navigator.openMailbox()
 
-    fun openIm() = push(ShellPage.Im)
+    fun openIm() = navigator.openIm()
 
-    fun openImAdd(platform: String) = push(ShellPage.ImAdd(platform))
+    fun openImAdd(platform: String) = navigator.openImAdd(platform)
 
-    fun openImDetail(id: String) = push(ShellPage.ImDetail(id))
+    fun openImDetail(id: String) = navigator.openImDetail(id)
 
-    fun openLocalAgents() = push(ShellPage.LocalAgents)
+    fun openLocalAgents() = navigator.openLocalAgents()
 
-    fun openModelProviders() = push(ShellPage.ModelProviders)
+    fun openModelProviders() = navigator.openModelProviders()
 
-    fun openProviderAdd() = push(ShellPage.ProviderAdd)
+    fun openProviderAdd() = navigator.openProviderAdd()
 
-    fun openBotModels() = push(ShellPage.BotModels)
+    fun openBotModels() = navigator.openBotModels()
 
-    fun openDeepSeekServices() = push(ShellPage.DeepSeekServices)
+    fun openDeepSeekServices() = navigator.openDeepSeekServices()
 
-    fun openSchedules(owner: String?) = push(ShellPage.Schedules(owner))
+    fun openSchedules(owner: String?) = navigator.openSchedules(owner)
+
     /** 用量（dsbot-usage）：进入详情时把当前范围与分组方式写回上一页，返回后不重置（评审修复）。 */
-    fun openUsage(focus: String?, range: work.keepwriting.core.Usage.Range? = null, by: work.keepwriting.core.Usage.By = work.keepwriting.core.Usage.By.BOT) {
-        val from = page
-        if (from is ShellPage.Usage && range != null) page = from.copy(range = range, by = by)
-        push(ShellPage.Usage(focus, range, by))
-    }
+    fun openUsage(focus: String?, range: work.keepwriting.core.Usage.Range? = null, by: work.keepwriting.core.Usage.By = work.keepwriting.core.Usage.By.BOT) =
+        navigator.openUsage(focus, range, by)
 
     /** 用量页共享读取与最近视图；离开全部用量页后清空。 */
     val usageStore = UsageStore()
 
     fun trimUsageCache() {
-        val keep = page is ShellPage.Usage || page is ShellPage.SettingsOverview ||
-            backStack.any { it is ShellPage.Usage || it is ShellPage.SettingsOverview }
-        if (!keep) usageStore.clear()
+        if (!navigator.usageViewInStack()) usageStore.clear()
     }
 
-    fun openSettingsOverview() = push(ShellPage.SettingsOverview)
+    fun openSettingsOverview() = navigator.openSettingsOverview()
 
-    fun openInbox() = push(ShellPage.Inbox)
+    fun openInbox() = navigator.openInbox()
 
-    fun openScheduleCreate(start: String?) = push(ShellPage.ScheduleCreate(start))
+    fun openScheduleCreate(start: String?) = navigator.openScheduleCreate(start)
 
-    fun openSecrets() = push(ShellPage.Secrets)
-    fun openComputerSettings() = push(ShellPage.ComputerSettings)
-    fun openMcpAccess() = push(ShellPage.McpAccess)
+    fun openSecrets() = navigator.openSecrets()
+    fun openComputerSettings() = navigator.openComputerSettings()
+    fun openMcpAccess() = navigator.openMcpAccess()
+    fun openApiAccess() = navigator.openApiAccess()
 
-    fun openAboutDsBot() = push(ShellPage.AboutDsBot)
+    fun openAboutDsBot() = navigator.openAboutDsBot()
 
-    fun openDsbotDiagnostics() = push(ShellPage.DsbotDiagnostics)
+    fun openDsbotDiagnostics() = navigator.openDsbotDiagnostics()
 
-    fun openBotTaskDetail(botId: String, taskId: String) = push(ShellPage.BotTaskDetail(botId, taskId))
+    fun openBotTaskDetail(botId: String, taskId: String) = navigator.openBotTaskDetail(botId, taskId)
 
-    fun openGroupSearch(roomId: String) = push(ShellPage.GroupSearch(roomId))
+    fun openGroupSearch(roomId: String) = navigator.openGroupSearch(roomId)
 
-    fun openRoomBoard(roomId: String) = push(ShellPage.RoomBoard(roomId))
+    fun openRoomBoard(roomId: String) = navigator.openRoomBoard(roomId)
 
     /** 后台任务详情最新页单飞读取器（dsbot-bot-task-detail）。 */
     val botTaskReadStore = BotTaskReadStore()
@@ -1657,18 +1088,10 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         executor.execute { lastState.let { fetchStateOnce(it?.revision, it?.liveKey, quiet = true) } }
     }
 
-    /** 从子页面带回详情页的一次性提示（如「文件夹已保存，将在新分段继续」），主线程读写。 */
-    var flash by mutableStateOf<String?>(null)
-
-    fun goBack() {
-        page = if (backStack.isEmpty()) ShellPage.Team else backStack.removeAt(backStack.size - 1)
-    }
+    fun goBack() = navigator.goBack()
 
     /** 回到团队页并清空返回栈（删除 Bot 后）。 */
-    fun goHome() {
-        backStack.clear()
-        page = ShellPage.Team
-    }
+    fun goHome() = navigator.goHome()
 
     /** Bot 管理写操作在途键：主线程登记（点按当场判重），executor 结束时移除。 */
     private val manageInFlight = androidx.compose.runtime.mutableStateListOf<String>()
@@ -1716,6 +1139,17 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                     mainHandler.post { cb(e) }
                 }
             },
+            // 语音转写（dsbot043-voice-input）：慢执行器（转写秒级），成功取 text（空转写静默）、失败取服务端 message
+            transcribe = { audioBase64, onDone ->
+                slowExecutor.execute {
+                    val r = postBot("speech-transcribe", work.keepwriting.core.VoiceInput.transcribeBody(audioBase64))
+                    val text = work.keepwriting.core.VoiceInput.textOf((r as? DsbotApi.Result.Ok)?.value)
+                    // 失败不静默丢弃：服务端拒绝带其 message，传输/会话失败给通用网络文案（同 manageAction 的 errorText 约定）
+                    val error = (r as? DsbotApi.Result.BotError)?.message
+                        ?: if (r is DsbotApi.Result.Failure) work.keepwriting.core.BotManage.errorText(null, null) else null
+                    mainHandler.post { onDone(text, error) }
+                }
+            },
             read = { endpoint, payload, cb ->
                 executorFor(endpoint).execute {
                     val r = postBot(endpoint, payload)
@@ -1751,6 +1185,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             ready()
             return
         }
+        endRefresh()
         tunnelPanel = if (tunnel.state == TunnelStateMachine.State.NOT_CONFIGURED) {
             TunnelPanelData(
                 titleRes = R.string.tunnel_prompt_title,
@@ -1789,6 +1224,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             val reason = (probe as DialProbe.ProbeResult.Unreachable).reason
             graph.diagnostics.recordLoadError(clean, reason)
             errorMessage = reasonText(reason)
+            refreshing = false
             machine.onUnreachable()
             return
         }
@@ -1803,6 +1239,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                 }
                 NativeSession.EstablishResult.NetworkError -> {
                     errorMessage = tr("连接失败", "Connection failed")
+                    refreshing = false
                     machine.onUnreachable()
                     return
                 }
@@ -1921,6 +1358,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     /** 应用 state 应答（executor 线程）。quiet=true：网络失败只放弃本次，不当作 feed 断线。 */
     private fun applyStateResult(parsed: DsbotApi.Result, quiet: Boolean) {
+        refreshing = false
         when (parsed) {
             is DsbotApi.Result.Ok -> {
                 val full = DsbotModels.decodeState(parsed.value)
@@ -1948,6 +1386,9 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                 // 团队偏好（dsbot-prefs-theme）：供配色与聊天布局使用；只在变化时写，避免无谓重组
                 val prefs = work.keepwriting.core.TeamPrefs.decode(stateSnapshot?.raw)
                 if (prefs != graph.teamPrefs) graph.teamPrefs = prefs
+                // 用户自定义主题（dsbot043-appearance）：随 teamPrefs 一并更新（配色与主题列表用）
+                val userThemes = work.keepwriting.core.TeamPrefs.decodeThemes(stateSnapshot?.raw)
+                if (userThemes != graph.userThemes) graph.userThemes = userThemes
                 // 预取群聊前同步团队名册，避免首屏缓存缺成员颜色与当前名称
                 roomChatController.roster = work.keepwriting.core.RoomChat.roster(stateSnapshot?.raw)
                 refreshAgentChat(quiet)

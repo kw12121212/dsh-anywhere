@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-state-feedback
+  status: proposed
+summary:
+  what:
+    - 统一外壳与列表的状态反馈：新增 StatusPanel(icon,title,body,actions) 组件，收拢 ShellRouter 的错误/重认证/403/隧道四个近似整页面板与聊天/团队页空状态（BotChatPage 还没有消息、RoomChatPage 群聊还没有消息、TeamPage CenteredHint）；新增列表骨架占位组件（rememberReducedMotion 时不闪烁），替换团队页加载文本与各页整页「读取中…」文本，删除已无调用的 SkeletonPage 死代码；外壳 Scaffold 挂 SnackbarHost，flash 成功类一次性提示与聊天 notice 的非错误提示改走 Snackbar，错误提示保留行内错误色；团队页与设置总览接 PullToRefreshBox，下拉触发与顶栏刷新相同的读取（connection.retry / 总览 round 自增），不新增请求类型
+  why:
+    - 里程碑 done_criteria：错误/重认证/空列表与加载状态均由统一组件呈现、app 不再有仅含「加载中」文本的整页、成功提示以 Snackbar 呈现；现状四个整页面板各自为政（ShellRouter.kt:608-707），空状态与加载文案样式不一，成功提示占用页面内 InfoLine 行
+scope:
+  in:
+    - android/app ui/components 新增 StatusPanel 与骨架占位组件；ShellRouter 四面板迁移；BotChatPage/RoomChatPage/TeamPage 空状态与加载态迁移；ShellScaffold 挂 SnackbarHost 与 flash/notice 通道；TeamPage/SettingsOverviewPage 接 PullToRefreshBox；删除 NativeShell.kt 死代码 SkeletonPage；前后对照截图证据
+  out:
+    - 不新增请求类型与连接语义；聊天停靠区、状态页视觉重做（android-chat-polish）与团队首页重做（android-team-home）不在本变更；不动 macOS/Windows 与 Electron；错误提示的行内错误色呈现保留
+unchanged_behavior:
+  - connection.retry 语义与返回栈行为；flash 在返回到页的清零时机（onEnter）；设置覆盖层 settings-entry-reachable
+roadmap:
+  milestone: android-ui-polish
+  planned_change: android-state-feedback

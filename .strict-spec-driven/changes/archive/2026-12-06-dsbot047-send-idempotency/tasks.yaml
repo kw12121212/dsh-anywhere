@@ -1,0 +1,25 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-send-idempotency
+sections:
+  Implementation:
+    core-limits-and-idempotency:
+      text: StagedAttachments：imageLimits 解码补 maxImagesPerMessage/maxMessageImageBytes 并入校验（张数/图片总字节，缺省不限）；send 失败 bot/unavailable 的 details.requestId 解码与「同一请求重试不会重复发送」提示文案（中英）
+      status: complete
+    binary-upload-route:
+      text: NativeSession.apiRequest 增 extraHeaders 参数（缺省空，既有调用零改动）；NativeShell 增 postBotUpload（POST /api/bot/upload：x-upload-kind=file、x-file-name、x-media-type，原始字节，slow 通道）与二进制可用判定（state.imageLimits.maxFileBytes>16MB）；ChatController/RoomChatController 文件暂存分流：判定命中走二进制（失败回退 stage-file），图片仍 stage-image
+      status: complete
+  Testing:
+    unit-tests:
+      text: core JUnit：新限额校验（张数/总字节/缺省）、requestId 解码与提示文案、二进制可用判定（16MB 边界）
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    real-service-note:
+      text: upload 路由真实服务验收（发送 40MB 文件）留待后续设备验收记录；本变更以源码形态（0.4.7 channel.js 2653-2783）与既有 spike 登记为准
+      status: complete
+testing_gates:
+  validation_task: unit-tests
+  unit_test_task: unit-tests

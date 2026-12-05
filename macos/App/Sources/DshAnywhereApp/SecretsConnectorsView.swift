@@ -164,8 +164,31 @@ private struct SecretsListView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
                 Text(entry.name).font(.callout.weight(.medium)).monospaced()
+                // 0.4.3 外部密码管理器引用：1Password 标签，读取出错另显示出错标签（网页端 SecretRow）
+                if entry.external {
+                    Text("1Password")
+                        .font(.caption2)
+                        .padding(.horizontal, 6).padding(.vertical, 1)
+                        .background(Color(nsColor: .quaternaryLabelColor), in: RoundedRectangle(cornerRadius: 4))
+                    let status = SecretsSettings.externalStatusLabel(
+                        pending: entry.externalPending, ready: entry.externalReady, error: entry.externalError
+                    )
+                    if !status.isEmpty {
+                        Text(status)
+                            .font(.caption2)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(
+                                entry.externalError ? Color.red.opacity(0.15) : Color(nsColor: .quaternaryLabelColor),
+                                in: RoundedRectangle(cornerRadius: 4)
+                            )
+                            .foregroundStyle(entry.externalError ? .red : .secondary)
+                    }
+                }
                 Spacer()
                 Text(SecretsSettings.scopeSummary(entry.scope, bots)).font(.caption).foregroundStyle(.secondary)
+            }
+            if let reason = entry.externalErrorText, entry.externalError {
+                Text(reason).font(.caption).foregroundStyle(.red)
             }
             if !entry.purpose.isEmpty {
                 Text(entry.purpose).font(.caption).foregroundStyle(.secondary)
@@ -173,13 +196,16 @@ private struct SecretsListView: View {
             Text(SecretsSettings.metaLine(entry, bots, now: now, zone: TimeZone.current))
                 .font(.caption2).foregroundStyle(.secondary)
             HStack(spacing: 10) {
-                Button(I18n.tr("更新值…", "Update value…")) {
-                    adding = false
-                    replaceValue = ""
-                    replacingSaved = false
-                    replacing = entry
+                // 外部引用条目不提供替换值：替换会把 1Password 引用静默改成存储值（网页端同款）
+                if entry.canReplaceValue {
+                    Button(I18n.tr("更新值…", "Update value…")) {
+                        adding = false
+                        replaceValue = ""
+                        replacingSaved = false
+                        replacing = entry
+                    }
+                    .buttonStyle(.link).font(.caption)
                 }
-                .buttonStyle(.link).font(.caption)
                 if confirmingDelete?.name == entry.name {
                     ManageInlineConfirm(
                         title: I18n.tr("删除密钥 \(entry.name)？", "Delete \(entry.name)?"),

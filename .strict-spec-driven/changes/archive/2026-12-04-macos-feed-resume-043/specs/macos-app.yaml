@@ -1,0 +1,45 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED: {}
+  MODIFIED:
+    feed-status-and-lifecycle:
+      strength: MUST
+      statement: 会话通过后客户端订阅 /api/bot/feed SSE 事件流并在顶部状态条显示连接中、在线与重连状态：断线时按指数退避（1s 起步、封顶 60s）重连并按本地 revision 与 liveKey 调用 state 增量补齐；远端按固定周期主动轮换 feed 连接（DS-Bot 0.4.3 起约每 6 秒）时，客户端视为连续在线：状态条保持在线不闪动，以最后收到的事件位置（Last-Event-ID 游标，逐帧在事件处理完成后推进）立即续接，轮换间隙发布的消息、流式回复与工作状态变化不丢失，当前打开的私聊与群聊页不因轮换整页重新加载、正在流式显示的回复不中断；只有续接未被远端确认（feed hello 未带 resumed:true）时才重新加载当前打开的聊天页；新连接周期（启动、回前台、会话重建）清空续传游标从头同步；当应用所有窗口隐藏或系统进入睡眠时主动断开 feed 订阅并保留当前同步游标，应用重新可见或系统唤醒时重新探测门禁与订阅并按保留游标补齐期间状态。
+      scenarios:
+        online-and-backoff-reconnect:
+          - GIVEN: 客户端已建立有效会话并进入在线状态，随后 SSE 流意外断开
+          - WHEN: 服务端短暂中断后恢复
+          - THEN: 状态条依次呈现连接中、在线、重连中，在断线期间按指数退避重连，恢复后发送已记录的 since/liveKey 补齐变更并回到在线
+        inactive-disconnects-and-resumes-catchup:
+          - GIVEN: 客户端在线并已同步至某一 revision
+          - WHEN: 系统进入睡眠或所有窗口隐藏，随后唤醒或恢复显示
+          - THEN: 失活期间断开 SSE 订阅；恢复活跃后重新检查并订阅 feed，携带先前的 revision 与 liveKey 补齐期间更新
+        rotation-stays-online:
+          - GIVEN: 远端为 DS-Bot 0.4.3，私聊页打开且 Bot 正在流式输出一段持续超过 30 秒的长回复
+          - WHEN: 保持在该页面观察回复完成，期间 feed 连接被远端多次轮换关闭
+          - THEN: 状态条始终在线、不出现「正在重连」；流式气泡连续增长不清空不闪烁，页面不整页重载；回复完成后内容与网页端一致，期间其他 Bot 的工作状态变化按时显示
+        rotation-resume-no-chat-reload:
+          - GIVEN: 远端为 DS-Bot 0.4.3，当前聊天页打开，feed 连接被轮换且重连后 hello 带 resumed:true（服务端已按游标补发轮换期间事件）
+          - WHEN: 轮换期间的 message/stream 事件经续传补发达
+          - THEN: 当前聊天页不重新加载，补发事件直接并入当前显示，正在流式显示的回复不中断
+        resume-failed-reloads-chat:
+          - GIVEN: 远端重启（续接游标失效）后客户端重新连上 feed
+          - WHEN: 重连后 feed hello 未带 resumed:true
+          - THEN: 状态条按断线流程恢复在线，当前打开的私聊与群聊页重新加载并补齐期间的消息
+    version-banner:
+      strength: MUST
+      statement: 连接建立时读取远端 update-check 与 hello 能力集合，与已测基准（DS-Bot 0.4.3、dsh 0.2.2-rc.3）及共同 api 版本比对：版本或能力版本不一致时在主界面顶部显示提示条（展示远端版本号并说明部分功能可能受限，但当前连接仍尽力可用），用户可点击关闭本次提示；版本匹配或远端未返回版本信息时不显示版本提示条。
+      scenarios:
+        mismatch-shows-dismissible-banner:
+          - GIVEN: 远端返回与基准不一致的 DS-Bot/dsh 版本（如 0.3.10 或更高的 0.5.0）或不支持的 hello api 版本
+          - WHEN: 连接建立完成
+          - THEN: 主界面顶部显示版本提示条且不影响连接状态；用户点击关闭后本次会话期内不再显示该提示条
+        matched-or-unknown-hides-banner:
+          - GIVEN: 远端返回与基准一致的版本（0.4.3 与 0.2.2-rc.3）或缺失版本字段
+          - WHEN: 连接建立完成
+          - THEN: 主界面不显示版本提示条
+  REMOVED: {}

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-default-preset
+  milestone: dsbot-047-manage
+status: complete
+summary: 团队默认 Agent 预设：set-prefs defaultBotPreset 与新建 Bot 默认采用
+details: core：set-prefs 请求构造新增 defaultBotPreset（null/'' 清除跟随 dsBotDefault；其余须为 presets 端点返回的可用预设 id）；presets 应答既有解析补充 dsBotDefault 与 broken 标注的读取；团队偏好页（或 Bot 设置就近入口）新增「新建 Bot 默认预设」选择：列表来自 presets（含默认项与损坏项标注，损坏不可选），保存经 set-prefs defaultBotPreset 单键发出不自动重试；新建 Bot 表单的预设初值取团队默认；0.4.3 远端 set-prefs 未知键被忽略（保存无效果），入口按 presets 端点可用性已存在——设计阶段确认是否需要按版本隐藏。JUnit 覆盖：请求构造与校验、presets 补充字段解析。
+depends_on:
+  - compat-047-android

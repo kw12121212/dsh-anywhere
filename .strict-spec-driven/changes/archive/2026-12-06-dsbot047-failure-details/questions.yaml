@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot047-failure-details
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: 0.4.7 起 failed 事件 item 透传 status（HTTP 状态码）与 requestId（供应商请求 id），Android 只显示失败文本，用户报障对账缺少关键信息
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 用户可见状态
+    answer: 群聊/私聊的失败事件行在文本后附「HTTP <status>」「请求 id <requestId>」（requestId 可随整行复制）；字段缺省时（0.4.3 及以前）与原显示一致
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 0.4.7 源码审计：replyItem 事件分支透传 status/requestId（turns.js 从错误提取供应商请求 id）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不做 requestId 单独复制按钮（整行复制已覆盖）；不改修复卡与模型失败码逻辑
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: 聊天侧 0.4.7 小功能：失败事件详情展示
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

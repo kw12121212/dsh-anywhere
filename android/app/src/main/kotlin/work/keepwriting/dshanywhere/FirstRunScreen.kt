@@ -1,6 +1,9 @@
 package work.keepwriting.dshanywhere
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,8 +12,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -27,6 +32,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -67,10 +74,22 @@ fun FirstRunScreen(graph: AppGraph, onComplete: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // 品牌标识（android-settings-polish）：应用图标 + 名称 + 地址→连接→完成步骤指示；
+            // 步骤一承载全部输入（设计决策 firstrun-steps-presentation-only），验证期高亮步骤二
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher),
+                contentDescription = null,
+                modifier = Modifier.size(56.dp).clip(CircleShape),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(stringResource(R.string.app_name), style = MaterialTheme.typography.titleMedium)
+            Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.first_run_title), style = MaterialTheme.typography.headlineMedium)
             Spacer(Modifier.height(8.dp))
             Text(stringResource(R.string.first_run_welcome), style = MaterialTheme.typography.bodyMedium)
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(16.dp))
+            SetupSteps(current = if (verifying) 1 else 0)
+            Spacer(Modifier.height(20.dp))
             if (graph.configState == AppGraph.ConfigState.InvalidConfig) {
                 Text(
                     stringResource(R.string.first_run_invalid_config),
@@ -177,6 +196,60 @@ fun FirstRunScreen(graph: AppGraph, onComplete: () -> Unit) {
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodyMedium,
                 )
+            }
+        }
+    }
+}
+
+/** 步骤指示（地址→连接→完成）：已完成=实心主色、当前=主色容器高亮、未到=中性；完成即进入主页面（无第三屏）。 */
+@Composable
+private fun SetupSteps(current: Int) {
+    val steps = listOf(tr("地址", "Address"), tr("连接", "Connect"), tr("完成", "Done"))
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp),
+    ) {
+        steps.forEachIndexed { i, label ->
+            val done = i < current
+            val active = i == current
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(
+                        when {
+                            done -> MaterialTheme.colorScheme.primary
+                            active -> MaterialTheme.colorScheme.primaryContainer
+                            else -> MaterialTheme.colorScheme.surfaceVariant
+                        }
+                    ),
+            ) {
+                Text(
+                    "${i + 1}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = when {
+                        done -> MaterialTheme.colorScheme.onPrimary
+                        active -> MaterialTheme.colorScheme.onPrimaryContainer
+                        else -> MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                )
+            }
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (done || active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (i < steps.lastIndex) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(2.dp)
+                        .padding(horizontal = 6.dp)
+                        .background(if (i < current) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceVariant)
+                )
+                Spacer(Modifier.width(6.dp))
             }
         }
     }

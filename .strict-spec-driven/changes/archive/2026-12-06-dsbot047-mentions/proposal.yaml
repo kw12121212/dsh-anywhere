@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-mentions
+  status: proposed
+summary:
+  what:
+    - Android 私聊与群聊带提及的消息显示「@成员名」chips：core 解码 item 的 mentionRefs（[{start,end,botId}] UTF-16 偏移，含 whole.mentionRefs 长文变体），按名册把 botId 映射为成员名与颜色，气泡下方横向 chips（点按跳对应 Bot 私聊/群成员详情），重复 botId 去重；被 vault 脱敏的消息（mentionRefs 被服务端删除）与 0.4.3 远端（无字段）自然无 chips
+  why:
+    - 0.4.7 群消息提及是唤醒与协作的核心信号（@名字 唤醒群成员），手机端无可视化时用户无法辨识消息针对谁
+scope:
+  in:
+    - core：Mentions 解码（refsOf、去重、越界/畸形容忍）；ChatRender.Item.Message 携带 mentionRefs（解码后的 botId 列表，保持首次出现顺序）；App：MessageBubble 下方 MentionChips 行（名册名称+颜色，点按回调 onOpenBot）；JUnit：解码（缺省/畸形/去重/顺序）、越界偏移容忍
+  out:
+    - markdown 内联 @ 高亮（需解析器源偏移映射，后续变更）；session-mentions 补拉端点接入；群发送 @ 补全增强；macOS/Windows 对齐
+unchanged_behavior:
+  - 无提及的消息显示不变；0.4.3/0.3.10 远端渲染与现在一致；复制整条的文本不含 chips（复制仍取原 markdown）；群发送 @ 补全既有行为不变
+roadmap:
+  milestone: dsbot-047-chat
+  planned_change: dsbot047-mentions

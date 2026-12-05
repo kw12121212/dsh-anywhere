@@ -1,0 +1,56 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-a11y-acceptance
+open: []
+resolved:
+  - id: dev-scan
+    question: 图标描述现状与计划差异？planned change 写「现仅 19 处」
+    context: 审计数据为里程碑开始前的旧值
+    answer: 全树静态扫描（Icon( 调用 5 行窗口无 contentDescription/desc）：零残留；自绘图标带默认 desc 或在有文字标签处传 null（装饰性）。仅图标可点元素描述已达标，本变更做复核与走查确认而非补 19 处。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: matrix-device
+    question: 矩阵截图与走查用什么设备？
+    context: 里程碑 intake 推荐 API 35 与 API 29 各一台，但整个里程碑 7 个已归档变更的前后证据全部在 api31（emulator-5554）采集
+    answer: 沿用 api31：与既有 before 证据同设备保证对照可比性；edge-to-edge/imePadding 已在 chat-polish 以 api31 实测。API 35/29 未在本里程碑建立基线，中途换设备会破坏对照链，如实记录为验收限制。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: planned change details：图标描述、48dp 触控、非颜色状态与矩阵验收为里程碑收尾项
+    answer: 依赖屏幕朗读或更大触控目标的用户在里程碑新打磨的界面上：仅图标按钮无朗读名则 TalkBack 读出「未加标签的按钮」；FAB 菜单小按钮 40dp 触控区易误触；工作/空闲仅靠颜色区分对色觉障碍用户不可辨；验收方无法确认浅/深×中/英一致性。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: planned change summary：无障碍收尾与全局截图验收
+    answer: TalkBack/语义树走查主流程全部可点节点有可朗读名；触控区不小于 48dp（无 size 压缩组件默认强化的残留）；工作状态有形状差异；22 张矩阵截图归档且与里程碑各变更 before 可对照；残留修复有前后证据。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: depends_on：android-team-home、android-chat-polish、android-settings-polish
+    answer: 里程碑 android-ui-polish 第 8/8 个 planned change，三个依赖变更均已归档；done_criteria 明确列矩阵截图验收与 TalkBack 读出图标按钮，缺此收尾里程碑不完整。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: planned change details：修复范围限于本里程碑已改动的视觉与无障碍
+    answer: 不改：团队列表排序/分组/未读判定机制；主题令牌与既有 chat-page-anatomy/team-page-anatomy 基线；交互语义（长按/滑动/FAB 结构）；连接与会话行为；非本里程碑区域的视觉；无新功能与新端点。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: planned change summary 的两处措辞各有多种读法
+    answer: 「无障碍收尾」读作以静态扫描+实机走查复核基线并修复残留，而非重新设计交互；「全局截图验收」读作 7 个指定页面在 4 个外观/语言组合下的成组对照证据，不要求每页全功能回归。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

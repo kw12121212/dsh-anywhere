@@ -49,7 +49,7 @@ risks:
   - NativeShell.kt 约 1955 行、40 余分支直接读取连接快照，拆分路由时易回归返回栈与设置覆盖层（settings-entry-reachable）行为，须先补测试再拆
   - 主题与语言重组不得用 key(lang) 重建（经验教训 compose-key-compose-7f09bd，会清空草稿与滚动）；新增滑动与长按须遵守嵌套手势教训 swipe-dfa893
   - 纯视觉改动难以单测，验收依赖截图对照；须在每个变更保留前后截图证据
-status: proposed
+status: complete
 notes:
   - 2026-12-01 用户决定：UI 优化排在全部现有里程碑之后；覆盖 Android、macOS 原生、Windows 原生；方向为各端原生风格 + 共享品牌令牌
   - 审计依据（2026-12-01 只读代码审计）：无 Typography/Shapes 定制、39 处 Color(0x 字面量分布 13 个文件、0 个 TopAppBar 与动画 API、头像已在 core 解析（TeamHome.kt:182）但 app 从未渲染、通知一律用错误色、聊天输入框无 imePadding

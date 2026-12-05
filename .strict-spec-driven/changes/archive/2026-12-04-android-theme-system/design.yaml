@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-theme-system
+approach:
+  - 在 android/app 新建 ui/theme 包作为视觉基准的唯一出处：AppTheme(colorScheme, dark, content) 包装 MaterialTheme 并经 CompositionLocalProvider 提供 ExtendedColors；ExtendedColors 把 DesignTokens.SEMANTIC/BOT_COLORS 按明暗实例化为 Color，bot(name, fallback) 取代两份映射；fromRgb(rgb) 帮助函数统一吸收 Color(0xFF000000.toInt() or rgb) 类动态拼色；Typography 在 Material3 阶梯上按中文友好行高调整 lineHeight/letterSpacing，Shapes 取 DesignTokens.RADIUS、Dimens 取 DesignTokens.SPACING。MainActivity 把裸 MaterialTheme 换成 AppTheme（colorScheme 计算留在调用侧，未连接分支按 intake 决议）。随后逐文件替换 39 处字面量，以 grep Color(0x 仅命中 ui/theme 验收，浅/深色主要页面截前后对照图。
+decisions:
+  extended-colors-via-composition-local:
+    decision: ExtendedColors 经 AppTheme 内的 CompositionLocalProvider 提供，明暗或团队偏好变化只重组读取处，不引入 key(dark)/key(lang) 式整体重建
+    rationale: 教训 compose-key-compose-7f09bd：key 变化会丢弃子树全部 remember 状态（聊天草稿、列表滚动、乐观已答记录）；CompositionLocal 快照订阅正是该教训给出的正解
+  apptheme-takes-colorscheme:
+    decision: AppTheme 接受 colorScheme 参数而非内部计算团队配色；teamColorScheme 与 TeamPrefs.palette 的调用保持在 MainActivity
+    rationale: 团队配色（dsbot-prefs-theme）职责单一留在调用侧，未连接分支的 intake 决议不牵动主题模块；主题模块只承载与团队无关的基准（Typography/Shapes/Dimens/语义与 Bot 色），后续 shell/state-feedback 变更复用时不受团队配色逻辑影响
+  chart-palettes-stay-module-local:
+    decision: UsagePages 的 MODEL_INKS（10 色）与 ViewCardView 的 PALETTE（8 色）照值搬入 ui/theme 常量，不新增 tokens.json 令牌
+    rationale: 两者是网页端图表色阶的原生近似对照而非品牌令牌，升为共享令牌会扩大 shared-design-tokens 范围并牵动三端测试；本变更验收只要求字面量集中于主题模块，后续三端统一图表色阶时再立令牌
+  semantic-replaces-status-literals:
+    decision: 状态色字面量改用 DesignTokens.SEMANTIC：NativeShell/BotTaskDetailPage/RoomBoardPage/DeepSeekServicesPage 的绿/琥珀状态点与文案色、PendingDockViews 差异色、ViewCardView 的 good/warn/bad 分别取 success/warning/danger/info/link/diffAdd/diffRemove；ViewCardView 大号数值改用语义 fg+container 配对色，0x33 前缀的手拼透明底改用 container 色
+    rationale: tech/design-tokens 的 design-tokens-single-source MUST 禁止视图层散落硬编码色值，其执行细则（DesignTokensTest）已锁定语义色浅/深两组 WCAG ≥ 4.5:1，替换后浅/深色对比度都有测试背书，消除现在深色下 0xFF4CAF50 类亮绿在白卡片上的低对比问题
+  no-delta-scene:
+    decision: 不另立 delta scene：本变更是以工程重构为主的主题模块落地，唯一的演员流程变化（未连接界面统一 DeepSeek 品牌色）不新增操作步骤，其可观察结果已由 delta spec unconnected-theme 的三个 GIVEN/WHEN/THEN 场景完整覆盖
+    rationale: scene-first 路由要求场景先于 delta spec 回答谁在做什么；本变更不改变任何用户操作路径（打开页面、查看状态的既有场景不变），无新步骤可记录，强行造流程会违反"不发明演员流程"的约束
+alternatives:
+  - option: 把图表色阶与语义色全部升为 tokens.json 共享令牌并扩展 DesignTokens
+    reason: 会扩大 shared-design-tokens 里程碑范围并牵动 Windows/macOS 侧测试；图表色阶是网页近似对照且当前只有 Android 在换，等三端统一时再做
+  - option: 保留各文件字面量，仅加 lint 脚本禁止新增
+    reason: 与 design-tokens-single-source MUST 相悖（存量即漂移），且里程碑 done_criteria 要求 grep Color(0x 只出现在主题模块
+risks:
+  - 39 处替换分散 14 个文件，个别语义映射选错（如 warning 与 info 混用）会造成视觉不一致；以逐文件清单核对与截图对照兜底
+  - Typography 行高调整会轻微改变多行文本高度，聊天页与列表可能出现细微布局位移；验收截图对照主要页面布局与信息层次，超出行高自然的位移即回退该处样式

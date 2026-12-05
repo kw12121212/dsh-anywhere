@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    app-color-literals-in-theme:
+      strength: MUST
+      statement: android/app 视图层不得出现 Color(0x 颜色字面量、逐文件的 Bot 颜色名到颜色映射或手拼透明度底色：全部字面色值（含图表色阶）只能定义在 ui/theme 模块内，语义状态色与 Bot 色一律经 core DesignTokens 派生（ExtendedColors/语义色对），24 位 RGB 值经 ui/theme 的帮助函数构色。
+      rationale: design-tokens-single-source 禁止视图层散落与令牌漂移的硬编码色值；android-ui-polish 以 grep 验收字面量只出现在主题模块，此规则把该约束固化为后续变更的常驻验收口径，防止 39 处字面量回潮。
+      enforcement:
+        method: review
+        detail: 评审时执行 grep -rn "Color(0x" android/app/src/main --include=*.kt，命中只允许位于 work/keepwriting/dshanywhere/ui/theme/ 下；同时 grep Bot 颜色名映射（red/orange/violet 等成串 when 分支）确认只有 ExtendedColors 一处定义。
+      examples:
+        good:
+          - ExtendedColors.bot(name) 取 Bot 圈色；toneColor 经语义色对（fg/container）取 good/warn/bad
+        bad:
+          - 在 ChatView 或列表项里写 Color(0xFF4CAF50)、再抄一份 red->Color(0xFFE53935) 映射
+    android-visual-evidence:
+      strength: SHOULD
+      statement: 改变 Android 端视觉呈现（配色、排版、组件样式、布局）的变更，应在 Windows 侧模拟器（含 API 31 级设备）以浅色/深色两档、同一 mock 环境（mock-dsh-server --manage --v043 及所需富化开关）截取同名页面的 before/after 对照图，存入变更 evidence/before 与 evidence/after（命名 api31-{light|dark}-NN-页名.png）；评审以布局与信息层次无回归为对照依据，关键配色可用像素采样核验。
+      rationale: android-ui-polish 里程碑要求每个变更保留前后对照截图；本变更实际形成的做法（基线先行任务 + 命名约定 + 统一 mock 环境 + 像素级核验）此前只存在于单个变更的 tasks 里，后续 shell-scaffold、state-feedback、team-home、chat-polish、settings-polish 都要重复，应固化为可复用约定。
+      enforcement:
+        method: review
+        detail: 评审时检查 evidence/before 与 evidence/after 存在同页面对（文件名成对），抽查关键色（状态色、品牌强调色）与变更声明的令牌值一致。
+      examples:
+        good:
+          - '浅/深 × 团队页、私聊、群聊、设置总览、首次设置 before/after 成对截图，未连接品牌色像素采样为 #4D6BFE/#5B7BFF'
+        bad:
+          - 只截改动后单张截图、或前后截图使用不同 mock 数据与语言环境
+  MODIFIED: {}
+  REMOVED: {}

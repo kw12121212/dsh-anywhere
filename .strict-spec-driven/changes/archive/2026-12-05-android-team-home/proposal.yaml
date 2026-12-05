@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-team-home
+  status: proposed
+summary:
+  what:
+    - 团队首页（TeamPage）重做：①条目行升级——Bot/群聊统一经既有头像路径显示头像图片（无图回退团队色圆底+名称首字符）、按 Entry.lastAt 显示最近活动时间（今天显示时分、更早显示日期，缺失不显示）、pendingKinds 改计数徽标、Main/私有改小徽标、未读点保留（带朗读名）、DSH Agent 行「⌘」字形改图标；②顶部 19 个横向文字按钮行移除——新建类（新建 Bot/群聊/分组/DSH Agent）收进 FAB 菜单，设置类入口由概览页承担（缺失的补进行）、「需要你处理」与「概览」保留为顶栏图标（带徽标）；③LazyListState 与搜索词上提到 NativeShellConnection，进出聊天返回团队页时保持滚动位置与搜索词；④长按条目改 ModalBottomSheet（置顶/取消置顶经 set-flags {id, pinned}、标记已读写本机 ReadState、移到分组沿用现有 set-flags {id, sectionId}、详情）；⑤行内滑动操作：右滑标记已读、左滑置顶/取消置顶（遵守教训 swipe-dfa893：内层手势只在命中自身目标时接管）。
+  why:
+    - 团队首页是 App 门面：19 个文字按钮占两屏宽且扫读困难；条目行只有色圈无头像图片、无最近活动时间，与网页端及现代 IM 列表差距大；长按只有移到分组一项；每次返回团队页丢失滚动位置与搜索词。android-ui-polish 里程碑要求团队首页达到现代列表基线，且不新增协议端点。
+scope:
+  in:
+    - android/app 的 TeamPage.kt、NativeShell.kt（连接层状态上提）、ShellTopBar.kt（顶栏图标）、SettingsOverviewPage.kt（补缺失入口）；android/core 的 TeamSections.kt（set-flags pinned 请求体）与 ReadState.kt（本机已读，既有）；既有 dsbot043-presets-room-avatar 头像路径、dsbot-read-state、dsbot-sidebar-sections 分组、shell-page-anatomy 顶栏结构。
+  out:
+    - 团队页条目行（头像/时间/徽标/未读）、入口布局（FAB+顶栏图标+概览承接）、滚动与搜索状态保持、长按底部菜单与滑动操作；core 增 set-flags pinned 请求体构造并受 JVM 测试锁定；不改 DS-Bot 协议端点、不新增请求类型；分组折叠/管理与聊天行为不变。
+unchanged_behavior:
+  - 条目排序（Main→置顶→lastAt 降序）与分组折叠逻辑不变；未读判定仍走本机 ReadState（不显示未读条数）；搜索过滤、下拉刷新、空团队引导、Needs you 汇总行为不变；概览页既有磁贴与分组列表结构不变（只补缺失入口行）；聊天/详情/分组管理页不动。
+roadmap:
+  milestone: android-ui-polish
+  planned_change: android-team-home

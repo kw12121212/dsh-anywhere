@@ -1,0 +1,47 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-settings-polish
+sections:
+  Implementation:
+    settings-baseline:
+      text: 实施前按 android-visual-evidence 规则截基线（api31 浅/深 × 同 mock --manage --v043 环境）：设置总览、设置页（SettingsScreen）、模型与服务商、密钥、连接器、IM、日程、用量、记忆、本地 Agent、关于、分组管理（拖拽手柄）、首次设置页；存 evidence/before/。
+      status: complete
+    shared-components:
+      text: ui/ 新增 SettingsRow（M3 ListItem 封装：可选前置图标、标题、副标题、尾部值/开关/箭头，48dp 触达与内嵌 divider）、SectionCard（surfaceContainer 分组容器、shapes.medium）、PageHeader（子页标题与副标题），字阶间距取 ui/theme。
+      status: complete
+    apply-core-pages:
+      text: SettingsScreen 与 SettingsOverviewPage 改用共享组件：总览 GroupSection→SectionCard、AlertCard 改 Card(onClick=) 波纹裁切；SettingsScreen 的 ChoiceCard（外观/语言单选卡）收敛为「卡外标题 + SectionCard 选项组」。
+      status: complete
+      command: shared-components
+    apply-subpages-manage:
+      text: 管理族子页：ModelProviderPages/ConnectorPages/ImPages/SchedulePages/SecretsPage/ApiAccessPage/McpAccessPage/CapabilityPages/LocalAgentsPage 页头换 PageHeader、实体列表包 SectionCard（去组内 divider）；行经 ValueRow/SwitchRow 委托统一。
+      status: complete
+      command: shared-components
+    apply-subpages-misc:
+      text: 其余子页：UsagePages/MemoryPages/AboutDsBotPage/BotManagePages/DeepSeekServicesPage/FolderPages/GroupPages/TeamPrefsPage/SettingsOverviewPage 页头换 PageHeader、行经委托统一；InboxPage/ApprovalReviewsPage/BotBrowserPage 为全屏信息流页（返回头+LazyColumn），不属设置表单族，留待 android-shell-scaffold/android-state-feedback 统一，本变更不动。
+      status: complete
+      command: shared-components
+    drag-handle-icon:
+      text: SectionPages.kt 拖拽手柄「≡」文本改自绘三线 DragHandleIcon（icons-core 无 DragHandle，构建约定不引 extended），带「拖动排序」朗读名，拖拽行为与提示文案同步更新；全库仅此一处文本手柄。
+      status: complete
+    firstrun-branding:
+      text: FirstRunScreen 顶部加应用图标（launcher 前景）与名称、地址→连接→完成三步指示（当前步高亮）；步骤一承载全部输入与开始使用，验证期切步骤二显示既有阶段，成功按既有 onComplete 进入主页面；SetupCheck 流程与错误就地显示不动。
+      status: complete
+  Testing:
+    app-build-check:
+      text: android/gradlew -p android assembleDebug 编译通过。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    full-regression-and-verify:
+      text: 运行完整回归（安装依赖+类型检查+构建+覆盖率门槛+端到端+Android core+macOS DshCore+Windows Dsh.Core），随后 strict-spec-cli verify android-settings-polish 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    settings-after-screenshots:
+      text: 替换后同环境同页序截对照图存 evidence/after/：确认布局与信息层次无回归、行高与触达统一、AlertCard 波纹裁切正确、手柄为图标且 TalkBack 可朗读；首次设置复验既有场景（实时校验、验证阶段、错误就地显示）与品牌/步骤呈现。
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: app-build-check

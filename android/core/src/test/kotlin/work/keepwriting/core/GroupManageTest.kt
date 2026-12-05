@@ -107,4 +107,29 @@ class GroupManageTest {
         assertEquals("r9", GroupManage.createdId(obj("""{"id":"r9","name":"x"}""")))
         assertNull(GroupManage.createdId(null))
     }
+
+    @Test
+    fun `room decodes avatar forms and avatar request bodies`() {
+        // 0.4.3 手机 state 的 slim 形态（imageRef）与内嵌形态（image）
+        val state = obj("""{"rooms":[
+          {"id":"r1","name":"A","members":["b1","b2"],"avatar":{"imageRef":"ref1"}},
+          {"id":"r2","name":"B","members":["b1"],"avatar":{"image":"data:image/png;base64,x","shape":"cat"}},
+          {"id":"r3","name":"C","members":["b1"]}]}""")
+        val r1 = GroupManage.roomOf(state, "r1")!!
+        assertTrue(r1.hasPhoto)
+        assertEquals("ref1", r1.photoRef)
+        assertNull(r1.photo)
+        val r2 = GroupManage.roomOf(state, "r2")!!
+        assertTrue(r2.hasPhoto)
+        assertEquals("data:image/png;base64,x", r2.photo)
+        assertNull(r2.photoRef)
+        val r3 = GroupManage.roomOf(state, "r3")!!
+        assertFalse(r3.hasPhoto)
+        // 请求体：设/清群头像与 avatar 读取（READS）
+        val R = GroupManage.Requests
+        assertEquals("""{"id":"r1","avatar":{"image":"data:image/png;base64,x"}}""", R.setRoomAvatar("r1", "data:image/png;base64,x"))
+        assertEquals("""{"id":"r1","avatar":null}""", R.clearRoomAvatar("r1"))
+        assertEquals("""{"roomId":"r1"}""", R.avatarRead(roomId = "r1"))
+        assertEquals("""{"botId":"b1"}""", R.avatarRead(botId = "b1"))
+    }
 }

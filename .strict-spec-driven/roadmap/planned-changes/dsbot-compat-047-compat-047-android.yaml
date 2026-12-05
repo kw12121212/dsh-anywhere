@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: compat-047-android
+  milestone: dsbot-compat-047
+status: complete
+summary: Android 原生 DS-Bot 升级 0.4.7 兼容基线：版本常量、退役端点退隐与 spike/规格登记
+details: core DsbotVersions.BASELINE_DS_BOT 升 0.4.7（dsh 保持 0.2.2-rc.3）；移除转后台：QueueSteer 删除 canBackgroundFor/moveToBackgroundRequest/BackgroundTarget 与 BotChatPage 的 MoveToBackgroundBar（live.work.canBackground 在 0.4.7 恒空、bot-move-to-background 恒 bot/unsupported，0.4.3 远端按字段存在已自然退隐——若需保留 0.4.3 可用性则按远端版本判定保留入口，设计阶段定夺）；bot-stop-task/bot-task-send 请求构造与停止按钮保留但服务端 bot/unsupported 时显示服务端原因（legacy tasks 在 0.4.7 上游安全归档后基本不出现）；runSpike：ProbesQueueSteer043 的 move-to-background 预期改为 bot/unsupported（0.4.7 实测），新增 ProbesCompat047 探针（update-check 读 0.4.7、state 新键 memoryReview/memoryReviewAvailable/work.delegations/imageLimits 新字段/bots.cleanParts 条件键、local-agents supportsQuota、retired 端点三件套错误形态、new-part {manual,clean} 参数、folder-mkdir 校验错误、session-mentions 空 seqs）；FINDINGS.md 新增「DS-Bot 0.4.7 兼容」节；脱敏夹具 state-full-047.json 等；tech/dsbot-api version-baseline-and-degrade 与 endpoint-inventory-source delta 登记 0.4.7 实测与新端点/退役；android-dsbot 规格中 0.4.3 基准语句、转后台与后台任务条目、连接状态与版本提示条 scenario 更新为 0.4.7 基准（0.4.3/0.3.10 降级行为保留）。JUnit 更新 DsbotVersionsTest 与 QueueSteer 相关用例。
+depends_on: []

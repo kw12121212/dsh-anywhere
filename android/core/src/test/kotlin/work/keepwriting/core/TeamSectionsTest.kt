@@ -75,5 +75,8 @@ class TeamSectionsTest {
         assertEquals("""{"id":"a"}""", r.delete("a"))
         assertEquals("""{"id":"b1","sectionId":"a"}""", r.moveEntry("b1", "a"))
         assertEquals("""{"id":"b1","sectionId":null}""", r.moveEntry("b1", null))
+        // 置顶请求体（android-team-home）：set-flags 只改单条 pinned
+        assertEquals("""{"id":"b1","pinned":true}""", r.pin("b1", true))
+        assertEquals("""{"id":"b1","pinned":false}""", r.pin("b1", false))
     }
 }

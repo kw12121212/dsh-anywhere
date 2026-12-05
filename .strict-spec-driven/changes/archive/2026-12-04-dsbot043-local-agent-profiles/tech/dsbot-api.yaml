@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED: {}
+  MODIFIED:
+    local-agent-endpoints:
+      strength: MUST
+      statement: '本地 Agent 端点（DS-Bot 0.3.10 核对；经 dsh 的 POST /api/bot）：local-agents {} → {available: boolean（DSH 能否注册 LLM adapter）, detected[{route（如 local-claude-code、local-codex-cli）, name, path, version|null, signIn(登录命令文本), signedIn: true|false|null}], custom[{id, name, command, args[], route: ''''local-acp-<id>'''', available}]}（0.4.3 起另有内置 CLI 的配置档路由 local-<cli>@<profileId>，profileId 匹配 ^[a-z0-9][a-z0-9_-]{0,31}$；客户端判定本地路由须按上游 cliOf/splitProfileRoute 取 @ 前的基础路由再比对已知 CLI）（对团队数据只读，但会扫描电脑并可能更新已注册的本地 Agent 路由，首次对找到的 CLI 运行 --version、每 60 秒运行登录检查，各自限时）；local-agent-refresh {} → 同上（清模型缓存与登录探测后重扫；不在上游 READS，只读宿主拒绝）；local-agent-models {route} → [{provider, id, name, reasoning?}]（首次会在电脑上启动该 CLI，未注册路由回 []）；local-agent-add {name, command, args[]} → 条目+route（validateCustom：名称必填截 40、命令为程序名/绝对路径/~/路径/盘符路径且无空白、参数不含换行；电脑上找不到程序名时拒绝）；local-agent-update {id, name?, command?, args?} → 条目+route；local-agent-remove {id} → custom 视图。失败为 {ok:false, error:{code:bot/refused, message}}。0.3.10 hello capabilities 不含本地 Agent 能力名、state 中也无对应字段，入口不门控，页面以 local-agents 应答降级（bot/not-found 说明此远端不支持，available=false 说明无法注册）；local-agents、local-agent-refresh、local-agent-models、local-agent-add 属慢端点。实测与源码核对界定：local-agents 应答与写端点错误应答为本机真实服务只读实测（FINDINGS 第 31 节）；local-agent-models 与写端点成功应答为源码核对，由 mock --manage 覆盖，未改动用户真实本地 Agent；0.4.3 配置档端点（经 /api/bot，TEAM，写端点不在 READS，只读宿主拒绝，失败为 {ok:false, error:{code:bot/refused, message}}）：local-agents 应答顶层新增 profiles[]（与 detected/custom 平级）且 detected[] 每项新增 supportsProfiles: boolean，profiles 条目为 {id, baseRoute, route, name, displayName, configDir, customConfigDir, env, available, path, version, signIn, signedIn}（configDir 为实际生效目录、customConfigDir 为用户自设、env 为对象、signedIn 为探测状态）；local-agent-profile-add {baseRoute, id?, name, configDir?, env?} → profileViewOf 条目（id 缺省由名称 slug 生成；validateProfile：baseRoute 须为支持配置档的内置 CLI（supportsProfiles），名称去空白必填截 32，id 去空白转小写后匹配 ^[a-z0-9][a-z0-9_-]{0,31}$，configDir 须专用绝对子目录且非全局目录，env 键值经白名单校验并拒绝 PATH/DS_BOT_* 等被禁键；重名 id 或已删除/仍被 Bot 引用的 id 拒绝；成功会在电脑上建目录并触发登录探测与目录刷新）；local-agent-profile-update {baseRoute, id 或 route, name?, configDir?, env?} → profileViewOf 条目（未知条目回 Unknown profile）；local-agent-profile-remove {baseRoute, id 或 route} → profilesView 列表（路由进入 retiredProfiles，同 id 不可复用）。实测与源码核对界定：profiles 键集与写端点错误应答为本机 0.4.3 实测或写入前被拒实测（FINDINGS 登记），源码位置 src/host/local-agents/index.js（localAgentsEndpoint、profileViewOf、findProfile、profile-add/update/remove 分支）与 engines.js（PROFILE_ID_RE、validateProfile、supportsProfiles）'
+      rationale: 本地 Agent 端点首次被手机端消费，应答不在 state 中、会在电脑上运行 CLI，登记字段、门控方式、慢端点与取证边界作为单一事实来源，避免后续变更误按 hello 门控或在取证时启动 CLI
+      enforcement:
+        method: review
+        detail: core JUnit（LocalAgentsTest）覆盖 profiles 解码容错、supportsProfiles 门控、id 规范化后校验边界、名称限长、请求体字面值；源码核对位置：ds-bot 0.4.3 src/host/local-agents/index.js（localAgentsEndpoint 应答 profiles 顶层键、profileViewOf、findProfile、profile-add/update/remove），engines.js（PROFILE_ID_RE、validateProfile、supportsProfiles、validateProfileEnv、defaultProfileDir）
+  REMOVED: {}

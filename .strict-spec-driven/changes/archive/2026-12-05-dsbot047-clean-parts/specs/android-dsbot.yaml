@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    dsbot047-clean-parts:
+      strength: MUST
+      statement: 连接 DS-Bot 0.4.7 时，Android 私聊提供干净分段标注与主动弃置入口：(1) 分段标注：私聊的「旧分段」切换对话框对命中 state.bots[].cleanParts 的分段显示「已弃置」标注（置灰样式，可读出该段内容但不接续）；(2) 开干净新段：聊天操作行溢出菜单提供「开干净新段」，经 POST /api/bot new-part {botId, sessionId?, manual:true, clean:true} 提交（0.4.7 /new-part 命令等价，成功应答 {sessionId}），成功后进入 bare 起步（无 handoff note、不接续旧段上下文）的新分段并刷新团队状态，在途期间入口禁用防重复提交；(3) 降级与拒绝：服务端拒绝（含旧远端 0.4.3 无溢出时的 bot/refused「无需恢复切换」）按既有 new-part 错误文案可读展示且不自动重试、状态不变；0.4.7 起拒绝文案 "This conversation does not need a recovery switch"（无 overflow 字样）与 0.4.3 旧文案均映射到本地化提示；既有「新分段」入口（普通开段）、溢出修复卡与找回会话行为不变；rooms[].cleanParts 只解码不展示；文案随 App 语言切换中英文。
+      scenarios:
+        clean-part-marked:
+          - GIVEN: 远端 0.4.7 的某 Bot 有 3 个分段，其中第 1 段为干净分段（cleanParts 含其 sessionId）
+          - WHEN: 打开该 Bot 私聊的「旧分段」对话框
+          - THEN: 第 1 段显示「已弃置」标注且置灰，其余分段正常显示，点按仍可查看该段历史
+        start-clean-part:
+          - GIVEN: 远端 0.4.7 的某 Bot 私聊页空闲
+          - WHEN: 从溢出菜单点「开干净新段」
+          - THEN: 发出 new-part {botId, manual:true, clean:true}，成功后进入无 handoff note 的新分段，旧段归档为干净分段并在分段列表标注「已弃置」
+        old-remote-refuses-readably:
+          - GIVEN: 远端 0.4.3 的某 Bot 无溢出
+          - WHEN: 点「开干净新段」
+          - THEN: 显示「当前对话无需恢复开新段」类可读提示，分段与状态不变，不自动重试
+  MODIFIED: {}
+  REMOVED: {}

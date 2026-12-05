@@ -8,8 +8,10 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.material3.MaterialTheme
 import work.keepwriting.core.PhonePrefs
+import work.keepwriting.dshanywhere.ui.theme.AppTheme
+import work.keepwriting.dshanywhere.ui.theme.deepSeekPalette
+import work.keepwriting.dshanywhere.ui.theme.teamColorScheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,14 +51,13 @@ class MainActivity : ComponentActivity() {
             val phone = graph.phone
             val dark = PhonePrefs.isDark(phone.appearance, androidx.compose.foundation.isSystemInDarkTheme())
             val baseContext = androidx.compose.ui.platform.LocalContext.current
-            // 团队偏好（dsbot-prefs-theme）：有团队主题时配色取主题与强调色，明暗仍按本机外观
+            // 团队偏好（dsbot-prefs-theme）：有团队主题时配色取主题与强调色，明暗仍按本机外观；
+            // 自定义主题（dsbot043-appearance）按 prefs.themes 的明暗两套呈现；
+            // 未连接统一 DeepSeek 品牌主题（unconnected-theme），不再走系统动态配色/Material 默认色
             val team = graph.teamPrefs
             val scheme = when {
-                team != null -> teamColorScheme(work.keepwriting.core.TeamPrefs.palette(team, dark), dark)
-                android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S ->
-                    if (dark) androidx.compose.material3.dynamicDarkColorScheme(baseContext) else androidx.compose.material3.dynamicLightColorScheme(baseContext)
-                dark -> androidx.compose.material3.darkColorScheme()
-                else -> androidx.compose.material3.lightColorScheme()
+                team != null -> teamColorScheme(work.keepwriting.core.TeamPrefs.palette(team, dark, graph.userThemes), dark)
+                else -> teamColorScheme(deepSeekPalette(dark), dark)
             }
             // 系统栏跟随应用外观（而非主题父类或系统）：图标明暗随之切换，否则浅色页上白图标、深色页上黑图标不可读；
             // Android 15 以下不强制沉浸，栏底色同步为界面底色（15+ 栏透明、这两项设置无效）
@@ -76,7 +77,7 @@ class MainActivity : ComponentActivity() {
             val lang = phone.lang
             val localized = remember(lang, baseContext) { localizedContext(baseContext, lang) }
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalContext provides localized) {
-            MaterialTheme(colorScheme = scheme) {
+            AppTheme(colorScheme = scheme, dark = dark) {
                 // 聊天布局、动画与 Enter 行为按团队偏好（dsbot-prefs-theme）；未连接时为缺省
                 androidx.compose.runtime.CompositionLocalProvider(LocalTeamPrefs provides (team ?: work.keepwriting.core.TeamPrefs.DEFAULT)) {
                 Surface(modifier = Modifier.fillMaxSize()) {

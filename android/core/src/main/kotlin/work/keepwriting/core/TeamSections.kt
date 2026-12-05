@@ -81,5 +81,9 @@ object TeamSections {
         /** 把条目移入分组（sectionId 为 null 时移出）：set-flags 只改这一个条目。 */
         fun moveEntry(entryId: String, sectionId: String?): String =
             """{"id":${q(entryId)},"sectionId":${sectionId?.let { q(it) } ?: "null"}}"""
+
+        /** 置顶/取消置顶（android-team-home）：set-flags 只改这一个条目的 pinned。 */
+        fun pin(entryId: String, pinned: Boolean): String =
+            """{"id":${q(entryId)},"pinned":$pinned}"""
     }
 }

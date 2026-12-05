@@ -110,7 +110,7 @@ private class Loaded(val pending: Pending, val name: String, val bitmap: Bitmap)
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun AvatarLibraryPage(botId: String, botShape: String?, api: ManageApi, onDone: () -> Unit) {
+fun AvatarLibraryPage(botId: String?, botShape: String?, api: ManageApi, onDone: () -> Unit, roomId: String? = null) {
     val context = LocalContext.current
     val items = remember { mutableStateListOf<AvatarLibrary.Item>() }
     var total by remember { mutableStateOf(0) }
@@ -126,8 +126,8 @@ fun AvatarLibraryPage(botId: String, botShape: String?, api: ManageApi, onDone: 
     var deleting by remember { mutableStateOf<AvatarLibrary.Item?>(null) }
     // 列表代次：每次从头刷新加一，过期应答丢弃（加载更多进行中也能发起刷新）
     var generation by remember { mutableStateOf(0) }
-    // 与详情页「移除照片」同键（act 拼成 "$botId:photo"），二者互斥
-    val photoKey = "$botId:photo"
+    // 与详情页「移除照片」同键（act 拼成 "$botId:photo"），二者互斥；群头像（dsbot043-presets-room-avatar）走 update-room
+    val photoKey = "${roomId ?: botId}:photo"
     fun named(name: String, text: String) = name + tr("：", ": ") + text
 
     fun load(offset: Int) {
@@ -211,7 +211,6 @@ fun AvatarLibraryPage(botId: String, botShape: String?, api: ManageApi, onDone: 
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(tr("头像库", "Avatar library"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         Text(
             tr("点选照片设为头像；长按可删除。导入的照片会裁成方形并压缩。", "Tap a photo to use it; long-press to delete. Imported photos are cropped square and compressed."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp),
@@ -243,7 +242,11 @@ fun AvatarLibraryPage(botId: String, botShape: String?, api: ManageApi, onDone: 
                         onClick = {
                             if (photoKey !in api.inFlight) {
                                 error = null
-                                api.action(photoKey, "update-bot", work.keepwriting.core.BotManage.Requests.updatePhoto(botId, botShape, item.image), { onDone() }) { error = it }
+                                if (roomId != null) {
+                                    api.action(photoKey, "update-room", work.keepwriting.core.GroupManage.Requests.setRoomAvatar(roomId, item.image), { onDone() }) { error = it }
+                                } else {
+                                    api.action(photoKey, "update-bot", work.keepwriting.core.BotManage.Requests.updatePhoto(botId ?: "", botShape, item.image), { onDone() }) { error = it }
+                                }
                             }
                         },
                         onLongClick = { deleting = item },

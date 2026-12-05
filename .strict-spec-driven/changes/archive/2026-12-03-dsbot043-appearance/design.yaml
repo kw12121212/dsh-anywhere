@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-appearance
+approach:
+  - 按已归档的 0.4.3 变更模式（spike → core → app → mock → 测试 → 验收）：先以只读与写入前被拒探针核对 0.4.3 appearance 契约并沉淀 FINDINGS 与脱敏夹具；core 在 TeamPrefs 内加 fei 调色板与 my-* 主题解析（prefs.themes 容错解码、themeLabel/palette 按解析结果取值），新建 ChatBackground 纯逻辑对象解码 bots/rooms 的 background 与 prefs.appearance.background（color/gradient/image + blur/dim/surface/fit/angle 容错解码、渲染参数派生、请求体与 background-picture 应答）；app 在团队偏好页扩主题列表、在两个聊天页加背景渲染层（paint → 变暗遮罩 → 主题色 surface% 遮罩，图片经只读通道拉取并按 id 内存缓存）、在两个详情页加选择/清除入口；mock 按源码核对模拟 prefs.themes/appearance/背景字段与 set-chat-background/background-picture 端点及 /mock/appearance 开关。
+decisions:
+  theme-resolution-043:
+    decision: '主题解析：内置主题表加 fei（明暗各 8 色对齐 client.js THEMES）；prefs.themes 存在时按 my-* 正则过滤解码出 {label, light, dark}，采用标准为明暗两套中手机用到的 7 个色键（bg/bubble/card/text/user/userText/accent）全部为合法 #rrggbb——sidebar 手机不渲染、缺失容忍；缺任一手机用色或形态不符的项丢弃（回退 DeepSeek），TeamPrefs.themeLabel/palette 接受解析表参数；未知 id（含被删除的在用主题，服务端会回落默认）回退 DeepSeek 配色、名称显示原始 id，与网页端一致。fei 的 serif 回复字体为网页端 css 注入，手机端不复刻（仅配色一致）。'
+    rationale: 服务端 cleanTheme 保证落盘主题必有完整 8 色，7 色采纳标准在实际远端上不可区分地等价于 8 色；对 sidebar 的缺失容忍与网页端 readAppearance 丢弃不可用字段的取向一致——他端写入的坏主题不破坏整个 App 配色。
+  phone-background-write:
+    decision: 手机端聊天背景写范围：聊天详情页提供颜色/渐变两类背景的选择（本地按 cleanBackground 规则校验 hex/angle）与清除（null）；图片背景、blur/dim/surface 微调与团队级背景设置不做（渲染全部支持）。
+    rationale: 计划变更明确不做 background-add（手机无上传路径，图片背景设不了）；blur/dim/surface 是网页端滑杆微调，属电脑端精修；团队级背景影响全部聊天，入口留在网页端——与里程碑 intake 对 api 高敏感操作的手机收敛取向一致（phone-write-scope 先例）。
+  background-render-layers:
+    decision: 背景渲染对齐网页端三层模型：底层 paint（颜色/按角度线性渐变/图片按 fit 铺），其上变暗遮罩（浅色白、深色黑，alpha=dim%），再上主题面色遮罩（alpha=surface%，默认 88）；消息气泡等表面保持主题色不透明（网页端卡片本就 ≥94% 不透明）。模糊对图片层应用（Android 12+ Modifier.blur，更低版本无模糊降级）；渐变角度按三角函数换算 Brush.linearGradient 端点。
+    rationale: client.js 的 body::before(paint+blur) 与 body::after(dim veil + surface wash) 是网页端的实际绘制顺序，逐层复刻可在手机上得到一致的视觉结果，同时避免把每个表面做成半透明的过度工程。
+  background-picture-read-cache:
+    decision: background-picture 属 READS 白名单（只读宿主可读）：经 ManageApi.read 只读通道按 id 拉取 {id,mime,image:dataURL}，进程内按 id LruCache 缓存解码位图（上限约 4 张），失败或 null 时该聊天回退纯背景（无图）并保留颜色/遮罩；不落盘。
+    rationale: 12MB 上限的 dataURL 每次进聊天页重复拉取代价高；只读通道与 api-audit 同构（READS 白名单先例）；图片是团队共享内容而非机密，内存缓存即可，磁盘缓存引入失效与清理复杂度。
+alternatives:
+  - option: 手机端完整主题编辑器（新建/编辑 my-* 主题与全部背景参数）
+    reason: 网页端主题编辑器含取色器、基础色联动（moveBasics）与图片上传；手机无上传路径，且计划变更已将主题编辑划出（只在列表中选择），做全套编辑器超出计划范围并显著扩大测试面。
+  - option: 按会话把背景图缓存到磁盘文件
+    reason: 图片以内容寻址（sha256 id）存放且拉取是幂等只读，内存 LruCache 已覆盖会话内切换；磁盘缓存要处理清理与私目录增长，收益不成比例。
+risks:
+  - 大图（至多 12MB）解码的内存峰值：以 BitmapFactory inSampleSize 按目标尺寸降采样后再入缓存，失败降级为无图背景。
+  - 渐变角度与 CSS linear-gradient 的视觉差异及低版本无模糊：以端点换算近似并接受降级（设计决策已记录），验收以整体观感一致为准。

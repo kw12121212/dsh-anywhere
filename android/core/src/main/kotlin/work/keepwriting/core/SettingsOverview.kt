@@ -32,6 +32,7 @@ object SettingsOverview {
         data object Connectors : NavTarget
         data object Im : NavTarget
         data object McpAccess : NavTarget
+        data object ApiAccess : NavTarget
         data object ComputerSettings : NavTarget
         data object Capabilities : NavTarget
         data object Secrets : NavTarget
@@ -280,7 +281,9 @@ object SettingsOverview {
         // ---- Connect tile ----
         val hasConnectors = ConnectorSettings.has(state)
         val hasIm = ImBridges.has(state)
-        val hasMcp = McpAccess.has(state)
+        val hasApi = ApiAccess.has(state)
+        // 0.4.3 含 api 视图时外部 API 取代 MCP 访问（dsbot043-api-access 设计决策 api-presence-gating）
+        val hasMcp = McpAccess.has(state) && !hasApi
         val connView = ConnectorSettings.view(state)
         val imView = ImBridges.view(state)
         val mailAccounts = connView?.mail?.accounts.orEmpty()
@@ -290,7 +293,7 @@ object SettingsOverview {
         val phoneOn = phoneObj?.bool("on") == true
         val phoneOnline = phoneOn && phoneObj?.str("status") == "online" &&
             phoneObj.arr("phones").any { (it as? Json.Value.Object)?.bool("connected") == true }
-        val connectTile = if (!hasConnectors && !hasIm && !hasMcp) {
+        val connectTile = if (!hasConnectors && !hasIm && !hasMcp && !hasApi) {
             null
         } else {
             val connectedCount = mailAccounts.size + activeApps.size + imConns.size + (if (phoneOnline) 1 else 0)
@@ -305,6 +308,7 @@ object SettingsOverview {
             val target = when {
                 hasConnectors -> NavTarget.Connectors
                 hasIm -> NavTarget.Im
+                hasApi -> NavTarget.ApiAccess
                 else -> NavTarget.McpAccess
             }
             ConnectTile(connectedCount = connectedCount, chips = chips, target = target)
@@ -375,8 +379,10 @@ object SettingsOverview {
 
         // ---- Appearance tile ----
         val prefs = TeamPrefs.decode(state) ?: TeamPrefs.DEFAULT
-        val light = TeamPrefs.palette(prefs, dark = false)
-        val dark = TeamPrefs.palette(prefs, dark = true)
+        // 自定义主题（dsbot043-appearance）：双色板与主题名按 prefs.themes 解析结果取值
+        val userThemes = TeamPrefs.decodeThemes(state)
+        val light = TeamPrefs.palette(prefs, dark = false, userThemes = userThemes)
+        val dark = TeamPrefs.palette(prefs, dark = true, userThemes = userThemes)
         val effects = state?.obj("prefs")?.str("effects")?.takeIf { it == "reduced" || it == "off" } ?: "full"
         val effectsLabel = when (effects) {
             "reduced" -> I18n.tr("减弱", "Reduced")
@@ -386,7 +392,7 @@ object SettingsOverview {
         val layoutText = TeamPrefs.layoutLabel(prefs.layout)
         val appearanceMeta = listOfNotNull(layoutText, effectsLabel).joinToString(" · ")
         val appearanceTile = AppearanceTile(
-            themeLabel = TeamPrefs.themeLabel(prefs.theme),
+            themeLabel = TeamPrefs.themeLabel(prefs.theme, userThemes),
             lightBg = light.bg,
             lightAccent = light.accent,
             darkBg = dark.bg,
@@ -498,6 +504,17 @@ object SettingsOverview {
                     null -> null to RowTone.NORMAL
                 }
                 add(PageRow("mcp", I18n.tr("MCP 访问", "MCP access"), badge, tone, NavTarget.McpAccess))
+            }
+            if (hasApi) {
+                val apiView = ApiAccess.view(state)
+                val (badge, tone) = when (apiView?.let { ApiAccess.status(it) }) {
+                    is ApiAccess.Status.Error -> I18n.tr("出错", "Error") to RowTone.ERROR
+                    is ApiAccess.Status.Running -> I18n.tr("运行中", "Running") to RowTone.OK
+                    is ApiAccess.Status.Readonly -> I18n.tr("只读", "Read-only") to RowTone.WARN
+                    ApiAccess.Status.Off -> I18n.tr("已关闭", "Off") to RowTone.NORMAL
+                    null -> null to RowTone.NORMAL
+                }
+                add(PageRow("api", I18n.tr("外部 API", "External API"), badge, tone, NavTarget.ApiAccess))
             }
         }
 

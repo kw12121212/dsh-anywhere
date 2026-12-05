@@ -1,0 +1,73 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-appearance-043
+scene:
+  title: 选择团队主题并查看与设置聊天背景
+  area: android
+  actors:
+    - name: phone-user
+      role: 已配对手机的团队成员，用网页端建过自定义主题与背景，现在想在手机上看效果并调整自己聊天的背景
+  preconditions:
+    - 远端为 DS-Bot 0.4.3 且 App 在线；团队已启用 fei 主题、建有一个 my-* 自定义主题，并设置了团队渐变背景与某群的图片背景
+operations:
+  ADDED:
+    exception_flows:
+      set-fails:
+        trigger: set-chat-background 被服务端拒绝（如只读宿主或非法参数）
+        steps:
+          show-reason:
+            action: 详情页显示服务端原因，背景设置保持原值，在途期间按钮禁用
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-background-043
+      picture-missing:
+        trigger: background-picture 对该 id 返回 null 或读取失败
+        steps:
+          degrade:
+            action: 该聊天回退为无图背景（遮罩按参数保留），不弹错误，其他聊天不受影响
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-background-043
+      theme-removed:
+        trigger: 在用的自定义主题被网页端删除
+        steps:
+          fallback:
+            action: App 回退 DeepSeek 配色，主题列表不再显示该主题
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: team-prefs
+    main_flow:
+      open-prefs:
+        action: 打开团队偏好页，主题列表显示 DeepSeek、Mono、Paper、Moonlight、Fei 与自定义主题（显示其名称），Fei 选中
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: team-prefs
+      pick-custom-theme:
+        action: 选择自定义主题，App 全局配色切换为该主题当前明暗的一套 8 色
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: team-prefs
+      open-team-bg-chat:
+        action: 打开一个未设自身背景的私聊，聊天页按团队渐变背景渲染（背景 → 变暗遮罩 → 主题色遮罩），消息气泡仍按主题配色
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-background-043
+      open-image-bg-room:
+        action: 打开设了图片背景的群聊，图片按铺法呈现并应用模糊与变暗，随后返回私聊
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-background-043
+      set-color-background:
+        action: 进入 Bot 详情页的「聊天背景」，选择颜色背景保存，回到私聊看到该色生效
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-background-043
+      clear-background:
+        action: 再次进入「聊天背景」选择清除，私聊回到团队背景
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-background-043
+  MODIFIED: {}
+  REMOVED: {}

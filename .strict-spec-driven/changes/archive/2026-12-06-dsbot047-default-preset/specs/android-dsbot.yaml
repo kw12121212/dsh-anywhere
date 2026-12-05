@@ -1,0 +1,45 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    team-prefs:
+      strength: MUST
+      statement: 团队页提供「团队偏好」：可修改主题（DeepSeek、Mono、Paper、Moonlight、Fei 与团队的自定义主题——prefs.themes 的 my-* 项，显示其名称；未知或已不存在的主题回退 DeepSeek 配色、名称显示原始 id）、强调色（或主题默认）、消息布局（气泡或平铺）、头像动画等级（安静、普通、活泼）、Enter 键发送或换行与新 Bot 默认模型，保存后网页端显示相同偏好；消息宽度不在手机上提供，手机修改其他偏好时服务端已存的宽度、外观（appearance）与主题表（themes）不变。App 按团队偏好显示：界面配色取团队主题与强调色（明暗仍按本机外观，自定义主题按其明暗两套 8 色呈现），私聊与群聊按布局显示气泡或平铺，动画等级为安静时工作中指示不做动画，Enter 键发送开启时输入法回车即发送；网页端改了偏好后 App 随之更新。0.3.10 远端主题仍为四套内置且行为不变。0.4.7 起另提供「新建 Bot 默认预设」设置（presets 应答含 dsBotDefault 键时显示）：选项为 DS Bot 默认、presets 可用项（损坏项标注不可选）与不使用，保存经 set-prefs {defaultBotPreset} 单次发出不自动重试，服务端拒绝显示原因且当前显示不变；新建 Bot 表单的 Agent 预设初值取该团队默认。
+      scenarios:
+        theme-accent:
+          - GIVEN: 团队主题为 Paper、本机外观为浅色
+          - WHEN: 在团队偏好页改为 Moonlight 并选一个强调色
+          - THEN: App 立即换成 Moonlight 浅色配色与所选强调色，网页端同步；把本机外观改为深色后显示 Moonlight 深色配色，团队偏好不变
+        layout:
+          - GIVEN: 消息布局为气泡
+          - WHEN: 改为平铺
+          - THEN: 私聊与群聊的消息不再画气泡、整宽显示；网页端同样为平铺
+        motion:
+          - GIVEN: 动画等级为普通，某个 Bot 正在工作
+          - WHEN: 改为安静
+          - THEN: 该 Bot 私聊里的工作中指示不再动画；网页端同步为安静
+        enter:
+          - GIVEN: Enter 键发送开启
+          - WHEN: 关闭后在私聊输入框按回车
+          - THEN: 回车换行而不发送；重新开启后回车即发送
+        width-kept:
+          - GIVEN: 网页端把消息宽度设为 90%
+          - WHEN: 在手机上修改主题
+          - THEN: 服务端的消息宽度仍为 90%；手机上不显示宽度设置
+        fei-and-custom-theme:
+          - GIVEN: 团队当前主题为 fei，且网页端建有一个自定义主题（my-*，名称「夜航」）
+          - WHEN: 打开团队偏好页并选择「夜航」
+          - THEN: App 配色按「夜航」的明暗两套 8 色呈现、本机明暗切换随之取对应一套，网页端同步；Fei 仍在列表中；团队删除「夜航」后 App 回退 DeepSeek 配色且列表不再显示该项
+        default-bot-preset:
+          - GIVEN: 远端 0.4.7 且 presets 应答含 dsBotDefault 与两个可用预设
+          - WHEN: 在团队偏好把「新建 Bot 默认预设」设为其中之一并新建 Bot
+          - THEN: 保存经 set-prefs defaultBotPreset 生效，新建 Bot 表单预设初值为该默认，网页端显示相同设置
+        old-remote-hides-preset-row:
+          - GIVEN: 远端 0.4.3（presets 无 dsBotDefault 键）
+          - WHEN: 打开团队偏好
+          - THEN: 不显示「新建 Bot 默认预设」行，其余偏好照常
+  REMOVED: {}

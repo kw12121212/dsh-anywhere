@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-047-baseline
+  status: proposed
+summary:
+  what:
+    - macOS 原生客户端的已测基准从 DS-Bot 0.4.3 升到 0.4.7（dsh 保持 0.2.2-rc.3），连接 0.4.7 远端不再显示版本提示条
+    - 退役端点的既有降级确认：bot-stop-task（ChatBarsViews/RoomChatView 停止后台任务按钮）经 BotManage.errorText 原样显示服务端 bot/unsupported message；后台任务条按 bots[].tasks/rooms[].tasks 字段存在门控，0.4.7 上游安全归档后基本不出现——无 UI 代码改动，macos-app 规格补退役语义
+  why:
+    - 本机 WSL dsh 服务已升 npm ds-bot 0.4.7（实测 update-check current=0.4.7、dsh 0.2.2-rc.3），macOS 基准仍 0.4.3 导致连接后一直显示版本不一致提示条；请求者要求全面升级
+scope:
+  in:
+    - DshCore：DsbotVersions.baselineDsBot 0.4.3→0.4.7（注释同步 dsbot-compat-047 实测出处）；XCTest：FeedResumeTests/SessionTransportTests/DsbotSystemTests 的基准用例改用 update-check-047.json（testdata/dsbot 共享夹具）并补 0.4.3 旧基准不一致断言；macos-app 规格：版本提示条与后台任务条目的 0.4.7 语义 delta
+  out:
+    - 0.4.7 新功能实现（dsbot-047-chat/dsbot-047-manage 承接）；Windows 基线（windows-047-baseline 变更）；DshCore 解码逻辑改动（0.4.7 新字段由后续功能变更承接）；dsh 基准升级
+unchanged_behavior:
+  - 连接 0.4.3/0.3.10 远端：提示条按既有语义显示且功能尽力可用；后台任务条按字段存在照常、停止失败显示服务端原因；feed 轮换续传、设置族、模型服务商链路照旧（0.4.7 协议实测不变）
+roadmap:
+  milestone: dsbot-compat-047
+  planned_change: macos-047-baseline

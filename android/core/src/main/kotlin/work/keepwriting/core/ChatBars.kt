@@ -313,6 +313,53 @@ object ChatBars {
         }.take(LIST_MAX)
     }
 
+    // ---- 群工作委派（0.4.7 live.work.delegations） ----
+
+    /** 一条群委派（0.4.7 groups.js roomDelegationsView）：finishedAt/resultSeq 仅终态且可见时出现。 */
+    data class Delegation(
+        val id: String,
+        val botId: String,
+        val status: String,
+        val startedAt: Long?,
+        val finishedAt: Long?,
+        val resultSeq: Long?,
+    )
+
+    /**
+     * 群聊：live work.delegations[roomId] 的委派列表（active 升序在前、settled 降序在后，
+     * 服务端已排序；每群 active 100 + settled 12），保持顺序截断 LIST_MAX。
+     * 0.4.3 及更早远端无该键 → 空表（UI 整块隐藏）。
+     */
+    fun delegations(state: Json.Value.Object?, roomId: String): List<Delegation> {
+        val list = state?.obj("work")?.obj("delegations")?.arr(roomId) ?: return emptyList()
+        return list.mapNotNull { v ->
+            val o = v as? Json.Value.Object ?: return@mapNotNull null
+            Delegation(
+                id = o.str("id") ?: return@mapNotNull null,
+                botId = o.str("botId") ?: return@mapNotNull null,
+                status = o.str("status") ?: "running",
+                startedAt = o.num("startedAt"),
+                finishedAt = o.num("finishedAt"),
+                resultSeq = o.num("resultSeq"),
+            )
+        }.take(LIST_MAX)
+    }
+
+    /** 委派状态标签（中英随 App 语言；未知状态显示原文兜底）。 */
+    fun delegationStatusLabel(status: String, lang: ChatBars.Lang = I18n.lang): String {
+        val zh = lang == ChatBars.Lang.ZH
+        return when (status) {
+            "running" -> if (zh) "进行中" else "Running"
+            "paused" -> if (zh) "已暂停" else "Paused"
+            "needs_verification" -> if (zh) "待确认" else "Needs verification"
+            "stopping" -> if (zh) "停止中" else "Stopping"
+            "done" -> if (zh) "已完成" else "Done"
+            "failed" -> if (zh) "失败" else "Failed"
+            "stopped" -> if (zh) "已停止" else "Stopped"
+            else -> status
+        }
+    }
+
     // ---- 小工具 ----
 
     private fun botOf(state: Json.Value.Object?, botId: String): Json.Value.Object? =

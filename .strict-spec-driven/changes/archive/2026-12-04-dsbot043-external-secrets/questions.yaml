@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-external-secrets
+open: []
+resolved:
+  - id: requirement-problem
+    question: 解决什么问题？
+    context: 路线图计划变更 dsbot043-external-secrets：0.4.3 的 1Password 外部密钥引用目前在手机上只读展示标签，引用不可见不可改、状态不可刷新、出错原因不可见。
+    answer: 外部密钥条目在手机上可展开查看引用并编辑（本地严格校验 op:// 语法）、可点「刷新」重新读取、出错时显示服务端给出的原因；新增密钥时可选择存为 1Password 引用。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 可观察的结果是什么？
+    context: 验收：mock 与网页端一致；runSpike 只读实测 secret-refresh-external 应答。
+    answer: 外部条目展开显示完整 op:// 引用与读取状态（读取中/已就绪/出错），引用可编辑保存（保存后两端一致），「刷新」后状态随 state 更新，出错条目显示 externalError 原因；以引用方式新增的密钥在网页端同为外部条目。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这个变更？
+    context: 0.4.3 secrets.js 新增外部密码管理器支持（kind=external、secret-set 引用分支、secret-refresh-external）。
+    answer: DS-Bot 0.3.10 → 0.4.3 升级引入的 1Password 引用能力需要手机端跟进（里程碑 dsbot-043-manage 的计划变更）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 不做什么？
+    context: 计划变更 details 只列引用编辑、刷新、出错原因与新增为引用。
+    answer: 不做：1Password 账户配置（set-prefs secretProviders.onepassword.account）、外部条目替换为存储值（网页端同样不提供）、resolve:true 的主动批量解析（网页端刷新按钮也为空参调用）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 怎么理解需求？
+    context: 「与网页端一致」指密钥页外部条目交互与网页端 SecretRow/ReferenceEditor 同构。
+    answer: 引用编辑对应网页端 ReferenceEditor（secret-set {name, reference}，op://vault/item/[section/]field 严格语法）；刷新对应网页端空参 secret-refresh-external（READS，只读宿主可用）→ {refreshed:true} 后经 state 更新 externalStatus（pending/ready/error）与 externalError（≤200 字符）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

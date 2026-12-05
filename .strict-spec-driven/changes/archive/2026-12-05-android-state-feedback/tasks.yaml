@@ -1,0 +1,40 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-state-feedback
+sections:
+  Implementation:
+    state-baseline:
+      text: 实施前按 android-visual-evidence 截基线（api31 浅/深）：团队页加载/空态、私聊与群聊空态、错误面板（停 mock 触发）、总览、含 InfoLine 成功提示的页面（Bot 详情 flash）；记录行为基线。
+      status: complete
+      command: adb
+    status-panel:
+      text: ui/components 新增 StatusPanel(icon,title,body,actions,tonal)；ShellRouter 四面板（NativeErrorPage/ReauthPanel/ForbiddenPanel/TunnelGatePanel）逐字迁移文案与动作；聊天/团队空态（还没有消息/群聊还没有消息/搜索无结果）迁 StatusPanel 空态变体。
+      status: complete
+    skeleton-loading:
+      text: ui/components 新增 ListSkeleton(rows)（rememberReducedMotion 时静态）；TeamPage 加载态与各页整页「读取中…」文本迁骨架（AboutDsBot 未连接分支、MemoryPages、FolderPages、BotTaskDetailPage 等整页场景；页内列表局部提示保留）；删除 NativeShell.kt 死代码 SkeletonPage 与 page_skeleton_title 字符串。
+      status: complete
+    snackbar-channel:
+      text: NativeShellConnection 增主线程 snackbar 队列（mutableStateList），ShellScaffold 的 Scaffold 挂 SnackbarHost 并以 LaunchedEffect 消费；flash 成功类提示（如文件夹已保存）与聊天 postNotice 成功/信息类投递 Snackbar；错误类保留行内错误色。
+      status: complete
+    pull-refresh:
+      text: TeamPage 与 SettingsOverviewPage 内容套 material3 PullToRefreshBox：onRefresh 分别走 connection.retry() 与总览 round 自增，isRefreshing 按 pullrefresh-state-source 问题的答案实现；不新增请求类型。
+      status: complete
+  Testing:
+    app-build:
+      text: android/gradlew -p android assembleDebug 构建通过（tech 规则 android-build-outside-gate）。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    full-regression:
+      text: 完整回归（安装依赖+类型检查+构建+覆盖率门槛+端到端+Android core+macOS DshCore+Windows Dsh.Core）通过，随后 strict-spec-cli verify android-state-feedback。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    feedback-after-screenshots:
+      text: 复验行为（返回栈/设置覆盖层/错误面板动作）后截 after 对照（api31 浅/深 × 与基线同页）；含 Snackbar 成功提示、下拉刷新与 reduced-motion 下骨架静态的证据截图。
+      status: complete
+      command: adb
+testing_gates:
+  validation_task: full-regression
+  unit_test_task: app-build

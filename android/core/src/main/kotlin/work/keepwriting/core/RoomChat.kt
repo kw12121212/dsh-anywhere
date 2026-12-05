@@ -70,7 +70,7 @@ object RoomChat {
             if (item is ChatRender.Item.Message && !item.fromUser) {
                 val sp = speakerOf(raw, roster)
                 if (sp?.name != null) {
-                    out.add(item.copy(speakerName = sp.name, speakerColor = sp.color))
+                    out.add(item.copy(speakerName = sp.name, speakerColor = sp.color, speakerBotId = sp.botId, at = raw.time))
                     out.addAll(ChatRender.extras(raw))
                     continue
                 }
@@ -78,7 +78,8 @@ object RoomChat {
             out.add(item)
             out.addAll(ChatRender.extras(raw))
         }
-        return out
+        // 时间分隔与私聊同源插入（android-chat-polish，共用 ChatRender.insertTimeSeparators）
+        return ChatRender.insertTimeSeparators(out)
     }
 
     fun speakerOf(item: DsbotModels.ChatItem, roster: Map<String, Speaker> = emptyMap()): Speaker? {

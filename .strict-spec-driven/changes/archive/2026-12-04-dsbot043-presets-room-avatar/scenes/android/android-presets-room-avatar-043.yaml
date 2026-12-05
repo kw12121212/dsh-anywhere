@@ -1,0 +1,50 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-presets-room-avatar-043
+scene:
+  title: 为 Bot 选 Agent 预设并为群设置头像
+  area: android
+  actors:
+    - name: phone-user
+      role: 想给 Bot 换用 Harness 预设、给群配照片头像的团队成员
+  preconditions:
+    - 远端为 DS-Bot 0.4.3 且 App 在线；presets 返回一个可用与一个损坏预设；某群无头像且头像库有一张照片
+operations:
+  ADDED:
+    main_flow:
+      pick-preset:
+        action: 在 Bot 详情编辑打开「Agent 预设」：损坏项禁选并显示原因，选可用项保存
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: bot-manage
+      set-room-avatar:
+        action: 在群详情「群头像」从头像库选照片保存，团队页群条目与群聊头部显示该头像（imageRef 经 avatar 端点读取）
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: group-manage
+      remove-room-avatar:
+        action: 移除群头像，两端回落为无头像
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: group-manage
+    exception_flows:
+      preset-refused:
+        trigger: 保存的预设已被删除或损坏（服务端拒绝）
+        steps:
+          show-reason:
+            action: 显示服务端给出的原因，设置不变、不静默回退
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: bot-manage
+      absent-features:
+        trigger: 远端为 0.3.10（无 presets 端点、未声明 room-avatars）
+        steps:
+          no-ui:
+            action: Bot 表单无「Agent 预设」项，群详情无「群头像」设置，其余照常
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: bot-manage
+  MODIFIED: {}
+  REMOVED: {}

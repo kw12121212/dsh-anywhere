@@ -304,13 +304,19 @@ public sealed class FeedAndConnectionTests
     }
 
     [Fact]
-    public void Versions_Baseline043_AndSemverCompare()
+    public void Versions_Baseline047_AndSemverCompare()
     {
-        var updateValue = DshJson.Parse(TestFixtures.DsbotText("update-check-043.json"))!.AsObject!["value"]!;
+        var updateValue = DshJson.Parse(TestFixtures.DsbotText("update-check-047.json"))!.AsObject!["value"]!;
         var remote = DsbotVersions.FromUpdateCheck(updateValue);
-        Assert.Equal("0.4.3", remote.DsBot);
+        Assert.Equal("0.4.7", remote.DsBot);
         Assert.Equal("0.2.2-rc.3", remote.Dsh);
         Assert.Equal(DsbotVersions.Verdict.Matched, DsbotVersions.AgainstBaseline(remote));
+
+        // 旧基准 0.4.3 远端：版本不一致（提示条但尽力可用）
+        var previous = DshJson.Parse(TestFixtures.DsbotText("update-check-043.json"))!.AsObject!["value"]!;
+        var previousRemote = DsbotVersions.FromUpdateCheck(previous);
+        Assert.Equal("0.4.3", previousRemote.DsBot);
+        Assert.Equal(DsbotVersions.Verdict.Mismatched, DsbotVersions.AgainstBaseline(previousRemote));
 
         var old = DshJson.Parse(TestFixtures.DsbotText("update-check.json"))!.AsObject!["value"]!;
         var oldRemote = DsbotVersions.FromUpdateCheck(old);

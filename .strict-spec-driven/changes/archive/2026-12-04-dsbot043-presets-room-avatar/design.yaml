@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-presets-room-avatar
+approach:
+  - 团队页群条目、群聊头部与 Bot 详情页头在有 imageRef 时经 avatar 端点读图并按 ref 进程内缓存
+decisions:
+  preset-picker-degrades-by-response:
+    decision: 预设选择项按 presets 端点应答降级：bot/not-found（0.3.10 或未装预设服务）隐藏该项，列表为空显示「无可用预设」；broken 预设禁选并显示服务端原因字符串，不提供静默回退。
+    rationale: 与 local-agent-endpoints 同款应答降级先例（tech no-gating 规则）；broken 原因即服务端 presetUsable 文案，直接展示与网页端一致。
+  room-avatar-reads-and-cache:
+    decision: 0.4.3 手机 state 的头像 image 替换为 imageRef（sha256 形 ref，bots 与 rooms 一致，mobile.js slimAvatars）：显示层先查进程内缓存（按 ref 寻址、粗粒度上限整体清空，照片不落磁盘），未命中经 avatar {botId|roomId}（READS）读取 {ref,image}——以应答 ref 为准落缓存（期间换头像时旧快照 ref 不落缓存）——后渲染；0.3.10 或无头像时 ref 为 null 直接回落首字母色块。
+    rationale: avatar 端点在 READS 白名单（只读宿主可用）；按 ref 寻址缓存避免重复拉取，与头像库内容寻址一致；照片不持久化于本机（tech 约定），内存缓存足够覆盖单次会话的重复显示；降级路径自然成立。
+  room-avatar-write-single:
+    decision: 群头像写入 update-room {avatar:{image}} 单次发出不自动重试，null 清除；成功后以应答房间视图更新；头像设置入口按 hello capabilities 含 room-avatars 门控（0.4.3 新增能力名，唯一可靠标识）。
+    rationale: room-avatars 是 0.4.3 hello capabilities 唯一新增的能力名（compat 盘点登记），比版本探测可靠；写操作遵循全 App 单次发送约定。
+alternatives:
+  - option: 按 0.4.3 版本号门控群头像
+    reason: 版本号不在握手暴露，imageLimits 等字段探测语义与头像无关；capabilities 是上游为手机端设计的显式开关。
+risks:
+  - state bots[].agentPreset 是否随 state 下发（曾未经实测）：spike 已定案——本团队 14 Bot 无一携带（均未设置过预设），源码 channel.js:320 只剥离 agentPresetDefault*、设置过的 Bot 会随 state 携带 agentPreset，详情页初始值以 state 为准即可，无需「未知」态。

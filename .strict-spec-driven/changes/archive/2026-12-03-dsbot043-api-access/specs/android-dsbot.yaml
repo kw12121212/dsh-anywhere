@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    api-access:
+      strength: MUST
+      statement: 远端 state 顶层含 api 视图（DS-Bot 0.4.3）时，团队页与设置概览显示「外部 API」入口且不再显示「MCP 访问」入口（state 含 mcp 的 0.3.10 远端维持既有 MCP 访问页，不显示外部 API 入口）；外部 API 页提供：网关状态卡（开关、监听端口、OpenAI 兼容与局域网暴露状态、baseUrl/mcpUrl/openaiUrl 地址显示与复制、运行/关闭/出错及原因/只读说明），开关与端口修改单次发出、在途禁用、不自动重试、成功后与网页端一致（端口须为 0–65535 整数，非法在本地提示）；令牌列表显示名称、前缀缩写、scope、目标摘要与最近使用，绝不显示令牌明文；新建令牌仅提供低风险 scope（read、message、event:ingest、memory:write）与目标范围（选定公开 Bot/群或全部公开），高风险 scope（approval、team:manage）、私有 Bot 授权、局域网暴露、暂停/恢复与清空审计不在手机端提供；创建成功后明文令牌只显示一次（显示期间禁止截屏与最近任务预览，复制经敏感剪贴板离开 App 后清理，离开页面即不再显示），不写入日志、诊断上报与持久存储；吊销令牌须二次确认，成功后令牌消失且与网页端一致；审计日志分页查看（条目含方法、路径、目标、令牌名、时间、耗时与状态码，不包含令牌明文与消息文本）；远端只读（api.status 为 readonly 或 state.readOnly）时全部写操作禁用而状态与审计仍可查看；服务端拒绝时显示服务端原因且显示的设置不变。
+      scenarios:
+        entry-gating-043:
+          - GIVEN: 远端为 DS-Bot 0.4.3，state 顶层含 api 视图且不含 mcp
+          - WHEN: 打开团队页与设置概览
+          - THEN: 两处显示「外部 API」入口且不显示「MCP 访问」；点按进入外部 API 页显示网关状态；0.3.10 远端（state 含 mcp 不含 api）仍显示「MCP 访问」入口且 MCP 访问页行为不变
+        toggle-and-port-sync:
+          - GIVEN: 外部 API 页显示中，当前网关关闭、端口 17830
+          - WHEN: 打开开关，再把端口改为 17840 并保存
+          - THEN: 每次修改单次发出且在途禁用，成功后页面显示运行状态与新端口且与网页端一致；输入非法端口（如 70000）时本地提示不发送
+        create-token-once:
+          - GIVEN: 外部 API 页令牌区，团队有公开 Bot 与群
+          - WHEN: 新建令牌：填名称「CI」、勾选 read 与 message、目标选全部公开并创建
+          - THEN: 明文令牌只在一次性令牌卡显示（期间禁止截屏），复制走敏感剪贴板；列表出现「CI」与前缀缩写而无明文；表单不出现高风险 scope 与私有 Bot 选项；离开页面后令牌不再显示，日志与诊断上报无令牌明文
+        revoke-with-confirm:
+          - GIVEN: 令牌列表有一枚旧令牌
+          - WHEN: 点按吊销并在确认框取消一次，再确认
+          - THEN: 取消时不发请求；确认后该令牌从列表消失且网页端一致；在途期间按钮禁用
+        audit-pages:
+          - GIVEN: 外部 API 已有若干 API 请求记录
+          - WHEN: 展开审计日志并向上翻页
+          - THEN: 条目按新到旧显示方法、路径、目标、令牌名（无则未认证）、时间、耗时与状态码（≥400 强调显示），向上加载更早条目，内容不含令牌明文与消息文本
+        readonly-degrade:
+          - GIVEN: 另一处窗口持有团队，api.status 为 readonly
+          - WHEN: 打开外部 API 页
+          - THEN: 显示只读说明，开关、端口、新建与吊销禁用，状态与审计仍可查看；服务端拒绝写操作时显示服务端原因且设置不变
+  MODIFIED: {}
+  REMOVED: {}

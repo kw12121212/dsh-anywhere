@@ -34,6 +34,38 @@ public enum SecretsSettings {
         public let createdAt: Int64?
         public let updatedAt: Int64?
         public let lastUsedAt: Int64?
+        /// 0.4.3 起引用外部密码管理器（1Password）的条目（kind=external）。
+        public let external: Bool
+        /// 外部引用的 op:// 地址（仅 external 条目）。
+        public let reference: String?
+        /// 引用读取状态：pending（读取中）/ ready（已就绪）/ error（出错）；非 external 或未知取值为 nil。
+        public let externalStatus: String?
+        /// 引用读取出错原因（服务端 externalError，≤200 字符）。
+        public let externalErrorText: String?
+
+        public init(name: String, purpose: String, scope: Scope, requestedBy: String?,
+                    createdAt: Int64?, updatedAt: Int64?, lastUsedAt: Int64?,
+                    external: Bool = false, reference: String? = nil,
+                    externalStatus: String? = nil, externalErrorText: String? = nil) {
+            self.name = name
+            self.purpose = purpose
+            self.scope = scope
+            self.requestedBy = requestedBy
+            self.createdAt = createdAt
+            self.updatedAt = updatedAt
+            self.lastUsedAt = lastUsedAt
+            self.external = external
+            self.reference = reference
+            self.externalStatus = externalStatus
+            self.externalErrorText = externalErrorText
+        }
+
+        /// 外部引用条目不提供「替换值」（网页端 SecretRow 对 external 不渲染 ValueEditor），
+        /// 避免把引用静默改成存储值。
+        public var canReplaceValue: Bool { !external }
+        public var externalError: Bool { external && externalStatus == "error" }
+        public var externalPending: Bool { external && (externalStatus == nil || externalStatus == "pending") }
+        public var externalReady: Bool { external && externalStatus == "ready" }
     }
 
     public struct StoreStatus: Equatable, Sendable {
@@ -103,7 +135,11 @@ public enum SecretsSettings {
             requestedBy: str(o, "requestedBy").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
             createdAt: num(o, "createdAt"),
             updatedAt: num(o, "updatedAt"),
-            lastUsedAt: num(o, "lastUsedAt")
+            lastUsedAt: num(o, "lastUsedAt"),
+            external: str(o, "kind") == "external",
+            reference: str(o, "reference").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0 },
+            externalStatus: str(o, "externalStatus").flatMap { $0 == "pending" || $0 == "ready" || $0 == "error" ? $0 : nil },
+            externalErrorText: str(o, "externalError").flatMap { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : String($0.prefix(200)) }
         )
     }
 
@@ -214,6 +250,14 @@ public enum SecretsSettings {
     }
 
     // ---- 展示文案 ----
+
+    /// 外部条目读取状态文案（列表标签与展开说明共用）。
+    public static func externalStatusLabel(pending: Bool, ready: Bool, error: Bool) -> String {
+        if error { return I18n.tr("出错", "Error") }
+        if pending { return I18n.tr("读取中", "Pending") }
+        if ready { return I18n.tr("已就绪", "Ready") }
+        return ""
+    }
 
     public static func scopeSummary(_ scope: Scope, _ bots: [BotRef]) -> String {
         switch scope {

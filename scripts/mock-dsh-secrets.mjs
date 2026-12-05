@@ -49,19 +49,23 @@ export function createSecrets({ bump, pushLive, botExists, v043 = false }) {
   let entries = new Map()
   let requests = {}
   let store = { mode: 'plaintext', locked: false, source: null, reason: null, passphrase: null }
+  // 外部状态控制（/mock/secrets?opStatus=…）：缺省按条目自身状态，设置后统一派生；reset 时一并清零
+  const op = { status: null, error: null }
 
   function reset() {
     const now = Date.now()
     enabled = true
     storeEnabled = true
     readOnly = null
+    op.status = null
+    op.error = null
     store = { mode: 'plaintext', locked: false, source: null, reason: null, passphrase: null }
     entries = new Map([
       ['GITHUB_TOKEN', { name: 'GITHUB_TOKEN', value: 'mock-ghp-1234', purpose: 'GitHub API 访问', scope: 'all', requestedBy: null, createdAt: now - 7_200_000, updatedAt: now - 7_200_000, lastUsedAt: now - 600_000 }],
       ['STRIPE_KEY', { name: 'STRIPE_KEY', value: 'mock-sk-5678', purpose: '账单与订阅查询', scope: ['bot-1'], requestedBy: 'bot-1', createdAt: now - 86_400_000, updatedAt: now - 3_600_000 }],
       ...(v043 ? [
-        ['OP_DB_PASSWORD', { name: 'OP_DB_PASSWORD', kind: 'external', reference: 'op://Dev/db/password', externalStatus: 'ok', purpose: '数据库只读账号', scope: 'all', requestedBy: null, createdAt: now - 5_000_000, updatedAt: now - 5_000_000 }],
-        ['OP_DEPLOY_KEY', { name: 'OP_DEPLOY_KEY', kind: 'external', reference: 'op://Dev/deploy/key', externalStatus: 'error', externalError: '1Password is locked', purpose: '发布', scope: 'all', requestedBy: null, createdAt: now - 4_000_000, updatedAt: now - 4_000_000 }],
+        ['OP_DB_PASSWORD', { name: 'OP_DB_PASSWORD', kind: 'external', providerId: 'onepassword', reference: 'op://Dev/db/password', externalStatus: 'ready', purpose: '数据库只读账号', scope: 'all', requestedBy: null, createdAt: now - 5_000_000, updatedAt: now - 5_000_000 }],
+        ['OP_DEPLOY_KEY', { name: 'OP_DEPLOY_KEY', kind: 'external', providerId: 'onepassword', reference: 'op://Dev/deploy/key', externalStatus: 'error', externalError: '1Password is locked', purpose: '发布', scope: 'all', requestedBy: null, createdAt: now - 4_000_000, updatedAt: now - 4_000_000 }],
       ] : []),
     ])
     lastFile = null
@@ -77,7 +81,7 @@ export function createSecrets({ bump, pushLive, botExists, v043 = false }) {
     createdAt: s.createdAt,
     updatedAt: s.updatedAt,
     ...(s.lastUsedAt !== undefined ? { lastUsedAt: s.lastUsedAt } : {}),
-    ...(s.kind === 'external' ? { kind: 'external', reference: s.reference, externalStatus: s.externalStatus, ...(s.externalError ? { externalError: s.externalError } : {}) } : {}),
+    ...(s.kind === 'external' ? { kind: 'external', providerId: s.providerId ?? 'onepassword', reference: s.reference, externalStatus: s.externalStatus, ...(s.externalError ? { externalError: s.externalError } : {}) } : {}),
   })
 
   const secretsView = () =>
@@ -89,6 +93,20 @@ export function createSecrets({ bump, pushLive, botExists, v043 = false }) {
     source: store.locked ? null : store.source,
     ...(store.locked && store.reason ? { reason: store.reason } : {}),
   })
+
+  // 1Password 引用语法（onepassword.js OP_REF_RE：段 [A-Za-z0-9._:@+-]+，三或四段）
+  const OP_REF_SEGMENT = '[A-Za-z0-9._:@+-]+'
+  const OP_REF_RE = new RegExp(`^op://(${OP_REF_SEGMENT})/(${OP_REF_SEGMENT})/(${OP_REF_SEGMENT})(/(${OP_REF_SEGMENT}))?$`)
+  // 外部状态控制（/mock/secrets?opStatus=…）：缺省按条目自身状态，设置后统一派生
+  const applyOpStatus = (only) => {
+    for (const s of entries.values()) {
+      if (s.kind !== 'external' || (only !== undefined && s.name !== only)) continue
+      if (op.status !== null) {
+        s.externalStatus = op.status
+        s.externalError = op.status === 'error' ? (op.error ?? '1Password is locked') : undefined
+      }
+    }
+  }
 
   const cleanScope = (raw) => {
     if (raw === 'all') return 'all'
@@ -155,6 +173,14 @@ export function createSecrets({ bump, pushLive, botExists, v043 = false }) {
       bump()
       return storeStatus()
     },
+    // 0.4.3 刷新外部引用（READS 白名单，只读宿主可用；空参调用与网页端一致）。
+    // 与真实 0.3.10 的偏差：真实旧端点不存在（会答 bot/not-found），mock 不带 --v043 也放行该端点与
+    // secret-set 引用分支——App 端已按 imageLimits 门控全部新界面，此处仅省一路版本开关。
+    'secret-refresh-external'(p) {
+      applyOpStatus()
+      bump()
+      return { refreshed: true }
+    },
     'secret-set'(p) {
       checkUnlocked()
       checkWritable()
@@ -175,7 +201,9 @@ export function createSecrets({ bump, pushLive, botExists, v043 = false }) {
           return delivery === 'file' ? { name: pending.req.name, delivery: 'file', expiresAt: now + 86_400_000, status: 'saved' } : { name: pending.req.name, delivery: 'ref', status: 'saved' }
         }
       }
-      const value = cleanValue(p.value)
+      // 引用分支与值分支互斥（secrets.js hasRefInput）：只有 reference 时值不校验
+      const hasRefInput = typeof p.reference === 'string' && p.reference.trim() !== ''
+      const value = hasRefInput ? undefined : cleanValue(p.value)
       if (p.requestId !== undefined) {
         const found = findPendingRequest(String(p.requestId))
         if (!found) throw refused('This request is gone')
@@ -200,6 +228,30 @@ export function createSecrets({ bump, pushLive, botExists, v043 = false }) {
       const name = normalizeName(p.name)
       if (!SECRET_NAME.test(name)) throw refused('A name uses capitals, digits, and underscores, and starts with a letter')
       const existing = entries.get(name)
+      // 0.4.3 引用分支（dsbot043-external-secrets）：reference 非空即存为外部条目（与 value 互斥），
+      // 校验同 onepassword.js OP_REF_RE；状态按 /mock/secrets 的 op 控制派生
+      if (typeof p.reference === 'string' && p.reference.trim() !== '') {
+        const reference = p.reference.trim()
+        if (reference.length > 512 || !OP_REF_RE.test(reference) || reference.split('/').slice(2).some((seg) => seg === '.' || seg === '..')) {
+          throw refused('Enter a valid 1Password reference like op://vault/item/field')
+        }
+        entries.set(name, {
+          name,
+          kind: 'external',
+          providerId: 'onepassword',
+          reference,
+          externalStatus: 'pending',
+          purpose: typeof p.purpose === 'string' && p.purpose.trim() !== '' ? p.purpose.trim().slice(0, 300) : existing?.purpose ?? '',
+          scope: p.scope !== undefined ? cleanScope(p.scope) : existing?.scope ?? 'all',
+          requestedBy: existing?.requestedBy ?? null,
+          createdAt: existing?.createdAt ?? now,
+          updatedAt: now,
+          ...(existing?.lastUsedAt !== undefined ? { lastUsedAt: existing.lastUsedAt } : {}),
+        })
+        applyOpStatus(name)
+        bump()
+        return secretView(entries.get(name))
+      }
       entries.set(name, {
         name,
         value,
@@ -320,6 +372,12 @@ export function createSecrets({ bump, pushLive, botExists, v043 = false }) {
       }
     } else if (reqParam === '0') {
       requests = {}
+    }
+    const os = params.get('opStatus')
+    if (os === 'ready' || os === 'pending' || os === 'error' || os === 'clear') {
+      op.status = os === 'clear' ? null : os
+      op.error = os === 'error' ? (params.get('opError') || '1Password is locked') : null
+      applyOpStatus()
     }
     if (params.get('reset') === '1') reset()
     if (params.get('resetCalls') === '1') calls.length = 0

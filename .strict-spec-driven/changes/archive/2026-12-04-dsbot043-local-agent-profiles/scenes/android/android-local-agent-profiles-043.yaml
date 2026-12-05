@@ -1,0 +1,55 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-local-agent-profiles-043
+scene:
+  title: 维护本地 Agent 配置档
+  area: android
+  actors:
+    - name: phone-user
+      role: 在电脑上装了多个 Agent CLI、想在手机上为其中一个建独立账号配置档的团队成员
+  preconditions:
+    - 远端为 DS-Bot 0.4.3 且 App 在线；某支持配置档的内置 CLI 已登录并已有一个配置档
+operations:
+  ADDED:
+    main_flow:
+      open-local-agents:
+        action: 进入本地 Agent 页，该 CLI 条目下列出配置档（名称、id、local-cli@profileId 路由，configDir 只读显示）
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: local-agents-settings
+      add-profile:
+        action: 新增配置档：先输入含空格的 id 被本地拦下，改为合法 id 与名称后保存
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: local-agents-settings
+      rename-profile:
+        action: 修改该配置档名称并保存，列表即时更新
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: local-agents-settings
+      remove-profile:
+        action: 二次确认后删除配置档，两端不再显示；随后尝试用同一 id 新建被服务端拒绝并显示原因
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: local-agents-settings
+    exception_flows:
+      dup-id:
+        trigger: 新增时使用了已存在或已删除过的 id
+        steps:
+          show-reason:
+            action: 显示服务端拒绝原因（重名或 id 已退役/仍被引用），列表状态不变
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: local-agents-settings
+      unsupported-profiles:
+        trigger: CLI 不支持配置档（supportsProfiles 为 false）或远端为 0.3.10（无 profiles 字段）
+        steps:
+          no-ui:
+            action: 该 CLI 下不显示配置档区与新增入口，页面其余功能照常
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: local-agents-settings
+  MODIFIED: {}
+  REMOVED: {}

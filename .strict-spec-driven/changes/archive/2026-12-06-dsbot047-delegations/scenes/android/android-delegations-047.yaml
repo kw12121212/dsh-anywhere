@@ -1,0 +1,42 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-delegations-047
+scene:
+  title: 群聊查看工作委派状态
+  area: android
+  actors:
+    - name: user
+      role: Android App 用户（群聊页）
+  preconditions:
+    - App 已连接 DS-Bot 0.4.7 远端并进入某群聊页，该群存在 Bot 间工作委派
+operations:
+  ADDED:
+    exception_flows:
+      unsupported:
+        steps:
+          no-delegation-ui:
+            action: 不显示委派行，成员工作短语照常
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: dsbot047-delegations
+        trigger: 远端为 0.4.3 或更早（state 无 work.delegations 键）
+    main_flow:
+      open-group:
+        action: 从团队页进入存在委派的群聊
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: group-chat
+      see-delegations:
+        action: 头部显示委派给成员的状态标签与完成时间（前 2 条+溢出计数）
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-delegations
+      live-update:
+        action: live 事件刷新委派状态即时更新
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-delegations
+  MODIFIED: {}
+  REMOVED: {}

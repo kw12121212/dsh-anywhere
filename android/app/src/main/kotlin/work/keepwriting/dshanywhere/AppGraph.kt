@@ -123,9 +123,16 @@ class AppGraph private constructor(context: Context) {
      */
     var teamPrefs by mutableStateOf<work.keepwriting.core.TeamPrefs.Prefs?>(null)
 
+    /**
+     * 当前连接的用户自定义主题（dsbot043-appearance，prefs.themes 的 my-* 项）：
+     * 连接层应用 state 时随 teamPrefs 一并写入，配色与主题列表使用；生命周期与 teamPrefs 相同。
+     */
+    var userThemes by mutableStateOf<Map<String, work.keepwriting.core.TeamPrefs.UserTheme>>(emptyMap())
+
     /** 重读配置并请求原生外壳重新连接；配置失效时调用方应回到首次设置页。 */
     fun requestReload() {
         teamPrefs = null
+        userThemes = emptyMap()
         load()
         reloadTick++
     }

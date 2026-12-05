@@ -628,8 +628,8 @@ const server = createServer((req, res) => {
       if (readerMode && endpoint === 'chat') {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ ok: true, value: { sessionId: 's-bot-1', items: [
-          { kind: 'user', text: '看看这几张图', time: 1, seq: 30, turn: 1, images: 3, imageRefs: Object.keys(readerImages).map((id, i) => ({ attachmentId: id, mime: 'image/png', name: `图${i + 1}.png` })) },
-          { kind: 'bot', text: '这是一条很长的回复。' + '每一段都在讨论细节，长按可以选择文字。'.repeat(30) + '\n\n参考 [官网](https://example.com)。', time: 2, seq: 40, turn: 1 },
+          { kind: 'user', text: '看看这几张图', time: 1764906000000, seq: 30, turn: 1, images: 3, imageRefs: Object.keys(readerImages).map((id, i) => ({ attachmentId: id, mime: 'image/png', name: `图${i + 1}.png` })) },
+          { kind: 'bot', text: '这是一条很长的回复。' + '每一段都在讨论细节，长按可以选择文字。'.repeat(30) + '\n\n参考 [官网](https://example.com)。', time: 1764906040000, seq: 40, turn: 1 },
           { kind: 'bot', text: '交付了两个文件。', time: 3, seq: 42, turn: 1, sessionId: 's-bot-1', files: [{ name: '周报.md', sessionId: 's-bot-1', seq: 41, index: 0 }, { name: 'dataset.bin', sessionId: 's-bot-1', seq: 41, index: 1 }] },
         ] } }))
         return
@@ -637,8 +637,8 @@ const server = createServer((req, res) => {
       if (readerMode && endpoint === 'room-chat') {
         res.writeHead(200, { 'Content-Type': 'application/json' })
         res.end(JSON.stringify({ ok: true, value: { roomId: 'room-1', running: [], speaking: [], items: [
-          { id: '1', kind: 'user', text: '大家汇报一下', time: 1 },
-          { id: '2', kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'blue', text: '[A long message: 9000 characters. Its start is below; all of it is in the attached file.]\n本周完成了……', time: 2, whole: { length: 9000, file: { attachmentId: 'att-long-1', name: 'long-post.txt' } } },
+          { id: '1', kind: 'user', text: '大家汇报一下', time: 1764906000000 },
+          { id: '2', kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'blue', text: '[A long message: 9000 characters. Its start is below; all of it is in the attached file.]\n本周完成了……', time: 1764909600000, whole: { length: 9000, file: { attachmentId: 'att-long-1', name: 'long-post.txt' } } },
         ] } }))
         return
       }
@@ -1337,6 +1337,12 @@ data: {"revision":8}
     res.end(JSON.stringify(manage.setUsage(q)))
     return
   }
+  if (manage && url.startsWith('/mock/speech')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setSpeech(q)))
+    return
+  }
   if ((manage || chatBars) && url.startsWith('/mock/bot-tasks')) {
     const q = new URLSearchParams(url.split('?')[1] ?? '')
     res.writeHead(200, { 'Content-Type': 'application/json' })
@@ -1353,6 +1359,21 @@ data: {"revision":8}
     const q = new URLSearchParams(url.split('?')[1] ?? '')
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(manage.setMcp(q)))
+    return
+  }
+  // 外部 API（dsbot043-api-access）：?enabled=0|1&port=&busy=&readOnly=&host=&audit=<n>&reset=1&resetCalls=1
+  // 外观（dsbot043-appearance）：?themes=0|1、?teamBg=、?botBg=<id>:、?roomBg=<id>:、?sample=1、?reset=1
+  if (manage && url.startsWith('/mock/appearance')) {
+    const q = new URL(url, 'http://mock').searchParams
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setAppearance(q)))
+    return
+  }
+  // 外部 API（dsbot043-api-access）：?enabled=0|1&port=…&busy=…&readOnly=…&host=…&audit=n&reset=1&resetCalls=1
+  if (manage && url.startsWith('/mock/api')) {
+    const q = new URLSearchParams(url.split('?')[1] ?? '')
+    res.writeHead(200, { 'Content-Type': 'application/json' })
+    res.end(JSON.stringify(manage.setApi(q)))
     return
   }
   if (manage && url.startsWith('/mock/computer')) {

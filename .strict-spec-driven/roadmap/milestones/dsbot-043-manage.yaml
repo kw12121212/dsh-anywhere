@@ -45,8 +45,9 @@ dependencies:
 risks:
   - 外部 API 令牌与局域网暴露属高敏感操作：令牌只在新建应答中出现一次，必须不入日志、诊断与持久存储；局域网暴露与高风险 scope 在手机上操作需二次确认或不提供
   - api-* 与 speech-* 被上游 S/remote-endpoints.js 归为仅电脑端，经 /api/bot 虽可调用但需实测并在提案中说明取舍
-status: proposed
+status: complete
 notes:
   - 来源：2026-12-01 对照 DS-Bot 0.4.3 与 0.3.10 源码盘点（api/index.js、api/auth.js、roster.js、local-agents/index.js、secrets.js、appearance.js、phone.js、deepseek-services.js、S/remote-endpoints.js）
   - push-register 只在配对手机的中继链路上处理（H/phone.js:388-404），经 /api/bot 不可达；载荷用设备身份密钥封装（phone.js:198-240），只支持 kind=unifiedpush 的 https 端点
+  - push-channel intake 决定（2026-12-04）：dsbot043-push 移出本里程碑——push-register 只在 Noise IK 配对手机的中继链路上可达（H/phone.js:388-404），经 /api/bot 不可达，落地需配对深链/设备密钥/中继客户端/UnifiedPush 分发器整套通道，超出本里程碑范围；另立里程碑评估，在此之前保留应用内提醒横幅（dsbot-notices-banner / dsbot043-inbox 已覆盖前台提醒）
 details: 沿用 dsbot-native-integrations 约定：设置页为分组列表、子页全屏；敏感值走 SecureWhileShown 与敏感剪贴板；写操作单次发出、不自动重试，成功后采用返回视图或 feed 刷新；纯逻辑放 core 以 JUnit 覆盖；新端点形态以 runSpike 对本机 0.4.3 实测（只读或写入前被拒）并登记 dsbot-api 与 FINDINGS

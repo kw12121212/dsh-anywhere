@@ -21,9 +21,9 @@ class DsbotFixturesTest {
         "selected",
         "note", "content", "summary", "description", "goal", "draft", "kickoff",
         "label", "caption", "transcript", "role", "why", "after", "old", "purpose", "detail",
-        "url", "endpoint", "baseurl", "name", "title",
+        "url", "endpoint", "baseurl", "name", "displayname", "title",
         "data", "dataurl", "audiobase64",
-        "progress", "result",
+        "progress", "result", "broken",
     )
 
     private fun fixture(name: String): String {
@@ -149,6 +149,31 @@ class DsbotFixturesTest {
     }
 
     @Test
+    fun `0_4_7 夹具带登记的错误码与双版本来源`() {
+        // 退役端点（0.4.5 起）：恒 bot/unsupported（与参数无关）
+        for (name in listOf("retired-move-to-background-047.json", "retired-stop-task-047.json", "retired-task-send-047.json")) {
+            val result = DsbotApi.parseResponse(200, fixture(name))
+            assertEquals("bot/unsupported", (result as DsbotApi.Result.BotError).code, name)
+        }
+        // new-part 参数校验（0.4.7）：未知 Bot、clean 无 manual → bot/refused
+        for (name in listOf("new-part-unknown-bot-047.json", "new-part-clean-needs-manual-047.json")) {
+            val result = DsbotApi.parseResponse(200, fixture(name))
+            assertEquals("bot/refused", (result as DsbotApi.Result.BotError).code, name)
+        }
+        // folder-mkdir 校验（0.4.7）：空 path → bot/refused（无专用码）
+        assertEquals("bot/refused", (DsbotApi.parseResponse(200, fixture("folder-mkdir-047.json")) as DsbotApi.Result.BotError).code)
+        // session-mentions 超 64 seq → bot/invalid；不存在会话合法请求 → ok 空对象
+        assertEquals("bot/invalid", (DsbotApi.parseResponse(200, fixture("session-mentions-limit-047.json")) as DsbotApi.Result.BotError).code)
+        val empty = DsbotApi.parseResponse(200, fixture("session-mentions-empty-047.json"))
+        assertTrue(empty is DsbotApi.Result.Ok, "不存在会话应答 ok 空对象")
+        assertEquals(0, ((empty as DsbotApi.Result.Ok).value as Json.Value.Object).members.size)
+        // update-check 0.4.7 双版本
+        val inner = ((parse("update-check-047.json") as Json.Value.Object).members["value"] as Json.Value.Object).members
+        assertEquals("0.4.7", (inner["current"] as Json.Value.StringValue).value)
+        assertEquals("0.2.2-rc.3", ((inner["dsh"] as Json.Value.Object).members["current"] as Json.Value.StringValue).value)
+    }
+
+    @Test
     fun `0_3_10 新端点错误应答带登记的错误码`() {
         val expected = mapOf(
             "error-unknown-endpoint.json" to "bot/not-found",
@@ -213,6 +238,13 @@ class DsbotFixturesTest {
             "resume-work-stale-043.json", "cancel-work-stale-043.json", "resume-room-pause-stale-043.json",
             "bot-steer-queue-unknown-043.json", "bot-move-to-background-unknown-043.json", "session-queue-update-unknown-043.json",
             "session-question-answer-unknown-043.json", "session-question-dismiss-unknown-043.json",
+            "live-api-043.json", "api-audit-empty-043.json",
+            "secret-refresh-external-043.json", "secrets-external-043.json",
+            "local-agents-profiles-043.json",
+            "presets-043.json",
+            "update-check-047.json", "retired-move-to-background-047.json", "retired-stop-task-047.json", "retired-task-send-047.json",
+            "new-part-unknown-bot-047.json", "new-part-clean-needs-manual-047.json", "folder-mkdir-047.json",
+            "session-mentions-limit-047.json", "session-mentions-empty-047.json",
         )
         for (name in names) {
             val text = fixture(name)
@@ -244,6 +276,13 @@ class DsbotFixturesTest {
             "resume-work-stale-043.json", "cancel-work-stale-043.json", "resume-room-pause-stale-043.json",
             "bot-steer-queue-unknown-043.json", "bot-move-to-background-unknown-043.json", "session-queue-update-unknown-043.json",
             "session-question-answer-unknown-043.json", "session-question-dismiss-unknown-043.json",
+            "live-api-043.json", "api-audit-empty-043.json",
+            "secret-refresh-external-043.json", "secrets-external-043.json",
+            "local-agents-profiles-043.json",
+            "presets-043.json",
+            "update-check-047.json", "retired-move-to-background-047.json", "retired-stop-task-047.json", "retired-task-send-047.json",
+            "new-part-unknown-bot-047.json", "new-part-clean-needs-manual-047.json", "folder-mkdir-047.json",
+            "session-mentions-limit-047.json", "session-mentions-empty-047.json",
         )) {
             assertContentRedacted(parse(name), inContent = false, name)
         }

@@ -1,0 +1,45 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-theme-system
+sections:
+  Implementation:
+    screenshot-baseline:
+      text: 实施前在 Windows 侧模拟器截取浅/深色基线图（可用 AVD：api31＝API 31，支持动态配色，正好覆盖未连接分支现状；Medium_Phone_API_36.1＝Android 15+ 行为；intake 推荐 API 35/29 的角色由这两台承接，sdkmanager 缺失无法新建）：团队页、私聊（含 Bot 圈色）、群聊（含成员名色）、停靠区差异、设置总览、团队偏好页、首次设置页（未连接）；存 .strict-spec-driven/changes/android-theme-system/evidence/before/。
+      status: complete
+    theme-module:
+      text: 新建 android/app ui/theme 包：AppTheme(colorScheme, dark, content) 包装 MaterialTheme 并 CompositionLocalProvider 提供 ExtendedColors；Typography（Material3 阶梯 + 中文友好行高/字距）；Shapes 取 DesignTokens.RADIUS、Dimens 取 DesignTokens.SPACING；ExtendedColors 由 DesignTokens.SEMANTIC/BOT_COLORS 按明暗实例化并提供 bot(name, fallback)；fromRgb(24 位) 帮助函数；MODEL_INKS 与 ViewCard PALETTE 图表色阶常量照值搬入。
+      status: complete
+    palette-helpers:
+      text: 动态拼色与色阶集中：TeamPrefsPage/SettingsOverviewPage/BotManagePages/ChatBackgrounds 的 Color(0xFF000000 or rgb) 改走 ui/theme fromRgb；UsagePages MODEL_INKS、ViewCardView PALETTE 改引主题模块常量；完成后 app 源码 grep Color(0x 仅命中 ui/theme。
+      status: complete
+    semantic-status-colors:
+      text: 语义色替换：NativeShell StatusDot 绿/琥珀、BotTaskDetailPage running/waiting、RoomBoardPage active、DeepSeekServicesPage READY 取 success/warning；MarkdownText LinkColor 取 link；PendingDockViews 差异色取 diffAdd/diffRemove；ViewCardView toneColor/calloutColor 取语义 fg/container 配对、metric 大号数值改语义配对色保证深色对比度。
+      status: complete
+    bot-mapping-single-source:
+      text: TeamPage colorOf/teamColorOf 与 RoomChatPage speakerColor 两份映射替换为 ExtendedColors.bot(name)（群聊副本对齐全量色名，未知色回退主题色不变）；用量页等 teamColorOf 调用点同步改。
+      status: complete
+    mainactivity-apptheme:
+      text: 'MainActivity 换用 AppTheme（colorScheme 计算留在调用侧）：已连接分支 teamColorScheme(TeamPrefs.palette) 不变；未连接分支删去动态配色（dynamicDark/LightColorScheme）与 Material 默认色分支，统一 teamColorScheme(DeepSeek 默认主题 palette)（unconnected-theme：浅 #4d6bfe、深 #5b7bff）；teamColorScheme 与 c() 从 TeamPrefsPage 移入 ui/theme。'
+      status: complete
+  Testing:
+    grep-color-literals:
+      text: grep 验收：android/app 源码 Color(0x 命中仅位于 ui/theme，Bot 颜色名映射只有 ExtendedColors 一处。
+      status: complete
+      command: '! (grep -rn "Color(0x" android/app/src/main --include=*.kt | grep -v "ui.theme")'
+    app-build-check:
+      text: android/gradlew -p android assembleDebug 编译通过（:app 构建不进完整回归命令，仅本地验证）。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    full-regression-and-verify:
+      text: 运行完整回归（安装依赖+类型检查+构建+覆盖率门槛+端到端+Android core+macOS DshCore+Windows Dsh.Core），随后 strict-spec-cli verify android-theme-system 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-after-screenshots:
+      text: 模拟器截取替换后浅/深色对照图（与 evidence/before 同页面同顺序，mock --manage --v043 环境）：确认布局与信息层次无回归、语义状态色对比度达标、群聊 Bot 色与团队页一致、未连接首次设置为 DeepSeek 品牌色（unconnected-theme 三场景）；截图存 evidence/after/ 随变更归档。
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: grep-color-literals

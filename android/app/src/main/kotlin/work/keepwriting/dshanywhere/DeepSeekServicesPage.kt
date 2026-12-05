@@ -37,7 +37,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.BotManage
@@ -156,7 +155,7 @@ private fun DssNote(text: String, error: Boolean = false) {
 @Composable
 private fun StatusLineRow(line: DeepSeekServices.StatusLine) {
     val dotColor = when (line.tone) {
-        DeepSeekServices.Tone.READY -> Color(0xFF4CAF50)
+        DeepSeekServices.Tone.READY -> work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.success
         DeepSeekServices.Tone.MISSING -> MaterialTheme.colorScheme.error
         DeepSeekServices.Tone.OFF -> MaterialTheme.colorScheme.outlineVariant
     }
@@ -239,15 +238,10 @@ fun DeepSeekServicesPage(api: ManageApi, visible: Boolean = true, onOpenModels: 
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(
-            tr("DeepSeek 服务", "DeepSeek services"),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        )
         DssNote(tr("识图、朗读与听写直接按你的 DeepSeek API key 计费。", "OCR, text-to-speech, and speech recognition bill directly on your DeepSeek API key."))
 
         when (val l = load) {
-            DssLoad.Loading -> DssNote(tr("读取中…", "Loading…"))
+            DssLoad.Loading -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
             is DssLoad.Failed -> {
                 if (l.unsupported) {
                     Text(

@@ -57,8 +57,12 @@ object TeamPrefs {
         val motion: String,
         val enterToSend: Boolean,
         val defaultBotModel: String?,
+        /** 0.4.7 新建 Bot 默认 Agent 预设 id（prefs.defaultBotPreset；缺省 null=DS Bot 默认）。 */
+        val defaultBotPreset: String? = null,
         /** 0.4.3 模型代审批使用的审核模型；null 表示跟随团队默认模型。 */
         val approvalModel: String? = null,
+        /** 0.4.7 自动记忆评审使用的模型（prefs.memoryReviewModel）；null 表示跟随团队默认模型。 */
+        val memoryReviewModel: String? = null,
         /** 自动带上相关记忆（缺省 true；服务端仅在 false 时落盘）。 */
         val memoryAutoRecall: Boolean = true,
         /** 群 / Bot / 团队记忆主文件字符上限（缺省 12000 / 8000 / 4000）。 */
@@ -92,6 +96,10 @@ object TeamPrefs {
     private data class Theme(val label: String, val light: Palette, val dark: Palette)
 
     private fun hex(s: String): Int = s.removePrefix("#").toInt(16)
+
+    /** #rrggbb（大小写均可）→ 0xRRGGBB；非法返回 null。 */
+    fun hexOrNull(s: String): Int? = s.takeIf { Regex("^#[0-9a-fA-F]{6}$").matches(it) }?.let { hex(it) }
+
     private fun pal(bg: String, bubble: String, card: String, text: String, user: String, userText: String, accent: String) =
         Palette(hex(bg), hex(bubble), hex(card), hex(text), hex(user), hex(userText), hex(accent))
 
@@ -117,11 +125,62 @@ object TeamPrefs {
             pal("#f7f9fc", "#e5ebf5", "#ffffff", "#121826", "#1e3a8a", "#ffffff", "#1e86ff"),
             pal("#0b1020", "#1a2340", "#141c33", "#e8edf7", "#3b6fd8", "#ffffff", "#4f9dff"),
         ),
+        // 0.4.3 新增（client.js THEMES 的 fei；网页端另带 serif 回复字体 css，手机只取配色）
+        "fei" to Theme(
+            "Fei",
+            pal("#faf6ee", "#efe8db", "#fdfbf7", "#211f1b", "#e2eeec", "#163f46", "#1e8294"),
+            pal("#1d1c19", "#2d2b26", "#27251f", "#f2ede3", "#1f4a51", "#e6f1f0", "#3fa9ba"),
+        ),
     )
 
     val THEME_IDS: List<String> get() = THEMES.keys.toList()
 
     fun themeLabel(id: String): String = THEMES[id]?.label ?: id
+
+    /**
+     * 0.4.3 用户自定义主题（prefs.themes 的 my-* 项，dsbot043-appearance）：
+     * label 与明暗各一套配色；只采用手机用到的 7 个色键都为合法 #rrggbb 的项（sidebar 手机不用、可缺），
+     * 畸形项丢弃——与网页端 readAppearance 丢弃不可用字段同取向，坏主题不破坏整个 App 配色。
+     */
+    data class UserTheme(val id: String, val label: String, val light: Palette, val dark: Palette)
+
+    /** 用户主题 id（shared/appearance.js USER_THEME）。 */
+    val USER_THEME_ID = Regex("^my-[a-z0-9-]{1,28}$")
+
+    private fun palOf(o: Json.Value.Object): Palette? {
+        fun hexOf(k: String): Int? = (o.members[k] as? Json.Value.StringValue)?.value?.let(::hexOrNull)
+        val bg = hexOf("bg") ?: return null
+        val bubble = hexOf("bubble") ?: return null
+        val card = hexOf("card") ?: return null
+        val text = hexOf("text") ?: return null
+        val user = hexOf("user") ?: return null
+        val userText = hexOf("userText") ?: return null
+        val accent = hexOf("accent") ?: return null
+        return Palette(bg, bubble, card, text, user, userText, accent)
+    }
+
+    /** 解码 state.prefs.themes：my-* 且明暗两套 7 色齐全的项才采用；无表或全畸形得空表。 */
+    fun decodeThemes(state: Json.Value.Object?): Map<String, UserTheme> {
+        val prefs = state?.members?.get("prefs") as? Json.Value.Object ?: return emptyMap()
+        val themes = prefs.members["themes"] as? Json.Value.Object ?: return emptyMap()
+        val out = linkedMapOf<String, UserTheme>()
+        for ((id, v) in themes.members) {
+            if (!USER_THEME_ID.matches(id)) continue
+            val o = v as? Json.Value.Object ?: continue
+            val light = (o.members["light"] as? Json.Value.Object)?.let(::palOf) ?: continue
+            val dark = (o.members["dark"] as? Json.Value.Object)?.let(::palOf) ?: continue
+            val label = (o.members["label"] as? Json.Value.StringValue)?.value?.takeIf { it.isNotBlank() } ?: id
+            out[id] = UserTheme(id, label.take(40), light, dark)
+        }
+        return out
+    }
+
+    /** 主题选项 id 列表：内置在前，用户主题（prefs.themes 解码结果）按保存顺序在后。 */
+    fun themeIds(userThemes: Map<String, UserTheme>): List<String> = THEME_IDS + userThemes.keys.filter { it !in THEMES }
+
+    /** 主题名称：内置表优先，用户主题取其 label，未知 id 显示原始 id（team-prefs-0310 行为）。 */
+    fun themeLabel(id: String, userThemes: Map<String, UserTheme>): String =
+        THEMES[id]?.label ?: userThemes[id]?.label ?: id
 
     /** 网页端 ACCENT_INKS：(名称, 浅色首色, 深色第二色)。 */
     val ACCENTS: List<Triple<String, String, String>> = listOf(
@@ -145,6 +204,14 @@ object TeamPrefs {
         return parsed.takeIf { it in range }
     }
 
+    /** 0.4.7 自动记忆评审能力（state 顶层布尔条件键；缺省 false——0.4.3/0.3.10 远端无字段）。 */
+    fun memoryReviewAvailable(state: Json.Value.Object?): Boolean =
+        (state?.members?.get("memoryReviewAvailable") as? Json.Value.BoolValue)?.value == true
+
+    /** 0.4.7 自动记忆评审开关（state 顶层布尔；服务端默认开启、只在关闭时落 false，缺省视为开）。 */
+    fun memoryReviewOn(state: Json.Value.Object?): Boolean =
+        (state?.members?.get("memoryReview") as? Json.Value.BoolValue)?.value != false
+
     /** 从 state 解码（state.prefs 只含与默认不同的键）；没有 state 时为 null。 */
     fun decode(state: Json.Value.Object?): Prefs? {
         state ?: return null
@@ -167,7 +234,9 @@ object TeamPrefs {
             motion = p.str("motion")?.takeIf { it == "quiet" || it == "lively" } ?: "normal",
             enterToSend = (p.members["enterToSend"] as? Json.Value.BoolValue)?.value != false,
             defaultBotModel = p.str("defaultBotModel"),
+            defaultBotPreset = p.str("defaultBotPreset")?.takeIf { it.isNotBlank() },
             approvalModel = p.str("approvalModel")?.takeIf { it.isNotBlank() },
+            memoryReviewModel = p.str("memoryReviewModel")?.takeIf { it.isNotBlank() },
             memoryAutoRecall = (p.members["memoryAutoRecall"] as? Json.Value.BoolValue)?.value != false,
             memoryLimits = memoryLimits,
             backgroundAfterSec = p.intInRange("backgroundAfterSec", BACKGROUND_AFTER_MIN_SEC..BACKGROUND_AFTER_MAX_SEC)
@@ -179,9 +248,18 @@ object TeamPrefs {
      * 配色：按本机明暗取主题对应一组（未知主题回退 deepseek）；有强调色时覆盖，深色下 ACCENT_INKS 首色映射为第二色
      *（网页端 darkAccent），其他自定义颜色两种明暗都原样用。
      */
-    fun palette(prefs: Prefs, dark: Boolean): Palette {
-        val theme = THEMES[prefs.theme] ?: THEMES.getValue("deepseek")
-        val base = if (dark) theme.dark else theme.light
+    fun palette(prefs: Prefs, dark: Boolean): Palette = palette(prefs, dark, emptyMap())
+
+    /**
+     * 配色（dsbot043-appearance）：用户主题（my-*）按其明暗两套呈现；被删除或畸形的在用主题回退 deepseek
+     * （服务端删除在用主题时 prefs.theme 一并回落，此处兜底另一种到达时序）。
+     */
+    fun palette(prefs: Prefs, dark: Boolean, userThemes: Map<String, UserTheme>): Palette {
+        val builtIn = THEMES[prefs.theme]
+        val base = when {
+            builtIn != null -> if (dark) builtIn.dark else builtIn.light
+            else -> userThemes[prefs.theme]?.let { if (dark) it.dark else it.light } ?: THEMES.getValue("deepseek").let { if (dark) it.dark else it.light }
+        }
         val accent = prefs.accent ?: return base
         // 严格相等（与网页端 darkAccent 的 === 一致）：取色器得到的小写值算自定义色，深色下原样显示
         val mapped = if (dark) ACCENTS.firstOrNull { it.second == accent }?.third ?: accent else accent
@@ -275,8 +353,14 @@ object TeamPrefs {
         fun enterToSend(on: Boolean) = "{\"enterToSend\":$on}"
         /** null = 跟随 DSH 默认（清除）。 */
         fun defaultBotModel(ref: String?) = "{\"defaultBotModel\":" + (ref?.let(::q) ?: "null") + "}"
+        /** 0.4.7 新建 Bot 默认预设（dsbot047-default-preset）：null = 清除（跟随 DS Bot 默认）。 */
+        fun defaultBotPreset(id: String?) = "{\"defaultBotPreset\":" + (id?.let(::q) ?: "null") + "}"
         /** 0.4.3 审核模型：null = 跟随团队默认模型（清除）；本地 Agent 路由会被服务端拒绝。 */
         fun approvalModel(ref: String?) = "{\"approvalModel\":" + (ref?.let(::q) ?: "null") + "}"
+        /** 0.4.7 自动记忆评审：关闭落 {memoryReview:false}；开启发 null 删除键回到默认（服务端默认开）。 */
+        fun memoryReview(on: Boolean) = if (on) "{\"memoryReview\":null}" else "{\"memoryReview\":false}"
+        /** 0.4.7 记忆评审模型：null = 跟随团队默认（清除）；本地 Agent 路由会被服务端拒绝。 */
+        fun memoryReviewModel(ref: String?) = "{\"memoryReviewModel\":" + (ref?.let(::q) ?: "null") + "}"
         fun memoryAutoRecall(on: Boolean) = "{\"memoryAutoRecall\":$on}"
         /** 只发单个作用域，服务端浅合并进 state.prefs.memoryLimits；禁止构造越界值以防服务端静默清空全部上限。 */
         fun memoryLimit(scope: MemoryScope, chars: Int): String {

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-presets-room-avatar
+sections:
+  Implementation:
+    spike-presets-room-avatar:
+      text: runSpike 对本机 0.4.3 实测：presets {} 应答键集与条目形态（READS）；state bots 键集（agentPreset 是否随 state 下发）与 rooms avatar/imageRef 形态；avatar {roomId}（无头像群）应答；写端点写入前被拒形态（update-bot 未知 agentPreset、update-room 未知 roomId 与非法 avatar）；ok=true 即 FAIL 绊线；登记 FINDINGS 新节与脱敏夹具。
+      status: complete
+      command: android/gradlew -p android/core runSpike
+    core-presets-room-avatar:
+      text: core：Presets 解码（含 broken 容错）、bot agentPreset 解码、avatar 读取请求体 {botId|roomId}、create-bot/update-bot agentPreset 与 update-room {avatar|null} 请求体、imageRef/ref 解码与缓存键。
+      status: complete
+    app-bot-preset-picker:
+      text: App：Bot 新建与详情编辑表单「Agent 预设」选择（presets 应答降级：bot/not-found 隐藏、空表显示无可用、broken 禁选显示原因、可清除），写 agentPreset，服务端拒绝显示原因不回退。
+      status: complete
+    app-room-avatar:
+      text: App：群管理页「群头像」（复用头像库选择与移除，update-room 写，room-avatars 能力门控）；团队页群条目与群聊头部显示群头像（imageRef 经 avatar 端点读取并按 ref 缓存，无头像回落色块）。
+      status: complete
+    mock-presets-room-avatar:
+      text: mock-dsh-server --manage --v043：presets 端点（样例预设含 broken）、create-bot/update-bot agentPreset 校验（未知/损坏拒绝与文案）、state bots 携带 agentPreset、rooms avatar/imageRef（slim 形态）、avatar {botId|roomId} 读取、update-room avatar 与 room-avatars 能力开关。
+      status: complete
+    findings-section-presets-avatar:
+      text: FINDINGS 新节：实测键集、写端点错误形态、与源码核对位置（channel.js presets/agentPreset、roster.js agentPresetRows/presetUsable/update-room、mobile.js slimAvatars/avatar）。
+      status: complete
+  Testing:
+    core-presets-avatar-tests:
+      text: BotManageTest/GroupManageTest 扩展：presets 解码（broken 容错）、agentPreset 请求体、update-room avatar 请求体、imageRef/ref 解码与缓存键、夹具回读。
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行完整回归（安装依赖+类型检查+构建+覆盖率+端到端+Android core+macOS DshCore+Windows Dsh.Core）与 android assembleDebug，随后 strict-spec-cli verify dsbot043-presets-room-avatar 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 模拟器验收（mock --manage --v043）：Bot 表单见 Agent 预设选择（broken 禁选带原因、可清除、未知预设服务端拒绝显示原因）；保存后 state 带回与网页端一致；群管理页设置群头像后团队页群条目与群聊头部显示（/mock 核对 imageRef/avatar 读取），移除后回落；0.3.10（无 --v043）无预设项与群头像设置。
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-presets-avatar-tests

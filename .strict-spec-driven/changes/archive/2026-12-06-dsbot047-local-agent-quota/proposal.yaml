@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-local-agent-quota
+  status: proposed
+summary:
+  what:
+    - 本地 Agent 页为 supportsQuota=true 的检测条目提供「配额」：展示 local-agent-quota 各订阅组的用量窗口（剩余比例条、重置时间、禁用标注），可刷新（refresh=true 绕过 60s 缓存）；unsupported/error 状态按原因可读降级。
+    - core：detected 条目解码 supportsQuota（0.4.7 条件键缺省 false）、quota 请求构造（基础路由 + refresh）、三态应答解码与降级文案。
+  why:
+    - DS-Bot 0.4.7 新增本地 Agent 订阅配额探测（现 antigravity 引擎有数据）：订阅制 CLI 的用量窗口此前只能在电脑上查，手机端 Bot 选模型时看不到余量。
+scope:
+  in:
+    - core：LocalAgents 增 Quota 数据族与解码、Requests.quota、baseRouteForQuota、降级文案；app：LocalAgentsPage 检测条目下配额展开行（含刷新）。
+    - JUnit：supportsQuota 缺省与有值、请求构造（路由归一/refresh）、三态应答解码与降级文案。
+  out:
+    - macOS/Windows 原生端（0.4.7 轮只做兼容基线）。
+    - 配额历史/趋势、通知（上游无此数据）。
+unchanged_behavior:
+  - 既有检测/刷新/登录命令/模型展开/自定义 Agent/配置档功能不变；supportsQuota 缺失（0.4.3- 远端）不显示配额入口，其余照常。
+  - local-agent-quota 属 READS 读取（60s 服务端缓存由 refresh 控制），不经写通道。
+roadmap:
+  milestone: dsbot-047-manage
+  planned_change: dsbot047-local-agent-quota

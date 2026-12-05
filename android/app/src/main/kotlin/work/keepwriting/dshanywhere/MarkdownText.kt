@@ -254,9 +254,6 @@ private val WIDE_SCRIPTS = setOf(
     Character.UnicodeScript.KATAKANA,
 )
 
-/** 链接文字色（无主题资源依赖，保持既有视觉）。 */
-private val LinkColor = Color(0xFF1E88E5)
-
 /** 长按识别时长：按住超过此时长即触发「选择打开方式」。取 350ms 刻意早于系统
  *  longPressTimeout（默认 400ms）——触发后立即消费后续指针事件，抢先于
  *  SelectionContainer 的长按选择，避免长按链接同时弹选择器又进入选择模式。 */
@@ -290,15 +287,17 @@ private fun InlineText(
     // 行内格式：粗体/斜体/行内代码整体呈现（分段拼接，简化为样式化片段）；outer 为
     // 块级附加样式（如标题加粗），与片段样式叠加
     val styled = parts
+    // 链接色取共享令牌语义 link（浅/深各自锁定对比度）
+    val linkColor = work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.link
     if (onOpenLink == null) {
-        Text(buildAnnotatedString(styled, null, outer), style = style, modifier = modifier)
+        Text(buildAnnotatedString(styled, null, outer, linkColor), style = style, modifier = modifier)
         return
     }
     val haptic = LocalHapticFeedback.current
     // 链接矩形（布局后回填）：长按命中判定用；普通点击仍由 LinkAnnotation 自己处理。
     var linkRects by remember { mutableStateOf<List<Pair<Rect, String>>>(emptyList()) }
     Text(
-        buildAnnotatedString(styled, { url -> linkAnnotation(url) { onOpenLink(url, false) } }, outer),
+        buildAnnotatedString(styled, { url -> linkAnnotation(url, linkColor) { onOpenLink(url, false) } }, outer, linkColor),
         style = style,
         onTextLayout = { layout -> linkRects = linkRanges(styled).mapNotNull { (s, e, url) ->
             rangeRect(layout, s, e)?.let { it to url }
@@ -390,8 +389,8 @@ private fun linkRanges(parts: List<InlinePart>): List<Triple<Int, Int, String>> 
     return out
 }
 
-private fun linkAnnotation(url: String, onClick: () -> Unit): LinkAnnotation.Clickable {
-    val style = SpanStyle(color = LinkColor)
+private fun linkAnnotation(url: String, linkColor: Color, onClick: () -> Unit): LinkAnnotation.Clickable {
+    val style = SpanStyle(color = linkColor)
     return LinkAnnotation.Clickable(tag = url, styles = TextLinkStyles(style), linkInteractionListener = {
         onClick()
     })
@@ -401,6 +400,7 @@ private fun buildAnnotatedString(
     parts: List<InlinePart>,
     makeLink: ((String) -> LinkAnnotation.Clickable)?,
     outer: SpanStyle? = null,
+    linkColor: Color,
 ) = buildAnnotatedString {
     withStyle(outer ?: SpanStyle()) {
         parts.forEach { part ->
@@ -412,13 +412,13 @@ private fun buildAnnotatedString(
                     val url = part.url
                     if (url != null && makeLink != null) {
                         // 链接交给上层（点击默认打开；长按走选择器）：可点样式 + 点击回调
-                        withStyle(SpanStyle(color = LinkColor)) {
+                        withStyle(SpanStyle(color = linkColor)) {
                             pushLink(makeLink(url))
                             append(part.text)
                             pop()
                         }
                     } else {
-                        withStyle(SpanStyle(color = LinkColor)) { append(part.text) }
+                        withStyle(SpanStyle(color = linkColor)) { append(part.text) }
                     }
                 }
                 InlineKind.PLAIN -> append(part.text)

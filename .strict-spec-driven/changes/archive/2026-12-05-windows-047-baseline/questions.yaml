@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-047-baseline
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: Windows 原生客户端基准仍 0.4.3，连接已升 0.4.7 的本机远端显示版本不一致提示条；上游 0.4.5 退役 bot-move-to-background/bot-stop-task/bot-task-send 需确认既有 UI 平滑退隐
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 完成后的用户可见状态
+    answer: 连接 0.4.7 远端不再显示版本提示条；0.4.3/0.3.10 远端行为不变（提示条按既有语义、后台任务条按字段存在照常、停止被拒显示服务端原因）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 请求者要求全面升级 ds-bot 0.4.7，WSL 服务已更新（dsh 仍 0.2.2-rc.3）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不实现 0.4.7 新功能；不改 Dsh.Core 解码逻辑；不升 dsh 基准
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: windows-047-baseline 是三端兼容基线的 Windows 部分
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

@@ -1,0 +1,54 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-voice-input
+open: []
+resolved:
+  - id: voice-input-approach
+    question: 语音听写用宿主转写（speech-transcribe）还是 Android 本机语音识别？
+    context: speech-transcribe {audioBase64} 要求 WAV 16-bit PCM、≤8MiB、≤120 秒，上游网页端未调用且 S/remote-endpoints.js 归为仅电脑端；本机识别依赖设备语音服务
+    answer: 宿主转写：按 live.speech 门控，不可用时不显示麦克风；录音 16kHz 单声道 PCM 内存封装 WAV
+    status: resolved
+    answered_by: roadmap
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: roadmap 已回答：手机用户在聊天里只能键盘输入长文本，电脑端可用的语音听写在手机上缺失
+    answer: 手机用户没有语音听写入口：0.4.3 上游已提供 speech-transcribe 端点与 live.speech 门控，但本 App 输入栏无麦克风，长文本只能手打
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: roadmap done_criteria：语音听写按决定落地并验收
+    answer: 0.4.3 宿主（live.speech 真）输入栏出现麦克风：按住说话松开后，转写文字出现在输入框中，可编辑后发送；失败显示服务端原因；0.3.10 无麦克风
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 里程碑 dsbot-043-manage 的 intake 决定（voice-input-approach）已给出方案：宿主转写
+    answer: dsbot-043-manage 里程碑盘点 0.4.3 新增设置与集成面时决定：语音听写与推送注册两项需先定方案再落地或移出；intake 已选定宿主转写
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What is explicitly out of scope?
+    context: 提案 out 已列
+    answer: speech-prepare/cancel/configure 设置界面、Android 本机 SpeechRecognizer、音频持久化/波形、自动发送、macOS/Windows 端均不做
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: How is the requirement interpreted for this change?
+    context: 按 intake 决定解释为宿主转写路径
+    answer: 语音听写＝按住录音→speech-transcribe 转写→插入输入框；门控 live.speech；音频只在内存；超限本地截断
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: transcribe-result-shape
+    question: speech-transcribe 成功应答的键集是什么（text 是否必有）
+    context: channel.js 透传 speech.transcribe 返回；本地 deepseek-asr 实现返回 text、audioSeconds 与 inferenceSeconds 三键，但 speechController 是 DSH 宿主另一层，键集待实测
+    answer: spike 以一次最小真实转写实测应答键集并登记 FINDINGS 后按实测解码；实现期对缺 text 容错为空串，不假设其他键存在（待 spike 定案）
+    status: resolved
+    answered_by: assumption

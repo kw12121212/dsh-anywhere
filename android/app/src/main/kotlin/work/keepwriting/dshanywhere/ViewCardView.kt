@@ -116,7 +116,22 @@ private fun Node(o: Json.Value.Object, ctx: RenderCtx) {
         )
         "metric" -> Column {
             Text(o.s("label") ?: "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(ViewCard.text(o.members["value"], ctx.lookup), style = MaterialTheme.typography.headlineSmall, color = toneColor(ViewCard.resolve(o.members["tone"], ctx.lookup) as? String))
+            // 带 tone 的大号数值用语义 fg+container 配对色（浅/深各自锁定的对比度），替代原单一字面色
+            val tone = ViewCard.resolve(o.members["tone"], ctx.lookup) as? String
+            val value = ViewCard.text(o.members["value"], ctx.lookup)
+            if (tone != null && toneColor(tone) != Color.Unspecified) {
+                val sem = work.keepwriting.dshanywhere.ui.theme.AppColors().semantic
+                val (fg, bg) = when (tone) {
+                    "good" -> sem.success to sem.successContainer
+                    "warn" -> sem.warning to sem.warningContainer
+                    else -> sem.danger to sem.dangerContainer
+                }
+                Surface(color = bg, shape = MaterialTheme.shapes.small) {
+                    Text(value, style = MaterialTheme.typography.headlineSmall, color = fg, modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp))
+                }
+            } else {
+                Text(value, style = MaterialTheme.typography.headlineSmall)
+            }
             o.members["caption"]?.let { Text(ViewCard.text(it, ctx.lookup), style = MaterialTheme.typography.bodySmall) }
         }
         "table" -> ViewTable(o, ctx)
@@ -301,10 +316,8 @@ private fun Cell(text: String, header: Boolean) {
     )
 }
 
-private val PALETTE = listOf(
-    Color(0xFF1E88E5), Color(0xFFE53935), Color(0xFF43A047), Color(0xFFFB8C00),
-    Color(0xFF8E24AA), Color(0xFF00ACC1), Color(0xFF6D4C41), Color(0xFF546E7A),
-)
+/** 图表类别色（原 PALETTE）；色值集中在 ui/theme（ChartCategoryPalette）。 */
+private val PALETTE = work.keepwriting.dshanywhere.ui.theme.ChartCategoryPalette
 
 /** Canvas 图表：bar/hbar 分组柱、line/area 折线与面积、donut 圆环；类别标签、最大/最小刻度与图例。 */
 @Composable
@@ -421,18 +434,19 @@ private object ViewFmt {
     fun num(v: Double): String = work.keepwriting.core.ViewFormula.show(v)
 }
 
+/** 语义色调（good/warn/bad → success/warning/danger 的 fg），浅/深两组由共享令牌锁定对比度。 */
 @Composable
 private fun toneColor(tone: String?): Color = when (tone) {
-    "good" -> Color(0xFF2E7D32)
-    "warn" -> Color(0xFFEF6C00)
-    "bad" -> Color(0xFFC62828)
+    "good" -> work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.success
+    "warn" -> work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.warning
+    "bad" -> work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.danger
     else -> Color.Unspecified
 }
 
 @Composable
 private fun calloutColor(tone: String?): Color = when (tone) {
-    "good" -> Color(0x332E7D32)
-    "warn" -> Color(0x33EF6C00)
-    "bad" -> Color(0x33C62828)
+    "good" -> work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.successContainer
+    "warn" -> work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.warningContainer
+    "bad" -> work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.dangerContainer
     else -> MaterialTheme.colorScheme.secondaryContainer
 }

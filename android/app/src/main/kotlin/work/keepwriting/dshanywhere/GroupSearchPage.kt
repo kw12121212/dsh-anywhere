@@ -62,7 +62,6 @@ fun GroupSearchPage(
     roomId: String,
     state: Json.Value.Object?,
     api: ManageApi,
-    onBack: () -> Unit,
 ) {
     val roster = remember(state) { RoomChat.roster(state) }
     val roomName = remember(state, roomId) { roomNameOf(state, roomId) }
@@ -125,10 +124,6 @@ fun GroupSearchPage(
     Column(modifier = Modifier.fillMaxSize()) {
         Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = onBack) { Text(tr("返回", "Back")) }
-                    Text(GroupSearch.Copy.title, style = MaterialTheme.typography.titleMedium)
-                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -205,7 +200,7 @@ private fun Meta(line: GroupSearch.Line, roster: Map<String, RoomChat.Speaker>) 
         Text(
             GroupSearch.authorOf(line, roster),
             style = MaterialTheme.typography.labelLarge,
-            color = GroupSearch.colorOf(line, roster)?.let { speakerColor(it) } ?: MaterialTheme.colorScheme.primary,
+            color = GroupSearch.colorOf(line, roster)?.let { work.keepwriting.dshanywhere.ui.theme.AppColors().bot(it) } ?: MaterialTheme.colorScheme.primary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),

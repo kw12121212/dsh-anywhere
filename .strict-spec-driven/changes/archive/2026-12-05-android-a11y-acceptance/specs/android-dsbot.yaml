@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    a11y-baseline:
+      strength: MUST
+      statement: 原生骨架的无障碍基线：所有仅图标（无文字标签）的可点元素必须带朗读描述（contentDescription 或等价语义），装饰性图形（相邻文字已承载语义）描述可为空；可点元素的触控区不小于 48dp（视觉尺寸可以更小，但交互区必须达标，不得以 size 修饰压掉组件的默认最小交互强化）；状态不得只靠颜色区分——工作/空闲等状态点需有形状差异或文字/朗读通道（团队条目：工作中实心圆加同心描边环、空闲空心圆，均带双语朗读名；未读以圆点存在性加朗读名区分；设置总览需要密钥角标带朗读名）；里程碑级验收惯例：关键页面（团队、私聊（含停靠区）、群聊、收件箱、设置总览）在浅色/深色 × 简体中文/English 四态截图成组归档（首次设置页采集浅/深两态，语言跟随系统配置），主流程以 TalkBack 或语义树等价方式走查全部可点节点的可朗读名。
+      scenarios:
+        icon-buttons-announce:
+          - GIVEN: 任意页面存在仅图标按钮（如 FAB 菜单小按钮、聊天工具栏图标）
+          - WHEN: TalkBack 聚焦该按钮或语义树检查该节点
+          - THEN: 读出/存在非空可朗读名（双语随语言设置），不出现「未加标签的按钮」
+        touch-target-48:
+          - GIVEN: 任意可点元素视觉尺寸小于 48dp（如 40dp 小 FAB）
+          - WHEN: 测量其实际交互区
+          - THEN: 交互区不小于 48dp（minimumInteractiveComponentSize 或等价手段保证），相邻元素不因此重叠错位
+        status-not-color-only:
+          - GIVEN: 团队列表同时存在工作中与空闲条目（色觉障碍视角：颜色不可辨）
+          - WHEN: 查看条目行状态点
+          - THEN: 工作中为实心圆加描边环、空闲为空心圆（形状可辨），朗读名分别为「工作中/Working」「空闲/Idle」
+        matrix-acceptance:
+          - GIVEN: 里程碑收尾验收
+          - WHEN: 在验收设备上以 浅色/深色 × 简体中文/English 检视关键页面（首次设置页为浅/深两态）
+          - THEN: 每页各态截图成组归档，布局无破版、文字无截断错位、双语与深浅色呈现一致，与里程碑各变更 before 证据可对照；不可达的组合如实记录原因
+  MODIFIED: {}
+  REMOVED: {}

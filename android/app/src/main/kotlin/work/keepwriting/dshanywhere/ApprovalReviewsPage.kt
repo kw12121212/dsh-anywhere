@@ -11,7 +11,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -30,19 +29,7 @@ import work.keepwriting.core.Json
 fun ApprovalReviewsPage(
     state: Json.Value.Object?,
     filter: ApprovalReview.Filter,
-    onBack: () -> Unit,
 ) {
-    val title = when (filter) {
-        ApprovalReview.Filter.All -> tr("代审批记录", "Approval reviews")
-        is ApprovalReview.Filter.Bot -> {
-            val name = BotManage.profileOf(state, filter.botId)?.name.orEmpty()
-            if (name.isNotEmpty()) tr("代审批记录：$name", "Approval reviews: $name") else tr("代审批记录", "Approval reviews")
-        }
-        is ApprovalReview.Filter.Room -> {
-            val name = work.keepwriting.core.WorkFolders.roomName(state, filter.roomId).orEmpty()
-            if (name.isNotEmpty()) tr("代审批记录：$name", "Approval reviews: $name") else tr("代审批记录", "Approval reviews")
-        }
-    }
     val entries = remember(state, filter) {
         ApprovalReview.filterEntries(ApprovalReview.decodeEntries(state), filter)
     }
@@ -51,9 +38,7 @@ fun ApprovalReviewsPage(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
-            TextButton(onClick = onBack) { Text(tr("返回", "Back")) }
             Column(modifier = Modifier.weight(1f)) {
-                Text(title, style = MaterialTheme.typography.titleMedium)
                 Text(
                     tr("共 ${entries.size} 条（最多保留 ${ApprovalReview.MAX_ENTRIES} 条）", "${entries.size} total (up to ${ApprovalReview.MAX_ENTRIES} kept)"),
                     style = MaterialTheme.typography.bodySmall,

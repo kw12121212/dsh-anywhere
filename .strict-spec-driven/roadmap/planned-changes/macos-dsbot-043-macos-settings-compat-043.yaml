@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: macos-settings-compat-043
   milestone: macos-dsbot-043
-status: planned
+status: complete
 summary: macOS 设置兼容 0.4.3：服务商模型保存迁移到 provider-detail/provider-save，本地 Agent 配置档路由识别，密钥按 delivery 与 1Password 外部条目呈现，MCP 访问在 0.4.3 上隐藏
 details: DshCore：ModelProviders 新增 Detail 解码、keptEntries（user → 继承 → 已声明空 → 目录 installed/served 叠加 overrides）、adopt、entriesToSave、saveDetailModels 请求体与 detailUnsupported 回退判定，SLOW 端点加 provider-detail/provider-save；isLocal 识别 local-<cli>@<profileId>（PROFILE_ID ^[a-z0-9][a-z0-9_-]{0,31}$、恰一个 @、基础路由为已知 CLI）；密钥请求 delivery（缺省/未知按 vault，ref/file 原样提交，file 按原长 ≤16384 校验）；secrets 条目 kind=external 与 externalStatus=error 判定、canReplaceValue。App：ModelsProvidersView 刷新时并取 provider-detail、保存走 provider-save 后重读 providers（失败提示）；停靠区密钥卡 ref/file 用多行安全输入并显示交付说明；密钥页外部条目显示 1Password/出错标签、无替换值；MCP 访问入口按 state.mcp 字段门控（0.4.3 自动隐藏）。XCTest：复用 provider-detail-043.json 与 provider-models-save-removed-043.json，覆盖与 Android ModelProvidersTest/PendingDockTest/SecretsSettingsTest 对应的用例。验收：mock --manage --v043 与默认 0.3.10 形态各保存一次模型。
 depends_on:

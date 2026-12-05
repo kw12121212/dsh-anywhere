@@ -292,6 +292,33 @@ class SettingsOverviewTest {
     }
 
     @Test
+    fun `0_4_3 自定义主题与 fei 的外观摘要与双色板`() {
+        // fei：名称与明暗双色板按第五套内置主题
+        val fei = SettingsOverview.derive(SettingsOverview.Inputs(state = obj("""{"prefs":{"theme":"fei"},"imageLimits":{"maxImageBytes":1}}""")))!!
+        assertEquals("Fei", fei.appearanceTile.themeLabel)
+        assertEquals(0xFAF6EE, fei.appearanceTile.lightBg)
+        assertEquals(0x1D1C19, fei.appearanceTile.darkBg)
+        assertEquals(0x1E8294, fei.appearanceTile.lightAccent)
+        // my-* 自定义主题：名称取 label、双色板取其明暗两套（dsbot043-appearance）
+        val custom = SettingsOverview.derive(
+            SettingsOverview.Inputs(
+                state = obj(
+                    """{"prefs":{"theme":"my-night","themes":{"my-night":{"label":"夜航","light":{"bg":"#eef4f7","sidebar":"#e4edf2","bubble":"#dce8ef","card":"#f6fafc","text":"#12232c","user":"#274b5e","userText":"#eef4f7","accent":"#2f6f8f"},"dark":{"bg":"#0d1a21","sidebar":"#122430","bubble":"#1b3340","card":"#152a35","text":"#e2edf2","user":"#3f7d99","userText":"#0d1a21","accent":"#6fb3d0"}}}}}""",
+                ),
+            ),
+        )!!
+        assertEquals("夜航", custom.appearanceTile.themeLabel)
+        assertEquals(0xEEF4F7, custom.appearanceTile.lightBg)
+        assertEquals(0x0D1A21, custom.appearanceTile.darkBg)
+        assertEquals(0x2F6F8F, custom.appearanceTile.lightAccent)
+        assertEquals(0x6FB3D0, custom.appearanceTile.darkAccent)
+        // 畸形 my-*（缺色）：丢弃后按未知主题回退 DeepSeek，名称显示原始 id
+        val broken = SettingsOverview.derive(SettingsOverview.Inputs(state = obj("""{"prefs":{"theme":"my-broken","themes":{"my-broken":{"label":"缺色","light":{"bg":"#eef4f7"}}}}}""")))!!
+        assertEquals("my-broken", broken.appearanceTile.themeLabel)
+        assertEquals(0xFCFCFC, broken.appearanceTile.lightBg)
+    }
+
+    @Test
     fun `旧远端缺字段与按需端点 bot_not_found 隐藏对应磁贴与分组行`() {
         val legacyState = obj(
             """
@@ -397,5 +424,29 @@ class SettingsOverviewTest {
         val empty = SettingsOverview.derive(SettingsOverview.Inputs(state = null))
         assertEquals(0, empty.team.botCount)
         assertTrue(empty.groups.isNotEmpty())
+    }
+
+    @Test
+    fun `0_4_3 含 api 字段时显示外部 API 行并隐藏 MCP 访问行`() {
+        val state = obj(
+            """
+            {
+              "bots":[],
+              "models":[],
+              "mcp":{"on":true,"status":"on","clients":[]},
+              "api":{"enabled":true,"host":"127.0.0.1","port":17830,"status":"running","baseUrl":"http://127.0.0.1:17830","tokens":[]}
+            }
+            """.trimIndent(),
+        )
+        I18n.lang = ChatBars.Lang.ZH
+        val snap = SettingsOverview.derive(SettingsOverview.Inputs(state = state))
+        val rows = snap.groups.flatMap { it.rows }.associateBy { it.id }
+        assertTrue("api" in rows)
+        assertFalse("mcp" in rows)
+        assertEquals("外部 API", rows["api"]?.label)
+        assertEquals("运行中", rows["api"]?.badge)
+        assertEquals(SettingsOverview.RowTone.OK, rows["api"]?.tone)
+        assertEquals(SettingsOverview.NavTarget.ApiAccess, rows["api"]?.target)
+        assertEquals(SettingsOverview.NavTarget.ApiAccess, snap.connectTile?.target)
     }
 }

@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-api-access
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 需求问询：问题指谁今天遭遇了什么，而非缺失的功能。答案成为 proposal 的 why。
+    answer: 计划变更 dsbot043-api-access 明确：DS-Bot 0.4.3 以统一外部 API 网关取代了 0.3.10 的 MCP 访问页（api/index.js、api/auth.js，旧 mcp.json 无缝迁移），经 dsh URL 接入的 Android 端目前只有 MCP 访问页，0.4.3 远端上 state.mcp 不再下发，手机用户完全无法查看外部 API 状态、管理令牌或查看审计日志。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 需求问询：外人可检验的成功条件。成为 delta spec 场景与验收证据。
+    answer: 里程碑 done_criteria：远端 0.4.3 上团队页显示「外部 API」入口，开关与端口修改、令牌吊销与审计日志与网页端一致，令牌明文不入日志与诊断；远端 0.3.10 仍显示既有 MCP 访问页。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 需求问询：促成本次工作的具体动因。
+    answer: 承接里程碑 dsbot-043-manage 的既定计划变更（2026-12-01 对照 DS-Bot 0.4.3 与 0.3.10 源码盘点），是该里程碑首项且无依赖。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 需求问询：必须保持不动的相邻行为。成为 unchanged_behavior。
+    answer: 0.3.10/0.3.6 远端的 MCP 访问页及其 mcp-* 写操作完全不变；既有聊天、收件箱、模型服务商等其余功能不受影响；不改动本机真实团队；令牌明文不入日志、诊断上报与持久存储。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 需求问询：排除歧义的范围边界。
+    answer: 严格按 DS-Bot 0.4.3 src/host/api/index.js 与 api/auth.js 及 client.js ApiPage 实现：手机端入口按 state 顶层 api 字段存在门控（存在时隐藏 MCP 访问入口）；写操作范围按里程碑 intake api-token-on-phone 的推荐答案执行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: api-token-on-phone
+    question: 手机端外部 API 页是只读（状态、吊销、审计）还是也允许新建令牌与开关局域网暴露？
+    context: 里程碑 dsbot-043-manage intake：api-token-create 返回一次性明文令牌，可带 team:manage、memory:write 等高风险 scope；api-set confirmLan 会把服务暴露到局域网。决定本变更的写操作范围与安全约束。会话中被再次询问时用户未改选，按路线图登记的推荐答案执行。
+    answer: 按里程碑 intake 推荐：手机端允许开关与改端口、吊销令牌、查看审计；新建令牌只允许低风险 scope（read、message、event:ingest、memory:write）且一次性显示加敏感剪贴板；局域网暴露（host 修改与 confirmLan）与高风险 scope（approval、team:manage）只在电脑上操作。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

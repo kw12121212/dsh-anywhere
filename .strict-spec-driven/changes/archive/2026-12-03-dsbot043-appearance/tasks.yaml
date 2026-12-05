@@ -1,0 +1,44 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot043-appearance
+sections:
+  Implementation:
+    spike-appearance-043:
+      text: Spike（遵守 spike-write-probes-non-mutating 与 spike-probe-precondition）：只读核对 0.4.3 state 的 prefs.themes/prefs.appearance 与 bots/rooms 条目 background 形态（本机未设置时记录缺省不落盘）；写入前被拒探针：set-prefs {themes:{"bad":…}}（非 my- id）、set-prefs {themes:{"my-x":{…缺色}}}、set-prefs {appearance:{未知字段}}、set-prefs {appearance:{background:{kind:"weird"}}}、set-chat-background 未知 Bot/群（bot/not-found）与合法对象非法背景（bot/invalid）、background-picture 非法 id；形态按 src/host/appearance.js、src/shared/appearance.js 与 channel.js 源码核对；脱敏夹具入 testdata/dsbot/。
+      status: complete
+    core-themes-and-background:
+      text: android/core：TeamPrefs 增加 fei 调色板（明暗 8 色对齐 client.js THEMES）与 prefs.themes 的 my-* 容错解码（label + 明暗两套配色；采用标准为手机用到的 7 色全 hex，sidebar 缺失容忍，畸形项丢弃回退 DeepSeek），themeLabel/palette 支持按解析表取值、未知回退 DeepSeek；新建 ChatBackground 纯逻辑对象：background 解码（color/gradient/image + blur 0-40/dim 0-80/surface 70-100/fit/angle 0-359 容错）、团队背景（prefs.appearance.background）与聊天自身背景（bots/rooms 条目）的合成规则、渲染参数派生（paint/veil/wash）、background-picture 应答 {id,mime,image} 解码、set-chat-background 请求体（本地校验同 cleanBackground）；全部中英双语。
+      status: complete
+    app-theme-list:
+      text: android/app：团队偏好页主题列表含 Fei 与 prefs.themes 的自定义主题（FilterChip 显示主题名称，选择走既有 set-prefs theme 流程）；SettingsOverview 外观摘要与 TeamPrefsPage 标签经新解析取名称；0.3.10 远端列表不变。
+      status: complete
+    app-chat-background-render:
+      text: android/app：BotChatPage 与 RoomChatPage 背景渲染层（设计决策 background-render-layers）：底层 paint（颜色/角度渐变/图片按 fit，模糊限 Android 12+）、变暗遮罩（明暗随本机）、主题面色 surface% 遮罩；聊天自身背景优先、无则团队背景、都无则不渲染任何层；图片经 ManageApi.read 只读通道按 id 拉取（background-picture），进程内 LruCache 缓存降采样位图，失败或 null 降级为无图；只读宿主同样可渲染。
+      status: complete
+    app-background-picker:
+      text: android/app：BotDetailsPage 与 RoomDetailsPage 增加「聊天背景」设置行：显示当前背景摘要（跟随团队/颜色/渐变/图片），进入选择器可选颜色（#rrggbb）或渐变（双色+角度 0-359，本地校验同 cleanBackground）或清除（null 回到跟随团队）；set-chat-background 单次发出、在途禁用、失败显示服务端原因、成功后按返回值或 state 刷新；只读宿主禁用；0.3.10 远端不显示该行。
+      status: complete
+    mock-appearance-043:
+      text: scripts/mock：--manage --v043 下按源码模拟 prefs.themes（含一个 my-* 样本）与 prefs.appearance（团队背景）、bots/rooms 条目的 background；set-chat-background（未知对象 bot/not-found、非法背景 bot/invalid、成功更新条目并推进 liveKey）、background-picture（按 id 返回小图 dataURL，非法 id 返回 null）；/mock/appearance 控制开关（themes/appearance/背景置位与重置）；0.3.10 模式不启用。
+      status: complete
+    findings-section:
+      text: android/core/src/spike/FINDINGS.md 新增本变更章节：实测与源码核对结论、mock 覆盖说明。
+      status: complete
+  Testing:
+    core-appearance-tests:
+      text: android/core 单元测试：fei 调色板与 my-* 主题解析（含畸形回退、被删主题回退）、背景解码边界（blur/dim/surface/fit/angle 越界回落）、渲染参数派生、请求体字面值、background-picture 应答解码；SettingsOverview 含自定义主题时的摘要断言；新夹具入 DsbotFixturesTest 清单。
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression-and-verify:
+      text: 运行完整回归（安装依赖+类型检查+构建+覆盖率+端到端+Android core+macOS DshCore+Windows Dsh.Core）与 android assembleDebug，随后 strict-spec-cli verify dsbot043-appearance 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    emulator-mock-v043-acceptance:
+      text: 模拟器验收（mock-dsh-server --manage --v043）：团队偏好页见 Fei 与自定义主题并切换配色；/mock/appearance 置团队背景与聊天自身背景后聊天页呈现（颜色/渐变/图片+模糊变暗）；聊天详情设颜色背景与清除；只读宿主（readOnly）下背景仍渲染但设置禁用；0.3.10 模式主题列表与详情页无新入口。
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: core-appearance-tests

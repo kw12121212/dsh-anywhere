@@ -158,4 +158,19 @@ class ChatRecoveryTest {
         assertEquals("Recovered and started a new session", ChatRecovery.recoverSuccessMessage(ChatRecovery.RecoverResult("s", true), ChatBars.Lang.EN))
         assertEquals("The session is available again", ChatRecovery.recoverSuccessMessage(ChatRecovery.RecoverResult("s", false), ChatBars.Lang.EN))
     }
+
+    @Test
+    fun `0_4_7 干净新段请求体与两版拒绝文案`() {
+        // 缺省形态与既有请求逐字节一致（manual/clean 不携带）
+        assertEquals("""{"botId":"b1"}""", ChatRecovery.newPartRequest("b1"))
+        assertEquals("""{"botId":"b1","sessionId":"s1"}""", ChatRecovery.newPartRequest("b1", "s1"))
+        // 干净新段（/new-part 命令）：manual+clean
+        assertEquals("""{"botId":"b1","manual":true,"clean":true}""", ChatRecovery.newPartRequest("b1", clean = true))
+        assertEquals("""{"botId":"b1","sessionId":" s1 ","manual":true,"clean":true}""".replace(" s1 ", "s1"), ChatRecovery.newPartRequest("b1", " s1 ", clean = true))
+        // 0.4.7 拒绝文案（无 overflow 字样）与 0.4.3 旧文案都映射到本地化提示
+        val zh = ChatBars.Lang.ZH
+        assertTrue(ChatRecovery.newPartErrorMessage("bot/refused", "This conversation does not need a recovery switch", zh).contains("无需恢复开新段"))
+        assertTrue(ChatRecovery.newPartErrorMessage("bot/refused", "This conversation does not need a recovery switch", ChatBars.Lang.EN).contains("does not need"))
+        assertTrue(ChatRecovery.newPartErrorMessage("bot/refused", "This conversation does not need an overflow recovery switch", zh).contains("未超出上下文"))
+    }
 }

@@ -34,8 +34,13 @@ object PendingDock {
             val options: List<Option>,
             val multiSelect: Boolean,
             val allowCustom: Boolean,
+            /** 0.4.7 IM 不可达提示（imWithheld {reason, platform?}）：回复无法送回原 IM，须在此作答；缺省 null。 */
+            val imWithheld: ImWithheld? = null,
         ) : Payload {
             data class Option(val label: String, val description: String?)
+
+            /** 0.4.7 questions 卡的 imWithheld（im/index.js markWithheldOrigin）。 */
+            data class ImWithheld(val reason: String, val platform: String?)
         }
         data class Approval(
             val id: String,
@@ -171,6 +176,12 @@ object PendingDock {
             Payload.Question(
                 sessionId = sid, id = id, question = ChatBars.clip(o.s("question").orEmpty(), 300), detail = o.s("detail"),
                 options = options, multiSelect = o.bool("multiSelect"), allowCustom = o.bool("allowCustom"),
+                imWithheld = (o.members["imWithheld"] as? Json.Value.Object)?.let { w ->
+                    Payload.Question.ImWithheld(
+                        reason = w.s("reason") ?: "unknown-request",
+                        platform = w.s("platform"),
+                    )
+                },
             )
         }
 

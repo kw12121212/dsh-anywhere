@@ -1,0 +1,17 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-047-baseline
+approach:
+  - 只动版本常量、测试与规格：baselineDsBot 升 0.4.7 即消除提示条（againstBaseline 语义不变）；测试改用共享夹具 update-check-047.json 断言 matched、0.4.3/0.3.10 断言 mismatched；退役端点确认走既有 errorText 服务端 message 路径与字段门控（macos-compat 与 Android 同构），macos-app 规格以 delta 补 0.4.7 退役语义
+decisions:
+  no-app-ui-change:
+    decision: 本变更不改 macOS App UI 代码，只动 DshCore 常量、XCTest 与规格
+    rationale: bot-stop-task 的 UI 入口按 tasks 字段存在门控（data-presence-gating），0.4.7 上游归档后基本不出现；服务端 bot/unsupported 拒绝经既有 BotManage.errorText 显示服务端 message（与 Android errorText 同构），实测文案可读；无需新代码
+  no-delta-scene:
+    decision: 不编写 delta scene：纯技术基线变更，无新角色操作流；提示条行为由既有 version-banner 需求覆盖
+    rationale: strict-spec-propose 场景路由的纯技术变更豁免
+alternatives: []
+risks:
+  - 0.4.7 上 legacy 团队升级后残留 tasks 条目的停止被拒：既有 errorText 显示服务端原因（可读），上游升级路径会安全归档（与 Android 侧同一风险与结论）

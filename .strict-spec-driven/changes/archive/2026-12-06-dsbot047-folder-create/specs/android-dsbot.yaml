@@ -1,0 +1,61 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    work-folder-picker:
+      strength: MUST
+      statement: Bot 详情页、群详情页（从群聊页「详情」进入）与团队页的「团队工作区」入口提供工作文件夹选择：选择页显示当前浏览位置的面包屑（可跳回任一上级）与其子文件夹（隐藏文件夹默认不显示、可切换，列表不完整时提示），可进入子文件夹、选择当前文件夹，也可输入完整路径（非完整路径在本地提示）或点选最近用过的文件夹；远端不支持浏览时只提供输入路径与最近文件夹；Bot 可改回团队工作区，群可改回「各 Bot 用自己的文件夹」；保存后详情页显示新位置并提示该聊天将在新文件夹的新分段继续，网页端显示相同设置；服务端拒绝的位置显示服务端给出的原因且设置不变。App 不打开电脑上的系统选文件夹对话框。0.4.7 起：浏览由 folder-list 实际应答决定（无 browse 能力的宿主也有内置兜底列表，读取从未成功时维持仅路径输入与最近文件夹）；浏览中另提供「新建文件夹」：输入名称按当前浏览路径形态本地预校验（win32 非法字符/保留名/结尾点空格、posix 禁斜杠与点目录，非法不发请求），经 folder-mkdir 创建成功后进入新目录并可直接选为工作或额外文件夹；远端无 folder-mkdir（Unknown endpoint）时提示不支持且既有流程不受影响，服务端拒绝时显示原因且位置不变。
+      scenarios:
+        browse-select:
+          - GIVEN: Bot A 当前在团队工作区工作
+          - WHEN: 在 A 的详情页打开文件夹选择，逐级进入 /home/user/projects/alpha，再点面包屑回到 /home/user 后重新进入 alpha 并选择
+          - THEN: A 的详情页显示 /home/user/projects/alpha 并提示将在新分段继续；网页端 A 的工作文件夹相同
+        refused-location:
+          - GIVEN: Bot A 的文件夹为 alpha
+          - WHEN: 选择 DeepSeek Harness 数据目录下的文件夹并保存
+          - THEN: 页面显示服务端给出的原因，A 的文件夹仍为 alpha
+        back-to-team:
+          - GIVEN: Bot A 有自己的文件夹
+          - WHEN: 在选择页选「团队工作区」
+          - THEN: A 的详情页显示团队工作区，网页端一致
+        room-folder:
+          - GIVEN: 群 G 没有群文件夹
+          - WHEN: 在 G 的详情页选择文件夹 notes 保存，之后再改回「各 Bot 用自己的文件夹」
+          - THEN: 保存后 G 显示 notes；改回后 G 显示各 Bot 用自己的文件夹，网页端一致
+        team-workspace:
+          - GIVEN: 团队工作区为默认位置
+          - WHEN: 在团队工作区页选择另一个文件夹保存
+          - THEN: 团队工作区页显示新位置；选择数据目录下的位置时显示服务端原因且不变
+        path-input:
+          - GIVEN: 在选择页
+          - WHEN: 输入 projects/alpha（不是完整路径）
+          - THEN: 本地提示需要完整路径，不发出请求
+        mkdir-create:
+          - GIVEN: 在 Bot A 的文件夹选择页浏览到 /home/user/projects
+          - WHEN: 点「新建文件夹」输入 alpha 确认
+          - THEN: 列表进入 /home/user/projects/alpha，「选择此文件夹」指向新目录；保存后 A 的工作文件夹为该目录，网页端出现 alpha
+        mkdir-posix-name:
+          - GIVEN: 当前浏览位置为 /home/user（posix 形态）
+          - WHEN: 输入 a/b 或 . 或 .. 并确认
+          - THEN: 本地提示名称非法，不发出请求
+        mkdir-unsupported:
+          - GIVEN: 0.4.3 远端（无 folder-mkdir）
+          - WHEN: 在浏览中点「新建文件夹」输入合法名称确认
+          - THEN: 提示此远端不支持新建文件夹，浏览与选择流程不受影响
+        mkdir-server-refused:
+          - GIVEN: 名称本地合法
+          - WHEN: 服务端因权限等原因拒绝 folder-mkdir
+          - THEN: 显示服务端给出的原因，当前浏览位置与已选文件夹不变
+        browse-fallback-047:
+          - GIVEN: 0.4.7 宿主 picker 非 browse（无系统浏览能力）
+          - WHEN: 打开文件夹选择页
+          - THEN: folder-list 兜底成功，进入浏览 UI 可逐级浏览与选择；同类 0.4.3 宿主仍显示仅路径输入与最近文件夹
+        mkdir-invalid-name:
+          - GIVEN: 当前浏览位置为 C:\work（win32 形态）
+          - WHEN: 分别输入 con、a:b、folder. 与纯空格名称并确认
+          - THEN: 本地提示名称非法（保留名、非法字符、结尾点或空白），不发出 folder-mkdir 请求；首尾带空格的 folder 会先去空白再创建
+  REMOVED: {}

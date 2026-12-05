@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    a11y-touch-desc-shape:
+      strength: SHOULD
+      statement: 无障碍三线基线：① 仅图标可点元素必须带 contentDescription（双语经 tr）；装饰性图形（相邻文字承载语义）desc 为 null；② 可点元素交互区不小于 48dp——material3 组件（IconButton/SmallFloatingActionButton 等）默认有最小交互强化，不得以 Modifier.size() 压掉（如 IconButton(..., modifier = Modifier.size(28.dp)) 会把交互区压到 28dp）；自定义可点元素（Box.clickable 等）无默认强化，须用 minimumInteractiveComponentSize 或外层 48dp 容器补足；③ 状态不得只靠颜色：状态点需形状差异（如实心+描边环 vs 空心）并带朗读名。
+      rationale: android-a11y-acceptance 收尾确立基线：静态扫描显示图标描述已达标，但 ChatViewers 附件移除 IconButton 以 size(28.dp) 压掉默认交互强化（28dp 触控区）、自定义 ColorDot 36dp 无强化，均为实测违规；后续迭代触碰图标按钮/状态显示时无基线会回潮。
+      enforcement:
+        method: review
+        detail: 评审检查新增 Icon/IconButton/自绘图标：无文字标签处必须有 desc；新增可点元素检查触控区手段（组件不压 size、自定义补 minimumInteractiveComponentSize）；新增状态显示检查是否纯颜色。里程碑级验收以矩阵截图与语义树 dump 复核。
+      examples:
+        good:
+          - IconButton(onClick) { Icon(X, contentDescription = tr("移除","Remove"), modifier = Modifier.size(20.dp)) }（容器 48dp、图标小）；自定义 Box 用 Modifier.minimumInteractiveComponentSize()
+        bad:
+          - IconButton(onClick, modifier = Modifier.size(28.dp))——size 压掉 material3 默认最小交互强化，触控区只剩 28dp；12dp 圆点仅以 primary/outlineVariant 颜色区分工作状态
+  MODIFIED: {}
+  REMOVED: {}

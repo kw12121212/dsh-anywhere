@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-api-access
+approach:
+  - 纯逻辑下沉 android/core：新增 ApiAccess.kt 对照 DS-Bot 0.4.3 src/host/api/index.js（apiView/apiEndpoint）与 api/auth.js（publicTokenMeta/listTokens/readAudit/normalizeConfig）及 client.js ApiPage（OFF 常量/statusHint/targetSummary/SCOPE_ITEMS）：has(state) 按 state.api 为对象门控；decode 解析全部视图字段（status 取 readonly/running/error/off，error 与 readOnly 仅存在时携带；端口缺省 17830、host 缺省 127.0.0.1）；Token 明文以专用 Token 类型承载（只接受 dsb_live_ 前缀），toString 脱敏；请求体构造与 0.4.3 契约一致（api-set 只发改动键；api-token-create 带 name/scopes/targetScope/botIds/roomIds）。所有解码对缺失与类型不符容错。
+  - App 层装配：NativeShell 新增 ShellPage.ApiAccess 与 openApiAccess()；TeamPage 与 SettingsOverview 的入口行改为 api 存在时显示「外部 API」（替换原 MCP 访问行），mcp 存在时维持原入口，两者互斥（0.4.3 不再下发 mcp，0.3.10 不下发 api，天然互斥）；ApiAccessPage 复用 McpAccessPage 的成熟模式：写操作经 ManageApi.action 单次发出、在途键 api:* 禁用、成功后采用返回视图（adopt-returned-view）、失败显示服务端 error.message（bot/internal 映射通用文案）；端口校验 0–65535（api-set 允许 0 表示随机端口，与网页端一致）。
+  - 令牌安全：新建成功应答 {token, meta, view} 中 token 只进入页面内存状态（remember，不用 rememberSaveable），令牌卡显示期间 SecureWhileShown 禁止截屏、复制经 SensitiveClipboard（离开 App 清理）；令牌列表只显示 prefix（dsb_live_xxxx…）绝无明文；吊销为不可逆操作先二次确认（对齐 manage-write-feedback）；新建表单只提供低风险 scope 勾选与 selected/all_public 目标范围，高风险 scope 与私有 Bot 授权不渲染并在表单说明「在电脑上操作」。
+  - 审计日志：进入页面展开审计区时调 api-audit {limit:50}，向上滚动分页（offset 递增），条目按 client.js 展示 method path → targetName、tokenName（缺失显示未认证）、本地化时间、durationMs 与 status（≥400 强调色）；api-audit 在 READS 白名单内，只读宿主可查看；不提供 api-audit-clear（电脑端操作）。
+  - 取证与验收：ProbesApi043 只读扫描真实 0.4.3 的 live.api 键集与 api-audit（本机 api 未开启时核对 off 形态与 OFF 常量差异），写端点用不存在 keyId/空名称/非法端口取写入前被拒形态（bot/not-found「Unknown token」、bot/invalid「Give the token a name」「Port must be a whole number from 0 to 65535」），登记 FINDINGS 新节与脱敏夹具；mock --manage --v043 补 live.api 与 api-* 端点及 /mock/api 开关，模拟器验收开关/端口/令牌/审计与 0.3.10 降级。
+decisions:
+  api-presence-gating:
+    decision: 以 state 顶层 api 字段存在（ApiAccess.has）作为「外部 API」入口门控，存在时隐藏 MCP 访问入口，同时在 tech/dsbot-api hello-capabilities 登记字段门控例外
+    rationale: 'DS-Bot 0.4.3 channel.js live() 始终下发 api: rt.apiView()（0.3.10 为 mcp），hello capabilities 未新增 api 能力名；字段存在可同时精确门控两代入口切换，0.3.10 零退化（与 dsbot-mcp-access 的 data-presence-gating 同构）'
+  phone-write-scope:
+    decision: 手机端写操作限定为 api-set {enabled}、api-set {port}、api-token-revoke、api-token-create（低风险 scope：read/message/event:ingest/memory:write，目标 selected/all_public）；局域网暴露、高风险 scope、私有 Bot 授权、api-token-update 与 api-audit-clear 不提供
+    rationale: 里程碑 intake api-token-on-phone 的登记推荐：明文令牌与局域网暴露属高敏感操作，高风险面收敛在电脑端；会话中再次询问时用户未改选，按推荐执行
+  token-secret-in-memory-only:
+    decision: 新建令牌的一次性明文只存页面内存（remember 态，非 rememberSaveable），令牌卡显示期间 SecureWhileShown、复制走 SensitiveClipboard；Token 类型 toString 脱敏防日志意外
+    rationale: McpAccessPage 已验证同一模式（dsbot-mcp-access）；里程碑风险条要求令牌只在新建应答出现一次、不入日志诊断与持久存储
+alternatives:
+  - option: 'option: 手机端提供与网页端完全对等的写能力（含局域网暴露、高风险 scope、暂停令牌与清空审计），均以二次确认防护'
+    reason: 超出里程碑 intake 决定的手机端范围；高敏感操作收敛在电脑端是登记的推荐边界，扩大范围需人重新决策
+risks:
+  - 本机真实 0.4.3 的 api 网关默认关闭，live.api 的 running/error 形态与 api-audit 非空条目无法只读取证，需结合 api/index.js 源码逐行核对并用 mock --manage --v043 全状态覆盖验证

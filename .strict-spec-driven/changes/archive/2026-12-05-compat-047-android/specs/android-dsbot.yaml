@@ -1,0 +1,73 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    version-banner:
+      strength: MUST
+      statement: 连接建立时读取远端 DS-Bot 与 dsh 版本（update-check 的 value.current 与 value.dsh.current）并与已测基准（DS-Bot 0.4.7 与同期实测的 dsh 0.2.2-rc.3）比对：不一致时显示版本提示条说明远端版本与基准不一致、部分功能可能不可用，提供不再提示本次的关闭；一致或读不到版本（UNKNOWN）时不按版本提示（能力握手协商不出共同 api 版本时另按 capability-handshake 提示）；版本不一致时既有聊天功能仍尽力可用。
+      scenarios:
+        baseline-no-banner:
+          - GIVEN: 远端 DS-Bot 为 0.4.7 且 dsh 为 0.2.2-rc.3
+          - WHEN: 连接建立完成
+          - THEN: 不显示版本提示条
+        previous-baseline-banner:
+          - GIVEN: 远端 DS-Bot 为 0.4.3（旧基准）或 0.3.10
+          - WHEN: 连接建立完成后进入私聊并发送消息、打开模型与服务商页
+          - THEN: 显示版本提示条；私聊、群聊、卡片、附件与模型服务商保存仍照常可用（0.4.3 的转后台与排队功能按字段存在照常，0.3.10 服务商保存按旧端点）
+        mismatch-shows-banner:
+          - GIVEN: 远端 DS-Bot 版本为 0.4.0
+          - WHEN: 连接建立完成
+          - THEN: 显示版本提示条且包含不一致说明；点击关闭后本次连接期内不再显示
+        unknown-no-banner:
+          - GIVEN: 远端版本字段缺失（读不到版本）
+          - WHEN: 连接建立完成
+          - THEN: 不显示版本提示条
+        older-banner-still-usable:
+          - GIVEN: 远端 DS-Bot 为 0.3.6
+          - WHEN: 连接建立完成后进入私聊并发送消息
+          - THEN: 显示版本提示条，私聊、群聊、交互卡片与附件仍照常可用
+    dsbot043-queue-steer-list-and-background:
+      strength: MUST
+      statement: 私聊输入框上方必须按 live.sessionQueues[sessionId] 展示排队消息条（逐条展示正文或附件提示，提供「插话」「编辑」「删除」及顶部「全部插话」；含图片或文件的项禁用编辑；session-queue-update 不可用时自动降级为仅经 bot-steer-queue 提供逐条与全部插话）；聊天顶部必须按 live.work.canBackground[sessionId] 展示「转到后台」操作条（单飞 UUID operationId，在途禁用不自动重试，队列正文与编辑内容不得写入日志）。远端为 DS-Bot 0.4.5+（含 0.4.7）时 canBackground 恒为空对象、「转到后台」条不出现，bot-move-to-background 已被上游退役（恒回 bot/unsupported），残余入口收到服务端拒绝时按服务端原因可读展示且状态不变；排队条与插话功能不受退役影响照常可用。
+      scenarios:
+        retired-remote-no-background-bar:
+          - GIVEN: 远端为 DS-Bot 0.4.7（live.work.canBackground 为空对象）且 Bot 正在流式输出
+          - WHEN: 打开该 Bot 的私聊页
+          - THEN: 不显示「转到后台」条；排队发送与插话照常可用，与网页端一致
+        manage-queue-items:
+          - GIVEN: live.sessionQueues[sessionId] 含纯文本与带附件两条排队消息
+          - WHEN: 对纯文本项点编辑并保存，对附件项查看按钮，点全部插话
+          - THEN: 编辑发出 session-queue-update edit，附件项编辑禁用，全部插话发出 steer-all 且操作在途禁用
+        fallback-when-queue-update-unavailable:
+          - GIVEN: 远端对 session-queue-update 返回 Unknown endpoint 或 bot/forbidden
+          - WHEN: 用户操作队列条
+          - THEN: 自动降级隐藏编辑与删除，保留逐条与全部插话经 bot-steer-queue 执行
+        move-turn-to-background:
+          - GIVEN: 远端为 0.4.3 且 live.work.canBackground[sessionId] 存在 {botId, turn}
+          - WHEN: 点按顶部「转到后台」
+          - THEN: 携带该 botId、sessionId、expectedTurn 与新 UUID operationId 调用 bot-move-to-background，成功后刷新 state 隐藏该条
+    chat-task-bar:
+      strength: MUST
+      statement: 私聊页在 Bot 有活动中的后台任务（运行中、等待审批、等待交接）时，在输入框上方显示后台任务条：只含该 Bot 在私聊里接的任务（Bot 在群里接的任务不在私聊显示，与网页端一致），显示任务数量，展开后逐个显示任务标题与状态（等待审批的排在最前，其余按最近更新排序；任务多时展开区域限高可滚动），每个任务提供停止按钮（bot-stop-task）；点按停止后该按钮立即禁用直到请求结束，成功后以服务端推送的状态为准移除该任务并与网页端同步，失败显示可读提示；已结束的任务不显示；远端未返回任务数据时不显示任务条。远端为 DS-Bot 0.4.5+（含 0.4.7）时 per-Bot 后台任务会话已被上游退役（bot-stop-task/bot-task-send 恒回 bot/unsupported、新任务不再产生），任务条按 tasks 字段存在照常门控——legacy 团队升级后残留任务条目的停止被拒时按服务端原因可读展示且状态不变。
+      scenarios:
+        retired-remote-no-new-tasks:
+          - GIVEN: 远端为 DS-Bot 0.4.7 且某 Bot 的 tasks 字段为空（上游安全归档后）
+          - WHEN: 打开该 Bot 的私聊页
+          - THEN: 不显示任务条；忙碌时的排队发送承接既有后台化诉求，与网页端一致
+        task-stop-one:
+          - GIVEN: 远端为 0.4.3 且 Bot 有两个运行中的后台任务
+          - WHEN: 在私聊页展开任务条并停止其中一个
+          - THEN: 该任务从任务条消失且网页端显示已停止，另一个任务仍在任务条中运行
+        no-tasks-no-bar:
+          - GIVEN: Bot 没有活动中的后台任务，或远端为 0.3.6 不返回任务数据
+          - WHEN: 打开该 Bot 的私聊页
+          - THEN: 不显示任务条，页面与原来一致
+        group-task-not-in-private:
+          - GIVEN: Bot 只有一个在群里接的后台任务
+          - WHEN: 打开该 Bot 的私聊页
+          - THEN: 私聊页不显示任务条
+  REMOVED: {}

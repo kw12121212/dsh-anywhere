@@ -1,0 +1,77 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    chat-page-polish:
+      strength: MUST
+      statement: 私聊与群聊两页共用输入与操作区形态（android-chat-polish）：输入容器（发送行、排队/插话快捷栏、听写条）随输入法上移（imePadding；API≤34 adjustResize 下该 inset 已被窗口消费、为无害空操作，Android 15+ edge-to-edge 下输入区随键盘升起，停靠区沿用按「屏高−ime 与视图高取小再折半」推导的可用高度上限）；会话操作以图标工具栏承载高频动作（私聊常驻新分段/侧问，群聊常驻搜索/＋引用），低频动作（旧分段/统计/详情、进度/目标/群看板等）收进溢出菜单文本项，图标均有朗读名且只取核心集或按 DragHandleIcon 先例自绘；附件入口为两页共享的 ModalBottomSheet（私聊：相册图片/拍照/选择文件，群聊：相册图片/选择文件——与原 AlertDialog 入口一致），移除附件按钮用 Icons.Filled.Close，停止按钮为核心集缺失时自绘的方块图标（不引入 material-icons-extended）；相邻消息时间戳（ChatItem.time，epoch 毫秒）间隔超过 5 分钟时在两条之间插入本地格式的时间分隔行，任一侧时间戳缺失或间隔不足不插、列表首条不插，判定与插条在 core ChatRender 纯逻辑完成（渲染/追加/更早翻页/增量拼接四个入口同源判定且交界已有分隔不叠插）并受 JVM 测试锁定（群聊与私聊共用渲染管线同样生效）；气泡圆角与间距取 MaterialTheme.shapes 令牌，聊天背景（颜色/渐变/图片）上的可读性沿用既有 veil/dim/blur 与 surface 覆盖机制。
+      scenarios:
+        keyboard-lift-input:
+          - GIVEN: 私聊（或群聊）输入框获得焦点、软键盘弹出
+          - WHEN: 键盘升起
+          - THEN: 输入区整体位于键盘上方不被遮挡，键盘收起后回到原位
+        toolbar-overflow-actions:
+          - GIVEN: 打开私聊或群聊页
+          - WHEN: 查看操作行
+          - THEN: 高频动作为图标按钮一步可达，低频动作在溢出菜单文本项中可达，全部图标带朗读名
+        attach-bottom-sheet-open:
+          - GIVEN: 点按附件入口按钮
+          - WHEN: 面板展开
+          - THEN: 以底部面板呈现附件入口（私聊：相册图片/拍照/选择文件；群聊：相册图片/选择文件），选择后进入既有取图流程
+        time-separator-threshold:
+          - GIVEN: 相邻两条消息的时间戳间隔超过 5 分钟
+          - WHEN: 渲染消息列表
+          - THEN: 两条消息之间插入本地格式的时间分隔行
+        time-separator-missing:
+          - GIVEN: 相邻消息任一时间戳缺失（或间隔不足 5 分钟）
+          - WHEN: 渲染消息列表
+          - THEN: 不插入时间分隔行
+        speaker-avatar-fallback:
+          - GIVEN: 群聊中 Bot 成员发言
+          - WHEN: 该成员在团队条目中有头像图片（或没有）
+          - THEN: 有图显示圆形头像，无图显示团队色圆底加名称首字符；用户自己发送的消息不显示头像
+        staged-attachment-remove:
+          - GIVEN: 输入区已暂存待发附件
+          - WHEN: 点按该附件的移除按钮
+          - THEN: 附件移出暂存列表，按钮为 Close 图标带朗读名
+  MODIFIED:
+    bot-chat-render:
+      strength: MUST
+      statement: 客户端私聊界面按 DS-Bot 网页端语义渲染聊天条目（群聊消息经共用渲染组件同样适用）：用户与 Bot 消息气泡、Markdown（标题、列表、表格、代码块可复制）、链接在段落、列表与标题行中均可点击——http(s) 链接交给系统浏览器；服务器本地文件路径链接的取回打开、打开失败原因与链接右键「打开方式」由附件里程碑（macos-attachments-files）接入，本阶段此类链接显示但不承诺打开；整条消息可一键复制、也可只选择并复制部分内容；工具调用以折叠卡显示、分段边界与 checkpoint 不产生可见分隔（显示为一条连续聊天）；消息中的图片引用（含用户消息的 imageRefs）显示为内联缩略图（Android 经 image 端点 preview 参数取小图、按 attachmentId 进程内缓存，点按进图片查看器），Bot 交付的文件（files）显示为文件条目（内容点开查看由附件里程碑提供）；未知语法或字段降级为纯文本不崩溃；向上滚动加载更早记录（分页），历史不足时提示已到最早。平台差异：Android 长按气泡弹「复制整条/选择文字」菜单且选择文字进全屏阅读器、点按气泡不触发复制（整条复制只经长按菜单）、长按链接经「选择打开方式」选择器；macOS 以右键菜单承载复制整条/选择文字（链接「打开方式」由附件里程碑接入）、部分内容选择就地完成（无需阅读器）、点按气泡不触发复制（遵循桌面选择习惯）。
+      scenarios:
+        link-chooser-open:
+          - GIVEN: 客户端已支持链接打开（http(s) 或附件里程碑接入的文件链接）
+          - WHEN: 选择用其他应用打开该链接后
+          - THEN: 该链接内容由所选应用打开，失败时显示可读原因
+        text-select-copy:
+          - GIVEN: 已打开某条包含长文本的 Bot 消息
+          - WHEN: 选择其中一段文字并复制
+          - THEN: 剪贴板只含所选文字，可粘贴到其他应用
+        whole-message-copy:
+          - GIVEN: 已打开某条 Bot 消息
+          - WHEN: 选择「复制整条消息」（Android 长按菜单 / macOS 右键菜单）
+          - THEN: 整条消息纯文本进入剪贴板
+        earlier-pagination:
+          - GIVEN: 某聊天历史超过一页
+          - WHEN: 向上滚动到列表顶部
+          - THEN: 自动加载更早记录并保持滚动位置；历史加载完毕后显示已到最早，继续上滚不再请求
+        tap-bubble-no-copy:
+          - GIVEN: 已打开某 Bot 私聊且屏幕中有一条 Bot 消息
+          - WHEN: 点按该消息气泡
+          - THEN: 不触发复制、剪贴板不变；复制整条经长按菜单完成
+        inline-thumbnail-open:
+          - GIVEN: 聊天中有一条图片消息且已渲染为内联缩略图
+          - WHEN: 点按缩略图
+          - THEN: 打开既有图片查看器并定位到该图片
+    group-chat:
+      strength: MUST
+      statement: 群聊页按 DS-Bot 网页端语义渲染与交互：成员消息带名称、颜色与头像标识（Bot 成员头像按团队条目取图显示圆形头像、无图回退团队色圆底加名称首字符；用户自己发送的消息不显示头像）（成员 [PASS] 事件不可见）、群公告、运行中成员与逐成员停止入口；输入 @ 弹出成员名册（来自群成员 Bot）插入提及，同一消息可 @ 多个成员；可停止群内全部（stop-room-work）或单个成员（stop-member-work）的工作；群目标提供草稿提交与控制操作入口（goal-draft/goal-control，0.3.x 阶段/任务/证据视图数据源未实测，视图按服务端应答可读降级呈现）；room-progress 显示成员工作进度；流式回复与新消息经 feed 实时更新（多成员并行时流式仅作提示、条目以 message 事件落定去重）；与私聊共用条目渲染组件，未知字段降级不崩溃。管理员/回复模式标识与「引用一个聊天」的结构化提交字段在 0.3.x 未观测到实样本：引用以消息内文本标注近似（Bot 可读但无机器可读上下文），管理员标识暂缺——两项移交后续版本实测补齐（已在 questions 登记）。平台差异：Android 从团队页进入群聊页、@ 名册按触屏点选、停止入口在成员条上；macOS 从侧栏选中群进入内容区、@ 名册键盘上下选择 Enter 插入 Esc 关闭、停止入口在头部与成员行右键、待处理停靠区按群归属（roomId）汇集在输入框上方。
+      scenarios:
+        group-room-dock:
+          - GIVEN: 群内有带 roomId 的审批与群会话的提问
+          - WHEN: 打开群聊
+          - THEN: 停靠区按 roomId/群会话汇集群内待处理项，作答与网页端同步
+  REMOVED: {}

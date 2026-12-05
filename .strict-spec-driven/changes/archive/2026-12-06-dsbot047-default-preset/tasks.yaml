@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-default-preset
+sections:
+  Implementation:
+    implement-default-preset:
+      text: core：TeamPrefs 增 defaultBotPreset 解码与 set-prefs 请求构造（null 清除），BotManage 增 presets 应答 dsBotDefault 读取；app：团队偏好页新增「新建 Bot 默认预设」选择（presets 含 dsBotDefault 才显示，损坏项标注不可选，不使用=null），新建 Bot 表单预设初值取团队默认。
+      status: complete
+  Testing:
+    test-default-preset:
+      text: JUnit：Requests.defaultBotPreset 构造（值/null）、Prefs 解码（键缺省/空白/有值）、BotManage.defaultPresetId 对 0.4.3 presets 夹具（无 dsBotDefault）与 0.4.7 形态；android/gradlew -p android/core test 全绿。
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    verify-default-preset:
+      text: 对照 delta-spec team-prefs 新增 scenario（default-bot-preset / old-remote-hides-preset-row）核验实现面：设置行按 dsBotDefault 门控、单键 set-prefs 不自动重试、新建表单初值取团队默认。
+      status: complete
+testing_gates:
+  validation_task: test-default-preset
+  unit_test_task: test-default-preset

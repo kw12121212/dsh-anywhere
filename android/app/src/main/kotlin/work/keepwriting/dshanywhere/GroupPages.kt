@@ -63,14 +63,16 @@ fun RoomDetailsPage(
     state: Json.Value.Object?,
     roomId: String,
     api: ManageApi,
-    flash: String?,
-    onDismissFlash: () -> Unit,
     onPickFolder: () -> Unit,
     onDeleted: () -> Unit,
     /** 打开群记忆（dsbot-memory）。 */
     onOpenMemory: () -> Unit = {},
     /** 打开该群的代审批记录页（dsbot043-approval-review）。 */
     onOpenApprovalReviews: () -> Unit = {},
+    /** 群头像（dsbot043-presets-room-avatar）：hello capabilities 含 room-avatars 时提供设置。 */
+    roomAvatars: Boolean = false,
+    /** 打开头像库为该群选照片。 */
+    onOpenAvatars: () -> Unit = {},
 ) {
     val room = GroupManage.roomOf(state, roomId)
     if (room == null) {
@@ -94,9 +96,7 @@ fun RoomDetailsPage(
     val permissions = BotManage.permissions(state)
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(room.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
-        InfoLine(flash, error = false, onDismiss = onDismissFlash)
 
         SectionTitle(tr("资料", "Profile"))
         // 群名：显示用户起的名字；自动名时输入框为空（留空保存即回到自动名）
@@ -108,6 +108,14 @@ fun RoomDetailsPage(
             tr("公告", "Notice"), room.notice, busy("notice"), multiline = true,
             problem = { GroupManage.noticeProblem(it)?.let(GroupManage::problemText) },
         ) { act("notice", "update-room", R.notice(roomId, it)) }
+        // 群头像（dsbot043-presets-room-avatar）：能力门控；选择复用头像库，移除发 avatar:null
+        if (roomAvatars) {
+            ValueRow(
+                tr("群头像", "Group avatar"),
+                if (room.hasPhoto) tr("已设照片", "Photo set") else tr("未设照片", "No photo"),
+                hint = tr("显示在团队页与群聊头部。", "Shown on the team page and the group header."),
+            ) { picker = "avatar" }
+        }
 
         SectionTitle(tr("成员（${room.members.size}）", "Members (${room.members.size})"))
         Text(room.members.joinToString("、") { nameOf(it) }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp))
@@ -130,6 +138,8 @@ fun RoomDetailsPage(
                 }
             }
         }
+        // 聊天背景（dsbot043-appearance）：群自身背景（颜色/渐变/清除；0.3.10 远端不显示）
+        ChatBackgroundRow(state, botId = null, roomId = roomId, api = api)
 
         val roomReviewCount = if (work.keepwriting.core.ApprovalReview.isSupported(state)) {
             remember(state, roomId) {
@@ -176,6 +186,21 @@ fun RoomDetailsPage(
     }
 
     when (picker) {
+        "avatar" -> PickerDialog(
+            tr("群头像", "Group avatar"),
+            listOf(
+                Triple("pick", tr("从头像库选择照片", "Pick from the avatar library"), null),
+                Triple("clear", tr("移除照片", "Remove the photo"), if (room.hasPhoto) null else tr("尚未设置照片", "No photo set")),
+            ),
+            null,
+            disabled = { it == "clear" && !room.hasPhoto },
+            onPick = { choice ->
+                picker = null
+                if (choice == "clear") act("avatar", "update-room", R.clearRoomAvatar(roomId))
+                else onOpenAvatars()
+            },
+            onDismiss = { picker = null },
+        )
         "members" -> MembersDialog(state, room, onDismiss = { picker = null }) { members ->
             picker = null
             act("members", "update-room", R.members(roomId, members))
@@ -253,7 +278,6 @@ fun NewRoomPage(state: Json.Value.Object?, api: ManageApi, onCreated: (String) -
     val problem = GroupManage.memberProblem(members, effectiveAdmin)
     val busy = "new-room" in api.inFlight
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(tr("新建群聊", "New group chat"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
         OutlinedTextField(value = name, onValueChange = { name = it.take(GroupManage.NAME_MAX) }, singleLine = true, label = { Text(tr("群名（可选）", "Name (optional)")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         ValueRow(tr("管理员", "Admin"), effectiveAdmin?.let { id -> bots.firstOrNull { it.id == id }?.name } ?: tr("无", "None")) { pickAdmin = true }

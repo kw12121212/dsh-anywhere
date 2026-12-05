@@ -22,9 +22,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.ui.draw.clip
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -502,7 +506,11 @@ fun AttachmentPreviewStrip(
                                 maxLines = 1,
                             )
                             Spacer(Modifier.size(4.dp))
-                            TextButton(onClick = { onRemove(att.id) }) { Text("✕") }
+                            // 移除附件（android-chat-polish）：Close 核心集图标替代文本「✕」；
+                            // 触控目标（android-a11y-acceptance）：不用 size 压缩 IconButton，交由默认 48dp 交互区
+                            IconButton(onClick = { onRemove(att.id) }) {
+                                Icon(Icons.Filled.Close, contentDescription = tr("移除附件", "Remove attachment"), modifier = Modifier.size(20.dp))
+                            }
                         }
                         Text(
                             work.keepwriting.core.StagedAttachments.formatBytes(att.bytes.size.toLong()),

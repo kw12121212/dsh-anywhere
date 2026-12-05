@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-d91b39
+  title: 写拒绝探针的输入必须在服务端规范化之后仍非法
+category: testing
+status: active
+created_at: '2026-12-03T16:48:42.188Z'
+updated_at: '2026-12-03T16:48:42.188Z'
+context: dsbot043-external-secrets 的 spike 对真实团队验证 secret-set 的写拒绝形态（非法引用、非法名称），约定探针不落任何写入。
+observation: 名称探针首版用 bad-name：服务端 normalizeName 先于校验把分隔符转下划线并大写，规范化为合法名 BAD_NAME 后真实写入团队，违反 spike-write-probes-non-mutating；随后用 DSH_SPIKE_CLEANUP=1 走 secret-delete 删除并核对恢复（secrets=5、external=0）。
+takeaway: 设计「预期被拒」的写探针时，输入要选规范化后仍非法的形态（如首字符数字 9spike-invalid——normalizeName 只大写与转分隔符，不去除前导数字），并保留 ok=true 即 FAIL 的绊线自动暴露意外成功；切勿用分隔符差异构造非法名。
+applies_when: 对任何先规范化/规范化清洗再校验的服务端端点构造写拒绝探针或本地预校验测试时。
+occurrences:
+  - origin: dsbot043-external-secrets
+    date: '2026-12-03'
+    evidence: android/core/src/spike/FINDINGS.md §57（BAD_NAME 事件与清理记录）；android/core/src/spike/kotlin/work/keepwriting/core/spike/ProbesExternalSecrets043.kt（现用 9spike-invalid 与 op://bad ref）

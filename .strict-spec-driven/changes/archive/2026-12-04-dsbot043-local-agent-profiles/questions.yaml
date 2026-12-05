@@ -1,0 +1,56 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot043-local-agent-profiles
+open: []
+resolved:
+  - id: profile-response-shape
+    question: local-agents 应答的 profiles[] 与三个写端点的确切字段形态？
+    context: planned change 只给了端点与路由规则，键集需以本机 0.4.3 实测登记。
+    answer: spike 任务对本机 0.4.3 实测：local-agents 应答 profiles 键集与 local-agent-profile-add/update/remove 的写入前被拒错误形态，登记 FINDINGS 与 dsbot-api；实现按实测形态（默认按 details：add {baseRoute, id, name, configDir?, env?}）。
+    status: resolved
+    kind: technical
+    answered_by: roadmap
+  - id: phone-profile-fields
+    question: 手机端新增配置档是否提供 configDir/env 输入？
+    context: configDir/env 是电脑上的路径与变量。
+    answer: 按 roadmap intake 决策：手机端只填 id 与名称，默认宿主托管目录；应答带回高级字段时只读显示。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: '''Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''''s why, and it decides whether the change is worth making.'''
+    answer: 团队成员在电脑上为同一 Agent CLI 配置了独立账号/目录的配置档（0.4.3 起网页端本地 Agent 页可列出与增删改），在手机 App 的本地 Agent 页看不到任何配置档，也无法新增、改名或删除，只能回到电脑操作；使用配置档路由的 Bot 在手机上无法核对所属 CLI 状态。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: '''Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''''s scenarios and the acceptance evidence at review time.'''
+    answer: 手机本地 Agent 页在支持配置档的 CLI 条目下列出配置档（名称、id、local-cli@profileId 路由），可新增（本地校验 id/名称）、改名与二次确认删除，写结果与网页端一致（模拟器验收 + /mock 核对）；0.3.10 远端无配置档界面而其余功能不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: '''Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'''
+    answer: dsbot-043-manage 里程碑盘点 0.4.3 新增设置项时列入本项（planned change dsbot043-local-agent-profiles）；本轮目标把该里程碑全部 planned change 完成或明确移出。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: '''Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''''s unchanged_behavior items, which review checks the finished result against.'''
+    answer: 本地 Agent 页既有的检测/刷新/登录命令复制、自定义 Agent 增删改、可用模型展开与不支持远端降级说明保持不变；Bot 模型选择对配置档路由的分组判定沿用 dsbot-compat-043 已落地逻辑；修复卡与模型失败指引不变；macOS 与 Windows 原生端不在本变更内。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: '''Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'''
+    answer: 「配置档」专指 0.4.3 内置 CLI 的 profile（同一 CLI 的独立账号/目录实例，路由 local-<cli>@<profileId>，id 匹配 ^[a-z0-9][a-z0-9_-]{0,31}$），不是自定义 Agent 的别名，也不是模型服务商的配置；手机端新增只填 id 与名称，configDir/env 不由手机填写。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot043-external-secrets
+approach:
+  - 沿用已归档 0.4.3 变更模式：spike 只读与写入前被拒探针先行（secret-refresh-external 应答、secret-set 非法引用/非法名称），core 在 SecretsSettings 内扩 Entry 解码与 op:// 校验及请求体，app 在 SecretsPage 外部条目展开区补引用显示/编辑/刷新并在新增表单加引用模式，mock 按源码补 reference 分支与 refresh 端点并修正 externalStatus 取值；测试锁定纯逻辑，模拟器走 mock 验收。
+decisions:
+  external-reference-edit:
+    decision: 引用编辑只走 secret-set {name, reference}（与网页端 ReferenceEditor 同构）：本地按 onepassword.js 的 OP_REF_RE 严格校验（^op://段/段/段(/段)?$，段字符集 [A-Za-z0-9._:@+-]+，总长 ≤512，段不得为 . 或 ..），不合法本地提示且不发送；外部条目仍不提供替换存储值。
+    rationale: cleanReference 在服务端以同一正则拒绝（Enter a valid 1Password reference like op://vault/item/field），本地预校验沿用 secret-add 名称/值预校验先例，避免可预期的服务端拒绝；不提供值替换与网页端 SecretRow 一致，防止把引用静默降级为存储值。
+  refresh-empty-args:
+    decision: 「刷新」经 secret-refresh-external 空参调用（READS 白名单，只读宿主可用）→ {refreshed:true}；状态更新依赖其后的 state 刷新（externalStatus 由服务端按解析缓存派生 pending|ready|error），不做 resolve:true 的主动批量解析。
+    rationale: 网页端刷新按钮即空参调用（client.js secretRefreshExternal()）；resolve:true 会在服务端同步执行外部解析（可能较慢且属宿主职责），保持与网页端一致的轻量语义。
+alternatives:
+  - option: 外部条目提供替换存储值入口
+    reason: 网页端对 external 条目不渲染 ValueEditor；提供替换会把引用静默改成存储值，与网页端行为分叉且易误操作。
+  - option: 刷新时带 resolve:true 主动解析
+    reason: 网页端刷新按钮为空参调用；主动解析属宿主职责且可能阻塞，偏离网页端语义无对应收益。
+risks:
+  - externalStatus/externalError 由服务端按解析缓存实时派生（同一条目在 state 中可能瞬时为 pending）：UI 按 state 呈现即可，无需客户端推断。

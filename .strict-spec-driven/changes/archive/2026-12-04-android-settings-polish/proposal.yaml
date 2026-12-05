@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-settings-polish
+  status: proposed
+summary:
+  what:
+    - 新增共享设置组件并全面替换：SettingsRow（M3 ListItem 封装：前置图标、标题、副标题、尾部值/开关/箭头）、SectionCard（分组卡片容器）、PageHeader（子页统一页头）；SettingsScreen、SettingsOverviewPage 与约 20 个以裸 Row+HorizontalDivider 实现的子页（模型与服务商、密钥、连接器、IM、日程、用量、记忆、本地 Agent、关于等）统一改用
+    - 交互与无障碍修正：SettingsOverviewPage AlertCard 改 Card(onClick=) 使波纹裁切到卡片形状；SectionPages 拖动手柄「≡」文本改 DragHandle 图标并加 contentDescription
+    - 首次设置品牌化与分步呈现：应用图标与名称、地址→连接→完成三步指示；步骤一承载全部输入（Tailscale key、地址、开始使用），验证期为步骤二（既有阶段文案），成功进入主页面为完成，校验错误维持就地显示
+  why:
+    - 设置面约 20 个子页各自手搭行与分隔线，间距、触达面积、波纹与无障碍不一致；里程碑 goal 要求设置子页统一观感、可点卡片波纹裁切正确、拖动手柄用图标
+    - 首次设置页缺品牌标识（无图标无名称）且单屏长表单认知负担大；后续 shell/状态反馈等打磨变更需要一个统一的设置组件基线
+scope:
+  in:
+    - android/app ui/ 共享组件：SettingsRow、SectionCard、PageHeader
+    - SettingsScreen、SettingsOverviewPage 与约 20 个子页改用共享组件（逐文件清单见 tasks）
+    - SettingsOverviewPage.kt AlertCard 波纹裁切（Card onClick）；SectionPages.kt 拖动手柄改 DragHandle 图标 + contentDescription
+    - FirstRunScreen 品牌化与分步指示（不改验证流程与语义）
+    - 前后对照截图证据（tech/android-client 的 android-visual-evidence 规则）
+  out:
+    - 不改变任何设置项的读写语义：每个 set/action 请求体、in-flight/busy 行为、错误显示位置保持不变
+    - 不做外壳 Scaffold/TopAppBar/页面过渡（android-shell-scaffold 承接，PageHeader 仅作为组件落地）
+    - 不做统一状态页/骨架/Snackbar（android-state-feedback 承接）
+    - 不动 macOS/Windows 端与 Electron
+unchanged_behavior:
+  - first-run-setup-page 与 first-run-verify 的全部既有场景：输入元素齐全、实时校验、验证顺序与错误就地显示、隧道状态分流行为不变（分步仅为呈现层指示）
+  - settings-page、config-persistence、update-check 等既有 spec 场景的行为
+  - 设置项读写请求与数据流（仅换呈现组件，不碰 ManageApi 调用语义）
+roadmap:
+  milestone: android-ui-polish
+  planned_change: android-settings-polish

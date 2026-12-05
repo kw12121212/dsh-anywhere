@@ -199,16 +199,129 @@ class SecretsSettingsTest {
         // 0.4.3 secrets.js secretView：1Password 引用条目带 kind=external 与 externalStatus
         val state = obj(
             """{"secrets":[
-              {"name":"OP_OK","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1,"kind":"external","reference":"op://v/i/f","externalStatus":"ok"},
+              {"name":"OP_OK","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1,"kind":"external","reference":"op://v/i/f","externalStatus":"ready"},
               {"name":"OP_BAD","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1,"kind":"external","externalStatus":"error","externalError":"locked"},
               {"name":"PLAIN","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1}]}""",
         )
         val byName = SecretsSettings.entries(state)!!.associateBy { it.name }
         assertTrue(byName.getValue("OP_OK").external)
+        assertTrue(byName.getValue("OP_OK").externalReady)
         assertFalse(byName.getValue("OP_OK").externalError)
         assertFalse(byName.getValue("OP_OK").canReplaceValue)
         assertTrue(byName.getValue("OP_BAD").externalError)
         assertFalse(byName.getValue("PLAIN").external)
         assertTrue(byName.getValue("PLAIN").canReplaceValue) // 0.3.10 形态不变
+    }
+
+    // ---- dsbot043-external-secrets：外部字段解码、op:// 校验、请求体 ----
+
+    @Test
+    fun decodesExternalFieldsWithTolerance() {
+        val state = obj(
+            """{"secrets":[
+              {"name":"OP_A","purpose":"p","scope":["bot-1"],"requestedBy":"bot-1","createdAt":1,"updatedAt":2,"lastUsedAt":3,
+               "kind":"external","providerId":"onepassword","reference":"op://Dev/db/password","externalStatus":"pending"},
+              {"name":"OP_B","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1,
+               "kind":"external","providerId":"onepassword","reference":"op://Dev/deploy/key","externalStatus":"error","externalError":"1Password is locked"},
+              {"name":"OP_C","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1,
+               "kind":"external","providerId":"onepassword","reference":"op://x/y/z","externalStatus":"weird"},
+              {"name":"OP_D","purpose":"","scope":"all","requestedBy":null,"createdAt":1,"updatedAt":1,
+               "kind":"external","providerId":5,"reference":null,"externalStatus":"ready","externalError":"  "}]}""",
+        )
+        val byName = SecretsSettings.entries(state)!!.associateBy { it.name }
+        val a = byName.getValue("OP_A")
+        assertEquals("op://Dev/db/password", a.reference)
+        assertEquals("onepassword", a.providerId)
+        assertTrue(a.externalPending)
+        assertFalse(a.externalError)
+        val b = byName.getValue("OP_B")
+        assertTrue(b.externalError)
+        assertEquals("1Password is locked", b.externalErrorText)
+        // 未知状态回落为 null：显示层按「读取中」呈现（服务端不会发未知值，容错取中性）
+        val c = byName.getValue("OP_C")
+        assertFalse(c.externalError); assertFalse(c.externalReady); assertTrue(c.externalPending)
+        // 畸形 providerId/reference/externalError 容错为 null
+        val d = byName.getValue("OP_D")
+        assertNull(d.providerId)
+        assertNull(d.reference)
+        assertNull(d.externalErrorText)
+    }
+
+    @Test
+    fun hostIs043GatesReferenceEntry() {
+        // 0.4.3 远端含 imageLimits（StagedAttachments 先例标记）；0.3.10 不含 → 「存为 1Password 引用」入口隐藏
+        assertTrue(SecretsSettings.hostIs043(obj("""{"secrets":[],"imageLimits":{"maxBytes":1}}""")))
+        assertFalse(SecretsSettings.hostIs043(obj("""{"secrets":[]}""")))
+        assertFalse(SecretsSettings.hostIs043(null))
+        assertFalse(SecretsSettings.hostIs043(obj("""{"imageLimits":null}""")))
+    }
+
+    @Test
+    fun validatesOpReferenceLikeServer() {
+        assertTrue(SecretsSettings.isReferenceValid("op://Dev/db/password"))
+        assertTrue(SecretsSettings.isReferenceValid("op://Dev/db/section/password"))
+        assertTrue(SecretsSettings.isReferenceValid(" op://a.b/c-d/e_f:g+h@1.2 ")) // trim 后合法
+        assertNull(SecretsSettings.referenceProblem("op://Dev/db/password"))
+        // 非法：缺前缀、段字符集外（空格/斜杠外的标点）、段数不对、./.. 段、超长、空
+        assertNotNull(SecretsSettings.referenceProblem(""))
+        assertNotNull(SecretsSettings.referenceProblem("https://x/y/z"))
+        assertNotNull(SecretsSettings.referenceProblem("op://a/b"))
+        assertNotNull(SecretsSettings.referenceProblem("op://a/b/c/d/e"))
+        assertNotNull(SecretsSettings.referenceProblem("op://a/b/c d"))
+        assertNotNull(SecretsSettings.referenceProblem("op://a/./c"))
+        assertNotNull(SecretsSettings.referenceProblem("op://a/../c/d"))
+        assertNotNull(SecretsSettings.referenceProblem("op://a/b/c;d"))
+        assertNotNull(SecretsSettings.referenceProblem("op://" + "a".repeat(600) + "/b/c")) // 总长 > 512
+        assertNotNull(SecretsSettings.referenceProblem("op://a/b/" + "c".repeat(600))) // 总长 > 512
+    }
+
+    @Test
+    fun externalStatusLabelsBilingual() {
+        val before = I18n.lang
+        I18n.lang = ChatBars.Lang.ZH
+        assertEquals("出错", SecretsSettings.externalStatusLabel(pending = false, ready = false, error = true))
+        assertEquals("读取中", SecretsSettings.externalStatusLabel(pending = true, ready = false, error = false))
+        assertEquals("已就绪", SecretsSettings.externalStatusLabel(pending = false, ready = true, error = false))
+        assertEquals("", SecretsSettings.externalStatusLabel(pending = false, ready = false, error = false))
+        I18n.lang = ChatBars.Lang.EN
+        assertEquals("Error", SecretsSettings.externalStatusLabel(pending = false, ready = false, error = true))
+        assertEquals("Pending", SecretsSettings.externalStatusLabel(pending = true, ready = false, error = false))
+        assertEquals("Ready", SecretsSettings.externalStatusLabel(pending = false, ready = true, error = false))
+        I18n.lang = before
+    }
+
+    @Test
+    fun externalRequestBodiesMatchContract() {
+        val r = SecretsSettings.Requests
+        assertEquals(
+            """{"name":"NEW_KEY","reference":"op://Prod/api/token","purpose":"api","scope":"all"}""",
+            r.setExternal("new_key", " op://Prod/api/token ", "api"),
+        )
+        assertEquals(
+            """{"name":"OP_DB","reference":"op://Dev/db/readonly"}""",
+            r.replaceReference("OP_DB", "op://Dev/db/readonly"),
+        )
+        assertEquals("""{}""", r.refreshExternal())
+    }
+
+    @Test
+    fun readsSanitizedExternalSecretsFixtures() {
+        // 脱敏夹具回读（S2-2）：spike 实测的 secret-refresh-external 应答形态与外部条目键集（占位引用，不含真实凭据）
+        val refresh = obj(javaClass.getResource("/dsbot/secret-refresh-external-043.json")!!.readText())
+        assertTrue((refresh.members["ok"] as? Json.Value.BoolValue)?.value == true)
+        val refreshed = ((refresh.members["value"] as? Json.Value.Object)?.members?.get("refreshed") as? Json.Value.BoolValue)?.value
+        assertEquals(true, refreshed)
+
+        val entriesArr = obj("""{"secrets":${javaClass.getResource("/dsbot/secrets-external-043.json")!!.readText()}}""")
+        val byRef = SecretsSettings.entries(entriesArr)!!.associateBy { it.reference }
+        assertEquals(3, byRef.size)
+        val ready = byRef.getValue("op://Dev/db/password")
+        assertTrue(ready.external && ready.externalReady)
+        assertEquals("onepassword", ready.providerId)
+        val error = byRef.getValue("op://Dev/deploy/key")
+        assertTrue(error.externalError)
+        assertEquals("1Password is locked", error.externalErrorText)
+        assertTrue(error.scope is SecretsSettings.Scope.Bots)
+        assertTrue(byRef.getValue("op://Ops/monitor/token").externalPending)
     }
 }

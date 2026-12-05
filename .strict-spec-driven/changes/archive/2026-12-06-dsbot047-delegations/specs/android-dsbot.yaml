@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    dsbot047-delegations:
+      strength: MUST
+      statement: 连接 DS-Bot 0.4.7 时，Android 群聊头部提供群工作委派状态展示：按 live.work.delegations[roomId]（每条 {id, botId, status, startedAt, finishedAt?, resultSeq?}，active 在前 settled 在后）解码并以名册成员名展示「委派给 X」与状态标签（进行中/已暂停/待确认/停止中/已完成/失败/已停止，中英随 App 语言），已完结委派附完成时间；每群最多显示前 2 条并以「另有 N 项委派」汇总溢出；委派状态经既有 live 事件刷新；0.4.3 与更早远端无该字段时不显示委派 UI，其余群聊头部不变；委派数据不写入日志与诊断上报。
+      scenarios:
+        delegations-shown:
+          - GIVEN: 远端 0.4.7 的群 G 有 1 条运行中委派（成员 A）与 3 条已完成委派
+          - WHEN: 打开群 G 的群聊页
+          - THEN: 头部显示「委派给 A：进行中」与最近一条已完成委派（含完成时间）及「另有 2 项委派」汇总；与网页端可见的委派状态一致
+        old-remote-hidden:
+          - GIVEN: 远端 0.4.3 的群 G 正有成员工作
+          - WHEN: 打开群 G 的群聊页
+          - THEN: 不显示委派行，成员工作短语照常显示
+        live-refresh:
+          - GIVEN: 群聊页打开且远端推送 live 事件使某委派从进行中转为已完成
+          - WHEN: live 增量合并后
+          - THEN: 委派行状态与完成时间即时更新无需整页刷新
+  MODIFIED: {}
+  REMOVED: {}

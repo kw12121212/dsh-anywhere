@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: dsbot043-presets-room-avatar
   milestone: dsbot-043-manage
-status: planned
+status: complete
 summary: Agent 预设与群头像：新建或编辑 Bot 时可选 Agent 预设，群可设置头像并在团队页与群聊显示
 details: Agent 预设：presets {} → {presets:[{id, name?, description?, broken?}]}（READS，channel.js:700，roster.js:194）；create-bot/update-bot 写 agentPreset（channel.js:837），预设缺失或损坏时显示网页端同款说明、不静默回退。群头像：update-room {avatar}（roster.js:1143）；hello 能力 room-avatars 下 state {avatars:"ref"} 的 rooms 变为 imageRef（mobile.js:374），读取 avatar {roomId} → {roomId, ref, image}（mobile.js:381-386）。现状：Android 已有 Bot 头像库与 avatar 端点（avatar-library 规格），本变更复用其选择与缓存。core：presets 解码、群头像 ref 解码与缓存键；App：Bot 新建/编辑表单「Agent 预设」选择、群管理页「群头像」选择（复用头像库），团队页与群聊头部显示群头像。门控：presets 端点存在、room-avatars 能力。验收：设备设置后网页端一致。
 depends_on: []

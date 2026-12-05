@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    dsbot047-mentions:
+      strength: MUST
+      statement: 连接 DS-Bot 0.4.7 时，Android 私聊与群聊对带提及的消息提供可见标识：解码 chat/room-chat/group-rows 条目的 mentionRefs（[{start,end,botId}]，UTF-16 code unit 偏移），按名册将 botId 映射为成员名，在消息气泡下方显示去重保序的「@成员名」chips（携名册颜色标识，点按跳转对应 Bot 的私聊/成员详情）；偏移越界或条目畸形时丢弃该提及不崩溃；被群 vault 脱敏的消息（mentionRefs 被服务端删除）与 0.4.3/0.3.10 远端（无字段）不显示 chips 且渲染不变；复制整条消息的文本不含 chips；长文 post 的 whole.mentionRefs（相对全文偏移）不在本阶段消费。文案随 App 语言切换中英文。
+      scenarios:
+        mention-chips-shown:
+          - GIVEN: 远端 0.4.7 群聊一条用户消息 mentionRefs 指向成员 A 与 B
+          - WHEN: 查看该消息
+          - THEN: 气泡下方显示「@A」「@B」chips（去重保序、带颜色），点按 @A 跳到 A 的私聊
+        redacted-no-chips:
+          - GIVEN: 远端 0.4.7 群聊一条消息文本被 vault 脱敏为 [secret]（mentionRefs 已被删除）
+          - WHEN: 查看该消息
+          - THEN: 不显示 chips，消息文本按 [secret] 原样显示
+        old-remote-unchanged:
+          - GIVEN: 远端 0.4.3 的群聊一条 @A 的消息（无 mentionRefs 字段）
+          - WHEN: 查看该消息
+          - THEN: 渲染与升级前一致，无 chips
+  MODIFIED: {}
+  REMOVED: {}

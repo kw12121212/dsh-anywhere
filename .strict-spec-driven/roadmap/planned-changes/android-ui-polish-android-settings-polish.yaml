@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: android-settings-polish
   milestone: android-ui-polish
-status: planned
+status: complete
 summary: 设置与首次设置视觉统一：共享行与分组组件、正确波纹、图标手柄、首次设置品牌化
 details: 新增 SettingsRow（ListItem 封装：前置图标、标题、副标题、尾部值或开关）、SectionCard、PageHeader 组件；SettingsScreen、SettingsOverviewPage 与约 20 个以裸行加 HorizontalDivider 实现的子页（模型与服务商、密钥、连接器、IM、日程、用量、记忆、本地 Agent、关于等）统一改用。SettingsOverviewPage.kt:247 改 Card(onClick=) 使波纹裁切到卡片形状；SectionPages.kt:150 拖动手柄「≡」改 DragHandle 图标并有无障碍描述。FirstRunScreen 加应用图标与名称、分步结构（地址 → 连接 → 完成），校验错误就地显示。不改变任何设置项的读写语义。
 depends_on:

@@ -60,8 +60,9 @@ class TeamPrefsTest {
         assertEquals(0xFF5A7A, TeamPrefs.palette(rose, dark = true).accent)
         val custom = paper.copy(accent = "#123456")
         assertEquals(0x123456, TeamPrefs.palette(custom, dark = true).accent)
-        assertEquals(listOf("deepseek", "mono", "paper", "moonlight"), TeamPrefs.THEME_IDS)
+        assertEquals(listOf("deepseek", "mono", "paper", "moonlight", "fei"), TeamPrefs.THEME_IDS)
         assertEquals("Moonlight", TeamPrefs.themeLabel("moonlight"))
+        assertEquals("Fei", TeamPrefs.themeLabel("fei"))
         assertEquals("x", TeamPrefs.themeLabel("x"))
         // 深色映射与网页端 darkAccent 一样严格相等：取色器的小写值算自定义色，深色下原样
         assertEquals(0x4D6BFE, TeamPrefs.palette(paper.copy(accent = "#4d6bfe"), dark = true).accent)
@@ -77,6 +78,8 @@ class TeamPrefsTest {
             "mono" to (pal(0xffffff, 0xf0f0f0, 0xffffff, 0x0d0d0d, 0x0d0d0d, 0xffffff, 0x0d0d0d) to pal(0x0f0f0f, 0x242424, 0x1c1c1c, 0xf4f4f4, 0xf4f4f4, 0x0f0f0f, 0xf4f4f4)),
             "paper" to (pal(0xfaf9f5, 0xebe7dc, 0xffffff, 0x1f1e1b, 0x2b2a26, 0xfaf9f5, 0xd97757) to pal(0x1f1e1b, 0x34322d, 0x2a2925, 0xf3f0e8, 0xf3f0e8, 0x1f1e1b, 0xe08a6d)),
             "moonlight" to (pal(0xf7f9fc, 0xe5ebf5, 0xffffff, 0x121826, 0x1e3a8a, 0xffffff, 0x1e86ff) to pal(0x0b1020, 0x1a2340, 0x141c33, 0xe8edf7, 0x3b6fd8, 0xffffff, 0x4f9dff)),
+            // 0.4.3 新增（client.js THEMES 的 fei；sidebar 手机不用、不在此列）
+            "fei" to (pal(0xfaf6ee, 0xefe8db, 0xfdfbf7, 0x211f1b, 0xe2eeec, 0x163f46, 0x1e8294) to pal(0x1d1c19, 0x2d2b26, 0x27251f, 0xf2ede3, 0x1f4a51, 0xe6f1f0, 0x3fa9ba)),
         )
         for ((id, modes) in expected) {
             val p = TeamPrefs.DEFAULT.copy(theme = id)
@@ -238,5 +241,90 @@ class TeamPrefsTest {
         assertEquals("""{"approvalModel":null}""", TeamPrefs.Requests.approvalModel(null))
         // resetAdvanced 不触碰 approvalModel
         assertFalse(TeamPrefs.Requests.resetAdvanced().contains("approvalModel"))
+    }
+
+    @Test
+    fun defaultBotPresetDecodeAndRequestBody() {
+        // dsbot047-default-preset：prefs.defaultBotPreset 条件键（0.4.3 远端无键 → null=DS Bot 默认）
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"theme":"paper"}}"""))!!.defaultBotPreset)
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"defaultBotPreset":"  "}}"""))!!.defaultBotPreset) // 空白视为未设置
+        assertEquals("ptc", TeamPrefs.decode(obj("""{"prefs":{"defaultBotPreset":"ptc"}}"""))!!.defaultBotPreset)
+        assertEquals("""{"defaultBotPreset":"ptc"}""", TeamPrefs.Requests.defaultBotPreset("ptc"))
+        assertEquals("""{"defaultBotPreset":null}""", TeamPrefs.Requests.defaultBotPreset(null))
+    }
+
+    @Test
+    fun memoryReviewDecodeAndRequestBody() {
+        // dsbot047-memory-review：state 顶层两键（available 缺省 false、review 缺省视为开）
+        val plain = obj("""{"bots":[]}""")
+        assertFalse(TeamPrefs.memoryReviewAvailable(plain))
+        assertTrue(TeamPrefs.memoryReviewOn(plain))
+        assertTrue(TeamPrefs.memoryReviewOn(null))
+        val on047 = obj("""{"memoryReviewAvailable":true,"memoryReview":false}""")
+        assertTrue(TeamPrefs.memoryReviewAvailable(on047))
+        assertFalse(TeamPrefs.memoryReviewOn(on047))
+        // prefs.memoryReviewModel 解码（blank→null）
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"theme":"paper"}}"""))!!.memoryReviewModel)
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"memoryReviewModel":"  "}}"""))!!.memoryReviewModel)
+        assertEquals("deepseek/v4", TeamPrefs.decode(obj("""{"prefs":{"memoryReviewModel":"deepseek/v4"}}"""))!!.memoryReviewModel)
+        // 请求体：关=落 false、开=删键；模型同 approvalModel 形态
+        assertEquals("""{"memoryReview":false}""", TeamPrefs.Requests.memoryReview(false))
+        assertEquals("""{"memoryReview":null}""", TeamPrefs.Requests.memoryReview(true))
+        assertEquals("""{"memoryReviewModel":"deepseek/v4"}""", TeamPrefs.Requests.memoryReviewModel("deepseek/v4"))
+        assertEquals("""{"memoryReviewModel":null}""", TeamPrefs.Requests.memoryReviewModel(null))
+        // resetAdvanced 不触碰评审键
+        assertFalse(TeamPrefs.Requests.resetAdvanced().contains("memoryReview"))
+    }
+
+    // ---- dsbot043-appearance：fei 已在上面锁定；这里覆盖 my-* 用户主题解析与配色 ----
+
+    private val userThemesState = """
+        {"prefs":{"theme":"my-night","themes":{
+            "my-night":{"label":"夜航","light":{"bg":"#eef4f7","sidebar":"#e4edf2","bubble":"#dce8ef","card":"#f6fafc","text":"#12232c","user":"#274b5e","userText":"#eef4f7","accent":"#2f6f8f"},"dark":{"bg":"#0d1a21","sidebar":"#122430","bubble":"#1b3340","card":"#152a35","text":"#e2edf2","user":"#3f7d99","userText":"#0d1a21","accent":"#6fb3d0"}},
+            "my-broken":{"label":"缺色","light":{"bg":"#eef4f7"},"dark":{"bg":"#0d1a21","sidebar":"#122430","bubble":"#1b3340","card":"#152a35","text":"#e2edf2","user":"#3f7d99","userText":"#0d1a21","accent":"#6fb3d0"}},
+            "not-my-id":{"label":"非 my- 前缀","light":{"bg":"#000000"},"dark":{"bg":"#ffffff"}},
+            "my-nonobject": 5
+        }}}
+    """
+
+    @Test
+    fun decodesUserThemesWithTolerance() {
+        val themes = TeamPrefs.decodeThemes(obj(userThemesState))
+        // 只采用 my-* 且明暗两套 7 色齐全的项；缺色、非 my- 前缀、非对象项全部丢弃
+        assertEquals(setOf("my-night"), themes.keys)
+        val night = themes.getValue("my-night")
+        assertEquals("夜航", night.label)
+        assertEquals(0xEEF4F7, night.light.bg)
+        assertEquals(0x2F6F8F, night.light.accent)
+        assertEquals(0x0D1A21, night.dark.bg)
+        assertEquals(0x6FB3D0, night.dark.accent)
+        // 无表 / 非 state / themes 非对象 → 空表
+        assertTrue(TeamPrefs.decodeThemes(obj("""{"prefs":{}}""")).isEmpty())
+        assertTrue(TeamPrefs.decodeThemes(null).isEmpty())
+        assertTrue(TeamPrefs.decodeThemes(obj("""{"prefs":{"themes":[1]}}""")).isEmpty())
+        // label 缺省用 id、截 40
+        val labeled = TeamPrefs.decodeThemes(obj("""{"prefs":{"themes":{"my-x":{"label":"  ","light":{"bg":"#112233","bubble":"#112233","card":"#112233","text":"#112233","user":"#112233","userText":"#112233","accent":"#112233"},"dark":{"bg":"#332211","bubble":"#332211","card":"#332211","text":"#332211","user":"#332211","userText":"#332211","accent":"#332211"}}}}}"""))
+        assertEquals("my-x", labeled.getValue("my-x").label)
+    }
+
+    @Test
+    fun userThemePaletteAndLabels() {
+        val themes = TeamPrefs.decodeThemes(obj(userThemesState))
+        val prefs = TeamPrefs.decode(obj(userThemesState))!!
+        assertEquals("my-night", prefs.theme)
+        // 在用主题按其明暗两套呈现（本机明暗决定取哪套）
+        assertEquals(0xEEF4F7, TeamPrefs.palette(prefs, dark = false, themes).bg)
+        assertEquals(0x0D1A21, TeamPrefs.palette(prefs, dark = true, themes).bg)
+        assertEquals(0x2F6F8F, TeamPrefs.palette(prefs, dark = false, themes).accent)
+        // 强调色覆盖规则同样作用于用户主题
+        assertEquals(0xEC2F6B, TeamPrefs.palette(prefs.copy(accent = "#EC2F6B"), dark = false, themes).accent)
+        // 被删除或畸形的在用主题回退 deepseek（服务端删除在用主题时会一并回落，这里兜底另一种时序）
+        assertEquals(0xFCFCFC, TeamPrefs.palette(prefs.copy(theme = "my-gone"), dark = false, themes).bg)
+        // 主题列表：内置在前（含 fei），用户主题按保存顺序在后；在用但未知的 id 排最后
+        assertEquals(listOf("deepseek", "mono", "paper", "moonlight", "fei", "my-night"), TeamPrefs.themeIds(themes))
+        // 名称：内置表优先，用户主题取 label，未知 id 原样
+        assertEquals("夜航", TeamPrefs.themeLabel("my-night", themes))
+        assertEquals("Fei", TeamPrefs.themeLabel("fei", themes))
+        assertEquals("my-gone", TeamPrefs.themeLabel("my-gone", themes))
     }
 }
