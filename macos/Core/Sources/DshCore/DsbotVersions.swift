@@ -2,7 +2,9 @@ import Foundation
 
 /// 远端 DS-Bot / dsh 版本读取、基准比对与语义化比较（与 `DsbotVersions.kt` 对齐）。
 public enum DsbotVersions: Sendable {
-    public static let baselineDsBot = "0.4.3"
+    /// 已测基准（tech/dsbot-api 的 version-baseline-and-degrade；0.4.7 实测见
+    /// android/core/src/spike/FINDINGS.md「DS-Bot 0.4.7 兼容基线」节）。
+    public static let baselineDsBot = "0.4.7"
     public static let baselineDsh = "0.2.2-rc.3"
 
     public struct Remote: Equatable, Sendable {

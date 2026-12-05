@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-mentions
+  milestone: dsbot-047-chat
+status: complete
+summary: '@提及引用：mentionRefs 解码与私聊/群聊消息 @ 高亮，session-mentions 补拉'
+details: core：chat/earlier/room-chat/group-rows item 的新增 mentionRefs 解码（[{start,end,botId}]，UTF-16 code unit 偏移，user/bot/post item 与 whole 长文对象携带；event/answer 不带）；按 bots 名册把区间渲染为 @高亮 chip（点击跳对应私聊/群成员），Bot 改名后的历史提及按 botId 仍指向当前 Bot；文本被 vault 脱敏的消息没有 mentionRefs，渲染容忍缺失；流式/未入账消息经 session-mentions {sessionId, seqs≤64} 补拉 mention 位置（READS 白名单）；群行（group-rows）同样支持。JUnit 覆盖：解码、UTF-16 偏移切分（含代理对）、缺失容忍、session-mentions 请求构造与应答解析。
+depends_on:
+  - compat-047-android

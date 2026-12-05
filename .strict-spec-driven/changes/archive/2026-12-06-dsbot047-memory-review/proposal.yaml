@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-memory-review
+  status: proposed
+summary:
+  what:
+    - 团队偏好「记忆」分节新增「自动记忆评审」开关（memoryReview）与「评审模型」选择（memoryReviewModel，跟随团队默认或非本地 Agent 模型）；state.memoryReviewAvailable=false 或缺失（0.4.3/0.3.10 远端）时整组隐藏。
+    - core：state 顶层 memoryReview/memoryReviewAvailable 解码、prefs.memoryReviewModel 解码、set-prefs 请求构造（false 落盘 / null 删键；模型 null 删除）。
+  why:
+    - DS-Bot 0.4.7 新增自动记忆评审：模型自动复核写入记忆的条目，开关与模型此前只能在网页端设置，手机端无法关闭或换评审模型。
+scope:
+  in:
+    - core：TeamPrefs 增解码与请求构造；app：TeamPrefsPage 记忆分节两行 + 评审模型选择对话框（复用审批模型组）。
+    - JUnit：state 两键解码缺省、prefs 解码、请求构造字面值。
+  out:
+    - macOS/Windows 原生端（0.4.7 轮只做兼容基线）。
+    - 评审记录查看（0.4.7 无对应端点数据形态，留待后续）。
+unchanged_behavior:
+  - 既有偏好项与「新建 Bot 默认预设」不变；memoryReviewAvailable 缺失的旧远端不显示该组，其余照常；高级项重置不触碰评审设置。
+  - 保存单次发出不自动重试，服务端拒绝显示原因且显示不变。
+roadmap:
+  milestone: dsbot-047-manage
+  planned_change: dsbot047-memory-review

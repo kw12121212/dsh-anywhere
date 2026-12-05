@@ -302,4 +302,42 @@ class StagedAttachmentsTest {
         assertEquals("via API · CI Token", StagedAttachments.viaLabel("api:CI Token"))
         assertEquals("via WeChat", StagedAttachments.viaLabel("weixin"))
     }
+
+    @Test
+    fun `0_4_7 新图片限额与二进制上传判定`() {
+        val state = Json.parse("""{"imageLimits":{"maxImageBytes":16777216,"maxFileBytes":67108864,"maxBatchBytes":67108864,
+            "maxImagesPerMessage":6,"maxMessageImageBytes":20971520}}""") as Json.Value.Object
+        val limits = StagedAttachments.decodeLimits(state)!!
+        assertEquals(6L, limits.maxImagesPerMessage)
+        assertEquals(20971520L, limits.maxMessageImageBytes)
+        val oldLimits = StagedAttachments.decodeLimits(Json.parse("""{"imageLimits":{"maxImageBytes":16777216,"maxFileBytes":16777216,"maxBatchBytes":67108864}}""") as Json.Value.Object)!!
+        assertEquals(null, oldLimits.maxImagesPerMessage)
+        assertEquals(null, oldLimits.maxMessageImageBytes)
+        assertTrue(StagedAttachments.binaryUploadAvailable(limits))
+        assertFalse(StagedAttachments.binaryUploadAvailable(oldLimits))
+        val existing = List(6) { StagedAttachments.BatchItem(isImage = true, byteCount = 1000L) }
+        assertEquals(
+            StagedAttachments.ValidationError.TOO_MANY_IMAGES_PER_MESSAGE,
+            StagedAttachments.validateCandidate(true, "a.jpg", "image/jpeg", 1000L, existing, limits),
+        )
+        val existing2 = listOf(StagedAttachments.BatchItem(isImage = true, byteCount = 15000000L))
+        assertEquals(
+            StagedAttachments.ValidationError.MESSAGE_IMAGES_TOO_LARGE,
+            StagedAttachments.validateCandidate(true, "a.jpg", "image/jpeg", 7000000L, existing2, limits),
+        )
+        assertEquals(null, StagedAttachments.validateCandidate(true, "a.jpg", "image/jpeg", 7000000L, existing2, oldLimits))
+    }
+
+    @Test
+    fun `0_4_7 send 幂等的 requestId 解码与提示`() {
+        val err = Json.parse("""{"code":"bot/unavailable","message":"The message could not be confirmed saved to disk. Retry with the same requestId.","details":{"requestId":"req-42"}}""") as Json.Value.Object
+        assertEquals("req-42", StagedAttachments.unconfirmedRequestId("bot/unavailable", err))
+        assertEquals(null, StagedAttachments.unconfirmedRequestId("bot/stale", err))
+        assertEquals(null, StagedAttachments.unconfirmedRequestId("bot/unavailable", Json.parse("""{"code":"bot/unavailable","details":{}}""") as Json.Value.Object))
+        work.keepwriting.core.I18n.lang = work.keepwriting.core.ChatBars.Lang.ZH
+        assertTrue(StagedAttachments.unconfirmedRetryHint().contains("不会重复发送"))
+        work.keepwriting.core.I18n.lang = work.keepwriting.core.ChatBars.Lang.EN
+        assertTrue(StagedAttachments.unconfirmedRetryHint().contains("not be sent twice"))
+        work.keepwriting.core.I18n.lang = work.keepwriting.core.ChatBars.Lang.ZH
+    }
 }

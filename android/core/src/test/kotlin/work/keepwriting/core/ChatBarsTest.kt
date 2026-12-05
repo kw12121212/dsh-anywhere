@@ -334,4 +334,34 @@ class ChatBarsTest {
         assertEquals("等待交接", ChatBars.taskStatusLabel("waiting_work"))
         assertEquals("Running", ChatBars.taskStatusLabel("running", ChatBars.Lang.EN))
     }
+
+    @Test
+    fun `0_4_7 群委派解码与状态文案`() {
+        val state = Json.parse("""{"work":{"delegations":{"r1":[
+            {"id":"d1","botId":"b1","status":"running","startedAt":100},
+            {"id":"d2","botId":"b2","status":"done","startedAt":50,"finishedAt":90,"resultSeq":12},
+            {"id":"d3","botId":"b1","status":"needs_verification","startedAt":70}
+        ]}}}""") as Json.Value.Object
+        val list = ChatBars.delegations(state, "r1")
+        assertEquals(3, list.size)
+        assertEquals("d1", list[0].id)
+        assertEquals(null, list[0].finishedAt)
+        assertEquals(90L, list[1].finishedAt)
+        assertEquals(12L, list[1].resultSeq)
+        assertEquals("needs_verification", list[2].status)
+        // 旧远端无键 / 畸形条目容忍
+        assertEquals(emptyList<ChatBars.Delegation>(), ChatBars.delegations(Json.parse("""{"work":{}}""") as Json.Value.Object, "r1"))
+        assertEquals(emptyList<ChatBars.Delegation>(), ChatBars.delegations(null, "r1"))
+        val bad = Json.parse("""{"work":{"delegations":{"r1":["x",{"status":"done"}]}}}""") as Json.Value.Object
+        assertEquals(0, ChatBars.delegations(bad, "r1").size)
+        // 状态文案（默认中文）
+        assertEquals("进行中", ChatBars.delegationStatusLabel("running"))
+        assertEquals("待确认", ChatBars.delegationStatusLabel("needs_verification"))
+        assertEquals("已停止", ChatBars.delegationStatusLabel("stopped"))
+        assertEquals("weird", ChatBars.delegationStatusLabel("weird"))
+        I18n.lang = ChatBars.Lang.EN
+        assertEquals("Done", ChatBars.delegationStatusLabel("done"))
+        assertEquals("Failed", ChatBars.delegationStatusLabel("failed"))
+        I18n.lang = ChatBars.Lang.ZH
+    }
 }

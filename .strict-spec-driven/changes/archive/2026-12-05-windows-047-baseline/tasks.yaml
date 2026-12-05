@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-047-baseline
+sections:
+  Implementation:
+    bump-windows-baseline:
+      text: Dsh.Core DsbotHello.BaselineDsBot 0.4.3→0.4.7（注释同步）；xUnit 7 处 update-check-043.json「干净连接」夹具改用 update-check-047.json；DsbotSystemPageTests 补 0.4.3 旧基准 mismatched 断言并以 047 夹具 matched
+      status: complete
+  Testing:
+    windows-core-tests:
+      text: dotnet test windows/Core 全绿
+      status: complete
+      command: dotnet test windows/Core
+  Verification:
+    regression-covered:
+      text: 完整回归命令已在本轮跑通（compat-047-android 的 full-regression）；本变更后 windows-core-tests 为专项门
+      status: complete
+testing_gates:
+  validation_task: windows-core-tests
+  unit_test_task: windows-core-tests

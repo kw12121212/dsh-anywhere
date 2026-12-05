@@ -86,7 +86,7 @@ milestones:
   macos-dsbot-043:
     title: macOS 原生：DS-Bot 0.4.3 兼容
     path: roadmap/milestones/macos-dsbot-043.yaml
-    status: complete
+    status: proposed
   android-ui-polish:
     title: Android：界面美观与易用性打磨
     path: roadmap/milestones/android-ui-polish.yaml
@@ -98,4 +98,16 @@ milestones:
   windows-ui-polish:
     title: Windows 原生：界面美观与易用性打磨
     path: roadmap/milestones/windows-ui-polish.yaml
+    status: complete
+  dsbot-compat-047:
+    title: 原生 DS-Bot：0.4.7 兼容基线
+    path: roadmap/milestones/dsbot-compat-047.yaml
+    status: complete
+  dsbot-047-chat:
+    title: 原生 DS-Bot：0.4.7 聊天新功能
+    path: roadmap/milestones/dsbot-047-chat.yaml
+    status: complete
+  dsbot-047-manage:
+    title: 原生 DS-Bot：0.4.7 设置与集成新功能
+    path: roadmap/milestones/dsbot-047-manage.yaml
     status: complete

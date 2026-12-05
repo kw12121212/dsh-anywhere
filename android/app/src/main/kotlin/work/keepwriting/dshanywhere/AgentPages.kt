@@ -79,6 +79,11 @@ fun AgentChatPage(
                     }) { Text(tr("新会话", "New session")) }
                     if (session != null) {
                         TextButton(onClick = { menu = false; renaming = true }) { Text(tr("重命名当前会话", "Rename this session")) }
+                        // 0.4.7 会话分叉（dsbot047-agent-session-fork）：从当前末尾复制上下文开出新会话
+                        TextButton(onClick = {
+                            menu = false
+                            act("fork", "session-fork", DshAgents.Requests.fork(session)) { controller.sessionChanged() }
+                        }) { Text(tr("分叉当前会话", "Fork this session")) }
                         TextButton(onClick = {
                             menu = false
                             confirm = tr("归档当前会话？归档后显示上一个会话。", "Archive this session? The previous session is shown next.") to {

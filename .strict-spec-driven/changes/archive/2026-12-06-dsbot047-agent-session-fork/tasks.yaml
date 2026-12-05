@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-agent-session-fork
+sections:
+  Implementation:
+    fork-request-and-menu:
+      text: 'core：DshAgents.Requests.fork(sessionId, atSeq: Long? = null)（不传不携带 atSeq）与应答 {sessionId, agentId} 解码（forkSessionId）；App：AgentPages 会话菜单在「重命名」下增「分叉当前会话」（act 通道，成功 sessionChanged 刷新进入新会话）'
+      status: complete
+  Testing:
+    unit-tests:
+      text: core JUnit：fork 请求构造（无 atSeq 形态）、应答解码、错误映射沿用既有
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    shape-note:
+      text: 0.4.7 源码核对（channel.js:1214-1218 → agents.js forkAgentSession）；真实验收待有 Classic Agent 会话的远端
+      status: complete
+testing_gates:
+  validation_task: unit-tests
+  unit_test_task: unit-tests

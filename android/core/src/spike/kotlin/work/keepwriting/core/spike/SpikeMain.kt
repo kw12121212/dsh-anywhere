@@ -315,6 +315,10 @@ fun main() {
     // ---- 5ah. 0.4.3 语音听写（dsbot043-voice-input）：live.speech 键、speech-catalog（READS）形态、speech-transcribe 错误形态与一次最小真实转写 ----
     ProbesSpeech043 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
 
+    // ---- 5ai. DS-Bot 0.4.7 兼容基线（dsbot-compat-047）：update-check 基准断言、state 新键只读、
+    // 退役端点（bot-move-to-background/bot-stop-task/bot-task-send）错误形态、new-part/folder-mkdir/session-mentions 写入前被拒形态 ----
+    ProbesCompat047 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
+
     // ---- 6. send（可选）+ feed SSE 订阅 ----
     // feed 先在后台线程订阅，再 send——流式回复的 stream start/chunk/end 紧跟 send
     // 触发，订阅晚了就会错过；证据收齐（hello + stream + message/live）即提前收窗。

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-folder-create
+  milestone: dsbot-047-manage
+status: complete
+summary: 工作文件夹新建：folder-mkdir 创建目录并接入既有文件夹选择流程
+details: core：folder-mkdir 请求 {path（父目录绝对路径，支持 ~）, name} 与应答 {path,name} 解码；错误无专用码（bot/error 包络），按 message 展示；folder-list 应答解析兼容 0.4.7 内置兜底形态（无 browse 能力主机也可列目录：{path,parent,home,crumbs,entries:[{name,path,hidden}],truncated}）；工作文件夹页（团队工作区/Bot 工作目录/额外文件夹的既有选择流程）新增「新建文件夹」：浏览目录（folder-list）→ 输入名称（本地按平台非法字符预校验：Windows 保留名/非法字符/结尾点空格）→ folder-mkdir 创建 → 创建结果可直接选为工作/额外文件夹；旧远端 folder-mkdir 回 Unknown endpoint 时提示不支持并保留既有选择流程。JUnit 覆盖：请求构造、名称预校验（win32/posix）、应答与错误解码、folder-list 新旧形态兼容。
+depends_on:
+  - compat-047-android

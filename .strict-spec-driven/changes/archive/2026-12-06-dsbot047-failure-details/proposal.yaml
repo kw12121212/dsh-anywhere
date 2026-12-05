@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-failure-details
+  status: proposed
+summary:
+  what:
+    - Android 私聊与群聊的 failed 事件行（kind=event、event=failed）在失败文本后附加「HTTP <status>」与「请求 id <requestId>」（0.4.7 起服务端透传；中英文案），随整行既有复制能力可带走；字段缺省（0.4.3 及以前）显示不变
+  why:
+    - 0.4.7 的 failed 事件 item 新增 requestId 透传（供应商请求 id，供报障对账）与 status（0.4.3 行已有但未透传到 item）；移动端用户遇到模型调用失败时需要向服务方/上游报障的关键凭据
+scope:
+  in:
+    - core：ChatRender 的 event 分支对 failed 事件追加详情文本（failureDetail helper：status/requestId 组装中英文）；JUnit：组装逻辑与缺省容忍
+  out:
+    - requestId 单独复制按钮；修复卡与模型失败码逻辑变更；macOS/Windows 对齐
+unchanged_behavior:
+  - 0.4.3 及以前远端的失败事件显示不变；非 failed 事件的 event 行显示不变；修复卡/模型失败处理不变
+roadmap:
+  milestone: dsbot-047-chat
+  planned_change: dsbot047-failure-details

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-mentions
+sections:
+  Implementation:
+    core-mentions-decode:
+      text: core：Mentions 对象（refsOf 解码 mentionRefs 数组、botIdsOf 去重保序、畸形/越界丢弃）；ChatRender.Item.Message 增 mentionBotIds（user/bot 分支从 raw 取）
+      status: complete
+    app-mention-chips:
+      text: App：MessageBubble 增 mentions 参数与 MentionChips 行（名册名称+颜色点，点按回调）；BotChatPage 与 RoomChatPage 接线（名册映射、跳转 onOpenDetails/onOpenBot）
+      status: complete
+  Testing:
+    unit-tests:
+      text: core JUnit：refsOf/botIdsOf 解码（缺省/畸形/去重保序）、Item.Message 携带
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    scope-note:
+      text: 内联高亮与 whole.mentionRefs、session-mentions 补拉为设计决策记录的已知限制/后续项（design decisions chips-not-inline/no-session-mentions-pull/offsets-unused-in-v1）
+      status: complete
+testing_gates:
+  validation_task: unit-tests
+  unit_test_task: unit-tests

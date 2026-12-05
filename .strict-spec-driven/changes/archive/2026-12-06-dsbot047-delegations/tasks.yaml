@@ -1,0 +1,25 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-delegations
+sections:
+  Implementation:
+    core-delegations-decode:
+      text: ChatBars：delegations(state, roomId) 解码（{id,botId,status,startedAt,finishedAt?,resultSeq?} 保留顺序截断 LIST_MAX）与 delegationStatusLabel 七态中英文案
+      status: complete
+    app-delegations-ui:
+      text: RoomChatPage：成员工作短语 Column 后追加委派行（前 2 条+「另有 N 项委派」，含完成时间），复用 WorkPhraseLine 样式
+      status: complete
+  Testing:
+    unit-tests:
+      text: core JUnit：delegations 解码（缺省/空/终态可选字段/顺序保持）、状态文案映射
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    real-shape-check:
+      text: 解码形态与 spike 实测 delegations（compat-047 ProbesCompat047 的 c047-state-delegations 已登记真实形态）一致
+      status: complete
+testing_gates:
+  validation_task: unit-tests
+  unit_test_task: unit-tests

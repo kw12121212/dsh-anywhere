@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-failure-details
+approach:
+  - ChatRender 的 "answer", "closed", "event" 分支：对 obj.event=="failed" 且有 status/requestId 的条目，把 SystemLine 文本替换为 原文本 + 「 · HTTP <status>」/「 · 请求 id <id>」（EN：" · HTTP <status>"/" · request id <id>"）；复制走既有整行复制
+decisions:
+  line-text-append:
+    decision: 详情追加进 SystemLine 文本而非新增 Item 类型
+    rationale: 最小改动；requestId 随既有整行复制即可带走，避免为可复制性新增交互
+  no-delta-scene:
+    decision: 不编写 delta scene：既有失败事件行的增强显示，无新角色操作流（bot-chat-render 的渲染需求覆盖）
+    rationale: strict-spec-propose 场景路由：无独立 actor 流程
+alternatives: []
+risks: []

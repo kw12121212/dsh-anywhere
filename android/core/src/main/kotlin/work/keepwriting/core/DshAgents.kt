@@ -63,6 +63,10 @@ object DshAgents {
             "{\"agentId\":" + q(agentId) + (if (cursorJson != null) ",\"cursor\":$cursorJson" else "") + "}"
         fun newSession(agentId: String) = "{\"agentId\":" + q(agentId) + "}"
         fun archive(agentId: String, sessionId: String) = "{\"agentId\":" + q(agentId) + ",\"sessionId\":" + q(sessionId) + "}"
+        /** 0.4.7 会话分叉（dsbot047-agent-session-fork）：{sessionId, atSeq?}；atSeq 缺省=当前末尾分叉（v1 不传）。 */
+        fun fork(sessionId: String, atSeq: Long? = null): String =
+            if (atSeq != null) "{\"sessionId\":" + q(sessionId) + ",\"atSeq\":" + atSeq + "}"
+            else "{\"sessionId\":" + q(sessionId) + "}"
         fun rename(agentId: String, sessionId: String, title: String) =
             "{\"agentId\":" + q(agentId) + ",\"sessionId\":" + q(sessionId) + ",\"title\":" + q(title.trim()) + "}"
         fun remove(agentId: String) = "{\"agentId\":" + q(agentId) + "}"

@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    pending-dock:
+      strength: MUST
+      statement: 私聊与群聊在输入框上方提供待处理停靠区：汇集当前会话等待用户处理的学习审批、工具审批、提问、密钥请求、连接器请求、邮件发送确认、浏览器交接与交互卡片，按「学习/审批 → 提问 → 密钥/连接器/邮件 → 交接 → 卡片」排序；同一时刻只展开一项，首次显示时展开第一项，新出现的项不打断正在填写的那项，展开项作答成功移出后自动展开下一项，点按已展开项可收起；停靠区高度不超过可用高度的约一半，内容多时可滚动；没有待处理项时不显示停靠区；提问单选点按即提交、多选与自填用提交按钮并可忽略，密钥输入不回显，交互卡片在停靠区原生绘制并作答，可关闭；作答语义与网页端一致。平台差异：Android 高度按键盘外可用空间计并给触感反馈；macOS 高度按窗口内容计、不做触感、不汇集邮件发送卡（macOS 变更范围以路线图计划变更为准，邮件发送确认由后续变更承接）。 0.4.7 兼容：群消息/预览/下载文件名被群 vault 脱敏为 [secret] 或 [hidden until vault unlocks]（vault 锁定态）时按普通文本原样显示、被脱敏消息无提及 chips；state.secretRequests 中服务端已归一为 status=pending 的条目（answerPending，实际已处理待投递进群）继续按等待态展示不闪断；带 imWithheld 的提问卡显示「回复无法送回 IM，请在此作答」提示（中英），作答流程不变。
+      scenarios:
+        dock-one-at-a-time:
+          - GIVEN: 聊天中同时有一个工具审批、一个提问和一张卡片待处理
+          - WHEN: 打开该聊天
+          - THEN: 停靠区只展开审批，提问与卡片收起；同意审批后审批移出、提问自动展开，网页端同步
+        question-tap-submits:
+          - GIVEN: 停靠区展开一个单选提问
+          - WHEN: 点按其中一个选项
+          - THEN: 该选项立即作为回答提交，提问移出停靠区，Bot 收到回答
+        vault-redaction-tolerated:
+          - GIVEN: 远端 0.4.7 群消息文本与下载文件名被脱敏为 [secret]/[hidden until vault unlocks]
+          - WHEN: 查看该群消息与下载文件
+          - THEN: 文本与文件名按脱敏形态原样显示不崩溃，该消息不显示提及 chips
+        imwithheld-question-hint:
+          - GIVEN: 远端 0.4.7 某提问卡带 imWithheld（origin IM 不可达）
+          - WHEN: 停靠区展开该提问
+          - THEN: 卡片显示「回复无法送回 IM，请在此作答」提示，作答提交流程与既有完全一致
+        answerpending-stays-pending:
+          - GIVEN: 远端 0.4.7 某群密钥请求已被用户在直聊处理（answerPending，下发 status=pending）
+          - WHEN: 查看群聊停靠区
+          - THEN: 该密钥卡继续按等待/待处理形态展示且不闪断，投递完成后按服务端状态移出
+  REMOVED: {}

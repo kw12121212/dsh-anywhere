@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-send-idempotency
+approach:
+  - 三分支：幂等只做错误解码与提示（既有同 id 手动重试即闭环）；限额在 StagedAttachments 校验函数扩展两字段（缺省跳过）；二进制上传按 maxFileBytes>16MB 的数据存在信号门控（仅 0.4.7 会下发 64MB——0.4.3 恒 16MB），NativeShell 增 postBotUpload 原始字节 POST（apiRequest 扩 extraHeaders 传 x-* 头），失败（网络/非 ok）回退 stage-file 原链路，图片不经该路由
+decisions:
+  gate-by-maxfilebytes:
+    decision: 二进制路由按 state.imageLimits.maxFileBytes>16MB 门控而非版本号
+    rationale: 0.4.3 的 imageLimits.maxFileBytes 恒为 16MB（STAGED_FILE_MAX），0.4.7 起为 64MB（UPLOAD_FILE_MAX）——字段值本身就是可靠的能力信号，沿 data-presence-gating 惯例且避免向聊天层传递版本号
+  fallback-on-any-failure:
+    decision: upload 路由失败（网络或非 ok 应答）回退 stage-file 原链路重发
+    rationale: 二进制路由应答与 /api/bot 同信封；回退保证 0.4.7 宿主临时不可用时发送仍可达（代价是小文件双读内存，文件字节已在内存）
+  idempotency-error-hint:
+    decision: 幂等只解码 details.requestId 并在错误提示中说明可重试，不新增自动重试
+    rationale: 发送箱既有手动重试已复用同一 requestId（0.4.3 变更确立）；服务端重放去重让该语义自动闭环；自动重试违背「写操作不自动重试」的既有约定
+  no-delta-scene:
+    decision: 不编写 delta scene：发送链路增强沿既有 staged-attachments 的场景与需求（delta 已并入其 scenario 族），无新角色操作流
+    rationale: strict-spec-propose 场景路由：行为增强由既有需求覆盖
+alternatives: []
+risks:
+  - 64MB 文件整读内存的峰值占用：与既有 stage-file 路径同为整读（base64 还要 +33%），二进制路由反而降低峰值；上传超时用 slow 通道

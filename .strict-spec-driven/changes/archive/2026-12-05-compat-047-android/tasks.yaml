@@ -1,0 +1,39 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: compat-047-android
+sections:
+  Implementation:
+    bump-baseline-constant:
+      text: android/core DsbotVersions.BASELINE_DS_BOT 0.4.3→0.4.7，类注释与文档字符串同步 0.4.7 实测出处（2026-12-05 runSpike，dsh 仍 0.2.2-rc.3）；DsbotVersionsTest 期望值同步
+      status: complete
+    spike-queue-steer-expectation:
+      text: ProbesQueueSteer043：bot-move-to-background 未知会话探针预期放宽为 bot/not-found（0.4.3）或 bot/unsupported（0.4.5+ 退役），注释记录两版语义
+      status: complete
+    spike-compat-047-probes:
+      text: 新增 ProbesCompat047 只读探针族：update-check 读数断言 0.4.7、state 新键（memoryReview/memoryReviewAvailable 布尔、work.delegations 对象、imageLimits.maxImagesPerMessage/maxMessageImageBytes 存在性）、bots.cleanParts 条件键缺席容忍、local-agents detected 条目 supportsQuota、retired 端点错误形态（bot-move-to-background/bot-stop-task/bot-task-send 恒 bot/unsupported）、new-part 非法参数错误形态（manual 仅私聊当前段、clean 需 manual）、folder-mkdir 空 path/name 校验错误、session-mentions 空 seqs/超 64 seqs 错误形态；探针只读或以必然被拒参数探测
+      status: complete
+    findings-047-section:
+      text: FINDINGS.md 新增「DS-Bot 0.4.7 兼容」节：实测结论（97 PASS/1 FAIL 详情）、0.4.3→0.4.7 变化全录（新端点/退役/新字段，引用 tech/dsbot-api delta detail）
+      status: complete
+    fixtures-047:
+      text: 从本次 runSpike 脱敏 dump 固化 0.4.7 夹具：state-full-047.json（含 memoryReview/delegations/imageLimits 新字段）、local-agents-047.json（supportsQuota）等至 android/core/src/test/resources/dsbot/；夹具校验测试覆盖（fixtures-sanitized）
+      status: complete
+  Testing:
+    unit-tests:
+      text: core JUnit：DsbotVersionsTest 基准用例更新后全绿；ProbesCompat047 编译进 spike source set；既有 QueueSteer/ChatBars 等用例不回归（退役不删功能）
+      status: complete
+      command: android/gradlew -p android/core test
+    full-regression:
+      text: 完整回归命令（安装依赖+类型检查+构建+覆盖率+端到端+Android core+macOS Core+Windows Core）通过
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    spike-real-service:
+      text: 对 WSL 真实 0.4.7 服务跑 runSpike：既有探针与新增 ProbesCompat047 全部 PASS（DSH_SPIKE_* 经环境变量传入）
+      status: complete
+      command: DSH_SPIKE_TARGET= android/gradlew -p android/core runSpike
+testing_gates:
+  validation_task: full-regression
+  unit_test_task: unit-tests

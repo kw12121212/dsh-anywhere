@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-default-preset
+  status: proposed
+summary:
+  what:
+    - 团队偏好新增「新建 Bot 默认预设」：读取 state.prefs.defaultBotPreset 当前值与 presets 端点列表（0.4.7 含 dsBotDefault 键，损坏项标注不可选），保存经 set-prefs {defaultBotPreset}（null/清除=跟随 DS Bot 默认），单次发出不自动重试
+    - 新建 Bot 表单的 Agent 预设初值取团队默认（state.prefs.defaultBotPreset），列表含 dsBotDefault 选项；0.4.3 远端 prefs 无该键时初值为不使用预设、偏好页该项隐藏（presets 无 dsBotDefault 即视为不支持）
+  why:
+    - 0.4.7 引入团队级新建 Bot 默认预设，避免每次建 Bot 手选；presets 应答新增 dsBotDefault 键（0.4.7 实测）
+scope:
+  in:
+    - core：TeamPrefs.Requests.defaultBotPreset(id?)、Prefs 解码 defaultBotPreset、BotManage.agentPresets 附带 dsBotDefault 解码（作为默认项）；App：TeamPrefsPage 增设置行与 PickerDialog、BotManagePages 新建表单初值；JUnit：请求构造（null 形态）、prefs 解码、presets dsBotDefault 解码
+  out:
+    - 预设管理（安装/编辑预设）；Bot 详情改默认；macOS/Windows 对齐
+unchanged_behavior:
+  - 既有各偏好项（主题/强调色/默认模型/审批模型/记忆高级项）读写不变；presets 不可达时偏好页该行与新建表单预设项维持既有降级（不显示）；0.4.3 远端 set-prefs 忽略未知键（保存无效果），入口按 dsBotDefault 缺省隐藏
+roadmap:
+  milestone: dsbot-047-manage
+  planned_change: dsbot047-default-preset

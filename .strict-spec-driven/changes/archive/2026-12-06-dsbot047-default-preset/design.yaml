@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-default-preset
+approach:
+  - 偏好页一行 + 表单初值：Prefs 解码 defaultBotPreset；agentPresets 扩展解析 dsBotDefault（返回 (defaultId, presets) 形态——保持既有签名以零改动既有调用，另增 defaultPresetId(value) 读取）；TeamPrefsPage 在默认模型行后加「新建 Bot 默认预设」ValueRow（presets 加载后显示，选项=DS Bot 默认/各可用预设/不使用）；新建表单 agentPreset 初值 remember(state) 取 prefs 默认
+decisions:
+  gate-by-dsbotdefault:
+    decision: 偏好页该项按 presets 应答含 dsBotDefault 键显示（0.4.7 起有；0.4.3 无）
+    rationale: set-prefs 未知键被 0.4.3 忽略（保存无效果），dsBotDefault 是能力存在的唯一可靠信号；沿 data-presence-gating
+  no-delta-scene:
+    decision: 不编写 delta scene：偏好页既有设置族新增一行，team-prefs 需求覆盖（delta 并入）
+    rationale: 无新角色操作流
+alternatives: []
+risks: []

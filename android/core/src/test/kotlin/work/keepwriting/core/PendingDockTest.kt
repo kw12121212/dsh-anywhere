@@ -288,4 +288,24 @@ class PendingDockTest {
         assertEquals(ApprovalReview.Status.MANUAL, payload.review?.status)
         assertEquals("The automatic review timed out.", payload.review?.displayText())
     }
+
+    @Test
+    fun `0_4_7 imWithheld 解码与脱敏文本容忍`() {
+        val state = Json.parse("""{"questions":{"s1":{"id":"q1","question":"继续吗？","options":[{"label":"是"}],
+            "imWithheld":{"reason":"unroutable","platform":"feishu"}}}}""") as Json.Value.Object
+        val qs = PendingDock.questionsOf(state, setOf("s1"))
+        assertEquals(1, qs.size)
+        assertEquals("unroutable", qs[0].imWithheld?.reason)
+        assertEquals("feishu", qs[0].imWithheld?.platform)
+        // 缺省/畸形容忍
+        val plain = Json.parse("""{"questions":{"s1":{"id":"q1","question":"继续吗？","options":[]}}}""") as Json.Value.Object
+        assertEquals(null, PendingDock.questionsOf(plain, setOf("s1"))[0].imWithheld)
+        val badW = Json.parse("""{"questions":{"s1":{"id":"q1","question":"x","options":[],"imWithheld":"bad"}}}""") as Json.Value.Object
+        assertEquals(null, PendingDock.questionsOf(badW, setOf("s1"))[0].imWithheld)
+        // vault 脱敏文本按普通文本渲染不崩溃（SystemLine 原样携带）
+        val redacted = ChatRender.renderItem(work.keepwriting.core.DsbotModels.ChatItem(
+            kind="event", text="[hidden until vault unlocks]", time=1L, seq=1L, turn=null,
+            raw=Json.parse("""{"kind":"event","event":"schedule","text":"[hidden until vault unlocks]"}""") as Json.Value.Object))
+        assertTrue((redacted as ChatRender.Item.SystemLine).text!!.contains("[hidden until vault unlocks]"))
+    }
 }

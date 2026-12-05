@@ -53,6 +53,8 @@ class ChatController(
     private val stageUpload: (endpoint: String, buildPayload: () -> String, onResult: (DsbotApi.Result) -> Unit) -> Unit = { ep, build, onRes ->
         api(ep, build(), onRes)
     },
+    /** 0.4.7 二进制上传通道（dsbot047-send-idempotency）：null 时文件始终走 stage-file。 */
+    private val binaryUpload: ((name: String, mediaType: String?, bytes: ByteArray, onResult: (DsbotApi.Result) -> Unit) -> Unit)? = null,
     /** 当前远端附件发送模式（STAGED_ALL / STAGED_IMAGES_ONLY / LEGACY）。 */
     private val attachmentMode: () -> work.keepwriting.core.StagedAttachments.Mode = { work.keepwriting.core.StagedAttachments.Mode.LEGACY },
     /** 当前远端 state.imageLimits（缺省为上游默认常量）。 */
@@ -741,7 +743,7 @@ class ChatController(
      * 开新段继续（dsbot043-chat-recovery）：0.4.3 优先调 POST /api/bot new-part {botId, sessionId?}；
      * 仅在旧远端返回 Unknown endpoint 时降级回既有 bot-new-part；非溢出等业务拒绝直接提示不降级、不自动重试。
      */
-    fun newPart(sessionId: String? = null) {
+    fun newPart(sessionId: String? = null, clean: Boolean = false) {
         if (startingNewPart) return
         startingNewPart = true
         execute(Runnable {
@@ -750,7 +752,8 @@ class ChatController(
                 return@Runnable
             }
             val targetSid = sessionId ?: shownSessionId ?: currentSessionId
-            api("new-part", work.keepwriting.core.ChatRecovery.newPartRequest(id, targetSid)) { res ->
+            // 干净新段（dsbot047-clean-parts）：manual+clean 的 /new-part 命令语义，bare 起步不接续旧段
+            api("new-part", work.keepwriting.core.ChatRecovery.newPartRequest(id, targetSid, manual = clean, clean = clean)) { res ->
                 if (botId != id) return@api
                 when (res) {
                     is DsbotApi.Result.Ok -> {
@@ -1031,45 +1034,66 @@ class ChatController(
         })
     }
 
+    /** 既有 stage-file/stage-image base64 暂存链路（0.4.7 二进制上传的回退路径）。 */
+    private fun stageViaBase64(att: PendingAttachment) {
+        val endpoint = if (att.isImage) "stage-image" else "stage-file"
+        stageUpload(
+            endpoint,
+            {
+                val b64 = work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(att.bytes)
+                if (att.isImage) {
+                    work.keepwriting.core.StagedAttachments.stageImageRequest(att.mediaType ?: "image/jpeg", b64, att.name)
+                } else {
+                    work.keepwriting.core.StagedAttachments.stageFileRequest(att.name, b64)
+                }
+            },
+        ) { res ->
+            if (attachments.none { it.id == att.id } || !att.staged) return@stageUpload
+            when (res) {
+                is DsbotApi.Result.Ok -> {
+                    val id = work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)
+                    if (id != null) {
+                        att.stagedId = id
+                        att.status = "ready"
+                    } else {
+                        att.status = "failed"
+                        att.failReason = tr("暂存应答无法解析", "Stage response could not be read")
+                    }
+                }
+                is DsbotApi.Result.BotError -> {
+                    att.status = "failed"
+                    att.failReason = work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = !att.isImage)
+                }
+                is DsbotApi.Result.Failure -> {
+                    att.status = "failed"
+                    att.failReason = tr("上传失败（网络）", "Upload failed (network)")
+                }
+            }
+        }
+    }
+
     private fun uploadAttachment(att: PendingAttachment) {
         att.status = "uploading"
         att.failReason = null
         if (att.staged) {
             att.stagedId = null
-            val endpoint = if (att.isImage) "stage-image" else "stage-file"
-            stageUpload(
-                endpoint,
-                {
-                    val b64 = work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(att.bytes)
-                    if (att.isImage) {
-                        work.keepwriting.core.StagedAttachments.stageImageRequest(att.mediaType ?: "image/jpeg", b64, att.name)
+            // 0.4.7 二进制上传（dsbot047-send-idempotency）：普通文件优先 /api/bot/upload 原始字节
+            //（免 base64、上限 64MB），失败回退既有 stage-file；图片仍走 stage-image
+            val channel = binaryUpload
+            if (!att.isImage && channel != null && att.bytes != null) {
+                channel(att.name, att.mediaType, att.bytes!!) { res ->
+                    if (attachments.none { it.id == att.id } || !att.staged) return@channel
+                    val okId = (res as? DsbotApi.Result.Ok)?.let { work.keepwriting.core.StagedAttachments.decodeStagedId(it.value) }
+                    if (okId != null) {
+                        att.stagedId = okId
+                        att.status = "ready"
                     } else {
-                        work.keepwriting.core.StagedAttachments.stageFileRequest(att.name, b64)
-                    }
-                },
-            ) { res ->
-                if (attachments.none { it.id == att.id } || !att.staged) return@stageUpload
-                when (res) {
-                    is DsbotApi.Result.Ok -> {
-                        val id = work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)
-                        if (id != null) {
-                            att.stagedId = id
-                            att.status = "ready"
-                        } else {
-                            att.status = "failed"
-                            att.failReason = tr("暂存应答无法解析", "Stage response could not be read")
-                        }
-                    }
-                    is DsbotApi.Result.BotError -> {
-                        att.status = "failed"
-                        att.failReason = work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = !att.isImage)
-                    }
-                    is DsbotApi.Result.Failure -> {
-                        att.status = "failed"
-                        att.failReason = tr("上传失败（网络）", "Upload failed (network)")
+                        stageViaBase64(att)
                     }
                 }
+                return
             }
+            stageViaBase64(att)
             return
         }
         val sid = currentSessionId ?: run {

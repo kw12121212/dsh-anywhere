@@ -87,6 +87,8 @@ fun RoomChatPage(
     media: ChatMedia? = null,
     /** 打开群详情页（dsbot-folders）。 */
     onOpenDetails: () -> Unit = {},
+    /** 点按提及 chip 跳对应 Bot 私聊（dsbot047-mentions；botId 参数）。 */
+    onOpenBot: (String) -> Unit = {},
     /** 打开群内搜索页（dsbot-group-search）。 */
     onOpenSearch: () -> Unit = {},
     /** 远端 hello 为 LEGACY（0.3.6）：群无 todos/tasks 字段时不显示「待办与任务」入口（dsbot-room-todos-tasks）。 */
@@ -148,6 +150,8 @@ fun RoomChatPage(
     val board = remember(roomRaw, work.keepwriting.core.I18n.lang) { work.keepwriting.core.RoomBoard.board(roomRaw) }
     val roomAsks = remember(state, roomId) { work.keepwriting.core.ChatBars.computerAsks(state, roomId = roomId) }
     val roomWork = remember(state, roomId) { work.keepwriting.core.ChatBars.roomWork(state, roomId) }
+    // 群工作委派状态（dsbot047-delegations）：0.4.7 live.work.delegations，旧远端无键为空表
+    val delegations = remember(state, roomId) { work.keepwriting.core.ChatBars.delegations(state, roomId) }
     val roomIdlePause = remember(state, roomId) { work.keepwriting.core.PausedWork.roomIdlePause(state, roomId) }
     val roomPausedWorks = remember(state, roomId) { work.keepwriting.core.PausedWork.forRoom(state, roomId) }
     val idToName = remember(memberIds, members) { memberIds.zip(members).toMap() }
@@ -219,6 +223,25 @@ fun RoomChatPage(
                 }
             }
         }
+        // 群工作委派状态行（dsbot047-delegations）：前 2 条 + 溢出计数，含完成时间；旧远端无键整块隐藏
+        if (delegations.isNotEmpty()) {
+            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
+                for (d in delegations.take(2)) {
+                    val label = work.keepwriting.core.ChatBars.delegationStatusLabel(d.status)
+                    val finished = d.finishedAt?.let {
+                        java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))
+                    }
+                    val name = idToName[d.botId] ?: d.botId
+                    WorkPhraseLine(
+                        if (finished != null) tr("委派给 $name：$label（$finished）", "Delegated to $name: $label ($finished)")
+                        else tr("委派给 $name：$label", "Delegated to $name: $label"),
+                    )
+                }
+                if (delegations.size > 2) {
+                    Text(tr("另有 ${delegations.size - 2} 项委派", "${delegations.size - 2} more delegations"), style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        }
         controller.announcement?.let {
             Text(
                 tr("公告：$it", "Notice: $it"),
@@ -250,6 +273,8 @@ fun RoomChatPage(
                                 speakerName = item.speakerName,
                                 speakerColorKey = item.speakerColor,
                                 via = item.via,
+                                mentions = item.mentionBotIds.map { it to (idToName[it] ?: it) },
+                                onOpenMention = onOpenBot,
                                 onLongPress = { mediaUi.menuFor = item },
                                 onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
                                 onOpenLink = onOpenLink,
@@ -601,6 +626,8 @@ private fun MessageBubble(
     speakerName: String?,
     speakerColorKey: String?,
     via: String? = null,
+    mentions: List<Pair<String, String>> = emptyList(),
+    onOpenMention: (String) -> Unit = {},
     speakerAvatar: (@Composable () -> Unit)? = null,
     onLongPress: () -> Unit,
     onCopyBlock: (String) -> Unit,
@@ -655,5 +682,6 @@ private fun MessageBubble(
                 modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
             )
         }
+        if (mentions.isNotEmpty()) MentionChips(mentions, onOpenMention)
     }
 }

@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-folder-create
+sections:
+  Implementation:
+    implement-folder-create:
+      text: core：WorkFolders 增 Requests.mkdir、decodeMkdir、joinPath、pathLooksWindows、nameProblem（win32/posix）；app：FolderPickerPage 新建文件夹入口与对话框、folder-list 兜底浏览（成功即浏览 UI、旧远端失败回落旧提示）。
+      status: complete
+  Testing:
+    test-folder-create:
+      text: JUnit：mkdir 请求构造、名称校验两平台全分支、joinPath、decodeMkdir、folder-list 兜底形态夹具回读；android/gradlew -p android/core test 全绿。
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    verify-folder-create:
+      text: 对照 delta-spec work-folder-picker 新增 scenario（mkdir-create/invalid-name/posix-name/unsupported/server-refused、browse-fallback-047）核验实现面与既有 6 个 scenario 不回归。
+      status: complete
+testing_gates:
+  validation_task: test-folder-create
+  unit_test_task: test-folder-create

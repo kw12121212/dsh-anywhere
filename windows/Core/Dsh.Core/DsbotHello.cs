@@ -140,8 +140,8 @@ public sealed record Capabilities(Capabilities.CapabilityMode ModeKind, IReadOnl
 /// </summary>
 public static partial class DsbotVersions
 {
-    /// <summary>已测基准：DS-Bot 0.4.3（dsbot-compat-043 实测）/ dsh 0.2.2-rc.3。</summary>
-    public const string BaselineDsBot = "0.4.3";
+    /// <summary>已测基准：DS-Bot 0.4.7（dsbot-compat-047 实测，见 android/core/src/spike/FINDINGS.md「DS-Bot 0.4.7 兼容基线」节）/ dsh 0.2.2-rc.3。</summary>
+    public const string BaselineDsBot = "0.4.7";
     public const string BaselineDsh = "0.2.2-rc.3";
 
     public sealed record Remote(string? DsBot, string? Dsh);

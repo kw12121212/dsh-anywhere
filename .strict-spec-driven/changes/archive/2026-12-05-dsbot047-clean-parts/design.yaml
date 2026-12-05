@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-clean-parts
+approach:
+  - core 解码与请求构造最小扩展 + App 两处 UI：DsbotModels 的 Bot/Room 增加 cleanParts（0.4.7 条件键，缺省空表——无干净分段时不出现，与 data-presence 语义一致）；ChatRecovery.newPartRequest 增 manual/clean 布尔（缺省 false 保持既有请求体逐字节不变）；BotChatPage 从 state 原始 JSON 派生当前 Bot 的 cleanParts 集合（不改 BotChatPage 签名——两个调用点已传 state），分段对话框对 cleanParts 命中的段显示「已弃置」并置灰；ChatActionRow 溢出菜单（低频项，符合 toolbar-overflow-split 决策）新增「开干净新段」，经 ChatController.newPart(clean=true) 复用既有 new-part 执行路径（降级、错误文案、刷新全复用）
+decisions:
+  overflow-menu-entry:
+    decision: 「开干净新段」放溢出菜单而非常驻图标：低频操作，与 android-chat-polish 的 toolbar-overflow-split 决策一致（高频常驻、低频收菜单）
+    rationale: 常驻图标位有限（新分段/侧问已占）；干净新段是 0.4.7 新增低频入口，溢出菜单不影响既有布局
+  no-version-gating:
+    decision: 入口不做远端版本门控：0.4.3 远端上点击会得到 bot/refused 可读拒绝（0.4.3 的 recoverOverflowPart 忽略 manual/clean 且无溢出时拒绝开段），0.4.7 正常工作
+    rationale: cleanParts 字段只在有干净分段时出现，无法作为能力信号；data-presence-gating 惯例下无可靠门控键，服务端拒绝的可读降级（既有 newPartErrorMessage）已是项目对未知端点的标准处理
+  request-body-byte-stable:
+    decision: newPartRequest 的 manual/clean 缺省 false 时请求体与既有完全一致（不追加键），避免 0.4.3 夹具断言与请求形态漂移
+    rationale: 端点契约按 0.4.7 channel.js:1093-1102 只在 true 时携带键；保持既有字节形态让既有测试与降级路径零改动
+alternatives:
+  - option: 按 update-check 版本号门控隐藏入口
+    reason: 违背 data-presence-gating 一致性；且版本提示条之外再引入版本分支增加维护面
+risks:
+  - 0.4.3 远端上误点「开干净新段」且恰逢溢出时会开普通恢复段（非干净段）：语义偏差可接受（溢出本身就该开新段），文案不误导

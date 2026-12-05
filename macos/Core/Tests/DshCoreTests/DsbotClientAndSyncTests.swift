@@ -191,7 +191,7 @@ final class DsbotClientAndSyncTests: XCTestCase {
         let remote = DsbotVersions.fromUpdateCheck(try TestFixtures.dsbotValue("update-check.json"))
         XCTAssertEqual("0.3.10", remote.dsBot)
         XCTAssertEqual("0.2.2-rc.3", remote.dsh)
-        // 已测基准升到 0.4.3（macos-feed-resume-043）：0.3.10 夹具现为不一致并出提示条
+        // 已测基准 0.4.7（macos-047-baseline）：0.3.10 夹具为不一致并出提示条
         XCTAssertEqual(.mismatched, DsbotVersions.againstBaseline(remote))
         XCTAssertEqual(.mismatched, DsbotVersions.againstBaseline(.init(dsBot: "0.3.6", dsh: "0.2.2-rc.3")))
         XCTAssertEqual(.unknown, DsbotVersions.againstBaseline(.init(dsBot: nil, dsh: "0.2.2")))

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-vault-tolerance
+  milestone: dsbot-047-chat
+status: complete
+summary: 群 vault 脱敏容忍：[secret] 文本/预览/文件名展示、secretRequests answerPending、questions imWithheld
+details: core/state 解码：群消息文本、群预览、下载文件名可能被替换为 [secret] 或 [hidden until vault unlocks]（locked vault），schedule 事件文本为后者时原样保留——渲染按普通文本显示不崩溃、不做前缀逻辑判断；被脱敏消息的 mentionRefs 缺失容忍（与 dsbot047-mentions 联动）；state.secretRequests 的 answerPending=true 条目以 status=pending 展示（实际已处理待投递，卡片保持等待态不闪断）；本地 CLI 成员的群密钥请求卡不再出现（0.4.7 过滤，本地无需处理）；state.questions 卡新增 imWithheld {reason, platform?}：问答卡显示「无法送回 IM，请在此作答」提示（reason ∈ unknown-request|api-turn|unroutable|mixed-origin）。JUnit 覆盖：脱敏文本原样渲染、answerPending 条目状态、imWithheld 解码与缺省。
+depends_on:
+  - compat-047-android

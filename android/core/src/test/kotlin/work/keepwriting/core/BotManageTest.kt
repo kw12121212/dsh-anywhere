@@ -251,6 +251,19 @@ class BotManageTest {
     }
 
     @Test
+    fun `default preset id reads dsBotDefault with tolerance`() {
+        // dsbot047-default-preset：0.4.3 presets 应答无 dsBotDefault 键 → null（据此隐藏设置行）
+        val fixture = Json.parse(javaClass.getResource("/dsbot/presets-043.json")!!.readText())
+        assertNull(BotManage.defaultPresetId(fixture))
+        // 0.4.7 形态：{presets:[...], dsBotDefault:"ptc"}
+        assertEquals("ptc", BotManage.defaultPresetId(Json.parse("""{"presets":[],"dsBotDefault":"ptc"}""")))
+        // 容错：非对象/缺键/空白值 → null
+        assertNull(BotManage.defaultPresetId(null))
+        assertNull(BotManage.defaultPresetId(Json.parse("""{"presets":[]}""")))
+        assertNull(BotManage.defaultPresetId(Json.parse("""{"dsBotDefault":"  "}""")))
+    }
+
+    @Test
     fun `profile decodes agent preset and photo ref`() {
         val state = obj("""{"mainBotIds":["b1"],"bots":[
           {"id":"b1","name":"A","agentPreset":"spike-research","avatar":{"imageRef":"abc123","shape":"cat"}},

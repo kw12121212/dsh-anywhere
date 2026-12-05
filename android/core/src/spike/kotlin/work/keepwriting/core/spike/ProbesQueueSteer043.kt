@@ -7,7 +7,9 @@ import work.keepwriting.core.Json
  *  - 只读扫描 state.sessionQueues 与 state.work.canBackground；
  *  - 仅在 state 含 sessionQueues（0.4.3 前置条件）时，以不存在 id 调用：
  *    1) bot-steer-queue {"sessionId":"session-spike-nonexistent-043"} → bot/not-found ("Unknown Bot session")
- *    2) bot-move-to-background {"botId":"spike-nonexistent-bot-043"} → bot/not-found ("Unknown Bot")
+ *    2) bot-move-to-background {"botId":"spike-nonexistent-bot-043"} → bot/not-found（0.4.3）或
+ *       bot/unsupported（0.4.5+ 退役：per-Bot 后台任务会话整体退役 #2808，端点恒回
+ *       "Moving a live turn to a background task has been retired.…"，与 botId 是否存在无关）
  *    3) session-queue-update {"sessionId":"session-spike-nonexistent-043","itemId":"x","action":{"kind":"remove"}}
  *       实测经 /api/bot 的可达性与错误码（预期 bot/not-found "Unknown session"，而非 Unknown endpoint）。
  * 遵守 spike-write-probes-non-mutating：绝不对真实 Bot/会话触发插话、删除、编辑或转后台。
@@ -39,7 +41,8 @@ internal class ProbesQueueSteer043(
             "bot-move-to-background-unknown",
             "bot-move-to-background",
             """{"botId":"spike-nonexistent-bot-043"}""",
-            setOf("bot/not-found"),
+            // 0.4.3：未知 Bot → bot/not-found；0.4.5+：端点退役 → bot/unsupported（与 botId 无关）
+            setOf("bot/not-found", "bot/unsupported"),
         )
         probeRejected(
             "session-queue-update-unknown",

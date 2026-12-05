@@ -36,6 +36,8 @@ class RoomChatController(
     private val stageUpload: (endpoint: String, buildPayload: () -> String, onResult: (DsbotApi.Result) -> Unit) -> Unit = { ep, build, onRes ->
         api(ep, build(), onRes)
     },
+    /** 0.4.7 二进制上传通道（dsbot047-send-idempotency）：null 时文件始终走 stage-file。 */
+    private val binaryUpload: ((name: String, mediaType: String?, bytes: ByteArray, onResult: (DsbotApi.Result) -> Unit) -> Unit)? = null,
     /** 当前远端附件发送模式（STAGED_ALL / STAGED_IMAGES_ONLY / LEGACY）。 */
     private val attachmentMode: () -> work.keepwriting.core.StagedAttachments.Mode = { work.keepwriting.core.StagedAttachments.Mode.LEGACY },
     /** 当前远端 state.imageLimits（缺省为上游默认常量）。 */
@@ -615,45 +617,65 @@ class RoomChatController(
         })
     }
 
+    /** 既有 stage-file/stage-image base64 暂存链路（0.4.7 二进制上传的回退路径）。 */
+    private fun stageViaBase64(att: ChatController.PendingAttachment) {
+        val endpoint = if (att.isImage) "stage-image" else "stage-file"
+        stageUpload(
+            endpoint,
+            {
+                val b64 = work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(att.bytes)
+                if (att.isImage) {
+                    work.keepwriting.core.StagedAttachments.stageImageRequest(att.mediaType ?: "image/jpeg", b64, att.name)
+                } else {
+                    work.keepwriting.core.StagedAttachments.stageFileRequest(att.name, b64)
+                }
+            },
+        ) { res ->
+            if (attachments.none { it.id == att.id } || !att.staged) return@stageUpload
+            when (res) {
+                is DsbotApi.Result.Ok -> {
+                    val id = work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)
+                    if (id != null) {
+                        att.stagedId = id
+                        att.status = "ready"
+                    } else {
+                        att.status = "failed"
+                        att.failReason = tr("暂存应答无法解析", "Stage response could not be read")
+                    }
+                }
+                is DsbotApi.Result.BotError -> {
+                    att.status = "failed"
+                    att.failReason = work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = !att.isImage)
+                }
+                is DsbotApi.Result.Failure -> {
+                    att.status = "failed"
+                    att.failReason = tr("上传失败（网络）", "Upload failed (network)")
+                }
+            }
+        }
+    }
+
     private fun uploadAttachment(att: ChatController.PendingAttachment) {
         att.status = "uploading"
         att.failReason = null
         if (att.staged) {
             att.stagedId = null
-            val endpoint = if (att.isImage) "stage-image" else "stage-file"
-            stageUpload(
-                endpoint,
-                {
-                    val b64 = work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(att.bytes)
-                    if (att.isImage) {
-                        work.keepwriting.core.StagedAttachments.stageImageRequest(att.mediaType ?: "image/jpeg", b64, att.name)
+            // 0.4.7 二进制上传（dsbot047-send-idempotency）：普通文件优先原始字节路由，失败回退 stage-file
+            val channel = binaryUpload
+            if (!att.isImage && channel != null && att.bytes != null) {
+                channel(att.name, att.mediaType, att.bytes!!) { res ->
+                    if (attachments.none { it.id == att.id } || !att.staged) return@channel
+                    val okId = (res as? DsbotApi.Result.Ok)?.let { work.keepwriting.core.StagedAttachments.decodeStagedId(it.value) }
+                    if (okId != null) {
+                        att.stagedId = okId
+                        att.status = "ready"
                     } else {
-                        work.keepwriting.core.StagedAttachments.stageFileRequest(att.name, b64)
-                    }
-                },
-            ) { res ->
-                if (attachments.none { it.id == att.id } || !att.staged) return@stageUpload
-                when (res) {
-                    is DsbotApi.Result.Ok -> {
-                        val id = work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)
-                        if (id != null) {
-                            att.stagedId = id
-                            att.status = "ready"
-                        } else {
-                            att.status = "failed"
-                            att.failReason = tr("暂存应答无法解析", "Stage response could not be read")
-                        }
-                    }
-                    is DsbotApi.Result.BotError -> {
-                        att.status = "failed"
-                        att.failReason = work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = !att.isImage)
-                    }
-                    is DsbotApi.Result.Failure -> {
-                        att.status = "failed"
-                        att.failReason = tr("上传失败（网络）", "Upload failed (network)")
+                        stageViaBase64(att)
                     }
                 }
+                return
             }
+            stageViaBase64(att)
             return
         }
         val id = roomId ?: run {

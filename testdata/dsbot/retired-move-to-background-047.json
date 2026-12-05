@@ -1,0 +1,1 @@
+{"ok":false,"error":{"code":"bot/unsupported","message":"Moving a live turn to a background task has been retired. Queue your message or delegate to another Bot.","details":{}}}

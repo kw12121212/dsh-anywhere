@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: macos-047-baseline
+  milestone: dsbot-compat-047
+status: complete
+summary: macOS 原生客户端升级 0.4.7 兼容基线：版本常量与退役端点可读降级
+details: DshCore DsbotVersions.baselineDsBot 升 0.4.7（dsh 保持 0.2.2-rc.3）；bot-stop-task（ChatBarsViews/RoomChatView 的停止后台任务按钮）与既有写端点在服务端 bot/unsupported 时显示服务端原因且状态不变（0.4.7 上 bots[].tasks/rooms[].tasks 经上游安全归档后基本不出现，入口按字段存在自然退隐）；macos-app 规格中 0.4.3 基准语句与版本提示条 scenario 更新为 0.4.7 基准（0.4.3/0.3.10 降级保留）。XCTest 更新版本基准用例。
+depends_on:
+  - compat-047-android

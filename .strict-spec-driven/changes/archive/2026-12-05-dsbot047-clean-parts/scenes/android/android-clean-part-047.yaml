@@ -1,0 +1,47 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-clean-part-047
+scene:
+  title: 私聊开干净新段与弃置分段标注
+  area: android
+  actors:
+    - name: user
+      role: Android App 用户（私聊页）
+  preconditions:
+    - App 已连接 DS-Bot 0.4.7 远端并进入某 Bot 的私聊页
+operations:
+  ADDED:
+    main_flow:
+      open-part-list:
+        action: 在私聊页打开「旧分段」切换对话框
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: bot-chat-work-control
+      see-clean-part-marked:
+        action: 分段列表中干净分段（cleanParts 命中）显示「已弃置」标注与置灰样式
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-clean-parts
+      open-clean-entry:
+        action: 从聊天操作行溢出菜单点「开干净新段」
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-clean-parts
+      clean-part-created:
+        action: 成功后进入 bare 起步的新分段（无 handoff note），团队状态刷新
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-clean-parts
+    exception_flows:
+      refused:
+        steps:
+          old-remote-refuses:
+            action: 旧远端（0.4.3 无溢出时）拒绝 bot/refused，显示可读原因且状态不变
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: dsbot047-clean-parts
+        trigger: 远端为 0.4.3（无溢出）或服务端因忙碌/只读拒绝 new-part
+  MODIFIED: {}
+  REMOVED: {}

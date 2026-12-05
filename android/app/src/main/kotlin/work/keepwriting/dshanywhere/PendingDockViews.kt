@@ -419,6 +419,14 @@ private fun QuestionBody(p: PendingDock.Payload.Question, answer: (String, Strin
     var custom by remember(p.id) { mutableStateOf("") }
     Text(p.question, style = MaterialTheme.typography.titleSmall)
     p.detail?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    // 0.4.7 IM 不可达提示（dsbot047-vault-tolerance）：回复无法送回原 IM，须在此作答
+    p.imWithheld?.let {
+        Text(
+            tr("该问题的回复无法送回 IM，请在此作答", "Replies cannot reach the IM chat; answer here"),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.tertiary,
+        )
+    }
     for (opt in p.options) {
         val on = opt.label in picked
         TextButton(onClick = {

@@ -44,6 +44,10 @@ object StagedAttachments {
         val maxFileBytes: Long = DEFAULT_MAX_FILE_BYTES,
         val maxBatchBytes: Long = DEFAULT_MAX_BATCH_BYTES,
         val mediaTypes: Set<String> = STAGED_TYPES,
+        /** 0.4.7 起 host 注入的每条图片张数上限（提示值；缺省 null 不限）。 */
+        val maxImagesPerMessage: Long? = null,
+        /** 0.4.7 起 host 注入的每条图片总字节上限（提示值；缺省 null 不限）。 */
+        val maxMessageImageBytes: Long? = null,
     )
 
     data class BatchItem(val isImage: Boolean, val byteCount: Long)
@@ -56,6 +60,10 @@ object StagedAttachments {
         INVALID_NAME,
         TOO_MANY_ITEMS,
         BATCH_TOO_LARGE,
+        /** 0.4.7 maxImagesPerMessage：每条消息图片张数超限。 */
+        TOO_MANY_IMAGES_PER_MESSAGE,
+        /** 0.4.7 maxMessageImageBytes：每条消息图片总字节超限。 */
+        MESSAGE_IMAGES_TOO_LARGE,
     }
 
     /** 解码 state.imageLimits；缺失或不是对象返回 null（据此区分 0.4.3 与 0.3.10）。 */
@@ -74,8 +82,34 @@ object StagedAttachments {
             maxFileBytes = maxFile,
             maxBatchBytes = maxBatch,
             mediaTypes = mediaTypes,
+            maxImagesPerMessage = positiveLong(obj.members["maxImagesPerMessage"]),
+            maxMessageImageBytes = positiveLong(obj.members["maxMessageImageBytes"]),
         )
     }
+
+    /**
+     * 0.4.7 二进制上传路由（POST /api/bot/upload）可用判定（dsbot047-send-idempotency）：
+     * 0.4.3 的 imageLimits.maxFileBytes 恒为 16MB（STAGED_FILE_MAX），0.4.7 起为 64MB
+     * （UPLOAD_FILE_MAX）——字段值本身就是能力信号（数据存在门控，不用版本号）。
+     */
+    fun binaryUploadAvailable(limits: Limits): Boolean = limits.maxFileBytes > DEFAULT_MAX_FILE_BYTES
+
+    /**
+     * 0.4.7 发送幂等（dsbot047-send-idempotency）：send 失败 bot/unavailable 且 message 为
+     * 落盘确认失败（"The message could not be confirmed saved to disk. Retry with the same
+     * requestId."）时，从 details.requestId 取原请求 id——发送箱以同一 id 重试即触发服务端
+     * 重放去重，不会重复投递。
+     */
+    fun unconfirmedRequestId(code: String?, errorObj: Json.Value.Object?): String? {
+        if (code != "bot/unavailable") return null
+        val details = errorObj?.members?.get("details") as? Json.Value.Object ?: return null
+        return (details.members["requestId"] as? Json.Value.StringValue)?.value?.takeIf { it.isNotBlank() }
+    }
+
+    /** 幂等重试提示（中英随 App 语言）。 */
+    fun unconfirmedRetryHint(lang: ChatBars.Lang = I18n.lang): String =
+        if (lang == ChatBars.Lang.ZH) "消息尚未确认保存，可重试同一请求，不会重复发送"
+        else "The message could not be confirmed saved; retry the same request — it will not be sent twice"
 
     /** 生效限制：远端下发 state.imageLimits 时采用远端值，否则采用上游默认常量。 */
     fun effectiveLimits(state: Json.Value.Object?): Limits = decodeLimits(state) ?: Limits()
@@ -226,6 +260,13 @@ object StagedAttachments {
             if (normalizedType == null || normalizedType !in limits.mediaTypes) return ValidationError.UNSUPPORTED_IMAGE_TYPE
             if (byteCount == 0L) return ValidationError.EMPTY_IMAGE
             if (byteCount > limits.maxImageBytes) return ValidationError.IMAGE_TOO_LARGE
+            // 0.4.7 host 注入的每条图片张数/总字节提示值（缺省不限）
+            val imageCount = existing.count { it.isImage } + 1
+            limits.maxImagesPerMessage?.let { if (imageCount > it) return ValidationError.TOO_MANY_IMAGES_PER_MESSAGE }
+            limits.maxMessageImageBytes?.let { total ->
+                val sum = existing.filter { it.isImage }.sumOf { it.byteCount } + byteCount
+                if (sum > total) return ValidationError.MESSAGE_IMAGES_TOO_LARGE
+            }
         } else {
             if (sanitizeFileName(name).isEmpty()) return ValidationError.INVALID_NAME
             if (byteCount > limits.maxFileBytes) return ValidationError.FILE_TOO_LARGE
@@ -343,6 +384,14 @@ object StagedAttachments {
         ValidationError.BATCH_TOO_LARGE -> {
             val max = formatBytes(limits.maxBatchBytes)
             I18n.tr("本批附件总大小超过上限（最大 $max）", "Total attachments exceed batch limit (max $max)")
+        }
+        ValidationError.TOO_MANY_IMAGES_PER_MESSAGE -> {
+            val max = limits.maxImagesPerMessage ?: 0L
+            I18n.tr("图片数量超过每条消息上限（最多 $max 张）", "Too many images for one message (max $max)")
+        }
+        ValidationError.MESSAGE_IMAGES_TOO_LARGE -> {
+            val max = formatBytes(limits.maxMessageImageBytes ?: 0L)
+            I18n.tr("图片总大小超过每条消息上限（最大 $max）", "Images exceed per-message limit (max $max)")
         }
     }
 

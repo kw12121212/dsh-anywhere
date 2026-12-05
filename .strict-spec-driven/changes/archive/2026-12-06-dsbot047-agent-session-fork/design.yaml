@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-agent-session-fork
+approach:
+  - 会话菜单追加一项：Requests.fork 构造 {sessionId}（atSeq 参数保留默认 null 不携带）；应答取 value.sessionId 判成功并刷新会话列表进入新会话；错误走既有 act 通道的 errorText 展示
+decisions:
+  end-fork-only:
+    decision: v1 只从当前末尾分叉（不传 atSeq），菜单单一入口
+    rationale: 从历史某消息分叉需要消息→seq 映射与菜单上下文，成本高；末尾分叉覆盖「复制当前上下文重开」的主用途；atSeq 留在请求构造默认参数中
+  no-delta-scene:
+    decision: 不编写 delta scene：Agent 会话菜单的既有操作族新增一项，dsh-agent 需求覆盖（delta 并入）
+    rationale: 无新角色操作流
+alternatives: []
+risks: []

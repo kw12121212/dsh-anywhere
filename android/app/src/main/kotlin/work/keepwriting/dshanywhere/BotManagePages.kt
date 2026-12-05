@@ -590,7 +590,7 @@ fun NewBotPage(state: Json.Value.Object?, api: ManageApi, onCreated: (String) ->
     var error by remember { mutableStateOf<String?>(null) }
     var tried by remember { mutableStateOf(false) }
     // Agent 预设（dsbot043-presets-room-avatar）：与详情页同款应答降级
-    var agentPreset by remember { mutableStateOf<String?>(null) }
+    var agentPreset by remember(state) { mutableStateOf(work.keepwriting.core.TeamPrefs.decode(state)?.defaultBotPreset) }
     var presets by remember { mutableStateOf<List<BotManage.AgentPreset>?>(null) }
     var presetsLoaded by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {

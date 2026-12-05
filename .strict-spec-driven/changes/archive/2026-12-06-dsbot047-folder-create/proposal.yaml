@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-folder-create
+  status: proposed
+summary:
+  what:
+    - 工作文件夹选择流程新增「新建文件夹」：浏览目录（folder-list，0.4.7 起无 browse 能力主机也有内置兜底）→ 输入名称（本地按路径形态套 win32/posix 规则预校验）→ folder-mkdir 创建 → 进入新目录可直接选为工作/额外文件夹。
+    - folder-list 应答解析保持与 0.4.7 兜底形态（{path,parent,home,crumbs,entries,truncated}）兼容。
+  why:
+    - DS-Bot 0.4.6/0.4.7 新增 folder-mkdir 与多项目文件夹：手机端以往只能选既有目录，无法在电脑上当场建目录再选用。
+scope:
+  in:
+    - core：WorkFolders 增 mkdir 请求构造、{path,name} 应答解码、路径拼接与 win32/posix 名称校验；app：FolderPickerPage 浏览区新增「新建文件夹」入口与对话框（成功进入新目录、服务端拒绝显示原因、旧远端提示不支持）。
+    - JUnit：请求构造、名称校验两平台、应答/错误解码、folder-list 兜底形态夹具回读。
+  out:
+    - macOS/Windows 原生端（0.4.7 轮只做兼容基线，功能面留待后续轮次）。
+    - folder-mkdir 递归创建多级（只按服务端行为单级使用，不额外包装）。
+unchanged_behavior:
+  - folder-pick 仍不调用（桌面对话框）。
+  - 既有浏览/面包屑/隐藏项/截断/手输/最近文件夹与团队工作区确认流程不变；0.4.3 browse 主机行为不变。
+roadmap:
+  milestone: dsbot-047-manage
+  planned_change: dsbot047-folder-create

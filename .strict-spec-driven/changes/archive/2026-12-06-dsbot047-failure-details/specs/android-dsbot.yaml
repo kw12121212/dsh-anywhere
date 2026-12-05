@@ -1,0 +1,41 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    bot-chat-render:
+      strength: MUST
+      statement: 客户端私聊界面按 DS-Bot 网页端语义渲染聊天条目（群聊消息经共用渲染组件同样适用）：用户与 Bot 消息气泡、Markdown（标题、列表、表格、代码块可复制）、链接在段落、列表与标题行中均可点击——http(s) 链接交给系统浏览器；服务器本地文件路径链接的取回打开、打开失败原因与链接右键「打开方式」由附件里程碑（macos-attachments-files）接入，本阶段此类链接显示但不承诺打开；整条消息可一键复制、也可只选择并复制部分内容；工具调用以折叠卡显示、分段边界与 checkpoint 不产生可见分隔（显示为一条连续聊天）；消息中的图片引用（含用户消息的 imageRefs）显示为内联缩略图（Android 经 image 端点 preview 参数取小图、按 attachmentId 进程内缓存，点按进图片查看器），Bot 交付的文件（files）显示为文件条目（内容点开查看由附件里程碑提供）；未知语法或字段降级为纯文本不崩溃；向上滚动加载更早记录（分页），历史不足时提示已到最早。0.4.7 起 failed 事件行（kind=event、event=failed）在失败文本后附加「HTTP <status>」与「请求 id <requestId>」（中英文案，随整行复制可带走；字段缺省时显示与 0.4.3 一致）。平台差异：Android 长按气泡弹「复制整条/选择文字」菜单且选择文字进全屏阅读器、点按气泡不触发复制（整条复制只经长按菜单）、长按链接经「选择打开方式」选择器；macOS 以右键菜单承载复制整条/选择文字（链接「打开方式」由附件里程碑接入）、部分内容选择就地完成（无需阅读器）、点按气泡不触发复制（遵循桌面选择习惯）。
+      scenarios:
+        failed-event-details:
+          - GIVEN: 远端 0.4.7 的群聊有一条 failed 事件（status=429、requestId="req_abc"）
+          - WHEN: 打开该群聊查看该事件行
+          - THEN: 失败文本后显示「HTTP 429 · 请求 id req_abc」，长按整行复制可带走完整文本；0.4.3 远端同位置只显示失败文本
+        link-chooser-open:
+          - GIVEN: 客户端已支持链接打开（http(s) 或附件里程碑接入的文件链接）
+          - WHEN: 选择用其他应用打开该链接后
+          - THEN: 该链接内容由所选应用打开，失败时显示可读原因
+        text-select-copy:
+          - GIVEN: 已打开某条包含长文本的 Bot 消息
+          - WHEN: 选择其中一段文字并复制
+          - THEN: 剪贴板只含所选文字，可粘贴到其他应用
+        whole-message-copy:
+          - GIVEN: 已打开某条 Bot 消息
+          - WHEN: 选择「复制整条消息」（Android 长按菜单 / macOS 右键菜单）
+          - THEN: 整条消息纯文本进入剪贴板
+        earlier-pagination:
+          - GIVEN: 某聊天历史超过一页
+          - WHEN: 向上滚动到列表顶部
+          - THEN: 自动加载更早记录并保持滚动位置；历史加载完毕后显示已到最早，继续上滚不再请求
+        tap-bubble-no-copy:
+          - GIVEN: 已打开某 Bot 私聊且屏幕中有一条 Bot 消息
+          - WHEN: 点按该消息气泡
+          - THEN: 不触发复制、剪贴板不变；复制整条经长按菜单完成
+        inline-thumbnail-open:
+          - GIVEN: 聊天中有一条图片消息且已渲染为内联缩略图
+          - WHEN: 点按缩略图
+          - THEN: 打开既有图片查看器并定位到该图片
+  REMOVED: {}

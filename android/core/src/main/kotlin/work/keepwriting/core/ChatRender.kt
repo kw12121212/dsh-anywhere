@@ -26,6 +26,8 @@ object ChatRender {
             val speakerBotId: String? = null,
             /** 消息时间戳（ChatItem.time，epoch 毫秒；缺失为 null，时间分隔判定跳过，android-chat-polish）。 */
             val at: Long? = null,
+            /** 0.4.7 提及的 botId（去重保序，dsbot047-mentions；无提及为空表）。 */
+            val mentionBotIds: List<String> = emptyList(),
         ) : Item
         /** 时间分隔行（android-chat-polish）：相邻消息间隔超过阈值时由本组装器插入；at 为较新消息的时间戳。 */
         data class TimeSeparator(val at: Long) : Item
@@ -135,7 +137,8 @@ object ChatRender {
                 when {
                     text == null -> if (via != null && hasRefs) Item.ViaTag(via, raw.seq) else null
                     text.isEmpty() && hasRefs -> if (via != null) Item.ViaTag(via, raw.seq) else null
-                    else -> Item.Message(fromUser = true, markdown = text, turn = raw.turn, seq = raw.seq, via = via, at = raw.time)
+                    else -> Item.Message(fromUser = true, markdown = text, turn = raw.turn, seq = raw.seq, via = via, at = raw.time,
+                        mentionBotIds = Mentions.botIdsOf(obj))
                 }
             }
             "bot" -> raw.text?.let {
@@ -145,6 +148,7 @@ object ChatRender {
                     fromUser = false, markdown = it, turn = raw.turn, seq = raw.seq,
                     wholeFileJson = file?.takeIf { f -> f.members["attachmentId"] is Json.Value.StringValue }?.let(Json::encode),
                     at = raw.time,
+                    mentionBotIds = Mentions.botIdsOf(obj),
                 )
             }
             "tool" -> Item.ToolCard(
@@ -179,12 +183,31 @@ object ChatRender {
                     Item.Btw(id, raw.text!!, obj.stringOr("from") ?: obj.stringOr("name"))
                 } else {
                     val note = obj.stringOr("note") ?: obj.stringOr("question") ?: obj.stringOr("text")
-                    if (!note.isNullOrEmpty()) Item.SystemLine(note) else null
+                    // 0.4.7 failed 事件详情（dsbot047-failure-details）：status（HTTP 码）与
+                    // requestId（供应商请求 id）追加进系统行文本，随整行复制带走；缺省不追加
+                    val line = if (!note.isNullOrEmpty()) note + failedEventDetail(obj) else null
+                    if (line != null) Item.SystemLine(line) else null
                 }
             }
             // 分段边界/checkpoint/未知 kind：不可见（网页端一致）
             else -> null
         }
+    }
+
+    /**
+     * 0.4.7 failed 事件的详情后缀（dsbot047-failure-details）：status → 「 · HTTP <n>」、
+     * requestId → 「 · 请求 id <id>」（EN「 · request id <id>」）；非 failed 事件或字段缺省返回空串。
+     */
+    internal fun failedEventDetail(obj: Json.Value.Object, lang: work.keepwriting.core.ChatBars.Lang = I18n.lang): String {
+        if (obj.stringOr("event") != "failed") return ""
+        val parts = mutableListOf<String>()
+        (obj.members["status"] as? Json.Value.NumberValue)?.raw?.let { raw ->
+            (raw.toLongOrNull() ?: raw.toDoubleOrNull()?.toLong())?.let { parts.add("HTTP $it") }
+        }
+        obj.stringOr("requestId")?.takeIf { it.isNotBlank() }?.let { id ->
+            parts.add(if (lang == ChatBars.Lang.ZH) "请求 id $id" else "request id $id")
+        }
+        return if (parts.isEmpty()) "" else parts.joinToString(" · ", prefix = " · ")
     }
 
     /**

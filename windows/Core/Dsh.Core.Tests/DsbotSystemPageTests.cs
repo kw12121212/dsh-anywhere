@@ -9,20 +9,27 @@ public sealed class DsbotSystemPageTests
         Assert.IsType<DsbotApi.Result.Ok>(DsbotApi.ParseResponse(200, TestFixtures.DsbotText(file))).Value;
 
     [Fact]
-    public void DsbotSystemPage_Decodes043And0310Fixtures_ButtonStateMachine_AndCompactStars()
+    public void DsbotSystemPage_Decodes047AndOlderFixtures_ButtonStateMachine_AndCompactStars()
     {
-        // 0.4.3 基准夹具
-        var v043 = FixtureValue("update-check-043.json").AsObject!;
-        var bot043 = v043;
-        var dsh043 = v043.GetObject("dsh");
-        var view = DsbotSystemPage.DecodeUpdate(bot043, dsh043);
-        Assert.Equal("0.4.3", view.Bot.Current);
+        // 0.4.7 基准夹具（dsbot-compat-047 实测）
+        var v047 = FixtureValue("update-check-047.json").AsObject!;
+        var bot047 = v047;
+        var dsh047 = v047.GetObject("dsh");
+        var view = DsbotSystemPage.DecodeUpdate(bot047, dsh047);
+        Assert.Equal("0.4.7", view.Bot.Current);
         Assert.Equal("0.2.2-rc.3", view.Dsh!.Current);
         Assert.False(view.Bot.Available);
 
+        var remote047 = DsbotVersions.FromUpdateCheck(v047);
+        var facts047 = DsbotSystemPage.BuildFacts(null, remote047);
+        Assert.Equal(DsbotSystemPage.BaselineState.Matched, facts047.BotBaseline);
+        Assert.Equal(DsbotSystemPage.BaselineState.Matched, facts047.DshBaseline);
+
+        // 旧基准 0.4.3 夹具 -> Mismatched
+        var v043 = FixtureValue("update-check-043.json").AsObject!;
         var remote043 = DsbotVersions.FromUpdateCheck(v043);
         var facts043 = DsbotSystemPage.BuildFacts(null, remote043);
-        Assert.Equal(DsbotSystemPage.BaselineState.Matched, facts043.BotBaseline);
+        Assert.Equal(DsbotSystemPage.BaselineState.Mismatched, facts043.BotBaseline);
         Assert.Equal(DsbotSystemPage.BaselineState.Matched, facts043.DshBaseline);
 
         // 0.3.10 夹具 -> Mismatched
@@ -32,7 +39,7 @@ public sealed class DsbotSystemPageTests
         Assert.Equal(DsbotSystemPage.BaselineState.Mismatched, factsOld.BotBaseline);
 
         // 按钮状态机：idle 无更新 -> Check；available -> Install；installing -> Installing；error -> Retry
-        var idleRow = DsbotSystemPage.UpdateRowFor(view.Bot, facts043.BotBaseline);
+        var idleRow = DsbotSystemPage.UpdateRowFor(view.Bot, facts047.BotBaseline);
         Assert.Equal(DsbotSystemPage.ButtonState.Check, idleRow.Button);
 
         var available = view.Bot with { Available = true, Latest = "0.4.4" };

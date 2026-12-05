@@ -28,6 +28,10 @@ areas:
       title: Android 私聊上下文溢出开新段与丢失会话找回
       status: draft
       path: .strict-spec-driven/scenes/android/android-chat-recovery.yaml
+    android-clean-part-047:
+      title: 私聊开干净新段与弃置分段标注
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-clean-part-047.yaml
     android-computer-settings:
       title: 在手机端管理 DS-Bot 电脑操控设置
       status: draft
@@ -36,6 +40,10 @@ areas:
       title: 在手机端查看并配置 DeepSeek 服务与试听语音
       status: draft
       path: .strict-spec-driven/scenes/android/android-deepseek-services.yaml
+    android-delegations-047:
+      title: 群聊查看工作委派状态
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-delegations-047.yaml
     android-dsbot-043-session:
       title: 在 DS-Bot 0.4.3 远端上持续使用手机端聊天与设置
       status: draft
@@ -76,6 +84,10 @@ areas:
       title: 在手机端管理 DS-Bot MCP 访问
       status: draft
       path: .strict-spec-driven/scenes/android/android-mcp-access.yaml
+    android-mentions-047:
+      title: 群聊消息查看提及成员
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-mentions-047.yaml
     android-paused-work:
       title: Android 暂停工作的继续、取消与群接力暂停续跑
       status: draft

@@ -243,6 +243,39 @@ class TeamPrefsTest {
         assertFalse(TeamPrefs.Requests.resetAdvanced().contains("approvalModel"))
     }
 
+    @Test
+    fun defaultBotPresetDecodeAndRequestBody() {
+        // dsbot047-default-preset：prefs.defaultBotPreset 条件键（0.4.3 远端无键 → null=DS Bot 默认）
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"theme":"paper"}}"""))!!.defaultBotPreset)
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"defaultBotPreset":"  "}}"""))!!.defaultBotPreset) // 空白视为未设置
+        assertEquals("ptc", TeamPrefs.decode(obj("""{"prefs":{"defaultBotPreset":"ptc"}}"""))!!.defaultBotPreset)
+        assertEquals("""{"defaultBotPreset":"ptc"}""", TeamPrefs.Requests.defaultBotPreset("ptc"))
+        assertEquals("""{"defaultBotPreset":null}""", TeamPrefs.Requests.defaultBotPreset(null))
+    }
+
+    @Test
+    fun memoryReviewDecodeAndRequestBody() {
+        // dsbot047-memory-review：state 顶层两键（available 缺省 false、review 缺省视为开）
+        val plain = obj("""{"bots":[]}""")
+        assertFalse(TeamPrefs.memoryReviewAvailable(plain))
+        assertTrue(TeamPrefs.memoryReviewOn(plain))
+        assertTrue(TeamPrefs.memoryReviewOn(null))
+        val on047 = obj("""{"memoryReviewAvailable":true,"memoryReview":false}""")
+        assertTrue(TeamPrefs.memoryReviewAvailable(on047))
+        assertFalse(TeamPrefs.memoryReviewOn(on047))
+        // prefs.memoryReviewModel 解码（blank→null）
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"theme":"paper"}}"""))!!.memoryReviewModel)
+        assertNull(TeamPrefs.decode(obj("""{"prefs":{"memoryReviewModel":"  "}}"""))!!.memoryReviewModel)
+        assertEquals("deepseek/v4", TeamPrefs.decode(obj("""{"prefs":{"memoryReviewModel":"deepseek/v4"}}"""))!!.memoryReviewModel)
+        // 请求体：关=落 false、开=删键；模型同 approvalModel 形态
+        assertEquals("""{"memoryReview":false}""", TeamPrefs.Requests.memoryReview(false))
+        assertEquals("""{"memoryReview":null}""", TeamPrefs.Requests.memoryReview(true))
+        assertEquals("""{"memoryReviewModel":"deepseek/v4"}""", TeamPrefs.Requests.memoryReviewModel("deepseek/v4"))
+        assertEquals("""{"memoryReviewModel":null}""", TeamPrefs.Requests.memoryReviewModel(null))
+        // resetAdvanced 不触碰评审键
+        assertFalse(TeamPrefs.Requests.resetAdvanced().contains("memoryReview"))
+    }
+
     // ---- dsbot043-appearance：fei 已在上面锁定；这里覆盖 my-* 用户主题解析与配色 ----
 
     private val userThemesState = """

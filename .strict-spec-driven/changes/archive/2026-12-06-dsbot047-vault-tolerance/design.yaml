@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-vault-tolerance
+approach:
+  - 被动容忍为主+一处主动提示：脱敏文本走既有 SystemLine/消息渲染路径（[secret] 是普通文本天然容忍，测试固化不崩溃）；answerPending 已被服务端归一为 status=pending，既有 pending 卡展示即正确（无需改码，测试固化）；唯一新增是 questions 卡的 imWithheld 解码与提示行（Cards.kt 解码 + PendingDock/卡片 UI 一行 Note）
+decisions:
+  server-normalized-answer-pending:
+    decision: answerPending 不在客户端解码：0.4.7 服务端已把该形态改写为 status=pending 下发
+    rationale: channel.js view() 的 map 在下发前归一（answerPending:true → status:'pending'），客户端只会看到 pending——既有等待态展示已正确，不引入双源状态
+  imwithheld-hint-line:
+    decision: imWithheld 以提问卡内一行提示呈现（不阻断作答）
+    rationale: 上游语义是提示用户回复无法送达 IM、需在本地作答；卡片其余作答流程不变
+  no-delta-scene:
+    decision: 不编写 delta scene：被动容忍无新角色操作流；imWithheld 提示行附于既有提问卡（pending-dock/interactive-cards 需求覆盖）
+    rationale: strict-spec-propose 场景路由
+alternatives: []
+risks: []

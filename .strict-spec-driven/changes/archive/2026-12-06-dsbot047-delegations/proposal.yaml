@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-delegations
+  status: proposed
+summary:
+  what:
+    - Android 群聊头部新增群工作委派状态：解码 live.work.delegations[roomId]（{id,botId,status,startedAt,finishedAt?,resultSeq?}），按名册映射成员名展示「委派给 X：状态（完成时间）」，active 在前、每群最多显示少量条目并有溢出计数，经 live 事件实时刷新；0.4.3 远端无字段整块不显示
+  why:
+    - 0.4.6 引入群委派状态（release notes：group delegation status）；spike 实测本机远端 1 群 12 条历史委派；用户在手机端无法知晓群内 Bot 间的工作委派进展
+scope:
+  in:
+    - core：ChatBars.delegations 解码与状态文案映射（中英双语）；App：RoomChatPage 头部在成员工作短语下展示委派行（展示状态与完成时间，不做 resultSeq 跳转）；JUnit：解码（缺省/空/终态可选字段）、状态文案、按群过滤
+  out:
+    - resultSeq 消息锚点跳转；群详情页委派历史完整列表；macOS/Windows 对齐；delegations 的写操作（上游无对应端点）
+unchanged_behavior:
+  - 既有成员工作短语（work.rooms）显示优先级与形态不变；无委派时群聊头部与原来一致；0.4.3/0.3.10 远端无 work.delegations 键不显示任何委派 UI
+roadmap:
+  milestone: dsbot-047-chat
+  planned_change: dsbot047-delegations

@@ -1,0 +1,30 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  dsbot-compat-047:
+    title: 原生 DS-Bot：0.4.7 兼容基线
+order: 2300
+goal: 把 Android/macOS/Windows 三端原生 DS-Bot 客户端的已测基准从 DS-Bot 0.4.3 升到 0.4.7（dsh 保持 0.2.2-rc.3），连接 0.4.7 远端不再显示版本提示条；处理上游 0.4.5 起退役的端点（bot-move-to-background、bot-stop-task/bot-task-send 恒回 bot/unsupported）使既有 UI 平滑退隐并以服务端原因可读降级；runSpike 对真实 0.4.7 服务补测并登记 FINDINGS/脱敏夹具；tech/dsbot-api 与各端规格以 delta 更新基线与退役语义
+scope:
+  in:
+    - 三端 core 版本基准常量（android DsbotVersions、macos DsbotVersions.swift、windows DsbotHello.cs）升 0.4.7；Android 移除转后台条与请求构造（live.work.canBackground 恒空、端点已退役）；三端 bot-stop-task/bot-task-send 的 bot/unsupported 可读降级与规格退役说明；spike 探针更新与新增 0.4.7 探针、FINDINGS.md 0.4.7 节、脱敏夹具；tech/dsbot-api version-baseline-and-degrade 与端点清单 delta；android-dsbot/macos-app/windows-app 相关条目版本语句更新
+  out:
+    - 0.4.7 新功能实现（@提及渲染、干净分段、群委派、群 vault 脱敏展示、发送幂等重试、二进制上传、新限额字段、记忆评审、本地 Agent 配额、folder-mkdir、团队默认预设、session-fork）；macOS/Windows 新功能对齐；dsh 基准升级（保持 0.2.2-rc.3）
+done_criteria:
+  - 连接真实 0.4.7 远端：三端不再显示版本不一致提示条；runSpike 对 0.4.7 全部探针 PASS（含退役端点探针的 0.4.7 预期）；0.4.3 远端回归不受影响；完整回归命令通过
+intake_questions:
+  - id: scope-confirm
+    question: 0.4.7 新功能在本里程碑只登记不实现（由 dsbot-047-chat 与 dsbot-047-manage 承接），macOS/Windows 只做兼容基线，是否认可？
+    context: 避免兼容修复与新功能混在同一变更评审，端间范围沿 0.4.3 轮惯例
+    impact: 影响三端变更数量与评审节奏
+    recommendation: 按 0.4.3 轮 dsbot-compat-043 先例拆分，推荐认可
+planned_changes: {}
+dependencies: []
+risks:
+  - 退役端点在旧远端（0.4.3/0.3.10）仍存在：移除入口必须按版本或字段存在判定，不得破坏 0.4.3 的转后台与后台任务功能；legacy bots[].tasks 在 0.4.7 升级团队上仍可能出现（只读），停止按钮需按服务端错误可读降级而非无声失败
+status: complete
+notes:
+  - 实测依据：2026-12-05 runSpike 对 WSL dsh-web（tailscale serve）真实 0.4.7 服务，97 PASS / 1 FAIL（bot-move-to-background 未知会话错误码 bot/not-found→bot/unsupported，功能已退役）；0.4.3→0.4.7 源码 diff 三路审计（149 文件）：CAPABILITIES 与 feed 协议不变、api 版本仍 1、无端点删除、新端点 folder-mkdir/local-agent-quota/session-fork/session-mentions/session-trace/session-subagents/stop-subagent/engine-inactive-sessions
+details: '0.4.7 客户端可见协议变化全录：state 新增顶层 memoryReview/memoryReviewAvailable（布尔）；live.work 新增 delegations（群委派）、canBackground 恒空对象；state.bots[]/rooms[] 新增可选 cleanParts（干净分段 sessionId 列表）；imageLimits.maxFileBytes 改为 64MB（二进制上传上限）并新增可选 maxImagesPerMessage/maxMessageImageBytes；local-agents detected 条目新增 supportsQuota；send 的 requestId 升级为幂等键（bot/unavailable + details.requestId 时同 id 重试）；questions 卡新增 imWithheld；secretRequests 过滤本地 CLI 成员的群请求、answerPending 改写 status=pending；群消息文本/预览/文件名经 vault 脱敏可为 [secret]/[hidden until vault unlocks]；chat/room-chat/group-rows item 新增 mentionRefs；failed 事件 item 透传 status/requestId；earlier 新增 deliverables 参数；folder-list 无 browse 能力时内置兜底。退役：bot-move-to-background、bot-stop-task、bot-task-send 恒 bot/unsupported（0.4.5 起，per-Bot 后台任务会话整体退役 #2808）；bot-task-read 保留 legacy 只读。'

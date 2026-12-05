@@ -353,4 +353,39 @@ class ChatRenderTest {
         assertTrue(keep is ChatRender.AppendDecision.Upgrade)
         assertEquals(1794400030000L, (keep as ChatRender.AppendDecision.Upgrade).item.at)
     }
+
+    @Test
+    fun `0_4_7 failed 事件详情后缀`() {
+        val failed = Json.parse("""{"id":"1","kind":"event","event":"failed","text":"调用失败","status":429,"requestId":"req_abc","time":1}""") as Json.Value.Object
+        assertEquals(" · HTTP 429 · 请求 id req_abc", ChatRender.failedEventDetail(failed))
+        assertEquals(" · HTTP 402", ChatRender.failedEventDetail(Json.parse("""{"kind":"event","event":"failed","status":402.0}""") as Json.Value.Object))
+        work.keepwriting.core.I18n.lang = work.keepwriting.core.ChatBars.Lang.EN
+        assertEquals(" · request id req_x", ChatRender.failedEventDetail(Json.parse("""{"kind":"event","event":"failed","requestId":"req_x"}""") as Json.Value.Object))
+        work.keepwriting.core.I18n.lang = work.keepwriting.core.ChatBars.Lang.ZH
+        assertEquals("", ChatRender.failedEventDetail(Json.parse("""{"kind":"event","event":"done"}""") as Json.Value.Object))
+        assertEquals("", ChatRender.failedEventDetail(Json.parse("""{"kind":"event","event":"failed"}""") as Json.Value.Object))
+        val item = ChatRender.renderItem(work.keepwriting.core.DsbotModels.ChatItem(kind="event", text="调用失败", time=1L, seq=1L, turn=null, raw=failed))
+        val line = item as ChatRender.Item.SystemLine
+        assertTrue(line.text!!.endsWith("请求 id req_abc"))
+    }
+
+    @Test
+    fun `0_4_7 mentionRefs 解码与 chips 数据`() {
+        // 顶层 mentionRefs：去重保序
+        val obj = Json.parse("""{"kind":"user","text":"@A 帮我看看","mentionRefs":[
+            {"start":0,"end":2,"botId":"b1"},{"start":6,"end":8,"botId":"b2"},{"start":9,"end":11,"botId":"b1"}]}""") as Json.Value.Object
+        assertEquals(3, Mentions.refsOf(obj).size)
+        assertEquals(listOf("b1", "b2"), Mentions.botIdsOf(obj))
+        // 缺省/畸形容忍
+        assertEquals(emptyList<Mentions.Ref>(), Mentions.refsOf(Json.parse("""{"kind":"user","text":"x"}""") as Json.Value.Object))
+        assertEquals(emptyList<Mentions.Ref>(), Mentions.refsOf(Json.parse("""{"mentionRefs":"bad"}""") as Json.Value.Object))
+        assertEquals(0, Mentions.botIdsOf(Json.parse("""{"mentionRefs":[{"start":5,"end":1,"botId":"b"},{"start":0,"end":2}]}""") as Json.Value.Object).size)
+        // renderItem 携带 mentionBotIds（user 与 bot 分支）
+        val item = ChatRender.renderItem(work.keepwriting.core.DsbotModels.ChatItem(kind="user", text="@A", time=1L, seq=1L, turn=null, raw=obj))
+        assertEquals(listOf("b1", "b2"), (item as ChatRender.Item.Message).mentionBotIds)
+        // rosterNames 名册映射
+        val state = Json.parse("""{"bots":[{"id":"b1","name":"甲"},{"id":"b2"}]}""") as Json.Value.Object
+        assertEquals(mapOf("b1" to "甲"), Mentions.rosterNames(state))
+        assertEquals(emptyMap<String, String>(), Mentions.rosterNames(null))
+    }
 }

@@ -1,6 +1,7 @@
 package work.keepwriting.dshanywhere
 
 import androidx.compose.foundation.clickable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -83,9 +84,16 @@ fun TeamPrefsPage(
     val userThemes = remember(state) { TeamPrefs.decodeThemes(state) }
     val memoryEnabled = (state?.members?.get("memory") as? Json.Value.BoolValue)?.value != false
     val approvalReviewSupported = ApprovalReview.isSupported(state)
+    // 0.4.7 新建 Bot 默认预设（dsbot047-default-preset）：presets 只读加载，dsBotDefault 键门控
+    var presetsValue by remember { mutableStateOf<Json.Value?>(null) }
+    var pickDefaultPreset by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { api.read("presets", "{}") { r -> presetsValue = (r as? work.keepwriting.core.DsbotApi.Result.Ok)?.value } }
+    val presetDefaultId = remember(presetsValue) { BotManage.defaultPresetId(presetsValue) }
+    val availablePresets = remember(presetsValue) { BotManage.agentPresets(presetsValue).orEmpty().filter { it.broken == null } }
     var error by remember { mutableStateOf<String?>(null) }
     var pickModel by remember { mutableStateOf(false) }
     var pickApprovalModel by remember { mutableStateOf(false) }
+    var pickMemoryReviewModel by remember { mutableStateOf(false) }
     var advancedOpen by remember { mutableStateOf(false) }
     var resetGen by remember { mutableStateOf(0) }
     fun set(key: String, payload: String, onOk: () -> Unit = {}) {
@@ -172,6 +180,18 @@ fun TeamPrefsPage(
         SectionTitle(tr("新 Bot 默认模型", "Default model for new Bots"))
         ValueRow(tr("模型", "Model"), BotManage.modelName(state, prefs.defaultBotModel) ?: tr("跟随 DSH 默认", "DSH default"), enabled = !busy("model")) { pickModel = true }
 
+        // 0.4.7 新建 Bot 默认预设（dsbot047-default-preset）：presets 应答含 dsBotDefault 键才显示（0.4.3 隐藏）
+        if (presetDefaultId != null) {
+            ValueRow(
+                label = tr("默认 Agent 预设", "Default Agent preset"),
+                value = when (val current = prefs.defaultBotPreset) {
+                    null -> tr("DS Bot 默认", "DS Bot default")
+                    else -> availablePresets.firstOrNull { it.id == current }?.let { it.name ?: it.id } ?: current
+                },
+                enabled = !busy("defaultPreset"),
+            ) { pickDefaultPreset = true }
+        }
+
         if (approvalReviewSupported) {
             val reviewCount = remember(state) { ApprovalReview.decodeEntries(state).size }
             SectionTitle(tr("审批", "Approvals"))
@@ -236,6 +256,27 @@ fun TeamPrefsPage(
                 enabled = !busy("memoryAutoRecall") && !resetBusy,
             ) { on ->
                 set("memoryAutoRecall", TeamPrefs.Requests.memoryAutoRecall(on))
+            }
+            // 0.4.7 自动记忆评审（dsbot047-memory-review）：按 state.memoryReviewAvailable 门控
+            if (TeamPrefs.memoryReviewAvailable(state)) {
+                SwitchRow(
+                    label = tr("自动记忆评审", "Automatic memory review"),
+                    hint = if (TeamPrefs.memoryReviewOn(state)) {
+                        tr("写入记忆的条目由模型自动评审。", "Memory entries are reviewed by a model automatically.")
+                    } else {
+                        tr("已关闭自动记忆评审。", "Automatic memory review is off.")
+                    },
+                    on = TeamPrefs.memoryReviewOn(state),
+                    enabled = !busy("memoryReview") && !resetBusy,
+                ) { on ->
+                    set("memoryReview", TeamPrefs.Requests.memoryReview(on))
+                }
+                ValueRow(
+                    label = tr("评审模型", "Review model"),
+                    value = BotManage.modelName(state, prefs.memoryReviewModel) ?: tr("跟随团队默认", "Follow team default"),
+                    hint = tr("评审写入记忆的条目；无法确定时按原样保留。", "Reviews memory entries; uncertain ones are kept as-is."),
+                    enabled = !busy("memoryReviewModel"),
+                ) { pickMemoryReviewModel = true }
             }
             for (scope in TeamPrefs.MemoryScope.entries) {
                 val saved = prefs.memoryLimits.of(scope)
@@ -324,6 +365,47 @@ fun TeamPrefsPage(
             },
             onDismiss = { pickApprovalModel = false },
         )
+
+    if (pickMemoryReviewModel) {
+        // 0.4.7 记忆评审模型：与审核模型同约束（非本地 Agent，needsKey 标注）
+        val groups = ApprovalReview.approvalModelGroups(state)
+        val options = mutableListOf<Triple<String?, String, String?>>(Triple(null, tr("跟随团队默认", "Follow team default"), null))
+        val headers = mutableMapOf<Int, String>()
+        for (g in groups) {
+            headers[options.size] = g.providerName
+            for (m in g.models) options += Triple(m.ref, m.name, if (m.needsKey) tr("需要先设置密钥", "Needs a key first") else null)
+        }
+        PickerDialog(
+            tr("评审模型", "Review model"),
+            options,
+            prefs.memoryReviewModel,
+            headers,
+            onPick = { ref ->
+                pickMemoryReviewModel = false
+                if (ref != prefs.memoryReviewModel) set("memoryReviewModel", TeamPrefs.Requests.memoryReviewModel(ref))
+            },
+            onDismiss = { pickMemoryReviewModel = false },
+        )
+    }
+
+        if (pickDefaultPreset && presetDefaultId != null) {
+            val presetOptions = buildList {
+                add(Triple(presetDefaultId, tr("DS Bot 默认", "DS Bot default"), null))
+                for (preset in availablePresets) add(Triple(preset.id, preset.name ?: preset.id, null))
+                add(Triple(null, tr("不使用预设", "No preset"), null))
+            }
+            PickerDialog(
+                tr("新建 Bot 默认预设", "Default Agent preset for new Bots"),
+                presetOptions,
+                prefs.defaultBotPreset,
+                emptyMap(),
+                onPick = { id ->
+                    pickDefaultPreset = false
+                    if (id != prefs.defaultBotPreset) set("defaultPreset", TeamPrefs.Requests.defaultBotPreset(id))
+                },
+                onDismiss = { pickDefaultPreset = false },
+            )
+        }
     }
 }
 

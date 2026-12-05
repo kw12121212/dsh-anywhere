@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot047-vault-tolerance
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: 0.4.7 群 vault 脱敏：群消息文本/预览/文件名可被替换为 [secret]/[hidden until vault unlocks] 且 mentionRefs 同步删除；secretRequests 的 answerPending 条目改写 status=pending、本地 CLI 成员群请求被过滤；questions 卡新增 imWithheld——客户端需容忍与正确展示这些形态
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 用户可见状态
+    answer: 脱敏文本原样显示不崩溃、无空白；answerPending 密钥卡保持等待态不闪断；imWithheld 提问卡显示「无法送回 IM，请在此作答」提示；0.4.3 远端一切不变
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 0.4.7 源码审计（redactGroupVault/secrets.js/projectRoomLine 与 questions imWithheld）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不做 vault 解锁界面（既有 secret-unlock 流程已覆盖）；不实现 vault_shell 工具审批的特殊呈现（走既有审批卡）；macOS/Windows 对齐
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: 聊天侧 0.4.7 兼容展示（被动容忍）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

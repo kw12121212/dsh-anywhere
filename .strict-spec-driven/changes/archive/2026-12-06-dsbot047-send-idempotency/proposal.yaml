@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-send-idempotency
+  status: proposed
+summary:
+  what:
+    - 发送幂等：send 失败 error.code=bot/unavailable 且 message 为落盘确认失败时，从 details.requestId 取原 id——发送箱既有手动重试复用同 id 的语义与服务端重放去重闭环（同 id 已受理则服务端直接确认返回 ok），错误提示附「可用同一请求重试」说明
+    - 二进制上传：0.4.7 远端（判定 state.imageLimits.maxFileBytes>16MB）的普通文件优先走 POST /api/bot/upload（x-upload-kind=file、x-file-name、x-media-type/content-type、可选 x-session-id，原始字节流，≤64MB），失败回退既有 stage-file base64 链路；图片仍走 stage-image
+    - 新图片限额：imageLimits 的 maxImagesPerMessage（每条图片张数）与 maxMessageImageBytes（每条图片总字节）纳入本地预校验，超限在本地拦下并给可读提示（缺省不限制）
+  why:
+    - 0.4.7 的 send 幂等键与服务端重放去重让网络超时重发不再双发；二进制路由解除文件 16MB base64 限制（64MB 直传）；host 注入的新限额字段是 UI 预校验的唯一来源
+scope:
+  in:
+    - core：StagedAttachments 的 imageLimits 解码补新字段与校验（张数/总字节）；send 失败的 details.requestId 解码与重试提示文案；NativeSession.apiRequest 增 extraHeaders；NativeShell 增 postBotUpload（/api/bot/upload 二进制，回退判定 maxFileBytes>16MB）；ChatController/RoomChatController 文件暂存分流；JUnit：限额校验、requestId 解码、上传请求构造与回退判定
+  out:
+    - 发送箱自动重试策略；分片/断点上传；macOS/Windows 对齐；upload 路由的 image kind（图片仍 stage-image）
+unchanged_behavior:
+  - 0.4.3/0.3.10 远端：文件仍走 stage-file（maxFileBytes=16MB 判定不触发二进制路由）、图片仍走 stage-image、发送箱手动重试行为不变；既有 maxImageBytes/maxFileBytes/maxBatchBytes 校验不变
+roadmap:
+  milestone: dsbot-047-chat
+  planned_change: dsbot047-send-idempotency

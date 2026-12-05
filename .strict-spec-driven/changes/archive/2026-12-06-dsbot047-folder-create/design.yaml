@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-folder-create
+approach:
+  - 'core：WorkFolders 增 Requests.mkdir(path,name)（trim 后构造）、decodeMkdir(value)→{path,name}?、joinPath(parent,name)（win32 形态用反斜杠并避免重复分隔符）、pathLooksWindows(path)、nameProblem(name,windows)（win32：非法字符集为 <>: 引号 / \ | ? *（ASCII 双引号）、保留名 CON/PRN/AUX/NUL/COM1-9/LPT1-9（不含扩展名比较）、结尾点或空格、trim 后空、>255；posix：含 /、. ..、空、>255，均返回可读文案）。app：FolderPickerPage 在浏览工具行加「新建文件夹」→ AlertDialog 输入名称（实时本地校验，按 listing.path 判平台）→ api.action folder-mkdir，成功 joinPath 后 browse(新路径) 并提示已创建可直接选择；失败按错误分流：Unknown endpoint→提示不支持（ChatRecovery.isUnknownEndpoint），其余 BotManage.errorText 展示且位置不变。浏览兜底：loadOverview 后不再按 canBrowse 门控首刷——一律 browse(current ?: team, fallbackHome=true)，browse UI 条件改为 canBrowse || listing != null；非 browse 主机的首次失败不写 error（避免旧远端打开页面即弹错）。'
+decisions:
+  name-rules-by-path:
+    decision: 名称预校验按当前浏览路径形态选择规则集：盘符/UNC 路径用 win32，其余用 posix。
+    rationale: 远端平台未知但路径形态可靠（isFullPath 同源判别）；两套规则都是各自平台的硬约束，选错规则集只会误放行/误拦极边缘名称，服务端仍是最终裁决。
+  try-browse-fallback:
+    decision: 浏览 UI 由 folder-list 实际应答决定：overview 后总是先试 folder-list，成功即浏览、从未成功且非 browse 主机维持旧提示。
+    rationale: 数据在场门控（data-presence-gating）：0.4.7 的兜底无法从 picker 字段区分，0.4.3 非 browse 主机的失败形态（Unknown endpoint/拒绝）天然回落旧 UI，无需版本号。
+  mkdir-navigate-into:
+    decision: 创建成功后直接 browse 进入新目录，让「选择此文件夹」按钮作用于新路径。
+    rationale: 比把新目录插进当前列表更简单可靠（列表会因 hidden/truncated 语义复杂化），且立即给用户可选择的落点。
+alternatives:
+  - option: 按 update-check 版本门控浏览兜底与新建入口
+    reason: 违背项目 data-presence-gating 惯例，且 0.4.6 与 0.4.7 的 folder-mkdir 行为一致无法用单一版本切。
+risks:
+  - 非 browse 主机 folder-list 兜底在个别 0.4.7 宿主可能因权限失败

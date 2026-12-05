@@ -168,6 +168,10 @@ object BotManage {
     data class AgentPreset(val id: String, val name: String?, val description: String?, val broken: String?)
 
     /** presets 应答解码；非对象（端点不存在时不达）返回 null。 */
+    /** 0.4.7 presets 应答的 dsBotDefault 键（团队默认预设的 id；0.4.3 无该键 → null，据此显隐设置行）。 */
+    fun defaultPresetId(value: Json.Value?): String? =
+        (value as? Json.Value.Object)?.str("dsBotDefault")?.takeIf { it.isNotBlank() }
+
     fun agentPresets(value: Json.Value?): List<AgentPreset>? {
         val o = value as? Json.Value.Object ?: return null
         val arr = o.members["presets"] as? Json.Value.Array ?: return null

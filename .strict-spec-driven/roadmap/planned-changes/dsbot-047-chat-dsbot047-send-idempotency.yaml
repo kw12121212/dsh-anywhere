@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-send-idempotency
+  milestone: dsbot-047-chat
+status: complete
+summary: 发送幂等与二进制上传：requestId 同 id 重试、/api/bot/upload 64MB 文件、新图片限额
+details: core：send 失败 error.code=bot/unavailable 且 message 含确认落盘失败时，从 details.requestId 取原 requestId 并以同一 id 重试（服务端已受理去重，不双发）；发送箱既有手动重试复用同 requestId 语义保持；新增二进制上传路由 POST /api/bot/upload（头 x-upload-kind=image|file、x-file-name、x-media-type/content-type、可选 x-session-id，应答同 /api/bot 信封）：0.4.7 远端普通文件优先走该路由（上限 64MB、免 base64），图片仍走 stage-image（16MB）；远端不支持（405/Unknown endpoint 形态）回退既有 stage-file；imageLimits 新字段 maxImagesPerMessage/maxMessageImageBytes 纳入本地预校验（每条图片数与图片总字节，缺省不限制）。JUnit 覆盖：错误解码与重试请求构造、上传请求构造（头/字节流）、限额校验、回退判定。
+depends_on:
+  - compat-047-android

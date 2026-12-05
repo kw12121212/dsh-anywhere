@@ -1,0 +1,17 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-memory-review
+approach:
+  - core：TeamPrefs 增 memoryReviewAvailable(state)（顶层布尔，缺省 false）与 memoryReviewOn(state)（顶层布尔，缺省视为开）；Prefs 增 memoryReviewModel（blank→null）；Requests.memoryReview(on)——on=false 落 {memoryReview:false}、on=true 发 {memoryReview:null} 删键回默认；Requests.memoryReviewModel(ref) 同 approvalModel 形态。app：TeamPrefsPage 记忆分节（advancedOpen 内、memoryAutoRecall 之后）按 memoryReviewAvailable 增 SwitchRow（开关）与 ValueRow（评审模型，BotManage.modelName 显示，null=跟随团队默认）；pickMemoryReviewModel 对话框复用 ApprovalReview.approvalModelGroups 的非本地模型分组（needsKey 标注），onPick 单键 set-prefs。resetAdvanced 不含评审键。
+decisions:
+  gate-by-memoryReviewAvailable:
+    decision: 整组按 state.memoryReviewAvailable 布尔门控（缺省 false）。
+    rationale: 0.4.7 顶层条件键是能力声明，比版本判断可靠；0.4.3/0.3.10 无字段自然隐藏，与 imWithheld/supportsQuota 同一 data-presence 惯例。
+  on-sends-null:
+    decision: 开启时发 {memoryReview:null} 删键而非发 true。
+    rationale: planned-change 明确 true 开即删键：服务端默认开启、只在 false 落盘，发 true 会留下多余键。
+alternatives: []
+risks:
+  - 评审模型选了 needsKey 的模型时服务端可能拒绝，选项标注「需要先设置密钥」，保存被拒按既有错误条显示原因且显示不变

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-clean-parts
+  milestone: dsbot-047-chat
+status: complete
+summary: 干净分段：cleanParts 解码标注与「开干净新段」入口（new-part manual/clean）
+details: core：state.bots[].cleanParts 与 rooms[].cleanParts 解码（干净分段 sessionId 列表：因 contentBlocked 或用户手动 clean 结束的段，不接续不继承）；分段列表（parts/earlier 浏览）对干净分段标注「已弃置」样式；new-part 请求体支持 {manual:true, clean:true}（开干净新段：新段 bare 起步、无 handover note）；私聊顶部「新分段」入口扩展为可选「继续」（既有）与「干净新段」（0.4.7，远端 Unknown endpoint/不支持时降级隐藏或提示）；上游 /new-part 命令等价。JUnit 覆盖：cleanParts 解码（缺省/空）、new-part 请求体构造（含 manual/clean 与缺省）。
+depends_on:
+  - compat-047-android

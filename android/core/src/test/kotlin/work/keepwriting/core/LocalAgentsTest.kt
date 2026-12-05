@@ -181,4 +181,77 @@ class LocalAgentsTest {
         assertEquals("填写名称", LocalAgents.profileProblem("work", " "))
         assertEquals("id 以小写字母或数字开头，仅含小写字母、数字、- 与 _（不超过 32 字符）", LocalAgents.profileProblem("9spike bad id", "Work"))
     }
+
+    @Test
+    fun `decodes supportsQuota with tolerance`() {
+        // 0.4.3- 应答无 supportsQuota 键 → false；0.4.7 条件键 → 布尔
+        val old = LocalAgents.decode(answer)!!
+        assertTrue(old.detected.all { !it.supportsQuota })
+        val v = LocalAgents.decode(
+            Json.parse(
+                """{"available":true,"detected":[
+                   {"route":"local-antigravity","name":"Antigravity","supportsQuota":true},
+                   {"route":"local-codex-cli","name":"Codex","supportsQuota":false}]}""",
+            ),
+        )!!
+        assertTrue(v.detected[0].supportsQuota)
+        assertFalse(v.detected[1].supportsQuota)
+    }
+
+    @Test
+    fun `quota request uses base route and refresh`() {
+        val R = LocalAgents.Requests
+        assertEquals("""{"route":"antigravity","refresh":false}""", R.quota("local-antigravity", refresh = false))
+        assertEquals("""{"route":"antigravity","refresh":true}""", R.quota("local-antigravity@work", refresh = true))
+        assertEquals("antigravity", LocalAgents.baseRouteForQuota("local-antigravity@work"))
+        assertEquals("codex-cli", LocalAgents.baseRouteForQuota("local-codex-cli"))
+    }
+
+    @Test
+    fun `decodes quota three states with tolerance`() {
+        // ok：组/窗口全字段（tech/dsbot-api 0.4.7 实测登记形态，源码核对样例）
+        val ok = LocalAgents.decodeQuota(
+            Json.parse(
+                """{"status":"ok","fetchedAt":"2026-12-06T08:00:00Z","groups":[
+                   {"label":"Pro","description":"Subscription plan","windows":[
+                     {"window":"5h","remainingFraction":0.42,"resetAt":"2026-12-06T10:00:00Z"},
+                     {"window":"weekly","remainingFraction":0.9,"resetAt":"2026-12-12T08:00:00Z","disabled":false}]}]}""",
+            ),
+        )!!
+        assertTrue(ok.isOk)
+        assertNull(ok.unsupportedReason)
+        assertEquals(1, ok.groups.size)
+        assertEquals("Pro", ok.groups[0].label)
+        assertEquals(2, ok.groups[0].windows.size)
+        assertEquals(0.42, ok.groups[0].windows[0].remainingFraction!!, 1e-9)
+        assertFalse(ok.groups[0].windows[0].disabled)
+        // unsupported：带原因；groups 可缺省
+        val unsup = LocalAgents.decodeQuota(Json.parse("""{"status":"unsupported","unsupportedReason":"engine"}"""))!!
+        assertFalse(unsup.isOk)
+        assertEquals("engine", unsup.unsupportedReason)
+        assertTrue(unsup.groups.isEmpty())
+        // error：带错误键
+        val err = LocalAgents.decodeQuota(Json.parse("""{"status":"error","error":"timeout"}"""))!!
+        assertEquals("timeout", err.error)
+        // 容错：非对象 / 缺 status / 窗口缺 remainingFraction（null 而非 0）/ 缺 label 组丢弃
+        assertNull(LocalAgents.decodeQuota(null))
+        assertNull(LocalAgents.decodeQuota(Json.parse("""{"groups":[]}""")))
+        val partial = LocalAgents.decodeQuota(
+            Json.parse("""{"status":"ok","groups":[{"label":"G","windows":[{"window":"5h"}]},{"windows":[]}]}"""),
+        )!!
+        assertNull(partial.groups[0].windows[0].remainingFraction)
+        assertEquals(1, partial.groups.size)
+    }
+
+    @Test
+    fun `quota status degrades readably`() {
+        assertTrue(LocalAgents.quotaStatusText(LocalAgents.decodeQuota(Json.parse("""{"status":"ok","groups":[{"label":"G","windows":[]}]}"""))!!)!!.contains("没有"))
+        assertNull(LocalAgents.quotaStatusText(LocalAgents.decodeQuota(Json.parse("""{"status":"ok","groups":[{"label":"G","windows":[{"window":"5h"}]}]}"""))!!))
+        assertTrue(LocalAgents.quotaStatusText(LocalAgents.decodeQuota(Json.parse("""{"status":"unsupported","unsupportedReason":"engine"}"""))!!)!!.contains("引擎"))
+        assertTrue(LocalAgents.quotaStatusText(LocalAgents.decodeQuota(Json.parse("""{"status":"unsupported","unsupportedReason":"unavailable"}"""))!!)!!.contains("检出"))
+        assertTrue(LocalAgents.quotaStatusText(LocalAgents.decodeQuota(Json.parse("""{"status":"unsupported","unsupportedReason":"version"}"""))!!)!!.contains("过旧"))
+        assertTrue(LocalAgents.quotaStatusText(LocalAgents.decodeQuota(Json.parse("""{"status":"error","error":"timeout"}"""))!!)!!.contains("超时"))
+        assertTrue(LocalAgents.quotaStatusText(LocalAgents.decodeQuota(Json.parse("""{"status":"error","error":"invalid-response"}"""))!!)!!.contains("识别"))
+        assertTrue(LocalAgents.quotaStatusText(LocalAgents.decodeQuota(Json.parse("""{"status":"error"}"""))!!)!!.contains("出错"))
+    }
 }

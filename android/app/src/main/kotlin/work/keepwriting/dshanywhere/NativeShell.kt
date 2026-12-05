@@ -544,6 +544,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             stageUpload = ::stageUpload,
+            // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
+            binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
             attachmentMode = { work.keepwriting.core.StagedAttachments.modeOf(stateSnapshot?.raw, capabilities) },
             imageLimits = { work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw) },
             onStateRefresh = ::refreshStateQuietly,
@@ -712,6 +714,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             stageUpload = ::stageUpload,
+            // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
+            binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
             attachmentMode = { work.keepwriting.core.StagedAttachments.modeOf(stateSnapshot?.raw, capabilities) },
             imageLimits = { work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw) },
             onStateRefresh = ::refreshStateQuietly,
@@ -861,6 +865,51 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             }
         }
     }
+
+    /**
+     * 0.4.7 二进制上传（dsbot047-send-idempotency）：POST /api/bot/upload 原始字节流
+     * （头 x-upload-kind=file、x-file-name、x-media-type），应答同 /api/bot 信封；
+     * 只用于普通文件（图片仍走 stage-image）。调用方线程执行（slow 长超时）。
+     */
+    private fun postBotUpload(name: String, mediaType: String?, bytes: ByteArray): DsbotApi.Result {
+        val clean = graph.cleanUrl ?: return DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+        return try {
+            val headers = buildList {
+                add("x-upload-kind" to "file")
+                add("x-file-name" to name)
+                mediaType?.let { add("x-media-type" to it) }
+            }
+            val res = graph.nativeSession.apiRequest(
+                "POST", DsbotApi.url(clean, "/api/bot/upload"),
+                mediaType ?: "application/octet-stream", bytes, headers, slow = true,
+            )
+            DsbotApi.parseResponse(res.status, res.bodyText())
+        } catch (_: Exception) {
+            DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+        }
+    }
+
+    /** 二进制上传通道（dsbot047-send-idempotency）：uploadExecutor 顺序执行、slow 长超时，结果投回状态 executor。 */
+    private fun binaryUploadChannel(name: String, mediaType: String?, bytes: ByteArray, onResult: (DsbotApi.Result) -> Unit) {
+        if (stopped) return
+        runCatching {
+            uploadExecutor.execute {
+                if (stopped) return@execute
+                val result = try {
+                    postBotUpload(name, mediaType, bytes)
+                } catch (_: Exception) {
+                    DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+                }
+                if (!stopped) runCatching { executor.execute { onResult(result) } }
+            }
+        }
+    }
+
+    /** 二进制上传可用判定（0.4.7 imageLimits.maxFileBytes>16MB；executor 线程读取 stateSnapshot）。 */
+    internal fun binaryUploadAvailable(): Boolean =
+        work.keepwriting.core.StagedAttachments.binaryUploadAvailable(
+            work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw),
+        )
 
     /** POST /api/bot 同步调用（调用方线程执行）。 */
     private fun postBot(endpoint: String, payloadJson: String): DsbotApi.Result {

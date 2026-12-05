@@ -131,6 +131,8 @@ internal fun ShellRouter(connection: NativeShellConnection, onOpenSettings: () -
                             },
                             media = connection.media,
                             onOpenDetails = { connection.openDetails(current.targetId) },
+                            // 提及 chip 跳对应 Bot 私聊（dsbot047-mentions）
+                            onOpenBot = { bid -> connection.openChat(bid) },
                             onOpenSearch = { connection.openGroupSearch(current.targetId) },
                             legacyHost = connection.capabilities.mode == work.keepwriting.core.Capabilities.Mode.LEGACY,
                             onOpenBoard = { connection.openRoomBoard(current.targetId) },
@@ -160,6 +162,8 @@ internal fun ShellRouter(connection: NativeShellConnection, onOpenSettings: () -
                             media = connection.media,
                             onOpenDetails = { connection.openDetails(current.targetId) },
                             onOpenBrowser = { bid -> connection.openBotBrowser(bid) },
+                            // 提及 chip 跳对应 Bot 私聊（dsbot047-mentions）
+                            onOpenBot = { bid -> connection.openChat(bid) },
                             // 连接器请求卡「去连接」与邮件卡「管理规则」（dsbot-connectors-mail）：远端无连接器视图时为 null，提示到网页端
                             // 模型失败修复卡直达模型与服务商页（dsbot-models-providers）
                             onOpenProviders = { connection.openModelProviders() },

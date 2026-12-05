@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot047-mentions
+approach:
+  - 'chips 呈现：core Mentions.refsOf 解码 item.mentionRefs（与 whole.mentionRefs 合并取其一——长文 post 的 whole 提及相对全文，v1 不做全文偏移映射故 whole 不出 chips，仅顶层 mentionRefs 出 chips）；Item.Message 增加 mentionBotIds: List<String>（去重保序）；MessageBubble 气泡下加 MentionChips（名称经名册映射、色点用团队条目颜色，点按 onOpenBot(botId)）；BotChatPage/RoomChatPage 接线（私聊跳该 Bot 详情/私聊，群聊跳成员对应私聊）'
+decisions:
+  chips-not-inline:
+    decision: v1 以气泡下方 chips 呈现提及，不做 markdown 内联高亮
+    rationale: 服务端偏移相对消息原文（markdown 源），内联高亮需 MarkdownParse 为每个 InlinePart 记录源偏移并在 AnnotatedString 映射，改动面与风险大；chips 零干预渲染管线即可交付「谁被提及+跳转」的核心价值；上游手机端的内联样式作为后续增强
+  no-session-mentions-pull:
+    decision: 不接入 session-mentions 补拉端点
+    rationale: chat/room-chat/group-rows 应答与 feed message 事件的 item 已直接携带 mentionRefs（0.4.7 实测路径），客户端无「先渲染后补拉」的场景；端点形态已登记 tech/dsbot-api 备后续
+  offsets-unused-in-v1:
+    decision: 解码保留 start/end（校验用）但 v1 不消费偏移，只消费 botId 集合
+    rationale: chips 只需 botId；偏移留给内联高亮变更；解码侧仍校验形态防畸形
+alternatives: []
+risks:
+  - 长文 post 的 whole.mentionRefs 不出 chips：长帖截断场景下 chips 可能缺失（提及在截断尾部时）——记录为已知限制

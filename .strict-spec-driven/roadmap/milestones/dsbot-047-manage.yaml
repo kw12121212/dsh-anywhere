@@ -1,0 +1,31 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  dsbot-047-manage:
+    title: 原生 DS-Bot：0.4.7 设置与集成新功能
+order: 2500
+goal: Android 原生管理侧接入 DS-Bot 0.4.7 新能力：自动记忆评审设置（memoryReview 开关与 memoryReviewModel 审核模型）、本地 Agent 配额探测（supportsQuota + local-agent-quota，Antigravity 用量窗口）、工作文件夹新建（folder-mkdir + folder-list 内置兜底）、团队默认 Agent 预设（set-prefs defaultBotPreset 与新建 Bot 流程）、Agent 会话分叉（session-fork）
+scope:
+  in:
+    - android/core 新解码与请求构造（memoryReview/memoryReviewAvailable/local-agent-quota/folder-mkdir/defaultBotPreset/session-fork）；App 设置/本地 Agent/文件夹/Bot 创建/Agent 会话 UI；JUnit 覆盖全部新增纯逻辑；mock 与 0.4.7 夹具更新
+  out:
+    - macOS/Windows 端实现；聊天侧新功能（由 dsbot-047-chat 承接）；usageModelColors 用量页模型着色与 session-trace/session-subagents 调试工具（本轮不做，需要时另立变更）；dsh 基准升级
+done_criteria:
+  - 连接真实 0.4.7 远端：团队偏好可开关自动记忆评审并选择审核模型（非本地 Agent 路由校验）；本地 Agent 页 Antigravity 条目可查看配额窗口与刷新；工作文件夹页可在指定父目录新建文件夹并选为工作/额外文件夹；团队偏好可设默认 Agent 预设且新建 Bot 默认采用；Agent 会话列表可从历史会话分叉出新会话；旧远端（0.4.3/0.3.10）对应入口平滑隐藏；完整回归通过
+intake_questions:
+  - id: platform-scope
+    question: 本里程碑只做 Android（沿 0.4.3 轮 dsbot-043-manage 惯例），macOS/Windows 不实现这些管理新功能，是否认可？
+    context: 三端全量会使工作量约 2.5 倍
+    impact: 影响里程碑范围与评审
+    recommendation: 推荐 Android 先行，其他端按用户后续要求另立里程碑
+planned_changes: {}
+dependencies:
+  - dsbot-compat-047（基线先行）；dsbot-047-chat（无强依赖，可并行）
+risks:
+  - local-agent-quota 目前仅 antigravity 引擎有数据（其余回 unsupported/engine），UI 需按 supportsQuota 与应答状态降级；folder-mkdir 错误无专用错误码（bot/error 包络），需按 message 可读展示；defaultBotPreset 需与 presets 视图联动校验（预设不存在时服务端拒绝）
+status: complete
+notes:
+  - 上游依据：0.4.6/0.4.7 release notes（自动记忆评审控制、本地 Agent 配额探测、多项目文件夹、团队默认预设、Classic 会话分叉）与源码审计；set-prefs 新键 memoryReview/memoryReviewModel/defaultBotPreset 的校验规则见 0.4.7 channel.js setPrefs
+details: 分变更：1) dsbot047-memory-review（团队偏好「记忆评审」分节：开关经 set-prefs memoryReview、审核模型选择排除本地 Agent 路由经 memoryReviewModel，按 state.memoryReviewAvailable 门控、0.4.3 远端隐藏）；2) dsbot047-local-agent-quota（本地 Agent 页 detected 条目按 supportsQuota 显示「配额」入口，调 local-agent-quota {route,refresh} 展示 groups/windows 用量条与重置时间，unsupported/error 状态可读降级）；3) dsbot047-folder-create（工作文件夹页新增「新建文件夹」：folder-list 浏览（0.4.7 内置兜底）+ folder-mkdir {path,name} 创建后可直接选为团队工作区/Bot 工作目录/额外文件夹，错误按 message 展示）；4) dsbot047-default-preset（团队偏好「新建 Bot 默认预设」选择，经 set-prefs defaultBotPreset，列表来自 presets 端点含 dsBotDefault/损坏标注，新建 Bot 表单显示当前默认）；5) dsbot047-agent-session-fork（Agent 会话列表项「从这里分叉」：session-fork {sessionId,atSeq?} → 打开新会话，仅 Agent 会话显示，远端 bot/not-found 隐藏入口）。

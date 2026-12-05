@@ -1,0 +1,39 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-mentions-047
+  title: 群聊消息查看提及成员
+area: android
+status: draft
+actors:
+  - name: user
+    role: Android App 用户（群聊页）
+preconditions:
+  - App 已连接 DS-Bot 0.4.7 远端并进入群聊页，某条消息提及了成员
+main_flow:
+  view-message:
+    action: 查看带提及的消息
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot047-mentions
+  tap-chip:
+    action: 点按「@成员名」chip
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot047-mentions
+  jump-to-bot:
+    action: 跳转到对应 Bot 的私聊/成员详情
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot047-mentions
+exception_flows:
+  degraded:
+    trigger: 远端为 0.4.3/0.3.10（无 mentionRefs）或消息被 vault 脱敏（mentionRefs 被删除）
+    steps:
+      no-chips:
+        action: 不显示 chips，消息渲染与既有一致
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-mentions

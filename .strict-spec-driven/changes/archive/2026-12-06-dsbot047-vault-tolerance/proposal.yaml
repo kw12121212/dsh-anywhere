@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot047-vault-tolerance
+  status: proposed
+summary:
+  what:
+    - 群 vault 脱敏容忍：群消息/预览/排队条/下载文件名中的 [secret] 与 [hidden until vault unlocks] 按普通文本原样显示（含 schedule 事件后者的原样保留），被脱敏消息无 mentionRefs 自然无 chips，渲染不崩溃不出空白
+    - 密钥请求 answerPending：state.secretRequests 中 status 被服务端改写为 pending 的条目（实际已处理待投递）继续按等待态展示且不闪断；本地 CLI 成员的群密钥请求卡（0.4.7 起被服务端过滤）本地无需处理
+    - questions imWithheld：带 imWithheld {reason, platform?} 的提问卡显示「该问题的回复无法送回 IM，请在此作答」提示（中英），作答流程不变
+  why:
+    - 0.4.7 的群 vault 机制会把密钥值/名称命中与锁定态文本改写进消息与文件名；imWithheld 标注回复无法送达原 IM 会话——不处理会出现不可读文本、误判卡片状态或用户在 IM 端等不到回复
+scope:
+  in:
+    - core：PendingDock 密钥请求条目对 status=pending 的既有展示确认（answerPending 形态已由服务端归一）；Questions 卡解码 imWithheld 与提示文案（中英）；群预览（rooms[].preview）为 [secret] 类文本时的截断显示确认；App：提问卡提示行；JUnit：imWithheld 解码（缺省/畸形）、提示文案
+  out:
+    - vault 解锁界面增强；vault_shell 审批特殊呈现；sessionQueues 群行脱敏的专门 UI（既有排队条按文本显示即容忍）；macOS/Windows 对齐
+unchanged_behavior:
+  - 0.4.3/0.3.10 远端无这些字段/形态，渲染与现在完全一致；既有密钥请求卡（pending 态）与提问卡作答流程不变；密钥值与脱敏文本不写入日志与诊断上报
+roadmap:
+  milestone: dsbot-047-chat
+  planned_change: dsbot047-vault-tolerance

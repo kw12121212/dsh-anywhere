@@ -1,0 +1,31 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  dsbot-047-chat:
+    title: 原生 DS-Bot：0.4.7 聊天新功能
+order: 2400
+goal: Android 原生聊天侧接入 DS-Bot 0.4.7 新能力：@提及引用渲染（mentionRefs + session-mentions 补拉）、干净分段（cleanParts 标注与 new-part manual/clean 开干净新段）、群工作委派视图（live.work.delegations）、群 vault 脱敏容忍（[secret]/[hidden until vault unlocks] 文本、secretRequests answerPending、questions imWithheld）、发送幂等（requestId 同 id 重试 bot/unavailable）与二进制上传（POST /api/bot/upload，文件 64MB）及新图片限额（maxImagesPerMessage/maxMessageImageBytes）、失败事件的 status/requestId 展示
+scope:
+  in:
+    - android/core 新解码与请求构造（mentionRefs/session-mentions/cleanParts/delegations/vault 脱敏容忍/requestId 幂等重试/api-bot-upload 二进制上传/imageLimits 新字段/failed item status+requestId）；App 聊天 UI（私聊/群聊/输入区/发送箱/分段入口/成员状态）；JUnit 覆盖全部新增纯逻辑；mock 与 0.4.7 夹具更新
+  out:
+    - macOS/Windows 端实现；管理侧新功能（记忆评审、本地 Agent 配额、folder-mkdir、默认预设、session-fork——由 dsbot-047-manage 承接）；dsh 基准升级
+done_criteria:
+  - 连接真实 0.4.7 远端：私聊/群聊消息中的 @提及高亮与跳转正确（含 Bot 改名后的历史提及与被脱敏消息的无 mentionRefs 容忍）；干净分段正确标注并可从私聊开干净新段；群委派状态正确展示；群内 [secret] 类文本正常显示不崩溃；发送失败因 bot/unavailable 时用同一 requestId 重试不双发；大文件（≤64MB）经二进制上传发送成功；失败事件展示服务端 requestId；完整回归通过
+intake_questions:
+  - id: platform-scope
+    question: 本里程碑只做 Android（沿 0.4.3 轮 dsbot-043-chat 惯例），macOS/Windows 不实现这些聊天新功能，是否认可？
+    context: 三端全量会使工作量约 2.5 倍
+    impact: 影响里程碑范围与评审
+    recommendation: 推荐 Android 先行，其他端按用户后续要求另立里程碑
+planned_changes: {}
+dependencies:
+  - dsbot-compat-047（基线与退役处理先行）
+risks:
+  - mentionRefs 偏移为 UTF-16 code unit，与 Kotlin String 索引在含增补平面字符时错位，需按 code unit 对齐渲染；二进制上传为 0.4.7 独有路由，0.4.3/0.3.10 远端必须回退既有 stage-file 链路；requestId 幂等重试依赖发送箱既有同 id 语义，需防止自动重试与手动重试路径不一致
+status: complete
+notes:
+  - 上游依据：0.4.6/0.4.7 release notes 与源码审计（mentions.js/session-follow.js/groups.js/quota.js 等）；spike 对真实 0.4.7 服务的 imageLimits 实测为 maxFileBytes=67108864、maxImagesPerMessage=20、maxMessageImageBytes=209715200
+details: 分变更：1) dsbot047-mentions（mentionRefs 解码与 @ 高亮、renamed 容忍、脱敏删除容忍、session-mentions 补拉流式消息）；2) dsbot047-clean-parts（cleanParts 解码与分段列表标注、new-part {manual,clean} 开干净新段入口）；3) dsbot047-delegations（live.work.delegations 解码、群聊成员状态区展示委派中/已完成与结果锚点）；4) dsbot047-vault-tolerance（群 vault 脱敏文本/预览/文件名容忍展示、secretRequests answerPending 状态显示、questions imWithheld 标签）；5) dsbot047-send-idempotency（bot/unavailable+details.requestId 同 id 重试、/api/bot/upload 二进制上传与 64MB 文件、imageLimits 新字段预校验、stage-file 回退）；6) dsbot047-failure-details（failed 事件 item 的 status/requestId 展示）。

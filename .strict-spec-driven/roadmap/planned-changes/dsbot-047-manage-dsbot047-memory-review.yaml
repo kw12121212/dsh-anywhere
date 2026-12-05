@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-memory-review
+  milestone: dsbot-047-manage
+status: complete
+summary: 自动记忆评审设置：memoryReview 开关与 memoryReviewModel 审核模型
+details: core：state.memoryReview/memoryReviewAvailable 解码；set-prefs 请求构造新增 memoryReview（false 关/true 开即删键）与 memoryReviewModel（非 null 须为可解析模型 ref 且非本地 Agent 路由，null 删除）；团队偏好页「记忆」分节新增「自动记忆评审」开关与「审核模型」选择（可选「跟随团队默认」或非本地 Agent 的模型 API，复用审批模型的模型选择约束），按 state.memoryReviewAvailable=false 隐藏整节（0.4.3/0.3.10 远端无字段同样隐藏）；保存单次发出不自动重试，服务端拒绝显示原因且状态不变。JUnit 覆盖：解码、请求构造与校验规则。
+depends_on:
+  - compat-047-android

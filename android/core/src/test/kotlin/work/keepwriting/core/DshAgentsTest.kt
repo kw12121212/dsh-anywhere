@@ -68,4 +68,10 @@ class DshAgentsTest {
         assertEquals("""{"agentId":"ag"}""", R.remove("ag"))
         assertEquals("""{"agentId":"ag"}""", R.stop("ag"))
     }
+
+    @Test
+    fun `0_4_7 会话分叉请求构造`() {
+        assertEquals("""{"sessionId":"s1"}""", DshAgents.Requests.fork("s1"))
+        assertEquals("""{"sessionId":"s1","atSeq":42}""", DshAgents.Requests.fork("s1", 42))
+    }
 }

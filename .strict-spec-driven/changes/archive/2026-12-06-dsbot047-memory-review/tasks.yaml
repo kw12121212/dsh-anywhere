@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-memory-review
+sections:
+  Implementation:
+    implement-memory-review:
+      text: core：TeamPrefs 增 memoryReviewAvailable/memoryReviewOn、Prefs.memoryReviewModel、Requests.memoryReview/memoryReviewModel；app：TeamPrefsPage 记忆分节开关与评审模型行 + 选择对话框。
+      status: complete
+  Testing:
+    test-memory-review:
+      text: JUnit：state 两键解码缺省、prefs.memoryReviewModel 解码、请求构造字面值（false/null、模型 null/ref）；android/gradlew -p android/core test 全绿。
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    verify-memory-review:
+      text: 对照 delta-spec team-prefs 新增 scenario（memory-review-toggle/model/hidden）核验实现面与既有 8 个 scenario 不回归。
+      status: complete
+testing_gates:
+  validation_task: test-memory-review
+  unit_test_task: test-memory-review

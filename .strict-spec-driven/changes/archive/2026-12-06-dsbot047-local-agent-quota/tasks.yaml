@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot047-local-agent-quota
+sections:
+  Implementation:
+    implement-quota:
+      text: core：LocalAgents 增 supportsQuota 解码、Quota 数据族与 decodeQuota、Requests.quota、baseRouteForQuota、quotaStatusText；app：LocalAgentsPage 配额展开行（Loading/Ok/Failed、刷新、进度条与降级）。
+      status: complete
+  Testing:
+    test-quota:
+      text: JUnit：supportsQuota 缺省/有值、请求构造（路由归一与 refresh）、三态应答解码（ok 带 groups / unsupported 带原因 / error 带错误键）、降级文案；android/gradlew -p android/core test 全绿。
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    verify-quota:
+      text: 对照 delta-spec local-agents-settings 新增 scenario（quota-view/quota-unsupported/quota-hidden-on-043）核验实现面与既有 6 个 scenario 不回归。
+      status: complete
+testing_gates:
+  validation_task: test-quota
+  unit_test_task: test-quota

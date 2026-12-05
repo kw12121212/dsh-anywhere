@@ -54,6 +54,107 @@ class WorkFoldersTest {
     }
 
     @Test
+    fun listingFallbackShape047() {
+        // dsbot047-folder-create：0.4.7 无 browse 能力主机的 folder-list 内置兜底形态
+        //（tech/dsbot-api 0.4.7 实测登记：{path,parent,home,crumbs,entries,truncated}，FOLDER_LIST_MAX=500）——
+        // 源码核对样例；parent 为附加键解码不需要，crumbs/entries 条目形态与 browse 主机同构。
+        val l = assertNotNull(
+            WorkFolders.decodeListing(
+                obj(
+                    """{"path":"/srv/projects","parent":"/srv","home":"/home/user",
+                    "crumbs":[{"name":"/","path":"/"},{"name":"srv","path":"/srv"}],
+                    "entries":[{"name":"alpha","path":"/srv/projects/alpha","hidden":false}],
+                    "truncated":false}""",
+                ),
+            ),
+        )
+        assertEquals("/srv/projects", l.path)
+        assertEquals("/home/user", l.home)
+        assertEquals(listOf("srv"), l.crumbs.drop(1).map { it.name })
+        assertEquals(listOf("alpha"), l.entries.map { it.name })
+        assertFalse(l.truncated)
+    }
+
+    @Test
+    fun mkdirRequestAndDecode() {
+        assertEquals(
+            "{\"path\":\"/home/user/projects\",\"name\":\"alpha\"}",
+            WorkFolders.Requests.mkdir("/home/user/projects", "alpha"),
+        )
+        assertEquals(
+            "{\"path\":\"~/p\",\"name\":\"spike\"}",
+            WorkFolders.Requests.mkdir(" ~/p ", " spike "),
+        )
+        val r = assertNotNull(WorkFolders.decodeMkdir(obj("""{"path":"/home/user/projects","name":"alpha"}""")))
+        assertEquals("/home/user/projects", r.path)
+        assertEquals("alpha", r.name)
+        // 容错：非对象 / 缺 path / 缺 name / 空白
+        assertNull(WorkFolders.decodeMkdir(null))
+        assertNull(WorkFolders.decodeMkdir(obj("""{"name":"a"}""")))
+        assertNull(WorkFolders.decodeMkdir(obj("""{"path":"/p","name":" "}""")))
+    }
+
+    @Test
+    fun joinPathByPlatform() {
+        assertEquals("/home/user/projects/alpha", WorkFolders.joinPath("/home/user/projects", "alpha"))
+        assertEquals("/p/alpha", WorkFolders.joinPath("/p/", "alpha"))
+        assertEquals("C:\\work\\alpha", WorkFolders.joinPath("C:\\work", "alpha"))
+        assertEquals("C:\\work\\alpha", WorkFolders.joinPath("C:\\work\\", "alpha"))
+        assertEquals("\\\\srv\\share\\alpha", WorkFolders.joinPath("\\\\srv\\share", "alpha"))
+        assertEquals("~/alpha", WorkFolders.joinPath("~", "alpha"))
+    }
+
+    @Test
+    fun nameValidationWindows() {
+        val problem = { n: String -> WorkFolders.nameProblem(n, windows = true) }
+        assertNull(problem("alpha"))
+        assertNull(problem("新建 项目"))
+        assertNull(problem("x".repeat(255)))
+        // Windows 保留名（stem 比较，带扩展名同样保留）
+        assertNotNull(problem("con.txt"))
+        assertNotNull(problem("CON"))
+        assertNotNull(problem("NUL"))
+        assertNotNull(problem("com1"))
+        assertNotNull(problem("lpt9.log"))
+        // 非法字符（含 ASCII 双引号）
+        assertNotNull(problem("a<b"))
+        assertNotNull(problem("a:b"))
+        assertNotNull(problem("a|b"))
+        assertNotNull(problem("a?b"))
+        assertNotNull(problem("a*b"))
+        assertNotNull(problem("a>b"))
+        assertNotNull(problem("a\"b"))
+        // 结尾点（输入先去首尾空白，结尾空格被规范化而非拒绝）、空白、超长
+        assertNotNull(problem("folder."))
+        assertNotNull(problem("   "))
+        assertNotNull(problem("x".repeat(256)))
+    }
+
+    @Test
+    fun nameValidationPosix() {
+        val problem = { n: String -> WorkFolders.nameProblem(n, windows = false) }
+        assertNull(problem("alpha"))
+        assertNull(problem("con")) // posix 无保留名
+        assertNull(problem("folder."))
+        assertNull(problem("folder "))
+        assertNull(problem("x".repeat(255)))
+        assertNotNull(problem("a/b"))
+        assertNotNull(problem("."))
+        assertNotNull(problem(".."))
+        assertNotNull(problem("  "))
+        assertNotNull(problem("x".repeat(256)))
+    }
+
+    @Test
+    fun pathLooksWindowsForms() {
+        assertTrue(WorkFolders.pathLooksWindows("C:\\work"))
+        assertTrue(WorkFolders.pathLooksWindows("c:/work"))
+        assertTrue(WorkFolders.pathLooksWindows("\\\\srv\\share"))
+        assertFalse(WorkFolders.pathLooksWindows("/home/user"))
+        assertFalse(WorkFolders.pathLooksWindows("~/projects"))
+    }
+
+    @Test
     fun fullPathRule() {
         for (ok in listOf("/", "/home/user", " ~/notes ", "~", "C:\\Users\\a", "d:/work", "\"C:\\Users\\x\"", "'/srv/a b'", "\\\\server\\share", "\\foo")) assertTrue(WorkFolders.isFullPath(ok), ok)
         for (bad in listOf("", "  ", "projects/alpha", "./x", "~user", "C:", "1:/x", "\"\"", "\"rel/path\"")) assertFalse(WorkFolders.isFullPath(bad), bad)

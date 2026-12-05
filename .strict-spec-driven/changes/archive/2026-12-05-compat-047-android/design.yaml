@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: compat-047-android
+approach:
+  - 基线常量与实测登记先行，退役端点走既有数据存在门控与通用错误展示，不删功能不改请求路径：DsbotVersions.BASELINE_DS_BOT 升 0.4.7 即消除版本提示条（againstBaseline 语义不变）；move-to-background 与 bot-stop-task 的 UI 入口本就以 live.work.canBackground 与 bots[].tasks 字段存在驱动（tech/dsbot-api 的 data-presence-gating 例外族），0.4.7 上 canBackground 恒空对象、tasks 经上游安全归档基本不出现，入口自然退隐；服务端 bot/unsupported 拒绝经既有 BotManage.errorText 原样显示服务端 message（实测文案可读：『Moving a live turn to a background task has been retired. Queue your message or delegate to another Bot.』）。spike 侧把 ProbesQueueSteer043 的 move-to-background 未知会话预期从 bot/not-found 放宽为 bot/not-found（0.4.3）或 bot/unsupported（0.4.5+ 退役），并新增 ProbesCompat047 只读探针族固化 0.4.7 形态；FINDINGS.md 增 0.4.7 节、脱敏夹具取自本次 runSpike dump。tech/dsbot-api 与 android-dsbot 以 delta 更新登记。
+decisions:
+  keep-version-gated-entries:
+    decision: 转后台与后台任务入口按字段存在保留，不在本变更删除 QueueSteer.canBackgroundFor/moveToBackgroundRequest 与 bot-stop-task 请求构造
+    rationale: version-baseline-and-degrade 的既有约定是提示但尽力可用、未知端点降级不失败：0.4.3/0.3.10 远端上 canBackground 与 tasks 字段仍会下发且端点仍工作，删除会把 0.4.3 远端的可用功能变成本地回归；0.4.7 上两字段恒空/基本不出现，入口零成本退隐。上游退役的是服务端能力，客户端跟随数据而非版本号
+  spike-expectation-widened:
+    decision: ProbesQueueSteer043 的 move-to-background 探针预期放宽为接受 bot/not-found 与 bot/unsupported 两种错误码，探针注释记录两版语义
+    rationale: spike 面向当前连接的真实服务，0.4.7 上该端点恒 bot/unsupported；按错误码集合而非单值断言能同时覆盖 0.4.3 与 0.4.7 远端，不削弱 0.4.3 语义的登记
+  probes-compat-047-readonly:
+    decision: 新增 ProbesCompat047 只读探针：update-check 版本读数、state 新键（memoryReview/memoryReviewAvailable/work.delegations/imageLimits 新字段/bots.cleanParts 条件键/local-agents supportsQuota）、retired 端点错误形态、new-part manual/clean 参数（无效参数错误形态）、folder-mkdir 校验错误、session-mentions 空 seqs——全部只读或不落地的写参数探测
+    rationale: fixtures-sanitized 与 secrets-env-gated 约定要求夹具来自真实响应脱敏副本；只读探针不改变团队状态，写端点只以必然被拒绝的参数探测错误形态（同 ProbesQueueSteer043 先例）
+  no-app-ui-change:
+    decision: 本变更不改任何 App UI 代码（android/app 零改动），只动 core 常量、spike、测试、规格与 tech 标准
+    rationale: 退役降级经既有数据门控与 errorText 通用路径已闭环（实测 0.4.7 上 canBackground=0、tasks=0）；任何 UI 改动留给新功能变更，避免兼容修复与新功能混评审
+  no-delta-scene:
+    decision: 不编写 delta scene：本变更是兼容基线与技术登记（版本常量、spike 探针、规格/标准 delta），唯一用户可观察差异是连接 0.4.7 时版本提示条不再出现与退役入口自然退隐——两者都由既有 version-banner 与字段门控需求覆盖，没有新的角色操作流
+    rationale: strict-spec-propose 的场景路由：纯技术变更记录无场景理由并留空 scenes/；提示条行为已被 version-banner 的 baseline-no-banner scenario（delta 中更新为 0.4.7）覆盖
+alternatives:
+  - option: 按远端版本号硬门控转后台入口（读 update-check 判 0.4.7 隐藏）
+    reason: 引入版本号分支违背 data-presence-gating 例外族的一致性：字段存在已经是更精确的信号，版本号分支在 dsh 宿主部分能力不可用时反而误判
+  - option: 直接删除转后台与 bot-stop-task 相关代码与规格
+    reason: 破坏 0.4.3/0.3.10 远端的既有可用功能，违背 version-baseline-and-degrade 的降级承诺
+risks:
+  - 0.4.7 上 legacy 团队升级后 state.json 残留的 tasks 条目仍可能短暂出现且停止会被拒：既有 errorText 会显示服务端原因（可读），且上游升级路径会安全归档这些任务（bot-tasks.js 迁移逻辑），残余窗口极短
+  - state 新键（delegations/sessionQueues 等）进入既有夹具路径的解析器容忍度未知：Android core 为手写 DOM 解析按需取键，未知键天然忽略（Json.kt 无 schema），风险仅在测试夹具断言精确键集时误判——ProbesCompat047 断言按键存在而非键集相等

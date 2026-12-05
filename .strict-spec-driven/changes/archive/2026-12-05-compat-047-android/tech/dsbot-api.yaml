@@ -1,0 +1,22 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED: {}
+  MODIFIED:
+    version-baseline-and-degrade:
+      strength: MUST
+      statement: 连接时必须以 POST /api/bot update-check 读取远端版本：DS-Bot 版本取 value.current、dsh 版本取 value.dsh.current；与已测基准（DS-Bot 0.4.7、dsh 0.2.2-rc.3）不一致时显示提示但尽力可用；未知端点与未知字段必须降级显示而不是失败
+      rationale: update-check 属 DS-Bot READS 白名单（只读宿主也可应答）；基准随 spike/复验更新：0.3.2（spike 首测）→ 0.3.5（里程碑真机验收）→ 0.3.6（2026-11-13 runSpike 复验）→ dsh 0.2.2-rc.3（2026-11-15 复验）→ DS-Bot 0.3.10（dsbot-baseline-0310 实测）→ DS-Bot 0.4.3（dsbot-compat-043 实测，dsh 仍 0.2.2-rc.3）→ DS-Bot 0.4.7（dsbot-compat-047 前置实测：2026-12-05 runSpike 对本机真实服务，97 项既有探针仅 move-to-background 退役形态一项差异；api 版本仍 1、CAPABILITIES 名单不变、feed SSE 协议不变、无端点删除、dsh 仍 0.2.2-rc.3；请求者决定 dsh 基准不升）
+      enforcement:
+        method: manual
+    endpoint-inventory-source:
+      strength: MUST
+      statement: Android 原生访问 DS-Bot 的端点、请求/响应字段与 feed 事件格式以本标准登记的端点清单为唯一依据；清单条目必须注明 HTTP 端点、用途与鉴权要求。登记来源：dsbot-api-spike 对 DS-Bot 0.3.2 与 dsh 0.2.2-rc.1 的实测，此后 0.3.5/0.3.6/dsh 0.2.2-rc.3 的复验，dsbot-baseline-0310 对 DS-Bot 0.3.10 的实测（0.3.10 新增端点与事件的登记与待补实测项见 endpoint-inventory-0310，二者共同构成清单），dsbot-compat-043 对 0.4.3 的实测（详见其 enforcement detail），以及 dsbot-compat-047 对 DS-Bot 0.4.7 的实测（0.4.3→0.4.7 源码审计 + 真实服务 runSpike；0.4.7 新端点/退役/新字段的客户端接入由 dsbot-047-chat 与 dsbot-047-manage 各自登记实测细节）
+      rationale: DS-Bot 的 /api/bot 是前后端内部接口、无跨版本稳定承诺，登记实测清单让后续变更与升级检测有单一事实来源
+      enforcement:
+        method: review
+        detail: '0.4.7 实测登记（dsbot-compat-047，2026-12-05）：新增端点 folder-mkdir {path,name}→{path,name}（bot/error 包络无专用码）、local-agent-quota {route,refresh}→{status:ok|error|unsupported,fetchedAt,groups[{label,description,windows[{window,remainingFraction,resetAt,disabled}]}],unsupportedReason,error}（READS，现仅 antigravity 引擎有数据）、session-mentions {sessionId,seqs≤64}→{[seq]:mentionData}（READS）、session-fork {sessionId,atSeq?}→{sessionId,agentId}（仅 Classic Agent 会话）、session-trace/session-subagents（仅 Classic；readOnly 宿主经 dispatch 例外放行）、stop-subagent {sessionId,parentSessionId?}、engine-inactive-sessions（READS）、二进制上传路由 POST /api/bot/upload（头 x-upload-kind=image|file、x-file-name、x-media-type|content-type、可选 x-session-id；应答同 /api/bot 信封；file ≤64MB 流式直传 DSH、image ≤16MB base64 暂存；与 /api/bot 同源 cookie 与受信 Host）。退役：bot-move-to-background、bot-stop-task、bot-task-send 恒回 bot/unsupported（0.4.5 起 per-Bot 后台任务会话整体退役 #2808；live.work.canBackground 恒空对象、bots[].tasks 经上游安全归档基本不出现）；bot-task-read 保留 legacy 只读。state/live 变化：state 顶层 memoryReview/memoryReviewAvailable（布尔）；live.work.delegations {[roomId]:[{id,botId,status,startedAt,finishedAt?,resultSeq?}]}（active 100+settled 12）；bots[]/rooms[] 可选 cleanParts；imageLimits.maxFileBytes 改 64MB（二进制上传上限）并新增可选 maxImagesPerMessage/maxMessageImageBytes（host 注入提示值）；local-agents detected 增 supportsQuota；send 的 requestId 升级幂等键（重放去重 + bot/unavailable『The message could not be confirmed saved to disk. Retry with the same requestId.』+ details.requestId 同 id 重试）；questions 卡增 imWithheld {reason,platform?}；secretRequests 过滤本地 CLI 成员群请求、answerPending=true 改写 status=pending；群消息文本/预览/文件名经 redactGroupVault 脱敏为 [secret]/[hidden until vault unlocks] 且改写时删除 mentionRefs；chat/earlier/room-chat/group-rows item 增 mentionRefs [{start,end,botId}]（UTF-16 code unit）；failed 事件 item 透传 status（HTTP 码）与 requestId（供应商请求 id）；earlier 增 deliverables 参数；folder-list 无 browse 能力时内置兜底（{path,parent,home,crumbs,entries,truncated}）；hello 的 api 仍 1、CAPABILITIES 名单不变（rpc 条件附加不变）、feed SSE 帧与轮换续传协议不变。'
+  REMOVED: {}

@@ -76,6 +76,10 @@ fun FolderPickerPage(target: FolderTarget, current: String?, api: ManageApi, onS
     var listingBusy by remember { mutableStateOf(false) }
     var overviewFailed by remember { mutableStateOf(false) }
     var confirmTeam by remember { mutableStateOf<String?>(null) }
+    var mkdirOpen by remember { mutableStateOf(false) }
+    var mkdirName by remember { mutableStateOf("") }
+    var mkdirTried by remember { mutableStateOf(false) }
+    var mkdirBusy by remember { mutableStateOf(false) }
     val gate = remember { WorkFolders.ListingGate() }
 
     /** 浏览 [path]（null 为电脑上的主目录）；[fallbackHome] 时读取失败且还没有任何列表则退回主目录（起点文件夹已被删除等）。 */
@@ -91,7 +95,11 @@ fun FolderPickerPage(target: FolderTarget, current: String?, api: ManageApi, onS
                 error = null
                 return@read
             }
-            error = (r as? DsbotApi.Result.BotError)?.let { BotManage.errorText(it.code, it.message) } ?: BotManage.errorText(null, null)
+            // 0.4.7 起无 browse 能力主机也有 folder-list 内置兜底：探测失败且从未成功过时
+            // 不弹错误，维持「仅路径输入与最近文件夹」的旧提示（旧远端打开页面即报错会很突兀）。
+            if (overview?.canBrowse == true || listing != null) {
+                error = (r as? DsbotApi.Result.BotError)?.let { BotManage.errorText(it.code, it.message) } ?: BotManage.errorText(null, null)
+            }
             if (fallbackHome && listing == null && path != null) browse(null)
         }
     }
@@ -105,8 +113,9 @@ fun FolderPickerPage(target: FolderTarget, current: String?, api: ManageApi, onS
             }
             val o = WorkFolders.decodeOverview(r.value)
             overview = o
-            // 从当前文件夹（没有时从团队工作区）开始浏览；起点读不到时退回主目录
-            if (o.canBrowse && listing == null) browse(current ?: o.team, fallbackHome = true)
+            // 从当前文件夹（没有时从团队工作区）开始浏览；起点读不到时退回主目录。
+            // 不按 canBrowse 门控：0.4.7 起无 browse 能力主机也有 folder-list 内置兜底（数据在场门控）。
+            if (listing == null) browse(current ?: o.team, fallbackHome = true)
         }
     }
     LaunchedEffect(Unit) { loadOverview() }
@@ -117,6 +126,7 @@ fun FolderPickerPage(target: FolderTarget, current: String?, api: ManageApi, onS
         FolderTarget.Team -> "team-workspace"
     }
     val saving = key in api.inFlight
+    val mkdirKey = "folder-mkdir"
     fun save(path: String) {
         error = null
         info = null
@@ -188,7 +198,9 @@ fun FolderPickerPage(target: FolderTarget, current: String?, api: ManageApi, onS
         when {
             o == null && overviewFailed -> TextButton(onClick = { loadOverview() }, modifier = Modifier.padding(8.dp)) { Text(tr("读取失败，点此重试", "Could not load. Tap to retry")) }
             o == null -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
-            !o.canBrowse -> Text(
+            // 0.4.7 内置兜底：非 browse 主机只要 folder-list 读出过列表就进入浏览 UI；
+            // 从未成功（旧远端 / 权限受限）才显示仅路径输入与最近文件夹的旧提示。
+            !o.canBrowse && listing == null -> Text(
                 tr("这个 DeepSeek Harness 不支持在手机上浏览文件夹，请输入完整路径或选择最近用过的文件夹。", "This DeepSeek Harness cannot list folders for the phone. Type a full path or pick a recent folder."),
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),
             )
@@ -209,6 +221,12 @@ fun FolderPickerPage(target: FolderTarget, current: String?, api: ManageApi, onS
                     Text(tr("显示隐藏文件夹", "Show hidden folders"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
                     Switch(checked = showHidden, onCheckedChange = { showHidden = it })
                 }
+                // 0.4.6 起 folder-mkdir：在当前浏览位置新建文件夹（旧远端提示不支持，见对话框错误分流）
+                TextButton(
+                    enabled = listing != null && mkdirKey !in api.inFlight,
+                    onClick = { mkdirOpen = true; mkdirName = ""; mkdirTried = false },
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                ) { Text(tr("新建文件夹", "New folder")) }
                 if (l != null) {
                     Button(enabled = !saving && selectable(l.path), onClick = { choose(l.path) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
                         Text(if (saving) tr("保存中…", "Saving…") else tr("选择此文件夹：", "Choose this folder: ") + l.path, maxLines = 2)
@@ -231,6 +249,66 @@ fun FolderPickerPage(target: FolderTarget, current: String?, api: ManageApi, onS
                 }
             }
         }
+    }
+    if (mkdirOpen) {
+        val parent = listing?.path
+        val windows = parent?.let(WorkFolders::pathLooksWindows) ?: false
+        val problem = WorkFolders.nameProblem(mkdirName, windows)
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { if (!mkdirBusy) mkdirOpen = false },
+            title = { Text(tr("新建文件夹", "New folder")) },
+            text = {
+                Column {
+                    if (parent != null) Text(parent, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = mkdirName,
+                        onValueChange = { mkdirName = it; mkdirTried = false },
+                        singleLine = true,
+                        label = { Text(tr("文件夹名称", "Folder name")) },
+                        isError = mkdirTried && problem != null,
+                        supportingText = if (mkdirTried && problem != null) ({ Text(problem) }) else null,
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(enabled = !mkdirBusy && parent != null, onClick = {
+                    mkdirTried = true
+                    val name = mkdirName
+                    if (parent == null || WorkFolders.nameProblem(name, WorkFolders.pathLooksWindows(parent)) != null) return@TextButton
+                    mkdirBusy = true
+                    error = null
+                    info = null
+                    // 原始应答入口：需要错误码区分旧远端（bot/not-found + Unknown endpoint → 提示不支持）
+                    api.actionRaw(mkdirKey, "folder-mkdir", WorkFolders.Requests.mkdir(parent, name)) { r ->
+                        mkdirBusy = false
+                        when (r) {
+                            is DsbotApi.Result.Ok -> {
+                                val created = WorkFolders.decodeMkdir(r.value)
+                                mkdirOpen = false
+                                if (created != null) {
+                                    // 创建成功：进入新目录，「选择此文件夹」即指向它
+                                    browse(WorkFolders.joinPath(created.path, created.name))
+                                    info = tr("已创建，可直接选择这个文件夹。", "Created. You can choose this folder now.")
+                                } else {
+                                    // 应答形态异常也按成功处理（服务端已建好），刷新当前目录即可
+                                    browse(parent)
+                                    info = tr("已创建。", "Created.")
+                                }
+                            }
+                            is DsbotApi.Result.BotError ->
+                                if (work.keepwriting.core.ChatRecovery.isUnknownEndpoint(r.code, r.message)) {
+                                    error = WorkFolders.mkdirUnsupportedText()
+                                } else {
+                                    error = BotManage.errorText(r.code, r.message)
+                                }
+                            is DsbotApi.Result.Failure -> error = BotManage.errorText(null, null)
+                        }
+                    }
+                }) { Text(if (mkdirBusy) tr("创建中…", "Creating…") else tr("创建", "Create")) }
+            },
+            dismissButton = { TextButton(enabled = !mkdirBusy, onClick = { mkdirOpen = false }) { Text(tr("取消", "Cancel")) } },
+        )
     }
     confirmTeam?.let { path ->
         androidx.compose.material3.AlertDialog(

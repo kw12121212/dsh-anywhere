@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: dsbot047-agent-session-fork
+  milestone: dsbot-047-manage
+status: complete
+summary: Agent 会话分叉：session-fork 从历史会话分叉新会话
+details: core：session-fork 请求 {sessionId, atSeq?} 与应答 {sessionId, agentId} 解码（仅 DSH Agent 会话可用，Bot/群会话报错）；Agent 会话列表条目新增「从这里分叉」入口（可选在浏览历史某条消息处 atSeq 分叉——设计阶段定夺入口粒度），成功后打开分叉出的新会话；远端 bot/not-found（Unknown endpoint）时隐藏入口（0.4.3 远端）；分叉失败显示服务端原因。JUnit 覆盖：请求构造（atSeq 可选）、应答解码、错误映射。
+depends_on:
+  - compat-047-android

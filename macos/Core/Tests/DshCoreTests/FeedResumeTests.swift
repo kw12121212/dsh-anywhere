@@ -181,12 +181,13 @@ final class FeedResumeTests: XCTestCase {
         XCTAssertTrue(hello.needsChatReload)
     }
 
-    func testFeedSyncBaseline043AgainstUpdateCheckFixture() throws {
-        let remote = DsbotVersions.fromUpdateCheck(try TestFixtures.dsbotValue("update-check-043.json"))
-        XCTAssertEqual("0.4.3", remote.dsBot)
+    func testFeedSyncBaseline047AgainstUpdateCheckFixture() throws {
+        let remote = DsbotVersions.fromUpdateCheck(try TestFixtures.dsbotValue("update-check-047.json"))
+        XCTAssertEqual("0.4.7", remote.dsBot)
         XCTAssertEqual("0.2.2-rc.3", remote.dsh)
-        XCTAssertEqual(.matched, DsbotVersions.againstBaseline(remote), "0.4.3 远端不再显示版本提示条")
-        XCTAssertEqual(.mismatched, DsbotVersions.againstBaseline(DsbotVersions.Remote(dsBot: "0.3.10", dsh: "0.2.2-rc.3")), "旧基准 0.3.10 现为不一致")
+        XCTAssertEqual(.matched, DsbotVersions.againstBaseline(remote), "0.4.7 远端不再显示版本提示条")
+        XCTAssertEqual(.mismatched, DsbotVersions.againstBaseline(DsbotVersions.Remote(dsBot: "0.4.3", dsh: "0.2.2-rc.3")), "旧基准 0.4.3 现为不一致")
+        XCTAssertEqual(.mismatched, DsbotVersions.againstBaseline(DsbotVersions.Remote(dsBot: "0.3.10", dsh: "0.2.2-rc.3")), "更旧基准 0.3.10 为不一致")
     }
 }
 
@@ -307,7 +308,7 @@ final class SessionControllerFeedResumeTests: XCTestCase {
         try cookieStore.replaceCookies([SessionCookies.Cookie(name: "dsh-auth-s", value: "v1.test")], forUrl: "http://127.0.0.1:13080/")
 
         let stateJson = try TestFixtures.dsbotText("state-full.json")
-        let updateJson = try TestFixtures.dsbotText("update-check-043.json")
+        let updateJson = try TestFixtures.dsbotText("update-check-047.json")
         let helloJson = try TestFixtures.dsbotText("hello.json")
 
         let probe = ScriptedHttpTransport()
@@ -392,7 +393,7 @@ final class SessionControllerFeedResumeTests: XCTestCase {
         // 仅未续传的首连重拉聊天；resumed:true 不重拉
         XCTAssertEqual(1, counters.reloadCount)
 
-        // 0.4.3 基准：无版本提示条
+        // 0.4.7 基准：无版本提示条
         let snap = await controller.currentSnapshot()
         XCTAssertNil(snap.versionBanner)
     }

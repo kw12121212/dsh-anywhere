@@ -6,6 +6,7 @@ import android.net.Uri
 import android.provider.MediaStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.DropdownMenu
@@ -83,6 +86,8 @@ fun BotChatPage(
     onOpenSide: () -> Unit = {},
     /** 打开 Bot 详情页（dsbot-bot-manage）。 */
     onOpenDetails: () -> Unit = {},
+    /** 点按提及 chip 跳对应 Bot 私聊（dsbot047-mentions；botId 参数）。 */
+    onOpenBot: (String) -> Unit = {},
     /**
      * DSH Agent 模式（dsbot-member-agents）：隐藏分段/侧问/统计/详情、附件与恢复入口，操作行只有「会话」菜单（[onAgentMenu]）。
      */
@@ -165,6 +170,10 @@ fun BotChatPage(
     }
 
     LaunchedEffect(botId) { controller.open(botId) }
+    // 干净分段集合（dsbot047-clean-parts）：从最近 state 派生，用于「旧分段」对话框的弃置标注
+    val cleanParts = remember(state, botId) { work.keepwriting.core.DsbotModels.cleanPartsOf(state, botId) }
+    // 名册 botId→名称（dsbot047-mentions）：提及 chips 的成员名映射
+    val rosterNames = remember(state) { work.keepwriting.core.Mentions.rosterNames(state) }
     // 首页加载/分段切换完成后滚到底（与网页端重进在底部一致）；列表首位恒有
     // 更早/已到最早头部条目，滚到 rows.size（= 最后一条之后的位）确保最新条完整进视口
     LaunchedEffect(controller.jumpSignal) {
@@ -273,6 +282,8 @@ fun BotChatPage(
                                 fromUser = item.fromUser,
                                 markdown = item.markdown,
                                 via = item.via,
+                                mentions = item.mentionBotIds.map { it to (rosterNames[it] ?: it) },
+                                onOpenMention = onOpenBot,
                                 onLongPress = { mediaUi.menuFor = item },
                                 onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
                                 onOpenLink = onOpenLink,
@@ -719,13 +730,23 @@ fun BotChatPage(
             title = { Text(tr("切换分段", "Switch part")) },
             text = {
                 Column {
-                    parts.forEachIndexed { i, _ ->
+                    parts.forEachIndexed { i, sid ->
+                        // 干净分段（dsbot047-clean-parts）：弃置段置灰并标注，仍可点开查看历史
+                        val isClean = sid in cleanParts
                         TextButton(
                             onClick = {
                                 showPartsDialog = false
                                 controller.openPart(i, parts[i], parts.size)
                             },
-                        ) { Text(tr("分段 ${i + 1}${if (i == parts.lastIndex) "（当前）" else ""}", "Part ${i + 1}${if (i == parts.lastIndex) " (current)" else ""}")) }
+                        ) {
+                            Text(
+                                tr(
+                                    "分段 ${i + 1}${if (i == parts.lastIndex) "（当前）" else ""}${if (isClean) " · 已弃置" else ""}",
+                                    "Part ${i + 1}${if (i == parts.lastIndex) " (current)" else ""}${if (isClean) " · discarded" else ""}",
+                                ),
+                                color = if (isClean) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
+                            )
+                        }
                     }
                 }
             },
@@ -804,6 +825,8 @@ internal fun MessageBubble(
     fromUser: Boolean,
     markdown: String,
     via: String? = null,
+    mentions: List<Pair<String, String>> = emptyList(),
+    onOpenMention: (String) -> Unit = {},
     onLongPress: () -> Unit,
     onCopyBlock: (String) -> Unit,
     onOpenLink: (String, Boolean) -> Unit,
@@ -839,6 +862,27 @@ internal fun MessageBubble(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
             )
+        }
+        if (mentions.isNotEmpty()) MentionChips(mentions, onOpenMention)
+    }
+}
+
+/** 0.4.7 提及 chips（dsbot047-mentions）：去重保序的「@成员名」，点按跳对应 Bot 私聊。 */
+@Composable
+internal fun MentionChips(mentions: List<Pair<String, String>>, onOpenMention: (String) -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp, start = 4.dp, end = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        for ((botId, label) in mentions.take(6)) {
+            AssistChip(
+                onClick = { onOpenMention(botId) },
+                label = { Text("@$label", style = MaterialTheme.typography.labelSmall) },
+                modifier = Modifier.height(24.dp),
+            )
+        }
+        if (mentions.size > 6) {
+            Text("+${mentions.size - 6}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.align(Alignment.CenterVertically))
         }
     }
 }
@@ -908,6 +952,8 @@ private fun ChatActionRow(controller: ChatController, parts: List<String>, onPic
                 if (parts.size > 1) {
                     DropdownMenuItem(text = { Text(tr("旧分段", "Earlier parts")) }, onClick = { overflow = false; onPickPart() })
                 }
+                // 开干净新段（dsbot047-clean-parts）：0.4.7 /new-part 命令，bare 起步不接续旧段
+                DropdownMenuItem(text = { Text(tr("开干净新段", "Start clean part")) }, onClick = { overflow = false; controller.newPart(clean = true) })
                 DropdownMenuItem(text = { Text(tr("统计", "Stats")) }, onClick = { overflow = false; controller.showStats() })
                 DropdownMenuItem(text = { Text(tr("详情", "Details")) }, onClick = { overflow = false; onOpenDetails() })
             }

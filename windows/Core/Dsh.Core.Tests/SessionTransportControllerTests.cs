@@ -78,7 +78,7 @@ public sealed class SessionTransportControllerTests
         return dir;
     }
 
-    private static HttpResponseSpec StandardApiReply(HttpRequestSpec req, string updateFixture = "update-check-043.json")
+    private static HttpResponseSpec StandardApiReply(HttpRequestSpec req, string updateFixture = "update-check-047.json")
     {
         var body = Encoding.UTF8.GetString(req.Body ?? []);
         if (body.Contains("\"endpoint\":\"update-check\""))

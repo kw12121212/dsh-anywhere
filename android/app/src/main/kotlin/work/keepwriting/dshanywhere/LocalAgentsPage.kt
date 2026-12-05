@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -54,6 +55,13 @@ private sealed interface LaModels {
     data class Failed(val text: String) : LaModels
 }
 
+/** 0.4.7 订阅配额展开行状态（dsbot047-local-agent-quota）。 */
+private sealed interface LaQuota {
+    data object Loading : LaQuota
+    data class Ok(val quota: LocalAgents.Quota) : LaQuota
+    data class Failed(val text: String) : LaQuota
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LocalAgentsPage(api: ManageApi) {
@@ -69,6 +77,7 @@ fun LocalAgentsPage(api: ManageApi) {
     var profileRemoving by remember { mutableStateOf<LocalAgents.Profile?>(null) }
     var copied by remember { mutableStateOf<String?>(null) }
     val models = remember { mutableStateMapOf<String, LaModels>() }
+    val quotas = remember { mutableStateMapOf<String, LaQuota>() }
     // 列表读取的代次：重读与刷新的应答不可取消、可能乱序到达，只采用最新一次（评审发现：旧应答后到会让已删除项复现）
     val gen = remember { intArrayOf(0) }
     val R = LocalAgents.Requests
@@ -113,6 +122,24 @@ fun LocalAgentsPage(api: ManageApi) {
                 is DsbotApi.Result.Failure -> LaModels.Failed(BotManage.errorText(null, null))
             }
         }
+    }
+
+    /** 0.4.7 配额读取：refresh=true 绕过服务端 60 秒缓存（刷新按钮用）。 */
+    fun loadQuota(route: String, refresh: Boolean) {
+        quotas[route] = LaQuota.Loading
+        api.read("local-agent-quota", R.quota(route, refresh)) { r ->
+            if (!quotas.containsKey(route)) return@read
+            quotas[route] = when (r) {
+                is DsbotApi.Result.Ok -> LocalAgents.decodeQuota(r.value)?.let { LaQuota.Ok(it) }
+                    ?: LaQuota.Failed(tr("服务端应答无法识别", "The server answer could not be read"))
+                is DsbotApi.Result.BotError -> LaQuota.Failed(BotManage.errorText(r.code, r.message))
+                is DsbotApi.Result.Failure -> LaQuota.Failed(BotManage.errorText(null, null))
+            }
+        }
+    }
+    fun toggleQuota(route: String) {
+        if (quotas.containsKey(route)) { quotas.remove(route); return }
+        loadQuota(route, refresh = false)
     }
 
     /** 配置档写端点成功后直接采用应答视图（add/update 回单条目，remove 回整表），不整页重扫慢端点；
@@ -177,6 +204,7 @@ fun LocalAgentsPage(api: ManageApi) {
                             }
                         }
                         ModelsRow(models[d.route]) { toggleModels(d.route) }
+                        if (d.supportsQuota) QuotaRow(quotas[d.route], onToggle = { toggleQuota(d.route) }, onRefresh = { loadQuota(d.route, refresh = true) })
                         if (d.supportsProfiles) {
                             // 0.4.3 配置档：该 CLI 的独立账号/目录实例（路由 local-<cli>@<id>）
                             val cliProfiles = view.profiles.filter { it.baseRoute == d.route }
@@ -371,6 +399,62 @@ private fun ModelsRow(state: LaModels?, onToggle: () -> Unit) {
             style = MaterialTheme.typography.bodySmall,
         )
     }
+}
+
+/** 0.4.7 配额展开行（dsbot047-local-agent-quota）：组/窗口只读展示 + 刷新；unsupported/error 可读降级。 */
+@Composable
+private fun QuotaRow(state: LaQuota?, onToggle: () -> Unit, onRefresh: () -> Unit) {
+    TextButton(onClick = onToggle) { Text(if (state == null) tr("配额", "Quota") else tr("收起配额", "Hide quota")) }
+    when (state) {
+        null -> Unit
+        LaQuota.Loading -> Text(tr("正在读取…", "Reading…"), style = MaterialTheme.typography.bodySmall)
+        is LaQuota.Failed -> Text(state.text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+        is LaQuota.Ok -> {
+            val q = state.quota
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                LocalAgents.quotaStatusText(q)?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                for (g in q.groups) {
+                    Text(g.label, style = MaterialTheme.typography.bodyMedium)
+                    g.description?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    for (w in g.windows) {
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                            Text(w.window, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            if (w.disabled) {
+                                Text(tr("已禁用", "Disabled"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            } else {
+                                val f = w.remainingFraction
+                                if (f != null) {
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        progress = { f.coerceIn(0.0, 1.0).toFloat() },
+                                        modifier = Modifier.padding(horizontal = 8.dp).width(96.dp),
+                                    )
+                                    Text("${(f.coerceIn(0.0, 1.0) * 100).toInt()}%", style = MaterialTheme.typography.bodySmall)
+                                } else {
+                                    Text(tr("余量未知", "Unknown"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                        w.resetAt?.let { Text(tr("重置于 ", "Resets at ") + formatQuotaTime(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    q.fetchedAt?.let { Text(tr("取于 ", "Fetched at ") + formatQuotaTime(it), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    TextButton(onClick = onRefresh) { Text(tr("刷新", "Refresh")) }
+                }
+            }
+        }
+    }
+}
+
+/** resetAt/fetchedAt（ISO 8601）→ 本地时间 MM-dd HH:mm；解析失败原样显示。 */
+private fun formatQuotaTime(iso: String): String = try {
+    java.time.format.DateTimeFormatter.ofPattern("MM-dd HH:mm").format(
+        java.time.Instant.parse(iso).atZone(java.time.ZoneId.systemDefault()),
+    )
+} catch (e: Exception) {
+    iso
 }
 
 /** 新增或修改自定义 Agent（网页端 AgentForm）：名称、命令、参数；本地校验后发送，成功后 [onSaved]。 */

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot047-clean-parts
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: 0.4.7 引入干净分段（cleanParts：因内容拦截或用户手动 clean 结束的段，不接续不继承）与 /new-part 命令（manual/clean 参数），Android 客户端无法标注弃置分段、无法主动开干净新段
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 用户可见状态
+    answer: 私聊分段列表对干净分段显示「已弃置」标注（置灰）；私聊提供「开干净新段」入口（new-part manual+clean），成功后进入 bare 起步的新段；旧远端拒绝时显示可读原因
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 请求者全面升级 0.4.7；0.4.7 release notes 的 team-wide /new-part 命令与 clean-part recovery
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不做群聊分段 UI（rooms[].cleanParts 只解码不展示）；不做 mentionRefs 渲染（dsbot047-mentions）；不改溢出修复卡行为
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: 聊天侧 0.4.7 新功能之一，沿上游 /new-part 命令语义
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

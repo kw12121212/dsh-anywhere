@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot047-mentions
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: 问题定义
+    answer: 0.4.7 起 chat/room-chat/group-rows 的 user/bot/post item 携带 mentionRefs（@提及的 UTF-16 偏移与 botId），Android 无任何提及可见性，群消息里谁被喊了不可辨识
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 期望的可观察结果？
+    context: 用户可见状态
+    answer: 带提及的消息在气泡旁显示「@成员名」chips（按名册着色，点按跳对应私聊/群成员），被 vault 脱敏的消息无 mentionRefs 时自然无 chips；0.4.3 远端无字段不变
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发这次变更？
+    context: 直接动因
+    answer: 0.4.6/0.4.7 的 mentions 功能（release notes 与源码 mentions.js）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本次不做什么？
+    context: 非目标
+    answer: 不做 markdown 内联高亮（需解析器源偏移映射，另行规划）；不做 session-mentions 补拉（chat/room-chat/group-rows 与 feed message 事件的 item 已直接携带 mentionRefs，无补拉场景）；不做群发送 @ 补全增强（已有）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 如何理解请求原话？
+    context: 解读
+    answer: 聊天侧 0.4.7 新功能；v1 以 chips 呈现，内联高亮为后续增强
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

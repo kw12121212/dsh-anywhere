@@ -5,6 +5,9 @@ package work.keepwriting.core
  * local-agent-models 应答解码、简短版本、登录状态文案、自定义 Agent 表单校验与参数切分、local-agent-* 请求体；
  * 0.4.3 配置档（dsbot043-local-agent-profiles）：profiles 解码、supportsProfiles 标记、id 规范化后校验（trim+lowercase 再
  * ^[a-z0-9][a-z0-9_-]{0,31}$，服务端 validateProfile 同款，cf. lesson-d91b39）、名称限长 32、profile-add/update/remove 请求体。
+ * 0.4.7 订阅配额（dsbot047-local-agent-quota）：detected 条目 supportsQuota 条件键、local-agent-quota 三态应答解码
+ * （{status, fetchedAt, groups[{label,description,windows[{window,remainingFraction,resetAt,disabled}]}],
+ * unsupportedReason, error}）、请求构造（基础路由 + refresh）与可读降级文案。
  * 复刻 ds-bot 0.4.3 的 src/host/local-agents/index.js（localAgentsEndpoint、profileViewOf、findProfile）与 engines.js
  * （validateProfile、PROFILE_ID_RE、supportsProfile）（tech/dsbot-api 的 local-agent-endpoints）。0.3.6 已有，入口不门控。
  */
@@ -20,8 +23,31 @@ object LocalAgents {
     /** 配置档名称上限（服务端 validateProfile slice(0,32)；自定义 Agent 名称才是 40）。 */
     const val PROFILE_NAME_MAX = 32
 
-    data class Detected(val route: String, val name: String, val path: String?, val version: String?, val signIn: String?, val signedIn: Boolean?, val supportsProfiles: Boolean = false)
+    data class Detected(
+        val route: String,
+        val name: String,
+        val path: String?,
+        val version: String?,
+        val signIn: String?,
+        val signedIn: Boolean?,
+        val supportsProfiles: Boolean = false,
+        /** 0.4.7 订阅配额探测可用（detected 条目条件键；缺省 false——0.4.3- 远端无此键）。 */
+        val supportsQuota: Boolean = false,
+    )
     data class Custom(val id: String, val name: String, val command: String, val args: List<String>, val route: String?, val available: Boolean)
+
+    /** 0.4.7 local-agent-quota 应答：三态（ok 带 groups；unsupported 带 unsupportedReason；error 带 error 键），全部字段容错缺省。 */
+    data class QuotaWindow(val window: String, val remainingFraction: Double?, val resetAt: String?, val disabled: Boolean)
+    data class QuotaGroup(val label: String, val description: String?, val windows: List<QuotaWindow>)
+    data class Quota(
+        val status: String,
+        val fetchedAt: String?,
+        val groups: List<QuotaGroup>,
+        val unsupportedReason: String?,
+        val error: String?,
+    ) {
+        val isOk: Boolean get() = status == "ok"
+    }
 
     /** 0.4.3 配置档条目（profileViewOf）：configDir 为实际生效目录、customConfigDir 为用户自设（null 即宿主托管）、env 只读展示。 */
     data class Profile(
@@ -54,6 +80,7 @@ object LocalAgents {
                     route, d.str("name") ?: route, d.str("path")?.takeIf { it.isNotEmpty() }, d.str("version")?.takeIf { it.isNotEmpty() },
                     d.str("signIn")?.takeIf { it.isNotBlank() }, (d.members["signedIn"] as? Json.Value.BoolValue)?.value,
                     (d.members["supportsProfiles"] as? Json.Value.BoolValue)?.value == true,
+                    (d.members["supportsQuota"] as? Json.Value.BoolValue)?.value == true,
                 )
             },
             custom = o.objects("custom").mapNotNull { c ->
@@ -96,6 +123,52 @@ object LocalAgents {
             val id = o.str("id")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
             Model(id, o.str("name")?.takeIf { it.isNotEmpty() } ?: id)
         }
+
+    private fun Json.Value.Object.dbl(k: String): Double? =
+        (members[k] as? Json.Value.NumberValue)?.raw?.toDoubleOrNull()
+
+    /** 0.4.7 local-agent-quota 应答；非对象或无 status 为 null（调用方按读取失败处理）。 */
+    fun decodeQuota(value: Json.Value?): Quota? {
+        val o = value as? Json.Value.Object ?: return null
+        val status = o.str("status")?.takeIf { it.isNotEmpty() } ?: return null
+        return Quota(
+            status = status,
+            fetchedAt = o.str("fetchedAt")?.takeIf { it.isNotBlank() },
+            groups = o.objects("groups").mapNotNull { g ->
+                val label = g.str("label")?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                QuotaGroup(
+                    label,
+                    g.str("description")?.takeIf { it.isNotBlank() },
+                    g.objects("windows").mapNotNull { w ->
+                        val window = w.str("window")?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                        QuotaWindow(window, w.dbl("remainingFraction"), w.str("resetAt")?.takeIf { it.isNotBlank() }, (w.members["disabled"] as? Json.Value.BoolValue)?.value == true)
+                    },
+                )
+            },
+            unsupportedReason = o.str("unsupportedReason")?.takeIf { it.isNotBlank() },
+            error = o.str("error")?.takeIf { it.isNotBlank() },
+        )
+    }
+
+    /** local-agent-quota 的 route 参数：条目 route 去本地前缀与配置档后缀（local-antigravity@work → antigravity）。 */
+    fun baseRouteForQuota(route: String): String = route.removePrefix("local-").substringBefore('@')
+
+    /** unsupported/error 状态的可读降级（status=ok 且有可显示窗口时为 null）。 */
+    fun quotaStatusText(q: Quota): String? = when (q.status) {
+        "ok" -> if (q.groups.all { it.windows.isEmpty() }) I18n.tr("没有可用的配额信息。", "No quota information available.") else null
+        "unsupported" -> when (q.unsupportedReason) {
+            "engine" -> I18n.tr("该引擎不支持配额探测。", "This engine does not support quota probing.")
+            "unavailable" -> I18n.tr("未在电脑上检出该 CLI，无法探测配额。", "The CLI was not detected on the computer; quota cannot be probed.")
+            "version" -> I18n.tr("该 CLI 版本过旧，不支持配额探测。", "The CLI is too old to probe quota.")
+            else -> I18n.tr("此 Agent 不支持配额探测。", "This agent does not support quota probing.")
+        }
+        else -> when (q.error) {
+            "timeout" -> I18n.tr("配额探测超时，请稍后再试。", "Quota probing timed out. Try again later.")
+            "probe-failed" -> I18n.tr("配额探测失败，请稍后再试。", "Quota probing failed. Try again later.")
+            "invalid-response" -> I18n.tr("CLI 的配额应答无法识别。", "The CLI quota answer could not be read.")
+            else -> I18n.tr("配额探测出错，请稍后再试。", "Quota probing failed. Try again later.")
+        }
+    }
 
     /** 简短版本（网页端 shortVersion）：去掉结尾括号说明与开头的程序名。 */
     fun shortVersion(version: String?): String {
@@ -142,6 +215,9 @@ object LocalAgents {
         fun list() = "{}"
         fun refresh() = "{}"
         fun models(route: String) = "{\"route\":" + q(route) + "}"
+
+        /** 0.4.7 local-agent-quota：route 为基础路由（baseRouteForQuota）；refresh=true 绕过服务端 60 秒缓存。 */
+        fun quota(route: String, refresh: Boolean) = "{\"route\":" + q(baseRouteForQuota(route)) + ",\"refresh\":$refresh}"
         fun add(name: String, command: String, args: String) = "{" + form(name, command, args) + "}"
         fun update(id: String, name: String, command: String, args: String) = "{\"id\":" + q(id) + "," + form(name, command, args) + "}"
         fun remove(id: String) = "{\"id\":" + q(id) + "}"
