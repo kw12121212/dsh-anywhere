@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-theme-system
+  status: proposed
+summary:
+  what:
+    - 新建 android/app 的 ui/theme 主题模块：AppTheme 包装 MaterialTheme（colorScheme 由调用方传入，MainActivity 现有 teamColorScheme/TeamPrefs.palette 逻辑不变），提供中文友好行高的 Typography、取 DesignTokens.RADIUS 的 Shapes、取 DesignTokens.SPACING 的 Dimens 与 ExtendedColors（语义色 fg/container 与 Bot 色，按明暗取值，经 CompositionLocal 提供）
+    - 替换 app 源码中全部 Color(0x 字面量：TeamPage 与 RoomChatPage 两份不一致的 Bot 颜色映射合并为 ExtendedColors.bot(name)；NativeShell/BotTaskDetailPage/RoomBoardPage/DeepSeekServicesPage 状态色、MarkdownText 链接色、PendingDockViews 差异色、ViewCardView 语义色调与图表调色板、UsagePages MODEL_INKS、TeamPrefsPage/SettingsOverviewPage/BotManagePages/ChatBackgrounds 动态拼色改走主题模块帮助函数；grep Color(0x 仅命中 ui/theme
+  why:
+    - tech/design-tokens 的 design-tokens-single-source MUST 禁止视图层散落与令牌漂移的硬编码色值：现状 39 处 Color(0x 分布 14 个文件，TeamPage 与 RoomChatPage 两份 Bot 颜色映射不一致（后者仅 5 色且缺 yellow/cyan/magenta/gray/deepseek），群聊内未知色 Bot 的显示色与团队页不同
+    - android-ui-polish 的外壳、状态反馈、团队首页、聊天页、设置页打磨（roadmap depends_on）都以主题模块的 Typography/Shapes/Dimens/ExtendedColors 为共同基础，本变更是它们的前置
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/ 包：AppTheme、Typography、Shapes、Dimens、ExtendedColors 与 fromRgb 帮助函数
+    - 14 个文件的 Color(0x 替换：TeamPage、RoomChatPage、ViewCardView、UsagePages、SettingsOverviewPage、PendingDockViews、NativeShell、ChatBackgrounds、BotTaskDetailPage、TeamPrefsPage、RoomBoardPage、MarkdownText、DeepSeekServicesPage、BotManagePages
+    - 浅/深色主要页面前后对照截图证据（布局与信息层次无回归、语义色处对比度达标）
+    - 'MainActivity 换用 AppTheme；未连接分支（无团队偏好）统一取 DeepSeek 默认主题（浅色 #4d6bfe、深色 #5b7bff，明暗按本机外观），去掉 Android 12+ 动态配色与 Material 默认色分支（intake android-unconnected-palette 决议）'
+  out:
+    - 不拆 NativeShell 路由、不接 Scaffold/TopAppBar 与页面过渡（android-shell-scaffold 承接）
+    - 不做统一状态页、Snackbar、列表骨架占位（android-state-feedback 承接）
+    - 不修改 testdata/design/tokens.json 与 android/core（shared-design-tokens 已交付；图表色阶 MODEL_INKS 与 ViewCard PALETTE 照值搬入主题模块，不新增共享令牌）
+    - 不动 macOS/Windows 端与 Electron 客户端，不引入自定义字体文件
+unchanged_behavior:
+  - 已连接团队时界面配色仍取 TeamPrefs.palette（团队主题与强调色、明暗按本机外观），dsbot-prefs-theme 全部场景保持不变
+  - TeamPrefs.THEMES/ACCENTS 取值与 teamColorScheme 的映射关系不变
+  - 聊天背景预设的取值与呈现不变（仅颜色构造改走主题模块帮助函数）
+  - 除语义色对齐令牌、ViewCardView 大号数值改语义容器配对色、未连接分支按 intake 决议外，其余页面浅/深色布局与信息层次与现状一致
+roadmap:
+  milestone: android-ui-polish
+  planned_change: android-theme-system

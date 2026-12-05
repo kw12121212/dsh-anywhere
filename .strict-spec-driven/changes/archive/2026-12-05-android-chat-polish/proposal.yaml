@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-chat-polish
+  status: proposed
+summary:
+  what:
+    - 聊天页（私聊 BotChatPage 与群聊 RoomChatPage）打磨：输入区加 imePadding 并核对 Android 15+ edge-to-edge 下与停靠区的叠放；会话操作行（私聊 5 个、群聊 7 个文本按钮）改为图标工具栏并把低频项收进溢出菜单（图标带 contentDescription）；图片消息由「🖼️ 文件名」文本行改为内联缩略图（点按进既有图片查看器）；去掉单击气泡即复制，复制只保留在既有长按菜单；相邻消息间隔超过阈值（5 分钟）插入时间分隔（time 缺失不插，纯逻辑下沉 core ChatRender）；附件入口 AlertDialog 改 ModalBottomSheet 并统一两页样式；移除附件「✕」改 Icons.Filled.Close；群聊发言者头像（图片优先、首字母回退）；气泡圆角/间距取主题令牌并在聊天背景（颜色/渐变/图片）上保持可读。
+  why:
+    - 聊天页是应用最高频界面：文本按钮行占空间且扫读效率低；点按气泡即复制易误触；图片消息只有文字占位，体验与网页端差距大；键盘弹出时输入区在 Android 15+ edge-to-edge 下会被遮挡或与停靠区叠放错误；附件入口 AlertDialog 不符合 Material 3 底部面板惯例。android-ui-polish 里程碑要求聊天页达到现代 IM 的交互基线，且不新增协议端点。
+scope:
+  in:
+    - android/app 的 BotChatPage.kt、RoomChatPage.kt、ChatBarViews.kt、ChatMedia.kt、ChatViewers.kt、ChatBackgrounds.kt、PendingDockViews.kt；android/core 的 ChatRender.kt/RoomChat.kt/LiveSync.kt（时间分隔纯逻辑与交界判定）；既有 dsbot-reader-files 长按菜单、dsbot043-attachments 附件实现、dsbot-chat-cache 滚动恢复、dsbot043-appearance 聊天背景与 appearance 偏好。
+  out:
+    - 私聊与群聊两页的输入区、操作工具栏、消息渲染（缩略图/时间分隔/头像/气泡）、附件入口统一为图标+底部面板形态；core ChatRender/RoomChat/LiveSync 增时间分隔条目与交界判定并受 JVM 测试锁定；不改 DS-Bot 协议端点、不新增请求类型；停靠区（PendingDock）与聊天条（ChatBars）行为不变。
+unchanged_behavior:
+  - 聊天收发、插话/排队、语音听写、侧问、分段切换、统计/详情等会话操作的目标行为不变（仅呈现形态变化）；图片查看器、长按菜单项（复制整条/选择文字）不变；停靠区与聊天条组件不动；聊天背景设置与 veil/dim/blur 可读性机制沿用。
+roadmap:
+  milestone: android-ui-polish
+  planned_change: android-chat-polish

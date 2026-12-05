@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-cdf3be
+  title: Compose 派生状态必须读快照源，直读普通字段不触发重组
+category: ui
+status: active
+created_at: '2026-12-04T17:44:05.924Z'
+updated_at: '2026-12-04T17:44:05.924Z'
+context: android-shell-scaffold 给外壳 TopAppBar 加返回箭头：navigationIcon lambda 判定 !connection.navigator.atRoot，模拟器上聊天页箭头不出现（根页判定一直为真）
+observation: ShellNavigator.atRoot 最初直读 core.NavStack.atRoot()（普通字段），title lambda 因读 connection.page（mutableStateOf）而重组，navigationIcon lambda 没有读取任何快照状态所以保持首次组合结果——根页无箭头的初始状态被冻结
+takeaway: 组合 lambda（title/navigationIcon/actions 等）里做条件渲染时，判定值必须从 mutableStateOf 快照链上派生（如 val atRoot get() = page == Team），不能直读非快照字段；纯逻辑类下沉 core 后要经快照镜像暴露给组合层
+applies_when: 给 Compose 界面新增依赖连接器/控制器内部状态的 conditional UI，尤其下沉了纯逻辑类（core）再用 mutableStateOf 包镜像的场景
+occurrences:
+  - origin: android-shell-scaffold
+    date: '2026-12-04'
+    evidence: ShellNavigator.kt 的 atRoot 注释与修复（page == ShellPage.Team）；修复前模拟器 smoke 截图 smoke-botchat.png 无箭头、修复后 smoke-botchat2.png 有箭头

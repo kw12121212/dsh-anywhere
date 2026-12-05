@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-a11y-acceptance
+approach:
+  - 三段式收尾：先修（静态扫描定位的确定性违规：IconButton 以 size 压掉默认最小交互强化、自定义 ColorDot 无 48dp 触控、工作/空闲状态点纯颜色、小尺寸可点击精查），再验（api31 上 浅/深 × 中/英 矩阵截图——语言经设置页、深色经 App 内外观设置——加 TalkBack 或语义树等价走查），后清（走查发现的残留按限于本里程碑区域修复并留证据）。扫描用脚本化静态分析（Icon 调用窗口查 desc、小尺寸 grep + 人工核可点击性），矩阵采集用 adb 脚本逐页面导航截屏，归档证据附 NOTES 说明对照关系与限制。
+decisions:
+  touch-target-floor:
+    decision: FabMenuItem 的小 FloatingActionButton（40dp）提升触控区到 48dp：优先 minimumInteractiveComponentSize 保视觉尺寸、扩触控区；其余 36dp 及以下元素逐个核可点击性，可点击者同样处理，纯装饰（头像图、行内非交互图标）不动。
+    rationale: Material 无障碍触控下限 48dp；SmallFAB 40dp 是明确违规且处于高频新建路径；装饰元素扩大反而破坏行视觉。
+  status-dot-shape:
+    decision: 团队条目工作/空闲状态点（TeamEntryRow 12dp）改为形状可辨：工作中=实心圆+外圈同心描边环，空闲=仅空心描边圆；并加 semantics contentDescription（工作中/空闲，随 tr 双语）。
+    rationale: 纯颜色通道对色觉障碍与高对比模式不可辨；实心+环 vs 空心是形状差异，配朗读名构成双通道；改动局限在既有 12dp 点位不扰动行布局。
+  matrix-collection:
+    decision: 矩阵采集：对每个页面固定导航路径，在 浅/深 × 中/英四态各截一张，文件名 <page>-<light|dark>-<zh|en>.png 成组归档。深色一律经 App 内 设置→外观→Dark（系统 cmd uimode night 切换会触发 config change 杀 activity 回桌面，实测弃用；App 内外观与系统深色同主题视觉等价）；语言经设置页 LanguageCard 即时切换。首次设置页在 pm clear 后采集，语言跟随系统 config（zh 态经 settings 直写不刷新 activity 配置，如实缺失）；停靠区与私聊同屏，由私聊四态证据承载。对照关系与限制写入 NOTES.md。
+    rationale: 外层循环页面、内层循环外观/语言，减少切换次数；文件名成组便于评审对照；沿用 api31 与既有 before 同设备保证可比；采集方式的两次实测修正（uimode 弃用、首启 zh 不可达）如实落入决策文本与证据说明。
+  talkback-or-equivalent:
+    decision: 优先启用真 TalkBack（settings put secure enabled_accessibility_services com.google.android.marvin.talkback/.TalkBackService，api31 google_apis 镜像通常内置）；不可用时退化为 uiautomator 语义树断言：主流程各页 dump 中所有 clickable=true 节点具备非空 text 或 content-desc，并对关键图标按钮逐个核对朗读名；无论哪种方式都在证据 NOTES 记录实际采用与限制。
+    rationale: AOSP 缺 Google TalkBack 时不能伪造走查结论；语义树断言是 TalkBack 朗读输入面的等价检查，限制如实标注。
+alternatives:
+  - option: 用 Compose 测试(JUnit)断言语义树
+    reason: app 模块无设备无关的 Robolectric/Compose-UI 测试基建，为一项验收引入新基建超出收尾范围；设备实机 dump 已等价覆盖。
+risks:
+  - 22 张矩阵逐张导航耗时且 uiautomator 偶发抖动（已知先例）；TalkBack 可能缺失；走查发现跨区域问题超范围——按 planned change 约束只修本里程碑区域，跨区域问题如实记录不扩 scope。

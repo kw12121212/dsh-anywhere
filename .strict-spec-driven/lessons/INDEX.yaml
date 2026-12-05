@@ -161,6 +161,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/swift-substring-string-nsrange-range-string-subs-c20c71.yaml
+    mutablestatelist-size-launchedeffect-showsnackba-28b7ba:
+      title: 以 mutableStateList.size 作 LaunchedEffect 键的消费循环会在收缩时取消在途 showSnackbar
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/mutablestatelist-size-launchedeffect-showsnackba-28b7ba.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -299,6 +304,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-d91b39.yaml
+    lesson-dfac5b:
+      title: 证据工作流必须先证实安装的是新构建
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-dfac5b.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -393,7 +403,7 @@ categories:
     adb-input-text-gboard-dump-01416f:
       title: 模拟器验收：adb input text 会被 Gboard 自动更正污染，输入后必须 dump 验证字段内容
       status: active
-      occurrences: 3
+      occurrences: 4
       path: .strict-spec-driven/lessons/tooling/adb-input-text-gboard-dump-01416f.yaml
     delta-tech-modified-enforcement-3057b5:
       title: delta-tech MODIFIED 按整规则替换合并：不带完整规则体（含 enforcement）会丢内容
@@ -476,3 +486,23 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/swipe-dfa893.yaml
+    spec-teamprefs-null-2e6d71:
+      title: 页面配色 spec 先核运行时状态生命周期：teamPrefs 冷启动为 null、会话中途失效仍保持团队偏好
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/spec-teamprefs-null-2e6d71.yaml
+    compose-cdf3be:
+      title: Compose 派生状态必须读快照源，直读普通字段不触发重组
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/compose-cdf3be.yaml
+    compose-composition-d007ed:
+      title: Compose 减少动态效果判定缓存于页面 composition，改系统开关后须重进页面
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/compose-composition-d007ed.yaml
+    m3-swipetodismissbox-enable-anchors-124f8e:
+      title: m3 SwipeToDismissBox enable 方向动态切换后 anchors 不重建
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/m3-swipetodismissbox-enable-anchors-124f8e.yaml

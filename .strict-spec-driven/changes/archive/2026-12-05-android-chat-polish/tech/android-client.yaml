@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    android-chat-page-anatomy:
+      strength: SHOULD
+      statement: 聊天页（私聊/群聊/侧问共用族）界面基线：输入容器（发送行、排队/插话栏、听写条）统一带 imePadding 且随输入法上移；会话操作一律经图标工具栏（高频常驻）+溢出菜单（低频文本项）承载，不得平铺整行 TextButton；附件入口用共享 ModalBottomSheet（相册/拍照/文件），不用 AlertDialog；聊天内联图片一律经 ChatMedia 的 image(preview=true) 通道取数并按 attachmentId 进程内缓存，不得自连 image 端点、引入图片库或用「🖼️ 文件名」emoji 文本行占位；消息时间分隔由 core ChatRender 纯逻辑插入（阈值常量、缺失不插），页面层不自算；群聊头像按团队条目取图、无图回退团队色圆底+首字符。
+      rationale: android-chat-polish 建立聊天页形态基线；后续 android-a11y-acceptance 与聊天相关迭代会继续触碰此区域，无基线则文本按钮行、emoji 占位与旁路取图会回潮。
+      enforcement:
+        method: review
+        detail: 评审 grep 聊天页族文件新增的整行 TextButton 会话操作、AlertDialog 附件入口、🖼️ 占位行与绕过 ChatMedia 的 api.image 直调；新会话动作应落工具栏常驻或溢出；新增图标按 android-icons-core-only 核查。
+      examples:
+        good:
+          - IconButton(自绘 QuoteIcon, contentDescription=tr("引用","Quote")) 常驻；溢出 DropdownMenuItem 文本项承载「统计」
+        bad:
+          - Row { TextButton(统计) TextButton(详情) … } 平铺回潮；Image(ref) 直链渲染绕过 preview 缓存
+  MODIFIED: {}
+  REMOVED: {}

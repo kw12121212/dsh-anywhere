@@ -11,10 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
@@ -29,7 +31,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -118,6 +124,14 @@ fun RoomChatPage(
 
     // 名册先于首读设置：成员名称与颜色以 state.bots 为先（dsbot-group-rounds）
     val roster = remember(state) { RoomChat.roster(state) }
+    // 团队条目索引（android-chat-polish）：群聊发言者头像按 botId 匹配（图片优先/首字符回退）
+    val speakerEntries = remember(state) {
+        state?.let { raw ->
+            work.keepwriting.core.DsbotModels.decodeState(raw)?.let { s ->
+                work.keepwriting.core.TeamHome.assemble(s).sections.flatMap { sec -> sec.entries }.associateBy { it.id }
+            }
+        } ?: emptyMap()
+    }
     SideEffect { controller.roster = roster }
     LaunchedEffect(roomId) { controller.open(roomId) }
     LaunchedEffect(controller.jumpSignal) {
@@ -141,7 +155,9 @@ fun RoomChatPage(
     // 聊天背景（dsbot043-appearance）：群自身背景优先、无则团队背景；三层绘制垫在整个页面之下
     Box(modifier = Modifier.fillMaxSize()) {
         background?.let { ChatBackgroundLayer(it, pictureOf) }
-    Column(modifier = Modifier.fillMaxSize()) {
+    // 输入容器随键盘上移（android-chat-polish）：API≤34 adjustResize 下 ime inset 已被窗口消费、此处为空操作；
+    // Android 15+ edge-to-edge 下输入区由 imePadding 抬到键盘上方
+    Column(modifier = Modifier.fillMaxSize().imePadding()) {
         // 群头像头部（dsbot043-presets-room-avatar）：有照片时显示头像与群名；无照片不占位
         rememberAvatarImage(entry?.avatar, entry?.avatarRef, roomId = roomId, api = avatarApi)?.let { bmp ->
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
@@ -213,7 +229,10 @@ fun RoomChatPage(
         }
         Box(modifier = Modifier.weight(1f)) {
             if (controller.rows.isEmpty() && controller.outbox.isEmpty()) {
-                Text(tr("群聊还没有消息", "No messages in this group yet"), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.align(Alignment.Center))
+                work.keepwriting.dshanywhere.ui.components.StatusPanel(
+                    title = tr("群聊还没有消息", "No messages in this group yet"),
+                    modifier = Modifier.align(Alignment.Center),
+                )
             } else {
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     if (controller.canLoadEarlier) {
@@ -231,12 +250,18 @@ fun RoomChatPage(
                                 speakerName = item.speakerName,
                                 speakerColorKey = item.speakerColor,
                                 via = item.via,
-                                onCopy = { clipboard.setText(AnnotatedString(item.markdown)) },
                                 onLongPress = { mediaUi.menuFor = item },
                                 onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
                                 onOpenLink = onOpenLink,
                                 // 群里被截断的长帖：「阅读全文」经 file-text（dsbot-reader-files）
                                 onReadFull = if (item.wholeFileJson != null && media != null) ({ mediaUi.menuFor = null; mediaUi.readFull(media, item.wholeFileJson!!) { controller.postNotice(it) } }) else null,
+                                // 发言者头像（android-chat-polish）：按名册 botId 匹配团队条目（图片优先/首字符回退）
+                                speakerAvatar = if (!item.fromUser && item.speakerName != null) ({
+                                    val spName = item.speakerName
+                                    val spBotId = item.speakerBotId
+                                    val spColor = item.speakerColor
+                                    ChatSpeakerAvatar(entry = spBotId?.let(speakerEntries::get), name = spName ?: "", colorKey = spColor, api = avatarApi)
+                                }) else null,
                             )
                             is ChatRender.Item.PresentedFile -> PresentedFileRow(
                                 item = item,
@@ -301,15 +326,10 @@ fun RoomChatPage(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                             )
-                            is ChatRender.Item.Image -> Text(
-                                tr("🖼️ ${item.name ?: "图片"}", "🖼️ ${item.name ?: "Image"}"),
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier
-                                    .clickable(enabled = item.attachmentRefJson != null && media != null) {
-                                        mediaUi.gallery = ChatRender.gallery(controller.rows.map { it.item }, item)
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 2.dp),
-                            )
+                            is ChatRender.Item.Image -> ChatImageThumb(item, media, pageSessionId = roomId, onOpen = {
+                                mediaUi.gallery = ChatRender.gallery(controller.rows.map { it.item }, item)
+                            })
+                            is ChatRender.Item.TimeSeparator -> ChatTimeSeparator(item.at)
                         }
                     }
                     // 发送箱本地行（发送中 / 未发送点按重试 / 删除；dsbot-outbox-retry）
@@ -358,15 +378,33 @@ fun RoomChatPage(
         if (controller.streamingText != null || controller.busy) {
             ThinkingPill(modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
         }
-        // 工具行可横向滚动：窄屏英文界面下五个按钮放不下（dsbot-folders 新增「详情」）
-        Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            TextButton(onClick = onOpenSearch) { Text(tr("搜索", "Search")) }
-            if (showBoard) TextButton(onClick = onOpenBoard) { Text(work.keepwriting.core.RoomBoard.Copy.entryLabel(board)) }
-            TextButton(onClick = { controller.showProgress() }) { Text(tr("进度", "Progress")) }
-            TextButton(onClick = { controller.showStats(memberIds, members) }, enabled = members.isNotEmpty()) { Text(tr("统计", "Stats")) }
-            TextButton(onClick = { showGoalDialog = true }) { Text(tr("目标", "Goal")) }
-            TextButton(onClick = { showRefPicker = true }, enabled = members.isNotEmpty()) { Text(tr("＋引用", "+ Quote")) }
-            TextButton(onClick = onOpenDetails) { Text(tr("详情", "Details")) }
+        // 图标工具栏 + 溢出菜单（android-chat-polish，决策 toolbar-overflow-split）：高频「搜索/＋引用」常驻图标，
+        // 低频「进度/统计/目标/详情/群看板」收溢出文本菜单
+        var overflow by remember { mutableStateOf(false) }
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            IconButton(onClick = onOpenSearch) {
+                Icon(Icons.Filled.Search, contentDescription = tr("搜索", "Search"))
+            }
+            IconButton(onClick = { showRefPicker = true }, enabled = members.isNotEmpty()) {
+                QuoteIcon(MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(Modifier.weight(1f))
+            Box {
+                IconButton(onClick = { overflow = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = tr("更多操作", "More actions"))
+                }
+                DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                    if (showBoard) DropdownMenuItem(text = { Text(work.keepwriting.core.RoomBoard.Copy.entryLabel(board)) }, onClick = { overflow = false; onOpenBoard() })
+                    DropdownMenuItem(text = { Text(tr("进度", "Progress")) }, onClick = { overflow = false; controller.showProgress() })
+                    DropdownMenuItem(text = { Text(tr("统计", "Stats")) }, onClick = { overflow = false; controller.showStats(memberIds, members) })
+                    DropdownMenuItem(text = { Text(tr("目标", "Goal")) }, onClick = { overflow = false; showGoalDialog = true })
+                    DropdownMenuItem(text = { Text(tr("详情", "Details")) }, onClick = { overflow = false; onOpenDetails() })
+                }
+            }
         }
         controller.notice?.let {
             Text(
@@ -465,25 +503,15 @@ fun RoomChatPage(
     }
 
     if (showAttachMenu) {
-        AlertDialog(
-            onDismissRequest = { showAttachMenu = false },
-            title = { Text(tr("添加附件", "Add attachment")) },
-            text = {
-                Column {
-                    TextButton(onClick = {
-                        showAttachMenu = false
-                        pickImage.launch(androidx.activity.result.PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ))
-                    }) { Text(tr("从相册选择图片", "Choose from photos")) }
-                    TextButton(onClick = {
-                        showAttachMenu = false
-                        pickFile.launch("*/*")
-                    }) { Text(tr("选择文件", "Choose file")) }
-                }
+        // 附件入口底部面板（android-chat-polish，与私聊共享 ChatAttachSheet；群无拍照入口）
+        ChatAttachSheet(
+            onDismiss = { showAttachMenu = false },
+            onPickPhoto = {
+                pickImage.launch(androidx.activity.result.PickVisualMediaRequest(
+                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                ))
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showAttachMenu = false }) { Text(tr("取消", "Cancel")) } },
+            onPickFile = { pickFile.launch("*/*") },
         )
     }
 
@@ -573,7 +601,7 @@ private fun MessageBubble(
     speakerName: String?,
     speakerColorKey: String?,
     via: String? = null,
-    onCopy: () -> Unit,
+    speakerAvatar: (@Composable () -> Unit)? = null,
     onLongPress: () -> Unit,
     onCopyBlock: (String) -> Unit,
     onOpenLink: (String, Boolean) -> Unit,
@@ -586,28 +614,36 @@ private fun MessageBubble(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalAlignment = if (fromUser && !flat) Alignment.End else Alignment.Start,
     ) {
-        Surface(
-            color = when {
-                flat -> androidx.compose.ui.graphics.Color.Transparent
-                fromUser -> MaterialTheme.colorScheme.primaryContainer
-                else -> MaterialTheme.colorScheme.surfaceVariant
-            },
-            shape = MaterialTheme.shapes.medium,
-            // 点按复制整条；长按出菜单（dsbot-reader-files），链接手势由 MarkdownText 先消费
-            modifier = (if (flat) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)).combinedClickable(onClick = onCopy, onLongClick = { if (!LinkLongPress.recent()) onLongPress() }),
-        ) {
-            Column(modifier = Modifier.padding(if (flat) 4.dp else 10.dp)) {
-                if (flat && fromUser) Text(tr("你", "You"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                if (!fromUser && speakerName != null) {
-                    Text(
-                        speakerName,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = speakerColorKey?.let { speakerColor(it) } ?: MaterialTheme.colorScheme.primary,
-                    )
-                }
-                MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
-                if (onReadFull != null) {
-                    TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }
+        Row(verticalAlignment = Alignment.Top) {
+            // 群聊发言者头像（android-chat-polish）：图片优先/团队色圆底+首字符回退，与名称标识并存
+            if (!fromUser && speakerName != null && speakerAvatar != null && !flat) {
+                speakerAvatar()
+                Spacer(Modifier.width(8.dp))
+            }
+            Surface(
+                color = when {
+                    flat -> androidx.compose.ui.graphics.Color.Transparent
+                    fromUser -> MaterialTheme.colorScheme.primaryContainer
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                },
+                // 气泡圆角取主题令牌（android-chat-polish：large 16dp）。点按不触发复制（易误触，android-chat-polish）；
+                // 长按出菜单（dsbot-reader-files），链接手势由 MarkdownText 先消费
+                shape = MaterialTheme.shapes.large,
+                modifier = (if (flat) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)).combinedClickable(onClick = {}, onLongClick = { if (!LinkLongPress.recent()) onLongPress() }),
+            ) {
+                Column(modifier = Modifier.padding(if (flat) 4.dp else 10.dp)) {
+                    if (flat && fromUser) Text(tr("你", "You"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    if (!fromUser && speakerName != null) {
+                        Text(
+                            speakerName,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = speakerColorKey?.let { work.keepwriting.dshanywhere.ui.theme.AppColors().bot(it) } ?: MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+                    if (onReadFull != null) {
+                        TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }
+                    }
                 }
             }
         }
@@ -620,14 +656,4 @@ private fun MessageBubble(
             )
         }
     }
-}
-
-/** 成员名颜色（与团队页 colorOf 同款映射的群聊内副本；未知色键与 null 走默认蓝/主题色）。 */
-internal fun speakerColor(name: String): androidx.compose.ui.graphics.Color = when (name) {
-    "blue" -> androidx.compose.ui.graphics.Color(0xFF1E88E5)
-    "green" -> androidx.compose.ui.graphics.Color(0xFF43A047)
-    "violet" -> androidx.compose.ui.graphics.Color(0xFF8E24AA)
-    "orange" -> androidx.compose.ui.graphics.Color(0xFFFB8C00)
-    "red" -> androidx.compose.ui.graphics.Color(0xFFE53935)
-    else -> androidx.compose.ui.graphics.Color(0xFF1E88E5)
 }

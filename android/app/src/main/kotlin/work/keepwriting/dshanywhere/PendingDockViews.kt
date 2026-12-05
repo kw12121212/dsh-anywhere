@@ -523,10 +523,12 @@ fun LearningCardView(proposal: work.keepwriting.core.LearningProposal, onDecide:
         val reasons = listOfNotNull(proposal.why?.takeIf { it.isNotBlank() }) + proposal.edits.mapNotNull { it.why?.takeIf { w -> w.isNotBlank() } }
         for (r in reasons.distinct()) Text(tr("理由：$r", "Why: $r"), style = MaterialTheme.typography.bodySmall)
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            // 差异底色取共享令牌语义 container（diffAdd/diffRemove，浅/深各自锁定）
+            val semantic = work.keepwriting.dshanywhere.ui.theme.AppColors().semantic
             for (line in folded.shown) {
                 val (prefix, bg) = when (line.op) {
-                    LineDiff.Op.ADD -> "+ " to Color(0x3322AA44)
-                    LineDiff.Op.DEL -> "- " to Color(0x33DD3333)
+                    LineDiff.Op.ADD -> "+ " to semantic.diffAddContainer
+                    LineDiff.Op.DEL -> "- " to semantic.diffRemoveContainer
                     LineDiff.Op.SAME -> "  " to Color.Transparent
                 }
                 Text(

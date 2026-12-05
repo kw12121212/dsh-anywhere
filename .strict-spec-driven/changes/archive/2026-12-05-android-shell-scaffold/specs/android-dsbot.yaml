@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    shell-topbar:
+      strength: MUST
+      statement: 原生外壳提供统一顶栏（Scaffold/TopAppBar）：非根页面显示返回箭头且点击逐页返回（Team 页不显示返回箭头）；私聊与群聊页顶栏显示当前 Bot/群名称与头像；其余全部子页（含原先无页头的 BotTaskDetail、GroupSearch、Usage、BotBrowser、RoomBoard、Agent 相关页）顶栏显示本地化页名，子页不再自绘标题头；顶栏提供溢出菜单（设置、刷新）与带文字的连接状态胶囊（在线/连接中/离线，不再只有无文字的色点）。页面切换有前进/后退方向的过渡动画，本机「减少动态效果」开启或团队头像动画等级为安静时退化为无位移的直接切换；返回导航在支持预测性返回的系统上随之生效，不改变既有逐页返回语义。
+      scenarios:
+        chat-topbar:
+          - GIVEN: 已连接团队，用户在任一 Bot 私聊页
+          - WHEN: 查看顶栏
+          - THEN: 显示该 Bot 名称与头像及返回箭头；点击返回箭头回到上一页（团队页或来源页），群聊页同理显示群名与群头像
+        subpage-topbar:
+          - GIVEN: 用户在群内搜索、用量或 Bot 后台任务详情等子页
+          - WHEN: 查看顶栏
+          - THEN: 显示该页本地化页名与返回箭头，页面内容区顶部无重复标题
+        status-pill:
+          - GIVEN: 连接在线或连接中
+          - WHEN: 查看顶栏连接状态
+          - THEN: 显示带文字的状态胶囊（如「在线」），不再只有无文字的彩色圆点
+        reduced-motion-no-transition:
+          - GIVEN: 本机开启减少动态效果（或团队动画等级为安静）
+          - WHEN: 在页面间前进或返回
+          - THEN: 页面直接切换、无滑动过渡；未开启时按前进/后退方向播放过渡
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: spec-teamprefs-null-2e6d71
+  title: 页面配色 spec 先核运行时状态生命周期：teamPrefs 冷启动为 null、会话中途失效仍保持团队偏好
+category: ui
+status: active
+created_at: '2026-12-04T13:20:16.187Z'
+updated_at: '2026-12-04T13:20:16.187Z'
+context: android-theme-system：为未连接界面统一品牌色写 delta spec（unconnected-theme），按用户直觉把「重新认证提示页」归入未连接集合
+observation: 模拟器像素取证发现：会话中途失效的重认证页呈现 Paper 团队主题（珊瑚色强调），而非 DeepSeek 品牌色。原因是 AppGraph.teamPrefs 不持久化——连接层应用 state 时写入、冷启动首个 state 之前为 null；会话中途失效时团队偏好仍在内存，界面继续按团队主题着色，只有冷启动路径（首设、错误页、重认证）才走未连接分支。
+takeaway: 把页面按「连接状态」写进 spec 前，先核对决定该状态的数据在运行时的生命周期（何时写入、何时为 null、是否持久化），据此划分集合边界——「未连接」是运行时状态而非用户心智分类；拿像素证据验证配色类场景（饱和色扫描可自动化），别只按字面理解 intake 问题描述。
+applies_when: 为 Android（或各端）写涉及配色、错误页、状态页分流的 spec 或验收场景，且页面外观依赖某个连接期才写入的运行时状态（teamPrefs、连接快照等）时
+occurrences:
+  - origin: android-theme-system
+    date: '2026-12-04'
+    evidence: .strict-spec-driven/changes/android-theme-system/evidence/after/api31-dark-10-reauth.png（会话中失效＝团队主题）与 api31-dark-10-reauth-cold.png（冷启动＝DeepSeek 主题）；AppGraph.kt teamPrefs 生命周期注释

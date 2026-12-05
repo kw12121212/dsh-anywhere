@@ -1,0 +1,42 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-chat-polish
+approach:
+  - 两页共用的一揽子聊天界面升级：core ChatRender 先落时间分隔纯逻辑（Item.Message 增 at、渲染/追加管线插 Item.TimeSeparator，JVM 测试锁定）；app 层按条目逐项改造——输入容器加 imePadding（API≤34 adjustResize 下 inset 已被消费、天然无重复 pad，Android 15+ edge-to-edge 下输入区随键盘上移），会话操作行改图标工具栏+溢出菜单（图标按 android-icons-core-only 规则取核心集、缺失按 DragHandleIcon 先例自绘并带 contentDescription），图片消息经既有 ChatMedia.image(preview=true) 取字节渲染内联缩略图（LruCache 按 attachmentId），气泡 combinedClickable 去掉 onClick 复制（长按菜单 MessageMenuSheet 已含复制整条），附件入口两页统一 ModalBottomSheet，移除附件 ✕ 改 Icons.Filled.Close（停止按钮保留自绘方块=规则内自绘形态），群聊 Bot 气泡按 speakerName 匹配团队条目显示头像（图片优先/团队色圆底+首字符回退），气泡圆角/间距取 MaterialTheme.shapes 与既有间距令牌，聊天背景可读性沿用 veil/dim/blur 并在验收矩阵覆盖图片背景。
+decisions:
+  time-separator-in-core:
+    decision: '时间分隔下沉 android/core ChatRender：Item.Message 增 at: Long?（renderItem 从 ChatItem.time 填充），Page 渲染与 feed 追加（AppendDecision.Add 路径）在相邻 Message 的 at 均存在且间隔 > 5 分钟（THRESHOLD_MS 常量）时插入 Item.TimeSeparator(时间戳)；任一侧 at 缺失或非 Message 条目间隔不插；分隔条目本身不参与既有去重/升级判定。'
+    rationale: 两页共用 renderItem 渲染管线，core 一处插入两页一致；纯逻辑进 JVM 测试即完整回归门（lesson：留在 :app 的纯逻辑零拦截）；阈值与缺失语义用测试锁定，后续调整只改常量。
+  toolbar-overflow-split:
+    decision: 图标工具栏常驻/溢出划分按聊天中使用频率：私聊常驻「新分段、侧问」，溢出「旧分段（仅多段时）、统计、详情」；群聊常驻「搜索、＋引用」，溢出「进度、统计、目标、详情、群看板（有 board 时）」。常驻项用 IconButton 图标（核心集或自绘）+contentDescription，溢出项收 DropdownMenu 文本项。
+    rationale: 收发间隙的高频动作（开新段、侧问、搜索、引用）保持一步可达；统计/详情/目标/进度属偶发查看，收进溢出换取一行空间；溢出菜单用文本项避免为低频概念自绘图标。
+  thumbnail-preview-path:
+    decision: '内联缩略图走既有 ChatMedia.image(sessionId, attachmentRefJson, preview) 通道（协议 image 端点的 preview 标志早已存在，viewer 同路径）：先取 preview 小图，宿主未声明 image-preview 能力时回退原图；字节经 BitmapFactory 降采样（≤480px 宽），按 attachmentId 存进程内 LruCache（按位图字节数计、上限 12MB）；条目未带 sessionId 时以页面会话兜底（对齐查看器）。列表行展示 ≤300dp 宽圆角缩略图 + 文件名小字，点按行为不变（进既有 ImageGalleryDialog）；data: URL 在后台线程解码。'
+    rationale: 零新端点、零图片库依赖；preview 路径服务端可回小图（mock --reader 已区分 preview/original）；与查看器共用取数通道与 sessionId 解析，缓存键即附件 id；字节上限防大图列表内存失控。
+  tap-copy-removal:
+    decision: 气泡 combinedClickable 移除 onClick=onCopy（combinedClickable 必填无操作 onClick），单击不再复制；点按仍会有涟漪反馈（组合控件的默认按压反馈，非复制动作）。复制整条只经既有长按菜单 MessageMenuSheet（复制整条/选择文字/阅读全文项不变）。
+    rationale: 单击复制是误触源；长按菜单已完整覆盖复制与选择，删除点按路径不损失能力；涟漪保留为触控确认。
+  attach-bottom-sheet:
+    decision: 两页附件入口统一为共享 ModalBottomSheet（相册图片/拍照/选择文件三项 + 取消），替换 BotChatPage 与 RoomChatPage 各自的 AlertDialog；条目带核心集图标（Image/CameraAlt 类缺失则自绘）与文案。
+    rationale: planned change 指定底部面板；M3 惯例与单手可达；两页一份实现消除样式漂移。
+  stop-close-icon-sourcing:
+    decision: 「✕」移除附件按钮改 Icons.Filled.Close（核心集）；停止按钮保留既有自绘 18dp 圆角方块——核心集无 Stop，自绘即 android-icons-core-only 规则的合规形态（DragHandleIcon 先例），不引入 material-icons-extended。
+    rationale: planned change 文字要求「Material 图标」，但规则限定核心集；方块停止符本身是标准停止图标形态，改 Close 会语义错位。
+  speaker-avatar-source:
+    decision: 群聊 Bot 消息头像按 speakerName 匹配 TeamHome 条目：有图片经既有 rememberAvatarImage 显示圆形头像，无图用团队色圆底+名称首字符；fromUser 用户消息不显示头像。头像与 speakerName 文字标识并存（现有文字标识保留）。
+    rationale: 数据与团队列表同源无需新请求；首字符回退保证无图也可视区分；用户侧不显示头像符合本机视角惯例。
+  bubble-token-readability:
+    decision: 气泡圆角/间距统一取 MaterialTheme.shapes（气泡 large=16dp）与既有 spacing 值；时间分隔行渲染为 labelSmall 文本的半透明 surface 胶囊（模拟器上按 local 时间格式化）；聊天背景可读性沿用 ChatBackgrounds 的 veil/dim/blur 与 surface 覆盖机制，气泡底色保持 surfaceContainer 系，图片背景下经既有 dim 遮罩保证对比。
+    rationale: 令牌来源唯一（shared-design-tokens/主题）；分隔条目弱化于气泡层级；可读性机制已存在，验收矩阵覆盖图片背景用例即可，不新增 scrim 逻辑。
+  ime-insets-scope:
+    decision: 输入区容器（发送行+排队/插话快捷栏+听写条）加 Modifier.imePadding()；停靠区 PendingDockViews 的「min(屏高−ime, 视图高)/2」上限逻辑保持不动。Android 15+ edge-to-edge 下的叠放核对以代码审查与其注释（PendingDockViews.kt 可用高度注释）锁定——本地模拟器仅 API 31（adjustResize 窗口缩放路径），无 API 35 设备，此限制如实记入验证任务。
+    rationale: API≤34 下 ime inset 已被窗口消费，imePadding 为无害空操作；35+ 下才真正生效；不改动已按两代窗口模式推导的停靠区上限公式。
+alternatives:
+  - option: 时间分隔在 app 渲染层做（列表组装时按 rows 插入）
+    reason: 两页要各写一遍插入逻辑，且无法进 JVM 回归；core 管线是单一事实源。
+  - option: 引入 Coil/Glide 渲染缩略图
+    reason: 为一个缩略图场景引第三方图片库，违背项目零图片库依赖现状，体积与缓存行为不可控。
+risks:
+  - ModalBottomSheet 与输入法同时弹出时的层叠/高度压缩（sheet 在 ime 之上）需实机核对；缩略图首次解码在列表滚动中可能抖动，LruCache+preview 小图缓解；时间分隔插行会改变 rows 键序列，需核对 dsbot-chat-cache 滚动恢复与「回到最新」不受插入行影响。

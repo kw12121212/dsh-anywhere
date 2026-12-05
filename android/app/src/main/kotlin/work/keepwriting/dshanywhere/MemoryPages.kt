@@ -4,6 +4,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -11,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -47,7 +47,7 @@ private fun readError(r: DsbotApi.Result): String =
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun MemoryPage(owner: MemoryPanel.Owner, title: String, api: ManageApi, onOpenHistory: () -> Unit) {
+fun MemoryPage(owner: MemoryPanel.Owner, api: ManageApi, onOpenHistory: () -> Unit) {
     val clipboard = LocalClipboardManager.current
     var view by remember { mutableStateOf<MemoryPanel.View?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -92,7 +92,7 @@ fun MemoryPage(owner: MemoryPanel.Owner, title: String, api: ManageApi, onOpenHi
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
             TextButton(onClick = onOpenHistory) { Text(tr("历史", "History")) }
         }
         ErrorLine(error) { error = null }
@@ -141,7 +141,7 @@ fun MemoryPage(owner: MemoryPanel.Owner, title: String, api: ManageApi, onOpenHi
         }
         val v = view
         if (v == null) {
-            if (error == null) Text(tr("读取中…", "Loading…"), modifier = Modifier.padding(16.dp))
+            if (error == null) work.keepwriting.dshanywhere.ui.components.ListSkeleton()
             else TextButton(onClick = { error = null; load() }, modifier = Modifier.padding(8.dp)) { Text(tr("重试", "Retry")) }
             return@Column
         }
@@ -303,7 +303,6 @@ fun MemoryHistoryPage(owner: MemoryPanel.Owner, api: ManageApi) {
     }
     LaunchedEffect(owner) { load(null) }
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(tr("记忆变更历史", "Memory history"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
         InfoLine(info, error = false) { info = null }
         if (rows.isEmpty() && !loading) Text(tr("还没有变更记录", "No changes yet"), modifier = Modifier.padding(16.dp))

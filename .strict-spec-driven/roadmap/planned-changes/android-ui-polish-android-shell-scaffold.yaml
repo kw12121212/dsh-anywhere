@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: android-shell-scaffold
   milestone: android-ui-polish
-status: planned
+status: complete
 summary: 拆分 NativeShell 路由与返回栈，接入 Scaffold 与 TopAppBar，统一页头，页面过渡与预测性返回
 details: NativeShell.kt 拆出 ShellRouter（ShellPage → 页面组合函数，替代 ShellScaffold 内约 500 行 when）与 ShellNavigator（返回栈与 goBack，从 NativeShellConnection 移出），先为返回栈、设置覆盖层与 BackHandler 行为补单测或 Compose 测试再拆。外壳改为 Scaffold：TopAppBar 含返回箭头（非根页）、标题（聊天页为 Bot/群名与头像，子页为页名）、溢出菜单（设置、刷新），连接状态以带文字的状态胶囊呈现（替代 12dp 纯色 StatusDot）。删除各子页自绘 titleLarge 页头，BotTaskDetail、GroupSearch、Usage、BotBrowser、RoomBoard、Agent 等无页头页面同样获得标题。AnimatedContent 按页面键做前进/后退方向过渡，PhonePrefs 减少动态效果或团队 motion=quiet 时关闭；manifest 启用 enableOnBackInvokedCallback 接预测性返回。
 depends_on:

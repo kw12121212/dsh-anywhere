@@ -26,12 +26,10 @@
     <string name="reauth_open_settings">Open settings</string>
     <string name="forbidden_host_title">Rejected by dsh</string>
     <string name="connection_reconnecting">Disconnected, reconnecting…</string>
-    <string name="page_skeleton_title">Page skeleton</string>
     <string name="version_banner_mismatch">Remote DS-Bot %1$s / dsh %2$s differs from the tested baseline; some features may not work</string>
     <string name="version_banner_dismiss">Dismiss for now</string>
     <string name="team_search_hint">Search names or messages</string>
     <string name="team_search_empty">No matching entries</string>
-    <string name="team_loading">Syncing team…</string>
     <string name="team_tag_main">Main</string>
     <string name="team_tag_private">Private</string>
     <string name="team_empty_title">No team members yet</string>

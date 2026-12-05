@@ -28,6 +28,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -61,6 +63,7 @@ import java.time.ZoneId
  * 代次号防乱序，失败区块降级保持其余部分可用，不自动重试。
  */
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsOverviewPage(
     state: Json.Value.Object?,
@@ -81,6 +84,8 @@ fun SettingsOverviewPage(
     var schedulesUnsupported by remember { mutableStateOf(false) }
     var updateView by remember { mutableStateOf(cachedUpdate) }
     var round by remember { mutableIntStateOf(0) }
+    // 下拉刷新指示（android-state-feedback）：本轮在途读取数，归零即收起
+    var pendingReads by remember { mutableIntStateOf(0) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val gen = remember { intArrayOf(0) }
 
@@ -93,8 +98,10 @@ fun SettingsOverviewPage(
         if (!visible) return@LaunchedEffect
         val mine = ++gen[0]
         nowMs = System.currentTimeMillis()
+        pendingReads = 3 + (if (updateView == null || round > 0) 1 else 0)
         api.read("providers", ModelProviders.Requests.list()) { r ->
             if (mine != gen[0]) return@read
+            pendingReads--
             when {
                 SettingsOverview.isUnsupported(r) -> {
                     providersUnsupported = true
@@ -109,6 +116,7 @@ fun SettingsOverviewPage(
         }
         api.read("schedules", Schedules.Requests.list()) { r ->
             if (mine != gen[0]) return@read
+            pendingReads--
             nowMs = System.currentTimeMillis()
             when {
                 SettingsOverview.isUnsupported(r) -> schedulesUnsupported = true
@@ -121,6 +129,7 @@ fun SettingsOverviewPage(
         if (updateView == null || round > 0) {
             api.read("update-check", DsbotSystem.Requests.check(false)) { r ->
                 if (mine != gen[0]) return@read
+                pendingReads--
                 (r as? DsbotApi.Result.Ok)?.let { ok ->
                     DsbotSystem.decodeUpdate(ok.value)?.let { u ->
                         updateView = u
@@ -130,6 +139,7 @@ fun SettingsOverviewPage(
             }
         }
         val usageResult = usageStore.load(api, zone)
+        if (isActive && mine == gen[0]) pendingReads--
         if (isActive && mine == gen[0]) {
             when {
                 SettingsOverview.isUnsupported(usageResult) -> usageUnsupported = true
@@ -197,6 +207,17 @@ fun SettingsOverviewPage(
         )
     }
 
+    androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+        // 下拉刷新（android-state-feedback）：与页内「刷新」同一通道（round 自增），不新增请求类型
+        isRefreshing = pendingReads > 0,
+        onRefresh = { round++ },
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        if (pendingReads > 0) {
+            androidx.compose.material3.CircularProgressIndicator(
+                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 8.dp),
+            )
+        }
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -205,11 +226,7 @@ fun SettingsOverviewPage(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                tr("概览", "Overview"),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f),
-            )
+            Spacer(Modifier.weight(1f))
             TextButton(onClick = { round++ }) {
                 Text(tr("刷新", "Refresh"))
             }
@@ -238,13 +255,16 @@ fun SettingsOverviewPage(
 
         Spacer(Modifier.height(12.dp))
     }
+    }
 }
 
 @Composable
 private fun AlertCard(alert: SettingsOverview.Alert, onClick: () -> Unit) {
+    // Card(onClick=) 使按压波纹按卡片圆角裁切（此前 clickable 叠加会溢出圆角）
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        onClick = onClick,
+        modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -340,15 +360,16 @@ private fun BotSlotCard(bot: SettingsOverview.BotSlot, modifier: Modifier, onCli
         ) {
             Box(contentAlignment = Alignment.TopEnd) {
                 Surface(
-                    color = teamColorOf(bot.color, MaterialTheme.colorScheme.primary),
+                    color = work.keepwriting.dshanywhere.ui.theme.AppColors().bot(bot.color),
                     shape = CircleShape,
                     modifier = Modifier.size(36.dp),
                 ) {}
                 if (bot.needsKey) {
+                    // 需要密钥状态（android-a11y-acceptance）：不只靠颜色，带双语朗读名
                     Surface(
                         color = MaterialTheme.colorScheme.error,
                         shape = CircleShape,
-                        modifier = Modifier.size(10.dp),
+                        modifier = Modifier.size(10.dp).semantics { contentDescription = tr("需要密钥", "Needs key") },
                     ) {}
                 }
             }
@@ -510,7 +531,7 @@ private fun TilesGrid(snapshot: SettingsOverview.Snapshot, onNavigate: (Settings
 @Composable
 private fun ThemeSwatchDot(bg: Int, accent: Int) {
     Surface(
-        color = Color(0xFF000000L or (bg.toLong() and 0xFFFFFFL)),
+        color = work.keepwriting.dshanywhere.ui.theme.fromRgb(bg),
         shape = CircleShape,
         tonalElevation = 1.dp,
         modifier = Modifier.size(22.dp),
@@ -520,7 +541,7 @@ private fun ThemeSwatchDot(bg: Int, accent: Int) {
                 modifier = Modifier
                     .size(9.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF000000L or (accent.toLong() and 0xFFFFFFL))),
+                    .background(work.keepwriting.dshanywhere.ui.theme.fromRgb(accent)),
             )
         }
     }
@@ -615,7 +636,8 @@ private fun GroupSection(group: SettingsOverview.PageGroup, onNavigate: (Setting
             color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
-        Surface(shape = MaterialTheme.shapes.medium, tonalElevation = 1.dp, modifier = Modifier.fillMaxWidth()) {
+        // 分组容器收敛到共享 SectionCard（android-settings-polish）
+        work.keepwriting.dshanywhere.ui.components.SectionCard {
             Column {
                 group.rows.forEachIndexed { idx, row ->
                     Row(

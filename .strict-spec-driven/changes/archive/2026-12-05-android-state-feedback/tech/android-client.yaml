@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    android-state-feedback-components:
+      strength: SHOULD
+      statement: 外壳与列表的状态反馈组件基线：整页面板与空态复用 ui/components 的 StatusPanel（icon/title/body/actions 四槽 + tonal 分级），首次加载占位复用 ListSkeleton（内部经 rememberReducedMotion 门控，减少动态效果时静态）；成功/信息类一次性提示经 ShellScaffold 的 SnackbarHost 呈现，不新写常驻成功提示行；列表页下拉刷新用 material3 PullToRefreshBox 且 onRefresh 复用既有刷新通道。不得新增近似整页面板、常驻「读取中」整页文本或绕过门控的骨架动画。
+      rationale: android-state-feedback 建立状态反馈组件基线；后续 android-team-home/android-chat-polish 会大面积触碰列表与空态，无常驻口径会回潮四面板式的近似实现。
+      enforcement:
+        method: review
+        detail: 评审 grep 新增的整页 Column+Text 错误面板、tr("读取中…") 整页用法与自写 Shimmer/alpha 动画，命中需指向变更 design 的特殊理由；StatusPanel/ListSkeleton 的新用法检查 reduced-motion 门控。
+  MODIFIED: {}
+  REMOVED: {}

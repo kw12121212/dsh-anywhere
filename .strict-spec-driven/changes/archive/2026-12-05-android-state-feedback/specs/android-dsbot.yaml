@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    state-feedback:
+      strength: MUST
+      statement: 原生外壳与列表的状态反馈由统一组件族呈现：连接错误、会话失效、主机被拒与隧道未就绪四类整页面板，以及聊天/群聊/搜索无结果等空态，均由共享 StatusPanel（图标、标题、说明、动作）呈现，页面不再各自绘制近似面板；列表与页面的首次加载由骨架占位呈现（本机减少动态效果或团队动画等级为安静时骨架为静态、不闪烁），app 中不再有仅含「加载中」文本的整页；成功与信息类一次性提示（如保存成功）经外壳 SnackbarHost 以 Snackbar 瞬时呈现并自动消失，错误类提示保留行内错误色呈现；团队页与设置总览支持下拉刷新，触发与顶栏刷新相同的读取，不新增请求类型。
+      scenarios:
+        unified-panels:
+          - GIVEN: 连接因任一原因（网络错误/会话失效/403/隧道未就绪）不可用
+          - WHEN: 查看外壳内容区
+          - THEN: 整页面板由 StatusPanel 呈现（图标+标题+说明+动作逐字保留既有文案与回调）
+        empty-state:
+          - GIVEN: 私聊或群聊无消息
+          - WHEN: 打开聊天页
+          - THEN: 空态由 StatusPanel 空态变体呈现（既有文案不变），非居中裸文本
+        skeleton-loading:
+          - GIVEN: 团队页或子页首次读取中，内容未就绪
+          - WHEN: 查看页面
+          - THEN: 显示骨架占位而非「读取中…」文本；减少动态效果开启时骨架静态不闪烁
+        success-snackbar:
+          - GIVEN: 任一保存/操作成功产生一次性提示
+          - WHEN: 提示出现
+          - THEN: 以 Snackbar 呈现并自动消失，页面内不再常驻成功提示行；错误提示仍以行内错误色呈现
+        pull-refresh:
+          - GIVEN: 团队页或设置总览已连接
+          - WHEN: 顶部下拉
+          - THEN: 触发与顶栏刷新相同的读取（团队页 connection.retry、总览数据重读），完成后刷新指示收起，请求类型不变
+  MODIFIED: {}
+  REMOVED: {}

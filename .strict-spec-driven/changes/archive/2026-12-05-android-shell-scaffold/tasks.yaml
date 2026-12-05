@@ -1,0 +1,46 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-shell-scaffold
+sections:
+  Implementation:
+    shell-baseline:
+      text: 实施前按 android-visual-evidence 截基线（api31 浅/深 × mock --manage --v043）：团队页、私聊、群聊、设置总览、密钥/用量/群内搜索（无页头页样本）/分组管理、首次设置；另记录返回栈行为序列（子页→返回→设置覆盖层→保存返回原页）作行为基线。BotTaskDetail/BotBrowser/RoomBoard 基线未单独截图，标题呈现由评审逐分支核对与 smoke 截图佐证。
+      status: complete
+    core-navstack:
+      text: android/core 新增 NavStack 纯类（root、push、back、resetToRoot、聊天 keep-stack/replace 进入、canGoBack、lastDirection）与 NavStackTest（JUnit 全路径：空栈返回 root、连续 push/back、goHome、两种聊天进入、方向标记），进完整回归。
+      status: complete
+      command: android/gradlew -p android/core test
+    shell-split:
+      text: NativeShell 拆分（行为一致搬移）：Connection 的 page/backStack/push/goBack/goHome/openChat 委托 NavStack（mutableStateOf 包 current 保持重组）；页面大 when 迁 ShellRouter.kt；打开函数收拢 ShellNavigator；ShellPage 密封接口与各页面组合函数签名不变。
+      status: complete
+      command: core-navstack
+    scaffold-topbar:
+      text: 外壳接 Scaffold+TopAppBar：返回箭头（canGoBack）、标题映射（Chat=Bot/群名+头像、带参页用参数、无参页本地化页名表）、溢出菜单（设置、刷新）、带文字连接状态胶囊；移除子页 PageHeader/titleLarge 页头（settings-polish 建立的 PageHeader 从子页退役，标题上移）。
+      status: complete
+      command: shell-split
+    page-transitions:
+      text: AnimatedContent(targetState=page) 方向性过渡（lastDirection 决定滑入方向）；PhonePrefs 减少动态效果或 TeamPrefs.motion==quiet 时无位移直接切换；manifest 加 enableOnBackInvokedCallback；聊天页验证过渡后草稿与滚动保留。
+      status: complete
+      command: scaffold-topbar
+  Testing:
+    app-build-check:
+      text: android/gradlew -p android assembleDebug 编译通过。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    full-regression-and-verify:
+      text: 运行完整回归（安装依赖+类型检查+构建+覆盖率门槛+端到端+Android core（含 NavStackTest）+macOS DshCore+Windows Dsh.Core），随后 strict-spec-cli verify android-shell-scaffold 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    navstack-tests:
+      text: 运行 android/core JUnit（含新增 NavStackTest 全路径返回栈断言）。
+      status: complete
+      command: android/gradlew -p android/core test
+  Verification:
+    shell-after-screenshots:
+      text: 替换后同环境同页序对照图 + 行为复验：私聊/群聊顶栏 Bot/群名+头像+返回、无页头子页获标题、状态胶囊带文字、过渡与减少动态效果门控（App 内切换减少动态效果验证）、返回栈序列与设置覆盖层（settings-entry-reachable）复验、聊天草稿在过渡后保留。
+      status: complete
+testing_gates:
+  validation_task: full-regression-and-verify
+  unit_test_task: navstack-tests

@@ -1,0 +1,26 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    shell-page-anatomy:
+      strength: SHOULD
+      statement: 新增或修改外壳路由内页面时按既定解剖结构落位：页面目标进 ShellPage 密封接口（带参页用数据类），导航入口收口在 ShellNavigator 的 open*（连接保留门面一行委托），分发分支进 ShellRouter 的 AnimatedContent when，顶栏标题进 ShellTopBar 的 shellTopBarTitle 集中映射（带参页用参数、无参页用本地化页名，与页面文案同源 tr/stringResource），页面内容区不得自绘页名级页头或页内返回按钮（返回由顶栏箭头与 BackHandler 承接；空状态提示的返回按钮除外）。页面内新增动画必须经 rememberReducedMotion 门控（系统动画时长缩放=0 或团队 motion=quiet 时无位移）。
+      rationale: android-shell-scaffold 建立了外壳的统一页头、返回与过渡；后续 state-feedback/team-home/chat-polish 会持续加页与改页，无常驻口径会回潮自绘页头、绕过导航收口或引入不受减少动态效果门控的动画。
+      enforcement:
+        method: review
+        detail: 评审对外壳路由内的新页面检查五处落位（ShellPage/ShellNavigator/ShellRouter/ShellTopBar 标题/无页内页头），并 grep 新增 remember { mutableStateOf } 直读普通字段推导重组的写法。
+      examples:
+        good:
+          - 新子页：ShellPage.Capabilities 分支 + navigator.openCapabilities() + when 分支 + 标题表 tr("能力", "Capabilities")，内容区直接从列表开始
+  MODIFIED:
+    android-settings-ui-components:
+      strength: SHOULD
+      statement: 设置族页面（SettingsScreen、SettingsOverviewPage 与各管理/密钥/连接器/IM/日程/用量/记忆/本地 Agent 子页）新增或修改行、分组时必须复用 ui/components 的共享组件：值行/开关行经 SettingsRow/ListItem 委托（ValueRow/SwitchRow 签名不变）、分组外壳取 SectionCard；外壳子页（shell 路由内的全部页面）不自绘页头——标题统一由外壳 TopAppBar 提供（决策 topbar-title-map），PageHeader 组件已随之删除；不得新写裸 Row+HorizontalDivider 设置行或自建 Text(titleLarge) 页头。富媒体行、双按钮尾、可拖拽行等特殊行可保留自定义布局，但分组外壳应取 SectionCard 并在变更 design 中说明。
+      rationale: android-settings-polish 建立组件基线时子页页头取 PageHeader；android-shell-scaffold 把标题上移 TopAppBar 后子页页头退役、PageHeader 无调用点而删除，规则口径随之更新，避免后续变更回潮自绘页头。
+      enforcement:
+        method: review
+        detail: 评审对设置族文件 grep 新增的 HorizontalDivider 设置行与 typography.titleLarge 页头模式，命中需指向变更 design 中的特殊行理由；shell 路由内页面的页头一律由 ShellTopBar 标题映射提供，页面内再出现页名级标题即为违规。
+  REMOVED: {}

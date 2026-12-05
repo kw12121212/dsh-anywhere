@@ -100,10 +100,9 @@ fun ModelProvidersPage(
     val applyView: (Json.Value) -> Unit = { v -> ModelProviders.decode(v)?.let { gen[0]++; load = PvLoad.Ok(it) } }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(tr("模型与服务商", "Models & providers"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Note(tr("DSH 中设置的模型服务商与 API key；Bot 在详情中选用这些模型。", "Model providers and API keys set up in DSH. Bots pick these models in their details."))
         when (val l = load) {
-            PvLoad.Loading -> Note(tr("读取中…", "Loading…"))
+            PvLoad.Loading -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
             is PvLoad.Failed -> {
                 if (l.unsupported) Text(tr("此远端不支持模型服务商设置。", "This server does not offer provider settings."), modifier = Modifier.padding(16.dp))
                 else {
@@ -131,14 +130,16 @@ fun ModelProvidersPage(
                 }
                 ErrorLine(error) { error = null }
                 SectionTitle(tr("模型服务商 · ${view.providers.size}", "Model providers · ${view.providers.size}"))
-                for (p in view.providers) androidx.compose.runtime.key(p.id) {
-                    ProviderRow(
-                        p = p, view = view, bots = bots, api = api, open = open == p.id,
-                        onToggle = { open = if (open == p.id) null else p.id },
-                        onView = applyView,
-                        pageRevision = view.revision,
-                    )
-                    HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                // 实体列表分组收敛到共享 SectionCard（android-settings-polish）；行保留自定义布局
+                work.keepwriting.dshanywhere.ui.components.SectionCard {
+                    for (p in view.providers) androidx.compose.runtime.key(p.id) {
+                        ProviderRow(
+                            p = p, view = view, bots = bots, api = api, open = open == p.id,
+                            onToggle = { open = if (open == p.id) null else p.id },
+                            onView = applyView,
+                            pageRevision = view.revision,
+                        )
+                    }
                 }
             }
         }
@@ -341,9 +342,8 @@ fun ProviderAddPage(api: ManageApi, onDone: () -> Unit) {
     var load by remember { mutableStateOf<PvLoad>(PvLoad.Loading) }
     LaunchedEffect(Unit) { api.read("providers", ModelProviders.Requests.list()) { load = pvLoadOf(it) } }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(tr("新增服务商", "Add a provider"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         when (val l = load) {
-            PvLoad.Loading -> Note(tr("读取中…", "Loading…"))
+            PvLoad.Loading -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
             is PvLoad.Failed -> ErrorLine(l.text) {}
             is PvLoad.Ok -> if (!l.view.available) Note(tr("这个 DSH 无法设置模型服务商。", "This DSH cannot set up model providers.")) else AddForms(l.view, api, onDone)
         }
@@ -450,7 +450,6 @@ fun BotModelsPage(state: Json.Value.Object?, api: ManageApi) {
     var results by remember { mutableStateOf<List<BotModelBatch.Result>?>(null) }
     val eligible = bots.filter { !ModelProviders.isLocal(it.current) }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(tr("批量切换 Bot 模型", "Change several Bots"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Note(tr("已选 ${selected.size} / ${bots.size}；本地 Agent 上的 Bot 保留自己的模型。", "${selected.size} of ${bots.size} selected. Bots on a local agent keep their own model."))
         Row(modifier = Modifier.padding(horizontal = 8.dp)) {
             TextButton(enabled = !busy && eligible.isNotEmpty() && selected.size < eligible.size, onClick = { selected = eligible.map { it.id }.toSet() }) { Text(tr("全选", "Select all")) }

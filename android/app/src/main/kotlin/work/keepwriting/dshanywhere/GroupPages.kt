@@ -63,8 +63,6 @@ fun RoomDetailsPage(
     state: Json.Value.Object?,
     roomId: String,
     api: ManageApi,
-    flash: String?,
-    onDismissFlash: () -> Unit,
     onPickFolder: () -> Unit,
     onDeleted: () -> Unit,
     /** 打开群记忆（dsbot-memory）。 */
@@ -98,9 +96,7 @@ fun RoomDetailsPage(
     val permissions = BotManage.permissions(state)
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(room.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
-        InfoLine(flash, error = false, onDismiss = onDismissFlash)
 
         SectionTitle(tr("资料", "Profile"))
         // 群名：显示用户起的名字；自动名时输入框为空（留空保存即回到自动名）
@@ -282,7 +278,6 @@ fun NewRoomPage(state: Json.Value.Object?, api: ManageApi, onCreated: (String) -
     val problem = GroupManage.memberProblem(members, effectiveAdmin)
     val busy = "new-room" in api.inFlight
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(tr("新建群聊", "New group chat"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
         OutlinedTextField(value = name, onValueChange = { name = it.take(GroupManage.NAME_MAX) }, singleLine = true, label = { Text(tr("群名（可选）", "Name (optional)")) }, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp))
         ValueRow(tr("管理员", "Admin"), effectiveAdmin?.let { id -> bots.firstOrNull { it.id == id }?.name } ?: tr("无", "None")) { pickAdmin = true }

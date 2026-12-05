@@ -29,22 +29,25 @@ const MODELS = [
 const EFFORTS = { 'deepseek/v4': { efforts: MODELS[0].reasoning.efforts } }
 
 export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = false, pushFeed = () => {} } = {}) {
+  // android-team-home 证据数据：条目 lastAt 新旧梯度（15s 前到 2 天前）
+  const nowMs = Date.now()
+  const eLastAt = [30_000, 6 * 3_600_000, 90_000, 48 * 3_600_000, 2 * 24 * 3_600_000, 15_000, 5 * 3_600_000, 26 * 3_600_000].map((d) => nowMs - d)
   const team = {
     revision: 100,
     mainBotIds: ['bot-1'],
     bots: {
-      'bot-1': { id: 'bot-1', name: '研究主管', role: '研究', instructions: '负责团队研究计划。', color: 'deepseek', avatar: { shape: 'whale' }, model: 'deepseek/v4', appliedModel: 'deepseek/v4', effort: 'high', capabilities: ['notes', 'web-pack'], packs: [] },
-      'bot-2': { id: 'bot-2', name: '运维值班', role: '运维', instructions: '处理告警。', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/work/ops', sectionId: 'sec-1', capabilities: [], packs: ['local-fs'] },
-      'bot-3': { id: 'bot-3', name: '写作搭档', role: '写作', instructions: '', model: 'deepseek/v4', appliedModel: 'deepseek/v4', workDir: '/work/writing', permission: 'workspace-write' },
-      'bot-4': { id: 'bot-4', name: '采购助理', role: '', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash' },
+      'bot-1': { id: 'bot-1', lastAt: eLastAt[0], name: '研究主管', role: '研究', instructions: '负责团队研究计划。', color: 'deepseek', avatar: { shape: 'whale' }, model: 'deepseek/v4', appliedModel: 'deepseek/v4', effort: 'high', capabilities: ['notes', 'web-pack'], packs: [] },
+      'bot-2': { id: 'bot-2', lastAt: eLastAt[1], name: '运维值班', role: '运维', instructions: '处理告警。', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/work/ops', sectionId: 'sec-1', capabilities: [], packs: ['local-fs'] },
+      'bot-3': { id: 'bot-3', lastAt: eLastAt[2], name: '写作搭档', role: '写作', instructions: '', model: 'deepseek/v4', appliedModel: 'deepseek/v4', workDir: '/work/writing', permission: 'workspace-write' },
+      'bot-4': { id: 'bot-4', lastAt: eLastAt[3], name: '采购助理', role: '', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash' },
       // 工作文件夹已在电脑上被删除（不在目录树里）：选择页起点读不到时应退回主目录（dsbot-folders）
       // 私有 Bot：不能进群（dsbot-group-manage 候选列表不显示）
-      'bot-6': { id: 'bot-6', name: '私密助理', role: '', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/home/user/notes', private: true },
-      'bot-5': { id: 'bot-5', name: '归档助理', role: '归档', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/work/gone' },
+      'bot-6': { id: 'bot-6', lastAt: eLastAt[4], name: '私密助理', role: '', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/home/user/notes', private: true },
+      'bot-5': { id: 'bot-5', lastAt: eLastAt[5], name: '归档助理', role: '归档', instructions: '', model: 'deepseek/v4-flash', appliedModel: 'deepseek/v4-flash', workDir: '/work/gone' },
     },
     rooms: {
-      'room-1': { id: 'room-1', name: '项目群', named: true, color: 'violet', members: ['bot-1', 'bot-2'], admin: 'bot-1', mode: 'admin', notice: '' },
-      'room-2': { id: 'room-2', name: '闲聊群', named: true, members: ['bot-3', 'bot-4'], admin: null, mode: 'everyone', notice: '周五下午茶' },
+      'room-1': { id: 'room-1', lastAt: eLastAt[6], name: '项目群', named: true, color: 'violet', members: ['bot-1', 'bot-2'], admin: 'bot-1', mode: 'admin', notice: '' },
+      'room-2': { id: 'room-2', lastAt: eLastAt[7], name: '闲聊群', named: true, members: ['bot-3', 'bot-4'], admin: null, mode: 'everyone', notice: '周五下午茶' },
     },
     sections: [{ id: 'sec-1', name: '常用' }],
     privateArchives: [{ id: 'old-1', name: '旧私有助理', workDir: '/work/old-private' }],
@@ -94,7 +97,7 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
   storedAttachments.set('att-room-doc', { name: 'group-spec.txt', mime: 'text/plain', data: seedGroupDoc })
   const botChats = {
     'bot-1': v043 ? [
-      { kind: 'user', text: '这是从微信转发过来的参考文件', turn: 1, seq: 1, time: Date.now() - 120_000, sessionId: 's-bot-1', via: 'weixin',
+      { kind: 'user', text: '这是从微信转发过来的参考文件', turn: 1, seq: 1, time: Date.now() - 3_600_000, sessionId: 's-bot-1', via: 'weixin',
         imageRefs: [{ attachmentId: 'att-seed-img', mime: 'image/png', name: 'preview.png' }],
         fileRefs: [{ attachmentId: 'att-seed-doc', name: 'report-043.md', bytes: seedReport.length }] },
       { kind: 'bot', text: '已收到来自微信的图片与 report-043.md。', turn: 1, seq: 2, time: Date.now() - 110_000, sessionId: 's-bot-1' },
@@ -105,7 +108,7 @@ export function createManageTeam(pushRevision, pushLive = () => {}, { v043 = fal
   }
   const roomChats = {
     'room-1': v043 ? [
-      { id: '1', kind: 'user', text: '群里同步一份文档', turn: 1, seq: 1, time: Date.now() - 90_000,
+      { id: '1', kind: 'user', text: '群里同步一份文档', turn: 1, seq: 1, time: Date.now() - 3_600_000,
         fileRefs: [{ attachmentId: 'att-room-doc', name: 'group-spec.txt', bytes: seedGroupDoc.length }] },
       { id: '2', kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'deepseek', text: '已查看 group-spec.txt，附上汇总报告。', turn: 1, seq: 2, time: Date.now() - 80_000,
         files: [{ name: 'report-043.md', sessionId: 'room-1', seq: 2, index: 0 }] },

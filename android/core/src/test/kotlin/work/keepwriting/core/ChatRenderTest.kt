@@ -249,4 +249,108 @@ class ChatRenderTest {
         assertEquals(4, pageZh.items.size)
     }
 
+    @Test
+    fun `相邻消息间隔超过五分钟插入时间分隔`() {
+        val t0 = 1794400000000L
+        val json = """
+            {"sessionId":"s1","items":[
+              {"kind":"user","text":"早","time":$t0,"seq":1},
+              {"kind":"bot","text":"晚","time":${t0 + ChatRender.TIME_SEPARATOR_GAP_MS + 1},"seq":2}]}
+        """.trimIndent()
+        val page = ChatRender.render(DsbotModels.decodeChatPage(checkNotNull(Json.parse(json))))
+        assertEquals(
+            listOf(
+                ChatRender.Item.Message(true, "早", null, 1L, at = t0),
+                ChatRender.Item.TimeSeparator(t0 + ChatRender.TIME_SEPARATOR_GAP_MS + 1),
+                ChatRender.Item.Message(false, "晚", null, 2L, at = t0 + ChatRender.TIME_SEPARATOR_GAP_MS + 1),
+            ),
+            page.items,
+        )
+    }
+
+    @Test
+    fun `间隔不足阈值或任一侧时间缺失不插入分隔`() {
+        val t0 = 1794400000000L
+        val json = """
+            {"sessionId":"s1","items":[
+              {"kind":"user","text":"首条无时间","seq":1},
+              {"kind":"bot","text":"间隔四分钟","time":$t0,"seq":2},
+              {"kind":"user","text":"缺时间","seq":3},
+              {"kind":"bot","text":"很久以后","time":${t0 + ChatRender.TIME_SEPARATOR_GAP_MS * 8},"seq":4}]}
+        """.trimIndent()
+        val page = ChatRender.render(DsbotModels.decodeChatPage(checkNotNull(Json.parse(json))))
+        // 首条无时间、第二条前无 lastAt；4 分钟不足；第三条缺时间跳过判定；
+        // 第四条与最近一条带时间消息（第二条）间隔超阈值 → 插一条（在消息之前）
+        assertEquals(5, page.items.size)
+        assertEquals(ChatRender.Item.TimeSeparator(t0 + ChatRender.TIME_SEPARATOR_GAP_MS * 8), page.items[3])
+        assertEquals("很久以后", (page.items[4] as ChatRender.Item.Message).markdown)
+    }
+
+    @Test
+    fun `非消息条目不参与也不阻断时间分隔判定`() {
+        val t0 = 1794400000000L
+        val json = """
+            {"sessionId":"s1","items":[
+              {"kind":"user","text":"问","time":$t0,"seq":1},
+              {"kind":"tool","call":{"name":"web_search"},"label":"搜索"},
+              {"kind":"bot","text":"答","time":${t0 + ChatRender.TIME_SEPARATOR_GAP_MS + 2},"seq":2}]}
+        """.trimIndent()
+        val page = ChatRender.render(DsbotModels.decodeChatPage(checkNotNull(Json.parse(json))))
+        // 分隔插在较新消息之前，工具卡不参与 lastAt
+        assertEquals(ChatRender.Item.ToolCard("web_search", "搜索"), page.items[1])
+        assertEquals(ChatRender.Item.TimeSeparator(t0 + ChatRender.TIME_SEPARATOR_GAP_MS + 2), page.items[2])
+    }
+
+    @Test
+    fun `群聊渲染共用时间分隔并给消息带时间`() {
+        val t0 = 1794400000000L
+        val json = """
+            {"roomId":"r","items":[
+              {"id":"1","kind":"user","text":"大家汇报","time":$t0},
+              {"id":"2","kind":"bot","botId":"bot-1","name":"研究主管","color":"blue","text":"汇报完毕","time":${t0 + ChatRender.TIME_SEPARATOR_GAP_MS * 3}}]}
+        """.trimIndent()
+        val rendered = RoomChat.renderRoom(RoomChat.decodeRoomPage(checkNotNull(Json.parse(json))))
+        assertEquals(ChatRender.Item.TimeSeparator(t0 + ChatRender.TIME_SEPARATOR_GAP_MS * 3), rendered[1])
+        val bot = rendered[2] as ChatRender.Item.Message
+        assertEquals("研究主管", bot.speakerName)
+        assertEquals(t0 + ChatRender.TIME_SEPARATOR_GAP_MS * 3, bot.at)
+    }
+
+    @Test
+    fun `更早分页交界按两侧最近带时间消息判定分隔`() {
+        val t0 = 1794400000000L
+        val older = listOf(
+            ChatRender.Item.Message(true, "最早", null, null, at = t0),
+            ChatRender.Item.SystemLine("事件"),
+        )
+        val newer = listOf(
+            ChatRender.Item.Message(false, "稍后", null, null, at = t0 + ChatRender.TIME_SEPARATOR_GAP_MS + 5),
+        )
+        assertEquals(ChatRender.Item.TimeSeparator(t0 + ChatRender.TIME_SEPARATOR_GAP_MS + 5), ChatRender.junctionSeparator(older, newer))
+        // 交界两侧任一侧无带时间消息：不插
+        assertNull(ChatRender.junctionSeparator(listOf(ChatRender.Item.SystemLine("x")), newer))
+        assertNull(ChatRender.junctionSeparator(older, listOf(ChatRender.Item.Message(false, "无时间", null, null))))
+        // 间隔不足：不插
+        assertNull(ChatRender.junctionSeparator(older, listOf(ChatRender.Item.Message(false, "近", null, null, at = t0 + 1000))))
+        // 幂等护栏（android-chat-polish 评审修复）：交界紧邻处已有分隔条目不再叠插（增量重放场景）
+        assertNull(ChatRender.junctionSeparator(older + ChatRender.Item.TimeSeparator(t0 + ChatRender.TIME_SEPARATOR_GAP_MS + 5), newer))
+        assertNull(ChatRender.junctionSeparator(older, listOf(ChatRender.Item.TimeSeparator(1)) + newer))
+    }
+
+    @Test
+    fun `message 事件追加携带时间戳且升级不丢时间`() {
+        // Add 路径带 at（android-chat-polish 评审修复：追加路径的时间分隔锚点）
+        val add = ChatRender.appendBotMessage(emptyList(), "流式回复", seq = 7L, at = 1794400000000L)
+        assertTrue(add is ChatRender.AppendDecision.Add)
+        assertEquals(1794400000000L, ((add as ChatRender.AppendDecision.Add).item as ChatRender.Item.Message).at)
+        // 升级路径：流式定格条目 at=null，message 事件补 seq 同时补 at；已有 at 不被 null 覆盖
+        val settled = listOf(ChatRender.Item.Message(fromUser = false, markdown = "流式回复", turn = null, seq = null))
+        val upgrade = ChatRender.appendBotMessage(settled, "流式回复", seq = 8L, at = 1794400060000L)
+        assertTrue(upgrade is ChatRender.AppendDecision.Upgrade)
+        assertEquals(1794400060000L, (upgrade as ChatRender.AppendDecision.Upgrade).item.at)
+        val withAt = listOf(ChatRender.Item.Message(fromUser = false, markdown = "流式回复", turn = null, seq = null, at = 1794400030000L))
+        val keep = ChatRender.appendBotMessage(withAt, "流式回复", seq = 9L, at = null)
+        assertTrue(keep is ChatRender.AppendDecision.Upgrade)
+        assertEquals(1794400030000L, (keep as ChatRender.AppendDecision.Upgrade).item.at)
+    }
 }

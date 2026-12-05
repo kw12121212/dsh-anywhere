@@ -112,17 +112,14 @@ class UsageStore {
     }
 }
 
-/** 网页端 MODEL_INKS 的原生近似色（按全部历史用量名次着色）。 */
-private val MODEL_INKS = listOf(
-    Color(0xFF4D6BFE), Color(0xFFFB8C00), Color(0xFF43A047), Color(0xFF8E24AA), Color(0xFF29B6F6),
-    Color(0xFFE91E63), Color(0xFFFDD835), Color(0xFF00ACC1), Color(0xFFD81B60), Color(0xFF8D6E63),
-)
+/** 网页端 MODEL_INKS 的原生近似色（按全部历史用量名次着色）；色值集中在 ui/theme（ModelInkPalette）。 */
+private val MODEL_INKS = work.keepwriting.dshanywhere.ui.theme.ModelInkPalette
 
 /** 网页端 soften：与卡片底色按 88%×强度混合。 */
 private fun soften(paint: Color, card: Color, strength: Float = 1f): Color = lerp(card, paint, 0.88f * strength)
 
 /** 页面内的着色与名称（网页端 ownerFace / models 的 face）。 */
-private class Faces(val view: Usage.View, state: Json.Value.Object?, val rest: Color, val more: Color, private val primary: Color) {
+private class Faces(val view: Usage.View, state: Json.Value.Object?, val rest: Color, val more: Color, private val botColor: (String?) -> Color) {
     private val roster = Usage.roster(state)
     private val ranks = Usage.modelRanks(view)
     private val ownerRanks = Usage.ownerRanks(view)
@@ -132,7 +129,7 @@ private class Faces(val view: Usage.View, state: Json.Value.Object?, val rest: C
     fun ownerPaint(at: Int): Color = view.owners[at].let { o ->
         if (o.kind != "bot") return@let rest
         val named = roster[o.id]?.color
-        if (named != null) teamColorOf(named, primary) else MODEL_INKS[(ownerRanks[at] ?: 0) % MODEL_INKS.size]
+        if (named != null) botColor(named) else MODEL_INKS[(ownerRanks[at] ?: 0) % MODEL_INKS.size]
     }
     fun modelName(at: Int) = Usage.modelName(view.models[at])
     fun modelSub(at: Int) = Usage.modelSub(view.models[at])
@@ -264,8 +261,9 @@ private fun UsageBody(
 ) {
     val card = MaterialTheme.colorScheme.surfaceContainer
     val ink = MaterialTheme.colorScheme.onSurface
-    val primary = MaterialTheme.colorScheme.primary
-    val faces = remember(view, state, card, ink, primary) { Faces(view, state, lerp(card, ink, 0.30f), lerp(card, ink, 0.16f), primary) }
+    // Bot 颜色映射经 ui/theme 的 ExtendedColors（组合期解析后注入 Faces，保持 Faces 非 Composable）
+    val ext = work.keepwriting.dshanywhere.ui.theme.AppColors()
+    val faces = remember(view, state, card, ink, ext) { Faces(view, state, lerp(card, ink, 0.30f), lerp(card, ink, 0.16f), { ext.bot(it) }) }
     val focus = remember(focusId) { Usage.Focus.parse(focusId) }
     val shaped = remember(view, range, by, focus) { Usage.shape(view, range, by, focus) }
     val heat = remember(view, shaped) { Usage.heat(view, shaped.keep) }

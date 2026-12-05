@@ -84,29 +84,22 @@ internal fun SectionTitle(text: String) {
     Text(text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp))
 }
 
+/** 值行（委托 ui/components SettingsRow：M3 ListItem 行、48dp 触达与行内波纹；签名保持各页调用不变）。 */
 @Composable
 internal fun ValueRow(label: String, value: String, hint: String? = null, enabled: Boolean = true, onClick: (() -> Unit)?) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.fillMaxWidth().let { if (onClick != null && enabled) it.clickable(onClick = onClick) else it }.padding(horizontal = 16.dp, vertical = 10.dp),
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Text(value, style = MaterialTheme.typography.bodyMedium, color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, modifier = Modifier.padding(start = 8.dp).width(160.dp))
-    }
+    work.keepwriting.dshanywhere.ui.components.SettingsRow(title = label, value = value, hint = hint, enabled = enabled, onClick = onClick)
 }
 
+/** 开关行（委托 ui/components：标题/副标题 + 尾部 Switch，行内波纹）。 */
 @Composable
 internal fun SwitchRow(label: String, hint: String?, on: Boolean, enabled: Boolean, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(label, style = MaterialTheme.typography.bodyLarge)
-            if (hint != null) Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        Switch(checked = on, enabled = enabled, onCheckedChange = onChange)
-    }
+    androidx.compose.material3.ListItem(
+        headlineContent = { Text(label, style = MaterialTheme.typography.bodyLarge) },
+        supportingContent = hint?.let { h -> { Text(h, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) } },
+        trailingContent = { Switch(checked = on, enabled = enabled, onCheckedChange = onChange) },
+        colors = androidx.compose.material3.ListItemDefaults.colors(containerColor = androidx.compose.ui.graphics.Color.Transparent),
+        modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = { onChange(!on) }),
+    )
 }
 
 /** 可编辑文字字段：草稿与已保存值不同时显示「保存」与「还原」；[problem] 非空时不可保存并显示原因。 */
@@ -206,19 +199,29 @@ internal fun ConfirmDialog(title: String, text: String, confirm: String, onConfi
 }
 
 @Composable
-private fun ColorDot(name: String?, selected: Boolean, onClick: () -> Unit) {
+private fun ColorDot(name: String?, selected: Boolean, onClick: (() -> Unit)? = null) {
     val rgb = BotManage.colorRgb(name)
+    // 触控目标（android-a11y-acceptance）：色点视觉 36dp 不变，可点时外层交互区提升至 48dp 下限；
+    // 纯展示调用（onClick=null）不加可点包装，保持原 footprint
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .padding(4.dp)
-            .size(36.dp)
-            .clip(CircleShape)
-            .background(Color(0xFF000000.toInt() or rgb))
-            .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape)
-            .clickable(onClick = onClick),
+            .then(
+                if (onClick != null) Modifier.size(48.dp).clickable(onClick = onClick)
+                else Modifier.size(36.dp),
+            ),
     ) {
-        if (name == null) Text("A", color = Color.White, style = MaterialTheme.typography.labelSmall)
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .background(work.keepwriting.dshanywhere.ui.theme.fromRgb(rgb))
+                .border(if (selected) 3.dp else 1.dp, if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
+        ) {
+            if (name == null) Text("A", color = Color.White, style = MaterialTheme.typography.labelSmall)
+        }
     }
 }
 
@@ -275,8 +278,6 @@ fun BotDetailsPage(
     /** 选择工作文件夹（dsbot-folders）。 */
     onPickFolder: () -> Unit = {},
     /** 从选择页带回的一次性提示（如文件夹已保存）。 */
-    flash: String? = null,
-    onDismissFlash: () -> Unit = {},
     /** 打开该 Bot 的记忆页（dsbot-memory）。 */
     onOpenMemory: () -> Unit = {},
     /** 打开该 Bot 的浏览器页（dsbot-bot-browser）。 */
@@ -337,7 +338,7 @@ fun BotDetailsPage(
             if (photo != null) {
                 androidx.compose.foundation.Image(photo, contentDescription = null, contentScale = androidx.compose.ui.layout.ContentScale.Crop, modifier = Modifier.padding(4.dp).size(36.dp).clip(CircleShape))
             } else {
-                ColorDot(profile.color, false) {}
+                ColorDot(profile.color, false)
             }
             Column(modifier = Modifier.padding(start = 8.dp)) {
                 Text(profile.name, style = MaterialTheme.typography.titleLarge)
@@ -346,7 +347,6 @@ fun BotDetailsPage(
             }
         }
         ErrorLine(error) { error = null }
-        InfoLine(flash, error = false, onDismiss = onDismissFlash)
 
         SectionTitle(tr("资料", "Profile"))
         EditableField(tr("名称", "Name"), profile.name, busy("name"), maxLength = BotManage.NAME_MAX, problem = { BotManage.nameProblem(it, names, botId)?.let(BotManage::nameProblemText) }) {
@@ -609,7 +609,6 @@ fun NewBotPage(state: Json.Value.Object?, api: ManageApi, onCreated: (String) ->
     val problem = BotManage.nameProblem(name, names)
     val busy = "new-bot" in api.inFlight
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(tr("新建 Bot", "New Bot"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
         OutlinedTextField(
             value = name, onValueChange = { name = it.take(BotManage.NAME_MAX) }, label = { Text(tr("名称", "Name")) }, singleLine = true,
@@ -679,7 +678,6 @@ fun PrivateArchivesPage(state: Json.Value.Object?, api: ManageApi) {
     var error by remember { mutableStateOf<String?>(null) }
     var confirm by remember { mutableStateOf<BotManage.PrivateArchive?>(null) }
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(tr("已删除的私有 Bot", "Deleted private Bots"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         Text(
             tr("这些 Bot 已删除，但它们的文件夹、记忆和聊天仍对其他 Bot 关闭。释放后其他 Bot 可以再访问，文件不会移动。", "These Bots were deleted, but their folder, memory and chats stay closed to the other Bots. Releasing opens them again; files stay where they are."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp),

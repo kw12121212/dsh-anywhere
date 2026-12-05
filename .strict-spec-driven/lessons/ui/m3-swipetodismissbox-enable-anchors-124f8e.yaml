@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: m3-swipetodismissbox-enable-anchors-124f8e
+  title: m3 SwipeToDismissBox enable 方向动态切换后 anchors 不重建
+category: ui
+status: active
+created_at: '2026-12-05T13:08:04.876Z'
+updated_at: '2026-12-05T13:08:04.876Z'
+context: android-team-home 团队列表行内滑动：右滑标记已读仅在条目未读时启用（enableDismissFromStartToEnd = unreadNow），左滑置顶恒启用。
+observation: 首次组合时未读=false 的行，远端推送新消息变为未读后右滑只拖出位移并弹回，confirmValueChange(StartToEnd) 永不触发、动作不执行；而恒启用的左滑置顶正常。force-stop 重进（首次组合即未读）后右滑立刻生效。反编译 material3-android 1.4.0：SwipeToDismissBox 的 draggableAnchorsV2 anchors lambda 捕获 enable 布尔并 composer-remember 化，运行期 enable false→true 后布局侧正方向锚点未恢复。
+takeaway: m3 1.4 的 SwipeToDismissBox 不要在运行期切换 enableDismissFromStartToEnd/EndToStart 并指望动作仍触发；需要动态方向时用 key(id, state) 包裹整行组件强制在状态翻转时重建（state 与 anchors 以正确 enable 首布局），或保持方向恒启用、把条件守卫留在 confirmValueChange 内。
+applies_when: Compose material3 1.4 的 SwipeToDismissBox/rememberSwipeToDismissBoxState 且 enable 方向参数依赖可变状态（如未读/置顶态）时。
+occurrences:
+  - origin: android-team-home 评审后复验（fresh-context review 的 evidence honesty 项引出实测发现）
+    date: '2026-12-05'
+    evidence: .strict-spec-driven/changes/android-team-home/evidence/after/NOTES.md（before/reveal/after 三连与缺陷记录）；TeamPage.kt key(e.id, unreadNow) 修复

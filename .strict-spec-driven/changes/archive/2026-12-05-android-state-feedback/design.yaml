@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-state-feedback
+approach:
+  - 分四步组件化迁移：(1) ui/components 新增 StatusPanel(icon,title,body,actions,tonal) 与 ListSkeleton(rows,reducedMotion)，先落组件再迁调用点；(2) ShellRouter 四个整页面板（NativeErrorPage/ReauthPanel/ForbiddenPanel/TunnelGatePanel）收敛为 StatusPanel 预设组合（图标与文案不变，布局与配色取组件），聊天/团队空状态与 TeamPage 加载态迁 StatusPanel 空态变体与 ListSkeleton，删 SkeletonPage 死代码；(3) ShellScaffold 挂 SnackbarHost：connection 增加 snackbar 通道（主线程队列 + LaunchedEffect 消费），flash 成功类提示与聊天 notice 非错误提示改投 Snackbar，错误仍走行内错误色；(4) TeamPage 与 SettingsOverviewPage 内容套 PullToRefreshBox（material3），下拉分别触发 connection.retry() 与总览 round 自增——与顶栏刷新同一通道
+decisions:
+  statuspanel-single-component:
+    decision: StatusPanel 单组件承载整页面板与空态（icon/title/body/actions 四槽 + tonal 分级），空态是 title+body 的退化用法；不另立 EmptyState 组件
+    rationale: 四面板与空态的结构同构（图标+标题+说明+动作），分档 tonal（error/surface）即可覆盖；两个组件的边界比四个近似组件清晰，也符合 settings-ui-components 的共享组件基线思路
+  skeleton-reduced-motion:
+    decision: ListSkeleton 骨架条带默认低幅呼吸动画，rememberReducedMotion() 为真时静态呈现（不闪烁），动画实现不得绕过该门控
+    rationale: 里程碑风险与 done_criteria 要求减少动态效果时关闭动画；骨架是新增动画面，必须与页面过渡同一门控口径（tech 规则 shell-page-anatomy 的 motion 条款）
+  snackbar-channel:
+    decision: NativeShellConnection 增加主线程 snackbar 队列（mutableStateList，LaunchedEffect 在 ShellScaffold 消费并 showSnackbar），flash 的成功类提示（如文件夹已保存）与聊天 notice 非错误提示投递至此；错误提示保留现有行内错误色呈现
+    rationale: SnackbarHost 需要 Compose 侧消费端，而提示产生方多为非组合回调（executor 线程回调经主线程 handler）；显式通道让「哪些提示是成功/信息类」集中可审，避免把错误也吞进 Snackbar
+  pullrefresh-same-channel:
+    decision: PullToRefreshBox 的 onRefresh 复用既有刷新通道（团队页 connection.retry、总览 round 自增），不新增请求类型与去重键；isRefreshing 不取连接状态窗口（retry 在健康连接上不产生 CONNECTING），按 pullrefresh-state-source 的回退方案在 connection 加主线程 refreshing 布尔（retry 置真、state 上屏/失败/隧道面板复位），总览用页内 pendingReads 完成计数。刷新指示用内容层 CircularProgressIndicator（m3 1.4 的 indicator 槽仅手势驱动）；进度指示器传达「进行中」语义，不随减少动态效果隐藏（骨架动画仍受门控，此例外在此记录）
+    rationale: planned change 明确不新增请求类型；复用顶栏刷新通道保证下拉与刷新按钮行为一致、避免双请求竞态；进度指示器是状态语义而非装饰动画，隐藏会让刷新失去可见反馈
+alternatives:
+  - option: 用 Toast 承载成功提示
+    reason: Toast 是系统级 UI，不随主题与团队配色，且无法与 SnackbarHost 的统一呈现对齐
+  - option: 骨架占位用 Shimmer 库
+    reason: 引入第三方依赖违反里程碑轻依赖口径；自绘低幅动画 + reduced-motion 门控即可
+risks:
+  - 聊天 notice 迁移 Snackbar 时误吞错误提示：ChatController 已有 noticeIsLoadError 标记，迁移只投非错误类；评审以 grep 检查 postNotice 调用点的类型归属
+  - 四面板收敛时文案或动作丢失：逐面板对照迁移（标题/说明/按钮逐字保留），截图对照验收
+  - 下拉刷新验证曾长期误判：AndroidManifest 的注释被写进 <application> 标签内部导致 manifest 合并失败，而 gradle -q 管道 + 旧 APK 反复安装让失败静默（教训已记录）；修复后 m3 PullToRefreshBox 手势、retry 通道与刷新指示器（内容层 CircularProgressIndicator）均在真包上验证通过（服务端请求日志 + 指示器弧线截图）

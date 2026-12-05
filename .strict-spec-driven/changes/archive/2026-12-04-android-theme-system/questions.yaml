@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-theme-system
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: Android 视觉基准分散：无 Typography/Shapes 定制、39 处 Color(0x 硬编码色散落 14 个文件、TeamPage 与 RoomChatPage 两份不一致的 Bot 颜色映射（同一 Bot 在群聊与团队页颜色不同），深色下部分状态色对比度不足，且与三端共享令牌（tech/design-tokens MUST）漂移
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: grep Color(0x 在 android/app 源码仅命中 ui/theme 且 Bot 颜色名映射只有一处定义；语义状态色与 Bot 色全部由 testdata/design/tokens.json 派生；浅/深色主要页面前后对照截图布局与信息层次无回归
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 用户 2026-12-01 决定 UI 打磨排在全部现有里程碑之后（android-ui-polish）；前置 shared-design-tokens 已交付，主题模块是该里程碑 depends_on 链上后续全部打磨变更的第一块基础
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改 NativeShell 路由与外壳（android-shell-scaffold 承接）、不做统一状态反馈（android-state-feedback 承接）、不动 macOS/Windows 端与 Electron、不改 tokens.json 与 android/core、不引入自定义字体文件
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 严格按 planned-change android-theme-system 交付：新建 ui/theme 模块（AppTheme、Typography、Shapes、Dimens、ExtendedColors）并替换 app 内全部 Color(0x 字面量与两份 Bot 颜色映射；colorScheme 仍由 MainActivity 现有逻辑与 TeamPrefs.palette 决定，未连接分支按 intake android-unconnected-palette 决议
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: android-unconnected-palette
+    question: 未连接团队（首次设置、错误页、连接中）时配色用什么来源？
+    context: 里程碑 android-ui-polish intake 登记（id android-unconnected-palette）：现状无团队偏好时 Android 12+ 用系统动态配色、其余用 Material 默认色，与连接后的 DeepSeek 主题不一致；推荐答案为统一用 DeepSeek 默认主题（#4d6bfe）作为品牌色并去掉动态配色分支。决定 MainActivity 未连接分支的实现与是否为 android-app 增补未连接配色的 spec 条目。
+    answer: '按里程碑 android-ui-polish intake 登记的推荐答案执行：未连接团队（首次设置页、错误页、重新认证、连接中）统一用 DeepSeek 默认主题（浅色品牌 #4d6bfe、深色 #5b7bff，明暗按本机外观）作为品牌色，去掉 Android 12+ 动态配色与 Material 默认色分支；会话中经 AskUserQuestion 询问未获改选，按先例（api-token-on-phone）记为路线图推荐答案。据此为 android-app 增补 unconnected-theme spec 条目。'
+    status: resolved
+    kind: requirement

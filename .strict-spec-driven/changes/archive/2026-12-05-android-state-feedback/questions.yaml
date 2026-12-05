@@ -1,0 +1,63 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-state-feedback
+open: []
+resolved:
+  - id: statuspanel-scope
+    question: StatusPanel 覆盖范围：只统一四个整页面板，还是也覆盖空状态与加载态？
+    context: planned change 把空状态（BotChat/RoomChat/TeamPage CenteredHint）与加载文本一并列入，但「Reached the beginning」「已到最早」等是列表分页提示而非空态
+    answer: StatusPanel 覆盖四个整页面板与真正的空态（还没有消息/群聊还没有消息/搜索无结果/未连接自动读取）；「已到最早」等分页提示保留现状不迁；加载态由 ListSkeleton 承载
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: notice-typing
+    question: 聊天 notice 哪些算「非错误」投 Snackbar？
+    context: ChatController.notice 是纯字符串，仅有 noticeIsLoadError 内部标记；postNotice 调用点分散在 ShellRouter 的 barAction 回调与停靠区动作
+    answer: barAction 失败回调（onError）仍走现有行内错误呈现；postNotice 的成功/信息类（保存成功、文件夹已保存、操作完成）投 Snackbar；以调用点逐个归类，无法归类的保留现状并在 design 记录
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: intake 模板问题；按路线图登记作答
+    answer: 手机用户遇到连接失败/会话失效/403/隧道未就绪时看到四种样式各异的整页面板（ShellRouter.kt:608-707 近似重复）；聊天与列表的空态、加载态样式不一；保存成功等一次性提示占用页面内 InfoLine 行——每次连接抖动与每次保存操作都会遇到
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: intake 模板问题；按路线图登记作答
+    answer: 四类整页面板与空态由 StatusPanel 统一呈现、加载态由 ListSkeleton 呈现（前后截图对照）；成功/信息类提示以 Snackbar 瞬时呈现并自动消失；团队页与设置总览顶部下拉触发与刷新按钮相同的读取
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: intake 模板问题；按路线图登记作答
+    answer: 里程碑 android-ui-polish 排期驱动：2026-12-01 用户决定 UI 优化覆盖 Android 原生并逐变更推进；同日只读审计记录了通知一律错误色、无统一状态组件等现状，done_criteria 明确「统一组件呈现 + Snackbar」
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: intake 模板问题；按路线图登记作答
+    answer: 不新增请求类型与连接语义；返回栈与设置覆盖层行为不变；错误提示保留行内错误色呈现；聊天停靠区与聊天页视觉重做归后续变更
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: intake 模板问题；按路线图登记作答
+    answer: 「统一状态页」读作同一组件族呈现（StatusPanel 整页面板+空态变体、ListSkeleton 加载占位），不新增「状态页面」路由；「普通提示」读作成功/信息类一次性反馈，错误类不在此列
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: pullrefresh-state-source
+    question: PullToRefreshBox 的 isRefreshing 取什么状态源？团队页与总览在途请求无统一聚合状态
+    context: connection 有 manageInFlight（写操作在途键）与 status（连接状态），retry() 无显式完成信号；总览 round 自增触发页内重读。倾向：团队页以 connection.status 处于 CONNECTING/RECONNECTING 窗口近似刷新中（回到 ONLINE 即停），总览用页内读取态；实现时验证手感，若 status 窗口过短则加轻量刷新代数状态
+    answer: 团队页 isRefreshing 取 connection.status 处于 CONNECTING/RECONNECTING 的窗口（retry 回到 ONLINE 即收起）；若实测窗口过短导致指示闪跳，则在 connection 加主线程刷新代数状态（retry 开始 +1、回到 ONLINE 再 +1，状态差为奇数即刷新中）。总览取页内读取态（round 自增触发的 loading）。实现时按上述顺序验证手感并采用第一种可行方案
+    status: resolved
+    kind: technical
+    answered_by: assumption

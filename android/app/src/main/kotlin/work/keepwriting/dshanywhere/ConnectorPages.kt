@@ -219,7 +219,6 @@ fun ConnectorsPage(state: Json.Value.Object?, onOpen: (String) -> Unit, onOpenMa
     val view = remember(state) { ConnectorSettings.view(state) }
     val sections = remember(view, query, work.keepwriting.core.I18n.lang) { view?.let { ConnectorSettings.sections(it, query) } ?: emptyList() }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(tr("连接器", "Connectors"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Hint(tr("团队的 Bot 都能使用已连接的外部服务；可在 Bot 详情中为单个 Bot 关闭。", "Every Bot on the team can use connected services. Turn one off for a Bot in its details."))
         if (view == null) {
             Text(tr("此远端不支持连接器。", "This server does not offer connectors."), modifier = Modifier.padding(16.dp))
@@ -232,24 +231,26 @@ fun ConnectorsPage(state: Json.Value.Object?, onOpen: (String) -> Unit, onOpenMa
         }
         for (section in sections) {
             SectionTitle(section.title)
-            for (entry in section.entries) {
-                when (entry) {
-                    is ConnectorSettings.Entry.Mailbox -> EntryRow(
-                        name = tr("邮箱", "Mailbox"),
-                        tag = null,
-                        status = MailSettings.summary(entry.mail),
-                        tone = if (entry.mail.accounts.any { it.error != null }) 2 else if (entry.mail.accounts.isNotEmpty()) 1 else 0,
-                        onClick = onOpenMailbox,
-                    )
-                    is ConnectorSettings.Entry.Connector -> EntryRow(
-                        name = entry.row.name,
-                        tag = if (entry.row.custom) tr("自加", "Added") else null,
-                        status = ConnectorSettings.statusText(entry.row),
-                        tone = statusColorOf(entry.row.state),
-                        onClick = { onOpen(entry.row.id) },
-                    )
+            // 实体列表分组收敛到共享 SectionCard（android-settings-polish）
+            work.keepwriting.dshanywhere.ui.components.SectionCard {
+                for (entry in section.entries) {
+                    when (entry) {
+                        is ConnectorSettings.Entry.Mailbox -> EntryRow(
+                            name = tr("邮箱", "Mailbox"),
+                            tag = null,
+                            status = MailSettings.summary(entry.mail),
+                            tone = if (entry.mail.accounts.any { it.error != null }) 2 else if (entry.mail.accounts.isNotEmpty()) 1 else 0,
+                            onClick = onOpenMailbox,
+                        )
+                        is ConnectorSettings.Entry.Connector -> EntryRow(
+                            name = entry.row.name,
+                            tag = if (entry.row.custom) tr("自加", "Added") else null,
+                            status = ConnectorSettings.statusText(entry.row),
+                            tone = statusColorOf(entry.row.state),
+                            onClick = { onOpen(entry.row.id) },
+                        )
+                    }
                 }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
     }
@@ -312,15 +313,12 @@ fun ConnectorDetailPage(state: Json.Value.Object?, id: String, api: ManageApi, o
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp)) {
-            Text(row.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f, fill = false))
+        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             if (row.custom) {
-                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small, modifier = Modifier.padding(start = 8.dp)) {
+                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = MaterialTheme.shapes.small) {
                     Text(tr("自加", "Added"), style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                 }
             }
-        }
-        Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) {
             StatusLine(ConnectorSettings.statusText(row), statusColorOf(row.state))
             if (row.state != ConnectorSettings.OFF && row.about.isNotBlank()) {
                 Text(ConnectorSettings.aboutText(row.about), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -524,7 +522,6 @@ fun ConnectorAddPage(api: ManageApi, onDone: () -> Unit) {
         }
     }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(tr("添加其他 MCP 服务器", "Add another MCP server"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
         FlowRow(modifier = Modifier.padding(horizontal = 12.dp)) {
             for ((m, label) in listOf(AddMode.URL to tr("地址", "Address"), AddMode.COMMAND to tr("命令", "Command"), AddMode.IMPORT to tr("从其他应用导入", "Import from other apps"))) {
@@ -608,7 +605,6 @@ fun MailboxPage(state: Json.Value.Object?, api: ManageApi) {
         api.action("mail:$key", endpoint, payload, onOk) { error = it }
     }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(tr("邮箱", "Mailbox"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Hint(MailSettings.ABOUT)
         if (mail == null) {
             Text(tr("此远端不支持连接器。", "This server does not offer connectors."), modifier = Modifier.padding(16.dp))

@@ -134,10 +134,9 @@ fun LocalAgentsPage(api: ManageApi) {
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(tr("本地 Agent", "Local agents"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Hint2(tr("运行在电脑上的 Agent CLI；Bot 可在详情的模型选择中选用它们。", "Agent CLIs running on the computer. Bots can use them from the model picker in their details."))
         when (val l = load) {
-            LaLoad.Loading -> Hint2(tr("读取中…", "Loading…"))
+            LaLoad.Loading -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
             is LaLoad.Failed -> {
                 if (l.unsupported) Text(tr("此远端不支持本地 Agent。", "This server does not offer local agents."), modifier = Modifier.padding(16.dp))
                 else {

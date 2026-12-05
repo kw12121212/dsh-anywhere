@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-shell-scaffold
+  status: proposed
+summary:
+  what:
+    - 先测后拆：android/core 新增 NavStack 纯返回栈（push/back/reset、openChat 的保留栈/重置栈两种进入、过渡方向），JUnit 覆盖返回栈、goHome 与设置覆盖层共存语义后，NativeShell 的 page/backStack/push/goBack 改为委托 NavStack
+    - 拆分 NativeShell（2165 行）：抽出 ShellRouter（ShellPage → 页面组合函数的大 when 移独立文件）与 ShellNavigator（页面打开函数与返回栈，从 NativeShellConnection 移出），行为保持逐分支一致
+    - 外壳接 Scaffold 与 TopAppBar：返回箭头（非根页）、标题（聊天页为 Bot/群名与头像、子页为页名，BotTaskDetail/GroupSearch/Usage/BotBrowser/RoomBoard/Agent 等无页头页同样获得标题）、溢出菜单（设置、刷新）、连接状态以带文字的胶囊呈现（替代 12dp 纯色圆点）；删除各子页自绘 titleLarge/PageHeader 页头
+    - AnimatedContent 页面过渡（按返回栈前进/后退方向；PhonePrefs 减少动态效果或团队 motion=quiet 时关闭）与预测性返回（manifest enableOnBackInvokedCallback）
+  why:
+    - 里程碑 done_criteria：每个私聊/群聊页顶栏显示 Bot/群名与头像并有返回按钮、所有子页统一页头、页面切换有过渡且减少动态效果时关闭；现状无 TopAppBar、40 余页面分支挤在 NativeShell 的 500 行 when 中
+    - NativeShell 2165 行、40 余分支直读连接快照，是继续打磨（state-feedback/team-home/chat-polish）的最大阻碍；里程碑风险明示须先补测试再拆，返回栈逻辑下沉 core（tech 规则 pure-logic-in-core）让 JUnit 进完整回归
+scope:
+  in:
+    - android/core NavStack 与 NavStackTest（纯 JVM，进完整回归）
+    - NativeShell 拆分：ShellRouter.kt、ShellNavigator（行为一致迁移，设置覆盖层 settings-entry-reachable 行为不变）
+    - Scaffold/TopAppBar：返回、标题与头像、溢出菜单（设置/刷新）、带文字连接状态胶囊；子页自绘页头移除（标题上移 TopAppBar）
+    - AnimatedContent 方向性过渡 + 减少动态效果门控；manifest enableOnBackInvokedCallback
+    - 前后对照截图证据（android-visual-evidence 规则；含返回栈与设置覆盖层行为复验）
+  out:
+    - 不改变任何页面功能与读写语义：每个页面组合函数体只迁移不改行为；聊天停靠区、状态页统一（android-state-feedback）不在本变更
+    - 不做团队首页与聊天页的视觉重做（android-team-home / android-chat-polish 承接）
+    - 不动 macOS/Windows 端与 Electron
+unchanged_behavior:
+  - settings-entry-reachable：设置页覆盖层期间外壳保持组合、返回栈与连接状态保留，保存/取消返回原页面
+  - BackHandler 既有语义：非 Team 页返回键逐页回退、Team 页交系统；goHome 清栈回团队页
+  - openChat 的两种进入语义（保留栈/重置栈）与上次聊天记忆（LAST_CHAT_ID 预取）
+  - 各页面自身的数据流、读写请求与错误呈现（只换外壳与页头呈现）
+roadmap:
+  milestone: android-ui-polish
+  planned_change: android-shell-scaffold

@@ -77,7 +77,6 @@ fun RoomBoardPage(
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(RoomBoard.Copy.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
 
         // ---- 共享待办 ----
@@ -132,7 +131,7 @@ fun RoomBoardPage(
             TaskRow(
                 task = task,
                 member = RoomBoard.memberName(task, names),
-                color = task.botId?.let { roster[it]?.color }?.let { speakerColor(it) },
+                color = task.botId?.let { roster[it]?.color }?.let { work.keepwriting.dshanywhere.ui.theme.AppColors().bot(it) },
                 time = task.startedAt?.let { GroupSearch.timeLabel(it, now, zone) },
                 busy = busy("task:${task.id}"),
                 writing = writing == task.id,
@@ -159,7 +158,7 @@ fun RoomBoardPage(
                     TaskRow(
                         task = task,
                         member = RoomBoard.memberName(task, names),
-                        color = task.botId?.let { roster[it]?.color }?.let { speakerColor(it) },
+                        color = task.botId?.let { roster[it]?.color }?.let { work.keepwriting.dshanywhere.ui.theme.AppColors().bot(it) },
                         time = task.startedAt?.let { GroupSearch.timeLabel(it, now, zone) },
                         busy = false, writing = false, draft = "",
                         onToggleWrite = {}, onDraft = {}, onSend = {}, onCancel = {},
@@ -203,7 +202,7 @@ private fun TaskRow(
     onCancel: () -> Unit,
 ) {
     val statusColor = when (task.status) {
-        "active" -> androidx.compose.ui.graphics.Color(0xFF43A047)
+        "active" -> work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.success
         "review" -> MaterialTheme.colorScheme.primary
         "blocked" -> MaterialTheme.colorScheme.error
         else -> MaterialTheme.colorScheme.onSurfaceVariant

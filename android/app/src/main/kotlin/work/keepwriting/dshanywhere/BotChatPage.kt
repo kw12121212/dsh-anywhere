@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,10 +28,14 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -52,6 +57,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -107,6 +114,8 @@ fun BotChatPage(
     pictureOf: ((id: String, onReady: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit) -> Unit)? = null,
     /** 语音听写转写通道（dsbot043-voice-input）：null（或 state 的 live.speech 非真）时不显示麦克风。 */
     voiceTranscribe: ((audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit)? = null,
+    /** 成功/信息类一次性提示（android-state-feedback）：经外壳 Snackbar 呈现；错误仍走行内 notice。 */
+    onInfo: (String) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     val jump = rememberJumpButton(botId)
@@ -149,7 +158,7 @@ fun BotChatPage(
         if (uri != null && bytes != null) {
             runCatching {
                 context.contentResolver.openOutputStream(uri)?.use { it.write(bytes) }
-                controller.postNotice(tr("已保存", "Saved"))
+                onInfo(tr("已保存", "Saved"))
             }.onFailure { controller.postNotice(tr("保存失败", "Save failed")) }
         }
         pendingSaveBytes = null
@@ -189,7 +198,9 @@ fun BotChatPage(
     // 三层绘制垫在整个页面内容（含输入区）之下，对齐网页端 body::before/::after
     Box(modifier = Modifier.fillMaxSize()) {
         background?.let { ChatBackgroundLayer(it, pictureOf) }
-    Column(modifier = Modifier.fillMaxSize()) {
+    // 输入容器随键盘上移（android-chat-polish）：API≤34 adjustResize 下 ime inset 已被窗口消费、此处为空操作；
+    // Android 15+ edge-to-edge 下输入区（发送行/快捷栏/听写条）由 imePadding 抬到键盘上方
+    Column(modifier = Modifier.fillMaxSize().imePadding()) {
         if (canBackgroundTarget != null) {
             MoveToBackgroundBar(
                 busy = "move-bg:${canBackgroundTarget.sessionId}" in barInFlight,
@@ -231,9 +242,8 @@ fun BotChatPage(
                         modifier = Modifier.align(Alignment.Center),
                     )
                 } else {
-                    Text(
-                        tr("还没有消息，发送第一条开始对话", "No messages yet. Send the first one to start."),
-                        style = MaterialTheme.typography.bodyMedium,
+                    work.keepwriting.dshanywhere.ui.components.StatusPanel(
+                        title = tr("还没有消息，发送第一条开始对话", "No messages yet. Send the first one to start."),
                         modifier = Modifier.align(Alignment.Center),
                     )
                 }
@@ -263,7 +273,6 @@ fun BotChatPage(
                                 fromUser = item.fromUser,
                                 markdown = item.markdown,
                                 via = item.via,
-                                onCopy = { clipboard.setText(AnnotatedString(item.markdown)) },
                                 onLongPress = { mediaUi.menuFor = item },
                                 onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
                                 onOpenLink = onOpenLink,
@@ -281,7 +290,8 @@ fun BotChatPage(
                                 onCancel = { media?.cancel() },
                             )
                             is ChatRender.Item.ToolCard -> ToolCardRow(item)
-                            is ChatRender.Item.Image -> ImageRow(item, onOpen = {
+                            is ChatRender.Item.TimeSeparator -> ChatTimeSeparator(item.at)
+                            is ChatRender.Item.Image -> ChatImageThumb(item, media, pageSessionId = controller.shownSessionId, onOpen = {
                                 val refJson = item.attachmentRefJson
                                 if (refJson != null) {
                                     // 图片查看器：同一聊天的图片左右滑动，先预览后原图（dsbot-reader-files）
@@ -600,6 +610,7 @@ fun BotChatPage(
         // 发送/停止/恢复合一的图标按钮（现代聊天输入区形态）：Bot 工作中=停止（0.4.3 忙碌输入时仍保留停止按钮）、
         // 会话被中断=恢复、其余=发送；发送中（busy）以思考条占位。
         // 语音听写（dsbot043-voice-input）：live.speech 为真时输入栏左侧按住说话，转写文字追加进输入框
+        val stopDesc = tr("停止", "Stop")
         val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
             rememberVoiceDictation(voiceTranscribe).also { d -> d.onTranscribed = { text -> input += text } }
         } else {
@@ -634,11 +645,12 @@ fun BotChatPage(
             Spacer(Modifier.size(8.dp))
             when {
                 controller.working -> FilledIconButton(onClick = { controller.stop() }) {
-                    // 方形停止符（icons-core 无 Stop，自绘 18dp 圆角方块）
+                    // 方形停止符（icons-core 无 Stop，自绘 18dp 圆角方块；自绘图标带朗读名，icons-core-only 规则）
                     Box(
                         modifier = Modifier
                             .size(16.dp)
-                            .background(androidx.compose.material3.LocalContentColor.current, RoundedCornerShape(4.dp)),
+                            .background(androidx.compose.material3.LocalContentColor.current, RoundedCornerShape(4.dp))
+                            .semantics { contentDescription = stopDesc },
                     )
                 }
                 controller.interrupted && !agentMode -> FilledIconButton(onClick = { controller.resume() }) {
@@ -684,31 +696,20 @@ fun BotChatPage(
         )
     }
     if (showAttachMenu) {
-        AlertDialog(
-            onDismissRequest = { showAttachMenu = false },
-            title = { Text(tr("添加附件", "Add attachment")) },
-            text = {
-                Column {
-                    TextButton(onClick = {
-                        showAttachMenu = false
-                        pickImage.launch(androidx.activity.result.PickVisualMediaRequest(
-                            ActivityResultContracts.PickVisualMedia.ImageOnly,
-                        ))
-                    }) { Text(tr("从相册选择图片", "Choose from photos")) }
-                    TextButton(onClick = {
-                        showAttachMenu = false
-                        val uri = CameraOutput.newUri(context)
-                        cameraUri = uri
-                        if (uri != null) takePicture.launch(uri)
-                    }) { Text(tr("拍照", "Take photo")) }
-                    TextButton(onClick = {
-                        showAttachMenu = false
-                        pickFile.launch("*/*")
-                    }) { Text(tr("选择文件", "Choose file")) }
-                }
+        // 附件入口底部面板（android-chat-polish，替换 AlertDialog）：相册 / 拍照 / 文件共享一份实现
+        ChatAttachSheet(
+            onDismiss = { showAttachMenu = false },
+            onPickPhoto = {
+                pickImage.launch(androidx.activity.result.PickVisualMediaRequest(
+                    ActivityResultContracts.PickVisualMedia.ImageOnly,
+                ))
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { showAttachMenu = false }) { Text(tr("取消", "Cancel")) } },
+            onTakePhoto = {
+                val uri = CameraOutput.newUri(context)
+                cameraUri = uri
+                if (uri != null) takePicture.launch(uri)
+            },
+            onPickFile = { pickFile.launch("*/*") },
         )
     }
 
@@ -749,7 +750,7 @@ fun BotChatPage(
             ImageGalleryDialog(
                 images = images, start = start,
                 load = { image, preview, cb -> val ref = image.attachmentRefJson; if (preview || ref == null) cb(null) else controller.readAttachment(ref, cb) },
-                onSave = { bytes -> controller.postNotice(if (saveToGallery(context, bytes)) tr("已保存到相册", "Saved to Photos") else tr("保存失败", "Save failed")) },
+                onSave = { bytes -> if (saveToGallery(context, bytes)) onInfo(tr("已保存到相册", "Saved to Photos")) else controller.postNotice(tr("保存失败", "Save failed")) },
                 onDismiss = { mediaUi.gallery = null },
             )
         }
@@ -803,7 +804,6 @@ internal fun MessageBubble(
     fromUser: Boolean,
     markdown: String,
     via: String? = null,
-    onCopy: () -> Unit,
     onLongPress: () -> Unit,
     onCopyBlock: (String) -> Unit,
     onOpenLink: (String, Boolean) -> Unit,
@@ -821,10 +821,11 @@ internal fun MessageBubble(
                 fromUser -> MaterialTheme.colorScheme.primaryContainer
                 else -> MaterialTheme.colorScheme.surfaceVariant
             },
-            shape = MaterialTheme.shapes.medium,
-            // 点按复制整条；长按出「复制整条 / 选择文字」菜单，部分选择在全屏阅读器里做（dsbot-reader-files）。
+            // 气泡圆角取主题令牌（android-chat-polish：large 16dp）。点按不触发复制（易误触，android-chat-polish）；
+            // 长按出「复制整条 / 选择文字」菜单，部分选择在全屏阅读器里做（dsbot-reader-files）。
             // 链接自身的点击与长按选择器由 MarkdownText 先消费，不触发气泡手势。
-            modifier = (if (flat) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)).combinedClickable(onClick = onCopy, onLongClick = { if (!LinkLongPress.recent()) onLongPress() }),
+            shape = MaterialTheme.shapes.large,
+            modifier = (if (flat) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)).combinedClickable(onClick = {}, onLongClick = { if (!LinkLongPress.recent()) onLongPress() }),
         ) {
             Column(modifier = Modifier.padding(if (flat) 4.dp else 10.dp)) {
                 if (flat && fromUser) Text(tr("你", "You"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
@@ -881,31 +882,36 @@ internal fun ToolCardRow(item: ChatRender.Item.ToolCard) {
 }
 
 @Composable
-internal fun ImageRow(item: ChatRender.Item.Image, onOpen: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clickable(onClick = onOpen),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(tr("🖼️ ${item.name ?: item.ref ?: "图片"}", "🖼️ ${item.name ?: item.ref ?: "Image"}"), style = MaterialTheme.typography.bodyMedium)
-    }
-}
-
-@Composable
 private fun ChatActionRow(controller: ChatController, parts: List<String>, onPickPart: () -> Unit, onOpenSide: () -> Unit = {}, onOpenDetails: () -> Unit = {}) {
-    // 停止/恢复已并入输入区图标按钮；此处只保留会话操作。
+    // 图标工具栏 + 溢出菜单（android-chat-polish，决策 toolbar-overflow-split）：高频「新分段/侧问」常驻图标，
+    // 低频「旧分段/统计/详情」收溢出文本菜单；停止/恢复仍在输入区图标按钮。
+    var overflow by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        TextButton(onClick = { controller.newPart() }, enabled = !controller.startingNewPart) {
-            Text(if (controller.startingNewPart) tr("开新段…", "Starting…") else tr("新分段", "New part"))
+        IconButton(onClick = { controller.newPart() }, enabled = !controller.startingNewPart) {
+            if (controller.startingNewPart) {
+                Icon(Icons.Filled.Refresh, contentDescription = tr("开新段…", "Starting new part"))
+            } else {
+                NewPartIcon(MaterialTheme.colorScheme.onSurfaceVariant, desc = tr("新分段", "New part"))
+            }
         }
-        if (parts.size > 1) {
-            TextButton(onClick = onPickPart) { Text(tr("旧分段", "Earlier parts")) }
+        IconButton(onClick = onOpenSide) { SideChatIcon(MaterialTheme.colorScheme.onSurfaceVariant) }
+        Spacer(Modifier.weight(1f))
+        Box {
+            IconButton(onClick = { overflow = true }) {
+                Icon(Icons.Filled.MoreVert, contentDescription = tr("更多操作", "More actions"))
+            }
+            DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
+                if (parts.size > 1) {
+                    DropdownMenuItem(text = { Text(tr("旧分段", "Earlier parts")) }, onClick = { overflow = false; onPickPart() })
+                }
+                DropdownMenuItem(text = { Text(tr("统计", "Stats")) }, onClick = { overflow = false; controller.showStats() })
+                DropdownMenuItem(text = { Text(tr("详情", "Details")) }, onClick = { overflow = false; onOpenDetails() })
+            }
         }
-        TextButton(onClick = onOpenSide) { Text(tr("侧问", "Side chat")) }
-        TextButton(onClick = { controller.showStats() }) { Text(tr("统计", "Stats")) }
-        TextButton(onClick = onOpenDetails) { Text(tr("详情", "Details")) }
     }
 }
 

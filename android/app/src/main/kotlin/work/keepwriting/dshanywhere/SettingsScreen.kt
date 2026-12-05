@@ -92,6 +92,7 @@ fun SettingsScreen(graph: AppGraph, onSaved: () -> Unit, onCancelled: () -> Unit
                 TextButton(onClick = onCancelled) { Text(stringResource(R.string.back)) }
             }
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
+            // 页头统一：标题字阶与子页 PageHeader 一致（android-settings-polish）
             Spacer(Modifier.height(24.dp))
             OutlinedTextField(
                 value = input,
@@ -351,24 +352,25 @@ private fun LanguageCard(phone: PhonePrefsStore) {
 
 @Composable
 private fun <T> ChoiceCard(title: String, options: List<Pair<T, String>>, selected: T, onSelect: (T) -> Unit) {
-    Card(modifier = Modifier.fillMaxWidth().padding(top = 16.dp)) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+    // 设置族统一分组：标题在卡外（SectionTitle 同款字阶）、选项行收进共享 SectionCard（android-settings-polish）
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = 4.dp))
+        work.keepwriting.dshanywhere.ui.components.SectionCard {
             // 整行一个单选目标（读屏只读一次「单选按钮」），圆点本身不另设点击
-            Column(modifier = Modifier.selectableGroup()) {
-            for ((value, label) in options) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().selectable(
-                        selected = value == selected,
-                        role = Role.RadioButton,
-                        onClick = { onSelect(value) },
-                    ).padding(horizontal = 12.dp, vertical = 14.dp),
-                ) {
-                    androidx.compose.material3.RadioButton(selected = value == selected, onClick = null)
-                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 16.dp))
+            Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                for ((value, label) in options) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth().selectable(
+                            selected = value == selected,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(value) },
+                        ).padding(horizontal = 12.dp, vertical = 14.dp),
+                    ) {
+                        androidx.compose.material3.RadioButton(selected = value == selected, onClick = null)
+                        Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 16.dp))
+                    }
                 }
-            }
             }
         }
     }

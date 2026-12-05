@@ -232,7 +232,12 @@ object LiveSync {
             val committed = current.subList(0, safeCommitted)
             val liveTail = current.subList(safeCommitted, current.size)
             val overlap = if (liveTail.isEmpty()) 0 else suffixPrefixOverlap(liveTail, rendered)
-            val merged = committed + liveTail.subList(0, liveTail.size - overlap) + rendered
+            val prefix = committed + liveTail.subList(0, liveTail.size - overlap)
+            // 交界时间分隔（android-chat-polish 评审修复）：缓存恢复后的增量拼接与实时追加/更早翻页同源判定；
+            // 重复同步时已插的分隔位于 liveTail 内、随 overlap 吸收，不会重复
+            val merged = prefix +
+                (ChatRender.junctionSeparator(prefix, rendered)?.let { listOf(it) } ?: emptyList()) +
+                rendered
             return MergeOutcome(
                 items = merged,
                 keepCursor = true,

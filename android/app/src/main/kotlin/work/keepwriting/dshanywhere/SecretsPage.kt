@@ -82,11 +82,6 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(
-            tr("密钥", "Secrets"),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        )
         SecretNote(
             tr(
                 "Bot 看不到密钥值：在终端中以 \$DSH_SECRET_名称 使用，发送给模型前所有值都会替换为 [secret:名称]。",
@@ -185,6 +180,8 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
             )
         }
 
+        // 密钥列表分组收敛到共享 SectionCard（android-settings-polish）
+        work.keepwriting.dshanywhere.ui.components.SectionCard {
         for (entry in entries) {
             val isOpen = openName == entry.name
             val rowBusy = api.inFlight.any { it.startsWith("secret:item:${entry.name}:") }
@@ -279,7 +276,7 @@ fun SecretsPage(state: Json.Value.Object?, api: ManageApi) {
                     onDelete = { deleting = entry },
                 )
             }
-            HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+        }
         }
         Spacer(Modifier.height(24.dp))
     }

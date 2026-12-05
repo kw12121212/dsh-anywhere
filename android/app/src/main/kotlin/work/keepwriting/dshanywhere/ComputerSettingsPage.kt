@@ -188,11 +188,6 @@ fun ComputerSettingsPage(state: Json.Value.Object?, api: ManageApi, visible: Boo
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(
-            tr("电脑操控", "Computer use"),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        )
         Note(tr("让 Bot 在运行 DS Bot 的电脑上查看并操作应用。", "Let Bots look at and operate apps on the computer that runs DS Bot."))
         if (view == null) {
             Text(tr("此远端不支持电脑操控。", "This server does not offer computer use."), modifier = Modifier.padding(16.dp))

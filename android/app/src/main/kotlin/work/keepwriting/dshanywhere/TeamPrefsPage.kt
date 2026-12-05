@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
@@ -22,8 +21,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
@@ -32,7 +29,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -68,47 +64,6 @@ fun Modifier.enterSends(enabled: Boolean, onSend: () -> Unit): Modifier =
 fun enterImeOptions(enterToSend: Boolean) = androidx.compose.foundation.text.KeyboardOptions(
     imeAction = if (enterToSend) androidx.compose.ui.text.input.ImeAction.Send else androidx.compose.ui.text.input.ImeAction.Default,
 )
-
-private fun c(rgb: Int) = Color(0xFF000000.toInt() or rgb)
-
-/**
- * 团队主题配色 → Material3 配色（dsbot-prefs-theme）：primary/secondary/tertiary=强调色（文字墨色同网页端 accentInk）、
- * 背景/卡片/气泡/用户气泡按主题，分隔线取文字色的网页端透明度；不加色调叠层（surfaceTint=背景）。
- */
-fun teamColorScheme(p: TeamPrefs.Palette, dark: Boolean): ColorScheme {
-    val base = if (dark) darkColorScheme() else lightColorScheme()
-    val accent = c(p.accent)
-    val ink = c(TeamPrefs.inkOnAccent(p.accent))
-    val text = c(p.text)
-    return base.copy(
-        primary = accent,
-        onPrimary = ink,
-        secondary = accent,
-        onSecondary = ink,
-        tertiary = accent,
-        onTertiary = ink,
-        background = c(p.bg),
-        onBackground = text,
-        surface = c(p.bg),
-        onSurface = text,
-        surfaceTint = c(p.bg),
-        surfaceVariant = c(p.bubble),
-        onSurfaceVariant = text.copy(alpha = 0.7f),
-        primaryContainer = c(p.user),
-        onPrimaryContainer = c(p.userText),
-        secondaryContainer = c(p.bubble),
-        onSecondaryContainer = text,
-        tertiaryContainer = c(p.bubble),
-        onTertiaryContainer = text,
-        surfaceContainerLowest = c(p.bg),
-        surfaceContainerLow = c(p.bg),
-        surfaceContainer = c(p.card),
-        surfaceContainerHigh = c(p.card),
-        surfaceContainerHighest = c(p.bubble),
-        outline = text.copy(alpha = 0.36f),
-        outlineVariant = text.copy(alpha = 0.15f),
-    )
-}
 
 /**
  * 团队偏好页（dsbot-prefs-theme / dsbot-general-advanced）：主题、强调色、消息布局、头像动画等级、
@@ -147,7 +102,6 @@ fun TeamPrefsPage(
         // 错误条固定在滚动容器上方：滚动到底部操作「高级」分组失败时仍立即可见
         ErrorLine(error) { error = null }
         Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState())) {
-            Text(tr("团队偏好", "Team preferences"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
             Text(
                 tr("与网页端共用；明暗按本机「外观」设置。消息宽度只在电脑网页端设置。", "Shared with the web app; light or dark follows this phone's Appearance. Message width is set on the computer only."),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp),
@@ -180,7 +134,7 @@ fun TeamPrefsPage(
                 val on = prefs.accent == hex
                 val label = TeamPrefs.accentLabel(name)
                 FilterChip(selected = on, enabled = !busy("accent"), onClick = { if (!on) set("accent", TeamPrefs.Requests.accent(hex)) },
-                    label = { Text("●", color = c((if (darkNow) darkHex else hex).removePrefix("#").toInt(16)), modifier = Modifier.clearAndSetSemantics {}) },
+                    label = { Text("●", color = work.keepwriting.dshanywhere.ui.theme.fromRgb((if (darkNow) darkHex else hex).removePrefix("#").toInt(16)), modifier = Modifier.clearAndSetSemantics {}) },
                     modifier = Modifier.padding(4.dp).semantics { contentDescription = label })
             }
             // 网页端取色器选的其他颜色：显示为选中的「自定义」（只读，改用上面的预设或主题默认）

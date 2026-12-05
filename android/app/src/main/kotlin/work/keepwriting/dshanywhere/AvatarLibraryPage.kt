@@ -211,7 +211,6 @@ fun AvatarLibraryPage(botId: String?, botShape: String?, api: ManageApi, onDone:
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(tr("头像库", "Avatar library"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         Text(
             tr("点选照片设为头像；长按可删除。导入的照片会裁成方形并压缩。", "Tap a photo to use it; long-press to delete. Imported photos are cropped square and compressed."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp),

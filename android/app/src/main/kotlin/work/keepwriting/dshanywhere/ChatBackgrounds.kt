@@ -124,14 +124,17 @@ fun BoxScope.ChatBackgroundLayer(
 ) {
     when (val k = background.kind) {
         is ChatBackground.Kind.Color ->
-            Box(modifier = Modifier.fillMaxSize().background(Color(0xFF000000.toInt() or k.color)))
+            Box(modifier = Modifier.fillMaxSize().background(work.keepwriting.dshanywhere.ui.theme.fromRgb(k.color)))
         is ChatBackground.Kind.Gradient ->
             Box(
                 modifier = Modifier.fillMaxSize().drawBehind {
                     val e = ChatBackground.gradientEnds(k.angle, size.width.toDouble(), size.height.toDouble())
                     drawRect(
                         Brush.linearGradient(
-                            listOf(Color(0xFF000000.toInt() or k.from), Color(0xFF000000.toInt() or k.to)),
+                            listOf(
+                                work.keepwriting.dshanywhere.ui.theme.fromRgb(k.from),
+                                work.keepwriting.dshanywhere.ui.theme.fromRgb(k.to),
+                            ),
                             start = androidx.compose.ui.geometry.Offset(e[0].toFloat(), e[1].toFloat()),
                             end = androidx.compose.ui.geometry.Offset(e[2].toFloat(), e[3].toFloat()),
                         ),

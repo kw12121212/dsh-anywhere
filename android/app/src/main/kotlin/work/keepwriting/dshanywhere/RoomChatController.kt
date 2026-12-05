@@ -328,7 +328,11 @@ class RoomChatController(
             when (res) {
                 is DsbotApi.Result.Ok -> {
                     val page = RoomChat.decodeRoomPage(res.value)
-                    val newRows = RoomChat.renderRoom(page, roster).map { Row(nextRowKey++, it) }
+                    // 交界时间分隔（android-chat-polish）：更早页与既有列表之间按两侧最近带时间消息判定
+                    val renderedItems = RoomChat.renderRoom(page, roster)
+                    val junction = ChatRender.junctionSeparator(renderedItems, rows.map { it.item })
+                    val newRows = renderedItems.map { Row(nextRowKey++, it) }.toMutableList()
+                    junction?.let { newRows.add(Row(nextRowKey++, it)) }
                     rows.addAll(0, newRows)
                     serverCount += newRows.size
                     cursor = page.cursor
@@ -839,7 +843,7 @@ class RoomChatController(
                     }
                     if (seq != null && !known) {
                         if (!text.isNullOrEmpty() || !hasRefs) {
-                            if (text != null) appendItem(ChatRender.Item.Message(fromUser = true, markdown = text, turn = null, seq = seq, via = via))
+                            if (text != null) appendItem(ChatRender.Item.Message(fromUser = true, markdown = text, turn = null, seq = seq, via = via, at = time))
                         } else if (via != null) {
                             appendItem(ChatRender.Item.ViaTag(via, seq))
                         }
@@ -853,16 +857,18 @@ class RoomChatController(
                 }
                 if (kind == "bot" && text != null) {
                     val seq = (item.members["seq"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()
+                    val at = (item.members["time"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()
                     val name = (item.members["name"] as? Json.Value.StringValue)?.value
                     val color = (item.members["color"] as? Json.Value.StringValue)?.value
+                    val botId = ((obj.members["botId"] ?: item.members["botId"]) as? Json.Value.StringValue)?.value
                     // 与私聊同款：end 定格过的无序号同文本条目升级补序号，不重复追加
                     // 群长帖的全文文件随实时条目带上（「阅读全文」，dsbot-reader-files）
                     val whole = (ChatRender.renderItem(work.keepwriting.core.DsbotModels.ChatItem("bot", text, null, seq, null, item)) as? ChatRender.Item.Message)?.wholeFileJson
-                    when (val d = ChatRender.appendBotMessage(rows.map { it.item }, text, seq)) {
+                    when (val d = ChatRender.appendBotMessage(rows.map { it.item }, text, seq, at)) {
                         is ChatRender.AppendDecision.Add ->
-                            appendItem((d.item as ChatRender.Item.Message).copy(speakerName = name, speakerColor = color, wholeFileJson = whole))
+                            appendItem((d.item as ChatRender.Item.Message).copy(speakerName = name, speakerColor = color, speakerBotId = botId, wholeFileJson = whole))
                         is ChatRender.AppendDecision.Upgrade ->
-                            rows[d.index] = Row(rows[d.index].key, d.item.copy(speakerName = name, speakerColor = color, wholeFileJson = whole))
+                            rows[d.index] = Row(rows[d.index].key, d.item.copy(speakerName = name, speakerColor = color, speakerBotId = botId, wholeFileJson = whole))
                     }
                 }
                 pendingExtras?.let { extras -> for (x in extras) if (rows.none { it.item == x }) appendItem(x) }
@@ -1004,6 +1010,8 @@ class RoomChatController(
     private var pendingExtras: List<ChatRender.Item>? = null
 
     private fun appendItem(item: ChatRender.Item) {
+        // 追加前的时间分隔（android-chat-polish）：与列表里最近一条带时间消息间隔超阈值时插一行
+        ChatRender.junctionSeparator(rows.map { it.item }, listOf(item))?.let { rows.add(Row(nextRowKey++, it)) }
         rows.add(Row(nextRowKey++, item))
         if (openPending) liveInFlight.add(item)
     }

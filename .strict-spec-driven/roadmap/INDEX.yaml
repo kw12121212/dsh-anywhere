@@ -90,7 +90,7 @@ milestones:
   android-ui-polish:
     title: Android：界面美观与易用性打磨
     path: roadmap/milestones/android-ui-polish.yaml
-    status: proposed
+    status: complete
   macos-ui-polish:
     title: macOS 原生：界面美观与易用性打磨
     path: roadmap/milestones/macos-ui-polish.yaml

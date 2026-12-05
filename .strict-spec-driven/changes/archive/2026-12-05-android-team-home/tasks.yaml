@@ -1,0 +1,46 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-team-home
+sections:
+  Implementation:
+    core-pin-flags:
+      text: core TeamSections 增 pin(entryId, pinned) 请求体构造（set-flags {id, pinned}）+ TeamSectionsTest 用例（与 moveEntry 同模式）。
+      status: complete
+    row-visual-upgrade:
+      text: TeamEntryRow 升级：Bot/群聊统一 rememberAvatarImage 头像（无图回退色圆底+名称首字符）、lastAt 最近活动时间（今天 HH:mm/更早日期，缺失不显示）、pendingKinds 计数徽标、Main/私有小徽标、未读点保留、DSH Agent 行 ⌘ 改自绘图标。
+      status: complete
+    entries-routing:
+      text: 入口重构：删除顶部 19 按钮行；FAB+展开菜单收新建四项（Bot/群聊/分组/DSH Agent）；ShellTopBar 团队根页增「需要你处理」（徽标）与「概览」图标；逐项核对概览页分组列表覆盖设置类入口，缺失者补 ValueRow 行。
+      status: complete
+    state-hoisting:
+      text: NativeShellConnection 增 teamListState（LazyListState）与 teamQuery（String），TeamPage 改收参数；返回团队页保持滚动位置与搜索词。
+      status: complete
+    longpress-sheet:
+      text: 长按条目改 ModalBottomSheet：置顶/取消置顶（经 core pin 构造的 set-flags）、标记已读（readStore.mark）、移到分组（沿用二级对话框）、详情；Main Bot 无置顶项。
+      status: complete
+    swipe-actions:
+      text: 行内 SwipeToDismissBox：右滑标记已读、左滑置顶/取消置顶，动作后 snapBack、条件不满足的方向禁用；仅包条目行；实机核验与垂直滚动/下拉刷新无手势冲突。
+      status: complete
+  Testing:
+    app-build:
+      text: android/gradlew -p android assembleDebug 构建通过（tech 规则 android-build-outside-gate）。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    full-regression:
+      text: 完整回归（安装依赖+类型检查+构建+覆盖率门槛+端到端+Android core+macOS DshCore+Windows Dsh.Core）通过，含 TeamSections pin 新测试；随后 strict-spec-cli verify android-team-home。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    team-before-baseline:
+      text: 实施前按 android-visual-evidence 截基线（api31 浅/深）：团队页全景（按钮行+条目行+搜索）、长按现有对话框、进入聊天后返回（位置丢失现状）。
+      status: complete
+      command: adb
+    team-after-screenshots:
+      text: 复验行为（置顶/标记已读/移到分组/详情、滑动两向、FAB 展开、顶栏图标、概览承接、返回保持位置与搜索词）后截 after 对照（api31 浅/深 × 与基线同页）；含头像行、时间列、徽标、FAB 菜单、长按底部菜单的实拍证据。
+      status: complete
+      command: adb
+testing_gates:
+  validation_task: full-regression
+  unit_test_task: app-build

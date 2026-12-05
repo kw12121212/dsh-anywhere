@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.BotManage
 import work.keepwriting.core.DsbotApi
-import work.keepwriting.core.Json
 import work.keepwriting.core.WorkFolders
 
 /** 文件夹选择的对象（dsbot-folders）。 */
@@ -41,7 +40,7 @@ sealed interface FolderTarget {
     data object Team : FolderTarget
 }
 
-/** 保存文件夹后的提示（在返回的详情页显示）。 */
+/** 保存文件夹后的提示（经外壳 Snackbar 短暂呈现，随后返回详情页）。 */
 fun folderSavedText(): String =
     tr("已保存。这个聊天会在新文件夹的新分段继续。", "Saved. This chat continues in a new part in the new folder.")
 
@@ -66,7 +65,7 @@ internal fun InfoLine(text: String?, error: Boolean, onDismiss: () -> Unit) {
  * [current] 为当前设置（null 表示默认：Bot=团队工作区、群=各 Bot 用自己的文件夹）。保存成功后 [onSaved]。
  */
 @Composable
-fun FolderPickerPage(target: FolderTarget, title: String, current: String?, api: ManageApi, onSaved: () -> Unit) {
+fun FolderPickerPage(target: FolderTarget, current: String?, api: ManageApi, onSaved: () -> Unit) {
     var overview by remember { mutableStateOf<WorkFolders.Overview?>(null) }
     var listing by remember { mutableStateOf<WorkFolders.Listing?>(null) }
     var showHidden by remember { mutableStateOf(false) }
@@ -149,7 +148,6 @@ fun FolderPickerPage(target: FolderTarget, title: String, current: String?, api:
     fun choose(path: String) = if (target == FolderTarget.Team) confirmTeam = path else save(path)
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         val currentText = current ?: when (target) {
             is FolderTarget.Bot -> tr("团队工作区", "Team workspace")
             is FolderTarget.Room -> tr("各 Bot 用自己的文件夹", "Each Bot uses its own folder")
@@ -189,7 +187,7 @@ fun FolderPickerPage(target: FolderTarget, title: String, current: String?, api:
         val o = overview
         when {
             o == null && overviewFailed -> TextButton(onClick = { loadOverview() }, modifier = Modifier.padding(8.dp)) { Text(tr("读取失败，点此重试", "Could not load. Tap to retry")) }
-            o == null -> Text(tr("读取中…", "Loading…"), modifier = Modifier.padding(16.dp))
+            o == null -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
             !o.canBrowse -> Text(
                 tr("这个 DeepSeek Harness 不支持在手机上浏览文件夹，请输入完整路径或选择最近用过的文件夹。", "This DeepSeek Harness cannot list folders for the phone. Type a full path or pick a recent folder."),
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(16.dp),

@@ -65,7 +65,6 @@ fun CapabilitiesPage(state: Json.Value.Object?, api: ManageApi, onAdd: () -> Uni
     // 错误提示在页顶：出错时滚回顶部，免得在长列表底部操作失败时看不到
     LaunchedEffect(error) { if (error != null) scroll.animateScrollTo(0) }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll)) {
-        Text(tr("能力", "Capabilities"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Text(
             tr("团队共享的 MCP 服务器、技能与能力包；在 Bot 详情的「能力」中为每个 Bot 开启。", "MCP servers, skills, and packs shared by the team. Turn them on for each Bot under Capabilities in its details."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -164,7 +163,6 @@ fun CapabilityEditPage(state: Json.Value.Object?, api: ManageApi, name: String?,
     val nameIssue = if (!editingExisting && draft.name.isNotEmpty()) CapabilityLibrary.nameProblem(draft.name, library.map { it.name })?.let(CapabilityLibrary::nameProblemText) else null
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(if (editingExisting) tr("编辑能力", "Edit capability") else tr("添加能力", "Add capability"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
 
         OutlinedTextField(
@@ -338,7 +336,6 @@ fun BotCapabilitiesPage(state: Json.Value.Object?, botId: String, botName: Strin
     val scroll = rememberScrollState()
     LaunchedEffect(error) { if (error != null) scroll.animateScrollTo(0) }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(scroll)) {
-        Text(tr("能力：", "Capabilities: ") + botName, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Text(
             tr("常驻：每次对话都加载；按需：列入目录，Bot 需要时才加载。", "Always on: loaded in every chat. In catalog: the Bot loads it only when it needs it."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),

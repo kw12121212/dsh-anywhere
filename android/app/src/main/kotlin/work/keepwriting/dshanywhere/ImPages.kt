@@ -57,7 +57,6 @@ fun ImPage(state: Json.Value.Object?, api: ManageApi, onOpen: (String) -> Unit, 
     val view = remember(state) { ImBridges.view(state) }
     var error by remember { mutableStateOf<String?>(null) }
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(tr("IM 接入", "IM"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Text(
             tr("把 Bot 接到 Telegram、微信、飞书等聊天软件，在那里和 Bot 对话。", "Connect Bots to Telegram, WeChat, Feishu, and other chat apps and talk to them there."),
             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -80,25 +79,27 @@ fun ImPage(state: Json.Value.Object?, api: ManageApi, onOpen: (String) -> Unit, 
         if (view.connections.isNotEmpty()) {
             SectionTitle(tr("我的 IM 机器人", "Your IM bots"))
             val bots = BotManage.botNames(state)
-            for (conn in view.connections) {
-                val status = ImBridges.statusOf(state, conn.id)
-                val st = ImBridges.stateOf(conn, status)
-                Column(modifier = Modifier.fillMaxWidth().clickable { onOpen(conn.id) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(ImBridges.title(conn), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-                        if (conn.requests.isNotEmpty()) Badge("${conn.requests.size}")
+            // 实体列表分组收敛到共享 SectionCard（android-settings-polish）
+            work.keepwriting.dshanywhere.ui.components.SectionCard {
+                for (conn in view.connections) {
+                    val status = ImBridges.statusOf(state, conn.id)
+                    val st = ImBridges.stateOf(conn, status)
+                    Column(modifier = Modifier.fillMaxWidth().clickable { onOpen(conn.id) }.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(ImBridges.title(conn), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                            if (conn.requests.isNotEmpty()) Badge("${conn.requests.size}")
+                        }
+                        Text(
+                            listOfNotNull(ImBridges.platformOf(conn.platform).name, ImBridges.stateText(conn, status), conn.botId?.let { bots[it] }?.let { tr("对话：$it", "Talks to $it") }).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when (st) {
+                                "error" -> MaterialTheme.colorScheme.error
+                                "ready" -> MaterialTheme.colorScheme.primary
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
                     }
-                    Text(
-                        listOfNotNull(ImBridges.platformOf(conn.platform).name, ImBridges.stateText(conn, status), conn.botId?.let { bots[it] }?.let { tr("对话：$it", "Talks to $it") }).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = when (st) {
-                            "error" -> MaterialTheme.colorScheme.error
-                            "ready" -> MaterialTheme.colorScheme.primary
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
                 }
-                HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
             }
         }
         SectionTitle(if (view.connections.isEmpty()) tr("选择平台", "Choose a platform") else tr("添加 IM 机器人", "Add an IM bot"))
@@ -175,7 +176,6 @@ fun ImAddPage(state: Json.Value.Object?, platformId: String, api: ManageApi, onD
     var error by remember { mutableStateOf<String?>(null) }
     val busy = "im:add" in api.inFlight
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(platform.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         platform.steps.forEachIndexed { i, (zh, en) ->
             Text("${i + 1}. ${tr(zh, en)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
         }
@@ -351,7 +351,6 @@ fun ImDetailPage(state: Json.Value.Object?, id: String, api: ManageApi, onBack: 
     val status = ImBridges.statusOf(state, id)
     val st = ImBridges.stateOf(conn, status)
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(ImBridges.title(conn), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         Text(
             ImBridges.platformOf(conn.platform).name + " · " + ImBridges.stateText(conn, status),
             style = MaterialTheme.typography.bodySmall,

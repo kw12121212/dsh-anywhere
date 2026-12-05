@@ -26,12 +26,10 @@
     <string name="reauth_open_settings">打开设置</string>
     <string name="forbidden_host_title">连接被 dsh 拒绝</string>
     <string name="connection_reconnecting">已断开，正在重连…</string>
-    <string name="page_skeleton_title">页面骨架</string>
     <string name="version_banner_mismatch">远端版本 DS-Bot %1$s / dsh %2$s 与已测基准不一致，部分功能可能不可用</string>
     <string name="version_banner_dismiss">本次不再提示</string>
     <string name="team_search_hint">搜索名称或消息</string>
     <string name="team_search_empty">没有匹配的条目</string>
-    <string name="team_loading">正在同步团队…</string>
     <string name="team_tag_main">主</string>
     <string name="team_tag_private">私有</string>
     <string name="team_empty_title">还没有团队成员</string>

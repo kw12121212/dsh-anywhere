@@ -1,0 +1,31 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-a11y-acceptance
+sections:
+  Implementation:
+    a11y-fixes:
+      text: 无障碍修复：FabMenuItem 小 FAB 触控区提升至 48dp（minimumInteractiveComponentSize 或等价）；TeamEntryRow 工作/空闲状态点形状差异（工作中实心+同心描边环、空闲空心）+ 双语朗读名；BotManagePages.kt:208、SettingsOverviewPage.kt:363/404/534 等小尺寸元素可点击性精查（可点击者扩触控区，装饰不动）；CameraIcon 增加 desc 参数与既有自绘图标对齐（默认拍照，装饰场景可 null）。
+      status: complete
+  Testing:
+    app-build:
+      text: android/gradlew -p android assembleDebug 构建通过（tech 规则 android-build-outside-gate）。
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    full-regression:
+      text: 完整回归（安装依赖+类型检查+构建+覆盖率门槛+端到端+Android core+macOS DshCore+Windows Dsh.Core）通过；随后 strict-spec-cli verify android-a11y-acceptance。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    matrix-screenshots:
+      text: api31 矩阵截图：浅/深 × 中/英 × 团队页/私聊（含停靠区）/群聊/收件箱/设置总览（20 张）+ 首次设置浅/深（2 张，zh 态系统语言切换未生效如实缺失），共 22 张成组命名；深色经 App 内外观设置（系统 uimode 会杀 activity 已弃用）；停靠区与私聊同屏由私聊证据承载；与里程碑各变更归档 before 对照；NOTES.md 记录对照关系与限制。
+      status: complete
+      command: adb
+    talkback-walkthrough:
+      text: TalkBack 主流程走查（打开聊天、发送、审批卡片、返回）；镜像缺 TalkBack 时以 uiautomator 语义树断言（全部可点节点有非空 text/content-desc）等价，证据 NOTES 记录实际方式与限制；走查发现的残留问题修复并留前后证据（限本里程碑改动区域）。
+      status: complete
+      command: adb
+testing_gates:
+  validation_task: full-regression
+  unit_test_task: app-build

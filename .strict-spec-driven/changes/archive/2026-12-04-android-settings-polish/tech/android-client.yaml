@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    android-settings-ui-components:
+      strength: SHOULD
+      statement: 设置族页面（SettingsScreen、SettingsOverviewPage 与各管理/密钥/连接器/IM/日程/用量/记忆/本地 Agent 子页）新增或修改行、分组、页头时必须复用 ui/components 的共享组件：值行/开关行经 SettingsRow/ListItem 委托（ValueRow/SwitchRow 签名不变）、分组外壳取 SectionCard、子页页头取 PageHeader；不得新写裸 Row+HorizontalDivider 设置行或自建 Text(titleLarge) 页头。富媒体行、双按钮尾、可拖拽行等特殊行可保留自定义布局，但分组外壳应取 SectionCard 并在变更 design 中说明。
+      rationale: android-settings-polish 建立了组件基线（16 子页行委托、29 处 PageHeader、实体列表 SectionCard），但评审发现旧模式在个别页面存活；后续 shell-scaffold、state-feedback 将大面积触碰设置族页面，无常驻口径会持续回潮。
+      enforcement:
+        method: review
+        detail: 评审对设置族文件 grep 新增的 HorizontalDivider 设置行与 typography.titleLarge 页头模式，命中需指向变更 design 中的特殊行理由；InboxPage/ApprovalReviewsPage/BotBrowserPage 等全屏信息流页不在此列（归 shell/state-feedback 统一）。
+      examples:
+        good:
+          - 新增设置项用 ValueRow(label, value) { ... }；子页标题用 PageHeader(title)
+        bad:
+          - 在子页新写 Row+clickable+padding 的裸设置行，或复制一份 Text(titleLarge, padding 16) 页头
+    android-icons-core-only:
+      strength: SHOULD
+      statement: android/app 的图标一律优先取 androidx.compose.material.icons 核心集（material3 传递依赖）；核心集缺失的图标（如 DragHandle）以自绘 Canvas/矢量资源实现并带 contentDescription，不引入 material-icons-extended 依赖。
+      rationale: icons-extended 体积数 MB，一旦引入难以回退；android-settings-polish 的 DragHandleIcon 已形成「核心集缺失即自绘」的做法，固化口径防止顺手加依赖。
+      enforcement:
+        method: review
+        detail: 评审检查 android/app/build.gradle.kts 无 material-icons-extended 坐标；新增图标先在核心集内查找，缺失时按 DragHandleIcon 先例自绘并带朗读名。
+      examples:
+        good:
+          - DragHandleIcon：14dp Canvas 三线 + contentDescription「拖动排序」
+        bad:
+          - 为单个图标 implementation("androidx.compose.material:material-icons-extended")
+  MODIFIED: {}
+  REMOVED: {}

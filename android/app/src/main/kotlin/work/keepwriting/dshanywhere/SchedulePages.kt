@@ -146,9 +146,8 @@ fun SchedulesPage(state: Json.Value.Object?, api: ManageApi, filterOwner: String
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(tr("定时任务", "Scheduled tasks"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
         when (val l = load) {
-            ScLoad.Loading -> ScNote(tr("读取中…", "Loading…"))
+            ScLoad.Loading -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
             is ScLoad.Failed -> {
                 if (l.unsupported) Text(tr("此远端不支持定时任务。", "This server does not offer scheduled tasks."), modifier = Modifier.padding(16.dp))
                 else {
@@ -171,7 +170,9 @@ fun SchedulesPage(state: Json.Value.Object?, api: ManageApi, filterOwner: String
                 if (groups.isEmpty()) ScNote(tr("还没有定时任务。", "No scheduled tasks yet."))
                 for (g in groups) {
                     SectionTitle(if (g.isRoom) tr("群聊：", "Group: ") + g.name else g.name)
-                    for (t in g.tasks) {
+                    // 任务列表分组收敛到共享 SectionCard（android-settings-polish）
+                    work.keepwriting.dshanywhere.ui.components.SectionCard {
+                        for (t in g.tasks) {
                         val taskKey = "${t.sessionId.orEmpty()}:${t.id}"
                         val taskInFlightKey = "sc:task:$taskKey"
                         val open = taskKey in expanded
@@ -198,7 +199,7 @@ fun SchedulesPage(state: Json.Value.Object?, api: ManageApi, filterOwner: String
                                 TextButton(enabled = !busy, onClick = { deleting = t }) { Text(tr("删除", "Delete"), color = MaterialTheme.colorScheme.error) }
                             }
                         }
-                        HorizontalDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        }
                     }
                 }
             }
@@ -269,7 +270,6 @@ fun ScheduleCreatePage(state: Json.Value.Object?, api: ManageApi, start: String?
     val targetName = target?.let { id -> bots.firstOrNull { it.first == id }?.second ?: rooms.firstOrNull { it.first == id }?.second }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).imePadding()) {
-        Text(tr("新建定时任务", "New scheduled task"), style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(16.dp))
         ErrorLine(error) { error = null }
         ValueRow(tr("发送给", "Send to"), targetName ?: tr("选择", "Choose"), enabled = !busy) { picking = true }
         OutlinedTextField(title, { title = it.take(Schedules.TITLE_MAX) }, label = { Text(tr("名称", "Name")) }, placeholder = { Text(tr("晨间简报", "Morning briefing")) }, singleLine = true, enabled = !busy,

@@ -1,0 +1,39 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-team-home
+approach:
+  - '分四层落地：core 先补 set-flags pinned 请求体构造（TeamSections.pin + 测试）；TeamEntryRow 视觉升级（头像统一 rememberAvatarImage 双类型、lastAt 本地格式化、pendingKinds 计数徽标、标签小徽标、Agent 图标行）；入口重构（顶部按钮行删除，FloatingActionButton + 展开菜单收新建四项，ShellTopBar 在团队根页增「需要你处理」（TeamInbox.badgeText 徽标）与「概览」两个图标，设置类入口核对概览页分组列表、缺失的补 ValueRow 行）；状态上提（NativeShellConnection 增 teamListState: LazyListState 与 teamQuery: String 两个 remember 级状态，TeamPage 改收参数，返回保持）；交互升级（长按 ModalBottomSheet 四项 + SwipeToDismissBox 双向动作）。滑动用 m3 SwipeToDismissBox（rememberSwipeToDismissBoxState 每行 remember(e.id)，动作完成即 reset），只包条目行不包分组头，手势命中水平阈值才接管、垂直滚动与下拉刷新不受影响（swipe-dfa893）。'
+decisions:
+  avatar-both-kinds:
+    decision: 头像图片统一走既有 rememberAvatarImage(avatar, avatarRef, botId/roomId, api) 路径：Bot 条目传 botId=e.id、群聊传 roomId=e.id（0.4.3 imageRef 经只读 avatar 端点），内嵌 image 形态直接渲染；无图回退现状团队色圆底 + 名称首字符（新增首字符 Text，居中）。
+    rationale: 复用已验证的取图通道零新增请求；首字符回退保证无图条目可视区分；与群聊页顶栏/聊天头像同源。
+  lastat-format:
+    decision: '最近活动时间按 Entry.lastAt（epoch 毫秒）显示：今天显示 HH:mm、更早显示 M月d日（en: MMM d），缺失不显示；格式化复用聊天分隔的本地化思路（labelSmall、onSurfaceVariant，位于预览行右侧或名称行下方）。'
+    rationale: 与聊天时间分隔同一格式语义；缺失降级不显示符合 fields-missing-degrade 场景。
+  fab-create-menu:
+    decision: 右下角 FloatingActionButton(Icons.Filled.Add)：点按展开小 FAB 菜单——新建 Bot、新建群聊、新建分组、＋DSH Agent（canAddAgent 时）；每项带图标与文字标签（新建 Bot 复用核心集无 Add 之外的冲突——用自绘/核心集组合），展开态遮罩点击收起。
+    rationale: 新建是团队页高频动作但四个入口无需常驻；FAB 单手可达；图标按 android-icons-core-only 取核心集或按先例自绘。
+  entries-routing:
+    decision: 入口分流：顶部 19 按钮行整体移除。「需要你处理」与「概览」保留为 ShellTopBar actions 图标（仅团队根页显示；需要你处理带 TeamInbox.badgeText 数字徽标，无收件箱能力时不显示）；新建类进 FAB 菜单；其余设置类入口（工作区/团队偏好/能力/连接器/IM/定时/用量/密钥/电脑/MCP/外部 API/模型/DeepSeek/本地 Agent/关于/已删除私有 Bot）全部经概览页分组列表到达——实现时逐项核对概览分组列表已覆盖者直接删、缺失者补 ValueRow 行（预计少数）。
+    rationale: 顶栏只留两个高频只读入口避免拥挤；设置类聚合到概览符合 settings-overview 的分组列表定位；新建收 FAB 单手可达。
+  state-hoisting:
+    decision: NativeShellConnection 增两个主线程状态：teamListState（LazyListState）与 teamQuery（String），TeamPage 签名改为接收（默认值保持预览可用）；连接生命周期内进出聊天返回团队页时滚动位置与搜索词不丢（清空搜索仍由用户主动）。
+    rationale: 状态放连接层与 ShellNavigator 同级，页面重组不重置；不引入新的存储。
+  longpress-sheet-actions:
+    decision: '长按条目改 ModalBottomSheet（对齐聊天页 android-chat-page-anatomy 基线）：置顶/取消置顶（按 e.pinned 文案切换，经新增 TeamSections.pin 的 set-flags {id, pinned}）、标记已读（graph.readStore.mark(host, id, lastAt ?: now)）、移到分组（沿用 MoveToSectionDialog 二级）、详情（openDetails(e.id)）。Main Bot 不出现置顶项（排序本就第一）。'
+    rationale: 四项即 planned change 指定集合；沿用既有写通道，无新端点。
+  swipe-actions:
+    decision: 行内双向滑动（m3 SwipeToDismissBox）：右滑（StartToEnd）标记已读、左滑（EndToStart）置顶/取消置顶（已置顶条目左滑即取消置顶）；每行独立 rememberSwipeToDismissBoxState(confirmValueChange)，动作在 confirmValueChange 内执行后返回 false 回位（不真删除行）；仅包条目行，不包分组头；方向启用条件——右滑仅条目未读时启用，左滑仅非 Main 条目启用（Main 不可置顶，排序本就第一），不满足的方向禁用（positionalThreshold 默认）。
+    rationale: 快捷高频操作一步可达；snapBack 保持列表稳定；水平手势由组件自身判定，与垂直滚动/下拉刷新不冲突（swipe-dfa893：只在命中自身目标时接管）；启用条件与长按菜单一致（Main 无置顶）。
+  pin-flags-core:
+    decision: core TeamSections 增 pin(entryId, pinned) 请求体构造（set-flags {id, pinned}）+ JVM 测试；app 侧连接层经既有 set-flags 执行通道调用。
+    rationale: 请求体构造属纯逻辑，core 构造受回归门测试锁定（教训：留在 :app 的纯逻辑零拦截）；与 moveEntry 同文件同模式。
+alternatives:
+  - option: 滑动用自定义 draggable 手势
+    reason: m3 SwipeToDismissBox 已提供阈值/锚点/背景揭示，自绘重复且易踩手势冲突。
+  - option: 入口全部收进顶栏溢出菜单
+    reason: 溢出菜单位置在右上，新建类低频可达性差；FAB 更符合移动端惯例。
+risks:
+  - SwipeToDismissBox 与 PullToRefreshBox/LazyColumn 嵌套的手势竞争需实机核验（行内水平 vs 列表垂直/顶部下拉）；FAB 与「回到最新」等悬浮元素的位置避让；概览页补行的实时状态摘要取值需与既有行同源。

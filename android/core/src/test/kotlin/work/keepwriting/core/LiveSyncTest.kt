@@ -263,4 +263,34 @@ class LiveSyncTest {
         assertEquals(14831L, incPage.tip?.seq)
         assertEquals(3324L, incPage.tip?.roomSeq)
     }
+
+    @Test
+    fun `增量拼接交界插入时间分隔且重放不叠插`() {
+        val t0 = 1794400000000L
+        val basePage = RoomChat.decodeRoomPage(
+            obj(
+                """
+                {"roomId":"room-1","running":false,"speaking":null,
+                 "items":[{"id":"1","kind":"user","text":"既有","time":$t0}]}
+                """.trimIndent(),
+            ),
+        )
+        val current = RoomChat.renderRoom(basePage)
+        // 增量：一条 1 小时后的新消息 → 交界插入分隔（android-chat-polish 评审修复）
+        val incPage = RoomChat.decodeRoomPage(
+            obj(
+                """
+                {"roomId":"room-1","incremental":true,"running":false,"speaking":null,
+                 "tip":{"boot":"b-1","sessionId":"room-1","part":0,"seq":3,"roomSeq":3,"openCounts":{}},
+                 "items":[{"id":"2","kind":"bot","botId":"b1","name":"甲","color":"blue","text":"新到","time":${t0 + 3_600_000L}}]}
+                """.trimIndent(),
+            ),
+        )
+        val m = LiveSync.mergeRoomPage(current, incPage, RoomChat.renderRoom(incPage), committedCount = current.size)
+        assertEquals(3, m.items.size)
+        assertEquals(ChatRender.Item.TimeSeparator(t0 + 3_600_000L), m.items[1])
+        // 同一增量重放：已插分隔在 liveTail 内，不再叠插（幂等护栏）
+        val m2 = LiveSync.mergeRoomPage(m.items, incPage, RoomChat.renderRoom(incPage), committedCount = 1)
+        assertEquals(m.items, m2.items)
+    }
 }

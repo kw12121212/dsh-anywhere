@@ -22,7 +22,13 @@ object ChatRender {
             val wholeFileJson: String? = null,
             /** 0.4.3 用户消息来源通道（parts.js:4469 viaOf：IM 平台 id 或 api / api:<name>）。 */
             val via: String? = null,
+            /** 群聊发言者 botId（android-chat-polish：头像按团队条目匹配用；私聊为 null）。 */
+            val speakerBotId: String? = null,
+            /** 消息时间戳（ChatItem.time，epoch 毫秒；缺失为 null，时间分隔判定跳过，android-chat-polish）。 */
+            val at: Long? = null,
         ) : Item
+        /** 时间分隔行（android-chat-polish）：相邻消息间隔超过阈值时由本组装器插入；at 为较新消息的时间戳。 */
+        data class TimeSeparator(val at: Long) : Item
         /** 工具调用折叠卡（call 名与状态摘要）。 */
         data class ToolCard(val name: String?, val summary: String?) : Item
         /** 图片引用（消息内可显示的图片形态）。attachmentRefJson 为 dsh 附件引用对象的
@@ -68,6 +74,42 @@ object ChatRender {
     /** 分页信息（earlier/chat 的下一页 cursor，原始值形态透传）。 */
     data class Page(val items: List<Item>, val cursor: Json.Value?, val exhausted: Boolean)
 
+    /** 时间分隔阈值（android-chat-polish）：相邻消息时间戳间隔超过 5 分钟插入分隔行。 */
+    const val TIME_SEPARATOR_GAP_MS: Long = 5 * 60 * 1000
+
+    /**
+     * 按相邻 Message 的时间戳插入时间分隔（android-chat-polish）：任一侧 at 缺失、间隔不足阈值
+     * 或列表首条消息不插；非消息条目不参与判定（lastAt 只随消息推进）。render 与 renderRoom 的
+     * 全量渲染共用；更早分页拼接的交界由 [junctionSeparator] 判定。
+     */
+    fun insertTimeSeparators(items: List<Item>): List<Item> {
+        val out = mutableListOf<Item>()
+        var lastAt: Long? = null
+        for (item in items) {
+            if (item is Item.Message) {
+                val at = item.at
+                if (at != null && lastAt != null && at - lastAt > TIME_SEPARATOR_GAP_MS) {
+                    out.add(Item.TimeSeparator(at))
+                }
+                if (at != null) lastAt = at
+            }
+            out.add(item)
+        }
+        return out
+    }
+
+    /**
+     * 更早分页与既有列表的交界分隔（android-chat-polish）：[older] 为即将拼在前面的更早页条目
+     * （展示顺序，旧到新），[newer] 为既有条目（旧到新）。取两侧各自最近的一条带时间消息比较；不满足条件返回 null。
+     * 交界任一侧紧邻处已有分隔条目时视为已分隔（幂等护栏：增量重放/重复拼接不叠分隔）。
+     */
+    fun junctionSeparator(older: List<Item>, newer: List<Item>): Item.TimeSeparator? {
+        if (older.lastOrNull() is Item.TimeSeparator || newer.firstOrNull() is Item.TimeSeparator) return null
+        val prevAt = older.lastOrNull { it is Item.Message && it.at != null }?.let { (it as Item.Message).at } ?: return null
+        val nextAt = newer.firstOrNull { it is Item.Message && it.at != null }?.let { (it as Item.Message).at } ?: return null
+        return if (nextAt - prevAt > TIME_SEPARATOR_GAP_MS) Item.TimeSeparator(nextAt) else null
+    }
+
     /**
      * chat 端点 items → 渲染条目：过滤分段边界与 checkpoint（网页端不可见），
      * 工具调用折叠为卡，answer/closed 事件含说明时给系统行、无文本跳过。
@@ -79,7 +121,7 @@ object ChatRender {
             out.addAll(extras(raw))
         }
         // cursor 存在即可再取更早一页；应答未带 cursor 视为到最早（保守：不可再翻）
-        return Page(out, page.cursor, page.cursor == null)
+        return Page(insertTimeSeparators(out), page.cursor, page.cursor == null)
     }
 
     /** 单条目分发（私聊 render 与群聊 RoomChat.renderRoom 共用——不复制渲染代码）。 */
@@ -93,7 +135,7 @@ object ChatRender {
                 when {
                     text == null -> if (via != null && hasRefs) Item.ViaTag(via, raw.seq) else null
                     text.isEmpty() && hasRefs -> if (via != null) Item.ViaTag(via, raw.seq) else null
-                    else -> Item.Message(fromUser = true, markdown = text, turn = raw.turn, seq = raw.seq, via = via)
+                    else -> Item.Message(fromUser = true, markdown = text, turn = raw.turn, seq = raw.seq, via = via, at = raw.time)
                 }
             }
             "bot" -> raw.text?.let {
@@ -102,6 +144,7 @@ object ChatRender {
                 Item.Message(
                     fromUser = false, markdown = it, turn = raw.turn, seq = raw.seq,
                     wholeFileJson = file?.takeIf { f -> f.members["attachmentId"] is Json.Value.StringValue }?.let(Json::encode),
+                    at = raw.time,
                 )
             }
             "tool" -> Item.ToolCard(
@@ -241,13 +284,17 @@ object ChatRender {
     /**
      * message 事件条目追加判定（design 决策 stream-buffer-in-core：纯逻辑下沉）：
      * stream end 已定格同文本的无序号条目时升级补序号（Upgrade），否则追加（Add）。
+     * [at] 为事件条目时间戳（epoch 毫秒，android-chat-polish）：分隔判定由调用方经
+     * [junctionSeparator] 处理，追加的无时间消息（at=null）永不触发分隔。
      */
-    fun appendBotMessage(items: List<Item>, text: String, seq: Long?): AppendDecision {
+    fun appendBotMessage(items: List<Item>, text: String, seq: Long?, at: Long? = null): AppendDecision {
         val last = items.lastOrNull() as? Item.Message
         if (last != null && !last.fromUser && last.seq == null && last.markdown == text) {
-            return AppendDecision.Upgrade(items.lastIndex, last.copy(seq = seq))
+            // 升级补序号时保留/补上时间戳（android-chat-polish 评审修复）：流式定格的 at=null 由 message 事件补齐，
+            // 后续追加的时间分隔才能以本条为锚，不产生错位分隔
+            return AppendDecision.Upgrade(items.lastIndex, last.copy(seq = seq, at = at ?: last.at))
         }
-        return AppendDecision.Add(Item.Message(fromUser = false, markdown = text, turn = null, seq = seq))
+        return AppendDecision.Add(Item.Message(fromUser = false, markdown = text, turn = null, seq = seq, at = at))
     }
 
     /** appendBotMessage 的结果：在指定位替换（升级）或追加新条目。 */

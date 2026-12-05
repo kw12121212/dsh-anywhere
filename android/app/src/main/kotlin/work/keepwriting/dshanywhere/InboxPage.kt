@@ -39,7 +39,6 @@ import work.keepwriting.core.TeamInbox
 @Composable
 fun InboxPage(
     state: Json.Value.Object?,
-    onBack: () -> Unit,
     onNavigate: (TeamInbox.Target) -> Unit,
 ) {
     val inbox = remember(state) { TeamInbox.decode(state) }
@@ -58,7 +57,6 @@ fun InboxPage(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
         ) {
-            TextButton(onClick = onBack) { Text(tr("返回", "Back")) }
             Column(modifier = Modifier.weight(1f)) {
                 Text(tr("需要你处理", "Needs you"), style = MaterialTheme.typography.titleMedium)
                 if (inbox != null && inbox.count > 0) {

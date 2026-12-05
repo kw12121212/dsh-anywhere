@@ -315,11 +315,6 @@ fun ApiAccessPage(state: Json.Value.Object?, api: ManageApi) {
     }
 
     Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Text(
-            tr("外部 API", "External API"),
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp),
-        )
         Note(
             tr(
                 "让运行 DS Bot 的电脑上的外部程序经统一 API 网关与 Bot 和群对话。每枚令牌只能访问给它开放的范围；局域网暴露与高风险权限请在电脑上的网页端操作。",

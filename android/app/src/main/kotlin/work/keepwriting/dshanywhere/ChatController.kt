@@ -203,6 +203,8 @@ class ChatController(
     }
 
     private fun appendItem(item: ChatRender.Item) {
+        // 追加前的时间分隔（android-chat-polish）：与列表里最近一条带时间消息间隔超阈值时插一行
+        ChatRender.junctionSeparator(rows.map { it.item }, listOf(item))?.let { rows.add(Row(nextRowKey++, it)) }
         rows.add(Row(nextRowKey++, item))
         if (openPending) liveInFlight.add(item)
     }
@@ -413,7 +415,10 @@ class ChatController(
                         return@api
                     }
                     val rendered = ChatRender.render(page)
-                    val newRows = rendered.items.map { Row(nextRowKey++, it) }
+                    // 交界时间分隔（android-chat-polish）：更早页与既有列表之间按两侧最近带时间消息判定
+                    val junction = ChatRender.junctionSeparator(rendered.items, rows.map { it.item })
+                    val newRows = rendered.items.map { Row(nextRowKey++, it) }.toMutableList()
+                    junction?.let { newRows.add(Row(nextRowKey++, it)) }
                     rows.addAll(0, newRows)
                     earlierCursor = rendered.cursor
                     canLoadEarlier = rendered.cursor != null
@@ -641,7 +646,8 @@ class ChatController(
                 botId?.let { bumpNewest(it, (item.members["time"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()) }
                 if (kind == "bot" && text != null) {
                     val seq = (item.members["seq"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()
-                    when (val decision = ChatRender.appendBotMessage(rows.map { it.item }, text, seq)) {
+                    val at = (item.members["time"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()
+                    when (val decision = ChatRender.appendBotMessage(rows.map { it.item }, text, seq, at)) {
                         is ChatRender.AppendDecision.Add -> appendItem(decision.item)
                         is ChatRender.AppendDecision.Upgrade ->
                             rows[decision.index] = Row(rows[decision.index].key, decision.item)
@@ -671,7 +677,7 @@ class ChatController(
                     }
                     if (seq != null && !known) {
                         if (!text.isNullOrEmpty() || !hasRefs) {
-                            if (text != null) appendItem(ChatRender.Item.Message(fromUser = true, markdown = text, turn = turn, seq = seq, via = via))
+                            if (text != null) appendItem(ChatRender.Item.Message(fromUser = true, markdown = text, turn = turn, seq = seq, via = via, at = (item.members["time"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()))
                         } else if (via != null) {
                             appendItem(ChatRender.Item.ViaTag(via, seq))
                         }

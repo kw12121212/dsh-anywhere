@@ -105,7 +105,6 @@ fun BotTaskDetailPage(
     onOpenLink: (String, Boolean) -> Unit = { _, _ -> },
     /** 发送遇到任务刚结束等错误时静默补拉一次 state 以便立即切只读。 */
     onSyncState: () -> Unit = {},
-    onBack: () -> Unit,
 ) {
     val task = remember(state, botId, taskId) { ChatBars.taskOf(state, botId, taskId) }
     val taskActive = task?.active == true
@@ -312,11 +311,10 @@ fun BotTaskDetailPage(
         },
     ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        // 顶部标题栏：返回、状态圆点、任务标题、活动态停止按钮
+        // 状态条：状态圆点、任务标题、活动态停止按钮（页名与返回在顶栏）
         Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    TextButton(onClick = onBack) { Text(tr("返回", "Back")) }
                     Box(
                         modifier = Modifier
                             .size(8.dp)
@@ -428,9 +426,7 @@ fun BotTaskDetailPage(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        CircularProgressIndicator()
-                        Spacer(Modifier.size(8.dp))
-                        Text(tr("加载中…", "Loading…"), style = MaterialTheme.typography.bodyMedium)
+                        work.keepwriting.dshanywhere.ui.components.ListSkeleton()
                     }
                 }
                 mergedRecords.isEmpty() -> {
@@ -497,10 +493,6 @@ fun BotTaskDetailPage(
                                             fromUser = item.fromUser,
                                             markdown = item.markdown,
                                             via = item.via,
-                                            onCopy = {
-                                                clipboard.setText(AnnotatedString(item.markdown))
-                                                showNotice(tr("已复制", "Copied"), isError = false)
-                                            },
                                             onLongPress = { mediaUi.menuFor = item },
                                             onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
                                             onOpenLink = onOpenLink,
@@ -518,7 +510,7 @@ fun BotTaskDetailPage(
                                             onCancel = { media?.cancel() },
                                         )
                                         is ChatRender.Item.ToolCard -> ToolCardRow(item)
-                                        is ChatRender.Item.Image -> ImageRow(item, onOpen = {
+                                        is ChatRender.Item.Image -> ChatImageThumb(item, media, pageSessionId = taskSid, onOpen = {
                                             if (item.attachmentRefJson != null) {
                                                 mediaUi.gallery = ChatRender.gallery(chatItems, item)
                                             } else {
@@ -527,6 +519,8 @@ fun BotTaskDetailPage(
                                                 }
                                             }
                                         })
+                                        // 时间分隔条目不进任务详情（本页按 raw.time 自绘段分隔）；可防御性忽略
+                                        is ChatRender.Item.TimeSeparator -> {}
                                         is ChatRender.Item.InteractiveCard -> CardView(
                                             card = Cards.asReadOnly(item.card),
                                             onAnswer = { _, _ -> },
@@ -687,12 +681,16 @@ fun BotTaskDetailPage(
 }
 
 @Composable
-private fun taskStatusColor(status: String): Color = when (status) {
-    "running" -> Color(0xFF4CAF50)
-    "waiting_approval", "waiting_work" -> Color(0xFFFFA000)
-    "failed" -> MaterialTheme.colorScheme.error
-    "completed" -> MaterialTheme.colorScheme.primary
-    else -> MaterialTheme.colorScheme.outline
+private fun taskStatusColor(status: String): Color {
+    // 语义状态色取共享令牌（浅/深各自锁定的 success/warning）
+    val semantic = work.keepwriting.dshanywhere.ui.theme.AppColors().semantic
+    return when (status) {
+        "running" -> semantic.success
+        "waiting_approval", "waiting_work" -> semantic.warning
+        "failed" -> MaterialTheme.colorScheme.error
+        "completed" -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.outline
+    }
 }
 
 @Composable

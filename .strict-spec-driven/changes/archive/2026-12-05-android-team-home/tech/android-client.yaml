@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    android-team-page-anatomy:
+      strength: SHOULD
+      statement: 团队页（团队根页）界面基线：新建类入口（Bot/群聊/分组/DSH Agent）一律经悬浮 FAB 菜单承载，不再平铺整行文字按钮；「需要你处理」「概览」经顶栏图标（带徽标）承载；其余设置类入口经概览页分组列表到达，团队页不得恢复平铺文字按钮行；条目行长视觉元素次序为头像（图片或色圆底+首字符）→名称+徽标（Main/私有/待处理计数）→预览+最近活动时间→未读点；条目快捷操作经长按底部菜单（置顶/标记已读/移到分组/详情）与行内滑动（标记已读/置顶）承载，滑动组件只在水平命中时接管（swipe-dfa893）；列表滚动位置与搜索词上提到连接层，页面重组不重置。
+      rationale: android-team-home 建立团队页基线；后续 android-a11y-acceptance 与团队相关迭代继续触碰此区域，无基线则文字按钮行与旁路状态会回潮。
+      enforcement:
+        method: review
+        detail: 评审 grep 团队页新增的整行 TextButton 入口、页面内 remember 的列表滚动/搜索状态（应来自连接层）、绕过长按底部菜单自绘的条目操作弹层；新入口应落 FAB/顶栏/概览之一。
+      examples:
+        good:
+          - FloatingActionButton 展开「新建 Bot/新建群聊/新建分组」；connection.teamListState 传入 TeamPage
+        bad:
+          - Row { TextButton(定时任务) TextButton(密钥) … } 平铺回潮；行内 Modifier.draggable 自绘滑动与列表抢手势
+    m3-swipe-enable-dynamic-rebuild:
+      strength: SHOULD
+      statement: m3 SwipeToDismissBox 的 enableDismissFromStartToEnd/EndToStart 依赖可变状态（如未读/置顶态）时，必须用 key(条目id, 该状态) 包裹滑动组件整体，状态翻转时重建（state 与 anchors 以正确 enable 首布局）；不得在运行期切换 enable 并指望 confirmValueChange 仍触发——material3 1.4.0 的 draggable anchors lambda 捕获 enable 布尔且不随切换重建，方向会在「后启用」的行上失效（拖动弹回、动作不执行）。替代方案：方向恒启用，把状态守卫留在 confirmValueChange 分支内。
+      rationale: android-team-home 实测：右滑标记已读仅在未读时启用，远端推送使行变为未读后右滑完全失效（锚点缺失），恒启用的左滑正常；force-stop 重进后立即生效，反汇编 material3-android 1.4.0 证实 anchors lambda 的 remember 化捕获。教训 m3-swipetodismissbox-enable-anchors-124f8e 已入库，本规则把结论固化为评审可查约定。
+      enforcement:
+        method: review
+        detail: 评审 grep enableDismissFromStartToEnd/EndToStart 的取值：若来自可变状态，检查同一 items 块内是否有 key(id, state) 包裹 rememberSwipeToDismissBoxState 与 SwipeToDismissBox；无包裹且取值非恒真/恒假即违反。
+      examples:
+        good:
+          - key(e.id, unreadNow) { val state = rememberSwipeToDismissBoxState(...); SwipeToDismissBox(enableDismissFromStartToEnd = unreadNow, ...) }
+        bad:
+          - SwipeToDismissBox(state, enableDismissFromStartToEnd = isUnread(e), ...)（无 key 包裹，unreadNow 运行期 false→true 后右滑失效）
+  MODIFIED: {}
+  REMOVED: {}
