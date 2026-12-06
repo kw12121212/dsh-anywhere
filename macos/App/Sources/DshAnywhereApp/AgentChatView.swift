@@ -113,15 +113,13 @@ struct AgentChatView: View {
                         }
                         HStack {
                             Spacer()
-                            Button(I18n.tr("取消", "Cancel")) { renaming = false }
-                                .keyboardShortcut(.cancelAction)
-                            Button(I18n.tr("保存", "Save")) { applyRename() }
-                                .keyboardShortcut(.defaultAction)
+                            Button(I18n.tr("取消", "Cancel")) { renaming = false }.keyboardShortcut(.cancelAction)
+                            Button(I18n.tr("保存", "Save")) { applyRename() }.keyboardShortcut(.defaultAction)
                                 .disabled(renameProblem != nil)
                         }
                     }
                     .padding(8)
-                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+                    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
                     .padding(.horizontal, 12)
                 }
             }
@@ -137,7 +135,9 @@ struct AgentChatView: View {
     }
 
     private var messageList: some View {
-        ScrollViewReader { proxy in
+        // 布局与动效偏好（macos-design-tokens）：父视图 decode 一次下发。
+        let prefs = TeamPrefs.decode(model.snapshot.stateRaw) ?? TeamPrefs.defaults
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if agent.loading && agent.items.isEmpty {
@@ -161,11 +161,11 @@ struct AgentChatView: View {
                             .frame(maxWidth: .infinity)
                     }
                     ForEach(Array(agent.items.enumerated()), id: \.offset) { index, item in
-                        ChatItemView(item: item, model: model)
+                        ChatItemView(item: item, model: model, flat: prefs.flat, quiet: prefs.quiet)
                             .id("agent-item-\(index)")
                     }
                     ForEach(agent.outboxRows, id: \.id) { row in
-                        OutboxRowView(row: row, onRetry: { id in agent.retryOutbox(id) }, onDelete: { id in agent.deleteOutbox(id) })
+                        OutboxRowView(row: row, flat: prefs.flat, onRetry: { id in agent.retryOutbox(id) }, onDelete: { id in agent.deleteOutbox(id) })
                     }
                     Color.clear.frame(height: 1).id("agent-bottom")
                 }
@@ -182,21 +182,22 @@ struct AgentChatView: View {
     }
 
     private var composer: some View {
-        HStack(spacing: 8) {
-            TextField(I18n.tr("发消息给 DSH Agent…", "Message the DSH Agent…"), text: $draft)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(send)
-            Button(I18n.tr("发送", "Send"), action: send)
-                .buttonStyle(.borderedProminent)
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        // 统一输入组件（macos-chat-composer）：多行滚动、占位符、遵守 enterToSend、空文本禁发。
+        HStack(alignment: .bottom, spacing: 8) {
+            ComposerTextEditor(
+                enterToSend: model.snapshot.enterToSend,
+                placeholder: I18n.tr("发消息给 DSH Agent…", "Message the DSH Agent…"),
+                onSend: { text in agent.send(text) ? "" : text },
+                onTextChange: { draft = $0 },
+                sendTarget: "agent:\(agentId)"
+            )
+            .frame(minHeight: 40, maxHeight: 120)
+            Button(I18n.tr("发送", "Send")) {
+                NotificationCenter.default.post(name: .composerSendNow, object: "agent:\(agentId)")
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(12)
-    }
-
-    private func send() {
-        let text = draft
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        draft = ""
-        _ = agent.send(text)
     }
 }

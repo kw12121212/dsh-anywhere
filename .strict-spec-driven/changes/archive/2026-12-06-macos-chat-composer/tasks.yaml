@@ -1,0 +1,45 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-chat-composer
+sections:
+  Implementation:
+    impl-bubble-alignment:
+      text: 'ChatView BubbleView 双层帧：外层 .frame(maxWidth:.infinity, alignment: fromUser ? .trailing : .leading)，内层限宽 560；OutboxRowView 重排为气泡本体（与确认气泡同样式同位置）+ 气泡外状态行（发送中/已发送等待确认/未发送重试删除），确认不跳动；状态行与气泡保持右对齐'
+      status: complete
+    impl-composer-unify:
+      text: ComposerTextEditor 升级：NSTextView 标准滚动装配（isVerticallyResizable、widthTracksTextView、NSScrollView documentView、垂直滚动条 autohide、bezel 边框）、新增 onTextChange 回传文本；ChatView composer 增加占位符叠加与空文本禁用发送；AgentChatView 与 SideChatView 删除单行 TextField 改用同一 ComposerTextEditor（enterToSend 传 model.snapshot.enterToSend、onSend 闭包语义对齐、占位符与空文本禁用同规则）
+      status: complete
+    impl-drop-paste-hover-menus:
+      text: ChatView onDrop 改 NSItemProvider.loadItem(fileURL) 多分支取 URL（NSURL/URL(dataRepresentation:)），lastPathComponent 解码空格与中文路径，isTargeted 绑定拖入高亮；onPasteCommand 按注册 UTType 取扩展名与 MIME 命名 clipboard.<ext>；CodeBlockView 复制按钮改悬停显示（onHover 控制 opacity）；ToolCardView、ChatItemView 文件/图片/呈递文件行、OutboxRowView 加 contextMenu 复用既有动作（复制摘要/复制文件名/重试/删除）
+      status: complete
+  Testing:
+    test-app-build:
+      text: swift build --package-path macos/App：确认输入组件滚动装配、Agent/Side chat 替换与全部 SwiftUI 改动可编译（tech macos-app-local-build-before-ci）
+      status: complete
+      command: swift build --package-path macos/App
+    test-core:
+      text: swift test --package-path macos/Core：Core 无代码改动，回归确认零影响
+      status: complete
+      command: swift test --package-path macos/Core
+    test-full-regression:
+      text: 完整回归：npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    verify-code-evidence:
+      text: 'grep 证据：ChatView 不再有 frame(maxWidth: 560, alignment:) 单层气泡帧；AgentChatView/SideChatView 无残留单行 TextField 发送框；onDrop 不再按 UTF-8 字符串剥 file:// 前缀；OutboxRowView 状态行在气泡背景之外'
+      status: complete
+      command: 'grep -n "maxWidth: 560" macos/App/Sources/DshAnywhereApp/ChatView.swift'
+    verify-ready:
+      text: strict-spec-cli ready 与 verify 通过：任务完备、无 open questions、delta spec 与实现一致
+      status: complete
+      command: strict-spec-cli ready macos-chat-composer && strict-spec-cli verify macos-chat-composer
+    verify-archive-readiness:
+      text: 归档前核对：delta spec 场景与实现一致；宽窗口气泡贴右与确认不跳动、三处输入框一致的视觉验收或按 macos-ui-acceptance-host 先例登记补验
+      status: complete
+      command: strict-spec-cli verify macos-chat-composer
+testing_gates:
+  validation_task: test-full-regression
+  unit_test_task: test-core

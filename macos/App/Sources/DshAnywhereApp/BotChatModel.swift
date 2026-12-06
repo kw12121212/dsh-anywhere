@@ -128,7 +128,7 @@ final class BotChatModel {
             _ = applyFlightFinish(gen)
             if items.isEmpty {
                 loading = false
-                notice = "加载聊天失败，稍后重试"
+                notice = I18n.tr("加载聊天失败，稍后重试", "Failed to load chat, try again later")
             }
             return
         }
@@ -219,7 +219,7 @@ final class BotChatModel {
             loadingEarlier = false
             guard self.botId == botId else { return }
             guard let page else {
-                notice = "更早记录加载失败"
+                notice = I18n.tr("更早记录加载失败", "Failed to load earlier messages")
                 return
             }
             let rendered = renderPage(page)
@@ -245,7 +245,7 @@ final class BotChatModel {
         guard let sid = sessionId,
               let idx = pendingAttachments.firstIndex(where: { $0.id == id })
         else {
-            if sessionId == nil { notice = "正在确认会话，请稍候…" }
+            if sessionId == nil { notice = I18n.tr("正在确认会话，请稍候…", "Confirming the session, please wait…") }
             return
         }
         pendingAttachments[idx].state = .uploading
@@ -255,14 +255,14 @@ final class BotChatModel {
                 let body = try await session?.uploadAttachment(sessionId: sid, name: att.name, mediaType: att.mediaType, data: att.data)
                 guard let body else {
                     if let i = pendingAttachments.firstIndex(where: { $0.id == id }) {
-                        pendingAttachments[i].state = .failed(reason: "上传失败，点按重试")
+                        pendingAttachments[i].state = .failed(reason: I18n.tr("上传失败，点按重试", "Upload failed; tap to retry"))
                     }
                     return
                 }
                 // ok:false 的应答读取服务端原因（不透传凭据，仅错误文本）。
                 if case .err(_, let message)? = AttachmentMessages.parseServerResponse(body) {
                     if let i = pendingAttachments.firstIndex(where: { $0.id == id }) {
-                        pendingAttachments[i].state = .failed(reason: message.isEmpty ? "上传被拒绝" : message)
+                        pendingAttachments[i].state = .failed(reason: message.isEmpty ? I18n.tr("上传被拒绝", "Upload rejected") : message)
                     }
                     return
                 }
@@ -270,7 +270,7 @@ final class BotChatModel {
                       let upload = AttachmentMessages.decodeUpload(value["value"] ?? JsonValue.object(value))
                 else {
                     if let i = pendingAttachments.firstIndex(where: { $0.id == id }) {
-                        pendingAttachments[i].state = .failed(reason: "上传应答无法解析")
+                        pendingAttachments[i].state = .failed(reason: I18n.tr("上传应答无法解析", "Couldn't parse the upload response"))
                     }
                     return
                 }
@@ -279,7 +279,7 @@ final class BotChatModel {
                 }
             } catch {
                 if let i = pendingAttachments.firstIndex(where: { $0.id == id }) {
-                    pendingAttachments[i].state = .failed(reason: "上传失败，点按重试")
+                    pendingAttachments[i].state = .failed(reason: I18n.tr("上传失败，点按重试", "Upload failed; tap to retry"))
                 }
             }
         }
@@ -304,13 +304,13 @@ final class BotChatModel {
         guard let botId else { return false }
         guard let sid = sessionId else {
             // 会话确认前提示稍候，不发往可能已过期的会话。
-            notice = "正在确认会话，请稍候…"
+            notice = I18n.tr("正在确认会话，请稍候…", "Confirming the session, please wait…")
             return false
         }
         // 带附件：receipt 齐备后经 mux session/prompt 提交；纯文本仍走 send。
         if !pendingAttachments.isEmpty {
             guard attachmentsReady else {
-                notice = "附件还在上传，稍候再发送"
+                notice = I18n.tr("附件还在上传，稍候再发送", "Attachments are still uploading; send later")
                 return false
             }
             let receipts = pendingAttachments.compactMap { att -> AttachmentMessages.UploadResult? in
@@ -319,7 +319,7 @@ final class BotChatModel {
                 }
                 return nil
             }
-            let display = pendingAttachments.map { "[附件] \($0.name)" }.joined(separator: " ")
+            let display = pendingAttachments.map { I18n.tr("[附件] \($0.name)", "[Attachment] \($0.name)") }.joined(separator: " ")
             let window = maxSeq()
             let entry = outbox.add(chatKey(botId), text: text, display: display.isEmpty ? text : "\(text) \(display)", receipts: receipts.map(\.receiptId), window: window)
             // 请求形态用 Kotlin 已实测的 AttachmentMessages.promptRequest（mode=queue、附件块在前）。
@@ -337,7 +337,7 @@ final class BotChatModel {
                     ok = true
                 }
                 _ = outbox.setState(entry.id, ok ? .sent : .failed)
-                if !ok { notice = "发送失败，可在下方未发送行点按重试" }
+                if !ok { notice = I18n.tr("发送失败，可在下方未发送行点按重试", "Failed to send; retry from the unsent row below") }
             }
             return true
         }
@@ -347,7 +347,7 @@ final class BotChatModel {
             let ok = await session?.sendChatMessage(sessionId: sid, text: text) ?? false
             _ = outbox.setState(entry.id, ok ? .sent : .failed)
             if !ok {
-                notice = "发送失败，可在下方未发送行点按重试"
+                notice = I18n.tr("发送失败，可在下方未发送行点按重试", "Failed to send; retry from the unsent row below")
             }
         }
         return true
@@ -534,7 +534,7 @@ final class BotChatModel {
             if case .ok = await session?.chatAction(endpoint: "stop-member-work", payloadJson: BotChatApi.stopPayload(botId: botId)) {
                 await session?.refreshState()
             } else {
-                notice = "停止失败"
+                notice = I18n.tr("停止失败", "Failed to stop")
             }
         }
     }
@@ -545,7 +545,7 @@ final class BotChatModel {
             if case .ok = await session?.chatAction(endpoint: "resume", payloadJson: BotChatApi.resumePayload(botId: botId)) {
                 await session?.refreshState()
             } else {
-                notice = "恢复失败"
+                notice = I18n.tr("恢复失败", "Failed to resume")
             }
         }
     }
@@ -557,7 +557,7 @@ final class BotChatModel {
             if case .ok = await session?.chatAction(endpoint: "bot-new-part", payloadJson: BotChatApi.newPartPayload(botId: botId)) {
                 invalidateAndReload(botId: botId)
             } else {
-                notice = "新开分段失败"
+                notice = I18n.tr("新开分段失败", "Failed to start a new part")
             }
         }
     }
@@ -568,7 +568,7 @@ final class BotChatModel {
             if case .ok = await session?.chatAction(endpoint: "bot-open-part", payloadJson: BotChatApi.openPartPayload(botId: botId, part: part)) {
                 invalidateAndReload(botId: botId)
             } else {
-                notice = "切换分段失败"
+                notice = I18n.tr("切换分段失败", "Failed to switch parts")
             }
         }
     }
@@ -590,9 +590,9 @@ final class BotChatModel {
             let result = await session?.chatAction(endpoint: "run-stats", payloadJson: BotChatApi.runStatsPayload(botId: botId)) ?? .failure(status: nil, reason: .network)
             if case .ok(let value) = result {
                 let text = BotStatsText.runStats(value)
-                statsText = text.isEmpty ? "暂无统计数据" : text
+                statsText = text.isEmpty ? I18n.tr("暂无统计数据", "No stats yet") : text
             } else {
-                statsText = "统计不可用"
+                statsText = I18n.tr("统计不可用", "Stats unavailable")
             }
         }
     }
@@ -603,7 +603,7 @@ final class BotChatModel {
             if case .ok(let value) = result {
                 exchangesText = BotStatsText.exchanges(value)
             } else {
-                exchangesText = "Bot 间记录不可用"
+                exchangesText = I18n.tr("Bot 间记录不可用", "Bot-to-bot log unavailable")
             }
         }
     }
@@ -662,16 +662,16 @@ final class BotChatModel {
     /// 落系统临时目录（文件名经 FileDownload.safeName 清洗），交系统打开（图片/Quick Look）。
     func openAttachment(name: String, attachmentRefJson: String?, presentedFile: DsbotModels.ChatItem?, isImage: Bool) {
         guard let session else {
-            notice = "附件打开需要已连接的会话"
+            notice = I18n.tr("附件打开需要已连接的会话", "Opening attachments needs a connected session")
             return
         }
         // 引用来源：消息附件（attachmentRefJson / fileRefJson）。
         guard let sid = sessionId, let refJson = attachmentRefJson else {
-            notice = "该附件缺少引用，暂不能打开"
+            notice = I18n.tr("该附件缺少引用，暂不能打开", "This attachment lacks a reference and can't be opened yet")
             return
         }
         let requestJson = AttachmentMessages.attachmentRequest(sessionId: sid, attachmentJson: refJson)
-        notice = "正在取回附件…"
+        notice = I18n.tr("正在取回附件…", "Fetching the attachment…")
         Task {
             do {
                 let body = try await session.muxCall(endpoint: "session/attachment", requestJson: requestJson)
@@ -689,7 +689,7 @@ final class BotChatModel {
                 openedAttachment = OpenedAttachment(url: url, name: safe, isImage: isImage)
                 notice = nil
             } catch {
-                notice = "附件取回失败，稍后重试"
+                notice = I18n.tr("附件取回失败，稍后重试", "Failed to fetch the attachment, try again later")
             }
         }
     }
@@ -697,14 +697,14 @@ final class BotChatModel {
     /// Bot 交付文件（presented）：file-download 分块取回拼接（Assembler 校验）后打开。
     func openPresented(name: String, sessionId itemSid: String?, seq: Int64?, index: Int?) {
         guard let session else {
-            notice = "文件打开需要已连接的会话"
+            notice = I18n.tr("文件打开需要已连接的会话", "Opening files needs a connected session")
             return
         }
         guard let itemSid, let seq, let index else {
-            notice = "该文件条目缺少定位信息，暂不能打开"
+            notice = I18n.tr("该文件条目缺少定位信息，暂不能打开", "This file entry lacks location info and can't be opened yet")
             return
         }
-        notice = "正在取回文件…"
+        notice = I18n.tr("正在取回文件…", "Fetching the file…")
         Task {
             await downloadPresented(session: session, itemSid: itemSid, seq: seq, index: index, name: name)
         }
@@ -739,13 +739,13 @@ final class BotChatModel {
                     offset = nextOffset
                     version = nextVersion
                 case .fail:
-                    notice = "文件在取回途中发生变化，已中止；请重试"
+                    notice = I18n.tr("文件在取回途中发生变化，已中止；请重试", "The file changed while fetching, aborted; please retry")
                     try? FileManager.default.removeItem(at: url)
                     return
                 }
             }
         } catch {
-            notice = "文件取回失败，稍后重试"
+            notice = I18n.tr("文件取回失败，稍后重试", "Failed to fetch the file, try again later")
         }
     }
 
@@ -761,11 +761,11 @@ final class BotChatModel {
     /// wholeFileJson 传参）；经 file-text 取回全文（whole=false 时提示截断）。
     func readFullText(fileJson: String?) {
         guard let session else {
-            notice = "阅读全文需要已连接的会话"
+            notice = I18n.tr("阅读全文需要已连接的会话", "Reading full text needs a connected session")
             return
         }
         guard let fileJson else {
-            notice = "该消息没有可阅读的全文"
+            notice = I18n.tr("该消息没有可阅读的全文", "This message has no full text to read")
             return
         }
         Task {
@@ -774,9 +774,9 @@ final class BotChatModel {
                 guard case .ok(let valueJson)? = AttachmentMessages.parseServerResponse(body),
                       let result = FileText.decode(valueJson.flatMap({ Json.parse($0) }))
                 else { throw TransportError(.other) }
-                fullText = result.whole ? result.text : result.text + "\n\n（内容较长，服务端已截断）"
+                fullText = result.whole ? result.text : result.text + I18n.tr("\n\n（内容较长，服务端已截断）", "\n\n(Content was long and truncated by the server.)")
             } catch {
-                notice = "全文取回失败，稍后重试"
+                notice = I18n.tr("全文取回失败，稍后重试", "Failed to fetch the full text, try again later")
             }
         }
     }

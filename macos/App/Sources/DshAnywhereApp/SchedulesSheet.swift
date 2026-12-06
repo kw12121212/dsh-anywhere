@@ -169,7 +169,6 @@ struct SchedulesSheet: View {
             Button(I18n.tr("新建…", "New…")) { creating = true }
                 .disabled(schedules?.view?.available != true)
             Button(I18n.tr("完成", "Done")) { dismiss() }
-                .keyboardShortcut(.defaultAction)
         }
         .padding(12)
     }
@@ -375,9 +374,10 @@ struct ScheduleCreateForm: View {
                 Button(I18n.tr("返回", "Back")) { close() }
                 Text(I18n.tr("新建定时任务", "New scheduled task")).font(.headline)
                 Spacer()
-                Button(I18n.tr("取消", "Cancel")) { close() }
+                Button(I18n.tr("取消", "Cancel")) { close() }.keyboardShortcut(.cancelAction)
+                // 创建为表单主按钮（Return）；窗口化后头部「完成」不再占用默认回车。
                 Button(I18n.tr("创建", "Create")) { submit() }
-                    // 不设 .defaultAction：sheet 头部的「完成」已占用默认回车，双默认会让回车误关表单
+                    .keyboardShortcut(.defaultAction)
                     .disabled(problem != nil || schedules.busy("schedule:create"))
             }
             .padding(12)

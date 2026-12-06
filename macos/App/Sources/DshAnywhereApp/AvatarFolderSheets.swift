@@ -156,7 +156,7 @@ struct AvatarLibrarySheet: View {
                                     onCancel: { confirmingDelete = nil }
                                 )
                                 .padding(4)
-                                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8))
+                                .background(.thinMaterial, in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
                             }
                         }
                     }
@@ -405,9 +405,9 @@ struct AvatarCell: View {
                     }
                 }
                 .frame(width: 88, height: 88)
-                .clipShape(RoundedRectangle(cornerRadius: 10))
+                .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusLG))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: Metrics.radiusLG)
                         .strokeBorder(selected ? Color.accentColor : Color.clear, lineWidth: 3)
                 )
                 Text(item.name.isEmpty ? I18n.tr("照片", "Photo") : item.name)
@@ -524,11 +524,11 @@ struct CropOverlay: View {
             ZStack {
                 Color.black.opacity(0.25)
                     .reverseMask {
-                        RoundedRectangle(cornerRadius: 4)
+                        RoundedRectangle(cornerRadius: Metrics.radiusSM)
                             .frame(width: side, height: side)
                             .offset(x: x, y: y)
                     }
-                RoundedRectangle(cornerRadius: 4)
+                RoundedRectangle(cornerRadius: Metrics.radiusSM)
                     .strokeBorder(Color.white, lineWidth: 2)
                     .frame(width: side, height: side)
                     .offset(x: x, y: y)
@@ -568,7 +568,7 @@ struct AvatarPhotoThumb: View {
                     .resizable()
                     .scaledToFill()
             } else {
-                Circle().fill(manageColor(color))
+                Circle().fill(BotPalette.displayColor(color))
             }
         }
         .frame(width: size, height: size)

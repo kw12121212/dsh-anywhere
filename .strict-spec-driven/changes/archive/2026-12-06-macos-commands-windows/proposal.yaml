@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-commands-windows
+  status: proposed
+summary:
+  what:
+    - macOS 菜单命令与快捷键补齐、大工具改独立窗口、设置窗口加宽与表单键盘默认动作：新建 Bot（⌘N）与新建群（⇧⌘N）入「文件」菜单、停止当前工作（⌘.）、开合详情面板（⌥⌘I）、上/下一个聊天（⌃⌘↑/↓）、打开用量（⌥⌘U）与日程（⌥⌘S）等命令入系统菜单位置，移除与系统重复的自建视图菜单项；用量、记忆、日程、Bot 浏览器从统一 .sheet 改为 WindowGroup 场景（可多开、经 openWindow(value:) 按 Bot/群聚焦），记忆与 IM 去掉模态内自建返回导航改窗口标题导航；设置窗口去 maxWidth 560 加宽到约 720；全部取消/关闭按钮 .cancelAction、确认按钮 .defaultAction（TeamSidebarView、MemorySheet、CapabilitiesViews、SchedulesSheet、SecretsConnectorsView、ChatView、ManageViews 等）
+  why:
+    - macos-ui-polish 计划变更 macos-commands-windows：现状快捷键仅 ⌘R 与 ⌘K；用量/记忆/日程/Bot 浏览器是模态 sheet（遮住主窗口、记忆与 IM 在模态内自建返回导航）；设置窗口被 maxWidth 560 限制过窄；多数表单取消/确认按钮无键盘默认动作（Esc/Return 不生效）；审计记录菜单命令与窗口化均为 0
+scope:
+  in:
+    - macos/App：DshAnywhereApp 场景增加 WindowGroup(id:for:)（usage/memory/schedules/browser，payload 带 focus id），openWindow(value:) 从工具栏菜单项、系统菜单与详情面板按钮打开；ManageModel.Sheet 相应分支移除改窗口载荷；菜单 CommandGroup 放文件/视图/工具合适位置（避开系统保留键）；模型补 stopCurrentChat、selectPrev/NextChat 动作；SettingsView frame 加宽；取消/确认按钮补 .cancelAction/.defaultAction
+  out:
+    - 侧栏 List 改造（macos-sidebar-list）；本地化与无障碍（macos-l10n-a11y）；Android/Windows/Electron 端；连接、会话、feed 与任何写操作语义；Bot 设置表单内容本身
+unchanged_behavior:
+  - 各工具窗口内的功能行为（用量统计、记忆操作、日程规则、浏览器快照）不变，仅承载从 sheet 变窗口；管理写乐观更新语义不变；单主窗口语义不变（新工具窗口不属于主窗口）；设置窗口分页与深链 selectedTab 不变；macos-app 其余需求不动
+roadmap:
+  milestone: macos-ui-polish
+  planned_change: macos-commands-windows

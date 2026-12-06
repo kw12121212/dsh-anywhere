@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-chat-composer
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 宽窗口中用户气泡悬在左侧不贴右；发送箱行样式与确认气泡不一致，确认瞬间位置跳动；Agent 与旁路输入框是单行 TextField，与私聊不一致且不遵守 enterToSend；拖放按 UTF-8 字符串剥 file:// 前缀，路径含空格或中文即静默失败且无拖入反馈；粘贴图片一律 clipboard.png；代码块复制按钮常驻占地；工具卡/文件条目/发送箱行无右键菜单
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按计划变更 macos-chat-composer 的 details 执行：气泡双层帧贴右、发送箱行与确认气泡同样式同位置、ComposerTextEditor 滚动装配+占位符+边框并统一三处输入框、空文本禁用发送、拖放 loadItem 解码与高亮、粘贴按类型命名、代码块悬停复制、三类行右键菜单；不提前实现工具栏/侧栏/菜单窗口/本地化的内容
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改变：发送/重试/删除/附件上传语义与 chat-outbox 状态机、/side 命令路由、enterToSend 读取来源、流式贴底跟随与离底计数、分页与滚动记忆、连接与 feed；不覆盖其他端
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 里程碑 done_criteria 对应条目：宽窗口中用户气泡贴右且发送确认前后位置不变；私聊、Agent 聊天与 Side chat 输入框行为一致（多行、占位、Enter 偏好、空文本禁发）；拖放含空格与中文路径成功且高亮可见；悬停复制与右键菜单可用（截图或补验登记）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: macos-design-tokens 已归档解锁本变更；roadmap-recommend 脚本化推荐本变更为当前唯一 eligible
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: visual-acceptance-host
+    question: 本变更的视觉验收（宽窗口气泡贴右、确认不跳动、三处输入框一致、拖放高亮）在哪台机器、何时进行？
+    context: 影响 Verification 任务 verify-archive-readiness 的取证方式：里程碑 intake 问题 macos-ui-acceptance-host 记录此前多个 macOS 变更因 GUI 会话退化改以单测与 CI 证据归档；2026-11-27 存在持续授权（机器恢复后批量补验）。推荐：本机（darwin 27.2，有 GUI）优先截图/操作验收；不可用时以 swift build、完整回归、启动冒烟与 CI 产物归档并登记补验。影响范围仅 Verification 取证方式，不影响提案范围、spec delta、实现文件与测试
+    answer: 本机（darwin 27.2，有 GUI 会话）优先操作/截图验收；GUI 不可用时按 2026-11-27 持续授权以 swift build、完整回归、启动冒烟与 CI 产物归档并登记补验
+    status: resolved
+    answered_by: assumption

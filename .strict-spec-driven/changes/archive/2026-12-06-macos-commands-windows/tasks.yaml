@@ -1,0 +1,45 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-commands-windows
+sections:
+  Implementation:
+    impl-tool-windows:
+      text: DshAnywhereApp 增加四个 WindowGroup(id:for:) 场景（usage/memory/schedules/browser，Codable+Hashable 载荷带 focus id）；ManageModel.Sheet 删除四分支；调用点（侧栏底部菜单、Bot 详情面板、检查器、浏览器交接卡）改 openWindow；MemorySheet 删除「完成」模态关闭按钮（窗口关闭承担，内部 section 导航保留）。注：IM 接入保持 sheet 与其内部页面导航原样（不在四窗口清单，自建返回属页面导航非模态残留）
+      status: complete
+    impl-menu-commands:
+      text: DshAnywhereApp 菜单：CommandGroup(replacing:.newItem) 放新建 Bot ⌘N/新建群 ⇧⌘N；新增「聊天」菜单（停止当前工作 ⌘.、上/下一个聊天 ⌃⌘↑/↓）与「工具」菜单（用量 ⌥⌘U、日程 ⌥⌘S）；视图菜单检查器项挂 ⌥⌘I 并移除与系统重复项；AppSessionModel 增加 stopCurrentSelection() 与 selectAdjacentChat(offset:)
+      status: complete
+    impl-forms-and-settings:
+      text: SettingsView frame 加宽（minWidth 640 idealWidth 720 去 maxWidth）；全仓取消/关闭按钮补 .keyboardShortcut(.cancelAction)、确认/保存按钮补 .keyboardShortcut(.defaultAction)（TeamSidebarView、MemorySheet、CapabilitiesViews、SchedulesSheet、SecretsConnectorsView、ChatView Attachment/FullText、ManageViews 表单）
+      status: complete
+  Testing:
+    test-app-build:
+      text: swift build --package-path macos/App
+      status: complete
+      command: swift build --package-path macos/App
+    test-core:
+      text: swift test --package-path macos/Core
+      status: complete
+      command: swift test --package-path macos/Core
+    test-full-regression:
+      text: 完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    verify-code-evidence:
+      text: grep 证据：ManageModel.Sheet 无 usage/memory/schedules/browser 分支；DshAnywhereApp 含四个 WindowGroup(id:for:) 与新菜单命令；SettingsView 无 maxWidth 560；取消/确认按钮带 cancelAction/defaultAction
+      status: complete
+      command: grep -n "WindowGroup(id" macos/App/Sources/DshAnywhereApp/DshAnywhereApp.swift
+    verify-ready:
+      text: ready 与 verify 通过
+      status: complete
+      command: strict-spec-cli ready macos-commands-windows && strict-spec-cli verify macos-commands-windows
+    verify-archive-readiness:
+      text: 归档前核对 delta spec 与实现一致；窗口/菜单/快捷键操作验收或按先例登记补验
+      status: complete
+      command: strict-spec-cli verify macos-commands-windows
+testing_gates:
+  validation_task: test-full-regression
+  unit_test_task: test-core

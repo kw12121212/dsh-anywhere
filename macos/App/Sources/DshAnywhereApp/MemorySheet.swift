@@ -259,8 +259,6 @@ struct MemorySheet: View {
             if memory?.section == .list {
                 Button(I18n.tr("历史…", "History…")) { memory?.openHistory() }
                 Button(I18n.tr("问问它…", "Ask it…")) { memory?.section = .ask }
-                Button(I18n.tr("完成", "Done")) { dismiss() }
-                    .keyboardShortcut(.defaultAction)
             }
         }
         .padding(12)
@@ -399,7 +397,7 @@ struct MemorySheet: View {
             }
         }
         .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 
     /// 展开状态按（范围, id/正文）记（对齐 Android entryKey）：置顶引起组内重排时展开态不错位。
@@ -530,18 +528,19 @@ struct MemorySheet: View {
                     Text(problem).font(.caption).foregroundStyle(.red)
                 }
                 Spacer()
-                Button(I18n.tr("取消", "Cancel")) { editing = nil }
+                Button(I18n.tr("取消", "Cancel")) { editing = nil }.keyboardShortcut(.cancelAction)
                 Button(I18n.tr("保存", "Save")) {
                     guard let e = editing else { return }
                     memory.act(key: "memory:edit", endpoint: "memory-edit",
                                payloadJson: MemoryPanel.Requests.edit(owner, e, editDraft))
                     editing = nil
                 }
+                .keyboardShortcut(.defaultAction)
                 .disabled(MemoryPanel.entryProblem(editDraft, limit) != nil)
             }
         }
         .padding(8)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 
     /// 移动目标菜单（其他 Bot/群与团队记忆，排除当前）。
@@ -557,7 +556,7 @@ struct MemorySheet: View {
                 }
             }
             .fixedSize()
-            Button(I18n.tr("取消", "Cancel")) { moving = nil }
+            Button(I18n.tr("取消", "Cancel")) { moving = nil }.keyboardShortcut(.cancelAction)
                 .buttonStyle(.link)
         }
     }
@@ -573,17 +572,18 @@ struct MemorySheet: View {
                     Text(problem).font(.caption).foregroundStyle(.red)
                 }
                 Spacer()
-                Button(I18n.tr("取消", "Cancel")) { addingScope = nil }
+                Button(I18n.tr("取消", "Cancel")) { addingScope = nil }.keyboardShortcut(.cancelAction)
                 Button(I18n.tr("添加", "Add")) {
                     memory.act(key: "memory:add", endpoint: "memory-add",
                                payloadJson: MemoryPanel.Requests.add(owner, scope, addDraft))
                     addingScope = nil
                 }
+                .keyboardShortcut(.defaultAction)
                 .disabled(MemoryPanel.entryProblem(addDraft, limit) != nil)
             }
         }
         .padding(8)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 
     // MARK: - 提问
@@ -641,7 +641,7 @@ struct MemorySheet: View {
                                     }
                                 }
                                 .padding(6)
-                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
                             }
                         }
                     }

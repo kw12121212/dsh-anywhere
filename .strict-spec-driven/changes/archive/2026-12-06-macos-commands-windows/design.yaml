@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-commands-windows
+approach:
+  - 窗口化：DshAnywhereApp 增加四个 WindowGroup(id:for:) 场景（usage/mac-usage、memory/mac-memory、schedules/mac-schedules、browser/mac-browser），payload 为轻量 Codable+Hashable 结构（focus botId/owner 键，缺省整体视图），视图内容复用既有 UsageSheet/MemorySheet/SchedulesSheet/BotBrowserSheet 组件（其关闭按钮经 @Environment(\.dismiss) 在窗口场景同样关闭窗口）；ManageModel.Sheet 枚举删除 usage/memory/schedules/browser 四个分支与 ContentView.manageSheet 对应 case，调用点（侧栏底部菜单、Bot 详情面板按钮、聊天条、检查器）改 openWindow(value:)。记忆与 IM 的模态内自建返回导航（MemorySheet 顶层返回行、ImBridgesSheet 返回）删除，改为窗口标题栏与内部一级布局（IM 保留 sheet？IM 接入不在四窗口清单——ImBridgesSheet.swift:205 的返回导航属模态残留，仅去掉返回行让顶层直接展示，仍为 sheet）。菜单：CommandGroup(replacing:.newItem) 放「新建 Bot ⌘N / 新建群 ⇧⌘N」（原先空占位，单主窗口语义不变）；CommandMenu「聊天」：停止当前工作 ⌘.（按选中条目分流私聊 stop 或群 stopAll）、上/下一个聊天 ⌃⌘↑/⌃⌘↓（sidebar selection 在扁平条目序列中移动）；「工具」菜单：用量 ⌥⌘U、日程 ⌥⌘S；「视图」菜单保留系统侧栏/检查器切换并把检查器快捷键 ⌥⌘I 挂上，移除与系统重复项；快捷键避开 ⌘M/H/Q/W/O/S/Z/X/C/V/A/T 与 ⌘, 等系统保留。模型动作：AppSessionModel 增加 stopCurrentSelection() 与 selectAdjacentChat(offset:)（复用 team.sections 扁平序）。设置窗口：SettingsView frame(minWidth:520,idealWidth:520,maxWidth:560) 改 (minWidth:640, idealWidth:720)（去 maxWidth 上限）。键盘默认动作：全仓扫取消/关闭按钮加 .keyboardShortcut(.cancelAction)、确认/保存/继续按钮加 .keyboardShortcut(.defaultAction)（TeamSidebarView 分组表单、MemorySheet 三处、CapabilitiesViews、SchedulesSheet、SecretsConnectorsView、ChatView Attachment/FullText、ManageViews 确认条既有行内确认不含）。详情面板按钮组（ManageViews BotDetailPanelView）按 intake 决议：用量/记忆/日程/浏览器按钮改 openWindow，Bot 设置继续走 sheet 表单
+decisions:
+  tool-windows-multiopen:
+    decision: 用量/记忆/日程/Bot 浏览器用 WindowGroup(id:for:) 场景承载，经 openWindow(value:) 按 focus 打开，可同时多开
+    rationale: intake macos-tool-windows 决议：四个工具为可多开独立窗口、从工具栏/菜单/详情面板均可打开；WindowGroup(for:) 提供同 payload 复用、不同 payload 多开，且 macOS 14 可用（Window(for:) 需 15）；视图复用既有组件避免重写
+  shortcuts-final:
+    decision: 快捷键定稿：新建 Bot ⌘N、新建群 ⇧⌘N、停止当前 ⌘.、检查器 ⌥⌘I、上/下一聊天 ⌃⌘↑/↓、用量 ⌥⌘U、日程 ⌥⌘S
+    rationale: 全部避开系统保留键（⌘M/H/Q/W/O/S/Z/X/C/V/A/T/⌘,/⇧⌘S 等）；⌘N 接管原「新建窗口」占位（单主窗口已移除该语义）；聊天切换按里程碑建议用 ⌃⌘↑/↓ 不与文本编辑冲突
+  im-stays-sheet:
+    decision: IM 接入保持 sheet（不在四窗口清单），仅删除模态内自建返回导航残留
+    rationale: intake 决议只把用量/记忆/日程/Bot 浏览器窗口化；IM sheet 保留但去掉为模态套娃设计的返回行，减少一层假导航
+alternatives: []
+risks:
+  - WindowGroup(for:) 的 value 路由在 macOS 14 需 payload Codable+Hashable；工具视图原按 sheet 生命周期写的 onAppear 重取逻辑在窗口复用时以 focus 变化驱动（task(id:)）核对；⌘. 与「停止」操作对无选中聊天时禁用
+  - 通知中转的空窗盲区（评审 S6，已接受退化）：主窗口关闭后 ContentView 卸载，菜单 ⌥⌘U/⌥⌘S 经 .openToolWindow 通知无接收者为 no-op（应用常驻期间菜单仍可点）；主窗口打开（含非 key）时正常——macOS 14 的 Commands 无 openWindow 环境注入，替代方案需常驻对象承接，暂按已接受退化登记，菜单项此场景可再优化。键盘动作 sweep 已覆盖评审指出的附件/全文 sheet 与记忆新增表单，双默认（日程头部完成 vs 创建）已按窗口化语义消除（完成不再占用默认回车）

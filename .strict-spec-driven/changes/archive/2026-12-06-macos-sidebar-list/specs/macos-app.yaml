@@ -1,0 +1,41 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED: {}
+  MODIFIED:
+    macos-team-sidebar-shell:
+      strength: MUST
+      statement: macOS 主窗口在线后团队侧栏以原生侧栏列表（List + .sidebar 样式）渲染团队列表：侧栏顶部搜索框（⌘K 聚焦，视图菜单提供「搜索聊天」同一入口），其下按分组显示条目：原生侧栏 List 支持点击与 ↑/↓ 方向键在条目间移动选择，命名分组可用系统展开箭头折叠/展开（折叠状态持久化，搜索时保持全展开便于查找），分组头按远端 sections 原样显示、不可交互（拖动排序与右键管理保留）；条目行含照片头像（无照片回退头像颜色圈）与工作状态指示（图标形状区分，不只靠颜色）、名称（超长截断）、Main/私有/待办标签、预览优先级一行与本机未读点（未读标识带辅助标签）；点击或方向键选中条目：侧栏高亮、内容区显示对应聊天、按 team-read-state 标记已读并作为提醒抑制的当前聊天；再次选择同一条目不重复标记；条目右键菜单提供详情、设置、标记已读、置顶/取消置顶、移动分组与停止工作（工作中条目）；断开连接后侧栏保持最后列表，重连成功后自动刷新；正在连接尚无数据时侧栏显示加载提示
+      scenarios:
+        sidebar-connected-list:
+          - GIVEN: 已连接且远端 state 含分组、Bot 与群
+          - WHEN: 主窗口在线态渲染侧栏
+          - THEN: 侧栏以原生列表样式显示与网页端一致的分组结构、排序与条目行（照片头像或颜色圈、工作图标、名称、标签、预览、未读点），远端缺字段时对应元素降级不显示且不崩溃
+        cmdk-focuses-search:
+          - GIVEN: 主窗口在线且侧栏可见
+          - WHEN: 按下 ⌘K 或点选视图菜单「搜索聊天」
+          - THEN: 侧栏搜索框获得焦点，输入即时过滤（名称/摘要/角色），清空恢复完整列表，无结果显示无匹配提示
+        keyboard-select-entry:
+          - GIVEN: 侧栏已选中某条目
+          - WHEN: 按 ↑ 与 ↓
+          - THEN: 选中按列表顺序移动到上/下一个条目，内容区切换为对应聊天并标记已读，与点击选择行为一致
+        select-entry-clears-unread:
+          - GIVEN: 某条目有未读点
+          - WHEN: 点击该条目
+          - THEN: 侧栏高亮该条目，内容区显示所选聊天，未读点消失并按本机已读持久化；重启后仍为已读
+        section-collapse-toggle:
+          - GIVEN: 侧栏有具名分组且已展开
+          - WHEN: 点击分组头的展开箭头折叠，再展开，重启应用
+          - THEN: 折叠后该分组条目隐藏；展开恢复；重启后折叠状态保持；搜索时折叠分组保持展开
+        entry-context-menu:
+          - GIVEN: 侧栏某 Bot 条目正在工作且有未读
+          - WHEN: 右键该条目
+          - THEN: 菜单提供 详情、设置…、标记已读、置顶/取消置顶、移动分组（子菜单列出各分组与未分组）、停止工作；各项执行对应既有操作
+        empty-team-guide-shown:
+          - GIVEN: 远端团队为全新空团队
+          - WHEN: 主窗口在线态渲染侧栏
+          - THEN: 侧栏显示首次创建引导（创建第一个 Chief），不显示空白列表
+  REMOVED: {}

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED:
+    macos-l10n-and-a11y:
+      strength: MUST
+      statement: macOS 原生客户端界面文案完整本地化并以测试锁定：App 源码中用户可见中文字面量一律经 I18n.tr 提供中英双语（日志、注释与诊断载荷除外），仓库内扫描测试（随完整回归在 Linux 运行）断言 App 源码 I18n.tr 之外的中文字面量为零；English 模式下界面无未本地化中文；手绘勾选框一律使用原生 Toggle 复选框样式；仅图标按钮提供辅助功能标签（与悬停提示一致）；工作/未读等状态指示具有形状或文字（不只靠颜色），未读点带辅助标签
+      scenarios:
+        english-mode-no-chinese:
+          - GIVEN: 本机语言切换为 English 并联网进入主界面
+          - WHEN: 遍历主窗口、侧栏、聊天、检查器、设置与各工具窗口
+          - THEN: 界面无未本地化中文残留；切回简体中文显示中文文案；扫描测试在完整回归中通过（App 源码 I18n.tr 外中文字面量为零）
+        native-checkboxes:
+          - GIVEN: 打开能力编辑、服务商模型选择、密钥与连接器、Bot 外观等含勾选的界面
+          - WHEN: 查看勾选项
+          - THEN: 勾选为原生复选框控件（键盘可切换、VoiceOver 可读），不再有手绘图标勾选框
+        icon-buttons-labeled:
+          - GIVEN: VoiceOver 开启并遍历工具栏、输入区与停靠区
+          - WHEN: 聚焦仅图标按钮（如添加附件、复制、跳转）
+          - THEN: VoiceOver 读出与悬停提示一致的按钮用途；工作/未读状态可经形状或文字辨别
+  MODIFIED: {}
+  REMOVED: {}

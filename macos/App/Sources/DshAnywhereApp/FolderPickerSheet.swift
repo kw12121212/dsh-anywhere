@@ -73,7 +73,7 @@ struct FolderPickerSheet: View {
                 ManageInlineConfirm(
                     title: I18n.tr("修改团队工作区？", "Change the team workspace?"),
                     text: I18n.tr(
-                        "没有自己文件夹的 Bot 会在 \(confirmTeamPath) 的新分段继续；这个文件夹不存在时会在电脑上新建。",
+                        I18n.tr("没有自己文件夹的 Bot 会在 \(confirmTeamPath) 的新分段继续；这个文件夹不存在时会在电脑上新建。", "Bots without their own folder continue in a new part at \(confirmTeamPath); the folder is created on the computer if missing."),
                         "Bots without their own folder continue in a new part in \(confirmTeamPath); the folder is created on the computer if it does not exist."
                     ),
                     confirmLabel: I18n.tr("修改", "Change"),
@@ -192,7 +192,7 @@ struct FolderPickerSheet: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else if overview?.canBrowse != true {
             Text(I18n.tr(
-                "这个 DeepSeek Harness 不支持在此浏览文件夹，请输入完整路径或选择最近用过的文件夹。",
+                I18n.tr("这个 DeepSeek Harness 不支持在此浏览文件夹，请输入完整路径或选择最近用过的文件夹。", "This DeepSeek Harness doesn't support browsing folders here; type a full path or pick a recent folder."),
                 "This DeepSeek Harness cannot list folders here. Type a full path or pick a recent folder."
             ))
             .font(.callout)
@@ -222,7 +222,7 @@ struct FolderPickerSheet: View {
                     .padding(.vertical, 4)
                     if case .room = target, l.path == overview?.team {
                         Text(I18n.tr(
-                            "团队工作区不能设为群文件夹；要让成员各自工作，请选「各 Bot 用自己的文件夹」。",
+                            I18n.tr("团队工作区不能设为群文件夹；要让成员各自工作，请选「各 Bot 用自己的文件夹」。", "The team workspace can't be a group folder; to let members work separately, choose \"Each Bot uses its own folder\"."),
                             "The team workspace cannot be a group folder; to let members work in their own folders, choose \"Each Bot uses its own folder\"."
                         ))
                         .font(.caption2)
@@ -399,7 +399,7 @@ struct FolderPickerSheet: View {
                         loadOverview()
                     }
                     info = I18n.tr(
-                        "团队工作区已更新。没有自己文件夹的 Bot 会在新位置的新分段继续。",
+                        I18n.tr("团队工作区已更新。没有自己文件夹的 Bot 会在新位置的新分段继续。", "Team workspace updated. Bots without their own folder continue in a new part at the new location."),
                         "Team workspace updated. Bots without their own folder continue in a new part there."
                     )
                 } else {

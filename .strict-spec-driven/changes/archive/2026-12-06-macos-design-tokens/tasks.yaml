@@ -1,0 +1,51 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-design-tokens
+sections:
+  Implementation:
+    core-design-tokens:
+      text: macos/Core/Sources/DshCore/DesignTokens.swift：新增 DesignTokens（SCHEMA_VERSION、THEMES 五套含 fei、ACCENTS、BOT_COLORS、SEMANTIC、SPACING、RADIUS、botColorHex(charcoal/graphite→gray 别名归一)、parseRgb、contrastRatio 复用 TeamPrefs.luminance）；TeamPrefs.themes/themeIds 补 fei 主题（对齐 android/core 与 tokens.json）
+      status: complete
+    core-tokens-test:
+      text: 'macos/Core/Tests/DshCoreTests/DesignTokensTests.swift：以 #filePath 相对定位仓库根 testdata/design/tokens.json，用 DshCore 内置 Json 解析，逐项断言 themes（含 TeamPrefs.palette 一致）、accents（含 TeamPrefs.accents）、botColors（含别名归一）、semantic、spacing、radius 与常量一致；并断言语义色 fg 在 surface 与 container 上 WCAG ≥4.5:1（浅/深两组）'
+      status: complete
+    app-design-system:
+      text: macos/App/Sources/DshAnywhereApp/DesignSystem.swift：BotPalette.color(name:dark:)（DesignTokens.botColorHex + 0xRRGGBB→Color，未知回退强调色/次级色）；Metrics（spacing xs/sm/md/lg/xl/xxl 与 radius sm/md/lg/xl）；CardBackground 与 RowStyle 视图修饰符（卡片底色/圆角/内边距与行内边距）；AppSemantic 语义色助手（success/warning/danger/info/link/diffAdd/diffRemove 的 fg 与 container）
+      status: complete
+    app-replace-mappings:
+      text: 替换四份旧映射为 BotPalette：TeamSidebarView.entryColor、ManageViews.manageColor（含 colorDot 十二色选择器圆点与 AvatarFolderSheets 引用）、ChatView.speakerDotColor、RoomChatView.dotColor 删除并改调 BotPalette；全 App cornerRadius 字面量归一 Metrics.radius（4/5→sm、6/8→md、10→lg）；ChatView 代码块背景 Color.black.opacity(0.06) 改 Color.primary.opacity(0.08)（深浅色自适应）；TeamSidebarView 移除 .background(.thinMaterial)
+      status: complete
+    app-prefs-apply:
+      text: ContentView 根按 @Environment(\.colorScheme) 与 TeamPrefs.decode(model.snapshot.stateRaw) ?? defaults 计算 TeamPrefs.Palette，应用 .tint(accent) 与内容区 background(bg)（未连接即 deepseek 默认）；SettingsView 根同样 .tint(accent)；BubbleView 增加 flat 分支（prefs.flat 去气泡底色与圆角、收窄内边距，对齐与右键菜单不变）；ChatView 工具卡展开 withAnimation 等非必要动画经 quiet 偏好门控
+      status: complete
+  Testing:
+    test-core-tokens:
+      text: swift test --package-path macos/Core：全部既有测试加新增 DesignTokensTests 在本机通过（Linux 可运行的纯 Foundation 测试面）
+      status: complete
+      command: swift test --package-path macos/Core
+    test-app-build:
+      text: swift build --package-path macos/App：macOS 本机确认 SwiftUI/AppKit 改动可编译（tech 规则 macos-app-local-build-before-ci；CI package-macos-native 仍是最终编译门）
+      status: complete
+      command: swift build --package-path macos/App
+    test-full-regression:
+      text: 完整回归：npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    verify-mapping-single:
+      text: grep 证据：macos/App 源码中 entryColor/manageColor/speakerDotColor/dotColor 四个旧映射定义为零处，Bot 颜色名→Color 映射仅 BotPalette 一处；cornerRadius 字面量（4/5/6/8/10）在 App 源码归零（除 Metrics 定义与图标类特例需逐处核对说明）
+      status: complete
+      command: grep -rn "entryColor|manageColor|speakerDotColor|dotColor" macos/App/Sources
+    verify-ready:
+      text: strict-spec-cli ready macos-design-tokens 与 strict-spec-cli verify macos-design-tokens 通过：任务完备、无 open questions、工件结构合法
+      status: complete
+      command: strict-spec-cli ready macos-design-tokens && strict-spec-cli verify macos-design-tokens
+    verify-archive-readiness:
+      text: 归档前核对：delta spec 两个需求（macos-prefs-appearance 修改与新增生效需求）的场景与实际实现一致；浅色/深色 × 主题切换的视觉验收或按 macos-ui-acceptance-host 先例登记补验
+      status: complete
+      command: strict-spec-cli verify macos-design-tokens
+testing_gates:
+  validation_task: test-full-regression
+  unit_test_task: test-core-tokens

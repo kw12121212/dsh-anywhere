@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-l10n-a11y
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: English 模式界面仍有约 166 处未本地化中文；手绘勾选框非原生；仅图标按钮无辅助标签；无本地化防回归检查
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 字面量全量包 I18n.tr（日志/注释/诊断载荷豁免）；Vitest 扫描测试锁零违规；七处勾选框改 Toggle(.checkbox)；图标按钮补 accessibilityLabel；截图/VoiceOver 按先例登记补验
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改功能语义与布局；不动 Core 侧（已双语）；不覆盖其他端；诊断/日志文本不本地化
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: done_criteria：App 源码 grep I18n.tr 之外中文字面量为零（日志注释除外，扫描测试锁定）；VoiceOver 能读出图标按钮（登记补验或本机走查）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 三个前置依赖全部归档；脚本化推荐为本变更（里程碑最后一个）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: visual-acceptance-host
+    question: 浅/深 × 中/英截图与 VoiceOver 走查何时进行？
+    context: 影响 verify-archive-readiness 取证；先例 2026-11-27 持续授权（机器恢复后批量补验）；本机 darwin 27.2 有 GUI 但历史 GUI 会话不稳定
+    answer: 按 2026-11-27 持续授权：本机可行时截图+VoiceOver 走查；退化时以扫描测试、swift build、完整回归、启动冒烟与 CI 产物归档并登记补验
+    status: resolved
+    answered_by: assumption

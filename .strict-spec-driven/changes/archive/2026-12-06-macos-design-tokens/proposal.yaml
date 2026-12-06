@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-design-tokens
+  status: proposed
+summary:
+  what:
+    - macOS 原生客户端接入共享品牌设计令牌并让团队外观偏好真正生效：DshCore 新增 DesignTokens 常量并以 XCTest 对仓库根 testdata/design/tokens.json 逐项锁定（TeamPrefs 补齐 0.4.3 的 fei 主题成五套）；App 侧建立单一 Bot 颜色映射 BotPalette 与 Metrics 间距/圆角及 CardBackground/RowStyle 修饰符，替换四份散落的颜色映射与 4/5/6/8/10 混用的圆角与内边距；ContentView 根与设置窗口按 TeamPrefs.palette 应用 .tint 与背景色，主题（含 fei）、强调色、消息布局（气泡/平铺）与动态效果（安静时关闭非必要动画）偏好即时生效；代码块背景改自适应深浅色，去掉侧栏多余 .thinMaterial
+  why:
+    - macos-ui-polish 里程碑的第一块基石（其余 5 个计划变更全部依赖本变更）：现状 App 有四份互不一致的 Bot 颜色映射（TeamSidebarView.entryColor、ManageViews.manageColor、ChatView.speakerDotColor、RoomChatView.dotColor），圆角与内边距字面量混用，TeamPrefs 在 PrefsViews 写入却从未被读取（根视图无 .tint），与 android-ui-polish 已归档的 shared-design-tokens 令牌体系脱节
+scope:
+  in:
+    - 'macos/Core：新增 DesignTokens.swift（THEMES 五套含 fei、ACCENTS、BOT_COLORS、SEMANTIC、SPACING、RADIUS、botColorHex 别名归一、parseRgb、contrastRatio）；新增 DesignTokensTests 以 #filePath 定位仓库根 testdata/design/tokens.json，用内置 Json 解析逐项断言常量、TeamPrefs.themes/accents 与 TeamPrefs.palette 一致，并锁定语义色 WCAG 对比度 ≥4.5:1；TeamPrefs.themes/themeIds 补 fei 主题。macos/App：新增设计系统文件（BotPalette.color(name:dark:) 单一映射取代四份旧映射、Metrics 间距/圆角刻度、CardBackground/RowStyle 修饰符、语义色助手）；ContentView 根按本机 colorScheme 与 TeamPrefs.decode(stateRaw) 计算 Palette 应用 .tint 与内容区背景，未连接用 deepseek 默认；layout=flat 时私聊气泡改平铺（去气泡底色）；motion=quiet 时关闭工具卡展开等非必要动画；ChatView 代码块背景改随深浅色自适应的语义色；TeamSidebarView 去掉 .thinMaterial；SettingsView 根同样应用 .tint'
+  out:
+    - 系统工具栏与窗口外壳（macos-toolbar-shell）；List 侧栏改造（macos-sidebar-list）；气泡贴右与输入框统一（macos-chat-composer）；菜单命令与独立窗口（macos-commands-windows）；本地化与无障碍（macos-l10n-a11y）；Android/Windows/Electron 端；testdata/design/tokens.json 内容本身；连接、会话、feed 与任何写操作语义
+unchanged_behavior:
+  - 连接探测、会话建立、feed 订阅与断线重连行为不变；设置窗口偏好编辑控件与 set-prefs 只发改动键的语义不变（macos-prefs-appearance 现有交互不动，仅主题候选补 fei）；enterToSend 继续按现状即时生效；侧栏列表数据、已读、置顶行为不变；macos-app 其余需求不动
+roadmap:
+  milestone: macos-ui-polish
+  planned_change: macos-design-tokens

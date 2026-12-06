@@ -1,0 +1,16 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-l10n-a11y
+approach:
+  - 字面量清理以脚本辅助精确替换：扫描器枚举 (file,line,literal) 三元组，逐条替换为 I18n.tr("中","En")（同一行只替换命中列上的字面量），含插值的字面量沿用 I18n.tr 的插值支持；English 文案按界面语境翻译并对齐仓内既有译法（重试=Retry、关闭=Close 等）。模型侧（BotChatModel/CardsDockModel）的用户可见 notice/error 文案同样包 I18n.tr（文件已 import DshCore）；CrashReporter 的致命信号文本属诊断载荷不本地化并在检查器豁免清单登记。防回归：scripts/macos-l10n-check.mts 导出扫描函数（注释与以 // 起始行、NSLog/print/日志语句、豁免文件清单豁免），scripts/macos-l10n-check.test.mts 以真实仓库树断言零违规——随 npm run test:coverage 在 Linux 运行（覆盖 scripts/**/*.mts 计入覆盖率）。勾选框：手绘 Button+Image(checkmark.square) 系改 Toggle(isOn:).toggleStyle(.checkbox) 保持绑定语义；仅图标按钮（paperclip、跳转、复制悬停等）加 accessibilityLabel 与既有 help 同文案；状态点：聊天区 outbox/发送中已有文字标签，群成员点为形状圆点+名字文本（可读），补 VoiceOver 标签
+  - 字面量清理以脚本辅助精确替换：扫描器枚举 (file,line,col,literal) 三元组，逐条替换为 I18n.tr("中","En")（同一行只替换命中列上的字面量），含插值的字面量沿用 I18n.tr 的插值支持（评审修复：替换脚本曾对 en 参多余转义反斜杠使 7 处插值显示原文，已修正并复核全仓 \( 零残留）；English 文案按界面语境翻译并对齐仓内既有译法。模型侧（BotChatModel/CardsDockModel）的用户可见 notice/error 文案同样包 I18n.tr（文件已 import DshCore）；CrashReporter 的致命信号文本属诊断载荷不本地化并在检查器文件级豁免清单登记（无语句级日志豁免——全部中文日志恰在豁免文件内）。防回归：scripts/macos-l10n-check.mts 全文单遍状态机（行/块注释、跨行 I18n.tr 调用深度、字符串插值嵌套字符串与转义引号；限制：tr 调用参数须为字符串字面量——本仓唯一用法），scripts/macos-l10n-check.test.mts 以真实仓库树断言零违规并附状态机合成用例（跨行 tr/嵌套插值/转义引号/注释/非字符串中文）——随 npm run test:coverage 在 Linux 运行。勾选框：手绘按钮+图标改 Toggle(isOn:).toggleStyle(.checkbox) 保持绑定语义（单选问题选项保留圆钮 Button 加 isSelected trait）；仅图标按钮（附件、移除、更多操作）加 accessibilityLabel 与 help 同文案；未读点已有辅助标签，侧栏工作图标为形状区分
+decisions:
+  l10n-lock-by-test:
+    decision: 本地化锁定经 Vitest 测试扫描真实仓库树断言零违规并附状态机合成用例
+    rationale: 测试即门禁：进入 npm run test:coverage 的 scripts 测试无需新增 CI 或本地命令；合成用例锁住扫描器的难点路径（跨行 tr、嵌套插值、转义），防向漏报方向退化
+alternatives: []
+risks:
+  - 166 处替换面广：以行内精确列位替换避免误伤；替换后 swift build 全量编译 + 中英双语文案人工抽查；Toggle 替换改变视觉但绑定语义不变
+  - 166 处替换面广：以行内精确列位替换避免误伤；替换后 swift build 全量编译与中英双语文案人工抽查；Toggle 替换改变视觉但绑定语义不变（评审已逐点核对等价性）

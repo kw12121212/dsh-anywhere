@@ -66,11 +66,7 @@ final class ManageModel {
         case privateArchives
         case avatarLibrary(String)
         case folder(FolderTarget, String?)
-        case browser(String)
-        case schedules(String?)
         case imBridges
-        case usage(String?)
-        case memory(MemoryPanel.Owner)
         case botCapabilities(String)
 
         var id: String {
@@ -81,11 +77,7 @@ final class ManageModel {
             case .privateArchives: return "private-archives"
             case .avatarLibrary(let id): return "avatar-library:\(id)"
             case .folder(let target, _): return "folder:\(target)"
-            case .browser(let id): return "browser:\(id)"
-            case .schedules(let id): return "schedules:\(id ?? "all")"
             case .imBridges: return "im-bridges"
-            case .usage(let key): return "usage:\(key ?? "all")"
-            case .memory(let owner): return "memory:\(owner.id)"
             case .botCapabilities(let id): return "bot-capabilities:\(id)"
             }
         }

@@ -6,6 +6,7 @@ import SwiftUI
 /// 空时不显示。作答经 CardsDockModel（chatAction POST /api/bot），成功本地消隐并刷新 state。
 struct CardsDockView: View {
     @Bindable var model: AppSessionModel
+    @Environment(\.openWindow) private var openWindow
     let entry: TeamHome.Entry
     /// 聊天内容区可用高度（ChatView 外层量取），停靠区上限取其约一半。
     var availableHeight: CGFloat = 360
@@ -115,7 +116,7 @@ struct CardsDockView: View {
             PendingViewCard(sessionId: p.sessionId, raw: p.raw, fallbackTitle: p.title, answer: answer(item))
         case .handoff(let p):
             HandoffBody(payload: p, answer: answer(item)) {
-                model.manage.sheet = .browser(p.botId)
+                openWindow(id: "tool-browser", value: ToolFocus.bot(p.botId))
             }
         case .learning(let proposal):
             LearningBody(proposal: proposal, answer: answer(item))
@@ -181,32 +182,32 @@ private struct QuestionBody: View {
             }
             ForEach(payload.options, id: \.label) { opt in
                 let on = picked.contains(opt.label)
-                Button {
-                    if payload.multiSelect {
-                        if on {
-                            picked.remove(opt.label)
-                        } else {
-                            picked.insert(opt.label)
+                if payload.multiSelect {
+                    // 多选：原生复选框（macos-l10n-a11y）。
+                    Toggle(isOn: Binding(
+                        get: { on },
+                        set: { next in
+                            if next { picked.insert(opt.label) } else { picked.remove(opt.label) }
                         }
-                    } else {
+                    )) {
+                        optionLabel(opt)
+                    }
+                    .toggleStyle(.checkbox)
+                } else {
+                    Button {
                         answer("answer-question", PendingDock.Requests.answerQuestion(
                             sessionId: payload.sessionId, questionId: payload.id, selected: [opt.label]
                         ))
-                    }
-                } label: {
-                    HStack(alignment: .top, spacing: 6) {
-                        Image(systemName: payload.multiSelect ? (on ? "checkmark.square.fill" : "square") : "circle")
-                            .foregroundStyle(payload.multiSelect && on ? Color.accentColor : Color.secondary)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(opt.label).foregroundStyle(.primary)
-                            if let d = opt.description {
-                                Text(d).font(.caption2).foregroundStyle(.secondary)
-                            }
+                    } label: {
+                        HStack(alignment: .top, spacing: 6) {
+                            Image(systemName: "circle")
+                                .foregroundStyle(Color.secondary)
+                            optionLabel(opt)
                         }
-                        Spacer()
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
             }
             if payload.allowCustom {
                 TextField(I18n.tr("自己填写", "Your own answer"), text: $custom)
@@ -441,7 +442,7 @@ private struct LearningDiffLines: View {
             }
         }
         .overlay(
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: Metrics.radiusSM)
                 .stroke(Color.secondary.opacity(0.2))
         )
     }
@@ -559,4 +560,18 @@ private struct PendingViewCard: View {
             }
         }
     }
+}
+
+// 选项文本（macos-l10n-a11y）：多选 Toggle 与单选 Button 共用。
+private func optionLabel(_ opt: PendingDock.Payload.QuestionOption) -> some View {
+    HStack(alignment: .top, spacing: 6) {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(opt.label).foregroundStyle(.primary)
+            if let d = opt.description {
+                Text(d).font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+        Spacer()
+    }
+    .contentShape(Rectangle())
 }

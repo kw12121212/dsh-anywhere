@@ -30,8 +30,9 @@ struct RoomChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            header
-            Divider()
+            if roomHasHeaderContent {
+                contentHeader
+            }
             GeometryReader { geo in
                 VStack(spacing: 0) {
                     messageList
@@ -47,22 +48,39 @@ struct RoomChatView: View {
                 }
             }
         }
+        // 系统工具栏（macos-toolbar-shell）：群名入窗口标题，停止全部/进度图标化；
+        // 公告/目标条/运行成员条保留内容区（内容型信息）。
+        .navigationTitle(entry.name)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                if !room.workingMembers.isEmpty {
+                    Button {
+                        room.stopAll()
+                    } label: {
+                        Label(I18n.tr("停止全部", "Stop all"), systemImage: "stop.circle.fill")
+                    }
+                    .help(I18n.tr("停止全部运行中的成员", "Stop all working members"))
+                }
+                Button {
+                    room.showProgress()
+                } label: {
+                    Label(I18n.tr("进度", "Progress"), systemImage: "gauge.medium")
+                }
+                .help(I18n.tr("查看群进度", "Show group progress"))
+            }
+        }
     }
 
-    // MARK: - 头部（公告 / 目标条 / 运行成员 / 停止 / 进度）
+    // MARK: - 内容头（公告 / 目标条 / 运行成员）
 
-    private var header: some View {
+    /// 内容头是否有可显示项（评审修复：全空时不渲染，避免恒定空白带）。
+    private var roomHasHeaderContent: Bool {
+        room.announcement != nil || room.goal != nil
+            || !room.workingMembers.isEmpty || room.streamingHint != nil
+    }
+
+    private var contentHeader: some View {
         VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 8) {
-                Text(entry.name)
-                    .font(.headline)
-                    .lineLimit(1)
-                if !room.workingMembers.isEmpty {
-                    Button(I18n.tr("停止全部", "Stop all")) { room.stopAll() }
-                }
-                Button(I18n.tr("进度", "Progress")) { room.showProgress() }
-                Spacer()
-            }
             if let announcement = room.announcement {
                 Text(I18n.tr("公告：\(announcement)", "Announcement: \(announcement)"))
                     .font(.caption)
@@ -79,7 +97,7 @@ struct RoomChatView: View {
             ForEach(room.workingMembers, id: \.speaker.botId) { member in
                 HStack(spacing: 6) {
                     Circle()
-                        .fill(dotColor(member.speaker.color))
+                        .fill(BotPalette.color(member.speaker.color, fallback: .secondary))
                         .frame(width: 7, height: 7)
                     Text(member.speaker.name ?? "?")
                         .font(.callout.weight(.medium))
@@ -110,7 +128,9 @@ struct RoomChatView: View {
     // MARK: - 消息列表（分页 + 回到最新；探针与私聊 ChatView 同型）
 
     private var messageList: some View {
-        ScrollViewReader { proxy in
+        // 布局与动效偏好（macos-design-tokens）：父视图 decode 一次下发。
+        let prefs = TeamPrefs.decode(model.snapshot.stateRaw) ?? TeamPrefs.defaults
+        return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     // 顶部：露出自动翻页（探针）+ 显式按钮兜底（短历史场景）。
@@ -144,12 +164,13 @@ struct RoomChatView: View {
                             .frame(maxWidth: .infinity)
                     }
                     ForEach(Array(room.items.enumerated()), id: \.offset) { index, item in
-                        ChatItemView(item: item, model: model)
+                        ChatItemView(item: item, model: model, flat: prefs.flat, quiet: prefs.quiet)
                             .id(stableId(item, fallback: index))
                     }
                     ForEach(room.outboxRows, id: \.id) { row in
                         OutboxRowView(
                             row: row,
+                            flat: prefs.flat,
                             onRetry: { room.retryOutbox($0) },
                             onDelete: { room.deleteOutbox($0) }
                         )
@@ -286,6 +307,7 @@ struct RoomChatView: View {
                         room.send(text)
                         return ""
                     },
+                    sendTarget: "room:\(entry.id)",
                     mentionQuery: { query in
                         mentionQueryText = query
                         mentionIndex = 0
@@ -311,7 +333,7 @@ struct RoomChatView: View {
                 .frame(height: 64)
                 Button(I18n.tr("发送", "Send")) {
                     // 发送动作由 ComposerTextView 的通知路径触发（含 ⌘Enter）。
-                    NotificationCenter.default.post(name: .composerSendNow, object: nil)
+                    NotificationCenter.default.post(name: .composerSendNow, object: "room:\(entry.id)")
                 }
                 .controlSize(.large)
             }
@@ -342,20 +364,6 @@ struct RoomChatView: View {
         (model.snapshot.team?.sections.flatMap(\.entries) ?? [])
             .filter { $0.id != entry.id }
             .map { ($0.id, $0.name) }
-    }
-
-    private func dotColor(_ name: String?) -> Color {
-        switch name {
-        case "blue": return .blue
-        case "green": return .green
-        case "orange": return .orange
-        case "red": return .red
-        case "teal": return .teal
-        case "violet": return .purple
-        case "pink": return .pink
-        case "yellow": return .yellow
-        default: return .secondary
-        }
     }
 }
 
@@ -397,12 +405,12 @@ private struct MentionOverlayView: View {
             }
         }
         .background(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Metrics.radiusMD)
                 .fill(Color(nsColor: .controlBackgroundColor))
                 .shadow(radius: 3)
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: Metrics.radiusMD)
                 .stroke(Color.secondary.opacity(0.25))
         )
         .frame(maxWidth: 260)
@@ -573,6 +581,6 @@ struct GoalBarView: View {
                 .padding(.vertical, 4)
             }
         }
-        .background(Color.teal.opacity(0.06), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.teal.opacity(0.06), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 }

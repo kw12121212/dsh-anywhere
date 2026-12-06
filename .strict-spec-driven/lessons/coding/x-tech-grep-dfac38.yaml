@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: x-tech-grep-dfac38
+  title: 引入『模式只许出现在 X』类 tech 规则时立即全仓 grep 存量
+category: coding
+status: active
+created_at: '2026-12-06T01:59:44.863Z'
+updated_at: '2026-12-06T01:59:44.863Z'
+context: macos-design-tokens 变更新增 macos-app-color-literals-in-design-system 规则（Color 字面量只许在 DesignSystem.swift）后，未触碰的 PrefsViews.swift 残留 Color(hex:) 换算，独立评审以 M1 MUST FIX 指出规则与仓库自相矛盾
+observation: 规则生效面是全仓而非本次 diff：只检查改过的文件会漏掉存量违反者；同类规则（android app-color-literals-in-theme）落地时也做过全仓收敛
+takeaway: 新增『某模式只许出现在 X / 必须唯一经 Y』强度的 tech 规则时，当天用 grep 全仓清点该模式存量：能迁移就随本变更迁移，不能迁移就在规则里写明存量豁免或渐进迁移条款，再跑 verify
+applies_when: 任何变更引入新的全仓性工程规则（delta-tech 或主标准）时
+occurrences:
+  - origin: macos-design-tokens 评审 M1（2026-12-06）
+    date: '2026-12-06'
+    evidence: .strict-spec-driven/changes/macos-design-tokens/ 归档记录；PrefsViews.swift Color(hex:) 删除与 accentSwatch 迁移

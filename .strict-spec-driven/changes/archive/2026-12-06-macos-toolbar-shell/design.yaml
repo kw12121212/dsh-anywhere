@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-toolbar-shell
+approach:
+  - ContentView 按屏幕分两支共用装饰：连接态 NavigationSplitView（侧栏全高、详情承载横幅+所选聊天）+ 检查器 + 管理 sheet；非连接态（首次设置/连接中/错误/重新认证/受信任）保持全宽单页容器。两支都挂 .navigationTitle（应用名或所选聊天名）、.navigationSubtitle（连接状态文字，必要时叠加地址）与 .toolbar：placement .navigation 的状态项（HStack 符号+文字，符号随状态变化：在线 checkmark.circle.fill 绿、连接中/重连 hourglass 橙、断开 wifi.exclamationmark 红——形状加文字不只靠颜色）与 primaryAction 的刷新（arrow.clockwise）/设置（gearshape，仍走 openSettings）。ChatView 删除自绘 header 行，改 .toolbar primaryAction 组：工作/中断时停止（stop.fill）/恢复（play.fill）、分段菜单（square.stack.3d.up）、模型快速菜单（ModelQuickMenu 加图标标签）、统计（chart.bar）、旁路提问（plus.bubble，带既有 help）、记录（doc.text.magnifyingglass）、详情（info.circle）；navigationTitle(entry.name)，工作短语与『群聊中』标注作 navigationSubtitle。RoomChatView 头部只保留公告/目标条/运行成员条（内容型），名称行与停止全部（stop.circle.fill）/进度（gauge.medium）上工具栏，navigationTitle(entry.name)。无选中聊天改 ContentUnavailableView（bubble.left.and.bubble.right，描述引导去侧栏选择，去掉 revision/Bot 数/群聊数调试文本）；错误页与 Host 未受信任页改 ContentUnavailableView（wifi.exclamationmark / hand.raised.fill，原因与地址入描述，重试/修改地址为 actions 按钮）；连接中保持居中 ProgressView+文字（瞬态过渡）；首次设置与重新认证保持全宽表单（功能性页面非空状态）。主窗口 minWidth 560→760（侧栏最小 160+内容约 480+检查器余量）、minHeight 380→400；横幅（提醒/版本）从窗口级状态条下移到详情内容顶部（出现与 8 秒计时期逻辑不变）
+decisions:
+  toolbar-status-not-color-only:
+    decision: 连接状态以 navigationSubtitle 文字 + 工具栏状态项（随状态切换的 SF Symbol + 文字）呈现，符号形状与文字都随状态变化
+    rationale: milestone 明确要求状态不只靠颜色：不同状态用不同符号（对勾/沙漏/感叹号）加文字标签，色盲可辨且符合原生工具栏惯例；副标题承担长文本（地址）
+  screens-keep-full-width:
+    decision: 非连接态不进入 NavigationSplitView，保持全宽单页但仍挂标题/副标题/工具栏
+    rationale: macos-shell-three-column 规格要求首次设置/错误/重新认证全宽呈现不被三栏挤压；让这些页面继续作为独立分支保证布局语义，同时共用工具栏装饰保持状态可见
+  contentrich-rows-stay:
+    decision: 群聊公告/目标条/运行成员（逐成员停止）保留在内容区，只把名称/停止全部/进度上工具栏
+    rationale: 成员条与目标条是持续变化的内容型信息（工作短语、逐成员停止按钮），放工具栏会频繁抖动且塞不下；工具栏只收编全局动作
+alternatives: []
+risks:
+  - 工具栏项在窄窗口可能溢出折叠到溢出菜单（系统行为，可接受）；navigationSubtitle 在非连接态无聊天名时用应用名+状态，避免空标题

@@ -1,0 +1,53 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED:
+    macos-prefs-apply:
+      strength: MUST
+      statement: macOS 原生客户端让团队外观偏好即时生效：主窗口与设置窗口的强调色与内容区背景按 TeamPrefs.palette（主题 × 本机明暗 × 强调色覆盖）计算，偏好保存成功后两窗口立即呈现对应变化且无需重启；主题候选为 deepseek/mono/paper/moonlight/fei（未知回退 deepseek），深色下预设强调色取其深色变体、自定义强调色按原值使用；消息布局为平铺时私聊消息不显示气泡底色；动态效果为安静时不播放非必要动画（如工具折叠卡展开）；未连接或远端未返回偏好时按 deepseek 默认主题呈现；Bot 身份颜色（侧栏头像圈、群聊成员名与色点、Bot 管理与头像库显示）统一由共享品牌令牌按明暗取值，未知颜色名回退强调色或中性色
+      scenarios:
+        theme-accent-switch-instant:
+          - GIVEN: 已连接且团队偏好主题为 deepseek、强调色未设置
+          - WHEN: 在偏好分页把主题改为 paper（或另设强调色玫红）并保存成功
+          - THEN: 主窗口与设置窗口立即以 paper 主题的背景与强调色（或所设强调色）渲染，无需重启应用
+        flat-layout-removes-bubble:
+          - GIVEN: 消息布局偏好为气泡，某私聊有历史消息
+          - WHEN: 把布局改为平铺并保存成功
+          - THEN: 私聊消息区立即平铺呈现：消息不再有气泡底色与圆角背景，右键菜单与文本选择行为不变
+        quiet-motion-stops-animations:
+          - GIVEN: 动态效果偏好为正常，私聊含一张折叠工具卡
+          - WHEN: 把动态效果改为安静并保存后展开该工具卡
+          - THEN: 展开即时完成、不播放动画；其余功能不受影响
+        dark-preset-accent-maps:
+          - GIVEN: 团队强调色为预设 DeepSeek（#4D6BFE）且本机外观为深色
+          - WHEN: 查看主窗口强调色
+          - THEN: tint 使用该预设的深色变体（#6A84FF）；非预设的自定义强调色在深色下按原值使用
+        unconnected-default-theme:
+          - GIVEN: 应用处于首次设置、连接中或错误页（无团队 state）
+          - WHEN: 查看界面
+          - THEN: 界面按 deepseek 默认主题的强调色呈现，不依赖远端偏好
+  MODIFIED:
+    macos-prefs-appearance:
+      strength: MUST
+      statement: macOS 原生客户端提供偏好与外观管理：Settings「偏好」分页中，团队偏好显示并可修改主题配色（deepseek/mono/paper/moonlight/fei，未知回退默认）、强调色（候选色板，#rrggbb，可清除）、消息布局（气泡/平铺）、头像动画（安静/正常/活泼）、Enter 行为（默认发送，可改为换行）、新 Bot 默认模型（按模型目录选择）、记忆自动召回与记忆上限（作用域 1000–200000 整数，本地前置校验）与转后台等待秒数（0–600）；写经 set-prefs 只发被修改的键，被拒显示服务端原因；侧栏分组可新建、重命名、拖动排序（section-order）与二次确认删除；本机外观可选跟随系统/浅色/深色、界面语言可选跟随系统/简体中文/English，切换即时生效并跨启动保持
+      scenarios:
+        team-prefs-write:
+          - GIVEN: 团队偏好已从远端读取（含 theme=paper 与手机设过的 width=90）
+          - WHEN: 把主题改为 moonlight 并保存
+          - THEN: 请求只含 theme 键；成功后界面配色切换；width=90 等其他键不被发送或清除；被拒时显示服务端原因且不保存
+        memory-limits-guard:
+          - GIVEN: 记忆上限输入框显示当前 bot=8000
+          - WHEN: 输入 999 或 200001 或非整数并尝试保存
+          - THEN: 本地前置校验拒绝（1000–200000 整数），不发请求（避免服务端静默过滤后误清已有上限）
+        sidebar-sections:
+          - GIVEN: 侧栏已有分组「常用」
+          - WHEN: 新建分组、重命名、拖动调整顺序、删除空分组
+          - THEN: section-save/order/delete 正确写入；删除经二次确认且非空分组被拒时显示原因；顺序即时生效
+        local-appearance-language:
+          - GIVEN: 打开偏好本机段
+          - WHEN: 选深色外观与 English 语言
+          - THEN: 窗口立即转深色、文案切英文；重启后保持
+  REMOVED: {}

@@ -363,7 +363,7 @@ private struct ProviderRowView: View {
             }
         }
         .padding(10)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 
     /// key 编辑：不回显已设置值；保存成功清空输入（值不在界面状态里停留）。
@@ -512,7 +512,7 @@ private struct ProviderRowView: View {
                 )
             } else {
                 HStack {
-                    Button(I18n.tr("取消", "Cancel")) { providers.cancelDraft(p.id) }
+                    Button(I18n.tr("取消", "Cancel")) { providers.cancelDraft(p.id) }.keyboardShortcut(.cancelAction)
                     Button(I18n.tr("保存", "Save")) {
                         let affected = ModelProviders.affected(p, d, providers.bots)
                         if affected.isEmpty {
@@ -521,6 +521,7 @@ private struct ProviderRowView: View {
                             confirmingSave = true
                         }
                     }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(d.selected.isEmpty || providers.busy("pv:\(p.id):models"))
                 }
             }
@@ -546,10 +547,12 @@ private struct ProviderRowView: View {
     }
 
     private func draftRow(_ d: ModelProviders.Draft, _ r: ModelProviders.Row) -> some View {
-        Button { providers.toggleDraft(p.id, r.id) } label: {
+        // 原生复选框（macos-l10n-a11y）：set 经 providers.toggleDraft 保持既有写路径。
+        Toggle(isOn: Binding(
+            get: { r.selected },
+            set: { _ in providers.toggleDraft(p.id, r.id) }
+        )) {
             HStack(spacing: 6) {
-                Image(systemName: r.selected ? "checkmark.square.fill" : "square")
-                    .foregroundStyle(r.selected ? Color.accentColor : Color.secondary)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(r.id).monospaced()
                     if r.name != r.id {
@@ -560,7 +563,7 @@ private struct ProviderRowView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .toggleStyle(.checkbox)
     }
 }
 
@@ -716,17 +719,21 @@ private struct ProviderAddSheet: View {
                     Text(I18n.tr("端点没有列出模型。", "The endpoint lists no models.")).font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(found, id: \.id) { m in
-                    Button { togglePick(m.id) } label: {
+                    // 原生复选框（macos-l10n-a11y）。
+                    Toggle(isOn: Binding(
+                        get: { foundPicked.contains(m.id) },
+                        set: { on in
+                            if on { foundPicked.insert(m.id) } else { foundPicked.remove(m.id) }
+                        }
+                    )) {
                         HStack(spacing: 6) {
-                            Image(systemName: foundPicked.contains(m.id) ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(foundPicked.contains(m.id) ? Color.accentColor : Color.secondary)
                             Text(m.id).monospaced()
                             if let n = m.name, n != m.id { Text(n).font(.caption).foregroundStyle(.secondary) }
                             Spacer()
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .toggleStyle(.checkbox)
                 }
             }
             TextField(I18n.tr("手填模型 id（逗号或空格分隔）", "Type model ids (comma or space separated)"), text: $typed)

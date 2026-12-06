@@ -1,0 +1,45 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-l10n-a11y
+sections:
+  Implementation:
+    impl-l10n-sweep:
+      text: 14 文件 166 处中文字面量包 I18n.tr(zh,en)（含模型侧用户可见文案；CrashReporter 诊断载荷豁免）；English 文案对齐仓内既有译法
+      status: complete
+    impl-l10n-check:
+      text: scripts/macos-l10n-check.mts 扫描器（注释/日志/豁免清单）+ scripts/macos-l10n-check.test.mts 断言全仓零违规（随 npm run test:coverage 运行）
+      status: complete
+    impl-a11y-controls:
+      text: 七处手绘勾选框改 Toggle(.checkbox)（CapabilitiesViews/ModelsProvidersView×2/SecretsConnectorsView/ManageViews×2/CardsDockView/ViewCardViews）；仅图标按钮补 accessibilityLabel；状态点补形状/文字或 VoiceOver 标签
+      status: complete
+  Testing:
+    test-app-build:
+      text: swift build --package-path macos/App
+      status: complete
+      command: swift build --package-path macos/App
+    test-l10n:
+      text: npx vitest run scripts/macos-l10n-check.test.mts（本地化零违规门禁）
+      status: complete
+      command: npx vitest run scripts/macos-l10n-check.test.mts
+    test-full-regression:
+      text: 完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    verify-code-evidence:
+      text: grep 证据：扫描器报告 App 源码 I18n.tr 外中文字面量为零（豁免清单外）；勾选框处无手绘 checkmark.square 按钮
+      status: complete
+      command: npx vitest run scripts/macos-l10n-check.test.mts
+    verify-ready:
+      text: ready 与 verify 通过
+      status: complete
+      command: strict-spec-cli ready macos-l10n-a11y && strict-spec-cli verify macos-l10n-a11y
+    verify-archive-readiness:
+      text: 归档前核对 delta spec 与实现一致；浅/深 × 中/英截图与 VoiceOver 走查按 2026-11-27 持续授权登记补验
+      status: complete
+      command: strict-spec-cli verify macos-l10n-a11y
+testing_gates:
+  validation_task: test-full-regression
+  unit_test_task: test-l10n

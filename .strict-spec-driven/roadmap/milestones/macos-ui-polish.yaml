@@ -46,7 +46,7 @@ risks:
   - List(selection:) 改造侧栏会影响已读、置顶、分组拖动等现有交互，须保留 TeamSidebarModel 行为测试并逐项回归
   - 独立窗口改造后多窗口共享同一 AppSessionModel，须避免窗口关闭导致会话或 feed 循环被释放
   - macOS GUI 验收机器不稳定（macos-native-manage 先例），视觉验收可能需登记补验
-status: proposed
+status: complete
 notes:
   - 审计依据（2026-12-01 只读代码审计）：App 中 .toolbar 为 0 处、TeamPrefs 只在 PrefsViews 写入从未被读取、.tint 未在根视图应用、ChatView.swift:701 气泡 frame 对齐使用户气泡不贴右、快捷键仅 ⌘R 与 ⌘K、onHover 为 0、accessibilityLabel 仅 4 处
   - 2026-12-01 用户决定：UI 优化排在全部现有里程碑之后；方向为各端原生风格 + 共享品牌令牌

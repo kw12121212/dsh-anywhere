@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-toolbar-shell
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 自绘 VStack 状态条与纯文字按钮行使 App 不像原生 Mac 应用（审计：.toolbar 为 0 处）；占位页显示 revision 等调试信息；最小宽度 560 在侧栏+详情面板下过窄
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按计划变更 details：移除自绘状态条改 navigationSubtitle+工具栏状态项；聊天头部按钮行改 .toolbar（SF Symbols+help）；侧栏全高；空状态 ContentUnavailableView 去 revision；最小宽度重定。群聊公告/目标/成员条保留内容区；非连接态保持全宽
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不动侧栏 List 改造、菜单命令/独立窗口、本地化无障碍（后续变更）；不改三栏开合/窗口记忆/横幅计时语义；不改任何按钮动作语义与连接/会话流程
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: done_criteria：主窗口标题栏显示当前聊天名与连接状态副标题，聊天操作位于系统工具栏（截图或补验登记）；空状态无调试信息；grep 无自绘状态条
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 依赖 macos-design-tokens 已归档；roadmap-recommend 脚本化推荐为当前 eligible
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: visual-acceptance-host
+    question: 工具栏/标题/空状态视觉验收在哪台机器何时进行？
+    context: 影响 verify-archive-readiness 取证；先例 2026-11-27 持续授权（机器恢复后批量补验）；本机 darwin 27.2 有 GUI。推荐本机优先，退化时以 swift build/完整回归/启动冒烟/CI 产物归档并登记补验
+    answer: 本机优先截图验收；退化时按 2026-11-27 持续授权以 swift build、完整回归、启动冒烟与 CI 产物归档并登记补验
+    status: resolved
+    answered_by: assumption

@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-design-tokens
+approach:
+  - '遵循 tech/macos-client 分层：令牌常量与一致性测试放 DshCore（纯 Foundation、Linux swift test 可跑），颜色转换与视图修饰符只在 App。DshCore 新增 DesignTokens.swift 镜像 android/core DesignTokens.kt 的结构与取值（含 fei 主题），测试经 #filePath 相对定位仓库根 testdata/design/tokens.json（SwiftPM 资源声明只接受包内路径，复制 JSON 会制造第二真相源；#filePath 在编译期落地绝对路径，Linux 与 macOS 均可用），解析用 DshCore 内置 Json（tech 规则禁 JSONSerialization）。TeamPrefs.themes/themeIds 补 fei（0.4.3 第五套内置主题）。App 新增 DesignSystem.swift：BotPalette.color(name:dark:) 经 DesignTokens.botColorHex 取值（charcoal/graphite 归一 gray，未知回退强调色/次级色）取代 entryColor/manageColor/speakerDotColor/dotColor 四份映射（含 ManageViews 十二色选择器圆点，选色名域不变仅展示色改走令牌）；Metrics 提供 spacing xs–xxl 与 radius sm–xl 刻度；CardBackground（卡片底色+圆角+内边距）与 RowStyle（行内边距）修饰符收敛卡片/行表面；AppSemantic 提供 success/warning/danger/info/link/diffAdd/diffRemove 前景与容器色。ContentView 根按 @Environment(\.colorScheme) 与 TeamPrefs.decode(model.snapshot.stateRaw) ?? defaults 计算 Palette，应用 .tint(accent) 与内容区 background(bg)（未连接即 deepseek 默认），SettingsView 根同样 .tint；BubbleView 增加 flat 布局分支（prefs.flat 时去气泡底色与圆角、收窄内边距）；ChatView 工具卡展开 withAnimation 与其他非必要动画经 quiet 偏好门控（安静时不动画）；代码块背景由 Color.black.opacity(0.06) 改 Color.primary.opacity(0.08)（随深浅色反转的自适应语义色）；TeamSidebarView 移除 .background(.thinMaterial) 改普通背景；全 App cornerRadius 4/5→sm、6/8→md、10→lg 归一到 Metrics.radius'
+  - '遵循 tech/macos-client 分层：令牌常量与一致性测试放 DshCore（纯 Foundation、Linux swift test 可跑），颜色转换与视图修饰符只在 App。DshCore 新增 DesignTokens.swift 镜像 android/core DesignTokens.kt 的结构与取值（含 fei 主题），botColor(name:) 单点承担 charcoal/graphite→gray 别名归一；测试经 #filePath 五级上溯定位仓库根 testdata/design/tokens.json（SwiftPM 资源声明只接受包内路径，复制 JSON 会制造第二真相源；#filePath 在编译期落地绝对路径，Linux 与 macOS 均可用），解析用 DshCore 内置 Json（tech 规则禁 JSONSerialization），经 @testable import 复用既有测试约定。TeamPrefs.themes/themeIds 补 fei（0.4.3 第五套内置主题），TeamPrefsTests 同步。App 新增 DesignSystem.swift：BotPalette.color(name:fallback:) 以 AppKit dynamic provider 构建随系统明暗自动切换的 Color（等价于 (name, dark) 取值、免去逐视图传 dark），取代 entryColor/manageColor/speakerDotColor/dotColor 四份映射（含 ManageViews 十二色选择器圆点与 AvatarFolderSheets，选色名域不变仅展示色改走令牌）；Metrics 提供 spacing xs–xxl 与 radius sm–xl 刻度；CardBackground（卡片底色+圆角+内边距，应用于工具卡/文件条目/只读记录）与 RowStyle（行内边距，应用于侧栏行）修饰符；AppSemantic 提供语义色对。ContentView 根按 @Environment(\.colorScheme) 与 TeamPrefs.currentPalette(stateRaw, dark:)（decode ?? defaults 的纯函数封装，未连接即 deepseek 默认、会话中途失效保持团队偏好）应用 .tint(accent) 与内容区 background(bg)，SettingsView 根同样 .tint；BubbleView 增加 flat 分支（prefs.flat 时去气泡底色、收窄内边距，对齐与右键菜单不变）；ToolCardView 增加 quiet 参数（安静时展开即时完成不播动画）；代码块背景由 Color.black.opacity(0.06) 改 Color.primary.opacity(0.08)（随深浅色反转）；TeamSidebarView 移除 .background(.thinMaterial)；全 App cornerRadius 字面量归一（4/5→sm、6/8→md、10→lg，仅 ViewCardViews 1.5 微图例外），存量 padding 经被触碰表面迁移 Metrics 刻度、其余留待各自主责计划变更'
+decisions:
+  macos-tokens-single-source-filepath:
+    decision: 'DshCore 的 DesignTokens 一致性测试用 #filePath 定位仓库根 testdata/design/tokens.json，而非 SwiftPM 资源声明或复制文件'
+    rationale: 'SwiftPM resources 只能声明包内路径，复制 tokens.json 进 macos/Core 会造成第二份真相源并随时间漂移；android/core 已以 test resources srcDir 指向仓库根 testdata 达成单源锁定，macOS 用 #filePath（编译期绝对路径）达成同样效果且 Linux swift test 可运行，不引入软链接或构建脚本改动'
+  macos-bot-palette-single-mapping:
+    decision: App 的 Bot 颜色名→Color 映射唯一收口在 DesignSystem.swift 的 BotPalette：身份显示（侧栏、群成员色点）走 color(name:fallback:)（DesignTokens.botColor，未知回退强调色/次级色）；Bot 外观 12 色展示（选色器圆点、Bot 详情与头像库回退圈）走 displayColor(name)（令牌优先、black/brown/aurora 等令牌未覆盖名回退 DshCore BotManage.colorRgb 网页端经典色，保持候选可辨识）；PrefsViews 强调色墨点经 accentSwatch 收敛十六进制换算
+    rationale: 里程碑 done_criteria 要求 App 源码中 Bot 颜色名映射只有一处定义；身份色域（botColors）与外观 12 色域（inks.js）是两个服务端概念，Android 身份显示统一到 BOT_COLORS、选色器保留 colorRgb——macOS 用 BotPalette 两个入口在单文件内同时承接两个色域（displayColor 的回退链与 Android 选色器同源），换算与映射仍只存在于设计系统文件，评审修复 S1 恢复 black/brown/aurora 的候选可辨识性
+  macos-prefs-apply-at-root:
+    decision: 团队外观偏好在视图层生效：ContentView 与 SettingsView 根按 TeamPrefs.palette(prefs, dark:) 应用 .tint 与背景，BubbleView 与动画门控读取同一 decode 结果
+    rationale: TeamPrefs.decode 是纯函数且 stateRaw 已在快照中，视图层直接 decode 随 state 变化自动重算（@Observable 快照驱动），无需把偏好复制进控制器状态或引入新观察对象；根视图 .tint 按 SwiftUI 环境向下传播，主窗口与设置窗口各自应用即可覆盖全部控件
+alternatives:
+  - option: 把 TeamPrefs 解码结果作为字段并入 MacosSessionSnapshot 由控制器统一发布
+    reason: 改动面更大（Core 控制器与快照结构变更），而视图层 decode 已随 state 自动刷新且零协议改动；后续 macos-toolbar-shell 等变更若需要快照级偏好可再演进
+risks:
+  - 圆角与内边距归一（6→8、10→12 等）会轻微改变部分卡片观感；令牌色替换系统色（群成员色点、选色器圆点）后与旧版不完全一致——均属本里程碑打磨目标内的刻意变化，以浅色/深色截图或补验登记核对
+  - fei 主题进入候选列表后，远端 state 未返回 theme 时本机不受影响；旧远端不认识 fei 名时 set-prefs 会被服务端拒绝并按既有机制显示原因，不产生本地损坏

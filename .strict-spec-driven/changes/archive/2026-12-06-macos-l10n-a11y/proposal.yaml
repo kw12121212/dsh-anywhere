@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-l10n-a11y
+  status: proposed
+summary:
+  what:
+    - macOS 本地化与无障碍收尾：把 App 源码约 166 处未经 I18n.tr 的中文字面量（ChatView 48、BotChatModel 32、ContentView 27、SettingsView 26、TeamSidebarView 11、DshAnywhereApp 菜单 10 等 14 文件）全部本地化为中英双语；新增 Linux 可跑的扫描检查（scripts/macos-l10n-check.mts + Vitest 测试）锁定 App 源码 I18n.tr 之外的中文字面量为零（日志与注释除外）；手绘勾选框改原生 Toggle(.checkbox)（CapabilitiesViews、ModelsProvidersView、SecretsConnectorsView、ManageViews、CardsDockView、ViewCardViews）；仅图标按钮补 accessibilityLabel；状态指示加形状或文字；浅色/深色 × 中/英截图验收按既有先例登记补验
+  why:
+    - macos-ui-polish 计划变更 macos-l10n-a11y（最后一个）：English 模式下 App 界面仍有大量未本地化中文；手绘勾选框不像原生控件；部分仅图标按钮 VoiceOver 读不出；缺少防回归的本地化检查
+scope:
+  in:
+    - macos/App：全部中文字面量包 I18n.tr(zh,en)（含菜单标题、按钮、占位符、help、notice/error 文案与模型侧用户可见文本；CrashReporter 诊断载荷按日志类排除）；scripts/macos-l10n-check.mts 扫描器（复用 workflows.test.mts 的测试模式，scripts/macos-l10n-check.test.mts 断言全仓零违规并随 npm run test:coverage 运行）；勾选框七处改 Toggle(isOn:).toggleStyle(.checkbox)；工具栏/聊天/停靠区仅图标按钮加 accessibilityLabel（与既有 help 文案一致）；侧栏工作图标与未读点已具形状（sidebar-list），补聊天区其余状态点形状
+  out:
+    - 截图与 VoiceOver 真机走查（按 macos-ui-acceptance-host 先例登记补验，本变更内以单测+回归+启动冒烟取证）；其他端；Core 侧文案（DshCore I18n 已双语）；诊断/日志文本
+unchanged_behavior:
+  - 界面布局与功能语义不变（仅文案与控件形态）；中文默认观感不变（I18n.tr 中文为第一参）；诊断上报与日志内容不变；macos-app 其余需求不动
+roadmap:
+  milestone: macos-ui-polish
+  planned_change: macos-l10n-a11y

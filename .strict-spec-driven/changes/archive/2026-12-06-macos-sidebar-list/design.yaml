@@ -1,0 +1,17 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-sidebar-list
+approach:
+  - '视图层换 List、模型零改动：List(selection:) 绑定 get 取 model.sidebar.selection、set 非 nil 走 model.selectChatById（复用既有已读/目标编排），↑/↓ 键盘选择由 List 自带；命名分组 Section(isExpanded:) 绑定 get 为 !collapsed（搜索时恒 true）、set 写穿 sectionAct(section-save, collapse)（既有单飞与补拉不变），未分组为不可折叠 Section；分组头保留 onDrag/onDrop 排序与右键管理；行去 Button 包装（List 行自带点击选择），行首 AvatarPhotoThumb(photo: entry.avatar, color: entry.color)（26pt，加载失败回退色圈），工作中指示由色点改 smallcircle.filled.circle 图标（形状+颜色双通道），未读保留实心圆+accessibilityLabel；右键菜单在既有 详情/设置 基础上补：标记已读（selectChatById）、置顶/取消置顶（manage.write set-flags pinned，Bot 与群同端点）、移动分组（TeamSections.Requests.moveEntry 子菜单列出全部分组+未分组）、停止工作（私聊 chat.stop/群 stopAll）。搜索保留自定义 searchField：macOS 14 .searchable 无程序化聚焦 API，会破坏 macos-team-sidebar-shell 的 ⌘K 聚焦规格（偏差已在 out 登记）；群发言者照片头像因 RoomChat.Speaker 无 avatar 字段不可行（out 登记）。TeamSidebarModel 不动，其行为由 Core 侧 TeamSidebarNoticesTests 与本变更完整回归保护（先模型测试再改视图的意图以模型零改动达成）'
+decisions:
+  list-selection-bridges-model:
+    decision: List(selection:) 的 set 桥接 model.selectChatById（非 nil 才生效），不引入新的选中状态源
+    rationale: selectChatById 已封装选中+已读+聊天打开+控制器目标写；List 只是交互面替换，单一状态源避免双写漂移
+  searchable-kept-custom:
+    decision: 保留自定义侧栏搜索框而非 .searchable(placement:.sidebar)
+    rationale: 规格 macos-team-sidebar-shell 要求 ⌘K 聚焦搜索；macOS 14 的 .searchable 无程序化聚焦入口（searchFocus 环境为 macOS 15+），换装会静默破坏该 MUST 场景；自定义框的过滤/无结果提示行为已就绪
+alternatives: []
+risks:
+  - List 行高与选中高亮和原自绘行观感有差（属打磨目标内）；Section(isExpanded:) 折叠状态本地即时翻转依赖写穿成功回落——沿用既有 sectionAct 失败提示条机制

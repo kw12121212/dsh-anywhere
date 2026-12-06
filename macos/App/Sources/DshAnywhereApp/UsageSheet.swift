@@ -395,7 +395,7 @@ private struct UsageSheetBody: View {
                 }
             }
             .padding(8)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
         }
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
@@ -409,7 +409,7 @@ private struct UsageSheetBody: View {
                         }
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(pickedColumn == at ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: 5))
+                        .background(pickedColumn == at ? Color.accentColor.opacity(0.18) : Color.clear, in: RoundedRectangle(cornerRadius: Metrics.radiusSM))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(c.title), \(Usage.full(c.total))")

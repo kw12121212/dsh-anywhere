@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-chat-composer
+  status: proposed
+summary:
+  what:
+    - macOS 聊天输入与消息行打磨：私聊用户气泡在宽窗口贴右（外层全宽对齐、内层限宽 560），发送箱行与确认后的气泡同样式同位置、确认时不跳动；三处输入框（私聊、DSH Agent、Side chat）统一为同一多行输入组件：NSTextView 包 NSScrollView 超过 120pt 滚动、占位符、边框，Enter/⌥Enter 遵守团队 enterToSend 偏好，空文本禁用发送；拖放文件用 NSItemProvider.loadItem + URL(dataRepresentation:) 正确解码含空格与中文的路径并提供拖入高亮，粘贴图片按剪贴板实际类型命名扩展名；代码块复制按钮改悬停显示；工具卡、文件条目、发送箱行补右键菜单（复制、重试、删除等既有操作）
+  why:
+    - 'macos-ui-polish 计划变更 macos-chat-composer：现状 ChatView 气泡 frame(maxWidth: 560, alignment: .trailing) 在 leading 对齐的列表里使用户气泡不贴右；发送箱行样式与确认气泡不一致导致确认瞬间跳动；Agent 与 Side chat 用单行 TextField 与私聊输入框行为不一致且不遵守 enterToSend；拖放按 UTF-8 字符串硬解 file:// 前缀，路径含空格或中文即失败且无拖入反馈；粘贴图片一律命名 clipboard.png；代码块复制按钮常驻占地；工具卡等行缺少右键菜单'
+scope:
+  in:
+    - macos/App：ChatView BubbleView 帧对齐改造与发送箱行 OutboxRowView 重排（气泡本体与确认气泡同样式同位置、状态下沉气泡外）；ComposerTextEditor 升级（NSScrollView 包裹、占位符经 onTextChange 状态叠加、bezel 边框、onTextChange 回传文本供发送按钮禁用）并替换 AgentChatView 与 SideChatView 的单行 TextField（onSend 闭包沿用、遵守 snapshot.enterToSend）；ChatView 发送按钮空文本禁用；onDrop 改 loadItem/URL(dataRepresentation:) 解码并经 isTargeted 高亮；onPasteCommand 按注册类型取扩展名与 MIME；CodeBlockView 悬停显示复制按钮；ToolCardView/FileLikeEntryView（经 ChatItemView）/OutboxRowView 加 contextMenu 复用既有动作
+  out:
+    - 系统工具栏与窗口外壳（macos-toolbar-shell）；侧栏 List 改造（macos-sidebar-list）；菜单命令与独立窗口（macos-commands-windows）；本地化与无障碍（macos-l10n-a11y）；发送/重试/删除等写操作语义与 chat-outbox 状态机；Android/Windows/Electron 端
+unchanged_behavior:
+  - 发送、重试、删除、附件上传与 /side 命令路由语义不变；enterToSend 偏好读取来源与即时生效机制不变；流式贴底跟随与离底计数行为不变；聊天分页与滚动位置记忆不变；macos-app 其余需求不动
+roadmap:
+  milestone: macos-ui-polish
+  planned_change: macos-chat-composer

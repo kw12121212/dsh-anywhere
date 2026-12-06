@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-toolbar-shell
+  status: proposed
+summary:
+  what:
+    - macOS 主窗口外壳改用系统工具栏：移除自绘连接状态条，连接状态经 navigationSubtitle 文字与工具栏状态项（符号加文字，不只靠颜色）呈现，刷新与设置入口移入工具栏；私聊与群聊头部文字按钮行改为 .toolbar 工具栏项（SF Symbols 图标加 help 提示、分段与模型为菜单、低频项收纳），navigationTitle 为当前 Bot/群名、工作短语作副标题；侧栏全高延伸到标题栏下；无选中聊天与连接失败等空状态改用 ContentUnavailableView 并去掉占位页上的 revision 等调试信息；主窗口最小宽度按侧栏加内容加详情面板重定（560→760）
+  why:
+    - macos-ui-polish 计划变更 macos-toolbar-shell：现状 ContentView 自绘 VStack 状态条（版本号、状态点、刷新、设置按钮）不像原生 Mac 应用；ChatView/RoomChatView 头部是一行纯文字按钮（挤占内容区、无图标无提示）；无选中聊天页显示 revision/Bot 数/群聊数等调试信息；最小宽度 560 在侧栏加详情面板下过窄；审计记录 App 中 .toolbar 为 0 处
+scope:
+  in:
+    - macos/App：ContentView 根改为 NavigationSplitView 直接承载（连接态），非连接态保持全宽单页但共用标题/副标题/工具栏（状态项+刷新+设置）；横幅移到详情内容顶部；ChatView 头部按钮行改 .toolbar 项（stop.fill/play.fill、分段菜单 square.stack.3d.up、模型菜单、chart.bar 统计、plus.bubble 旁路、doc.text.magnifyingglass 记录、info.circle 详情）+ navigationTitle(entry.name) + 工作短语 navigationSubtitle；RoomChatView 的名称/停止全部/进度行上工具栏，公告/目标/运行成员条保留内容区；无选中与错误/受信任页改 ContentUnavailableView（重试/修改地址为 actions）；删除占位页 revision 调试文本；minWidth 760 minHeight 400
+  out:
+    - 侧栏 List 改造与可折叠分组（macos-sidebar-list）；菜单命令与快捷键、独立工具窗口（macos-commands-windows）；本地化与无障碍（macos-l10n-a11y）；Android/Windows/Electron 端；任何连接、会话与写操作语义
+unchanged_behavior:
+  - 三栏开合与检查器行为、窗口状态记忆、横幅出现/计时期语义不变；ChatView 各按钮动作（停止/恢复/分段/模型/统计/旁路/记录/详情）与 RoomChatView 停止全部/进度动作不变，仅位置与呈现变化；非连接界面（首次设置、重新认证）仍为全宽表单；macos-app 其余需求不动
+roadmap:
+  milestone: macos-ui-polish
+  planned_change: macos-toolbar-shell

@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: macos-sidebar-list
   milestone: macos-ui-polish
-status: planned
+status: complete
 summary: macOS 侧栏改原生 List：键盘选择、可折叠分组、侧栏搜索、照片头像、悬停与右键菜单
 details: 'TeamSidebarView 由 ScrollView + LazyVStack 按钮（:216-230、:328-405）改为 List(selection:) + .listStyle(.sidebar)，分组用 Section(isExpanded:) 带展开箭头，搜索改 .searchable(placement: .sidebar)（保留 ⌘K 聚焦）。行内显示 AvatarPhotoThumb（AvatarFolderSheets.swift:557）照片头像（无照片回退 Bot 色缩写），聊天头部与群发言者同用；工作中与未读除颜色外有图标或文字。右键菜单补齐已有操作（标记已读、置顶、移动分组、停止工作、打开设置）。保留 TeamSidebarModel 现有排序、置顶、已读与分组拖动行为，先补模型测试再改视图。'
 depends_on:

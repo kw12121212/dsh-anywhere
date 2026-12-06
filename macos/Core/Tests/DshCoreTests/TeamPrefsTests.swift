@@ -73,7 +73,7 @@ final class TeamPrefsTests: XCTestCase {
         var custom = paper
         custom.accent = "#123456"
         XCTAssertEqual(0x123456, TeamPrefs.palette(custom, dark: true).accent)
-        XCTAssertEqual(["deepseek", "mono", "paper", "moonlight"], TeamPrefs.themeIds)
+        XCTAssertEqual(["deepseek", "mono", "paper", "moonlight", "fei"], TeamPrefs.themeIds)
         XCTAssertEqual("Moonlight", TeamPrefs.themeLabel("moonlight"))
         XCTAssertEqual("x", TeamPrefs.themeLabel("x"))
         // 深色映射与网页端 darkAccent 一样严格相等：取色器的小写值算自定义色，深色下原样
@@ -98,6 +98,8 @@ final class TeamPrefsTests: XCTestCase {
                       pal([0x1f1e1b, 0x34322d, 0x2a2925, 0xf3f0e8, 0xf3f0e8, 0x1f1e1b, 0xe08a6d])),
             "moonlight": (pal([0xf7f9fc, 0xe5ebf5, 0xffffff, 0x121826, 0x1e3a8a, 0xffffff, 0x1e86ff]),
                           pal([0x0b1020, 0x1a2340, 0x141c33, 0xe8edf7, 0x3b6fd8, 0xffffff, 0x4f9dff])),
+            "fei": (pal([0xfaf6ee, 0xefe8db, 0xfdfbf7, 0x211f1b, 0xe2eeec, 0x163f46, 0x1e8294]),
+                    pal([0x1d1c19, 0x2d2b26, 0x27251f, 0xf2ede3, 0x1f4a51, 0xe6f1f0, 0x3fa9ba])),
         ]
         for (id, modes) in expected {
             var p = TeamPrefs.defaults
