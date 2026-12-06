@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-design-tokens
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: App 存在四份互不一致的 Bot 颜色名映射（TeamSidebarView.entryColor、ManageViews.manageColor、ChatView.speakerDotColor、RoomChatView.dotColor），圆角 4/5/6/8/10 与内边距字面量混用，团队偏好 TeamPrefs 在 PrefsViews 写入却从未被读取（根视图无 .tint、主题/布局/动态效果不生效），与 android-ui-polish 已归档的 shared-design-tokens 令牌体系脱节；对用户表现为团队设置的主题与强调色在 macOS 端无效、各处颜色不统一
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 严格按计划变更 macos-design-tokens 的 details 执行：DshCore DesignTokens 常量 + XCTest 对 testdata/design/tokens.json 逐项锁定（TeamPrefs 补 fei）；App 单一 BotPalette 取代四份映射、Metrics 与 CardBackground/RowStyle 修饰符、根视图与设置窗口按 TeamPrefs.palette 应用 .tint 与背景、layout=flat 平铺、motion=quiet 关动画、代码块语义色、去侧栏 thinMaterial。不包含工具栏/侧栏 List/输入框/菜单窗口/本地化无障碍（其余 5 个计划变更各自承接）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改变：连接探测、会话建立与重建、feed 订阅与断线重连、任何写操作与 set-prefs 请求语义、enterToSend 既有生效逻辑、侧栏列表数据与已读/置顶行为；不动 testdata/design/tokens.json 内容；不覆盖 Android/Windows/Electron 端；其余 5 个 macos-ui-polish 计划变更的范围不提前实现
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 里程碑 done_criteria 前两条在本变更的可验证子集：swift test --package-path macos/Core 含令牌一致性测试并通过（Linux 可运行），App 源码中 Bot 颜色名映射只有 BotPalette 一处定义；在偏好中切换强调色、主题与气泡/平铺布局后主窗口与设置窗口立即呈现对应变化（截图或补验登记佐证）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: macos-ui-polish 是当前唯一有可推荐计划变更的里程碑（roadmap-recommend 仅 macos-design-tokens eligible，其余 5 个 dependency-incomplete）；其依赖 shared-design-tokens 已随 android-ui-polish 归档，testdata/design/tokens.json 与 tech 规则就位，无阻塞
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: visual-acceptance-host
+    question: 本变更的视觉验收（浅色/深色 × 主题切换、平铺布局、Bot 令牌色）在哪台机器、何时进行？
+    context: 影响 Verification 任务 verify-archive-readiness 的取证方式：里程碑 intake 问题 macos-ui-acceptance-host 记录此前多个 macOS 变更因 GUI 会话退化改以单测与 CI 证据归档。推荐：有可用 macOS GUI 时逐项截图对照；不可用时以 swift test（含 DesignTokensTests）、swift build、完整回归与 Package 产物归档并登记补验。本机为 darwin 27.2（有 GUI 会话），默认先尝试本机截图，失败则按先例登记补验。影响范围仅 Verification 取证，不影响提案范围、spec delta、实现文件与测试
+    answer: 本机（darwin 27.2，有 GUI 会话）优先尝试浅色/深色 × 主题切换截图验收；GUI 会话不可用或退化时按 macos-native-manage 先例以 swift test（含 DesignTokensTests）、swift build、完整回归与 Package 产物归档，并按里程碑 intake 的推荐登记补验
+    status: resolved
+    answered_by: assumption

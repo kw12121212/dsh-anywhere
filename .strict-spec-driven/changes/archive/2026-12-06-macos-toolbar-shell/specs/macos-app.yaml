@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED: {}
+  MODIFIED:
+    macos-shell-three-column:
+      strength: MUST
+      statement: macOS 主窗口使用系统工具栏外壳：会话在线时内容区呈现三栏布局——左侧团队侧栏全高延伸到标题栏下，中间聊天内容区，右侧可开合的详情检查器；窗口标题栏显示当前聊天名（navigationTitle）与副标题（navigationSubtitle：私聊打开且 Bot 工作时显示工作短语（群聊中工作注明「群聊中」），其余情况显示连接状态文字），工具栏含连接状态项（随状态变化的符号加文字，不只靠颜色）、刷新与设置入口，聊天操作按钮位于系统工具栏（SF Symbols 图标加悬停提示）；版本提示条等横幅显示在详情内容顶部且不遮挡三栏内容；窗口收窄时侧栏按系统行为自动收起且可重新展开，检查器可独立开合，最小窗口尺寸（约 760×400）下聊天内容区仍完整可用；首次设置、连接中、错误页、重新认证与 Host 未受信任界面保持全宽呈现不被三栏挤压，其中无选中聊天、连接失败与 Host 未受信任使用系统空状态样式（ContentUnavailableView，重试/修改地址作为动作按钮），不显示 revision 等调试信息
+      scenarios:
+        connected-shows-three-column-shell:
+          - GIVEN: macOS 原生客户端已建立会话进入在线状态
+          - WHEN: 查看主窗口
+          - THEN: 标题栏显示所选聊天名与副标题（私聊工作时为工作短语，否则为连接状态文字），工具栏含状态项、刷新与设置，内容区呈现全高团队侧栏、聊天内容与右侧检查器三栏，版本提示条（如有）不遮挡任何栏内容
+        narrow-window-collapses-sidebar:
+          - GIVEN: 主窗口三栏显示
+          - WHEN: 把窗口宽度逐渐收窄到最小窗口尺寸（约 760 点宽）
+          - THEN: 侧栏按系统行为自动收起且可经菜单或界面重新展开，聊天内容区始终完整可用
+        inspector-toggles-independently:
+          - GIVEN: 主窗口三栏显示
+          - WHEN: 切换右侧检查器开合
+          - THEN: 检查器收起或展开，聊天内容区随之自适应宽度，工具栏状态显示不变
+        setup-and-error-pages-stay-full-width:
+          - GIVEN: 应用显示首次设置、连接中、错误页、重新认证或 Host 未受信任界面
+          - WHEN: 查看主窗口
+          - THEN: 这些界面保持全宽呈现不被三栏挤压，标题栏仍显示应用名与连接状态；错误与受信任页为系统空状态样式并提供重试与修改地址动作，不含 revision 等调试信息
+        status-not-color-only:
+          - GIVEN: 连接状态依次为在线、连接中与断开
+          - WHEN: 查看标题栏与工具栏
+          - THEN: 状态以副标题文字（未选中私聊或无工作短语时）与工具栏状态项呈现，状态项符号形状与文字随状态变化（如对勾/沙漏/感叹号），仅色觉也能区分状态
+  REMOVED: {}

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: swift-0751db
+  title: 脚本批量改写 Swift 源码时插值反斜杠按目标语言语义核对，勿让替换脚本二次转义
+category: tooling
+status: active
+created_at: '2026-12-06T03:20:41.475Z'
+updated_at: '2026-12-06T03:20:41.475Z'
+context: macos-l10n-a11y 用 python 脚本把 154 处中文字面量批量替换为 I18n.tr("中","En") 包裹
+observation: 替换脚本的 en 转义函数执行了 replace('\\','\\\\')，把 Swift 插值 \( 双写成 \\( ：编译通过但运行时显示字面反斜杠原文，7 处插值文案受影响，直到独立评审逐点核对才发现
+takeaway: 脚本生成或改写 Swift 字符串时插值 \( 必须原样单反斜杠写入；批量替换完成后在目标树上 grep 检查 \\( 残留为零再继续
+applies_when: 用脚本批量生成或改写含 Swift 字符串插值（或任何反斜杠转义语义的目标语言）的源码时
+occurrences:
+  - origin: macos-l10n-a11y
+    date: '2026-12-06'
+    evidence: 'python 全局修正输出 total fixed: 8；grep ''\\\\('' 于 macos/App 源码零命中；swift build --package-path macos/App Build complete'

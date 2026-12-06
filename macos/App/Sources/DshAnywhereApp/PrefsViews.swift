@@ -168,7 +168,7 @@ private struct TeamPrefsView: View {
                         act("prefs:accent", TeamPrefs.Requests.accent(prefs.accent == ink.light ? nil : ink.light))
                     } label: {
                         Circle()
-                            .fill(Color(hex: colorScheme == .dark ? ink.dark : ink.light))
+                            .fill(BotPalette.accentSwatch(colorScheme == .dark ? ink.dark : ink.light))
                                 .frame(width: 20, height: 20)
                                 .overlay {
                                     if prefs.accent == ink.light {
@@ -180,7 +180,7 @@ private struct TeamPrefsView: View {
                         .help(TeamPrefs.accentLabel(ink.name))
                     }
                 if let accent = prefs.accent, TeamPrefs.presetAccent(accent) == nil {
-                    Circle().fill(Color(hex: accent)).frame(width: 20, height: 20)
+                    Circle().fill(BotPalette.accentSwatch(accent)).frame(width: 20, height: 20)
                         .overlay { Circle().strokeBorder(Color.primary, lineWidth: 2).padding(2) }
                         .help(I18n.tr("自定义", "Custom"))
                 }
@@ -430,21 +430,6 @@ private struct TeamPrefsView: View {
     }
 }
 
-extension Color {
-    /// 0xRRGGBB → Color（DshCore 纯逻辑不进 SwiftUI，App 层换算）。
-    init(hex: Int) {
-        self.init(
-            red: Double((hex >> 16) & 0xFF) / 255.0,
-            green: Double((hex >> 8) & 0xFF) / 255.0,
-            blue: Double(hex & 0xFF) / 255.0
-        )
-    }
-
-    init(hex: String) {
-        let raw = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
-        self.init(hex: Int(raw, radix: 16) ?? 0)
-    }
-}
 
 /// 本机偏好：外观三选（跟随系统/浅色/深色）与语言三选（跟随系统/简体中文/English），即时生效。
 private struct LocalPrefsView: View {
@@ -469,7 +454,7 @@ private struct LocalPrefsView: View {
                     set: { local.setLanguage($0) }
                 )) {
                     Text(I18n.tr("跟随系统", "Match system")).tag(LocalPrefsModel.Language.system)
-                    Text("简体中文").tag(LocalPrefsModel.Language.zh)
+                    Text(I18n.tr("简体中文", "Simplified Chinese")).tag(LocalPrefsModel.Language.zh)
                     Text("English").tag(LocalPrefsModel.Language.en)
                 }
                 .pickerStyle(.radioGroup)

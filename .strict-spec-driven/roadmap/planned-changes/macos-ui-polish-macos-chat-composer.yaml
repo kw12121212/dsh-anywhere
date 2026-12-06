@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: macos-chat-composer
   milestone: macos-ui-polish
-status: planned
+status: complete
 summary: macOS 聊天打磨：气泡贴右不跳动、三处输入框统一、拖放与粘贴修正、代码块悬停复制、右键菜单
 details: 'ChatView.swift:701 改为外层 .frame(maxWidth: .infinity, alignment:) 内层限宽 560，使用户气泡贴右；发送箱行（:942-978）与确认后的气泡同样式同位置，确认时不跳动。ComposerTextEditor（:441-455）包 NSScrollView 支持超过 120pt 滚动、加占位符与边框；AgentChatView.swift:185 与 SideChatView.swift:58 改用同一输入组件并遵守 enterToSend；空文本禁用发送（:357）。拖放（:228）改用 URL(fileURLWithPath:)/NSItemProvider 正确解码含空格与中文的路径并提供拖入高亮；粘贴图片按实际类型命名（:346-348）。代码块复制按钮改悬停显示（:815-824）；工具卡、文件条目、发送箱行加右键菜单（复制、重试、删除等已有操作）。'
 depends_on:

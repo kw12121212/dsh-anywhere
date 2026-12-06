@@ -6,6 +6,7 @@ import SwiftUI
 /// 数据来自快照组装好的 `TeamHome.Team`，本视图无网络逻辑。
 struct TeamSidebarView: View {
     @Bindable var model: AppSessionModel
+    @Environment(\.openWindow) private var openWindow
     @Bindable private var sidebar: TeamSidebarModel
     /// 分组管理（macos-prefs-appearance）：重命名表单与删除二次确认。
     @State private var renamingSection: TeamHome.Section?
@@ -49,7 +50,6 @@ struct TeamSidebarView: View {
             Divider()
             footerBar
         }
-        .background(.thinMaterial)
         // 分组新建/重命名（macos-prefs-appearance）：条件呈现的单 sheet + 键入确认
         .sheet(isPresented: sectionFormPresented) {
             VStack(alignment: .leading, spacing: 10) {
@@ -61,7 +61,7 @@ struct TeamSidebarView: View {
                 }
                 HStack {
                     Spacer()
-                    Button(I18n.tr("取消", "Cancel")) { sectionFormPresented.wrappedValue = false }
+                    Button(I18n.tr("取消", "Cancel")) { sectionFormPresented.wrappedValue = false }.keyboardShortcut(.cancelAction)
                     Button(I18n.tr("保存", "Save")) { applySectionForm() }
                         .keyboardShortcut(.defaultAction)
                         .disabled(sectionFormProblem != nil)
@@ -111,7 +111,7 @@ struct TeamSidebarView: View {
                 .padding(.vertical, 6)
                 .contentShape(Rectangle())
                 .background(
-                    RoundedRectangle(cornerRadius: 6)
+                    RoundedRectangle(cornerRadius: Metrics.radiusMD)
                         .fill(model.selectedAgent == agent.id ? Color.accentColor.opacity(0.12) : Color.clear)
                 )
             }
@@ -141,11 +141,12 @@ struct TeamSidebarView: View {
                 if ImBridges.has(model.snapshot.stateRaw) {
                     Button(I18n.tr("IM 接入…", "IM bridges…")) { model.manage.sheet = .imBridges }
                 }
-                Button(I18n.tr("定时任务…", "Scheduled tasks…")) { model.manage.sheet = .schedules(nil) }
-                Button(I18n.tr("用量…", "Usage…")) { model.manage.sheet = .usage(nil) }
+                Button(I18n.tr("定时任务…", "Scheduled tasks…")) { openWindow(id: "tool-schedules") }
+                Button(I18n.tr("用量…", "Usage…")) { openWindow(id: "tool-usage") }
             } label: {
                 Image(systemName: "plus.circle.fill")
                     .font(.system(size: 16))
+                    .accessibilityLabel(I18n.tr("更多操作", "More actions"))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -168,7 +169,7 @@ struct TeamSidebarView: View {
     }
 
     private var searchField: some View {
-        TextField("搜索名称或消息", text: $sidebar.searchQuery)
+        TextField(I18n.tr("搜索名称或消息", "Search names or messages"), text: $sidebar.searchQuery)
             .textFieldStyle(.roundedBorder)
             .focused($searchFocused)
             .padding(.horizontal, 12)
@@ -186,7 +187,7 @@ struct TeamSidebarView: View {
                 teamList(team)
             }
         } else {
-            ProgressView("正在同步团队…")
+            ProgressView(I18n.tr("正在同步团队…", "Syncing the team…"))
                 .padding(.top, 32)
                 .frame(maxWidth: .infinity)
         }
@@ -194,9 +195,9 @@ struct TeamSidebarView: View {
 
     private var emptyGuide: some View {
         VStack(spacing: 8) {
-            Text("还没有团队成员")
+            Text(I18n.tr("还没有团队成员", "No team members yet"))
                 .font(.headline)
-            Text("在电脑端 DS-Bot 创建第一个 Chief 后，这里会显示团队列表。")
+            Text(I18n.tr("在电脑端 DS-Bot 创建第一个 Chief 后，这里会显示团队列表。", "Create your first Chief in DS-Bot on the computer, and the team list will appear here."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -206,7 +207,7 @@ struct TeamSidebarView: View {
     }
 
     private var noMatchHint: some View {
-        Text("没有匹配的条目")
+        Text(I18n.tr("没有匹配的条目", "No matching entries"))
             .font(.callout)
             .foregroundStyle(.secondary)
             .padding(.top, 24)
@@ -214,19 +215,70 @@ struct TeamSidebarView: View {
     }
 
     private func teamList(_ team: TeamHome.Team) -> some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(team.sections, id: \.sectionKey) { section in
-                    sectionHeader(section)
-                    // 折叠分组不渲染条目（macos-prefs-appearance）；搜索时保持全展开便于查找
-                    if !section.collapsed || isSearching {
-                        ForEach(section.entries, id: \.id) { entry in
-                            entryRow(entry)
-                        }
+        // 原生侧栏列表（macos-sidebar-list）：List(selection:) 自带点击与 ↑/↓ 键盘选择，
+        // set 桥接 selectChatById（选中+已读+打开聊天共用既有编排）。
+        List(selection: Binding(
+            get: { model.sidebar.selection },
+            set: { if let id = $0 { model.selectChatById(id) } }
+        )) {
+            ForEach(team.sections, id: \.sectionKey) { section in
+                if section.id == nil {
+                    Section {
+                        sectionRows(section)
+                    } header: {
+                        sectionHeader(section)
                     }
+                } else {
+                    // 命名分组：系统展开箭头折叠（macos-sidebar-list），折叠状态写穿 section-save；
+                    // 搜索时保持全展开便于查找（macos-prefs-appearance 既有行为）。
+                    Section(isExpanded: Binding(
+                        get: { isSearching ? true : !section.collapsed },
+                        set: { expanded in
+                            guard let id = section.id else { return }
+                            sectionAct("section-save", TeamSections.Requests.collapse(id: id, collapsed: !expanded))
+                        }
+                    )) {
+                        sectionRows(section)
+                    } header: {
+                        sectionHeader(section)
+                    }
+                }
+                // 删除确认条为 List 顶层行（macos-sidebar-list 评审修复）：折叠分组的确认不被
+                // Section(isExpanded:) 隐藏（旧实现在折叠分组上同样可见）。
+                if deletingSection?.id == section.id {
+                    deleteSectionConfirm(section)
                 }
             }
         }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+    }
+
+    @ViewBuilder
+    private func sectionRows(_ section: TeamHome.Section) -> some View {
+        // 折叠分组不渲染条目（折叠态由 Section(isExpanded:) 承担；搜索时恒展开）。
+        if !section.collapsed || isSearching {
+            ForEach(section.entries, id: \.id) { entry in
+                entryRow(entry)
+            }
+        }
+    }
+
+    /// 删除分组二次确认（行内条，macos-prefs-appearance）：条目回到未分组。
+    private func deleteSectionConfirm(_ section: TeamHome.Section) -> some View {
+        ManageInlineConfirm(
+            title: I18n.tr("删除分组「\(section.name)」？", "Delete section \"\(section.name)\"?"),
+            text: I18n.tr("分组里的条目会回到未分组。", "Its entries go back to ungrouped."),
+            confirmLabel: I18n.tr("删除", "Delete"),
+            onConfirm: {
+                if let id = section.id {
+                    deletingSection = nil
+                    sectionAct("section-delete", TeamSections.Requests.delete(id: id))
+                }
+            },
+            onCancel: { deletingSection = nil }
+        )
+        .padding(.horizontal, 10)
     }
 
     @ViewBuilder
@@ -235,43 +287,20 @@ struct TeamSidebarView: View {
             Text(section.name)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 6)
                 .contextMenu {
                     Button(I18n.tr("新建分组", "New Section")) { startCreatingSection() }
                 }
         } else {
             // 命名分组：右键管理（macos-prefs-appearance）；拖动排序经 onDrag/onDrop + section-order。
             HStack(spacing: 4) {
-                if section.collapsed {
-                    Image(systemName: "chevron.right").font(.caption2)
-                }
                 Text("\(section.name)（\(section.entries.count)）")
             }
             .font(.caption.weight(.medium))
             .foregroundStyle(Color.accentColor)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 6)
             .contentShape(Rectangle())
             .contextMenu { sectionMenu(section) }
             .onDrag { NSItemProvider(object: (section.id ?? "") as NSString) }
-            .onDrop(of: [.plainText], delegate: SectionDropDelegate(target: section, model: model, act: { self.sectionAct("section-order", $0) }))
-        }
-        if deletingSection?.id == section.id {
-            // 删除二次确认（行内条，macos-prefs-appearance）：条目回到未分组
-            ManageInlineConfirm(
-                title: I18n.tr("删除分组「\(section.name)」？", "Delete section \"\(section.name)\"?"),
-                text: I18n.tr("分组里的条目会回到未分组。", "Its entries go back to ungrouped."),
-                confirmLabel: I18n.tr("删除", "Delete"),
-                onConfirm: {
-                    if let id = section.id {
-                        deletingSection = nil
-                        sectionAct("section-delete", TeamSections.Requests.delete(id: id))
-                    }
-                },
-                onCancel: { deletingSection = nil }
-            )
-            .padding(.horizontal, 10)
+            .onDrop(of: [.plainText], delegate: SectionDropDelegate(target: section, model: model, act: { self.sectionAct("section-order", $0) }) )
         }
     }
 
@@ -324,45 +353,83 @@ struct TeamSidebarView: View {
         }
     }
 
-    /// 条目行为 Button：点击选中（VoiceOver 与键盘可激活），Plain 样式保持行外观。
+    /// 条目行（macos-sidebar-list）：List 行自带点击与键盘选择，tag 供 selection 绑定。
     private func entryRow(_ entry: TeamHome.Entry) -> some View {
-        let selected = entry.id == sidebar.selection
         let unread = sidebar.isUnread(entry)
-        return Button {
-            model.selectChatById(entry.id)
-        } label: {
-            entryRowContent(entry, selected: selected, unread: unread)
+        // List 行（macos-sidebar-list）：去 Button 包装（List 自带点击选择），tag 供 selection 与 ↑/↓。
+        return entryRowContent(entry, unread: unread)
+            .tag(entry.id)
+            .contextMenu { entryMenu(entry) }
+    }
+
+    /// 条目右键菜单（macos-sidebar-list）：详情/设置/标记已读/置顶/移动分组/停止工作（复用既有端点）。
+    @ViewBuilder
+    private func entryMenu(_ entry: TeamHome.Entry) -> some View {
+        switch entry.kind {
+        case .bot:
+            Button(I18n.tr("详情", "Details")) {
+                model.selectChatById(entry.id)
+                model.manage.inspectorTab = .detail
+            }
+            Button(I18n.tr("设置…", "Settings…")) {
+                model.selectChatById(entry.id)
+                model.manage.sheet = .botSettings(entry.id)
+            }
+        case .room:
+            Button(I18n.tr("群设置", "Group settings")) {
+                model.selectChatById(entry.id)
+                model.manage.inspectorTab = .detail
+            }
         }
-        .buttonStyle(.plain)
-        .contextMenu {
-            switch entry.kind {
-            case .bot:
-                Button(I18n.tr("详情", "Details")) {
-                    model.selectChatById(entry.id)
-                    model.manage.inspectorTab = .detail
+        Button(I18n.tr("标记已读", "Mark as Read")) {
+            model.selectChatById(entry.id)
+        }
+        Button(entry.pinned ? I18n.tr("取消置顶", "Unpin") : I18n.tr("置顶", "Pin")) {
+            model.manage.write(
+                key: "\(entry.id):pinned",
+                endpoint: "set-flags",
+                payloadJson: BotManage.Requests.setFlag(entry.id, "pinned", !entry.pinned),
+                effect: nil
+            )
+        }
+        Menu(I18n.tr("移动分组", "Move to Section")) {
+            Button(I18n.tr("未分组", "Ungrouped")) {
+                sectionAct("section-move", TeamSections.Requests.moveEntry(entryId: entry.id, sectionId: nil))
+            }
+            ForEach(TeamSections.decode(model.snapshot.stateRaw), id: \.id) { section in
+                Button(section.name) {
+                    sectionAct("section-move", TeamSections.Requests.moveEntry(entryId: entry.id, sectionId: section.id))
                 }
-                Button(I18n.tr("设置…", "Settings…")) {
-                    model.selectChatById(entry.id)
-                    model.manage.sheet = .botSettings(entry.id)
-                }
-            case .room:
-                Button(I18n.tr("群设置", "Group settings")) {
-                    model.selectChatById(entry.id)
-                    model.manage.inspectorTab = .detail
+            }
+        }
+        if entry.working {
+            // 停止按右键的条目直发（macos-sidebar-list 评审修复）：不依赖当前选中聊天。
+            Button(I18n.tr("停止工作", "Stop Work")) {
+                Task { @MainActor in
+                    switch entry.kind {
+                    case .bot:
+                        _ = await model.chatAction(endpoint: "stop-member-work", payloadJson: BotChatApi.stopPayload(botId: entry.id))
+                    case .room:
+                        _ = await model.chatAction(endpoint: "stop-room-work", payloadJson: RoomChat.stopRoomWork(roomId: entry.id))
+                    }
+                    await model.refreshState()
                 }
             }
         }
     }
 
-    private func entryRowContent(_ entry: TeamHome.Entry, selected: Bool, unread: Bool) -> some View {
+    private func entryRowContent(_ entry: TeamHome.Entry, unread: Bool) -> some View {
         HStack(spacing: 10) {
+            // 照片头像（macos-sidebar-list）：无照片回退 Bot 颜色圈。
             ZStack(alignment: .bottomTrailing) {
-                Circle()
-                    .fill(entryColor(entry.color))
-                    .frame(width: 30, height: 30)
-                Circle()
-                    .fill(entry.working ? Color.accentColor : Color.secondary.opacity(0.35))
-                    .frame(width: 9, height: 9)
+                AvatarPhotoThumb(photo: entry.avatar, color: entry.color, size: 30)
+                // 工作指示：图标形状区分（不只靠颜色，macos-sidebar-list）。
+                if entry.working {
+                    Image(systemName: "smallcircle.filled.circle")
+                        .font(.system(size: 9))
+                        .foregroundStyle(Color.accentColor)
+                        .offset(x: 3, y: 3)
+                }
             }
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
@@ -370,10 +437,10 @@ struct TeamSidebarView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     if entry.isMain {
-                        tag("主")
+                        tag(I18n.tr("主", "Main"))
                     }
                     if entry.isPrivate {
-                        tag("私有")
+                        tag(I18n.tr("私有", "Private"))
                     }
                     ForEach(entry.pendingKinds, id: \.self) { kind in
                         pendingTag(kind)
@@ -392,16 +459,11 @@ struct TeamSidebarView: View {
                 Circle()
                     .fill(Color.accentColor)
                     .frame(width: 8, height: 8)
-                    .accessibilityLabel("未读")
+                    .accessibilityLabel(I18n.tr("未读", "Unread"))
             }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(selected ? Color.accentColor.opacity(0.12) : Color.clear)
-        )
+        .padding(.horizontal, 2)
+        .padding(.vertical, 2)
     }
 
     private func tag(_ text: String) -> some View {
@@ -419,26 +481,9 @@ struct TeamSidebarView: View {
 
     private func pendingLabel(_ kind: TeamHome.PendingItem.Kind) -> String {
         switch kind {
-        case .approval: return "审批"
-        case .question: return "提问"
-        case .view: return "卡片"
-        }
-    }
-
-    /// DS-Bot 经典色系（与 Android teamColorOf 一致；未知色用强调色）。
-    private func entryColor(_ name: String?) -> Color {
-        switch name {
-        case "red": return Color(red: 0xE5 / 255, green: 0x39 / 255, blue: 0x35 / 255)
-        case "orange": return Color(red: 0xFB / 255, green: 0x8C / 255, blue: 0x00 / 255)
-        case "yellow": return Color(red: 0xFD / 255, green: 0xD8 / 255, blue: 0x35 / 255)
-        case "green": return Color(red: 0x43 / 255, green: 0xA0 / 255, blue: 0x47 / 255)
-        case "cyan": return Color(red: 0x00 / 255, green: 0xAC / 255, blue: 0xC1 / 255)
-        case "blue": return Color(red: 0x1E / 255, green: 0x88 / 255, blue: 0xE5 / 255)
-        case "violet": return Color(red: 0x8E / 255, green: 0x24 / 255, blue: 0xAA / 255)
-        case "magenta": return Color(red: 0xD8 / 255, green: 0x1B / 255, blue: 0x60 / 255)
-        case "gray", "charcoal", "graphite": return Color(red: 0x75 / 255, green: 0x75 / 255, blue: 0x75 / 255)
-        case "deepseek": return Color(red: 0x4D / 255, green: 0x6B / 255, blue: 0xFE / 255)
-        default: return .accentColor
+        case .approval: return I18n.tr("审批", "Approval")
+        case .question: return I18n.tr("提问", "Question")
+        case .view: return I18n.tr("卡片", "Card")
         }
     }
 }

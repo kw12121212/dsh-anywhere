@@ -164,9 +164,8 @@ private struct CapabilityEditSheet: View {
             HStack {
                 Text(isNew ? I18n.tr("新建能力", "New capability") : I18n.tr("编辑 \(draft.name)", "Edit \(draft.name)")).font(.headline)
                 Spacer()
-                Button(I18n.tr("取消", "Cancel")) { dismiss() }
-                Button(I18n.tr("保存", "Save")) { save() }
-                    .keyboardShortcut(.defaultAction)
+                Button(I18n.tr("取消", "Cancel")) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(I18n.tr("保存", "Save")) { save() }.keyboardShortcut(.defaultAction)
                     .disabled(saving || {
                         if case .ok = built { return false }
                         return true
@@ -213,28 +212,26 @@ private struct CapabilityEditSheet: View {
                                 .font(.system(.body, design: .monospaced))
                                 .frame(minHeight: 160)
                                 .scrollContentBackground(.hidden)
-                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
                         }
                     default:
                         ManageSectionTitle(text: I18n.tr("子项（MCP 与技能）", "Items (MCP and skills)"))
                         ForEach(CapabilityLibrary.packCandidates(CapabilityLibrary.library(model.snapshot.stateRaw), draft.name), id: \.name) { c in
-                            Button {
-                                if draft.items.contains(c.name) {
-                                    draft.items.removeAll { $0 == c.name }
-                                } else {
-                                    draft.items.append(c.name)
+                            // 原生复选框（macos-l10n-a11y）：键盘可切换、VoiceOver 可读。
+                            Toggle(isOn: Binding(
+                                get: { draft.items.contains(c.name) },
+                                set: { on in
+                                    if on { draft.items.append(c.name) } else { draft.items.removeAll { $0 == c.name } }
                                 }
-                            } label: {
+                            )) {
                                 HStack(spacing: 6) {
-                                    Image(systemName: draft.items.contains(c.name) ? "checkmark.square.fill" : "square")
-                                        .foregroundStyle(draft.items.contains(c.name) ? Color.accentColor : Color.secondary)
                                     Text(c.name).monospaced()
                                     Text(CapabilityLibrary.kindLabel(c)).font(.caption2).foregroundStyle(.secondary)
                                     Spacer()
                                 }
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .toggleStyle(.checkbox)
                         }
                     }
                     Spacer()
@@ -256,7 +253,7 @@ private struct CapabilityEditSheet: View {
                 .font(.system(.body, design: .monospaced))
                 .frame(minHeight: 72)
                 .scrollContentBackground(.hidden)
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
         }
     }
 

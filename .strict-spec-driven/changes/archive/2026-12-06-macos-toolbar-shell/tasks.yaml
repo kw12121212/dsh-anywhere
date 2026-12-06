@@ -1,0 +1,42 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-toolbar-shell
+sections:
+  Implementation:
+    impl-window-toolbar:
+      text: ContentView：删除自绘 topStatusBar；根改为连接态 NavigationSplitView（侧栏全高）/非连接态全宽单页两分支，共用 navigationTitle/navigationSubtitle（连接状态文字）与 .toolbar（状态项符号+文字、刷新 arrow.clockwise、设置 gearshape）；横幅移到详情内容顶部；无选中改 ContentUnavailableView 并删 revision 调试文本；错误/受信任页改 ContentUnavailableView 带 actions；minWidth 760 minHeight 400
+      status: complete
+    impl-chat-toolbars:
+      text: ChatView：删除自绘 header 行，动作改 .toolbar 项（stop.fill/play.fill、分段菜单 square.stack.3d.up、ModelQuickMenu 图标标签、chart.bar 统计、plus.bubble 旁路、doc.text.magnifyingglass 记录、info.circle 详情，均带 help）；navigationTitle(entry.name)、工作短语 navigationSubtitle。RoomChatView：名称/停止全部 stop.circle.fill/进度 gauge.medium 上工具栏，公告/目标/运行成员条保留内容区，navigationTitle(entry.name)
+      status: complete
+  Testing:
+    test-app-build:
+      text: swift build --package-path macos/App：确认工具栏/标题/空状态改动可编译
+      status: complete
+      command: swift build --package-path macos/App
+    test-core:
+      text: swift test --package-path macos/Core：Core 无改动回归确认
+      status: complete
+      command: swift test --package-path macos/Core
+    test-full-regression:
+      text: 完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    verify-code-evidence:
+      text: grep 证据：ContentView 无 topStatusBar/VStack 状态条；ChatView/RoomChatView 无自绘 header 按钮行（动作在 .toolbar）；占位页无 revision 调试文本；minWidth 760
+      status: complete
+      command: grep -n "toolbar" macos/App/Sources/DshAnywhereApp/ContentView.swift
+    verify-ready:
+      text: ready 与 verify 通过
+      status: complete
+      command: strict-spec-cli ready macos-toolbar-shell && strict-spec-cli verify macos-toolbar-shell
+    verify-archive-readiness:
+      text: 归档前核对：delta spec 与实现一致；工具栏/标题/空状态视觉验收或按先例登记补验
+      status: complete
+      command: strict-spec-cli verify macos-toolbar-shell
+testing_gates:
+  validation_task: test-full-regression
+  unit_test_task: test-core

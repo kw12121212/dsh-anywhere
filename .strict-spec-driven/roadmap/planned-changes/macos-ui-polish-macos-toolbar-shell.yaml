@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: macos-toolbar-shell
   milestone: macos-ui-polish
-status: planned
+status: complete
 summary: macOS 窗口外壳改系统工具栏：标题与副标题、SF Symbols 工具栏项、全高侧栏、ContentUnavailableView 空状态
 details: 移除 ContentView.swift:63-77、97-121 的自绘状态栏；连接状态改为 navigationSubtitle 文字加工具栏状态项（形状加文字，不只靠颜色）。ChatView.swift:102-156 与 RoomChatView.swift:53-63 的文字按钮行改 .toolbar 项（SF Symbols 加 help 提示，低频项收进工具栏菜单），navigationTitle 为当前 Bot/群名。侧栏随之全高延伸到标题栏下。无选中聊天、空聊天、未连接与加载失败用 ContentUnavailableView，去掉占位页上的 revision 等调试信息（ContentView.swift:333）。主窗口最小宽度按侧栏 + 内容 + 详情面板重定（现 560，ContentView.swift:77）。
 depends_on:

@@ -21,7 +21,7 @@ struct ManageNoticeLine: View {
                 .font(.caption)
         }
         .padding(8)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 }
 
@@ -301,7 +301,7 @@ struct ManageAppearanceSheet: View {
         return Button { onColor(name) } label: {
             ZStack {
                 Circle()
-                    .fill(manageColor(name))
+                    .fill(BotPalette.displayColor(name))
                     .frame(width: 30, height: 30)
                 if name == nil {
                     Text("A").font(.caption2).foregroundStyle(.white)
@@ -326,12 +326,6 @@ func clampUTF16(_ value: inout String, _ new: String, _ maxUnits: Int) {
 /// JsonObject 便捷构造（元组可变参；避免元组数组字面量推断失败）。
 func jfields(_ pairs: (String, JsonValue)...) -> JsonObject {
     JsonObject(pairs)
-}
-
-/// DS-Bot 经典色（BotManage.colorRgb → SwiftUI Color；未知按灰）。
-func manageColor(_ name: String?) -> Color {
-    let rgb = BotManage.colorRgb(name)
-    return Color(red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255, blue: Double(rgb & 0xFF) / 255)
 }
 
 /// 确认对话框的统一文案与动作。
@@ -371,7 +365,7 @@ struct ManageInlineConfirm: View {
             }
         }
         .padding(8)
-        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 }
 
@@ -382,6 +376,8 @@ struct ManageInlineConfirm: View {
 struct BotDetailPanelView: View {
     @Bindable var model: AppSessionModel
     let botId: String
+    /// 工具独立窗口（macos-commands-windows）：用量/记忆/日程/浏览器经 openWindow 打开。
+    @Environment(\.openWindow) private var openWindow
     /// 定时任务进行中数（懒加载，macos-im-schedules-usage）。
     @State private var scheduleCount: Int?
     /// 近 24 小时 / 7 天 / 30 天 token（远端支持 usage-summary 时懒加载）。
@@ -399,7 +395,7 @@ struct BotDetailPanelView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
                         Circle()
-                            .fill(manageColor(profile.color))
+                            .fill(BotPalette.displayColor(profile.color))
                             .frame(width: 28, height: 28)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(profile.name).font(.headline)
@@ -429,17 +425,17 @@ struct BotDetailPanelView: View {
                         }
                     }
                     Button(I18n.tr("定时任务…", "Scheduled tasks…")) {
-                        manage.sheet = .schedules(botId)
+                        openWindow(id: "tool-schedules", value: ToolFocus.bot(botId))
                     }
                     if model.snapshot.capabilities.has(Usage.summaryCapability) {
                         Button(I18n.tr("用量…", "Usage…")) {
-                            manage.sheet = .usage(botId)
+                            openWindow(id: "tool-usage", value: ToolFocus.bot(botId))
                         }
                         .disabled(usageSummary == nil && usageSummaryFailed)
                     }
                     if MemoryPanel.enabled(state) {
                         Button(I18n.tr("记忆…", "Memory…")) {
-                            manage.sheet = .memory(.bot(botId))
+                            openWindow(id: "tool-memory", value: ToolFocus.memory(.bot(botId)))
                         }
                     }
                     if CapabilityLibrary.hasLibrary(state) {
@@ -451,7 +447,7 @@ struct BotDetailPanelView: View {
                         manage.sheet = .botSettings(botId)
                     }
                     Button(I18n.tr("浏览器…", "Browser…")) {
-                        manage.sheet = .browser(botId)
+                        openWindow(id: "tool-browser", value: ToolFocus.bot(botId))
                     }
                     if !archives.isEmpty {
                         Divider()
@@ -795,7 +791,7 @@ struct BotSettingsSheet: View {
                 content()
             }
             .padding(10)
-            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -906,6 +902,7 @@ struct BotSettingsSheet: View {
 struct RoomSettingsPanelView: View {
     @Bindable var model: AppSessionModel
     let roomId: String
+    @Environment(\.openWindow) private var openWindow
 
     private var manage: ManageModel { model.manage }
     private var state: JsonObject? { model.snapshot.stateRaw }
@@ -1017,7 +1014,7 @@ struct RoomSettingsPanelView: View {
                                 label: I18n.tr("群记忆", "Group memory"), value: "›",
                                 enabled: true
                             ) {
-                                manage.sheet = .memory(.room(roomId))
+                                openWindow(id: "tool-memory", value: ToolFocus.memory(.room(roomId)))
                             }
                         }
                     }
@@ -1130,7 +1127,7 @@ private func panelBox(@ViewBuilder content: () -> some View) -> some View {
         content()
     }
     .padding(10)
-    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+    .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     .frame(maxWidth: .infinity, alignment: .leading)
 }
 
@@ -1193,17 +1190,14 @@ struct RoomMembersSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(GroupManage.candidates(state, query: query), id: \.id) { candidate in
-                        let on = selected.contains(candidate.id)
-                        Button {
-                            if on {
-                                selected.removeAll { $0 == candidate.id }
-                            } else {
-                                selected.append(candidate.id)
+                        // 原生复选框（macos-l10n-a11y）。
+                        Toggle(isOn: Binding(
+                            get: { selected.contains(candidate.id) },
+                            set: { on in
+                                if on { selected.append(candidate.id) } else { selected.removeAll { $0 == candidate.id } }
                             }
-                        } label: {
+                        )) {
                             HStack {
-                                Image(systemName: on ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(on ? Color.accentColor : Color.secondary)
                                 Text(candidate.name + (candidate.isMain ? " · Main" : ""))
                                     .foregroundStyle(.primary)
                                 Spacer()
@@ -1212,7 +1206,7 @@ struct RoomMembersSheet: View {
                             .padding(.vertical, 6)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .toggleStyle(.checkbox)
                     }
                 }
                 .padding(.vertical, 6)
@@ -1408,17 +1402,14 @@ struct NewRoomSheet: View {
                     ManageSectionTitle(text: I18n.tr("其他成员", "Other members"))
                     ForEach(candidates, id: \.id) { candidate in
                         let isAdmin = candidate.id == effectiveAdmin
-                        let on = isAdmin || others.contains(candidate.id)
-                        Button {
-                            if on {
-                                others.removeAll { $0 == candidate.id }
-                            } else {
-                                others.append(candidate.id)
+                        // 原生复选框（macos-l10n-a11y）；管理员恒选中不可改。
+                        Toggle(isOn: Binding(
+                            get: { isAdmin || others.contains(candidate.id) },
+                            set: { on in
+                                if on { others.append(candidate.id) } else { others.removeAll { $0 == candidate.id } }
                             }
-                        } label: {
+                        )) {
                             HStack {
-                                Image(systemName: on ? "checkmark.square.fill" : "square")
-                                    .foregroundStyle(on ? Color.accentColor : Color.secondary)
                                 Text(candidate.name + (candidate.isMain ? " · Main" : "") + (isAdmin ? I18n.tr("（管理员）", " (admin)") : ""))
                                     .foregroundStyle(.primary)
                                 Spacer()
@@ -1427,7 +1418,7 @@ struct NewRoomSheet: View {
                             .padding(.vertical, 5)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .toggleStyle(.checkbox)
                         .disabled(isAdmin)
                     }
                 }
@@ -1534,7 +1525,7 @@ struct PrivateArchivesSheet: View {
                             }
                         }
                         .padding(8)
-                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
                     }
                 }
                 .padding(12)
@@ -1553,6 +1544,8 @@ struct PrivateArchivesSheet: View {
 struct ModelQuickMenu: View {
     @Bindable var model: AppSessionModel
     let botId: String
+    /// 工具栏形态（macos-toolbar-shell）：标签带 SF Symbol 图标。
+    var toolbarIcon: Bool = false
 
     private var manage: ManageModel { model.manage }
     private var state: JsonObject? { model.snapshot.stateRaw }
@@ -1593,7 +1586,11 @@ struct ModelQuickMenu: View {
                 }
             }
         } label: {
-            Text(I18n.tr("模型", "Model"))
+            if toolbarIcon {
+                Label(I18n.tr("模型", "Model"), systemImage: "cpu")
+            } else {
+                Text(I18n.tr("模型", "Model"))
+            }
         }
         .menuStyle(.borderlessButton)
         .fixedSize()

@@ -46,6 +46,7 @@ struct SettingsView: View {
     static let selectedTabKey = settingsSelectedTabKey
     @Bindable var model: AppSessionModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     @State private var draftUrl: String = ""
     @State private var saveError: String?
@@ -68,12 +69,12 @@ struct SettingsView: View {
         TabView(selection: $selectedTab) {
             VStack(spacing: 0) {
             Form {
-                Section("连接地址") {
+                Section(I18n.tr("连接地址", "Connection Address")) {
                     VStack(alignment: .leading, spacing: 8) {
                         TextField(
                             "",
                             text: $draftUrl,
-                            prompt: Text("粘贴 dsh-url 或 dsh web 输出的地址")
+                            prompt: Text(I18n.tr("粘贴 dsh-url 或 dsh web 输出的地址", "Paste the address from dsh-url or dsh web"))
                         )
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
@@ -94,15 +95,15 @@ struct SettingsView: View {
                                 .font(.caption)
                                 .foregroundStyle(.red)
                         }
-                        Text("保存时会自动剥离 token 参数，仅保留干净地址。")
+                        Text(I18n.tr("保存时会自动剥离 token 参数，仅保留干净地址。", "The token parameter is stripped automatically on save; only the clean address is kept."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
-                Section("连接状态") {
-                    LabeledContent("当前状态") {
+                Section(I18n.tr("连接状态", "Connection")) {
+                    LabeledContent(I18n.tr("当前状态", "Current Status")) {
                         HStack(spacing: 8) {
                             Circle()
                                 .fill(statusColor(model.snapshot.status))
@@ -113,7 +114,7 @@ struct SettingsView: View {
                     }
 
                     if let cleanUrl = model.snapshot.cleanUrl {
-                        LabeledContent("当前地址") {
+                        LabeledContent(I18n.tr("当前地址", "Current Address")) {
                             Text(cleanUrl)
                                 .textSelection(.enabled)
                                 .foregroundStyle(.secondary)
@@ -121,7 +122,8 @@ struct SettingsView: View {
                     }
 
                     if model.snapshot.status == .online {
-                        Text("SSE 实时同步在线（revision \(model.snapshot.stateRevision ?? "-") · Bot \(model.snapshot.botCount) · 群聊 \(model.snapshot.roomCount)）")
+                        Text(I18n.tr("SSE 实时同步在线（revision \(model.snapshot.stateRevision ?? "-") · Bot \(model.snapshot.botCount) · 群聊 \(model.snapshot.roomCount)）",
+                "Online via SSE live sync (revision \(model.snapshot.stateRevision ?? "-") · \(model.snapshot.botCount) bots · \(model.snapshot.roomCount) groups)"))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else if let reason = model.snapshot.errorReason {
@@ -131,24 +133,24 @@ struct SettingsView: View {
                     }
                 }
 
-                Section("提醒") {
-                    Toggle("应用内提醒", isOn: $model.noticeBannerEnabled)
-                    Text("关闭后不再显示非当前聊天的应用内提醒横幅，其余功能不受影响；本机保存并跨启动保持。")
+                Section(I18n.tr("提醒", "Notifications")) {
+                    Toggle(I18n.tr("应用内提醒", "In-app notifications"), isOn: $model.noticeBannerEnabled)
+                    Text(I18n.tr("关闭后不再显示非当前聊天的应用内提醒横幅，其余功能不受影响；本机保存并跨启动保持。", "Hides in-app notification banners for chats other than the current one; everything else is unaffected. Saved on this Mac and persists across restarts."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
-                Section("诊断上报") {
+                Section(I18n.tr("诊断上报", "Diagnostics Reporting")) {
                     VStack(alignment: .leading, spacing: 8) {
                         if let endpoint = model.configuredDiagnosticsEndpoint {
-                            LabeledContent("上报端点") {
+                            LabeledContent(I18n.tr("上报端点", "Reporting Endpoint")) {
                                 Text(endpoint)
                                     .textSelection(.enabled)
                                     .foregroundStyle(.secondary)
                             }
                         } else {
                             // 未配置即零行为：不产生、不保存、不发送任何诊断报告。
-                            Text("未配置：应用不产生、不保存、不发送任何诊断报告。")
+                            Text(I18n.tr("未配置：应用不产生、不保存、不发送任何诊断报告。", "Not configured: the app produces, stores, and sends no diagnostic reports."))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
@@ -156,7 +158,7 @@ struct SettingsView: View {
                         TextField(
                             "",
                             text: $diagDraft,
-                            prompt: Text("https://…（可选诊断上报端点）")
+                            prompt: Text(I18n.tr("https://…（可选诊断上报端点）", "https://… (optional diagnostics endpoint)"))
                         )
                         .labelsHidden()
                         .textFieldStyle(.roundedBorder)
@@ -174,13 +176,13 @@ struct SettingsView: View {
                         }
 
                         HStack {
-                            Button("保存") {
+                            Button(I18n.tr("保存", "Save")) {
                                 saveDiagnostics()
                             }
                             .disabled(!diagDraftIsValid)
 
                             if model.diagnosticsConfigured {
-                                Button("清除", role: .destructive) {
+                                Button(I18n.tr("清除", "Clear"), role: .destructive) {
                                     model.clearDiagnosticsEndpoint()
                                     diagDraft = ""
                                     diagSaveError = nil
@@ -188,7 +190,7 @@ struct SettingsView: View {
                             }
                         }
 
-                        Text("报告经脱敏且不含 token、cookie、API 载荷与聊天内容。")
+                        Text(I18n.tr("报告经脱敏且不含 token、cookie、API 载荷与聊天内容。", "Reports are redacted and contain no tokens, cookies, API payloads, or chat content."))
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -197,9 +199,9 @@ struct SettingsView: View {
 
                 SelfUpdateSection()
 
-                Section("关于") {
-                    LabeledContent("应用名称", value: AppIdentity.displayName)
-                    LabeledContent("版本", value: appVersion)
+                Section(I18n.tr("关于", "About")) {
+                    LabeledContent(I18n.tr("应用名称", "App Name"), value: AppIdentity.displayName)
+                    LabeledContent(I18n.tr("版本", "Version"), value: appVersion)
                     Text(AppIdentity.copyright)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -215,18 +217,18 @@ struct SettingsView: View {
                     showingLocalAgents = true
                 }
 
-                Button("关于 \(AppIdentity.displayName)…") {
+                Button(I18n.tr("关于 \(AppIdentity.displayName)…", "About \(AppIdentity.displayName)…")) {
                     NSApplication.shared.orderFrontStandardAboutPanel(nil)
                 }
 
                 Spacer()
-                Button("取消") {
+                Button(I18n.tr("取消", "Cancel")) {
                     closeSettingsWindow()
                 }
                 .keyboardShortcut(.cancelAction)
                 .disabled(isSaving)
 
-                Button(isSaving ? "正在验证…" : "保存") {
+                Button(isSaving ? I18n.tr("正在验证…", "Verifying…") : I18n.tr("保存", "Save")) {
                     submit()
                 }
                 .buttonStyle(.borderedProminent)
@@ -286,7 +288,10 @@ struct SettingsView: View {
                 .keyboardShortcut("6", modifiers: .command)
                 .tag(5)
         }
-        .frame(minWidth: 520, idealWidth: 520, maxWidth: 560, minHeight: 440)
+        .frame(minWidth: 640, idealWidth: 720, minHeight: 440)
+        // 团队外观偏好生效（macos-design-tokens）：设置窗口与主窗口共用同一 TeamPrefs 强调色与主题背景。
+        .tint(colorFromRgb(TeamPrefs.currentPalette(model.snapshot.stateRaw, dark: colorScheme == .dark).accent))
+        .background(colorFromRgb(TeamPrefs.currentPalette(model.snapshot.stateRaw, dark: colorScheme == .dark).bg))
         .background(SettingsWindowAccessor(box: windowBox))
         .onAppear {
             draftUrl = model.snapshot.cleanUrl ?? ""
@@ -309,7 +314,7 @@ struct SettingsView: View {
 
     private var diagLiveError: String? {
         guard !diagDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, !diagDraftIsValid else { return nil }
-        return "诊断上报端点仅接受合法 https 地址"
+        return I18n.tr("诊断上报端点仅接受合法 https 地址", "The diagnostics endpoint only accepts valid https addresses")
     }
 
     private func saveDiagnostics() {
@@ -318,7 +323,7 @@ struct SettingsView: View {
             diagDraft = saved
             diagSaveError = nil
         } else {
-            diagSaveError = "诊断端点保存失败，请检查地址后重试"
+            diagSaveError = I18n.tr("诊断端点保存失败，请检查地址后重试", "Failed to save the diagnostics endpoint; check the address and retry")
         }
     }
 

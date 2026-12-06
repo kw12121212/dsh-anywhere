@@ -166,6 +166,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/mutablestatelist-size-launchedeffect-showsnackba-28b7ba.yaml
+    x-tech-grep-dfac38:
+      title: 引入『模式只许出现在 X』类 tech 规则时立即全仓 grep 存量
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/x-tech-grep-dfac38.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -475,6 +480,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/windows-git-bash-ci-windows-latest-node-tar-zip-262f09.yaml
+    swift-0751db:
+      title: 脚本批量改写 Swift 源码时插值反斜杠按目标语言语义核对，勿让替换脚本二次转义
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/swift-0751db.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

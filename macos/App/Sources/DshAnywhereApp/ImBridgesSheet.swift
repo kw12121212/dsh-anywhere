@@ -439,7 +439,7 @@ struct QrLoginView: View {
                         .scaledToFit()
                         .frame(width: 200, height: 200)
                         .padding(10)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 8))
+                        .background(Color.white, in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
                         .accessibilityLabel(I18n.tr("微信登录二维码", "WeChat login QR code"))
                 }
                 HStack {

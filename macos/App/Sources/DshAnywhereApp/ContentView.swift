@@ -52,32 +52,149 @@ struct ContentView: View {
     @Bindable var model: AppSessionModel
     @Bindable var chrome: WindowChromeModel
     @Environment(\.openSettings) private var openSettings
-
-    private var appVersion: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
-    }
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         // 语言切换（macos-prefs-appearance）：读取 tick 建立观察，I18n 非观察对象、靠根 body 重算整树刷新文案
         let _ = model.localPrefs.languageTick
-        VStack(spacing: 0) {
-            topStatusBar
-            Divider()
-            if let banner = model.snapshot.noticeBanner {
-                noticeBannerView(banner)
-                Divider()
+        // 团队外观偏好生效（macos-design-tokens）：按本机明暗与 TeamPrefs 计算 .tint 与内容区背景；
+        // 未连接（无 state）回退 deepseek 默认；stateRaw 变化随 @Observable 快照自动重算。
+        let palette = TeamPrefs.currentPalette(model.snapshot.stateRaw, dark: colorScheme == .dark)
+        Group {
+            // 系统工具栏外壳（macos-toolbar-shell）：连接态三栏；非连接态全宽单页。
+            if case .connected = model.snapshot.screen {
+                shellRoot
+            } else {
+                fullPageRoot
             }
-            if let banner = model.snapshot.versionBanner, !model.snapshot.versionBannerDismissed {
-                versionBannerView(banner)
-                Divider()
-            }
-            mainContent
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .frame(minWidth: 560, minHeight: 380)
+        .frame(minWidth: 760, minHeight: 400)
+        .navigationTitle(navigationTitle)
+        .navigationSubtitle(navigationSubtitle)
+        .toolbar { windowToolbar }
+        .tint(colorFromRgb(palette.accent))
+        .background(colorFromRgb(palette.bg))
         .background(MainWindowAccessor(chrome: chrome))
         .task {
             model.startIfNeeded()
+        }
+        // 工具窗口中转（macos-commands-windows）：菜单命令经通知在此执行 openWindow。
+        .onReceive(NotificationCenter.default.publisher(for: .openToolWindow)) { note in
+            if let id = note.object as? String {
+                openWindow(id: id)
+            }
+        }
+    }
+
+    /// 窗口标题：连接态为所选聊天名（无选中回应用名），其余为应用名。
+    private var navigationTitle: String {
+        if case .connected = model.snapshot.screen, let entry = selectedEntry {
+            return entry.name
+        }
+        return AppIdentity.displayName
+    }
+
+    /// 副标题：连接状态文字（工具栏状态项另以符号+文字呈现，不只靠颜色）。
+    private var navigationSubtitle: String {
+        ConnectionCopy.statusText(model.snapshot.status)
+    }
+
+    /// 窗口工具栏（macos-toolbar-shell）：状态项（符号随状态变化）+ 刷新 + 设置。
+    @ToolbarContentBuilder
+    private var windowToolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            HStack(spacing: 4) {
+                Image(systemName: statusSymbol(model.snapshot.status))
+                    .foregroundStyle(statusColor(model.snapshot.status))
+                Text(ConnectionCopy.statusText(model.snapshot.status))
+            }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if model.snapshot.cleanUrl != nil {
+                Button {
+                    model.retry()
+                } label: {
+                    Label(I18n.tr("刷新", "Refresh"), systemImage: "arrow.clockwise")
+                }
+                .disabled(model.snapshot.isSubmitting)
+            }
+            Button {
+                openSettings()
+            } label: {
+                Label(I18n.tr("设置…", "Settings…"), systemImage: "gearshape")
+            }
+            .disabled(model.snapshot.isSubmitting)
+        }
+    }
+
+    /// 连接态外壳：全高侧栏 + 聊天内容 + 检查器；横幅在详情内容顶部。
+    private var shellRoot: some View {
+        NavigationSplitView(columnVisibility: $chrome.sidebarVisibility) {
+            TeamSidebarView(model: model)
+                .navigationSplitViewColumnWidth(
+                    min: MacosWindowState.minSidebarWidth,
+                    ideal: chrome.restoredSidebarWidth,
+                    max: MacosWindowState.maxSidebarWidth
+                )
+                .background(
+                    SidebarWidthReader { newWidth in
+                        chrome.updateLiveSidebarWidth(newWidth)
+                    }
+                )
+        } detail: {
+            detailRoot
+        }
+        .inspector(isPresented: $chrome.inspectorVisible) {
+            inspectorPlaceholder
+        }
+        .sheet(item: Binding(
+            get: { model.manage.sheet },
+            set: { model.manage.sheet = $0 }
+        )) { presented in
+            manageSheet(presented)
+        }
+    }
+
+    /// 非连接态全宽单页（保持不被三栏挤压，规格 macos-shell-three-column）。
+    private var fullPageRoot: some View {
+        VStack(spacing: 0) {
+            banners
+            mainContent
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    /// 详情内容：横幅 + 所选聊天（或无选中空状态）。
+    private var detailRoot: some View {
+        VStack(spacing: 0) {
+            banners
+            chatContentPlaceholder
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private var banners: some View {
+        if let banner = model.snapshot.noticeBanner {
+            noticeBannerView(banner)
+            Divider()
+        }
+        if let banner = model.snapshot.versionBanner, !model.snapshot.versionBannerDismissed {
+            versionBannerView(banner)
+            Divider()
+        }
+    }
+
+    /// 状态符号（macos-toolbar-shell）：形状随状态变化，不只靠颜色。
+    private func statusSymbol(_ status: MacosConnectionStatus) -> String {
+        switch status {
+        case .online:
+            return "checkmark.circle.fill"
+        case .connecting, .reconnecting:
+            return "hourglass"
+        case .disconnected, .authExpired, .forbiddenHost:
+            return "wifi.exclamationmark"
         }
     }
 
@@ -94,40 +211,14 @@ struct ContentView: View {
         }
     }
 
-    private var topStatusBar: some View {
-        HStack(spacing: 10) {
-            Circle()
-                .fill(statusColor(model.snapshot.status))
-                .frame(width: 9, height: 9)
-            Text(ConnectionCopy.statusText(model.snapshot.status))
-                .font(.subheadline.weight(.medium))
-            Text("· 版本 \(appVersion)")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Spacer()
-            if model.snapshot.cleanUrl != nil {
-                Button("刷新") {
-                    model.retry()
-                }
-                .disabled(model.snapshot.isSubmitting)
-            }
-            Button("设置…") {
-                openSettings()
-            }
-            .disabled(model.snapshot.isSubmitting)
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 10)
-    }
-
     private func versionBannerView(_ banner: DsbotVersions.Banner) -> some View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
-            Text("远端版本（DS-Bot \(banner.dsBot) / dsh \(banner.dsh)）与已测基准不一致，部分功能可能受限，仍可继续使用")
+            Text(I18n.tr("远端版本（DS-Bot \(banner.dsBot) / dsh \(banner.dsh)）与已测基准不一致，部分功能可能受限，仍可继续使用", "The remote versions (DS-Bot \(banner.dsBot) / dsh \(banner.dsh)) differ from the tested baseline; some features may be limited, but you can keep using the connection"))
                 .font(.callout)
             Spacer()
-            Button("关闭") {
+            Button(I18n.tr("关闭", "Close")) {
                 model.dismissVersionBanner()
             }
             .buttonStyle(.borderless)
@@ -145,7 +236,7 @@ struct ContentView: View {
         case .connecting:
             VStack(spacing: 12) {
                 ProgressView()
-                Text("正在连接…")
+                Text(I18n.tr("正在连接…", "Connecting…"))
                     .font(.headline)
                 if let cleanUrl = model.snapshot.cleanUrl {
                     Text(cleanUrl)
@@ -154,45 +245,15 @@ struct ContentView: View {
                 }
             }
             .padding(32)
-        case .connected:
-            // 三栏外壳（macos-shell-window）：侧栏与检查器为占位，内容区由
-            // macos-native-chat 填充；其余界面保持全宽单页。
-            shellView
         case .error(let reason):
             errorView(reason: reason)
         case .authExpired:
             reauthView
         case .forbiddenHost:
             forbiddenHostView
-        }
-    }
-
-    // MARK: - 三栏外壳（macos-shell-window）
-
-    private var shellView: some View {
-        NavigationSplitView(columnVisibility: $chrome.sidebarVisibility) {
-            TeamSidebarView(model: model)
-                .navigationSplitViewColumnWidth(
-                    min: MacosWindowState.minSidebarWidth,
-                    ideal: chrome.restoredSidebarWidth,
-                    max: MacosWindowState.maxSidebarWidth
-                )
-                .background(
-                    SidebarWidthReader { newWidth in
-                        chrome.updateLiveSidebarWidth(newWidth)
-                    }
-                )
-        } detail: {
-            chatContentPlaceholder
-        }
-        .inspector(isPresented: $chrome.inspectorVisible) {
-            inspectorPlaceholder
-        }
-        .sheet(item: Binding(
-            get: { model.manage.sheet },
-            set: { model.manage.sheet = $0 }
-        )) { presented in
-            manageSheet(presented)
+        case .connected:
+            // 经 body 分流到 shellRoot，此处不可达；显式列出保持穷举检查。
+            EmptyView()
         }
     }
 
@@ -217,16 +278,8 @@ struct ContentView: View {
                 title: folderTitle(target),
                 current: current
             )
-        case .browser(let botId):
-            BotBrowserSheet(model: model, botId: botId)
-        case .schedules(let botId):
-            SchedulesSheet(model: model, focusBotId: botId)
         case .imBridges:
             ImBridgesSheet(model: model)
-        case .usage(let ownerKey):
-            UsageSheet(model: model, focusBotId: ownerKey)
-        case .memory(let owner):
-            MemorySheet(model: model, owner: owner)
         case .botCapabilities(let botId):
             BotCapabilitiesSheet(model: model, botId: botId)
         }
@@ -259,8 +312,8 @@ struct ContentView: View {
 
         var title: String {
             switch self {
-            case .stats: return "运行统计"
-            case .exchanges: return "Bot 间消息记录"
+            case .stats: return I18n.tr("运行统计", "Run Stats")
+            case .exchanges: return I18n.tr("Bot 间消息记录", "Bot-to-bot message log")
             }
         }
 
@@ -309,33 +362,14 @@ struct ContentView: View {
         } else if let entry = selectedEntry, entry.kind == .room, model.roomChat.roomId == entry.id {
             RoomChatView(model: model, entry: entry)
         } else if let entry = selectedEntry {
-            VStack(spacing: 12) {
-                Image(systemName: "bubble.left.and.bubble.right")
-                    .font(.system(size: 32))
-                    .foregroundStyle(.secondary)
-                Text(entry.name)
-                    .font(.title2.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(32)
+            ContentUnavailableView(entry.name, systemImage: "bubble.left.and.bubble.right")
         } else {
-            VStack(spacing: 12) {
-                Image(systemName: "checkmark.circle.fill")
-                    .font(.system(size: 36))
-                    .foregroundStyle(.green)
-                Text(AppIdentity.displayName)
-                    .font(.title2.weight(.semibold))
-                if let cleanUrl = model.snapshot.cleanUrl {
-                    Text(cleanUrl)
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                }
-                Text("会话已建立，SSE 实时同步在线（revision \(model.snapshot.stateRevision ?? "-") · Bot \(model.snapshot.botCount) · 群聊 \(model.snapshot.roomCount)）")
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(32)
+            // 无选中空状态（macos-toolbar-shell）：去掉 revision/Bot 数等调试信息。
+            ContentUnavailableView(
+                I18n.tr("选择一个聊天", "Select a chat"),
+                systemImage: "bubble.left.and.bubble.right",
+                description: Text(I18n.tr("在左侧选择一个 Bot 或群聊开始对话", "Pick a Bot or group chat in the sidebar to start"))
+            )
         }
     }
 
@@ -365,7 +399,7 @@ struct ContentView: View {
             }
         } else {
             VStack(spacing: 10) {
-                Text("详情")
+                Text(I18n.tr("详情", "Details"))
                     .font(.headline)
                 Text(I18n.tr("选中一个 Bot 的私聊后可在此旁路提问", "Select a Bot chat to ask on the side here"))
                     .font(.callout)
@@ -382,26 +416,26 @@ struct ContentView: View {
         let isValidInput = liveError == nil
 
         return VStack(alignment: .leading, spacing: 14) {
-            Text("欢迎使用 \(AppIdentity.displayName)")
+            Text(I18n.tr("欢迎使用 \(AppIdentity.displayName)", "Welcome to \(AppIdentity.displayName)"))
                 .font(.title2.weight(.semibold))
 
             if invalidConfig {
                 HStack(spacing: 8) {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
-                    Text("已有配置无效或已损坏，请重新填写地址。")
+                    Text(I18n.tr("已有配置无效或已损坏，请重新填写地址。", "The saved config is invalid or corrupted; enter the address again."))
                         .font(.callout)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+                .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
             }
 
-            Text("请粘贴在 DSH 主机上运行 dsh-url 或 dsh web 输出的地址，系统会仅保存去掉 token 的干净地址。")
+            Text(I18n.tr("请粘贴在 DSH 主机上运行 dsh-url 或 dsh web 输出的地址，系统会仅保存去掉 token 的干净地址。", "Paste the address printed by dsh-url or dsh web on the DSH host; only the clean address without the token is saved."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            TextField("粘贴 dsh-url 或 dsh web 输出的地址", text: $model.urlInput)
+            TextField(I18n.tr("粘贴 dsh-url 或 dsh web 输出的地址", "Paste the address from dsh-url or dsh web"), text: $model.urlInput)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit {
                     if isValidInput && !model.snapshot.isSubmitting {
@@ -421,7 +455,7 @@ struct ContentView: View {
             }
 
             HStack {
-                Button(model.snapshot.isSubmitting ? "正在连接…" : "开始使用") {
+                Button(model.snapshot.isSubmitting ? I18n.tr("正在连接…", "Connecting…") : I18n.tr("开始使用", "Get Started")) {
                     model.submitUrl()
                 }
                 .buttonStyle(.borderedProminent)
@@ -432,36 +466,28 @@ struct ContentView: View {
         .padding(32)
     }
 
+    /// 连接失败空状态（macos-toolbar-shell）：ContentUnavailableView + 动作按钮。
     private func errorView(reason: ProbeFailureReason) -> some View {
-        VStack(spacing: 14) {
-            Image(systemName: "wifi.exclamationmark")
-                .font(.system(size: 36))
-                .foregroundStyle(.orange)
-            Text(ConnectionCopy.probeReasonTitle(reason))
-                .font(.title3.weight(.semibold))
-            if let cleanUrl = model.snapshot.cleanUrl {
-                Text(cleanUrl)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+        let lines = [model.snapshot.cleanUrl, model.snapshot.errorHint]
+            .compactMap { $0 }
+            .joined(separator: "\n")
+        return ContentUnavailableView {
+            Label(ConnectionCopy.probeReasonTitle(reason), systemImage: "wifi.exclamationmark")
+        } description: {
+            if !lines.isEmpty {
+                Text(lines)
             }
-            if let hint = model.snapshot.errorHint {
-                Text(hint)
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            HStack(spacing: 12) {
-                Button("重试") {
+        } actions: {
+            HStack {
+                Button(I18n.tr("重试", "Retry")) {
                     model.retry()
                 }
                 .buttonStyle(.borderedProminent)
-                Button("修改地址") {
+                Button(I18n.tr("修改地址", "Change Address")) {
                     openSettings()
                 }
             }
         }
-        .frame(maxWidth: 460)
-        .padding(32)
     }
 
     private var reauthView: some View {
@@ -469,32 +495,33 @@ struct ContentView: View {
         let isValidInput = liveError == nil
 
         return VStack(alignment: .leading, spacing: 14) {
-            Text("需要重新认证")
+            Text(I18n.tr("需要重新认证", "Re-authentication Required"))
                 .font(.title3.weight(.semibold))
 
             if model.snapshot.migratedFromElectron {
                 HStack(alignment: .top, spacing: 8) {
                     Image(systemName: "arrow.triangle.2.circlepath.circle.fill")
                         .foregroundStyle(.blue)
-                    Text("已从原版 \(AppIdentity.displayName) 自动带入连接地址\(model.snapshot.migratedDiagnosticsEndpoint ? "与诊断上报端点" : "")。出于安全隔离，会话凭据未迁移，请粘贴新的 dsh-url 地址完成重新认证。")
+                    Text(I18n.tr("已从原版 \(AppIdentity.displayName) 自动带入连接地址\(model.snapshot.migratedDiagnosticsEndpoint ? I18n.tr("与诊断上报端点", " and the diagnostics endpoint") : "")。出于安全隔离，会话凭据未迁移，请粘贴新的 dsh-url 地址完成重新认证。",
+                "The connection address\(model.snapshot.migratedDiagnosticsEndpoint ? I18n.tr("与诊断上报端点", " and the diagnostics endpoint") : "") was imported from the original \(AppIdentity.displayName). For security isolation, session credentials were not migrated; paste a fresh dsh-url address to re-authenticate."))
                         .font(.callout)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                .background(Color.blue.opacity(0.1), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
             }
 
             if let cleanUrl = model.snapshot.cleanUrl {
-                Text("当前地址：\(cleanUrl)")
+                Text(I18n.tr("当前地址：\(cleanUrl)", "Current address: \(cleanUrl)"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-            Text("当前 dsh 会话已失效或未建立。请在 DSH 主机上运行 dsh-url 获取新的带 token 地址并粘贴到下方，无需重启即可恢复。")
+            Text(I18n.tr("当前 dsh 会话已失效或未建立。请在 DSH 主机上运行 dsh-url 获取新的带 token 地址并粘贴到下方，无需重启即可恢复。", "The current dsh session is missing or expired. Run dsh-url on the DSH host for a fresh token URL and paste it below to recover without restarting."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
 
-            TextField("粘贴 dsh-url 输出的新地址", text: $model.urlInput)
+            TextField(I18n.tr("粘贴 dsh-url 输出的新地址", "Paste the new address from dsh-url"), text: $model.urlInput)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit {
                     if isValidInput && !model.snapshot.isSubmitting {
@@ -514,13 +541,13 @@ struct ContentView: View {
             }
 
             HStack {
-                Button(model.snapshot.isSubmitting ? "正在认证…" : "重新认证") {
+                Button(model.snapshot.isSubmitting ? I18n.tr("正在认证…", "Authenticating…") : I18n.tr("重新认证", "Re-authenticate")) {
                     model.submitUrl()
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!isValidInput || model.snapshot.isSubmitting)
 
-                Button("修改地址") {
+                Button(I18n.tr("修改地址", "Change Address")) {
                     openSettings()
                 }
                 .disabled(model.snapshot.isSubmitting)
@@ -530,34 +557,24 @@ struct ContentView: View {
         .padding(32)
     }
 
+    /// Host 未受信任空状态（macos-toolbar-shell）：ContentUnavailableView + 动作按钮。
     private var forbiddenHostView: some View {
-        VStack(spacing: 14) {
-            Image(systemName: "hand.raised.fill")
-                .font(.system(size: 36))
-                .foregroundStyle(.red)
-            Text("Host 未受信任")
-                .font(.title3.weight(.semibold))
-            Text("请在 DSH 主机的 dsh web --trusted-host 参数中加入当前访问的主机名。")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-            if let cleanUrl = model.snapshot.cleanUrl {
-                Text(cleanUrl)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-            HStack(spacing: 12) {
-                Button("重试") {
+        ContentUnavailableView {
+            Label(I18n.tr("Host 未受信任", "Host Not Trusted"), systemImage: "hand.raised.fill")
+        } description: {
+            Text(I18n.tr("请在 DSH 主机的 dsh web --trusted-host 参数中加入当前访问的主机名。", "Add the hostname you're visiting to dsh web --trusted-host on the DSH host.")
+                 + (model.snapshot.cleanUrl.map { "\n\($0)" } ?? ""))
+        } actions: {
+            HStack {
+                Button(I18n.tr("重试", "Retry")) {
                     model.retry()
                 }
                 .buttonStyle(.borderedProminent)
-                Button("修改地址") {
+                Button(I18n.tr("修改地址", "Change Address")) {
                     openSettings()
                 }
             }
         }
-        .frame(maxWidth: 460)
-        .padding(32)
     }
 
     private func statusColor(_ status: MacosConnectionStatus) -> Color {

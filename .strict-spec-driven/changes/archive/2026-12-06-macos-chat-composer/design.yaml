@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-chat-composer
+approach:
+  - '气泡贴右：BubbleView 改为外层 .frame(maxWidth: .infinity, alignment: fromUser ? .trailing : .leading)、内层限宽 560，列表行全宽后用户气泡右贴边；发送箱行 OutboxRowView 重排为与确认气泡同样的气泡本体（同底色/内边距/圆角/限宽/右对齐，文本 textSelection）+ 气泡外的状态行（发送中/已发送等待确认/未发送+重试删除），确认时状态行消失而气泡位置尺寸不变即不跳动。输入框统一：ComposerTextEditor 的 makeNSView 建 ComposerTextView 后按 NSTextView 标准滚动装配（isVerticallyResizable、container widthTracksTextView、documentView 装入 NSScrollView、垂直滚动条 autohide、bezel 边框），SwiftUI 侧 .frame(minHeight:52, maxHeight:120) 继续限高；占位符与发送禁用共用新增 onTextChange 回传（NSTextView textDidChange 外抛），ChatView/AgentChatView/SideChatView 以 @State 文本驱动 ZStack 叠加占位文案与 .disabled(trimmed.isEmpty)；Agent 与 Side chat 删除本地单行 TextField 改用同一组件，enterToSend 传 model.snapshot.enterToSend，onSend 返回剩余文本语义与私聊一致。拖放：onDrop 的 isTargeted 绑定 @State 高亮（accent 低透明度背景），providers 经 loadItem(forTypeIdentifier: fileURL) 取 NSURL/URL/Data 分支，URL(dataRepresentation:) 或 as URL 取 lastPathComponent（系统已按需百分号解码，空格与中文路径可用）。粘贴：onPasteCommand 按 provider.registeredTypeIdentifiers 解析 UTType 取 preferredFilenameExtension 与 preferredMIMEType 命名 clipboard.<ext>。代码块：CodeBlockView 加 @State hovering 经 .onHover 控制复制按钮 opacity（0/1，仍可命中），常驻占地消失。右键菜单：ToolCardView 复制摘要、ChatItemView 的图片/文件/呈递文件行在既有打开动作外加复制文件名、OutboxRowView 按状态提供重试/删除同款菜单项'
+  - '气泡贴右：BubbleView 改为外层 .frame(maxWidth: .infinity, alignment: fromUser ? .trailing : .leading)、内层限宽 560，列表行全宽后用户气泡右贴边；发送箱行 OutboxRowView 重排为与确认气泡同样的气泡本体（同底色/内边距/圆角/限宽/右对齐/正文字号、同样接入 flat 平铺偏好，文本 textSelection 无行数上限）+ 气泡外的状态行（发送中/已发送等待确认/未发送+重试删除），确认时状态行消失而气泡位置尺寸不变即不跳动。输入框统一：ComposerTextEditor 拆为 SwiftUI 包装层（占位符叠加 + @State 文本 + onTextChange 外抛 + sendTarget 配对标识）与 ComposerTextEditorCore（NSTextView 标准滚动装配：isVerticallyResizable、container widthTracksTextView、documentView 装入 NSScrollView、垂直滚动条 autohide、bezel 边框），SwiftUI 侧 .frame(minHeight, maxHeight:120) 继续限高；Agent 与 Side chat 删除本地单行 TextField 改用同一组件，enterToSend 传 model.snapshot.enterToSend，onSend 返回剩余文本语义与私聊一致；发送按钮经 .composerSendNow 通知触发，通知 object 携带 sendTarget（chat:/room:/agent:/side: 前缀 + id）由对应输入组件比对响应——同屏多输入组件不互相误触发，且按钮不依赖焦点保持可用（未带标识的旧通知回退 firstResponder 聚焦守卫兜底）。拖放：onDrop 的 isTargeted 绑定 @State 高亮（accent 低透明度背景），providers 经 loadItem(forTypeIdentifier: fileURL) 取 NSURL/URL/Data 分支，URL(dataRepresentation:) 或 as URL 取 lastPathComponent（系统已按需百分号解码，空格与中文路径可用）。粘贴：onPasteCommand 按 registeredTypeIdentifiers 中首个 conforms(to:.image) 的 UTType 取扩展名（jpeg 归一为 jpg）与 MIME 命名 clipboard.<ext>。代码块：CodeBlockView 加 @State hovering 经 .onHover 控制复制按钮 opacity（0/1，布局空间保持稳定、悬停期间可点击）。右键菜单：ToolCardView 复制摘要、ChatItemView 的图片/文件/呈递文件行提供打开与复制文件名、OutboxRowView 按状态提供重试/删除同款菜单项'
+decisions:
+  bubble-frame-inside-out:
+    decision: BubbleView 双层帧：外层全宽负责对齐（用户贴右、Bot 靠左），内层 560 限宽负责内容
+    rationale: 单层 frame(maxWidth:560, alignment:) 只把 560 宽的框架对齐，列表行本身不是全宽，用户气泡实际悬在左侧；外层 .infinity 先铺满行再对齐内层限宽气泡，是 SwiftUI 语义上唯一能让贴右成立的组合，且不影响 Bot 气泡靠左
+  outbox-status-below-bubble:
+    decision: 发送箱行状态控件放气泡本体之外（下方），气泡本体与确认后 BubbleView 同样式同位置（含 flat 偏好与正文字号）
+    rationale: 状态在气泡内部时确认会改变气泡高度产生跳动；下沉到气泡外后确认只移除状态行，气泡的位置与尺寸不变，满足『确认时不跳动』；flat 偏好下待发送行同样去底色收窄内边距，平铺模式确认前后观感一致
+  composer-scrollview-standard-assembly:
+    decision: ComposerTextEditor 按 NSTextView 标准滚动装配包 NSScrollView，占位符与文本状态经 onTextChange 外抛由 SwiftUI 叠加；发送按钮与输入框经 composerSendNow 的 object 标识配对
+    rationale: NSTextView 原生支持垂直弹性与容器宽度跟随，标准装配即可获得多行滚动；占位符 NSTextView 无原生支持，经 onTextChange 在 SwiftUI 层叠加可与三处调用点共用同一实现，同时驱动空文本禁用发送；通知配对标识让同屏多个输入组件（主聊天、旁路面板、Agent、群聊）的按钮各发各的，不依赖 AppKit 焦点语义，评审 S1/S2 的静默失效兜底
+alternatives: []
+risks:
+  - ComposerTextView 换滚动容器后 @ 补全浮层定位与焦点行为需在 swift build 与真机核对（RoomChatView 依赖 mention 句柄）；拖放 loadItem 回调在非主线程，附件添加沿用既有 Task { @MainActor } 模式

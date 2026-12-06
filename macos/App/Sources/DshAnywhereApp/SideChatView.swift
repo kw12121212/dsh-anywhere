@@ -55,18 +55,35 @@ struct SideChatPanelView: View {
             }
             Divider()
             VStack(alignment: .leading, spacing: 6) {
-                TextField(I18n.tr("旁路提问（不打断 Bot 工作）…", "Ask on the side (won't interrupt work)…"), text: $questionText)
-                    .onSubmit {
-                        guard !side.asking else { return }
-                        send()
-                    }
+                // 统一输入组件（macos-chat-composer）：多行滚动、占位符、遵守 enterToSend、空文本禁发。
+                ComposerTextEditor(
+                    enterToSend: model.snapshot.enterToSend,
+                    placeholder: I18n.tr("旁路提问（不打断 Bot 工作）…", "Ask on the side (won't interrupt work)…"),
+                    onSend: { text in
+                        guard !side.asking else { return text }
+                        // 最近消息快照（私聊当前已加载行的尾部 5 条）。
+                        var recent: [(fromUser: Bool, text: String)] = []
+                        for item in model.chat.items.suffix(5) {
+                            if case .message(let m) = item {
+                                recent.append((m.fromUser, m.markdown))
+                            }
+                        }
+                        side.ask(text, recentMessages: recent)
+                        return ""
+                    },
+                    onTextChange: { questionText = $0 },
+                    sendTarget: "side:\(botId ?? "")"
+                )
+                .frame(minHeight: 40, maxHeight: 120)
                 HStack {
                     Text(I18n.tr("基于目前进度回答，未运行任何工具；不接受附件", "Answers from current progress, no tools; attachments not supported"))
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button(I18n.tr("提问", "Ask")) { send() }
-                        .disabled(questionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || side.asking)
+                    Button(I18n.tr("提问", "Ask")) {
+                        NotificationCenter.default.post(name: .composerSendNow, object: "side:\(botId ?? "")")
+                    }
+                    .disabled(questionText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || side.asking)
                 }
             }
             .padding(10)
@@ -115,17 +132,4 @@ struct SideChatPanelView: View {
         }
     }
 
-    private func send() {
-        let text = questionText
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        questionText = ""
-        // 最近消息快照（私聊当前已加载行的尾部 5 条）。
-        var recent: [(fromUser: Bool, text: String)] = []
-        for item in model.chat.items.suffix(5) {
-            if case .message(let m) = item {
-                recent.append((m.fromUser, m.markdown))
-            }
-        }
-        side.ask(text, recentMessages: recent)
-    }
 }

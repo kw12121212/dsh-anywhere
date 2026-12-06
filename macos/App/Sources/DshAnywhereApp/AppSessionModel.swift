@@ -308,6 +308,41 @@ final class AppSessionModel {
         }
     }
 
+    // MARK: - 菜单命令（macos-commands-windows）
+
+    /// 停止当前选中聊天的工作：私聊停止该 Bot，群停止全部成员；无选中或未在运行时不可用。
+    var canStopCurrentSelection: Bool {
+        guard snapshot.screen == .connected, let id = sidebar.selection,
+              let entry = snapshot.team?.sections.flatMap(\.entries).first(where: { $0.id == id }) else {
+            return false
+        }
+        switch entry.kind {
+        case .bot: return entry.working
+        case .room: return !roomChat.workingMembers.isEmpty
+        }
+    }
+
+    func stopCurrentSelection() {
+        guard snapshot.screen == .connected, let id = sidebar.selection,
+              let entry = snapshot.team?.sections.flatMap(\.entries).first(where: { $0.id == id }) else {
+            return
+        }
+        switch entry.kind {
+        case .bot: chat.stop()
+        case .room: roomChat.stopAll()
+        }
+    }
+
+    /// 上/下一个聊天（⌃⌘↑/↓）：在侧栏条目扁平序列中移动选中。
+    func selectAdjacentChat(_ offset: Int) {
+        let entries = snapshot.team?.sections.flatMap(\.entries) ?? []
+        guard !entries.isEmpty else { return }
+        let ids = entries.map(\.id)
+        let index = sidebar.selection.flatMap { ids.firstIndex(of: $0) } ?? (offset > 0 ? -1 : 0)
+        let next = ids[(index + offset + ids.count) % ids.count]
+        selectChatById(next)
+    }
+
     // MARK: - 私聊透传（macos-bot-chat）
 
     func fetchChatPage(botId: String) async -> DsbotModels.ChatPage? {

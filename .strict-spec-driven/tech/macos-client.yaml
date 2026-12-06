@@ -98,3 +98,17 @@ rules:
     enforcement:
       method: test
       detail: DshCore ManageWrites：补丁登记/清理/overlay(state)；MacosSessionController.setStateDecorator+reemitState 注入；DshCore 测试覆盖叠加、插入、set-main、null 清除、清理恢复与新 state 重叠加
+  macos-app-color-literals-in-design-system:
+    strength: MUST
+    statement: macos/App 的 SwiftUI Color 字面量（Color(red:green:blue:) 与固定十六进制换算）只允许出现在 DesignSystem.swift（BotPalette/Metrics/AppSemantic/accentSwatch 等设计系统定义处）；Bot 颜色名→Color 的映射必须唯一经 BotPalette（身份色走 DesignTokens.botColor；Bot 外观 12 色展示经 BotPalette.displayColor 回退 DshCore BotManage.colorRgb，与 Android 选色器同源）；新增语义状态色一律经 AppSemantic 由 DesignTokens.SEMANTIC 派生，存量语义色在其主责变更或被触碰时迁移；圆角一律经 Metrics 刻度取值（存量数字字面量已归零，仅微型装饰图形可例外并注明）；新增代码的间距与内边距经 Metrics 刻度取值，存量 padding 在被触碰或其主责计划变更改造时迁移；DshCore DesignTokens 常量必须由 DesignTokensTests 对仓库根 testdata/design/tokens.json 逐项锁定（#filePath 定位，禁复制令牌文件进包）
+    rationale: shared-design-tokens 已把 testdata/design/tokens.json 定为跨端唯一真相源；macos-ui-polish 前四份互不一致的 Bot 颜色映射与 4/5/6/8/10 混用圆角正是缺乏该规则的直接后果，Android 端同类规则（app-color-literals-in-theme）已验证可执行；语义色与间距按新增代码立即执行、存量渐进迁移，避免单变更无限扩面
+    enforcement:
+      method: review
+      detail: 评审检查 macos/App 源码：除 DesignSystem.swift 外无 Color(red:green:blue:) 字面量与十六进制换算；cornerRadius 数字字面量归零（微型装饰例外须注明）；Bot 颜色映射仅 BotPalette 一处；swift test --package-path macos/Core 含 DesignTokensTests 对 tokens.json 的逐项断言
+    examples:
+      good:
+        - ChatView 群成员色点经 BotPalette.color(name:fallback:) 取值，卡片圆角用 Metrics.radiusMD
+      bad:
+        - '在某个视图内新写 switch colorName { case "red": return Color(red:...) } 私有映射或 Color(hex:) 便捷构造'
+    exceptions:
+      - 图片与系统控件不可避免的动态取色（如 NSImage 平均色）与微型装饰图形半径（如 ViewCardViews 1.5）不在本规则内

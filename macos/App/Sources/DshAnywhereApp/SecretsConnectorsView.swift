@@ -169,7 +169,7 @@ private struct SecretsListView: View {
                     Text("1Password")
                         .font(.caption2)
                         .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Color(nsColor: .quaternaryLabelColor), in: RoundedRectangle(cornerRadius: 4))
+                        .background(Color(nsColor: .quaternaryLabelColor), in: RoundedRectangle(cornerRadius: Metrics.radiusSM))
                     let status = SecretsSettings.externalStatusLabel(
                         pending: entry.externalPending, ready: entry.externalReady, error: entry.externalError
                     )
@@ -179,7 +179,7 @@ private struct SecretsListView: View {
                             .padding(.horizontal, 6).padding(.vertical, 1)
                             .background(
                                 entry.externalError ? Color.red.opacity(0.15) : Color(nsColor: .quaternaryLabelColor),
-                                in: RoundedRectangle(cornerRadius: 4)
+                                in: RoundedRectangle(cornerRadius: Metrics.radiusSM)
                             )
                             .foregroundStyle(entry.externalError ? .red : .secondary)
                     }
@@ -242,23 +242,24 @@ private struct SecretsListView: View {
             Toggle(I18n.tr("所有 Bot 可用", "Available to all Bots"), isOn: $newAllMode)
             if !newAllMode {
                 ForEach(bots, id: \.id) { bot in
-                    Button {
-                        if newPicked.contains(bot.id) { newPicked.remove(bot.id) } else { newPicked.insert(bot.id) }
-                    } label: {
+                    Toggle(isOn: Binding(
+                        get: { newPicked.contains(bot.id) },
+                        set: { on in
+                            if on { newPicked.insert(bot.id) } else { newPicked.remove(bot.id) }
+                        }
+                    )) {
                         HStack(spacing: 6) {
-                            Image(systemName: newPicked.contains(bot.id) ? "checkmark.square.fill" : "square")
-                                .foregroundStyle(newPicked.contains(bot.id) ? Color.accentColor : Color.secondary)
                             Text(bot.name)
                             Spacer()
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .toggleStyle(.checkbox)
                 }
             }
             HStack {
                 Spacer()
-                Button(I18n.tr("取消", "Cancel")) { adding = false }
+                Button(I18n.tr("取消", "Cancel")) { adding = false }.keyboardShortcut(.cancelAction)
                 Button(I18n.tr("保存", "Save")) {
                     let scope: SecretsSettings.Scope = newAllMode ? .all : .bots(Array(newPicked))
                     act("secrets:set", "secret-set",
@@ -294,7 +295,7 @@ private struct SecretsListView: View {
             if replacingSaved { Text(I18n.tr("已保存。", "Saved.")).font(.caption).foregroundStyle(.secondary) }
             HStack {
                 Spacer()
-                Button(I18n.tr("取消", "Cancel")) { replacing = nil }
+                Button(I18n.tr("取消", "Cancel")) { replacing = nil }.keyboardShortcut(.cancelAction)
                 Button(I18n.tr("保存", "Save")) {
                     guard let name = replacing?.name else { return }
                     act("secrets:replace", "secret-set", SecretsSettings.Requests.replaceValue(name, replaceValue)) {
@@ -464,7 +465,7 @@ private struct ConnectorsListView: View {
                 signInCodeField(row, address: nil)
             }
             .padding(8)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
         case .device(let userCode, let verificationUri):
             VStack(alignment: .leading, spacing: 4) {
                 Text(I18n.tr("设备码：", "Device code: ") + userCode).font(.callout.weight(.medium)).monospaced()
@@ -493,7 +494,7 @@ private struct ConnectorsListView: View {
                 signInCodeField(row, address: nil)
             }
             .padding(8)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
         }
     }
 
@@ -767,7 +768,7 @@ private struct ConnectorsListView: View {
             .font(.caption)
         }
         .padding(8)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 
     @ViewBuilder
@@ -836,7 +837,7 @@ private struct ConnectorsListView: View {
             .font(.caption)
         }
         .padding(8)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 
     @ViewBuilder
@@ -863,7 +864,7 @@ private struct ConnectorsListView: View {
                 }
             }
             .padding(8)
-            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
+            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
         }
     }
 

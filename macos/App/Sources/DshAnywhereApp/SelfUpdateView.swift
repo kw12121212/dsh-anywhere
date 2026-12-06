@@ -149,7 +149,7 @@ final class SelfUpdateModel {
             try? FileManager.default.removeItem(at: probe)
         } else {
             phase = .failed(I18n.tr(
-                "目标目录不可写（应用不在可写位置）。请从更新源下载 zip 解压后手动替换。",
+                I18n.tr("目标目录不可写（应用不在可写位置）。请从更新源下载 zip 解压后手动替换。", "The target directory isn't writable (the app isn't in a writable location). Download the zip from the update source, extract, and replace manually."),
                 "The app folder is not writable. Download the zip from the update source and replace the app manually."))
             return
         }

@@ -148,7 +148,7 @@ public enum TeamPrefs {
         Palette(bg: hex(bg), bubble: hex(bubble), card: hex(card), text: hex(text), user: hex(user), userText: hex(userText), accent: hex(accent))
     }
 
-    /// 网页端 themes.js 的四套主题。
+    /// 网页端 themes.js 的主题（0.4.3 起五套，与 DesignTokens.themes 一致）。
     static let themes: [String: Theme] = [
         "deepseek": Theme(
             label: "DeepSeek",
@@ -170,9 +170,15 @@ public enum TeamPrefs {
             light: pal("#f7f9fc", "#e5ebf5", "#ffffff", "#121826", "#1e3a8a", "#ffffff", "#1e86ff"),
             dark: pal("#0b1020", "#1a2340", "#141c33", "#e8edf7", "#3b6fd8", "#ffffff", "#4f9dff")
         ),
+        // 0.4.3 新增的第五套内置主题（dsbot043-appearance）。
+        "fei": Theme(
+            label: "Fei",
+            light: pal("#faf6ee", "#efe8db", "#fdfbf7", "#211f1b", "#e2eeec", "#163f46", "#1e8294"),
+            dark: pal("#1d1c19", "#2d2b26", "#27251f", "#f2ede3", "#1f4a51", "#e6f1f0", "#3fa9ba")
+        ),
     ]
 
-    public static var themeIds: [String] { ["deepseek", "mono", "paper", "moonlight"] }
+    public static var themeIds: [String] { ["deepseek", "mono", "paper", "moonlight", "fei"] }
 
     public static func themeLabel(_ id: String) -> String {
         themes[id]?.label ?? id

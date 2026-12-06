@@ -1,0 +1,39 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-sidebar-list
+sections:
+  Implementation:
+    impl-sidebar-list:
+      text: TeamSidebarView：teamList 改 List(selection:)+.listStyle(.sidebar)（tag=entry.id、set 桥接 selectChatById、↑/↓ 键盘选择）；命名分组 Section(isExpanded:) 写穿 section-save（搜索恒展开）、未分组普通 Section，分组头保留拖动排序与右键管理；行去 Button 包装、AvatarPhotoThumb 照片头像、工作中改图标、右键菜单补 标记已读/置顶/移动分组/停止工作/设置
+      status: complete
+  Testing:
+    test-app-build:
+      text: swift build --package-path macos/App
+      status: complete
+      command: swift build --package-path macos/App
+    test-core:
+      text: swift test --package-path macos/Core（含 TeamSidebarNoticesTests 回归）
+      status: complete
+      command: swift test --package-path macos/Core
+    test-full-regression:
+      text: 完整回归命令
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    verify-code-evidence:
+      text: grep 证据：TeamSidebarView 无 ScrollView+LazyVStack 按钮列表（为 List(selection:)）；右键菜单含置顶/移动分组/停止工作；AvatarPhotoThumb 用于行首
+      status: complete
+      command: grep -n "List(selection" macos/App/Sources/DshAnywhereApp/TeamSidebarView.swift
+    verify-ready:
+      text: ready 与 verify 通过
+      status: complete
+      command: strict-spec-cli ready macos-sidebar-list && strict-spec-cli verify macos-sidebar-list
+    verify-archive-readiness:
+      text: 归档前核对 delta spec 与实现一致；键盘选择/折叠/头像视觉验收或按先例登记补验
+      status: complete
+      command: strict-spec-cli verify macos-sidebar-list
+testing_gates:
+  validation_task: test-full-regression
+  unit_test_task: test-core

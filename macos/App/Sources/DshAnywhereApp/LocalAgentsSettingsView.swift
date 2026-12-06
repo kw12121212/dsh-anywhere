@@ -117,7 +117,7 @@ struct LocalAgentsSettingsView: View {
                     }
                 }
                 .padding(8)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
             }
             Text(I18n.tr("未登录的 Agent 请在电脑终端运行登录命令后刷新。", "For a signed-out Agent, run the sign-in command in a terminal on this computer, then refresh."))
                 .font(.caption2)
@@ -219,7 +219,7 @@ struct LocalAgentsSettingsView: View {
                     }
                 }
                 .padding(8)
-                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 6))
+                .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
             }
         }
         .sheet(item: $editing) { draft in

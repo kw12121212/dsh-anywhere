@@ -94,7 +94,7 @@ struct RepairCardView: View {
             }
         }
         .padding(10)
-        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
         .padding(.horizontal, 12)
     }
 }
@@ -154,7 +154,7 @@ private struct ComputerAskRow: View {
             }
         }
         .padding(10)
-        .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+        .background(Color.blue.opacity(0.08), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 }
 

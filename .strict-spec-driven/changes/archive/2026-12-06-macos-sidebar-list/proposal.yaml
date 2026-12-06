@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-sidebar-list
+  status: proposed
+summary:
+  what:
+    - macOS 团队侧栏改原生 List：条目列表由 ScrollView+LazyVStack 按钮改为 List(selection:)+.listStyle(.sidebar)（点击与 ↑/↓ 键盘选择驱动既有 selectChatById）；命名分组用 Section(isExpanded:) 折叠（写穿 section-save，搜索时保持全展开）；行内头像改 AvatarPhotoThumb 照片头像（无照片回退 Bot 色圈）；工作中与未读指示改用图标形状区分（不只靠颜色）；条目右键菜单补齐既有操作（标记已读、置顶切换、移动分组、停止工作、打开设置）；保留自定义侧栏搜索框（⌘K 聚焦与即时过滤不变）与 TeamSidebarModel 排序/置顶/已读/分组拖动行为
+  why:
+    - macos-ui-polish 计划变更 macos-sidebar-list：现状侧栏是自绘按钮列表无键盘导航、无系统侧栏观感；头像只用色圈不用照片；工作中/未读仅颜色区分；右键只有详情/设置两项
+scope:
+  in:
+    - 'macos/App：TeamSidebarView teamList 改 List(selection:)（tag=entry.id，set 走 selectChatById）；sectionHeader 适配 Section 头（折叠写穿）；entryRow 去 Button 包装、加 AvatarPhotoThumb(photo: entry.avatar, color:)、工作中改 smallcircle.filled.circle 图标、右键菜单补 set-flags 置顶/TeamSections.moveEntry 移动分组/停止工作/标记已读；群聊条目置顶用同端点'
+  out:
+    - 本地化与无障碍收尾（macos-l10n-a11y）；群发言者照片头像（RoomChat 协议无 avatar 字段，登记不可行）；搜索框改 .searchable（macOS 14 无法程序化聚焦会破坏 ⌘K 规格，保留自定义实现）；Android/Windows/Electron 端；TeamSidebarModel 行为语义
+unchanged_behavior:
+  - TeamSidebarModel 排序、置顶、已读持久化、分组拖动（section-order）与折叠写穿语义不变；⌘K 聚焦与即时过滤、无结果提示不变；分组新建/重命名/删除二次确认不变；DSH Agent 区块与底部菜单不变；macos-app 其余需求不动
+roadmap:
+  milestone: macos-ui-polish
+  planned_change: macos-sidebar-list

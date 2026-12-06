@@ -76,7 +76,7 @@ struct DeepNodeView: View {
             )
             sandbox
                 .frame(height: sandbox.height)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .clipShape(RoundedRectangle(cornerRadius: Metrics.radiusMD))
         case "slider":
             SliderInputView(node: node, ctx: ctx)
         case "number":
@@ -232,7 +232,7 @@ private struct CalloutView: View {
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(8)
-        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 6))
+        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
     }
 
     private var tint: Color {
@@ -592,31 +592,46 @@ private struct OptionsAnswerView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(options, id: \.label) { opt in
-                Button {
-                    if multi {
-                        if picked.contains(opt.label) {
-                            picked.remove(opt.label)
-                        } else {
-                            picked.insert(opt.label)
+                if multi {
+                    // 多选：原生复选框（macos-l10n-a11y）。
+                    Toggle(isOn: Binding(
+                        get: { picked.contains(opt.label) },
+                        set: { on in
+                            if on { picked.insert(opt.label) } else { picked.remove(opt.label) }
                         }
-                    } else {
+                    )) {
+                        HStack(spacing: 6) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(opt.label).foregroundStyle(.primary)
+                                if let d = opt.description {
+                                    Text(d).font(.caption2).foregroundStyle(.secondary)
+                                }
+                            }
+                            Spacer()
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .toggleStyle(.checkbox)
+                } else {
+                    Button {
                         // 单选即交
                         ctx.answer(node.string("id") ?? "", .options(selected: [opt.label]))
-                    }
-                } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: multi ? (picked.contains(opt.label) ? "checkmark.square.fill" : "square") : "circle")
-                            .foregroundStyle(multi && picked.contains(opt.label) ? Color.accentColor : Color.secondary)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(opt.label).foregroundStyle(.primary)
-                            if let d = opt.description {
-                                Text(d).font(.caption2).foregroundStyle(.secondary)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "circle")
+                                .foregroundStyle(Color.secondary)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(opt.label).foregroundStyle(.primary)
+                                if let d = opt.description {
+                                    Text(d).font(.caption2).foregroundStyle(.secondary)
+                                }
                             }
+                            Spacer()
                         }
-                        Spacer()
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(picked.contains(opt.label) ? .isSelected : [])
                 }
-                .buttonStyle(.plain)
             }
             if multi {
                 Button(I18n.tr("提交", "Submit")) {

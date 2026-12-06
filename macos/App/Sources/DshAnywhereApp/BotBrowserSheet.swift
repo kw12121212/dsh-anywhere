@@ -249,7 +249,7 @@ struct BotBrowserSheet: View {
                     .font(.caption)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
-                    .background(.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+                    .background(.red.opacity(0.12), in: RoundedRectangle(cornerRadius: Metrics.radiusMD))
                     .foregroundStyle(.red)
                     .padding(.top, 8)
                     .frame(maxHeight: .infinity, alignment: .top)

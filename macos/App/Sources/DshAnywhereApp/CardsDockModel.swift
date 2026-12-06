@@ -131,9 +131,9 @@ final class CardsDockModel {
                 await self.session?.refreshState()
             } else {
                 if case .botError(_, let message) = result {
-                    self.session?.chat.postNotice("作答失败：\(message)")
+                    self.session?.chat.postNotice(I18n.tr("作答失败：\(message)", "Failed to answer: \(message)"))
                 } else {
-                    self.session?.chat.postNotice("作答失败")
+                    self.session?.chat.postNotice(I18n.tr("作答失败", "Failed to answer"))
                 }
                 onDone?(false)
             }

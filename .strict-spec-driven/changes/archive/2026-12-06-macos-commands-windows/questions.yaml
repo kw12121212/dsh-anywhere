@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-commands-windows
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 快捷键仅 ⌘R/⌘K；用量/记忆/日程/Bot 浏览器是模态 sheet 且记忆与 IM 在模态内自建返回导航；设置窗口 maxWidth 560 过窄；表单取消/确认无键盘默认动作
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按计划变更与 intake macos-tool-windows 决议：四工具改 WindowGroup 可多开窗口；菜单命令与快捷键定稿（⌘N/⇧⌘N/⌘./⌥⌘I/⌃⌘↑↓/⌥⌘U/⌥⌘S）；设置加宽 720；cancelAction/defaultAction 全量补齐；IM 保持 sheet 仅去返回行；Bot 设置继续 sheet 表单
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不动侧栏 List、本地化无障碍、各工具内部功能语义、管理写乐观更新、单主窗口语义（工具窗口为辅助窗口）；不动连接/会话/feed/写操作
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: done_criteria：菜单栏列出新增命令及快捷键并可用；用量、记忆、日程、Bot 浏览器以独立窗口打开；所有表单 Esc 取消、Return 执行默认动作；设置窗口约 720 宽（截图或补验登记）
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 依赖 macos-toolbar-shell 已归档；roadmap-recommend 脚本化推荐
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: visual-acceptance-host
+    question: 菜单/快捷键/独立窗口操作验收在哪台机器何时进行？
+    context: 影响 verify-archive-readiness 取证；先例 2026-11-27 持续授权；本机 darwin 27.2 有 GUI
+    answer: 本机优先操作验收；退化时按 2026-11-27 持续授权以 swift build、完整回归、启动冒烟与 CI 产物归档并登记补验
+    status: resolved
+    answered_by: assumption
