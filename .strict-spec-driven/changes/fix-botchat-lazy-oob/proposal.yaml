@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-botchat-lazy-oob
+  status: proposed
+summary:
+  what:
+    - 私聊页在组合期把 controller.rows 冻结为不可变快照，LazyColumn items 只读该快照，测量期按旧索引读取不再越界，消除并发清表/缩表下的 IndexOutOfBoundsException 崩溃。复用首轮已进 dev 的 core 纯函数 chatRowsSnapshot（android/core ChatListSnapshot.kt），不新增核心逻辑。
+  why:
+    - pca 276b4910（block 级崩溃，1.13.0，3 次，原机 PLR-AL50）：BotChatPage items(controller.rows, …) 与群聊页同型——List 重载把 list[index] 读取延迟到测量期，rows 是 mutableStateListOf 且被后台线程并发增删清空，jump scrollToItem 强制重测按旧索引读到已清空的表即越界（index 32/26/38, size 0）。同根因在群聊页已由 fix-roomchat-lazy-oob 修复并验证。
+scope:
+  in:
+    - BotChatPage 的 items 调用点改读组合期冻结快照（rowsSnapshot.size / rowsSnapshot[it] / rowsSnapshot[rowIndex]），lambda 体零改动。
+  out:
+    - SideChatPanel 的同型越界（pca 其他簇，后续轮次）。
+    - ChatScrollSupport、OutboxEffects、loadEarlier、画廊、发送与附件流程。
+    - 任何接口、页面行为或视觉变更；core 模块改动（chatRowsSnapshot 已在 dev）。
+unchanged_behavior:
+  - 消息渲染内容、顺序与按键（key）不变。
+  - 跳转到底（jumpSignal scrollToItem）与流式跟随滚动行为不变。
+  - loadEarlier / 已到最早 / outbox 行为不变。
+  - 原地行更新（ChatController.kt:655 rows[decision.index]=…）仍触发重渲染。

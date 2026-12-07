@@ -1,0 +1,23 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-botchat-lazy-oob
+sections:
+  Implementation:
+    t-wire-snapshot:
+      text: BotChatPage 在 LazyColumn 前取组合期快照（core chatRowsSnapshot），items 调用点改读 rowsSnapshot（size/key/索引访问），文件行定位回填，lambda 体与相邻逻辑零改动。
+      status: complete
+  Testing:
+    t-core-suite:
+      text: 跑 android/core 全量 JVM 测试（含首轮 ChatListSnapshotTest 不变量），确认复用的 helper 行为未变、无回归。
+      status: complete
+      command: JAVA_HOME=~/.sdkman/candidates/java/current android/gradlew -p android/core test
+  Verification:
+    t-device-verify:
+      text: 构建 :app:assembleDebug（worktree 需先补 libs 本地 AAR，见 RUNBOOK worktree 前置检查），按三层口径验证：优先 api31 模拟器（五步命令序列，标注 ABI 差异），Redmi 兜底；回填 fix-attempt.json（location 只写主仓已有文件行位）。
+      status: complete
+      command: JAVA_HOME=~/.sdkman/candidates/java/current ANDROID_HOME=~/Android/Sdk android/gradlew -p android :app:assembleDebug
+testing_gates:
+  validation_task: t-core-suite
+  unit_test_task: t-core-suite

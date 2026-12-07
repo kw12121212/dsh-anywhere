@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-botchat-lazy-oob
+approach:
+  - BotChatPage 在 LazyColumn 前取一次组合期快照 val rowsSnapshot = work.keepwriting.core.chatRowsSnapshot(controller.rows)（core 已有、dev 已并、ChatListSnapshotTest 已红绿锁定不变量），items 调用点改 items(rowsSnapshot.size, key = { rowsSnapshot[it].key }) { rowIndex -> val row = rowsSnapshot[rowIndex] … }。每次组合重取副本、不缓存键控，原地行更新不丢重渲染。
+decisions:
+  no-delta-spec:
+    decision: 纯内部缺陷，恢复既有预期行为（聊天页不崩溃），无主规范可观察行为变化，specs/ 留空。
+    rationale: delta spec 只在主规范需求变化时存在；与首轮 fix-roomchat-lazy-oob 同判。
+  no-scene:
+    decision: 技术性缺陷修复，无新增 actor 流程，scenes/ 不建。
+    rationale: 场景路由规则：纯技术变更无 actor flow，记录原因即可。
+  reuse-proven-helper:
+    decision: 直接复用 dev 上已有的 chatRowsSnapshot 泛型函数，不为本簇新增核心代码或第二实现。
+    rationale: 不变量「并发缩表后测量期读快照不越界、活表直读必抛」已由 ChatListSnapshotTest 红绿锁定（首轮先失败后通过证据）；本簇与首轮同根因同修法，重复实现违反 YAGNI。
+  red-evidence-pca-stack:
+    decision: 本变更的先失败证据采用真实崩溃栈原文（pca diag show 276b4910 的 IndexOutOfBoundsException 输出）而非新写 JVM 红测：缺陷在 Compose 接线层，JVM 单测无法表达「活表直读」接线；不变量本身已红绿证明过。
+    rationale: RUNBOOK 测试诚实性条款：纯索引/边界逻辑才下沉 core 写 JVM 单测；接线层竞态 JVM 不可测，硬造必绿测试属假验证（老板 03ee 判据）。红态以真实崩溃证据 + 绿态以 core 套件与模拟器/真机验证替代，评审次日可复核此取舍。
+alternatives: []
+risks:
+  - JVM 单测不覆盖 Compose 测量期竞态（显式声明），以三层验证补足：api31 模拟器优先（标注 API 31 / ABI x86_64 与原机 arm64 不同、逻辑验证有效渲染路径有差异），Redmi 兜底，原机离线待无线调试。
+  - BotChatPage 963 行、lambda 深层嵌套：接线只动 items 调用点与新增快照 val，行数失控即超界停手。
