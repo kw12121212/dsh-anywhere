@@ -17,6 +17,7 @@ type RoundOptions struct {
 	RulesPath    string
 	FromSnapshot string
 	NotifyForce  bool
+	NoNotify     bool
 }
 
 // parseRoundFlags 解析 round 参数；-h 打印用法后返回 help=true（调用方直接退出 0，零副作用）。
@@ -30,10 +31,15 @@ func parseRoundFlags(args []string) (RoundOptions, int, bool) {
 	fs.StringVar(&opts.RulesPath, "rules", "", "外部 rules.json 覆盖内嵌默认")
 	fs.StringVar(&opts.FromSnapshot, "from-snapshot", "", "离线夹具路径，替代真实 pca 采集")
 	fs.BoolVar(&opts.NotifyForce, "notify-force", false, "当日已通知也强制重发")
+	fs.BoolVar(&opts.NoNotify, "no-notify", false, "准备轮模式：落盘报告与状态但不推送飞书（修复后最终轮不带此开关推送一次；与 --notify-force 互斥）")
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {
 			return opts, 0, true
 		}
+		return opts, 2, false
+	}
+	if opts.NoNotify && opts.NotifyForce {
+		fmt.Fprintln(os.Stderr, "错误：--no-notify 与 --notify-force 语义相反（不推送 vs 强制重发），不能同时指定")
 		return opts, 2, false
 	}
 	if fs.NArg() > 0 {
@@ -138,8 +144,14 @@ func runRound(opts RoundOptions) error {
 	if err := saveState(filepath.Join(dir, "state.json"), st); err != nil {
 		return fmt.Errorf("写 state 失败: %w", err)
 	}
-	// 7. notify（当日默认一次，--notify-force 覆盖）；失败仅报推送未发，报告与状态已落
+	// 7. notify（当日默认一次，--notify-force 覆盖；--no-notify 准备轮跳过推送）；
+	// 失败仅报推送未发，报告与状态已落
 	cardPath := filepath.Join(reportDir, "feishu-card.json")
+	if opts.NoNotify {
+		// 准备轮：只落盘不推送，也不记当日已通知（最终轮不带此开关时仍会推）
+		fmt.Fprintf(os.Stderr, "准备轮：报告已落盘（%s），未推送飞书\n", reportDir)
+		return nil
+	}
 	sent, err := runNotify(st, cardPath, opts.NotifyForce, now)
 	if err != nil {
 		return fmt.Errorf("通知失败（报告已生成于 %s，本轮状态已落盘）: %w", reportDir, err)

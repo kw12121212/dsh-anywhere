@@ -26,7 +26,7 @@ const usageText = `diagfix — dsh-anywhere 诊断分诊与修复候选流水线
 const roundUsage = `diagfix round — 执行一轮诊断流水线
 
 用法:
-  diagfix round [--dry-run] [--repo <path>] [--pca-bin <path>] [--rules <path>] [--from-snapshot <path>] [--notify-force]
+  diagfix round [--dry-run] [--repo <path>] [--pca-bin <path>] [--rules <path>] [--from-snapshot <path>] [--notify-force] [--no-notify]
 
 流程:
   collect → cluster → triage → select → prepare → report → notify
@@ -38,6 +38,7 @@ const roundUsage = `diagfix round — 执行一轮诊断流水线
   --rules            外部 rules.json，覆盖内嵌默认规则
   --from-snapshot    离线夹具路径，替代真实 pca 采集（测试与演练用）
   --notify-force     当日已通知也强制重发飞书日报
+  --no-notify        准备轮：只落盘报告与状态，不推送飞书（修复后最终轮不带它推一次；与 --notify-force 互斥）
 
 退出码:
   0 成功；1 运行失败；2 参数不合法

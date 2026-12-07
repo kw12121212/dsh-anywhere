@@ -118,6 +118,8 @@ diagfix round --no-notify
 diagfix round
 ```
 
+**最终轮必须走 `vault_shell` 执行**：飞书 webhook 密钥只在 vault 注入，普通 bash 子进程读不到 `DSH_SECRET_*`——报告会正常生成但推送那步失败退出，老板什么都收不到。
+
 重跑一轮：本轮回填的有效 fix-attempt 会产出「**建议合并**」（含全部证据与真机标注），report.md 与飞书卡片刷新并推送当日日报。**只推这一份。** 若当天多次跑最终轮，当日默认只推第一次；确需重发用 `--notify-force`。
 
 ### ④ 修不成或超界：仍要跑 ③ 把原因写实

@@ -677,3 +677,70 @@ func readDayReport(t *testing.T, dir, date string) *Report {
 	}
 	return &rep
 }
+
+// TestRoundNoNotifySkipsPush 两阶段时序回归锁：--no-notify 准备轮只落盘不推送
+// （notify 桩零调用、state 不记当日已通知）；最终轮不带开关恰好推送一次，且
+// 卡片含最终结论（建议合并）。
+func TestRoundNoNotifySkipsPush(t *testing.T) {
+	repo := roundRepo(t)
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	pca := pcaStub(t)
+	marker := filepath.Join(t.TempDir(), "notify-called")
+	notifyStubHome(t, marker)
+	today := time.Now().Format("2006-01-02")
+
+	// 准备轮：--no-notify
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca, NoNotify: true}); err != nil {
+		t.Fatalf("准备轮失败: %v", err)
+	}
+	if b, _ := os.ReadFile(marker); len(b) != 0 {
+		t.Errorf("准备轮不得调用 notify（桩日志非空）")
+	}
+	st, err := loadState(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.Notified[today] {
+		t.Error("准备轮不得记当日已通知（否则最终轮被跳过）")
+	}
+	// 回填合法工作单
+	rep1 := readDayReport(t, dir, today)
+	fa := validFixAttempt(rep1.Selected.Issue)
+	fb, _ := json.Marshal(fa)
+	os.WriteFile(filepath.Join(dir, "worktrees", "fix-"+rep1.Selected.Issue[:8], "fix-attempt.json"), fb, 0o644)
+
+	// 最终轮：不带 --no-notify → 恰好推送一次
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatalf("最终轮失败: %v", err)
+	}
+	calls, _ := os.ReadFile(marker)
+	if n := len(strings.Split(strings.TrimSpace(string(calls)), "\n")); strings.TrimSpace(string(calls)) == "" || n != 1 {
+		t.Errorf("最终轮应恰好推送一次，实际桩调用 %d 次", n)
+	}
+	st2, _ := loadState(filepath.Join(dir, "state.json"))
+	if !st2.Notified[today] {
+		t.Error("最终轮应记当日已通知")
+	}
+	// 卡片含最终结论
+	cb, _ := os.ReadFile(filepath.Join(dir, "reports", today, "feishu-card.json"))
+	if !strings.Contains(string(cb), "建议合并") {
+		t.Errorf("最终卡片应含建议合并结论")
+	}
+}
+
+// TestRoundNoNotifyForceMutex 互斥回归锁：--no-notify 与 --notify-force 同给必须
+// 退出码 2（与非法参数一致）且零副作用（不建状态目录、不跑流水线）。
+func TestRoundNoNotifyForceMutex(t *testing.T) {
+	repo := t.TempDir()
+	out, code := runMainInSubprocess(t, []string{"round", "--no-notify", "--notify-force", "--repo", repo})
+	if code != 2 {
+		t.Fatalf("互斥参数应退出码 2，实际 %d；输出:\n%s", code, out)
+	}
+	if !strings.Contains(out, "不能同时指定") {
+		t.Errorf("错误信息应点明互斥，输出:\n%s", out)
+	}
+	stateDir := filepath.Dir(repo) + "/" + filepath.Base(repo) + "-diag"
+	if _, err := os.Stat(stateDir); !os.IsNotExist(err) {
+		t.Errorf("互斥拒绝不得产生任何副作用（状态目录 %s 不应存在）", stateDir)
+	}
+}
