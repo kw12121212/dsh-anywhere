@@ -2,7 +2,7 @@
 // 判定与编排用「模拟 git 状态」的假 Runner 锁定（不真跑 gh/gradle/xvfb）；bump、merge、tag、push
 // 四个 git 写步骤用临时 git 仓库加本地 bare origin 真跑，断言真实提交、合并树与远端引用。
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -20,6 +20,7 @@ import {
   bumpMessage,
   checkSources,
   checkVersionA,
+  acquireReleaseLock,
   compareVersions,
   createSpawnRunner,
   defaultDeps,
@@ -33,6 +34,8 @@ import {
   preflight,
   push,
   readRegressionCommand,
+  releaseLockPath,
+  releaseReleaseLock,
   regression,
   report,
   resumeHint,
@@ -712,6 +715,20 @@ describe('push 步骤', () => {
 
 // ── await-release / sync / crossverify / report ─────────────────────────
 
+// 全流程 main 用：Release 已正式发布 + run success（RESUME 的 tag/清单对应 1.13.1）
+function releaseViewOk(): Override {
+  return (c, a) => {
+    if (c === 'gh' && a[0] === 'release' && a[1] === 'view') {
+      if (a.includes('isDraft')) return ok('{"isDraft":false}')
+      return ok(JSON.stringify({ assets: expectedAssets('1.13.1').map((n) => ({ name: n })) }))
+    }
+    return undefined
+  }
+}
+function runListSuccess(): Override {
+  return (c, a) => (c === 'gh' && a[0] === 'run' && a[1] === 'list' ? ok('[{"databaseId":55,"status":"completed","conclusion":"success"}]') : undefined)
+}
+
 describe('await-release 步骤', () => {
   function runList(seq: string[]): Override {
     let i = 0
@@ -1026,5 +1043,152 @@ describe('spawn Runner 与默认依赖（真进程，不经管道）', () => {
     d.sleep(20)
     expect(Date.now() - t).toBeGreaterThanOrEqual(15)
     expect(existsSync(dir)).toBe(true)
+  })
+})
+
+// ── 缺陷修复回归：await-release 失败明细/超时参数化 + 运行锁 ─────────────
+
+describe('await-release 失败明细与超时参数化', () => {
+  it('conclusion=failure 时打印失败 job 名与 id，并给出 rerun 与续跑指引', () => {
+    const f = fake({
+      sim: RESUME,
+      overrides: [
+        (c, a) => (c === 'gh' && a[0] === 'release' && a[1] === 'view' ? bad('release not found') : undefined),
+        (c, a) => (c === 'gh' && a[0] === 'run' && a[1] === 'list' ? ok('[{"databaseId":47850573063,"status":"completed","conclusion":"failure"}]') : undefined),
+        (c, a) => {
+          if (c === 'gh' && a[0] === 'run' && a[1] === 'view' && a.includes('--json')) {
+            return ok('{"jobs":[{"name":"Package Windows","databaseId":31,"conclusion":"success"},{"name":"Package macOS native","databaseId":32,"conclusion":"failure"},{"name":"Publish","databaseId":33,"conclusion":"skipped"}]}')
+          }
+          return undefined
+        },
+      ],
+    })
+    const s = state()
+    expect(awaitRelease(f.deps, s)).toBe(EXIT_FAIL)
+    const err = f.errs.join('\n')
+    expect(err).toContain('失败 job：Package macOS native（id=32，conclusion=failure）')
+    expect(err).not.toContain('失败 job：Package Windows')
+    expect(err).not.toContain('失败 job：Publish')
+    expect(err).toContain('Release run 47850573063 结论 failure')
+    expect(err).toContain('gh run rerun 47850573063 --failed')
+    expect(err).toContain('npm run release -- 1.13.1 --yes')
+    expect(s.runId).toBe('47850573063')
+  })
+
+  it('jobs 明细查询失败时降级：仍报 run 结论与排查指引', () => {
+    const f = fake({
+      sim: RESUME,
+      overrides: [
+        (c, a) => (c === 'gh' && a[0] === 'release' && a[1] === 'view' ? bad('release not found') : undefined),
+        (c, a) => (c === 'gh' && a[0] === 'run' && a[1] === 'list' ? ok('[{"databaseId":9,"status":"completed","conclusion":"failure"}]') : undefined),
+      ],
+    })
+    expect(awaitRelease(f.deps, state())).toBe(EXIT_FAIL)
+    const err = f.errs.join('\n')
+    expect(err).toContain('Release run 9 结论 failure')
+    expect(err).toContain('gh run rerun 9 --failed')
+    expect(err).toContain('未能读取失败 job 明细')
+  })
+
+  it('超时分钟数经 deps.awaitTimeoutMs 可配：小超时下两次轮询即非零退出并给续跑指引', () => {
+    const f = fake({
+      sim: RESUME,
+      overrides: [
+        (c, a) => (c === 'gh' && a[0] === 'release' && a[1] === 'view' ? bad('release not found') : undefined),
+        (c, a) => (c === 'gh' && a[0] === 'run' && a[1] === 'list' ? ok('[{"databaseId":9,"status":"in_progress","conclusion":""}]') : undefined),
+      ],
+    })
+    f.deps.awaitTimeoutMs = AWAIT_INTERVAL_MS * 2
+    expect(awaitRelease(f.deps, state())).toBe(EXIT_FAIL)
+    expect(f.errs.join('\n')).toContain('超时（1 分钟）')
+    expect(f.sleeps.length).toBe(2)
+    expect(f.errs.join('\n')).toContain('npm run release -- 1.13.1 --yes')
+  })
+
+  it('默认超时是 25 分钟', () => {
+    expect(AWAIT_TIMEOUT_MS).toBe(25 * 60_000)
+  })
+})
+
+describe('parseArgs 新参数', () => {
+  it('--await-timeout-minutes 与 --log-file 解析', () => {
+    expect(parseArgs(['1.13.2', '--yes', '--await-timeout-minutes', '40', '--log-file', '/tmp/r.log'])).toEqual({
+      kind: 'release', version: '1.13.2', dryRun: false, yes: true, awaitTimeoutMinutes: 40, logFile: '/tmp/r.log',
+    })
+  })
+  it('--await-timeout-minutes 非正整数或缺值报错', () => {
+    expect(parseArgs(['1.13.2', '--await-timeout-minutes', 'abc']).kind).toBe('error')
+    expect(parseArgs(['1.13.2', '--await-timeout-minutes', '0']).kind).toBe('error')
+    expect(parseArgs(['1.13.2', '--await-timeout-minutes']).kind).toBe('error')
+  })
+  it('--log-file 缺路径报错；不带新参数时保持原形态', () => {
+    expect(parseArgs(['1.13.2', '--log-file']).kind).toBe('error')
+    expect(parseArgs(['1.13.2', '--yes'])).toEqual({ kind: 'release', version: '1.13.2', dryRun: false, yes: true, awaitTimeoutMinutes: undefined, logFile: undefined })
+  })
+})
+
+describe('运行锁（并发拒绝 / 陈旧锁 / 全流程删锁 / dry-run 零写 / 只删自己的）', () => {
+  function lockHome(): { home: string; lockPath: string } {
+    const home = mkdtempSync(join(tmpdir(), 'release-lock-'))
+    mkdirSync(join(home, '.cache'), { recursive: true })
+    return { home, lockPath: releaseLockPath({ HOME: home } as NodeJS.ProcessEnv) }
+  }
+
+  it('并发拒绝：锁存在且 pid 存活 → 退出码 1 + 指明在跑实例，不执行任何步骤', () => {
+    const { home, lockPath } = lockHome()
+    writeFileSync(lockPath, JSON.stringify({ pid: 4242, started_at: '2026-12-07T20:00:00Z', version: '1.13.1', log_file: '/tmp/r.log' }))
+    const f = fake({ sim: RESUME, env: { HOME: home } })
+    const deps: ReleaseDeps = { ...f.deps, pidAlive: (pid) => pid === 4242 }
+    expect(main(['1.13.1', '--yes'], deps)).toBe(EXIT_FAIL)
+    expect(f.errs.join('\n')).toContain('另一发版实例运行中：pid=4242 版本=1.13.1')
+    expect(f.outs.join('\n')).not.toContain('preflight')
+    expect(readFileSync(lockPath, 'utf8')).toContain('4242')
+  })
+
+  it('陈旧锁：pid 已死 → 提示疑似异常终止与续跑方式，清旧锁写新锁', () => {
+    const { home, lockPath } = lockHome()
+    writeFileSync(lockPath, JSON.stringify({ pid: 999999, started_at: '2026-12-07T20:00:00Z', version: '1.13.1', log_file: '/tmp/r.log' }))
+    const f = fake({ sim: RESUME, env: { HOME: home } })
+    const ac = acquireReleaseLock(f.deps, '1.13.1', '/tmp/r.log', () => false)
+    expect(ac).toEqual({ ok: true, stale: true })
+    expect(f.errs.join('\n')).toContain('上次发版运行疑似异常终止（pid=999999 版本=1.13.1')
+    expect(f.errs.join('\n')).toContain('npm run release -- <版本> --yes')
+    expect((JSON.parse(readFileSync(lockPath, 'utf8')) as { pid: number }).pid).toBe(process.pid)
+    releaseReleaseLock(f.deps.env)
+    expect(existsSync(lockPath)).toBe(false)
+  })
+
+  it('main --yes 全流程完成后运行锁被删除（finally 释放）', () => {
+    const { home, lockPath } = lockHome()
+    const f = fake({
+      sim: RESUME,
+      env: { HOME: home },
+      files: { [`${home}/.config/dsh-anywhere/keys/keystore.properties`]: 'storeFile=x\n' },
+      overrides: [releaseViewOk(), runListSuccess()],
+    })
+    const ac = acquireReleaseLock(f.deps, '1.13.1', undefined, () => false)
+    expect(ac.ok).toBe(true)
+    expect(main(['1.13.1', '--yes'], f.deps)).toBe(0)
+    expect(existsSync(lockPath)).toBe(false)
+    expect(f.outs.join('\n')).toContain('发版完成：v1.13.1')
+  })
+
+  it('dry-run 不创建运行锁（零副作用）', () => {
+    const { home, lockPath } = lockHome()
+    const f = fake({
+      sim: RESUME,
+      env: { HOME: home },
+      files: { [`${home}/.config/dsh-anywhere/keys/keystore.properties`]: 'storeFile=x\n' },
+    })
+    expect(main(['1.13.1', '--dry-run'], { ...f.deps, pidAlive: () => true })).toBe(0)
+    expect(existsSync(lockPath)).toBe(false)
+  })
+
+  it('releaseReleaseLock 只删自己 pid 的锁，不动后来者的', () => {
+    const { home, lockPath } = lockHome()
+    writeFileSync(lockPath, JSON.stringify({ pid: 777, started_at: 'x', version: '1.13.2', log_file: 'y' }))
+    releaseReleaseLock({ HOME: home } as NodeJS.ProcessEnv)
+    expect(existsSync(lockPath)).toBe(true)
+    rmSync(lockPath, { force: true })
   })
 })
