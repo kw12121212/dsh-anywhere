@@ -1,0 +1,35 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: go-package-layout
+operations:
+  ADDED:
+    go-cli-tool-location:
+      strength: MUST
+      statement: 独立 Go 命令行工具位于 tools/<name>/ 并自成 Go module（独立 go.mod，不接入 npm、electron-vite 与 Gradle 构建链，不进前端行覆盖率口径）；android/tstunnel 这类 gomobile 库不属本规则范围，仍归 android-client 的 aar 规则约束
+      rationale: 团队默认新 CLI 用本机 Go 单文件二进制；独立 module 与 npm 工程互不污染；存量核查：仓库现有 .go 仅 android/tstunnel（库，不受限）
+      enforcement:
+        method: test
+        detail: 测试断言 tools 下每个 CLI 工具目录含 go.mod 且 package.json 无对 tools 的引用
+    go-cli-static-build:
+      strength: MUST
+      statement: 安装发布用 CGO_ENABLED=0 go build -trimpath -ldflags 带去符号与裁剪参数产静态单文件至 ~/.local/bin/<name>，且安装前该工具 go test ./... 必须先通过；每个子命令支持 -h/--help 打印用法后退出 0 且无任何副作用
+      rationale: 团队 2026-12-01 技术栈默认与 2026-12-03 CLI 约定（-h 零副作用）
+      enforcement:
+        method: test
+        detail: 构建安装加 -h 与 round -h 冒烟由所属 change 的 build-install 任务承载（tasks.yaml Implementation 节，位于 Testing 的真实数据 dry-run 之前，保证验证时二进制已就位）
+    go-cli-stdlib-only:
+      strength: SHOULD
+      statement: tools/ 下 Go 工具默认仅用标准库；确需第三方依赖时必须在对应 change 的 design.yaml 决策中说明理由与版本钉法
+      rationale: 单文件二进制零运行时依赖的团队默认
+      enforcement:
+        method: review
+    go-cli-tests-in-regression:
+      strength: MUST
+      statement: tools/<name> 的测试以 (cd tools/<name> && go test ./...) 追加进 config.yaml 的 project_regression.command；Go 单测不得依赖网络与常驻服务，外部命令交互以注入与脱敏夹具覆盖，真实外部冒烟另列该 change 的 Verification 任务
+      rationale: 与 android core JVM 测试同一回归接入口径；完整回归必须可离线重复执行
+      enforcement:
+        method: test
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,76 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: diag-auto-fix-pipeline
+sections:
+  Implementation:
+    scaffold-go-module:
+      text: '建 tools/diagfix 独立 Go module：go.mod（module diagfix，go 1.27）、main 包与 round 子命令骨架、--dry-run/--repo/--pca-bin/--rules/--from-snapshot/--notify-force 参数骨架、内嵌 rules.json 占位与加载；diagfix -h 与 diagfix round -h 均打印用法退出 0 且零副作用（团队 CLI 约定）；必须含至少一个真实冒烟单测（rules.json 加载或用法输出），防 -v 零匹配假绿。改前实跑（存储原样脚本 /tmp/taskcmds3/t1.sh，2026-12-07 11:47）：EXIT=1，输出 cd: /home/wx766/Code/dsh-anywhere/tools/diagfix: No such file or directory。实现后期望：EXIT=0，gofmt -l 为空、go vet 无告警、/tmp/diagfix-go.log 含 --- PASS: 行。'
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && test -z "$(gofmt -l .)" && go vet ./... && go test -count=1 -v ./... > /tmp/diagfix-go.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-go.log
+    pca-client:
+      text: 实现 pca 集成层：exec pca diag list --status open --json 与 pca diag show 加 id 加 --json（--pca-bin 默认 ~/.local/bin/pca 并兜底 PATH）；解析 issue 与 events 字段——事件真实键名为 app_version_name、app_version_code、stack_trace、message、source_node、source_login（实测无 app_version 键），issue 层 id、platform、kind、title、event_count、first_seen_at、last_seen_at、last_app_version；缺关键字段 fail-loud 非零退出（否则当前版本崩溃会被误判为历史问题）；--from-snapshot 走离线夹具同路径。改前实跑（/tmp/taskcmds3/t2.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0 且 /tmp/diagfix-pca.log 含 --- PASS:（TestPca 系列，夹具由今日 17 条真实报告脱敏派生）。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -v -run TestPca ./... > /tmp/diagfix-pca.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-pca.log
+    cluster-fingerprint:
+      text: 指纹与聚簇纯函数：crash 指纹 = 异常类 + 归一化应用帧集合排序拼接，归一化按 design 决策 fingerprint-app-frames 的固定算法（剥行号、丢 inlined 与数字与 lambda 段、归约 包.文件类#顶层函数）；error 指纹 = 消息归一化（数字、URL、主机名替换占位）；跨版本同指纹合并，簇内保留版本分布、总次数、首末时间。夹具断言今日 17 条脱敏样本：崩溃 2 簇共 6 条（BotChatPageKt 3 条、RoomChatPageKt 3 条）；正反例：行号或 lambda 序号变化不漂移（1.11.0 与 1.13.0 同簇）、71662011（仅 1 条应用帧）与 276b4910 归同一簇、同文件不同顶层函数不误并、BotChatPage 与 RoomChatPage 分开；环境噪音 5 条、网络错误 4 条、平台范围外 2 条。改前实跑（/tmp/taskcmds3/t3.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0 且 /tmp/diagfix-cluster.log 含 --- PASS:。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -v -run TestCluster ./... > /tmp/diagfix-cluster.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-cluster.log
+    triage-select:
+      text: 分诊与选择：平台范围 dsh_android、web、dsh_desktop（rules.json 可配），android 与 windows_host 归范围外；环境噪音模式表（检查更新失败隧道未就绪、隧道连接失败 tsnet.Up、harness 加载失败连接失败或超时、socks5）按归一化精确匹配且不受版本影响（lesson denied-not-found-91f049：禁宽泛子串）；当前版本从仓库 package.json 读取，簇内无当前版本事件的归历史无复现；select 单次 round 串行恰输出 0 或 1：当日配额按严重度分档（block 级 = kind 为 crash 或 native_crash 一天至多 3 条、普通级 = error 类一天至多 1 条，配额记 state.json，环境噪音不占配额），候选按当前版本事件数与最近发生时间排序取第一，已判不修或无法定位的簇 7 天冷却（rules.json 可配）；分诊输出附带每簇最近无新事件天数，供报告按默认 14 天（rules.json 可配）降权排序。改前实跑（/tmp/taskcmds3/t4.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0 且 /tmp/diagfix-triage.log 含 --- PASS:（含恰 0 或 1、配额上限、冷却断言）。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -v -run "TestTriage|TestSelect" ./... > /tmp/diagfix-triage.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-triage.log
+    worktree-prep:
+      text: worktree 与分支幂等准备：状态目录 ~/Code/dsh-anywhere-diag（round.lock、state.json、reports 按日目录、worktrees）；前置守卫三层——主仓 git status 干净、.strict-spec-driven/changes/ 活跃 change ≤2 且同时仅 1 个在实施（超出报错停手）、源码定位前置校验（归一化帧映射仓库内真实文件且行号有效，仅取括号内源文件名能在仓库源码匹配的帧、跳过 LazyDsl.kt 等外部内联帧、支持 android/app 与 android/core 及非 Kt 类；定位失败不建分支、簇记 not-attempted 加原因）；对选中 issue 基于 dev 建 git worktree 与短分支 fix/diag-<id前8位>；round.lock 非阻塞 flock 抢锁失败非零退出；state.json 临时文件加 rename 原子写；同日重跑按 state 复用不重建，已有 worktree 有未提交改动时拒绝覆盖；未批准分支记创建时间供 3 天留存标注。用临时 git 仓库夹具测试并断言 --repo 全仓 porcelain 前后为空（零写仓）。改前实跑（/tmp/taskcmds3/t5.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0 且 /tmp/diagfix-prep.log 含 --- PASS:（含幂等、抢锁、原子写、定位前置断言）。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -v -run TestPrep ./... > /tmp/diagfix-prep.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-prep.log
+    report-generation:
+      text: 报告生成：report.json、report.md、summary-group.md、feishu-card.json；每条目字段固定必填（验收 b 全部字段）加分诊证据加本轮状态四态（新出现/复发/已修待观察/观察中 N 天，state.json 簇状态表驱动，含状态转移单测），未尝试修复的字段显式填未尝试加原因；文件行定位取 worktree-prep 前置校验结果（跳过外部内联帧）；fix-attempt.json 解析校验——缺仓库内文件行定位或缺改前失败加改后通过证据即拒绝产出建议合并；凡报告对应改动触及 android/app、macos/App、windows/App 的条目 needs_device_verification 强制 true（false 校验失败）；真机验证条目须带验证机与原机型号及 API：验证机（如 Redmi Note 5 / API 28）与上报原机（如 PLR-AL50 / API 31）不一致时必须标注异机型验证与原机未复现，缺标注校验失败；报告按最近无新事件天数降权排序（默认 14 天，rules.json 可配，含排序单测）；存在超 3 天未批准分支时必须渲染待处置节（分支、创建时间、涉及 issue，含渲染单测），不自动删除；出站脱敏层：report.md、summary-group.md、feishu-card.json 全部过统一脱敏（对齐 DiagText.sanitize 规则加 ts.net 大小写与尾点、私有 IP、邮箱与编码变体），仅本地 report.json 保留原值。改前实跑（/tmp/taskcmds3/t6.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0 且 /tmp/diagfix-report.log 含 --- PASS:（含字段完整性、四态转移、fix-attempt 拒绝、异机型标注、降权排序、待处置节、脱敏正反例与变体绕过断言）。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -v -run TestReport ./... > /tmp/diagfix-report.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-report.log
+    notify-card:
+      text: 通知集成：按团队规范构建卡片 JSON（title、tone、subtitle、kpis、sections、footer、link）落 feishu-card.json（卡片文本先过统一脱敏层）；exec notify-feishu card --json 加文件发送；测试与 dry-run 路径一律 notify-feishu card --dry-run 只校验不发送；当日已通知默认跳过，--notify-force 覆盖。改前实跑（/tmp/taskcmds3/t7.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0 且 /tmp/diagfix-notify.log 含 --- PASS:（含 dry-run 不发送断言）。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -v -run TestNotify ./... > /tmp/diagfix-notify.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-notify.log
+    round-guards:
+      text: round 端到端与守卫测试：round 串 collect、cluster、triage、select、prepare、report、notify 全流程（离线 --from-snapshot 与真实两路），入口先取 round.lock 非阻塞锁；守卫断言：帮助文本（含 round）无 merge、push、tag 子命令且源码无变更 main 的路径（红线 1）；select 恰 0 或 1 且当日配额不超（block ≤3、普通 ≤1，红线 2 加老板口径）；report 无空结论与缺四态条目、存在超 3 天未批准分支时待处置节必渲染（红线 4）；环境噪音结论固定建议不修（红线 5）；fix-attempt 缺定位或缺测试证据时拒绝建议合并（红线 3）；delta-tech 落地断言两条：tools/diagfix 含 go.mod 且根 package.json 无对 tools 的引用、.strict-spec-driven/config.yaml 完整回归命令含 (cd tools/diagfix && go test ./...)。改前实跑（/tmp/taskcmds3/t8.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0 且 /tmp/diagfix-round.log 含 --- PASS:。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -v -run "TestRound|TestGuards" ./... > /tmp/diagfix-round.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-round.log
+    runbook-doc:
+      text: 写 tools/diagfix/RUNBOOK.md：人、定时器、DSH 会话三种入口调用方式（通道 B：定时由执行 Bot 在自己会话建 DSH 定时任务，本工具不建）；修复尝试工作单模板（文件行定位与先失败测试为强制字段、fix-attempt.json 回填格式、填不齐即 not-attempted 加原因）；档位按 diag-fix-default-level 定档结论写死：默认 L1（已复现、约 50 行内、不改接口）自走 /strict-spec-bugfix，预估超界立即停下报告待人工派档，副脑实现评审次日人工时段补做，合并永远等老板批准；绝不合并、不碰 main、不打 tag；团队流程红线：提交只暂存本 change 涉及文件、禁用 git add -A、开工遇他人脏树停手报 Chief、活跃 change ≤2 且仅 1 个在实施、修复经老板批准后由执行人自己走 /strict-spec-archive 并推 dev；测试诚实性：JVM 单测仅覆纯逻辑边界时必须显式声明未覆 Compose UI 竞态、动 android/app 强制真机验证；真机节写运维查清事实：~/.local/bin/adb 为 wrapper 调 Windows 侧 adb.exe，验证机 Redmi Note 5（427076ea，Android 9 / API 28，已装 1.11.0），命令 ~/.local/bin/adb -s 427076ea；崩溃原机 PLR-AL50（Android 12 / API 31）离线、需用户开无线调试配对才能连；异机型验证必须标注异机型验证（验证机型号/API vs 原机型号/API）与原机未复现；worktree 的 tailnet 与 gradle 前置检查（lessons wsl-worktree-android-tailnet-keystore-aar-90484d、android-gradlew-gradle-aead55）。改前实跑（/tmp/taskcmds3/t9.sh）：EXIT=1，RUNBOOK.md 不存在。实现后期望：EXIT=0（五个 grep 全命中）。
+      status: complete
+      command: test -s /home/wx766/Code/dsh-anywhere/tools/diagfix/RUNBOOK.md && grep -q strict-spec-bugfix /home/wx766/Code/dsh-anywhere/tools/diagfix/RUNBOOK.md && grep -q fix/diag- /home/wx766/Code/dsh-anywhere/tools/diagfix/RUNBOOK.md && grep -q "git add -A" /home/wx766/Code/dsh-anywhere/tools/diagfix/RUNBOOK.md && grep -q PLR-AL50 /home/wx766/Code/dsh-anywhere/tools/diagfix/RUNBOOK.md
+    regression-config:
+      text: 经 strict-spec-cli config-edit 把 (cd tools/diagfix && go test ./...) 追加到 config.yaml 的 project_regression.command 尾部；只此一处改动，不手改 YAML。改前实跑（/tmp/taskcmds/t10.sh）：EXIT=1，grep 无匹配。实现后期望：EXIT=0 且命中完整回归命令一行。
+      status: complete
+      command: grep -n "cd tools/diagfix && go test" /home/wx766/Code/dsh-anywhere/.strict-spec-driven/config.yaml
+    build-install:
+      text: 构建安装并冒烟：CGO_ENABLED=0 go build -trimpath -ldflags -s -w 输出 /home/wx766/.local/bin/diagfix；diagfix -h 与 diagfix round -h 均打印用法退出 0 零副作用（delta-tech go-cli-static-build 的 -h 断言）。改前实跑（/tmp/taskcmds3/t11.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /home/wx766/.local/bin/diagfix . && /home/wx766/.local/bin/diagfix -h && /home/wx766/.local/bin/diagfix round -h
+  Testing:
+    go-suite-green:
+      text: '全量 Go 单测绿（unit gate）：-count=1 -v 全量跑，go test 退出码判 FAIL、grep --- PASS: 防 -run 零匹配与无测试文件假绿。改前实跑（/tmp/taskcmds3/t12.sh）：EXIT=1，cd 失败。实现后期望：EXIT=0 且 /tmp/diagfix-suite.log 含 --- PASS: 行。'
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -v ./... > /tmp/diagfix-suite.log 2>&1 && grep -q -- "--- PASS:" /tmp/diagfix-suite.log
+    realdata-dry-run:
+      text: '真实数据整轮 dry-run（validation gate）：对活 pca 只读执行 round --dry-run；stdout 落 /tmp/diagfix-dryrun.log，jq 断言为合法 JSON 且 dry_run 为 true，并断言状态目录未被创建（目录断言在首次验收、尚未跑过真实 round 时成立；若目录已存在，以 plan JSON 的 no_write_effects 字段与 round-guards 单测为准）。改前实跑（/tmp/taskcmds3/t13.sh，2026-12-07 11:47）：EXIT=127，/home/wx766/.local/bin/diagfix: No such file or directory。实现后期望：EXIT=0，plan JSON 含 dry_run: true、17 条 open 的聚簇统计、当日选中 issue 与指纹。'
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && /home/wx766/.local/bin/diagfix round --dry-run > /tmp/diagfix-dryrun.log 2>&1 && jq -e ".dry_run == true" /tmp/diagfix-dryrun.log && test ! -e /home/wx766/Code/dsh-anywhere-diag
+  Verification:
+    verify-gate:
+      text: strict verify 门。改前实跑（存储原样脚本 /tmp/taskcmds/t14.sh）：制品未写阶段 EXIT=1（valid:false，4 条 missing_artifact）；副脑二道修订完成后的提案阶段复跑（2026-12-07 12:00）：EXIT=1，valid:false，诊断 = 0 条 open_questions（open question 已全部处理）加 16 条 task_completion pending（任务未实施）。实现完成且全部任务完成后期望：EXIT=0 且 valid:true。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && strict-spec-cli verify diag-auto-fix-pipeline
+    scope-guard:
+      text: 业务代码零触碰守卫：test -z 断言 porcelain 输出为空（修复恒 EXIT=0 假通过：有改动时输出非空即失败）。改前实跑（/tmp/taskcmds3/t15.sh，2026-12-07 11:47）：EXIT=0 无输出（干净基线）。实现完成后重跑期望仍 EXIT=0；若失败即越界，停手报 Chief。
+      status: complete
+      command: test -z "$(git -C /home/wx766/Code/dsh-anywhere status --porcelain -- src android macos windows e2e scripts)"
+    npm-baseline:
+      text: npm 单测基线保持：本 change 不动 JS 与 TS，vitest 保持今日基线。改前实跑（后台任务，2026-12-07 11:12）：EXIT=0，Test Files 35 passed (35)，Tests 269 passed (269)。实现完成后重跑期望仍 EXIT=0 且计数不降。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npm run test
+testing_gates:
+  validation_task: realdata-dry-run
+  unit_test_task: go-suite-green

@@ -39,3 +39,6 @@ windows/**/bin/
 windows/**/obj/
 windows/**/.vs/
 windows/evidence/
+
+# diagfix：本地构建产物不入库（正式安装走 ~/.local/bin/diagfix）
+tools/diagfix/diagfix

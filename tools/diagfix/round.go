@@ -1,0 +1,282 @@
+package main
+
+import (
+	"encoding/json"
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"time"
+)
+
+// RoundOptions 是 round 子命令的全部参数。
+type RoundOptions struct {
+	DryRun       bool
+	Repo         string
+	PcaBin       string
+	RulesPath    string
+	FromSnapshot string
+	NotifyForce  bool
+}
+
+// parseRoundFlags 解析 round 参数；-h 打印用法后返回 help=true（调用方直接退出 0，零副作用）。
+func parseRoundFlags(args []string) (RoundOptions, int, bool) {
+	var opts RoundOptions
+	fs := flag.NewFlagSet("round", flag.ContinueOnError)
+	fs.Usage = func() { fmt.Print(roundUsage) }
+	fs.BoolVar(&opts.DryRun, "dry-run", false, "只读模式：不落盘不发消息，stdout 输出计划 JSON")
+	fs.StringVar(&opts.Repo, "repo", "/home/wx766/Code/dsh-anywhere", "仓库路径")
+	fs.StringVar(&opts.PcaBin, "pca-bin", "", "pca 可执行路径（默认 ~/.local/bin/pca，兜底 PATH）")
+	fs.StringVar(&opts.RulesPath, "rules", "", "外部 rules.json 覆盖内嵌默认")
+	fs.StringVar(&opts.FromSnapshot, "from-snapshot", "", "离线夹具路径，替代真实 pca 采集")
+	fs.BoolVar(&opts.NotifyForce, "notify-force", false, "当日已通知也强制重发")
+	if err := fs.Parse(args); err != nil {
+		if err == flag.ErrHelp {
+			return opts, 0, true
+		}
+		return opts, 2, false
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(os.Stderr, "round 不接受位置参数: %v\n", fs.Args())
+		return opts, 2, false
+	}
+	return opts, 0, false
+}
+
+// runRound 执行一轮流水线：collect → cluster → triage → select → prepare → report → notify。
+// --dry-run 全程只读：不取锁、不落盘、不发消息，stdout 输出计划 JSON。
+// 正常路径：round.lock 非阻塞锁 → state → 幂等 worktree → 报告四件 → notify-feishu。
+func runRound(opts RoundOptions) error {
+	now := time.Now()
+	rules, err := loadRules(opts.RulesPath)
+	if err != nil {
+		return err
+	}
+	currentVersion, err := readCurrentVersion(opts.Repo)
+	if err != nil {
+		return fmt.Errorf("读当前版本失败: %w", err)
+	}
+	// 1. collect
+	col, err := collectIssues(opts.PcaBin, opts.FromSnapshot)
+	if err != nil {
+		return err
+	}
+	// 2. cluster
+	clusters := buildClusters(col)
+	// 3. triage
+	triaged := triageAll(clusters, rules, currentVersion, now)
+	// 状态目录（仓库外同级）
+	dir := stateDir(opts.Repo)
+
+	var st *State
+	var release func()
+	if opts.DryRun {
+		st = newState() // dry-run 不读不写 state
+	} else {
+		release, err = acquireLock(dir)
+		if err != nil {
+			return err
+		}
+		defer release()
+		st, err = loadState(filepath.Join(dir, "state.json"))
+		if err != nil {
+			return fmt.Errorf("读 state 失败: %w", err)
+		}
+	}
+	// 4. select（单次串行恰 0 或 1）
+	sel := selectIssue(clusters, triaged, st, rules, currentVersion, now)
+	// 5. prepare（幂等 worktree；定位失败不建分支）
+	var worktree, branch string
+	var selectedLocations []Location
+	if sel != nil {
+		selectedLocations = locateCluster(opts.Repo, sel.Cluster)
+	}
+	if !opts.DryRun && sel != nil {
+		if len(selectedLocations) == 0 {
+			// 定位失败不建分支：簇记 not-attempted（7 天冷却），不动仓库
+			cs := st.clusters(sel.Cluster.Fingerprint)
+			if cs.FirstSeen == "" && !sel.Cluster.FirstSeen.IsZero() {
+				cs.FirstSeen = sel.Cluster.FirstSeen.UTC().Format(time.RFC3339)
+			}
+			cs.LastVerdict = "not-attempted"
+			cs.VerdictAt = now.UTC().Format(time.RFC3339)
+			fmt.Fprintf(os.Stderr, "选中簇 %s 定位失败：%s\n", shortFingerprint(sel.Cluster.Fingerprint), notAttemptedReason(sel.Cluster))
+		} else {
+			worktree, branch, err = prepareWorktree(opts.Repo, dir, sel.Cluster.RepresentID, st, now)
+			if err != nil {
+				return fmt.Errorf("准备 worktree 失败: %w", err)
+			}
+			// 当日配额（block ≤3、普通 ≤1）：该 issue 今日首次流转才计数，同日重跑不重复
+			today := now.Format("2006-01-02")
+			if rec, ok := st.Branches[branch]; !ok || rec.LastFlowDate != today {
+				st.bumpQuota(today, sel.Triage.Severity)
+				if rec != nil {
+					rec.LastFlowDate = today
+				}
+			}
+			fmt.Fprintf(os.Stderr, "已备 worktree %s（分支 %s）\n", worktree, branch)
+		}
+	}
+	// 6. report
+	rep := generateReport(col, clusters, triaged, sel, st, rules, opts.Repo, worktree, currentVersion, now)
+	if opts.DryRun {
+		plan := buildPlanJSON(col, clusters, triaged, sel, st, rules, opts.Repo, currentVersion, now)
+		out, err := json.MarshalIndent(plan, "", "  ")
+		if err != nil {
+			return err
+		}
+		fmt.Println(string(out))
+		return nil
+	}
+	// 更新簇状态表（四态转移基准）+ 结论记录
+	updateClusterStates(st, clusters, rep, now)
+	reportDir, err := writeReportFiles(dir, rep, sel)
+	if err != nil {
+		return fmt.Errorf("写报告失败: %w", err)
+	}
+	// 7. notify（当日默认一次，--notify-force 覆盖）
+	cardPath := filepath.Join(reportDir, "feishu-card.json")
+	sent, err := runNotify(st, cardPath, opts.NotifyForce, now)
+	if err != nil {
+		return fmt.Errorf("通知失败: %w", err)
+	}
+	// state 原子写
+	if err := saveState(filepath.Join(dir, "state.json"), st); err != nil {
+		return fmt.Errorf("写 state 失败: %w", err)
+	}
+	if sent {
+		fmt.Fprintf(os.Stderr, "日报已推送（%s）\n", cardPath)
+	}
+	fmt.Fprintf(os.Stderr, "round 完成：报告在 %s\n", reportDir)
+	return nil
+}
+
+// updateClusterStates 更新簇状态表：首末时间、本轮四态、结论与冷却时间戳。
+func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.Time) {
+	byFp := map[string]*ReportEntry{}
+	for i := range rep.Entries {
+		byFp[rep.Entries[i].Fingerprint] = &rep.Entries[i]
+	}
+	for _, c := range clusters {
+		cs := st.clusters(c.Fingerprint)
+		if !c.FirstSeen.IsZero() {
+			if cs.FirstSeen == "" {
+				cs.FirstSeen = c.FirstSeen.UTC().Format(time.RFC3339)
+			}
+			cs.LastSeen = c.LastSeen.UTC().Format(time.RFC3339)
+		}
+		if e, ok := byFp[c.Fingerprint]; ok {
+			cs.LastStatus = e.RoundStatus
+			cs.LastVerdict = e.Verdict
+			cs.VerdictAt = now.UTC().Format(time.RFC3339)
+			if e.RoundStatus == "fixed-observing" {
+				cs.FixedAt = now.UTC().Format(time.RFC3339)
+			}
+		}
+	}
+}
+
+// planJSON 是 --dry-run 的输出契约（只读零副作用）。
+type planJSON struct {
+	DryRun          bool             `json:"dry_run"`
+	NoWriteEffects  bool             `json:"no_write_effects"`
+	Date            string           `json:"date"`
+	CurrentVersion  string           `json:"current_version"`
+	TotalOpen       int              `json:"total_open"`
+	ClusterStats    map[string]int   `json:"cluster_stats"`
+	Selected        *SelectedInfo    `json:"selected"`
+	PlannedBranch   string           `json:"planned_branch"`
+	PlannedWorktree string           `json:"planned_worktree"`
+	Quota           planQuota        `json:"quota"`
+	Clusters        []planClusterRow `json:"clusters"`
+}
+
+type planQuota struct {
+	Date       string `json:"date"`
+	BlockUsed  int    `json:"block_used"`
+	NormalUsed int    `json:"normal_used"`
+	BlockMax   int    `json:"block_max"`
+	NormalMax  int    `json:"normal_max"`
+}
+
+type planClusterRow struct {
+	Fingerprint        string      `json:"fingerprint"`
+	Represent          string      `json:"represent_issue"`
+	Class              TriageClass `json:"class"`
+	Severity           string      `json:"severity,omitempty"`
+	Verdict            string      `json:"verdict"`
+	NotAttemptedReason string      `json:"not_attempted_reason,omitempty"`
+	EventCount         int         `json:"event_count"`
+}
+
+// buildPlanJSON 组装 dry-run 计划。
+func buildPlanJSON(col *Collected, clusters []*Cluster, triaged map[string]*TriageInfo, sel *Selection,
+	st *State, rules Rules, repo, currentVersion string, now time.Time) *planJSON {
+	p := &planJSON{
+		DryRun:         true,
+		NoWriteEffects: true,
+		Date:           now.Format("2006-01-02"),
+		CurrentVersion: currentVersion,
+		TotalOpen:      len(col.Issues),
+		ClusterStats:   map[string]int{},
+	}
+	var rep *Report
+	{
+		// 复用报告条目逻辑生成 verdict（不落盘）
+		rep = generateReport(col, clusters, triaged, sel, st, rules, "", "", currentVersion, now)
+	}
+	byFp := map[string]*ReportEntry{}
+	for i := range rep.Entries {
+		byFp[rep.Entries[i].Fingerprint] = &rep.Entries[i]
+	}
+	for _, c := range clusters {
+		info := triaged[c.Fingerprint]
+		if info == nil {
+			continue
+		}
+		key := string(info.Class)
+		if info.Class == ClassDefect {
+			key = "defect-" + info.Severity
+		}
+		p.ClusterStats[key]++
+		row := planClusterRow{
+			Fingerprint: c.Fingerprint,
+			Represent:   c.RepresentID,
+			Class:       info.Class,
+			Severity:    info.Severity,
+			EventCount:  c.EventCount,
+		}
+		if e, ok := byFp[c.Fingerprint]; ok {
+			row.Verdict = e.Verdict
+			row.NotAttemptedReason = e.NotAttemptedReason
+		}
+		p.Clusters = append(p.Clusters, row)
+	}
+	if sel != nil {
+		short := sel.Cluster.RepresentID[:8]
+		p.Selected = &SelectedInfo{
+			Issue:       sel.Cluster.RepresentID,
+			Fingerprint: sel.Cluster.Fingerprint,
+			Severity:    sel.Triage.Severity,
+		}
+		p.PlannedBranch = "fix/diag-" + short
+		p.PlannedWorktree = filepath.Join(stateDir(repo), "worktrees", "fix-"+short)
+	}
+	date := now.Format("2006-01-02")
+	dc := st.dailyCount(date)
+	p.Quota = planQuota{
+		Date: date, BlockUsed: dc.Block, NormalUsed: dc.Normal,
+		BlockMax: rules.Quota.BlockPerDay, NormalMax: rules.Quota.NormalPerDay,
+	}
+	return p
+}
+
+// clusters 取或建簇状态行。
+func (s *State) clusters(fp string) *ClusterState {
+	cs, ok := s.Clusters[fp]
+	if !ok {
+		cs = &ClusterState{}
+		s.Clusters[fp] = cs
+	}
+	return cs
+}
