@@ -83,6 +83,32 @@ fix-attempt.json 在下一轮 round 会被校验拒绝，不得产出「建议�
 - 崩溃原机：**PLR-AL50**（Android 12 / API 31），tailnet 节点 `dsh-anywhere-android-10`，当前离线且未插 USB，仅可无线 adb，需用户开无线调试配对码才能连；另有 19 天离线旧节点 `plr-al50`，不用管。
 - **异机型验证必须标注**：验证机与原机型号或 API 不一致时，报告与工作单必须写明「异机型验证（验证机型号/API vs 原机型号/API）与原机未复现」，缺标注即校验失败。原机复现待用户开无线调试后补做。
 
+### 验证口径三层（2026-12-07 运维实测后定）
+
+1. **同版本模拟器为主**：Windows 侧现成 AVD `api31`（`system-images/android-31/google_apis/x86_64`，4.3G；emulator 37.2.12；WHPX 加速实测可用），零安装、全程约 2 分钟；1.13.0 APK 全 ABI 含 x86_64，可直接装。
+2. **Redmi Note 5 真机异机型兜底**（`427076ea`，Android 9 / API 28）。
+3. **原机 PLR-AL50 无线 adb 最终确认**（Android 12 / API 31；当前离线，待用户开无线调试）。
+
+模拟器验证结论必须标注：**「模拟器 API 31 / ABI x86_64，与原机 arm64 不同，逻辑验证有效、渲染路径有差异」**。
+
+五步命令序列（运维 2026-12-07 实测跑通）：
+
+```bash
+# 1) 起（后台，headless）
+/mnt/c/Users/wx766/AppData/Local/Android/Sdk/emulator/emulator.exe -avd api31 \
+  -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot &
+# 2) 等 boot（轮询到 =1）
+~/.local/bin/adb -s emulator-5554 shell getprop sys.boot_completed
+# 3) 装包（先 cp APK 到 /mnt/c/Users/wx766/AppData/Local/Temp/，用完删）
+~/.local/bin/adb -s emulator-5554 install -r 'C:\Users\wx766\AppData\Local\Temp\DSH-Anywhere-<版本>.apk'
+~/.local/bin/adb -s emulator-5554 shell am start -n work.keepwriting.dshanywhere/.MainActivity
+~/.local/bin/adb -s emulator-5554 logcat -d -b crash
+# 收尾
+~/.local/bin/adb -s emulator-5554 emu kill
+```
+
+实测基线：headless 冷启动到 `sys.boot_completed` 约 40 秒；`install -r` Success 5.9 秒；启动后 6 秒进程存活、crash buffer 空；`emu kill` 干净退出、Windows Temp 临时 APK 用完即删。
+
 ## worktree 前置检查（教训 wsl-worktree-android-tailnet-keystore-aar-90484d、android-gradlew-gradle-aead55）
 
 在 worktree 里跑 Android 构建前依次确认：
