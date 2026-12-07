@@ -18,6 +18,9 @@ sections:
       text: 构建 :app:assembleDebug（worktree 需先补 libs 本地 AAR，见 RUNBOOK worktree 前置检查），按三层口径验证：优先 api31 模拟器（五步命令序列，标注 ABI 差异），Redmi 兜底；回填 fix-attempt.json（location 只写主仓已有文件行位）。
       status: complete
       command: JAVA_HOME=~/.sdkman/candidates/java/current ANDROID_HOME=~/Android/Sdk android/gradlew -p android :app:assembleDebug
+    t-independent-review:
+      text: 程序员独立复核（2026-12-07 19:04–19:07，非沿用实现者自述）：① diff：生产代码仅 BotChatPage.kt +6/-1，复用 dev ff44b09 的 core chatRowsSnapshot，接口零变化；测量期 items lambda 内无 controller.rows 残留，无漏改点；分支基于 ebe6c45，dev 其后仅前进纯文档提交，可干净合并。② android/core 全量：BUILD SUCCESSFUL in 37s，tests=823 failures=0 errors=0。③ 九段完整回归（config.yaml:29 原文，HEAD 29d1b46 worktree 内逐字）：npm 269 / e2e 42 / android / swift 364 / dotnet 121 / go 全绿，FULL_REGRESSION_PASS 19:06:46 退出码 0。④ api31 模拟器独立复跑（--rerun-tasks 重新出包确保与 HEAD 同源）：boot 30s → install -r Success → pidof 2922 存活 → crash buffer 0 → emu kill 干净。⑤ 测试诚实性判断：接线层不加 JVM 红绿测试可接受——:app 零测试基建且 AGENTS 明文不进回归，不变量已由 ChatListSnapshotTest 红绿锁定，本 change 核心逻辑零新增；强造接线测试属必绿假验证。结论：修法与证据合格，无需改动。
+      status: complete
 testing_gates:
   validation_task: t-core-suite
   unit_test_task: t-core-suite
