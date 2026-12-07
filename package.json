@@ -1,6 +1,6 @@
 {
   "name": "dsh-anywhere",
-  "version": "1.13.1",
+  "version": "1.13.2",
   "private": true,
   "description": "接入远程 DeepSeek harness 的桌面客户端",
   "author": "Keepwriting",
@@ -21,7 +21,9 @@
     "dist": "node scripts/dist.mts",
     "dist:mac": "node scripts/macos-package.mts",
     "dist:linux": "node scripts/dist.mts --linux",
-    "dist:win-installer": "node scripts/windows-installer.mts"
+    "dist:win-installer": "node scripts/windows-installer.mts",
+    "release": "node scripts/release.mts",
+    "release:check": "node scripts/release.mts check-version"
   },
   "devDependencies": {
     "@electron/fuses": "^2.1.3",

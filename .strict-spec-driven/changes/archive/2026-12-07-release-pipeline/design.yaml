@@ -1,0 +1,67 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: release-pipeline
+approach:
+  - 单入口脚本编排。scripts/release.mts 以步骤机实现：步骤表固定顺序（preflight、bump、regression、merge、tag、push、await-release、sync-android、sync-windows、sync-macos、verify-cross、report），每步是独立函数返回退出码，主循环逐步执行、任一非零即停并打印「停在第 N 步 <名称>」与续跑指引。幂等续跑只以仓库与远端真实状态判定（见 resume-state-outside-repo），不写任何本地状态文件。所有外部命令经可注入 Runner（spawnSync，沿用 android-release 的 Runner 约定），Vitest 以假 Runner 锁定序列与失败即停；每条命令单独取 status，禁止管道。
+decisions:
+  npm-run-release-entry:
+    decision: 入口定为 npm run release -- <版本>（跑 node scripts/release.mts <版本> [--yes]）与 npm run release:check（check-version）；--dry-run 作为第一个参数；--yes 是不可逆推送的手闸。沿用仓库既有 npm script 惯例，不另装二进制
+    rationale: AGENTS.md 约定构建期脚本放 scripts/（.mts）并经 npm script 入口；发版脚本与 dist、android-release 同族，复用 Node 工具链与 Vitest，零新依赖
+  version-single-source-verified:
+    decision: 版本唯一来源维持 package.json（已成立）。check-version 清单分两层：A 层直接可读——package.json、package-lock.json 两处、tag 提交的 package.json、latest.json 四个版本字段、三平台产物文件名；B 层构建期派生点做源码存在性断言（build.gradle.kts 含 10000 公式与 package.json 读取、Directory.Build.props 含正则、macos-package.mts 引 readPackageVersion、electron-builder.yml 用 ${version} 而非字面版本），不重新实现派生逻辑
+    rationale: packaging/package-version-single-source 已以 test 强制派生点正确；check-version 不重复造轮子，只校验「派生点仍在、未被硬编码替换」并核对 A 层一致性，版本派生本身由既有 823+364+121 个平台测试锁定
+  version-code-formula-kept:
+    decision: Android versionCode 公式沿用 MAJOR*10000+MINOR*100+PATCH（1.13.1→11301），与 App 侧 VersionSpec、android-release.mts versionCodeOf、build.gradle.kts:27 三处同式；check-version 用同一公式核对 latest.json 的 version_code，不引入第二公式
+    rationale: 公式已在 packaging 标准 android-local-release 与 package-version-single-source 两处以 MUST 登记，客户端 VersionSpec 与服务端清单都依赖它；改公式需升 MAJOR 且让旧客户端无法比较版本，风险极高收益为零
+  merge-noff-tree-assert:
+    decision: 合 main 固定用 git merge（带 no-ff 参数）合 dev -m 固定消息模板；合并后立即 git diff --quiet main dev 断言 tree 一致，非零即停并提示 git merge --abort 回滚；合并后 HEAD 保持 在 main（即合并提交，tag 将打在其上），三个同步脚本强制校验 HEAD 等于 v<版本> 指向的提交，故必须在此状态下执行；禁止 ff-only 模式（main 历次发版都是 merge commit，ff 必败）与任何管道接 git 命令；全部步骤结束后在 finally 切回 dev
+    rationale: 副脑阻塞 2：merge 后若切回 dev，三同步脚本前置校验 HEAD 不在 tag 提交必三连失败；同步在 tag 提交上执行、结束切回 dev 是唯一自洽顺序
+  push-after-tag-atomic-guard:
+    decision: tag 打在合并提交上；推送到远端需显式 yes 参数：未带 时在任何写操作前打印将执行的 git push dev、git push main、git push tag 三条命令摘要并退出非零；带 --yes 时依次单推 dev（升版提交回 origin）、main（合并提交）、tag，三条命令各自取退出码，任一失败即停并打印已推与未推状态
+    rationale: 副脑阻塞 1 与 2：Chief 裁决不可逆动作必须手闸；升版后的 dev 若不推回，发完版 origin/dev 立即落后本地；三条推送分开取退出码对应 1.13.1 事故一的防线
+  await-release-by-gh-run:
+    decision: 等 Release 工作流：gh run list --workflow release.yml --commit <merge-sha> --json status,conclusion 轮询至 completed，conclusion 为 success 才继续；超时 30 分钟即停并提示用 gh run view 排查；Release 已存在且 isDraft=false 时直接跳过等待（续跑路径）；执行时 HEAD 必须处于 main 合并提交
+    rationale: release.yml 已有 verify-tag、草稿转正式、失败删草稿三道保险；等 run 而非等 release 可区分失败与还在跑
+  sync-order-and-cross-verify:
+    decision: 同步顺序固定 android → windows → macos，三个脚本在 HEAD 处于 main 合并提交（等于 v<版本> 指向）时执行，各自取退出码，失败即停并提示「已推 main 与 tag，重跑同一命令续跑同步」；三脚本全部结束后在 finally 切回 dev；交叉校验三件事——latest.json 四个版本字段全等于目标版本、三文件本地实算 sha256 等于清单值、gh release view 资产名含三平台产物与 .sha256 与 SHA256SUMS
+    rationale: 副脑阻塞 2：同步脚本前置校验 HEAD 在 tag 提交，切回 dev 必挂；finally 切回保证任何失败路径都回 dev；三方互证固化 1.13.1 收尾人工核对
+  resume-state-outside-repo:
+    decision: 幂等判定全部以仓库与远端真实状态为准，绝不依赖本地状态文件（状态文件只加速）：preflight 先判 package.json 的 version——等于目标版本即进入续跑模式，小于目标即全新发版模式，大于目标即拒绝。续跑模式预检：允许本地与远端 tag v<版本> 已存在但必须指向 main 合并提交且 git diff --quiet main dev 为 0；允许本地 dev 领先 origin/dev 恰好一个升版提交或零个（已推）；Release 已 isDraft=false 则跳等待。全新模式预检：tag 不得存在、dev 与 origin/dev 一致、目标版本大于当前。各步骤自身也幂等：bump 已升则跳过、tag 已存在且指向一致则复用、Release 已正式则跳等待
+    rationale: 副脑阻塞 3：原 preflight 无条件要求 dev 等于 origin、版本更大、tag 不存在，bump 后任一步失败重跑会三条全拒，续跑路径永远走不到；按 package.json 版本分流两种模式是真状态判定
+  dry-run-zero-side-effect:
+    decision: 带 dry-run 参数时只执行 preflight 与 check-version 并打印步骤计划（每步将执行的命令、当前判定结果、以及「未带 yes 参数则推送前会停」提示），不写 package.json、不建分支、不打 tag、不推送、不触网写操作；输出含 DRY-RUN 标记行
+    rationale: 发版不可逆，dry-run 是发起前看一眼的唯一安全途径；团队 CLI 约定 -h 与 dry-run 零副作用
+  toolchain-preflight:
+    decision: 预检工具链：git、node、gh（且 gh auth status 通过）、ANDROID_HOME 或 ANDROID_SDK_ROOT 或 Windows 侧 Sdk 目录（经 WSL interop 路径）、keystore 配置存在（复用 android-release.mts 的 keystorePropsPath 逻辑，支持 DSH_KEYSTORE_PROPS 覆盖）、DSH_UPDATES_DIR 已设且目录存在（latest.json 不存在按空对象语义放行，存在但 JSON 非法才阻断）、xvfb-run 存在、JAVA_HOME 指向 JDK 17+、swift 与 dotnet 在 PATH；缺失项全部收集后一次列出；缺失即拒绝
+    rationale: AGENTS.md 完整回归含 e2e（需 Xvfb）、android core（需 JDK 17）、swift、dotnet；实测本机多项默认未设，预检必须前置暴露；复用 keystorePropsPath 与空对象语义避免预检与同步脚本口径不一致（副脑建议 2）
+  android-manifest-merge-fix:
+    decision: publishSelfhost 改为：existsSync(latest.json) 则 JSON.parse（失败即 fail 不覆盖），否则空对象；赋值四个顶层字段后原子写。测试新增「预置三平台清单跑 publishSelfhost 后 macos 与 windows 子对象逐键相等」与「latest.json 非法 JSON 时拒绝写入」两例
+    rationale: 对齐 windows-release.mts:165-178 与 macos-release.mts:142-152 既有合并写法，packaging 标准 windows-self-update-and-sync 已要求 Windows 保留其它平台条目，Android 侧规则缺这句导致三边不对称，本次 delta 补齐
+  no-delta-spec:
+    decision: 发版是仓库维护流程，不改任何应用端可观测行为，specs 留空
+    rationale: propose 技能 spec 路由：纯技术 change 记录空 spec 决策
+  no-scene:
+    decision: 操作者是发版执行人（人或 AI），流程步骤全部在脚本与 RUNBOOK 式注释里，不是应用内 actor 流，scenes 留空
+    rationale: 同上路由规则，不为凑工件发明 actor 流
+  regression-xvfb-wrap:
+    decision: regression 步骤用 xvfb-run -a 包住 config.yaml 完整回归命令整条原文（从 config.yaml review_evidence.project_regression.command 读取，不在脚本里复制或改写任何一段），整条退出码单独取，日志落 /tmp/dsh-<版本>-regression.log
+    rationale: tech/ci-regression 的 MUST 要求 config.yaml 回归命令不得改写拆分；副脑建议 1：xvfb-run -a 外包既满足 e2e 显示需求又保持命令逐字不变；从 config.yaml 读取而非硬编码避免两处漂移
+  yes-gate-before-write:
+    decision: yes 手闸（--yes）：未带该参数 时在任何写操作（写 package.json、切分支、merge、tag、push、同步）之前打印将要执行的全部写操作摘要并退出非零；单测断言不带 --yes 时假 Runner 零 git push、零 git tag、零 git merge、零文件写调用
+    rationale: Chief 裁决：不可逆动作留手闸；单测锁定「一个 push 都不许发」
+  check-version-negative-assertions:
+    decision: 'check-version B 层补负向防硬编码断言：android/app/build.gradle.kts 必须含 versionName = appVersionName 与 versionCode = appVersionCode 绑定且 defaultConfig 块内无字面量 x.y.z 赋值；windows/Directory.Build.props 四个版本标签（Version、AssemblyVersion、FileVersion、InformationalVersion）必须绑定派生变量且无字面 x.y.z 数字；electron-builder.yml 产物 artifactName 含 ${version} 且顶层无字面 version: 键；scripts/macos-package.mts 两 plist 键绑定 readPackageVersion 派生值；单测构造每处硬编码注入必须判失败。A 层 DSH_UPDATES_DIR 未设时显式打印 SKIP 而非 OK，release 流程内必须非空不得跳过'
+    rationale: 副脑阻塞 4：只做正向关键词匹配，旧注释还在就假通过；负向断言让硬编码注入必失败；SKIP 显式化防静默 OK
+alternatives:
+  - option: 用 Go 单文件二进制做发版工具
+    reason: 团队 Go 默认针对独立 CLI；发版要编排 npm script、gh、gradle、三个既有 .mts 脚本并复用其 Runner 与 Vitest 假 Runner 测试体系，Node 同进程零序列化成本，Go 需全部 spawn 子进程且无法注入测试
+  - option: 把发版做成 GitHub Actions workflow_dispatch
+    reason: Android 签名 keystore、DSH_UPDATES_DIR、pca 自托管目录全在本机，CI 拿不到；且 Chief 明确要求 AI 在本机发起与收尾
+  - option: 只写一份 Markdown 发版 RUNBOOK 靠人与 AI 照做
+    reason: AGENTS.md 已有流程文字，1.13.1 两起事故正是「有文档靠人记」的结果；老板明确要固定脚本
+risks:
+  - 完整回归耗时长（实测九段约 10 到 15 分钟）：脚本不缩短回归，失败时打印失败的段与日志路径供排查；e2e 偶发 flaky 时按 lesson electron-e2e-window-open 重跑一次的指引写进失败提示
+  - 推送 main 后同步步骤失败：main 与 tag 已不可逆但 tree 已校验一致、Release 由工作流保证，只需续跑同步；脚本失败提示明确列出「已推 main 与 tag，重跑同一命令即可续跑同步」
+  - swift 与 dotnet 不在 WSL 默认 PATH：预检若过严会让发版在最后一刻被挡；设计为预检列出全部缺失项并给出安装指引（.NET 10 SDK、Swift 工具链），不在预检阶段自动安装

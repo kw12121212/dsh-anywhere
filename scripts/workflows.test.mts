@@ -352,6 +352,22 @@ describe('版本号单一来源（package.json）', () => {
   })
 })
 
+describe('发版固定入口（packaging/release-single-entry）', () => {
+  it('package.json 含 release 与 release:check 两个 script 且都指向 scripts/release.mts', () => {
+    const scripts = (JSON.parse(repoFile('package.json')) as { scripts: Record<string, string> }).scripts
+    expect(scripts.release).toBe('node scripts/release.mts')
+    expect(scripts['release:check']).toBe('node scripts/release.mts check-version')
+  })
+
+  it('AGENTS.md 发布流程只指向固定入口：不含手写 git merge、git tag、npm version 升版或单独运行同步脚本的步骤', () => {
+    const agents = repoFile('AGENTS.md')
+    expect(agents).toContain('npm run release -- <版本>')
+    expect(agents).toContain('npm run release:check')
+    expect(agents).not.toMatch(/git merge|git tag|npm version|--no-git-tag-version|合入 `main` → 打/)
+    expect(agents).not.toMatch(/node scripts\/(android|windows|macos)-release\.mts/)
+  })
+})
+
 describe('README.md', () => {
   it('记录未签名安装包首次启动的绕过步骤', () => {
     const readme = repoFile('README.md')

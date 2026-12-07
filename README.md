@@ -82,7 +82,8 @@ node scripts/macos-package.mts         # 在 macOS 上构建通用二进制（ar
 dotnet test windows/Core                                  # 运行纯 BCL Core 测试（Linux / Windows 均可执行，需 .NET 10 SDK）
 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64   # 在 Windows 上构建 WinUI 3 应用
 npm run dist:win-installer                                # 在 Windows 上构建原生 Inno Setup 安装程序与 .sha256（需 Inno Setup 6 / ISCC.exe）
-node scripts/windows-release.mts                          # 在干净 tag 提交上将 Release 中的 Windows 安装程序与 .sha256 同步到 DSH_UPDATES_DIR 并更新 latest.json
+npm run release -- <版本>                                 # 发版只走这条命令（先 --dry-run，确认后加 --yes）：不要手工升版、合 main、打 tag 或单独跑同步脚本
+npm run release:check                                    # 版本一致性检查（package.json / lockfile / tag / latest.json / 派生点）
 node scripts/windows-package.mts                          # 在 Windows 上发布自包含 x64 便携 zip 与 .sha256
 ```
 

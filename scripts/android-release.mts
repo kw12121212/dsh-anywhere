@@ -78,17 +78,31 @@ export function versionCodeOf(version: string): number {
  * 自托管更新源同步（android-release-selfhost-mandatory）：向 pca 的 dsh-updates 目录
  * 写 APK、.sha256 与 latest.json。顺序：APK 与 .sha256 先落盘，latest.json 最后以
  * 临时文件加改名原子写入（App 拉到半截清单的窗口最小化）。旧版本文件不清理。
+ * latest.json 读原清单后只替换 Android 四个顶层字段，windows 与 macos 子对象原样保留
+ * （1.13.1 曾因整写清单冲掉 macOS 条目）；原清单不存在从空对象开始，存在但不是合法
+ * JSON 对象时抛错且不写任何文件。
  */
 export function publishSelfhost(updatesDir: string, apk: string, apkName: string, sha256: string, version: string): void {
-  const manifest = {
-    version_name: version,
-    version_code: versionCodeOf(version),
-    sha256,
-    size: statSync(apk).size,
+  const target = join(updatesDir, 'latest.json')
+  let manifest: Record<string, unknown> = {}
+  if (existsSync(target)) {
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(readFileSync(target, 'utf8'))
+    } catch {
+      parsed = undefined
+    }
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error(`latest.json 不是合法 JSON 对象，拒绝覆盖：${target}（人工修复后重跑）`)
+    }
+    manifest = parsed as Record<string, unknown>
   }
+  manifest.version_name = version
+  manifest.version_code = versionCodeOf(version)
+  manifest.sha256 = sha256
+  manifest.size = statSync(apk).size
   copyFileSync(apk, join(updatesDir, apkName))
   writeFileSync(join(updatesDir, `${apkName}.sha256`), `${sha256}  ${apkName}\n`)
-  const target = join(updatesDir, 'latest.json')
   const tmp = join(updatesDir, `latest.json.${randomBytes(4).toString('hex')}.tmp`)
   writeFileSync(tmp, `${JSON.stringify(manifest, null, 2)}\n`)
   renameSync(tmp, target)
@@ -261,7 +275,11 @@ export function main(argv: string[] = process.argv.slice(2), runner: Runner = sp
   // 自托管同步（先于 GitHub 上传：本地写盘幂等可重跑，网络上传更易失败——失败重跑时
   // preflight 仍全过，两侧最终一致；自托管是手机更新的唯一通道，见 preflight 第 5 步）。
   const updatesDir = env.DSH_UPDATES_DIR ?? fail('DSH_UPDATES_DIR 未设置（preflight 已校验，此处兜底）')
-  publishSelfhost(updatesDir, apk, apkName, sha256, version)
+  try {
+    publishSelfhost(updatesDir, apk, apkName, sha256, version)
+  } catch (e) {
+    fail((e as Error).message)
+  }
   console.log(`==> 自托管更新目录已更新：${updatesDir}（latest.json → ${version}）`)
 
   // 上传。

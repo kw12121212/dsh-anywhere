@@ -30,7 +30,7 @@ dsh-anywhere 是一个多平台（Windows / macOS / Linux）桌面客户端，�
 
 - 分支模型：主力开发在 `dev` 分支进行；`main` 为生产分支，仅通过从 `dev` 合入变更，禁止直接在 `main` 上开发提交。
 - 工作区：除非用户明确指示使用 git worktree，否则直接在当前工作目录开发，不要创建或切换到 worktree。
-- 版本管理：版本号唯一登记处是 `package.json` 的 `version`（语义化版本，自 1.0.0 起步；不兼容变更升 MAJOR、新功能升 MINOR、修复升 PATCH），构建期同一版本注入关于页、安装包元数据与文件名。发布流程：在 `dev` 升版（`npm version <版本> --no-git-tag-version` 同步 lockfile）→ 合入 `main` → 打 `v` + 版本的 tag；Release 工作流在打包前校验 tag 与 `package.json` 一致，不得引入第二版本来源。Android APK 发布：tag 推送并等 Release 工作流创建对应 Release 后，在 tag 提交上运行 `node scripts/android-release.mts`（本地构建签名 APK 与 .sha256；`DSH_UPDATES_DIR` 必须指向 pca 的 dsh-updates 目录——自托管源是手机更新的唯一通道，同步（APK/.sha256/latest.json）强制且先于 GitHub 上传，未设置或目录缺失即拒绝；前置校验不满足会拒绝，详见 packaging 技术标准）。
+- 版本管理：版本号唯一登记处是 `package.json` 的 `version`（语义化版本，自 1.0.0 起步；不兼容变更升 MAJOR、新功能升 MINOR、修复升 PATCH），构建期同一版本注入关于页、安装包元数据与文件名。Release 工作流在打包前校验 tag 与 `package.json` 一致，不得引入第二版本来源。发版只走固定入口 `npm run release -- <版本>`（详见 `node scripts/release.mts -h`；先 `--dry-run`，确认后加 `--yes`），版本一致性检查用 `npm run release:check`；发版中的任何一步都不手工执行（packaging 技术标准 release-single-entry）。
 - 远程 DeepSeek harness URL 与凭据只能来自用户配置，禁止硬编码、提交到仓库或输出到日志。
 - 需求与变更走 strict spec 流程，规范位于 `.strict-spec-driven/`；通过 `strict-spec-cli` 修改其中的 YAML，不要手工编辑。
 - 对 `.github/workflows/` 的每次变更需通过 actionlint 本地校验；工作流结构由 `scripts/workflows.test.mts` 断言锁定。
@@ -54,7 +54,8 @@ swift test --package-path macos/Core          # macOS DshCore 纯 Foundation 测
 node scripts/macos-package.mts                # 在 macOS 上组装通用二进制未签名 .app 与 .zip
 dotnet test windows/Core                      # Windows Dsh.Core 纯 BCL xUnit 测试（Linux/Windows 可运行；WSL 需安装 .NET 10 SDK）
 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64   # 在 Windows 宿主（或 WSL 经 cmd.exe /c dotnet ... interop）构建 WinUI 3 应用
-node scripts/windows-release.mts              # 在干净 tag 提交上将 Release 的 Windows 安装程序与 .sha256 同步到 DSH_UPDATES_DIR 并合并 latest.json
+npm run release -- <版本>                     # 固定发版入口：预检→升版→完整回归→合 main→tag→推送→等 Release→三平台自托管同步→交叉校验（先 --dry-run，确认后 --yes）
+npm run release:check                         # 版本一致性检查：package.json / lockfile / tag / latest.json 与派生点防硬编码
 node scripts/windows-package.mts              # 在 Windows 上发布自包含 x64 应用并打 zip + .sha256
 ```
 
