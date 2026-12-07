@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-roomchat-lazy-oob
+open: []
+resolved:
+  - id: requirement-problem
+    question: 这段修复要解决什么问题？
+    context: 来自派单口径：无人值守流水线选中的 block 级缺陷即问题本身，无需另问老板。
+    answer: 群聊页 RoomChatPage 的 LazyColumn 在测量期按旧索引读已被后台线程缩小的 rows 列表，抛 IndexOutOfBoundsException 致 App 崩溃（pca b1c7d5db，1.13.0，原机 PLR-AL50，index 198 size 110）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 修完之后用户可观察的结果是什么？
+    context: 派单要求：修到出结论即停，行为不得变。
+    answer: 群聊页在 rows 被并发增删（消息刷新、更早消息加载）后不再崩溃；跳转到底、回到最新、消息渲染内容与顺序保持原行为。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 什么情况触发该问题？
+    context: 堆栈证据：jumpSignal → scrollToItem → forceRemeasure → getContentType(198) 读 SnapshotStateList 时 size 已为 110。
+    answer: 后台 executor 线程缩小 controller.rows 的同时，LazyList 因 scrollToItem/重组强制重测，items(List) 内联 lambda 按旧索引读当前活表。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些明确不做？
+    context: RUNBOOK 档位：L1 只做本簇；同型崩溃在 pca 是独立簇、各轮单独处理。
+    answer: 不改接口、不重构 UI、不修私聊页与侧栏的同型越界（ChatPage/SideChatPanel 属其他簇）、不动画廊与 loadEarlier 逻辑、不合并不合 main。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 按什么口径执行？
+    context: RUNBOOK §档位 与巡检会话任务书原文。
+    answer: 无人值守默认 L1：已复现、约 50 行内、不改接口；先失败后通过测试证据；android/app 改动强制 needs_device_verification=true 附真机步骤；评审次日人工补做；合并等老板批准。
+    status: resolved
+    kind: requirement
+    answered_by: human

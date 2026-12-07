@@ -516,3 +516,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/m3-swipetodismissbox-enable-anchors-124f8e.yaml
+    lazycolumn-items-d45918:
+      title: LazyColumn items 不得直读并发可变列表，组合期须冻结快照
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lazycolumn-items-d45918.yaml

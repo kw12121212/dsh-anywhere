@@ -1,0 +1,29 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-roomchat-lazy-oob
+sections:
+  Implementation:
+    t-regression-red:
+      text: 在 android/core 新增 chatRowsSnapshot 助手与 JVM 回归测试 ChatListSnapshotTest：助手先按现网行为实现（直接别名返回活表），测试锁定「并发缩表后测量期读快照不越界」不变量并跑出真实失败输出（先失败证据，原样记入 fix-attempt.json）。
+      status: complete
+    t-fix-copy:
+      text: 把 chatRowsSnapshot 改为防御副本（ArrayList(rows)）完成修复语义，重跑回归测试记录通过输出（后通过证据）。
+      status: complete
+    t-app-wiring:
+      text: RoomChatPage 在 LazyColumn 前取冻结快照，items 调用点改读 rowsSnapshot（size/key/索引访问），lambda 体与相邻逻辑零改动。
+      status: complete
+  Testing:
+    t-core-suite:
+      text: 跑 android/core 全量 JVM 测试套件（含新回归测试与全部既有测试），记录真实命令与输出。
+      status: complete
+      command: JAVA_HOME=~/.sdkman/candidates/java/current android/gradlew -p android/core test
+  Verification:
+    t-device-verify:
+      text: 构建 :app:assembleDebug（keystore 缺省位自动发现），adb -s 427076ea install -r 升级装（保留数据），启动观察 6 秒确认不崩、查 crash buffer；按 RUNBOOK 模板回填 fix-attempt.json（含异机型标注与真机步骤）。
+      status: complete
+      command: JAVA_HOME=~/.sdkman/candidates/java/current ANDROID_HOME=~/Android/Sdk android/gradlew -p android :app:assembleDebug
+testing_gates:
+  validation_task: t-core-suite
+  unit_test_task: t-core-suite

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-roomchat-lazy-oob
+approach:
+  - '在 android/core 新增纯函数 chatRowsSnapshot(rows: List<T>): List<T> = ArrayList(rows)，语义为「组合期冻结」：组合期复制一次，测量期与 key/contentType/item lambda 只读不可变副本，后台 executor 并发增删活表不影响副本索引有效性。RoomChatPage 在 LazyColumn 前取一次快照，items(rowsSnapshot.size, key = { rowsSnapshot[it].key }) { i -> val row = rowsSnapshot[i] … }，lambda 体不动。SnapshotStateList 的组合期读取观察仍驱动重组：任何结构性变更（增删改）都会使本次组合失效并取新快照，与现行为一致。'
+decisions:
+  no-delta-spec:
+    decision: 纯内部缺陷（渲染并发越界崩溃），不改变任何用户可观察行为需求；chat 相关主规范（android-dsbot 端点契约）不受影响，specs/ 留空。
+    rationale: delta spec 只在主规范需求变化时才存在；本修复恢复的是既有预期行为（聊天页不崩溃），规范路由规则允许记录 no-delta-spec 决策。
+  no-scene:
+    decision: 技术性缺陷修复，无新增 actor 流程，scenes/ 不建。
+    rationale: 场景路由规则：纯技术变更无 actor flow，记录原因即可，不许虚构场景填充产物。
+  fresh-snapshot-per-composition:
+    decision: 快照不带 remember 键缓存，每次组合重取 toList() 副本。
+    rationale: 若按 (size, lastKey) 缓存，rows[i]=Row(...) 这类原地更新（发言人名称/颜色回填，RoomChatController.kt:893）在键不变时不会重算快照，丢失重渲染——比照同文件 ChatScrollSupport 的 rowKeys 只用于键列表、语义不同，此处内容必须新鲜。每组合一次 O(n) 指针拷贝远小于渲染成本。
+alternatives:
+  - option: items(count) 内 getOrNull 守卫活表
+    reason: key/contentType lambda 仍按旧索引读活表，越界读只是从崩溃变成静默丢行，语义错误且守卫分散在多处 lambda；冻结快照一处改动根治读取源。
+  - option: 直接 items(controller.rows.toList()) 内联副本
+    reason: 行为等价但逻辑无测试锚点：core 纯函数可写 JVM 回归测试锁定「缩表后按旧索引读副本不越界」不变量，内联副本无法单测，违反 RUNBOOK 测试诚实性对可测性的要求。
+risks:
+  - Compose 测量期渲染竞态无法用 JVM 单测直接覆盖：单测只锁定冻结副本的索引安全不变量，需按 RUNBOOK 显式声明 JVM 测试未覆盖 UI 渲染竞态，以真机验证补足（验证机 Redmi Note 5 / API 28，异机型标注，原机 PLR-AL50 离线待用户开无线调试）。
+  - 每次重组多一次 O(n) 列表拷贝：群聊行数大时为指针级拷贝（微秒级），相对渲染成本可忽略；不引入新的状态读遗漏。
