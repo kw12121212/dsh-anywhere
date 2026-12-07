@@ -96,11 +96,40 @@ fix-attempt.json 在下一轮 round 会被校验拒绝，不得产出「建议�
 - `reports/<日期>/`：四件报告产物；出站三件（report.md / summary-group.md / feishu-card.json）统一过脱敏层（token 参数、URL 凭据、Authorization、dsb_ 令牌、DSH_SECRET_、ts.net 主机、私有 IP 100.64/10、邮箱），仅本地 report.json 保留原值。
 - `worktrees/fix-<id前8位>`：修复尝试工作区，短分支 `fix/diag-<id前8位>` 基于 dev。
 
-## 每日 9:30 无人值守流水（通道 B）
+## 每日 9:30 无人值守流水（通道 B，两阶段时序）
 
-执行 Bot 在自己会话里建 DSH 定时任务（如每天 09:30），任务内容：
+执行 Bot 在自己会话里建 DSH 定时任务（如每天 09:30）。**日报分两阶段：只有最终轮才推送，全天群里只收到一份最终日报。**
 
-1. `diagfix round`（活 pca 只读采集；失败即报，不硬撑）。
-2. 读当日 report.md：有选中 issue 且定位成功 → 进 worktree 按 `fix-attempt.json` 模板走 `/strict-spec-bugfix`（默认 L1；预估超界停下报告待人工派档）。
-3. 修复完成、测试通过、回填 fix-attempt.json 后，**停在等待状态**：等老板批准（日报里给足 context 与建议），不合并、不 push、不打 tag。
-4. 老板批准后：执行人自己走 `/strict-spec-archive` 并推 dev。
+### ① 准备轮（不推送）
+
+```
+diagfix round --no-notify
+```
+
+落盘报告与状态、备好 worktree 与分支，**不推飞书**。此轮报告里被选中那条显示「建议观察 / 已备 worktree 等待修复」是**中间态**，不是最终结论——真正结论在 ③ 的最终轮。
+
+### ② 按工作单修复并回填
+
+有选中 issue 且定位成功 → 进 worktree（`~/Code/dsh-anywhere-diag/worktrees/fix-<id前8位>`）按 `fix-attempt.json` 模板走 `/strict-spec-bugfix`（默认 L1；预估超界立即停下，报告改为待人工派档）。修完把根因、改动摘要、先失败后通过的测试证据、风险、真机验证标注回填 `fix-attempt.json`。
+
+### ③ 最终轮（推送一次，含真结论）
+
+```
+diagfix round
+```
+
+重跑一轮：本轮回填的有效 fix-attempt 会产出「**建议合并**」（含全部证据与真机标注），report.md 与飞书卡片刷新并推送当日日报。**只推这一份。** 若当天多次跑最终轮，当日默认只推第一次；确需重发用 `--notify-force`。
+
+### ④ 修不成或超界：仍要跑 ③ 把原因写实
+
+修不成、复现不了、预估超界：**不许让报告停在「待修复」**——照跑最终轮 `diagfix round`，报告会把该簇结论落成「建议观察」并显式写明未尝试原因（或 fix-attempt 校验拒绝的具体原因），老板在日报里看到的是原因而不是悬案。
+
+### ⑤ 冷却行为（实测口径）
+
+- **只准备未修复**的簇（worktree 已建、无回填）：状态记 `suggest-observe`，**不进 7 天冷却**——次日 9:30 会重新选中并复用同一 worktree 继续修，不会卡住。
+- **定位失败**的簇（归一化帧映射不到仓库内文件）：记 `not-attempted`，**进 7 天冷却**（期间不再选中，防止每天撞同一堵墙）；回填有效 fix-attempt 或冷却期满自动解除。
+- **已建议合并**的簇：等老板批准期间不再重复流转（避免占配额）；老板批准合并后该簇若又报新事件才记 `recurring` 重新入池。
+
+### ⑥ 批准与合并
+
+修复经老板批准后，由执行人自己走 `/strict-spec-archive` 并推 dev。合并永远人工执行：不合并、不 push、不打 tag。
