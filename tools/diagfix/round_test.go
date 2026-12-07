@@ -309,6 +309,16 @@ func TestGuardsFixAttemptReject(t *testing.T) {
 			t.Errorf("缺证据的 fix-attempt 不得产出建议合并: %+v", e.DiagID)
 		}
 	}
+	// 校验拒绝必须显式说明原因（不得静默当无回填）
+	var rep2sel *ReportEntry
+	for i := range rep2.Entries {
+		if rep2.Entries[i].DiagID == rep2.Selected.Issue {
+			rep2sel = &rep2.Entries[i]
+		}
+	}
+	if rep2sel == nil || !strings.Contains(rep2sel.NotAttemptedReason, "fix-attempt 校验未通过") {
+		t.Errorf("校验拒绝原因应含 fix-attempt 校验未通过，实际 %+v", rep2sel)
+	}
 	_ = st
 }
 
@@ -497,19 +507,19 @@ func TestGuardsPendingBranchesRendered(t *testing.T) {
 	if err := json.Unmarshal(cb, &card); err != nil {
 		t.Fatalf("卡片非法: %v", err)
 	}
-	found := false
+	var foundHeading, foundBranch bool
 	for _, s := range card.Sections {
 		if strings.Contains(s.Heading, "待处置") {
-			found = true
+			foundHeading = true
 			for _, it := range s.Items {
 				if strings.Contains(it, staleBranch) {
-					found = true
+					foundBranch = true
 				}
 			}
 		}
 	}
-	if !found {
-		t.Errorf("卡片应渲染待处置 section 含超期分支")
+	if !foundHeading || !foundBranch {
+		t.Errorf("卡片应渲染待处置 section（heading=%v）且 Items 含超期分支 %s（branch=%v）", foundHeading, staleBranch, foundBranch)
 	}
 	// 分支未被删除（不自动删）
 	out, _ := runGit(repo, "branch", "--list", staleBranch)
@@ -542,6 +552,13 @@ func TestRoundStatePermissions(t *testing.T) {
 	if di.Mode().Perm() != 0o700 {
 		t.Errorf("状态目录应 0700，实际 %v", di.Mode().Perm())
 	}
+	lfi, err := os.Stat(filepath.Join(dir, "round.lock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lfi.Mode().Perm() != 0o600 {
+		t.Errorf("round.lock 应 0600，实际 %v", lfi.Mode().Perm())
+	}
 	today := time.Now().Format("2006-01-02")
 	rfi, err := os.Stat(filepath.Join(dir, "reports", today, "report.json"))
 	if err != nil {
@@ -550,4 +567,113 @@ func TestRoundStatePermissions(t *testing.T) {
 	if rfi.Mode().Perm() != 0o600 {
 		t.Errorf("report.json（原值）应 0600，实际 %v", rfi.Mode().Perm())
 	}
+}
+
+// validFixAttempt 构造一份完全合法的修复工作单（触及 android/app → 含完整异机型标注）。
+func validFixAttempt(diagID string) FixAttempt {
+	return FixAttempt{
+		DiagID: diagID,
+		Locations: []Location{{
+			File:  "android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt",
+			Line:  3,
+			Frame: "work.keepwriting.dshanywhere.RoomChatPageKt#RoomChatPage",
+		}},
+		RootCause:     "scrollToItem 传 rows.size 与列表清空竞态",
+		ChangeSummary: "改用快照读 + 边界钳制，索引越界前判空",
+		TestEvidence: TestEvidence{
+			BeforeFail: CommandOutput{Command: "gradlew test", Output: "IndexOutOfBoundsException: index: 203, size: 0"},
+			AfterPass:  CommandOutput{Command: "gradlew test", Output: "all tests passed"},
+		},
+		Risk:         "低：纯边界逻辑，UI 行为不变",
+		ChangedFiles: []string{"android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt"},
+		DeviceVerification: &DeviceVerificationReport{
+			VerifierModel: "Redmi Note 5", VerifierAPI: 28,
+			OriginModel: "PLR-AL50", OriginAPI: 31,
+			CrossModelNote:   "异机型验证（验证机 Redmi Note 5 / API 28 vs 原机 PLR-AL50 / API 31），原机未复现",
+			OriginReproduced: false,
+			Steps:            "~/.local/bin/adb -s 427076ea install & 打开聊天页快速滚动复现路径",
+		},
+	}
+}
+
+// TestRoundValidFixAttemptSuggestMerge 阻塞 1 回归锁：合法 fix-attempt.json 必须产出
+// 「建议合并」且证据全部落盘；下一轮串行流转到第 2 个 block 簇。
+func TestRoundValidFixAttemptSuggestMerge(t *testing.T) {
+	repo := roundRepo(t)
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	pca := pcaStub(t)
+	notifyStubHome(t, "")
+	today := time.Now().Format("2006-01-02")
+
+	// 第一轮：Room 簇选中，worktree 就绪
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatalf("第一轮失败: %v", err)
+	}
+	rep1 := readDayReport(t, dir, today)
+	if rep1.Selected == nil {
+		t.Fatal("第一轮应选中 Room 簇")
+	}
+	roomID := rep1.Selected.Issue
+
+	// 回填完全合法的 fix-attempt.json（含异机型标注）
+	fa := validFixAttempt(roomID)
+	fb, _ := json.Marshal(fa)
+	wt := filepath.Join(dir, "worktrees", "fix-"+roomID[:8])
+	os.WriteFile(filepath.Join(wt, "fix-attempt.json"), fb, 0o644)
+
+	// 第二轮：合法回填必须产出建议合并
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatalf("第二轮失败: %v", err)
+	}
+	rep2 := readDayReport(t, dir, today)
+	var merged *ReportEntry
+	for i := range rep2.Entries {
+		if rep2.Entries[i].DiagID == roomID {
+			merged = &rep2.Entries[i]
+		}
+	}
+	if merged == nil {
+		t.Fatal("第二轮报告缺 Room 簇条目")
+	}
+	if merged.Verdict != "suggest-merge" {
+		t.Fatalf("合法 fix-attempt 必须产出建议合并，实际 %q（若为 suggest-observe 即变量遮蔽回归）", merged.Verdict)
+	}
+	if merged.NotAttempted {
+		t.Errorf("建议合并不应同时标未尝试（fixed-observing 与 not-attempted 自相矛盾）")
+	}
+	if merged.RootCause != fa.RootCause || merged.ChangeSummary != fa.ChangeSummary || merged.Risk != fa.Risk {
+		t.Error("根因/改动摘要/风险应来自 fix-attempt 原文")
+	}
+	if merged.TestEvidence == nil || merged.TestEvidence.BeforeFail.Command == "" || merged.TestEvidence.AfterPass.Output == "" {
+		t.Error("测试证据应完整落盘")
+	}
+	if !merged.NeedsDeviceVerification || merged.DeviceVerification == nil {
+		t.Error("触及 android/app 必须带真机验证标注")
+	}
+	if !strings.Contains(merged.DeviceVerification.CrossModelNote, "异机型验证") {
+		t.Error("异机型标注应随条目落盘")
+	}
+
+	// 第三轮：Room 已建议合并 → 串行流转到 Bot 簇（276b4910）
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatalf("第三轮失败: %v", err)
+	}
+	rep3 := readDayReport(t, dir, today)
+	if rep3.Selected == nil || !strings.HasPrefix(rep3.Selected.Issue, "276b4910") {
+		t.Fatalf("第三轮应流转到 Bot 簇（276b4910），实际 %+v", rep3.Selected)
+	}
+}
+
+// readDayReport 读当日 report.json。
+func readDayReport(t *testing.T, dir, date string) *Report {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "reports", date, "report.json"))
+	if err != nil {
+		t.Fatalf("读 report.json: %v", err)
+	}
+	var rep Report
+	if err := json.Unmarshal(b, &rep); err != nil {
+		t.Fatalf("report.json 非法: %v", err)
+	}
+	return &rep
 }

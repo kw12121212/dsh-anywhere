@@ -101,8 +101,10 @@ type SelectedInfo struct {
 
 // roundStatus 四态转移（state.json 簇状态表驱动）：
 // state 无记录 → new；fix-attempt 本轮回填且有证据 → fixed-observing；
-// 上一态 fixed-observing 且本轮又有新事件 → recurring；其余 → observing-<N>d。
-func roundStatus(c *Cluster, cs *ClusterState, fixAttempted bool, now time.Time) string {
+// 上一态 fixed-observing 且本轮又有新事件 → recurring（仅当分支已获批合并——
+// 未批准分支的簇不因现网新事件复发重选撞自己的 worktree，批准后复发才回池）；
+// 其余 → observing-<N>d。
+func roundStatus(c *Cluster, cs *ClusterState, fixAttempted bool, branchUnapproved bool, now time.Time) string {
 	if fixAttempted {
 		return "fixed-observing"
 	}
@@ -111,7 +113,7 @@ func roundStatus(c *Cluster, cs *ClusterState, fixAttempted bool, now time.Time)
 	}
 	switch cs.LastStatus {
 	case "fixed-observing":
-		if !c.LastSeen.IsZero() {
+		if !branchUnapproved && !c.LastSeen.IsZero() {
 			if fixedAt, err := time.Parse(time.RFC3339, cs.FixedAt); err == nil && c.LastSeen.After(fixedAt) {
 				return "recurring"
 			}
@@ -224,7 +226,7 @@ func validateFixAttempt(repo string, fa *FixAttempt, rules Rules) (ok bool, devi
 
 // buildEntry 组装单簇条目。
 func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, locations []Location,
-	fa *FixAttempt, faValid bool, faReason string, rules Rules, now time.Time) ReportEntry {
+	fa *FixAttempt, faValid bool, faReason string, branchUnapproved bool, rules Rules, now time.Time) ReportEntry {
 	e := ReportEntry{
 		DiagID:             c.RepresentID,
 		Kind:               c.Kind,
@@ -246,8 +248,8 @@ func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, 
 			e.Platform = ci.Issue.Platform
 		}
 	}
-	// 四态
-	e.RoundStatus = roundStatus(c, cs, faValid, now)
+	// 四态（未批准分支的簇不转 recurring）
+	e.RoundStatus = roundStatus(c, cs, faValid, branchUnapproved, now)
 
 	isSelected := sel != nil && sel.Cluster.Fingerprint == c.Fingerprint
 
@@ -390,10 +392,13 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 			// 选中簇：先定位（跳过外部内联帧）；已有 worktree 的簇读 fix-attempt
 			locations = locateCluster(repo, c)
 			if isSelected {
-				fa, faLoadErr := loadFixAttempt(worktree)
+				// 赋值给外层 fa（不得用 := 遮蔽——出块后 buildEntry 靠它产出建议合并）
+				var faLoadErr error
+				fa, faLoadErr = loadFixAttempt(worktree)
 				if faLoadErr != nil {
 					// 损坏的回填显式拒绝，绝不静默当作无回填
 					faValid, faReason = false, "fix-attempt.json 读取失败——"+faLoadErr.Error()
+					fa = nil
 				} else {
 					var devReq bool
 					faValid, devReq, faReason = validateFixAttempt(repo, fa, rules)
@@ -401,7 +406,14 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 				}
 			}
 		}
-		entry := buildEntry(c, info, cs, sel, locations, fa, faValid, faReason, rules, now)
+		// 未批准分支判定（recurring 闸门）：该簇代表 issue 的分支登记存在且未批准
+		branchUnapproved := false
+		if len(c.RepresentID) >= 8 {
+			if rec, ok := st.Branches["fix/diag-"+c.RepresentID[:8]]; ok && !rec.Approved {
+				branchUnapproved = true
+			}
+		}
+		entry := buildEntry(c, info, cs, sel, locations, fa, faValid, faReason, branchUnapproved, rules, now)
 		if info.Class == ClassDefect && !info.HasCurrentVersion {
 			// stale 簇不应到这里（分诊已归类），防御性处理
 			entry.Verdict = "suggest-observe"

@@ -254,3 +254,60 @@ func TestPrepStateDir(t *testing.T) {
 		t.Errorf("状态目录应为 /home/wx766/Code/dsh-anywhere-diag，实际 %s", got)
 	}
 }
+
+// TestPrepWorktreeDirtyAllowsFixAttempt 阻塞 2① 回归锁：worktreeDirty 只放行
+// 根目录 `?? fix-attempt.json`（RUNBOOK 工作单产物）；其余任何改动仍判脏。
+func TestPrepWorktreeDirtyAllowsFixAttempt(t *testing.T) {
+	repo := makeTempRepo(t)
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	st := newState()
+	now := time.Now()
+	wt, _, err := prepareWorktree(repo, dir, "b1c7d5db-4002-4ae7-95e2-a68933cec099", st, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 只有 fix-attempt.json：不脏（跨日复用不被工作单产物卡住）
+	os.WriteFile(filepath.Join(wt, "fix-attempt.json"), []byte(`{"diag_id":"x"}`), 0o644)
+	dirty, err := worktreeDirty(wt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if dirty {
+		t.Error("仅 fix-attempt.json 应视为不脏（RUNBOOK 约定不提交）")
+	}
+	// 再加一个其他未跟踪文件：判脏
+	os.WriteFile(filepath.Join(wt, "scratch.txt"), []byte("x"), 0o644)
+	if dirty, _ = worktreeDirty(wt); !dirty {
+		t.Error("其他未提交改动必须判脏")
+	}
+	// 代码文件改动：判脏
+	os.Remove(filepath.Join(wt, "scratch.txt"))
+	os.WriteFile(filepath.Join(wt, "src", "RoomChatPage.kt"), []byte("// hacked\n"), 0o644)
+	if dirty, _ = worktreeDirty(wt); !dirty {
+		t.Error("代码文件改动必须判脏")
+	}
+}
+
+// TestPrepCrossDayWithFixAttempt 阻塞 2 端到端：跨日重选已有工作单回填的
+// worktree 时复用不拒绝（旧行为会报「有未提交改动，拒绝覆盖」中断整轮）。
+func TestPrepCrossDayWithFixAttempt(t *testing.T) {
+	repo := makeTempRepo(t)
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	st := newState()
+	now := time.Now()
+	id := "b1c7d5db-4002-4ae7-95e2-a68933cec099"
+	wt, branch, err := prepareWorktree(repo, dir, id, st, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(filepath.Join(wt, "fix-attempt.json"), []byte(`{"diag_id":"x"}`), 0o644)
+	// 跨日：登记时间改成昨天（sameDay=false 走跨日路径）
+	st.Branches[branch].CreatedAt = now.AddDate(0, 0, -1).UTC().Format(time.RFC3339)
+	wt2, branch2, err := prepareWorktree(repo, dir, id, st, now.AddDate(0, 0, 1))
+	if err != nil {
+		t.Fatalf("跨日重选含工作单回填的 worktree 应复用而非拒绝: %v", err)
+	}
+	if wt2 != wt || branch2 != branch {
+		t.Errorf("跨日应复用同一 worktree 与分支: %s %s", wt2, branch2)
+	}
+}

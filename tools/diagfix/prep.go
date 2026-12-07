@@ -162,6 +162,9 @@ func branchExists(repo, branch string) bool {
 }
 
 // worktreeDirty 检查 worktree 是否有未提交改动。
+// 唯一放行：worktree 根目录的未跟踪 fix-attempt.json（RUNBOOK 规定的工作单产物，
+// 不提交进分支）——否则跨日重选已有回填的 worktree 会误判脏并中断整轮 round。
+// 其余任何未提交/未跟踪改动仍严格判脏。
 func worktreeDirty(wtPath string) (bool, error) {
 	if _, err := os.Stat(wtPath); err != nil {
 		return false, nil // 不存在视为不脏
@@ -170,7 +173,17 @@ func worktreeDirty(wtPath string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return strings.TrimSpace(out) != "", nil
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		if line == "?? fix-attempt.json" {
+			continue // 工作单产物：RUNBOOK 约定不提交
+		}
+		return true, nil
+	}
+	return false, nil
 }
 
 func sameDay(ts string, now time.Time) bool {

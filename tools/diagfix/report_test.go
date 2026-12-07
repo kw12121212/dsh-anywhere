@@ -103,29 +103,37 @@ func TestReportStatusTransition(t *testing.T) {
 		LastSeen:  now.Add(-time.Hour),
 	}
 	// 无 state → new
-	if got := roundStatus(c, nil, false, now); got != "new" {
+	if got := roundStatus(c, nil, false, false, now); got != "new" {
 		t.Errorf("无记录应 new，实际 %s", got)
 	}
 	// 有记录且无新事件 → observing-<N>d（N 按簇最近事件算）
 	cs := &ClusterState{LastStatus: "new", LastSeen: now.AddDate(0, 0, -3).Format(time.RFC3339)}
 	cStale := &Cluster{Fingerprint: "fp", LastSeen: now.AddDate(0, 0, -3)}
-	if got := roundStatus(cStale, cs, false, now); got != "observing-3d" {
+	if got := roundStatus(cStale, cs, false, false, now); got != "observing-3d" {
 		t.Errorf("3 天无新事件应 observing-3d，实际 %s", got)
 	}
 	// 本轮回填 fix-attempt → fixed-observing
-	if got := roundStatus(c, cs, true, now); got != "fixed-observing" {
+	if got := roundStatus(c, cs, true, false, now); got != "fixed-observing" {
 		t.Errorf("回填修复应 fixed-observing，实际 %s", got)
 	}
 	// fixed-observing 后又出现新事件 → recurring
 	cs2 := &ClusterState{LastStatus: "fixed-observing", FixedAt: now.AddDate(0, 0, -2).Format(time.RFC3339), LastSeen: now.AddDate(0, 0, -3).Format(time.RFC3339)}
 	cLastAfter := &Cluster{Fingerprint: "fp", LastSeen: now.Add(-time.Hour)}
-	if got := roundStatus(cLastAfter, cs2, false, now); got != "recurring" {
+	if got := roundStatus(cLastAfter, cs2, false, false, now); got != "recurring" {
 		t.Errorf("修后又有新事件应 recurring，实际 %s", got)
 	}
 	// 修后无新事件 → 观察中
 	cNoNew := &Cluster{Fingerprint: "fp", LastSeen: now.AddDate(0, 0, -5)}
-	if got := roundStatus(cNoNew, cs2, false, now); got != "observing-5d" {
+	if got := roundStatus(cNoNew, cs2, false, false, now); got != "observing-5d" {
 		t.Errorf("修后无新事件应观察中，实际 %s", got)
+	}
+	// 未批准分支：fixed-observing 后又有新事件也不转 recurring（不撞自己 worktree）
+	if got := roundStatus(cLastAfter, cs2, false, true, now); got == "recurring" {
+		t.Error("未批准分支的簇不应转 recurring（等老板批准后再回池）")
+	}
+	// 已批准分支：同条件正常转 recurring
+	if got := roundStatus(cLastAfter, cs2, false, false, now); got != "recurring" {
+		t.Errorf("已批准分支修后又有新事件应 recurring，实际 %s", got)
 	}
 }
 
