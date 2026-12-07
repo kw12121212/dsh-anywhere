@@ -1,0 +1,60 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: release-pipeline
+sections:
+  Implementation:
+    release-script-scaffold:
+      text: 新建 scripts/release.mts：参数解析（<版本号> 必填、--dry-run、--yes、check-version 子命令与 --expect <版本>）；-h/--help 打印用法退出 0 零副作用（团队 CLI 约定），用法须列出 --dry-run 与 --yes 与 check-version；步骤机骨架——步骤表固定顺序 preflight、bump、regression、merge、tag、push、await-release、sync-android、sync-windows、sync-macos、verify-cross、report，每步独立函数返回退出码，主循环逐步执行任一非零即停并打印「停在第 N 步 <名称>」与续跑指引，finally 切回 dev；Runner 注入约定沿用 android-release.mts（spawnRunner 与假 Runner 同签名）；每条外部命令单独取 status，禁止管道。改前实跑（/tmp/relcmds2/t2.sh，2026-12-07 22:20）：EXIT=1（scripts/release.mts 不存在）。实现后期望：EXIT=0。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && test -s scripts/release.mts && node scripts/release.mts -h > /tmp/release-h.log 2>&1 && grep -q -- "--dry-run" /tmp/release-h.log && grep -q -- "--yes" /tmp/release-h.log
+    fix-android-manifest-merge:
+      text: 修 scripts/android-release.mts publishSelfhost（:82-95）：读 DSH_UPDATES_DIR/latest.json 原清单（existsSync 则 JSON.parse，解析失败 fail 不覆盖；不存在则空对象），只赋值 Android 四顶层字段 version_name、version_code、sha256、size，保留 macos 与 windows 子对象，临时文件加改名原子写。scripts/android-release.test.mts 新增用例（用例名须含「保留 macos 与 windows」）：预置含 macos 与 windows 子对象的清单跑 publishSelfhost 后两者 toEqual 逐键相等（不是只看键存在）；latest.json 为非法 JSON 时拒绝写入且原文件字节不变。本任务只跑单文件（两文件合跑留给 release-unit-tests）。【命令修订 2026-12-07 铁匠，Chief 批准】原命令缺 --reporter=verbose：vitest 默认 reporter 在非 TTY 下只打印失败用例名，用例通过时日志里用例名出现 0 次，grep 永远不命中，修好后永远红。现只加 --reporter=verbose，三个锚点（Test Files 1 passed (1)、用例名、退出码）原样保留。【更正】原记录「改前实跑（/tmp/relcmds2/t1.sh，22:20）：EXIT=1（新用例名不存在）」的 EXIT=1 是 grep 没命中造成的，不是用例失败，该红基线无效，以下为新命令的真实红绿。红（2026-12-07，/tmp 临时副本中把 android-release.mts 换回修复前 HEAD 版本，测试文件与修复后逐字相同，主 worktree 未动）：RED_EXIT=1，Test Files 1 failed (1)，3 个用例真失败——× 预置三平台清单后只替换 Android 四字段，保留 macos 与 windows 子对象逐键相等；× latest.json 为非法 JSON 时拒绝写入：抛错、原文件字节不变、不落 APK 与 .sha256；× latest.json 是 JSON 但不是对象（数组）时同样拒绝写入。绿（2026-12-07，修复后代码，同一命令）：GREEN_EXIT=0，✓ ... 预置三平台清单后只替换 Android 四字段，保留 macos 与 windows 子对象逐键相等；Test Files 1 passed (1)；Tests 28 passed (28)。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npx vitest run scripts/android-release.test.mts --reporter=verbose > /tmp/release-android-test.log 2>&1 && grep -qE "Test Files[[:space:]]+1 passed \(1\)" /tmp/release-android-test.log && grep -q "保留 macos 与 windows" /tmp/release-android-test.log
+    preflight-step:
+      text: preflight 步骤按 package.json 版本分流两种模式。全新发版（package.json 小于目标）：在 dev 分支、工作树干净、本地 dev 与 origin/dev 同一提交（先 git fetch origin）、目标版本合法（x.y.z）、本地与远端 tag v<版本> 均不存在、main 与 origin/main 一致。续跑模式（package.json 等于目标）：允许 tag 已存在但必须指向 main 合并提交且 git diff --quiet main dev 为 0；允许本地 dev 领先 origin/dev 恰一个升版提交或零个；不拒绝。大于目标：拒绝。两种模式共用工具链预检：git、node、gh（gh auth status 通过）、ANDROID_HOME 或 ANDROID_SDK_ROOT 或 Windows 侧 Sdk 目录、keystore 配置存在（复用 android-release.mts 的 keystorePropsPath 逻辑）、DSH_UPDATES_DIR 已设且目录存在（latest.json 不存在放行、存在但非法阻断）、xvfb-run、JAVA_HOME 为 JDK 17+、swift、dotnet——缺失项全部收集一次列出。--yes 手闸：未带 --yes 时在任何写操作前打印将执行的写操作摘要并退出非零。单测覆盖：每类缺失各一例、多缺失一次列出例、续跑模式通过例、续跑模式 tag 指向错误拒绝例、不带 --yes 零 git push 与零 tag 与零 merge 例。改前实跑（/tmp/relcmds2/t3.sh）：EXIT=1（脚本不存在）。实现后期望：--dry-run 1.13.2 EXIT=0 且含 DRY-RUN。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && test -s scripts/release.mts && node scripts/release.mts --dry-run 1.13.2 > /tmp/release-dryrun.log 2>&1 && grep -q -- "DRY-RUN" /tmp/release-dryrun.log
+    check-version-step:
+      text: 'check-version 子命令（npm run release:check）：A 层直接可读项逐项核对——package.json version 等于目标、package-lock.json 顶层与 packages 根条目等于目标、tag v<目标> 存在时其提交 package.json 等于目标、DSH_UPDATES_DIR 可读时 latest.json 四个版本字段等于目标且 version_code 等于公式值、三平台产物文件名（存在才核）。B 层负向防硬编码断言——build.gradle.kts：含 versionName = appVersionName 与 versionCode = appVersionCode 绑定，且 defaultConfig 块内不出现字面量 x.y.z 赋值；Directory.Build.props：Version、AssemblyVersion、FileVersion、InformationalVersion 四标签绑定派生变量，且不含字面 x.y.z 数字；electron-builder.yml：artifactName 含 ${version}，且顶层无字面 version: 键；macos-package.mts：两 plist 键绑定 readPackageVersion 派生值。单测构造每处硬编码注入必须判失败（四例）。DSH_UPDATES_DIR 未设时显式打印 SKIP（不打印 OK），release 流程内必须非空不得跳过。--expect 省略时取 package.json 当前版本。改前实跑（/tmp/relcmds2/t4.sh）：EXIT=1（脚本不存在）。实现后期望：EXIT=0 且含 OK。'
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && test -s scripts/release.mts && node scripts/release.mts check-version > /tmp/release-checkver.log 2>&1 && grep -q -- "OK" /tmp/release-checkver.log
+    bump-regression-merge-tag-push:
+      text: 五个不可逆前步骤。bump——npm version <版本> --no-git-tag-version 同步两文件，git add 仅 package.json 与 package-lock.json 并 commit（禁 git add -A）；package.json 已是目标版本则跳过。regression——在 bump 提交上用 xvfb-run -a 包住 config.yaml review_evidence.project_regression.command 整条原文执行（从 config.yaml 读取，不复制不改写），退出码单独取，日志 /tmp/dsh-<版本>-regression.log。merge——切 main、确认与 origin/main 一致、git merge 带 no-ff 参数合 dev 带固定消息模板、git diff --quiet main dev 断言 tree 一致（非零即停并提示 git merge --abort）、合并后 HEAD 留在 main。tag——tag v<版本> 不存在时打在合并提交上，存在则核对其指向合并提交否则停。push——需 --yes；依次单推 dev、main、tag 三条命令各取退出码。单测用临时 git 仓库夹具覆盖：已升版跳过、tree 不一致即停、tag 已存在且指向一致复用、不带 --yes 零 push、push 失败停且提示状态。改前实跑（/tmp/relcmds2/t5.sh，2026-12-07 22:20）：EXIT=1（release.test.mts 不存在）。实现后期望：EXIT=0 且 /tmp/release-merge-test.log 的 Tests 行有 passed。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npx vitest run scripts/release.test.mts -t "bump|regression|merge|tag|push" > /tmp/release-merge-test.log 2>&1 && grep -qE "Tests[[:space:]]+[0-9]+ passed" /tmp/release-merge-test.log
+    await-sync-crossverify:
+      text: await-release——gh run list --workflow release.yml --commit <merge-sha> --json status,conclusion 轮询（间隔 30 秒、超时 30 分钟）至 completed，conclusion 为 success 才继续；Release 已 isDraft=false 时跳过等待（续跑）。三个 sync 步骤——HEAD 处于 main 合并提交时依次 node scripts/android-release.mts、windows-release.mts、macos-release.mts，各自取退出码，失败即停并提示「已推 main 与 tag，重跑同一命令续跑同步」；全部结束后 finally 切回 dev。verify-cross——latest.json 四版本字段全等于目标且 version_code 等于公式值；三文件本地实算 sha256 等于清单值；gh release view 资产名含三平台产物与 .sha256 与 SHA256SUMS。report——输出执行人（git config user.email 与 gh 账号）、版本、merge sha、tag、Release run、三平台 sha256 前 12 位。单测以假 Runner 覆盖：run in_progress 继续轮询、run failure 即停、Draft Release 跳过、三脚本顺序、sync 调用时 HEAD 在 tag 提交、结束时回到 dev、交叉校验每类不一致各一例。改前实跑（/tmp/relcmds2/t6.sh，2026-12-07 22:20）：EXIT=1（release.test.mts 不存在）。实现后期望：EXIT=0。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npx vitest run scripts/release.test.mts -t "await|sync|crossverify|report" > /tmp/release-sync-test.log 2>&1 && grep -qE "Tests[[:space:]]+[0-9]+ passed" /tmp/release-sync-test.log
+    npm-scripts-and-docs:
+      text: package.json scripts 新增 release 与 release:check（指向 scripts/release.mts，不改其它 script）。AGENTS.md 发布流程段按 Chief 裁决改为一句指向固定入口（npm run release -- <版本>，详见 node scripts/release.mts -h），删手写升版、合 main、打 tag 步骤，保留分支模型与版本唯一来源的约束文字。scripts/workflows.test.mts 增两条断言：package.json 含 release 与 release:check 且指向 scripts/release.mts；AGENTS.md 不含手写 git merge 或 git tag 步骤（delta-tech release-single-entry 的 enforcement 落点，对齐 tech/packaging.yaml detail）。改前实跑（/tmp/relcmds/t9.sh）：EXIT=1（package.json 无 release:）。实现后期望：EXIT=0。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && grep -q "release:" package.json && grep -q "scripts/release.mts" package.json
+  Testing:
+    release-unit-tests:
+      text: scripts/release.test.mts 全量：步骤顺序与失败即停（每步各一例）、幂等跳过（已升版、tag 已存在、Release 已正式）、dry-run 零副作用（假 Runner 断言无写命令）、不带 --yes 零 git push 与零 tag 与零 merge、check-version 正反例与四处硬编码注入判失败、preflight 缺失项一次列出与续跑模式判定、await 轮询与超时、sync 调用时 HEAD 在 tag 提交与结束回到 dev、交叉校验不一致即失败、-h 零副作用。改前实跑（/tmp/relcmds2/t8.sh，2026-12-07 22:20）：EXIT=1（release.test.mts 不存在）。实现后期望：EXIT=0。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npx vitest run scripts/android-release.test.mts scripts/release.test.mts > /tmp/release-vitest.log 2>&1 && grep -qE "Test Files[[:space:]]+2 passed \(2\)" /tmp/release-vitest.log
+    full-vitest-regression:
+      text: 全量 vitest（npm run test）保持全绿且计数不降：workflows.test.mts 既有断言不受 release.mts 与 package.json scripts 改动影响，新增两条断言通过。改前实跑（/tmp/relcmds2/t9.sh，2026-12-07 22:20）：EXIT=0，Test Files 35 passed（基线保持型任务，改前绿属预期）。实现后期望：EXIT=0 且 Test Files 计数不降。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npm run test > /tmp/release-npm-test.log 2>&1 && grep -qE "Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)" /tmp/release-npm-test.log
+    live-dry-run-validation:
+      text: 真实仓库 dry-run（validation gate）：对活仓库只读跑 --dry-run 1.13.2，预检与版本检查真实执行（gh auth、工具链、latest.json 都是真探测），零远端副作用。改前实跑（/tmp/relcmds/t5.sh，2026-12-07 22:20）：EXIT=1（脚本不存在）。实现后期望：EXIT=0，输出含 DRY-RUN、各预检项判定、版本检查结果；跑后 git status --porcelain 为空、git tag --list v1.13.2 为空、package.json 仍 1.13.1。注：本机 ANDROID_HOME 与 DSH_UPDATES_DIR 默认未设、swift 与 dotnet 不在默认 PATH，dry-run 需带上真实环境变量执行，预检若报缺失即为真实结论需如实记录，不许放宽预检。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && node scripts/release.mts --dry-run 1.13.2 > /tmp/release-dryrun.log 2>&1 && grep -q -- "DRY-RUN" /tmp/release-dryrun.log && test -z "$(git status --porcelain -- package.json package-lock.json)"
+  Verification:
+    scope-guard:
+      text: 越界守卫：本 change 不碰 .github/workflows、不改 windows-release.mts 与 macos-release.mts、不改版本派生点。改前实跑（2026-12-07 22:20）：EXIT=0 干净基线。实现完成后期望仍 EXIT=0；有输出即越界停手报 Chief。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && test -z "$(git status --porcelain -- .github scripts/windows-release.mts scripts/macos-release.mts android/app/build.gradle.kts windows/Directory.Build.props scripts/macos-package.mts electron-builder.yml src)"
+    verify-gate:
+      text: strict verify 门（命令带 grep valid:true 断言）。改前实跑（/tmp/relcmds/t10.sh，2026-12-07 22:20）：EXIT=1；副脑预审修订完成后复跑（2026-12-07 22:40）：EXIT=1，valid:false，诊断 = 0 条 open_questions 加 12 条 task_completion pending。实现完成且全部任务完成后期望：EXIT=0 且 /tmp/release-verify.log 含 "valid":true。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && strict-spec-cli verify release-pipeline > /tmp/release-verify.log 2>&1 && grep -q -- "\"valid\":true" /tmp/release-verify.log
+testing_gates:
+  validation_task: live-dry-run-validation
+  unit_test_task: release-unit-tests

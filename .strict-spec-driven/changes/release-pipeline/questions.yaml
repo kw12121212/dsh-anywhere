@@ -1,0 +1,60 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: release-pipeline
+open: []
+resolved:
+  - id: requirement-problem
+    question: 发版流程要解决什么问题？
+    context: 老板 2026-12-07 原话：发布应该使用固定脚本固定流程，尽可能使用成熟代码和脚本，AI 只是校验一下收尾就可以；另外注意版本号要统一，各个地方都要统一一致版本号
+    answer: 发版是不可逆动作却每次由 AI 现场发挥，没有固定入口；1.13.1 出两起事故（管道吞退出码致 tag 打错提交、android-release 整写 latest.json 冲掉 macOS 条目）；版本号各处是否一致靠人核
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 发版流程做完后的可观测结果？
+    context: Chief 派单验收条目：预检、版本一致性、固定顺序、每步退出码、幂等续跑、dry-run、顺手修 latest.json 覆盖 bug
+    answer: 一条命令完成整个发版，AI 只发起看结果收尾；预检任一不满足即拒绝；版本号只一个来源其余派生或校验，check-version 任何一处不一致直接失败；固定顺序升版→回归→合 main（校验 tree）→打 tag→推→等 Release→三同步→三方交叉校验→报告；每步单独退出码失败即停并给回滚或续跑指引；重跑不重复升版不重复打 tag；dry-run 零远端副作用；android-release 改为合并写 latest.json 并有测试锁定
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 什么时候发起发版？
+    context: Chief 派单与 AGENTS.md 既有约定：版本号只随发布准备提交到 dev，dev 合入 main 后在 main 打 tag
+    answer: 人（老板或 Chief 指定的发版执行人）决定发版时，在 dev 分支上运行 npm run release -- <新版本号>；没有自动触发，脚本本身不定时
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 明确不做什么？
+    context: Chief 派单范围与团队红线：main 只用于正式发布，发布由 Chief 每次指名单人
+    answer: 不改 Release 与 Package 工作流；不改 windows-release 与 macos-release 脚本；不改版本派生点与派生公式；不做签名公证；不做 Windows 宿主侧发版；不做自动发版或定时发版；不改 latest.json 契约与客户端
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 「固定脚本固定流程、AI 只校验收尾」的准确含义？
+    context: 老板原话与 Chief 派单「AI 只负责发起、看结果、收尾汇报」
+    answer: 机械步骤（预检、升版、回归、合并、打 tag、推送、等待、同步、校验）全部由脚本确定性执行；AI 的职责收敛为三件：发起命令、读最终报告判断成败、向老板汇报。AI 不再手工执行任何一步 git merge、git tag、git push 或同步脚本
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: release-auto-push-main
+    question: 脚本是否允许自动推 main 与 tag 到远端？
+    context: 团队红线：main 只用于正式发布、发布由 Chief 每次指名单人。脚本在预检通过、回归全绿、合并 tree 校验一致后自动 git push origin main 与 tag。推荐答案：允许——发版执行人运行命令即是本次发布授权，脚本推 main 前已校验 tree 与 dev 一致；若要求人工确认，可改为推送前打印摘要并等输入 y，代价是无人值守不可用但发版本就是有人在场
+    answer: 允许脚本自动推 main 与 tag，但必须显式 --yes。不带 --yes 时打印将要做的写操作摘要后退出非零，一个 git push 都不许发。理由：不可逆动作要留手闸（2026-12-07 刚出过 tag 打错还推到远端的事故）。Chief 裁决
+    status: resolved
+    kind: requirement
+  - id: legacy-release-steps-retire
+    question: AGENTS.md 与 README 里既有的手写发版步骤是否全部废弃？
+    context: AGENTS.md:33 写「在 dev 升版（npm version --no-git-tag-version 同步 lockfile）→ 合入 main → 打 tag」与 Android APK 发布手工步骤。推荐答案：全部改为「运行 npm run release -- <版本>，详见 scripts/release.mts -h」，只保留分支模型与版本唯一来源的约束文字；手工步骤保留会成为第二条发版路径，正是本次要消灭的
+    answer: AGENTS.md 手写发版步骤全废，只留一句指向固定入口（npm run release -- <版本>，详见 node scripts/release.mts -h），保留分支模型与版本唯一来源的约束文字。Chief 裁决
+    status: resolved
+    kind: requirement
+  - id: release-executor-gate
+    question: 发版命令是否校验执行人授权？
+    context: 团队规矩「发布由 Chief 每次指名单人」。脚本可读 git config user.name 或 gh api user 做白名单。推荐答案：不做技术门禁——发版命令由 Chief 派单指定的人运行即为授权，脚本加白名单会让人员变动时发版卡死；脚本在最终报告里记录执行人（git config user.name 与 gh 账号）供事后审计即可
+    answer: 不做执行人白名单；发布报告里记录执行人（git config user.email 与 gh 账号）供审计。Chief 裁决
+    status: resolved
+    kind: requirement

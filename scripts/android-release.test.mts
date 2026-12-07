@@ -2,7 +2,7 @@
 // DSH_UPDATES_DIR 未设置/目录缺失）、资产冲突、覆盖语义与成功路径命令序列
 // （自托管三件套先于 gh upload；不真跑 git/gradle/gh）。
 import { describe, expect, it } from 'vitest'
-import { assetExists, certificatesMatch, apkArtifactName, main, preflight, versionCodeOf } from './android-release.mts'
+import { assetExists, certificatesMatch, apkArtifactName, main, preflight, publishSelfhost, versionCodeOf } from './android-release.mts'
 import type { Runner } from './android-release.mts'
 import { readPackageVersion } from './package-version.mts'
 import { join } from 'node:path'
@@ -380,4 +380,60 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
   })
 
 
+})
+
+describe('publishSelfhost 合并 latest.json（1.13.1 整写清单冲掉 macOS 条目的回归）', () => {
+  const macos = { version: '1.13.0', zip: 'dsh-anywhere_1.13.0_macos_universal.zip', sha256: 'b'.repeat(64), size: 8433318 }
+  const windows = { version: '1.13.0', installer: 'dsh-anywhere_1.13.0_windows_amd64_installer.exe', sha256: 'c'.repeat(64), size: 62252725 }
+
+  function withDirs<T>(fn: (updDir: string, apk: string) => T): T {
+    const updDir = mkdtempSync(join(tmpdir(), 'dsh-updates-merge-'))
+    const srcDir = mkdtempSync(join(tmpdir(), 'dsh-apk-src-'))
+    try {
+      const apk = join(srcDir, 'DSH-Anywhere-1.13.1.apk')
+      writeFileSync(apk, 'apk-bytes')
+      return fn(updDir, apk)
+    } finally {
+      rmSync(updDir, { recursive: true, force: true })
+      rmSync(srcDir, { recursive: true, force: true })
+    }
+  }
+
+  it('预置三平台清单后只替换 Android 四字段，保留 macos 与 windows 子对象逐键相等', () => {
+    withDirs((updDir, apk) => {
+      writeFileSync(join(updDir, 'latest.json'), `${JSON.stringify({ version_name: '1.13.0', version_code: 11300, sha256: 'a'.repeat(64), size: 1, macos, windows }, null, 2)}\n`)
+      publishSelfhost(updDir, apk, 'DSH-Anywhere-1.13.1.apk', 'd'.repeat(64), '1.13.1')
+      const manifest = JSON.parse(readFileSync(join(updDir, 'latest.json'), 'utf8')) as Record<string, unknown>
+      expect(manifest).toEqual({ version_name: '1.13.1', version_code: 11301, sha256: 'd'.repeat(64), size: statSync(apk).size, macos, windows })
+      expect(manifest.macos).toEqual(macos)
+      expect(manifest.windows).toEqual(windows)
+      expect(readdirSync(updDir).filter((n) => n.endsWith('.tmp'))).toEqual([])
+    })
+  })
+
+  it('latest.json 不存在时从空对象开始，只写 Android 四字段', () => {
+    withDirs((updDir, apk) => {
+      publishSelfhost(updDir, apk, 'DSH-Anywhere-1.13.1.apk', 'd'.repeat(64), '1.13.1')
+      const manifest = JSON.parse(readFileSync(join(updDir, 'latest.json'), 'utf8')) as Record<string, unknown>
+      expect(manifest).toEqual({ version_name: '1.13.1', version_code: 11301, sha256: 'd'.repeat(64), size: statSync(apk).size })
+    })
+  })
+
+  it('latest.json 为非法 JSON 时拒绝写入：抛错、原文件字节不变、不落 APK 与 .sha256', () => {
+    withDirs((updDir, apk) => {
+      const broken = '{"version_name": "1.13.0", "macos": {'
+      writeFileSync(join(updDir, 'latest.json'), broken)
+      expect(() => publishSelfhost(updDir, apk, 'DSH-Anywhere-1.13.1.apk', 'd'.repeat(64), '1.13.1')).toThrow(/不是合法 JSON/)
+      expect(readFileSync(join(updDir, 'latest.json'), 'utf8')).toBe(broken)
+      expect(readdirSync(updDir).sort()).toEqual(['latest.json'])
+    })
+  })
+
+  it('latest.json 是 JSON 但不是对象（数组）时同样拒绝写入', () => {
+    withDirs((updDir, apk) => {
+      writeFileSync(join(updDir, 'latest.json'), '[]')
+      expect(() => publishSelfhost(updDir, apk, 'DSH-Anywhere-1.13.1.apk', 'd'.repeat(64), '1.13.1')).toThrow(/不是合法 JSON/)
+      expect(readFileSync(join(updDir, 'latest.json'), 'utf8')).toBe('[]')
+    })
+  })
 })

@@ -1,0 +1,23 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: packaging
+operations:
+  ADDED:
+    release-single-entry:
+      strength: MUST
+      statement: 发版只允许经固定入口 scripts/release.mts（npm run release -- <版本>）：预检（按 package.json 版本分流全新发版与同版本续跑两种模式）、升版、九段完整回归（xvfb-run -a 包 config.yaml 命令原文）、合 main（带 no-ff 并校验合并 tree 与 dev 一致）、打 tag、带显式 --yes 才推（依次单推 dev、main、tag）、等 Release 工作流成功、HEAD 在 main 时三平台自托管同步、三方交叉校验与最终报告（含执行人）由脚本按固定顺序执行，每条外部命令单独取退出码不得经管道；未带 --yes 时在任何写操作前打印摘要并退出非零；失败即停并打印所在步骤与续跑指引，重跑不得重复升版或重复打 tag；版本一致性由 npm run release:check（check-version）按版本出现点清单校验（A 层直接可读项加 B 层负向防硬编码断言），任一不一致即失败。手工 git merge、手工 git tag、单独运行三个同步脚本不属于发版流程；AGENTS.md 发布流程段只指向固定入口
+      rationale: 老板 2026-12-07 要求发版走固定脚本固定流程、AI 只校验收尾；1.13.1 两起事故（管道吞退出码致 tag 打错提交并推远端、同步脚本顺序依赖）共同根因是流程无固定入口靠人与 AI 记住顺序与手工检查；--yes 手闸为 Chief 裁决的不可逆动作防线
+      enforcement:
+        method: test
+        detail: scripts/release.test.mts 以假 Runner 锁定步骤顺序、每步失败即停、幂等跳过、dry-run 零写命令、不带 --yes 零 git push 与零 tag 与零 merge、check-version 正反例与硬编码注入判失败、sync 调用时 HEAD 在 tag 提交与结束回到 dev；scripts/workflows.test.mts 断言 package.json 含 release 与 release:check 两个 script 且指向 scripts/release.mts、AGENTS.md 发布流程段不含手写 git merge 或 git tag 步骤
+  MODIFIED:
+    android-local-release:
+      strength: MUST
+      statement: 签名 APK 只能由 scripts/android-release.mts 在本地构建并发布：脚本依次校验工作区干净、HEAD 位于 v<package.json version> tag 提交、对应 GitHub Release 已存在、keystore 可用、DSH_UPDATES_DIR 已设置且目录存在（任一不满足即失败且不上传），产物命名 DSH-Anywhere-<version>.apk 并附同名 .sha256 文件，上传前以 apksigner 校验签名证书与本地 keystore 一致；发布顺序为自托管更新源在前、GitHub Release 上传在后——自托管同步（pca 的 dsh-updates 目录）写 APK、.sha256 与 latest.json：读原清单后只替换 Android 的四个顶层字段 version_name/version_code/sha256/size（version_code 按 MAJOR*10000+MINOR*100+PATCH 派生），完整保留 windows 与 macos 子对象，原清单不存在则从空对象开始，已存在但不是合法 JSON 时失败退出不得覆盖，以临时文件加改名原子写入，旧版本文件保留；缺失即前置失败，不提供跳过开关；GitHub 侧同名资产默认拒绝覆盖（显式 --overwrite 才 --clobber）；CI 不构建 Android、不需要签名 Secrets，Release 工作流的桌面 SHA256SUMS 不含 APK（APK 以自身 .sha256 为准）；脚本不输出 keystore 密码等密钥材料
+      rationale: 自托管源是 Android 更新的唯一可用通道（仓库私有，手机无法匿名访问 GitHub API），可选+静默跳过已在 1.8.3 造成半发布；强制前置校验与本地先行的顺序使失败可收敛重跑。整写 latest.json 曾在 1.13.1 发版冲掉 macOS 条目（靠固定执行顺序 android→macos→windows 掩盖，顺序一变即丢条目），与 windows-self-update-and-sync 对 Windows 的保留要求不对称，故补齐保留义务
+      enforcement:
+        method: test
+        detail: scripts/android-release.test.mts 以注入 Runner 断言五类前置失败（工作区脏、tag/HEAD 不符、Release 缺失、keystore 缺失、DSH_UPDATES_DIR 未设置或目录不存在）、资产冲突与命令序列；成功路径断言自托管三件套内容（latest.json 字段与 version_code 派生、.sha256 内容、无 .tmp 残片）与「同步先于 gh release upload」顺序（upload 命中时记录落盘状态），并覆盖 gh 上传失败时自托管已先落盘的收敛路径；latest.json 合并：预置含 windows 与 macos 子对象的清单跑 publishSelfhost 后两者逐键相等、非法 JSON 时拒绝写入且原文件字节不变；完整发布由真实 v* tag 环境验收（tag 提交、Release 已建、DSH_UPDATES_DIR 指向 pca 目录）
+  REMOVED: {}
