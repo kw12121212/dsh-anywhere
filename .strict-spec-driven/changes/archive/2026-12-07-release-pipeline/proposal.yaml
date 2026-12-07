@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: release-pipeline
+  status: proposed
+summary:
+  what:
+    - 修 android-release.mts publishSelfhost（scripts/android-release.mts:82-95）：改为读 DSH_UPDATES_DIR/latest.json 原清单（不存在则空对象、JSON 不合法即失败退出），只替换 Android 四个顶层字段 version_name、version_code、sha256、size，保留 macos 与 windows 子对象，临时文件加改名原子落盘；对齐 macos-release.mts:142-152 与 windows-release.mts:165-178 的合并写法；测试预置含 macos 与 windows 条目的清单，断言跑完后两者原样保留
+    - packaging 技术标准 delta：android-local-release 规则 statement 补「latest.json 只替换 Android 顶层字段、保留其它平台条目」；新增 release-single-entry 规则（MUST，test）：发版只允许经 scripts/release.mts 固定入口，手工 git merge、手工打 tag、单独跑同步脚本不在发版流程内
+    - 新增 scripts/release.mts 固定发版入口（npm run release -- <版本> [--yes] 与 npm run release:check）：一条命令按固定顺序完成预检 → 升版 → 九段完整回归（xvfb-run -a 包 config.yaml 命令原文）→ merge 合 main 并校验 tree 一致 → 打 tag → 带 --yes 才推（依次单推 dev、main、tag）→ 等 Release 成功 → HEAD 在 main 时依次三同步 → 三方交叉校验 → 报告（含执行人）；未带 --yes 在任何写操作前打印摘要并非零退出；--dry-run 只做预检与版本检查；每步单独取退出码不接管道，失败即停并打印步骤与续跑指引；幂等以仓库与远端真实状态判定——package.json 已是目标版本进入续跑模式（允许 tag 已存在但须指向合并提交且 tree 一致、允许 dev 领先 origin 恰一个升版提交），绝不依赖本地状态文件；全部步骤结束后 finally 切回 dev
+    - 新增 check-version 子命令（npm run release:check）：版本出现点清单逐项核对——A 层直接可读：package.json、package-lock.json 两处、tag 提交的 package.json、latest.json 四个版本字段、三平台产物文件名；B 层派生点负向防硬编码断言：build.gradle.kts 绑定派生变量且无字面量版本、Directory.Build.props 四标签绑定派生值、electron-builder 用 ${version} 且无顶层字面 version、macos-package 两键绑定 readPackageVersion；DSH_UPDATES_DIR 未设显式 SKIP（release 流程内必须非空）。后六项派生逻辑不改，由既有平台测试锁定
+  why:
+    - 老板 2026-12-07 要求：发版必须走固定脚本固定流程、AI 只校验收尾，版本号各处统一一致。1.13.1 人工带 AI 发版出两起真事故：git merge --ff-only 失败但退出码被管道吞掉，tag 打在 1.13.0 提交并推到远端，靠 Release 工作流 verify-tag 才拦下；android-release.mts 整写 latest.json 冲掉 macOS 条目，靠固定顺序掩盖、事后补跑恢复
+    - 现状发版流程没有固定入口：AGENTS.md 只写升版→合 main→打 tag 与 Android APK 发布步骤，三平台同步顺序、三方交叉校验、每步退出码全靠人与 AI 记住。九段回归、Release 等待、三脚本同步是可确定性编排的机械步骤，不该每次现场发挥
+scope:
+  in:
+    - scripts/release.mts 与 scripts/release.test.mts（新）
+    - scripts/android-release.mts 与 scripts/android-release.test.mts（latest.json 合并写法修正）
+    - package.json 的 scripts 节（新增 release 与 release:check 两个入口）
+    - AGENTS.md 发布流程段改为指向固定入口（手写升版、合 main、打 tag 步骤全废）
+    - scripts/workflows.test.mts 增两条断言（package.json 含 release 脚本、AGENTS.md 无手写 merge 与 tag 步骤）
+    - strict 变更制品与 delta-tech packaging
+  out:
+    - 不改 windows-release.mts 与 macos-release.mts（合并写法已正确，脚本只按序调用）
+    - 不改版本派生点（build.gradle.kts、Directory.Build.props、macos-package.mts、electron-builder.yml）：源头单一已成立，只校验不重写
+    - 不做 Windows 侧宿主发版（本脚本在 WSL/Linux 宿主跑，Android 构建经 WSL 到 Windows interop 的既有路径）；不做签名公证
+    - 不改 .github/workflows（Release 已有 verify-tag、草稿转正式、失败删草稿三道保险，脚本只消费结果）；不改 windows-release.mts 与 macos-release.mts；不改版本派生点与 config.yaml 回归命令原文；不做 Windows 宿主侧发版与签名公证
+unchanged_behavior:
+  - Release 产物形态不变：三平台安装包命名、SHA256SUMS、Release 说明、草稿转正式流程与 1.13.1 完全一致
+  - 版本唯一来源不变：仍只有 package.json 的 version，派生点与派生公式一字不改
+  - latest.json 契约不变：Android 四顶层字段加 windows 与 macos 两子对象，客户端解析零改动
+  - 发版分支模型不变：dev 开发、main 只接 merge --no-ff 的发版合并、tag 打在合并提交上
+  - config.yaml 完整回归命令原文逐字不变（regression 步从 config.yaml 读取并外包 xvfb-run -a）

@@ -21,7 +21,9 @@
     "dist": "node scripts/dist.mts",
     "dist:mac": "node scripts/macos-package.mts",
     "dist:linux": "node scripts/dist.mts --linux",
-    "dist:win-installer": "node scripts/windows-installer.mts"
+    "dist:win-installer": "node scripts/windows-installer.mts",
+    "release": "node scripts/release.mts",
+    "release:check": "node scripts/release.mts check-version"
   },
   "devDependencies": {
     "@electron/fuses": "^2.1.3",
