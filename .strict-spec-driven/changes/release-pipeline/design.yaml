@@ -4,7 +4,7 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: release-pipeline
 approach:
-  - 单入口脚本编排。scripts/release.mts 以步骤机实现：步骤表固定顺序（preflight、bump、regression、merge、tag、push、await-release、sync-android、sync-windows、sync-macos、verify-cross、report），每步是独立函数返回退出码，主循环逐步执行、任一非零即停并打印「停在第 N 步 <名称>」与续跑指引。状态落仓库外 ~/.cache/dsh-anywhere-release/<版本>.json 记录已完成步骤，重跑时跳过已完成步骤实现幂等续跑。所有外部命令经可注入 Runner（spawnSync，沿用 android-release 的 Runner 约定），Vitest 以假 Runner 锁定序列与失败即停；每条命令单独取 status，禁止管道。
+  - 单入口脚本编排。scripts/release.mts 以步骤机实现：步骤表固定顺序（preflight、bump、regression、merge、tag、push、await-release、sync-android、sync-windows、sync-macos、verify-cross、report），每步是独立函数返回退出码，主循环逐步执行、任一非零即停并打印「停在第 N 步 <名称>」与续跑指引。幂等续跑只以仓库与远端真实状态判定（见 resume-state-outside-repo），不写任何本地状态文件。所有外部命令经可注入 Runner（spawnSync，沿用 android-release 的 Runner 约定），Vitest 以假 Runner 锁定序列与失败即停；每条命令单独取 status，禁止管道。
 decisions:
   npm-run-release-entry:
     decision: 入口定为 npm run release -- <版本>（跑 node scripts/release.mts <版本> [--yes]）与 npm run release:check（check-version）；--dry-run 作为第一个参数；--yes 是不可逆推送的手闸。沿用仓库既有 npm script 惯例，不另装二进制
@@ -61,12 +61,6 @@ alternatives:
     reason: Android 签名 keystore、DSH_UPDATES_DIR、pca 自托管目录全在本机，CI 拿不到；且 Chief 明确要求 AI 在本机发起与收尾
   - option: 只写一份 Markdown 发版 RUNBOOK 靠人与 AI 照做
     reason: AGENTS.md 已有流程文字，1.13.1 两起事故正是「有文档靠人记」的结果；老板明确要固定脚本
-  - option: 用 Go 单文件二进制做发版工具
-    reason: 团队 Go 默认针对独立 CLI；发版要编排 npm script、gh、gradle、三个既有 .mts 脚本并复用其 Runner 与 Vitest 假 Runner 测试体系，Node 同进程零序列化成本
-  - option: 把发版做成 GitHub Actions workflow_dispatch
-    reason: Android 签名 keystore、DSH_UPDATES_DIR、pca 自托管目录全在本机，CI 拿不到；且明确要求 AI 在本机发起与收尾
-  - option: 只写一份 Markdown 发版 RUNBOOK 靠人与 AI 照做
-    reason: AGENTS.md 已有流程文字，1.13.1 两起事故正是有文档靠人记的结果；明确要固定脚本
 risks:
   - 完整回归耗时长（实测九段约 10 到 15 分钟）：脚本不缩短回归，失败时打印失败的段与日志路径供排查；e2e 偶发 flaky 时按 lesson electron-e2e-window-open 重跑一次的指引写进失败提示
   - 推送 main 后同步步骤失败：main 与 tag 已不可逆但 tree 已校验一致、Release 由工作流保证，只需续跑同步；脚本失败提示明确列出「已推 main 与 tag，重跑同一命令即可续跑同步」
