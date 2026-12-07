@@ -257,6 +257,10 @@ fun BotChatPage(
                     )
                 }
             } else {
+                // pca 276b4910：items(List) 把 list[index] 读取延迟到测量期（LazyDsl 内联 contentType/item lambda），
+                // rows 由 executor 线程并发增删清空，scrollToItem 强制重测按旧索引读活表会越界崩溃；
+                // 组合期冻结快照（core chatRowsSnapshot，同 fix-roomchat-lazy-oob），测量期只读不可变副本。
+                val rowsSnapshot = work.keepwriting.core.chatRowsSnapshot(controller.rows)
                 LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     if (controller.canLoadEarlier) {
                         item(key = "load-earlier") {
@@ -276,7 +280,8 @@ fun BotChatPage(
                             )
                         }
                     }
-                    items(controller.rows, key = { it.key }) { row ->
+                    items(rowsSnapshot.size, key = { rowsSnapshot[it].key }) { rowIndex ->
+                        val row = rowsSnapshot[rowIndex]
                         when (val item = row.item) {
                             is ChatRender.Item.Message -> MessageBubble(
                                 fromUser = item.fromUser,

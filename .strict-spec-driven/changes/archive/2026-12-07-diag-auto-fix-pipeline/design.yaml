@@ -1,0 +1,76 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: diag-auto-fix-pipeline
+approach:
+  - 两段式。确定性段 diagfix round 一条命令：collect → cluster → triage → select → prepare → report → notify；单次 round 串行恰选 0 或 1 个 issue，当日配额按严重度分档（block 级崩溃类 ≤3、普通级 ≤1）由 state.json 维护；--dry-run 输出计划 JSON 且零副作用；同日重跑按 state 复用 worktree 与分支（幂等，notify 当日默认一次）；round 入口先取非阻塞文件锁防并发。智能段由 RUNBOOK 驱动：DSH 会话或人按日报工作单在已备 worktree 走 /strict-spec-bugfix 修复尝试、回填 fix-attempt.json、再通知；合并永远由老板批准后人工执行。
+decisions:
+  go-static-binary:
+    decision: 新 CLI 用本机 Go 1.27 编译静态单文件安装到 ~/.local/bin/diagfix；仅标准库加 go:embed 规则表，零第三方依赖零运行时依赖
+    rationale: 团队 2026-12-01 技术栈默认；Go 工具独立 module 不进 npm 依赖与 scripts 覆盖率口径（config 覆盖范围是 src/**/*.ts 与 scripts/**/*.mts）
+  pca-via-exec:
+    decision: pca 集成走 exec pca 二进制并加 --json（--pca-bin 可覆盖，默认 ~/.local/bin/pca 兜底 PATH），不直连 loopback HTTP；事件字段以实测契约为准：app_version_name、app_version_code、stack_trace、message、source_node、source_login（实测无 app_version 键），缺失关键字段 fail-loud 非零退出
+    rationale: pca CLI 契约更稳且已实测 list 与 show 的 --json 均退出 0；私有端点地址不入库；字段名按副脑实测修正，避免事件版本恒空导致当前版本崩溃误判为历史
+  fingerprint-app-frames:
+    decision: crash 指纹 = 异常类 + 归一化应用帧集合排序拼接。帧归一化算法固定：剥帧内 :行号 与 (文件:行) 括号、丢 $$inlined$ 段、丢 $数字 与 $lambda$数字 段、丢 invoke 与 invokeSuspend 方法名，归约到 包.文件类#顶层函数（如 work.keepwriting.dshanywhere.RoomChatPageKt#RoomChatPage），同键去重排序；error 指纹 = 消息归一化（数字、URL、主机名替换占位）后精确匹配；跨版本同指纹合并，簇内保留版本分布与首末时间
+    rationale: 实测 1.11.0 与 1.13.0 同簇崩溃行号（112 对 140）、lambda 序号（138 对 171）、协程内部类号（8 对 9）全部漂移，71662011 仅 1 条应用帧缺 inlined items 帧：不归一化必分裂、按完整帧集合必漏并；归约到顶层函数级既不分裂同函数又分开同文件不同函数
+  platform-scope:
+    decision: dsh-anywhere 相关平台 = dsh_android、web、dsh_desktop（rules.json 可配）；android 与 windows_host 归平台范围外节只报告不进选择
+    rationale: 实测 web 条目设备字段为 Electron 45 与 macOS，即本仓 Electron 客户端上报；android 平台条目进程为 dev.pca.android，属 pca 自家应用非本仓代码
+  state-outside-repo:
+    decision: 状态与产物落仓库外同级目录 dsh-anywhere-diag：round.lock（非阻塞 flock，抢锁失败立即非零退出）、state.json（临时文件加 rename 原子写）、reports 按日目录、worktrees/fix-<id前8位>；同日重跑按 state 复用 worktree 与分支不重建，已有 worktree 存在未提交改动时拒绝覆盖并报错；notify 当日默认一次，--notify-force 覆盖；未批准分支记创建时间，超 3 天在报告单列待处置节，不自动删除
+    rationale: 不污染仓库工作树与 git status；幂等与并发安全（DSH 定时会话与人工同时跑 round 的撞车防护）的落点；3 天留存与不自动删为老板拍板口径
+  outbound-redaction:
+    decision: 出站文本（report.md、summary-group.md、feishu-card.json 全部）统一过脱敏层：对齐本仓 DiagText.sanitize 同源规则清单（token= 查询参数、URL user:pass@、Authorization Bearer 与 Basic、dsb_ 前缀令牌、DSH_SECRET_ 与 JSON/KV 凭据形态）加 ts.net 主机名（忽略大小写、容忍尾点）、私有 IP 100.64.0.0/10、邮箱（含 + 与 %40 编码变体）；仅本地 report.json 保留原值供排障；TestReport 以正反例与变体绕过断言锁定
+    rationale: 实测 pca 数据 source_node 带尾点、title 含带端口 URL、web 条目来源含邮箱；本仓 android/core DiagReport.kt 已有 sanitize 清单，出站复用同一泄漏面口径而非自造窄规则
+  never-merge-guard:
+    decision: CLI 不实现任何 merge、push、tag 子命令；守卫测试断言帮助文本无合并类子命令且源码无变更 main 的路径；round 只建短分支与 worktree
+    rationale: 红线 1 的可测化：流水线物理上无合并能力
+  report-schema-complete:
+    decision: report.json 每条目字段固定必填：全部验收字段加结论与真机验证标注加本轮状态四态（新出现/复发/已修待观察/观察中 N 天，由 state.json 簇状态表驱动状态转移）；分诊证据（匹配模式、版本分布）随条目输出；守卫测试断言任何条目缺结论、缺四态即失败，且改动触及 android/app、macos/App、windows/App 的条目 needs_device_verification 必须为 true（false 即失败），验证机与原机型号或 API 不一致时必须含异机型标注；报告按最近无新事件天数降权排序（默认 14 天，rules.json 可配，含排序单测）；存在超 3 天未批准分支时必须渲染待处置节（含分支、创建时间、涉及 issue，含渲染单测），不做自动删除
+    rationale: 红线 4 反消音与验收 b 字段清单的可测化；四态与降权为老板口径落点；待处置节对应未批准分支 3 天留存口径；真机强制与异机型标注防 agent 误填误读
+  no-mute-env-noise:
+    decision: 环境噪音类结论固定为建议不修（预期瞬时状态），本 change 不实现任何降级
+    rationale: 红线 5：降噪须单独成类单独评审且不许丢可观测性
+  fix-gate-in-workorder:
+    decision: 工作单门槛双层测试化：worktree-prep 建分支前先做源码定位前置校验——归一化帧映射到仓库内真实存在文件且行号有效（仅取括号内源文件名能在仓库源码匹配的帧，跳过 LazyDsl.kt 等外部内联帧，支持 android/app 与 android/core 及非 Kt 类），定位失败不建分支、簇记 not-attempted 加原因；report-generation 与 round-guards 解析并校验 fix-attempt.json——缺仓库内文件行定位或缺改前失败加改后通过证据时拒绝产出建议合并
+    rationale: 红线 3 的可执行化：定位不到或复现不了只出报告禁止盲改，两层校验分别拦在开分支前与出结论前
+  no-delta-spec:
+    decision: 纯工具与流程 change，不触及任何主规格的用户可观测需求，specs 留空
+    rationale: 按 propose 技能的 spec 路由：技术型 change 记录空 spec 决策而非造需求
+  no-scene:
+    decision: 技术型 change 无应用内 actor 流，操作者流程写进 RUNBOOK.md 而非 delta-scene，scenes 留空
+    rationale: 同上路由规则：不为凑工件发明 actor 流
+  fixtures-sanitized:
+    decision: 测试夹具从 2026-12-07 的 17 条真实报告派生，但主机名、邮箱、设备序列替换为占位后入库
+    rationale: 仓库公开而真实报告含内网主机名与邮箱，与 outbound-redaction 同一泄漏面
+  lessons-applied:
+    decision: 分诊按归一化精确模式匹配而非宽泛子串（lesson denied-not-found-91f049）；pca、notify-feishu、git 每个外部命令配真实 spawn 冒烟（lesson runner-os-spawn-c49e1a）；RUNBOOK 写入 tailnet 与 gradle 前置检查（lessons wsl-worktree-android-tailnet-keystore-aar-90484d 与 android-gradlew-gradle-aead55）
+    rationale: 项目 lesson 库按 applies_when 命中本 change 的分诊、外部命令与 worktree 场景
+  selection-quota:
+    decision: select 单次 round 串行恰输出 0 或 1 个；当日配额按严重度分档：block 级（kind 为 crash 或 native_crash 的代码缺陷簇）一天至多 3 条、普通级（error 类代码缺陷候选）一天至多 1 条，配额记 state.json，环境噪音不占配额不动代码；已给不修或无法定位结论的簇 7 天冷却（rules.json 可配）；同簇代表 issue 取最新事件条目
+    rationale: 红线 2 与老板拍板口径合并：一次一 worktree 一短分支不变，当日总量按 block ≤3、普通 ≤1 串行流转；严重度先按 pca kind 定档，更细的起不来或数据损坏模式未来经 rules.json 升级
+  concurrency-lock:
+    decision: round 入口即对 ~/Code/dsh-anywhere-diag/round.lock 取非阻塞 flock，抢锁失败立即非零退出并提示另一轮在跑；state.json 与簇状态表一律临时文件加 rename 原子写；TestPrep 与 TestRound 覆盖抢锁失败与原子写断言
+    rationale: 通道 B 下 DSH 定时会话、人工与第二会话可能同时跑 round，无锁必竞态：双开 worktree、双发飞书
+  device-verification-policy:
+    decision: Compose scrollToItem 竞态无法在纯 JVM 单测真实复现（AGENTS.md：回归只跑 android/core 不跑 :app）。规则：修复可把纯索引或边界逻辑下沉 android/core 写先失败后通过的 JVM 单测，但报告必须显式声明 JVM 单测仅覆纯逻辑边界、未覆 Compose UI 渲染竞态；凡改动触及 android/app、macos/App、windows/App，needs_device_verification 强制 true（填 false 校验失败）并附可执行真机步骤。真机通道与设备事实（运维 2026-12-07 实测查清）：~/.local/bin/adb 为 9 行 wrapper、exec Windows 侧 adb.exe（链路由 android-link.timer 守护）；唯一在线验证机 Redmi Note 5（427076ea，Android 9 / API 28，whyred，已装 dsh-anywhere 1.11.0），命令 ~/.local/bin/adb -s 427076ea；崩溃原机 PLR-AL50（Android 12 / API 31）为 tailnet 节点 dsh-anywhere-android-10，当前离线且未插 USB，仅可无线 adb、需用户开配对码（另有 19 天离线旧节点 plr-al50，不用管）。允许异机型验证：验证机与上报原机型号或 API 不一致时，报告与工作单必须强制标注异机型验证（验证机型号/API vs 原机型号/API）与原机未复现，TestReport 断言缺标注即失败；原机复现待用户开无线调试后补做
+    rationale: 副脑二道第 1 条：真机事实已由运维查清，不再留待确认；异机型验证当下唯一可行，强制标注防结论被误读为原机复现
+  team-flow-guards:
+    decision: RUNBOOK 与 worktree-prep 前置守卫写入团队流程红线：开工前主仓 git status 必须干净、.strict-spec-driven/changes/ 活跃 change ≤2 且同时仅 1 个在实施（超出即停手报 Chief）；提交只暂存本 change 涉及文件、禁用 git add -A；L1 档位保留副脑实现评审（人工在线时段补做）；修复经老板批准后由执行人自己走 /strict-spec-archive 并推 dev，发布归 Chief 指定单人
+    rationale: 副脑第 9 条：无人值守不得突破团队硬规矩，前置守卫与 RUNBOOK 双落
+alternatives:
+  - option: 直连 pca 的 loopback HTTP API
+    reason: 私有端点地址将进入仓库，违反诊断地址不入库精神；exec CLI 契约更稳
+  - option: 用 Node 或 TS 写进 scripts 复用 vitest
+    reason: 团队默认新 CLI 用 Go 单文件；scripts 进 80% 行覆盖率口径且引入 npm 运行时依赖
+  - option: 把修复尝试也做进 CLI 自动改代码
+    reason: 根因判断与最小修复是智能工作，归 DSH 会话按 RUNBOOK 执行；CLI 保持确定性可测
+risks:
+  - 指纹误归簇或误拆：同机制跨页崩溃按设计分两簇；夹具锁定 17 条真实样本的聚簇计数防漂移，新崩溃形态靠 rules.json 与夹具演进
+  - pca JSON 契约演进：list 与 show 的输出已固化进夹具；契约变化时 collect 层 fail-loud 非零退出，不产静默空报告
+  - 无人值守 agent 越界：CLI 物理无合并能力、RUNBOOK 红线、修复 change 走 strict 流程三重约束；首月需人工抽查日报与 fix change
+  - web 平台归属基于 4 条 1.9.0 样本推断（Electron 上报）；若后续 web 条目出现非本仓客户端，rules.json 平台范围可调
+  - 配额与四态状态机误判：状态转移与配额上限有单测锁定；首轮上线后一个月内人工抽查日报核对
+  - 异机型验证限制：验证机 Redmi Note 5（Android 9 / API 28）与崩溃原机 PLR-AL50（Android 12 / API 31）机型与系统不同，竞态行为可能不完全一致——靠强制标注异机型验证与原机未复现防误读，原机复现需用户开无线调试配对后补做

@@ -1,0 +1,55 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: diag-auto-fix-pipeline
+open: []
+resolved:
+  - id: requirement-problem
+    question: 诊断维护流水线要解决什么问题？
+    context: Chief 2026-12-07 派单转述老板需求：pca 每天自动上报 open 问题（当日实测 17 条），人工翻报告挑可修项慢且无优先级
+    answer: 每天早上 9:30 无人值守自动分诊、聚簇去重、产出修复候选与结构化日报，最终由老板批准才合并；需要老板 context 与建议，不盲改不消音
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 一轮流水线跑完的期望可观测结果是什么？
+    context: Chief 派单验收条目 a 至 g
+    answer: 一条命令无人值守跑完整轮且有 dry-run；输出结构化 JSON 加人类可读 markdown；报告每条含 id、平台版本次数最后时间、堆栈指纹、文件行定位、根因判断、改动摘要、测试证据、风险、结论与真机验证标注；同堆栈指纹聚簇去重；同日重跑幂等不重复开分支不重复改；无可修时说明每条为什么不修；飞书走 notify-feishu 结构化 JSON 并给群摘要
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 什么触发一轮流水线？
+    context: Chief 派单与老板拍板：定时触发不在本 change 范围，通道选定 B
+    answer: 每天早上 9:30 由 DSH 自带定时任务触发，任务由执行 Bot 在自己会话里创建（老板拍板通道 B；本 change 不建任务不做 systemd timer）；入口必须同时可被人、定时器、DSH 会话三种方式以一条命令调用
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 明确不做什么？
+    context: Chief 派单红线 1 至 6 与老板配额口径
+    answer: 不自行合并、不碰 main、不打 tag、不改发布流程，合并只由老板批准后由人执行；单次串行只做一个 issue（一 worktree 一短分支），当日配额按严重度 block ≤ 3、普通 ≤ 1；只有代码缺陷才改代码且必须文件行定位加先失败后通过测试，否则只出报告；禁止消音式修复；环境类默认只报告，降噪单独成类单独评审；提交只暂存本 change 涉及文件禁 git add -A，开工遇他人脏改动停手报 Chief
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 自动修复的准确含义是什么？
+    context: 老板原话：自动根据 pca 错误报告进行自动修复，最后由我批准是否合并，但要给我 context 和建议
+    answer: 无人值守产出修复候选：在独立 worktree 的 fix/diag-<id前8位> 短分支内完成定位、先失败后通过的测试与最小修复，报告给足 context 与建议等老板批准；合并永远人工执行。流水线本体是确定性 CLI 加 RUNBOOK，智能分析由 DSH 会话按手册执行
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: pca-resolve-loopback
+    question: 修复经老板批准合并上线后，pca 里对应 open 条目如何闭环？
+    context: pca diag CLI 实测只有 list 与 show，无 resolve 或 close 命令，本流水线对 pca 只读。推荐答案：接受条目随新事件停止自然观察（报告按最近 N 天无新事件降权展示）；是否给 pca 增加标记已处理能力属 pca 侧独立工作，由老板另行决定，不阻塞本 change
+    answer: 本 change 对 pca 只读（diag CLI 实测只有 list 与 show）；观察闭环落本地四态跟踪（新出现/复发/已修待观察/观察中 N 天）并按最近 N 天无新事件降权展示；是否给 pca 侧增加 resolve 或 close 能力属 pca 仓独立工作，由老板另行决定，不在本 change 范围
+    status: resolved
+    kind: requirement
+  - id: diag-fix-default-level
+    question: 无人值守产出的修复 change 默认走哪个流程档位？
+    context: 团队规则要求定档由 Chief 派单给出，但 9:30 无人值守时段没有派档人；需要常设默认。推荐答案：默认按 L1（已复现小 bugfix、约 50 行内、不改接口）走 /strict-spec-bugfix，副脑实现评审在人工在线时段补做；预估超出 L1 边界（改接口、超行数、跨模块）立即停下，报告改为待人工派档，不继续实现
+    answer: 无人值守产出的修复 change 默认走 L1：已复现、约 50 行内、不改接口的 bugfix，自走 /strict-spec-bugfix；预估超界（改接口、超行数、跨模块）立即停下，报告改为待人工派档，不继续实现；副脑的实现评审安排在次日人工时段补做；合并永远等老板批准。理由：9:30 无人值守必须有常设默认，而 L1 的终点仍然是老板的合并闸，不放松最终控制权。此为 Chief 2026-12-07 定档（代老板拍板），老板若另有指示以老板为准
+    status: resolved
+    kind: requirement
+    answered_by: human

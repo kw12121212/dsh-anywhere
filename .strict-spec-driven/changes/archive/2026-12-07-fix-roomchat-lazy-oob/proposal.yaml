@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-roomchat-lazy-oob
+  status: proposed
+summary:
+  what:
+    - 群聊页在组合期把 controller.rows 冻结为不可变快照，LazyColumn items 只读该快照，测量期按旧索引读取不再越界，消除并发缩表下的 IndexOutOfBoundsException 崩溃。
+  why:
+    - pca b1c7d5db（block 级崩溃，1.13.0）：items(List) 把 list[index] 读取延迟到测量期（LazyDsl 内联 contentType/item lambda），rows 是 mutableStateListOf 且由 executor 线程并发改写，jump scrollToItem 强制重测按旧索引读到已缩小的表即抛 IndexOutOfBoundsException（index 198 size 110）。
+scope:
+  in:
+    - android/core 新增 chatRowsSnapshot 纯函数（组合期冻结为防御副本）及其 JVM 回归测试。
+    - RoomChatPage 的 items(controller.rows, …) 调用点改为读冻结快照（rowsSnapshot.size/rowsSnapshot[it]）。
+  out:
+    - 私聊页 ChatPage 与侧栏 SideChatPanel 的同型越界（属 pca 其他簇，后续轮次各自处理）。
+    - ChatScrollSupport、OutboxEffects、loadEarlier、图片画廊点击路径、发送与附件流程。
+    - 任何接口、页面行为或视觉变更。
+unchanged_behavior:
+  - 消息渲染内容、顺序与按键（key）不变。
+  - 跳转到底（jumpSignal scrollToItem）与回到最新行为不变。
+  - loadEarlier 按钮与 outbox 行为不变。
+  - 原地行更新（发言人名称/颜色回填 rows[i]=…）仍会触发重渲染。

@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: diag-auto-fix-pipeline
+  status: proposed
+summary:
+  what:
+    - tools/diagfix/RUNBOOK.md 执行手册：人/定时器/DSH 会话三种入口、修复尝试工作单模板（文件行定位与先失败测试为强制字段）、L1 默认档位与超界停下等人工派档、绝不合并不碰 main 不打 tag 红线、worktree 与 gradle 环境前置检查
+    - 为空规则占位的技术标准 go-package-layout 补 4 条规则（CLI 工具位置与独立 module、静态构建安装、stdlib 默认、go test 接入完整回归），并把 cd tools/diagfix 加 go test 的片段经 config-edit 追加进 config.yaml 完整回归命令
+    - 新增 tools/diagfix：Go 静态单文件 CLI（仅标准库与 go:embed 规则表），round 一条命令完成 pca 采集（exec pca diag list 与 show 的 --json 输出）→ 堆栈指纹聚簇去重 → 规则分诊（代码缺陷候选按严重度分档/环境噪音/历史无当前版本复现/平台范围外）→ 单次 round 串行恰选 0 或 1 个 issue 并按当日配额流转（block 级崩溃类一天至多 3 条、普通级一天至多 1 条，配额记 state.json）→ 幂等准备 worktree 与短分支 fix/diag-<id前8位>（未批准分支记创建时间，超 3 天在报告单列待处置，不自动删）→ 产出 report.json、report.md 与群摘要 → 经 notify-feishu card 推送日报；--dry-run 全程只读不落盘不发消息
+    - 报告每条目字段固定必填：diag id、平台/版本/次数/首次与最后时间、堆栈指纹、文件行定位证据（归一化应用帧映射仓库内真实源文件并核实存在）、根因判断、改动摘要、测试证据（改前失败与改后通过的真实命令与输出）、风险、结论（建议合并/建议观察/建议不修）、真机验证标注、本轮状态（新出现/复发/已修待观察/观察中 N 天 四态，state 驱动状态转移）；未尝试修复的条目必须显式填未尝试加原因，不许留空
+  why:
+    - 老板要求每天早上 9:30 无人值守依据 pca 错误报告自动产出修复候选、老板批准后才由人合并；2026-12-07 实测 17 条 open 全靠人工翻报告，无聚簇、无优先级、无结构化日报
+    - 实测同一崩溃机制散布 6 条 issue（BotChatPage 3 条与 RoomChatPage 3 条，scrollToItem 传 rows.size 与列表清空竞态），人工逐条翻看会重复处理同族问题；同指纹聚簇是去重与单次串行一个 issue、按当日配额流转的前提
+scope:
+  in:
+    - tools/diagfix 全部（go.mod、源码、内嵌 rules.json、RUNBOOK.md、测试与脱敏夹具）
+    - strict 变更制品与 delta-tech go-package-layout
+    - config.yaml 完整回归命令（仅经 config-edit 追加 go test 片段）
+  out:
+    - 不改任何应用端代码与测试：src、android、macos、windows、e2e、scripts 的既有内容一律不动；首例崩溃修复属后续独立 fix change
+    - 不碰 pca 服务与 pca CLI 本体，对 pca 只读
+    - 定时触发走通道 B：DSH 自带定时任务由执行 Bot 在自己会话里另建（本 change 不建任务、不碰 systemd timer）；不做环境噪音降级（须单独成类单独评审）
+    - 不给 pca 增加 resolve 或 close 能力（老板另行决定）；本 change 对 pca 只读，观察闭环靠本地四态跟踪与无新事件降权
+unchanged_behavior:
+  - 应用各端可观测行为零变化：诊断上报、隧道、更新检查、聊天页面行为不变
+  - 发布流程不变：main 仅正式发布时由 dev 合入，tag 由 Chief 指定单人打
+  - pca 数据零写入：diag 只有 list 与 show，本工具只读

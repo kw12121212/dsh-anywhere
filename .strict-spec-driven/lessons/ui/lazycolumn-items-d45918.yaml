@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lazycolumn-items-d45918
+  title: LazyColumn items 不得直读并发可变列表，组合期须冻结快照
+category: ui
+status: active
+created_at: '2026-12-07T10:10:33.799Z'
+updated_at: '2026-12-07T10:10:33.799Z'
+context: android/app 聊天类页面（RoomChatPage/ChatPage/SideChatPanel）把 mutableStateListOf 的行列表直接交给 Compose Foundation 的 items(List) 重载；该重载把 list[index] 读取延迟到测量期的内联 contentType/item lambda，后台线程并发缩表后 scrollToItem 强制重测按旧索引读活表即抛 IndexOutOfBoundsException。pca b1c7d5db（RoomChatPage，block）等 5 个同型崩溃簇均属此形态。
+observation: RoomChatPage items(controller.rows,…) 在 rows 被并发缩小（200→110 行）且 jump scrollToItem 触发 forceRemeasure 时崩溃；同文件 ChatScrollSupport 的 rowKeys 已用组合期快照隔离（「快照隔离，executor 线程并发修改不影响」注释），items 是唯一未隔离点。chatRowsSnapshot 冻结副本 + ChatListSnapshotTest（先失败后通过）修复后 core 套件 823 测试全绿，Redmi 真机升级装启动无崩溃。
+takeaway: 组合期用冻结快照（防御副本）喂 items(count, key, itemIndex) 形态，测量期只读不可变副本；不得用 items(List) 直喂 SnapshotStateList，也不得用 (size,lastKey) 键控 remember 缓存快照——原地行更新（rows[i]=…）键不变时会丢重渲染。JVM 单测只能锁纯索引不变量，UI 渲染竞态按 RUNBOOK 显式声明并靠真机验证补足。
+applies_when: Compose Lazy 列表的数据源是后台线程可变（增删或 rows[i]= 原地写）的 SnapshotStateList；新增聊天类页面或改列表数据通道时。
+occurrences:
+  - origin: fix-roomchat-lazy-oob（pca b1c7d5db，2026-12-07 diagfix 首轮修复）
+    date: '2026-12-07'
+    evidence: android/core/src/test/kotlin/work/keepwriting/core/ChatListSnapshotTest.kt（先失败后通过输出在 fix-attempt.json）；崩溃堆栈 RoomChatPageKt$…$$inlined$items$default$3.invoke(LazyDsl.kt:177) + LazyListState.snapToItemIndexInternal→forceRemeasure
