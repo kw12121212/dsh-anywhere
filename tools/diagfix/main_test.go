@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -99,4 +100,34 @@ func runMainInSubprocess(t *testing.T, args []string) (string, int) {
 		}
 	}
 	return string(out), code
+}
+
+// TestUsageSmokeNoSideEffects 建议③ 回归锁：round -h 带任何参数都零副作用
+// （不建状态目录）；非法 flag 与多余位置参数退出码 2。
+func TestUsageSmokeNoSideEffects(t *testing.T) {
+	repo := t.TempDir()
+	// round -h --repo <tmp>：退出 0，不建 repo-diag 状态目录、不碰仓库
+	out, code := runMainInSubprocess(t, []string{"round", "-h", "--repo", repo})
+	if code != 0 {
+		t.Errorf("round -h --repo 应退出 0，实际 %d；输出:\n%s", code, out)
+	}
+	stateDir := filepath.Dir(repo) + "/" + filepath.Base(repo) + "-diag"
+	if _, err := os.Stat(stateDir); !os.IsNotExist(err) {
+		t.Errorf("round -h 不得创建状态目录 %s", stateDir)
+	}
+	// round --unknown-flag：退出码 2
+	_, code = runMainInSubprocess(t, []string{"round", "--unknown-flag"})
+	if code != 2 {
+		t.Errorf("未知 flag 应退出 2，实际 %d", code)
+	}
+	// round extra-arg：退出码 2
+	_, code = runMainInSubprocess(t, []string{"round", "extra-arg"})
+	if code != 2 {
+		t.Errorf("多余位置参数应退出 2，实际 %d", code)
+	}
+	// 未知子命令：退出码 2
+	_, code = runMainInSubprocess(t, []string{"frobnicate"})
+	if code != 2 {
+		t.Errorf("未知子命令应退出 2，实际 %d", code)
+	}
 }

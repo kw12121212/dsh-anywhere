@@ -20,11 +20,12 @@ func stateDir(repo string) string {
 }
 
 // acquireLock 对 round.lock 取非阻塞 flock；抢锁失败立即非零退出（防 DSH 定时会话与人工撞车）。
+// 状态目录 0700、锁文件 0600：只含本机用户数据，不对组/其他用户开放。
 func acquireLock(dir string) (func(), error) {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
-	f, err := os.OpenFile(filepath.Join(dir, "round.lock"), os.O_CREATE|os.O_RDWR, 0o644)
+	f, err := os.OpenFile(filepath.Join(dir, "round.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return nil, err
 	}
@@ -132,6 +133,11 @@ func prepareWorktree(repo, dir, issueID string, st *State, now time.Time) (strin
 		if dirty {
 			return "", "", fmt.Errorf("worktree %s 有未提交改动，拒绝覆盖", wtPath)
 		}
+	} else if branchExists(repo, branch) {
+		// 分支已在但 worktree 目录缺失（如被手工删目录）：挂回既有分支，不用 -b 重建
+		if _, err := runGit(repo, "worktree", "add", wtPath, branch); err != nil {
+			return "", "", err
+		}
 	} else {
 		if _, err := runGit(repo, "worktree", "add", wtPath, "-b", branch, "dev"); err != nil {
 			return "", "", err
@@ -147,6 +153,12 @@ func prepareWorktree(repo, dir, issueID string, st *State, now time.Time) (strin
 		}
 	}
 	return wtPath, branch, nil
+}
+
+// branchExists 判断分支是否已存在于仓库。
+func branchExists(repo, branch string) bool {
+	_, err := runGit(repo, "show-ref", "--verify", "--quiet", "refs/heads/"+branch)
+	return err == nil
 }
 
 // worktreeDirty 检查 worktree 是否有未提交改动。

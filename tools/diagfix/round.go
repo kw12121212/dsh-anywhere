@@ -134,13 +134,17 @@ func runRound(opts RoundOptions) error {
 	if err != nil {
 		return fmt.Errorf("写报告失败: %w", err)
 	}
-	// 7. notify（当日默认一次，--notify-force 覆盖）
+	// 先持久化 state（分支登记、当日配额、簇四态与冷却）：通知失败也不丢本轮状态
+	if err := saveState(filepath.Join(dir, "state.json"), st); err != nil {
+		return fmt.Errorf("写 state 失败: %w", err)
+	}
+	// 7. notify（当日默认一次，--notify-force 覆盖）；失败仅报推送未发，报告与状态已落
 	cardPath := filepath.Join(reportDir, "feishu-card.json")
 	sent, err := runNotify(st, cardPath, opts.NotifyForce, now)
 	if err != nil {
-		return fmt.Errorf("通知失败: %w", err)
+		return fmt.Errorf("通知失败（报告已生成于 %s，本轮状态已落盘）: %w", reportDir, err)
 	}
-	// state 原子写
+	// 通知成功：记当日已通知并再落盘
 	if err := saveState(filepath.Join(dir, "state.json"), st); err != nil {
 		return fmt.Errorf("写 state 失败: %w", err)
 	}
@@ -167,7 +171,15 @@ func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.T
 		}
 		if e, ok := byFp[c.Fingerprint]; ok {
 			cs.LastStatus = e.RoundStatus
-			cs.LastVerdict = e.Verdict
+			// 定位失败的簇保留 not-attempted 结论（7 天冷却依据）：round 层定位
+			// 失败分支已写入 not-attempted；只要本轮没有产出建议合并（未回填有效
+			// fix-attempt），就不被报告的 suggest-observe 覆写——否则冷却死码
+			if e.Triage.Class == ClassDefect && e.NotAttempted &&
+				cs.LastVerdict == "not-attempted" && e.Verdict != "suggest-merge" {
+				cs.LastVerdict = "not-attempted"
+			} else {
+				cs.LastVerdict = e.Verdict
+			}
 			cs.VerdictAt = now.UTC().Format(time.RFC3339)
 			if e.RoundStatus == "fixed-observing" {
 				cs.FixedAt = now.UTC().Format(time.RFC3339)

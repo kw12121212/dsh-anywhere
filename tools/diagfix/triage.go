@@ -128,12 +128,22 @@ func selectIssue(clusters []*Cluster, triaged map[string]*TriageInfo, st *State,
 		if info == nil || info.Class != ClassDefect {
 			continue
 		}
-		// 冷却：已给不修或无法定位结论的簇 cooldown_days 天内不再选
-		if cs := st.Clusters[c.Fingerprint]; cs != nil && cs.VerdictAt != "" {
-			vt, err := time.Parse(time.RFC3339, cs.VerdictAt)
-			if err == nil && now.Sub(vt).Hours()/24 < float64(rules.CooldownDays) {
-				if cs.LastVerdict == "suggest-no-fix" || cs.LastVerdict == "not-attempted" {
+		if cs := st.Clusters[c.Fingerprint]; cs != nil {
+			// 复发（recurring）优先回池：修过的簇又有新事件，重新进入候选
+			if cs.LastStatus != "recurring" {
+				// 已产出待审候选（建议合并）或修复后观察中的簇不再流转——否则
+				// block ≤3/天 配额卡死在第 1 条；复发时状态变 recurring 自然回池
+				if cs.LastVerdict == "suggest-merge" || cs.LastStatus == "fixed-observing" {
 					continue
+				}
+			}
+			// 冷却：已给不修或无法定位结论的簇 cooldown_days 天内不再选
+			if cs.VerdictAt != "" && cs.LastStatus != "recurring" {
+				vt, err := time.Parse(time.RFC3339, cs.VerdictAt)
+				if err == nil && now.Sub(vt).Hours()/24 < float64(rules.CooldownDays) {
+					if cs.LastVerdict == "suggest-no-fix" || cs.LastVerdict == "not-attempted" {
+						continue
+					}
 				}
 			}
 		}

@@ -126,11 +126,13 @@ type cardLink struct {
 }
 
 // renderFeishuCardJSON 飞书卡片 JSON（按团队规范：结构化数据交给 notify-feishu 渲染）。
+// 每个字符串字段在进入结构体前过 RedactText，再 json.Marshal——
+// 绝不对已序列化的 JSON 做正则替换（转义引号会让凭据正则失效并打坏 JSON 语法）。
 func renderFeishuCardJSON(rep *Report) string {
 	card := cardJSON{
-		Title:    fmt.Sprintf("dsh-anywhere 诊断分诊日报 %s", rep.Date),
+		Title:    RedactText(fmt.Sprintf("dsh-anywhere 诊断分诊日报 %s", rep.Date)),
 		Tone:     "info",
-		Subtitle: fmt.Sprintf("当前版本 %s · pca open %d 条聚 %d 簇", rep.CurrentVersion, rep.TotalOpen, rep.ClusterCount),
+		Subtitle: RedactText(fmt.Sprintf("当前版本 %s · pca open %d 条聚 %d 簇", rep.CurrentVersion, rep.TotalOpen, rep.ClusterCount)),
 		Kpis:     []cardKpi{},
 		Sections: []cardSection{},
 		Footer:   "合并永远由老板批准后人工执行；本工具无 merge/push/tag 能力",
@@ -168,7 +170,7 @@ func renderFeishuCardJSON(rep *Report) string {
 		card.Sections = append(card.Sections, cardSection{
 			Type:    "list",
 			Heading: "本轮流转",
-			Items:   []string{fmt.Sprintf("issue %s（%s 级）已备 worktree 与分支 %s，待按 RUNBOOK 修复", rep.Selected.Issue, rep.Selected.Severity, rep.Selected.Branch)},
+			Items:   []string{RedactText(fmt.Sprintf("issue %s（%s 级）已备 worktree 与分支 %s，待按 RUNBOOK 修复", rep.Selected.Issue, rep.Selected.Severity, rep.Selected.Branch))},
 		})
 	} else {
 		card.Sections = append(card.Sections, cardSection{
@@ -178,7 +180,11 @@ func renderFeishuCardJSON(rep *Report) string {
 		})
 	}
 	if len(fixable) > 0 {
-		card.Sections = append(card.Sections, cardSection{Type: "list", Heading: "建议合并（等老板批准）", Items: fixable})
+		redacted := make([]string, 0, len(fixable))
+		for _, s := range fixable {
+			redacted = append(redacted, RedactText(s))
+		}
+		card.Sections = append(card.Sections, cardSection{Type: "list", Heading: "建议合并（等老板批准）", Items: redacted})
 	}
 	for _, e := range rep.Entries {
 		if e.Triage.Class == ClassDefect && e.Verdict != "suggest-merge" {
@@ -190,12 +196,16 @@ func renderFeishuCardJSON(rep *Report) string {
 			watch = watch[:8]
 			watch = append(watch, "……（详见 report.md）")
 		}
-		card.Sections = append(card.Sections, cardSection{Type: "list", Heading: "候选与观察（为什么不修见条目）", Items: watch})
+		redacted := make([]string, 0, len(watch))
+		for _, s := range watch {
+			redacted = append(redacted, RedactText(s))
+		}
+		card.Sections = append(card.Sections, cardSection{Type: "list", Heading: "候选与观察（为什么不修见条目）", Items: redacted})
 	}
 	if len(rep.PendingBranches) > 0 {
 		items := []string{}
 		for _, p := range rep.PendingBranches {
-			items = append(items, fmt.Sprintf("分支 %s（%d 天，issue %s）", p.Branch, p.AgeDays, p.Issue))
+			items = append(items, RedactText(fmt.Sprintf("分支 %s（%d 天，issue %s）", p.Branch, p.AgeDays, p.Issue)))
 		}
 		card.Sections = append(card.Sections, cardSection{Type: "list", Heading: "⚠ 超期未批准分支待处置（不自动删除）", Items: items})
 	}

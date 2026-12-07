@@ -35,10 +35,12 @@ func locateFrames(repo, stack string) []Location {
 		if path == "" {
 			continue // LazyDsl.kt 等外部内联帧：仓库无此文件，跳过
 		}
-		if lineNo > 0 {
-			if n := countLines(filepath.Join(repo, path)); n > 0 && lineNo > n {
-				continue // 行号越界：堆栈版本与仓库不一致，不作为定位证据
-			}
+		// 行号必须为正且有效（≤ 文件总行数）：line==0（无行号括号）不是有效定位证据
+		if lineNo <= 0 {
+			continue
+		}
+		if n := countLines(filepath.Join(repo, path)); n > 0 && lineNo > n {
+			continue // 行号越界：堆栈版本与仓库不一致，不作为定位证据
 		}
 		out = append(out, Location{File: path, Line: lineNo, Frame: norm, RawFrame: strings.TrimSpace(line)})
 	}

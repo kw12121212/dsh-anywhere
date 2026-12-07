@@ -132,20 +132,24 @@ func roundStatus(c *Cluster, cs *ClusterState, fixAttempted bool, now time.Time)
 	return "observing"
 }
 
-// loadFixAttempt 读 worktree 内回填的 fix-attempt.json；不存在返回 nil。
-func loadFixAttempt(worktree string) *FixAttempt {
+// loadFixAttempt 读 worktree 内回填的 fix-attempt.json。
+// 文件不存在返回 (nil, nil)；存在但 JSON 损坏返回错误——损坏的回填绝不静默当作无回填。
+func loadFixAttempt(worktree string) (*FixAttempt, error) {
 	if worktree == "" {
-		return nil
+		return nil, nil
 	}
 	b, err := os.ReadFile(filepath.Join(worktree, "fix-attempt.json"))
 	if err != nil {
-		return nil
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
 	var fa FixAttempt
 	if err := json.Unmarshal(b, &fa); err != nil {
-		return nil
+		return nil, fmt.Errorf("fix-attempt.json 损坏（非法 JSON）: %w", err)
 	}
-	return &fa
+	return &fa, nil
 }
 
 // validateFixAttempt fix-attempt 双层校验的第二层（红线 3 可执行化）：
@@ -163,8 +167,27 @@ func validateFixAttempt(repo string, fa *FixAttempt, rules Rules) (ok bool, devi
 		if l.File == "" || l.Line <= 0 {
 			return false, false, "文件行定位不完整"
 		}
-		if _, err := os.Stat(filepath.Join(repo, l.File)); err != nil {
+		// 路径穿越防护：仅接受仓库相对的本地路径（拒绝对路径与 .. 逃逸）
+		if !filepath.IsLocal(l.File) {
+			return false, false, fmt.Sprintf("定位路径 %s 非仓库内相对路径（拒绝穿越）", l.File)
+		}
+		full := filepath.Join(repo, l.File)
+		info, err := os.Stat(full)
+		if err != nil {
 			return false, false, fmt.Sprintf("定位文件 %s 不在仓库内", l.File)
+		}
+		if info.IsDir() {
+			return false, false, fmt.Sprintf("定位路径 %s 是目录不是文件", l.File)
+		}
+		// 行号必须为正且不超过文件实际行数（防伪造行号绕过有效定位）
+		if l.Line > countLines(full) {
+			return false, false, fmt.Sprintf("定位行号 %d 超出 %s 文件行数", l.Line, l.File)
+		}
+	}
+	// 改动文件清单同样拒绝穿越路径
+	for _, f := range fa.ChangedFiles {
+		if !filepath.IsLocal(f) {
+			return false, false, fmt.Sprintf("改动文件路径 %s 非仓库内相对路径（拒绝穿越）", f)
 		}
 	}
 	if fa.TestEvidence.BeforeFail.Command == "" || fa.TestEvidence.BeforeFail.Output == "" ||
@@ -267,7 +290,12 @@ func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, 
 				e.RootCause = fa.RootCause
 			}
 		} else if isSelected {
-			if len(locations) > 0 {
+			if fa == nil && faReason != "" && !strings.Contains(faReason, "无 fix-attempt 回填") {
+				// fix-attempt 存在但损坏：显式拒绝原因（「无回填」是正常未修复，不算损坏）
+				e.Verdict = "suggest-observe"
+				e.NotAttempted = true
+				e.NotAttemptedReason = "未尝试：" + faReason
+			} else if len(locations) > 0 {
 				e.Verdict = "suggest-observe"
 				e.NotAttempted = true
 				e.NotAttemptedReason = "未尝试：本轮已备 worktree 与分支，等待按 RUNBOOK 走 /strict-spec-bugfix 修复并回填 fix-attempt.json"
@@ -362,10 +390,15 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 			// 选中簇：先定位（跳过外部内联帧）；已有 worktree 的簇读 fix-attempt
 			locations = locateCluster(repo, c)
 			if isSelected {
-				fa = loadFixAttempt(worktree)
-				var devReq bool
-				faValid, devReq, faReason = validateFixAttempt(repo, fa, rules)
-				_ = devReq
+				fa, faLoadErr := loadFixAttempt(worktree)
+				if faLoadErr != nil {
+					// 损坏的回填显式拒绝，绝不静默当作无回填
+					faValid, faReason = false, "fix-attempt.json 读取失败——"+faLoadErr.Error()
+				} else {
+					var devReq bool
+					faValid, devReq, faReason = validateFixAttempt(repo, fa, rules)
+					_ = devReq
+				}
 			}
 		}
 		entry := buildEntry(c, info, cs, sel, locations, fa, faValid, faReason, rules, now)
@@ -384,22 +417,22 @@ func rec2BranchName(rec *BranchRecord, issueID string) string {
 	return "fix/diag-" + issueID[:8]
 }
 
-// writeReportFiles 落盘四件产物：report.json（原值）、report.md、summary-group.md、
-// feishu-card.json（后三者全部过统一脱敏层）。
+// writeReportFiles 落盘四件产物：report.json（原值，0600 仅本地）、report.md、
+// summary-group.md、feishu-card.json（出站全部脱敏；卡片在字段级先脱敏再 Marshal）。
 func writeReportFiles(dir string, rep *Report, sel *Selection) (reportDir string, err error) {
 	reportDir = filepath.Join(dir, "reports", rep.Date)
-	if err := os.MkdirAll(reportDir, 0o755); err != nil {
+	if err := os.MkdirAll(reportDir, 0o700); err != nil {
 		return "", err
 	}
-	// report.json：本地原值（排障用）
+	// report.json：本地原值（排障用），含未脱敏数据故 0600
 	rj, err := json.MarshalIndent(rep, "", "  ")
 	if err != nil {
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(reportDir, "report.json"), rj, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(reportDir, "report.json"), rj, 0o600); err != nil {
 		return "", err
 	}
-	// report.md / summary-group.md / feishu-card.json：出站全部脱敏
+	// report.md / summary-group.md：纯文本全文脱敏；feishu-card.json 字段级脱敏后 Marshal
 	md := RedactText(renderReportMD(rep))
 	if err := os.WriteFile(filepath.Join(reportDir, "report.md"), []byte(md), 0o644); err != nil {
 		return "", err
@@ -408,7 +441,7 @@ func writeReportFiles(dir string, rep *Report, sel *Selection) (reportDir string
 	if err := os.WriteFile(filepath.Join(reportDir, "summary-group.md"), []byte(summary), 0o644); err != nil {
 		return "", err
 	}
-	card := RedactText(renderFeishuCardJSON(rep))
+	card := renderFeishuCardJSON(rep)
 	if err := os.WriteFile(filepath.Join(reportDir, "feishu-card.json"), []byte(card), 0o644); err != nil {
 		return "", err
 	}

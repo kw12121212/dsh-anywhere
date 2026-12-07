@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"time"
 )
 
@@ -165,6 +166,9 @@ func collectFromSnapshot(path string) (*Collected, error) {
 	return col, nil
 }
 
+// issueIDRe 锁定合法 issue id 形态：防畸形数据触发 pca/git 选项注入或非法分支名。
+var issueIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,}$`)
+
 // validateIssues 校验 list 层关键字段（fail-loud）。
 func validateIssues(issues []Issue) error {
 	if len(issues) == 0 {
@@ -174,6 +178,8 @@ func validateIssues(issues []Issue) error {
 		switch {
 		case iss.ID == "":
 			return fmt.Errorf("issue 缺 id: %+v", iss)
+		case !issueIDRe.MatchString(iss.ID):
+			return fmt.Errorf("issue id 形态非法（仅允许字母数字_-，长度≥8）: %q", iss.ID)
 		case iss.Platform == "":
 			return fmt.Errorf("issue %s 缺 platform", iss.ID)
 		case iss.Kind == "":

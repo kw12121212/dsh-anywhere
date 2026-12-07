@@ -230,3 +230,43 @@ func TestSelectOrdering(t *testing.T) {
 		t.Errorf("事件数相同应取最近发生者，选中 %s", sel.Cluster.Fingerprint)
 	}
 }
+
+// TestSelectSequentialBlocks 修复 #3 回归锁：第一条 block 完成修复（suggest-merge /
+// fixed-observing）后不再回选，第二条 block 能串行流转；复发（recurring）才回池。
+func TestSelectSequentialBlocks(t *testing.T) {
+	rules, _ := loadRules("")
+	now := fixtureNow
+	mk := func(fp string) *Cluster {
+		events := []Event{{AppVersionName: "1.13.0", Message: "m", OccurredAt: now.Add(-time.Hour).Format(time.RFC3339)}}
+		return &Cluster{Fingerprint: fp, Kind: "crash", VersionDist: map[string]int{"1.13.0": 1},
+			Platforms: map[string]bool{"dsh_android": true}, LastSeen: now.Add(-time.Hour),
+			Issues: []*ClusterIssue{{Issue: Issue{ID: fp}, Events: events}}}
+	}
+	a, b := mk("aaa"), mk("bbb")
+	tr := map[string]*TriageInfo{
+		"aaa": {Class: ClassDefect, Severity: "block", HasCurrentVersion: true},
+		"bbb": {Class: ClassDefect, Severity: "block", HasCurrentVersion: true},
+	}
+	st := newState()
+	sel := selectIssue([]*Cluster{a, b}, tr, st, rules, "1.13.0", now)
+	if sel.Cluster.Fingerprint != "aaa" {
+		t.Fatalf("空状态应先选 aaa，实际 %s", sel.Cluster.Fingerprint)
+	}
+	// 第一条完成修复回填：suggest-merge + fixed-observing
+	st.Clusters["aaa"] = &ClusterState{LastVerdict: "suggest-merge", LastStatus: "fixed-observing", VerdictAt: now.Format(time.RFC3339)}
+	sel = selectIssue([]*Cluster{a, b}, tr, st, rules, "1.13.0", now)
+	if sel == nil || sel.Cluster.Fingerprint != "bbb" {
+		t.Fatalf("aaa 已建议合并后应流转到 bbb，实际 %+v", sel)
+	}
+	// bbb 也完成后：恰 0
+	st.Clusters["bbb"] = &ClusterState{LastVerdict: "suggest-merge", LastStatus: "fixed-observing", VerdictAt: now.Format(time.RFC3339)}
+	if sel := selectIssue([]*Cluster{a, b}, tr, st, rules, "1.13.0", now); sel != nil {
+		t.Errorf("两条都已流转应选 0，实际 %s", sel.Cluster.Fingerprint)
+	}
+	// aaa 复发（recurring）：回池重新可入选
+	st.Clusters["aaa"] = &ClusterState{LastVerdict: "suggest-merge", LastStatus: "recurring", VerdictAt: now.Format(time.RFC3339)}
+	sel = selectIssue([]*Cluster{a, b}, tr, st, rules, "1.13.0", now)
+	if sel == nil || sel.Cluster.Fingerprint != "aaa" {
+		t.Fatalf("复发簇应回池，实际 %+v", sel)
+	}
+}

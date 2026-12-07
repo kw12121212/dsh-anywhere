@@ -395,3 +395,101 @@ func TestReportFilesWritten(t *testing.T) {
 	}
 	_ = fmt.Sprint()
 }
+
+// TestReportFixAttemptPathTraversal 修复 #4 回归锁：路径穿越、绝对路径、目录、
+// 伪造行号都必须拒绝。
+func TestReportFixAttemptPathTraversal(t *testing.T) {
+	repo := makeTempRepo(t)
+	rules, _ := loadRules("")
+	base := FixAttempt{
+		Locations: []Location{{File: "src/RoomChatPage.kt", Line: 3}},
+		TestEvidence: TestEvidence{
+			BeforeFail: CommandOutput{Command: "x", Output: "fail"},
+			AfterPass:  CommandOutput{Command: "x", Output: "pass"},
+		},
+		ChangedFiles: []string{"src/RoomChatPage.kt"},
+	}
+	// 相对路径穿越
+	fa := base
+	fa.Locations[0].File = "../../../../etc/hosts"
+	if ok, _, reason := validateFixAttempt(repo, &fa, rules); ok || !strings.Contains(reason, "穿越") {
+		t.Errorf("路径穿越应拒绝: ok=%v reason=%q", ok, reason)
+	}
+	// 绝对路径
+	fa.Locations[0].File = "/etc/hosts"
+	if ok, _, reason := validateFixAttempt(repo, &fa, rules); ok || !strings.Contains(reason, "穿越") {
+		t.Errorf("绝对路径应拒绝: ok=%v reason=%q", ok, reason)
+	}
+	// 行号超文件行数（RoomChatPage.kt 夹具 150 行）
+	fa.Locations[0].File = "src/RoomChatPage.kt"
+	fa.Locations[0].Line = 99999
+	if ok, _, reason := validateFixAttempt(repo, &fa, rules); ok || !strings.Contains(reason, "超出") {
+		t.Errorf("伪造行号应拒绝: ok=%v reason=%q", ok, reason)
+	}
+	// 改动文件清单穿越同样拒绝
+	fa.Locations[0].Line = 3
+	fa.ChangedFiles = []string{"../outside.kt"}
+	if ok, _, reason := validateFixAttempt(repo, &fa, rules); ok || !strings.Contains(reason, "穿越") {
+		t.Errorf("改动文件穿越应拒绝: ok=%v reason=%q", ok, reason)
+	}
+	// 合法路径仍通过
+	fa.ChangedFiles = []string{"src/RoomChatPage.kt"}
+	if ok, _, reason := validateFixAttempt(repo, &fa, rules); !ok {
+		t.Errorf("合法回填应通过: %q", reason)
+	}
+}
+
+// TestLocateZeroLineSkipped 修复 #4 回归锁：括号内无行号（line 0）不是有效定位证据。
+func TestLocateZeroLineSkipped(t *testing.T) {
+	repo := makeTempRepo(t)
+	stack := "\tat work.keepwriting.dshanywhere.RoomChatPageKt$RoomChatPage$1.invoke(RoomChatPage.kt)"
+	if locs := locateFrames(repo, stack); len(locs) != 0 {
+		t.Errorf("无行号帧应跳过不作为定位证据，实际 %+v", locs)
+	}
+}
+
+// TestReportCardJSONSecretNoLeak 修复 #1 回归锁：卡片字段注入凭据原文（含转义引号
+// JSON、%3D 编码、access_token）后，落盘卡片既是合法 JSON 又零原文泄漏。
+func TestReportCardJSONSecretNoLeak(t *testing.T) {
+	rep, _, _, repo := reportFixture(t)
+	// 注入：JSON 转义引号凭据、passphrase 带空格 KV、%3D 编码 token、access_token
+	needle := `leak1={"api_key":"SUPERSECRET123"} leak2=passphrase="my secret pass" ` +
+		`leak3=https://x.io/?token%3DTOK999&x=1 leak4=access_token=ACC888 leak5=dsb_Ab12Cd34Ef78Gh90`
+	for i := range rep.Entries {
+		rep.Entries[i].RootCause = needle
+		rep.Entries[i].NotAttemptedReason = needle
+	}
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	rdir, err := writeReportFiles(dir, rep, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cb, err := os.ReadFile(filepath.Join(rdir, "feishu-card.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 合法 JSON（先脱敏字段再 Marshal 的语义保证）
+	var card cardJSON
+	if err := json.Unmarshal(cb, &card); err != nil {
+		t.Fatalf("落盘卡片必须是合法 JSON: %v\n%s", err, cb)
+	}
+	// 零原文泄漏
+	for _, secret := range []string{"SUPERSECRET123", "my secret pass", "TOK999", "ACC888", "Ab12Cd34Ef78Gh90"} {
+		if strings.Contains(string(cb), secret) {
+			t.Errorf("卡片泄漏凭据原文 %q", secret)
+		}
+	}
+	// report.md / summary-group.md 同样零泄漏
+	mb, _ := os.ReadFile(filepath.Join(rdir, "report.md"))
+	sb, _ := os.ReadFile(filepath.Join(rdir, "summary-group.md"))
+	for _, f := range []struct {
+		name string
+		b    []byte
+	}{{"report.md", mb}, {"summary-group.md", sb}} {
+		for _, secret := range []string{"SUPERSECRET123", "TOK999", "ACC888"} {
+			if strings.Contains(string(f.b), secret) {
+				t.Errorf("%s 泄漏凭据原文 %q", f.name, secret)
+			}
+		}
+	}
+}

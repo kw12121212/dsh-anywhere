@@ -334,3 +334,220 @@ func TestGuardsDeltaTech(t *testing.T) {
 		t.Error("完整回归命令应含 (cd tools/diagfix && go test ./...)")
 	}
 }
+
+// noKtRepo 只有 package.json 的仓：两个崩溃簇都无法定位（无匹配源文件）。
+func noKtRepo(t *testing.T) string {
+	t.Helper()
+	repo := makeTempRepo(t)
+	c := exec.Command("git", "-C", repo, "rm", "-q", "src/RoomChatPage.kt")
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	c = exec.Command("git", "-C", repo, "commit", "-q", "-m", "drop kt")
+	if err := c.Run(); err != nil {
+		t.Fatal(err)
+	}
+	return repo
+}
+
+// selectedIssueOf 读当日 report.json 的选中 issue（无选中返回空）。
+func selectedIssueOf(t *testing.T, dir, date string) string {
+	t.Helper()
+	b, err := os.ReadFile(filepath.Join(dir, "reports", date, "report.json"))
+	if err != nil {
+		return ""
+	}
+	var rep Report
+	if err := json.Unmarshal(b, &rep); err != nil {
+		t.Fatalf("report.json 非法: %v", err)
+	}
+	if rep.Selected == nil {
+		return ""
+	}
+	return rep.Selected.Issue
+}
+
+// TestRoundCooldownNotAttempted 修复 #2 回归锁：定位失败簇记 not-attempted 且
+// 不被 suggest-observe 覆写——冷却期内重跑不再选中；全部冷却后恰选 0。
+func TestRoundCooldownNotAttempted(t *testing.T) {
+	repo := noKtRepo(t)
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	pca := pcaStub(t)
+	notifyStubHome(t, "")
+	today := time.Now().Format("2006-01-02")
+
+	// 第一轮：Room 簇（当前版本事件最多）被选中但定位失败 → not-attempted，不建分支
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatalf("第一轮失败: %v", err)
+	}
+	st, err := loadState(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var roomFp string
+	for fp := range st.Clusters {
+		if strings.Contains(fp, "RoomChatPageKt") {
+			roomFp = fp
+		}
+	}
+	if roomFp == "" {
+		t.Fatal("state 应含 RoomChat 簇")
+	}
+	cs := st.Clusters[roomFp]
+	if cs.LastVerdict != "not-attempted" {
+		t.Fatalf("定位失败簇应记 not-attempted，实际 %q（若为 suggest-observe 即覆写回归）", cs.LastVerdict)
+	}
+	// 未建分支
+	out, _ := runGit(repo, "branch", "--list", "fix/diag-*")
+	if strings.TrimSpace(out) != "" {
+		t.Errorf("定位失败不得建分支: %q", out)
+	}
+	// 第二轮：Room 冷却中 → 流转到 Bot 簇（代表 issue 是最新事件所在 276b4910）
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatalf("第二轮失败: %v", err)
+	}
+	sel2 := selectedIssueOf(t, dir, today)
+	if !strings.HasPrefix(sel2, "276b4910") {
+		t.Fatalf("第二轮应流转到 Bot 簇（代表 276b4910），实际 %q", sel2)
+	}
+	// 第三轮：两簇都在冷却 → 恰选 0
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatalf("第三轮失败: %v", err)
+	}
+	sel3 := selectedIssueOf(t, dir, today)
+	if sel3 != "" {
+		t.Fatalf("全部冷却后应选 0，实际 %q", sel3)
+	}
+}
+
+// TestRoundNotifyFailKeepsState 修复 #5② 回归锁：通知失败时本轮 state（分支登记、
+// 配额、簇态）已先落盘，不随 notify 一起丢。
+func TestRoundNotifyFailKeepsState(t *testing.T) {
+	repo := roundRepo(t)
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	pca := pcaStub(t)
+	// notify 桩恒失败（模拟 9:30 定时会话无 webhook secret 的形态）
+	home := t.TempDir()
+	os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o755)
+	os.WriteFile(filepath.Join(home, ".local", "bin", "notify-feishu"),
+		[]byte("#!/bin/sh\necho 'notify-feishu: 未设置环境变量 [secret]' >&2\nexit 2\n"), 0o755)
+	t.Setenv("HOME", home)
+
+	err := runRound(RoundOptions{Repo: repo, PcaBin: pca})
+	if err == nil {
+		t.Fatal("notify 失败应返回错误")
+	}
+	if !strings.Contains(err.Error(), "报告已生成") {
+		t.Errorf("错误应说明报告已生成: %v", err)
+	}
+	// state 已落盘且含分支登记与配额
+	st, serr := loadState(filepath.Join(dir, "state.json"))
+	if serr != nil {
+		t.Fatalf("notify 失败后 state 应已持久化: %v", serr)
+	}
+	today := time.Now().Format("2006-01-02")
+	if st.dailyCount(today).Block != 1 {
+		t.Errorf("当日 block 配额应已记 1，实际 %d", st.dailyCount(today).Block)
+	}
+	if len(st.Branches) == 0 {
+		t.Error("分支登记应已持久化")
+	}
+	// 报告四件已在
+	for _, f := range []string{"report.json", "report.md", "summary-group.md", "feishu-card.json"} {
+		if _, ferr := os.Stat(filepath.Join(dir, "reports", today, f)); ferr != nil {
+			t.Errorf("产物 %s 应在: %v", f, ferr)
+		}
+	}
+}
+
+// TestGuardsPendingBranchesRendered 修复 #6 回归锁：预置超 3 天未批准分支后跑
+// runRound，三份出站产物都渲染待处置节，且分支未被删除。
+func TestGuardsPendingBranchesRendered(t *testing.T) {
+	repo := roundRepo(t)
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	pca := pcaStub(t)
+	notifyStubHome(t, "")
+	// 预置一条 5 天前的未批准分支登记与真实 git 分支
+	staleBranch := "fix/diag-99999999"
+	if _, err := runGit(repo, "branch", staleBranch, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	st := newState()
+	st.Branches[staleBranch] = &BranchRecord{
+		CreatedAt: time.Now().AddDate(0, 0, -5).UTC().Format(time.RFC3339),
+		Issue:     "99999999-stale-issue", Approved: false,
+	}
+	if err := saveState(filepath.Join(dir, "state.json"), st); err != nil {
+		t.Fatal(err)
+	}
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatalf("round 失败: %v", err)
+	}
+	today := time.Now().Format("2006-01-02")
+	mb, _ := os.ReadFile(filepath.Join(dir, "reports", today, "report.md"))
+	if !strings.Contains(string(mb), "待处置") || !strings.Contains(string(mb), staleBranch) {
+		t.Errorf("report.md 应渲染待处置节含分支名")
+	}
+	sb, _ := os.ReadFile(filepath.Join(dir, "reports", today, "summary-group.md"))
+	if !strings.Contains(string(sb), "待处置") {
+		t.Errorf("summary-group.md 应含待处置提示")
+	}
+	cb, _ := os.ReadFile(filepath.Join(dir, "reports", today, "feishu-card.json"))
+	var card cardJSON
+	if err := json.Unmarshal(cb, &card); err != nil {
+		t.Fatalf("卡片非法: %v", err)
+	}
+	found := false
+	for _, s := range card.Sections {
+		if strings.Contains(s.Heading, "待处置") {
+			found = true
+			for _, it := range s.Items {
+				if strings.Contains(it, staleBranch) {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		t.Errorf("卡片应渲染待处置 section 含超期分支")
+	}
+	// 分支未被删除（不自动删）
+	out, _ := runGit(repo, "branch", "--list", staleBranch)
+	if !strings.Contains(out, staleBranch) {
+		t.Errorf("超期分支必须保留待人工决定，实际 branch list: %q", out)
+	}
+}
+
+// TestRoundStatePermissions 修复 #5④ 回归锁：state.json 0600、状态目录 0700、
+// report.json 0600（存未脱敏原值）。
+func TestRoundStatePermissions(t *testing.T) {
+	repo := roundRepo(t)
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	pca := pcaStub(t)
+	notifyStubHome(t, "")
+	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+		t.Fatal(err)
+	}
+	fi, err := os.Stat(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o600 {
+		t.Errorf("state.json 应 0600，实际 %v", fi.Mode().Perm())
+	}
+	di, err := os.Stat(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if di.Mode().Perm() != 0o700 {
+		t.Errorf("状态目录应 0700，实际 %v", di.Mode().Perm())
+	}
+	today := time.Now().Format("2006-01-02")
+	rfi, err := os.Stat(filepath.Join(dir, "reports", today, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rfi.Mode().Perm() != 0o600 {
+		t.Errorf("report.json（原值）应 0600，实际 %v", rfi.Mode().Perm())
+	}
+}
