@@ -44,10 +44,11 @@ func validateLoopbackListen(addr string) error {
 	return nil
 }
 
-// Handler 提供 /api/diagnostics/ 下的报告提交、问题列表、详情、状态变更与导入端点。
-// 不做任何应用层鉴权（tailnet 网络边界即信任边界）。
+// Handler 提供 /api/diagnostics/ 下的报告提交、问题列表、详情、状态变更与导入端点，
+// 以及 /dsh-updates/ 只读静态应用更新分发。不做任何应用层鉴权（tailnet 网络边界即信任边界）。
 type Handler struct {
 	store           *Store
+	updatesDir      string
 	logger          *slog.Logger
 	rejectedBatches atomic.Int64
 }
@@ -57,6 +58,12 @@ func NewHandler(store *Store, logger *slog.Logger) *Handler {
 		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
 	}
 	return &Handler{store: store, logger: logger}
+}
+
+// WithUpdatesDir 配置 /dsh-updates/ 只读静态分发目录。
+func (h *Handler) WithUpdatesDir(dir string) *Handler {
+	h.updatesDir = dir
+	return h
 }
 
 // RejectedBatches 返回自启动以来被 4xx 拒绝的提交批次数（供日志与测试核对）。
@@ -73,6 +80,7 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("GET /api/diagnostics/issues/{id}", h.get)
 	mux.HandleFunc("POST /api/diagnostics/issues/{id}/status", h.setStatus)
 	mux.HandleFunc("POST /api/diagnostics/import", h.importIssues)
+	mux.HandleFunc("GET /dsh-updates/", h.serveUpdates)
 	return h.accessLog(mux)
 }
 
@@ -267,13 +275,20 @@ func resolveListenAddr(explicit string) string {
 }
 
 // serveContext 启动本机 loopback HTTP 服务直到 ctx 取消后优雅退出；ready 非 nil 时在监听建立后通知实际地址。
-func serveContext(ctx context.Context, listenAddr, storePath string, logger *slog.Logger, ready func(net.Addr)) error {
+func serveContext(ctx context.Context, listenAddr, storePath, updatesDir string, logger *slog.Logger, ready func(net.Addr)) error {
 	if err := validateLoopbackListen(listenAddr); err != nil {
 		return err
 	}
 	if storePath == "" {
 		var err error
 		storePath, err = defaultStorePath()
+		if err != nil {
+			return err
+		}
+	}
+	if updatesDir == "" {
+		var err error
+		updatesDir, err = defaultUpdatesDir()
 		if err != nil {
 			return err
 		}
@@ -294,7 +309,7 @@ func serveContext(ctx context.Context, listenAddr, storePath string, logger *slo
 		ready(ln.Addr())
 	}
 
-	handler := NewHandler(store, logger)
+	handler := NewHandler(store, logger).WithUpdatesDir(updatesDir)
 	srv := &http.Server{
 		Handler:           handler.Routes(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -303,7 +318,7 @@ func serveContext(ctx context.Context, listenAddr, storePath string, logger *slo
 		IdleTimeout:       60 * time.Second,
 	}
 
-	logger.Info("diagserve 已启动", "listen", ln.Addr().String(), "store", storePath)
+	logger.Info("diagserve 已启动", "listen", ln.Addr().String(), "store", storePath, "updates_dir", updatesDir)
 
 	errCh := make(chan error, 1)
 	go func() {
@@ -329,7 +344,7 @@ func serveContext(ctx context.Context, listenAddr, storePath string, logger *slo
 	}
 }
 
-func runServe(listenFlag, storeFlag string, stderr io.Writer) int {
+func runServe(listenFlag, storeFlag, updatesDirFlag string, stderr io.Writer) int {
 	listenAddr := resolveListenAddr(listenFlag)
 	if err := validateLoopbackListen(listenAddr); err != nil {
 		fmt.Fprintf(stderr, "diagserve serve: %v\n", err)
@@ -338,7 +353,7 @@ func runServe(listenFlag, storeFlag string, stderr io.Writer) int {
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := serveContext(ctx, listenAddr, storeFlag, logger, nil); err != nil {
+	if err := serveContext(ctx, listenAddr, storeFlag, updatesDirFlag, logger, nil); err != nil {
 		fmt.Fprintf(stderr, "diagserve serve: %v\n", err)
 		return exitFailure
 	}

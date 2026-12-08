@@ -41,14 +41,15 @@ const rootUsage = `diagserve — dsh-anywhere 专用诊断接收服务与查询 
   退出码: 0 成功；1 运行失败；2 参数不合法
 `
 
-const serveUsage = `diagserve serve — 启动本机诊断接收 HTTP 服务
+const serveUsage = `diagserve serve — 启动本机诊断接收与应用更新分发 HTTP 服务
 
 用法:
-  diagserve serve [--listen <loopback:port>] [--store <path>]
+  diagserve serve [--listen <loopback:port>] [--store <path>] [--updates-dir <dir>]
 
 参数:
-  --listen    本机监听地址，必须为 loopback（默认 $DIAGSERVE_LISTEN 或 127.0.0.1:18791）
-  --store     JSON 存储文件路径（默认 $DIAGSERVE_STORE 或 ~/.local/share/dsh-diagserve/store.json）
+  --listen       本机监听地址，必须为 loopback（默认 $DIAGSERVE_LISTEN 或 127.0.0.1:18791）
+  --store        JSON 存储文件路径（默认 $DIAGSERVE_STORE 或 ~/.local/share/dsh-diagserve/store.json）
+  --updates-dir  /dsh-updates/ 只读更新分发目录（默认 $DIAGSERVE_UPDATES_DIR 或 ~/.local/share/dsh-diagserve/updates）
 
 退出码:
   0 优雅退出；1 运行失败；2 参数不合法
@@ -211,7 +212,7 @@ func extractPositionals(args []string, valueFlags map[string]bool) (pos []string
 }
 
 func runServeCmd(args []string, stdout, stderr io.Writer) int {
-	if wantsHelp(args, map[string]bool{"listen": true, "store": true}) {
+	if wantsHelp(args, map[string]bool{"listen": true, "store": true, "updates-dir": true}) {
 		fmt.Fprint(stdout, serveUsage)
 		return exitOK
 	}
@@ -220,6 +221,7 @@ func runServeCmd(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { fmt.Fprint(stderr, serveUsage) }
 	listen := fs.String("listen", "", "本机监听地址（必须 loopback）")
 	storePath := fs.String("store", "", "JSON 存储文件路径")
+	updatesDir := fs.String("updates-dir", "", "只读更新分发目录")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -230,7 +232,7 @@ func runServeCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "diagserve serve: 不接受位置参数 %v\n", fs.Args())
 		return exitUsage
 	}
-	return runServe(*listen, *storePath, stderr)
+	return runServe(*listen, *storePath, *updatesDir, stderr)
 }
 
 func runListCmd(args []string, stdout, stderr io.Writer) int {

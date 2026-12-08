@@ -186,13 +186,14 @@ func TestHTTPReceiveAndQueryRoundtrip(t *testing.T) {
 // TestServeContextGracefulShutdown 真实 loopback TCP 监听与取消优雅退出冒烟。
 func TestServeContextGracefulShutdown(t *testing.T) {
 	storePath := filepath.Join(t.TempDir(), "serve.json")
+	updatesDir := filepath.Join(t.TempDir(), "updates")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	addrCh := make(chan string, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- serveContext(ctx, "127.0.0.1:0", storePath, discardLogger(), func(a net.Addr) {
+		errCh <- serveContext(ctx, "127.0.0.1:0", storePath, updatesDir, discardLogger(), func(a net.Addr) {
 			addrCh <- a.String()
 		})
 	}()

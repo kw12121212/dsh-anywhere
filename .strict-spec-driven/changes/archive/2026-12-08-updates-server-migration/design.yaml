@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: updates-server-migration
+approach:
+  - 在现有 tools/diagserve 中新增 updates.go，注册 GET /dsh-updates/ 只读静态分发处理层，通过 --updates-dir（默认 $DIAGSERVE_UPDATES_DIR 或 ~/.local/share/dsh-diagserve/updates）指定目录；复用同一 loopback 监听端口（127.0.0.1:18791）与同一 tailscale serve HTTPS 暴露面，不做应用层鉴权（延续 tailnet 信任边界）。文件名按三端精确白名单校验（latest.json 及三平台语义化版本安装包与 .sha256），拒绝任何路径分隔符、目录根与诊断存储文件，通过标准库 http.ServeFile 原生提供 Range 206 断点续传与 If-Modified-Since。
+decisions:
+  reuse-diagserve-single-daemon:
+    decision: 应用更新分发直接挂在已常驻的 tools/diagserve 同进程与同端口（GET /dsh-updates/），不另起第二个服务或端口
+    rationale: 遵循 tech/go-package-layout 单二进制与极简运维原则；客户端诊断端点与更新源共用同一 tailnet HTTPS 入口（仅路径不同），减少一台主机上的 systemd 单元与 tailscale serve 端口维护面
+  three-platform-strict-whitelist:
+    decision: 仅放行 latest.json 与三平台严格正则匹配的资产文件（DSH-Anywhere-x.y.z.apk[.sha256]、dsh-anywhere_x.y.z_macos_universal.zip[.sha256]、dsh-anywhere_x.y.z_windows_amd64_installer.exe[.sha256]），其余一律 404；非 GET/HEAD 返回 405
+    rationale: 补齐 pca 侧仅放行 APK 导致的 macOS zip / Windows exe 404 缺口，同时彻底杜绝目录列举、路径穿越、未完成 .tmp/.part 临时文件及诊断 store.json/.bak 误暴露（延续 tech/diagnostics 的 diagserve-tailnet-exposure-only 隔离边界）
+  stdlib-servefile-range-support:
+    decision: '使用 Go 标准库 http.ServeFile 提供静态文件服务，并为 latest.json 设置 Cache-Control: no-cache'
+    rationale: 遵循 tech/go-package-layout 的 go-cli-stdlib-only（零第三方依赖），http.ServeFile 原生支持 HTTP Range 断点续传（Android/桌面大包下载续传依赖）与 HEAD/If-Modified-Since，no-cache 避免客户端缓存旧版 latest.json
+  readonly-copy-from-pca:
+    decision: 存量更新包从 pca 的 dsh-updates 目录只读复制到 ~/.local/share/dsh-diagserve/updates/，不删不改 pca 原目录
+    rationale: 保持对 pca 严格只读且保留零成本回退路径：未切源的旧客户端继续从 :18790 正常拉取更新，无中断窗口
+alternatives:
+  - option: 另建独立的 tools/updateserve Go 工具与新端口 :18792
+    reason: 静态分发仅约 60 行标准库代码，单立模块会重复 go.mod、systemd 单元、tailscale serve 端口与回归命令片段，运维成本大于收益
+  - option: 直接挂载 http.FileServer(http.Dir(updatesDir)) 不设白名单
+    reason: 默认允许目录列举并暴露 .tmp 临时文件或误放的敏感文件，无法保证与诊断存储的硬隔离
+risks:
+  - Windows 宿主当前用户环境变量 DSH_UPDATES_DIR 仍指向 pca 目录；若下次发版前未同步更新，新版本只会写入 pca 目录而不出现在 diagserve。缓解：部署完成后向用户明确给出新目录路径与 setx 更新命令，并写入 RUNBOOK。
+  - 三端客户端更新源地址保存在各自设备设置页中，未修改前会继续从 :18790 拉取；因 pca 原目录只读保留不会出错，但要享受新源及 macOS/Windows 全量资产分发需用户在各端改一次端口。

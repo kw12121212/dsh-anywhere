@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: updates-server-migration
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Need interrogation: problem statement.'
+    answer: 诊断接收迁入本仓后，三端应用自托管更新分发（GET /dsh-updates/）仍依赖外部仓 pca（:18790）及其数据目录 ~/.local/share/private-content-assistant/dsh-updates/，且 pca 的 dshupdates.go 白名单仅放行 Android APK 与 latest.json、未放行目录里已同步的 macOS universal zip 与 Windows installer exe，导致本仓与 pca 仍有运行期耦合且桌面自托管直下受限
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Need interrogation: observable outcome.'
+    answer: 本仓常驻的 tools/diagserve（:18791、tailnet HTTPS）直接提供 GET /dsh-updates/ 只读静态分发，白名单覆盖 latest.json 与 Android APK、macOS zip、Windows exe 及各自 .sha256 并支持 Range 断点续传；存量更新包迁入 ~/.local/share/dsh-diagserve/updates/ 后经 tailnet HTTPS 实测三端产物均可拉取、非法路径与诊断 store.json 均返回 404，pca 侧零修改
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Need interrogation: trigger.'
+    answer: 2026-12-08 刚刚完成 diag-server-migration 正式部署上线，用户追问应用更新是否已迁出 pca，在核实仍在 pca 侧并确认复用 diagserve 挂 /dsh-updates/ 方案后，用户当即要求归档前变更并另起本变更立即执行
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Need interrogation: non-goals.'
+    answer: 不改四端客户端任何代码与更新校验逻辑；不改 latest.json 清单结构与三端发版脚本的 DSH_UPDATES_DIR 环境变量名和原子合并语义；不删不改 pca 仓代码与原 dsh-updates 目录文件；不新增独立常驻进程或新端口；不改变 diagserve 诊断接收与查询行为及诊断数据隔离
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Need interrogation: scope reading.'
+    answer: 在已部署的 tools/diagserve 同进程同端口（:18791）增加 GET /dsh-updates/ 只读静态分发与 --updates-dir 参数，只读复制存量更新包至 ~/.local/share/dsh-diagserve/updates/ 并更新 WSL 常驻服务与发版提示文案；不是新建第二套独立服务，也不改动客户端代码
+    status: resolved
+    kind: requirement
+    answered_by: human

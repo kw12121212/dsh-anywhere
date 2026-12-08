@@ -135,6 +135,10 @@ areas:
       title: 发布新版本
       status: draft
       path: .strict-spec-driven/scenes/release/release-new-version.yaml
+    serve-app-updates:
+      title: 自托管应用更新静态分发
+      status: draft
+      path: .strict-spec-driven/scenes/release/serve-app-updates.yaml
   windows:
     windows-agents:
       title: Windows 原生 Agent 与本地 Agent 管理

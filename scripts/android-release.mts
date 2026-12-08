@@ -10,8 +10,8 @@
 //      （版本唯一来源 package.json；APK 的 sha256 是独立文件，不进桌面 SHA256SUMS）；
 //   4. 签名核验：apksigner verify --print-certs 与 keystore 侧证书 DN 比对；
 //   5. 自托管同步（先于 GitHub 上传，本地写盘幂等可重跑）：APK、.sha256 与
-//      latest.json（version_code 按 MAJOR*10000+MINOR*100+PATCH 派生）写入 pca 的
-//      dsh-updates 目录，latest.json 以临时文件加改名原子落盘，旧版本文件保留；
+//      latest.json（version_code 按 MAJOR*10000+MINOR*100+PATCH 派生）写入 diagserve 的
+//      updates 目录，latest.json 以临时文件加改名原子落盘，旧版本文件保留；
 //   6. 上传：gh release upload v<version> <apk> <sha256>；同名资产默认拒绝，
 //      显式 --overwrite 才 --clobber。
 //
@@ -75,7 +75,7 @@ export function versionCodeOf(version: string): number {
 }
 
 /**
- * 自托管更新源同步（android-release-selfhost-mandatory）：向 pca 的 dsh-updates 目录
+ * 自托管更新源同步（android-release-selfhost-mandatory）：向 diagserve 的 updates 目录
  * 写 APK、.sha256 与 latest.json。顺序：APK 与 .sha256 先落盘，latest.json 最后以
  * 临时文件加改名原子写入（App 拉到半截清单的窗口最小化）。旧版本文件不清理。
  * latest.json 读原清单后只替换 Android 四个顶层字段，windows 与 macos 子对象原样保留
@@ -143,11 +143,11 @@ export function preflight(
   //    手机无法匿名访问 GitHub API；缺配即静默跳过曾在 1.8.3 造成半发布）。
   const updatesDir = env.DSH_UPDATES_DIR
   if (!updatesDir) {
-    return `DSH_UPDATES_DIR 未设置：自托管更新源（pca 的 dsh-updates 目录）为强制发布目标，` +
-      `Windows 侧示例 \\\\wsl.localhost\\<distro>\\home\\<user>\\.local\\share\\private-content-assistant\\dsh-updates`
+    return `DSH_UPDATES_DIR 未设置：自托管更新源（diagserve 的 updates 目录）为强制发布目标，` +
+      `Windows 侧示例 \\\\wsl.localhost\\<distro>\\home\\<user>\\.local\\share\\dsh-diagserve\\updates`
   }
   if (!fileExists(updatesDir)) {
-    return `DSH_UPDATES_DIR 目录不存在：${updatesDir}（检查 WSL/pca 是否在运行与路径拼写）`
+    return `DSH_UPDATES_DIR 目录不存在：${updatesDir}（检查 WSL/diagserve 目录是否存在与路径拼写）`
   }
   return null
 }

@@ -1,0 +1,48 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: updates-distribution
+spec:
+  title: 应用更新静态分发
+  path: .strict-spec-driven/specs/updates-distribution.yaml
+operations:
+  ADDED:
+    serve-updates-whitelist:
+      strength: MUST
+      statement: 服务在 /dsh-updates/ 下以只读 GET 与 HEAD 分发更新目录中的白名单文件：latest.json、DSH-Anywhere-<x.y.z>.apk[.sha256]、dsh-anywhere_<x.y.z>_macos_universal.zip[.sha256] 与 dsh-anywhere_<x.y.z>_windows_amd64_installer.exe[.sha256]；目录根、子目录、路径穿越、临时文件（.tmp/.part）与白名单外任意文件一律返回 404 不暴露目录列表；非 GET/HEAD 方法返回 405。
+      scenarios:
+        whitelist-assets-served:
+          - GIVEN: 更新目录存在 latest.json 与 Android、macOS、Windows 三端安装包及 .sha256 文件
+          - WHEN: 以 GET 或 HEAD 请求上述任一白名单路径 /dsh-updates/<name>
+          - THEN: 返回 200 并提供与磁盘文件字节一致的内容
+        non-whitelist-and-traversal-404:
+          - GIVEN: 更新目录存在白名单外文件（如 secret.txt、latest.json.tmp、.part）或请求目录根与路径穿越
+          - WHEN: 请求 /dsh-updates/、/dsh-updates/secret.txt、/dsh-updates/nested/DSH-Anywhere-1.0.0.apk 或 /dsh-updates/..%2Fstore.json
+          - THEN: 全部返回 404，不暴露目录列表与目标文件内容
+        non-get-method-405:
+          - GIVEN: 服务正在运行
+          - WHEN: 对 /dsh-updates/latest.json 发起 POST、PUT 或 DELETE 请求
+          - THEN: 返回 405 Method Not Allowed 且目录文件未被改动
+    updates-range-and-headers:
+      strength: MUST
+      statement: '/dsh-updates/ 静态分发支持 HTTP Range 断点续传（返回 206 Partial Content 与精确字节区间）及条件请求（If-Modified-Since）；latest.json 响应携带 Cache-Control: no-cache，防止客户端缓存陈旧版本清单。'
+      scenarios:
+        range-partial-content-206:
+          - GIVEN: 更新目录存在合法版本的安装包文件
+          - WHEN: '携带 Range: bytes=0-15 请求该安装包'
+          - THEN: 返回 206 Partial Content 且响应体与文件前 16 字节一致
+        latest-json-no-cache:
+          - GIVEN: 更新目录存在 latest.json
+          - WHEN: 请求 GET /dsh-updates/latest.json
+          - THEN: 返回 200 且响应头 Cache-Control 包含 no-cache
+    updates-isolated-from-diagnostics:
+      strength: MUST
+      statement: 更新分发目录与诊断存储文件默认分目录存放；即使更新目录与诊断存储误指向同一路径，/dsh-updates/ 白名单也必须拒绝暴露 store.json 与 store.json.bak；更新文件只由发版脚本经 DSH_UPDATES_DIR 写入，分发路由严格只读。
+      scenarios:
+        store-json-never-exposed:
+          - GIVEN: 更新目录中存在 store.json 与 store.json.bak（模拟误配同目录）
+          - WHEN: 请求 /dsh-updates/store.json 或 /dsh-updates/store.json.bak
+          - THEN: 一律返回 404，诊断存储内容绝不泄漏
+  MODIFIED: {}
+  REMOVED: {}

@@ -45,6 +45,9 @@ specs:
   - id: single-instance
     title: 单实例运行
     path: .strict-spec-driven/specs/single-instance.yaml
+  - id: updates-distribution
+    title: 应用更新静态分发
+    path: .strict-spec-driven/specs/updates-distribution.yaml
   - id: window-state
     title: 窗口状态记忆
     path: .strict-spec-driven/specs/window-state.yaml

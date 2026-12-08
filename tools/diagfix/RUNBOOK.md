@@ -251,7 +251,7 @@ After=network.target
 [Service]
 WorkingDirectory=/home/<user>/.local/share/dsh-diagserve
 Environment=PATH=/home/<user>/.local/bin:/usr/local/bin:/usr/bin:/bin
-ExecStart=/home/<user>/.local/bin/diagserve serve --listen 127.0.0.1:<loopback-port> --store /home/<user>/.local/share/dsh-diagserve/store.json
+ExecStart=/home/<user>/.local/bin/diagserve serve --listen 127.0.0.1:<loopback-port> --store /home/<user>/.local/share/dsh-diagserve/store.json --updates-dir /home/<user>/.local/share/dsh-diagserve/updates
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=15
@@ -264,6 +264,7 @@ WantedBy=default.target
 
 ```bash
 mkdir -p -m 700 ~/.local/share/dsh-diagserve
+mkdir -p -m 755 ~/.local/share/dsh-diagserve/updates
 systemctl --user daemon-reload
 systemctl --user enable --now diagserve
 systemctl --user status diagserve --no-pager
@@ -273,6 +274,18 @@ curl -fsS http://127.0.0.1:<loopback-port>/healthz
 tailscale serve --bg --https=<tailnet-port> http://127.0.0.1:<loopback-port>
 tailscale serve status
 ```
+
+### 应用自托管更新分发（`GET /dsh-updates/`）
+
+`diagserve serve` 同进程同端口承载只读应用更新分发路由 `GET/HEAD /dsh-updates/`（`--updates-dir`，默认 `~/.local/share/dsh-diagserve/updates`），白名单放行 `latest.json` 及三平台安装包与 `.sha256`（`DSH-Anywhere-x.y.z.apk[.sha256]`、`dsh-anywhere_x.y.z_macos_universal.zip[.sha256]`、`dsh-anywhere_x.y.z_windows_amd64_installer.exe[.sha256]`），原生支持 `Range` 断点续传与 `If-Modified-Since`；`latest.json` 携带 `Cache-Control: no-cache`；目录根、路径穿越、临时文件与诊断存储 `store.json`/`.bak` 一律返回 404，非 `GET`/`HEAD` 返回 405。
+
+- **存量更新包一次性只读迁移**（不改不删 `pca` 原目录）：
+  ```bash
+  mkdir -p -m 755 ~/.local/share/dsh-diagserve/updates
+  cp -a ~/.local/share/private-content-assistant/dsh-updates/. ~/.local/share/dsh-diagserve/updates/
+  ```
+- **发版脚本环境变量切换**：将 `DSH_UPDATES_DIR` 指向新目录（WSL 侧 `/home/<user>/.local/share/dsh-diagserve/updates`；Windows 侧 `\\wsl.localhost\<distro>\home\<user>\.local\share\dsh-diagserve\updates`）。
+- **三端更新源地址切换**：Android、macOS 原生、Windows 原生三端在设置页将更新源改为 `https://<tailnet-host>:<tailnet-port>/dsh-updates`（与诊断端点同一主机与端口，客户端零代码改动）。
 
 ## 历史数据一次性导入（只读导出 pca，不碰 pca 代码与库）
 

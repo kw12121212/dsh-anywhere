@@ -1,0 +1,32 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: updates-server-migration
+sections:
+  Implementation:
+    implement-updates-handler:
+      text: '新增 tools/diagserve/updates.go 实现 GET/HEAD /dsh-updates/ 只读静态分发（--updates-dir 与 $DIAGSERVE_UPDATES_DIR，默认 ~/.local/share/dsh-diagserve/updates；严格三端文件名白名单 latest.json / DSH-Anywhere-x.y.z.apk[.sha256] / dsh-anywhere_x.y.z_macos_universal.zip[.sha256] / dsh-anywhere_x.y.z_windows_amd64_installer.exe[.sha256]；http.ServeFile 原生支持 Range 206 与 If-Modified-Since；latest.json 携带 Cache-Control: no-cache；拒绝目录根、子目录、路径穿越与 store.json/.bak 返回 404；非 GET/HEAD 返回 405）并接入 server.go 与 main.go（-h 零副作用）'
+      status: complete
+    update-release-hints-and-runbook:
+      text: 更新 scripts/android-release.mts 与 scripts/release.mts 中 DSH_UPDATES_DIR 提示文案指向本仓 diagserve 更新目录（不改环境变量名与同步合并逻辑），并在 tools/diagfix/RUNBOOK.md 补充应用更新目录部署、存量只读迁移、DSH_UPDATES_DIR 切换与三端更新源切源说明
+      status: complete
+    build-deploy-wsl-updates:
+      text: 先通过 (cd tools/diagserve && go test ./...)，将 WSL 中 ~/.local/share/private-content-assistant/dsh-updates/ 存量文件只读复制至 ~/.local/share/dsh-diagserve/updates/（不改不删 pca 原目录），以 CGO_ENABLED=0 静态重编安装 ~/.local/bin/diagserve（含本机 .exe），更新 ~/.config/systemd/user/diagserve.service 传入 --updates-dir 并重启常驻服务与 -h 冒烟
+      status: complete
+  Testing:
+    diagserve-updates-unit-tests:
+      text: 'tools/diagserve 更新分发单元测试：三端资产与 latest.json 200/HEAD 字节一致、Range 206 断点续传、latest.json Cache-Control: no-cache、负例 404（目录根、.tmp/.part、子目录、路径穿越、store.json/.bak、错误后缀）、非只读方法 405、serve -h 零副作用'
+      status: complete
+      command: cd tools/diagserve && go test ./...
+    project-regression:
+      text: 完整项目回归（config.yaml review_evidence.project_regression.command）：全平台单测、覆盖率门槛 80%、e2e、android/core、macos/Core、windows/Core、diagfix 与 diagserve 全部通过
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...)
+  Verification:
+    verify-live-updates-https:
+      text: 'WSL 真网 HTTPS 验证：经 tailnet HTTPS :18791/dsh-updates/ 实测拉取 latest.json（核对 1.14.0 三端条目与 Cache-Control: no-cache）、Android APK Range 206 断点续传、macOS zip 与 Windows exe HEAD 200、目录根与 store.json 返回 404，并核对 pca 原目录零改动'
+      status: complete
+testing_gates:
+  validation_task: project-regression
+  unit_test_task: diagserve-updates-unit-tests
