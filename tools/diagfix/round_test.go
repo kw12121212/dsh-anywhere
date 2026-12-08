@@ -31,8 +31,8 @@ func roundRepo(t *testing.T) string {
 	return repo
 }
 
-// pcaStub 写输出夹具数据的 pca 桩二进制。
-func pcaStub(t *testing.T) string {
+// diagserveStub 写输出夹具数据的 diagserve 桩二进制。
+func diagserveStub(t *testing.T) string {
 	t.Helper()
 	b, _ := os.ReadFile(testSnapshot)
 	var snap Snapshot
@@ -40,13 +40,13 @@ func pcaStub(t *testing.T) string {
 	listJSON, _ := json.Marshal(snap.List)
 	dir := t.TempDir()
 	script := "#!/bin/sh\n"
-	script += fmt.Sprintf("if [ \"$1 $2\" = \"diag list\" ]; then printf '%%s' '%s'; exit 0; fi\n", escapeShell(string(listJSON)))
+	script += fmt.Sprintf("if [ \"$1\" = \"list\" ]; then printf '%%s' '%s'; exit 0; fi\n", escapeShell(string(listJSON)))
 	for id, sh := range snap.Shows {
 		j, _ := json.Marshal(sh)
-		script += fmt.Sprintf("if [ \"$3\" = \"%s\" ]; then printf '%%s' '%s'; exit 0; fi\n", id, escapeShell(string(j)))
+		script += fmt.Sprintf("if [ \"$1\" = \"show\" ] && [ \"$2\" = \"%s\" ]; then printf '%%s' '%s'; exit 0; fi\n", id, escapeShell(string(j)))
 	}
 	script += "echo 'unexpected args' >&2; exit 1\n"
-	stub := filepath.Join(dir, "pca-stub")
+	stub := filepath.Join(dir, "diagserve-stub")
 	os.WriteFile(stub, []byte(script), 0o755)
 	return stub
 }
@@ -125,11 +125,11 @@ func TestRoundDryRunSnapshot(t *testing.T) {
 func TestRoundRealExecFull(t *testing.T) {
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
-	pca := pcaStub(t)
+	pca := diagserveStub(t)
 	marker := filepath.Join(t.TempDir(), "notify-called")
 	notifyStubHome(t, marker)
 
-	opts := RoundOptions{Repo: repo, PcaBin: pca}
+	opts := RoundOptions{Repo: repo, DiagserveBin: pca}
 	before, _ := runGit(repo, "status", "--porcelain")
 	if err := runRound(opts); err != nil {
 		t.Fatalf("round 失败: %v", err)
@@ -272,9 +272,9 @@ func TestGuardsNoMergePushTag(t *testing.T) {
 func TestGuardsFixAttemptReject(t *testing.T) {
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
-	pca := pcaStub(t)
+	pca := diagserveStub(t)
 	notifyStubHome(t, "")
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("首轮失败: %v", err)
 	}
 	st, _ := loadState(filepath.Join(dir, "state.json"))
@@ -298,7 +298,7 @@ func TestGuardsFixAttemptReject(t *testing.T) {
 	fb, _ := json.Marshal(incomplete)
 	os.WriteFile(filepath.Join(wt, "fix-attempt.json"), fb, 0o644)
 	// 再跑一轮（同日复用 worktree）→ fix-attempt 被解析但校验拒绝
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("第二轮失败: %v", err)
 	}
 	rb2, _ := os.ReadFile(filepath.Join(dir, "reports", today, "report.json"))
@@ -382,12 +382,12 @@ func selectedIssueOf(t *testing.T, dir, date string) string {
 func TestRoundCooldownNotAttempted(t *testing.T) {
 	repo := noKtRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
-	pca := pcaStub(t)
+	pca := diagserveStub(t)
 	notifyStubHome(t, "")
 	today := time.Now().Format("2006-01-02")
 
 	// 第一轮：Room 簇（当前版本事件最多）被选中但定位失败 → not-attempted，不建分支
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("第一轮失败: %v", err)
 	}
 	st, err := loadState(filepath.Join(dir, "state.json"))
@@ -413,7 +413,7 @@ func TestRoundCooldownNotAttempted(t *testing.T) {
 		t.Errorf("定位失败不得建分支: %q", out)
 	}
 	// 第二轮：Room 冷却中 → 流转到 Bot 簇（代表 issue 是最新事件所在 276b4910）
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("第二轮失败: %v", err)
 	}
 	sel2 := selectedIssueOf(t, dir, today)
@@ -421,7 +421,7 @@ func TestRoundCooldownNotAttempted(t *testing.T) {
 		t.Fatalf("第二轮应流转到 Bot 簇（代表 276b4910），实际 %q", sel2)
 	}
 	// 第三轮：两簇都在冷却 → 恰选 0
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("第三轮失败: %v", err)
 	}
 	sel3 := selectedIssueOf(t, dir, today)
@@ -435,7 +435,7 @@ func TestRoundCooldownNotAttempted(t *testing.T) {
 func TestRoundNotifyFailKeepsState(t *testing.T) {
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
-	pca := pcaStub(t)
+	pca := diagserveStub(t)
 	// notify 桩恒失败（模拟 9:30 定时会话无 webhook secret 的形态）
 	home := t.TempDir()
 	os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o755)
@@ -443,7 +443,7 @@ func TestRoundNotifyFailKeepsState(t *testing.T) {
 		[]byte("#!/bin/sh\necho 'notify-feishu: 未设置环境变量 [secret]' >&2\nexit 2\n"), 0o755)
 	t.Setenv("HOME", home)
 
-	err := runRound(RoundOptions{Repo: repo, PcaBin: pca})
+	err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca})
 	if err == nil {
 		t.Fatal("notify 失败应返回错误")
 	}
@@ -475,7 +475,7 @@ func TestRoundNotifyFailKeepsState(t *testing.T) {
 func TestGuardsPendingBranchesRendered(t *testing.T) {
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
-	pca := pcaStub(t)
+	pca := diagserveStub(t)
 	notifyStubHome(t, "")
 	// 预置一条 5 天前的未批准分支登记与真实 git 分支
 	staleBranch := "fix/diag-99999999"
@@ -490,7 +490,7 @@ func TestGuardsPendingBranchesRendered(t *testing.T) {
 	if err := saveState(filepath.Join(dir, "state.json"), st); err != nil {
 		t.Fatal(err)
 	}
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("round 失败: %v", err)
 	}
 	today := time.Now().Format("2006-01-02")
@@ -533,9 +533,9 @@ func TestGuardsPendingBranchesRendered(t *testing.T) {
 func TestRoundStatePermissions(t *testing.T) {
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
-	pca := pcaStub(t)
+	pca := diagserveStub(t)
 	notifyStubHome(t, "")
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatal(err)
 	}
 	fi, err := os.Stat(filepath.Join(dir, "state.json"))
@@ -601,12 +601,12 @@ func validFixAttempt(diagID string) FixAttempt {
 func TestRoundValidFixAttemptSuggestMerge(t *testing.T) {
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
-	pca := pcaStub(t)
+	pca := diagserveStub(t)
 	notifyStubHome(t, "")
 	today := time.Now().Format("2006-01-02")
 
 	// 第一轮：Room 簇选中，worktree 就绪
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("第一轮失败: %v", err)
 	}
 	rep1 := readDayReport(t, dir, today)
@@ -622,7 +622,7 @@ func TestRoundValidFixAttemptSuggestMerge(t *testing.T) {
 	os.WriteFile(filepath.Join(wt, "fix-attempt.json"), fb, 0o644)
 
 	// 第二轮：合法回填必须产出建议合并
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("第二轮失败: %v", err)
 	}
 	rep2 := readDayReport(t, dir, today)
@@ -655,7 +655,7 @@ func TestRoundValidFixAttemptSuggestMerge(t *testing.T) {
 	}
 
 	// 第三轮：Room 已建议合并 → 串行流转到 Bot 簇（276b4910）
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("第三轮失败: %v", err)
 	}
 	rep3 := readDayReport(t, dir, today)
@@ -684,13 +684,13 @@ func readDayReport(t *testing.T, dir, date string) *Report {
 func TestRoundNoNotifySkipsPush(t *testing.T) {
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
-	pca := pcaStub(t)
+	pca := diagserveStub(t)
 	marker := filepath.Join(t.TempDir(), "notify-called")
 	notifyStubHome(t, marker)
 	today := time.Now().Format("2006-01-02")
 
 	// 准备轮：--no-notify
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca, NoNotify: true}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca, NoNotify: true}); err != nil {
 		t.Fatalf("准备轮失败: %v", err)
 	}
 	if b, _ := os.ReadFile(marker); len(b) != 0 {
@@ -710,7 +710,7 @@ func TestRoundNoNotifySkipsPush(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "worktrees", "fix-"+rep1.Selected.Issue[:8], "fix-attempt.json"), fb, 0o644)
 
 	// 最终轮：不带 --no-notify → 恰好推送一次
-	if err := runRound(RoundOptions{Repo: repo, PcaBin: pca}); err != nil {
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
 		t.Fatalf("最终轮失败: %v", err)
 	}
 	calls, _ := os.ReadFile(marker)

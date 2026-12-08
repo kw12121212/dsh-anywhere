@@ -1,0 +1,63 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: diag-server-migration
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: dsh 的诊断闭环跨两仓：四端客户端把脱敏报告发往 pca（private-content-assistant）的 /api/diagnostics/reports，本仓 tools/diagfix 每日 09:30 流水线再 exec pca CLI 只读采集回来聚簇分诊。接收与聚合的服务本体在 pca 仓，其演进不受本仓控制，本仓对契约只能实测反向适配；老板每天依赖这条链路出日报，2026-12-07 实测已有 17 条 open issue 在流转
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: dsh_android/dsh_desktop 两平台的新报告落进本仓 tools/diagserve 常驻服务（tailnet 上 https 端点），diagfix list/show 直接从新服务取数且 JSON 契约不变，历史条目按原 id 迁入、diagfix 簇四态连续；pca 侧不再新增 dsh 平台条目。这些都可以从外面查证：diagserve list 能看到 dsh 条目与历史，pca diag list 中 dsh 两平台条目不再增长
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 2026-12-07 diagfix 无人值守修复流水线正式上线（当天跑了两轮实测），对 exec pca CLI 的硬依赖和契约反向适配的问题随之固化成每日成本；用户 2026-12-08 随即提出把 pca 的上传诊断（接收）功能迁进本仓
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改四端客户端任何代码与行为（https 校验、脱敏、队列语义、错误态捕获全部不动，端点地址由用户在四端设置各改一次）；pca 自家应用（android/web/desktop/windows_host）的诊断功能原地不动（用户原话「原来的pca自己这部分不迁移」）；不做 Web UI、不做应用层鉴权、不做 hostdiag/source map/WhoIs 移植；不动 diagfix 的分诊规则、配额、四态与红线流程
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 「迁移」指在本仓新建 dsh 专用的诊断接收服务（tools/diagserve），只接管 dsh_android/dsh_desktop 两平台的接收、聚簇与查询并迁入历史数据（用户原话「只是迁移dsh-anywhere 相关部分」）；不是把 pca 的诊断模块整体搬来后从 pca 删除，也不包含 pca 自家四平台、Web 页与宿主拉取通道
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: deploy-host-port
+    question: 新服务部署在哪台 tailnet 主机、监听哪个端口、以什么方式常驻？
+    context: RUNBOOK 部署段与 Verification 的真机验证需要写实的主机/端口/常驻方式（Windows 主机是 scheduled task 还是手动常驻）。推荐：与 pca 同一台 tailnet 主机、独立端口、经 tailscale serve 暴露 https，常驻方式按该主机现有习惯；答案只影响文档与验证步骤，不影响代码结构
+    answer: 与 pca 同一台主机（现跑 ~/.local/bin/pca 服务、四端当前诊断端点指向的那台）：本地监听端口取 pca 诊断端口的相邻空闲位（如 pca 为 18790 则 diagserve 用 18791），对外经 tailscale serve 暴露 https；常驻方式照抄 pca 自身的常驻机制；主机名与端口的实际值不入库（端点即敏感信息），运维部署时按 RUNBOOK 填一次
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: endpoint-cutover-owner
+    question: 四端诊断端点重配的执行人与切换时序怎么定？
+    context: 客户端零代码改动的前提是四端设置里各改一次端点地址；漏配端会继续把 dsh 平台报告发往 pca（pca 仍会接收，不报错但不入新服务）。需要一份切换核对单（哪几端、谁执行、何时）。推荐：运维一次性执行并在 Verification 按单核对
+    answer: 运维单人一个切换窗口按序执行，时序锚定当晚 09:30 diagfix 轮次之前：①部署 diagserve 常驻并跑历史导入（verify-history-import 通过）②同窗口装新 diagfix 二进制（采集源已切 diagserve）③先灰度 Electron 端重配端点跑 verify-live-roundtrip ④通过后其余三端（Android/macOS/Windows 原生）逐端改地址、每端产一份测试报告确认只出现在 diagserve ⑤收尾观察 pca 侧 dsh 两平台条目不再增长；老板口头放行即可，无需更重审批
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: pca-export-scope
+    question: 历史导入的取数口径：pca CLI 能否导出含 resolved 的全量 dsh 两平台条目？
+    context: diagfix 的「已修待观察」簇复活判定依赖 resolved 历史存在；若 pca diag list 只能按 open 过滤导出，可选口径是仅迁 open（resolved 历史缺失会让已修簇按新出现处理）或在 pca 侧临时加导出参数（本变更红线是不碰 pca）。需实测 pca CLI 现有能力后拍板。推荐：先实测；若仅 open 可导出，接受仅迁 open 并把影响写进 RUNBOOK
+    answer: 按三级实测顺序定口径，目标 open+resolved 全量迁移：①先试 pca diag list --status resolved --json ②不行试去掉 --status 的默认输出 ③仍不行走 pca 主机本机 loopback 的 GET /api/diagnostics/issues（platform/status 筛选，纯只读、不碰 pca 代码）；仅三级全失败才退「仅迁 open」，并把「已修待观察簇复发会被当新出现（复发检测失效）」的影响声明写进 RUNBOOK
+    status: resolved
+    kind: technical
+    answered_by: human

@@ -1,0 +1,346 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"strconv"
+	"strings"
+	"sync/atomic"
+	"syscall"
+	"time"
+)
+
+const (
+	shutdownTimeout   = 10 * time.Second
+	maxStatusBodySize = 4 << 10
+	maxImportBodySize = 32 << 20
+)
+
+// validateLoopbackListen 强制监听地址必须是本机 loopback，杜绝意外绑定公网网卡
+// （tech/diagnostics 规则 diagserve-tailnet-exposure-only）。
+func validateLoopbackListen(addr string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("监听地址 %q 格式非法（应为 host:port）: %w", addr, err)
+	}
+	if port == "" {
+		return fmt.Errorf("监听地址 %q 缺少端口", addr)
+	}
+	if strings.EqualFold(host, "localhost") {
+		return nil
+	}
+	ip := net.ParseIP(host)
+	if ip == nil || !ip.IsLoopback() {
+		return fmt.Errorf("监听地址 %q 不是本机 loopback（仅允许 localhost、127.0.0.0/8 或 ::1）", addr)
+	}
+	return nil
+}
+
+// Handler 提供 /api/diagnostics/ 下的报告提交、问题列表、详情、状态变更与导入端点。
+// 不做任何应用层鉴权（tailnet 网络边界即信任边界）。
+type Handler struct {
+	store           *Store
+	logger          *slog.Logger
+	rejectedBatches atomic.Int64
+}
+
+func NewHandler(store *Store, logger *slog.Logger) *Handler {
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
+	}
+	return &Handler{store: store, logger: logger}
+}
+
+// RejectedBatches 返回自启动以来被 4xx 拒绝的提交批次数（供日志与测试核对）。
+func (h *Handler) RejectedBatches() int64 {
+	return h.rejectedBatches.Load()
+}
+
+// Routes 注册全部 HTTP 路由并套上无凭据访问日志中间件。
+func (h *Handler) Routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", h.healthz)
+	mux.HandleFunc("POST /api/diagnostics/reports", h.submit)
+	mux.HandleFunc("GET /api/diagnostics/issues", h.list)
+	mux.HandleFunc("GET /api/diagnostics/issues/{id}", h.get)
+	mux.HandleFunc("POST /api/diagnostics/issues/{id}/status", h.setStatus)
+	mux.HandleFunc("POST /api/diagnostics/import", h.importIssues)
+	return h.accessLog(mux)
+}
+
+type submitRequest struct {
+	Reports []Report `json:"reports"`
+}
+
+type statusRequest struct {
+	Status  string `json:"status"`
+	Version int64  `json:"version"`
+}
+
+type importRequest struct {
+	Items []IssueDetail `json:"items"`
+}
+
+type errorBody struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+}
+
+func (h *Handler) healthz(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Handler) submit(w http.ResponseWriter, r *http.Request) {
+	var req submitRequest
+	if status, code, msg, ok := decodeJSON(w, r, &req, MaxSubmitBytes); !ok {
+		total := h.rejectedBatches.Add(1)
+		h.logger.Warn("诊断报告批次被拒绝", "status", status, "code", code, "reason", msg, "rejected_batches", total)
+		writeError(w, status, code, msg)
+		return
+	}
+	result, err := h.store.Submit(req.Reports, Source{})
+	if err != nil {
+		var invalidErr *InvalidError
+		if errors.As(err, &invalidErr) {
+			total := h.rejectedBatches.Add(1)
+			h.logger.Warn("诊断报告批次校验拒绝", "status", http.StatusBadRequest, "reason", invalidErr.Error(), "rejected_batches", total)
+		}
+		h.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h *Handler) list(w http.ResponseWriter, r *http.Request) {
+	values := r.URL.Query()
+	q := Query{
+		Status:   values.Get("status"),
+		Platform: values.Get("platform"),
+		Cursor:   values.Get("cursor"),
+	}
+	if raw := values.Get("limit"); raw != "" {
+		limit, err := strconv.Atoi(raw)
+		if err != nil || limit <= 0 {
+			writeError(w, http.StatusBadRequest, "invalid_input", "limit 必须是正整数")
+			return
+		}
+		q.Limit = limit
+	}
+	page, err := h.store.List(q)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
+}
+
+func (h *Handler) get(w http.ResponseWriter, r *http.Request) {
+	detail, err := h.store.Get(r.PathValue("id"))
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, detail)
+}
+
+func (h *Handler) setStatus(w http.ResponseWriter, r *http.Request) {
+	var req statusRequest
+	if status, code, msg, ok := decodeJSON(w, r, &req, maxStatusBodySize); !ok {
+		writeError(w, status, code, msg)
+		return
+	}
+	issue, err := h.store.SetStatus(r.PathValue("id"), req.Status, req.Version)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, issue)
+}
+
+func (h *Handler) importIssues(w http.ResponseWriter, r *http.Request) {
+	var req importRequest
+	if status, code, msg, ok := decodeJSON(w, r, &req, maxImportBodySize); !ok {
+		writeError(w, status, code, msg)
+		return
+	}
+	stats, err := h.store.Import(req.Items)
+	if err != nil {
+		h.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, stats)
+}
+
+func (h *Handler) fail(w http.ResponseWriter, err error) {
+	var invalidErr *InvalidError
+	switch {
+	case errors.As(err, &invalidErr):
+		writeError(w, http.StatusBadRequest, "invalid_input", invalidErr.Error())
+	case errors.Is(err, ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", ErrNotFound.Error())
+	case errors.Is(err, ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", ErrConflict.Error())
+	default:
+		h.logger.Error("诊断接口内部错误", "error", err.Error())
+		writeError(w, http.StatusInternalServerError, "internal_error", "服务内部错误")
+	}
+}
+
+func writeJSON(w http.ResponseWriter, status int, body any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(body)
+}
+
+func writeError(w http.ResponseWriter, status int, code, message string) {
+	writeJSON(w, status, errorBody{Error: code, Message: message})
+}
+
+// decodeJSON 读取不超过 limit 字节的单个 JSON 对象，拒绝未知字段与尾部多余数据。
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) (int, string, string, bool) {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	decoder.DisallowUnknownFields()
+	err := decoder.Decode(dst)
+	if err == nil {
+		switch _, extra := decoder.Token(); {
+		case errors.Is(extra, io.EOF):
+		case errors.As(extra, new(*http.MaxBytesError)):
+			err = extra
+		default:
+			err = errors.New("请求体只能包含一个 JSON 对象")
+		}
+	}
+	if err == nil {
+		return 0, "", "", true
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return http.StatusRequestEntityTooLarge, "request_too_large", "请求体超过上限", false
+	}
+	return http.StatusBadRequest, "invalid_input", "请求体不是合法的 JSON：" + err.Error(), false
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(status int) {
+	r.status = status
+	r.ResponseWriter.WriteHeader(status)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+// accessLog 只记录方法、路径、状态码与耗时，不记录 query、header 或请求体。
+func (h *Handler) accessLog(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		h.logger.Info("http_request",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", rec.status,
+			"duration_ms", time.Since(start).Milliseconds(),
+		)
+	})
+}
+
+// resolveListenAddr 决定监听地址：显式 --listen > $DIAGSERVE_LISTEN > 127.0.0.1:18791。
+func resolveListenAddr(explicit string) string {
+	if s := strings.TrimSpace(explicit); s != "" {
+		return s
+	}
+	if s := strings.TrimSpace(os.Getenv("DIAGSERVE_LISTEN")); s != "" {
+		return s
+	}
+	return defaultListenAddr
+}
+
+// serveContext 启动本机 loopback HTTP 服务直到 ctx 取消后优雅退出；ready 非 nil 时在监听建立后通知实际地址。
+func serveContext(ctx context.Context, listenAddr, storePath string, logger *slog.Logger, ready func(net.Addr)) error {
+	if err := validateLoopbackListen(listenAddr); err != nil {
+		return err
+	}
+	if storePath == "" {
+		var err error
+		storePath, err = defaultStorePath()
+		if err != nil {
+			return err
+		}
+	}
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	}
+	store, err := OpenStore(storePath, logger)
+	if err != nil {
+		return err
+	}
+
+	ln, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		return fmt.Errorf("监听 %s 失败: %w", listenAddr, err)
+	}
+	if ready != nil {
+		ready(ln.Addr())
+	}
+
+	handler := NewHandler(store, logger)
+	srv := &http.Server{
+		Handler:           handler.Routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+	}
+
+	logger.Info("diagserve 已启动", "listen", ln.Addr().String(), "store", storePath)
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.Serve(ln)
+	}()
+
+	select {
+	case err := <-errCh:
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		_ = srv.Shutdown(shutCtx)
+		err := <-errCh
+		if errors.Is(err, http.ErrServerClosed) {
+			logger.Info("diagserve 已优雅停止")
+			return nil
+		}
+		return err
+	}
+}
+
+func runServe(listenFlag, storeFlag string, stderr io.Writer) int {
+	listenAddr := resolveListenAddr(listenFlag)
+	if err := validateLoopbackListen(listenAddr); err != nil {
+		fmt.Fprintf(stderr, "diagserve serve: %v\n", err)
+		return exitUsage
+	}
+	logger := slog.New(slog.NewJSONHandler(stderr, nil))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := serveContext(ctx, listenAddr, storeFlag, logger, nil); err != nil {
+		fmt.Fprintf(stderr, "diagserve serve: %v\n", err)
+		return exitFailure
+	}
+	return exitOK
+}

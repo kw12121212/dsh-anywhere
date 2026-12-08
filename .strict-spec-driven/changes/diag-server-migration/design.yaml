@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: diag-server-migration
+approach:
+  - 在 tools/ 下新建独立 Go module diagserve（遵循 tech/go-package-layout：独立 go.mod、CGO_ENABLED=0 静态单文件、仅标准库、go test 接入完整回归），单二进制多子命令：serve 常驻 HTTP 服务（POST /api/diagnostics/reports 接收 + 查询端点，监听本机端口由 tailscale serve 暴露为 tailnet https）、list/show/status 查询 CLI（--json 契约对齐 diagfix 已固化的 pca 实测输出）、import 一次性历史迁移（exec pca CLI 只读导出后按原 id 导入）。存储用标准库 JSON 文件：单进程 mutex 串行化写入、临时文件加重命名原子写、启动容忍损坏存储。diagfix 侧只改 pca.go 的 exec 目标与二进制解析（--diagserve-bin 覆盖，默认 ~/.local/bin/diagserve 兜底 PATH），聚簇、分诊、报告与红线全部不动；RUNBOOK 更新采集源与部署切换段。服务端聚簇指纹复刻 pca 现行算法语义（按归一化堆栈指纹分组），保证迁移前后同一崩溃落同一簇、diagfix 四态锚点连续
+decisions:
+  storage-stdlib-json-file:
+    decision: 存储用标准库 JSON 文件（单文件整库、单进程 mutex 串行化、临时文件加重命名原子写、启动遇损坏按空库或可恢复部分处理），不引入 SQLite 或任何第三方存储依赖
+    rationale: tech/go-package-layout 的 go-cli-stdlib-only（SHOULD）默认仅标准库，偏离需在 design 决策中说明；实测数据量为十余个 open issue、每 issue 至多 50 条事件，比需要索引与事务的规模低两个数量级，与 diagfix state.json 同属「整读整写 + 原子改名」模式（延续 state-persistence 的 atomic-tolerant-state-read 口径），JSON 文件足以支撑且保持零运行时依赖的单文件部署
+  platform-closed-set-fail-loud:
+    decision: 接收端平台封闭集只认 dsh_android 与 dsh_desktop，kind 封闭集沿用 pca 现行枚举（crash/anr/native_crash/system_kill/error/unhandled）；集合外的报告整批 4xx 拒绝并在服务日志计数，不静默丢弃
+    rationale: 防止 pca 自家应用或误配客户端的报告静默混入 dsh 归组（同型教训见 lesson denied-not-found-91f049 的宽泛匹配风险与 diagfix 的 fail-loud 校验哲学：契约破坏必须显式失败而非静默空转）；kind 沿用 pca 枚举保证四端现有报告无需任何改动即可被接受
+  contract-pinned-to-current-pca-output:
+    decision: list/show 的 --json 输出契约按本仓 diagfix 已实测固化的字段正向定义（issue 层 id/platform/kind/title/status/event_count/first_seen_at/last_seen_at/last_app_version；事件层 app_version_name/app_version_code/occurred_at/received_at/device/os_version/thread/message/stack_trace/breadcrumbs/source_node/source_login），并以对齐测试锁定
+    rationale: 契约字段名来自 pca 实测（diagfix design 的 pca-via-exec 决策与 pca.go 注释记录了实测无 app_version 键等事实）；迁移期间 diagfix 仅换 exec 目标即完成切换的前提是字节级契约不变，迁移后该契约归本仓规格所有（specs/diagnostics-service），不再随 pca 演进漂移
+  history-import-id-preserving:
+    decision: 历史导入子命令经 pca diag list/show CLI 只读导出 dsh 两平台条目（含事件），按原 issue id、指纹与时间戳原样导入新服务，不读 pca 数据库文件、不写 pca 任何数据
+    rationale: diagfix state.json 的簇四态、7 天冷却与「已修待观察→复发」判定全部锚定 issue id；id 或指纹算法变化会让历史观察期失效、旧簇被当新出现。经 CLI 导出而非直连数据库，避免对 pca 内部表结构（diag_issues/diag_events 迁移 SQL）形成第二处硬依赖，也守住「不碰 pca」红线；导出口径受限于 pca CLI 现有能力（questions.yaml 的 pca-export-scope 开放问题）
+  trust-tailnet-boundary:
+    decision: 服务只监听本机端口、经 tailscale serve 暴露为 tailnet 上的 https 端点，不做应用层鉴权与 WhoIs 移植；与 pca 同一台 tailnet 主机、独立端口部署
+    rationale: 用户已拍板 tailnet 网络边界即信任边界；与 tech/diagnostics 既有立场一致（端点位于私有 tailnet、地址即敏感信息不入库）， tailscale serve 在传输层终结 https 并只对 tailnet 可达，等效于现状 pca 的暴露模型减去 WhoIs 应用层（该层服务的是 pca 多用户白名单场景，本服务单仓单用途不需要）；同主机新端口由用户选定，客户端零代码改动、回退只需改回端点地址
+  diagfix-switch-minimal:
+    decision: diagfix 只改 pca.go 的二进制解析与 exec 目标（resolvePcaBin 增加 diagserve 解析、collectIssues 改调 diagserve list/show），快照夹具与 --from-snapshot 离线路径一字不动
+    rationale: 契约字节级不变时最小改动面即可完成切换；保留 --from-snapshot 路径使回归测试继续离线可重复（tech/go-package-layout 的 go-cli-tests-in-regression：Go 单测不得依赖网络与常驻服务）
+alternatives:
+  - option: 引入 modernc.org/sqlite 纯 Go 驱动保留 SQLite 存储、直接迁移 pca 表结构
+    reason: 违背 stdlib-only 默认且需为此新增版本钉法与 CGO 之外的二进制体积；当前与可见未来的数据规模用不上索引与并发事务，还要额外实现 SQLite 文件到新库的格式迁移，复杂度买不来可观测收益
+  - option: 新服务顶替 pca 的原地址与端口，四端客户端端点零重配
+    reason: 用户已选同主机新端口方案；顶替要求 pca 挪端口并改动其部署，pca 自家应用的出错重试面被无辜扩大，回退时要把两套部署都还原
+  - option: diagfix 直连新服务的 loopback HTTP API 采集，不走 exec CLI
+    reason: 失去 --from-snapshot 离线夹具与 exec 契约的稳定性先例（diagfix design 的 pca-via-exec 决策：CLI 契约更稳且已实测），还要在 diagfix 内新写 HTTP 客户端与错误分类，改动面大于换一个二进制名
+risks:
+  - pca CLI 若不支持导出含 resolved 的全量条目，历史迁移只能迁 open 部分，「已修待观察」簇的复活判定基线受损（开放问题 pca-export-scope，实测后定口径）
+  - JSON 整文件存储随 issue 数与事件长年累积，内存占用与写入耗时线性增长；当前规模有两个数量级余量，RUNBOOK 记录观察阈值（如 issue 数过千再评估迁移到嵌入式库）
+  - 端点切换依赖四端人工重配，漏配端会把报告继续发往 pca（pca 仍接收 dsh 平台值不报错），新服务数据静默缺口；以 Verification 切换核对单覆盖（开放问题 endpoint-cutover-owner）
+  - 服务端指纹算法若与 pca 现行语义有偏差，同一崩溃会在迁移前后裂成两个簇，四态锚点断链；以历史导入后「diagfix 对同一批 id 聚出的簇数与迁移前一致」作为验收项堵住

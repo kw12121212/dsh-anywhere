@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// Issue 是 pca diag list 返回的聚合 issue（契约以实测为准，无 app_version 键）。
+// Issue 是 diagserve list 返回的聚合 issue（契约以实测为准，无 app_version 键）。
 type Issue struct {
 	ID             string `json:"id"`
 	Platform       string `json:"platform"`
@@ -24,7 +24,7 @@ type Issue struct {
 	LastAppVersion string `json:"last_app_version"`
 }
 
-// Event 是 pca diag show 返回的单条事件；事件层真实键名是
+// Event 是 diagserve show 返回的单条事件；事件层真实键名是
 // app_version_name / app_version_code（实测无 app_version 键）。
 type Event struct {
 	ID             string   `json:"id"`
@@ -44,12 +44,12 @@ type Event struct {
 	SourceLogin    string   `json:"source_login"`
 }
 
-// ListResult 是 `pca diag list --status open --json` 的输出。
+// ListResult 是 `diagserve list --status open --json` 的输出。
 type ListResult struct {
 	Issues []Issue `json:"issues"`
 }
 
-// ShowResult 是 `pca diag show <id> --json` 的输出。
+// ShowResult 是 `diagserve show <id> --json` 的输出。
 type ShowResult struct {
 	Issue  Issue   `json:"issue"`
 	Events []Event `json:"events"`
@@ -68,57 +68,57 @@ type Collected struct {
 	Shows  map[string]ShowResult
 }
 
-// resolvePcaBin 决定 pca 可执行路径：显式 --pca-bin 优先，其次 ~/.local/bin/pca，最后 PATH 兜底。
-func resolvePcaBin(explicit string) (string, error) {
+// resolveDiagserveBin 决定 diagserve 可执行路径：显式 --diagserve-bin 优先，其次 ~/.local/bin/diagserve，最后 PATH 兜底。
+func resolveDiagserveBin(explicit string) (string, error) {
 	if explicit != "" {
 		if _, err := os.Stat(explicit); err != nil {
-			return "", fmt.Errorf("pca-bin 不存在: %s", explicit)
+			return "", fmt.Errorf("diagserve-bin 不存在: %s", explicit)
 		}
 		return explicit, nil
 	}
 	home, err := os.UserHomeDir()
 	if err == nil {
-		def := filepath.Join(home, ".local", "bin", "pca")
+		def := filepath.Join(home, ".local", "bin", "diagserve")
 		if _, err := os.Stat(def); err == nil {
 			return def, nil
 		}
 	}
-	if p, err := exec.LookPath("pca"); err == nil {
+	if p, err := exec.LookPath("diagserve"); err == nil {
 		return p, nil
 	}
-	return "", fmt.Errorf("找不到 pca（试过 --pca-bin、~/.local/bin/pca 与 PATH）")
+	return "", fmt.Errorf("找不到 diagserve（试过 --diagserve-bin、~/.local/bin/diagserve 与 PATH）")
 }
 
-// collectIssues 采集全部 open issue 与其事件：真实 exec pca 或离线夹具。
+// collectIssues 采集全部 open issue 与其事件：真实 exec diagserve 或离线夹具。
 // 缺关键字段 fail-loud 非零失败——否则当前版本崩溃会被误判为历史问题。
-func collectIssues(pcaBin, fromSnapshot string) (*Collected, error) {
+func collectIssues(diagserveBin, fromSnapshot string) (*Collected, error) {
 	if fromSnapshot != "" {
 		return collectFromSnapshot(fromSnapshot)
 	}
-	bin, err := resolvePcaBin(pcaBin)
+	bin, err := resolveDiagserveBin(diagserveBin)
 	if err != nil {
 		return nil, err
 	}
-	listBytes, err := runPca(bin, "diag", "list", "--status", "open", "--json")
+	listBytes, err := runDiagserve(bin, "list", "--status", "open", "--json")
 	if err != nil {
-		return nil, fmt.Errorf("pca diag list 失败: %w", err)
+		return nil, fmt.Errorf("diagserve list 失败: %w", err)
 	}
 	var list ListResult
 	if err := json.Unmarshal(listBytes, &list); err != nil {
-		return nil, fmt.Errorf("pca diag list 输出不是合法 JSON: %w", err)
+		return nil, fmt.Errorf("diagserve list 输出不是合法 JSON: %w", err)
 	}
 	col := &Collected{Issues: list.Issues, Shows: map[string]ShowResult{}}
 	if err := validateIssues(col.Issues); err != nil {
 		return nil, err
 	}
 	for _, iss := range col.Issues {
-		showBytes, err := runPca(bin, "diag", "show", iss.ID, "--json")
+		showBytes, err := runDiagserve(bin, "show", iss.ID, "--json")
 		if err != nil {
-			return nil, fmt.Errorf("pca diag show %s 失败: %w", iss.ID, err)
+			return nil, fmt.Errorf("diagserve show %s 失败: %w", iss.ID, err)
 		}
 		var show ShowResult
 		if err := json.Unmarshal(showBytes, &show); err != nil {
-			return nil, fmt.Errorf("pca diag show %s 输出不是合法 JSON: %w", iss.ID, err)
+			return nil, fmt.Errorf("diagserve show %s 输出不是合法 JSON: %w", iss.ID, err)
 		}
 		if err := validateShow(iss.ID, show); err != nil {
 			return nil, err
@@ -128,8 +128,8 @@ func collectIssues(pcaBin, fromSnapshot string) (*Collected, error) {
 	return col, nil
 }
 
-// runPca 真实 exec pca 子命令并取 stdout（stderr 透传错误）。
-func runPca(bin string, args ...string) ([]byte, error) {
+// runDiagserve 真实 exec diagserve 子命令并取 stdout（stderr 透传错误）。
+func runDiagserve(bin string, args ...string) ([]byte, error) {
 	cmd := exec.Command(bin, args...)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -166,13 +166,13 @@ func collectFromSnapshot(path string) (*Collected, error) {
 	return col, nil
 }
 
-// issueIDRe 锁定合法 issue id 形态：防畸形数据触发 pca/git 选项注入或非法分支名。
+// issueIDRe 锁定合法 issue id 形态：防畸形数据触发 diagserve/git 选项注入或非法分支名。
 var issueIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{8,}$`)
 
 // validateIssues 校验 list 层关键字段（fail-loud）。
 func validateIssues(issues []Issue) error {
 	if len(issues) == 0 {
-		return fmt.Errorf("pca 返回 0 条 open issue——契约异常，拒绝产出空报告")
+		return fmt.Errorf("diagserve 返回 0 条 open issue——契约异常，拒绝产出空报告")
 	}
 	for _, iss := range issues {
 		switch {
@@ -212,7 +212,7 @@ func validateShow(issueID string, show ShowResult) error {
 		case ev.OccurredAt == "":
 			return fmt.Errorf("issue %s 事件缺 occurred_at", issueID)
 		case ev.AppVersionName == "":
-			return fmt.Errorf("issue %s 事件缺 app_version_name（pca 契约破坏，当前版本判断会失真）", issueID)
+			return fmt.Errorf("issue %s 事件缺 app_version_name（diagserve 契约破坏，当前版本判断会失真）", issueID)
 		case ev.Message == "":
 			return fmt.Errorf("issue %s 事件缺 message", issueID)
 		}

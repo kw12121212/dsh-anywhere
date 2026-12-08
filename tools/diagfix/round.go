@@ -13,7 +13,7 @@ import (
 type RoundOptions struct {
 	DryRun       bool
 	Repo         string
-	PcaBin       string
+	DiagserveBin string
 	RulesPath    string
 	FromSnapshot string
 	NotifyForce  bool
@@ -27,9 +27,9 @@ func parseRoundFlags(args []string) (RoundOptions, int, bool) {
 	fs.Usage = func() { fmt.Print(roundUsage) }
 	fs.BoolVar(&opts.DryRun, "dry-run", false, "只读模式：不落盘不发消息，stdout 输出计划 JSON")
 	fs.StringVar(&opts.Repo, "repo", "/home/wx766/Code/dsh-anywhere", "仓库路径")
-	fs.StringVar(&opts.PcaBin, "pca-bin", "", "pca 可执行路径（默认 ~/.local/bin/pca，兜底 PATH）")
+	fs.StringVar(&opts.DiagserveBin, "diagserve-bin", "", "diagserve 可执行路径（默认 ~/.local/bin/diagserve，兜底 PATH）")
 	fs.StringVar(&opts.RulesPath, "rules", "", "外部 rules.json 覆盖内嵌默认")
-	fs.StringVar(&opts.FromSnapshot, "from-snapshot", "", "离线夹具路径，替代真实 pca 采集")
+	fs.StringVar(&opts.FromSnapshot, "from-snapshot", "", "离线夹具路径，替代真实 diagserve 采集")
 	fs.BoolVar(&opts.NotifyForce, "notify-force", false, "当日已通知也强制重发")
 	fs.BoolVar(&opts.NoNotify, "no-notify", false, "准备轮模式：落盘报告与状态但不推送飞书（修复后最终轮不带此开关推送一次；与 --notify-force 互斥）")
 	if err := fs.Parse(args); err != nil {
@@ -63,7 +63,7 @@ func runRound(opts RoundOptions) error {
 		return fmt.Errorf("读当前版本失败: %w", err)
 	}
 	// 1. collect
-	col, err := collectIssues(opts.PcaBin, opts.FromSnapshot)
+	col, err := collectIssues(opts.DiagserveBin, opts.FromSnapshot)
 	if err != nil {
 		return err
 	}

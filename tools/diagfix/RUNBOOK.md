@@ -11,7 +11,7 @@ dsh-anywhere 诊断自动修复流水线的操作手册。流水线本体是确�
 | 定时器 | `diagfix round`（无人值守） | 通道 B：由执行 Bot 在自己会话里建 DSH 自带定时任务（每天 09:30），本工具不建任务、不碰 systemd timer |
 | DSH 会话 | `diagfix round` | 会话内直接跑；并发由 `round.lock` 非阻塞锁防护，抢锁失败立即退出 |
 
-一轮 round 做完：pca 只读采集 → 堆栈指纹聚簇 → 分诊（噪音/历史无复现/平台外/缺陷候选）→
+一轮 round 做完：diagserve 只读采集 → 堆栈指纹聚簇 → 分诊（噪音/历史无复现/平台外/缺陷候选）→
 单次串行恰选 0 或 1 个 issue（当日配额：block ≤3、普通 ≤1，记 state.json）→
 幂等备好 worktree 与短分支 `fix/diag-<id前8位>`（定位失败不建分支，簇记 not-attempted）→
 产出 `~/Code/dsh-anywhere-diag/reports/<日期>/`（report.json / report.md / summary-group.md / feishu-card.json）→
@@ -25,7 +25,7 @@ dsh-anywhere 诊断自动修复流水线的操作手册。流水线本体是确�
 
 ```json
 {
-  "diag_id": "<pca issue id>",
+  "diag_id": "<diagserve issue id>",
   "location": [{"file": "android/app/src/.../RoomChatPage.kt", "line": 140, "frame": "work.keepwriting.dshanywhere.RoomChatPageKt#RoomChatPage"}],
   "root_cause": "<根因判断>",
   "change_summary": "<最小修复改动摘要>",
@@ -217,3 +217,105 @@ diagfix round
 **不要用 `git describe --tags --abbrev=0`**——release tag 打在 main 的合并提交上，dev 历史里不一定可达。
 
 红线：发版动作**永远由老板拍板、Chief 指名单人执行**；流水线只给建议，不许自己升版本、不许合 main、不许打 tag。
+
+## 诊断接收服务（diagserve）部署与常驻
+
+`tools/diagserve` 承接本仓四端客户端（`dsh_android`、`dsh_desktop`）的诊断上报接收、指纹聚簇与 CLI 查询；`pca` 侧自家应用诊断原地不动。
+
+### 构建与安装（静态单文件）
+
+在部署主机（现跑 `~/.local/bin/pca` 的同一台 tailnet 主机）拉取 `dev` 分支后执行：
+
+```bash
+cd tools/diagserve
+go test ./...
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ~/.local/bin/diagserve .
+~/.local/bin/diagserve -h
+~/.local/bin/diagserve serve -h
+```
+
+### 本机常驻（照抄 pca 的 `systemd --user` 机制）
+
+- 监听端口取 `pca` 本机端口的相邻空闲位（例如 `pca` 为 `18790` 时 `diagserve` 取 `18791`，均只监听 `127.0.0.1` loopback，`serve` 会在启动时拒绝非 loopback 地址）；若 `<loopback-port>` 不是默认 `18791`，需在 `diagfix` 与运维会话环境设置 `DIAGSERVE_URL=http://127.0.0.1:<loopback-port>`。
+- **敏感信息红线**：真实 tailnet 主机名与对外暴露端口属于敏感端点信息，**禁止提交到仓库、禁止写入日志**；运维部署时在主机侧按下列模板填入一次即可。
+- 信任边界与隔离：仅经 `tailscale serve` 终结 TLS 向 tailnet 暴露 HTTPS，无应用层鉴权与用户体系（如需进一步收窄暴露面，可仅在 `tailscale serve` 暴露 `/api/diagnostics/reports` 路径，管理类查询/状态/导入只走本机 loopback）；数据目录 `~/.local/share/dsh-diagserve/`（含 `store.json` 与 `store.json.bak`，目录 `0700`、文件 `0600`）**严禁纳入任何导出、备份或发布产物**。
+- 容量观察阈值：存储为单文件 JSON（原子写 + `.bak` 容错恢复），当前规模留有两个数量级余量；若历史 issue 总数超过 **1000 条**，再评估迁入嵌入式库。
+
+单元文件 `~/.config/systemd/user/diagserve.service`（照抄 `pca.service`）：
+
+```ini
+[Unit]
+Description=dsh-anywhere 诊断接收服务（仅监听 loopback）
+After=network.target
+
+[Service]
+WorkingDirectory=/home/<user>/.local/share/dsh-diagserve
+Environment=PATH=/home/<user>/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/home/<user>/.local/bin/diagserve serve --listen 127.0.0.1:<loopback-port> --store /home/<user>/.local/share/dsh-diagserve/store.json
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target
+```
+
+启用常驻并配置 tailnet HTTPS 暴露面：
+
+```bash
+mkdir -p -m 700 ~/.local/share/dsh-diagserve
+systemctl --user daemon-reload
+systemctl --user enable --now diagserve
+systemctl --user status diagserve --no-pager
+curl -fsS http://127.0.0.1:<loopback-port>/healthz
+
+# 对外经 tailscale serve 暴露 HTTPS（端口填本机空闲端口，不入库）
+tailscale serve --bg --https=<tailnet-port> http://127.0.0.1:<loopback-port>
+tailscale serve status
+```
+
+## 历史数据一次性导入（只读导出 pca，不碰 pca 代码与库）
+
+导入命令（自动按三级顺序只读导出 `dsh_android` 与 `dsh_desktop` 两平台历史条目，按原 issue `id`、状态、时间戳与保留事件原样写入 `diagserve`，并在导入完成后自动回查核对条数一致）：
+
+```bash
+# 若 diagserve 已常驻，默认走本机 HTTP（也可先停服加 --store <path> 冷导入）
+~/.local/bin/diagserve import --json
+```
+
+三级导出顺序（目标 `open` + `resolved` 全量，保持 `diagfix` `state.json` 簇四态、7 天冷却与复发判定锚点连续）：
+
+1. **一级（首选）**：`pca diag list --status open --json` + `pca diag list --status resolved --json`（优先按 `--platform dsh_android/dsh_desktop` 分页）+ `pca diag show <id> --json`。
+2. **二级**：若 `--status resolved` 不可用，改试去掉 `--status` 的 `pca diag list --json` 默认全量输出并本地过滤 dsh 两平台。
+3. **三级**：若 CLI 不可用，走本机 loopback 只读 `GET http://127.0.0.1:18790/api/diagnostics/issues` 与 `/api/diagnostics/issues/<id>`（绝不读写 pca SQLite 数据库文件，绝不写 pca 任何数据）。
+
+**降级影响声明**：仅当上述三级全部无法取得 `resolved` 历史且 `open` 导出可用时，`import` 会退回 `scope=open_only` 并在 stderr 告警——此时**「已修待观察」簇的复发判定基线受损，已修簇复发会被当新出现（复发检测失效）**，应在首次日报中显式标注。
+
+导入核对：
+
+```bash
+~/.local/bin/diagserve list --status open --json | jq '.issues | length'
+~/.local/bin/diagserve list --status resolved --json | jq '.issues | length'
+# 确认新 diagfix 对同批 id 聚出的簇数与迁移前一致（dry-run 零副作用）
+~/.local/bin/diagfix round --dry-run
+```
+
+## 四端端点切换核对单（运维单窗口执行）
+
+- **执行人与审批**：运维单人一个切换窗口按序执行，老板口头放行即可，无需更重审批。
+- **时序锚点**：安排在次日 **09:30 `diagfix` 无人值守轮次之前**完成。
+- **执行顺序**：
+  1. 在部署主机常驻 `diagserve` 并执行历史导入，确认 `verify-history-import` 通过（条数、原 `id` 与 `diagfix` 簇数均一致）。
+  2. 同窗口构建并安装新 `diagfix` 二进制至 `~/.local/bin/diagfix`（采集目标已切至 `diagserve`），跑 `diagfix round --dry-run` 确认采集正常。
+  3. **Electron 端先灰度**：在 Electron 设置窗口粘贴新端点 `https://<tailnet-host>:<tailnet-port>`，触发一次错误态（如临时输入不可达地址触发错误页），确认报告只落入 `diagserve`、`diagserve list/show` 可见且 `diagfix round --dry-run` 采集内容一致（`verify-live-roundtrip`）。
+  4. **其余三端逐端切换**：灰度通过后依次修改 Android、macOS 原生、Windows 原生三端设置里的诊断端点，每端各产生一份测试报告并确认只出现在 `diagserve`。
+  5. **收尾观察**：观察 `pca diag list --platform dsh_android` 与 `dsh_desktop` 条目不再增长；若发现仍在增长，排查漏配端补配后重验。
+- **回退方案**：`pca` 原端点与数据零改动；若切换异常，只需将客户端设置改回原端点地址并恢复旧 `diagfix` 二进制即可立即回退。
+
+| 端 | 上报 platform 值 | 设置页改新端点 | 产生测试报告仅落 `diagserve` | `pca` 侧无新增 |
+| --- | --- | --- | --- | --- |
+| Electron 桌面（灰度先行） | `dsh_desktop` | [ ] | [ ] | [ ] |
+| Android 客户端 | `dsh_android` | [ ] | [ ] | [ ] |
+| macOS 原生客户端 | `dsh_desktop` | [ ] | [ ] | [ ] |
+| Windows 原生客户端 | `dsh_desktop` | [ ] | [ ] | [ ] |
+
