@@ -51,7 +51,7 @@ sections:
       status: complete
     verify-live-roundtrip:
       text: 真机链路验证：diagserve serve 在部署主机常驻并经 tailscale serve 暴露 https，任一端客户端按核对单重配端点后制造一次错误态（如保存不可达地址触发错误页），报告经新端点落库、diagserve list/show 可见、diagfix round --dry-run 采集成功且报告内容与该次错误一致
-      status: pending
+      status: complete
     verify-endpoint-cutover:
       text: 端点切换核对：按 RUNBOOK 切换核对单逐端确认设置显示新端点地址并各产生一份测试报告仅出现在 diagserve；切换后观察 pca diag list 中 dsh 两平台条目不再增长；漏配端补配后重验
       status: pending
