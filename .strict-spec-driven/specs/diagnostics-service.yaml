@@ -1,0 +1,68 @@
+schema: strict-spec-driven/main-spec/v1
+schema_version: 1
+artifact_type: main_spec
+schema_file: templates/strict-spec-driven/schemas/main-spec.yaml
+spec:
+  id: diagnostics-service
+  title: 诊断接收服务
+requirements:
+  receive-reports-idempotent:
+    strength: MUST
+    statement: 接收服务以 https 端点接受 dsh 客户端批量提交的脱敏诊断报告：单批至多 20 份、请求体至多 1 MiB，超限整批拒绝返回 4xx；platform 仅接受 dsh_android 与 dsh_desktop，kind 仅接受封闭集合（crash/anr/native_crash/system_kill/error/unhandled），集合外报告整批 4xx 拒绝且不产生任何条目；同一报告 id 重复提交只保留一份；接收成功返回 2xx 且条目随后出现在查询结果中。
+    scenarios:
+      duplicate-report-id-once:
+        - GIVEN: 接收端点已接收某报告 id 的一次提交
+        - WHEN: 同 id 报告再次提交
+        - THEN: 返回 2xx，查询结果中该报告仍只出现一次
+      foreign-platform-rejected:
+        - GIVEN: 接收端点可用
+        - WHEN: 提交 platform=android 或 platform=web（非 dsh 平台）的一批报告
+        - THEN: 整批 4xx 拒绝，不产生任何 issue 或事件
+      oversized-batch-rejected:
+        - GIVEN: 接收端点可用
+        - WHEN: 提交 21 份报告或请求体超过 1 MiB 的批次
+        - THEN: 整批 4xx 拒绝，不部分入库
+  issue-cluster-and-retention:
+    strength: MUST
+    statement: 接收服务按崩溃指纹把报告聚合为 issue：同指纹报告并入同一 issue 并更新其最后时间与计数；每 issue 至多保留最近 50 条事件，超出淘汰最旧；issue 具备 open 与 resolved 状态，已解决 issue 收到更晚事件时自动重开为 open。
+    scenarios:
+      same-fingerprint-one-issue:
+        - GIVEN: 服务已存在某指纹的 issue
+        - WHEN: 同指纹的新报告到达
+        - THEN: 并入该 issue，事件计数加一，不新建 issue
+      retention-evicts-oldest:
+        - GIVEN: 某 issue 已保留 50 条事件
+        - WHEN: 第 51 条同指纹事件到达
+        - THEN: 该 issue 仍只有最近 50 条事件，最旧一条被淘汰
+      resolved-reopens-on-newer-event:
+        - GIVEN: 某 issue 状态为 resolved
+        - WHEN: 该指纹的更晚事件到达
+        - THEN: issue 自动回到 open 且新事件被保留
+  query-cli-contract:
+    strength: MUST
+    statement: 接收服务的查询命令以 JSON 输出聚合数据：list 按状态过滤输出 issue 列表（字段 id、platform、kind、title、status、event_count、first_seen_at、last_seen_at、last_app_version），show 输出单个 issue 及其保留的全部事件（字段 occurred_at、received_at、app_version_name、app_version_code、device、os_version、thread、message、stack_trace、breadcrumbs、source_node、source_login）；status 命令把 issue 在 open 与 resolved 间变更；字段名与语义和 diagfix 既有消费契约一致，未知字段缺失或契约破坏时消费方 fail-loud。
+    scenarios:
+      list-open-filter-json:
+        - GIVEN: 服务中同时存在 open 与 resolved 的 issue
+        - WHEN: 以 --status open 执行 list --json
+        - THEN: 输出只含 open issue，字段名与 diagfix 既有契约一致
+      show-event-fields-json:
+        - GIVEN: 某 issue 保留有事件
+        - WHEN: 对其执行 show --json
+        - THEN: issue 与事件字段完整输出，事件版本字段为 app_version_name 与 app_version_code
+  history-import-id-preserving:
+    strength: MUST
+    statement: 接收服务提供一次性历史导入：经 pca 的只读查询命令导出 dsh 两平台历史 issue 与事件，按原 id、指纹与时间戳原样导入；导入完成后查询结果的 issue 与事件条数与导出一致；导入过程不写 pca 任何数据。
+    scenarios:
+      import-preserves-ids-and-counts:
+        - GIVEN: pca 中存有 dsh 两平台的历史条目且导出成功
+        - WHEN: 执行历史导入
+        - THEN: 导入后 list/show 的 id 与条数和导出一致，diagfix 既有簇锚点不变，pca 数据无任何写入
+  store-write-interruption-tolerant:
+    strength: MUST
+    statement: 接收服务的持久化写入中断不产生半份条目（重启后要么完整存在要么不存在）；服务重启遇到损坏的存储按可恢复部分或空库启动，不阻断服务可用；诊断数据不进入任何导出或备份产物。
+    scenarios:
+      restart-with-corrupted-store:
+        - GIVEN: 存储文件被写坏（截断或损坏）
+        - WHEN: 重启接收服务
+        - THEN: 服务正常启动并可继续接收，损坏前的完整条目保留或按空库处理，不崩溃不挂起

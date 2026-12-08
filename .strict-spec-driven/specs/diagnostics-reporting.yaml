@@ -52,7 +52,7 @@ requirements:
         - THEN: 产生一份按原因分类(refused)的 kind=error 报告,同会话同类至多一份;报告不含 token、cookie、API 载荷与聊天内容,地址为脱敏形态
   send-path-and-queue:
     strength: MUST
-    statement: 上报发送与队列:安卓端点为 tailnet 目标时经内嵌节点转发(隧道已连接),其余目标与桌面端点(Electron、原生 macOS 与原生 Windows)经系统网络直连;发送失败静默进入有界本地队列(超限丢弃最旧),仅在启动与新的错误触发点重试,不做定时轮询;pca 返回 4xx 时该批丢弃不再重试;发送与重试在任何情况下不阻塞界面与主流程、不弹出提示;上报不触发隧道启动。上报请求只针对已配置的诊断端点发出。
+    statement: 上报发送与队列:安卓端点为 tailnet 目标时经内嵌节点转发(隧道已连接),其余目标与桌面端点(Electron、原生 macOS 与原生 Windows)经系统网络直连;发送失败静默进入有界本地队列(超限丢弃最旧),仅在启动与新的错误触发点重试,不做定时轮询;诊断端点返回 4xx 时该批丢弃不再重试;发送与重试在任何情况下不阻塞界面与主流程、不弹出提示;上报不触发隧道启动。上报请求只针对已配置的诊断端点发出。
     scenarios:
       windows-flush-on-launch-and-error:
         - GIVEN: 原生 Windows 客户端已配置端点,待发队列有上次会话保留的报告

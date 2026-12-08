@@ -33,3 +33,10 @@ rules:
     rationale: 与 android core JVM 测试同一回归接入口径；完整回归必须可离线重复执行
     enforcement:
       method: test
+  go-cli-binary-not-committed:
+    strength: MUST
+    statement: tools/<name>/ 下的本地 Go 编译产物（含无后缀可执行文件与 Windows .exe）严禁提交入库或滞留工作树，正式安装一律输出到 ~/.local/bin/<name>；每新增一个 tools/<name>/ Go 工具时，仓库根 .gitignore 必须同步忽略 tools/<name>/<name> 与 tools/<name>/<name>.exe。
+    rationale: Windows + WSL 跨平台开发时在 tools/<name>/ 内执行 go build 极易残留 MB 级可执行文件（如 .exe），单靠人工注意会在提交时误入库；把忽略规则与工作树零残留固化进所有 tools Go 工具共享标准。
+    enforcement:
+      method: test
+      detail: 各 tools/<name>/ 的布局守卫测试断言仓库根 .gitignore 覆盖对应无后缀与 .exe 产物路径，且目录内不存在残留二进制文件。

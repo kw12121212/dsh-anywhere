@@ -15,6 +15,9 @@ specs:
   - id: diagnostics-reporting
     title: 诊断上报
     path: .strict-spec-driven/specs/diagnostics-reporting.yaml
+  - id: diagnostics-service
+    title: 诊断接收服务
+    path: .strict-spec-driven/specs/diagnostics-service.yaml
   - id: first-run-setup
     title: 首次启动初始化
     path: .strict-spec-driven/specs/first-run-setup.yaml
