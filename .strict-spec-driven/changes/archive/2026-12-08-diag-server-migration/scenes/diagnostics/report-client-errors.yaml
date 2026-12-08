@@ -1,0 +1,34 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: report-client-errors
+operations:
+  ADDED: {}
+  MODIFIED:
+    main_flow:
+      configure-endpoint:
+        action: 用户在 Android 设置页或桌面设置窗口的「诊断上报」条目粘贴诊断服务（dsh 专用接收服务，经 tailnet 暴露的 https 端点）完整地址，校验通过后保存开启(默认未配置即完全关闭)
+        covered_by:
+          - spec_id: diagnostics-reporting
+            requirement_id: endpoint-config-android
+          - spec_id: diagnostics-reporting
+            requirement_id: endpoint-config-desktop
+      next-launch-reports:
+        action: 下次启动客户端时发现未发送报告,连同待发队列批量补报到配置的诊断端点,接收服务的 issue 列表出现对应记录
+        covered_by:
+          - spec_id: diagnostics-reporting
+            requirement_id: crash-persist-next-launch
+          - spec_id: diagnostics-reporting
+            requirement_id: send-path-and-queue
+          - spec_id: diagnostics-service
+            requirement_id: receive-reports-idempotent
+    exception_flows:
+      send-failure:
+        steps:
+          queue-and-retry:
+            action: 发送静默失败,报告留在有界本地队列(超限丢最旧),下次启动或下次错误触发点重试;诊断端点返回 4xx 时该批丢弃不再重试;主流程与界面不受影响,上报不触发隧道启动
+            covered_by:
+              - spec_id: diagnostics-reporting
+                requirement_id: send-path-and-queue
+  REMOVED: {}

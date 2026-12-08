@@ -15,7 +15,7 @@ const usageText = `diagfix — dsh-anywhere 诊断分诊与修复候选流水线
   diagfix round [flags]    执行一轮诊断流水线
 
 子命令:
-  round    采集 pca open 诊断、按堆栈指纹聚簇、分诊、单次串行恰选 0 或 1 个 issue、
+  round    采集 diagserve open 诊断、按堆栈指纹聚簇、分诊、单次串行恰选 0 或 1 个 issue、
            幂等准备 worktree 与短分支、产出报告并推送飞书日报
 
 约定:
@@ -26,7 +26,7 @@ const usageText = `diagfix — dsh-anywhere 诊断分诊与修复候选流水线
 const roundUsage = `diagfix round — 执行一轮诊断流水线
 
 用法:
-  diagfix round [--dry-run] [--repo <path>] [--pca-bin <path>] [--rules <path>] [--from-snapshot <path>] [--notify-force] [--no-notify]
+  diagfix round [--dry-run] [--repo <path>] [--diagserve-bin <path>] [--rules <path>] [--from-snapshot <path>] [--notify-force] [--no-notify]
 
 流程:
   collect → cluster → triage → select → prepare → report → notify
@@ -34,9 +34,9 @@ const roundUsage = `diagfix round — 执行一轮诊断流水线
 参数:
   --dry-run          只读模式：不取锁、不落盘、不发消息，stdout 输出计划 JSON
   --repo             仓库路径（默认 /home/wx766/Code/dsh-anywhere）
-  --pca-bin          pca 可执行路径（默认 ~/.local/bin/pca，缺失时兜底 PATH 查找）
+  --diagserve-bin    diagserve 可执行路径（默认 ~/.local/bin/diagserve，缺失时兜底 PATH 查找）
   --rules            外部 rules.json，覆盖内嵌默认规则
-  --from-snapshot    离线夹具路径，替代真实 pca 采集（测试与演练用）
+  --from-snapshot    离线夹具路径，替代真实 diagserve 采集（测试与演练用）
   --notify-force     当日已通知也强制重发飞书日报
   --no-notify        准备轮：只落盘报告与状态，不推送飞书（修复后最终轮不带它推一次；与 --notify-force 互斥）
 

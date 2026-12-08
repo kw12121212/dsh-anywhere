@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: diag-server-migration
+  status: proposed
+summary:
+  what:
+    - 新增 tools/diagserve 独立 Go module（静态单文件、仅标准库）：常驻 HTTP 服务以 POST /api/diagnostics/reports 批量接收 dsh_android/dsh_desktop 两平台脱敏报告，沿用既有契约（单批至多 20 份、请求体至多 1 MiB、按报告 id 幂等、服务端指纹聚簇为 issue、每 issue 保留最近 50 条事件、resolved 收到更晚事件自动重开），平台封闭集之外整批 4xx 拒绝；list/show/status 子命令以 --json 输出与 diagfix 现消费契约一致的聚合数据；存储为标准库 JSON 文件、单进程串行加原子写
+    - 一次性历史导入子命令：经 pca CLI 只读导出 dsh 两平台历史 issue 与事件，按原 id 与时间戳导入新服务，保持 diagfix state.json 的簇四态、7 天冷却与复发判定锚点连续；不读写 pca 数据库本体
+    - tools/diagfix 采集层切换：exec 目标由 pca 换为 diagserve（JSON 契约与快照夹具路径不变），RUNBOOK.md 同步更新采集源、部署与端点切换说明
+    - strict 工件：新建 specs/diagnostics-service 主规格（接收幂等、聚簇保留、查询契约、历史导入、存储容忍）；diagnostics-reporting 的 send-path-and-queue 措辞 MODIFIED（「pca 返回 4xx」改为「诊断端点返回 4xx」，客户端行为零变化）；scenes/diagnostics/report-client-errors 中补报去向措辞 MODIFIED；delta-tech 给 tech/diagnostics 补接收服务侧规则（仅 tailnet 暴露边界、诊断数据不进任何导出备份）
+    - config.yaml 完整回归命令经 config-edit 追加 (cd tools/diagserve && go test ./...) 片段
+  why:
+    - dsh 诊断闭环（四端上报、接收存储、diagfix 流水线）目前跨两仓：接收与聚合在 pca、消费在本仓，2026-12-07 diagfix 每日流水线上线后对 exec pca CLI 形成硬依赖而服务本体演进不受本仓控制；迁移后本仓自包含，issue/event 契约从「实测 pca 输出反向适配」转为本仓正向定义
+    - pca 侧 dsh_android/dsh_desktop 平台归组本就是为本仓客户端预留的独立分组，只服务本仓；把这段承接职责搬进本仓后，pca 专注自家应用诊断，两仓各自演进互不牵连
+scope:
+  in:
+    - tools/diagserve 全部（go.mod、源码、内嵌规则常量、测试与 RUNBOOK 部署段说明）
+    - tools/diagfix 采集层与 RUNBOOK.md 的采集源相关更新（不改分诊、配额、四态与红线流程）
+    - strict 变更制品：delta-spec 两份（新建 diagnostics-service、MODIFIED diagnostics-reporting 措辞）、delta-scene 一份、delta-tech 一份
+    - config.yaml 完整回归命令追加 diagserve go test 片段（仅经 config-edit）
+    - 一次性历史导入子命令（经 pca CLI 只读导出，不读 pca 数据库文件、不写 pca 任何数据）
+  out:
+    - 不改四端客户端任何代码与行为：https 校验、脱敏、队列语义、错误态捕获全部不变，端点地址由用户在四端设置各自重配一次
+    - 不碰 pca 仓任何代码与数据：pca 自家应用（android/web/desktop/windows_host 平台）诊断继续走 pca 原端点；不移植 WhoIs 白名单、hostdiag 拉取通道、source map 还原与「问题反馈」Web 页
+    - 不做新 Web UI、不做应用层鉴权（tailnet 网络边界即信任边界）、不做自动 resolve（维持老板另行决定口径）
+    - 不做 diagfix 分诊规则与流水线行为调整（仅换采集 exec 目标）
+unchanged_behavior:
+  - 四端诊断上报行为、报告脱敏内容与本地队列语义零变化，仅端点地址更换
+  - diagfix 分诊规则、当日配额、簇四态跟踪与红线流程不变，仅采集 exec 目标换为 diagserve
+  - pca 自家应用诊断接收行为不变，pca 数据零写入（迁移导出走 pca CLI 只读）
+  - 发布流程与完整回归命令既有部分不变（仅追加 diagserve go test 片段）

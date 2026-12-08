@@ -71,7 +71,7 @@ func renderReportMD(rep *Report) string {
 // renderSummaryMD 群摘要（短，供会话粘贴，文本过脱敏）。
 func renderSummaryMD(rep *Report) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "【诊断日报 %s】pca open %d 条 → %d 簇；", rep.Date, rep.TotalOpen, rep.ClusterCount)
+	fmt.Fprintf(&b, "【诊断日报 %s】diagserve open %d 条 → %d 簇；", rep.Date, rep.TotalOpen, rep.ClusterCount)
 	noise, stale, oos, defect := 0, 0, 0, 0
 	for _, e := range rep.Entries {
 		switch e.Triage.Class {
@@ -132,7 +132,7 @@ func renderFeishuCardJSON(rep *Report) string {
 	card := cardJSON{
 		Title:    RedactText(fmt.Sprintf("dsh-anywhere 诊断分诊日报 %s", rep.Date)),
 		Tone:     "info",
-		Subtitle: RedactText(fmt.Sprintf("当前版本 %s · pca open %d 条聚 %d 簇", rep.CurrentVersion, rep.TotalOpen, rep.ClusterCount)),
+		Subtitle: RedactText(fmt.Sprintf("当前版本 %s · diagserve open %d 条聚 %d 簇", rep.CurrentVersion, rep.TotalOpen, rep.ClusterCount)),
 		Kpis:     []cardKpi{},
 		Sections: []cardSection{},
 		Footer:   "合并永远由老板批准后人工执行；本工具无 merge/push/tag 能力",

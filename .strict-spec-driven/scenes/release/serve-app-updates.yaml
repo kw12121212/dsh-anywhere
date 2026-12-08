@@ -1,0 +1,50 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: serve-app-updates
+  title: 自托管应用更新静态分发
+area: release
+status: draft
+actors:
+  - name: 客户端应用
+    role: Android、macOS 与 Windows 原生客户端，按用户配置的 https 更新源检查并下载更新包
+  - name: 维护者
+    role: 通过发版脚本向自托管更新目录同步新版本并维护常驻服务
+preconditions:
+  - diagserve 已在 tailnet 主机常驻并经 tailscale serve 暴露 https；更新目录已同步存量 latest.json 与三端安装包
+main_flow:
+  fetch-manifest:
+    action: '客户端向配置的更新源请求 GET /dsh-updates/latest.json，服务返回最新三端清单并附带 Cache-Control: no-cache'
+    covered_by:
+      - spec_id: updates-distribution
+        requirement_id: serve-updates-whitelist
+      - spec_id: updates-distribution
+        requirement_id: updates-range-and-headers
+  download-asset-resumable:
+    action: 客户端按清单中的资产名请求 Android APK、macOS universal zip、Windows installer exe 或对应 .sha256，服务按白名单只读分发并支持 HEAD 与 Range 断点续传
+    covered_by:
+      - spec_id: updates-distribution
+        requirement_id: serve-updates-whitelist
+      - spec_id: updates-distribution
+        requirement_id: updates-range-and-headers
+exception_flows:
+  disallowed-or-traversal:
+    trigger: 客户端或探针请求目录根 /dsh-updates/、未列白名单文件名、子目录路径、路径穿越或诊断存储文件 store.json/.bak
+    steps:
+      reject-not-found:
+        action: 服务一律返回 404 Not Found，不暴露目录列表、临时文件或任何诊断存储文件
+        covered_by:
+          - spec_id: updates-distribution
+            requirement_id: serve-updates-whitelist
+          - spec_id: updates-distribution
+            requirement_id: updates-isolated-from-diagnostics
+  write-method:
+    trigger: 对 /dsh-updates/ 发起 POST、PUT 或 DELETE 等非只读请求
+    steps:
+      reject-write-method:
+        action: 服务返回 405 Method Not Allowed，更新目录保持只读不被 HTTP 请求改写
+        covered_by:
+          - spec_id: updates-distribution
+            requirement_id: serve-updates-whitelist

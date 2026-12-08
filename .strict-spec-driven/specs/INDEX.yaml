@@ -15,6 +15,9 @@ specs:
   - id: diagnostics-reporting
     title: 诊断上报
     path: .strict-spec-driven/specs/diagnostics-reporting.yaml
+  - id: diagnostics-service
+    title: 诊断接收服务
+    path: .strict-spec-driven/specs/diagnostics-service.yaml
   - id: first-run-setup
     title: 首次启动初始化
     path: .strict-spec-driven/specs/first-run-setup.yaml
@@ -42,6 +45,9 @@ specs:
   - id: single-instance
     title: 单实例运行
     path: .strict-spec-driven/specs/single-instance.yaml
+  - id: updates-distribution
+    title: 应用更新静态分发
+    path: .strict-spec-driven/specs/updates-distribution.yaml
   - id: window-state
     title: 窗口状态记忆
     path: .strict-spec-driven/specs/window-state.yaml

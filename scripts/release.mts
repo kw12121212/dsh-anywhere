@@ -228,7 +228,7 @@ export const USAGE = `用法：
   运行锁 ~/.cache/dsh-anywhere-release.lock 只做并发检测与异常终止提示，绝不作为续跑依据：
   续跑只按仓库与远端真实状态判定——远端失败修复后直接 npm run release -- <版本> --yes 接上。
 
-环境：DSH_UPDATES_DIR（pca 的 dsh-updates 目录，必填）、JAVA_HOME（JDK 17+）、ANDROID_HOME、
+环境：DSH_UPDATES_DIR（diagserve 的 updates 自托管更新目录，必填）、JAVA_HOME（JDK 17+）、ANDROID_HOME、
   keystore（~/.config/dsh-anywhere/keys/keystore.properties 或 DSH_KEYSTORE_PROPS）、
   PATH 中的 git / node / gh（已登录）/ xvfb-run / swift / dotnet。`
 
@@ -459,7 +459,7 @@ export function preflight(d: ReleaseDeps, version: string): PreflightResult {
     problems.push('签名 keystore 配置缺失：先 node scripts/android-keystore.mts 或设置 DSH_KEYSTORE_PROPS')
   }
   const updatesDir = d.env.DSH_UPDATES_DIR
-  if (!updatesDir) problems.push('DSH_UPDATES_DIR 未设置：pca 的 dsh-updates 目录是强制同步目标')
+  if (!updatesDir) problems.push('DSH_UPDATES_DIR 未设置：diagserve 的 updates 自托管更新目录是强制同步目标')
   else if (!d.fileExists(updatesDir)) problems.push(`DSH_UPDATES_DIR 目录不存在：${updatesDir}`)
   else if (readManifest(d, updatesDir) === 'invalid') problems.push(`${join(updatesDir, 'latest.json')} 不是合法 JSON：人工修复后再发版`)
   const javaHome = d.env.JAVA_HOME

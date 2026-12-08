@@ -40,5 +40,8 @@ windows/**/obj/
 windows/**/.vs/
 windows/evidence/
 
-# diagfix：本地构建产物不入库（正式安装走 ~/.local/bin/diagfix）
+# Go CLI 工具（tools/<name>/）：本地构建产物不入库，正式安装走 ~/.local/bin/<name>
 tools/diagfix/diagfix
+tools/diagfix/diagfix.exe
+tools/diagserve/diagserve
+tools/diagserve/diagserve.exe

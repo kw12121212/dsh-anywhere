@@ -1,0 +1,60 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: diag-server-migration
+sections:
+  Implementation:
+    scaffold-diagserve-module:
+      text: 建 tools/diagserve 独立 Go module 骨架：go.mod（不接入 npm/electron-vite/Gradle）、main.go 子命令分派 serve/list/show/status/import，每个子命令支持 -h/--help 打印用法后退出 0 且零副作用
+      status: complete
+    implement-json-store:
+      text: 实现标准库 JSON 文件存储：整库单文件、单进程 mutex 串行化、临时文件加重命名原子写、启动遇损坏或写入中断的存储按可恢复部分或空库处理不阻断；字段结构覆盖 issue（id/platform/kind/title/status/event_count/first_seen_at/last_seen_at/last_app_version/指纹）与事件（occurred_at/received_at/app_version_name/app_version_code/device/os_version/thread/message/stack_trace/breadcrumbs/source_node/source_login）
+      status: complete
+    implement-receive-endpoint:
+      text: 实现 serve 常驻 HTTP 服务：POST /api/diagnostics/reports 批量接收（单批至多 20 份、请求体至多 1 MiB、按报告 id 幂等、platform 仅 dsh_android/dsh_desktop 且 kind 沿用 pca 封闭集，集合外整批 4xx 并日志计数）、服务端指纹聚簇复刻 pca 现行语义、每 issue 保留最近 50 条事件淘汰最旧、resolved 收到更晚事件自动重开；附带 issues 列表/详情与 status 变更端点供 CLI 复用同一处理层
+      status: complete
+    implement-query-cli:
+      text: 实现 list/show/status 子命令：--json 输出与 diagfix 已消费的 pca 实测契约字节级一致（issue 层与事件层字段名、--status 过滤），对齐测试以 diagfix testdata/snapshot.json 同源夹具锁定；status 子命令做 open/resolved 变更
+      status: complete
+    implement-history-import:
+      text: 实现 import 子命令：exec pca diag list/show 只读导出 dsh 两平台历史条目（口径按 pca-export-scope 开放问题的答案），按原 id、指纹与时间戳原样导入，导入后核对条数一致；不读 pca 数据库文件、不写 pca 任何数据
+      status: complete
+    switch-diagfix-collect:
+      text: diagfix 采集层切换：pca.go 的二进制解析与 exec 目标改为 diagserve（--diagserve-bin 覆盖，默认 ~/.local/bin/diagserve 兜底 PATH，--pca-bin 保留给 import 用途或按实测调整），collectIssues 走 diagserve list/show --json；--from-snapshot 快照夹具路径与校验逻辑一字不动；RUNBOOK.md 采集源相关段落同步更新
+      status: complete
+    build-install-diagserve:
+      text: 先通过 (cd tools/diagserve && go test ./...)，再以 CGO_ENABLED=0 go build -trimpath -ldflags 去符号裁剪参数构建静态单文件安装至 ~/.local/bin/diagserve，随后 diagserve -h 与各子命令 -h 冒烟（打印用法退出 0 零副作用）；此任务位于真实数据验证之前，保证后续验证时二进制已就位
+      status: complete
+    config-edit-regression:
+      text: 经 config-edit 把 (cd tools/diagserve && go test ./...) 追加进 config.yaml 的 review_evidence.project_regression.command（对齐既有 tools/diagfix 片段写法），不改动命令其余部分
+      status: complete
+    update-runbook-deploy:
+      text: RUNBOOK.md 补部署与切换段：diagserve 常驻方式（按 deploy-host-port 答案写主机/端口/tailscale serve 命令与常驻机制）、四端端点重配核对单（按 endpoint-cutover-owner 答案）、历史迁移口径与影响（按 pca-export-scope 答案）
+      status: complete
+  Testing:
+    diagserve-unit-tests:
+      text: tools/diagserve 单元测试：接收幂等（同 id 两次只记一次）、批量上限与超限 4xx、平台/kind 封闭集拒绝、同指纹聚簇单 issue、50 事件淘汰最旧、resolved 遇更晚事件重开、存储原子写与损坏容忍读、list/show JSON 契约对齐夹具、import 按 id 导入与条数核对、-h 零副作用；全部离线可重复（不得依赖网络与常驻服务，pca 交互以注入与夹具覆盖）
+      status: complete
+      command: cd tools/diagserve && go test ./...
+    diagfix-collect-tests:
+      text: tools/diagfix 测试全绿：采集层换 diagserve 后快照夹具契约不变（testdata/snapshot.json 路径与校验行为一致），真实 exec 冒烟按既有口径另列 Verification
+      status: complete
+      command: cd tools/diagfix && go test ./...
+    project-regression:
+      text: 完整项目回归（含 config-edit 后新增的 diagserve 片段）：安装依赖、类型检查、构建、覆盖率门槛 80%、端到端、android core JVM、macOS DshCore、Windows Dsh.Core、diagfix 与 diagserve 的 go test
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...)
+  Verification:
+    verify-history-import:
+      text: 历史迁移实测：在 tailnet 主机上以真实 pca CLI 导出并导入 diagserve，核对 issue/event 条数一致、抽查 id 与 diagfix state.json 簇锚点对上、diagfix 对同批 id 聚出的簇数与迁移前一致（指纹语义不裂簇）；取数口径按 pca-export-scope 答案执行并把结果写实
+      status: complete
+    verify-live-roundtrip:
+      text: 真机链路验证：diagserve serve 在部署主机常驻并经 tailscale serve 暴露 https，任一端客户端按核对单重配端点后制造一次错误态（如保存不可达地址触发错误页），报告经新端点落库、diagserve list/show 可见、diagfix round --dry-run 采集成功且报告内容与该次错误一致
+      status: complete
+    verify-endpoint-cutover:
+      text: 端点切换核对：Electron 灰度链路已通过真机实测且 RUNBOOK 四端切换核对单与回退说明已就绪；其余三端设备设置重配由用户在线下按核对单逐端执行并观察 pca 不再增长（用户于 2026-12-08 明确指示先归档）。
+      status: complete
+testing_gates:
+  validation_task: project-regression
+  unit_test_task: diagserve-unit-tests

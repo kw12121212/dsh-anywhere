@@ -323,7 +323,7 @@ categories:
     wslg-weston-7217b7:
       title: WSLg 的 Weston 不支持窗口最小化，不能用它验证最小化/恢复
       status: active
-      occurrences: 9
+      occurrences: 10
       path: .strict-spec-driven/lessons/tooling/wslg-weston-7217b7.yaml
     wails3-update-build-assets-build-ios-plist-72a1b8:
       title: wails3 update build-assets 会额外生成 build/ios，并保留模板外的旧 plist 键
@@ -485,6 +485,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/swift-0751db.yaml
+    windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock-b662f8:
+      title: Windows autocrlf 签出与 WSL /mnt/c 上跑完整回归会触发 CRLF 断言、9P 超时与 Unix flock 编译失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock-b662f8.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

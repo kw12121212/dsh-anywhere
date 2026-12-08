@@ -14,7 +14,7 @@ preconditions:
   - pca 诊断服务已在 tailnet 常驻可达;两端客户端已安装,诊断上报默认未配置
 main_flow:
   configure-endpoint:
-    action: 用户在 Android 设置页或桌面设置窗口的「诊断上报」条目粘贴 pca 完整 https 地址,校验通过后保存开启(默认未配置即完全关闭)
+    action: 用户在 Android 设置页或桌面设置窗口的「诊断上报」条目粘贴诊断服务（dsh 专用接收服务，经 tailnet 暴露的 https 端点）完整地址，校验通过后保存开启(默认未配置即完全关闭)
     covered_by:
       - spec_id: diagnostics-reporting
         requirement_id: endpoint-config-android
@@ -40,18 +40,20 @@ main_flow:
       - spec_id: diagnostics-reporting
         requirement_id: report-content-redaction
   next-launch-reports:
-    action: 下次启动客户端时发现未发送报告,连同待发队列批量补报到 pca,issue 列表出现对应记录
+    action: 下次启动客户端时发现未发送报告,连同待发队列批量补报到配置的诊断端点,接收服务的 issue 列表出现对应记录
     covered_by:
       - spec_id: diagnostics-reporting
         requirement_id: crash-persist-next-launch
       - spec_id: diagnostics-reporting
         requirement_id: send-path-and-queue
+      - spec_id: diagnostics-service
+        requirement_id: receive-reports-idempotent
 exception_flows:
   send-failure:
     trigger: 端点不可达、安卓隧道未连接或网络失败
     steps:
       queue-and-retry:
-        action: 发送静默失败,报告留在有界本地队列(超限丢最旧),下次启动或下次错误触发点重试;pca 返回 4xx 时该批丢弃不再重试;主流程与界面不受影响,上报不触发隧道启动
+        action: 发送静默失败,报告留在有界本地队列(超限丢最旧),下次启动或下次错误触发点重试;诊断端点返回 4xx 时该批丢弃不再重试;主流程与界面不受影响,上报不触发隧道启动
         covered_by:
           - spec_id: diagnostics-reporting
             requirement_id: send-path-and-queue

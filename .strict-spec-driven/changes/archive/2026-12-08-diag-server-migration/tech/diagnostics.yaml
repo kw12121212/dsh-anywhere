@@ -1,0 +1,18 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: diagnostics
+operations:
+  ADDED:
+    diagserve-tailnet-exposure-only:
+      strength: MUST
+      statement: 诊断接收服务（tools/diagserve 的 serve）只经 tailnet 暴露面对外提供 https 端点：监听本机地址、由 tailscale serve 终结 TLS，不做应用层鉴权与用户体系；服务存储与日志不得含报告本体之外的凭据类内容；诊断数据（issue 与事件）不进入任何导出、备份或对外发布产物。
+      rationale: 用户拍板 tailnet 网络边界即信任边界，与 diagnostics-endpoint-user-configured 的「端点位于私有 tailnet、地址即敏感」同源；服务端延续 pca 侧 diagnostics-not-exported 的隔离口径——诊断数据含崩溃明细与设备信息，离开接收服务的泄漏面大于本地日志，导出面必须显式切断。
+      enforcement:
+        method: review
+        detail: review 时核对：serve 的监听地址不含公网接口（仅 loopback 或本机）、部署说明含 tailscale serve 配置、仓库的导出/备份/发布流程不触及 diagserve 存储文件；应用层无任何凭据校验代码路径。
+      exceptions:
+        - 历史导入经 pca CLI 只读导出属一次性迁移动作，不受「不进入导出产物」约束，但仍不得写入仓库或任何对外位置。
+  MODIFIED: {}
+  REMOVED: {}

@@ -81,26 +81,26 @@ func TestPcaSnapshotMissingShow(t *testing.T) {
 	}
 }
 
-// TestPcaExecSmoke 真实 spawn 冒烟：桩 pca 二进制（脚本）走真实 exec 采集路径。
+// TestPcaExecSmoke 真实 spawn 冒烟：桩 diagserve 二进制（脚本）走真实 exec 采集路径。
 func TestPcaExecSmoke(t *testing.T) {
 	b, _ := os.ReadFile(testSnapshot)
 	var snap Snapshot
 	json.Unmarshal(b, &snap)
 	listJSON, _ := json.Marshal(snap.List)
 	dir := t.TempDir()
-	// 桩 pca：按参数分发 list 与 show
+	// 桩 diagserve：按参数分发 list 与 show
 	shows := map[string]string{}
 	for id, sh := range snap.Shows {
 		j, _ := json.Marshal(sh)
 		shows[id] = string(j)
 	}
 	script := "#!/bin/sh\n"
-	script += fmt.Sprintf("if [ \"$1 $2\" = \"diag list\" ]; then printf '%%s' '%s'; exit 0; fi\n", escapeShell(string(listJSON)))
+	script += fmt.Sprintf("if [ \"$1\" = \"list\" ]; then printf '%%s' '%s'; exit 0; fi\n", escapeShell(string(listJSON)))
 	for id, sj := range shows {
-		script += fmt.Sprintf("if [ \"$3\" = \"%s\" ]; then printf '%%s' '%s'; exit 0; fi\n", id, escapeShell(sj))
+		script += fmt.Sprintf("if [ \"$1\" = \"show\" ] && [ \"$2\" = \"%s\" ]; then printf '%%s' '%s'; exit 0; fi\n", id, escapeShell(sj))
 	}
 	script += "echo 'unexpected args' >&2; exit 1\n"
-	stub := filepath.Join(dir, "pca-stub")
+	stub := filepath.Join(dir, "diagserve-stub")
 	os.WriteFile(stub, []byte(script), 0o755)
 	col, err := collectIssues(stub, "")
 	if err != nil {
@@ -114,29 +114,29 @@ func TestPcaExecSmoke(t *testing.T) {
 // TestPcaExecFail 退出码非 0 / 非法 JSON 必须 fail-loud。
 func TestPcaExecFail(t *testing.T) {
 	dir := t.TempDir()
-	badExit := filepath.Join(dir, "pca-bad-exit")
+	badExit := filepath.Join(dir, "diagserve-bad-exit")
 	os.WriteFile(badExit, []byte("#!/bin/sh\nexit 1\n"), 0o755)
 	if _, err := collectIssues(badExit, ""); err == nil {
 		t.Fatal("退出码 1 应报错")
 	}
-	badJSON := filepath.Join(dir, "pca-bad-json")
+	badJSON := filepath.Join(dir, "diagserve-bad-json")
 	os.WriteFile(badJSON, []byte("#!/bin/sh\necho 'not json'\n"), 0o755)
 	if _, err := collectIssues(badJSON, ""); err == nil {
 		t.Fatal("非法 JSON 应报错")
 	}
 }
 
-// TestPcaResolveBin --pca-bin 优先、缺失时报错清晰。
+// TestPcaResolveBin --diagserve-bin 优先、缺失时报错清晰。
 func TestPcaResolveBin(t *testing.T) {
 	dir := t.TempDir()
-	stub := filepath.Join(dir, "mypca")
+	stub := filepath.Join(dir, "mydiagserve")
 	os.WriteFile(stub, []byte("#!/bin/sh\nexit 0\n"), 0o755)
-	got, err := resolvePcaBin(stub)
+	got, err := resolveDiagserveBin(stub)
 	if err != nil || got != stub {
-		t.Errorf("显式 --pca-bin 应优先: %s %v", got, err)
+		t.Errorf("显式 --diagserve-bin 应优先: %s %v", got, err)
 	}
-	if _, err := resolvePcaBin(filepath.Join(dir, "no-such")); err == nil {
-		t.Error("不存在的 --pca-bin 应报错")
+	if _, err := resolveDiagserveBin(filepath.Join(dir, "no-such")); err == nil {
+		t.Error("不存在的 --diagserve-bin 应报错")
 	}
 }
 
