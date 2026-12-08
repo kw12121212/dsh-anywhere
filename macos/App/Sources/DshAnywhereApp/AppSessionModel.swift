@@ -418,6 +418,21 @@ final class AppSessionModel {
         try? prefsStore.save(prefs)
     }
 
+    /// 本次连接周期内是否已做过自动打开（macos-shell-three-column）。
+    private var didAutoOpen = false
+
+    /// 进入在线状态后自动打开聊天（macos-shell-three-column，与网页端 DS Bot 一致）：上次查看的聊天
+    /// 仍在团队里就打开它，否则打开侧栏第一个条目；团队为空或尚未取到团队时不选中（显示空团队引导）。
+    /// 走 selectChatById：已读标记与提醒抑制的当前聊天语义不变。
+    private func autoOpenChatIfNeeded(team: TeamHome.Team?) {
+        guard !didAutoOpen, sidebar.selection == nil, let team, !team.isEmpty else { return }
+        didAutoOpen = true
+        let entries = team.sections.flatMap(\.entries)
+        let last = (prefsStore.load() ?? NativePrefs()).lastChatId
+        guard let target = entries.first(where: { $0.id == last }) ?? entries.first else { return }
+        selectChatById(target.id)
+    }
+
     /// 启动连接成功后预取上次聊天首页（不自动跳转）。
     private func prefetchLastChat() {
         guard let id = (prefsStore.load() ?? NativePrefs()).lastChatId,
@@ -488,9 +503,15 @@ final class AppSessionModel {
         if next.team != previousTeam, let team = next.team {
             sidebar.teamDidUpdate(team)
         }
-        // 上次聊天预取：首次进入在线态时后台读一次（不自动跳转）。
+        // 上次聊天预取：首次进入在线状态时后台读一次。
         if next.screen == .connected && previousScreen != .connected {
             prefetchLastChat()
+        } else if next.screen != .connected {
+            // 离开在线态：下一个连接周期重新允许自动打开。
+            didAutoOpen = false
+        }
+        if next.screen == .connected {
+            autoOpenChatIfNeeded(team: next.team)
         }
         // 侧栏选中变化 → 打开/关闭对应聊天（群聊 macos-group-chat 承接）。
         if let selection = sidebar.selection,

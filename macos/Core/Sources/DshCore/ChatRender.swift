@@ -10,7 +10,11 @@ public enum ChatRender: Sendable {
             public let seq: Int64?
             public let speakerName: String?
             public let speakerColor: String?
+            /// 群消息说话人的 Bot id（取头像形象用）。
+            public let speakerBotId: String?
             public let wholeFileJson: String?
+            /// 消息时间（纪元毫秒）；流式定格的本地条目在服务端消息到达前为 nil。
+            public let time: Int64?
 
             public init(
                 fromUser: Bool,
@@ -19,7 +23,9 @@ public enum ChatRender: Sendable {
                 seq: Int64? = nil,
                 speakerName: String? = nil,
                 speakerColor: String? = nil,
-                wholeFileJson: String? = nil
+                wholeFileJson: String? = nil,
+                time: Int64? = nil,
+                speakerBotId: String? = nil
             ) {
                 self.fromUser = fromUser
                 self.markdown = markdown
@@ -27,10 +33,12 @@ public enum ChatRender: Sendable {
                 self.seq = seq
                 self.speakerName = speakerName
                 self.speakerColor = speakerColor
+                self.speakerBotId = speakerBotId
                 self.wholeFileJson = wholeFileJson
+                self.time = time
             }
 
-            public func withSpeaker(name: String?, color: String?) -> MessageData {
+            public func withSpeaker(name: String?, color: String?, botId: String? = nil) -> MessageData {
                 MessageData(
                     fromUser: fromUser,
                     markdown: markdown,
@@ -38,7 +46,9 @@ public enum ChatRender: Sendable {
                     seq: seq,
                     speakerName: name,
                     speakerColor: color,
-                    wholeFileJson: wholeFileJson
+                    wholeFileJson: wholeFileJson,
+                    time: time,
+                    speakerBotId: botId
                 )
             }
 
@@ -50,7 +60,9 @@ public enum ChatRender: Sendable {
                     seq: seq,
                     speakerName: speakerName,
                     speakerColor: speakerColor,
-                    wholeFileJson: wholeFileJson
+                    wholeFileJson: wholeFileJson,
+                    time: time,
+                    speakerBotId: speakerBotId
                 )
             }
         }
@@ -110,7 +122,7 @@ public enum ChatRender: Sendable {
         switch raw.kind {
         case "user":
             guard let text = raw.text else { return nil }
-            return .message(Item.MessageData(fromUser: true, markdown: text, turn: raw.turn, seq: raw.seq))
+            return .message(Item.MessageData(fromUser: true, markdown: text, turn: raw.turn, seq: raw.seq, time: raw.time))
         case "bot":
             guard let text = raw.text else { return nil }
             let file = obj.object("whole")?.object("file")
@@ -120,7 +132,8 @@ public enum ChatRender: Sendable {
                 markdown: text,
                 turn: raw.turn,
                 seq: raw.seq,
-                wholeFileJson: wholeJson
+                wholeFileJson: wholeJson,
+                time: raw.time
             ))
         case "tool":
             return .toolCard(

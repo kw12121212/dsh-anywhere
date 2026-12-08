@@ -5,44 +5,46 @@ import Foundation
 /// 端点形态见 tech/dsbot-api 的 bot-manage-endpoints-0310。拒绝原因以服务端为准，这里的校验
 /// 只用于提前提示；畸形字段一律降级（nil/空），绝不抛异常。
 public enum BotManage: Sendable {
-    /// 网页端 CHARACTERS 的 20 种形象（同名同序）。
-    public static let shapes: [String] = [
-        "whale", "star", "moon", "wave", "squircle", "zed", "hex", "gumdrop", "peanut", "saucer",
-        "bunny", "kitty", "beacon", "plus", "magnet", "acorn", "pebbles", "cushion", "ring", "gem",
-    ]
+    /// 网页端选形器的 20 种形象（同名同序，不含仅兼容旧数据的 magnet/ring/gem）。
+    public static var shapes: [String] { AvatarShapes.pickerShapes }
 
-    /// 形象名的界面标签（网页端英文标签：zed=Bull、hex=Blossom，其余按形象本义）。
+    /// 形象名的界面标签：旧名先换成现名（zed→小熊、hex→花朵等），未知形象原样显示。
     public static func shapeLabel(_ shape: String?) -> String {
         switch shape {
-        case "whale": return I18n.tr("鲸鱼", "Whale")
-        case "star": return I18n.tr("星星", "Star")
-        case "moon": return I18n.tr("月亮", "Moon")
-        case "wave": return I18n.tr("波浪", "Wave")
-        case "squircle": return I18n.tr("圆角方", "Squircle")
-        case "zed": return I18n.tr("公牛", "Bull")
-        case "hex": return I18n.tr("花朵", "Blossom")
-        case "gumdrop": return I18n.tr("软糖", "Gumdrop")
-        case "peanut": return I18n.tr("花生", "Peanut")
-        case "saucer": return I18n.tr("飞碟", "Saucer")
-        case "bunny": return I18n.tr("兔子", "Bunny")
-        case "kitty": return I18n.tr("小猫", "Kitty")
-        case "beacon": return I18n.tr("灯塔", "Beacon")
-        case "plus": return I18n.tr("加号", "Plus")
-        case "magnet": return I18n.tr("磁铁", "Magnet")
-        case "acorn": return I18n.tr("橡果", "Acorn")
-        case "pebbles": return I18n.tr("鹅卵石", "Pebbles")
-        case "cushion": return I18n.tr("靠垫", "Cushion")
-        case "ring": return I18n.tr("圆环", "Ring")
-        case "gem": return I18n.tr("宝石", "Gem")
         case nil: return I18n.tr("默认", "Default")
-        case .some(let other): return other
+        case .some(let raw):
+            switch AvatarShapes.resolveShape(raw) {
+            case "whale": return I18n.tr("鲸鱼", "Whale")
+            case "star": return I18n.tr("星星", "Star")
+            case "moon": return I18n.tr("月亮", "Moon")
+            case "cloud": return I18n.tr("云朵", "Cloud")
+            case "spark": return I18n.tr("火花", "Spark")
+            case "bear": return I18n.tr("小熊", "Bear")
+            case "puppy": return I18n.tr("小狗", "Puppy")
+            case "kitty": return I18n.tr("小猫", "Kitty")
+            case "bunny": return I18n.tr("兔子", "Bunny")
+            case "octopus": return I18n.tr("章鱼", "Octopus")
+            case "sprout": return I18n.tr("新芽", "Sprout")
+            case "bloom": return I18n.tr("花朵", "Blossom")
+            case "acorn": return I18n.tr("橡果", "Acorn")
+            case "squircle": return I18n.tr("圆角方", "Squircle")
+            case "gumdrop": return I18n.tr("软糖", "Gumdrop")
+            case "peanut": return I18n.tr("花生", "Peanut")
+            case "saucer": return I18n.tr("飞碟", "Saucer")
+            case "beacon": return I18n.tr("灯塔", "Beacon")
+            case "pebbles": return I18n.tr("鹅卵石", "Pebbles")
+            case "plus": return I18n.tr("加号", "Plus")
+            case "magnet": return I18n.tr("磁铁", "Magnet")
+            case "ring": return I18n.tr("圆环", "Ring")
+            case "gem": return I18n.tr("宝石", "Gem")
+            case .some(let other): return other
+            case nil: return raw
+            }
         }
     }
 
     /// 网页端 CHARACTER_COLORS 的 12 种颜色（同名同序）。
-    public static let colors: [String] = [
-        "black", "brown", "red", "orange", "yellow", "green", "cyan", "blue", "violet", "magenta", "gray", "aurora",
-    ]
+    public static var colors: [String] { AvatarShapes.characterColors }
 
     /// 颜色名 → 0xRRGGBB（网页端 inks.js 的首色；未知颜色按 gray）。
     public static func colorRgb(_ name: String?) -> Int {
@@ -100,6 +102,14 @@ public enum BotManage: Sendable {
 
         /// 模型显示用：要求的模型优先，其次最近实际使用的。
         public var currentModel: String? { model ?? appliedModel }
+
+        /// 形象外观（macos-avatar-marks）：形象与颜色按网页端规则解析，带照片头像数据。
+        public var look: AvatarShapes.Look {
+            var fields: [(String, JsonValue)] = []
+            if let shape { fields.append(("shape", .string(shape))) }
+            if let photo { fields.append(("image", .string(photo))) }
+            return AvatarShapes.lookOf(botId: id, avatar: fields.isEmpty ? nil : JsonObject(fields), color: color)
+        }
     }
 
     public struct Model: Equatable, Sendable {

@@ -57,13 +57,13 @@ struct CardsDockView: View {
             } label: {
                 HStack(spacing: 8) {
                     Text(item.kind.label)
-                        .font(.caption2.weight(.semibold))
+                        .font(TypeScale.micro.weight(.medium))
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2)
                         .background(kindTint(item.kind).opacity(0.14), in: Capsule())
                         .foregroundStyle(kindTint(item.kind))
                     Text(item.title)
-                        .font(.callout.weight(.medium))
+                        .font(TypeScale.windowBodyStrong)
                         .lineLimit(1)
                         .truncationMode(.middle)
                     Spacer()
@@ -72,7 +72,7 @@ struct CardsDockView: View {
                             .controlSize(.small)
                     }
                     Text(expanded ? I18n.tr("收起", "Collapse") : I18n.tr("展开", "Expand"))
-                        .font(.caption2)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 12)
@@ -146,10 +146,10 @@ private struct ApprovalBody: View {
                 "\(payload.taskTitle.map { "\($0) · " } ?? "")请求使用工具「\(payload.tool.isEmpty ? "?" : payload.tool)」",
                 "\(payload.taskTitle.map { "\($0) · " } ?? "")Wants to use the tool “\(payload.tool.isEmpty ? "?" : payload.tool)”"
             ))
-            .font(.callout.weight(.semibold))
+            .font(TypeScale.cardTitle)
             if let reason = payload.reason {
                 Text(reason)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
             }
             HStack {
@@ -176,9 +176,9 @@ private struct QuestionBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(payload.question).font(.callout.weight(.semibold))
+            Text(payload.question).font(TypeScale.cardTitle)
             if let detail = payload.detail {
-                Text(detail).font(.caption).foregroundStyle(.secondary)
+                Text(detail).font(TypeScale.caption).foregroundStyle(.secondary)
             }
             ForEach(payload.options, id: \.label) { opt in
                 let on = picked.contains(opt.label)
@@ -252,10 +252,10 @@ private struct SecretBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(I18n.tr("请求密钥「\(payload.name)」", "Requests the key “\(payload.name)”"))
-                .font(.callout.weight(.semibold))
+                .font(TypeScale.cardTitle)
             if let purpose = payload.purpose {
                 Text(I18n.tr("用途：\(purpose)", "Purpose: \(purpose)"))
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
             }
             if payload.kind != "allow" {
@@ -263,11 +263,11 @@ private struct SecretBody: View {
                     // 0.4.3 ref/file 交付：多行等宽输入（SwiftUI 无内建多行安全输入；值照旧不写日志），
                     // 提交按原样（保留首尾空白与换行）
                     TextEditor(text: $value)
-                        .font(.system(.caption, design: .monospaced))
+                        .font(TypeScale.code)
                         .frame(minHeight: 72)
                         .overlay(alignment: .topLeading) {
                             Text(I18n.tr("按原样粘贴（保留换行）", "Paste as-is (line breaks kept)"))
-                                .font(.system(.caption, design: .monospaced))
+                                .font(TypeScale.code)
                                 .foregroundStyle(.secondary)
                                 .padding(.top, 8).padding(.leading, 4)
                                 .allowsHitTesting(false)
@@ -283,11 +283,11 @@ private struct SecretBody: View {
                 case "ref":
                     Text(I18n.tr("一次性引用：不保存到密钥设置，首次使用后删除，24 小时后过期。",
                                  "One-time reference: not saved to Secrets, deleted on first use, and expires in 24 hours."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(TypeScale.caption).foregroundStyle(.secondary)
                 case "file":
                     Text(I18n.tr("将原样存入只有你的用户可读的临时文件（保留换行），24 小时后删除；Bot 只拿到文件路径。",
                                  "Saved as-is (line breaks kept) to a temporary file only your user can read and deleted after 24 hours; the Bot gets only the file path."))
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(TypeScale.caption).foregroundStyle(.secondary)
                 default:
                     EmptyView()
                 }
@@ -335,7 +335,7 @@ private struct HandoffBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(payload.note ?? I18n.tr("Bot 请你在浏览器里完成一步操作", "The Bot asks you to finish a step in the browser"))
-                .font(.callout.weight(.semibold))
+                .font(TypeScale.cardTitle)
             HStack {
                 Button(I18n.tr("接管", "Take over")) {
                     openBrowser()
@@ -372,9 +372,9 @@ private struct LearningBody: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(heading).font(.callout.weight(.semibold))
+            Text(heading).font(TypeScale.cardTitle)
             if let d = proposal.description, !d.isEmpty {
-                Text(d).font(.caption).foregroundStyle(.secondary)
+                Text(d).font(TypeScale.caption).foregroundStyle(.secondary)
             }
             LearningReasons(proposal: proposal)
             LearningDiffLines(lines: proposal.lines(), showAll: showAll) {
@@ -414,7 +414,7 @@ private struct LearningReasons: View {
 
     var body: some View {
         ForEach(distinct, id: \.self) { r in
-            Text(I18n.tr("理由：\(r)", "Why: \(r)")).font(.caption).foregroundStyle(.secondary)
+            Text(I18n.tr("理由：\(r)", "Why: \(r)")).font(TypeScale.caption).foregroundStyle(.secondary)
         }
     }
 }
@@ -438,7 +438,7 @@ private struct LearningDiffLines: View {
             if current.hidden > 0 {
                 Button(I18n.tr("展开其余 \(current.hidden) 行", "Show \(current.hidden) more lines"), action: expand)
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(TypeScale.caption)
             }
         }
         .overlay(
@@ -452,10 +452,10 @@ private struct LearningDiffLines: View {
         let prefix = line.op == .add ? "+ " : (line.op == .del ? "- " : "  ")
         HStack(alignment: .top, spacing: 0) {
             Text(prefix)
-                .font(.system(size: 11, design: .monospaced))
+                .font(TypeScale.code)
                 .foregroundStyle(.secondary)
             Text(line.text)
-                .font(.system(size: 11, design: .monospaced))
+                .font(TypeScale.code)
                 .textSelection(.enabled)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -483,10 +483,10 @@ private struct ConnectorBody: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(request.name ?? request.connectorId ?? I18n.tr("连接器", "Connector"))
-                .font(.callout.weight(.semibold))
+                .font(TypeScale.cardTitle)
             if let purpose = request.purpose {
                 Text(I18n.tr("用途：\(purpose)", "Purpose: \(purpose)"))
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
             }
             HStack {
@@ -526,14 +526,14 @@ private struct PendingViewCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     if let title = blueprint.title {
-                        Text(title).font(.callout.weight(.semibold))
+                        Text(title).font(TypeScale.cardTitle)
                     }
                     Spacer()
                     Button(I18n.tr("关闭", "Close")) {
                         answer("dismiss-view", PendingDock.Requests.dismissView(sessionId))
                     }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                 }
                 ViewCardRender(blueprint: blueprint) { payload in
                     answer("view-reply", payload)
@@ -542,21 +542,21 @@ private struct PendingViewCard: View {
         case .invalid(_, _, let title, let reason):
             VStack(alignment: .leading, spacing: 8) {
                 Text(title ?? fallbackTitle ?? I18n.tr("卡片", "Card"))
-                    .font(.callout.weight(.semibold))
+                    .font(TypeScale.cardTitle)
                 if let summary = raw?.object("view").map({ ViewCard.summary($0) }), !summary.isEmpty {
                     Text(summary)
-                        .font(.caption)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
                 }
                 Text(I18n.tr("只读显示：\(reason)", "Read-only: \(reason)"))
-                    .font(.caption2)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
                 Button(I18n.tr("关闭", "Close")) {
                     answer("dismiss-view", PendingDock.Requests.dismissView(sessionId))
                 }
                 .buttonStyle(.link)
-                .font(.caption)
+                .font(TypeScale.caption)
             }
         }
     }
@@ -566,9 +566,11 @@ private struct PendingViewCard: View {
 private func optionLabel(_ opt: PendingDock.Payload.QuestionOption) -> some View {
     HStack(alignment: .top, spacing: 6) {
         VStack(alignment: .leading, spacing: 1) {
-            Text(opt.label).foregroundStyle(.primary)
+            Text(opt.label)
+                .font(TypeScale.windowBodyStrong)
+                .foregroundStyle(.primary)
             if let d = opt.description {
-                Text(d).font(.caption2).foregroundStyle(.secondary)
+                Text(d).font(TypeScale.caption).foregroundStyle(.secondary)
             }
         }
         Spacer()

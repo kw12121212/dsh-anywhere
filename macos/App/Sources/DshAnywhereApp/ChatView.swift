@@ -2,12 +2,14 @@ import DshCore
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// 私聊内容区（macos-bot-chat）：头部工具栏（停止/恢复/分段/统计/记录）、消息列表、
-/// 发送箱行、流式气泡、输入框（Enter 按团队偏好）与回到最新按钮。
+/// 私聊内容区（macos-bot-chat）：顶部悬浮的聊天名片与状态行、消息列表（共享 TranscriptView）、
+/// 发送箱行、流式气泡与圆角输入卡（Enter 按团队偏好）；页面骨架与网页端 DS Bot 一致。
 struct ChatView: View {
     @Bindable var model: AppSessionModel
     let chrome: WindowChromeModel
     private let entry: TeamHome.Entry
+
+    @Environment(\.colorScheme) private var colorScheme
 
     init(model: AppSessionModel, chrome: WindowChromeModel, entry: TeamHome.Entry) {
         self.model = model
@@ -16,6 +18,11 @@ struct ChatView: View {
     }
 
     private var chat: BotChatModel { model.chat }
+
+    /// 当前团队主题调色板（气泡、表面色由它派生）。
+    private var palette: TeamPrefs.Palette {
+        TeamPrefs.currentPalette(model.snapshot.stateRaw, dark: colorScheme == .dark)
+    }
 
     /// 输入框当前文本（macos-chat-composer）：驱动发送按钮空文本禁用。
     @State private var composerText = ""
@@ -57,10 +64,13 @@ struct ChatView: View {
     }
 
     var body: some View {
+        // 布局与动效偏好（macos-design-tokens）：父视图 decode 一次下发，
+        // 避免每行都随快照更新全量解析 state。
+        let prefs = TeamPrefs.decode(model.snapshot.stateRaw) ?? TeamPrefs.defaults
         VStack(spacing: 0) {
             GeometryReader { geo in
                 VStack(spacing: 0) {
-                    messageList
+                    messageList(flat: prefs.flat, quiet: prefs.quiet)
                     if let pending = model.manage.pendingEngine, pending.botId == (chat.botId ?? entry.id) {
                         ManageInlineConfirm(
                             title: I18n.tr("切换运行方式？", "Change what it runs on?"),
@@ -193,156 +203,137 @@ struct ChatView: View {
         String(part.suffix(8))
     }
 
-    // MARK: - 消息列表
+    // MARK: - 消息列表（macos-transcript-eager-layout：共享 TranscriptView，非惰性布局）
 
-    private var messageList: some View {
-        // 布局与动效偏好（macos-design-tokens）：父视图 decode 一次下发，
-        // 避免每条 ChatItemView 都随快照更新全量解析 state。
-        let prefs = TeamPrefs.decode(model.snapshot.stateRaw) ?? TeamPrefs.defaults
-        return ZStack(alignment: .bottomTrailing) {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        // 顶部可见即触发更早分页（earlier-pagination）。
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: ChatTopVisibleKey.self,
-                                value: geo.frame(in: .named("chatScroll")).minY > -8
-                            )
-                        }
-                        .frame(height: 0)
-                        if chat.loading && chat.items.isEmpty {
-                            ProgressView(I18n.tr("正在加载聊天…", "Loading chat…"))
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 32)
-                        }
-                        if chat.loadingEarlier {
-                            ProgressView()
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 4)
-                        }
-                        if chat.atEarliest && !chat.items.isEmpty {
-                            Text(I18n.tr("已到最早", "Reached the beginning"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .frame(maxWidth: .infinity)
-                        }
-                        ForEach(Array(chat.items.enumerated()), id: \.offset) { index, item in
-                            ChatItemView(item: item, model: model, flat: prefs.flat, quiet: prefs.quiet)
-                                .id(stableId(item, fallback: index))
-                        }
-                        ForEach(chat.outboxRows, id: \.id) { row in
-                            OutboxRowView(row: row, flat: prefs.flat, chat: chat)
-                        }
-                        if let streaming = chat.streamingText {
-                            BubbleView(markdown: streaming, fromUser: false)
-                                .id("streaming")
-                        }
-                        Color.clear.frame(height: 1).id("bottom")
-                        // 末项底缘探针：喂离底距离（回到最新/N 条新消息）。
-                        GeometryReader { geo in
-                            Color.clear.preference(
-                                key: ChatBottomOffsetKey.self,
-                                value: -geo.frame(in: .named("chatScroll")).maxY
-                            )
-                        }
-                        .frame(height: 0)
-                    }
-                    .padding(12)
+    /// 内容版本：条目数、流式文本长度、发送箱条数任一变化即不同（贴底时据此跟随到底）。
+    private var contentVersion: Int {
+        chat.items.count &* 31 &+ (chat.streamingText?.count ?? -1) &* 1_000_003 &+ chat.outboxRows.count &* 977
+    }
+
+    /// 滚动记忆恢复点：上次读到的那条消息的行 id（不在已加载条目里则不恢复）。
+    private var restoreRowId: String? {
+        guard let position = chat.restoreScroll(), chat.items.indices.contains(position.index) else { return nil }
+        return ChatTranscript.rowId(chat.items[position.index])
+    }
+
+    private func messageList(flat: Bool, quiet: Bool) -> some View {
+        // 只渲染视口附近的一段（模型按滚动位置维护，至多 ChatTranscript.maxRenderedItems 条）。
+        let window = chat.renderWindow.clipped(to: chat.items.count)
+        let rows = ChatTranscript.rows(items: Array(chat.items[window]), baseIndex: window.lowerBound)
+        return TranscriptView(
+            rows: rows,
+            loadingEmpty: chat.loading && chat.items.isEmpty,
+            loadingText: I18n.tr("载入历史…", "Loading history…"),
+            canLoadEarlier: chat.earlierCursor != nil,
+            loadingEarlier: chat.loadingEarlier,
+            atEarliest: chat.atEarliest,
+            following: !chat.jump.away,
+            followingQuery: { !chat.jump.away },
+            contentVersion: contentVersion,
+            scrollToBottomToken: chat.scrollTargetBottom ?? 0,
+            jumpLabel: chat.jumpLabel,
+            restoreRowId: restoreRowId,
+            transcriptKey: "bot:\(entry.id)",
+            topInset: Metrics.chatCardInset,
+            palette: palette,
+            onLoadEarlier: { chat.loadEarlier() },
+            onJump: { chat.jumpToLatest() },
+            onDistanceBelow: { chat.onScrollDistance($0) },
+            onVisibleTopChanged: { index in
+                chat.setVisibleIndex(index)
+                guard let index, chat.items.indices.contains(index) else { return }
+                chat.saveScroll(index: index, offset: 0)
+            },
+            rowContent: { row in
+                ChatTranscriptRow(row: row, model: model, flat: flat, quiet: quiet, palette: palette) { fileJson in
+                    chat.readFullText(fileJson: fileJson)
                 }
-                .coordinateSpace(name: "chatScroll")
-                .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
-                    var accepted = false
-                    for provider in providers {
-                        // NSItemProvider 多形态取 URL（macos-chat-composer）：NSURL/URL(dataRepresentation:)
-                        // 由系统完成百分号解码，含空格与中文的路径可用（旧实现按 UTF-8 字符串剥
-                        // file:// 前缀再 URL(string:)，空格路径即失败）。
-                        provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
-                            let url: URL?
-                            switch item {
-                            case let u as URL: url = u
-                            case let nsurl as NSURL: url = nsurl as URL? ?? URL(dataRepresentation: nsurl.dataRepresentation, relativeTo: nil)
-                            case let data as Data: url = URL(dataRepresentation: data, relativeTo: nil)
-                            default: url = nil
-                            }
-                            guard let url, url.isFileURL, let fileData = try? Data(contentsOf: url) else { return }
-                            let media = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-                            let name = url.lastPathComponent
-                            Task { @MainActor in
-                                chat.addAttachment(name: name, mediaType: media, data: fileData)
-                            }
-                        }
-                        accepted = true
-                    }
-                    return accepted
+            },
+            tail: {
+                ForEach(chat.outboxRows, id: \.id) { row in
+                    OutboxRowView(row: row, flat: flat, palette: palette, chat: chat)
+                        .padding(.bottom, Metrics.transcriptRowGap)
                 }
-                .background(
-                    // 拖入高亮（macos-chat-composer）。
-                    RoundedRectangle(cornerRadius: Metrics.radiusMD)
-                        .fill(Color.accentColor.opacity(dropTargeted ? 0.12 : 0))
-                )
-                .onPreferenceChange(ChatTopVisibleKey.self) { visible in
-                    if visible, !chat.loading, !chat.loadingEarlier, !chat.atEarliest {
-                        chat.loadEarlier()
-                    }
-                }
-                .onPreferenceChange(ChatBottomOffsetKey.self) { below in
-                    chat.onScrollDistance(below)
-                }
-                .onChange(of: chat.scrollTargetBottom) { proxy.scrollTo("bottom", anchor: .bottom) }
-                .onChange(of: chat.items.count) {
-                    // 仅贴底（未 away）时跟随新消息，读历史不打扰（流式不跳动）。
-                    if !chat.jump.away, chat.streamingText == nil, let last = chat.items.indices.last {
-                        proxy.scrollTo(stableId(chat.items[last], fallback: last), anchor: .bottom)
-                    }
-                }
-                .onChange(of: chat.streamingText) { _, text in
-                    // 流式追加贴底跟随。
-                    if text != nil, !chat.jump.away {
-                        proxy.scrollTo("streaming", anchor: .bottom)
-                    }
-                }
-                .onAppear {
-                    // 滚动位置记忆恢复（chat-cache-fast-switch）。
-                    if let pos = chat.restoreScroll(), chat.items.indices.contains(pos.index) {
-                        proxy.scrollTo(stableId(chat.items[pos.index], fallback: pos.index), anchor: .top)
-                    } else if chat.items.isEmpty == false || chat.streamingText != nil {
-                        proxy.scrollTo("bottom", anchor: .bottom)
-                    }
-                }
-                .onChange(of: chat.botId) {
-                    if let pos = chat.restoreScroll(), chat.items.indices.contains(pos.index) {
-                        proxy.scrollTo(stableId(chat.items[pos.index], fallback: pos.index), anchor: .top)
-                    } else {
-                        proxy.scrollTo("bottom", anchor: .bottom)
-                    }
+                if let streaming = chat.streamingText {
+                    BubbleView(markdown: streaming, fromUser: false, flat: flat, palette: palette)
+                        .id("streaming")
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            if let label = chat.jumpLabel {
-                Button(label) {
-                    chat.jumpToLatest()
+        )
+        // 拖入高亮（macos-chat-composer）。
+        .background(
+            RoundedRectangle(cornerRadius: Metrics.radiusMD)
+                .fill(Color.accentColor.opacity(dropTargeted ? 0.12 : 0))
+        )
+        .overlay(alignment: .top) { chatCard }
+        .onDrop(of: [.fileURL], isTargeted: $dropTargeted) { providers in
+            var accepted = false
+            for provider in providers {
+                // NSItemProvider 多形态取 URL（macos-chat-composer）：NSURL/URL(dataRepresentation:)
+                // 由系统完成百分号解码，含空格与中文的路径可用（旧实现按 UTF-8 字符串剥
+                // file:// 前缀再 URL(string:)，空格路径即失败）。
+                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier) { item, _ in
+                    let url: URL?
+                    switch item {
+                    case let u as URL: url = u
+                    case let nsurl as NSURL: url = nsurl as URL? ?? URL(dataRepresentation: nsurl.dataRepresentation, relativeTo: nil)
+                    case let data as Data: url = URL(dataRepresentation: data, relativeTo: nil)
+                    default: url = nil
+                    }
+                    guard let url, url.isFileURL, let fileData = try? Data(contentsOf: url) else { return }
+                    let media = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                    let name = url.lastPathComponent
+                    Task { @MainActor in
+                        chat.addAttachment(name: name, mediaType: media, data: fileData)
+                    }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .padding(12)
+                accepted = true
             }
+            return accepted
         }
     }
 
-    /// 稳定行 id：消息用 seq/内容，附带用内容；前插更早记录不改变现有行 id。
-    private func stableId(_ item: ChatRender.Item, fallback: Int) -> String {
-        if case .message(let m) = item {
-            if let seq = m.seq { return "m\(seq)" }
-            return "l\(m.markdown.hashValue)"
+    /// 聊天名片与状态行（macos-bot-chat-shell）：名片为悬浮胶囊（形象头像 + 名称，点按打开详情），
+    /// 其下是当前状态（工作短语 / 等你处理）。
+    @ViewBuilder
+    private var chatCard: some View {
+        VStack(spacing: Metrics.spaceXS + 2) {
+            Button {
+                chrome.inspectorVisible = true
+                model.manage.inspectorTab = .detail
+            } label: {
+                ChatCardLabel(name: entry.name, look: entry.look, palette: palette)
+            }
+            .buttonStyle(.plain)
+            .help(I18n.tr("打开详情面板", "Open details panel"))
+            if let status = statusLine {
+                Text(status)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Surface.inkSecondary(palette))
+                    .lineLimit(1)
+                    .padding(.horizontal, Metrics.spaceLG)
+            }
         }
-        return "x\(String(describing: item).hashValue)"
+        .padding(.top, Metrics.spaceSM + 2)
+    }
+
+    /// 状态行文字：工作时为工作短语；有待处理项为「等你处理」。
+    private var statusLine: String? {
+        if entry.working, let work = ChatBars.botWork(model.snapshot.stateRaw, entry.id) {
+            return WorkPhrase.phrase(work)
+        }
+        if !entry.pendingKinds.isEmpty {
+            return I18n.tr("等你处理", "Needs you")
+        }
+        return nil
     }
 
     private func noticeBar(_ text: String) -> some View {
         HStack {
             Image(systemName: "info.circle")
             Text(text)
-                .font(.caption)
+                .font(TypeScale.secondary)
             Spacer()
             Button(I18n.tr("关闭", "Close")) { chat.dismissNotice() }
                 .buttonStyle(.borderless)
@@ -352,66 +343,68 @@ struct ChatView: View {
         .background(Color.orange.opacity(0.1))
     }
 
-    // MARK: - 输入框
+    // MARK: - 输入卡（macos-bot-chat-shell：圆角输入卡，最大宽 992，居中）
+
+    private var canSend: Bool {
+        chat.sessionId != nil && !composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var composer: some View {
-        VStack(spacing: 6) {
+        ComposerBar(
+            palette: palette,
+            sendTarget: "chat:\(entry.id)",
+            enabled: canSend
+        ) {
             if !chat.pendingAttachments.isEmpty {
                 attachmentBar
             }
-            HStack(alignment: .bottom, spacing: 8) {
-                Button(action: chooseAttachment) { Image(systemName: "paperclip") }
-                    .accessibilityLabel(I18n.tr("添加附件", "Add Attachment"))
-                    .buttonStyle(.borderless)
-                    .help(I18n.tr("添加附件", "Add Attachment"))
-                ComposerTextEditor(
-                    enterToSend: model.snapshot.enterToSend,
-                    placeholder: I18n.tr("输入消息…", "Type a message…"),
-                    onSend: { text in
-                        // /side 命令（macos-side-chat）：不进主聊天，转旁路提问（带空格前缀匹配，
-                        // 保证 /side今天 不吞首字）。
-                        if text.hasPrefix("/side ") {
-                            let question = String(text.dropFirst("/side ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-                            if !question.isEmpty {
-                                Task { @MainActor in
-                                    chrome.inspectorVisible = true
-                                    model.sideChat.open(botId: entry.id)
-                                    model.sideChat.ask(question, recentMessages: recentMessagesSnapshot())
-                                }
-                                return ""
-                            }
-                        }
-                        return chat.send(text) ? "" : text
-                    },
-                    onTextChange: { composerText = $0 },
-                    sendTarget: "chat:\(entry.id)"
-                )
-                .frame(minHeight: 52, maxHeight: 120)
-                .onPasteCommand(of: [.image]) { providers in
-                    for provider in providers {
-                        // 按剪贴板实际图片类型命名（macos-chat-composer）：JPEG 不再一律 png；
-                        // 只取真正符合 image 的注册类型（个别来源附带 fileURL 等杂项类型）。
-                        let type = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.first { $0.conforms(to: .image) } ?? .png
-                        var extValue = type.preferredFilenameExtension ?? "png"
-                        if extValue == "jpeg" { extValue = "jpg" }
-                        let ext = extValue
-                        let mime = type.preferredMIMEType ?? "image/png"
-                        provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
-                            guard let data else { return }
+        } accessory: {
+            ComposerIconButton(systemImage: "plus", palette: palette, label: I18n.tr("添加附件", "Add Attachment")) {
+                chooseAttachment()
+            }
+        } editor: {
+            ComposerTextEditor(
+                enterToSend: model.snapshot.enterToSend,
+                placeholder: I18n.tr("给 \(entry.name) 发消息", "Message \(entry.name)…"),
+                plain: true,
+                maxHeight: 132,
+                onSend: { text in
+                    // /side 命令（macos-side-chat）：不进主聊天，转旁路提问（带空格前缀匹配，
+                    // 保证 /side今天 不吞首字）。
+                    if text.hasPrefix("/side ") {
+                        let question = String(text.dropFirst("/side ".count)).trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !question.isEmpty {
                             Task { @MainActor in
-                                chat.addAttachment(name: "clipboard.\(ext)", mediaType: mime, data: data)
+                                chrome.inspectorVisible = true
+                                model.sideChat.open(botId: entry.id)
+                                model.sideChat.ask(question, recentMessages: recentMessagesSnapshot())
                             }
+                            return ""
+                        }
+                    }
+                    return chat.send(text) ? "" : text
+                },
+                onTextChange: { composerText = $0 },
+                sendTarget: "chat:\(entry.id)"
+            )
+            .onPasteCommand(of: [.image]) { providers in
+                for provider in providers {
+                    // 按剪贴板实际图片类型命名（macos-chat-composer）：JPEG 不再一律 png；
+                    // 只取真正符合 image 的注册类型（个别来源附带 fileURL 等杂项类型）。
+                    let type = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.first { $0.conforms(to: .image) } ?? .png
+                    var extValue = type.preferredFilenameExtension ?? "png"
+                    if extValue == "jpeg" { extValue = "jpg" }
+                    let ext = extValue
+                    let mime = type.preferredMIMEType ?? "image/png"
+                    provider.loadDataRepresentation(forTypeIdentifier: type.identifier) { data, _ in
+                        guard let data else { return }
+                        Task { @MainActor in
+                            chat.addAttachment(name: "clipboard.\(ext)", mediaType: mime, data: data)
                         }
                     }
                 }
-                Button(I18n.tr("发送", "Send")) {
-                    NotificationCenter.default.post(name: .composerSendNow, object: "chat:\(entry.id)")
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(chat.sessionId == nil || composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
-        .padding(12)
     }
 
     /// 附件栏：上传中、失败单件重试、就绪与移除。
@@ -437,11 +430,13 @@ struct ChatView: View {
                     .buttonStyle(.borderless)
                     .accessibilityLabel(I18n.tr("移除附件", "Remove attachment"))
                 }
+                .font(TypeScale.caption)
                 .padding(.horizontal, 8)
                 .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: Metrics.radiusMD).fill(Color.secondary.opacity(0.1)))
+                .background(RoundedRectangle(cornerRadius: Metrics.radiusMD).fill(Surface.hoverFill(palette)))
             }
         }
+        .padding(.horizontal, Metrics.spaceSM)
     }
 
     private func chooseAttachment() {
@@ -462,16 +457,113 @@ extension Notification.Name {
     static let composerSendNow = Notification.Name("composerSendNow")
 }
 
-/// 列表顶部是否可见（触发更早分页）。
-private struct ChatTopVisibleKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+/// 圆角输入卡整行（macos-bot-chat-shell，与网页端 DS Bot 的输入卡一致）：最大宽 992 居中、
+/// 22 圆角、细描边与轻阴影；左侧圆形附件钮、中部 16 点多行输入、右侧强调色发送圆钮。
+/// 私聊、群聊与 DSH Agent 聊天共用；`above` 放附件栏等输入卡上方的内容。
+struct ComposerBar<Above: View, Accessory: View, Editor: View>: View {
+    let palette: TeamPrefs.Palette
+    /// 发送按钮与输入框的配对标识（composerSendNow 的 object）。
+    let sendTarget: String
+    let enabled: Bool
+    @ViewBuilder let above: () -> Above
+    @ViewBuilder let accessory: () -> Accessory
+    @ViewBuilder let editor: () -> Editor
+
+    var body: some View {
+        VStack(spacing: Metrics.spaceSM) {
+            above()
+            HStack(alignment: .bottom, spacing: Metrics.spaceSM) {
+                accessory()
+                editor()
+                ComposerSendButton(target: sendTarget, enabled: enabled, palette: palette)
+            }
+            .composerCard(palette)
+        }
+        .padding(.horizontal, Metrics.spaceMD)
+        .padding(.vertical, Metrics.spaceSM)
+        .frame(maxWidth: Metrics.composerMaxWidth)
+        .frame(maxWidth: .infinity)
+        .font(TypeScale.content)
+    }
 }
 
-/// 末项底缘离视口底的距离（喂回到最新按钮状态）。
-private struct ChatBottomOffsetKey: PreferenceKey {
-    static let defaultValue: Double = 0
-    static func reduce(value: inout Double, nextValue: () -> Double) { value = min(value, nextValue()) }
+/// 输入卡的卡面：底色取主题背景，浮起靠阴影，细描边勾边。
+struct ComposerCardBackground: ViewModifier {
+    let palette: TeamPrefs.Palette
+
+    func body(content: Content) -> some View {
+        content
+            .padding(Metrics.spaceSM)
+            .background(
+                RoundedRectangle(cornerRadius: Metrics.radiusComposer, style: .continuous)
+                    .fill(Surface.canvas(palette))
+                    .shadow(color: .black.opacity(0.10), radius: 14, y: 4)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: Metrics.radiusComposer, style: .continuous)
+                    .strokeBorder(Surface.inputBorder(palette), lineWidth: 1)
+            )
+    }
+}
+
+extension View {
+    func composerCard(_ palette: TeamPrefs.Palette) -> some View {
+        modifier(ComposerCardBackground(palette: palette))
+    }
+}
+
+/// 输入卡圆形图标钮的图形（按钮与菜单共用的同一外观）。
+struct ComposerIconGlyph: View {
+    let systemImage: String
+    let palette: TeamPrefs.Palette
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .font(.system(size: 14, weight: .medium))
+            .foregroundStyle(Surface.inkSecondary(palette))
+            .frame(width: 30, height: 30)
+            .background(Circle().fill(Surface.hoverFill(palette)))
+    }
+}
+
+/// 输入卡左侧的圆形图标钮（附件、引用等）。
+struct ComposerIconButton: View {
+    let systemImage: String
+    let palette: TeamPrefs.Palette
+    var label: String = ""
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ComposerIconGlyph(systemImage: systemImage, palette: palette)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+}
+
+/// 发送圆钮：强调色底；空文本或无会话时禁用并变灰。点按经 composerSendNow 通知配对的输入框发送。
+struct ComposerSendButton: View {
+    let target: String
+    let enabled: Bool
+    let palette: TeamPrefs.Palette
+
+    var body: some View {
+        Button {
+            NotificationCenter.default.post(name: .composerSendNow, object: target)
+        } label: {
+            Image(systemName: "arrow.up")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Surface.accentInk(palette))
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(enabled ? colorFromRgb(palette.accent) : Surface.activeFill(palette)))
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .help(I18n.tr("发送", "Send"))
+        .accessibilityLabel(I18n.tr("发送", "Send"))
+    }
 }
 
 /// 输入框插入句柄（@ 名册鼠标点选与引用入口共用，macos-group-chat）。
@@ -486,6 +578,10 @@ struct ComposerInsertHandles {
 struct ComposerTextEditor: View {
     let enterToSend: Bool
     var placeholder: String = ""
+    /// plain：无边框透明背景（放在圆角输入卡里，macos-bot-chat-shell）；默认带 bezel 边框。
+    var plain: Bool = false
+    /// plain 下的高度上限（超出后在输入框内滚动）。
+    var maxHeight: CGFloat = 132
     let onSend: (String) -> String
     /// 文本变化外抛（发送按钮空文本禁用等）。
     var onTextChange: ((String) -> Void)? = nil
@@ -501,6 +597,8 @@ struct ComposerTextEditor: View {
     var onHandlesReady: ((ComposerInsertHandles) -> Void)? = nil
 
     @State private var text = ""
+    /// plain：文本视图上报的内容所需高度（随行数增长，到上限后在框内滚动）。
+    @State private var requiredHeight: CGFloat = 33
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -508,6 +606,8 @@ struct ComposerTextEditor: View {
                 enterToSend: enterToSend,
                 onSend: onSend,
                 sendTarget: sendTarget,
+                plain: plain,
+                onRequiredHeight: plain ? { requiredHeight = $0 } : nil,
                 mentionQuery: mentionQuery,
                 mentionMove: mentionMove,
                 mentionPick: mentionPick,
@@ -522,11 +622,13 @@ struct ComposerTextEditor: View {
             if text.isEmpty && !placeholder.isEmpty {
                 Text(placeholder)
                     .foregroundStyle(.tertiary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 9)
+                    .padding(.horizontal, plain ? 10 : 9)
+                    .padding(.vertical, plain ? 7 : 9)
                     .allowsHitTesting(false)
             }
         }
+        // plain：高度贴合内容（一行 33 点，随行数增长到上限）；带边框模式由调用侧限高。
+        .frame(height: plain ? min(max(requiredHeight, 33), maxHeight) : nil)
     }
 }
 
@@ -536,6 +638,9 @@ private struct ComposerTextEditorCore: NSViewRepresentable {
     let enterToSend: Bool
     let onSend: (String) -> String
     var sendTarget: String = ""
+    /// 无边框透明背景（放在圆角输入卡里）；正文 16 点、行距补足到 26 点行高。
+    var plain: Bool = false
+    var onRequiredHeight: ((CGFloat) -> Void)? = nil
     var mentionQuery: ((String?) -> Void)? = nil
     var mentionMove: ((Int) -> Void)? = nil
     var mentionPick: (() -> String?)? = nil
@@ -555,11 +660,18 @@ private struct ComposerTextEditorCore: NSViewRepresentable {
         view.mentionPick = mentionPick
         view.mentionClose = mentionClose
         view.mentionActive = mentionActive
-        view.font = NSFont.systemFont(ofSize: NSFont.systemFontSize)
+        view.onRequiredHeight = onRequiredHeight
+        view.font = NSFont.systemFont(ofSize: plain ? 16 : NSFont.systemFontSize)
         view.isRichText = false
         view.allowsUndo = true
-        view.textContainerInset = NSSize(width: 4, height: 6)
-        view.backgroundColor = .controlBackgroundColor
+        view.textContainerInset = NSSize(width: 4, height: plain ? 7 : 6)
+        if plain {
+            // 行距：16 点系统字行高 19 点，补 7 点到网页端的 26px 行高。
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = TypeScale.contentLineSpacing
+            view.defaultParagraphStyle = style
+        }
+        view.backgroundColor = plain ? .clear : .controlBackgroundColor
         // 垂直弹性 + 容器宽度跟随：长文本在滚动视图内生长，由外部 frame 限高滚动。
         view.isVerticallyResizable = true
         view.isHorizontallyResizable = false
@@ -570,9 +682,9 @@ private struct ComposerTextEditorCore: NSViewRepresentable {
         scroll.documentView = view
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers = true
-        scroll.borderType = .bezelBorder
-        scroll.drawsBackground = true
-        scroll.backgroundColor = .controlBackgroundColor
+        scroll.borderType = plain ? .noBorder : .bezelBorder
+        scroll.drawsBackground = !plain
+        scroll.backgroundColor = plain ? .clear : .controlBackgroundColor
         context.coordinator.observeSend(view)
         onHandlesReady?(ComposerInsertHandles(
             insertAtCursor: { [weak view] text in
@@ -594,6 +706,7 @@ private struct ComposerTextEditorCore: NSViewRepresentable {
         view.mentionPick = mentionPick
         view.mentionClose = mentionClose
         view.mentionActive = mentionActive
+        view.onRequiredHeight = onRequiredHeight
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
@@ -641,9 +754,28 @@ final class ComposerTextView: NSTextView, NSTextViewDelegate {
     var mentionPick: (() -> String?)?
     var mentionClose: (() -> Void)?
     var mentionActive: (() -> Bool)?
+    /// 内容所需高度上报（行数或宽度变化后；plain 输入卡据此贴合内容）。
+    var onRequiredHeight: ((CGFloat) -> Void)?
 
     private func notifyText() {
         onTextChange?(string)
+    }
+
+    /// 排版内容高度加上下内边距。
+    var requiredHeight: CGFloat {
+        guard let manager = layoutManager, let container = textContainer else { return 0 }
+        manager.ensureLayout(for: container)
+        return ceil(manager.usedRect(for: container).height) + textContainerInset.height * 2
+    }
+
+    private func reportHeight() {
+        onRequiredHeight?(requiredHeight)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        // 宽度变化后换行数可能变化：此刻排版尚未更新，下一轮再上报。
+        DispatchQueue.main.async { [weak self] in self?.reportHeight() }
     }
 
     override func awakeFromNib() {
@@ -703,6 +835,7 @@ final class ComposerTextView: NSTextView, NSTextViewDelegate {
         super.didChangeText()
         mentionQuery?(currentMentionQuery())
         notifyText()
+        reportHeight()
     }
 
     /// 光标前紧邻的 @ 词（遇到空白/行首停止；不含 @ 前缀触发字符之外的内容）。
@@ -742,23 +875,149 @@ final class ComposerTextView: NSTextView, NSTextViewDelegate {
     }
 }
 
-/// 单条聊天条目。
+/// 聊天名片胶囊（网页端 .bt-pill）：形象头像 + 名称，主题底色、细描边与阴影。
+struct ChatCardLabel<Avatar: View>: View {
+    let name: String
+    let palette: TeamPrefs.Palette
+    @ViewBuilder let avatar: () -> Avatar
+
+    init(name: String, look: AvatarShapes.Look?, palette: TeamPrefs.Palette) where Avatar == BotAvatar {
+        self.name = name
+        self.palette = palette
+        self.avatar = { BotAvatar(look: look, size: 24) }
+    }
+
+    init(name: String, palette: TeamPrefs.Palette, @ViewBuilder avatar: @escaping () -> Avatar) {
+        self.name = name
+        self.palette = palette
+        self.avatar = avatar
+    }
+
+    var body: some View {
+        HStack(spacing: Metrics.spaceSM) {
+            avatar()
+            Text(name)
+                .font(TypeScale.listName.weight(.medium))
+                .foregroundStyle(Surface.ink(palette))
+                .lineLimit(1)
+        }
+        .padding(.vertical, 7.5)
+        .padding(.leading, 7.5)
+        .padding(.trailing, 13.5)
+        .background(
+            Capsule()
+                .fill(Surface.canvas(palette).opacity(0.86))
+                .shadow(color: .black.opacity(0.10), radius: 12, y: 4)
+        )
+        .overlay(Capsule().strokeBorder(Surface.hairline(palette), lineWidth: 1))
+        .contentShape(Capsule())
+    }
+}
+
+/// 聊天记录的一行（macos-transcript-eager-layout）：时间分隔行，或条目——消息带其下的时间。
+/// 私聊、群聊与 DSH Agent 聊天共用，保证三处记录的观感一致。
+struct ChatTranscriptRow: View {
+    let row: ChatTranscript.Row
+    let model: AppSessionModel
+    /// 布局与动效偏好由父视图 decode 一次下发（macos-design-tokens）。
+    var flat = false
+    var quiet = false
+    let palette: TeamPrefs.Palette
+    /// 「阅读全文」（整份文件消息）；不提供则不显示该入口。
+    var onReadFull: ((String) -> Void)? = nil
+
+    var body: some View {
+        switch row.kind {
+        case .separator(let text):
+            TimeSeparatorView(text: text, palette: palette)
+        case .item(let item):
+            if case .message(let message) = item {
+                MessageRowView(
+                    message: message,
+                    clock: row.clock,
+                    speakerLook: message.speakerBotId.flatMap { model.snapshot.team?.looks[$0] },
+                    flat: flat,
+                    palette: palette,
+                    onReadFull: message.wholeFileJson != nil ? { onReadFull?(message.wholeFileJson ?? "") } : nil
+                )
+            } else {
+                ChatItemView(item: item, model: model, flat: flat, quiet: quiet, palette: palette)
+            }
+        }
+    }
+}
+
+/// 时间分隔行（网页端 .bt-time-sep）：居中、12 点、弱化墨色。
+struct TimeSeparatorView: View {
+    let text: String
+    let palette: TeamPrefs.Palette
+
+    var body: some View {
+        Text(text)
+            .font(TypeScale.caption)
+            .foregroundStyle(Surface.inkSecondary(palette))
+            .frame(maxWidth: .infinity)
+            .frame(height: 28)
+            .padding(.top, 2)
+            .padding(.bottom, Metrics.spaceSM)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// 一条消息：气泡与其下的时间（网页端消息栈：Bot 靠左、用户贴右，时间 11 点弱化）。
+struct MessageRowView: View {
+    let message: ChatRender.Item.MessageData
+    /// 气泡下方的时间文案；nil 不显示。
+    var clock: String? = nil
+    /// 群消息说话人的外观；nil 时按说话人 Bot id 与颜色取默认。
+    var speakerLook: AvatarShapes.Look? = nil
+    var flat = false
+    let palette: TeamPrefs.Palette
+    var onReadFull: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(alignment: message.fromUser ? .trailing : .leading, spacing: 2) {
+            if !message.fromUser, let name = message.speakerName {
+                // 群消息说话人：形象头像 + 名称（macos-avatar-marks）。
+                HStack(spacing: 6) {
+                    BotAvatar(
+                        look: speakerLook ?? AvatarShapes.lookOf(botId: message.speakerBotId, avatar: nil, color: message.speakerColor),
+                        size: 20
+                    )
+                    Text(name)
+                        .font(TypeScale.caption.weight(.medium))
+                        .foregroundStyle(Surface.inkSecondary(palette))
+                }
+                .padding(.bottom, 2)
+            }
+            BubbleView(markdown: message.markdown, fromUser: message.fromUser, flat: flat, palette: palette, onReadFull: onReadFull)
+            if let clock {
+                Text(clock)
+                    .font(TypeScale.micro)
+                    .foregroundStyle(Surface.inkTertiary(palette))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: message.fromUser ? .trailing : .leading)
+    }
+}
+
+/// 单条聊天条目（非消息条目：工具卡、图片/文件、系统行、只读记录、btw）。
 struct ChatItemView: View {
     let item: ChatRender.Item
     let model: AppSessionModel
     /// 布局与动效偏好由父视图 decode 一次下发（macos-design-tokens）。
     var flat: Bool = false
     var quiet: Bool = false
+    var palette: TeamPrefs.Palette = TeamPrefs.palette(TeamPrefs.defaults, dark: false)
 
     var body: some View {
         switch item {
         case .message(let m):
-            BubbleView(
-                markdown: m.markdown,
-                fromUser: m.fromUser,
-                speakerName: m.speakerName,
-                speakerColor: m.speakerColor,
+            MessageRowView(
+                message: m,
+                speakerLook: m.speakerBotId.flatMap { model.snapshot.team?.looks[$0] },
                 flat: flat,
+                palette: palette,
                 onReadFull: m.wholeFileJson != nil ? {
                     model.chat.readFullText(fileJson: m.wholeFileJson)
                 } : nil
@@ -783,10 +1042,12 @@ struct ChatItemView: View {
                 }
             }
         case .systemLine(let text):
+            // 系统事件行（网页端 .bt-event）：居中、12 点、弱化墨色。
             if let text {
                 Text(text)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(TypeScale.caption)
+                    .foregroundStyle(Surface.inkSecondary(palette))
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
             }
         case .fileAttachment(let name, let refJson):
@@ -840,66 +1101,81 @@ struct ChatItemView: View {
     }
 }
 
-/// 消息气泡：Markdown 自绘 + 右键菜单（复制整条/选择文字就地）+ textSelection；
-/// 群消息带说话人名与颜色标识（macos-group-chat）。
-/// flat（团队偏好 layout=平铺，macos-design-tokens）：去气泡底色与圆角、收窄内边距。
+/// 消息气泡（macos-bot-chat-shell）：Markdown 自绘 + 右键菜单（复制整条/选择文字就地）+ textSelection。
+/// 12 圆角、7×12 内边距，底色取团队主题（用户气泡用 user/userText，Bot 气泡用 bubble/text）；
+/// flat（团队偏好 layout=平铺）：去气泡底色与圆角、收窄内边距。
 struct BubbleView: View {
     let markdown: String
     let fromUser: Bool
-    var speakerName: String? = nil
-    var speakerColor: String? = nil
     var flat: Bool = false
-    var onReadFull: (() -> Void)?
+    let palette: TeamPrefs.Palette
+    var onReadFull: (() -> Void)? = nil
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            if !fromUser, let speakerName {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(BotPalette.color(speakerColor, fallback: .secondary))
-                        .frame(width: 7, height: 7)
-                    Text(speakerName)
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
+        MarkdownView(markdown: markdown, lineSpacing: fromUser ? TypeScale.userLineSpacing : TypeScale.contentLineSpacing)
+            .foregroundStyle(fromUser ? Surface.userInk(palette) : Surface.ink(palette))
+            .padding(.vertical, flat ? Metrics.spaceXS : Metrics.bubblePaddingV)
+            .padding(.horizontal, flat ? Metrics.spaceSM : Metrics.bubblePaddingH)
+            .background(
+                RoundedRectangle(cornerRadius: Metrics.radiusLG, style: .continuous)
+                    .fill(fromUser ? Surface.userBubble(palette) : Surface.botBubble(palette))
+                    .opacity(flat ? 0 : 1)
+            )
+            // 限宽约为内容列的 90%（网页端 --bt-msg-w）。frame(maxWidth:) 会尽量撑到上限而不是包住内容，
+            // 所以对齐方向写在这个 frame 上：用户气泡贴右、Bot 靠左；时间标签随同一个框的边对齐。
+            .frame(maxWidth: Metrics.chatColumnWidth * 0.9, alignment: fromUser ? .trailing : .leading)
+            .textSelection(.enabled)
+            .contextMenu {
+                Button(I18n.tr("复制整条消息", "Copy Message")) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(markdown, forType: .string)
+                }
+                if let onReadFull {
+                    Button(I18n.tr("阅读全文", "Read Full Text"), action: onReadFull)
                 }
             }
-            MarkdownView(markdown: markdown)
-        }
-        .padding(.horizontal, flat ? Metrics.spaceSM : Metrics.spaceMD)
-        .padding(.vertical, flat ? Metrics.spaceXS : Metrics.spaceSM)
-        .background(
-            RoundedRectangle(cornerRadius: Metrics.radiusLG)
-                .fill(fromUser ? Color.accentColor.opacity(0.16) : Color(nsColor: .controlBackgroundColor))
-                .opacity(flat ? 0 : 1)
-        )
-        // 双层帧（macos-chat-composer）：外层铺满行并决定对齐（用户贴右 / Bot 靠左），
-        // 内层限宽 560 只约束内容——单层 frame(maxWidth:560, alignment:) 会让用户气泡悬在左侧。
-        .frame(maxWidth: 560)
-        .frame(maxWidth: .infinity, alignment: fromUser ? .trailing : .leading)
-        .textSelection(.enabled)
-        .contextMenu {
-            Button(I18n.tr("复制整条消息", "Copy Message")) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(markdown, forType: .string)
-            }
-            if let onReadFull {
-                Button(I18n.tr("阅读全文", "Read Full Text"), action: onReadFull)
-            }
-        }
     }
 }
 
-/// Markdown 自绘（MarkdownParse 块）。
-struct MarkdownView: View {
-    let markdown: String
+/// Markdown 解析结果缓存（仅主线程）：同一内容只解析一次；条目数超限整体清空
+///（流式期间每个增量都是新内容，设上限防止无界增长）。
+@MainActor
+enum MarkdownBlockCache {
+    private static var blocks: [String: [MarkdownParse.MdBlock]] = [:]
+    private static let limit = 300
 
+    static func parse(_ markdown: String) -> [MarkdownParse.MdBlock] {
+        if let hit = blocks[markdown] { return hit }
+        let parsed = MarkdownParse.parseBlocks(markdown)
+        if blocks.count >= limit {
+            blocks.removeAll(keepingCapacity: true)
+        }
+        blocks[markdown] = parsed
+        return parsed
+    }
+}
+
+/// Markdown 自绘（MarkdownParse 块；macos-web-typography：正文 16 点、行距补足到 26 点行高）。
+/// 按内容相等：内容不变时 SwiftUI 不重算正文——流式期间其余消息不重新解析与排版。
+/// 标 nonisolated：只有纯数据的 body 以外的成员参与相等比较。
+nonisolated struct MarkdownView: View, Equatable {
+    let markdown: String
+    var lineSpacing: CGFloat = TypeScale.contentLineSpacing
+
+    static func == (lhs: MarkdownView, rhs: MarkdownView) -> Bool {
+        lhs.markdown == rhs.markdown && lhs.lineSpacing == rhs.lineSpacing
+    }
+
+    @MainActor
     var body: some View {
-        let blocks = MarkdownParse.parseBlocks(markdown)
-        VStack(alignment: .leading, spacing: 6) {
+        let blocks = MarkdownBlockCache.parse(markdown)
+        VStack(alignment: .leading, spacing: Metrics.spaceXS + 2) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
                 blockView(block)
             }
         }
+        .font(TypeScale.content)
+        .lineSpacing(lineSpacing)
     }
 
     @ViewBuilder
@@ -907,7 +1183,9 @@ struct MarkdownView: View {
         switch block {
         case .heading(let level, let parts):
             Text(inline(parts))
-                .font(level <= 1 ? .title2.weight(.semibold) : level == 2 ? .title3.weight(.semibold) : .headline)
+                .font(level <= 1 ? TypeScale.h1 : level == 2 ? TypeScale.h2 : level == 3 ? TypeScale.h3 : TypeScale.h4)
+                .lineSpacing(4)
+                .padding(.top, Metrics.spaceXS)
         case .paragraph(let parts):
             if !inline(parts).isEmpty {
                 Text(inlineText(parts)).textSelection(.enabled)
@@ -923,13 +1201,15 @@ struct MarkdownView: View {
         case .table(let header, let rows):
             TableBlockView(header: header, rows: rows)
         case .image(let alt, _):
-            Text(alt).font(.caption).foregroundStyle(.secondary)
+            Text(alt).font(TypeScale.caption).foregroundStyle(.secondary)
         }
     }
 
     private func listItem(marker: String, parts: [MarkdownParse.InlinePart]) -> some View {
-        HStack(alignment: .top, spacing: 6) {
-            Text(marker).foregroundStyle(.secondary)
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(marker)
+                .foregroundStyle(.secondary)
+                .frame(minWidth: 18, alignment: .leading)
             Text(inlineText(parts)).textSelection(.enabled)
         }
     }
@@ -955,7 +1235,7 @@ struct MarkdownView: View {
                 out += s
             case .code:
                 var s = AttributedString(part.text)
-                s.font = .system(.body, design: .monospaced)
+                s.font = TypeScale.inlineCode
                 out += s
             case .link:
                 var s = AttributedString(part.text.isEmpty ? (part.url ?? "") : part.text)
@@ -969,7 +1249,7 @@ struct MarkdownView: View {
     }
 }
 
-/// 代码块：等宽 + 悬停显示的复制按钮（macos-chat-composer）。
+/// 代码块：等宽（不小于 12 点）+ 悬停显示的复制按钮（macos-chat-composer）。
 struct CodeBlockView: View {
     let code: String
     @State private var hovering = false
@@ -981,14 +1261,15 @@ struct CodeBlockView: View {
                 NSPasteboard.general.setString(code, forType: .string)
             } label: {
                 Label(I18n.tr("复制", "Copy"), systemImage: "doc.on.doc")
-                    .font(.caption2)
+                    .font(TypeScale.caption)
             }
             .buttonStyle(.borderless)
             .padding(.trailing, 6)
             .opacity(hovering ? 1 : 0)
             ScrollView(.horizontal) {
                 Text(code)
-                    .font(.system(.callout, design: .monospaced))
+                    .font(TypeScale.code)
+                    .lineSpacing(3)
                     .textSelection(.enabled)
             }
         }
@@ -998,7 +1279,7 @@ struct CodeBlockView: View {
     }
 }
 
-/// 表格：横向滚动。
+/// 表格（14 点）：横向滚动。
 struct TableBlockView: View {
     let header: [[MarkdownParse.InlinePart]]
     let rows: [[[MarkdownParse.InlinePart]]]
@@ -1009,7 +1290,8 @@ struct TableBlockView: View {
                 HStack(spacing: 12) {
                     ForEach(Array(header.enumerated()), id: \.offset) { _, cell in
                         Text(MarkdownParse.plain(cell))
-                            .font(.caption.weight(.semibold))
+                            .font(TypeScale.tableHead)
+                            .lineSpacing(2)
                             .frame(minWidth: 60, alignment: .leading)
                     }
                 }
@@ -1017,7 +1299,8 @@ struct TableBlockView: View {
                     HStack(spacing: 12) {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(MarkdownParse.plain(cell))
-                                .font(.caption)
+                                .font(TypeScale.table)
+                                .lineSpacing(2)
                                 .frame(minWidth: 60, alignment: .leading)
                         }
                     }
@@ -1045,12 +1328,12 @@ struct ToolCardView: View {
             } label: {
                 HStack(spacing: 6) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption2)
+                        .font(TypeScale.caption)
                     Text(I18n.tr("工具\(name.map { " · \($0)" } ?? "")", "Tool\(name.map { " · \($0)" } ?? "")"))
-                        .font(.caption.weight(.medium))
+                        .font(TypeScale.captionStrong)
                     if let summary, !expanded {
                         Text(summary)
-                            .font(.caption)
+                            .font(TypeScale.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -1059,7 +1342,8 @@ struct ToolCardView: View {
             .buttonStyle(.borderless)
             if expanded, let summary {
                 Text(summary)
-                    .font(.caption.monospaced())
+                    .font(TypeScale.code)
+                    .lineSpacing(3)
                     .foregroundStyle(.secondary)
                     .textSelection(.enabled)
             }
@@ -1085,8 +1369,8 @@ struct FileLikeEntryView: View {
             Image(systemName: systemImage)
                 .foregroundStyle(.tint)
             VStack(alignment: .leading, spacing: 1) {
-                Text(name).font(.callout.weight(.medium)).lineLimit(1)
-                Text(subtitle).font(.caption2).foregroundStyle(.secondary)
+                Text(name).font(TypeScale.listName.weight(.medium)).lineLimit(1)
+                Text(subtitle).font(TypeScale.caption).foregroundStyle(.secondary)
             }
             Spacer()
         }
@@ -1100,51 +1384,54 @@ struct FileLikeEntryView: View {
 struct OutboxRowView: View {
     let row: Outbox.Entry
     var flat: Bool = false
+    let palette: TeamPrefs.Palette
     var onRetry: ((Int64) -> Void)? = nil
     var onDelete: ((Int64) -> Void)? = nil
 
     /// 私聊便捷构造（沿用 chat 模型）。
-    init(row: Outbox.Entry, flat: Bool = false, chat: BotChatModel) {
+    init(row: Outbox.Entry, flat: Bool = false, palette: TeamPrefs.Palette, chat: BotChatModel) {
         self.row = row
         self.flat = flat
+        self.palette = palette
         self.onRetry = { chat.retryOutbox($0) }
         self.onDelete = { chat.deleteOutbox($0) }
     }
 
-    init(row: Outbox.Entry, flat: Bool = false, onRetry: @escaping (Int64) -> Void, onDelete: @escaping (Int64) -> Void) {
+    init(row: Outbox.Entry, flat: Bool = false, palette: TeamPrefs.Palette, onRetry: @escaping (Int64) -> Void, onDelete: @escaping (Int64) -> Void) {
         self.row = row
         self.flat = flat
+        self.palette = palette
         self.onRetry = onRetry
         self.onDelete = onDelete
     }
 
     var body: some View {
-        // 发送箱行（macos-chat-composer）：气泡本体与确认后的 BubbleView(fromUser:true) 同样式同位置，
+        // 发送箱行（macos-chat-composer）：气泡本体与确认后的用户气泡同样式同位置，
         // 状态标识放气泡之外——确认替换时气泡不位移不跳高，只移除状态行。
-        VStack(alignment: .trailing, spacing: 4) {
+        VStack(alignment: .trailing, spacing: 2) {
             Text(row.display)
-                .font(.body)
+                .font(TypeScale.content)
+                .lineSpacing(TypeScale.userLineSpacing)
+                .foregroundStyle(Surface.userInk(palette))
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
-                .padding(.horizontal, flat ? Metrics.spaceSM : Metrics.spaceMD)
-                .padding(.vertical, flat ? Metrics.spaceXS : Metrics.spaceSM)
+                .padding(.horizontal, flat ? Metrics.spaceSM : Metrics.bubblePaddingH)
+                .padding(.vertical, flat ? Metrics.spaceXS : Metrics.bubblePaddingV)
                 .background(
-                    RoundedRectangle(cornerRadius: Metrics.radiusLG)
-                        .fill(Color.accentColor.opacity(0.16))
+                    RoundedRectangle(cornerRadius: Metrics.radiusLG, style: .continuous)
+                        .fill(Surface.userBubble(palette))
                         .opacity(flat ? 0 : 1)
                 )
-                .frame(maxWidth: 560, alignment: .trailing)
+                .frame(maxWidth: Metrics.chatColumnWidth * 0.9, alignment: .trailing)
             HStack(spacing: 8) {
                 switch row.state {
                 case .sending:
                     ProgressView()
                         .controlSize(.small)
                     Text(I18n.tr("发送中", "Sending"))
-                        .font(.caption)
                         .foregroundStyle(.secondary)
                 case .sent:
                     Text(I18n.tr("已发送，等待确认", "Sent, awaiting confirmation"))
-                        .font(.caption)
                         .foregroundStyle(.secondary)
                     Button(I18n.tr("删除", "Delete")) { onDelete?(row.id) }
                         .controlSize(.small)
@@ -1153,13 +1440,13 @@ struct OutboxRowView: View {
                         .controlSize(.small)
                         .buttonStyle(.link)
                     Text(I18n.tr("未发送", "Not sent"))
-                        .font(.caption)
                         .foregroundStyle(.red)
                     Button(I18n.tr("删除", "Delete")) { onDelete?(row.id) }
                         .controlSize(.small)
                 }
             }
-            .frame(maxWidth: 560, alignment: .trailing)
+            .font(TypeScale.micro)
+            .frame(maxWidth: Metrics.chatColumnWidth * 0.9, alignment: .trailing)
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .contextMenu {
@@ -1189,16 +1476,16 @@ struct StatsSheet: View {
             }
             ScrollView {
                 Text(text)
-                    .font(.callout.monospaced())
+                    .font(TypeScale.windowBody.monospaced())
+                    .lineSpacing(3)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(16)
-        .frame(width: 460, height: 320)
+        .frame(width: 520, height: 360)
     }
 }
-
 
 /// 已作答记录卡（macos-cards-dock）：只读标题与正文（作答已在停靠区完成，或历史记录）。
 struct ReadOnlyRecordView: View {
@@ -1208,10 +1495,10 @@ struct ReadOnlyRecordView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             if let title {
-                Text(title).font(.callout.weight(.medium))
+                Text(title).font(TypeScale.listName.weight(.medium))
             }
             Text(text)
-                .font(.caption)
+                .font(TypeScale.secondary)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
         }
@@ -1235,13 +1522,12 @@ struct BtwRowView: View {
         } else {
             HStack(alignment: .top, spacing: 6) {
                 Image(systemName: "bubble.left")
-                    .font(.caption)
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 1) {
                     if let from {
-                        Text(from).font(.caption2).foregroundStyle(.secondary)
+                        Text(from).font(TypeScale.caption).foregroundStyle(.secondary)
                     }
-                    Text(text).font(.caption).textSelection(.enabled)
+                    Text(text).font(TypeScale.secondary).textSelection(.enabled)
                 }
                 Spacer()
                 if let id, let delete {
@@ -1251,9 +1537,9 @@ struct BtwRowView: View {
                         }
                     } label: {
                         Image(systemName: "xmark.circle.fill")
-                            .font(.caption)
                             .foregroundStyle(.secondary)
                     }
+                    .font(TypeScale.caption)
                     .accessibilityLabel(I18n.tr("移除", "Remove"))
                     .buttonStyle(.borderless)
                     .help(I18n.tr("删除插话", "Delete note"))
@@ -1264,7 +1550,6 @@ struct BtwRowView: View {
         }
     }
 }
-
 
 /// 附件查看 sheet：预览（图片直接显示 / 文件交系统打开）+ 保存面板。
 struct AttachmentSheet: View {
@@ -1331,13 +1616,14 @@ struct FullTextSheet: View {
             }
             ScrollView {
                 Text(text)
-                    .font(.body)
+                    .font(TypeScale.content)
+                    .lineSpacing(TypeScale.contentLineSpacing)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(14)
-        .frame(width: 560, height: 480)
+        .frame(width: 600, height: 520)
     }
 }
 

@@ -10,7 +10,21 @@ import Observation
 final class RoomChatModel {
     private(set) var roomId: String?
     private(set) var sessionId: String?
-    private(set) var items: [ChatRender.Item] = []
+    /// 渲染条目：每次重算后重算渲染窗口（见「渲染窗口」一节）。
+    private(set) var items: [ChatRender.Item] = [] {
+        didSet {
+            if items.isEmpty {
+                // 清空（换会话、关闭）：下一个会话从末尾窗口开始。
+                visibleIndex = nil
+                pendingPrepend = 0
+            } else if pendingPrepend > 0 {
+                // 「加载更早」前插：视口里还是原来那些条目，可见下标随之后移。
+                visibleIndex = visibleIndex.map { $0 + pendingPrepend }
+                pendingPrepend = 0
+            }
+            syncRenderWindow()
+        }
+    }
     private(set) var running: [String] = []
     private(set) var speaking: [String] = []
     private(set) var announcement: String?
@@ -36,23 +50,64 @@ final class RoomChatModel {
     private var rawItems: [DsbotModels.ChatItem] = []
 
     /// 回到最新 / N 条新消息（new-messages-jump；与私聊共用 DshCore JumpButton）。
-    let jump = JumpButton(thresholdPx: 600)
+    // 阈值与网页端 ds-bot 一致（宿主 useScrollFollow(…, 25)）：离底 25 点以内算贴底。
+    // 离底距离按实际布局精确测量，不需要为估算误差留余量；流式输出时往上翻一点重读，
+    // 下一段到达不会把视图拽回底部。
+    let jump = JumpButton(thresholdPx: 25)
     private(set) var scrollTargetBottom = 0
 
-    var jumpLabel: String? { jump.label }
+    /// 贴底状态的变化版本。JumpButton 是纯逻辑类、不可观察，而列表不再逐帧刷新，
+    /// 所以胶囊文案一变就自增它，视图才会重画「回到最新 / N 条新消息」。
+    private(set) var jumpRevision = 0
+
+    var jumpLabel: String? {
+        _ = jumpRevision
+        return jump.label
+    }
+
+    /// 改贴底状态的唯一入口：文案没变就不打扰视图。
+    private func touchJump(_ change: () -> Void) {
+        let before = jump.label
+        change()
+        if jump.label != before { jumpRevision &+= 1 }
+    }
 
     func onScrollDistance(_ px: Double) {
-        jump.onDistance(px)
+        touchJump { jump.onDistance(px) }
     }
 
     func jumpToLatest(immediate: Bool = false) {
-        jump.onJumped()
+        touchJump { jump.onJumped() }
+        // 回到最新前先拿出末尾窗口（离底期间没进窗口的新条目）。
+        visibleIndex = nil
+        syncRenderWindow()
         scrollTargetBottom &+= 1
-        if immediate { jump.onJumpEnded() }
+        if immediate { touchJump { jump.onJumpEnded() } }
     }
 
     static func chatKey(_ roomId: String) -> String {
         "room:\(roomId)"
+    }
+
+    // MARK: - 渲染窗口（macos-transcript-eager-layout）
+
+    /// 视口顶部第一条完整可见的条目下标（视图回报；nil 表示尚未布局，取末尾窗口）。
+    private var visibleIndex: Int?
+    /// 参与渲染的条目区间：视口附近、至多 ChatTranscript.maxRenderedItems 条。
+    private(set) var renderWindow: Range<Int> = 0..<0
+    /// 即将前插的条目数（「加载更早」落地时可见下标随之后移）。
+    private var pendingPrepend = 0
+
+    /// 视图回报可见条目变化（滚动中每换一行最多一次）。
+    func setVisibleIndex(_ index: Int?) {
+        visibleIndex = index
+        syncRenderWindow()
+    }
+
+    /// 条目增删或可见位置变化后重算渲染窗口；窗口没动就不产生新的渲染。
+    private func syncRenderWindow() {
+        let next = ChatTranscript.window(visible: visibleIndex, count: items.count, current: renderWindow)
+        if next != renderWindow { renderWindow = next }
     }
 
     /// 打开群聊（entry.sessionId 为群会话 id；缺省回落 room.id——tech 实测两者同值）。
@@ -60,6 +115,8 @@ final class RoomChatModel {
         guard self.roomId != roomId else { return }
         self.roomId = roomId
         self.sessionId = sessionId ?? roomId
+        visibleIndex = nil
+        pendingPrepend = 0
         items = []
         running = []
         speaking = []
@@ -110,7 +167,8 @@ final class RoomChatModel {
             self.announcement = page.announcement
             self.earlierCursor = page.cursor
             self.atEarliest = page.cursor == nil
-            self.rawItems = page.items
+            // 重读首页：向上翻出的更早页原样保留，正在阅读的位置不丢行。
+            self.rawItems = RoomChat.reloading(self.rawItems, with: page.items)
             self.reconcileOutbox()
             self.rebuildItems()
             if !keepStream { self.streamingHint = nil }
@@ -132,31 +190,12 @@ final class RoomChatModel {
             if let a = page.announcement { self.announcement = a }
             self.earlierCursor = page.cursor
             self.atEarliest = page.cursor == nil
-            self.rawItems = Self.mergeEarlier(page.items, self.rawItems)
+            let merged = RoomChat.mergeEarlier(page.items, self.rawItems)
+            self.pendingPrepend = max(0, merged.count - self.rawItems.count)
+            self.rawItems = merged
             self.rebuildItems()
         }
         earlierTask = task
-    }
-
-    /// 原始条目稳定去重键：有 seq 按 (seq, turn)；无 seq（用户/事件行）按全文。
-    private static func rawKey(_ item: DsbotModels.ChatItem) -> String {
-        if let seq = item.seq {
-            return "q|\(seq)|\(item.turn.map(String.init) ?? "")"
-        }
-        let raw = item.raw.map { Json.encode($0) } ?? (item.kind ?? "?") + "|" + (item.text ?? "")
-        return "t|\(raw)"
-    }
-
-    private static func mergeEarlier(_ earlier: [DsbotModels.ChatItem], _ later: [DsbotModels.ChatItem]) -> [DsbotModels.ChatItem] {
-        var seen = Set<String>()
-        var out: [DsbotModels.ChatItem] = []
-        for item in earlier + later {
-            let key = rawKey(item)
-            guard !seen.contains(key) else { continue }
-            seen.insert(key)
-            out.append(item)
-        }
-        return out
     }
 
     /// 渲染派生（服务端行 + 发送箱行）。
@@ -178,6 +217,7 @@ final class RoomChatModel {
         guard !trimmed.isEmpty, let sid = sessionId, let roomId else { return }
         let window = maxOrder()
         let entry = outbox.add(Self.chatKey(roomId), text: trimmed, display: trimmed, window: window)
+        touchJump { jump.resumeFollowing() } // 自己发消息：回到贴底
         dispatch(entry, sessionId: sid)
     }
 

@@ -29,8 +29,10 @@ final class WindowChromeModel {
             liveSidebarWidth = saved.sidebarWidth
         } else {
             // 无状态、损坏或保存位置不在任何可见屏幕内：全部取默认值（几何由协调器居中）。
+            // 检查器默认收起（macos-shell-three-column）：与网页端 DS Bot 一致，对话区占满侧栏以外的宽度；
+            // 已有保存状态的用户沿用其保存值。
             sidebarVisibility = .all
-            inspectorVisible = true
+            inspectorVisible = false
             restoredSidebarWidth = MacosWindowState.defaultSidebarWidth
             liveSidebarWidth = MacosWindowState.defaultSidebarWidth
         }
@@ -38,6 +40,16 @@ final class WindowChromeModel {
         // 初始化的 self 作为参数传递）。
         coordinator = WindowPersistenceCoordinator(store: store)
         coordinator.chrome = self
+    }
+
+    /// 侧栏开合：全部可见 ↔ 只显示详情（侧栏内的收起按钮与系统侧栏按钮共用同一状态）。
+    func toggleSidebar() {
+        sidebarVisibility = sidebarVisibility == .detailOnly ? .all : .detailOnly
+    }
+
+    /// 检查器开合（macos-shell-three-column）：工具栏、聊天名片与 ⌥⌘I 共用同一状态。
+    func toggleInspector() {
+        inspectorVisible.toggle()
     }
 
     /// 主窗口挂载/重挂载（Dock 重开会创建新 NSWindow）时恢复几何或按默认尺寸居中。

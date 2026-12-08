@@ -11,14 +11,26 @@ import Observation
 @Observable
 final class AgentChatModel {
     private(set) var agentId: String?
-    private(set) var items: [ChatRender.Item] = []
+    /// 条目每次增删后重算渲染窗口（见「渲染窗口」一节）。
+    private(set) var items: [ChatRender.Item] = [] {
+        didSet {
+            if items.isEmpty {
+                // 清空（换会话、关闭）：下一个会话从末尾窗口开始。
+                visibleIndex = nil
+                pendingPrepend = 0
+            } else if pendingPrepend > 0 {
+                // 「加载更早」前插：视口里还是原来那些条目，可见下标随之后移。
+                visibleIndex = visibleIndex.map { $0 + pendingPrepend }
+                pendingPrepend = 0
+            }
+            syncRenderWindow()
+        }
+    }
     private(set) var loading = false
     private(set) var loadingEarlier = false
     private(set) var atEarliest = true
     private(set) var notice: String?
     private(set) var currentSession: String?
-    /// 更早页前插后跳过一次自动滚底（读历史不打扰）。
-    var skipNextAutoScroll = false
     private var earlierCursor: JsonValue?
     private let outbox = Outbox()
     private var sessionBox: AppSessionAgentBox?
@@ -28,6 +40,68 @@ final class AgentChatModel {
 
     var outboxRows: [Outbox.Entry] {
         agentId.map { outbox.entries(agentKey($0)) } ?? []
+    }
+
+    // MARK: - 渲染窗口（macos-transcript-eager-layout）
+
+    /// 还有更早记录可加载。
+    var canLoadEarlier: Bool { earlierCursor != nil }
+
+    /// 视口顶部第一条完整可见的条目下标（视图回报；nil 表示尚未布局，取末尾窗口）。
+    private var visibleIndex: Int?
+    /// 参与渲染的条目区间：视口附近、至多 ChatTranscript.maxRenderedItems 条。
+    private(set) var renderWindow: Range<Int> = 0..<0
+    /// 即将前插的条目数（「加载更早」落地时可见下标随之后移）。
+    private var pendingPrepend = 0
+
+    /// 视图回报可见条目变化（滚动中每换一行最多一次）。
+    func setVisibleIndex(_ index: Int?) {
+        visibleIndex = index
+        syncRenderWindow()
+    }
+
+    /// 条目增删或可见位置变化后重算渲染窗口；窗口没动就不产生新的渲染。
+    private func syncRenderWindow() {
+        let next = ChatTranscript.window(visible: visibleIndex, count: items.count, current: renderWindow)
+        if next != renderWindow { renderWindow = next }
+    }
+
+    // MARK: - 贴底与回到最新（与私聊、群聊共用 DshCore JumpButton）
+
+    /// 回到最新 / N 条新消息：离底距离超过阈值为「离底」；离底期间新到条目累加，列表不跟随。
+    // 阈值与网页端 ds-bot 一致（宿主 useScrollFollow(…, 25)）：离底 25 点以内算贴底。
+    // 离底距离按实际布局精确测量，不需要为估算误差留余量；流式输出时往上翻一点重读，
+    // 下一段到达不会把视图拽回底部。
+    let jump = JumpButton(thresholdPx: 25)
+    private(set) var scrollTargetBottom = 0
+
+    /// 贴底状态的变化版本。JumpButton 是纯逻辑类、不可观察，而列表不再逐帧刷新，
+    /// 所以胶囊文案一变就自增它，视图才会重画「回到最新 / N 条新消息」。
+    private(set) var jumpRevision = 0
+
+    var jumpLabel: String? {
+        _ = jumpRevision
+        return jump.label
+    }
+
+    /// 改贴底状态的唯一入口：文案没变就不打扰视图。
+    private func touchJump(_ change: () -> Void) {
+        let before = jump.label
+        change()
+        if jump.label != before { jumpRevision &+= 1 }
+    }
+
+    func onScrollDistance(_ px: Double) {
+        touchJump { jump.onDistance(px) }
+    }
+
+    func jumpToLatest() {
+        touchJump { jump.onJumped() }
+        touchJump { jump.onJumpEnded() }
+        // 回到最新前先拿出末尾窗口（离底期间没进窗口的新条目）。
+        visibleIndex = nil
+        syncRenderWindow()
+        scrollTargetBottom &+= 1
     }
 
     func bind(_ session: AppSessionModel) {
@@ -58,6 +132,10 @@ final class AgentChatModel {
         atEarliest = true
         currentSession = nil
         notice = nil
+        visibleIndex = nil
+        pendingPrepend = 0
+        touchJump { jump.onJumped() }
+        touchJump { jump.onJumpEnded() }
         refreshTask?.cancel()
         refreshTask = nil
         pendingRerun = false
@@ -165,7 +243,6 @@ final class AgentChatModel {
                 self.refresh()
                 return
             }
-            self.skipNextAutoScroll = true
             self.applyPage(page, reset: false)
         }
     }
@@ -177,12 +254,17 @@ final class AgentChatModel {
             rendered.append(contentsOf: ChatRender.extras(raw))
         }
         if reset {
-            // 保留本地（seq 为 nil）行
-            let local = items.filter(isLocalItem)
-            items = merge(rendered, local: local)
-            earlierCursor = page.cursor
-            atEarliest = page.cursor == nil
+            // 与私聊同一合并口径（ChatRefresh.merge）：向上翻出的更早页与本地行（发送中）原样保留，
+            // 只把尾部换成新首页——快照刷新不再让「加载更早」翻出来的条目消失。
+            let merged = ChatRefresh.merge(items, rendered, isLocal: isLocalItem, matches: sameItem)
+            touchJump { jump.onAppended(max(0, merged.items.count - items.count)) }
+            items = merged.items
+            if !merged.keepCursor {
+                earlierCursor = page.cursor
+                atEarliest = page.cursor == nil
+            }
         } else {
+            pendingPrepend = rendered.count
             items = rendered + items
             earlierCursor = page.cursor
             atEarliest = page.cursor == nil
@@ -195,18 +277,12 @@ final class AgentChatModel {
         return false
     }
 
-    private func merge(_ server: [ChatRender.Item], local: [ChatRender.Item]) -> [ChatRender.Item] {
-        var out = server
-        for item in local {
-            let exists = out.contains { a in
-                if case .message(let x) = a, case .message(let y) = item {
-                    return x.fromUser == y.fromUser && x.markdown == y.markdown
-                }
-                return a == item
-            }
-            if !exists { out.append(item) }
+    /// 与私聊同一口径：身份 = 角色 + 正文（seq 有无不算差异）。
+    private func sameItem(_ a: ChatRender.Item, _ b: ChatRender.Item) -> Bool {
+        if case .message(let x) = a, case .message(let y) = b {
+            return x.fromUser == y.fromUser && x.markdown == y.markdown
         }
-        return out
+        return a == b
     }
 
     private func reconcileOutbox() {
@@ -231,6 +307,7 @@ final class AgentChatModel {
         }
         let window = maxSeq()
         let entry = outbox.add(agentKey(agentId), text: text, display: text, window: window)
+        touchJump { jump.resumeFollowing() } // 自己发消息：回到贴底
         Task { [weak self] in
             let ok = await session.sendChatMessage(sessionId: sid, text: text)
             guard let self else { return }

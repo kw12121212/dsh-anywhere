@@ -1,0 +1,45 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: macos-web-parity-ui
+  status: proposed
+summary:
+  what:
+    - macOS 主窗口字号体系对齐网页端 DS Bot：对话正文与输入文字 16pt、行高 26pt，侧栏名称 14pt、摘要 13pt、分组头 12pt 半粗、时间戳 11pt、次要说明 12–13pt，标题/列表/表格/代码块同比放大（代码块不小于 12pt）；设置窗口与各独立工具窗口未显式指定字号的文字提升到 14pt
+    - 聊天记录列表改为非惰性布局并限制同时渲染的行数：行高恒为实测值，流式贴底、新消息到达、窗口缩放、停靠区出现或收起、feed 重连后的首页重拉都不再使正在阅读的位置跳动；更早分页改为列表顶部的「加载更早」按钮（与网页端一致），插入后以锚点行保持阅读位置
+    - 对话区按网页端重排：内容列居中限宽 960pt，气泡圆角 12、内边距 7×12、底色取团队主题气泡色，每条消息下方显示时间，跨天或间隔一小时及以上插入居中的时间分隔行，系统事件行居中弱化；顶部加聊天名片（形象头像与名称，点按打开详情）与状态行；底部为圆角输入卡；Markdown 解析结果按内容缓存不再每次渲染重算
+    - Bot 形象头像：把网页端 CHARACTERS（23 种带眼睛镂空的形状、旧名别名）、颜色表与按 Bot id 哈希取默认形象/颜色的规则下沉到 DshCore（纯逻辑、swift test 锁定），App 端原生绘制，替换现有纯色圆
+    - 右侧检查器默认收起（经工具栏、聊天名片或 ⌥⌘I 打开，开合状态照旧记忆）；进入在线状态后自动打开上次查看的聊天，没有则打开侧栏第一个条目
+    - 修复一启动就在「未分组」下常驻「删除分组？」确认条的缺陷（未分组 id 为 nil 与未选中状态 nil==nil 误判）
+    - 团队侧栏按网页端左栏重做：顶部一行「DS Bot」与圆形图标按钮（搜索、新建、收起侧栏），主 Bot 名片，未分组在前、具名分组在后的条目行（36pt 头像、14pt 名称、13pt 单行摘要、强调色未读点、橙色待处理点、绿色工作状态点），底部圆形入口按钮；保留 ⌘K、↑/↓ 键盘选择、右键菜单、拖动排序与折叠持久化
+    - 贴底规则与网页端 DS Bot 对齐：离底 25 点以内算贴底（原约 600），贴底时内容增长即时跟到底，上翻阅读时不再被新消息或流式输出拽回底部，自己发送消息后回到贴底；长聊天只渲染视口附近的一段并随视口移动，渲染段移动、刷新合并与窗口缩放时把正在读的那一行放回原位
+  why:
+    - 需求方 2026-12-07 反馈 Mac 平台三件事：字体字号太小看不清；对话不流畅、跳来跳去；界面与 Web 端不一致让使用者疑惑。要求参考 Web 端 DS Bot 界面（不是 dsh 经典界面）重新设计 macOS 界面，力求尽量一致
+    - 现状实测：消息正文走系统默认 13pt、工具卡与系统行 .caption 10pt、代码块 12pt、表格 10pt，比网页端 DS Bot 的正文 16px、次要 13px 小一档到两档
+    - 现状消息列表是 ScrollView + LazyVStack（ChatView、RoomChatView、AgentChatView 各一处）：惰性容器对尚未实例化的行只有估算高度，滚动到末尾与流式每次增量 scrollTo 时估算被逐个修正，画面随之间歇性跳动；MarkdownView 在每次渲染时重新解析全文也加重卡顿
+    - 现状侧栏是系统 .sidebar List 样式、Bot 头像是纯色圆、右侧常驻一个空的详情检查器、启动后停在「选择一个聊天」空状态，与网页端左栏/形象头像/自动打开对话的观感差异大
+scope:
+  in:
+    - macos/Core：AvatarShapes（形象表、别名、颜色、按 id 取默认形象与颜色、SVG 路径解析成折线）与 ChatTranscript（行模型、稳定行 id、时间与分隔行规则）纯逻辑及其 swift test
+    - strict 变更制品：delta-spec macos-app、delta-tech macos-client、delta-scene macos-team-chat
+    - macos/App：DesignSystem（TypeScale 刻度与表面色）、AvatarMark 形象绘制、TranscriptView 消息列表引擎并接入 ChatView/RoomChatView/AgentChatView、BubbleView/MarkdownView/CodeBlockView/TableBlockView/ToolCardView/Composer 重排、TeamSidebarView 重做、ContentView 与 WindowChromeModel（检查器默认收起、自动打开聊天）、设置与工具窗口默认字号
+    - macos/App：停靠区卡片（提问卡、审批卡、show_view 卡、密钥请求卡）与聊天通知条（修复卡、电脑操作请求、任务条）的字号迁移到 DesignSystem TypeScale
+    - DshCore：JumpButton.resumeFollowing（自己发消息后回到贴底）与 ChatTranscript 渲染区间（窗口跟随视口）
+    - strict 变更制品：delta-spec android-dsbot（new-messages-jump 的 macOS 离底阈值差异；Android 与 Windows 行为不变）
+  out:
+    - 不照搬 dsh 经典会话界面（需求方明确要的是 DS Bot 界面）
+    - 不改连接、认证、重连与 feed 续传逻辑，不改协议解析与任何端点请求形态
+    - 不做网页端的语音输入（麦克风/语音模式）与输入框右侧的用量胶囊
+    - 不改 Bot 管理、模型与能力、密钥与连接器、记忆、用量、定时任务等表单与窗口的布局和交互（只提升默认字号）
+    - 不改 Android、Windows、Electron 端；不引入第三方依赖；不做像素级视觉回归快照测试
+unchanged_behavior:
+  - 连接、认证、重连与 feed 续传行为不变（feed-status-and-lifecycle 等规格原文不动）
+  - 菜单与快捷键不变（⌘N、⇧⌘N、⌘.、⌃⌘↑/↓、⌥⌘U、⌥⌘S、⌘R、⌘K、⌥⌘I）
+  - 侧栏条目的右键菜单、分组拖动排序、折叠持久化、已读标记与提醒抑制语义不变
+  - 发送箱、附件、停靠区卡片、旁路提问、Bot/群管理、设置窗口的功能与所调端点不变
+  - 团队主题（deepseek/mono/paper/moonlight/fei）、强调色、平铺布局与安静动效偏好的生效方式不变
+  - 中英文本地化（App 源码 I18n.tr 之外中文字面量为零）与无障碍约束（仅图标按钮带辅助标签、状态不只靠颜色）不变
+  - 窗口状态记忆与单主窗口生命周期不变
+  - Android、Windows 与 Electron 端的回到最新阈值与跟随行为不变（本变更只改 macOS）

@@ -229,6 +229,23 @@ final class BotChatCoreTests: XCTestCase {
         XCTAssertNil(j.label)
     }
 
+    func testJumpButtonResumeFollowingOnOwnInput() {
+        let j = JumpButton(thresholdPx: 25)
+        j.onDistance(500)
+        j.onAppended(3)
+        XCTAssertEqual("3 条新消息", j.label)
+        // 自己发消息：回到贴底，计数清零；此后新到条目不计数，离底判定照常按距离。
+        j.resumeFollowing()
+        XCTAssertFalse(j.away)
+        XCTAssertNil(j.label)
+        j.onAppended(1)
+        XCTAssertNil(j.label)
+        j.onDistance(40)
+        XCTAssertTrue(j.away)
+        j.resumeFollowing()
+        XCTAssertFalse(j.away)
+    }
+
     func testScrollDistanceBelowPx() {
         XCTAssertEqual(0, ScrollDistance.belowPx(totalItems: 0, lastVisibleIndex: -1, lastVisibleBottomPx: 0, viewportEndPx: 100, averageItemPx: 10))
         // 末项底部超视口 30px + 之后 4 项 × 平均 10px

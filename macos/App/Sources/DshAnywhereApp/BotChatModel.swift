@@ -12,7 +12,21 @@ final class BotChatModel {
 
     private(set) var botId: String?
     private(set) var sessionId: String?
-    private(set) var items: [ChatRender.Item] = []
+    /// 条目每次增删后重算渲染窗口（见「渲染窗口」一节）。
+    private(set) var items: [ChatRender.Item] = [] {
+        didSet {
+            if items.isEmpty {
+                // 清空（换会话、关闭）：下一个会话从末尾窗口开始。
+                visibleIndex = nil
+                pendingPrepend = 0
+            } else if pendingPrepend > 0 {
+                // 「加载更早」前插：视口里还是原来那些条目，可见下标随之后移。
+                visibleIndex = visibleIndex.map { $0 + pendingPrepend }
+                pendingPrepend = 0
+            }
+            syncRenderWindow()
+        }
+    }
     /// 更早记录游标（首页应答的 cursor；nil = 已到最早或未加载）。
     private(set) var earlierCursor: JsonValue?
     private(set) var loading = false
@@ -41,7 +55,10 @@ final class BotChatModel {
     private let cache = ChatCache<ChatRender.Item>()
     private let scrollMemory = ScrollMemory()
     private let readFlight = ReadFlight()
-    let jump = JumpButton(thresholdPx: 600)
+    // 阈值与网页端 ds-bot 一致（宿主 useScrollFollow(…, 25)）：离底 25 点以内算贴底。
+    // 离底距离按实际布局精确测量，不需要为估算误差留余量；流式输出时往上翻一点重读，
+    // 下一段到达不会把视图拽回底部。
+    let jump = JumpButton(thresholdPx: 25)
     var isAway: Bool { jump.away }
     private let streamBuffer = ChatRender.StreamBuffer()
 
@@ -74,6 +91,8 @@ final class BotChatModel {
         sessionId = nil
         atEarliest = false
         loadingEarlier = false
+        visibleIndex = nil
+        pendingPrepend = 0
         streamBuffer.settle()
         streamingText = nil
         notice = nil
@@ -85,6 +104,9 @@ final class BotChatModel {
             earlierCursor = cached.cursor
             sessionId = cached.sessionId
             loading = false
+            // 上次读到的位置：首个渲染窗口就围住它（条目很多时才恢复得到）。
+            visibleIndex = restoreScroll()?.index
+            syncRenderWindow()
         } else {
             items = []
             earlierCursor = nil
@@ -158,7 +180,7 @@ final class BotChatModel {
         )
         let hadNoItems = items.isEmpty
         if merged.changed || hadNoItems != rendered.isEmpty {
-            jump.onAppended(merged.items.count - items.count)
+            touchJump { jump.onAppended(merged.items.count - items.count) }
         }
         items = merged.items
         if !merged.keepCursor {
@@ -209,6 +231,27 @@ final class BotChatModel {
         readFlight.finish(gen)
     }
 
+    // MARK: - 渲染窗口（macos-transcript-eager-layout）
+
+    /// 视口顶部第一条完整可见的条目下标（视图回报；nil 表示尚未布局，取末尾窗口）。
+    private var visibleIndex: Int?
+    /// 参与渲染的条目区间：视口附近、至多 ChatTranscript.maxRenderedItems 条。
+    private(set) var renderWindow: Range<Int> = 0..<0
+    /// 即将前插的条目数（「加载更早」落地时可见下标随之后移）。
+    private var pendingPrepend = 0
+
+    /// 视图回报可见条目变化（滚动中每换一行最多一次）。
+    func setVisibleIndex(_ index: Int?) {
+        visibleIndex = index
+        syncRenderWindow()
+    }
+
+    /// 条目增删或可见位置变化后重算渲染窗口；窗口没动就不产生新的渲染。
+    private func syncRenderWindow() {
+        let next = ChatTranscript.window(visible: visibleIndex, count: items.count, current: renderWindow)
+        if next != renderWindow { renderWindow = next }
+    }
+
     // MARK: - 更早分页
 
     func loadEarlier() {
@@ -223,6 +266,7 @@ final class BotChatModel {
                 return
             }
             let rendered = renderPage(page)
+            pendingPrepend = rendered.count
             items = rendered + items
             earlierCursor = page.cursor
             atEarliest = page.cursor == nil
@@ -322,6 +366,7 @@ final class BotChatModel {
             let display = pendingAttachments.map { I18n.tr("[附件] \($0.name)", "[Attachment] \($0.name)") }.joined(separator: " ")
             let window = maxSeq()
             let entry = outbox.add(chatKey(botId), text: text, display: display.isEmpty ? text : "\(text) \(display)", receipts: receipts.map(\.receiptId), window: window)
+            touchJump { jump.resumeFollowing() } // 自己发消息：回到贴底
             // 请求形态用 Kotlin 已实测的 AttachmentMessages.promptRequest（mode=queue、附件块在前）。
             let requestJson = AttachmentMessages.promptRequest(
                 requestId: "req-\(UUID().uuidString)",
@@ -343,6 +388,7 @@ final class BotChatModel {
         }
         let window = maxSeq()
         let entry = outbox.add(chatKey(botId), text: text, display: text, window: window)
+        touchJump { jump.resumeFollowing() } // 自己发消息：回到贴底
         Task {
             let ok = await session?.sendChatMessage(sessionId: sid, text: text) ?? false
             _ = outbox.setState(entry.id, ok ? .sent : .failed)
@@ -473,7 +519,7 @@ final class BotChatModel {
         default:
             items.append(.message(ChatRender.Item.MessageData(fromUser: false, markdown: text, turn: nil, seq: nil)))
         }
-        jump.onAppended(1)
+        touchJump { jump.onAppended(1) }
         if let botId {
             cache.put(chatKey(botId), ChatCache<ChatRender.Item>.CachedEntry(items: items, cursor: earlierCursor, sessionId: sessionId))
         }
@@ -497,7 +543,7 @@ final class BotChatModel {
                 }
                 items.append(rendered)
             }
-            jump.onAppended(1)
+            touchJump { jump.onAppended(1) }
         } else {
             streamingText = nil
             // 用户行：同 seq 去重（S7）。
@@ -506,7 +552,7 @@ final class BotChatModel {
                 return
             }
             items.append(rendered)
-            jump.onAppended(1)
+            touchJump { jump.onAppended(1) }
         }
         // 实时附带（图片/文件条目）。
         let extras = ChatRender.extras(chatItemFrom(raw))
@@ -610,15 +656,32 @@ final class BotChatModel {
 
     // MARK: - 滚动与回到最新
 
-    var jumpLabel: String? { jump.label }
+    /// 贴底状态的变化版本。JumpButton 是纯逻辑类、不可观察，而列表不再逐帧刷新，
+    /// 所以胶囊文案一变就自增它，视图才会重画「回到最新 / N 条新消息」。
+    private(set) var jumpRevision = 0
+
+    var jumpLabel: String? {
+        _ = jumpRevision
+        return jump.label
+    }
+
+    /// 改贴底状态的唯一入口：文案没变就不打扰视图。
+    private func touchJump(_ change: () -> Void) {
+        let before = jump.label
+        change()
+        if jump.label != before { jumpRevision &+= 1 }
+    }
 
     func onScrollDistance(_ px: Double) {
-        jump.onDistance(px)
+        touchJump { jump.onDistance(px) }
     }
 
     func jumpToLatest(immediate: Bool = false) {
-        jump.onJumped()
-        jump.onJumpEnded()
+        touchJump { jump.onJumped() }
+        touchJump { jump.onJumpEnded() }
+        // 回到最新前先拿出末尾窗口（离底期间没进窗口的新条目）。
+        visibleIndex = nil
+        syncRenderWindow()
         scrollTargetBottom = (scrollTargetBottom ?? 0) + 1
     }
 

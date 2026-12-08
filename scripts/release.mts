@@ -15,8 +15,9 @@
 // 不写 package.json、不切分支、不 merge、不打 tag、不推送、不同步。
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { closeSync, existsSync, openSync, readFileSync } from 'node:fs'
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
+import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { apkArtifactName, keystorePropsPath, versionCodeOf } from './android-release.mts'
 import type { RunnerOptions, RunnerResult } from './android-release.mts'
@@ -41,9 +42,83 @@ export const STEP_NAMES = [
 export type StepName = (typeof STEP_NAMES)[number]
 
 export const AWAIT_INTERVAL_MS = 30_000
-export const AWAIT_TIMEOUT_MS = 30 * 60_000
+export const AWAIT_TIMEOUT_MS = 25 * 60_000
 export const EXIT_FAIL = 1
 export const EXIT_NEEDS_YES = 2
+
+/** 发版长跑必须后台执行（nohup … > 日志 2>&1 &），前台跑会被 agent 会话结束带走；
+ * 运行锁 ~/.cache/dsh-anywhere-release.lock 只用于并发检测与异常终止提示，
+ * 绝不作为续跑依据——续跑只按仓库与远端真实状态判定。 */
+export function releaseLockPath(env: NodeJS.ProcessEnv): string {
+  return join(env.HOME ?? homedir(), '.cache', 'dsh-anywhere-release.lock')
+}
+
+interface ReleaseLockContent {
+  pid: number
+  started_at: string
+  version: string
+  log_file: string
+}
+
+/** 获取发版运行锁：并发（pid 活着）拒绝；陈旧锁（pid 已死）清除重写并提示疑似异常终止。 */
+export function acquireReleaseLock(
+  d: Pick<ReleaseDeps, 'env' | 'err' | 'now'>,
+  version: string,
+  logFile: string | undefined,
+  pidAlive: (pid: number) => boolean,
+): { ok: true; stale: boolean } | { ok: false; message: string } {
+  const path = releaseLockPath(d.env)
+  const content: ReleaseLockContent = {
+    pid: process.pid,
+    started_at: new Date(d.now()).toISOString(),
+    version,
+    log_file: logFile ?? '未指定（建议 nohup 重定向到 ~/release-<版本>.log）',
+  }
+  if (existsSync(path)) {
+    let old: ReleaseLockContent | null = null
+    try {
+      old = JSON.parse(readFileSync(path, 'utf8')) as ReleaseLockContent
+    } catch {
+      old = null
+    }
+    if (old && Number.isFinite(old.pid) && old.pid !== process.pid && pidAlive(old.pid)) {
+      return {
+        ok: false,
+        message: `另一发版实例运行中：pid=${old.pid} 版本=${old.version} 开始=${old.started_at} 日志=${old.log_file}。确认其已死再删 ${path} 重跑`,
+      }
+    }
+    // pid 指向本进程：同进程前次调用遗留的锁，静默接管；其余一律视为陈旧锁
+    const staleDesc = old
+      ? old.pid === process.pid
+        ? `本进程前次调用遗留（pid=${old.pid} 版本=${old.version}）`
+        : `pid=${old.pid} 版本=${old.version} 开始=${old.started_at}`
+      : '内容不可解析'
+    if (old !== null && old.pid !== process.pid) {
+      d.err(`上次发版运行疑似异常终止（${staleDesc}）；运行锁已清除。`)
+      d.err(`可按续跑方式重来：npm run release -- <版本> --yes（续跑只按仓库与远端真实状态判定，与锁无关）`)
+    }
+    rmSync(path, { force: true })
+    mkdirSync(join(path, '..'), { recursive: true })
+    writeFileSync(path, JSON.stringify(content, null, 2), { mode: 0o600 })
+    return { ok: true, stale: old !== null && old.pid !== process.pid }
+  }
+  mkdirSync(join(path, '..'), { recursive: true })
+  writeFileSync(path, JSON.stringify(content, null, 2), { mode: 0o600 })
+  return { ok: true, stale: false }
+}
+
+/** 释放运行锁（只删自己这把：内容里的 pid 是本进程才删，避免误删后来者的锁）。 */
+export function releaseReleaseLock(env: NodeJS.ProcessEnv): void {
+  const path = releaseLockPath(env)
+  if (!existsSync(path)) return
+  try {
+    const old = JSON.parse(readFileSync(path, 'utf8')) as ReleaseLockContent
+    if (old.pid !== process.pid) return
+  } catch {
+    // 内容不可解析时也清掉：持有者已无从考证
+  }
+  rmSync(path, { force: true })
+}
 
 export interface ReleaseRunnerOptions extends RunnerOptions {
   /** 'inherit'：子进程输出直通终端；{ logFile }：stdout 与 stderr 写入日志文件。两者都不经管道。 */
@@ -64,6 +139,10 @@ export interface ReleaseDeps {
   now: () => number
   out: (line: string) => void
   err: (line: string) => void
+  /** await-release 总超时毫秒数；缺省用 AWAIT_TIMEOUT_MS（25 分钟）。--await-timeout-minutes 覆盖。 */
+  awaitTimeoutMs?: number
+  /** 进程存活探测（运行锁并发判断）；缺省用 process.kill(pid, 0)。 */
+  pidAlive?: (pid: number) => boolean
 }
 
 export function createSpawnRunner(repo: string): ReleaseRunner {
@@ -105,6 +184,14 @@ export function defaultDeps(repo: string = process.cwd()): ReleaseDeps {
     now: Date.now,
     out: (line) => console.log(line),
     err: (line) => console.error(line),
+    pidAlive: (pid) => {
+      try {
+        process.kill(pid, 0)
+        return true
+      } catch {
+        return false
+      }
+    },
   }
 }
 
@@ -113,24 +200,33 @@ export function defaultDeps(repo: string = process.cwd()): ReleaseDeps {
 export type ParsedArgs =
   | { kind: 'help' }
   | { kind: 'check-version'; expect?: string }
-  | { kind: 'release'; version: string; dryRun: boolean; yes: boolean }
+  | { kind: 'release'; version: string; dryRun: boolean; yes: boolean; awaitTimeoutMinutes?: number; logFile?: string }
   | { kind: 'error'; message: string }
 
 export const USAGE = `用法：
   npm run release -- <版本> [--dry-run] [--yes]    固定发版入口（node scripts/release.mts <版本> ...）
-  npm run release:check [-- --expect <版本>]       版本一致性检查（node scripts/release.mts check-version ...）
+  npm run release:check [-- --expect <版本>]       版本一致性检查（node scripts/release.mts check-version --expect <版本>）
 
 参数：
   <版本>          目标版本 x.y.z（package.json 小于它=全新发版；等于它=续跑；大于它=拒绝）
   --dry-run       只跑预检与 check-version 并打印步骤计划，零写操作（输出含 DRY-RUN）
   --yes           不可逆动作手闸：未带时预检后只打印写操作摘要并以退出码 2 结束，
                   不升版、不切分支、不 merge、不打 tag、不推送、不同步
+  --await-timeout-minutes <n>   等 Release 工作流的总超时分钟数（默认 25，正整数）
+  --log-file <path>             记入运行锁的日志路径（配合 nohup 后台长跑）
   check-version   核对版本出现点：A 层 package.json / package-lock.json / tag 提交 /
                   latest.json / 产物文件名，B 层派生点负向防硬编码；--expect 省略时取 package.json
   -h, --help      打印本说明后退出 0（零副作用）
 
 步骤（固定顺序，任一步失败即停并打印续跑指引，结束时切回 dev）：
   ${STEP_NAMES.map((n, i) => `${i + 1}.${n}`).join(' ')}
+
+长跑纪律（必须后台执行，前台跑会被 agent 会话结束带走）：
+  nohup npm run release -- <版本> --yes --log-file ~/release-<版本>.log > ~/release-<版本>.log 2>&1 &
+  失败即停：await-release 轮询到 run conclusion=failure/cancelled/timed_out 立即非零退出，
+  打印失败 job 名与 id；总超时（默认 25 分钟）同样非零退出。
+  运行锁 ~/.cache/dsh-anywhere-release.lock 只做并发检测与异常终止提示，绝不作为续跑依据：
+  续跑只按仓库与远端真实状态判定——远端失败修复后直接 npm run release -- <版本> --yes 接上。
 
 环境：DSH_UPDATES_DIR（pca 的 dsh-updates 目录，必填）、JAVA_HOME（JDK 17+）、ANDROID_HOME、
   keystore（~/.config/dsh-anywhere/keys/keystore.properties 或 DSH_KEYSTORE_PROPS）、
@@ -148,18 +244,33 @@ export function parseArgs(argv: string[]): ParsedArgs {
   }
   let dryRun = false
   let yes = false
+  let awaitTimeoutMinutes: number | undefined
+  let logFile: string | undefined
   const positional: string[] = []
-  for (const a of argv) {
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i]
     if (a === '--dry-run') dryRun = true
     else if (a === '--yes') yes = true
-    else if (a.startsWith('-')) return { kind: 'error', message: `未知参数：${a}` }
+    else if (a === '--await-timeout-minutes') {
+      const v = argv[i + 1]
+      const n = v === undefined ? NaN : Number(v)
+      if (!Number.isInteger(n) || n <= 0) {
+        return { kind: 'error', message: `--await-timeout-minutes 需要正整数分钟数：${v ?? '缺值'}` }
+      }
+      awaitTimeoutMinutes = n
+      i++
+    } else if (a === '--log-file') {
+      logFile = argv[i + 1]
+      if (logFile === undefined) return { kind: 'error', message: '--log-file 需要路径参数' }
+      i++
+    } else if (a.startsWith('-')) return { kind: 'error', message: `未知参数：${a}` }
     else positional.push(a)
   }
   if (positional.length !== 1) return { kind: 'error', message: '必须且只能给一个目标版本号' }
   if (!VERSION_PATTERN.test(positional[0])) {
     return { kind: 'error', message: `版本号必须是 x.y.z：${positional[0]}` }
   }
-  return { kind: 'release', version: positional[0], dryRun, yes }
+  return { kind: 'release', version: positional[0], dryRun, yes, awaitTimeoutMinutes, logFile }
 }
 
 export function compareVersions(a: string, b: string): number {
@@ -672,7 +783,9 @@ export const awaitRelease: StepFn = (d, s) => {
     return 0
   }
   const sha = tagCommit(d, s.version) ?? ''
-  const deadline = d.now() + AWAIT_TIMEOUT_MS
+  const timeoutMs = d.awaitTimeoutMs ?? AWAIT_TIMEOUT_MS
+  const resumeHintText = `续跑：npm run release -- ${s.version} --yes`
+  const deadline = d.now() + timeoutMs
   for (;;) {
     const r = run(d, 'gh', ['run', 'list', '--workflow', 'release.yml', '--commit', sha, '--json', 'databaseId,status,conclusion', '--limit', '1'])
     let latest: { databaseId?: number; status?: string; conclusion?: string } | undefined
@@ -686,14 +799,31 @@ export const awaitRelease: StepFn = (d, s) => {
     if (latest?.status === 'completed') {
       s.runId = String(latest.databaseId)
       if (latest.conclusion !== 'success') {
-        return failWith(d, `Release run ${s.runId} 结论 ${String(latest.conclusion)}：gh run view ${s.runId} --log-failed 排查`)
+        // 失败 job 明细：给「哪个 job 挂了、它的 id」，让下一步 rerun 不用猜
+        const jobs = run(d, 'gh', ['run', 'view', s.runId, '--json', 'jobs'])
+        try {
+          const list = ((JSON.parse(jobs.stdout) as { jobs?: Array<{ name?: string; databaseId?: number; conclusion?: string }> }).jobs ?? [])
+            .filter((j) => j.conclusion !== 'success' && j.conclusion !== 'skipped' && j.conclusion !== null)
+          for (const j of list) d.err(`失败 job：${j.name ?? '(无名)'}（id=${String(j.databaseId)}，conclusion=${String(j.conclusion)}）`)
+        } catch {
+          d.err(`未能读取失败 job 明细（gh run view ${s.runId} --json jobs），可用 gh run view ${s.runId} 查看`)
+        }
+        return failWith(
+          d,
+          `Release run ${s.runId} 结论 ${String(latest.conclusion)}：gh run view ${s.runId} --log-failed 排查。` +
+            `重跑失败 job：gh run rerun ${s.runId} --failed；成功后${resumeHintText}`,
+        )
       }
       if (!releasePublished(d, s.version)) return failWith(d, `Release run ${s.runId} 成功但 Release v${s.version} 不是正式发布状态`)
       d.out(`Release run ${s.runId} success，Release v${s.version} 已正式发布`)
       return 0
     }
     if (d.now() >= deadline) {
-      return failWith(d, `等待 Release 工作流超时（${AWAIT_TIMEOUT_MS / 60_000} 分钟）：gh run list --workflow release.yml 排查后重跑续跑`)
+      return failWith(
+        d,
+        `等待 Release 工作流超时（${Math.round(timeoutMs / 60_000)} 分钟）：gh run list --workflow release.yml 排查；` +
+          `若 run 仍在排队/进行可继续等待后${resumeHintText}`,
+      )
     }
     d.out(`等待 Release 工作流：${latest ? `run ${String(latest.databaseId)} ${String(latest.status)}` : '尚未出现'}，${AWAIT_INTERVAL_MS / 1000} 秒后再查`)
     d.sleep(AWAIT_INTERVAL_MS)
@@ -915,7 +1045,23 @@ export function main(argv: string[] = process.argv.slice(2), d: ReleaseDeps = de
     return EXIT_FAIL
   }
   if (args.kind === 'check-version') return runCheckVersion(d, args.expect, false)
-  return runRelease(d, args)
+  if (args.awaitTimeoutMinutes !== undefined) {
+    d = { ...d, awaitTimeoutMs: args.awaitTimeoutMinutes * 60_000 }
+  }
+  if (args.dryRun) return runRelease(d, args)
+  // 真跑（含 needs-yes 提示路径之前的判断之外）：--yes 才占运行锁；dry-run / 提示路径零副作用不碰锁。
+  // needs-yes 只打印计划，无并发风险，不占锁。
+  if (!args.yes) return runRelease(d, args)
+  const lock = acquireReleaseLock(d, args.version, args.logFile, d.pidAlive ?? (() => true))
+  if (!lock.ok) {
+    d.err(`release：${lock.message}`)
+    return EXIT_FAIL
+  }
+  try {
+    return runRelease(d, args)
+  } finally {
+    releaseReleaseLock(d.env)
+  }
 }
 
 // 仅作为 node 直运行的入口脚本时执行；被测试导入时不触发。

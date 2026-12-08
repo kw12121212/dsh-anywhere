@@ -69,6 +69,8 @@ struct ContentView: View {
                 fullPageRoot
             }
         }
+        // 主窗口根视图的默认字号（macos-web-typography）：未显式指定字号的文字为 14 点。
+        .font(TypeScale.windowBody)
         .frame(minWidth: 760, minHeight: 400)
         .navigationTitle(navigationTitle)
         .navigationSubtitle(navigationSubtitle)
@@ -100,7 +102,8 @@ struct ContentView: View {
         ConnectionCopy.statusText(model.snapshot.status)
     }
 
-    /// 窗口工具栏（macos-toolbar-shell）：状态项（符号随状态变化）+ 刷新 + 设置。
+    /// 窗口工具栏（macos-toolbar-shell）：状态项（符号随状态变化）+ 刷新 + 检查器开合 + 设置。
+    /// 侧栏开合用系统在标题栏左侧提供的侧栏按钮（NavigationSplitView 自带），不另加重复入口。
     @ToolbarContentBuilder
     private var windowToolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
@@ -120,6 +123,15 @@ struct ContentView: View {
                 .disabled(model.snapshot.isSubmitting)
             }
             Button {
+                chrome.toggleInspector()
+            } label: {
+                Label(
+                    chrome.inspectorVisible ? I18n.tr("隐藏检查器", "Hide Inspector") : I18n.tr("显示检查器", "Show Inspector"),
+                    systemImage: "sidebar.trailing"
+                )
+            }
+            .help(I18n.tr("开合右侧检查器（⌥⌘I）", "Toggle the inspector (⌥⌘I)"))
+            Button {
                 openSettings()
             } label: {
                 Label(I18n.tr("设置…", "Settings…"), systemImage: "gearshape")
@@ -131,7 +143,7 @@ struct ContentView: View {
     /// 连接态外壳：全高侧栏 + 聊天内容 + 检查器；横幅在详情内容顶部。
     private var shellRoot: some View {
         NavigationSplitView(columnVisibility: $chrome.sidebarVisibility) {
-            TeamSidebarView(model: model)
+            TeamSidebarView(model: model, chrome: chrome)
                 .navigationSplitViewColumnWidth(
                     min: MacosWindowState.minSidebarWidth,
                     ideal: chrome.restoredSidebarWidth,
@@ -216,7 +228,7 @@ struct ContentView: View {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(.orange)
             Text(I18n.tr("远端版本（DS-Bot \(banner.dsBot) / dsh \(banner.dsh)）与已测基准不一致，部分功能可能受限，仍可继续使用", "The remote versions (DS-Bot \(banner.dsBot) / dsh \(banner.dsh)) differ from the tested baseline; some features may be limited, but you can keep using the connection"))
-                .font(.callout)
+                .font(TypeScale.secondary)
             Spacer()
             Button(I18n.tr("关闭", "Close")) {
                 model.dismissVersionBanner()
@@ -240,7 +252,7 @@ struct ContentView: View {
                     .font(.headline)
                 if let cleanUrl = model.snapshot.cleanUrl {
                     Text(cleanUrl)
-                        .font(.caption)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -258,31 +270,35 @@ struct ContentView: View {
     }
 
     /// 管理 sheet（macos-bot-group-manage）：新建 Bot/群、Bot 设置、已删除私有 Bot。
+    /// 默认字号 14 点（macos-web-typography）：各管理 sheet 里未显式指定字号的文字不小于 14 点。
     @ViewBuilder
     private func manageSheet(_ presented: ManageModel.Sheet) -> some View {
-        switch presented {
-        case .newBot:
-            NewBotSheet(model: model)
-        case .newRoom:
-            NewRoomSheet(model: model)
-        case .botSettings(let botId):
-            BotSettingsSheet(model: model, botId: botId)
-        case .privateArchives:
-            PrivateArchivesSheet(model: model)
-        case .avatarLibrary(let botId):
-            AvatarLibrarySheet(model: model, botId: botId)
-        case .folder(let target, let current):
-            FolderPickerSheet(
-                model: model,
-                target: target,
-                title: folderTitle(target),
-                current: current
-            )
-        case .imBridges:
-            ImBridgesSheet(model: model)
-        case .botCapabilities(let botId):
-            BotCapabilitiesSheet(model: model, botId: botId)
+        Group {
+            switch presented {
+            case .newBot:
+                NewBotSheet(model: model)
+            case .newRoom:
+                NewRoomSheet(model: model)
+            case .botSettings(let botId):
+                BotSettingsSheet(model: model, botId: botId)
+            case .privateArchives:
+                PrivateArchivesSheet(model: model)
+            case .avatarLibrary(let botId):
+                AvatarLibrarySheet(model: model, botId: botId)
+            case .folder(let target, let current):
+                FolderPickerSheet(
+                    model: model,
+                    target: target,
+                    title: folderTitle(target),
+                    current: current
+                )
+            case .imBridges:
+                ImBridgesSheet(model: model)
+            case .botCapabilities(let botId):
+                BotCapabilitiesSheet(model: model, botId: botId)
+            }
         }
+        .environment(\.font, TypeScale.windowBody)
     }
 
     /// 文件夹选择 sheet 标题。
@@ -341,9 +357,12 @@ struct ContentView: View {
     @ViewBuilder
     private var chatContentPlaceholder: some View {
         if let agentId = model.selectedAgent {
+            // 每个聊天各自一份视图状态（草稿、列表定位）：按条目 id 重建（macos-transcript-eager-layout）。
             AgentChatView(model: model, agentId: agentId)
+                .id("agent:\(agentId)")
         } else if let entry = selectedEntry, entry.kind == .bot, model.chat.botId == entry.id {
             ChatView(model: model, chrome: chrome, entry: entry)
+                .id("bot:\(entry.id)")
                 .sheet(item: Binding(
                     get: { statsSheetPresented },
                     set: { newValue in
@@ -360,9 +379,17 @@ struct ContentView: View {
                     }
                 }
         } else if let entry = selectedEntry, entry.kind == .room, model.roomChat.roomId == entry.id {
-            RoomChatView(model: model, entry: entry)
+            RoomChatView(model: model, chrome: chrome, entry: entry)
+                .id("room:\(entry.id)")
         } else if let entry = selectedEntry {
             ContentUnavailableView(entry.name, systemImage: "bubble.left.and.bubble.right")
+        } else if let team = model.snapshot.team, team.isEmpty {
+            // 空团队引导（macos-shell-three-column）：不自动选中，与侧栏的引导对应。
+            ContentUnavailableView(
+                I18n.tr("还没有团队成员", "No team members yet"),
+                systemImage: "person.3",
+                description: Text(I18n.tr("点侧栏底部的新建按钮创建第一个 Bot。", "Create your first Bot from the New button at the bottom of the sidebar."))
+            )
         } else {
             // 无选中空状态（macos-toolbar-shell）：去掉 revision/Bot 数等调试信息。
             ContentUnavailableView(
@@ -402,7 +429,7 @@ struct ContentView: View {
                 Text(I18n.tr("详情", "Details"))
                     .font(.headline)
                 Text(I18n.tr("选中一个 Bot 的私聊后可在此旁路提问", "Select a Bot chat to ask on the side here"))
-                    .font(.callout)
+                    .font(TypeScale.secondary)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
             }
@@ -424,7 +451,7 @@ struct ContentView: View {
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundStyle(.orange)
                     Text(I18n.tr("已有配置无效或已损坏，请重新填写地址。", "The saved config is invalid or corrupted; enter the address again."))
-                        .font(.callout)
+                        .font(TypeScale.secondary)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -432,7 +459,7 @@ struct ContentView: View {
             }
 
             Text(I18n.tr("请粘贴在 DSH 主机上运行 dsh-url 或 dsh web 输出的地址，系统会仅保存去掉 token 的干净地址。", "Paste the address printed by dsh-url or dsh web on the DSH host; only the clean address without the token is saved."))
-                .font(.callout)
+                .font(TypeScale.secondary)
                 .foregroundStyle(.secondary)
 
             TextField(I18n.tr("粘贴 dsh-url 或 dsh web 输出的地址", "Paste the address from dsh-url or dsh web"), text: $model.urlInput)
@@ -445,12 +472,12 @@ struct ContentView: View {
 
             if !model.urlInput.isEmpty, let liveError {
                 Text(liveError)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.red)
             }
             if let formError = model.snapshot.formError {
                 Text(formError)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.red)
             }
 
@@ -504,7 +531,7 @@ struct ContentView: View {
                         .foregroundStyle(.blue)
                     Text(I18n.tr("已从原版 \(AppIdentity.displayName) 自动带入连接地址\(model.snapshot.migratedDiagnosticsEndpoint ? I18n.tr("与诊断上报端点", " and the diagnostics endpoint") : "")。出于安全隔离，会话凭据未迁移，请粘贴新的 dsh-url 地址完成重新认证。",
                 "The connection address\(model.snapshot.migratedDiagnosticsEndpoint ? I18n.tr("与诊断上报端点", " and the diagnostics endpoint") : "") was imported from the original \(AppIdentity.displayName). For security isolation, session credentials were not migrated; paste a fresh dsh-url address to re-authenticate."))
-                        .font(.callout)
+                        .font(TypeScale.secondary)
                 }
                 .padding(10)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -513,12 +540,12 @@ struct ContentView: View {
 
             if let cleanUrl = model.snapshot.cleanUrl {
                 Text(I18n.tr("当前地址：\(cleanUrl)", "Current address: \(cleanUrl)"))
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
             }
 
             Text(I18n.tr("当前 dsh 会话已失效或未建立。请在 DSH 主机上运行 dsh-url 获取新的带 token 地址并粘贴到下方，无需重启即可恢复。", "The current dsh session is missing or expired. Run dsh-url on the DSH host for a fresh token URL and paste it below to recover without restarting."))
-                .font(.callout)
+                .font(TypeScale.secondary)
                 .foregroundStyle(.secondary)
 
             TextField(I18n.tr("粘贴 dsh-url 输出的新地址", "Paste the new address from dsh-url"), text: $model.urlInput)
@@ -531,12 +558,12 @@ struct ContentView: View {
 
             if !model.urlInput.isEmpty, let liveError {
                 Text(liveError)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.red)
             }
             if let formError = model.snapshot.formError {
                 Text(formError)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.red)
             }
 

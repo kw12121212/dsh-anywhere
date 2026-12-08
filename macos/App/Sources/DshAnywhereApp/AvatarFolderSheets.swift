@@ -552,29 +552,3 @@ extension View {
         }
     }
 }
-
-/// 照片头像缩略图（无照片时显示形象色圆；后台解码）。
-struct AvatarPhotoThumb: View {
-    let photo: String?
-    let color: String?
-    var size: CGFloat = 28
-
-    @State private var image: NSImage?
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                Circle().fill(BotPalette.displayColor(color))
-            }
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .task(id: photo) {
-            image = await AvatarImage.thumbnailAsync(url: photo)
-        }
-    }
-}

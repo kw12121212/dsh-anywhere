@@ -61,11 +61,11 @@ struct RepairCardView: View {
             HStack(spacing: 6) {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
-                Text(repair.title).font(.callout.weight(.semibold))
+                Text(repair.title).font(TypeScale.secondaryStrong)
                 Spacer()
             }
             Text(repair.guidance)
-                .font(.caption)
+                .font(TypeScale.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
@@ -80,7 +80,7 @@ struct RepairCardView: View {
                         openSettings()
                     }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(TypeScale.secondary)
                 }
                 if repair.topUp {
                     Button(I18n.tr("去充值", "Top up")) {
@@ -89,7 +89,7 @@ struct RepairCardView: View {
                         }
                     }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(TypeScale.secondary)
                 }
             }
         }
@@ -115,7 +115,7 @@ struct ComputerAskCardsView: View {
                 }
                 if asks.count > 2 {
                     Text(I18n.tr("还有 \(asks.count - 2) 个电脑操作请求", "\(asks.count - 2) more computer requests"))
-                        .font(.caption2)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -137,7 +137,7 @@ private struct ComputerAskRow: View {
                     .foregroundStyle(.blue)
                 Text(who.map { I18n.tr("\($0) 请求操作「\(ask.appName)」", "\($0) asks to use “\(ask.appName)”") }
                      ?? I18n.tr("请求操作电脑「\(ask.appName)」", "Requests the computer app “\(ask.appName)”"))
-                    .font(.callout.weight(.medium))
+                    .font(TypeScale.secondaryStrong)
                 Spacer()
             }
             HStack {
@@ -195,10 +195,10 @@ struct TaskBarView: View {
                         Image(systemName: "checklist")
                             .foregroundStyle(.purple)
                         Text(I18n.tr("后台任务（\(tasks.count)）", "Background tasks (\(tasks.count))"))
-                            .font(.callout.weight(.medium))
+                            .font(TypeScale.secondaryStrong)
                         Spacer()
                         Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                            .font(.caption)
+                            .font(TypeScale.caption)
                             .foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 12)
@@ -234,11 +234,11 @@ private struct TaskRow: View {
         HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 1) {
                 Text(task.title)
-                    .font(.callout)
+                    .font(TypeScale.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Text(ChatBars.taskStatusLabel(task.status))
-                    .font(.caption2)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
             }
             Spacer()

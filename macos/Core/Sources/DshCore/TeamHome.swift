@@ -26,6 +26,8 @@ public enum TeamHome: Sendable {
         public let sectionId: String?
         public let members: [String]
         public let preview: TeamPreview.Preview?
+        /// Bot 的形象外观（形象与颜色已按网页端规则解析；群聊为 nil，头像取成员堆叠）。
+        public let look: AvatarShapes.Look?
 
         public init(
             id: String,
@@ -45,7 +47,8 @@ public enum TeamHome: Sendable {
             parts: [String] = [],
             sectionId: String? = nil,
             members: [String] = [],
-            preview: TeamPreview.Preview? = nil
+            preview: TeamPreview.Preview? = nil,
+            look: AvatarShapes.Look? = nil
         ) {
             self.id = id
             self.kind = kind
@@ -65,6 +68,7 @@ public enum TeamHome: Sendable {
             self.sectionId = sectionId
             self.members = members
             self.preview = preview
+            self.look = look
         }
 
         public func withSectionId(_ sec: String?) -> Entry {
@@ -72,7 +76,7 @@ public enum TeamHome: Sendable {
                 id: id, kind: kind, name: name, color: color, avatar: avatar, role: role,
                 isMain: isMain, isPrivate: isPrivate, working: working, lastSummary: lastSummary,
                 pinned: pinned, sessionId: sessionId, lastAt: lastAt, pendingKinds: pendingKinds,
-                parts: parts, sectionId: sec, members: members, preview: preview
+                parts: parts, sectionId: sec, members: members, preview: preview, look: look
             )
         }
 
@@ -81,7 +85,7 @@ public enum TeamHome: Sendable {
                 id: id, kind: kind, name: name, color: color, avatar: avatar, role: role,
                 isMain: isMain, isPrivate: isPrivate, working: working, lastSummary: lastSummary,
                 pinned: pinned, sessionId: sessionId, lastAt: lastAt, pendingKinds: kinds,
-                parts: parts, sectionId: sectionId, members: members, preview: preview
+                parts: parts, sectionId: sectionId, members: members, preview: preview, look: look
             )
         }
     }
@@ -123,11 +127,23 @@ public enum TeamHome: Sendable {
     public struct Team: Equatable, Sendable {
         public let sections: [Section]
         public let isEmpty: Bool
+        /// Bot id → 形象外观（群消息说话人的头像按它取；群聊本身没有外观）。
+        public let looks: [String: AvatarShapes.Look]
 
-        public init(sections: [Section], isEmpty: Bool) {
+        public init(sections: [Section], isEmpty: Bool, looks: [String: AvatarShapes.Look] = [:]) {
             self.sections = sections
             self.isEmpty = isEmpty
+            self.looks = looks
         }
+    }
+
+    /// 团队内全部 Bot 的外观（id → 形象外观）。
+    public static func looks(_ state: DsbotModels.State) -> [String: AvatarShapes.Look] {
+        var map: [String: AvatarShapes.Look] = [:]
+        for bot in state.bots {
+            map[bot.id] = AvatarShapes.lookOf(botRaw: bot.raw)
+        }
+        return map
     }
 
     public static func assemble(_ state: DsbotModels.State) -> Team {
@@ -174,7 +190,7 @@ public enum TeamHome: Sendable {
                 collapsed: sec.collapsed
             ))
         }
-        return Team(sections: resultSections, isEmpty: allEntries.isEmpty)
+        return Team(sections: resultSections, isEmpty: allEntries.isEmpty, looks: looks(state))
     }
 
     public static func search(_ team: Team, query: String) -> Team {
@@ -188,11 +204,12 @@ public enum TeamHome: Sendable {
             }
             return kept.isEmpty ? nil : Section(id: sec.id, name: sec.name, entries: kept, collapsed: sec.collapsed)
         }
-        return Team(sections: filtered, isEmpty: team.isEmpty)
+        return Team(sections: filtered, isEmpty: team.isEmpty, looks: team.looks)
     }
 
     private static func botEntry(_ bot: DsbotModels.Bot, state: DsbotModels.State, working: Set<String>) -> Entry {
-        Entry(
+        let look = AvatarShapes.lookOf(botRaw: bot.raw)
+        return Entry(
             id: bot.id,
             kind: .bot,
             name: bot.raw.nonEmptyString("name") ?? bot.id,
@@ -208,7 +225,8 @@ public enum TeamHome: Sendable {
             lastAt: bot.raw.int64("lastAt"),
             parts: bot.parts,
             sectionId: bot.raw.nonEmptyString("sectionId"),
-            preview: TeamPreview.ofBot(bot, state: state)
+            preview: TeamPreview.ofBot(bot, state: state),
+            look: look
         )
     }
 
@@ -281,8 +299,9 @@ public enum TeamHome: Sendable {
         }
     }
 
+    /// 照片头像：state 的 `avatar.image`（data URL）。
     private static func avatarOf(_ raw: JsonObject) -> String? {
-        raw.object("look")?.nonEmptyString("image")
+        raw.object("avatar")?.nonEmptyString("image")
     }
 
     private static func pendingOf(_ state: DsbotModels.State) -> [PendingItem] {
