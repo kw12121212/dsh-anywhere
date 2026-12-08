@@ -121,6 +121,19 @@ enum AvatarImage {
         return thumbnailSync(bytes: bytes)
     }
 
+    /// 已解码缩略图的进程内缓存（key 为 data URL；头像照片入库前已压到 256×256，内存占用可控）。
+    @MainActor private static let thumbCache = NSCache<NSString, NSImage>()
+
+    /// 同步取缩略图并缓存：供列表里的头像同步显示（同一张照片只解码一次；仅主线程调用）。
+    @MainActor
+    static func cachedThumbnail(url: String?) -> NSImage? {
+        guard let url, !url.isEmpty else { return nil }
+        if let cached = thumbCache.object(forKey: url as NSString) { return cached }
+        guard let image = thumbnail(url: url) else { return nil }
+        thumbCache.setObject(image, forKey: url as NSString)
+        return image
+    }
+
     private static func thumbnailSync(bytes: [UInt8]) -> NSImage? {
         let data = Data(bytes)
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }

@@ -77,7 +77,7 @@ public enum RoomChat: Sendable {
                 continue
             }
             if case .message(let msg) = item, !msg.fromUser, let sp = speakerOf(raw, roster: roster), sp.name != nil {
-                out.append(.message(msg.withSpeaker(name: sp.name, color: sp.color)))
+                out.append(.message(msg.withSpeaker(name: sp.name, color: sp.color, botId: sp.botId)))
                 out.append(contentsOf: ChatRender.extras(raw))
                 continue
             }
@@ -107,6 +107,39 @@ public enum RoomChat: Sendable {
             map[id] = Speaker(botId: id, name: o.nonEmptyString("name"), color: o.nonEmptyString("color"))
         }
         return map
+    }
+
+    // MARK: - 分页合并（渲染前的原始条目）
+
+    /// 原始条目稳定去重键：有 seq 按 (seq, turn)；无 seq（用户/事件行）按全文。
+    public static func rawKey(_ item: DsbotModels.ChatItem) -> String {
+        if let seq = item.seq {
+            return "q|\(seq)|\(item.turn.map(String.init) ?? "")"
+        }
+        let raw = item.raw.map { Json.encode($0) } ?? (item.kind ?? "?") + "|" + (item.text ?? "")
+        return "t|\(raw)"
+    }
+
+    /// 前插更早一页：旧页在前，按键去重。
+    public static func mergeEarlier(_ earlier: [DsbotModels.ChatItem], _ later: [DsbotModels.ChatItem]) -> [DsbotModels.ChatItem] {
+        var seen = Set<String>()
+        var out: [DsbotModels.ChatItem] = []
+        for item in earlier + later {
+            let key = rawKey(item)
+            guard seen.insert(key).inserted else { continue }
+            out.append(item)
+        }
+        return out
+    }
+
+    /// 重读首页：向上翻出的更早页原样保留——旧条目里排在首页第一条之前的留下，其后以首页为准，
+    /// 正在阅读的位置不会因重拉而丢行。首页第一条不在旧条目里（没翻过更早页，或期间新到
+    /// 的消息多到接不上）时只取首页。
+    public static func reloading(_ old: [DsbotModels.ChatItem], with page: [DsbotModels.ChatItem]) -> [DsbotModels.ChatItem] {
+        guard let first = page.first else { return page }
+        let key = rawKey(first)
+        guard let at = old.firstIndex(where: { rawKey($0) == key }), at > 0 else { return page }
+        return mergeEarlier(Array(old[0..<at]), page)
     }
 
     // MARK: - 群端点请求构造

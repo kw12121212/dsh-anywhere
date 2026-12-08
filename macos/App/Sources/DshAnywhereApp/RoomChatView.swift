@@ -7,15 +7,35 @@ import SwiftUI
 /// @ 成员补全与「引用一个聊天」文本标注输入框。复用私聊渲染组件（ChatItemView 族）。
 struct RoomChatView: View {
     @Bindable var model: AppSessionModel
+    let chrome: WindowChromeModel
     let entry: TeamHome.Entry
 
+    @Environment(\.colorScheme) private var colorScheme
+
+    init(model: AppSessionModel, chrome: WindowChromeModel, entry: TeamHome.Entry) {
+        self.model = model
+        self.chrome = chrome
+        self.entry = entry
+    }
+
     private var room: RoomChatModel { model.roomChat }
+
+    /// 当前团队主题调色板（气泡与表面色由它派生）。
+    private var palette: TeamPrefs.Palette {
+        TeamPrefs.currentPalette(model.snapshot.stateRaw, dark: colorScheme == .dark)
+    }
+
+    /// 群成员的外观（名片里的头像堆叠用）。
+    private var memberLooks: [AvatarShapes.Look] {
+        room.members.compactMap { $0.botId.flatMap { model.snapshot.team?.looks[$0] } }
+    }
 
     // MARK: - @ 补全状态
 
     @State private var mentionQueryText: String? = nil
     @State private var mentionIndex = 0
     @State private var insertHandles: ComposerInsertHandles?
+    @State private var draft = ""
 
     private var memberNames: [String] {
         room.members.compactMap(\.name)
@@ -83,7 +103,7 @@ struct RoomChatView: View {
         VStack(alignment: .leading, spacing: 4) {
             if let announcement = room.announcement {
                 Text(I18n.tr("公告：\(announcement)", "Announcement: \(announcement)"))
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
@@ -96,13 +116,12 @@ struct RoomChatView: View {
             }
             ForEach(room.workingMembers, id: \.speaker.botId) { member in
                 HStack(spacing: 6) {
-                    Circle()
-                        .fill(BotPalette.color(member.speaker.color, fallback: .secondary))
-                        .frame(width: 7, height: 7)
+                    // 成员形象头像（macos-avatar-marks）：外观取团队外观表，取不到按说话人信息回退。
+                    BotAvatar(look: speakerLook(member.speaker), size: 18)
                     Text(member.speaker.name ?? "?")
-                        .font(.callout.weight(.medium))
+                        .font(TypeScale.listName.weight(.medium))
                     Text(member.phrase)
-                        .font(.caption)
+                        .font(TypeScale.secondary)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer()
@@ -112,12 +131,12 @@ struct RoomChatView: View {
                         }
                     }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                 }
             }
             if let hint = room.streamingHint {
                 Text(hint)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -125,113 +144,72 @@ struct RoomChatView: View {
         .padding(.vertical, 6)
     }
 
-    // MARK: - 消息列表（分页 + 回到最新；探针与私聊 ChatView 同型）
+    // MARK: - 消息记录（macos-transcript-eager-layout：共享 TranscriptView，非惰性布局）
 
     private var messageList: some View {
         // 布局与动效偏好（macos-design-tokens）：父视图 decode 一次下发。
         let prefs = TeamPrefs.decode(model.snapshot.stateRaw) ?? TeamPrefs.defaults
-        return ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    // 顶部：露出自动翻页（探针）+ 显式按钮兜底（短历史场景）。
-                    GeometryReader { geo in
-                        Color.clear.preference(
-                            key: RoomTopVisibleKey.self,
-                            value: geo.frame(in: .named("roomScroll")).minY > -8
-                        )
-                    }
-                    .frame(height: 0)
-                    if !room.atEarliest && room.earlierCursor != nil && !room.loadingEarlier {
-                        Button(I18n.tr("更早的消息", "Earlier messages")) { room.loadEarlier() }
-                            .buttonStyle(.link)
-                            .font(.caption)
-                            .frame(maxWidth: .infinity)
-                    }
-                    if room.loading && room.items.isEmpty {
-                        ProgressView(I18n.tr("正在加载群聊…", "Loading the group chat…"))
-                            .frame(maxWidth: .infinity)
-                            .padding(.top, 32)
-                    }
-                    if room.loadingEarlier {
-                        ProgressView()
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 4)
-                    }
-                    if room.atEarliest && !room.items.isEmpty {
-                        Text(I18n.tr("已到最早", "Reached the beginning"))
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                    }
-                    ForEach(Array(room.items.enumerated()), id: \.offset) { index, item in
-                        ChatItemView(item: item, model: model, flat: prefs.flat, quiet: prefs.quiet)
-                            .id(stableId(item, fallback: index))
-                    }
-                    ForEach(room.outboxRows, id: \.id) { row in
-                        OutboxRowView(
-                            row: row,
-                            flat: prefs.flat,
-                            onRetry: { room.retryOutbox($0) },
-                            onDelete: { room.deleteOutbox($0) }
-                        )
-                    }
-                    Color.clear.frame(height: 1).id("room-bottom")
-                    // 末项底缘探针：喂离底距离（回到最新 / N 条新消息）。
-                    GeometryReader { geo in
-                        Color.clear.preference(
-                            key: RoomBottomOffsetKey.self,
-                            value: -geo.frame(in: .named("roomScroll")).maxY
-                        )
-                    }
-                    .frame(height: 0)
-                }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 8)
-            }
-            .coordinateSpace(name: "roomScroll")
-            .onPreferenceChange(RoomTopVisibleKey.self) { visible in
-                if visible, !room.loading, !room.loadingEarlier, !room.atEarliest {
-                    room.loadEarlier()
+        // 只渲染视口附近的一段（模型按滚动位置维护，至多 ChatTranscript.maxRenderedItems 条）。
+        let window = room.renderWindow.clipped(to: room.items.count)
+        let rows = ChatTranscript.rows(items: Array(room.items[window]), baseIndex: window.lowerBound)
+        return TranscriptView(
+            rows: rows,
+            loadingEmpty: room.loading && room.items.isEmpty,
+            loadingText: I18n.tr("载入历史…", "Loading history…"),
+            canLoadEarlier: room.earlierCursor != nil,
+            loadingEarlier: room.loadingEarlier,
+            atEarliest: room.atEarliest,
+            following: !room.jump.away,
+            followingQuery: { !room.jump.away },
+            contentVersion: room.items.count &* 31 &+ room.outboxRows.count,
+            scrollToBottomToken: room.scrollTargetBottom,
+            jumpLabel: room.jumpLabel,
+            transcriptKey: "room:\(entry.id)",
+            topInset: Metrics.chatCardInset,
+            palette: palette,
+            onLoadEarlier: { room.loadEarlier() },
+            onJump: { room.jumpToLatest() },
+            onDistanceBelow: { room.onScrollDistance($0) },
+            onVisibleTopChanged: { room.setVisibleIndex($0) },
+            rowContent: { row in
+                ChatTranscriptRow(row: row, model: model, flat: prefs.flat, quiet: prefs.quiet, palette: palette)
+            },
+            tail: {
+                ForEach(room.outboxRows, id: \.id) { row in
+                    OutboxRowView(
+                        row: row,
+                        flat: prefs.flat,
+                        palette: palette,
+                        onRetry: { room.retryOutbox($0) },
+                        onDelete: { room.deleteOutbox($0) }
+                    )
+                    .padding(.bottom, Metrics.transcriptRowGap)
                 }
             }
-            .onPreferenceChange(RoomBottomOffsetKey.self) { below in
-                room.onScrollDistance(below)
-            }
-            .onChange(of: room.scrollTargetBottom) {
-                proxy.scrollTo("room-bottom", anchor: .bottom)
-            }
-            .onChange(of: room.items.count) { old, new in
-                // 新增行计数（away 时显示 N 条新消息）；贴底跟随不打扰读历史。
-                if new > old {
-                    room.jump.onAppended(new - old)
-                }
-                if !room.jump.away, let last = room.items.indices.last {
-                    proxy.scrollTo(stableId(room.items[last], fallback: last), anchor: .bottom)
-                }
-            }
-            .overlay(alignment: .bottomTrailing) {
-                if let label = room.jumpLabel {
-                    Button(label) {
-                        room.jumpToLatest()
-                    }
-                    .padding(10)
+        )
+        // 群聊名片：成员头像堆叠 + 群名，点按打开群设置面板。
+        .overlay(alignment: .top) {
+            Button {
+                chrome.inspectorVisible = true
+            } label: {
+                ChatCardLabel(name: entry.name, palette: palette) {
+                    RoomAvatar(
+                        looks: memberLooks,
+                        overflow: max(room.members.count - memberLooks.count, 0),
+                        size: 24
+                    )
                 }
             }
-            .onAppear {
-                if !room.items.isEmpty {
-                    proxy.scrollTo("room-bottom", anchor: .bottom)
-                }
-            }
+            .buttonStyle(.plain)
+            .help(I18n.tr("群设置", "Group settings"))
+            .padding(.top, Metrics.spaceSM + 2)
         }
     }
 
-    /// 行稳定 id（前插历史页不移位；与私聊 stableId 同型）。
-    private func stableId(_ item: ChatRender.Item, fallback: Int) -> String {
-        if case .message(let m) = item {
-            if let seq = m.seq { return "m\(seq)" }
-            return "l\(m.markdown.hashValue)"
-        }
-        return "x\(String(describing: item).hashValue)"
+    /// 说话人外观：团队外观表优先，其次按 Bot id 与消息携带的颜色取默认。
+    private func speakerLook(_ speaker: RoomChat.Speaker) -> AvatarShapes.Look? {
+        if let id = speaker.botId, let look = model.snapshot.team?.looks[id] { return look }
+        return AvatarShapes.lookOf(botId: speaker.botId, avatar: nil, color: speaker.color)
     }
 
     // MARK: - 群聊天条（群内任务条 / 电脑操作请求 / 成员失败修复卡）
@@ -269,7 +247,7 @@ struct RoomChatView: View {
     private func noticeBar(_ text: String) -> some View {
         HStack {
             Text(text)
-                .font(.caption)
+                .font(TypeScale.caption)
                 .lineLimit(2)
             Spacer()
             Button(I18n.tr("关闭", "Close")) {
@@ -277,7 +255,7 @@ struct RoomChatView: View {
                 model.chat.dismissNotice()
             }
             .buttonStyle(.link)
-            .font(.caption2)
+            .font(TypeScale.caption)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 5)
@@ -287,7 +265,7 @@ struct RoomChatView: View {
     // MARK: - 输入框（@ 补全 + 引用）
 
     private var composer: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Metrics.spaceXS) {
             if !mentionCandidates.isEmpty {
                 MentionOverlayView(
                     candidates: mentionCandidates,
@@ -296,17 +274,29 @@ struct RoomChatView: View {
                         insertHandles?.insertMention(name)
                     }
                 )
-                .padding(.horizontal, 12)
+                .padding(.horizontal, Metrics.spaceMD)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            HStack(alignment: .bottom, spacing: 8) {
+            // 输入卡（与私聊同一组件，macos-bot-chat-shell）：左侧「引用一个聊天」，@ 补全。
+            ComposerBar(
+                palette: palette,
+                sendTarget: "room:\(entry.id)",
+                enabled: !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ) {
+                EmptyView()
+            } accessory: {
                 referenceMenu
+            } editor: {
                 ComposerTextEditor(
                     enterToSend: model.snapshot.enterToSend,
+                    placeholder: I18n.tr("给 \(entry.name) 发消息", "Message \(entry.name)…"),
+                    plain: true,
+                maxHeight: 120,
                     onSend: { text in
                         room.send(text)
                         return ""
                     },
+                    onTextChange: { draft = $0 },
                     sendTarget: "room:\(entry.id)",
                     mentionQuery: { query in
                         mentionQueryText = query
@@ -330,15 +320,7 @@ struct RoomChatView: View {
                         insertHandles = handles
                     }
                 )
-                .frame(height: 64)
-                Button(I18n.tr("发送", "Send")) {
-                    // 发送动作由 ComposerTextView 的通知路径触发（含 ⌘Enter）。
-                    NotificationCenter.default.post(name: .composerSendNow, object: "room:\(entry.id)")
-                }
-                .controlSize(.large)
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 8)
         }
     }
 
@@ -351,12 +333,12 @@ struct RoomChatView: View {
                 }
             }
         } label: {
-            Image(systemName: "quote.opening")
+            ComposerIconGlyph(systemImage: "quote.opening", palette: palette)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .padding(.bottom, 18)
+        .help(I18n.tr("引用一个聊天", "Quote a chat"))
     }
 
     /// 可引用的聊天（当前群除外的侧栏条目）。
@@ -365,18 +347,6 @@ struct RoomChatView: View {
             .filter { $0.id != entry.id }
             .map { ($0.id, $0.name) }
     }
-}
-
-/// 群列表顶部探针（露出即翻页）。
-private struct RoomTopVisibleKey: PreferenceKey {
-    static let defaultValue = false
-    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
-}
-
-/// 群列表末项离底距离探针（回到最新 / N 条新消息）。
-private struct RoomBottomOffsetKey: PreferenceKey {
-    static let defaultValue: Double = 0
-    static func reduce(value: inout Double, nextValue: () -> Double) { value = min(value, nextValue()) }
 }
 
 /// @ 名册浮层（键盘驱动选中，点击也可插入）。
@@ -435,10 +405,10 @@ private struct RoomTaskBarView: View {
                     Image(systemName: "checklist")
                         .foregroundStyle(.purple)
                     Text(I18n.tr("群内任务（\(rows.count)）", "Group tasks (\(rows.count))"))
-                        .font(.callout.weight(.medium))
+                        .font(TypeScale.listName.weight(.medium))
                     Spacer()
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 12)
@@ -455,15 +425,15 @@ private struct RoomTaskBarView: View {
                                 VStack(alignment: .leading, spacing: 1) {
                                     HStack(spacing: 4) {
                                         Text(nameOf(row.botId) ?? row.botId)
-                                            .font(.caption2)
+                                            .font(TypeScale.caption)
                                             .foregroundStyle(.secondary)
                                         Text(row.task.title)
-                                            .font(.callout)
+                                            .font(TypeScale.secondary)
                                             .lineLimit(1)
                                             .truncationMode(.middle)
                                     }
                                     Text(ChatBars.taskStatusLabel(row.task.status))
-                                        .font(.caption2)
+                                        .font(TypeScale.caption)
                                         .foregroundStyle(.secondary)
                                 }
                                 Spacer()
@@ -511,10 +481,10 @@ struct GoalBarView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         HStack(spacing: 6) {
                             Text(goal.title.isEmpty ? I18n.tr("群目标", "Group goal") : goal.title)
-                                .font(.callout.weight(.medium))
+                                .font(TypeScale.listName.weight(.medium))
                                 .lineLimit(1)
                             Text(ChatBars.goalStatusLabel(goal.status))
-                                .font(.caption2)
+                                .font(TypeScale.caption)
                                 .padding(.horizontal, 5)
                                 .padding(.vertical, 1)
                                 .background(Color.teal.opacity(0.14), in: Capsule())
@@ -525,7 +495,7 @@ struct GoalBarView: View {
                                 "第 \(goal.current + 1)/\(goal.stages.count) 阶段 · \(goal.current >= 0 ? goal.stages[goal.current].title : "")",
                                 "Stage \(goal.current + 1)/\(goal.stages.count) · \(goal.current >= 0 ? goal.stages[goal.current].title : "")"
                             ))
-                            .font(.caption2)
+                            .font(TypeScale.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                         }
@@ -536,7 +506,7 @@ struct GoalBarView: View {
                             .frame(width: 90)
                     }
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
-                        .font(.caption2)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
                 .padding(.horizontal, 8)
@@ -552,7 +522,7 @@ struct GoalBarView: View {
                             Image(systemName: stage.status == "passed" ? "checkmark.circle.fill" : (index == goal.current ? "arrow.right.circle" : "circle"))
                                 .foregroundStyle(stage.status == "passed" ? Color.green : Color.secondary)
                             Text(stage.title)
-                                .font(.caption)
+                                .font(TypeScale.caption)
                             Spacer()
                         }
                     }
@@ -565,15 +535,15 @@ struct GoalBarView: View {
                             draftText = ""
                         }
                         .buttonStyle(.link)
-                        .font(.caption)
+                        .font(TypeScale.caption)
                         if goal.status == "drafting" {
                             Button(I18n.tr("确认草稿", "Confirm draft")) { onControl("confirm") }
                                 .buttonStyle(.link)
-                                .font(.caption)
+                                .font(TypeScale.caption)
                         } else if goal.status == "active" {
                             Button(I18n.tr("推进下一阶段", "Advance stage")) { onControl("advance") }
                                 .buttonStyle(.link)
-                                .font(.caption)
+                                .font(TypeScale.caption)
                         }
                     }
                 }

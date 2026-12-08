@@ -142,35 +142,47 @@ struct DshAnywhereApp: App {
 
         // 工具独立窗口（macos-commands-windows）：可多开、按 Bot/群聚焦（intake macos-tool-windows 决议）。
         WindowGroup(id: "tool-usage", for: ToolFocus.self) { $focus in
+            // 独立工具窗口默认字号 14 点（macos-web-typography）：未显式指定字号的文字不小于 14 点。
             UsageSheet(model: model, focusBotId: focus?.botId)
+                .environment(\.font, TypeScale.windowBody)
         }
         .defaultSize(width: 880, height: 640)
         .windowResizability(.contentMinSize)
 
         WindowGroup(id: "tool-memory", for: ToolFocus.self) { $focus in
-            if let owner = focus?.memoryOwner {
-                MemorySheet(model: model, owner: owner)
-            } else {
-                MemorySheet(model: model, owner: .bot(focus?.botId ?? ""))
+            // 独立工具窗口默认字号 14 点（macos-web-typography）。
+            Group {
+                if let owner = focus?.memoryOwner {
+                    MemorySheet(model: model, owner: owner)
+                } else {
+                    MemorySheet(model: model, owner: .bot(focus?.botId ?? ""))
+                }
             }
+            .environment(\.font, TypeScale.windowBody)
         }
         .defaultSize(width: 640, height: 620)
         .windowResizability(.contentMinSize)
 
         WindowGroup(id: "tool-schedules", for: ToolFocus.self) { $focus in
+            // 独立工具窗口默认字号 14 点（macos-web-typography）。
             SchedulesSheet(model: model, focusBotId: focus?.botId)
+                .environment(\.font, TypeScale.windowBody)
         }
         .defaultSize(width: 760, height: 620)
         .windowResizability(.contentMinSize)
 
         WindowGroup(id: "tool-browser", for: ToolFocus.self) { $focus in
+            // 独立工具窗口默认字号 14 点（macos-web-typography）。
             BotBrowserSheet(model: model, botId: focus?.botId ?? "")
+                .environment(\.font, TypeScale.windowBody)
         }
         .defaultSize(width: 820, height: 640)
         .windowResizability(.contentMinSize)
 
         Settings {
+            // 设置窗口默认字号 14 点（macos-web-typography）：未显式指定字号的文字不小于 14 点。
             SettingsView(model: model)
+                .environment(\.font, TypeScale.windowBody)
         }
     }
 }

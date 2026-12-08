@@ -1,0 +1,79 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: macos-web-parity-ui
+sections:
+  Implementation:
+    core-avatar-marks:
+      text: DshCore 新增 AvatarShapes：网页端 CHARACTERS 全表（23 种形象的 body 路径、eyes 眼位、paints 图层）与旧名别名（zed→bear、wave/hex/cushion/dolphin/turtle/crab/puffer/jelly/starfish/seahorse）、命名颜色浅/深变体（与 tokens.json 同源不重复定义）、aurora 渐变、按 Bot id 取默认形象与默认颜色的哈希（与网页端 fnv1a + mulberry32 摘要结果等价）、lookOf(id, avatar, color) 解析（含十六进制颜色与未知名回退）、主 Bot 默认鲸鱼 + deepseek；SVG 路径字符串解析成 100×100 坐标系的折线点集（支持 M/m/L/l/H/h/V/v/Z/z 与隐式续画）。改前实跑：AvatarShapes.swift 不存在，swift test --filter AvatarShapesTests 输出 No matching test cases。实现后期望：swift test 含 AvatarShapesTests 且 0 failures。
+      status: complete
+    core-transcript-rows:
+      text: DshCore 新增 ChatTranscript：消息时间格式化（本机时区时:分）、时间分隔行判定（与上一条消息跨本地日历日或间隔达到 60 分钟即在其前插入分隔行，分隔行文案含日期标签与该条时间）、稳定行 id（消息用 seq、无 seq 用内容摘要；前插更早记录不改变已有行 id）、给定加载条目与渲染上限求同时渲染的行区间（始终包含末尾）。改前实跑：ChatTranscript.swift 不存在，swift test --filter ChatTranscriptTests 输出 No matching test cases。实现后期望：swift test 含 ChatTranscriptTests 且 0 failures。
+      status: complete
+    app-type-scale:
+      text: macos/App DesignSystem 新增 TypeScale 刻度（对齐网页端 DS Bot：正文 16/行高 26、标题 23/21/20/16、代码 12、表格 14、列表名称 14、摘要 13、分组头 12 半粗、时间戳 11、次要说明 12/13）与表面色（主题侧栏底色、气泡底色/文字色取 TeamPrefs 调色板、输入卡底色与描边、未读点取强调色、待处理点橙、工作点绿），Color 字面量仍只出现在 DesignSystem.swift。改前实跑：App 源码 .caption2 共 95 处、无 Type 定义。
+      status: complete
+    app-avatar-mark-view:
+      text: macos/App 新增 AvatarMark 视图：用 DshCore 的折线点集绘制形象（body 填颜色、paints 图层、眼睛镂空），aurora 画渐变；封装「照片优先、否则形象、否则默认」的 BotAvatar 入口并替换 AvatarPhotoThumb 在侧栏条目、主 Bot 名片、聊天名片、群聊成员标识、Bot 详情中的用法。
+      status: complete
+    app-transcript-engine:
+      text: macos/App 新增共享 TranscriptView：ScrollView + 非惰性 VStack，行模型经 DshCore ChatTranscript 生成，同时渲染行数受上限约束；贴底时流式追加与新消息跟随、离底时不跟随并在回到最新按钮计数（沿用 JumpButton）；顶部「加载更早」按钮（有游标时显示）点按后以原首行 id 为锚点恢复阅读位置，到最早显示已到最早；回到最新/N 条新消息为居中悬浮胶囊。ChatView、RoomChatView、AgentChatView 的消息列表改用它，删除各自的 LazyVStack 列表。改前实跑：grep LazyVStack 在 ChatView.swift、RoomChatView.swift、AgentChatView.swift 各 1 处。实现后期望：三文件 grep LazyVStack 为 0。
+      status: complete
+    app-chat-surfaces:
+      text: 对话区重排：BubbleView 改为 12 圆角、7×12 内边距、团队主题气泡色，用户气泡贴右、Bot 靠左，限宽约列宽 90%；每条消息下方显示时间；MarkdownView 改用 TypeScale 刻度（正文 16/26、标题、列表、代码块不小于 12、表格 14）并按内容缓存解析结果；工具卡、系统事件行、文件条目、btw 卡同步放大；ChatView 顶部加聊天名片（头像 + 名称，点按打开详情）与状态行；输入框改为圆角输入卡（最大宽 992、圆角 22、细描边与轻阴影、左侧附件圆钮、右侧强调色发送圆钮）。
+      status: complete
+    app-sidebar:
+      text: TeamSidebarView 重做：列容器保留 NavigationSplitView 侧栏列，列内改为与网页端一致的自绘单列——顶部一行「DS Bot」与三个圆形图标按钮（搜索：把焦点移到搜索框；新建菜单；收起侧栏），其下是常驻的搜索框（⌘K 与视图菜单「搜索聊天」为同一入口）；主 Bot 名片；未分组在前、具名分组在后的分组头（箭头 + 名称 + 条数，点击折叠，右键管理，拖动排序保留）与条目行（36pt BotAvatar、14pt 名称、13pt 单行摘要、待处理警示色、强调色未读点、橙色待处理点、绿色工作点）；底部圆形入口按钮（设置、新建 Bot/群聊、团队工作区、IM 接入、定时任务、用量、已删除私有 Bot）；DSH Agent 区块同款式；侧栏获得焦点时 ↑/↓ 在条目间移动选中；修复未分组下常驻「删除分组？」确认条（TeamSidebarView.swift 的 deletingSection?.id == section.id 在未分组 id 为 nil 时误判）。改前实跑：基线截图启动即在未分组下显示该确认条。
+      status: complete
+    app-shell:
+      text: ContentView 与 WindowChromeModel：检查器默认值 true→false（已有保存状态时沿用保存值）；工具栏为连接状态项、刷新、检查器开合与设置，侧栏开合用系统标题栏自带的侧栏按钮（不另加重复入口）；首次进入在线状态时自动选中上次查看的聊天（prefs.lastChatId 仍在团队中）否则侧栏第一个条目，团队为空不选中；主窗口根视图注入 TypeScale.windowBody（14pt）默认字号。
+      status: complete
+    app-secondary-font:
+      text: SettingsView、UsageSheet、MemorySheet、SchedulesSheet、BotBrowserSheet 及各管理 sheet 的根视图注入 TypeScale.windowBody（14pt）默认字号（内容区与各工具窗口的根视图统一下发），不改动其布局与交互；这些窗口里显式指定了字号（如 10pt caption）的个别文字不在本次范围内。
+      status: complete
+    app-dock-type-scale:
+      text: 停靠区卡片（提问卡、审批卡、show_view 卡、密钥请求卡）与聊天通知条（修复卡、电脑操作请求、任务条）的字号迁移到 DesignSystem TypeScale：卡片标题新增 TypeScale.cardTitle（15pt 半粗，对应网页端 .bt-q-title 15px/600），选项 14pt 中粗，说明与次要文字 12–13pt，代码 12pt 等宽，收起行标题 14pt 中粗。改前实跑：CardsDockView .caption2 4 处 / .caption 12 处 / .callout 9 处，ViewCardViews .caption2 8 处 / .caption 9 处 / .callout 5 处，ChatBarsViews .caption2 2 处 / .caption 4 处 / .callout 4 处。实现后期望：三文件 .font(.caption2?|.callout|.footnote|.body|.headline|.subheadline|.title*) 与 .font(.system(size:)) 合计 0 处（实跑 0/0/0）。
+      status: complete
+    core-transcript-window:
+      text: DshCore ChatTranscript 的渲染区间改为「窗口跟随视口」：同时渲染上限 400 条；视口上缘首个完整可见的条目离窗口两端都不少于 30 条时区间原样保持（离底阅读期间新到条目不改变区间），否则围绕它重新居中（上方保留 150 条），靠近末尾时并回末尾窗口；行携带完整数组下标，行 id 在列表内唯一（重复内容加出现序号）；RoomChat.reloading 让群聊重读首页时保留已加载的更早分页。改前实跑：区间恒被裁到末尾（长聊天上翻到窗口开头即无内容可看，「显示更早」按钮因起点被裁回末尾而无效果）。实现后期望：ChatTranscriptTests 含 5 个渲染区间用例与行下标、行 id 去重用例，RoomChatMergeTests 6 个用例，swift test 0 failures。
+      status: complete
+    app-transcript-scroll:
+      text: TranscriptView 滚动正确性，按网页端 ds-bot 宿主 ChatViewport / ScrollFollow 的规则实现：贴底阈值改为 25 点（网页端 useScrollFollow(…, 25)；原 600 是为估算距离留的余量，上翻不到一屏仍被当作贴底而被拽回底部）；贴底与否只看用户滚出来的距离，内容变化那一帧长出的距离不作数（原先一次到位的 600pt 以上内容会把贴底翻掉）；贴底时内容变化与窗口缩放跟到底，离底时原地不动；渲染窗口移动、刷新合并、容器尺寸变化（窗口缩放、检查器开合）时把压着视口上缘的行放回原位——scrollTo 分数锚点 y = 原顶边 / (容器高 − 行占高)，实测误差不超过 0.25pt（原先钉到视口顶部，最多错一整行高）；阅读锚点取自最近一次滚动决策之后量到的布局，逐帧动画期间保持不变（实机跟踪发现：检查器开合的第一帧只变宽度、行位置回调不触发，旧实现取到早先留存的旧帧当锚点，视图被拽到列表末尾并被判为贴底，其后每一帧都跟到底）；尚未决策的那一帧量到的离底距离与可见位置不回报给模型，决策没引起滚动才按实际回报（过渡帧的瞬移曾把贴底状态翻掉）；阅读中上方一行变高同样复位；「加载更早」记下首个可见行及其位置并放回原位；行位置回调先于 onChange 到达，变化前的布局单独留存（原先被新布局覆盖，复位从未生效并连锁上移）；行位置记录放在引用类型里，不在每帧写 @State；三个模型按视口上缘条目维护渲染窗口并提供实时贴底查询，「回到最新 / N 条新消息」胶囊的文案经版本号刷新（JumpButton 是不可观察的纯逻辑类，列表不再逐帧重写状态后胶囊从不出现，实机上翻后才发现）；Agent 聊天补真实贴底状态与「回到最新」；行到达后才做首次定位（原先 onAppear 时无行则永不定位）；自己发消息后回到贴底（DshCore JumpButton.resumeFollowing，对应网页端 ownInput → followTail）；去掉「显示更早」按钮。改前实跑（离屏动态验证）：上翻 1400pt 阅读时来消息被拽回底部；窗口移动后视口错位 105pt；阅读中容器逐帧变窄后锚点行移出视口、变宽回来后离底状态丢失；上方一行变高时视口被推走 56 / 216pt。实现后期望：离屏动态场景 32 项全部 PASS（含任意偏移连续滚动穿越窗口边界误差 0.0、胶囊可见性 4 项、逐帧变窄变宽 3 项、上方行变高 1 项），实机上翻后「回到最新」出现、点按后消失。
+      status: complete
+  Testing:
+    core-swift-tests:
+      text: DshCore 全量 swift test（含新增 AvatarShapesTests、ChatTranscriptTests、RoomChatMergeTests 与 JumpButton.resumeFollowing 用例，及既有 DesignTokensTests）。改前实跑：swift test --filter AvatarShapesTests|ChatTranscriptTests 输出 No matching test cases。实现后期望：三套新测试执行且全量 0 failures（实跑 400 个用例 0 failures）。
+      status: complete
+      command: cd /Users/zwmac/Code/dsh-anywhere && swift test --package-path macos/Core > /tmp/dsh-core-test.log 2>&1; grep -q "Test Suite .AvatarShapesTests. passed" /tmp/dsh-core-test.log && grep -q "Test Suite .ChatTranscriptTests. passed" /tmp/dsh-core-test.log && grep -q "with 0 failures" /tmp/dsh-core-test.log && ! grep -q "error:" /tmp/dsh-core-test.log
+    transcript-layout-guard:
+      text: 聊天记录列表不含惰性容器（delta-tech macos-transcript-eager-layout 的可执行落点）。改前实跑：grep LazyVStack 在 ChatView.swift、RoomChatView.swift、AgentChatView.swift 各 1 处。实现后期望：EXIT=0。
+      status: complete
+      command: cd /Users/zwmac/Code/dsh-anywhere && ! grep -rn "LazyVStack\|LazyHStack" macos/App/Sources/DshAnywhereApp/ChatView.swift macos/App/Sources/DshAnywhereApp/RoomChatView.swift macos/App/Sources/DshAnywhereApp/AgentChatView.swift macos/App/Sources/DshAnywhereApp/TranscriptView.swift
+    app-build:
+      text: swift build --package-path macos/App 在 macOS 本机编译通过（tech macos-app-local-build-before-ci）。改前实跑（2026-12-07）：EXIT=0 基线可编译（Build complete 12.86 秒）。实现后期望：EXIT=0。
+      status: complete
+      command: cd /Users/zwmac/Code/dsh-anywhere && swift build --package-path macos/App > /tmp/dsh-app-build.log 2>&1 && tail -1 /tmp/dsh-app-build.log | grep -q "Build complete"
+    l10n-scan:
+      text: App 源码未本地化中文字面量为零（macos-l10n-a11y 门禁），新增文案一律经 I18n.tr 双语。改前实跑：基线通过（EXIT=0，Test Files 1 passed）。实现后期望：EXIT=0。
+      status: complete
+      command: cd /Users/zwmac/Code/dsh-anywhere && npx vitest run scripts/macos-l10n-check.test.mts > /tmp/dsh-l10n.log 2>&1 && grep -qE "Test Files[[:space:]]+1 passed" /tmp/dsh-l10n.log
+    ui-verification:
+      text: 本机实机验收（以 CFFIXED_USER_HOME 隔离副本连接真实远端，只向调试进程发辅助功能动作，只读不发送消息）：用本机 debug 构建启动，截取主窗口（侧栏 + 对话区），对照网页端 DS Bot 的样式资源与界面目检核对——正文 16pt/行高 26、侧栏名称 14/摘要 13、形象头像与网页端同形象同颜色、检查器默认收起、自动打开上次聊天、未分组下无删除确认条；上翻离底后「回到最新」胶囊出现、点按回到底部后消失；滚到最顶点「加载更早」后从新载入的开头显示并提示已到最早；点搜索按钮后焦点进入搜索框；检查器可开可合。会改变真实会话状态或需要外部事件推动的场景（流式贴底、上翻阅读时来消息不跳、容器尺寸变化与上方行变高时阅读位置保持），用离屏动态验证工具覆盖——它直接编译 App 源码，用真实滚动容器、程序化滚动与像素取样断言，并对实机发现的每项缺陷做「旧代码失败 / 新代码通过」的反向对照。证据截图目录由环境变量 DSH_MAC_UI_EVIDENCE_DIR 指定，至少含 sidebar.png、chat.png、chat-scrolled.png 三张。改前实跑：基线截图正文为 13pt 系统默认、头像为纯色圆、检查器常驻、未分组下显示删除确认条。实现后期望：EXIT=0 且三张截图存在。实机记录（2026-12-08，最终构建）：胶囊出现与消失、加载更早（按钮换成已到最早、从最早一条开头显示）、搜索聚焦、检查器开合、自动打开上次聊天、检查器默认收起均通过；离底阅读时开合检查器一项最初在实机上发现缺陷（跳到底部并丢失离底状态），修复后实机复验通过——打开检查器、关闭检查器、窗口缩小再恢复，读的都是同一段内容，关闭检查器后与恢复窗口后的截图和之前逐字节相同，「回到最新」全程显示、点按后消失；修复前后各留一套离屏结果（旧代码 3 项失败，新代码 32 项全过）。
+      status: complete
+      command: cd /Users/zwmac/Code/dsh-anywhere && test -n "$DSH_MAC_UI_EVIDENCE_DIR" && test -s "$DSH_MAC_UI_EVIDENCE_DIR/sidebar.png" && test -s "$DSH_MAC_UI_EVIDENCE_DIR/chat.png" && test -s "$DSH_MAC_UI_EVIDENCE_DIR/chat-scrolled.png"
+    full-regression:
+      text: config.yaml review_evidence.project_regression.command 原文完整回归（npm ci → typecheck → build → test:coverage → test:e2e → android core → swift test macos/Core → dotnet test windows/Core → go test tools/diagfix）。本机 darwin 27.2 工具链实测（2026-12-08）：dotnet 10.0.404 装在 ~/.dotnet 但不在 PATH（原文命令找不到 dotnet，需先把它加进 PATH）；macOS 的 TMPDIR 是 /private/var 的符号链接，scripts/release.test.mts 的 spawn-Runner 用例对 pwd 做字面比较，test:coverage 需以物理路径设 TMPDIR 才通过；~/.gradle 原为指向未挂载外置盘的悬空链接（Gradle 无法建锁文件），已改为内置盘真实目录，android core 测试通过；notify-feishu 未安装（团队工具，应在 ~/.local/bin），go test tools/diagfix 的 TestNotifyCardValid 失败。分段结果：npm ci、typecheck、build、test:coverage（387 用例，行覆盖率 88.98%，门槛 80%）、test:e2e（44 用例）、android core、swift test macos/Core（400 用例 0 failures）、dotnet test windows/Core（121 用例）均通过，最后一步 go test 因缺 notify-feishu 失败——原文命令在本机因这三处环境差异整体不通过。按 config.yaml unavailable_behavior 归档受阻，须由人补齐 notify-feishu 并在本机按原文重跑，或在 Linux 开发机提供完整回归证据，不得以分段结果冒充完整回归。
+      status: pending
+  Verification:
+    scope-guard:
+      text: 越界守卫：本 change 不碰 android、windows、src、package.json、package-lock.json、.github/workflows。实现完成后期望 git status 对这些路径无输出；有输出即越界停手。
+      status: pending
+      command: cd /Users/zwmac/Code/dsh-anywhere && test -z "$(git status --porcelain -- android windows src package.json package-lock.json .github)"
+    verify-gate:
+      text: strict verify 门：实现完成且全部任务完成后 verify 输出 valid:true。
+      status: pending
+      command: cd /Users/zwmac/Code/dsh-anywhere && strict-spec-cli verify macos-web-parity-ui > /tmp/dsh-verify.log 2>&1 && grep -q "\"valid\":true" /tmp/dsh-verify.log
+testing_gates:
+  validation_task: ui-verification
+  unit_test_task: core-swift-tests

@@ -1,0 +1,102 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: macos-team-chat
+scene:
+  title: macOS 原生客户端浏览团队列表并阅读、翻阅与发送对话
+  area: macos
+  actors:
+    - name: 用户
+      role: 在 Mac 上浏览 Bot 列表、阅读对话、翻阅历史与发送消息，并与网页端 DS Bot 对照
+    - name: DSH Anywhere (macOS)
+      role: 原生客户端，以与网页端 DS Bot 一致的布局、头像与字号呈现团队列表和对话，并保证阅读位置稳定
+    - name: DS-Bot 远端
+      role: 提供团队 state、聊天历史分页与实时事件流
+  preconditions:
+    - 用户已在 macOS 14+ 启动原生版 DSH Anywhere 并完成会话建立
+operations:
+  ADDED:
+    exception_flows:
+      stream-while-reading-history:
+        trigger: 用户正在向上翻阅历史时新消息或流式输出到达
+        steps:
+          count-new-messages:
+            action: 正在阅读的消息保持在原位不动，新内容只在「N 条新消息」按钮上计数，点按后回到最新
+            covered_by:
+              - spec_id: macos-app
+                requirement_id: macos-bot-chat-shell
+      feed-rotation-or-refresh:
+        trigger: feed 连接轮换后续传未获确认，或后台刷新重新拉取首页
+        steps:
+          refresh-keeps-position:
+            action: 当前聊天重新加载并补齐期间消息，阅读位置不发生跳动
+            covered_by:
+              - spec_id: macos-app
+                requirement_id: feed-status-and-lifecycle
+              - spec_id: macos-app
+                requirement_id: macos-bot-chat-shell
+      connection-lost:
+        trigger: 会话断开、过期或连接失败
+        steps:
+          sidebar-keeps-last-list:
+            action: 侧栏保持最后一次显示的列表，主界面显示重连状态或对应的重新认证、错误页面
+            covered_by:
+              - spec_id: macos-app
+                requirement_id: macos-team-sidebar-shell
+              - spec_id: macos-app
+                requirement_id: session-expired-reauth
+    main_flow:
+      open-team:
+        action: 连接成功后主窗口左侧显示团队侧栏、中间显示对话区，并自动打开上次查看的聊天（没有则第一个条目），右侧检查器默认收起
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-shell-three-column
+      browse-sidebar:
+        action: 用户在侧栏看到主 Bot 名片、分组与条目（形象头像、名称、单行摘要、未读点与工作状态点），点击或用方向键选中条目即切换到对应对话
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-team-sidebar-shell
+          - spec_id: macos-app
+            requirement_id: macos-avatar-marks
+      read-conversation:
+        action: 对话区以居中限宽的内容列显示消息气泡、每条消息下方的时间与按时间插入的居中分隔行，正文与输入文字约 16 点，与网页端 DS Bot 一致
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-bot-chat-shell
+          - spec_id: macos-app
+            requirement_id: macos-web-typography
+      receive-stream:
+        action: Bot 流式回复时新内容贴底跟随且画面不跳动；发送消息后发送箱行与服务端确认的气泡出现在同一位置
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-bot-chat-shell
+      load-earlier:
+        action: 用户点列表顶部的「加载更早」后更早消息插入顶部，当前阅读位置保持不动；到最早时显示已到最早
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-bot-chat-shell
+      open-inspector:
+        action: 用户经工具栏或聊天头部打开右侧检查器，查看 Bot 详情或进行旁路提问
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-shell-three-column
+          - spec_id: macos-app
+            requirement_id: macos-side-chat-shell
+      scroll-long-history:
+        action: 用户在长聊天中连续上翻或下翻去读更早或更晚的内容，画面只随滚动移动，不出现错位或跳动；离底后到达的新消息不改变正在读的位置
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-bot-chat-shell
+      send-message:
+        action: 用户在底部输入框输入并按团队偏好的按键发送，输入为空时发送不可用；发送后视图回到最新消息处
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-bot-chat-shell
+      toggle-inspector-while-reading:
+        action: 用户离底阅读时开合检查器或缩放窗口，正在读的内容保持原位，「回到最新」按钮照旧显示
+        covered_by:
+          - spec_id: macos-app
+            requirement_id: macos-bot-chat-shell
+  MODIFIED: {}
+  REMOVED: {}

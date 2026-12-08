@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    new-messages-jump:
+      strength: MUST
+      statement: 在私聊与群聊中离最新消息较远时，消息列表角落显示「回到最新」按钮；此期间有新消息到达时按钮显示「N 条新消息」（N 为离开底部后新到的条数）；点按后滚动到最新并清零；停在底部附近时不显示按钮，新消息照常显示。离底阈值按平台：Android 与 Windows 约为 600 密度无关像素（离底距离为估算值）；macOS 的离底距离按实际布局精确测量，与网页端 DS Bot 一致取 25 点——上翻超过 25 点后不再被新消息或流式输出拽回底部，贴底与否只看用户滚动产生的距离，自己发送消息后回到贴底。平台差异：Android 按钮悬浮于列表右下；macOS 显示在消息列表右下角。
+      scenarios:
+        count-new-while-away:
+          - GIVEN: 正停留在某聊天历史较上方（离底部较远）
+          - WHEN: 该聊天陆续到达 3 条新消息
+          - THEN: 右下按钮显示「3 条新消息」，点按后滚动到最新并清零；回到底部附近后按钮消失
+        macos-threshold-follows-web:
+          - GIVEN: 在 macOS 上停留在某 Bot 聊天底部，Bot 正在流式回复
+          - WHEN: 向上翻 30 点阅读，稍后再向下翻回到距底 25 点以内
+          - THEN: 上翻后视图停在原地不被流式输出拽回底部并出现「回到最新」按钮；回到距底 25 点以内后恢复贴底，后续内容继续跟到底
+  REMOVED: {}

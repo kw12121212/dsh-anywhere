@@ -1,0 +1,55 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: macos-web-parity-ui
+approach:
+  - 字号：DesignSystem 新增 TypeScale 刻度（对齐网页端 DS Bot 的 16/14/13/12/11 与 Markdown 标题比例），主窗口各视图与停靠区卡片、聊天通知条统一取用；设置与工具窗口根视图注入 14pt 默认字体。消息列表：新建共享的 TranscriptView——ScrollView + 非惰性 VStack，全部已渲染行参与真实布局，同时渲染的行数有上限且渲染段随视口移动；贴底规则照搬网页端宿主（离底 25 点以内算贴底，贴底时内容变化跟到底，离底时不动，自己发消息后回到贴底）；渲染段移动、刷新合并、窗口缩放与「加载更早」之后，把变化前压着视口上缘的那一行按原位置放回；Markdown 解析结果按内容缓存。行模型、渲染区间与时间/分隔规则、稳定 id 在 DshCore 以纯函数实现并 swift test 锁定。对话区：内容列居中限宽 960pt，气泡 12 圆角 7×12 内边距取团队主题气泡色，消息下方时间与居中分隔行，顶部聊天名片与状态行，底部圆角输入卡。头像：网页端 CHARACTERS（body 路径、paints、eyes）、INKS/GRADIENTS、别名与 fnv1a 默认形象/颜色规则移植到 DshCore（路径字符串解析为折线点集），App 用 Path/Canvas 绘制并把眼睛作为镂空。侧栏：保留 NavigationSplitView 列容器（沿用侧栏拖动调宽、自动收起与窗口状态记忆），列内改为与网页端一致的自绘单列：顶部按钮行与常驻搜索框、主 Bot 名片、分组与条目行、底部圆形入口；键盘 ↑/↓ 经侧栏焦点按键处理，选中仍走 selectChatById。外壳：检查器默认值改为收起；首次进入在线状态时按上次聊天或第一个条目自动选中。
+decisions:
+  eager-transcript-over-lazy-stack:
+    decision: 消息记录一律用非惰性 VStack，同时渲染的行数限制在 400 条以内且渲染段随视口移动；渲染段移动、刷新合并与窗口缩放时把压着视口上缘的行按变化前的位置放回
+    rationale: 惰性容器的未实例化行只有估算高度，估算在滚动与流式过程中被逐个修正，正是跳动的来源；非惰性布局下位置恒为实测值，锚点才有确定含义。行数上限防止长历史下布局开销过大；上限内的渲染段若固定在末尾，上翻到段首就无内容可看，所以段必须跟着视口走，而段移动会改变视口上方的内容，必须复位
+  load-earlier-by-button-anchored:
+    decision: 更早分页由列表顶部的「加载更早」按钮触发，点按前记下首个完整可见行及其位置，插入后把它放回原位；停在最顶时从新载入的这一段开头显示
+    rationale: 与网页端 DS Bot 的「加载更早」一致；显式按钮避免滚到顶部自动加载造成的连锁触发。按行对到视口顶部会错掉该行原本露出的一截，按变化前的位置复位才不动；停在列表最顶时用户要看的是新载入的更早消息
+  web-shapes-in-dshcore:
+    decision: 形象表、别名、颜色与按 id 取默认形象/颜色的哈希规则放在 DshCore，App 只负责把折线点集画出来
+    rationale: 纯 Foundation 逻辑下沉 Core 才能进 Linux 回归（tech pure-logic-in-macos-core）；哈希用 32 位整数运算实现，与网页端 fnv1a 及 mulberry32 摘要逐步等价，swift test 以网页端实际结果作夹具锁定两端默认外观一致
+  inspector-opt-in:
+    decision: 检查器默认收起，经工具栏、聊天名片或 ⌥⌘I 打开；开合状态照旧写入窗口状态
+    rationale: 网页端没有常驻右栏，常驻的空检查器让对话区窄了四分之一且显得空；已有保存状态的用户保持其原有开合，不受默认值变化影响
+  auto-open-last-or-first-chat:
+    decision: 进入在线状态后自动选中上次查看的聊天，没有则选中侧栏第一个条目
+    rationale: 网页端打开即显示对话，Mac 端停在「选择一个聊天」空状态是与网页端不一致、最令使用者疑惑的一处；复用既有的 selectChatById 保证已读标记与提醒抑制语义不变
+  keep-splitview-container:
+    decision: 侧栏继续放在 NavigationSplitView 的列容器里，只替换列内内容与背景
+    rationale: 列容器已承担拖动调宽、窗口收窄自动收起、⌘侧栏按钮与窗口状态记忆（规格 macos-window-state-memory），自绘容器要重做这些既有已验收行为；列内背景以主题色实底覆盖系统材质即可得到网页端的实色左栏
+  follow-rules-from-web-host:
+    decision: 贴底判定照搬网页端宿主：离底 25 点以内算贴底，贴底与否只由用户滚出的距离改变，自己发消息后回到贴底
+    rationale: 网页端宿主用 useScrollFollow(…, 25) 加 movedByReader 区分用户滚动与内容增长。原 600 阈值是为估算距离留的余量：距离改为精确测量后，它让上翻不到一屏的用户在流式输出时被反复拽回底部；而按内容变化之后量到的距离判定，一次到位的大段内容又会把贴底状态翻掉
+  anchor-by-fractional-scroll-anchor:
+    decision: 阅读位置复位用 scrollTo 的分数锚点，y = 原顶边 / (容器高 − 行占高)
+    rationale: ScrollViewReader 只能把某一行对到视口的固定位，钉到顶部最多错一整行高。实测分数锚点把行顶对到 y × (容器高 − 该行占的高度)，负值与大于 1 都不裁剪、结果取整到半点；离屏连拍验证复位与新布局落在同一帧，误差不超过 0.25 点
+  reading-anchor-across-changes:
+    decision: 阅读位置复位以阅读锚点为准：最近一次滚动决策之后量到的、压着视口上缘的行及其位置。容器尺寸变化（检查器开合、窗口缩放）、渲染段移动与上方行变高都把锚点放回原位；逐帧动画期间锚点不变。尚未决策的那一帧量到的离底距离与可见位置不回报，决策没引起滚动才按实际回报
+    rationale: 实机跟踪发现检查器开合时阅读位置丢失：第一帧只变宽度、行位置回调不触发，旧实现按「变化前布局」取到的是早先窗口调整时留存的旧帧，视图被拽到列表末尾；落地后过渡帧量到「离底 −4」立刻判为贴底，其后十几帧宽度动画一路跟到底。锚点只从决策之后的帧里取，连续变化期间才稳定；距离与可见位置延后到决策之后，瞬移才不会被当成用户滚动。离屏场景在旧代码上复现（锚点行移出视口、离底状态丢失），修复后通过
+  pill-reactivity-by-revision:
+    decision: 「回到最新 / N 条新消息」胶囊的文案经版本号刷新：贴底状态每变一次，模型自增 jumpRevision，视图读 jumpLabel 时对它建立依赖
+    rationale: JumpButton 是不可观察的纯逻辑类。旧的惰性列表每帧把滚动位置写进 @State，整棵视图跟着重画，胶囊是靠这个副作用才出现的；列表改为不再逐帧刷新后胶囊从不出现，实机上翻后才发现。三个模型里改动贴底状态的调用全部经同一个入口包一层，文案没变就不打扰视图；离屏用像素采样验证胶囊可见性，反向对照（直接读不可观察的 label）稳定复现不出现
+alternatives:
+  - option: 保留 LazyVStack 并给每行提供估算高度
+    reason: 估算再准也只是估算：未渲染过的行在实例化时仍会改变总高度，跳动只是减轻而不能消除
+  - option: 改用 AppKit NSScrollView + NSHostingView 逐行承载消息
+    reason: 能完全掌控滚动锚点，但要重写流式跟随、分页、回到最新与发送箱的全部交互，NSHostingView 尺寸失效回灌也易引入布局环，风险与工作量远超本次需要
+  - option: 把网页端 DS Bot 用 WKWebView 嵌进应用
+    reason: 会话 cookie 与凭据隔离、附件拖放、原生菜单与无障碍等既有原生能力都要另起一套，且违背 macos-app-network-and-storage-boundary 的传输边界
+  - option: 保持 600 的离底阈值，只修渲染段移动时的复位
+    reason: 阈值是独立的跳动来源：流式输出时用户上翻不到一屏就被每一段新文字拽回底部，与复位是否精确无关
+risks:
+  - 非惰性布局在极长历史下布局开销上升：以同时渲染行数上限兜底，超出部分不进入渲染
+  - 本机 Xcode 产物链接 SDK 14.0 而 CI 为 26.5，控件渲染有差异（tech macos-ui-verification-matches-ci-link-sdk）：验收时注明产物版本并用 vtool 改写复核
+  - 形象为 SVG 路径折线近似绘制，圆弧处与网页端可能有亚像素差异：路径步长足够密时肉眼不可辨
+  - 时间分隔行规则（跨天或间隔一小时）是按网页端截图推断的近似，网页端源码未给出阈值：以 DshCore 测试锁定本端行为，后续如与网页端不一致只改常量
+  - 分数锚点的语义与回调顺序（行位置回调先于 onChange）依赖 SwiftUI 当前实现：以离屏动态验证场景与 DshCore 渲染区间用例锁定，系统升级后需复跑
+  - 离屏验证覆盖不了真机的手势手感与「回到最新」的滚动动画：须在真实 App 里验收
+  - 逐帧动画期间的位置保持依赖每一步都按同一锚点放回：以离屏场景（逐帧变窄变宽、上方行变高）与实机开合检查器锁定，系统升级后需复跑

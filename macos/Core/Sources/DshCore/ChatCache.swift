@@ -226,6 +226,13 @@ public final class JumpButton {
         jumping = false
     }
 
+    /// 用户自己发了消息：回到贴底——不算跳转动画，新内容即时跟到底（与网页端 ownInput → followTail 一致）。
+    public func resumeFollowing() {
+        jumping = false
+        away = false
+        newCount = 0
+    }
+
     /// 按钮文案；不显示时为 nil。
     public var label: String? {
         if !away { return nil }

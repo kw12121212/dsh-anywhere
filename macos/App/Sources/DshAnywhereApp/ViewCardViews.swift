@@ -119,7 +119,7 @@ private struct TextView: View {
 
     var body: some View {
         Text(ViewCard.text(node["text"], ctx.lookup))
-            .font(.callout)
+            .font(TypeScale.secondary)
             .foregroundStyle(node.string("tone") == "muted" ? Color.secondary : Color.primary)
             .fixedSize(horizontal: false, vertical: true)
     }
@@ -132,14 +132,14 @@ private struct MetricView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(ViewCard.text(node["label"], ctx.lookup))
-                .font(.caption)
+                .font(TypeScale.caption)
                 .foregroundStyle(.secondary)
             Text(ViewCard.text(node["value"], ctx.lookup))
-                .font(.title3.weight(.semibold))
+                .font(TypeScale.h3)
                 .foregroundStyle(toneColor)
             if let caption = node["caption"] {
                 Text(ViewCard.text(caption, ctx.lookup))
-                    .font(.caption2)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
             }
         }
@@ -170,7 +170,7 @@ private struct TableView: View {
             GridRow {
                 ForEach(Array(cols.enumerated()), id: \.offset) { _, c in
                     Text(c.string("label") ?? "")
-                        .font(.caption.weight(.semibold))
+                        .font(TypeScale.tableHead)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -179,7 +179,7 @@ private struct TableView: View {
                     GridRow {
                         ForEach(Array(cols.enumerated()), id: \.offset) { i, _ in
                             Text(i < cells.count ? ViewCard.tableCell(cells[i], ctx.lookup) : "")
-                                .font(.callout)
+                                .font(TypeScale.table)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -199,19 +199,19 @@ private struct ProgressSectionView: View {
         VStack(alignment: .leading, spacing: 3) {
             if let label = node["label"] {
                 Text(ViewCard.text(label, ctx.lookup))
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
             }
             ProgressView(value: percent, total: 100)
             HStack(spacing: 6) {
                 if let valueLabel = node["valueLabel"] {
                     Text(ViewCard.text(valueLabel, ctx.lookup))
-                        .font(.caption)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
                 Text("\(Int(percent.rounded()))%")
-                    .font(.caption.monospacedDigit())
+                    .font(TypeScale.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
             }
         }
@@ -228,7 +228,7 @@ private struct CalloutView: View {
                 .fill(tint)
                 .frame(width: 3)
             Text(ViewCard.text(node["text"], ctx.lookup))
-                .font(.callout)
+                .font(TypeScale.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(8)
@@ -259,7 +259,7 @@ private struct SourcesView: View {
                         HStack(spacing: 4) {
                             Image(systemName: "safari")
                             Text(label)
-                            Text(urlRaw).font(.caption2).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                            Text(urlRaw).font(TypeScale.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
                         }
                     }
                     .buttonStyle(.link)
@@ -284,12 +284,12 @@ private struct DeepChartView: View {
                     donutLegend(chart)
                 } else if let unit = chart.unit {
                     Text(I18n.tr("单位：\(unit)", "Unit: \(unit)"))
-                        .font(.caption2)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
                 if let caption = chart.caption {
                     Text(caption)
-                        .font(.caption2)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -348,7 +348,7 @@ private struct DeepChartView: View {
                         .annotation(position: .overlay) {
                             if value > 0 {
                                 Text(category)
-                                    .font(.caption2)
+                                    .font(TypeScale.micro)
                                     .foregroundStyle(.white)
                             }
                         }
@@ -384,7 +384,7 @@ private struct FlexibleWrap: View {
             ZStack(alignment: .topLeading) {
                 ForEach(Array(items.enumerated()), id: \.offset) { _, item in
                     Text(item)
-                        .font(.caption2)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                         .padding(.trailing, 10)
                         .alignmentGuide(.leading) { d in
@@ -435,10 +435,10 @@ private struct SliderInputView: View {
         let value = current
         VStack(alignment: .leading, spacing: 3) {
             HStack {
-                Text(node.string("label") ?? id).font(.caption).foregroundStyle(.secondary)
+                Text(node.string("label") ?? id).font(TypeScale.caption).foregroundStyle(.secondary)
                 Spacer()
                 Text(displayNumber(value) + (node.string("unit").map { " \($0)" } ?? ""))
-                    .font(.callout.monospacedDigit())
+                    .font(TypeScale.secondary.monospacedDigit())
             }
             Slider(
                 value: Binding(
@@ -490,7 +490,7 @@ private struct NumberInputView: View {
     var body: some View {
         let value = current
         HStack(spacing: 8) {
-            Text(node.string("label") ?? id).font(.caption).foregroundStyle(.secondary)
+            Text(node.string("label") ?? id).font(TypeScale.caption).foregroundStyle(.secondary)
             Spacer()
             Button {
                 ctx.setInput(id, .number(normalize(value - (step ?? 1))))
@@ -499,7 +499,7 @@ private struct NumberInputView: View {
             }
             .buttonStyle(.borderless)
             Text(ViewFormula.show(.number(value)))
-                .font(.callout.monospacedDigit())
+                .font(TypeScale.secondary.monospacedDigit())
                 .frame(minWidth: 48)
             Button {
                 ctx.setInput(id, .number(normalize(value + (step ?? 1))))
@@ -508,7 +508,7 @@ private struct NumberInputView: View {
             }
             .buttonStyle(.borderless)
             if let unit = node.string("unit") {
-                Text(unit).font(.caption).foregroundStyle(.secondary)
+                Text(unit).font(TypeScale.caption).foregroundStyle(.secondary)
             }
         }
     }
@@ -530,7 +530,7 @@ private struct ChoiceInputView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(node.string("label") ?? id).font(.caption).foregroundStyle(.secondary)
+            Text(node.string("label") ?? id).font(TypeScale.caption).foregroundStyle(.secondary)
             ForEach(Array(options.enumerated()), id: \.offset) { _, opt in
                 let value = ViewCard.choiceValue(opt)
                 Button {
@@ -602,9 +602,11 @@ private struct OptionsAnswerView: View {
                     )) {
                         HStack(spacing: 6) {
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(opt.label).foregroundStyle(.primary)
+                                Text(opt.label)
+                                    .font(TypeScale.windowBodyStrong)
+                                    .foregroundStyle(.primary)
                                 if let d = opt.description {
-                                    Text(d).font(.caption2).foregroundStyle(.secondary)
+                                    Text(d).font(TypeScale.caption).foregroundStyle(.secondary)
                                 }
                             }
                             Spacer()
@@ -621,9 +623,11 @@ private struct OptionsAnswerView: View {
                             Image(systemName: "circle")
                                 .foregroundStyle(Color.secondary)
                             VStack(alignment: .leading, spacing: 1) {
-                                Text(opt.label).foregroundStyle(.primary)
+                                Text(opt.label)
+                                    .font(TypeScale.windowBodyStrong)
+                                    .foregroundStyle(.primary)
                                 if let d = opt.description {
-                                    Text(d).font(.caption2).foregroundStyle(.secondary)
+                                    Text(d).font(TypeScale.caption).foregroundStyle(.secondary)
                                 }
                             }
                             Spacer()
@@ -694,7 +698,7 @@ private struct FormAnswerView: View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(list) { field in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(field.label).font(.caption).foregroundStyle(.secondary)
+                    Text(field.label).font(TypeScale.caption).foregroundStyle(.secondary)
                     if field.multiline {
                         TextField(field.placeholder ?? "", text: binding(field), axis: .vertical)
                             .lineLimit(2...5)

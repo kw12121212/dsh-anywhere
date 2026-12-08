@@ -9,7 +9,13 @@ struct SideChatPanelView: View {
 
     private var side: SideChatModel { model.sideChat }
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var questionText = ""
+
+    /// 当前团队主题调色板（气泡与表面色由它派生）。
+    private var palette: TeamPrefs.Palette {
+        TeamPrefs.currentPalette(model.snapshot.stateRaw, dark: colorScheme == .dark)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -20,23 +26,23 @@ struct SideChatPanelView: View {
                 if side.hasWorking {
                     Button(I18n.tr("取消回答", "Cancel answer")) { side.cancel() }
                         .buttonStyle(.link)
-                        .font(.caption)
+                        .font(TypeScale.caption)
                 }
                 Button(I18n.tr("新会话", "New")) { side.newSide() }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(TypeScale.caption)
                 Button(I18n.tr("关闭", "Close")) { side.close() }
                     .buttonStyle(.link)
-                    .font(.caption)
+                    .font(TypeScale.caption)
             }
             .padding(10)
             Divider()
             if let notice = side.notice {
                 HStack {
-                    Text(notice).font(.caption2).foregroundStyle(.secondary).lineLimit(2)
+                    Text(notice).font(TypeScale.caption).foregroundStyle(.secondary).lineLimit(2)
                     Spacer()
                     Button(I18n.tr("关闭", "Close")) { side.dismissNotice() }
-                        .buttonStyle(.link).font(.caption2)
+                        .buttonStyle(.link).font(TypeScale.caption)
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
@@ -77,7 +83,7 @@ struct SideChatPanelView: View {
                 .frame(minHeight: 40, maxHeight: 120)
                 HStack {
                     Text(I18n.tr("基于目前进度回答，未运行任何工具；不接受附件", "Answers from current progress, no tools; attachments not supported"))
-                        .font(.caption2)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Button(I18n.tr("提问", "Ask")) {
@@ -100,16 +106,16 @@ struct SideChatPanelView: View {
     private var hintBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let pending = side.pendingQuestion {
-                BubbleView(markdown: pending, fromUser: true)
+                BubbleView(markdown: pending, fromUser: true, palette: palette)
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text(I18n.tr("提问中…", "Asking…"))
-                        .font(.caption)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
             } else {
                 Text(I18n.tr("旁路提问基于 Bot 目前进度回答，不运行工具、不打断它正在做的事。", "Side answers use the Bot's current progress without tools or interrupting its work."))
-                    .font(.caption)
+                    .font(TypeScale.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -118,16 +124,16 @@ struct SideChatPanelView: View {
 
     private func qaBlock(_ pair: SideChatModel.QAPair) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            BubbleView(markdown: pair.question, fromUser: true)
+            BubbleView(markdown: pair.question, fromUser: true, palette: palette)
             if pair.working {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
                     Text(I18n.tr("回答中…", "Answering…"))
-                        .font(.caption)
+                        .font(TypeScale.caption)
                         .foregroundStyle(.secondary)
                 }
             } else if let answer = pair.answer {
-                BubbleView(markdown: answer, fromUser: false)
+                BubbleView(markdown: answer, fromUser: false, palette: palette)
             }
         }
     }

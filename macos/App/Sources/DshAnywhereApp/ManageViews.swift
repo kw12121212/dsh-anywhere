@@ -394,13 +394,12 @@ struct BotDetailPanelView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 8) {
-                        Circle()
-                            .fill(BotPalette.displayColor(profile.color))
-                            .frame(width: 28, height: 28)
+                        // 形象头像（macos-avatar-marks）：照片优先，否则形象。
+                        BotAvatar(look: profile.look, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(profile.name).font(.headline)
                             Text(subtitle(profile))
-                                .font(.caption)
+                                .font(TypeScale.caption)
                                 .foregroundStyle(.secondary)
                         }
                     }
@@ -654,11 +653,11 @@ struct BotSettingsSheet: View {
                             enabled: !manage.busy("\(botId):look")
                         ) { picker = .look }
                         HStack(spacing: 10) {
-                            AvatarPhotoThumb(photo: p.photo, color: p.color, size: 44)
+                            BotAvatar(look: p.look, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(I18n.tr("照片头像", "Photo avatar"))
                                 Text(p.hasPhoto ? I18n.tr("已设照片头像", "Photo avatar set") : I18n.tr("未设照片，显示形象", "No photo; the character is shown"))
-                                    .font(.caption2)
+                                    .font(TypeScale.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()

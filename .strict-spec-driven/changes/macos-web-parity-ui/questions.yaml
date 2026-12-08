@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: macos-web-parity-ui
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. What a sufficient answer contains: who is affected, what they do today instead, and how often. What it changes: this becomes the proposal why.'
+    answer: 需求方 2026-12-07 原话：Mac 平台（1）字体字号太小，看不清；（2）对话不流畅，跳来跳去；（3）界面与 Web 端不一致，使用者会疑惑。影响对象是在 Mac 上使用原生客户端的本人。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: Which observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. What a sufficient answer contains: what a person will see once this is done. What it changes: this becomes the delta spec scenarios and the acceptance evidence.'
+    answer: 需求方原话：字号看得清；对话流畅不跳；Mac 界面参考 Web 端重新设计后「力求尽量一致，避免使用者疑惑」——即在 Mac 上看到的布局、头像、字号与 Web 端 DS Bot 一致。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. What a sufficient answer contains: the concrete event that made this surface now. What it changes: it is weighed at review before archive.'
+    answer: 需求方 2026-12-07 在 Mac 上同时使用原生客户端与 Web 端 DS Bot 后提出，要求一并解决三件事。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on. A "non-goal" is something the change must leave alone. What it changes: these become the proposal unchanged_behavior items.'
+    answer: 需求方原话：参考的是 DS Bot 的 Web 界面，不是 dsh 经典界面——不照搬 dsh 经典 UI。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings. What it changes: this fixes the scope boundary before any code is written.'
+    answer: 「web ui」指经 dsh-url 打开的网页上由 ds-bot 插件呈现的 DS Bot 界面（标题 DS Bot，左栏 Bot 列表 + 中间对话），不是 dsh 经典会话界面；「重新设计」指 macOS 原生界面向它看齐，而不是把网页嵌进应用。
+    status: resolved
+    kind: requirement
+    answered_by: human
