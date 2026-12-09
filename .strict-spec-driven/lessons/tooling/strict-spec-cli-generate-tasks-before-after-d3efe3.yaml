@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: strict-spec-cli-generate-tasks-before-after-d3efe3
+  title: strict-spec-cli generate tasks 的 --before/--after 锚点必须在同一分区内，测试任务无法锚到实现任务之前
+category: tooling
+status: active
+created_at: '2026-12-09T14:19:35.619Z'
+updated_at: '2026-12-09T14:19:35.619Z'
+context: 为缺陷修复变更 fix-macos-stop-member-room-id 生成任务清单，按 strict-spec-bugfix 的要求把失败的回归测试任务排在生产修复之前
+observation: 用 --testing --task stop-payload-regression 生成测试任务后，对 --implementation --task core-stop-member-payload 传 --after stop-payload-regression，CLI 以 exit 1 报错：anchor task 'stop-payload-regression' is in section 'Testing', not 'Implementation'; an anchor must be in the same section
+takeaway: generate tasks 的锚点只在同一分区内生效，Testing 与 Implementation 任务之间的先后关系无法用 --before/--after 表达；先红后绿的顺序靠实际执行顺序与设计记录保证，不要跨分区加锚点
+applies_when: 用 strict-spec-cli generate tasks 排列任务顺序，且想让一个 Testing 任务排在 Implementation 任务之前（或反之）时
+occurrences:
+  - origin: fix-macos-stop-member-room-id
+    date: '2026-12-09'
+    evidence: 2026-12-09 生成任务清单时该调用 exit 1，去掉 --after 后通过
