@@ -130,6 +130,10 @@ areas:
       title: macOS 原生客户端首次设置、标准设置窗口与 Electron 配置迁移
       status: draft
       path: .strict-spec-driven/scenes/macos/macos-setup-and-settings.yaml
+    macos-team-chat:
+      title: macOS 原生客户端浏览团队列表并阅读、翻阅与发送对话
+      status: draft
+      path: .strict-spec-driven/scenes/macos/macos-team-chat.yaml
   release:
     release-new-version:
       title: 发布新版本

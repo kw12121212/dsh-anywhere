@@ -63,16 +63,16 @@ sections:
       status: complete
       command: cd /Users/zwmac/Code/dsh-anywhere && test -n "$DSH_MAC_UI_EVIDENCE_DIR" && test -s "$DSH_MAC_UI_EVIDENCE_DIR/sidebar.png" && test -s "$DSH_MAC_UI_EVIDENCE_DIR/chat.png" && test -s "$DSH_MAC_UI_EVIDENCE_DIR/chat-scrolled.png"
     full-regression:
-      text: config.yaml review_evidence.project_regression.command 原文完整回归（npm ci → typecheck → build → test:coverage → test:e2e → android core → swift test macos/Core → dotnet test windows/Core → go test tools/diagfix）。本机 darwin 27.2 工具链实测（2026-12-08）：dotnet 10.0.404 装在 ~/.dotnet 但不在 PATH（原文命令找不到 dotnet，需先把它加进 PATH）；macOS 的 TMPDIR 是 /private/var 的符号链接，scripts/release.test.mts 的 spawn-Runner 用例对 pwd 做字面比较，test:coverage 需以物理路径设 TMPDIR 才通过；~/.gradle 原为指向未挂载外置盘的悬空链接（Gradle 无法建锁文件），已改为内置盘真实目录，android core 测试通过；notify-feishu 未安装（团队工具，应在 ~/.local/bin），go test tools/diagfix 的 TestNotifyCardValid 失败。分段结果：npm ci、typecheck、build、test:coverage（387 用例，行覆盖率 88.98%，门槛 80%）、test:e2e（44 用例）、android core、swift test macos/Core（400 用例 0 failures）、dotnet test windows/Core（121 用例）均通过，最后一步 go test 因缺 notify-feishu 失败——原文命令在本机因这三处环境差异整体不通过。按 config.yaml unavailable_behavior 归档受阻，须由人补齐 notify-feishu 并在本机按原文重跑，或在 Linux 开发机提供完整回归证据，不得以分段结果冒充完整回归。
-      status: pending
+      text: config.yaml review_evidence.project_regression.command 原文完整回归（npm ci → typecheck → build → test:coverage → test:e2e → android core → swift test macos/Core → dotnet test windows/Core → go test tools/diagfix）。本机 darwin 27.2 工具链实测（2026-12-08）：dotnet 10.0.404 装在 ~/.dotnet 但不在 PATH（原文命令找不到 dotnet，需先把它加进 PATH）；macOS 的 TMPDIR 是 /private/var 的符号链接，scripts/release.test.mts 的 spawn-Runner 用例对 pwd 做字面比较，test:coverage 需以物理路径设 TMPDIR 才通过；~/.gradle 原为指向未挂载外置盘的悬空链接（Gradle 无法建锁文件），已改为内置盘真实目录，android core 测试通过；notify-feishu 未安装（团队工具，应在 ~/.local/bin），go test tools/diagfix 的 TestNotifyCardValid 失败。分段结果：npm ci、typecheck、build、test:coverage（387 用例，行覆盖率 88.98%，门槛 80%）、test:e2e（44 用例）、android core、swift test macos/Core（400 用例 0 failures）、dotnet test windows/Core（121 用例）均通过，最后一步 go test 因缺 notify-feishu 失败——原文命令在本机因这三处环境差异整体不通过。按 config.yaml unavailable_behavior 归档受阻，须由人补齐 notify-feishu 并在本机按原文重跑，或在 Linux 开发机提供完整回归证据，不得以分段结果冒充完整回归。 Linux 开发机证据（2026-12-08 与 2026-12-09）：发版固定入口 npm run release -- 1.15.0 与 npm run release -- 1.16.0 的 regression 步骤都在 WSL 开发机以 config.yaml 命令原文执行并通过（退出码 0），两次都包含本变更的 macOS 代码（v1.15.0 与 v1.16.0 之间 macos/ 目录无改动）；日志 ~/release-1.15.0.log、~/release-1.16.0.log 与 /tmp/dsh-1.16.0-regression.log（swift test macos/Core：400 用例 0 failures）。
+      status: complete
   Verification:
     scope-guard:
       text: 越界守卫：本 change 不碰 android、windows、src、package.json、package-lock.json、.github/workflows。实现完成后期望 git status 对这些路径无输出；有输出即越界停手。
-      status: pending
+      status: complete
       command: cd /Users/zwmac/Code/dsh-anywhere && test -z "$(git status --porcelain -- android windows src package.json package-lock.json .github)"
     verify-gate:
       text: strict verify 门：实现完成且全部任务完成后 verify 输出 valid:true。
-      status: pending
+      status: complete
       command: cd /Users/zwmac/Code/dsh-anywhere && strict-spec-cli verify macos-web-parity-ui > /tmp/dsh-verify.log 2>&1 && grep -q "\"valid\":true" /tmp/dsh-verify.log
 testing_gates:
   validation_task: ui-verification
