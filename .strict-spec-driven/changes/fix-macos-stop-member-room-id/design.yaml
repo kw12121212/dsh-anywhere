@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-macos-stop-member-room-id
+approach:
+  - 请求体构造下沉到 macos/Core：RoomChat.stopMemberWork(roomId:botId:) 返回带 roomId 与 botId 的 JSON（JsonString 转义），新增 RoomChatPayloadTests 守住真实群 id 与转义；RoomChatModel.stopMember 改为先取当前群 id 再调用它，提示文案与 act 的通知、刷新不动
+decisions:
+  payload-in-macos-core:
+    decision: 请求体构造放在 macos/Core 并附 XCTest，macos/App 只保留调用
+    rationale: 技术标准 pure-logic-in-macos-core：DS-Bot API 的协议逻辑应下沉到 macos/Core 并以 swift test 覆盖；macos/Core 是唯一进本地完整回归的 Swift 测试面，本机的 Linux Swift 工具链可以真实运行这个用例
+  app-call-mirrors-stop-all:
+    decision: RoomChatModel.stopMember 与相邻的 stopAll 同形：先 guard 取当前群 id，再用 core 的请求体调用 act
+    rationale: macos/App 在本机无法编译（无 Xcode），改动保持为与已在 CI 编译过的 stopAll 相同的调用形态，把编译风险压到最低；按 macos-app-local-build-before-ci 把 swift build --package-path macos/App 登记为 Testing 任务
+alternatives:
+  - option: 只在 macos/App 里把手拼的字符串改成传入 roomId
+    reason: 纯逻辑留在 macos/App 会失去 Linux 回归保护，也无法在无 Xcode 的环境用用例守住请求体（pure-logic-in-macos-core）
+risks:
+  - macos/App 的改动本机无法编译验证，只能依赖 CI 的 package-macos-native 作业；合并前应在 macOS 上补跑 swift build --package-path macos/App
+  - stopMember 原先不依赖 roomId；加上 guard 后没有打开群时调用会直接返回而不发请求。群聊视图只在打开群之后才有这个入口，可观察行为等价

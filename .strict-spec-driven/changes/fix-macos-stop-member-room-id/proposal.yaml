@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-macos-stop-member-room-id
+  status: proposed
+  lane: light
+summary:
+  what:
+    - macOS 群聊里停止单个成员时，stop-member-work 请求体带上当前群的真实 id：请求体构造下沉为 macos/Core 的 RoomChat.stopMemberWork(roomId:botId:)，RoomChatModel.stopMember 改为调用它
+  why:
+    - macOS 群聊视图的 stopMember 把 roomId 写死为空串：服务端把空 roomId 当作私聊停止形态，停掉的是该 Bot 私聊里的工作而不是它在本群的工作，违反 dsbot-api 技术标准 stop-work-room-id（MUST）
+    - 2026-12-09 修复 Android 同类缺陷（fix-room-stop-entries）时核对发现 macOS 存在同样的写法；该规则的依据里也记着这一点
+scope:
+  in:
+    - macos/Core/Sources/DshCore/RoomChat.swift：新增 stopMemberWork(roomId:botId:)
+    - macos/Core/Tests/DshCoreTests/RoomChatPayloadTests.swift：新增请求体用例（真实群 id 与成员 id、引号与反斜杠转义）
+    - macos/App/Sources/DshAnywhereApp/RoomChatModel.swift：stopMember 取当前群 id 并改用 core 的请求体构造
+    - delta tech：dsbot-api 的 stop-work-room-id 规则的依据与评审要点同步为 macOS 也由 core 请求体用例守住
+  out:
+    - macOS 群聊停止入口的界面、在途状态与提示文案
+    - stop-room-work（停止全部）与私聊停止形态的请求体
+    - Android 与 Windows 客户端的停止请求：Android 已在 fix-room-stop-entries 修复；Windows 的群内逐成员停止已带当前群 id（BotChatView 的 OnStopMemberClick），只有私聊停止不带 roomId
+unchanged_behavior:
+  - stopAll 发出的 stop-room-work 请求体与提示不变
+  - 私聊页的停止（roomId 为空串或省略的私聊形态）不变
+  - stopMember 的成功与失败提示文案、act 的通知与刷新行为不变
+  - 群内停止后客户端不自行移除工作状态，以 state 推送为准
