@@ -19,12 +19,17 @@ main_flow:
       - spec_id: android-dsbot
         requirement_id: group-chat
   see-delegations:
-    action: 头部显示委派给成员的状态标签与完成时间（前 2 条+溢出计数）
+    action: 消息流底部显示进行中的委派与工作中的成员（最多 2 条，其余汇总）；聊天顶部没有已完结委派块
     covered_by:
       - spec_id: android-dsbot
         requirement_id: dsbot047-delegations
   live-update:
-    action: live 事件刷新委派状态即时更新
+    action: live 事件刷新后，聊天内的活动行与群详情页的委派记录即时更新
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: dsbot047-delegations
+  open-records:
+    action: 从群聊顶栏进入群详情页查看完整委派记录：进行中在前、已完结按完成时间，默认 3 条并可展开全部
     covered_by:
       - spec_id: android-dsbot
         requirement_id: dsbot047-delegations

@@ -58,10 +58,10 @@ sections:
       command: test -z "$(git status --porcelain -- macos windows src scripts e2e tools package.json package-lock.json .github)"
     jump-delta-followup:
       text: 补写 new-messages-jump 的 delta：macos-web-parity-ui 归档后（该需求不再被其他活跃变更占用），用 strict-spec-cli generate 为本变更补上对 android-dsbot 的 new-messages-jump MODIFIED，语句采用设计决策 jump-requirement-overlaps-macos-delta 中的终稿，并带上三个场景——count-new-while-away（THEN 改为「底部悬浮按钮显示 3 条新消息」）、macos-threshold-follows-web（沿用 macOS 变更的原文）与 android-exact-threshold-follow（上翻 40 密度无关像素以上不被流式拽回，回到距底 32 密度无关像素以内恢复贴底）；补写后重跑 ready 与 verify。本任务完成前不得归档本变更。
-      status: pending
+      status: complete
     verify-gate:
       text: strict verify 门：实现完成且全部任务完成后 verify 输出 valid:true。
-      status: pending
+      status: complete
       command: strict-spec-cli verify android-web-parity-ui
 testing_gates:
   validation_task: ui-verification

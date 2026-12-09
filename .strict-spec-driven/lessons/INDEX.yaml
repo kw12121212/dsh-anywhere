@@ -490,6 +490,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock-b662f8.yaml
+    wsl-dsh-anywhere-shell-linux-android-sdk-3f515f:
+      title: 在 WSL 里跑 dsh-anywhere 发版必须用登录 shell、Linux 原生 Android SDK，并保持启动会话存活
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/wsl-dsh-anywhere-shell-linux-android-sdk-3f515f.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

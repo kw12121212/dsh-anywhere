@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: wsl-dsh-anywhere-shell-linux-android-sdk-3f515f
+  title: 在 WSL 里跑 dsh-anywhere 发版必须用登录 shell、Linux 原生 Android SDK，并保持启动会话存活
+category: tooling
+status: active
+created_at: '2026-12-09T06:04:09.341Z'
+updated_at: '2026-12-09T06:04:09.341Z'
+context: 2026-12-09 从 agent 会话（Git Bash 经 wsl.exe）在 WSL 开发机执行 npm run release -- 1.16.0 --yes 发版。
+observation: 同一版本连跑四次才完成，前三次都在不同位置中断：(1) 按脚本注释用 nohup … & 启动，启动它的 wsl.exe 会话返回约 25 秒后，回归步骤里的 npm ci 收到 SIGHUP（npm error signal SIGHUP）——nohup 只保住了外层 npm，子进程没有；(2) 用非登录 sh -c 并把 /mnt/c/Users/<user>/bin 前置到 PATH，swift 解析到 Windows 侧的包装脚本（指向已不存在的工具链路径），回归在 swift test 以退出码 127 失败，而预检只检查 swift 是否在 PATH 上，dry-run 照样通过；(3) ANDROID_HOME 指向 Windows 的 Android SDK 目录，sync-android 的 assembleRelease 报 Installed Build Tools revision 36.0.0 is corrupted（Windows SDK 里只有 .exe），此时 main 与 tag 已推送、GitHub Release 已发布，自托管更新目录仍是旧版本。
+takeaway: 按用户登录 shell 的真实形态启动：wsl.exe -e zsh -lc（PATH 由 profile 配好 swiftly、sdkman、nvm），只补登录 shell 缺的三项——ANDROID_HOME=$HOME/Android/Sdk（Linux 原生 SDK，不是 /mnt/c 下的 Windows SDK）、DSH_UPDATES_DIR、把 $HOME/.dotnet 加进 PATH；不要把 Windows 的 bin 目录前置到 PATH。用保持挂接的后台任务跑，让启动会话活到进程退出，而不是 nohup … &。dry-run 通过只代表预检与版本检查通过，不代表回归与三端同步能跑。
+applies_when: 在 WSL 里（尤其是经 wsl.exe 从另一个 shell 或 agent 会话）执行 npm run release、完整回归命令，或 android-release / windows-release / macos-release 脚本时。
+occurrences:
+  - origin: v1.16.0 发版（android-web-parity-ui）
+    date: '2026-12-09'
+    evidence: '~/release-1.16.0.log；/tmp/dsh-1.16.0-regression.log 中的 npm error signal SIGHUP 与 /mnt/c/Users/wx766/bin/swift: No such file or directory；assembleRelease：Could not determine the dependencies of task :app:compileReleaseJavaWithJavac → Installed Build Tools revision 36.0.0 is corrupted；构建中间产物记录的可用 SDK 为 /home/wx766/Android/Sdk/build-tools/36.0.0。'
