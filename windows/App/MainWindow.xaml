@@ -4,7 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:local="using:Dsh.App">
-    <Grid x:Name="RootGrid" RowDefinitions="Auto,Auto,Auto,*">
+    <Grid x:Name="RootGrid" RowDefinitions="Auto,Auto,Auto,Auto,*">
         <Grid.KeyboardAccelerators>
             <KeyboardAccelerator Key="F5" Invoked="OnReloadAcceleratorInvoked" />
             <KeyboardAccelerator Key="R" Modifiers="Control" Invoked="OnReloadAcceleratorInvoked" />
@@ -115,10 +115,33 @@
             </StackPanel>
         </Grid>
 
+        <!-- 离线查看提示条（offline-viewing）：连不上但上次的内容照常可看；说明原因与地址，随时可重试或修改地址，后台同时在自动重连 -->
+        <InfoBar
+            x:Name="OfflineBannerBar"
+            Grid.Row="1"
+            Severity="Warning"
+            IsClosable="False"
+            IsOpen="False"
+            Title="离线，显示的是上次同步的内容">
+            <InfoBar.Content>
+                <StackPanel Spacing="8">
+                    <TextBlock x:Name="OfflineHintText" TextWrapping="Wrap" />
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button
+                            x:Name="OfflineRetryButton"
+                            Content="重试"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Click="OnReloadClick" />
+                        <Button x:Name="OfflineChangeAddressButton" Content="修改地址" Click="OnOpenSettingsClick" />
+                    </StackPanel>
+                </StackPanel>
+            </InfoBar.Content>
+        </InfoBar>
+
         <!-- 可关闭的版本提示条 -->
         <InfoBar
             x:Name="VersionBannerBar"
-            Grid.Row="1"
+            Grid.Row="2"
             Severity="Warning"
             IsClosable="True"
             IsOpen="False"
@@ -128,7 +151,7 @@
         <!-- 应用内非当前聊天提醒横幅（约 8 秒自动收起，点按切换聊天） -->
         <InfoBar
             x:Name="NoticeBannerBar"
-            Grid.Row="2"
+            Grid.Row="3"
             Severity="Informational"
             IsClosable="True"
             IsOpen="False"
@@ -140,7 +163,7 @@
         </InfoBar>
 
         <!-- 主内容区 -->
-        <Grid Grid.Row="3">
+        <Grid Grid.Row="4">
             <!-- 首次设置引导页 -->
             <StackPanel
                 x:Name="SetupPanel"

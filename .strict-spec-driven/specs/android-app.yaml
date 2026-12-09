@@ -80,32 +80,32 @@ requirements:
         - THEN: 内容为 http://127.0.0.1:13080/，不含 abc123
   main-page-load:
     strength: MUST
-    statement: App 已保存有效 harness URL 时启动进入原生骨架（android-dsbot）的连接流程：先对干净地址做可达性检查（任何 HTTP 响应视为可达；https 经 TLS 握手与主机名校验），可达且会话有效时进入团队页骨架并启动 feed 同步；DNS 失败、拒绝、超时或 TLS 错误显示本地连接错误页；两种结果都不显示首次设置页。
+    statement: App 已保存有效 harness URL 时启动进入原生骨架（android-dsbot）的连接流程：先对干净地址做可达性检查（任何 HTTP 响应视为可达；https 经 TLS 握手与主机名校验），可达且会话有效时进入团队页骨架并启动 feed 同步；DNS 失败、拒绝、超时或 TLS 错误时，该源有离线缓存则进入离线查看（显示上次的内容、状态为离线并在后台自动重连），没有离线缓存则显示本地连接错误页；两种结果都不显示首次设置页。
     scenarios:
-      'reachable-native-shell:':
-        - GIVEN: 已保存地址可达且会话有效
-        - WHEN: 启动 App
-        - THEN: 进入团队页骨架，连接状态条从连接中转为在线，不显示任何网页
       'unreachable-native-error:':
-        - GIVEN: 已保存地址不可达
+        - GIVEN: 已保存地址不可达，且本地没有该源的离线缓存
         - WHEN: 启动 App
         - THEN: 显示本地连接错误页，不显示首次设置页
+      unreachable-offline-cache:
+        - GIVEN: 已保存地址不可达，且该源有离线缓存
+        - WHEN: 启动 App
+        - THEN: 显示上次的团队列表、状态条为离线，不显示本地连接错误页，也不显示首次设置页
   load-error-page:
     strength: MUST
-    statement: harness 地址不可达时原生骨架显示本地错误页：展示不含 token 的干净地址与按原因分类的说明（无法解析主机名、连接被拒绝、连接超时、安全连接失败），并提供「重试」与「修改地址」按钮；点击「重试」重新检查地址，恢复可达时回到团队页骨架；点击「修改地址」进入设置页并回显当前地址。
+    statement: harness 地址不可达且本地没有该源的离线缓存时，原生骨架显示本地错误页：展示不含 token 的干净地址与按原因分类的说明（无法解析主机名、连接被拒绝、连接超时、安全连接失败），并提供「重试」与「修改地址」按钮；点击「重试」重新检查地址，恢复可达时回到团队页骨架；点击「修改地址」进入设置页并回显当前地址。有离线缓存时不显示错误页而进入离线查看，同样的干净地址、原因说明、「重试」与「修改地址」放在页面顶部的离线提示条里。
     scenarios:
-      'native-error-buttons:':
-        - GIVEN: 已保存地址不可达，错误页显示
-        - WHEN: 点击修改地址
-        - THEN: 进入设置页且回显当前地址；保存新地址后回到原生骨架重新连接
+      offline-notice-instead:
+        - GIVEN: 已保存地址不可达，该源有离线缓存
+        - WHEN: 启动 App，或点击重试后仍不可达
+        - THEN: 不显示本地错误页；页面顶部的离线提示条显示干净地址、原因说明、「重试」与「修改地址」，点「修改地址」进入设置页并回显当前地址
   refresh-entry:
     strength: MUST
-    statement: 原生骨架提供刷新入口：点击后重新检查已保存的干净 harness 地址并重连——可达且会话有效时回到团队页骨架（重新取全量 state），不可达时显示本地错误页；没有有效配置时回到首次设置页。
+    statement: 原生骨架提供刷新入口：点击后重新检查已保存的干净 harness 地址并重连——可达且会话有效时回到团队页骨架（重新取全量 state）；不可达时保留已显示的内容并转为离线（本地既没有正在显示的内容、也没有该源的离线缓存时显示本地错误页）；没有有效配置时回到首次设置页。
     scenarios:
-      'native-refresh-reconnects:':
+      native-refresh-unreachable-keeps-content:
         - GIVEN: 团队页骨架在线显示
-        - WHEN: 点击刷新入口
-        - THEN: 重新走可达性与会话检查并回到团队页骨架（重新取全量 state），不出现网页
+        - WHEN: harness 变为不可达后点击刷新入口
+        - THEN: 列表原样保留，状态条转为离线并出现离线提示条，不出现空白或整页错误面板
   cleartext-restriction:
     strength: MUST
     statement: App 的原生网络请求只对已保存 harness 的源放行明文 http：对其他主机的明文请求不发出（原生请求目标本身限定已保存源）；https 请求不受限制。WebView 承载移除后不再存在网页子资源加载面。

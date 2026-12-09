@@ -7,7 +7,9 @@ public enum WindowsConnectionStatus
     Reconnecting,
     Disconnected,
     AuthExpired,
-    ForbiddenHost
+    ForbiddenHost,
+    /// <summary>harness 不可达（offline-viewing）：显示的是上次同步的内容，后台按指数退避自动重连。</summary>
+    Offline
 }
 
 public enum WindowsScreenKind
@@ -42,6 +44,7 @@ public static class ConnectionCopy
         WindowsConnectionStatus.Disconnected => I18n.Tr("已断开", "Disconnected"),
         WindowsConnectionStatus.AuthExpired => I18n.Tr("需要重新认证", "Re-authentication required"),
         WindowsConnectionStatus.ForbiddenHost => I18n.Tr("Host 未受信任", "Untrusted host"),
+        WindowsConnectionStatus.Offline => I18n.Tr("离线", "Offline"),
         _ => ""
     };
 

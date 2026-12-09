@@ -221,9 +221,18 @@ fun BotChatPage(
                     )
                 }
             }
+            // 离线查看中首屏读取在途：即使有来自 state 的工作状态等活动条，也先显示中央提示（列表此时是空的）
+            val offlineOpening = controller.offlineHint != null && controller.openingEmpty
             Box(modifier = Modifier.weight(1f)) {
-                if (rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && !showActivity) {
-                    if (controller.loadErrorCode != null || sessionMissing) {
+                if (rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && (!showActivity || offlineOpening)) {
+                    // 离线查看中且本地没有这个聊天的缓存：显示离线提示，而不是加载失败的恢复卡或「还没有消息」（offline-viewing）
+                    val offlineEmpty = controller.offlineEmptyText
+                    if (offlineEmpty != null && controller.offlineHint != null && controller.loadErrorCode == "network") {
+                        work.keepwriting.dshanywhere.ui.components.StatusPanel(
+                            title = offlineEmpty,
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    } else if (controller.loadErrorCode != null || sessionMissing) {
                         SessionRecoveryCard(
                             sessionMissing = sessionMissing,
                             loadErrorCode = controller.loadErrorCode,
@@ -231,6 +240,12 @@ fun BotChatPage(
                             recovering = controller.recoveringSession,
                             onRetry = { controller.retryOpen() },
                             onRecover = { controller.recoverSession() },
+                            modifier = Modifier.align(Alignment.Center),
+                        )
+                    } else if (offlineOpening) {
+                        // 离线查看中首屏读取在途：先不给「还没有消息」，等结果——库里有缓存就上屏，没有才提示暂无缓存
+                        work.keepwriting.dshanywhere.ui.components.StatusPanel(
+                            title = tr("离线，正在查找本地缓存…", "Offline, looking for cached content…"),
                             modifier = Modifier.align(Alignment.Center),
                         )
                     } else {

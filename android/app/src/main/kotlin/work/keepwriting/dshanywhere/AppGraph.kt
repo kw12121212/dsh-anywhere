@@ -59,6 +59,15 @@ class AppGraph private constructor(context: Context) {
     /** 本机已读状态（dsbot-read-state）：私有文件 read-state.json，进程内单例。 */
     val readStore: ReadStore by lazy { ReadStore(appContext.filesDir) }
 
+    /** 离线缓存（offline-viewing）：读应答与团队列表落在应用私有目录的 SQLite 库里；进程内单例，首次使用才打开。 */
+    val offlineStore by lazy { OfflineStore(appContext) }
+    val offlineCache by lazy { work.keepwriting.core.OfflineCache(offlineStore) }
+
+    /** 离线缓存的写线程：写库与淘汰在这里排队，不拖慢读取线程。连接会随 Activity 重建而替换，写线程属于进程，不关闭。 */
+    val offlineWriter: java.util.concurrent.ExecutorService by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "offline-cache-writer").apply { isDaemon = true } }
+    }
+
     /** 手机本机外观与语言（dsbot-phone-prefs）。 */
     val phone: PhonePrefsStore by lazy { PhonePrefsStore(appContext).also { PhonePrefsStore.current = it } }
 

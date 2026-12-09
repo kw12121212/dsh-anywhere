@@ -1,0 +1,52 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: offline-viewing
+approach:
+  - 复现与证据（改前实跑）：Android——一次性 AVD 上在线看过团队与聊天后停掉 mock 并冷启动，得到整页错误面板，没有任何内容可看；在线时下拉刷新失败同样被错误面板盖住。Windows——构建自包含应用后以隔离的数据目录连本机 mock，停掉 mock 后重试，团队列表与 state 被清空、停在整页错误页。改前改后对照截图存入 evidence。
+  - 本地数据库：两端各用平台自带的 SQLite，不引入第三方依赖——Android 用框架的 SQLiteOpenHelper（android/app），Windows 用系统自带的 winsqlite3.dll（P/Invoke，windows/App）。库里只有一张读应答表（缓存键、端点、应答原文、写入时间、字节数），缓存键为「harness 源|端点|请求体」。纯逻辑（可缓存端点、回退判定、缓存键、淘汰、重连退避、源的归一化）下沉到各自的 core 并以单元测试覆盖；两端 core 只依赖一个很小的存储接口，测试用内存实现。
+  - 写入与回退：读取通道每次拿到可缓存端点的成功应答就写库（独立线程、失败静默——缓存只是锦上添花）；网络失败时按同一键取库里的应答，解析成成功结果交还给下游，控制器一行不改。团队列表在每次 state 上屏后整份写库；离线启动时显式回填团队列表与偏好，不通知连接状态机（否则会被当成在线，启动轮询与 feed）。
+  - 离线查看：不可达时只要「当前有内容」或「库里有该源的团队列表」就不切错误页——Android 不置错误文案、Windows 不清团队列表，改为状态离线加页面顶部的离线提示条（干净地址、原因、检查提示、重试、修改地址）；没有缓存才显示原本的本地错误页。不可达期间在后台按 FeedSync 同一套指数退避（1 秒起步、封顶 60 秒）自动重连，恢复后重新取全量 state 并刷新当前聊天页。
+decisions:
+  local-sqlite-no-third-party:
+    decision: 本地数据库用平台自带的 SQLite（Android 框架的 SQLiteOpenHelper、Windows 的 winsqlite3.dll），不引入 Microsoft.Data.Sqlite 之类的包
+    rationale: 需求方指明存本地数据库，后续的离线搜索还要按消息检索，文件型缓存做不到；而 windows/Core 必须保持纯 BCL 且能在 Linux 上跑测试（技术标准 windows-project-layout，MUST），android/core 的运行时依赖也只允许纯 JVM、无传递依赖（core-runtime-deps，SHOULD）。winsqlite3 是系统组件，P/Invoke 放在 windows/App，与工程里已有的 user32、wtsapi32 用法同类；适配层不进任何 core。
+  transport-level-fallback:
+    decision: 缓存的写入与回退做在读取通道（Android 的 postBot、Windows 的 CallBotActionAsync），聊天控制器不改；团队列表的离线回填单独显式处理
+    rationale: 两端所有聊天读取都经过这两个入口，在这里回退一次覆盖私聊、Agent 会话、群聊与更早分页，下游的解码、合并与内存缓存原样复用；团队列表若也走正常的 state 路径，会把连接状态机推成在线并启动轮询与 feed，所以离线回填只更新列表与偏好。
+  keep-content-when-unreachable:
+    decision: 不可达时只要当前有内容或库里有该源的团队列表，就保留内容进入离线查看；本地错误页只留给没有任何缓存的情况
+    rationale: 需求方要的是连不上也能直接看、不要被刷成空白；首次使用还没有任何缓存的人仍需要错误页上的地址、原因、重试与修改地址，所以这几样在离线提示条里原样保留，信息不丢。
+  auto-reconnect-backoff:
+    decision: 不可达期间后台自动重连，沿用 FeedSync 的指数退避（1 秒起步、封顶 60 秒），在线后归零；Android 只在前台重连，回前台立即试一次；手动重试随时可用并归零退避
+    rationale: 两端的 feed 断线已经是这套退避，规格 feed-status-and-lifecycle 与 connection-status-bar 都写明了，不可达重连沿用同一节奏最省心，三套定时也不互相打架；后台不重连是为了省电省流量，回前台本来就有立即重连的路径。
+  origin-scoped-and-limited:
+    decision: 缓存按 harness 源（scheme://host:port）隔离，连上新的源后删除其它源的缓存；读应答缓存设总量上限，超出按最旧淘汰
+    rationale: 换地址后不能看到上一个源的聊天——已读状态已经按主机隔离，缓存同理；上限防止库无限增长，离线内容本来就是「上次看到的」，淘汰最旧的损失最小。
+  windows-debug-data-dir:
+    decision: Windows 的调试构建支持用环境变量 DSH_ANYWHERE_NATIVE_DATA_DIR 覆盖私有数据目录，正式构建不变
+    rationale: 验收要在本机运行应用连 mock，而 %LOCALAPPDATA%\DSH Anywhere Native\ 里是需求方真实的地址与窗口状态；macOS 的验收用 CFFIXED_USER_HOME 隔离，Windows 没有系统级等价物。只在调试构建生效，正式构建仍严格落在技术标准 windows-app-network-and-storage-boundary 规定的目录，不构成对该 SHOULD 的偏离。
+  winsqlite-tests-linked-source:
+    decision: winsqlite3 适配器放在 windows/App，它的测试以链接源文件的方式放进 Dsh.Core.Tests，只在 Windows 上运行
+    rationale: 适配器依赖 Windows 专有组件，不能进 windows/Core；又不值得为两个文件新立一个工程。链接源文件让回归命令里的 dotnet test 在 Linux 上照常运行（这些用例在非 Windows 上跳过），在 Windows 宿主上则真正跑通 SQL 与 P/Invoke。
+  cache-plaintext-private-dir:
+    decision: 离线缓存以明文存放在应用私有目录，不做应用层加密；不进日志与诊断
+    rationale: 需求方已允许聊天缓存落本地数据库；Android 的 allowBackup 为 false，数据不进云备份，Windows 的目录只有当前用户可读。给数据库再加一层加密会连查询能力一起牺牲，而会话 cookie 仍单独经 DPAPI 保护、不进数据库。
+alternatives:
+  - option: 文件型缓存：每个聊天一个 JSON 文件，临时文件加原子替换
+    reason: 需求方指明本地数据库，而且后续的离线搜索要按消息内容检索；文件数随聊天与分页增长，检索时得全部读一遍。
+  - option: 引入 Microsoft.Data.Sqlite（连带 SQLitePCLRaw 与原生二进制）
+    reason: 给 Windows 应用与安装包带入第三方包和原生文件，而系统自带的 winsqlite3 已经够用。
+  - option: 不可达时仍显示整页错误页，只在错误页上加一个「查看缓存」按钮
+    reason: 要多点一步才看得到内容，需求方要的是连不上也能直接看、不要被刷成空白。
+  - option: 离线回填团队列表也走正常的 state 应用路径
+    reason: 会把连接状态机推成在线，启动兜底轮询与 feed，状态条显示错误。
+  - option: 外壳连接放进 ViewModel，配置变化时不销毁
+    reason: 只解决 Activity 重建这一种情况，解决不了冷启动与断网；还改变重建后的状态保留行为，超出本次范围。
+risks:
+  - 聊天内容落盘：明文保存在应用私有目录（Android 不进云备份，Windows 仅当前用户可读），没有应用层加密；查看占用与清除缓存的入口在第 3 步提供，在此之前用户只能通过系统的「清除应用数据」或删除文件来删除。
+  - 离线看到的内容可能已经过期（状态条显示离线作为提示）；恢复在线后整份替换。
+  - 自动重连在服务长时间不可达时最多每 60 秒探测一次（仅前台），服务器会看到周期性的探测请求。
+  - 离线回填团队列表后，依赖在线的能力（工作状态、流式回复、待处理卡片）不会更新；写操作仍按原有方式失败。
+  - Windows 的 SQLite 适配器与界面只能在 Windows 宿主上验证，不进完整回归命令。

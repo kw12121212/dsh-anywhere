@@ -1,0 +1,65 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    offline-viewing:
+      strength: MUST
+      statement: 读取到的团队列表（state）与聊天页（私聊、Agent 会话、群聊及更早分页）的成功应答写入本地数据库，按 harness 源（scheme://host:port，不含 token）分别保存，不保存 cookie 与任何写操作的应答；harness 不可达（无法解析主机名、连接被拒绝、连接超时、安全连接失败）时进入离线查看：只要该源有缓存的团队列表，就显示上次的内容——状态条显示离线，页面顶部的离线提示条给出干净地址、按原因分类的说明与检查提示，并提供「重试」与「修改地址」；可以打开已缓存的聊天查看上次读到的消息，打开没有缓存的聊天显示「离线，暂无缓存内容」，不显示加载失败，也不一直转圈；在线时刷新失败同样保留已显示的内容并转为离线，不把内容刷成空白；恢复在线后用最新数据整份替换离线内容。读应答缓存有总量上限（条数与字节数），超出后淘汰最旧的条目；换到另一个 harness 源后不再显示上一个源的缓存并把它清除。
+      scenarios:
+        offline-start-with-cache:
+          - GIVEN: 在线时看过团队列表与聊天 A，之后退出 App，harness 服务已停止
+          - WHEN: 启动 App
+          - THEN: 显示上次的团队列表，状态条为离线，顶部离线提示条含干净地址、原因、「重试」与「修改地址」；进入 A 显示上次读到的消息
+        uncached-chat-offline:
+          - GIVEN: 离线查看中，聊天 B 从未打开过
+          - WHEN: 进入 B
+          - THEN: 显示「离线，暂无缓存内容」，不出现加载失败提示，也不一直转圈
+        refresh-failure-keeps-content:
+          - GIVEN: 在线且团队页显示中，harness 服务停止
+          - WHEN: 下拉刷新或点击刷新
+          - THEN: 列表原样保留，状态条转为离线并出现离线提示条，不出现空白或整页错误面板
+        no-cache-still-error-page:
+          - GIVEN: 刚保存地址、从未成功连上，或缓存已被清除，服务不可达
+          - WHEN: 启动 App
+          - THEN: 显示本地连接错误页（同 native-error-page）
+        switch-origin-isolates:
+          - GIVEN: 源 A 有离线缓存，用户把地址改成源 B 并保存
+          - WHEN: 连接 B（无论成功与否）
+          - THEN: 不显示 A 的任何缓存内容，A 的缓存被清除
+    offline-auto-reconnect:
+      strength: MUST
+      statement: 因不可达进入离线（离线查看或不可达错误页）后，App 在前台期间自动重连：按指数退避重试（1 秒起步，逐次翻倍，封顶 60 秒），每次重试重新做可达性检查与会话检查；恢复可达且会话有效时回到在线、重新取全量 state 并刷新当前聊天页，退避计数归零；回到前台时立即重试一次，退到后台期间不发重连请求；手动「重试」与下拉刷新随时可用，并从退避起点重新计数；会话失效与 Host 未受信任仍按原有页面处理，不自动重试。
+      scenarios:
+        auto-recovers:
+          - GIVEN: 离线查看中（或不可达错误页）
+          - WHEN: harness 服务恢复
+          - THEN: 无需任何手动操作，最迟约 60 秒内回到在线，内容更新为最新
+        background-pauses:
+          - GIVEN: 离线查看中
+          - WHEN: App 退到后台停留一段时间再回到前台
+          - THEN: 后台期间不发重连请求，回到前台立即重连一次
+        manual-retry-resets:
+          - GIVEN: 自动重连的退避已经涨到较长间隔
+          - WHEN: 用户点击重试或下拉刷新
+          - THEN: 立即发起一次连接，之后的自动重连从 1 秒重新起步
+  MODIFIED:
+    connection-status-bar:
+      strength: MUST
+      statement: 原生骨架顶部显示全局连接状态条：初次连接显示「连接中」，不可达时显示离线（有离线缓存时保留内容并显示离线提示条，见 offline-viewing），feed 订阅且同步完成后显示在线（或收起为不干扰内容的最小形态），断开后显示「已断开，正在重连」并按指数退避重连，回到前台或恢复后自动补齐期间的 state 变化；连接状态条不遮挡页面操作。远端按固定周期主动轮换 feed 连接（DS-Bot 0.4.3 起约每 6 秒）时，App 视为连续在线：状态条保持在线不闪动，立即以最后收到的事件位置续接，轮换间隙发布的消息、流式回复与工作状态变化不丢失，当前打开的私聊与群聊页不因轮换整页重新加载、正在流式显示的回复不中断；只有续接失败（远端无法补发）时才重新加载当前聊天页。
+      scenarios: {}
+    native-error-page:
+      strength: MUST
+      statement: harness 不可达且本地没有该源的离线缓存时，原生骨架显示本地连接错误页：展示不含 token 的干净地址与按原因分类的说明（无法解析主机名、连接被拒绝、连接超时、安全连接失败），提供「重试」与「修改地址」按钮；重试恢复可达时回到团队页骨架；不可达发生时（显示错误页或进入离线查看）都按 diagnostics-reporting 规格产生错误态报告（不含 API 载荷与聊天内容）。
+      scenarios:
+        'unreachable-error-page:':
+          - GIVEN: 已保存地址的服务已停止，且本地没有该源的离线缓存
+          - WHEN: 启动 App 或点击重试
+          - THEN: 显示本地错误页（干净地址、原因说明、重试与修改地址按钮），不显示首次设置页
+    chat-cache-fast-switch:
+      strength: MUST
+      statement: 进入最近打开过的私聊或群聊（最近 16 个，包括刚离开又回到同一个聊天）时立即显示上次离开时的内容与滚动位置，同时在后台刷新：刷新结果没有变化时列表保持不动，有变化时更新列表且未变的消息不闪动；已加载的更早记录在刷新与新消息到达后仍保留，只有新的最新一页与当前列表无法衔接时才重置为最新一页（需要时重新上翻）；刷新期间不清空正在流式输出的回复；同一聊天的重复刷新不并发；一个聊天的慢读取不阻塞进入其他聊天时的缓存显示，离开后才到达的旧读取结果不会覆盖当前聊天；会话确认前发送提示稍候，不会发到可能已过期的会话；切换分段后该 Bot 的缓存失效、旧分段的在途读取作废并按新分段重新加载（新分段为空时显示为空）；聊天内容在进程内只放在内存缓存里，另按 offline-viewing 的规定把读到的聊天页写入本地数据库供离线查看（下次启动在线时仍只预取上次打开的聊天）；首次进入（无缓存）时加载完成后显示最新消息。
+      scenarios: {}
+  REMOVED: {}

@@ -45,7 +45,7 @@ exception_flows:
     trigger: 探测超时（10 秒）或遇到 DNS、连接被拒绝、TLS 错误
     steps:
       show-error:
-        action: 主界面显示按原因分类的本地错误页与不含 token 的干净地址（tailnet 主机提示检查系统 Tailscale），点击重试恢复在线或修改地址
+        action: 该源没有离线缓存时，主界面显示按原因分类的本地错误页与不含 token 的干净地址（tailnet 主机提示检查系统 Tailscale），点击重试恢复在线或修改地址；有离线缓存时改为离线查看（见 windows-offline-viewing）
         covered_by:
           - spec_id: windows-app
             requirement_id: connection-error-page

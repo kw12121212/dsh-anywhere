@@ -73,6 +73,23 @@ class ChatController(
         private set
 
     /**
+     * 离线查看中的提示文案（offline-viewing）：外壳在不可达期间写入、恢复在线后清空。打开聊天时网络失败
+     * 且本地没有可显示的内容，就用它代替「加载聊天失败」——离线时这不是错误，只是还没有缓存。
+     */
+    var offlineHint by mutableStateOf<String?>(null)
+
+    /**
+     * 离线查看中打开聊天失败且没有任何可显示的内容时存这里的离线提示，页面在中央显示它、代替加载失败的恢复卡；
+     * 其余情况为 null。
+     */
+    var offlineEmptyText by mutableStateOf<String?>(null)
+        private set
+
+    /** 首屏读取在途且当前没有任何可显示的内容（offline-viewing：离线时页面先不给「还没有消息」或离线提示）。 */
+    var openingEmpty by mutableStateOf(false)
+        private set
+
+    /**
      * 当前聊天读到的最新条目时间（目标 id 与服务端毫秒；dsbot-read-state 标记已读用）。带 id 是为了
      * 切换聊天时上一个聊天的时间不会被记到新聊天上。executor 线程写入。
      */
@@ -274,6 +291,7 @@ class ChatController(
             forceReset = false
             loadErrorCode = null
             loadErrorMessage = null
+            offlineEmptyText = null
             startingNewPart = false
             recoveringSession = false
             attachments.clear() // 0.4.3 暂存池不绑定 sessionId，切换聊天必须清空草稿附件，避免跨会话串发
@@ -318,12 +336,14 @@ class ChatController(
             }
         }
         openPending = true
+        openingEmpty = rows.isEmpty()
         val (endpoint, payload) = readRequest(id)
         readApi(endpoint, payload) { res ->
             val fin = flight.finish(gen)
             if (fin.stale || botId != id) return@readApi // 已被更新的 open 或分段切换取代
             openPending = false
             val wasEmpty = rows.isEmpty()
+            openingEmpty = false
             when (res) {
                 is DsbotApi.Result.Ok -> {
                     val page = DsbotModels.decodeChatPage(res.value)
@@ -364,6 +384,7 @@ class ChatController(
                     }
                     loadErrorCode = null
                     loadErrorMessage = null
+                    offlineEmptyText = null
                     if (noticeIsLoadError) {
                         notice = null
                         noticeIsLoadError = false
@@ -386,7 +407,12 @@ class ChatController(
                     liveInFlight.clear()
                     loadErrorCode = "network"
                     loadErrorMessage = null
-                    notice = tr("加载聊天失败（网络）", "Could not load chat (network)")
+                    // 离线查看中且没有任何可显示的内容：本地库与内存都没有这个聊天的缓存，不是加载失败——
+                    // 页面中央显示离线提示（BotChatPage），这里不再给底部的小字
+                    val hint = offlineHint
+                    val offlineEmpty = if (hint != null && rows.isEmpty()) hint else null
+                    offlineEmptyText = offlineEmpty
+                    notice = if (offlineEmpty != null) null else tr("加载聊天失败（网络）", "Could not load chat (network)")
                     noticeIsLoadError = true
                     onLoadFailure?.invoke("network")
                 }

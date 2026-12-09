@@ -41,7 +41,8 @@
     <string name="settings_title">设置</string>
     <string name="back">返回</string>
     <string name="status_online">已连接</string>
-    <string name="status_offline">未连接</string>
+    <string name="status_offline">离线</string>
+    <string name="offline_bar_title">离线，显示的是上次同步的内容</string>
     <string name="settings_url_label">harness 地址</string>
     <string name="settings_save">保存</string>
     <string name="settings_cancel">取消</string>

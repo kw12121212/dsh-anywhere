@@ -245,10 +245,19 @@ fun RoomChatPage(
                     }
                 }
             }
+            // 空列表且没有来自 state 的运行状态、目标进度等活动时才显示中央状态面板
+            val emptyWithoutActivity = rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && !showLiveActivity
             Box(modifier = Modifier.weight(1f)) {
-                if (rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && !showLiveActivity) {
+                if (emptyWithoutActivity) {
+                    // 离线查看中且本地没有这个群的缓存：显示离线提示而不是「群聊还没有消息」；首屏读取在途时先说明在找缓存
+                    val offlineEmpty = controller.offlineEmptyText
                     work.keepwriting.dshanywhere.ui.components.StatusPanel(
-                        title = tr("群聊还没有消息", "No messages in this group yet"),
+                        title = when {
+                            offlineEmpty != null && controller.offlineHint != null -> offlineEmpty
+                            controller.offlineHint != null && controller.openingEmpty ->
+                                tr("离线，正在查找本地缓存…", "Offline, looking for cached content…")
+                            else -> tr("群聊还没有消息", "No messages in this group yet")
+                        },
                         modifier = Modifier.align(Alignment.Center),
                     )
                 } else {
@@ -459,6 +468,18 @@ fun RoomChatPage(
                     onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
                     onAnswered = { dockAnswered.add(it) },
                     onNotice = { controller.postNotice(it) },
+                )
+            }
+            // 离线查看中本地没有这个群的缓存、但列表区仍显示着来自上次 state 的目标进度与运行状态：离线提示显示在这里
+            // （空列表时已在列表区中央显示，不重复）
+            val offlineEmptyNotice = controller.offlineEmptyText
+            if (offlineEmptyNotice != null && controller.offlineHint != null && !emptyWithoutActivity) {
+                Text(
+                    offlineEmptyNotice,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
                 )
             }
             controller.notice?.let {

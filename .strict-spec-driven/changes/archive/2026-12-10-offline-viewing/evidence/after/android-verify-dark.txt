@@ -1,0 +1,24 @@
+offline flag removed
+cache db and last-chat pref removed
+[01:57:15] online: yes
+137684 bytes -> /c/zw/Code/dsh-anywhere/.strict-spec-driven/changes/offline-viewing/evidence/after/api31-dark-01-team-online.png
+223198 bytes -> /c/zw/Code/dsh-anywhere/.strict-spec-driven/changes/offline-viewing/evidence/after/api31-dark-02-chat-online.png
+offline flag set
+Starting: Intent { cmp=work.keepwriting.dshanywhere/.MainActivity }
+[01:57:33] 03 cold start: offline-bar after about 7s
+168777 bytes -> /c/zw/Code/dsh-anywhere/.strict-spec-driven/changes/offline-viewing/evidence/after/api31-dark-03-offline-cold-start.png
+[01:57:39] 03 cold start: team-texts=6 offline-bar=1
+[01:57:46] 05 cached chat: content after about 4s, content-texts=4
+236149 bytes -> /c/zw/Code/dsh-anywhere/.strict-spec-driven/changes/offline-viewing/evidence/after/api31-dark-05-offline-cached-chat.png
+[01:57:57] 07 uncached bot: hint after about 3s, no-messages=0 recovery-card=0
+144366 bytes -> /c/zw/Code/dsh-anywhere/.strict-spec-driven/changes/offline-viewing/evidence/after/api31-dark-07-offline-uncached-bot.png
+[01:58:10] 06 uncached room: hint=1 no-messages=0
+190870 bytes -> /c/zw/Code/dsh-anywhere/.strict-spec-driven/changes/offline-viewing/evidence/after/api31-dark-06-offline-uncached-chat.png
+[01:58:14] pid after offline flows: 22761
+offline flag removed
+[01:58:49] reconnected after about 30s (2s polling): online-bar=0 version-banner=1
+138271 bytes -> /c/zw/Code/dsh-anywhere/.strict-spec-driven/changes/offline-viewing/evidence/after/api31-dark-08-reconnected.png
+offline flag set
+[01:58:59] 04 refresh unreachable: team-texts=5 offline-bar=1
+169443 bytes -> /c/zw/Code/dsh-anywhere/.strict-spec-driven/changes/offline-viewing/evidence/after/api31-dark-04-refresh-unreachable.png
+[01:59:00] pid at end: 22761

@@ -70,6 +70,24 @@ public interface IMuxTextSession : IDisposable
 public static class DsbotTransportClient
 {
     /// <summary>
+    /// 构造发往 /api/bot 的请求（信封 JSON 体；需要应答原文的调用方自己发送，再交给 DsbotApi.ParseResponse）。
+    /// </summary>
+    public static HttpRequestSpec BuildBotRequest(
+        string baseUrl,
+        string endpoint,
+        string payloadJson = "{}",
+        IReadOnlyList<(string Name, string Value)>? extraHeaders = null)
+    {
+        var url = DsbotApi.Url(baseUrl, "/api/bot");
+        var headers = new List<(string Name, string Value)>
+        {
+            ("Content-Type", "application/json")
+        };
+        if (extraHeaders is not null) headers.AddRange(extraHeaders);
+        return new HttpRequestSpec("POST", url, headers, System.Text.Encoding.UTF8.GetBytes(DsbotApi.BuildRequest(endpoint, payloadJson)));
+    }
+
+    /// <summary>
     /// POST /api/bot 的统一入口：构造信封、发送并解码（DsbotApi.ParseResponse）。
     /// </summary>
     public static async Task<DsbotApi.Result> CallBotEndpointAsync(
@@ -80,14 +98,7 @@ public static class DsbotTransportClient
         IReadOnlyList<(string Name, string Value)>? extraHeaders = null,
         CancellationToken cancellationToken = default)
     {
-        var url = DsbotApi.Url(baseUrl, "/api/bot");
-        var headers = new List<(string Name, string Value)>
-        {
-            ("Content-Type", "application/json")
-        };
-        if (extraHeaders is not null) headers.AddRange(extraHeaders);
-        var request = new HttpRequestSpec("POST", url, headers, System.Text.Encoding.UTF8.GetBytes(DsbotApi.BuildRequest(endpoint, payloadJson)));
-        var response = await transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var response = await transport.SendAsync(BuildBotRequest(baseUrl, endpoint, payloadJson, extraHeaders), cancellationToken).ConfigureAwait(false);
         return DsbotApi.ParseResponse(response.StatusCode, response.BodyText, response.Header("Allow"));
     }
 }

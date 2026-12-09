@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    android-cache-writer-off-main-paths:
+      strength: SHOULD
+      statement: Android 中缓存与持久化类状态的写入经进程级单例写线程（AppGraph 提供、守护线程、不随 Activity 重建关闭）执行，失败静默；状态 executor 与读取线程不在自己的线程上同步写库。读取（缓存回退、离线回填）允许同步查库，但必须容错降级为没有缓存。
+      rationale: 写库有磁盘 IO 与锁竞争：放在状态 executor 上会拖慢连接与 feed 处理，放在读取线程上会让打开聊天变慢；独立写线程让在线读取不被缓存拖累，也让复用同一写入通道的后续功能有确定的线程归属。
+      enforcement:
+        method: review
+        detail: 评审时检查新增的写库调用点是否都经 AppGraph.offlineWriter（或同类进程级写线程）执行，状态 executor 与读取线程上没有同步写库；写失败不影响在线路径。
+      examples:
+        good:
+          - NativeShell 在全量 state 上屏后用 graph.offlineWriter.execute { offline.saveState(...) } 写库；读回退在读取线程同步查库并经 OfflineCache 吞掉异常。
+        bad:
+          - 在状态 executor 的 applyStateResult 里直接调用 offline.saveState 写库，或在主线程上执行 SQLite 事务。
+  MODIFIED: {}
+  REMOVED: {}

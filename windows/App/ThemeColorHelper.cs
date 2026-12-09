@@ -109,7 +109,8 @@ internal static class ThemeColorHelper
     public static Brush ConnectionStatusBrush(WindowsConnectionStatus status, bool dark) => status switch
     {
         WindowsConnectionStatus.Online => SemanticFgBrush("success", dark),
-        WindowsConnectionStatus.Connecting or WindowsConnectionStatus.Reconnecting => SemanticFgBrush("warning", dark),
+        // 离线（显示的是上次的内容）与连接中、重连中同属「没连上但在自动重连」，用提醒色，形状仍是空心圆
+        WindowsConnectionStatus.Connecting or WindowsConnectionStatus.Reconnecting or WindowsConnectionStatus.Offline => SemanticFgBrush("warning", dark),
         WindowsConnectionStatus.AuthExpired or WindowsConnectionStatus.ForbiddenHost => SemanticFgBrush("danger", dark),
         _ => ThemeBrush("TextFillColorSecondaryBrush")
     };

@@ -52,6 +52,17 @@ class RoomChatController(
     var rows by mutableStateOf<List<Row>>(emptyList())
         private set
 
+    /** 离线查看中的提示文案（offline-viewing）：外壳在不可达期间写入、恢复在线后清空；见 ChatController.offlineHint。 */
+    var offlineHint by mutableStateOf<String?>(null)
+
+    /** 离线查看中打开群聊失败且没有任何可显示的内容时存这里的离线提示，页面在中央显示它；其余情况为 null。 */
+    var offlineEmptyText by mutableStateOf<String?>(null)
+        private set
+
+    /** 首屏读取在途且当前没有任何可显示的内容（见 ChatController.openingEmpty）。 */
+    var openingEmpty by mutableStateOf(false)
+        private set
+
     /**
      * 当前聊天读到的最新条目时间（目标 id 与服务端毫秒；dsbot-read-state 标记已读用）。带 id 是为了
      * 切换聊天时上一个聊天的时间不会被记到新聊天上。executor 线程写入。
@@ -237,6 +248,7 @@ class RoomChatController(
                 notice = null
                 noticeIsLoadError = false
             }
+            offlineEmptyText = null
             running = emptyList()
             stoppingMembers = emptySet()
             stoppingRoom = false
@@ -256,12 +268,14 @@ class RoomChatController(
             else -> return // 在途：已排队一次或忽略
         }
         openPending = true
+        openingEmpty = rows.isEmpty()
         val reqKey = keyOf(id)
         val afterTip = if (rows.isNotEmpty() && cache[reqKey] != null) roomMeta[reqKey]?.tip else null
         readApi("room-chat", RoomChat.roomChatRequest(id, afterTipJson = afterTip?.let(work.keepwriting.core.LiveSync::tipJson))) { res ->
             val fin = flight.finish(gen)
             if (fin.stale || roomId != id) return@readApi
             openPending = false
+            openingEmpty = false
             val wasEmpty = rows.isEmpty()
             when (res) {
                 is DsbotApi.Result.Ok -> {
@@ -306,6 +320,7 @@ class RoomChatController(
                         }
                         if (!dup) appendItem(extra)
                     }
+                    offlineEmptyText = null
                     if (noticeIsLoadError) {
                         notice = null
                         noticeIsLoadError = false
@@ -322,7 +337,12 @@ class RoomChatController(
                 }
                 is DsbotApi.Result.Failure -> {
                     liveInFlight.clear()
-                    notice = tr("加载群聊失败（网络）", "Could not load group chat (network)")
+                    // 离线查看中且没有任何可显示的内容：本地库与内存都没有这个群的缓存，不是加载失败——
+                    // 页面中央显示离线提示（RoomChatPage），这里不再给底部的小字
+                    val hint = offlineHint
+                    val offlineEmpty = if (hint != null && rows.isEmpty()) hint else null
+                    offlineEmptyText = offlineEmpty
+                    notice = if (offlineEmpty != null) null else tr("加载群聊失败（网络）", "Could not load group chat (network)")
                     noticeIsLoadError = true
                     onLoadFailure?.invoke("network")
                 }

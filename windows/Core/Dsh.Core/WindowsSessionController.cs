@@ -43,7 +43,9 @@ public sealed record WindowsSessionSnapshot(
     bool IsSubmitting = false,
     string? FormError = null,
     bool MigratedFromElectron = false,
-    bool MigratedDiagnosticsEndpoint = false);
+    bool MigratedDiagnosticsEndpoint = false,
+    // offline-viewing：harness 不可达期间正在显示缓存的内容（状态条为离线，顶部显示离线提示条）；false 且 Screen=Error 即不可达错误页
+    bool OfflineViewing = false);
 
 /// <summary>
 /// 纯 BCL Windows 会话与传输编排控制器（IHttpTransport/ISseStream/时钟/延迟均可注入并在跨平台回归）。
@@ -95,6 +97,13 @@ public sealed class WindowsSessionController
     private string? _activeCleanUrl;
     private Func<DshJsonObject, DshJsonObject>? _stateDecorator;
 
+    // offline-viewing / offline-auto-reconnect：本地缓存策略（可缺省）、不可达自动重连的退避计数、
+    // 屏幕上团队内容所属的源、已为其清除过其它源缓存的源
+    private readonly OfflineCache? _offlineCache;
+    private int _offlineAttempt;
+    private string? _contentOrigin;
+    private string? _purgedForOrigin;
+
     public WindowsSessionController(
         HarnessConfigStore configStore,
         SessionCookieStore cookieStore,
@@ -107,7 +116,8 @@ public sealed class WindowsSessionController
         Func<bool>? noticesEnabled = null,
         Action<WindowsSessionSnapshot>? onSnapshot = null,
         Action<ChatFeedEvent>? onChatEvent = null,
-        Action? onChatReloadRequired = null)
+        Action? onChatReloadRequired = null,
+        OfflineCache? offlineCache = null)
     {
         _configStore = configStore;
         _cookieStore = cookieStore;
@@ -121,6 +131,7 @@ public sealed class WindowsSessionController
         _onSnapshot = onSnapshot;
         _onChatEvent = onChatEvent;
         _onChatReloadRequired = onChatReloadRequired;
+        _offlineCache = offlineCache;
     }
 
     public void SetCurrentTarget(string? target)
@@ -131,7 +142,11 @@ public sealed class WindowsSessionController
     public void DismissNotice(ulong id) =>
         UpdateSnapshot(s => s.NoticeBanner?.Id == id ? s with { NoticeBanner = null } : s);
 
-    /// <summary>在线时向 /api/bot 发起任意端点调用（聊天/管理/统计共用）。</summary>
+    /// <summary>
+    /// 在线时向 /api/bot 发起任意端点调用（聊天/管理/统计共用）。
+    /// offline-viewing：可缓存的聊天读取成功后写入本地库，没有 HTTP 状态的网络失败回退到上次读到的应答；
+    /// 离线查看期间不再等网络，直接查本地库。
+    /// </summary>
     public async Task<DsbotApi.Result> CallBotActionAsync(
         string endpoint,
         string payloadJson = "{}",
@@ -139,16 +154,29 @@ public sealed class WindowsSessionController
     {
         OriginScopedHttpTransport? transport;
         string? cleanUrl;
+        bool offlineViewing;
         lock (_stateLock)
         {
             transport = _activeApiTransport;
             cleanUrl = _activeCleanUrl;
+            offlineViewing = _snapshot.OfflineViewing;
         }
         if (transport is null || cleanUrl is null)
         {
             return new DsbotApi.Result.Failure(null, DsbotApi.Reason.Network);
         }
-        return await SafeCallBotAsync(transport, cleanUrl, endpoint, payloadJson, cancellationToken).ConfigureAwait(false);
+        var networkFailure = new DsbotApi.Result.Failure(null, DsbotApi.Reason.Network);
+        var cache = _offlineCache;
+        var origin = cache?.OriginOf(cleanUrl);
+        if (cache is not null && offlineViewing && OfflineCache.IsCacheable(endpoint))
+        {
+            // 地址是超时型不可达时，每打开一个聊天都要先干等一次连接超时才看得到缓存；离线期间直接查库
+            return cache.Fallback(origin, endpoint, payloadJson, networkFailure);
+        }
+        var (result, rawBody) = await CallBotRawAsync(transport, cleanUrl, endpoint, payloadJson, cancellationToken).ConfigureAwait(false);
+        if (cache is null) return result;
+        cache.RecordResponse(origin, endpoint, payloadJson, result, rawBody);
+        return cache.Fallback(origin, endpoint, payloadJson, result);
     }
 
     public async Task<DsbotModels.ChatPage?> FetchChatPageAsync(string botId, DshJsonValue? cursor = null, CancellationToken cancellationToken = default)
@@ -292,13 +320,21 @@ public sealed class WindowsSessionController
         OriginScopedHttpTransport? transport;
         string? cleanUrl;
         ulong gen;
+        bool offlineViewing;
         lock (_stateLock)
         {
             transport = _activeApiTransport;
             cleanUrl = _activeCleanUrl;
             gen = _generation;
+            offlineViewing = _snapshot.OfflineViewing;
         }
         if (transport is null || cleanUrl is null) return false;
+        if (offlineViewing)
+        {
+            // 离线查看期间没有 feed 在跑：界面要求刷新 state 等于要求重连（内容保留，连不上仍回到离线查看）
+            LaunchConnect(cleanUrl, preserveSyncCursor: false, skipInitialProbe: false);
+            return false;
+        }
         var ctrl = await FetchStateAsync(transport, cleanUrl, gen, cancellationToken).ConfigureAwait(false);
         return ctrl == LoopControl.ContinueLoop;
     }
@@ -573,6 +609,12 @@ public sealed class WindowsSessionController
                     _snapshot = _snapshot with { Status = WindowsConnectionStatus.Disconnected };
                     toEmit = _snapshot;
                 }
+                else if (_snapshot.Status == WindowsConnectionStatus.Offline)
+                {
+                    // 没有缓存的不可达错误页：睡眠同样停掉自动重连（上面的取消已作废重连循环），
+                    // 界面不动；唤醒后与离线查看一样重新开始连接
+                    _wasPausedWhileActive = true;
+                }
                 else
                 {
                     _wasPausedWhileActive = false;
@@ -628,6 +670,7 @@ public sealed class WindowsSessionController
         CancellationToken ct;
         WindowsSessionSnapshot emitted;
         bool suspendedNow;
+        string? originToKeep = null;
         lock (_stateLock)
         {
             _generation++;
@@ -636,6 +679,11 @@ public sealed class WindowsSessionController
             _activeCts = null;
             gen = _generation;
 
+            var origin = HarnessUrl.CanonicalOrigin(cleanUrl);
+            // offline-viewing：同一个源的团队内容还在屏幕上（在线时重新加载、睡眠唤醒、离线查看期间重试）时，
+            // 重连期间不清空、也不切到连接中面板，等新 state 到了整份替换，连不上就转入离线查看。
+            // 换了源才按原样清空，并把其它源的缓存立即清除（换地址后不得看到上一个源的内容）。
+            var hasTeam = _snapshot.Screen == WindowsScreenKind.Connected && _snapshot.Team is not null && _contentOrigin == origin;
             if (!preserveSyncCursor)
             {
                 _localRevision = null;
@@ -645,10 +693,10 @@ public sealed class WindowsSessionController
                 _lastRemoteVersion = null;
                 _capabilities = Capabilities.Legacy;
                 _backoffAttempt = 0;
+                _offlineAttempt = 0;
                 _snapshot = _snapshot with
                 {
                     CleanUrl = cleanUrl,
-                    Screen = WindowsScreenKind.Connecting,
                     Status = _isSuspended ? WindowsConnectionStatus.Disconnected : WindowsConnectionStatus.Connecting,
                     ErrorReason = null,
                     ErrorHint = null,
@@ -656,29 +704,45 @@ public sealed class WindowsSessionController
                     VersionBannerDismissed = false,
                     StateRevision = null,
                     LiveKey = null,
-                    BotCount = 0,
-                    RoomCount = 0,
-                    Team = null,
-                    StateRaw = null,
-                    Capabilities = _capabilities
+                    Capabilities = _capabilities,
+                    OfflineViewing = false
                 };
+                if (!hasTeam)
+                {
+                    _snapshot = _snapshot with
+                    {
+                        Screen = WindowsScreenKind.Connecting,
+                        BotCount = 0,
+                        RoomCount = 0,
+                        Team = null,
+                        StateRaw = null
+                    };
+                    _contentOrigin = null;
+                }
             }
             else
             {
                 // 新连接周期清空续传游标，但保留 localRevision/liveKey 做 state 增量补齐
                 _resumeId = null;
                 _backoffAttempt = 0;
+                _offlineAttempt = 0;
                 _snapshot = _snapshot with
                 {
                     CleanUrl = cleanUrl,
-                    Screen = WindowsScreenKind.Connecting,
                     Status = _isSuspended ? WindowsConnectionStatus.Disconnected : WindowsConnectionStatus.Connecting,
                     ErrorReason = null,
                     ErrorHint = null,
                     StateRevision = _localRevision,
                     LiveKey = _liveKey,
-                    Capabilities = _capabilities
+                    Capabilities = _capabilities,
+                    OfflineViewing = false
                 };
+                if (!hasTeam) _snapshot = _snapshot with { Screen = WindowsScreenKind.Connecting };
+            }
+            if (_purgedForOrigin != origin)
+            {
+                _purgedForOrigin = origin;
+                originToKeep = origin;
             }
 
             suspendedNow = _isSuspended;
@@ -695,6 +759,7 @@ public sealed class WindowsSessionController
             emitted = _snapshot;
         }
 
+        if (originToKeep is not null) _offlineCache?.PurgeOtherOrigins(originToKeep);
         _onSnapshot?.Invoke(emitted);
         if (suspendedNow) return;
 
@@ -731,7 +796,7 @@ public sealed class WindowsSessionController
                 case GateOutcomeKind.Ok:
                     break;
                 case GateOutcomeKind.Unreachable:
-                    SetErrorScreenForGen(gen, cleanUrl, gate.Reason ?? ProbeFailureReason.Other);
+                    GoOfflineForGen(gen, cleanUrl, gate.Reason ?? ProbeFailureReason.Other);
                     return;
                 case GateOutcomeKind.AuthExpired:
                     SetAuthExpiredScreenForGen(gen, cleanUrl);
@@ -858,6 +923,16 @@ public sealed class WindowsSessionController
                 continue;
             }
 
+            // offline-viewing：订阅建不起来或中途断开时先确认是不是 harness 已不可达。是就转入离线查看并交给
+            // 不可达自动重连（内容保留、状态离线）；仍可达（瞬时读错误）才按 feed 断线退避重连
+            var reachability = await CheckGateAsync(cleanUrl, scopedProbe, allowRetryOn401: false, ct).ConfigureAwait(false);
+            if (!IsCurrentGeneration(gen, ct)) return;
+            if (reachability.Kind == GateOutcomeKind.Unreachable)
+            {
+                GoOfflineForGen(gen, cleanUrl, reachability.Reason ?? ProbeFailureReason.Other);
+                return;
+            }
+
             UpdateSnapshotForGen(gen, s => s with { Status = WindowsConnectionStatus.Reconnecting });
             long delay;
             lock (_stateLock)
@@ -874,6 +949,134 @@ public sealed class WindowsSessionController
             {
                 return;
             }
+        }
+    }
+
+    /// <summary>
+    /// 判定不可达（offline-viewing）：转入离线查看（或没有任何缓存时的本地错误页），并开始不可达自动重连。
+    /// 每个代际只从这里启动一次重连循环。
+    /// </summary>
+    private void GoOfflineForGen(ulong gen, string cleanUrl, ProbeFailureReason reason)
+    {
+        EnterOfflineForGen(gen, cleanUrl, reason);
+        CancellationToken ct;
+        lock (_stateLock)
+        {
+            if (_generation != gen || _isSuspended) return;
+            if (_activeCts is not { } cts) return;
+            ct = cts.Token;
+        }
+        _ = Task.Run(() => RunOfflineRetryAsync(gen, cleanUrl, ct), CancellationToken.None);
+    }
+
+    /// <summary>
+    /// 判定不可达（offline-viewing）：只要该源有可看的内容——屏幕上的团队列表，或本地库里存的团队列表——
+    /// 就保留或回填内容并进入离线查看（状态离线，OfflineViewing=true）；什么都没有才显示本地错误页。
+    /// 回填只更新界面上的团队内容，不标记在线、不启动 feed：那要等重新连上。
+    /// </summary>
+    private void EnterOfflineForGen(ulong gen, string cleanUrl, ProbeFailureReason reason)
+    {
+        var origin = HarnessUrl.CanonicalOrigin(cleanUrl);
+        bool backfill;
+        lock (_stateLock)
+        {
+            if (_generation != gen || _isSuspended) return;
+            backfill = _snapshot.Team is null || _contentOrigin != origin;
+        }
+        // 读库在锁外做（首次打开库文件有 IO耗时），回来后再按代际确认一次
+        var cached = backfill && _offlineCache is not null && origin is not null
+            ? DecodeCachedTeamState(_offlineCache.LoadState(origin))
+            : null;
+
+        WindowsSessionSnapshot? emitted = null;
+        lock (_stateLock)
+        {
+            if (_generation != gen || _isSuspended) return;
+            if (backfill)
+            {
+                if (cached is { } state)
+                {
+                    _lastState = state;
+                    _contentOrigin = origin;
+                    _snapshot = _snapshot with
+                    {
+                        Team = TeamHome.Assemble(state),
+                        StateRaw = state.Raw,
+                        BotCount = state.Bots.Count,
+                        RoomCount = state.Rooms.Count,
+                        NeedsYouSummary = NeedsYou.Collect(state),
+                        EnterToSend = state.Raw.GetObject("prefs")?.GetBool("enterToSend") ?? true
+                    };
+                }
+                else
+                {
+                    _contentOrigin = null;
+                    _snapshot = _snapshot with { Team = null, StateRaw = null, BotCount = 0, RoomCount = 0 };
+                }
+            }
+            var canView = _snapshot.Team is not null && _contentOrigin == origin;
+            var next = _snapshot with
+            {
+                CleanUrl = cleanUrl,
+                Screen = canView ? WindowsScreenKind.Connected : WindowsScreenKind.Error,
+                Status = WindowsConnectionStatus.Offline,
+                ErrorReason = reason,
+                ErrorHint = ConnectionCopy.ErrorHint(cleanUrl),
+                VersionBanner = null,
+                OfflineViewing = canView
+            };
+            if (!Equals(next, _snapshot))
+            {
+                _snapshot = next;
+                emitted = next;
+            }
+        }
+        if (emitted is not null) _onSnapshot?.Invoke(emitted);
+    }
+
+    /// <summary>本地库里的团队列表原文 → state；没有、不是成功信封或解不出全量 state 时返回 null（当作没有缓存）。</summary>
+    private static DsbotModels.State? DecodeCachedTeamState(string? stateJson) =>
+        DsbotApi.ParseResponse(200, stateJson ?? string.Empty) is DsbotApi.Result.Ok ok
+            ? DsbotModels.DecodeState(ok.Value)
+            : null;
+
+    /// <summary>
+    /// 不可达后自动重连（offline-auto-reconnect）：按指数退避（1 秒起步、封顶 60 秒）定时探测；恢复可达才重走
+    /// 完整连接（建会话、会话检查、feed），仍不可达就只更新原因继续等。手动重试或重新加载会另起代际，
+    /// 这个循环随旧代际的取消令牌一起作废，退避计数也随之归零。
+    /// </summary>
+    private async Task RunOfflineRetryAsync(ulong gen, string cleanUrl, CancellationToken ct)
+    {
+        while (IsCurrentGeneration(gen, ct))
+        {
+            long delay;
+            lock (_stateLock)
+            {
+                if (_generation != gen || _isSuspended) return;
+                delay = FeedSync.DefaultBackoffMs(_offlineAttempt);
+                _offlineAttempt++;
+            }
+            try
+            {
+                await _sleepMs(delay, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (!IsCurrentGeneration(gen, ct)) return;
+
+            var scopedProbe = new OriginScopedHttpTransport(cleanUrl, _probeTransport, _cookieStore);
+            var gate = await CheckGateAsync(cleanUrl, scopedProbe, allowRetryOn401: false, ct).ConfigureAwait(false);
+            if (!IsCurrentGeneration(gen, ct)) return;
+            if (gate.Kind != GateOutcomeKind.Unreachable)
+            {
+                // 恢复可达（已能拿到 HTTP 响应）：重走完整连接，由它判定会话是否有效
+                LaunchConnect(cleanUrl, preserveSyncCursor: false, skipInitialProbe: false);
+                return;
+            }
+            // 仍不可达：原因变了才更新界面（例如从「连接被拒绝」变成「连接超时」）
+            EnterOfflineForGen(gen, cleanUrl, gate.Reason ?? ProbeFailureReason.Other);
         }
     }
 
@@ -1085,7 +1288,7 @@ public sealed class WindowsSessionController
         }
 
         var payload = DsbotModels.StatePayload(since, live, modelsKey);
-        var res = await SafeCallBotAsync(apiTransport, cleanUrl, "state", payload, ct).ConfigureAwait(false);
+        var (res, rawBody) = await CallBotRawAsync(apiTransport, cleanUrl, "state", payload, ct).ConfigureAwait(false);
         if (!IsCurrentGeneration(gen, ct)) return LoopControl.StopLoop;
 
         switch (res)
@@ -1106,7 +1309,9 @@ public sealed class WindowsSessionController
                         _localRevision = full.Revision;
                         if (full.LiveKey is not null) _liveKey = full.LiveKey;
                     }
-                    ApplyStateOnlineForGen(gen, full);
+                    // offline-viewing：每次全量 state 整份写库，供不可达时回填团队列表
+                    _offlineCache?.SaveState(HarnessUrl.CanonicalOrigin(cleanUrl), rawBody);
+                    ApplyStateForGen(gen, full, online: true);
                 }
                 else if (DsbotModels.DecodeStateDelta(ok.Value) is { } delta)
                 {
@@ -1122,7 +1327,7 @@ public sealed class WindowsSessionController
                             updated = _lastState;
                         }
                     }
-                    if (updated is not null) ApplyStateOnlineForGen(gen, updated);
+                    if (updated is not null) ApplyStateForGen(gen, updated, online: true);
                     else MarkOnlineForGen(gen);
                 }
                 else
@@ -1140,15 +1345,26 @@ public sealed class WindowsSessionController
         string cleanUrl,
         string endpoint,
         string payloadJson,
+        CancellationToken ct) =>
+        (await CallBotRawAsync(transport, cleanUrl, endpoint, payloadJson, ct).ConfigureAwait(false)).Result;
+
+    /// <summary>POST /api/bot 并带回应答原文（原文供离线缓存保存团队列表）；任何异常都归为没有 HTTP 状态的网络失败。</summary>
+    private static async Task<(DsbotApi.Result Result, string? RawBody)> CallBotRawAsync(
+        IHttpTransport transport,
+        string cleanUrl,
+        string endpoint,
+        string payloadJson,
         CancellationToken ct)
     {
         try
         {
-            return await DsbotTransportClient.CallBotEndpointAsync(transport, cleanUrl, endpoint, payloadJson, cancellationToken: ct).ConfigureAwait(false);
+            var response = await transport.SendAsync(DsbotTransportClient.BuildBotRequest(cleanUrl, endpoint, payloadJson), ct).ConfigureAwait(false);
+            var rawBody = response.BodyText;
+            return (DsbotApi.ParseResponse(response.StatusCode, rawBody, response.Header("Allow")), rawBody);
         }
         catch
         {
-            return new DsbotApi.Result.Failure(null, DsbotApi.Reason.Network);
+            return (new DsbotApi.Result.Failure(null, DsbotApi.Reason.Network), null);
         }
     }
 
@@ -1177,15 +1393,21 @@ public sealed class WindowsSessionController
     {
         DsbotModels.State? current;
         ulong gen;
+        bool offlineViewing;
         lock (_stateLock)
         {
             current = _lastState;
             gen = _generation;
+            offlineViewing = _snapshot.OfflineViewing;
         }
-        if (current is not null) ApplyStateOnlineForGen(gen, current);
+        if (current is not null) ApplyStateForGen(gen, current, online: !offlineViewing);
     }
 
-    private void ApplyStateOnlineForGen(ulong gen, DsbotModels.State state)
+    /// <summary>
+    /// 把 state 上屏。在线（feed 或在线时的刷新拿到）才标记在线并记下内容所属的源；离线查看期间重新上屏
+    /// （例如叠加的乐观补丁增减后）只更新内容，状态仍是离线。
+    /// </summary>
+    private void ApplyStateForGen(ulong gen, DsbotModels.State state, bool online)
     {
         Func<DshJsonObject, DshJsonObject>? decorator;
         lock (_stateLock) decorator = _stateDecorator;
@@ -1201,19 +1423,31 @@ public sealed class WindowsSessionController
         var team = TeamHome.Assemble(shown);
         var needsYou = NeedsYou.Collect(shown);
         var enterToSend = shown.Raw.GetObject("prefs")?.GetBool("enterToSend") ?? true;
-        UpdateSnapshotForGen(gen, s => s with
+        WindowsSessionSnapshot? emitted = null;
+        lock (_stateLock)
         {
-            Screen = WindowsScreenKind.Connected,
-            Status = WindowsConnectionStatus.Online,
-            StateRevision = state.Revision,
-            LiveKey = state.LiveKey ?? s.LiveKey,
-            BotCount = shown.Bots.Count,
-            RoomCount = shown.Rooms.Count,
-            Team = team,
-            StateRaw = shown.Raw,
-            NeedsYouSummary = needsYou,
-            EnterToSend = enterToSend
-        });
+            if (_generation != gen || _isSuspended) return;
+            if (online) _contentOrigin = HarnessUrl.CanonicalOrigin(_activeCleanUrl ?? string.Empty);
+            var next = _snapshot with
+            {
+                Screen = WindowsScreenKind.Connected,
+                Status = online ? WindowsConnectionStatus.Online : _snapshot.Status,
+                StateRevision = online ? state.Revision : _snapshot.StateRevision,
+                LiveKey = online ? (state.LiveKey ?? _snapshot.LiveKey) : _snapshot.LiveKey,
+                BotCount = shown.Bots.Count,
+                RoomCount = shown.Rooms.Count,
+                Team = team,
+                StateRaw = shown.Raw,
+                NeedsYouSummary = needsYou,
+                EnterToSend = enterToSend
+            };
+            if (!Equals(next, _snapshot))
+            {
+                _snapshot = next;
+                emitted = next;
+            }
+        }
+        if (emitted is not null) _onSnapshot?.Invoke(emitted);
     }
 
     private void MarkOnlineForGen(ulong gen) =>
@@ -1222,9 +1456,14 @@ public sealed class WindowsSessionController
             Screen = WindowsScreenKind.Connected,
             Status = WindowsConnectionStatus.Online,
             StateRevision = _localRevision,
-            LiveKey = _liveKey
+            LiveKey = _liveKey,
+            OfflineViewing = false
         });
 
+    /// <summary>
+    /// 请求头整理失败（本地 cookie 内容非法）时的错误页。这不是 harness 不可达，状态仍是已断开，也不自动重连
+    /// （不可达的错误页与离线查看走 EnterOfflineForGen）。
+    /// </summary>
     private void SetErrorScreenForGen(ulong gen, string cleanUrl, ProbeFailureReason reason) =>
         UpdateSnapshotForGen(gen, s => s with
         {
@@ -1233,7 +1472,8 @@ public sealed class WindowsSessionController
             Status = WindowsConnectionStatus.Disconnected,
             ErrorReason = reason,
             ErrorHint = ConnectionCopy.ErrorHint(cleanUrl),
-            VersionBanner = null
+            VersionBanner = null,
+            OfflineViewing = false
         });
 
     private void SetAuthExpiredScreenForGen(ulong gen, string cleanUrl) =>
@@ -1242,7 +1482,8 @@ public sealed class WindowsSessionController
             CleanUrl = cleanUrl,
             Screen = WindowsScreenKind.AuthExpired,
             Status = WindowsConnectionStatus.AuthExpired,
-            VersionBanner = null
+            VersionBanner = null,
+            OfflineViewing = false
         });
 
     private void SetForbiddenHostScreenForGen(ulong gen, string cleanUrl) =>
@@ -1251,7 +1492,8 @@ public sealed class WindowsSessionController
             CleanUrl = cleanUrl,
             Screen = WindowsScreenKind.ForbiddenHost,
             Status = WindowsConnectionStatus.ForbiddenHost,
-            VersionBanner = null
+            VersionBanner = null,
+            OfflineViewing = false
         });
 
     private void UpdateSnapshot(Func<WindowsSessionSnapshot, WindowsSessionSnapshot> transform)

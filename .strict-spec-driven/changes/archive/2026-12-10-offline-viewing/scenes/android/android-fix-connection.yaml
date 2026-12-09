@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-fix-connection
+operations:
+  ADDED: {}
+  MODIFIED:
+    main_flow:
+      see-error:
+        action: 主页面连接失败且本地没有该源的离线缓存，显示本地错误页：原因、干净地址，以及按原因指向应检查的设置项的提示；有离线缓存时改为离线查看（见 android-offline-viewing）
+        covered_by:
+          - spec_id: android-app
+            requirement_id: load-error-page
+          - spec_id: android-app
+            requirement_id: connection-error-hint
+  REMOVED: {}

@@ -59,6 +59,8 @@ public sealed partial class BotChatView : UserControl
     private bool _isAtBottom = true;
     private int _unseenBelowCount;
     private bool _loadingEarlier;
+    // offline-viewing：离线时当前聊天在本地库里没有缓存的应答——空状态如实说明「暂无缓存内容」，而不是加载失败
+    private bool _offlineNoCache;
     private bool _suppressPartSelection;
     private long _loadToken;
 
@@ -206,6 +208,7 @@ public sealed partial class BotChatView : UserControl
         MentionPopupBorder.Visibility = Visibility.Collapsed;
         PopulateParts(entry);
 
+        _offlineNoCache = false;
         var cacheKey = CurrentCacheKey();
         if (cacheKey is not null && _cache.Entry(cacheKey) is { } cached)
         {
@@ -232,6 +235,7 @@ public sealed partial class BotChatView : UserControl
         var entry = _currentEntry;
         var token = Interlocked.Increment(ref _loadToken);
         ShowNotice(null);
+        _offlineNoCache = false;
 
         if (entry.Kind == TeamHome.EntryKind.Room)
         {
@@ -239,6 +243,7 @@ public sealed partial class BotChatView : UserControl
             if (token != _loadToken) return;
             if (roomPage is null)
             {
+                if (ShowOfflineNoCache()) return;
                 ShowNotice("加载群聊记录失败，请稍后重试。");
                 return;
             }
@@ -255,6 +260,7 @@ public sealed partial class BotChatView : UserControl
             if (token != _loadToken) return;
             if (page is null)
             {
+                if (ShowOfflineNoCache()) return;
                 ShowNotice("加载聊天记录失败，请稍后重试。");
                 return;
             }
@@ -268,6 +274,18 @@ public sealed partial class BotChatView : UserControl
         SaveCache();
         RenderMessages();
         if (_isAtBottom) ScrollToBottom();
+    }
+
+    /// <summary>
+    /// offline-viewing：离线查看期间读取落空，说明这个聊天在本地库里没有缓存的应答（从未打开过，或已被淘汰）。
+    /// 这不算加载失败——屏幕上已经有的内容留着不动，空聊天显示「离线，暂无缓存内容」。返回 true 表示已按离线处理。
+    /// </summary>
+    private bool ShowOfflineNoCache()
+    {
+        if (_controller?.CurrentSnapshot.OfflineViewing != true) return false;
+        _offlineNoCache = _items.Count == 0;
+        RenderMessages();
+        return true;
     }
 
     public void OnChatFeedEvent(ChatFeedEvent ev)
@@ -380,10 +398,16 @@ public sealed partial class BotChatView : UserControl
         MessagesStack.Children.Clear();
         if (_items.Count == 0 && _currentEntry is not null && StreamingBubble.Visibility != Visibility.Visible)
         {
-            MessagesStack.Children.Add(EmptyStateView.Build(
-                "\uE8BD",
-                I18n.Tr($"与 {_currentEntry.Name} 开始对话", $"Start chatting with {_currentEntry.Name}"),
-                I18n.Tr("在下方输入消息、拖入文件或粘贴图片即可开始。", "Type a message, drop files, or paste an image below.")));
+            MessagesStack.Children.Add(_offlineNoCache
+                // 离线且没有缓存：如实说明，不显示「开始对话」也不报加载失败
+                ? EmptyStateView.Build(
+                    "\uE839",
+                    I18n.Tr("离线，暂无缓存内容", "Offline, no cached content yet"),
+                    I18n.Tr("连上远程服务后会自动加载最新消息。", "Messages load automatically once the remote service is reachable."))
+                : EmptyStateView.Build(
+                    "\uE8BD",
+                    I18n.Tr($"与 {_currentEntry.Name} 开始对话", $"Start chatting with {_currentEntry.Name}"),
+                    I18n.Tr("在下方输入消息、拖入文件或粘贴图片即可开始。", "Type a message, drop files, or paste an image below.")));
         }
         else
         {

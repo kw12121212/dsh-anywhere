@@ -503,7 +503,7 @@ categories:
     wsl-dsh-anywhere-shell-linux-android-sdk-3f515f:
       title: 在 WSL 里跑 dsh-anywhere 发版必须用登录 shell、Linux 原生 Android SDK，并保持启动会话存活
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/tooling/wsl-dsh-anywhere-shell-linux-android-sdk-3f515f.yaml
     notice-snackbar-a88353:
       title: 接入成功类提示前先核对提示位的颜色语义：聊天页行内 notice 固定为错误色，成功提示走 Snackbar
@@ -520,6 +520,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/strict-spec-cli-generate-tasks-before-after-d3efe3.yaml
+    windows-npx-cli-0ef50f:
+      title: Windows 上经 npx 给 CLI 传含换行的参数：换行之后的内容被丢弃而命令仍报成功
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/windows-npx-cli-0ef50f.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

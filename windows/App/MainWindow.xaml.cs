@@ -37,6 +37,7 @@ public sealed partial class MainWindow : Window
     private readonly WindowStateStore _windowStateStore;
     private readonly ReadStateStore _readStateStore;
     private readonly NativePrefsStore _prefsStore;
+    private readonly SqliteOfflineCacheStore _offlineStore;
     private readonly WindowsSelfUpdater _selfUpdater = new();
     private Windows.UI.ViewManagement.AccessibilitySettings? _accessibilitySettings;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _noticeTimer;
@@ -119,6 +120,9 @@ public sealed partial class MainWindow : Window
 
         var dataDir = WindowsPaths.NativeDataDirectory();
         var configStore = new HarnessConfigStore(dataDir);
+        // 离线查看：读应答与团队列表存进私有目录下独立的 SQLite 库（系统自带 winsqlite3，不引入第三方包）
+        _offlineStore = new SqliteOfflineCacheStore(dataDir);
+        var offlineCache = new OfflineCache(_offlineStore);
         var cookieStore = new SessionCookieStore(dataDir, new DpapiCookieProtector());
         _readStateStore = new ReadStateStore(dataDir);
         _prefsStore = new NativePrefsStore(dataDir);
@@ -152,7 +156,8 @@ public sealed partial class MainWindow : Window
             noticesEnabled: () => _nativePrefs.NoticeBannerEnabled,
             onSnapshot: snapshot => DispatcherQueue.TryEnqueue(() => RenderSnapshot(snapshot)),
             onChatEvent: ev => DispatcherQueue.TryEnqueue(() => ChatView.OnChatFeedEvent(ev)),
-            onChatReloadRequired: () => DispatcherQueue.TryEnqueue(() => _ = ChatView.RefreshCurrentChatAsync(RoomChat.Roster(_controller?.CurrentSnapshot.StateRaw))));
+            onChatReloadRequired: () => DispatcherQueue.TryEnqueue(() => _ = ChatView.RefreshCurrentChatAsync(RoomChat.Roster(_controller?.CurrentSnapshot.StateRaw))),
+            offlineCache: offlineCache);
         _optimistic = new OptimisticWriteCoordinator(_controller);
         ChatView.BindController(_controller, _hwnd, _optimistic);
         ChatView.OpenSideChatRequested += question =>
@@ -295,6 +300,8 @@ public sealed partial class MainWindow : Window
         try { SaveCurrentWindowState(); } catch { /* ignore save error on exit */ }
         _windowCts.Cancel();
         _controller.Stop();
+        // 关掉离线缓存库的连接：把预写日志并回库文件，退出后目录里只留一个 offline-cache.db
+        _offlineStore.Dispose();
         _lifecycleMonitor.Dispose();
         _sseStream.Dispose();
         _apiTransport.Dispose();
@@ -331,6 +338,20 @@ public sealed partial class MainWindow : Window
 
         SettingsStatusText.Text = $"状态：{ConnectionCopy.StatusText(snap.Status)}（rev {snap.StateRevision ?? "-"}）";
         SettingsCurrentUrlText.Text = string.IsNullOrEmpty(snap.CleanUrl) ? "尚未配置地址" : $"当前地址：{snap.CleanUrl}";
+
+        // offline-viewing：连不上但内容还在屏幕上——说明原因与地址（不含 token），随时可重试或修改地址
+        if (snap.OfflineViewing)
+        {
+            OfflineBannerBar.Message = $"{ConnectionCopy.ErrorTitle(snap.ErrorReason ?? ProbeFailureReason.Other)} · {snap.CleanUrl ?? ""}";
+            OfflineHintText.Text = snap.ErrorHint ?? ConnectionCopy.ErrorHint(snap.CleanUrl ?? "");
+            OfflineBannerBar.IsOpen = true;
+            // 与不可达错误页一样记一笔加载失败诊断（按原因去重），离线查看同样是连不上
+            RecordLoadError(snap.ErrorReason ?? ProbeFailureReason.Other, snap.CleanUrl);
+        }
+        else
+        {
+            OfflineBannerBar.IsOpen = false;
+        }
 
         if (snap.VersionBanner is { } banner && !snap.VersionBannerDismissed)
         {
@@ -392,7 +413,7 @@ public sealed partial class MainWindow : Window
                 ErrorTitleText.Text = ConnectionCopy.ErrorTitle(errReason);
                 ErrorUrlText.Text = snap.CleanUrl ?? "";
                 ErrorHintText.Text = snap.ErrorHint ?? ConnectionCopy.ErrorHint(snap.CleanUrl ?? "");
-                _ = Task.Run(() => _diagRuntime.RecordLoadErrorAsync(errReason, snap.CleanUrl, _windowCts.Token));
+                RecordLoadError(errReason, snap.CleanUrl);
                 break;
 
             case WindowsScreenKind.AuthExpired:
@@ -418,6 +439,10 @@ public sealed partial class MainWindow : Window
                 break;
         }
     }
+
+    /// <summary>加载失败诊断只在后台线程排进队列（诊断本身按原因去重），不占界面线程。</summary>
+    private void RecordLoadError(ProbeFailureReason reason, string? cleanUrl) =>
+        _ = Task.Run(() => _diagRuntime.RecordLoadErrorAsync(reason, cleanUrl, _windowCts.Token));
 
     private void ShowOnly(UIElement active)
     {
@@ -666,6 +691,11 @@ public sealed partial class MainWindow : Window
 
         VersionBannerBar.Title = I18n.Tr("远端版本提示", "Remote version notice");
         NoticeBannerBar.Title = I18n.Tr("新提醒", "New notice");
+        OfflineBannerBar.Title = I18n.Tr("离线，显示的是上次同步的内容", "Offline — showing content from the last sync");
+        OfflineRetryButton.Content = I18n.Tr("重试", "Retry");
+        OfflineChangeAddressButton.Content = I18n.Tr("修改地址", "Change address");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OfflineRetryButton, I18n.Tr("重试连接（F5 / Ctrl+R）", "Retry connecting (F5 / Ctrl+R)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OfflineChangeAddressButton, I18n.Tr("打开设置修改地址", "Open settings to change the address"));
         SetupWelcomeTitle.Text = I18n.Tr("欢迎使用 DSH Anywhere", "Welcome to DSH Anywhere");
         InvalidConfigNotice.Text = I18n.Tr("已有配置无效或已损坏，请重新输入有效的 harness 地址。", "Existing configuration is invalid or corrupted. Enter a valid harness URL.");
         SetupHintText.Text = I18n.Tr(
