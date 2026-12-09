@@ -260,9 +260,9 @@ categories:
       occurrences: 3
       path: .strict-spec-driven/lessons/testing/app-d432a7.yaml
     electron-e2e-window-open-execution-context-was-d-cc60b5:
-      title: Electron e2e「window.open 不弹出新窗口」偶发 Execution context was destroyed，与被测改动无关时整体重跑一次
+      title: Electron e2e main-window.spec 里 enterHarness 之后紧跟的 page.evaluate 偶发 Execution context was destroyed（window.open 与导航范围两例），与被测改动无关时整体重跑一次
       status: active
-      occurrences: 7
+      occurrences: 8
       path: .strict-spec-driven/lessons/testing/electron-e2e-window-open-execution-context-was-d-cc60b5.yaml
     mock-revision-revision-764395:
       title: mock 的刷新信号要照搬上游：写入后顺手推进 revision 会掩盖「只换目录签名不推进 revision」的真实语义
@@ -323,7 +323,7 @@ categories:
     wslg-weston-7217b7:
       title: WSLg 的 Weston 不支持窗口最小化，不能用它验证最小化/恢复
       status: active
-      occurrences: 10
+      occurrences: 11
       path: .strict-spec-driven/lessons/tooling/wslg-weston-7217b7.yaml
     wails3-update-build-assets-build-ios-plist-72a1b8:
       title: wails3 update build-assets 会额外生成 build/ios，并保留模板外的旧 plist 键
@@ -423,7 +423,7 @@ categories:
     mock-dsh-server-mock-393a7d:
       title: 改了 mock-dsh-server 要重启进程再验收，且 mock 各接口的数据要互相一致
       status: active
-      occurrences: 3
+      occurrences: 4
       path: .strict-spec-driven/lessons/tooling/mock-dsh-server-mock-393a7d.yaml
     pkill-f-shell-144-9e23d5:
       title: pkill -f 的模式会匹配到执行它的那条 shell 命令自身，命令以 144 退出且后续步骤静默没跑
@@ -488,13 +488,18 @@ categories:
     windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock-b662f8:
       title: Windows autocrlf 签出与 WSL /mnt/c 上跑完整回归会触发 CRLF 断言、9P 超时与 Unix flock 编译失败
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/tooling/windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock-b662f8.yaml
     wsl-dsh-anywhere-shell-linux-android-sdk-3f515f:
       title: 在 WSL 里跑 dsh-anywhere 发版必须用登录 shell、Linux 原生 Android SDK，并保持启动会话存活
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/wsl-dsh-anywhere-shell-linux-android-sdk-3f515f.yaml
+    notice-snackbar-a88353:
+      title: 接入成功类提示前先核对提示位的颜色语义：聊天页行内 notice 固定为错误色，成功提示走 Snackbar
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/notice-snackbar-a88353.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

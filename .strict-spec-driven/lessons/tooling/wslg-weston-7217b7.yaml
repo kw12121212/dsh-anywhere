@@ -8,7 +8,7 @@ lesson:
 category: tooling
 status: active
 created_at: '2026-10-27T14:52:53.385Z'
-updated_at: '2026-12-08T11:41:16.515Z'
+updated_at: '2026-12-09T10:38:38.087Z'
 context: single-instance 验证需要在 WSLg 下最小化主窗口、再次启动应用，确认窗口恢复并聚焦。
 observation: WSLg Weston 的 xprop -root _NET_SUPPORTED 只列出移动、最大化、全屏和 _NET_ACTIVE_WINDOW，没有隐藏或最小化状态；对 GTK4 窗口调用 Wails Minimise() 后 is-minimised 仍为 false，窗口保持 viewable，XIconifyWindow 发送 WM_CHANGE_STATE 也没有效果。
 takeaway: 在 WSLg 上做窗口最小化、恢复或窗口状态持久化的端到端验证前，先检查 _NET_SUPPORTED 是否声明最小化/隐藏状态；不支持时改用单元测试加 Wails 源码依据覆盖分支，并在真实桌面或带窗口管理器的 CI runner 复验，不要把“未能最小化”当成实现缺陷。
@@ -44,3 +44,6 @@ occurrences:
   - origin: diag-server-migration
     date: '2026-12-08'
     evidence: 2026-12-08 diag-server-migration 完整回归在 DISPLAY=:0（WSLg）下 e2e/desktop-experience.spec.ts 窗口状态 3 例因窗口装饰偏移（+6,+27）失败，本变更未改动 src/ 与 e2e/；改用 xvfb-run -a 后 42 passed / 2 skipped 全部通过。
+  - origin: fix-room-stop-entries
+    date: '2026-12-09'
+    evidence: 2026-12-09 fix-room-stop-entries 完整回归第一次没有加 xvfb-run 包装，在登录 shell 的 DISPLAY=:0（WSLg）下 e2e/desktop-experience.spec.ts 窗口状态 3 例失败（位置偏移 +6,+27：期望 [60,40] 实得 [6,27]，期望 [460,231] 实得 [466,258]），本变更只改 Android；按发版脚本的方式改用 xvfb-run -a bash -c 包住同一命令后这 3 例通过。

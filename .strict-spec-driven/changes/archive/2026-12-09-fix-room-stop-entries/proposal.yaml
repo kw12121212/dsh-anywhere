@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-room-stop-entries
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 群聊页消息流底部的成员活动行，对正在本群工作的成员在行尾显示停止按钮：点按经 stop-member-work（roomId 为当前群、botId 为该成员）请求停止该成员在本群的工作，请求进行中按钮禁用，结果以服务端推送的状态为准
+    - 群聊顶栏溢出菜单在有成员在本群工作时增加「停止本群全部工作」：经 stop-room-work（roomId 为当前群）请求停止全群，请求进行中禁用
+    - 修正控制器 stopMember 把 roomId 写死为空串的缺陷：群内停止改带真实群 id，请求体构造下沉 android/core 的 RoomChat.stopMemberWork 并加 JVM 回归测试
+  why:
+    - 主规格 group-chat（MUST）要求可停止群内全部（stop-room-work）或单个成员（stop-member-work）的工作、Android 的停止入口在成员条上；但 Android 群聊页自落地以来没有任何界面调用点，控制器的 stopRoomWork 与 stopMember 只被定义、从未被调用
+    - 即使接上按钮，现有 stopMember 发出的 roomId 是空串：服务端把空 roomId 当作私聊停止形态（stopMemberWork(roomId, botId)），停掉的是该 Bot 私聊里的工作而不是它在本群的工作
+    - 需求方 2026-12-09 确认补做
+scope:
+  in:
+    - android/app：RoomChatController 的停止方法、在途状态与成功提示回调、RoomChatPage 的成员活动行、ChatChrome 的 ChatActivityStreamRow 与停止按钮、ShellTopBar 的 RoomChatOverflowMenu、NativeShell 向群聊控制器注入 Snackbar 通道；android/core：RoomChat.stopMemberWork 与 RoomChatTest
+  out:
+    - macOS、Windows 与 Electron 端的群聊停止入口
+    - 私聊页的停止行为与请求形态（roomId 为空串即私聊形态，保持不变）
+    - 停止前的二次确认（网页端没有，保持一致）
+    - 网页端把 Stop all 放在群详情里的做法（本修复放在群聊顶栏溢出菜单）
+unchanged_behavior:
+  - 活动行的成员合并、去重与最多 2 条的显示规则不变；不在本群工作的成员不出停止按钮
+  - 停止成功后以服务端推送的状态为准，本地不自行移除活动行
+  - 群目标条、公告、委派记录、@ 名册与其余溢出菜单项不变
+  - 新增按钮带双语朗读名且触控区不小于 48dp
+  - stop-room-work 的请求体与提示文案不变；停止成功的提示经 Snackbar 通道呈现（本项目成功/信息类一次性提示的约定），停止失败仍以行内提示呈现

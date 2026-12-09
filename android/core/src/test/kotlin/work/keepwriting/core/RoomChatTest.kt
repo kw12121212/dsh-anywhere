@@ -286,4 +286,13 @@ class RoomChatTest {
         assertEquals("甲", (items[3] as ChatRender.Item.Message).speakerName)
         assertEquals(ChatRender.Item.PresentedFile("summary.pdf", "room-1", 3L, 0), items[4])
     }
+
+    @Test
+    fun `stop-member-work 的请求体带真实群 id 与成员 id`() {
+        // 群内停止单个成员：roomId 为空串是私聊停止形态（服务端 stopMemberWork(roomId, botId)），
+        // 群聊页必须带真实群 id，否则停掉的是该 Bot 私聊里的工作而不是它在本群的工作。
+        assertEquals("""{"roomId":"room-1","botId":"bot-2"}""", RoomChat.stopMemberWork("room-1", "bot-2"))
+        assertEquals("""{"roomId":"r\"1","botId":"b\"2"}""", RoomChat.stopMemberWork("r\"1", "b\"2"))
+        assertEquals("""{"roomId":"room-1"}""", RoomChat.stopRoomWork("room-1"))
+    }
 }

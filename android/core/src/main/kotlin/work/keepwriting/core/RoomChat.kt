@@ -113,6 +113,10 @@ object RoomChat {
     /** stop-room-work / room-progress / goal-draft / goal-control 的 payload。 */
     fun stopRoomWork(roomId: String): String = "{\"roomId\":${JsonString.of(roomId)}}"
 
+    /** stop-member-work 的 payload：群内停止单个成员必须带真实群 id——roomId 为空串是私聊停止形态。 */
+    fun stopMemberWork(roomId: String, botId: String): String =
+        "{\"roomId\":${JsonString.of(roomId)},\"botId\":${JsonString.of(botId)}}"
+
     fun roomProgress(roomId: String): String = "{\"roomId\":${JsonString.of(roomId)}}"
 
     fun goalDraft(roomId: String, text: String): String =

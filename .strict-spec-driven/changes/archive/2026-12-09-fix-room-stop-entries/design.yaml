@@ -1,0 +1,40 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-room-stop-entries
+approach:
+  - 复现与证据：改前实跑——android/app 中对 controller.stopMember 与 controller.stopRoomWork 的界面调用点为 0（grep 退出码 1）；RoomChatController.stopMember 的请求体写死 roomId 为空串；新增的 RoomChatTest 用例在修复前编译失败（Unresolved reference stopMemberWork）。
+  - 最小修复：android/core 的 RoomChat 增加 stopMemberWork(roomId, botId) 请求体构造；控制器改为带真实群 id，并用在途状态让对应按钮在请求期间禁用、换群时清空；ChatActivityStreamRow 增加可选的停止按钮，群聊页只对活动行（即在本群工作的成员）传入；顶栏溢出菜单在群内有成员工作时增加「停止本群全部工作」。规格不变。
+decisions:
+  no-delta-spec:
+    decision: 不出 delta spec 与 delta 场景：specs/ 与 scenes/ 留空，按轻量通道进行
+    rationale: 主规格 group-chat（MUST）已经完整陈述「可停止群内全部（stop-room-work）或单个成员（stop-member-work）的工作」与「停止入口在成员条上」；本缺陷是 Android 实现从未落地这些要求，修复让实现回到规格，不新增也不修改任何主规格需求与场景
+  stop-on-activity-line:
+    decision: 逐成员停止放在消息流底部成员活动行的行尾，只对在本群有工作的成员显示
+    rationale: 规格写明停止入口在成员条上；网页端同样只对在本群有工作的成员显示停止（member-status.js：只计本群的工作，#473）。活动行就是 Android 的成员条，放在行尾不占常驻空间，也不需要离开聊天页
+  stop-all-in-overflow-menu:
+    decision: 全群停止放在群聊顶栏溢出菜单，仅在群内有成员工作时出现
+    rationale: 网页端把 Stop all 放在群详情的成员区；手机上从聊天页进详情要离开当前上下文，而顶栏溢出菜单是本项目已归档的约定（android-phone-layout-first：次要动作收进顶栏溢出菜单而不占底部行），并且可以按是否有工作动态出现
+  room-id-in-core:
+    decision: 请求体构造下沉 android/core 并带真实群 id
+    rationale: 服务端 stopMemberWork(roomId, botId) 把空 roomId 当作私聊停止形态，原实现写死空串会在接上按钮后停错对象；纯逻辑下沉 core 才能进完整回归命令的 JVM 测试（pure-logic-in-core），回归用例在修复前先失败
+  no-confirmation:
+    decision: 两个停止入口都不加二次确认
+    rationale: 网页端的 StopMemberWork 与 StopRoomWork 都直接发起请求，保持一致；服务端在停止后会把群目标置为用户已停止，这是既有服务端行为
+  stop-ack-via-snackbar:
+    decision: 停止成功的提示经 Snackbar 通道呈现，失败留在行内提示
+    rationale: 首次模拟器验收时，停止成功的「Asked the member to stop」落在群聊页的行内提示位——该位置是既有实现，固定为错误色并供加载、发送等失败提示共用，成功提示显示成红色会被读成失败。NativeShell 的 Snackbar 通道是本项目成功/信息类一次性提示的既定通道（android-state-feedback）：控制器新增可选的 onInfo 回调，NativeShell 注入 postSnackbar；未注入时退回行内提示。失败文案与位置不变
+  inflight-single-writer:
+    decision: 在途登记与清除都收在状态 executor 线程；失败提示只在仍停留在发起请求的群时写入行内提示位
+    rationale: 独立评审（2026-12-09）指出：早先登记在主线程、清除在 executor，读改写跨线程可能互相覆盖而让在途入口短暂解禁；换群后旧群停止请求的迟到失败提示会落进新群的行内提示位。入口改经 execute 投递后单线程读改写，回调以发起时的群 id 判定后再清除与提示；「停止本群全部工作」与「刷新/设置」之间加分隔线（半破坏性动作与页面动作区分开）
+alternatives:
+  - option: 把停止按钮放在群详情页的成员区（网页端做法）
+    reason: 停止正在工作的成员时用户在聊天页，离开聊天去详情多两步；且成员胶囊是详情页的静态列表，不反映当前谁在工作
+  - option: 在活动行上方常驻一个停止全部按钮
+    reason: 群里有成员工作时占用消息流底部一行，与把工作状态收进流内活动行的做法相悖
+  - option: 点按停止后本地立即移除该活动行
+    reason: 与服务端状态可能不一致：请求失败或成员仍在工作时行会错误消失；规格要求以服务端推送的状态为准
+risks:
+  - mock 服务器收到停止请求后不清除工作状态，模拟器上只能核对请求体、在途禁用与提示；真实的停止效果依赖真实远端，未在真实群上验证（不对需求方的真实群发起停止）
+  - 在途禁用依赖 api 通道必定回调；现有实现对网络异常也回失败结果，未额外加超时
