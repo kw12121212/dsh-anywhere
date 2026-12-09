@@ -1,0 +1,31 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-e2e-remote-reload-race
+sections:
+  Implementation:
+    enter-harness-wait:
+      text: 'enterHarness：先找到远程页并创建 waitForEvent(''load'') 等待，再与 menuReload 放进 Promise.all，之后保留原有的 #harness 文案与视图已显示断言。证据：e2e/main-window.spec.ts 的 enterHarness 改为先 findPage 再 Promise.all([remote.waitForEvent(''load''), menuReload()])，改动 5 行；e2e 的 tsc --noEmit 通过'
+      status: complete
+  Testing:
+    baseline-reproduce:
+      text: '未改动代码上重复运行「导航范围」两个用例，记录失败次数与报错，作为修复前的复现证据。证据（2026-12-09，WSL 原生 worktree）：--repeat-each=25 共 50 次，47 passed、3 failed（1.2 分钟）；三次都是 e2e/main-window.spec.ts:377 的 page.evaluate: Execution context was destroyed, most likely because of a navigation，即 enterHarness 返回后的第一个 evaluate'
+      status: complete
+      command: xvfb-run -a npx playwright test e2e/main-window.spec.ts -g "导航范围" --repeat-each=25
+    repeat-after-fix:
+      text: 修复后用与基线相同的命令重复 100 轮（两个用例共 200 次），全部通过。证据（2026-12-09，WSL 原生 worktree，xvfb-run -a）：200 passed（4.8 分钟），Execution context was destroyed 出现 0 次；基线为 50 次中失败 3 次
+      status: complete
+      command: xvfb-run -a npx playwright test e2e/main-window.spec.ts -g "导航范围" --repeat-each=100
+    full-regression:
+      text: config.yaml 完整回归命令原文，在 WSL 原生 worktree 以 xvfb-run -a bash -c 包裹执行。证据（2026-12-09，~/Code/dsh-anywhere-fixes）：退出码 0；vitest 36 个文件 400 个用例通过、行覆盖率 89.07%、e2e 42 通过 2 跳过（本次一次通过，没有重跑）、android core BUILD SUCCESSFUL、swift test 402 个用例 0 失败、Dsh.Core 121 通过、diagfix 与 diagserve 的 go test 通过
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...)
+  Verification:
+    scope-guard:
+      text: git status：除本变更的规范工件外，只改了 e2e/main-window.spec.ts；src/、其他 spec 与配置未动。证据：git status --porcelain 为 e2e/main-window.spec.ts、macOS 变更 fix-macos-stop-member-room-id 的三个 Swift 文件与新测试文件、两个变更目录，以及教训库的四个文件（本变更改写的 electron-e2e-window-open-execution-context-was-d-cc60b5，macOS 变更教训结论新增的 coding/ds-bot-6c452f 与 tooling/strict-spec-cli-generate-tasks-before-after-d3efe3，以及随它们更新的 lessons/INDEX.yaml）；git status 限定 src scripts package.json package-lock.json android windows tools .github playwright.config.ts 的输出为 0 行
+      status: complete
+      command: git status --porcelain
+    verify-gate:
+      text: ready 与 verify 通过。证据：ready 返回 ready:true、无诊断；标记本项之前 verify 的唯一诊断就是本项待办
+      status: complete

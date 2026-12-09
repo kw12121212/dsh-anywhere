@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-remote-reload-race
+approach:
+  - 'enterHarness 在 loadInRemote 之后先找到远程页并创建 waitForEvent(''load'') 等待，再与 menuReload 一起放进 Promise.all：等待先于触发注册，重新导航的 load 到达后 helper 才继续原有的 #harness 文案与视图已显示断言'
+decisions:
+  wait-before-trigger:
+    decision: 用页面事件等待（waitForEvent('load')）且先注册后触发，不用固定延时
+    rationale: 一次「重新加载」恰好触发一次 showRemote 的 loadURL，事件等待是确定性的；固定延时在慢机器上仍会输掉竞态，在快机器上又白白拖慢每轮回归
+  promise-all-with-reload:
+    decision: 等待与 menuReload 用 Promise.all 并发
+    rationale: 两个 Promise 都由 Promise.all 接住：menuReload 失败时，等待在之后因超时而产生的拒绝不会变成未处理的拒绝
+alternatives:
+  - option: enterHarness 返回后固定等待一段毫秒数，或轮询到远程视图 isLoading 为 false
+    reason: 固定窗口是时序猜测；isLoading 轮询同样可能落在导航开始之前
+  - option: 改主进程 showRemote：远程视图已显示同一地址时不再 loadURL
+    reason: 改变产品行为（重新显示时重新加载是会话失效后恢复的路径），超出本次测试同步缺陷的范围
+risks:
+  - waitForEvent('load') 依赖 Playwright 能观察到主进程发起的导航；观察不到时会以超时确定性地失败而不是偶发，由修后的重复运行覆盖

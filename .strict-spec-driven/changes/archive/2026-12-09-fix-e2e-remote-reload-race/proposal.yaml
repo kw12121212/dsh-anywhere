@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-remote-reload-race
+  status: proposed
+  lane: light
+summary:
+  what:
+    - e2e/main-window.spec.ts 的 enterHarness 在触发「重新加载」之前先对远程页挂好 load 等待，等这次重新导航加载完成后才返回
+  why:
+    - 「重新加载」菜单的动作是重新执行 navigator.open()，主进程 showRemote 会对同一个远程视图再次 loadURL；enterHarness 只等到视图挂上就返回，紧跟的 page.evaluate 撞上旧文档被替换，报 Execution context was destroyed
+    - 该偶发自 2026-11-23 起已让完整回归整体重跑 8 次（教训 electron-e2e-window-open-execution-context-was-d）；在未改动的代码上把「导航范围」两个用例单独重复 50 次，失败 3 次（main-window.spec.ts:377）
+scope:
+  in:
+    - e2e/main-window.spec.ts：enterHarness 的等待时序（先注册等待，再触发重新加载）
+    - 共用该 helper 的用例（导航范围两例与 dsh 会话用例）随之稳定，断言不变
+  out:
+    - 桌面端主进程 showRemote 每次显示远程视图都重新加载的行为
+    - window.open 用例里针对同源 window.open 故意触发导航的 catch
+    - 其他 spec 的 helper：setup-settings 的 enterHarnessViaSetup 不经过重新加载，远程视图只被导航一次
+    - Playwright 的 worker 与 CI 重试配置
+unchanged_behavior:
+  - 'enterHarness 的其余步骤不变：先让远程视图带 token 加载一次，再触发重新加载，之后断言 #harness 文案与视图已显示'
+  - 导航范围两个用例与 dsh 会话用例的点击、window.open 与历史断言不变

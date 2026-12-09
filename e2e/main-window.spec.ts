@@ -119,8 +119,11 @@ async function enterHarness(): Promise<{ local: Page; remote: Page }> {
   const local = await launch()
   await expect(local.locator('#reauth')).toBeVisible()
   await loadInRemote(`${fake.baseURL}?token=${VALID_TOKEN}`)
-  await menuReload()
+  // 「重新加载」会重新执行 navigator.open()，主进程 showRemote 对同一个远程视图再次 loadURL，旧文档的
+  // 执行上下文随之销毁。等待必须先于触发挂好，等新文档 load 之后才返回，否则紧跟的 page.evaluate
+  // 会撞上上下文销毁。
   const remote = await findPage(running(), (url) => url.startsWith(fake.baseURL))
+  await Promise.all([remote.waitForEvent('load'), menuReload()])
   await expect(remote.locator('#harness')).toHaveText('harness /')
   await expect.poll(remoteShown).toBe(true)
   return { local, remote }
