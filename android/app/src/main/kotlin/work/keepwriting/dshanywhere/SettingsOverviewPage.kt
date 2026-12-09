@@ -213,11 +213,7 @@ fun SettingsOverviewPage(
         onRefresh = { round++ },
         modifier = Modifier.fillMaxSize(),
     ) {
-        if (pendingReads > 0) {
-            androidx.compose.material3.CircularProgressIndicator(
-                modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 8.dp),
-            )
-        }
+        // 刷新指示只用 PullToRefreshBox 自带的一个（fix-double-refresh-spinner）：内容区不再手画转圈
     Column(
         modifier = Modifier
             .fillMaxSize()

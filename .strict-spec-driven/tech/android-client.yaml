@@ -272,3 +272,15 @@ rules:
         - 'fun stopMember(botId: String) { val id = roomId ?: return; execute(Runnable { if (roomId != id || botId in stoppingMembers) return@Runnable; stoppingMembers = stoppingMembers + botId; api(...) { res -> val sameRoom = roomId == id; if (sameRoom) stoppingMembers = stoppingMembers - botId; … } }) }'
       bad:
         - 'fun stopMember(botId: String) { stoppingMembers = stoppingMembers + botId; api(...) { res -> stoppingMembers = stoppingMembers - botId } } // 主线程登记、executor 清除：读改写跨线程'
+  android-pull-refresh-single-indicator:
+    strength: SHOULD
+    statement: 使用 material3 PullToRefreshBox 的页面在同一次刷新期间只显示组件自带的指示器：isRefreshing 为真时组件自己会把指示器停在顶部（无论刷新来自下拉手势、顶栏菜单还是页内按钮），页面不得在内容区或叠加层里再画 CircularProgressIndicator 等第二个刷新指示。
+    rationale: 团队页与设置总览页接入 PullToRefreshBox 时各自保留了手画的转圈，同一次刷新出现两个指示器（需求方反馈「转圈等待会出现两个」）；没有常驻口径，后续把下拉刷新接到其它页面时会以同样方式回潮。
+    enforcement:
+      method: review
+      detail: 评审 grep 改动文件中的 CircularProgressIndicator 与 PullToRefreshBox：同一页面两者同时出现时，核对转圈是否用于下拉刷新期间的刷新指示；改变这两页视觉呈现的变更按 android-visual-evidence 截同名的改前改后对照图。
+    examples:
+      good:
+        - 团队页只写 PullToRefreshBox(isRefreshing = refreshing, onRefresh = { connection.retry() })，刷新期间只出现组件自带的指示器
+      bad:
+        - PullToRefreshBox 内容区顶部再放 if (refreshing) CircularProgressIndicator(Modifier.align(Alignment.TopCenter))，刷新时两条弧同时出现

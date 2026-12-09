@@ -167,11 +167,7 @@ fun TeamPage(
                 onRefresh = onRefresh,
                 modifier = Modifier.fillMaxSize(),
             ) {
-                if (isRefreshing) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
-                    )
-                }
+                // 刷新指示只用 PullToRefreshBox 自带的一个（fix-double-refresh-spinner）：内容区不再手画转圈
                 when {
                     team == null -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
                     team.isEmpty && sections.isEmpty() -> EmptyTeamGuide()

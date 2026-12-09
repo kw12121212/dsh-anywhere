@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-double-refresh-spinner
+approach:
+  - 复现与证据：改前实跑——android/app 中 TeamPage.kt 与 SettingsOverviewPage.kt 各有一处 PullToRefreshBox(isRefreshing = …)，并在内容区顶部手画了一个 androidx.compose.material3.CircularProgressIndicator；API 31 模拟器（mock 为 --v043 --chat-bars，前置每条连接延迟 3 秒的代理）上，团队页下拉刷新、菜单「刷新」与概览页下拉刷新期间顶部同时出现两条弧，浅色与深色各一组改前截图存入 evidence/before。
+  - 最小修复：删除两页内容区里手画的指示器，保留 PullToRefreshBox 自带指示器与既有 isRefreshing、onRefresh 接线；连接层（团队页的 connection.retry、概览页的 round 自增）与指示的起止时机都不动。改后在同一环境重拍同名页面存入 evidence/after。
+decisions:
+  no-delta-spec:
+    decision: 不出 delta spec 与 delta 场景：specs/ 与 scenes/ 留空，按轻量通道进行
+    rationale: 主规格 state-feedback（MUST）只要求团队页与设置总览支持下拉刷新、触发与顶栏刷新相同的读取、完成后刷新指示收起；技术标准 android-state-feedback-components（SHOULD）规定下拉刷新用 material3 PullToRefreshBox 且 onRefresh 复用既有刷新通道。本缺陷是同一次刷新被画了两个指示，修复让实现回到「一个 PullToRefreshBox 一个指示器」，不新增也不修改任何主规格需求与场景。
+  keep-builtin-indicator:
+    decision: 保留 PullToRefreshBox 自带指示器，删掉页面手画的那个；不采用「关掉自带指示、改用自绘」的反向做法
+    rationale: 自带指示器就是下拉刷新组件的原生形态：跟手出现、松手后停在顶部、刷新结束收回，并遵守组件的无障碍与主题约定。手画的那个在 isRefreshing 为真后才出现，位置与自带的错开几 dp，于是成了两个转圈。保留自带的还少一段自绘代码，也与 android-state-feedback-components 的下拉刷新口径一致。
+  menu-refresh-one-indicator:
+    decision: 菜单「刷新」与概览页「刷新」按钮触发的刷新同样只显示自带指示器，不另加页面内进度条
+    rationale: 这两处入口与下拉共用同一个刷新状态（团队页 connection.retry 置 refreshing、概览页 round 自增）；PullToRefreshBox 在 isRefreshing 为真时即使没有下拉手势也会把自带指示器停在顶部（改前截图已见），统一成一个指示器后用户不必区分刷新来自手势还是菜单。
+alternatives:
+  - option: 给 PullToRefreshBox 传空的 indicator 槽，保留页面手画的 CircularProgressIndicator
+    reason: 要多写一个指示器去替代组件已有的，且手画的不会跟手出现、缺少组件自带的无障碍语义，纯属重复。
+  - option: 两页改成顶栏里的线性进度条
+    reason: 会在顶栏多占一条高度、改变两页现有布局，超出修复范围；下拉手势本身也需要跟手的指示。
+risks:
+  - PullToRefreshBox 自带指示器在手势释放后停留的位置与高度由组件决定，刷新很快时一闪而过；这是组件的原生表现，与改前用户已经看到的那个指示相同。
+  - ':app 没有单元测试，重复指示只能靠模拟器截图与 grep 守卫把关；改后以 grep 证明两页不再出现手画的 CircularProgressIndicator，并以浅色、深色两档截图核对只剩一个指示器。'

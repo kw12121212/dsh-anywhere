@@ -500,6 +500,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/notice-snackbar-a88353.yaml
+    mock-head-connection-refused-3f2c54:
+      title: 长驻的 mock 与代理不能经管道 head 启动：读满即断管退出，表现为 Connection refused
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/mock-head-connection-refused-3f2c54.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
