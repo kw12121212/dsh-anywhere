@@ -1,0 +1,54 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-room-stop-entries
+sections:
+  Implementation:
+    core-stop-member-payload:
+      text: android/core 的 RoomChat 增加 stopMemberWork(roomId, botId)：请求体为 roomId 与 botId 的 JSON，由 JsonString 转义。 已实现：RoomChat.stopMemberWork(roomId, botId) 的请求体为 {"roomId":…,"botId":…}，两个值都经 JsonString 转义；JVM 用例覆盖普通值与含引号的值，并断言 stopRoomWork 请求体不变。
+      status: complete
+    controller-room-stop:
+      text: RoomChatController：stopMember 改经 RoomChat.stopMemberWork 带真实群 id；新增在途状态 stoppingMembers 与 stoppingRoom，请求期间对应入口禁用，回调后清除，换群时清空；新增可选的 onInfo 回调，停止成功的提示经它发出，NativeShell 注入 Snackbar 通道。 已实现：stopMember 改经 RoomChat.stopMemberWork(id, botId) 带真实群 id；在途状态 stoppingMembers 与 stoppingRoom 在请求期间让对应入口禁用，回调只在仍停留在发起请求的群时清除（旧群的回调不会提前解禁新群的请求），换群时清空；新增可选构造参数 onInfo，停止成功的提示经它发出（NativeShell 注入 ::postSnackbar），未注入时退回行内 notice，失败仍写行内 notice。模拟器经延迟 6 秒的记录代理验证：请求进行中再点一次停止键没有发出第二条请求，菜单项置灰。 评审后修订（2026-12-09 18:35，独立评审的细节建议）：在途登记与 api 调用一并收进状态 executor（经 execute 投递），登记与回调清除单线程读改写；回调只在仍停留在发起请求的群时才清除在途状态并写行内失败提示（迟到的失败不落进新群的提示位，迟到的成功仍经 Snackbar 提示）；点按与执行之间已换群则整单不发。
+      status: complete
+    activity-row-stop-button:
+      text: ChatChrome 新增带朗读名的圆形停止按钮（IconButton，触控区不小于 48dp）；ChatActivityStreamRow 增加可选的 onStop 与 stopping；RoomChatPage 只对活动行（在本群工作的成员）传入停止回调与在途状态。 已实现：ChatChrome 新增 ActivityStopButton（IconButton，触控区不小于 48dp；圆形弱化底取 subtleFill、描边取 hairline、字形取 inkMuted，自绘方块，请求进行中显示进度环；朗读名为双语「停止 · 成员名」/「Stop · 成员名」）。ChatActivityStreamRow 增加可选的 onStop、stopping、memberName，传入 onStop 时行的竖向留白由 8dp 收为 2dp 以容纳触控区。RoomChatPage 只对 workingMembers（成员工作条 roomWork 与流式提示 running 的成员）的活动行传入停止回调与在途状态，只有委派记录的成员不传；私聊页 BotChatPage 未传 onStop，渲染与改前一致。
+      status: complete
+    overflow-stop-all:
+      text: ShellTopBar 的 RoomChatOverflowMenu：群内有成员工作时增加「停止本群全部工作」，请求进行中禁用，点按调用 stopRoomWork。 已实现：RoomChatOverflowMenu 在群内有成员工作（roomWork、进行中委派或 running 任一非空，与消息流底部活动行同一判据）时于菜单末尾显示「停止本群全部工作 / Stop all work in this group」，请求进行中禁用，点按调用 roomChatController.stopRoomWork()；群内无成员工作时不出现。 评审后修订（2026-12-09）：该项前加分隔线，与「刷新/设置」区分开；群内无成员工作时不出现该项，也没有悬空的分隔线。
+      status: complete
+  Testing:
+    room-stop-regression:
+      text: 回归证据：android/core 的 RoomChatTest 新增用例，断言群内停止单个成员的请求体带真实 roomId 与 botId（含引号转义）且 stop-room-work 请求体不变；另以确定性命令证明界面无调用点。改前实跑：用例编译失败（Unresolved reference stopMemberWork）；grep controller.stopMember( 与 controller.stopRoomWork( 在 android/app 的调用点为 0。实现后期望：用例通过，调用点在 RoomChatPage 与 ShellTopBar 各不少于 1 处。 实跑证据（2026-12-09）：改前用例编译失败（Unresolved reference stopMemberWork，复现记录见 design），两个界面调用点的 grep 计数均为 0；修复后在 WSL 克隆（已应用本变更 diff）执行 android/gradlew -p android/core test --tests "work.keepwriting.core.RoomChatTest" → BUILD SUCCESSFUL，RoomChatTest 17 个用例 0 失败 0 错误，新增用例「stop-member-work 的请求体带真实群 id 与成员 id」通过；调用点计数 RoomChatPage.kt 的 controller.stopMember( 为 1、ShellTopBar.kt 的 stopRoomWork() 为 1。
+      status: complete
+      command: android/gradlew -p android/core test --tests "work.keepwriting.core.RoomChatTest"
+    ui-wiring-guard:
+      text: 界面接线守卫：群聊页有逐成员停止的调用点，顶栏有全群停止的调用点。改前实跑：两处均为 0。实现后期望：EXIT=0。 实跑证据（2026-12-09 14:25 与 18:10）：命令 EXIT=0；grep -c 计数 RoomChatPage.kt 的 controller.stopMember( 为 1、ShellTopBar.kt 的 stopRoomWork() 为 1（改前均为 0）。
+      status: complete
+      command: test "$(grep -c 'controller.stopMember(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt)" -ge 1 && test "$(grep -c 'stopRoomWork()' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ShellTopBar.kt)" -ge 1
+    core-jvm-tests:
+      text: android/core 全量 JUnit。实现后期望：构建成功且测试 0 失败。 实跑证据（2026-12-09 14:31 与 14:51，WSL 克隆应用本变更 diff）：BUILD SUCCESSFUL，全部测试套件合计 830 个用例 0 失败 0 错误。 最终代码状态复跑（2026-12-09 18:35，WSL 克隆应用最终 diff）：830 个用例 0 失败 0 错误。
+      status: complete
+      command: android/gradlew -p android/core test
+    app-build:
+      text: ':app 调试包编译通过。实现后期望：BUILD SUCCESSFUL。 实跑证据（2026-12-09 14:31 与 14:51，WSL 克隆应用本变更 diff）：android/gradlew -p android assembleDebug → BUILD SUCCESSFUL，产出 app-debug.apk。 最终代码状态复跑（2026-12-09 18:35）：BUILD SUCCESSFUL，产出用于截图与复验的最终调试包。'
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    ui-verification:
+      text: mock 验收（2026-12-09 14:38–15:02；一次性 AVD verify-stop，序列号 emulator-5556，应用经 10.0.2.2 连宿主；未触碰主模拟器 emulator-5554，也未对真实远端发起停止）。mock 为 node scripts/mock-dsh-server.mjs --port 13090 --v043 --chat-bars，另起临时记录代理 13092→13090（对停止请求延迟 6 秒转发，只记录停止请求体）。结果：进入群「项目群」，只有在本群工作的「运维值班」活动行带停止键，「研究主管」在私聊工作、本群没有它的活动行与停止键；点按停止键，代理只记到一条 stop-member-work，请求体 {"roomId":"room-1","botId":"bot-2"}，请求进行中停止键变进度环、再点一次没有发出第二条请求，成功后 Snackbar「Asked the member to stop」；顶栏溢出菜单末尾出现「Stop all work in this group」，点按后请求体 stop-room-work {"roomId":"room-1"}，请求进行中重新打开菜单该项置灰，成功后 Snackbar「Asked the group to stop」；浅色与深色（cmd uimode night yes）各核对一遍。反向检查：mock 改用 --manage --v043 --chat-bars（该模式的 state 由团队管理夹具响应、不含 work.rooms，群内无成员工作）→ 菜单到 Settings 为止、没有停止项，消息流没有带停止键的活动行。验收中的修订：首次点按后停止成功的提示落在群聊页固定为错误色的行内提示位（既有实现），显示成红色像失败，因此改为经 Snackbar 通道，失败仍为行内提示，proposal 与 design 已同步修订。局限：mock 收到停止请求后不清除工作状态；真实远端的停止效果未验证。本条取代原任务文本：原文写的 --manage --v043 --chat-bars 与 adb reverse emulator-5554 是执行前的不准确计划。 最终包复验与前后对照（2026-12-09 18:41–18:44，同一一次性 AVD、同一 mock 与代理）：最终调试包上双击停止键仍只发出一条 stop-member-work {"roomId":"room-1","botId":"bot-2"}，全群停止发出一条 stop-room-work {"roomId":"room-1"}，请求进行中分别为进度环与菜单项置灰，成功后为 Snackbar。按 android-visual-evidence 存入 evidence/before（修复前的正式版 1.16.0 构建产物）与 evidence/after（最终调试包）各浅/深两档的同名对照图 api31-{light|dark}-01-room-chat.png 与 api31-{light|dark}-02-room-menu.png（1080×2400，mock 为 --v043 --chat-bars，系统语言英文），另有 after/api31-light-03 至 06 记录在途与 Snackbar；对照可见修复前活动行无停止键、菜单到 Settings 为止，修复后行尾出现停止键、菜单多一条分隔线与停止项，其余布局不变。
+      status: complete
+    full-regression:
+      text: 'config.yaml review_evidence.project_regression.command 原文完整回归，在 WSL 开发机以登录 zsh 执行。 实跑证据（2026-12-09）：在 WSL 开发机的原生克隆 ~/Code/dsh-anywhere（分支 dev @ 81240c1，代码与本仓库 HEAD 一致，差别只有 .strict-spec-driven 的两个归档提交）应用本变更 android/ 的 diff 后执行命令原文，登录 zsh 加教训 wsl-dsh-anywhere-shell-linux-android-sdk-3f515f 的环境，并按发版脚本的执行方式用 xvfb-run -a bash -c 包住命令原文，18:13:16–18:15:30 退出码 0：vitest 400 个用例通过、行覆盖率 89.07%（门槛 80%），端到端 42 通过 2 跳过，android/core 830 个用例 0 失败 0 错误，swift 400 个用例 0 失败，dotnet 121 个用例通过，go 的 diagfix 与 diagserve 均 ok（日志 /tmp/dsh-fix-stop/regression.log）。此前两次未通过，均与本次改动无关：第一次没有加 xvfb-run 包装，Electron 端到端跑在 WSLg 的 Weston 上，e2e/desktop-experience.spec.ts 的 3 个窗口状态用例因窗口位置偏差失败（退出码 1，日志 regression-attempt1-wslg.log）；第二次已加包装，e2e/main-window.spec.ts:346「导航范围」偶发失败（page.evaluate: Execution context was destroyed，退出码 1，日志 regression-attempt2-xvfb-flake.log），同一用例在第一次、第三次与当天的发版回归中都通过。回归后克隆工作区已还原（git status --porcelain 为空）。 最终代码状态复跑（2026-12-09，评审修订后）：同一克隆、同一方式（xvfb-run -a 包住命令原文）18:37:09–18:38:55 一次通过，退出码 0：vitest 400 个用例通过、行覆盖率 89.07%，端到端 42 通过 2 跳过，android/core 830 个用例 0 失败 0 错误，swift 400 个用例 0 失败，dotnet 121 个用例通过，go 两包均 ok；回归后克隆工作区已还原为空。'
+      status: complete
+  Verification:
+    scope-guard:
+      text: 越界守卫：本 change 不碰 macos、windows、src、scripts、e2e、tools、package.json、package-lock.json 与 .github。实现完成后期望 git status 对这些路径无输出。 实跑证据（2026-12-09 18:10）：命令 EXIT=0；git status --porcelain 只有 android/ 下的 7 个文件与变更目录 .strict-spec-driven/changes/fix-room-stop-entries/。 补充（2026-12-09 18:50）：其后经 strict-spec-cli 写入的教训文件（lessons/ 下 5 个文件与 INDEX.yaml）以及变更目录内的 delta tech 与 evidence 截图不在守卫路径内；归档前以最终工作树复核同一命令，EXIT=0。
+      status: complete
+      command: test -z "$(git status --porcelain -- macos windows src scripts e2e tools package.json package-lock.json .github)"
+    verify-gate:
+      text: strict verify 门：实现完成且全部任务完成后 verify 输出 valid:true。 实跑证据（2026-12-09）：其余 11 个任务完成且完整回归通过后，strict verify 唯一的诊断是本任务自身待完成；标记后复验输出 valid:true、12/12。
+      status: complete
+      command: strict-spec-cli verify fix-room-stop-entries
+testing_gates:
+  validation_task: ui-verification
+  unit_test_task: room-stop-regression

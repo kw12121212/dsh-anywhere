@@ -108,6 +108,10 @@ areas:
       title: 在 DS-Bot 0.4.3 远端私聊与群聊发送图片和文件并查看下载附件
       status: draft
       path: .strict-spec-driven/scenes/android/android-staged-attachments.yaml
+    android-team-chat:
+      title: 在手机上浏览团队并与 Bot 和群聊交流
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-team-chat.yaml
     android-user-questions:
       title: Android 0.4.3 DSH 结构化提问与计划审阅
       status: draft
@@ -130,6 +134,10 @@ areas:
       title: macOS 原生客户端首次设置、标准设置窗口与 Electron 配置迁移
       status: draft
       path: .strict-spec-driven/scenes/macos/macos-setup-and-settings.yaml
+    macos-team-chat:
+      title: macOS 原生客户端浏览团队列表并阅读、翻阅与发送对话
+      status: draft
+      path: .strict-spec-driven/scenes/macos/macos-team-chat.yaml
   release:
     release-new-version:
       title: 发布新版本

@@ -761,6 +761,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                 executor.execute { uploadAttachment(sessionId, name, mediaType, bytes, onResult) }
             },
             onLoadFailure = { code -> graph.diagnostics.recordChatLoadError("room", code) },
+            onInfo = ::postSnackbar,
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             stageUpload = ::stageUpload,

@@ -180,6 +180,8 @@ fun RoomChatPage(
         }
         out
     }
+    // 停止入口只给正在本群工作的成员（成员工作条与流式提示）；只有委派记录的成员未必在跑，不给停止
+    val workingMembers = remember(roomWork, controller.running) { roomWork.map { it.first }.toSet() + controller.running }
     val showLiveActivity = activeLines.isNotEmpty() || controller.busy
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -275,6 +277,9 @@ fun RoomChatPage(
                                                 avatarLook = look,
                                                 avatarBotId = bid,
                                                 api = avatarApi,
+                                                onStop = if (bid in workingMembers) ({ controller.stopMember(bid) }) else null,
+                                                stopping = bid in controller.stoppingMembers,
+                                                memberName = idToName[bid] ?: speakerEntries[bid]?.name ?: bid,
                                             )
                                         }
                                         if (activeLines.size > 2) {

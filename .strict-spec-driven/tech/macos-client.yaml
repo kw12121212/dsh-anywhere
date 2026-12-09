@@ -112,3 +112,29 @@ rules:
         - '在某个视图内新写 switch colorName { case "red": return Color(red:...) } 私有映射或 Color(hex:) 便捷构造'
     exceptions:
       - 图片与系统控件不可避免的动态取色（如 NSImage 平均色）与微型装饰图形半径（如 ViewCardViews 1.5）不在本规则内
+  macos-transcript-eager-layout:
+    strength: MUST
+    statement: macos/App 的聊天记录列表（私聊、群聊、DSH Agent 聊天）必须采用非惰性布局——同时渲染的全部行都参与真实布局测量，并把同时渲染的行数限制在固定上限内；禁止用 LazyVStack 等依赖高度估算的惰性容器承载聊天记录；更早分页插入、流式追加、新消息到达、渲染区间移动、窗口缩放与检查器开合、上方行变高都不得改变视口内已有内容的布局位置，需要复位时把压着视口上缘的那一行按变化前的位置放回（对到视口顶部会错掉该行原本露出的一截）
+    rationale: 2026-12-07 实测与排查：LazyVStack 对尚未实例化的行只有估算高度，滚动到末尾与流式贴底时估算值被逐个修正，画面随之间歇性跳动；非惰性布局下行高恒为实测值，位置才可能稳定。12-08 离屏动态验证又发现：渲染区间随视口移动后把上缘行钉到视口顶部，视口整体错位最多一整行高；行位置回调先于 onChange 到达，变化前的布局必须单独留存，否则复位不生效。12-08 实机跟踪再发现：检查器开合的第一帧只变宽度、行位置回调不触发，按「变化前布局」取到的是早先留存的旧帧，视图被拽到列表末尾——复位必须以滚动决策之后量到的阅读锚点为准
+    enforcement:
+      method: review
+      detail: 评审检查 ChatView/RoomChatView/AgentChatView 的消息列表不含 LazyVStack/LazyHStack，行数上限有明确常量，DshCore 的行模型与渲染区间纯逻辑有 swift test 覆盖；TranscriptView 的阅读位置复位以阅读锚点（最近一次滚动决策之后量到的、压着视口上缘的行及其位置）为准，按分数锚点放回，逐帧动画期间锚点不变
+  macos-type-scale-in-design-system:
+    strength: SHOULD
+    statement: macos/App 的字号应经 DesignSystem 的 TypeScale 刻度取值（对齐网页端 DS Bot：正文 16、界面 14/13/12/11），新增代码不得散落 .font(.system(size:)) 数字字号与 .caption2 等系统小字号；存量字号在被触碰或其主责计划变更改造时迁移
+    rationale: 系统默认 13 点与 .caption 10 点比网页端 DS Bot 的 16/14/13 小一档，散落的系统字号无法整体对齐；集中到 TypeScale 刻度后才能一处调整并保持三处聊天一致
+    enforcement:
+      method: review
+      detail: 评审检查 macos/App 源码：主窗口视图的 .font 取值来自 DesignSystem.TypeScale，新增代码无 .caption2 与 .system(size:) 字面量
+    examples:
+      good:
+        - Text(name).font(TypeScale.listName)
+      bad:
+        - 'Text(name).font(.caption2) 或 .font(.system(size: 10))'
+  macos-transcript-follow-rules:
+    strength: SHOULD
+    statement: macos/App 聊天记录的贴底判定应与网页端 DS Bot 一致：离底距离按实际布局测量、离底约 25 点以内算贴底；贴底与否只由用户滚动产生的距离改变，内容变化或容器缩放之后、滚动决策尚未做出的那一帧量到的距离不得回报给模型；自己发送消息后回到贴底
+    rationale: 网页端宿主 useScrollFollow(…, 25) 与 ChatReading.onScroll 区分了用户滚动与内容增长；原先的 600 阈值是为估算距离留的余量，距离改为精确测量后它让上翻不到一屏的用户在流式输出时被反复拽回底部，而一次到位的大段内容又会把贴底状态翻掉；实机跟踪还看到，重排途中视图的一次瞬移会让过渡帧量到「离底 −4」而把阅读状态翻成贴底，其后整段动画都跟到底
+    enforcement:
+      method: review
+      detail: 评审检查 TranscriptView：离底距离与可见位置只在滚动决策之后回报给模型（决策没引起任何滚动时按那一帧的实际值回报），三个聊天模型的 JumpButton 阈值为 25，send 在加入发送箱行后调用 JumpButton.resumeFollowing；DshCore 有 resumeFollowing 的 swift test

@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    android-controller-inflight-guard:
+      strength: SHOULD
+      statement: 聊天控制器新增会改变远端状态的写入口（停止、作答、目标控制等）时带逐目标的在途状态：登记与清除都收在状态 executor 线程（入口经 execute 投递，不依赖界面置灰来防重复提交），请求期间对应入口禁用，回调后清除；回调只在仍停留在发起请求的目标时才清除在途状态并写行内失败提示，切换目标时整体清空；所用请求通道必须对网络异常也必定回调。
+      rationale: fix-room-stop-entries 的两处停止入口首次把该模式落全：早先的写法在主线程登记、在 executor 清除，读改写跨线程可能互相覆盖而让在途入口短暂解禁；旧群请求的迟到失败提示会落进新群的行内提示位。现有规则只覆盖设置页整页 busy 与页面级 barInFlight，后续 goal-control、queue-steer 类入口可复用。
+      enforcement:
+        method: review
+        detail: 评审检查控制器写入口的在途登记经 execute 投递、回调以发起时的目标 id 判定后才清除在途状态并写行内提示，且请求通道对网络异常必定回调；:app 无单元测试，无法机器强制。
+      examples:
+        good:
+          - 'fun stopMember(botId: String) { val id = roomId ?: return; execute(Runnable { if (roomId != id || botId in stoppingMembers) return@Runnable; stoppingMembers = stoppingMembers + botId; api(...) { res -> val sameRoom = roomId == id; if (sameRoom) stoppingMembers = stoppingMembers - botId; … } }) }'
+        bad:
+          - 'fun stopMember(botId: String) { stoppingMembers = stoppingMembers + botId; api(...) { res -> stoppingMembers = stoppingMembers - botId } } // 主线程登记、executor 清除：读改写跨线程'
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: notice-snackbar-a88353
+  title: 接入成功类提示前先核对提示位的颜色语义：聊天页行内 notice 固定为错误色，成功提示走 Snackbar
+category: tooling
+status: active
+created_at: '2026-12-09T10:38:39.746Z'
+updated_at: '2026-12-09T10:38:39.746Z'
+context: fix-room-stop-entries 为 Android 群聊接上逐成员与全群停止入口后的模拟器验收。
+observation: 控制器既有的停止成功文案写进行内 notice，而群聊页与私聊页的行内提示位固定取 colorScheme.error：验收点按停止后「Asked the member to stop」显示成红色，像失败。提议最初写的是既有提示文案不变、失败仍以行内提示呈现，没有预见提示位是错误色；这两个方法此前没有任何界面调用点，所以从没在界面上出现过。
+takeaway: 新接入的反馈先确认落点的语义：聊天页 controller.notice 只承载失败；成功/信息类一次性提示经连接的 postSnackbar（控制器用可选的 onInfo 回调发出，未注入时退回行内 notice）。接上原本不可达的代码路径时要在模拟器上实际点一次看呈现，而不是只核对文案。
+applies_when: 在 Android 聊天页（私聊、群聊、侧问）为某个动作接入成功或信息类提示，并打算复用控制器既有的 notice 字段时；或接上此前没有界面调用点的控制器方法时。
+occurrences:
+  - origin: fix-room-stop-entries
+    date: '2026-12-09'
+    evidence: 2026-12-09 模拟器截图 s8-after-stop-member.png（红色的 Asked the member to stop）与改为 Snackbar 后的 crop-done-bottom.png、crop-stopall-done.png；design 决策 stop-ack-via-snackbar；对应既有标准 android-client:android-state-feedback-components。

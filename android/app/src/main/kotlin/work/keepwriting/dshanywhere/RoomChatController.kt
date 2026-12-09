@@ -28,6 +28,8 @@ class RoomChatController(
     /** 打开/重取失败回调（chat-load-error-diagnostics 诊断上报）：executor 内触发，
      *  参数为原因代码（bot 错误码或 "network"）；不改变 notice 行为。 */
     private val onLoadFailure: ((code: String) -> Unit)? = null,
+    /** 成功/信息类一次性提示通道（fix-room-stop-entries）：executor 内回调；未注入时退回行内 notice。 */
+    private val onInfo: ((text: String) -> Unit)? = null,
     /** 缓存键的主机部分（harness 的 host:port；dsbot-chat-cache）。 */
     private val hostOf: () -> String? = { null },
     /** 群历史读取通道：网络在独立 IO 线程、回调投回状态 executor（dsbot-chat-cache）；缺省退回 [api]。 */
@@ -76,6 +78,12 @@ class RoomChatController(
     var loadingEarlier by mutableStateOf(false)
         private set
     var running by mutableStateOf<List<String>>(emptyList())
+        private set
+    /** 停止请求在途的成员（fix-room-stop-entries）：成员活动行上的停止键在请求期间禁用，回调后清除。 */
+    var stoppingMembers by mutableStateOf<Set<String>>(emptySet())
+        private set
+    /** 全群停止请求是否在途（fix-room-stop-entries）：顶栏溢出菜单的停止项在请求期间禁用，回调后清除。 */
+    var stoppingRoom by mutableStateOf(false)
         private set
 
     /** 团队名册（state.bots 的名称与颜色），群页渲染成员归属时优先于条目自带值；页面在组合时更新，executor 线程读取。 */
@@ -230,6 +238,8 @@ class RoomChatController(
                 noticeIsLoadError = false
             }
             running = emptyList()
+            stoppingMembers = emptySet()
+            stoppingRoom = false
         }
         if (!keepStream) streamingText = null
         if (restore && rows.isNotEmpty()) {
@@ -921,15 +931,43 @@ class RoomChatController(
 
     fun stopRoomWork() {
         val id = roomId ?: return
-        api("stop-room-work", RoomChat.stopRoomWork(id)) { res ->
-            notice = if (res is DsbotApi.Result.Ok) tr("已请求停止群工作", "Asked the group to stop") else tr("停止群失败", "Could not stop the group")
-        }
+        // 在途登记与回调清除都在 executor 线程：单线程读改写，回调的清除不会覆盖刚登记的在途
+        execute(Runnable {
+            if (roomId != id || stoppingRoom) return@Runnable
+            stoppingRoom = true
+            api("stop-room-work", RoomChat.stopRoomWork(id)) { res ->
+                val sameRoom = roomId == id
+                if (sameRoom) stoppingRoom = false
+                when (res) {
+                    is DsbotApi.Result.Ok -> info(tr("已请求停止群工作", "Asked the group to stop"))
+                    // 已换群：旧群的失败不落进新群的行内提示位
+                    else -> if (sameRoom) notice = tr("停止群失败", "Could not stop the group")
+                }
+            }
+        })
     }
 
+    /** 群内停止单个成员：必须带真实群 id，roomId 为空串是私聊停止形态，会停掉该 Bot 私聊里的工作。 */
     fun stopMember(botId: String) {
-        api("stop-member-work", "{\"roomId\":\"\",\"botId\":${work.keepwriting.core.JsonString.of(botId)}}") { res ->
-            notice = if (res is DsbotApi.Result.Ok) tr("已请求停止该成员", "Asked the member to stop") else tr("停止成员失败", "Could not stop the member")
-        }
+        val id = roomId ?: return
+        execute(Runnable {
+            if (roomId != id || botId in stoppingMembers) return@Runnable
+            stoppingMembers = stoppingMembers + botId
+            api("stop-member-work", RoomChat.stopMemberWork(id, botId)) { res ->
+                val sameRoom = roomId == id
+                if (sameRoom) stoppingMembers = stoppingMembers - botId
+                when (res) {
+                    is DsbotApi.Result.Ok -> info(tr("已请求停止该成员", "Asked the member to stop"))
+                    else -> if (sameRoom) notice = tr("停止成员失败", "Could not stop the member")
+                }
+            }
+        })
+    }
+
+    /** 成功类提示走 Snackbar 通道：行内 notice 固定为错误色，成功提示落在那里会被读成失败。 */
+    private fun info(text: String) {
+        val sink = onInfo
+        if (sink != null) sink(text) else notice = text
     }
 
     fun showProgress() {

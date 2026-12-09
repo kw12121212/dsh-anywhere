@@ -8,7 +8,7 @@ lesson:
 category: tooling
 status: active
 created_at: '2026-12-08T11:41:16.114Z'
-updated_at: '2026-12-08T11:41:16.114Z'
+updated_at: '2026-12-09T10:38:38.604Z'
 context: 在 Windows 主机工作目录（C:\zw\Code\dsh-anywhere，core.autocrlf=true）通过 WSL 直接在 /mnt/c 上执行完整项目回归命令。
 observation: 原生 Windows 下 tools/diagfix/prep.go 因 syscall.Flock 编译失败；WSL 直接在 /mnt/c 上跑 npm run test:coverage 时 scripts/macos-package.mts 为 CRLF 导致 scripts/release.test.mts:960 换行字面替换不匹配而断言失败，且 9P 桥接文件 I/O 使 scripts/android-release.test.mts 两条用例超过 5000ms 超时。
 takeaway: 在 Windows 宿主工作区触发本仓完整项目回归时，应同步当前工作树改动到 WSL 原生 ext4 临时目录（标准 LF 签出），配齐 ~/.local/share/swiftly/bin 与 ~/.dotnet 路径并以 xvfb-run -a 执行完整回归命令，切勿在 /mnt/c 9P 挂载目录上直接跑 npm ci 与 vitest。
@@ -17,3 +17,6 @@ occurrences:
   - origin: diag-server-migration
     date: '2026-12-08'
     evidence: WSL /mnt/c 实测 scripts/release.test.mts:964 与 scripts/android-release.test.mts 2 例失败；同步至 WSL ext4 /tmp/dsh-reg-final（LF）加 xvfb-run -a 后完整回归 EXIT=0（Vitest 400/400、e2e 42 passed、android/core、macos/Core 400、windows/Core 121、diagfix、diagserve 全绿）。
+  - origin: fix-room-stop-entries
+    date: '2026-12-09'
+    evidence: '2026-12-09 fix-room-stop-entries：先在 /mnt/c 的 Windows 工作区直接经 WSL 执行 android/gradlew -p android/core test，报 bad interpreter: /bin/sh^M（core.autocrlf=true 的 CRLF 签出）；改为把工作树 diff 应用到 WSL 原生克隆 ~/Code/dsh-anywhere 后执行，通过。'

@@ -38,7 +38,7 @@ decisions:
     rationale: macOS 那份 delta 写的是「Android 与 Windows 约为 600 密度无关像素」，已与本实现的精确测量 32dp 不符。为不改动另一变更的工件，本变更先不碰这条需求；补写时的终稿为——离底阈值按平台：Android 的离底距离按反向布局的实际位置精确测量，离底超过 32 密度无关像素即不再被新消息或流式输出拽回底部，自己发送消息后回到贴底；Windows 约为 600 密度无关像素（离底距离为估算值）；macOS 按实际布局精确测量取 25 点，贴底与否只看用户滚动产生的距离，自己发送消息后回到贴底；Android 的按钮悬浮于列表底部居中，无新消息时为圆形下箭头、有新消息时为强调色胶囊，macOS 显示在消息列表右下角。在那之前主规格该条的 Android 阈值仍是旧值，32dp 的工程口径由技术标准 delta 的 android-chat-reverse-layout 承载
   preview-link-stripping:
     decision: 团队页预览摘要去掉 Markdown 链接语法，只保留链接文字
-    rationale: 实测条目摘要显示「已克隆到 [Lumine2](/home/user/Lumine2)：main 分支」；规则放在 core 的 TeamPreview.displayText 并有 JVM 测试。macOS DshCore 的 TeamPreview 未同步，见风险
+    rationale: 实测条目摘要显示「已克隆到 [Lumine2](/home/user/Lumine2)：main 分支」——Android 的预览在此之前已去掉粗体、行内代码、标题与表格分隔线，唯独链接语法漏掉；预览只有一行且整行是进入聊天的单一击点，括号里的路径会挤掉后面的内容。规则放在 core 的 TeamPreview.displayText 并有 JVM 测试。这是本次自行加入的产品判断，需求方未要求。归档前核实（2026-12-09）：macOS DshCore 的 TeamPreview 只去掉消息来源包装头、不处理任何 Markdown 标记，网页端预览同样只去消息头原样显示——两端清洗规则在本次之前就不一致，本条加宽了这个差异；保留或撤回待需求方决定
 alternatives:
   - option: 保留正向布局，改用估算更准的行高并在追加后继续追底
     reason: 估算再准也是估算：未测量的行在实例化时仍会改变总高度，追加后的追底本身就是一次可见的位移，跳动只能减轻不能消除
@@ -52,9 +52,9 @@ alternatives:
     reason: 阈值是独立的跳动来源：上翻不到一屏时用户仍会被流式输出和新消息拽回底部，与列表结构无关
 risks:
   - 模拟器在宿主上只能无头运行，实机的手势手感与滚动流畅度未在物理设备上验证；系统或 Compose 升级后需复跑贴底与复位场景
-  - 预览摘要去 Markdown 链接语法只改了 android/core；macOS DshCore 的 TeamPreview 未同步，team-preview-priority 要求的两端清洗规则一致暂不成立，需在 macOS 侧补齐
   - new-messages-jump 与 macos-web-parity-ui 的 delta 重叠，存在归档顺序依赖（见决策 jump-requirement-overlaps-macos-delta）
   - 主规格 group-chat 要求的全群/逐成员停止入口在本次改前就没有界面调用点（控制器的 stopRoomWork 与 stopMember 未被页面引用）；本次原样保留该要求，既未补做也未删除，属既有落差
   - 形象为 SVG 路径折线近似绘制，圆弧处与网页端可能有亚像素差异
   - 主题字号刻度整体调整会同时影响未改版的设置族页面：已在模拟器上抽查主要页面，未逐页回归
   - 锚点复位的像素级一致性与「回到最新」的滚动动画只在模拟器上验证过
+  - 预览摘要清洗规则两端不一致是既有差异：macOS DshCore 的 TeamPreview 与网页端都不处理 Markdown 标记，本次 Android 又多加了去链接语法一条（需求方未要求的产品判断）；team-preview-priority 要求两端一致，需在补齐 macOS 清洗规则或撤回本条之间做决定

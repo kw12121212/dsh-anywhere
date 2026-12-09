@@ -55,6 +55,18 @@ operations:
           - Bot 气泡 Modifier.padding(end = 16.dp)，用户气泡 Modifier.padding(start = 44.dp)
         bad:
           - 群聊每条消息左侧固定 40dp 头像栏，再加右侧固定宽度气泡
+    android-transient-notice-overlay:
+      strength: SHOULD
+      statement: 应用内提醒横幅、回到最新浮钮等瞬态提示应以浮层叠放在内容之上（容器 Box 内定位并经 AnimatedVisibility 显隐），不得作为内容列里的常驻行出现与消失；新增横幅或提示条时不得改变其下方内容区的高度
+      rationale: android-web-parity-ui 之前提醒横幅是内容列里的一行，提醒出现与消失时消息列表整体被推挤；改为浮层后显隐不再影响布局，与聊天定位零跳动的目标一致
+      enforcement:
+        method: review
+        detail: 评审检查新增的提示条与横幅位于内容容器的浮层（Box 叠放），不与列表在 Column 中并列；提示显隐前后内容区高度不变
+      examples:
+        good:
+          - Box { LazyColumn(...); AnimatedVisibility(modifier = Modifier.align(Alignment.TopCenter)) { NoticeBanner() } }
+        bad:
+          - Column { if (notice != null) NoticeBanner(); LazyColumn(...) }
   MODIFIED:
     android-chat-page-anatomy:
       strength: SHOULD

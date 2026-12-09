@@ -345,6 +345,13 @@ private fun RoomChatOverflowMenu(
     val board = remember(roomRaw, work.keepwriting.core.I18n.lang) { work.keepwriting.core.RoomBoard.board(roomRaw) }
     val memberIds = entry.members
     val memberNames = remember(memberIds, entryMap) { memberIds.map { entryMap[it]?.name ?: it } }
+    val roomChatController = connection.roomChatController
+    // 群内有成员工作时才出现「停止全部」（与消息流底部的活动行同一判据），不在溢出菜单常驻
+    val hasRoomWork = remember(raw, roomId, roomChatController.running) {
+        work.keepwriting.core.ChatBars.roomWork(raw, roomId).isNotEmpty() ||
+            work.keepwriting.core.ChatBars.activeDelegations(raw, roomId).isNotEmpty() ||
+            roomChatController.running.isNotEmpty()
+    }
 
     IconButton(onClick = { open = true }) {
         Icon(Icons.Filled.MoreVert, contentDescription = tr("更多操作", "More actions"))
@@ -381,6 +388,14 @@ private fun RoomChatOverflowMenu(
             text = { Text(stringResource(R.string.main_open_settings)) },
             onClick = { open = false; onOpenSettings() },
         )
+        if (hasRoomWork) {
+            HorizontalDivider()
+            DropdownMenuItem(
+                text = { Text(tr("停止本群全部工作", "Stop all work in this group")) },
+                enabled = !roomChatController.stoppingRoom,
+                onClick = { open = false; roomChatController.stopRoomWork() },
+            )
+        }
     }
 }
 

@@ -20,8 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -150,6 +152,7 @@ fun ChatEarlierHeader(
 /**
  * 消息流内的实时活动行（对齐网页端 `.bt-typing`）：位于最新消息下方（反向列表紧邻底部锚点），
  * 显示成员 DS-Bot 形象头像 + 轻量思考条 + 当前工作短语，不再把状态堆在聊天顶部占地方。
+ * [onStop] 非空时行尾显示停止键（群聊页只对在本群工作的成员传入；私聊的停止在输入卡上，不传）。
  */
 @Composable
 fun ChatActivityStreamRow(
@@ -158,16 +161,59 @@ fun ChatActivityStreamRow(
     avatarBotId: String? = null,
     api: ManageApi? = null,
     modifier: Modifier = Modifier,
+    onStop: (() -> Unit)? = null,
+    stopping: Boolean = false,
+    memberName: String = "",
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
-        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = if (onStop != null) 2.dp else 8.dp),
     ) {
         if (avatarLook != null || avatarBotId != null) {
             BotAvatar(look = avatarLook, botId = avatarBotId, api = api, size = 24.dp)
         }
         WorkPhraseLine(phrase = phrase, modifier = Modifier.weight(1f))
+        if (onStop != null) {
+            ActivityStopButton(
+                desc = tr("停止", "Stop") + " · " + memberName,
+                stopping = stopping,
+                onClick = onStop,
+            )
+        }
+    }
+}
+
+/**
+ * 成员活动行的停止键（fix-room-stop-entries）：对齐网页端成员条的 Stop。IconButton 保证触控区不小于 48dp，
+ * 视觉为细描边圆底内的自绘方块（icons-core-only）；请求进行中禁用并显示进度环。
+ */
+@Composable
+private fun ActivityStopButton(desc: String, stopping: Boolean, onClick: () -> Unit) {
+    val colors = AppColors()
+    IconButton(
+        onClick = onClick,
+        enabled = !stopping,
+        modifier = Modifier.semantics { contentDescription = desc },
+    ) {
+        Surface(
+            color = colors.subtleFill,
+            shape = CircleShape,
+            border = BorderStroke(1.dp, colors.hairline),
+            modifier = Modifier.size(30.dp),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (stopping) {
+                    CircularProgressIndicator(strokeWidth = 2.dp, color = colors.inkMuted, modifier = Modifier.size(14.dp))
+                } else {
+                    Canvas(modifier = Modifier.size(12.dp)) {
+                        drawRoundRect(colors.inkMuted, cornerRadius = CornerRadius(2.dp.toPx()))
+                    }
+                }
+            }
+        }
     }
 }
 
