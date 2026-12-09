@@ -141,13 +141,17 @@ internal fun ShellRouter(connection: NativeShellConnection, onOpenSettings: () -
                             pictureOf = { id, onReady ->
                                 BackgroundPictures.fetch(id, connection.manageApi.read) { b -> onReady(b?.asImageBitmap()) }
                             },
+                            openGoalSignal = connection.roomGoalDialogSignal,
                         )
                     } else {
                         LaunchedEffect(entry?.working) { connection.chatController.syncWorking(entry?.working ?: false) }
                         BotChatPage(
                             controller = connection.chatController,
                             botId = current.targetId,
+                            entry = entry,
+                            avatarApi = connection.manageApi,
                             parts = entry?.parts ?: emptyList(),
+                            openPartsSignal = connection.botPartsDialogSignal,
                             onOpenLink = { url, chooser -> connection.openChatLink(linkContext, url, chooser) },
                             state = connection.stateSnapshot?.raw,
                             // 语音听写（dsbot043-voice-input）：转写通道（页面按 live.speech 门控）
@@ -291,6 +295,7 @@ internal fun ShellRouter(connection: NativeShellConnection, onOpenSettings: () -
                     api = connection.manageApi,
                     onOpenLink = { url, chooser -> connection.openChatLink(linkContext, url, chooser) },
                     media = connection.media,
+                    openMenuSignal = connection.agentMenuDialogSignal,
                     // 移除成功：只在仍停留在该 Agent 聊天时回团队页
                     onRemoved = { if (connection.page == current) connection.goHome() },
                 )

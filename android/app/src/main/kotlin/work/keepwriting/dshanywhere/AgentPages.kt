@@ -32,6 +32,7 @@ fun AgentChatPage(
     api: ManageApi,
     onOpenLink: (String, Boolean) -> Unit,
     media: ChatMedia?,
+    openMenuSignal: Int = 0,
     onRemoved: () -> Unit,
 ) {
     val agent = DshAgents.agentOf(state, agentId)
@@ -44,6 +45,10 @@ fun AgentChatPage(
     var error by remember { mutableStateOf<String?>(null) }
     // 会话标题不在 state 里，App 看不到：重命名成功给一条提示
     var info by remember { mutableStateOf<String?>(null) }
+    val initialMenuSignal = remember(agentId) { openMenuSignal }
+    LaunchedEffect(agentId, openMenuSignal) {
+        if (openMenuSignal != initialMenuSignal) menu = true
+    }
     fun act(key: String, endpoint: String, payload: String, onOk: (Json.Value) -> Unit = {}) {
         error = null
         api.action("agent:$agentId:$key", endpoint, payload, onOk) { error = it }
@@ -51,7 +56,6 @@ fun AgentChatPage(
     val session = agent?.currentSession
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Text(agent?.name ?: "DSH Agent", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
         ErrorLine(error) { error = null }
         InfoLine(info, error = false) { info = null }
         BotChatPage(

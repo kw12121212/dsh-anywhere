@@ -345,11 +345,43 @@ object ChatBars {
         }.take(LIST_MAX)
     }
 
+    /** 终态委派（对齐网页端 group-delegations.js TERMINAL_STATUSES）：已结束的委派不在聊天顶部占位，归入群详情页。 */
+    private val TERMINAL_DELEGATIONS = setOf("done", "failed", "stopped")
+
+    fun isTerminalDelegation(status: String): Boolean = status in TERMINAL_DELEGATIONS
+
+    /** 仅活动中的群委派（排除 done/failed/stopped）。 */
+    fun activeDelegations(state: Json.Value.Object?, roomId: String): List<Delegation> =
+        delegations(state, roomId).filter { !isTerminalDelegation(it.status) }
+
+    /** 委派耗时文案（与网页端 elapsedLabel 同口径；起止缺失返回 null）。 */
+    fun delegationDurationLabel(startedAt: Long?, finishedAt: Long?, lang: Lang = I18n.lang): String? {
+        if (startedAt == null || finishedAt == null || finishedAt < startedAt) return null
+        val sec = maxOf(1L, (finishedAt - startedAt) / 1000L)
+        return when {
+            sec < 60L -> if (lang == Lang.ZH) "${sec}秒" else "${sec}s"
+            sec < 3600L -> {
+                val m = sec / 60L
+                val s = sec % 60L
+                if (s == 0L) (if (lang == Lang.ZH) "${m}分" else "${m}m")
+                else (if (lang == Lang.ZH) "${m}分${s}秒" else "${m}m ${s}s")
+            }
+            else -> {
+                val h = sec / 3600L
+                val m = (sec % 3600L) / 60L
+                if (m == 0L) (if (lang == Lang.ZH) "${h}小时" else "${h}h")
+                else (if (lang == Lang.ZH) "${h}小时${m}分" else "${h}h ${m}m")
+            }
+        }
+    }
+
     /** 委派状态标签（中英随 App 语言；未知状态显示原文兜底）。 */
     fun delegationStatusLabel(status: String, lang: ChatBars.Lang = I18n.lang): String {
         val zh = lang == ChatBars.Lang.ZH
         return when (status) {
+            "queued" -> if (zh) "排队中" else "Queued"
             "running" -> if (zh) "进行中" else "Running"
+            "waiting" -> if (zh) "等待中" else "Waiting"
             "paused" -> if (zh) "已暂停" else "Paused"
             "needs_verification" -> if (zh) "待确认" else "Needs verification"
             "stopping" -> if (zh) "停止中" else "Stopping"

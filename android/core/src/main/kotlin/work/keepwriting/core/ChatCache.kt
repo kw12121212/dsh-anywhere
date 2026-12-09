@@ -71,6 +71,66 @@ class ScrollMemory(private val capacity: Int = CAPACITY) {
 }
 
 /**
+ * 反向贴底列表的滚动位置记忆：按锚点行 key（而非脆弱的下标）保存阅读位置。
+ * 离开时停在底部则记 [atBottom]=true，重进直接贴底显示最新；上翻离底时记最靠近底缘的可见消息行 key 与像素偏移，
+ * 即使离开期间有新消息到达也能准确回到原读位置而不漂移。
+ */
+class ScrollAnchorMemory(private val capacity: Int = ScrollMemory.CAPACITY) {
+    data class Anchor(
+        val atBottom: Boolean,
+        val rowKey: Long? = null,
+        val offsetPx: Int = 0,
+    )
+
+    private val map = object : LinkedHashMap<String, Anchor>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Anchor>?): Boolean = size > capacity
+    }
+
+    operator fun get(key: String): Anchor? = map[key]
+
+    fun saveAtBottom(key: String) {
+        map[key] = Anchor(atBottom = true)
+    }
+
+    fun saveRow(key: String, rowKey: Long, offsetPx: Int) {
+        if (offsetPx < 0) return
+        map[key] = Anchor(atBottom = false, rowKey = rowKey, offsetPx = offsetPx)
+    }
+
+    fun forget(key: String) {
+        map.remove(key)
+    }
+
+    val size: Int get() = map.size
+}
+
+/**
+ * 反向布局（reverseLayout = true，索引 0 为固定底部锚点）下的离底像素测距：
+ * 精确量取「底部锚点已滚出视口底缘的距离」，不靠平均项高猜测，消除估算漂移引起的误判与拉回。
+ */
+object ReverseScrollDistance {
+    /**
+     * [firstVisibleIndex] 为 LazyListState.firstVisibleItemIndex（最靠底部的可见项索引），
+     * [firstVisibleOffsetPx] 为该项滚出视口底缘的像素数，[bottomAnchorHeightPx] 为索引 0 底部锚点高度，
+     * [fallbackFarPx] 为已离开底部锚点相邻项时的保守远距（需大于跳底阈值）。
+     */
+    fun belowPx(
+        totalItems: Int,
+        firstVisibleIndex: Int,
+        firstVisibleOffsetPx: Int,
+        bottomAnchorHeightPx: Float,
+        fallbackFarPx: Float,
+    ): Float {
+        if (totalItems <= 0) return 0f
+        return when {
+            firstVisibleIndex <= 0 -> firstVisibleOffsetPx.coerceAtLeast(0).toFloat()
+            firstVisibleIndex == 1 -> bottomAnchorHeightPx.coerceAtLeast(0f) + firstVisibleOffsetPx.coerceAtLeast(0)
+            else -> fallbackFarPx.coerceAtLeast(bottomAnchorHeightPx + firstVisibleOffsetPx.coerceAtLeast(0))
+        }
+    }
+}
+
+/**
  * 读取单飞：同一目标同时只跑一次读取，在途期间再触发的刷新最多排队一次；
  * 换目标立即以新代号开始，旧读取的结果到达时按代号判过期丢弃。
  */

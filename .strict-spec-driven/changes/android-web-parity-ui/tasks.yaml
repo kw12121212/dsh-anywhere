@@ -1,0 +1,68 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-web-parity-ui
+sections:
+  Implementation:
+    core-shapes-and-scroll-logic:
+      text: android/core 新增 AvatarShapes（网页端 CHARACTERS 全表 23 种形象的 body 路径与眼睛、墨色的浅/深变体、aurora 渐变、旧名别名、按 Bot id 取默认形象与颜色的哈希、lookOf 解析）；ChatCache 新增 ScrollAnchorMemory（贴底，或最靠底可见行 key 加偏移）与 ReverseScrollDistance（反向布局下的精确离底测距）；ChatBars 新增 isTerminalDelegation、activeDelegations 与 delegationDurationLabel；TeamHome.Entry 带上形象；TeamPreview.displayText 去掉 Markdown 链接语法。改前实跑：AvatarShapes.kt 不存在；ChatScrollSupport 用 600dp 阈值并按可见行平均高度估算离底距离。实现后期望：AvatarShapesTest 的 6 个用例通过。
+      status: complete
+    app-theme-tokens:
+      text: ui/theme：AppTypography 对齐网页端 DS Bot 的阅读比例（正文 15/23 与 15.5/24、列表 13/19、标题与名称半粗），ExtendedColors 新增 hairline、cardBorder、codeBg、subtleFill、inkMuted、workingDot、pendingDot 与形象墨色取色；Color(0x 字面量仍只出现在 ui/theme。
+      status: complete
+    app-avatar-mark:
+      text: 新增 AvatarMark（Canvas 按折线点集画形象，眼睛经 PathFillType.EvenOdd 镂空）与 BotAvatar、RoomAvatar（照片优先，否则形象；群头像为前两位成员头像叠放，没有成员信息时回退首字圆底），替换团队条目、顶栏标题、群聊成员、群详情与委派记录里的首字符圆底回退。改前实跑：TeamPage.kt 以 e.name.take(1) 画首字符圆底。实现后期望：TeamPage.kt 不再有首字符回退。
+      status: complete
+    app-chat-list-reverse-layout:
+      text: BotChatPage 与 RoomChatPage 的消息列表改为 LazyColumn(reverseLayout = true)：索引 0 为恒定 4dp 的 bottom-anchor，其上依次是工作活动行、流式气泡、倒序的发送箱与消息、末尾的更早头部；ChatScrollSupport 改为经 ReverseScrollDistance 精确测距（阈值 32dp）、底部居中的圆形「回到最新」与强调色「N 条新消息」胶囊、离开时按行 key 保存锚点并在返回时复位。改前实跑：BotChatPage 在流式输出时 animateScrollToItem(controller.rows.size) 追底；RoomChatPage 的群目标条、工作短语、委派块与公告是列表外的独立块。实现后期望：两页的 LazyColumn 均带 reverseLayout = true 且首项为 bottom-anchor。
+      status: complete
+    app-chat-surfaces:
+      text: MessageBubble 与 RoomMessageBubble：18dp 圆角、靠尾一侧底角 5dp、连续同人消息顶角 6dp、Bot 气泡细描边，以自适应内边距（用户气泡左留 44dp、Bot 气泡右留 16dp）取代固定宽度；MarkdownText 的解析结果按内容做 LRU 缓存，代码块带复制栏，窄表格经 BoxWithConstraints 撑满容器后横向滚动，行内代码为弱底色；新增 ChatComposerCard（附件圆钮、语音入口、发送/停止/恢复圆钮、排队/插话胶囊行）与 ChatAttachSheet（群聊含「引用一个聊天」）；ChatTimeSeparator 与 ChatEarlierHeader 改为网页端节奏。
+      status: complete
+    app-topbar-actions:
+      text: ShellTopBar：私聊与群聊为可点开的头像标题胶囊（副标题为工作中或成员数），在线时不显示状态胶囊；新增 BotChatOverflowMenu 与 RoomChatOverflowMenu 承载会话动作并含刷新与设置；删除底部 ChatActionRow 图标工具栏。ShellRouter 与 NativeShell 传入条目、头像接口与分段/群目标/Agent 菜单的对话框信号；AgentChatPage 去掉重复页题并接入菜单信号。改前实跑：BotChatPage 底部有 ChatActionRow 工具栏加发送行。
+      status: complete
+    app-room-chat-and-details:
+      text: RoomChatPage 去掉列表外的已完结委派块与头部头像行，进行中的委派与工作中的成员合并为列表内活动行（按成员去重，最多 2 条，其余以「另有 N 位成员工作中」汇总），公告改为可点开对话框的胶囊；RoomDetailsPage 新增成员形象胶囊与委派记录（进行中在前，已完结按完成时间新到旧，默认 3 条，可展开全部与收起）。
+      status: complete
+    app-team-page:
+      text: TeamPage：TeamSearchPill 搜索胶囊；两行式条目行（第一行名称、徽标与靠右的最近活动时间，第二行预览、待处理徽标与未读点，第二行无内容时不占行）；形象头像与右下工作/空闲点；0.5dp 细分隔线。保留 key(e.id, unreadNow) 滑动重建、长按底部菜单与 FAB 菜单。
+      status: complete
+    app-shell-notice:
+      text: NativeShell 的应用内提醒横幅改为浮在内容上方的悬浮卡（AnimatedVisibility，带细描边与轻阴影），出现与消失不再改变内容区高度。
+      status: complete
+  Testing:
+    core-jvm-tests:
+      text: android/core 全量 JUnit，含新增 AvatarShapesTest（形象表与哈希夹具、activeDelegations、reverseScrollDistanceAndAnchorMemory、displayText 去链接语法）与既有 ChatCacheTest 的 JumpButton 用例。改前实跑：AvatarShapesTest.kt 不存在。实现后期望：构建成功且测试 0 失败（2026-12-09 在 Windows 宿主实跑 BUILD SUCCESSFUL）。
+      status: complete
+      command: android/gradlew -p android/core test
+    app-build:
+      text: ':app 调试包编译通过。实现后期望：BUILD SUCCESSFUL（2026-12-08 在 Windows 宿主实跑通过并安装到模拟器）。'
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    color-literal-guard:
+      text: app-color-literals-in-theme 守卫：android/app 源码中含 Color(0x 的文件只出现在 ui/theme。实现后期望：EXIT=0（2026-12-09 实跑仅 ui/theme/Theme.kt 命中）。
+      status: complete
+      command: test -z "$(grep -rl 'Color(0x' android/app/src/main/kotlin | grep -v theme)"
+    ui-verification:
+      text: 模拟器实机验收（Windows 侧 api31 无头模拟器，经本机回环桥接连接真实 WSL dsh）：团队页形象头像与两行式条目；群聊的消息流内有活动行且聊天顶部没有已完结委派块；群详情显示委派记录；私聊停在底部，离开再返回后阅读位置像素级一致（同一行 top=601 → 601）；离底后出现回到最新按钮；提醒横幅出现时页面内容不位移；浅色与深色各看一遍。2026-12-09 WSL 重启后恢复桥接复验：应用免重新登录重连，新数据可见，logcat 无致命异常。未产出 android-visual-evidence 要求的 evidence/before 与 evidence/after 成对截图（见设计决策 evidence-on-real-remote）。
+      status: complete
+    full-regression:
+      text: config.yaml review_evidence.project_regression.command 原文完整回归（npm ci → typecheck → build → test:coverage → test:e2e → android core → swift test macos/Core → dotnet test windows/Core → go test tools/diagfix 与 tools/diagserve）。由发版固定入口 npm run release -- 1.16.0 的 regression 步骤在 WSL 开发机执行；回归日志确认无失败前本任务保持 pending，不得归档。
+      status: pending
+  Verification:
+    scope-guard:
+      text: 越界守卫：本 change 不碰 macos、windows、src、scripts、e2e、tools、package.json、package-lock.json 与 .github。实现完成后期望 git status 对这些路径无输出；有输出即越界停手。
+      status: complete
+      command: test -z "$(git status --porcelain -- macos windows src scripts e2e tools package.json package-lock.json .github)"
+    jump-delta-followup:
+      text: 补写 new-messages-jump 的 delta：macos-web-parity-ui 归档后（该需求不再被其他活跃变更占用），用 strict-spec-cli generate 为本变更补上对 android-dsbot 的 new-messages-jump MODIFIED，语句采用设计决策 jump-requirement-overlaps-macos-delta 中的终稿，并带上三个场景——count-new-while-away（THEN 改为「底部悬浮按钮显示 3 条新消息」）、macos-threshold-follows-web（沿用 macOS 变更的原文）与 android-exact-threshold-follow（上翻 40 密度无关像素以上不被流式拽回，回到距底 32 密度无关像素以内恢复贴底）；补写后重跑 ready 与 verify。本任务完成前不得归档本变更。
+      status: pending
+    verify-gate:
+      text: strict verify 门：实现完成且全部任务完成后 verify 输出 valid:true。
+      status: pending
+      command: strict-spec-cli verify android-web-parity-ui
+testing_gates:
+  validation_task: ui-verification
+  unit_test_task: core-jvm-tests

@@ -205,6 +205,25 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
 @Composable
 private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () -> Unit) {
     var showSidePanel by remember { mutableStateOf(false) }
+    val reducedMotion = rememberReducedMotion()
+    val colors = work.keepwriting.dshanywhere.ui.theme.AppColors()
+    val openSideChatForCurrent: () -> Unit = {
+        val current = connection.page as? ShellPage.Chat
+        val entry = current?.let { p ->
+            connection.team?.sections.orEmpty().flatMap { it.entries }.firstOrNull { it.id == p.targetId }
+        }
+        val sid = entry?.sessionId
+        if (sid != null) {
+            connection.sideChatController.snapshotProvider = {
+                connection.chatController.rows
+                    .mapNotNull { r -> (r.item as? work.keepwriting.core.ChatRender.Item.Message)?.let { m -> m.fromUser to m.markdown } }
+            }
+            connection.sideChatController.open(sid)
+            showSidePanel = true
+        } else {
+            connection.sideChatController.postNoticeStatic(tr("会话信息不可用，无法侧问", "Session info unavailable, cannot open side chat"))
+        }
+    }
     // Snackbar（android-state-feedback）：成功/信息类一次性提示经连接队列投递，这里常驻串行消费展示。
     // 不以 size 为 LaunchedEffect 键：removeAt 会让键归零重启、取消进行中的展示（实测发现）。
     val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
@@ -219,7 +238,14 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
     // 外壳统一顶栏（android-shell-scaffold）：Scaffold 承接内边距（含状态栏），设置/刷新与状态收进顶栏
     androidx.compose.material3.Scaffold(
         modifier = Modifier.fillMaxSize(),
-        topBar = { ShellTopBar(connection = connection, onOpenSettings = onOpenSettings) },
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            ShellTopBar(
+                connection = connection,
+                onOpenSettings = onOpenSettings,
+                onOpenSideChat = openSideChatForCurrent,
+            )
+        },
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
@@ -240,33 +266,45 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
                     }
                 }
             }
-            // 应用内提醒横幅（dsbot-notices-banner / dsbot043-inbox）：约 8 秒自动收起，点按进入对应聊天
-            connection.noticeBanner?.let { notice ->
-                androidx.compose.runtime.LaunchedEffect(notice.id) {
-                    kotlinx.coroutines.delay(NOTICE_BANNER_MS)
-                    connection.dismissNotice(notice.id)
-                }
-                androidx.compose.material3.Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = MaterialTheme.shapes.medium,
-                    tonalElevation = 3.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                        .clickable { connection.openNotice(notice) },
-                ) {
-                    Text(
-                        Notices.banner(notice.notice),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        maxLines = 2,
-                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    )
-                }
-            }
             Box(modifier = Modifier.weight(1f)) {
                 ShellRouter(connection = connection, onOpenSettings = onOpenSettings, onOpenSideChat = { showSidePanel = true })
+                // 应用内提醒横幅改为顶部悬浮叠层：出现/自动收起绝不挤压或抖动聊天滚动位置
+                val activeNotice = connection.noticeBanner
+                activeNotice?.let { notice ->
+                    androidx.compose.runtime.LaunchedEffect(notice.id) {
+                        kotlinx.coroutines.delay(NOTICE_BANNER_MS)
+                        connection.dismissNotice(notice.id)
+                    }
+                }
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = activeNotice != null,
+                    enter = if (reducedMotion) androidx.compose.animation.fadeIn() else androidx.compose.animation.fadeIn() + androidx.compose.animation.slideInVertically { -it },
+                    exit = if (reducedMotion) androidx.compose.animation.fadeOut() else androidx.compose.animation.fadeOut() + androidx.compose.animation.slideOutVertically { -it },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                ) {
+                    activeNotice?.let { notice ->
+                        androidx.compose.material3.Surface(
+                            color = MaterialTheme.colorScheme.surfaceContainer,
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, colors.cardBorder),
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { connection.openNotice(notice) },
+                        ) {
+                            Text(
+                                Notices.banner(notice.notice),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 2,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 11.dp),
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -412,6 +450,18 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     /** 团队页列表状态上提（android-team-home）：滚动位置与搜索词在进出聊天间保持，页面重组不重置。 */
     val teamListState = androidx.compose.foundation.lazy.LazyListState()
+
+    /** 顶栏触发当前聊天页内置弹窗的一次性计数信号（私聊旧分段 / 群目标 / Agent 会话菜单）。 */
+    var botPartsDialogSignal by mutableStateOf(0)
+        private set
+    var roomGoalDialogSignal by mutableStateOf(0)
+        private set
+    var agentMenuDialogSignal by mutableStateOf(0)
+        private set
+
+    fun triggerBotPartsDialog() { botPartsDialogSignal++ }
+    fun triggerRoomGoalDialog() { roomGoalDialogSignal++ }
+    fun triggerAgentMenuDialog() { agentMenuDialogSignal++ }
 
     var teamQuery by mutableStateOf("")
         private set

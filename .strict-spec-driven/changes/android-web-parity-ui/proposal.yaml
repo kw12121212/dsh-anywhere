@@ -1,0 +1,43 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-web-parity-ui
+  status: proposed
+summary:
+  what:
+    - 聊天列表零跳动：私聊与群聊的消息列表改为反向布局（LazyColumn reverseLayout）加列表内恒定的底部锚点，流式气泡、工作活动行、发送箱与消息全部是列表项；离底距离由 android/core 的 ReverseScrollDistance 按实际布局精确测量，「回到最新」阈值由约 600dp 的估算改为 32dp；离开再返回、更早分页与刷新合并后按稳定行 key（core 的 ScrollAnchorMemory）回到原阅读位置
+    - 形象头像：网页端 DS Bot 的形象表（23 种形象、墨色、渐变、别名与按 Bot id 取默认形象和颜色的哈希）移植到 android/core 的 AvatarShapes，App 用 Canvas 的 AvatarMark 绘制（眼睛镂空）；团队列表、顶栏标题、群聊成员与群详情取「照片优先、否则形象」，取代团队色圆底加首字符
+    - 对话区按手机屏宽重排：气泡 18dp 圆角（连续同人消息顶角收为 6dp）并以自适应内边距取代固定宽度，Markdown 解析结果按内容缓存、代码块带复制栏、窄表格撑满后横向滚动；输入区改为圆角输入卡 ChatComposerCard（附件圆钮、语音入口、发送/停止圆钮、排队/插话胶囊行）
+    - 会话操作收口：底部图标工具栏取消，旁路提问（私聊）与群内搜索（群聊）为顶栏常驻图标，其余动作（新分段、开干净新段、旧分段、统计、详情；群看板、群目标、进度、统计、群详情）进顶栏溢出菜单；附件入口（群聊含「引用一个聊天」）由输入卡的附件圆钮打开共享底部表
+    - 群聊：已完结委派不再在聊天顶部占位，聊天内只在消息流底部显示进行中的委派与工作中的成员（最多 2 条，其余汇总）；完整委派记录（进行中在前、已完结按完成时间，默认 3 条可展开）与成员形象胶囊收进群详情页；成员消息改为气泡上方的紧凑头像与名称行（连续同人消息省略），不设固定头像栏；公告改为可点开对话框的胶囊
+    - 团队页：搜索改为柔和填充的搜索胶囊；条目行为两行式——名称、徽标与靠右的最近活动时间在第一行，预览、待处理徽标与未读点在第二行（无内容时不占行）；形象头像右下带工作/空闲点，分隔线改为 0.5dp 细线；预览摘要去掉 Markdown 链接语法
+    - 顶栏：私聊与群聊为可点开的「头像 + 名称」标题胶囊（副标题显示工作中或成员数，点按进详情）；在线时不显示状态胶囊，连接中/离线等非在线状态才显示带文字的胶囊
+    - 应用内提醒横幅改为浮在内容上方的悬浮卡，出现与消失不再推挤页面内容；界面字号与表面色（细线、卡片描边、代码底色、弱化填充等）统一取 ui/theme 的刻度与令牌
+  why:
+    - 需求方原话：要求参考 DS-Bot web ui 优化安卓 App 的界面，「让安卓下app的ui更现代，更贴近ds-bot 设计」——改前头像回退为色圆底加首字符、底部双工具栏、群聊固定头像栏，与网页端的形象和排版不一致
+    - 需求方原话：「聊天里的已完成任务不需要放在顶部，空占地方」——改前群聊页在列表上方常驻委派块（前 2 条加汇总），已完结委派一直占着聊天顶部
+    - 需求方原话：「特别要优化对话内容的定位，不要让人感觉跳来跳去，使用起来要流畅」——改前离底距离按可见行平均高度估算、阈值 600dp，上翻不到一屏就被流式和新消息拽回底部；群聊的工作短语、委派与公告块挂在列表外，内容一变列表高度就变
+    - 需求方补充约束：「一定要考虑到手机屏幕的局限性，不能照抄」——网页端的桌面布局需要按手机屏宽收敛后才能落地
+scope:
+  in:
+    - android/app：私聊与群聊页（BotChatPage、RoomChatPage、ChatScrollSupport、OutboxViews）、输入卡与附件底部表（ChatComposer、ChatChrome）、气泡与 Markdown 渲染（MarkdownText）、形象头像（AvatarMark）、团队页（TeamPage）、顶栏（ShellTopBar）、外壳提醒横幅与路由信号（NativeShell、ShellRouter）、群详情页（GroupPages）
+    - android/core：AvatarShapes、ChatCache 的 ScrollAnchorMemory 与 ReverseScrollDistance、ChatBars 的委派辅助函数、TeamHome 的形象字段、TeamPreview 的摘要清洗，及其 JVM 测试
+    - android/app 的主题字号与颜色令牌（ui/theme 的 AppTypography 与 ExtendedColors）
+    - 本变更的规格与技术标准 delta：android-dsbot 的 7 条需求（new-messages-jump 因与 macos-web-parity-ui 的 delta 重叠而暂缓，见设计决策 jump-requirement-overlaps-macos-delta）、android-client 的聊天页与团队页基线及新增规则、群聊场景
+  out:
+    - macOS、Windows 与 Electron（src/）的任何代码
+    - 把网页端 DS Bot 以 WebView 嵌入 App
+    - Agent 聊天页（AgentChatPage）消息列表与气泡的样式重做（本次只接入顶栏菜单信号并去掉重复页题）
+    - 设置族页面与首次设置页改版
+    - 网页端的多栏布局、悬停交互与右键菜单等桌面专属形态
+    - 新增或修改与远端的协议、接口字段
+    - 补做群聊的全群/逐成员停止入口（改前即无界面调用点，属既有落差，另行安排）
+unchanged_behavior:
+  - 消息收发、流式输出、停止与继续、排队/插话、附件发送与查看、侧问、提及 chips、停靠区待处理卡片、@ 名册、群目标条与后台任务条的行为和协议不变
+  - 团队列表的排序、分组、长按底部菜单、行内滑动快捷操作、FAB 新建菜单与下拉刷新不变；滚动位置与搜索词仍由连接层持有
+  - 时间分隔行的判定（core ChatRender，间隔 5 分钟）不变；只调整分隔行的视觉样式
+  - 连接、认证、隧道、更新检查与安装流程不变
+  - 新增文案一律经 tr/stringResource 双语；回到最新按钮带朗读名且触控区不小于 48dp；Color(0x 字面量仍只出现在 ui/theme
+  - 应用内提醒的触发条件、去重与补齐规则、开关，以及「横幅文本不写入日志与诊断上报」不变（只改呈现方式）

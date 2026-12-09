@@ -124,6 +124,25 @@ object TeamPreview {
         return text.takeIf { it.isNotEmpty() }
     }
 
+    /**
+     * 列表展示用轻量纯文本清洗：去掉 Markdown 粗体/行内代码/标题/表格分隔等符号，
+     * 并屏蔽裸 `[PASS]` 静默占位，让团队列表摘要整洁易读（[clean] 本身保持原有语义兼容单测）。
+     */
+    fun displayText(text: String?): String? {
+        val raw = text?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+        if (raw == "[PASS]") return null
+        val cleaned = raw
+            .replace(Regex("\\|\\s*[-:]+(?:\\s*\\|\\s*[-:]+)+\\s*\\|?"), " ")
+            .replace(Regex("\\[([^\\]]+)\\]\\([^)]+\\)"), "$1")
+            .replace(Regex("`([^`]*)`"), "$1")
+            .replace(Regex("\\*\\*([^*]+)\\*\\*"), "$1")
+            .replace(Regex("__([^_]+)__"), "$1")
+            .replace(Regex("(?<=^|\\s)#{1,6}\\s+"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned.takeIf { it.isNotEmpty() && it != "[PASS]" }
+    }
+
     private fun more(text: String, extra: Int): String = if (extra > 0) "$text +$extra" else text
 
     private fun has(raw: Json.Value.Object, key: String, sessionId: String): Boolean =

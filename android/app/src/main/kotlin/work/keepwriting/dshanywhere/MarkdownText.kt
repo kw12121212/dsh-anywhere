@@ -1,37 +1,47 @@
 package work.keepwriting.dshanywhere
 
+import android.util.LruCache
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.systemBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -44,22 +54,38 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.withStyle
-import kotlin.time.TimeSource
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.withTimeoutOrNull
 import work.keepwriting.core.MarkdownParse.InlineKind
 import work.keepwriting.core.MarkdownParse.InlinePart
 import work.keepwriting.core.MarkdownParse.MdBlock
+import work.keepwriting.dshanywhere.ui.theme.AppColors
+import kotlin.time.TimeSource
 
 /**
- * 轻量 Markdown 渲染（dsbot-bot-chat，design 决策 markdown-lite-renderer）：
- * 标题（#/##/###）、无序列表（-）、有序列表（1.）、表格（| 分隔，两行表头）、
- * 代码块（``` 围栏，等宽可复制由气泡级长按复制承担）、行内代码（`）、粗体（**）、
- * 斜体（*）、链接（段落与列表行同样可点：点击交上层默认打开；按住约半秒改走
- * 「选择打开方式」选择器）。未知语法降级为纯文本段落，不崩溃
- * （version-baseline-and-degrade）。块/行内解析在 core 的 MarkdownParse。
+ * Markdown 块级解析 LRU 缓存：避免列表滚动重组或流式期间重复解析同一段 Markdown，
+ * 与 macOS 端缓存策略一致，确保长对话滑动帧率稳定。
+ */
+private object MarkdownBlockCache {
+    private val cache = LruCache<String, List<MdBlock>>(256)
+
+    fun parse(markdown: String): List<MdBlock> {
+        if (markdown.length > 16_000) return work.keepwriting.core.MarkdownParse.parseBlocks(markdown)
+        cache.get(markdown)?.let { return it }
+        val parsed = work.keepwriting.core.MarkdownParse.parseBlocks(markdown)
+        cache.put(markdown, parsed)
+        return parsed
+    }
+}
+
+/**
+ * 轻量 Markdown 渲染（对齐 DS-Bot 网页端排版节奏）：
+ * 块间舒适间距、悬挂缩进列表、带复制栏与横向滚动的圆角代码块、带底色胶囊的行内代码、
+ * 细边框圆角表格与可点/长按打开方式的链接。解析在 core 的 MarkdownParse 并经进程内 LRU 缓存。
  */
 @Composable
 fun MarkdownText(
@@ -70,9 +96,21 @@ fun MarkdownText(
 ) {
     val blocks = rememberBlocks(markdown)
     Column {
-        blocks.forEach { block ->
+        blocks.forEachIndexed { idx, block ->
+            if (idx > 0) {
+                val gap = when {
+                    block is MdBlock.Heading -> 10.dp
+                    blocks[idx - 1] is MdBlock.Heading -> 5.dp
+                    block is MdBlock.Bullet && blocks[idx - 1] is MdBlock.Bullet -> 4.dp
+                    block is MdBlock.Ordered && blocks[idx - 1] is MdBlock.Ordered -> 4.dp
+                    block is MdBlock.Task && blocks[idx - 1] is MdBlock.Task -> 4.dp
+                    block is MdBlock.Code || blocks[idx - 1] is MdBlock.Code -> 8.dp
+                    block is MdBlock.Table || blocks[idx - 1] is MdBlock.Table -> 8.dp
+                    else -> 6.dp
+                }
+                Spacer(Modifier.height(gap))
+            }
             when (block) {
-                // 文本块统一走行内渲染：链接在列表行与段落行同样可点（fix-android-chat-links-and-copy）
                 is MdBlock.Heading -> InlineText(
                     block.parts,
                     onOpenLink,
@@ -81,29 +119,20 @@ fun MarkdownText(
                         2 -> MaterialTheme.typography.titleMedium
                         else -> MaterialTheme.typography.titleSmall
                     },
-                    outer = SpanStyle(fontWeight = FontWeight.Bold),
+                    outer = SpanStyle(fontWeight = FontWeight.SemiBold),
                 )
-                is MdBlock.Bullet -> InlineText(
-                    listOf(InlinePart(InlineKind.PLAIN, "• ")) + block.parts,
-                    onOpenLink,
-                )
-                is MdBlock.Ordered -> InlineText(
-                    listOf(InlinePart(InlineKind.PLAIN, "${block.index}. ")) + block.parts,
-                    onOpenLink,
-                )
-                is MdBlock.Code -> Text(
-                    block.code,
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.let { m -> if (onCopyBlock != null) m.clickable(onClick = { onCopyBlock(block.code) }) else m },
-                )
+                is MdBlock.Bullet -> ListItemRow(marker = "•") {
+                    InlineText(block.parts, onOpenLink)
+                }
+                is MdBlock.Ordered -> ListItemRow(marker = "${block.index}.") {
+                    InlineText(block.parts, onOpenLink)
+                }
+                is MdBlock.Task -> ListItemRow(marker = if (block.checked) "☑" else "☐") {
+                    InlineText(block.parts, onOpenLink)
+                }
+                is MdBlock.Code -> MdCodeBlock(block.code, onCopyBlock)
                 is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock)
                 is MdBlock.Paragraph -> InlineText(block.parts, onOpenLink)
-                // 任务列表：勾选框符号表示完成状态（只读；dsbot-rich-render）
-                is MdBlock.Task -> InlineText(
-                    listOf(InlinePart(InlineKind.PLAIN, if (block.checked) "☑ " else "☐ ")) + block.parts,
-                    onOpenLink,
-                )
                 is MdBlock.Image -> MdImage(block)
             }
         }
@@ -111,20 +140,118 @@ fun MarkdownText(
 }
 
 @Composable
+private fun ListItemRow(marker: String, content: @Composable () -> Unit) {
+    val colors = AppColors()
+    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+        Text(
+            marker,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkMuted,
+            modifier = Modifier.padding(end = 6.dp),
+        )
+        Box(modifier = Modifier.weight(1f)) { content() }
+    }
+}
+
+@Composable
+private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?) {
+    val colors = AppColors()
+    Surface(
+        color = colors.codeBg,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, colors.hairline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column {
+            if (onCopyBlock != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 10.dp, end = 6.dp, top = 4.dp, bottom = 2.dp),
+                ) {
+                    Text(
+                        tr("代码", "Code"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkMuted,
+                    )
+                    Text(
+                        tr("复制", "Copy"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onCopyBlock(code) }
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    )
+                }
+                HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                Text(
+                    code,
+                    style = MaterialTheme.typography.bodySmall.copy(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.5.sp,
+                        lineHeight = 18.sp,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?) {
-    // 列宽按各列最宽单元格的显示宽度（CJK 双宽计数、上限截断）换成固定宽度；表格放在横向滚动里，
-    // 列多时可左右滑动看全，不再把列压窄（dsbot-rich-render；原 fix-bot-chat-table-render 的竖排问题同样避免）。
+    val colors = AppColors()
     val widths = remember(table) { columnWidths(table) }
     var expanded by remember { mutableStateOf(false) }
-    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Box(modifier = Modifier.horizontalScroll(rememberScrollState())) { TableGrid(table, widths, onOpenLink) }
-        Row {
-            if (onCopy != null) {
-                TextButton(onClick = { onCopy(work.keepwriting.core.MarkdownParse.tsv(table)) }) {
-                    Text(tr("复制表格", "Copy table"), style = MaterialTheme.typography.labelSmall)
+    Surface(
+        color = Color.Transparent,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, colors.hairline),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val minTableWidth = maxWidth
+                Box(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                    TableGrid(table, widths, onOpenLink, minWidth = minTableWidth)
                 }
             }
-            TextButton(onClick = { expanded = true }) { Text(tr("展开", "Expand"), style = MaterialTheme.typography.labelSmall) }
+            HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp),
+            ) {
+                if (onCopy != null) {
+                    Text(
+                        tr("复制表格", "Copy table"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .clickable { onCopy(work.keepwriting.core.MarkdownParse.tsv(table)) }
+                            .padding(horizontal = 8.dp, vertical = 5.dp),
+                    )
+                }
+                Text(
+                    tr("展开", "Expand"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { expanded = true }
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                )
+            }
         }
     }
     if (expanded) {
@@ -145,46 +272,51 @@ private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit
 }
 
 @Composable
-private fun TableGrid(table: MdBlock.Table, widths: List<androidx.compose.ui.unit.Dp>, onOpenLink: ((String, Boolean) -> Unit)?) {
-    Column {
-        Row {
+private fun TableGrid(
+    table: MdBlock.Table,
+    widths: List<androidx.compose.ui.unit.Dp>,
+    onOpenLink: ((String, Boolean) -> Unit)?,
+    minWidth: androidx.compose.ui.unit.Dp = 0.dp,
+) {
+    val colors = AppColors()
+    val contentWidth = widths.fold(0.dp) { a, b -> a + b } + 16.dp
+    val gridWidth = maxOf(contentWidth, minWidth)
+    Column(modifier = Modifier.widthIn(min = gridWidth)) {
+        Row(modifier = Modifier.width(gridWidth).background(colors.codeBg).padding(horizontal = 8.dp, vertical = 6.dp)) {
             table.header.forEachIndexed { i, cell ->
                 InlineText(
                     cell,
                     onOpenLink,
                     style = MaterialTheme.typography.labelMedium,
-                    outer = SpanStyle(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.width(widths.getOrElse(i) { 64.dp }).padding(end = 8.dp, bottom = 2.dp),
+                    outer = SpanStyle(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.width(widths.getOrElse(i) { 64.dp }).padding(end = 8.dp),
                 )
             }
         }
-        HorizontalDivider(modifier = Modifier.width(widths.fold(0.dp) { a, b -> a + b }), color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(modifier = Modifier.width(gridWidth), thickness = 0.5.dp, color = colors.hairline)
         table.rows.forEachIndexed { r, row ->
-            Row {
+            Row(modifier = Modifier.width(gridWidth).padding(horizontal = 8.dp, vertical = 5.dp)) {
                 row.forEachIndexed { i, cell ->
                     InlineText(
                         cell,
                         onOpenLink,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.width(widths.getOrElse(i) { 64.dp }).padding(end = 8.dp, top = 3.dp, bottom = 3.dp),
+                        modifier = Modifier.width(widths.getOrElse(i) { 64.dp }).padding(end = 8.dp),
                     )
                 }
             }
             if (r != table.rows.lastIndex) {
-                HorizontalDivider(modifier = Modifier.width(widths.fold(0.dp) { a, b -> a + b }), color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                HorizontalDivider(modifier = Modifier.width(gridWidth), thickness = 0.5.dp, color = colors.hairline)
             }
         }
     }
 }
 
-/** 各列固定宽度：列内最宽单元格的显示宽度（全宽字符按 2 计）× 8.5dp 加内边距，夹在 56..240dp。 */
 private fun columnWidths(table: MdBlock.Table): List<androidx.compose.ui.unit.Dp> =
     columnWeights(table).map { (it * 8.5f + 12f).coerceIn(56f, 240f).dp }
 
-/** Markdown 图片的取图入口（聊天页提供：data/https/本地路径 → 字节；null 时只显示占位）。 */
 val LocalMarkdownImageLoader = androidx.compose.runtime.staticCompositionLocalOf<((String, (ByteArray?) -> Unit) -> Unit)?> { null }
 
-/** 独占一行的图片：取回后按比例显示（最高 240dp），失败显示可点按重试的占位（dsbot-rich-render）。 */
 @Composable
 private fun MdImage(block: MdBlock.Image) {
     val loader = LocalMarkdownImageLoader.current
@@ -209,20 +341,23 @@ private fun MdImage(block: MdBlock.Image) {
             bitmap = bmp.asImageBitmap(),
             contentDescription = block.alt.ifEmpty { tr("图片", "Image") },
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).padding(vertical = 4.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 240.dp)
+                .padding(vertical = 4.dp)
+                .clip(RoundedCornerShape(10.dp)),
         )
-        failed && loader == null -> Text("🖼️ ${block.alt.ifEmpty { block.src.substringAfterLast('/') }}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        failed && loader == null -> Text(block.alt.ifEmpty { block.src.substringAfterLast('/') }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         failed -> Text(
-            "🖼️ ${block.alt.ifEmpty { block.src.substringAfterLast('/') }}" + tr("（取不到，点按重试）", " (unavailable, tap to retry)"),
+            block.alt.ifEmpty { block.src.substringAfterLast('/') } + tr("（取不到，点按重试）", " (unavailable, tap to retry)"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.clickable { attempt++ }.padding(vertical = 4.dp),
         )
-        else -> Text("🖼️ …", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(vertical = 4.dp))
+        else -> Text(tr("图片加载中…", "Loading image…"), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 4.dp))
     }
 }
 
-/** 按目标宽度采样解码，避免大图占满内存。 */
 private fun decodeSampled(bytes: ByteArray, maxSide: Int): android.graphics.Bitmap? {
     val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
     android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -232,8 +367,6 @@ private fun decodeSampled(bytes: ByteArray, maxSide: Int): android.graphics.Bitm
     return android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
 }
 
-/** 各列配权：列内最宽单元格的显示宽度（CJK 等全宽字符按 2 计），夹在 2..48——
- *  短列不塌缩、长列不独占，单元格内文本自然换行。 */
 private fun columnWeights(table: MdBlock.Table): List<Float> {
     val columns = maxOf(table.header.size, table.rows.maxOfOrNull { it.size } ?: 0)
     return (0 until columns).map { i ->
@@ -254,15 +387,8 @@ private val WIDE_SCRIPTS = setOf(
     Character.UnicodeScript.KATAKANA,
 )
 
-/** 长按识别时长：按住超过此时长即触发「选择打开方式」。取 350ms 刻意早于系统
- *  longPressTimeout（默认 400ms）——触发后立即消费后续指针事件，抢先于
- *  SelectionContainer 的长按选择，避免长按链接同时弹选择器又进入选择模式。 */
 private const val LINK_LONG_PRESS_MS = 350L
 
-/**
- * 链接长按刚触发过（dsbot-reader-files）：气泡的长按菜单在此后短时间内跳过，保证长按链接只出
- * 「选择打开方式」选择器（手指完全不动时外层长按计时不会被消费事件取消）。主线程读写。
- */
 object LinkLongPress {
     private var at = 0L
 
@@ -273,7 +399,6 @@ object LinkLongPress {
     fun recent(): Boolean = android.os.SystemClock.uptimeMillis() - at < 1500
 }
 
-/** 长按命中的额外判定边距（fp 像素）：链接矩形四周放宽，照顾粗手指。 */
 private const val LINK_HIT_SLACK = 8f
 
 @Composable
@@ -284,24 +409,24 @@ private fun InlineText(
     outer: SpanStyle? = null,
     modifier: Modifier = Modifier,
 ) {
-    // 行内格式：粗体/斜体/行内代码整体呈现（分段拼接，简化为样式化片段）；outer 为
-    // 块级附加样式（如标题加粗），与片段样式叠加
     val styled = parts
-    // 链接色取共享令牌语义 link（浅/深各自锁定对比度）
-    val linkColor = work.keepwriting.dshanywhere.ui.theme.AppColors().semantic.link
+    val colors = AppColors()
+    val linkColor = colors.semantic.link
+    val inlineCodeBg = LocalContentColor.current.copy(alpha = 0.07f)
     if (onOpenLink == null) {
-        Text(buildAnnotatedString(styled, null, outer, linkColor), style = style, modifier = modifier)
+        Text(buildAnnotatedString(styled, null, outer, linkColor, inlineCodeBg), style = style, modifier = modifier)
         return
     }
     val haptic = LocalHapticFeedback.current
-    // 链接矩形（布局后回填）：长按命中判定用；普通点击仍由 LinkAnnotation 自己处理。
     var linkRects by remember { mutableStateOf<List<Pair<Rect, String>>>(emptyList()) }
     Text(
-        buildAnnotatedString(styled, { url -> linkAnnotation(url, linkColor) { onOpenLink(url, false) } }, outer, linkColor),
+        buildAnnotatedString(styled, { url -> linkAnnotation(url, linkColor) { onOpenLink(url, false) } }, outer, linkColor, inlineCodeBg),
         style = style,
-        onTextLayout = { layout -> linkRects = linkRanges(styled).mapNotNull { (s, e, url) ->
-            rangeRect(layout, s, e)?.let { it to url }
-        } },
+        onTextLayout = { layout ->
+            linkRects = linkRanges(styled).mapNotNull { (s, e, url) ->
+                rangeRect(layout, s, e)?.let { it to url }
+            }
+        },
         modifier = (
             if (styled.any { it.kind == InlineKind.LINK }) Modifier.linkLongPress(
                 onLongPress = { pos ->
@@ -318,8 +443,6 @@ private fun InlineText(
     )
 }
 
-/** 链接区间 [s, e) 的覆盖矩形：本版本 TextLayoutResult 无 getRectForRange，按逐字
- *  getBoundingBox 求并集（链接标签短，跨行时取并集放宽判定即可）。 */
 private fun rangeRect(layout: androidx.compose.ui.text.TextLayoutResult, s: Int, e: Int): Rect? {
     var out: Rect? = null
     for (i in s until e.coerceAtMost(layout.layoutInput.text.length)) {
@@ -333,12 +456,6 @@ private fun rangeRect(layout: androidx.compose.ui.text.TextLayoutResult, s: Int,
     return out
 }
 
-/** 本 Compose 版本 LinkInteractionListener 只有 onClick（无 Press/Release 事件，也无
- *  PointerEventType.Cancel——取消以 !pressed 表达），长按须经旁路手势：Initial pass
- *  观察按下/计时，不消费任何事件（不干扰点击与滚动）；计时到点触发回调后把随后的
- *  所有指针变化消费掉——既阻断 BasicText 内层的链接点击检测，也取消
- *  SelectionContainer 在 Main pass 的长按选择（其检测器见到已消费事件即中止），
- *  避免长按链接同时弹「选择打开方式」又进入选择模式。 */
 private fun Modifier.linkLongPress(onLongPress: (Offset) -> Boolean): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -351,8 +468,6 @@ private fun Modifier.linkLongPress(onLongPress: (Offset) -> Boolean): Modifier =
                 awaitPointerEvent(PointerEventPass.Initial)
             } else null
             if (event == null) {
-                // 到点仍按住：命中链接才触发并接管——之后消费该指针的一切事件直至抬手；
-                // 没命中链接就放手不管，外层气泡的长按菜单照常识别（dsbot-reader-files）
                 if (!fired) {
                     fired = true
                     if (!onLongPress(start)) return@awaitEachGesture
@@ -366,9 +481,7 @@ private fun Modifier.linkLongPress(onLongPress: (Offset) -> Boolean): Modifier =
             }
             val change = event.changes.firstOrNull { it.id == down.id } ?: continue
             when {
-                // 未触发长按就抬手/取消：正常路径，交给内层点击
                 !change.pressed -> return@awaitEachGesture
-                // 按住滑远（滚动/拖出链接）：放弃本次长按
                 event.type == PointerEventType.Move && !fired &&
                     (change.position - start).getDistance() > viewConfiguration.touchSlop * 4 ->
                     return@awaitEachGesture
@@ -377,7 +490,6 @@ private fun Modifier.linkLongPress(onLongPress: (Offset) -> Boolean): Modifier =
     }
 }
 
-/** 行内链接的字符区间（start, end, url）——onTextLayout 换算矩形用。 */
 private fun linkRanges(parts: List<InlinePart>): List<Triple<Int, Int, String>> {
     val out = mutableListOf<Triple<Int, Int, String>>()
     var cursor = 0
@@ -401,17 +513,23 @@ private fun buildAnnotatedString(
     makeLink: ((String) -> LinkAnnotation.Clickable)?,
     outer: SpanStyle? = null,
     linkColor: Color,
+    inlineCodeBg: Color,
 ) = buildAnnotatedString {
     withStyle(outer ?: SpanStyle()) {
         parts.forEach { part ->
             when (part.kind) {
-                InlineKind.BOLD -> withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(part.text) }
+                InlineKind.BOLD -> withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(part.text) }
                 InlineKind.ITALIC -> withStyle(SpanStyle(fontStyle = FontStyle.Italic)) { append(part.text) }
-                InlineKind.CODE -> withStyle(SpanStyle(fontFamily = FontFamily.Monospace)) { append(part.text) }
+                InlineKind.CODE -> withStyle(
+                    SpanStyle(
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 13.5.sp,
+                        background = inlineCodeBg,
+                    ),
+                ) { append(part.text) }
                 InlineKind.LINK -> {
                     val url = part.url
                     if (url != null && makeLink != null) {
-                        // 链接交给上层（点击默认打开；长按走选择器）：可点样式 + 点击回调
                         withStyle(SpanStyle(color = linkColor)) {
                             pushLink(makeLink(url))
                             append(part.text)
@@ -427,9 +545,6 @@ private fun buildAnnotatedString(
     }
 }
 
-// 块模型与行内解析已下沉 core（MarkdownParse，design 决策 markdown-parser-in-core）；
-// 嵌套分类器经顶部 import 引入，渲染代码沿用原名
-
 @Composable
 private fun rememberBlocks(markdown: String): List<MdBlock> =
-    remember(markdown) { work.keepwriting.core.MarkdownParse.parseBlocks(markdown) }
+    remember(markdown) { MarkdownBlockCache.parse(markdown) }

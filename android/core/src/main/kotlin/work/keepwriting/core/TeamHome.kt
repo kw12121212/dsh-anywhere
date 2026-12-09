@@ -34,6 +34,8 @@ object TeamHome {
         val members: List<String> = emptyList(),
         /** 团队页第二行的预览（按优先级；dsbot-read-state），无可显示内容为 null。 */
         val preview: TeamPreview.Preview? = null,
+        /** Bot 的形象外观（形象与颜色已按网页端规则解析；群聊为 null，头像取成员堆叠）。 */
+        val look: AvatarShapes.Look? = null,
     ) {
         enum class Kind { BOT, ROOM }
     }
@@ -99,12 +101,14 @@ object TeamHome {
 
     private fun botEntry(bot: DsbotModels.Bot, state: DsbotModels.State, working: Set<String>): Entry {
         val private = (bot.raw.members["private"] as? Json.Value.BoolValue)?.value ?: false
+        val look = AvatarShapes.lookOf(bot.raw)
         return Entry(
             id = bot.id,
             kind = Entry.Kind.BOT,
             name = str(bot.raw, "name") ?: bot.id,
             color = str(bot.raw, "color"),
-            avatar = avatarOf(bot.raw),
+            avatar = avatarOf(bot.raw) ?: look.image,
+            avatarRef = avatarRefOf(bot.raw) ?: look.imageRef,
             role = str(bot.raw, "role"),
             isMain = state.mainBotIds.contains(bot.id),
             isPrivate = private,
@@ -116,6 +120,7 @@ object TeamHome {
             parts = bot.parts,
             preview = TeamPreview.ofBot(bot, state),
             sectionId = str(bot.raw, "sectionId"),
+            look = look,
         )
     }
 
@@ -183,8 +188,13 @@ object TeamHome {
     }
 
     private fun avatarOf(raw: Json.Value.Object): String? {
-        val look = raw.members["look"] as? Json.Value.Object ?: return null
-        return str(look, "image")
+        val avatar = (raw.members["avatar"] as? Json.Value.Object) ?: (raw.members["look"] as? Json.Value.Object) ?: return null
+        return str(avatar, "image")
+    }
+
+    private fun avatarRefOf(raw: Json.Value.Object): String? {
+        val avatar = (raw.members["avatar"] as? Json.Value.Object) ?: (raw.members["look"] as? Json.Value.Object) ?: return null
+        return str(avatar, "imageRef")
     }
 
     /** 群头像键（0.4.3 room-avatars）：state 内嵌 avatar.image 或手机形态 avatar.imageRef。 */

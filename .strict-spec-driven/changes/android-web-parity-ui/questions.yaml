@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-web-parity-ui
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 需求方原话（本次需求）：「apk ui 优化，使用模拟器运行真实 wsl 里的 dsh ，参考ds-bot web ui ，让安卓下app的ui更现代，更贴近ds-bot 设计。注意聊天里的已完成任务不需要放在顶部，空占地方。特别要优化对话内容的定位，不要让人感觉跳来跳去，使用起来要流畅」。影响对象是在 Android 上使用原生客户端的本人。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 需求方原话：安卓下 app 的 ui 更现代、更贴近 ds-bot 设计；聊天里的已完成任务不再放在顶部占地方；对话内容的定位不让人感觉跳来跳去，使用起来流畅。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 需求方在 1.15.0 发布后直接提出本需求，未说明更具体的触发事件（macOS 端的同类对齐 macos-web-parity-ui 已随 1.15.0 发布）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 需求方原话：「一定要考虑到手机屏幕的局限性，不能照抄」——不照抄网页端或桌面的布局。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 「ds-bot web ui」指需求方给出的开源项目 DS-Bot（Fei-Craft/DS-Bot）的网页界面，即经 dsh-url 打开的 DS Bot 页面，不是 dsh 经典会话界面；「apk ui 优化」指 android/ 原生客户端（Kotlin + Compose）向它看齐，而不是把网页嵌进应用；「已完成任务不需要放在顶部」指聊天里已结束的工作（已完结的群委派）不再在聊天顶部常驻占位，需求方未指定新的存放位置。
+    status: resolved
+    kind: requirement
+    answered_by: human

@@ -66,10 +66,11 @@ class ChatController(
     private fun readRequest(id: String): Pair<String, String> =
         if (agent) "agent-chat" to work.keepwriting.core.DshAgents.Requests.chat(id) else "chat" to "{\"botId\":${JsonString.of(id)}}"
 
-    /** 渲染行（稳定 key 供 LazyColumn 锚定：earlier 前插保持滚动位置）。 */
+    /** 渲染行（稳定 key 供 LazyColumn 锚定：单次原子替换不可变列表，消除后台清表闪烁与越界）。 */
     data class Row(val key: Long, val item: ChatRender.Item)
 
-    val rows = mutableStateListOf<Row>()
+    var rows by mutableStateOf<List<Row>>(emptyList())
+        private set
 
     /**
      * 当前聊天读到的最新条目时间（目标 id 与服务端毫秒；dsbot-read-state 标记已读用）。带 id 是为了
@@ -115,20 +116,20 @@ class ChatController(
     var jumpSignal by mutableIntStateOf(0)
         private set
 
-    /** 滚动恢复请求（dsbot-chat-cache）：从缓存打开时自增，UI 把列表滚到 [restorePosition]。 */
+    /** 滚动恢复请求（dsbot-chat-cache）：从缓存打开时自增，UI 把列表滚到 [restoreAnchor]。 */
     var restoreSignal by mutableIntStateOf(0)
         private set
     /** 当前显示的会话 id（Bot 当前分段或打开的旧分段；读取确认后更新）：停靠区按它取 state 的待处理项。 */
     var shownSessionId by mutableStateOf<String?>(null)
         private set
 
-    /** 恢复目标：(botId, 位置)——UI 只恢复属于当前聊天的位置。 */
-    var restorePosition: Pair<String, work.keepwriting.core.ScrollMemory.Position>? = null
+    /** 恢复目标：(botId, 锚点)——UI 只恢复属于当前聊天的位置。 */
+    var restoreAnchor: Pair<String, work.keepwriting.core.ScrollAnchorMemory.Anchor>? = null
         private set
 
     // ---- 缓存与单飞（dsbot-chat-cache；全部在 executor 线程读写）----
     private val cache = work.keepwriting.core.ChatCache<ChatRender.Item>()
-    private val scrollMemory = work.keepwriting.core.ScrollMemory()
+    private val scrollMemory = work.keepwriting.core.ScrollAnchorMemory()
     private val flight = work.keepwriting.core.ReadFlight()
     /** 下一次读取强制整体替换（分段切换后：新分段与旧列表无关）。 */
     private var forceReset = false
@@ -140,22 +141,27 @@ class ChatController(
 
     private fun saveToCache() {
         val id = botId ?: return
-        if (rows.isEmpty()) return
-        cache.put(keyOf(id), work.keepwriting.core.ChatCache.Entry(rows.map { it.item }, earlierCursor, currentSessionId))
+        val cur = rows
+        if (cur.isEmpty()) return
+        cache.put(keyOf(id), work.keepwriting.core.ChatCache.Entry(cur.map { it.item }, earlierCursor, currentSessionId))
     }
 
-    /** 新首页与当前列表按内容复用行 key（未变消息不重组、不跳动）。 */
+    /** 新首页与当前列表按内容复用行 key（未变消息不重组、不跳动；单次原子替换不可变列表）。 */
     private fun reconcile(fresh: List<ChatRender.Item>) {
-        val old = rows.toList()
+        val old = rows
         val match = work.keepwriting.core.RowIdentity.match(old.map { it.item }, fresh)
-        val next = fresh.mapIndexed { j, item -> if (match[j] >= 0) old[match[j]] else Row(nextRowKey++, item) }
-        rows.clear()
-        rows.addAll(next)
+        rows = fresh.mapIndexed { j, item -> if (match[j] >= 0) old[match[j]] else Row(nextRowKey++, item) }
     }
 
-    /** 页面离开时保存滚动位置（UI 线程调用，投递到 executor）。 */
-    fun saveScroll(index: Int, offset: Int) {
-        execute(Runnable { botId?.let { scrollMemory.save(keyOf(it), index, offset) } })
+    /** 页面离开时按锚点保存滚动位置（UI 线程调用，投递到 executor）。 */
+    fun saveScrollAnchor(atBottom: Boolean, rowKey: Long?, offsetPx: Int) {
+        execute(Runnable {
+            botId?.let { id ->
+                val k = keyOf(id)
+                if (atBottom || rowKey == null) scrollMemory.saveAtBottom(k)
+                else scrollMemory.saveRow(k, rowKey, offsetPx)
+            }
+        })
     }
 
     /** 启动预取（只写缓存，不改当前显示）：上次打开的聊天。 */
@@ -195,8 +201,7 @@ class ChatController(
     private val liveInFlight = mutableListOf<ChatRender.Item>()
 
     private fun replaceAll(items: List<ChatRender.Item>) {
-        rows.clear()
-        items.forEach { rows.add(Row(nextRowKey++, it)) }
+        rows = items.map { Row(nextRowKey++, it) }
     }
 
     private fun appendExtras(item: Json.Value.Object) {
@@ -206,8 +211,13 @@ class ChatController(
 
     private fun appendItem(item: ChatRender.Item) {
         // 追加前的时间分隔（android-chat-polish）：与列表里最近一条带时间消息间隔超阈值时插一行
-        ChatRender.junctionSeparator(rows.map { it.item }, listOf(item))?.let { rows.add(Row(nextRowKey++, it)) }
-        rows.add(Row(nextRowKey++, item))
+        val cur = rows
+        val sep = ChatRender.junctionSeparator(cur.map { it.item }, listOf(item))
+        val next = ArrayList<Row>(cur.size + (if (sep != null) 2 else 1))
+        next.addAll(cur)
+        if (sep != null) next.add(Row(nextRowKey++, sep))
+        next.add(Row(nextRowKey++, item))
+        rows = next
         if (openPending) liveInFlight.add(item)
     }
 
@@ -276,7 +286,7 @@ class ChatController(
                 notice = null
                 noticeIsLoadError = false
             } else {
-                rows.clear()
+                rows = emptyList()
                 earlierCursor = null
                 canLoadEarlier = false
                 notice = null
@@ -286,9 +296,9 @@ class ChatController(
             streamingText = null
         }
         if (restore && rows.isNotEmpty()) {
-            val pos = scrollMemory[keyOf(id)]
-            if (pos != null) {
-                restorePosition = id to pos
+            val anchor = scrollMemory[keyOf(id)]
+            if (anchor != null) {
+                restoreAnchor = id to anchor
                 restoreSignal++
             } else {
                 jumpSignal++
@@ -418,10 +428,13 @@ class ChatController(
                     }
                     val rendered = ChatRender.render(page)
                     // 交界时间分隔（android-chat-polish）：更早页与既有列表之间按两侧最近带时间消息判定
-                    val junction = ChatRender.junctionSeparator(rendered.items, rows.map { it.item })
-                    val newRows = rendered.items.map { Row(nextRowKey++, it) }.toMutableList()
-                    junction?.let { newRows.add(Row(nextRowKey++, it)) }
-                    rows.addAll(0, newRows)
+                    val cur = rows
+                    val junction = ChatRender.junctionSeparator(rendered.items, cur.map { it.item })
+                    val next = ArrayList<Row>(rendered.items.size + cur.size + 1)
+                    rendered.items.forEach { next.add(Row(nextRowKey++, it)) }
+                    junction?.let { next.add(Row(nextRowKey++, it)) }
+                    next.addAll(cur)
+                    rows = next
                     earlierCursor = rendered.cursor
                     canLoadEarlier = rendered.cursor != null
                     saveToCache()
@@ -651,8 +664,13 @@ class ChatController(
                     val at = (item.members["time"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()
                     when (val decision = ChatRender.appendBotMessage(rows.map { it.item }, text, seq, at)) {
                         is ChatRender.AppendDecision.Add -> appendItem(decision.item)
-                        is ChatRender.AppendDecision.Upgrade ->
-                            rows[decision.index] = Row(rows[decision.index].key, decision.item)
+                        is ChatRender.AppendDecision.Upgrade -> {
+                            val cur = rows.toMutableList()
+                            if (decision.index in cur.indices) {
+                                cur[decision.index] = Row(cur[decision.index].key, decision.item)
+                                rows = cur
+                            }
+                        }
                     }
                 } else if (kind == "user") {
                     // 用户消息实时上屏（本机发出的据此消掉发送箱本地行，网页端发出的也即时可见）；
