@@ -52,11 +52,36 @@ data class SemanticColors(
     val diffRemoveContainer: Color,
 )
 
-/** 语义状态色与 Bot 颜色（DesignTokens.SEMANTIC / BOT_COLORS 按明暗取值）。 */
+/** 语义状态色与 Bot 颜色（DesignTokens.SEMANTIC / BOT_COLORS 按明暗取值）以及 DS-Bot 现代界面表面色。 */
 class ExtendedColors internal constructor(
-    private val dark: Boolean,
+    val dark: Boolean,
     private val fallback: Color,
+    private val onSurface: Color,
 ) {
+    /** DS-Bot 工作中绿点（--bt-green）。 */
+    val workingDot: Color = fromRgb(0x00C972)
+
+    /** DS-Bot 待处理星标橙（--bt-star）。 */
+    val pendingDot: Color = fromRgb(0xFF9700)
+
+    /** 柔和底色（搜索框、圆形柔按钮、行内代码、工具胶囊）。 */
+    val subtleFill: Color = onSurface.copy(alpha = if (dark) 0.08f else 0.055f)
+
+    /** 代码块与表格表头底色。 */
+    val codeBg: Color = onSurface.copy(alpha = if (dark) 0.11f else 0.055f)
+
+    /** 发丝分隔线（--bt-line）。 */
+    val hairline: Color = onSurface.copy(alpha = if (dark) 0.12f else 0.08f)
+
+    /** 悬浮输入卡、顶部名片胶囊与卡片描边（--bt-line-2）。 */
+    val cardBorder: Color = onSurface.copy(alpha = if (dark) 0.15f else 0.11f)
+
+    /** 弱化次要墨色（时间戳、图标、辅助文案）。 */
+    val inkMuted: Color = onSurface.copy(alpha = if (dark) 0.56f else 0.52f)
+
+    /** 形象未取到颜色时的兜底墨色。 */
+    private val fallbackInk: Color = fromRgb(if (dark) 0x6E737B else 0x8A8F98)
+
     val semantic: SemanticColors = run {
         fun pair(id: String): Pair<Color, Color> {
             val token = DesignTokens.SEMANTIC.getValue(id).let { if (dark) it.dark else it.light }
@@ -82,6 +107,27 @@ class ExtendedColors internal constructor(
         val hex = DesignTokens.botColorHex(name, dark, "")
         return if (hex.isEmpty()) fallback else fromRgb(DesignTokens.parseRgb(hex))
     }
+
+    /** 十六进制色串（#RRGGBB 或 #RGB）→ Color（供形象头像附加图层与渐变使用）。 */
+    fun hexColor(hex: String?): Color {
+        val raw = hex?.removePrefix("#")?.trim() ?: return fallbackInk
+        val full = when (raw.length) {
+            3 -> buildString { for (c in raw) { append(c); append(c) } }
+            6 -> raw
+            else -> return fallbackInk
+        }
+        val parsed = full.toIntOrNull(16) ?: return fallbackInk
+        return fromRgb(parsed)
+    }
+
+    /** DS-Bot 形象头像墨色（按明暗取 AvatarShapes.INKS 变体，#rrggbb 原样）。 */
+    fun markInk(color: String?): Color = hexColor(work.keepwriting.core.AvatarShapes.inkHex(color, dark))
+
+    /** DS-Bot 形象渐变色阶（如 aurora）；非渐变色返回 null。 */
+    fun markGradient(color: String?): List<Pair<Float, Color>>? =
+        work.keepwriting.core.AvatarShapes.GRADIENTS[color]?.map { stop ->
+            stop.offset.toFloat().coerceIn(0f, 1f) to hexColor(stop.color)
+        }
 }
 
 /** 扩展色入口：读取处 AppColors().bot("red") / AppColors().semantic.success，明暗或主题变化只重组读取处
@@ -104,7 +150,7 @@ fun AppTheme(
     dark: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val extended = remember(colorScheme, dark) { ExtendedColors(dark, colorScheme.primary) }
+    val extended = remember(colorScheme, dark) { ExtendedColors(dark, colorScheme.primary, colorScheme.onSurface) }
     MaterialTheme(
         colorScheme = colorScheme,
         typography = AppTypography,

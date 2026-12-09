@@ -2,44 +2,31 @@ package work.keepwriting.dshanywhere
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.FilledIconButton
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Send
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,70 +40,74 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import work.keepwriting.core.AvatarShapes
+import work.keepwriting.core.ChatBars
 import work.keepwriting.core.ChatRender
 import work.keepwriting.core.RoomChat
 import work.keepwriting.core.TeamHome
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /**
- * 群聊页（dsbot-group-chat）：成员消息流（speaker 名称/颜色标识、[PASS] 经 ChatRender
- * 不可见）、公告、@ 提及弹层（成员过滤）、引用聊天选择、停止群/成员、room-progress、
- * 群目标 goal-draft/goal-control。渲染组件与私聊共用（MarkdownText 等）。
+ * 群聊页（对齐 DS-Bot 现代视觉、无顶部已完成任务占位、零跳动定位）：
+ * - 已完成/已终止的委派任务不再堆放在聊天顶部，统一收纳至「群详情」页的委派记录区；
+ * - 正在进行中的成员工作与流式内容放入消息流末尾（反向列表紧邻底部锚点），贴底阅读零跳动；
+ * - 同成员连续消息自动归组（省略重复头像与名字，缩紧段间距）；
+ * - 聊天操作收口至顶栏（搜索 + 溢出菜单），「引用聊天」收进输入卡 `+` 面板。
  */
 @Composable
 fun RoomChatPage(
     controller: RoomChatController,
     roomId: String,
     entry: TeamHome.Entry?,
-    /** 头像引用解析（dsbot043-presets-room-avatar）：0.4.3 imageRef 经只读 avatar 端点取回。 */
     avatarApi: ManageApi? = null,
-    /** 语音听写转写通道（dsbot043-voice-input）：null（或 state 的 live.speech 非真）时不显示麦克风。 */
     voiceTranscribe: ((audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit)? = null,
     memberNames: List<String> = emptyList(),
     memberIds: List<String> = emptyList(),
     onOpenLink: (String, Boolean) -> Unit = { _, _ -> },
-    /** 最近 state 快照（含 live 字段），派生群目标条、群内电脑操作请求与成员工作短语（dsbot-chat-bars-0310）。 */
     state: work.keepwriting.core.Json.Value.Object? = null,
     barInFlight: List<String> = emptyList(),
     onBarAction: (String, String, String) -> Unit = { _, _, _ -> },
-    /** 文件与图片取回（dsbot-reader-files）。 */
     media: ChatMedia? = null,
-    /** 打开群详情页（dsbot-folders）。 */
     onOpenDetails: () -> Unit = {},
-    /** 点按提及 chip 跳对应 Bot 私聊（dsbot047-mentions；botId 参数）。 */
     onOpenBot: (String) -> Unit = {},
-    /** 打开群内搜索页（dsbot-group-search）。 */
     onOpenSearch: () -> Unit = {},
-    /** 远端 hello 为 LEGACY（0.3.6）：群无 todos/tasks 字段时不显示「待办与任务」入口（dsbot-room-todos-tasks）。 */
     legacyHost: Boolean = true,
-    /** 打开群共享待办与任务看板（dsbot-room-todos-tasks）。 */
     onOpenBoard: () -> Unit = {},
-    /** 聊天背景（dsbot043-appearance）：群自身背景优先、无则团队背景；null 不渲染任何层。 */
     background: work.keepwriting.core.ChatBackground.Background? = null,
-    /** 背景图取回通道（background-picture 只读端点）；null 时图片背景降级为无图。 */
     pictureOf: ((id: String, onReady: (androidx.compose.ui.graphics.ImageBitmap?) -> Unit) -> Unit)? = null,
+    /** 顶栏触发「群目标」弹窗的一次性信号。 */
+    openGoalSignal: Int = 0,
 ) {
-    val listState = rememberLazyListState()
+    val listState = remember(roomId) { LazyListState() }
     val jump = rememberJumpButton(roomId)
     val mediaUi = rememberChatMediaUi()
-    OutboxEffects(listState, controller.sendScrollSignal, controller.sentSignal)
-    // 待处理停靠区已作答的 id（dsbot-pending-dock）：随聊天记忆，只在主线程增删
+    OutboxEffects(listState, controller.sendScrollSignal, controller.sentSignal, jump)
     val dockAnswered = remember(roomId) { androidx.compose.runtime.mutableStateListOf<String>() }
-    var input by remember { mutableStateOf("") }
-    var showMentions by remember { mutableStateOf(false) }
-    var showGoalDialog by remember { mutableStateOf(false) }
-    var goalText by remember { mutableStateOf("") }
-    var showRefPicker by remember { mutableStateOf(false) }
-    var showAttachMenu by remember { mutableStateOf(false) }
+    var input by remember(roomId) { mutableStateOf("") }
+    var showMentions by remember(roomId) { mutableStateOf(false) }
+    var showGoalDialog by remember(roomId) { mutableStateOf(false) }
+    var goalText by remember(roomId) { mutableStateOf("") }
+    var showRefPicker by remember(roomId) { mutableStateOf(false) }
+    var showAttachMenu by remember(roomId) { mutableStateOf(false) }
+    var showAnnouncementDialog by remember(roomId) { mutableStateOf(false) }
     val clipboard = LocalClipboardManager.current
     val members = remember(memberNames) { memberNames }
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
+    val colors = AppColors()
+    val hasBackground = background != null
 
-    // 附件选取（相册 / 文件；与私聊同通道：加入附件栏即上传，就绪后随消息提交）
+    val initialGoalSignal = remember(roomId) { openGoalSignal }
+    LaunchedEffect(roomId, openGoalSignal) {
+        if (openGoalSignal != initialGoalSignal) showGoalDialog = true
+    }
+
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri, pickedAsImage = true)
     }
@@ -124,401 +115,420 @@ fun RoomChatPage(
         if (uri != null) controller.addAttachmentFromUri(context.contentResolver, uri, pickedAsImage = false)
     }
 
-    // 名册先于首读设置：成员名称与颜色以 state.bots 为先（dsbot-group-rounds）
     val roster = remember(state) { RoomChat.roster(state) }
-    // 团队条目索引（android-chat-polish）：群聊发言者头像按 botId 匹配（图片优先/首字符回退）
     val speakerEntries = remember(state) {
         state?.let { raw ->
             work.keepwriting.core.DsbotModels.decodeState(raw)?.let { s ->
-                work.keepwriting.core.TeamHome.assemble(s).sections.flatMap { sec -> sec.entries }.associateBy { it.id }
+                TeamHome.assemble(s).sections.flatMap { sec -> sec.entries }.associateBy { it.id }
             }
         } ?: emptyMap()
     }
     SideEffect { controller.roster = roster }
     LaunchedEffect(roomId) { controller.open(roomId) }
-    LaunchedEffect(controller.jumpSignal) {
-        if (controller.rows.isNotEmpty()) listState.scrollToItem(controller.rows.size)
+
+    val initialJump = remember(roomId) { controller.jumpSignal }
+    LaunchedEffect(roomId, controller.jumpSignal) {
+        if (controller.jumpSignal != initialJump) {
+            jump.onJumped()
+            listState.scrollToItem(0, 0)
+            jump.onJumpEnded()
+        }
     }
 
+    val rows = controller.rows
+    val streamingText = controller.streamingText
     val roomRaw = remember(state, roomId) {
         (state?.members?.get("rooms") as? work.keepwriting.core.Json.Value.Array)?.items
             ?.firstOrNull { ((it as? work.keepwriting.core.Json.Value.Object)?.members?.get("id") as? work.keepwriting.core.Json.Value.StringValue)?.value == roomId }
             as? work.keepwriting.core.Json.Value.Object
     }
-    val goal = remember(roomRaw) { work.keepwriting.core.ChatBars.goal(roomRaw) }
-    val showBoard = work.keepwriting.core.RoomBoard.supported(roomRaw, legacyHost)
-    val board = remember(roomRaw, work.keepwriting.core.I18n.lang) { work.keepwriting.core.RoomBoard.board(roomRaw) }
-    val roomAsks = remember(state, roomId) { work.keepwriting.core.ChatBars.computerAsks(state, roomId = roomId) }
-    val roomWork = remember(state, roomId) { work.keepwriting.core.ChatBars.roomWork(state, roomId) }
-    // 群工作委派状态（dsbot047-delegations）：0.4.7 live.work.delegations，旧远端无键为空表
-    val delegations = remember(state, roomId) { work.keepwriting.core.ChatBars.delegations(state, roomId) }
+    val goal = remember(roomRaw) { ChatBars.goal(roomRaw) }
+    val roomAsks = remember(state, roomId) { ChatBars.computerAsks(state, roomId = roomId) }
+    val roomWork = remember(state, roomId) { ChatBars.roomWork(state, roomId) }
+    // 只在消息流底部呈现「正在进行」的委派或成员工作；已完成/失败/停止的委派绝不放在聊天顶部占位
+    val activeDelegations = remember(state, roomId) { ChatBars.activeDelegations(state, roomId) }
     val roomIdlePause = remember(state, roomId) { work.keepwriting.core.PausedWork.roomIdlePause(state, roomId) }
     val roomPausedWorks = remember(state, roomId) { work.keepwriting.core.PausedWork.forRoom(state, roomId) }
     val idToName = remember(memberIds, members) { memberIds.zip(members).toMap() }
 
-    // 聊天背景（dsbot043-appearance）：群自身背景优先、无则团队背景；三层绘制垫在整个页面之下
+    // 合并为流内实时活动列表（去重：同一成员优先显示 roomWork 详细短语，其次进行中委派，再次 running）
+    val activeLines = remember(roomWork, activeDelegations, controller.running, idToName, speakerEntries, work.keepwriting.core.I18n.lang) {
+        val seen = LinkedHashSet<String>()
+        val out = ArrayList<Triple<String, AvatarShapes.Look?, String>>()
+        for ((bid, doing) in roomWork) {
+            if (seen.add(bid)) {
+                val name = idToName[bid] ?: speakerEntries[bid]?.name ?: bid
+                val look = speakerEntries[bid]?.look ?: AvatarShapes.lookOf(bid, null, speakerEntries[bid]?.color)
+                val phrase = tr("$name：${work.keepwriting.core.WorkPhrase.phrase(doing)}", "$name: ${work.keepwriting.core.WorkPhrase.phrase(doing)}")
+                out.add(Triple(bid, look, phrase))
+            }
+        }
+        for (d in activeDelegations) {
+            if (seen.add(d.botId)) {
+                val name = idToName[d.botId] ?: speakerEntries[d.botId]?.name ?: d.botId
+                val look = speakerEntries[d.botId]?.look ?: AvatarShapes.lookOf(d.botId, null, speakerEntries[d.botId]?.color)
+                val statusLabel = ChatBars.delegationStatusLabel(d.status)
+                out.add(Triple(d.botId, look, tr("$name · $statusLabel", "$name · $statusLabel")))
+            }
+        }
+        for (bid in controller.running) {
+            if (seen.add(bid)) {
+                val name = idToName[bid] ?: speakerEntries[bid]?.name ?: bid
+                val look = speakerEntries[bid]?.look ?: AvatarShapes.lookOf(bid, null, speakerEntries[bid]?.color)
+                out.add(Triple(bid, look, tr("$name 工作中…", "$name is working…")))
+            }
+        }
+        out
+    }
+    val showLiveActivity = activeLines.isNotEmpty() || controller.busy
+
     Box(modifier = Modifier.fillMaxSize()) {
         background?.let { ChatBackgroundLayer(it, pictureOf) }
-    // 输入容器随键盘上移（android-chat-polish）：API≤34 adjustResize 下 ime inset 已被窗口消费、此处为空操作；
-    // Android 15+ edge-to-edge 下输入区由 imePadding 抬到键盘上方
-    Column(modifier = Modifier.fillMaxSize().imePadding()) {
-        // 群头像头部（dsbot043-presets-room-avatar）：有照片时显示头像与群名；无照片不占位
-        rememberAvatarImage(entry?.avatar, entry?.avatarRef, roomId = roomId, api = avatarApi)?.let { bmp ->
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                Image(bmp, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.size(32.dp).clip(CircleShape))
-                entry?.name?.let { Text("  $it", style = MaterialTheme.typography.titleSmall) }
-            }
-        }
-        // 0.4.3 群接力上限暂停条与群内暂停工作条（dsbot043-paused-work）
-        if (roomIdlePause != null) {
-            RoomIdlePauseBar(
-                pause = roomIdlePause,
-                busy = "room-pause:$roomId" in barInFlight,
-                onContinue = {
-                    onBarAction("room-pause:$roomId", "resume-room-pause", work.keepwriting.core.PausedWork.resumeRoomPauseRequest(roomId))
-                },
-            )
-        }
-        if (roomPausedWorks.isNotEmpty()) {
-            androidx.compose.runtime.key(roomId) {
-                PausedWorkBar(
-                    items = roomPausedWorks,
-                    state = state,
-                    inFlight = barInFlight,
-                    onResume = { item ->
-                        onBarAction("paused:${item.id}", "resume-work", work.keepwriting.core.PausedWork.resumeWorkRequest(item.id))
-                    },
-                    onCancel = { item, reason ->
-                        onBarAction("paused:${item.id}", "cancel-work", work.keepwriting.core.PausedWork.cancelWorkRequest(item.id, reason))
+        Column(modifier = Modifier.fillMaxSize().imePadding()) {
+            // 仅真正需要用户操作的控制条保留在顶部，且保持轻薄不堆叠历史状态
+            if (roomIdlePause != null) {
+                RoomIdlePauseBar(
+                    pause = roomIdlePause,
+                    busy = "room-pause:$roomId" in barInFlight,
+                    onContinue = {
+                        onBarAction("room-pause:$roomId", "resume-room-pause", work.keepwriting.core.PausedWork.resumeRoomPauseRequest(roomId))
                     },
                 )
             }
-        }
-        // 群目标条（进行中/起草中/已暂停才显示），点按打开既有目标操作对话框
-        if (goal != null) GoalBar(goal) { showGoalDialog = true }
-        // 运行中成员的工作短语（live work.rooms；远端未返回时保留原「工作中」行）
-        if (roomWork.isNotEmpty()) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-                for ((botId, doing) in roomWork.take(3)) {
-                    WorkPhraseLine(tr("${idToName[botId] ?: botId}：${work.keepwriting.core.WorkPhrase.phrase(doing)}", "${idToName[botId] ?: botId}: ${work.keepwriting.core.WorkPhrase.phrase(doing)}"))
-                }
-                if (roomWork.size > 3) {
-                    Text(tr("另有 ${roomWork.size - 3} 位成员工作中", "${roomWork.size - 3} more members working"), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-        } else if (controller.running.isNotEmpty() || members.isNotEmpty()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                if (controller.running.isNotEmpty()) {
-                    // running 是 bot id：经名册映射为成员名（无映射时保留 id）
-                    val names = controller.running.map { idToName[it] ?: it }
-                    Text(
-                        tr("工作中：${names.joinToString("、").take(24)}", "Working: ${names.joinToString(", ").take(24)}"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.align(Alignment.CenterVertically),
+            if (roomPausedWorks.isNotEmpty()) {
+                androidx.compose.runtime.key(roomId) {
+                    PausedWorkBar(
+                        items = roomPausedWorks,
+                        state = state,
+                        inFlight = barInFlight,
+                        onResume = { item ->
+                            onBarAction("paused:${item.id}", "resume-work", work.keepwriting.core.PausedWork.resumeWorkRequest(item.id))
+                        },
+                        onCancel = { item, reason ->
+                            onBarAction("paused:${item.id}", "cancel-work", work.keepwriting.core.PausedWork.cancelWorkRequest(item.id, reason))
+                        },
                     )
                 }
             }
-        }
-        // 群工作委派状态行（dsbot047-delegations）：前 2 条 + 溢出计数，含完成时间；旧远端无键整块隐藏
-        if (delegations.isNotEmpty()) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)) {
-                for (d in delegations.take(2)) {
-                    val label = work.keepwriting.core.ChatBars.delegationStatusLabel(d.status)
-                    val finished = d.finishedAt?.let {
-                        java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(it))
+            if (goal != null) GoalBar(goal) { showGoalDialog = true }
+            controller.announcement?.takeIf { it.isNotBlank() }?.let { ann ->
+                Surface(
+                    color = colors.subtleFill,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, colors.hairline),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .clickable { showAnnouncementDialog = true },
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            tr("公告", "Notice"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            ann.replace('\n', ' '),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
                     }
-                    val name = idToName[d.botId] ?: d.botId
-                    WorkPhraseLine(
-                        if (finished != null) tr("委派给 $name：$label（$finished）", "Delegated to $name: $label ($finished)")
-                        else tr("委派给 $name：$label", "Delegated to $name: $label"),
-                    )
-                }
-                if (delegations.size > 2) {
-                    Text(tr("另有 ${delegations.size - 2} 项委派", "${delegations.size - 2} more delegations"), style = MaterialTheme.typography.labelSmall)
                 }
             }
-        }
-        controller.announcement?.let {
-            Text(
-                tr("公告：$it", "Notice: $it"),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-            )
-        }
-        Box(modifier = Modifier.weight(1f)) {
-            if (controller.rows.isEmpty() && controller.outbox.isEmpty()) {
-                work.keepwriting.dshanywhere.ui.components.StatusPanel(
-                    title = tr("群聊还没有消息", "No messages in this group yet"),
-                    modifier = Modifier.align(Alignment.Center),
-                )
-            } else {
-                // pca b1c7d5db：items(List) 把 list[index] 读取延迟到测量期（LazyDsl 内联 contentType/item lambda），
-                // rows 由 executor 线程并发增删，scrollToItem 强制重测按旧索引读活表会越界崩溃；
-                // 组合期冻结快照（core chatRowsSnapshot），测量期只读不可变副本，索引恒有效。
-                val rowsSnapshot = work.keepwriting.core.chatRowsSnapshot(controller.rows)
-                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
-                    if (controller.canLoadEarlier) {
-                        item(key = "load-earlier") {
-                            TextButton(onClick = { controller.loadEarlier() }, modifier = Modifier.fillMaxWidth()) {
-                                Text(tr("更早的消息", "Earlier messages"))
+            Box(modifier = Modifier.weight(1f)) {
+                if (rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && !showLiveActivity) {
+                    work.keepwriting.dshanywhere.ui.components.StatusPanel(
+                        title = tr("群聊还没有消息", "No messages in this group yet"),
+                        modifier = Modifier.align(Alignment.Center),
+                    )
+                } else {
+                    val bottomPrefixCount = 1 +
+                        (if (showLiveActivity) 1 else 0) +
+                        (if (streamingText != null) 1 else 0) +
+                        controller.outbox.size
+                    LazyColumn(
+                        state = listState,
+                        reverseLayout = true,
+                        contentPadding = PaddingValues(top = 8.dp, bottom = 4.dp),
+                        modifier = Modifier.fillMaxSize(),
+                    ) {
+                        item(key = "bottom-anchor") {
+                            Spacer(Modifier.height(CHAT_BOTTOM_ANCHOR_DP))
+                        }
+                        if (showLiveActivity) {
+                            item(key = "live-activity") {
+                                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
+                                    if (activeLines.isEmpty()) {
+                                        ChatActivityStreamRow(phrase = null)
+                                    } else {
+                                        for ((bid, look, phrase) in activeLines.take(2)) {
+                                            ChatActivityStreamRow(
+                                                phrase = phrase,
+                                                avatarLook = look,
+                                                avatarBotId = bid,
+                                                api = avatarApi,
+                                            )
+                                        }
+                                        if (activeLines.size > 2) {
+                                            Text(
+                                                tr("另有 ${activeLines.size - 2} 位成员工作中", "${activeLines.size - 2} more members working"),
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = colors.inkMuted,
+                                                modifier = Modifier.padding(start = 50.dp, bottom = 4.dp),
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
-                    }
-                    items(rowsSnapshot.size, key = { rowsSnapshot[it].key }) { rowIndex ->
-                        val row = rowsSnapshot[rowIndex]
-                        when (val item = row.item) {
-                            is ChatRender.Item.Message -> MessageBubble(
-                                fromUser = item.fromUser,
-                                markdown = item.markdown,
-                                speakerName = item.speakerName,
-                                speakerColorKey = item.speakerColor,
-                                via = item.via,
-                                mentions = item.mentionBotIds.map { it to (idToName[it] ?: it) },
-                                onOpenMention = onOpenBot,
-                                onLongPress = { mediaUi.menuFor = item },
-                                onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
-                                onOpenLink = onOpenLink,
-                                // 群里被截断的长帖：「阅读全文」经 file-text（dsbot-reader-files）
-                                onReadFull = if (item.wholeFileJson != null && media != null) ({ mediaUi.menuFor = null; mediaUi.readFull(media, item.wholeFileJson!!) { controller.postNotice(it) } }) else null,
-                                // 发言者头像（android-chat-polish）：按名册 botId 匹配团队条目（图片优先/首字符回退）
-                                speakerAvatar = if (!item.fromUser && item.speakerName != null) ({
-                                    val spName = item.speakerName
-                                    val spBotId = item.speakerBotId
-                                    val spColor = item.speakerColor
-                                    ChatSpeakerAvatar(entry = spBotId?.let(speakerEntries::get), name = spName ?: "", colorKey = spColor, api = avatarApi)
-                                }) else null,
-                            )
-                            is ChatRender.Item.PresentedFile -> PresentedFileRow(
-                                item = item,
-                                progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
-                                onClick = { if (media != null) mediaUi.fileSheet = item },
-                                onCancel = { media?.cancel() },
-                            )
-                            is ChatRender.Item.UserFile -> UserFileRow(
-                                item = item,
-                                progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
-                                onClick = { if (media != null) mediaUi.userFileSheet = item },
-                                onCancel = { media?.cancel() },
-                            )
-                            is ChatRender.Item.ToolCard -> Text(
-                                tr("工具调用：${item.name ?: "未知"}", "Tool call: ${item.name ?: "unknown"}"),
-                                style = MaterialTheme.typography.labelMedium,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                            )
-                            is ChatRender.Item.FileAttachment -> Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        // 与私聊同语义：直接交系统应用打开；失败时给出提示
-                                        controller.readAttachment(item.refJson) { bytes ->
-                                            if (bytes != null) {
-                                                val name = item.name ?: "attachment"
-                                                if (!AttachmentOpen.openWith(context, name, bytes)) {
-                                                    controller.postNotice(tr("没有应用能打开 $name", "No app can open $name"))
+                        if (streamingText != null) {
+                            item(key = "streaming") {
+                                StreamingBubble(streamingText)
+                            }
+                        }
+                        outboxItems(
+                            entries = controller.outbox,
+                            onRetry = { controller.retryOutbox(it) },
+                            onDelete = { controller.deleteOutbox(it) },
+                            reversed = true,
+                        )
+                        items(count = rows.size, key = { idx -> rows[rows.lastIndex - idx].key }) { idx ->
+                            val chronoIdx = rows.lastIndex - idx
+                            val row = rows[chronoIdx]
+                            val prevMsg = rows.getOrNull(chronoIdx - 1)?.item as? ChatRender.Item.Message
+                            when (val item = row.item) {
+                                is ChatRender.Item.Message -> {
+                                    val chained = prevMsg != null && prevMsg.fromUser == item.fromUser && (
+                                        item.fromUser ||
+                                            (item.speakerBotId != null && item.speakerBotId == prevMsg.speakerBotId) ||
+                                            (item.speakerBotId == null && item.speakerName != null && item.speakerName == prevMsg.speakerName)
+                                        )
+                                    val spEntry = item.speakerBotId?.let(speakerEntries::get)
+                                    RoomMessageBubble(
+                                        fromUser = item.fromUser,
+                                        markdown = item.markdown,
+                                        chained = chained,
+                                        speakerName = item.speakerName,
+                                        speakerColorKey = spEntry?.look?.color ?: item.speakerColor,
+                                        via = item.via,
+                                        mentions = item.mentionBotIds.map { it to (idToName[it] ?: it) },
+                                        onOpenMention = onOpenBot,
+                                        onLongPress = { mediaUi.menuFor = item },
+                                        onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
+                                        onOpenLink = onOpenLink,
+                                        onReadFull = if (item.wholeFileJson != null && media != null) {
+                                            { mediaUi.menuFor = null; mediaUi.readFull(media, item.wholeFileJson!!) { controller.postNotice(it) } }
+                                        } else {
+                                            null
+                                        },
+                                        speakerAvatar = if (!item.fromUser && item.speakerName != null) {
+                                            {
+                                                val spLook = spEntry?.look ?: AvatarShapes.lookOf(
+                                                    botId = item.speakerBotId ?: item.speakerName ?: "",
+                                                    avatar = null,
+                                                    color = item.speakerColor,
+                                                )
+                                                BotAvatar(
+                                                    look = spLook,
+                                                    photo = spEntry?.avatar,
+                                                    photoRef = spEntry?.avatarRef,
+                                                    botId = item.speakerBotId,
+                                                    api = avatarApi,
+                                                    size = 20.dp,
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                }
+                                is ChatRender.Item.PresentedFile -> PresentedFileRow(
+                                    item = item,
+                                    progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
+                                    onClick = { if (media != null) mediaUi.fileSheet = item },
+                                    onCancel = { media?.cancel() },
+                                )
+                                is ChatRender.Item.UserFile -> UserFileRow(
+                                    item = item,
+                                    progress = media?.progress?.takeIf { it.key == media.keyOf(item) },
+                                    onClick = { if (media != null) mediaUi.userFileSheet = item },
+                                    onCancel = { media?.cancel() },
+                                )
+                                is ChatRender.Item.ToolCard -> ToolCardRow(item)
+                                is ChatRender.Item.FileAttachment -> Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            controller.readAttachment(item.refJson) { bytes ->
+                                                if (bytes != null) {
+                                                    val name = item.name ?: "attachment"
+                                                    if (!AttachmentOpen.openWith(context, name, bytes)) {
+                                                        controller.postNotice(tr("没有应用能打开 $name", "No app can open $name"))
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(tr("📎 ${item.name ?: "附件"}", "📎 ${item.name ?: "Attachment"}"), style = MaterialTheme.typography.bodyMedium)
-                            }
-                            is ChatRender.Item.InteractiveCard -> {
-                                // 0.3.10 聊天里的卡片条目是回复记录（只读）；待处理项在下方停靠区（dsbot-pending-dock）
-                                CardView(
-                                    card = work.keepwriting.core.Cards.asReadOnly(item.card),
-                                    onAnswer = { ep, pj -> controller.answerCard(ep, pj) { } },
-                                    onNotice = { controller.postNotice(it) },
+                                        .padding(horizontal = 14.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(tr("📎 ${item.name ?: "附件"}", "📎 ${item.name ?: "Attachment"}"), style = MaterialTheme.typography.bodyMedium)
+                                }
+                                is ChatRender.Item.InteractiveCard -> {
+                                    CardView(
+                                        card = work.keepwriting.core.Cards.asReadOnly(item.card),
+                                        onAnswer = { ep, pj -> controller.answerCard(ep, pj) { } },
+                                        onNotice = { controller.postNotice(it) },
+                                    )
+                                }
+                                is ChatRender.Item.Btw -> Text(
+                                    "💬 " + item.text,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
                                 )
-                            }
-                            is ChatRender.Item.Btw -> Text(
-                                "💬 " + item.text,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
-                            )
-                            is ChatRender.Item.ViaTag -> work.keepwriting.core.StagedAttachments.viaLabel(item.via)?.let { label ->
-                                Text(
-                                    label,
+                                is ChatRender.Item.ViaTag -> work.keepwriting.core.StagedAttachments.viaLabel(item.via)?.let { label ->
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.inkMuted,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                                    )
+                                }
+                                is ChatRender.Item.SystemLine -> Text(
+                                    item.text ?: "",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = colors.inkMuted,
                                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
                                 )
+                                is ChatRender.Item.Image -> ChatImageThumb(item, media, pageSessionId = roomId, onOpen = {
+                                    mediaUi.gallery = ChatRender.gallery(rows.map { it.item }, item)
+                                })
+                                is ChatRender.Item.TimeSeparator -> ChatTimeSeparator(item.at, hasBackground = hasBackground)
                             }
-                            is ChatRender.Item.SystemLine -> Text(
-                                item.text ?: "",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                        }
+                        item(key = "earlier-header") {
+                            ChatEarlierHeader(
+                                canLoadEarlier = controller.canLoadEarlier,
+                                loadingEarlier = controller.loadingEarlier,
+                                onLoadEarlier = { controller.loadEarlier() },
                             )
-                            is ChatRender.Item.Image -> ChatImageThumb(item, media, pageSessionId = roomId, onOpen = {
-                                mediaUi.gallery = ChatRender.gallery(controller.rows.map { it.item }, item)
-                            })
-                            is ChatRender.Item.TimeSeparator -> ChatTimeSeparator(item.at)
                         }
                     }
-                    // 发送箱本地行（发送中 / 未发送点按重试 / 删除；dsbot-outbox-retry）
-                    outboxItems(controller.outbox, onRetry = { controller.retryOutbox(it) }, onDelete = { controller.deleteOutbox(it) })
+                    ChatScrollSupport(
+                        chatId = roomId,
+                        listState = listState,
+                        jump = jump,
+                        rowKeys = remember(rows) { rows.map { it.key } },
+                        bottomPrefixCount = bottomPrefixCount,
+                        lastIsMine = (rows.lastOrNull()?.item as? ChatRender.Item.Message)?.fromUser == true,
+                        restoreSignal = controller.restoreSignal,
+                        restoreAnchor = { controller.restoreAnchor },
+                        onSave = { atBottom, key, off -> controller.saveScrollAnchor(atBottom, key, off) },
+                    )
                 }
             }
-            // 缓存滚动恢复/保存与「回到最新 / N 条新消息」（dsbot-chat-cache）
-            ChatScrollSupport(
-                chatId = roomId,
-                listState = listState,
-                jump = jump,
-                // 组合期间读 rows（快照隔离，executor 线程并发修改不影响）；只在条数或末行变化时重算
-                rowKeys = remember(controller.rows.size, controller.rows.lastOrNull()?.key) { controller.rows.map { it.key } },
-                // 末行是用户消息（本机发出的经 feed/刷新确认后带 seq）时跟随到底
-                lastIsMine = (controller.rows.lastOrNull()?.item as? ChatRender.Item.Message)?.fromUser == true,
-                freezeAway = { controller.streamingText != null },
-                restoreSignal = controller.restoreSignal,
-                restorePosition = { controller.restorePosition },
-                onSave = { i, o -> controller.saveScroll(i, o) },
-            )
-        }
-        ComputerAskCards(asks = roomAsks, inFlight = barInFlight, whoOf = { idToName[it] }) { ask, answer ->
-            onBarAction(
-                "computer:${ask.id}", "computer-app-answer",
-                "{\"id\":${work.keepwriting.core.JsonString.of(ask.id)},\"answer\":\"$answer\"}",
-            )
-        }
-        // 待处理停靠区：群会话与成员群内会话（rooms[].sessionId 与 parts）的提问/卡片，以及 roomId 归属的审批
-        val roomSessions = remember(roomRaw) {
-            val o = roomRaw?.members
-            setOfNotNull((o?.get("sessionId") as? work.keepwriting.core.Json.Value.StringValue)?.value, roomId) +
-                ((o?.get("parts") as? work.keepwriting.core.Json.Value.Array)?.items?.mapNotNull { (it as? work.keepwriting.core.Json.Value.StringValue)?.value } ?: emptyList())
-        }
-        val dockItems = remember(state, roomSessions, dockAnswered.size, work.keepwriting.core.I18n.lang) {
-            work.keepwriting.core.PendingDock.collect(state, roomSessions, botId = null, roomId = roomId, answered = dockAnswered.toSet())
-        }
-        // 按聊天重置停靠区的展开/收起状态
-        androidx.compose.runtime.key(roomId) {
-            DockArea(
-                items = dockItems,
-                onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
-                onAnswered = { dockAnswered.add(it) },
-                onNotice = { controller.postNotice(it) },
-            )
-        }
-        if (controller.streamingText != null || controller.busy) {
-            ThinkingPill(modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
-        }
-        // 图标工具栏 + 溢出菜单（android-chat-polish，决策 toolbar-overflow-split）：高频「搜索/＋引用」常驻图标，
-        // 低频「进度/统计/目标/详情/群看板」收溢出文本菜单
-        var overflow by remember { mutableStateOf(false) }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            IconButton(onClick = onOpenSearch) {
-                Icon(Icons.Filled.Search, contentDescription = tr("搜索", "Search"))
+            ComputerAskCards(asks = roomAsks, inFlight = barInFlight, whoOf = { idToName[it] }) { ask, answer ->
+                onBarAction(
+                    "computer:${ask.id}", "computer-app-answer",
+                    "{\"id\":${work.keepwriting.core.JsonString.of(ask.id)},\"answer\":\"$answer\"}",
+                )
             }
-            IconButton(onClick = { showRefPicker = true }, enabled = members.isNotEmpty()) {
-                QuoteIcon(MaterialTheme.colorScheme.onSurfaceVariant)
+            val roomSessions = remember(roomRaw) {
+                val o = roomRaw?.members
+                setOfNotNull((o?.get("sessionId") as? work.keepwriting.core.Json.Value.StringValue)?.value, roomId) +
+                    ((o?.get("parts") as? work.keepwriting.core.Json.Value.Array)?.items?.mapNotNull { (it as? work.keepwriting.core.Json.Value.StringValue)?.value } ?: emptyList())
             }
-            Spacer(Modifier.weight(1f))
-            Box {
-                IconButton(onClick = { overflow = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = tr("更多操作", "More actions"))
-                }
-                DropdownMenu(expanded = overflow, onDismissRequest = { overflow = false }) {
-                    if (showBoard) DropdownMenuItem(text = { Text(work.keepwriting.core.RoomBoard.Copy.entryLabel(board)) }, onClick = { overflow = false; onOpenBoard() })
-                    DropdownMenuItem(text = { Text(tr("进度", "Progress")) }, onClick = { overflow = false; controller.showProgress() })
-                    DropdownMenuItem(text = { Text(tr("统计", "Stats")) }, onClick = { overflow = false; controller.showStats(memberIds, members) })
-                    DropdownMenuItem(text = { Text(tr("目标", "Goal")) }, onClick = { overflow = false; showGoalDialog = true })
-                    DropdownMenuItem(text = { Text(tr("详情", "Details")) }, onClick = { overflow = false; onOpenDetails() })
-                }
+            val dockItems = remember(state, roomSessions, dockAnswered.size, work.keepwriting.core.I18n.lang) {
+                work.keepwriting.core.PendingDock.collect(state, roomSessions, botId = null, roomId = roomId, answered = dockAnswered.toSet())
             }
-        }
-        controller.notice?.let {
-            Text(
-                it,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.error,
-                maxLines = 2,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            androidx.compose.runtime.key(roomId) {
+                DockArea(
+                    items = dockItems,
+                    onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
+                    onAnswered = { dockAnswered.add(it) },
+                    onNotice = { controller.postNotice(it) },
+                )
+            }
+            controller.notice?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+                )
+            }
+            AttachmentPreviewStrip(
+                attachments = controller.attachments,
+                onRemove = { controller.removeAttachment(it) },
+                onRetry = { controller.retryAttachment(it) },
             )
-        }
-        // 附件栏：后台采样缩略图/文件 chip + 大小 + 上传状态 + 移除/重试（与私聊同构）
-        AttachmentPreviewStrip(
-            attachments = controller.attachments,
-            onRemove = { controller.removeAttachment(it) },
-            onRetry = { controller.retryAttachment(it) },
-        )
-        // 语音听写（dsbot043-voice-input）：live.speech 为真时输入栏左侧按住说话，转写文字追加进输入框
-        val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
-            rememberVoiceDictation(voiceTranscribe).also { d -> d.onTranscribed = { text -> input += text } }
-        } else {
-            null
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { showAttachMenu = true }) {
-                Icon(Icons.Filled.Add, contentDescription = tr("添加附件", "Add attachment"))
+            val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
+                rememberVoiceDictation(voiceTranscribe).also { d -> d.onTranscribed = { text -> input += text } }
+            } else {
+                null
             }
-            dictation?.let { VoiceDictationButton(it) }
-            // 回车发送（团队偏好 Enter 键发送）：与发送按钮同条件
             val enterToSend = LocalTeamPrefs.current.enterToSend
-            // 切回单行时草稿里的换行折成空格（单行框只显示首行，避免看不见的换行被发出去）
-            androidx.compose.runtime.LaunchedEffect(enterToSend) {
+            LaunchedEffect(enterToSend) {
                 if (enterToSend && input.contains('\n')) input = input.replace('\n', ' ')
             }
-            val sendFromKey = {
+            val attachmentsReady = controller.attachments.all { it.status == "ready" }
+            val hasDraft = input.isNotBlank() || controller.attachments.isNotEmpty()
+            val doSend: () -> Unit = {
                 val text = input.trim()
-                val ready = controller.attachments.all { it.status == "ready" }
-                if (!controller.busy && ready && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) input = ""
+                if (!controller.busy && attachmentsReady && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
+                    input = ""
+                }
             }
-            OutlinedTextField(
+            ChatComposerCard(
                 value = input,
                 onValueChange = { fresh ->
                     input = fresh
-                    // 输入以 @ 结尾触发成员提及弹层
                     showMentions = fresh.isNotEmpty() && fresh.last() == '@'
                 },
-                placeholder = { Text(tr("发消息（@ 提及成员）", "Message (@ to mention)")) },
-                // 单行（用户反馈：群聊输入框两行太高，一行足够）；@ 弹层不受影响。
-                // 团队偏好关闭 Enter 发送时回车换行，输入框随换行长高（至多 4 行）
+                placeholder = tr("发消息（@ 提及成员）", "Message (@ to mention)"),
+                enterToSend = enterToSend,
                 singleLine = enterToSend,
                 maxLines = if (enterToSend) 1 else 4,
-                keyboardOptions = enterImeOptions(enterToSend),
-                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSend = { sendFromKey() }),
-                modifier = Modifier.weight(1f).enterSends(enterToSend) { sendFromKey() },
+                onAttach = { showAttachMenu = true },
+                voiceLeading = if (dictation != null) ({ VoiceDictationButton(dictation) }) else null,
+                busy = controller.busy,
+                canSend = hasDraft && attachmentsReady,
+                onSend = doSend,
             )
-            Spacer(Modifier.size(8.dp))
-            if (controller.busy) {
-                ThinkingPill()
-            } else {
-                FilledIconButton(
-                    onClick = {
-                        val text = input.trim()
-                        if ((text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) input = ""
-                    },
-                    enabled = (input.isNotBlank() || controller.attachments.isNotEmpty()) &&
-                        controller.attachments.all { it.status == "ready" },
-                ) {
-                    Icon(Icons.Filled.Send, contentDescription = tr("发送", "Send"))
-                }
-            }
+            dictation?.let { VoiceDictationNotice(it) }
         }
-        dictation?.let { VoiceDictationNotice(it) }
-    }
     }
 
-    // 群统计弹窗：逐成员汇总（core 的 BotStatsText 翻译）
+    if (showAnnouncementDialog && controller.announcement != null) {
+        AlertDialog(
+            onDismissRequest = { showAnnouncementDialog = false },
+            title = { Text(tr("群公告", "Group notice")) },
+            text = {
+                SelectionContainer {
+                    Text(
+                        controller.announcement ?: "",
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.verticalScroll(rememberScrollState()).heightIn(max = 360.dp),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { showAnnouncementDialog = false }) { Text(tr("关闭", "Close")) } },
+        )
+    }
     controller.statsText?.let { body ->
         AlertDialog(
             onDismissRequest = { controller.dismissStats() },
             title = { Text(tr("群统计", "Group stats")) },
             text = {
-                androidx.compose.foundation.text.selection.SelectionContainer {
+                SelectionContainer {
                     Text(
                         body,
                         style = MaterialTheme.typography.bodyMedium,
@@ -531,21 +541,20 @@ fun RoomChatPage(
             confirmButton = { TextButton(onClick = { controller.dismissStats() }) { Text(tr("关闭", "Close")) } },
         )
     }
-
     if (showAttachMenu) {
-        // 附件入口底部面板（android-chat-polish，与私聊共享 ChatAttachSheet；群无拍照入口）
         ChatAttachSheet(
             onDismiss = { showAttachMenu = false },
             onPickPhoto = {
-                pickImage.launch(androidx.activity.result.PickVisualMediaRequest(
-                    ActivityResultContracts.PickVisualMedia.ImageOnly,
-                ))
+                pickImage.launch(
+                    androidx.activity.result.PickVisualMediaRequest(
+                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                    ),
+                )
             },
             onPickFile = { pickFile.launch("*/*") },
+            onQuoteChat = if (members.isNotEmpty()) ({ showRefPicker = true }) else null,
         )
     }
-
-    // @ 提及弹层：过滤群成员
     if (showMentions && members.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showMentions = false },
@@ -564,8 +573,6 @@ fun RoomChatPage(
             dismissButton = { TextButton(onClick = { showMentions = false }) { Text(tr("取消", "Cancel")) } },
         )
     }
-
-    // 群目标：草稿文本 + 控制操作
     if (showGoalDialog) {
         AlertDialog(
             onDismissRequest = { showGoalDialog = false },
@@ -591,8 +598,6 @@ fun RoomChatPage(
             dismissButton = { TextButton(onClick = { showGoalDialog = false }) { Text(tr("关闭", "Close")) } },
         )
     }
-
-    // 引用聊天：选择一个 Bot 聊天作为上下文（以引用标注随消息发送）
     if (showRefPicker && members.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { showRefPicker = false },
@@ -611,8 +616,6 @@ fun RoomChatPage(
             dismissButton = { TextButton(onClick = { showRefPicker = false }) { Text(tr("取消", "Cancel")) } },
         )
     }
-
-    // 查看层：长按菜单、阅读器、交付文件菜单、图片查看器（dsbot-reader-files）
     if (media != null) {
         ChatMediaOverlays(
             ui = mediaUi,
@@ -625,9 +628,10 @@ fun RoomChatPage(
 }
 
 @Composable
-private fun MessageBubble(
+private fun RoomMessageBubble(
     fromUser: Boolean,
     markdown: String,
+    chained: Boolean,
     speakerName: String?,
     speakerColorKey: String?,
     via: String? = null,
@@ -639,43 +643,99 @@ private fun MessageBubble(
     onOpenLink: (String, Boolean) -> Unit,
     onReadFull: (() -> Unit)? = null,
 ) {
-    // 平铺布局（团队偏好，dsbot-prefs-theme）：不画气泡、整宽靠左，自己的消息以「你」标注
     val flat = LocalTeamPrefs.current.flat
+    val colors = AppColors()
     val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
+    val topPad = if (chained) 2.dp else 7.dp
+    val bubbleShape = when {
+        flat -> RoundedCornerShape(0.dp)
+        fromUser -> RoundedCornerShape(
+            topStart = 18.dp,
+            topEnd = if (chained) 6.dp else 18.dp,
+            bottomStart = 18.dp,
+            bottomEnd = 5.dp,
+        )
+        else -> RoundedCornerShape(
+            topStart = if (chained) 6.dp else 18.dp,
+            topEnd = 18.dp,
+            bottomStart = 5.dp,
+            bottomEnd = 18.dp,
+        )
+    }
     Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 12.dp, end = 12.dp, top = topPad, bottom = 2.dp),
         horizontalAlignment = if (fromUser && !flat) Alignment.End else Alignment.Start,
     ) {
-        Row(verticalAlignment = Alignment.Top) {
-            // 群聊发言者头像（android-chat-polish）：图片优先/团队色圆底+首字符回退，与名称标识并存
-            if (!fromUser && speakerName != null && speakerAvatar != null && !flat) {
-                speakerAvatar()
-                Spacer(Modifier.width(8.dp))
-            }
-            Surface(
-                color = when {
-                    flat -> androidx.compose.ui.graphics.Color.Transparent
-                    fromUser -> MaterialTheme.colorScheme.primaryContainer
-                    else -> MaterialTheme.colorScheme.surfaceVariant
-                },
-                // 气泡圆角取主题令牌（android-chat-polish：large 16dp）。点按不触发复制（易误触，android-chat-polish）；
-                // 长按出菜单（dsbot-reader-files），链接手势由 MarkdownText 先消费
-                shape = MaterialTheme.shapes.large,
-                modifier = (if (flat) Modifier.fillMaxWidth() else Modifier.widthIn(max = 320.dp)).combinedClickable(onClick = {}, onLongClick = { if (!LinkLongPress.recent()) onLongPress() }),
+        // 手机窄屏优化：不占用左侧固定头像槽（避免窄屏下压缩正文与代码块宽度），
+        // 改为「20dp 迷你 DS-Bot 头像 + 成员名」紧凑单行头置于气泡上方，连续发言自动折叠隐藏。
+        if (!fromUser && speakerName != null && !chained && !flat) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(start = 2.dp, bottom = 4.dp),
             ) {
-                Column(modifier = Modifier.padding(if (flat) 4.dp else 10.dp)) {
-                    if (flat && fromUser) Text(tr("你", "You"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
-                    if (!fromUser && speakerName != null) {
+                speakerAvatar?.invoke()
+                Text(
+                    speakerName,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = speakerColorKey?.let { colors.markInk(it) } ?: MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Surface(
+            color = when {
+                flat -> Color.Transparent
+                fromUser -> MaterialTheme.colorScheme.primaryContainer
+                else -> MaterialTheme.colorScheme.surfaceContainer
+            },
+            contentColor = when {
+                flat -> MaterialTheme.colorScheme.onSurface
+                fromUser -> MaterialTheme.colorScheme.onPrimaryContainer
+                else -> MaterialTheme.colorScheme.onSurface
+            },
+            shape = bubbleShape,
+            border = if (!flat && !fromUser) BorderStroke(1.dp, colors.hairline) else null,
+            modifier = (
+                when {
+                    flat -> Modifier.fillMaxWidth()
+                    fromUser -> Modifier.padding(start = 44.dp)
+                    else -> Modifier.padding(end = 16.dp)
+                }
+                ).combinedClickable(onClick = {}, onLongClick = { if (!LinkLongPress.recent()) onLongPress() }),
+        ) {
+            Column(
+                modifier = if (flat) {
+                    Modifier.padding(horizontal = 4.dp, vertical = 4.dp)
+                } else {
+                    Modifier.padding(horizontal = 13.dp, vertical = 9.dp)
+                },
+            ) {
+                if (flat && fromUser && !chained) {
+                    Text(tr("你", "You"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                if (flat && !fromUser && speakerName != null && !chained) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(bottom = 2.dp),
+                    ) {
+                        speakerAvatar?.invoke()
                         Text(
                             speakerName,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = speakerColorKey?.let { work.keepwriting.dshanywhere.ui.theme.AppColors().bot(it) } ?: MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = speakerColorKey?.let { colors.markInk(it) } ?: MaterialTheme.colorScheme.primary,
                         )
                     }
-                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
-                    if (onReadFull != null) {
-                        TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }
-                    }
+                }
+                MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+                if (onReadFull != null) {
+                    TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }
                 }
             }
         }
@@ -683,7 +743,7 @@ private fun MessageBubble(
             Text(
                 viaText,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = colors.inkMuted,
                 modifier = Modifier.padding(top = 2.dp, start = 4.dp, end = 4.dp),
             )
         }

@@ -1,0 +1,26 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-delegations-047
+operations:
+  ADDED:
+    main_flow:
+      open-records:
+        action: 从群聊顶栏进入群详情页查看完整委派记录：进行中在前、已完结按完成时间，默认 3 条并可展开全部
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-delegations
+  MODIFIED:
+    main_flow:
+      see-delegations:
+        action: 消息流底部显示进行中的委派与工作中的成员（最多 2 条，其余汇总）；聊天顶部没有已完结委派块
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-delegations
+      live-update:
+        action: live 事件刷新后，聊天内的活动行与群详情页的委派记录即时更新
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: dsbot047-delegations
+  REMOVED: {}

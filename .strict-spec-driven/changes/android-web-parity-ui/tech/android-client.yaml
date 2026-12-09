@@ -1,0 +1,83 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    android-chat-reverse-layout:
+      strength: MUST
+      statement: android/app 的私聊与群聊消息列表必须用 LazyColumn(reverseLayout = true)，索引 0 为恒定高度的底部锚点项（bottom-anchor）；流式气泡、工作活动行、发送箱与消息必须是列表项，列表外不得悬挂随消息内容或工作状态变化的行；离底距离只经 android/core 的 ReverseScrollDistance 按实际布局测量，不得按平均行高估算；离开聊天、更早分页与刷新合并后按稳定行 key（android/core 的 ScrollAnchorMemory）复位阅读位置
+      rationale: 2026-12-08 排查与模拟器实测：改前离底距离按可见行平均高度估算、阈值 600dp，上翻不到一屏就被流式输出与新消息拽回底部；群聊的工作短语、委派与公告块挂在列表外，内容一变列表高度就变；流式追加后靠 animateScrollToItem 追底，长消息与图片加载时位置漂移。反向布局下索引 0 恒为底部，新增内容不改变已有行的位置，贴底是布局的自然状态
+      enforcement:
+        method: review
+        detail: 评审检查 BotChatPage 与 RoomChatPage 的 LazyColumn 带 reverseLayout = true 且首项为 bottom-anchor；列表上方只有不随消息变化的块（群目标条、公告胶囊）；离底判定只经 ReverseScrollDistance.belowPx，跳底阈值为 32dp（rememberJumpButton）；core 的 ReverseScrollDistance 与 ScrollAnchorMemory 由 AvatarShapesTest 的 JVM 用例锁定
+      examples:
+        good:
+          - item(key = bottom-anchor) { Spacer(4.dp) } 之后依次放 live-activity、streaming、outboxItems 与倒序消息
+        bad:
+          - Column { WorkPhraseLine(...); 委派块; LazyColumn { items(...) } } 把随内容变化的行挂在列表外
+    android-shaped-avatars-from-core:
+      strength: SHOULD
+      statement: android/app 的 Bot 与群头像一律经 AvatarMark 的 BotAvatar/RoomAvatar 呈现：照片优先，否则按 android/core AvatarShapes 的形象与颜色用 Canvas 绘制（眼睛镂空）；形象表、别名、墨色/渐变与按 id 取默认值的哈希只存在于 android/core，app 不得另抄一份，不得新增团队色圆底加首字符的回退
+      rationale: 与网页端 DS Bot 同一 Bot 同形象同颜色；纯逻辑下沉 core 才能进完整回归命令的 JVM 测试（pure-logic-in-core），与 macOS 把形象表放在 DshCore 的做法对称
+      enforcement:
+        method: review
+        detail: 评审 grep android/app 不得出现形象路径或墨色表的副本；新增头像回退一律取 BotAvatar/RoomAvatar
+      examples:
+        good:
+          - 'BotAvatar(look = entry.look ?: AvatarShapes.lookOf(id), photo = entry.avatar)'
+        bad:
+          - Box(CircleShape) { Text(name.take(1)) } 作为 Bot 条目的默认头像
+      exceptions:
+        - 群头像在既无照片、也取不到成员形象时回退为名称首字符圆底
+    android-type-and-surface-tokens:
+      strength: SHOULD
+      statement: android/app 的字号应取 ui/theme 的 AppTypography 刻度，表面色（细线、卡片描边、代码底色、弱化填充、弱化文字）应取 ExtendedColors 令牌（hairline、cardBorder、codeBg、subtleFill、inkMuted）；新增聊天页与团队页代码不得散落 sp 字面量字号与自算的半透明表面色
+      rationale: 改前的标题字号偏大、正文偏小，与网页端 DS Bot 的阅读比例不一致；刻度集中在主题里才能一处调整并保持各页一致
+      enforcement:
+        method: review
+        detail: 评审检查新增代码的 Text 样式取 MaterialTheme.typography，分隔线与弱化表面取 AppColors() 的令牌
+      examples:
+        good:
+          - HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+        bad:
+          - Text(..., fontSize = 13.sp) 与 Color.Black.copy(alpha = 0.08f) 散落在页面里
+    android-phone-layout-first:
+      strength: SHOULD
+      statement: 把网页端或桌面端的布局搬到 Android 前，先按手机屏宽收敛：不设固定头像栏与多栏并排，气泡与卡片用自适应内边距取代固定像素宽，宽表格撑满容器后再横向滚动，次要动作收进顶栏溢出菜单而不占底部行
+      rationale: 需求方明确要求「一定要考虑到手机屏幕的局限性，不能照抄」；固定双栏与双工具栏在 360dp 级屏宽下挤掉正文与消息列表的空间
+      enforcement:
+        method: review
+        detail: 评审检查聊天页与团队页新增布局没有固定宽度的侧栏、没有并排多栏的消息标识、底部没有叠加的操作行
+      examples:
+        good:
+          - Bot 气泡 Modifier.padding(end = 16.dp)，用户气泡 Modifier.padding(start = 44.dp)
+        bad:
+          - 群聊每条消息左侧固定 40dp 头像栏，再加右侧固定宽度气泡
+  MODIFIED:
+    android-chat-page-anatomy:
+      strength: SHOULD
+      statement: 聊天页（私聊/群聊/侧问共用族）界面基线：输入区为带 imePadding、随输入法上移的圆角输入卡（发送行、排队/插话栏、听写条）；底部不放会话操作图标工具栏，会话动作一律进顶栏（常驻图标或溢出菜单文本项）承载，不得平铺整行 TextButton 或恢复双工具栏；附件入口由输入卡的附件圆钮打开共享 ModalBottomSheet（相册/拍照/文件，群聊另含引用一个聊天），不用 AlertDialog；聊天内联图片一律经 ChatMedia 的 image(preview=true) 通道取数并按 attachmentId 进程内缓存，不得自连 image 端点、引入图片库或用「🖼️ 文件名」emoji 文本行占位；消息时间分隔由 core ChatRender 纯逻辑插入（阈值常量、缺失不插），页面层不自算；头像照片优先、无照片为形象头像（AvatarMark 取 android/core AvatarShapes 的形象与颜色），不得新增团队色圆底+首字符的回退（群头像在没有成员信息时的首字兜底除外）；群聊不设固定头像栏，成员标识为气泡上方的紧凑头像与名称行，连续同人消息省略。
+      rationale: android-chat-polish 建立聊天页形态基线；后续 android-a11y-acceptance 与聊天相关迭代会继续触碰此区域，无基线则文本按钮行、emoji 占位与旁路取图会回潮。android-web-parity-ui 按手机屏宽重排：会话动作上收到顶栏、群聊改为气泡上方的紧凑成员行并把头像回退统一为形象头像——无口径则底部双工具栏、固定头像栏与首字符圆底会随迭代回潮。
+      enforcement:
+        method: review
+        detail: 评审 grep 聊天页族文件新增的整行 TextButton 会话操作、AlertDialog 附件入口、🖼️ 占位行与绕过 ChatMedia 的 api.image 直调；新会话动作应落顶栏常驻图标或溢出菜单，底部只保留输入卡；新增头像回退一律取 BotAvatar/RoomAvatar，不得写首字符圆底（群头像无成员信息时的首字兜底除外）；新增图标按 android-icons-core-only 核查。
+      examples:
+        good:
+          - 顶栏溢出 DropdownMenuItem 文本项承载「开干净新段」；输入卡附件圆钮打开 ChatAttachSheet；BotAvatar 取 AvatarShapes.lookOf 的形象
+        bad:
+          - 聊天页底部 Row { IconButton(新分段) IconButton(侧问) … } 工具栏回潮；群聊固定左头像栏或首字符圆底头像；Image(ref) 直链渲染绕过 preview 缓存
+    android-team-page-anatomy:
+      strength: SHOULD
+      statement: 团队页（团队根页）界面基线：新建类入口（Bot/群聊/分组/DSH Agent）一律经悬浮 FAB 菜单承载，不再平铺整行文字按钮；「需要你处理」「概览」经顶栏图标（带徽标）承载；其余设置类入口经概览页分组列表到达，团队页不得恢复平铺文字按钮行；条目行为两行式，视觉元素次序为头像（照片优先，否则形象头像，右下带工作/空闲状态点）→第一行名称+徽标（Main/私有/待处理计数）+靠右的最近活动时间→第二行预览+未读点（预览为空且无待办与未读时不占行）；搜索框为列表顶部的柔和填充搜索胶囊（TeamSearchPill）；条目快捷操作经长按底部菜单（置顶/标记已读/移到分组/详情）与行内滑动（标记已读/置顶）承载，滑动组件只在水平命中时接管（swipe-dfa893）；列表滚动位置与搜索词上提到连接层，页面重组不重置。
+      rationale: android-team-home 建立团队页基线；后续 android-a11y-acceptance 与团队相关迭代继续触碰此区域，无基线则文字按钮行与旁路状态会回潮。android-web-parity-ui 把条目行改为两行式并以形象头像取代首字符圆底：时间靠右放进名称行，预览与未读点独占第二行，手机上名称不再被时间挤压。
+      enforcement:
+        method: review
+        detail: 评审 grep 团队页新增的整行 TextButton 入口、页面内 remember 的列表滚动/搜索状态（应来自连接层）、绕过长按底部菜单自绘的条目操作弹层；新入口应落 FAB/顶栏/概览之一。
+      examples:
+        good:
+          - FloatingActionButton 展开「新建 Bot/新建群聊/新建分组」；connection.teamListState 传入 TeamPage
+        bad:
+          - Row { TextButton(定时任务) TextButton(密钥) … } 平铺回潮；行内 Modifier.draggable 自绘滑动与列表抢手势
+  REMOVED: {}

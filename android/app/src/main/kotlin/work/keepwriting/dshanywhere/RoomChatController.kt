@@ -47,7 +47,8 @@ class RoomChatController(
 ) {
     data class Row(val key: Long, val item: ChatRender.Item)
 
-    val rows = mutableStateListOf<Row>()
+    var rows by mutableStateOf<List<Row>>(emptyList())
+        private set
 
     /**
      * 当前聊天读到的最新条目时间（目标 id 与服务端毫秒；dsbot-read-state 标记已读用）。带 id 是为了
@@ -72,6 +73,8 @@ class RoomChatController(
         private set
     var canLoadEarlier by mutableStateOf(false)
         private set
+    var loadingEarlier by mutableStateOf(false)
+        private set
     var running by mutableStateOf<List<String>>(emptyList())
         private set
 
@@ -95,10 +98,10 @@ class RoomChatController(
     private var noticeIsLoadError = false
     private val liveInFlight = mutableListOf<ChatRender.Item>()
 
-    /** 滚动恢复请求（dsbot-chat-cache）：自增时 UI 把列表滚到 [restorePosition]（只恢复属于当前群的位置）。 */
+    /** 滚动恢复请求（dsbot-chat-cache）：自增时 UI 把列表滚到 [restoreAnchor]（只恢复属于当前群的位置）。 */
     var restoreSignal by androidx.compose.runtime.mutableIntStateOf(0)
         private set
-    var restorePosition: Pair<String, work.keepwriting.core.ScrollMemory.Position>? = null
+    var restoreAnchor: Pair<String, work.keepwriting.core.ScrollAnchorMemory.Anchor>? = null
         private set
 
     // ---- 缓存与单飞（dsbot-chat-cache / dsbot043-live-sync；全部在 executor 线程读写）----
@@ -110,7 +113,7 @@ class RoomChatController(
     )
 
     private val cache = work.keepwriting.core.ChatCache<ChatRender.Item>()
-    private val scrollMemory = work.keepwriting.core.ScrollMemory()
+    private val scrollMemory = work.keepwriting.core.ScrollAnchorMemory()
     private val flight = work.keepwriting.core.ReadFlight()
     /** 0.4.3 room-chat 增量游标、发送箱时间窗口与已落定行数，生命周期严格与 [cache] LRU 同步。 */
     private val roomMeta = HashMap<String, RoomMeta>()
@@ -126,24 +129,29 @@ class RoomChatController(
 
     private fun saveToCache(tip: work.keepwriting.core.LiveSync.RoomTip? = roomId?.let { roomMeta[keyOf(it)]?.tip }) {
         val id = roomId ?: return
-        if (rows.isEmpty()) return
+        val cur = rows
+        if (cur.isEmpty()) return
         val k = keyOf(id)
-        cache.put(k, work.keepwriting.core.ChatCache.Entry(rows.map { it.item }, cursor, id, extra = announcement))
+        cache.put(k, work.keepwriting.core.ChatCache.Entry(cur.map { it.item }, cursor, id, extra = announcement))
         roomMeta[k] = RoomMeta(tip, pageMaxTime, pageUserRows, serverCount)
         pruneMetaToCache()
     }
 
     private fun reconcile(fresh: List<ChatRender.Item>) {
-        val old = rows.toList()
+        val old = rows
         val match = work.keepwriting.core.RowIdentity.match(old.map { it.item }, fresh)
-        val next = fresh.mapIndexed { j, item -> if (match[j] >= 0) old[match[j]] else Row(nextRowKey++, item) }
-        rows.clear()
-        rows.addAll(next)
+        rows = fresh.mapIndexed { j, item -> if (match[j] >= 0) old[match[j]] else Row(nextRowKey++, item) }
     }
 
-    /** 页面离开时保存滚动位置（UI 线程调用，投递到 executor）。 */
-    fun saveScroll(index: Int, offset: Int) {
-        execute(Runnable { roomId?.let { scrollMemory.save(keyOf(it), index, offset) } })
+    /** 页面离开时按锚点保存滚动位置（UI 线程调用，投递到 executor）。 */
+    fun saveScrollAnchor(atBottom: Boolean, rowKey: Long?, offsetPx: Int) {
+        execute(Runnable {
+            roomId?.let { id ->
+                val k = keyOf(id)
+                if (atBottom || rowKey == null) scrollMemory.saveAtBottom(k)
+                else scrollMemory.saveRow(k, rowKey, offsetPx)
+            }
+        })
     }
 
     /** 启动预取（只写缓存，不改当前显示）；同步保存时间窗口与发送箱对账行，仅当 roster 已就绪时保存 tip。 */
@@ -209,9 +217,10 @@ class RoomChatController(
                 notice = null
                 noticeIsLoadError = false
             } else {
-                rows.clear()
+                rows = emptyList()
                 cursor = null
                 canLoadEarlier = false
+                loadingEarlier = false
                 announcement = null
                 pageMaxTime = -1L
                 pageUserRows = emptyList()
@@ -224,9 +233,9 @@ class RoomChatController(
         }
         if (!keepStream) streamingText = null
         if (restore && rows.isNotEmpty()) {
-            val pos = scrollMemory[keyOf(id)]
-            if (pos != null) {
-                restorePosition = id to pos
+            val anchor = scrollMemory[keyOf(id)]
+            if (anchor != null) {
+                restoreAnchor = id to anchor
                 restoreSignal++
             } else {
                 jumpSignal++
@@ -313,8 +322,7 @@ class RoomChatController(
     }
 
     private fun replaceRows(items: List<ChatRender.Item>) {
-        rows.clear()
-        items.forEach { rows.add(Row(nextRowKey++, it)) }
+        rows = items.map { Row(nextRowKey++, it) }
     }
 
     /** feed 重连后补取当前群页（断线窗口内发布的群消息不可重放）。executor 线程内调用。 */
@@ -326,17 +334,24 @@ class RoomChatController(
     fun loadEarlier() {
         val id = roomId ?: return
         val cur = cursor ?: return
+        if (loadingEarlier) return
+        loadingEarlier = true
         api("room-chat", RoomChat.roomChatRequest(id, Json.encode(cur))) { res ->
+            loadingEarlier = false
             when (res) {
                 is DsbotApi.Result.Ok -> {
                     val page = RoomChat.decodeRoomPage(res.value)
                     // 交界时间分隔（android-chat-polish）：更早页与既有列表之间按两侧最近带时间消息判定
                     val renderedItems = RoomChat.renderRoom(page, roster)
-                    val junction = ChatRender.junctionSeparator(renderedItems, rows.map { it.item })
-                    val newRows = renderedItems.map { Row(nextRowKey++, it) }.toMutableList()
-                    junction?.let { newRows.add(Row(nextRowKey++, it)) }
-                    rows.addAll(0, newRows)
-                    serverCount += newRows.size
+                    val existing = rows
+                    val junction = ChatRender.junctionSeparator(renderedItems, existing.map { it.item })
+                    val next = ArrayList<Row>(renderedItems.size + existing.size + 1)
+                    renderedItems.forEach { next.add(Row(nextRowKey++, it)) }
+                    junction?.let { next.add(Row(nextRowKey++, it)) }
+                    val addedCount = next.size
+                    next.addAll(existing)
+                    rows = next
+                    serverCount += addedCount
                     cursor = page.cursor
                     canLoadEarlier = page.cursor != null
                     saveToCache()
@@ -889,8 +904,13 @@ class RoomChatController(
                     when (val d = ChatRender.appendBotMessage(rows.map { it.item }, text, seq, at)) {
                         is ChatRender.AppendDecision.Add ->
                             appendItem((d.item as ChatRender.Item.Message).copy(speakerName = name, speakerColor = color, speakerBotId = botId, wholeFileJson = whole))
-                        is ChatRender.AppendDecision.Upgrade ->
-                            rows[d.index] = Row(rows[d.index].key, d.item.copy(speakerName = name, speakerColor = color, speakerBotId = botId, wholeFileJson = whole))
+                        is ChatRender.AppendDecision.Upgrade -> {
+                            val cur = rows.toMutableList()
+                            if (d.index in cur.indices) {
+                                cur[d.index] = Row(cur[d.index].key, d.item.copy(speakerName = name, speakerColor = color, speakerBotId = botId, wholeFileJson = whole))
+                                rows = cur
+                            }
+                        }
                     }
                 }
                 pendingExtras?.let { extras -> for (x in extras) if (rows.none { it.item == x }) appendItem(x) }
@@ -1033,8 +1053,13 @@ class RoomChatController(
 
     private fun appendItem(item: ChatRender.Item) {
         // 追加前的时间分隔（android-chat-polish）：与列表里最近一条带时间消息间隔超阈值时插一行
-        ChatRender.junctionSeparator(rows.map { it.item }, listOf(item))?.let { rows.add(Row(nextRowKey++, it)) }
-        rows.add(Row(nextRowKey++, item))
+        val cur = rows
+        val sep = ChatRender.junctionSeparator(cur.map { it.item }, listOf(item))
+        val next = ArrayList<Row>(cur.size + (if (sep != null) 2 else 1))
+        next.addAll(cur)
+        if (sep != null) next.add(Row(nextRowKey++, sep))
+        next.add(Row(nextRowKey++, item))
+        rows = next
         if (openPending) liveInFlight.add(item)
     }
 }

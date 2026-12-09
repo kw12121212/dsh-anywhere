@@ -1,0 +1,60 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-web-parity-ui
+approach:
+  - 消息列表：私聊与群聊共用同一套反向布局——LazyColumn(reverseLayout = true) 的索引 0 是恒定 4dp 的 bottom-anchor，其上依次是工作活动行、流式气泡、倒序的发送箱与消息、末尾的更早头部；贴底是布局的自然状态，内容在视口上方增长。离底距离经 core 的 ReverseScrollDistance.belowPx 量「底部锚点滚出视口底缘的像素数」，阈值 32dp；离底时新增内容只插在视口下方，Compose 按行 key 保位。离开时把「贴底，或最靠底可见行 key 加偏移」存入 core 的 ScrollAnchorMemory，返回时复位。回到最新是列表底部居中的圆形浮钮，有新消息时换成强调色的「N 条新消息」胶囊。
+  - 形象头像：网页端 CHARACTERS 的 body 路径、眼睛与 paints 图层，INKS/GRADIENTS，旧名别名，以及按 Bot id 取默认形象和颜色的规则，移植到 android/core 的 AvatarShapes（纯 Kotlin）；App 的 AvatarMark 用 Canvas 按折线点集绘制并以 PathFillType.EvenOdd 镂空眼睛；BotAvatar 与 RoomAvatar 封装「照片优先、否则形象、否则默认」，群头像为前两位成员头像斜向叠放。
+  - 对话区按手机屏宽收敛：气泡 18dp 圆角、靠尾一侧底角 5dp，连续同人消息顶角收为 6dp；用户气泡左留 44dp、Bot 气泡右留 16dp 的自适应内边距取代固定像素宽，短消息贴合内容、长消息与代码块随屏宽伸展；Markdown 解析结果按内容做 LRU 缓存，代码块带复制栏，窄表格先撑满容器再横向滚动；输入区是圆角输入卡。会话动作上收到顶栏，底部只留输入卡。
+  - 群聊、团队页与外壳：群聊页去掉列表外的委派块和头部头像行，进行中的委派与工作中的成员合并为列表内的活动行，完整委派记录与成员胶囊进群详情页；团队页条目行改为两行式并换形象头像；顶栏聊天标题为可点开的头像标题胶囊，在线时不显示状态胶囊；提醒横幅改为浮层。
+decisions:
+  reverse-layout-with-bottom-anchor:
+    decision: 私聊与群聊的消息列表一律用反向布局加列表内恒定底部锚点；流式气泡、工作活动行、发送箱与消息必须是列表项，列表外不悬挂随消息或工作状态变化的行
+    rationale: 改前的正向布局靠追加后 animateScrollToItem 追底，离底距离又只能按可见行平均高度估算，流式增长、图片加载与新消息都会把视口推走；群聊的工作短语、委派与公告块挂在列表外，内容一变列表高度就变。反向布局下索引 0 恒为底部，新增内容不改变已有行的位置，贴底不再依赖每次追加后的滚动
+  exact-distance-32dp:
+    decision: 离底距离按实际布局精确测量，阈值取 32dp
+    rationale: 网页端 DS Bot 的贴底阈值是 25，macOS 取同值的 25 点；移动端取 32dp（见 ChatScrollSupport 的 rememberJumpButton 注释），同属精确测量下的小阈值。原先的 600dp 是为估算距离留的余量，距离精确后它让上翻不到一屏的用户在流式输出时被反复拽回底部
+  no-fixed-avatar-column:
+    decision: 群聊不设固定左头像栏；成员标识是气泡上方的紧凑头像与名称行，连续同人消息省略；气泡用自适应内边距取代固定宽度
+    rationale: 需求方明确「一定要考虑到手机屏幕的局限性，不能照抄」：固定双栏在 360dp 级屏宽下会挤掉一大块正文宽度；连续消息省略名称行，讨论更紧凑
+  delegations-out-of-chat-top:
+    decision: 已完结委派移出聊天顶部，收进群详情页的委派记录；聊天内只保留进行中的委派与工作中的成员
+    rationale: 需求方原话「已完成任务不需要放在顶部，空占地方」；进行中的工作仍须在聊天里可见（work-phrase 要求），所以只移走已完结部分，完整记录不丢失
+  shapes-in-core:
+    decision: 形象表、别名、颜色与按 id 取默认值的哈希放在 android/core 的 AvatarShapes，App 只负责画
+    rationale: 纯逻辑下沉 core 才能进完整回归命令的 JVM 测试（pure-logic-in-core）；AvatarShapesTest 以网页端的实际结果作夹具，锁定两端同一 Bot 同形象同颜色，与 macOS 把形象表放在 DshCore 的做法对称
+  actions-in-topbar:
+    decision: 会话操作移到顶栏（常驻图标加溢出菜单），底部只保留输入卡
+    rationale: 改前底部是操作行加发送行的双工具栏，在手机上占掉约两行高度；DS-Bot 网页端把次要动作放在头部菜单。旁路提问与群内搜索仍是顶栏常驻图标，其余为溢出菜单文本项，全部带朗读名
+  status-pill-offline-only:
+    decision: 在线时不显示连接状态胶囊；聊天顶栏改为可点开的头像标题胶囊（副标题为工作中或成员数）
+    rationale: 在线是常态，常驻的「在线」胶囊在窄顶栏里挤占名称；非在线状态仍显示带文字的胶囊，shell-topbar 的「不只靠色点」要求不变
+  evidence-on-real-remote:
+    decision: 验收用 Windows 侧模拟器连接真实 WSL dsh 完成，不产出 mock 环境的 evidence/before 与 evidence/after 成对截图
+    rationale: 需求方要求「使用模拟器运行真实 wsl 里的 dsh」验证；宿主上模拟器只能无头运行（带窗口启动会因 OpenGL 上下文被抢占而崩溃），成对截图流程不可行。这是对 android-visual-evidence（SHOULD）的有意偏离；浅色与深色下的关键页面已逐一目检
+  jump-requirement-overlaps-macos-delta:
+    decision: new-messages-jump 暂不出 delta：该需求正被仍未归档的 macos-web-parity-ui 以 MODIFIED 占用（严格流程要求同一需求同时只能有一个活跃变更修改），待 macOS 变更归档后、归档本变更前再补上 MODIFIED（任务 jump-delta-followup）
+    rationale: macOS 那份 delta 写的是「Android 与 Windows 约为 600 密度无关像素」，已与本实现的精确测量 32dp 不符。为不改动另一变更的工件，本变更先不碰这条需求；补写时的终稿为——离底阈值按平台：Android 的离底距离按反向布局的实际位置精确测量，离底超过 32 密度无关像素即不再被新消息或流式输出拽回底部，自己发送消息后回到贴底；Windows 约为 600 密度无关像素（离底距离为估算值）；macOS 按实际布局精确测量取 25 点，贴底与否只看用户滚动产生的距离，自己发送消息后回到贴底；Android 的按钮悬浮于列表底部居中，无新消息时为圆形下箭头、有新消息时为强调色胶囊，macOS 显示在消息列表右下角。在那之前主规格该条的 Android 阈值仍是旧值，32dp 的工程口径由技术标准 delta 的 android-chat-reverse-layout 承载
+  preview-link-stripping:
+    decision: 团队页预览摘要去掉 Markdown 链接语法，只保留链接文字
+    rationale: 实测条目摘要显示「已克隆到 [Lumine2](/home/user/Lumine2)：main 分支」；规则放在 core 的 TeamPreview.displayText 并有 JVM 测试。macOS DshCore 的 TeamPreview 未同步，见风险
+alternatives:
+  - option: 保留正向布局，改用估算更准的行高并在追加后继续追底
+    reason: 估算再准也是估算：未测量的行在实例化时仍会改变总高度，追加后的追底本身就是一次可见的位移，跳动只能减轻不能消除
+  - option: 把网页端 DS Bot 用 WebView 嵌进 App
+    reason: 会话凭据隔离、附件与语音、下载与分享、无障碍等原生能力都要另起一套，且违背原生网络边界
+  - option: 照搬网页端的固定左头像栏与桌面排版
+    reason: 手机屏宽不足，正文被挤成窄条；需求方明确不能照抄
+  - option: 把已完结委派留在聊天顶部但默认折叠
+    reason: 仍占据聊天顶部的一行，与需求方「不需要放在顶部」相悖
+  - option: 保持 600dp 阈值，只改列表结构
+    reason: 阈值是独立的跳动来源：上翻不到一屏时用户仍会被流式输出和新消息拽回底部，与列表结构无关
+risks:
+  - 模拟器在宿主上只能无头运行，实机的手势手感与滚动流畅度未在物理设备上验证；系统或 Compose 升级后需复跑贴底与复位场景
+  - 预览摘要去 Markdown 链接语法只改了 android/core；macOS DshCore 的 TeamPreview 未同步，team-preview-priority 要求的两端清洗规则一致暂不成立，需在 macOS 侧补齐
+  - new-messages-jump 与 macos-web-parity-ui 的 delta 重叠，存在归档顺序依赖（见决策 jump-requirement-overlaps-macos-delta）
+  - 主规格 group-chat 要求的全群/逐成员停止入口在本次改前就没有界面调用点（控制器的 stopRoomWork 与 stopMember 未被页面引用）；本次原样保留该要求，既未补做也未删除，属既有落差
+  - 形象为 SVG 路径折线近似绘制，圆弧处与网页端可能有亚像素差异
+  - 主题字号刻度整体调整会同时影响未改版的设置族页面：已在模拟器上抽查主要页面，未逐页回归
+  - 锚点复位的像素级一致性与「回到最新」的滚动动画只在模拟器上验证过

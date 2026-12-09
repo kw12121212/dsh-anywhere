@@ -1,16 +1,23 @@
 package work.keepwriting.dshanywhere
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -29,12 +36,18 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import work.keepwriting.core.AvatarShapes
 import work.keepwriting.core.BotManage
+import work.keepwriting.core.ChatBars
 import work.keepwriting.core.GroupManage
 import work.keepwriting.core.Json
+import work.keepwriting.core.TeamHome
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /** 可搜索的 Bot 多选（成员选择与新建群共用）；私有 Bot 不出现在候选中。 */
 @Composable
@@ -55,9 +68,11 @@ private fun MemberChecklist(state: Json.Value.Object?, selected: List<String>, l
 }
 
 /**
- * 群详情页（dsbot-folders 建框架，dsbot-group-manage 补齐）：群名、公告、成员、管理员、回复模式、统一权限、工作文件夹、
- * 侧栏置顶/隐藏、删除。写操作经 manage-write-feedback 通道，服务端拒绝显示原因。
+ * 群详情页（dsbot-folders / dsbot-group-manage / dsbot047-delegations）：
+ * 群名、公告、成员（含 DS-Bot 形象胶囊）、委派记录（对齐网页端 GroupDelegations，不再占聊天顶部）、
+ * 管理员、回复模式、统一权限、工作文件夹、侧栏置顶/隐藏、删除。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun RoomDetailsPage(
     state: Json.Value.Object?,
@@ -65,13 +80,9 @@ fun RoomDetailsPage(
     api: ManageApi,
     onPickFolder: () -> Unit,
     onDeleted: () -> Unit,
-    /** 打开群记忆（dsbot-memory）。 */
     onOpenMemory: () -> Unit = {},
-    /** 打开该群的代审批记录页（dsbot043-approval-review）。 */
     onOpenApprovalReviews: () -> Unit = {},
-    /** 群头像（dsbot043-presets-room-avatar）：hello capabilities 含 room-avatars 时提供设置。 */
     roomAvatars: Boolean = false,
-    /** 打开头像库为该群选照片。 */
     onOpenAvatars: () -> Unit = {},
 ) {
     val room = GroupManage.roomOf(state, roomId)
@@ -85,7 +96,17 @@ fun RoomDetailsPage(
     var error by remember(roomId) { mutableStateOf<String?>(null) }
     var picker by remember { mutableStateOf<String?>(null) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showAllDelegations by remember(roomId) { mutableStateOf(false) }
     val bots = GroupManage.bots(state)
+    val botEntries = remember(state) {
+        state?.let { raw ->
+            work.keepwriting.core.DsbotModels.decodeState(raw)?.let { s ->
+                TeamHome.assemble(s).sections.flatMap { it.entries }.associateBy { it.id }
+            }
+        } ?: emptyMap()
+    }
+    val delegations = remember(state, roomId) { ChatBars.delegations(state, roomId) }
+    val colors = AppColors()
     fun nameOf(id: String) = bots.firstOrNull { it.id == id }?.name ?: id
     fun busy(key: String) = "$roomId:$key" in api.inFlight
     fun act(key: String, endpoint: String, payload: String, onOk: (Json.Value) -> Unit = {}) {
@@ -99,7 +120,6 @@ fun RoomDetailsPage(
         ErrorLine(error) { error = null }
 
         SectionTitle(tr("资料", "Profile"))
-        // 群名：显示用户起的名字；自动名时输入框为空（留空保存即回到自动名）
         EditableField(
             tr("群名（留空则按成员自动命名）", "Name (leave empty to name it after its members)"),
             if (room.named) room.name else "", busy("name"), maxLength = GroupManage.NAME_MAX,
@@ -108,7 +128,6 @@ fun RoomDetailsPage(
             tr("公告", "Notice"), room.notice, busy("notice"), multiline = true,
             problem = { GroupManage.noticeProblem(it)?.let(GroupManage::problemText) },
         ) { act("notice", "update-room", R.notice(roomId, it)) }
-        // 群头像（dsbot043-presets-room-avatar）：能力门控；选择复用头像库，移除发 avatar:null
         if (roomAvatars) {
             ValueRow(
                 tr("群头像", "Group avatar"),
@@ -118,12 +137,148 @@ fun RoomDetailsPage(
         }
 
         SectionTitle(tr("成员（${room.members.size}）", "Members (${room.members.size})"))
-        Text(room.members.joinToString("、") { nameOf(it) }, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 16.dp))
-        TextButton(enabled = !busy("members"), onClick = { picker = "members" }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(tr("管理成员", "Manage members")) }
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        ) {
+            for (mid in room.members) {
+                val entry = botEntries[mid]
+                val look = entry?.look ?: AvatarShapes.lookOf(mid, null, entry?.color)
+                Surface(
+                    color = colors.subtleFill,
+                    shape = RoundedCornerShape(9999.dp),
+                    border = BorderStroke(1.dp, colors.hairline),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.padding(start = 5.dp, end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    ) {
+                        BotAvatar(
+                            look = look,
+                            photo = entry?.avatar,
+                            photoRef = entry?.avatarRef,
+                            botId = mid,
+                            api = api,
+                            size = 20.dp,
+                        )
+                        Text(
+                            nameOf(mid) + if (mid == room.admin) tr(" · 管理员", " · Admin") else "",
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+        }
+        TextButton(enabled = !busy("members"), onClick = { picker = "members" }, modifier = Modifier.padding(horizontal = 8.dp)) {
+            Text(tr("管理成员", "Manage members"))
+        }
         ValueRow(tr("管理员", "Admin"), room.admin?.let { nameOf(it) } ?: tr("无", "None"), enabled = !busy("admin")) { picker = "admin" }
 
+        // 委派记录（对齐 DS-Bot GroupDelegations：收纳到群详情页，手机端默认紧凑显示前 3 条并支持展开）
+        if (delegations.isNotEmpty()) {
+            val ordered = remember(delegations) {
+                val active = delegations.filter { !ChatBars.isTerminalDelegation(it.status) }
+                val settled = delegations.filter { ChatBars.isTerminalDelegation(it.status) }
+                    .sortedByDescending { it.finishedAt ?: it.startedAt ?: 0L }
+                active + settled
+            }
+            val visibleCount = if (showAllDelegations) ordered.size else minOf(3, ordered.size)
+            SectionTitle(tr("委派记录（${ordered.size}）", "Delegations (${ordered.size})"))
+            Surface(
+                color = MaterialTheme.colorScheme.surfaceContainer,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, colors.hairline),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            ) {
+                Column {
+                    ordered.take(visibleCount).forEachIndexed { idx, d ->
+                        if (idx > 0) HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                        val entry = botEntries[d.botId]
+                        val look = entry?.look ?: AvatarShapes.lookOf(d.botId, null, entry?.color)
+                        val isActive = !ChatBars.isTerminalDelegation(d.status)
+                        val statusLabel = ChatBars.delegationStatusLabel(d.status)
+                        val duration = ChatBars.delegationDurationLabel(d.startedAt, d.finishedAt)
+                        val finishedText = d.finishedAt?.let { formatChatTime(it) }
+                        val meta = listOfNotNull(finishedText, duration).joinToString(" · ")
+                        val badgeColor = when {
+                            d.status == "failed" -> MaterialTheme.colorScheme.error
+                            isActive -> colors.workingDot
+                            else -> colors.inkMuted
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                        ) {
+                            BotAvatar(
+                                look = look,
+                                photo = entry?.avatar,
+                                photoRef = entry?.avatarRef,
+                                botId = d.botId,
+                                api = api,
+                                size = 26.dp,
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    nameOf(d.botId),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (meta.isNotEmpty()) {
+                                    Text(
+                                        meta,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = colors.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            Surface(
+                                color = badgeColor.copy(alpha = 0.14f),
+                                shape = RoundedCornerShape(9999.dp),
+                            ) {
+                                Text(
+                                    statusLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = badgeColor,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (ordered.size > 3) {
+                        HorizontalDivider(thickness = 0.5.dp, color = colors.hairline)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { showAllDelegations = !showAllDelegations }
+                                .padding(vertical = 10.dp),
+                        ) {
+                            Text(
+                                if (showAllDelegations) {
+                                    tr("收起", "Show less")
+                                } else {
+                                    tr("展开全部（${ordered.size}）", "Show all (${ordered.size})")
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         SectionTitle(tr("回复方式", "Replies"))
-        // 显示实际生效的模式（与网页端 shownMode 一致）；没有管理员时不能选管理员优先
         val shown = GroupManage.shownMode(room, bots)
         for (m in GroupManage.MODES) {
             val allowed = !busy("mode") && m != shown && (m != "admin" || room.admin != null)
@@ -138,7 +293,6 @@ fun RoomDetailsPage(
                 }
             }
         }
-        // 聊天背景（dsbot043-appearance）：群自身背景（颜色/渐变/清除；0.3.10 远端不显示）
         ChatBackgroundRow(state, botId = null, roomId = roomId, api = api)
 
         val roomReviewCount = if (work.keepwriting.core.ApprovalReview.isSupported(state)) {
@@ -239,7 +393,6 @@ fun RoomDetailsPage(
 private fun MembersDialog(state: Json.Value.Object?, room: GroupManage.Room, onDismiss: () -> Unit, onSave: (List<String>) -> Unit) {
     val selected = remember(room.id) { mutableStateListOf<String>().apply { addAll(room.members) } }
     var tried by remember { mutableStateOf(false) }
-    // 管理员离开群时服务端会清空管理员，这里提示而不拦截；人数不对时拦截
     val problem = GroupManage.memberProblem(selected.toList(), null)
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize()) {
@@ -249,7 +402,6 @@ private fun MembersDialog(state: Json.Value.Object?, room: GroupManage.Room, onD
                     Text(tr("成员（${selected.size}）", "Members (${selected.size})"), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
                     TextButton(onClick = {
                         tried = true
-                        // 没有改动直接关闭，不发请求
                         if (selected.toSet() == room.members.toSet()) onDismiss() else if (problem == null) onSave(selected.toList())
                     }) { Text(tr("保存", "Save")) }
                 }
@@ -266,7 +418,6 @@ private fun MembersDialog(state: Json.Value.Object?, room: GroupManage.Room, onD
 @Composable
 fun NewRoomPage(state: Json.Value.Object?, api: ManageApi, onCreated: (String) -> Unit) {
     val bots = GroupManage.candidates(state, "")
-    // 默认管理员：第一个 Main Bot（与上游 defaultAdmin 一致），没有则第一个 Bot
     var admin by remember { mutableStateOf<String?>(null) }
     val effectiveAdmin = admin ?: bots.firstOrNull { it.isMain }?.id ?: bots.firstOrNull()?.id
     val others = remember { mutableStateListOf<String>() }

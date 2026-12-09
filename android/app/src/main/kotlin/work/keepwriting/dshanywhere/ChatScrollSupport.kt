@@ -1,134 +1,267 @@
 package work.keepwriting.dshanywhere
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import work.keepwriting.core.JumpButton
-import work.keepwriting.core.ScrollDistance
-import work.keepwriting.core.ScrollMemory
+import work.keepwriting.core.ReverseScrollDistance
+import work.keepwriting.core.ScrollAnchorMemory
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
-/** 每个聊天一份「回到最新」状态（阈值约 600dp）；页面据其 away 决定流式输出时是否自动跟随。 */
+/** 反向布局索引 0 固定底部锚点的高度（与列表内 Spacer(4.dp) 一致）。 */
+internal val CHAT_BOTTOM_ANCHOR_DP = 4.dp
+
+/**
+ * 每个聊天一份「回到最新」状态（对齐 DS-Bot 网页端 25px 贴底阈值，移动端取 32dp）：
+ * 离开底缘超过 32dp 即判为离底，不再被流式输出或新消息拽回底部。
+ */
 @Composable
 fun rememberJumpButton(chatId: String): JumpButton {
-    val thresholdPx = with(LocalDensity.current) { 600.dp.toPx() }
+    val thresholdPx = with(LocalDensity.current) { 32.dp.toPx() }
     return remember(chatId) { JumpButton(thresholdPx) }
 }
 
 /**
- * 聊天列表的滚动辅助（dsbot-chat-cache），私聊与群聊共用：
- * - [restoreSignal] 在页面进入后变化时，恢复属于当前聊天的缓存滚动位置（首次组合时的旧信号忽略）；
- *   离开页面时经 [onSave] 保存当前位置；
- * - 离底约 600dp 时右下显示「回到最新」，期间末尾新增的条目计入「N 条新消息」；停在底部附近、
- *   或新增的是本机刚发出的消息（[lastIsMine]）时自动跟随到最新；流式期间（[freezeAway]）冻结离底判断。
- * [rowKeys] 为页面在组合期间读出的当前行 key 序列（不可变）：末尾 key 变化且旧末尾仍在列表中视为末尾新增，整体替换不计。
+ * 反向贴底聊天列表（LazyColumn reverseLayout = true，索引 0 为固定底部锚点）的滚动定位与
+ * DS-Bot 风格「回到最新 / N 条新消息」浮层，私聊与群聊共用：
+ * - 索引 0 为固定 `"bottom-anchor"`：停在底部时流式增长、新消息追加、键盘弹出自然向上推开，零跳动；
+ * - 上翻离底（>32dp）阅读历史时，新增消息与流式只插在视口下方，Compose 按可见行 key 自动保位、绝不拉回；
+ * - 更早消息追加到反向列表末尾（视觉顶部），已有行下标不变，阅读位置纹丝不动；
+ * - 离开聊天时按「是否贴底 / 最靠底可见消息行 key + 偏移」保存锚点，重进精确复位；
+ * - 离底无新消息显示居中圆形下箭头按钮（网页端 `.bt-to-bottom`），有新消息显示强调色胶囊（`.bt-news`）。
  */
 @Composable
 fun BoxScope.ChatScrollSupport(
     chatId: String,
     listState: LazyListState,
     jump: JumpButton,
+    /** 按时间从旧到新的行 key 序列（不可变快照）。 */
     rowKeys: List<Long>,
+    /** 索引 0 底部锚点 + 流式/活动行 + 发送箱占用的底部前置项总数，用于换算反向列表下标。 */
+    bottomPrefixCount: Int,
     lastIsMine: Boolean,
     restoreSignal: Int,
-    restorePosition: () -> Pair<String, ScrollMemory.Position>?,
-    onSave: (index: Int, offset: Int) -> Unit,
-    /** 流式气泡在列表下方占高、压缩视口期间为 true：此时不更新离底判断，免得停在底部也被判为离开。 */
-    freezeAway: () -> Boolean = { false },
+    restoreAnchor: () -> Pair<String, ScrollAnchorMemory.Anchor>?,
+    onSave: (atBottom: Boolean, rowKey: Long?, offsetPx: Int) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var label by remember(chatId) { mutableStateOf<String?>(null) }
+    val density = LocalDensity.current
+    val reducedMotion = rememberReducedMotion()
+    val anchorHeightPx = with(density) { CHAT_BOTTOM_ANCHOR_DP.toPx() }
+    val farFallbackPx = with(density) { 240.dp.toPx() }
+
+    var away by remember(chatId) { mutableStateOf(jump.away) }
+    var newCount by remember(chatId) { mutableIntStateOf(jump.newCount) }
+    var pillLabel by remember(chatId) { mutableStateOf<String?>(jump.label()) }
+
+    fun syncJumpUi() {
+        away = jump.away
+        newCount = jump.newCount
+        pillLabel = jump.label()
+    }
+
+    val latestRowKeys by rememberUpdatedState(rowKeys)
+    val latestPrefix by rememberUpdatedState(bottomPrefixCount)
+    val latestOnSave by rememberUpdatedState(onSave)
 
     // 进入页面时已存在的信号值属于上一次进入，不据此恢复
     val initialRestore = remember(chatId) { restoreSignal }
-    LaunchedEffect(restoreSignal) {
+    LaunchedEffect(chatId, restoreSignal) {
         if (restoreSignal == initialRestore) return@LaunchedEffect
-        val (id, pos) = restorePosition() ?: return@LaunchedEffect
-        if (id == chatId) listState.scrollToItem(pos.index, pos.offset)
-    }
-    DisposableEffect(chatId) {
-        onDispose { onSave(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset) }
-    }
-
-    LaunchedEffect(listState, jump) {
-        snapshotFlow {
-            if (freezeAway()) return@snapshotFlow null
-            val info = listState.layoutInfo
-            val visible = info.visibleItemsInfo
-            val last = visible.lastOrNull()
-            if (last == null) {
-                0f
-            } else {
-                ScrollDistance.belowPx(
-                    totalItems = info.totalItemsCount,
-                    lastVisibleIndex = last.index,
-                    lastVisibleBottomPx = last.offset + last.size,
-                    viewportEndPx = info.viewportEndOffset,
-                    averageItemPx = visible.sumOf { it.size }.toFloat() / visible.size,
-                )
+        val (id, anchor) = restoreAnchor() ?: return@LaunchedEffect
+        if (id != chatId) return@LaunchedEffect
+        if (anchor.atBottom || anchor.rowKey == null) {
+            jump.onJumped()
+            syncJumpUi()
+            listState.scrollToItem(0, 0)
+            jump.onJumpEnded()
+        } else {
+            val keys = latestRowKeys
+            val chronologicalIdx = keys.indexOf(anchor.rowKey)
+            if (chronologicalIdx >= 0) {
+                val reversedIdx = keys.lastIndex - chronologicalIdx
+                val targetIndex = (latestPrefix + reversedIdx).coerceAtLeast(0)
+                listState.scrollToItem(targetIndex, anchor.offsetPx.coerceAtLeast(0))
             }
-        }.collect { distance ->
-            if (distance == null) return@collect
-            jump.onDistance(distance)
-            label = jump.label()
         }
     }
 
-    // rowKeys 由页面在组合期间（快照隔离）读出：控制器在 executor 线程改 rows，协程里直接遍历
-    // SnapshotStateList 会与之并发而 ConcurrentModificationException 闪退
+    DisposableEffect(chatId) {
+        onDispose {
+            if (!jump.away) {
+                latestOnSave(true, null, 0)
+            } else {
+                val visible = listState.layoutInfo.visibleItemsInfo
+                val firstIdx = listState.firstVisibleItemIndex
+                val firstInfo = visible.firstOrNull { it.index == firstIdx }
+                val firstKey = firstInfo?.key as? Long
+                if (firstKey != null) {
+                    latestOnSave(false, firstKey, listState.firstVisibleItemScrollOffset)
+                } else {
+                    val fallbackRow = visible.firstOrNull { it.key is Long }
+                    if (fallbackRow != null) {
+                        latestOnSave(false, fallbackRow.key as Long, 0)
+                    } else {
+                        latestOnSave(true, null, 0)
+                    }
+                }
+            }
+        }
+    }
+
+    // 精确离底距离监听：无估算漂移，上翻超过 32dp 立即解除贴底
+    LaunchedEffect(listState, jump) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            ReverseScrollDistance.belowPx(
+                totalItems = info.totalItemsCount,
+                firstVisibleIndex = listState.firstVisibleItemIndex,
+                firstVisibleOffsetPx = listState.firstVisibleItemScrollOffset,
+                bottomAnchorHeightPx = anchorHeightPx,
+                fallbackFarPx = farFallbackPx,
+            )
+        }.collect { distance ->
+            jump.onDistance(distance)
+            syncJumpUi()
+        }
+    }
+
+    // 末尾新增检测：离底时只计数不滚动；贴底或自己刚发的消息确保留在底部（已在 (0,0) 则零动画）
     val lastKey = rowKeys.lastOrNull()
     var prevLastKey by remember(chatId) { mutableStateOf(lastKey) }
-    LaunchedEffect(lastKey) {
+    LaunchedEffect(chatId, lastKey) {
         val prev = prevLastKey
         prevLastKey = lastKey
         if (prev == null || lastKey == null || prev == lastKey) return@LaunchedEffect
-        val keys = rowKeys
+        val keys = latestRowKeys
         val prevIndex = keys.indexOf(prev)
-        if (prevIndex < 0) return@LaunchedEffect // 整体替换（换聊天、缓存上屏）：不计数不跟随
+        if (prevIndex < 0) return@LaunchedEffect // 整体替换（换聊天、切分段）：不计数不强拉
         val appended = keys.size - 1 - prevIndex
+        if (appended <= 0) return@LaunchedEffect
         if (jump.away && !lastIsMine) {
             jump.onAppended(appended)
-            label = jump.label()
+            syncJumpUi()
         } else {
+            val alreadyPinned = listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0
             jump.onJumped()
-            label = null
+            syncJumpUi()
+            if (!alreadyPinned) {
+                try {
+                    if (reducedMotion) listState.scrollToItem(0, 0)
+                    else listState.animateScrollToItem(0, 0)
+                } finally {
+                    jump.onJumpEnded()
+                }
+            } else {
+                jump.onJumpEnded()
+            }
+        }
+    }
+
+    val colors = AppColors()
+    val jumpAction: () -> Unit = {
+        jump.onJumped()
+        syncJumpUi()
+        scope.launch {
             try {
-                listState.animateScrollToItem(keys.size)
+                if (reducedMotion) listState.scrollToItem(0, 0)
+                else listState.animateScrollToItem(0, 0)
             } finally {
                 jump.onJumpEnded()
             }
         }
     }
 
-    label?.let { text ->
-        ExtendedFloatingActionButton(
-            onClick = {
-                jump.onJumped()
-                label = null
-                scope.launch {
-                    try {
-                        listState.animateScrollToItem(rowKeys.size)
-                    } finally {
-                        jump.onJumpEnded() // 动画完成或被上滑打断都恢复正常判断
+    AnimatedVisibility(
+        visible = away,
+        enter = if (reducedMotion) fadeIn() else fadeIn() + scaleIn(initialScale = 0.88f),
+        exit = if (reducedMotion) fadeOut() else fadeOut() + scaleOut(targetScale = 0.88f),
+        modifier = Modifier
+            .align(Alignment.BottomCenter)
+            .padding(bottom = 10.dp),
+    ) {
+        if (newCount > 0) {
+            // DS-Bot 强调色新消息胶囊（.bt-news）
+            val label = pillLabel ?: tr("$newCount 条新消息", "$newCount new messages")
+            Surface(
+                onClick = jumpAction,
+                color = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(9999.dp),
+                shadowElevation = 4.dp,
+                modifier = Modifier.minimumInteractiveComponentSize(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    ArrowDownIcon(MaterialTheme.colorScheme.onPrimary, desc = null)
+                    Text(label, style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        } else {
+            // DS-Bot 居中圆形回到底部浮钮（.bt-to-bottom）：视觉 38dp，触控区 ≥48dp
+            val desc = tr("回到最新", "Jump to latest")
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .semantics {
+                        contentDescription = desc
+                        role = Role.Button
+                    },
+            ) {
+                Surface(
+                    onClick = jumpAction,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    shape = CircleShape,
+                    border = BorderStroke(1.dp, colors.cardBorder),
+                    shadowElevation = 4.dp,
+                    modifier = Modifier.size(38.dp),
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        ArrowDownIcon(MaterialTheme.colorScheme.onSurface, desc = null)
                     }
                 }
-            },
-            modifier = Modifier.align(Alignment.BottomEnd).padding(12.dp),
-        ) { Text(text) }
+            }
+        }
     }
 }

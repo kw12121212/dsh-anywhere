@@ -1,7 +1,5 @@
 package work.keepwriting.dshanywhere
 
-import android.os.Build
-import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +10,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -23,38 +22,46 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import work.keepwriting.core.JumpButton
 import work.keepwriting.core.Outbox
 
 /**
- * 发送箱本地行（dsbot-outbox-retry）：渲染在聊天末尾的用户气泡，发送中显示「发送中…」，
- * 已发送待确认显示「已发送，等待确认」与「删除」，未发送显示「未发送，点按重试」与「删除」。重试与删除经控制器在 executor 上执行。
+ * 发送箱本地行（dsbot-outbox-retry）：在反向贴底列表中倒序渲染在最新消息之下（最接近底部锚点），
+ * 发送中显示「发送中…」，已发送待确认显示「已发送，等待确认」与「删除」，未发送显示「未发送，点按重试」与「删除」。
  */
 fun LazyListScope.outboxItems(
     entries: List<Outbox.Entry>,
     onRetry: (Long) -> Unit,
     onDelete: (Long) -> Unit,
+    reversed: Boolean = true,
 ) {
-    items(entries, key = { "outbox-${it.id}" }) { entry ->
+    val ordered = if (reversed) entries.asReversed() else entries
+    items(ordered, key = { "outbox-${it.id}" }) { entry ->
         Box(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 3.dp), contentAlignment = Alignment.CenterEnd) {
             Column(horizontalAlignment = Alignment.End) {
                 Surface(
                     color = if (entry.state == Outbox.State.FAILED) {
                         MaterialTheme.colorScheme.errorContainer
                     } else {
-                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f)
+                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f)
                     },
-                    shape = MaterialTheme.shapes.medium,
-                    modifier = Modifier.widthIn(max = 320.dp),
+                    contentColor = if (entry.state == Outbox.State.FAILED) {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    } else {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    },
+                    shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 5.dp),
+                    modifier = Modifier.padding(start = 44.dp),
                 ) {
-                    Text(entry.display, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                    Text(entry.display, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp))
                 }
                 when (entry.state) {
                     Outbox.State.SENDING -> Text(
                         tr("发送中…", "Sending…"),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp, end = 4.dp),
                     )
-                    // 请求已成功、服务端消息尚未对上：提供删除作为退出路径（从不自动重发）
                     Outbox.State.SENT -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             tr("已发送，等待确认", "Sent, waiting for confirmation"),
@@ -79,16 +86,28 @@ fun LazyListScope.outboxItems(
     }
 }
 
-/** 发送后滚到列表末尾（本地行在 rows 之后），成功时给一次轻触感反馈。 */
+/** 自己发送后回到贴底（反向布局中索引 0 即底部），成功时给一次轻触感反馈。 */
 @Composable
-fun OutboxEffects(listState: LazyListState, sendScrollSignal: Int, sentSignal: Int) {
-    // 信号存在控制器上、跨页面保留：只响应进入本页之后的变化（进页不重复震动、不跳到底）
+fun OutboxEffects(
+    listState: LazyListState,
+    sendScrollSignal: Int,
+    sentSignal: Int,
+    jump: JumpButton? = null,
+) {
     val initialScroll = remember { sendScrollSignal }
     val initialSent = remember { sentSignal }
+    val reducedMotion = rememberReducedMotion()
     LaunchedEffect(sendScrollSignal) {
         if (sendScrollSignal != initialScroll) {
-            val last = listState.layoutInfo.totalItemsCount - 1
-            if (last >= 0) listState.animateScrollToItem(last)
+            jump?.onJumped()
+            try {
+                if (listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0) {
+                    if (reducedMotion) listState.scrollToItem(0, 0)
+                    else listState.animateScrollToItem(0, 0)
+                }
+            } finally {
+                jump?.onJumpEnded()
+            }
         }
     }
     val view = LocalView.current

@@ -1,65 +1,78 @@
 package work.keepwriting.dshanywhere
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.width
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.material3.SmallFloatingActionButton
-import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Surface
-import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.key
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import work.keepwriting.core.AvatarShapes
 import work.keepwriting.core.TeamHome
+import work.keepwriting.core.TeamPreview
 import work.keepwriting.core.TeamSections
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /**
- * 团队页（dsbot-team-home）：分组列表（字段存在时显示、缺失降级）、搜索、空团队首次
- * 创建引导。待办（审批/提问/卡片）直接在对应对话行的标签位提示；DS-Bot 0.4.3 远端
- * （state 含 live.inbox）在顶部操作行提供「需要你处理」统一收件箱入口与计数角标，
- * 0.3.10 与 0.3.6 隐藏。数据来自 NativeShellConnection 的 team 缓存，本页无网络逻辑。
+ * 团队页（对齐 DS-Bot 现代质感并针对手机窄屏优化）：
+ * - 紧凑柔底胶囊搜索栏；
+ * - DS-Bot 矢量形象头像（23 种造型 + 19 色）与群聊成员叠放头像；
+ * - 手机信息密度优化：首行「名称 + Main/私有徽标 + 右对齐最近时间」，次行「净化后的单行预览 + 待处理计数/未读点」；
+ * - Main Bot 以柔和卡片突出展示；保留下拉刷新、右滑已读/左滑置顶（含 key(id, unreadNow) 重建）、长按面板与 FAB 新建菜单。
  */
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
@@ -68,36 +81,24 @@ fun TeamPage(
     onRefresh: () -> Unit = {},
     team: TeamHome.Team?,
     onOpenChat: (botId: String?) -> Unit,
-    /** 本机计算的未读（dsbot-read-state）；组合期间调用以订阅已读状态。 */
     isUnread: (TeamHome.Entry) -> Boolean = { false },
-    /** 新建 Bot（dsbot-bot-manage）。 */
     onNewBot: () -> Unit = {},
-    /** 新建群聊（dsbot-group-manage）。 */
     onNewRoom: () -> Unit = {},
-    /** 头像引用解析（dsbot043-presets-room-avatar）：0.4.3 imageRef 经只读 avatar 端点取回；null 时仅显示内嵌形态。 */
     avatarApi: ManageApi? = null,
-    /** 条目详情（android-team-home）：长按菜单进入 Bot/群详情页。 */
     onOpenDetails: (String) -> Unit = {},
-    /** 置顶/取消置顶（android-team-home）：经 set-flags {id, pinned}；失败回调可读原因。 */
     onSetPinned: (TeamHome.Entry, Boolean, (String) -> Unit) -> Unit = { _, _, _ -> },
-    /** 标记已读（android-team-home）：写本机已读状态。 */
     onMarkRead: (TeamHome.Entry) -> Unit = {},
-    /** 列表状态上提（android-team-home）：连接层持有，进出聊天保持滚动位置。 */
-    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
-    /** 搜索词上提（android-team-home）：连接层持有，返回保持。 */
+    listState: LazyListState = rememberLazyListState(),
     query: String = "",
     onQueryChange: (String) -> Unit = {},
-    /** 团队分组（dsbot-sidebar-sections）。 */
     sections: List<TeamSections.Section> = emptyList(),
     onCreateSection: (name: String, onError: (String) -> Unit) -> Unit = { _, _ -> },
     onToggleSection: (id: String, collapsed: Boolean, onError: (String) -> Unit) -> Unit = { _, _, _ -> },
     onMoveToSection: (entryId: String, sectionId: String?, onError: (String) -> Unit) -> Unit = { _, _, _ -> },
     onManageSections: () -> Unit = {},
-    /** 团队的 DSH Agent（dsbot-member-agents；远端未声明 agents 能力时为空）。 */
     agents: List<work.keepwriting.core.DshAgents.Agent> = emptyList(),
     agentRunning: (String) -> Boolean = { false },
     canAddAgent: Boolean = false,
-    /** 添加 DSH Agent；参数为失败回调（可读原因）。 */
     onAddAgent: (onError: (String) -> Unit) -> Unit = {},
     onOpenAgent: (String) -> Unit = {},
 ) {
@@ -106,104 +107,127 @@ fun TeamPage(
     var creatingSection by remember { mutableStateOf(false) }
     var entryMenu by remember { mutableStateOf<TeamHome.Entry?>(null) }
     var movingEntry by remember { mutableStateOf<TeamHome.Entry?>(null) }
-    // Box 承载 FAB（android-team-home）：新建类入口收进右下角 FAB 菜单
     var fabOpen by remember { mutableStateOf(false) }
+    val colors = AppColors()
+
+    // 预构建全队 Bot 形象表，供群聊行渲染成员叠放头像
+    val botLookById = remember(team) {
+        team?.sections.orEmpty()
+            .flatMap { it.entries }
+            .filter { it.kind == TeamHome.Entry.Kind.BOT }
+            .associate { it.id to (it.look ?: AvatarShapes.lookOf(it.id, null, it.color)) }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-    Column(modifier = Modifier.fillMaxSize()) {
-        if (team != null) {
-            agentError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp)) }
-            ErrorLine(sectionError) { sectionError = null }
-            for (a in agents) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clickable { onOpenAgent(a.id) }.padding(horizontal = 16.dp, vertical = 10.dp),
-                ) {
-                    // DSH Agent 图标（android-team-home）：核心集无对应字形，自绘终端提示符（icons-core-only 先例）
-                    AgentGlyphIcon(MaterialTheme.colorScheme.primary, Modifier.padding(end = 12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(a.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            if (agentRunning(a.id)) tr("工作中", "Working") else tr("DSH Agent · ${a.sessions.size} 个会话", "DSH Agent · ${a.sessions.size} sessions"),
-                            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+        Column(modifier = Modifier.fillMaxSize()) {
+            // DS-Bot 柔底胶囊搜索栏（手机端紧凑高度，给列表留足首屏空间）
+            TeamSearchPill(
+                query = query,
+                onQueryChange = onQueryChange,
+                placeholder = stringResource(R.string.team_search_hint),
+            )
+            if (team != null) {
+                agentError?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp))
+                }
+                ErrorLine(sectionError) { sectionError = null }
+                for (a in agents) {
+                    val running = agentRunning(a.id)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onOpenAgent(a.id) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                    ) {
+                        Surface(
+                            color = colors.subtleFill,
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, colors.hairline),
+                            modifier = Modifier.size(42.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                AgentGlyphIcon(MaterialTheme.colorScheme.primary)
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(a.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                if (running) tr("工作中", "Working") else tr("DSH Agent · ${a.sessions.size} 个会话", "DSH Agent · ${a.sessions.size} sessions"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (running) colors.workingDot else colors.inkMuted,
+                            )
+                        }
                     }
                 }
             }
-        }
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(stringResource(R.string.team_search_hint)) },
-            singleLine = true,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-        )
-        androidx.compose.material3.pulltorefresh.PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            // 刷新指示（android-state-feedback）：m3 1.4 的 indicator 槽仅手势驱动，外部 isRefreshing 的指示经内容覆盖呈现
-            if (isRefreshing) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter).padding(top = 8.dp),
-                )
-            }
-            when {
-                team == null -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
-                team.isEmpty && sections.isEmpty() -> EmptyTeamGuide()
-                else -> TeamList(
-                    team = TeamHome.search(team, query),
-                    searching = query.isNotBlank(),
-                    onOpenChat = onOpenChat,
-                    isUnread = isUnread,
-                    onToggleSection = { id, collapsed -> sectionError = null; onToggleSection(id, collapsed) { sectionError = it } },
-                    onManageSections = onManageSections,
-                    onLongPressEntry = { e -> entryMenu = e },
-                    avatarApi = avatarApi,
-                    listState = listState,
-                    onMarkRead = onMarkRead,
-                    onSetPinned = onSetPinned,
-                    onError = { sectionError = it },
-                )
+            androidx.compose.material3.pulltorefresh.PullToRefreshBox(
+                isRefreshing = isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                if (isRefreshing) {
+                    androidx.compose.material3.CircularProgressIndicator(
+                        modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+                    )
+                }
+                when {
+                    team == null -> work.keepwriting.dshanywhere.ui.components.ListSkeleton()
+                    team.isEmpty && sections.isEmpty() -> EmptyTeamGuide()
+                    else -> TeamList(
+                        team = TeamHome.search(team, query),
+                        botLookById = botLookById,
+                        searching = query.isNotBlank(),
+                        onOpenChat = onOpenChat,
+                        isUnread = isUnread,
+                        onToggleSection = { id, collapsed -> sectionError = null; onToggleSection(id, collapsed) { sectionError = it } },
+                        onManageSections = onManageSections,
+                        onLongPressEntry = { e -> entryMenu = e },
+                        avatarApi = avatarApi,
+                        listState = listState,
+                        onMarkRead = onMarkRead,
+                        onSetPinned = onSetPinned,
+                        onError = { sectionError = it },
+                    )
+                }
             }
         }
-    }
-    // FAB 与展开菜单（android-team-home，决策 fab-create-menu）：新建 Bot/群聊/分组（及可添加时的 DSH Agent）
-    if (fabOpen) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
-                .clickable(onClick = { fabOpen = false }),
-        )
-        Column(
-            horizontalAlignment = Alignment.End,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier
-                .align(androidx.compose.ui.Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 96.dp),
-        ) {
-            if (canAddAgent) {
-                FabMenuItem(label = tr("＋ DSH Agent", "+ DSH Agent"), icon = { tint -> AgentGlyphIcon(tint) }) { fabOpen = false; agentError = null; onAddAgent { agentError = it } }
+        if (fabOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.32f))
+                    .clickable(onClick = { fabOpen = false }),
+            )
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 92.dp),
+            ) {
+                if (canAddAgent) {
+                    FabMenuItem(label = tr("＋ DSH Agent", "+ DSH Agent"), icon = { tint -> AgentGlyphIcon(tint) }) { fabOpen = false; agentError = null; onAddAgent { agentError = it } }
+                }
+                FabMenuItem(label = tr("＋ 新建分组", "+ New section"), icon = { tint -> DocIcon(tint, desc = null) }) { fabOpen = false; sectionError = null; creatingSection = true }
+                FabMenuItem(label = tr("＋ 新建群聊", "+ New group"), icon = { tint -> GalleryIcon(tint, desc = null) }) { fabOpen = false; onNewRoom() }
+                FabMenuItem(label = tr("＋ 新建 Bot", "+ New Bot"), icon = { tint -> NewPartIcon(tint, desc = null) }) { fabOpen = false; onNewBot() }
             }
-            FabMenuItem(label = tr("＋ 新建分组", "+ New section"), icon = { tint -> DocIcon(tint, desc = null) }) { fabOpen = false; sectionError = null; creatingSection = true }
-            FabMenuItem(label = tr("＋ 新建群聊", "+ New group"), icon = { tint -> GalleryIcon(tint, desc = null) }) { fabOpen = false; onNewRoom() }
-            FabMenuItem(label = tr("＋ 新建 Bot", "+ New Bot"), icon = { tint -> NewPartIcon(tint, desc = null) }) { fabOpen = false; onNewBot() }
         }
-    }
-    // 骨架态（team == null）不显示 FAB：列表尚未就绪时无新建动作可达
-    if (team != null) {
-        FloatingActionButton(
-            onClick = { fabOpen = !fabOpen },
-            modifier = Modifier
-                .align(androidx.compose.ui.Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 24.dp),
-        ) {
-            Icon(if (fabOpen) Icons.Filled.Close else Icons.Filled.Add, contentDescription = tr("新建", "Create"))
+        if (team != null) {
+            FloatingActionButton(
+                onClick = { fabOpen = !fabOpen },
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = CircleShape,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 18.dp, bottom = 20.dp),
+            ) {
+                Icon(if (fabOpen) Icons.Filled.Close else Icons.Filled.Add, contentDescription = tr("新建", "Create"))
+            }
         }
-    }
     }
     if (creatingSection) {
         SectionNameDialog(
@@ -216,10 +240,16 @@ fun TeamPage(
             onDismiss = { creatingSection = false },
         )
     }
-    // 长按底部菜单（android-team-home，决策 longpress-sheet-actions）：置顶/标记已读/移到分组/详情；Main Bot 无置顶项
     entryMenu?.let { e ->
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { entryMenu = null }) {
-            Text(e.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+            ) {
+                EntryAvatar(e, botLookById, avatarApi, size = 32.dp)
+                Text(e.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             if (!e.isMain) {
                 SheetActionRow(icon = { tint -> PinIcon(tint, desc = null) }, label = if (e.pinned) tr("取消置顶", "Unpin") else tr("置顶", "Pin")) {
                     entryMenu = null; onSetPinned(e, !e.pinned) { sectionError = it }
@@ -247,10 +277,73 @@ fun TeamPage(
     }
 }
 
+@Composable
+private fun TeamSearchPill(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    placeholder: String,
+) {
+    val colors = AppColors()
+    Surface(
+        color = colors.subtleFill,
+        shape = RoundedCornerShape(9999.dp),
+        border = BorderStroke(1.dp, colors.hairline),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, end = if (query.isNotEmpty()) 2.dp else 14.dp)
+                .height(42.dp),
+        ) {
+            Icon(
+                Icons.Filled.Search,
+                contentDescription = null,
+                tint = colors.inkMuted,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(
+                        placeholder,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQueryChange("") }) {
+                    Icon(
+                        Icons.Filled.Close,
+                        contentDescription = tr("清除搜索", "Clear search"),
+                        tint = colors.inkMuted,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun TeamList(
     team: TeamHome.Team,
+    botLookById: Map<String, AvatarShapes.Look>,
     searching: Boolean,
     onOpenChat: (String?) -> Unit,
     isUnread: (TeamHome.Entry) -> Boolean,
@@ -258,22 +351,27 @@ private fun TeamList(
     onManageSections: () -> Unit,
     onLongPressEntry: (TeamHome.Entry) -> Unit,
     avatarApi: ManageApi? = null,
-    listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
+    listState: LazyListState = rememberLazyListState(),
     onMarkRead: (TeamHome.Entry) -> Unit = {},
     onSetPinned: (TeamHome.Entry, Boolean, (String) -> Unit) -> Unit = { _, _, _ -> },
     onError: (String) -> Unit = {},
 ) {
     val sections = team.sections
+    val colors = AppColors()
     if (searching && sections.all { it.entries.isEmpty() }) {
-        androidx.compose.foundation.layout.Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             work.keepwriting.dshanywhere.ui.components.StatusPanel(
                 title = stringResource(R.string.team_search_empty),
-                icon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
+                icon = { Icon(Icons.Filled.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
             )
         }
         return
     }
-    LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
+    LazyColumn(
+        state = listState,
+        contentPadding = PaddingValues(bottom = 88.dp),
+        modifier = Modifier.fillMaxSize(),
+    ) {
         sections.forEach { sec ->
             if ((sec.id == null || searching) && sec.entries.isEmpty()) return@forEach
             item(key = "sec:${sec.id ?: "_ungrouped"}") {
@@ -289,195 +387,272 @@ private fun TeamList(
                                 onClick = { onToggleSection(id, !sec.collapsed) },
                                 onLongClick = onManageSections,
                             )
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
                     ) {
                         Text(
                             tr("$mark ${sec.name}（${sec.entries.size}）", "$mark ${sec.name} (${sec.entries.size})"),
                             style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.inkMuted,
                         )
                     }
                 } else {
                     Text(
                         sec.name,
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.inkMuted,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
                     )
                 }
             }
             if (sec.id == null || !sec.collapsed || searching) {
                 items(sec.entries, key = { it.id }) { e ->
                     val unreadNow = isUnread(e)
-                    // key 含未读态（评审修复）：m3 1.4 的 draggable anchors 不随 enable 方向动态切换重建
-                    // （运行期 enableDismissFromStartToEnd false→true 后正锚缺失，confirmValueChange 不再触发），
-                    // 未读翻转时整体重建滑动组件，保证右滑标记已读在「后变得未读」的行上生效
+                    // 保留 key(e.id, unreadNow) 重建 SwipeToDismissBox，防止 m3 1.4 锚点方向失效（m3-swipe-enable-dynamic-rebuild）
                     key(e.id, unreadNow) {
-                    // 行内滑动（android-team-home，决策 swipe-actions）：右滑标记已读、左滑置顶/取消置顶；
-                    // confirmValueChange 返回 false 拒绝态变化即回位（不真删除行），只在水平命中时接管（swipe-dfa893）
-                    val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
-                        confirmValueChange = { v ->
-                            when (v) {
-                                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> if (unreadNow) onMarkRead(e)
-                                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> onSetPinned(e, !e.pinned) { onError(it) }
-                                else -> {}
-                            }
-                            false
-                        },
-                    )
-                    androidx.compose.material3.SwipeToDismissBox(
-                        state = dismissState,
-                        enableDismissFromStartToEnd = unreadNow,
-                        // Main Bot 不可置顶（排序本就第一）：左滑方向禁用
-                        enableDismissFromEndToStart = !e.isMain,
-                        backgroundContent = {
-                            val dir = dismissState.dismissDirection
-                            val (bg, label) = when (dir) {
-                                androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer to tr("标记已读", "Mark as read")
-                                androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.secondaryContainer to (if (e.pinned) tr("取消置顶", "Unpin") else tr("置顶", "Pin"))
-                                else -> androidx.compose.ui.graphics.Color.Transparent to ""
-                            }
-                            Box(modifier = Modifier.fillMaxSize().background(bg, RoundedCornerShape(12.dp)).padding(horizontal = 20.dp), contentAlignment = if (dir == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) androidx.compose.ui.Alignment.CenterEnd else androidx.compose.ui.Alignment.CenterStart) {
-                                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                        },
-                    ) {
-                        TeamEntryRow(
-                            e = e,
-                            unread = unreadNow,
-                            onClick = { onOpenChat(e.id) },
-                            onLongClick = { onLongPressEntry(e) },
-                            avatarApi = avatarApi,
+                        val dismissState = androidx.compose.material3.rememberSwipeToDismissBoxState(
+                            confirmValueChange = { v ->
+                                when (v) {
+                                    androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> if (unreadNow) onMarkRead(e)
+                                    androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> onSetPinned(e, !e.pinned) { onError(it) }
+                                    else -> {}
+                                }
+                                false
+                            },
                         )
-                    }
+                        androidx.compose.material3.SwipeToDismissBox(
+                            state = dismissState,
+                            enableDismissFromStartToEnd = unreadNow,
+                            enableDismissFromEndToStart = !e.isMain,
+                            backgroundContent = {
+                                val dir = dismissState.dismissDirection
+                                val (bg, label) = when (dir) {
+                                    androidx.compose.material3.SwipeToDismissBoxValue.StartToEnd -> MaterialTheme.colorScheme.primaryContainer to tr("标记已读", "Mark as read")
+                                    androidx.compose.material3.SwipeToDismissBoxValue.EndToStart -> MaterialTheme.colorScheme.secondaryContainer to (if (e.pinned) tr("取消置顶", "Unpin") else tr("置顶", "Pin"))
+                                    else -> Color.Transparent to ""
+                                }
+                                Box(
+                                    modifier = Modifier.fillMaxSize().background(bg, RoundedCornerShape(14.dp)).padding(horizontal = 20.dp),
+                                    contentAlignment = if (dir == androidx.compose.material3.SwipeToDismissBoxValue.EndToStart) Alignment.CenterEnd else Alignment.CenterStart,
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            },
+                        ) {
+                            TeamEntryRow(
+                                e = e,
+                                botLookById = botLookById,
+                                unread = unreadNow,
+                                onClick = { onOpenChat(e.id) },
+                                onLongClick = { onLongPressEntry(e) },
+                                avatarApi = avatarApi,
+                            )
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun EntryAvatar(
+    e: TeamHome.Entry,
+    botLookById: Map<String, AvatarShapes.Look>,
+    avatarApi: ManageApi?,
+    size: androidx.compose.ui.unit.Dp,
+) {
+    if (e.kind == TeamHome.Entry.Kind.ROOM) {
+        val memberLooks = e.members.mapNotNull { id -> botLookById[id]?.let { id to it } }
+        RoomAvatar(
+            memberLooks = memberLooks,
+            name = e.name,
+            photo = e.avatar,
+            photoRef = e.avatarRef,
+            roomId = e.id,
+            api = avatarApi,
+            size = size,
+        )
+    } else {
+        BotAvatar(
+            look = e.look ?: AvatarShapes.lookOf(e.id, null, e.color),
+            photo = e.avatar,
+            photoRef = e.avatarRef,
+            botId = e.id,
+            api = avatarApi,
+            size = size,
+        )
     }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TeamEntryRow(e: TeamHome.Entry, unread: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)? = null, avatarApi: ManageApi? = null) {
+private fun TeamEntryRow(
+    e: TeamHome.Entry,
+    botLookById: Map<String, AvatarShapes.Look>,
+    unread: Boolean,
+    onClick: () -> Unit,
+    onLongClick: (() -> Unit)? = null,
+    avatarApi: ManageApi? = null,
+) {
+    val colors = AppColors()
     val clickMod = if (onLongClick != null) {
         Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
     } else {
         Modifier.clickable(onClick = onClick)
     }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .then(clickMod)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(contentAlignment = Alignment.BottomEnd) {
-            Box(contentAlignment = androidx.compose.ui.Alignment.Center) {
-                Surface(
-                    color = work.keepwriting.dshanywhere.ui.theme.AppColors().bot(e.color),
-                    shape = CircleShape,
-                    modifier = Modifier.size(44.dp),
-                ) {}
-                // 头像（android-team-home）：Bot 与群聊同经既有取图路径（内嵌 image 或 imageRef），无图回退色圆底+名称首字符
-                val avatarBmp = rememberAvatarImage(
-                    e.avatar,
-                    e.avatarRef,
-                    botId = if (e.kind == TeamHome.Entry.Kind.ROOM) null else e.id,
-                    roomId = if (e.kind == TeamHome.Entry.Kind.ROOM) e.id else null,
-                    api = avatarApi,
-                )
-                if (avatarBmp != null) {
-                    androidx.compose.foundation.Image(
-                        avatarBmp, contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        modifier = Modifier.size(44.dp).clip(CircleShape),
-                    )
-                } else {
-                    Text(
-                        e.name.take(1),
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                    )
+    val rowBody: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(clickMod)
+                .padding(horizontal = if (e.isMain) 12.dp else 16.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(contentAlignment = Alignment.BottomEnd) {
+                EntryAvatar(e, botLookById, avatarApi, size = 44.dp)
+                // 工作状态指示（满足 a11y-touch-desc-shape）：工作中=绿色实心圆+同心描边环，空闲=轻巧空心圆环，略向外移不遮角色眼睛
+                val dotColor = if (e.working) colors.workingDot else colors.inkMuted.copy(alpha = 0.28f)
+                val bgRing = if (e.isMain) MaterialTheme.colorScheme.surfaceContainer else MaterialTheme.colorScheme.background
+                val dotDesc = if (e.working) tr("工作中", "Working") else tr("空闲", "Idle")
+                Canvas(
+                    modifier = Modifier
+                        .offset(x = 2.dp, y = 2.dp)
+                        .size(11.dp)
+                        .semantics { contentDescription = dotDesc },
+                ) {
+                    val stroke = 1.4.dp.toPx()
+                    drawCircle(bgRing, radius = size.minDimension / 2f)
+                    drawCircle(dotColor, radius = size.minDimension / 2f - stroke / 2f, style = Stroke(width = stroke))
+                    if (e.working) drawCircle(dotColor, radius = size.minDimension / 2f - 2.4.dp.toPx())
                 }
             }
-            // 工作状态（android-a11y-acceptance）：形状可辨（工作中=实心圆+同心描边环、空闲=空心圆），不只靠颜色；带双语朗读名
-            val dotColor = if (e.working) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
-            val dotDesc = if (e.working) tr("工作中", "Working") else tr("空闲", "Idle")
-            androidx.compose.foundation.Canvas(modifier = Modifier.size(14.dp).semantics { contentDescription = dotDesc }) {
-                val stroke = 1.6.dp.toPx()
-                drawCircle(dotColor, radius = size.minDimension / 2f - stroke / 2f, style = Stroke(width = stroke))
-                if (e.working) drawCircle(dotColor, radius = size.minDimension / 2f - 3.dp.toPx())
-            }
-        }
-        Spacer(Modifier.size(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    e.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (e.isMain) Tag(stringResource(R.string.team_tag_main))
-                if (e.isPrivate) Tag(stringResource(R.string.team_tag_private))
-                // 待处理计数徽标（android-team-home）：该对话等你处理的审批/提问/卡片数
-                if (e.pendingKinds.isNotEmpty()) {
-                    Spacer(Modifier.size(6.dp))
-                    Surface(color = MaterialTheme.colorScheme.error, shape = RoundedCornerShape(9999.dp)) {
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                // 首行：名称 + 轻徽标 + 右对齐时间戳（手机窄屏不与预览抢宽度）
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f),
+                    ) {
                         Text(
-                            "${e.pendingKinds.size}",
+                            e.name,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = if (unread || e.isMain) FontWeight.SemiBold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (e.isMain) TagPill(stringResource(R.string.team_tag_main), MaterialTheme.colorScheme.primary)
+                        if (e.isPrivate) TagPill(stringResource(R.string.team_tag_private), colors.inkMuted)
+                        if (e.pinned && !e.isMain) {
+                            Spacer(Modifier.width(5.dp))
+                            PinIcon(colors.inkMuted, modifier = Modifier.size(12.dp), desc = tr("已置顶", "Pinned"))
+                        }
+                    }
+                    e.lastAt?.let { at ->
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            teamLastAtText(at),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onError,
-                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp).semantics {
-                                contentDescription = tr("${e.pendingKinds.size} 项待处理", "${e.pendingKinds.size} pending")
-                            },
+                            color = if (unread) MaterialTheme.colorScheme.primary else colors.inkMuted,
                         )
                     }
                 }
-            }
-            // 预览按优先级（dsbot-read-state）：等你回答/审批用强调色，其余为次要文字
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                e.preview?.let { p ->
-                    Text(
-                        p.text,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (p.waiting) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
+                val previewText = remember(e.preview?.text, e.kind, e.members.size) {
+                    TeamPreview.displayText(e.preview?.text).orEmpty().ifEmpty {
+                        if (e.kind == TeamHome.Entry.Kind.ROOM && e.members.isNotEmpty()) {
+                            tr("${e.members.size} 位成员", "${e.members.size} members")
+                        } else {
+                            ""
+                        }
+                    }
                 }
-                // 最近活动时间（android-team-home）：今天时分、更早日期；缺失不显示
-                e.lastAt?.let { at ->
-                    Spacer(Modifier.size(8.dp))
-                    Text(
-                        teamLastAtText(at),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                val hasSubRow = previewText.isNotEmpty() || e.pendingKinds.isNotEmpty() || unread
+                if (hasSubRow) {
+                    Spacer(Modifier.height(2.dp))
+                    // 次行：净化后的单行预览 + 右侧待处理计数徽标 / 未读圆点
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            previewText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (e.preview?.waiting == true) colors.pendingDot else colors.inkMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (e.pendingKinds.isNotEmpty()) {
+                            Spacer(Modifier.width(8.dp))
+                            Surface(color = MaterialTheme.colorScheme.error, shape = RoundedCornerShape(9999.dp)) {
+                                Text(
+                                    "${e.pendingKinds.size}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onError,
+                                    modifier = Modifier
+                                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                                        .semantics {
+                                            contentDescription = tr("${e.pendingKinds.size} 项待处理", "${e.pendingKinds.size} pending")
+                                        },
+                                )
+                            }
+                        } else if (unread) {
+                            Spacer(Modifier.width(8.dp))
+                            Surface(
+                                color = MaterialTheme.colorScheme.primary,
+                                shape = CircleShape,
+                                modifier = Modifier.size(9.dp).semantics { contentDescription = tr("未读", "Unread") },
+                            ) {}
+                        }
+                    }
                 }
             }
         }
-        if (unread) {
-            Spacer(Modifier.size(8.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.primary,
-                shape = CircleShape,
-                modifier = Modifier.size(10.dp).semantics { contentDescription = tr("未读", "Unread") },
-            ) {}
+    }
+
+    if (e.isMain) {
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, colors.cardBorder),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+        ) {
+            rowBody()
+        }
+    } else {
+        Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+            rowBody()
+            HorizontalDivider(
+                thickness = 0.5.dp,
+                color = colors.hairline,
+                modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun Tag(text: String, color: Color = MaterialTheme.colorScheme.tertiary) {
-    Text(
-        " $text",
-        style = MaterialTheme.typography.labelSmall,
-        color = color,
-    )
+private fun TagPill(text: String, color: Color) {
+    Spacer(Modifier.width(6.dp))
+    Surface(
+        color = color.copy(alpha = 0.12f),
+        shape = RoundedCornerShape(9999.dp),
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+        )
+    }
 }
 
 @Composable
@@ -489,25 +664,19 @@ private fun EmptyTeamGuide() {
     )
 }
 
-
-// ---- android-team-home 辅助组件 ----
-
-/** 图钉（置顶）：核心集缺失自绘（icons-core-only 先例）；desc 为 null 时装饰性（相邻文字标签承载语义）。 */
 @Composable
 private fun PinIcon(tint: Color, modifier: Modifier = Modifier, desc: String? = tr("置顶", "Pin")) {
-    androidx.compose.foundation.Canvas(modifier = modifier.size(18.dp).semantics { desc?.let { contentDescription = it } }) {
-        val stroke = 1.8.dp.toPx()
-        // 图钉头（圆）+ 针身 + 两侧翼
-        drawCircle(tint, radius = 4.5.dp.toPx(), center = Offset(size.width / 2f, 5.dp.toPx()), style = Stroke(width = stroke))
-        drawLine(tint, Offset(size.width / 2f, 9.5.dp.toPx()), Offset(size.width / 2f, size.height - 2.dp.toPx()), strokeWidth = stroke)
-        drawLine(tint, Offset(3.dp.toPx(), 11.dp.toPx()), Offset(size.width - 3.dp.toPx(), 11.dp.toPx()), strokeWidth = stroke)
+    Canvas(modifier = modifier.size(18.dp).semantics { desc?.let { contentDescription = it } }) {
+        val stroke = 1.6.dp.toPx()
+        drawCircle(tint, radius = size.minDimension * 0.25f, center = Offset(size.width / 2f, size.height * 0.28f), style = Stroke(width = stroke))
+        drawLine(tint, Offset(size.width / 2f, size.height * 0.53f), Offset(size.width / 2f, size.height - 1.5.dp.toPx()), strokeWidth = stroke)
+        drawLine(tint, Offset(size.width * 0.18f, size.height * 0.62f), Offset(size.width * 0.82f, size.height * 0.62f), strokeWidth = stroke)
     }
 }
 
-/** DSH Agent 字形（终端提示符）：核心集缺失自绘。 */
 @Composable
 private fun AgentGlyphIcon(tint: Color, modifier: Modifier = Modifier) {
-    androidx.compose.foundation.Canvas(
+    Canvas(
         modifier = modifier.size(width = 20.dp, height = 18.dp).semantics { contentDescription = tr("DSH Agent", "DSH Agent") },
     ) {
         val stroke = 1.8.dp.toPx()
@@ -518,26 +687,37 @@ private fun AgentGlyphIcon(tint: Color, modifier: Modifier = Modifier) {
     }
 }
 
-/** FAB 菜单项（android-team-home）：小圆形图标按钮 + 文字标签，整行可点。 */
 @Composable
 private fun FabMenuItem(label: String, icon: @Composable (Color) -> Unit, onClick: () -> Unit) {
+    val colors = AppColors()
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(9999.dp)).padding(horizontal = 12.dp, vertical = 5.dp),
-        )
-        // 触控目标（android-a11y-acceptance）：小 FAB 视觉 40dp，交互区提升至 48dp 下限
-        SmallFloatingActionButton(onClick = onClick, modifier = Modifier.minimumInteractiveComponentSize()) { icon(MaterialTheme.colorScheme.onSecondaryContainer) }
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(9999.dp),
+            border = BorderStroke(1.dp, colors.cardBorder),
+            shadowElevation = 2.dp,
+        ) {
+            Text(
+                label,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
+        }
+        SmallFloatingActionButton(
+            onClick = onClick,
+            shape = CircleShape,
+            modifier = Modifier.minimumInteractiveComponentSize(),
+        ) {
+            icon(MaterialTheme.colorScheme.onSecondaryContainer)
+        }
     }
 }
 
-/** 底部菜单动作行（android-team-home）：图标 + 文案整行点按。 */
 @Composable
 private fun SheetActionRow(icon: @Composable (Color) -> Unit, label: String, onClick: () -> Unit) {
     Row(
@@ -553,8 +733,6 @@ private fun SheetActionRow(icon: @Composable (Color) -> Unit, label: String, onC
     }
 }
 
-
-// 最近活动时间格式化器（android-team-home）：静态缓存，locale 与文案语言对齐（评审 nit：不再每次调用新建）
 private val teamTimeTodayFmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
 private val teamTimeDateZhFmt = java.time.format.DateTimeFormatter.ofPattern("M月d日", java.util.Locale.CHINESE)
 private val teamTimeDateEnFmt = java.time.format.DateTimeFormatter.ofPattern("MMM d", java.util.Locale.ENGLISH)
