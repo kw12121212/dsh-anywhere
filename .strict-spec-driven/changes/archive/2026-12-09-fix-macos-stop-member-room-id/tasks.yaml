@@ -21,8 +21,8 @@ sections:
       status: complete
       command: swift test --package-path macos/Core
     app-build:
-      text: swift build --package-path macos/App：确认 RoomChatModel 的改动可编译。该命令只在装有 Xcode 的 macOS 上可运行，本机（Windows 与 WSL）无法执行，需在 macOS 上补跑；在此之前只能依赖 CI 的 package-macos-native 作业编译
-      status: pending
+      text: swift build --package-path macos/App：确认 RoomChatModel 的改动可编译。本机（Windows 与 WSL）没有 Xcode，改用 CI 的编译作证据：GitHub Actions Package 工作流 run 48321900447（workflow_dispatch，分支 fix/macos-stop-room-id-e2e-flake，第 2 次尝试）的 Package (macOS native) 作业在 macos-latest 上通过，步骤 Build native macOS .app（node scripts/macos-package.mts，组装 arm64 与 x86_64 通用二进制）成功。该次构建的提交是 888d700，其 macos/ 目录与本变更的提交逐字节一致（git diff --quiet 888d700 HEAD -- macos 为空）。第 1 次尝试因 GitHub 未分配 macOS runner 被取消，未执行任何步骤，与代码无关
+      status: complete
       command: swift build --package-path macos/App
     full-regression:
       text: config.yaml 完整回归命令原文，在 WSL 原生 worktree 以 xvfb-run -a bash -c 包裹执行。证据（2026-12-09，~/Code/dsh-anywhere-fixes，源码与 Windows worktree 逐字节一致）：退出码 0；vitest 36 个文件 400 个用例通过、行覆盖率 89.07%、e2e 42 通过 2 跳过、android core BUILD SUCCESSFUL、swift test 通过（同一代码上直接运行为 402 个用例 0 失败）、Dsh.Core 121 通过、diagfix 与 diagserve 的 go test 通过
@@ -34,5 +34,5 @@ sections:
       status: complete
       command: grep -n "stopMemberWork\|stop-member-work" macos/App/Sources/DshAnywhereApp/RoomChatModel.swift macos/Core/Sources/DshCore/RoomChat.swift
     verify-gate:
-      text: ready 与 verify 通过
-      status: pending
+      text: ready 与 verify 通过。证据：ready 返回 ready:true、无诊断；补上 app-build 的 CI 编译证据后，verify 的唯一诊断就是本项待办
+      status: complete

@@ -540,10 +540,10 @@ rules:
   stop-work-room-id:
     strength: MUST
     statement: 停止工作端点（DS-Bot 源码核对，经 dsh 的 POST /api/bot，会话 cookie 鉴权）：stop-member-work {roomId, botId} 停止成员在 roomId 所指群里的工作，roomId 为空串或缺省时是私聊停止形态，停止的是该 Bot 私聊里的工作——群内停止单个成员必须带当前群的真实 id，不得写死空串；stop-room-work {roomId} 停止该群全部成员的工作。两者受理后服务端把该群的群目标置为用户已停止，停止结果以 state 推送为准，客户端不自行移除工作状态。
-    rationale: 服务端 stopMemberWork(roomId, botId) 把空 roomId 当作私聊形态。Android 群聊页的控制器曾写死空串，入口接上后停掉的是该 Bot 私聊里的工作而不是它在本群的工作（fix-room-stop-entries 修复）；2026-12-09 核对时 macOS 群聊视图的 stopMember 同样写死空串。
+    rationale: 服务端 stopMemberWork(roomId, botId) 把空 roomId 当作私聊形态。Android 群聊页的控制器曾写死空串，入口接上后停掉的是该 Bot 私聊里的工作而不是它在本群的工作（fix-room-stop-entries 修复）；macOS 群聊视图的 stopMember 曾同样写死空串（fix-macos-stop-member-room-id 修复）。
     enforcement:
       method: review
-      detail: 评审检查各端 stop-member-work 的请求体构造：群内形态的 roomId 取自当前群 id，只有私聊停止传空串或省略；Android 由 RoomChatTest 的请求体用例守住。
+      detail: 评审检查各端 stop-member-work 的请求体构造：群内形态的 roomId 取自当前群 id，只有私聊停止传空串或省略；Android 由 RoomChatTest、macOS 由 RoomChatPayloadTests 的请求体用例守住。
     examples:
       good:
         - RoomChat.stopMemberWork(roomId, botId) // 群内停止带真实群 id；只有私聊停止才传空串
