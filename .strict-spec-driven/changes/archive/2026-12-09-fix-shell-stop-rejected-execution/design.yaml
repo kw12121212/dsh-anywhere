@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-shell-stop-rejected-execution
+approach:
+  - '复现与证据：一次性 AVD 上 mock 前置每条连接延迟 3 秒并记录请求在途的代理；在线后等 state 请求刚发出、仍卡在代理延迟里时执行 cmd uimode night yes/no（Activity 重建，旧连接 stop()）。修复前的包上读线程或状态线程在池关闭后投递即崩溃，logcat 为证（FATAL EXCEPTION: dsbot-read 或 dsbot-conn，RejectedExecutionException）。'
+  - 最小修复：把「池已关闭后的投递静默丢弃」做在一处。core 的 ShutdownTolerantExecutor 继承 AbstractExecutorService 包装 ExecutorService，只覆写 execute 捕获 RejectedExecutionException（不用 Kotlin 接口委托：宿主 JDK 25 的 ExecutorService 带 Android 运行时没有的接口方法，委托会替它们生成转发方法）；ScheduledThreadPoolExecutor 用丢弃型拒绝策略 DROP_REJECTED_TASKS（任务若实现 Future 则同时取消）。:app 只改 NativeShellConnection 五个池的构造处与侧问面板调度器的构造处，所有投递点不动。修复后在同一环境多次重复同一操作，logcat 无 FATAL、进程存活、新连接照常上线。
+decisions:
+  wrap-at-construction:
+    decision: 在池的构造处包装，而不是逐个投递点加 runCatching 或先判断 stopped 再投递
+    rationale: NativeShellConnection 有 40 余处向这些池投递的调用点，分布在读线程回调、状态任务、feed 线程与主线程入口；崩溃正发生在竞态窗口里，先判断后投递仍有窗口，漏一处就还会崩。包装一次覆盖全部现有与将来的投递点，投递点代码零改动。
+  drop-not-run:
+    decision: 关闭后的迟到投递静默丢弃，不用 CallerRunsPolicy，也不在 stop() 里等各池排空
+    rationale: 连接已停止，迟到的任务（应用 state 应答、登记轮询、刷新聊天页）不该再执行，更不该在投递线程上同步运行；stop() 在主线程调用，读线程又阻塞在不可中断的网络读上，等待排空只会让慢网络下的界面重建卡住。
+  scheduler-discard-policy:
+    decision: 调度器用丢弃型拒绝策略，不用包装类
+    rationale: schedule 与 scheduleWithFixedDelay 的返回值是 ScheduledFuture，包装后被拒绝时没有可返回的实例；ScheduledThreadPoolExecutor 自带拒绝策略入口，丢弃并取消 Future 即可，两处调度调用无需改动。
+  no-delta-spec:
+    decision: 不出 delta spec 与 delta 场景：specs/ 留空，按轻量通道进行
+    rationale: 崩溃发生在 Activity 重建的内部收尾路径，主规格没有任何需求描述配置变化时的连接收尾；修复让实现回到「重建不杀进程、新连接照常启动」的既有行为，不新增也不修改任何主规格需求与场景。
+  logic-in-core:
+    decision: 包装类与丢弃型拒绝策略放在 android/core（work.keepwriting.core），:app 只在池的构造处接线
+    rationale: 包装逻辑不依赖 android.*，按技术标准 pure-logic-in-core（SHOULD）应下沉 core 并以 JUnit 覆盖：core 的测试经 core-jvm-tests-in-regression（MUST）进完整回归命令，而 :app 没有单元测试、构建又按 android-build-outside-gate（MUST）不进回归，放在 :app 就只剩模拟器验收一条证据。
+alternatives:
+  - option: 逐个投递点包 runCatching，或先判断 stopped 再投递
+    reason: 40 余处调用点要逐一改，判断与投递之间仍有窗口，以后新加的投递点还会漏。
+  - option: 调整 stop() 的关闭顺序：先停来源，等各池排空再关
+    reason: 读线程阻塞在不可中断的原生网络读上，等不到排空就得让主线程跟着等；关闭顺序也防不住状态线程上正在运行的任务去碰已关闭的调度器。
+  - option: 外壳连接放进 ViewModel，配置变化时不销毁
+    reason: 只避开切深浅色这一种触发，离开页面等其它销毁路径仍有收尾窗口；还会改变重建后的状态保留行为，超出修复范围。
+risks:
+  - 包装会吞掉池关闭后的 RejectedExecutionException：若将来有人在 stop() 之后复用同一连接对象投递任务，任务不执行也不报错。现状没有这样的用法（连接随组合销毁、一次性使用），类型注释写明这一语义。
+  - ':app 的接线没有单元测试，只能靠模拟器验证：修复前的包同一操作必崩，修复后多次重复不崩；真实设备与真实网络未测。'

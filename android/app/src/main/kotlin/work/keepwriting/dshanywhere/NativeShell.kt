@@ -816,11 +816,18 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     }
 
     private val machine = DsbotConnection(this)
-    private val executor = Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-conn").apply { isDaemon = true } }
+    // 各池与调度器都容忍 stop() 之后的迟到投递（fix-shell-stop-rejected-execution）：读线程、收尾中的状态任务
+    // 投回已关闭的池时静默丢弃，不再在线程池线程上抛 RejectedExecutionException 杀掉进程
+    private val executor = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-conn").apply { isDaemon = true } },
+    )
     // 退避定时独立线程：sleep 不得占据唯一 executor（复审修复：重连窗口内刷新/生命周期停摆）
     private val scheduler = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r ->
         Thread(r, "dsbot-backoff").apply { isDaemon = true }
-    }.apply { setRemoveOnCancelPolicy(true) }
+    }.apply {
+        setRemoveOnCancelPolicy(true)
+        rejectedExecutionHandler = work.keepwriting.core.DROP_REJECTED_TASKS
+    }
     private val feedGeneration = AtomicLong(0)
 
     private val tunnel get() = graph.tunnel
@@ -878,16 +885,22 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     private val pollStarted = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /** 聊天读取的 IO 线程（dsbot-chat-cache）：网络不占状态 executor，缓存上屏与切换不被慢读取阻塞。 */
-    private val readExecutor = Executors.newFixedThreadPool(2) { r -> Thread(r, "dsbot-read").apply { isDaemon = true } }
+    private val readExecutor = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newFixedThreadPool(2) { r -> Thread(r, "dsbot-read").apply { isDaemon = true } },
+    )
 
     /**
      * 等邮箱/OAuth 验证的慢端点（dsbot-connectors-mail，最长约 2 分钟）走独立线程：不占 2 线程的聊天读取池，
      * 免得同时两个慢请求卡住聊天读取、媒体与其他写操作。
      */
-    private val slowExecutor = Executors.newCachedThreadPool { r -> Thread(r, "dsbot-slow").apply { isDaemon = true } }
+    private val slowExecutor = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newCachedThreadPool { r -> Thread(r, "dsbot-slow").apply { isDaemon = true } },
+    )
 
     /** 0.4.3 暂存附件专用顺序上传队列（dsbot043-attachments）：单件逐个 base64 编码并发出，控制内存峰值且不阻塞状态与聊天读池。 */
-    private val uploadExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-upload").apply { isDaemon = true } }
+    private val uploadExecutor = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-upload").apply { isDaemon = true } },
+    )
     @Volatile private var stopped = false
 
     /** 等外部服务的慢端点（tech/dsbot-api slow-endpoints-executor）：连接器与邮箱、IM 接入、本地 Agent、服务商、版本检查、DeepSeek 语音合成、暂存附件上传。 */

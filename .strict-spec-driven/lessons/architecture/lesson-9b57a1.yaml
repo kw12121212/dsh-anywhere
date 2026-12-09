@@ -1,0 +1,22 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-9b57a1
+  title: 多线程共用的连接对象收尾：线程池关闭后别的线程的迟到投递会以未捕获异常杀掉进程
+category: architecture
+status: promoted
+created_at: '2026-12-09T13:48:46.498Z'
+updated_at: '2026-12-09T13:51:05.573Z'
+context: fix-double-refresh-spinner 的模拟器验收：外壳在线且有 state 请求在途时切换深浅色，Activity 重建，NativeShellConnection.stop() 在主线程依次关闭调度器、读线程池与状态线程池。
+observation: 读线程或正在收尾的状态任务把结果投回已关闭的池，默认的 AbortPolicy 在池线程上抛 RejectedExecutionException，进程被系统杀死、界面回到启动器；修复前的包首次尝试即复现，见到两种堆栈（pollTick 把结果投回状态池、onStatus(ONLINE) → startPolling 登记轮询）。SideChatPanel 早有一处用 runCatching 静默处理同一竞态，但外壳连接其余 40 余处投递点没有防护，也没有约定提醒；空闲时切换从不崩溃，所以历次验收都没撞上。
+takeaway: 会被别的线程投递的线程池与调度器，在构造处就做成关闭后静默丢弃（core 的 ShutdownTolerantExecutor 与 DROP_REJECTED_TASKS），不要在投递点逐个判停或包 runCatching；验收除了空闲时切换，还要在请求在途时触发销毁——用带延迟并记录在途请求的代理来定时。
+applies_when: 在 :app 里给持有多个线程池或调度器、会被 IO 线程或回调线程投递的连接或控制器写 stop()、dispose()，或新增会被显式关闭的线程池时
+occurrences:
+  - origin: fix-shell-stop-rejected-execution
+    date: '2026-12-09'
+    evidence: '变更 fix-shell-stop-rejected-execution 的 evidence/before-crash.log：FATAL EXCEPTION: dsbot-conn → startPolling(NativeShell.kt:1002)；修复后同一操作 6/6 存活（evidence/after-fix.log）；core 用例去掉容错时 6 个里 3 个失败'
+promoted_to:
+  standard: android-client
+  rule: android-shutdown-tolerant-pools

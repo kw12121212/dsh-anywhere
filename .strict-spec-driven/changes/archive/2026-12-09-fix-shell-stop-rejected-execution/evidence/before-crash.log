@@ -1,0 +1,42 @@
+修复前复现（fix-shell-stop-rejected-execution，2026-12-09）
+构建：修复 fix-double-refresh-spinner 之后、本修复之前的调试包（android/app/build/outputs/apk/debug/app-debug.apk，
+      构建于 20:17:24，晚于最后一次源码修改 20:16:32，对应提交 3474b22 的 android 源码）
+      sha256 6af9cad3c94d14f00f563440bfbe90a3c1c009bc8ce37cd1b4f4c18c7a187e9a
+      与一次性模拟器 emulator-5556 上已安装的 base.apk 的 sha256 一致（lastUpdateTime=2026-12-09 13:18:49 UTC）
+环境：一次性 AVD verify-spinner（API 31，序列号 emulator-5556；未触碰 emulator-5554 与真机）
+      mock：node scripts/mock-dsh-server.mjs --port 13090 --v043 --chat-bars --delay 4000
+      前置临时代理 13092→13090：每条新 TCP 连接延迟 3 秒再接到 mock，并在请求体到达时记录 "OPEN <endpoint>"
+      App 地址指向 http://10.0.2.2:13092/，会话 cookie 取自 mock
+操作：冷启动并等连接流程走完后，监视代理日志；state 请求刚发出（仍卡在代理的 3 秒延迟里）时执行
+      adb -s emulator-5556 shell cmd uimode night yes（uiMode 不在 configChanges，Activity 重建，旧连接 stop()）
+结果：第 1 次尝试即崩溃。21:19:14.886（本地时间）看到 state 在途，21:19:14.959 切换，
+      21:19:16.837 FATAL EXCEPTION: dsbot-conn —— 状态线程在 stop() 已关闭调度器之后执行
+      onStatus(ONLINE) → startPolling() → scheduler.scheduleWithFixedDelay，被默认的 AbortPolicy 拒绝，
+      线程池线程上的未捕获异常使进程被杀，ActivityTaskManager: Force finishing activity。
+      另一个变体（读线程投回已关闭的状态池，NativeShell.kt:1018 pollTick）在同一晚 20:43:57 的验收中见到，
+      堆栈为 FATAL EXCEPTION: dsbot-read、RejectedExecutionException ... rejected from ThreadPoolExecutor[Terminated。
+
+以下为 logcat 原文摘录（时间戳为 UTC）：
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: FATAL EXCEPTION: dsbot-conn
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: Process: work.keepwriting.dshanywhere, PID: 9730
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: java.util.concurrent.RejectedExecutionException: Task java.util.concurrent.ScheduledThreadPoolExecutor$ScheduledFutureTask@90c066a rejected from java.util.concurrent.ScheduledThreadPoolExecut
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor$AbortPolicy.rejectedExecution(ThreadPoolExecutor.java:2086)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor.reject(ThreadPoolExecutor.java:848)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at java.util.concurrent.ScheduledThreadPoolExecutor.delayedExecute(ScheduledThreadPoolExecutor.java:334)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at java.util.concurrent.ScheduledThreadPoolExecutor.scheduleWithFixedDelay(ScheduledThreadPoolExecutor.java:629)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.dshanywhere.NativeShellConnection.startPolling(NativeShell.kt:1002)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.dshanywhere.NativeShellConnection.onStatus(NativeShell.kt:1263)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.core.DsbotConnection.set(DsbotConnection.kt:39)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.core.DsbotConnection.onStateFetched(DsbotConnection.kt:126)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.dshanywhere.NativeShellConnection.applyStateResult(NativeShell.kt:1419)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.dshanywhere.NativeShellConnection.fetchStateOnce(NativeShell.kt:1391)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.dshanywhere.NativeShellConnection.fetchState(NativeShell.kt:1387)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.core.FeedSync.onEvent(FeedSync.kt:77)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.core.DsbotConnection.onFeedEvent(DsbotConnection.kt:119)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.dshanywhere.NativeShellConnection.connectFeed$lambda$126$lambda$123$lambda$122(NativeShell.kt:1343)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at work.keepwriting.dshanywhere.NativeShellConnection$$ExternalSyntheticLambda22.run(D8$$SyntheticClass:0)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor.runWorker(ThreadPoolExecutor.java:1167)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at java.util.concurrent.ThreadPoolExecutor$Worker.run(ThreadPoolExecutor.java:641)
+12-09 13:19:16.837  9730  9816 E AndroidRuntime: 	at java.lang.Thread.run(Thread.java:920)
+12-09 13:19:16.841   580  1586 W ActivityTaskManager:   Force finishing activity work.keepwriting.dshanywhere/.MainActivity
+--- pid now: 

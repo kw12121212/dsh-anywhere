@@ -271,9 +271,14 @@ class SideChatController(
         pollScheduler.shutdownNow()
     }
 
+    // 关闭后的迟到调度静默丢弃（fix-shell-stop-rejected-execution）：dispose 先于外壳连接的各池关闭，
+    // 状态线程此时仍可能来登记下一轮轮询
     private val pollScheduler = java.util.concurrent.ScheduledThreadPoolExecutor(1) { r ->
         Thread(r, "side-poll").apply { isDaemon = true }
-    }.apply { setRemoveOnCancelPolicy(true) }
+    }.apply {
+        setRemoveOnCancelPolicy(true)
+        rejectedExecutionHandler = work.keepwriting.core.DROP_REJECTED_TASKS
+    }
 
     private val answeredEntryIds = mutableSetOf<String>()
     private val pollFutures = mutableListOf<java.util.concurrent.ScheduledFuture<*>>()

@@ -1,0 +1,31 @@
+修复后验证（fix-shell-stop-rejected-execution，2026-12-09）
+构建：修复后的调试包 android/app/build/outputs/apk/debug/app-debug.apk（21:25:28 构建，BUILD SUCCESSFUL in 14s）
+      sha256 87909ee1a75b3f9a2f29efd23308db69099c5a17d217073f3ddcf9fabe143c50
+      与一次性模拟器 emulator-5556 上已安装的 base.apk 的 sha256 一致（lastUpdateTime=2026-12-09 13:26:56 UTC）
+环境与操作：与修复前复现相同——一次性 AVD verify-spinner（API 31，序列号 emulator-5556；未触碰 emulator-5554 与真机），
+      mock 为 node scripts/mock-dsh-server.mjs --port 13090 --v043 --chat-bars --delay 4000，前置每条连接延迟 3 秒并记录
+      请求在途的代理；state 请求刚发出（仍卡在代理延迟里）时执行 cmd uimode night yes/no 交替切换。
+结果：6 次尝试全部存活，进程 pid 自启动起始终为 9967。
+      attempt 1: state in flight (2 -> 3), toggled to yes at 21:27:30, pid before=9967 after=9967
+      attempt 2: state in flight (4 -> 5), toggled to no  at 21:28:14, pid before=9967 after=9967
+      attempt 3: state in flight (6 -> 7), toggled to yes at 21:28:58, pid before=9967 after=9967
+      attempt 4: state in flight (8 -> 9), toggled to no  at 21:29:41, pid before=9967 after=9967
+      attempt 5: state in flight (10 -> 11), toggled to yes at 21:30:25, pid before=9967 after=9967
+      attempt 6: state in flight (12 -> 13), toggled to no  at 21:31:09, pid before=9967 after=9967
+      process survived 6 of 6 attempts
+      logcat 中 FATAL 行数: 0
+      logcat 中 RejectedExecutionException 行数: 0
+      Activity relaunch drawings: 6（每次切换都确实重建了 Activity，触发条件成立）
+      process died lines: 0
+      第 6 次重建后截屏确认：团队页正常显示，在线内容已加载（浅色）。
+局限：请求节奏与在途时长来自延迟代理与 mock，真实设备与真实网络未测；侧问面板调度器的迟到调度分支没有单独触发，
+      同一机制由 core 用例 schedulerWithDiscardPolicyToleratesLateScheduling 覆盖。
+以下为 logcat 摘录（时间戳为 UTC）：
+12-09 13:26:57.522   580   642 I ActivityManager: Start proc 9967:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.
+12-09 13:27:00.095   580   630 I ActivityTaskManager: Displayed work.keepwriting.dshanywhere/.MainActivity: +2s603ms
+12-09 13:27:22.086   580  1048 I WindowManager: finishDrawing of relaunch: Window{ce66a5e u0 work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity} 392ms
+12-09 13:28:05.684   580  1363 I WindowManager: finishDrawing of relaunch: Window{c4cee15 u0 work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity} 231ms
+12-09 13:28:49.377   580  1048 I WindowManager: finishDrawing of relaunch: Window{d8581f9 u0 work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity} 248ms
+12-09 13:29:33.106   580  1979 I WindowManager: finishDrawing of relaunch: Window{37496f8 u0 work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity} 244ms
+12-09 13:30:16.713   580  1048 I WindowManager: finishDrawing of relaunch: Window{e00932c u0 work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity} 187ms
+12-09 13:31:00.462   580  1569 I WindowManager: finishDrawing of relaunch: Window{a37f903 u0 work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity} 181ms

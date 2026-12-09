@@ -1,0 +1,44 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-shell-stop-rejected-execution
+sections:
+  Implementation:
+    repro-before-fix:
+      text: '修复前复现：在修复 fix-double-refresh-spinner 之后、本修复之前的调试包上，用一次性 AVD 重复「state 请求在途时切换深浅色」，期望进程因 RejectedExecutionException 被杀（logcat 出现 FATAL EXCEPTION），堆栈摘录存入 evidence/before-crash.log。 实跑证据（2026-12-09 21:19，一次性 AVD verify-spinner，序列号 emulator-5556；未触碰 emulator-5554 与真机）：调试包构建于 20:17:24（晚于最后一次源码修改，对应提交 3474b22 的 android 源码），sha256 与模拟器上已安装的 base.apk 一致。mock 前置每条连接延迟 3 秒并记录请求在途的代理，state 请求刚发出时执行 cmd uimode night yes，第 1 次尝试即崩溃：21:19:16.837 FATAL EXCEPTION: dsbot-conn，状态线程在 stop() 已关闭调度器后执行 onStatus(ONLINE) → startPolling() → scheduler.scheduleWithFixedDelay 被 AbortPolicy 拒绝，进程被杀。完整堆栈与构建标识存 evidence/before-crash.log。'
+      status: complete
+    core-tolerant-executor:
+      text: android/core 新增 ShutdownTolerantExecutor（继承 AbstractExecutorService 包装 ExecutorService，只覆写 execute 捕获 RejectedExecutionException）与丢弃型拒绝策略 DROP_REJECTED_TASKS，并先写 JUnit 用例 ShutdownTolerantExecutorTest：裸线程池关闭后 execute 抛异常（对照），包装后不抛且任务不执行、存活期照常执行与委托、关闭过程中并发投递无异常逃逸，调度器用该策略后关闭再调度不抛且返回的 Future 已取消。 实跑证据（2026-12-09 21:22–21:23，Windows 宿主）：实现落在 core 的 ShutdownTolerantExecutor.kt（继承 AbstractExecutorService、只覆写 execute 捕获 RejectedExecutionException 并取消 Future 任务，生命周期方法原样委托；宿主 JDK 为 25，不用 Kotlin 接口委托，避免生成高版本 JDK 才有的委托方法）。先去掉容错跑用例（红灯）：6 个用例 3 个失败，均为 RejectedExecutionException（wrappedPoolDropsLateSubmissionsWithoutThrowing、concurrentSubmissionsDuringShutdownNeverEscape、schedulerWithDiscardPolicyToleratesLateScheduling）；恢复实现后同一命令 BUILD SUCCESSFUL in 4s，6 个用例 0 失败（TEST-work.keepwriting.core.ShutdownTolerantExecutorTest.xml：tests=6 failures=0 errors=0）。
+      status: complete
+    wire-app-pools:
+      text: ':app 接线：NativeShellConnection 的 executor、readExecutor、slowExecutor、uploadExecutor 经 ShutdownTolerantExecutor 包装，scheduler 与 SideChatPanel 的 pollScheduler 设丢弃型拒绝策略；stop()、各投递点与线程名不变。 实跑证据（2026-12-09 21:25）：只改 NativeShell.kt（+18/−5）与 SideChatPanel.kt（+6/−1）——四个池的构造处包一层 work.keepwriting.core.ShutdownTolerantExecutor，两个调度器的构造块各加一行 rejectedExecutionHandler = DROP_REJECTED_TASKS；stop() 与全部投递点未改（接线前后核对投递点计数一致：executor.execute 32、executor::execute 1、executorFor(endpoint).execute 2、readExecutor.execute 4、slowExecutor.execute 1、uploadExecutor.execute 2），线程名与线程数不变。'
+      status: complete
+  Testing:
+    core-unit-test:
+      text: core 的 JUnit 回归：ShutdownTolerantExecutorTest 全部通过。实现后期望：BUILD SUCCESSFUL、该测试类 0 失败。 实跑证据（2026-12-09，Windows 宿主）：21:23 红转绿后首跑 BUILD SUCCESSFUL in 4s；21:25 接线完成后按命令原文重跑 EXIT=0、BUILD SUCCESSFUL in 2s，6 个用例 0 失败 0 错误。评审提出「迟到任务不执行」的断言偏弱（靠池线程抛异常，JUnit 不会因此判失败）后，改为计数断言；21:47 按命令原文重跑 EXIT=0、BUILD SUCCESSFUL in 3s，仍为 6 个用例 0 失败 0 错误。
+      status: complete
+      command: android/gradlew -p android/core test --tests work.keepwriting.core.ShutdownTolerantExecutorTest
+    app-build:
+      text: ':app 调试包编译通过。实现后期望：BUILD SUCCESSFUL，产出 app-debug.apk。 实跑证据（2026-12-09 21:25，Windows 宿主）：android/gradlew -p android assembleDebug → BUILD SUCCESSFUL in 14s（EXIT=0），产出 app-debug.apk（107075521 字节，21:25:28，晚于全部源码修改）；模拟器改后验收装的就是这个包。'
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    emulator-after-fix:
+      text: 模拟器验收（一次性 AVD，不触碰需求方的模拟器与真机）：修复后的包上，在线后等 state 请求在途时切换深浅色，至少重复 5 次。实现后期望：logcat 没有 FATAL EXCEPTION，进程存活，重建后新连接照常上线；改前的崩溃摘录存 evidence/before-crash.log，改后的 logcat 摘录存 evidence/after-fix.log。 实跑证据（2026-12-09 21:27–21:31，一次性 AVD verify-spinner，序列号 emulator-5556；未触碰 emulator-5554 与真机）：修复后的调试包（21:25:28 构建）sha256 与模拟器上已安装的 base.apk 一致。与修复前复现相同的环境和操作，state 请求刚发出时交替执行 cmd uimode night yes/no，共 6 次：进程 pid 自启动起始终为 9967（6/6 存活）；logcat 中 FATAL EXCEPTION 0 行、RejectedExecutionException 0 行、进程死亡 0 行，Activity 重建绘制 6 次（每次切换都确实触发了重建）；第 6 次重建后截屏确认团队页正常显示、在线内容已加载。摘要存 evidence/after-fix.log。局限：真实设备与真实网络未测；侧问面板调度器的迟到调度分支未单独触发，由 core 用例覆盖。
+      status: complete
+      command: test "$(grep -c 'FATAL EXCEPTION' .strict-spec-driven/changes/fix-shell-stop-rejected-execution/evidence/before-crash.log)" -ge 1 && test 0 -eq "$(grep -c 'FATAL EXCEPTION' .strict-spec-driven/changes/fix-shell-stop-rejected-execution/evidence/after-fix.log)"
+    full-regression:
+      text: config.yaml review_evidence.project_regression.command 原文完整回归（本机为 Windows 工作区，按教训 windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock 在 WSL 原生克隆上以 xvfb-run -a 包住命令原文执行，应用本变更的 diff）。实现后期望：退出码 0。 实跑证据（2026-12-09）：WSL 的原生克隆 ~/Code/dsh-anywhere（分支 dev @ babe117）应用本变更与已提交的 fix-double-refresh-spinner 在 android/ 下的合并 diff（git diff babe117 -- android/，共 6 个文件）后，用登录 zsh（ANDROID_HOME=~/Android/Sdk，PATH 补 ~/.dotnet 与 swiftly），以 xvfb-run -a 包住命令原文执行。首轮 21:35:28–21:37:20 退出码 0；评审修了测试断言后对最终状态重跑，21:48:05–21:49:47 退出码 0：typecheck 通过、build 通过、vitest 36 个文件 400 个用例通过、行覆盖率 89.07%（门槛 80%）、端到端 42 通过 2 跳过（33.0 秒）、android/core 90 个测试类 836 个用例 0 失败 0 错误（含本变更新增的 ShutdownTolerantExecutorTest 6 个用例，BUILD SUCCESSFUL in 38s）、swift 400 个用例 0 失败、dotnet 121 个用例通过、go 的 diagfix 与 diagserve 均 ok（WSL 日志 /tmp/dsh-spinner-regression3.log）。两轮结束后都用 git apply -R 撤回补丁，克隆工作区为空。重跑之后只改写了本变更目录内的 YAML、教训与技术标准增量，未再改源码与测试。
+      status: complete
+  Verification:
+    scope-guard:
+      text: 越界守卫：本变更只碰 android/core、android/app 与本变更目录。实现完成后期望 git status 对其它路径无输出。 实跑证据（2026-12-09 21:34）：命令 EXIT=0；git status --short 只有 NativeShell.kt、SideChatPanel.kt 两个修改与 core 新增的 ShutdownTolerantExecutor.kt、ShutdownTolerantExecutorTest.kt 两个文件，以及本变更目录；另一个在途变更 offline-viewing 的目录不属于本变更，归档提交时不纳入。构建产物 android/*/build 已被 .gitignore 覆盖。
+      status: complete
+      command: test -z "$(git status --porcelain -- macos windows src scripts e2e tools package.json package-lock.json .github)"
+    verify-gate:
+      text: strict verify 门：实现完成且全部任务完成后 verify 输出 valid:true。 实跑证据（2026-12-09）：其余 8 个任务完成且完整回归通过后，strict verify 唯一的诊断是本任务自身待完成（8/9）；标记后复验输出 valid:true、9/9、无开放问题。
+      status: complete
+      command: strict-spec-cli verify fix-shell-stop-rejected-execution
+testing_gates:
+  validation_task: emulator-after-fix
+  unit_test_task: core-unit-test
