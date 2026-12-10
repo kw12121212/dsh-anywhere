@@ -155,6 +155,14 @@ public static partial class DsbotModels
             Raw: obj);
     }
 
+    /// <summary>
+    /// feed 的 message 事件里，用户行所在的对象（windows-offline-send-queue）。DS-Bot 把消息放在事件数据的 item 里
+    /// （与 Android 的解析一致）：发送箱的对账要靠用户行及时确认本地行（内存发送箱与离线队列），所以用户行从 item 里读；
+    /// 机器人消息仍由 stream 定格，不在 item 里找，沿用事件数据本身。item 不是对象、或不是用户行时原样返回 <paramref name="frame"/>。
+    /// </summary>
+    public static DshJsonObject FeedMessageObject(DshJsonObject frame) =>
+        frame["item"]?.AsObject is { } nested && nested.GetNonEmptyString("kind") == "user" ? nested : frame;
+
     public static ChatPage DecodeChatPage(DshJsonValue value)
     {
         var obj = value.AsObject;

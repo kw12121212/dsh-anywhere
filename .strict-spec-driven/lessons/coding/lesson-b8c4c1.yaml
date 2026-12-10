@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-b8c4c1
+  title: 持久队列的补发循环只由明确入口启动：队列一变且在线就开始，会绕过失败后的退避
+category: coding
+status: active
+created_at: '2026-12-10T11:14:05.848Z'
+updated_at: '2026-12-10T11:14:05.848Z'
+context: offline-outbox 的 Windows 会话控制器为离线发送队列写补发用例（网络失败停止本轮并按退避重试）时，补发的触发条件最初写成「队列一变且在线就开始补发」。
+observation: 每次状态落盘（包括网络失败把当前行转未发送）都会催循环立刻重来，设计里的「网络失败后停止本轮、按退避稍后再试」因此失效，后面的排队消息被逐条催成未发送；用例 NetworkFailure_StopsFlush_AndRetriesWithGrowingBackoffWhileStillOnline 直接暴露了这一点。
+takeaway: 补发或重试循环只由三类明确入口启动：恢复在线、排定的退避重试到点、在线时入队；循环因失败停下后，队列变化本身不得再启动它。循环在途时再次要求补发只记一个标记，本轮结束后再看一眼队列。
+applies_when: 给持久化的待发送队列或重试队列写补发、重试循环，且要求「失败后停止本轮并退避」时
+occurrences:
+  - origin: offline-outbox
+    date: '2026-12-10'
+    evidence: windows/Core/Dsh.Core/WindowsSessionController.cs 的 StartQueuedSendFlushIfIdle、ScheduleFlushRetry 与 _flushRerun；android/app 的 NativeShellConnection.flushQueuedSends / endFlush / flushRerun；QueuedSendTests 的退避、会话失效、在途恢复在线三组用例。

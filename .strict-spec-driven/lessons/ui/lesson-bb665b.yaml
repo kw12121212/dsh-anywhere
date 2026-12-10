@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-bb665b
+  title: 操作反馈类提示要放在不随内容滚动的位置：停在列表底部的用户看不到列表顶部的提示
+category: ui
+status: active
+created_at: '2026-12-10T12:57:03.165Z'
+updated_at: '2026-12-10T12:57:03.165Z'
+context: offline-outbox 在 Windows 聊天页加了「队列已满，请先删除一些」的发送类提示，沿用页面现有的提示行（ChatStatusNotice）；复验时用 UI 自动化读到提示文字已出现，就在任务里记作通过。
+observation: 那个提示行放在消息滚动列表的内部（列表顶部）。用户发消息时停在列表底部，聊天记录一长，提示就被滚出视野：文字确实设置了，但 offscreen，屏幕上看不到，输入框里的文字只是莫名其妙地没发出去。Android 同一提示放在输入框上方，一直可见。
+takeaway: 给滚动内容里的操作加反馈提示时，提示必须放在不随内容滚动的位置（工具栏下方的固定行、输入框上方），并用「用户停在列表底部」这个真实位置去核对它看得见；UI 自动化读到文字不等于用户看得到，要再看一次 offscreen 或截图。
+applies_when: 在可滚动的列表或聊天页里新增操作反馈类提示（发送被拒、未就绪、失败原因），或沿用页面已有的行内提示位时
+occurrences:
+  - origin: offline-outbox
+    date: '2026-12-10'
+    evidence: windows/App/BotChatView.xaml：ChatStatusNotice 原先在 MessageScroller 的 StackPanel 里，移到 Grid.Row=1 与状态条并列；修正前 UIA 查询 name=[The offline queue is full (200)…] offscreen=True，修正后 offscreen=False，截图 windows-after-11 在列表底部可见。

@@ -45,7 +45,9 @@ public sealed record WindowsSessionSnapshot(
     bool MigratedFromElectron = false,
     bool MigratedDiagnosticsEndpoint = false,
     // offline-viewing：harness 不可达期间正在显示缓存的内容（状态条为离线，顶部显示离线提示条）；false 且 Screen=Error 即不可达错误页
-    bool OfflineViewing = false);
+    bool OfflineViewing = false,
+    // windows-offline-send-queue：当前源里还在排队（请求从未发出）的消息条数，离线提示条显示用
+    int QueuedSends = 0);
 
 /// <summary>
 /// 纯 BCL Windows 会话与传输编排控制器（IHttpTransport/ISseStream/时钟/延迟均可注入并在跨平台回归）。
@@ -104,6 +106,13 @@ public sealed class WindowsSessionController
     private string? _contentOrigin;
     private string? _purgedForOrigin;
 
+    // windows-offline-send-queue：离线发送队列（可缺省）、补发循环的在途标记、循环运行期间又要求补发的标记、被打断后的重试序号
+    private readonly SendQueue? _sendQueue;
+    private readonly Action? _onSendQueueChanged;
+    private int _flushing;
+    private int _flushRerun;
+    private int _flushAttempt;
+
     public WindowsSessionController(
         HarnessConfigStore configStore,
         SessionCookieStore cookieStore,
@@ -117,7 +126,9 @@ public sealed class WindowsSessionController
         Action<WindowsSessionSnapshot>? onSnapshot = null,
         Action<ChatFeedEvent>? onChatEvent = null,
         Action? onChatReloadRequired = null,
-        OfflineCache? offlineCache = null)
+        OfflineCache? offlineCache = null,
+        SendQueue? sendQueue = null,
+        Action? onSendQueueChanged = null)
     {
         _configStore = configStore;
         _cookieStore = cookieStore;
@@ -132,6 +143,9 @@ public sealed class WindowsSessionController
         _onChatEvent = onChatEvent;
         _onChatReloadRequired = onChatReloadRequired;
         _offlineCache = offlineCache;
+        _sendQueue = sendQueue;
+        _onSendQueueChanged = onSendQueueChanged;
+        if (sendQueue is not null) sendQueue.Changed += OnSendQueueChanged;
     }
 
     public void SetCurrentTarget(string? target)
@@ -759,7 +773,14 @@ public sealed class WindowsSessionController
             emitted = _snapshot;
         }
 
-        if (originToKeep is not null) _offlineCache?.PurgeOtherOrigins(originToKeep);
+        if (originToKeep is not null)
+        {
+            _offlineCache?.PurgeOtherOrigins(originToKeep);
+            // 队列同样按源隔离：第一次指定源时读库并做启动恢复（遗留的发送中转未发送、已发送的删除）
+            _sendQueue?.Activate(originToKeep);
+            // 队列变化已经带着新的排队条数上过屏：下面再上屏要用最新的快照，不能把旧条数盖回去
+            lock (_stateLock) emitted = _snapshot;
+        }
         _onSnapshot?.Invoke(emitted);
         if (suspendedNow) return;
 
@@ -1424,6 +1445,7 @@ public sealed class WindowsSessionController
         var needsYou = NeedsYou.Collect(shown);
         var enterToSend = shown.Raw.GetObject("prefs")?.GetBool("enterToSend") ?? true;
         WindowsSessionSnapshot? emitted = null;
+        var wasOnline = false;
         lock (_stateLock)
         {
             if (_generation != gen || _isSuspended) return;
@@ -1443,11 +1465,15 @@ public sealed class WindowsSessionController
             };
             if (!Equals(next, _snapshot))
             {
+                wasOnline = _snapshot.Status == WindowsConnectionStatus.Online;
                 _snapshot = next;
                 emitted = next;
             }
         }
-        if (emitted is not null) _onSnapshot?.Invoke(emitted);
+        if (emitted is null) return;
+        _onSnapshot?.Invoke(emitted);
+        // 恢复在线（含带着排队消息启动后第一次连上）：按先后补发离线期间排队的消息
+        NoteBackOnline(wasOnline, emitted);
     }
 
     private void MarkOnlineForGen(ulong gen) =>
@@ -1496,34 +1522,225 @@ public sealed class WindowsSessionController
             OfflineViewing = false
         });
 
+    // ---- 离线发送队列的排队与补发（windows-offline-send-queue）----
+
+    /// <summary>一条在跑的连接：代际、它的取消令牌与这条连接的传输通道（补发只走认领时那条连接）。</summary>
+    private readonly record struct ActiveConnection(ulong Gen, CancellationToken Ct, OriginScopedHttpTransport Transport, string CleanUrl);
+
+    /// <summary>
+    /// 离线查看期间把一条文字消息排进本地队列（请求不发出，联网后自动补发）。队列已满或没有队列时返回 false。
+    /// 入队时刚好已经恢复在线（界面判断离线与真正入队之间连上了）：不让这一行等到下一次上线。
+    /// </summary>
+    public async Task<bool> QueueOfflineSendAsync(SendQueue.Draft draft, CancellationToken cancellationToken = default)
+    {
+        var queue = _sendQueue;
+        if (queue is null) return false;
+        var queued = await Task.Run(() => queue.Enqueue(draft) is not null, cancellationToken).ConfigureAwait(false);
+        if (queued && CurrentSnapshot.Status == WindowsConnectionStatus.Online) StartQueuedSendFlushIfIdle();
+        return queued;
+    }
+
+    /// <summary>当前源的队列已到上限：新消息不再入队（界面据此保留输入内容并提示）。</summary>
+    public bool SendQueueIsFull => _sendQueue?.IsFull ?? false;
+
+    /// <summary>队列有写库失败：之后的行只在本次进程内保留（界面据此提示）。</summary>
+    public bool SendQueueStorageFailed => _sendQueue?.StorageFailed ?? false;
+
+    /// <summary>
+    /// 当前源里某个聊天的队列行，界面映射成发送箱行显示。排队、补发中、已发送待确认与未发送的行都在，
+    /// 所以补发与重试期间界面始终看得到它们。
+    /// </summary>
+    public IReadOnlyList<SendQueue.Row> QueuedSendRows(string chatKey) => _sendQueue?.Rows(chatKey) ?? [];
+
+    /// <summary>删除一条队列行（排队、已发送或未发送）；发送中的行删不掉。</summary>
+    public bool DeleteQueuedSend(long outboxId) => _sendQueue?.Remove(outboxId) ?? false;
+
+    /// <summary>取出一条未发送的队列行并移出队列：界面把它放回内存发送箱，按在线流程重发。</summary>
+    public SendQueue.Row? TakeQueuedSendForRetry(long outboxId) => _sendQueue?.TakeFailed(outboxId);
+
+    /// <summary>当前连接；没有在跑的连接（已停止、睡眠中）时为 null。</summary>
+    private ActiveConnection? CurrentConnection()
+    {
+        lock (_stateLock)
+        {
+            if (_isSuspended || _activeCts is not { IsCancellationRequested: false } cts
+                || _activeApiTransport is not { } transport || _activeCleanUrl is not { } cleanUrl)
+            {
+                return null;
+            }
+            return new ActiveConnection(_generation, cts.Token, transport, cleanUrl);
+        }
+    }
+
+    /// <summary>队列每次变化：快照里的排队条数跟着更新，并通知界面重画发送箱（回调线程不固定，界面自行切回 UI 线程）。</summary>
+    private void OnSendQueueChanged()
+    {
+        var queued = _sendQueue?.QueuedCount ?? 0;
+        UpdateSnapshot(s => s.QueuedSends == queued ? s : s with { QueuedSends = queued });
+        _onSendQueueChanged?.Invoke();
+    }
+
+    /// <summary>恢复在线（含带着排队消息启动后第一次连上）：补发退避归零，开始一轮补发。</summary>
+    private void NoteBackOnline(bool wasOnline, WindowsSessionSnapshot emitted)
+    {
+        if (wasOnline || emitted.Status != WindowsConnectionStatus.Online) return;
+        Interlocked.Exchange(ref _flushAttempt, 0);
+        StartQueuedSendFlush();
+    }
+
+    /// <summary>
+    /// 开始（或继续）补发：同一时刻只有一个补发循环；已有循环在跑（上一条还没回来）时只留一个标记，
+    /// 请它结束后再看一眼队列——恢复在线时的那次要求不能丢，否则迟到的不成功结果会让剩余的行一直等到下一次上线。
+    /// </summary>
+    private void StartQueuedSendFlush()
+    {
+        if (_sendQueue is null) return;
+        if (Interlocked.CompareExchange(ref _flushing, 1, 0) == 0)
+        {
+            _ = Task.Run(FlushQueuedSendsAsync, CancellationToken.None);
+            return;
+        }
+        Volatile.Write(ref _flushRerun, 1);
+    }
+
+    /// <summary>
+    /// 入队后调用：没有循环在跑才开始。已经在跑的循环会接着认领新行；它要是正因网络失败或会话失效停下来，
+    /// 这里不能催它立刻重来（那会绕过退避、把下一条也变成未发送）——剩下的行交给排定的重试或下次恢复在线。
+    /// </summary>
+    private void StartQueuedSendFlushIfIdle()
+    {
+        if (_sendQueue is null || Volatile.Read(ref _flushing) != 0) return;
+        StartQueuedSendFlush();
+    }
+
+    /// <summary>
+    /// 按先后逐条补发：认领最早的排队行（先落盘为发送中）再发请求。已受理或被服务器拒绝只影响这一条，继续下一条；
+    /// 网络失败把当前这条转未发送后停止本轮，连接仍在时稍后按退避重试；会话失效则等恢复在线再继续。
+    /// 只在状态为在线、且有在跑的连接时才发请求：认领后才发现连接已经没了（离线、睡眠、停止），这一行还没发出，放回排队。
+    /// </summary>
+    private async Task FlushQueuedSendsAsync()
+    {
+        var queue = _sendQueue!;
+        var exitedEmpty = false;
+        try
+        {
+            while (true)
+            {
+                var row = queue.ClaimNext();
+                if (row is null)
+                {
+                    exitedEmpty = true;
+                    return;
+                }
+                var connection = CurrentConnection();
+                if (connection is null || CurrentSnapshot.Status != WindowsConnectionStatus.Online)
+                {
+                    queue.Requeue(row.Id);
+                    return;
+                }
+                var outcome = await SendQueuedRowAsync(row, connection.Value).ConfigureAwait(false);
+                if (outcome == SendOutcome.Sent) queue.MarkSent(row.Id);
+                else queue.MarkFailed(row.Id);
+                if (outcome is SendOutcome.Sent or SendOutcome.Rejected) continue;
+                // 网络失败：连接可能又断了，本轮停止；连接仍在时稍后重试补发其余排队消息
+                if (outcome == SendOutcome.ConnectionLost) ScheduleFlushRetry();
+                // 会话失效、Host 未受信任：等用户重新认证后恢复在线再继续
+                return;
+            }
+        }
+        finally
+        {
+            Volatile.Write(ref _flushing, 0);
+            // 在途期间又要求过补发（例如恢复在线时上一条还没回来）：队列里可能还有行，再看一眼。
+            // 因为队列空了而结束的那一轮，在交出「在途」标记之后再核对一次：刚入队的那行可能落在
+            // 「最后一次认领」与「入队后看有没有循环在跑」之间，谁都没管它。
+            var again = Interlocked.Exchange(ref _flushRerun, 0) != 0
+                || (exitedEmpty && queue.QueuedCount > 0 && CurrentSnapshot.Status == WindowsConnectionStatus.Online);
+            if (again) StartQueuedSendFlush();
+        }
+    }
+
+    private static async Task<SendOutcome> SendQueuedRowAsync(SendQueue.Row row, ActiveConnection connection)
+    {
+        var (res, _) = await CallBotRawAsync(
+            connection.Transport, connection.CleanUrl, "send", BotChatApi.SendPayload(row.SessionId, row.Text), connection.Ct).ConfigureAwait(false);
+        // CallBotRawAsync 把一切异常（含连接被取消）归为没有 HTTP 状态的网络失败
+        return OutcomeOf(res);
+    }
+
+    /// <summary>
+    /// 一次补发请求的结果归类：传输层失败与 5xx 是连接问题（稍后重试其余行）；401 / 403 要等重新认证；
+    /// 服务器拒绝与其余 4xx 只影响这一条。
+    /// </summary>
+    private static SendOutcome OutcomeOf(DsbotApi.Result res) => res switch
+    {
+        DsbotApi.Result.Ok => SendOutcome.Sent,
+        DsbotApi.Result.BotError => SendOutcome.Rejected,
+        DsbotApi.Result.Failure { Status: null or >= 500 } => SendOutcome.ConnectionLost,
+        DsbotApi.Result.Failure { Status: 401 or 403 } => SendOutcome.Blocked,
+        _ => SendOutcome.Rejected
+    };
+
+    /// <summary>
+    /// 补发被网络失败打断：仍有一条在跑的连接时按退避（1 秒起步、封顶 60 秒）排定一次重试。
+    /// 没有在跑的连接（已离线、睡眠）就不排定，等下次恢复在线；连接已经换过新的，则由恢复在线那次触发。
+    /// </summary>
+    private void ScheduleFlushRetry()
+    {
+        var connection = CurrentConnection();
+        if (connection is null) return;
+        var current = connection.Value;
+        var delay = FeedSync.DefaultBackoffMs(Interlocked.Increment(ref _flushAttempt) - 1);
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _sleepMs(delay, current.Ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return;
+            }
+            if (IsCurrentGeneration(current.Gen, current.Ct)) StartQueuedSendFlush();
+        }, CancellationToken.None);
+    }
+
     private void UpdateSnapshot(Func<WindowsSessionSnapshot, WindowsSessionSnapshot> transform)
     {
         WindowsSessionSnapshot? emitted = null;
+        var wasOnline = false;
         lock (_stateLock)
         {
             var next = transform(_snapshot);
             if (!Equals(next, _snapshot))
             {
+                wasOnline = _snapshot.Status == WindowsConnectionStatus.Online;
                 _snapshot = next;
                 emitted = next;
             }
         }
-        if (emitted is not null) _onSnapshot?.Invoke(emitted);
+        if (emitted is null) return;
+        _onSnapshot?.Invoke(emitted);
+        NoteBackOnline(wasOnline, emitted);
     }
 
     private void UpdateSnapshotForGen(ulong gen, Func<WindowsSessionSnapshot, WindowsSessionSnapshot> transform)
     {
         WindowsSessionSnapshot? emitted = null;
+        var wasOnline = false;
         lock (_stateLock)
         {
             if (_generation != gen || _isSuspended) return;
             var next = transform(_snapshot);
             if (!Equals(next, _snapshot))
             {
+                wasOnline = _snapshot.Status == WindowsConnectionStatus.Online;
                 _snapshot = next;
                 emitted = next;
             }
         }
-        if (emitted is not null) _onSnapshot?.Invoke(emitted);
+        if (emitted is null) return;
+        _onSnapshot?.Invoke(emitted);
+        NoteBackOnline(wasOnline, emitted);
     }
 }

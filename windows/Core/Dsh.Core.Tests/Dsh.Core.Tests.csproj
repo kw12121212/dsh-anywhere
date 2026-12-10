@@ -27,5 +27,6 @@
          源文件在所有平台都参与编译（保持纯 BCL），用例只在 Windows 上真正执行。 -->
     <Compile Include="..\..\App\WinSqlite.cs" Link="LinkedApp\WinSqlite.cs" />
     <Compile Include="..\..\App\SqliteOfflineCacheStore.cs" Link="LinkedApp\SqliteOfflineCacheStore.cs" />
+    <Compile Include="..\..\App\SqliteSendQueueStore.cs" Link="LinkedApp\SqliteSendQueueStore.cs" />
   </ItemGroup>
 </Project>

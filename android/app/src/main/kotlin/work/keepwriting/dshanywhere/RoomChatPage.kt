@@ -506,10 +506,13 @@ fun RoomChatPage(
                 if (enterToSend && input.contains('\n')) input = input.replace('\n', ' ')
             }
             val attachmentsReady = controller.attachments.all { it.status == "ready" }
+            // 离线查看时带附件也把发送交给控制器，由它提示「离线时暂不支持发送附件」并保留输入（chat-offline-send-queue）：
+            // 附件多半因断网上传失败，按就绪态拦下的话发送键没有任何反应，用户不知道这条为什么没排队
+            val canTapSend = attachmentsReady || controller.offlineHint != null
             val hasDraft = input.isNotBlank() || controller.attachments.isNotEmpty()
             val doSend: () -> Unit = {
                 val text = input.trim()
-                if (!controller.busy && attachmentsReady && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
+                if (!controller.busy && canTapSend && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
                     input = ""
                 }
             }
@@ -526,7 +529,7 @@ fun RoomChatPage(
                 onAttach = { showAttachMenu = true },
                 voiceLeading = if (dictation != null) ({ VoiceDictationButton(dictation) }) else null,
                 busy = controller.busy,
-                canSend = hasDraft && attachmentsReady,
+                canSend = hasDraft && canTapSend,
                 onSend = doSend,
             )
             dictation?.let { VoiceDictationNotice(it) }

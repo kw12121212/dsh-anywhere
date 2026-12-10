@@ -126,6 +126,11 @@
             <InfoBar.Content>
                 <StackPanel Spacing="8">
                     <TextBlock x:Name="OfflineHintText" TextWrapping="Wrap" />
+                    <!-- 离线排队发送（windows-offline-send-queue）：离线期间发出的消息在本地排队，联网后自动补发；没有排队消息时不占位 -->
+                    <TextBlock
+                        x:Name="OfflineQueuedText"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button
                             x:Name="OfflineRetryButton"

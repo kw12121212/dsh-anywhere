@@ -1,0 +1,64 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: offline-outbox
+approach:
+  - 改前实跑取证：两端在离线查看时打开一个有缓存的聊天发送文字，记录消息直接变成「未发送」、请求发不出去的现状，截图存 evidence/before。
+  - 队列的规则下沉到各自的 core（Android 的 SendQueue、Windows 的 SendQueue），只依赖一个很小的存储接口，单元测试用内存实现：行有排队、发送中、已发送、未发送四种状态；入队按创建先后排序；补发时按序认领下一条排队行并先记为发送中；每个源设上限；换源清除其它源的行；启动时把遗留的发送中转为未发送、已发送待确认的行删除。两轮对账的匹配规则抽成可共用的纯函数，内存发送箱与队列行一起对账。
+  - 存储用平台自带的 SQLite（Android 框架的 SQLiteOpenHelper、Windows 的 winsqlite3），放在独立的库文件 send-queue.db 里，不放进离线缓存库：缓存库损坏时按规则删除重建，清除缓存时也会清空，而队列里是用户写的内容。队列库打不开或损坏时把原文件改名搁置、重建空库，不直接删除。明文存放在应用私有目录，与离线缓存同一安全边界。
+  - 入队：客户端处于离线查看（Android 的 offlineHint 非空、Windows 快照的 OfflineViewing）时，发送纯文字消息不再走内存发送箱直接发出，而是写入队列并在聊天里显示为排队行；输入框立即清空。带附件的消息在入口处拒绝并保留输入。入队时记下目标聊天、会话 id、对账用的顺序窗口与固定的 requestId。
+  - 补发：恢复在线（含带着队列启动后第一次连上）时，由外壳（Android 的 NativeShellConnection）或会话控制器（Windows）对当前源的队列按先后逐条补发；Android 每条消息交给它所属的聊天控制器发出，因为私聊走 POST /api/bot send、群聊走 session/prompt，通道只在控制器里。成功转已发送等对账移除；服务器拒绝转未发送并继续下一条；网络失败或会话失效把当前这条转未发送后停止本轮补发，其余行保持排队——连接仍在时按退避（1 秒起步、封顶 60 秒）稍后重试，已离线则等下次恢复在线。界面上队列行映射成发送箱行（新增排队状态）渲染，重试与删除按行号路由回队列。
+decisions:
+  queue-only-while-known-offline:
+    decision: 只有客户端处于离线查看时发送的纯文字消息进入队列；已经发出后失败的消息不转排队、不自动重发，仍由用户手动重试
+    rationale: 已经发出的请求结果未知——可能已经送达，自动重发会产生重复消息，这正是现有规格 chat-outbox 与 windows-bot-chat-outbox-retry 规定「从不自动重发」的原因，本次只把「请求从未发出」的情况单独拿出来排队。离线查看是客户端已经确认连不上的状态，这时发出的请求必然到不了服务器，排队没有重复风险。
+  queue-in-own-database-file:
+    decision: 队列保存在独立的本地库文件 send-queue.db（平台自带 SQLite，不引入第三方依赖），不与离线缓存共用库文件；队列库打不开或损坏时把原文件改名搁置后重建空库
+    rationale: 技术标准 database-cache-tolerant-open 要求缓存库在损坏时删除重建，第 3 步的清除缓存也会清空缓存库——队列里是用户亲手写的、还没发出去的内容，不能跟着缓存一起被删。不引入第三方依赖的理由与离线查看相同：windows/Core 必须保持纯 BCL（windows-project-layout，MUST），android/core 的运行时依赖只允许无传递依赖的纯 JVM 库（core-runtime-deps，SHOULD）。
+  claim-then-send-and-recover-on-start:
+    decision: 补发先把队列行记为发送中并落盘，再发请求；启动时把遗留的发送中转为未发送，已发送待确认的行直接删除
+    rationale: 应用在请求途中被杀时，这条消息的结果未知：下次启动若照旧补发就可能重复，所以转未发送交给用户决定；已发送的行服务器已经受理，重启后聊天历史里就是真实消息，占位行没有保留的价值，留在库里只会占上限。
+  stop-flush-when-connection-lost:
+    decision: 补发按先后逐条进行：被服务器拒绝只把这一条转未发送并继续补发后面的；网络失败或会话失效把当前这条转未发送后停止本轮补发，其余保持排队，连接仍在时按退避稍后重试，已离线则等下次连上
+    rationale: 网络失败说明连接可能已经断了，立刻接着发只会让后面的消息逐条超时并全部变成未发送，所以停下来等一等再试；而连接其实还在、只是一次请求失败时，剩下的排队消息不该一直等到下次重连，所以仍在线时按退避自动重试。会话失效要等用户重新认证，不重试。服务器拒绝（例如会话已不存在）是这一条消息自己的问题，不该堵住其它聊天的排队消息。
+  text-only-queue:
+    decision: 离线时只排队纯文字消息，带附件的消息拒绝发送并保留输入框内容
+    rationale: 附件必须先上传到服务器换来暂存回执，而暂存回执 30 分钟就过期（技术标准 staged-attachments-043，MUST），离线时上传不了；要把附件字节一起落盘，还得处理临时文件清理与队列体积，超出「离线排队发送」的本意。
+  persist-before-show-on-android:
+    decision: Android 上队列的每次变更先在进程级单例写线程里落盘，再发布内存快照给界面；状态 executor 上不做同步写库
+    rationale: 技术标准 android-cache-writer-off-main-paths（SHOULD）要求持久化写入经单例写线程、状态 executor 不在自己线程上同步写库；先落盘再上屏是为了保证「界面上显示为排队中的消息一定已经保存」，应用被杀也不丢。
+  android-shell-drives-controllers-send:
+    decision: Android 的补发循环放在外壳连接里（它知道何时恢复在线），每条消息交回它所属的聊天控制器发出；控制器通过一个小接入面入队、读队列行、删除与取出重试
+    rationale: 群聊文字现在经 session/prompt 的 rpc 通道提交，私聊与 Agent 会话经 POST /api/bot send（Agent 不带 requestId），通道选择与会话 id 的取法都只在控制器里；外壳不复制这套分叉，在线发送与补发走同一段代码，不会出现两种发送行为。
+  windows-controller-owns-queue:
+    decision: Windows 的队列归会话控制器所有（纯逻辑进 windows/Core 并以 xUnit 覆盖），界面只订阅队列变更重画发送箱与离线提示条
+    rationale: 排队、补发与重连都是连接状态机的延伸——恢复在线的时机只有控制器知道（技术标准 pure-logic-in-windows-core，SHOULD）；把规则放在控制器里才能用脚本化传输的 xUnit 用例覆盖「离线入队、恢复在线补发、失败即停」整条链路，WinUI 界面层只做渲染。
+  queued-limit-per-origin:
+    decision: 每个源最多保留 200 条排队、发送中与未发送的消息，满了拒绝新消息并提示，输入内容不丢
+    rationale: 没有打开的聊天里的排队行在界面上只体现为离线提示条里的一个条数，用户很难察觉自己在无限堆积；到上限时明确提示，比静默丢弃或让库无限增长都好。已发送待确认的行不计入上限。
+  windows-room-reconcile-by-server-time:
+    decision: Windows 群聊的发送箱对账（内存发送箱与离线队列的行一起）以服务端 time 作顺序值：真实 room-chat 的用户行没有 seq（实测 {id, kind:user, text, time}），窗口取发送时已读到的群页最大 time；群页还没读到时窗口取最大值（不自动确认）。与 Android 的 RoomChatController 用同一段两轮匹配规则。
+    rationale: 离线排队的群消息补发成功后必须在服务端消息出现时消失（windows-offline-send-queue）。Windows 原先只用 seq 对账，群里的用户行没有 seq，于是群里发出的消息一直停在「已发送，等待确认」直到重启——队列行是持久保存的，这个缺口会一直可见，所以一并按服务端时间对账。
+  windows-feed-user-row-from-item:
+    decision: Windows 聊天页解析 feed 的 message 事件时，用户行从事件数据的 item 里读（DsbotModels.FeedMessageObject；与 Android 的解析一致）。机器人消息不在 item 里找，仍由 stream 定格，沿用原来的流程。
+    rationale: 桌面取证时发现：Windows 只在事件数据顶层找 kind，而 DS-Bot 把消息放在 item 里，于是用户回显在 Windows 上一直被忽略，补发成功的行只能等下次重读聊天页才消失，与「服务器消息出现后本地行消失」不符。只补用户行这一种情况：它正是发送箱对账要用的，改动面最小，不碰机器人消息的渲染。
+alternatives:
+  - option: 恢复在线时把所有「未发送」的消息一律自动重发
+    reason: 这些请求已经发出过、结果未知，自动重发会产生重复消息，违反现有规格 chat-outbox 与 windows-bot-chat-outbox-retry 的 MUST。
+  - option: 把队列表放进离线缓存库 offline-cache.db
+    reason: 缓存库损坏时按 database-cache-tolerant-open 删除重建，清除缓存时也会一起清空，用户写的内容会跟着丢失。
+  - option: 离线时连附件一起排队（把附件字节落到本地，联网后先上传再发送）
+    reason: 暂存回执 30 分钟过期，补发时必须重新上传；附件字节落盘还牵动临时文件清理与队列体积，是一次明显更大的改动。
+  - option: Android 在外壳里统一用 POST /api/bot send 补发群聊消息
+    reason: 群聊文字现在走 session/prompt，换通道会让补发与在线发送的行为不一致，远端收到的请求形态也不同。
+  - option: 直接给内存发送箱加持久化，不另建队列
+    reason: 发送箱按打开的聊天创建、生命周期跟着聊天控制器；要补发没有打开的聊天，还得另建一套跨聊天的加载与通知，改动面比独立队列更大。
+risks:
+  - 用户写的内容以明文保存在应用私有目录的 send-queue.db 里（Android 不进云备份，Windows 仅当前用户可读），没有应用层加密，也不进日志与诊断。
+  - 离线且该聊天在本地没有缓存时拿不到会话 id，发不了消息：仍是「会话未就绪」的提示，不进队列。
+  - 排队消息在恢复在线后发往入队时记下的会话；离线期间该会话若已在别处更换或归档，服务器可能拒绝，这条消息转未发送，由用户打开聊天后手动重试（重试用当前会话）。
+  - 没有打开的聊天里的排队行只在离线提示条的条数里体现；补发失败后要打开那个聊天才看得到「未发送」。
+  - 换 harness 地址会丢弃上一个源的排队消息（与离线缓存一致，不另行提示）。
+  - 入队时队列库写失败（极少见）：这条消息只在本次运行内保留，界面提示未能保存到本地。
+  - 离线提示条里的排队条数与队列行依赖界面刷新；补发过程中界面可能短暂落后于实际进度。

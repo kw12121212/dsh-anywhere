@@ -38,6 +38,7 @@ public sealed partial class MainWindow : Window
     private readonly ReadStateStore _readStateStore;
     private readonly NativePrefsStore _prefsStore;
     private readonly SqliteOfflineCacheStore _offlineStore;
+    private readonly SqliteSendQueueStore _sendQueueStore;
     private readonly WindowsSelfUpdater _selfUpdater = new();
     private Windows.UI.ViewManagement.AccessibilitySettings? _accessibilitySettings;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _noticeTimer;
@@ -123,6 +124,9 @@ public sealed partial class MainWindow : Window
         // 离线查看：读应答与团队列表存进私有目录下独立的 SQLite 库（系统自带 winsqlite3，不引入第三方包）
         _offlineStore = new SqliteOfflineCacheStore(dataDir);
         var offlineCache = new OfflineCache(_offlineStore);
+        // 离线排队发送：用户写下还没发出去的消息存进另一个独立的库（不与缓存混放，清除缓存不碰它）
+        _sendQueueStore = new SqliteSendQueueStore(dataDir);
+        var sendQueue = new SendQueue(_sendQueueStore);
         var cookieStore = new SessionCookieStore(dataDir, new DpapiCookieProtector());
         _readStateStore = new ReadStateStore(dataDir);
         _prefsStore = new NativePrefsStore(dataDir);
@@ -157,7 +161,10 @@ public sealed partial class MainWindow : Window
             onSnapshot: snapshot => DispatcherQueue.TryEnqueue(() => RenderSnapshot(snapshot)),
             onChatEvent: ev => DispatcherQueue.TryEnqueue(() => ChatView.OnChatFeedEvent(ev)),
             onChatReloadRequired: () => DispatcherQueue.TryEnqueue(() => _ = ChatView.RefreshCurrentChatAsync(RoomChat.Roster(_controller?.CurrentSnapshot.StateRaw))),
-            offlineCache: offlineCache);
+            offlineCache: offlineCache,
+            // 队列一变（入队、补发推进、对账移除）就通知聊天页重画发送箱；回调线程不固定，切回 UI 线程
+            sendQueue: sendQueue,
+            onSendQueueChanged: () => DispatcherQueue.TryEnqueue(() => { if (!_closed) ChatView.OnSendQueueChanged(); }));
         _optimistic = new OptimisticWriteCoordinator(_controller);
         ChatView.BindController(_controller, _hwnd, _optimistic);
         ChatView.OpenSideChatRequested += question =>
@@ -302,6 +309,8 @@ public sealed partial class MainWindow : Window
         _controller.Stop();
         // 关掉离线缓存库的连接：把预写日志并回库文件，退出后目录里只留一个 offline-cache.db
         _offlineStore.Dispose();
+        // 离线发送队列库同样关掉连接：把预写日志并回库文件，排队消息留给下次启动继续补发
+        _sendQueueStore.Dispose();
         _lifecycleMonitor.Dispose();
         _sseStream.Dispose();
         _apiTransport.Dispose();
@@ -344,6 +353,15 @@ public sealed partial class MainWindow : Window
         {
             OfflineBannerBar.Message = $"{ConnectionCopy.ErrorTitle(snap.ErrorReason ?? ProbeFailureReason.Other)} · {snap.CleanUrl ?? ""}";
             OfflineHintText.Text = snap.ErrorHint ?? ConnectionCopy.ErrorHint(snap.CleanUrl ?? "");
+            // 离线期间发出的消息在本地排队（windows-offline-send-queue）：告诉用户有几条在等联网
+            var queuedSends = snap.QueuedSends;
+            OfflineQueuedText.Text = queuedSends switch
+            {
+                1 => I18n.Tr("1 条消息排队中，联网后自动发送", "1 message queued. It sends automatically once back online"),
+                > 1 => I18n.Tr($"{queuedSends} 条消息排队中，联网后自动发送", $"{queuedSends} messages queued. They send automatically once back online"),
+                _ => "",
+            };
+            OfflineQueuedText.Visibility = queuedSends > 0 ? Visibility.Visible : Visibility.Collapsed;
             OfflineBannerBar.IsOpen = true;
             // 与不可达错误页一样记一笔加载失败诊断（按原因去重），离线查看同样是连不上
             RecordLoadError(snap.ErrorReason ?? ProbeFailureReason.Other, snap.CleanUrl);

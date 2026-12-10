@@ -50,8 +50,19 @@
             </CommandBar>
         </Grid>
 
-        <!-- 群公告、群目标、后台任务、电脑操作请求与模型失败修复条 -->
-        <StackPanel x:Name="StatusBarsStack" Grid.Row="1" Spacing="4" Padding="16,4,16,0" Visibility="Collapsed" />
+        <!-- 提示行与状态条固定在消息区上方：提示不放进消息列表——用户停在列表底部发送被拒（队列已满、附件不能离线发送）时，
+             放在列表顶部的提示会被滚出视野；没有提示也没有状态条时这一行高度为 0 -->
+        <StackPanel Grid.Row="1" Spacing="4">
+            <TextBlock
+                x:Name="ChatStatusNotice"
+                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                HorizontalAlignment="Center"
+                TextWrapping="Wrap"
+                Margin="16,4,16,0"
+                Visibility="Collapsed" />
+            <!-- 群公告、群目标、后台任务、电脑操作请求与模型失败修复条 -->
+            <StackPanel x:Name="StatusBarsStack" Spacing="4" Padding="16,4,16,0" Visibility="Collapsed" />
+        </StackPanel>
 
         <!-- 消息区（支持向上分页、流式不跳滚与浮动「回到最新」） -->
         <Grid Grid.Row="2">
@@ -67,12 +78,6 @@
                         HorizontalAlignment="Center"
                         Visibility="Collapsed"
                         Click="OnLoadEarlierClick" />
-                    <TextBlock
-                        x:Name="ChatStatusNotice"
-                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                        HorizontalAlignment="Center"
-                        TextWrapping="Wrap"
-                        Visibility="Collapsed" />
                     <StackPanel x:Name="MessagesStack" Spacing="10" />
                     <Border
                         x:Name="StreamingBubble"

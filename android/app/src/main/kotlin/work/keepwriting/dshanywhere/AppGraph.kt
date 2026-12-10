@@ -68,6 +68,13 @@ class AppGraph private constructor(context: Context) {
         java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "offline-cache-writer").apply { isDaemon = true } }
     }
 
+    /**
+     * 离线发送队列（chat-offline-send-queue）：离线查看时发出的文字消息落在独立的库 send-queue.db 里，联网后自动补发。
+     * 进程内单例；全部方法只在上面的写线程上调用，其它线程只读它的只读属性（snapshot 等）。
+     */
+    val sendQueueStore by lazy { SendQueueStore(appContext) }
+    val sendQueue by lazy { work.keepwriting.core.SendQueue(sendQueueStore) }
+
     /** 手机本机外观与语言（dsbot-phone-prefs）。 */
     val phone: PhonePrefsStore by lazy { PhonePrefsStore(appContext).also { PhonePrefsStore.current = it } }
 

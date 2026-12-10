@@ -28,6 +28,7 @@ import work.keepwriting.core.Outbox
 /**
  * 发送箱本地行（dsbot-outbox-retry）：在反向贴底列表中倒序渲染在最新消息之下（最接近底部锚点），
  * 发送中显示「发送中…」，已发送待确认显示「已发送，等待确认」与「删除」，未发送显示「未发送，点按重试」与「删除」。
+ * 离线查看时排进离线队列的消息（chat-offline-send-queue）映射成同一族行，排队中显示「排队中，联网后自动发送」与「删除」。
  */
 fun LazyListScope.outboxItems(
     entries: List<Outbox.Entry>,
@@ -56,6 +57,17 @@ fun LazyListScope.outboxItems(
                     Text(entry.display, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp))
                 }
                 when (entry.state) {
+                    // 离线排队（chat-offline-send-queue）：请求还没发出，联网后自动补发；可以删除，没有重试
+                    Outbox.State.QUEUED -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            tr("排队中，联网后自动发送", "Queued. It sends automatically once back online"),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        TextButton(onClick = { onDelete(entry.id) }) {
+                            Text(tr("删除", "Delete"), style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
                     Outbox.State.SENDING -> Text(
                         tr("发送中…", "Sending…"),
                         style = MaterialTheme.typography.labelSmall,

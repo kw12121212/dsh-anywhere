@@ -566,6 +566,9 @@ fun BotChatPage(
                 }
             }
             val attachmentsReady = controller.attachments.all { it.status == "ready" }
+            // 离线查看时带附件也把发送交给控制器，由它提示「离线时暂不支持发送附件」并保留输入（chat-offline-send-queue）：
+            // 附件多半因断网上传失败，按就绪态拦下的话发送键没有任何反应，用户不知道这条为什么没排队
+            val canTapSend = attachmentsReady || controller.offlineHint != null
             val hasDraft = input.isNotBlank() || controller.attachments.isNotEmpty()
             val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
                 rememberVoiceDictation(voiceTranscribe).also { d -> d.onTranscribed = { text -> input += text } }
@@ -574,7 +577,7 @@ fun BotChatPage(
             }
             val enterToSend = LocalTeamPrefs.current.enterToSend
             val canSendIdle = !controller.working && !(controller.interrupted && !agentMode) && !controller.busy &&
-                hasDraft && attachmentsReady
+                hasDraft && canTapSend
             val doSend: () -> Unit = {
                 val text = input.trim()
                 if (canSendIdle && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
@@ -593,7 +596,7 @@ fun BotChatPage(
                 working = controller.working,
                 interrupted = controller.interrupted && !agentMode,
                 busy = controller.busy,
-                canSend = hasDraft && attachmentsReady,
+                canSend = hasDraft && canTapSend,
                 onSend = doSend,
                 onStop = { controller.stop() },
                 onResume = { controller.resume() },

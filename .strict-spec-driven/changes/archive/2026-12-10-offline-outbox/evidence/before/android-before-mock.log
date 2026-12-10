@@ -1,0 +1,51 @@
+2026-12-09T18:28:08.220Z GET /?token=emu-token-1 <- 127.0.0.1
+  -> issue session s32, 302 /
+2026-12-09T18:28:10.333Z GET / <- 127.0.0.1
+  -> no/invalid session, 401
+2026-12-09T18:28:10.526Z GET / <- 127.0.0.1
+2026-12-09T18:28:11.058Z POST /api/bot <- 127.0.0.1
+2026-12-09T18:28:11.059Z GET /api/bot/feed <- 127.0.0.1
+[mock] feed v043 connect resumed=false after=- replay=0
+[mock] endpoint update-check
+2026-12-09T18:28:11.681Z POST /api/bot <- 127.0.0.1
+[mock] endpoint hello
+2026-12-09T18:28:12.249Z POST /api/bot <- 127.0.0.1
+[mock] endpoint update-check
+2026-12-09T18:28:12.795Z POST /api/bot <- 127.0.0.1
+[mock] endpoint hello
+2026-12-09T18:28:13.337Z POST /api/bot <- 127.0.0.1
+[mock] endpoint state
+2026-12-09T18:28:13.991Z POST /api/bot <- 127.0.0.1
+[mock] endpoint chat
+2026-12-09T18:28:16.102Z POST /api/bot <- 127.0.0.1
+[mock] endpoint chat
+2026-12-09T18:28:17.053Z POST /api/bot <- 127.0.0.1
+[mock] endpoint image
+2026-12-09T18:28:17.094Z GET /api/bot/feed <- 127.0.0.1
+[mock] feed v043 connect resumed=true after=0 replay=0
+2026-12-09T18:28:17.628Z POST /api/bot <- 127.0.0.1
+[mock] endpoint update-check
+2026-12-09T18:28:18.147Z POST /api/bot <- 127.0.0.1
+[mock] endpoint hello
+2026-12-09T18:28:23.118Z GET /api/bot/feed <- 127.0.0.1
+[mock] feed v043 connect resumed=true after=0 replay=0
+2026-12-09T18:28:23.179Z POST /api/bot <- 127.0.0.1
+[mock] endpoint room-chat
+2026-12-09T18:28:23.210Z POST /api/bot <- 127.0.0.1
+[mock] endpoint update-check
+2026-12-09T18:28:23.746Z POST /api/bot <- 127.0.0.1
+[mock] endpoint hello
+2026-12-09T18:28:28.904Z POST /api/bot <- 127.0.0.1
+[mock] endpoint state
+2026-12-09T18:28:29.146Z GET /api/bot/feed <- 127.0.0.1
+[mock] feed v043 connect resumed=true after=0 replay=0
+2026-12-09T18:28:29.192Z POST /api/bot <- 127.0.0.1
+[mock] endpoint room-chat
+2026-12-09T18:28:29.232Z POST /api/bot <- 127.0.0.1
+[mock] endpoint update-check
+2026-12-09T18:28:29.777Z POST /api/bot <- 127.0.0.1
+[mock] endpoint hello
+2026-12-09T18:28:35.170Z GET /api/bot/feed <- 127.0.0.1
+[mock] feed v043 connect resumed=true after=0 replay=0
+2026-12-09T18:28:35.681Z POST /api/bot <- 127.0.0.1
+[mock] endpoint update-check

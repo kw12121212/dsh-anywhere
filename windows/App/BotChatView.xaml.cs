@@ -61,6 +61,10 @@ public sealed partial class BotChatView : UserControl
     private bool _loadingEarlier;
     // offline-viewing：离线时当前聊天在本地库里没有缓存的应答——空状态如实说明「暂无缓存内容」，而不是加载失败
     private bool _offlineNoCache;
+    // 群聊发送箱的对账依据（与 Android 的 RoomChatController 一致）：真实 room-chat 的用户行没有 seq（实测 {id, kind:user, text, time}），
+    // 以服务端 time 为顺序值。记下读到的用户行 (time, text) 与页面最大 time；窗口取发送时的最大 time（服务端时钟，与本机时钟无关）
+    private List<Outbox.UserRow> _roomPageUserRows = [];
+    private long _roomPageMaxTime = -1;
     private bool _suppressPartSelection;
     private long _loadToken;
 
@@ -209,6 +213,8 @@ public sealed partial class BotChatView : UserControl
         PopulateParts(entry);
 
         _offlineNoCache = false;
+        _roomPageUserRows = [];
+        _roomPageMaxTime = -1; // 群页还没读到：不知道服务端最新 time，不给自动确认的机会
         var cacheKey = CurrentCacheKey();
         if (cacheKey is not null && _cache.Entry(cacheKey) is { } cached)
         {
@@ -252,6 +258,7 @@ public sealed partial class BotChatView : UserControl
             _currentSessionId = entry.SessionId ?? entry.Id;
             _currentAnnouncement = roomPage.Announcement;
             _currentRoomRunning = roomPage.Running;
+            NoteRoomPage(roomPage);
             RefreshStatusBars();
         }
         else
@@ -274,6 +281,19 @@ public sealed partial class BotChatView : UserControl
         SaveCache();
         RenderMessages();
         if (_isAtBottom) ScrollToBottom();
+    }
+
+    /// <summary>记下读到的这一页群聊里的用户行与页面最大 time，供发送箱对账（每次读取都是整页，直接替换）。</summary>
+    private void NoteRoomPage(RoomChat.RoomPage page)
+    {
+        _roomPageUserRows = page.Items
+            .Where(i => i.Kind == "user")
+            .Select(i => new Outbox.UserRow(i.Time ?? i.Seq, i.Text ?? string.Empty))
+            .ToList();
+        foreach (var row in _roomPageUserRows)
+        {
+            if (row.Order is { } order) _roomPageMaxTime = Math.Max(_roomPageMaxTime, order);
+        }
     }
 
     /// <summary>
@@ -333,13 +353,15 @@ public sealed partial class BotChatView : UserControl
 
         if (ev.Event == "message")
         {
+            // 用户行从事件数据的 item 里读（见 DsbotModels.FeedMessageObject）：发送箱靠它及时确认本地行
+            var message = DsbotModels.FeedMessageObject(obj);
             var rawItem = new DsbotModels.ChatItem(
-                obj.GetNonEmptyString("kind"),
-                obj.GetString("text"),
-                obj.GetLong("time"),
-                obj.GetLong("seq"),
-                obj.GetLong("turn"),
-                obj);
+                message.GetNonEmptyString("kind"),
+                message.GetString("text"),
+                message.GetLong("time"),
+                message.GetLong("seq"),
+                message.GetLong("turn"),
+                message);
             if (rawItem.Kind == "bot" && rawItem.Text is { } botText)
             {
                 _streamBuffer.Settle();
@@ -349,6 +371,11 @@ public sealed partial class BotChatView : UserControl
             else if (ChatRender.RenderItem(rawItem) is { } rendered)
             {
                 _items.Add(rendered);
+                if (_currentEntry.Kind == TeamHome.EntryKind.Room && rawItem.Kind == "user")
+                {
+                    _roomPageUserRows.Add(new Outbox.UserRow(rawItem.Time ?? rawItem.Seq, rawItem.Text ?? string.Empty));
+                    if (rawItem.Time is { } time) _roomPageMaxTime = Math.Max(_roomPageMaxTime, time);
+                }
             }
             ReconcileOutboxFromItems();
             SaveCache();
@@ -626,12 +653,23 @@ public sealed partial class BotChatView : UserControl
         }
     }
 
+    /// <summary>
+    /// 发送箱：内存发送箱的行，加上离线队列里当前聊天的行（chat-offline-send-queue，页面沿用发送箱的渲染）。
+    /// 两类行的界面行号共用一个顺序——离线排队的行号是入队时从内存发送箱的计数器预留的，按行号排先后就是真实顺序。
+    /// </summary>
     private void RenderOutbox()
     {
         OutboxStack.Children.Clear();
         var key = CurrentCacheKey();
         if (key is null) return;
-        foreach (var entry in _outbox.Entries(key))
+        var queued = _controller?.QueuedSendRows(key) ?? [];
+        // 重启后内存发送箱的行号从头开始：让之后的行号都大于队列里留下的，新消息才不会排到旧的排队消息前面
+        if (queued.Count > 0) _outbox.ReserveUpTo(queued.Max(r => r.OutboxId));
+        var entries = _outbox.Entries(key)
+            .Concat(queued.Select(SendQueue.ToEntry))
+            .OrderBy(e => SendQueue.IsQueueEntry(e.Id) ? SendQueue.OutboxIdOf(e.Id) : e.Id)
+            .ToList();
+        foreach (var entry in entries)
         {
             var stack = new StackPanel { Spacing = 4 };
             // 与已确认用户气泡保持完全一致的头部标签、宽度、内边距与右对齐，消除确认瞬间跳动
@@ -640,6 +678,7 @@ public sealed partial class BotChatView : UserControl
             var footer = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             var stateText = entry.State switch
             {
+                Outbox.EntryState.Queued => I18n.Tr("排队中，联网后自动发送", "Queued. It sends automatically once back online"),
                 Outbox.EntryState.Sending => I18n.Tr("发送中...", "Sending..."),
                 Outbox.EntryState.Sent => I18n.Tr("已发送，等待确认...", "Sent, awaiting confirmation..."),
                 _ => I18n.Tr("未发送", "Not sent")
@@ -650,12 +689,17 @@ public sealed partial class BotChatView : UserControl
             {
                 var retryBtn = new Button { Content = I18n.Tr("重试", "Retry"), FontSize = 11, Padding = new Thickness(8, 2, 8, 2) };
                 retryBtn.Click += async (_, _) => await RetryOutboxEntryAsync(entryId);
-                var delBtn = new Button { Content = I18n.Tr("删除", "Delete"), FontSize = 11, Padding = new Thickness(8, 2, 8, 2) };
-                delBtn.Click += (_, _) => { _outbox.Remove(entryId); RenderOutbox(); };
                 footer.Children.Add(retryBtn);
+            }
+            if (entry.State is Outbox.EntryState.Failed or Outbox.EntryState.Queued)
+            {
+                // 未发送的可以丢弃；排队中的消息请求还没发出，随时可以撤回
+                var delBtn = new Button { Content = I18n.Tr("删除", "Delete"), FontSize = 11, Padding = new Thickness(8, 2, 8, 2) };
+                delBtn.Click += (_, _) => DeleteOutboxEntry(entryId);
                 footer.Children.Add(delBtn);
             }
             stack.Children.Add(footer);
+            var failed = entry.State == Outbox.EntryState.Failed;
             var dark = ThemeColorHelper.IsDark(this);
             var outboxBorder = new Border
             {
@@ -663,10 +707,10 @@ public sealed partial class BotChatView : UserControl
                 CornerRadius = new CornerRadius(_teamPrefs.IsFlatLayout ? 0 : DesignTokens.Radius.Md),
                 HorizontalAlignment = HorizontalAlignment.Right,
                 MaxWidth = UserBubbleMaxWidth,
-                Background = entry.State == Outbox.EntryState.Failed
+                Background = failed
                     ? ThemeColorHelper.SemanticContainerBrush("warning", dark)
                     : ThemeColorHelper.UserBubbleBrush(_teamPrefs, dark),
-                BorderBrush = entry.State == Outbox.EntryState.Failed
+                BorderBrush = failed
                     ? ThemeColorHelper.SemanticFgBrush("warning", dark)
                     : ThemeColorHelper.UserBubbleBorderBrush(_teamPrefs, dark),
                 BorderThickness = _teamPrefs.IsFlatLayout ? new Thickness(2, 0, 0, 0) : new Thickness(1),
@@ -684,27 +728,74 @@ public sealed partial class BotChatView : UserControl
                 flyout.Items.Add(retryItem);
             }
             var deleteItem = new MenuFlyoutItem { Text = I18n.Tr("删除", "Delete"), Icon = new SymbolIcon(Symbol.Delete) };
-            deleteItem.Click += (_, _) => { _outbox.Remove(entryId); RenderOutbox(); };
+            deleteItem.Click += (_, _) => DeleteOutboxEntry(entryId);
             flyout.Items.Add(deleteItem);
             outboxBorder.ContextFlyout = flyout;
             OutboxStack.Children.Add(outboxBorder);
         }
     }
 
+    /// <summary>删除一条发送箱行：内存发送箱的行直接丢掉；离线队列的行（排队中、已发送、未发送）从队列删除。发送中的队列行删不掉。</summary>
+    private void DeleteOutboxEntry(long entryId)
+    {
+        if (SendQueue.IsQueueEntry(entryId)) _controller?.DeleteQueuedSend(SendQueue.OutboxIdOf(entryId));
+        else _outbox.Remove(entryId);
+        RenderOutbox();
+    }
+
+    /// <summary>离线队列有变化（入队、补发推进、对账移除）：重画发送箱。主窗口在 UI 线程上调用。</summary>
+    public void OnSendQueueChanged()
+    {
+        if (_currentEntry is null) return;
+        RenderOutbox();
+    }
+
+    /// <summary>
+    /// 用当前列表里的服务端用户行对账，消掉已被确认的本地行。内存发送箱与离线队列里已经发出过的行（已发送待确认、未发送）
+    /// 用同一段两轮匹配规则一起对；排队中的行请求从未发出，不参与。
+    /// </summary>
     private void ReconcileOutboxFromItems()
     {
         var key = CurrentCacheKey();
         if (key is null) return;
-        var rows = _items
-            .OfType<ChatRender.Item.Message>()
-            .Where(m => m.Data.FromUser)
-            .Select(m => new Outbox.UserRow(m.Data.Seq, m.Data.Markdown))
+        var rows = _currentEntry?.Kind == TeamHome.EntryKind.Room
+            ? _roomPageUserRows
+            : _items
+                .OfType<ChatRender.Item.Message>()
+                .Where(m => m.Data.FromUser)
+                .Select(m => new Outbox.UserRow(m.Data.Seq, m.Data.Markdown))
+                .ToList();
+        var queued = _controller?.QueuedSendRows(key)
+            .Where(r => r.State is SendQueue.RowState.Sent or SendQueue.RowState.Failed)
+            .ToList() ?? [];
+        if (queued.Count == 0)
+        {
+            _outbox.Reconcile(key, rows);
+            return;
+        }
+        var own = _outbox.Entries(key).Where(e => e.State != Outbox.EntryState.Queued).ToList();
+        var pending = own
+            .Select(e => new Outbox.Pending(e.Text, e.Window, e.State == Outbox.EntryState.Failed))
+            .Concat(queued.Select(r => new Outbox.Pending(r.Text, r.Window, r.State == SendQueue.RowState.Failed)))
             .ToList();
-        _outbox.Reconcile(key, rows);
+        var hit = Outbox.MatchPending(pending, rows);
+        for (var i = 0; i < own.Count; i++)
+        {
+            if (hit[i]) _outbox.Remove(own[i].Id);
+        }
+        for (var j = 0; j < queued.Count; j++)
+        {
+            if (hit[own.Count + j]) _controller!.DeleteQueuedSend(queued[j].OutboxId);
+        }
     }
 
-    private long MaxKnownSeq() =>
-        _items.OfType<ChatRender.Item.Message>().Select(m => m.Data.Seq ?? 0L).DefaultIfEmpty(0L).Max();
+    /// <summary>
+    /// 对账窗口（发送时的服务端顺序位置，只有排在它之后的服务端用户行才能确认这条本地消息）：私聊取当前列表已知的最大 seq；
+    /// 群聊以服务端 time 为顺序值，取已读到的群页最大 time。群页还没读到时取最大值——宁可不自动确认，也不让旧消息误认。
+    /// </summary>
+    private long SendWindow() => _currentEntry?.Kind == TeamHome.EntryKind.Room
+        ? (_roomPageMaxTime >= 0 ? _roomPageMaxTime : long.MaxValue)
+        : _items.OfType<ChatRender.Item.Message>().Select(m => m.Data.Seq ?? 0L).DefaultIfEmpty(0L).Max();
 
     private async Task SendComposerAsync()
     {
@@ -733,6 +824,40 @@ public sealed partial class BotChatView : UserControl
         var key = CurrentCacheKey();
         if (key is null) return;
 
+        // 离线查看中（chat-offline-send-queue）：请求发不出去。文字消息排进本地队列，联网后按先后自动补发；
+        // 附件离线传不上去，不排队——保留输入内容与附件，联网后再发；队列已满同样保留输入内容。
+        if (_controller.CurrentSnapshot.OfflineViewing)
+        {
+            if (receipts.Count > 0)
+            {
+                ShowNotice(I18n.Tr("离线时暂不支持发送附件，联网后再发", "Attachments can't be queued offline. Send them once back online."));
+                return;
+            }
+            if (_controller.SendQueueIsFull)
+            {
+                ShowNotice(I18n.Tr("离线排队的消息已满（200 条），请先删除一些", "The offline queue is full (200). Delete some queued messages first."));
+                return;
+            }
+            _composer.Text = "";
+            ShowNotice(null);
+            var queued = await _controller.QueueOfflineSendAsync(new SendQueue.Draft(_outbox.ReserveId(), key, sessionId, text, SendWindow()));
+            if (!queued)
+            {
+                // 预检之后队列刚好被占满：不丢用户写的内容
+                _composer.Text = text;
+                ShowNotice(I18n.Tr("离线排队的消息已满（200 条），请先删除一些", "The offline queue is full (200). Delete some queued messages first."));
+                return;
+            }
+            if (_controller.SendQueueStorageFailed)
+            {
+                // 队列库写不进去：这一条只在本次运行内保留，重启就没了，要告诉用户
+                ShowNotice(I18n.Tr("排队消息没能保存到本地，重启应用后会丢失；联网后请确认它已经发出", "Queued messages could not be saved on this device and will be lost if the app restarts. Check that they were sent once you are back online."));
+            }
+            RenderOutbox();
+            ScrollToBottom();
+            return;
+        }
+
         var display = receipts.Count > 0
             ? (text.Length > 0 ? $"{text}\n[已附 {receipts.Count} 个附件]" : $"[已附 {receipts.Count} 个附件]")
             : text;
@@ -742,7 +867,7 @@ public sealed partial class BotChatView : UserControl
         RenderPendingAttachments();
         ShowNotice(null);
 
-        var entry = _outbox.Add(key, text, display, receipts, window: MaxKnownSeq());
+        var entry = _outbox.Add(key, text, display, receipts, window: SendWindow());
         RenderOutbox();
         ScrollToBottom();
 
@@ -751,8 +876,14 @@ public sealed partial class BotChatView : UserControl
         RenderOutbox();
     }
 
+    /// <summary>点按「未发送」重试。离线队列里的行先移出队列；内存发送箱的行只在未发送状态下重新发出一次（发送中重复点按无效）。</summary>
     private async Task RetryOutboxEntryAsync(long entryId)
     {
+        if (SendQueue.IsQueueEntry(entryId))
+        {
+            await RetryQueuedSendAsync(SendQueue.OutboxIdOf(entryId));
+            return;
+        }
         if (_controller is null || _currentEntry is null) return;
         var entry = _outbox.Get(entryId);
         if (entry is null) return;
@@ -761,6 +892,33 @@ public sealed partial class BotChatView : UserControl
         RenderOutbox();
         var ok = await _controller.SendWithReceiptsAsync(sessionId, entry.Receipts, entry.Text);
         _outbox.SetState(entryId, ok ? Outbox.EntryState.Sent : Outbox.EntryState.Failed);
+        RenderOutbox();
+    }
+
+    /// <summary>
+    /// 重试一条补发失败的离线排队消息（只限当前聊天的）：从队列取出、带着原来的行号放回内存发送箱，之后与在线发送的行
+    /// 完全一样——发往当前会话，失败转「未发送」等用户再点，不会被自动重发。
+    /// </summary>
+    private async Task RetryQueuedSendAsync(long outboxId)
+    {
+        if (_controller is null || _currentEntry is null) return;
+        var key = CurrentCacheKey();
+        if (key is null || !_controller.QueuedSendRows(key).Any(r => r.OutboxId == outboxId))
+        {
+            RenderOutbox();
+            return;
+        }
+        var taken = _controller.TakeQueuedSendForRetry(outboxId);
+        if (taken is null)
+        {
+            RenderOutbox();
+            return;
+        }
+        var sessionId = _currentSessionId ?? _currentEntry.SessionId ?? _currentEntry.Id;
+        var entry = _outbox.Restore(SendQueue.ToEntry(taken) with { State = Outbox.EntryState.Sending });
+        RenderOutbox();
+        var ok = await _controller.SendWithReceiptsAsync(sessionId, [], taken.Text);
+        _outbox.SetState(entry.Id, ok ? Outbox.EntryState.Sent : Outbox.EntryState.Failed);
         RenderOutbox();
     }
 

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-563197
+  title: 断网开关型代理必须同时断开已有连接：长连接不断，应用不会进入离线查看
+category: tooling
+status: active
+created_at: '2026-12-10T11:14:06.070Z'
+updated_at: '2026-12-10T11:14:06.070Z'
+context: offline-outbox 的桌面与模拟器验收用一个可开关的本地代理模拟 harness 不可达，第一版开关只让代理拒绝新连接。
+observation: 应用的 feed 长连接在开关拨到离线之后仍然活着，界面一直显示在线，等了很久也不进入离线查看，取证步骤全部落空。改为拨到离线时主动断开全部在途连接并持续掐断之后，几秒内进入离线查看。
+takeaway: 用本地代理或开关模拟离线时，开关要同时做两件事：拒绝新连接、断开已有连接；取证步骤先等应用真正进入目标状态（看状态条文字）再操作。
+applies_when: 用本地代理或开关模拟「服务不可达、离线」做客户端验收，而客户端与服务器之间有长连接（feed、长轮询、WebSocket）时
+occurrences:
+  - origin: offline-outbox
+    date: '2026-12-10'
+    evidence: 代理日志里的 OFFLINE (dropped N live connection(s)) 与紧随其后的 refused at connect；evidence/after/windows-after-proxy.log 与 android-after-proxy.log。

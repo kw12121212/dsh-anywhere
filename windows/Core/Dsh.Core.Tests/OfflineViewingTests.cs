@@ -14,14 +14,14 @@ namespace Dsh.Core.Tests;
 /// </summary>
 public sealed class OfflineViewingTests
 {
-    private const string Url = "https://dsh.example.test:13080/";
-    private const string Origin = "https://dsh.example.test:13080";
+    internal const string Url = "https://dsh.example.test:13080/";
+    internal const string Origin = "https://dsh.example.test:13080";
     private const string ChatPayload = """{"botId":"b1"}""";
     private const string ChatBody = """{"ok":true,"value":{"sessionId":"s1","messages":[{"seq":1,"text":"hello"}]}}""";
-    private const string Hello = "id: b:1\nevent: hello\ndata: {\"revision\":1694,\"api\":1,\"boot\":\"b\",\"seq\":1,\"resumed\":false}\n\n";
+    internal const string Hello = "id: b:1\nevent: hello\ndata: {\"revision\":1694,\"api\":1,\"boot\":\"b\",\"seq\":1,\"resumed\":false}\n\n";
     private static readonly DsbotApi.Result.Failure NetworkFailure = new(null, DsbotApi.Reason.Network);
 
-    private sealed class XorProtector : ICookieProtector
+    internal sealed class XorProtector : ICookieProtector
     {
         public byte[] Protect(byte[] plaintext) => plaintext.Select(b => (byte)(b ^ 0x5A)).ToArray();
         public byte[] Unprotect(byte[] ciphertext) => ciphertext.Select(b => (byte)(b ^ 0x5A)).ToArray();
@@ -31,7 +31,7 @@ public sealed class OfflineViewingTests
     /// 可控的「等待」：前 <paramref name="autoRelease"/> 次立即返回，之后每次都要显式放行，
     /// 这样自动重连的节奏完全由测试掌握，退避不会空转。
     /// </summary>
-    private sealed class SleepGate(int autoRelease = 0)
+    internal sealed class SleepGate(int autoRelease = 0)
     {
         private readonly Channel<long> _channel = Channel.CreateUnbounded<long>();
         public List<long> Requested { get; } = [];
@@ -52,7 +52,7 @@ public sealed class OfflineViewingTests
         public void Release() => _channel.Writer.TryWrite(0);
     }
 
-    private sealed class Harness : IDisposable
+    internal sealed class Harness : IDisposable
     {
         public readonly string Dir = SessionTransportControllerTests.MakeTempDir();
         public readonly HarnessConfigStore ConfigStore;
@@ -72,15 +72,20 @@ public sealed class OfflineViewingTests
         }
 
         public WindowsSessionController Build(
-            SessionTransportControllerTests.ScriptedHttpTransport probe,
-            SessionTransportControllerTests.ScriptedHttpTransport api,
+            IHttpTransport probe,
+            IHttpTransport api,
             SessionTransportControllerTests.ScriptedSseStream sse,
-            bool withCache = true) => new(
+            bool withCache = true,
+            SendQueue.ISendQueueStore? queueStore = null,
+            Action? onSendQueueChanged = null) => new(
             ConfigStore, CookieStore, probe, api, sse,
             sleepMs: Sleep.Sleep,
             onSnapshot: s => { lock (Snapshots) Snapshots.Add(s); },
             onChatReloadRequired: () => Interlocked.Increment(ref ChatReloads),
-            offlineCache: withCache ? new OfflineCache(Store) : null);
+            offlineCache: withCache ? new OfflineCache(Store) : null,
+            // windows-offline-send-queue：给了存储就有离线发送队列（界面的发送箱重画通知在 QueuedSendTests 里用到）
+            sendQueue: queueStore is null ? null : new SendQueue(queueStore),
+            onSendQueueChanged: onSendQueueChanged);
 
         /// <summary>等到第 <paramref name="after"/> 帧之后第一个满足条件的快照出现并返回它；5 秒内没有就失败。</summary>
         public WindowsSessionSnapshot Wait(Func<WindowsSessionSnapshot, bool> predicate, string what, int after = 0)
@@ -124,14 +129,34 @@ public sealed class OfflineViewingTests
 
     private static DsbotApi.Result.Ok OkOf(DsbotApi.Result result) => Assert.IsType<DsbotApi.Result.Ok>(result);
 
-    private static SessionTransportControllerTests.ScriptedHttpTransport RefusedProbe(Func<bool>? up = null) => new(_ =>
+    internal static SessionTransportControllerTests.ScriptedHttpTransport RefusedProbe(Func<bool>? up = null) => new(_ =>
         up?.Invoke() == true
             ? new HttpResponseSpec(200, [], [])
             : throw new SocketException((int)SocketError.ConnectionRefused));
 
-    private static SessionTransportControllerTests.ScriptedSseStream HoldingFeed() => new((_, _, _, ct) => SessionTransportControllerTests.HoldOpen(Hello, ct));
+    internal static SessionTransportControllerTests.ScriptedSseStream HoldingFeed() => new((_, _, _, ct) => SessionTransportControllerTests.HoldOpen(Hello, ct));
 
-    private static SessionTransportControllerTests.ScriptedHttpTransport StandardApi() => new(req => SessionTransportControllerTests.StandardApiReply(req));
+    internal static SessionTransportControllerTests.ScriptedHttpTransport StandardApi() => new(req => SessionTransportControllerTests.StandardApiReply(req));
+
+    /// <summary>这条请求是不是往 /api/bot 发消息（send 端点）。</summary>
+    internal static bool IsSend(HttpRequestSpec req) =>
+        Encoding.UTF8.GetString(req.Body ?? []).Contains("\"endpoint\":\"send\"");
+
+    /// <summary>send 请求被服务器受理的应答。</summary>
+    internal static readonly HttpResponseSpec SendOk = new(200, [], Encoding.UTF8.GetBytes("""{"ok":true,"value":{}}"""));
+
+    /// <summary>send 请求被服务器拒绝的应答（如会话已不存在）。</summary>
+    internal static readonly HttpResponseSpec SendRejected = new(200, [], Encoding.UTF8.GetBytes("""{"ok":false,"error":{"code":"bot/not-found","message":"nope"}}"""));
+
+    /// <summary>
+    /// 在线应答：send 请求交给 <paramref name="sendReply"/> 决定（返回 null 表示按受理应答），其余请求按标准应答。
+    /// </summary>
+    internal static SessionTransportControllerTests.ScriptedHttpTransport OnlineApi(
+        Func<HttpRequestSpec, HttpResponseSpec?>? sendReply = null,
+        string updateFixture = "update-check-047.json") =>
+        new(req => IsSend(req)
+            ? sendReply?.Invoke(req) ?? SendOk
+            : SessionTransportControllerTests.StandardApiReply(req, updateFixture));
 
     [Fact]
     public async Task UnreachableAtStart_WithCachedTeam_EntersOfflineViewing_AndServesCachedReadsWithoutNetwork()

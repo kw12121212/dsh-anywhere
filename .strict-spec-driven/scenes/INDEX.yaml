@@ -88,6 +88,10 @@ areas:
       title: 群聊消息查看提及成员
       status: draft
       path: .strict-spec-driven/scenes/android/android-mentions-047.yaml
+    android-offline-send-queue:
+      title: Android 离线查看时排队发送消息并在恢复在线后自动发出
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-offline-send-queue.yaml
     android-offline-viewing:
       title: Android 连不上 harness 时离线查看缓存内容并自动重连
       status: draft
@@ -200,6 +204,10 @@ areas:
       title: Windows 原生模型服务商（0.4.3）与能力库管理
       status: draft
       path: .strict-spec-driven/scenes/windows/windows-models-capabilities.yaml
+    windows-offline-send-queue:
+      title: Windows 原生离线查看时排队发送消息并在恢复在线后自动发出
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-offline-send-queue.yaml
     windows-offline-viewing:
       title: Windows 原生连不上 harness 时离线查看缓存内容并自动重连
       status: draft

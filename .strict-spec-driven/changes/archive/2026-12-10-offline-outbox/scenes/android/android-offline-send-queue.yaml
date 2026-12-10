@@ -1,0 +1,108 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-offline-send-queue
+scene:
+  title: Android 离线查看时排队发送消息并在恢复在线后自动发出
+  area: android
+  actors:
+    - name: 用户
+      role: 连不上 harness 时继续在聊天里写消息，等网络恢复后让它们自动发出的人
+    - name: App
+      role: 离线时把要发的消息存进本地队列，恢复在线后按先后自动补发
+  preconditions:
+    - App 处于离线查看：连不上 harness，显示的是本地缓存的内容（见 android-offline-viewing）
+operations:
+  ADDED:
+    exception_flows:
+      attachment-offline:
+        trigger: 离线查看时输入框里带着附件点发送
+        steps:
+          reject-attachment:
+            action: 提示离线时不能发送附件，文字与附件都留在输入框，不进队列
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-offline-send-queue
+      flush-rejected:
+        trigger: 补发时服务器拒绝某条消息（例如会话已不存在）
+        steps:
+          mark-not-sent:
+            action: 这条消息转「未发送，点按重试」并可删除，之后不再自动重发；继续补发后面的消息
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-offline-send-queue
+      connection-lost:
+        trigger: 补发途中网络失败，或远端返回会话失效
+        steps:
+          stop-flush:
+            action: 正在补发的这条转「未发送」，其余排队消息保持排队；连接仍在时稍后自动重试，已离线则下次连上继续；会话失效按 android-offline-viewing 的重新认证页面处理
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-offline-send-queue
+              - spec_id: android-dsbot
+                requirement_id: offline-auto-reconnect
+      delete-queued:
+        trigger: 用户删除一条排队中的消息
+        steps:
+          drop-queued:
+            action: 这条消息从聊天与本地队列移除，不再补发
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-offline-send-queue
+      queue-full:
+        trigger: 当前源的排队与未发送消息已达 200 条时再发送文字
+        steps:
+          refuse-new:
+            action: 不进队列，提示先删除一些排队消息，输入内容保留
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-offline-send-queue
+      app-killed:
+        trigger: 补发途中应用被系统结束或崩溃，之后重新启动
+        steps:
+          recover:
+            action: 上次正在补发的消息转「未发送」等用户处理，其余排队消息保持排队；仍连不上时照常离线查看
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-offline-send-queue
+              - spec_id: android-dsbot
+                requirement_id: offline-viewing
+      switch-origin:
+        trigger: 用户换了 harness 地址
+        steps:
+          drop-previous-origin:
+            action: 不显示也不补发上一个源的排队消息
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-offline-send-queue
+    main_flow:
+      write-offline:
+        action: 用户打开一个有缓存的聊天，输入文字并点发送
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-offline-send-queue
+      queue-locally:
+        action: App 清空输入框，不发出请求，把消息存入本地队列；消息以「排队中，联网后自动发送」出现在聊天末尾并可删除，离线提示条显示排队条数
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-offline-send-queue
+      back-online:
+        action: harness 恢复，App 自动重连回到在线，离线提示条消失
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: offline-auto-reconnect
+      flush-in-order:
+        action: App 按先后顺序自动补发当前源的全部排队消息（包括没有打开的聊天），正在补发的消息显示「发送中」
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-offline-send-queue
+      confirmed:
+        action: 服务器消息出现后本地排队行消失，与在线发送的确认方式一致
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-offline-send-queue
+          - spec_id: android-dsbot
+            requirement_id: chat-outbox
+  MODIFIED: {}
+  REMOVED: {}

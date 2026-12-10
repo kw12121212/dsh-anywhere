@@ -26,9 +26,10 @@ import work.keepwriting.core.SetupCheck
  * 离线提示条（offline-viewing）：harness 不可达但有缓存内容可看时显示在外壳顶部，替代整页错误面板——
  * 内容留在原处，干净地址、按原因分类的说明、检查提示与「重试 / 修改地址」都在这里，信息不丢。
  * 手机宽度下动作按 Material 横幅的窄屏规则放在文字下方；排在布局里而不是悬浮，所以不遮挡页面操作。
+ * 离线期间排队的消息条数也显示在这里（chat-offline-send-queue）。
  */
 @Composable
-internal fun OfflineNoticeBar(notice: OfflineNotice, onRetry: () -> Unit, onChangeAddress: () -> Unit) {
+internal fun OfflineNoticeBar(notice: OfflineNotice, queued: Int = 0, onRetry: () -> Unit, onChangeAddress: () -> Unit) {
     val hintRes = when (SetupCheck.errorHint(notice.cleanUrl)) {
         SetupCheck.Hint.CHECK_TAILSCALE -> R.string.error_hint_tailscale
         SetupCheck.Hint.CHECK_ADDRESS -> R.string.error_hint_address
@@ -54,6 +55,15 @@ internal fun OfflineNoticeBar(notice: OfflineNotice, onRetry: () -> Unit, onChan
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(start = 26.dp, top = 2.dp),
             )
+            // 离线排队（chat-offline-send-queue）：没有打开的聊天里的排队行只在这里体现为一个条数
+            if (queued > 0) {
+                Text(
+                    if (queued == 1) tr("1 条消息排队中，联网后自动发送", "1 message queued. It sends automatically once back online")
+                    else tr("$queued 条消息排队中，联网后自动发送", "$queued messages queued. They send automatically once back online"),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(start = 26.dp, top = 2.dp),
+                )
+            }
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End) {
                 // 深色下提示条是深红底：文字按钮沿用提示条的前景色，不用主色（蓝字压在深红上对比度不够）
                 TextButton(onClick = onChangeAddress) {

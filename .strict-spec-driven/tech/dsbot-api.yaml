@@ -549,3 +549,17 @@ rules:
         - RoomChat.stopMemberWork(roomId, botId) // 群内停止带真实群 id；只有私聊停止才传空串
       bad:
         - '"{\"roomId\":\"\",\"botId\":…}" // 群内停止却写死空 roomId，停到的是该 Bot 的私聊'
+  entry-fields-verified-per-endpoint:
+    strength: SHOULD
+    statement: 客户端新增依赖服务端条目字段（seq、id、time 等）的对账、去重、窗口或游标逻辑前，对每个会产生这类条目的端点（chat、room-chat、feed message、notices）各取一份只读真实样本或脱敏夹具核对字段是否齐备；只在其中一个端点的夹具上验证过的字段假设不得外推到其它端点，缺字段时改用该端点自有的单调字段（如服务端 time），任何「等待服务端确认」的本地状态都必须有用户可操作的退出路径。
+    rationale: 同名条目在不同端点的字段形态不同（实测：chat 用户条目带 seq，room-chat 用户条目只有 id、kind、text、time）。dsbot-outbox-retry 与 offline-outbox 两次变更都先把 chat 的 seq 当成通用的顺序值，群里的本地行因此一直停在等待确认；第二次是另一端重犯同一个假设，只靠教训没有拦住。
+    enforcement:
+      method: review
+      detail: 评审时核对设计文档列出了逻辑依赖的字段，并逐端点给出样本出处（testdata/dsbot/ 下的夹具或只读探针记录）；出现沿用某一端字段的写法时，要求给出该端点的样本。
+    examples:
+      good:
+        - 群聊对账以 room-chat 夹具里的 time 为顺序值，并在代码注释里写明真实 room-chat 的用户行没有 seq。
+      bad:
+        - 群聊对账直接复用私聊的 seq 匹配函数，只在 chat 夹具上测过。
+    exceptions:
+      - 只消费单一端点、且该端点已有夹具覆盖的逻辑。

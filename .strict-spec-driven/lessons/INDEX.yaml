@@ -21,8 +21,8 @@ categories:
       path: .strict-spec-driven/lessons/api/ds-bot-3454e2.yaml
     chat-room-chat-933df3:
       title: 按某个端点的实测样本设计对账/去重键前，先确认同类端点（私聊 chat 与群聊 room-chat）条目形态一致
-      status: active
-      occurrences: 1
+      status: promoted
+      occurrences: 2
       path: .strict-spec-driven/lessons/api/chat-room-chat-933df3.yaml
     lesson-eb4c09:
       title: 继承上一里程碑的协议实现前，按新基准版本的源码核对一遍数据来源与请求体
@@ -181,6 +181,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/ds-bot-6c452f.yaml
+    lesson-b8c4c1:
+      title: 持久队列的补发循环只由明确入口启动：队列一变且在线就开始，会绕过失败后的退避
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-b8c4c1.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -324,6 +329,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-dfac5b.yaml
+    lesson-e7b901:
+      title: 新增「做不了」类提示要沿真实操作路径在设备上点到：页面自己的就绪判定会让操作到不了控制器
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-e7b901.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -525,6 +535,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/windows-npx-cli-0ef50f.yaml
+    lesson-563197:
+      title: 断网开关型代理必须同时断开已有连接：长连接不断，应用不会进入离线查看
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-563197.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
@@ -561,3 +576,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/lazycolumn-items-d45918.yaml
+    lesson-bb665b:
+      title: 操作反馈类提示要放在不随内容滚动的位置：停在列表底部的用户看不到列表顶部的提示
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lesson-bb665b.yaml
