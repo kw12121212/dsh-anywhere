@@ -157,9 +157,10 @@ public sealed class WindowsSessionController
         UpdateSnapshot(s => s.NoticeBanner?.Id == id ? s with { NoticeBanner = null } : s);
 
     /// <summary>
-    /// 在线时向 /api/bot 发起任意端点调用（聊天/管理/统计共用）。
-    /// offline-viewing：可缓存的聊天读取成功后写入本地库，没有 HTTP 状态的网络失败回退到上次读到的应答；
-    /// 离线查看期间不再等网络，直接查本地库。
+    /// 在线时向 /api/bot 发起任意端点调用（聊天/媒体/管理/统计共用）。
+    /// offline-viewing 与 offline-cache-manage：可缓存的读取（聊天页与媒体应答）成功后写入本地库——页面类
+    /// 应答顺带抽取消息行写入消息索引；没有 HTTP 状态的网络失败回退到上次读到的应答；离线查看期间不再等网络，
+    /// 直接查本地库。
     /// </summary>
     public async Task<DsbotApi.Result> CallBotActionAsync(
         string endpoint,
@@ -598,6 +599,56 @@ public sealed class WindowsSessionController
 
     public void DismissVersionBanner() =>
         UpdateSnapshot(s => s with { VersionBannerDismissed = true });
+
+    // ---- 离线缓存管理与消息搜索（offline-cache-manage）----
+
+    /// <summary>
+    /// 在当前源的消息索引里找包含 query 的消息并归并到当前团队列表的条目（含片段）。只查本地、绝不发网络请求，
+    /// 在线与离线行为一致；查询词在 Core 里先折叠大小写再转义成 LIKE 模式。调用方可放任意线程（内部只碰锁与线程安全存储）。
+    /// </summary>
+    public IReadOnlyList<MessageIndex.Hit> SearchCachedMessages(string query)
+    {
+        var cache = _offlineCache;
+        var trimmed = query.Trim();
+        if (cache is null || trimmed.Length == 0) return [];
+        string? origin;
+        WindowsSessionSnapshot snap;
+        lock (_stateLock)
+        {
+            origin = _activeCleanUrl is null ? null : cache.OriginOf(_activeCleanUrl);
+            snap = _snapshot;
+        }
+        if (origin is null || snap.Team is null) return [];
+        var messages = cache.SearchMessages(origin, MessageIndex.SearchPattern(trimmed), MessageIndex.MaxResults);
+        return MessageIndex.GroupHits(messages, trimmed, snap.Team);
+    }
+
+    /// <summary>
+    /// 清除本地离线缓存的全部内容（读应答、团队列表、媒体应答与消息索引，含其它源）——不动 harness 地址、
+    /// 会话、偏好、诊断与发送队列。在线时只清库，屏幕上的内容不动；离线查看中清掉库后内存里的内容也不再可看，
+    /// 等同点「重试」立即重连一次：连不上就回到本地连接错误页（与缓存已被清除时启动一致），连得上就恢复正常在线。
+    /// </summary>
+    public void ClearOfflineCache()
+    {
+        bool offlineViewing;
+        lock (_stateLock)
+        {
+            offlineViewing = _snapshot.OfflineViewing;
+        }
+        _offlineCache?.ClearAll();
+        if (!offlineViewing) return;
+        lock (_stateLock)
+        {
+            // 内存里的团队内容一并清掉：否则重连失败时仍会按「有内容」留在离线查看
+            _lastState = null;
+            _contentOrigin = null;
+        }
+        UpdateSnapshot(s => s with { Team = null, StateRaw = null, BotCount = 0, RoomCount = 0 });
+        Retry();
+    }
+
+    /// <summary>离线缓存库文件（含 -wal / -shm）的当前占用字节数（设置页显示用）；没有缓存时为 0。</summary>
+    public long OfflineCacheUsage() => _offlineCache?.UsageBytes() ?? 0;
 
     /// <summary>
     /// 系统睡眠/会话锁定调用 SetSuspended(true) 断开 feed 并保留 revision/liveKey 游标；

@@ -515,6 +515,7 @@ internal fun ShellRouter(connection: NativeShellConnection, onOpenSettings: () -
                     listState = connection.teamListState,
                     query = connection.teamQuery,
                     onQueryChange = { connection.updateTeamQuery(it) },
+                    messageHits = connection.messageHits,
                     sections = work.keepwriting.core.TeamSections.decode(connection.stateSnapshot?.raw),
                     onCreateSection = { name, onErr ->
                         connection.manageAction("section:create", "section-save", work.keepwriting.core.TeamSections.Requests.create(name), {}, onErr)

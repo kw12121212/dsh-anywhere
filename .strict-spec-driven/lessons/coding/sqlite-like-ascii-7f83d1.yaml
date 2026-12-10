@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: sqlite-like-ascii-7f83d1
+  title: SQLite 的 LIKE 只折叠 ASCII 大小写：本地不区分大小写的搜索要存折叠列并折叠查询词
+category: coding
+status: active
+created_at: '2026-12-10T16:16:26.306Z'
+updated_at: '2026-12-10T16:16:26.306Z'
+context: offline-cache-manage 在 Android 与 Windows 的离线缓存库里实现消息搜索，规格写的是不区分大小写，计划直接用 LIKE 匹配消息正文。
+observation: SQLite 的 LIKE 只对 ASCII 字母做大小写折叠：对正文列直接 LIKE 时英文能不区分大小写，Ä/ä、É/é、西里尔、希腊等非 ASCII 字母的大写查询永远搜不到。两端的实现首版都按正文列 LIKE 写，主代理核对设计时发现，改成索引行多存一列折叠后的正文（Kotlin lowercase()、C# ToLowerInvariant()），查询词用同一个函数折叠后再转义成 LIKE 模式，并补了非 ASCII 大小写的单元测试。
+takeaway: 在 SQLite 上做不区分大小写的文本搜索，不要依赖 LIKE 自带的折叠：另存一列由与区域无关的折叠函数得到的副本，查询词经同一个函数折叠后再转义；写设计时就确认存储层的折叠语义，不要等到联调。
+applies_when: 用 SQLite（Android 的 SQLiteOpenHelper、Windows 的 winsqlite3）实现大小写不敏感的本地文本搜索（LIKE 或等价物）时
+occurrences:
+  - origin: offline-cache-manage
+    date: '2026-12-10'
+    evidence: android/core/src/main/kotlin/work/keepwriting/core/MessageIndex.kt 的 fold 与 likePattern；OfflineStore.kt 的 text_folded 列；windows/Core/Dsh.Core/MessageIndex.cs 的 Fold 与 SearchPattern；测试 foldLowercasesAsciiAndNonAsciiInvariantly、foldedPatternMatchesFoldedTextLikeTheStoreDoes、Fold_FoldsAsciiAndBeyond。

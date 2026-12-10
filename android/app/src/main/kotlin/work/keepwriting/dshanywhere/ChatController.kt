@@ -583,6 +583,17 @@ class ChatController(
     }
 
     /**
+     * 离线缓存被用户清除（外壳在写线程清完库后调用，executor 线程执行）：丢弃全部页缓存与滚动记忆，
+     * 当前显示的行不变（在线时界面内容不动；离线查看时不再有缓存页可回放）。
+     */
+    fun clearOfflineCaches() {
+        execute(Runnable {
+            cache.clear()
+            scrollMemory.clear()
+        })
+    }
+
+    /**
      * 发送文字：进入发送箱（输入框立即清空，本地行显示「发送中」）并返回 true；失败转「未发送」等待
      * 用户手动重试，从不自动重发。会话未就绪（open 未完成）直接拒绝，不得以 botId 冒充 sessionId。
      * 离线查看中（chat-offline-send-queue）：请求发不出去，文字消息改为进入离线队列，联网后自动补发；

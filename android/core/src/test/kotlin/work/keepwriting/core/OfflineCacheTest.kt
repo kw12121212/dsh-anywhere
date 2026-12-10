@@ -4,11 +4,17 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-/** offline-viewing：离线缓存的可缓存端点、缓存键、回退判定、上限淘汰与按源隔离。 */
+/**
+ * offline-viewing / offline-cache-manage：离线缓存的可缓存端点（页面与媒体两类）、缓存键、回退判定、
+ * 分类上限淘汰与按源隔离；消息索引随页面应答写入、本地搜索只查索引；清除全部只触本库存储。
+ *
+ * [req:android-dsbot#offline-media-cache] [req:android-dsbot#offline-cache-management] [req:android-dsbot#offline-search]
+ */
 class OfflineCacheTest {
     /** 内存实现：与 :app 的 SQLite 实现同一接口；可以注入一次读写失败。 */
     private class MemoryStore : OfflineCache.Store {
@@ -16,8 +22,14 @@ class OfflineCacheTest {
         val responses = LinkedHashMap<String, Triple<String, String, String>>()
         val times = HashMap<String, Long>()
         val states = HashMap<String, String>()
+        val messages = LinkedHashMap<String, MessageIndex.Row>()
         var purgedKeep: String? = null
+        var cleared = false
+        var lastSearchLimit: Int? = null
+        var lastPattern: String? = null
         var failNext = false
+
+        private fun pk(row: MessageIndex.Row) = row.origin + "|" + row.chatKind + "|" + row.chatRef + "|" + row.itemKey
 
         private fun <T> guarded(block: () -> T): T {
             if (failNext) {
@@ -36,7 +48,7 @@ class OfflineCacheTest {
 
         override fun entries(origin: String): List<OfflineCache.Entry> = guarded {
             responses.filterValues { it.first == origin }
-                .map { (key, value) -> OfflineCache.Entry(key, times.getValue(key), value.third.toByteArray(Charsets.UTF_8).size) }
+                .map { (key, value) -> OfflineCache.Entry(key, value.second, times.getValue(key), value.third.toByteArray(Charsets.UTF_8).size) }
                 .sortedBy { it.timeMs }
         }
 
@@ -54,7 +66,54 @@ class OfflineCacheTest {
         override fun purgeOtherOrigins(keep: String) = guarded {
             responses.entries.removeAll { it.value.first != keep }
             states.keys.retainAll(setOf(keep))
+            messages.values.removeAll { it.origin != keep }
             purgedKeep = keep
+        }
+
+        override fun putMessages(rows: List<MessageIndex.Row>) = guarded {
+            for (row in rows) messages[pk(row)] = row
+        }
+
+        override fun searchMessages(origin: String, pattern: String, limit: Int): List<MessageIndex.Row> = guarded {
+            lastSearchLimit = limit
+            lastPattern = pattern
+            val needle = likeNeedle(pattern)
+            // 与 :app 的 SQLite 同构：模式来自折叠后的查询词，匹配折叠列（ needle 已是小写）
+            messages.values
+                .filter { it.origin == origin && it.textFolded.contains(needle) }
+                .sortedWith(compareByDescending<MessageIndex.Row> { it.time ?: Long.MIN_VALUE }.thenBy { pk(it) })
+                .take(limit)
+        }
+
+        override fun clearAll() = guarded {
+            responses.clear()
+            times.clear()
+            states.clear()
+            messages.clear()
+            cleared = true
+        }
+
+        override fun usageBytes(): Long = guarded {
+            (responses.values.sumOf { it.third.toByteArray(Charsets.UTF_8).size } +
+                messages.values.sumOf { it.text.toByteArray(Charsets.UTF_8).size }).toLong()
+        }
+
+        /** 内存版 LIKE：只认 [MessageIndex.likePattern] 产出的 %…% 包裹与反斜杠转义形态。 */
+        private fun likeNeedle(pattern: String): String {
+            val body = pattern.removePrefix("%").removeSuffix("%")
+            val out = StringBuilder()
+            var i = 0
+            while (i < body.length) {
+                val c = body[i]
+                if (c == '\\' && i + 1 < body.length) {
+                    out.append(body[i + 1])
+                    i += 2
+                } else {
+                    out.append(c)
+                    i += 1
+                }
+            }
+            return out.toString()
         }
     }
 
@@ -90,10 +149,16 @@ class OfflineCacheTest {
     }
 
     @Test
-    fun onlyChatReadsAreCacheable() {
+    fun pageAndMediaReadsAreCacheable() {
         val cache = cache(MemoryStore())
         for (endpoint in listOf("chat", "agent-chat", "room-chat", "earlier")) {
             assertTrue(cache.isCacheable(endpoint), endpoint)
+            assertTrue(cache.isPageEndpoint(endpoint), endpoint)
+        }
+        // 媒体类（offline-media-cache）：图片（预览与原图同端点）、文件分块、文件全文与 markdown 图片
+        for (endpoint in listOf("image", "file-download", "file-text", "markdown-image")) {
+            assertTrue(cache.isCacheable(endpoint), endpoint)
+            assertFalse(cache.isPageEndpoint(endpoint), endpoint)
         }
         // 写操作、state、通知、语音转写等一律不进缓存
         for (endpoint in listOf("send", "state", "notices", "efforts", "speech-transcribe", "bot-stop-task", "", "CHAT")) {
@@ -243,7 +308,7 @@ class OfflineCacheTest {
     fun oldestEntriesAreEvictedOverTheEntryLimit() {
         val store = MemoryStore()
         var now = 0L
-        val cache = OfflineCache(store, OfflineCache.Limits(maxEntries = 3)) { now }
+        val cache = OfflineCache(store, OfflineCache.Limits(pageMaxEntries = 3)) { now }
         for (payload in listOf("""{"botId":"a"}""", """{"botId":"b"}""", """{"botId":"c"}""", """{"botId":"d"}""")) {
             now += 10
             cache.recordResponse("http://h:1", "chat", payload, DsbotApi.parseResponse(200, okBody), okBody)
@@ -264,7 +329,7 @@ class OfflineCacheTest {
         val store = MemoryStore()
         var now = 0L
         // 每条 60 字节：三条 180 > 150，淘汰最旧的一条
-        val cache = OfflineCache(store, OfflineCache.Limits(maxBytes = 150)) { now }
+        val cache = OfflineCache(store, OfflineCache.Limits(pageMaxBytes = 150)) { now }
         for (payload in listOf("""{"botId":"a"}""", """{"botId":"b"}""", """{"botId":"c"}""")) {
             now += 10
             cache.recordResponse("http://h:1", "chat", payload, DsbotApi.parseResponse(200, okBody), "x".repeat(60))
@@ -277,7 +342,7 @@ class OfflineCacheTest {
     fun oversizedNewestEntryIsStillKept() {
         val store = MemoryStore()
         var now = 0L
-        val cache = OfflineCache(store, OfflineCache.Limits(maxBytes = 10)) { now }
+        val cache = OfflineCache(store, OfflineCache.Limits(pageMaxBytes = 10)) { now }
         now += 10
         cache.recordResponse("http://h:1", "chat", """{"botId":"a"}""", DsbotApi.parseResponse(200, okBody), "x".repeat(50))
         assertEquals(1, store.responses.size)
@@ -289,7 +354,157 @@ class OfflineCacheTest {
 
     @Test
     fun limitsRejectNonPositiveValues() {
-        assertFailsWith<IllegalArgumentException> { OfflineCache.Limits(maxEntries = 0) }
-        assertFailsWith<IllegalArgumentException> { OfflineCache.Limits(maxBytes = 0) }
+        assertFailsWith<IllegalArgumentException> { OfflineCache.Limits(pageMaxEntries = 0) }
+        assertFailsWith<IllegalArgumentException> { OfflineCache.Limits(pageMaxBytes = 0) }
+        assertFailsWith<IllegalArgumentException> { OfflineCache.Limits(mediaMaxEntries = 0) }
+        assertFailsWith<IllegalArgumentException> { OfflineCache.Limits(mediaMaxBytes = 0) }
+        assertFailsWith<IllegalArgumentException> { OfflineCache.Limits(mediaMaxItemBytes = 0) }
+    }
+
+    // ---- offline-media-cache：媒体应答的缓存、回退与分类上限 ----
+
+    @Test
+    fun mediaReadsAreCacheableAndReplayedOnNetworkFailure() {
+        val store = MemoryStore()
+        val cache = cache(store)
+        val body = """{"ok":true,"value":{"mime":"image/png","data":"aGk="}}"""
+        val payload = """{"sessionId":"s1","attachmentId":"a1","preview":true}"""
+        cache.recordResponse("http://h:13090", "image", payload, DsbotApi.parseResponse(200, body), body)
+        assertEquals(DsbotApi.parseResponse(200, body), cache.fallback("http://h:13090", "image", payload, networkFailure))
+        // 没保存过的读取在离线时仍是原来的失败（界面照旧显示加载失败，不改下游提示）
+        assertSame(
+            networkFailure,
+            cache.fallback("http://h:13090", "image", """{"sessionId":"s1","attachmentId":"never"}""", networkFailure),
+        )
+    }
+
+    @Test
+    fun mediaEvictionNeverTouchesPageEntries() {
+        val store = MemoryStore()
+        var now = 0L
+        val cache = OfflineCache(store, OfflineCache.Limits(mediaMaxEntries = 2)) { now }
+        for (id in listOf("a", "b", "c")) {
+            now += 10
+            cache.recordResponse("http://h:1", "chat", """{"botId":"$id"}""", DsbotApi.parseResponse(200, okBody), okBody)
+        }
+        for (i in 0..2) {
+            now += 10
+            cache.recordResponse("http://h:1", "image", """{"i":$i}""", DsbotApi.parseResponse(200, okBody), okBody)
+        }
+        // 媒体按自己的条数上限淘汰最旧，页面类一条不少
+        assertEquals(3, store.responses.values.count { it.second == "chat" })
+        assertNull(store.getResponse(cache.cacheKey("http://h:1", "image", """{"i":0}""")))
+        assertNotNull(store.getResponse(cache.cacheKey("http://h:1", "image", """{"i":2}""")))
+    }
+
+    @Test
+    fun mediaByteLimitEvictsOnlyMedia() {
+        val store = MemoryStore()
+        var now = 0L
+        // 每条 60 字节：媒体三条 180 > 150，只淘汰媒体最旧的一条；页面照常保存
+        val cache = OfflineCache(store, OfflineCache.Limits(mediaMaxBytes = 150)) { now }
+        for (payload in listOf("""{"botId":"a"}""", """{"botId":"b"}""")) {
+            now += 10
+            cache.recordResponse("http://h:1", "chat", payload, DsbotApi.parseResponse(200, okBody), "x".repeat(60))
+        }
+        for (i in 0..2) {
+            now += 10
+            cache.recordResponse("http://h:1", "file-download", """{"i":$i}""", DsbotApi.parseResponse(200, okBody), "y".repeat(60))
+        }
+        assertEquals(2, store.responses.values.count { it.second == "chat" })
+        assertEquals(2, store.responses.values.count { it.second == "file-download" })
+        assertNull(store.getResponse(cache.cacheKey("http://h:1", "file-download", """{"i":0}""")))
+    }
+
+    @Test
+    fun oversizedMediaResponseIsNotSaved() {
+        val store = MemoryStore()
+        var now = 0L
+        val cache = OfflineCache(store, OfflineCache.Limits(mediaMaxItemBytes = 50)) { now }
+        now += 10
+        cache.recordResponse("http://h:1", "chat", """{"botId":"a"}""", DsbotApi.parseResponse(200, okBody), "x".repeat(60))
+        now += 10
+        cache.recordResponse("http://h:1", "image", """{"i":0}""", DsbotApi.parseResponse(200, okBody), "y".repeat(60))
+        // 超过单条上限的媒体应答不保存；同为 60 字节的聊天页不受单条上限约束
+        assertEquals(1, store.responses.size)
+        assertEquals("chat", store.responses.values.single().second)
+        // 也不影响之后其它应答的保存
+        now += 10
+        cache.recordResponse("http://h:1", "image", """{"i":1}""", DsbotApi.parseResponse(200, okBody), "z".repeat(40))
+        assertEquals(2, store.responses.size)
+    }
+
+    // ---- offline-cache-management：清除全部只触本库 ----
+
+    @Test
+    fun clearAllClearsOnlyTheOfflineCacheStore() {
+        val store = MemoryStore()
+        val cache = cache(store)
+        val pageBody = """{"ok":true,"value":{"sessionId":"s1","items":[{"kind":"user","text":"你好","time":100,"seq":1}]}}"""
+        read(cache)
+        cache.saveState("http://h:13090", okBody)
+        cache.recordReadResponse("http://h:13090", "chat", """{"botId":"b1"}""", DsbotApi.parseResponse(200, pageBody), pageBody)
+        assertTrue(store.responses.isNotEmpty())
+        assertTrue(store.states.isNotEmpty())
+        assertTrue(store.messages.isNotEmpty())
+        cache.clearAll()
+        // 只调用本库的 clearAll（发送队列、地址、偏好与诊断在别的存储，本接口触不到），三张表全空、不再回退
+        assertTrue(store.cleared)
+        assertTrue(store.responses.isEmpty() && store.states.isEmpty() && store.messages.isEmpty())
+        assertSame(networkFailure, cache.fallback("http://h:13090", "chat", """{"botId":"b1"}""", networkFailure))
+        assertNull(cache.loadState("http://h:13090"))
+        // 存储抛异常也静默（缓存管理不得弄坏在线路径）
+        store.failNext = true
+        cache.clearAll()
+    }
+
+    // ---- offline-search（core 层：索引随页面应答写入、搜索只查本地）----
+
+    @Test
+    fun messageSearchReadsOnlyTheLocalIndex() {
+        val store = MemoryStore()
+        val cache = cache(store)
+        val pageBody = """{"ok":true,"value":{"sessionId":"s1","items":[{"kind":"user","text":"本周周报已提交","time":100,"seq":1},{"kind":"bot","text":"收到，正在汇总","time":101,"seq":2},{"kind":"tool","text":"周报"}]}}"""
+        cache.recordReadResponse("http://h:13090", "chat", """{"botId":"b1"}""", DsbotApi.parseResponse(200, pageBody), pageBody)
+        // 页面类应答顺带写消息索引（只收 user/bot 且 text 非空）
+        assertEquals(setOf("user", "bot"), store.messages.values.map { it.role }.toSet())
+        val rows = cache.searchMessages("http://h:13090", "周报")
+        assertEquals(listOf("本周周报已提交"), rows.map { it.text })
+        assertEquals(MessageIndex.SEARCH_LIMIT, store.lastSearchLimit)
+        // 空白查询与没有源都不查库（failNext 不被消费也不抛）
+        store.failNext = true
+        assertTrue(cache.searchMessages("http://h:13090", "   ").isEmpty())
+        assertTrue(cache.searchMessages(null, "周报").isEmpty())
+        // 库坏了当作没有命中
+        assertTrue(cache.searchMessages("http://h:13090", "周报").isEmpty())
+    }
+
+    @Test
+    fun searchMatchesCaseInsensitivelyBeyondAscii() {
+        val store = MemoryStore()
+        val cache = cache(store)
+        val pageBody = """{"ok":true,"value":{"sessionId":"s1","items":[{"kind":"user","text":"Übung 与 Отчёт","time":100,"seq":1},{"kind":"bot","text":"Budget plan","time":101,"seq":2}]}}"""
+        cache.recordReadResponse("http://h:13090", "chat", """{"botId":"b1"}""", DsbotApi.parseResponse(200, pageBody), pageBody)
+        // 抽取的行带折叠副本（先截断再折叠）
+        assertEquals(setOf("übung 与 отчёт", "budget plan"), store.messages.values.map { it.textFolded }.toSet())
+        // 交给存储的模式来自折叠后的查询词；命中行仍携带原大小写的 text（片段保持原样）
+        assertEquals(listOf("Übung 与 Отчёт"), cache.searchMessages("http://h:13090", "ÜBUNG").map { it.text })
+        assertEquals(listOf("Übung 与 Отчёт"), cache.searchMessages("http://h:13090", "ОТЧЁТ").map { it.text })
+        assertEquals("%отчёт%", store.lastPattern)
+        assertEquals(listOf("Budget plan"), cache.searchMessages("http://h:13090", "bUDGET").map { it.text })
+        assertEquals("%budget%", store.lastPattern)
+    }
+
+    @Test
+    fun messageRowsArePerOriginAndPurgedOnSwitch() {
+        val store = MemoryStore()
+        val cache = cache(store)
+        val pageBody = """{"ok":true,"value":{"sessionId":"s1","items":[{"kind":"user","text":"预算","time":100,"seq":1}]}}"""
+        cache.recordReadResponse("http://a:1", "chat", """{"botId":"b1"}""", DsbotApi.parseResponse(200, pageBody), pageBody)
+        cache.recordReadResponse("http://b:2", "chat", """{"botId":"b1"}""", DsbotApi.parseResponse(200, pageBody), pageBody)
+        cache.purgeOtherOrigins("http://b:2")
+        // 换源后不再命中上一个源的消息
+        assertTrue(cache.searchMessages("http://a:1", "预算").isEmpty())
+        assertEquals(1, cache.searchMessages("http://b:2", "预算").size)
     }
 }

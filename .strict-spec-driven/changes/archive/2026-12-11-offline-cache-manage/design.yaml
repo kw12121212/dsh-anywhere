@@ -1,0 +1,48 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: offline-cache-manage
+approach:
+  - 媒体缓存沿用现有的读取路径：Android 的 postBot 与 Windows 的 CallBotActionAsync 是全部 /api/bot 读取的出入口，离线查看时可缓存的读取已经直接查本地库。把两端 core 的 OfflineCache 端点清单从页面四项扩成两类——页面（chat / agent-chat / room-chat / earlier）与媒体（image / file-download / file-text / markdown-image），两类各有一套上限并各自淘汰。键（源|端点|请求体）与应答原文的存法不变，所以缩略图、查看器、文件下载与全文这些下游代码不用区分在线与离线。
+  - 消息索引：保存聊天页应答时，从应答里抽出 kind 为 user、bot 且 text 非空的消息写入本地库的 messages 表。行的抽取、聊天引用（chat 端点取 botId，room-chat 取 roomId，agent-chat 与 earlier 取 sessionId）、消息标识（有 seq 用 seq，否则用 time 加序号）、LIKE 模式转义与归并到列表条目都是两端 core 里的纯函数，JUnit 与 xUnit 覆盖；SQL 在各自的存储实现里。
+  - 搜索界面：Android 的主界面在原有过滤结果之后加「消息」分组，Windows 的侧栏列表在搜索时追加「消息」表头与结果行；点一条进入对应聊天。查询变化后 150 毫秒防抖，在后台线程查库，结果按时间从新到旧最多 30 条。
+  - 缓存管理：存储层各加清除全部与占用统计（库文件及 -wal / -shm 的大小合计）。清除在写线程上清空读应答、团队列表、消息索引三张表并 VACUUM，然后由外壳触发一次重连尝试。设置页各加一张「离线缓存」卡：占用文字与「清除缓存」按钮，点击后先确认。
+decisions:
+  media-through-same-read-path:
+    decision: 媒体应答按请求体作键、保存应答原文，与聊天页存进同一张表、走同一个回退路径；不另外做「按附件整件保存字节」的缓存
+    rationale: 媒体的请求体都是确定的（sessionId、attachmentId 或 seq/index/offset、preview），文件分块应答各自成条，离线时按同样的顺序逐块命中；下游拿到的是和在线一样的应答对象。整件保存要在每条媒体读取路径里另开离线分支，还要自己处理分块拼装与版本，改动面大而收益相同。
+  separate-budgets-per-category:
+    decision: 页面与媒体各自有上限并分别计算、分别淘汰：页面不变（400 条 / 8 MiB），媒体 300 条 / 96 MiB；单个媒体应答超过 16 MiB 不保存
+    rationale: 媒体应答比聊天页大一两个数量级，共用一个上限时几张图就能把聊天页全部挤掉，离线查看反而看不到聊天。单条上限避免一个超大文件占满预算。淘汰沿用从最旧删起、保留刚写入的那条。
+  clear-is-cache-only:
+    decision: 清除缓存删除本地库里的全部离线内容（聊天页、团队列表、媒体应答、消息索引，含其它源的），不动 harness 地址、会话、偏好、诊断与发送队列；清除后触发一次重连尝试
+    rationale: 发送队列里是用户写的内容（见 chat-offline-send-queue 与技术标准 user-content-separate-from-cache-store），地址与偏好不是缓存。离线查看中清掉缓存后，内存里若还留着团队内容，重连失败时仍会按「有内容」留在离线查看，所以触发重连前先把内存里的团队内容清掉，回到与「缓存已被清除时启动」相同的本地连接错误页；在线时清除则界面内容不变。
+  message-index-on-page-write:
+    decision: 消息索引在保存聊天页应答时写入，行以（源、聊天引用、消息标识）为主键，重读即覆盖；每个源最多保留 20000 行，text 只存前 4000 字
+    rationale: 应答保存点已经是唯一的写入路径，索引与缓存内容同步产生，不用再订阅别的事件。按主键覆盖避免重复；不按聊天整体替换是为了保留更早分页的消息。服务器已删除的消息会留在索引里直到被上限淘汰或清除缓存——索引只是缓存，不是聊天记录的权威副本。
+  local-search-online-and-offline:
+    decision: 消息搜索只用本地索引，在线与离线行为一致；结果只进入对应聊天，不定位到具体消息
+    rationale: 需求方说明本地数据库是为了「方便读取和查询」，在线时同样有意义；按连接状态切换两套行为只会让用户困惑。定位到具体消息需要各端的滚动定位机制配合，这次不做，先保证找得到聊天。
+  dsh-agent-messages-scope:
+    decision: DSH Agent 会话的消息只在 Android 进入搜索范围：Android 有 Agent 会话页面，命中解析到 Agent 并点进会话（前提是内存里有 Agent 列表）。Windows 没有 Agent 会话页面，agent-chat 在 Windows 只是从 Agent 管理对话框发消息的动作（请求体是 agentId 与 text，没有 sessionId），不产生索引行；Windows 的消息搜索只覆盖私聊、群聊与团队条目的会话，不为搜索在 Windows 新增 Agent 会话页。
+    rationale: 两端的 Agent 功能本来就不对称。实现后的独立评审发现 Windows 的消息归并没有 DSH Agent 解析，而任务记录写成了有：按代码事实把范围写明，而不是在收尾时给 Windows 补一个没有页面可以点进去的解析。
+alternatives:
+  - option: 按附件整件保存解码后的字节与 mime，在下载与查看路径里加离线分支
+    reason: 要改每一条媒体读取路径并自己处理分块拼装与版本校验；而应答原文缓存不需要任何下游改动，命中规则也与在线读取一一对应。
+  - option: 媒体与聊天页共用同一个上限
+    reason: 几张图或一个附件就会把聊天页全部淘汰掉，离线查看反而看不到聊天。
+  - option: 清除缓存时直接删除整个库文件再重建
+    reason: 其它线程可能正拿着连接读，删除文件会把它们脚下的库抽走；在锁内 DELETE 再 VACUUM 更稳，占用也能真正降下来。
+  - option: 消息搜索只在离线时提供
+    reason: 与「方便读取和查询」的初衷不符，而且在线与离线两套行为需要额外的状态切换。
+  - option: 用 SQLite FTS5 做全文索引
+    reason: 分词对中文不友好，winsqlite3 与 Android 自带 SQLite 是否编入 FTS 也不确定；LIKE 足够覆盖「找到包含这段文字的消息」，索引上限 20000 行。
+risks:
+  - 媒体缓存会明显增大本地库（上限 96 MiB）：设置页显示占用并提供清除。
+  - 大文件离线时只有全部块都在缓存里才能完整打开；中途缺块时显示下载失败，与在线时文件已被删除的表现相同。
+  - 消息索引会保留服务器已删除的消息，直到被上限淘汰或清除缓存。
+  - 离线查看中清除缓存后立即回到本地连接错误页，要重新联网才能再看到内容；确认对话框里写明这一点。
+  - Windows 侧栏搜索结果最多多出 30 行消息结果，列表变长。
+  - markdown 图片只有 Android 会缓存（Windows 本来就不渲染）。
+  - DSH Agent 会话的消息在 Android 离线冷启动后搜不到：冷启动拿不到 hello 能力集合，Agent 列表为空，这类命中会被丢弃（与主页面 Agent 分组在离线冷启动后的既有表现一致）；本机 mock 没有 Agent 数据，Agent 命中没有设备证据。留待后续变更统一处理离线时的 Agent 列表。

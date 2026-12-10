@@ -1,0 +1,72 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: windows-offline-cache-manage
+  title: Windows 原生离线查看时打开缓存的图片与附件、搜索缓存消息并管理缓存
+area: windows
+status: draft
+actors:
+  - name: 用户
+    role: 离线时想看聊天里的图片与附件、按消息找到聊天、清理本地空间的人
+  - name: 应用
+    role: 保存并回放媒体应答、维护消息索引、显示缓存占用并按需清除
+preconditions:
+  - 应用处于离线查看：连不上 harness，显示的是本地缓存的内容（见 windows-offline-viewing）
+main_flow:
+  read-online:
+    action: 在线时用户打开过聊天里的图片、文件或文件全文
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-offline-media-cache
+  open-offline:
+    action: 离线查看中用户再次打开它们，应用用本地保存的应答显示或下载，不发网络请求
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-offline-media-cache
+  search-messages:
+    action: 用户在侧栏搜索框输入文字，应用在本地消息索引里查找，把匹配的消息列成「消息」一组（所属聊天与片段）
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-offline-search
+  open-chat:
+    action: 用户点一条消息结果，进入对应聊天
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-offline-search
+  view-usage:
+    action: 用户进入设置页，看到离线缓存的占用
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-offline-cache-management
+  clear:
+    action: 用户点「清除缓存」并确认，本地缓存被清空，占用随之下降；地址、偏好与排队消息不受影响
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-offline-cache-management
+exception_flows:
+  uncached-media:
+    trigger: 离线查看中打开一个从未在线时读过的图片或附件
+    steps:
+      fail-softly:
+        action: 显示加载失败，不崩溃也不一直转圈，聊天其余内容照常显示
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-offline-media-cache
+  media-over-limit:
+    trigger: 媒体应答的条数或字节数超过它的上限
+    steps:
+      evict-oldest-media:
+        action: 只淘汰最旧的媒体应答，聊天页的缓存不受影响
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-offline-media-cache
+  clear-while-offline:
+    trigger: 离线查看中清除缓存
+    steps:
+      back-to-error-page:
+        action: 不再显示缓存内容，回到本地连接错误页，并自动重试一次连接
+        covered_by:
+          - spec_id: windows-app
+            requirement_id: windows-offline-cache-management

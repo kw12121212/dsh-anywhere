@@ -502,6 +502,18 @@ class RoomChatController(
         if (noticeIsQueueFull) notice = null
     }
 
+    /**
+     * 离线缓存被用户清除（外壳在写线程清完库后调用，executor 线程执行）：丢弃全部页缓存、滚动记忆与
+     * 页元数据（增量游标随缓存一并失效），当前显示的行不变。
+     */
+    fun clearOfflineCaches() {
+        execute(Runnable {
+            cache.clear()
+            scrollMemory.clear()
+            roomMeta.clear()
+        })
+    }
+
     /** 群消息提交：进入发送箱后经 session/prompt（或 0.4.3 带暂存附件时走 send；@提及/引用都在文本中）。 */
     fun send(text: String): Boolean {
         if (roomId == null) return false

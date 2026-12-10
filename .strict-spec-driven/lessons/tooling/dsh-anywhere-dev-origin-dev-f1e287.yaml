@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: dsh-anywhere-dev-origin-dev-f1e287
+  title: dsh-anywhere 发版预检要求本地 dev 与 origin/dev 一致：未推送的提交要先推送再跑固定入口
+category: tooling
+status: active
+created_at: '2026-12-10T16:17:20.873Z'
+updated_at: '2026-12-10T16:17:20.873Z'
+context: offline-cache-manage 收尾后准备经固定入口 npm run release 发 1.17.0；按本次工作的约定日常提交不推送，dev 上积了三个未推送的变更提交。
+observation: 读 scripts/release.mts 的 preflight：全新发版模式要求本地 dev 与 origin/dev 完全一致，否则记一条本地 dev 与 origin/dev 不一致先同步 dev（scripts/release.test.mts 也锁了这条拒绝用例）。约定是除发版流程外绝不 push，dev 无法先行同步，照这个约定 dry-run 必然失败；只能先向需求方说明并取得发版前推送 dev 的同意。
+takeaway: 跑固定入口之前先确认 dev 已推送到 origin（本地 dev 与 origin/dev 相同）；如果本次工作约定了不主动推送，要在收尾前就向需求方说明预检的这一条并取得发版前推送 dev 的授权，不要等 dry-run 失败再停下。
+applies_when: 在 dsh-anywhere 仓库里准备运行 npm run release（含 --dry-run），而本次会话的约定是不主动推送时
+occurrences:
+  - origin: offline-cache-manage
+    date: '2026-12-10'
+    evidence: scripts/release.mts 的 preflight：mode 为 fresh 时 dev !== originDev 即记问题；发版前 git rev-list --left-right --count origin/dev...dev 为 0 与 2；scripts/release.test.mts 的拒绝用例 dev 与 origin/dev 不一致。

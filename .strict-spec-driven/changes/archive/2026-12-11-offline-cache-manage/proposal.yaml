@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: offline-cache-manage
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 离线查看时能看到图片与附件、能管理本地缓存、能搜索缓存过的消息（Android 与 Windows）：在线时读到的聊天图片（预览与原图）、文件分块、文件全文与 markdown 图片的成功应答也保存到本地库，离线查看时同样可以打开；设置页新增「离线缓存」一栏，显示本地缓存占用并提供「清除缓存」；主界面搜索框在按名称、角色与摘要匹配之外，再按本地保存的消息找匹配，结果列成「消息」一组，点开进入对应聊天。
+  why:
+    - 离线查看（offline-viewing）目前只缓存文字聊天页：离线时图片与文件打不开，搜索框只找得到聊天的名称、角色与摘要，缓存占了多少空间、怎么清掉也没有入口。需求方要求离线功能包含「缓存图片/附件」与「缓存管理/离线搜索」，并说明聊天缓存存本地数据库是为了「方便读取和查询」。
+scope:
+  in:
+    - 离线查看中打开已缓存过的图片（预览与原图）、Bot 交付文件、用户上传的附件、文件全文与 markdown 图片
+    - 设置页的离线缓存占用显示与清除缓存
+    - 主界面搜索框按本地保存的消息搜索并进入对应聊天（在线与离线一致）
+    - Android 与 Windows 原生客户端
+  out:
+    - macOS 原生客户端（需求方移到 Mac 上后另立变更）
+    - 离线时发送或上传附件（离线排队发送只排队纯文字，保持不变）
+    - 搜索结果定位或高亮到具体消息；搜索工具调用、卡片与附件名
+    - 群聊记录搜索页（group-search，在线）的改动
+    - 由用户配置缓存上限
+unchanged_behavior:
+  - 在线时的聊天读取、分页、feed 与发送流程不变；聊天页缓存的原有上限（400 条 / 8 MiB）与淘汰规则不变
+  - 搜索框原有的按名称、角色、摘要匹配不变；消息结果加在原结果之后
+  - 清除缓存不碰发送队列（send-queue.db）、harness 地址、会话、偏好与诊断
+  - 离线时不能发送附件（chat-offline-send-queue）不变
+  - Windows 不渲染 markdown 图片，保持不变
+  - 没有缓存过的图片与附件在离线时仍是加载失败或离线提示，不新增界面

@@ -14,8 +14,15 @@ internal sealed class MemoryOfflineCacheStore : IOfflineCacheStore
     private readonly Dictionary<string, (string Origin, string Endpoint, string Body, long TimeMs, long Seq)> _responses = [];
     private long _seq;
     private readonly Dictionary<string, (string Json, long TimeMs)> _states = [];
+    private readonly Dictionary<(string Origin, string ChatKind, string ChatRef, string ItemKey), MessageIndex.Row> _messages = [];
 
     public Exception? FailNext { get; set; }
+
+    /// <summary>当前全部消息索引行（断言用）。</summary>
+    public IReadOnlyList<MessageIndex.Row> Messages
+    {
+        get { lock (_lock) return _messages.Values.ToList(); }
+    }
 
     public void PutResponse(string key, string origin, string endpoint, string bodyText, long timeMs)
     {
@@ -42,7 +49,7 @@ internal sealed class MemoryOfflineCacheStore : IOfflineCacheStore
                 .Where(kv => kv.Value.Origin == origin)
                 // 与 SQLite 存储一致：按写入时间、同一时刻按写入先后
                 .OrderBy(kv => kv.Value.TimeMs).ThenBy(kv => kv.Value.Seq)
-                .Select(kv => new OfflineCacheEntry(kv.Key, kv.Value.TimeMs, OfflineCache.ByteCount(kv.Value.Body)))
+                .Select(kv => new OfflineCacheEntry(kv.Key, kv.Value.Endpoint, kv.Value.TimeMs, OfflineCache.ByteCount(kv.Value.Body)))
                 .ToList();
         }
     }
@@ -77,14 +84,88 @@ internal sealed class MemoryOfflineCacheStore : IOfflineCacheStore
             {
                 _states.Remove(origin);
             }
+            foreach (var key in _messages.Keys.Where(k => k.Origin != keep).ToList())
+            {
+                _messages.Remove(key);
+            }
         }
+    }
+
+    public void PutMessages(IReadOnlyList<MessageIndex.Row> rows)
+    {
+        lock (_lock)
+        {
+            foreach (var row in rows)
+            {
+                _messages[(row.Origin, row.ChatKind, row.ChatRef, row.ItemKey)] = row;
+            }
+        }
+    }
+
+    /// <summary>内存版 LIKE：按折叠列做包含匹配（去掉两端 % 并还原转义，与 SQL 的 ESCAPE 语义对齐）。</summary>
+    public IReadOnlyList<MessageIndex.CachedMessage> SearchMessages(string origin, string likePattern, int limit)
+    {
+        var core = UnescapeLikeCore(likePattern);
+        lock (_lock)
+        {
+            return _messages.Values
+                .Where(m => m.Origin == origin && m.TextFolded.Contains(core, StringComparison.Ordinal))
+                .OrderByDescending(m => m.Time ?? long.MinValue)
+                .ThenByDescending(m => m.WrittenAt)
+                .Take(limit)
+                .Select(m => new MessageIndex.CachedMessage(m.ChatKind, m.ChatRef, m.ItemKey, m.Text, m.Time))
+                .ToList();
+        }
+    }
+
+    public void ClearAll()
+    {
+        lock (_lock)
+        {
+            _responses.Clear();
+            _states.Clear();
+            _messages.Clear();
+        }
+    }
+
+    public long UsageBytes()
+    {
+        lock (_lock)
+        {
+            long total = 0;
+            foreach (var entry in _responses.Values) total += OfflineCache.ByteCount(entry.Body);
+            foreach (var state in _states.Values) total += OfflineCache.ByteCount(state.Json);
+            foreach (var message in _messages.Values) total += OfflineCache.ByteCount(message.Text);
+            return total;
+        }
+    }
+
+    private static string UnescapeLikeCore(string likePattern)
+    {
+        var core = likePattern.Length >= 2 && likePattern.StartsWith('%') && likePattern.EndsWith('%')
+            ? likePattern[1..^1]
+            : likePattern;
+        var sb = new StringBuilder(core.Length);
+        for (var i = 0; i < core.Length; i++)
+        {
+            if (core[i] == '\\' && i + 1 < core.Length) i++;
+            sb.Append(core[i]);
+        }
+        return sb.ToString();
     }
 }
 
-/// <summary>offline-viewing：离线缓存策略（可缓存范围、回退条件、缓存键、上限淘汰、按源隔离）。</summary>
+/// <summary>
+/// offline-viewing / offline-cache-manage：离线缓存策略（可缓存范围、回退条件、缓存键、分类上限淘汰、按源隔离、
+/// 媒体应答缓存与消息索引写入）。
+/// [req:windows-app#windows-offline-media-cache]
+/// </summary>
 public sealed class OfflineCacheTests
 {
     private const string ChatBody = """{"ok":true,"value":{"sessionId":"s1","messages":[{"seq":1,"text":"hello"}]}}""";
+    private const string ImageBody = """{"ok":true,"value":{"mime":"image/png","data":"aGk="}}""";
+    private const string ChunkBody = """{"ok":true,"value":{"name":"a.txt","bytes":"aGk=","size":2,"nextOffset":2,"done":true}}""";
+    private const string TextBody = """{"ok":true,"value":{"text":"全文内容","whole":true}}""";
 
     private static string N(int i) => "{\"n\":" + i + "}";
 
@@ -115,13 +196,21 @@ public sealed class OfflineCacheTests
     }
 
     [Fact]
-    public void OnlyChatReadsAreCacheable_WritesAndStateAreNot()
+    public void PageAndMediaReadsAreCacheable_WritesAndStateAreNot()
     {
         foreach (var endpoint in new[] { "chat", "agent-chat", "room-chat", "earlier" })
         {
+            Assert.True(OfflineCache.IsPageEndpoint(endpoint));
             Assert.True(OfflineCache.IsCacheable(endpoint));
         }
-        foreach (var endpoint in new[] { "send", "state", "stop-member-work", "image", "file-download", "CHAT", "" })
+        // offline-cache-manage：媒体读取同样可缓存（Windows 不渲染 markdown 图片，不在其列）
+        foreach (var endpoint in new[] { "image", "file-download", "file-text" })
+        {
+            Assert.True(OfflineCache.IsMediaEndpoint(endpoint));
+            Assert.False(OfflineCache.IsPageEndpoint(endpoint));
+            Assert.True(OfflineCache.IsCacheable(endpoint));
+        }
+        foreach (var endpoint in new[] { "send", "state", "stop-member-work", "markdown-image", "CHAT", "" })
         {
             Assert.False(OfflineCache.IsCacheable(endpoint));
         }
@@ -324,6 +413,154 @@ public sealed class OfflineCacheTests
         public void PutState(string origin, string stateJson, long timeMs) => throw new IOException("io");
         public string? GetState(string origin) => throw new IOException("io");
         public void PurgeOtherOrigins(string keep) => throw new IOException("io");
+        public void PutMessages(IReadOnlyList<MessageIndex.Row> rows) => throw new IOException("io");
+        public IReadOnlyList<MessageIndex.CachedMessage> SearchMessages(string origin, string likePattern, int limit) => throw new IOException("io");
+        public void ClearAll() => throw new IOException("io");
+        public long UsageBytes() => throw new IOException("io");
+    }
+
+    [Fact]
+    public void MediaResponses_HaveTheirOwnEntryLimit_AndNeverEvictPages()
+    {
+        var store = new MemoryOfflineCacheStore();
+        long now = 0;
+        var cache = new OfflineCache(
+            store,
+            new OfflineCacheLimits(MaxEntries: 100, MaxBytes: 1_000_000),
+            clockMs: () => now,
+            mediaLimits: new OfflineCacheLimits(MaxEntries: 2, MaxBytes: 1_000_000));
+        const string origin = "http://a:1";
+        cache.RecordResponse(origin, "chat", N(0), Ok(ChatBody), ChatBody);
+        for (var i = 0; i < 3; i++)
+        {
+            now = i + 1;
+            cache.RecordResponse(origin, "image", $"{{\"i\":{i}}}", Ok(ImageBody), ImageBody);
+        }
+        // 媒体超限只淘汰最旧的媒体应答，聊天页缓存不受影响
+        var remaining = store.Entries(origin).Select(e => e.Key).ToList();
+        Assert.Equal(3, remaining.Count);
+        Assert.Contains(OfflineCache.CacheKey(origin, "chat", N(0)), remaining);
+        Assert.DoesNotContain(OfflineCache.CacheKey(origin, "image", "{\"i\":0}"), remaining);
+        Assert.Contains(OfflineCache.CacheKey(origin, "image", "{\"i\":1}"), remaining);
+        Assert.Contains(OfflineCache.CacheKey(origin, "image", "{\"i\":2}"), remaining);
+    }
+
+    [Fact]
+    public void MediaResponses_HaveTheirOwnByteLimit_AndKeepTheNewest()
+    {
+        var store = new MemoryOfflineCacheStore();
+        long now = 0;
+        var mediaBytes = OfflineCache.ByteCount(ImageBody);
+        var cache = new OfflineCache(
+            store,
+            new OfflineCacheLimits(MaxEntries: 100, MaxBytes: 1_000_000),
+            clockMs: () => ++now,
+            mediaLimits: new OfflineCacheLimits(MaxEntries: 100, MaxBytes: 2 * mediaBytes + 10));
+        const string origin = "http://a:1";
+        for (var i = 0; i < 5; i++)
+        {
+            cache.RecordResponse(origin, "file-download", N(i), Ok(ImageBody), ImageBody);
+        }
+        // 只容得下 2 条媒体应答：从最旧的删起，剩下最新两条
+        Assert.Equal(
+            [OfflineCache.CacheKey(origin, "file-download", N(3)), OfflineCache.CacheKey(origin, "file-download", N(4))],
+            store.Entries(origin).Select(e => e.Key).ToList());
+    }
+
+    [Fact]
+    public void OversizedMediaResponse_IsNotSaved_AndDoesNotAffectOthers()
+    {
+        var store = new MemoryOfflineCacheStore();
+        var cache = new OfflineCache(store, clockMs: () => 1);
+        const string origin = "http://a:1";
+        var huge = "{\"ok\":true,\"value\":{\"data\":\"" + new string('x', (int)OfflineCache.MaxMediaResponseBytes) + "\"}}";
+        Assert.True(OfflineCache.ByteCount(huge) > OfflineCache.MaxMediaResponseBytes);
+        cache.RecordResponse(origin, "image", "{}", Ok(huge), huge);
+        cache.RecordResponse(origin, "image", "{}2", Ok(ImageBody), ImageBody);
+        cache.RecordResponse(origin, "file-text", "{}", Ok(TextBody), TextBody);
+        var remaining = store.Entries(origin).Select(e => e.Key).ToList();
+        // 超过单条上限的媒体应答不保存；前后的其它应答照常保存
+        Assert.Equal([OfflineCache.CacheKey(origin, "image", "{}2"), OfflineCache.CacheKey(origin, "file-text", "{}")], remaining);
+    }
+
+    [Fact]
+    public void MediaReads_FallBackToCachedResponses_OnNetworkFailure_Only()
+    {
+        var store = new MemoryOfflineCacheStore();
+        var cache = new OfflineCache(store);
+        const string origin = "http://a:1";
+        var imagePayload = """{"sessionId":"s1","attachment":{"id":"a1"},"preview":true}""";
+        var chunkPayload = """{"sessionId":"s1","seq":1,"index":0,"offset":0,"length":524288}""";
+        var textPayload = """{"sessionId":"s1","file":{"id":"f1"}}""";
+        cache.RecordResponse(origin, "image", imagePayload, Ok(ImageBody), ImageBody);
+        cache.RecordResponse(origin, "file-download", chunkPayload, Ok(ChunkBody), ChunkBody);
+        cache.RecordResponse(origin, "file-text", textPayload, Ok(TextBody), TextBody);
+
+        var networkFailure = new DsbotApi.Result.Failure(null, DsbotApi.Reason.Network);
+        foreach (var (endpoint, payload, body) in new[]
+        {
+            ("image", imagePayload, ImageBody),
+            ("file-download", chunkPayload, ChunkBody),
+            ("file-text", textPayload, TextBody),
+        })
+        {
+            var fallback = Assert.IsType<DsbotApi.Result.Ok>(cache.Fallback(origin, endpoint, payload, networkFailure));
+            Assert.Equal(
+                DshJson.Encode(DsbotApi.ParseResponse(200, body) is DsbotApi.Result.Ok ok ? ok.Value : throw new InvalidOperationException()),
+                DshJson.Encode(fallback.Value));
+        }
+
+        // 没缓存过的媒体读取仍是原来的失败；有 HTTP 状态的失败与业务错误绝不拿缓存顶替
+        Assert.Same(networkFailure, cache.Fallback(origin, "image", """{"sessionId":"s1","attachment":{"id":"never"},"preview":true}""", networkFailure));
+        var serverError = new DsbotApi.Result.Failure(500, DsbotApi.Reason.Network);
+        Assert.Same(serverError, cache.Fallback(origin, "image", imagePayload, serverError));
+        var botError = new DsbotApi.Result.BotError("bot/not-found", "nope");
+        Assert.Same(botError, cache.Fallback(origin, "file-text", textPayload, botError));
+    }
+
+    [Fact]
+    public void PageResponses_AlsoWriteMessageIndexRows_MediaDoesNot()
+    {
+        var store = new MemoryOfflineCacheStore();
+        var cache = new OfflineCache(store, clockMs: () => 7);
+        const string origin = "http://a:1";
+        var body = """{"ok":true,"value":{"sessionId":"s1","items":[{"kind":"user","seq":5,"time":100,"text":"请整理周报"},{"kind":"bot","time":101,"text":"周报已整理 ÜBUNG"},{"kind":"tool","text":"call"}]}}""";
+        cache.RecordResponse(origin, "chat", """{"botId":"b1"}""", Ok(body), body);
+        var rows = store.Messages;
+        var user = Assert.Single(rows, r => r.Role == "user");
+        Assert.Equal(("bot", "b1"), (user.ChatKind, user.ChatRef));
+        Assert.Equal("s5", user.ItemKey);
+        Assert.Equal("请整理周报", user.Text);
+        Assert.Equal(MessageIndex.Fold(user.Text), user.TextFolded);
+        Assert.Equal(100L, user.Time);
+        Assert.Equal(7L, user.WrittenAt);
+        var bot = Assert.Single(rows, r => r.Role == "bot");
+        Assert.Equal("t101-1", bot.ItemKey);
+        Assert.Contains("übung", bot.TextFolded); // 折叠列不区分大小写，供 LIKE 用
+
+        // 媒体应答与没有 items 的页面应答不写消息行
+        cache.RecordResponse(origin, "image", "{}", Ok(ImageBody), ImageBody);
+        cache.RecordResponse(origin, "chat", """{"botId":"b2"}""", Ok("""{"ok":true,"value":{"sessionId":"s2"}}"""), """{"ok":true,"value":{"sessionId":"s2"}}""");
+        Assert.Equal(2, store.Messages.Count);
+    }
+
+    [Fact]
+    public void ClearAll_ClearsResponsesStatesAndMessages_UsageDropsToZero()
+    {
+        var store = new MemoryOfflineCacheStore();
+        var cache = new OfflineCache(store, clockMs: () => 1);
+        const string origin = "http://a:1";
+        cache.RecordResponse(origin, "chat", "{}", Ok(ChatBody), ChatBody);
+        cache.RecordResponse(origin, "image", "{}", Ok(ImageBody), ImageBody);
+        cache.SaveState(origin, TestFixtures.DsbotText("state-full.json"));
+        Assert.True(cache.UsageBytes() > 0);
+
+        cache.ClearAll();
+        Assert.Empty(store.Entries(origin));
+        Assert.Null(cache.LoadState(origin));
+        Assert.Empty(store.Messages);
+        Assert.Equal(0, cache.UsageBytes());
+        Assert.Empty(cache.SearchMessages(origin, MessageIndex.SearchPattern("周报"), 10));
     }
 
     [Fact]
@@ -331,8 +568,12 @@ public sealed class OfflineCacheTests
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new OfflineCache(new MemoryOfflineCacheStore(), new OfflineCacheLimits(MaxEntries: 0)));
         Assert.Throws<ArgumentOutOfRangeException>(() => new OfflineCache(new MemoryOfflineCacheStore(), new OfflineCacheLimits(MaxBytes: 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OfflineCache(new MemoryOfflineCacheStore(), mediaLimits: new OfflineCacheLimits(MaxEntries: 0)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new OfflineCache(new MemoryOfflineCacheStore(), mediaLimits: new OfflineCacheLimits(MaxBytes: 0)));
         Assert.Equal(400, new OfflineCacheLimits().MaxEntries);
         Assert.Equal(8L * 1024 * 1024, new OfflineCacheLimits().MaxBytes);
+        Assert.Equal(300, OfflineCacheLimits.DefaultMedia.MaxEntries);
+        Assert.Equal(96L * 1024 * 1024, OfflineCacheLimits.DefaultMedia.MaxBytes);
     }
 
     [Fact]

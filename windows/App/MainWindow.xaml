@@ -392,6 +392,33 @@
                         </StackPanel>
                     </Border>
 
+                    <!-- 离线缓存（offline-cache-manage：占用显示与清除） -->
+                    <Border
+                        Padding="16"
+                        CornerRadius="8"
+                        Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                        BorderThickness="1">
+                        <StackPanel Spacing="10">
+                            <TextBlock x:Name="OfflineCacheTitleText" Style="{StaticResource SubtitleTextBlockStyle}" Text="离线缓存" />
+                            <TextBlock
+                                x:Name="OfflineCacheUsageText"
+                                AutomationProperties.AutomationId="OfflineCacheUsageText"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                x:Name="OfflineCacheDescText"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Text="清除会删除全部源的离线内容（聊天页、团队列表、图片与附件、消息索引），不影响地址、偏好与排队消息。离线查看中清除后需要重新联网才能再看。"
+                                TextWrapping="Wrap" />
+                            <Button
+                                x:Name="OfflineCacheClearButton"
+                                AutomationProperties.AutomationId="OfflineCacheClearButton"
+                                Content="清除缓存"
+                                Click="OnOfflineCacheClearClick" />
+                        </StackPanel>
+                    </Border>
+
                     <!-- 应用更新（自托管更新源） -->
                     <Border
                         Padding="16"
@@ -595,8 +622,8 @@
                 <TextBlock x:Name="ErrorUrlText" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                 <TextBlock x:Name="ErrorHintText" TextWrapping="Wrap" />
                 <StackPanel Orientation="Horizontal" Spacing="8">
-                    <Button Content="重试" Style="{StaticResource AccentButtonStyle}" Click="OnReloadClick" />
-                    <Button Content="打开设置" Click="OnOpenSettingsClick" />
+                    <Button x:Name="ErrorRetryButton" Content="重试" Style="{StaticResource AccentButtonStyle}" Click="OnReloadClick" />
+                    <Button x:Name="ErrorOpenSettingsButton" Content="打开设置" Click="OnOpenSettingsClick" />
                 </StackPanel>
             </StackPanel>
 

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: evidence-656914
+  title: 真实屏幕像素的验收截图会带入个人信息：存入 evidence 前必须涂掉
+category: testing
+status: active
+created_at: '2026-12-10T16:16:26.718Z'
+updated_at: '2026-12-10T16:16:26.718Z'
+context: offline-cache-manage 的 Windows 桌面验收要证明离线时另存为能弹出系统的另存为对话框；该对话框由 PickerHost 进程承载，PrintWindow 截不到，改用真实屏幕像素截图。
+observation: 截下来的图里带着系统另存为对话框的完整内容：本机文档文件夹的文件列表、资源管理器的导航栏与登录账户名，差一点就原样存进仓库的 evidence 目录。入库前用脚本把列表区域与账户名区域涂掉。
+takeaway: 凡是真实屏幕像素的截图（系统的文件对话框、弹出窗口、选择器等 PrintWindow 截不到的界面），存入 evidence 之前先检查画面里有没有与被测行为无关的个人信息（文件名列表、账户名、最近访问、其它窗口），有就裁掉或涂掉；截图范围只取被测应用的窗口矩形，仍然会带进系统对话框里的个人信息。
+applies_when: 桌面或移动端验收用真实屏幕截图（而不是应用窗口自绘的 PrintWindow 之类）作为证据，或画面里截到了系统对话框、其它应用界面，并准备入库时
+occurrences:
+  - origin: offline-cache-manage
+    date: '2026-12-10'
+    evidence: 变更 offline-cache-manage 的 evidence/after/windows-after-06-offline-file-cached.png（已涂掉列表区域与账户名）；windows-after-steps.log 的 W6 与取证教训④；涂改脚本一次性放在会话临时目录，不入库。

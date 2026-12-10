@@ -21,6 +21,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.LinearProgressIndicator
@@ -182,6 +183,7 @@ fun SettingsScreen(graph: AppGraph, onSaved: () -> Unit, onCancelled: () -> Unit
             LanguageCard(graph.phone)
             NoticeBannerCard(graph.noticePrefs)
             DiagnosticsCard(graph.diagnostics)
+            OfflineCacheCard(graph)
             UpdateSourceCard(graph.updates)
             Spacer(Modifier.height(24.dp))
             UpdateCard(graph.updates)
@@ -525,5 +527,81 @@ private fun TunnelCard(tunnel: TunnelManager) {
                 OutlinedButton(onClick = { tunnel.clear() }) { Text(stringResource(R.string.tunnel_clear)) }
             }
         }
+    }
+}
+
+/**
+ * 离线缓存卡（offline-cache-manage）：占用文字 + 「清除缓存」。清除是破坏性的：先 AlertDialog 确认，
+ * 说明只清缓存内容（地址、偏好与排队发送的消息不受影响）、离线查看中清除后要重新联网才能再看；
+ * 确认后清库并 VACUUM（写线程）、通知在役连接收尾，占用随之刷新。
+ */
+@Composable
+private fun OfflineCacheCard(graph: AppGraph) {
+    var usage by remember { mutableStateOf<Long?>(null) }
+    var confirming by remember { mutableStateOf(false) }
+    // 打开设置页时读一次占用（文件大小读取在写线程，回调用写快照状态）
+    LaunchedEffect(Unit) { graph.offlineCacheUsageBytes { usage = it } }
+    Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text(
+            tr("离线缓存", "Offline cache"),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        work.keepwriting.dshanywhere.ui.components.SectionCard {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                work.keepwriting.dshanywhere.ui.components.SettingsRow(
+                    title = tr("占用", "Usage"),
+                    value = offlineCacheUsageText(usage),
+                    hint = tr("聊天页、图片与附件和消息索引的本地缓存", "Local cache of chat pages, images and attachments, and the message index"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    OutlinedButton(onClick = { confirming = true }) { Text(tr("清除缓存", "Clear cache")) }
+                }
+            }
+        }
+    }
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text(tr("清除离线缓存？", "Clear offline cache?")) },
+            text = {
+                Text(
+                    tr(
+                        "将删除本机保存的全部离线内容（聊天页、图片与附件、消息索引）。地址、偏好与排队发送的消息不受影响。离线查看中清除后，需要重新联网才能再查看。",
+                        "This deletes all offline content saved on this device (chat pages, images and attachments, and the message index). Your address, preferences and queued messages are kept. If cleared while offline, you must reconnect before offline content is available again.",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    usage = null
+                    graph.clearOfflineCache()
+                    // 清除排在写线程，随后的占用读取排在它后面，读到的是清空后的值
+                    graph.offlineCacheUsageBytes { usage = it }
+                }) { Text(tr("清除", "Clear"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirming = false }) { Text(tr("取消", "Cancel")) }
+            },
+        )
+    }
+}
+
+/** 占用文字：B / KB / MB（一位小数）。 */
+private fun offlineCacheUsageText(bytes: Long?): String {
+    if (bytes == null) return tr("读取中…", "Calculating…")
+    if (bytes <= 0L) return "0 B"
+    val kb = bytes / 1024.0
+    if (kb < 1.0) return "$bytes B"
+    val mb = kb / 1024.0
+    return if (mb < 1.0) {
+        String.format(java.util.Locale.ROOT, "%.1f KB", kb)
+    } else {
+        String.format(java.util.Locale.ROOT, "%.1f MB", mb)
     }
 }

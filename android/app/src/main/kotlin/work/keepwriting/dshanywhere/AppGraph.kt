@@ -75,6 +75,32 @@ class AppGraph private constructor(context: Context) {
     val sendQueueStore by lazy { SendQueueStore(appContext) }
     val sendQueue by lazy { work.keepwriting.core.SendQueue(sendQueueStore) }
 
+    /**
+     * 在役连接注册的「离线缓存已清除」回调（offline-cache-manage）：清内存页缓存与重连编排归连接，
+     * [clearOfflineCache] 在写线程清完三张表后调用（写线程上执行，连接自行切回状态 executor）。
+     * 设置页不持有连接（叠在外壳上），经此槽位找到当前连接。
+     */
+    @Volatile
+    var offlineCacheCleared: (() -> Unit)? = null
+
+    /** 离线缓存占用（字节，offline-cache-manage）：库文件（含 -wal / -shm）的大小合计；写线程读取后回调。 */
+    fun offlineCacheUsageBytes(onRead: (Long) -> Unit) {
+        offlineWriter.execute { onRead(offlineCache.usageBytes()) }
+    }
+
+    /**
+     * 清除离线缓存（设置页「清除缓存」确认后调用，offline-cache-manage）：写线程清空读应答、团队列表
+     * 与消息索引三张表并 VACUUM，完成后通知在役连接收尾（清内存页缓存；离线查看中清掉团队内容并重试
+     * 一次连接）。发送队列、地址、偏好与诊断都在别的存储，不受影响。
+     */
+    fun clearOfflineCache() {
+        val cleared = offlineCacheCleared
+        offlineWriter.execute {
+            offlineCache.clearAll()
+            runCatching { cleared?.invoke() }
+        }
+    }
+
     /** 手机本机外观与语言（dsbot-phone-prefs）。 */
     val phone: PhonePrefsStore by lazy { PhonePrefsStore(appContext).also { PhonePrefsStore.current = it } }
 

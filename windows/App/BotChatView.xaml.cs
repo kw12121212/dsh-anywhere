@@ -1314,14 +1314,22 @@ public sealed partial class BotChatView : UserControl
         var currentIndex = index;
         var imgControl = new Image { MaxHeight = 460, Stretch = Stretch.Uniform };
         var caption = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center };
+        // 加载中 / 加载失败的说明（离线查看时没缓存过的图片走失败分支）
+        var status = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, TextWrapping = TextWrapping.Wrap };
 
         async Task LoadCurrentAsync()
         {
             var target = images[currentIndex];
-            caption.Text = $"{target.Name ?? "图片"}（{currentIndex + 1}/{images.Count}）";
+            var pageAtStart = currentIndex;
+            caption.Text = $"{target.Name ?? I18n.Tr("图片", "Image")}（{currentIndex + 1}/{images.Count}）";
+            // 换页先清掉上一张：加载期间与加载失败时都不能继续显示上一张图（标题已经换成当前这张）
+            imgControl.Source = null;
+            status.Text = I18n.Tr("正在加载…", "Loading...");
+            var loaded = false;
             if (target.AttachmentRefJson is not null)
             {
                 var payload = await _controller.FetchImageAsync(_currentSessionId, target.AttachmentRefJson, preview: false);
+                if (currentIndex != pageAtStart) return; // 已经翻到别的页：这次的结果作废
                 if (payload is not null && !string.IsNullOrEmpty(payload.DataBase64))
                 {
                     var bytes = Convert.FromBase64String(payload.DataBase64);
@@ -1331,13 +1339,16 @@ public sealed partial class BotChatView : UserControl
                     var bmp = new BitmapImage();
                     await bmp.SetSourceAsync(ms);
                     imgControl.Source = bmp;
+                    loaded = true;
                 }
             }
+            if (currentIndex != pageAtStart) return;
+            status.Text = loaded ? "" : I18n.Tr("图片加载失败", "Could not load the image");
         }
 
         var navRow = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Spacing = 8 };
-        var prevBtn = new Button { Content = "上一张", IsEnabled = images.Count > 1 };
-        var nextBtn = new Button { Content = "下一张", IsEnabled = images.Count > 1 };
+        var prevBtn = new Button { Content = I18n.Tr("上一张", "Previous"), IsEnabled = images.Count > 1 };
+        var nextBtn = new Button { Content = I18n.Tr("下一张", "Next"), IsEnabled = images.Count > 1 };
         prevBtn.Click += async (_, _) => { currentIndex = (currentIndex - 1 + images.Count) % images.Count; await LoadCurrentAsync(); };
         nextBtn.Click += async (_, _) => { currentIndex = (currentIndex + 1) % images.Count; await LoadCurrentAsync(); };
         navRow.Children.Add(prevBtn);
@@ -1346,10 +1357,17 @@ public sealed partial class BotChatView : UserControl
         var panel = new StackPanel { Spacing = 10 };
         panel.Children.Add(caption);
         panel.Children.Add(imgControl);
+        panel.Children.Add(status);
         panel.Children.Add(navRow);
 
         await LoadCurrentAsync();
-        var dlg = new ContentDialog { Title = "图片查看", Content = panel, CloseButtonText = "关闭", XamlRoot = XamlRoot };
+        var dlg = new ContentDialog
+        {
+            Title = I18n.Tr("图片查看", "Image viewer"),
+            Content = panel,
+            CloseButtonText = I18n.Tr("关闭", "Close"),
+            XamlRoot = XamlRoot,
+        };
         await dlg.ShowWithDefaultsAsync();
     }
 
@@ -1550,6 +1568,13 @@ public sealed partial class BotChatView : UserControl
     {
         var key = CurrentCacheKey();
         if (key is not null) _cache.Invalidate(key);
+    }
+
+    /// <summary>offline-cache-manage：清除离线缓存后由主窗口调用——内存里的聊天页缓存与滚动位置记忆一并作废（不重画当前内容）。</summary>
+    public void InvalidateChatMemory()
+    {
+        _cache.Clear();
+        _scrollMemory.ClearAll();
     }
 
     private void SaveCurrentScroll()

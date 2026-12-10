@@ -1,0 +1,39 @@
+offline-cache-manage 改后证据步骤（Android，一次性模拟器 emulator-5556 / AVD verify-spinner；包 = 本变更的调试包 app-debug.apk，覆盖安装后首次打开时库结构从 v1 升到 v2——升级时清空重建三张表，旧缓存不保留，随后在线重新读过聊天）。
+harness 是本机 mock（临时目录里的 mock-cache3.mjs，--reader；与改前相比只在两条「预算」消息里各加了英文词 budget，便于用 adb input text 输入同一个关键词）经延迟代理 10.0.2.2:13092；断网 = 放下代理的开关文件。
+坐标与流程由 /tmp 的一次性脚本按界面文字定位；每一步都用界面文字转储核对过。
+
+浅色（改后 01–25）
+A0 [21:59] 代理在线、浅色冷启动（pid 12371）；设置页版本仍是 1.16.1（版本号在发版时才升）。
+A1 [22:00–22:01] 在线打开「研究主管」：点开图2.png（查看器显示图片后关闭）、周报.md → Read full text（全文显示后关闭）→ android-after-01-online-file-text.png；再打开「项目群」与「运维值班」（让两个聊天的消息都写进索引）。
+A2 [22:02] 在线在主界面搜索框输入 budget：出现「Messages (3)」一组——项目群（预算（budget）会议纪要见附件）、运维值班、研究主管（本季度预算（budget）已经批复，按计划执行。），项目群那条最新排在最前；名称 / 角色不含该词所以没有名称结果 → android-after-02-online-search-messages.png。
+A3 [22:02] 点「项目群」那条：进入项目群聊天（目标条、消息都在）→ android-after-03-online-search-opens-chat.png；返回后结果仍在。
+A4 [22:03] 代理断网 → 自动进入离线查看；搜索结果不变（Messages (3)）→ android-after-04-offline-search-messages.png。
+A5 [22:04] 离线冷启动（stop + start，pid 13295）：仍从缓存进入离线查看；输入大写 BUDGET 仍是 Messages (3) → android-after-05-offline-cold-search-uppercase.png。
+A6 [22:11] 装了带「离线缩略图照常取预览」修正的包后再离线冷启动（pid 13636）：研究主管聊天里三张图的缩略图都在（预览应答来自本地库，界面与在线时一样）→ android-after-06-offline-chat-thumbnails.png。
+    说明：修正前（22:05 那次冷启动）缩略图没有走预览——image-preview 能力只来自 hello，离线冷启动拿不到能力集合，ChatMedia.image 直接跳过预览去取原图：有原图缓存的两张被放大显示成大图，只有预览缓存的图1是空白。已改 NativeShellConnection：离线查看时照常请求预览（只查本地库，没有再按原逻辑回退原图）。
+A7 [22:11] 离线点开图2.png：查看器显示图片并带「Save to Photos」（原图来自本地库）→ android-after-07-offline-cold-image-cached.png。
+A8 [22:12] 在查看器里翻到图1.png（在线时只在缩略图里出现过、没在查看器里打开过，所以只有预览没有原图）：显示的是缓存的预览图，没有「Save to Photos」；原图读取失败后查看器另走 session/attachment 兜底，聊天页提示「Could not read attachment: gateway/closed」；没有转圈、没有崩溃 → android-after-08-offline-image-preview-only-no-original.png。
+A9 [22:16] 离线 周报.md → Read full text：全文照常显示（file-download 应答来自本地库）→ android-after-09-offline-file-text-cached.png。
+A10 [22:17] 离线 周报.md → Open：下载完成，系统弹出「Open with」（Chrome / HTML Viewer）选择器——说明文件已经从缓存完整取回；按返回键关掉选择器，没有启动别的应用 → android-after-10-offline-file-open-cached.png。
+A11 [22:18] 离线 dataset.bin（在线时从没下载过）→ Open：提示「Download failed (network)」，其余内容照常 → android-after-11-offline-file-uncached-fails.png。
+A12 [22:21] 离线查看中在「项目群」发送 queued-before-clear：提示条「1 message queued. It sends automatically…」，该行显示「Queued. It sends automatically…」→ android-after-12-offline-queued-message.png。
+    说明：在「研究主管」里发不出去是既有行为——机器人状态是 Working 时发送键变成停止键（BotChatPage 的 canSendIdle），与离线无关；输入框里的文字已清掉。
+A13 [22:25] 离线打开设置页：诊断卡与更新源卡之间多了「Offline cache」卡——Usage 84.0 KB、说明文字、「Clear cache」→ android-after-13-offline-settings-usage.png。
+A14 [22:25] 点「Clear cache」：AlertDialog「Clear offline cache?」，正文说明删除什么、保留什么、离线查看中清除后要重新联网；Cancel / Clear（红字）→ android-after-14-offline-clear-confirm.png。
+A15 [22:25] 确认清除：Usage 变成 44.0 KB（三张表清空并 VACUUM 后只剩空库的结构）→ android-after-15-offline-usage-after-clear.png。
+A16 [22:26] 返回外壳：本地连接错误页（Connection failed · 地址 · Change address / Retry），没有离线提示条也没有缓存内容，进程没有重启 → android-after-16-offline-cleared-error-page.png。
+A17 [22:26] 设置页里 Harness address 仍是原来的地址 → android-after-17-offline-cleared-address-kept.png。
+A18 [22:27] 代理恢复在线后自动重连（同一进程）；打开「项目群」：queued-before-clear 已经发出（mock 日志：outbox: prompt accepted session=room-1 text="queued-before-clear" count 1）→ android-after-18-online-queue-flushed-after-clear.png。
+A19 [22:28] 在线搜索 budget：又有 Messages（项目群、研究主管）——清除后重新联网时聊天页被重新读取，索引随之重建（这次没有再打开运维值班）→ android-after-19-online-search-index-rebuilt.png。
+A20 [22:31] 在线打开设置页：Usage 52.0 KB → android-after-20-online-settings-usage-before-clear.png。
+A21–A23 [22:31–22:32] 在线清除并确认：Usage 下降 → android-after-21-online-usage-after-clear.png；返回后主界面列表原样还在（研究主管 / 运维值班 / 项目群，同一进程）→ android-after-22-online-clear-keeps-content.png；马上搜索 budget → 「No matching entries」（索引已清，名称里也没有该词）→ android-after-23-online-search-after-clear.png。
+A24–A25 [22:33–22:34] 清除后在线时只打开「研究主管」停在底部（顶部的三张图没有进入视口，缩略图请求没发出，mock 的 image 请求数仍是 7），然后断网、离线冷启动（pid 16121）：翻到顶部三张图只有文件名、没有缩略图（界面树里列表区域 0 个 ImageView）→ android-after-24-offline-chat-uncached-thumbnails.png；点开图2.png：「2 / 3」+「Could not load the image」，只有 Close，没有转圈、没有崩溃 → android-after-25-offline-uncached-image-fails.png。
+
+深色（改后 26–30）
+A26 [22:35–22:36] 切深色后在线冷启动，打开「研究主管」在查看器里看图2、再打开「项目群」；断网、离线冷启动（pid 16713）：搜索 budget → Messages（项目群、研究主管）→ android-after-26-dark-offline-search.png。
+A27 [22:36] 研究主管聊天里三张缩略图都在 → android-after-27-dark-offline-chat-thumbnails.png。
+A28 [22:36] 点开图2.png：查看器显示图片并带 Save to Photos → android-after-28-dark-offline-image-cached.png。
+A29 [22:37] 设置页（深色）：Offline cache 卡 Usage 64.0 KB → android-after-29-dark-offline-settings-usage.png。
+A30 [22:37] 点 Clear cache 的确认对话框（深色），按 Cancel 取消（没有清除）→ android-after-30-dark-clear-confirm.png。随后切回浅色并停止应用。
+
+小结：以上各点都成立；进程号只在主动停止 / 重启时变化（12371 → 13295 → 13636 → 16121 → 16713）；logcat（android-logcat.txt）里本应用的行没有 AndroidRuntime / ANR / 致命异常，也没有 E 级别日志。

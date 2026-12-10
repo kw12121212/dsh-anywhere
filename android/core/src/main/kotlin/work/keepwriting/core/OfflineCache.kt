@@ -4,12 +4,13 @@ package work.keepwriting.core
  * 离线查看的纯策略（offline-viewing）：哪些读取可以缓存、缓存键怎么组成、什么时候回退到
  * 缓存、超限时淘汰谁。存储、线程与 SQLite 都不在 core——[Store] 由 :app 实现，JUnit 用内存实现。
  *
- *  - 可缓存的只有聊天读取（chat / agent-chat / room-chat / earlier）；团队列表（state 应答）
- *    单独整份保存；send 等写操作的应答一律不进缓存。
+ *  - 可缓存的读取分两类（offline-media-cache）：页面（chat / agent-chat / room-chat / earlier）与
+ *    媒体（image / file-download / file-text / markdown-image，含预览与原图、文件分块与全文），
+ *    各有条数与字节上限、分别淘汰；团队列表（state 应答）单独整份保存；send 等写操作的应答一律不进缓存。
  *  - 回退只在网络失败时发生：拿不到 HTTP 状态（主机不可达、超时、安全连接失败）才用缓存；
  *    BotError、会话失效（401）与 Host 未受信任（403）照常交给调用方。
- *  - 缓存按 harness 源（scheme://host:port，不含 token）隔离；读应答有条数与字节上限，
- *    超出后从最旧的淘汰，刚写入的那条总是保留。
+ *  - 缓存按 harness 源（scheme://host:port，不含 token）隔离；读应答按类别有条数与字节上限，
+ *    超出后从该类别最旧的淘汰，刚写入的那条总是保留；单个媒体应答超过大小上限的不保存。
  *  - 存储的任何异常都吞掉：缓存只是锦上添花，不能反过来弄坏在线读取。
  *
  * 本类不持有可变状态，同一个实例可以在线程间共用（[Store] 的实现自行保证线程安全）。
@@ -36,20 +37,47 @@ class OfflineCache(
 
         fun getState(origin: String): String?
 
-        /** 删除 [keep] 以外所有源的缓存（读应答与团队列表）。 */
+        /** 删除 [keep] 以外所有源的缓存（读应答、团队列表与消息索引）。 */
         fun purgeOtherOrigins(keep: String)
+
+        /** 批量写入消息索引行（主键重复即覆盖；实现自行按源做行数上限淘汰）。 */
+        fun putMessages(rows: List<MessageIndex.Row>)
+
+        /**
+         * 按 LIKE 模式查某源的消息索引，按 time 从新到旧至多 [limit] 条。模式由 [MessageIndex.likePattern]
+         * 对**折叠后的查询词**（[MessageIndex.fold]）产出、以 ESCAPE 反斜杠执行，须匹配**折叠列**
+         * （[MessageIndex.Row.textFolded]）；返回的行仍携带原大小写的 text（片段保持原样）。
+         */
+        fun searchMessages(origin: String, pattern: String, limit: Int): List<MessageIndex.Row>
+
+        /** 清空全部源的读应答、团队列表与消息索引（实现负责回收磁盘空间）；发送队列等用户内容不在本库。 */
+        fun clearAll()
+
+        /** 本库占用：库文件（含 -wal / -shm）的大小合计（字节）。 */
+        fun usageBytes(): Long
     }
 
-    data class Entry(val key: String, val timeMs: Long, val bytes: Int)
+    data class Entry(val key: String, val endpoint: String, val timeMs: Long, val bytes: Int)
 
     /**
-     * 读应答上限：条数与总字节数。一页聊天应答常见几十 KB，400 条 / 8 MB 足够放下常用规模；
-     * 超出后淘汰最旧的，离线内容本来就是「上次看到的」，损失最小。
+     * 读应答上限，按类别分开计算与淘汰（媒体不会挤掉聊天页）：页面类一页聊天应答常见几十 KB，
+     * 400 条 / 8 MB；媒体应答大一两个数量级，单独 300 条 / 96 MB。单个媒体应答超过
+     * [mediaMaxItemBytes]（16 MB）的不保存，避免一个超大文件占满预算。超出后从该类别最旧的
+     * 淘汰，离线内容本来就是「上次看到的」，损失最小。
      */
-    data class Limits(val maxEntries: Int = 400, val maxBytes: Long = 8L * 1024 * 1024) {
+    data class Limits(
+        val pageMaxEntries: Int = 400,
+        val pageMaxBytes: Long = 8L * 1024 * 1024,
+        val mediaMaxEntries: Int = 300,
+        val mediaMaxBytes: Long = 96L * 1024 * 1024,
+        val mediaMaxItemBytes: Long = 16L * 1024 * 1024,
+    ) {
         init {
-            require(maxEntries >= 1) { "maxEntries must be at least 1" }
-            require(maxBytes >= 1) { "maxBytes must be at least 1" }
+            require(pageMaxEntries >= 1) { "pageMaxEntries must be at least 1" }
+            require(pageMaxBytes >= 1) { "pageMaxBytes must be at least 1" }
+            require(mediaMaxEntries >= 1) { "mediaMaxEntries must be at least 1" }
+            require(mediaMaxBytes >= 1) { "mediaMaxBytes must be at least 1" }
+            require(mediaMaxItemBytes >= 1) { "mediaMaxItemBytes must be at least 1" }
         }
     }
 
@@ -60,7 +88,17 @@ class OfflineCache(
     fun cacheKey(origin: String, endpoint: String, payloadJson: String): String =
         "$origin|$endpoint|$payloadJson"
 
-    fun isCacheable(endpoint: String): Boolean = endpoint in CACHEABLE_ENDPOINTS
+    /** 端点类别：页面（聊天读取）或媒体（图片 / 文件分块 / 文件全文 / markdown 图片）；不可缓存返回 null。 */
+    fun categoryOf(endpoint: String): Category? = when (endpoint) {
+        in PAGE_ENDPOINTS -> Category.PAGE
+        in MEDIA_ENDPOINTS -> Category.MEDIA
+        else -> null
+    }
+
+    fun isCacheable(endpoint: String): Boolean = categoryOf(endpoint) != null
+
+    /** 是否页面类端点（保存应答时顺带抽取消息索引的范围）。 */
+    fun isPageEndpoint(endpoint: String): Boolean = endpoint in PAGE_ENDPOINTS
 
     /** 是否网络失败：没有 HTTP 状态的失败（传输层异常），区别于有状态码的失败与业务错误。 */
     fun isNetworkFailure(result: DsbotApi.Result): Boolean =
@@ -71,12 +109,26 @@ class OfflineCache(
      * 与解析不了的信封都不写。
      */
     fun recordResponse(origin: String?, endpoint: String, payloadJson: String, result: DsbotApi.Result, rawBody: String?) {
-        if (origin == null || rawBody == null || result !is DsbotApi.Result.Ok || !isCacheable(endpoint)) return
+        if (origin == null || rawBody == null || result !is DsbotApi.Result.Ok) return
+        val category = categoryOf(endpoint) ?: return
+        // 单个媒体应答超过大小上限的不保存，也不影响其它应答的保存
+        if (category == Category.MEDIA && rawBody.toByteArray(Charsets.UTF_8).size > limits.mediaMaxItemBytes) return
         runCatching {
             val key = cacheKey(origin, endpoint, payloadJson)
             store.putResponse(key, origin, endpoint, rawBody, nowMs())
-            evictOverLimit(origin, key)
+            evictOverLimit(origin, category, key)
         }
+    }
+
+    /**
+     * 读取成功后的完整写缓存（写线程调用）：存应答并按类别淘汰；页面类应答顺带从应答里抽取
+     * 用户与机器人消息写进消息索引（主键重复即覆盖，offline-search）。
+     */
+    fun recordReadResponse(origin: String?, endpoint: String, payloadJson: String, result: DsbotApi.Result, rawBody: String?) {
+        recordResponse(origin, endpoint, payloadJson, result, rawBody)
+        if (origin == null || rawBody == null || result !is DsbotApi.Result.Ok || !isPageEndpoint(endpoint)) return
+        val rows = MessageIndex.extract(origin, endpoint, payloadJson, rawBody, nowMs())
+        if (rows.isNotEmpty()) runCatching { store.putMessages(rows) }
     }
 
     /**
@@ -109,18 +161,40 @@ class OfflineCache(
     }
 
     /**
-     * 上限淘汰：条数或总字节数超出 [Limits] 时从最旧的删起；刚写入的 [justWritten] 总是保留
-     * （即使它自己就超过上限，最新读到的内容也比留空有用）。
+     * 本地消息搜索（offline-search）：只查本地索引、不发网络请求，在线与离线一致、不区分大小写
+     * （按 Unicode 折叠，见 [MessageIndex.fold]）；按 time 从新到旧至多 [MessageIndex.SEARCH_LIMIT]
+     * 条。查询为空白或没有源时不查库。模式在这里统一对折叠后的查询词构建，调用方无法漏掉折叠。
      */
-    private fun evictOverLimit(origin: String, justWritten: String) {
-        val entries = store.entries(origin)
+    fun searchMessages(origin: String?, query: String): List<MessageIndex.Row> {
+        if (origin == null) return emptyList()
+        val pattern = MessageIndex.likePattern(MessageIndex.fold(query))
+        if (pattern.isEmpty()) return emptyList()
+        return runCatching { store.searchMessages(origin, pattern, MessageIndex.SEARCH_LIMIT) }.getOrDefault(emptyList())
+    }
+
+    /** 清除全部离线内容（读应答、团队列表与消息索引，含其它源的；存储实现负责回收空间）。发送队列、地址、偏好与诊断不在本库。 */
+    fun clearAll() {
+        runCatching { store.clearAll() }
+    }
+
+    /** 本库占用（字节）：库文件及 -wal / -shm 的大小合计；读失败当作 0。 */
+    fun usageBytes(): Long = runCatching { store.usageBytes() }.getOrDefault(0L)
+
+    /**
+     * 上限淘汰（按类别分别计算，媒体不挤页面）：该类别的条数或总字节数超出 [Limits] 时从该类别
+     * 最旧的删起；刚写入的 [justWritten] 总是保留（即使它自己就超过上限，最新读到的内容也比留空有用）。
+     */
+    private fun evictOverLimit(origin: String, category: Category, justWritten: String) {
+        val maxEntries = if (category == Category.PAGE) limits.pageMaxEntries else limits.mediaMaxEntries
+        val maxBytes = if (category == Category.PAGE) limits.pageMaxBytes else limits.mediaMaxBytes
+        val entries = store.entries(origin).filter { categoryOf(it.endpoint) == category }
         if (entries.size <= 1) return
         var count = entries.size
         var bytes = entries.sumOf { it.bytes.toLong() }
-        if (count <= limits.maxEntries && bytes <= limits.maxBytes) return
+        if (count <= maxEntries && bytes <= maxBytes) return
         val doomed = mutableListOf<String>()
         for (entry in entries) {
-            if (count <= limits.maxEntries && bytes <= limits.maxBytes) break
+            if (count <= maxEntries && bytes <= maxBytes) break
             if (entry.key == justWritten) break
             doomed += entry.key
             count -= 1
@@ -129,8 +203,17 @@ class OfflineCache(
         if (doomed.isNotEmpty()) store.deleteResponses(doomed)
     }
 
+    /** 可缓存端点的类别：页面（聊天读取）与媒体（图片 / 文件分块 / 文件全文 / markdown 图片）。 */
+    enum class Category { PAGE, MEDIA }
+
     companion object {
-        /** 可缓存的读取端点：私聊页、Agent 会话页、群聊页与更早分页。 */
-        val CACHEABLE_ENDPOINTS = setOf("chat", "agent-chat", "room-chat", "earlier")
+        /** 页面类可缓存端点：私聊页、Agent 会话页、群聊页与更早分页（也是消息索引的抽取范围）。 */
+        val PAGE_ENDPOINTS = setOf("chat", "agent-chat", "room-chat", "earlier")
+
+        /** 媒体类可缓存端点：图片（预览与原图）、文件分块、文件全文与 markdown 图片。 */
+        val MEDIA_ENDPOINTS = setOf("image", "file-download", "file-text", "markdown-image")
+
+        /** 全部可缓存端点（页面 + 媒体）。 */
+        val CACHEABLE_ENDPOINTS = PAGE_ENDPOINTS + MEDIA_ENDPOINTS
     }
 }

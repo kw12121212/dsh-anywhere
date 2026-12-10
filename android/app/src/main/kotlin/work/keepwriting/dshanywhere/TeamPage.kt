@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.AvatarShapes
+import work.keepwriting.core.MessageIndex
 import work.keepwriting.core.TeamHome
 import work.keepwriting.core.TeamPreview
 import work.keepwriting.core.TeamSections
@@ -91,6 +92,8 @@ fun TeamPage(
     listState: LazyListState = rememberLazyListState(),
     query: String = "",
     onQueryChange: (String) -> Unit = {},
+    /** 消息搜索命中（offline-search）：连接层按查询词从本地索引归并发布，查询为空时为空。 */
+    messageHits: List<MessageIndex.Hit> = emptyList(),
     sections: List<TeamSections.Section> = emptyList(),
     onCreateSection: (name: String, onError: (String) -> Unit) -> Unit = { _, _ -> },
     onToggleSection: (id: String, collapsed: Boolean, onError: (String) -> Unit) -> Unit = { _, _, _ -> },
@@ -175,7 +178,9 @@ fun TeamPage(
                         team = TeamHome.search(team, query),
                         botLookById = botLookById,
                         searching = query.isNotBlank(),
+                        messageHits = messageHits,
                         onOpenChat = onOpenChat,
+                        onOpenAgent = onOpenAgent,
                         isUnread = isUnread,
                         onToggleSection = { id, collapsed -> sectionError = null; onToggleSection(id, collapsed) { sectionError = it } },
                         onManageSections = onManageSections,
@@ -341,8 +346,10 @@ private fun TeamList(
     team: TeamHome.Team,
     botLookById: Map<String, AvatarShapes.Look>,
     searching: Boolean,
+    messageHits: List<MessageIndex.Hit> = emptyList(),
     onOpenChat: (String?) -> Unit,
     isUnread: (TeamHome.Entry) -> Boolean,
+    onOpenAgent: (String) -> Unit = {},
     onToggleSection: (String, Boolean) -> Unit,
     onManageSections: () -> Unit,
     onLongPressEntry: (TeamHome.Entry) -> Unit,
@@ -354,7 +361,8 @@ private fun TeamList(
 ) {
     val sections = team.sections
     val colors = AppColors()
-    if (searching && sections.all { it.entries.isEmpty() }) {
+    // 「搜索为空」只在连消息命中也没有时才显示（offline-search）
+    if (searching && sections.all { it.entries.isEmpty() } && messageHits.isEmpty()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             work.keepwriting.dshanywhere.ui.components.StatusPanel(
                 title = stringResource(R.string.team_search_empty),
@@ -446,6 +454,53 @@ private fun TeamList(
                             )
                         }
                     }
+                }
+            }
+        }
+        // 消息搜索命中（offline-search）：在原有的名称 / 角色 / 摘要结果之后追加「消息」一组
+        if (searching && messageHits.isNotEmpty()) {
+            item(key = "sec:messages") {
+                Text(
+                    tr("消息（${messageHits.size}）", "Messages (${messageHits.size})"),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.inkMuted,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp),
+                )
+            }
+            items(messageHits.size, key = { "msg:$it" }) { index ->
+                val hit = messageHits[index]
+                Column(modifier = Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.background)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { if (hit.agent) onOpenAgent(hit.targetId) else onOpenChat(hit.targetId) }
+                            .padding(horizontal = 16.dp, vertical = 11.dp),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                hit.chatName,
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                hit.snippet,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = colors.hairline,
+                        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
+                    )
                 }
             }
         }

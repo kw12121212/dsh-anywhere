@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: hello-a64252
+  title: 离线查看路径不能以 hello 能力集合门控：冷启动离线时能力集合为空
+category: coding
+status: active
+created_at: '2026-12-10T16:16:26.513Z'
+updated_at: '2026-12-10T16:16:26.513Z'
+context: offline-cache-manage 在 Android 上让离线查看时也能显示聊天里的图片缩略图（预览应答已存进本地缓存库）。
+observation: 在线时看过、断网后冷启动进入离线查看，三张图的缩略图都没有走预览：image-preview 能力只来自 POST /api/bot hello 的 capabilities，离线冷启动拿不到能力集合，ChatMedia.image 按 capabilities.has 跳过预览直接取原图——有原图缓存的两张被放大成大图，只有预览缓存的图1 空白。改成离线查看时照常请求预览（预览只查本地库）后恢复正常。
+takeaway: 离线查看（或任何冷启动即可进入的本地路径）上的界面行为，不得以 hello 能力集合或其它只有在线握手后才可得的状态做门控；这类路径只查本地库，库中没有就按不可用处理。设计时列出离线路径依赖的每一项在线状态，并逐项确认离线时的取值。
+applies_when: 新增或修改离线查看、离线冷启动也会执行的代码路径，而这条路径上原本有 capabilities.has 或其它在线状态判定时
+occurrences:
+  - origin: offline-cache-manage
+    date: '2026-12-10'
+    evidence: android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt 的 canPreview（capabilities.has 或 offlineNotice != null）；android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatMedia.kt 里 preview 与 canPreview 的判定；变更 offline-cache-manage 的 evidence/after/android-after-steps.log 中 A6 的说明与 android-after-06-offline-chat-thumbnails.png。

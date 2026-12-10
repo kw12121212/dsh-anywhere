@@ -40,6 +40,7 @@ import work.keepwriting.core.DsbotHello
 import work.keepwriting.core.DsbotVersions
 import work.keepwriting.core.DialProbe
 import work.keepwriting.core.FeedSync
+import work.keepwriting.core.MessageIndex
 import work.keepwriting.core.ProbeFailure
 import work.keepwriting.core.TailnetRouting
 import work.keepwriting.core.TunnelStateMachine
@@ -483,8 +484,58 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     var teamQuery by mutableStateOf("")
         private set
 
+    /** 消息搜索命中（offline-search）：按当前查询词从本地索引归并发布（聊天名 + 片段），查询清空即清掉。 */
+    var messageHits by mutableStateOf<List<MessageIndex.Hit>>(emptyList())
+        private set
+
+    /** 搜索代际：查询一变即作废未到点或在途的搜索，迟到的结果不发布。 */
+    private val searchGeneration = AtomicLong(0)
+
     fun updateTeamQuery(q: String) {
         teamQuery = q
+        scheduleMessageSearch(q)
+    }
+
+    /**
+     * 查询变化后防抖 150ms 再查（offline-search）：定时到点把查询交给读线程——只查本地消息索引、
+     * 不发网络请求，在线与离线一致；命中回 executor 与当前团队 / DSH Agent 归并后发布。
+     */
+    private fun scheduleMessageSearch(q: String) {
+        val generation = searchGeneration.incrementAndGet()
+        val trimmed = q.trim()
+        if (trimmed.isEmpty()) {
+            messageHits = emptyList()
+            return
+        }
+        runCatching {
+            scheduler.schedule({
+                if (stopped || searchGeneration.get() != generation) return@schedule
+                readExecutor.execute { searchOfflineMessages(generation, trimmed) }
+            }, SEARCH_DEBOUNCE_MS, TimeUnit.MILLISECONDS)
+        }
+    }
+
+    /** 本地消息搜索（读线程执行）：当前源的索引行查回后交 executor 归并发布；stale 结果丢弃。 */
+    private fun searchOfflineMessages(generation: Long, query: String) {
+        val origin = graph.cleanUrl?.let { offline.originOf(it) }
+        val rows = if (origin == null) emptyList() else offline.searchMessages(origin, query)
+        runCatching {
+            executor.execute {
+                if (stopped || searchGeneration.get() != generation) return@execute
+                if (teamQuery.trim() != query) return@execute
+                val currentTeam = team
+                messageHits = if (currentTeam == null) {
+                    emptyList()
+                } else {
+                    val agents = if (capabilities.has(work.keepwriting.core.DshAgents.CAPABILITY)) {
+                        work.keepwriting.core.DshAgents.agents(stateSnapshot?.raw)
+                    } else {
+                        emptyList()
+                    }
+                    MessageIndex.hits(rows, query, currentTeam, agents)
+                }
+            }
+        }
     }
 
     /** 最近一次同步的团队视图（团队页渲染输入；feed 事件驱动的刷新经 onStateFetched 流经此处）。 */
@@ -864,6 +915,40 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     /** 已为其清除过其它源缓存的源（同一个源的每次重试不重复清除）。 */
     private var purgedForOrigin: String? = null
 
+    /** 本连接注册到 AppGraph 的「离线缓存已清除」收尾（stop 时只在仍指向自己时撤掉，不误撤重建的新连接）。 */
+    private val offlineCacheClearedHook = { onOfflineCacheCleared() }
+
+    init {
+        // 设置页「清除缓存」经 AppGraph 编排（设置页叠在外壳上、不持有连接）：写线程清完三张表后回到这里收尾
+        graph.offlineCacheCleared = offlineCacheClearedHook
+    }
+
+    /**
+     * 离线缓存已被清除（写线程回调，offline-cache-manage）：回 executor 清掉内存里的聊天页缓存与搜索
+     * 命中；离线查看中还要清掉内存里的团队内容并触发一次重连（等同点「重试」）——本地库与内存里都没有
+     * 团队列表，重连失败后回到本地连接错误页（与缓存已被清除时启动一致），恢复在线则正常重连。在线时
+     * 清除后界面当前显示的内容不变。发送队列、地址、偏好与诊断不受影响。
+     */
+    private fun onOfflineCacheCleared() {
+        val offlineViewing = offlineNotice != null
+        runCatching {
+            executor.execute {
+                chatController.clearOfflineCaches()
+                agentChatController.clearOfflineCaches()
+                roomChatController.clearOfflineCaches()
+                messageHits = emptyList()
+                searchGeneration.incrementAndGet()
+                if (offlineViewing) {
+                    lastState = null
+                    stateSnapshot = null
+                    team = null
+                    contentOrigin = null
+                    retry()
+                }
+            }
+        }
+    }
+
     // ---- 离线发送队列与补发（chat-offline-send-queue）----
     /**
      * 聊天控制器接入离线队列的入口：变更一律投递到进程级写线程（先落盘），再回 executor 重画发送箱与离线提示条。
@@ -1086,8 +1171,9 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     /** POST /api/bot 同步调用（调用方线程执行）。 */
     private fun postBot(endpoint: String, payloadJson: String): DsbotApi.Result {
         val clean = graph.cleanUrl ?: return DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
-        // 离线查看（offline-viewing）：聊天读取成功后在写线程落库；网络失败时回退到上次读到的应答，
-        // 下游控制器不用改。写操作的应答不进缓存（core 的可缓存端点判定）。
+        // 离线查看（offline-viewing / offline-media-cache）：聊天页与媒体读取成功后在写线程落库
+        // （页面类应答顺带抽取消息索引，offline-search）；网络失败时回退到上次读到的应答，下游控制器
+        // 不用改。写操作的应答不进缓存（core 的可缓存端点判定）。
         val origin = offline.originOf(clean)
         // 离线查看中（不可达期间）可缓存的读取不再等网络：直接用本地库里的应答，库里没有就按网络失败交给下游。
         // 否则地址是超时型不可达时，每打开一个聊天都要先干等一次连接超时才看得到缓存
@@ -1105,7 +1191,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
             val body = res.bodyText()
             val result = DsbotApi.parseResponse(status, body)
             if (offline.isCacheable(endpoint) && result is DsbotApi.Result.Ok) {
-                graph.offlineWriter.execute { offline.recordResponse(origin, endpoint, payloadJson, result, body) }
+                graph.offlineWriter.execute { offline.recordReadResponse(origin, endpoint, payloadJson, result, body) }
             }
             result
         } catch (_: Exception) {
@@ -1124,7 +1210,10 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     /** 聊天里的文件与图片取回（dsbot-reader-files）：私聊与群聊共用，网络在读线程、状态在 executor。 */
     val media: ChatMedia by lazy {
-        ChatMedia(::readOffExecutor, executor::execute, graph.cacheDir, { capabilities.has("image-preview") }, { h, p -> graph.nativeDial.dial(h, p) })
+        // image-preview 能力只来自 hello：离线查看（尤其冷启动后）拿不到能力集合，而缩略图的预览应答已经存在
+        // 本地缓存里（offline-media-cache）。离线查看时照常请求预览——postBot 只查本地库，库里没有再按原逻辑回退到原图
+        val canPreview = { capabilities.has("image-preview") || offlineNotice != null }
+        ChatMedia(::readOffExecutor, executor::execute, graph.cacheDir, canPreview, { h, p -> graph.nativeDial.dial(h, p) })
     }
 
     private fun cacheHost(): String? = graph.cleanUrl?.let { runCatching { java.net.URI(it).authority }.getOrNull() }
@@ -1349,6 +1438,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     fun stop() {
         stopped = true
+        if (graph.offlineCacheCleared === offlineCacheClearedHook) graph.offlineCacheCleared = null
         sideChatController.dispose()
         feedGeneration.incrementAndGet()
         offlineRetryGeneration.incrementAndGet()
@@ -2009,6 +2099,9 @@ private fun originOf(url: String): String = try {
 private const val LAST_CHAT_ID = "lastChatId"
 private const val LAST_CHAT_KIND = "lastChatKind"
 private const val POLL_SECONDS = 15L
+
+// offline-search：主界面搜索框的消息查询防抖
+private const val SEARCH_DEBOUNCE_MS = 150L
 
 // dsbot-notices-banner：能力名与「应用内提醒」开关键
 private const val NOTICES_CAPABILITY = "notices"

@@ -1,0 +1,11 @@
+== offline-cache-manage 改前证据（Windows 桌面；隔离数据目录；程序为 offline-outbox 最终构建 dd43ff7，不含本变更）2026-12-10 21:09:21
+B1 在线打开图1.png：图片查看里显示图片（windows-before-01）
+[21:19:59] B2 在线点「另存为」周报.md：mock 记到 file-download 41 0 offset 0 bytes 8901（整份一次取完），随后弹出系统的另存为对话框；已关闭，没有落盘。
+[21:20:01] B3 断网后进入离线查看：Text: Offline — showing content from the last sync
+[21:20:17] B3 离线查看中点开图1.png：图片查看=2 提示=NOT-FOUND ChatStatusNotice
+[21:20:34] B4 离线查看中点「另存为」周报.md：提示=name=[下载失败：下载文件分块失败] offscreen=False w=182；另存为对话框=0
+[21:20:44] B5 第一次尝试作废：鼠标点搜索框后侧栏收起、输入落空，没有取到有效截图（原因见下面两条备注）；随后用 Ctrl+K 重做。
+[21:29:26] B5 备注：鼠标点搜索框会让紧凑模式（窗口宽 1100px 时为 LeftCompact）的浮层侧栏收起、输入落空；改用 Ctrl+K 加速键聚焦才成功。搜索时侧栏标题「团队」与输入框文字有重叠（既有表现，与本变更无关）。
+[21:29:26] B5 离线查看中 Ctrl+K 聚焦搜索框并输入「report」（只出现在一条机器人消息的图片路径 /work/report.png 里；SendKeys 打不了中文，所以用英文词）：侧栏只剩「需要你 / Needs You」，三个 Bot/群（按名称、角色、摘要都不含该词）全被过滤掉，没有「消息」分组，也没有任何结果提示 → 旧版本搜索不查消息正文。
+[21:20:53] B6 设置页：Text: Offline;Text: Offline — showing content from the last sync;Text: 状态：Offline（rev 7）;ComboBox: Appearance;
+[21:20:53] B7 mock 记到的媒体请求（离线期间不应该有成功的）：2 条 image/file-download

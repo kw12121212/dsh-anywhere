@@ -186,6 +186,22 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/lesson-b8c4c1.yaml
+    sqlite-like-ascii-7f83d1:
+      title: SQLite 的 LIKE 只折叠 ASCII 大小写：本地不区分大小写的搜索要存折叠列并折叠查询词
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/sqlite-like-ascii-7f83d1.yaml
+    hello-a64252:
+      title: 离线查看路径不能以 hello 能力集合门控：冷启动离线时能力集合为空
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/hello-a64252.yaml
+  documentation:
+    lesson-3b67c3:
+      title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/lesson-3b67c3.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -334,6 +350,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-e7b901.yaml
+    evidence-656914:
+      title: 真实屏幕像素的验收截图会带入个人信息：存入 evidence 前必须涂掉
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/evidence-656914.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -540,6 +561,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/lesson-563197.yaml
+    dsh-anywhere-dev-origin-dev-f1e287:
+      title: dsh-anywhere 发版预检要求本地 dev 与 origin/dev 一致：未推送的提交要先推送再跑固定入口
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/dsh-anywhere-dev-origin-dev-f1e287.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

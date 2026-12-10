@@ -83,3 +83,39 @@ rules:
         - state = State.valueOf(cursor.getString(12))：不认识的名字抛异常，外层把整个库改名搁置，其余完好的排队行一起从界面上消失。
     exceptions:
       - 只在本版本内部使用、从不落盘的枚举；以及按 database-cache-tolerant-open 删除重建的纯缓存数据。
+  local-search-folded-column:
+    strength: SHOULD
+    statement: 用本地数据库做文本的大小写不敏感搜索（SQLite 的 LIKE 或等价物）时，不得依赖数据库自带的大小写折叠：SQLite 的 LIKE 只折叠 ASCII 字母。为可搜索文本另存一列折叠副本，折叠使用与区域无关的函数（Kotlin 的 lowercase()、C# 的 ToLowerInvariant()，各端语义须一致），并在截断之后进行以与正文列保持对应；LIKE 在折叠列上执行并始终带 ESCAPE 子句，查询词先经同一个折叠函数处理再转义成 LIKE 模式。
+    rationale: offline-cache-manage 的离线消息搜索在规格里写的是不区分大小写，实现时才发现 SQLite 的 LIKE 对非 ASCII 字母（Ä/ä、É/é、西里尔、希腊等）不折叠：直接对正文列 LIKE 只对英文不区分大小写，大写的非 ASCII 查询词永远搜不到。加折叠列后英文与非 ASCII 字母都能命中，中文不受影响。
+    enforcement:
+      method: test
+      detail: 各端消息索引的单元测试须含非 ASCII 字母大小写互换仍能命中的用例（android/core 的 MessageIndexTest：foldLowercasesAsciiAndNonAsciiInvariantly、foldedPatternMatchesFoldedTextLikeTheStoreDoes；windows/Core 的 MessageIndexTests：Fold_FoldsAsciiAndBeyond、ExtractRows_TruncatesTo4000_ThenFoldsCase）。
+    examples:
+      good:
+        - MessageIndex.extract 先按上限截断正文再 fold，把 text 与 text_folded 两列一起写入；OfflineCache.searchMessages 用 likePattern(fold(query)) 生成模式，存储在 text_folded 上 LIKE 并带 ESCAPE。
+      bad:
+        - 只对正文列执行 LIKE 就在说明里写不区分大小写；或正文折叠了而查询词不折叠，大写查询词永远搜不到。
+  cache-clear-scope-and-reclaim:
+    strength: SHOULD
+    statement: 提供清除缓存一类操作时：只删除缓存及其派生数据（如由缓存应答建出的消息索引），不得删除用户内容（未发送队列、harness 地址、偏好、会话、诊断）；清空后回收磁盘空间（DELETE 之后 VACUUM，WAL 日志模式下再做一次 WAL 截断），使显示的占用随之下降；清除先经确认对话框且默认焦点在取消；在线时清除不改变屏幕上已显示的内容，离线查看中清除后内存里的缓存内容一并作废并立即重连一次（连不上回到本地连接错误页）。
+    rationale: offline-cache-manage 首次提供缓存管理入口。实测 WAL 模式下只 VACUUM 不截断时，删除与重建的页仍留在 -wal 文件里，占用降不下来；离线查看中清除后如果内存里的团队内容不作废，重连失败时会按仍有内容继续留在离线查看。
+    enforcement:
+      method: review
+      detail: 评审核对清除范围的清单（删什么、明确不删什么）、VACUUM 与 WAL 截断、确认对话框的默认按钮、离线分支里内存内容作废与重连；有适配层测试的核对覆盖了清除后各表为空（Windows 的 SqliteOfflineCacheStoreTests 与 OfflineCacheManageTests，Android 的 OfflineCacheTest）。
+    examples:
+      good:
+        - SqliteOfflineCacheStore.ClearAll 在事务里删三张表，提交后 VACUUM 并执行 PRAGMA wal_checkpoint(TRUNCATE)；WindowsSessionController.ClearOfflineCache 离线查看时清掉内存里的团队内容并 Retry。
+      bad:
+        - 清除时删除整个库文件（其它线程可能正持有连接）；或清表后不回收空间，设置页显示的占用不下降。
+  cache-categories-evicted-separately:
+    strength: SHOULD
+    statement: 本地缓存库里体量相差悬殊的两类内容（如聊天页应答与图片、文件等媒体应答）各有一套条数与字节上限并分别淘汰：从该类别最旧的删起，刚写入的一条总是保留，一类超限不得挤掉另一类；单个应答超过该类别的单条大小上限的不保存，也不影响其它应答的保存。各类应答经同一条读取路径写入，键由源、端点与请求体组成，离线回退按同一个键取回。
+    rationale: offline-cache-manage 把图片与附件应答并入离线缓存库：媒体应答比聊天页大一到两个数量级，共用一个上限时几张图就能把聊天页全部挤掉，离线查看反而看不到聊天；单条上限避免一个超大文件占满预算。两端（Android 与 Windows）采用同一组上限，后续客户端实现同一功能时按此对齐。
+    enforcement:
+      method: review
+      detail: 评审新增或调整缓存类别时核对：每个类别的条数与字节上限、淘汰只在本类别内进行、单条上限的处理、刚写入的一条是否保留；有适配层测试的核对覆盖了两类互不挤占与单条超限不保存（Android 的 OfflineCacheTest，Windows 的 OfflineCacheTests）。
+    examples:
+      good:
+        - OfflineCache.recordResponse 按端点类别写入后调用 evictOverLimit，页面与媒体各自比较自己的上限。
+      bad:
+        - 媒体应答与聊天页共用 400 条上限且不分类淘汰；或单个超大媒体应答写入后触发淘汰把聊天页删光。

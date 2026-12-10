@@ -54,6 +54,9 @@ internal static class WinSqlite
     internal static extern int sqlite3_bind_int64(IntPtr statement, int index, long value);
 
     [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
+    internal static extern int sqlite3_bind_null(IntPtr statement, int index);
+
+    [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
     internal static extern IntPtr sqlite3_column_text(IntPtr statement, int column);
 
     [DllImport("winsqlite3.dll", CallingConvention = CallingConvention.Cdecl)]
@@ -143,6 +146,12 @@ internal sealed class WinSqliteStatement : IDisposable
         if (code != 0) throw new WinSqliteException(code, "bind failed");
     }
 
+    public void BindNull(int index)
+    {
+        var code = WinSqlite.sqlite3_bind_null(_statement, index);
+        if (code != 0) throw new WinSqliteException(code, "bind failed");
+    }
+
     /// <summary>推进一步：还有数据行返回 true，执行完毕返回 false。</summary>
     public bool Step()
     {
@@ -171,6 +180,9 @@ internal sealed class WinSqliteStatement : IDisposable
     }
 
     public long Long(int column) => WinSqlite.sqlite3_column_int64(_statement, column);
+
+    /// <summary>当前行某一列是否为 SQL NULL（SQLITE_NULL = 5）。</summary>
+    public bool IsNull(int column) => WinSqlite.sqlite3_column_type(_statement, column) == 5;
 
     public void Dispose()
     {

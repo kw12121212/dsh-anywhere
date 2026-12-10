@@ -1,0 +1,77 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: offline-cache-manage
+sections:
+  Implementation:
+    capture-before:
+      text: 改前证据：两端在离线查看时打开聊天里的图片与文件（打不开）、搜索框只按名称匹配、设置页没有缓存入口，截图与日志存 evidence/before。 完成记录：evidence/before 共 19 个文件——Windows 5 张（windows-before-01..05）与 Android 12 张（android-before-01..12）截图，加两份步骤日志；取证用不含本变更的旧构建（dd43ff7）连本机 mock，隔离数据目录与一次性模拟器 emulator-5556。两端表现一致：离线查看中聊天里的图片显示 Could not load the image（Windows 是打开后只剩提示）、附件全文提示 Download failed (network)、另存为提示下载文件分块失败；搜索框输入只出现在消息正文里的词（report）没有任何结果——旧版本只按名称、角色、摘要匹配；设置页从上到下没有缓存入口（Android 浅色与深色各看了一遍）。
+      status: complete
+    core-offline-media-android:
+      text: android/core 的 OfflineCache：可缓存端点分页面（chat / agent-chat / room-chat / earlier）与媒体（image / file-download / file-text / markdown-image）两类，页面上限不变，媒体 300 条 / 96 MiB、单条超过 16 MiB 不保存，两类分别淘汰；离线查看与网络失败时媒体读取同样回退到缓存。OfflineCacheTest 覆盖。 完成记录：OfflineCache.kt 把可缓存端点分成 PAGE_ENDPOINTS（chat、agent-chat、room-chat、earlier）与 MEDIA_ENDPOINTS（image、file-download、file-text、markdown-image）两类，Limits 新增 mediaMaxEntries 300、mediaMaxBytes 96 MiB、mediaMaxItemBytes 16 MiB（单条超过不保存），页面上限 400 条 / 8 MiB 不变；写入后按类别分别做上限淘汰（evictOverLimit），媒体不挤页面，刚写入的一条总是保留。recordReadResponse 保存应答并在页面类应答上顺带产出消息索引行；读路径与回退规则不变（fallback 对全部可缓存端点生效），所以图片与文件读取在离线查看与网络失败时同样回退到缓存，App 侧不必另开分支。OfflineCacheTest 共 25 个用例，含媒体分类、两类预算、单条上限与互不挤占。
+      status: complete
+    core-message-index-android:
+      text: android/core 新增 MessageIndex：从聊天页应答里抽取用户与机器人文本消息的行（聊天引用、消息标识、前 4000 字），LIKE 模式转义，把命中归并到团队列表条目并生成片段；JUnit 覆盖。 完成记录：新增 MessageIndex.kt——Row（源、聊天类别、聊天引用、消息标识、角色、正文、折叠副本、时间、写入时间）与 Hit（目标、是否 DSH Agent、聊天名、片段）；extract 从 chat / agent-chat / room-chat / earlier 的成功应答里抽取用户与机器人消息里非空的文本（每条最多 4000 字；聊天引用 chat 取请求体 botId、room-chat 取 roomId、agent-chat 与 earlier 取应答的 sessionId；消息标识有 seq 用 s 加 seq，否则时间加条目序号）；fold 用 lowercase 做大小写折叠，likePattern 转义百分号、下划线与反斜杠；hits 把命中逐条解析到团队列表条目或 DSH Agent（解析不到的丢掉），保持存储查出的从新到旧顺序，最多 30 条；snippet 取匹配点前 24 字与后 56 字并折叠空白。实现中补的一条约定：SQLite 的 LIKE 只折 ASCII 大小写，所以索引行多存一列折叠后的正文（textFolded，存 text_folded），查询时关键词先用同一个函数折叠——中文不受影响，非 ASCII 的拉丁字母等也能不区分大小写。MessageIndexTest 9 个用例。
+      status: complete
+    app-store-android:
+      text: OfflineStore 升到 version 2：新增 messages 表（主键：源、聊天引用、消息标识），实现消息写入（含每源 20000 行上限）、按 LIKE 模式查询、清除全部（三张表后 VACUUM）与占用统计；换源时一并清除其它源的消息索引。 完成记录：OfflineStore 升到 VERSION 2（onUpgrade 直接 DROP 三张表后按新结构重建——结构升级即清空旧缓存，缓存可以随时丢；模拟器验收是覆盖安装后首次打开触发升级，随后在线重新读过聊天。更正：这条记录原先写成补建表且旧数据原样保留，那是 Windows 懒建表的做法，独立评审 SHOULD FIX 1 指出后按代码改正）：新增 messages 表（主键为源、聊天类别、聊天引用、消息标识，另有角色、正文 text、折叠副本 text_folded、时间与写入时间）与按源和时间的索引；putMessages 在事务里 INSERT OR REPLACE，写入后把每个源的行数压到 20000（按写入时间保留最新，同刻按 rowid）；searchMessages 按源在折叠列上做 LIKE（ESCAPE 反斜杠），按时间从新到旧取至多 30 条；clearAll 在事务里删三张表后在事务外 VACUUM；usageBytes 合计库文件与 -wal / -shm / -journal 的大小；purgeOtherOrigins 换源时连其它源的消息索引一起清。
+      status: complete
+    app-wiring-android:
+      text: NativeShellConnection：保存页面类应答时在写线程写消息索引；搜索框查询变化后防抖 150 毫秒在后台线程查索引并发布命中；清除缓存（写线程清表）后清掉内存里的聊天页缓存、离线查看时清掉内存里的团队内容，并触发一次重连；提供占用读取。 完成记录：NativeShellConnection 的读路径 postBot 拿到结果后交写线程执行 offline.recordReadResponse（页面类应答顺带写索引，媒体应答入库）；updateTeamQuery 的查询词变化后防抖 150 毫秒（SEARCH_DEBOUNCE_MS），在读取线程查索引并用代号丢弃过期结果，命中写进 messageHits，查询清空即清空；AppGraph 新增 clearOfflineCache（写线程清库后回调 offlineCacheCleared 挂钩）、offlineCacheUsageBytes 与 offlineCacheCleared 挂钩位；onOfflineCacheCleared 清掉三个聊天控制器的内存页缓存与 messageHits，离线查看时再清掉内存里的团队内容并重连一次。取证中补的一处：image-preview 能力只来自 hello，离线冷启动拿不到能力集合，ChatMedia 直接跳过缩略图预览去取原图（只有预览缓存的图空白、有原图的被放大显示）——改为离线查看时照常请求预览（预览只查本地库，没有再按原逻辑回退原图）。
+      status: complete
+    app-ui-android:
+      text: TeamPage 在原有过滤结果之后加「消息」分组（聊天名 + 片段，点开进入聊天）；SettingsScreen 加「离线缓存」卡：占用文字与「清除缓存」（AlertDialog 确认，说明离线查看中清除后要重新联网才能再看）。中英文案齐全，颜色走主题。 完成记录：TeamPage 在名称与角色过滤结果之后加「消息（N） / Messages (N)」分组，每条命中一行（聊天名加匹配片段），点击进入对应聊天（DSH Agent 的命中进它的会话）；名称结果与消息命中都为空时显示「没有匹配的条目 / No matching entries」。SettingsScreen 在诊断卡与更新源卡之间加「离线缓存 / Offline cache」卡：占用（进页时在读取线程查一次）、说明文字与「清除缓存 / Clear cache」，点击弹 AlertDialog「清除离线缓存？ / Clear offline cache？」说明删除范围、保留范围与离线查看中清除后要重新联网，确认后在写线程清库并刷新占用。中英文案齐全，颜色走 MaterialTheme 主题（浅色与深色各截了图）。
+      status: complete
+    core-offline-media-windows:
+      text: windows/Core 的 OfflineCache：可缓存端点分页面与媒体（image / file-download / file-text）两类，页面上限不变，媒体 300 条 / 96 MiB、单条超过 16 MiB 不保存，两类分别淘汰；xUnit 覆盖。 完成记录：windows/Core 的 OfflineCache 把可缓存端点分成 PageEndpoints（chat、agent-chat、room-chat、earlier）与 MediaEndpoints（image、file-download、file-text）两类；页面沿用 OfflineCacheLimits 的 400 条 / 8 MiB，媒体用 OfflineCacheLimits.DefaultMedia 的 300 条 / 96 MiB，MaxMediaResponseBytes 为 16 MiB（单个媒体应答超过不保存）；写入后按类别分别做上限淘汰（EvictCategoryOverLimit），媒体不挤页面，刚写入的一条总是保留。接口新增 PutMessages、SearchMessages、ClearAll、UsageBytes。xUnit 在 OfflineCacheTests 里覆盖媒体分类、两类预算、单条上限与互不挤占。
+      status: complete
+    core-message-index-windows:
+      text: windows/Core 新增 MessageIndex：抽取消息行、聊天引用、消息标识、LIKE 模式转义、归并到条目与片段；xUnit 覆盖。 完成记录：windows/Core 新增 MessageIndex.cs——Row、CachedMessage、Hit（条目类别、条目 id、聊天名、片段、时间）；ExtractRows 从页面类应答抽取用户与机器人文本（每条最多 4000 字；聊天引用都取自请求体：chat 取 botId、room-chat 取 roomId、agent-chat 与 earlier 取 sessionId）；Fold 用 ToLowerInvariant 折叠大小写，SearchPattern 先折叠再转义成 LIKE 模式（MaxResults 30）；GroupHits 把命中逐条解析到团队列表条目（bot 与 room 按条目 id，agent 与 session 按条目的 sessionId 或 parts）并生成片段，最新在前，解析不到条目的丢弃。更正：这条记录原先写「或 DSH Agent」、聊天引用写成取自应答，都与代码不符（独立评审 SHOULD FIX 2 与 NITS 1 指出）——Windows 的 MessageIndex 没有 DSH Agent 解析；Windows 也没有 Agent 会话页面，agent-chat 只用于从 Agent 管理对话框发消息（请求体没有 sessionId，不产生索引行），所以 Windows 的消息搜索只覆盖私聊、群聊与团队条目的会话，范围写进了设计决策 dsh-agent-messages-scope。实现中补的两处：一是 SQLite 的 LIKE 只折 ASCII 大小写，索引行多存一列折叠后的正文（TextFolded）并查折叠列；二是主代理审阅时发现 GroupHits 原先按聊天去重（一个聊天只列一条，与 Android 以及规范写的逐条列出不一致），改成每条消息一行，测试同步改为 4 条命中。MessageIndexTests 11 个用例。
+      status: complete
+    app-store-windows:
+      text: SqliteOfflineCacheStore 新增 messages 表与消息写入、查询、清除全部（DELETE 后 VACUUM）、占用统计；换源时一并清除其它源的消息索引；适配器测试扩展。 完成记录：SqliteOfflineCacheStore 用 CREATE TABLE IF NOT EXISTS 补建 messages 表（含 text_folded 与按源和时间的索引；旧库首启即补建，已有内容保留），新增 PutMessages（一次应答的行在同一事务里 INSERT OR REPLACE，写入后按 written_at 与 rowid 把每个源压到上限行数——TrimMessagesOver）、SearchMessages（在折叠列上 LIKE，ESCAPE 反斜杠，按时间从新到旧取至多 limit 条）、ClearAll（一个事务删三张表，提交后 VACUUM 并做 PRAGMA wal_checkpoint(TRUNCATE)——不截断 WAL 时删除的页还留在 -wal 里，占用降不下来；两者失败只让占用数字不回落，单独兜错不重建库）、UsageBytes（库文件与 -wal / -shm 合计）；PurgeOtherOrigins 连其它源的消息索引一起清；WinSqlite 补 BindNull 与 IsNull（消息时间可空）。SqliteOfflineCacheStoreTests 扩展了写入、查询、清除、占用与换源的用例。
+      status: complete
+    controller-windows:
+      text: WindowsSessionController：保存页面类应答时写消息索引；提供 SearchCachedMessages、ClearOfflineCache（清缓存、离线查看时退出离线查看并重试连接）、OfflineCacheUsage；控制器测试覆盖。 完成记录：WindowsSessionController 新增 SearchCachedMessages（只查本地索引、不发网络请求，查询词在 Core 里折叠并转义，归并到当前团队列表的条目，可在任意线程调用）、ClearOfflineCache（清库；在线时屏幕内容不动；离线查看时把内存里的团队内容一并清掉并立即重试一次——连不上回到本地连接错误页，连得上恢复在线）、OfflineCacheUsage（占用字节数）；保存页面类应答时经 OfflineCache 写消息索引。OfflineCacheManageTests 5 个用例：在线读聊天建索引且搜索只查本地、离线查看时命中同样来自本地索引、媒体读在线入库离线从缓存供给、在线清除保留屏幕内容并清空缓存、索引与占用、离线查看中清除回到错误页并重试一次且地址与发送队列保留。
+      status: complete
+    app-ui-windows:
+      text: MainWindow：侧栏搜索时追加「消息」表头与结果行，点击进入对应聊天；设置页加「离线缓存」卡（占用 + 清除缓存，ContentDialog 确认）；清除后重画。中英文案齐全，颜色走主题资源。 完成记录：MainWindow 侧栏搜索框文字变化后防抖 150 毫秒在后台线程查索引，命中回来补画「消息 (N) / Messages (N)」表头与结果行（聊天名加片段，AutomationId 为 SidebarMessagesHeader 与 SidebarMessageItem_条目id_序号），点击或回车进入对应聊天；名称结果与消息命中都为空时显示「没有匹配的条目 / No matching entries」；查询词换掉而新结果还在路上时，旧命中只在新旧查询词互为前缀时继续显示（CurrentSidebarMessageHits），清空查询即清空。设置页在诊断卡与更新卡之间加「离线缓存 / Offline cache」卡（标题、当前占用、说明、清除缓存，AutomationId 为 OfflineCacheUsageText 与 OfflineCacheClearButton），点击弹 ContentDialog「清除离线缓存 / Clear offline cache」（AutomationId 为 OfflineCacheClearDialog，默认按钮是取消）说明删除与保留范围，确认后在后台线程清库、作废聊天页的内存缓存并刷新占用。中英文案齐全（ApplyLanguage），颜色走主题资源。取证中顺带修的两处在 desktop 任务里说明。
+      status: complete
+  Testing:
+    android-core-tests:
+      text: android/core 的离线缓存与消息索引 JUnit 全部通过。实现后期望：BUILD SUCCESSFUL、相关测试类 0 失败。 已通过：命令 android/gradlew -p android/core test --tests work.keepwriting.core.OfflineCacheTest --tests work.keepwriting.core.MessageIndexTest 退出码 0（BUILD SUCCESSFUL），日志在 evidence/after/android-core-tests.log；同一状态下另跑了一遍整个 android/core——94 个测试类、896 个用例，0 失败 0 错误，其中 OfflineCacheTest 25 个、MessageIndexTest 9 个。
+      status: complete
+      command: android/gradlew -p android/core test --tests work.keepwriting.core.OfflineCacheTest --tests work.keepwriting.core.MessageIndexTest
+    android-app-build:
+      text: ':app 调试包编译通过。实现后期望：BUILD SUCCESSFUL，产出 app-debug.apk。 已通过：命令 android/gradlew -p android assembleDebug 退出码 0（BUILD SUCCESSFUL），产出 app-debug.apk（107137350 字节，22:10:29，即带离线缩略图预览修正的最终包），日志在 evidence/after/android-app-build.log。'
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    android-emulator:
+      text: 模拟器验收（一次性 AVD，不触碰需求方的模拟器与真机）：在线时看过聊天里的图片与文件、读过两个含相同关键词的聊天，之后离线查看：图片与文件能打开、未缓存过的显示加载失败；搜索框输入关键词出现「消息」一组并能进入聊天；设置页显示占用，清除后占用下降，离线查看中清除后回到本地连接错误页，地址与排队消息仍在。浅色、深色各看一遍，改前改后对照图存 evidence。实现后期望：以上各点成立，logcat 无 FATAL EXCEPTION。 已在一次性模拟器 emulator-5556（AVD verify-spinner，不触碰需求方的模拟器与真机）上验收通过，浅色 android-after-01..25、深色 android-after-26..30 共 30 张对照图，步骤与结果见 evidence/after/android-after-steps.log：在线看过图片与文件、读过三个含同一关键词（budget）的聊天后离线查看——点开图2.png 能看并带 Save to Photos，周报.md 的 Read full text 与 Open 都从缓存取回，没缓存过的 dataset.bin 提示 Download failed (network)；搜索 budget 出现 Messages (3) 并能点进聊天，断网后结果不变，离线冷启动输入大写 BUDGET 仍是 Messages (3)；设置页 Offline cache 卡显示 Usage 84.0 KB，确认清除后降到 44.0 KB，离线查看中清除后回到本地连接错误页（地址仍在），恢复在线后排队的那条自动补发、索引随重新读取重建；深色下搜索、缩略图、查看器、设置卡与确认对话框各看了一遍。android-logcat.txt 里本应用 1996 行没有 FATAL EXCEPTION、ANR 或 E 级别日志；任务命令（改前不少于 2 个文件、改后不少于 6 个文件、无 FATAL EXCEPTION）通过。验收中发现并修掉的问题见 app-wiring-android 的备注（离线冷启动缩略图不走预览）。 评审后补充（范围说明）：DSH Agent 会话的消息命中没有设备证据——本机 mock 没有 Agent 数据；另外离线冷启动后拿不到 hello 能力集合、Agent 列表为空，这类命中会被丢弃（与主页面 Agent 分组在离线冷启动后的既有表现一致），已记为设计里的风险。步骤日志首段关于库升级的说法按代码更正（升级时清空重建，旧缓存不保留），其余步骤与截图不变。
+      status: complete
+      command: test "$(ls .strict-spec-driven/changes/offline-cache-manage/evidence/before | wc -l)" -ge 2 && test "$(ls .strict-spec-driven/changes/offline-cache-manage/evidence/after | wc -l)" -ge 6 && test 0 -eq "$(grep -c 'FATAL EXCEPTION' .strict-spec-driven/changes/offline-cache-manage/evidence/after/android-logcat.txt)"
+    windows-core-tests:
+      text: windows/Core 的 xUnit 全部通过（含媒体缓存上限、消息索引、控制器搜索与清除缓存用例，以及仅在 Windows 上运行的 SQLite 适配器用例）。实现后期望：全部通过、0 失败。 已通过：命令 dotnet test windows/Core 全部通过——失败 0、通过 228、跳过 0（改前基线 201；新增 MessageIndexTests 11 个、OfflineCacheManageTests 5 个，SqliteOfflineCacheStoreTests 与 OfflineCacheTests 有扩展），日志在 evidence/after/windows-core-tests.log。
+      status: complete
+      command: dotnet test windows/Core
+    windows-app-build:
+      text: windows/App 编译通过。实现后期望：构建成功、0 错误。 已通过：命令 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64 退出码 0，0 个警告、0 个错误（含取证后的最后两处修正：查看器与错误页），日志在 evidence/after/windows-app-build.log。
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+    windows-desktop:
+      text: Windows 桌面验收（本机，隔离的数据目录，不触碰需求方的真实配置目录）：在线时看过图片与文件，之后离线查看时能再次打开，未缓存过的显示失败；侧栏搜索出现「消息」结果并能进入聊天；设置页显示占用，清除后占用下降，离线查看中清除后回到本地连接错误页。改前改后对照截图存 evidence。 已在本机验收通过（调试构建加环境变量 DSH_ANYWHERE_NATIVE_DATA_DIR 指向临时目录，不触碰需求方的真实配置目录）：windows-after-01..17 共 17 张截图，步骤与结果见 evidence/after/windows-after-steps.log——在线搜索 budget 出现 Messages (3)（项目群、运维值班、研究主管各一行）并能点进聊天；离线冷启动输入大写 BUDGET 结果相同，点开在线看过的图1.png 能看，没在查看器里打开过的图2.png 显示 Could not load the image（不转圈、不崩溃），在线下载过的 dataset.bin 离线另存为能弹出系统的另存为对话框，没下载过的提示下载失败；设置页 Offline cache 卡 Current usage 1.8 MB，确认清除后降到 68 KB，离线查看中清除后回到本地连接错误页（Retry 与 Open settings，没有离线提示条与缓存内容），恢复在线后排队的消息立即补发、地址不变；在线清除后侧栏与聊天原样还在，马上搜索提示 No matching entries。任务命令（改前改后各不少于 1 张 Windows 截图）通过。取证中发现并修掉的两处：图片查看器翻到加载失败的新一张时还留着上一张（改成换页先清空、失败时显示 Could not load the image、查看器里的中文改走 I18n.Tr）；本地连接错误页的按钮写死中文、标题栏残留上一个聊天的名字（按钮改走 I18n.Tr，进入错误页时收起标题栏聊天名）。另存为对话框那张是真实屏幕像素，已涂掉本机的文件夹列表与账户名。
+      status: complete
+      command: test "$(ls .strict-spec-driven/changes/offline-cache-manage/evidence/before | command grep -c windows)" -ge 1 && test "$(ls .strict-spec-driven/changes/offline-cache-manage/evidence/after | command grep -c windows)" -ge 3
+    full-regression:
+      text: config.yaml review_evidence.project_regression.command 原文完整回归（本机为 Windows 工作区，按教训 windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock 在 WSL 原生克隆上以 xvfb-run -a 包住命令原文执行，应用本变更的 diff）。实现后期望：退出码 0。 已通过：config.yaml 的回归命令原文（npm ci、typecheck、build、test:coverage、test:e2e、android core test、swift test、dotnet test windows/Core，以及 tools 下两个包的 go test）在 WSL 原生克隆（快进到 dd43ff7）上应用本变更的最终 diff（26 个文件）后以 xvfb-run -a 执行，退出码 0，输出在 evidence/after/full-regression.log：Vitest 36 个文件 400 个用例全过、行覆盖率 89.07%（门槛 80%），Playwright 42 通过 2 跳过，Android core BUILD SUCCESSFUL，Swift 402 个用例 0 失败，Dsh.Core 228 通过 0 失败，diagfix 与 diagserve 的 go test 通过；跑完撤销 diff 后克隆恢复干净（0 项改动）。这是第 2 轮：第 1 轮（22:51–22:54）通过后取证又修了 4 处，修完重新生成 diff 后整体重跑（23:38–23:40），两轮结果一致。 评审后第 3 轮（00:14–00:16，退出码 0）：独立评审后只更正了任务记录、设计与证据日志，代码与第 2 轮是同一份 diff；按流程在记录更正后的最终状态上整体重跑，结果与第 2 轮一致；证据文件改成运行输出加各测试段摘要行（评审建议）。
+      status: complete
+  Verification:
+    scope-guard:
+      text: 越界守卫：本变更只碰 android/、windows/ 与本变更目录。实现完成后期望 git status 对其它路径无输出。 已通过：命令 test -z 加 git status --porcelain 对 macos、src、scripts、e2e、tools、package.json、package-lock.json、.github 无输出（退出码 0）；本变更的改动只在 android/、windows/ 与本变更目录（git status 的其余条目只有不入库的 .workbuddy 目录，与本变更无关，不暂存）。
+      status: complete
+      command: test -z "$(git status --porcelain -- macos src scripts e2e tools package.json package-lock.json .github)"
+    verify-gate:
+      text: strict verify 门：实现完成且全部任务完成后 verify 输出 valid:true。 已通过：strict-spec-cli verify offline-cache-manage 输出 valid:true。前 19 个任务完成后只剩本任务待定时先跑过一次 verify，唯一诊断就是本任务待完成（其余各项就绪）；写完本备注并置完成后复跑，valid 为 true。 评审处理之后复跑（两条任务记录按代码更正、设计加决策 dsh-agent-messages-scope 与一条风险、证据日志措辞更正、delta tech 3 条、教训 5 条；代码未变），verify 仍为 valid:true，20 个任务全部完成。
+      status: complete
+      command: strict-spec-cli verify offline-cache-manage
