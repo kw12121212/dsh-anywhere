@@ -206,6 +206,8 @@ object PixelTokens {
         "waiting" to "#e8a33d",
         "error" to "#d94a4a",
         "done" to "#4caf50",
+        "paused" to "#7a5cc4",
+        "offline" to "#4a4f58",
     )
 
     /** 小人主色映射：逐项等于 botColors 的 light 套（与聊天成员色同源）。 */

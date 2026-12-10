@@ -1,0 +1,49 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-atlas-pipeline
+sections:
+  Implementation:
+    author-palette-slots:
+      text: 在 assets/pixel/palette.json 登记调色板槽位表：0 号固定为透明，其余槽位按 tokens.pixel 的 scene 材质与色调、character 的 skin/hair/status、botMainColors 以及服装主色保留槽位命名；只写槽位名，不写任何色值
+      status: complete
+    author-tiles:
+      text: 在 assets/pixel/tiles.json 手写 11 个 16px 瓦片点阵：地板、墙、门、走廊，以及家具中的工位桌、显示器、白板、便签墙、目标条、沙发、绿植；遵循 3/4 俯视、光源左上、1px 深色描边、无抗锯齿、无渐变，每行一个字符串、每字符一个槽位索引
+      status: complete
+    author-character-masters:
+      text: 在 assets/pixel/character.json 手写 32x48 小人的部件母版与姿态表：26 个姿态帧（4 方向 × 4 帧行走 16 帧，待机 2、工作 4、举手与等待 2、异常 1、完成 1 各正面单方向）、体型与肤色层、3 种服装母版（默认、马甲、帽子）、4 种手持道具母版，以及 role 与 capabilities 的关键词映射表与未命中回退
+      status: complete
+    author-icons:
+      text: 在 assets/pixel/icons.json 手写 7 个 16x16 状态图标（工作中、等待、暂停、异常、空闲、掉线、完成，形状加颜色双重区分）、8x8 角标与 16px 高 9 切分气泡底板（左端、中段、右端各 8x16），并为每个图标登记可读名称
+      status: complete
+    implement-generator:
+      text: 新增 scripts/pixel-atlas.mts：从定义与 tokens.pixel 编译出 PNG atlas（预览与评审）、调色板索引原始位图（每像素 1 字节，按母版层行优先连续平铺）与帧清单 JSON（层偏移、宽高、锚点、每个动作帧的叠层顺序与偏移、mainColorRamps 主色三阶表、FNV-1a 32 位哈希算法标识与外观维度取值表、定义版本标识与产物校验和），产物写入 assets/pixel/generated/
+      status: complete
+    implement-validator:
+      text: '新增校验入口：断言尺寸、帧数、颜色属于调色板、alpha 二值、原始位图与 PNG atlas 逐像素一致、产物可由定义逐字节复现、帧清单校验和与实际文件一致、定义中不出现 #rrggbb 字面量；违例逐条打印具体条目并以非零退出'
+      status: complete
+    wire-regression-command:
+      text: 把 atlas 校验追加到 config.yaml 完整回归命令尾部（经 config-edit），并同步 AGENTS.md 中现存的回归命令副本；tech/ci-regression.yaml 与 README.md 不含命令字面量，不新增副本
+      status: complete
+    resolve-status-icon-colors:
+      text: 按 status-icon-colors 开放问题的答复落地暂停与掉线的颜色来源；若选扩展 tokens.pixel.character.status，则同步 scripts/pixel-tokens.mts 的 STATUS_KEYS、其单测与三端 core 常量及单测（场景色板仍 16 色，不触碰 32 色上限）
+      status: complete
+  Testing:
+    generator-unit-tests:
+      text: 新增 scripts/pixel-atlas.test.mts，覆盖通过路径与各类违例：尺寸不符、帧数缺失、颜色越出调色板、alpha 非二值、原始位图与 PNG 不一致、产物无法由定义复现、定义出现色值字面量
+      status: complete
+      command: npx vitest run scripts/pixel-atlas.test.mts
+    core-token-tests:
+      text: 三端 core 单测在 tokens.pixel 若有扩展后仍逐项锁定与 JSON 一致（Kotlin、Swift、C# 各一）
+      status: complete
+      command: android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+  Verification:
+    verify-validator-and-copies:
+      text: 运行校验脚本确认通过，并核对 config.yaml 与 AGENTS.md 的回归命令副本逐字一致
+      status: complete
+      command: node scripts/pixel-atlas.mts
+    run-full-regression:
+      text: 执行完整回归命令并记录证据（evidence-run）
+      status: complete
+      command: strict-spec-cli evidence-run pixel-atlas-pipeline

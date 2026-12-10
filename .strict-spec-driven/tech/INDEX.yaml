@@ -47,6 +47,10 @@ standards:
     title: 安装包打包
     category: tooling
     path: .strict-spec-driven/tech/packaging.yaml
+  - id: pixel-assets
+    title: 像素资源流水线
+    category: tooling
+    path: .strict-spec-driven/tech/pixel-assets.yaml
   - id: security-secrets
     title: 凭据与敏感输入保护
     category: security

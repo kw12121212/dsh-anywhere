@@ -16,7 +16,7 @@ export const MATERIALS = ['floor', 'wall', 'door', 'corridor', 'furniture'] as c
 export const MATERIAL_SHADES = ['light', 'base', 'dark'] as const
 export const SKIN_SHADES = ['light', 'dark'] as const
 export const HAIR_SHADES = ['dark', 'mid', 'light'] as const
-export const STATUS_KEYS = ['idle', 'working', 'waiting', 'error', 'done'] as const
+export const STATUS_KEYS = ['idle', 'working', 'waiting', 'error', 'done', 'paused', 'offline'] as const
 
 /** pixel 段及其子对象的固定键集：键名固定即不允许再塞入随明暗主题切换的变体。 */
 export const PIXEL_KEYS = ['scene', 'character', 'botMainColors'] as const

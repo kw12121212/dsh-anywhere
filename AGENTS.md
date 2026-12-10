@@ -57,12 +57,14 @@ dotnet build windows/App/Dsh.App.csproj -p:Platform=x64   # 在 Windows 宿主�
 npm run release -- <版本>                     # 固定发版入口：预检→升版→完整回归→合 main→tag→推送→等 Release→三平台自托管同步→交叉校验（先 --dry-run，确认后 --yes）
 npm run release:check                         # 版本一致性检查：package.json / lockfile / tag / latest.json 与派生点防硬编码
 node scripts/windows-package.mts              # 在 Windows 上发布自包含 x64 应用并打 zip + .sha256
+node scripts/pixel-atlas.mts                  # 校验像素图集入库产物（assets/pixel/ 定义 → atlas.png / atlas.bin / frames.json）
+node scripts/pixel-atlas.mts --write          # 从 assets/pixel/ 定义重新生成并写入三种入库产物
 ```
 
 完整回归（安装依赖 + 类型检查 + 构建 + 覆盖率门槛 80% + 端到端 + Android core JVM 测试 + macOS DshCore 测试 + Windows Dsh.Core 测试）在本地执行，以 `.strict-spec-driven/config.yaml` 中的 `review_evidence.project_regression.command` 为准：
 
 ```bash
-npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts
+npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts
 ```
 
 回归测试不上 GitHub Actions；CI 只做打包：push 到 `main` 触发 Package 工作流（`package.yml`，三平台打包并上传产物），打 `v*` tag 触发 Release 工作流（`release.yml`，复用打包并发布）。Linux 上本地跑端到端需要 Xvfb 显示服务器与可用的 Electron 沙箱。

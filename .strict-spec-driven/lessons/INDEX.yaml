@@ -334,6 +334,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-88856a.yaml
+    lesson-c1291e:
+      title: 生成式产物的校验只断言「数量对」会漏掉「内容退化」：必须断言集合、互异性与元数据保全
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-c1291e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -540,6 +545,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/windows-comspec-git-bash-go-cmd-comspec-8f98aa.yaml
+    lesson-8cda5d:
+      title: 二进制入库产物的逐字节门禁会因编码库版本跨平台误报：门禁与校验和都应取解码后的内容
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-8cda5d.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

@@ -239,7 +239,9 @@ public static class PixelTokens
         ["working"] = "#2f7de1",
         ["waiting"] = "#e8a33d",
         ["error"] = "#d94a4a",
-        ["done"] = "#4caf50"
+        ["done"] = "#4caf50",
+        ["paused"] = "#7a5cc4",
+        ["offline"] = "#4a4f58"
     };
 
     /// <summary>小人主色映射：逐项等于 botColors 的 light 套（与聊天成员色同源）。</summary>

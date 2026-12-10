@@ -38,7 +38,9 @@ function validTokens(): Record<string, unknown> {
           working: '#2f7de1',
           waiting: '#e8a33d',
           error: '#d94a4a',
-          done: '#4caf50'
+          done: '#4caf50',
+          paused: '#7a5cc4',
+          offline: '#4a4f58'
         }
       },
       botMainColors: { red: '#E53935', gray: '#757575' }

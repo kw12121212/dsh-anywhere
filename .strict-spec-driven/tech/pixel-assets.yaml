@@ -1,0 +1,88 @@
+schema: strict-spec-driven/main-tech/v1
+schema_version: 1
+artifact_type: main_tech
+schema_file: templates/strict-spec-driven/schemas/main-tech.yaml
+standard:
+  id: pixel-assets
+  title: 像素资源流水线
+  category: tooling
+rules:
+  pixel-definition-single-source:
+    strength: MUST
+    statement: '像素美术的唯一真相源是 assets/pixel/ 下的 JSON 像素定义（点阵行字符串加调色板槽位索引）；定义只写槽位名不写色值，色值一律由生成脚本从 testdata/design/tokens.json 的 pixel 段解析，任何 #rrggbb 字面量不得出现在像素定义里'
+    rationale: 像素美术与场景配色分属两个真相源：形状归定义、色值归设计令牌。定义里再写一份色值就会与 design-tokens-single-source 冲突并让调色板漂移无法被校验拦住；只写槽位名可让校验断言产物调色板完全由 tokens.pixel 派生
+    enforcement:
+      method: test
+      detail: 'scripts/pixel-atlas.test.mts 断言 assets/pixel/ 下所有定义文件不出现 #rrggbb 字面量，并遍历全部槽位断言产物调色板逐项等于 tokens.pixel 的解析结果（不抽查）'
+    examples:
+      good:
+        - tiles.json 里地板行写成 floor.light 对应的槽位索引字符，色值只存在于 tokens.json 的 pixel.scene.floor.light
+      bad:
+        - 'tiles.json 里直接写 #c2a878，或另建 assets/pixel/palette.json 存一份色值副本'
+  pixel-atlas-deterministic-committed:
+    strength: MUST
+    statement: 三种入库产物（PNG atlas 供预览与评审、调色板索引的原始位图每像素 1 字节、帧清单 JSON）必须由仓库根生成脚本从定义确定性生成并入库到 assets/pixel/generated/；atlas.bin 与 frames.json 必须可由定义逐字节复现，atlas.png 以解码后的像素一致为准，帧清单带定义版本标识与产物校验和，校验不过关不入库
+    rationale: 三端只读产物，产物与定义一旦不对应就会让三端画面与评审预览脱节；确定性复现让校验能在回归里证明入库产物就是当前定义的编译结果，而不需要人工重新生成。PNG 编码结果依赖 sharp 捆绑的 libvips 与 zlib 版本，跨平台逐字节比对会误报，因此 PNG 的门禁与校验和都取解码后的像素
+    enforcement:
+      method: test
+      detail: 校验脚本重新从定义编译并断言 atlas.bin 与 frames.json 逐字节相同、atlas.png 解码后的像素与重新编译的 RGBA 相同，同时独立断言帧清单登记的校验和与实际文件一致（atlas.bin 取文件字节，atlas.png 取解码后的像素）
+    examples:
+      good:
+        - 校验时在临时目录重新编译，断言 atlas.bin 与 frames.json 逐字节相等、atlas.png 解码后的像素与重新编译的 RGBA 相等
+      bad:
+        - 产物由人工用图像工具导出后入库，或校验只断言文件存在而不断言可复现
+  pixel-clients-read-raw-only:
+    strength: MUST
+    statement: 三端 core 只读调色板索引的原始位图与帧清单 JSON，不得引入任何 PNG 解码依赖，也不得在视图层自绘像素美术；分层叠层与保留槽位的调色板替换只按帧清单记录的偏移、锚点与叠层顺序进行
+    rationale: windows/Core 是纯 BCL、macos/Core 是纯 Foundation，都没有 PNG 解码器；android/core 在 JVM 单测里能用 javax.imageio 但 Android 运行时没有 java.desktop，会单测通过而真机失败。按清单叠层是 blit 而不是创作美术，三端画面一致性由此保证
+    enforcement:
+      method: review
+      detail: 三端引入像素资源的计划变更评审时固定检查：不得出现 PNG 解码依赖，不得在视图层自绘像素美术，叠层与调色板替换只读帧清单；本变更无三端实现，由后续三端各自的第一个计划变更承接机械断言
+    examples:
+      good:
+        - Windows 端按帧清单的层偏移切片叠出小人，服装主色按 mainColorRamps 表替换保留槽位
+      bad:
+        - Android 端在运行时用 BitmapFactory 解 PNG atlas，或各端自己画一套小人轮廓
+  pixel-atlas-validation-in-regression:
+    strength: MUST
+    statement: atlas 校验必须追加进 config.yaml 的 review_evidence.project_regression.command，断言尺寸、帧数、颜色属于调色板、alpha 二值以及原始位图与 PNG atlas 逐像素一致；仓库内现存的回归命令副本必须同步
+    rationale: 校验不进完整回归就会被后续提交绕过，尺寸、帧数、调色板与 alpha 约束会静默失效；三端后续只读产物，产物失真会直接变成三端画面缺陷
+    enforcement:
+      method: test
+      detail: 校验脚本以非零退出报告每一类违例，并由 scripts/workflows.test.mts 既有的逐字包含断言守住 AGENTS.md 副本与 config.yaml 一致
+  pixel-manifest-algorithm-self-contained:
+    strength: MUST
+    statement: 帧清单必须自带三端合成所需的全部算法参数：哈希算法标识与编码、各维度位段偏移与位数、位段取值到变体下标的归约规则、模板占位符取值来源（resolvedDir）、状态到动作的映射、主 Bot 专属造型的来源字段与匹配方式、颜色派生公式；三端不得补任何清单未记载的规则，也不得用朝向字段替换 {dir} 模板
+    rationale: 三端各自补规则必然漂移：缺归约规则时三端只能各自猜位段怎么映射到变体，缺 resolvedDir 时 right 帧会被解析出不存在的 part.arm.right，缺状态映射时 paused 与 offline 没有姿态可用。清单是三端唯一共同只读的形态，算法参数必须随清单入库
+    enforcement:
+      method: test
+      detail: scripts/pixel-atlas.mts 的 checkDerivation 断言 derivation.hash 的 algorithm/encoding/offsetUnit/reduce、每个维度的 reduce 与位段不重叠且不超过 32 位、stateAnims 覆盖全部 7 个状态且指向存在的动作、mainBot 的 from/match 与取值合法；validate 断言清单每帧的 resolvedDir 等于 layout、ramps 可由 tokens.pixel 按登记公式重算一致
+    examples:
+      good:
+        - frames.json 的 derivation.dimensions.hair 写明 offset=0、bits=8、reduce=modulo，frames[].resolvedDir 写明 {dir} 的取值来源
+      bad:
+        - 清单只给 offset 与 bits 而不写归约规则，或让三端各自用 dir 字段替换 {dir} 模板
+  pixel-frame-distinctness:
+    strength: MUST
+    statement: 同一动作的各帧在清单层面必须互不相同（布局、镜像、是否显示道具、整体起伏与各槽位位移的组合两两不同），并由校验脚本断言；只断言帧数不算通过
+    rationale: 帧数对而渲染相同会让动画静默退化：4 帧行走退化为 3 拍、4 帧工作退化为 2 帧，而校验只数帧数时完全查不出。三端按清单叠层，帧间差异只能来自清单字段
+    enforcement:
+      method: test
+      detail: scripts/pixel-atlas.mts 的 validate 对全部姿态帧的 frameSignature 做两两去重，重复即报出具体帧标识；scripts/pixel-atlas.test.mts 另有「26 帧签名两两不同」与「两帧渲染完全相同时报违例」两项
+    examples:
+      good:
+        - 行走第 2 帧前腿抬起 1px、第 4 帧后腿抬起 1px，两帧签名不同
+      bad:
+        - walk-down-1 与 walk-down-3 都是 bob=-1 且 deltas 为空，校验只断言帧数是 26
+  pixel-manifest-drops-nothing:
+    strength: SHOULD
+    statement: 生成脚本把定义编译成帧清单时，定义登记的元数据（锚点等）必须原样进入清单，不得只保留固定字段子集；清单与定义形状不同时要在清单里写明形状
+    rationale: 只保留固定子集会让定义里写过的信息静默消失：锚点要求写进了设计与提案，生成脚本却丢弃 placement.meta，清单里既没有锚点也不报错，三端只能各自推断
+    enforcement:
+      method: test
+      detail: scripts/pixel-atlas.mts 的 validate 断言每个图像定义登记的 anchor 都出现在清单对应条目且取值一致，缺 anchor 直接报违例；清单的 character.layoutShape 写明 layouts 已拍平为槽位数组
+    examples:
+      good:
+        - 定义里 part.head.down 的 anchor 原样出现在 frames.json 的 images['part.head.down'].anchor
+      bad:
+        - 生成脚本组装清单时只写 kind/x/y/width/height/offset，把定义里的 anchor 丢掉

@@ -1,0 +1,49 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-atlas-pipeline
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 在 assets/pixel/ 下建立中立的像素定义（JSON，点阵行字符串加调色板索引）作为像素美术的唯一真相源：16px 瓦片（地板、墙、门、走廊、家具：工位桌、显示器、白板、便签墙、目标条、沙发、绿植）、32x48 小人部件母版与姿态表、状态图标、角标与气泡底板；风格为 3/4 俯视 RPG、光源左上、1px 深色描边、无抗锯齿、无渐变、整数倍放大
+    - 新增仓库根生成脚本 scripts/pixel-atlas.mts（复用已有 sharp），把定义编译为三种入库产物：PNG atlas（仅供预览与评审）、调色板索引的原始位图（每像素 1 字节）与帧清单 JSON
+    - 新增校验脚本并断言尺寸、帧数、颜色属于调色板、alpha 二值、原始位图与 PNG atlas 逐像素一致，校验不过关不入库
+    - 把 atlas 校验追加到完整回归命令尾部，并同步仓库内现存的命令副本
+    - 定稿图集组合方式与外观派生规则：部件母版分层加运行时调色板映射（服装主色取 bot.color 映射到 tokens.pixel 的小人主色；发型、肤色、体型由 botId 稳定哈希决定；role 影响服装类型；capabilities 影响手持道具；mainBotIds 给专属造型），三端只读原始位图与帧清单，不解码 PNG、不各自绘制
+  why:
+    - 三端各自绘制像素场景会立刻漂移；像素美术与 tokens.pixel 调色板一样必须有唯一真相源与入库校验，否则后续场景规格、golden 夹具与三端实现都建立在漂移的画面上
+    - 调色板索引的原始位图加帧清单是三端 core 唯一能共同只读的形态：windows/Core 是纯 BCL、macos/Core 是纯 Foundation，都没有 PNG 解码器；android/core 在 JVM 单测里能用 javax.imageio，但 Android 运行时没有 java.desktop，会单测通过而真机失败
+    - 校验不进完整回归命令就会被后续提交绕过，尺寸、帧数、调色板与 alpha 约束会静默失效
+scope:
+  in:
+    - assets/pixel/ 下的中立像素定义（调色板、瓦片、小人部件母版与姿态表、图标、角标、气泡底板）
+    - 16px 瓦片：地板、墙、门、走廊，以及家具中的工位桌、显示器、白板、便签墙、目标条、沙发、绿植
+    - 32x48 小人：4 方向 × 4 帧行走、待机 2 帧、工作 4 帧、举手与等待 2 帧、异常 1 帧、完成 1 帧；部件级母版（发型、肤色、服装层、手持道具）与外观派生规则在本变更定稿
+    - 状态图标（工作中、等待、暂停、异常、空闲、掉线、完成，形状加颜色双重区分并带可读名称）、角标与气泡底板
+    - 生成脚本 scripts/pixel-atlas.mts 及其单元测试
+    - 校验脚本（含原始位图与 PNG atlas 逐像素一致断言）及其单元测试
+    - 三种入库产物：PNG atlas、调色板索引原始位图、帧清单 JSON
+    - 完整回归命令尾部追加 atlas 校验，并同步仓库内现存的命令副本
+    - delta tech 新建像素资源流水线标准：定义为唯一真相源、产物由脚本确定性生成并入库、三端只读原始位图与帧清单且不解码 PNG
+    - 'tokens.pixel.character.status 增加 paused 与 offline 两个键（色值定稿 paused #7a5cc4、offline #4a4f58），并同步 scripts/pixel-tokens.mts 的 STATUS_KEYS、scripts/pixel-tokens.test.mts 与三端 core 常量及单测'
+  out:
+    - 三端 core 与 UI 的任何实现（由 windows-pixel-office、macos-pixel-office、android-pixel-office 承接）
+    - 把产物接入三端构建的打包接线（由三端各自的第一个计划变更承接）
+    - 中立场景规格与 testdata/pixel-office/ 的 golden 输入夹具（由 pixel-scene-spec 承接）
+    - 楼层与房间静态原型图（由 pixel-prototype 承接）
+    - AI 生图或任何外部图片素材；音频文件入库；像素字体入库
+    - Electron 端 src/ 的任何变化
+    - 完整期望场景快照集与 Node 版场景参考实现
+    - testdata/design/tokens.json 的既有段（themes、accents、botColors、semantic、spacing、radius、schemaVersion）与 pixel 段中 scene、botMainColors、character.skin、character.hair 的任何修改
+unchanged_behavior:
+  - 完整回归命令既有各步骤不删不改，只在尾部追加 atlas 校验
+  - 三端既有 core 与视图层行为不变
+  - 仓库既有 scripts/ 的行为与测试不变
+  - tokens.pixel 的 scene、botMainColors、character.skin 与 character.hair 逐字不变，场景色板仍为 16 色且不超过 32 色上限
+  - tokens.json 既有段（themes、accents、botColors、semantic、spacing、radius、schemaVersion）一字不改
+roadmap:
+  milestone: pixel-office-assets
+  planned_change: pixel-atlas-pipeline
