@@ -540,12 +540,38 @@ rules:
   stop-work-room-id:
     strength: MUST
     statement: 停止工作端点（DS-Bot 源码核对，经 dsh 的 POST /api/bot，会话 cookie 鉴权）：stop-member-work {roomId, botId} 停止成员在 roomId 所指群里的工作，roomId 为空串或缺省时是私聊停止形态，停止的是该 Bot 私聊里的工作——群内停止单个成员必须带当前群的真实 id，不得写死空串；stop-room-work {roomId} 停止该群全部成员的工作。两者受理后服务端把该群的群目标置为用户已停止，停止结果以 state 推送为准，客户端不自行移除工作状态。
-    rationale: 服务端 stopMemberWork(roomId, botId) 把空 roomId 当作私聊形态。Android 群聊页的控制器曾写死空串，入口接上后停掉的是该 Bot 私聊里的工作而不是它在本群的工作（fix-room-stop-entries 修复）；2026-12-09 核对时 macOS 群聊视图的 stopMember 同样写死空串。
+    rationale: 服务端 stopMemberWork(roomId, botId) 把空 roomId 当作私聊形态。Android 群聊页的控制器曾写死空串，入口接上后停掉的是该 Bot 私聊里的工作而不是它在本群的工作（fix-room-stop-entries 修复）；macOS 群聊视图的 stopMember 曾同样写死空串（fix-macos-stop-member-room-id 修复）。
     enforcement:
       method: review
-      detail: 评审检查各端 stop-member-work 的请求体构造：群内形态的 roomId 取自当前群 id，只有私聊停止传空串或省略；Android 由 RoomChatTest 的请求体用例守住。
+      detail: 评审检查各端 stop-member-work 的请求体构造：群内形态的 roomId 取自当前群 id，只有私聊停止传空串或省略；Android 由 RoomChatTest、macOS 由 RoomChatPayloadTests 的请求体用例守住。
     examples:
       good:
         - RoomChat.stopMemberWork(roomId, botId) // 群内停止带真实群 id；只有私聊停止才传空串
       bad:
         - '"{\"roomId\":\"\",\"botId\":…}" // 群内停止却写死空 roomId，停到的是该 Bot 的私聊'
+  entry-fields-verified-per-endpoint:
+    strength: SHOULD
+    statement: 客户端新增依赖服务端条目字段（seq、id、time 等）的对账、去重、窗口或游标逻辑前，对每个会产生这类条目的端点（chat、room-chat、feed message、notices）各取一份只读真实样本或脱敏夹具核对字段是否齐备；只在其中一个端点的夹具上验证过的字段假设不得外推到其它端点，缺字段时改用该端点自有的单调字段（如服务端 time），任何「等待服务端确认」的本地状态都必须有用户可操作的退出路径。
+    rationale: 同名条目在不同端点的字段形态不同（实测：chat 用户条目带 seq，room-chat 用户条目只有 id、kind、text、time）。dsbot-outbox-retry 与 offline-outbox 两次变更都先把 chat 的 seq 当成通用的顺序值，群里的本地行因此一直停在等待确认；第二次是另一端重犯同一个假设，只靠教训没有拦住。
+    enforcement:
+      method: review
+      detail: 评审时核对设计文档列出了逻辑依赖的字段，并逐端点给出样本出处（testdata/dsbot/ 下的夹具或只读探针记录）；出现沿用某一端字段的写法时，要求给出该端点的样本。
+    examples:
+      good:
+        - 群聊对账以 room-chat 夹具里的 time 为顺序值，并在代码注释里写明真实 room-chat 的用户行没有 seq。
+      bad:
+        - 群聊对账直接复用私聊的 seq 匹配函数，只在 chat 夹具上测过。
+    exceptions:
+      - 只消费单一端点、且该端点已有夹具覆盖的逻辑。
+  offline-paths-not-capability-gated:
+    strength: SHOULD
+    statement: hello-capabilities 的能力门控只适用于会发往远端的读取与新入口；离线查看时显示本地已缓存内容的路径不经 capabilities.has 判定：能力集合只来自在线的 hello，冷启动直接进入离线查看时为空，按它门控会让已缓存的增强显示（如缩略图预览）被整段跳过或退化成走网络。离线分支只查本地库，库中没有就按不可用处理，不回退到网络路径。
+    rationale: offline-cache-manage 验收时发现 Android 离线冷启动后聊天里的缩略图都不走预览：image-preview 能力只来自 hello，ChatMedia 按 capabilities.has 跳过预览去取原图，只有预览缓存的图空白、有原图缓存的被放大成大图。
+    enforcement:
+      method: review
+      detail: 评审新增或修改离线查看、离线冷启动也会执行的代码路径时，核对其门控条件是否取自只有在线握手后才可得的状态（capabilities、feed 首帧带来的字段等）；出现时改为离线分支只看本地库。
+    examples:
+      good:
+        - NativeShellConnection 的 canPreview 在离线查看时恒为 true，预览请求只查本地库，库中没有再按原逻辑回退原图。
+      bad:
+        - 在离线也会走到的图片加载路径里按 capabilities.has 是否含 image-preview 决定要不要预览，离线冷启动后缩略图全部不走预览。

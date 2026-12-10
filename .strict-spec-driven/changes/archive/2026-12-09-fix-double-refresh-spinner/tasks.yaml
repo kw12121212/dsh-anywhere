@@ -1,0 +1,38 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-double-refresh-spinner
+sections:
+  Implementation:
+    remove-manual-indicators:
+      text: 删除 TeamPage.kt 与 SettingsOverviewPage.kt 两处 PullToRefreshBox 内容区里手画的 CircularProgressIndicator；两页的 isRefreshing 与 onRefresh 接线、连接层刷新通道与指示的起止时机都不动。
+      status: complete
+  Testing:
+    grep-guard:
+      text: 重复指示守卫：TeamPage.kt 与 SettingsOverviewPage.kt 不再出现 CircularProgressIndicator，两页的 PullToRefreshBox 仍在。改前实跑：两文件各 1 处 CircularProgressIndicator、各 1 处 PullToRefreshBox。实现后期望：第一条计数为 0，第二条为 2。 实跑证据（2026-12-09）：改前 grep -c 两文件各为 1、grep -l 为 2；实现后命令 EXIT=0（CircularProgressIndicator 合计 0，含 PullToRefreshBox 的文件 2 个）。
+      status: complete
+      command: 'test 0 -eq $(grep -c "CircularProgressIndicator" android/app/src/main/kotlin/work/keepwriting/dshanywhere/TeamPage.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsOverviewPage.kt | awk -F: ''{s+=$2} END {print s}'') && test 2 -eq $(grep -l "PullToRefreshBox" android/app/src/main/kotlin/work/keepwriting/dshanywhere/TeamPage.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsOverviewPage.kt | wc -l)'
+    app-build:
+      text: ':app 调试包编译通过。实现后期望：BUILD SUCCESSFUL，产出 app-debug.apk。 实跑证据（2026-12-09 20:17，Windows 宿主）：android/gradlew -p android assembleDebug → BUILD SUCCESSFUL in 10s（增量构建，EXIT=0），产出 app-debug.apk；模拟器改后验收装的就是这个包。'
+      status: complete
+      command: android/gradlew -p android assembleDebug
+    ui-verification:
+      text: 模拟器验收（一次性 AVD，不触碰需求方的模拟器与真机）：同一 mock 环境下浅色、深色两档，团队页下拉刷新与菜单「刷新」、设置总览下拉刷新。改前：顶部同时出现手画的蓝色弧与 PullToRefreshBox 自带的指示。实现后期望：每个场景只剩自带的一个指示器，刷新完成后收起；改前改后同名对照图存入 evidence/before 与 evidence/after（api31-{light|dark}-NN-页名.png）。 实跑证据（2026-12-09 20:19–20:23，一次性 AVD verify-spinner，序列号 emulator-5556；未触碰 emulator-5554 与真机）：mock 为 node scripts/mock-dsh-server.mjs --port 13090 --v043 --chat-bars --delay 4000，前置每条连接延迟 3 秒的临时代理 13092→13090，App 地址指向 10.0.2.2:13092。改前（修复前的调试包，20:01–20:13）：团队页下拉刷新、菜单「刷新」与概览页下拉刷新期间，顶部同时出现蓝色弧与容器内的另一条弧，浅色与深色各复现一次。改后（修复后的调试包，同一环境与操作）：四个场景都只剩自带的一个指示器，刷新完成后收起。改前改后各 9 张同名对照图存入 evidence/before 与 evidence/after（01 团队页空闲、02 团队页下拉刷新、03 团队页菜单刷新（仅浅色）、04 概览空闲、05 概览下拉刷新）。局限：刷新指示停留时长来自延迟代理，真实网络下的停留时长未测。
+      status: complete
+      command: test "$(ls .strict-spec-driven/changes/fix-double-refresh-spinner/evidence/before)" = "$(ls .strict-spec-driven/changes/fix-double-refresh-spinner/evidence/after)" && test "$(ls .strict-spec-driven/changes/fix-double-refresh-spinner/evidence/after | wc -l)" -ge 4
+    full-regression:
+      text: config.yaml review_evidence.project_regression.command 原文完整回归（本机为 Windows 工作区，按教训 windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock 在 WSL 原生克隆上以 xvfb-run -a 包住命令原文执行，应用本变更的 diff）。实现后期望：退出码 0。 实跑证据（2026-12-09）：WSL 的原生克隆 ~/Code/dsh-anywhere（分支 dev @ babe117，与本仓库 HEAD 一致）应用本变更两份 Kotlin 文件的 diff 后，用登录 zsh（按教训 wsl-dsh-anywhere-shell-linux-android-sdk-3f515f 配 ANDROID_HOME=~/Android/Sdk，PATH 补 ~/.dotnet 与 swiftly），以 xvfb-run -a 包住命令原文执行，20:23:53–20:25:43 退出码 0（总用时 110 秒）：typecheck 通过、build 通过、vitest 36 个文件 400 个用例通过、行覆盖率 89.07%（门槛 80%）、端到端 42 通过 2 跳过、android/core 830 个用例 0 失败 0 错误、swift 400 个用例 0 失败、dotnet 121 个用例通过、go 的 diagfix 与 diagserve 均 ok。用时核对（评审提出 110 秒偏短后复核原始日志）：WSL 的 /tmp/dsh-spinner-regression.log 共 1227 行，最后写入 20:25:43；npm ci 新装 379 个包用时 8 秒，端到端 42 个用例用时 38.1 秒，android/core gradle 测试 BUILD SUCCESSFUL in 38s，swift test 400 个用例用时 6.5 秒，dotnet 121 个用例用时 616 毫秒；同机此前两次完整回归用时 134 秒与 106 秒，量级一致，不是只跑了一部分。应用 diff 后同一克隆上 grep 守卫为 0 与 2；回归后克隆工作区已还原（git status --porcelain 为空）。评审后复核：当前 git diff 与当时应用到克隆上的补丁逐字节一致，两份源码的最后修改时间为 20:16:31 与 20:16:32，早于回归开始；此后只改写了本变更目录内的 YAML 与截图证据，未再改源码。
+      status: complete
+  Verification:
+    scope-guard:
+      text: 越界守卫：本变更不碰 macos、windows、src、scripts、e2e、tools、package.json、package-lock.json 与 .github。实现完成后期望 git status 对这些路径无输出。 实跑证据（2026-12-09 20:27）：命令 EXIT=0；git status --porcelain 只有 android/ 下的 TeamPage.kt 与 SettingsOverviewPage.kt 两个文件，以及变更目录 .strict-spec-driven/changes/fix-double-refresh-spinner/；另一个在途变更 offline-viewing 的目录（尚未实现、只有规划工件）不属于本变更，归档提交时不纳入。
+      status: complete
+      command: test -z "$(git status --porcelain -- macos windows src scripts e2e tools package.json package-lock.json .github)"
+    verify-gate:
+      text: strict verify 门：实现完成且全部任务完成后 verify 输出 valid:true。 实跑证据（2026-12-09）：其余 6 个任务完成且完整回归通过后，strict verify 唯一的诊断是本任务自身待完成（6/7）；标记后复验输出 valid:true、7/7、无开放问题。
+      status: complete
+      command: strict-spec-cli verify fix-double-refresh-spinner
+testing_gates:
+  validation_task: ui-verification
+  unit_test_task: grep-guard

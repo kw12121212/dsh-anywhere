@@ -1,0 +1,849 @@
+# mock 日志（三个 mock 进程依次拼接，已去掉每次 feed 轮换都会出现的 update-check / hello / feed connect 行）
+mock dsh server on http://127.0.0.1:13090/ (status=200)
+cross-origin resource server on http://127.0.0.1:13091/
+2026-12-10T04:28:07.189Z GET /mock/outbox-reset <- 127.0.0.1
+  outbox: reset
+2026-12-10T04:28:09.861Z GET / <- 127.0.0.1
+  -> no/invalid session, 401
+2026-12-10T04:28:09.874Z GET / <- 127.0.0.1
+  -> no/invalid session, 401
+2026-12-10T04:29:54.971Z GET /?token=<mock-token> <- 127.0.0.1
+  -> issue session s1, 302 /
+2026-12-10T04:29:54.976Z GET / <- 127.0.0.1
+2026-12-10T04:29:55.007Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:29:55.013Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:29:55.020Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:29:55.031Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:29:55.032Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:29:55.035Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:29:55.110Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:29:55.111Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:00.059Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:01.036Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:01.037Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:01.038Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:07.043Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:07.046Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:07.046Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:09.706Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:13.045Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:13.045Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:13.046Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:30:19.054Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:25.062Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:31.068Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:37.078Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:43.092Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:49.103Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:30:55.117Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:01.129Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:07.135Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:13.141Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:19.146Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:25.150Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:31.165Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:37.166Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:43.182Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:49.193Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:31:55.206Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:32:01.211Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:32:07.218Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:32:13.231Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:32:19.245Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:32:25.246Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:32:31.256Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:32:37.267Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:36:56.159Z GET /mock/sends <- 127.0.0.1
+2026-12-10T04:36:59.350Z GET / <- 127.0.0.1
+2026-12-10T04:36:59.386Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:36:59.390Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:36:59.400Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:36:59.408Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:36:59.409Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:36:59.412Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:36:59.499Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:36:59.501Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:05.418Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:37:05.420Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:05.421Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:11.424Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:37:11.426Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:11.426Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:15.573Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:17.434Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:37:17.435Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:17.436Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:23.445Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:37:23.448Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:37:23.450Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:20.598Z GET / <- 127.0.0.1
+2026-12-10T04:41:20.616Z GET / <- 127.0.0.1
+2026-12-10T04:41:20.633Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:20.635Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:20.640Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:41:20.647Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:20.647Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:20.650Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:20.658Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-queued-1" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:41:20.661Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:20.662Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-queued-2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:41:20.664Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-queued-room" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:41:20.665Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=room-1 text="after-queued-room2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:41:26.656Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:41:26.658Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:26.659Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:32.664Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:41:32.666Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:32.666Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:38.637Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:38.680Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:41:38.681Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:38.681Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:44.688Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:41:44.690Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:44.691Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:50.701Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:41:50.703Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:50.703Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:56.705Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:41:56.708Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:56.708Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:41:58.319Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:42:02.716Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:42:02.718Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:42:02.718Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:42:08.719Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:42:08.722Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:42:08.722Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:42:15.017Z GET /mock/sends <- 127.0.0.1
+2026-12-10T04:42:15.075Z GET /mock/room-lines <- 127.0.0.1
+2026-12-10T04:46:04.499Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:46:05.564Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-2 text="probe-push" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:46:56.524Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:46:57.584Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="p2-a" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:46:57.641Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="p2-b" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:46:57.705Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:46:57.761Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=room-1 text="p2-room" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:47:01.437Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:01.946Z GET /mock/outbox-reset <- 127.0.0.1
+  outbox: reset
+2026-12-10T04:48:04.198Z GET / <- 127.0.0.1
+2026-12-10T04:48:04.224Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:04.228Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:04.234Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:04.240Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:04.241Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:04.244Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:04.316Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:04.317Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:10.250Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:10.253Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:10.254Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:16.265Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:16.268Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:16.269Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:22.277Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:22.280Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:22.280Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:28.288Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:28.290Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:28.291Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:34.291Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:34.293Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:34.294Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:40.307Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:40.310Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:40.310Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:46.310Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:46.313Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:46.313Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:52.312Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:52.314Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:52.315Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:55.553Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:58.319Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:48:58.319Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:48:58.320Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:49:04.332Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:49:04.334Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:49:04.335Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:49:05.128Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="t-a-1" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:49:10.336Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:49:10.338Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:49:10.339Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:49:13.780Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="t-a-2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:49:16.341Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:49:16.341Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:49:16.342Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:49:22.349Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:49:22.352Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:49:22.352Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:53:52.841Z GET /mock/outbox-reset <- 127.0.0.1
+  outbox: reset
+2026-12-10T04:53:55.616Z GET / <- 127.0.0.1
+2026-12-10T04:53:55.647Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:53:55.651Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:53:55.657Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:53:55.665Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:53:55.666Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:53:55.668Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:53:55.772Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:53:55.775Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:01.671Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:54:01.673Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:01.674Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:07.680Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:54:07.682Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:07.683Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:10.811Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:13.689Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:54:13.690Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:13.691Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:19.693Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:54:19.696Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:54:19.696Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:57:49.517Z GET / <- 127.0.0.1
+2026-12-10T04:57:49.535Z GET / <- 127.0.0.1
+2026-12-10T04:57:49.551Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:57:49.554Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:57:49.559Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:57:49.566Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:57:49.566Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:57:49.569Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:57:49.577Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-queued-1" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:57:49.581Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-queued-2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:57:49.582Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-queued-room" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:57:49.584Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=room-1 text="after-queued-room2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T04:57:49.591Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:57:55.574Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:57:55.576Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:57:55.577Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:01.581Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:58:01.583Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:01.584Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:07.529Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:07.593Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:58:07.594Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:07.594Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:13.609Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:58:13.611Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:13.611Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:19.625Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:58:19.627Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:19.628Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:25.640Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:58:25.643Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:25.643Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:27.227Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:31.649Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:58:31.651Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:31.652Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:37.659Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:58:37.661Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:37.662Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:58:43.606Z GET /mock/sends <- 127.0.0.1
+2026-12-10T04:59:38.089Z GET /mock/outbox-reset <- 127.0.0.1
+  outbox: reset
+2026-12-10T04:59:40.315Z GET / <- 127.0.0.1
+2026-12-10T04:59:40.348Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:40.352Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:40.359Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:59:40.366Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:40.368Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:40.372Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:40.454Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:40.455Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:46.376Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:59:46.378Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:46.379Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:52.378Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:59:52.380Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:52.381Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:58.386Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T04:59:58.388Z POST /api/bot <- 127.0.0.1
+2026-12-10T04:59:58.389Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:04.394Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:04.396Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:04.397Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:10.399Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:10.401Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:10.402Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:16.413Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:16.415Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:16.416Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:22.419Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:22.421Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:22.422Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:28.239Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:28.424Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:28.425Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:28.426Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:34.435Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:34.437Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:34.438Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:40.451Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:40.453Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:40.454Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:41.051Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-1" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T05:00:46.463Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:46.465Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:46.466Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:49.933Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T05:00:52.469Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:52.470Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:52.471Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:58.485Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:00:58.488Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:58.488Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:00:58.806Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-3" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T05:01:02.602Z GET /mock/fail-sends?on=1 <- 127.0.0.1
+2026-12-10T05:01:04.492Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:04.494Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:04.494Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:10.506Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:10.508Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:10.508Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:16.517Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:16.519Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:16.519Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:22.520Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:22.523Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:22.523Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:28.522Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:28.524Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:28.525Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:34.526Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:34.529Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:34.529Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:40.531Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:40.533Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:40.533Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:46.534Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:46.536Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:46.536Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:52.547Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:52.550Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:52.551Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:58.560Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:01:58.562Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:01:58.562Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:04.563Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:04.565Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:04.565Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:10.567Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:10.570Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:10.570Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:16.582Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:16.584Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:16.585Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:22.593Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:22.595Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:22.596Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:28.598Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:28.600Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:28.601Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:34.607Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:34.609Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:34.610Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:40.615Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:40.616Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:40.617Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:46.619Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:46.621Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:46.621Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:52.620Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:52.623Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:52.623Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:58.631Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:02:58.633Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:02:58.634Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:04.633Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:04.635Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:04.635Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:10.648Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:10.651Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:10.651Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:16.657Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:16.659Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:16.659Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:22.664Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:22.665Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:22.666Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:28.665Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:28.668Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:28.668Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:34.680Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:34.682Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:34.682Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:40.692Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:40.693Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:40.694Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:46.695Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:46.698Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:46.698Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:52.710Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:52.712Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:52.712Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:58.714Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:03:58.716Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:03:58.716Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:04.718Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:04.720Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:04.720Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:10.728Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:10.730Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:10.731Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:16.742Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:16.744Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:16.745Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:22.745Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:22.747Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:22.748Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:28.760Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:28.762Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:28.763Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:34.764Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:34.766Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:34.766Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:40.776Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:40.778Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:40.778Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:46.777Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:46.779Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:46.779Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:52.785Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:52.787Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:52.787Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:58.788Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:04:58.791Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:04:58.791Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:04.797Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:04.799Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:04.800Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:10.802Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:10.804Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:10.804Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:16.816Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:16.818Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:16.818Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:22.824Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:22.827Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:22.828Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:28.825Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:28.828Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:28.828Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:34.827Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:34.829Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:34.829Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:40.828Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:40.831Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:40.831Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:46.839Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:46.842Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:46.842Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:52.851Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:52.854Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:52.854Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:58.852Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:05:58.854Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:05:58.855Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:04.861Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:04.863Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:04.864Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:10.864Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:10.866Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:10.867Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:16.869Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:16.872Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:16.872Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:22.884Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:22.886Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:22.886Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:28.895Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:28.897Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:28.898Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:34.900Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:34.902Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:34.903Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:40.916Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:40.917Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:40.918Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:46.929Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:46.931Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:46.932Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:52.930Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:52.932Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:52.933Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:58.941Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:06:58.943Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:06:58.944Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:03.793Z GET /mock/sends <- 127.0.0.1
+2026-12-10T05:07:04.952Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:07:04.955Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:04.955Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:10.962Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:07:10.964Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:10.964Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:16.969Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:07:16.972Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:16.972Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:22.984Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:07:22.986Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:22.987Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:07:30.899Z GET /mock/fail-sends?on=1 <- 127.0.0.1
+2026-12-10T05:07:30.961Z GET /mock/fail-sends?on=1 <- 127.0.0.1
+2026-12-10T05:07:31.076Z GET /mock/fail-sends?on=0 <- 127.0.0.1
+2026-12-10T05:08:57.696Z GET /mock/fail-sends?on=1 <- 127.0.0.1
+2026-12-10T05:09:15.733Z GET / <- 127.0.0.1
+2026-12-10T05:09:15.752Z GET / <- 127.0.0.1
+2026-12-10T05:09:15.770Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:09:15.773Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:09:15.779Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:09:15.786Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:09:15.787Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:09:15.790Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:09:15.801Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-1" fail=true reject=false
+  outbox: send dropped (fail mode)
+2026-12-10T05:09:15.806Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:09:16.101Z GET /mock/fail-sends?on=0 <- 127.0.0.1
+2026-12-10T05:09:16.455Z GET /mock/fail-sends?on=0 <- 127.0.0.1
+2026-12-10T05:09:16.815Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-2" fail=false reject=false
+  outbox: send accepted, count 2
+2026-12-10T05:09:16.817Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-3" fail=false reject=false
+  outbox: send accepted, count 2
+2026-12-10T05:15:17.752Z GET /mock/fail-sends <- 127.0.0.1
+2026-12-10T05:16:37.871Z GET /mock/sends <- 127.0.0.1
+2026-12-10T05:19:34.711Z GET /mock/fail-sends?on=1 <- 127.0.0.1
+2026-12-10T05:19:35.040Z GET /mock/fail-sends?on=0 <- 127.0.0.1
+2026-12-10T05:19:55.195Z GET / <- 127.0.0.1
+2026-12-10T05:19:55.214Z GET / <- 127.0.0.1
+2026-12-10T05:19:55.230Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:19:55.232Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:19:55.237Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:19:55.244Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:19:55.245Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:19:55.248Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:19:55.258Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-1" fail=false reject=false
+  outbox: send accepted, count 2
+2026-12-10T05:19:55.262Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-2" fail=false reject=false
+  outbox: send accepted, count 3
+2026-12-10T05:19:55.264Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-3" fail=false reject=false
+  outbox: send accepted, count 3
+2026-12-10T05:19:55.269Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:01.247Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:20:01.249Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:01.249Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:07.250Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:20:07.252Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:07.253Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:13.262Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:20:13.264Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:13.265Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:19.275Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:20:19.277Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:19.278Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:25.288Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:20:25.290Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:25.290Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:31.290Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:20:31.292Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:31.292Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:37.304Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:20:37.306Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:37.306Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:43.309Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:20:43.311Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:43.311Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:20:49.604Z GET /mock/sends <- 127.0.0.1
+2026-12-10T05:20:49.658Z GET /mock/fail-sends?on=0 <- 127.0.0.1
+2026-12-10T05:21:55.084Z GET /mock/fail-sends?on=1 <- 127.0.0.1
+2026-12-10T05:22:15.989Z GET / <- 127.0.0.1
+2026-12-10T05:22:16.007Z GET / <- 127.0.0.1
+2026-12-10T05:22:16.025Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:16.028Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:16.035Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:22:16.043Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:16.043Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:16.046Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:16.057Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-1" fail=true reject=false
+  outbox: send dropped (fail mode)
+2026-12-10T05:22:16.070Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:16.496Z GET /mock/fail-sends?on=0 <- 127.0.0.1
+2026-12-10T05:22:17.072Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-2" fail=false reject=false
+  outbox: send accepted, count 4
+2026-12-10T05:22:17.074Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-3" fail=false reject=false
+  outbox: send accepted, count 4
+2026-12-10T05:22:22.049Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:22:22.051Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:22.052Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:28.051Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:22:28.053Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:28.053Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:34.052Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:22:34.054Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:34.055Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:35.329Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-fail-1" fail=false reject=false
+  outbox: send accepted, count 3
+2026-12-10T05:22:40.065Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:22:40.067Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:40.068Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:46.069Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:22:46.072Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:46.072Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:22:50.440Z GET /mock/sends <- 127.0.0.1
+2026-12-10T05:22:50.492Z GET /mock/fail-sends?on=0 <- 127.0.0.1
+2026-12-10T05:24:31.122Z GET / <- 127.0.0.1
+2026-12-10T05:24:31.140Z GET / <- 127.0.0.1
+2026-12-10T05:24:31.157Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:31.159Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:31.164Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:24:31.170Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:31.172Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:31.174Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:31.183Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="reject-after-1" fail=false reject=false
+  outbox: send rejected by server
+2026-12-10T05:24:31.187Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-ok-2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T05:24:31.193Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:37.172Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:24:37.174Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:37.174Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:43.187Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:24:43.189Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:43.189Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:49.192Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:24:49.194Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:49.194Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:55.194Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:24:55.196Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:24:55.197Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:01.203Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:25:01.206Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:01.206Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:07.211Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:25:07.213Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:07.214Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:11.689Z GET /mock/sends <- 127.0.0.1
+2026-12-10T05:25:31.858Z GET /mock/outbox-reset <- 127.0.0.1
+  outbox: reset
+2026-12-10T05:25:34.050Z GET / <- 127.0.0.1
+2026-12-10T05:25:34.087Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:34.092Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:34.099Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:25:34.108Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:34.108Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:34.111Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:34.198Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:34.199Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:40.112Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:25:40.114Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:40.115Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:46.114Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:25:46.116Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:46.116Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:52.129Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:25:52.131Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:52.131Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:57.005Z POST /api/remote/uploadFileBinary?sessionId=s-bot-1&name=paste-20261210-132556.png&mediaType=image%2Fpng <- 127.0.0.1
+2026-12-10T05:25:58.137Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:25:58.137Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:25:58.138Z POST /api/bot <- 127.0.0.1
+mock dsh server on http://127.0.0.1:13090/ (status=200)
+cross-origin resource server on http://127.0.0.1:13091/
+2026-12-10T05:29:01.335Z GET / <- 127.0.0.1
+  -> no/invalid session, 401
+2026-12-10T05:29:01.348Z GET / <- 127.0.0.1
+  -> no/invalid session, 401
+2026-12-10T05:30:43.042Z GET /?token=<mock-token> <- 127.0.0.1
+  -> issue session s1, 302 /
+2026-12-10T05:30:43.047Z GET / <- 127.0.0.1
+2026-12-10T05:30:43.079Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:43.085Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:43.090Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:30:43.098Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:43.099Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:43.103Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:43.146Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-restart-1" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T05:30:43.149Z POST /api/bot <- 127.0.0.1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-restart-2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T05:30:43.184Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:43.185Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:49.101Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:30:49.102Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:49.103Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:55.105Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:30:55.108Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:30:55.109Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:31:01.120Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:31:01.123Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:31:01.124Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:31:05.632Z POST /api/remote/uploadFileBinary?sessionId=s-bot-1&name=paste-20261210-133105.png&mediaType=image%2Fpng <- 127.0.0.1
+2026-12-10T05:31:07.129Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:31:07.130Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:31:07.131Z POST /api/bot <- 127.0.0.1
+mock dsh server on http://127.0.0.1:13090/ (status=200)
+cross-origin resource server on http://127.0.0.1:13091/
+2026-12-10T05:32:23.635Z GET / <- 127.0.0.1
+  -> no/invalid session, 401
+2026-12-10T05:32:23.646Z GET / <- 127.0.0.1
+  -> no/invalid session, 401
+2026-12-10T05:34:06.649Z GET /?token=<mock-token> <- 127.0.0.1
+  -> issue session s1, 302 /
+2026-12-10T05:34:06.654Z GET / <- 127.0.0.1
+2026-12-10T05:34:06.672Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:06.677Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:06.683Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:34:06.691Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:06.692Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:06.695Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:06.786Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:06.787Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:12.687Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:34:12.690Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:12.690Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:18.695Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:34:18.698Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:18.698Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:24.703Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:34:24.705Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:24.706Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:29.276Z POST /api/remote/uploadFileBinary?sessionId=s-bot-1&name=paste-20261210-133429.png&mediaType=image%2Fpng <- 127.0.0.1
+  outbox: upload paste-20261210-133429.png 78130 bytes
+2026-12-10T05:34:30.718Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:34:30.719Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:34:30.720Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:27.676Z GET / <- 127.0.0.1
+2026-12-10T05:35:27.698Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:27.702Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:27.710Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:35:27.719Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:27.721Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:27.726Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:27.808Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:27.809Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:33.727Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:35:33.730Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:33.731Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:39.736Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:35:39.739Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:39.739Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:45.747Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:35:45.750Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:45.750Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:51.750Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:35:51.753Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:51.754Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:57.766Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:35:57.768Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:35:57.769Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:36:00.575Z POST /api/remote/uploadFileBinary?sessionId=s-bot-1&name=paste-20261210-133600.png&mediaType=image%2Fpng <- 127.0.0.1
+  outbox: upload paste-20261210-133600.png 78142 bytes
+2026-12-10T05:36:03.775Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:36:03.775Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:36:03.776Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:53.927Z GET / <- 127.0.0.1
+2026-12-10T05:37:53.958Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:53.964Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:53.970Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:37:53.980Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:53.981Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:53.985Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:54.082Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:54.084Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:59.988Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:37:59.991Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:37:59.992Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:38:05.999Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:38:06.002Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:38:06.003Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:38:12.001Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:38:12.003Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:38:12.004Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:38:18.011Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:38:18.014Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:38:18.015Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:38:23.210Z POST /api/remote/uploadFileBinary?sessionId=s-bot-1&name=paste-20261210-133823.png&mediaType=image%2Fpng <- 127.0.0.1
+  outbox: upload paste-20261210-133823.png 78142 bytes
+2026-12-10T05:38:24.016Z GET /api/bot/feed <- 127.0.0.1
+2026-12-10T05:38:24.017Z POST /api/bot <- 127.0.0.1
+2026-12-10T05:38:24.017Z POST /api/bot <- 127.0.0.1

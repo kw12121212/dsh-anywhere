@@ -1,0 +1,13 @@
+offline-cache-manage 改前证据（Android，一次性模拟器 emulator-5556 / AVD verify-spinner；已装的是 18:53 的旧调试包，即 offline-outbox 的最终构建，不含本变更，设置页显示 1.16.1）。
+harness 是本机 mock（临时目录里的 mock-cache2.mjs，--reader），经延迟代理 10.0.2.2:13092；断网 = 放下代理的开关文件。
+[21:33] A0 代理恢复在线后用 seed.sh 只重写配置与 mock 会话（不装包）并冷启动；主界面 Ungrouped 下三个条目：研究主管 / 运维值班 / 项目群。
+[21:35] A1 在线打开「研究主管」聊天，点开用户消息里的图2.png：图片查看器显示绿色图片（2 / 3，带 Save to Photos）。→ android-before-01-online-image.png
+[21:38] A2 在线点 周报.md → Read full text：全文正常显示。→ android-before-02-online-file-text.png
+[21:39] A3 代理断网后自动进入离线查看（Offline — showing content from the last sync）。
+[21:39] A4 离线查看中 周报.md → Read full text：提示 Download failed (network)。→ android-before-03-offline-file-text-fails.png
+[21:40] A5 离线查看中 周报.md → Open：提示 Download failed (network)，没有打开任何东西。→ android-before-04-offline-file-open-fails.png
+[21:41] A6 离线查看中点开图2.png：查看器只有 Close，正文显示 Could not load the image。→ android-before-05-offline-image-fails.png；离线聊天页（缩略图与 markdown 图片是断网前留在内存里的）→ android-before-06-offline-chat.png
+[21:42] A7 离线查看中在主界面搜索框（占位文字 Search names or messages）输入 report（只出现在一条机器人消息的图片路径 /work/report.png 里；adb input text 打不了中文，所以用英文词）：No matching entries → 旧版本只按名称 / 角色 / 摘要匹配，不查消息正文。→ android-before-07-offline-search-names-only.png
+[21:43] A8 设置页（浅色）从上到下：Harness address、Tailscale tunnel、Appearance、Language、In-app notices、Diagnostics、Update source、App updates（Current version: 1.16.1）——没有离线缓存入口。→ android-before-08-settings-top-no-cache-entry.png、android-before-09-settings-bottom-no-cache-entry.png
+[21:44] A9 切到深色后离线冷启动：仍从缓存进入离线查看；点开图2.png 仍是 Could not load the image；设置页末尾同样没有离线缓存入口。→ android-before-10-dark-offline-image-fails.png、android-before-11-dark-offline-chat.png、android-before-12-dark-settings-no-cache-entry.png
+全程 App 进程没有重启（浅色一轮 pid 10807，深色冷启动后 11935）。

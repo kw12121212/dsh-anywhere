@@ -1,0 +1,98 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: android-offline-viewing
+  title: Android 连不上 harness 时离线查看缓存内容并自动重连
+area: android
+status: draft
+actors:
+  - name: 用户
+    role: 在手机上使用 App，网络不稳或 harness 停止时仍想查看团队与聊天的人
+  - name: App
+    role: 把读到的内容存入本地数据库，连不上时显示离线内容并在后台自动重连
+  - name: harness
+    role: 远端 dsh 与 DS-Bot 服务，可能停止或网络不可达
+preconditions:
+  - App 已保存有效的 harness 地址，并且在线时至少成功加载过一次团队列表
+main_flow:
+  start-unreachable:
+    action: harness 不可达时启动 App：App 完成可达性检查后判定不可达，读取本地数据库里该源的团队列表
+    covered_by:
+      - spec_id: android-app
+        requirement_id: main-page-load
+      - spec_id: android-dsbot
+        requirement_id: offline-viewing
+  show-offline-content:
+    action: 显示上次的团队列表，状态条显示离线，页面顶部的离线提示条给出不含 token 的干净地址、按原因分类的说明与检查提示
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: offline-viewing
+      - spec_id: android-app
+        requirement_id: load-error-page
+      - spec_id: android-app
+        requirement_id: connection-error-hint
+  open-cached-chat:
+    action: 用户点进一个以前打开过的聊天，看到上次读到的消息
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: offline-viewing
+  auto-reconnect:
+    action: App 在前台按指数退避自动重连；harness 恢复后重连成功
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: offline-auto-reconnect
+  back-online:
+    action: 状态条回到在线，离线提示条消失，团队列表与当前聊天页更新为最新内容
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: offline-auto-reconnect
+      - spec_id: android-dsbot
+        requirement_id: connection-status-bar
+  manual-retry:
+    action: 用户随时可以点离线提示条上的「重试」或下拉刷新立即重连，点「修改地址」进入设置页
+    covered_by:
+      - spec_id: android-app
+        requirement_id: refresh-entry
+      - spec_id: android-app
+        requirement_id: load-error-page
+exception_flows:
+  no-cache:
+    trigger: 该源在本地没有任何离线缓存（从未成功连上，或缓存已被清除）
+    steps:
+      show-error-page:
+        action: 显示原本的本地连接错误页（干净地址、原因、重试与修改地址），并在后台自动重连
+        covered_by:
+          - spec_id: android-app
+            requirement_id: load-error-page
+          - spec_id: android-dsbot
+            requirement_id: native-error-page
+          - spec_id: android-dsbot
+            requirement_id: offline-auto-reconnect
+  uncached-chat:
+    trigger: 离线查看时进入一个没有缓存的聊天
+    steps:
+      show-offline-empty:
+        action: 该聊天显示「离线，暂无缓存内容」，不出现加载失败提示，也不一直转圈
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: offline-viewing
+  refresh-fails-online:
+    trigger: 在线显示内容时 harness 变为不可达，用户下拉刷新或连接中断
+    steps:
+      keep-content:
+        action: 已显示的内容原样保留，状态条转为离线并出现离线提示条，不出现空白或整页错误面板
+        covered_by:
+          - spec_id: android-app
+            requirement_id: refresh-entry
+          - spec_id: android-dsbot
+            requirement_id: offline-viewing
+  session-expired:
+    trigger: 重连时远端返回 401 会话失效
+    steps:
+      show-reauth:
+        action: 主界面切换为本地重新认证提示页，不再自动重连
+        covered_by:
+          - spec_id: android-app
+            requirement_id: session-expired-reauth

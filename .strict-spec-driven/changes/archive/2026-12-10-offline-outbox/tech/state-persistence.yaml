@@ -1,0 +1,35 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: state-persistence
+operations:
+  ADDED:
+    user-content-separate-from-cache-store:
+      strength: MUST
+      statement: 尚未发出的用户消息（离线发送队列等用户创作的内容）必须与缓存类状态分开存放：不与离线缓存共用数据库文件，也不随清除缓存一起删除；保存它的库文件打不开或结构损坏时，把原文件改名搁置后重建空库继续，不得直接删除原文件，也不得阻断启动或把异常抛到界面。
+      rationale: 缓存库按 database-cache-tolerant-open 在损坏时删除重建、随清除缓存清空，这对「上次看到的只读内容」成立；用户亲手写下还没发出去的消息不是缓存，跟着缓存被删就是丢失用户内容。改名搁置而不是删除，是为了库文件损坏时仍保留找回的可能。
+      enforcement:
+        method: review
+        detail: 评审时核对：发送队列使用独立的库文件（Android 与 Windows 的 send-queue.db，均不与 offline-cache.db 共用）；清除缓存与换源清除缓存的代码路径不触及队列库；队列库打开失败或校验失败时原文件被改名保留而不是删除；异常不外抛。
+      examples:
+        good:
+          - 队列库打开失败或校验不通过时，把 send-queue.db 改名为 send-queue.db.corrupt 后重建空库，调用方照常得到空队列。
+        bad:
+          - 把队列表建在 offline-cache.db 里，并在缓存库校验失败的分支里连同缓存一起删除。
+    persisted-enum-unknown-fails-safe:
+      strength: SHOULD
+      statement: 从本地库读回的枚举名或状态名本版本不认识时，向「不会自动重发或自动执行用户内容」的一侧降级（如按未发送或失败处理并留在界面上等用户决定）；不抛异常、不因此搁置整库，也不得解释成可以继续自动发送或自动执行的值。
+      rationale: 同一个持久化文件会被不同版本的客户端读写：升级、回退或测试包都会读到本版本没有的名字。离线发送队列两端的做法曾经分叉——Windows 把不认识的状态名按未发送读回，Android 用 valueOf 抛异常并把整库改名搁置，其余本来完好的排队行一起从界面上消失；而照原状态读回又可能经错误的通道把用户内容自动发出。按安全侧降级既保住内容的可见性，也不会替用户发出任何东西。
+      enforcement:
+        method: test
+        detail: 各端存储适配器各保有一条「写入本版本不认识的枚举名或状态名 → 读回断言降级结果」的用例（Windows 的 SqliteSendQueueStoreTests、Android core 的 SendQueueTest），并断言降级后的行不会被自动补发。
+      examples:
+        good:
+          - 读回一行时 state = loadedState(stateName, viaName)：状态名或通道名不认识就按未发送加载，只有用户点重试才经当前聊天的通道发出；其余行照常加载。
+        bad:
+          - state = State.valueOf(cursor.getString(12))：不认识的名字抛异常，外层把整个库改名搁置，其余完好的排队行一起从界面上消失。
+      exceptions:
+        - 只在本版本内部使用、从不落盘的枚举；以及按 database-cache-tolerant-open 删除重建的纯缓存数据。
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-shell-stop-rejected-execution
+  status: proposed
+  lane: light
+summary:
+  what:
+    - Android 外壳连接 NativeShellConnection 的线程池与调度器在 stop() 之后容忍迟到的投递：读线程、收尾中的状态任务在池已关闭时再投递，静默丢弃，不再抛 RejectedExecutionException 杀掉进程
+    - 新增 android/core 的 ShutdownTolerantExecutor（包装线程池，关闭后的 execute 不再抛异常）与丢弃型拒绝策略 DROP_REJECTED_TASKS（用于 ScheduledThreadPoolExecutor），带 JUnit 回归用例；:app 的状态、读、慢端点、上传四个线程池、兜底轮询与退避调度器、侧问面板的轮询调度器改用它们
+  why:
+    - 2026-12-09 在 fix-double-refresh-spinner 的模拟器验收中撞到：在线且有 state 请求在途时切换深浅色（uiMode 不在 configChanges，Activity 重建），旧连接 stop() 依次关闭调度器、读线程池与状态线程池，在途请求的回调投回已关闭的池，池线程抛出未捕获的 RejectedExecutionException，进程被系统杀死，界面回到启动器
+    - 属既有缺陷：在修复 fix-double-refresh-spinner 之前的调试包上用同一操作首次尝试即复现；系统自动切换深色模式、调整字体大小等配置变化在慢网络下同样触发
+scope:
+  in:
+    - android/core：ShutdownTolerantExecutor、丢弃型拒绝策略及其 JUnit 用例
+    - android/app NativeShell.kt：executor、readExecutor、slowExecutor、uploadExecutor 四个线程池经 ShutdownTolerantExecutor 包装，scheduler 改用丢弃型拒绝策略
+    - android/app SideChatPanel.kt：pollScheduler 改用丢弃型拒绝策略（stop() 的第一步就 dispose 它）
+  out:
+    - 让外壳连接跨配置变化保留（放进 ViewModel 或进程级单例，切深浅色不重连）：只修崩溃，重建后仍按现状重新连接
+    - 不随连接关闭的线程池（聊天附件、聊天图片、已读状态写入）以及 macOS、Windows、Electron 端
+unchanged_behavior:
+  - 连接存活期间所有任务照常投递与执行：包装只改变池已关闭之后的行为
+  - stop() 的关闭顺序与 shutdownNow 语义不变，调度器与全部线程池照常关闭，停止后迟到的任务不执行
+  - Activity 重建后的行为不变：新连接照常启动并重新连接，页面与状态与改前一致
+  - 线程名称、线程数与队列不变

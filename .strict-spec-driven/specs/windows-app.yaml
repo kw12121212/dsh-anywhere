@@ -40,12 +40,16 @@ requirements:
         - THEN: 先显示本地重新认证页（不含旧 token/cookie 原文），提交后无需重启即重建会话并恢复在线
   connection-error-page:
     strength: MUST
-    statement: 连接探测（默认 10 秒超时；任何 HTTP 响应视为可达）遇到 DNS 解析失败、连接被拒绝、超时或 TLS 安全连接失败时，主界面显示按原因分类的本地错误页：展示不含 token 的干净地址、对应原因说明以及「重试」与「修改地址」入口；若目标主机为 tailnet 地址（*.ts.net、100.64.0.0/10、fd7a:115c:a1e0::/48），错误页额外提示确认系统 Tailscale 客户端已连接；点击「重试」在服务恢复后回到在线状态。
+    statement: 连接探测（默认 10 秒超时；任何 HTTP 响应视为可达）遇到 DNS 解析失败、连接被拒绝、超时或 TLS 安全连接失败时：该源有离线缓存则进入离线查看（保留并显示上次的内容、状态条显示离线，顶部的离线提示条给出同样的信息），否则主界面显示按原因分类的本地错误页：展示不含 token 的干净地址、对应原因说明以及「重试」与「修改地址」入口；若目标主机为 tailnet 地址（*.ts.net、100.64.0.0/10、fd7a:115a:a1e0::/48），错误页与离线提示条额外提示确认系统 Tailscale 客户端已连接；点击「重试」在服务恢复后回到在线状态；不可达期间在后台按指数退避自动重连。
     scenarios:
       categorized-error-with-tailnet-hint-and-retry:
-        - GIVEN: 已保存本地地址无服务监听，或已保存 tailnet 地址当前不可达
-        - WHEN: 触发连接探测失败，并在服务恢复后点击「重试」
+        - GIVEN: 已保存本地地址无服务监听，或已保存 tailnet 地址当前不可达，且该源没有离线缓存
+        - WHEN: 触发连接探测失败，并在服务恢复后点击重试
         - THEN: 分别显示对应失败原因与不含 token 的干净地址（tailnet 额外提示确认系统 Tailscale 已连接），点击重试后恢复在线
+      unreachable-with-cache-offline:
+        - GIVEN: 该源有离线缓存（此前在线加载过团队列表），harness 服务已停止
+        - WHEN: 启动客户端，或点击重试
+        - THEN: 主界面保留并显示上次的团队列表，状态条显示离线，顶部离线提示条含干净地址、原因、「重试」与「修改地址」；不显示整页错误页
   forbidden-host-hint:
     strength: MUST
     statement: 当远端对已保存 harness 源返回 403（Host 未列入 dsh trusted-host 白名单）时，主界面显示本地提示页说明需在 DSH 主机将当前访问主机名加入 trusted-host，并提供修改地址与重试入口，不显示 token 与 cookie。
@@ -172,20 +176,24 @@ requirements:
         - THEN: 回复流式增量呈现且可复制代码与打开链接，用户上滚时不强制拉回底部并显示回到最新提示
   windows-bot-chat-outbox-retry:
     strength: MUST
-    statement: 私聊发送经内存发送箱管理（发送中/待确认/未发送）：发送失败标记为未发送并提供手动重试与删除按钮，绝不自动重发；服务端返回对应顺序号且规范化文本一致的用户行后通过两轮对账自动移除发送箱条目，防止重试重复发送。
+    statement: 私聊与群聊发送经内存发送箱管理（发送中/待确认/未发送）：发送失败标记为未发送并提供手动重试与删除按钮，绝不自动重发已经发出过的请求；客户端离线查看时发送的文字消息不立即发出而进入本地队列（见 windows-offline-send-queue）；服务端出现对应的用户行（私聊按顺序号，群聊的用户行没有顺序号、按服务端时间）且规范化文本一致后，通过两轮对账自动移除发送箱条目，防止重试重复发送。
     scenarios:
       failed-send-stays-in-outbox-until-manual-retry:
-        - GIVEN: 发送消息时请求失败
-        - WHEN: 消息留在发送箱，随后网络恢复用户点击重试并收到服务端确认
+        - GIVEN: 在线发送消息时请求失败
+        - WHEN: 消息留在发送箱，断网期间不点任何按钮，随后网络恢复用户点击重试并收到服务端确认
         - THEN: 断网期间不自动重发，手动重试仅发送一次，服务端用户行到达后发送箱条目移除且无重复消息
+      room-rows-confirm-by-server-time:
+        - GIVEN: 在群里发出一条消息（在线发送或离线排队后补发），本地行显示等待确认
+        - WHEN: 重新读取群页或收到群消息推送，其中出现服务端时间晚于发送位置、文本一致的用户行（群消息只有时间没有顺序号）
+        - THEN: 本地行自动移除，不再一直显示等待确认
   windows-bot-chat-controls-and-cache:
     strength: MUST
-    statement: 私聊命令栏提供向上分页（earlier）、停止工作（stop-member-work）、恢复（resume）、分段切换与新建分段（bot-open-part / bot-new-part）、运行统计（run-stats）与 Bot 间消息（exchange）入口；最近访问的聊天（LRU 容量 16）与滚动位置（容量 50）仅缓存在内存中，切换聊天时即时上屏并恢复位置，不将聊天内容写入磁盘。
+    statement: 私聊命令栏提供向上分页（earlier）、停止工作（stop-member-work）、恢复（resume）、分段切换与新建分段（bot-open-part / bot-new-part）、运行统计（run-stats）与 Bot 间消息（exchange）入口；最近访问的聊天（LRU 容量 16）与滚动位置（容量 50）缓存在内存中，切换聊天时即时上屏并恢复位置；聊天页读到的内容另按 windows-offline-viewing 写入本地数据库供离线查看。
     scenarios:
       pagination-controls-and-memory-cache:
         - GIVEN: Bot 存在多页历史与多个分段
         - WHEN: 用户加载更早记录、切换分段/停止/查看统计并在聊天间切换
-        - THEN: 分页与控制调用对应端点生效，切回已访问聊天立即命中内存缓存并恢复滚动位置，且磁盘无聊天缓存文件
+        - THEN: 分页与控制调用对应端点生效，切回已访问聊天立即命中内存缓存并恢复滚动位置
   windows-attachments-upload-and-send:
     strength: MUST
     statement: 聊天输入区支持通过文件对话框、资源管理器拖放与 Ctrl+V 粘贴选取图片和文件：每件附件在待发栏独立展示上传进度与状态，失败时提供单件重试与移除，全部回执就绪后随消息提交；图片按长边上限缩放，附件内容不写日志与诊断。
@@ -398,3 +406,135 @@ requirements:
         - GIVEN: 用户在设置页将界面语言切换为 English，或使用 Narrator 遍历主窗口与聊天区控件
         - WHEN: 查看主窗口、标题栏、侧栏、聊天头部、输入框、设置页并用 Narrator 聚焦各图标按钮
         - THEN: 所有仅图标按钮与状态均有可读 AutomationProperties.Name，English 模式下所有可见界面文案均为英文无未本地化中文
+  windows-offline-viewing:
+    strength: MUST
+    statement: 读取到的团队列表（state）与聊天页（私聊与群聊及更早分页）的成功应答写入本地数据库，按 harness 源（scheme://host:port，不含 token）分别保存，不保存 cookie 与任何写操作的应答；harness 不可达（DNS 解析失败、连接被拒绝、超时或 TLS 安全连接失败）时进入离线查看：只要该源有缓存的团队列表，就保留并显示上次的内容——状态条显示离线，主界面顶部的离线提示条给出干净地址、按原因分类的说明与提示，并提供「重试」与「修改地址」；可以打开已缓存的聊天查看上次读到的消息，打开没有缓存的聊天显示「离线，暂无缓存内容」，不显示加载失败，也不一直加载；在线时重新加载（F5、Ctrl+R）或重试失败同样保留已显示的内容并转为离线，不把内容刷成空白，也不切到连接中面板；恢复在线后用最新数据整份替换离线内容。读应答缓存有总量上限（条数与字节数），超出后淘汰最旧的条目；换到另一个 harness 源后不再显示上一个源的缓存并把它清除。
+    scenarios:
+      offline-start-with-cache:
+        - GIVEN: 在线时看过团队列表与聊天 A，之后退出应用，harness 服务已停止
+        - WHEN: 启动应用
+        - THEN: 显示上次的团队侧栏，状态条为离线，顶部离线提示条含干净地址、原因、「重试」与「修改地址」；进入 A 显示上次读到的消息
+      uncached-chat-offline:
+        - GIVEN: 离线查看中，聊天 B 从未打开过
+        - WHEN: 进入 B
+        - THEN: 显示「离线，暂无缓存内容」，不出现加载失败提示，也不一直加载
+      reload-failure-keeps-content:
+        - GIVEN: 在线且团队侧栏显示中，harness 服务停止
+        - WHEN: 按 F5 或 Ctrl+R，或点击重试
+        - THEN: 侧栏与当前聊天原样保留，状态条转为离线并出现离线提示条，不出现空白、整页错误页或连接中面板
+      no-cache-still-error-page:
+        - GIVEN: 刚保存地址、从未成功连上，或缓存已被清除，服务不可达
+        - WHEN: 启动应用
+        - THEN: 显示本地连接错误页（同 connection-error-page）
+      switch-origin-isolates:
+        - GIVEN: 源 A 有离线缓存，用户把地址改成源 B 并保存
+        - WHEN: 连接 B（无论成功与否）
+        - THEN: 不显示 A 的任何缓存内容，A 的缓存被清除
+  windows-offline-auto-reconnect:
+    strength: MUST
+    statement: 因不可达进入离线（离线查看或不可达错误页）后，应用在运行期间自动重连：按指数退避重试（1 秒起步，逐次翻倍，封顶 60 秒），每次重试重新做连接探测与会话检查；恢复可达且会话有效时回到在线、重新取全量 state 并刷新当前聊天页，退避计数归零；手动「重试」与重新加载随时可用，并从退避起点重新计数；会话失效与 Host 未受信任仍按原有页面处理，不自动重试。
+    scenarios:
+      auto-recovers:
+        - GIVEN: 离线查看中（或不可达错误页）
+        - WHEN: harness 服务恢复
+        - THEN: 无需任何手动操作，最迟约 60 秒内回到在线，内容更新为最新
+      manual-retry-resets:
+        - GIVEN: 自动重连的退避已经涨到较长间隔
+        - WHEN: 用户点击重试或按 F5、Ctrl+R
+        - THEN: 立即发起一次连接，之后的自动重连从 1 秒重新起步
+  windows-offline-send-queue:
+    strength: MUST
+    statement: 客户端处于离线查看（连不上 harness、显示的是本地缓存的内容）时发送的纯文字消息（私聊与群聊）不立即发出，而是进入本地发送队列：输入框立即清空，消息以「排队中，联网后自动发送」出现在聊天末尾并提供删除，此时没有发出任何请求。队列按 harness 源保存在本地数据库（与离线缓存分开的库文件），应用重启后仍在；离线提示条显示当前排队的条数。恢复在线后按先后顺序自动补发当前源的全部排队消息，包括没有打开的聊天：补发中的消息显示「发送中」，成功后与在线发送一样等服务器消息出现后本地行消失。补发时被服务器拒绝、或发出后网络失败的那条消息转「未发送」并提供重试与删除按钮，之后不再自动重发；网络失败或会话失效时本轮补发停止，正在补发之后的排队消息保持排队，之后自动继续补发（连接仍在时稍后重试，否则下次连上继续）。离线时带附件的消息不排队，提示联网后再发，输入内容保留。每个源最多保留 200 条排队、发送中与未发送的消息，满了拒绝新消息并提示，输入内容保留。换到另一个 harness 源后不显示也不补发上一个源的排队消息。应用在补发途中被结束时，下次启动把正在补发的消息转「未发送」而不自动重发，其余排队消息保持排队。
+    scenarios:
+      queue-while-offline:
+        - GIVEN: 客户端处于离线查看，打开一个有缓存的私聊
+        - WHEN: 发送一条文字消息
+        - THEN: 输入框立即清空，消息显示「排队中，联网后自动发送」与删除按钮，没有发出任何请求，离线提示条的排队条数加一
+      survives-restart:
+        - GIVEN: 离线查看时排队了消息
+        - WHEN: 退出应用后重新启动，harness 仍不可达
+        - THEN: 排队的消息仍在聊天末尾显示「排队中」
+      flush-on-reconnect:
+        - GIVEN: 离线时在两个聊天里各排队了消息
+        - WHEN: harness 恢复、应用自动回到在线
+        - THEN: 两个聊天的排队消息按先后各自动发出一次，没有打开的聊天也补发，成功后本地行随服务器消息出现而消失，离线提示条的排队条数归零
+      attachments-not-queued:
+        - GIVEN: 客户端处于离线查看，输入框里带着附件
+        - WHEN: 点发送
+        - THEN: 提示离线时不能发送附件，文字与附件都留在输入框，不进队列
+      flush-rejected:
+        - GIVEN: 恢复在线后正在补发
+        - WHEN: 某条消息被服务器拒绝
+        - THEN: 这条消息转「未发送」并提供重试与删除，之后不会自动重发，后面的排队消息继续补发
+      flush-interrupted:
+        - GIVEN: 恢复在线后正在补发多条消息
+        - WHEN: 发出某条消息后网络失败
+        - THEN: 这条消息转「未发送」，本轮补发停止、后面的消息保持排队；连接仍在时稍后自动补发后面的消息，已离线则下次连上继续
+      queue-full:
+        - GIVEN: 当前源的排队与未发送消息已有 200 条
+        - WHEN: 在离线查看时再发送一条文字消息
+        - THEN: 不进队列，提示先删除一些排队消息，输入内容保留
+      switch-origin-drops-queue:
+        - GIVEN: 上一个地址离线时排队了消息
+        - WHEN: 把地址换成另一个源
+        - THEN: 不显示也不补发上一个源的排队消息
+  windows-offline-media-cache:
+    strength: MUST
+    statement: 在线时读取成功的图片（image，预览与原图）、文件分块（file-download）与文件全文（file-text）应答保存到本地数据库，按 harness 源（scheme://host:port，不含 token）分别保存；离线查看时这些读取同样改用本地保存的应答，不发出网络请求。媒体应答有自己的上限（条数与字节数），与聊天页分开计算、分开淘汰，从最旧的删起；单个应答超过大小上限的不保存。没有保存过的读取在离线时仍是失败，界面显示与原先的加载失败一致。
+    scenarios:
+      cached-media-opens-offline:
+        - GIVEN: 在线时打开过聊天 A 里的图片 P，或下载过文件 F
+        - WHEN: 之后 harness 不可达，离线查看中再次打开它
+        - THEN: 正常显示或下载完成，期间没有发出网络请求
+      uncached-media-fails-softly:
+        - GIVEN: 离线查看中，聊天 A 里的图片 Q 从未在线时打开过
+        - WHEN: 查看 Q
+        - THEN: 显示加载失败，不崩溃也不一直转圈，聊天其余内容照常显示
+      media-never-evicts-pages:
+        - GIVEN: 聊天页与媒体应答都保存了不少
+        - WHEN: 媒体应答超过它的上限
+        - THEN: 只淘汰最旧的媒体应答，聊天页的缓存不受影响
+      oversized-media-not-saved:
+        - GIVEN: 某个媒体应答超过单个应答的大小上限
+        - WHEN: 读取成功
+        - THEN: 不保存它，也不影响其它应答的保存
+  windows-offline-cache-management:
+    strength: MUST
+    statement: 设置页提供「离线缓存」一栏：显示本地缓存占用（离线缓存库文件的大小），并提供「清除缓存」，点击后需要确认。清除删除本地库里全部源的离线内容（聊天页、团队列表、媒体应答与消息索引），不动 harness 地址、会话、偏好、诊断与发送队列；清除后显示的占用随之下降。在线时清除后界面显示的内容不变；离线查看中清除后不再显示缓存内容，回到本地连接错误页（与缓存已被清除时启动一致），并自动重试一次连接。
+    scenarios:
+      usage-shown:
+        - GIVEN: 在线时打开过几个聊天
+        - WHEN: 进入设置页
+        - THEN: 离线缓存一栏显示大于 0 的占用
+      clear-online-keeps-content:
+        - GIVEN: 在线且显示着聊天
+        - WHEN: 清除缓存并确认
+        - THEN: 当前显示的列表与聊天不变，占用下降
+      clear-offline-returns-to-error-page:
+        - GIVEN: 离线查看中
+        - WHEN: 清除缓存并确认
+        - THEN: 回到本地连接错误页，不再显示缓存内容
+      clear-keeps-address-and-queue:
+        - GIVEN: 已保存地址与偏好，离线查看中排队的消息
+        - WHEN: 清除缓存
+        - THEN: 地址、偏好与排队消息都还在，恢复在线后排队消息照常补发
+  windows-offline-search:
+    strength: MUST
+    statement: 保存聊天页应答时，把其中用户与机器人消息的文字保存到本地消息索引（按 harness 源、聊天与消息标识去重，每个源有行数上限）。侧栏搜索框输入内容后，除按名称、角色与摘要匹配外，再在消息索引里查找包含该内容的消息（不区分大小写），结果按时间从新到旧列成「消息」一组，每条显示所属聊天与匹配片段，条数有上限；点一条进入对应聊天。消息搜索只用本地索引、不发网络请求，在线与离线一致；清除缓存或换到另一个源后不再命中之前的内容。
+    scenarios:
+      finds-cached-message-offline:
+        - GIVEN: 在线时读过聊天 A（含「周报」）与 B，之后离线查看
+        - WHEN: 侧栏搜索框输入「周报」
+        - THEN: 结果里出现「消息」一组，含 A 的匹配片段；点它进入 A
+      searches-all-cached-chats:
+        - GIVEN: 聊天 A 与 B 都含「预算」
+        - WHEN: 搜索「预算」
+        - THEN: 两个聊天的匹配都列出，从新到旧
+      no-network-and-name-match-unchanged:
+        - GIVEN: 任意连接状态
+        - WHEN: 侧栏搜索框输入内容
+        - THEN: 不产生网络请求；按名称、角色与摘要匹配的结果与原先相同，消息结果在其后
+      cleared-with-cache:
+        - GIVEN: 消息索引里有内容
+        - WHEN: 清除缓存后再搜索
+        - THEN: 不再命中这些消息

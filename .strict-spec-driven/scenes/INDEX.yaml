@@ -88,6 +88,18 @@ areas:
       title: 群聊消息查看提及成员
       status: draft
       path: .strict-spec-driven/scenes/android/android-mentions-047.yaml
+    android-offline-cache-manage:
+      title: Android 离线查看时打开缓存的图片与附件、搜索缓存消息并管理缓存
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-offline-cache-manage.yaml
+    android-offline-send-queue:
+      title: Android 离线查看时排队发送消息并在恢复在线后自动发出
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-offline-send-queue.yaml
+    android-offline-viewing:
+      title: Android 连不上 harness 时离线查看缓存内容并自动重连
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-offline-viewing.yaml
     android-paused-work:
       title: Android 暂停工作的继续、取消与群接力暂停续跑
       status: draft
@@ -196,6 +208,18 @@ areas:
       title: Windows 原生模型服务商（0.4.3）与能力库管理
       status: draft
       path: .strict-spec-driven/scenes/windows/windows-models-capabilities.yaml
+    windows-offline-cache-manage:
+      title: Windows 原生离线查看时打开缓存的图片与附件、搜索缓存消息并管理缓存
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-offline-cache-manage.yaml
+    windows-offline-send-queue:
+      title: Windows 原生离线查看时排队发送消息并在恢复在线后自动发出
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-offline-send-queue.yaml
+    windows-offline-viewing:
+      title: Windows 原生连不上 harness 时离线查看缓存内容并自动重连
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-offline-viewing.yaml
     windows-prefs-appearance:
       title: Windows 原生团队偏好、侧栏分组与本机外观语言
       status: draft

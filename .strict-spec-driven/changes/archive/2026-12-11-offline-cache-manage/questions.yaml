@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: offline-cache-manage
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 需求方要做的两项：「缓存图片/附件」「缓存管理/离线搜索」。原话：「1. 要做，没勾选两项也要做。 2. 先交付其他，macos 全部完成后，我移去macos再开始」；背景原话：「app, desktop 需要有离线查看功能，即使连不上，也应该可以查看缓存在本地的内容，只是状态仍然是离线。另外也要避免连不上就强制刷新变成空内容，这样在使用上很不友好」「聊天缓存允许存储在本地数据库，方便读取和查询」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 连不上 harness 时仍然可以查看缓存在本地的内容（状态仍是离线），包括聊天里的图片与附件；可以在设置里看到缓存占了多少空间并清除；可以在搜索框里按消息内容找到聊天。依据同上，均为需求方原话。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 前两步（离线查看、离线排队发送）交付后接着做这一步，全部完成后发版。原话：「全部完成后发布新版本，版本号自己定」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: macOS 原生客户端不在本次范围。原话：「先交付其他，macos 全部完成后，我移去macos再开始」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 四项（离线排队发送、离线自动重连、缓存图片/附件、缓存管理/离线搜索）都做；desktop 指 macOS 与 Windows 原生，这次先做 Android 与 Windows。原话：「要做，没勾选两项也要做」；桌面端的范围此前已由需求方确认为「macOS + Windows 原生」。
+    status: resolved
+    kind: requirement
+    answered_by: human

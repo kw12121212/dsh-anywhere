@@ -22,6 +22,9 @@ public sealed partial class MainWindow : Window
     private const int SwRestore = 9;
     private const VirtualKey CommaKey = (VirtualKey)188; // VK_OEM_COMMA
     private const string NeedsYouTag = "__needs_you__";
+    // offline-search：侧栏「消息」分组表头与搜索为空提示行（点击无动作）
+    private const string MessagesHeaderTag = "__messages__";
+    private const string SearchEmptyTag = "__search_empty__";
 
     private readonly string _appVersion;
     private readonly nint _hwnd;
@@ -37,6 +40,8 @@ public sealed partial class MainWindow : Window
     private readonly WindowStateStore _windowStateStore;
     private readonly ReadStateStore _readStateStore;
     private readonly NativePrefsStore _prefsStore;
+    private readonly SqliteOfflineCacheStore _offlineStore;
+    private readonly SqliteSendQueueStore _sendQueueStore;
     private readonly WindowsSelfUpdater _selfUpdater = new();
     private Windows.UI.ViewManagement.AccessibilitySettings? _accessibilitySettings;
     private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _noticeTimer;
@@ -53,6 +58,11 @@ public sealed partial class MainWindow : Window
     private bool _showingNeedsYou;
     private string? _selectedTargetId;
     private string _sidebarSearchQuery = "";
+    // offline-search：本地消息索引的当前命中（防抖后的后台查询发布回来）、算出这批命中时的查询词、查询序号（过期结果丢弃）
+    private IReadOnlyList<MessageIndex.Hit> _sidebarMessageHits = [];
+    private string _sidebarHitsQuery = "";
+    private int _sidebarSearchSeq;
+    private readonly Microsoft.UI.Dispatching.DispatcherQueueTimer _sidebarSearchDebounce;
     private ulong _lastBannerId;
     private string? _activeBannerTarget;
     private string? _settingsSaveError;
@@ -119,6 +129,12 @@ public sealed partial class MainWindow : Window
 
         var dataDir = WindowsPaths.NativeDataDirectory();
         var configStore = new HarnessConfigStore(dataDir);
+        // 离线查看：读应答与团队列表存进私有目录下独立的 SQLite 库（系统自带 winsqlite3，不引入第三方包）
+        _offlineStore = new SqliteOfflineCacheStore(dataDir);
+        var offlineCache = new OfflineCache(_offlineStore);
+        // 离线排队发送：用户写下还没发出去的消息存进另一个独立的库（不与缓存混放，清除缓存不碰它）
+        _sendQueueStore = new SqliteSendQueueStore(dataDir);
+        var sendQueue = new SendQueue(_sendQueueStore);
         var cookieStore = new SessionCookieStore(dataDir, new DpapiCookieProtector());
         _readStateStore = new ReadStateStore(dataDir);
         _prefsStore = new NativePrefsStore(dataDir);
@@ -138,6 +154,12 @@ public sealed partial class MainWindow : Window
         _noticeTimer.Interval = TimeSpan.FromSeconds(8);
         _noticeTimer.IsRepeating = false;
 
+        // offline-search：侧栏搜索框查询变化后防抖 150 毫秒，再到后台线程查本地消息索引
+        _sidebarSearchDebounce = DispatcherQueue.CreateTimer();
+        _sidebarSearchDebounce.Interval = TimeSpan.FromMilliseconds(150);
+        _sidebarSearchDebounce.IsRepeating = false;
+        _sidebarSearchDebounce.Tick += OnSidebarSearchDebounceTick;
+
         _probeTransport = new WindowsHttpTransport(TimeSpan.FromSeconds(10));
         _apiTransport = new WindowsHttpTransport(TimeSpan.FromSeconds(30));
         _sseStream = new WindowsSseStream();
@@ -152,7 +174,11 @@ public sealed partial class MainWindow : Window
             noticesEnabled: () => _nativePrefs.NoticeBannerEnabled,
             onSnapshot: snapshot => DispatcherQueue.TryEnqueue(() => RenderSnapshot(snapshot)),
             onChatEvent: ev => DispatcherQueue.TryEnqueue(() => ChatView.OnChatFeedEvent(ev)),
-            onChatReloadRequired: () => DispatcherQueue.TryEnqueue(() => _ = ChatView.RefreshCurrentChatAsync(RoomChat.Roster(_controller?.CurrentSnapshot.StateRaw))));
+            onChatReloadRequired: () => DispatcherQueue.TryEnqueue(() => _ = ChatView.RefreshCurrentChatAsync(RoomChat.Roster(_controller?.CurrentSnapshot.StateRaw))),
+            offlineCache: offlineCache,
+            // 队列一变（入队、补发推进、对账移除）就通知聊天页重画发送箱；回调线程不固定，切回 UI 线程
+            sendQueue: sendQueue,
+            onSendQueueChanged: () => DispatcherQueue.TryEnqueue(() => { if (!_closed) ChatView.OnSendQueueChanged(); }));
         _optimistic = new OptimisticWriteCoordinator(_controller);
         ChatView.BindController(_controller, _hwnd, _optimistic);
         ChatView.OpenSideChatRequested += question =>
@@ -295,6 +321,10 @@ public sealed partial class MainWindow : Window
         try { SaveCurrentWindowState(); } catch { /* ignore save error on exit */ }
         _windowCts.Cancel();
         _controller.Stop();
+        // 关掉离线缓存库的连接：把预写日志并回库文件，退出后目录里只留一个 offline-cache.db
+        _offlineStore.Dispose();
+        // 离线发送队列库同样关掉连接：把预写日志并回库文件，排队消息留给下次启动继续补发
+        _sendQueueStore.Dispose();
         _lifecycleMonitor.Dispose();
         _sseStream.Dispose();
         _apiTransport.Dispose();
@@ -331,6 +361,29 @@ public sealed partial class MainWindow : Window
 
         SettingsStatusText.Text = $"状态：{ConnectionCopy.StatusText(snap.Status)}（rev {snap.StateRevision ?? "-"}）";
         SettingsCurrentUrlText.Text = string.IsNullOrEmpty(snap.CleanUrl) ? "尚未配置地址" : $"当前地址：{snap.CleanUrl}";
+
+        // offline-viewing：连不上但内容还在屏幕上——说明原因与地址（不含 token），随时可重试或修改地址
+        if (snap.OfflineViewing)
+        {
+            OfflineBannerBar.Message = $"{ConnectionCopy.ErrorTitle(snap.ErrorReason ?? ProbeFailureReason.Other)} · {snap.CleanUrl ?? ""}";
+            OfflineHintText.Text = snap.ErrorHint ?? ConnectionCopy.ErrorHint(snap.CleanUrl ?? "");
+            // 离线期间发出的消息在本地排队（windows-offline-send-queue）：告诉用户有几条在等联网
+            var queuedSends = snap.QueuedSends;
+            OfflineQueuedText.Text = queuedSends switch
+            {
+                1 => I18n.Tr("1 条消息排队中，联网后自动发送", "1 message queued. It sends automatically once back online"),
+                > 1 => I18n.Tr($"{queuedSends} 条消息排队中，联网后自动发送", $"{queuedSends} messages queued. They send automatically once back online"),
+                _ => "",
+            };
+            OfflineQueuedText.Visibility = queuedSends > 0 ? Visibility.Visible : Visibility.Collapsed;
+            OfflineBannerBar.IsOpen = true;
+            // 与不可达错误页一样记一笔加载失败诊断（按原因去重），离线查看同样是连不上
+            RecordLoadError(snap.ErrorReason ?? ProbeFailureReason.Other, snap.CleanUrl);
+        }
+        else
+        {
+            OfflineBannerBar.IsOpen = false;
+        }
 
         if (snap.VersionBanner is { } banner && !snap.VersionBannerDismissed)
         {
@@ -388,11 +441,14 @@ public sealed partial class MainWindow : Window
 
             case WindowsScreenKind.Error:
                 ShowOnly(ErrorPanel);
+                // 离线查看中清除缓存后回到这一页：标题栏里上一个聊天的名字是缓存内容的残留，一并收起
+                TitleBarChatSep.Visibility = Visibility.Collapsed;
+                TitleBarChatName.Visibility = Visibility.Collapsed;
                 var errReason = snap.ErrorReason ?? ProbeFailureReason.Other;
                 ErrorTitleText.Text = ConnectionCopy.ErrorTitle(errReason);
                 ErrorUrlText.Text = snap.CleanUrl ?? "";
                 ErrorHintText.Text = snap.ErrorHint ?? ConnectionCopy.ErrorHint(snap.CleanUrl ?? "");
-                _ = Task.Run(() => _diagRuntime.RecordLoadErrorAsync(errReason, snap.CleanUrl, _windowCts.Token));
+                RecordLoadError(errReason, snap.CleanUrl);
                 break;
 
             case WindowsScreenKind.AuthExpired:
@@ -418,6 +474,10 @@ public sealed partial class MainWindow : Window
                 break;
         }
     }
+
+    /// <summary>加载失败诊断只在后台线程排进队列（诊断本身按原因去重），不占界面线程。</summary>
+    private void RecordLoadError(ProbeFailureReason reason, string? cleanUrl) =>
+        _ = Task.Run(() => _diagRuntime.RecordLoadErrorAsync(reason, cleanUrl, _windowCts.Token));
 
     private void ShowOnly(UIElement active)
     {
@@ -666,6 +726,13 @@ public sealed partial class MainWindow : Window
 
         VersionBannerBar.Title = I18n.Tr("远端版本提示", "Remote version notice");
         NoticeBannerBar.Title = I18n.Tr("新提醒", "New notice");
+        OfflineBannerBar.Title = I18n.Tr("离线，显示的是上次同步的内容", "Offline — showing content from the last sync");
+        OfflineRetryButton.Content = I18n.Tr("重试", "Retry");
+        OfflineChangeAddressButton.Content = I18n.Tr("修改地址", "Change address");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OfflineRetryButton, I18n.Tr("重试连接（F5 / Ctrl+R）", "Retry connecting (F5 / Ctrl+R)"));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OfflineChangeAddressButton, I18n.Tr("打开设置修改地址", "Open settings to change the address"));
+        ErrorRetryButton.Content = I18n.Tr("重试", "Retry");
+        ErrorOpenSettingsButton.Content = I18n.Tr("打开设置", "Open settings");
         SetupWelcomeTitle.Text = I18n.Tr("欢迎使用 DSH Anywhere", "Welcome to DSH Anywhere");
         InvalidConfigNotice.Text = I18n.Tr("已有配置无效或已损坏，请重新输入有效的 harness 地址。", "Existing configuration is invalid or corrupted. Enter a valid harness URL.");
         SetupHintText.Text = I18n.Tr(
@@ -687,6 +754,11 @@ public sealed partial class MainWindow : Window
         UpdateClearButton.Content = I18n.Tr("清除", "Clear");
         UpdateCheckButton.Content = I18n.Tr("检查更新", "Check for updates");
         UpdateInstallButton.Content = I18n.Tr("下载并安装", "Download & install");
+        OfflineCacheTitleText.Text = I18n.Tr("离线缓存", "Offline cache");
+        OfflineCacheClearButton.Content = I18n.Tr("清除缓存", "Clear cache");
+        OfflineCacheDescText.Text = I18n.Tr(
+            "清除会删除全部源的离线内容（聊天页、团队列表、图片与附件、消息索引），不影响地址、偏好与排队消息。离线查看中清除后需要重新联网才能再看。",
+            "Clearing deletes offline content of all sources (chat pages, team list, images and attachments, message index) without touching the address, preferences or queued messages. If you are offline-viewing, you must reconnect to see content again.");
 
         ConnectingTitleText.Text = I18n.Tr("正在连接远程 harness...", "Connecting to remote harness...");
         ConnectedShell.PaneTitle = I18n.Tr("团队", "Team");
@@ -796,10 +868,64 @@ public sealed partial class MainWindow : Window
     private void OnSidebarSearchChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
     {
         _sidebarSearchQuery = sender.Text;
+        if (string.IsNullOrWhiteSpace(_sidebarSearchQuery))
+        {
+            // 查询清空：上一轮的消息命中与防抖定时都作废
+            _sidebarSearchSeq++;
+            _sidebarMessageHits = [];
+            _sidebarHitsQuery = "";
+            _sidebarSearchDebounce.Stop();
+        }
+        else
+        {
+            // 名称/角色/摘要匹配立即重画；消息命中等防抖后的后台查询回来再补画
+            _sidebarSearchDebounce.Stop();
+            _sidebarSearchDebounce.Start();
+        }
         if (_controller.CurrentSnapshot.Screen == WindowsScreenKind.Connected)
         {
             RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
         }
+    }
+
+    /// <summary>
+    /// 当前查询可以拿出来的消息命中：查询已清空就没有；查询词变了而新结果还在路上时，旧命中只在新旧查询词
+    /// 仍相连（互为前缀）时继续显示，免得短暂列出与当前词无关的消息。
+    /// </summary>
+    private IReadOnlyList<MessageIndex.Hit> CurrentSidebarMessageHits()
+    {
+        if (_sidebarMessageHits.Count == 0) return _sidebarMessageHits;
+        var current = _sidebarSearchQuery.Trim();
+        if (current.Length == 0 ||
+            current.StartsWith(_sidebarHitsQuery, StringComparison.Ordinal) ||
+            _sidebarHitsQuery.StartsWith(current, StringComparison.Ordinal))
+        {
+            return _sidebarMessageHits;
+        }
+        return [];
+    }
+
+    /// <summary>offline-search：防抖到点后在后台线程查本地消息索引，命中回来补画「消息」分组（过期结果丢弃）。</summary>
+    private void OnSidebarSearchDebounceTick(Microsoft.UI.Dispatching.DispatcherQueueTimer timer, object args)
+    {
+        var query = _sidebarSearchQuery.Trim();
+        if (_closed || query.Length == 0) return;
+        var seq = ++_sidebarSearchSeq;
+        var controller = _controller;
+        _ = Task.Run(() =>
+        {
+            var hits = controller.SearchCachedMessages(query);
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_closed || seq != _sidebarSearchSeq || query != _sidebarSearchQuery.Trim()) return;
+                _sidebarMessageHits = hits;
+                _sidebarHitsQuery = query;
+                if (_controller.CurrentSnapshot.Screen == WindowsScreenKind.Connected)
+                {
+                    RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
+                }
+            });
+        });
     }
 
     private void OnSidebarSearchSubmitted(AutoSuggestBox sender, AutoSuggestBoxQuerySubmittedEventArgs args)
@@ -808,11 +934,16 @@ public sealed partial class MainWindow : Window
         if (_controller.CurrentSnapshot.Screen == WindowsScreenKind.Connected)
         {
             RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
-            // 若过滤结果存在可打开条目，直接回车跳进第一个匹配聊天
+            // 若过滤结果存在可打开条目，直接回车跳进第一个匹配聊天；名称没有命中但有消息命中时进第一条所在的聊天
             if (_controller.CurrentSnapshot.Team is { } team)
             {
                 var first = TeamHome.Search(team, _sidebarSearchQuery).Sections.SelectMany(s => s.Entries).FirstOrDefault();
-                if (first is not null) SelectChatTarget(first.Id);
+                if (first is not null)
+                {
+                    SelectChatTarget(first.Id);
+                    return;
+                }
+                if (CurrentSidebarMessageHits().FirstOrDefault() is { } hit) SelectChatTarget(hit.EntryId);
             }
         }
     }
@@ -837,6 +968,8 @@ public sealed partial class MainWindow : Window
 
     private void HandleSidebarTagClick(string tag)
     {
+        // offline-search：分组表头与搜索为空提示行只是展示，点击无动作
+        if (tag == MessagesHeaderTag || tag == SearchEmptyTag) return;
         if (tag.StartsWith("section:", StringComparison.Ordinal))
         {
             var secKey = tag["section:".Length..];
@@ -978,10 +1111,13 @@ public sealed partial class MainWindow : Window
             SidebarListView.Items.Add(needsYouRow);
             if (_showingNeedsYou) selectedContainer = needsYouRow;
 
+            var searching = !string.IsNullOrWhiteSpace(_sidebarSearchQuery);
+            var nameMatches = 0;
+            var messageHits = CurrentSidebarMessageHits();
             if (snap.Team is { } rawTeam)
             {
                 var filtered = TeamHome.Search(rawTeam, _sidebarSearchQuery);
-                var searching = !string.IsNullOrWhiteSpace(_sidebarSearchQuery);
+                nameMatches = filtered.Sections.Sum(s => s.Entries.Count);
                 foreach (var sec in filtered.Sections)
                 {
                     var secKey = sec.Id ?? $"__named:{sec.Name}";
@@ -1021,6 +1157,58 @@ public sealed partial class MainWindow : Window
                         var rowItem = BuildSidebarItem(entry, isUnread, _teamPrefs, dark);
                         SidebarListView.Items.Add(rowItem);
                         if (isOpen) selectedContainer = rowItem;
+                    }
+                }
+            }
+
+            // offline-search：搜索时在名称/角色/摘要匹配之后追加「消息」分组（本地消息索引的命中，点一条进入该聊天）；
+            // 名称与消息都没有命中时才提示搜索为空
+            if (searching)
+            {
+                if (nameMatches == 0 && messageHits.Count == 0)
+                {
+                    var emptyHint = new TextBlock
+                    {
+                        Tag = SearchEmptyTag,
+                        Text = I18n.Tr("没有匹配的条目", "No matching entries"),
+                        FontSize = 12,
+                        Foreground = ThemeColorHelper.ThemeBrush("TextFillColorSecondaryBrush"),
+                        Padding = new Thickness(4, 8, 4, 4)
+                    };
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(emptyHint, "SidebarSearchEmptyHint");
+                    SidebarListView.Items.Add(emptyHint);
+                }
+                else if (messageHits.Count > 0)
+                {
+                    var messagesHeader = new StackPanel
+                    {
+                        Tag = MessagesHeaderTag,
+                        Orientation = Orientation.Horizontal,
+                        Spacing = 6,
+                        Padding = new Thickness(4, 8, 4, 4)
+                    };
+                    var headerText = I18n.Tr($"消息 ({messageHits.Count})", $"Messages ({messageHits.Count})");
+                    messagesHeader.Children.Add(new FontIcon
+                    {
+                        Glyph = "\uE8BD",
+                        FontSize = 12,
+                        Foreground = ThemeColorHelper.ThemeBrush("TextFillColorSecondaryBrush"),
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                    messagesHeader.Children.Add(new TextBlock
+                    {
+                        Text = headerText,
+                        FontSize = 12,
+                        FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+                        Foreground = ThemeColorHelper.ThemeBrush("TextFillColorSecondaryBrush"),
+                        VerticalAlignment = VerticalAlignment.Center
+                    });
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(messagesHeader, "SidebarMessagesHeader");
+                    Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(messagesHeader, headerText);
+                    SidebarListView.Items.Add(messagesHeader);
+                    for (var i = 0; i < messageHits.Count; i++)
+                    {
+                        SidebarListView.Items.Add(BuildSidebarMessageItem(messageHits[i], i));
                     }
                 }
             }
@@ -1148,6 +1336,50 @@ public sealed partial class MainWindow : Window
         }
 
         row.ContextFlyout = BuildSidebarContextFlyout(entry);
+        return row;
+    }
+
+    /// <summary>offline-search：一条消息命中行——所属聊天名 + 匹配片段，点它进入对应聊天（Tag 即条目 id）。</summary>
+    private FrameworkElement BuildSidebarMessageItem(MessageIndex.Hit hit, int ordinal)
+    {
+        var row = new Grid
+        {
+            Tag = hit.EntryId,
+            Padding = new Thickness(4, 6, 4, 6),
+            ColumnDefinitions =
+            {
+                new ColumnDefinition { Width = GridLength.Auto },
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }
+            },
+            ColumnSpacing = 10
+        };
+        var icon = new FontIcon
+        {
+            Glyph = "\uE8BD",
+            FontSize = 14,
+            Foreground = ThemeColorHelper.ThemeBrush("TextFillColorSecondaryBrush"),
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        Grid.SetColumn(icon, 0);
+        row.Children.Add(icon);
+        var textStack = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
+        textStack.Children.Add(new TextBlock
+        {
+            Text = hit.ChatName,
+            FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        textStack.Children.Add(new TextBlock
+        {
+            Text = hit.Snippet,
+            FontSize = 11,
+            Opacity = 0.72,
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+        Grid.SetColumn(textStack, 1);
+        row.Children.Add(textStack);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, $"SidebarMessageItem_{hit.EntryId}_{ordinal}");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, $"{hit.ChatName} {hit.Snippet}");
         return row;
     }
 
@@ -1597,6 +1829,7 @@ public sealed partial class MainWindow : Window
         ShowText(SettingsFeedbackText, null);
         SettingsUrlBox.Text = _controller.CurrentSnapshot.CleanUrl ?? "";
         RefreshDiagnosticsSettingsUi();
+        RefreshOfflineCacheSettingsUi();
         RenderSnapshot(_controller.CurrentSnapshot);
     }
 
@@ -1677,6 +1910,59 @@ public sealed partial class MainWindow : Window
         ShowText(DiagErrorText, null);
         ShowText(DiagFeedbackText, "已清除诊断配置与本地待发队列。");
         UpdateDiagFormState();
+    }
+
+    // ---- 离线缓存管理（offline-cache-manage：设置页占用显示与清除）----
+
+    /// <summary>设置页「离线缓存」卡的占用文字：库文件大小在后台线程读，回来刷新（打开设置页与清除后各刷新一次）。</summary>
+    private void RefreshOfflineCacheSettingsUi()
+    {
+        if (_closed) return;
+        var controller = _controller;
+        _ = Task.Run(() =>
+        {
+            var bytes = controller.OfflineCacheUsage();
+            DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_closed) return;
+                OfflineCacheUsageText.Text = I18n.Tr(
+                    $"当前占用：{FormatBytes(bytes)}",
+                    $"Current usage: {FormatBytes(bytes)}");
+            });
+        });
+    }
+
+    private static string FormatBytes(long bytes)
+    {
+        if (bytes <= 0) return "0 B";
+        if (bytes < 1024) return $"{bytes} B";
+        if (bytes < 1024L * 1024) return $"{bytes / 1024.0:0.#} KB";
+        if (bytes < 1024L * 1024 * 1024) return $"{bytes / (1024.0 * 1024):0.#} MB";
+        return $"{bytes / (1024.0 * 1024 * 1024):0.##} GB";
+    }
+
+    private async void OnOfflineCacheClearClick(object sender, RoutedEventArgs e)
+    {
+        if (_closed || Content?.XamlRoot is null) return;
+        // 破坏性操作先确认：默认按钮是取消；说明离线查看中清除后要重新联网才能再看
+        var dialog = new ContentDialog
+        {
+            Title = I18n.Tr("清除离线缓存", "Clear offline cache"),
+            Content = I18n.Tr(
+                "将删除全部源的离线内容（聊天页、团队列表、图片与附件、消息索引）。地址、偏好与排队消息不受影响。离线查看中清除后需要重新联网才能再看。",
+                "This deletes offline content of all sources (chat pages, team list, images and attachments, message index). The address, preferences and queued messages are untouched. If you are offline-viewing, you must reconnect to see content again."),
+            PrimaryButtonText = I18n.Tr("清除缓存", "Clear cache"),
+            CloseButtonText = I18n.Tr("取消", "Cancel"),
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = Content.XamlRoot
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(dialog, "OfflineCacheClearDialog");
+        if (await dialog.ShowWithDefaultsAsync() != ContentDialogResult.Primary) return;
+        // 清库（含 VACUUM）在后台线程做；在线时清除后屏幕上的内容不变，占用文字随之刷新
+        await Task.Run(() => _controller.ClearOfflineCache());
+        // 内存里的聊天页缓存与滚动位置记忆一并作废（不重画当前内容）
+        ChatView.InvalidateChatMemory();
+        RefreshOfflineCacheSettingsUi();
     }
 
     private void OnVersionBannerClosed(InfoBar sender, object args) =>

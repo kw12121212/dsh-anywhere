@@ -174,4 +174,50 @@ class OutboxTest {
         assertEquals(listOf(e.id), o.reconcile("h:bot:a", listOf(row(11, ""))))
         assertEquals(emptyList(), o.entries("h:bot:a"))
     }
+
+    // ---- chat-offline-send-queue：共用的两轮对账规则、显示顺序号与放回发送箱 ----
+
+    @Test
+    fun matchPendingLetsNonFailedRowsMatchFirstAndFailedRowsUseTheRest() {
+        val rows = listOf(row(11, "好的"), row(12, "好的"))
+        val pending = listOf(
+            Outbox.Pending("好的", 10, failed = true), // 失败行排在前面也不抢非失败行的确认
+            Outbox.Pending("好的", 10, failed = false),
+        )
+        // 只有一条同文本的服务端行时给非失败行，失败行排在前面也不抢
+        assertTrue(Outbox.matchPending(pending, rows.take(1)).contentEquals(booleanArrayOf(false, true)))
+        // 各有一条时都确认
+        assertTrue(Outbox.matchPending(pending, rows).contentEquals(booleanArrayOf(true, true)))
+    }
+
+    @Test
+    fun matchPendingNeedsOrderAboveWindowAndNormalizedText() {
+        val pending = listOf(Outbox.Pending("你好  世界", 20, failed = true))
+        assertFalse(Outbox.matchPending(pending, listOf(row(20, "你好 世界")))[0]) // 顺序值不大于窗口
+        assertFalse(Outbox.matchPending(pending, listOf(row(null, "你好 世界")))[0])
+        assertFalse(Outbox.matchPending(pending, listOf(row(21, "你好 别的世界")))[0])
+        assertTrue(Outbox.matchPending(pending, listOf(row(21, "  你好   世界 ")))[0])
+    }
+
+    @Test
+    fun queuedRowsNeverReconcile() {
+        val o = Outbox()
+        val queued = o.restore(Outbox.Entry(5, "k", "好的", "好的", emptyList(), Outbox.State.QUEUED, window = 0))
+        val failed = o.setState(o.add("k", "好的", "好的", emptyList(), window = 0).id, Outbox.State.FAILED)!!
+        // 一条同文本的服务端行：给失败行，不给从未发出的排队行
+        assertEquals(listOf(failed.id), o.reconcile("k", listOf(row(1, "好的"))))
+        assertEquals(listOf(queued), o.entries("k"))
+    }
+
+    @Test
+    fun reservedIdsStayAboveRestoredRowsAfterRestart() {
+        val o = Outbox()
+        o.reserveUpTo(41) // 上次运行留在队列里的行号
+        assertEquals(42, o.reserveId())
+        val back = o.restore(Outbox.Entry(7, "k", "稍后", "稍后", emptyList(), Outbox.State.SENDING, window = 3))
+        val added = o.add("k", "新消息", "新消息", emptyList(), window = 3)
+        assertEquals(43, added.id) // 新行号不会与放回的行相撞
+        assertEquals(listOf(back.id, added.id), o.entries("k").map { it.id })
+        assertEquals("稍后", o.get(7)?.text)
+    }
 }

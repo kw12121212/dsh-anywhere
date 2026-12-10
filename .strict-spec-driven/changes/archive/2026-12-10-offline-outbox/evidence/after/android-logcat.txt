@@ -1,0 +1,792 @@
+offline-outbox 模拟器验收日志（改后包；本文件对应评审修正后的最终包 app-debug.apk 2026-12-10 18:53 的复验，2026-12-10 19:18–19:57 +0800；一次性 AVD emulator-5556；时间戳是模拟器的 UTC 时间，比本地慢 8 小时）
+说明：最初一轮取证（01:xx–14:52）的日志已随当时的任务备注记录；这里只保留最终包复验期间与本应用有关的记录，全文转储留在本机未入库。
+
+== adb logcat -d -b crash（崩溃缓冲区，全部应用）==
+(以上为空即没有任何应用的致命异常记录)
+
+== adb logcat -d 中本应用进程（pid 4936、6013）与 ActivityManager 关于本应用的记录 ==
+12-10 11:19:34.573  4936  4936 I ing.dshanywher: Late-enabling -Xcheck:jni
+12-10 11:19:34.721  4936  4936 W ing.dshanywher: Unexpected CPU variant for X86 using defaults: x86_64
+12-10 11:19:34.799  4936  4936 D CompatibilityChangeReporter: Compat change id reported: 171979766; UID 10145; state: ENABLED
+12-10 11:19:35.323  4936  4936 V GraphicsEnvironment: ANGLE Developer option for 'work.keepwriting.dshanywhere' set to: 'default'
+12-10 11:19:35.323  4936  4936 V GraphicsEnvironment: Neither updatable production driver nor prerelease driver is supported.
+12-10 11:19:35.329  4936  4936 D NetworkSecurityConfig: No Network Security Config specified, using platform default
+12-10 11:19:35.330  4936  4936 D NetworkSecurityConfig: No Network Security Config specified, using platform default
+12-10 11:19:35.474  4936  4956 D libEGL  : loaded /vendor/lib64/egl/libEGL_emulation.so
+12-10 11:19:35.476  4936  4956 D libEGL  : loaded /vendor/lib64/egl/libGLESv1_CM_emulation.so
+12-10 11:19:35.480  4936  4956 D libEGL  : loaded /vendor/lib64/egl/libGLESv2_emulation.so
+12-10 11:19:36.782  4936  4936 W ing.dshanywher: Accessing hidden method Landroid/os/SystemProperties;->addChangeCallback(Ljava/lang/Runnable;)V (unsupported, reflection, allowed)
+12-10 11:19:38.925  4936  4954 D HostConnection: createUnique: call
+12-10 11:19:38.927  4936  4954 D HostConnection: HostConnection::get() New Host Connection established 0x72a408c60810, tid 4954
+12-10 11:19:38.931  4936  4954 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_vulkan ANDROID_EMU_deferred_vulkan_commands ANDROID_EMU_vulkan_null_optional_strings ANDROID_EMU_vulkan_create_resources_with_requirements ANDROID_EMU_YUV_Cache ANDROID_EMU_vulkan_ignored_handles ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_vulkan_free_memory_sync ANDROID_EMU_vulkan_shader_float16_int8 ANDROID_EMU_vulkan_async_queue_submit ANDROID_EMU_vulkan_queue_submit_with_commands ANDROID_EMU_sync_buffer_data ANDROID_EMU_vulkan_async_qsri ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_color_transform GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_0 
+12-10 11:19:38.940  4936  4954 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-10 11:19:38.942  4936  4954 D EGL_emulation: eglCreateContext: 0x72a408c60510: maj 3 min 0 rcv 3
+12-10 11:19:38.944  4936  4954 D EGL_emulation: eglMakeCurrent: 0x72a408c60510: ver 3 0 (tinfo 0x72a622404080) (first time)
+12-10 11:19:38.955  4936  4954 I Gralloc4: mapper 4.x is not supported
+12-10 11:19:38.957  4936  4954 D HostConnection: createUnique: call
+12-10 11:19:38.958  4936  4954 D HostConnection: HostConnection::get() New Host Connection established 0x72a408c63390, tid 4954
+12-10 11:19:38.959  4936  4954 D goldfish-address-space: allocate: Ask for block of size 0x100
+12-10 11:19:38.959  4936  4954 D goldfish-address-space: allocate: ioctl allocate returned offset 0x3f3ffe000 size 0x2000
+12-10 11:19:38.961  4936  4954 W Gralloc4: allocator 4.x is not supported
+12-10 11:19:38.970  4936  4954 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_vulkan ANDROID_EMU_deferred_vulkan_commands ANDROID_EMU_vulkan_null_optional_strings ANDROID_EMU_vulkan_create_resources_with_requirements ANDROID_EMU_YUV_Cache ANDROID_EMU_vulkan_ignored_handles ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_vulkan_free_memory_sync ANDROID_EMU_vulkan_shader_float16_int8 ANDROID_EMU_vulkan_async_queue_submit ANDROID_EMU_vulkan_queue_submit_with_commands ANDROID_EMU_sync_buffer_data ANDROID_EMU_vulkan_async_qsri ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_color_transform GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_0 
+12-10 11:19:40.046  4936  4952 I OpenGLRenderer: Davey! duration=4625ms; Flags=1, FrameTimelineVsyncId=5476, IntendedVsync=274769081466, Vsync=275169081450, InputEventId=0, HandleInputStart=275169374500, AnimationStart=275169407300, PerformTraversalsStart=275170100100, DrawStart=278394179800, FrameDeadline=274785748132, FrameInterval=275169328000, FrameStartTime=16666666, SyncQueued=278425783700, SyncStart=278426175400, IssueDrawCommandsStart=278426964600, SwapBuffers=279240871000, FrameCompleted=279395028100, DequeueBufferDuration=31000, QueueBufferDuration=3456300, GpuCompleted=279394873600, SwapBuffersCompleted=279395028100, DisplayPresentTime=65583669573582848, 
+12-10 11:19:40.082  4936  4936 I Choreographer: Skipped 244 frames!  The application may be doing too much work on its main thread.
+12-10 11:19:40.483  4936  4951 I OpenGLRenderer: Davey! duration=4439ms; Flags=0, FrameTimelineVsyncId=5484, IntendedVsync=275402414774, Vsync=279469081278, InputEventId=0, HandleInputStart=279470665000, AnimationStart=279470799000, PerformTraversalsStart=279669400100, DrawStart=279669713200, FrameDeadline=275435748106, FrameInterval=279470315400, FrameStartTime=16666666, SyncQueued=279805534600, SyncStart=279806186700, IssueDrawCommandsStart=279806358600, SwapBuffers=279822159300, FrameCompleted=279842317700, DequeueBufferDuration=84700, QueueBufferDuration=3725300, GpuCompleted=279842077600, SwapBuffersCompleted=279842317700, DisplayPresentTime=90071992547409920, 
+12-10 11:19:41.055  4936  4951 I OpenGLRenderer: Davey! duration=721ms; Flags=0, FrameTimelineVsyncId=5504, IntendedVsync=279485747944, Vsync=279869081262, InputEventId=0, HandleInputStart=279881353300, AnimationStart=279882760600, PerformTraversalsStart=279930650700, DrawStart=279931137800, FrameDeadline=279519081276, FrameInterval=279881252400, FrameStartTime=16666666, SyncQueued=279959727100, SyncStart=279962095200, IssueDrawCommandsStart=279962166500, SwapBuffers=280003993400, FrameCompleted=280209535000, DequeueBufferDuration=40400, QueueBufferDuration=7896400, GpuCompleted=280209355300, SwapBuffersCompleted=280209535000, DisplayPresentTime=115158458436757381, 
+12-10 11:19:41.535  4936  5002 D ProfileInstaller: Installing profile for work.keepwriting.dshanywhere
+12-10 11:19:42.700  4936  4954 D EGL_emulation: app_time_stats: avg=537.03ms min=15.44ms max=1336.40ms count=5
+12-10 11:19:50.506  4936  4936 W ing.dshanywher: Verification of void work.keepwriting.dshanywhere.RoomChatPageKt.RoomChatPage(work.keepwriting.dshanywhere.RoomChatController, java.lang.String, work.keepwriting.core.TeamHome$Entry, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function2, java.util.List, java.util.List, kotlin.jvm.functions.Function2, work.keepwriting.core.Json$Value$Object, java.util.List, kotlin.jvm.functions.Function3, work.keepwriting.dshanywhere.ChatMedia, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.ChatBackground$Background, kotlin.jvm.functions.Function2, int, androidx.compose.runtime.Composer, int, int, int) took 111.356ms (93456.60 bytecodes/s) (452792B approximate peak alloc)
+12-10 11:19:50.937  4936  4936 I Choreographer: Skipped 42 frames!  The application may be doing too much work on its main thread.
+12-10 11:19:51.264  4936  4954 D EGL_emulation: app_time_stats: avg=8562.22ms min=8562.22ms max=8562.22ms count=1
+12-10 11:19:51.283  4936  4952 I OpenGLRenderer: Davey! duration=1116ms; Flags=0, FrameTimelineVsyncId=5595, IntendedVsync=289535747542, Vsync=289585747540, InputEventId=-1032703812, HandleInputStart=289588637700, AnimationStart=289588671200, PerformTraversalsStart=290176877300, DrawStart=290177234400, FrameDeadline=289552414208, FrameInterval=289588610200, FrameStartTime=16666666, SyncQueued=290317892000, SyncStart=290318105800, IssueDrawCommandsStart=290318299700, SwapBuffers=290584743200, FrameCompleted=290652050300, DequeueBufferDuration=32700, QueueBufferDuration=628000, GpuCompleted=290651699800, SwapBuffersCompleted=290652050300, DisplayPresentTime=217896824936117256, 
+12-10 11:19:51.290  4936  4952 I OpenGLRenderer: Davey! duration=798ms; Flags=0, FrameTimelineVsyncId=5597, IntendedVsync=289619080872, Vsync=290319080844, InputEventId=0, HandleInputStart=290325556900, AnimationStart=290325614300, PerformTraversalsStart=290340285900, DrawStart=290340629800, FrameDeadline=289652414204, FrameInterval=290325261400, FrameStartTime=16666666, SyncQueued=290398580700, SyncStart=290652528700, IssueDrawCommandsStart=290652800000, SwapBuffers=290653946800, FrameCompleted=290671841500, DequeueBufferDuration=7169800, QueueBufferDuration=592900, GpuCompleted=290661165700, SwapBuffersCompleted=290671841500, DisplayPresentTime=242948097863395313, 
+12-10 11:19:52.330  4936  4954 D EGL_emulation: app_time_stats: avg=113.37ms min=9.21ms max=859.38ms count=9
+12-10 11:19:52.338  4936  4936 I Choreographer: Skipped 50 frames!  The application may be doing too much work on its main thread.
+12-10 11:19:52.386  4936  4952 I OpenGLRenderer: Davey! duration=1378ms; Flags=0, FrameTimelineVsyncId=5599, IntendedVsync=290335747510, Vsync=290652414164, InputEventId=0, HandleInputStart=290655017000, AnimationStart=290655049600, PerformTraversalsStart=290705077100, DrawStart=290705564700, FrameDeadline=290369080842, FrameInterval=290654954500, FrameStartTime=16666666, SyncQueued=290855037900, SyncStart=290859699400, IssueDrawCommandsStart=290859825100, SwapBuffers=291654584800, FrameCompleted=291718908300, DequeueBufferDuration=36300, QueueBufferDuration=1658300, GpuCompleted=291718535000, SwapBuffersCompleted=291718908300, DisplayPresentTime=446982263016521728, 
+12-10 11:19:52.459  4936  4952 I OpenGLRenderer: Davey! duration=907ms; Flags=0, FrameTimelineVsyncId=5624, IntendedVsync=290885747488, Vsync=291719080788, InputEventId=0, HandleInputStart=291726183700, AnimationStart=291726212200, PerformTraversalsStart=291754963600, DrawStart=291755220300, FrameDeadline=290919080820, FrameInterval=291725841700, FrameStartTime=16666666, SyncQueued=291755277100, SyncStart=291794624500, IssueDrawCommandsStart=291794793300, SwapBuffers=291816430500, FrameCompleted=291832241200, DequeueBufferDuration=39100, QueueBufferDuration=1200300, GpuCompleted=291832036900, SwapBuffersCompleted=291832241200, DisplayPresentTime=493742302112590033, 
+12-10 11:19:53.334  4936  4954 D EGL_emulation: app_time_stats: avg=14.68ms min=8.08ms max=57.66ms count=49
+12-10 11:19:54.336  4936  4954 D EGL_emulation: app_time_stats: avg=13.53ms min=6.76ms max=33.17ms count=53
+12-10 11:19:55.362  4936  4954 D EGL_emulation: app_time_stats: avg=32.11ms min=8.69ms max=153.27ms count=22
+12-10 11:19:56.374  4936  4954 D EGL_emulation: app_time_stats: avg=17.85ms min=8.36ms max=57.08ms count=42
+12-10 11:19:57.375  4936  4954 D EGL_emulation: app_time_stats: avg=14.17ms min=6.55ms max=32.70ms count=51
+12-10 11:19:58.418  4936  4954 D EGL_emulation: app_time_stats: avg=14.69ms min=8.04ms max=38.19ms count=50
+12-10 11:19:59.418  4936  4954 D EGL_emulation: app_time_stats: avg=35.37ms min=8.87ms max=156.09ms count=23
+12-10 11:20:00.422  4936  4954 D EGL_emulation: app_time_stats: avg=21.34ms min=7.68ms max=89.06ms count=36
+12-10 11:20:00.679  4936  4945 I ing.dshanywher: Compiler allocated 5698KB to compile kotlin.Unit work.keepwriting.dshanywhere.TeamPageKt.TeamEntryRow$lambda$160(androidx.compose.ui.Modifier, work.keepwriting.core.TeamHome$Entry, java.util.Map, work.keepwriting.dshanywhere.ManageApi, work.keepwriting.dshanywhere.ui.theme.ExtendedColors, boolean, androidx.compose.runtime.Composer, int)
+12-10 11:20:00.963  4936  4936 I WebViewFactory: Loading com.google.android.webview version 91.0.4472.114 (code 447211487)
+12-10 11:20:01.043  4936  4936 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->isTagEnabled(J)Z (unsupported, reflection, allowed)
+12-10 11:20:01.043  4936  4936 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->traceBegin(JLjava/lang/String;)V (unsupported, reflection, allowed)
+12-10 11:20:01.043  4936  4936 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->traceEnd(J)V (unsupported, reflection, allowed)
+12-10 11:20:01.043  4936  4936 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->asyncTraceBegin(JLjava/lang/String;I)V (unsupported, reflection, allowed)
+12-10 11:20:01.044  4936  4936 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->asyncTraceEnd(JLjava/lang/String;I)V (unsupported, reflection, allowed)
+12-10 11:20:01.064  4936  5118 I cr_VariationsUtils: Failed reading seed file "/data/user/0/work.keepwriting.dshanywhere/app_webview/variations_seed_new"
+12-10 11:20:01.065  4936  5118 I cr_VariationsUtils: Failed reading seed file "/data/user/0/work.keepwriting.dshanywhere/app_webview/variations_seed"
+12-10 11:20:01.080  4936  4936 I cr_LibraryLoader: Loaded native library version number "91.0.4472.114"
+12-10 11:20:01.081  4936  4936 I cr_CachingUmaRecorder: Flushed 5 samples from 5 histograms.
+12-10 11:20:01.324  4936  4945 I ing.dshanywher: JIT allocated 87KB for compiled code of kotlin.Unit work.keepwriting.dshanywhere.ShellRouterKt.ShellRouter$lambda$211$lambda$210(work.keepwriting.dshanywhere.NativeShellConnection, kotlin.jvm.functions.Function0, android.content.Context, kotlin.jvm.functions.Function0, androidx.compose.animation.AnimatedContentScope, work.keepwriting.dshanywhere.ShellPage, androidx.compose.runtime.Composer, int)
+12-10 11:20:01.324  4936  4945 I ing.dshanywher: Compiler allocated 6562KB to compile kotlin.Unit work.keepwriting.dshanywhere.ShellRouterKt.ShellRouter$lambda$211$lambda$210(work.keepwriting.dshanywhere.NativeShellConnection, kotlin.jvm.functions.Function0, android.content.Context, kotlin.jvm.functions.Function0, androidx.compose.animation.AnimatedContentScope, work.keepwriting.dshanywhere.ShellPage, androidx.compose.runtime.Composer, int)
+12-10 11:20:39.483  4936  4945 I ing.dshanywher: JIT allocated 58KB for compiled code of void work.keepwriting.dshanywhere.TeamPageKt.TeamPage(boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.TeamHome$Team, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function1, androidx.compose.foundation.lazy.LazyListState, java.lang.String, kotlin.jvm.functions.Function1, java.util.List, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, java.util.List, kotlin.jvm.functions.Function1, boolean, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int, int, int, int)
+12-10 11:20:39.484  4936  4945 I ing.dshanywher: Compiler allocated 9780KB to compile void work.keepwriting.dshanywhere.TeamPageKt.TeamPage(boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.TeamHome$Team, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function1, androidx.compose.foundation.lazy.LazyListState, java.lang.String, kotlin.jvm.functions.Function1, java.util.List, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, java.util.List, kotlin.jvm.functions.Function1, boolean, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int, int, int, int)
+12-10 11:20:39.733  4936  4954 D EGL_emulation: app_time_stats: avg=4870.02ms min=74.58ms max=9665.45ms count=2
+12-10 11:20:40.021  4936  4946 I ing.dshanywher: Background young concurrent copying GC freed 36781(1405KB) AllocSpace objects, 3(164KB) LOS objects, 44% free, 7828KB/13MB, paused 5.580ms,97us total 32.992ms
+12-10 11:20:40.204  4936  5301 W chromium: [WARNING:dns_config_service_android.cc(153)] Failed to read DnsConfig.
+12-10 11:20:40.327  4936  4936 D CompatibilityChangeReporter: Compat change id reported: 171228096; UID 10145; state: ENABLED
+12-10 11:20:40.397  4936  5308 W ing.dshanywher: Accessing hidden method Landroid/media/AudioManager;->getOutputLatency(I)I (unsupported, reflection, allowed)
+12-10 11:20:40.402  4936  5317 D HostConnection: createUnique: call
+12-10 11:20:40.404  4936  5317 D HostConnection: HostConnection::get() New Host Connection established 0x72a408c605d0, tid 5317
+12-10 11:20:40.409  4936  5317 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_vulkan ANDROID_EMU_deferred_vulkan_commands ANDROID_EMU_vulkan_null_optional_strings ANDROID_EMU_vulkan_create_resources_with_requirements ANDROID_EMU_YUV_Cache ANDROID_EMU_vulkan_ignored_handles ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_vulkan_free_memory_sync ANDROID_EMU_vulkan_shader_float16_int8 ANDROID_EMU_vulkan_async_queue_submit ANDROID_EMU_vulkan_queue_submit_with_commands ANDROID_EMU_sync_buffer_data ANDROID_EMU_vulkan_async_qsri ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_color_transform GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_0 
+12-10 11:20:40.422  4936  5317 D EGL_emulation: eglCreateContext: 0x72a408c65790: maj 3 min 0 rcv 3
+12-10 11:20:40.423  4936  5317 D EGL_emulation: eglMakeCurrent: 0x72a408c65790: ver 3 0 (tinfo 0x72a622404100) (first time)
+12-10 11:20:40.436  4936  5308 W cr_media: Requires BLUETOOTH permission
+12-10 11:20:40.468  4936  5317 D EGL_emulation: eglCreateContext: 0x72a408c65790: maj 3 min 0 rcv 3
+12-10 11:20:40.672  4936  4936 I Choreographer: Skipped 55 frames!  The application may be doing too much work on its main thread.
+12-10 11:20:40.731  4936  5317 D EGL_emulation: eglCreateContext: 0x72a408c6d890: maj 3 min 0 rcv 3
+12-10 11:20:40.816  4936  4954 D EGL_emulation: app_time_stats: avg=24.81ms min=8.44ms max=210.71ms count=35
+12-10 11:20:40.841  4936  5008 I OpenGLRenderer: Davey! duration=1167ms; Flags=0, FrameTimelineVsyncId=6595, IntendedVsync=339035745562, Vsync=339119078892, InputEventId=0, HandleInputStart=339123287600, AnimationStart=339123305800, PerformTraversalsStart=339182790900, DrawStart=339187204100, FrameDeadline=339069078894, FrameInterval=339123275300, FrameStartTime=16666666, SyncQueued=339992681500, SyncStart=339993925300, IssueDrawCommandsStart=339994180700, SwapBuffers=340196509600, FrameCompleted=340204400700, DequeueBufferDuration=33700, QueueBufferDuration=910900, GpuCompleted=340204056800, SwapBuffersCompleted=340204400700, DisplayPresentTime=843334223187225093, 
+12-10 11:20:40.859  4936  5008 I OpenGLRenderer: Davey! duration=987ms; Flags=0, FrameTimelineVsyncId=6598, IntendedVsync=339135745558, Vsync=340052412188, InputEventId=0, HandleInputStart=340060756100, AnimationStart=340060790600, PerformTraversalsStart=340091357100, DrawStart=340092131800, FrameDeadline=339169078890, FrameInterval=340060033900, FrameStartTime=16666666, SyncQueued=340098509500, SyncStart=340204753400, IssueDrawCommandsStart=340205179200, SwapBuffers=340216262300, FrameCompleted=340229055200, DequeueBufferDuration=5999700, QueueBufferDuration=697100, GpuCompleted=340222906700, SwapBuffersCompleted=340229055200, DisplayPresentTime=435441788971384832, 
+12-10 11:20:46.368  4936  4954 D EGL_emulation: app_time_stats: avg=458.71ms min=13.45ms max=4712.38ms count=12
+12-10 11:47:13.964  6013  6013 I ing.dshanywher: Late-enabling -Xcheck:jni
+12-10 11:47:14.052  6013  6013 W ing.dshanywher: Unexpected CPU variant for X86 using defaults: x86_64
+12-10 11:47:14.178  6013  6013 D CompatibilityChangeReporter: Compat change id reported: 171979766; UID 10145; state: ENABLED
+12-10 11:47:14.226  6013  6013 V GraphicsEnvironment: ANGLE Developer option for 'work.keepwriting.dshanywhere' set to: 'default'
+12-10 11:47:14.226  6013  6013 V GraphicsEnvironment: Neither updatable production driver nor prerelease driver is supported.
+12-10 11:47:14.233  6013  6013 D NetworkSecurityConfig: No Network Security Config specified, using platform default
+12-10 11:47:14.236  6013  6013 D NetworkSecurityConfig: No Network Security Config specified, using platform default
+12-10 11:47:14.414  6013  6037 D libEGL  : loaded /vendor/lib64/egl/libEGL_emulation.so
+12-10 11:47:14.418  6013  6037 D libEGL  : loaded /vendor/lib64/egl/libGLESv1_CM_emulation.so
+12-10 11:47:14.420  6013  6037 D libEGL  : loaded /vendor/lib64/egl/libGLESv2_emulation.so
+12-10 11:47:15.173  6013  6013 W ing.dshanywher: Accessing hidden method Landroid/os/SystemProperties;->addChangeCallback(Ljava/lang/Runnable;)V (unsupported, reflection, allowed)
+12-10 11:47:16.338  6013  6035 D HostConnection: createUnique: call
+12-10 11:47:16.340  6013  6035 D HostConnection: HostConnection::get() New Host Connection established 0x72a408c61590, tid 6035
+12-10 11:47:16.346  6013  6035 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_vulkan ANDROID_EMU_deferred_vulkan_commands ANDROID_EMU_vulkan_null_optional_strings ANDROID_EMU_vulkan_create_resources_with_requirements ANDROID_EMU_YUV_Cache ANDROID_EMU_vulkan_ignored_handles ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_vulkan_free_memory_sync ANDROID_EMU_vulkan_shader_float16_int8 ANDROID_EMU_vulkan_async_queue_submit ANDROID_EMU_vulkan_queue_submit_with_commands ANDROID_EMU_sync_buffer_data ANDROID_EMU_vulkan_async_qsri ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_color_transform GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_0 
+12-10 11:47:16.351  6013  6035 W OpenGLRenderer: Failed to initialize 101010-2 format, error = EGL_SUCCESS
+12-10 11:47:16.352  6013  6035 D EGL_emulation: eglCreateContext: 0x72a408c61ad0: maj 3 min 0 rcv 3
+12-10 11:47:16.354  6013  6035 D EGL_emulation: eglMakeCurrent: 0x72a408c61ad0: ver 3 0 (tinfo 0x72a622404080) (first time)
+12-10 11:47:16.365  6013  6035 I Gralloc4: mapper 4.x is not supported
+12-10 11:47:16.367  6013  6035 D HostConnection: createUnique: call
+12-10 11:47:16.368  6013  6035 D HostConnection: HostConnection::get() New Host Connection established 0x72a408c60810, tid 6035
+12-10 11:47:16.369  6013  6035 D goldfish-address-space: allocate: Ask for block of size 0x100
+12-10 11:47:16.369  6013  6035 D goldfish-address-space: allocate: ioctl allocate returned offset 0x3f3ffe000 size 0x2000
+12-10 11:47:16.372  6013  6035 W Gralloc4: allocator 4.x is not supported
+12-10 11:47:16.386  6013  6035 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_vulkan ANDROID_EMU_deferred_vulkan_commands ANDROID_EMU_vulkan_null_optional_strings ANDROID_EMU_vulkan_create_resources_with_requirements ANDROID_EMU_YUV_Cache ANDROID_EMU_vulkan_ignored_handles ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_vulkan_free_memory_sync ANDROID_EMU_vulkan_shader_float16_int8 ANDROID_EMU_vulkan_async_queue_submit ANDROID_EMU_vulkan_queue_submit_with_commands ANDROID_EMU_sync_buffer_data ANDROID_EMU_vulkan_async_qsri ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_color_transform GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_0 
+12-10 11:47:16.949  6013  6033 I OpenGLRenderer: Davey! duration=2611ms; Flags=1, FrameTimelineVsyncId=7202, IntendedVsync=1933702348442, Vsync=1934052348428, InputEventId=0, HandleInputStart=1934063705900, AnimationStart=1934063739300, PerformTraversalsStart=1934064073700, DrawStart=1935779718300, FrameDeadline=1933719015108, FrameInterval=1934063666300, FrameStartTime=16666666, SyncQueued=1935805032800, SyncStart=1935805367000, IssueDrawCommandsStart=1935806231500, SwapBuffers=1936197071100, FrameCompleted=1936313963800, DequeueBufferDuration=21200, QueueBufferDuration=1613000, GpuCompleted=1936313840500, SwapBuffersCompleted=1936313963800, DisplayPresentTime=71773198500158, 
+12-10 11:47:16.951  6013  6013 I Choreographer: Skipped 124 frames!  The application may be doing too much work on its main thread.
+12-10 11:47:17.228  6013  6032 I OpenGLRenderer: Davey! duration=2318ms; Flags=0, FrameTimelineVsyncId=7213, IntendedVsync=1934269015086, Vsync=1936335681670, InputEventId=0, HandleInputStart=1936341200900, AnimationStart=1936341248000, PerformTraversalsStart=1936499172000, DrawStart=1936499387500, FrameDeadline=1934302348418, FrameInterval=1936338894500, FrameStartTime=16666666, SyncQueued=1936568542100, SyncStart=1936568681900, IssueDrawCommandsStart=1936573633600, SwapBuffers=1936574643000, FrameCompleted=1936587567800, DequeueBufferDuration=30100, QueueBufferDuration=1573400, GpuCompleted=1936587369600, SwapBuffersCompleted=1936587567800, DisplayPresentTime=74332999009172, 
+12-10 11:47:20.534  6013  6066 D ProfileInstaller: Installing profile for work.keepwriting.dshanywhere
+12-10 11:47:22.439  6013  6035 D EGL_emulation: app_time_stats: avg=1101.74ms min=11.85ms max=4972.09ms count=5
+12-10 11:47:31.143  6013  6013 I WebViewFactory: Loading com.google.android.webview version 91.0.4472.114 (code 447211487)
+12-10 11:47:31.267  6013  6013 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->isTagEnabled(J)Z (unsupported, reflection, allowed)
+12-10 11:47:31.267  6013  6013 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->traceBegin(JLjava/lang/String;)V (unsupported, reflection, allowed)
+12-10 11:47:31.268  6013  6013 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->traceEnd(J)V (unsupported, reflection, allowed)
+12-10 11:47:31.268  6013  6013 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->asyncTraceBegin(JLjava/lang/String;I)V (unsupported, reflection, allowed)
+12-10 11:47:31.268  6013  6013 W ing.dshanywher: Accessing hidden method Landroid/os/Trace;->asyncTraceEnd(JLjava/lang/String;I)V (unsupported, reflection, allowed)
+12-10 11:47:31.291  6013  6150 I cr_VariationsUtils: Failed reading seed file "/data/user/0/work.keepwriting.dshanywhere/app_webview/variations_seed_new"
+12-10 11:47:31.291  6013  6150 I cr_VariationsUtils: Failed reading seed file "/data/user/0/work.keepwriting.dshanywhere/app_webview/variations_seed"
+12-10 11:47:31.299  6013  6035 D EGL_emulation: app_time_stats: avg=8859.72ms min=8859.72ms max=8859.72ms count=1
+12-10 11:47:31.302  6013  6013 I cr_LibraryLoader: Loaded native library version number "91.0.4472.114"
+12-10 11:47:31.303  6013  6013 I cr_CachingUmaRecorder: Flushed 6 samples from 6 histograms.
+12-10 11:47:31.454  6013  6172 W chromium: [WARNING:dns_config_service_android.cc(153)] Failed to read DnsConfig.
+12-10 11:47:31.522  6013  6013 D CompatibilityChangeReporter: Compat change id reported: 171228096; UID 10145; state: ENABLED
+12-10 11:47:31.560  6013  6179 W ing.dshanywher: Accessing hidden method Landroid/media/AudioManager;->getOutputLatency(I)I (unsupported, reflection, allowed)
+12-10 11:47:31.570  6013  6190 D HostConnection: createUnique: call
+12-10 11:47:31.571  6013  6190 D HostConnection: HostConnection::get() New Host Connection established 0x72a408c695d0, tid 6190
+12-10 11:47:31.579  6013  6190 D HostConnection: HostComposition ext ANDROID_EMU_CHECKSUM_HELPER_v1 ANDROID_EMU_native_sync_v2 ANDROID_EMU_dma_v1 ANDROID_EMU_direct_mem ANDROID_EMU_host_composition_v1 ANDROID_EMU_host_composition_v2 ANDROID_EMU_vulkan ANDROID_EMU_deferred_vulkan_commands ANDROID_EMU_vulkan_null_optional_strings ANDROID_EMU_vulkan_create_resources_with_requirements ANDROID_EMU_YUV_Cache ANDROID_EMU_vulkan_ignored_handles ANDROID_EMU_has_shared_slots_host_memory_allocator ANDROID_EMU_vulkan_free_memory_sync ANDROID_EMU_vulkan_shader_float16_int8 ANDROID_EMU_vulkan_async_queue_submit ANDROID_EMU_vulkan_queue_submit_with_commands ANDROID_EMU_sync_buffer_data ANDROID_EMU_vulkan_async_qsri ANDROID_EMU_read_color_buffer_dma ANDROID_EMU_hwc_color_transform GL_OES_EGL_image_external_essl3 GL_OES_vertex_array_object GL_KHR_texture_compression_astc_ldr ANDROID_EMU_host_side_tracing ANDROID_EMU_gles_max_version_3_0 
+12-10 11:47:31.586  6013  6179 W cr_media: Requires BLUETOOTH permission
+12-10 11:47:31.586  6013  6190 D EGL_emulation: eglCreateContext: 0x72a408c68250: maj 3 min 0 rcv 3
+12-10 11:47:31.587  6013  6190 D EGL_emulation: eglMakeCurrent: 0x72a408c68250: ver 3 0 (tinfo 0x72a622404100) (first time)
+12-10 11:47:31.614  6013  6190 D EGL_emulation: eglCreateContext: 0x72a408c68250: maj 3 min 0 rcv 3
+12-10 11:47:31.808  6013  6032 I OpenGLRenderer: Davey! duration=940ms; Flags=0, FrameTimelineVsyncId=7337, IntendedVsync=1950235681114, Vsync=1950369014442, InputEventId=0, HandleInputStart=1950370660600, AnimationStart=1950370757400, PerformTraversalsStart=1950401284600, DrawStart=1950401585500, FrameDeadline=1950269014446, FrameInterval=1950370630000, FrameStartTime=16666666, SyncQueued=1951160372900, SyncStart=1951162305800, IssueDrawCommandsStart=1951162458000, SwapBuffers=1951163338200, FrameCompleted=1951178426600, DequeueBufferDuration=6414400, QueueBufferDuration=3070900, GpuCompleted=1951171636500, SwapBuffersCompleted=1951178426600, DisplayPresentTime=18769060045074, 
+12-10 11:47:31.832  6013  6190 D EGL_emulation: eglCreateContext: 0x72a408c6ec10: maj 3 min 0 rcv 3
+12-10 11:47:31.846  6013  6013 I Choreographer: Skipped 50 frames!  The application may be doing too much work on its main thread.
+12-10 11:47:32.571  6013  6035 D EGL_emulation: app_time_stats: avg=28.11ms min=6.52ms max=474.94ms count=39
+12-10 11:47:32.592  6013  6170 I OpenGLRenderer: Davey! duration=1573ms; Flags=0, FrameTimelineVsyncId=7339, IntendedVsync=1950385681108, Vsync=1951219014408, InputEventId=0, HandleInputStart=1951234976100, AnimationStart=1951235009900, PerformTraversalsStart=1951365564300, DrawStart=1951366403400, FrameDeadline=1950419014440, FrameInterval=1951234191300, FrameStartTime=16666666, SyncQueued=1951489019900, SyncStart=1951489484200, IssueDrawCommandsStart=1951490142400, SwapBuffers=1951916395900, FrameCompleted=1951959712400, DequeueBufferDuration=37000, QueueBufferDuration=2380500, GpuCompleted=1951959259800, SwapBuffersCompleted=1951959712400, DisplayPresentTime=281479271677969, 
+12-10 11:47:40.344  6013  6035 D EGL_emulation: app_time_stats: avg=1293.88ms min=14.94ms max=7313.71ms count=6
+12-10 11:47:45.925  6013  6035 D EGL_emulation: app_time_stats: avg=1851.86ms min=9.40ms max=5525.55ms count=3
+12-10 11:47:46.935  6013  6035 D EGL_emulation: app_time_stats: avg=504.69ms min=22.95ms max=986.43ms count=2
+12-10 11:47:56.244  6013  6035 D EGL_emulation: app_time_stats: avg=226.51ms min=7.46ms max=8420.55ms count=40
+12-10 11:48:08.133  6013  6035 D EGL_emulation: app_time_stats: avg=3961.53ms min=12.32ms max=11641.78ms count=3
+12-10 11:48:15.869  6013  6035 D EGL_emulation: app_time_stats: avg=1542.51ms min=11.33ms max=7640.17ms count=5
+12-10 11:48:17.193  6013  6026 I ing.dshanywher: JIT allocated 87KB for compiled code of kotlin.Unit work.keepwriting.dshanywhere.ShellRouterKt.ShellRouter$lambda$211$lambda$210(work.keepwriting.dshanywhere.NativeShellConnection, kotlin.jvm.functions.Function0, android.content.Context, kotlin.jvm.functions.Function0, androidx.compose.animation.AnimatedContentScope, work.keepwriting.dshanywhere.ShellPage, androidx.compose.runtime.Composer, int)
+12-10 11:48:17.194  6013  6026 I ing.dshanywher: Compiler allocated 6564KB to compile kotlin.Unit work.keepwriting.dshanywhere.ShellRouterKt.ShellRouter$lambda$211$lambda$210(work.keepwriting.dshanywhere.NativeShellConnection, kotlin.jvm.functions.Function0, android.content.Context, kotlin.jvm.functions.Function0, androidx.compose.animation.AnimatedContentScope, work.keepwriting.dshanywhere.ShellPage, androidx.compose.runtime.Composer, int)
+12-10 11:48:17.245  6013  6026 I ing.dshanywher: Compiler allocated 5698KB to compile kotlin.Unit work.keepwriting.dshanywhere.TeamPageKt.TeamEntryRow$lambda$160(androidx.compose.ui.Modifier, work.keepwriting.core.TeamHome$Entry, java.util.Map, work.keepwriting.dshanywhere.ManageApi, work.keepwriting.dshanywhere.ui.theme.ExtendedColors, boolean, androidx.compose.runtime.Composer, int)
+12-10 11:48:17.273  6013  6035 D EGL_emulation: app_time_stats: avg=1403.93ms min=1403.93ms max=1403.93ms count=1
+12-10 11:48:17.770  6013  6026 I ing.dshanywher: JIT allocated 58KB for compiled code of void work.keepwriting.dshanywhere.TeamPageKt.TeamPage(boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.TeamHome$Team, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function1, androidx.compose.foundation.lazy.LazyListState, java.lang.String, kotlin.jvm.functions.Function1, java.util.List, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, java.util.List, kotlin.jvm.functions.Function1, boolean, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int, int, int, int)
+12-10 11:48:17.771  6013  6026 I ing.dshanywher: Compiler allocated 9780KB to compile void work.keepwriting.dshanywhere.TeamPageKt.TeamPage(boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.TeamHome$Team, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function1, androidx.compose.foundation.lazy.LazyListState, java.lang.String, kotlin.jvm.functions.Function1, java.util.List, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, java.util.List, kotlin.jvm.functions.Function1, boolean, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int, int, int, int)
+12-10 11:49:25.560  6013  6035 D EGL_emulation: app_time_stats: avg=2724.99ms min=4.24ms max=67803.35ms count=25
+12-10 11:49:26.575  6013  6035 D EGL_emulation: app_time_stats: avg=12.17ms min=6.61ms max=56.85ms count=55
+12-10 11:49:27.581  6013  6035 D EGL_emulation: app_time_stats: avg=9.52ms min=5.12ms max=16.10ms count=61
+12-10 11:49:28.590  6013  6035 D EGL_emulation: app_time_stats: avg=8.43ms min=5.36ms max=13.52ms count=60
+12-10 11:49:29.596  6013  6035 D EGL_emulation: app_time_stats: avg=8.87ms min=5.65ms max=15.92ms count=57
+12-10 11:49:30.601  6013  6035 D EGL_emulation: app_time_stats: avg=9.56ms min=6.27ms max=17.99ms count=58
+12-10 11:49:31.613  6013  6035 D EGL_emulation: app_time_stats: avg=9.32ms min=5.94ms max=19.28ms count=58
+12-10 11:49:32.638  6013  6035 D EGL_emulation: app_time_stats: avg=10.29ms min=5.60ms max=25.24ms count=56
+12-10 11:49:33.653  6013  6035 D EGL_emulation: app_time_stats: avg=9.02ms min=5.49ms max=14.96ms count=60
+12-10 11:49:34.662  6013  6035 D EGL_emulation: app_time_stats: avg=9.87ms min=5.88ms max=18.25ms count=58
+12-10 11:49:35.686  6013  6035 D EGL_emulation: app_time_stats: avg=9.78ms min=6.19ms max=19.98ms count=58
+12-10 11:49:36.712  6013  6035 D EGL_emulation: app_time_stats: avg=9.56ms min=5.61ms max=14.73ms count=60
+12-10 11:49:37.728  6013  6035 D EGL_emulation: app_time_stats: avg=8.12ms min=5.20ms max=13.13ms count=61
+12-10 11:49:38.730  6013  6035 D EGL_emulation: app_time_stats: avg=8.21ms min=5.53ms max=16.34ms count=59
+12-10 11:49:39.744  6013  6035 D EGL_emulation: app_time_stats: avg=7.93ms min=5.29ms max=13.59ms count=60
+12-10 11:49:40.747  6013  6035 D EGL_emulation: app_time_stats: avg=9.06ms min=5.42ms max=14.80ms count=59
+12-10 11:49:41.769  6013  6035 D EGL_emulation: app_time_stats: avg=9.96ms min=6.22ms max=18.76ms count=54
+12-10 11:49:42.780  6013  6035 D EGL_emulation: app_time_stats: avg=9.70ms min=5.87ms max=17.51ms count=58
+12-10 11:49:43.782  6013  6035 D EGL_emulation: app_time_stats: avg=9.82ms min=6.49ms max=16.53ms count=57
+12-10 11:49:44.809  6013  6035 D EGL_emulation: app_time_stats: avg=10.61ms min=7.25ms max=19.61ms count=54
+12-10 11:49:45.814  6013  6035 D EGL_emulation: app_time_stats: avg=10.55ms min=5.88ms max=34.04ms count=57
+12-10 11:49:46.830  6013  6035 D EGL_emulation: app_time_stats: avg=10.35ms min=6.50ms max=17.40ms count=60
+12-10 11:49:47.836  6013  6035 D EGL_emulation: app_time_stats: avg=9.74ms min=5.88ms max=14.48ms count=58
+12-10 11:49:48.842  6013  6035 D EGL_emulation: app_time_stats: avg=9.77ms min=5.79ms max=19.16ms count=56
+12-10 11:49:49.846  6013  6035 D EGL_emulation: app_time_stats: avg=9.56ms min=6.44ms max=16.31ms count=57
+12-10 11:49:50.848  6013  6035 D EGL_emulation: app_time_stats: avg=9.24ms min=5.68ms max=14.36ms count=60
+12-10 11:49:51.867  6013  6035 D EGL_emulation: app_time_stats: avg=8.29ms min=5.23ms max=12.15ms count=59
+12-10 11:49:52.880  6013  6035 D EGL_emulation: app_time_stats: avg=8.22ms min=5.56ms max=12.88ms count=60
+12-10 11:49:53.893  6013  6035 D EGL_emulation: app_time_stats: avg=8.45ms min=5.79ms max=12.74ms count=62
+12-10 11:49:54.899  6013  6035 D EGL_emulation: app_time_stats: avg=8.50ms min=5.25ms max=14.01ms count=60
+12-10 11:49:55.910  6013  6035 D EGL_emulation: app_time_stats: avg=8.47ms min=6.19ms max=13.32ms count=58
+12-10 11:49:56.917  6013  6035 D EGL_emulation: app_time_stats: avg=8.85ms min=5.34ms max=28.34ms count=59
+12-10 11:49:57.928  6013  6035 D EGL_emulation: app_time_stats: avg=8.61ms min=5.19ms max=14.21ms count=59
+12-10 11:49:58.930  6013  6035 D EGL_emulation: app_time_stats: avg=9.01ms min=5.68ms max=15.18ms count=58
+12-10 11:49:59.932  6013  6035 D EGL_emulation: app_time_stats: avg=9.61ms min=6.49ms max=15.06ms count=57
+12-10 11:50:00.940  6013  6035 D EGL_emulation: app_time_stats: avg=9.63ms min=6.05ms max=20.57ms count=58
+12-10 11:50:01.958  6013  6035 D EGL_emulation: app_time_stats: avg=9.97ms min=5.75ms max=17.22ms count=59
+12-10 11:50:02.967  6013  6035 D EGL_emulation: app_time_stats: avg=10.25ms min=6.25ms max=19.48ms count=60
+12-10 11:50:03.984  6013  6035 D EGL_emulation: app_time_stats: avg=9.71ms min=6.41ms max=16.84ms count=57
+12-10 11:50:05.017  6013  6035 D EGL_emulation: app_time_stats: avg=10.02ms min=5.87ms max=28.81ms count=57
+12-10 11:50:06.033  6013  6035 D EGL_emulation: app_time_stats: avg=9.72ms min=5.77ms max=15.81ms count=58
+12-10 11:50:07.045  6013  6035 D EGL_emulation: app_time_stats: avg=9.98ms min=5.75ms max=17.65ms count=58
+12-10 11:50:08.058  6013  6035 D EGL_emulation: app_time_stats: avg=10.80ms min=6.50ms max=21.39ms count=59
+12-10 11:50:09.063  6013  6035 D EGL_emulation: app_time_stats: avg=8.92ms min=5.62ms max=15.54ms count=58
+12-10 11:50:10.067  6013  6035 D EGL_emulation: app_time_stats: avg=8.20ms min=5.87ms max=15.12ms count=57
+12-10 11:50:11.080  6013  6035 D EGL_emulation: app_time_stats: avg=7.58ms min=5.45ms max=14.06ms count=59
+12-10 11:50:12.085  6013  6035 D EGL_emulation: app_time_stats: avg=8.80ms min=6.13ms max=14.54ms count=58
+12-10 11:50:13.100  6013  6035 D EGL_emulation: app_time_stats: avg=8.78ms min=5.49ms max=26.86ms count=59
+12-10 11:50:14.120  6013  6035 D EGL_emulation: app_time_stats: avg=9.38ms min=6.05ms max=14.87ms count=61
+12-10 11:50:15.131  6013  6035 D EGL_emulation: app_time_stats: avg=10.09ms min=6.16ms max=20.34ms count=56
+12-10 11:50:16.138  6013  6035 D EGL_emulation: app_time_stats: avg=8.72ms min=6.17ms max=11.89ms count=57
+12-10 11:50:17.147  6013  6035 D EGL_emulation: app_time_stats: avg=10.91ms min=6.45ms max=18.97ms count=59
+12-10 11:50:18.152  6013  6035 D EGL_emulation: app_time_stats: avg=10.21ms min=6.57ms max=15.55ms count=55
+12-10 11:50:19.166  6013  6035 D EGL_emulation: app_time_stats: avg=9.64ms min=6.26ms max=16.71ms count=59
+12-10 11:50:20.173  6013  6035 D EGL_emulation: app_time_stats: avg=10.86ms min=6.69ms max=19.61ms count=58
+12-10 11:50:21.182  6013  6035 D EGL_emulation: app_time_stats: avg=10.23ms min=6.49ms max=17.21ms count=58
+12-10 11:50:22.209  6013  6035 D EGL_emulation: app_time_stats: avg=9.42ms min=6.28ms max=20.59ms count=58
+12-10 11:50:23.215  6013  6035 D EGL_emulation: app_time_stats: avg=9.65ms min=5.98ms max=19.56ms count=59
+12-10 11:50:24.233  6013  6035 D EGL_emulation: app_time_stats: avg=9.74ms min=6.30ms max=15.42ms count=59
+12-10 11:50:25.253  6013  6035 D EGL_emulation: app_time_stats: avg=9.98ms min=5.94ms max=20.05ms count=59
+12-10 11:50:26.260  6013  6035 D EGL_emulation: app_time_stats: avg=8.99ms min=5.35ms max=17.84ms count=59
+12-10 11:50:27.265  6013  6035 D EGL_emulation: app_time_stats: avg=7.87ms min=5.02ms max=13.77ms count=58
+12-10 11:50:28.268  6013  6035 D EGL_emulation: app_time_stats: avg=8.13ms min=5.46ms max=12.66ms count=60
+12-10 11:50:29.289  6013  6035 D EGL_emulation: app_time_stats: avg=7.83ms min=5.18ms max=12.18ms count=61
+12-10 11:50:30.298  6013  6035 D EGL_emulation: app_time_stats: avg=9.10ms min=5.79ms max=14.42ms count=59
+12-10 11:50:31.300  6013  6035 D EGL_emulation: app_time_stats: avg=8.31ms min=5.67ms max=12.69ms count=57
+12-10 11:50:32.300  6013  6035 D EGL_emulation: app_time_stats: avg=7.98ms min=5.32ms max=25.65ms count=58
+12-10 11:50:33.319  6013  6035 D EGL_emulation: app_time_stats: avg=9.42ms min=6.22ms max=15.98ms count=60
+12-10 11:50:34.333  6013  6035 D EGL_emulation: app_time_stats: avg=9.36ms min=6.00ms max=14.86ms count=57
+12-10 11:50:35.337  6013  6035 D EGL_emulation: app_time_stats: avg=9.09ms min=6.00ms max=12.61ms count=58
+12-10 11:50:36.354  6013  6035 D EGL_emulation: app_time_stats: avg=9.52ms min=5.99ms max=14.57ms count=60
+12-10 11:50:37.368  6013  6035 D EGL_emulation: app_time_stats: avg=8.93ms min=6.33ms max=14.94ms count=58
+12-10 11:50:38.371  6013  6035 D EGL_emulation: app_time_stats: avg=10.48ms min=6.51ms max=17.97ms count=57
+12-10 11:50:39.381  6013  6035 D EGL_emulation: app_time_stats: avg=11.20ms min=6.39ms max=20.54ms count=59
+12-10 11:50:40.384  6013  6035 D EGL_emulation: app_time_stats: avg=10.75ms min=6.10ms max=21.91ms count=58
+12-10 11:50:41.396  6013  6035 D EGL_emulation: app_time_stats: avg=9.84ms min=6.31ms max=16.52ms count=58
+12-10 11:50:42.403  6013  6035 D EGL_emulation: app_time_stats: avg=9.60ms min=5.62ms max=21.89ms count=55
+12-10 11:50:43.423  6013  6035 D EGL_emulation: app_time_stats: avg=8.50ms min=5.46ms max=15.26ms count=59
+12-10 11:50:44.433  6013  6035 D EGL_emulation: app_time_stats: avg=8.75ms min=6.21ms max=12.38ms count=60
+12-10 11:50:45.447  6013  6035 D EGL_emulation: app_time_stats: avg=8.39ms min=5.27ms max=19.44ms count=59
+12-10 11:50:46.448  6013  6035 D EGL_emulation: app_time_stats: avg=7.79ms min=5.33ms max=14.16ms count=58
+12-10 11:50:47.448  6013  6035 D EGL_emulation: app_time_stats: avg=7.90ms min=5.27ms max=13.15ms count=57
+12-10 11:50:48.452  6013  6035 D EGL_emulation: app_time_stats: avg=8.49ms min=5.86ms max=23.87ms count=57
+12-10 11:50:49.463  6013  6035 D EGL_emulation: app_time_stats: avg=7.75ms min=5.02ms max=14.25ms count=60
+12-10 11:50:50.464  6013  6035 D EGL_emulation: app_time_stats: avg=7.49ms min=5.01ms max=11.95ms count=59
+12-10 11:50:51.473  6013  6035 D EGL_emulation: app_time_stats: avg=8.94ms min=6.24ms max=32.86ms count=59
+12-10 11:50:52.480  6013  6035 D EGL_emulation: app_time_stats: avg=8.69ms min=5.42ms max=13.61ms count=59
+12-10 11:50:53.484  6013  6035 D EGL_emulation: app_time_stats: avg=10.22ms min=6.06ms max=19.04ms count=57
+12-10 11:50:54.486  6013  6035 D EGL_emulation: app_time_stats: avg=9.95ms min=6.93ms max=14.84ms count=57
+12-10 11:50:55.503  6013  6035 D EGL_emulation: app_time_stats: avg=10.43ms min=6.80ms max=16.23ms count=59
+12-10 11:50:56.514  6013  6035 D EGL_emulation: app_time_stats: avg=9.77ms min=6.90ms max=14.27ms count=55
+12-10 11:50:57.527  6013  6035 D EGL_emulation: app_time_stats: avg=9.81ms min=5.80ms max=16.12ms count=60
+12-10 11:50:58.532  6013  6035 D EGL_emulation: app_time_stats: avg=10.31ms min=5.85ms max=14.62ms count=57
+12-10 11:50:59.550  6013  6035 D EGL_emulation: app_time_stats: avg=10.39ms min=6.51ms max=20.80ms count=57
+12-10 11:51:00.563  6013  6035 D EGL_emulation: app_time_stats: avg=10.02ms min=5.97ms max=18.15ms count=57
+12-10 11:51:01.574  6013  6035 D EGL_emulation: app_time_stats: avg=10.86ms min=6.36ms max=21.11ms count=57
+12-10 11:51:02.597  6013  6035 D EGL_emulation: app_time_stats: avg=9.83ms min=6.19ms max=24.85ms count=60
+12-10 11:51:03.597  6013  6035 D EGL_emulation: app_time_stats: avg=9.03ms min=5.83ms max=16.00ms count=59
+12-10 11:51:04.606  6013  6035 D EGL_emulation: app_time_stats: avg=9.87ms min=5.30ms max=36.61ms count=54
+12-10 11:51:05.622  6013  6035 D EGL_emulation: app_time_stats: avg=8.51ms min=6.07ms max=12.78ms count=61
+12-10 11:51:06.626  6013  6035 D EGL_emulation: app_time_stats: avg=8.53ms min=5.86ms max=10.96ms count=56
+12-10 11:51:07.629  6013  6035 D EGL_emulation: app_time_stats: avg=8.35ms min=4.87ms max=23.69ms count=60
+12-10 11:51:08.636  6013  6035 D EGL_emulation: app_time_stats: avg=7.58ms min=5.30ms max=13.10ms count=58
+12-10 11:51:09.663  6013  6035 D EGL_emulation: app_time_stats: avg=9.06ms min=6.28ms max=21.84ms count=58
+12-10 11:51:10.664  6013  6035 D EGL_emulation: app_time_stats: avg=9.01ms min=5.39ms max=25.03ms count=58
+12-10 11:51:11.667  6013  6035 D EGL_emulation: app_time_stats: avg=9.99ms min=6.00ms max=17.20ms count=57
+12-10 11:51:12.669  6013  6035 D EGL_emulation: app_time_stats: avg=8.89ms min=5.72ms max=20.45ms count=58
+12-10 11:51:13.677  6013  6035 D EGL_emulation: app_time_stats: avg=8.25ms min=5.58ms max=12.49ms count=59
+12-10 11:51:14.699  6013  6035 D EGL_emulation: app_time_stats: avg=8.89ms min=5.71ms max=24.45ms count=57
+12-10 11:51:15.703  6013  6035 D EGL_emulation: app_time_stats: avg=9.53ms min=5.18ms max=28.71ms count=58
+12-10 11:51:16.711  6013  6035 D EGL_emulation: app_time_stats: avg=8.37ms min=5.66ms max=23.76ms count=60
+12-10 11:51:17.740  6013  6035 D EGL_emulation: app_time_stats: avg=8.01ms min=4.85ms max=13.45ms count=58
+12-10 11:51:18.746  6013  6035 D EGL_emulation: app_time_stats: avg=8.48ms min=5.00ms max=15.06ms count=59
+12-10 11:51:19.768  6013  6035 D EGL_emulation: app_time_stats: avg=7.98ms min=5.02ms max=26.00ms count=58
+12-10 11:51:20.783  6013  6035 D EGL_emulation: app_time_stats: avg=9.02ms min=5.98ms max=28.89ms count=57
+12-10 11:51:21.810  6013  6035 D EGL_emulation: app_time_stats: avg=8.44ms min=4.92ms max=12.60ms count=60
+12-10 11:51:22.811  6013  6035 D EGL_emulation: app_time_stats: avg=9.36ms min=5.58ms max=19.96ms count=57
+12-10 11:51:23.815  6013  6035 D EGL_emulation: app_time_stats: avg=8.09ms min=5.20ms max=12.75ms count=58
+12-10 11:51:24.830  6013  6035 D EGL_emulation: app_time_stats: avg=8.84ms min=5.38ms max=26.48ms count=57
+12-10 11:51:25.832  6013  6035 D EGL_emulation: app_time_stats: avg=9.01ms min=5.50ms max=18.31ms count=58
+12-10 11:51:26.832  6013  6035 D EGL_emulation: app_time_stats: avg=9.39ms min=5.83ms max=34.23ms count=55
+12-10 11:51:27.844  6013  6035 D EGL_emulation: app_time_stats: avg=8.92ms min=6.07ms max=26.95ms count=57
+12-10 11:51:28.844  6013  6035 D EGL_emulation: app_time_stats: avg=7.67ms min=4.90ms max=14.05ms count=58
+12-10 11:51:29.846  6013  6035 D EGL_emulation: app_time_stats: avg=8.00ms min=4.91ms max=15.20ms count=59
+12-10 11:51:30.847  6013  6035 D EGL_emulation: app_time_stats: avg=7.89ms min=4.88ms max=14.54ms count=58
+12-10 11:51:31.881  6013  6035 D EGL_emulation: app_time_stats: avg=9.08ms min=6.14ms max=14.80ms count=60
+12-10 11:51:32.899  6013  6035 D EGL_emulation: app_time_stats: avg=10.45ms min=6.29ms max=22.72ms count=54
+12-10 11:51:33.932  6013  6035 D EGL_emulation: app_time_stats: avg=8.99ms min=5.70ms max=15.79ms count=58
+12-10 11:51:34.946  6013  6035 D EGL_emulation: app_time_stats: avg=9.66ms min=6.19ms max=15.45ms count=59
+12-10 11:51:35.962  6013  6035 D EGL_emulation: app_time_stats: avg=8.81ms min=5.54ms max=15.40ms count=58
+12-10 11:51:36.980  6013  6035 D EGL_emulation: app_time_stats: avg=8.22ms min=5.13ms max=12.69ms count=60
+12-10 11:51:38.011  6013  6035 D EGL_emulation: app_time_stats: avg=8.30ms min=5.35ms max=27.93ms count=58
+12-10 11:51:39.018  6013  6035 D EGL_emulation: app_time_stats: avg=8.08ms min=5.98ms max=12.82ms count=61
+12-10 11:51:40.030  6013  6035 D EGL_emulation: app_time_stats: avg=9.77ms min=5.90ms max=15.48ms count=59
+12-10 11:51:41.046  6013  6035 D EGL_emulation: app_time_stats: avg=9.24ms min=5.64ms max=18.03ms count=59
+12-10 11:51:42.053  6013  6035 D EGL_emulation: app_time_stats: avg=9.62ms min=5.66ms max=16.27ms count=59
+12-10 11:51:43.062  6013  6035 D EGL_emulation: app_time_stats: avg=9.53ms min=5.99ms max=18.16ms count=58
+12-10 11:51:44.068  6013  6035 D EGL_emulation: app_time_stats: avg=9.91ms min=5.93ms max=21.58ms count=57
+12-10 11:51:45.078  6013  6035 D EGL_emulation: app_time_stats: avg=9.69ms min=5.73ms max=16.16ms count=58
+12-10 11:51:46.081  6013  6035 D EGL_emulation: app_time_stats: avg=9.51ms min=6.14ms max=16.59ms count=57
+12-10 11:51:47.097  6013  6035 D EGL_emulation: app_time_stats: avg=9.07ms min=6.08ms max=14.39ms count=57
+12-10 11:51:47.924  6013  6026 I ing.dshanywher: JIT allocated 52KB for compiled code of void work.keepwriting.dshanywhere.TeamPageKt.TeamPage(boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.TeamHome$Team, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function1, androidx.compose.foundation.lazy.LazyListState, java.lang.String, kotlin.jvm.functions.Function1, java.util.List, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, java.util.List, kotlin.jvm.functions.Function1, boolean, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int, int, int, int)
+12-10 11:51:47.925  6013  6026 I ing.dshanywher: Compiler allocated 9568KB to compile void work.keepwriting.dshanywhere.TeamPageKt.TeamPage(boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.TeamHome$Team, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function1, androidx.compose.foundation.lazy.LazyListState, java.lang.String, kotlin.jvm.functions.Function1, java.util.List, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, java.util.List, kotlin.jvm.functions.Function1, boolean, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int, int, int, int)
+12-10 11:51:48.100  6013  6035 D EGL_emulation: app_time_stats: avg=11.83ms min=5.54ms max=126.63ms count=52
+12-10 11:52:10.201  6013  6035 D EGL_emulation: app_time_stats: avg=1045.76ms min=5.47ms max=21714.33ms count=21
+12-10 11:52:11.243  6013  6035 D EGL_emulation: app_time_stats: avg=1041.31ms min=1041.31ms max=1041.31ms count=1
+12-10 11:52:15.061  6013  6026 I ing.dshanywher: JIT allocated 67KB for compiled code of kotlin.Unit work.keepwriting.dshanywhere.CardViewKt.CardView$lambda$75(work.keepwriting.core.Cards$Card, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int)
+12-10 11:52:15.061  6013  6026 I ing.dshanywher: Compiler allocated 9692KB to compile kotlin.Unit work.keepwriting.dshanywhere.CardViewKt.CardView$lambda$75(work.keepwriting.core.Cards$Card, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int)
+12-10 11:52:15.094  6013  6035 D EGL_emulation: app_time_stats: avg=1923.61ms min=7.57ms max=3839.65ms count=2
+12-10 11:52:15.258  6013  6190 D EGL_emulation: eglCreateContext: 0x72a408c56610: maj 3 min 0 rcv 3
+12-10 11:52:16.559  6013  6035 D EGL_emulation: app_time_stats: avg=63.54ms min=9.79ms max=962.94ms count=22
+12-10 11:52:19.089  6013  6013 D InsetsController: show(ime(), fromIme=false)
+12-10 11:52:19.090  6013  6013 D InputMethodManager: showSoftInput() view=androidx.compose.ui.platform.AndroidComposeView{f97fd28 VFED..... .F....ID 0,0-1080,2211 aid=1073741824} flags=0 reason=SHOW_SOFT_INPUT_BY_INSETS_API
+12-10 11:52:19.109  6013  6035 D EGL_emulation: app_time_stats: avg=165.02ms min=9.31ms max=2290.67ms count=15
+12-10 11:52:19.114  6013  6013 I AssistStructure: Flattened final assist data: 504 bytes, containing 1 windows, 3 views
+12-10 11:52:19.120  6013  6013 D InputMethodManager: showSoftInput() view=androidx.compose.ui.platform.AndroidComposeView{f97fd28 VFED..... .F...... 0,0-1080,2211 aid=1073741824} flags=0 reason=SHOW_SOFT_INPUT
+12-10 11:52:19.232  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:19.235  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:20.155  6013  6035 D EGL_emulation: app_time_stats: avg=72.41ms min=10.20ms max=501.95ms count=14
+12-10 11:52:21.177  6013  6035 D EGL_emulation: app_time_stats: avg=41.75ms min=7.24ms max=314.23ms count=21
+12-10 11:52:21.238  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:22.203  6013  6035 D EGL_emulation: app_time_stats: avg=43.54ms min=6.09ms max=377.19ms count=22
+12-10 11:52:22.237  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:23.173  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:23.565  6013  6035 D EGL_emulation: app_time_stats: avg=57.05ms min=5.84ms max=406.32ms count=22
+12-10 11:52:24.261  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:24.643  6013  6035 D EGL_emulation: app_time_stats: avg=39.56ms min=6.12ms max=406.67ms count=25
+12-10 11:52:25.233  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:25.691  6013  6035 D EGL_emulation: app_time_stats: avg=44.94ms min=5.18ms max=375.50ms count=22
+12-10 11:52:26.150  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:26.714  6013  6035 D EGL_emulation: app_time_stats: avg=42.18ms min=7.07ms max=406.21ms count=23
+12-10 11:52:27.136  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:27.749  6013  6035 D EGL_emulation: app_time_stats: avg=42.71ms min=6.74ms max=421.36ms count=23
+12-10 11:52:28.135  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:28.755  6013  6035 D EGL_emulation: app_time_stats: avg=40.68ms min=5.61ms max=418.89ms count=23
+12-10 11:52:28.993  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:29.792  6013  6035 D EGL_emulation: app_time_stats: avg=55.82ms min=7.54ms max=404.54ms count=17
+12-10 11:52:29.853  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:30.807  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:31.194  6013  6035 D EGL_emulation: app_time_stats: avg=61.82ms min=7.33ms max=416.58ms count=22
+12-10 11:52:31.721  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:32.209  6013  6035 D EGL_emulation: app_time_stats: avg=43.79ms min=6.36ms max=399.89ms count=22
+12-10 11:52:32.702  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:33.211  6013  6035 D EGL_emulation: app_time_stats: avg=41.05ms min=7.44ms max=398.36ms count=22
+12-10 11:52:33.997  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:34.364  6013  6035 D EGL_emulation: app_time_stats: avg=34.76ms min=6.58ms max=392.10ms count=30
+12-10 11:52:35.126  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:35.517  6013  6035 D EGL_emulation: app_time_stats: avg=37.99ms min=6.58ms max=413.28ms count=28
+12-10 11:52:36.211  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:36.611  6013  6035 D EGL_emulation: app_time_stats: avg=38.97ms min=5.93ms max=424.21ms count=26
+12-10 11:52:37.249  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:37.634  6013  6035 D EGL_emulation: app_time_stats: avg=38.18ms min=6.00ms max=406.23ms count=25
+12-10 11:52:38.356  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:38.776  6013  6035 D EGL_emulation: app_time_stats: avg=34.88ms min=5.33ms max=439.74ms count=29
+12-10 11:52:39.592  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:39.980  6013  6035 D EGL_emulation: app_time_stats: avg=49.81ms min=7.40ms max=420.32ms count=23
+12-10 11:52:40.629  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:40.981  6013  6035 D EGL_emulation: app_time_stats: avg=50.18ms min=5.66ms max=373.32ms count=19
+12-10 11:52:41.620  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:42.014  6013  6035 D EGL_emulation: app_time_stats: avg=42.38ms min=5.66ms max=418.42ms count=23
+12-10 11:52:42.736  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:43.116  6013  6035 D EGL_emulation: app_time_stats: avg=35.63ms min=4.41ms max=402.87ms count=28
+12-10 11:52:43.913  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:44.311  6013  6035 D EGL_emulation: app_time_stats: avg=36.60ms min=7.35ms max=419.86ms count=29
+12-10 11:52:44.849  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:45.313  6013  6035 D EGL_emulation: app_time_stats: avg=37.84ms min=7.48ms max=373.14ms count=23
+12-10 11:52:45.838  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:46.354  6013  6035 D EGL_emulation: app_time_stats: avg=44.29ms min=6.51ms max=425.73ms count=21
+12-10 11:52:46.897  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:47.360  6013  6035 D EGL_emulation: app_time_stats: avg=48.04ms min=7.01ms max=377.65ms count=20
+12-10 11:52:48.102  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:48.491  6013  6035 D EGL_emulation: app_time_stats: avg=47.32ms min=6.05ms max=415.27ms count=22
+12-10 11:52:49.201  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:49.568  6013  6035 D EGL_emulation: app_time_stats: avg=51.22ms min=6.28ms max=393.17ms count=19
+12-10 11:52:50.570  6013  6035 D EGL_emulation: app_time_stats: avg=26.02ms min=8.02ms max=76.34ms count=34
+12-10 11:52:50.588  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:51.673  6013  6035 D EGL_emulation: app_time_stats: avg=43.54ms min=8.09ms max=379.25ms count=22
+12-10 11:52:51.738  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:52.685  6013  6035 D EGL_emulation: app_time_stats: avg=41.49ms min=7.90ms max=384.55ms count=23
+12-10 11:52:52.886  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:53.750  6013  6035 D EGL_emulation: app_time_stats: avg=62.06ms min=7.59ms max=404.73ms count=16
+12-10 11:52:53.813  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:54.786  6013  6035 D EGL_emulation: app_time_stats: avg=49.95ms min=7.45ms max=403.69ms count=20
+12-10 11:52:54.842  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:55.817  6013  6035 D EGL_emulation: app_time_stats: avg=48.84ms min=6.51ms max=412.80ms count=20
+12-10 11:52:55.896  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:56.923  6013  6035 D EGL_emulation: app_time_stats: avg=42.77ms min=6.46ms max=412.78ms count=24
+12-10 11:52:56.957  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:57.902  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:58.305  6013  6035 D EGL_emulation: app_time_stats: avg=60.84ms min=10.09ms max=419.78ms count=22
+12-10 11:52:58.822  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:52:59.319  6013  6035 D EGL_emulation: app_time_stats: avg=40.49ms min=6.94ms max=415.37ms count=22
+12-10 11:52:59.635  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:00.375  6013  6035 D EGL_emulation: app_time_stats: avg=52.70ms min=6.27ms max=388.10ms count=19
+12-10 11:53:00.441  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:01.384  6013  6035 D EGL_emulation: app_time_stats: avg=38.04ms min=8.02ms max=396.54ms count=25
+12-10 11:53:01.400  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:02.385  6013  6035 D EGL_emulation: app_time_stats: avg=46.65ms min=8.62ms max=430.00ms count=20
+12-10 11:53:02.409  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:03.476  6013  6035 D EGL_emulation: app_time_stats: avg=37.27ms min=7.24ms max=405.40ms count=26
+12-10 11:53:03.544  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:04.463  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:04.857  6013  6035 D EGL_emulation: app_time_stats: avg=83.07ms min=6.34ms max=414.18ms count=16
+12-10 11:53:05.536  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:05.927  6013  6035 D EGL_emulation: app_time_stats: avg=45.97ms min=7.84ms max=421.50ms count=22
+12-10 11:53:06.754  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:07.137  6013  6035 D EGL_emulation: app_time_stats: avg=42.67ms min=7.11ms max=408.38ms count=25
+12-10 11:53:07.911  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:08.301  6013  6035 D EGL_emulation: app_time_stats: avg=37.13ms min=5.63ms max=418.89ms count=27
+12-10 11:53:09.021  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:09.385  6013  6035 D EGL_emulation: app_time_stats: avg=53.55ms min=5.62ms max=390.11ms count=19
+12-10 11:53:10.118  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:10.501  6013  6035 D EGL_emulation: app_time_stats: avg=45.74ms min=5.76ms max=411.94ms count=23
+12-10 11:53:11.157  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:11.541  6013  6035 D EGL_emulation: app_time_stats: avg=50.20ms min=6.21ms max=404.43ms count=19
+12-10 11:53:12.237  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:12.626  6013  6035 D EGL_emulation: app_time_stats: avg=39.52ms min=7.90ms max=413.32ms count=25
+12-10 11:53:13.204  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:13.658  6013  6035 D EGL_emulation: app_time_stats: avg=39.62ms min=5.93ms max=387.20ms count=24
+12-10 11:53:14.104  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:14.680  6013  6035 D EGL_emulation: app_time_stats: avg=38.21ms min=6.99ms max=418.94ms count=24
+12-10 11:53:15.134  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:15.700  6013  6035 D EGL_emulation: app_time_stats: avg=43.88ms min=6.36ms max=421.30ms count=22
+12-10 11:53:16.147  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:16.702  6013  6035 D EGL_emulation: app_time_stats: avg=47.10ms min=6.70ms max=429.59ms count=20
+12-10 11:53:16.949  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:17.704  6013  6035 D EGL_emulation: app_time_stats: avg=58.92ms min=5.48ms max=420.92ms count=16
+12-10 11:53:18.051  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:18.747  6013  6035 D EGL_emulation: app_time_stats: avg=59.98ms min=5.72ms max=362.19ms count=16
+12-10 11:53:19.420  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:19.816  6013  6035 D EGL_emulation: app_time_stats: avg=49.07ms min=6.63ms max=423.37ms count=20
+12-10 11:53:20.498  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:20.889  6013  6035 D EGL_emulation: app_time_stats: avg=52.12ms min=8.25ms max=411.45ms count=19
+12-10 11:53:21.513  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:21.926  6013  6035 D EGL_emulation: app_time_stats: avg=47.06ms min=7.76ms max=432.93ms count=21
+12-10 11:53:22.833  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:23.219  6013  6035 D EGL_emulation: app_time_stats: avg=37.50ms min=5.87ms max=407.94ms count=31
+12-10 11:53:24.099  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:24.506  6013  6035 D EGL_emulation: app_time_stats: avg=35.22ms min=7.99ms max=420.93ms count=33
+12-10 11:53:25.235  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:25.635  6013  6035 D EGL_emulation: app_time_stats: avg=37.78ms min=7.07ms max=415.13ms count=27
+12-10 11:53:26.562  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:26.947  6013  6035 D EGL_emulation: app_time_stats: avg=35.81ms min=5.79ms max=403.92ms count=33
+12-10 11:53:27.399  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:27.966  6013  6035 D EGL_emulation: app_time_stats: avg=43.05ms min=6.42ms max=437.08ms count=22
+12-10 11:53:28.298  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:28.968  6013  6035 D EGL_emulation: app_time_stats: avg=38.74ms min=8.43ms max=401.78ms count=23
+12-10 11:53:29.173  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:29.984  6013  6035 D EGL_emulation: app_time_stats: avg=37.43ms min=7.34ms max=433.59ms count=25
+12-10 11:53:30.296  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:30.985  6013  6035 D EGL_emulation: app_time_stats: avg=41.69ms min=6.93ms max=394.43ms count=22
+12-10 11:53:31.154  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:32.009  6013  6035 D EGL_emulation: app_time_stats: avg=50.27ms min=6.23ms max=416.22ms count=19
+12-10 11:53:32.055  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:32.994  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:33.388  6013  6035 D EGL_emulation: app_time_stats: avg=64.64ms min=7.05ms max=419.43ms count=20
+12-10 11:53:34.034  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:34.457  6013  6035 D EGL_emulation: app_time_stats: avg=41.39ms min=6.26ms max=434.84ms count=24
+12-10 11:53:34.940  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:35.497  6013  6035 D EGL_emulation: app_time_stats: avg=53.12ms min=5.84ms max=402.69ms count=18
+12-10 11:53:36.097  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:36.503  6013  6035 D EGL_emulation: app_time_stats: avg=45.73ms min=5.73ms max=422.71ms count=20
+12-10 11:53:37.178  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:37.562  6013  6035 D EGL_emulation: app_time_stats: avg=49.16ms min=6.83ms max=406.89ms count=20
+12-10 11:53:37.947  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:38.601  6013  6035 D EGL_emulation: app_time_stats: avg=49.59ms min=6.01ms max=406.49ms count=19
+12-10 11:53:38.918  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:39.634  6013  6035 D EGL_emulation: app_time_stats: avg=45.01ms min=7.06ms max=407.69ms count=21
+12-10 11:53:40.058  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:40.640  6013  6035 D EGL_emulation: app_time_stats: avg=45.87ms min=5.63ms max=400.80ms count=20
+12-10 11:53:41.117  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:41.668  6013  6035 D EGL_emulation: app_time_stats: avg=51.13ms min=7.84ms max=411.67ms count=19
+12-10 11:53:42.126  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:42.695  6013  6035 D EGL_emulation: app_time_stats: avg=48.46ms min=6.28ms max=423.64ms count=20
+12-10 11:53:43.056  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:43.697  6013  6035 D EGL_emulation: app_time_stats: avg=39.76ms min=5.40ms max=416.78ms count=23
+12-10 11:53:43.868  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:44.651  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:45.041  6013  6035 D EGL_emulation: app_time_stats: avg=92.66ms min=8.84ms max=418.56ms count=14
+12-10 11:53:45.471  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:46.043  6013  6035 D EGL_emulation: app_time_stats: avg=38.64ms min=7.00ms max=414.95ms count=24
+12-10 11:53:46.519  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:47.064  6013  6035 D EGL_emulation: app_time_stats: avg=54.45ms min=9.10ms max=419.57ms count=18
+12-10 11:53:47.549  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:48.102  6013  6035 D EGL_emulation: app_time_stats: avg=56.41ms min=7.31ms max=419.43ms count=17
+12-10 11:53:48.399  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:49.113  6013  6035 D EGL_emulation: app_time_stats: avg=34.91ms min=6.37ms max=419.56ms count=25
+12-10 11:53:49.369  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:50.119  6013  6035 D EGL_emulation: app_time_stats: avg=44.41ms min=7.23ms max=422.33ms count=21
+12-10 11:53:50.476  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:51.121  6013  6035 D EGL_emulation: app_time_stats: avg=40.27ms min=5.92ms max=383.81ms count=20
+12-10 11:53:51.289  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:52.070  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:52.465  6013  6035 D EGL_emulation: app_time_stats: avg=73.83ms min=4.94ms max=421.81ms count=17
+12-10 11:53:52.957  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:53.471  6013  6035 D EGL_emulation: app_time_stats: avg=38.79ms min=5.96ms max=418.59ms count=22
+12-10 11:53:53.910  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:54.483  6013  6035 D EGL_emulation: app_time_stats: avg=38.67ms min=8.17ms max=423.26ms count=23
+12-10 11:53:54.804  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:55.500  6013  6035 D EGL_emulation: app_time_stats: avg=36.64ms min=6.65ms max=413.82ms count=24
+12-10 11:53:55.781  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:56.591  6013  6035 D EGL_emulation: app_time_stats: avg=52.50ms min=6.40ms max=427.96ms count=20
+12-10 11:53:56.628  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:57.699  6013  6035 D EGL_emulation: app_time_stats: avg=37.36ms min=7.26ms max=432.29ms count=27
+12-10 11:53:57.730  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:58.551  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:53:58.955  6013  6035 D EGL_emulation: app_time_stats: avg=76.00ms min=6.45ms max=421.85ms count=15
+12-10 11:53:59.626  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:00.021  6013  6035 D EGL_emulation: app_time_stats: avg=36.71ms min=5.78ms max=424.03ms count=25
+12-10 11:54:00.629  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:01.024  6013  6035 D EGL_emulation: app_time_stats: avg=40.83ms min=7.45ms max=412.16ms count=23
+12-10 11:54:01.555  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:02.028  6013  6035 D EGL_emulation: app_time_stats: avg=39.77ms min=7.09ms max=416.97ms count=23
+12-10 11:54:02.472  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:03.052  6013  6035 D EGL_emulation: app_time_stats: avg=45.38ms min=7.48ms max=416.28ms count=21
+12-10 11:54:03.341  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:04.057  6013  6035 D EGL_emulation: app_time_stats: avg=44.59ms min=5.12ms max=416.02ms count=21
+12-10 11:54:04.473  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:05.089  6013  6035 D EGL_emulation: app_time_stats: avg=51.63ms min=6.56ms max=444.31ms count=18
+12-10 11:54:05.402  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:06.122  6013  6035 D EGL_emulation: app_time_stats: avg=41.06ms min=7.41ms max=387.71ms count=22
+12-10 11:54:06.643  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:07.136  6013  6035 D EGL_emulation: app_time_stats: avg=41.97ms min=7.44ms max=415.18ms count=21
+12-10 11:54:07.472  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:08.138  6013  6035 D EGL_emulation: app_time_stats: avg=41.07ms min=6.05ms max=405.34ms count=23
+12-10 11:54:08.508  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:09.145  6013  6035 D EGL_emulation: app_time_stats: avg=37.46ms min=6.41ms max=414.82ms count=23
+12-10 11:54:09.673  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:10.159  6013  6035 D EGL_emulation: app_time_stats: avg=47.06ms min=6.72ms max=413.02ms count=20
+12-10 11:54:10.654  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:11.198  6013  6035 D EGL_emulation: app_time_stats: avg=39.34ms min=6.20ms max=437.31ms count=24
+12-10 11:54:11.388  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:12.212  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:12.628  6013  6035 D EGL_emulation: app_time_stats: avg=81.24ms min=5.48ms max=419.59ms count=17
+12-10 11:54:13.263  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:13.632  6013  6035 D EGL_emulation: app_time_stats: avg=48.87ms min=7.61ms max=383.80ms count=19
+12-10 11:54:14.578  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:14.970  6013  6035 D EGL_emulation: app_time_stats: avg=32.78ms min=7.10ms max=390.71ms count=35
+12-10 11:54:15.735  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:16.130  6013  6035 D EGL_emulation: app_time_stats: avg=42.43ms min=8.11ms max=418.06ms count=25
+12-10 11:54:16.880  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:17.276  6013  6035 D EGL_emulation: app_time_stats: avg=37.39ms min=5.83ms max=419.36ms count=27
+12-10 11:54:18.063  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:18.431  6013  6035 D EGL_emulation: app_time_stats: avg=40.02ms min=6.33ms max=389.07ms count=26
+12-10 11:54:19.190  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:19.591  6013  6035 D EGL_emulation: app_time_stats: avg=36.92ms min=8.45ms max=422.20ms count=28
+12-10 11:54:20.251  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:20.658  6013  6035 D EGL_emulation: app_time_stats: avg=43.29ms min=7.56ms max=423.31ms count=22
+12-10 11:54:21.357  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:21.726  6013  6035 D EGL_emulation: app_time_stats: avg=47.35ms min=5.81ms max=397.52ms count=21
+12-10 11:54:22.570  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:22.940  6013  6035 D EGL_emulation: app_time_stats: avg=41.71ms min=6.55ms max=389.88ms count=27
+12-10 11:54:23.593  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:23.987  6013  6035 D EGL_emulation: app_time_stats: avg=52.93ms min=9.09ms max=412.08ms count=19
+12-10 11:54:24.574  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:24.998  6013  6035 D EGL_emulation: app_time_stats: avg=35.30ms min=6.38ms max=403.65ms count=25
+12-10 11:54:25.740  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:26.133  6013  6035 D EGL_emulation: app_time_stats: avg=39.32ms min=6.51ms max=419.78ms count=26
+12-10 11:54:26.611  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:27.134  6013  6035 D EGL_emulation: app_time_stats: avg=36.75ms min=5.89ms max=435.17ms count=24
+12-10 11:54:27.429  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:28.245  6013  6035 D EGL_emulation: app_time_stats: avg=46.92ms min=7.05ms max=430.09ms count=22
+12-10 11:54:28.280  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:29.165  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:29.573  6013  6035 D EGL_emulation: app_time_stats: avg=75.57ms min=7.88ms max=423.97ms count=17
+12-10 11:54:30.180  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:30.578  6013  6035 D EGL_emulation: app_time_stats: avg=35.29ms min=4.43ms max=417.78ms count=25
+12-10 11:54:31.047  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:31.618  6013  6035 D EGL_emulation: app_time_stats: avg=44.04ms min=5.75ms max=433.33ms count=22
+12-10 11:54:31.847  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:32.695  6013  6035 D EGL_emulation: app_time_stats: avg=47.45ms min=5.81ms max=432.57ms count=21
+12-10 11:54:32.757  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:33.701  6013  6035 D EGL_emulation: app_time_stats: avg=52.37ms min=5.42ms max=408.46ms count=18
+12-10 11:54:33.804  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:34.397  6013  6027 I ing.dshanywher: Background concurrent copying GC freed 278458(8519KB) AllocSpace objects, 0(0B) LOS objects, 49% free, 8610KB/16MB, paused 554us,97us total 108.328ms
+12-10 11:54:34.702  6013  6035 D EGL_emulation: app_time_stats: avg=32.28ms min=7.94ms max=398.54ms count=27
+12-10 11:54:35.097  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:35.709  6013  6035 D EGL_emulation: app_time_stats: avg=49.27ms min=6.00ms max=414.93ms count=19
+12-10 11:54:36.002  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:36.727  6013  6035 D EGL_emulation: app_time_stats: avg=48.79ms min=7.75ms max=398.29ms count=20
+12-10 11:54:36.943  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:37.746  6013  6035 D EGL_emulation: app_time_stats: avg=42.91ms min=6.30ms max=411.60ms count=22
+12-10 11:54:37.930  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:38.779  6013  6035 D EGL_emulation: app_time_stats: avg=47.70ms min=6.66ms max=431.10ms count=20
+12-10 11:54:39.027  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:39.779  6013  6035 D EGL_emulation: app_time_stats: avg=43.93ms min=7.36ms max=434.80ms count=20
+12-10 11:54:40.086  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:40.794  6013  6035 D EGL_emulation: app_time_stats: avg=50.24ms min=5.73ms max=415.54ms count=18
+12-10 11:54:40.990  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:41.805  6013  6035 D EGL_emulation: app_time_stats: avg=46.39ms min=7.48ms max=419.56ms count=21
+12-10 11:54:42.021  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:42.812  6013  6035 D EGL_emulation: app_time_stats: avg=48.34ms min=8.04ms max=416.10ms count=20
+12-10 11:54:43.215  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:43.837  6013  6035 D EGL_emulation: app_time_stats: avg=41.02ms min=6.75ms max=398.98ms count=23
+12-10 11:54:44.013  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:44.895  6013  6035 D EGL_emulation: app_time_stats: avg=44.65ms min=5.36ms max=417.72ms count=22
+12-10 11:54:44.935  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:45.912  6013  6035 D EGL_emulation: app_time_stats: avg=43.83ms min=4.59ms max=425.73ms count=22
+12-10 11:54:45.940  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:46.862  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:47.257  6013  6035 D EGL_emulation: app_time_stats: avg=57.84ms min=6.48ms max=419.49ms count=22
+12-10 11:54:47.689  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:48.258  6013  6035 D EGL_emulation: app_time_stats: avg=44.60ms min=5.24ms max=416.82ms count=21
+12-10 11:54:48.513  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:49.284  6013  6035 D EGL_emulation: app_time_stats: avg=40.57ms min=5.47ms max=433.68ms count=23
+12-10 11:54:49.482  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:50.281  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:50.681  6013  6035 D EGL_emulation: app_time_stats: avg=65.07ms min=6.95ms max=422.99ms count=20
+12-10 11:54:51.160  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:51.681  6013  6035 D EGL_emulation: app_time_stats: avg=43.68ms min=7.81ms max=415.85ms count=21
+12-10 11:54:52.207  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:52.684  6013  6035 D EGL_emulation: app_time_stats: avg=34.44ms min=6.40ms max=394.32ms count=26
+12-10 11:54:53.082  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:53.705  6013  6035 D EGL_emulation: app_time_stats: avg=43.25ms min=6.35ms max=419.99ms count=22
+12-10 11:54:53.968  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:54.709  6013  6035 D EGL_emulation: app_time_stats: avg=36.32ms min=6.20ms max=421.15ms count=25
+12-10 11:54:55.070  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:55.732  6013  6035 D EGL_emulation: app_time_stats: avg=61.26ms min=6.12ms max=447.73ms count=16
+12-10 11:54:55.778  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:56.738  6013  6035 D EGL_emulation: app_time_stats: avg=43.76ms min=7.33ms max=402.71ms count=21
+12-10 11:54:56.751  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:57.647  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:58.039  6013  6035 D EGL_emulation: app_time_stats: avg=74.88ms min=4.68ms max=422.98ms count=17
+12-10 11:54:58.561  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:54:59.046  6013  6035 D EGL_emulation: app_time_stats: avg=37.84ms min=5.78ms max=415.16ms count=24
+12-10 11:54:59.462  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:00.055  6013  6035 D EGL_emulation: app_time_stats: avg=39.96ms min=7.11ms max=416.01ms count=24
+12-10 11:55:00.370  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:01.123  6013  6035 D EGL_emulation: app_time_stats: avg=42.44ms min=5.35ms max=429.25ms count=23
+12-10 11:55:01.187  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:02.104  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:02.501  6013  6035 D EGL_emulation: app_time_stats: avg=62.59ms min=6.44ms max=415.52ms count=21
+12-10 11:55:02.913  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:03.502  6013  6035 D EGL_emulation: app_time_stats: avg=42.29ms min=6.04ms max=388.74ms count=22
+12-10 11:55:03.689  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:04.526  6013  6035 D EGL_emulation: app_time_stats: avg=35.37ms min=5.43ms max=401.83ms count=26
+12-10 11:55:04.723  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:05.556  6013  6035 D EGL_emulation: app_time_stats: avg=45.52ms min=6.56ms max=398.05ms count=20
+12-10 11:55:05.628  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:06.560  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:06.959  6013  6035 D EGL_emulation: app_time_stats: avg=54.84ms min=6.50ms max=426.26ms count=24
+12-10 11:55:07.494  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:07.997  6013  6035 D EGL_emulation: app_time_stats: avg=42.24ms min=6.75ms max=408.31ms count=23
+12-10 11:55:08.279  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:09.027  6013  6035 D EGL_emulation: app_time_stats: avg=38.70ms min=6.71ms max=415.73ms count=24
+12-10 11:55:09.308  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:10.052  6013  6035 D EGL_emulation: app_time_stats: avg=41.65ms min=6.32ms max=402.64ms count=22
+12-10 11:55:10.437  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:11.078  6013  6035 D EGL_emulation: app_time_stats: avg=41.23ms min=7.31ms max=407.33ms count=23
+12-10 11:55:11.515  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:12.087  6013  6035 D EGL_emulation: app_time_stats: avg=43.99ms min=4.97ms max=424.75ms count=21
+12-10 11:55:12.311  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:13.144  6013  6035 D EGL_emulation: app_time_stats: avg=55.69ms min=6.37ms max=433.15ms count=18
+12-10 11:55:13.185  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:14.155  6013  6035 D EGL_emulation: app_time_stats: avg=50.95ms min=8.12ms max=422.40ms count=19
+12-10 11:55:14.175  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:14.947  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:15.334  6013  6035 D EGL_emulation: app_time_stats: avg=94.62ms min=6.33ms max=424.23ms count=12
+12-10 11:55:16.087  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:16.468  6013  6035 D EGL_emulation: app_time_stats: avg=38.73ms min=5.63ms max=413.71ms count=27
+12-10 11:55:17.037  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:17.481  6013  6035 D EGL_emulation: app_time_stats: avg=40.23ms min=6.95ms max=434.34ms count=23
+12-10 11:55:17.938  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:18.514  6013  6035 D EGL_emulation: app_time_stats: avg=45.71ms min=7.78ms max=402.94ms count=20
+12-10 11:55:19.195  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:19.609  6013  6035 D EGL_emulation: app_time_stats: avg=51.91ms min=10.33ms max=441.00ms count=20
+12-10 11:55:20.234  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:20.650  6013  6035 D EGL_emulation: app_time_stats: avg=44.38ms min=5.32ms max=431.09ms count=22
+12-10 11:55:21.485  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:21.864  6013  6035 D EGL_emulation: app_time_stats: avg=37.88ms min=7.03ms max=405.23ms count=28
+12-10 11:55:22.557  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:22.952  6013  6035 D EGL_emulation: app_time_stats: avg=41.94ms min=8.21ms max=415.93ms count=24
+12-10 11:55:23.592  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:24.022  6013  6035 D EGL_emulation: app_time_stats: avg=46.16ms min=7.94ms max=414.00ms count=21
+12-10 11:55:24.650  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:25.045  6013  6035 D EGL_emulation: app_time_stats: avg=46.85ms min=5.41ms max=423.37ms count=20
+12-10 11:55:25.736  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:26.132  6013  6035 D EGL_emulation: app_time_stats: avg=42.08ms min=6.41ms max=423.17ms count=24
+12-10 11:55:26.709  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:27.163  6013  6035 D EGL_emulation: app_time_stats: avg=39.38ms min=6.55ms max=422.69ms count=23
+12-10 11:55:27.543  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:28.176  6013  6035 D EGL_emulation: app_time_stats: avg=42.81ms min=4.91ms max=405.24ms count=22
+12-10 11:55:28.370  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:29.187  6013  6035 D EGL_emulation: app_time_stats: avg=61.25ms min=7.89ms max=425.65ms count=16
+12-10 11:55:29.218  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:30.192  6013  6035 D EGL_emulation: app_time_stats: avg=46.69ms min=6.52ms max=438.94ms count=20
+12-10 11:55:30.217  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:31.227  6013  6035 D EGL_emulation: app_time_stats: avg=40.72ms min=8.94ms max=416.86ms count=24
+12-10 11:55:31.266  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:32.273  6013  6035 D EGL_emulation: app_time_stats: avg=41.16ms min=7.31ms max=417.39ms count=23
+12-10 11:55:32.344  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:33.275  6013  6035 D EGL_emulation: app_time_stats: avg=37.49ms min=7.19ms max=389.78ms count=25
+12-10 11:55:33.498  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:34.321  6013  6035 D EGL_emulation: app_time_stats: avg=53.04ms min=5.14ms max=433.86ms count=19
+12-10 11:55:34.364  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:35.303  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:35.702  6013  6035 D EGL_emulation: app_time_stats: avg=68.92ms min=7.95ms max=429.63ms count=19
+12-10 11:55:36.316  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:36.720  6013  6035 D EGL_emulation: app_time_stats: avg=39.36ms min=6.09ms max=418.43ms count=23
+12-10 11:55:37.634  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:38.009  6013  6035 D EGL_emulation: app_time_stats: avg=33.84ms min=6.83ms max=401.36ms count=34
+12-10 11:55:38.679  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:39.066  6013  6035 D EGL_emulation: app_time_stats: avg=45.77ms min=5.98ms max=422.04ms count=22
+12-10 11:55:39.687  6013  6013 D InsetsController: show(ime(), fromIme=true)
+12-10 11:55:40.088  6013  6035 D EGL_emulation: app_time_stats: avg=45.46ms min=7.05ms max=419.16ms count=20
+12-10 11:55:41.148  6013  6035 D EGL_emulation: app_time_stats: avg=53.50ms min=9.81ms max=347.49ms count=19
+12-10 11:55:42.464  6013  6035 D EGL_emulation: app_time_stats: avg=83.74ms min=8.91ms max=516.24ms count=15
+12-10 11:55:43.472  6013  6035 D EGL_emulation: app_time_stats: avg=503.80ms min=502.21ms max=505.39ms count=2
+12-10 11:55:44.484  6013  6035 D EGL_emulation: app_time_stats: avg=505.52ms min=502.85ms max=508.19ms count=2
+12-10 11:55:45.498  6013  6035 D EGL_emulation: app_time_stats: avg=506.93ms min=500.17ms max=513.69ms count=2
+12-10 11:55:46.519  6013  6035 D EGL_emulation: app_time_stats: avg=510.27ms min=505.11ms max=515.42ms count=2
+12-10 11:55:47.535  6013  6035 D EGL_emulation: app_time_stats: avg=507.82ms min=502.99ms max=512.64ms count=2
+12-10 11:55:48.545  6013  6035 D EGL_emulation: app_time_stats: avg=504.98ms min=498.66ms max=511.30ms count=2
+12-10 11:55:49.564  6013  6035 D EGL_emulation: app_time_stats: avg=43.51ms min=6.78ms max=504.47ms count=21
+12-10 11:55:50.569  6013  6035 D EGL_emulation: app_time_stats: avg=45.41ms min=13.70ms max=77.09ms count=22
+12-10 11:55:50.606  6013  6027 I ing.dshanywher: Background concurrent copying GC freed 247415(8737KB) AllocSpace objects, 1(84KB) LOS objects, 49% free, 9227KB/18MB, paused 927us,462us total 243.847ms
+12-10 11:55:51.588  6013  6035 D EGL_emulation: app_time_stats: avg=46.21ms min=26.66ms max=82.42ms count=22
+12-10 11:55:52.609  6013  6035 D EGL_emulation: app_time_stats: avg=44.06ms min=20.04ms max=66.03ms count=23
+12-10 11:55:53.625  6013  6035 D EGL_emulation: app_time_stats: avg=45.78ms min=18.17ms max=64.07ms count=22
+12-10 11:55:54.632  6013  6035 D EGL_emulation: app_time_stats: avg=41.85ms min=23.55ms max=65.75ms count=24
+12-10 11:55:55.638  6013  6035 D EGL_emulation: app_time_stats: avg=42.80ms min=20.21ms max=82.33ms count=23
+12-10 11:55:56.655  6013  6035 D EGL_emulation: app_time_stats: avg=40.18ms min=18.64ms max=74.98ms count=25
+12-10 11:55:57.679  6013  6035 D EGL_emulation: app_time_stats: avg=40.29ms min=19.44ms max=69.58ms count=25
+12-10 11:55:58.701  6013  6035 D EGL_emulation: app_time_stats: avg=46.37ms min=22.74ms max=64.74ms count=22
+12-10 11:55:59.707  6013  6035 D EGL_emulation: app_time_stats: avg=39.97ms min=16.88ms max=58.02ms count=25
+12-10 11:56:00.727  6013  6035 D EGL_emulation: app_time_stats: avg=43.45ms min=13.41ms max=86.31ms count=23
+12-10 11:56:01.735  6013  6035 D EGL_emulation: app_time_stats: avg=21.51ms min=7.63ms max=190.03ms count=40
+12-10 11:56:02.756  6013  6035 D EGL_emulation: app_time_stats: avg=29.57ms min=8.79ms max=49.05ms count=33
+12-10 11:56:03.761  6013  6035 D EGL_emulation: app_time_stats: avg=28.51ms min=16.57ms max=44.17ms count=35
+12-10 11:56:04.796  6013  6035 D EGL_emulation: app_time_stats: avg=31.15ms min=18.69ms max=49.75ms count=33
+12-10 11:56:05.120  6013  6190 D EGL_emulation: eglCreateContext: 0x72a408cbc250: maj 3 min 0 rcv 3
+12-10 11:56:06.069  6013  6035 D EGL_emulation: app_time_stats: avg=140.50ms min=17.18ms max=501.92ms count=9
+12-10 11:56:07.089  6013  6035 D EGL_emulation: app_time_stats: avg=56.41ms min=10.10ms max=398.67ms count=17
+12-10 11:56:08.102  6013  6035 D EGL_emulation: app_time_stats: avg=506.41ms min=498.78ms max=514.05ms count=2
+12-10 11:56:09.106  6013  6035 D EGL_emulation: app_time_stats: avg=29.08ms min=5.96ms max=519.05ms count=28
+12-10 11:56:09.143  6013  6026 I ing.dshanywher: JIT allocated 58KB for compiled code of void work.keepwriting.dshanywhere.TeamPageKt.TeamPage(boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.TeamHome$Team, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function1, androidx.compose.foundation.lazy.LazyListState, java.lang.String, kotlin.jvm.functions.Function1, java.util.List, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, java.util.List, kotlin.jvm.functions.Function1, boolean, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int, int, int, int)
+12-10 11:56:09.144  6013  6026 I ing.dshanywher: Compiler allocated 9780KB to compile void work.keepwriting.dshanywhere.TeamPageKt.TeamPage(boolean, kotlin.jvm.functions.Function0, work.keepwriting.core.TeamHome$Team, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function0, kotlin.jvm.functions.Function0, work.keepwriting.dshanywhere.ManageApi, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function1, androidx.compose.foundation.lazy.LazyListState, java.lang.String, kotlin.jvm.functions.Function1, java.util.List, kotlin.jvm.functions.Function2, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function3, kotlin.jvm.functions.Function0, java.util.List, kotlin.jvm.functions.Function1, boolean, kotlin.jvm.functions.Function1, kotlin.jvm.functions.Function1, androidx.compose.runtime.Composer, int, int, int, int)
+12-10 11:18:10.408   566   596 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=-1: installPackageLI
+12-10 11:18:10.569   566   622 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: pkg removed
+12-10 11:18:10.743   566  2058 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 4332
+12-10 11:18:11.756   566   597 I ActivityManager: Start proc 4431:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-10 11:18:28.220   566   597 I ActivityManager: Start proc 4567:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0ai9000 for  {work.keepwriting.dshanywhere/org.chromium.content.app.SandboxedProcessService0:0}
+12-10 11:19:33.407   566  3261 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 4925
+12-10 11:19:33.409   566  3261 I ActivityManager: Killing 4431:work.keepwriting.dshanywhere/u0a145 (adj 0): stop work.keepwriting.dshanywhere due to from pid 4925
+12-10 11:19:33.491   566  3598 V ActivityManager: Got obituary of 4431:work.keepwriting.dshanywhere
+12-10 11:19:34.524   566   597 I ActivityManager: Start proc 4936:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-10 11:20:40.040   566   597 I ActivityManager: Start proc 5283:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i1 for  {work.keepwriting.dshanywhere/org.chromium.content.app.SandboxedProcessService0:0}
+12-10 11:35:21.570   566  3915 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 5774
+12-10 11:35:21.572   566  3915 I ActivityManager: Killing 4936:work.keepwriting.dshanywhere/u0a145 (adj 0): stop work.keepwriting.dshanywhere due to from pid 5774
+12-10 11:35:21.623   566  3670 V ActivityManager: Got obituary of 4936:work.keepwriting.dshanywhere
+12-10 11:47:14.012   566   597 I ActivityManager: Start proc 6013:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-10 11:47:31.332   566   597 I ActivityManager: Start proc 6154:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i2 for  {work.keepwriting.dshanywhere/org.chromium.content.app.SandboxedProcessService0:0}
+12-10 11:52:15.000   566   597 I ActivityManager: Start proc 6899:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:1/u0i3 for  {work.keepwriting.dshanywhere/org.chromium.content.app.SandboxedProcessService0:1}
+12-10 11:56:04.893   566   597 I ActivityManager: Start proc 9884:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:2/u0i4 for  {work.keepwriting.dshanywhere/org.chromium.content.app.SandboxedProcessService0:2}
+
+== AndroidRuntime 记录（全部应用）==
+12-10 11:15:15.059   365   365 D AndroidRuntime: >>>>>> START com.android.internal.os.ZygoteInit uid 0 <<<<<<
+12-10 11:15:15.068   365   365 I AndroidRuntime: Using default boot image
+12-10 11:15:15.068   365   365 I AndroidRuntime: Leaving lock profiling enabled
+12-10 11:15:26.501   775   775 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-10 11:15:49.752  2867  2884 I AndroidRuntime: VM exiting with result code 0, cleanup skipped.
+12-10 11:18:21.206  4488  4488 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-10 11:18:21.249  4488  4488 I AndroidRuntime: Using default boot image
+12-10 11:18:21.250  4488  4488 I AndroidRuntime: Leaving lock profiling enabled
+12-10 11:18:21.595  4488  4488 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-10 11:18:22.862  4488  4488 D AndroidRuntime: Shutting down VM
+12-10 11:18:24.176  4511  4511 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-10 11:18:24.179  4511  4511 I AndroidRuntime: Using default boot image
+12-10 11:18:24.179  4511  4511 I AndroidRuntime: Leaving lock profiling enabled
+12-10 11:18:24.261  4511  4511 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-10 11:18:25.360  4511  4511 D AndroidRuntime: Shutting down VM
+12-10 11:18:47.009  4716  4716 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-10 11:18:47.013  4716  4716 I AndroidRuntime: Using default boot image
+12-10 11:18:47.014  4716  4716 I AndroidRuntime: Leaving lock profiling enabled
+12-10 11:18:47.171  4716  4716 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-10 11:18:48.681  4716  4716 D AndroidRuntime: Shutting down VM
+12-10 11:18:53.031  4775  4775 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-10 11:18:53.048  4775  4775 I AndroidRuntime: Using default boot image
+12-10 11:18:53.051  4775  4775 I AndroidRuntime: Leaving lock profiling enabled
+12-10 11:18:53.184  4775  4775 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-10 11:18:54.324  4775  4775 D AndroidRuntime: Shutting down VM
+12-10 11:18:55.802  4796  4796 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-10 11:18:55.805  4796  4796 I AndroidRuntime: Using default boot image
+12-10 11:18:55.805  4796  4796 I AndroidRuntime: Leaving lock profiling enabled
+12-10 11:18:56.230  4796  4796 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-10 11:18:57.494  4796  4796 D AndroidRuntime: Shutting down VM
+12-10 11:19:23.901  4875  4875 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-10 11:19:23.907  4875  4875 I AndroidRuntime: Using default boot image
+12-10 11:19:23.909  4875  4875 I AndroidRuntime: Leaving lock profiling enabled
+12-10 11:19:24.156  4875  4875 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-10 11:19:26.008  4875  4875 D AndroidRuntime: Shutting down VM
+12-10 11:19:30.821  4902  4902 D AndroidRuntime: >>>>>> START com.android.internal.os.RuntimeInit uid 2000 <<<<<<
+12-10 11:19:30.824  4902  4902 I AndroidRuntime: Using default boot image
+12-10 11:19:30.824  4902  4902 I AndroidRuntime: Leaving lock profiling enabled
+12-10 11:19:30.900  4902  4902 D AndroidRuntime: Calling main entry com.android.commands.uiautomator.Launcher
+12-10 11:19:32.005  4902  4902 D AndroidRuntime: Shutting down VM
+
+致命异常行数（全文转储，检索关键字见任务命令）: 0

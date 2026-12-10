@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: ds-bot-6c452f
+  title: DS-Bot 请求体在各端各自手拼：一端发现契约误用时同轮逐端核对并修掉同类写法
+category: coding
+status: active
+created_at: '2026-12-09T14:19:35.305Z'
+updated_at: '2026-12-09T14:19:35.305Z'
+context: 修复 Android 群聊逐成员停止把 roomId 写死为空串（fix-room-stop-entries）时，已经在 dsbot-api 的 stop-work-room-id 规则依据里记下 macOS 群聊视图的 stopMember 有同样写法，但没有同轮修复，也没有开跟进变更
+observation: macOS 的缺陷随 1.16.0 与 1.16.1 两个版本继续发布，直到用户主动要求才在 fix-macos-stop-member-room-id 修复；规则依据里的一句记录没有转化成任何任务
+takeaway: 修复某一端的 DS-Bot 请求体契约误用时，同一个端点在其余各端的构造要在同轮逐端核对；发现同类写法就同轮修掉，或当场开一个待办变更并明确告知用户。只写在规则依据或汇报里不算跟进
+applies_when: 修复某端客户端对 DS-Bot（或任何跨端共用）接口的请求体、端点或参数语义的缺陷，并且其他端有同名或同端点的调用时
+occurrences:
+  - origin: fix-macos-stop-member-room-id
+    date: '2026-12-09'
+    evidence: fix-room-stop-entries（2026-12-09）只在 tech/dsbot-api.yaml 的 stop-work-room-id 依据里记录 macOS 同样写死空串；macos/App/Sources/DshAnywhereApp/RoomChatModel.swift 的 stopMember 直到 fix-macos-stop-member-room-id 才改为带真实群 id

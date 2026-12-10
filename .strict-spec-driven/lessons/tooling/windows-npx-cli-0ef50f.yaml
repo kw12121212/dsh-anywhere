@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: windows-npx-cli-0ef50f
+  title: Windows 上经 npx 给 CLI 传含换行的参数：换行之后的内容被丢弃而命令仍报成功
+category: tooling
+status: active
+created_at: '2026-12-09T18:03:51.712Z'
+updated_at: '2026-12-09T18:03:51.712Z'
+context: 2026-12-10 在 Windows Git Bash 会话里用 npx strict-spec-cli generate offline-viewing tasks 的 --text 参数把执行记录追加到任务文案上，文本由脚本拼成「原文、换行、追加记录」。
+observation: 命令输出 replaced:true、valid:true，但 tasks.yaml 里的文案没有任何变化：参数在第一个换行处被截断，CLI 收到的只有换行之前的原文；换成不含换行的单行文本后立即写入成功。另有一次把带引号的 YAML 标量原样当作文本传回，文案里多出了一层引号。
+takeaway: 在 Windows 上经 npx（或任何经过 cmd.exe 的入口）给 CLI 传长文本参数时保持单行，原文与追加内容用空格拼接；每次写完都回到文件里确认这段内容确实存在（例如检索记录开头的几十个字），不要以命令成功退出为准。
+applies_when: 在 Windows Git Bash 或 PowerShell 里经 npx 或 cmd 向 CLI 传递由多段拼成的自由文本参数（证据记录、提案文案、说明）时。
+occurrences:
+  - origin: offline-viewing
+    date: '2026-12-10'
+    evidence: strict-spec-cli generate offline-viewing tasks 的十余次调用全部报 replaced:true，而 tasks.yaml 里带【已执行】标记的记录数始终是 1；改成单行后记录数变为 10。

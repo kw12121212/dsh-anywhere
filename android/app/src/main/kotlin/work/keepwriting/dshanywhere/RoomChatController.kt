@@ -46,10 +46,26 @@ class RoomChatController(
     private val imageLimits: () -> work.keepwriting.core.StagedAttachments.Limits = { work.keepwriting.core.StagedAttachments.Limits() },
     /** 写操作成功或 bot/stale 后的静默 state 补拉（用于 0.4.3 停靠区 userQuestions 状态同步）。 */
     private val onStateRefresh: (() -> Unit)? = null,
+    /**
+     * 离线发送队列（chat-offline-send-queue）：离线查看时发送的纯文字群消息经它入队，联网后由外壳补发。
+     * 缺省为 null——离线时不排队，行为同以前。
+     */
+    private val sendQueue: work.keepwriting.core.SendQueue.Access? = null,
 ) {
     data class Row(val key: Long, val item: ChatRender.Item)
 
     var rows by mutableStateOf<List<Row>>(emptyList())
+        private set
+
+    /** 离线查看中的提示文案（offline-viewing）：外壳在不可达期间写入、恢复在线后清空；见 ChatController.offlineHint。 */
+    var offlineHint by mutableStateOf<String?>(null)
+
+    /** 离线查看中打开群聊失败且没有任何可显示的内容时存这里的离线提示，页面在中央显示它；其余情况为 null。 */
+    var offlineEmptyText by mutableStateOf<String?>(null)
+        private set
+
+    /** 首屏读取在途且当前没有任何可显示的内容（见 ChatController.openingEmpty）。 */
+    var openingEmpty by mutableStateOf(false)
         private set
 
     /**
@@ -69,8 +85,17 @@ class RoomChatController(
         private set
     var busy by mutableStateOf(false)
         private set
-    var notice by mutableStateOf<String?>(null)
-        private set
+    /** 「当前提示是离线队列已满」的标记：恢复在线时要撤掉这条提示；比对文案的话，切换语言后就对不上了。 */
+    private var noticeIsQueueFull = false
+    private val noticeState = mutableStateOf<String?>(null)
+
+    /** 底部提示。经 setter 换文案时上面的标记一并清掉，标记只由 [showQueueFullNotice] 留下。 */
+    var notice: String?
+        get() = noticeState.value
+        private set(value) {
+            noticeIsQueueFull = false
+            noticeState.value = value
+        }
     var announcement by mutableStateOf<String?>(null)
         private set
     var canLoadEarlier by mutableStateOf(false)
@@ -237,6 +262,7 @@ class RoomChatController(
                 notice = null
                 noticeIsLoadError = false
             }
+            offlineEmptyText = null
             running = emptyList()
             stoppingMembers = emptySet()
             stoppingRoom = false
@@ -256,12 +282,14 @@ class RoomChatController(
             else -> return // 在途：已排队一次或忽略
         }
         openPending = true
+        openingEmpty = rows.isEmpty()
         val reqKey = keyOf(id)
         val afterTip = if (rows.isNotEmpty() && cache[reqKey] != null) roomMeta[reqKey]?.tip else null
         readApi("room-chat", RoomChat.roomChatRequest(id, afterTipJson = afterTip?.let(work.keepwriting.core.LiveSync::tipJson))) { res ->
             val fin = flight.finish(gen)
             if (fin.stale || roomId != id) return@readApi
             openPending = false
+            openingEmpty = false
             val wasEmpty = rows.isEmpty()
             when (res) {
                 is DsbotApi.Result.Ok -> {
@@ -306,6 +334,7 @@ class RoomChatController(
                         }
                         if (!dup) appendItem(extra)
                     }
+                    offlineEmptyText = null
                     if (noticeIsLoadError) {
                         notice = null
                         noticeIsLoadError = false
@@ -322,7 +351,12 @@ class RoomChatController(
                 }
                 is DsbotApi.Result.Failure -> {
                     liveInFlight.clear()
-                    notice = tr("加载群聊失败（网络）", "Could not load group chat (network)")
+                    // 离线查看中且没有任何可显示的内容：本地库与内存都没有这个群的缓存，不是加载失败——
+                    // 页面中央显示离线提示（RoomChatPage），这里不再给底部的小字
+                    val hint = offlineHint
+                    val offlineEmpty = if (hint != null && rows.isEmpty()) hint else null
+                    offlineEmptyText = offlineEmpty
+                    notice = if (offlineEmpty != null) null else tr("加载群聊失败（网络）", "Could not load group chat (network)")
                     noticeIsLoadError = true
                     onLoadFailure?.invoke("network")
                 }
@@ -384,8 +418,26 @@ class RoomChatController(
         private set
 
     private fun refreshOutboxView() {
-        outbox = roomId?.let { outboxStore.entries(keyOf(it)) } ?: emptyList()
+        // 离线队列的行映射成发送箱行一并显示，按各行在内存发送箱计数器里的顺序号排先后（chat-offline-send-queue）
+        val key = roomId?.let { keyOf(it) }
+        val queued = key?.let { k -> sendQueue?.rows(k).orEmpty() } ?: emptyList()
+        queued.maxOfOrNull { it.outboxId }?.let(outboxStore::reserveUpTo)
+        val own = key?.let { outboxStore.entries(it) } ?: emptyList()
+        outbox = (own.map { it.id to it } + queued.map { it.outboxId to work.keepwriting.core.SendQueue.run { it.toEntry() } })
+            .sortedBy { it.first }
+            .map { it.second }
     }
+
+    /** 队列有变化（入队、补发推进、删除）：重画合并后的发送箱。外壳在 executor 线程上调用。 */
+    fun onSendQueueChanged() {
+        refreshOutboxView()
+    }
+
+    /** 当前群队列里已经发出过的行（已发送待确认、未发送）：与服务端用户行一起对账。排队中的行请求从未发出，不参与。 */
+    private fun attemptedQueueRows(): List<work.keepwriting.core.SendQueue.Row> =
+        roomId?.let { id -> sendQueue?.rows(keyOf(id)).orEmpty() }?.filter {
+            it.state == work.keepwriting.core.SendQueue.State.SENT || it.state == work.keepwriting.core.SendQueue.State.FAILED
+        } ?: emptyList()
 
     /**
      * 群聊的对账依据：真实 room-chat 的用户行没有 seq（实测 {id, kind:user, text, time}），以服务端 time
@@ -412,13 +464,97 @@ class RoomChatController(
 
     private fun reconcileOutbox() {
         val id = roomId ?: return
-        if (outboxStore.reconcile(keyOf(id), pageUserRows).isNotEmpty()) refreshOutboxView()
+        val key = keyOf(id)
+        val queued = attemptedQueueRows()
+        if (queued.isEmpty()) {
+            if (outboxStore.reconcile(key, pageUserRows).isNotEmpty()) refreshOutboxView()
+            return
+        }
+        val own = outboxStore.entries(key).filter { it.state != work.keepwriting.core.Outbox.State.QUEUED }
+        val pending = own.map { work.keepwriting.core.Outbox.Pending(it.text, it.window, it.state == work.keepwriting.core.Outbox.State.FAILED) } +
+            queued.map { work.keepwriting.core.Outbox.Pending(it.text, it.window, it.state == work.keepwriting.core.SendQueue.State.FAILED) }
+        val hit = work.keepwriting.core.Outbox.matchPending(pending, pageUserRows)
+        var changed = false
+        for (i in own.indices) {
+            if (hit[i]) changed = outboxStore.remove(own[i].id) || changed
+        }
+        for (j in queued.indices) {
+            if (hit[own.size + j]) sendQueue?.remove(queued[j].outboxId)
+        }
+        if (changed) refreshOutboxView()
+    }
+
+    /** 「离线队列已满」的提示文案：发送处与结束离线查看处共用。 */
+    private fun offlineQueueFullNotice() = tr("离线排队的消息已满（200 条），请先删除一些", "The offline queue is full (200). Delete some queued messages first")
+
+    private fun showQueueFullNotice() {
+        noticeState.value = offlineQueueFullNotice()
+        noticeIsQueueFull = true
+        noticeIsLoadError = false
+    }
+
+    /**
+     * 结束离线查看（外壳恢复在线时调用）：恢复在线后队列会自动补发，「离线队列已满」的提示不再成立，一并撤掉；
+     * 其余提示是用户上一步操作的结果，留给下一次操作更新。
+     */
+    fun leaveOfflineViewing() {
+        offlineHint = null
+        if (noticeIsQueueFull) notice = null
+    }
+
+    /**
+     * 离线缓存被用户清除（外壳在写线程清完库后调用，executor 线程执行）：丢弃全部页缓存、滚动记忆与
+     * 页元数据（增量游标随缓存一并失效），当前显示的行不变。
+     */
+    fun clearOfflineCaches() {
+        execute(Runnable {
+            cache.clear()
+            scrollMemory.clear()
+            roomMeta.clear()
+        })
     }
 
     /** 群消息提交：进入发送箱后经 session/prompt（或 0.4.3 带暂存附件时走 send；@提及/引用都在文本中）。 */
     fun send(text: String): Boolean {
         if (roomId == null) return false
+        // 离线查看中纯文字消息排队等联网后补发（chat-offline-send-queue）；队列已满时拒绝并保留输入内容
+        if (offlineHint != null && sendQueue?.isFull == true) {
+            showQueueFullNotice()
+            return false
+        }
         execute(Runnable { enqueue(text, text, emptyList()) })
+        return true
+    }
+
+    /**
+     * 离线查看中把一条纯文字群消息排进离线队列（chat-offline-send-queue）：请求发不出去，联网后自动补发。
+     * 同步预检之后队列刚好被占满时返回 false，调用方改走原来的发送流程；落盘时才发现已满也一样，不悄悄丢掉用户写的内容。
+     */
+    private fun queueOffline(id: String, text: String): Boolean {
+        val queue = sendQueue ?: return false
+        if (offlineHint == null) return false
+        if (queue.isFull) return false
+        queue.enqueue(
+            work.keepwriting.core.SendQueue.Draft(
+                outboxId = outboxStore.reserveId(),
+                chatKey = keyOf(id),
+                chatId = id,
+                sessionId = id,
+                text = text,
+                display = text,
+                window = window(),
+                requestId = java.util.UUID.randomUUID().toString(),
+                mode = null,
+                via = work.keepwriting.core.SendQueue.Via.PROMPT,
+            ),
+        ) { ok ->
+            if (ok) {
+                refreshOutboxView()
+                sendScrollSignal++
+            } else {
+                enqueue(text, text, emptyList())
+            }
+        }
         return true
     }
 
@@ -435,6 +571,8 @@ class RoomChatController(
             notice = tr("群会话未就绪，稍候再发", "Group session not ready, try again shortly")
             return
         }
+        // 纯文字消息在离线查看中排队；带附件的消息在外层已被拒绝，不会走到这里
+        if (receipts.isEmpty() && stagedImages.isEmpty() && stagedFiles.isEmpty() && queueOffline(id, text)) return
         val entry = outboxStore.add(
             chatKey = keyOf(id),
             text = text,
@@ -487,12 +625,7 @@ class RoomChatController(
             }
             return
         }
-        val request = work.keepwriting.core.AttachmentMessages.promptRequest(
-            requestId = entry.requestId ?: java.util.UUID.randomUUID().toString(),
-            sessionId = sessionId,
-            receiptIds = entry.receipts,
-            text = if (entry.receipts.isEmpty()) entry.text else entry.text.trim(),
-        )
+        val request = promptRequest(sessionId, entry.text, entry.receipts, entry.requestId)
         rpcCall("session/prompt", request) { res ->
             if (res is work.keepwriting.core.DshMux.Result.Err) {
                 outboxStore.setState(entry.id, work.keepwriting.core.Outbox.State.FAILED)
@@ -511,9 +644,64 @@ class RoomChatController(
         }
     }
 
-    /** 点按「未发送」重试：只在未发送状态下重新发出一次。 */
+    /** 文字（或旧版附件）群消息的 session/prompt 请求体；在线发送、手动重试与离线补发共用。 */
+    private fun promptRequest(sessionId: String, text: String, receiptIds: List<String>, requestId: String?): String =
+        work.keepwriting.core.AttachmentMessages.promptRequest(
+            requestId = requestId ?: java.util.UUID.randomUUID().toString(),
+            sessionId = sessionId,
+            receiptIds = receiptIds,
+            text = if (receiptIds.isEmpty()) text else text.trim(),
+        )
+
+    /**
+     * 补发一条离线排队的群消息（chat-offline-send-queue）：请求体与在线发送同一段代码，发往入队时记下的群会话，
+     * 结果三态交回外壳的补发循环。不走内存发送箱，也不在这里改队列状态。
+     */
+    fun dispatchQueued(row: work.keepwriting.core.SendQueue.Row, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        execute(Runnable {
+            if (row.via != work.keepwriting.core.SendQueue.Via.PROMPT) {
+                onDone(work.keepwriting.core.SendOutcome.REJECTED)
+                return@Runnable
+            }
+            rpcCall("session/prompt", promptRequest(row.sessionId, row.text, emptyList(), row.requestId)) { res ->
+                val outcome = when {
+                    res is work.keepwriting.core.DshMux.Result.Ok -> {
+                        // 群的 feed 不推用户消息：群正开着时成功后立即重读群页让服务端用户行确认这条排队行，并给一次轻触感
+                        if (roomId == row.chatId) {
+                            sentSignal++
+                            openOnExecutor(row.sessionId, keepStream = true)
+                        }
+                        work.keepwriting.core.SendOutcome.SENT
+                    }
+                    // mux 通道把断连、超时等传输层失败统一报成 gateway/closed
+                    res is work.keepwriting.core.DshMux.Result.Err && res.code == "gateway/closed" ->
+                        work.keepwriting.core.SendOutcome.CONNECTION_LOST
+                    else -> work.keepwriting.core.SendOutcome.REJECTED
+                }
+                // 补发失败的提示只给正开着这个群的人看：行本身已经转成「未发送，点按重试」
+                if (outcome != work.keepwriting.core.SendOutcome.SENT && roomId == row.chatId) {
+                    notice = if (outcome == work.keepwriting.core.SendOutcome.REJECTED) {
+                        tr("排队消息发送失败，可点按重试", "A queued message could not be sent. Tap to retry")
+                    } else {
+                        tr("排队消息发送失败（网络），可点按重试", "A queued message could not be sent (network). Tap to retry")
+                    }
+                    noticeIsLoadError = false
+                }
+                onDone(outcome)
+            }
+        })
+    }
+
+    /** 点按「未发送」重试：只在未发送状态下重新发出一次。队列里的未发送行先移出队列，再按在线流程重发。 */
     fun retryOutbox(id: Long) {
         execute(Runnable {
+            if (work.keepwriting.core.SendQueue.isQueueEntry(id)) {
+                val queue = sendQueue ?: return@Runnable
+                queue.takeFailed(work.keepwriting.core.SendQueue.outboxIdOf(id)) { row ->
+                    if (row != null) retryFromQueue(row)
+                }
+                return@Runnable
+            }
             val entry = outboxStore.get(id) ?: return@Runnable
             if (entry.state != work.keepwriting.core.Outbox.State.FAILED) return@Runnable
             val room = roomId ?: return@Runnable
@@ -524,8 +712,36 @@ class RoomChatController(
         })
     }
 
+    /** 队列里的未发送行重试：带着原来的行号与 requestId 放回内存发送箱，之后与在线发送完全一样。 */
+    private fun retryFromQueue(row: work.keepwriting.core.SendQueue.Row) {
+        val room = roomId ?: return
+        if (row.chatKey != keyOf(room)) return // 只重试当前群的行
+        val entry = outboxStore.restore(
+            work.keepwriting.core.Outbox.Entry(
+                id = row.outboxId,
+                chatKey = row.chatKey,
+                text = row.text,
+                display = row.display,
+                receipts = emptyList(),
+                state = work.keepwriting.core.Outbox.State.SENDING,
+                window = row.window,
+                requestId = row.requestId,
+                // 按本群的在线通道发（纯文字群消息走 session/prompt），不看入队时记下的通道
+                useBotSend = false,
+                mode = row.mode,
+            ),
+        )
+        refreshOutboxView()
+        dispatch(entry, room)
+    }
+
+    /** 删除本地行：丢弃，不发送。队列里的行（排队中、已发送、未发送）从队列删除。 */
     fun deleteOutbox(id: Long) {
         execute(Runnable {
+            if (work.keepwriting.core.SendQueue.isQueueEntry(id)) {
+                sendQueue?.remove(work.keepwriting.core.SendQueue.outboxIdOf(id))
+                return@Runnable
+            }
             if (outboxStore.remove(id)) refreshOutboxView()
         })
     }
@@ -736,6 +952,13 @@ class RoomChatController(
     /** 发送：有附件时要求全部 ready，0.4.3/send-images 经 send 提交，旧远端经 session/prompt 提交。 */
     fun sendOrAttach(text: String): Boolean {
         if (attachments.isEmpty()) return send(text)
+        // 离线查看中带附件的消息不排队（chat-offline-send-queue）：附件必须先上传到服务器换回执，离线时上传不了；
+        // 文字与附件都留在输入框，输入内容不丢
+        if (sendQueue != null && offlineHint != null) {
+            notice = tr("离线时暂不支持发送附件，联网后再发", "Attachments can't be sent while offline. Send them once you are back online")
+            noticeIsLoadError = false
+            return false
+        }
         if (roomId == null) {
             notice = tr("群会话未就绪，稍候再发", "Group session not ready, try again shortly")
             noticeIsLoadError = false

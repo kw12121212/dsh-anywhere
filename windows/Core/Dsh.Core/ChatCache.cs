@@ -39,6 +39,13 @@ public sealed class ChatCache<T>(int capacity = ChatCacheDefaults.Capacity)
         _order.Remove(key);
     }
 
+    /// <summary>全部清空（offline-cache-manage：清除离线缓存时随本地库一起作废）。</summary>
+    public void Clear()
+    {
+        _map.Clear();
+        _order.Clear();
+    }
+
     private void Touch(string key)
     {
         _order.Remove(key);
@@ -94,5 +101,12 @@ public sealed class ScrollMemory(int capacity = ChatCacheDefaults.ScrollCapacity
     {
         _map.Remove(key);
         _order.Remove(key);
+    }
+
+    /// <summary>全部清空（offline-cache-manage：清除离线缓存时随本地库一起作废）。</summary>
+    public void ClearAll()
+    {
+        _map.Clear();
+        _order.Clear();
     }
 }

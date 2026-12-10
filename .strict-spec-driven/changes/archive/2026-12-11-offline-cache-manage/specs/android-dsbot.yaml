@@ -1,0 +1,69 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    offline-media-cache:
+      strength: MUST
+      statement: 在线时读取成功的图片（image，预览与原图）、文件分块（file-download）、文件全文（file-text）与 markdown 图片（markdown-image）应答保存到本地数据库，按 harness 源（scheme://host:port，不含 token）分别保存；离线查看时这些读取同样改用本地保存的应答，不发出网络请求。媒体应答有自己的上限（条数与字节数），与聊天页分开计算、分开淘汰，从最旧的删起；单个应答超过大小上限的不保存。没有保存过的读取在离线时仍是失败，界面显示与原先的加载失败一致。
+      scenarios:
+        cached-media-opens-offline:
+          - GIVEN: 在线时打开过聊天 A 里的图片 P，或下载过文件 F
+          - WHEN: 之后 harness 不可达，离线查看中再次打开它
+          - THEN: 正常显示或下载完成，期间没有发出网络请求
+        uncached-media-fails-softly:
+          - GIVEN: 离线查看中，聊天 A 里的图片 Q 从未在线时打开过
+          - WHEN: 查看 Q
+          - THEN: 显示加载失败，不崩溃也不一直转圈，聊天其余内容照常显示
+        media-never-evicts-pages:
+          - GIVEN: 聊天页与媒体应答都保存了不少
+          - WHEN: 媒体应答超过它的上限
+          - THEN: 只淘汰最旧的媒体应答，聊天页的缓存不受影响
+        oversized-media-not-saved:
+          - GIVEN: 某个媒体应答超过单个应答的大小上限
+          - WHEN: 读取成功
+          - THEN: 不保存它，也不影响其它应答的保存
+    offline-cache-management:
+      strength: MUST
+      statement: 设置页提供「离线缓存」一栏：显示本地缓存占用（离线缓存库文件的大小），并提供「清除缓存」，点击后需要确认。清除删除本地库里全部源的离线内容（聊天页、团队列表、媒体应答与消息索引），不动 harness 地址、会话、偏好、诊断与发送队列；清除后显示的占用随之下降。在线时清除后界面显示的内容不变；离线查看中清除后不再显示缓存内容，回到本地连接错误页（与缓存已被清除时启动一致），并自动重试一次连接。
+      scenarios:
+        usage-shown:
+          - GIVEN: 在线时打开过几个聊天
+          - WHEN: 进入设置页
+          - THEN: 离线缓存一栏显示大于 0 的占用
+        clear-online-keeps-content:
+          - GIVEN: 在线且显示着聊天
+          - WHEN: 清除缓存并确认
+          - THEN: 当前显示的列表与聊天不变，占用下降
+        clear-offline-returns-to-error-page:
+          - GIVEN: 离线查看中
+          - WHEN: 清除缓存并确认
+          - THEN: 回到本地连接错误页，不再显示缓存内容
+        clear-keeps-address-and-queue:
+          - GIVEN: 已保存地址与偏好，离线查看中排队的消息
+          - WHEN: 清除缓存
+          - THEN: 地址、偏好与排队消息都还在，恢复在线后排队消息照常补发
+    offline-search:
+      strength: MUST
+      statement: 保存聊天页应答时，把其中用户与机器人消息的文字保存到本地消息索引（按 harness 源、聊天与消息标识去重，每个源有行数上限）。主界面搜索框输入内容后，除按名称、角色与摘要匹配外，再在消息索引里查找包含该内容的消息（不区分大小写），结果按时间从新到旧列成「消息」一组，每条显示所属聊天与匹配片段，条数有上限；点一条进入对应聊天。消息搜索只用本地索引、不发网络请求，在线与离线一致；清除缓存或换到另一个源后不再命中之前的内容。
+      scenarios:
+        finds-cached-message-offline:
+          - GIVEN: 在线时读过聊天 A（含「周报」）与 B，之后离线查看
+          - WHEN: 搜索框输入「周报」
+          - THEN: 结果里出现「消息」一组，含 A 的匹配片段；点它进入 A
+        searches-all-cached-chats:
+          - GIVEN: 聊天 A 与 B 都含「预算」
+          - WHEN: 搜索「预算」
+          - THEN: 两个聊天的匹配都列出，从新到旧
+        no-network-and-name-match-unchanged:
+          - GIVEN: 任意连接状态
+          - WHEN: 搜索框输入内容
+          - THEN: 不产生网络请求；按名称、角色与摘要匹配的结果与原先相同，消息结果在其后
+        cleared-with-cache:
+          - GIVEN: 消息索引里有内容
+          - WHEN: 清除缓存后再搜索
+          - THEN: 不再命中这些消息
+  MODIFIED: {}
+  REMOVED: {}

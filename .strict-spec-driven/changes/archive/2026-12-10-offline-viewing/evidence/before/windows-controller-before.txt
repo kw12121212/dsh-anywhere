@@ -1,0 +1,137 @@
+改前证据（offline-viewing，Windows 会话控制器，2026-12-09）
+做法：对改动前的 WindowsSessionController 写两条固定现状的 characterization 用例并实跑通过；取证后删除该临时测试文件，
+      改动后由 OfflineViewingTests 固定新行为。代码基线为提交 57ef2cb。
+
+===== 临时测试源码 windows/Core/Dsh.Core.Tests/OfflineViewingBeforeTests.cs =====
+using System.Net.Sockets;
+using System.Text;
+using Dsh.Core;
+using Xunit;
+
+namespace Dsh.Core.Tests;
+
+// 一次性 characterization 用例（变更 offline-viewing 的改前证据）：固定改动前的行为，取证后删除。
+public sealed class OfflineViewingBeforeTests
+{
+    private sealed class XorTestProtector : ICookieProtector
+    {
+        public byte[] Protect(byte[] plaintext) => plaintext.Select(b => (byte)(b ^ 0x5A)).ToArray();
+        public byte[] Unprotect(byte[] ciphertext) => ciphertext.Select(b => (byte)(b ^ 0x5A)).ToArray();
+    }
+
+    private sealed class ScriptedHttpTransport(Func<HttpRequestSpec, HttpResponseSpec> handler) : IHttpTransport
+    {
+        public int Requests;
+        public Task<HttpResponseSpec> SendAsync(HttpRequestSpec request, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref Requests);
+            return Task.FromResult(handler(request));
+        }
+    }
+
+    private sealed class ScriptedSseStream(Func<int, string, IReadOnlyList<(string Name, string Value)>, CancellationToken, IAsyncEnumerable<string>> opener)
+        : ISseStream
+    {
+        private int _attempt;
+        public int Opens;
+        public Task<IAsyncEnumerable<string>> OpenAsync(string url, IReadOnlyList<(string Name, string Value)> headers, CancellationToken cancellationToken = default)
+        {
+            int idx;
+            lock (opener) { idx = _attempt++; Interlocked.Increment(ref Opens); }
+            return Task.FromResult(opener(idx, url, headers, cancellationToken));
+        }
+    }
+
+    private static async IAsyncEnumerable<string> HoldOpen(string initialChunk, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct = default)
+    {
+        yield return initialChunk;
+        await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
+    }
+
+    private static string MakeTempDir()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), $"dsh-win-before-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    private static HttpResponseSpec StandardApiReply(HttpRequestSpec req)
+    {
+        var body = Encoding.UTF8.GetString(req.Body ?? []);
+        if (body.Contains("\"endpoint\":\"update-check\"")) return new HttpResponseSpec(200, [], Encoding.UTF8.GetBytes(TestFixtures.DsbotText("update-check-047.json")));
+        if (body.Contains("\"endpoint\":\"hello\"")) return new HttpResponseSpec(200, [], Encoding.UTF8.GetBytes(TestFixtures.DsbotText("hello.json")));
+        if (body.Contains("\"endpoint\":\"state\"")) return new HttpResponseSpec(200, [], Encoding.UTF8.GetBytes(TestFixtures.DsbotText("state-full.json")));
+        return new HttpResponseSpec(200, [], Encoding.UTF8.GetBytes("""{"ok":true,"value":{}}"""));
+    }
+
+    private static Exception Refused() => new SocketException((int)SocketError.ConnectionRefused);
+
+    [Fact]
+    public async Task Before_UnreachableAtStart_ShowsErrorScreen_WithoutTeam_AndNeverRetries()
+    {
+        var dir = MakeTempDir();
+        try
+        {
+            var configStore = new HarnessConfigStore(dir);
+            configStore.Save("https://dsh.example.test:13080/");
+            var cookieStore = new SessionCookieStore(dir, new XorTestProtector());
+            cookieStore.ReplaceCookies([new SessionCookie("dsh-auth-1", "tok", new Dictionary<string, string>())], "https://dsh.example.test:13080/");
+            var probe = new ScriptedHttpTransport(_ => throw Refused());
+            var api = new ScriptedHttpTransport(StandardApiReply);
+            var sse = new ScriptedSseStream((_, _, _, ct) => HoldOpen("", ct));
+            var controller = new WindowsSessionController(configStore, cookieStore, probe, api, sse);
+            controller.Start();
+            await Task.Delay(400);
+            var snap = controller.CurrentSnapshot;
+            Assert.Equal(WindowsScreenKind.Error, snap.Screen);
+            Assert.Equal(WindowsConnectionStatus.Disconnected, snap.Status);
+            Assert.Null(snap.Team);
+            Assert.Equal(1, Volatile.Read(ref probe.Requests));
+            controller.Stop();
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+
+    [Fact]
+    public async Task Before_OnlineThenUnreachableRetry_WipesTeam_AndNeverRetries()
+    {
+        var dir = MakeTempDir();
+        try
+        {
+            var configStore = new HarnessConfigStore(dir);
+            configStore.Save("https://dsh.example.test:13080/");
+            var cookieStore = new SessionCookieStore(dir, new XorTestProtector());
+            cookieStore.ReplaceCookies([new SessionCookie("dsh-auth-1", "tok", new Dictionary<string, string>())], "https://dsh.example.test:13080/");
+            var reachable = 1;
+            var probe = new ScriptedHttpTransport(_ => Volatile.Read(ref reachable) == 1 ? new HttpResponseSpec(200, [], []) : throw Refused());
+            var api = new ScriptedHttpTransport(req => Volatile.Read(ref reachable) == 1 ? StandardApiReply(req) : throw Refused());
+            var sse = new ScriptedSseStream((_, _, _, ct) => ct.IsCancellationRequested
+                ? throw Refused()
+                : HoldOpen("id: b:1\nevent: hello\ndata: {\"revision\":1694,\"api\":1,\"boot\":\"b\",\"seq\":1,\"resumed\":true}\n\n", ct));
+            var online = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var controller = new WindowsSessionController(configStore, cookieStore, probe, api, sse,
+                onSnapshot: s => { if (s.Screen == WindowsScreenKind.Connected && s.Status == WindowsConnectionStatus.Online) online.TrySetResult(true); });
+            controller.Start();
+            await online.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.NotNull(controller.CurrentSnapshot.Team);
+
+            Volatile.Write(ref reachable, 0);
+            var probesBefore = Volatile.Read(ref probe.Requests);
+            controller.Retry();
+            await Task.Delay(400);
+            var snap = controller.CurrentSnapshot;
+            Assert.Null(snap.Team);
+            Assert.Equal(WindowsScreenKind.Error, snap.Screen);
+            Assert.Equal(probesBefore + 1, Volatile.Read(ref probe.Requests));
+            controller.Stop();
+        }
+        finally { Directory.Delete(dir, recursive: true); }
+    }
+}
+
+===== 实跑：dotnet test windows/Core --filter FullyQualifiedName~OfflineViewingBeforeTests（Windows 宿主，.NET SDK 10.0.400） =====
+已通过! - 失败:     0，通过:     2，已跳过:     0，总计:     2，持续时间: 1 s - Dsh.Core.Tests.dll (net10.0)
+
+结论（改动前）：
+1. 启动时探测不可达 → 整页错误画面（Screen=Error），没有团队列表，且探测只发出 1 次：初始连接失败后不会自动重试。
+2. 在线显示团队后 harness 变为不可达再点重试 → 团队列表被清空（Team=null），停在整页错误画面，同样不再自动重试。

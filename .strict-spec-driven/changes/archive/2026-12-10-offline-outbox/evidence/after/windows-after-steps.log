@@ -1,0 +1,193 @@
+# Windows 改后取证：各阶段步骤脚本的输出（界面元素名称取自 UI 自动化；截图见同目录 PNG）
+# 「Text:」「Button:」后面是界面上可见元素的名称。aw1–aw3 三段是从控制台输出里摘录的要点，aw4 起是脚本输出原文。
+
+===== aw1 在线启动 → 断网 → 离线查看里排队 =====
+FOUND Online
+warm: online=1 sidebar=4
+offline flag set
+FOUND Offline
+banner before: Text: Offline;Text: Offline — showing content from the last sync;
+first queued: Text: 1 message(s) queued. They send automatically once back online;
+second queued: Text: 2 message(s) queued. They send automatically once back online;Text: after-queued-1;Text: Queued. It sends automatically once back online;Button: Delete;
+saved win-after-01-offline-queued.png (1100x720)
+（这一段点「项目群」时点到了「运维值班」条目——它的预览行里也有「项目群」字样；所以 after-queued-room 实际排在「运维值班」这个私聊里）
+room queued: Text: 3 message(s) queued. They send automatically once back online;
+three rows: Text: 4 message(s) queued. They send automatically once back online;Text: after-queued-1;Text: Queued. It sends automatically once back online;Button: Delete;Text: after-queued-2;Text: Queued. It sends automatically once back online;Button: Delete;
+closed / app exit code: 0
+--- mock send/prompt lines: 0 ; proxy: 13 OFFLINE, 0 OPEN send
+
+===== aw2 退出后仍离线重启 =====
+app ready after about 1s
+FOUND Offline
+after restart: Text: 4 message(s) queued. They send automatically once back online;Text: after-queued-1;Text: Queued. It sends automatically once back online;Button: Delete;Text: after-queued-2;Text: Queued. It sends automatically once back online;Button: Delete;Text: after-queued-del;Text: Queued. It sends automatically once back online;Button: Delete;
+closed / app exit code: 0
+
+===== aw3 仍离线：群里再排一条、删除一条排队行，然后恢复连接 =====
+FOUND Offline
+room open: header=1 page=2
+room queued: Text: 5 message(s) queued. They send automatically once back online;Text: after-queued-room2;
+before delete: Text: 5 message(s) queued. They send automatically once back online;Text: after-queued-1;Text: after-queued-2;Text: after-queued-del;
+invoked id= name=Delete
+after delete: Text: 4 message(s) queued. They send automatically once back online;Text: after-queued-1;Text: after-queued-2;
+offline flag removed
+FOUND Online
+online +1s: （空：研究主管里的排队行都已随服务器回显消失）
+online +5s: Text: after-queued-1;Text: after-queued-2;Text: after-queued-room;
+bot2 after flush:  （空：运维值班里没有发送箱行了）
+room after flush: Text: after-queued-room2; userline=1
+closed / app exit code: 0
+--- mock send lines（按先后，各一次）:
+  outbox: send received session=s-bot-1 text="after-queued-1" fail=false reject=false
+  outbox: send received session=s-bot-1 text="after-queued-2" fail=false reject=false
+  outbox: send received session=s-bot-1 text="after-queued-room" fail=false reject=false
+  outbox: send received session=room-1 text="after-queued-room2" fail=false reject=false
+  /mock/sends → {"after-queued-1":1,"after-queued-2":1,"after-queued-room":1,"after-queued-room2":1}
+  发送队列库 send-queue.db 此时已无行
+
+===== aw4 =====
+app ready after about 1s
+FOUND Offline
+clicked 554,440
+clicked 554,440
+clicked 1074,839
+sent keys
+clicked 1074,839
+sent keys
+clicked 1074,839
+sent keys
+queued offline: Text: 3 message(s) queued. They send automatically once back online;Text: after-fail-1;Text: after-fail-2;
+fail=true
+offline flag removed
+FOUND Online
+FOUND Not sent
+scrolled to end MessageScroller
+interrupted +0.5s: Text: after-fail-2;Text: after-fail-3;Text: after-fail-1;Text: Not sent;Button: Retry;Button: Delete;
+scrolled to end MessageScroller
+interrupted +5s: Text: after-fail-2;Text: after-fail-3;Text: after-fail-1;Text: Not sent;Button: Retry;Button: Delete;
+scrolled to end MessageScroller
+saved C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-07-flush-interrupted.png (1100x720)
+invoked id= name=Retry
+retry +1s: Text: after-fail-1;
+scrolled to end MessageScroller
+retry +4s: Text: after-fail-2;Text: after-fail-3;Text: after-fail-1;
+scrolled to end MessageScroller
+saved C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-08-manual-retry.png (1100x720)
+closed
+app exit code: 0 (steps exit 0)
+
+===== aw5 =====
+app ready after about 1s
+FOUND Offline
+clicked 554,440
+clicked 554,440
+clicked 1074,839
+sent keys
+clicked 1074,839
+sent keys
+queued offline: Text: 2 message(s) queued. They send automatically once back online;Text: reject-after-1;
+offline flag removed
+FOUND Online
+TIMEOUT waiting for Not sent
+scrolled to end MessageScroller
+rejected +1s: Text: after-ok-2;Text: reject-after-1;Text: Not sent;Button: Retry;Button: Delete;
+scrolled to end MessageScroller
+rejected +5s: Text: after-ok-2;Text: reject-after-1;Text: Not sent;Button: Retry;Button: Delete;
+scrolled to end MessageScroller
+saved C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-09-flush-rejected.png (1100x720)
+closed
+app exit code: 0 (steps exit 0)
+
+===== aw7 =====
+app ready after about 1s
+FOUND Offline
+clicked 554,440
+clicked 554,440
+clicked 1074,839
+sent keys
+clicked 1074,839
+sent keys
+queued offline: Text: 2 message(s) queued. They send automatically once back online;Text: after-restart-1;
+closed
+app exit code: 0 (steps exit 0)
+
+===== aw8 =====
+app ready after about 1s
+FOUND Offline
+clicked 554,466
+clicked 554,466
+scrolled to end MessageScroller
+after restart: Text: 2 message(s) queued. They send automatically once back online;Button: Delete;Text: after-restart-1;Text: Queued. It sends automatically once back online;Button: Delete;Text: after-restart-2;Text: Queued. It sends automatically once back online;Button: Delete;
+scrolled to end MessageScroller
+saved C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-03-restart-still-queued.png (1100x720)
+closed
+app exit code: 0 (steps exit 0)
+
+===== aw9 =====
+app ready after about 1s
+FOUND Online
+clicked 554,380
+clicked 554,380
+clipboard image set from C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-01-offline-queued.png
+clicked 1074,839
+sent keys
+staged online: 368,633  Text: paste-20261210-133823.png (就绪);
+offline flag set
+FOUND Offline
+clicked 1074,839
+sent keys
+attachments offline: Text: Attachments can't be queued offline. Send them once back online.;
+scrolled to top MessageScroller
+saved C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-10-attachments-offline.png (1100x720)
+closed
+app exit code: 0 (steps exit 0)
+
+===== 评审修正后的复验（Windows 桌面，最终构建：20:26 重新构建，含「聊天页提示行固定在消息区上方」的修正；隔离数据目录；2026-12-10 18:55–20:52）=====
+# 证据截图：windows-after-01（单条排队：提示条区分单复数，18:55 的构建）、windows-after-11（队列已满：提示、输入保留）、-12（恢复在线后：已补发、提示撤下、文字仍在输入框）、-13（留下的那条联网后发出）。
+# 取证过程中的两次工具性问题（都不是应用缺陷）：① 一次用按键连发 20 条时，WinUI 输入框的文字经文本服务异步提交，回车会抢在「发送键可用」之前，于是丢发送或与下一条合并（界面里能看到合并后的排队行）；② 被停掉的取证脚本的循环一度变成僵尸进程，往同一实例里继续打字。下面只保留能说明应用行为的行。
+--- aw10（18:55 的构建；单条排队与补发）---
+warm: online=1
+one queued: Text: 1 message queued. It sends automatically once back online;Text: Not sent;Button: Delete;
+mock sends so far for after-full: 400
+batch 0: Text: 21 messages queued. They send automatically once back online;
+batch 1: Text: 41 messages queued. They send automatically once back online;
+batch 2: Text: 61 messages queued. They send automatically once back online;
+batch 3: Text: 81 messages queued. They send automatically once back online;
+batch 4: Text: 97 messages queued. They send automatically once back online;
+batch 5: Text: 111 messages queued. They send automatically once back online;
+batch 6: Text: 123 messages queued. They send automatically once back online;
+batch 7: Text: 134 messages queued. They send automatically once back online;
+batch 8: Text: 146 messages queued. They send automatically once back online;
+batch 9: Text: 158 messages queued. They send automatically once back online;
+mock sends for after-full before reconnect: 400
+mock accepted since reconnect: 159
+mock anomalies: 
+app exit code: 0 (steps exit 0)
+--- aw14（最终构建；队列满）---
+== aw14（手工收尾，最终构建含提示行修正）20:39:19
+banner: name=[199 messages queued. They send automatically once back online] offscreen=False w=1036
+notice: name=[The offline queue is full (200). Delete some queued messages first.] offscreen=False w=408
+composer: value=after-full2-200
+scrolled to end MessageScroller
+saved C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-11-queue-full-notice.png (1100x720)
+mock sends for after-full2 before reconnect: 200
+offline flag removed
+ 
+== 恢复连接后（20:50:57）
+clicked 528,404
+status chip: Text: Online;Text: Searching online · example.com;
+after reconnect: banner=NOT-FOUND OfflineQueuedText
+notice after reconnect: NOT-FOUND ChatStatusNotice
+scrolled to end MessageScroller
+saved C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-13-queue-full-flushed.png (1100x720)
+composer still kept: value=after-full2-200
+mock send lines for after-full2 after flush: 399 (before reconnect 200, flushed 199)
+after-full2 duplicates in this flush window: 0
+clicked 1074,839
+sent keys
+kept message sent online: mock lines for after-full2-200 before=1 after=2
+composer at end: value=
+notice now: NOT-FOUND ChatStatusNotice
+scrolled to end MessageScroller
+saved C:\Users\wx766\AppData\Local\Temp\dsh-spinner\win-after-14-queue-full-kept-sent.png (1100x720)
+closed
+# 说明：隔离队列里除了 199 条排队行，还有上一轮「服务器拒绝」证据留下的 1 条未发送行（reject-after-1）；未发送的行同样计入 200 条上限，所以提示条显示 199 条排队时队列已满，再发的一条被拒。

@@ -155,6 +155,11 @@ public enum RoomChat: Sendable {
         "{\"roomId\":\(JsonString.of(roomId))}"
     }
 
+    /// stop-member-work 的请求体：群内停止单个成员必须带真实群 id——roomId 为空串是私聊停止形态。
+    public static func stopMemberWork(roomId: String, botId: String) -> String {
+        "{\"roomId\":\(JsonString.of(roomId)),\"botId\":\(JsonString.of(botId))}"
+    }
+
     public static func roomProgress(roomId: String) -> String {
         "{\"roomId\":\(JsonString.of(roomId))}"
     }

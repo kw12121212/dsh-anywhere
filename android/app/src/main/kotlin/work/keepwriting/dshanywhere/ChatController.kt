@@ -61,6 +61,11 @@ class ChatController(
     private val imageLimits: () -> work.keepwriting.core.StagedAttachments.Limits = { work.keepwriting.core.StagedAttachments.Limits() },
     /** 写操作（如 0.4.3 new-part / recover-session）成功后的静默 state 补拉，刷新 failures/sessionMissing/sessionId。 */
     private val onStateRefresh: (() -> Unit)? = null,
+    /**
+     * 离线发送队列（chat-offline-send-queue）：离线查看时发送的纯文字消息经它入队，联网后由外壳补发。
+     * 缺省为 null——离线时不排队，行为同以前（请求发出后失败，留在内存发送箱等手动重试）。
+     */
+    private val sendQueue: work.keepwriting.core.SendQueue.Access? = null,
 ) {
     /** 读取当前聊天的端点与 payload（按种类）。 */
     private fun readRequest(id: String): Pair<String, String> =
@@ -70,6 +75,23 @@ class ChatController(
     data class Row(val key: Long, val item: ChatRender.Item)
 
     var rows by mutableStateOf<List<Row>>(emptyList())
+        private set
+
+    /**
+     * 离线查看中的提示文案（offline-viewing）：外壳在不可达期间写入、恢复在线后清空。打开聊天时网络失败
+     * 且本地没有可显示的内容，就用它代替「加载聊天失败」——离线时这不是错误，只是还没有缓存。
+     */
+    var offlineHint by mutableStateOf<String?>(null)
+
+    /**
+     * 离线查看中打开聊天失败且没有任何可显示的内容时存这里的离线提示，页面在中央显示它、代替加载失败的恢复卡；
+     * 其余情况为 null。
+     */
+    var offlineEmptyText by mutableStateOf<String?>(null)
+        private set
+
+    /** 首屏读取在途且当前没有任何可显示的内容（offline-viewing：离线时页面先不给「还没有消息」或离线提示）。 */
+    var openingEmpty by mutableStateOf(false)
         private set
 
     /**
@@ -94,8 +116,17 @@ class ChatController(
         private set
     var interrupted by mutableStateOf(false)
         private set
-    var notice by mutableStateOf<String?>(null)
-        private set
+    /** 「当前提示是离线队列已满」的标记：恢复在线时要撤掉这条提示；比对文案的话，切换语言后就对不上了。 */
+    private var noticeIsQueueFull = false
+    private val noticeState = mutableStateOf<String?>(null)
+
+    /** 底部提示。经 setter 换文案时上面的标记一并清掉，标记只由 [showQueueFullNotice] 留下。 */
+    var notice: String?
+        get() = noticeState.value
+        private set(value) {
+            noticeIsQueueFull = false
+            noticeState.value = value
+        }
     /** 最近一次打开聊天失败的错误码（bot 错误码或 "network"；加载成功或切换聊天时清空）。 */
     var loadErrorCode by mutableStateOf<String?>(null)
         private set
@@ -274,6 +305,7 @@ class ChatController(
             forceReset = false
             loadErrorCode = null
             loadErrorMessage = null
+            offlineEmptyText = null
             startingNewPart = false
             recoveringSession = false
             attachments.clear() // 0.4.3 暂存池不绑定 sessionId，切换聊天必须清空草稿附件，避免跨会话串发
@@ -318,12 +350,14 @@ class ChatController(
             }
         }
         openPending = true
+        openingEmpty = rows.isEmpty()
         val (endpoint, payload) = readRequest(id)
         readApi(endpoint, payload) { res ->
             val fin = flight.finish(gen)
             if (fin.stale || botId != id) return@readApi // 已被更新的 open 或分段切换取代
             openPending = false
             val wasEmpty = rows.isEmpty()
+            openingEmpty = false
             when (res) {
                 is DsbotApi.Result.Ok -> {
                     val page = DsbotModels.decodeChatPage(res.value)
@@ -364,6 +398,7 @@ class ChatController(
                     }
                     loadErrorCode = null
                     loadErrorMessage = null
+                    offlineEmptyText = null
                     if (noticeIsLoadError) {
                         notice = null
                         noticeIsLoadError = false
@@ -386,7 +421,12 @@ class ChatController(
                     liveInFlight.clear()
                     loadErrorCode = "network"
                     loadErrorMessage = null
-                    notice = tr("加载聊天失败（网络）", "Could not load chat (network)")
+                    // 离线查看中且没有任何可显示的内容：本地库与内存都没有这个聊天的缓存，不是加载失败——
+                    // 页面中央显示离线提示（BotChatPage），这里不再给底部的小字
+                    val hint = offlineHint
+                    val offlineEmpty = if (hint != null && rows.isEmpty()) hint else null
+                    offlineEmptyText = offlineEmpty
+                    notice = if (offlineEmpty != null) null else tr("加载聊天失败（网络）", "Could not load chat (network)")
                     noticeIsLoadError = true
                     onLoadFailure?.invoke("network")
                 }
@@ -459,9 +499,27 @@ class ChatController(
         private set
 
     private fun refreshOutboxView() {
-        // 单次写入不可变列表（后台线程 clear+addAll 会让某一帧看到空列表而闪烁）
-        outbox = botId?.let { outboxStore.entries(keyOf(it)) } ?: emptyList()
+        // 单次写入不可变列表（后台线程 clear+addAll 会让某一帧看到空列表而闪烁）。
+        // 离线队列的行映射成发送箱行一并显示，按各行在内存发送箱计数器里的顺序号排先后（chat-offline-send-queue）
+        val key = botId?.let { keyOf(it) }
+        val queued = key?.let { k -> sendQueue?.rows(k).orEmpty() } ?: emptyList()
+        queued.maxOfOrNull { it.outboxId }?.let(outboxStore::reserveUpTo) // 重启后新行号不与队列里留下的行号相撞
+        val own = key?.let { outboxStore.entries(it) } ?: emptyList()
+        outbox = (own.map { it.id to it } + queued.map { it.outboxId to work.keepwriting.core.SendQueue.run { it.toEntry() } })
+            .sortedBy { it.first }
+            .map { it.second }
     }
+
+    /** 队列有变化（入队、补发推进、删除）：重画合并后的发送箱。外壳在 executor 线程上调用。 */
+    fun onSendQueueChanged() {
+        refreshOutboxView()
+    }
+
+    /** 当前聊天队列里已经发出过的行（已发送待确认、未发送）：与服务端用户行一起对账。排队中的行请求从未发出，不参与。 */
+    private fun attemptedQueueRows(): List<work.keepwriting.core.SendQueue.Row> =
+        botId?.let { id -> sendQueue?.rows(keyOf(id)).orEmpty() }?.filter {
+            it.state == work.keepwriting.core.SendQueue.State.SENT || it.state == work.keepwriting.core.SendQueue.State.FAILED
+        } ?: emptyList()
 
     /** 最近一次读取/实时事件记录的用户行（含纯附件空正文消息），供 Outbox 对账。 */
     private var pageUserRows: List<work.keepwriting.core.Outbox.UserRow> = emptyList()
@@ -479,19 +537,67 @@ class ChatController(
         return maxOf(fromRows, pageMaxSeq)
     }
 
-    /** 用原始页用户行（含纯附件空文本消息）与当前列表用户行对账，消掉已被确认的本地行。 */
+    /** 用原始页用户行（含纯附件空文本消息）与当前列表用户行对账，消掉已被确认的本地行（内存发送箱与离线队列里已发出的行）。 */
     private fun reconcileOutbox() {
         val id = botId ?: return
         val fromRows = rows.mapNotNull { r ->
             (r.item as? ChatRender.Item.Message)?.takeIf { it.fromUser }?.let { work.keepwriting.core.Outbox.UserRow(it.seq, it.markdown) }
         }
         val combined = if (pageUserRows.isEmpty()) fromRows else pageUserRows
-        if (outboxStore.reconcile(keyOf(id), combined).isNotEmpty()) refreshOutboxView()
+        val key = keyOf(id)
+        val queued = attemptedQueueRows()
+        if (queued.isEmpty()) {
+            if (outboxStore.reconcile(key, combined).isNotEmpty()) refreshOutboxView()
+            return
+        }
+        val own = outboxStore.entries(key).filter { it.state != work.keepwriting.core.Outbox.State.QUEUED }
+        val pending = own.map { work.keepwriting.core.Outbox.Pending(it.text, it.window, it.state == work.keepwriting.core.Outbox.State.FAILED) } +
+            queued.map { work.keepwriting.core.Outbox.Pending(it.text, it.window, it.state == work.keepwriting.core.SendQueue.State.FAILED) }
+        val hit = work.keepwriting.core.Outbox.matchPending(pending, combined)
+        var changed = false
+        for (i in own.indices) {
+            if (hit[i]) changed = outboxStore.remove(own[i].id) || changed
+        }
+        for (j in queued.indices) {
+            if (hit[own.size + j]) sendQueue?.remove(queued[j].outboxId)
+        }
+        if (changed) refreshOutboxView()
+    }
+
+    /** 「离线队列已满」的提示文案：发送处与结束离线查看处共用。 */
+    private fun offlineQueueFullNotice() = tr("离线排队的消息已满（200 条），请先删除一些", "The offline queue is full (200). Delete some queued messages first")
+
+    private fun showQueueFullNotice() {
+        noticeState.value = offlineQueueFullNotice()
+        noticeIsQueueFull = true
+        noticeIsLoadError = false
+    }
+
+    /**
+     * 结束离线查看（外壳恢复在线时调用）：恢复在线后队列会自动补发，「离线队列已满」的提示不再成立，一并撤掉；
+     * 其余提示是用户上一步操作的结果，留给下一次操作更新。
+     */
+    fun leaveOfflineViewing() {
+        offlineHint = null
+        if (noticeIsQueueFull) notice = null
+    }
+
+    /**
+     * 离线缓存被用户清除（外壳在写线程清完库后调用，executor 线程执行）：丢弃全部页缓存与滚动记忆，
+     * 当前显示的行不变（在线时界面内容不动；离线查看时不再有缓存页可回放）。
+     */
+    fun clearOfflineCaches() {
+        execute(Runnable {
+            cache.clear()
+            scrollMemory.clear()
+        })
     }
 
     /**
      * 发送文字：进入发送箱（输入框立即清空，本地行显示「发送中」）并返回 true；失败转「未发送」等待
      * 用户手动重试，从不自动重发。会话未就绪（open 未完成）直接拒绝，不得以 botId 冒充 sessionId。
+     * 离线查看中（chat-offline-send-queue）：请求发不出去，文字消息改为进入离线队列，联网后自动补发；
+     * 队列已满时拒绝并保留输入内容。
      */
     fun send(text: String, mode: String? = null): Boolean {
         if (currentSessionId == null) {
@@ -501,12 +607,52 @@ class ChatController(
             noticeIsLoadError = false
             return false
         }
+        val queue = sendQueue?.takeIf { offlineHint != null }
+        if (queue != null && queue.isFull) {
+            showQueueFullNotice()
+            return false
+        }
         execute(Runnable {
             val rid = if (!agent && (mode != null || attachmentMode() != work.keepwriting.core.StagedAttachments.Mode.LEGACY)) {
                 work.keepwriting.core.StagedAttachments.newRequestId()
             } else null
-            enqueue(text, text, emptyList(), requestId = rid, useBotSend = true, mode = mode)
+            if (queue == null || !queueOffline(text, mode, rid)) {
+                enqueue(text, text, emptyList(), requestId = rid, useBotSend = true, mode = mode)
+            }
         })
+        return true
+    }
+
+    /**
+     * 离线查看时把一条文字消息排进离线队列。同步预检之后队列刚好被占满时返回 false，调用方改走原来的发送流程；
+     * 落盘时才发现已满的情况（极少见）也回到原来的流程——宁可让这一条变成「未发送」，也不悄悄丢掉用户写的内容。
+     */
+    private fun queueOffline(text: String, mode: String?, requestId: String?): Boolean {
+        val queue = sendQueue ?: return false
+        val sid = currentSessionId ?: return false
+        val id = botId ?: return false
+        if (queue.isFull) return false
+        queue.enqueue(
+            work.keepwriting.core.SendQueue.Draft(
+                outboxId = outboxStore.reserveId(),
+                chatKey = keyOf(id),
+                chatId = id,
+                sessionId = sid,
+                text = text,
+                display = text,
+                window = maxKnownSeq(),
+                requestId = requestId,
+                mode = mode,
+                via = if (agent) work.keepwriting.core.SendQueue.Via.AGENT_SEND else work.keepwriting.core.SendQueue.Via.BOT_SEND,
+            ),
+        ) { ok ->
+            if (ok) {
+                refreshOutboxView()
+                sendScrollSignal++
+            } else {
+                enqueue(text, text, emptyList(), requestId = requestId, useBotSend = true, mode = mode)
+            }
+        }
         return true
     }
 
@@ -542,17 +688,21 @@ class ChatController(
         dispatch(entry, sid)
     }
 
+    /** 0.4.3/纯文本的发送请求体（POST /api/bot send：带 requestId 去重与可选 steer/queue mode）；在线发送、手动重试与离线补发共用。 */
+    private fun botSendPayload(sid: String, text: String, requestId: String?, mode: String?, images: List<String>, files: List<String>): String =
+        work.keepwriting.core.StagedAttachments.sendRequest(
+            sessionId = sid,
+            text = text,
+            images = images,
+            files = files,
+            requestId = requestId,
+            mode = mode,
+        )
+
     /** 发出一条本地行：0.4.3/纯文本走 POST /api/bot send（带 requestId 去重与可选 steer/queue mode），旧版附件走 session/prompt。 */
     private fun dispatch(entry: work.keepwriting.core.Outbox.Entry, sid: String) {
         if (entry.useBotSend || (entry.receipts.isEmpty() && entry.stagedImages.isEmpty() && entry.stagedFiles.isEmpty())) {
-            val payload = work.keepwriting.core.StagedAttachments.sendRequest(
-                sessionId = sid,
-                text = entry.text,
-                images = entry.stagedImages,
-                files = entry.stagedFiles,
-                requestId = entry.requestId,
-                mode = entry.mode,
-            )
+            val payload = botSendPayload(sid, entry.text, entry.requestId, entry.mode, entry.stagedImages, entry.stagedFiles)
             val hasStaged = entry.stagedImages.isNotEmpty() || entry.stagedFiles.isNotEmpty()
             api("send", payload) { res ->
                 val why = when (res) {
@@ -602,9 +752,59 @@ class ChatController(
         refreshOutboxView()
     }
 
-    /** 点按「未发送」重试：只在未发送状态下重新发出一次（发送中重复点按无效）。 */
+    /**
+     * 补发一条离线排队的私聊 / Agent 会话消息（chat-offline-send-queue）：请求体与在线发送同一段代码，
+     * 发往入队时记下的会话，结果三态交回外壳的补发循环。不走内存发送箱，也不在这里改队列状态。
+     */
+    fun dispatchQueued(row: work.keepwriting.core.SendQueue.Row, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        execute(Runnable {
+            if (row.via != (if (agent) work.keepwriting.core.SendQueue.Via.AGENT_SEND else work.keepwriting.core.SendQueue.Via.BOT_SEND)) {
+                onDone(work.keepwriting.core.SendOutcome.REJECTED)
+                return@Runnable
+            }
+            api("send", botSendPayload(row.sessionId, row.text, row.requestId, row.mode, emptyList(), emptyList())) { res ->
+                val outcome = when (res) {
+                    is DsbotApi.Result.Ok -> {
+                        if (row.mode != null) onStateRefresh?.invoke()
+                        // 这个聊天正开着：与在线发送一样给一次轻触感反馈
+                        if (botId == row.chatId) sentSignal++
+                        work.keepwriting.core.SendOutcome.SENT
+                    }
+                    is DsbotApi.Result.BotError -> work.keepwriting.core.SendOutcome.REJECTED
+                    is DsbotApi.Result.Failure -> failureOutcome(res)
+                }
+                noteQueuedFailure(row.chatId, outcome)
+                onDone(outcome)
+            }
+        })
+    }
+
+    /** 补发失败的提示只给正开着这个聊天的人看：行本身已经转成「未发送，点按重试」。 */
+    private fun noteQueuedFailure(chatId: String, outcome: work.keepwriting.core.SendOutcome) {
+        if (outcome == work.keepwriting.core.SendOutcome.SENT || botId != chatId) return
+        notice = if (outcome == work.keepwriting.core.SendOutcome.REJECTED) {
+            tr("排队消息发送失败，可点按重试", "A queued message could not be sent. Tap to retry")
+        } else {
+            tr("排队消息发送失败（网络），可点按重试", "A queued message could not be sent (network). Tap to retry")
+        }
+        noticeIsLoadError = false
+    }
+
+    /** 离线补发遇到网络层的失败：连接类（断网、超时）稍后重试；会话失效、Host 未受信任要等重新认证。 */
+    private fun failureOutcome(res: DsbotApi.Result.Failure): work.keepwriting.core.SendOutcome =
+        if (res.reason == DsbotApi.Reason.NETWORK) work.keepwriting.core.SendOutcome.CONNECTION_LOST
+        else work.keepwriting.core.SendOutcome.BLOCKED
+
+    /** 点按「未发送」重试：只在未发送状态下重新发出一次（发送中重复点按无效）。队列里的未发送行先移出队列，再按在线流程重发。 */
     fun retryOutbox(id: Long) {
         execute(Runnable {
+            if (work.keepwriting.core.SendQueue.isQueueEntry(id)) {
+                val queue = sendQueue ?: return@Runnable
+                queue.takeFailed(work.keepwriting.core.SendQueue.outboxIdOf(id)) { row ->
+                    if (row != null) retryFromQueue(row)
+                }
+                return@Runnable
+            }
             val entry = outboxStore.get(id) ?: return@Runnable
             if (entry.state != work.keepwriting.core.Outbox.State.FAILED) return@Runnable
             if (entry.chatKey != botId?.let { keyOf(it) }) return@Runnable // 只重试当前聊天的行
@@ -618,9 +818,39 @@ class ChatController(
         })
     }
 
-    /** 删除本地行：丢弃，不发送。 */
+    /** 队列里的未发送行重试：带着原来的行号与 requestId 放回内存发送箱，发往当前会话，之后与在线发送完全一样。 */
+    private fun retryFromQueue(row: work.keepwriting.core.SendQueue.Row) {
+        if (row.chatKey != botId?.let { keyOf(it) }) return // 只重试当前聊天的行
+        val sid = currentSessionId ?: run {
+            notice = tr("会话未就绪，稍候再试", "Session not ready, try again shortly")
+            return
+        }
+        val entry = outboxStore.restore(
+            work.keepwriting.core.Outbox.Entry(
+                id = row.outboxId,
+                chatKey = row.chatKey,
+                text = row.text,
+                display = row.display,
+                receipts = emptyList(),
+                state = work.keepwriting.core.Outbox.State.SENDING,
+                window = row.window,
+                requestId = row.requestId,
+                // 按本聊天的在线通道发（私聊与 Agent 会话的纯文字都是 POST send），不看入队时记下的通道
+                useBotSend = true,
+                mode = row.mode,
+            ),
+        )
+        refreshOutboxView()
+        dispatch(entry, sid)
+    }
+
+    /** 删除本地行：丢弃，不发送。队列里的行（排队中、已发送、未发送）从队列删除。 */
     fun deleteOutbox(id: Long) {
         execute(Runnable {
+            if (work.keepwriting.core.SendQueue.isQueueEntry(id)) {
+                sendQueue?.remove(work.keepwriting.core.SendQueue.outboxIdOf(id))
+                return@Runnable
+            }
             if (outboxStore.remove(id)) refreshOutboxView()
         })
     }
@@ -1150,6 +1380,13 @@ class ChatController(
      */
     fun sendOrAttach(text: String, mode: String? = null): Boolean {
         if (attachments.isEmpty()) return send(text, mode = mode)
+        // 离线查看中带附件的消息不排队（chat-offline-send-queue）：附件必须先上传到服务器换回执，离线时上传不了；
+        // 文字与附件都留在输入框，输入内容不丢
+        if (sendQueue != null && offlineHint != null) {
+            notice = tr("离线时暂不支持发送附件，联网后再发", "Attachments can't be sent while offline. Send them once you are back online")
+            noticeIsLoadError = false
+            return false
+        }
         // 同步前检会话与附件就绪态，避免 0.4.3 暂存就绪但会话尚未就绪时返回 true 误清空输入框草稿
         if (currentSessionId == null) {
             notice = tr("会话未就绪，稍候再发", "Session not ready, try again shortly")

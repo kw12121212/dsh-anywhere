@@ -8,7 +8,7 @@ lesson:
 category: architecture
 status: active
 created_at: '2026-11-05T06:38:11.938Z'
-updated_at: '2026-11-05T06:38:11.938Z'
+updated_at: '2026-12-09T13:48:48.118Z'
 context: android-app 的 AppGraph（持有代理桥 ProxyBridge 与 UpdateManager）在 MainActivity.onCreate 中 new 出来，而 TunnelManager 是进程单例；manifest configChanges 只覆盖 orientation/screenSize 等。
 observation: 切换深色模式（uiMode 不在 configChanges）使 Activity 重建：每次新建一个代理桥，旧桥持有效凭据继续监听（模拟器两次切换后回环监听端口 2→4），更新状态与通知冷启动所需的内存信息丢失。
 takeaway: 服务、监听 socket、后台任务与其状态的生命周期属于进程：放进 Application 级单例（或 ViewModel 并在 onCleared 释放），Activity 只持引用；验收用 cmd uimode night yes/no 强制重建并比对 /proc/net/tcp 中本 uid 的 LISTEN 条目。
@@ -17,3 +17,6 @@ occurrences:
   - origin: fix-android-update-lifecycle
     date: '2026-11-05'
     evidence: 2026-11-05 模拟器：修复前两次切换深色模式后 App uid 的回环 LISTEN 从 2 增至 4；AppGraph 单例后两次切换端口集合不变、主页面恢复
+  - origin: fix-shell-stop-rejected-execution
+    date: '2026-12-09'
+    evidence: 外壳连接 NativeShellConnection 仍挂在组合作用域（remember）：配置变化重建时 stop() 与在途回调竞态，池线程上未捕获的 RejectedExecutionException 直接杀掉进程（2026-12-09 模拟器：state 请求在途时执行 cmd uimode night 切换，首次尝试即复现）。本次只把收尾改成容忍迟到投递，没有改为进程级或 ViewModel 持有。

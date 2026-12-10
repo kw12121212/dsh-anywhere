@@ -31,6 +31,11 @@ class ChatCache<T>(private val capacity: Int = CAPACITY) {
         map.remove(key)
     }
 
+    /** 清掉全部缓存（用户清除离线缓存时；当前显示的内容不受影响）。 */
+    fun clear() {
+        map.clear()
+    }
+
     val size: Int get() = map.size
 
     /** 按最近访问从旧到新的键（测试与诊断用）。 */
@@ -99,6 +104,11 @@ class ScrollAnchorMemory(private val capacity: Int = ScrollMemory.CAPACITY) {
 
     fun forget(key: String) {
         map.remove(key)
+    }
+
+    /** 清掉全部记忆（用户清除离线缓存时）。 */
+    fun clear() {
+        map.clear()
     }
 
     val size: Int get() = map.size

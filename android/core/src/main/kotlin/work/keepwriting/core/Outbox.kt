@@ -3,11 +3,15 @@ package work.keepwriting.core
 /**
  * 发送箱（dsbot-outbox-retry）：按聊天保存尚未被服务端确认的本地消息行（发送中 / 未发送），
  * 服务端出现对应用户行后移除。只学上游手机端 outbox 的行为；只在内存、不自动重发。
+ * 离线排队（chat-offline-send-queue）的行不在发送箱里，由 SendQueue 保存，显示时映射成 [Entry]（状态 [State.QUEUED]）。
  * 非线程安全：由调用方的单线程 executor 收敛。
  */
 class Outbox {
-    /** SENDING：请求在途；SENT：请求成功、等服务端用户行出现；FAILED：请求失败、等用户重试或删除。 */
-    enum class State { SENDING, SENT, FAILED }
+    /**
+     * SENDING：请求在途；SENT：请求成功、等服务端用户行出现；FAILED：请求失败、等用户重试或删除。
+     * QUEUED：离线排队——请求从未发出，联网后自动补发（只用于 SendQueue 的行）。
+     */
+    enum class State { QUEUED, SENDING, SENT, FAILED }
 
     /**
      * 本地行：[text] 为实际提交的文本（对账用），[display] 为显示文本（含附件名），[receipts] 为旧版附件
@@ -35,6 +39,24 @@ class Outbox {
 
     private val byChat = LinkedHashMap<String, MutableList<Entry>>()
     private var nextId = 1L
+
+    /**
+     * 预留一个显示顺序号（chat-offline-send-queue）：离线排队的行借它作为界面上的行号，
+     * 与本聊天的内存发送箱行共用同一个计数器，合并显示时按行号排序就是真实先后。
+     */
+    fun reserveId(): Long = nextId++
+
+    /** 让后续行号都大于 [id]：进程重启后内存计数器从头开始，而队列里可能还留着上次运行的行号。 */
+    fun reserveUpTo(id: Long) {
+        if (nextId <= id) nextId = id + 1
+    }
+
+    /** 把一条已经带着行号的行原样放回发送箱（离线队列里的未发送消息点按重试时，从队列移进这里）。 */
+    fun restore(entry: Entry): Entry {
+        reserveUpTo(entry.id)
+        byChat.getOrPut(entry.chatKey) { mutableListOf() }.add(entry)
+        return entry
+    }
 
     fun add(
         chatKey: String,
@@ -97,32 +119,53 @@ class Outbox {
      * 对账：为本地行在 [userRows] 中找第一条顺序值非空、大于其窗口、未被占用、规范化文本相同的服务端行，
      * 找到即移除该本地行；分两轮——先让发送中/已发送的行按发送顺序匹配，剩余的服务端行再给未发送的行
      * （未发送但实际已送达的也要消掉，免得重试重复；又不能让一条真失败的行抢走后来同文本发送的确认）。
-     * 返回被移除的 id。
+     * 排队中的行不参与对账（请求从未发出，不可能已被确认）。返回被移除的 id。
      */
     fun reconcile(chatKey: String, userRows: List<UserRow>): List<Long> {
         val list = byChat[chatKey] ?: return emptyList()
-        val used = HashSet<Int>()
-        val removed = mutableListOf<Long>()
-        val ordered = list.filter { it.state != State.FAILED } + list.filter { it.state == State.FAILED }
-        for (e in ordered) {
-            val want = normalize(e.text)
-            val hit = userRows.indices.firstOrNull { i ->
-                val order = userRows[i].order
-                i !in used && order != null && order > e.window && normalize(userRows[i].text) == want
-            } ?: continue
-            used.add(hit)
-            list.remove(e)
-            removed.add(e.id)
+        val eligible = list.filter { it.state != State.QUEUED }
+        val hit = matchPending(eligible.map { Pending(it.text, it.window, it.state == State.FAILED) }, userRows)
+        val gone = HashSet<Long>()
+        for (i in eligible.indices) {
+            if (hit[i]) gone.add(eligible[i].id)
         }
+        if (gone.isEmpty()) return emptyList()
+        list.removeAll { it.id in gone }
         if (list.isEmpty()) byChat.remove(chatKey)
-        return removed
+        return eligible.map { it.id }.filter { it in gone }
     }
+
+    /** 对账用的一条本地消息：[failed] 为 true 表示请求已经发出且失败，留到第二轮才参与匹配。 */
+    data class Pending(val text: String, val window: Long, val failed: Boolean)
 
     companion object {
         private val SPACES = Regex("\\s+")
 
         /** 去空白比较：折叠连续空白、去首尾。 */
         fun normalize(text: String): String = text.replace(SPACES, " ").trim()
+
+        /**
+         * 两轮对账的匹配规则（单一实现，内存发送箱与离线队列共用，见 [reconcile]）：
+         * 第一轮按 [pending] 的顺序匹配非失败行，第二轮用剩余的服务端行匹配失败行。
+         * 返回与 [pending] 等长的数组，true 表示该行被服务端确认。
+         */
+        fun matchPending(pending: List<Pending>, userRows: List<UserRow>): BooleanArray {
+            val hit = BooleanArray(pending.size)
+            val used = HashSet<Int>()
+            for (matchFailed in booleanArrayOf(false, true)) {
+                for (i in pending.indices) {
+                    if (pending[i].failed != matchFailed) continue
+                    val want = normalize(pending[i].text)
+                    val found = userRows.indices.firstOrNull { j ->
+                        val order = userRows[j].order
+                        j !in used && order != null && order > pending[i].window && normalize(userRows[j].text) == want
+                    } ?: continue
+                    used.add(found)
+                    hit[i] = true
+                }
+            }
+            return hit
+        }
     }
 }
 

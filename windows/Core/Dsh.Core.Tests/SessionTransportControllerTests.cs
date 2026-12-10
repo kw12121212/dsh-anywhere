@@ -15,7 +15,7 @@ public sealed class SessionTransportControllerTests
         public byte[] Unprotect(byte[] ciphertext) => ciphertext.Select(b => (byte)(b ^ 0x5A)).ToArray();
     }
 
-    private sealed class ScriptedHttpTransport(Func<HttpRequestSpec, HttpResponseSpec> handler) : IHttpTransport
+    internal sealed class ScriptedHttpTransport(Func<HttpRequestSpec, HttpResponseSpec> handler) : IHttpTransport
     {
         public List<HttpRequestSpec> Requests { get; } = [];
 
@@ -26,7 +26,7 @@ public sealed class SessionTransportControllerTests
         }
     }
 
-    private sealed class ScriptedSseStream(Func<int, string, IReadOnlyList<(string Name, string Value)>, CancellationToken, IAsyncEnumerable<string>> opener)
+    internal sealed class ScriptedSseStream(Func<int, string, IReadOnlyList<(string Name, string Value)>, CancellationToken, IAsyncEnumerable<string>> opener)
         : ISseStream
     {
         private int _attempt;
@@ -44,7 +44,7 @@ public sealed class SessionTransportControllerTests
         }
     }
 
-    private static async IAsyncEnumerable<string> Chunks(IEnumerable<string> chunks, Action? beforeComplete = null, [EnumeratorCancellation] CancellationToken ct = default)
+    internal static async IAsyncEnumerable<string> Chunks(IEnumerable<string> chunks, Action? beforeComplete = null, [EnumeratorCancellation] CancellationToken ct = default)
     {
         foreach (var c in chunks)
         {
@@ -55,13 +55,13 @@ public sealed class SessionTransportControllerTests
         beforeComplete?.Invoke();
     }
 
-    private static async IAsyncEnumerable<string> HoldOpen(string initialChunk, [EnumeratorCancellation] CancellationToken ct = default)
+    internal static async IAsyncEnumerable<string> HoldOpen(string initialChunk, [EnumeratorCancellation] CancellationToken ct = default)
     {
         yield return initialChunk;
         await Task.Delay(Timeout.InfiniteTimeSpan, ct).ConfigureAwait(false);
     }
 
-    private static async IAsyncEnumerable<string> ThrowStream(Exception ex, [EnumeratorCancellation] CancellationToken ct = default)
+    internal static async IAsyncEnumerable<string> ThrowStream(Exception ex, [EnumeratorCancellation] CancellationToken ct = default)
     {
         await Task.Yield();
         ct.ThrowIfCancellationRequested();
@@ -71,14 +71,14 @@ public sealed class SessionTransportControllerTests
 #pragma warning restore CS0162
     }
 
-    private static string MakeTempDir()
+    internal static string MakeTempDir()
     {
         var dir = Path.Combine(Path.GetTempPath(), $"dsh-win-sess-{Guid.NewGuid():N}");
         Directory.CreateDirectory(dir);
         return dir;
     }
 
-    private static HttpResponseSpec StandardApiReply(HttpRequestSpec req, string updateFixture = "update-check-047.json")
+    internal static HttpResponseSpec StandardApiReply(HttpRequestSpec req, string updateFixture = "update-check-047.json")
     {
         var body = Encoding.UTF8.GetString(req.Body ?? []);
         if (body.Contains("\"endpoint\":\"update-check\""))
@@ -384,7 +384,7 @@ public sealed class SessionTransportControllerTests
         }
     }
 
-    private static async IAsyncEnumerable<string> HoldOpenWithSignal(TaskCompletionSource<bool> signal, string chunk, [EnumeratorCancellation] CancellationToken ct)
+    internal static async IAsyncEnumerable<string> HoldOpenWithSignal(TaskCompletionSource<bool> signal, string chunk, [EnumeratorCancellation] CancellationToken ct)
     {
         signal.TrySetResult(true);
         yield return chunk;

@@ -1,0 +1,35 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: state-persistence
+operations:
+  ADDED:
+    database-cache-tolerant-open:
+      strength: MUST
+      statement: 以本地数据库保存的缓存类状态（如离线查看的读应答缓存）必须放在独立的数据库文件里，不与任何配置文件共用；写入经数据库事务完成；打开时把文件缺失、无法打开、结构损坏或校验失败一律当作没有缓存：关闭并删除该数据库后重建空库，回退为无缓存继续，不得阻断启动、不得把异常抛到界面，也不得影响 harness 配置、会话 cookie 等其他状态的读取。
+      rationale: state-persistence 的容错读取原则此前只描述了文件形态；offline-viewing 首次引入 SQLite 缓存，数据库文件同样可能在中断或磁盘故障后损坏，而缓存丢了只是没有离线内容可看，绝不能让应用起不来。
+      enforcement:
+        method: review
+        detail: 评审检查新增的本地数据库：是否独立成文件、写入是否在事务内、打开与查询失败时是否删除重建并回退为无缓存；有适配层测试的（如 Windows 的 SqliteOfflineCacheStoreTests）核对用例覆盖了库文件缺失与损坏两种情况。
+      examples:
+        good:
+          - SqliteOfflineCacheStore 打开时捕获异常，删除旧库文件后重建空库，调用方得到空缓存；库文件不存在时直接建空库
+        bad:
+          - 数据库损坏时把异常一路抛到启动路径，应用停在空白页
+  MODIFIED:
+    atomic-tolerant-state-read:
+      strength: MUST
+      statement: 写入应用配置目录的持久化状态（harness 配置之外的状态，如窗口几何）必须以临时文件加重命名的原子替换写入；读取端把文件缺失、无法读取、内容损坏与数值无效一律当作没有保存状态，回退到默认值继续，不得阻断启动、不得因此清除其他状态，也不得使其他配置被判定为无效。以本地数据库文件保存的缓存类状态不走临时文件加重命名：其原子性由数据库事务保证，读取端的容错要求见 database-cache-tolerant-open。
+      rationale: window-state-persistence 需要保存窗口几何，而配置目录已有 config.json，其保存语义是整文件覆盖。原子写入保证写入中断不会留下半截 JSON；容错读取保证状态损坏只丢一次状态而不是启动失败，也不会让 harness 配置被连带判定为无效。offline-viewing 引入 SQLite 离线缓存：数据库文件自带事务日志，逐条写入本就是原子的，套用临时文件加重命名既做不到也没有意义，因此为其单列一条规则，而不是让离线缓存成为本条的隐性例外。
+      enforcement:
+        method: review
+        detail: 审查新增的持久化是否以临时文件加重命名写入，读取失败是否回退默认值而不是抛错；参考 src/main/window-state.ts 与 src/main/config.ts 的写入实现。新增本地数据库时改查 database-cache-tolerant-open。
+      examples:
+        good:
+          - src/main/window-state.ts 读写 window-state.json，loadState 对缺失、损坏、非正与超大尺寸统一返回无状态，按默认几何启动
+          - Android 的 OfflineStore 与 Windows 的 SqliteOfflineCacheStore：写入走 SQLite 事务，打开失败或损坏时删除旧库重建空库（见 database-cache-tolerant-open）
+        bad:
+          - 直接写目标文件，写入中断留下半截 JSON，下次启动因为没有保存状态而丢失几何
+          - 给 SQLite 数据库文件套临时文件加重命名，或每次写入都整库复制一遍
+  REMOVED: {}

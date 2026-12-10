@@ -245,10 +245,19 @@ fun RoomChatPage(
                     }
                 }
             }
+            // 空列表且没有来自 state 的运行状态、目标进度等活动时才显示中央状态面板
+            val emptyWithoutActivity = rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && !showLiveActivity
             Box(modifier = Modifier.weight(1f)) {
-                if (rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && !showLiveActivity) {
+                if (emptyWithoutActivity) {
+                    // 离线查看中且本地没有这个群的缓存：显示离线提示而不是「群聊还没有消息」；首屏读取在途时先说明在找缓存
+                    val offlineEmpty = controller.offlineEmptyText
                     work.keepwriting.dshanywhere.ui.components.StatusPanel(
-                        title = tr("群聊还没有消息", "No messages in this group yet"),
+                        title = when {
+                            offlineEmpty != null && controller.offlineHint != null -> offlineEmpty
+                            controller.offlineHint != null && controller.openingEmpty ->
+                                tr("离线，正在查找本地缓存…", "Offline, looking for cached content…")
+                            else -> tr("群聊还没有消息", "No messages in this group yet")
+                        },
                         modifier = Modifier.align(Alignment.Center),
                     )
                 } else {
@@ -461,6 +470,18 @@ fun RoomChatPage(
                     onNotice = { controller.postNotice(it) },
                 )
             }
+            // 离线查看中本地没有这个群的缓存、但列表区仍显示着来自上次 state 的目标进度与运行状态：离线提示显示在这里
+            // （空列表时已在列表区中央显示，不重复）
+            val offlineEmptyNotice = controller.offlineEmptyText
+            if (offlineEmptyNotice != null && controller.offlineHint != null && !emptyWithoutActivity) {
+                Text(
+                    offlineEmptyNotice,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+                )
+            }
             controller.notice?.let {
                 Text(
                     it,
@@ -485,10 +506,13 @@ fun RoomChatPage(
                 if (enterToSend && input.contains('\n')) input = input.replace('\n', ' ')
             }
             val attachmentsReady = controller.attachments.all { it.status == "ready" }
+            // 离线查看时带附件也把发送交给控制器，由它提示「离线时暂不支持发送附件」并保留输入（chat-offline-send-queue）：
+            // 附件多半因断网上传失败，按就绪态拦下的话发送键没有任何反应，用户不知道这条为什么没排队
+            val canTapSend = attachmentsReady || controller.offlineHint != null
             val hasDraft = input.isNotBlank() || controller.attachments.isNotEmpty()
             val doSend: () -> Unit = {
                 val text = input.trim()
-                if (!controller.busy && attachmentsReady && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
+                if (!controller.busy && canTapSend && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
                     input = ""
                 }
             }
@@ -505,7 +529,7 @@ fun RoomChatPage(
                 onAttach = { showAttachMenu = true },
                 voiceLeading = if (dictation != null) ({ VoiceDictationButton(dictation) }) else null,
                 busy = controller.busy,
-                canSend = hasDraft && attachmentsReady,
+                canSend = hasDraft && canTapSend,
                 onSend = doSend,
             )
             dictation?.let { VoiceDictationNotice(it) }

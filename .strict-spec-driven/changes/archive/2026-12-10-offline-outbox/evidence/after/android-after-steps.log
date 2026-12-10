@@ -1,0 +1,349 @@
+# offline-outbox 改后取证步骤日志（Android；一次性 AVD verify-spinner = emulator-5556，未触碰需求方的模拟器与真机）
+# 环境：调试包 app-debug.apk（含本变更改动；14:29 重新安装的包另含「离线查看时带附件发送放行到控制器」的修正）；
+#       harness 为本机 mock（/tmp/dsh-spinner/mock-outbox.mjs，由仓库 scripts/mock-dsh-server.mjs 打补丁生成，仓库文件未改），
+#       经开关代理 13092→13090（存在 proxy-offline 文件即断网并掐断已有连接）。界面语言：英文。
+# A–C 段早于日志开始记录，结果按当时的会话输出补记：
+#   A  在线预热：A1 online；A2 运维值班 在线打开；A3 项目群 在线打开（页面含 kaigong）。
+#   B  结束 App、断网、冷启动 → B1 进入离线查看（Offline — showing content from the last sync）；B2 运维值班 打开；
+#      发送 after-queued-1、after-queued-2 → 两行「Queued. It sends automatically once back online」+ Delete，输入框清空，
+#      提示条「2 messages queued. They send automatically once back online」；截图 android-after-01。此时 mock 收到的发送数为 0。
+#   B5 误点：按旧坐标点侧栏「项目群」没有打开群聊，第三条 after-queued-room 排进了 运维值班（3 messages queued）——
+#      自动化坐标问题，不是应用问题；之后一律用 h.sh texts 动态取坐标，并用 Delete 删掉了这一条。
+#   C  （重启后仍离线）运维值班 里三条排队行仍在 → 截图 android-after-02；点 after-queued-room 行的 Delete → 行消失、
+#      提示条变「2 messages queued」→ 截图 android-after-03。
+# 以下为脚本实时输出（aa-lib.sh 与 aa-*.sh）。
+[13:49:54] D2 queue room message while offline
+[13:50:04] D3 room after queue:
+574 490  3 messages queued. They send automatical
+835 1510  after-queued-room-2
+564 1621  Queued. It sends automatically once back
+973 1621  Delete
+945 1402  kaigong
+[13:50:08] saved android-after-04-offline-room-queued.png
+[13:50:08] mock sends/prompts so far: 0
+[13:54:24] E1 stop app, restart still offline
+[13:54:34] E2 texts after restart: 468 277  Offline — showing content from the last ;574 490  3 messages queued. They send automatical;742 148  Offline;
+[13:54:37] E3 room item at: 250 1324  项目群
+[13:54:45] E4 room rows after restart: 835 1510  after-queued-room-2;564 1621  Queued. It sends automatically once back;973 1621  Delete;
+[13:54:46] saved android-after-05-room-restart-still-queued.png
+[13:55:14] F1 go online (mock log lines before: 214)
+offline flag removed
+[13:57:08] F2 NOT online
+[13:57:18] F3 banner/queue texts on main: 835 1639  after-queued-room-2;
+[13:57:18] F4 mock log since going online:
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-queued-1" fail=false reject=false
+  outbox: send accepted, count 1
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="after-queued-2" fail=false reject=false
+  outbox: send accepted, count 1
+2026-12-10T05:55:31.237Z POST /api/session/prompt <- 127.0.0.1
+  outbox: prompt accepted session=room-1 text="after-queued-room-2" count 1
+[13:57:18] F5 proxy tail:
+2026-12-10T05:56:55.188Z OPEN update-check
+2026-12-10T05:56:55.228Z OPEN hello
+2026-12-10T05:57:00.895Z OPEN state
+2026-12-10T05:57:00.968Z OPEN room-chat
+2026-12-10T05:57:01.207Z OPEN update-check
+2026-12-10T05:57:01.268Z OPEN hello
+2026-12-10T05:57:07.272Z OPEN update-check
+2026-12-10T05:57:07.320Z OPEN hello
+2026-12-10T05:57:13.339Z OPEN update-check
+2026-12-10T05:57:13.386Z OPEN hello
+2026-12-10T05:57:15.897Z OPEN state
+2026-12-10T05:57:15.969Z OPEN room-chat
+[13:58:33] F6 private chat item at: 270 871  运维值班
+[13:58:40] F7 private chat after flush: 934 986  Delete;
+[13:58:42] F7b status texts: 
+[13:58:43] saved android-after-06-online-flushed.png
+[14:00:07] F8 private chat scrolled to top: 897 883  分析一下市场;886 774  after-queued-2;886 669  after-queued-1;
+[14:00:07] saved
+[14:01:46] G1 go offline
+offline flag set
+[14:03:18] G1b NOT in offline viewing
+[14:03:21] G2 private chat item at: 332 147  运维值班
+[14:03:40] G3 rows queued offline: 
+[14:03:40] G4 mock sends so far for netfail: 0
+fail=true
+[14:03:40] G5 go online (mock log lines before: 718)
+[14:04:20] G6 no drop seen within the watch window
+[14:04:27] G7 rows after interrupted flush: 934 1812  Delete;232 1924  Top up, then tap Retry.;334 2008  Retry;
+[14:04:27] G8 mock log since going online:
+[14:04:28] G9 all netfail sends: 0
+[14:08:19] H1 live drop observation
+[14:08:26] H2 +4s: 468 277  Offline — showing content from the last ;742 148  Offline;
+[14:08:39] H3 +16s: 468 277  Offline — showing content from the last ;742 148  Offline;
+[14:08:56] H4 +32s: 468 277  Offline — showing content from the last ;742 148  Offline;
+[14:09:40] G1c state now: 468 277  Offline — showing content from the last ;742 148  Offline;
+[14:10:03] G3 rows queued offline: 574 490  2 messages queued. They send automatical;897 1629  after-netfail-2;564 1740  Queued. It sends automatically once back;897 1392  after-netfail-1;564 1503  Queued. It sends automatically once back;
+[14:10:03] G4 mock sends so far for netfail: 0
+fail=true
+[14:10:40] G5 go online (mock log lines before: 1072)
+[14:11:18] G6 no drop seen within the watch window
+[14:11:24] G7 rows after interrupted flush: 574 490  2 messages queued. They send automatical;953 599  Retry;897 1629  after-netfail-2;564 1740  Queued. It sends automatically once back;897 1392  after-netfail-1;564 1503  Queued. It sends automatically once back;232 1924  Top up, then tap Retry.;334 2008  Retry;
+[14:11:27] G7b status: 
+[14:11:28] G8 mock log since going online:
+  outbox: send received session=s-bot-1 text="after-netfail-1" fail=true reject=false
+  outbox: send dropped (fail mode)
+  outbox: send received session=s-bot-1 text="after-netfail-2" fail=true reject=false
+  outbox: send dropped (fail mode)
+[14:13:03] I2 tap 'Not sent, tap to retry' on after-netfail-1
+[14:13:10] I3 rows after retry: 897 1576  after-netfail-2;718 1687  Not sent, tap to retry;897 1339  after-netfail-1;718 1450  Not sent, tap to retry;
+[14:13:10] I4 netfail mock lines:
+  outbox: send received session=s-bot-1 text="after-netfail-1" fail=true reject=false
+  outbox: send received session=s-bot-1 text="after-netfail-2" fail=true reject=false
+  outbox: send received session=s-bot-1 text="after-netfail-1" fail=true reject=false
+[14:13:26] I2b fail mode now: fail=false
+[14:13:26] I2 tap 'Not sent, tap to retry' on after-netfail-1
+[14:13:33] I3 rows after retry: 897 1629  after-netfail-2;718 1740  Not sent, tap to retry;
+[14:13:34] I4 netfail mock lines:
+  outbox: send received session=s-bot-1 text="after-netfail-1" fail=true reject=false
+  outbox: send received session=s-bot-1 text="after-netfail-2" fail=true reject=false
+  outbox: send received session=s-bot-1 text="after-netfail-1" fail=true reject=false
+  outbox: send received session=s-bot-1 text="after-netfail-1" fail=false reject=false
+[14:14:01] I5 Delete of the failed row at: 973 1740  Delete
+[14:14:07] I6 rows after delete: 934 986  Delete;
+[14:14:07] I7 mock:   outbox: send received session=s-bot-1 text="after-netfail-1" fail=true reject=false;  outbox: send received session=s-bot-1 text="after-netfail-2" fail=true reject=false;  outbox: send received session=s-bot-1 text="after-netfail-1" fail=true reject=false;  outbox: send received session=s-bot-1 text="after-netfail-1" fail=false reject=false;
+[14:14:45] J1 go offline (live drop)
+[14:15:39] J1b NOT in offline viewing
+[14:16:00] J2 rows queued: 574 490  3 messages queued. They send automatical;929 1629  after-int-3;564 1740  Queued. It sends automatically once back;929 1392  after-int-2;564 1503  Queued. It sends automatically once back;929 1155  after-int-1;564 1266  Queued. It sends automatically once back;
+[14:16:01] J3 mock sends so far for after-int: 0
+fail=true
+[14:16:01] J4 go online at 14:16:01 (mock log lines before: 1357)
+[14:16:05] J5 banner Retry at 953 599  Retry -> tap
+[14:16:15] J6 first drop seen at 14:16:06, fail mode turned off
+[14:16:23] J7 rows after interrupted flush: 929 1576  after-int-1;718 1687  Not sent, tap to retry;540 1806  A queued message could not be sent (netw;
+[14:16:23] J8 mock outbox lines since going online:
+  outbox: send received session=s-bot-1 text="after-int-1" fail=true reject=false
+  outbox: send dropped (fail mode)
+  outbox: send received session=s-bot-1 text="after-int-2" fail=false reject=false
+  outbox: send accepted, count 1
+  outbox: send received session=s-bot-1 text="after-int-3" fail=false reject=false
+  outbox: send accepted, count 1
+[14:16:23] J9 proxy send timestamps:
+2026-12-10T06:11:25.386Z OPEN send
+2026-12-10T06:13:03.525Z OPEN send
+2026-12-10T06:13:26.839Z OPEN send
+2026-12-10T06:16:06.156Z OPEN send
+2026-12-10T06:16:07.258Z OPEN send
+2026-12-10T06:16:07.345Z OPEN send
+[14:19:26] K1 delete leftover failed row at: 934 696  Delete
+[14:19:31] K2 rows after cleanup: 929 1576  after-int-1;718 1687  Not sent, tap to retry;
+android-after-01-offline-queued.png
+android-after-02-restart-still-queued.png
+android-after-03-delete-queued.png
+android-after-04-offline-room-queued.png
+android-after-05-room-restart-still-queued.png
+android-after-06-online-flushed.png
+android-after-07-room-flushed.png
+android-after-08-online-server-rows.png
+android-after-09-network-failure-not-sent.png
+android-after-10-manual-retry.png
+android-after-11-delete-not-sent.png
+android-after-12-network-failure-rest-queued.png
+android-after-13-network-failure-rest-resending.png
+android-after-14-network-failure-rest-flushed.png
+[14:19:52] K3 not-sent line: 718 1687  Not sent, tap to retry
+[14:19:55] K4 page texts after my wrong tap on the btw Delete: 457 696  &#128172; 研究主管: 插话：这个数据源过期了;
+[14:20:00] K5 rows after cleanup: 
+[14:21:02] L1 switch to dark and cold start
+Night mode: yes
+night yes
+[14:21:15] L2 texts: 614 745  Searching online · example.com;
+[14:21:15] L3 go offline (live drop)
+[14:21:25] L4 texts: 468 277  Offline — showing content from the last ;742 148  Offline;
+[14:21:27] L5 private chat item at: 270 1054  运维值班
+[14:21:42] L6 rows queued in dark: 913 1629  after-dark-1;564 1740  Queued. It sends automatically once back;
+[14:21:42] L6b mock sends for after-dark before reconnect: 0
+[14:21:46] L7 banner Retry at 953 549  Retry -> tap
+[14:21:57] L8 rows after reconnect: 
+[14:21:58] L9 mock outbox lines since going online:
+  outbox: send received session=s-bot-1 text="after-dark-1" fail=false reject=false
+  outbox: send accepted, count 1
+[14:23:14] M1 go offline (live drop, dark mode)
+[14:23:24] M2 texts: 468 277  Offline — showing content from the last ;742 148  Offline;
+[14:24:30] M3 attach sheet:
+346 1789  Choose from photos
+262 1916  Take photo
+257 2040  Choose file
+540 2165  Cancel
+[14:24:53] M4 after Choose file:
+192 252  Images
+456 252  Audio
+717 252  Videos
+971 252  Documents
+244 378  BROWSE FILES IN OTHER APPS
+270 589  Drive
+810 589  Photos
+477 705  Recent files
+272 126  Recent
+306 852  after-att.png
+375 913  6:23 AM, 70 B, PNG image
+245 1044  ui.xml
+414 1105  Dec 9, 21.81 kB, XML document
+[14:25:29] M5 after picking the file:
+468 277  Offline — showing content from the last 
+421 325  Connection failed · http://10.0.2.2:1309
+953 504  Retry
+262 1582  after-att.png
+408 1743  Retry (Upload failed (network))
+232 1924  Top up, then tap Retry.
+334 2008  Retry
+742 148  Offline
+shot
+540 850  Handle pending items in the panel above 
+457 645  &#128172; 研究主管: 插话：这个数据源过期了
+934 645  Delete
+262 1582  after-att.png
+204 1662  70 B
+408 1743  Retry (Upload failed (network))
+400 1883  DeepSeek is out of balance or quota (402
+232 1924  Top up, then tap Retry.
+151 2008  Top up
+334 2008  Retry
+332 147  运维值班
+742 148  Offline
+[14:25:53] M6 composer at: 
+
+Exception occurred while executing 'tap':
+java.lang.IllegalArgumentException: Argument expected after "tap"
+	at com.android.modules.utils.BasicShellCommandHandler.getNextArgRequired(BasicShellCommandHandler.java:295)
+	at com.android.server.input.InputShellCommand.runTap(InputShellCommand.java:336)
+	at com.android.server.input.InputShellCommand.onCommand(InputShellCommand.java:192)
+	at com.android.modules.utils.BasicShellCommandHandler.exec(BasicShellCommandHandler.java:97)
+	at android.os.ShellCommand.exec(ShellCommand.java:38)
+	at com.android.server.input.InputManagerService.onShellCommand(InputManagerService.java:3478)
+	at android.os.Binder.shellCommand(Binder.java:950)
+	at android.os.Binder.onTransact(Binder.java:834)
+	at android.hardware.input.IInputManager$Stub.onTransact(IInputManager.java:1125)
+	at android.os.Binder.execTransactInternal(Binder.java:1184)
+	at android.os.Binder.execTransact(Binder.java:1143)
+468 277  Offline — showing content from the last 
+262 841  after-att.png
+538 1453  after-attach-1
+742 148  Offline
+[14:26:19] M7 after tapping send with attachment while offline:
+468 277  Offline — showing content from the last 
+262 841  after-att.png
+538 1453  after-attach-1
+742 148  Offline
+shot
+[14:31:59] M8 reinstall APK with the attachment gating fix; proxy offline? 1
+[14:32:11] M9 texts: 468 277  Offline — showing content from the last ;742 148  Offline;
+[14:32:42] M10 private chat item at: 270 1054  运维值班
+[14:32:51] M11 Choose file at: 257 2040  Choose file
+[14:32:57] M12 picker entry at: 306 852  after-att.png
+[14:33:05] M13 attachment chip while offline: 953 504  Retry;262 1582  after-att.png;408 1743  Retry (Upload failed (network));232 1924  Top up, then tap Retry.;334 2008  Retry;
+[14:33:05] M14 mock sends so far: 0
+[14:33:12] M15 after tapping send: 540 703  Attachments can't be sent while offline.;262 841  after-att.png;538 1453  after-attach-2;
+[14:33:16] M16 keyboard closed: 540 1444  Attachments can't be sent while offline.;262 1582  after-att.png;538 2194  after-attach-2;
+[14:33:16] M17 mock sends for after-attach: 0
+[14:35:09] N1 cleanup: stop app, back to light mode, network back online
+Night mode: no
+night no
+offline flag removed
+Night mode: no
+fail=false
+reject=false
+[14:35:11] N2 final mock send counts: {"after-queued-1":1,"after-queued-2":1,"after-queued-room-2":1,"after-netfail-1":1,"after-int-2":1,"after-int-3":1,"after-dark-1":1}
+[14:35:11] N3 proxy log tail:
+2026-12-10T06:33:28.757Z OFFLINE (refused at connect)
+2026-12-10T06:34:00.776Z OFFLINE (refused at connect)
+2026-12-10T06:35:00.786Z OFFLINE (refused at connect)
+[14:37:52] O1 cold start in offline viewing
+[14:38:09] O2 rows queued offline: 574 490  2 messages queued. They send automatical;903 1629  after-reject-2;564 1740  Queued. It sends automatically once back;903 1392  reject-after-1;564 1503  Queued. It sends automatically once back;
+[14:38:24] O3 rows after flush with one rejected: 903 1576  after-reject-2;903 1339  reject-after-1;718 1450  Not sent, tap to retry;
+[14:38:25] O4 mock outbox lines:
+  outbox: send received session=s-bot-1 text="reject-after-1" fail=false reject=false
+  outbox: send rejected by server
+  outbox: send received session=s-bot-1 text="after-reject-2" fail=false reject=false
+  outbox: send accepted, count 1
+[14:38:29] O5 deleted the rejected row
+[14:38:39] O6 back in offline viewing
+[14:41:30] O7 201 sends typed in 170 s
+[14:41:32] O8 with keyboard open: 902 891  after-full-200;564 1002  Queued. It sends automatically once back;564 765  Queued. It sends automatically once back;564 528  Queued. It sends automatically once back;564 291  Queued. It sends automatically once back;564 54  Queued. It sends automatically once back;540 1121  The offline queue is full (200). Delete ;538 1509  after-full-201;
+[14:41:37] O9 keyboard closed: 468 277  Offline — showing content from the last ;574 490  200 messages queued. They send automatic;902 1576  after-full-200;540 1806  The offline queue is full (200). Delete ;538 2194  after-full-201;
+[14:41:37] O10 mock sends for after-full before reconnect: 0
+[14:42:28] O11 after reconnect: 538 2194  after-full-201;
+[14:42:28] O12 mock accepted after-full sends: 200
+[14:42:28] O13 mock outbox anomalies: 
+Success
+[14:48:02] P1 cold start in offline viewing
+[14:51:06] P2 201 sends typed in 176 s
+[14:51:11] P3 offline, keyboard closed: 468 277  Offline — showing content from the last ;574 490  200 messages queued. They send automatic;891 1576  after-full2-200;540 1806  The offline queue is full (200). Delete ;538 2194  after-full2-201;
+[14:52:07] P4 after reconnect: 538 2194  after-full2-201;
+[14:52:07] P5 mock accepted after-full2 sends: 407 (accepted lines total)
+[14:52:10] P6 rows check again: 
+
+===== 评审修正后的复验（最终包 app-debug.apk 18:53，emulator-5556，2026-12-10 19:18–19:57）=====
+# R：离线排队（私聊 2 条、群 2 条）与重启后读回；S：补发全部失败后手动重试（私聊经 POST send、群经 session/prompt）；T：队列满 200 的提示与输入保留、恢复在线后提示撤下；U：logcat。
+# 对应截图：android-after-20（队列满）、-21（恢复在线后提示撤下、文字仍在输入框）、-22（未发送行）、-23（全部发完）。
+[19:18:07] R0 boot_completed=1 apk=18:53 107115375
+Starting: Intent { cmp=work.keepwriting.dshanywhere/.MainActivity }
+seeded and started
+[19:18:13] R0b installed: lastUpdateTime=2026-12-10 11:18:10
+[19:18:24] R1 cold start (proxy offline) in offline viewing
+[19:18:50] R2 private rows: 867 1629  after-recheck-p-2;564 1740  Queued. It sends automatically once back;867 1392  after-recheck-p-1;564 1503  Queued. It sends automatically once back;
+[19:18:55] R2b on main: 574 490  2 messages queued. They send automatical;270 1149  运维值班;614 1208  项目群 · 正在跑回归测试;250 1324  项目群;614 1383  运维值班 · 正在跑回归测试;
+[19:19:28] R3 room rows: 871 1510  after-recheck-r-2;564 1621  Queued. It sends automatically once back;871 1273  after-recheck-r-1;564 1384  Queued. It sends automatically once back;
+[19:19:33] R4 banner on main: 574 490  4 messages queued. They send automatical;
+[19:19:47] R5 restart in offline viewing: 574 490  4 messages queued. They send automatical;
+[19:19:59] R6 room rows after restart: 871 1510  after-recheck-r-2;564 1621  Queued. It sends automatically once back;871 1273  after-recheck-r-1;564 1384  Queued. It sends automatically once back;
+[19:20:05] NOT-FOUND chat 运维值班( · Working)?
+[19:20:08] R7 private rows after restart: 
+[19:20:11] R8 mock sends for after-recheck before any reconnect: 0
+[19:20:11] R9 pid: 4936
+[19:20:51] R7b back on main: 574 490  4 messages queued. They send automatical;
+fail=true
+[19:47:13] S0 proxy online, mock fail mode on, mock log lines before: 5215
+[19:47:28] S2 main after failed flush: 
+[19:47:37] S3 private rows before retry: 867 1629  after-recheck-p-2;718 1740  Not sent, tap to retry;867 1392  after-recheck-p-1;718 1503  Not sent, tap to retry;
+[19:47:56] S4 private chat: retried 2 rows; left: 
+[19:48:00] S4b main: 
+[19:48:03] NOT-FOUND chat 项目群( · Working)?
+[19:48:05] S5 room rows before retry: 718 1740  Not sent, tap to retry;
+[19:48:17] S6 room: retried 1 rows; left: 
+[19:48:19] S7 mock lines since app start:
+  outbox: send received session=s-bot-1 text="after-recheck-p-1" fail=true reject=false
+  outbox: send dropped (fail mode)
+  outbox: send received session=s-bot-1 text="after-recheck-p-2" fail=true reject=false
+  outbox: send dropped (fail mode)
+  outbox: prompt dropped (fail mode)
+  outbox: prompt dropped (fail mode)
+  outbox: send received session=s-bot-1 text="after-recheck-p-2" fail=false reject=false
+  outbox: send accepted, count 1
+  outbox: send received session=s-bot-1 text="after-recheck-p-1" fail=false reject=false
+  outbox: send accepted, count 1
+[19:48:19] S8 pid: 6013
+[19:51:04] S6 tap retry at 718,1621
+[19:51:12] S6 rows now: 871 1510  after-recheck-r-1;718 1621  Not sent, tap to retry;871 1402  after-recheck-r-2;
+[19:51:14] S6 tap retry at 718,1621
+[19:51:22] S6 rows now: 871 1639  after-recheck-r-1;871 1534  after-recheck-r-2;
+  outbox: send received session=s-bot-1 text="after-recheck-p-1" fail=true reject=false
+  outbox: send dropped (fail mode)
+  outbox: send received session=s-bot-1 text="after-recheck-p-2" fail=true reject=false
+  outbox: send dropped (fail mode)
+  outbox: prompt dropped (fail mode)
+  outbox: prompt dropped (fail mode)
+  outbox: send received session=s-bot-1 text="after-recheck-p-2" fail=false reject=false
+  outbox: send accepted, count 1
+  outbox: send received session=s-bot-1 text="after-recheck-p-1" fail=false reject=false
+  outbox: send accepted, count 1
+  outbox: prompt accepted session=room-1 text="after-recheck-r-2" count 1
+  outbox: prompt accepted session=room-1 text="after-recheck-r-1" count 1
+[19:51:52] S8 back on main: 614 745  Searching online · example.com;
+[19:52:12] T1 live drop -> offline viewing
+[19:55:41] T2 201 sends typed in 201 s
+[19:55:45] T3 offline, keyboard closed: 468 277  Offline — showing content from the last ;574 490  200 messages queued. They send automatic;829 1576  after-recheck-full-200;540 1806  The offline queue is full (200). Delete ;538 2194  after-recheck-full-201;
+[19:55:45] T4 mock sends for after-recheck-full before reconnect: 0
+[19:55:49] T4b banner Retry at 953 599  Retry -> tap
+[19:56:00] T5 after reconnect: 829 1629  after-recheck-full-200;564 1740  Queued. It sends automatically once back;829 1392  after-recheck-full-199;564 1503  Queued. It sends automatically once back;829 1155  after-recheck-full-198;564 1266  Queued. It sends automatically once back;829 918  after-recheck-full-197;564 1029  Queued
+[19:56:00] T6 mock received after-recheck-full sends: 193
+[19:56:00] T6b duplicates on server: 0
+[19:56:01] T7 mock anomalies: 
+[19:56:08] T8 kept message sent online: 1 ; composer now: 
+[19:56:13] T9 main at end: 
+[19:56:13] U1 FATAL EXCEPTION lines in logcat: 0
+[19:56:13] U2 pid at end: 6013
+[19:56:56] T10 final mock counts: received=201 accepted=650 (accepted lines total, incl. earlier runs) dup=0 distinct=201
+[19:57:05] T11 chat after everything settled: 

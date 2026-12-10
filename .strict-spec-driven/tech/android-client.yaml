@@ -272,3 +272,39 @@ rules:
         - 'fun stopMember(botId: String) { val id = roomId ?: return; execute(Runnable { if (roomId != id || botId in stoppingMembers) return@Runnable; stoppingMembers = stoppingMembers + botId; api(...) { res -> val sameRoom = roomId == id; if (sameRoom) stoppingMembers = stoppingMembers - botId; … } }) }'
       bad:
         - 'fun stopMember(botId: String) { stoppingMembers = stoppingMembers + botId; api(...) { res -> stoppingMembers = stoppingMembers - botId } } // 主线程登记、executor 清除：读改写跨线程'
+  android-pull-refresh-single-indicator:
+    strength: SHOULD
+    statement: 使用 material3 PullToRefreshBox 的页面在同一次刷新期间只显示组件自带的指示器：isRefreshing 为真时组件自己会把指示器停在顶部（无论刷新来自下拉手势、顶栏菜单还是页内按钮），页面不得在内容区或叠加层里再画 CircularProgressIndicator 等第二个刷新指示。
+    rationale: 团队页与设置总览页接入 PullToRefreshBox 时各自保留了手画的转圈，同一次刷新出现两个指示器（需求方反馈「转圈等待会出现两个」）；没有常驻口径，后续把下拉刷新接到其它页面时会以同样方式回潮。
+    enforcement:
+      method: review
+      detail: 评审 grep 改动文件中的 CircularProgressIndicator 与 PullToRefreshBox：同一页面两者同时出现时，核对转圈是否用于下拉刷新期间的刷新指示；改变这两页视觉呈现的变更按 android-visual-evidence 截同名的改前改后对照图。
+    examples:
+      good:
+        - 团队页只写 PullToRefreshBox(isRefreshing = refreshing, onRefresh = { connection.retry() })，刷新期间只出现组件自带的指示器
+      bad:
+        - PullToRefreshBox 内容区顶部再放 if (refreshing) CircularProgressIndicator(Modifier.align(Alignment.TopCenter))，刷新时两条弧同时出现
+  android-shutdown-tolerant-pools:
+    strength: MUST
+    statement: android/app 里会被显式关闭（shutdown 或 shutdownNow）的线程池与调度器，必须在构造处做成关闭后静默丢弃迟到投递：ExecutorService 用 android/core 的 ShutdownTolerantExecutor 包装，ScheduledThreadPoolExecutor 设丢弃型拒绝策略 DROP_REJECTED_TASKS。不得让这类池沿用默认的 AbortPolicy，也不得靠投递点先判断 stopped 或逐点 runCatching 来规避。
+    rationale: 连接或页面收尾时，IO 读线程、收尾中的状态任务与 feed 线程仍会把结果投回来，判断与投递之间的窗口在投递点消不掉；默认 AbortPolicy 在池线程抛出的 RejectedExecutionException 会直接杀掉进程（fix-shell-stop-rejected-execution：切深浅色使 Activity 重建，state 请求在途即必崩）。
+    enforcement:
+      method: review
+      detail: 评审 grep android/app 中新增或改动的 shutdown()、shutdownNow() 与 Executors.new…、ThreadPoolExecutor、ScheduledThreadPoolExecutor 构造：被关闭的池若会被其它线程投递，核对其构造处是否经 ShutdownTolerantExecutor 包装或设了 DROP_REJECTED_TASKS；机制回归由 ShutdownTolerantExecutorTest（android/gradlew -p android/core test）覆盖。
+    examples:
+      good:
+        - private val executor = ShutdownTolerantExecutor(Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-conn") })；stop() 里照常 shutdownNow()
+      bad:
+        - val pool = Executors.newSingleThreadExecutor { … }；IO 线程里 pool.execute { onResult(result) }，stop() 里 pool.shutdownNow()：关闭后在途请求一返回就是 FATAL EXCEPTION
+  android-cache-writer-off-main-paths:
+    strength: SHOULD
+    statement: Android 中缓存与持久化类状态的写入经进程级单例写线程（AppGraph 提供、守护线程、不随 Activity 重建关闭）执行，失败静默；状态 executor 与读取线程不在自己的线程上同步写库。读取（缓存回退、离线回填）允许同步查库，但必须容错降级为没有缓存。
+    rationale: 写库有磁盘 IO 与锁竞争：放在状态 executor 上会拖慢连接与 feed 处理，放在读取线程上会让打开聊天变慢；独立写线程让在线读取不被缓存拖累，也让复用同一写入通道的后续功能有确定的线程归属。
+    enforcement:
+      method: review
+      detail: 评审时检查新增的写库调用点是否都经 AppGraph.offlineWriter（或同类进程级写线程）执行，状态 executor 与读取线程上没有同步写库；写失败不影响在线路径。
+    examples:
+      good:
+        - NativeShell 在全量 state 上屏后用 graph.offlineWriter.execute { offline.saveState(...) } 写库；读回退在读取线程同步查库并经 OfflineCache 吞掉异常。
+      bad:
+        - 在状态 executor 的 applyStateResult 里直接调用 offline.saveState 写库，或在主线程上执行 SQLite 事务。

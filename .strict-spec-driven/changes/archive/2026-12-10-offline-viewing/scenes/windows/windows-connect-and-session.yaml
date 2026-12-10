@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-connect-and-session
+operations:
+  ADDED: {}
+  MODIFIED:
+    exception_flows:
+      network-unreachable:
+        steps:
+          show-error:
+            action: 该源没有离线缓存时，主界面显示按原因分类的本地错误页与不含 token 的干净地址（tailnet 主机提示检查系统 Tailscale），点击重试恢复在线或修改地址；有离线缓存时改为离线查看（见 windows-offline-viewing）
+            covered_by:
+              - spec_id: windows-app
+                requirement_id: connection-error-page
+  REMOVED: {}

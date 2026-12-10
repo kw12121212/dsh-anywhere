@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: windows-client
+operations:
+  ADDED:
+    windows-app-adapter-linked-source-tests:
+      strength: SHOULD
+      statement: windows/App 中依赖 Windows 专有组件、不能进 windows/Core 的适配层（如 winsqlite3 的 P/Invoke 封装），其单元测试以链接源文件方式（Compile Include … Link）编入 Dsh.Core.Tests：源文件在所有平台都参与编译并保持纯 BCL，用例以 OperatingSystem.IsWindows() 守卫，只在 Windows 宿主上真正执行，其它平台直接通过。
+      rationale: windows-project-layout 要求 Core 零 Windows API，适配层又不能没有真实执行；链接源文件让回归命令里的 dotnet test 在 Linux 上照常编译运行，同时在 Windows 宿主上跑通真正的 SQL 与 P/Invoke，不必为少量文件新立测试工程。
+      enforcement:
+        method: review
+        detail: 评审时检查 windows/App 新增的适配器是否以链接源文件方式接入 Dsh.Core.Tests 且用例带 OperatingSystem.IsWindows() 守卫；新增的链接条目必须在 Linux 上的 dotnet test 中编译通过。
+      examples:
+        good:
+          - SqliteOfflineCacheStoreTests：WinSqlite.cs 与 SqliteOfflineCacheStore.cs 经 Compile Include 链接进 Dsh.Core.Tests，每个用例开头 if (!OperatingSystem.IsWindows()) return;
+        bad:
+          - 为 winsqlite3 适配器单独新建一个只在 Windows 上编译的测试工程，或让适配器源文件引用 WinUI 类型导致 Linux 上 dotnet test 编译失败。
+  MODIFIED: {}
+  REMOVED: {}

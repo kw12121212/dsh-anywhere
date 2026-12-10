@@ -9,16 +9,18 @@ standard:
 rules:
   atomic-tolerant-state-read:
     strength: MUST
-    statement: 写入应用配置目录的持久化状态（harness 配置之外的状态，如窗口几何）必须以临时文件加重命名的原子替换写入；读取端把文件缺失、无法读取、内容损坏与数值无效一律当作没有保存状态，回退到默认值继续，不得阻断启动、不得因此清除其他状态，也不得使其他配置被判定为无效。
-    rationale: window-state-persistence 需要保存窗口几何，而配置目录已有 config.json，其保存语义是整文件覆盖。原子写入保证写入中断不会留下半截 JSON；容错读取保证状态损坏只丢一次状态而不是启动失败，也不会让 harness 配置被连带判定为无效。
+    statement: 写入应用配置目录的持久化状态（harness 配置之外的状态，如窗口几何）必须以临时文件加重命名的原子替换写入；读取端把文件缺失、无法读取、内容损坏与数值无效一律当作没有保存状态，回退到默认值继续，不得阻断启动、不得因此清除其他状态，也不得使其他配置被判定为无效。以本地数据库文件保存的缓存类状态不走临时文件加重命名：其原子性由数据库事务保证，读取端的容错要求见 database-cache-tolerant-open。
+    rationale: window-state-persistence 需要保存窗口几何，而配置目录已有 config.json，其保存语义是整文件覆盖。原子写入保证写入中断不会留下半截 JSON；容错读取保证状态损坏只丢一次状态而不是启动失败，也不会让 harness 配置被连带判定为无效。offline-viewing 引入 SQLite 离线缓存：数据库文件自带事务日志，逐条写入本就是原子的，套用临时文件加重命名既做不到也没有意义，因此为其单列一条规则，而不是让离线缓存成为本条的隐性例外。
     enforcement:
       method: review
-      detail: 审查新增的持久化是否以临时文件加重命名写入，读取失败是否回退默认值而不是抛错；参考 src/main/window-state.ts 与 src/main/config.ts 的写入实现。
+      detail: 审查新增的持久化是否以临时文件加重命名写入，读取失败是否回退默认值而不是抛错；参考 src/main/window-state.ts 与 src/main/config.ts 的写入实现。新增本地数据库时改查 database-cache-tolerant-open。
     examples:
       good:
         - src/main/window-state.ts 读写 window-state.json，loadState 对缺失、损坏、非正与超大尺寸统一返回无状态，按默认几何启动
+        - Android 的 OfflineStore 与 Windows 的 SqliteOfflineCacheStore：写入走 SQLite 事务，打开失败或损坏时删除旧库重建空库（见 database-cache-tolerant-open）
       bad:
         - 直接写目标文件，写入中断留下半截 JSON，下次启动因为没有保存状态而丢失几何
+        - 给 SQLite 数据库文件套临时文件加重命名，或每次写入都整库复制一遍
   separate-state-files:
     strength: SHOULD
     statement: 与既有配置文件语义不同的状态默认存放在配置目录下的独立文件；确实需要共用文件时，写入必须读改写并保留其他字段。
@@ -43,3 +45,77 @@ rules:
         - macos/Core 的 SetupSettingsMigrationTests：源目录只读权限下迁移后逐字节比对 config.json、diagnostics.json 与 Cookies，清除原生 diagnostics.json 后重跑迁移并断言不回灌
       bad:
         - 迁移时在旧客户端目录写入标记文件，或原生配置损坏时直接用旧配置覆盖
+  database-cache-tolerant-open:
+    strength: MUST
+    statement: 以本地数据库保存的缓存类状态（如离线查看的读应答缓存）必须放在独立的数据库文件里，不与任何配置文件共用；写入经数据库事务完成；打开时把文件缺失、无法打开、结构损坏或校验失败一律当作没有缓存：关闭并删除该数据库后重建空库，回退为无缓存继续，不得阻断启动、不得把异常抛到界面，也不得影响 harness 配置、会话 cookie 等其他状态的读取。
+    rationale: state-persistence 的容错读取原则此前只描述了文件形态；offline-viewing 首次引入 SQLite 缓存，数据库文件同样可能在中断或磁盘故障后损坏，而缓存丢了只是没有离线内容可看，绝不能让应用起不来。
+    enforcement:
+      method: review
+      detail: 评审检查新增的本地数据库：是否独立成文件、写入是否在事务内、打开与查询失败时是否删除重建并回退为无缓存；有适配层测试的（如 Windows 的 SqliteOfflineCacheStoreTests）核对用例覆盖了库文件缺失与损坏两种情况。
+    examples:
+      good:
+        - SqliteOfflineCacheStore 打开时捕获异常，删除旧库文件后重建空库，调用方得到空缓存；库文件不存在时直接建空库
+      bad:
+        - 数据库损坏时把异常一路抛到启动路径，应用停在空白页
+  user-content-separate-from-cache-store:
+    strength: MUST
+    statement: 尚未发出的用户消息（离线发送队列等用户创作的内容）必须与缓存类状态分开存放：不与离线缓存共用数据库文件，也不随清除缓存一起删除；保存它的库文件打不开或结构损坏时，把原文件改名搁置后重建空库继续，不得直接删除原文件，也不得阻断启动或把异常抛到界面。
+    rationale: 缓存库按 database-cache-tolerant-open 在损坏时删除重建、随清除缓存清空，这对「上次看到的只读内容」成立；用户亲手写下还没发出去的消息不是缓存，跟着缓存被删就是丢失用户内容。改名搁置而不是删除，是为了库文件损坏时仍保留找回的可能。
+    enforcement:
+      method: review
+      detail: 评审时核对：发送队列使用独立的库文件（Android 与 Windows 的 send-queue.db，均不与 offline-cache.db 共用）；清除缓存与换源清除缓存的代码路径不触及队列库；队列库打开失败或校验失败时原文件被改名保留而不是删除；异常不外抛。
+    examples:
+      good:
+        - 队列库打开失败或校验不通过时，把 send-queue.db 改名为 send-queue.db.corrupt 后重建空库，调用方照常得到空队列。
+      bad:
+        - 把队列表建在 offline-cache.db 里，并在缓存库校验失败的分支里连同缓存一起删除。
+  persisted-enum-unknown-fails-safe:
+    strength: SHOULD
+    statement: 从本地库读回的枚举名或状态名本版本不认识时，向「不会自动重发或自动执行用户内容」的一侧降级（如按未发送或失败处理并留在界面上等用户决定）；不抛异常、不因此搁置整库，也不得解释成可以继续自动发送或自动执行的值。
+    rationale: 同一个持久化文件会被不同版本的客户端读写：升级、回退或测试包都会读到本版本没有的名字。离线发送队列两端的做法曾经分叉——Windows 把不认识的状态名按未发送读回，Android 用 valueOf 抛异常并把整库改名搁置，其余本来完好的排队行一起从界面上消失；而照原状态读回又可能经错误的通道把用户内容自动发出。按安全侧降级既保住内容的可见性，也不会替用户发出任何东西。
+    enforcement:
+      method: test
+      detail: 各端存储适配器各保有一条「写入本版本不认识的枚举名或状态名 → 读回断言降级结果」的用例（Windows 的 SqliteSendQueueStoreTests、Android core 的 SendQueueTest），并断言降级后的行不会被自动补发。
+    examples:
+      good:
+        - 读回一行时 state = loadedState(stateName, viaName)：状态名或通道名不认识就按未发送加载，只有用户点重试才经当前聊天的通道发出；其余行照常加载。
+      bad:
+        - state = State.valueOf(cursor.getString(12))：不认识的名字抛异常，外层把整个库改名搁置，其余完好的排队行一起从界面上消失。
+    exceptions:
+      - 只在本版本内部使用、从不落盘的枚举；以及按 database-cache-tolerant-open 删除重建的纯缓存数据。
+  local-search-folded-column:
+    strength: SHOULD
+    statement: 用本地数据库做文本的大小写不敏感搜索（SQLite 的 LIKE 或等价物）时，不得依赖数据库自带的大小写折叠：SQLite 的 LIKE 只折叠 ASCII 字母。为可搜索文本另存一列折叠副本，折叠使用与区域无关的函数（Kotlin 的 lowercase()、C# 的 ToLowerInvariant()，各端语义须一致），并在截断之后进行以与正文列保持对应；LIKE 在折叠列上执行并始终带 ESCAPE 子句，查询词先经同一个折叠函数处理再转义成 LIKE 模式。
+    rationale: offline-cache-manage 的离线消息搜索在规格里写的是不区分大小写，实现时才发现 SQLite 的 LIKE 对非 ASCII 字母（Ä/ä、É/é、西里尔、希腊等）不折叠：直接对正文列 LIKE 只对英文不区分大小写，大写的非 ASCII 查询词永远搜不到。加折叠列后英文与非 ASCII 字母都能命中，中文不受影响。
+    enforcement:
+      method: test
+      detail: 各端消息索引的单元测试须含非 ASCII 字母大小写互换仍能命中的用例（android/core 的 MessageIndexTest：foldLowercasesAsciiAndNonAsciiInvariantly、foldedPatternMatchesFoldedTextLikeTheStoreDoes；windows/Core 的 MessageIndexTests：Fold_FoldsAsciiAndBeyond、ExtractRows_TruncatesTo4000_ThenFoldsCase）。
+    examples:
+      good:
+        - MessageIndex.extract 先按上限截断正文再 fold，把 text 与 text_folded 两列一起写入；OfflineCache.searchMessages 用 likePattern(fold(query)) 生成模式，存储在 text_folded 上 LIKE 并带 ESCAPE。
+      bad:
+        - 只对正文列执行 LIKE 就在说明里写不区分大小写；或正文折叠了而查询词不折叠，大写查询词永远搜不到。
+  cache-clear-scope-and-reclaim:
+    strength: SHOULD
+    statement: 提供清除缓存一类操作时：只删除缓存及其派生数据（如由缓存应答建出的消息索引），不得删除用户内容（未发送队列、harness 地址、偏好、会话、诊断）；清空后回收磁盘空间（DELETE 之后 VACUUM，WAL 日志模式下再做一次 WAL 截断），使显示的占用随之下降；清除先经确认对话框且默认焦点在取消；在线时清除不改变屏幕上已显示的内容，离线查看中清除后内存里的缓存内容一并作废并立即重连一次（连不上回到本地连接错误页）。
+    rationale: offline-cache-manage 首次提供缓存管理入口。实测 WAL 模式下只 VACUUM 不截断时，删除与重建的页仍留在 -wal 文件里，占用降不下来；离线查看中清除后如果内存里的团队内容不作废，重连失败时会按仍有内容继续留在离线查看。
+    enforcement:
+      method: review
+      detail: 评审核对清除范围的清单（删什么、明确不删什么）、VACUUM 与 WAL 截断、确认对话框的默认按钮、离线分支里内存内容作废与重连；有适配层测试的核对覆盖了清除后各表为空（Windows 的 SqliteOfflineCacheStoreTests 与 OfflineCacheManageTests，Android 的 OfflineCacheTest）。
+    examples:
+      good:
+        - SqliteOfflineCacheStore.ClearAll 在事务里删三张表，提交后 VACUUM 并执行 PRAGMA wal_checkpoint(TRUNCATE)；WindowsSessionController.ClearOfflineCache 离线查看时清掉内存里的团队内容并 Retry。
+      bad:
+        - 清除时删除整个库文件（其它线程可能正持有连接）；或清表后不回收空间，设置页显示的占用不下降。
+  cache-categories-evicted-separately:
+    strength: SHOULD
+    statement: 本地缓存库里体量相差悬殊的两类内容（如聊天页应答与图片、文件等媒体应答）各有一套条数与字节上限并分别淘汰：从该类别最旧的删起，刚写入的一条总是保留，一类超限不得挤掉另一类；单个应答超过该类别的单条大小上限的不保存，也不影响其它应答的保存。各类应答经同一条读取路径写入，键由源、端点与请求体组成，离线回退按同一个键取回。
+    rationale: offline-cache-manage 把图片与附件应答并入离线缓存库：媒体应答比聊天页大一到两个数量级，共用一个上限时几张图就能把聊天页全部挤掉，离线查看反而看不到聊天；单条上限避免一个超大文件占满预算。两端（Android 与 Windows）采用同一组上限，后续客户端实现同一功能时按此对齐。
+    enforcement:
+      method: review
+      detail: 评审新增或调整缓存类别时核对：每个类别的条数与字节上限、淘汰只在本类别内进行、单条上限的处理、刚写入的一条是否保留；有适配层测试的核对覆盖了两类互不挤占与单条超限不保存（Android 的 OfflineCacheTest，Windows 的 OfflineCacheTests）。
+    examples:
+      good:
+        - OfflineCache.recordResponse 按端点类别写入后调用 evictOverLimit，页面与媒体各自比较自己的上限。
+      bad:
+        - 媒体应答与聊天页共用 400 条上限且不分类淘汰；或单个超大媒体应答写入后触发淘汰把聊天页删光。

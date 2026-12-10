@@ -1,0 +1,106 @@
+offline-cache-manage 改后取证期间本机 mock（临时目录里的 mock-cache3.mjs --reader，经延迟代理 13092）记到的聊天、媒体与排队补发请求。
+两端共用这一份：22:00 起是 Android（模拟器）那一轮，22:46 起是 Windows 桌面那一轮；离线期间代理直接断开连接，请求到不了 mock。
+共 103 行；令牌是 mock 的固定假令牌，已替换成 <mock-token>。
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint room-chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint image
+  image sha256:blue preview
+[mock] endpoint image
+  image sha256:green preview
+[mock] endpoint image
+  image sha256:red preview
+[mock] endpoint chat
+[mock] endpoint image
+  image sha256:green original
+[mock] endpoint image
+  image sha256:green preview
+[mock] endpoint image
+  image sha256:blue preview
+[mock] endpoint image
+  image sha256:blue original
+[mock] endpoint chat
+[mock] endpoint markdown-image
+  markdown-image /work/report.png 
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint file-download
+  file-download 41 0 offset 0 bytes 8901
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint room-chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint chat
+  outbox: prompt accepted session=room-1 text="queued-before-clear" count 1
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint chat
+[mock] endpoint markdown-image
+  markdown-image /work/report.png knownRev
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint image
+  image sha256:blue preview
+[mock] endpoint image
+  image sha256:green preview
+[mock] endpoint image
+  image sha256:red preview
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint image
+  image sha256:green original
+[mock] endpoint image
+  image sha256:green preview
+[mock] endpoint image
+  image sha256:blue preview
+[mock] endpoint image
+  image sha256:blue original
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint room-chat
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint image
+  image sha256:red original
+[mock] endpoint file-download
+  file-download 41 0 offset 0 bytes 8901
+[mock] endpoint room-chat
+[mock] endpoint chat
+[mock] endpoint room-chat
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="queued-before-clear" fail=false reject=false
+  outbox: send accepted, count 2
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint image
+  image sha256:red original
+[mock] endpoint file-download
+  file-download 41 1 offset 0 bytes 524288
+[mock] endpoint file-download
+  file-download 41 1 offset 524288 bytes 524288
+[mock] endpoint file-download
+  file-download 41 1 offset 1048576 bytes 282624
+[mock] endpoint chat
+[mock] endpoint room-chat
+[mock] endpoint send
+  outbox: send received session=s-bot-1 text="queued-before-clear-2" fail=false reject=false
+  outbox: send accepted, count 1
+[mock] endpoint chat
+[mock] endpoint chat
+[mock] endpoint chat

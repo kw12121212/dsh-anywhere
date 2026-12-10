@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    android-shutdown-tolerant-pools:
+      strength: MUST
+      statement: android/app 里会被显式关闭（shutdown 或 shutdownNow）的线程池与调度器，必须在构造处做成关闭后静默丢弃迟到投递：ExecutorService 用 android/core 的 ShutdownTolerantExecutor 包装，ScheduledThreadPoolExecutor 设丢弃型拒绝策略 DROP_REJECTED_TASKS。不得让这类池沿用默认的 AbortPolicy，也不得靠投递点先判断 stopped 或逐点 runCatching 来规避。
+      rationale: 连接或页面收尾时，IO 读线程、收尾中的状态任务与 feed 线程仍会把结果投回来，判断与投递之间的窗口在投递点消不掉；默认 AbortPolicy 在池线程抛出的 RejectedExecutionException 会直接杀掉进程（fix-shell-stop-rejected-execution：切深浅色使 Activity 重建，state 请求在途即必崩）。
+      enforcement:
+        method: review
+        detail: 评审 grep android/app 中新增或改动的 shutdown()、shutdownNow() 与 Executors.new…、ThreadPoolExecutor、ScheduledThreadPoolExecutor 构造：被关闭的池若会被其它线程投递，核对其构造处是否经 ShutdownTolerantExecutor 包装或设了 DROP_REJECTED_TASKS；机制回归由 ShutdownTolerantExecutorTest（android/gradlew -p android/core test）覆盖。
+      examples:
+        good:
+          - private val executor = ShutdownTolerantExecutor(Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-conn") })；stop() 里照常 shutdownNow()
+        bad:
+          - val pool = Executors.newSingleThreadExecutor { … }；IO 线程里 pool.execute { onResult(result) }，stop() 里 pool.shutdownNow()：关闭后在途请求一返回就是 FATAL EXCEPTION
+  MODIFIED: {}
+  REMOVED: {}

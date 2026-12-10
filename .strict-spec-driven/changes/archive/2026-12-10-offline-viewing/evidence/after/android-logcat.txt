@@ -1,0 +1,44 @@
+offline-viewing 模拟器验收日志（改后包，含评审后的修正：增量 state 也刷新团队偏好/主题/群名册；一次性 AVD emulator-5556）
+2026-12-10 01:55–02:00（+0800；下面的时间戳是模拟器的 UTC 时间，减 8 小时）：浅色一轮、深色一轮（android-verify-light.txt / android-verify-dark.txt）与换源检查（api31-light-09）
+
+== adb logcat -d -b crash（崩溃缓冲区，全部应用）==
+(以上为空即没有任何应用的致命异常记录)
+
+== adb logcat -d -b system 中 ActivityManager 关于本应用的记录 ==
+12-09 17:54:51.633   577   635 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=-1: installPackageLI
+12-09 17:54:51.686   577   658 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: pkg removed
+12-09 17:54:51.786   577  6132 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 21454
+12-09 17:54:52.397   577   636 I ActivityManager: Start proc 21511:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-09 17:55:03.654   577   636 I ActivityManager: Start proc 21661:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i34 for  {work.keepwriting.dshany
+12-09 17:55:11.022   577  2975 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 21732
+12-09 17:55:11.024   577  2975 I ActivityManager: Killing 21511:work.keepwriting.dshanywhere/u0a145 (adj 0): stop work.keepwriting.dshanywhere due to from pid 21732
+12-09 17:55:11.070   577  1691 V ActivityManager: Got obituary of 21511:work.keepwriting.dshanywhere
+12-09 17:55:13.265   577   636 I ActivityManager: Start proc 21742:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-09 17:55:26.394   577   636 I ActivityManager: Start proc 21905:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i35 for  {work.keepwriting.dshany
+12-09 17:56:47.158   577  6132 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 22461
+12-09 17:56:47.160   577  6132 I ActivityManager: Killing 21742:work.keepwriting.dshanywhere/u0a145 (adj 0): stop work.keepwriting.dshanywhere due to from pid 22461
+12-09 17:56:47.185   577  1696 V ActivityManager: Got obituary of 21742:work.keepwriting.dshanywhere
+12-09 17:57:03.520   577   635 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=-1: installPackageLI
+12-09 17:57:03.570   577   658 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: pkg removed
+12-09 17:57:03.664   577   666 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 22495
+12-09 17:57:04.230   577   636 I ActivityManager: Start proc 22536:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-09 17:57:15.770   577   636 I ActivityManager: Start proc 22682:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i36 for  {work.keepwriting.dshany
+12-09 17:57:23.207   577  1695 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 22749
+12-09 17:57:23.209   577  1695 I ActivityManager: Killing 22536:work.keepwriting.dshanywhere/u0a145 (adj 0): stop work.keepwriting.dshanywhere due to from pid 22749
+12-09 17:57:23.251   577   666 V ActivityManager: Got obituary of 22536:work.keepwriting.dshanywhere
+12-09 17:57:25.447   577   636 I ActivityManager: Start proc 22761:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-09 17:57:38.612   577   636 I ActivityManager: Start proc 22924:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i37 for  {work.keepwriting.dshany
+12-09 17:58:59.256   577  2975 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 23471
+12-09 17:58:59.257   577  2975 I ActivityManager: Killing 22761:work.keepwriting.dshanywhere/u0a145 (adj 0): stop work.keepwriting.dshanywhere due to from pid 23471
+12-09 17:58:59.282   577   619 V ActivityManager: Got obituary of 22761:work.keepwriting.dshanywhere
+12-09 17:59:48.632   577  3874 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 23494
+12-09 17:59:49.188   577   636 I ActivityManager: Start proc 23511:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-09 18:00:01.786   577   636 I ActivityManager: Start proc 23593:com.google.android.webview:sandboxed_process0:org.chromium.content.app.SandboxedProcessService0:0/u0i38 for  {work.keepwriting.dshany
+12-09 18:00:09.246   577  1017 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 23651
+12-09 18:00:09.247   577  1017 I ActivityManager: Killing 23511:work.keepwriting.dshanywhere/u0a145 (adj 0): stop work.keepwriting.dshanywhere due to from pid 23651
+12-09 18:00:09.335   577  1518 V ActivityManager: Got obituary of 23511:work.keepwriting.dshanywhere
+12-09 18:00:25.393   577   921 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 23669
+12-09 18:00:25.685   577   636 I ActivityManager: Start proc 23677:work.keepwriting.dshanywhere/u0a145 for pre-top-activity {work.keepwriting.dshanywhere/work.keepwriting.dshanywhere.MainActivity}
+12-09 18:01:03.506   577  1391 I ActivityManager: Force stopping work.keepwriting.dshanywhere appid=10145 user=0: from pid 23785
+12-09 18:01:03.506   577  1391 I ActivityManager: Killing 23677:work.keepwriting.dshanywhere/u0a145 (adj 0): stop work.keepwriting.dshanywhere due to from pid 23785
+12-09 18:01:03.548   577   921 V ActivityManager: Got obituary of 23677:work.keepwriting.dshanywhere

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-3b67c3
+  title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
+category: documentation
+status: active
+created_at: '2026-12-10T16:17:20.669Z'
+updated_at: '2026-12-10T16:17:20.669Z'
+context: offline-cache-manage 收尾时给 20 个任务写完成记录（tasks.yaml 备注），其中几条是凭理解写的：Android 存储升级保留旧数据；Windows 的消息命中解析到 DSH Agent、聊天引用取自应答。
+observation: 全新上下文的独立评审逐文件读代码后发现这几句都与代码相反：Android 的 OfflineStore.onUpgrade 是 DROP 三表后重建（升级即清空缓存），保留旧内容是 Windows 懒建表的做法；Windows 的 MessageIndex 没有 DSH Agent 解析（Windows 也没有 Agent 会话页），聊天引用取自请求体而不是应答。两处都是把设计意图或另一端的实现当成了这一端的事实，记录写成肯定句，评审只能靠读代码才发现。
+takeaway: 写完成记录前，对每一条陈述行为的句子打开对应代码确认（升级路径、分支是否存在、请求体还是应答、另一端是否真的对称）；设计里写了不代表代码这么做了，一端这么做不代表另一端也这么做。没有核实的写成未核实或去核实，不要写成肯定句。
+applies_when: 给 strict 变更写任务完成记录、评审回复或汇报，句子里出现保留了、支持、解析到、与另一端一致这类行为断言时
+occurrences:
+  - origin: offline-cache-manage
+    date: '2026-12-10'
+    evidence: 独立评审的 SHOULD FIX 1 与 2：android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineStore.kt 的 onUpgrade；windows/Core/Dsh.Core/MessageIndex.cs 的 ChatRefOf 与 ResolveEntry；windows/App/AgentsDialogs.cs 是 windows 侧 agent-chat 的唯一调用点。更正经 generate tasks --text 写回。

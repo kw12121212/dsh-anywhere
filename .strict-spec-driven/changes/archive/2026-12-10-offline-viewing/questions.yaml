@@ -1,0 +1,63 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: offline-viewing
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 需求方（App 与桌面客户端的使用者）在连不上 harness 时遇到两件事：一是缓存的内容看不了，没有离线查看的能力；二是连不上就被强制刷新成空内容。需求方 2026-12-09 原话：「app, desktop 需要有离线查看功能，即使连不上，也应该可以查看缓存在本地的内容，只是状态仍然是离线。另外也要避免连不上就强制刷新变成空内容，这样在使用上很不友好」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 连不上 harness 时仍然可以查看缓存在本地的内容，连接状态如实显示为离线；不再出现「连不上就强制刷新变成空内容」。缓存在本地的内容在进程结束后仍可查看，并保存在本地数据库里以便读取和查询（需求方 2026-12-09：「聊天缓存允许存储在本地数据库，方便读取和查询」）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 需求方 2026-12-09 的使用反馈：连不上时被强制刷新成空内容「在使用上很不友好」，当天提出。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 「缓存在本地的内容」指可以保存在本地的聊天缓存，不限于进程内存：需求方 2026-12-09 明确「聊天缓存允许存储在本地数据库，方便读取和查询」，即缓存落到本地数据库、进程结束后仍可查看。请求里另一处有多种读法的「desktop」指哪些客户端，单独记为开放问题 desktop-client-scope。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: desktop-client-scope
+    question: 请求里的「desktop」指哪些桌面客户端？
+    context: 影响：决定改动面与规格范围。仓库里桌面端有三份实现：Windows 原生客户端与 macOS 原生客户端是正式发布包（Windows 安装包、macOS 的 dmg 与 zip），它们与 Android 同构——各有内存里的团队列表与聊天缓存，连不上时同样是整页「正在连接」或错误页盖掉内容；Linux 的 Electron 壳只显示远程网页，本地没有内容缓存，要做离线查看得另起一套（保存远程页面快照），并牵动远程内容隔离的安全约束。一个充分的回答：点名要覆盖的客户端。推荐：本次做 macOS 与 Windows 原生客户端；Electron（Linux）不在范围内，行为保持现状。
+    answer: 「desktop」指 macOS 与 Windows 原生客户端。需求方 2026-12-09 选定：macOS + Windows 原生；Linux 的 Electron 壳不在本次范围内，行为保持现状。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 需求方 2026-12-09 在多选「以下哪些本次明确不做」中勾选了两项：离线排队发送（离线时不排队发送、联网后不自动补发）与离线自动重连（不在离线期间定时自动重连）。同一多选里未勾选的「缓存图片/附件」与「缓存管理/离线搜索」读法有歧义，另记为开放问题 non-goals-reading 待需求方确认。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: non-goals-reading
+    question: 多选题里你勾选了「离线排队发送、离线自动重连」：这两项是本次不做，还是你想表达要做？没有勾选的「缓存图片/附件」「缓存管理/离线搜索」本次做不做？
+    context: 影响：决定本次范围大小，两个方向正好相反，做错等于白做。需求方 2026-12-09 对「以下哪些本次明确不做」勾选了离线排队发送与离线自动重连；按题面这两项是不做、未勾选的两项要做，但该多选的读法未经确认（随后的单选确认未作答）。一个充分的回答：分别说明（1）离线排队发送做不做、（2）离线自动重连做不做、（3）图片与附件离线缓存做不做、（4）离线搜索与清除本地缓存入口做不做。推荐：（1）（2）不做——保持现状，点「重试」、回到前台或睡眠唤醒时重新连接，离线时只读；（3）（4）不纳入本次，本次只做文字内容与团队列表的离线查看，确有需要时另立变更。
+    answer: 四项都做：离线排队发送与离线自动重连要做，没有勾选的「缓存图片/附件」「缓存管理/离线搜索」也要做。需求方 2026-12-09 原话：「要做，没勾选两项也要做。」
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: macos-verification
+    question: macOS 端这次怎么验证？负责 macOS 构建与真机验收的那台 Mac（zwmacmacbook-air）现在离线，本机（Windows）既不能编译也不能验收 macOS 应用。
+    context: 影响：决定 macOS 原生客户端是随本次一起交付，还是另立变更。技术标准 macos-client 要求 macOS 应用在交给 CI 前先本地构建，并以 Mac 真机验收；Mac 离线期间，本机只能写 Swift 代码并保证 macos/Core 的纯逻辑测试通过（swift test 可在 WSL 的 Linux 上跑），macOS 应用层编译不了，也做不了真机验收。一个充分的回答：选定一种交付方式。选项 A（推荐）：本次先交付 Android 与 Windows，macOS 原生客户端另立变更，等 Mac 上线后按同一设计实现与验收；代价是三端的离线查看上线时间不一致。选项 B：本次三端一起写，macOS 以 macos/Core 的 swift 测试、代码评审与 CI 的 macOS 构建（package.yml 的 package-macos-native job）作为替代证据，真机验收等 Mac 上线后由你补做；代价是 macOS 应用层在本机编译不了，错误要到 CI 或你验收时才暴露。
+    answer: 先交付 Android 与 Windows；macOS 原生客户端不在本次范围，等其余平台全部完成后需求方移到 Mac 上再开始，届时另立变更、按同一设计实现与验收。需求方 2026-12-09 原话：「先交付其他，macos 全部完成后，我移去macos再开始」；其中「其余平台全部完成后再开始 macOS」是代理对这句话的字面理解。
+    status: resolved
+    kind: technical
+    answered_by: human

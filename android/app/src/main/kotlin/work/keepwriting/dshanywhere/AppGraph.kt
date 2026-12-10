@@ -59,6 +59,48 @@ class AppGraph private constructor(context: Context) {
     /** 本机已读状态（dsbot-read-state）：私有文件 read-state.json，进程内单例。 */
     val readStore: ReadStore by lazy { ReadStore(appContext.filesDir) }
 
+    /** 离线缓存（offline-viewing）：读应答与团队列表落在应用私有目录的 SQLite 库里；进程内单例，首次使用才打开。 */
+    val offlineStore by lazy { OfflineStore(appContext) }
+    val offlineCache by lazy { work.keepwriting.core.OfflineCache(offlineStore) }
+
+    /** 离线缓存的写线程：写库与淘汰在这里排队，不拖慢读取线程。连接会随 Activity 重建而替换，写线程属于进程，不关闭。 */
+    val offlineWriter: java.util.concurrent.ExecutorService by lazy {
+        java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "offline-cache-writer").apply { isDaemon = true } }
+    }
+
+    /**
+     * 离线发送队列（chat-offline-send-queue）：离线查看时发出的文字消息落在独立的库 send-queue.db 里，联网后自动补发。
+     * 进程内单例；全部方法只在上面的写线程上调用，其它线程只读它的只读属性（snapshot 等）。
+     */
+    val sendQueueStore by lazy { SendQueueStore(appContext) }
+    val sendQueue by lazy { work.keepwriting.core.SendQueue(sendQueueStore) }
+
+    /**
+     * 在役连接注册的「离线缓存已清除」回调（offline-cache-manage）：清内存页缓存与重连编排归连接，
+     * [clearOfflineCache] 在写线程清完三张表后调用（写线程上执行，连接自行切回状态 executor）。
+     * 设置页不持有连接（叠在外壳上），经此槽位找到当前连接。
+     */
+    @Volatile
+    var offlineCacheCleared: (() -> Unit)? = null
+
+    /** 离线缓存占用（字节，offline-cache-manage）：库文件（含 -wal / -shm）的大小合计；写线程读取后回调。 */
+    fun offlineCacheUsageBytes(onRead: (Long) -> Unit) {
+        offlineWriter.execute { onRead(offlineCache.usageBytes()) }
+    }
+
+    /**
+     * 清除离线缓存（设置页「清除缓存」确认后调用，offline-cache-manage）：写线程清空读应答、团队列表
+     * 与消息索引三张表并 VACUUM，完成后通知在役连接收尾（清内存页缓存；离线查看中清掉团队内容并重试
+     * 一次连接）。发送队列、地址、偏好与诊断都在别的存储，不受影响。
+     */
+    fun clearOfflineCache() {
+        val cleared = offlineCacheCleared
+        offlineWriter.execute {
+            offlineCache.clearAll()
+            runCatching { cleared?.invoke() }
+        }
+    }
+
     /** 手机本机外观与语言（dsbot-phone-prefs）。 */
     val phone: PhonePrefsStore by lazy { PhonePrefsStore(appContext).also { PhonePrefsStore.current = it } }
 

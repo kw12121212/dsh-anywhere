@@ -278,8 +278,10 @@ final class RoomChatModel {
             fail: I18n.tr("停止群失败", "Could not stop the group"))
     }
 
+    /// 群内停止单个成员：请求体带当前群的真实 id——roomId 为空串是私聊停止形态，会停掉该 Bot 私聊里的工作。
     func stopMember(botId: String) {
-        act("stop-member-work", "{\"roomId\":\"\",\"botId\":\(JsonString.of(botId))}",
+        guard let roomId else { return }
+        act("stop-member-work", RoomChat.stopMemberWork(roomId: roomId, botId: botId),
             ok: I18n.tr("已请求停止该成员", "Asked the member to stop"),
             fail: I18n.tr("停止成员失败", "Could not stop the member"))
     }

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: mock-head-connection-refused-3f2c54
+  title: 长驻的 mock 与代理不能经管道 head 启动：读满即断管退出，表现为 Connection refused
+category: tooling
+status: active
+created_at: '2026-12-09T13:07:45.031Z'
+updated_at: '2026-12-09T13:07:45.031Z'
+context: fix-double-refresh-spinner 模拟器验收：在 Bash 后台任务里用 node scripts/mock-dsh-server.mjs … 2>&1 | grep … | head -40 的形式启动 mock（13090），App 经 10.0.2.2 访问它截改前对照图。
+observation: mock 输出满 40 行后 head 退出、管道关闭，node 进程写日志时因 EPIPE 结束；之后 App 一直连不上（Connection refused），界面停在连接失败页而不是团队页，截到的图不可用，翻日志才发现服务进程早已不在。
+takeaway: 长驻进程（mock-dsh-server、临时代理）一律把输出重定向到日志文件启动（> x.log 2>&1），不要接 head、sed 这类会提前退出的过滤管道；启动后先看日志首行或用 curl 确认在监听，再开始验收。
+applies_when: 在模拟器或 e2e 验收里以后台任务方式启动 mock-dsh-server、代理等需要全程存活的服务进程时
+occurrences:
+  - origin: fix-double-refresh-spinner
+    date: '2026-12-09'
+    evidence: 2026-12-09 一次性模拟器 emulator-5556：mock 经 | head -40 启动，改前截图得到连接失败页；改为 > /tmp/dsh-spinner/mock.log 2>&1 重启后同一操作正常截到团队页的双指示

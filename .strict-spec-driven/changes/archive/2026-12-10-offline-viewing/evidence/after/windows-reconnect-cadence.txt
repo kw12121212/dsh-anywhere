@@ -1,0 +1,24 @@
+Windows 自动重连节奏（开关代理的请求日志，UTC 时间；应用地址 http://127.0.0.1:13092/，代理断开 = harness 不可达）
+
+## 冷启动（代理已断开）
+# 17:10:07 的那一行是验收脚本自己的 curl 探测，不是应用
+  2026-12-09T17:10:07.529Z OFFLINE (refused at connect)
+  2026-12-09T17:10:13.928Z OFFLINE (refused at connect)
+  2026-12-09T17:10:15.001Z OFFLINE (refused at connect)
+  2026-12-09T17:10:17.018Z OFFLINE (refused at connect)
+  2026-12-09T17:10:21.034Z OFFLINE (refused at connect)
+  2026-12-09T17:10:29.051Z OFFLINE (refused at connect)
+  2026-12-09T17:10:45.065Z OFFLINE (refused at connect)
+  2026-12-09T17:11:17.076Z OFFLINE (refused at connect)
+  2026-12-09T17:12:17.122Z OPEN update-check
+# 应用的连接门禁探测在 17:10:13.928 失败 → 之后每隔 1、2、4、8、16、32、60 秒自动探测一次（17:11:37 恢复代理，17:12:17 的那次探测成功后重走完整连接，界面回到在线）
+
+## 在线时按「重新加载」（代理已断开）
+# 17:12:38 断开代理，随即点击「重新加载」：门禁探测失败后内容保留、转入离线查看，自动重连从 1 秒重新起步
+  2026-12-09T17:12:39.677Z OFFLINE (refused at connect)
+  2026-12-09T17:12:40.680Z OFFLINE (refused at connect)
+  2026-12-09T17:12:42.690Z OFFLINE (refused at connect)
+  2026-12-09T17:12:46.695Z OFFLINE (refused at connect)
+  2026-12-09T17:12:54.706Z OFFLINE (refused at connect)
+
+## 对照：改前（同一代理，改前构建）断网冷启动后只有 1 次探测，20 秒内没有任何后续请求（见 evidence/before/windows-controller-before.txt 与 windows-before-03-offline-start.png）

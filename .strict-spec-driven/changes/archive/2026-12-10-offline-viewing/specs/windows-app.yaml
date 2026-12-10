@@ -1,0 +1,65 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-offline-viewing:
+      strength: MUST
+      statement: 读取到的团队列表（state）与聊天页（私聊与群聊及更早分页）的成功应答写入本地数据库，按 harness 源（scheme://host:port，不含 token）分别保存，不保存 cookie 与任何写操作的应答；harness 不可达（DNS 解析失败、连接被拒绝、超时或 TLS 安全连接失败）时进入离线查看：只要该源有缓存的团队列表，就保留并显示上次的内容——状态条显示离线，主界面顶部的离线提示条给出干净地址、按原因分类的说明与提示，并提供「重试」与「修改地址」；可以打开已缓存的聊天查看上次读到的消息，打开没有缓存的聊天显示「离线，暂无缓存内容」，不显示加载失败，也不一直加载；在线时重新加载（F5、Ctrl+R）或重试失败同样保留已显示的内容并转为离线，不把内容刷成空白，也不切到连接中面板；恢复在线后用最新数据整份替换离线内容。读应答缓存有总量上限（条数与字节数），超出后淘汰最旧的条目；换到另一个 harness 源后不再显示上一个源的缓存并把它清除。
+      scenarios:
+        offline-start-with-cache:
+          - GIVEN: 在线时看过团队列表与聊天 A，之后退出应用，harness 服务已停止
+          - WHEN: 启动应用
+          - THEN: 显示上次的团队侧栏，状态条为离线，顶部离线提示条含干净地址、原因、「重试」与「修改地址」；进入 A 显示上次读到的消息
+        uncached-chat-offline:
+          - GIVEN: 离线查看中，聊天 B 从未打开过
+          - WHEN: 进入 B
+          - THEN: 显示「离线，暂无缓存内容」，不出现加载失败提示，也不一直加载
+        reload-failure-keeps-content:
+          - GIVEN: 在线且团队侧栏显示中，harness 服务停止
+          - WHEN: 按 F5 或 Ctrl+R，或点击重试
+          - THEN: 侧栏与当前聊天原样保留，状态条转为离线并出现离线提示条，不出现空白、整页错误页或连接中面板
+        no-cache-still-error-page:
+          - GIVEN: 刚保存地址、从未成功连上，或缓存已被清除，服务不可达
+          - WHEN: 启动应用
+          - THEN: 显示本地连接错误页（同 connection-error-page）
+        switch-origin-isolates:
+          - GIVEN: 源 A 有离线缓存，用户把地址改成源 B 并保存
+          - WHEN: 连接 B（无论成功与否）
+          - THEN: 不显示 A 的任何缓存内容，A 的缓存被清除
+    windows-offline-auto-reconnect:
+      strength: MUST
+      statement: 因不可达进入离线（离线查看或不可达错误页）后，应用在运行期间自动重连：按指数退避重试（1 秒起步，逐次翻倍，封顶 60 秒），每次重试重新做连接探测与会话检查；恢复可达且会话有效时回到在线、重新取全量 state 并刷新当前聊天页，退避计数归零；手动「重试」与重新加载随时可用，并从退避起点重新计数；会话失效与 Host 未受信任仍按原有页面处理，不自动重试。
+      scenarios:
+        auto-recovers:
+          - GIVEN: 离线查看中（或不可达错误页）
+          - WHEN: harness 服务恢复
+          - THEN: 无需任何手动操作，最迟约 60 秒内回到在线，内容更新为最新
+        manual-retry-resets:
+          - GIVEN: 自动重连的退避已经涨到较长间隔
+          - WHEN: 用户点击重试或按 F5、Ctrl+R
+          - THEN: 立即发起一次连接，之后的自动重连从 1 秒重新起步
+  MODIFIED:
+    connection-error-page:
+      strength: MUST
+      statement: 连接探测（默认 10 秒超时；任何 HTTP 响应视为可达）遇到 DNS 解析失败、连接被拒绝、超时或 TLS 安全连接失败时：该源有离线缓存则进入离线查看（保留并显示上次的内容、状态条显示离线，顶部的离线提示条给出同样的信息），否则主界面显示按原因分类的本地错误页：展示不含 token 的干净地址、对应原因说明以及「重试」与「修改地址」入口；若目标主机为 tailnet 地址（*.ts.net、100.64.0.0/10、fd7a:115a:a1e0::/48），错误页与离线提示条额外提示确认系统 Tailscale 客户端已连接；点击「重试」在服务恢复后回到在线状态；不可达期间在后台按指数退避自动重连。
+      scenarios:
+        categorized-error-with-tailnet-hint-and-retry:
+          - GIVEN: 已保存本地地址无服务监听，或已保存 tailnet 地址当前不可达，且该源没有离线缓存
+          - WHEN: 触发连接探测失败，并在服务恢复后点击重试
+          - THEN: 分别显示对应失败原因与不含 token 的干净地址（tailnet 额外提示确认系统 Tailscale 已连接），点击重试后恢复在线
+        unreachable-with-cache-offline:
+          - GIVEN: 该源有离线缓存（此前在线加载过团队列表），harness 服务已停止
+          - WHEN: 启动客户端，或点击重试
+          - THEN: 主界面保留并显示上次的团队列表，状态条显示离线，顶部离线提示条含干净地址、原因、「重试」与「修改地址」；不显示整页错误页
+    windows-bot-chat-controls-and-cache:
+      strength: MUST
+      statement: 私聊命令栏提供向上分页（earlier）、停止工作（stop-member-work）、恢复（resume）、分段切换与新建分段（bot-open-part / bot-new-part）、运行统计（run-stats）与 Bot 间消息（exchange）入口；最近访问的聊天（LRU 容量 16）与滚动位置（容量 50）缓存在内存中，切换聊天时即时上屏并恢复位置；聊天页读到的内容另按 windows-offline-viewing 写入本地数据库供离线查看。
+      scenarios:
+        pagination-controls-and-memory-cache:
+          - GIVEN: Bot 存在多页历史与多个分段
+          - WHEN: 用户加载更早记录、切换分段/停止/查看统计并在聊天间切换
+          - THEN: 分页与控制调用对应端点生效，切回已访问聊天立即命中内存缓存并恢复滚动位置
+  REMOVED: {}

@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-double-refresh-spinner
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 团队页与设置总览页的刷新指示只保留一个：下拉刷新、顶栏溢出菜单「刷新」与概览页「刷新」按钮触发的刷新期间，只显示 material3 PullToRefreshBox 自带的顶部指示器
+    - 去掉这两页在 PullToRefreshBox 内容区顶部又手画的一个 CircularProgressIndicator（android-state-feedback 接下拉刷新时留下的重复指示）
+  why:
+    - 需求方 2026-12-09 反馈 apk「转圈等待会出现两个，很不好看」
+    - 改前实跑复现（API 31 模拟器，mock 为 --v043 --chat-bars 并前置每条连接延迟 3 秒的代理）：团队页下拉刷新、菜单「刷新」与概览页下拉刷新期间，顶部居中同时出现蓝色弧（页面手画的 CircularProgressIndicator）与容器内的另一条弧（PullToRefreshBox 自带指示器），浅色与深色各复现一次。material3 的 PullToRefreshBox 在 isRefreshing 为真时自己就画指示器，页面不必再画一个
+scope:
+  in:
+    - android/app：TeamPage.kt 与 SettingsOverviewPage.kt 两处 PullToRefreshBox 内容区里手画的 CircularProgressIndicator
+  out:
+    - 刷新通道与刷新时机：团队页下拉与顶栏「刷新」仍调用 connection.retry，概览页下拉与页内「刷新」仍是 round 自增，不新增请求类型，指示的起止时机不变
+    - 其它页面的加载指示（聊天页加载更早、附件上传、各子页的骨架与进度条）
+    - macOS、Windows 与 Electron 端的刷新指示
+    - 连接失败后整页错误面板接管内容的行为（由变更 offline-viewing 处理）
+unchanged_behavior:
+  - 下拉手势与触发方式不变：团队页与设置总览仍支持下拉刷新，onRefresh 复用既有刷新通道
+  - 刷新完成后指示照常收起（state 上屏或错误、隧道面板出现）；刷新期间列表与页面其余内容不变
+  - PullToRefreshBox 自带指示器的样式、位置与减少动态效果下的表现不变

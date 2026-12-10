@@ -1,0 +1,125 @@
+== config.yaml review_evidence.project_regression.command 原文，在 WSL 原生克隆（快进到 dd43ff7）上应用本变更的最终 diff（26 个文件）后以 xvfb-run -a 执行；脚本 regress-cache.sh（与上一步 regress-outbox.sh 同一模板）。共跑三轮，代码自第 2 轮起没有变化（diff 字节数相同）：第 1 轮 22:51–22:54 通过后桌面取证又修了 4 处（查看器换页清空与失败提示、错误页按钮文案与标题栏、命中逐条列出、离线缩略图预览）；第 2 轮 23:38–23:40 在修完的 diff 上通过；独立评审后只更正了任务记录、设计与证据日志（没有改代码），第 3 轮 00:14–00:16 是记录更正后的最终状态。下面是第 3 轮的运行输出（尾部 60 行）与各测试段的摘要行。
+== node: /home/wx766/.nvm/versions/node/v24.22.3/bin/node v24.22.3  npm: /home/wx766/.nvm/versions/node/v24.22.3/bin/npm
+== java: /home/wx766/.sdkman/candidates/java/current/bin/java openjdk version "25.0.2" 2026-01-20 LTS
+== HEAD: dd43ff7 feat: 离线排队发送：离线查看时发送的文字进本地队列，联网后自动补发（strict change offline-outbox）
+== status before: 0 entries
+== files after patch: 26
+== start 00:14:20
+Test Case 'ViewCardTests.testValidationExtrasAndSingleOptionReply' started at 2026-12-11 00:16:04.977
+Test Case 'ViewCardTests.testValidationExtrasAndSingleOptionReply' passed (0.0 seconds)
+Test Suite 'ViewCardTests' passed at 2026-12-11 00:16:04.977
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.208 (0.208) seconds
+Test Suite 'WindowStateTests' started at 2026-12-11 00:16:04.977
+Test Case 'WindowStateTests.testDecodeAllowsOffscreenPosition' started at 2026-12-11 00:16:04.977
+Test Case 'WindowStateTests.testDecodeAllowsOffscreenPosition' passed (0.0 seconds)
+Test Case 'WindowStateTests.testDecodeDefaultsForPanelFields' started at 2026-12-11 00:16:04.978
+Test Case 'WindowStateTests.testDecodeDefaultsForPanelFields' passed (0.0 seconds)
+Test Case 'WindowStateTests.testDecodeRejectsInvalidGeometry' started at 2026-12-11 00:16:04.978
+Test Case 'WindowStateTests.testDecodeRejectsInvalidGeometry' passed (0.0 seconds)
+Test Case 'WindowStateTests.testDecodeRejectsMissingOrMalformedFields' started at 2026-12-11 00:16:04.978
+Test Case 'WindowStateTests.testDecodeRejectsMissingOrMalformedFields' passed (0.0 seconds)
+Test Case 'WindowStateTests.testEncodeDecodeRoundTrip' started at 2026-12-11 00:16:04.978
+Test Case 'WindowStateTests.testEncodeDecodeRoundTrip' passed (0.0 seconds)
+Test Case 'WindowStateTests.testIntersectsAnyScreen' started at 2026-12-11 00:16:04.978
+Test Case 'WindowStateTests.testIntersectsAnyScreen' passed (0.0 seconds)
+Test Case 'WindowStateTests.testJsonNumberFormatting' started at 2026-12-11 00:16:04.978
+Test Case 'WindowStateTests.testJsonNumberFormatting' passed (0.0 seconds)
+Test Case 'WindowStateTests.testSidebarWidthClampedOnDecodeAndInit' started at 2026-12-11 00:16:04.978
+Test Case 'WindowStateTests.testSidebarWidthClampedOnDecodeAndInit' passed (0.0 seconds)
+Test Case 'WindowStateTests.testStoreOverwritesPreviousState' started at 2026-12-11 00:16:04.979
+Test Case 'WindowStateTests.testStoreOverwritesPreviousState' passed (0.005 seconds)
+Test Case 'WindowStateTests.testStoreSaveLoadRoundTripAndPermissions' started at 2026-12-11 00:16:04.984
+Test Case 'WindowStateTests.testStoreSaveLoadRoundTripAndPermissions' passed (0.003 seconds)
+Test Case 'WindowStateTests.testStoreToleratesCorruptAndInvalidContent' started at 2026-12-11 00:16:04.987
+Test Case 'WindowStateTests.testStoreToleratesCorruptAndInvalidContent' passed (0.004 seconds)
+Test Suite 'WindowStateTests' passed at 2026-12-11 00:16:04.991
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.014 (0.014) seconds
+Test Suite 'WsMuxAndAttachmentsTests' started at 2026-12-11 00:16:04.991
+Test Case 'WsMuxAndAttachmentsTests.testAttachmentMessages' started at 2026-12-11 00:16:04.991
+Test Case 'WsMuxAndAttachmentsTests.testAttachmentMessages' passed (0.0 seconds)
+Test Case 'WsMuxAndAttachmentsTests.testDshMuxCallItemEndAndError' started at 2026-12-11 00:16:04.992
+Test Case 'WsMuxAndAttachmentsTests.testDshMuxCallItemEndAndError' passed (0.0 seconds)
+Test Case 'WsMuxAndAttachmentsTests.testWsFrameCodecRoundTripMaskingAndLengths' started at 2026-12-11 00:16:04.992
+Test Case 'WsMuxAndAttachmentsTests.testWsFrameCodecRoundTripMaskingAndLengths' passed (0.021 seconds)
+Test Case 'WsMuxAndAttachmentsTests.testWsHandshakeValidationAndRfc6455Vector' started at 2026-12-11 00:16:05.013
+Test Case 'WsMuxAndAttachmentsTests.testWsHandshakeValidationAndRfc6455Vector' passed (0.001 seconds)
+Test Case 'WsMuxAndAttachmentsTests.testWsMessageAssemblerFragmentationAndErrors' started at 2026-12-11 00:16:05.013
+Test Case 'WsMuxAndAttachmentsTests.testWsMessageAssemblerFragmentationAndErrors' passed (0.0 seconds)
+Test Suite 'WsMuxAndAttachmentsTests' passed at 2026-12-11 00:16:05.013
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.022 (0.022) seconds
+Test Suite 'Debug-linux-x86_64.xctest' passed at 2026-12-11 00:16:05.014
+	 Executed 402 tests, with 0 failures (0 unexpected) in 5.968 (5.968) seconds
+Test Suite 'All tests' passed at 2026-12-11 00:16:05.014
+	 Executed 402 tests, with 0 failures (0 unexpected) in 5.968 (5.968) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.4 (efd8d65801f569d)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Dsh.Core -> /home/wx766/Code/dsh-anywhere/windows/Core/Dsh.Core/bin/Debug/net10.0/Dsh.Core.dll
+  Dsh.Core.Tests -> /home/wx766/Code/dsh-anywhere/windows/Core/Dsh.Core.Tests/bin/Debug/net10.0/Dsh.Core.Tests.dll
+Test run for /home/wx766/Code/dsh-anywhere/windows/Core/Dsh.Core.Tests/bin/Debug/net10.0/Dsh.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:   228, Skipped:     0, Total:   228, Duration: 1 s - Dsh.Core.Tests.dll (net10.0)
+ok  	diagfix	(cached)
+ok  	diagserve	(cached)
+== end 00:16:15
+REGRESSION_EXIT=0
+== status after restore: 0 entries
+REGRESSION_SCRIPT_EXIT=0
+
+== 各测试段摘要（取自本轮完整输出，去掉颜色转义）
+ Test Files  36 passed (36)
+      Tests  400 passed (400)
+All files          |   88.07 |    79.13 |   87.69 |   89.07 |                   
+  2 skipped
+  42 passed (36.3s)
+> Task :testClasses UP-TO-DATE
+> Task :test
+BUILD SUCCESSFUL in 38s
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.03 (0.03) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.102 (0.102) seconds
+	 Executed 16 tests, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.208 (0.208) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.824 (0.824) seconds
+	 Executed 26 tests, with 0 failures (0 unexpected) in 0.108 (0.108) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.012 (0.012) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.106 (0.106) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.011 (0.011) seconds
+	 Executed 28 tests, with 0 failures (0 unexpected) in 0.019 (0.019) seconds
+	 Executed 15 tests, with 0 failures (0 unexpected) in 0.305 (0.305) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+	 Executed 21 tests, with 0 failures (0 unexpected) in 0.206 (0.206) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.031 (0.031) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.036 (0.036) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.403 (0.403) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.203 (0.203) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.102 (0.102) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.115 (0.115) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.207 (0.207) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.296 (0.296) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.191 (0.191) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.006 (0.006) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.258 (0.258) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.011 (0.011) seconds
+	 Executed 26 tests, with 0 failures (0 unexpected) in 1.022 (1.022) seconds
+	 Executed 19 tests, with 0 failures (0 unexpected) in 0.878 (0.878) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.208 (0.208) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.014 (0.014) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.022 (0.022) seconds
+	 Executed 402 tests, with 0 failures (0 unexpected) in 5.968 (5.968) seconds
+	 Executed 402 tests, with 0 failures (0 unexpected) in 5.968 (5.968) seconds
+ok  	diagfix	(cached)
+ok  	diagserve	(cached)
