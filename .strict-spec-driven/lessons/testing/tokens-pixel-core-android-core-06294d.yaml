@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: tokens-pixel-core-android-core-06294d
+  title: 改 tokens.pixel 色值必须同步三端 core 常量：本地像素校验全绿但完整回归在 Android core 才失败
+category: testing
+status: active
+created_at: '2026-12-10T15:15:18.515Z'
+updated_at: '2026-12-10T15:15:18.515Z'
+context: pixel-prototype 变更按风格评审结论把 testdata/design/tokens.json 的 pixel.scene.corridor 改成新的三阶色值并重新生成 4 张原型图，本地四个像素校验脚本与像素单测全部通过。
+observation: 完整回归跑到 android/gradlew -p android/core test 时 DesignTokensTest 的 pixel segment matches PixelTokens constants 在 DesignTokensTest.kt:159 失败；macos/Core/Sources/DshCore/DesignTokens.swift:285 与 windows/Core/Dsh.Core/DesignTokens.cs:229 里还是旧色值。scripts/pixel-tokens.mts 只校验 tokens.json 与 assets/pixel 定义，不校验三端 core 的镜像常量。
+takeaway: tokens.pixel 的色值被三端 core 常量逐项镜像，改 tokens.json 时必须同时改 android/core、macos/Core、windows/Core 三处常量；本地像素校验不覆盖这三处，只有完整回归的端测试会暴露。
+applies_when: 修改 testdata/design/tokens.json 的 pixel 段色值或新增 pixel 段键时
+occurrences:
+  - origin: pixel-prototype
+    date: '2026-12-10'
+    evidence: 失败信息 org.opentest4j.AssertionFailedError at DesignTokensTest.kt:159；镜像常量位于 android/core/src/main/kotlin/work/keepwriting/core/DesignTokens.kt:196、macos/Core/Sources/DshCore/DesignTokens.swift:285、windows/Core/Dsh.Core/DesignTokens.cs:229

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-atlas-pipeline
+  milestone: pixel-office-assets
+status: complete
+summary: 建立中立像素定义与像素图集生成及校验流水线：定义入库、脚本生成 PNG 预览、调色板索引原始位图与帧清单，校验不过关不入库
+details: assets/pixel/ 下放一份中立的像素定义（点阵加调色板，文本或 JSON）作为唯一真相源：16px 瓦片（地板、墙、门、走廊、家具：工位桌、显示器、白板、便签墙、目标条、沙发、绿植）、32x48 小人（4 方向 x 4 帧行走、待机 2 帧、工作 4 帧、举手与等待 2 帧、异常 1 帧、完成 1 帧）、状态图标（工作中、等待、暂停、异常、空闲、掉线、完成）、角标与气泡底板。风格：3/4 俯视 RPG、光源左上、1px 深色描边、无抗锯齿、无渐变、整数倍放大。部件级母版（发型、肤色、服装层、家具、地板墙）与外观派生规则在本变更定稿：服装主色取 bot.color 映射到 pixel 段小人主色；发型、肤色、体型由 botId 稳定哈希决定；role 影响服装类型；capabilities 影响手持道具；mainBotIds 给专属造型。图集组合方式在本变更定稿并写明取舍：预烘焙全部外观组合，或部件母版分层加运行时调色板映射。生成脚本放仓库根 scripts/（.mts），用已有 sharp 把定义编译为三种入库产物：PNG atlas（仅供预览与评审）、调色板索引的原始位图（每像素 1 字节，透明与 alpha 的表示在像素定义格式中约定）、帧清单 JSON。三端只读原始位图与清单，不解码 PNG、不各自绘制；两种图集组合方式都不需要客户端解码图片。不读 PNG 的原因：windows/Core 是纯 BCL、macos/Core 是纯 Foundation，都没有 PNG 解码器；android/core 在 JVM 单测里能用 javax.imageio，但 Android 运行时没有 java.desktop，会单测通过而真机失败。校验脚本断言尺寸、帧数、颜色属于调色板、alpha 二值，以及原始位图与 PNG atlas 逐像素一致；校验插入完整回归命令（命令字面量在 config.yaml 的 review_evidence.project_regression.command，同步 tech/ci-regression.yaml 以及 AGENTS.md 与 README.md 的命令副本），不过关不入库。验收：脚本可从定义重新产出完全一致的 PNG atlas、原始位图与帧清单，校验全部通过。
+depends_on:
+  - pixel-tokens

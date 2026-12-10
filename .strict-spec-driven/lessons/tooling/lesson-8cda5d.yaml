@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-8cda5d
+  title: 二进制入库产物的逐字节门禁会因编码库版本跨平台误报：门禁与校验和都应取解码后的内容
+category: tooling
+status: active
+created_at: '2026-12-10T10:39:02.623Z'
+updated_at: '2026-12-10T10:39:02.623Z'
+context: pixel-atlas-pipeline 变更把 PNG atlas 纳入完整回归门禁：校验脚本重新从定义编译并断言与入库产物逐字节相同，帧清单登记 PNG 的 sha256。
+observation: PNG 编码结果依赖 sharp 捆绑的 libvips 与 zlib 版本，package.json 的 ^0.35.5 范围在不同平台会解析到不同的预编译二进制；换平台或换版本后同一份 RGBA 输入可能编出不同字节，逐字节门禁会误报，而三端根本不读 PNG（只读 atlas.bin 与 frames.json）。评审同时指出帧清单的 PNG 校验和也没有独立断言。
+takeaway: 把二进制产物纳入回归门禁前，先判断它的字节是否由编码库版本决定：PNG、压缩流、PDF 这类产物只断言解码后的内容一致（像素、文本、页数），字节一致的字节门禁只留给无编码器参与的原样产物（原始位图、JSON）。帧清单登记校验和时同步写明取值基准（文件字节还是解码后内容），并独立断言一次清单登记值与实际文件一致，而不是依赖全文相等由构造保证。
+applies_when: 把 PNG、压缩包、PDF 等经编码库生成的二进制产物纳入回归门禁或登记校验和时
+occurrences:
+  - origin: pixel-atlas-pipeline
+    date: '2026-12-10'
+    evidence: 评审 SHOULD FIX：PNG 逐字节门禁依赖 sharp 捆绑的 libvips/zlib 版本，换平台可能误报；帧清单校验和无独立断言。修复后 atlas.png 的门禁改为解码后 RGBA 比对、校验和取解码后像素并新增 checksumBasis 字段，atlas.bin 与 frames.json 仍逐字节门禁；单测新增「PNG 像素与定义不符时报违例」与「校验和与实际文件不符时报违例」

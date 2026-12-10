@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -19,7 +18,8 @@ func stateDir(repo string) string {
 	return filepath.Join(filepath.Dir(abs), filepath.Base(abs)+"-diag")
 }
 
-// acquireLock 对 round.lock 取非阻塞 flock；抢锁失败立即非零退出（防 DSH 定时会话与人工撞车）。
+// acquireLock 对 round.lock 取非阻塞独占锁（Unix flock、Windows LockFileEx，见 lock_unix.go 与
+// lock_windows.go）；抢锁失败立即非零退出（防 DSH 定时会话与人工撞车）。
 // 状态目录 0700、锁文件 0600：只含本机用户数据，不对组/其他用户开放。
 func acquireLock(dir string) (func(), error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -29,12 +29,12 @@ func acquireLock(dir string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockFile(f); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("另一轮 round 正在运行（round.lock 被占用），本次退出")
 	}
 	return func() {
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		unlockFile(f)
 		f.Close()
 	}, nil
 }

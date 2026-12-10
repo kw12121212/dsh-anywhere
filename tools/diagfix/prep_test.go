@@ -59,7 +59,8 @@ func TestPrepLocate(t *testing.T) {
 		t.Fatalf("应恰好 1 条定位（LazyDsl 与 androidx 帧跳过），实际 %d: %+v", len(locs), locs)
 	}
 	l := locs[0]
-	if l.File != "src/RoomChatPage.kt" || l.Line != 140 {
+	// 仓库内相对路径由 filepath 拼出，Windows 上是反斜杠；比较前统一成正斜杠。
+	if filepath.ToSlash(l.File) != "src/RoomChatPage.kt" || l.Line != 140 {
 		t.Errorf("定位应为 src/RoomChatPage.kt:140，实际 %+v", l)
 	}
 	if l.Frame != "work.keepwriting.dshanywhere.RoomChatPageKt#RoomChatPage" {
@@ -73,7 +74,7 @@ func TestPrepLocate(t *testing.T) {
 	// 非 Kt 类文件也支持（java/ts）
 	os.WriteFile(filepath.Join(repo, "src", "ApiClient.java"), []byte("// x\n"), 0o644)
 	stack3 := "\tat work.keepwriting.core.ApiClient.enc(ApiClient.java:1)"
-	if locs := locateFrames(repo, stack3); len(locs) != 1 || locs[0].File != "src/ApiClient.java" {
+	if locs := locateFrames(repo, stack3); len(locs) != 1 || filepath.ToSlash(locs[0].File) != "src/ApiClient.java" {
 		t.Errorf("非 Kt 类应同样定位，实际 %+v", locs)
 	}
 	// 全部为外部帧 → 空（簇记 not-attempted）
@@ -249,9 +250,20 @@ func TestPrepStateAtomic(t *testing.T) {
 
 // TestPrepStateDir 状态目录在仓库外同级。
 func TestPrepStateDir(t *testing.T) {
-	got := stateDir("/home/wx766/Code/dsh-anywhere")
-	if got != "/home/wx766/Code/dsh-anywhere-diag" {
-		t.Errorf("状态目录应为 /home/wx766/Code/dsh-anywhere-diag，实际 %s", got)
+	const repo = "/home/wx766/Code/dsh-anywhere"
+	abs, err := filepath.Abs(repo)
+	if err != nil {
+		abs = repo
+	}
+	got := stateDir(repo)
+	if filepath.Base(got) != "dsh-anywhere-diag" {
+		t.Errorf("状态目录名应为 <仓库名>-diag，实际 %s", got)
+	}
+	if filepath.Dir(got) != filepath.Dir(abs) {
+		t.Errorf("状态目录应与仓库同级（%s），实际 %s", filepath.Dir(abs), got)
+	}
+	if strings.HasPrefix(got, abs+string(os.PathSeparator)) {
+		t.Errorf("状态目录不得落在仓库内: %s", got)
 	}
 }
 

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: windows-e2e-6866cc
+  title: Windows 宿主完整回归里 e2e 编辑菜单复制粘贴用例偶发超时：单独重跑通过即可判定为剪贴板争用
+category: testing
+status: active
+created_at: '2026-12-10T12:09:41.574Z'
+updated_at: '2026-12-10T12:09:41.574Z'
+context: pixel-scene-spec 在 Windows 宿主上跑完整回归取证（strict-spec-cli evidence-run，COMSPEC 指向包装器）
+observation: 第一次 evidence-run 退出码为 1，唯一失败点是 e2e/main-window.spec.ts:201「编辑菜单的复制粘贴执行系统编辑动作」超时，读到的剪贴板内容是空串；本变更只新增 scripts/pixel-scene.mts、scripts/pixel-scene.test.mts 与 testdata/pixel-office/，未触及 e2e/ 与 src/。单独重跑 npx playwright test e2e/main-window.spec.ts -g 编辑菜单 两项全绿，随后整体重跑完整回归通过。
+takeaway: Windows 宿主上完整回归的 e2e 剪贴板断言会因系统剪贴板争用偶发失败；判定为偶发的依据是本变更未触及 e2e/ 与 src/ 且单独重跑失败用例通过，不要凭一次失败就改用例或判定回归不通过，也不要用固定延时掩盖。修复评审意见后工作树已变化，归档前必须用最终工作树重跑 evidence-run，旧指纹已过期。
+applies_when: 在 Windows 宿主上跑完整回归或 evidence-run 时，e2e/main-window.spec.ts 的编辑菜单复制粘贴用例超时或读到空剪贴板，而本变更未改 e2e/ 与 src/。
+occurrences:
+  - origin: pixel-scene-spec
+    date: '2026-12-10'
+    evidence: 2026-12-10 第一次 strict-spec-cli evidence-run pixel-scene-spec 报 exitStatus 1，失败于 e2e/main-window.spec.ts:201；单独重跑 -g 编辑菜单 2 passed；重跑完整回归 exitStatus 0 且 treeChangedDuringRun false。

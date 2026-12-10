@@ -1,0 +1,272 @@
+{
+  "fixtures": [
+    {
+      "coversRules": [
+        "model-floors-from-sections",
+        "model-room-floor-by-section-id",
+        "model-bot-floor-by-section-id",
+        "model-member-attribution",
+        "degrade-missing-field"
+      ],
+      "files": {
+        "state": "testdata/dsbot/state-full.json"
+      },
+      "id": "shape-state-full-0310",
+      "kind": "shape",
+      "knownGaps": [
+        "sections 为空数组",
+        "bots 与 rooms 条目均无 sectionId",
+        "无 live.work.delegations",
+        "无 work.paused",
+        "无 rooms[].idlePaused",
+        "无 botTails",
+        "无 state.inbox",
+        "无 state.userQuestions"
+      ],
+      "origin": "measured-redacted",
+      "originRef": "android/core/src/spike/FINDINGS.md 第 26 节：实测本机团队 state.sections 为空数组，bots 与 rooms 条目均未携带 sectionId",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.3.10"
+    },
+    {
+      "coversRules": [
+        "degrade-missing-field",
+        "states-working"
+      ],
+      "files": {
+        "live": "testdata/dsbot/state-unchanged-live.json"
+      },
+      "id": "shape-state-unchanged-live-0310",
+      "kind": "shape",
+      "knownGaps": [
+        "unchanged 为 true 的零负载应答",
+        "无 delegations",
+        "无 paused",
+        "无 activeRooms",
+        "无 inbox"
+      ],
+      "origin": "measured-redacted",
+      "originRef": "android/core/src/spike/FINDINGS.md 第 51 节：0.3.10 的 live 形态，state 全量与增量均无 botTails 与 work.activeRooms",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.3.10"
+    },
+    {
+      "coversRules": [
+        "states-waiting",
+        "degrade-missing-field"
+      ],
+      "files": {
+        "live": "testdata/dsbot/live-inbox-043.json"
+      },
+      "id": "shape-live-inbox-043",
+      "kind": "shape",
+      "knownGaps": [
+        "只有 1 条 question 条目，未覆盖 fix 与 suggest 分组",
+        "未出现无 botId 的群级条目"
+      ],
+      "origin": "measured-redacted",
+      "originRef": "android/core/src/spike/FINDINGS.md 第 50 节：实测 0.4.3 全量与增量均在顶层下发 inbox，键集为 count、counts 与 items",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.4.3"
+    },
+    {
+      "coversRules": [
+        "degrade-missing-field"
+      ],
+      "files": {
+        "live": "testdata/dsbot/live-sync-bottails-043.json"
+      },
+      "id": "shape-live-sync-bottails-043",
+      "kind": "shape",
+      "knownGaps": [
+        "只有 2 个 Bot 的条目",
+        "preview 为脱敏占位文本"
+      ],
+      "origin": "measured-redacted",
+      "originRef": "android/core/src/spike/FINDINGS.md 第 51 节：实测 0.4.3 全量与增量均在顶层下发 botTails，含仅带 latestTurn 的冷会话形态",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.4.3"
+    },
+    {
+      "coversRules": [
+        "states-speaking",
+        "degrade-round-shape"
+      ],
+      "files": {
+        "live": "testdata/dsbot/live-sync-room-inc-043.json"
+      },
+      "id": "shape-live-sync-room-inc-043",
+      "kind": "shape",
+      "knownGaps": [
+        "items 为空数组",
+        "speaking 为 null，未出现布尔真值或旧的数组形态",
+        "只有单页增量应答"
+      ],
+      "origin": "measured-redacted",
+      "originRef": "android/core/src/spike/FINDINGS.md 第 51 节：实测 0.4.3 room-chat 增量应答带 roomId、items、incremental、tip、running 与 speaking",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.4.3"
+    },
+    {
+      "coversRules": [
+        "model-floors-from-sections",
+        "model-room-floor-by-section-id",
+        "model-bot-floor-by-section-id",
+        "model-home-resolution",
+        "model-main-bot"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/home-resolution/live.json",
+        "state": "testdata/pixel-office/fixtures/home-resolution/state.json"
+      },
+      "id": "rule-home-resolution",
+      "kind": "rule",
+      "knownGaps": [],
+      "origin": "synthetic",
+      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；id 缩短为可手算形式，字段结构与真实响应一致",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "layout-room-size",
+        "layout-room-order",
+        "layout-row-packing",
+        "layout-row-height",
+        "layout-door",
+        "layout-corridor",
+        "layout-seat-assignment",
+        "layout-floor-bounds"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/simple-packing/live.json",
+        "state": "testdata/pixel-office/fixtures/simple-packing/state.json"
+      },
+      "id": "rule-simple-packing",
+      "kind": "rule",
+      "knownGaps": [],
+      "origin": "synthetic",
+      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；两间房分别覆盖成员数 2 与 1 的尺寸分支",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "model-home-resolution",
+        "visiting-target-room",
+        "visiting-removed-from-room",
+        "pathfinding-astar"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/removed-from-room/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/removed-from-room/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/removed-from-room/state.json"
+      },
+      "id": "rule-removed-from-room",
+      "kind": "rule",
+      "knownGaps": [],
+      "origin": "synthetic",
+      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；上一场景记录 session-bot-b 仍在 session-room-2 且其 memberRoomIds 含该房间，本场景已把它移出该房间",
+      "tick": 1,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "visiting-delegation",
+        "layout-visitor-seats",
+        "conflict-processing-order",
+        "conflict-occupied-cell",
+        "conflict-sidestep"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/same-cell-conflict/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/same-cell-conflict/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/same-cell-conflict/state.json"
+      },
+      "id": "rule-same-cell-conflict",
+      "kind": "rule",
+      "knownGaps": [],
+      "origin": "source-verified",
+      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记（{[roomId]:[{id,botId,status,startedAt,finishedAt?,resultSeq?}]}）合成；state 与上一场景以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板；上一场景把 session-bot-b 的 waitTicks 预置为 maxWaitTicks 减 1，使单个 tick 就能触发 conflict-sidestep",
+      "tick": 1,
+      "versionShape": "DS-Bot 0.4.7（合成变体）"
+    },
+    {
+      "coversRules": [
+        "visiting-delegation",
+        "layout-visitor-seats",
+        "pathfinding-cross-floor"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/cross-floor-delegation/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/cross-floor-delegation/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/cross-floor-delegation/state.json"
+      },
+      "id": "rule-cross-floor-delegation",
+      "kind": "rule",
+      "knownGaps": [],
+      "origin": "source-verified",
+      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记合成；state 以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板并补 sectionId",
+      "tick": 1,
+      "versionShape": "DS-Bot 0.4.7（合成变体）"
+    },
+    {
+      "coversRules": [
+        "layout-row-packing",
+        "layout-row-height",
+        "layout-floor-bounds",
+        "scale-overview-scroll-threshold",
+        "scale-no-pagination"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/over-12-rooms/live.json",
+        "state": "testdata/pixel-office/fixtures/over-12-rooms/state.json"
+      },
+      "id": "rule-over-12-rooms",
+      "kind": "rule",
+      "knownGaps": [],
+      "origin": "synthetic",
+      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；13 间房覆盖 rowWidth 换行与超过 overviewScrollThreshold 的规模分支",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "model-main-bot",
+        "model-appearance-from-atlas"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/main-bot-outfit/live.json",
+        "state": "testdata/pixel-office/fixtures/main-bot-outfit/state.json"
+      },
+      "id": "rule-main-bot-outfit",
+      "kind": "rule",
+      "knownGaps": [],
+      "origin": "synthetic",
+      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；mainBotIds 含两个条目，覆盖帧清单 derivation.mainBot 的 id-equals 匹配",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "model-floors-from-sections",
+        "model-main-bot",
+        "degrade-missing-field",
+        "degrade-member-fallback"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/degrade-missing-fields/live.json",
+        "state": "testdata/pixel-office/fixtures/degrade-missing-fields/state.json"
+      },
+      "id": "rule-degrade-missing-fields",
+      "kind": "rule",
+      "knownGaps": [],
+      "origin": "synthetic",
+      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；刻意省略 sections、mainBotIds、bots[].name、bots[].color、rooms[].sectionId、live.inbox、live.work.delegations、live.work.paused 与 work.activeRooms",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    }
+  ],
+  "schema": "dsh-anywhere/pixel-scene-fixtures-manifest/v1",
+  "version": 1
+}

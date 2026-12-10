@@ -1,0 +1,97 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  pixel-office-assets:
+    title: 像素办公室：像素资源、场景规格与 golden 夹具
+order: 2600
+goal: 产出像素办公室的跨端共享基座：仓库内中立的像素定义与 tokens.pixel 调色板、由定义生成像素图集（PNG 预览、供三端只读的调色板索引原始位图与帧清单）的脚本及其入库校验、跨 Kotlin / C# / Swift 稳定可读且确定性可复现的场景规格与 golden 输入夹具，以及一张用于风格定稿的楼层与房间静态原型图。三端后续里程碑只读同一份图集、帧清单、场景规格与夹具，不各自绘制、不各自定义规则；期望场景快照的完整集不在本里程碑产出，由 Windows 端实现后冻结。
+scope:
+  in:
+    - testdata/design/tokens.json 新增 pixel 段：场景固定色板（地板、墙、门、走廊、家具、描边）与小人主色映射（取 botColors 的 light 套），上限 32 色；场景不随明暗切换，HUD 与面板跟随主题，高对比度下 HUD 与面板回退系统色
+    - assets/pixel/ 下的中立像素定义（点阵加调色板，文本或 JSON）：16px 瓦片（地板、墙、门、走廊、家具）与 32x48 小人（4 方向 x 4 帧行走、待机 2 帧、工作 4 帧、举手与等待 2 帧、异常 1 帧、完成 1 帧）、状态图标与角标、气泡底板；3/4 俯视、光源左上、1px 深色描边、无抗锯齿、无渐变、整数倍放大
+    - 生成脚本（仓库根 Node，复用已有 sharp）把像素定义编译为三种入库产物：PNG atlas（仅供预览与评审）、调色板索引的原始位图（每像素 1 字节，三端只读它）与帧清单 JSON；各端 core 不解码 PNG、不各自绘制
+    - 校验脚本断言尺寸、帧数、颜色属于调色板、alpha 二值以及原始位图与 PNG atlas 逐像素一致；校验插入完整回归命令（命令字面量在 config.yaml 的 review_evidence.project_regression.command），并同步 tech/ci-regression.yaml 与 AGENTS.md、README.md 中的命令副本，不过关不入库
+    - 中立场景规格（布局规则、寻路规则、状态到表现映射、冲突错位规则）与 testdata/pixel-office/ 下的输入 state 与 live 快照及少量可手算的期望场景快照；规格把平局打破、比较顺序与推进节拍写成确定性规则，序列化约定需跨 Kotlin、C#、Swift 稳定可读且三端结果逐项一致
+    - 一张楼层与房间的静态原型图，用于风格定稿评审；由生成脚本按手工摆放的场景样例合成，不实现布局与寻路算法
+    - 按 strict-spec-driven 立 spec（只写可观察行为）与三份 tech 标准：像素资源流水线、场景只读与写端点清单（含经典界面已在用但未登记端点的补登记）、与既有规范的例外登记；另产出既有 MUST 逐条处置表与双界面交付规则；全部用 strict-spec-cli 生成
+  out:
+    - Windows、macOS、Android 三端的 core 与 UI 实现（由 windows-pixel-office、macos-pixel-office、android-pixel-office 承接）
+    - Electron 端 src/ 的任何变化
+    - AI 生图或任何外部图片素材；音频文件入库（音效由各端代码合成）
+    - 像素场景色板随明暗主题切换
+    - 新增 DS-Bot 端点或新增本地存储
+    - 完整期望场景快照集与 Node 版场景参考实现（完整 golden 集在 windows-pixel-walk 验收时冻结，Windows 实现为参考实现）
+done_criteria:
+  - tokens.json 的 pixel 段通过校验：色板不超过 32 色、小人主色映射与 botColors 的 light 套一致、视图层无硬编码色值
+  - 生成脚本可从 assets/pixel/ 的定义重新产出完全一致的 PNG atlas、调色板索引原始位图与帧清单 JSON；校验脚本对尺寸、帧数、颜色属于调色板、alpha 二值以及原始位图与 PNG atlas 逐像素一致全部通过，并已插入完整回归命令，config.yaml、tech/ci-regression.yaml、AGENTS.md 与 README.md 四处已同步
+  - 场景规格与 testdata/pixel-office/ 的输入夹具可被 Kotlin、C#、Swift 三端 core 无歧义读取；少量可手算的期望场景快照（覆盖家的判定、简单装箱与一条最短路径）已固定；完整 golden 集不在本里程碑产出，由 windows-pixel-walk 验收时冻结
+  - 楼层与房间静态原型图产出并通过风格评审：3/4 俯视、16px 瓦片、32x48 小人、整数倍放大、1px 描边、无抗锯齿
+  - spec 与三份 tech 标准已生成并通过 strict-spec-cli 校验；例外登记（键盘遍历像素场景豁免、不实现 0.4.3- 旧形态端点、场景色板不随明暗）已显式写入且可被后续变更引用；既有 MUST 逐条处置表（保留、等价替代或显式豁免，豁免对应原规格的 delta）与双界面交付规则已随 tech 标准落档；tech/ci-regression.yaml 已同步 atlas 与 tokens 校验
+  - 经典界面已在用但按名称在 tech/dsbot-api.yaml 检索不到登记的端点（side-new、side-ask、side-cancel、side-close、bot-open-part、run-stats、room-progress、Bot 间消息与沙箱 HTML 卡的数据来源）已逐项核对并按 endpoint-inventory-source 补登记，登记区分实测与源码核对
+  - 发布口径已登记：Windows 安装包、macOS .app、APK 走现有打包与发布流程，版本号仍只登记在仓库根 package.json
+  - M0 引入的校验脚本（tokens.pixel 校验与 atlas 校验）已插入完整回归命令且完整回归命令在本机通过；本里程碑不含任何端实现，回归命令不因本里程碑新增端构建或设备验收步骤
+  - 只读 spike 已对真实 dsh 完成非改动取证（写类端点只用不存在的 id 或无效参数），结论按实测与源码核对区分登记进 tech/dsbot-api
+intake_questions:
+  - id: pixel-palette
+    question: 像素调色板怎么构成与命名？
+    context: 设计文档 §16 未决项 1：tokens.pixel 段需含场景固定色板（地板、墙、门、走廊、家具、描边）与小人主色映射（取 botColors 的 light 套），上限 32 色，但具体色值、分组与键名未定。
+    impact: 决定像素定义、生成脚本与三端 core 常量的形态，改动成本随里程碑推进上升。
+    recommendation: 已确认（2026-12-10）：按地板、墙、门、走廊、家具、描边 6 组语义色加一张小人主色映射表（取 botColors 的 light 套），键名用小写语义名，上限 32 色；色值在 M0 定稿并由校验脚本锁定。
+  - id: scene-spec-format
+    question: 场景规格与 golden 快照用什么载体与序列化约定？
+    context: 设计文档 §16 未决项 2：规格与快照要能被 Kotlin、C#、Swift 三端 core 稳定读取，JSON 与 YAML 各有取舍，浮点、键序与字符编码都会影响跨端一致性。
+    impact: 决定三端 core 的解析实现与 golden test 的比较方式；选错会让三端各自解析出不同语义。
+    recommendation: 已确认（2026-12-10）：JSON 作为唯一载体，显式约定整数坐标、确定性键序与 UTF-8 无 BOM；golden 比较按规范化后的结构而非原始文本。
+  - id: readonly-spike
+    question: 只读 spike 的实测范围与结论登记在哪？
+    context: 设计文档 §15 风险 1：各端 HTTP 客户端是否带 Origin、Host 白名单行为、只读宿主下 feed、room-chat、notices 的可用性、0.4.7 上传路由是否经 dsh 可用，均未实测；按 spike-write-probes-non-mutating，写类端点只能用不存在的 id 或无效参数取证。
+    impact: 未实测就动手会让三端连接层返工；结论登记位置决定后续变更能否引用。
+    recommendation: 已确认（2026-12-10）：M0 期间对真实 dsh 做一次非改动取证（写类端点只用不存在的 id 或无效参数），结论按 endpoint-inventory-source 的实测与源码核对区分登记进 tech/dsbot-api。
+  - id: pixel-font
+    question: 像素风聊天面板用什么字体？
+    context: 设计文档 §16 未决项 4：像素字体是否入库未定；入库需打包进三端产物并处理许可，不入库则用系统等宽字体，像素感会减弱。
+    impact: 影响三端产物体积、许可合规与聊天面板的视觉统一。
+    recommendation: 已确认（2026-12-10）：不入库像素字体；聊天面板用系统等宽字体加整数倍字号，像素感交给面板皮肤而非字体。理由是界面为中英双语，开源像素字体没有完整中文字形。
+  - id: golden-baseline
+    question: 期望场景快照由谁产出、何时冻结？
+    context: 初版完成标准要求 M0 固定期望快照并渲染原型图，但 M0 声明不含任何端实现；A 星路径与装箱布局无法手算，用 Node 脚本当参考实现就是第 4 份场景逻辑实现，且 scripts 下的 .mts 落入 80% 覆盖率门槛。
+    impact: 决定 M0 的交付边界、golden 集的可信来源与移植的最早起点。
+    recommendation: 已确认（2026-12-10）：M0 只定规格、输入夹具与少量可手算的期望快照，不立项 Node 参考实现；完整 golden 集在 windows-pixel-walk 验收时冻结，Windows 实现为参考实现；原型图由生成脚本按手工摆放的场景样例合成，不实现布局与寻路算法。
+  - id: dual-ui-rule
+    question: v1 之后新功能在经典界面与像素办公室之间如何交付？
+    context: 像素风重写且 v1 全量对等意味着每个平台长期维护两套完整界面；本轮 review 的手工枚举清单漏掉了十余项既有 MUST。
+    impact: 决定以后每次 DS-Bot 升级与新增需求的实现范围、评审口径与能力缺口的表现方式。
+    recommendation: 已确认（2026-12-10，需求方授权代理定规则）：同一变更、同时交付。像素办公室与经典界面共享同一会话、控制器与 core，差异只在视图层；改动经典界面聊天、待处理、房间对象或主外壳的变更，默认在同一变更内让像素办公室达到同一能力并一起验收；确需滞后时必须在该变更的 proposal 显式登记能力缺口并立计划变更补齐，未登记的滞后按范围违规处理。规则随 pixel-specs-and-tech 写入 tech 标准。
+  - id: unregistered-endpoints
+    question: 经典界面已在用但未在 tech/dsbot-api.yaml 登记的端点如何处理？
+    context: side-new、side-ask、side-cancel、side-close、bot-open-part、run-stats、room-progress、Bot 间消息与沙箱 HTML 卡的数据来源在 specs 与三端代码中使用，但按名称在该标准中检索不到登记。
+    impact: 这些端点补登记前不满足写端点以登记清单为唯一依据的要求，直接消费会让像素办公室建立在未登记契约上。
+    recommendation: 按既有标准处理（2026-12-10 review）：需求方已确认漏项全部补入，这些端点是其中一部分，因此在 pixel-specs-and-tech 内逐项核对并按 endpoint-inventory-source 补登记，区分实测与源码核对，写类端点只用不存在的 id 或无效参数取证；补登记完成前后续变更不得消费。
+planned_changes: {}
+dependencies:
+  - dsbot-compat-047 里程碑已完成，DS-Bot 0.4.7 基线与 tech/dsbot-api 登记清单稳定
+  - tech/design-tokens.yaml 的 design-tokens-single-source 与 testdata/design/tokens.json 现有结构
+  - 仓库根已有 sharp 依赖可用于生成与校验脚本
+  - 经典界面已在用但未登记的端点以三端既有实现与 specs/windows-app.yaml、specs/macos-app.yaml、specs/android-dsbot.yaml 为核对依据，补登记发生在 pixel-specs-and-tech
+risks:
+  - 风格一致性完全依赖工具强制收敛：定义、量化、切帧、校验任一环放松都会让三端画面漂移
+  - 场景规格与 golden 快照的序列化约定需跨 Kotlin、C#、Swift 稳定可读，选型不当会让三端 core 解析出不同语义
+  - 只读 spike 尚未实测：各端 HTTP 客户端是否带 Origin、Host 白名单行为、只读宿主下 feed、room-chat、notices 可用性、0.4.7 上传路由是否经 dsh 可用，均需在 M0 期间实测登记
+  - 像素定义以文本入库后评审与 diff 友好但改图成本高，需要在 M0 就把部件级母版（发型、肤色、服装层、家具、地板墙）与外观派生规则定下来
+  - spec 与 tech 标准若不在 M0 立项，三端实现会各自沉淀规则，例外登记也失去落点；本里程碑把立标作为交付物之一而非收尾项
+  - 场景逻辑要在三份独立实现之间逐项一致：平局打破、装箱处理顺序、字符串比较顺序与推进节拍任何一处没写成确定性规则，三端就会产出同样合法但不同的结果，golden 会从安全网变成返工源
+  - 完整 golden 集依赖 Windows 实现冻结：windows-pixel-walk 之前没有可比对的完整期望快照，移植不得早于冻结（已在依赖中约束）
+  - 经典界面已在用但未登记的端点存在登记缺口：补登记完成前这些端点不满足写端点以 tech/dsbot-api 登记清单为唯一依据的要求，后续变更不得先行消费
+status: proposed
+notes:
+  - 2026-12-10 用户确认：像素办公室按平台拆成 4 个里程碑（pixel-office-assets、windows-pixel-office、macos-pixel-office、android-pixel-office），本里程碑为跨端共享基座
+  - 设计依据：docs/pixel-office-design.md 的 §7 像素资源、§12 工程落点、§14 里程碑 M0、§15 风险 8、§16 未决项
+  - 2026-12-10 review 补漏：设计文档 §13 要求的 spec 与 tech 标准立项在初版里程碑中缺失，已补为 pixel-specs-and-tech 计划变更
+  - 2026-12-10 review 决策：原 done 条目「完整回归命令在本机通过」对 M0 语义偏重（不含任何端实现），改为「M0 引入的校验脚本已进完整回归命令且回归通过」
+  - 2026-12-10 intake 决策：调色板按 6 组语义色加小人主色映射表；场景规格与 golden 快照用 JSON 载体加规范化结构比较；只读 spike 在 M0 期间实测并登记进 tech/dsbot-api；像素字体不入库，改用系统等宽字体
+  - 里程碑 status 由 roadmap-sync 按计划变更状态推导：设计文档 §16 前置决策已于 2026-12-10 全部定稿，只读 spike 是本里程碑 M0 内的交付项，不是转 planned 的前置条件
+  - 2026-12-10 第二轮 review 决策：期望快照只固定少量可手算样例，完整 golden 集在 windows-pixel-walk 验收时冻结、Windows 实现为参考实现，不立项 Node 参考实现，原型图按手工摆放的场景样例合成；三端 core 只读调色板索引原始位图，不解码 PNG；回归命令同步点改为 config.yaml、tech/ci-regression.yaml、AGENTS.md 与 README.md 四处
+  - 2026-12-10 第二轮 review（需求方授权代理定规则）：双界面交付规则为同一变更、同时交付，滞后是例外且必须显式登记能力缺口，见 intake 的 dual-ui-rule；经典界面在用但未登记的端点在 pixel-specs-and-tech 补登记，见 intake 的 unregistered-endpoints
+details: 技术形态：像素定义与图集放仓库中立位置 assets/pixel/，生成脚本产出 PNG atlas（预览）、调色板索引的原始位图与帧清单，三端 core 只读原始位图与清单，打包接线由三端各自的第一个计划变更承接；场景规格与 golden 输入夹具放 testdata/pixel-office/，与 testdata/dsbot/ 同级，三端 core 共读，完整期望快照由 Windows 端在 windows-pixel-walk 冻结。图集组合方式（预烘焙全部外观组合，或部件母版分层加运行时调色板映射）在 pixel-atlas-pipeline 定稿。外观派生规则在 M0 固定：服装主色取 bot.color 映射到 tokens.pixel 的小人主色（源自 botColors 的 light 套，与聊天成员色同源）；发型、肤色、体型由 botId 稳定哈希决定，同一 Bot 跨会话同一张脸；role 影响服装类型，capabilities 影响手持道具；mainBotIds 给专属造型。不使用 avatar 字段的 shape 与 image，小人完全由代码绘制。状态图标须形状加颜色双重区分并带可读名称，为后续无障碍最小合规留出基础。

@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "value": {
+    "activity": {},
+    "learning": {},
+    "liveKey": "pixel-office-removed-from-room:2",
+    "revision": 2,
+    "unchanged": false,
+    "work": {
+      "approvals": [],
+      "bots": {},
+      "rooms": {},
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}

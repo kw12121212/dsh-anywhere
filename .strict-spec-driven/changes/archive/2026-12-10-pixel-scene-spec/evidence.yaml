@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: pixel-scene-spec
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts
+  exit_status: 0
+  started_at: '2026-12-10T12:03:34.344Z'
+  finished_at: '2026-12-10T12:08:02.991Z'
+  log_path: .strict-spec-driven/.runtime/evidence/pixel-scene-spec.log
+  fingerprint:
+    method: git-worktree
+    digest: sha256:3a832c7847943a88093e63f91a2210a181e53fbe44cb3485435bb3c155ba76b9
+    excludes:
+      - .strict-spec-driven/
+      - ARCHITECTURE.md
+      - DESIGN.md

@@ -1,0 +1,76 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  macos-pixel-office:
+    title: macOS 原生：像素办公室
+order: 2800
+goal: 把 Windows 端已验收的像素办公室移植到 macos/：SwiftUI 应用（最低 macOS 14）承载像素场景、HUD、像素风聊天与卡片，macos/Core（纯 Foundation 的 DshCore）承载场景纯逻辑并读取同一份场景规格、调色板索引原始位图与帧清单及 Windows 端冻结的 golden 夹具。行为与 Windows 端一致，差异只在平台层；离线查看以 macOS 原生端离线功能先行交付为前提。
+scope:
+  in:
+    - 设置开关切换主界面为像素办公室；与经典界面共享同一 harness 会话与 feed 订阅，切换不重连
+    - macos/Core 场景纯逻辑：场景模型、房间装箱布局、网格 A 星寻路、状态到表现映射、冲突错位规则、调色板索引原始位图与帧清单读取（不解码 PNG）、tokens.pixel 常量；读取 testdata/pixel-office/ 的 golden 夹具并断言与 Windows 端冻结的同一份期望快照一致
+    - 三级导航（缩略总览、楼层视图、房间内部）与走动串门、状态图标、小人状态机
+    - 像素风重写的完整聊天（含 Side chat 旁路与 btw 卡、沙箱 HTML 卡、分段切换、运行统计与 Bot 间消息）与房间对象看板，能力与 Windows 端对等，对等以既有 MUST 逐条处置表为准
+    - 写操作与审批卡片（含电脑操作请求、模型失败修复卡、邮件发送确认），密钥请求按交付方式用安全输入且不回显，只读宿主降级；发送走 chat-outbox 语义
+    - 音效（代码合成 8-bit）、CGImage 位图直写并关闭插值的渲染、事件驱动重绘与窗口不可见时暂停、无障碍最小合规、I18n 中英双语（作为每个计划变更的验收项）
+    - 连接与鉴权、降级规则、场景字段清单与写端点清单与 Windows 端一致，均以 tech/dsbot-api 登记清单为唯一依据
+    - 离线查看：以 macOS 原生端离线功能先行交付为前提，届时复用其存储、不新增存储；未交付则不开始移植
+    - 像素资源打包接线：scripts/macos-package.mts 把像素资源带入 .app 的 Contents/Resources
+  out:
+    - Windows 与 Android 端实现；Electron 端 src/ 的任何变化
+    - 像素资源定义、atlas 生成脚本与场景规格本身（由 pixel-office-assets 承接）
+    - 为 DS-Bot 0.4.3 及更早远端实现旧形态端点
+    - 键盘遍历像素场景内的房间与小人（沿用 Windows 端已登记的例外）；手动拖拽串门；像素场景色板随明暗主题切换
+done_criteria:
+  - macos/Core 的 swift test 覆盖场景纯逻辑并读取 testdata/pixel-office/ golden 夹具，输出与 Windows 端冻结的同一份期望快照一致；tokens.pixel 常量有逐项锁定单测
+  - 在 macOS 上运行：设置开关可切换像素办公室与经典界面且不重连；三级导航、走动串门、状态图标与 Windows 端行为一致；像素资源出现在 .app 的 Contents/Resources 中
+  - 聊天、房间对象、写操作与审批卡片能力与 Windows 端对等（以既有 MUST 逐条处置表逐项核对，含 Side chat 旁路与沙箱 HTML 卡）；发送失败显示未发送点按重试且在线失败的发送从不自动重发；只读宿主下写入口禁用并提示
+  - 完整回归命令在本机通过（含 swift test --package-path macos/Core）
+  - English 模式下所有可见文案为英文；状态不只靠颜色；全部仅图标按钮与状态有可读名称；系统开启减少动态效果时行走与气泡动画停掉
+  - 连接与鉴权、降级规则与错误脱敏行为与 Windows 端一致；core 测试夹具为真实响应的脱敏副本
+  - 发布口径已登记：macOS .app 走现有打包与发布流程，版本号仍只登记在仓库根 package.json，不引入第二版本来源
+  - 开始移植前已确认 macOS 原生端的离线查看与离线发送队列已交付；未交付则本里程碑不开始，离线查看不得以不新增存储为由略过
+intake_questions:
+  - id: macos-port-scope
+    question: macOS 端是全量移植还是分阶段？
+    context: Windows 端有 9 个计划变更，macOS 端若一次全量移植，单个里程碑内无法分阶段验收；若按只读场景、聊天、写操作与审批三段拆，则每段可独立验收但里程碑内变更数增加。
+    impact: 决定里程碑内的计划变更粒度与验收节奏。
+    recommendation: 已确认（2026-12-10）：按三段拆（只读场景与走动、聊天与房间对象、写操作与审批加打磨），与 Windows 端能力对等；不再拆细。
+  - id: macos-rendering
+    question: SwiftUI 上像素场景用什么渲染方式？
+    context: 像素场景是整数倍放大的自绘画面，SwiftUI 可用 Canvas 逐帧绘制或把位图直写到 CGImage；两者在像素不模糊、事件驱动重绘与后台暂停的实现成本不同。
+    impact: 决定渲染层实现与事件驱动重绘的落地方式，以及无障碍豁免范围的准确性。
+    recommendation: 已确认（2026-12-10）：三端统一位图直写并关闭插值；macOS 把位图直写到 CGImage 保证整数倍放大不模糊；重绘由数据变更与动画状态机驱动，窗口不可见时暂停。
+  - id: macos-offline-precondition
+    question: macOS 端尚无离线查看缓存与离线发送队列，像素办公室的离线查看如何处理？
+    context: 已归档的 offline-viewing 与进行中的 offline-outbox 都把 macOS 原生客户端列为范围外（等 Android 与 Windows 全部完成后再做），macos/ 下没有离线缓存或发送队列代码；初版里程碑写的是复用既有离线读应答缓存。
+    impact: 决定本里程碑能否开始，以及能力与 Windows 端对等能否验收。
+    recommendation: 已确认（2026-12-10）：做之前先确认有离线功能。macOS 原生端的离线查看与离线发送队列交付并确认后才开始移植；未交付则不开始。
+  - id: port-parallelism
+    question: macOS 移植何时可以开始？
+    context: 初版计划变更依赖只要求 windows-pixel-walk 完成，允许与 Windows 聊天阶段并行，此时场景规格仍可能调整。
+    impact: 决定移植返工风险与交付节奏。
+    recommendation: 已确认（2026-12-10）：不并行。windows-pixel-office 全部完成后开始；Android 同理，在 macos-pixel-office 全部完成后开始。
+planned_changes: {}
+dependencies:
+  - pixel-office-assets 里程碑完成
+  - macos-native-foundation 与 macos-native-chat 已完成（连接、会话、feed 与聊天传输层可复用）
+  - windows-pixel-office 里程碑全部完成（不并行：含完整 golden 集冻结与既有 MUST 逐条处置表落地）
+  - macOS 原生端的离线查看与离线发送队列已交付：offline-viewing 与 offline-outbox 目前都把 macOS 列为范围外，须先落地并确认，再开始本里程碑
+risks:
+  - 场景逻辑第三份实现：必须读取同一份场景规格与 golden 夹具，任何漂移都应表现为 golden test 失败而不是靠人工比对
+  - SwiftUI 应用只能在 macOS 上构建与验收：可测逻辑须尽量下沉 macos/Core 以便在 Linux 覆盖
+  - 像素风聊天与卡片在 SwiftUI 上重写的工作量与 Windows 端同量级，show_view 全部段类型与畸形降级需要完整覆盖
+  - macOS 端目前没有离线查看缓存与离线发送队列（offline-viewing 与 offline-outbox 均把 macOS 列为范围外）：离线功能未交付就开始移植，像素办公室的能力对等无法验收
+  - macOS 经典界面与 Windows 经典界面的部分 MUST 表述不同（如 macOS 以行内提示取代独立「需要你」汇总页）：移植以 Windows 像素办公室为行为基线，同时不得违反 specs/macos-app.yaml 的 MUST，冲突项在处置表中逐条登记
+status: proposed
+notes:
+  - 2026-12-10 用户确认：交付顺序为先 Windows、后 macOS、最后 Android
+  - 设计依据：docs/pixel-office-design.md 的 §14 里程碑 M6、§12 工程落点、§15 风险 8
+  - 2026-12-10 review 补漏：补入连接与鉴权、降级规则与夹具脱敏要求
+  - 2026-12-10 review 补漏：补入发布口径与 one-time-secret-display 相关要求
+  - 2026-12-10 intake 决策：移植按三段拆且不再拆细；渲染方式三端统一位图直写并关闭插值
+  - 2026-12-10 第二轮 review 决策：移植不并行，macos-pixel-scene 改为依赖 windows-pixel-polish；离线查看以 macOS 原生端离线功能先行交付为前提；对等范围随 Windows 端补入的漏项同步扩大（Side chat 旁路、沙箱 HTML 卡、电脑操作请求与修复卡、邮件发送确认、分段切换、运行统计与 Bot 间消息、群进度）
+details: 技术形态：macos/Core 为仅依赖 Foundation 的 DshCore 包，场景纯逻辑与协议解析下沉于此并可在 Linux 上 swift test，只读调色板索引原始位图与帧清单、不解码 PNG；macos/App 为 SwiftUI 应用（最低 macOS 14），承载位图直写渲染（CGImage）、HUD、像素风聊天与卡片。像素资源由 scripts/macos-package.mts 带入 .app 的 Contents/Resources。golden 夹具与场景规格由 pixel-office-assets 提供，期望场景快照为 Windows 端在 windows-pixel-walk 冻结的同一份，macOS 端只读不改。Windows 端已验收的行为即为移植基线，差异只允许出现在平台层（渲染、窗口与后台暂停）；macOS 经典界面与 Windows 经典界面表述不同的 MUST 在既有 MUST 逐条处置表中登记。

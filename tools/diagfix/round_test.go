@@ -2,10 +2,11 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -31,38 +32,23 @@ func roundRepo(t *testing.T) string {
 	return repo
 }
 
-// diagserveStub 写输出夹具数据的 diagserve 桩二进制。
+// diagserveStub 写输出夹具数据的 diagserve 桩二进制（跨平台实现见 pca_test.go 的 diagserveStubIn）。
 func diagserveStub(t *testing.T) string {
 	t.Helper()
-	b, _ := os.ReadFile(testSnapshot)
-	var snap Snapshot
-	json.Unmarshal(b, &snap)
-	listJSON, _ := json.Marshal(snap.List)
-	dir := t.TempDir()
-	script := "#!/bin/sh\n"
-	script += fmt.Sprintf("if [ \"$1\" = \"list\" ]; then printf '%%s' '%s'; exit 0; fi\n", escapeShell(string(listJSON)))
-	for id, sh := range snap.Shows {
-		j, _ := json.Marshal(sh)
-		script += fmt.Sprintf("if [ \"$1\" = \"show\" ] && [ \"$2\" = \"%s\" ]; then printf '%%s' '%s'; exit 0; fi\n", id, escapeShell(string(j)))
-	}
-	script += "echo 'unexpected args' >&2; exit 1\n"
-	stub := filepath.Join(dir, "diagserve-stub")
-	os.WriteFile(stub, []byte(script), 0o755)
-	return stub
+	return diagserveStubIn(t, t.TempDir())
 }
 
 // notifyStubHome HOME 指向含 notify-feishu 桩的目录（exit 0 并写 marker）。
 func notifyStubHome(t *testing.T, markerPath string) string {
 	t.Helper()
 	home := t.TempDir()
-	os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o755)
-	script := "#!/bin/sh\n"
-	if markerPath != "" {
-		script += fmt.Sprintf("echo called >> %s\n", escapeShell(markerPath))
-	}
-	script += "exit 0\n"
-	os.WriteFile(filepath.Join(home, ".local", "bin", "notify-feishu"), []byte(script), 0o755)
+	binDir := filepath.Join(home, ".local", "bin")
+	os.MkdirAll(binDir, 0o755)
+	writeNotifyStub(t, binDir, 0, "", markerPath)
+	// Windows 的 os.UserHomeDir 读 USERPROFILE；桩在 Windows 上是 .cmd，需靠 PATH 的 LookPath 按 PATHEXT 找到。
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return home
 }
 
@@ -71,21 +57,26 @@ func TestRoundDryRunSnapshot(t *testing.T) {
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
 	opts := RoundOptions{DryRun: true, Repo: repo, FromSnapshot: testSnapshot}
-	// 捕获 stdout
+	// 捕获 stdout：管道必须边写边读，否则输出超过管道缓冲（Windows 4KB）时 runRound 会阻塞在写端。
 	old := os.Stdout
 	r, w, _ := os.Pipe()
 	os.Stdout = w
+	drained := make(chan []byte, 1)
+	go func() {
+		b, _ := io.ReadAll(r)
+		drained <- b
+	}()
 	err := runRound(opts)
 	w.Close()
-	out := make([]byte, 1<<20)
-	n, _ := r.Read(out)
+	out := <-drained
+	r.Close()
 	os.Stdout = old
 	if err != nil {
 		t.Fatalf("dry-run 失败: %v", err)
 	}
 	var plan planJSON
-	if err := json.Unmarshal(out[:n], &plan); err != nil {
-		t.Fatalf("stdout 不是合法 plan JSON: %v\n%s", err, out[:n])
+	if err := json.Unmarshal(out, &plan); err != nil {
+		t.Fatalf("stdout 不是合法 plan JSON: %v\n%s", err, out)
 	}
 	if !plan.DryRun || !plan.NoWriteEffects {
 		t.Error("plan 应声明 dry_run 与 no_write_effects")
@@ -438,10 +429,12 @@ func TestRoundNotifyFailKeepsState(t *testing.T) {
 	pca := diagserveStub(t)
 	// notify 桩恒失败（模拟 9:30 定时会话无 webhook secret 的形态）
 	home := t.TempDir()
-	os.MkdirAll(filepath.Join(home, ".local", "bin"), 0o755)
-	os.WriteFile(filepath.Join(home, ".local", "bin", "notify-feishu"),
-		[]byte("#!/bin/sh\necho 'notify-feishu: 未设置环境变量 [secret]' >&2\nexit 2\n"), 0o755)
+	binDir := filepath.Join(home, ".local", "bin")
+	os.MkdirAll(binDir, 0o755)
+	writeNotifyStub(t, binDir, 2, "notify-feishu: 未设置环境变量 [secret]", "")
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("PATH", binDir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
 	err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca})
 	if err == nil {
@@ -531,6 +524,9 @@ func TestGuardsPendingBranchesRendered(t *testing.T) {
 // TestRoundStatePermissions 修复 #5④ 回归锁：state.json 0600、状态目录 0700、
 // report.json 0600（存未脱敏原值）。
 func TestRoundStatePermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows 不实施 Unix 权限位：os.Stat 的 Perm 恒为 0666/0777，0600/0700 无法断言")
+	}
 	repo := roundRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
 	pca := diagserveStub(t)

@@ -1,0 +1,316 @@
+{
+  "schema": "dsh-pixel-definition/v1",
+  "kind": "tiles",
+  "tileSize": 16,
+  "notes": "每个瓦片 16x16，每行一个字符串、每字符一个 palette.json 的槽位索引。风格：3/4 俯视、光源左上、1px 深色描边（g）、无抗锯齿、无渐变。",
+  "tiles": [
+    {
+      "id": "floor",
+      "name": "地板",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "1111111111111111",
+        "1111111111111111",
+        "2222222222222222",
+        "3333333333333333",
+        "1111113311111111",
+        "1111113311111111",
+        "2222223322222222",
+        "3333333333333333",
+        "1111111111113311",
+        "1111111111113311",
+        "2222222222223322",
+        "3333333333333333",
+        "1111111111111111",
+        "1111111111111111",
+        "2222222222222222",
+        "3333333333333333"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "wall",
+      "name": "墙",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "4444444444444444",
+        "4444444444444444",
+        "gggggggggggggggg",
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "6666666666666666",
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "6666666666666666",
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "6666666666666666",
+        "gggggggggggggggg"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "door",
+      "name": "门",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "4444444444444444",
+        "4444444444444444",
+        "gggggggggggggggg",
+        "55555gggggg55555",
+        "55555g9999g55555",
+        "55555g8888g55555",
+        "55555g8888g55555",
+        "55555g8888g55555",
+        "55555g8887g55555",
+        "55555g8888g55555",
+        "55555g8888g55555",
+        "55555g8888g55555",
+        "55555g9999g55555",
+        "55555g8888g55555",
+        "55555g7777g55555",
+        "gggggggggggggggg"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "corridor",
+      "name": "走廊",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "aaaaaaaaaaaaaaaa",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "abbbbbbbbbbbbbba",
+        "aaaaaaaaaaaaaaaa"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "desk",
+      "name": "工位桌",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0000000000000000",
+        "gggggggggggggggg",
+        "gddddddddddddddg",
+        "gddddddddddddddg",
+        "gddddddddddddddg",
+        "gddddddddddddddg",
+        "gddddddddddddddg",
+        "geeeeeeeeeeeeeeg",
+        "geeeeeeeeeeeeeeg",
+        "gggggggggggggggg",
+        "gff0000000000ffg",
+        "gff0000000000ffg",
+        "gff0000000000ffg",
+        "gggg00000000gggg",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "monitor",
+      "name": "显示器",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "gggggggggggggggg",
+        "g77777777777777g",
+        "g78888888888887g",
+        "g78888888888887g",
+        "g78888888888887g",
+        "g78888888888887g",
+        "g78888888888887g",
+        "g99999999999999g",
+        "gggggggggggggggg",
+        "00000geee0000000",
+        "00000geee0000000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "whiteboard",
+      "name": "白板",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "gggggggggggggggg",
+        "g44444444444444g",
+        "g44444444444444g",
+        "g44l44444444444g",
+        "g44444444444444g",
+        "g44l4444l444444g",
+        "g44444444444444g",
+        "g44444444444444g",
+        "g44l44444444444g",
+        "g44444444444444g",
+        "g44444444444444g",
+        "g44444444444444g",
+        "gggggggggggggggg",
+        "0000000000000000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "sticky-wall",
+      "name": "便签墙",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "55mm55oo55ll5555",
+        "55mm55oo55ll5555",
+        "55mm55oo55ll5555",
+        "5555555555555555",
+        "5555555555555555",
+        "55nn55kk55pp5555",
+        "55nn55kk55pp5555",
+        "55nn55kk55pp5555",
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "goal-bar",
+      "name": "目标条",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "gggggggggggggggg",
+        "g55555555555555g",
+        "g5lllllllllll55g",
+        "g5lllllllllll55g",
+        "g5lllllllllll55g",
+        "g55555555555555g",
+        "gggggggggggggggg",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "sofa",
+      "name": "沙发",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "gggggggggggggggg",
+        "gddddddddddddddg",
+        "gddddddddddddddg",
+        "gddddddddddddddg",
+        "gddddddddddddddg",
+        "gdeeeeeeeeeeeedg",
+        "gdeeeeeeeeeeeedg",
+        "gdeeeeeeeeeeeedg",
+        "gdeeeeeeeeeeeedg",
+        "gffffffffffffffg",
+        "gggggggggggggggg",
+        "0000000000000000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "plant",
+      "name": "绿植",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000oo0000",
+        "000000000oooo000",
+        "00000000oooooo00",
+        "0000000ooooooo00",
+        "00000000oooooo00",
+        "000000000oooo000",
+        "00000000g0000g00",
+        "0000000geeeeeg00",
+        "0000000geeeeeg00",
+        "0000000gfffffg00",
+        "0000000gfffffg00",
+        "0000000ggggggg00",
+        "0000000000000000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    }
+  ]
+}

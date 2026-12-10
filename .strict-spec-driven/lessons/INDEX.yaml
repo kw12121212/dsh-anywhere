@@ -90,6 +90,11 @@ categories:
       status: promoted
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/lesson-9b57a1.yaml
+    go-go-build-runtime-goos-windows-b8eae6:
+      title: Go 工具的平台专有系统调用必须用 //go:build 拆文件：runtime.GOOS 运行时分支在 Windows 仍然编译失败
+      status: promoted
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/go-go-build-runtime-goos-windows-b8eae6.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
@@ -355,6 +360,31 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/evidence-656914.yaml
+    lesson-88856a:
+      title: 跨端重复的阈值口径各自取值时自洽断言查不出错误：必须有一处直接对账权威条文或共享夹具
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-88856a.yaml
+    lesson-c1291e:
+      title: 生成式产物的校验只断言「数量对」会漏掉「内容退化」：必须断言集合、互异性与元数据保全
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-c1291e.yaml
+    windows-e2e-6866cc:
+      title: Windows 宿主完整回归里 e2e 编辑菜单复制粘贴用例偶发超时：单独重跑通过即可判定为剪贴板争用
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/windows-e2e-6866cc.yaml
+    tokens-pixel-core-android-core-06294d:
+      title: 改 tokens.pixel 色值必须同步三端 core 常量：本地像素校验全绿但完整回归在 Android core 才失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tokens-pixel-core-android-core-06294d.yaml
+    lesson-7da5da:
+      title: 图层遮挡靠看图评审会反复打回：先写两两求交的机检断言再评审
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-7da5da.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -566,6 +596,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/dsh-anywhere-dev-origin-dev-f1e287.yaml
+    windows-comspec-git-bash-go-cmd-comspec-8f98aa:
+      title: 在 Windows 宿主上把 COMSPEC 指向 Git Bash 会让 Go 无法执行 .cmd 桩：必须用包装器转交并从子进程环境剔除 COMSPEC
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/windows-comspec-git-bash-go-cmd-comspec-8f98aa.yaml
+    lesson-8cda5d:
+      title: 二进制入库产物的逐字节门禁会因编码库版本跨平台误报：门禁与校验和都应取解码后的内容
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-8cda5d.yaml
+    strict-spec-cli-npx-404-e548d4:
+      title: strict-spec-cli 只能直接调用全局可执行：经 npx 调用会 404 且参数在换行处被截断
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/strict-spec-cli-npx-404-e548d4.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: ci-regression
+operations:
+  ADDED:
+    regression-command-copies-verbatim:
+      strength: MUST
+      statement: AGENTS.md 中列出的完整回归命令副本必须与 config.yaml 的 review_evidence.project_regression.command 逐字一致（含 && 连接顺序与每一个子命令），并由自动化断言锁定；修改回归命令时必须同步更新副本，不得让文档副本成为第二个命令来源
+      rationale: 回归从 CI 转到本地后，唯一权威来源是 config.yaml，而 AGENTS.md 的副本是代理与新人实际照抄执行的入口；副本漂移等于绕过 ci-regression-verbatim 的逐字执行约束。此前该副本没有任何自动断言，只能靠人工比对
+      enforcement:
+        method: test
+        detail: scripts/workflows.test.mts 断言仓库根 AGENTS.md 的文本包含 config.yaml 回归命令原文（逐字包含），副本漂移即测试失败
+  MODIFIED: {}
+  REMOVED: {}

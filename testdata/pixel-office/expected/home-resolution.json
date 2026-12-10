@@ -1,0 +1,74 @@
+{
+  "coversRules": [
+    "model-floors-from-sections",
+    "model-room-floor-by-section-id",
+    "model-bot-floor-by-section-id",
+    "model-home-resolution",
+    "model-main-bot",
+    "serialization-codepoint-order"
+  ],
+  "derivation": "楼层顺序按 state.sections 数组顺序为 sec-alpha、sec-beta，开放工位区恒排最后故 index 2。逐个 Bot 走 model-home-resolution 的三步：session-bot-a 的 sectionId 是 sec-alpha，该楼层含它的房间是 session-room-1 与 session-room-3，码点字典序最小为 session-room-1，走第一步；session-bot-b 的 sectionId 是 sec-beta，该楼层含它的房间只有 session-room-2，走第一步；session-bot-c 无 sectionId，归属楼层是开放工位区，开放工位区没有房间含它，所属全部房间为 session-room-1 与 session-room-2，roomId 最小者 session-room-1 所在楼层是 sec-alpha，走第二步；session-bot-d 的 sectionId 是 sec-alpha，但 sec-alpha 与 sec-beta 都没有房间含它，且它不属于任何房间，走第三步，家为开放工位区且没有房间；session-bot-e 的 sectionId 是 sec-gamma，sec-gamma 不在 state.sections 中，按 model-bot-floor-by-section-id 归属开放工位区，开放工位区没有房间含它，所属房间只有 session-room-3，其楼层是 sec-alpha，走第二步；session-bot-main 在 mainBotIds 中且无 sectionId，归属开放工位区，开放工位区没有房间含它，所属房间为 session-room-1 与 session-room-2，roomId 最小者 session-room-1 所在楼层是 sec-alpha，走第二步。",
+  "id": "home-resolution",
+  "inputs": [
+    "testdata/pixel-office/fixtures/home-resolution/state.json",
+    "testdata/pixel-office/fixtures/home-resolution/live.json"
+  ],
+  "result": {
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "Alpha"
+      },
+      {
+        "floorId": "sec-beta",
+        "index": 1,
+        "name": "Beta"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 2,
+        "name": "开放工位区"
+      }
+    ],
+    "homes": [
+      {
+        "appliedStep": 1,
+        "botId": "session-bot-a",
+        "floorId": "sec-alpha",
+        "roomId": "session-room-1"
+      },
+      {
+        "appliedStep": 1,
+        "botId": "session-bot-b",
+        "floorId": "sec-beta",
+        "roomId": "session-room-2"
+      },
+      {
+        "appliedStep": 2,
+        "botId": "session-bot-c",
+        "floorId": "sec-alpha",
+        "roomId": "session-room-1"
+      },
+      {
+        "appliedStep": 3,
+        "botId": "session-bot-d",
+        "floorId": "open-floor",
+        "roomId": null
+      },
+      {
+        "appliedStep": 2,
+        "botId": "session-bot-e",
+        "floorId": "sec-alpha",
+        "roomId": "session-room-3"
+      },
+      {
+        "appliedStep": 2,
+        "botId": "session-bot-main",
+        "floorId": "sec-alpha",
+        "roomId": "session-room-1"
+      }
+    ]
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

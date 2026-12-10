@@ -237,3 +237,79 @@ public enum DesignTokens {
         return (lighter + 0.05) / (darker + 0.05)
     }
 }
+
+/// 像素场景配色（tech/design-tokens 的 design-tokens-single-source 的 pixel 段）：
+/// 唯一真相源为仓库根 testdata/design/tokens.json 的 pixel 段；本枚举全部常量由
+/// DesignTokensTests 逐项锁定一致。场景色板不随明暗主题切换。
+public enum PixelTokens {
+    /// 场景色板（scene 与 character）去重后的色值上限。
+    public static let sceneColorLimit = 32
+
+    public struct Ramp: Equatable, Sendable {
+        public let light: String
+        public let base: String
+        public let dark: String
+
+        public init(light: String, base: String, dark: String) {
+            self.light = light
+            self.base = base
+            self.dark = dark
+        }
+    }
+
+    public struct SkinTones: Equatable, Sendable {
+        public let light: String
+        public let dark: String
+
+        public init(light: String, dark: String) {
+            self.light = light
+            self.dark = dark
+        }
+    }
+
+    public struct HairTones: Equatable, Sendable {
+        public let dark: String
+        public let mid: String
+        public let light: String
+
+        public init(dark: String, mid: String, light: String) {
+            self.dark = dark
+            self.mid = mid
+            self.light = light
+        }
+    }
+
+    public static let floor = Ramp(light: "#d8c39a", base: "#c2a878", dark: "#a0865c")
+    public static let wall = Ramp(light: "#e6e1d6", base: "#cdc7b9", dark: "#a59e8f")
+    public static let door = Ramp(light: "#7fa3b5", base: "#5b8296", dark: "#3e5f71")
+    public static let corridor = Ramp(light: "#8f98a8", base: "#6f7889", dark: "#535b6a")
+    public static let furniture = Ramp(light: "#c98f6b", base: "#a66b48", dark: "#7b4c32")
+    public static let outlineInk = "#26262e"
+
+    public static let skin = SkinTones(light: "#f1c9a5", dark: "#b8825a")
+    public static let hair = HairTones(dark: "#2b1d14", mid: "#7a4a2a", light: "#d8b56d")
+
+    public static let status: [String: String] = [
+        "idle": "#8a8f98",
+        "working": "#2f7de1",
+        "waiting": "#e8a33d",
+        "error": "#d94a4a",
+        "done": "#4caf50",
+        "paused": "#7a5cc4",
+        "offline": "#4a4f58",
+    ]
+
+    /// 小人主色映射：逐项等于 botColors 的 light 套（与聊天成员色同源）。
+    public static let botMainColors: [String: String] = [
+        "red": "#E53935",
+        "orange": "#FB8C00",
+        "yellow": "#FDD835",
+        "green": "#43A047",
+        "cyan": "#00ACC1",
+        "blue": "#1E88E5",
+        "violet": "#8E24AA",
+        "magenta": "#D81B60",
+        "gray": "#757575",
+        "deepseek": "#4D6BFE",
+    ]
+}

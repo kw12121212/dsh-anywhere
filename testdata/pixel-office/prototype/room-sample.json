@@ -1,0 +1,260 @@
+{
+  "allowedThemeColors": [
+    "accent",
+    "bg",
+    "bubble",
+    "card",
+    "user"
+  ],
+  "background": "outline.ink",
+  "blocks": [
+    {
+      "height": 16,
+      "themeColor": "bg",
+      "width": 384,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 56,
+      "x": 8,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 56,
+      "x": 320,
+      "y": 4
+    },
+    {
+      "height": 256,
+      "themeColor": "bg",
+      "width": 160,
+      "x": 224,
+      "y": 16
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 72,
+      "x": 232,
+      "y": 24
+    },
+    {
+      "height": 24,
+      "themeColor": "bubble",
+      "width": 104,
+      "x": 232,
+      "y": 56
+    },
+    {
+      "height": 24,
+      "themeColor": "user",
+      "width": 104,
+      "x": 272,
+      "y": 96
+    },
+    {
+      "height": 24,
+      "themeColor": "bubble",
+      "width": 120,
+      "x": 232,
+      "y": 144
+    },
+    {
+      "height": 24,
+      "themeColor": "card",
+      "width": 120,
+      "x": 232,
+      "y": 216
+    },
+    {
+      "height": 24,
+      "themeColor": "accent",
+      "width": 20,
+      "x": 356,
+      "y": 216
+    }
+  ],
+  "bubbles": [
+    {
+      "botId": "bot-r1",
+      "middleRepeat": 2,
+      "x": 88,
+      "y": 32
+    },
+    {
+      "botId": "bot-r2",
+      "middleRepeat": 1,
+      "x": 120,
+      "y": 32
+    },
+    {
+      "botId": "bot-r3",
+      "middleRepeat": 2,
+      "x": 88,
+      "y": 112
+    },
+    {
+      "botId": "bot-r4",
+      "middleRepeat": 1,
+      "x": 120,
+      "y": 112
+    }
+  ],
+  "canvas": {
+    "height": 288,
+    "width": 384
+  },
+  "characters": [
+    {
+      "botId": "bot-r1",
+      "capabilities": [
+        "code"
+      ],
+      "color": "blue",
+      "frame": "work-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 104,
+      "y": 95
+    },
+    {
+      "botId": "bot-r2",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "orange",
+      "frame": "raise-0",
+      "mainBot": false,
+      "role": "产品经理",
+      "x": 136,
+      "y": 95
+    },
+    {
+      "botId": "bot-r3",
+      "capabilities": [
+        "doc"
+      ],
+      "color": "green",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "财务",
+      "x": 104,
+      "y": 175
+    },
+    {
+      "botId": "bot-r4",
+      "capabilities": [],
+      "color": "violet",
+      "frame": "done-0",
+      "mainBot": false,
+      "role": "设计师",
+      "x": 136,
+      "y": 175
+    },
+    {
+      "botId": "bot-main",
+      "capabilities": [
+        "doc"
+      ],
+      "color": "deepseek",
+      "frame": "walk-up-0",
+      "mainBot": true,
+      "role": "主助手",
+      "x": 120,
+      "y": 239
+    }
+  ],
+  "icons": [],
+  "id": "room",
+  "legend": {
+    "#": "wall",
+    ".": "floor",
+    "D": "door",
+    "G": "goal-bar",
+    "S": "sticky-wall",
+    "W": "whiteboard",
+    "c": "corridor",
+    "d": "desk",
+    "f": "sofa",
+    "m": "monitor",
+    "p": "plant"
+  },
+  "legendIcons": [
+    {
+      "state": "working",
+      "x": 8,
+      "y": 272
+    },
+    {
+      "state": "waiting",
+      "x": 32,
+      "y": 272
+    },
+    {
+      "state": "paused",
+      "x": 56,
+      "y": 272
+    },
+    {
+      "state": "error",
+      "x": 80,
+      "y": 272
+    },
+    {
+      "state": "idle",
+      "x": 104,
+      "y": 272
+    },
+    {
+      "state": "offline",
+      "x": 128,
+      "y": 272
+    },
+    {
+      "state": "done",
+      "x": 152,
+      "y": 272
+    }
+  ],
+  "origin": "手工摆放：房间包围盒、门位与工位坐标沿用 testdata/pixel-office/expected/simple-packing.json 的约定（墙厚 1、门在底边外墙、工位列步长 2 与行步长 5）；行步长取 5 是因为一排工位纵向要放下状态图标 1 格、小人帧 3 格与工位桌 1 格，后排的图标与气泡因此不会压住前一排的工位桌。房间数量、成员数与家具位置为评审样例新增；原型图不是场景规格的产出。",
+  "rows": [
+    "                        ",
+    "                        ",
+    "                        ",
+    "    #######             ",
+    "    #W.G.S#             ",
+    "    #.....#             ",
+    "    #pdmdm#             ",
+    "    #.....#             ",
+    "    #.....#             ",
+    "    #.....#             ",
+    "    #.....#             ",
+    "    #fdmdm#             ",
+    "    #.....#             ",
+    "    #.....#             ",
+    "    #.....#             ",
+    "    ###D###             ",
+    "ccccccccccc             ",
+    "                        "
+  ],
+  "scale": 4,
+  "schema": "dsh-anywhere/pixel-prototype-sample/v1",
+  "theme": {
+    "id": "deepseek",
+    "variants": [
+      "light",
+      "dark"
+    ]
+  },
+  "title": "房间内部",
+  "unoccludableTiles": [
+    "desk",
+    "monitor"
+  ],
+  "voidChar": " "
+}

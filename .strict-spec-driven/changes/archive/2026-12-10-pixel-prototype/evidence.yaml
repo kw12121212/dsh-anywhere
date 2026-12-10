@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: pixel-prototype
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts
+  exit_status: 0
+  started_at: '2026-12-10T15:11:09.960Z'
+  finished_at: '2026-12-10T15:14:35.564Z'
+  log_path: .strict-spec-driven/.runtime/evidence/pixel-prototype.log
+  fingerprint:
+    method: git-worktree
+    digest: sha256:1af80ef8828fd9c82064658e028336d00e48595a8cfdba0e687a71a73d0d4b03
+    excludes:
+      - .strict-spec-driven/
+      - ARCHITECTURE.md
+      - DESIGN.md

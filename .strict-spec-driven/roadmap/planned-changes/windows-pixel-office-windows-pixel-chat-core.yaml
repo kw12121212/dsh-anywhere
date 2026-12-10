@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: windows-pixel-chat-core
+  milestone: windows-pixel-office
+status: planned
+summary: Windows 端聊天骨架：纯文本消息、历史分页、chat-outbox 与离线排队发送语义、轮次事件系统行、分段切换与新建分段、运行统计与 Bot 间消息；私聊与房间共用同一套像素聊天组件
+details: 像素风重写的聊天组件，房间内布局为像素场景占主区域、聊天面板固定在右侧；字体（已确认）：不入库像素字体，聊天面板用系统等宽字体加整数倍字号，像素感交给面板皮肤。群聊走 room-chat {roomId,after}（0.4.3 起支持 tip 增量快路径，失败 fail-closed 退回整页），私聊走 chat，两者共用同一套组件。历史分页用 earlier 游标向上加载（0.4.7 增 deliverables 参数）。发送走 chat-outbox 与离线排队语义，具体以 offline-outbox 归档后的 chat-outbox 与 windows-bot-chat-outbox-retry 规格为准，本变更在 offline-outbox 归档后再 propose：发送后输入框立即清空，本地行显示发送中，服务端消息出现后由正式消息取代且不重复；请求成功但未对上时显示已发送等待确认并可删除；失败显示未发送点按重试与删除，点按重试只发一次且重试中不可再点；未送达与等待确认的消息按聊天保留，切走再回来仍在；失败消息若实际已送达，服务端消息出现后本地行同样消失；聊天里早前已有的相同文字不被误判为新消息的确认；应用对在线失败的发送从不自动重发，手动重试复用同一 requestId（0.4.7 幂等键，重放去重；bot/unavailable 的 The message could not be confirmed saved to disk. Retry with the same requestId. 按 details.requestId 同 id 重试）；离线查看时发送的消息进入既有本地发送队列并按该队列的规则排队与联网补发，像素办公室复用既有队列存储，不新增存储。群文字经 session/prompt（dsh unary RPC，client-request 与 server-response 信封）。轮次事件（done、stopped、working、approval、failed、missed、lookup、resumed、cut）渲染为可见系统行；失败原因按 failureLabel、text、code、未知错误回退；failed 事件透传的 status（HTTP 码）与 requestId（供应商请求 id）用于可读原因。不为展开轮次再调 group-rows，不调 group-relay-replies 与 changes-check。私聊命令栏（对齐 windows-bot-chat-controls-and-cache）：分段切换与新建分段（bot-open-part、bot-new-part）、运行统计（run-stats）、Bot 间消息记录（exchange）；这三个端点在 pixel-specs-and-tech 补登记后才消费，语义以补登记结果为准。聊天条目的待办正文、任务目标、进度、结果与备注不写入日志、诊断上报与探针输出。无障碍验收（本里程碑逐变更执行）：新增的全部仅图标按钮与状态指示具备 AutomationProperties.Name，状态不只靠颜色表达，English 模式下无未本地化中文，新增的 ContentDialog 设 DefaultButton 与 CloseButtonText。验收：真实 0.4.7 远端上收发纯文本、历史分页、发送失败点按重试且在线失败的发送从不自动重发、离线排队与联网补发与经典界面一致；分段切换、运行统计与 Bot 间消息可用。
+depends_on:
+  - windows-pixel-readonly-shell

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: windows-pixel-walk
+  milestone: windows-pixel-office
+status: planned
+summary: Windows 端走动与串门：网格 A 星寻路、门连通、委派与工作目标房间驱动、状态图标、冲突错位规则、小人状态机，并在验收时冻结完整 golden 集
+details: windows/Core：网格 A 星寻路（可走图由瓦片决定，门是房间与走廊的连通点）、串门触发与语义（委派取 live.work.delegations 中 startedAt 最新者、工作目标房间变化 work.bots[].roomId、被加入群走到该房间并占一个工位、被移出群走回家、到达后切工作姿态、回家走回原工位）、同一格冲突按 botId 字典序优先占位且后者沿路径错开一格等待、同房间工位按成员顺序固定分配、小人状态机（空闲待机偶尔踱步、行走 4 方向帧、工作中敲键盘、群内发言气泡加轻微跳动、等你处理举手加问号、暂停牌、异常头顶感叹号且掉线置灰、任务完成短暂打勾后回空闲）；寻路、推进节拍与平局打破按场景规格的确定性规则实现，不依赖墙钟时间。状态判定字段：工作中看 live.work.bots{botId 到 since、tool、said、note、target、roomId} 与 live.work.rooms{roomId 到 botId、tool、said、note、target、speaking} 与 live.work.activeRooms；群内发言看 work.rooms[roomId][].speaking；串门看 live.work.delegations{[roomId] 到 id、botId、status、startedAt、finishedAt、resultSeq} 与 work.bots[].roomId；暂停看 live.work.paused[] 的 id、ref、from、fromName、to、toName、reason、kind、goal、question、bounces、rounds、roomId、at 与 rooms[].idlePaused；等你处理看 live.inbox、live.userQuestions、live.work.approvals、state.secretRequests、state.connectorRequests、live.learning、live.browserHolds、state.views；异常看 bots[] 的 blocked、failures、sessionMissing；完成看任务 status 为 done。群轮次 running 与 speaking 同时兼容布尔加单值与旧的数组形态。不做手动拖拽串门。windows/App：楼层视图小人头顶状态图标（工作中、等你处理、暂停、异常、空闲、掉线）须形状加颜色双重区分并带可读名称；房间内小人显示说话气泡（work.bots[].said 与 botTails 的 preview、lastAt、lastBotAt、latestTurn），文本只在内存流转不进日志与诊断上报；大地图只绘制可见区域。完整 golden 集在本变更验收时冻结（已确认，2026-12-10）：用 Windows 实现对 testdata/pixel-office/ 的全部输入夹具（形态夹具与规则夹具）产出期望场景快照并入库，作为 macOS 与 Android 移植的比对基准；Windows 实现是场景逻辑的参考实现，此后三端共读同一份期望快照，输出漂移即挂回归。无障碍验收（本里程碑逐变更执行）：新增的全部仅图标按钮与状态指示具备 AutomationProperties.Name，状态不只靠颜色表达，系统开启减少动态效果时行走与打勾动画以静态帧呈现。验收：委派、工作目标房间变化与群成员变化能驱动小人走动串门；冲突错位规则生效；Core 单测覆盖寻路与状态机并与 golden 夹具一致；完整 golden 集已冻结入库。
+depends_on:
+  - windows-pixel-readonly-shell

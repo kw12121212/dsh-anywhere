@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-specs-and-tech
+  milestone: pixel-office-assets
+status: planned
+summary: 按 strict-spec-driven 立像素办公室的 spec 与 tech 标准：像素资源流水线、场景只读与写端点清单（含未登记端点补登记）、与既有规范的例外登记，并产出既有 MUST 逐条处置表与双界面交付规则
+details: 设计文档 §13 要求后续按 strict-spec-driven 立 spec（只写可观察行为）与 tech 标准，全部用 strict-spec-cli 生成，不手改 YAML。本变更立项并落地三份 tech 标准与对应 spec：一、像素资源流水线标准（像素定义格式、调色板上限、生成脚本与校验脚本的职责、PNG 预览与调色板索引原始位图与帧清单的产物形态、三端 core 只读原始位图不解码 PNG、校验插入完整回归命令的位置：命令字面量在 config.yaml 的 review_evidence.project_regression.command，并同步 tech/ci-regression.yaml 以及 AGENTS.md 与 README.md 的命令副本）；二、场景只读与写端点清单标准（以 tech/dsbot-api 登记清单为唯一依据，区分实测与源码核对，写类端点只用不存在的 id 或无效参数取证；三端 core 的测试夹具须为真实响应的脱敏副本）；三、与既有规范的例外登记标准（显式写入三条：豁免键盘遍历像素场景内的房间与小人且范围仅限像素场景、场景为位图直写的自绘画面，不为 0.4.3 及更早远端实现旧形态端点、像素场景色板不随明暗主题切换）。端点补登记：side-new、side-ask、side-cancel、side-close、bot-open-part、run-stats、room-progress、Bot 间消息与沙箱 HTML 卡的数据来源在 specs/windows-app.yaml、specs/macos-app.yaml、specs/android-dsbot.yaml 与三端代码中使用，但按名称在 tech/dsbot-api.yaml 中检索不到登记；在本变更内逐项核对并按 endpoint-inventory-source 补登记，补登记完成前后续变更不得消费这些端点。既有 MUST 逐条处置表：像素办公室是可切换的主界面，specs/windows-app.yaml、specs/macos-app.yaml、specs/android-dsbot.yaml 中聊天、待处理与主外壳的 MUST 逐条登记为保留、等价替代或显式豁免；需求方已确认本轮 review 发现的漏项全部保留不作豁免（Side chat 旁路、电脑操作请求与模型失败修复卡、邮件发送确认、沙箱 HTML 卡与 show_view 图表段、分段切换与运行统计与 Bot 间消息、群进度、未读已读状态、搜索与「需要你」汇总、桌面命令与快捷键）；豁免只允许经原规格的 delta 显式登记，新立 tech 标准不改写既有 spec。双界面交付规则（需求方授权代理于 2026-12-10 确定）：同一变更、同时交付。像素办公室与经典界面共享同一会话、控制器与 core，差异只在视图层；v1 之后改动经典界面聊天、待处理、房间对象或主外壳的变更，默认在同一变更内让像素办公室达到同一能力并一起验收；确需滞后时必须在该变更的 proposal 显式登记能力缺口并立计划变更补齐，未登记的滞后按范围违规处理；对等判定以处置表为准，新增需求先落表再实现。spec 侧只写可观察行为：三级导航、走动串门、任务进度仅房间内可见、楼层与总览只显示状态图标与等待角标、发送失败沿用 chat-outbox 语义、只读宿主写入口禁用、无障碍最小合规。回归口径：core 纯逻辑测试进现有完整回归命令（android/gradlew -p android/core test、swift test --package-path macos/Core、dotnet test windows/Core），含场景 golden test 与 tokens.pixel 逐项锁定测试；UI 构建与设备验收不进回归。发布口径：Windows 安装包、macOS .app、APK 走现有打包与发布流程，版本号仍只登记在仓库根 package.json，不引入第二版本来源。验收：三份 tech 标准与 spec 已生成并通过 strict-spec-cli 校验；ci-regression.yaml 已同步；未登记端点已补登记；处置表与双界面交付规则已落档且可被后续变更引用。
+depends_on:
+  - pixel-scene-spec
