@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-tokens
+open: []
+resolved:
+  - id: palette-cap-scope
+    question: 像素色板 32 色上限是否包含小人主色映射表？
+    context: 试算：材质 5 组各三阶 15 色、描边 1、肤色 2、发型 3、状态图标 5、小人主色 10，合计 36 色，超出 32。口径决定色值能否定稿，也决定后续图集与三端常量的规模。
+    answer: 需求方 2026-12-10 拍板：上限只约束场景色板（pixel.scene 去重后 16 色，不超过 32）；character 的肤色、发型与状态色以及取自 botColors light 套的小人主色映射都不计入上限。pixel 段文件内共 36 个不同色值（场景 16 + character 10 + 小人主色 10）。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 像素办公室要在 Windows、macOS、Android 三端各自绘制同一套像素场景，但仓库里没有像素配色的唯一来源：设计令牌只有主题、强调色、Bot 色、语义色与间距圆角。三端各自定色会让同一材质与同一小人在三端呈现不同颜色，后续图集、场景规格与 golden 夹具都建立在漂移的色值上，且没有任何入库校验能拦住。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: testdata/design/tokens.json 出现 pixel 段并成为像素场景配色的唯一来源；仓库根校验脚本断言场景色板不超过 32 色、小人主色映射与 botColors 的 light 套逐项一致、像素相关视图源码不出现令牌外的硬编码色值；三端 core 的强类型常量与单测逐项锁定与 JSON 一致；校验已插入完整回归命令且完整回归在本机通过。外部可核对：改动一处令牌色值后三端单测与校验脚本立即失败。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 像素办公室里程碑 M0 的第一个变更。M0 要产出跨端共享基座（图集、场景规格与 golden 输入夹具），三端后续里程碑只读同一份资源；配色真相源必须先于图集与场景规格落定，否则三端会各自沉淀规则。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: tokens.json 既有段（themes、accents、botColors、semantic、spacing、radius、schemaVersion）不改；完整回归命令既有步骤不删不改；三端视图层现有渲染行为与 Electron 端 src/ 不变；各端视图层既有硬编码色值不在本变更清理；像素定义、图集生成、场景规格、golden 夹具与三端实现都不在本变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按计划变更 pixel-tokens 的详情执行：pixel 段为纯新增，场景固定色板按地板、墙、门、走廊、家具、描边 6 组语义色加一张小人主色映射表（取 botColors 的 light 套），键名用小写语义名，色值在本变更定稿，场景色板不随明暗主题切换。32 色上限的口径由需求方 2026-12-10 定为只约束场景色板。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

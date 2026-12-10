@@ -88,6 +88,11 @@ describe('config.yaml 完整回归口径', () => {
     const entry = execFileSync('git', ['ls-files', '-s', 'android/gradlew'], { cwd: repoRoot, encoding: 'utf8' })
     expect(entry.split(/\s+/)[0]).toBe('100755')
   })
+
+  it('AGENTS.md 的回归命令副本与 config.yaml 逐字一致（副本漂移即第二命令来源）', () => {
+    const command = regressionCommand()
+    expect(repoFile('AGENTS.md')).toContain(command)
+  })
 })
 
 describe('package.yml', () => {

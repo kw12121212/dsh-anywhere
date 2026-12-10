@@ -40,3 +40,15 @@ rules:
     enforcement:
       method: test
       detail: 各 tools/<name>/ 的布局守卫测试断言仓库根 .gitignore 覆盖对应无后缀与 .exe 产物路径，且目录内不存在残留二进制文件。
+  go-cli-platform-build-split:
+    strength: MUST
+    statement: tools/ 下 Go 工具需要平台专有系统调用（文件锁、进程与信号、终端、注册表等）时，必须用 //go:build 按平台把实现拆成独立源文件（Unix 侧 //go:build !windows，Windows 侧 //go:build windows 并经 syscall.NewLazyDLL 调用系统 DLL），各平台文件导出同一组函数签名，使上层代码不含任何平台判断；不得用 runtime.GOOS 运行时分支代替，也不得为此引入第三方依赖
+    rationale: 平台专有符号放进 runtime.GOOS 运行时分支仍会编译失败，因为两个分支都要通过类型检查，不适用平台的符号未定义时编译器照样报错；只有构建标签拆分才能让不适用平台的代码不参与编译。拆分同时保住 go-cli-stdlib-only 的标准库单文件二进制默认，让同一工具在 Windows 与 Unix 宿主上都能进完整回归
+    enforcement:
+      method: test
+      detail: tools/<name> 的 go test ./... 必须在 Windows 与 Unix 两个宿主上各通过一次（进 config.yaml 的 project_regression.command；缺构建标签拆分会在编译期直接失败）；平台拆分后导出的同一组函数由跨平台单测覆盖语义（如锁的同进程双句柄互斥），且 tools/<name>/ 内不得出现以 runtime.GOOS 分支调用平台专有符号的写法
+    examples:
+      good:
+        - lock_unix.go（//go:build !windows，syscall.Flock）与 lock_windows.go（//go:build windows，kernel32 LockFileEx/UnlockFileEx）各自实现 lockFile(f *os.File) error 与 unlockFile(f *os.File)，prep.go 只调用这两个函数
+      bad:
+        - prep.go 里写 if runtime.GOOS == "windows" { ... } else { syscall.Flock(...) } —— Windows 宿主仍然编译失败，且上层逻辑被迫携带平台分支

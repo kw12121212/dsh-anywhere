@@ -143,4 +143,47 @@ class DesignTokensTest {
             assertTrue(darkOnContainer >= 4.5, "$name dark fg on container contrast=$darkOnContainer < 4.5")
         }
     }
+
+    @Test
+    fun `pixel segment matches PixelTokens constants`() {
+        val root = loadRoot()
+        val pixel = root.obj("pixel")
+        val scene = pixel.obj("scene")
+
+        fun ramp(o: Json.Value.Object) =
+            PixelTokens.Ramp(o.str("light"), o.str("base"), o.str("dark"))
+
+        assertEquals(PixelTokens.FLOOR, ramp(scene.obj("floor")))
+        assertEquals(PixelTokens.WALL, ramp(scene.obj("wall")))
+        assertEquals(PixelTokens.DOOR, ramp(scene.obj("door")))
+        assertEquals(PixelTokens.CORRIDOR, ramp(scene.obj("corridor")))
+        assertEquals(PixelTokens.FURNITURE, ramp(scene.obj("furniture")))
+        assertEquals(PixelTokens.OUTLINE_INK, scene.obj("outline").str("ink"))
+
+        val character = pixel.obj("character")
+        val skin = character.obj("skin")
+        assertEquals(PixelTokens.SKIN, PixelTokens.SkinTones(skin.str("light"), skin.str("dark")))
+        val hair = character.obj("hair")
+        assertEquals(PixelTokens.HAIR, PixelTokens.HairTones(hair.str("dark"), hair.str("mid"), hair.str("light")))
+
+        fun stringMap(o: Json.Value.Object): Map<String, String> =
+            o.members.mapValues { (_, value) -> (value as Json.Value.StringValue).value }
+
+        assertEquals(PixelTokens.STATUS, stringMap(character.obj("status")))
+        assertEquals(PixelTokens.BOT_MAIN_COLORS, stringMap(pixel.obj("botMainColors")))
+
+        // 场景色板去重后不超过上限（character 色与小人主色映射不计入）
+        val colors = mutableListOf<String>()
+        fun collect(o: Json.Value.Object) {
+            for (value in o.members.values) {
+                when (value) {
+                    is Json.Value.StringValue -> colors.add(value.value)
+                    is Json.Value.Object -> collect(value)
+                    else -> {}
+                }
+            }
+        }
+        collect(scene)
+        assertTrue(colors.distinct().size <= PixelTokens.SCENE_COLOR_LIMIT)
+    }
 }

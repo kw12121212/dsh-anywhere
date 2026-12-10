@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   AWAIT_INTERVAL_MS,
   AWAIT_TIMEOUT_MS,
@@ -38,6 +38,7 @@ import {
   releaseReleaseLock,
   regression,
   report,
+  resolveSpawn,
   resumeHint,
   runCheckVersion,
   runRelease,
@@ -50,6 +51,9 @@ import {
 import type { ReleaseDeps, ReleaseRunnerOptions, ReleaseState, StepFn, StepName } from './release.mts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+// 本文件以真跑 git 仓库与 npm 的夹具为主，进程启动在 Windows 上更慢，整套并行时单条可能贴近默认 5s 上限；
+// 统一放宽到 30s，避免同一批断言在不同负载下时过时不过。假 Runner 用例本身是毫秒级，不受影响。
+vi.setConfig({ testTimeout: 30_000 })
 const REPO = '/repo'
 const UPD = '/updates'
 const SOURCES = ['android/app/build.gradle.kts', 'windows/Directory.Build.props', 'electron-builder.yml', 'scripts/macos-package.mts']
@@ -153,7 +157,8 @@ function simRunner(sim: Sim, overrides: Override[] = []): { run: (cmd: string, a
       if (a === 'api user --jq .login') return ok('releaser\n')
       return ok()
     }
-    if (cmd.endsWith('/bin/java')) return { status: 0, stdout: '', stderr: sim.javaOut }
+    // release.mts 用 node:path join 拼 java 路径，Windows 上是反斜杠；归一化后再匹配。
+    if (cmd.replaceAll('\\', '/').endsWith('/bin/java')) return { status: 0, stdout: '', stderr: sim.javaOut }
     return ok()
   }
   return { run, calls }
@@ -211,16 +216,34 @@ function fake(opts: { sim?: Partial<Sim>; overrides?: Override[]; env?: NodeJS.P
     [`${UPD}/dsh-anywhere_${pkg}_windows_amd64_installer.exe`]: 'b'.repeat(64),
     [`${UPD}/dsh-anywhere_${pkg}_macos_universal.zip`]: 'c'.repeat(64),
   }
+  // release.mts 用 node:path join 构造路径，Windows 上得到反斜杠；假文件系统的键是正斜杠字面量，
+  // 两边不归一化就永远 ENOENT。查找时两边都归一化，键本身保持原样（测试会直接改 f.files）。
+  const norm = (p: string): string => p.replaceAll('\\', '/')
+  const findKey = (map: Record<string, string>, p: string): string | undefined => {
+    const target = norm(p)
+    if (target in map) return target
+    return Object.keys(map).find((k) => norm(k) === target)
+  }
+  const hasDir = (p: string): boolean => {
+    const target = norm(p)
+    if (dirs.has(target)) return true
+    for (const d of dirs) if (norm(d) === target) return true
+    return false
+  }
   const deps: ReleaseDeps = {
     repo: REPO,
     runner: run,
     env: { PATH: '/bin', HOME: '/home/u', ANDROID_HOME: '/sdk', DSH_UPDATES_DIR: UPD, JAVA_HOME: '/jdk', ...opts.env },
-    fileExists: (p) => p in files || dirs.has(p),
+    fileExists: (p) => findKey(files, p) !== undefined || hasDir(p),
     readFile: (p) => {
-      if (!(p in files)) throw new Error(`ENOENT ${p}`)
-      return files[p]
+      const key = findKey(files, p)
+      if (key === undefined) throw new Error(`ENOENT ${p}`)
+      return files[key]
     },
-    sha256File: (p) => shaOf[p] ?? 'f'.repeat(64),
+    sha256File: (p) => {
+      const key = findKey(shaOf, p)
+      return key === undefined ? 'f'.repeat(64) : shaOf[key]
+    },
     sleep: (ms) => {
       sleeps.push(ms)
       clock.t += ms
@@ -957,10 +980,13 @@ describe('check-version', () => {
 
   it('B 层注入 4：macos-package.mts 的 CFBundleShortVersionString 写字面版本（readPackageVersion 仍在）必须判失败', () => {
     const src = realSources()
-    src['scripts/macos-package.mts'] = src['scripts/macos-package.mts'].replace(
-      '<key>CFBundleShortVersionString</key>\n  <string>${escapeXml(version)}</string>',
-      '<key>CFBundleShortVersionString</key>\n  <string>1.13.1</string>',
+    const before = src['scripts/macos-package.mts']
+    // 仓库按 autocrlf 检出，换行可能是 CRLF；针与替换都按 \r?\n 匹配，避免注入落空
+    src['scripts/macos-package.mts'] = before.replace(
+      /(<key>CFBundleShortVersionString<\/key>\r?\n\s*<string>)\$\{escapeXml\(version\)\}(<\/string>)/,
+      (_m, head: string, tail: string) => `${head}1.13.1${tail}`,
     )
+    expect(src['scripts/macos-package.mts']).not.toBe(before)
     expect(failed(src)).toEqual(['B macos-package.mts CFBundleShortVersionString 绑定 readPackageVersion 派生值'])
   })
 
@@ -1015,12 +1041,48 @@ describe('check-version', () => {
   })
 })
 
+describe('resolveSpawn（Windows npm 垫片）', () => {
+  it('非 win32 或非 npm 命令原样返回，不走 shell', () => {
+    expect(resolveSpawn('git', ['push', 'origin', 'dev'], 'linux')).toEqual({
+      command: 'git',
+      args: ['push', 'origin', 'dev'],
+      shell: false
+    })
+    expect(resolveSpawn('git', ['push', 'origin', 'dev'], 'win32')).toEqual({
+      command: 'git',
+      args: ['push', 'origin', 'dev'],
+      shell: false
+    })
+    expect(resolveSpawn('npm', ['--version'], 'linux')).toEqual({ command: 'npm', args: ['--version'], shell: false })
+  })
+
+  it('win32 + npm 经 shell 启动：命令本身不加引号，参数按需加引号', () => {
+    expect(resolveSpawn('npm', ['version', '1.0.1', '--no-git-tag-version'], 'win32')).toEqual({
+      command: 'npm version 1.0.1 --no-git-tag-version',
+      args: [],
+      shell: true
+    })
+    expect(resolveSpawn('npm', ['run', 'my script'], 'win32')).toEqual({
+      command: 'npm run "my script"',
+      args: [],
+      shell: true
+    })
+  })
+
+  it('win32 + npm 遇到 cmd 无法逐字传递的参数即抛错，不拼被 shell 改写的命令', () => {
+    for (const bad of ['a"b', '%PATH%', 'bang!']) {
+      expect(() => resolveSpawn('npm', ['run', bad], 'win32')).toThrow(/无法经 shell 安全传递/)
+    }
+  })
+})
+
 describe('spawn Runner 与默认依赖（真进程，不经管道）', () => {
   it('缓冲模式取 stdout 与退出码；logFile 模式写日志；inherit 模式取退出码；cwd 默认仓库根', () => {
     const dir = mkdtempSync(join(tmpdir(), 'dsh-release-runner-'))
     tmpDirs.push(dir)
     const runner = createSpawnRunner(dir)
-    expect(runner('pwd', [])).toMatchObject({ status: 0, stdout: `${dir}\n` })
+    // 用 node 打印 cwd：POSIX 的 pwd 在 Windows 上会被 MSYS 映射成 /tmp 形式，与 dir 不等
+    expect(runner(process.execPath, ['-e', 'process.stdout.write(process.cwd() + "\\n")'])).toMatchObject({ status: 0, stdout: `${dir}\n` })
     const log = join(dir, 'out.log')
     expect(runner('sh', ['-c', 'echo to-log; echo err-log >&2; exit 3'], { stdio: { logFile: log } }).status).toBe(3)
     expect(readFileSync(log, 'utf8')).toBe('to-log\nerr-log\n')
