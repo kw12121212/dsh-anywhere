@@ -111,3 +111,19 @@ milestones:
     title: 原生 DS-Bot：0.4.7 设置与集成新功能
     path: roadmap/milestones/dsbot-047-manage.yaml
     status: complete
+  pixel-office-assets:
+    title: 像素办公室：像素资源、场景规格与 golden 夹具
+    path: roadmap/milestones/pixel-office-assets.yaml
+    status: proposed
+  windows-pixel-office:
+    title: Windows 原生：像素办公室
+    path: roadmap/milestones/windows-pixel-office.yaml
+    status: proposed
+  macos-pixel-office:
+    title: macOS 原生：像素办公室
+    path: roadmap/milestones/macos-pixel-office.yaml
+    status: proposed
+  android-pixel-office:
+    title: Android：像素办公室
+    path: roadmap/milestones/android-pixel-office.yaml
+    status: proposed

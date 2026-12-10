@@ -1,0 +1,13 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-prototype
+  milestone: pixel-office-assets
+status: planned
+summary: 产出楼层与房间的静态原型图用于风格定稿评审
+details: 用已生成的像素图集与场景规格渲染一张楼层视图与一张房间内部的静态原型图，作为风格定稿依据：3/4 俯视、16px 瓦片、32x48 小人、整数倍放大、1px 深色描边、无抗锯齿与渐变、光源左上。原型图由生成脚本按手工摆放的场景样例合成：样例里的瓦片地图、房间与小人位置直接写在样例文件中，脚本只负责贴图合成，不实现装箱布局与寻路算法，因此不是场景逻辑的参考实现。评审要点：房间与走廊可读性、小人辨识度、状态图标的形状加颜色双重区分、房间内白板与便签墙与目标条的可点对象位置、右侧聊天面板与像素场景的视觉协调、场景固定色板与跟随主题的 HUD 并置时的观感。评审结论回写场景规格与像素定义后再进入三端实现。验收：原型图产出并通过风格评审，评审提出的改动已回写定义与规格。
+depends_on:
+  - pixel-atlas-pipeline
+  - pixel-scene-spec

@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: macos-pixel-write
+  milestone: macos-pixel-office
+status: planned
+summary: macOS 端写操作、审批与打磨移植：管控与审批卡片、电脑操作请求与模型失败修复卡、邮件发送确认、密钥输入保护、只读宿主降级、音效、离线（以 macOS 离线功能先行交付为前提）、性能复核与无障碍走查
+details: 写操作与审批卡片：管控类（stop-member-work、stop-room-work、resume-work、cancel-work、resume-room-pause）、Bot 提问、工具审批、密钥请求按交付方式作答且与 macOS 经典界面一致（对齐 macos-secrets-connectors：存储交付用单行安全输入去空白提交，一次性引用与临时文件交付用多行输入原样提交；值不回显、只进请求体，不写日志与诊断上报；macOS 经典界面没有防截屏机制，像素办公室不新增）、连接器请求取消、学习审批、浏览器交接、show_view 关闭与富渲染作答、电脑操作请求（computer-app-answer 的 deny、once、always 与 computer-stop）、模型失败修复卡（new-part、换模型、重试 resume 与找回会话 recover-session）、邮件发送确认（mail-send-answer）；一次性下发的明文凭据只在页面级内存状态显示，禁止任何持久化，离开页面即丢弃，core 包装类型的调试描述不回显该值；imWithheld 的卡不显示作答控件；answerPending 为 true 时按改写后的 pending 呈现；失败不自动重试并提供手动重试，业务类失败显示可读原因，bot/unavailable 按 details.requestId 同 id 手动重试；返回给界面或写入日志的错误不含原始用户输入与可能带凭据的 URL，需要记录地址时先经 redact；状态以 feed 推送的 state 为准刷新；只读宿主下写入口禁用并提示。打磨：代码合成 8-bit 音效与设置页静音开关（macOS 不做触感反馈）。离线查看以 macOS 原生端离线功能先行交付为前提（已确认，2026-12-10）：开始移植前确认 macOS 原生端的离线查看与离线发送队列已交付，届时复用其存储（按源隔离、不保存 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建），像素办公室不新增存储；未交付则不开始移植。离线只在状态条与面包屑提示、不在像素场景内画水印。渲染与性能复核：事件驱动重绘与窗口不可见时暂停已在 macos-pixel-scene 建立，本变更只做复核与修正。无障碍与 I18n 最终走查：逐变更验收已在各计划变更执行，本变更做一次完整走查（仅图标按钮与状态有可读名称、状态不只靠颜色、English 模式无未本地化中文、减少动态效果时停掉行走与气泡动画）；键盘遍历像素场景按已登记例外豁免。无障碍验收（本里程碑逐变更执行）：新增的全部仅图标按钮与状态有可读的辅助功能标签，状态不只靠颜色表达，English 模式下无未本地化中文。验收：在 macOS 上写操作与审批能力与 Windows 端对等，完整回归通过。
+depends_on:
+  - macos-pixel-chat
+  - windows-pixel-write-approvals
+  - windows-pixel-polish

@@ -1,0 +1,476 @@
+# 像素办公室（Pixel Office）详细设计
+
+> 状态：设计文档（已按两轮 review 结论修订，修订 3 见文末）。roadmap 已在 `.strict-spec-driven/roadmap/` 立项 4 个里程碑（pixel-office-assets、windows-pixel-office、macos-pixel-office、android-pixel-office）；本文与 roadmap、spec、tech 标准不一致时以它们为准。
+> 本文不是 `.strict-spec-driven/` 规范；后续要立 spec / tech 标准时一律用 `strict-spec-cli` 生成，不手改 YAML。
+> 基线：DS-Bot 0.4.7 / dsh 0.2.2-rc.3，端点与字段以 `.strict-spec-driven/tech/dsbot-api.yaml` 登记的清单为唯一依据。
+> 与既有规范的对齐与例外登记见 §3，既有 MUST 逐条处置表与双界面交付规则见 §3.3；修订记录见文末。
+
+## 0. 一句话
+
+把 DS-Bot 的团队（Bot、群、分组、任务、审批）画成一栋像素公司：每个 Bot 是一个会走路的像素小人，每个群是一个像素房间，每个分组是一层楼；能在楼层里看谁在干活、谁在等你处理，点进房间就是完整聊天与看板。
+
+## 1. 需求确认结论
+
+| 主题 | 结论 |
+|---|---|
+| 房间语义 | 群 `state.rooms[]` = 房间；分组 `state.sections[]` = 楼层；未归组 / 私聊 Bot 进「开放工位区」 |
+| 平台 | Windows 原生（WinUI 3）+ macOS 原生（SwiftUI）+ Android APK；**Electron 端完全不动** |
+| 交付顺序 | 先 Windows → 后 macOS → 最后 Android；**不并行**，后一个里程碑在前一个全部完成后才开始 |
+| 入口 | 设置里一个开关；桌面为单窗口开关式切换（同一时间只显示一个界面），Android 为设置开关切换主界面 |
+| 连接 | 像素办公室与经典界面共享同一 harness 会话与 feed 订阅，切换不重连、不闪断 |
+| 写操作 | v1 全功能：聊天、看板、管控、审批四类全要 |
+| 面板实现 | 聊天 / 审批 / 看板面板**像素风重写**，不复用三端既有组件；唯一例外是沙箱 HTML 卡的内容，沿用各端既有沙箱 WebView 宿主与隔离要求 |
+| 外壳能力 | 与经典界面等价：搜索、「需要你」汇总入口、本机未读已读状态、应用内提醒横幅、既有桌面命令与快捷键；命令到像素办公室入口的映射表在 spec 定稿 |
+| 待处理漏项 | 电脑操作请求、模型失败修复卡、邮件发送确认、群进度、群公告条全部保留，不作豁免 |
+| 聊天完整度 | v1 **全量对等**，对等以既有 MUST 逐条处置表为准（见 §3.3）：历史分页、接收图片与附件、发送图片与附件、@提及、引用其他聊天摘要、排队插话、show_view 卡片全部段类型（含图表段）、Markdown 表格、工具步骤折叠、分段切换与新建分段、运行统计、Bot 间消息、Side chat 旁路与 btw 卡、沙箱 HTML 卡、长消息阅读全文；私聊同为完整聊天 |
+| 审批作答 | 在像素办公室里弹卡片直接作答，含密钥请求（输入保护见 §3） |
+| 远端范围 | **只做 DS-Bot 0.4.7**；不为 0.4.3 及更早远端实现旧形态端点（处理方式见 §3 例外登记） |
+| 手动串门 | 不需要；小人只按数据（委派、工作目标房间、群成员变化）自己走 |
+| 房间内容 | 默认聊天消息；白板 / 便签墙 / 目标条 / 成员 点击才出现 |
+| 任务进度 | 仅房间内可见（白板任务看板、群目标阶段条）；楼层与总览不显示进度 |
+| 楼层内标记 | 小人头顶只显示状态图标（形状 + 颜色双重区分），不显示进度条与气泡；说话气泡只在房间内 |
+| 缩略总览 | 显示房间名与成员数、等待处理角标；不显示进度线与小人状态点；单层 >12 房间转横向滚动，不做分页 |
+| 导航 | 三级：整栋楼缩略总览 → 楼层视图 → 房间内部；每级有面包屑 / 返回，楼层内可滚动 |
+| 房间布局 | 像素场景占主区域，聊天面板固定在右侧 |
+| 像素风格 | 3/4 俯视 RPG 风；瓦片 16px，小人 32×48 |
+| 小人来源 | 纯代码像素绘制（无 AI 生图）；PNG atlas 由脚本从中性像素定义生成并入库；**不使用 `avatar` 字段** |
+| 场景配色 | 登记 `testdata/design/tokens.json` 的 `pixel` 段为唯一来源；场景固定色板不随明暗切换，小人主色取 `botColors` 的 light 套；HUD 与面板跟随主题 |
+| 外观派生 | `bot.color` 定主色 + `botId` 哈希定发型与肤色 + `role`/`capabilities` 定服装道具 + 主 Bot 专属造型 |
+| 小人动作 | 行走与待机、工作与等待姿态、说话气泡、异常与完成提示 |
+| 规模 | 软上限：单层 >12 房间时缩略总览转横向滚动；楼层内滚动、只画可见区域；不做分页 |
+| 楼层名 | 直接用分组名；不需要公司名 |
+| 音效 | 要；代码合成 8-bit，不存音频文件；静音开关放设置页 |
+| 离线 | **复用既有离线读应答缓存**（Android `OfflineStore` / Windows `SqliteOfflineCacheStore`）与离线发送队列，不新增存储；macOS 目前没有离线查看与离线发送队列，做 macOS 像素办公室之前先确认 macOS 原生端离线功能已交付 |
+| 失败处理 | **沿用 chat-outbox 语义**：发送中 → 已发送等待确认 → 未发送点按重试；**从不自动重发**；手动重试只发一次并复用同一 `requestId`；业务类失败提示原因 + 手动重试；离线查看时发送的消息按 `offline-outbox` 的规格进入本地发送队列、联网后补发（以该变更归档后的规格为准） |
+| 只读宿主 | 写入口禁用并提示「此 DSH 为只读」，能看不能改 |
+| 语言 | 中英双语，对齐现有各端 I18n；**从 M1 起就走 I18n**，不做收尾项 |
+| 主题 / 无障碍 | **最小合规**：状态不只靠颜色、系统「减少动态效果」时停动画、仅图标按钮与状态给可读名称、English 模式无未本地化中文；**豁免**「键盘遍历像素场景内的房间与小人」（见 §3 例外登记）；无障碍与 I18n 作为每个计划变更的验收项，不做收尾项 |
+| 性能 | 事件驱动重绘（仅在动画或数据变化时重绘）+ 窗口不可见 / 后台时暂停；渲染循环在各端的第一个计划变更建立，收尾只做复核 |
+| 像素资源读取 | 生成脚本产出 PNG 预览、调色板索引的原始位图与帧清单；三端 core **只读原始位图，不解码 PNG**（三端 core 都没有图片解码能力，Android 运行时也没有 `javax.imageio`） |
+| 图片显示 | 聊天内缩略图，点击弹出大图 |
+| 三端一致性 | **共享场景规格 + golden test**：同一份输入夹具 + 同一份期望场景快照，输出不一致即挂回归；M0 只定规格、输入夹具与少量可手算的期望快照，完整 golden 集在 Windows 走动串门验收时冻结，Windows 实现为参考实现 |
+| 双界面规则 | **同一变更、同时交付**：v1 之后改动经典界面的变更默认在同一变更内让像素办公室达到同一能力；滞后是例外，必须显式登记能力缺口（见 §3.3） |
+| 发布 | 进现有打包 / 发布流程与完整回归命令 |
+
+## 2. 范围与非目标
+
+**范围内**
+
+- 三端（Windows / macOS / Android）各一个像素办公室界面，共用一份场景规格、像素资源与 golden 夹具。
+- 像素风重写的聊天 / 审批 / 看板面板，v1 与经典界面能力对等。
+- 只读同步 + v1 全量写操作（聊天、看板、管控、审批）。
+- 离线查看（复用既有缓存）、只读宿主降级、中英双语文案。
+
+**明确不做**
+
+- Electron 端（`src/`）不加任何像素办公室代码，也不为它做适配。
+- 不做手动拖拽串门。
+- 不做键盘遍历像素场景内的房间与小人（登记例外，见 §3）；其余无障碍项按最小合规做。
+- 像素场景色板不随明暗主题切换（色值来自 `tokens.pixel` 段，不在视图层硬编码）。
+- 不为 DS-Bot 0.4.3 及更早远端实现旧形态端点。
+- 不新增本地存储（离线复用既有 SQLite 读应答缓存）。
+- 不新增 DS-Bot 端点；全部能力来自既有登记端点与 `state` / `live` / `feed`。
+- 不把沙箱 HTML 卡的内容做像素风重绘：沿用各端既有沙箱 WebView 宿主与隔离要求。
+- 不立项 Node 版场景参考实现：完整期望场景快照由 Windows 实现在走动串门验收时冻结。
+- 不为像素办公室复制业务逻辑：与经典界面共享同一会话、控制器与 core，差异只在视图层。
+
+## 3. 与既有规范的对齐与例外登记
+
+像素办公室作为设置开关可切换的主界面，一上线就落入下列既有规范覆盖范围。立 tech 标准时按下表逐条登记；下表只列关键条目，完整的逐条处置表见 §3.3。
+
+### 3.1 对齐项
+
+| 既有规范 | 强度 | 像素办公室的处理 |
+|---|---|---|
+| `specs/android-dsbot.yaml` → `chat-outbox` | MUST | 沿用：发送后输入框立即清空，本地行「发送中」→ 服务端消息出现后由正式消息取代、不重复；请求成功但未对上时「已发送，等待确认」可删除；失败显示「未发送，点按重试」与「删除」，点按重试只发一次（重试中不可再点）；未送达与等待确认的消息按聊天保留，切走再回来仍在；失败消息若实际已送达，服务端消息出现后本地行同样消失；聊天里早前已有的相同文字不被误判为新消息的确认；**应用从不自动重发**。0.4.7 的 `requestId` 幂等键用于手动重试防重放 |
+| `specs/windows-app.yaml` → `windows-commands-a11y-and-l10n` | MUST | 两半都保留：（1）与 macOS 对齐的 Ctrl 快捷键命令集——既有命令表（Dsh.Core 的 `WindowsCommands`）逐条在像素办公室下给出等价入口，快捷键、工具提示与 Ctrl+/ 快捷键一览保持可用，命令到像素办公室入口的映射表写进 spec；（2）最小合规——全部仅图标按钮与状态指示具备 `AutomationProperties.Name`，状态不只靠颜色表达，English 模式下所有可见文案为英文、无未本地化中文，新增的 ContentDialog 统一设置 `DefaultButton` 与 `CloseButtonText`。无障碍与 I18n 作为每个计划变更的验收项，不做收尾项 |
+| `tech/android-client.yaml` → `a11y-touch-desc-shape` | SHOULD | 沿用：仅图标可点元素带 `contentDescription`（双语经 `tr`），装饰性图形 desc 为 null；可点元素交互区不小于 48dp，不得以 `Modifier.size()` 压掉 material3 默认强化，自定义可点元素用 `minimumInteractiveComponentSize` 或 48dp 容器补足；状态点需形状差异并带朗读名 |
+| `specs/android-dsbot.yaml` → `work-phrase` / `shell-topbar` / `state-feedback` / `haptics-unified` | MUST / SHOULD | 沿用：系统开启减少动态效果时，像素场景停掉行走动画、气泡跳动与镜头推近，骨架占位静态不闪烁，页面直接切换无过渡；发送成功、待处理项作答成功与失败给可区分的触感反馈 |
+| `tech/design-tokens.yaml` → `design-tokens-single-source` | MUST | 像素调色板登记为 `testdata/design/tokens.json` 的 `pixel` 段；各端 core 暴露强类型常量并以纯逻辑单测逐项锁定；不在视图层散落与令牌漂移的硬编码色值 |
+| `specs/windows-app.yaml` → `windows-design-tokens-and-team-palette` | MUST | 场景色板固定不随明暗切换（小人主色取 `botColors` 的 light 套）；HUD、聊天面板与卡片跟随团队主题 / 强调色 / 明暗与 `layout` / `motion` 偏好；系统高对比度模式下 HUD 与面板回退系统色保证可读，场景保持像素色板 |
+| `specs/windows-app.yaml` → `windows-offline-viewing` | MUST | 复用既有离线读应答缓存，不新增存储：按 harness 源（`scheme://host:port`，不含 token）分别保存；不保存 cookie 与任何写操作的应答；条数与字节数上限并淘汰最旧；换源后不再显示上一源缓存并清除；恢复在线后用最新数据整份替换离线内容 |
+| `tech/state-persistence.yaml` → `database-cache-tolerant-open` | MUST | 复用既有 SQLite 缓存：独立数据库文件、写入经事务；打开时把缺失 / 无法打开 / 损坏 / 校验失败一律当作没有缓存，删除旧库后重建空库并回退为无缓存，不阻断启动、不抛到界面 |
+| `tech/security-secrets.yaml` → `android-sensitive-input` | SHOULD | 密钥请求在像素办公室作答时用不回显 `SecretField`（密码变换、密码键盘、关闭自动更正），表单显示期间以 `SecureWhileShown` 加 FLAG_SECURE；App 主动复制的敏感文本经 `SensitiveClipboard`；值只进请求体，不写日志与诊断上报 |
+| `tech/security-secrets.yaml` → `one-time-secret-display` | SHOULD | 一次性下发的明文凭据只在页面级内存状态显示，禁止 `rememberSaveable` 与任何持久化，离开页面即丢弃；显示期间 FLAG_SECURE，复制经 `SensitiveClipboard`；core 包装类型覆盖 `toString` |
+| `tech/security-secrets.yaml` → `no-input-echo-errors` | MUST | 返回给界面或写入日志的错误不含原始用户输入与可能带凭据的 URL；需要记录地址时先经 `redact` |
+| `tech/dsbot-api.yaml` → `version-baseline-and-degrade` | MUST | 连接时以 `POST /api/bot update-check` 读取远端版本（DS-Bot 取 `value.current`、dsh 取 `value.dsh.current`）；与基准（DS-Bot 0.4.7 / dsh 0.2.2-rc.3）不一致时显示提示；未知端点与未知字段降级显示而不是失败 |
+| `tech/dsbot-api.yaml` → `endpoint-inventory-source` | MUST | 端点、请求/响应字段与 feed 事件格式以登记清单为唯一依据；登记区分「实测」与「源码核对」，只有源码核对的形态由首个消费它的变更先对真实服务实测并补夹具 |
+| `tech/dsbot-api.yaml` → `hello-capabilities` | MUST | 未实测可用的能力经 capabilities 门控；0.4.3+ 的提问、暂停、队列插话、暂存附件等在 hello capabilities 里**没有**对应能力名，按 `state` / `live` 字段存在门控 |
+| `tech/dsbot-api.yaml` → `exact-path-construction` | MUST | 基准地址先去尾部斜杠再拼子路径；把 `405` + `Allow: GET, HEAD` 的响应形态识别为路径构造缺陷 |
+| `tech/dsbot-api.yaml` → `auth-cookie-and-host` | MUST | Host 与 harness trusted-host 一致且不带跨站 Origin；`dsh-auth` cookie 只存 App 私有存储，不出现在日志、dump 或诊断上报 |
+| `tech/dsbot-api.yaml` → `incremental-sync` | MUST | feed 的 `revision` / `live` 事件之后以 `state` 的 `since` = 当前 revision 与 live 键做增量补齐；`unchanged` 不触发全量刷新 |
+| `tech/dsbot-api.yaml` → `fixtures-sanitized` | MUST | core 测试夹具来自真实响应的脱敏副本：token、cookie、密钥字段替换占位值、对话内容为合成文本、结构与字段形态原样保留；脱敏须命中内容键后递归进内容区 |
+| `tech/dsbot-api.yaml` → `spike-write-probes-non-mutating` | MUST | 对真实 dsh 取证时，写类端点只用不存在的 id 或无效参数取错误形态，不改动真实团队、会话、记忆或日程 |
+| `specs/windows-app.yaml` → `windows-commands-and-shortcuts` / `windows-sidebar-search-and-needs-you` / `windows-team-sidebar-and-read-state` / `windows-in-app-notice-banner` | MUST | 搜索（Ctrl+K 聚焦）、「需要你」汇总入口、按 harness 主机隔离持久化的本机未读已读状态（`read-state.json`）、应用内提醒横幅、重新加载与设置等命令在像素办公室下保留等价入口；既有桌面命令与快捷键表逐条映射，映射表写进 spec |
+| `specs/windows-app.yaml` → `windows-bot-chat-controls-and-cache` / `windows-side-chat-and-btw` / `windows-group-chat-collaboration` / `windows-chat-status-bars` | MUST | 分段切换与新建分段、运行统计、Bot 间消息、Side chat 旁路与 btw 卡、引用其他聊天摘要与群进度、电脑操作请求与模型失败修复卡全部保留 |
+| `specs/windows-app.yaml` → `windows-native-charts-and-sandbox-html` / `windows-secrets-connectors-mail` | MUST | show_view 图表段按数据绘制、超限或畸形降级为只读摘要；沙箱 HTML 卡沿用隔离的 WebView2，不重绘内容；密钥卡按 delivery 呈现（vault 用 `PasswordBox`，ref/file 多行原样提交且 file 按原长 ≤16384 校验，值不回显不进日志）；待发邮件确认 `mail-send-answer` |
+| `specs/macos-app.yaml` → `macos-l10n-and-a11y` / `macos-app-menus-and-shortcuts` / `macos-team-sidebar-shell` | MUST | App 源码中用户可见中文一律经 `I18n.tr`（仓库内扫描测试随完整回归运行）；仅图标按钮提供辅助功能标签，状态指示具有形状或文字；既有菜单与快捷键（⌘K 搜索、⌃⌘↑/↓ 切换聊天等）在像素办公室下保留等价入口；未读以侧栏条目选中为已读条件 |
+| `specs/macos-app.yaml` → `macos-side-chat-shell` / `macos-cards-dock-shell` / `macos-secrets-connectors` | MUST | Side chat（side-new、side-ask、side-cancel、side-close）、图表按数据绘制与降级、沙箱 HTML 卡禁网隔离全部保留；密钥卡按交付方式作答（存储交付单行安全输入去空白，ref/file 多行原样提交），值不回显不写日志 |
+| `specs/android-dsbot.yaml` → `team-read-state` / `side-chat` / `computer-use-request` / `model-repair-card` / `mail-send-card` / `pending-dock` | MUST | 平台无关的已读规则、旁路、电脑操作请求（deny / once / always 与 computer-stop）、模型失败修复卡、邮件发送卡与待处理排序语义；像素办公室在 Android 上照此实现 |
+
+### 3.2 例外登记（立 tech 标准时须显式写入）
+
+1. **豁免「键盘遍历像素场景内的房间与小人」**。像素场景是位图直写的自绘画面，房间与小人不是可聚焦控件。等价替代：缩略总览的房间列表与房间内的成员列表是原生列表，可用键盘与读屏遍历，承载与场景相同的信息与入口。范围仅限像素场景内的键盘遍历，**不豁免** HUD、聊天面板、卡片与列表。
+2. **不为 0.4.3 及更早远端实现旧形态端点**，与 `version-baseline-and-degrade` 的「尽力可用」存在张力。处理：仍做 `update-check` 与版本提示；旧远端上缺失的能力按「此远端版本不支持」提示，不实现 `state.questions` / `answer-question` / `dismiss-question` 等 0.3.10 形态。
+3. **像素场景色板不随明暗主题切换**。色值来自 `tokens.pixel` 段（不违反 `design-tokens-single-source` 的「禁止视图层硬编码」），但与「跟随主题」的预期不同。处理：场景固定色板，HUD 与面板跟随主题；语义色的浅/深对比度 ≥ 4.5:1 校验只对 HUD 与面板生效。
+
+### 3.3 既有 MUST 逐条处置表、未登记端点与双界面交付规则
+
+2026-12-10 第二轮 review 的结论，随计划变更 `pixel-specs-and-tech` 落档。
+
+**处置表。** §3.1 的对齐表最初是手工枚举的，对照 `specs/windows-app.yaml` 漏掉了 Side chat 旁路、电脑操作请求与模型失败修复卡、邮件发送确认、沙箱 HTML 卡与 show_view 图表段、分段切换与运行统计与 Bot 间消息、群进度、未读已读状态、搜索与「需要你」汇总、桌面命令与快捷键。需求方确认这些漏项**全部补入，不作豁免**。此后「与经典界面对等」不再靠手工清单判定：`pixel-specs-and-tech` 产出一张**既有 MUST 逐条处置表**，把 `specs/windows-app.yaml`、`specs/macos-app.yaml`、`specs/android-dsbot.yaml` 中聊天、待处理与主外壳的每条 MUST 登记为保留、等价替代或显式豁免；豁免只允许经原规格的 delta 显式登记，新立的 tech 标准不改写既有 spec；新增需求先落表再实现。macOS 与 Android 经典界面的部分 MUST 表述与 Windows 不同（例如独立的「需要你」汇总页在 macOS 与 Android 已被行内提示取代），移植以 Windows 像素办公室为行为基线，冲突项在表中逐条登记。
+
+**未登记端点。** `side-new`、`side-ask`、`side-cancel`、`side-close`、`bot-open-part`、`run-stats`、`room-progress`、Bot 间消息与沙箱 HTML 卡的数据来源在 specs 与三端代码中使用，但按名称在 `tech/dsbot-api.yaml` 中检索不到登记。按 `endpoint-inventory-source`，在 `pixel-specs-and-tech` 内逐项核对并补登记（区分实测与源码核对，写类端点只用不存在的 id 或无效参数取证）；补登记完成前后续变更不得消费这些端点。
+
+**双界面交付规则。** 像素风重写且 v1 全量对等意味着每个平台长期维护两套完整界面。需求方授权在本次 review 定下规则，随 `pixel-specs-and-tech` 写入 tech 标准：
+
+1. 像素办公室与经典界面共享同一会话、控制器与 core；差异只允许在视图层（布局、绘制与交互），不得为像素办公室复制业务逻辑。
+2. v1 之后，改动经典界面聊天、待处理、房间对象或主外壳的变更，默认在**同一变更内**让像素办公室达到同一能力并一起验收，不默认滞后。
+3. 确需滞后时，必须在该变更的 `proposal.yaml` 显式登记像素办公室的能力缺口，并在对应平台的像素办公室里程碑（或新里程碑）立计划变更补齐；未登记的滞后按范围违规处理。
+4. 对等的判定以处置表为准。
+
+## 4. 数据契约
+
+### 4.1 连接与鉴权
+
+- 复用各端既有的 harness 地址配置与会话 cookie，不引入第二个地址来源。
+- 请求一律 `POST /api/bot`，请求体 `{"endpoint": …, "payload": …}`，应答 `{"ok":true,"value":…}` 或 `{"ok":false,"error":{code,message,details}}`。
+- 路径按 `exact-path-construction` 构造：基准地址先去尾部斜杠再拼子路径，禁止手写拼接（双斜杠会被 dsh 前缀路由静默失配，落静态兜底后回 `405` + `Allow: GET, HEAD`）。
+- Host 必须是受信主机；不得带跨站 `Origin`；`401` 判会话失效、`403` 判 Host / Origin 被拒。
+- token 只用于换取会话；cookie 只存 App 私有存储，不进日志、诊断上报、探针输出与未脱敏夹具。
+- **版本基线**：连接时以 `update-check` 读取远端版本，与基准（DS-Bot 0.4.7 / dsh 0.2.2-rc.3）不一致时显示提示但尽力可用。
+
+### 4.2 同步机制
+
+- `GET /api/bot/feed`（SSE，`event:` / `data:` 帧）：`hello` / `revision` / `live` 触发取 `state`；`message` / `stream` / `room` / `notice` 作为聊天与提醒增量。
+- `state` 走 `since`（revision）+ `live`（liveKey）增量询问，服务端 `unchanged` 时零负载。
+- 0.4.3 起 SSE 帧带 id（`boot:seq`）用于续传；服务端轮换时立即重连且不闪「正在重连」。
+- 断线指数退避（上限 60s，成功归零）；新连接周期不续传。
+- `hello` 握手协商 api 版本与 capabilities 名单，作为新能力的唯一门控来源；0.4.7 的 api 仍为 1、CAPABILITIES 名单与 feed SSE 协议相对 0.4.3 不变。
+
+### 4.3 场景只读字段清单
+
+| 用途 | 字段 |
+|---|---|
+| 小人 | `state.bots[]`：`id` `name` `role` `color` `capabilities` `model` `appliedModel` `sessionId` `sectionId` `blocked` `failures` `sessionMissing` `cleanParts?`。**不使用 `avatar{shape,image}`**（小人纯代码绘制；聊天面板里的成员头像沿用各端既有头像规则） |
+| 主 Bot | `state.mainBotId` / `state.mainBotIds` |
+| 房间 | `state.rooms[]`：`id` `name` `members[]` `admin` `mode` `notice` `seq` `preview` `sectionId` `idlePaused` `goal{title,status,stages,current}` `todos[]` `tasks{}` `cleanParts?` |
+| 楼层 | `state.sections[]`：`id` `name` `collapsed` `color`（blue / orange / green / violet / rose）；归属看 bots / rooms 的 `sectionId` |
+| 工作中 | `live.work.bots{botId→{since,tool,said,note,target,roomId}}`、`live.work.rooms{roomId→[{botId,tool,said,note,target,speaking}]}`、`live.work.activeRooms[]` |
+| 串门 | `live.work.delegations{[roomId]:[{id,botId,status,startedAt,finishedAt,resultSeq}]}`、`work.bots[].roomId` |
+| 暂停 | `live.work.paused[]{id,ref?,from?,fromName?,to?,toName?,reason,kind,goal?,question?,bounces?,rounds?,roomId?,at?}`、`rooms[].idlePaused` |
+| 等你处理 | `live.inbox{count,counts{decide,fix,suggest},items[]}`、`live.userQuestions[]`（门控看 `state.userQuestions` 字段存在）、`live.work.approvals[]`、`state.secretRequests`、`state.connectorRequests`、`live.learning`、`live.browserHolds`、`state.views{会话id→{id,callId?,title,view,askedAt}}` |
+| 气泡与角标 | `live.botTails{botId→{lastAt,preview,lastBotAt,latestTurn}}`、feed `notice` 事件、`POST /api/bot notices {boot,since}` |
+| 聊天 | `room-chat {roomId, after?}`（群，0.4.3 支持 tip 增量快路径，失败 fail-closed 退回整页）、`chat`（私聊）、`session-mentions {sessionId,seqs≤64}`、`earlier`（0.4.7 增 `deliverables` 参数）；条目 `mentionRefs[{start,end,botId}]`（UTF-16 code unit） |
+| 附件 | 聊天条目 `imageRefs[]` / `files[]`、`markdown-image {mime,bytes,size,rev}`、`file-download`（512 KiB 分块）、`state.imageLimits{maxImageBytes,maxFileBytes,maxBatchBytes,mediaTypes?}`（0.4.7：`maxFileBytes` 改 64MB，新增可选 `maxImagesPerMessage` / `maxMessageImageBytes`） |
+| 门控 | `state.readOnly`、`hello` capabilities、`state.imageLimits` 字段存在、`state.userQuestions` 字段存在 |
+
+### 4.4 v1 写端点清单
+
+| 类别 | 端点 |
+|---|---|
+| 聊天 | `send {sessionId,text,images?,files?,requestId?,mode?}`、群文字经 `session/prompt`（dsh unary RPC，`client-request` / `server-response` 信封）、`bot-steer-queue {sessionId,ids?}`、`session-queue-update`（不可用时降级为 `bot-steer-queue`） |
+| 附件发送 | `stage-image {mediaType,data,name?}`、`stage-file {name,data}` + `send`；0.4.7 可用时走 `POST /api/bot/upload`（头 `x-upload-kind=image\|file`、`x-file-name`、`x-media-type\|content-type`、可选 `x-session-id`；file ≤64MB 流式直传、image ≤16MB base64 暂存；与 `/api/bot` 同源 cookie 与受信 Host）。上限以 `state.imageLimits` 为准 |
+| 看板 | `room-todo {roomId,id,done?}` / `{roomId,id,action:remove}` / `{roomId,action:clear}`、`task-note {roomId,id,text}`（≤500 字，成功后服务端以用户身份向群发「@成员名 备注」）、`task-cancel {roomId,id}` |
+| 管控 | `stop-member-work {roomId,botId}`（群内必须带真实群 id，私聊才用空串或省略）、`stop-room-work {roomId}`、`resume-work`、`cancel-work`、`resume-room-pause` |
+| 审批 | `session-question-answer {sessionId,requestId,answers[{id,selected[],custom?}]}`、`session-question-dismiss`、`approval-answer {id,choice:allow\|reject}`、`secret-set {requestId,value}` / `secret-allow {requestId}` / `secret-cancel {requestId}`、`connector-request-cancel {requestId}`、`learning-answer {id,approve}`、`browser-give-back {botId,outcome}` |
+| show_view 卡片 | `dismiss-view {sessionId}`（关闭）、`view-reply {sessionId,viewId,action,values}`（富渲染作答，参数与 `validateViewAnswer` 一致） |
+| 旁路 | `side-new`、`side-ask`（`recent:true`）、`side-cancel`、`side-close`；btw 卡删除 `btw-delete {sessionId, cardId}` |
+| 会话与统计 | 分段切换与新建分段 `bot-open-part` / `bot-new-part`、运行统计 `run-stats`、Bot 间消息（exchange）；溢出修复 `new-part`（仅 Unknown endpoint 时降级 `bot-new-part`）、找回会话 `recover-session`、重试 `resume` |
+| 看板 | 群进度 `room-progress` |
+| 电脑操作 | `computer-app-answer`（deny / once / always）、`computer-stop` |
+| 邮件 | 待发邮件确认 `mail-send-answer {requestId, choice, fields}` |
+
+写操作纪律：
+
+- 发送走 chat-outbox 语义，**从不自动重发**；手动重试只发一次并复用同一 `requestId`（0.4.7 起为幂等键，重放去重；`bot/unavailable`「The message could not be confirmed saved to disk. Retry with the same requestId.」按 `details.requestId` 同 id 重试）。
+- `task-cancel` 前二次确认；勾选待办发送明确的 `done` 目标值而非依赖翻转。
+- 状态以 feed 推送的 `state` 为准刷新，不本地乐观改写。
+- 上表中旁路、分段、运行统计、群进度与 Bot 间消息各端点的参数形态尚未在 `tech/dsbot-api.yaml` 登记，以 `pixel-specs-and-tech` 的补登记结果为准（见 §3.3）。
+- 其余写端点（待办、任务、管控、审批）失败一律不自动重试，提示原因并提供手动重试。
+
+### 4.5 降级规则
+
+- 字段缺失一律不显示，不报错。
+- 懒创建字段（`rooms[].todos`、`rooms[].tasks`）不按缺失判定远端不支持：字段存在或 `hello` 握手成功（非 LEGACY）即显示入口，缺失按空状态呈现；仅 LEGACY 且缺失时隐藏。
+- 未知端点（`bot/not-found` 且 message 含 Unknown endpoint）显示「此远端版本不支持」。
+- 成员名称与颜色以名册 `state.bots` 为先、条目值为后备，两者都缺显示通用「某个 Bot」，不显示原始 session id。
+- 群轮次 `running` / `speaking` 同时兼容布尔 + 单值与旧的数组形态。
+- **0.4.7 vault 脱敏**：群消息文本 / 预览 / 文件名经 `redactGroupVault` 脱敏为 `[secret]` / `[hidden until vault unlocks]`，且改写时**删除 `mentionRefs`**。@ 高亮必须按实际下发的 `mentionRefs` 渲染，不得假定其存在或与原文等长。
+- **0.4.7 提问卡 `imWithheld {reason,platform?}`**：按 withheld 呈现，不显示作答控件，只给可读原因。
+- **0.4.7 密钥请求**：`secretRequests` 已过滤本地 CLI 成员群请求；`answerPending=true` 时 `status` 被改写为 `pending`，按改写后的值呈现。
+- **0.4.5+ 退役端点**：`bot-move-to-background` / `bot-stop-task` / `bot-task-send` 恒回 `bot/unsupported`，`live.work.canBackground` 恒空对象，`bots[].tasks` 基本不出现 —— 像素办公室不提供后台任务入口。
+- `state.imageLimits` 缺失时不显示附件入口。
+- 聊天条目的待办正文、任务目标、进度、结果与备注不写入日志、诊断上报与探针输出。
+
+## 5. 场景模型
+
+### 5.1 层级
+
+```
+公司（整栋楼）
+└── 楼层 = 分组 state.sections[]（未归组 → 「开放工位区」层）
+    └── 房间 = 群 state.rooms[]（成员数决定房间尺寸）
+        └── 工位 = 该群成员；小人 = Bot
+```
+
+- 楼层名直接取分组名；不需要公司名。
+- 一个 Bot 可属多个群，「家」按下列规则确定（保证稳定、不因数组顺序抖动）：
+  1. 取它 `sectionId` 所在楼层中含它的群；
+  2. 若该楼层没有含它的群，取它所属群中 `roomId` 字典序最小的那个群所在的楼层；
+  3. 若它不属于任何群，住「开放工位区」。
+- 小人当前所在房间 = 它正在工作的群（`work.bots[].roomId` / `delegations`），否则在家。
+
+### 5.2 楼层视图
+
+- 3/4 俯视网格：地板、墙、门、走廊；房间按成员数自动装箱，走廊连通各房门。
+- 小人头顶只画**状态图标**（形状 + 颜色双重区分）：工作中 / 等你处理 / 暂停 / 异常 / 空闲 / 掉线。
+- 不画进度条、不画气泡（气泡与进度留给房间内）。
+- 楼层内可滚动；大地图只绘制可见区域。
+
+### 5.3 房间内部
+
+- 布局：像素场景占主区域，聊天面板固定在右侧。
+- 场景内可点对象：
+  - **白板** → 任务看板（`rooms[].tasks`：目标、状态、进度、受阻原因、最近一条备注；可加备注、可取消）
+  - **便签墙** → 群待办（勾选、增删、清已完成）
+  - **目标条** → 群目标与阶段（`goal.title` / `stages` / `current`）
+  - **成员名牌 / 小人** → 成员列表与各自状态
+- 房间内小人显示说话气泡（`work.bots[].said` / `botTails.preview`），文本只在内存流转。
+- 私聊与房间共用同一套像素聊天组件。
+
+### 5.4 小人状态机
+
+| 状态 | 触发 | 表现 |
+|---|---|---|
+| 空闲 | 无 work 条目 | 待机（呼吸 / 眨眼），偶尔踱步 |
+| 行走 | 目标房间变化 | 4 方向行走帧，沿寻路路径 |
+| 工作中 | `work.bots[botId]` 存在或 `delegations` active | 敲键盘；房间内带气泡 |
+| 群内发言 | `work.rooms[roomId][].speaking` | 气泡 + 轻微跳动 |
+| 等你处理 | `inbox` / `userQuestions` / `approvals` / `secretRequests` / `learning` / `browserHolds` / `views` | 举手 + 问号图标 |
+| 暂停 | `work.paused[]` / `rooms[].idlePaused` | 暂停牌 |
+| 异常 | `bots[].blocked` / `failures` / `sessionMissing` | 头顶「!」，掉线置灰 |
+| 完成 | 任务 `status=done` | 短暂打勾后回空闲 |
+
+系统开启「减少动态效果」时：行走动画、气泡跳动、镜头推近与打勾动效全部停掉，状态以静态帧呈现。
+
+### 5.5 寻路与串门
+
+- 网格 A*，可走图由瓦片决定；门是房间↔走廊的连通点。
+- 串门触发与语义：
+  - **委派**（`live.work.delegations`）：走到被委派的房间；多个 active 委派取 `startedAt` 最新的那个。
+  - **工作目标房间变化**（`work.bots[].roomId`）：走到新房间。
+  - **被加入群**：走到该房间并占一个工位。
+  - **被移出群**：走回「家」。
+  - 到达后切到该房间的工作姿态；回到「家」时走回原工位。
+- 不提供手动拖拽；不需要用户干预。
+- 同一格冲突：小人按 `botId` 字典序优先占位，后者沿路径错开一格等待；同一房间内工位按成员顺序固定分配，避免重叠。
+- **确定性（三端 golden 一致的前提）**：场景是 `state`、`live`、上一场景与 `tick` 的纯函数，走动、等待与错位按固定节拍推进，不依赖墙钟时间；A* 的启发式、邻居展开顺序与开放集的平局打破顺序、房间装箱的处理顺序都写成唯一规则；字典序定义为按 Unicode 码点（等价于 UTF-8 字节序）逐字符比较，不使用区域敏感或规范等价比较。规格里不留「实现自定」，否则三端会产出同样合法但不同的结果。
+
+## 6. 交互
+
+### 6.1 导航
+
+三级：整栋楼缩略总览 → 楼层视图 → 房间内部；每级有面包屑 / 返回。
+
+- 缩略总览：每层一行，房间格显示**群名与成员数**；有 `inbox` / 提问 / 审批 / 卡片时房间格角上亮**等待处理角标**。不显示进度线与小人状态点。单层 >12 房间时该行转横向滚动。
+- 楼层视图：点房间 → 镜头推近进入房间内部。
+- 房间内部：面包屑返回楼层 / 总览。
+
+### 6.2 聊天
+
+- 群聊走 `room-chat`（0.4.3 tip 增量，失败 fail-closed 整页）；私聊走 `chat`；两者都是完整聊天，共用同一套像素聊天组件。
+- v1 全量对等（以 §3.3 的处置表为准）：历史分页、接收图片与附件、发送图片与附件、@提及（`mentionRefs` / `session-mentions`）、引用其他聊天摘要、忙碌时排队插话、show_view 卡片、Markdown 表格与任务列表与代码块、工具步骤折叠、分段切换与新建分段、运行统计、Bot 间消息、长消息「阅读全文」（`file-text`）、离底时的「回到最新 / N 条新消息」、发送遵循团队偏好 `enterToSend`。
+- **沙箱 HTML 卡**不做像素风重绘：内容沿用各端既有沙箱 WebView 宿主与隔离要求（Windows 为独立临时用户数据目录的 WebView2，关闭宿主对象与消息桥，拦截全部网络、文件与外部导航，运行时缺失时降级为只读文本）。
+- **Side chat 旁路与 btw 卡**：`/side` 指令或入口按钮打开像素风旁路面板，支持新建、附最近消息快照提问（不打断主聊天、不接受附件）、取消、关闭；聊天流中的 btw 卡可查看与删除（见 §6.6）。
+- **show_view 卡片**：`state.views[sessionId].view` 是 deep-view 0.1.2 组件树，按数据像素风原生绘制文本、指标、表格、公式、进度、选择、确认、表单、滑块、数字、开关与来源段，以及折线、面积、柱、横柱与环形图表段（按数据绘制坐标与图例，不执行脚本、不访问网络，输入变化时公式值与图表即时重算）；校验不通过、超限或未知段一律降级为只读摘要，不崩溃；作答参数与 `validateViewAnswer` 一致。真实服务目前只有 `stack` / `text` / `choice` / `submit` 的样本，其余段按源码核对实现并在 FINDINGS 登记待实测。
+- 图片：聊天内缩略图，点击弹出大图；大图不撑爆像素场景。
+- 轮次事件（`done` / `stopped` / `working` / `approval` / `failed` / `missed` / `lookup` / `resumed` / `cut`）渲染为可见系统行；失败原因按 `failureLabel` → `text` → `code` → 未知错误回退；`failed` 事件透传的 `status`（HTTP 码）与 `requestId`（供应商请求 id）用于可读原因。
+- 发送走 chat-outbox 语义（见 §3.1 与 §4.4）。
+- 不为展开轮次再调 `group-rows`；不调 `group-relay-replies` 与 `changes-check`。
+
+### 6.3 审批卡片
+
+点小人头顶的问号 / 感叹号或角标 → 弹卡片，在像素办公室内直接作答：
+
+- Bot 提问：按 `request.questions` 顺序覆盖全部 `question.id`，支持多选与自定义输入；`mode=blocking` 时可 dismiss；带 `imWithheld` 的卡不显示作答控件。
+- 工具审批：允许 / 拒绝；`answerable=false` 的不显示作答按钮。
+- 密钥请求：填值 / 允许 / 取消。输入遵循 `android-sensitive-input`：不回显 `SecretField` + `SecureWhileShown`（FLAG_SECURE）+ `SensitiveClipboard`；值只进请求体，不写日志与诊断上报。平台差异：Windows 的密钥卡按 delivery 呈现（vault 用 `PasswordBox`，ref/file 多行原样提交且 file 按原长 ≤16384 校验）；macOS 用安全输入（存储交付单行去空白，ref/file 多行原样提交）；Windows 与 macOS 经典界面没有防截屏机制，像素办公室不新增。
+- 连接器请求：取消。
+- 学习审批：批准。
+- 浏览器交接：交还（done / skip）。
+- show_view 卡片：关闭（`dismiss-view`）与富渲染作答（`view-reply`）。
+- 电脑操作请求：拒绝 / 本次允许 / 总是允许（`computer-app-answer`）；Bot 正在操作电脑时提供「停止操作电脑」（`computer-stop`）；远端未返回电脑操作数据（`computerLive`）时不显示。
+- 模型失败修复卡：可读原因与修复指引（余额不足附公开充值页链接），提供 `new-part`（仅 Unknown endpoint 时降级 `bot-new-part`）、换模型、重试（`resume`）与找回会话（`recover-session`，Agent 会话不触发）。
+- 邮件发送确认：显示并可编辑发件账号、收件人、抄送、密送、主题、正文与附件，选择发送规则后以 `mail-send-answer` 作答（send 或 cancel 并带上所选规则）。
+- 作答后以 feed 推送的 `state` 为准刷新，不本地乐观改写。
+
+### 6.4 失败与只读
+
+- 发送：沿用 chat-outbox，从不自动重发；手动重试只发一次并复用同一 `requestId`。
+- 其余写操作：失败不自动重试，提示原因并提供手动重试按钮。
+- 业务类失败（`bot/stale`、`bot/refused`、`bot/invalid`、`bot/read-only`、`bot/unavailable` 等）显示可读原因；`bot/unavailable` 的「Retry with the same requestId」按 `details.requestId` 同 id 手动重试。
+- `state.readOnly` 为真：所有写入口（输入框、勾选、按钮）禁用并提示「此 DSH 为只读」，可看不可改。
+- 会话失效（401）：走既有重新认证流程；Host / Origin 被拒（403）：提示不可达。
+
+### 6.5 外壳能力与快捷键
+
+像素办公室替换的是主界面的内容区，经典界面的外壳能力必须保留等价入口（对齐 `windows-sidebar-search-and-needs-you`、`windows-team-sidebar-and-read-state`、`windows-in-app-notice-banner`、`windows-commands-and-shortcuts`、`windows-commands-a11y-and-l10n`）：
+
+- 搜索：Ctrl+K 聚焦，按名称、预览摘要与角色大小写不敏感筛选房间与 Bot。
+- 「需要你」汇总入口（Ctrl+1）：显示当前待处理总数，点按后按类型分节列出全部待处理项并可跳转。
+- 未读已读：按 harness 主机隔离持久化，打开聊天后未读点消失并跨重启保持；首次见某主机以当前 `lastAt` 打底。
+- 应用内提醒横幅：开关与持久化沿用既有偏好，非当前打开聊天收到白名单提醒时弹出并可跳转。
+- 桌面命令与快捷键：既有命令表（Windows 为 Dsh.Core 的 `WindowsCommands`）逐条在像素办公室下给出等价入口，快捷键、工具提示与快捷键一览保持可用；命令到像素办公室入口的映射表在 spec 定稿。
+- 各端以自己的经典界面为外壳基线（macOS 为 ⌘K 搜索、⌃⌘↑/↓ 切换聊天等），与 Windows 表述不同的条目在 §3.3 的处置表登记。
+
+### 6.6 Side chat 旁路
+
+对齐 `windows-side-chat-and-btw`：私聊提供「旁路 /side」入口且输入框支持 `/side`，打开像素风 Side chat 面板；支持新建、附最近消息快照提问（标注基于目前进度回答、未运行任何工具，不打断主聊天，不接受附件）、跨聊天切换与最小化时保留进行中状态、取消、关闭；聊天流中的 btw 卡可查看与删除并与服务端同步。Windows 端由独立计划变更 `windows-pixel-side-chat` 承接。
+
+## 7. 像素资源
+
+### 7.1 规格
+
+- 视角：3/4 俯视 RPG 风；光源左上；1px 深色描边；无抗锯齿、无渐变。
+- 瓦片：16px。地板、墙、门、走廊、家具（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）。
+- 小人：32×48。动作集：4 方向 × 4 帧行走、待机 2 帧、工作 4 帧、举手 / 等待 2 帧、异常 1 帧、完成 1 帧。
+- 图标：状态图标（工作中 / 等待 / 暂停 / 异常 / 空闲 / 掉线 / 完成）、角标、气泡底板。状态图标须形状 + 颜色双重区分并带可读名称。
+- 整数倍放大。
+- **配色**：`testdata/design/tokens.json` 新增 `pixel` 段作为唯一来源，含场景固定色板（地板 / 墙 / 门 / 走廊 / 家具 / 描边）与小人主色映射（取 `botColors` 的 **light** 套）。上限 32 色。场景不随明暗主题切换；HUD 与面板跟随主题，高对比度下回退系统色。各端 core 暴露强类型常量并以单测逐项锁定与 JSON 一致。
+
+### 7.2 定义与生成
+
+- 仓库内放一份**中立的像素定义**（点阵 + 调色板，文本 / JSON），作为唯一真相源。
+- 生成脚本（仓库根 Node，用已有 `sharp`）把定义编译为三种入库产物：**PNG atlas**（仅供预览与评审）、**调色板索引的原始位图**（每像素 1 字节）与**帧清单 JSON**。
+- 各端 core 只读原始位图与清单，不解码 PNG、不各自绘制，保证 Windows / macOS / Android 画面一致。原因：`windows/Core` 是纯 BCL、`macos/Core` 是纯 Foundation，都没有 PNG 解码器；`android/core` 在 JVM 单测里能用 `javax.imageio`，但 Android 运行时没有 `java.desktop`，会单测通过而真机失败。
+- 校验脚本断言：尺寸、帧数、颜色 ⊆ 调色板、alpha 二值、原始位图与 PNG atlas 逐像素一致；校验进回归命令，不过关不入库。回归命令的字面量在 `config.yaml` 的 `review_evidence.project_regression.command`，同步点是它加上 `tech/ci-regression.yaml` 与 `AGENTS.md`、`README.md` 两份命令副本。
+- 图集组合方式（预烘焙全部外观组合，或部件母版分层加运行时调色板映射）在计划变更 `pixel-atlas-pipeline` 定稿；两种方式都不需要客户端解码图片。
+
+### 7.3 外观派生
+
+| 维度 | 依据 |
+|---|---|
+| 服装主色 | `bot.color` → `tokens.pixel` 里的映射（源自 `botColors` 的 light 套，与聊天成员色同源） |
+| 发型 / 肤色 / 体型 | `botId` 稳定哈希（同一 Bot 永远同一张脸，跨会话稳定） |
+| 服装类型 / 手持道具 | `role` 影响服装（如财务马甲、运维帽子），`capabilities` 影响道具 |
+| 主 Bot | `mainBotIds` 专属造型，一眼可辨 |
+
+不使用 `avatar{shape,image}`：小人完全由代码绘制，真实头像不参与。
+
+## 8. 渲染与性能
+
+- 事件驱动重绘：仅在有动画或数据变化时重绘；空闲不耗电。
+- 窗口不可见 / App 在后台时暂停动画与重绘。
+- 大地图只绘制可见区域；单层 >12 房间时缩略总览转横向滚动，不做分页。
+- 数据层与动画层解耦：数据变更进队列，动画按状态机消费；live 事件高频时做合并 / 节流。
+- 渲染循环在各端的第一个计划变更建立（位图直写 + 关闭插值 + 事件驱动），不放到收尾；收尾只做复核。
+- 系统开启「减少动态效果」时停掉行走、气泡跳动与镜头推近动画。
+
+## 9. 音效
+
+- 代码合成 8-bit（方波 / 噪声），不存任何音频文件。
+- 事件：脚步、进入房间、任务完成、收到提问 / 审批、发送失败。
+- 静音开关放设置页。
+- 发送成功、待处理项作答成功与失败另给可区分的触感反馈（Android；macOS / Windows 不做触感）。
+
+## 10. 离线
+
+- **复用既有离线读应答缓存**（Android `OfflineStore` / Windows `SqliteOfflineCacheStore`），像素办公室不新增任何本地存储。
+- 沿用既有约束：按 harness 源（`scheme://host:port`，不含 token）分别保存；不保存 cookie 与任何写操作的应答；条数与字节数上限并淘汰最旧；换源后不再显示上一源缓存并清除；打开失败 / 损坏时删除旧库重建空库并回退为无缓存，不阻断启动。
+- 断线或 harness 不可达时保留上次画面并提示离线，恢复后用最新数据整份替换离线内容。
+- 像素场景（房间布局、小人位置）由缓存的 `state` / `live` 快照实时重建，不单独落盘。
+- **macOS 前提**：macOS 目前没有离线查看缓存与离线发送队列（`offline-viewing` 与 `offline-outbox` 都把 macOS 列为范围外）。做 macOS 像素办公室之前先确认 macOS 原生端离线功能已交付；未交付则不开始移植。
+- 离线查看时发送的消息按 `offline-outbox` 的规格进入本地发送队列、联网后补发；像素办公室复用既有队列存储，具体以该变更归档后的规格为准。
+
+## 11. 语言
+
+中英双语，对齐现有各端 I18n；像素办公室新增文案全部走 I18n，不硬编码。**从 M1 起就接入**，English 模式下所有可见文案为英文、无未本地化中文。
+
+## 12. 工程落点
+
+| 端 | 纯逻辑（core） | UI |
+|---|---|---|
+| Windows | `windows/Core`（纯 BCL .NET 10 + xUnit）：场景模型、布局、寻路、状态映射、atlas 读取、像素定义解析 | `windows/App`（WinUI 3，非打包自包含）：画布渲染、HUD、聊天与卡片 |
+| macOS | `macos/Core`（纯 Foundation `DshCore`）：同上 | `macos/App`（SwiftUI，最低 macOS 14） |
+| Android | `android/core`（纯 JVM Kotlin）：同上 | `android/app`（Compose Material3 单 Activity） |
+
+- **共享场景规格**：仓库放一份中立的场景规格（布局规则、寻路规则、状态→表现映射、冲突错位规则），三端 core 各自实现但语义以该规格为准。
+- **golden test**：夹具放 `testdata/pixel-office/`（与 `testdata/dsbot/` 同级，三端 core 共读）。夹具分两类：形态夹具是真实响应的脱敏副本；规则夹具以真实形态为模板做合成变体，覆盖被移出群、同格冲突、跨层委派、单层超过 12 个房间等规则。M0 只固定少量可手算的期望场景快照（家的判定、简单装箱、一条最短路径）；完整 golden 集在 Windows 走动串门验收时用 Windows 实现产出并冻结，Windows 实现是场景逻辑的参考实现；不立项 Node 版参考实现。此后三端 core 单测断言各自输出与同一份期望快照一致，输出漂移即挂回归。
+- 像素定义与图集放仓库中立位置（`assets/pixel/`），三端各自打包进产物；打包接线由各端第一个计划变更承接（Windows：csproj 的 Content 项随 `dotnet publish` 进入安装包；macOS：`scripts/macos-package.mts` 带入 `.app` 的 `Contents/Resources`；Android：进入 APK 的 assets，由 app 层读出字节交给 core）。
+- Electron 端（`src/`）不动。
+
+## 13. 规范与回归
+
+- 后续按 strict-spec-driven 立 spec（只写可观察行为）与 tech 标准（像素资源流水线、场景只读/写端点清单、与既有规范的例外登记），用 `strict-spec-cli` 生成。处置表、未登记端点补登记与双界面交付规则（§3.3）随同一计划变更 `pixel-specs-and-tech` 落档。
+- 回归：core 纯逻辑测试进现有完整回归命令（`android/gradlew -p android/core test`、`swift test --package-path macos/Core`、`dotnet test windows/Core`），含场景 golden test 与 `tokens.pixel` 逐项锁定测试；UI 构建与设备验收不进回归（与现有约定一致）。
+- 像素图集与 `tokens.pixel` 校验脚本进回归；回归命令字面量在 `config.yaml`，同步修改 `tech/ci-regression.yaml` 与 `AGENTS.md`、`README.md` 的命令副本（这两处副本现存落后于 `config.yaml`，缺 `tools/diagfix` 与 `tools/diagserve` 两段，同步时以 `config.yaml` 为准补齐）。
+- 发布：Windows 安装包、macOS `.app`、APK 走现有打包 / 发布流程，版本号仍只登记在根 `package.json`。
+
+## 14. 里程碑
+
+| 里程碑 | 内容 |
+|---|---|
+| M0 | 像素定义 + 生成脚本（PNG 预览、原始位图、帧清单）+ 校验；`tokens.pixel` 段登记；场景规格与 golden 输入夹具（少量可手算的期望快照）；spec、tech 标准、既有 MUST 逐条处置表与未登记端点补登记；一张按手工摆放样例合成的静态原型图 |
+| M1 | Windows 端只读骨架：像素资源打包接线、连接（含 `update-check` 与版本提示）、state/feed、缩略总览、楼层视图、点房间进房间；位图直写渲染与事件驱动重绘循环；外壳能力（搜索、「需要你」、未读已读、提醒横幅、快捷键映射）；**I18n 与无障碍从此里程碑起逐变更验收** |
+| M2 | 走动与串门：寻路、门、委派驱动、状态图标、冲突错位规则；**验收时冻结完整 golden 集** |
+| M3a | 聊天骨架：纯文本消息、历史分页、chat-outbox 与离线排队发送、轮次事件系统行、分段切换与新建分段、运行统计、Bot 间消息 |
+| M3b | 富渲染：Markdown（表格 / 任务列表 / 代码块）、工具步骤折叠、图片缩略图与放大、文件 512 KiB 分块下载与阅读全文、沙箱 HTML 卡 |
+| M3c | 聊天交互：@提及、排队插话、附件收发（`imageLimits` 门控） |
+| M3d | show_view 卡片：deep-view 0.1.2 组件树（含图表段）像素风绘制，校验不通过降级只读摘要 |
+| M3e | 房间对象：白板任务看板、便签待办、目标条、群进度、群公告条、成员列表 |
+| M3f | Side chat 旁路与 btw 卡（独立计划变更 `windows-pixel-side-chat`） |
+| M4 | 写操作与审批卡片：管控类、审批类、电脑操作请求、模型失败修复卡、邮件发送确认、密钥作答（输入保护）、只读宿主降级、失败处理 |
+| M5 | 音效、离线查看（复用既有缓存与发送队列）、渲染与性能复核、无障碍与 I18n 最终走查 |
+| M6 | macOS 端移植（含 golden test 对齐）；**不并行**，M5 完成后开始；**前提**是 macOS 原生端离线功能已交付 |
+| M7 | Android 端移植（设置开关切换主界面）；**不并行**，M6 完成后开始 |
+
+## 15. 风险与待实测
+
+1. **只读 spike 先行**：需对真实服务实测各端 HTTP 客户端是否带 `Origin`、Host 白名单行为、只读宿主下 `feed` / `room-chat` / `notices` 的可用性，以及 0.4.7 上传路由是否经 dsh 可用。实测结果登记后再动手。**已确认（2026-12-10）**：在 M0 期间对真实 dsh 做一次非改动取证（写类端点只用不存在的 id 或无效参数），结论按 `endpoint-inventory-source` 的实测与源码核对区分登记进 `tech/dsbot-api`。
+2. **端点漂移**：`/api/bot` 是内部接口、无跨版本稳定承诺；一切以 `dsbot-api` 登记清单为准，未知项降级不报错。
+3. **进度来源**：0.4.5 起 `bots[].tasks` 基本退役，进度以 `rooms[].tasks` 与 `live.work.delegations` 为主。
+4. **像素风重写 + v1 全量对等是最大工作量项**：三端各重写一套完整聊天，含 show_view 全部段类型、Markdown、图片与文件。已把 M3 拆成 M3a–M3e 五个可独立验收的子里程碑。**已确认（2026-12-10）：不允许顺延** —— M3b 富渲染与 M3d show_view 卡片都在 v1 内完成，v1 与经典界面全量对等；若进度吃紧须在 spec 里显式登记能力缺口并另立变更，不得默认顺延。第二轮 review 补入的对等漏项（Side chat、沙箱 HTML 卡、电脑操作请求与修复卡、邮件发送确认、外壳能力等）进一步扩大了 Windows 端工作量。
+5. **只做 0.4.7 与 `version-baseline-and-degrade` 的张力**：按 §3.2 例外 2 处理（仍做 `update-check` 与版本提示，不实现旧形态端点）；若评审要求「尽力可用」，需补回 0.4.3- 的提问形态。
+6. **无障碍最小合规**：键盘遍历像素场景已登记豁免；无障碍与 I18n 作为每个计划变更的验收项，收尾再做一次覆盖 HUD、像素场景、聊天面板、卡片与房间 / 成员列表的完整走查（Narrator / VoiceOver / TalkBack）。
+7. **隐私**：预览、消息正文、待办与任务文本不进日志、诊断上报与探针输出；离线内容沿用既有缓存的私有目录与按源隔离。
+8. **三端一致性**：靠共享场景规格 + golden test，不靠各端各写；M0 就要把规格与夹具立起来。前提是规格把平局打破、装箱顺序、比较顺序与推进节拍写成确定性规则（见 §5.5），否则三端会产出同样合法但不同的结果；完整 golden 集在 Windows 走动串门验收时冻结，移植不得早于冻结。
+9. **规模软上限**：单层 >12 房间转横向滚动；极端规模下的行为待验证。
+10. **未登记端点**：`side-*`、`bot-open-part`、`run-stats`、`room-progress` 等经典界面在用的端点未在 `tech/dsbot-api.yaml` 登记，补登记前不满足「以登记清单为唯一依据」，不得先行消费（见 §3.3）。
+11. **双界面长期并存**：每个平台维护两套完整界面，能力会随时间漂移；靠「同一变更、同时交付」规则与处置表约束（见 §3.3）。
+12. **macOS 离线功能未交付**：macOS 目前没有离线查看与离线发送队列，未交付就开始移植会让能力对等无法验收；已定为移植的前置条件。
+13. **Core 没有图片解码能力**：三端 core 都读不了 PNG（Android 运行时也没有 `javax.imageio`），只能读调色板索引的原始位图；图集流水线若只产出 PNG，三端都得自写解码器。
+14. **32 色上限偏紧**：`botColors` 的 light 套占 10 色，加上每种材质的明暗三阶、描边、肤色发型与状态图标色，很可能超限；`pixel-tokens` 里先用真实色板试算，超限时回报需求方决定。
+
+## 16. 前置决策（已定稿）
+
+以下各项在 roadmap 立项后逐条拍板（2026-12-10），已回写进对应里程碑的 `intake_questions`：
+
+- **`tokens.pixel` 色板构成与命名**：地板 / 墙 / 门 / 走廊 / 家具 / 描边 6 组语义色 + 一张小人主色映射表（取 `botColors` 的 light 套）；键名用小写语义名，上限 32 色，色值在 M0 定稿并由校验脚本锁定。
+- **场景规格载体与 golden 序列化约定**：JSON 为唯一载体，显式约定整数坐标、确定性键序与 UTF-8 无 BOM；golden 比较按规范化后的结构而非原始文本。
+- **离线提示**：只在状态条与面包屑提示离线，不在像素场景内画水印；三端统一。
+- **聊天面板字体**：不入库像素字体，用系统等宽字体加整数倍字号，像素感交给面板皮肤。（曾考虑入库开源像素字体，因界面为中英双语而开源像素字体无完整中文字形，改为系统等宽字体。）
+- **渲染方式**：三端统一位图直写并关闭插值（WinUI `WriteableBitmap` / SwiftUI `CGImage` / Compose `ImageBitmap`），保证整数倍放大不模糊；重绘由数据变更与动画状态机驱动。
+
+仍待执行：只读 spike 在 M0 期间对真实 dsh 做非改动取证并登记结论（见 §15 风险 1）。
+
+第二轮 review 后追加（2026-12-10）：
+
+- **对等基线**：漏项全部补入、不作豁免；对等以既有 MUST 逐条处置表为准，豁免只允许经原规格的 delta 显式登记。
+- **golden 基准**：M0 只定规格、输入夹具与少量可手算的期望快照，不立项 Node 参考实现；完整 golden 集在 Windows 走动串门验收时冻结，Windows 实现为参考实现；原型图按手工摆放的场景样例合成。
+- **移植节奏**：不并行。macOS 在 windows-pixel-office 全部完成后开始，Android 在 macos-pixel-office 全部完成后开始。
+- **macOS 离线**：做 macOS 像素办公室之前先确认 macOS 原生端离线功能已交付。
+- **像素资源读取**：三端 core 只读调色板索引的原始位图，不解码 PNG。
+- **双界面交付规则**：由代理定规则，需求方授权；内容见 §3.3。
+- **渲染与无障碍**：渲染循环在第一个计划变更建立；无障碍与 I18n 逐变更验收。
+
+---
+
+## 修订记录
+
+| 版本 | 日期 | 变更 |
+|---|---|---|
+| 初稿 | 2026-12-10 | 需求确认后写出的设计草案 |
+| 修订 1 | 2026-12-10 | 按 review 结论修订：发送失败改 chat-outbox 语义；无障碍改最小合规并登记键盘遍历豁免；远端范围收窄为只做 0.4.7；场景配色改登记 `tokens.pixel` 段；离线改复用既有缓存；聊天面板改像素风重写且 v1 全量对等；补 `update-check`、show_view 卡片、0.4.7 vault 脱敏与 `imageLimits`；新增 §3 与既有规范的对齐与例外登记；M3 拆为 M3a–M3e；I18n 前置到 M1；补家的排序键、串门语义与冲突错位规则；规模改软上限 |
+| 修订 2 | 2026-12-10 | 按 intake 决策收口：§16 由「未决项」改为「前置决策（已定稿）」并补渲染方式；§15 风险 1 补只读 spike 的登记位置；§15 风险 4 由「M3b / M3d 可顺延」改为「不允许顺延」；键盘遍历豁免的措辞由 Canvas 改为像素场景（渲染已定为位图直写） |
+| 修订 3 | 2026-12-10 | 按第二轮 review 与需求方决定修订：对等漏项全部补入并新增 §3.3（处置表、未登记端点补登记、双界面交付规则）、§6.5 外壳能力与快捷键、§6.6 Side chat；golden 改为 M0 只定规格与少量可手算快照、Windows 走动串门验收时冻结完整集；场景规格补确定性规则；像素图集增加调色板索引原始位图、三端 core 不解码 PNG；移植改为不并行；macOS 离线查看以 macOS 原生端离线功能先行交付为前提；渲染循环前移到第一个计划变更、无障碍与 I18n 逐变更验收；回归同步点改为 config.yaml、tech/ci-regression.yaml、AGENTS.md 与 README.md；失败处理补离线排队发送 |

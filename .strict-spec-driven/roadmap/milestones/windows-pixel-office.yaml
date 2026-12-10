@@ -1,0 +1,88 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  windows-pixel-office:
+    title: Windows 原生：像素办公室
+order: 2700
+goal: 在 windows/ 下实现像素办公室的 Windows 原生端：设置开关切换主界面为像素办公室（与经典界面共享同一 harness 会话与 feed 订阅，切换不重连），三级导航（整栋楼缩略总览、楼层视图、房间内部），只读场景与走动串门，像素风重写的完整聊天、房间对象看板、写操作与审批卡片，以及音效与离线查看收尾。对等以既有 MUST 逐条处置表为准，本轮 review 补入的漏项（Side chat 旁路、电脑操作请求与模型失败修复卡、邮件发送确认、沙箱 HTML 卡与 show_view 图表段、分段切换与运行统计与 Bot 间消息、群进度、未读已读状态、搜索与「需要你」汇总、桌面命令与快捷键）全部在范围内；性能（事件驱动重绘与不可见暂停）与无障碍最小合规从第一个变更起建立、逐变更验收。场景纯逻辑下沉 windows/Core 并读取 pixel-office-assets 产出的场景规格、调色板索引原始位图与帧清单；完整 golden 集在 windows-pixel-walk 验收时冻结，Windows 实现是三端参考实现。
+scope:
+  in:
+    - 设置里一个开关切换主界面为像素办公室；同一时间只显示一个界面；与经典界面共享同一 harness 会话与 feed 订阅，切换不重连、不闪断
+    - windows/Core 场景纯逻辑：场景模型（楼层等于分组、房间等于群、未归组进开放工位区）、房间装箱布局、网格 A 星寻路、状态到表现映射、冲突错位规则、调色板索引原始位图与帧清单读取（不解码 PNG）、tokens.pixel 常量；读取 testdata/pixel-office/ 的输入夹具并断言与期望场景快照一致，完整 golden 集在 windows-pixel-walk 验收时冻结
+    - 只读骨架：像素资源打包接线（csproj Content 项随 dotnet publish 进入安装包）；连接含 update-check 与版本提示、state 与 feed 同步（since 加 live 增量、unchanged 零负载、SSE 续传与轮换、指数退避）、缩略总览、楼层视图、点房间进房间；WriteableBitmap 位图直写并关闭插值的渲染与事件驱动重绘（窗口不可见时暂停）从本阶段建立；外壳能力与经典界面等价：搜索（Ctrl+K）、「需要你」汇总（Ctrl+1）、按 harness 主机隔离的本机未读已读状态、应用内提醒横幅、既有桌面命令与快捷键的等价入口
+    - 走动与串门：委派驱动、工作目标房间变化、被加入群、被移出群；小人状态机（空闲、行走、工作中、群内发言、等你处理、暂停、异常、完成）；楼层视图小人头顶只画状态图标（形状加颜色双重区分）
+    - 像素风重写的完整聊天：历史分页、接收与发送图片与附件、@提及、引用其他聊天摘要、忙碌时排队插话、show_view 卡片全部段类型（含图表段）、Markdown 表格、工具步骤折叠、轮次事件系统行、分段切换与新建分段、运行统计、Bot 间消息、离底时的新消息计数与回到最新、长消息阅读全文、Side chat 旁路与 btw 卡、沙箱 HTML 卡；私聊与房间共用同一套像素聊天组件
+    - 房间对象：白板任务看板（rooms[].tasks 的目标、状态、进度、受阻原因、最近备注，可加备注与取消）、便签墙群待办（勾选、增删、清已完成）、目标条群目标与阶段、群进度、群公告条、成员列表与各自状态；任务进度仅房间内可见
+    - 写操作与审批卡片：聊天发送走 chat-outbox 与离线排队语义（具体以 offline-outbox 归档后的规格为准；在线失败从不自动重发，手动重试只发一次并复用同一 requestId）、待办与任务备注、停止与恢复、Bot 提问、工具审批、密钥请求（按交付方式：vault 用 PasswordBox，ref 与 file 多行原样提交，均不回显）、连接器请求、学习审批、浏览器交接、show_view 关闭与富渲染作答、电脑操作请求（computer-app-answer 与 computer-stop）、模型失败修复卡（new-part、换模型、重试与找回会话）、邮件发送确认（mail-send-answer）；只读宿主下写入口禁用并提示
+    - 音效（代码合成 8-bit，静音开关在设置页）、离线查看（复用既有 SqliteOfflineCacheStore 与离线发送队列存储，不新增存储）；无障碍最小合规与 I18n 中英双语作为每个计划变更的验收项而非收尾项
+    - 场景只读字段与写端点以 tech/dsbot-api 登记清单为唯一依据；连接与鉴权沿用 exact-path-construction、auth-cookie-and-host、hello-capabilities、incremental-sync；core 测试夹具为真实响应的脱敏副本（fixtures-sanitized）
+  out:
+    - macOS 与 Android 端实现（由 macos-pixel-office、android-pixel-office 承接）
+    - Electron 端 src/ 的任何变化
+    - 像素资源定义、atlas 生成脚本与场景规格本身（由 pixel-office-assets 承接）
+    - 手动拖拽串门；像素场景色板随明暗主题切换；为 DS-Bot 0.4.3 及更早远端实现旧形态端点
+    - 0.4.5 起退役的后台任务入口（bot-move-to-background、bot-stop-task、bot-task-send 恒回 bot/unsupported）
+    - 键盘遍历像素场景内的房间与小人（登记例外；缩略总览房间列表与房间内成员列表为原生列表，承载相同信息与入口）；不豁免 HUD、聊天面板、卡片与列表
+    - 沙箱 HTML 卡内容的像素风重绘：HTML 卡沿用既有沙箱 WebView2 宿主与 windows-native-charts-and-sandbox-html 的隔离要求
+    - Node 版场景参考实现，以及为像素办公室复制业务逻辑：像素办公室与经典界面共享同一会话、控制器与 core，差异只在视图层
+done_criteria:
+  - 设置开关可在像素办公室与经典界面间切换，切换不重连、不闪断；缩略总览、楼层视图、房间内部三级导航可用且每级有面包屑或返回；单层超过 12 个房间时该行转横向滚动
+  - 连接真实 0.4.7 远端：房间、小人、楼层与状态图标与团队数据一致；小人按委派、工作目标房间变化与群成员变化走动串门；远端版本与基准不一致时显示版本提示
+  - 房间内聊天与经典界面能力对等，并以既有 MUST 逐条处置表逐项核对通过：历史分页、图片与附件收发、@提及、引用其他聊天摘要、排队插话、show_view 卡片（含图表段）、Markdown 表格、工具步骤折叠、轮次事件系统行、分段切换与新建分段、运行统计、Bot 间消息、Side chat 旁路与 btw 卡、沙箱 HTML 卡；发送失败显示未发送点按重试且在线失败的发送从不自动重发，离线排队与联网补发以 offline-outbox 归档后的规格为准
+  - 房间对象可点开并完成写操作：任务看板加备注与取消、群待办勾选增删清、群目标与阶段与群进度查看、群公告条、成员列表；审批卡片可在像素办公室内直接作答（含 Bot 提问、工具审批、密钥请求的输入保护、电脑操作请求、模型失败修复卡、邮件发送确认）；只读宿主下写入口禁用并提示
+  - windows/Core 的 dotnet test 覆盖场景纯逻辑并读取 testdata/pixel-office/ golden 夹具断言输出一致；完整 golden 集（全部输入夹具的期望场景快照）已在 windows-pixel-walk 验收时冻结并入库；tokens.pixel 常量有逐项锁定单测；完整回归命令在本机通过
+  - English 模式下像素办公室所有可见文案为英文且无未本地化中文；全部仅图标按钮与状态指示具备 AutomationProperties.Name；状态不只靠颜色；系统开启减少动态效果时行走、气泡跳动与镜头推近动画停掉
+  - '连接与鉴权符合既有标准：路径按 exact-path-construction 构造（去尾部斜杠再拼子路径，405 加 Allow: GET, HEAD 识别为路径构造缺陷）、Host 受信且不带跨站 Origin、401 判会话失效与 403 判 Host 或 Origin 被拒、cookie 只存 App 私有存储且不进日志与诊断上报'
+  - 降级规则生效：字段缺失一律不显示不报错；未知端点显示此远端版本不支持；群轮次 running 与 speaking 兼容布尔加单值与旧数组形态；0.4.5+ 退役端点不提供入口；错误信息不含原始用户输入与可能带凭据的 URL
+  - 发布口径已登记：Windows 安装包走现有打包与发布流程，版本号仍只登记在仓库根 package.json，不引入第二版本来源
+  - 外壳能力与经典界面等价：搜索（Ctrl+K）、「需要你」汇总（Ctrl+1）、按 harness 主机隔离并跨重启保持的未读已读状态、应用内提醒横幅可用；既有桌面命令与快捷键表逐条在像素办公室下有等价入口，映射表落在 spec 中
+  - 像素资源随 dotnet publish 进入应用输出目录并出现在正式安装包中；安装后像素场景与开发机渲染一致（整数倍放大不模糊）
+intake_questions:
+  - id: offline-watermark
+    question: 离线时像素场景是否显示离线水印？
+    context: 设计文档 §16 未决项 3：断线或 harness 不可达时保留上次画面并提示离线，但像素场景本身是自绘画面，水印会破坏风格一致性，只在状态条提示则可能被忽略。
+    impact: 影响离线场景的视觉一致性与可发现性；一旦定稿，三端都要照做。
+    recommendation: 已确认（2026-12-10）：只在状态条与面包屑提示离线，不在像素场景内画水印，保持场景风格统一；三端照此执行。
+  - id: windows-canvas-rendering
+    question: WinUI 3 上像素场景用什么渲染方式？
+    context: 像素场景是 16px 瓦片与 32x48 小人的整数倍放大自绘，WinUI 3 可用 Canvas 2D 逐帧绘制或 WriteableBitmap 直接写像素；两者在整数倍缩放、像素不模糊与事件驱动重绘的实现成本不同。
+    impact: 决定渲染层实现、事件驱动重绘与后台暂停的落地方式，以及无障碍豁免范围的准确性。
+    recommendation: 已确认（2026-12-10）：三端统一位图直写并关闭插值；Windows 用 WriteableBitmap 或等效位图直写保证整数倍放大不模糊；重绘由数据变更与动画状态机驱动，窗口不可见时暂停。
+  - id: m3-deferral
+    question: M3b 富渲染与 M3d show_view 卡片是否允许顺延？
+    context: 设计文档 §15 风险 4：像素风重写加 v1 全量对等是最大工作量项，M3 已拆成 M3a 至 M3e 五个可独立验收的子里程碑；M3b 含 Markdown 表格、图片与文件分块下载，M3d 含 deep-view 0.1.2 全部段类型的像素风绘制。
+    impact: 决定里程碑内的优先级与验收口径；顺延需要在 spec 里显式记录能力缺口。
+    recommendation: 已确认（2026-12-10）：不允许顺延。M3b 富渲染与 M3d show_view 卡片都在 v1 内完成，像素办公室 v1 与经典界面全量对等。
+  - id: parity-baseline
+    question: 「与经典界面能力对等」以什么为准？
+    context: 初版对等清单是手工枚举的，对照 specs/windows-app.yaml 漏掉了 Side chat 旁路、电脑操作请求与模型失败修复卡、邮件发送确认、沙箱 HTML 卡与 show_view 图表段、分段切换与运行统计与 Bot 间消息、群进度、未读已读状态、搜索与「需要你」汇总、桌面命令与快捷键。
+    impact: 决定 v1 的验收范围与工作量，以及漏项是在规划期补入还是在验收期返工。
+    recommendation: 已确认（2026-12-10）：漏项全部补入，不作豁免；对等以 pixel-specs-and-tech 产出的既有 MUST 逐条处置表为准，豁免只允许经原规格的 delta 显式登记。
+planned_changes: {}
+dependencies:
+  - windows-native-foundation 与 windows-native-chat 已完成（连接、会话、feed、聊天与卡片的既有实现可复用其传输与会话层）
+  - dsbot-compat-047 里程碑已完成（DS-Bot 0.4.7 基线）
+  - pixel-office-assets 里程碑完成（像素定义、原始位图与 PNG 预览、帧清单、场景规格、golden 输入夹具、既有 MUST 逐条处置表与补登记的端点清单就位）
+  - offline-viewing 已归档；offline-outbox 归档后其 chat-outbox 与 windows-bot-chat-outbox-retry 规格是像素聊天发送语义的依据，相关计划变更在它归档后再 propose
+risks:
+  - 像素风重写聊天与审批面板是最大工作量项：WinUI 3 上要重做一套完整聊天，含 show_view 全部段类型的像素风原生绘制与畸形降级、Markdown 表格、图片缩略图与放大、文件 512 KiB 分块下载
+  - WinUI 3 只能在 Windows 上构建：界面改动依赖 Windows 宿主或 CI 产物验证；可测逻辑须尽量下沉 windows/Core 以便在 Linux 覆盖
+  - 场景逻辑是 Kotlin、C#、Swift 三份实现之一：必须读取同一份场景规格与 golden 夹具，输出漂移即挂回归
+  - 0.4.7 vault 脱敏会删除 mentionRefs：@ 高亮必须按实际下发的 mentionRefs 渲染，不得假定其存在或与原文等长
+  - 离线复用既有 SqliteOfflineCacheStore：须沿用按源隔离、不保存 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建
+  - hello capabilities 里没有 0.4.3+ 的提问、暂停、队列插话、暂存附件等能力名，只能按 state 与 live 字段存在门控；字段缺失时若误判为远端不支持会隐藏整类入口
+  - 补入的对等漏项扩大了 Windows 端工作量：Side chat、沙箱 HTML 卡、电脑操作请求与模型失败修复卡、邮件发送确认、外壳能力各自需要像素风视图与对应用例；处置表若仍有遗漏，会在验收时才暴露
+  - 双界面长期并存：经典界面与像素办公室各自演进会出现能力漂移，依赖同一变更、同时交付的规则与处置表约束
+  - 离线排队发送的规格仍在变动：offline-outbox 尚未归档，像素聊天必须以它归档后的规格为准，提前 propose 会按旧语义实现
+status: proposed
+notes:
+  - 2026-12-10 用户确认：交付顺序为先 Windows、后 macOS、最后 Android；桌面端为单窗口开关式切换
+  - 设计依据：docs/pixel-office-design.md 的 §14 里程碑 M1 至 M5、§5 场景模型、§6 交互、§8 渲染与性能、§9 音效、§10 离线、§11 语言
+  - I18n 从本里程碑的第一个计划变更起就接入，不做收尾项
+  - 2026-12-10 review 补漏：补入连接与鉴权、hello capabilities 门控、notices 与 inbox 等场景字段、降级规则与错误脱敏要求
+  - 2026-12-10 review 补漏：补入发布口径、错误脱敏与 one-time-secret-display 相关要求
+  - 2026-12-10 intake 决策：离线只在状态条与面包屑提示、不在场景内画水印；M3b 与 M3d 不允许顺延，v1 与经典界面全量对等；渲染方式三端统一位图直写并关闭插值
+  - 2026-12-10 第二轮 review 决策：漏项全部补入并新增 windows-pixel-side-chat 计划变更；事件驱动重绘与不可见暂停并入 windows-pixel-readonly-shell，无障碍与 I18n 改为逐变更验收；windows-pixel-readonly-shell 增加 pixel-specs-and-tech 依赖；完整 golden 集在 windows-pixel-walk 验收时冻结；移植不并行，macOS 在本里程碑全部完成后才开始
+details: 分变更：1) windows-pixel-readonly-shell（设置开关与主界面切换、像素资源打包接线、连接与 update-check、state 与 feed 同步、缩略总览、楼层视图、点房间进房间、位图直写渲染与事件驱动重绘、搜索与「需要你」汇总与未读已读状态与应用内提醒横幅、桌面命令与快捷键的等价入口、I18n 与无障碍接入、Core 场景模型与 golden 夹具）；2) windows-pixel-walk（寻路、门、委派驱动、状态图标、冲突错位规则、小人状态机、冻结完整 golden 集）；3) windows-pixel-chat-core（纯文本消息、历史分页、chat-outbox 与离线排队发送、轮次事件系统行、分段切换与新建分段、运行统计、Bot 间消息）；4) windows-pixel-chat-rich（Markdown 表格与任务列表与代码块、工具步骤折叠、图片缩略图与放大、文件 512 KiB 分块下载与阅读全文、沙箱 HTML 卡）；5) windows-pixel-chat-interaction（@提及、引用其他聊天摘要、排队插话、附件收发与 imageLimits 门控）；6) windows-pixel-side-chat（Side chat 旁路与 btw 卡）；7) windows-pixel-view-cards（deep-view 0.1.2 组件树含图表段的像素风绘制，校验不通过降级只读摘要）；8) windows-pixel-room-objects（白板任务看板、便签待办、目标条、群进度、群公告条、成员列表）；9) windows-pixel-write-approvals（管控类、审批类、电脑操作请求与模型失败修复卡与邮件发送确认、密钥作答与输入保护、只读宿主降级、失败处理）；10) windows-pixel-polish（音效、离线查看、渲染与性能复核、无障碍与 I18n 最终走查、发布口径）。任务进度只在房间内可见，楼层与总览只显示状态图标与等待角标。

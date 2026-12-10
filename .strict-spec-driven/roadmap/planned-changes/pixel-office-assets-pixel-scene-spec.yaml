@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-scene-spec
+  milestone: pixel-office-assets
+status: planned
+summary: 建立跨端中立场景规格与 golden 输入夹具：三端 core 共读同一份确定性的布局、寻路、状态映射、错位规则与降级规则；期望快照只固定少量可手算样例，完整 golden 集在 Windows 端验收时冻结
+details: 仓库放一份中立的场景规格，定义：层级模型（楼层等于分组 sections[]、房间等于群 rooms[]、未归组与私聊 Bot 进开放工位区）；家的确定规则（先取 sectionId 所在楼层中含它的群；该楼层没有则取所属群中 roomId 字典序最小者所在楼层；不属于任何群则住开放工位区）；房间按成员数自动装箱布局与走廊连通各房门；网格 A 星寻路与门作为房间与走廊的连通点；串门触发与语义（委派取 startedAt 最新者、工作目标房间变化、被加入群走到该房间、被移出群走回家）；同一格冲突按 botId 字典序优先占位、后者沿路径错开一格等待、同房间工位按成员顺序固定分配；状态到表现映射（空闲、行走、工作中、群内发言、等你处理、暂停、异常、完成）；规模软上限（单层超过 12 个房间时缩略总览转横向滚动，不做分页）。确定性规则：场景是 state、live、上一场景与 tick 的纯函数，走动、等待与错位按固定节拍推进，不依赖墙钟时间；A 星的启发式、邻居展开顺序与开放集的平局打破顺序、房间装箱的处理顺序都写成唯一规则；字典序定义为按 Unicode 码点（等价于 UTF-8 字节序）逐字符比较，不得使用区域敏感或规范等价比较。三份独立实现只有在规格不留实现自定的余地时才能逐项一致，否则会产出同样合法但不同的结果。降级规则同样写进规格：字段缺失一律不显示不报错；懒创建字段 rooms[].todos 与 rooms[].tasks 不按缺失判定远端不支持（字段存在或 hello 握手成功即显示入口、缺失按空状态呈现、仅 LEGACY 且缺失时隐藏）；未知端点（bot/not-found 且 message 含 Unknown endpoint）显示此远端版本不支持；成员名称与颜色以名册 state.bots 为先、条目值为后备，两者都缺显示通用某个 Bot 且不显示原始 session id；群轮次 running 与 speaking 同时兼容布尔加单值与旧的数组形态；0.4.5 起退役端点 bot-move-to-background、bot-stop-task、bot-task-send 恒回 bot/unsupported 且 live.work.canBackground 恒空对象、bots[].tasks 基本不出现，像素办公室不提供后台任务入口。testdata/pixel-office/ 放输入 state 与 live 快照及少量可手算的期望场景快照，与 testdata/dsbot/ 同级，三端 core 共读。夹具分两类：形态夹具须为真实响应的脱敏副本（token、cookie、密钥字段替换占位值、对话内容为合成文本、结构与字段形态原样保留）；规则夹具以真实形态为模板做合成变体，覆盖真实快照未必出现的规则（被移出群、同格冲突、跨层委派、单层超过 12 个房间、主 Bot 专属造型等）。期望快照的口径（已确认，2026-12-10）：只固定少量可手算的样例（家的判定、简单装箱与一条最短路径）；完整 golden 集不在本变更产出，由 windows-pixel-walk 验收时以 Windows 实现产出并冻结，不立项 Node 版场景参考实现。序列化约定已确认（2026-12-10）：JSON 为唯一载体，显式约定整数坐标、确定性键序与 UTF-8 无 BOM，golden 比较按规范化后的结构而非原始文本；须跨 Kotlin、C#、Swift 三端稳定可读。验收：规格与夹具可被三端 core 无歧义读取，少量可手算的期望快照已固定。
+depends_on:
+  - pixel-tokens

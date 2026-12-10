@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: macos-pixel-scene
+  milestone: macos-pixel-office
+status: planned
+summary: macOS 端场景移植：像素资源打包接线、Core 场景纯逻辑与 golden 对齐、连接与鉴权、设置开关切换、三级导航、位图直写渲染与事件驱动重绘、走动串门与状态图标
+details: macos/Core（纯 Foundation 的 DshCore）实现场景纯逻辑：场景模型、房间装箱布局、网格 A 星寻路（按场景规格的确定性规则）、状态到表现映射、冲突错位规则、调色板索引原始位图与帧清单读取（纯 Foundation 没有 PNG 解码器，不解码 PNG）、tokens.pixel 强类型常量及其逐项锁定单测；读取 testdata/pixel-office/ 的 golden 夹具并断言输出与 Windows 端在 windows-pixel-walk 冻结的同一份期望快照一致；测试夹具须为真实响应的脱敏副本。macos/App（SwiftUI，最低 macOS 14）：像素资源打包接线——scripts/macos-package.mts 把原始位图与帧清单带入 .app 的 Contents/Resources，App 层读出字节交给 macos/Core；设置开关切换主界面为像素办公室，与经典界面共享同一 harness 会话与 feed 订阅且切换不重连；连接与鉴权与 Windows 端一致（POST /api/bot 信封、exact-path-construction 去尾部斜杠再拼子路径、Host 受信且不带跨站 Origin、401 判会话失效与 403 判 Host 或 Origin 被拒、cookie 只存 App 私有存储且不进日志与诊断上报）；连接含 update-check 与版本提示；state 与 feed 同步（since 加 live 增量、unchanged 零负载、SSE 帧 id 续传与轮换、指数退避上限 60s）；hello capabilities 作为新能力唯一门控来源，0.4.3+ 无能力名的能力按字段存在门控；三级导航（缩略总览、楼层视图、房间内部）；走动串门与状态图标；楼层视图小人头顶只画状态图标；房间内说话气泡文本只在内存流转；降级规则与 Windows 端一致（字段缺失不显示不报错、未知端点显示此远端版本不支持、群轮次 running 与 speaking 兼容布尔加单值与旧数组形态）。渲染方式（已确认）：CGImage 位图直写并关闭插值，保证整数倍放大不模糊；渲染循环在本变更建立：重绘由数据变更与动画状态机驱动，窗口不可见时暂停；大地图只绘制可见区域。外壳能力：搜索（⌘K 聚焦）、按 team-read-state 的未读已读（macOS 以条目选中为已读条件）、应用内提醒，以及既有菜单与快捷键（macos-app-menus-and-shortcuts）在像素办公室下的等价入口；macOS 经典界面与 Windows 经典界面表述不同的 MUST（如独立的「需要你」汇总页在 macOS 已被行内提示取代）在既有 MUST 逐条处置表中逐条登记后实现。I18n 中英双语。无障碍验收（本里程碑逐变更执行）：新增的全部仅图标按钮与状态有可读的辅助功能标签（与悬停提示一致），状态不只靠颜色表达，English 模式下无未本地化中文，系统开启减少动态效果时本变更新增的动画停掉并以静态帧呈现。验收：swift test --package-path macos/Core 通过且 golden 输出与 Windows 端冻结的期望快照一致；像素资源出现在 .app 的 Contents/Resources 中；在 macOS 上运行行为与 Windows 端一致。
+depends_on:
+  - windows-pixel-polish
