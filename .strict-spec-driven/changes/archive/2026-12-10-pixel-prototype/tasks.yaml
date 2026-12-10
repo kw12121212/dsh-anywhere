@@ -1,0 +1,46 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-prototype
+sections:
+  Implementation:
+    author-prototype-samples:
+      text: 写两份手工摆放的场景样例 testdata/pixel-office/prototype/floor-sample.json 与 room-sample.json：瓦片地图、房间包围盒、家具、可点对象、小人位置与朝向、状态、是否说话、面板与 HUD 示意块、放大倍数、主题与允许色集合；对象键按码点升序书写，坐标一律整数。
+      status: complete
+    fix-manifest-part-ids:
+      text: 修 scripts/pixel-atlas.mts 的清单组装：character.layouts[].part 写成 images 的完整 id（含 part. 前缀），layoutShape 文案同步说明；用 --write 重新生成 assets/pixel/generated/ 产物并确认既有 atlas 校验与单测通过。
+      status: complete
+    implement-prototype-composer:
+      text: 实现 scripts/pixel-prototype.mts 的合成：读样例与 assets/pixel/generated/ 的 atlas.bin 与 frames.json，复用 scripts/pixel-atlas.mts 的导出函数按清单叠层小人并替换保留槽位，按样例顺序贴图、整数倍放大、用 sharp 写 PNG；--write 生成并写入 4 张原型图。
+      status: complete
+    implement-prototype-validator:
+      text: 实现 scripts/pixel-prototype.mts 的默认校验模式：重新合成并与入库 PNG 的解码像素逐像素比较，断言放大倍数为正整数、整图每个像素属于样例声明的允许色集合、样例引用的瓦片与图标与姿态帧与外观变体都存在于帧清单；任一违例非零退出。
+      status: complete
+    write-prototype-images:
+      text: 用 --write 生成并入库 4 张原型图：楼层视图与房间内部各 light 与 dark 一版。
+      status: complete
+    wire-regression-command:
+      text: 用 strict-spec-cli config-edit --regression-command 在完整回归命令尾部追加 node scripts/pixel-prototype.mts，并同步 AGENTS.md 的命令副本与常用命令行。
+      status: complete
+    record-style-review:
+      text: 把需求方的风格评审结论记录为 questions.yaml 的已解决条目，并按回写边界把改动落到 assets/pixel 定义、tokens.pixel 既有键色值与 scene-spec.json 未锁定内容；边界外的改动登记为新计划变更。
+      status: complete
+  Testing:
+    prototype-unit-tests:
+      text: 为 scripts/pixel-prototype.mts 写单元测试：样例引用不存在的瓦片、图标、姿态帧或外观变体时报违例；入库图被改动一个像素时报违例；出现允许色集合外的颜色时报违例；放大倍数不是正整数时报违例；删除样例里的某个元素后合成结果随之变化。
+      status: complete
+      command: npx vitest run scripts/pixel-prototype.test.mts
+  Verification:
+    verify-prototype-images:
+      text: 运行原型校验，确认 4 张入库原型图可由样例与定义复现且满足整数倍放大与允许色集合。
+      status: complete
+      command: node scripts/pixel-prototype.mts
+    verify-existing-pixel-validators:
+      text: 回写定义后确认既有像素校验仍全部通过。
+      status: complete
+      command: node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts
+    run-full-regression:
+      text: 跑完整回归取证，确认原型校验与既有回归全部通过且工作树未在运行期间变化。
+      status: complete
+      command: strict-spec-cli evidence-run pixel-prototype

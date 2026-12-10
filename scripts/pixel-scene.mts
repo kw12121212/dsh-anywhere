@@ -63,7 +63,7 @@ export const REQUIRED_RULE_PARAMS: Readonly<Record<string, Readonly<Record<strin
   'model-tick': { initialTick: 0, step: 1 },
   'model-home-resolution': { step1: 'floor-of-bot-has-room', step2: 'min-room-id-global', step3: 'open-floor', tieBreak: 'room-id-codepoint-asc' },
   'layout-grid-coordinates': { originX: 0, originY: 0, tileSize: 16 },
-  'layout-room-size': { minSeatRows: 1, seatColumnStride: 2, seatColumns: 2, seatRowStride: 2, wallThickness: 1 },
+  'layout-room-size': { minSeatRows: 1, seatColumnStride: 2, seatColumns: 2, seatRowStride: 5, wallThickness: 1 },
   'layout-room-order': { order: 'room-id-codepoint-asc' },
   'layout-row-packing': { corridorWidth: 1, leftCorridorX: 0, rowWidth: 48 },
   'layout-row-top': { firstRowTop: 0 },

@@ -121,9 +121,9 @@
       "char": "a",
       "name": "corridor.light",
       "rgba": [
-        188,
-        191,
-        198,
+        143,
+        152,
+        168,
         255
       ]
     },
@@ -132,9 +132,9 @@
       "char": "b",
       "name": "corridor.base",
       "rgba": [
-        154,
-        158,
-        167,
+        111,
+        120,
+        137,
         255
       ]
     },
@@ -143,9 +143,9 @@
       "char": "c",
       "name": "corridor.dark",
       "rgba": [
-        118,
-        122,
-        132,
+        83,
+        91,
+        106,
         255
       ]
     },
@@ -1217,7 +1217,7 @@
         "y": 47
       }
     },
-    "layoutShape": "方向 → 槽位数组（定义里的 slots 包装已在编译时拍平）",
+    "layoutShape": "方向 → 槽位数组（定义里的 slots 包装已在编译时拍平；part 已展开为 images 的完整 id，含 part. 前缀）",
     "variants": {
       "hair": [
         "a",
@@ -1249,31 +1249,31 @@
       "down": [
         {
           "slot": "legBack",
-          "part": "leg.{dir}",
+          "part": "part.leg.{dir}",
           "dx": 11,
           "dy": 30
         },
         {
           "slot": "legFront",
-          "part": "leg.{dir}",
+          "part": "part.leg.{dir}",
           "dx": 16,
           "dy": 30
         },
         {
           "slot": "armBack",
-          "part": "arm.{dir}",
+          "part": "part.arm.{dir}",
           "dx": 7,
           "dy": 19
         },
         {
           "slot": "torso",
-          "part": "torso.{dir}.{body}",
+          "part": "part.torso.{dir}.{body}",
           "dx": 10,
           "dy": 18
         },
         {
           "slot": "vest",
-          "part": "vest.{dir}",
+          "part": "part.vest.{dir}",
           "dx": 10,
           "dy": 18,
           "requires": {
@@ -1282,7 +1282,7 @@
         },
         {
           "slot": "main",
-          "part": "main.{dir}",
+          "part": "part.main.{dir}",
           "dx": 10,
           "dy": 18,
           "requires": {
@@ -1291,25 +1291,25 @@
         },
         {
           "slot": "armFront",
-          "part": "arm.{dir}",
+          "part": "part.arm.{dir}",
           "dx": 21,
           "dy": 19
         },
         {
           "slot": "head",
-          "part": "head.{dir}",
+          "part": "part.head.{dir}",
           "dx": 9,
           "dy": 4
         },
         {
           "slot": "hair",
-          "part": "hair.{dir}.{hair}",
+          "part": "part.hair.{dir}.{hair}",
           "dx": 8,
           "dy": 3
         },
         {
           "slot": "hat",
-          "part": "hat.{dir}",
+          "part": "part.hat.{dir}",
           "dx": 9,
           "dy": 3,
           "requires": {
@@ -1318,7 +1318,7 @@
         },
         {
           "slot": "prop",
-          "part": "prop.{prop}",
+          "part": "part.prop.{prop}",
           "dx": 20,
           "dy": 24,
           "requires": {
@@ -1329,31 +1329,31 @@
       "up": [
         {
           "slot": "legBack",
-          "part": "leg.{dir}",
+          "part": "part.leg.{dir}",
           "dx": 11,
           "dy": 30
         },
         {
           "slot": "legFront",
-          "part": "leg.{dir}",
+          "part": "part.leg.{dir}",
           "dx": 16,
           "dy": 30
         },
         {
           "slot": "armBack",
-          "part": "arm.{dir}",
+          "part": "part.arm.{dir}",
           "dx": 7,
           "dy": 19
         },
         {
           "slot": "torso",
-          "part": "torso.{dir}.{body}",
+          "part": "part.torso.{dir}.{body}",
           "dx": 10,
           "dy": 18
         },
         {
           "slot": "vest",
-          "part": "vest.{dir}",
+          "part": "part.vest.{dir}",
           "dx": 10,
           "dy": 18,
           "requires": {
@@ -1362,7 +1362,7 @@
         },
         {
           "slot": "main",
-          "part": "main.{dir}",
+          "part": "part.main.{dir}",
           "dx": 10,
           "dy": 18,
           "requires": {
@@ -1371,25 +1371,25 @@
         },
         {
           "slot": "armFront",
-          "part": "arm.{dir}",
+          "part": "part.arm.{dir}",
           "dx": 21,
           "dy": 19
         },
         {
           "slot": "head",
-          "part": "head.{dir}",
+          "part": "part.head.{dir}",
           "dx": 9,
           "dy": 4
         },
         {
           "slot": "hair",
-          "part": "hair.{dir}.{hair}",
+          "part": "part.hair.{dir}.{hair}",
           "dx": 8,
           "dy": 3
         },
         {
           "slot": "hat",
-          "part": "hat.{dir}",
+          "part": "part.hat.{dir}",
           "dx": 9,
           "dy": 3,
           "requires": {
@@ -1398,7 +1398,7 @@
         },
         {
           "slot": "prop",
-          "part": "prop.{prop}",
+          "part": "part.prop.{prop}",
           "dx": 20,
           "dy": 24,
           "requires": {
@@ -1409,31 +1409,31 @@
       "left": [
         {
           "slot": "legBack",
-          "part": "leg.{dir}",
+          "part": "part.leg.{dir}",
           "dx": 14,
           "dy": 30
         },
         {
           "slot": "legFront",
-          "part": "leg.{dir}",
+          "part": "part.leg.{dir}",
           "dx": 12,
           "dy": 30
         },
         {
           "slot": "armBack",
-          "part": "arm.{dir}",
+          "part": "part.arm.{dir}",
           "dx": 15,
           "dy": 19
         },
         {
           "slot": "torso",
-          "part": "torso.{dir}.{body}",
+          "part": "part.torso.{dir}.{body}",
           "dx": 10,
           "dy": 18
         },
         {
           "slot": "vest",
-          "part": "vest.{dir}",
+          "part": "part.vest.{dir}",
           "dx": 10,
           "dy": 18,
           "requires": {
@@ -1442,7 +1442,7 @@
         },
         {
           "slot": "main",
-          "part": "main.{dir}",
+          "part": "part.main.{dir}",
           "dx": 10,
           "dy": 18,
           "requires": {
@@ -1451,25 +1451,25 @@
         },
         {
           "slot": "armFront",
-          "part": "arm.{dir}",
+          "part": "part.arm.{dir}",
           "dx": 12,
           "dy": 19
         },
         {
           "slot": "head",
-          "part": "head.{dir}",
+          "part": "part.head.{dir}",
           "dx": 9,
           "dy": 4
         },
         {
           "slot": "hair",
-          "part": "hair.{dir}.{hair}",
+          "part": "part.hair.{dir}.{hair}",
           "dx": 8,
           "dy": 3
         },
         {
           "slot": "hat",
-          "part": "hat.{dir}",
+          "part": "part.hat.{dir}",
           "dx": 9,
           "dy": 3,
           "requires": {
@@ -1478,7 +1478,7 @@
         },
         {
           "slot": "prop",
-          "part": "prop.{prop}",
+          "part": "part.prop.{prop}",
           "dx": 6,
           "dy": 24,
           "requires": {
@@ -2151,7 +2151,7 @@
   },
   "checksums": {
     "atlas.bin": "sha256:1655f3253120028aa7200820f21301df25e2e702e33717eed69a9160177bb92d",
-    "atlas.png": "sha256:fa11d0c67b4040c14ca1b194f629c4af5c3a5babc3dc466eb7d59ac3ada882d1"
+    "atlas.png": "sha256:58f250941860c7c300384197de9471aa0d76d4cfeb312bb0a717b60ffaf6df94"
   },
   "checksumBasis": {
     "atlas.bin": "file-bytes",

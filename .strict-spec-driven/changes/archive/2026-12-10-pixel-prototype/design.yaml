@@ -1,0 +1,80 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-prototype
+approach:
+  - 合成脚本只做贴图：读样例，从 assets/pixel/generated/atlas.bin 与 frames.json 取调色板索引位图与图像条目，按样例声明的绘制顺序把瓦片、家具、小人、状态图标、气泡、面板与 HUD 示意块贴到整数坐标画布，按样例的放大倍数整数倍放大，再用 sharp 写 PNG；小人按帧清单的 layouts、deltas、bob、flip、showProp 与保留槽位 ramps 叠层，外观变体按清单 derivation 的哈希与关键词规则解析。
+  - 样例是唯一的场景来源：楼层与房间的瓦片地图、房间包围盒、家具、可点对象、小人位置与朝向、状态、是否说话、面板与 HUD 示意块、放大倍数、主题与允许色集合全部写在样例 JSON 里；脚本不推导房间尺寸、不排工位、不寻路，也不读场景规格的布局规则。
+  - 原型图入库并可复现：--write 生成 4 张 PNG 并入库 testdata/pixel-office/prototype/，默认校验模式在内存里重新合成并与入库 PNG 的解码像素逐像素比较，同时断言放大倍数、允许色集合与样例引用合法性，任一违例非零退出。
+decisions:
+  prototype-sample-composed:
+    decision: 原型图只由脚本按手工摆放的样例合成，脚本不含装箱布局与寻路，也不读场景规格的布局规则。
+    rationale: 里程碑已定 Windows 实现为场景逻辑参考实现且不立项 Node 参考实现；原型脚本一旦实现布局就会变成第四份场景逻辑实现，并让原型图被误读为规格产出。
+  prototype-reuse-atlas-module:
+    decision: 原型脚本读入库的 frames.json 与 atlas.bin（与三端 core 同源），不重新编译定义；合成复用 scripts/pixel-atlas.mts 导出的 resolveTemplate、slotActive、slotOrigin、readTokenPath 与 parseHexColor，小人叠层与保留槽位替换只按帧清单进行，清单缺规则时报违例并登记问题。
+    rationale: 与三端 core 同源读取同一份清单可避免脚本成为第二份合成规则，清单自洽性由此在原型阶段就被检验；重新编译定义会让原型图与入库产物的对应关系多一层间接。
+  prototype-samples-under-pixel-office:
+    decision: 样例与入库原型图都放 testdata/pixel-office/prototype/，与场景规格和夹具同目录。
+    rationale: 该目录下的 JSON 已被 scripts/pixel-scene.mts 统一做键序与敏感字段扫描，样例自动受同一套序列化约定约束，不必再写一份扫描。
+  prototype-allowed-color-set:
+    decision: 整图每个像素必须属于样例声明的允许色集合（atlas 调色板加样例列出的 tokens 主题令牌色），出现任何其他颜色即判违例。
+    rationale: 无抗锯齿与无渐变靠人眼评审不可靠；限定允许色集合后该约束变成可机检断言，评审只需看不变量。
+  prototype-panel-flat-blocks:
+    decision: 右侧聊天面板与 HUD 只画 tokens 主题色的纯色块占位、不渲染任何文字，楼层与房间各出 light 与 dark 一版，共 4 张图。
+    rationale: 需求方 2026-12-10 拍板；文字渲染会引入抗锯齿与字体依赖，与风格约束和像素字体不入库的既定决策冲突，纯色块已足够判断色板与主题并置的观感。
+  prototype-integer-scale-in-sample:
+    decision: 放大倍数写在样例里且必须是正整数，楼层与房间各一个倍数，初值 3。
+    rationale: 整数倍放大是风格约束的一部分，写在样例里可被校验断言，评审要改倍数时只需改样例重出图而不改脚本。
+  prototype-floor-vs-room:
+    decision: 楼层视图只画状态图标、不画气泡与进度条；房间内部画说话气泡与白板、便签墙、目标条三类可点对象。
+    rationale: 与设计文档 5.2 与 5.3 的表现分工一致；两处都画气泡会让评审按错误的界面预期定稿。
+  prototype-status-legend:
+    decision: 每张原型图的图例条由样例逐个声明 7 个状态图标的坐标，校验断言图例覆盖帧清单登记的全部状态且数量一致；图标名称写在样例与评审记录里、不渲染到图上。
+    rationale: 形状加颜色双重区分需要在同一张图上并排比较才能评审；坐标由样例给出可保持脚本不推导位置，名称不渲染可保持整图无抗锯齿。
+  prototype-writeback-boundary:
+    decision: 评审结论回写 assets/pixel 定义、tokens.pixel 既有键的色值、scene-spec.json 的 layout-room-size.seatRowStride、scripts/pixel-scene.mts 的 REQUIRED_RULE_PARAMS 锁定值与 testdata/pixel-office/expected/ 两份期望快照；不动 tokens.pixel 键集合、frames.json 结构、scene-spec.json 的规则 id 集合与规则条文、已归档标准的 MUST 条文，超出时另立计划变更。
+    rationale: 需求方 2026-12-10 拍板回写边界，并在遮挡修法上明确授权改 seatRowStride 与锁定断言；该参数只决定纵向步长，不改规则条文与已归档标准的 MUST，改后既有校验与单测仍全绿，两份期望快照按规格复算后重写。
+  prototype-review-human-gate:
+    decision: 风格评审由需求方看图拍板，结论记录为 questions.yaml 的已解决条目与对应任务完成；未拿到结论不归档。
+    rationale: 验收要求原型图产出并通过风格评审，风格判断不能由代理自证；把评审留成显式门禁可避免未评审就进入三端实现。
+  no-delta-spec:
+    decision: 本变更不改任何主规格的可观察行为，不产出 delta spec。
+    rationale: 原型图与合成脚本是评审与工具产物，三端行为与 Electron 端 src/ 都不变；凭空立 spec 会把未实现的行为写成规格。
+  delta-tech-pixel-assets:
+    decision: 在 pixel-assets 标准新增原型图合成与入库规则。
+    rationale: 原型图的合成边界与入库可复现要求会被后续重出图的变更复用，属可复用工程约定。
+  regression-appends-prototype:
+    decision: 完整回归命令尾部追加 node scripts/pixel-prototype.mts，并同步 AGENTS.md 副本。
+    rationale: 需求方 2026-12-10 拍板；副本由 scripts/workflows.test.mts 的逐字包含断言守住，定义改动后原型图不会静默过期。
+  prototype-png-decoded-compare:
+    decision: 入库 PNG 与重新合成结果按解码后的像素比较，不做逐字节比较。
+    rationale: PNG 编码结果依赖 sharp 捆绑的 libvips 与 zlib 版本，逐字节比对会跨平台误报，口径与 pixel-atlas-deterministic-committed 一致。
+  no-scene:
+    decision: 本变更是纯技术产物（脚本、样例、图片），没有参与者流程，不写 delta scene。
+    rationale: 场景规格的参与者流程属三端实现里程碑，本变更不产生任何用户可观察行为。
+  manifest-part-ids-resolvable:
+    decision: 清单的 character.layouts[].part 必须是 images 的完整 id：生成脚本在组装清单时给槽位模板补上 part. 前缀，layoutShape 文案写明这一点；原型脚本与三端都直接用解析后的模板查 images，不补任何前缀或后缀。
+    rationale: 已归档标准 pixel-manifest-algorithm-self-contained 要求三端不得补清单未记载的规则；把前缀规则从生成脚本内部搬到清单里，缺口才真正闭合，且定义文件与清单结构都不变。
+  review-seat-row-stride:
+    decision: 一排工位纵向固定占 5 格：状态图标 1 格、小人帧 3 格、工位桌 1 格，scene-spec.json 的 seatRowStride 取 5，scripts/pixel-scene.mts 的锁定断言与两份期望快照同步。
+    rationale: 步长为 4 时后排的图标格（工位行 y 减 3）恰好等于前排的桌行（工位行 y 加 1），图标与气泡作为最上层会盖住工位桌；步长 5 让两者错开，且是能同时放下图标、小人帧与工位桌的最小步长。
+  review-occlusion-machine-check:
+    decision: 评审的遮挡结论用一次性脚本按样例几何把图标、气泡、小人与家具两两求交机检，不靠肉眼判断；定稿要求全部交集为空。
+    rationale: 遮挡是几何事实，肉眼在缩放后的图上看不准边界；机检能在改样例后立刻复验，评审只需看不变量，也不会再出现靠看图反复打回的情况。
+alternatives:
+  - option: 用现有界面截图与图集预览拼贴做评审
+    reason: 截图与当前定义不同源，定义改动后无法复现，也无法机检无抗锯齿与整数倍放大。
+  - option: 在脚本里实现装箱布局与寻路以生成真实楼层
+    reason: 会成为第四份场景逻辑实现，与里程碑不立项 Node 参考实现的决定冲突，且原型图会被误读为规格产出。
+  - option: 面板里渲染示意文字
+    reason: 文字抗锯齿与无抗锯齿无渐变的风格约束冲突，像素字体又不入库，评审反而会被非像素元素干扰。
+  - option: 原型图不入库、只在评审时临时生成
+    reason: 定义改动后评审依据会漂移，回归里也没有任何断言证明原型图对应当前定义。
+risks:
+  - 手工摆放的样例可能与场景规格的布局约定不一致，评审时可能被误读为规格产出：样例用 origin 字段标注每段坐标来源，评审记录里声明原型图不是规格产出。
+  - 帧清单若缺合成所需规则，脚本可能不自觉补规则：脚本只读清单，缺规则即报违例并登记问题，不在脚本里补。
+  - 场景调色板已满 32 色，评审若要求新增颜色无法直接加键：只能替换既有键色值或复用槽位，超出回写边界时另立计划变更。
+  - 4 张 PNG 入库增加仓库体积与回归时长：校验只做解码像素比较，不做逐字节比较，也不重新写盘。
+  - 风格评审是人工门禁，可能提出超出回写边界的改动：边界外改动登记为新计划变更，不在本变更内扩大范围。
+  - 小人外观派生在脚本里按清单实现，可能与三端实现漂移：复用 pixel-atlas.mts 的同一组导出函数，不另写一份派生逻辑。

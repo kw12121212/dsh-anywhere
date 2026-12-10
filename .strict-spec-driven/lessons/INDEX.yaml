@@ -344,6 +344,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/windows-e2e-6866cc.yaml
+    tokens-pixel-core-android-core-06294d:
+      title: 改 tokens.pixel 色值必须同步三端 core 常量：本地像素校验全绿但完整回归在 Android core 才失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tokens-pixel-core-android-core-06294d.yaml
+    lesson-7da5da:
+      title: 图层遮挡靠看图评审会反复打回：先写两两求交的机检断言再评审
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-7da5da.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

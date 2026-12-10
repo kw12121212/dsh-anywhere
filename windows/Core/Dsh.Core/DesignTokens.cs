@@ -226,7 +226,7 @@ public static class PixelTokens
     public static readonly Ramp Floor = new("#d8c39a", "#c2a878", "#a0865c");
     public static readonly Ramp Wall = new("#e6e1d6", "#cdc7b9", "#a59e8f");
     public static readonly Ramp Door = new("#7fa3b5", "#5b8296", "#3e5f71");
-    public static readonly Ramp Corridor = new("#bcbfc6", "#9a9ea7", "#767a84");
+    public static readonly Ramp Corridor = new("#8f98a8", "#6f7889", "#535b6a");
     public static readonly Ramp Furniture = new("#c98f6b", "#a66b48", "#7b4c32");
     public const string OutlineInk = "#26262e";
 

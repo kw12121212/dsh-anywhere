@@ -12,7 +12,7 @@
     "layout-seat-assignment",
     "layout-floor-bounds"
   ],
-  "derivation": "房间按 roomId 码点字典序处理，顺序为 session-room-a、session-room-b。session-room-a 去重成员 2 人，seatRows 等于 max(1, ceil(2/2)) 等于 1，iw 等于 2 乘 2 加 1 等于 5，ih 等于 1 乘 2 加 1 等于 3，bw 等于 7，bh 等于 5；session-room-b 去重成员 1 人，seatRows 同样等于 1，iw 等于 5，ih 等于 3，bw 等于 7，bh 等于 5。装箱：used 初始 0，session-room-a 的 x 等于 0 加 1 加 0 等于 1，used 变为 7 加 1 等于 8；放入 session-room-b 前 0 加 1 加 8 加 1 加 7 等于 17，不超过 rowWidth 48，不换行，x 等于 0 加 1 加 8 等于 9，used 变为 16。行高取两间房 bh 的最大值 5，第 0 行顶边为 0。session-room-a 包围盒为 x 1 到 7、y 0 到 4，内部为 x 2 到 6、y 1 到 3，门在底边外墙，x 等于 1 加 1 加 floor((5 减 1) / 2) 等于 4，y 等于 0 加 5 减 1 等于 4；session-room-b 包围盒为 x 9 到 15、y 0 到 4，内部为 x 10 到 14、y 1 到 3，门为 x 等于 9 加 1 加 2 等于 12、y 等于 4。工位：session-room-a 成员按 botId 码点升序为 session-bot-1（k 等于 0）与 session-bot-2（k 等于 1），工位格分别为 x 等于 1 加 1 加 1 加 0 乘 2 等于 3、y 等于 0 加 1 加 1 加 0 乘 2 等于 2，以及 x 等于 1 加 1 加 1 加 1 乘 2 等于 5、y 等于 2；session-room-b 只有 session-bot-3（k 等于 0），工位格为 x 等于 9 加 1 加 1 等于 11、y 等于 2。走廊：左走廊列 x 等于 0、y 覆盖 0 到楼层高减 1；行内房间之间宽 1 的列 x 等于 8、y 覆盖该行行高 0 到 4；行下方走廊行 y 等于 0 加 5 等于 5，x 从 0 到该行最右房间包围盒右边界 15。楼层高等于行高 5 加走廊宽 1 等于 6，楼层宽等于最右包围盒右边界 15 加 1 等于 16。",
+  "derivation": "房间按 roomId 码点字典序处理，顺序为 session-room-a、session-room-b。session-room-a 去重成员 2 人，seatRows 等于 max(1, ceil(2/2)) 等于 1，iw 等于 2 乘 2 加 1 等于 5，ih 等于 1 乘 5 加 1 等于 6，bw 等于 7，bh 等于 8；session-room-b 去重成员 1 人，seatRows 同样等于 1，iw 等于 5，ih 等于 6，bw 等于 7，bh 等于 8。装箱：used 初始 0，session-room-a 的 x 等于 0 加 1 加 0 等于 1，used 变为 7 加 1 等于 8；放入 session-room-b 前 0 加 1 加 8 加 1 加 7 等于 17，不超过 rowWidth 48，不换行，x 等于 0 加 1 加 8 等于 9，used 变为 16。行高取两间房 bh 的最大值 8，第 0 行顶边为 0。session-room-a 包围盒为 x 1 到 7、y 0 到 7，内部为 x 2 到 6、y 1 到 6，门在底边外墙，x 等于 1 加 1 加 floor((5 减 1) / 2) 等于 4，y 等于 0 加 8 减 1 等于 7；session-room-b 包围盒为 x 9 到 15、y 0 到 7，内部为 x 10 到 14、y 1 到 6，门为 x 等于 9 加 1 加 2 等于 12、y 等于 7。工位：session-room-a 成员按 botId 码点升序为 session-bot-1（k 等于 0）与 session-bot-2（k 等于 1），工位格分别为 x 等于 1 加 1 加 1 加 0 乘 2 等于 3、y 等于 0 加 1 加 1 加 0 乘 5 等于 2，以及 x 等于 1 加 1 加 1 加 1 乘 2 等于 5、y 等于 2；session-room-b 只有 session-bot-3（k 等于 0），工位格为 x 等于 9 加 1 加 1 等于 11、y 等于 2。走廊：左走廊列 x 等于 0、y 覆盖 0 到楼层高减 1；行内房间之间宽 1 的列 x 等于 8、y 覆盖该行行高 0 到 7；行下方走廊行 y 等于 0 加 8 等于 8，x 从 0 到该行最右房间包围盒右边界 15。楼层高等于行高 8 加走廊宽 1 等于 9，楼层宽等于最右包围盒右边界 15 加 1 等于 16。",
   "id": "simple-packing",
   "inputs": [
     "testdata/pixel-office/fixtures/simple-packing/state.json",
@@ -23,33 +23,33 @@
       {
         "x": 0,
         "yFrom": 0,
-        "yTo": 5
+        "yTo": 8
       },
       {
         "x": 8,
         "yFrom": 0,
-        "yTo": 4
+        "yTo": 7
       }
     ],
     "corridorRows": [
       {
         "xFrom": 0,
         "xTo": 15,
-        "y": 5
+        "y": 8
       }
     ],
-    "floorHeight": 6,
+    "floorHeight": 9,
     "floorId": "sec-alpha",
     "floorWidth": 16,
     "rooms": [
       {
         "door": {
           "x": 4,
-          "y": 4
+          "y": 7
         },
-        "height": 5,
+        "height": 8,
         "interior": {
-          "height": 3,
+          "height": 6,
           "width": 5,
           "x": 2,
           "y": 1
@@ -74,11 +74,11 @@
       {
         "door": {
           "x": 12,
-          "y": 4
+          "y": 7
         },
-        "height": 5,
+        "height": 8,
         "interior": {
-          "height": 3,
+          "height": 6,
           "width": 5,
           "x": 10,
           "y": 1

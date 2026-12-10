@@ -144,7 +144,7 @@
             "minSeatRows": 1,
             "seatColumnStride": 2,
             "seatColumns": 2,
-            "seatRowStride": 2,
+            "seatRowStride": 5,
             "wallThickness": 1
           },
           "statement": "房间尺寸由去重后的成员数 m 决定：seatRows 等于 max(minSeatRows, ceil(m / seatColumns))；内部宽 iw 等于 seatColumns 乘 seatColumnStride 加 1；内部高 ih 等于 seatRows 乘 seatRowStride 加 1；含外墙的包围盒宽 bw 等于 iw 加 2 乘 wallThickness，包围盒高 bh 等于 ih 加 2 乘 wallThickness"

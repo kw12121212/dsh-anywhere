@@ -1,0 +1,54 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-prototype
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 新增 scripts/pixel-prototype.mts：按手工摆放的场景样例，把已入库的调色板索引原始位图与帧清单合成为静态原型图；默认校验模式，--write 为生成模式。
+    - 新增两份手工摆放的场景样例 testdata/pixel-office/prototype/floor-sample.json 与 room-sample.json：瓦片地图、房间、家具、可点对象、小人位置与外观输入、状态图标、气泡、面板与 HUD 示意块、放大倍数与主题全部写在样例里，脚本不推导任何位置。
+    - 产出并入库 4 张静态原型图：楼层视图与房间内部各 light 与 dark 一版，覆盖 3/4 俯视、16px 瓦片、32x48 小人、整数倍放大、1px 深色描边、无抗锯齿与渐变、光源左上。
+    - 原型图覆盖计划变更的六条评审要点：房间与走廊可读性、小人辨识度、状态图标的形状加颜色双重区分、房间内白板与便签墙与目标条的可点对象位置、右侧聊天面板与像素场景的视觉协调、场景固定色板与跟随主题的 HUD 并置观感。
+    - 校验断言：入库原型图可由样例与定义确定性复现（按解码后像素一致）、放大倍数为正整数、整图每个像素属于样例声明的允许色集合（场景调色板加主题令牌色，不含抗锯齿或渐变产生的中间色）、样例引用的瓦片与图标与姿态帧与外观变体都存在于帧清单。
+    - 校验命令追加进完整回归命令尾部并同步 AGENTS.md 副本，脚本配单元测试。
+    - 修 scripts/pixel-atlas.mts 的清单组装：character.layouts[].part 直接写成 images 的完整 id（含 part. 前缀），layoutShape 文案同步说明，assets/pixel 定义不动；重新生成 frames.json 后既有 atlas 校验与单测保持通过。
+    - '风格评审结论落到工件：第一轮通过但需小改，小改项是墙与走廊的区分度，改 testdata/design/tokens.json 的 pixel.scene.corridor 色值（light #8f98a8、base #6f7889、dark #535b6a，键集合与 32 色上限不变）；遮挡问题当场修改；修订版定稿。'
+    - 按评审结论把 testdata/pixel-office/scene-spec.json 的 layout-room-size.seatRowStride 由 2 改为 5（一排工位纵向要放下状态图标 1 格、小人帧 3 格与工位桌 1 格），同步 scripts/pixel-scene.mts 的 REQUIRED_RULE_PARAMS 与 testdata/pixel-office/expected/ 的两份期望快照，并重排两份样例与 4 张原型图。
+  why:
+    - 三端实现之前必须有风格定稿依据：像素定义与场景规格目前只有文本、图集与夹具，房间与走廊可读性、小人辨识度、面板与场景的协调无法在图上判断。
+    - 原型图按手工摆放的样例合成、脚本只贴图，不实现装箱布局与寻路，避免成为第四份场景逻辑实现，与里程碑「Windows 实现为参考实现、不立项 Node 参考实现」一致。
+    - 原型图入库并进回归，定义改动后原型图不会静默过期，评审依据始终对应当前定义。
+    - 评审结论先回写定义与规格再进入三端实现，避免三端各自沉淀规则。
+    - 帧清单原先要求客户端自己补 part. 前缀才能把槽位解析成图像 id，违反已归档标准 pixel-manifest-algorithm-self-contained 的 MUST；原型脚本按规则不得补清单未记载的规则，三端后续也会各自踩同一个坑。
+scope:
+  in:
+    - scripts/pixel-prototype.mts 合成与校验脚本
+    - scripts/pixel-prototype.test.mts 单元测试
+    - testdata/pixel-office/prototype/ 下的两份样例与 4 张入库原型图
+    - config.yaml 完整回归命令追加 node scripts/pixel-prototype.mts 与 AGENTS.md 副本同步
+    - delta tech：在 pixel-assets 标准登记原型图合成与入库规则
+    - scripts/pixel-atlas.mts 的清单组装与 assets/pixel/generated/ 产物的重新生成（只改 part id 的取值与 layoutShape 文案，不改清单结构）
+    - 评审结论回写 assets/pixel 定义、tokens.pixel 既有键色值、scene-spec.json 的 layout-room-size.seatRowStride、scripts/pixel-scene.mts 的 REQUIRED_RULE_PARAMS 锁定值与 testdata/pixel-office/expected/ 两份期望快照
+    - 评审结论回写三端 core 的 PixelTokens 走廊色值常量（android/core、macos/Core、windows/Core），使既有逐项锁定单测与 tokens.json 保持一致
+  out:
+    - Windows、macOS、Android 三端的 core 与 UI 实现
+    - 装箱布局与寻路算法（原型脚本不实现）
+    - 完整期望场景快照集与 Node 版场景参考实现
+    - Electron 端 src/ 的任何变化
+    - AI 生图或任何外部图片素材、音频文件入库、像素字体入库
+    - 像素场景色板随明暗主题切换
+    - 像素场景的交互、动画与渲染循环
+    - tokens.pixel 键集合变更、frames.json 结构变更与已归档标准的 MUST 条文变更（需要时另立计划变更）
+unchanged_behavior:
+  - assets/pixel/ 定义与 assets/pixel/generated/ 三种产物的确定性复现关系不变；回写定义后重新生成产物并通过既有校验
+  - testdata/design/tokens.json 的 pixel 段键集合与场景色板 32 色上限不变
+  - 三端行为与 Electron 端 src/ 不变
+  - 既有回归命令的其余子命令与顺序不变，只在尾部追加
+  - docs/pixel-office-design.md 不改，评审结论记录在变更工件与原型目录内
+  - testdata/pixel-office/scene-spec.json 的规则 id 集合与规则条文不变；仅 layout-room-size 的 seatRowStride 按评审结论由 2 改为 5，锁定断言与两份期望快照同步
+roadmap:
+  milestone: pixel-office-assets
+  planned_change: pixel-prototype

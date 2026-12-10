@@ -538,10 +538,17 @@ export async function compile(repoRoot: string): Promise<Compiled> {
     character: {
       frame: { width: FRAME_WIDTH, height: FRAME_HEIGHT, ...(defs.character.frameAnchor === undefined ? {} : { anchor: defs.character.frameAnchor }) },
       // 清单里的 layouts 是「方向 → 槽位数组」，定义里的 { 方向: { slots: [...] } } 在编译时拍平；
-      // 三端按数组读，不再解析 slots 包装。
-      layoutShape: '方向 → 槽位数组（定义里的 slots 包装已在编译时拍平）',
+      // 三端按数组读，不再解析 slots 包装。槽位的 part 在这里展开为 images 的完整 id（含 part. 前缀），
+      // 客户端解析模板后直接查 images，不得再补任何前缀或后缀。
+      layoutShape: '方向 → 槽位数组（定义里的 slots 包装已在编译时拍平；part 已展开为 images 的完整 id，含 part. 前缀）',
       variants: defs.character.variants,
-      layouts: defs.character.layouts,
+      layouts: Object.fromEntries(
+        Object.entries(defs.character.layouts).map(([dir, slots]) => [
+          dir,
+          // 定义里已经写全 part. 前缀的槽位不再重复补前缀，避免生成 part.part. 这样的坏 id。
+          slots.map((slot) => ({ ...slot, part: slot.part.startsWith('part.') ? slot.part : `part.${slot.part}` })),
+        ]),
+      ),
       // resolvedDir 是 {dir} 模板变量的唯一取值来源（等于 layout）；dir 是朝向，right 由 left 加 flipX 得到。
       frames: defs.character.frames.map((frame) => ({ ...frame, resolvedDir: frame.layout })),
       derivation: defs.character.derivation,
@@ -598,6 +605,54 @@ export function compareAtlasPixels(indexed: Uint8Array, decoded: Buffer, palette
 /** 姿态帧的渲染签名：布局、镜像、是否显示道具、整体起伏与各槽位位移的组合。 */
 export function frameSignature(frame: FrameSpec): string {
   return JSON.stringify([frame.layout, frame.flip, frame.showProp, frame.bob, frame.deltas])
+}
+
+/**
+ * 清单自洽性：每个布局槽位的 part 模板按全部外观变体解析后必须直接命中 images 的键。
+ * 清单若要求客户端补前缀或后缀，三端只能各自猜，这条断言就是用来拦住这种清单的。
+ */
+export function checkManifestPartIds(manifest: Record<string, unknown>): string[] {
+  const violations: string[] = []
+  const character = manifest.character
+  const images = manifest.images
+  if (!isRecord(character) || !isRecord(images)) return ['frames.json 缺少 character 或 images']
+  const layouts = character.layouts
+  const variants = character.variants
+  if (!isRecord(layouts) || !isRecord(variants)) return ['frames.json 缺少 character.layouts 或 character.variants']
+  const hair = Array.isArray(variants.hair) ? (variants.hair as string[]) : []
+  const body = Array.isArray(variants.body) ? (variants.body as string[]) : []
+  const outfit = Array.isArray(variants.outfit) ? (variants.outfit as string[]) : []
+  const prop = Array.isArray(variants.prop) ? (variants.prop as string[]) : []
+  const seen = new Set<string>()
+  for (const [dir, slots] of Object.entries(layouts)) {
+    if (!Array.isArray(slots)) continue
+    for (const slot of slots as LayoutSlot[]) {
+      for (const hairVariant of hair) {
+        for (const bodyVariant of body) {
+          for (const outfitVariant of outfit) {
+            for (const propVariant of [null, ...prop]) {
+              const appearance: Appearance = {
+                dir,
+                hair: hairVariant,
+                body: bodyVariant,
+                outfit: outfitVariant,
+                prop: propVariant,
+              }
+              // 与合成同口径：不满足 requires 的槽位不参与叠层，解析不出部件 id 也不违例。
+              if (!slotActive(slot, appearance, true)) continue
+              const id = resolveTemplate(slot.part, appearance)
+              if (id in images) continue
+              const key = `${dir}/${slot.slot}/${id}`
+              if (seen.has(key)) continue
+              seen.add(key)
+              violations.push(`清单布局 ${dir} 的槽位 ${slot.slot} 解析出 images 里没有的部件 id ${id}`)
+            }
+          }
+        }
+      }
+    }
+  }
+  return violations
 }
 
 /** 清单必须自带三端合成所需的全部算法参数；缺任何一项三端都只能各自猜。 */
@@ -750,6 +805,7 @@ export async function validate(repoRoot: string): Promise<string[]> {
   if (violations.length > 0) return violations
 
   const manifest = expected.manifest
+  violations.push(...checkManifestPartIds(manifest))
   const canvas = manifest.canvas as { width: number; height: number }
   const palette = manifest.palette as { index: number; rgba: Rgba }[]
   const checksums = manifest.checksums as Record<string, string>

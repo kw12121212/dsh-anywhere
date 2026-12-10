@@ -282,7 +282,7 @@ public enum PixelTokens {
     public static let floor = Ramp(light: "#d8c39a", base: "#c2a878", dark: "#a0865c")
     public static let wall = Ramp(light: "#e6e1d6", base: "#cdc7b9", dark: "#a59e8f")
     public static let door = Ramp(light: "#7fa3b5", base: "#5b8296", dark: "#3e5f71")
-    public static let corridor = Ramp(light: "#bcbfc6", base: "#9a9ea7", dark: "#767a84")
+    public static let corridor = Ramp(light: "#8f98a8", base: "#6f7889", dark: "#535b6a")
     public static let furniture = Ramp(light: "#c98f6b", base: "#a66b48", dark: "#7b4c32")
     public static let outlineInk = "#26262e"
 

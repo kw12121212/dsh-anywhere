@@ -13,6 +13,7 @@ import {
   STATUS_STATES,
   buildRamps,
   checkDerivation,
+  checkManifestPartIds,
   compareAtlasPixels,
   compile,
   frameSignature,
@@ -509,6 +510,30 @@ describe('validate', () => {
     await regenerate(root)
     const violations = await validate(root)
     expect(violations.some((item) => item.includes('part.hair.down.b'))).toBe(true)
+  })
+})
+
+describe('清单部件 id 自洽性', () => {
+  const manifestPath = join(repoRoot, 'assets', 'pixel', 'generated', 'frames.json')
+
+  it('入库清单的槽位 part 全部命中 images', () => {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    expect(checkManifestPartIds(manifest)).toEqual([])
+  })
+
+  it('槽位 part 退回相对写法时报违例', () => {
+    const manifest = JSON.parse(readFileSync(manifestPath, 'utf8'))
+    for (const slots of Object.values(manifest.character.layouts) as { part: string }[][]) {
+      for (const slot of slots) slot.part = slot.part.replace(/^part\./, '')
+    }
+    const violations = checkManifestPartIds(manifest)
+    expect(violations.length).toBeGreaterThan(0)
+    expect(violations.some((item) => item.includes('部件 id leg.down'))).toBe(true)
+  })
+
+  it('清单缺少 character 或 images 时报违例', () => {
+    expect(checkManifestPartIds({})).toEqual(['frames.json 缺少 character 或 images'])
+    expect(checkManifestPartIds({ character: {}, images: {} })).toEqual(['frames.json 缺少 character.layouts 或 character.variants'])
   })
 })
 

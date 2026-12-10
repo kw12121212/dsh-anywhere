@@ -193,7 +193,7 @@ object PixelTokens {
     val FLOOR = Ramp("#d8c39a", "#c2a878", "#a0865c")
     val WALL = Ramp("#e6e1d6", "#cdc7b9", "#a59e8f")
     val DOOR = Ramp("#7fa3b5", "#5b8296", "#3e5f71")
-    val CORRIDOR = Ramp("#bcbfc6", "#9a9ea7", "#767a84")
+    val CORRIDOR = Ramp("#8f98a8", "#6f7889", "#535b6a")
     val FURNITURE = Ramp("#c98f6b", "#a66b48", "#7b4c32")
     const val OUTLINE_INK = "#26262e"
 
