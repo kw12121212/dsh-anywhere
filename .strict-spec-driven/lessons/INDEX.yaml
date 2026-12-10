@@ -339,6 +339,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-c1291e.yaml
+    windows-e2e-6866cc:
+      title: Windows 宿主完整回归里 e2e 编辑菜单复制粘贴用例偶发超时：单独重跑通过即可判定为剪贴板争用
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/windows-e2e-6866cc.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -550,6 +555,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/lesson-8cda5d.yaml
+    strict-spec-cli-npx-404-e548d4:
+      title: strict-spec-cli 只能直接调用全局可执行：经 npx 调用会 404 且参数在换行处被截断
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/strict-spec-cli-npx-404-e548d4.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

@@ -1,0 +1,639 @@
+{
+  "partitions": {
+    "conflict": {
+      "rules": [
+        {
+          "id": "conflict-processing-order",
+          "params": {
+            "order": "bot-id-codepoint-asc"
+          },
+          "statement": "每个 tick 按 botId 的码点字典序升序依次处理需要移动的小人；处理顺序决定同格冲突的占位先后，同一 tick 内不得并行结算"
+        },
+        {
+          "id": "conflict-occupied-cell",
+          "params": {
+            "waitIncrement": 1
+          },
+          "statement": "小人的下一格已被本 tick 内先处理的小人占用，或被本 tick 不移动的小人占用时，该小人本 tick 停在原格，waitTicks 加 1；占用判定只看本 tick 结算后的占用表"
+        },
+        {
+          "id": "conflict-sidestep",
+          "params": {
+            "maxWaitTicks": 8,
+            "sidestepOrder": "up,right,down,left"
+          },
+          "statement": "waitTicks 达到 maxWaitTicks 时执行错开：在下一格的四个邻格中按 sidestepOrder 顺序取第一个可走且本 tick 未被占用的格移入，并从该格重新寻路到原目标，waitTicks 归零；四个邻格都不可用时继续等待且 waitTicks 不再递增"
+        },
+        {
+          "id": "conflict-seat-exclusivity",
+          "params": {
+            "seatOwner": "first-assigned"
+          },
+          "statement": "同一房间内的工位按成员顺序固定分配，一个工位格只属于一个 botId；工位格不被两个小人同时占用，串门到达时若目标工位格被占则按 conflict-occupied-cell 等待"
+        },
+        {
+          "id": "conflict-occupancy-scope",
+          "params": {
+            "scope": "per-floor"
+          },
+          "statement": "占用表按楼层分别维护；不同楼层的小人互不构成同格冲突"
+        }
+      ]
+    },
+    "degrade": {
+      "rules": [
+        {
+          "id": "degrade-missing-field",
+          "params": {
+            "behavior": "hide-without-error"
+          },
+          "statement": "字段缺失一律不显示且不报错；类型不符或结构畸形按缺失处理"
+        },
+        {
+          "id": "degrade-lazy-fields",
+          "params": {
+            "fields": "rooms[].todos,rooms[].tasks"
+          },
+          "statement": "懒创建字段 rooms[].todos 与 rooms[].tasks 不按缺失判定远端不支持：字段存在或 hello 握手成功（非 LEGACY）即显示入口，缺失按空状态呈现，仅 LEGACY 且缺失时隐藏"
+        },
+        {
+          "id": "degrade-unknown-endpoint",
+          "params": {
+            "code": "bot/not-found",
+            "messageContains": "Unknown endpoint",
+            "text": "此远端版本不支持"
+          },
+          "statement": "端点应答 bot/not-found 且 message 含 Unknown endpoint 时显示「此远端版本不支持」，不重试、不抛错"
+        },
+        {
+          "id": "degrade-member-fallback",
+          "params": {
+            "fallbackName": "某个 Bot",
+            "fallbackNameEn": "Some Bot"
+          },
+          "statement": "成员名称与颜色以名册 state.bots 为先、条目值为后备，两者都缺时显示通用「某个 Bot」且不显示原始 session id"
+        },
+        {
+          "id": "degrade-round-shape",
+          "params": {
+            "fields": "running,speaking"
+          },
+          "statement": "群轮次 running 与 speaking 同时兼容布尔加单值形态与旧的数组形态：布尔取其真值，字符串取其是否非空，数组取长度大于零"
+        },
+        {
+          "id": "degrade-vault-redaction",
+          "params": {
+            "hiddenText": "[hidden until vault unlocks]",
+            "secretText": "[secret]"
+          },
+          "statement": "0.4.7 群消息文本、预览与下载文件名经 redactGroupVault 脱敏为 [secret] 或 [hidden until vault unlocks]，文本被改写时该条目的 mentionRefs 被删除；@ 高亮必须按实际下发的 mentionRefs 渲染，不假定其存在或与原文等长"
+        },
+        {
+          "id": "degrade-im-withheld",
+          "params": {
+            "shape": "imWithheld{reason,platform?}"
+          },
+          "statement": "0.4.7 提问卡带 imWithheld {reason, platform?} 时按 withheld 呈现，不显示作答控件，只给可读原因"
+        },
+        {
+          "id": "degrade-secret-requests",
+          "params": {
+            "rewrittenStatus": "pending"
+          },
+          "statement": "0.4.7 secretRequests 已过滤本地 CLI 成员的群请求；answerPending 为 true 时 status 被改写为 pending，按改写后的值呈现"
+        },
+        {
+          "id": "degrade-retired-endpoints",
+          "params": {
+            "code": "bot/unsupported",
+            "endpoints": "bot-move-to-background,bot-stop-task,bot-task-send",
+            "since": "0.4.5"
+          },
+          "statement": "0.4.5 起 bot-move-to-background、bot-stop-task 与 bot-task-send 对任意参数恒回 bot/unsupported，live.work.canBackground 恒为空对象，bots[].tasks 基本不出现；像素办公室不提供后台任务入口"
+        },
+        {
+          "id": "degrade-image-limits",
+          "params": {
+            "field": "state.imageLimits"
+          },
+          "statement": "state.imageLimits 缺失时不显示附件入口"
+        },
+        {
+          "id": "degrade-no-text-in-logs",
+          "params": {
+            "scope": "log,diagnostics,probe"
+          },
+          "statement": "聊天条目的待办正文、任务目标、进度、结果与备注不写入日志、诊断上报与探针输出"
+        }
+      ]
+    },
+    "layout": {
+      "rules": [
+        {
+          "id": "layout-grid-coordinates",
+          "params": {
+            "originX": 0,
+            "originY": 0,
+            "tileSize": 16
+          },
+          "statement": "网格坐标为整数，原点在楼层左上角，x 向右、y 向下；一个格对应一块 16 像素瓦片，格坐标与像素坐标的换算为像素等于格乘以 tileSize"
+        },
+        {
+          "id": "layout-room-size",
+          "params": {
+            "minSeatRows": 1,
+            "seatColumnStride": 2,
+            "seatColumns": 2,
+            "seatRowStride": 2,
+            "wallThickness": 1
+          },
+          "statement": "房间尺寸由去重后的成员数 m 决定：seatRows 等于 max(minSeatRows, ceil(m / seatColumns))；内部宽 iw 等于 seatColumns 乘 seatColumnStride 加 1；内部高 ih 等于 seatRows 乘 seatRowStride 加 1；含外墙的包围盒宽 bw 等于 iw 加 2 乘 wallThickness，包围盒高 bh 等于 ih 加 2 乘 wallThickness"
+        },
+        {
+          "id": "layout-room-order",
+          "params": {
+            "order": "room-id-codepoint-asc"
+          },
+          "statement": "房间按 roomId 的码点字典序升序处理；装箱、换行与工位分配都按这个顺序推进，不依赖 rooms 数组的原始顺序"
+        },
+        {
+          "id": "layout-row-packing",
+          "params": {
+            "corridorWidth": 1,
+            "leftCorridorX": 0,
+            "rowWidth": 48
+          },
+          "statement": "房间按 layout-room-order 依次放入当前行，行内已用宽度 used 初始为 0；放入房间 j 前若 used 大于 0 且 leftCorridorX 加 1 加 used 加 corridorWidth 加 bw(j) 大于 rowWidth，则另起一行且 used 归零；房间 j 的包围盒左边界 x 等于 leftCorridorX 加 1 加 used，used 随后加上 bw(j) 加 corridorWidth"
+        },
+        {
+          "id": "layout-row-height",
+          "params": {
+            "align": "top"
+          },
+          "statement": "行高 rowHeight 等于该行所有房间 bh 的最大值；行内每个房间的包围盒高度一律取 rowHeight，顶部对齐，房间内部高度等于 rowHeight 减 2 乘 wallThickness，工位行按 layout-seat-assignment 排在内部顶部，多出的内部行留作空地板"
+        },
+        {
+          "id": "layout-row-top",
+          "params": {
+            "firstRowTop": 0
+          },
+          "statement": "第 r 行的顶边 y 等于前 r-1 行的 rowHeight 与 corridorWidth 之和的累加，第 0 行顶边为 firstRowTop"
+        },
+        {
+          "id": "layout-door",
+          "params": {
+            "wall": "bottom"
+          },
+          "statement": "门开在房间底边外墙上，格坐标为（包围盒左边界加 wallThickness 加 floor((iw 减 1) / 2)，包围盒顶边加 rowHeight 减 1）；每间房恰好一个门"
+        },
+        {
+          "id": "layout-corridor",
+          "params": {
+            "corridorWidth": 1
+          },
+          "statement": "走廊格由三部分组成且全部可走：左走廊列（x 等于 leftCorridorX，y 覆盖整个楼层高度）、行内相邻房间之间宽 corridorWidth 的列（y 覆盖该行的行高）、每行下方的走廊行（y 等于该行顶边加 rowHeight，x 从 leftCorridorX 到该行最右房间包围盒的右边界）"
+        },
+        {
+          "id": "layout-walkable",
+          "params": {
+            "furniture": "decorative",
+            "walkable": "room-interior,door,corridor,open-area"
+          },
+          "statement": "可走格是房间内部格、门格、走廊格与开放工位区的开放区格；房间外墙与楼层范围外的格不可走；家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）只作装饰，不改变可走性"
+        },
+        {
+          "id": "layout-seat-assignment",
+          "params": {
+            "order": "bot-id-codepoint-asc"
+          },
+          "statement": "房间成员去重后按 botId 码点字典序升序排列，第 k 个成员（k 从 0 起）的工位行 row 等于 floor(k / seatColumns)、工位列 col 等于 k mod seatColumns，工位格坐标为（包围盒左边界加 wallThickness 加 1 加 col 乘 seatColumnStride，包围盒顶边加 wallThickness 加 1 加 row 乘 seatRowStride）"
+        },
+        {
+          "id": "layout-open-floor",
+          "params": {
+            "openAreaX": 0,
+            "openAreaY": 0,
+            "wallThickness": 0
+          },
+          "statement": "开放工位区楼层没有房间；其成员是不属于任何房间的 Bot，按 layout-seat-assignment 的同一套座位规则排布在一个无外墙的开放区里，开放区左上角为（openAreaX，openAreaY），宽高按 layout-room-size 的 iw 与 ih 计算，开放区内全部格可走"
+        },
+        {
+          "id": "layout-floor-bounds",
+          "params": {
+            "heightFormula": "sum(rowHeight+corridorWidth)",
+            "widthFormula": "maxRowRight+1"
+          },
+          "statement": "楼层宽等于各行最右房间包围盒右边界加 1 的最大值，楼层高等于各行 rowHeight 加 corridorWidth 之和；楼层范围外的格一律不可走"
+        },
+        {
+          "id": "layout-visitor-seats",
+          "params": {
+            "capacity": "interior-width",
+            "order": "bot-id-codepoint-asc",
+            "overflow": "queue-below-door"
+          },
+          "statement": "访客是不属于目标房间但本 tick 目标房间为该房间的 Bot；访客位是房间内部最上一行（内部 y 最小的一行），访客按 botId 码点字典序升序依次占用 x 等于内部左边界加序号的格，访客位不占用成员工位格；访客数超过内部宽时，超出部分按 botId 码点字典序升序在走廊行上从门格正下方格开始按 x 递增依次排队等待"
+        }
+      ]
+    },
+    "model": {
+      "rules": [
+        {
+          "id": "model-floors-from-sections",
+          "params": {
+            "openFloorId": "open-floor",
+            "openFloorName": "开放工位区",
+            "openFloorNameEn": "Open desks"
+          },
+          "statement": "楼层等于分组 state.sections[]，按数组顺序排列且数组顺序即楼层顺序；未归组的房间与 Bot 归入开放工位区楼层，开放工位区恒排在所有分组楼层之后"
+        },
+        {
+          "id": "model-room-floor-by-section-id",
+          "params": {
+            "field": "rooms[].sectionId"
+          },
+          "statement": "房间所属楼层是 rooms[].sectionId 指向的分组；sectionId 缺失、为空或指向 state.sections 中不存在的分组时，房间归入开放工位区楼层"
+        },
+        {
+          "id": "model-bot-floor-by-section-id",
+          "params": {
+            "field": "bots[].sectionId"
+          },
+          "statement": "Bot 的归属楼层是 bots[].sectionId 指向的分组；sectionId 缺失、为空或指向不存在的分组时，归属楼层为开放工位区楼层；主 Bot 不可归组，其 sectionId 恒缺失"
+        },
+        {
+          "id": "model-bot-sessions",
+          "params": {
+            "fields": "bots[].sessionId,bots[].parts[]"
+          },
+          "statement": "Bot 的会话 id 集合是 bots[].sessionId 与 bots[].parts[] 的并集，去重后按码点字典序升序；该集合用于把按会话 id 索引的待处理项归属到 Bot"
+        },
+        {
+          "id": "model-home-resolution",
+          "params": {
+            "step1": "floor-of-bot-has-room",
+            "step2": "min-room-id-global",
+            "step3": "open-floor",
+            "tieBreak": "room-id-codepoint-asc"
+          },
+          "statement": "家的确定按三步且只按这三步：第一步取 Bot 归属楼层中含它的房间，多个时取 roomId 码点字典序最小者；第二步若该楼层没有含它的房间，取它所属全部房间中 roomId 码点字典序最小者所在的楼层，并在该楼层取含它的房间中 roomId 最小者；第三步若它不属于任何房间，家为开放工位区楼层且没有房间"
+        },
+        {
+          "id": "model-current-room",
+          "params": {
+            "fallback": "home"
+          },
+          "statement": "小人的当前所在房间是它正在工作的群：优先取 live.work.bots[botId].roomId，其次取它活动委派中 startedAt 最大者的 roomId；都没有时为家"
+        },
+        {
+          "id": "model-member-attribution",
+          "params": {
+            "fallbackName": "某个 Bot",
+            "fallbackNameEn": "Some Bot",
+            "roster": "state.bots"
+          },
+          "statement": "成员名称与颜色以名册 state.bots 为先、条目值为后备；两者都缺时显示通用「某个 Bot」且不显示原始 session id"
+        },
+        {
+          "id": "model-main-bot",
+          "params": {
+            "fields": "state.mainBotIds,state.mainBotId"
+          },
+          "statement": "主 Bot 集合取 state.mainBotIds 数组；该键缺失时取 state.mainBotId 单值；两者都缺失时没有主 Bot"
+        },
+        {
+          "id": "model-appearance-from-atlas",
+          "params": {
+            "bitmap": "assets/pixel/generated/atlas.bin",
+            "frames": "assets/pixel/generated/frames.json"
+          },
+          "statement": "外观（服装类型、手持道具、发型、肤色、体型与主 Bot 专属造型）一律按帧清单的 derivation 派生，场景规格不重复定义；主 Bot 专属造型的判定来源是 state.mainBotIds 命中"
+        },
+        {
+          "id": "model-scene-purity",
+          "params": {
+            "inputs": "state,live,previousScene,tick"
+          },
+          "statement": "场景是 state、live、上一场景与 tick 的纯函数：不读取墙钟时间、随机数、环境变量或平台库；同一组输入与同一 tick 必须产出逐项相同的场景"
+        },
+        {
+          "id": "model-tick",
+          "params": {
+            "initialTick": 0,
+            "step": 1
+          },
+          "statement": "tick 是从 initialTick 起单调递增的整数，步长为 step；走动、等待与错位按 tick 推进，一个 tick 内每个小人最多移动一格"
+        }
+      ]
+    },
+    "pathfinding": {
+      "rules": [
+        {
+          "id": "pathfinding-astar",
+          "params": {
+            "connectivity": "four",
+            "stepCost": 1
+          },
+          "statement": "寻路用网格 A 星，四邻接，每步代价 1；可走图由 layout-walkable 决定，门格是房间与走廊之间唯一的连通点"
+        },
+        {
+          "id": "pathfinding-heuristic",
+          "params": {
+            "heuristic": "manhattan"
+          },
+          "statement": "启发式取曼哈顿距离（两格 x 差绝对值加 y 差绝对值），可采纳且一致，不加权"
+        },
+        {
+          "id": "pathfinding-neighbor-order",
+          "params": {
+            "neighborOrder": "up,right,down,left"
+          },
+          "statement": "展开节点时按 neighborOrder 固定顺序生成邻居：上（y 减 1）、右（x 加 1）、下（y 加 1）、左（x 减 1）；不可走或越界的邻居直接跳过"
+        },
+        {
+          "id": "pathfinding-tie-break",
+          "params": {
+            "tieBreak": "f,h,insertion"
+          },
+          "statement": "开放集出队时按 f 升序、f 相同时 h 升序、h 相同时插入序号升序打破平局；f 是起点到该节点的已知代价加启发值，h 是启发值"
+        },
+        {
+          "id": "pathfinding-insertion-order",
+          "params": {
+            "firstInsertion": 0
+          },
+          "statement": "插入序号是该节点加入开放集的次序，从 firstInsertion 起按展开顺序递增；同一节点被重复发现时保留已记录的最小插入序号，不重新排队"
+        },
+        {
+          "id": "pathfinding-path-form",
+          "params": {
+            "includesGoal": "true",
+            "includesStart": "true"
+          },
+          "statement": "路径是含起点与终点的格序列；起点等于终点时路径只含起点一格"
+        },
+        {
+          "id": "pathfinding-goal-unreachable",
+          "params": {
+            "behavior": "wait-and-retry"
+          },
+          "statement": "目标格不可走或从起点不可达时本次寻路失败，小人停在原格等待并在下一 tick 重试；不抛错、不改目标"
+        },
+        {
+          "id": "pathfinding-cross-floor",
+          "params": {
+            "entranceX": 0,
+            "entranceY": 0
+          },
+          "statement": "跨层移动不做网格寻路：同一 tick 内把 floorId 改为目标楼层、cell 设为该楼层的入口格（entranceX，entranceY），随后按 A 星逐 tick 走向目标工位；原楼层从该 tick 起不再包含该小人"
+        },
+        {
+          "id": "pathfinding-parent-update",
+          "params": {
+            "closedReopen": "never",
+            "parentUpdate": "strictly-better-only"
+          },
+          "statement": "节点被重复发现时，只有新代价严格小于已记录代价才更新它的代价与父节点；代价相等或更大时保留已有父节点；节点出队后不再重入开放集"
+        }
+      ]
+    },
+    "scale": {
+      "rules": [
+        {
+          "id": "scale-overview-scroll-threshold",
+          "params": {
+            "overviewScrollThreshold": 12
+          },
+          "statement": "单层房间数超过 overviewScrollThreshold 时，整栋楼缩略总览中该楼层的行转为横向滚动；阈值以内不滚动"
+        },
+        {
+          "id": "scale-no-pagination",
+          "params": {
+            "pagination": "none"
+          },
+          "statement": "缩略总览与楼层视图都不做分页；超出可视范围时一律滚动"
+        },
+        {
+          "id": "scale-visible-region",
+          "params": {
+            "affectsScene": "false"
+          },
+          "statement": "大地图只绘制可见区域；视口与滚动位置不参与场景计算，场景状态与视口无关"
+        }
+      ]
+    },
+    "serialization": {
+      "rules": [
+        {
+          "id": "serialization-json-only",
+          "params": {
+            "bom": "none",
+            "carrier": "json",
+            "encoding": "utf-8"
+          },
+          "statement": "JSON 是场景规格、输入夹具与期望快照的唯一载体；文件为 UTF-8 编码且不带 BOM"
+        },
+        {
+          "id": "serialization-integer-coordinates",
+          "params": {
+            "coordinateType": "integer"
+          },
+          "statement": "坐标一律为整数，不允许小数、字符串或科学计数法；格坐标与包围盒边界都是整数"
+        },
+        {
+          "id": "serialization-key-order",
+          "params": {
+            "keyOrder": "codepoint-asc"
+          },
+          "statement": "testdata/pixel-office/ 下所有 JSON 文件的对象键按码点字典序升序书写；比较前按同一规则规范化，键序本身不携带语义"
+        },
+        {
+          "id": "serialization-structural-compare",
+          "params": {
+            "compare": "normalized-structure"
+          },
+          "statement": "golden 比较按规范化后的结构逐字段进行，不比较原始文本；空白、换行与键序差异不算漂移"
+        },
+        {
+          "id": "serialization-codepoint-order",
+          "params": {
+            "ordering": "codepoint"
+          },
+          "statement": "本规格中一切字典序都定义为按 Unicode 码点逐字符比较，等价于 UTF-8 字节序；禁止使用区域敏感比较或规范等价比较"
+        }
+      ]
+    },
+    "states": {
+      "rules": [
+        {
+          "id": "states-priority",
+          "params": {
+            "priority": "error,offline,paused,waiting,working,done,idle"
+          },
+          "statement": "状态按 priority 顺序取第一个成立的判定结果；七个状态互斥且覆盖全部情形"
+        },
+        {
+          "id": "states-error",
+          "params": {
+            "fields": "bots[].blocked,bots[].failures"
+          },
+          "statement": "异常：bots[].blocked 是非空对象，或 bots[].failures 是含至少一个键的对象"
+        },
+        {
+          "id": "states-offline",
+          "params": {
+            "field": "bots[].sessionMissing"
+          },
+          "statement": "掉线：bots[].sessionMissing 为真；掉线小人的表现置灰"
+        },
+        {
+          "id": "states-paused",
+          "params": {
+            "fields": "live.work.paused[].to,rooms[].idlePaused"
+          },
+          "statement": "暂停：live.work.paused[] 中存在条目其 to 等于该 botId，或该小人当前所在房间的 rooms[].idlePaused 为真"
+        },
+        {
+          "id": "states-waiting",
+          "params": {
+            "inboxField": "state.inbox",
+            "sources": "inbox,work.approvals,secretRequests,connectorRequests,mailRequests,learning,browserHolds,questions,views,userQuestions"
+          },
+          "statement": "等你处理：state.inbox 存在时以 inbox.items[] 中存在 botId 等于该 botId 的条目为准；inbox 缺失时按下列来源逐项判定，任一成立即为等你处理——live.work.approvals[] 存在 botId 匹配且 answerable 不为 false 且 review.status 不为 reviewing 的条目；state.secretRequests[botId] 存在 status 为 pending 的条目；state.connectorRequests[botId] 存在 status 为 pending 的条目；state.mailRequests[botId] 存在 status 为 pending 的条目；live.learning[botId] 为非空数组；live.browserHolds[botId] 存在且 callId 非空；state.questions 与 state.views 中存在键属于该 Bot 会话 id 集合的条目；state.userQuestions[] 存在 sessionId 属于该 Bot 会话 id 集合的条目"
+        },
+        {
+          "id": "states-working",
+          "params": {
+            "fields": "live.work.bots,live.work.rooms,live.work.delegations"
+          },
+          "statement": "工作中：live.work.bots[botId] 存在，或 live.work.rooms 的任一房间数组中存在 botId 等于该 botId 的条目，或该 Bot 存在活动委派（status 不在终态集合内）"
+        },
+        {
+          "id": "states-done",
+          "params": {
+            "doneStatus": "done",
+            "doneTicks": 4
+          },
+          "statement": "完成：该 Bot 存在 status 为 done 的委派；上一场景为每个 botId 记录 doneSeen（委派 id 到首次观察到的 tick），本 tick 遇到不在 doneSeen 中的 done 委派时记首次观察 tick 为当前 tick，doneSeen 只保留当前仍为 done 的委派 id；存在委派满足当前 tick 减首次观察 tick小于 doneTicks 时状态为完成，否则按 states-priority 落到后续状态"
+        },
+        {
+          "id": "states-idle",
+          "params": {
+            "behavior": "idle-occasionally-stroll"
+          },
+          "statement": "空闲：以上判定都不成立；空闲小人在原地待机，偶尔踱步，踱步不改变当前所在房间与目标"
+        },
+        {
+          "id": "states-moving",
+          "params": {
+            "defaultFacing": "down",
+            "facings": "up,right,down,left"
+          },
+          "statement": "moving 表示本 tick 该小人发生了位移（沿路径前进一格、错开一格或跨层切换）；facing 取本 tick 的位移方向，不移动时保留上一场景的 facing，没有上一场景时取 defaultFacing；moving 为真时姿态用行走帧，否则用状态对应的姿态"
+        },
+        {
+          "id": "states-speaking",
+          "params": {
+            "field": "live.work.rooms[roomId][].speaking"
+          },
+          "statement": "群内发言是独立于状态的布尔标志：live.work.rooms 的任一房间数组中存在 botId 等于该 botId 且 speaking 成立的条目；形态按 degrade-round-shape 兼容"
+        },
+        {
+          "id": "states-status-anim-map",
+          "params": {
+            "source": "assets/pixel/generated/frames.json"
+          },
+          "statement": "状态到动作的映射以帧清单的 stateAnims 为准，场景规格不重复定义；状态图标与姿态都取自帧清单"
+        },
+        {
+          "id": "states-reduced-motion",
+          "params": {
+            "affectsScene": "false"
+          },
+          "statement": "系统开启减少动态效果时，行走动画、气泡跳动、镜头推近与打勾动效全部停掉，状态以静态帧呈现；这只影响表现层，场景状态不变"
+        },
+        {
+          "id": "states-scene-bot-shape",
+          "params": {
+            "fields": "botId,cell,currentRoomId,doneSeen,facing,floorId,homeRoomId,memberRoomIds,moving,speaking,status,targetCell,waitTicks"
+          },
+          "statement": "场景中每个小人的记录字段为 botId、floorId、cell、facing、status、moving、speaking、targetCell、waitTicks、doneSeen、homeRoomId、currentRoomId 与 memberRoomIds；cell 与 targetCell 为格坐标或 null，waitTicks 为非负整数，doneSeen 为委派 id 到 tick 的映射，homeRoomId 与 currentRoomId 为房间 id 或 null，memberRoomIds 为该 Bot 所属房间 id 按码点字典序升序的数组"
+        }
+      ]
+    },
+    "visiting": {
+      "rules": [
+        {
+          "id": "visiting-target-room",
+          "params": {
+            "fallback": "home"
+          },
+          "statement": "小人的目标房间是它的当前所在房间（model-current-room），没有工作时为家；它是该房间成员时目标格是按 layout-seat-assignment 分配给它的工位格，不是成员时目标格是按 layout-visitor-seats 分配给它的访客位，家的目标格同理"
+        },
+        {
+          "id": "visiting-delegation",
+          "params": {
+            "pick": "startedAt-max",
+            "terminalStatuses": "done,failed,stopped",
+            "tieBreak": "room-id-codepoint-asc"
+          },
+          "statement": "委派：取该 Bot 的活动委派（status 不在 terminalStatuses 内）中 startedAt 最大者所在的房间；startedAt 并列时取 roomId 码点字典序最小者；startedAt 缺失时按 0 处理"
+        },
+        {
+          "id": "visiting-work-room-change",
+          "params": {
+            "compareWith": "previousScene.currentRoomId",
+            "field": "live.work.bots[botId].roomId"
+          },
+          "statement": "工作目标房间变化：live.work.bots[botId].roomId 存在且与上一场景记录的 currentRoomId 不同时，走到新房间"
+        },
+        {
+          "id": "visiting-joined-room",
+          "params": {
+            "compareWith": "previousScene.memberRoomIds",
+            "trigger": "membership-added"
+          },
+          "statement": "被加入群：上一场景的 memberRoomIds 不含某房间而本场景 state.rooms[].members 含它时，走到该房间并占用按 layout-seat-assignment 或 layout-visitor-seats 分配给它的位置"
+        },
+        {
+          "id": "visiting-removed-from-room",
+          "params": {
+            "compareWith": "previousScene.memberRoomIds",
+            "trigger": "membership-removed"
+          },
+          "statement": "被移出群：上一场景的 memberRoomIds 含某房间而本场景 state.rooms[].members 不含它时，走回家；家按 model-home-resolution 重新确定"
+        },
+        {
+          "id": "visiting-priority",
+          "params": {
+            "priority": "delegation,work-room-change,joined-room,removed-from-room"
+          },
+          "statement": "多个触发同时成立时按 priority 顺序取第一个作为本 tick 的目标；目标在到达前保持不变，直到触发条件变化"
+        },
+        {
+          "id": "visiting-arrival",
+          "params": {
+            "onArrive": "stop-moving"
+          },
+          "statement": "到达目标工位格后停止移动，moving 置为假；回到家时走回原工位格"
+        },
+        {
+          "id": "visiting-no-manual",
+          "params": {
+            "manual": "none"
+          },
+          "statement": "不提供手动拖拽或手动指定目标；串门只由本分区的触发驱动，不需要用户干预"
+        },
+        {
+          "id": "visiting-first-scene",
+          "params": {
+            "previousScene": "absent"
+          },
+          "statement": "没有上一场景时（首帧），所有小人直接位于家或当前所在房间的目标格，moving 为假，waitTicks 为 0，doneSeen 为空，homeRoomId 与 currentRoomId 按本场景的 state 与 live 计算，memberRoomIds 为该 Bot 所属房间 id 按码点字典序升序的数组"
+        }
+      ]
+    }
+  },
+  "schema": "dsh-anywhere/pixel-scene-spec/v1",
+  "version": 1
+}

@@ -1,0 +1,39 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-scene-spec
+sections:
+  Implementation:
+    author-scene-spec:
+      text: 写 testdata/pixel-office/scene-spec.json：model、layout、pathfinding、visiting、conflict、states、scale、degrade、serialization 九个分区，每条规则带 kebab-case 稳定 id、中文 statement 与整数或字符串 params；确定性规则（A 星启发式、邻居展开顺序、开放集平局打破、房间装箱处理顺序、工位分配顺序、同格冲突优先级、推进节拍、码点字典序）逐条写死不留实现自定
+      status: complete
+    author-fixture-manifest:
+      text: 写 testdata/pixel-office/fixtures-manifest.json：逐条登记每个夹具的路径、类别（形态夹具或规则夹具）、来源（实测脱敏或源码核对或合成）、来源文件或依据条目、版本形态、已知缺口与所覆盖的规则 id；形态夹具引用 testdata/dsbot/state-full.json 与 state-unchanged-live.json，不复制不改写
+      status: complete
+    author-rule-fixtures:
+      text: 写规则夹具：以 state-full.json 的真实形态为模板做合成变体，覆盖被移出群、同格冲突、跨层委派、单层超过 12 个房间、主 Bot 专属造型、降级缺字段六类规则；0.4.7 独有键（live.work.delegations、work.paused、rooms[].idlePaused、botTails、work.activeRooms）按 FINDINGS 记录的字段形态合成并在清单里标注来源为源码核对
+      status: complete
+    author-expected-snapshots:
+      text: 写 testdata/pixel-office/expected/ 下三个可手算的期望快照：家的判定、简单装箱、一条最短路径；每个快照标注所依据的规则 id 与手算推导过程，坐标一律整数
+      status: complete
+    implement-scene-validator:
+      text: 新增 scripts/pixel-scene.mts：只断言规格分区齐备、规则 id 唯一且为 kebab-case、params 只含整数与字符串常量、确定性规则条目齐备且无留白措辞、状态映射覆盖 7 个状态且指向 frames.json 中存在的动作、来源清单覆盖全部夹具且引用路径存在、快照引用的规则 id 存在、文件为 UTF-8 无 BOM 且坐标为整数、敏感键的值为占位符或布尔或空；不实现布局与寻路；违例逐条打印并以非零退出
+      status: complete
+    wire-regression-command:
+      text: 把场景规格校验追加到 config.yaml 完整回归命令尾部（经 config-edit），并同步 AGENTS.md 中现存的回归命令副本；tech/ci-regression.yaml 与 README.md 不含命令字面量，不新增副本
+      status: complete
+  Testing:
+    validator-unit-tests:
+      text: 新增 scripts/pixel-scene.test.mts，覆盖通过路径与各类违例：分区缺失、规则 id 重复或非 kebab-case、params 含非整数、确定性规则缺条目或含留白措辞、状态映射缺状态或指向不存在的动作、来源清单漏登记或引用路径不存在、快照引用不存在的规则 id、文件含 BOM 或坐标非整数、敏感键的值为非占位符字符串
+      status: complete
+      command: npx vitest run scripts/pixel-scene.test.mts
+  Verification:
+    verify-validator-and-copies:
+      text: 运行校验脚本确认通过，并核对 config.yaml 与 AGENTS.md 的回归命令副本逐字一致
+      status: complete
+      command: node scripts/pixel-scene.mts
+    run-full-regression:
+      text: 执行完整回归命令并记录证据（evidence-run）
+      status: complete
+      command: strict-spec-cli evidence-run pixel-scene-spec

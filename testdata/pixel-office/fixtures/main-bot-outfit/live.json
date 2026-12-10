@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "value": {
+    "activity": {},
+    "learning": {},
+    "liveKey": "pixel-office-main-bot-outfit:6",
+    "revision": 6,
+    "unchanged": false,
+    "work": {
+      "approvals": [],
+      "bots": {},
+      "rooms": {},
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}

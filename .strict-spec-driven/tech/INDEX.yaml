@@ -51,6 +51,10 @@ standards:
     title: 像素资源流水线
     category: tooling
     path: .strict-spec-driven/tech/pixel-assets.yaml
+  - id: pixel-scene
+    title: 场景规格与 golden 夹具
+    category: tooling
+    path: .strict-spec-driven/tech/pixel-scene.yaml
   - id: security-secrets
     title: 凭据与敏感输入保护
     category: security

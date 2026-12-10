@@ -1,0 +1,59 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-scene-spec
+approach:
+  - testdata/pixel-office/scene-spec.json 用一份 JSON 承载全部场景规则，顶层分为 model（层级与家的规则）、layout（房间装箱、走廊连通与工位分配）、pathfinding（A 星启发式、邻居展开顺序、开放集平局打破）、visiting（串门触发与优先级）、conflict（同格错位）、states（状态到表现与动作映射）、scale（规模软上限）、degrade（降级规则）、serialization（序列化约定）九个分区；每条规则带稳定 id 与可断言的陈述，参数一律以整数与字符串常量给出，三端 core 只读参数与规则 id，不各自硬编码
+  - 新增 scripts/pixel-scene.mts 与 scripts/pixel-scene.test.mts：校验规格分区齐备且规则 id 唯一、来源清单与期望快照引用的规则 id 确实存在、参数为整数且落在合法范围、状态映射覆盖 7 个状态且指向 frames.json 中存在的动作、夹具 JSON 可解析且符合序列化约定（整数坐标、确定性键序、UTF-8 无 BOM）、形态夹具的来源标注与 testdata/dsbot/ 实际文件一致、敏感键的值必须是占位符或布尔或空；校验不实现布局与寻路，追加到 config.yaml 完整回归命令尾部并同步 AGENTS.md 副本
+  - 夹具分两类放 testdata/pixel-office/：形态夹具引用 testdata/dsbot/ 下五个真实脱敏响应（0.3.10 的 state-full.json 与 state-unchanged-live.json，0.4.3 的 live-inbox-043.json、live-sync-bottails-043.json 与 live-sync-room-inc-043.json），在来源清单里逐条标注文件、版本形态与已知缺口，不复制不改写；规则夹具是以真实形态为模板的合成变体，每份在来源清单里标注合成依据与所覆盖的规则 id；期望快照放 testdata/pixel-office/expected/，只固定家的判定、简单装箱与一条最短路径三个可手算样例
+decisions:
+  scene-spec-single-json:
+    decision: 场景规格用单个 JSON 文件 testdata/pixel-office/scene-spec.json 承载，九个分区各是一个对象，每条规则写成带稳定 id 的条目（id 用 kebab-case，statement 用中文陈述，params 用整数与字符串常量）；三端 core 只读参数与规则 id，不得在各自实现里补规格未记载的规则。
+    rationale: 三端 core 的共同能力只有读 JSON：windows/Core 是纯 BCL、macos/Core 是纯 Foundation、android/core 是纯 JVM Kotlin，YAML 在三者都没有标准解析支持，Markdown 更无法被程序消费。前置决策已定 JSON 为场景规格与 golden 序列化的唯一载体，像素定义与图集清单也已按同一载体归档，沿用可让三端与评审工具共用一套解析约定；规则带稳定 id 让校验脚本与三端单测都能按 id 引用，规格修订时引用不会随文本改动失效。
+  determinism-rules-explicit:
+    decision: 规格把三端不得自定的部分逐条写成唯一规则并给参数：A 星启发式取曼哈顿距离并声明可采纳、邻居展开顺序固定为上右下左、开放集平局按（f 升序、h 升序、插入序号升序）打破、房间装箱按房间标识的码点字典序处理、同房间工位按成员标识的码点字典序分配、同格冲突按 botId 码点字典序优先占位、推进节拍为每 tick 走一格且等待与错位各占一 tick、字典序定义为按 Unicode 码点逐字符比较。
+    rationale: 三份独立实现只有在规格不留实现自定的余地时才能逐项一致。启发式、展开顺序与平局打破是 A 星最常见的三个分歧点，任何一个留空都会让三端在等长路径上走出不同路线；装箱与工位分配的处理顺序若依赖数组顺序，会因服务端返回顺序抖动而漂移；推进节拍若允许按墙钟时间推进，golden 比较就无法复现。码点字典序在 Kotlin、C#、Swift 里都能直接按码点比较，而区域敏感或规范等价比较在三端默认行为不同，必须禁用。
+  validation-no-layout-impl:
+    decision: scripts/pixel-scene.mts 只做规格与夹具的结构与一致性断言，不实现房间装箱、走廊生成、A 星寻路与错位推进；规格里任何需要计算才能验证的性质，本变更一律不验证。
+    rationale: 里程碑已定不立项 Node 版场景参考实现，Windows 实现才是参考实现。校验脚本若顺带实现一套布局与寻路，就等于多出第四份实现，规格的歧义会被 Node 版的某一种解读掩盖，直到 Windows 冻结 golden 时才暴露三端不一致；不实现还能让校验脚本保持零歧义、只对可机械判定的结构负责。
+  expected-snapshots-hand-computed:
+    decision: 期望快照只固定三个可手算样例：家的判定（两个 Bot 各属多个群时按规则落到哪一层哪一房间）、简单装箱（两到三个房间按成员数装箱后的网格坐标与门位置）、一条最短路径（给定起止格与障碍后的唯一路径序列）；每个快照标注它所依据的规则 id 与手算推导过程。
+    rationale: 本变更没有参考实现，期望快照只能手算；手算全量快照等于把规格的歧义写进快照，冻结时才发现与实现不符还要回头改规格。按里程碑口径，完整 golden 集在 Windows 走动串门验收时以 Windows 实现产出并冻结，本变更只需证明规格足以被无歧义地手算执行，这正是三个样例的作用；标注推导过程让评审能复核手算是否成立。
+  fixture-provenance-manifest:
+    decision: 夹具来源清单 testdata/pixel-office/fixtures-manifest.json 逐条登记每个夹具：路径、类别（形态夹具或规则夹具）、来源（实测脱敏或源码核对或合成）、来源文件或依据条目、版本形态、已知缺口、所覆盖的规则 id；形态夹具直接引用 testdata/dsbot/ 下的既有文件，不复制不改写。
+    rationale: 需求方 2026-12-10 拍板复用现有真实夹具并标注来源。本会话没有可用的真实 dsh，只读取证需要带 token 的目标地址，形态夹具只能引用仓库已有的真实脱敏响应；来源清单让评审能逐条判断哪些字段有实测依据、哪些只是源码核对或合成，避免合成文件冒充真实形态。引用而非复制可保证 testdata/dsbot/ 既有夹具一字不改，也避免两份内容漂移。
+  synthetic-fixture-047-keys:
+    decision: 规则夹具以 state-full.json 的真实形态为模板做合成变体；0.4.7 独有键（live.work.delegations、work.paused、rooms[].idlePaused、botTails、work.activeRooms）按 FINDINGS 记录的字段形态合成，并在来源清单里标注来源为源码核对、依据条目为 FINDINGS 的对应小节；合成变体覆盖被移出群、同格冲突、跨层委派、单层超过 12 个房间、主 Bot 专属造型、降级缺字段六类规则。
+    rationale: 现有真实夹具是 0.3.10 期形态，sections 为空数组且没有 delegations、work.paused 与 botTails，0.4.7 独有键只有源码核对形态可用。计划变更要求规则夹具覆盖真实快照未必出现的规则，而被移出群、同格冲突与单层超过 12 个房间在真实响应里本来就不会出现，只能合成；逐条标注来源为源码核对，可让 spike 取证后按实测修订而不必推翻夹具结构。
+  sensitive-field-assertion:
+    decision: 校验脚本对夹具做敏感字段扫描：键名按点号、下划线、连字符与驼峰分词后命中 token、cookie、password、passwd、authorization、apikey、api_key、secret、credential（单数或复数，大小写不敏感）时，值为字符串则必须是占位符（空串、<redacted...>、[secret]、[hidden until vault unlocks]、星号串或 REDACTED），值为数组则其直接字符串元素同样必须是占位符；布尔、数字、对象与空值不判违例。
+    rationale: 两个拟引用的真实脱敏夹具都含 value.connectors.connectors[0].auth.token，其值为布尔 true；state.secrets 是元数据数组。若把键名命中一律判为违例，真实脱敏夹具会被误报；若只查单数键名，tokens 这类复数键名会漏检；若对数组整体判违例，state.secrets 这类元数据集合会被误报。键名命中加值类型白名单同时覆盖三类风险：真实凭据必为字符串，必然落进违例；占位符放行；元数据集合与布尔占位不误报。
+  no-delta-spec:
+    decision: 本变更不产出 delta spec。
+    rationale: 场景规格、夹具与校验脚本不改变任何主规格的可观察行为：没有用户可见界面、流程或协议变化，主规格索引中也没有像素办公室相关规格，行为约束由 tech 标准与校验脚本承载。
+  no-scene:
+    decision: 本变更不产出 delta scene。
+    rationale: 纯技术变更：新增的是中立场景规格、输入夹具、期望快照与校验脚本，没有任何参与者流程或用户可见交互，场景模型不适用。场景规格本身描述的是三端渲染层的确定性规则，不是可观察的用户流程。
+  delta-tech-pixel-scene:
+    decision: 以 delta tech 新建标准 pixel-scene（category tooling），记录场景规格与 golden 夹具的工程约定：规格为唯一真相源且三端只读参数与规则 id、确定性规则不得留实现自定、夹具须逐条标注来源且形态夹具须为真实响应的脱敏副本、期望快照按规范化结构比较、校验脚本不实现布局与寻路且进完整回归命令。
+    rationale: 这五条是本变更建立的可复用工程约定；pixel-specs-and-tech 按里程碑排在 pixel-scene-spec 之后，若留到那时才写就是先实现后立标，且评审不允许把已确认可复用的约定推迟到归档之后。pixel-specs-and-tech 将在本标准与已归档的 pixel-assets 标准上扩展，不另起一份场景规格标准。
+  regression-copies-scene:
+    decision: 回归命令副本只同步 config.yaml 与 AGENTS.md 两处；tech/ci-regression.yaml 与 README.md 经查不含命令字面量，不新增副本，由 scripts/workflows.test.mts 既有的逐字包含断言守住。
+    rationale: 设计文档 §13 写同步 tech/ci-regression.yaml、AGENTS.md 与 README.md 共三处，仓库实测只有 config.yaml 与 AGENTS.md 含命令字面量；新增副本会制造第二命令来源，与 ci-regression-verbatim 以 config.yaml 为单一来源的要求冲突，也与 pixel-tokens 已落档的 regression-command-copies-verbatim 规则一致。
+alternatives:
+  - option: 场景规格用 Markdown 或 YAML 承载，人工阅读为主
+    reason: 三端 core 都要程序化读取参数：windows/Core 是纯 BCL、macos/Core 是纯 Foundation、android/core 是纯 JVM Kotlin，三者都没有标准 YAML 解析器，自写解析器会让规格格式本身成为第四处漂移源；Markdown 无法被程序消费，只能靠人工转写。
+  - option: 校验脚本顺带实现一套 Node 版布局与寻路，作为场景逻辑的参考实现
+    reason: 里程碑已定不立项 Node 版参考实现、Windows 实现才是参考实现；多一套实现会让规格的歧义被 Node 版的某一种解读掩盖，直到 Windows 冻结 golden 时才暴露三端不一致，且第四份实现要长期跟随规格修订。
+  - option: 期望快照覆盖全部规则，由本变更一次固定完整 golden 集
+    reason: 本变更没有参考实现，全量快照只能手算，等于把规格的歧义写进快照；冻结时与实现不符就要回头改规格与快照。里程碑已把完整 golden 集定在 Windows 走动串门验收时冻结。
+  - option: 形态夹具重新构造一份看起来像真实响应的合成文件，与 testdata/dsbot/ 并列存放
+    reason: 计划变更要求形态夹具须为真实响应的脱敏副本；合成文件冒充真实形态会让评审误以为字段形态有实测依据，而真实 0.4.7 响应与源码核对形态若有出入，错误会一路带到三端实现。
+risks:
+  - 确定性规则（A 星平局打破、房间装箱顺序、工位分配顺序、推进节拍）写得不够唯一时三端仍会漂移，而校验脚本不实现布局与寻路，无法在本变更发现；只能等 windows-pixel-walk 冻结 golden 时暴露，届时要回头修订规格并重新冻结。
+  - 现有真实夹具是 0.3.10 期形态（sections 为空数组、无 delegations、无 work.paused、无 botTails），0.4.7 独有键只有源码核对形态；规则夹具按源码核对形态合成，若真实 0.4.7 响应与源码核对有出入，夹具要等只读 spike 取证后修订。
+  - 手算的期望快照只有三个样例，覆盖面窄；规格里的歧义可能恰好落在三个样例之外，要靠三端实现时的单测补充。
+  - 状态到表现映射依赖已归档的 frames.json 动作集（idle、walk、work、raise、error、done）；若后续风格评审要求补方向或加动作，映射与校验脚本要同步修订。
+  - 规模软上限（单层超过 12 个房间时缩略总览转横向滚动、不做分页）只写进规格不写实现，实际行为要等三端实现时验收；极端规模下的表现按设计文档仍是待验证项。
+  - 降级规则把 0.4.5 起退役端点、懒创建字段与未知端点都写进规格，规则条目多且相互独立；三端实现时容易漏实现某一条，而本变更的校验只能断言规则条目存在与 id 唯一。

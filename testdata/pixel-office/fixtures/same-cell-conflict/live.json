@@ -1,0 +1,38 @@
+{
+  "ok": true,
+  "value": {
+    "activity": {},
+    "learning": {},
+    "liveKey": "pixel-office-same-cell-conflict:3",
+    "revision": 3,
+    "unchanged": false,
+    "work": {
+      "activeRooms": [
+        "session-room-2"
+      ],
+      "approvals": [],
+      "bots": {},
+      "delegations": {
+        "session-room-2": [
+          {
+            "botId": "session-bot-a",
+            "id": "delegation-a",
+            "startedAt": 100,
+            "status": "running"
+          },
+          {
+            "botId": "session-bot-b",
+            "id": "delegation-b",
+            "startedAt": 200,
+            "status": "running"
+          }
+        ]
+      },
+      "paused": [],
+      "rooms": {},
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}

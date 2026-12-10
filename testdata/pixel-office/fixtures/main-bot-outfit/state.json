@@ -1,0 +1,63 @@
+{
+  "ok": true,
+  "value": {
+    "bots": [
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-main-1",
+        "name": "Main One",
+        "parts": [],
+        "role": "主 Bot",
+        "sessionId": "session-bot-main-1"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-main-2",
+        "name": "Main Two",
+        "parts": [],
+        "role": "主 Bot",
+        "sessionId": "session-bot-main-2"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-plain",
+        "name": "Plain Bot",
+        "parts": [],
+        "role": "运维",
+        "sessionId": "session-bot-plain"
+      }
+    ],
+    "mainBotId": "session-bot-main-1",
+    "mainBotIds": [
+      "session-bot-main-1",
+      "session-bot-main-2"
+    ],
+    "revision": 6,
+    "rooms": [
+      {
+        "admin": "session-bot-main-1",
+        "id": "session-room-1",
+        "members": [
+          "session-bot-main-1",
+          "session-bot-main-2",
+          "session-bot-plain"
+        ],
+        "mode": "admin",
+        "name": "房间一",
+        "sectionId": "sec-alpha",
+        "seq": 1,
+        "sessionId": "session-room-1"
+      }
+    ],
+    "sections": [
+      {
+        "id": "sec-alpha",
+        "name": "Alpha"
+      }
+    ],
+    "workspaceId": "workspace-pixel-office"
+  }
+}

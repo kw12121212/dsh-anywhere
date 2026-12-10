@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "value": {
+    "activity": {},
+    "liveKey": "pixel-office-degrade-missing-fields:7",
+    "revision": 7,
+    "unchanged": false,
+    "work": {
+      "approvals": [],
+      "bots": {},
+      "rooms": {},
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}
