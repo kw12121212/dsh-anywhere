@@ -1,0 +1,240 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+spec:
+  title: 像素办公室
+  path: .strict-spec-driven/specs/pixel-office.yaml
+operations:
+  ADDED:
+    pixel-office-entry-toggle:
+      strength: MUST
+      statement: 像素办公室由设置里的一个开关切换为主界面：桌面端为单窗口开关式切换，同一时间只显示像素办公室或经典界面之一；Android 由设置开关切换主界面。像素办公室与经典界面共享同一 harness 会话与订阅，切换时不重连、不闪断，连接状态保持。
+      scenarios:
+        toggle-on:
+          - GIVEN: 客户端在线连接并显示经典界面
+          - WHEN: 用户在设置里打开像素办公室开关
+          - THEN: 主界面切换为像素办公室，连接保持，不出现重连提示或空白画面
+        toggle-off:
+          - GIVEN: 像素办公室正在显示
+          - WHEN: 用户在设置里关闭像素办公室开关
+          - THEN: 回到经典界面，连接保持
+    pixel-office-three-level-navigation:
+      strength: MUST
+      statement: 像素办公室的导航分三级：整栋楼缩略总览、楼层视图、房间内部。每一级都有面包屑与返回入口，在房间内部可以返回楼层与总览；楼层视图内可滚动。
+      scenarios:
+        enter-and-back:
+          - GIVEN: 用户在楼层视图
+          - WHEN: 用户点一个房间进入，再经面包屑返回
+          - THEN: 先进入该房间内部，再回到原来的楼层视图
+        scroll-floor:
+          - GIVEN: 楼层视图超出可视范围
+          - WHEN: 用户滚动楼层视图
+          - THEN: 场景滚动而面包屑保持可见
+    pixel-office-floor-semantics:
+      strength: MUST
+      statement: 每个分组显示为一层楼并以分组名命名；每个群显示为所在层的一个房间，房间里的工位属于该群成员；未归组的 Bot 与不属于任何群的 Bot 所在的一层显示为「开放工位区」。
+      scenarios:
+        floor-named-by-section:
+          - GIVEN: 团队有两个分组
+          - WHEN: 用户查看缩略总览
+          - THEN: 看到以各自分组名命名的两层，以及各自的房间
+        open-workarea:
+          - GIVEN: 有 Bot 不属于任何群
+          - WHEN: 用户查看缩略总览
+          - THEN: 「开放工位区」一层里能看到这些 Bot
+    pixel-office-overview-display:
+      strength: MUST
+      statement: 整栋楼缩略总览每层一行，每个房间格显示群名与成员数；该房间有等待用户处理的项（提问、审批、卡片或收件箱条目）时房间格亮等待处理角标。总览不显示任务进度，也不显示小人状态点。单层房间数超过 12 时该层转为横向滚动，不做分页。
+      scenarios:
+        room-cell:
+          - GIVEN: 某层有若干群
+          - WHEN: 用户查看缩略总览
+          - THEN: 每个房间格显示群名与成员数
+        pending-badge:
+          - GIVEN: 某房间有等待用户处理的项，另一房间没有
+          - WHEN: 用户查看缩略总览
+          - THEN: 只有前者的房间格显示等待处理角标
+        large-floor:
+          - GIVEN: 某层有 13 个房间
+          - WHEN: 用户查看缩略总览
+          - THEN: 该层可以横向滚动看到全部房间，不出现分页
+    pixel-office-floor-display:
+      strength: MUST
+      statement: 楼层视图以像素场景显示房间、走廊与代表 Bot 的小人。小人头顶只显示状态图标，状态图标以形状和颜色双重区分并带可读名称；楼层视图不显示任务进度条，也不显示说话气泡。任务进度只在房间内部可见。
+      scenarios:
+        status-icon-only:
+          - GIVEN: 楼层里有正在工作的 Bot 和等待用户处理的 Bot
+          - WHEN: 用户查看楼层视图
+          - THEN: 各小人头顶显示对应的状态图标，图标形状互不相同并带可读名称；看不到进度条与说话气泡
+        progress-only-in-room:
+          - GIVEN: 某群有任务进度
+          - WHEN: 用户在楼层视图与缩略总览查看
+          - THEN: 看不到该群的任务进度；进入该房间后能看到
+    pixel-office-data-driven-walk:
+      strength: MUST
+      statement: 小人只按数据走动：Bot 被委派到别的群、工作目标房间变化或群成员变化时，小人沿可通行路径走到目标房间；被移出群时走回它的家。像素办公室不提供拖拽或手动移动小人的操作。
+      scenarios:
+        delegation-walk:
+          - GIVEN: 某小人位于它的家
+          - WHEN: 该 Bot 出现指向另一群的有效委派
+          - THEN: 小人走到该群的房间并停下
+        removed-from-room:
+          - GIVEN: 某小人位于某个房间
+          - WHEN: 该 Bot 被移出该群
+          - THEN: 小人走回它的家
+        no-manual-move:
+          - GIVEN: 用户在楼层视图
+          - WHEN: 用户拖动某个小人
+          - THEN: 小人的位置不因此改变
+    pixel-office-room-layout:
+      strength: MUST
+      statement: 房间内部以像素场景占主区域，聊天面板固定在右侧；房间默认显示聊天消息，白板、便签墙、目标条与成员名牌对应的面板只在点击后出现。
+      scenarios:
+        click-object:
+          - GIVEN: 用户在房间内部
+          - WHEN: 用户点击白板
+          - THEN: 打开该群的任务看板；关闭后收起
+        default-chat:
+          - GIVEN: 用户刚进入房间内部
+          - WHEN: 尚未点击任何可点对象
+          - THEN: 看到聊天消息，看不到看板、待办、目标或成员面板
+    pixel-office-chat-parity:
+      strength: MUST
+      statement: 像素办公室的群聊与私聊都是完整聊天，能力与同一平台的经典界面对等：历史分页、接收与发送图片和附件、@提及、引用其他聊天摘要、忙碌时排队插话、展示卡片（含图表）、Markdown 表格与代码块、工具步骤折叠、分段切换与新建分段、运行统计、Bot 间消息、长消息阅读全文与按团队偏好发送，全部保留。沙箱 HTML 卡的内容不做像素风重绘，沿用各端既有的隔离宿主与隔离要求。
+      scenarios:
+        history-and-attachments:
+          - GIVEN: 群里有带图片和附件的更早消息
+          - WHEN: 用户进入房间内部并向上翻看
+          - THEN: 可以翻看更早的消息、查看与放大图片并下载附件
+        sandbox-html:
+          - GIVEN: 聊天里有沙箱 HTML 卡
+          - WHEN: 用户查看该卡
+          - THEN: 内容在隔离的宿主里原样显示，卡片内容不能访问网络与本地文件
+    pixel-office-pending-parity:
+      strength: MUST
+      statement: 待处理项在像素办公室内直接作答，种类与同一平台经典界面相同：Bot 提问、工具审批、密钥请求、连接器请求、学习审批、浏览器交接、展示卡片、电脑操作请求、模型失败修复与待发邮件确认全部保留。密钥请求的输入不回显，值不出现在日志与诊断上报里。作答后以服务端推送的最新状态为准，不做本地乐观改写。
+      scenarios:
+        answer-question:
+          - GIVEN: 某 Bot 有等待回答的提问
+          - WHEN: 用户点该小人头顶的问号或等待处理角标，在卡片里作答
+          - THEN: 提交该作答，卡片随后按服务端最新状态更新
+        secret-input:
+          - GIVEN: 某 Bot 请求一个密钥
+          - WHEN: 用户填写并提交
+          - THEN: 输入框不回显所填的值，日志与诊断上报里没有该值
+    pixel-office-shell-parity:
+      strength: MUST
+      statement: 像素办公室保留与同一平台经典界面等价的外壳能力：搜索房间与 Bot、「需要你」汇总入口（显示待处理总数并可跳转）、本机未读已读状态、应用内提醒横幅，以及既有桌面命令与快捷键在像素办公室下的等价入口。
+      scenarios:
+        search-and-jump:
+          - GIVEN: 用户在像素办公室的任意一级
+          - WHEN: 用户用搜索找到一个房间或 Bot 并确认
+          - THEN: 进入对应的房间或私聊
+        needs-you:
+          - GIVEN: 有若干待处理项
+          - WHEN: 用户打开「需要你」汇总入口
+          - THEN: 看到待处理总数与按类型分节的列表，点击某项跳到它所在的聊天
+        notice-banner:
+          - GIVEN: 用户当前不在某个聊天
+          - WHEN: 该聊天收到允许提醒的新消息
+          - THEN: 弹出可跳转的应用内提醒横幅
+    pixel-office-send-failure:
+      strength: MUST
+      statement: 聊天发送沿用经典界面的发送语义：发送后输入框立即清空，本地行显示发送中，服务端消息出现后由正式消息取代；失败显示未发送与重试入口，应用从不自动重发，手动重试只发送一次且重试中不能再次点按，重试不会在聊天里产生重复消息；离线查看时发送的消息显示为待发送，联网后被发送一次。
+      scenarios:
+        failed-send:
+          - GIVEN: 用户发送一条消息
+          - WHEN: 发送失败
+          - THEN: 该消息显示为未发送并可重试；在用户点按之前不会再次发送
+        offline-queue:
+          - GIVEN: 客户端处于离线查看
+          - WHEN: 用户发送一条消息
+          - THEN: 消息显示为待发送；联网后被发送一次
+    pixel-office-readonly-host:
+      strength: MUST
+      statement: 远端为只读宿主时，像素办公室的所有写入口（输入框、勾选、作答与发送按钮）一律禁用，并提示「此 DSH 为只读」；查看不受影响。
+      scenarios:
+        read-only:
+          - GIVEN: 远端为只读宿主
+          - WHEN: 用户进入任一房间
+          - THEN: 输入框与作答按钮不可用并显示「此 DSH 为只读」，仍能查看聊天与看板
+    pixel-office-offline-hint:
+      strength: MUST
+      statement: 断线或 harness 不可达时，像素办公室保留上次画面并提示离线；离线提示只出现在状态条与面包屑，不在像素场景内画水印。恢复在线后画面被最新数据整份替换。
+      scenarios:
+        offline-keep:
+          - GIVEN: 用户正在房间内部
+          - WHEN: 连接断开
+          - THEN: 画面保持不变，状态条与面包屑显示离线，像素场景内没有水印
+        online-replace:
+          - GIVEN: 像素办公室处于离线提示状态
+          - WHEN: 连接恢复
+          - THEN: 画面被最新数据整份替换，离线提示消失
+    pixel-office-degrade:
+      strength: MUST
+      statement: 远端缺少某个端点时，对应能力显示「此远端版本不支持」，不报错，也不影响其他功能；缺失的字段不显示。连接时读取远端版本，与基准版本不一致时显示提示但保持可用。远端为 DS-Bot 0.4.3 及更早版本时，被新版本取代的能力同样按「此远端版本不支持」提示，不做兼容实现。
+      scenarios:
+        unknown-endpoint:
+          - GIVEN: 远端不提供某项能力所需的端点
+          - WHEN: 用户打开该能力
+          - THEN: 显示「此远端版本不支持」，其他功能照常
+        version-hint:
+          - GIVEN: 远端版本与基准不一致
+          - WHEN: 客户端完成连接
+          - THEN: 显示版本提示，像素办公室仍可使用
+    pixel-office-a11y-minimal:
+      strength: MUST
+      statement: 像素办公室的无障碍为最小合规：状态不只靠颜色表达；系统开启「减少动态效果」时停止行走、气泡跳动与镜头推近等动画，状态以静态画面呈现；仅图标的按钮与状态指示都有可读名称；English 模式下所有可见文案为英文。像素场景内的房间与小人不能通过键盘或读屏逐个遍历，这是唯一的豁免；等价入口是缩略总览的房间列表与房间内的成员列表，两者可用键盘与读屏遍历并提供相同的查看与进入操作。HUD、聊天面板、卡片与列表不在豁免范围内。
+      scenarios:
+        reduced-motion:
+          - GIVEN: 系统开启「减少动态效果」
+          - WHEN: 某小人因委派需要走动
+          - THEN: 小人直接出现在目标位置，不播放行走、气泡跳动或镜头推近
+        keyboard-equivalent:
+          - GIVEN: 用户只用键盘
+          - WHEN: 用户要进入某个房间
+          - THEN: 可以在缩略总览的房间列表里选中该房间并进入，不需要在像素场景内定位它
+        english-mode:
+          - GIVEN: 界面语言为 English
+          - WHEN: 用户浏览像素办公室的各级界面
+          - THEN: 所有可见文案为英文
+    pixel-office-palette-fixed:
+      strength: MUST
+      statement: 像素场景的配色固定，不随明暗主题切换；HUD、聊天面板与卡片跟随主题、强调色与明暗。系统高对比度模式下 HUD 与面板回退为系统色以保证可读，像素场景保持原配色。
+      scenarios:
+        theme-switch:
+          - GIVEN: 用户在房间内部
+          - WHEN: 用户切换明暗主题
+          - THEN: 像素场景配色不变，聊天面板与 HUD 随主题变化
+        high-contrast:
+          - GIVEN: 系统开启高对比度模式
+          - WHEN: 用户打开像素办公室
+          - THEN: HUD 与面板使用系统高对比度颜色，像素场景配色不变
+    pixel-office-sound-mute:
+      strength: MUST
+      statement: 像素办公室为脚步、进入房间、任务完成、收到提问或审批、发送失败提供音效；设置页提供静音开关，静音时上述事件都不发声。
+      scenarios:
+        mute-toggle:
+          - GIVEN: 用户在设置里打开了像素办公室静音
+          - WHEN: 发生上述任一事件
+          - THEN: 没有声音
+        send-failure-sound:
+          - GIVEN: 像素办公室静音未开启
+          - WHEN: 一条消息发送失败
+          - THEN: 播放发送失败音效
+    pixel-office-room-objects:
+      strength: MUST
+      statement: 房间内的像素场景提供白板、便签墙、目标条与成员名牌四类可点对象：点击白板打开该群的任务看板，点击便签墙打开群待办，点击目标条打开群目标与阶段，点击成员名牌打开成员列表与各自状态。
+      scenarios:
+        click-object:
+          - GIVEN: 用户在房间内部
+          - WHEN: 用户点击白板
+          - THEN: 打开该群的任务看板；关闭后收起
+        object-kinds:
+          - GIVEN: 用户在房间内部
+          - WHEN: 用户依次点击便签墙、目标条与成员名牌
+          - THEN: 分别打开群待办、群目标与阶段、成员列表与各自状态
+  MODIFIED: {}
+  REMOVED: {}

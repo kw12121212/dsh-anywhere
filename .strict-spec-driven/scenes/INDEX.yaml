@@ -104,6 +104,10 @@ areas:
       title: Android 暂停工作的继续、取消与群接力暂停续跑
       status: draft
       path: .strict-spec-driven/scenes/android/android-paused-work.yaml
+    android-pixel-office:
+      title: Android 像素办公室
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-pixel-office.yaml
     android-presets-room-avatar-043:
       title: 为 Bot 选 Agent 预设并为群设置头像
       status: draft
@@ -142,6 +146,10 @@ areas:
       title: macOS 原生客户端连接、会话建立与断线恢复
       status: draft
       path: .strict-spec-driven/scenes/macos/macos-connect-and-session.yaml
+    macos-pixel-office:
+      title: macOS 像素办公室
+      status: draft
+      path: .strict-spec-driven/scenes/macos/macos-pixel-office.yaml
     macos-setup-and-settings:
       title: macOS 原生客户端首次设置、标准设置窗口与 Electron 配置迁移
       status: draft
@@ -220,6 +228,10 @@ areas:
       title: Windows 原生连不上 harness 时离线查看缓存内容并自动重连
       status: draft
       path: .strict-spec-driven/scenes/windows/windows-offline-viewing.yaml
+    windows-pixel-office:
+      title: Windows 像素办公室
+      status: draft
+      path: .strict-spec-driven/scenes/windows/windows-pixel-office.yaml
     windows-prefs-appearance:
       title: Windows 原生团队偏好、侧栏分组与本机外观语言
       status: draft

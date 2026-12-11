@@ -6,7 +6,7 @@ milestones:
   pixel-office-assets:
     title: 像素办公室：像素资源、场景规格与 golden 夹具
     path: roadmap/milestones/pixel-office-assets.yaml
-    status: proposed
+    status: complete
   windows-pixel-office:
     title: Windows 原生：像素办公室
     path: roadmap/milestones/windows-pixel-office.yaml

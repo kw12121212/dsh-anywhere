@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-specs-and-tech
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 要动手把像素办公室落到 Windows、macOS、Android 三端原生界面的实现者，今天没有可依据的规格与工程标准：spec 与 tech 标准若不在三端实现之前立项，三端会各自沉淀规则，例外登记也失去落点；经典界面已在用的 side-new、side-ask、side-cancel、side-close、bot-open-part、run-stats、room-progress、Bot 间消息与沙箱 HTML 卡的数据来源，按名称在 tech/dsbot-api.yaml 检索不到登记，补登记前不满足写端点以登记清单为唯一依据的要求；手工枚举的对等清单已被 review 发现漏掉十余项既有 MUST。依据：里程碑 pixel-office-assets 的 goal、scope 与 risks，以及计划变更 pixel-specs-and-tech 的 summary 与 details。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 按里程碑 done_criteria 与计划变更 details 的验收判定：spec 与 tech 标准已生成并通过 strict-spec-cli 校验；例外登记（键盘遍历像素场景豁免、不实现 0.4.3 及更早远端的旧形态端点、场景色板不随明暗）已显式写入且可被后续变更引用；既有 MUST 逐条处置表（保留、等价替代或显式豁免，豁免对应原规格的 delta）与双界面交付规则已随 tech 标准落档；tech/ci-regression.yaml 已同步；未登记端点已逐项核对并按 endpoint-inventory-source 补登记且区分实测与源码核对；发布口径已登记；只读 spike 已对真实 dsh 完成非改动取证并把结论登记进 tech/dsbot-api。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 需求方 2026-12-10 确认像素办公室按平台拆成四个里程碑，本里程碑 pixel-office-assets 是跨端共享基座；同日第二轮 review 发现设计文档 §13 要求的 spec 与 tech 标准立项在初版里程碑中缺失，补为计划变更 pixel-specs-and-tech。它是本里程碑最后一个计划变更，其余四个（pixel-tokens、pixel-atlas-pipeline、pixel-prototype、pixel-scene-spec）已归档；本次需求方指令为「在 dev 分支上完成 milestone pixel-office-assets」。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 依据里程碑 scope.out 与计划变更 details：不做三端 core 与 UI 实现（由 windows-pixel-office、macos-pixel-office、android-pixel-office 承接）；Electron 端 src/ 不动；不用 AI 生图或外部图片素材，音频文件不入库；像素场景色板不随明暗主题切换；不新增 DS-Bot 端点或本地存储；不产出完整期望快照集与 Node 版参考实现；不为 DS-Bot 0.4.3 及更早远端实现旧形态端点；不做手动拖拽串门；不做键盘遍历像素场景内的房间与小人（登记例外）；三端移植不并行。既有 MUST 的漏项全部保留不作豁免。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 读法是「立规范，不写实现」：本变更只产出 spec、tech 标准、处置表、端点补登记与只读 spike 的结论，不产出任何端代码。spec 只写可观察行为；tech 标准指像素资源流水线（已由 pixel-atlas-pipeline 立为 pixel-assets，本变更只补发布口径）、场景只读与写端点清单、与既有规范的例外登记。豁免只允许经原规格的 delta 显式登记，新立 tech 标准不改写既有 spec。双界面交付规则为同一变更、同时交付，滞后是例外且必须显式登记能力缺口。依据：计划变更 details 与里程碑 intake_questions 的 dual-ui-rule、unregistered-endpoints（均 2026-12-10 已确认）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: spike-target-source
+    question: 只读 spike 对哪个真实 dsh 取证，带 token 的目标地址从哪里来？
+    context: 里程碑 intake 的 readonly-spike 已确认要在 M0 对真实 dsh 做一次非改动取证（写类端点只用不存在的 id 或无效参数），但带 token 的目标地址属于凭据，代理无法自行获得；没有地址就只能退回只引用仓库已有夹具，Origin 与 Host 行为、只读宿主可用性、0.4.7 上传路由与补登记端点的错误形态都无法实测。足够的答复：说明可用的真实 dsh 地址如何取得。
+    answer: 需求方原话：「wsl 里有 dsh-url 命令，可以获得真实dsh token」。地址只在 WSL 进程内取得并经环境变量传给 runSpike，不回显、不写入任何文件、证据或日志。
+    status: resolved
+    answered_by: human

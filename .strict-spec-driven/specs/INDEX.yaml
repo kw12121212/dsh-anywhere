@@ -36,6 +36,9 @@ specs:
   - id: navigation-scope
     title: 导航范围
     path: .strict-spec-driven/specs/navigation-scope.yaml
+  - id: pixel-office
+    title: 像素办公室
+    path: .strict-spec-driven/specs/pixel-office.yaml
   - id: session-auth
     title: dsh 会话
     path: .strict-spec-driven/specs/session-auth.yaml

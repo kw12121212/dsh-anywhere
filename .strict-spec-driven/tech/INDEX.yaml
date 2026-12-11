@@ -51,6 +51,14 @@ standards:
     title: 像素资源流水线
     category: tooling
     path: .strict-spec-driven/tech/pixel-assets.yaml
+  - id: pixel-endpoints
+    title: 像素办公室场景只读与写端点清单
+    category: architecture
+    path: .strict-spec-driven/tech/pixel-endpoints.yaml
+  - id: pixel-office-exceptions
+    title: 像素办公室与既有规范的例外登记
+    category: architecture
+    path: .strict-spec-driven/tech/pixel-office-exceptions.yaml
   - id: pixel-scene
     title: 场景规格与 golden 夹具
     category: tooling

@@ -1,0 +1,63 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-specs-and-tech
+approach:
+  - 规范先行、不写实现：全部规范工件经 strict-spec-cli 生成——新主规格 pixel-office、三端各一个像素办公室场景、两份新 tech 标准（场景只读与写端点清单、与既有规范的例外登记），并对 dsbot-api、packaging、ci-regression 只追加规则。规格只写可观察行为，工程规则与交付规则进 tech 标准；三端代码、测试与 scripts/ 不动。
+  - 处置表以三份主规格的 MUST 为输入：只读提取 windows-app、macos-app、android-dsbot 中聊天、待处理与主外壳的每条 MUST，逐条对照设计文档 §3.1 与 §3.3 判定为保留、等价替代或显式豁免，写入 docs/pixel-office-must-disposition.md；每条豁免都指向原规格的 delta，表由 tech 标准的规则引用，新增需求先落表再实现。
+  - 端点补登记分两步取证：先以三端既有实现、测试与夹具为核对依据得到请求与响应形态（源码核对），再用只读 spike 对真实 dsh 实测可达性与错误形态（写类端点只用不存在的 id 或无效参数）；结论按实测与源码核对区分写入 tech/dsbot-api 的 ADDED 规则，enforcement.detail 引用探针类与 FINDINGS 小节。
+  - 只读 spike 沿用既有 runSpike 源集与探针组模式新增一组探针并在 SpikeMain 注册；目标地址在 WSL 内经 dsh-url 取得并只经环境变量传入，输出入证据前先把真实主机名掩码为占位符，token、cookie 与真实 harness 地址不落盘。
+decisions:
+  spec-ahead-of-implementation:
+    decision: 新主规格 pixel-office 在没有任何端实现的本变更归档，其要求由后续三端计划变更实现并验收；本变更不声称任何要求已被实现。
+    rationale: 里程碑把立标列为交付物而非收尾项：spec 与 tech 标准若不在三端实现之前立项，三端会各自沉淀规则、例外登记也失去落点（里程碑风险与设计文档 §13）。规格只写可观察行为，后续平台变更按同一份要求实现，移植时不必重新问询需求。
+  one-spec-three-scenes:
+    decision: 像素办公室的行为写进一份跨端主规格 pixel-office；场景在 windows、macos、android 三个 area 各立一个，流程相同，步骤都指向同一规格的要求。
+    rationale: 场景目录按平台分区而行为跨端一致；三份场景与三个平台里程碑一一对应，后续平台变更可直接引用各自场景核对覆盖。只立 Windows 场景会让 macOS 与 Android 的平台变更没有可对照的流程。
+  exemption-via-original-spec-delta:
+    decision: 与像素办公室冲突的既有 MUST 以 MODIFIED delta 在原规格登记豁免范围与等价入口；新立的 tech 标准只登记例外的清单与规则，不改写既有 spec。
+    rationale: 需求方 2026-12-10 第二轮 review 决定豁免只允许经原规格的 delta 显式登记；在 tech 标准里改写 spec 会让规格与标准各说各话，处置表也失去可核对的落点。
+  disposition-table-is-parity-baseline:
+    decision: docs/pixel-office-must-disposition.md 登记三份主规格中聊天、待处理与主外壳每条 MUST 的处置（保留、等价替代或显式豁免），它是与经典界面对等的判定基准；新增需求先落表再实现。
+    rationale: 手工枚举的对等清单已被 review 发现漏掉十余项既有 MUST，逐条登记才能核对。表放在 docs 并由 tech 规则引用，表随需求增补时不必修订标准条文；CLI 没有对应工件类型，写成 YAML 只能手改，违反只经 CLI 修改的约定。
+  dual-ui-same-change:
+    decision: 双界面交付规则写入 tech 标准：像素办公室与经典界面共享同一会话、控制器与 core，差异只在视图层；改动经典界面聊天、待处理、房间对象或主外壳的变更，默认在同一变更内让像素办公室达到同一能力并一起验收；确需滞后时在该变更的 proposal 显式登记能力缺口并立计划变更补齐，未登记的滞后按范围违规处理。
+    rationale: 需求方授权代理于 2026-12-10 第二轮 review 定下该规则（里程碑 intake 的 dual-ui-rule）。两套完整界面长期并存，能力会随时间漂移；不设默认规则时滞后会成为常态，v1 的全量对等也会在后续升级中流失。
+  unregistered-endpoints-registered-before-use:
+    decision: side-new、side-ask、side-cancel、side-close、bot-open-part、run-stats、room-progress、Bot 间消息与沙箱 HTML 卡的数据来源在本变更补登记进 tech/dsbot-api 后，后续变更才可消费；登记区分实测与源码核对。
+    rationale: endpoint-inventory-source 规定写端点以登记清单为唯一依据；这些端点补登记前不满足该要求（里程碑 intake 的 unregistered-endpoints）。成功形态无法在真实 dsh 上非改动地取得，只登记源码核对与错误形态实测，首个消费它的变更按既有规则先实测并补夹具。
+  spike-non-mutating-boundary:
+    decision: 只读 spike 只用不存在的 id 或无效参数调用写类端点并取错误形态；只读端点取键集与计数，不记录对话正文；探针遇到 ok=true 一律判 FAIL 以便立即核查副作用，唯一登记在案的白名单是 side-close 对不存在的旁路会话的空操作应答（只认 ok 空对象这一种形态，应答带任何内容或其他 ok=true 仍判 FAIL）。
+    rationale: spike-write-probes-non-mutating 禁止改动真实团队、会话、记忆或日程；ok=true 意味着可能产生了副作用，必须当作失败暴露而不是当作通过。不存在的旁路会话没有可关闭的对象，空对象应答也不携带任何资源，这一处只有按预期形态判通过才能证明它确实是无副作用的空操作；白名单只此一处并写明形态，免得被后续探针当作先例。
+  readonly-host-availability-by-source:
+    decision: 只读宿主下 feed、room-chat 与 notices 的可用性按源码核对登记并标注待实测，不在真实宿主上切换只读模式。
+    rationale: 真实宿主不是只读宿主，把它改成只读属于改动真实环境；endpoint-inventory-source 已规定只有源码核对的形态由首个消费它的变更先对真实服务实测并补夹具。
+  no-scripts-change:
+    decision: 本变更不修改 scripts/ 与 config.yaml 的完整回归命令字面量；ci-regression 的新规则以评审检查为执行方式，AGENTS.md 副本与 config.yaml 一致继续由既有断言守住。
+    rationale: 像素校验进回归命令已由 pixel-tokens、pixel-atlas-pipeline、pixel-scene-spec、pixel-prototype 完成；需求方要求本任务不改 scripts/，为一条登记性规则新增断言不值得破例。
+  spike-via-tailnet-url:
+    decision: 只读 spike 使用 dsh-url 给出的 tailnet 地址原样连接；WSL 的系统解析器未指向 MagicDNS，主机名解析只在探针 JVM 内用 jdk.net.hosts.file 完成，不改系统配置。
+    rationale: URL、Host 头与 TLS 校验必须与真实客户端一致，Host 白名单与跨站 Origin 的实测结论才有意义；改系统解析器属于改动需求方环境。
+  sync-points-recorded:
+    decision: 完整回归命令的同步点为 config.yaml 的命令字面量、AGENTS.md 副本（由 scripts/workflows.test.mts 逐字断言）与 tech/ci-regression.yaml 的登记；README.md 现无命令副本，不新增。
+    rationale: 设计文档提到的 README 副本在当前仓库并不存在，设计文档列出的四处同步点里 README 一项没有对象；为它新添一份副本只会多出一个需要同步的来源。
+alternatives:
+  - option: 把像素办公室的要求并入三端既有规格（windows-app、macos-app、android-dsbot），不另立规格
+    reason: 同一套跨端行为要在三份规格各写一遍，修订时三处漂移，处置表也要在三处之间对账；一份跨端规格加三端场景只写一遍。
+  - option: 在本变更同时产出三端 core 的最小实现，让新规格有测试可引用
+    reason: 里程碑 scope.out 明确三端 core 与 UI 实现由后续里程碑承接且移植不并行；提前写实现会在 Windows 参考实现之前出现别的实现，与 Windows 实现为参考实现的决定冲突。
+  - option: 把处置表写成 tech 标准里的规则条文或 .strict-spec-driven 下的 YAML 工件
+    reason: 处置表有上百行且随需求增补，写成规则条文会让每次增补都变成标准修订；CLI 没有对应工件类型，手写 YAML 违反只经 CLI 修改的约定。
+  - option: 为 ci-regression 的新规则在 scripts/workflows.test.mts 增加像素步骤断言
+    reason: 需求方要求本任务不改 scripts/；AGENTS.md 副本与 config.yaml 一致已由既有断言守住，新规则以评审检查登记即可。
+  - option: 把只读 spike 扩大到对真实团队做一次可撤销的写操作以取得写端点的成功形态
+    reason: spike-write-probes-non-mutating 禁止改动真实团队、会话、记忆或日程；成功形态应由消费它的变更在可撤销的合成对象上取证。
+risks:
+  - 规格先于实现：后续实现可能发现条文不可行或需要细化（例如命令到像素办公室入口的映射表要到 Windows 实现时才能定稿），届时须经原规格的 delta 修订。
+  - 处置表是人工逐条判定的文档，仍可能漏判或误判；依靠评审逐条抽查与新增需求先落表的规则约束。
+  - 未登记端点的成功形态无法在真实 dsh 上非改动地取得，只能登记源码核对与错误形态实测；首个消费它的变更若不先实测并补夹具，会把未经证实的形态带进实现。
+  - 只读宿主下 feed、room-chat 与 notices 的可用性无法在真实宿主上实测，登记结论为源码核对。
+  - 本仓库未配置测试引用门禁：新立的 MUST 没有机检的测试引用，后续实现是否覆盖每条要求依赖评审对照处置表与场景核对。
+  - spike 对真实 dsh 发请求：即使只用不存在的 id 或无效参数，远端行为变化仍可能让写端点意外成功；探针对 ok=true 判 FAIL 以便立即核查副作用，唯一登记在案的白名单是 side-close 对不存在的旁路会话的空操作应答。
+  - 证据与日志可能混入真实 harness 地址或 token：地址只经环境变量传入，输出入证据前先掩码真实主机名。

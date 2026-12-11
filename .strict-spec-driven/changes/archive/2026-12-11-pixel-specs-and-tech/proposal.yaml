@@ -1,0 +1,50 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-specs-and-tech
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 新立主规格 pixel-office（只写可观察行为）：设置开关切换主界面且切换不重连、三级导航（整栋楼缩略总览、楼层视图、房间内部）、总览与楼层只显示群名成员数与状态图标及等待处理角标、小人只按数据走动串门、房间内像素场景加右侧聊天面板与点击才出现的可点对象、聊天与待处理及外壳能力与经典界面对等、发送失败沿用 chat-outbox 语义、只读宿主写入口禁用、离线提示、未知端点与旧远端的降级提示、无障碍最小合规（含键盘遍历像素场景的豁免范围与等价入口）、场景色板不随明暗主题切换
+    - 在 specs/windows-app.yaml、specs/macos-app.yaml、specs/android-dsbot.yaml 中，把与像素办公室冲突的既有 MUST 以 MODIFIED delta 显式登记豁免范围：豁免只允许经原规格的 delta，不删除也不放宽豁免范围之外的任何要求
+    - 新立 tech 标准「像素办公室场景只读与写端点清单」：场景读取的 state 与 live 字段、v1 写端点与门控以 tech/dsbot-api 登记清单为唯一依据，登记区分实测与源码核对，写类端点只用不存在的 id 或无效参数取证，三端 core 的测试夹具须为真实响应的脱敏副本
+    - 新立 tech 标准「像素办公室与既有规范的例外登记」：显式登记三条例外（豁免键盘遍历像素场景内的房间与小人且范围仅限像素场景、不为 DS-Bot 0.4.3 及更早远端实现旧形态端点、像素场景色板不随明暗主题切换）；既有 MUST 逐条处置表是对等判定基准，新增需求先落表再实现；双界面交付规则为同一变更、同时交付，确需滞后时必须在 proposal 显式登记能力缺口并立计划变更补齐
+    - 产出既有 MUST 逐条处置表 docs/pixel-office-must-disposition.md：把三份主规格中聊天、待处理与主外壳的每条 MUST 登记为保留、等价替代或显式豁免，macOS 与 Android 经典界面表述与 Windows 不同的冲突项逐条登记
+    - 按 endpoint-inventory-source 在 tech/dsbot-api 补登记 side-new、side-ask、side-cancel、side-close、bot-open-part、run-stats、room-progress、Bot 间消息与沙箱 HTML 卡的数据来源：逐项核对三端代码、测试与夹具，写类端点的错误形态以只读 spike 对真实 dsh 实测
+    - 只读 spike：对真实 dsh 做非改动取证（写类端点只用不存在的 id 或无效参数），覆盖各端 HTTP 客户端的 Origin 与 Host 行为、feed、room-chat 与 notices 的可用性、0.4.7 上传路由经 dsh 的可达性与补登记端点的错误形态；结论按实测与源码核对区分登记进 tech/dsbot-api 与 FINDINGS
+    - 登记发布口径与回归口径：像素办公室三端产物走既有打包与发布流程且版本号只登记在 package.json（tech/packaging）；像素校验脚本已在完整回归命令尾部且本里程碑不新增端构建或设备验收步骤（tech/ci-regression）
+  why:
+    - spec 与 tech 标准若不在三端实现之前立项，三端会各自沉淀规则，例外登记也失去落点（设计文档 §13 与里程碑风险）
+    - 经典界面已在用但按名称在 tech/dsbot-api 检索不到登记的端点，不满足写端点以登记清单为唯一依据的要求，补登记前后续变更不得消费
+    - 手工枚举的对等清单已漏掉十余项既有 MUST：对等判定必须改为逐条处置表，并以双界面交付规则约束长期并存的两套界面
+    - 只读 spike 的结论（Origin 与 Host 行为、只读宿主、上传路由）不实测就动手会让三端连接层返工
+scope:
+  in:
+    - .strict-spec-driven/specs/pixel-office.yaml：新主规格，只写可观察行为
+    - specs/windows-app.yaml、specs/macos-app.yaml、specs/android-dsbot.yaml 中与像素办公室冲突的 MUST 的 MODIFIED delta（只登记豁免范围）
+    - scenes/windows、scenes/macos、scenes/android 各一个像素办公室场景
+    - tech 新标准：像素办公室场景只读与写端点清单、像素办公室与既有规范的例外登记（含处置表引用与双界面交付规则）
+    - tech/dsbot-api.yaml 的 ADDED 规则：补登记 side-new、side-ask、side-cancel、side-close、bot-open-part、run-stats、room-progress、Bot 间消息与沙箱 HTML 卡的数据来源，以及只读 spike 的实测结论
+    - tech/packaging.yaml 的 ADDED 规则（发布口径）与 tech/ci-regression.yaml 的 ADDED 规则（像素校验进完整回归命令）
+    - docs/pixel-office-must-disposition.md：既有 MUST 逐条处置表
+    - android/core/src/spike 下的只读 spike 探针（新增 ProbesPixelOffice.kt 并在 SpikeMain.kt 注册）与 FINDINGS.md 新增小节
+  out:
+    - 三端 core 与 UI 的任何实现（由 windows-pixel-office、macos-pixel-office、android-pixel-office 承接）
+    - Electron 端 src/ 的任何变化
+    - 新增 DS-Bot 端点、新增本地存储、音频文件与像素字体入库
+    - 像素定义、图集产物、tokens.pixel、场景规格与夹具、原型图（已由 pixel-tokens、pixel-atlas-pipeline、pixel-scene-spec、pixel-prototype 归档）
+    - config.yaml 的完整回归命令字面量与 scripts/ 目录的任何修改
+    - 删除或放宽既有 MUST：处置表只登记保留、等价替代或经原规格 delta 的显式豁免
+    - 渲染与性能、I18n 文案、各端打包接线的工程规则（由三端各自的计划变更落入各端 tech 标准）
+unchanged_behavior:
+  - 经典界面（Windows、macOS、Android）的全部既有行为不变，三端代码与测试不变
+  - testdata/dsbot、testdata/pixel-office、assets/pixel 与 testdata/design/tokens.json 一字不改
+  - 完整回归命令的各步骤与顺序不变
+  - pixel-assets 与 pixel-scene 两条已归档标准的规则条文不变，其他既有标准只经 delta tech 新增规则
+  - 真实 dsh 上不做任何改动：spike 只用不存在的 id 或无效参数，不改动真实团队、会话、记忆或日程；token 与真实 harness 地址不写入任何文件、证据或日志
+roadmap:
+  milestone: pixel-office-assets
+  planned_change: pixel-specs-and-tech

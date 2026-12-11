@@ -1,0 +1,53 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED: {}
+  MODIFIED:
+    windows-commands-a11y-and-l10n:
+      strength: MUST
+      statement: Windows 原生客户端提供与 macOS 对齐的 Ctrl 快捷键命令集（避开系统与文本编辑保留键，且在工具提示与快捷键一览中可见）；全部 ContentDialog 统一设置 DefaultButton 与 CloseButtonText（Enter 确认、Esc 取消）；全部仅图标按钮与状态指示具备 AutomationProperties.Name 供 Narrator 朗读且状态不只靠颜色表达；界面语言切换为 English 时主窗口、标题栏、侧栏、聊天、设置页与对话框即时刷新且无未本地化中文。；像素办公室的像素场景内绘制的房间、小人与其状态图标不在「仅图标按钮与状态指示具备 AutomationProperties.Name」条款的范围内：它们是位图直画的自绘画面而不是可聚焦的自动化元素，等价入口为缩略总览的房间列表与房间内的成员列表（原生列表，提供同样的状态可读名称与进入操作）；像素办公室的 HUD、聊天面板、卡片与列表照常适用本条
+      scenarios:
+        shortcuts-and-dialog-defaults:
+          - GIVEN: Windows 原生客户端处于已连接状态
+          - WHEN: 用户按下 Ctrl+B/Ctrl+I/Ctrl+1/Ctrl+Up/Ctrl+Down/Ctrl+N/Ctrl+L/Ctrl+Shift+S/Ctrl+/ 或打开任意 ContentDialog 按 Enter/Esc
+          - THEN: 对应命令立即执行，工具提示显示对应快捷键，对话框按 Enter 确认主按钮、按 Esc 取消关闭
+        narrator-a11y-and-english-mode:
+          - GIVEN: 用户在设置页将界面语言切换为 English，或使用 Narrator 遍历主窗口与聊天区控件
+          - WHEN: 查看主窗口、标题栏、侧栏、聊天头部、输入框、设置页并用 Narrator 聚焦各图标按钮
+          - THEN: 所有仅图标按钮与状态均有可读 AutomationProperties.Name，English 模式下所有可见界面文案均为英文无未本地化中文
+        pixel-scene-not-focusable:
+          - GIVEN: 用户在像素办公室的楼层视图且 Narrator 开启
+          - WHEN: 用户只用键盘或 Narrator 遍历界面
+          - THEN: 焦点不进入像素场景内的房间与小人；可以在缩略总览的房间列表与房间内的成员列表里完成同样的查看与进入，HUD、聊天面板、卡片与列表的仅图标按钮仍被朗读
+    windows-design-tokens-and-team-palette:
+      strength: MUST
+      statement: Windows 原生客户端接入跨端共享品牌令牌（testdata/design/tokens.json）：Dsh.Core 提供与该 JSON 完全一致的 DesignTokens 常量并由 xUnit 逐项锁定（含语义色浅/深 WCAG 对比度 ≥ 4.5:1）；App 经 Light/Dark/HighContrast 资源字典与单一映射提供语义色、Bot 色、间距与圆角（高对比度回退系统色），消除视图层散落硬编码色值；团队偏好中的主题配色、强调色（覆盖 SystemAccentColor）、layout=flat 平铺样式与 motion=quiet 关闭非必要动画在主窗口与聊天区实时生效。；像素办公室的像素场景不在「团队偏好中的主题配色、强调色、layout 与 motion 在主窗口与聊天区实时生效」与对比度校验的范围内：场景色板固定，取自同一份设计令牌的 pixel 段，不随明暗与团队主题切换；像素办公室的 HUD、聊天面板与卡片照常跟随主题、强调色与明暗，对比度校验与高对比度回退只对它们生效
+      scenarios:
+        tokens-locked-by-xunit:
+          - GIVEN: 仓库包含 testdata/design/tokens.json
+          - WHEN: 运行 dotnet test windows/Core
+          - THEN: DesignTokensTests 逐项校验 themes/accents/botColors/semantic/spacing/radius 与 JSON 一致，并验证浅/深两组 semantic 对比度 ≥ 4.5:1
+        team-palette-and-prefs-applied:
+          - GIVEN: 团队偏好切换 theme（如 paper/moonlight）、accent、layout=flat 或 motion=quiet
+          - WHEN: 主窗口收到最新 state.prefs
+          - THEN: 主窗口与聊天区立即应用对应主题背景/气泡/强调色、平铺布局与安静动效；系统高对比度模式下回退系统色保证可读
+        pixel-scene-palette-fixed:
+          - GIVEN: 用户在像素办公室的房间内部
+          - WHEN: 用户切换明暗主题或团队主题
+          - THEN: 像素场景配色不变，HUD 与聊天面板随之变化
+    windows-chat-status-bars:
+      strength: MUST
+      statement: 聊天页顶部按 state 字段存在显隐状态条：后台任务条列出运行中任务并支持逐个停止（bot-stop-task）；电脑操作请求条支持拒绝/本次/总是（computer-app-answer）与停止操控（computer-stop）；模型失败修复卡展示可读原因与修复指引（余额不足附公开充值页链接）；字段缺失或畸形时安全隐藏不崩溃。；像素办公室不提供后台任务条（后台任务会话已被上游退役，入口只在旧远端有数据）：聊天页顶部只按 state 字段显示电脑操作请求条与模型失败修复卡
+      scenarios:
+        tasks-computer-asks-and-repair-bar:
+          - GIVEN: state 含后台任务、电脑操作请求或模型失败修复项
+          - WHEN: 打开对应聊天并点击停止任务或作答电脑操作请求
+          - THEN: 分别调用 bot-stop-task / computer-app-answer 生效，畸形数据降级隐藏不崩溃
+        pixel-office-no-task-bar:
+          - GIVEN: 旧团队升级后仍有残留的后台任务条目，用户使用像素办公室
+          - WHEN: 用户打开该 Bot 的私聊
+          - THEN: 不显示后台任务条；电脑操作请求条与模型失败修复卡照常按字段显隐
+  REMOVED: {}

@@ -104,12 +104,16 @@ requirements:
         - THEN: 列表只剩名称或摘要含该片段的条目，结构仍按分组；清空输入后恢复完整列表
   needs-you-summary:
     strength: MUST
-    statement: 团队列表条目行内提示待办：某 Bot 或群有等待用户处理的工具/密钥/连接器/学习审批、ask_user 提问或交互卡片时，对应条目在名称行显示待办标签（类型文案，强调色），点击该条目进入对应聊天处理；作答完成后标签移出。原「需要你」汇总入口与汇总页已被行内提示取代，两端不再提供独立汇总页。
+    statement: 团队列表条目行内提示待办：某 Bot 或群有等待用户处理的工具/密钥/连接器/学习审批、ask_user 提问或交互卡片时，对应条目在名称行显示待办标签（类型文案，强调色），点击该条目进入对应聊天处理；作答完成后标签移出。原「需要你」汇总入口与汇总页已被行内提示取代，两端不再提供独立汇总页。；像素办公室不在此列：它按 Windows 像素办公室的行为基线提供「需要你」汇总入口与汇总页，条目位置的行内提示由缩略总览与楼层的等待处理角标承载
     scenarios:
       pending-label-jump:
         - GIVEN: 一个 Bot 发起了 ask_user 提问
         - WHEN: 团队列表渲染并点击该条目
         - THEN: 条目名称行显示「提问」待办标签（强调色），点击进入该 Bot 的聊天，作答后该条目标签消失
+      pixel-office-needs-you-entry:
+        - GIVEN: 用户使用 Android 像素办公室且有若干待处理项
+        - WHEN: 用户打开「需要你」汇总入口
+        - THEN: 看到待处理总数与按类型分节的列表，点击某项跳到对应聊天
   bot-chat-render:
     strength: MUST
     statement: 客户端私聊界面按 DS-Bot 网页端语义渲染聊天条目（群聊消息经共用渲染组件同样适用）：用户与 Bot 消息气泡、Markdown（标题、列表、表格、代码块可复制）、链接在段落、列表与标题行中均可点击——http(s) 链接交给系统浏览器；服务器本地文件路径链接的取回打开、打开失败原因与链接右键「打开方式」由附件里程碑（macos-attachments-files）接入，本阶段此类链接显示但不承诺打开；整条消息可一键复制、也可只选择并复制部分内容；工具调用以折叠卡显示、分段边界与 checkpoint 不产生可见分隔（显示为一条连续聊天）；消息中的图片引用（含用户消息的 imageRefs）显示为内联缩略图（Android 经 image 端点 preview 参数取小图、按 attachmentId 进程内缓存，点按进图片查看器），Bot 交付的文件（files）显示为文件条目（内容点开查看由附件里程碑提供）；未知语法或字段降级为纯文本不崩溃；向上滚动加载更早记录（分页），历史不足时提示已到最早。0.4.7 起 failed 事件行（kind=event、event=failed）在失败文本后附加「HTTP <status>」与「请求 id <requestId>」（中英文案，随整行复制可带走；字段缺省时显示与 0.4.3 一致）。平台差异：Android 长按气泡弹「复制整条/选择文字」菜单且选择文字进全屏阅读器、点按气泡不触发复制（整条复制只经长按菜单）、长按链接经「选择打开方式」选择器；macOS 以右键菜单承载复制整条/选择文字（链接「打开方式」由附件里程碑接入）、部分内容选择就地完成（无需阅读器）、点按气泡不触发复制（遵循桌面选择习惯）。
@@ -220,7 +224,7 @@ requirements:
         - THEN: 右侧检查器打开 Side chat 面板并新建旁路会话，主聊天不受影响
   capability-handshake:
     strength: MUST
-    statement: 连接建立时读取远端 DS-Bot 的能力声明（hello 的 api 版本与 capabilities 名单）；断线重连后若远端已重启或更换插件（feed 首帧 hello 的 boot 与读取时不同，或不再携带 boot），重新读取版本与能力声明，同一次服务运行内的重连沿用已读结果：远端未声明的能力判为不可用，依赖它的新功能入口隐藏而不是出错；远端不支持能力声明（0.3.6 及更早）时，所有依赖能力声明的新功能判为不可用，既有私聊、群聊、交互卡片、附件与 Side chat 入口不受影响；远端 api 版本高于 App 支持的版本或协商不出共同版本时按版本不一致处理（即使读不到版本号也显示版本提示条，并尽力可用）。
+    statement: 连接建立时读取远端 DS-Bot 的能力声明（hello 的 api 版本与 capabilities 名单）；断线重连后若远端已重启或更换插件（feed 首帧 hello 的 boot 与读取时不同，或不再携带 boot），重新读取版本与能力声明，同一次服务运行内的重连沿用已读结果：远端未声明的能力判为不可用，依赖它的新功能入口隐藏而不是出错；远端不支持能力声明（0.3.6 及更早）时，所有依赖能力声明的新功能判为不可用，既有私聊、群聊、交互卡片、附件与 Side chat 入口不受影响；远端 api 版本高于 App 支持的版本或协商不出共同版本时按版本不一致处理（即使读不到版本号也显示版本提示条，并尽力可用）。；像素办公室不在此列：它只为 DS-Bot 0.4.7 实现，在 0.4.3 及更早远端上依赖旧形态端点的能力（旧形态交互卡片、旧附件链路与 Side chat）按「此远端版本不支持」提示而不做兼容实现，私聊与群聊入口不受影响
     scenarios:
       legacy-remote-keeps-existing:
         - GIVEN: 远端为 DS-Bot 0.3.6（不支持 hello）
@@ -238,6 +242,10 @@ requirements:
         - GIVEN: 远端 hello 协商不出 App 支持的 api 版本
         - WHEN: 连接建立完成
         - THEN: 显示版本提示条，所有依赖能力声明的新功能判为不可用，既有聊天功能照常可用
+      pixel-office-old-remote:
+        - GIVEN: 远端为 DS-Bot 0.3.10，用户使用像素办公室
+        - WHEN: 用户打开一个私聊
+        - THEN: 旧形态交互卡片、旧附件链路与 Side chat 入口显示「此远端版本不支持」，私聊与群聊可用
   model-repair-card:
     strength: MUST
     statement: Bot 因只有用户能修复的模型失败（缺 API key、key 格式不对、key 被拒、额度或余额不足、DeepSeek 账号登录失效、本地 Agent 缺失/未登录/额度/异常退出）被阻塞时，私聊页显示修复卡：可读的原因（含服务商名称与状态码，若有）与修复指引——缺 API key、key 格式不对与 key 被拒时指引在 App 的「模型与服务商」页填写或更换 key（或在 Bot 详情改用其他模型），并提供直达该页的按钮；其他服务商额度不足时指引到该服务商充值或改用其他模型；DeepSeek 账号登录失效指引到电脑网页端重新登录，本地 Agent 问题指引到运行 dsh 的电脑处理；DeepSeek 官方服务额度不足或 DeepSeek 账号余额不足时提供「去充值」链接经系统浏览器打开；修复卡提供「重试」（resume），重试后以服务端推送状态为准；未知失败代码显示通用说明；修复卡与日志不显示或记录任何密钥内容。
@@ -272,7 +280,7 @@ requirements:
         - THEN: 工作指示与短语静态显示，不播放动效
   chat-task-bar:
     strength: MUST
-    statement: 私聊页在 Bot 有活动中的后台任务（运行中、等待审批、等待交接）时，在输入框上方显示后台任务条：只含该 Bot 在私聊里接的任务（Bot 在群里接的任务不在私聊显示，与网页端一致），显示任务数量，展开后逐个显示任务标题与状态（等待审批的排在最前，其余按最近更新排序；任务多时展开区域限高可滚动），每个任务提供停止按钮（bot-stop-task）；点按停止后该按钮立即禁用直到请求结束，成功后以服务端推送的状态为准移除该任务并与网页端同步，失败显示可读提示；已结束的任务不显示；远端未返回任务数据时不显示任务条。远端为 DS-Bot 0.4.5+（含 0.4.7）时 per-Bot 后台任务会话已被上游退役（bot-stop-task/bot-task-send 恒回 bot/unsupported、新任务不再产生），任务条按 tasks 字段存在照常门控——legacy 团队升级后残留任务条目的停止被拒时按服务端原因可读展示且状态不变。
+    statement: 私聊页在 Bot 有活动中的后台任务（运行中、等待审批、等待交接）时，在输入框上方显示后台任务条：只含该 Bot 在私聊里接的任务（Bot 在群里接的任务不在私聊显示，与网页端一致），显示任务数量，展开后逐个显示任务标题与状态（等待审批的排在最前，其余按最近更新排序；任务多时展开区域限高可滚动），每个任务提供停止按钮（bot-stop-task）；点按停止后该按钮立即禁用直到请求结束，成功后以服务端推送的状态为准移除该任务并与网页端同步，失败显示可读提示；已结束的任务不显示；远端未返回任务数据时不显示任务条。远端为 DS-Bot 0.4.5+（含 0.4.7）时 per-Bot 后台任务会话已被上游退役（bot-stop-task/bot-task-send 恒回 bot/unsupported、新任务不再产生），任务条按 tasks 字段存在照常门控——legacy 团队升级后残留任务条目的停止被拒时按服务端原因可读展示且状态不变。；像素办公室不提供后台任务条（后台任务会话已被上游退役，入口只在旧远端有数据）
     scenarios:
       retired-remote-no-new-tasks:
         - GIVEN: 远端为 DS-Bot 0.4.7 且某 Bot 的 tasks 字段为空（上游安全归档后）
@@ -290,6 +298,10 @@ requirements:
         - GIVEN: Bot 只有一个在群里接的后台任务
         - WHEN: 打开该 Bot 的私聊页
         - THEN: 私聊页不显示任务条
+      pixel-office-no-task-bar:
+        - GIVEN: 旧团队升级后仍有残留的后台任务条目，用户使用像素办公室
+        - WHEN: 用户打开该 Bot 的私聊
+        - THEN: 不显示后台任务条
   computer-use-request:
     strength: MUST
     statement: Bot 请求操作电脑上的某个应用时，对应私聊页（群内请求则在对应群聊页）显示电脑操作请求卡：显示应用名（群内显示发起成员），提供「拒绝」「本次允许」「总是允许」三个作答（computer-app-answer 的 deny/once/always），点按后该卡按钮立即禁用直到请求结束，作答后卡片以服务端推送状态消隐并与网页端一致；同时有多个请求时最多展开两张、其余显示数量提示，作答后下一张补上；请求已被其他端处理时卡片随刷新消失，失败显示可读提示；Bot 正在操作电脑时私聊页提供「停止操作电脑」入口（computer-stop）；远端未返回电脑操作数据时不显示。
@@ -428,12 +440,16 @@ requirements:
         - THEN: 该密钥卡继续按等待/待处理形态展示且不闪断，投递完成后按服务端状态移出
   phone-appearance:
     strength: MUST
-    statement: 设置页提供「外观」：跟随系统、浅色、深色三选一，默认跟随系统；切换后界面明暗即时变化，不重新连接、不离开当前页面，强杀重开后保持所选外观。
+    statement: 设置页提供「外观」：跟随系统、浅色、深色三选一，默认跟随系统；切换后界面明暗即时变化，不重新连接、不离开当前页面，强杀重开后保持所选外观。；像素办公室的像素场景配色不随外观切换变化，其余界面照常即时变化
     scenarios:
       appearance-dark:
         - GIVEN: 外观为跟随系统且系统为浅色
         - WHEN: 在设置页选择「深色」并返回
         - THEN: 整个界面立即变为深色，当前聊天与连接不受影响；强杀重开后仍为深色
+      pixel-scene-palette-fixed:
+        - GIVEN: 用户在像素办公室的房间内部且外观为跟随系统
+        - WHEN: 用户切换为深色
+        - THEN: HUD 与聊天面板变为深色，像素场景配色不变
   phone-language:
     strength: MUST
     statement: 设置页提供「语言」：跟随系统、简体中文、English 三选一，默认跟随系统（系统为中文时显示中文，否则显示英文）；切换后团队页、聊天页、待处理停靠区、聊天条、提醒横幅、发送箱、设置页与首次设置页等主要界面文案即时切换为所选语言，不重新连接、保留当前所在页面，强杀重开后保持所选语言；聊天内容与 Bot 产生的文本不翻译。
@@ -732,7 +748,7 @@ requirements:
         - THEN: 本地提示超出长度且不发请求；改短后新增成功
   team-prefs:
     strength: MUST
-    statement: 团队页提供「团队偏好」：可修改主题（DeepSeek、Mono、Paper、Moonlight、Fei 与团队的自定义主题——prefs.themes 的 my-* 项，显示其名称；未知或已不存在的主题回退 DeepSeek 配色、名称显示原始 id）、强调色（或主题默认）、消息布局（气泡或平铺）、头像动画等级（安静、普通、活泼）、Enter 键发送或换行与新 Bot 默认模型，保存后网页端显示相同偏好；消息宽度不在手机上提供，手机修改其他偏好时服务端已存的宽度、外观（appearance）与主题表（themes）不变。App 按团队偏好显示：界面配色取团队主题与强调色（明暗仍按本机外观，自定义主题按其明暗两套 8 色呈现），私聊与群聊按布局显示气泡或平铺，动画等级为安静时工作中指示不做动画，Enter 键发送开启时输入法回车即发送；网页端改了偏好后 App 随之更新。0.3.10 远端主题仍为四套内置且行为不变。0.4.7 起另提供「新建 Bot 默认预设」设置（presets 应答含 dsBotDefault 键时显示）：选项为 DS Bot 默认、presets 可用项（损坏项标注不可选）与不使用，保存经 set-prefs {defaultBotPreset} 单次发出不自动重试，服务端拒绝显示原因且当前显示不变；新建 Bot 表单的 Agent 预设初值取该团队默认。0.4.7 起另提供「自动记忆评审」（state.memoryReviewAvailable=true 时显示）：开关关闭发 set-prefs {memoryReview:false}、开启发 {memoryReview:null} 删除键回到默认；「评审模型」可选跟随团队默认（null 删除）或非本地 Agent 的模型 API，单次发出不自动重试，服务端拒绝显示原因且当前显示不变；memoryReviewAvailable 缺失（0.4.3- 远端）不显示该组，其余照常。
+    statement: 团队页提供「团队偏好」：可修改主题（DeepSeek、Mono、Paper、Moonlight、Fei 与团队的自定义主题——prefs.themes 的 my-* 项，显示其名称；未知或已不存在的主题回退 DeepSeek 配色、名称显示原始 id）、强调色（或主题默认）、消息布局（气泡或平铺）、头像动画等级（安静、普通、活泼）、Enter 键发送或换行与新 Bot 默认模型，保存后网页端显示相同偏好；消息宽度不在手机上提供，手机修改其他偏好时服务端已存的宽度、外观（appearance）与主题表（themes）不变。App 按团队偏好显示：界面配色取团队主题与强调色（明暗仍按本机外观，自定义主题按其明暗两套 8 色呈现），私聊与群聊按布局显示气泡或平铺，动画等级为安静时工作中指示不做动画，Enter 键发送开启时输入法回车即发送；网页端改了偏好后 App 随之更新。0.3.10 远端主题仍为四套内置且行为不变。0.4.7 起另提供「新建 Bot 默认预设」设置（presets 应答含 dsBotDefault 键时显示）：选项为 DS Bot 默认、presets 可用项（损坏项标注不可选）与不使用，保存经 set-prefs {defaultBotPreset} 单次发出不自动重试，服务端拒绝显示原因且当前显示不变；新建 Bot 表单的 Agent 预设初值取该团队默认。0.4.7 起另提供「自动记忆评审」（state.memoryReviewAvailable=true 时显示）：开关关闭发 set-prefs {memoryReview:false}、开启发 {memoryReview:null} 删除键回到默认；「评审模型」可选跟随团队默认（null 删除）或非本地 Agent 的模型 API，单次发出不自动重试，服务端拒绝显示原因且当前显示不变；memoryReviewAvailable 缺失（0.4.3- 远端）不显示该组，其余照常。；像素办公室的像素场景配色固定，不取团队主题与强调色，也不随本机明暗变化（色板取自共享设计令牌的 pixel 段）；像素办公室的 HUD、聊天面板与卡片照常按团队偏好显示
     scenarios:
       theme-accent:
         - GIVEN: 团队主题为 Paper、本机外观为浅色
@@ -778,6 +794,10 @@ requirements:
         - GIVEN: 0.4.3 远端（state 无 memoryReviewAvailable 字段）
         - WHEN: 打开团队偏好的「记忆」分节
         - THEN: 不出现「自动记忆评审」开关与「评审模型」行；既有记忆项照常
+      pixel-scene-palette-fixed:
+        - GIVEN: 用户在像素办公室的房间内部
+        - WHEN: 用户切换团队主题或强调色
+        - THEN: 像素场景配色不变，HUD 与聊天面板随之变化
   team-sections:
     strength: MUST
     statement: 团队页按网页端侧栏的分组显示：分组归属以条目的 sectionId 为准，未分组条目（Main Bot 在最前）在前，命名分组按服务端保存的顺序在后，折叠的分组只显示标题与条目数（搜索时显示匹配条目）。团队页可新建分组、点按分组标题折叠或展开、长按分组标题进入分组管理页；分组管理页可重命名（名称去首尾空白、至多 32 字、不能与其他分组重名，本地先提示）、拖动排序（松手后一次提交，失败时恢复原顺序并显示服务端原因）、删除（二次确认，组内条目回到未分组）；条目长按菜单「移到分组」可把 Bot 或群移入某个分组或移出（Main Bot 不提供）。每次修改后网页端侧栏显示相同的分组、顺序与归属，网页端的修改也随之更新到 App。
@@ -1124,7 +1144,7 @@ requirements:
         - THEN: 页面说明此远端不支持，其余功能照常
   bot-task-detail:
     strength: MUST
-    statement: 在私聊页的后台任务条中点按任一任务进入原生全屏「后台任务详情」页：顶部显示任务标题、状态、来源、已运行或结束时间与显示/隐藏步骤开关，活动态（运行中、等待审批、等待交接）提供停止按钮（bot-stop-task）；页面经 bot-task-read {botId, taskId, cursor?, steps?} 分页读取任务记录（切换显示步骤时传 steps=true 并按各轮展示工具调用步骤），复用聊天条目渲染呈现任务说明（task-brief）、用户追加消息、Bot 回复（含 Markdown、链接点击与长按选择器、代码块复制、图片与交付文件）、工具步骤与分段分隔线；服务端返回非空 cursor 时提供「更早的消息」分页加载并去重前插，cursor 为 null 或缺失时提示已到最早；活动态且页面在前台可见时定期静默刷新最新一页而不丢失已加载的更早记录，底部提供纯文本输入框经 bot-task-send {botId, taskId, text} 向任务追加消息（在途禁用、不自动重试、成功后清空输入并刷新呈现与网页端一致、失败保留草稿并提示可读原因）；任务结束（已完成、已失败、已停止、已中断）后完成最终刷新并自动切为只读（隐藏输入框与停止按钮，显示结束状态与摘要或错误）；未知 Bot/任务或远端不支持（bot/not-found）及网络/读取失败均显示可读原因并支持重试或返回，不崩溃。
+    statement: 在私聊页的后台任务条中点按任一任务进入原生全屏「后台任务详情」页：顶部显示任务标题、状态、来源、已运行或结束时间与显示/隐藏步骤开关，活动态（运行中、等待审批、等待交接）提供停止按钮（bot-stop-task）；页面经 bot-task-read {botId, taskId, cursor?, steps?} 分页读取任务记录（切换显示步骤时传 steps=true 并按各轮展示工具调用步骤），复用聊天条目渲染呈现任务说明（task-brief）、用户追加消息、Bot 回复（含 Markdown、链接点击与长按选择器、代码块复制、图片与交付文件）、工具步骤与分段分隔线；服务端返回非空 cursor 时提供「更早的消息」分页加载并去重前插，cursor 为 null 或缺失时提示已到最早；活动态且页面在前台可见时定期静默刷新最新一页而不丢失已加载的更早记录，底部提供纯文本输入框经 bot-task-send {botId, taskId, text} 向任务追加消息（在途禁用、不自动重试、成功后清空输入并刷新呈现与网页端一致、失败保留草稿并提示可读原因）；任务结束（已完成、已失败、已停止、已中断）后完成最终刷新并自动切为只读（隐藏输入框与停止按钮，显示结束状态与摘要或错误）；未知 Bot/任务或远端不支持（bot/not-found）及网络/读取失败均显示可读原因并支持重试或返回，不崩溃。；像素办公室不提供后台任务详情页（后台任务条已不提供，详情页没有入口）
     scenarios:
       open-and-toggle-steps:
         - GIVEN: 某 Bot 在私聊页有活动中的后台任务，任务包含任务说明、多轮输出与工具调用步骤
@@ -1150,6 +1170,10 @@ requirements:
         - GIVEN: 任务或 Bot 已不存在，或远端版本不支持 bot-task-read（返回 bot/not-found）
         - WHEN: 打开该任务详情页或刷新读取
         - THEN: 详情页显示可读的不存在或不可用提示，不崩溃，按返回键正常回到私聊页
+      pixel-office-no-task-detail:
+        - GIVEN: 用户使用像素办公室
+        - WHEN: 用户查看私聊与群聊
+        - THEN: 没有进入后台任务详情页的入口
   deepseek-services:
     strength: MUST
     statement: 模型与服务商页与团队页提供「DeepSeek 服务」入口进入原生全屏「DeepSeek 服务」页：页面按需调用 deepseek-services 显示官方端点、DeepSeek API key 状态（已设置或需要 API key 及受阻原因，提供「管理模型与服务商」直达模型与服务商页且返回后刷新状态），以及识图（OCR）、朗读（TTS）与听写（ASR，服务端 speech 字段）各自的可用状态与不可用原因（ASR 听写区只读显示状态与原因）；可开关识图 OCR（true/false）、切换朗读方式（系统 / DeepSeek）、在 DeepSeek 朗读时选择音色（如 Stella / Tide）及一键「恢复默认」（提交 null 还原默认配置），修改经 deepseek-services-config 单次发出、在途禁用、不自动重试，成功后直接采用服务端返回视图并与网页端一致，失败显示服务端原因；提供语音试听区，可输入试听文本并经 deepseek-synthesize {text, voice} 合成试听（TTS 关闭回 bot/unavailable、空文本或超长文本回 bot/invalid、上游拒绝回 bot/refused 均按服务端原因显示），返回的 WAV 仅在内存中播放且可停止、离开页面立即停止并释放，绝不写入磁盘、日志与诊断上报；远端不支持 deepseek-services 端点（bot/not-found）时页面说明此远端不支持，其他读取失败显示原因并可重试，不影响其余功能。
@@ -1384,7 +1408,7 @@ requirements:
         - THEN: 团队偏好页不显示「审批」分节，Bot 详情权限无 review 选项与代审批记录入口，普通工具审批卡片、团队页角标与既有偏好设置照常工作
   staged-attachments-043:
     strength: MUST
-    statement: 连接支持 0.4.3 暂存附件的远端（state 含 imageLimits）或声明 send-images 能力的远端时，Android 原生私聊与群聊支持经 /api/bot 发送图片与文件并查看下载附件：(1) 门控与降级：state.imageLimits 存在时，图片经 stage-image、文件经 stage-file 逐个顺序暂存并随 send {sessionId, text, images[], files[], requestId} 提交（私聊与群聊共用）；仅 hello 声明 send-images 且无 state.imageLimits 时（0.3.10），纯图片批次走 stage-image + send，含普通文件的批次保留既有 uploadFileBinary + session/prompt 链路；两者皆无（0.3.6 / LEGACY）保持既有附件链路不变；0.4.7 起（state.imageLimits.maxFileBytes>16MB）普通文件优先经二进制路由 POST /api/bot/upload（x-upload-kind=file、x-file-name、x-media-type、原始字节流，≤64MB）暂存，该路由失败（网络或非 ok）回退既有 stage-file base64 链路，图片不经二进制路由；(2) 本地预校验与压缩：照片继续遵循 photo-compress 规格（长边 > 2048 按 EXIF 校正后等比缩小并以 JPEG 82 重编码），上传前按 state.imageLimits（缺省单图/单文件 16 MB、单批 64 MB、每类最多 20 件、图片仅 jpeg/png/webp/gif；0.4.7 起另按 maxImagesPerMessage 限每条图片张数、按 maxMessageImageBytes 限每条图片总字节，缺省不限）在本地拦下超限或不支持类型的附件并给出可读提示；大文件在读入内存前先按系统元数据拦下；(3) 预览与重试去重：附件栏在后台线程采样解码显示已选图片缩略图预览与文件名、支持移除与单件失败重试，取消拍照时删除临时空文件；每条消息固定一个 UUID requestId，发送失败进入发送箱不自动重试，手动重试复用同一 requestId 防重复投递（0.4.7 起服务端以该 id 做重放去重；落盘确认失败回 bot/unavailable 且 details.requestId 携带原 id，错误提示说明可用同一请求重试且重试不会重复发送），远端无 fileUploads（bot/refused）或暂存过期（bot/stale）给出可读原因；(4) 显示与分块下载：私聊与群聊用户消息展示 imageRefs、fileRefs（文件名与大小）与来源标注 via（IM 平台或 API），无正文纯附件用户消息不显示空白文本气泡；点击 fileRefs 文件附件经既有 file-download 分块下载并支持打开、分享与文本类阅读全文，支持进度展示与取消；附件字节、base64 与隐私文件名不写入日志与诊断上报；文案随 App 语言切换中英文。
+    statement: 连接支持 0.4.3 暂存附件的远端（state 含 imageLimits）或声明 send-images 能力的远端时，Android 原生私聊与群聊支持经 /api/bot 发送图片与文件并查看下载附件：(1) 门控与降级：state.imageLimits 存在时，图片经 stage-image、文件经 stage-file 逐个顺序暂存并随 send {sessionId, text, images[], files[], requestId} 提交（私聊与群聊共用）；仅 hello 声明 send-images 且无 state.imageLimits 时（0.3.10），纯图片批次走 stage-image + send，含普通文件的批次保留既有 uploadFileBinary + session/prompt 链路；两者皆无（0.3.6 / LEGACY）保持既有附件链路不变；0.4.7 起（state.imageLimits.maxFileBytes>16MB）普通文件优先经二进制路由 POST /api/bot/upload（x-upload-kind=file、x-file-name、x-media-type、原始字节流，≤64MB）暂存，该路由失败（网络或非 ok）回退既有 stage-file base64 链路，图片不经二进制路由；(2) 本地预校验与压缩：照片继续遵循 photo-compress 规格（长边 > 2048 按 EXIF 校正后等比缩小并以 JPEG 82 重编码），上传前按 state.imageLimits（缺省单图/单文件 16 MB、单批 64 MB、每类最多 20 件、图片仅 jpeg/png/webp/gif；0.4.7 起另按 maxImagesPerMessage 限每条图片张数、按 maxMessageImageBytes 限每条图片总字节，缺省不限）在本地拦下超限或不支持类型的附件并给出可读提示；大文件在读入内存前先按系统元数据拦下；(3) 预览与重试去重：附件栏在后台线程采样解码显示已选图片缩略图预览与文件名、支持移除与单件失败重试，取消拍照时删除临时空文件；每条消息固定一个 UUID requestId，发送失败进入发送箱不自动重试，手动重试复用同一 requestId 防重复投递（0.4.7 起服务端以该 id 做重放去重；落盘确认失败回 bot/unavailable 且 details.requestId 携带原 id，错误提示说明可用同一请求重试且重试不会重复发送），远端无 fileUploads（bot/refused）或暂存过期（bot/stale）给出可读原因；(4) 显示与分块下载：私聊与群聊用户消息展示 imageRefs、fileRefs（文件名与大小）与来源标注 via（IM 平台或 API），无正文纯附件用户消息不显示空白文本气泡；点击 fileRefs 文件附件经既有 file-download 分块下载并支持打开、分享与文本类阅读全文，支持进度展示与取消；附件字节、base64 与隐私文件名不写入日志与诊断上报；文案随 App 语言切换中英文。；像素办公室只实现 state.imageLimits 存在时的暂存链路与 0.4.7 的二进制上传路由：0.3.10 的纯图片 stage-image + send 批次与 0.3.6 / LEGACY 的旧附件链路不在其列，按「此远端版本不支持」提示且不显示附件入口
     scenarios:
       upload-route-large-file:
         - GIVEN: 远端 0.4.7（imageLimits.maxFileBytes=64MB）且选中一个 40MB 文件
@@ -1418,6 +1442,10 @@ requirements:
         - GIVEN: 远端为 0.3.10（无 state.imageLimits、hello 声明 send-images）或 0.3.6（LEGACY）
         - WHEN: 在 0.3.10 发送纯图片与发送普通文件，以及在 0.3.6 发送图片或文件
         - THEN: 0.3.10 纯图片走 stage-image + send、含普通文件走既有 uploadFileBinary + session/prompt；0.3.6 全部走既有附件链路，既有功能不受影响
+      pixel-office-legacy-attachment:
+        - GIVEN: 远端没有 state.imageLimits，用户使用像素办公室
+        - WHEN: 用户打开一个私聊
+        - THEN: 不显示附件入口，附件能力提示「此远端版本不支持」
   chat-recovery-043:
     strength: MUST
     statement: 连接 DS-Bot 0.4.3 时，Android 客户端为私聊提供上下文溢出恢复与丢失会话找回能力：(1) 上下文溢出修复：当 Bot 当前会话记录了未结算的 CONTEXT_WINDOW_EXCEEDED 回合失败（来自 state.bots[].failures[sessionId] 或 blocked）时，私聊页修复卡说明对话已超出上下文窗口，提供「开新段继续」（POST /api/bot new-part {botId, sessionId?} → {sessionId}）与「换模型」（直达 Bot 详情页）入口；点按「开新段继续」期间按钮禁用防重复提交，成功后刷新团队状态与私聊页并进入新分段，非溢出或只读/忙碌时展示可读失败原因且不自动重试；私聊顶部「新分段」入口在 0.4.3 同样调用 new-part，若远端不支持 new-part（返回 Unknown endpoint）则自动降级调用既有 bot-new-part；(2) 丢失会话找回：当远端标记 Bot 当前会话丢失（state.bots[].sessionMissing）或打开非 Agent 私聊发生非网络/非未知 Bot 的加载失败时，私聊页展示可读的失败恢复界面（而非空白「还没有消息」），提供「重试」与「找回会话」（POST /api/bot recover-session {botId} → {sessionId, recovered}）；点按「找回会话」期间按钮禁用防重复提交，成功后刷新状态并重新打开私聊（区分「已找回并新建会话」与「会话已恢复可用」），失败时展示可读原因（旧远端返回 Unknown endpoint 时提示该远端版本不支持找回会话）且不自动重试；(3) 兼容与降级：既有 model-repair-card 的全部阻塞失败码行为与 DSH Agent 会话流程保持不变，0.3.10 与 0.3.6 远端无新字段/新端点时平滑降级；所有新增文案随 App 语言设置切换中英文，且不向界面或日志泄露内部堆栈与凭据。
@@ -1444,7 +1472,7 @@ requirements:
         - THEN: 「新分段」在收到 Unknown endpoint 后自动降级回既有 bot-new-part；「找回会话」收到 Unknown endpoint 时显示远端版本不支持的可读提示，既有聊天与修复卡功能不受影响
   inbox-and-notices-043:
     strength: MUST
-    statement: 连接 DS-Bot 0.4.3（state 含 live.inbox 对象）时，Android 客户端提供统一「需要你处理」收件箱与 16 种扩展提醒：(1) 团队页入口与角标：团队页顶部展示「需要你处理」入口及与 live.inbox.count 一致的计数角标（大于 99 显示 99+，为 0 不显数字）；0.3.10 与 0.3.6 远端（无 live.inbox）隐藏该入口；(2) 收件箱页：按 decide（等你决定）、fix（需要修复）、suggest（Bot 的建议）三组顺序展示 live.inbox.items[]（组内按等待时间升序、去重），每项显示来源名称（Bot 或群）、类型徽标、与网页端一致的可读摘要与等待时长；无待处理项时显示「没有等你处理的事」；点按条目跳转到对应处理处——后台任务项进任务详情页、浏览器交接进 Bot 浏览器页、未选模型进 Bot 详情页、群级项进对应群聊、其余 Bot 项进对应私聊停靠区/修复卡，secret/connector/mail 兼提供快捷跳密钥/连接器/邮箱页；paused、room-paused、blocked、model 项在暂停工作变更落地前只读展示；(3) 16 种扩展提醒：远端含 live.inbox 且声明 notices 能力时，应用内提醒横幅放开 DS-Bot 0.4.3 全部 16 种 NOTICE_KINDS（message、group、done、question、view、approval、secret、connector、handoff、learning、mail、computer、goal、blocked、paused、alert），并支持无 botId 但带 roomId 的群级提醒解码与展示（不重复群名），点按横幅跳到对应群聊或私聊；未知种类仍忽略，当前打开聊天仍不弹横幅，应用内提醒开关与 (boot, seq) 补齐游标语义不变；0.3.10 远端维持既有 5 种横幅白名单；(4) 隐私与语言：收件箱摘要与提醒文本不写入日志与诊断上报，所有新增文案随 App 语言切换中英文。
+    statement: 连接 DS-Bot 0.4.3（state 含 live.inbox 对象）时，Android 客户端提供统一「需要你处理」收件箱与 16 种扩展提醒：(1) 团队页入口与角标：团队页顶部展示「需要你处理」入口及与 live.inbox.count 一致的计数角标（大于 99 显示 99+，为 0 不显数字）；0.3.10 与 0.3.6 远端（无 live.inbox）隐藏该入口；(2) 收件箱页：按 decide（等你决定）、fix（需要修复）、suggest（Bot 的建议）三组顺序展示 live.inbox.items[]（组内按等待时间升序、去重），每项显示来源名称（Bot 或群）、类型徽标、与网页端一致的可读摘要与等待时长；无待处理项时显示「没有等你处理的事」；点按条目跳转到对应处理处——后台任务项进任务详情页、浏览器交接进 Bot 浏览器页、未选模型进 Bot 详情页、群级项进对应群聊、其余 Bot 项进对应私聊停靠区/修复卡，secret/connector/mail 兼提供快捷跳密钥/连接器/邮箱页；paused、room-paused、blocked、model 项在暂停工作变更落地前只读展示；(3) 16 种扩展提醒：远端含 live.inbox 且声明 notices 能力时，应用内提醒横幅放开 DS-Bot 0.4.3 全部 16 种 NOTICE_KINDS（message、group、done、question、view、approval、secret、connector、handoff、learning、mail、computer、goal、blocked、paused、alert），并支持无 botId 但带 roomId 的群级提醒解码与展示（不重复群名），点按横幅跳到对应群聊或私聊；未知种类仍忽略，当前打开聊天仍不弹横幅，应用内提醒开关与 (boot, seq) 补齐游标语义不变；0.3.10 远端维持既有 5 种横幅白名单；(4) 隐私与语言：收件箱摘要与提醒文本不写入日志与诊断上报，所有新增文案随 App 语言切换中英文。；像素办公室里后台任务项没有可跳转的任务详情页，按只读展示，其余跳转规则不变
     scenarios:
       inbox-badge-and-groups:
         - GIVEN: 远端 0.4.3 的 live.inbox 包含 decide、fix、suggest 三组多项待处理条目
@@ -1462,6 +1490,10 @@ requirements:
         - GIVEN: 连接不含 live.inbox 的 0.3.10 远端
         - WHEN: 查看团队页或收到 view/未知类型提醒
         - THEN: 团队页不显示「需要你处理」入口；提醒横幅维持既有 5 种白名单，view 与未知类型不弹出，既有功能不变
+      pixel-office-inbox-task-item:
+        - GIVEN: 收件箱里有后台任务项，用户使用像素办公室
+        - WHEN: 用户点按该项
+        - THEN: 该项保持只读展示，不跳转；其余类型的条目跳转规则不变
   live-sync-043:
     strength: MUST
     statement: '连接 DS-Bot 0.4.3 时，Android 客户端支持三项增量同步能力并对旧远端无损降级：(1) live.botTails 实时预览与活动时间：state 增量携带 botTails {botId: {lastAt, lastBotAt?, latestTurn?, preview}} 时，即使 state.revision 未变，团队列表条目排序、第二行清洗后预览、未读红点判定以及上下文溢出结算（latestTurn）均按 botTails 实时刷新；缺失时回落到 bots[] 原字段；(2) live.work.activeRooms[] 群忙碌判定：state.work 含 activeRooms 数组时，团队页群聊的「工作中」标记按 roomId in activeRooms || work.rooms[roomId] 非空判定（群聊无单成员短语但处于 activeRooms 时显示「讨论进行中…」双语预览），避免成员私聊工作误报群忙碌；0.3.10 缺失 activeRooms 时维持既有成员聚合；(3) room-chat {after: tip} 增量同步与 feed room 信号：群聊全量加载保存 tip 游标（{boot, sessionId, part, seq, roomSeq, openCounts}）；后续轮询、重连补取、重进缓存群聊或收到 SSE event: room {roomId} 时，若已有缓存行与 tip 且不带 cursor，发送 room-chat {roomId, after: tip}；服务端回 incremental:true 时空增量零变更、非空增量去重追加并保留既有 cursor 与公告，且增量结果与整页拉取等价；服务端退回整页（无 incremental 或 incremental=false，含旧版远端与 boot/part/session 变化）时无缝走现有 ChatRefresh 整页合并并刷新 tip；群消息新增的 messageId/turn/claims/changes 容错解码不破坏渲染；所有预览、消息与 tip 仅存内存、不写日志与诊断上报。'
@@ -1712,7 +1744,7 @@ requirements:
         - THEN: 附件移出暂存列表，按钮为 Close 图标带朗读名
   a11y-baseline:
     strength: MUST
-    statement: 原生骨架的无障碍基线：所有仅图标（无文字标签）的可点元素必须带朗读描述（contentDescription 或等价语义），装饰性图形（相邻文字已承载语义）描述可为空；可点元素的触控区不小于 48dp（视觉尺寸可以更小，但交互区必须达标，不得以 size 修饰压掉组件的默认最小交互强化）；状态不得只靠颜色区分——工作/空闲等状态点需有形状差异或文字/朗读通道（团队条目：工作中实心圆加同心描边环、空闲空心圆，均带双语朗读名；未读以圆点存在性加朗读名区分；设置总览需要密钥角标带朗读名）；里程碑级验收惯例：关键页面（团队、私聊（含停靠区）、群聊、收件箱、设置总览）在浅色/深色 × 简体中文/English 四态截图成组归档（首次设置页采集浅/深两态，语言跟随系统配置），主流程以 TalkBack 或语义树等价方式走查全部可点节点的可朗读名。
+    statement: 原生骨架的无障碍基线：所有仅图标（无文字标签）的可点元素必须带朗读描述（contentDescription 或等价语义），装饰性图形（相邻文字已承载语义）描述可为空；可点元素的触控区不小于 48dp（视觉尺寸可以更小，但交互区必须达标，不得以 size 修饰压掉组件的默认最小交互强化）；状态不得只靠颜色区分——工作/空闲等状态点需有形状差异或文字/朗读通道（团队条目：工作中实心圆加同心描边环、空闲空心圆，均带双语朗读名；未读以圆点存在性加朗读名区分；设置总览需要密钥角标带朗读名）；里程碑级验收惯例：关键页面（团队、私聊（含停靠区）、群聊、收件箱、设置总览）在浅色/深色 × 简体中文/English 四态截图成组归档（首次设置页采集浅/深两态，语言跟随系统配置），主流程以 TalkBack 或语义树等价方式走查全部可点节点的可朗读名。；像素办公室的像素场景内绘制的房间与小人不是语义节点，不适用「仅图标的可点元素必须带朗读描述」与用 TalkBack 走查可朗读名的要求：键盘与读屏遍历它们的等价入口为缩略总览的房间列表与房间内的成员列表（原生列表，可由 TalkBack 遍历并提供同样的查看与进入操作）；触控区不小于 48dp 的要求，以及像素办公室的 HUD、聊天面板、卡片、列表与场景内的其余可点对象，照常适用本条
     scenarios:
       icon-buttons-announce:
         - GIVEN: 任意页面存在仅图标按钮（如 FAB 菜单小按钮、聊天工具栏图标）
@@ -1730,6 +1762,10 @@ requirements:
         - GIVEN: 里程碑收尾验收
         - WHEN: 在验收设备上以 浅色/深色 × 简体中文/English 检视关键页面（首次设置页为浅/深两态）
         - THEN: 每页各态截图成组归档，布局无破版、文字无截断错位、双语与深浅色呈现一致，与里程碑各变更 before 证据可对照；不可达的组合如实记录原因
+      pixel-scene-not-focusable:
+        - GIVEN: 用户在像素办公室的楼层视图且 TalkBack 开启
+        - WHEN: 用户只用键盘或 TalkBack 遍历界面
+        - THEN: 焦点不进入像素场景内的房间与小人；可以在缩略总览的房间列表与房间内的成员列表里完成同样的查看与进入，HUD、聊天面板、卡片、列表与场景内其余可点元素的朗读名照常存在，场景内可点对象的触控区不小于 48dp
   dsbot047-clean-parts:
     strength: MUST
     statement: 连接 DS-Bot 0.4.7 时，Android 私聊提供干净分段标注与主动弃置入口：(1) 分段标注：私聊的「旧分段」切换对话框对命中 state.bots[].cleanParts 的分段显示「已弃置」标注（置灰样式，可读出该段内容但不接续）；(2) 开干净新段：私聊页顶栏溢出菜单提供「开干净新段」，经 POST /api/bot new-part {botId, sessionId?, manual:true, clean:true} 提交（0.4.7 /new-part 命令等价，成功应答 {sessionId}），成功后进入 bare 起步（无 handoff note、不接续旧段上下文）的新分段并刷新团队状态，在途期间入口禁用防重复提交；(3) 降级与拒绝：服务端拒绝（含旧远端 0.4.3 无溢出时的 bot/refused「无需恢复切换」）按既有 new-part 错误文案可读展示且不自动重试、状态不变；0.4.7 起拒绝文案 "This conversation does not need a recovery switch"（无 overflow 字样）与 0.4.3 旧文案均映射到本地化提示；既有「新分段」入口（普通开段）、溢出修复卡与找回会话行为不变；rooms[].cleanParts 只解码不展示；文案随 App 语言切换中英文。

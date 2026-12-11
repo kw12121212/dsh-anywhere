@@ -1,0 +1,81 @@
+schema: strict-spec-driven/main-tech/v1
+schema_version: 1
+artifact_type: main_tech
+schema_file: templates/strict-spec-driven/schemas/main-tech.yaml
+standard:
+  id: pixel-endpoints
+  title: 像素办公室场景只读与写端点清单
+  category: architecture
+rules:
+  scene-contract-single-source:
+    strength: MUST
+    statement: 像素办公室依赖的端点、请求与响应字段、feed 事件格式以 tech/dsbot-api 的登记清单为唯一依据；本标准只登记像素办公室的使用范围与证据要求，不复制请求与响应形态；登记里没有的端点或字段不得被像素办公室消费，须先经 delta tech 补登记
+    rationale: endpoint-inventory-source 规定登记清单是唯一依据；九个经典界面在用的端点曾因登记被重写而整体丢失，说明没有这条约束时实现会建立在不可追溯的契约上
+    enforcement:
+      method: review
+      detail: 评审像素办公室的计划变更时核对其调用的每个端点名都能在 tech/dsbot-api 里按名称检索到登记规则
+    examples:
+      good:
+        - 实现旁路取消前先在 dsbot-api 查到 side-cancel 的登记形态 {chatId, entryId}
+      bad:
+        - 沿用某个客户端里的请求体写法而不核对登记
+  scene-read-fields:
+    strength: MUST
+    statement: 场景只读字段清单（全部为只读）：小人取 state.bots[] 的 id、name、role、color、capabilities、model、appliedModel、sessionId、sectionId、blocked、failures、sessionMissing 与可选的 cleanParts，不使用 avatar；主 Bot 取 state.mainBotId 与 state.mainBotIds；房间取 state.rooms[] 的 id、name、members、admin、mode、notice、seq、preview、sectionId、idlePaused、goal、todos、tasks 与可选的 cleanParts；楼层取 state.sections[] 的 id、name、collapsed、color 以及 bots 与 rooms 的 sectionId；工作中、串门与暂停取 live.work 的 bots、rooms、activeRooms、delegations 与 paused 以及 rooms 的 idlePaused；等待处理取 live.inbox、live.userQuestions（以 state.userQuestions 字段存在门控）、live.work.approvals、state.secretRequests、state.connectorRequests、live.learning、live.browserHolds 与 state.views；气泡与角标取 live.botTails、feed 的 notice 事件与 notices 应答；门控取 state.readOnly、hello 的 capabilities 名单与 state.imageLimits 的字段存在。字段缺失一律不显示、不报错；聊天记录与附件的读取端点（chat、room-chat、earlier、session-mentions、image、markdown-image、file-text、file-download）不在本条展开，形态以 tech/dsbot-api 的对应登记为准
+    rationale: 设计文档 §4.3 的只读字段清单是三端场景逻辑的共同输入；不登记会让三端各自决定读哪些字段，场景规格与夹具也无法覆盖
+    enforcement:
+      method: test
+      detail: testdata/pixel-office/ 的形态夹具取自 testdata/dsbot/ 的真实脱敏响应，scripts/pixel-scene.mts 断言来源清单覆盖全部夹具且无真实凭据；评审三端场景逻辑的计划变更时核对实现读取的字段不超出本条清单
+    examples:
+      good:
+        - 小人主色取 bot.color 映射到 tokens.pixel 的小人主色
+      bad:
+        - 读取 avatar 的 shape 或 image 来画小人，或对缺失的 live.botTails 报错
+  scene-write-endpoints:
+    strength: MUST
+    statement: 像素办公室 v1 的写端点限于下列端点，请求与响应形态以 tech/dsbot-api 的对应登记为准：聊天 send、群文字的 session/prompt、bot-steer-queue 与 session-queue-update；附件 stage-image、stage-file、send 与二进制上传路由 POST /api/bot/upload；看板 room-todo、task-note、task-cancel；管控 stop-member-work、stop-room-work、resume-work、cancel-work、resume-room-pause；审批 session-question-answer、session-question-dismiss、approval-answer、secret-set、secret-allow、secret-cancel、connector-request-cancel、learning-answer、browser-give-back；展示卡片 dismiss-view、view-reply；旁路 side-new、side-ask、side-cancel、side-close、btw-delete；会话与统计 new-part、recover-session、resume、run-stats、exchange、exchange-text；群目标 goal-draft、goal-control；电脑操作 computer-app-answer、computer-stop；邮件 mail-send-answer。写操作纪律：聊天发送从不自动重发，手动重试只发一次并复用同一次发送的 requestId；其余写操作失败不自动重试，提示原因并提供手动重试；task-cancel 前二次确认；勾选待办发送明确的 done 目标值；状态以 feed 推送为准，不做本地乐观改写
+    rationale: 设计文档 §4.4 的 v1 写端点清单，按 §4.4 的注记（未登记端点的参数形态以本变更的补登记结果为准）做了三处调整：去掉 0.4.7 已不存在的 bot-open-part 与 bot-new-part（实测 Unknown endpoint，该端点缺失时分段切换的表现由 pixel-office-degrade 承接），补上一并补登记的 goal-draft、goal-control 与 exchange-text；范围写死才能让评审发现越界的写调用，写操作纪律沿用 chat-outbox 与各端既有 MUST
+    enforcement:
+      method: review
+      detail: 评审像素办公室的计划变更时核对其写调用不超出本条清单且能在 tech/dsbot-api 检索到登记；本条列举的端点若在登记里找不到对应规则，须先补登记再消费
+    examples:
+      good:
+        - 旁路取消调用 side-cancel {chatId, entryId}
+      bad:
+        - 调用 0.4.7 已不存在的 bot-open-part 切换分段，或失败后自动重发
+  scene-evidence-levels:
+    strength: MUST
+    statement: 像素办公室新增依赖的每个端点与字段，登记时必须标明证据级别（实测或源码核对），只有源码核对的形态由首个消费它的变更先对真实服务实测并补夹具；三端 core 的测试夹具必须是真实响应的脱敏副本（凭据替换为占位值、对话内容为合成文本、结构与字段形态原样保留），形态夹具与规则夹具在 testdata/pixel-office/ 的来源清单里登记
+    rationale: endpoint-inventory-source 与 fixtures-sanitized 在像素办公室上的落地；夹具来源不可追溯时评审无法判断哪些字段有实测依据
+    enforcement:
+      method: test
+      detail: scripts/pixel-scene.mts 断言来源清单覆盖 testdata/pixel-office/ 的全部夹具、形态夹具的来源文件存在于 testdata/dsbot/ 且无真实凭据；三端 core 的夹具加载测试解析各自读取的夹具
+    examples:
+      good:
+        - 新依赖一个只做过源码核对的端点时，先在真实服务上取只读样本或非改动错误形态并补夹具
+      bad:
+        - 把手写的合成应答当作真实形态夹具，或直接消费只有源码核对的形态而不实测
+  scene-probes-non-mutating:
+    strength: MUST
+    statement: 为像素办公室取证而对真实 dsh 调用写类端点时，只能用不存在的 id 或无效参数取错误形态，不得改动真实团队、会话、记忆或日程；只读端点只记键集、计数与类型，不记录对话正文；探针遇到意外成功一律判失败并立即核查副作用
+    rationale: spike-write-probes-non-mutating 与 secrets-env-gated 在像素办公室取证上的落地；意外成功意味着可能产生了副作用，当作通过会把改动真实环境的事实掩盖过去
+    enforcement:
+      method: review
+      detail: android/core/src/spike 的 ProbesPixelOffice 探针组遵守本条，结论登记在 FINDINGS 的小节与 tech/dsbot-api 的规则里；评审后续取证时核对探针的参数与判定
+    examples:
+      good:
+        - side-cancel 用不存在的 chatId 取「旁路会话已不存在」的错误形态
+      bad:
+        - 为了取成功形态对真实 Bot 发起一次旁路提问
+  unregistered-endpoints-divergences:
+    strength: MUST
+    statement: side-new、side-ask、side-cancel、side-close、btw-delete、run-stats、room-progress、exchange、exchange-text、goal-draft、goal-control 与沙箱 HTML 卡的数据来源已在 tech/dsbot-api 补登记；三端经典界面的现行请求体与登记形态不一致之处（side-cancel 与 side-close 发 sideId、btw-delete 发 id、Windows 的 run-stats 发 sessionId、bot-open-part 在 0.4.7 已不存在、exchange 与 side-ask 的请求体三端不一）是经典界面的已知缺口，像素办公室一律按登记形态调用，不得照搬经典界面的请求体
+    rationale: 源码核对与实测发现这些端点在 0.4.7 上的真实形态与三端实现有出入；像素办公室若照搬经典界面的写法会把同样的缺陷带进新界面
+    enforcement:
+      method: review
+      detail: 评审像素办公室的计划变更时核对其请求体与 tech/dsbot-api 的登记一致（side-chat-and-btw-endpoints 与 chat-stats-exchange-and-goal-endpoints）；经典界面的缺口由各自的修复变更处理，不在像素办公室的变更里顺带修改
+    examples:
+      good:
+        - 像素办公室的 btw-delete 发 {sessionId, cardId}
+      bad:
+        - 复制经典界面的 {sideId} 请求体去取消旁路

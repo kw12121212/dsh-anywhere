@@ -236,12 +236,16 @@ requirements:
         - THEN: 显示群公告与成员归属，@ 补全准确插入，停止与进度请求发往对应端点并同步状态
   windows-chat-status-bars:
     strength: MUST
-    statement: 聊天页顶部按 state 字段存在显隐状态条：后台任务条列出运行中任务并支持逐个停止（bot-stop-task）；电脑操作请求条支持拒绝/本次/总是（computer-app-answer）与停止操控（computer-stop）；模型失败修复卡展示可读原因与修复指引（余额不足附公开充值页链接）；字段缺失或畸形时安全隐藏不崩溃。
+    statement: 聊天页顶部按 state 字段存在显隐状态条：后台任务条列出运行中任务并支持逐个停止（bot-stop-task）；电脑操作请求条支持拒绝/本次/总是（computer-app-answer）与停止操控（computer-stop）；模型失败修复卡展示可读原因与修复指引（余额不足附公开充值页链接）；字段缺失或畸形时安全隐藏不崩溃。；像素办公室不提供后台任务条（后台任务会话已被上游退役，入口只在旧远端有数据）：聊天页顶部只按 state 字段显示电脑操作请求条与模型失败修复卡
     scenarios:
       tasks-computer-asks-and-repair-bar:
         - GIVEN: state 含后台任务、电脑操作请求或模型失败修复项
         - WHEN: 打开对应聊天并点击停止任务或作答电脑操作请求
         - THEN: 分别调用 bot-stop-task / computer-app-answer 生效，畸形数据降级隐藏不崩溃
+      pixel-office-no-task-bar:
+        - GIVEN: 旧团队升级后仍有残留的后台任务条目，用户使用像素办公室
+        - WHEN: 用户打开该 Bot 的私聊
+        - THEN: 不显示后台任务条；电脑操作请求条与模型失败修复卡照常按字段显隐
   windows-side-chat-and-btw:
     strength: MUST
     statement: 私聊命令栏提供「旁路 /side」入口且输入框支持 /side 指令打开右侧详情面板中的 Side chat：支持新建旁路会话（side-new）、附最近消息快照提问（side-ask 含 recent:true，明确标注未运行任何工具且不打断主聊天工作、不接受附件）、跨聊天切换与最小化保留进行中状态、取消进行中回答（side-cancel）与关闭移除会话（side-close）；聊天流中的 btw 卡支持查看与删除（btw-delete）并同步服务端。
@@ -356,7 +360,7 @@ requirements:
         - THEN: 应用拒绝保存与请求并提示更新源仅支持 https
   windows-design-tokens-and-team-palette:
     strength: MUST
-    statement: Windows 原生客户端接入跨端共享品牌令牌（testdata/design/tokens.json）：Dsh.Core 提供与该 JSON 完全一致的 DesignTokens 常量并由 xUnit 逐项锁定（含语义色浅/深 WCAG 对比度 ≥ 4.5:1）；App 经 Light/Dark/HighContrast 资源字典与单一映射提供语义色、Bot 色、间距与圆角（高对比度回退系统色），消除视图层散落硬编码色值；团队偏好中的主题配色、强调色（覆盖 SystemAccentColor）、layout=flat 平铺样式与 motion=quiet 关闭非必要动画在主窗口与聊天区实时生效。
+    statement: Windows 原生客户端接入跨端共享品牌令牌（testdata/design/tokens.json）：Dsh.Core 提供与该 JSON 完全一致的 DesignTokens 常量并由 xUnit 逐项锁定（含语义色浅/深 WCAG 对比度 ≥ 4.5:1）；App 经 Light/Dark/HighContrast 资源字典与单一映射提供语义色、Bot 色、间距与圆角（高对比度回退系统色），消除视图层散落硬编码色值；团队偏好中的主题配色、强调色（覆盖 SystemAccentColor）、layout=flat 平铺样式与 motion=quiet 关闭非必要动画在主窗口与聊天区实时生效。；像素办公室的像素场景不在「团队偏好中的主题配色、强调色、layout 与 motion 在主窗口与聊天区实时生效」与对比度校验的范围内：场景色板固定，取自同一份设计令牌的 pixel 段，不随明暗与团队主题切换；像素办公室的 HUD、聊天面板与卡片照常跟随主题、强调色与明暗，对比度校验与高对比度回退只对它们生效
     scenarios:
       tokens-locked-by-xunit:
         - GIVEN: 仓库包含 testdata/design/tokens.json
@@ -366,6 +370,10 @@ requirements:
         - GIVEN: 团队偏好切换 theme（如 paper/moonlight）、accent、layout=flat 或 motion=quiet
         - WHEN: 主窗口收到最新 state.prefs
         - THEN: 主窗口与聊天区立即应用对应主题背景/气泡/强调色、平铺布局与安静动效；系统高对比度模式下回退系统色保证可读
+      pixel-scene-palette-fixed:
+        - GIVEN: 用户在像素办公室的房间内部
+        - WHEN: 用户切换明暗主题或团队主题
+        - THEN: 像素场景配色不变，HUD 与聊天面板随之变化
   windows-fluent-shell-experience:
     strength: MUST
     statement: Windows 原生主窗口采用 Fluent 外壳：Windows 11 启用 Mica 背景、Windows 10 回退纯色底，内容扩展至标题栏（含可拖动区、应用图标、名称、当前聊天名与带形状加文字的连接状态）并维持最小窗口尺寸；侧栏使用支持键盘方向键导航的原生 ListView、可折叠分组、照片头像（无照片回退 Bot 色首字缩写）、MenuFlyout 右键菜单与 AutoSuggestBox 搜索（Ctrl+K 聚焦）；聊天头部使用 Fluent CommandBar（图标加标签、低频项进溢出）；无选中、空聊天与错误状态使用统一空状态模板。
@@ -396,7 +404,7 @@ requirements:
         - THEN: 拖入时出现高亮提示层；粘贴图片按真实魔数格式命名；代码块悬停显示复制按钮；右键弹出含复制/打开/另存为/重试/删除的 MenuFlyout
   windows-commands-a11y-and-l10n:
     strength: MUST
-    statement: Windows 原生客户端提供与 macOS 对齐的 Ctrl 快捷键命令集（避开系统与文本编辑保留键，且在工具提示与快捷键一览中可见）；全部 ContentDialog 统一设置 DefaultButton 与 CloseButtonText（Enter 确认、Esc 取消）；全部仅图标按钮与状态指示具备 AutomationProperties.Name 供 Narrator 朗读且状态不只靠颜色表达；界面语言切换为 English 时主窗口、标题栏、侧栏、聊天、设置页与对话框即时刷新且无未本地化中文。
+    statement: Windows 原生客户端提供与 macOS 对齐的 Ctrl 快捷键命令集（避开系统与文本编辑保留键，且在工具提示与快捷键一览中可见）；全部 ContentDialog 统一设置 DefaultButton 与 CloseButtonText（Enter 确认、Esc 取消）；全部仅图标按钮与状态指示具备 AutomationProperties.Name 供 Narrator 朗读且状态不只靠颜色表达；界面语言切换为 English 时主窗口、标题栏、侧栏、聊天、设置页与对话框即时刷新且无未本地化中文。；像素办公室的像素场景内绘制的房间、小人与其状态图标不在「仅图标按钮与状态指示具备 AutomationProperties.Name」条款的范围内：它们是位图直画的自绘画面而不是可聚焦的自动化元素，等价入口为缩略总览的房间列表与房间内的成员列表（原生列表，提供同样的状态可读名称与进入操作）；像素办公室的 HUD、聊天面板、卡片与列表照常适用本条
     scenarios:
       shortcuts-and-dialog-defaults:
         - GIVEN: Windows 原生客户端处于已连接状态
@@ -406,6 +414,10 @@ requirements:
         - GIVEN: 用户在设置页将界面语言切换为 English，或使用 Narrator 遍历主窗口与聊天区控件
         - WHEN: 查看主窗口、标题栏、侧栏、聊天头部、输入框、设置页并用 Narrator 聚焦各图标按钮
         - THEN: 所有仅图标按钮与状态均有可读 AutomationProperties.Name，English 模式下所有可见界面文案均为英文无未本地化中文
+      pixel-scene-not-focusable:
+        - GIVEN: 用户在像素办公室的楼层视图且 Narrator 开启
+        - WHEN: 用户只用键盘或 Narrator 遍历界面
+        - THEN: 焦点不进入像素场景内的房间与小人；可以在缩略总览的房间列表与房间内的成员列表里完成同样的查看与进入，HUD、聊天面板、卡片与列表的仅图标按钮仍被朗读
   windows-offline-viewing:
     strength: MUST
     statement: 读取到的团队列表（state）与聊天页（私聊与群聊及更早分页）的成功应答写入本地数据库，按 harness 源（scheme://host:port，不含 token）分别保存，不保存 cookie 与任何写操作的应答；harness 不可达（DNS 解析失败、连接被拒绝、超时或 TLS 安全连接失败）时进入离线查看：只要该源有缓存的团队列表，就保留并显示上次的内容——状态条显示离线，主界面顶部的离线提示条给出干净地址、按原因分类的说明与提示，并提供「重试」与「修改地址」；可以打开已缓存的聊天查看上次读到的消息，打开没有缓存的聊天显示「离线，暂无缓存内容」，不显示加载失败，也不一直加载；在线时重新加载（F5、Ctrl+R）或重试失败同样保留已显示的内容并转为离线，不把内容刷成空白，也不切到连接中面板；恢复在线后用最新数据整份替换离线内容。读应答缓存有总量上限（条数与字节数），超出后淘汰最旧的条目；换到另一个 harness 源后不再显示上一个源的缓存并把它清除。

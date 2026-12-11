@@ -84,7 +84,7 @@ risks:
   - 场景逻辑要在三份独立实现之间逐项一致：平局打破、装箱处理顺序、字符串比较顺序与推进节拍任何一处没写成确定性规则，三端就会产出同样合法但不同的结果，golden 会从安全网变成返工源
   - 完整 golden 集依赖 Windows 实现冻结：windows-pixel-walk 之前没有可比对的完整期望快照，移植不得早于冻结（已在依赖中约束）
   - 经典界面已在用但未登记的端点存在登记缺口：补登记完成前这些端点不满足写端点以 tech/dsbot-api 登记清单为唯一依据的要求，后续变更不得先行消费
-status: proposed
+status: complete
 notes:
   - 2026-12-10 用户确认：像素办公室按平台拆成 4 个里程碑（pixel-office-assets、windows-pixel-office、macos-pixel-office、android-pixel-office），本里程碑为跨端共享基座
   - 设计依据：docs/pixel-office-design.md 的 §7 像素资源、§12 工程落点、§14 里程碑 M0、§15 风险 8、§16 未决项

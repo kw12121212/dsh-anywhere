@@ -27,7 +27,7 @@ categories:
     lesson-eb4c09:
       title: 继承上一里程碑的协议实现前，按新基准版本的源码核对一遍数据来源与请求体
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/api/lesson-eb4c09.yaml
     ds-bot-shown-4c3529:
       title: DS-Bot 的存储字段不等于生效值：显示设置前先找网页端的 shown*/有效值推导
@@ -64,6 +64,11 @@ categories:
       status: active
       occurrences: 2
       path: .strict-spec-driven/lessons/api/sse-afbe33.yaml
+    enforcement-detail-detail-7b42bc:
+      title: 端点登记不要只写在一条规则的 enforcement detail 里：detail 被改写时登记整体丢失
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/api/enforcement-detail-detail-7b42bc.yaml
   architecture:
     dom-2a8261:
       title: 向第三方页面注入的全局点击拦截脚本容易漏掉 DOM 变体并与页面处理器冲突
@@ -350,16 +355,6 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-dfac5b.yaml
-    lesson-e7b901:
-      title: 新增「做不了」类提示要沿真实操作路径在设备上点到：页面自己的就绪判定会让操作到不了控制器
-      status: active
-      occurrences: 1
-      path: .strict-spec-driven/lessons/testing/lesson-e7b901.yaml
-    evidence-656914:
-      title: 真实屏幕像素的验收截图会带入个人信息：存入 evidence 前必须涂掉
-      status: active
-      occurrences: 1
-      path: .strict-spec-driven/lessons/testing/evidence-656914.yaml
     lesson-88856a:
       title: 跨端重复的阈值口径各自取值时自洽断言查不出错误：必须有一处直接对账权威条文或共享夹具
       status: active
@@ -370,6 +365,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-c1291e.yaml
+    lesson-e7b901:
+      title: 新增「做不了」类提示要沿真实操作路径在设备上点到：页面自己的就绪判定会让操作到不了控制器
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-e7b901.yaml
     windows-e2e-6866cc:
       title: Windows 宿主完整回归里 e2e 编辑菜单复制粘贴用例偶发超时：单独重跑通过即可判定为剪贴板争用
       status: active
@@ -385,6 +385,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-7da5da.yaml
+    evidence-656914:
+      title: 真实屏幕像素的验收截图会带入个人信息：存入 evidence 前必须涂掉
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/evidence-656914.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -489,7 +494,7 @@ categories:
     wsl-worktree-android-tailnet-keystore-aar-90484d:
       title: WSL 新 worktree 里跑 Android 取证与构建的三个环境前提：tailnet 解析、keystore 路径、AAR
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/tooling/wsl-worktree-android-tailnet-keystore-aar-90484d.yaml
     mock-dsh-server-mock-393a7d:
       title: 改了 mock-dsh-server 要重启进程再验收，且 mock 各接口的数据要互相一致
@@ -586,16 +591,6 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/windows-npx-cli-0ef50f.yaml
-    lesson-563197:
-      title: 断网开关型代理必须同时断开已有连接：长连接不断，应用不会进入离线查看
-      status: active
-      occurrences: 1
-      path: .strict-spec-driven/lessons/tooling/lesson-563197.yaml
-    dsh-anywhere-dev-origin-dev-f1e287:
-      title: dsh-anywhere 发版预检要求本地 dev 与 origin/dev 一致：未推送的提交要先推送再跑固定入口
-      status: active
-      occurrences: 1
-      path: .strict-spec-driven/lessons/tooling/dsh-anywhere-dev-origin-dev-f1e287.yaml
     windows-comspec-git-bash-go-cmd-comspec-8f98aa:
       title: 在 Windows 宿主上把 COMSPEC 指向 Git Bash 会让 Go 无法执行 .cmd 桩：必须用包装器转交并从子进程环境剔除 COMSPEC
       status: active
@@ -606,11 +601,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/lesson-8cda5d.yaml
+    lesson-563197:
+      title: 断网开关型代理必须同时断开已有连接：长连接不断，应用不会进入离线查看
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-563197.yaml
     strict-spec-cli-npx-404-e548d4:
       title: strict-spec-cli 只能直接调用全局可执行：经 npx 调用会 404 且参数在换行处被截断
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/strict-spec-cli-npx-404-e548d4.yaml
+    dsh-anywhere-dev-origin-dev-f1e287:
+      title: dsh-anywhere 发版预检要求本地 dev 与 origin/dev 一致：未推送的提交要先推送再跑固定入口
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/dsh-anywhere-dev-origin-dev-f1e287.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

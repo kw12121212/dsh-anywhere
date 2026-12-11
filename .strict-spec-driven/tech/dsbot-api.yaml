@@ -575,3 +575,75 @@ rules:
         - NativeShellConnection 的 canPreview 在离线查看时恒为 true，预览请求只查本地库，库中没有再按原逻辑回退原图。
       bad:
         - 在离线也会走到的图片加载路径里按 capabilities.has 是否含 image-preview 决定要不要预览，离线冷启动后缩略图全部不走预览。
+  side-chat-and-btw-endpoints:
+    strength: MUST
+    statement: 'Side chat 旁路与 btw 卡端点（DS-Bot 0.4.7，经 dsh 的 POST /api/bot，会话 cookie 鉴权；均为写端点，不在 READS 白名单内。实测与源码核对见 FINDINGS 第 62 节）：(1) side-new {sessionId} → {chatId}（sessionId 须为私聊会话；缺省或空串回 bot/invalid "Nothing to open"，不存在的会话回 bot/refused "Unknown Bot"）；(2) side-ask {sessionId, text, chatId?, recent?} → {chatId, entryId}（每问新建条目；chatId 指定已有旁路会话，recent:true 复用最近一个不在作答中的旁路会话；缺 sessionId 回 bot/invalid "Nothing to ask"，空 text 回 bot/invalid "Write a question."；服务端不读取 snapshot 字段，快照由服务端基于私聊自行生成；回答应答经 state 顶层键 sideChats 下发、不走 feed 事件——该键在全量 state 应答的顶层键里实测存在，不走 feed 为 0.3.5 探针实证的既有登记并经 side.js 源码核对）；(3) side-cancel {chatId, entryId} → {answering: boolean}（缺任一参数回 bot/invalid "Nothing to cancel"，旁路会话或条目不存在回 bot/refused）；(4) side-close {chatId} → {}（缺 chatId 回 bot/invalid "Nothing to close"，不存在的旁路会话是无副作用的空操作）；(5) btw-delete {sessionId, cardId} → {deleted: boolean}（两参数皆必需，缺参数回 bot/invalid "Nothing to delete"，不存在的会话回 bot/refused "Unknown Bot"）。客户端义务：字段名以上述形态为准；现行的 {sideId}（side-cancel 与 side-close）和 {id}（btw-delete）请求体在 0.4.7 上被参数校验拒绝'
+    rationale: 这批端点曾登记在 endpoint-inventory-source 的 detail 里，重写时整体丢失；三端实现与 0.4.7 服务端的字段名不一致且长期未被发觉，说明不按端点逐条登记就无法在升级时核对
+    enforcement:
+      method: review
+      detail: ProbesPixelOffice 的 px-side-* 与 px-btw-delete-* 探针锁定参数校验与不存在 id 的错误形态（实测）；成功应答形态为源码核对（side.js、btw.js），由首个消费成功形态的变更在可撤销的合成对象上实测并补夹具；sideChats 键与回答的下发通道见 FINDINGS 第 62 节的源码核对
+    examples:
+      good:
+        - 旁路取消发 side-cancel {chatId, entryId}
+      bad:
+        - 沿用 {sideId} 请求体取消或关闭旁路，或随 side-ask 附带 snapshot 并期望服务端采用
+  chat-stats-exchange-and-goal-endpoints:
+    strength: MUST
+    statement: 运行统计、群进度、Bot 间消息与群目标端点（DS-Bot 0.4.7，经 dsh 的 POST /api/bot，会话 cookie 鉴权。实测与源码核对见 FINDINGS 第 62 节）：(1) run-stats {botId}（READS 白名单，只读宿主也可调用）→ {sessionStats{turns,steps,llmMs,toolMs,ttftMs,ttftSteps,decodeMs,decodeTokens}, tokenUsage{uncachedInputTokens,outputTokens,cacheReadTokens,cacheWriteTokens}, contextPressure{pressureTokens,projectedTokens,contextWindow}} 或 null（宿主无 sessionProjections）；未知 Bot 或请求里没有 botId 都回 bot/not-found "Unknown Bot"（实测：px-run-stats-unknown-bot，以及只发 sessionId、因而不带 botId 的 px-run-stats-session-id-shape）；(2) room-progress {roomId}（READS）→ [{callId, replies, speaking[]}]（当前群进行中的轮次，replies 为群消息行、speaking 为正在发言的槽位 id；未知群或不存在的 roomId 回空数组，实测）；(3) exchange {a?, b?}（READS）→ 两个 Bot 之间的消息记录数组（长文截断保留头部并带 length；缺省为团队范围），exchange-text {id, a?, b?}（READS）→ 记录全文，记录已不在回 bot/stale（实测）；(4) goal-draft {roomId, text} 与 goal-control {roomId, action}（写端点，不在 READS 内）成功时返回群目标视图，未知群回 bot/refused "Unknown group chat"（实测）。非空数组条目的字段（room-progress 与 exchange）本机无样本，为源码核对。客户端义务：run-stats 只读 botId；分段切换与旧新建分段的 bot-open-part、bot-new-part 在 0.4.7 不存在（实测 bot/not-found "Unknown endpoint …"），新建分段只有 new-part
+    rationale: 登记丢失同上；run-stats 的请求字段在三端分叉（Windows 发 sessionId），bot-open-part 已被上游移除却仍被三端调用，都是没有逐条登记造成的漂移
+    enforcement:
+      method: review
+      detail: ProbesPixelOffice 的 px-run-stats-*、px-room-progress-*、px-exchange-*、px-goal-*、px-bot-open-part-* 与 px-bot-new-part 探针锁定错误形态与键集（实测）；非空条目与成功应答形态为源码核对（channel.js:942-1030 与 1267-1275，delivery.js）
+    examples:
+      good:
+        - 运行统计发 run-stats {botId} 并按三段键集解析
+      bad:
+        - 发 run-stats {sessionId}，或调用 bot-open-part 切换分段
+  sandbox-html-card-source:
+    strength: MUST
+    statement: 沙箱 HTML 卡不是端点（DS-Bot 0.4.7，源码核对，待实测）：没有独立取回端点，HTML 字符串随聊天与 state 的视图数据内联下发，不经 session/attachment 或 /api/file；网页端的 deep-view 0.1.2 把 html 展示段（属性 html、summary、height）放在 sandbox="allow-scripts" 的 iframe 里以 srcDoc 加 CSP 渲染且不带 referrer。原生端渲染时沿用各端既有的隔离宿主（禁网、禁文件、禁外部导航，运行时缺失时降级为只读文本），不重绘内容，也不为它调用任何附件或文件端点
+    rationale: 设计文档把它列为未登记的数据来源；三端的解析口径彼此一致但与网页端的字段名有出入（title 对 summary），本机没有真实样本，登记时须标明证据级别
+    enforcement:
+      method: review
+      detail: 三端既有解析（android 的 CardView、macos 的 SandboxHtmlView、windows 的 SandboxHtmlCard）一致；首个遇到真实样本的变更补夹具并核对字段名
+    examples:
+      good:
+        - 在禁网的隔离宿主里原样渲染下发的 HTML 字符串
+      bad:
+        - 为取回 HTML 调用附件或文件端点，或在卡片里放行网络请求
+  pixel-office-connection-probes-047:
+    strength: MUST
+    statement: 像素办公室连接层取证（DS-Bot 0.4.7 与 dsh 0.2.2-rc.3，2026-12-11 实测，FINDINGS 第 62 节）：(1) 无 cookie 的 POST /api/bot 回 401，Host 与 trusted-host 不一致回 403，带跨站 Origin 加有效 cookie 回 403；三端原生请求不发送 Origin（Windows 与 macOS 的 OriginScopedTransport 剥离 Origin、Referer 与 Sec-Fetch-*，Android 的请求头由调用方显式给出），像素办公室复用各端既有连接，不引入第二个地址来源；(2) 二进制上传路由 POST /api/bot/upload 经 dsh 不可用：回 HTTP 502 且正文为空（对照不存在的 /api/bot 子路径回 404），客户端必须回退 stage-image 与 stage-file 的 base64 链路，路由可用时的成功形态为源码核对、待实测；(3) 只读宿主下 feed（GET SSE）、room-chat、notices、hello、run-stats、room-progress、exchange 与 exchange-text 在 READS 白名单内可用，其余端点回 bot/read-only——源码核对，未在真实只读宿主实测；本机宿主的 state.readOnly 为 null
+    rationale: 里程碑把 Origin 与 Host 行为、只读宿主可用性与上传路由是否经 dsh 可用列为动手前必须实测的风险；三端连接层若各自重写会得到不同的安全边界
+    enforcement:
+      method: review
+      detail: ProbesPixelOffice 的 px-upload-route 与 SpikeMain 的 err-401-no-cookie、err-wrong-host、err-cross-origin、px-state-read-only 随 runSpike 复测；上传路由变为可用时探针由 INFO 转 PASS，即为补实测成功形态的信号
+    examples:
+      good:
+        - 附件发送先试二进制路由、失败回退 stage-file
+      bad:
+        - 因为路由存在就去掉回退链路，或在只读宿主上调用写端点并期待成功
+  spike-evidence-host-masking:
+    strength: MUST
+    statement: spike 输出在存入变更证据目录、FINDINGS 或任何入库文件之前，必须先把真实主机名、带 token 的地址与 cookie 值掩码为占位符（探针内 Sanitize 脱敏之外的第二层）；掩码后的日志才是证据，掩码动作在任务备注或 FINDINGS 里注明
+    rationale: 探针内脱敏按内容键替换，入口提示行等固定文案仍会带出目标主机名；只做第一层时真实 harness 地址会随证据入库，违反 harness 地址不得入库的约定
+    enforcement:
+      method: review
+      detail: 评审含取证的变更时在证据日志里检索目标主机名、tailnet 地址与 IP、token 与 cookie 值（都不得命中）；掩码在入证据目录之前完成，掩码脚本不入库
+    examples:
+      good:
+        - 入证据前把真实主机名替换为占位符并去掉 Host 行，再检索一遍确认没有命中
+      bad:
+        - 把 runSpike 的原始 stdout 直接拷进 evidence 目录
+  endpoint-rules-standalone:
+    strength: SHOULD
+    statement: 新登记的端点按端点族立为可按名称检索的独立规则；端点清单不得只累积在另一条规则的 enforcement detail 里，判定标准是在标准里按端点名能检索到登记它的规则
+    rationale: 这批端点曾整体写在 endpoint-inventory-source 的 detail 里，该 detail 被重写时登记随之丢失，直到三端请求体与服务端分叉才被发现；按族立为独立规则后，重写别的规则不会带走登记
+    enforcement:
+      method: review
+      detail: 评审 delta tech 时核对新登记的端点各有独立规则且 statement 含端点名；端点总览类规则只保留指引，不承载唯一一份清单
+    examples:
+      good:
+        - 旁路端点登记为 side-chat-and-btw-endpoints，statement 以端点名开头
+      bad:
+        - 把新端点追加到某条总览规则的 detail 长清单里
