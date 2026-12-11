@@ -1,0 +1,91 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: windows-pixel-office
+operations:
+  ADDED: {}
+  MODIFIED:
+    main_flow:
+      toggle-pixel-office:
+        action: 用户在设置里打开像素办公室开关，主界面切换为像素办公室，已建立的连接与订阅保持不中断
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-entry-toggle
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
+      overview:
+        action: 用户看到整栋楼缩略总览：每层一行，房间格显示群名与成员数，有等待处理项的房间格亮等待处理角标；看不到进度线与小人状态点
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-overview-display
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
+      enter-floor:
+        action: 用户进入某一楼层，看到房间、走廊与小人；小人头顶只有状态图标（形状与颜色双重区分并带可读名称），没有进度条与气泡
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-floor-display
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
+      enter-room:
+        action: 用户点房间进入房间内部：像素场景占主区域，聊天面板固定在右侧
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-room-layout
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
+      shell-capabilities:
+        action: 用户用搜索找到房间与 Bot、从「需要你」汇总入口查看待处理总数并跳转、收到应用内提醒横幅、用既有快捷键执行命令
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-shell-parity
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-command-map
+      navigate-back:
+        action: 用户经面包屑在房间内部、楼层视图与缩略总览之间返回；楼层内可滚动
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-three-level-navigation
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
+    exception_flows:
+      large-floor:
+        steps:
+          scroll-row:
+            action: 该层在缩略总览里转横向滚动，不做分页
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-overview-display
+              - spec_id: windows-app
+                requirement_id: windows-pixel-office-shell
+      keyboard-traversal:
+        steps:
+          list-equivalents:
+            action: 像素场景不可聚焦；用户改用缩略总览的房间列表与房间内的成员列表完成同样的查看与进入，HUD、聊天面板、卡片与列表照常可用键盘与读屏
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-a11y-minimal
+              - spec_id: windows-app
+                requirement_id: windows-pixel-office-shell
+      theme-change:
+        steps:
+          scene-palette-fixed:
+            action: 像素场景配色不变，HUD、聊天面板与卡片跟随主题
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-palette-fixed
+              - spec_id: windows-app
+                requirement_id: windows-pixel-office-shell
+      reduced-motion:
+        steps:
+          static-frames:
+            action: 小人行走、气泡跳动与镜头推近全部停止，状态以静态帧呈现
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-a11y-minimal
+              - spec_id: windows-app
+                requirement_id: windows-pixel-office-shell
+  REMOVED: {}

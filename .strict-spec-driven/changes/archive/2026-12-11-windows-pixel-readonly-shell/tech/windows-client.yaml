@@ -1,0 +1,69 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: windows-client
+operations:
+  ADDED:
+    pixel-assets-bundled-as-content:
+      strength: MUST
+      statement: 像素办公室的运行期输入只有三份文件：assets/pixel/generated/atlas.bin、assets/pixel/generated/frames.json 与 testdata/pixel-office/scene-spec.json；windows/App 的 csproj 以 Content 项把它们原样带入 dotnet publish 输出（随既有安装程序打包，安装脚本不改），App 层从应用目录读出字节交给 windows/Core；windows/Core 不解码 PNG、不在视图层绘制像素美术，场景参数按规则 id 取自场景规格而不硬编码
+      rationale: pixel-assets 的 pixel-clients-read-raw-only 与 pixel-scene 的 scene-spec-single-source 规定客户端只读原始位图、帧清单与场景规格；接线若放在安装脚本或运行期下载，正式安装包会与开发机的渲染不一致
+      enforcement:
+        method: review
+        detail: 评审检查 windows/App/Dsh.App.csproj 的 Content 项覆盖这三份文件；dotnet publish 后核对输出目录含这三份文件；Core 测试读取仓库根的同一份文件而不是副本
+      examples:
+        good:
+          - csproj 用 Content 项把 ..\..\assets\pixel\generated\atlas.bin 链接到输出目录的 Assets\pixel 下
+        bad:
+          - 把 atlas.png 打进安装包并在运行期解码，或把装箱阈值写成 C# 常量而不读 scene-spec.json
+    pixel-scene-logic-in-windows-core:
+      strength: MUST
+      statement: 像素办公室的场景模型、房间装箱布局、状态判定、帧清单与原始位图读取、小人外观派生与合成、总览模型、命令映射表与重绘调度决策全部下沉 windows/Core（Dsh.Core）并以 xUnit 覆盖；场景模型与装箱读取 testdata/pixel-office/ 的夹具并按规范化结构逐字段断言与期望场景快照一致；windows/App 只保留位图上屏、XAML 界面与系统集成
+      rationale: windows/Core 是唯一进本地完整回归的 .NET 测试面，也是三端场景逻辑的参考实现；逻辑留在 App 既无法在 Linux 回归，也无法作为 golden 基线
+      enforcement:
+        method: test
+        detail: dotnet test windows/Core 含像素场景的测试类，覆盖 home-resolution 与 simple-packing 两份期望快照以及 over-12-rooms 与 degrade-missing-fields 夹具
+      examples:
+        good:
+          - 装箱布局是 Dsh.Core 里的纯函数，测试把 simple-packing 夹具的输出与 expected/simple-packing.json 逐字段比较
+        bad:
+          - 在 MainWindow 的代码后置里按成员数计算房间尺寸，或在 XAML 里用 Shapes 拼小人
+    pixel-bitmap-direct-render:
+      strength: MUST
+      statement: 像素场景用 WriteableBitmap 位图直写上屏：每个场景像素放大为 scale 乘 scale 的整数块（scale 取不小于 1 的整数），不做插值与抗锯齿；渲染循环事件驱动，只有数据变更、动画节拍或视口变化时才重绘，窗口不可见或最小化时暂停节拍与重绘；同一帧内的多次数据变更合并为一次重绘，高频 live 更新按最小帧间隔节流；大楼层只绘制可见区域，视口与滚动位置不参与场景计算；系统开启减少动态效果或团队偏好为安静动效时不启动动画节拍、不播放镜头推近
+      rationale: 设计文档 §7 与 §8：整数倍放大不模糊靠直写与关闭插值，空闲不耗电靠事件驱动与不可见暂停；插值缩放会让 1px 描边发糊，持续重绘会让像素办公室在后台空耗
+      enforcement:
+        method: review
+        detail: 评审检查场景画布只有 WriteableBitmap 一种上屏路径（承载它的 Image 关闭拉伸插值，没有 RenderTransformBitmap 与缩放变换），重绘入口统一经 Core 的重绘调度，窗口可见性变化处有暂停与恢复
+      examples:
+        good:
+          - 楼层视图把 Core 产出的可见区域索引帧缓冲按 scale 等于 3 逐块写进 WriteableBitmap 的像素缓冲
+        bad:
+          - 用 Stretch 等于 Uniform 的 Image 放大一张 1 倍位图，或在 DispatcherQueue 的每帧回调里无条件重绘
+    pixel-panel-activation-and-refit:
+      strength: MUST
+      statement: 像素办公室面板的激活必须幂等：主窗口只在切入像素面板时让它做完整激活（加载像素资源、重建场景、重置重绘签名与镜头），已在显示时每个快照只走更新，不得重置场景、节拍序号、重绘签名或重新武装推近；场景区域尺寸变化或放大倍数改变后必须补一次重绘，位图是否居中按画布自己设定的图幅判断，不读 ScrollViewer 尚未更新的范围。
+      rationale: 主窗口每个控制器快照都会先调激活再调更新；激活不幂等时，每次数据更新都重建原生列表打掉键盘焦点、重播推近并让小人动画从头开始。修正后又暴露出进入房间时布局分两步到位、第二次取景后没有重绘的问题：上一档放大倍数的位图会一直挂到下一次数据更新。
+      enforcement:
+        method: review
+        detail: 评审时核对 PixelOfficePanel.Activate 在 _active 为真时直接返回，完整激活只由主窗口在切入像素面板时触发；OnSceneAreaResized 在重算取景后调用 ScheduleRender，PixelSceneCanvas.SurfaceOrigin 用 Extent 判断整幅图放不放得下。桌面复核办法：团队偏好设为安静动效，进入房间后让本房间之外的数据更新一次，前后截图应逐像素一致。
+      examples:
+        good:
+          - 停在房间内部时远端每隔几秒推送一次更新：镜头不重播，键盘焦点在成员列表里不丢
+        bad:
+          - 在每个快照的处理里重置重绘签名并重新武装推近，或重算取景后不补重绘
+    winui-pixel-shell-widget-rules:
+      strength: MUST
+      statement: 像素办公室用到的 WinUI 控件遵守三条约定：一，包含 AutoSuggestBox 的面板或页面上用 Esc 做清空搜索或逐级返回时，必须在祖先的隧道阶段（PreviewKeyDown）接住并标记 Handled，因为 AutoSuggestBox 会自己处理 Esc 并把缓存的手输文字写回来；二，AutoSuggestBox 只在套用模板时把可读名称抄给内部编辑框一次，设置或切换名称时必须同时更新外壳与内部编辑框（经可视化树查找）两处；三，设了最小项尺寸的重复布局容器（ItemsRepeater 配 UniformGridLayout 等）所在的一行必须有不小于一项的最小宽度，窗口变窄时先收窄旁边的列或让溢出被裁掉，不得用横向滚动模式兜底。
+      rationale: 桌面验收里这三处各出过一次缺陷：Esc 被搜索框吞掉；English 模式下读屏仍听到中文的编辑框名称；总览窄到约 660 像素以下时 XAML 布局失败、应用直接退出（异常码 0xc000027b），而给外层 ScrollViewer 开横向滚动虽然不再崩溃，却让房间格不再换行。
+      enforcement:
+        method: review
+        detail: 评审时核对：面板用 AddHandler(PreviewKeyDownEvent, …) 接 Esc；搜索框的可读名称在 Loaded 与语言切换时都经同一段代码写到外壳与内部 TextBox；总览各行设了 MinWidth（楼层名一列加一个房间格宽）且总览 ScrollViewer 只开纵向滚动。桌面复核办法：焦点在搜索框时连按 Esc 应先清空搜索再逐级返回；English 模式下导出 UIA 名称；把窗口从 1100 逐步拉窄到 420 应用不退出。
+      examples:
+        good:
+          - 在面板的隧道阶段接住 Esc，并在语言切换时给搜索框的外壳与内部编辑框同时改名
+        bad:
+          - 在冒泡阶段用 handledEventsToo 接 Esc，或给带最小项宽度的网格外层开横向 ScrollMode=Auto
+  MODIFIED: {}
+  REMOVED: {}

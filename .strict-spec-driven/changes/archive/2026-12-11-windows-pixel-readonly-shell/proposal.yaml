@@ -1,0 +1,50 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-pixel-readonly-shell
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 设置页新增「像素办公室」开关（本机偏好，默认关闭，持久化于 prefs.json）：打开后 Windows 主界面切换为像素办公室，关闭后回到经典三栏界面；两套界面共用同一会话控制器与 feed 订阅，切换不重连、不闪断，顶部标题栏的连接状态、离线提示条、版本提示条与应用内提醒横幅在两种界面下照常可用
+    - 像素办公室三级导航：整栋楼缩略总览（每层一行，房间格显示群名与成员数，有等待处理项的房间格亮等待处理角标，有未读消息的条目带未读标记，开放工位区一行列出不属于任何房间的 Bot；单层超过 12 个房间时该行转横向滚动而不分页）、楼层视图（位图直写的像素场景：按场景规格装箱的房间、走廊与工位上的小人，小人头顶只画状态图标）、房间内部（像素场景占主区域，右侧为聊天面板区）；每一级都有面包屑与返回入口，楼层视图可滚动
+    - 外壳能力的等价入口：搜索（Ctrl+K 聚焦，按名称、预览摘要与角色大小写不敏感筛选房间与 Bot，确认后进入对应房间或私聊）、「需要你」汇总（Ctrl+1，显示待处理总数，按类型分节列出并可跳转）、按 harness 主机隔离的本机未读已读（进入房间或私聊即已读并跨重启保持）、应用内提醒横幅（沿用既有开关，点按跳转到对应房间或私聊），以及既有桌面命令与快捷键表逐条在像素办公室下给出等价入口并把映射表写进 spec
+    - windows/Core 新增像素场景纯逻辑：帧清单与调色板索引原始位图读取（不解码 PNG）、小人外观派生与合成、场景模型（楼层即分组、房间即群、未归组与不属于任何群的 Bot 进开放工位区、家的三步判定）、房间装箱布局、状态判定、总览模型、命令映射表与重绘调度；场景参数按规则 id 取自场景规格，读取 testdata/pixel-office/ 的夹具并断言与期望场景快照一致
+    - 渲染循环在本变更建立：WriteableBitmap 位图直写并关闭插值（整数倍放大不模糊），重绘只由数据变更、动画节拍与视口变化驱动，窗口不可见时暂停，同一帧内的多次数据变更合并、高频 live 更新按最小帧间隔节流，大楼层只绘制可见区域；系统开启减少动态效果或团队偏好为安静动效时以静态帧呈现且不播放镜头推近
+    - 像素资源打包接线：windows/App 的 csproj 以 Content 项把 assets/pixel/generated 的原始位图与帧清单以及 testdata/pixel-office/scene-spec.json 带入 dotnet publish 输出（随既有安装程序打包，安装脚本不改），App 层从应用目录读出字节交给 windows/Core
+    - I18n 与无障碍从本变更起接入：像素办公室全部可见文案中英双语；仅图标按钮与状态指示具备 AutomationProperties.Name；缩略总览的房间列表与房间内的成员列表是可用键盘与读屏遍历的原生列表并提供状态可读名称；像素场景内绘制的房间与小人不是可聚焦的自动化元素（已登记的例外）
+    - 规格与技术标准：specs/windows-app.yaml 新增像素办公室外壳与命令映射表的 MUST，场景 windows-pixel-office 的对应步骤补充指向它们的覆盖；tech/windows-client.yaml 新增像素资源打包、场景逻辑下沉与位图直写渲染的规则；既有 MUST 逐条处置表同步登记新增的要求
+  why:
+    - 需求方要把 DS-Bot 团队画成一栋像素公司（每个 Bot 是会走路的像素小人、每个群是一间房、每个分组是一层楼），而 Windows 原生端现在只有经典三栏界面，看不到楼层、房间与小人；本变更是 Windows 像素办公室的第一个计划变更，先把入口、外壳、渲染循环与资源接线立起来
+    - 渲染循环、I18n 与无障碍若放到收尾再做，后面每个计划变更都要返工；里程碑把它们定为从第一个变更起建立、逐变更验收
+    - 场景逻辑是 Kotlin、C#、Swift 三份实现之一且 Windows 实现是参考实现：模型与装箱若不先按场景规格落地并对齐期望快照，后面的走动串门就没有可冻结的 golden 基线
+    - 经典界面的搜索、「需要你」、未读已读、提醒横幅与快捷键是既有 MUST；像素办公室替换主界面后必须有等价入口，否则能力回退
+scope:
+  in:
+    - windows/App：Dsh.App.csproj 的 Content 项；设置页开关；MainWindow 的面板切换、快捷键分流与本地化；新增像素办公室视图（面包屑与 HUD、缩略总览、楼层视图、房间内部、搜索、「需要你」、房间列表与成员列表、聊天面板占位）、位图直写画布与事件驱动渲染循环
+    - windows/Core/Dsh.Core：像素图集读取与小人合成、场景规格参数、场景模型、房间装箱布局、场景渲染与重绘调度、总览模型、命令映射表，以及 NativePrefs 的像素办公室开关
+    - windows/Core/Dsh.Core.Tests：上述纯逻辑的 xUnit 用例与 testdata/pixel-office 的 golden 断言
+    - specs/windows-app.yaml 的 ADDED 要求（像素办公室外壳、命令映射表）；scenes/windows/windows-pixel-office.yaml 的 MODIFIED 步骤（补充指向新增要求的覆盖）
+    - tech/windows-client.yaml 的 ADDED 规则（像素资源打包、场景逻辑下沉、位图直写渲染）
+    - docs/pixel-office-must-disposition.md：为 windows-app 新增的 MUST 登记表行并更新汇总
+  out:
+    - 走动与串门：寻路、门、委派驱动、冲突错位、小人状态机推进与完整 golden 集的冻结（由 windows-pixel-walk 承接）；本变更的小人直接位于家或当前所在房间的工位
+    - 聊天面板的内容：历史分页、发送、富渲染、@提及、附件收发、Side chat、沙箱 HTML 卡与展示卡片（由 windows-pixel-chat-core、windows-pixel-chat-rich、windows-pixel-chat-interaction、windows-pixel-side-chat、windows-pixel-view-cards 承接）；本变更的聊天面板区只显示占位说明，不嵌入经典界面的聊天控件
+    - 房间对象看板、写操作与审批卡片（由 windows-pixel-room-objects 与 windows-pixel-write-approvals 承接）；本变更的场景内对象只作装饰、不可点击
+    - 音效、离线查看的像素办公室收尾、渲染与性能复核、无障碍与 I18n 最终走查（由 windows-pixel-polish 承接）
+    - macOS 与 Android 端实现；Electron 端 src/ 的任何变化
+    - 像素定义、图集产物、tokens.pixel、场景规格与夹具、原型图的任何修改；scripts/ 目录与 config.yaml 完整回归命令字面量
+    - 新增 DS-Bot 端点或新增本地存储；像素办公室在本变更不调用任何写端点
+    - 经典三栏界面的行为与既有测试
+unchanged_behavior:
+  - 像素办公室开关关闭时经典三栏界面的全部既有行为不变；连接、鉴权、feed 订阅、重连与离线查看沿用同一会话控制器，切换界面不重建连接也不改动控制器
+  - testdata/dsbot、testdata/pixel-office、assets/pixel 与 testdata/design/tokens.json 一字不改；像素场景色板固定取自 tokens.json 的 pixel 段，不随明暗与团队主题切换，HUD 与面板跟随主题
+  - 完整回归命令的各步骤与顺序不变；windows/App 的构建与桌面验收不进回归命令
+  - docs/pixel-office-must-disposition.md 已登记条目的处置不变：新增要求先落表再实现
+  - prefs.json、read-state.json 与 window-state.json 的既有键与语义不变；像素办公室开关是 prefs.json 的新键，缺失或损坏时按关闭处理
+  - 真实 harness 地址与凭据不写入仓库、证据或日志
+roadmap:
+  milestone: windows-pixel-office
+  planned_change: windows-pixel-readonly-shell

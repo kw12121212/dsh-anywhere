@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: itemsrepeater-uniformgridlayout-xaml-2f0b69
+  title: ItemsRepeater 配 UniformGridLayout 的可用宽度小于一格时 XAML 布局直接失败：给容器设最小宽度，别用横向滚动兜底
+category: ui
+status: active
+created_at: '2026-12-11T13:12:15.059Z'
+updated_at: '2026-12-11T13:12:15.059Z'
+context: windows-pixel-readonly-shell 变更的像素办公室总览用 ListView 加每层房间格（ItemsRepeater + UniformGridLayout，MinItemWidth=168），左侧还有一列房间列表；桌面验收把窗口从 1100 逐步拉窄。
+observation: 总览窄到约 660 像素以下时应用直接退出（异常码 0xc000027b，Microsoft.UI.Xaml.dll），没有可捕获的托管异常，FirstChanceException 也记不到；把左侧列表折叠或切到别的视图后不再出现，二分确认是房间格区域的可用宽度小于一格。给外层 ScrollViewer 加横向 ScrollMode=Auto 后不再崩溃，但正常宽度下房间格不再换行、排成一行（横向滚动会把测量改成无约束宽度）。
+takeaway: 让带最小尺寸的重复布局容器永远拿到不小于一格的宽度：给行容器设 MinWidth（一格加内边距），窗口变窄时先收窄旁边的列；宁可让右侧被裁掉，也不要用横向滚动去兜底。
+applies_when: WinUI 3 里在可变宽度的窗口中放置设了 MinItemWidth 的 UniformGridLayout（或其它有最小尺寸的布局）时
+occurrences:
+  - origin: windows-pixel-readonly-shell
+    date: '2026-12-11'
+    evidence: windows/App/PixelOfficePanel.xaml 的总览 ScrollViewer 只开纵向滚动并有注释；windows/App/PixelOfficePanel.xaml.cs 里 OverviewRows.MinWidth = FloorNameColumnWidth + RoomCellWidth + OverviewScrollerPaddingX 与 FitRoomListWidth；验收在 700 / 640 / 600 / 500 / 420 宽下不再退出。

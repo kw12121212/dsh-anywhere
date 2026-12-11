@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: winui-autosuggestbox-esc-previewkeydown-8ede78
+  title: WinUI AutoSuggestBox 会吞掉 Esc 并把缓存的手输文字写回来：要在隧道阶段的 PreviewKeyDown 里接住
+category: ui
+status: active
+created_at: '2026-12-11T13:12:14.763Z'
+updated_at: '2026-12-11T13:12:14.763Z'
+context: windows-pixel-readonly-shell 变更给像素办公室面板做逐级返回（Esc：搜索框有文字先清空，没有文字依次收起成员列表、回楼层、回总览）。
+observation: '焦点在 AutoSuggestBox 里时，面板上用 AddHandler(KeyDownEvent, …, handledEventsToo: true) 接到的 Esc 已被搜索框标成已处理；照常处理后约 170 毫秒，搜索框又把缓存的手输文字写回 Text，下一次 Esc 只是清掉这段旧文字，看起来像 Esc 被吞。'
+takeaway: AutoSuggestBox 内部的编辑框自己处理 Esc（并回写缓存文字）：要在父面板上用 AddHandler(PreviewKeyDownEvent, …) 在隧道阶段接住并标记 Handled，让事件到不了它；输入法组字时的 Esc 不会进入 PreviewKeyDown，所以仍然只取消组字。
+applies_when: WinUI 3 里需要在包含 AutoSuggestBox 的面板或页面上用 Esc 做清空搜索或逐级返回时
+occurrences:
+  - origin: windows-pixel-readonly-shell
+    date: '2026-12-11'
+    evidence: windows/App/PixelOfficePanel.xaml.cs 的 OnPanelKeyDown（AddHandler(PreviewKeyDownEvent, …)）；临时日志显示每次 Esc 后 handledBefore=True、source=TextBox，随后 Text 被回写。

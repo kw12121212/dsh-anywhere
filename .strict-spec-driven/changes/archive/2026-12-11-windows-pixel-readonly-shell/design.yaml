@@ -1,0 +1,58 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-pixel-readonly-shell
+approach:
+  - 像素办公室作为主窗口内容区里与经典三栏外壳并列的一块面板：设置页的开关决定 Connected 状态下显示哪一块，两块面板共用同一会话控制器与它推出的快照。像素办公室内部按三级导航组织——缩略总览用原生列表与房间格，楼层视图与房间内部用位图直写的像素场景画布；搜索、「需要你」、未读已读与提醒横幅沿用既有 Core 实现与持久化，只在视图层给出像素办公室的入口。
+  - 场景逻辑全部下沉 windows/Core：图集读取器按帧清单读取调色板索引原始位图并合成小人；场景模型按场景规格把 state 与 live 映射为楼层、房间、小人与状态；装箱布局把房间排进楼层网格；渲染器把楼层或房间画成索引帧缓冲并支持只画可见区域；重绘调度把数据变更、动画节拍与可见性转成画或不画的决策。参数按规则 id 取自 scene-spec.json，测试用 testdata/pixel-office 的期望快照逐字段锁定。
+  - App 层只做四件事：csproj 把像素资源与场景规格作为 Content 项带进 publish 输出并在启动时读出字节交给 Core；WriteableBitmap 按整数倍把索引帧缓冲放大上屏；定时器按动画节拍推进 tick 并在窗口不可见时停下；XAML 提供面包屑、搜索、「需要你」、房间列表与成员列表并把全部文案与自动化名称经 I18n 与 AutomationProperties 给出。
+decisions:
+  share-session-controller:
+    decision: 像素办公室视图只消费 WindowsSessionController 已经推出的快照与既有回调，不新增第二个控制器、不另建状态同步或存储；开关切换只做面板可见性切换，不调用任何连接方法。
+    rationale: pixel-office-exceptions 的 shared-core-view-layer-only 与规格 pixel-office-entry-toggle：切换不重连的前提是两套界面共用同一会话；复制业务逻辑会让两套界面的行为漂移。
+  scene-logic-in-core:
+    decision: 场景模型、装箱布局、状态判定、图集读取与小人合成、总览模型、命令映射表、重绘调度全部写成 windows/Core 的纯函数与不可变记录，并以 xUnit 和 testdata/pixel-office 的期望快照锁定；windows/App 只做位图上屏、XAML 与窗口集成。
+    rationale: windows-client 的 pure-logic-in-windows-core 与 pixel-scene 的 scene-validation-no-reference-impl：Windows 实现是三端场景逻辑的参考实现，只有进 windows/Core 才能进完整回归并充当 golden 基线。
+  params-from-scene-spec:
+    decision: 装箱、模型与规模的数值与顺序一律按规则 id 从 testdata/pixel-office/scene-spec.json 读取，代码里不重复书写阈值、步长或排序规则；测试锁定每个被消费的规则 id 都存在于场景规格。
+    rationale: pixel-scene 的 scene-spec-single-source：场景规格是唯一真相，硬编码会在规格修订时静默漂移。
+  manifest-is-the-composer:
+    decision: 小人的外观派生与叠层合成只按 frames.json 登记的算法执行（哈希、位段、关键词规则、布局槽位、姿态帧、保留调色板槽位）；清单出现未实现的算法、归约或匹配方式时拒绝加载像素资源并让像素办公室显示不可用提示，而不是按猜测合成。
+    rationale: pixel-assets 的 pixel-manifest-algorithm-self-contained 与 pixel-manifest-rule-fields-consumed：客户端不得另立规则或对未实现的取值静默替代。
+  bitmap-direct-write-and-event-loop:
+    decision: 场景在 Core 里画成调色板索引帧缓冲，App 用 WriteableBitmap 按整数倍逐块放大上屏（Image 关闭拉伸插值）；重绘统一经 Core 的重绘调度：数据变更与视口变化置脏标记，同一帧内合并，动画节拍由定时器推进 tick，窗口不可见或最小化时停掉节拍并丢弃待画帧；大楼层按视口只画可见区域。
+    rationale: 里程碑 intake 决策 windows-canvas-rendering 与设计文档 §8：整数倍放大不模糊、空闲不耗电、不可见暂停；把调度决策写成纯逻辑才能在完整回归里验证合并、节流与暂停。
+  native-list-equivalents:
+    decision: 缩略总览的房间列表与房间内的成员列表用原生 ListView 承载（每一项带房间名、成员数、等待处理与未读的可读名称），像素场景本身不进入 Tab 序；键盘与读屏经这两个列表完成查看与进入。
+    rationale: pixel-office-exceptions 的 keyboard-scene-traversal-exemption：豁免只对像素场景成立，等价入口必须是可用键盘与读屏遍历的原生列表。
+  chat-panel-placeholder:
+    decision: 房间内部右侧的聊天面板区在本变更只显示本地化的占位说明，不嵌入经典界面的 BotChatView；搜索、「需要你」与提醒横幅的跳转落到房间内部或 Bot 的私聊视图（Bot 工位场景加同一块聊天面板区）。
+    rationale: 设计文档 §1 决定聊天面板像素风重写、不复用既有组件；聊天由后续计划变更交付，临时嵌入经典控件会造出第二套聊天入口并在之后拆除。
+  command-map-staged:
+    decision: 命令映射表在 spec 里逐条覆盖全部既有命令：search、prev-chat、next-chat、needs-you、toggle-sidebar、toggle-inspector、settings、reload、shortcuts、dismiss 十项在本变更交付像素等价入口；new-part、focus-composer、side-chat 三项以房间内聊天面板为入口，由交付聊天面板与旁路能力的计划变更补入。toggle-inspector 的等价入口是当前房间或私聊的成员列表面板。
+    rationale: 规格要求映射表写进 spec 且逐条有等价入口，而聊天面板与旁路尚未交付；在 spec 里写明三项的落点与补入时机，比留下无法兑现的入口更诚实，也符合双界面规则里「显式登记」的要求。
+  reduced-motion-signals:
+    decision: 系统关闭「在 Windows 中显示动画」（UISettings.AnimationsEnabled 为假）或团队偏好 motion=quiet 时，像素办公室不启动动画节拍、小人取各姿态的首帧、楼层到房间的切换不播放镜头推近；高对比度下 HUD 与面板沿用既有 HighContrast 资源字典，像素场景色板不变。
+    rationale: 规格 pixel-office-a11y-minimal 与 states-reduced-motion 只规定了表现层停动画；团队偏好的安静动效是既有 MUST 对非必要动画的要求，两者都应让像素办公室静止。
+  real-remote-check-without-persisting-address:
+    decision: 「连接真实 0.4.7 远端后数据一致」用 windows/Core 对真实 dsh 做只读取证来证明：目标地址只经环境变量传入一次性控制台程序，取 state 后用场景模型核对楼层、房间、Bot 与团队数据的条数与归属，只输出计数与布尔结果；桌面界面用本机 mock（以脱敏后的真实形态为模板）验收。真实地址不写入任何文件，调试构建的数据目录用 DSH_ANYWHERE_NATIVE_DATA_DIR 指到一次性目录，不触碰真实数据目录。
+    rationale: 应用连真实远端就会把地址写进它自己的 config.json，违反「真实 harness 地址不写进任何文件或证据」的约束；Core 是场景逻辑的唯一实现，界面只把它算出的场景上屏，Core 级核对足以证明数据一致。
+  disposition-table-first:
+    decision: 先在 docs/pixel-office-must-disposition.md 为本变更在 windows-app 新增的 MUST 登记表行并更新汇总，再开始实现。
+    rationale: pixel-office-exceptions 的 must-disposition-table：规格增删 MUST 时同步更新表，新增需求先落表再实现。
+alternatives:
+  - option: 把像素办公室做成独立窗口或第二个主窗口
+    reason: 里程碑决定桌面端为单窗口开关式切换；第二个窗口要再建一套会话订阅与窗口状态保存，切换也会闪断。
+  - option: 在聊天面板区临时嵌入经典界面的 BotChatView，让像素办公室一开始就能聊天
+    reason: 设计文档要求聊天面板像素风重写、不复用既有组件；临时嵌入等于提前交付一个之后要拆的入口，还会把聊天相关的快捷键映射绑到将被替换的实现上。
+  - option: 像素场景用 XAML Shapes 或 Canvas 2D 逐个绘制瓦片与小人
+    reason: 整数倍放大下逐元素绘制难以保证不插值，大量元素的事件驱动重绘成本高；里程碑 intake 已定为位图直写。
+  - option: 装箱与模型的数值直接写成 C# 常量，不读 scene-spec.json
+    reason: 场景规格是三端共享的唯一真相，常量会在规格修订时静默漂移，也违反 scene-spec-single-source。
+risks:
+  - 场景规格只手算了家的判定与简单装箱两份期望快照：楼层较宽或房间较多时装箱结果没有 golden 可对，实现偏差要到 windows-pixel-walk 冻结完整 golden 集时才暴露；本变更用 over-12-rooms 夹具补行换行与楼层边界的断言。
+  - 小人合成依赖对 frames.json 叠层语义的理解（槽位左上角、镜像、位移与整体起伏）：合成错了画面会错位但测试仍可能通过；测试对照像素图集校验和、逐像素非空与关键槽位落点，并在桌面验收里与原型图目视比对。
+  - WinUI 3 的界面改动只能在 Windows 宿主上构建与验收：可测逻辑全部下沉 windows/Core，界面层靠本机桌面验收覆盖。
+  - 窗口可见性与最小化的判定依赖 AppWindow 与系统事件：不可见暂停若漏掉某种状态会在后台空耗；调度逻辑在 Core 用测试锁定，App 只负责把可见性变化转给调度。
+  - 像素办公室在本变更只有只读骨架：用户打开开关后看不到聊天与走动；开关默认关闭，聊天面板区给出占位说明，其余能力按后续计划变更逐个交付。

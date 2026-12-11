@@ -1,0 +1,291 @@
+像素办公室各视图的可读名称（UIA Name，中文模式；由外部 UI 自动化逐视图导出，只读；取自最终构建）
+== 总览
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 像素办公室
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 显示或隐藏成员列表 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 返回
+Group: 搜索 Bot / 群聊
+Edit: 搜索 Bot / 群聊
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: 需要你，3 项待处理
+Text: 需要你
+Text: 3
+Button: 展开或收起房间列表
+List: 楼层与房间列表
+ListItem: 前往研究组，13 间房
+ListItem: 研究群 01，2 位成员
+ListItem: 研究群 02，1 位成员
+ListItem: 研究群 03，2 位成员
+ListItem: 研究群 04，2 位成员
+ListItem: 研究群 05，2 位成员
+ListItem: 研究群 06，1 位成员
+ListItem: 研究群 07，2 位成员
+ListItem: 研究群 08，1 位成员
+ListItem: 研究群 09，2 位成员，有等待处理项
+ListItem: 研究群 10，1 位成员
+ListItem: 研究群 11，2 位成员
+ListItem: 研究群 12，1 位成员
+ListItem: 研究群 13，2 位成员
+Hyperlink: 前往研究组
+Pane: 研究组的房间
+Button: 研究群 01，2 位成员
+Button: 研究群 02，1 位成员
+Button: 研究群 03，2 位成员
+Button: 研究群 04，2 位成员
+Hyperlink: 前往运维组
+Button: 值班群，3 位成员，有等待处理项
+Group: 有等待处理项
+Button: 发布群，2 位成员
+Hyperlink: 前往开放工位区
+Button: 综合群，3 位成员
+Button: 临时助手，Bot 私聊
+Button: 数据顾问，数据工程
+Button: 研究员 15，分析师
+
+== 楼层
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究组
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 显示或隐藏成员列表 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 返回
+Hyperlink: 前往像素办公室
+Group: 搜索 Bot / 群聊
+Edit: 搜索 Bot / 群聊
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: 需要你，3 项待处理
+Text: 需要你
+Text: 3
+Text: 本层的房间（点房间格或场景里的房间进入房间内部）
+Button: 研究群 01，2 位成员
+Button: 研究群 02，1 位成员
+Button: 研究群 03，2 位成员
+Button: 研究群 04，2 位成员
+Button: 研究群 05，2 位成员
+Button: 研究群 06，1 位成员
+Button: 研究群 07，2 位成员
+Group: 楼层视图（只读画面）
+ScrollBar: 水平
+Group: 异常
+Group: 掉线
+Group: 暂停
+Group: 等你处理
+Group: 工作中
+Group: 空闲
+
+== 房间
+Pane: 主机弹出窗口
+ToolTip: 显示或隐藏成员列表（Ctrl+I / Esc 收起）
+Text: 显示或隐藏成员列表（Ctrl+I / Esc 收起）
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究群 05
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 显示或隐藏成员列表 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 返回
+Hyperlink: 前往像素办公室
+Hyperlink: 前往研究组
+Group: 搜索 Bot / 群聊
+Edit: 搜索 Bot / 群聊
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: 需要你，3 项待处理
+Text: 需要你
+Text: 3
+Button: 显示或隐藏成员列表
+Group: 房间场景（只读画面）
+Group: 空闲
+Text: 成员列表
+List: 成员列表
+ListItem: 研究员 05，财务，工作中
+ListItem: 研究员 06，运维，空闲
+Text: 研究群 05
+Text: 聊天面板会随后续更新交付。当前版本可切换到经典界面查看和发送消息。
+Button: 在经典界面中打开
+
+== Bot
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究员 05
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 显示或隐藏成员列表 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 返回
+Hyperlink: 前往像素办公室
+Hyperlink: 前往研究组
+Group: 搜索 Bot / 群聊
+Edit: 搜索 Bot / 群聊
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: 需要你，3 项待处理
+Text: 需要你
+Text: 3
+Button: 显示或隐藏成员列表
+Group: 房间场景（只读画面）
+Text: Bot 资料
+List: 成员列表
+ListItem: 研究员 05，财务，工作中
+Text: 研究员 05
+Text: 聊天面板会随后续更新交付。当前版本可切换到经典界面查看和发送消息。
+Button: 在经典界面中打开
+
+== 需要你
+Pane: 主机弹出窗口
+ToolTip: 需要你（Ctrl+1）
+Text: 需要你（Ctrl+1）
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 需要你
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 显示或隐藏成员列表 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 返回
+Hyperlink: 前往像素办公室
+Hyperlink: 前往研究组
+Hyperlink: 前往研究员 05
+Group: 搜索 Bot / 群聊
+Edit: 搜索 Bot / 群聊
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: 需要你，3 项待处理
+Text: 需要你
+Text: 3
+Text: 需要你（共 3 项）
+Text: 待审批（1）
+Button: 研究员 05 · 部署到生产环境
+Text: 待回答（1）
+Button: 研究员 11 · 用哪个数据集？
+Text: 待处理卡片（1）
+Button: 值班群 · 巡检周报
+
+== 快捷键一览
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Window: 弹出窗口
+Window: 键盘快捷键
+Text: 键盘快捷键
+Pane: 导航
+  Ctrl+K           搜索 Bot / 群聊 → 像素办公室搜索框
+  Ctrl+Up          上一个聊天 → 当前列表的上一项
+  Ctrl+Down        下一个聊天 → 当前列表的下一项
+  Ctrl+1           打开「需要你」汇总 → 像素办公室的「需要你」入口
+
+窗口
+  Ctrl+B           展开 / 收起侧栏 → 总览的房间列表
+  Ctrl+I           显示 / 隐藏详情面板 → 成员列表面板
+  Ctrl+,           打开设置 → 标题栏按钮
+  Ctrl+R           重新加载（亦支持 F5） → 标题栏按钮
+  Esc              关闭详情面板或退出设置 → 返回上一级
+
+聊天
+  Ctrl+N           新建聊天分段 → 聊天面板（由后续变更交付）
+  Ctrl+L           聚焦输入框 → 聊天面板（由后续变更交付）
+  Ctrl+Shift+S     打开旁路提问（Side chat） → 聊天面板（由后续变更交付）
+
+帮助
+  Ctrl+/           显示快捷键一览 → 标题栏按钮
+Text: 导航
+  Ctrl+K           搜索 Bot / 群聊 → 像素办公室搜索框
+  Ctrl+Up          上一个聊天 → 当前列表的上一项
+  Ctrl+Down        下一个聊天 → 当前列表的下一项
+  Ctrl+1           打开「需要你」汇总 → 像素办公室的「需要你」入口
+
+窗口
+  Ctrl+B           展开 / 收起侧栏 → 总览的房间列表
+  Ctrl+I           显示 / 隐藏详情面板 → 成员列表面板
+  Ctrl+,           打开设置 → 标题栏按钮
+  Ctrl+R           重新加载（亦支持 F5） → 标题栏按钮
+  Esc              关闭详情面板或退出设置 → 返回上一级
+
+聊天
+  Ctrl+N           新建聊天分段 → 聊天面板（由后续变更交付）
+  Ctrl+L           聚焦输入框 → 聊天面板（由后续变更交付）
+  Ctrl+Shift+S     打开旁路提问（Side chat） → 聊天面板（由后续变更交付）
+
+帮助
+  Ctrl+/           显示快捷键一览 → 标题栏按钮
+Button: 关闭
+Text: DSH Anywhere
+Text: ·
+Text: 需要你
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 显示或隐藏成员列表 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 返回
+Hyperlink: 前往像素办公室
+Hyperlink: 前往研究组
+Hyperlink: 前往研究员 05
+Group: 搜索 Bot / 群聊
+Edit: 搜索 Bot / 群聊
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: 需要你，3 项待处理
+Text: 需要你
+Text: 3
+Text: 需要你（共 3 项）
+Text: 待审批（1）
+Button: 研究员 05 · 部署到生产环境
+Text: 待回答（1）
+Button: 研究员 11 · 用哪个数据集？
+Text: 待处理卡片（1）
+Button: 值班群 · 巡检周报
+

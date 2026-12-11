@@ -19,16 +19,22 @@ main_flow:
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-entry-toggle
+      - spec_id: windows-app
+        requirement_id: windows-pixel-office-shell
   overview:
     action: 用户看到整栋楼缩略总览：每层一行，房间格显示群名与成员数，有等待处理项的房间格亮等待处理角标；看不到进度线与小人状态点
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-overview-display
+      - spec_id: windows-app
+        requirement_id: windows-pixel-office-shell
   enter-floor:
     action: 用户进入某一楼层，看到房间、走廊与小人；小人头顶只有状态图标（形状与颜色双重区分并带可读名称），没有进度条与气泡
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-floor-display
+      - spec_id: windows-app
+        requirement_id: windows-pixel-office-shell
   watch-walk:
     action: Bot 因委派或工作目标房间变化在楼层里自行走到目标房间，被移出群时走回家；用户不能拖拽小人
     covered_by:
@@ -39,6 +45,8 @@ main_flow:
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-room-layout
+      - spec_id: windows-app
+        requirement_id: windows-pixel-office-shell
   room-objects:
     action: 用户点击白板、便签墙、目标条或成员名牌，分别看到任务看板、群待办、群目标与阶段、成员列表与各自状态；不点击时不出现
     covered_by:
@@ -59,11 +67,17 @@ main_flow:
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-shell-parity
+      - spec_id: windows-app
+        requirement_id: windows-pixel-office-shell
+      - spec_id: windows-app
+        requirement_id: windows-pixel-office-command-map
   navigate-back:
     action: 用户经面包屑在房间内部、楼层视图与缩略总览之间返回；楼层内可滚动
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-three-level-navigation
+      - spec_id: windows-app
+        requirement_id: windows-pixel-office-shell
 exception_flows:
   send-fails:
     trigger: 消息发送失败，或离线查看时发送消息
@@ -105,6 +119,8 @@ exception_flows:
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-a11y-minimal
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
   keyboard-traversal:
     trigger: 用户尝试用键盘或读屏遍历像素场景内的房间与小人
     steps:
@@ -113,6 +129,8 @@ exception_flows:
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-a11y-minimal
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
   large-floor:
     trigger: 单层房间数超过 12
     steps:
@@ -121,6 +139,8 @@ exception_flows:
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-overview-display
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell
   theme-change:
     trigger: 用户切换明暗主题
     steps:
@@ -129,3 +149,5 @@ exception_flows:
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-palette-fixed
+          - spec_id: windows-app
+            requirement_id: windows-pixel-office-shell

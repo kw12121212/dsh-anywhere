@@ -1,0 +1,61 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-pixel-readonly-shell
+sections:
+  Implementation:
+    disposition-table:
+      text: 在 docs/pixel-office-must-disposition.md 为本变更在 windows-app 新增的 MUST（windows-pixel-office-shell、windows-pixel-office-command-map）登记表行并更新汇总，先于实现 docs/pixel-office-must-disposition.md 已先于实现登记两条新增 MUST（windows-pixel-office-shell、windows-pixel-office-command-map，处置均为保留），windows-app 行数 49→51、合计 188→190，保留 113→115；既有条目的处置未改动。
+      status: complete
+    pixel-atlas:
+      text: windows/Core 新增像素图集读取与合成：读取 frames.json 与 atlas.bin（校验清单登记的校验和与调色板范围），按清单的布局槽位、姿态帧与派生规则合成小人，贴瓦片、状态图标与角标；清单出现未实现的取值时拒绝加载而不是猜测 windows/Core/Dsh.Core/PixelAtlas.cs 只读 atlas.bin 与 frames.json（不引入 PNG 解码）：SHA-256 校验和、位图长度与调色板范围、清单引用逐项校验，清单登记了未实现的取值（哈希算法、编码、偏移单位、归约、来源与匹配方式、resolvedDir、requires 键、色槽名等）时构造失败；外观派生、槽位叠放与保留槽位换色只按清单规则。xUnit 76 项通过，其中 10 项小人合成位图的 SHA-256 与 scripts/pixel-prototype.mts 导出函数对同一样例（botId、姿态帧、role、capabilities、主 Bot 标记相同）的输出逐位一致。
+      status: complete
+    scene-model:
+      text: windows/Core 新增场景规格参数读取与场景模型：楼层取分组并恒把开放工位区排最后、房间与 Bot 按 sectionId 归层、家的三步判定、当前所在房间、Bot 会话集合、主 Bot 集合与状态优先级判定 windows/Core/Dsh.Core/PixelScene.cs + PixelSceneSpec.cs：PixelSceneSpec 按规则 id 与参数名读取 testdata/pixel-office/scene-spec.json（缺规则、缺参数或取值未实现时抛错，不退回内置默认值）；PixelScene.Build 是 state、live、上一场景与 tick 的纯函数：楼层按 sections 数组顺序加恒排最后的开放工位区、房间与 Bot 按 sectionId 归层、家的三步解析、当前所在房间（工作房间、活动委派、家）、states-priority 的七个状态、doneSeen 沿 tick 累计、首帧直接落在目标格；码点字典序用逐 Rune 比较实现。xUnit 19 项通过，home-resolution 期望快照按结构逐字段一致。
+      status: complete
+    room-layout:
+      text: windows/Core 新增房间装箱布局：房间尺寸、处理顺序、行装箱、行高与行顶边、门、走廊、可走图、工位分配、开放工位区与楼层边界，全部取自场景规格的规则参数 windows/Core/Dsh.Core/PixelRoomLayout.cs：房间尺寸、按 roomId 码点升序的行装箱、行高与行顶边、底边门、走廊列与走廊行、工位分配、访客位与开放区全部由规格参数推出，可走性与家具（工位桌、显示器）分列。simple-packing 期望快照按结构逐字段一致；参数改写用例证明尺寸与换行随规格取值变化。规格缺口：真实数据 sections 常为空，未归组的房间与不属于任何房间的 Bot 会同在开放工位区，而 layout-open-floor 只写了「开放工位区楼层没有房间」；实现取自然延伸（开放区排在房间行与其走廊之后），已列入汇报待需求方确认。
+      status: complete
+    scene-render:
+      text: windows/Core 新增场景渲染（把楼层或房间的布局、瓦片、小人与状态图标画成调色板索引帧缓冲，支持只绘制可见区域与整数倍放大）与重绘调度（脏标记、同帧合并、最小帧间隔节流、不可见暂停）的纯逻辑 windows/Core/Dsh.Core/PixelSceneRenderer.cs：PixelIndexFrame 是调色板索引帧缓冲（逐图贴像素、每个小人登记自己的调色板、越界裁剪、镜像，WriteBgra 按整数倍最近邻放大写出 BGRA）；PixelSceneRenderer 把一层楼或一间房间的瓦片、走廊、家具、小人（按格 Y、X、botId 排序）与状态图标画进帧缓冲，给定视口时只画可见区域且与整图同区域逐像素一致，减少动态效果时固定取每个动画的第 0 帧；PixelRenderScheduler 实现脏标记、同帧合并、最小帧间隔节流与暂停（暂停时不渲染也不推进动画帧）。留白格数、每帧 tick 数、图标上浮格数集中为常量。xUnit 16 项通过（PixelRenderTests.cs），Core 合计 340 项通过。
+      status: complete
+    overview-and-commands:
+      text: windows/Core 新增总览模型（每层房间格、成员数、等待处理角标、未读标记与横向滚动阈值）、命令映射表，以及 NativePrefs 的像素办公室开关（prefs.json 新键，缺失或损坏按关闭） windows/Core/Dsh.Core/PixelOverview.cs：PixelOverview.Build 给出每层的房间格（成员数、「需要你」角标、未读标记）与横向滚动判定（房间数超过规格 scale-no-pagination 的阈值），不属于任何房间的 Bot 只列在开放工位区那一行；PixelCommandMap 把既有 13 个桌面命令逐个映射到像素办公室里的等效入口（搜索框、可见列表前后项、「需要你」、总览房间列表、成员列表、共用标题栏、返回、聊天面板占位）并给出帮助文本，映射表有用例锁定每个命令都有归属。NativePrefs 新增 pixelOfficeEnabled（prefs.json 新键，缺失、损坏或类型不对按关闭，读写往返有用例）。
+      status: complete
+    asset-packaging:
+      text: windows/App/Dsh.App.csproj 以 Content 项把 atlas.bin、frames.json 与 scene-spec.json 带入 publish 输出；App 启动时从应用目录读出字节交给 windows/Core windows/App/Dsh.App.csproj 以三个 Content 项（Link 到 Assets\pixel\，复制到输出与发布目录均为 PreserveNewest）带入 atlas.bin、frames.json 与 scene-spec.json；App 层由 PixelSceneCanvas.cs 的 PixelOfficeAssetsStore.Load 从应用目录 Assets\pixel 读出字节交给 Dsh.Core（PixelAtlas.Load 与 PixelSceneSpec.Load），不解码 PNG。dotnet publish 的输出目录 windows/App/obj/pixel-publish-check\Assets\pixel 下三份文件齐全，与 assets/pixel/generated 及 testdata/pixel-office 的源文件逐字节一致（cmp），输出目录里没有图集或原型 PNG。
+      status: complete
+    pixel-office-view:
+      text: windows/App 新增像素办公室视图：面包屑与 HUD、缩略总览（房间格、横向滚动、原生房间列表）、楼层视图与房间内部的位图直写画布、搜索、「需要你」汇总、成员列表面板、聊天面板占位与事件驱动渲染循环 windows/App/PixelOfficePanel.xaml(.cs) 与 PixelSceneCanvas.cs：HUD（返回、面包屑、搜索、「需要你」、房间列表与成员列表的开合）、缩略总览（原生 ListView 加每层房间格，超过阈值横向滚动、否则换行）、楼层视图与房间内部的 WriteableBitmap 位图直写画布（整数倍放大、Stretch=None、只画可见区域）、成员列表面板、聊天面板占位，以及由 Core 的 PixelRenderScheduler 驱动的重绘（同帧变更合并、最小帧间隔节流、窗口不可见暂停）。本轮验收后修复：图例的签名带上当前去处（状态集合相同的两处之间导航时不再整块不显示或显示上一处的内容）；图例条目只暴露一个带名称的元素；图例底色改为不透明的 DshSurfaceSubtleBrush（原先文字压在场景木纹上）；房间内部网格去掉写死的 MinWidth=760（窄窗口下成员面板与聊天面板依次收起且不再溢出）；总览各行设最小宽度并在窗口较窄时先收窄左侧房间列表（房间格被挤到比一格还窄会让 XAML 布局失败、应用直接崩溃，修复前约 660 宽以下必现）；英文的成员数与房间数按单复数。 评审后修正（独立评审 P1-1 等）：激活改为幂等——主窗口每个快照都先调激活再调更新，原先激活每次都重置场景、节拍、重绘签名与镜头，改为已在显示时直接返回；复核时发现并修正了被它盖住的问题：进入房间时布局分两步到位，第二次取景（放大倍数 3 改 2）后没有补重绘、位图居中又读了 ScrollViewer 尚未更新的范围，画面偏大偏左直到下一次数据更新——现在重取景后补一次重绘，居中按画布自设图幅判断；返回按钮可用性里去掉一段被完全蕴含的条件；兜底异常在调试构建下输出到调试器。复验：安静动效下进入房间后让房间外的数据更新，前后截图逐像素一致，房间内的状态变化只改动小人与状态图标（evidence/after/review-fixes.log 的 E1、E3）。
+      status: complete
+    shell-integration:
+      text: MainWindow 接入：设置页开关、面板切换、快捷键分流、提醒横幅跳转、未读已读、标题栏当前名称、本地化与自动化名称、减少动态效果与高对比度处理 MainWindow.xaml(.cs)：设置页开关（prefs.json 的 pixelOfficeEnabled）、面板切换（共用同一会话控制器，不调用任何连接方法）、快捷键分流（搜索、上一个与下一个、「需要你」、房间列表、成员列表、返回）、提醒横幅点按跳转、进入即已读（MarkPixelTargetRead 与 EnsureReadStateSeeded）、标题栏当前名称、本地化与自动化名称、减少动态效果（UISettings.AnimationsEnabled 与团队安静动效）。本轮验收后修复：焦点落在搜索框时 Esc 被搜索框吞掉，且 AutoSuggestBox 会把缓存的手输文字写回来——改在面板的隧道阶段（PreviewKeyDown）接住 Esc（输入法组字时的 Esc 只取消组字，不受影响），搜索框有文字先清空、没有文字逐级返回；搜索框内部编辑框的可读名称随语言切换一并更新（原先 English 模式下读屏仍听到中文）。 评审后修正（P3-2）：标题栏的详情面板按钮每次渲染快照都按“此刻是否在显示像素办公室”更新叫法，并在像素办公室里改为只在房间内部与私聊可用（总览、楼层与“需要你”里不可用，换去处时同步刷新）。复验：读按钮可用状态，总览与楼层为否、房间为是、“需要你”为否、回到房间为是（review-fixes.log 的 E7）。规范增量登记了聊天面板占位里的“在经典界面中打开”（等同关闭开关并回经典界面打开该聊天）。
+      status: complete
+  Testing:
+    core-tests:
+      text: dotnet test windows/Core：像素场景纯逻辑的 xUnit 用例（期望快照、装箱、合成、调度、命令映射）与既有用例全部通过 dotnet test windows/Core 通过：358 项通过、0 失败（本轮新增 PixelOverview_CountTextUsesSingularForOneInEnglish）。
+      status: complete
+      command: dotnet test windows/Core
+    app-build:
+      text: windows/App 的调试构建 0 警告 0 错误 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64 通过：0 个警告、0 个错误。
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+    publish-assets:
+      text: dotnet publish 输出目录含 atlas.bin、frames.json 与 scene-spec.json 三份像素资源 dotnet publish windows/App/Dsh.App.csproj -p:Platform=x64 -o windows/App/obj/pixel-publish-check 的输出目录含 Assets\pixel\atlas.bin、frames.json 与 scene-spec.json，三份文件与仓库里的源文件逐字节一致。
+      status: complete
+      command: dotnet publish windows/App/Dsh.App.csproj -p:Platform=x64 -o windows/App/obj/pixel-publish-check
+    desktop-acceptance:
+      text: Windows 桌面验收（本机 mock harness，DSH_ANYWHERE_NATIVE_DATA_DIR 指向一次性目录）：开关切换不重连、三级导航与面包屑、总览房间格与角标与未读、楼层视图渲染、搜索与「需要你」、提醒横幅跳转、横向滚动、English 模式、Narrator 可读名称、减少动态效果 本机 mock（pixel-mock.mjs）加 DSH_ANYWHERE_NATIVE_DATA_DIR 指向一次性目录 wp-data 验收通过：开关切换不重连（mock 的 feed 连接数前后不变）、三级导航与面包屑、总览房间格与等待处理角标与未读标记、楼层视图渲染、搜索（Ctrl+K、输入、下箭头、回车）与「需要你」（Ctrl+1）、提醒横幅点按跳转到对应房间、单层 13 间房横向滚动、English 模式、读屏可读名称（逐视图导出 UIA 名称）、减少动态效果（团队偏好为安静动效时隔两秒截图逐像素一致，正常动效时不一致）、离线提示只出现在状态条与面包屑、状态变化与房间移除、深色主题、窄窗口（420 到 1100 宽均不再崩溃）。验收中发现并修复的缺陷记在 pixel-office-view 与 shell-integration 两条。既有问题（不在本变更范围，未修）：主窗口失活较久后再激活会整窗空白；窄窗口下标题栏按钮盖住系统窗口按钮（经典界面同样存在）；English 模式下经典设置页部分标题仍是中文。 评审后在最终构建上整体重取了证据：mock 回到初始的 13 间房、已读状态为空，证据在 evidence/after/（28 张截图、步骤日志 windows-after-steps.log、中英文读屏名称导出、review-fixes.log）。期间为回到初始数据重启过本机 mock，被测实例的旧会话随之失效、界面出现“需要重新认证”，按约束当场停掉实例、未与该界面交互；之后用临时目录里的一次性控制台程序按与应用相同的会话建立逻辑对 mock 建立会话并写进一次性数据目录（不入库），应用启动即带有效会话。
+      status: complete
+    real-remote-consistency:
+      text: 对真实 DS-Bot 0.4.7 远端做只读一致性核对：经 windows/Core 的场景模型核对楼层、房间、Bot 与团队数据的条数与归属一致；目标地址只经环境变量传入一次性程序，不落盘、不回显 一次性控制台程序（放在临时目录，不入库）引用 windows/Core：目标地址只经环境变量 DSH_REAL_URL 传入，经 SessionEstablisher 建立会话（会话 cookie 放在一次性目录并在结束时删除）后只调用 hello 与 state，再交给 PixelScene.Build 核对，只输出条数与布尔值。对真实 DS-Bot 0.4.7 远端：7 个分组对应 8 层（开放工位区恒在最后），19 个 Bot、6 间房、25 条团队条目，楼层、房间与成员、Bot 的当前所在位置与按三步判定出的家、团队分组归属逐项一致（14 项布尔值全为 true）。真实地址未回显、未落盘。
+      status: complete
+  Verification:
+    a11y-i18n-walkthrough:
+      text: 无障碍与 I18n 验收：新增的仅图标按钮与状态指示都有 AutomationProperties.Name，English 模式下像素办公室没有未本地化中文（新增文件里的中文字面量都经 I18n.Tr） 代码层：像素视图里唯一的字面颜色是场景留白的底色（取自图集调色板，规格规定像素场景配色固定），其余画刷全部是 ThemeResource 锚点（高对比度下回退系统色）；仅图标按钮与状态标记都有 AutomationProperties.Name（代码 20 处、XAML 4 处）。新增文件的中文字面量全部经 I18n.Tr（扫描 0 处遗漏）；English 模式下逐视图导出 UIA 名称，像素办公室自身的文案全部是英文，剩余中文只有数据里的名称与经典界面设置页既有的未本地化标题。 评审后复核与口径收窄：English 模式下搜索框内部编辑框的可读名称，旧导出取自修复前的构建；最终构建上启动与运行中切换两条路径都已复核（中文启动读到中文，切到 English 立即变英文，切回中文立即变回）。“中文字面量全部经 I18n”指 App 层可见文案；像素资源不可用时的诊断明细来自 windows/Core 的异常消息，是中文技术信息（已知局限，记在步骤日志 D5）。系统级“减少动态效果”那一路只有代码层核对，没有在桌面上验证（要改系统设置，按约束不做）。
+      status: complete
+    full-regression:
+      text: config.yaml 的完整回归命令在本机通过 config.yaml review_evidence.project_regression.command 原文完整回归（本机是 Windows 工作区，按教训 windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock 在 WSL 原生克隆上执行：先从本地仓库 fetch 并快进到 c547629，应用本变更工作区的补丁 27 个文件，以 xvfb-run -a 包住命令原文，跑完撤销补丁）。实现后期望：退出码 0。 共跑两轮。第 1 轮（20:10:34–20:12:52）退出码 1：唯一失败在尾部的像素令牌校验，windows/Core/Dsh.Core.Tests/PixelAtlasTests.cs 里解析器测试的一处合成输入（六位十六进制色值的写法）被当成令牌外的硬编码色值；把该输入拆开拼（断言不变）后在最终代码上整体重跑第 2 轮（20:16:01–20:18:04），退出码 0，输出在 evidence/after/full-regression.log：Vitest 40 个文件 582 个用例全过、行覆盖率 88.62%（门槛 80%），Playwright 42 通过 2 跳过，Android core BUILD SUCCESSFUL，Swift 403 个用例 0 失败，Dsh.Core 358 通过 0 失败，diagfix 与 diagserve 的 go test 通过，像素令牌、图集、场景规格与夹具、原型图四项校验通过；跑完撤销补丁后克隆恢复干净（0 项改动）。回归日志经核对不含真实主机名、tailnet 地址与 token（命中数均为 0）。 评审后补充：独立评审后代码有修正，在修正后的最终代码上又跑两轮。第 3 轮（20:56:51–20:57:36）退出码 1：当时本机同时在取桌面证据截图，Vitest 的 scripts/android-release.test.mts 里一条用例超过 5000 毫秒超时（补丁不涉及 scripts）；第 4 轮（21:02:09–21:04:24）取完截图、没有并发负载后整体重跑，退出码 0，各段结果与第 2 轮一致，证据文件换成第 4 轮的输出。最终一轮的补丁只含实现部分的 20 个文件（5 个改动加 15 个新增），不含变更目录里的规划文件。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts

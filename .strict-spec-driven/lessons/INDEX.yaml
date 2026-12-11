@@ -390,6 +390,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/evidence-656914.yaml
+    pixel-23d0fc:
+      title: 像素令牌校验也扫描三端路径含 pixel 的测试源码：解析器测试里的合成色值会让完整回归在最后一步失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/pixel-23d0fc.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -657,3 +662,18 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/lesson-bb665b.yaml
+    winui-autosuggestbox-esc-previewkeydown-8ede78:
+      title: WinUI AutoSuggestBox 会吞掉 Esc 并把缓存的手输文字写回来：要在隧道阶段的 PreviewKeyDown 里接住
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/winui-autosuggestbox-esc-previewkeydown-8ede78.yaml
+    itemsrepeater-uniformgridlayout-xaml-2f0b69:
+      title: ItemsRepeater 配 UniformGridLayout 的可用宽度小于一格时 XAML 布局直接失败：给容器设最小宽度，别用横向滚动兜底
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/itemsrepeater-uniformgridlayout-xaml-2f0b69.yaml
+    winui-11ea7c:
+      title: WinUI 自绘画布在重算取景后必须补一次重绘：可见区域没变时画布不会自己报视口变化
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/winui-11ea7c.yaml

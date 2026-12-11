@@ -1,0 +1,18 @@
+== 任务 real-remote-consistency：一次性控制台程序（放在临时目录，不入库）引用 windows/Core，对真实远端只调用 hello 与 state。
+   目标地址只经环境变量 DSH_REAL_URL 传入，未回显、未落盘；会话 cookie 放在一次性目录并在结束时删除。输出只有状态码、条数与布尔值。
+gate-status=200
+remote-dsbot-is-0.4.7=true
+sections=7 scene-floors=8 bots=19 scene-bots=19 rooms=6 scene-rooms=6 team-entries=25
+scene-floors-equal-sections-plus-open-floor=true
+open-floor-is-last=true
+scene-rooms-count-equal-raw=true
+scene-rooms-assigned-by-section=true
+scene-room-members-equal-raw=true
+scene-bots-count-equal-raw=true
+scene-bot-ids-equal-roster-ids=true
+scene-bot-placement-follows-current-room=true
+scene-bot-home-follows-three-step-rule=true
+team-entries-equal-bots-plus-rooms=true
+team-ids-equal-raw-ids=true
+team-sections-equal-raw-sections=true
+team-grouping-equal-scene-floors=true

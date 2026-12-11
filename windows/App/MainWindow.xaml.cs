@@ -70,6 +70,8 @@ public sealed partial class MainWindow : Window
     private bool _closed;
     private bool _aboutDialogOpen;
     private bool _suppressPrefsToggle;
+    // 系统是否开着动画：关着时像素办公室以静态帧呈现（每次快照更新时重读）
+    private bool _systemAnimations = true;
     private ScreenRect _lastNormalBounds;
 
     public MainWindow(
@@ -145,6 +147,7 @@ public sealed partial class MainWindow : Window
         _suppressPrefsToggle = true;
         _suppressThemeLangEvents = false;
         NoticeBannerToggle.IsOn = _nativePrefs.NoticeBannerEnabled;
+        PixelOfficeToggle.IsOn = _nativePrefs.PixelOfficeEnabled;
         SelectComboByTag(ThemeModeBox, _nativePrefs.ThemeMode);
         SelectComboByTag(LanguageModeBox, _nativePrefs.LanguageMode);
         _suppressPrefsToggle = false;
@@ -191,6 +194,23 @@ public sealed partial class MainWindow : Window
             if (Content?.XamlRoot is { } xr) _ = ModelsCapabilitiesDialogs.ShowProvidersDialogAsync(xr, _controller);
         };
         SideChatView.Bind(_controller, () => ChatView.BuildRecentMessagesSnapshot());
+        // 像素办公室只消费同一会话控制器的快照与既有的已读状态、偏好（不新增第二个控制器）
+        PixelOffice.Bind(new PixelOfficeHost
+        {
+            ReadState = () => _readState,
+            ReduceMotion = () => !_systemAnimations || _teamPrefs.IsQuietMotion,
+            OpenTarget = MarkPixelTargetRead,
+            OpenInClassic = OpenTargetInClassic,
+        });
+        PixelOffice.TitleChanged += name =>
+        {
+            if (!PixelShowing) return;
+            TitleBarChatSep.Visibility = Visibility.Visible;
+            TitleBarChatName.Visibility = Visibility.Visible;
+            TitleBarChatName.Text = name;
+            // 成员列表面板只在房间内部与私聊里有：换了去处，标题栏那个按钮的可用性要跟着变
+            UpdateInspectorButton();
+        };
         _controller.SetCurrentTarget(_selectedTargetId);
         _noticeTimer.Tick += (_, _) =>
         {
@@ -270,6 +290,8 @@ public sealed partial class MainWindow : Window
     private void OnAppWindowChanged(AppWindow sender, AppWindowChangedEventArgs args)
     {
         if (_closed) return;
+        // 像素办公室：窗口最小化时暂停动画节拍与重绘，恢复后补画
+        PixelOffice.SetWindowVisible(sender.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized });
         if (!args.DidPositionChange && !args.DidSizeChange) return;
         if (sender.Presenter is OverlappedPresenter presenter && presenter.State != OverlappedPresenterState.Restored)
         {
@@ -318,6 +340,7 @@ public sealed partial class MainWindow : Window
         }
         RootGrid.ActualThemeChanged -= OnRootActualThemeChanged;
         _noticeTimer.Stop();
+        PixelOffice.Shutdown();
         try { SaveCurrentWindowState(); } catch { /* ignore save error on exit */ }
         _windowCts.Cancel();
         _controller.Stop();
@@ -413,13 +436,20 @@ public sealed partial class MainWindow : Window
             _activeBannerTarget = null;
         }
 
+        _systemAnimations = SystemAnimationsEnabled();
+
+        // 标题栏的详情面板按钮跟着“此刻是否在显示像素办公室”走：设置页与未连接的各页都要回到经典的叫法
+        UpdateInspectorButton();
+
         if (_showingSettings && snap.Screen != WindowsScreenKind.Setup)
         {
+            PixelOffice.Deactivate();
             ShowOnly(SettingsPanel);
             UpdateSettingsFormState(snap);
             return;
         }
 
+        if (snap.Screen != WindowsScreenKind.Connected) PixelOffice.Deactivate();
         switch (snap.Screen)
         {
             case WindowsScreenKind.Setup:
@@ -435,8 +465,20 @@ public sealed partial class MainWindow : Window
                 break;
 
             case WindowsScreenKind.Connected:
-                ShowOnly(ConnectedShell);
-                RenderTeamSidebarAndContent(snap);
+                EnsureReadStateSeeded(snap);
+                if (_nativePrefs.PixelOfficeEnabled)
+                {
+                    // 像素办公室与经典界面共用同一会话控制器：开关只换主内容区，不调用任何连接方法
+                    ShowOnly(PixelOffice);
+                    PixelOffice.Activate();
+                    PixelOffice.Update(snap);
+                }
+                else
+                {
+                    PixelOffice.Deactivate();
+                    ShowOnly(ConnectedShell);
+                    RenderTeamSidebarAndContent(snap);
+                }
                 break;
 
             case WindowsScreenKind.Error:
@@ -485,6 +527,7 @@ public sealed partial class MainWindow : Window
         SettingsPanel.Visibility = active == SettingsPanel ? Visibility.Visible : Visibility.Collapsed;
         ConnectingPanel.Visibility = active == ConnectingPanel ? Visibility.Visible : Visibility.Collapsed;
         ConnectedShell.Visibility = active == ConnectedShell ? Visibility.Visible : Visibility.Collapsed;
+        PixelOffice.Visibility = active == PixelOffice ? Visibility.Visible : Visibility.Collapsed;
         ErrorPanel.Visibility = active == ErrorPanel ? Visibility.Visible : Visibility.Collapsed;
         ReauthPanel.Visibility = active == ReauthPanel ? Visibility.Visible : Visibility.Collapsed;
         ForbiddenPanel.Visibility = active == ForbiddenPanel ? Visibility.Visible : Visibility.Collapsed;
@@ -780,6 +823,12 @@ public sealed partial class MainWindow : Window
             }
         }
 
+        PixelOfficeToggle.Header = I18n.Tr("像素办公室", "Pixel office");
+        PixelOfficeToggle.OnContent = I18n.Tr("开启（主界面切换为像素办公室）", "On (the main view becomes the pixel office)");
+        PixelOfficeToggle.OffContent = I18n.Tr("关闭（使用经典界面）", "Off (classic view)");
+        PixelOffice.ApplyLocalization();
+        UpdateInspectorButton();
+
         ChatView.ApplyLocalization();
         SideChatView.ApplyLocalization();
     }
@@ -832,7 +881,15 @@ public sealed partial class MainWindow : Window
         await PrefsAppearanceDialogs.ShowSectionsDialogAsync(Content.XamlRoot, _controller);
     }
 
-    private void OnToggleInspectorClick(object sender, RoutedEventArgs e) => SetInspectorOpen(!_inspectorOpen);
+    private void OnToggleInspectorClick(object sender, RoutedEventArgs e)
+    {
+        if (PixelShowing)
+        {
+            PixelOffice.ToggleMemberList();
+            return;
+        }
+        SetInspectorOpen(!_inspectorOpen);
+    }
     private void OnCloseInspectorClick(object sender, RoutedEventArgs e) => SetInspectorOpen(false);
     private void OnShellPaneChanged(NavigationView sender, object args) { }
 
@@ -861,6 +918,11 @@ public sealed partial class MainWindow : Window
     {
         if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
         args.Handled = true;
+        if (PixelShowing)
+        {
+            PixelOffice.FocusSearch();
+            return;
+        }
         ConnectedShell.IsPaneOpen = true;
         SidebarSearchBox.Focus(FocusState.Programmatic);
     }
@@ -1001,7 +1063,16 @@ public sealed partial class MainWindow : Window
         if (!string.IsNullOrEmpty(target))
         {
             _showingSettings = false;
-            SelectChatTarget(target);
+            // 像素办公室下点按横幅跳到对应房间或私聊：沿用同一开关与持久化，连接保持
+            if (_nativePrefs.PixelOfficeEnabled && _controller.CurrentSnapshot.Screen == WindowsScreenKind.Connected)
+            {
+                PixelOffice.OpenTarget(target);
+                RenderSnapshot(_controller.CurrentSnapshot);
+            }
+            else
+            {
+                SelectChatTarget(target);
+            }
         }
     }
 
@@ -1023,20 +1094,7 @@ public sealed partial class MainWindow : Window
         _controller.SetCurrentTarget(targetId);
 
         var snap = _controller.CurrentSnapshot;
-        var host = snap.CleanUrl is not null ? HarnessUrl.HostHeader(snap.CleanUrl) : null;
-        if (host is not null && snap.Team is not null)
-        {
-            var entry = snap.Team.Sections.SelectMany(s => s.Entries).FirstOrDefault(e => e.Id == targetId);
-            if (entry?.LastAt is { } at && at > 0)
-            {
-                var updated = _readState.Mark(host, targetId, at);
-                if (!ReferenceEquals(updated, _readState))
-                {
-                    _readState = updated;
-                    _readStateStore.Save(_readState);
-                }
-            }
-        }
+        MarkTargetRead(targetId);
 
         if (_nativePrefs.LastChatId != targetId)
         {
@@ -1057,12 +1115,7 @@ public sealed partial class MainWindow : Window
         ChatView.UpdateStateRaw(snap.StateRaw);
         var allEntries = snap.Team?.Sections.SelectMany(s => s.Entries).ToList() ?? [];
 
-        // 首次见某主机时以当前各条目 lastAt 打底，避免初装满屏未读
-        if (host is not null && allEntries.Count > 0 && !_readState.Knows(host))
-        {
-            _readState = _readState.Seed(host, allEntries.Select(e => new KeyValuePair<string, long?>(e.Id, e.LastAt)));
-            _readStateStore.Save(_readState);
-        }
+        EnsureReadStateSeeded(snap);
 
         // 若尚未选中或原选中条目已不存在，默认选中列表第一项（Main Bot 优先）
         if (allEntries.Count > 0 && (_selectedTargetId is null || !allEntries.Any(e => e.Id == _selectedTargetId)))
@@ -1272,6 +1325,115 @@ public sealed partial class MainWindow : Window
                 $"Connected (Bots {snap.BotCount} · Groups {snap.RoomCount} · rev {snap.StateRevision ?? "-"})");
             ConnectedVersionText.Text = $"{I18n.Tr("版本", "Version")} {_appVersion}";
         }
+    }
+
+    /// <summary>首次见某主机时以当前各条目 lastAt 打底，避免初装满屏未读（经典界面与像素办公室共用同一份已读状态）。</summary>
+    private void EnsureReadStateSeeded(WindowsSessionSnapshot snap)
+    {
+        var host = snap.CleanUrl is not null ? HarnessUrl.HostHeader(snap.CleanUrl) : null;
+        var allEntries = snap.Team?.Sections.SelectMany(s => s.Entries).ToList() ?? [];
+        if (host is null || allEntries.Count == 0 || _readState.Knows(host)) return;
+        _readState = _readState.Seed(host, allEntries.Select(e => new KeyValuePair<string, long?>(e.Id, e.LastAt)));
+        _readStateStore.Save(_readState);
+    }
+
+    /// <summary>把一个聊天目标记为本机已读（按 harness 主机隔离持久化）。</summary>
+    private void MarkTargetRead(string targetId)
+    {
+        var snap = _controller.CurrentSnapshot;
+        var host = snap.CleanUrl is not null ? HarnessUrl.HostHeader(snap.CleanUrl) : null;
+        if (host is null || snap.Team is null) return;
+        var entry = snap.Team.Sections.SelectMany(s => s.Entries).FirstOrDefault(e => e.Id == targetId);
+        if (entry?.LastAt is not { } at || at <= 0) return;
+        var updated = _readState.Mark(host, targetId, at);
+        if (ReferenceEquals(updated, _readState)) return;
+        _readState = updated;
+        _readStateStore.Save(_readState);
+    }
+
+    /// <summary>像素办公室进入房间或 Bot：与 SelectChatTarget 同一段已读与持久化逻辑，但不驱动经典聊天页。</summary>
+    private void MarkPixelTargetRead(string targetId)
+    {
+        _showingNeedsYou = false;
+        _selectedTargetId = targetId;
+        _controller.SetCurrentTarget(targetId);
+        MarkTargetRead(targetId);
+        if (_nativePrefs.LastChatId != targetId)
+        {
+            _nativePrefs = _nativePrefs with { LastChatId = targetId };
+            _prefsStore.Save(_nativePrefs);
+        }
+    }
+
+    /// <summary>聊天面板占位的「在经典界面中打开」：关掉像素办公室开关并回到经典界面打开这个聊天，连接不动。</summary>
+    private void OpenTargetInClassic(string targetId)
+    {
+        _suppressPrefsToggle = true;
+        PixelOfficeToggle.IsOn = false;
+        _suppressPrefsToggle = false;
+        _nativePrefs = _nativePrefs with { PixelOfficeEnabled = false };
+        _prefsStore.Save(_nativePrefs);
+        SelectChatTarget(targetId);
+        RenderSnapshot(_controller.CurrentSnapshot);
+    }
+
+    /// <summary>像素办公室正在显示（已连接、开关打开且不在设置页里）。</summary>
+    private bool PixelShowing =>
+        // 主窗口构造早期（控制器尚未赋值）也会走到这里：先判空
+        _nativePrefs.PixelOfficeEnabled && !_showingSettings
+        && _controller?.CurrentSnapshot.Screen == WindowsScreenKind.Connected;
+
+    /// <summary>
+    /// 像素办公室正在显示时把既有桌面命令交给它的等价入口并返回 true；否则返回 false 让经典界面照常处理。
+    /// 设置、重新加载与快捷键一览沿用标题栏的同一入口，不在这里分流。
+    /// </summary>
+    private bool RouteToPixel(string commandId)
+    {
+        if (!PixelShowing) return false;
+        switch (PixelCommandMap.EquivalentOf(commandId))
+        {
+            case PixelCommandEquivalent.SearchBox: PixelOffice.FocusSearch(); break;
+            case PixelCommandEquivalent.VisibleListPrevious: PixelOffice.MoveInList(-1); break;
+            case PixelCommandEquivalent.VisibleListNext: PixelOffice.MoveInList(1); break;
+            case PixelCommandEquivalent.NeedsYouEntry: PixelOffice.ShowNeedsYou(); break;
+            case PixelCommandEquivalent.OverviewRoomList: PixelOffice.ToggleRoomList(); break;
+            case PixelCommandEquivalent.MemberList: PixelOffice.ToggleMemberList(); break;
+            case PixelCommandEquivalent.NavigateBack: PixelOffice.Dismiss(); break;
+            default: return false;
+        }
+        return true;
+    }
+
+    private static bool SystemAnimationsEnabled()
+    {
+        try { return new Windows.UI.ViewManagement.UISettings().AnimationsEnabled; }
+        catch { return true; }
+    }
+
+    /// <summary>标题栏的详情面板按钮在像素办公室下的等价入口是成员列表面板（只在房间内部与私聊里有）。</summary>
+    private void UpdateInspectorButton()
+    {
+        var pixel = PixelShowing;
+        // 像素办公室的总览、楼层与「需要你」汇总里没有成员列表面板：按钮在那里不可用，免得按了没有可见变化
+        ToggleInspectorButton.IsEnabled = !pixel || PixelOffice.MemberListApplies;
+        ToggleInspectorButton.Content = pixel ? I18n.Tr("成员列表", "Members") : I18n.Tr("详情面板", "Inspector");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
+            ToggleInspectorButton,
+            pixel ? I18n.Tr("显示或隐藏成员列表 (Ctrl+I)", "Toggle member list (Ctrl+I)") : I18n.Tr("切换详情面板 (Ctrl+I)", "Toggle inspector (Ctrl+I)"));
+        ToolTipService.SetToolTip(
+            ToggleInspectorButton,
+            pixel ? I18n.Tr("显示或隐藏成员列表（Ctrl+I / Esc 收起）", "Toggle the member list (Ctrl+I / Esc)") : I18n.Tr("显示或隐藏右侧详情面板（Ctrl+I / Esc 关闭）", "Toggle inspector panel (Ctrl+I / Esc)"));
+    }
+
+    private void OnPixelOfficeToggled(object sender, RoutedEventArgs e)
+    {
+        if (_suppressPrefsToggle) return;
+        // 只改本机偏好并换主界面内容区：两套界面共用同一会话控制器，不触发任何连接方法
+        _nativePrefs = _nativePrefs with { PixelOfficeEnabled = PixelOfficeToggle.IsOn };
+        _prefsStore.Save(_nativePrefs);
+        // 已连接时直接退出设置页，让切换立刻可见
+        if (_controller.CurrentSnapshot.Screen == WindowsScreenKind.Connected) _showingSettings = false;
+        RenderSnapshot(_controller.CurrentSnapshot);
     }
 
     private FrameworkElement BuildSidebarItem(TeamHome.Entry entry, bool isUnread, TeamPrefsRecord teamPrefs, bool dark)
@@ -1524,18 +1686,21 @@ public sealed partial class MainWindow : Window
         {
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
             args.Handled = true;
+            if (RouteToPixel("toggle-sidebar")) return;
             ConnectedShell.IsPaneOpen = !ConnectedShell.IsPaneOpen;
         });
         AddAccel(VirtualKey.I, VirtualKeyModifiers.Control, (_, args) =>
         {
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
             args.Handled = true;
+            if (RouteToPixel("toggle-inspector")) return;
             SetInspectorOpen(!_inspectorOpen);
         });
         AddAccel(VirtualKey.Number1, VirtualKeyModifiers.Control, (_, args) =>
         {
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
             args.Handled = true;
+            if (RouteToPixel("needs-you")) return;
             _showingNeedsYou = true;
             RenderTeamSidebarAndContent(_controller.CurrentSnapshot);
         });
@@ -1543,28 +1708,34 @@ public sealed partial class MainWindow : Window
         {
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
             args.Handled = true;
+            if (RouteToPixel("prev-chat")) return;
             SelectRelativeChat(-1);
         });
         AddAccel(VirtualKey.Down, VirtualKeyModifiers.Control, (_, args) =>
         {
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
             args.Handled = true;
+            if (RouteToPixel("next-chat")) return;
             SelectRelativeChat(1);
         });
         AddAccel(VirtualKey.N, VirtualKeyModifiers.Control, (_, args) =>
         {
+            // 像素办公室的聊天面板尚未交付：new-part / focus-composer / side-chat 没有像素侧的去处，不落到经典聊天页
+            if (PixelShowing) return;
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings || _showingNeedsYou) return;
             args.Handled = true;
             ChatView.TriggerNewPart();
         });
         AddAccel(VirtualKey.L, VirtualKeyModifiers.Control, (_, args) =>
         {
+            if (PixelShowing) return;
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings || _showingNeedsYou) return;
             args.Handled = true;
             ChatView.FocusComposer();
         });
         AddAccel(VirtualKey.S, VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift, (s, args) =>
         {
+            if (PixelShowing) return;
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings) return;
             args.Handled = true;
             SetInspectorOpen(true);
@@ -1598,7 +1769,8 @@ public sealed partial class MainWindow : Window
                 MaxHeight = 420,
                 Content = new TextBlock
                 {
-                    Text = WindowsCommands.FormatHelpText(),
+                    // 像素办公室下列出每条既有命令在像素侧的等价入口
+                    Text = PixelShowing ? PixelCommandMap.FormatHelpText() : WindowsCommands.FormatHelpText(),
                     FontFamily = new FontFamily("Cascadia Mono, Consolas, Courier New"),
                     FontSize = 13,
                     IsTextSelectionEnabled = true,
@@ -1637,6 +1809,11 @@ public sealed partial class MainWindow : Window
         {
             args.Handled = true;
             CloseSettingsView();
+        }
+        else if (PixelShowing)
+        {
+            // 像素办公室：逐级返回（「需要你」→ 成员列表 → 房间回楼层 → 楼层回总览）
+            args.Handled = PixelOffice.Dismiss();
         }
         else if (_inspectorOpen)
         {

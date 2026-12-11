@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: pixel-23d0fc
+  title: 像素令牌校验也扫描三端路径含 pixel 的测试源码：解析器测试里的合成色值会让完整回归在最后一步失败
+category: testing
+status: active
+created_at: '2026-12-11T13:12:15.623Z'
+updated_at: '2026-12-11T13:12:15.623Z'
+context: windows-pixel-readonly-shell 变更给 windows/Core/Dsh.Core.Tests 新增 PixelAtlasTests.cs，其中解析器测试用合成的六位与八位十六进制色值字符串验证 ParseHexColor。
+observation: 本机 dotnet test 与应用构建都通过，完整回归前面的各段也都通过，最后的 node scripts/pixel-tokens.mts 报 windows/Core/Dsh.Core.Tests/PixelAtlasTests.cs:384 出现令牌外的硬编码色值；该脚本按 SOURCE_COLOR_PATTERN 扫描 android、macos、windows 下路径含 pixel 的 .kt / .swift / .cs / .xaml，不区分实现与测试。
+takeaway: 像素相关源码与测试里不要出现令牌集合之外的六位色值字面量；测试确实需要合成输入时，在运行时拼出来并注明不是界面用色。新增或改动像素相关文件后，提交前先在本机跑一遍 node scripts/pixel-tokens.mts。
+applies_when: 在 android、macos、windows 下路径含 pixel 的源码或测试里写入十六进制色值字面量时
+occurrences:
+  - origin: windows-pixel-readonly-shell
+    date: '2026-12-11'
+    evidence: 完整回归第 1 轮退出码 1，失败信息为像素令牌校验失败；修正后第 2 轮退出码 0（evidence/after/full-regression.log）。

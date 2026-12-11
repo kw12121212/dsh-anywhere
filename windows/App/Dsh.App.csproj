@@ -28,6 +28,13 @@
     <Content Include="..\..\build\icon.ico" Link="Assets\icon.ico" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!-- 像素办公室的运行期输入（tech/windows-client 的 pixel-assets-bundled-as-content）：原始位图、帧清单与场景规格原样随应用分发，App 启动时读出字节交给 Dsh.Core -->
+  <ItemGroup>
+    <Content Include="..\..\assets\pixel\generated\atlas.bin" Link="Assets\pixel\atlas.bin" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\assets\pixel\generated\frames.json" Link="Assets\pixel\frames.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="..\..\testdata\pixel-office\scene-spec.json" Link="Assets\pixel\scene-spec.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.8.260921001" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.7705" />
