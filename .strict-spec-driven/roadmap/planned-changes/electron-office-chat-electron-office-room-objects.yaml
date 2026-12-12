@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-room-objects
   milestone: electron-office-chat
-status: planned
+status: complete
 summary: Electron 像素版房间对象：白板任务看板、便签墙群待办、目标条群目标与阶段、群进度、群公告条、成员列表与各自状态
 details: 房间内默认显示聊天，白板、便签墙、目标条、成员点击像素场景中的对应家具或 HUD 列表才出现。白板任务看板读取 rooms[].tasks（目标、状态、进度、受阻原因、最近备注），可加备注与取消；便签墙群待办可勾选、增删、清已完成；目标条显示群目标与阶段；群进度（room-progress）；群公告条；成员列表与各自状态（DOM 列表，可键盘访问）。任务进度只在房间内可见，楼层与总览不显示。写操作经主进程白名单 IPC，失败不自动重试、提供手动重试与可读原因；只读宿主下写入口禁用并提示。验收：单测覆盖看板与待办状态映射；真实 0.4.7 远端完成加备注、取消、待办增删勾选清；I18n 与无障碍逐项验收；完整回归通过。
 depends_on:

@@ -8,7 +8,8 @@ import type { SceneSpec } from '../../main/scene/spec'
 import type { PixelNotice, PixelTeamPayload } from './env'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
-import { SHELL_STRINGS } from './i18n'
+import { ROOM_OBJECTS_STRINGS, SHELL_STRINGS } from './i18n'
+import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
 import { createSurface, paint } from './canvas-painter'
 import { drawFloor, type Viewport } from './draw-floor'
 import { browserEnv, createScheduler, type RepaintScheduler } from './scheduler'
@@ -56,6 +57,7 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
   const s = SHELL_STRINGS[lang]
   const [nav, setNav] = useState<NavState>(initialNav)
   const [panel, setPanel] = useState<Panel>('none')
+  const [roomObjectTab, setRoomObjectTab] = useState<RoomObjectTab | null>(null)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<PixelNotice[]>([])
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -285,15 +287,49 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
           </div>
           {nav.level === 'room' && nav.roomId !== null && (
             <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(currentRoom?.name ?? currentBot?.name ?? '')}>
-              <ChatPanel
-                lang={lang}
-                mode={currentRoom !== undefined ? 'room' : 'chat'}
-                targetId={nav.roomId}
-                title={currentRoom?.name ?? currentBot?.name ?? nav.roomId}
-                readOnly={readOnly}
-                roster={roster}
-                parts={currentBot?.parts ?? []}
-              />
+              {currentRoom !== undefined && (
+                <div class="pixel-floor__objects-bar" data-testid="room-objects-bar">
+                  <button type="button" onClick={() => setRoomObjectTab('board')} data-testid="open-board">
+                    {ROOM_OBJECTS_STRINGS[lang].boardTab}
+                  </button>
+                  <button type="button" onClick={() => setRoomObjectTab('todos')} data-testid="open-todos">
+                    {ROOM_OBJECTS_STRINGS[lang].todosTab}
+                  </button>
+                  <button type="button" onClick={() => setRoomObjectTab('goal')} data-testid="open-goal">
+                    {ROOM_OBJECTS_STRINGS[lang].goalTab}
+                  </button>
+                </div>
+              )}
+              {currentRoom !== undefined && roomObjectTab !== null ? (
+                <RoomObjectsPanel
+                  lang={lang}
+                  roomId={nav.roomId}
+                  roomRaw={currentRoom as Record<string, unknown>}
+                  members={((currentRoom as { members?: string[] }).members ?? []).map((botId) => {
+                    const bot = (team?.bots as { id: string; name?: string }[] | undefined)?.find((b) => b.id === botId)
+                    const sb = scene.bots.find((b) => b.botId === botId)
+                    return { id: botId, name: bot?.name ?? botId, status: sb?.status ?? 'idle' }
+                  })}
+                  readOnly={readOnly}
+                  activeTab={roomObjectTab}
+                  onSelectTab={setRoomObjectTab}
+                  onClose={() => setRoomObjectTab(null)}
+                  onOpenBot={(botId) => {
+                    setRoomObjectTab(null)
+                    enterRoom(botId, nav.floorId)
+                  }}
+                />
+              ) : (
+                <ChatPanel
+                  lang={lang}
+                  mode={currentRoom !== undefined ? 'room' : 'chat'}
+                  targetId={nav.roomId}
+                  title={currentRoom?.name ?? currentBot?.name ?? nav.roomId}
+                  readOnly={readOnly}
+                  roster={roster}
+                  parts={currentBot?.parts ?? []}
+                />
+              )}
               <ul class="pixel-floor__members" aria-label={s.memberListLabel(currentRoom?.name ?? '')}>
                 {((team?.rooms as { id: string; members?: string[] }[] | undefined)?.find((r) => r.id === nav.roomId)?.members ?? []).map((botId) => {
                   const bot = (team?.bots as { id: string; name?: string }[] | undefined)?.find((b) => b.id === botId)

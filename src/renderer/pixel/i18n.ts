@@ -255,5 +255,84 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
   }
 }
 
+export interface RoomObjectsStrings {
+  boardTab: string
+  todosTab: string
+  goalTab: string
+  membersTab: string
+  closePanel: string
+  openTasks: string
+  historyTasks: string
+  noTasks: string
+  addNote: string
+  notePlaceholder: string
+  cancelTask: string
+  confirmCancel: string
+  todoPlaceholder: string
+  addTodo: string
+  clearDone: string
+  removeTodo: string
+  noTodos: string
+  goalEmpty: string
+  progressTitle: string
+  progressEmpty: string
+  noticeTitle: string
+  noticeEmpty: string
+  taskStatus: Record<string, string>
+}
+
+export const ROOM_OBJECTS_STRINGS: Record<'zh' | 'en', RoomObjectsStrings> = {
+  zh: {
+    boardTab: '白板',
+    todosTab: '便签墙',
+    goalTab: '目标与进度',
+    membersTab: '成员',
+    closePanel: '收起',
+    openTasks: '进行中',
+    historyTasks: '历史',
+    noTasks: '暂无任务',
+    addNote: '加备注',
+    notePlaceholder: '输入备注…',
+    cancelTask: '取消任务',
+    confirmCancel: '确认取消',
+    todoPlaceholder: '新增待办…',
+    addTodo: '添加',
+    clearDone: '清已完成',
+    removeTodo: '删除',
+    noTodos: '暂无待办',
+    goalEmpty: '暂无群目标',
+    progressTitle: '群进度',
+    progressEmpty: '当前无进行中轮次',
+    noticeTitle: '群公告',
+    noticeEmpty: '暂无公告',
+    taskStatus: { active: '进行中', review: '待复核', blocked: '受阻', done: '已完成', cancelled: '已取消' }
+  },
+  en: {
+    boardTab: 'Whiteboard',
+    todosTab: 'Sticky Notes',
+    goalTab: 'Goal & Progress',
+    membersTab: 'Members',
+    closePanel: 'Close',
+    openTasks: 'Open',
+    historyTasks: 'History',
+    noTasks: 'No tasks',
+    addNote: 'Add note',
+    notePlaceholder: 'Write a note...',
+    cancelTask: 'Cancel task',
+    confirmCancel: 'Confirm cancel',
+    todoPlaceholder: 'Add a to-do...',
+    addTodo: 'Add',
+    clearDone: 'Clear done',
+    removeTodo: 'Remove',
+    noTodos: 'No to-dos',
+    goalEmpty: 'No group goal',
+    progressTitle: 'Room progress',
+    progressEmpty: 'No active round',
+    noticeTitle: 'Group notice',
+    noticeEmpty: 'No notice',
+    taskStatus: { active: 'Active', review: 'Review', blocked: 'Blocked', done: 'Done', cancelled: 'Cancelled' }
+  }
+}
+
 // 文案表就位后注入给纯视图模型（shell.ts 不能反向 import 文案表，否则循环引用）
 provideShellText({ status: STATUS_NAMES, open: OPEN_FLOOR_NAME })
