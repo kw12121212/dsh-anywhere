@@ -89,6 +89,17 @@ func runRound(opts RoundOptions) error {
 			return fmt.Errorf("读 state 失败: %w", err)
 		}
 	}
+	// 状态对账（在读 state 后、选候选前；reconcile-hook-before-select）：分支记录与
+	// git 真实状态比对，已合入自动置 approved 并固定簇，让当轮选择闸门立即生效；
+	// dry-run 不读 state 也不对账（零副作用不变）
+	var reconciled []ReconcileAction
+	var abandonedBranches []string
+	if !opts.DryRun {
+		reconciled, abandonedBranches = reconcileState(opts.Repo, st, clusters, now)
+		for _, a := range reconciled {
+			fmt.Fprintf(os.Stderr, "状态对账：%s → %s\n", a.Branch, a.Note)
+		}
+	}
 	// 4. select（单次串行恰 0 或 1）
 	sel := selectIssue(clusters, triaged, st, rules, currentVersion, now)
 	// 5. prepare（幂等 worktree；定位失败不建分支）
@@ -125,6 +136,7 @@ func runRound(opts RoundOptions) error {
 	}
 	// 6. report
 	rep := generateReport(col, clusters, triaged, sel, st, rules, opts.Repo, worktree, currentVersion, now)
+	rep.Reconciled = reconciled
 	if opts.DryRun {
 		plan := buildPlanJSON(col, clusters, triaged, sel, st, rules, opts.Repo, currentVersion, now)
 		out, err := json.MarshalIndent(plan, "", "  ")
@@ -134,8 +146,9 @@ func runRound(opts RoundOptions) error {
 		fmt.Println(string(out))
 		return nil
 	}
-	// 更新簇状态表（四态转移基准）+ 结论记录
-	updateClusterStates(st, clusters, rep, now)
+	// 更新簇状态表（四态转移基准）+ 结论记录；abandonedBranches 是对账输出的已放弃
+	// 分支集合（refs 不在且未判出已合入），供防回退守卫放行降级
+	updateClusterStates(st, clusters, rep, now, abandonedBranches)
 	reportDir, err := writeReportFiles(dir, rep, sel)
 	if err != nil {
 		return fmt.Errorf("写报告失败: %w", err)
@@ -168,7 +181,13 @@ func runRound(opts RoundOptions) error {
 }
 
 // updateClusterStates 更新簇状态表：首末时间、本轮四态、结论与冷却时间戳。
-func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.Time) {
+// abandonedBranches 是 reconcileState 输出的已放弃分支集合（refs 不在且未判出已
+// 合入）；防回退守卫据其放行被放弃分支的簇降级回池（不再永久锁死在 suggest-merge）。
+func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.Time, abandonedBranches []string) {
+	abandoned := map[string]bool{}
+	for _, b := range abandonedBranches {
+		abandoned[b] = true
+	}
 	byFp := map[string]*ReportEntry{}
 	for i := range rep.Entries {
 		byFp[rep.Entries[i].Fingerprint] = &rep.Entries[i]
@@ -182,6 +201,21 @@ func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.T
 			cs.LastSeen = c.LastSeen.UTC().Format(time.RFC3339)
 		}
 		if e, ok := byFp[c.Fingerprint]; ok {
+			// 防回退守卫（预审 M2 方案 a+第三轮改 2，最小改动）：本轮 verdict 为
+			// suggest-observe 且上一轮为 suggest-merge 时该簇整段状态更新跳过——
+			// LastStatus 与 LastVerdict 同时保持、VerdictAt 与 FixedAt 不动——除非该簇
+			// 本轮出现 recurring（修后新事件回池是既定语义），或经 matchClusterBranch
+			// 判定其关联分支在已放弃分支集合内（guard-release-for-abandoned-branch：
+			// 分支确已放弃时保护变成永久锁死，放行降级回池重选）。守卫集合只留
+			// suggest-merge：fixed-observing 是 LastStatus 的值、写在 verdict 集合里
+			// 永远不命中。守卫只管 state 字段、不改报告行（报告行由报告层语义渲染）。
+			if e.Verdict == "suggest-observe" && cs.LastVerdict == "suggest-merge" &&
+				e.RoundStatus != "recurring" {
+				relName, _ := matchClusterBranch(c, st.Branches)
+				if !abandoned[relName] {
+					continue
+				}
+			}
 			cs.LastStatus = e.RoundStatus
 			// 定位失败的簇保留 not-attempted 结论（7 天冷却依据）：round 层定位
 			// 失败分支已写入 not-attempted；只要本轮没有产出建议合并（未回填有效
@@ -193,7 +227,11 @@ func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.T
 				cs.LastVerdict = e.Verdict
 			}
 			cs.VerdictAt = now.UTC().Format(time.RFC3339)
-			if e.RoundStatus == "fixed-observing" {
+			// FixedAt 刷新收紧（终审阻塞 2）：仅本轮真正产出新修复提案（verdict
+			// suggest-merge）时刷新；branchMerged 被动观察轮不动 FixedAt——复发基准
+			// 由 rec.merged_at 承载，否则每天 09:30 都把 FixedAt 推成当天，吞掉延迟
+			// 上报的复发并破坏跨轮幂等
+			if e.Verdict == "suggest-merge" {
 				cs.FixedAt = now.UTC().Format(time.RFC3339)
 			}
 		}
