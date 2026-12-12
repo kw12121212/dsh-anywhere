@@ -18,6 +18,7 @@ scope:
     - 文档：AGENTS.md、README.md、config.yaml 的 context 与 docs/pixel-office-design.md 改写 Electron 定位为 DSH Office 像素版，常用命令与产物名同步
     - 本应用自身的关于页与自更新（electron-office-about-update）：自托管更新源检查 DSH Office 条目、sha256 校验与按平台安装，更新请求不带认证 cookie
     - 处置表全表终验：electron-office-cutover 按 Electron 列全表核对，每行为达成、等价替代或显式豁免
+    - 诊断上报：DSH Office 上报带产品标识，diagserve 可接收并与原生版区分
   out:
     - Windows 与 macOS 原生经典版的身份、安装包与发布流程（保持不变）
     - 代码签名与公证（沿用现有未签名策略）
@@ -31,6 +32,7 @@ done_criteria:
   - AGENTS.md、README.md、config.yaml 的 Electron 描述已改写；完整回归命令在本机通过
   - DSH Office 在三平台可经自托管更新源从旧版更新到新版，sha256 不符时拒绝安装，更新请求不带认证 cookie（单测与实机证据）
   - 既有 MUST 逐条处置表 Electron 列全表核对通过，每行为达成、等价替代或经原规格 delta 显式豁免
+  - DSH Office 诊断上报被 diagserve 接收且按产品与原生版区分（tools/diagserve 的 go test 覆盖）
 intake_questions:
   - id: product-identity
     question: Electron 像素版用什么产品身份？
@@ -51,7 +53,22 @@ intake_questions:
     question: DSH Office 首次启动是否导入旧 dsh-anywhere 配置？
     context: 身份变更后配置目录换新，Linux 老用户需重新输入 harness URL。
     impact: 影响升级体验与凭据边界。
-    recommendation: 代理推荐（2026-12-12，需求方可推翻）：只读导入已保存的 harness URL，不复制 cookie、会话与其他状态，导入后照常走初始化校验。
+    recommendation: 已确认（2026-12-12）：只读导入已保存的 harness URL，不复制 cookie、会话、窗口状态与诊断数据，导入后照常走初始化校验。
+  - id: shared-version
+    question: DSH Office 与原生经典版是否共用版本号？
+    context: package.json 的 version 是唯一版本来源，任何一端发版都会同时升版两边。
+    impact: 决定版本来源与更新日志口径。
+    recommendation: 已确认（2026-12-12）：共用，不另设第二版本来源；接受 DSH Office 出现无变化的版本，更新日志如实标注。
+  - id: linux-migration
+    question: Linux 老用户如何从 dsh-anywhere 迁到 dsh-office？
+    context: dsh-office 是新包，不会自动替换已安装的 dsh-anywhere。
+    impact: 影响 Linux 老用户升级体验与是否改动即将删除的旧外壳。
+    recommendation: 已确认（2026-12-12）：只在发布说明中提示手动安装 dsh-office 并卸载 dsh-anywhere，不在旧远程网页外壳中加迁移提示。
+  - id: dist-details
+    question: Windows 安装器、latest.json 扩展、macOS 与 Linux 自更新与诊断上报怎么定？
+    context: DSH Office 新增 Windows 与 macOS 产物并进入自托管分发与诊断上报。
+    impact: 决定打包、分发兼容性与上报归属。
+    recommendation: 已确认（2026-12-12）：Windows 用 electron-builder NSIS 按用户安装；latest.json 只新增 office-* 键不改原生字段；macOS 替换安装，Linux AppImage 原地替换、deb 交给用户；诊断上报带产品标识并核对 diagserve。
 planned_changes: {}
 dependencies:
   - 现有 Release 固定入口 scripts/release.mts 与 /dsh-updates/ 自托管分发（updates-server-migration）

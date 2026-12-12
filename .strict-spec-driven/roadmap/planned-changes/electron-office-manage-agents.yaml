@@ -7,6 +7,6 @@ planned_change:
   milestone: electron-office-manage
 status: planned
 summary: Electron 像素版 Agent 管理：成员 Agent、DSH Agent（能力位门控、聊天与停止）与本地 Agent 列表、刷新、模型与自定义增改删
-details: 行为基线 windows-agents-management。成员 Agent：添加、只读查看会话、接管、归档、重命名与移除；DSH Agent：按 hello agents 能力位门控添加，聊天走 agent-chat、停止走 stop-agent，不参与未读已读；本地 Agent（设置页）：local-agents 列表、local-agent-refresh 刷新、local-agent-models 模型查看与自定义增改删，删除二次确认。Agent 在像素场景中是否作为小人呈现以 tech/pixel-scene 为准，本变更不新增场景规则。验收：单测覆盖能力位门控与删除确认；真实 0.4.7 远端完成添加、聊天、停止与本地 Agent 刷新；I18n 与无障碍逐项验收；完整回归通过。
+details: 行为基线 windows-agents-management。成员 Agent：添加、只读查看会话、接管、归档、重命名与移除；DSH Agent：按 hello agents 能力位门控添加，聊天走 agent-chat、停止走 stop-agent，不参与未读已读；本地 Agent（设置页）：local-agents 列表、local-agent-refresh 刷新、local-agent-models 模型查看与自定义增改删，删除二次确认。场景呈现（已确认 2026-12-12，规则由 pixel-retarget-specs 写入、electron-office-walk 冻结快照）：成员 Agent 按 Bot 同规则作为小人出现，管理操作后场景随 state 更新；DSH Agent 不画小人，入口在 HUD 的 Agent 列表；本变更不新增场景规则。验收：单测覆盖能力位门控与删除确认；真实 0.4.7 远端完成添加、聊天、停止与本地 Agent 刷新；I18n 与无障碍逐项验收；完整回归通过。
 depends_on:
   - electron-office-manage-bots

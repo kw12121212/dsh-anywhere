@@ -22,6 +22,7 @@ scope:
     - 为 DS-Bot 0.4.3 及更早远端实现旧形态端点
     - 键盘遍历像素场景内的房间与小人（沿用已登记的例外）；手动拖拽串门；像素场景色板随明暗主题切换
     - Windows 与 macOS 原生端（保持经典版）与 Electron 端 src/ 的任何变化
+    - 管理与设置类能力的像素化（Android 由既有经典界面承载，经设置开关切回经典界面使用；Electron 的 electron-office-manage 不是 Android 的前置）
 done_criteria:
   - 完整回归命令在本机通过（含 android/gradlew -p android/core test）
   - 可点元素交互区不小于 48dp；仅图标可点元素带双语 contentDescription；状态点有形状差异并带朗读名；系统开启减少动态效果时行走与气泡动画停掉
@@ -43,15 +44,15 @@ intake_questions:
     recommendation: 已确认（2026-12-10）：三端统一位图直写并关闭插值；Android 把位图直写到 ImageBitmap 保证整数倍放大不模糊；重绘由数据变更与动画状态机驱动，App 在后台时暂停。
   - id: android-unchanged
     question: 改向后 Android 像素办公室是否调整？
-    context: 2026-12-12 改向把桌面像素办公室合并到 Electron，原计划 Android 在 macOS 之后移植并以 Windows 冻结的 golden 为准。
+    context: 2026-12-12 改向把桌面像素办公室合并到 Electron；后续 review 新增的 electron-office-manage 让「等 Electron 全部完成」大幅推迟 Android。
     impact: 决定 Android 的范围、移植基线与开始时点。
-    recommendation: 已确认（2026-12-12）：范围不变，仍为 Kotlin 原生实现与设置开关双界面；移植基线与 golden 改为 Electron 像素版，在 Electron 像素版全部完成（electron-office-release）后开始。
+    recommendation: 已确认（2026-12-12）：范围不变，仍为 Kotlin 原生实现与设置开关双界面，移植基线与 golden 改为 Electron 像素版；开始时点改为 electron-office-chat 完成后（android-pixel-scene 依赖 electron-office-polish），与 Electron 的管理和发布里程碑并行。
 planned_changes: {}
 dependencies:
   - pixel-office-assets 里程碑完成
   - android-app 与 dsbot-native-chat 已完成（连接、会话、feed 与聊天传输层可复用）
-  - electron-office-release 里程碑完成（不并行：完整 golden 集已在 electron-office-walk 冻结，处置表 Electron 列已核对，场景规格、像素资源与 golden 夹具已在 Electron 像素版验证）
   - offline-viewing 与 offline-outbox 均已归档（2026-12-10），其 chat-outbox、chat-offline-send-queue 与 offline-viewing 规格是像素聊天离线排队语义的依据
+  - electron-office-chat 里程碑完成（完整 golden 集已在 electron-office-walk 冻结，聊天、待处理卡片、房间对象、外壳与离线的处置表 Electron 列已核对）；不等 electron-office-manage 与 electron-office-release，可与之并行（按单写者规则在同一工作区串行提交）
 risks:
   - 小屏下的像素场景与右侧聊天面板需要自适应：房间内布局在窄屏可能要把聊天面板改为下方或抽屉，需在实现前确认
   - 离线复用既有 OfflineStore：须沿用按源隔离、不保存 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建
@@ -67,4 +68,5 @@ notes:
   - 2026-12-10 intake 决策：入口为设置开关切换主界面、返回键按三级导航逐级返回；渲染方式三端统一位图直写并关闭插值
   - 2026-12-10 第二轮 review 决策：移植不并行，Android 在 macos-pixel-office 全部完成后开始（android-pixel-scene 依赖 macos-pixel-write）；对等范围随桌面端补入的漏项同步扩大；android/core 不引入 javax.imageio，只读调色板索引原始位图
   - 2026-12-12 改向：移植基线由 Windows 与 macOS 原生改为 Electron 像素版；android-pixel-scene 依赖改为 electron-office-dist，golden 以 electron-office-walk 冻结的快照为准
+  - 2026-12-12 需求方确认：Android 在 electron-office-chat 完成后即可开始，不等管理与发布里程碑；管理类能力在 Android 由经典界面承载
 details: 技术形态：android/core 为不依赖 android.* 的纯 JVM Kotlin 模块，场景纯逻辑与协议解析下沉于此并以 android/gradlew -p android/core test 进入完整回归，只读调色板索引原始位图与帧清单、不引入 javax.imageio、不解码 PNG；android/app 为 Compose Material3 单 Activity 应用（applicationId work.keepwriting.dshanywhere），承载位图直写渲染（ImageBitmap）、HUD、像素风聊天与卡片，像素资源经 assets 由 app 层读出字节交给 core。golden 夹具与场景规格由 pixel-office-assets 提供，期望场景快照为 Electron 像素版在 electron-office-walk 冻结的同一份，Android 端只读不改。Electron 像素版已验收的行为即为移植基线；Android 是唯一同时保留经典界面与像素办公室的端，适用跨产品双界面交付规则。

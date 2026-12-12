@@ -28,6 +28,11 @@ intake_questions:
     context: 2026-12-12 改向：原生桌面只保留经典版、不再切换；Windows 已落地只读壳与聊天面板（windows/App 与 windows/Core 约 9k 行）。
     impact: 决定 Windows 原生代码库与回归中是否保留第二份场景实现。
     recommendation: 已确认（2026-12-12）：整体下线删除，移除开关、像素 UI、Core 场景逻辑及其测试与安装包内像素资源；场景逻辑由 Electron TS 重写并成为参考实现。
+  - id: retire-timing
+    question: Windows 像素代码何时下线？
+    context: Windows 像素代码在 1.17.0 发版之后才合入，git tag --contains ef37f0b 无结果，从未发给用户。
+    impact: 决定下线优先级与 Windows 经典版改动和像素代码纠缠的风险。
+    recommendation: 已确认（2026-12-12）：pixel-retarget-specs 归档后立即执行 windows-pixel-retire，排在 Electron 实现变更之前；下线无用户影响，不需要迁移提示。
 planned_changes: {}
 dependencies:
   - pixel-retarget-specs 已归档（像素办公室规范改向后再退役 Windows 原生像素要求）
@@ -45,4 +50,5 @@ notes:
   - 2026-12-10 intake 决策：离线只在状态条与面包屑提示、不在场景内画水印；M3b 与 M3d 不允许顺延，v1 与经典界面全量对等；渲染方式三端统一位图直写并关闭插值
   - 2026-12-10 第二轮 review 决策：漏项全部补入并新增 windows-pixel-side-chat 计划变更；事件驱动重绘与不可见暂停并入 windows-pixel-readonly-shell，无障碍与 I18n 改为逐变更验收；windows-pixel-readonly-shell 增加 pixel-specs-and-tech 依赖；完整 golden 集在 windows-pixel-walk 验收时冻结；移植不并行，macOS 在本里程碑全部完成后才开始
   - 2026-12-12 需求方改向：像素办公室合并到 Electron；本里程碑未开始的 8 个计划变更（walk、chat-rich、chat-interaction、side-chat、view-cards、room-objects、write-approvals、polish）已删除，范围迁入 electron-office-foundation 与 electron-office-chat；新增 windows-pixel-retire 下线已交付部分
+  - 2026-12-12 需求方确认：windows-pixel-retire 在 pixel-retarget-specs 归档后立即执行；像素代码从未发版（无任何 tag 包含 ef37f0b），下线无用户影响
 details: 范围只剩下线：windows-pixel-retire 依赖 pixel-retarget-specs。已归档的 windows-pixel-readonly-shell 与 windows-pixel-chat-core 是历史记录，其中 chat-outbox 对账语义作为 electron-office-chat-core 的行为参照。下线完成后本里程碑完成，可经 roadmap-archive 归档。

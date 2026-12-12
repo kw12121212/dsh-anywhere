@@ -47,17 +47,27 @@ intake_questions:
     question: 切换前如何保证 Linux 旧包照常发布？
     context: 需求方确认 Linux 只发像素版、切换发生在封版变更；切换前任何发版都会带出 Electron Linux 包。
     impact: 决定开发期间 Electron 像素代码如何与正式包共存。
-    recommendation: 代理推荐（2026-12-12，需求方可推翻）：像素办公室入口只在 npm run dev 与 e2e 中经开发期启动参数可达，打包默认入口与身份不变，由 electron-office-cutover 一次切换并删除门控；门控不是面向用户的切换开关。
+    recommendation: 已确认（2026-12-12）：像素办公室入口只在 npm run dev 与 e2e 中经开发期启动参数可达，打包默认入口与身份不变并由打包测试锁定，由 electron-office-cutover 一次切换并删除门控；门控不是面向用户的切换开关。
   - id: ipc-api-boundary
     question: 渲染页如何访问 DS-Bot API？
     context: Electron 安全标准要求渲染页无本地特权；会话 cookie 由 launch-token 换取，不得暴露给页面。
     impact: 决定连接层落点、cookie 边界与写端点的越权面。
-    recommendation: 推荐：请求只在主进程发出，cookie 留在主进程会话分区，渲染页经 contextBridge 调用按 tech/dsbot-api 登记端点生成的白名单；在 electron-office-connect 的 design 定稿。
+    recommendation: 已确认（2026-12-12）：请求只在主进程发出，cookie 留在主进程会话分区；preload 只暴露由脚本从 tech/dsbot-api 登记清单生成的白名单调用，生成结果由测试锁定；落在 electron-office-connect。
   - id: renderer-ui-stack
     question: 像素办公室渲染页用什么 UI 技术？
-    context: 现有渲染页为无框架原生 TS；像素版需要完整聊天、卡片与看板。
-    impact: 决定前端依赖、打包体积与测试方式。
-    recommendation: 推荐：场景用 Canvas 2D 位图直写，面板用原生 DOM 加 TS 组件，不引入运行时 UI 框架；若 design 认定需要轻量框架，须登记 tech/frontend-dependencies 并经 vite 打包进 out/，在 electron-office-connect 的 design 定稿。
+    context: 现有渲染页为无框架原生 TS；像素版需要完整聊天、十余种卡片与 7 组管理表单。
+    impact: 决定前端依赖、打包体积、可维护性与测试方式。
+    recommendation: 已确认（2026-12-12，修正规划时的无框架建议）：场景用 Canvas 2D 位图直写；面板引入一个轻量 UI 框架（Preact 或 Lit），经 vite 打包进 out/ 并登记 tech/frontend-dependencies，具体选型在 electron-office-connect 的 design 按体积与测试支持对比定稿。
+  - id: agent-sprites
+    question: Agent 在像素场景里是否画成小人？
+    context: 场景规格只定义了 Bot；成员 Agent 是群成员，DSH Agent 不参与已读也不属于团队成员。
+    impact: 决定场景规格、golden 夹具与 Agent 管理入口的呈现。
+    recommendation: 已确认（2026-12-12）：成员 Agent 按 Bot 同规则画成小人；DSH Agent 不画小人，只在 HUD 列表出现；由 pixel-retarget-specs 写入规格与夹具，electron-office-scene-core 与 electron-office-walk 实现并冻结快照。
+  - id: cross-product-lag
+    question: 跨产品同一变更交付在 Electron 建设期间怎么执行？
+    context: Electron 能力尚未建成时，经典版的改动无法在同一变更内让 Electron 达到同一能力。
+    impact: 决定建设期间经典版变更的范围与 Electron 待办的增长。
+    recommendation: 已确认（2026-12-12）：未建成的能力视为必然滞后，登记缺口并追加到对应 electron-office-* 计划变更；已建成（对应计划变更已归档）的能力严格同一变更交付；由 pixel-retarget-specs 写入 tech/pixel-office-exceptions。
 planned_changes: {}
 dependencies:
   - pixel-office-assets 里程碑已完成（像素图集、帧清单、场景规格、输入夹具、既有 MUST 逐条处置表与端点补登记就位）

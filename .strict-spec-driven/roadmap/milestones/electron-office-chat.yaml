@@ -17,7 +17,7 @@ scope:
     - 房间对象：白板任务看板（目标、状态、进度、受阻原因、最近备注，可加备注与取消）、便签墙群待办（勾选、增删、清已完成）、目标条群目标与阶段、群进度、群公告条、成员列表与各自状态；任务进度只在房间内可见
     - 写操作与审批卡片：管控类、Bot 提问、工具审批、密钥请求（按交付方式输入保护、不回显、不进日志）、连接器请求、学习审批、浏览器交接、show_view 关闭与作答、电脑操作请求（computer-app-answer 与 computer-stop）、模型失败修复卡（new-part、换模型、重试与找回会话）、邮件发送确认（mail-send-answer）；只读宿主下写入口禁用并提示
     - 打磨：代码合成 8-bit 音效（静音开关在设置页）、渲染与性能复核、无障碍与 I18n 最终走查；无障碍与 I18n 同时是每个计划变更的验收项
-    - 离线（新增本地存储）：行为对齐 specs/windows-app.yaml 的 windows-offline-viewing、windows-offline-auto-reconnect、windows-offline-send-queue、windows-offline-media-cache、windows-offline-cache-management、windows-offline-search；存储引擎在 electron-office-offline 的 design 定稿并登记 tech/state-persistence；离线只在状态条与面包屑提示
+    - 离线（新增本地存储）：行为对齐 specs/windows-app.yaml 的 windows-offline-viewing、windows-offline-auto-reconnect、windows-offline-send-queue、windows-offline-media-cache、windows-offline-cache-management、windows-offline-search；存储引擎优先 Node 内置 node:sqlite，不可用时退回 better-sqlite3（2026-12-12 确认），登记 tech/state-persistence；离线只在状态条与面包屑提示
   out:
     - 产品身份切换、移除远程网页外壳、Windows 与 macOS 的 Electron 打包与发布（由 electron-office-release 承接）
     - 沙箱 HTML 卡内容的像素风重绘
@@ -54,6 +54,11 @@ intake_questions:
     context: 自绘场景画水印会破坏风格，只在状态条提示可能被忽略。
     impact: 影响离线场景视觉一致性。
     recommendation: 已确认（2026-12-10，改向后沿用）：只在状态条与面包屑提示离线，不在像素场景内画水印。
+  - id: storage-and-sandbox
+    question: 离线存储引擎与沙箱 HTML 卡宿主怎么定？
+    context: Electron 新增离线存储需过 asar、fuses 与三平台打包；沙箱卡须隔离于 IPC 与 cookie。
+    impact: 决定 electron-office-offline 与 electron-office-chat-rich 的技术路线。
+    recommendation: 已确认（2026-12-12）：存储优先 node:sqlite（先验证 Electron 45 内置 Node 可用），不可用时退回 better-sqlite3；沙箱卡用独立非持久化分区、无 preload，WebContentsView 与 sandbox iframe 二选一以卡片无法触达 IPC 与 cookie 为判据并由 e2e 断言。
 planned_changes: {}
 dependencies:
   - electron-office-foundation 里程碑完成（连接层、白名单 IPC、只读骨架、走动串门与完整 golden 集）
