@@ -32,12 +32,17 @@ type DailyCount struct {
 	Normal int `json:"normal"`
 }
 
-// BranchRecord 是未批准分支的登记（创建时间供 3 天留存标注）。
+// BranchRecord 是分支的生命周期登记（创建时间供 3 天留存标注）。
+// base_commit/branch_tip/merged_at 是状态对账新增的可选字段：一律 omitempty，
+// 旧 state 缺字段零值兼容，旧二进制忽略未知字段，零值不落盘（幂等字节一致依据）。
 type BranchRecord struct {
 	CreatedAt    string `json:"created_at"`
 	Issue        string `json:"issue"`
 	Approved     bool   `json:"approved"`
 	LastFlowDate string `json:"last_flow_date"` // 该 issue 最近一次计入当日配额的日期
+	BaseCommit   string `json:"base_commit,omitempty"` // -b 新建分支路径记录的建分支前 dev HEAD（对账分叉守卫基点）
+	BranchTip    string `json:"branch_tip,omitempty"`  // 末端提交一级解析来源（对账读取）
+	MergedAt     string `json:"merged_at,omitempty"`   // 对账判定的合并时间（提交时间）
 }
 
 // newState 空状态。

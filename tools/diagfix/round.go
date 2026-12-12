@@ -134,8 +134,9 @@ func runRound(opts RoundOptions) error {
 		fmt.Println(string(out))
 		return nil
 	}
-	// 更新簇状态表（四态转移基准）+ 结论记录
-	updateClusterStates(st, clusters, rep, now)
+	// 更新簇状态表（四态转移基准）+ 结论记录；abandonedBranches 是对账输出的已放弃
+	// 分支集合（t1 先收参，防回退守卫 t2 实装）
+	updateClusterStates(st, clusters, rep, now, nil)
 	reportDir, err := writeReportFiles(dir, rep, sel)
 	if err != nil {
 		return fmt.Errorf("写报告失败: %w", err)
@@ -168,7 +169,9 @@ func runRound(opts RoundOptions) error {
 }
 
 // updateClusterStates 更新簇状态表：首末时间、本轮四态、结论与冷却时间戳。
-func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.Time) {
+// abandonedBranches 是 reconcileState 输出的已放弃分支集合（refs 不在且未判出已合
+// 入）；防回退守卫（t2 实装）据其放行被放弃分支的簇降级回池。
+func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.Time, abandonedBranches []string) {
 	byFp := map[string]*ReportEntry{}
 	for i := range rep.Entries {
 		byFp[rep.Entries[i].Fingerprint] = &rep.Entries[i]

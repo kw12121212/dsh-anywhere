@@ -88,6 +88,7 @@ type Report struct {
 	Entries         []ReportEntry       `json:"entries"`
 	Selected        *SelectedInfo       `json:"selected"`
 	PendingBranches []PendingBranchInfo `json:"pending_branches"`
+	Reconciled      []ReconcileAction   `json:"reconciled,omitempty"` // 本轮状态对账动作（零动作不渲染不落键）
 }
 
 // SelectedInfo 是本轮选中（0 或 1）。
@@ -101,13 +102,16 @@ type SelectedInfo struct {
 
 // roundStatus 四态转移（state.json 簇状态表驱动）：
 // state 无记录 → new；fix-attempt 本轮回填且有证据 → fixed-observing；
+// branchMerged（分支记录已批准且 merged_at 可解析）→ 每轮从 git 事实推导
+// fixed-observing，仅修后新事件晚于 max(merged_at, FixedAt) 才转 recurring（t2 实装）；
 // 上一态 fixed-observing 且本轮又有新事件 → recurring（仅当分支已获批合并——
 // 未批准分支的簇不因现网新事件复发重选撞自己的 worktree，批准后复发才回池）；
 // 其余 → observing-<N>d。
-func roundStatus(c *Cluster, cs *ClusterState, fixAttempted bool, branchUnapproved bool, now time.Time) string {
+func roundStatus(c *Cluster, cs *ClusterState, fixAttempted bool, branchMerged bool, mergedAt string, branchUnapproved bool, now time.Time) string {
 	if fixAttempted {
 		return "fixed-observing"
 	}
+	// branchMerged 分支（每轮推导固定与 max(merged_at, FixedAt) 复发判定）：t2 实装
 	if cs == nil {
 		return "new"
 	}
@@ -226,7 +230,7 @@ func validateFixAttempt(repo string, fa *FixAttempt, rules Rules) (ok bool, devi
 
 // buildEntry 组装单簇条目。
 func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, locations []Location,
-	fa *FixAttempt, faValid bool, faReason string, branchUnapproved bool, rules Rules, now time.Time) ReportEntry {
+	fa *FixAttempt, faValid bool, faReason string, branchMerged bool, mergedAt string, branchUnapproved bool, rules Rules, now time.Time) ReportEntry {
 	e := ReportEntry{
 		DiagID:             c.RepresentID,
 		Kind:               c.Kind,
@@ -249,7 +253,7 @@ func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, 
 		}
 	}
 	// 四态（未批准分支的簇不转 recurring）
-	e.RoundStatus = roundStatus(c, cs, faValid, branchUnapproved, now)
+	e.RoundStatus = roundStatus(c, cs, faValid, branchMerged, mergedAt, branchUnapproved, now)
 
 	isSelected := sel != nil && sel.Cluster.Fingerprint == c.Fingerprint
 
@@ -413,7 +417,7 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 				branchUnapproved = true
 			}
 		}
-		entry := buildEntry(c, info, cs, sel, locations, fa, faValid, faReason, branchUnapproved, rules, now)
+		entry := buildEntry(c, info, cs, sel, locations, fa, faValid, faReason, false, "", branchUnapproved, rules, now)
 		if info.Class == ClassDefect && !info.HasCurrentVersion {
 			// stale 簇不应到这里（分诊已归类），防御性处理
 			entry.Verdict = "suggest-observe"

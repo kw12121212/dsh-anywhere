@@ -740,3 +740,484 @@ func TestRoundNoNotifyForceMutex(t *testing.T) {
 		t.Errorf("互斥拒绝不得产生任何副作用（状态目录 %s 不应存在）", stateDir)
 	}
 }
+
+// --- 以下为状态对账（diagfix-state-reconcile t1）的集成用例：走完整 runRound，
+// 断言对账自愈、防回退守卫、FixedAt 收紧、守卫放行与重置。时间锚定策略：预置
+// rec.CreatedAt 用真实过去（now-96h），git 提交不控时间（真实现在 > CreatedAt），
+// 需要精确先后时用 rcGitAt 显式锚定，避免秒级并列的严格「晚于」失败。
+
+// rcWriteFixAttempt 往 worktree 回填有效 fix-attempt.json（validateFixAttempt 可过的完整形态）。
+func rcWriteFixAttempt(t *testing.T, wt, issue string) {
+	t.Helper()
+	rel := "android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt"
+	fa := FixAttempt{
+		DiagID:        issue,
+		Locations:     []Location{{File: rel, Line: 5}},
+		RootCause:     "越界访问",
+		ChangeSummary: "加边界检查",
+		Risk:          "低",
+		ChangedFiles:  []string{rel},
+		TestEvidence: TestEvidence{
+			BeforeFail: CommandOutput{Command: "gradle test", Output: "FAIL"},
+			AfterPass:  CommandOutput{Command: "gradle test", Output: "PASS"},
+		},
+		DeviceVerification: &DeviceVerificationReport{
+			VerifierModel: "AVD api31", VerifierAPI: 31, OriginModel: "AVD api31", OriginAPI: 31,
+			Steps: "启动应用并复现操作路径", OriginReproduced: false,
+		},
+	}
+	b, err := json.Marshal(fa)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(wt, "fix-attempt.json"), b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// rcLoadOnlyCluster 加载 state 并返回唯一簇的指纹与状态行（夹具快照恒单簇）。
+func rcLoadOnlyCluster(t *testing.T, dir string) (string, *ClusterState) {
+	t.Helper()
+	st, err := loadState(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Clusters) != 1 {
+		t.Fatalf("夹具应恰 1 个簇，实际 %d", len(st.Clusters))
+	}
+	for fp, cs := range st.Clusters {
+		return fp, cs
+	}
+	return "", nil
+}
+
+// rcReadReport 读当日 report.json。
+func rcReadReport(t *testing.T, dir string) *Report {
+	t.Helper()
+	today := time.Now().Format("2006-01-02")
+	b, err := os.ReadFile(filepath.Join(dir, "reports", today, "report.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rep Report
+	if err := json.Unmarshal(b, &rep); err != nil {
+		t.Fatal(err)
+	}
+	return &rep
+}
+
+// mustBranchRecord 读 state 里指定分支记录（不存在则 Fatal）。
+func mustBranchRecord(t *testing.T, dir, branch string) *BranchRecord {
+	t.Helper()
+	st, err := loadState(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec, ok := st.Branches[branch]
+	if !ok {
+		t.Fatalf("state 缺分支记录 %s", branch)
+	}
+	return rec
+}
+
+// --- 用例 6（验收 1 现场，锁变异一）：approved=false+分支已删+commit 在 dev+簇在
+// 快照中 → 跑一轮后报告不列该分支、该簇不被选中、approved 变 true、report 含对账节。
+func TestRoundHealsStaleBranch(t *testing.T) {
+	repo := roundRepo(t)
+	dir := stateDir(repo)
+	issue := rcIssue("eeee7777")
+	branch := "fix/diag-eeee7777"
+	rcCommit(t, repo, "android/app/src/main/kotlin/work/keepwriting/dshanywhere/Hotfix.kt", "// fix\n",
+		"fix: RoomChatPage 崩溃（pca eeee7777）", time.Now())
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	st := newState()
+	st.Branches[branch] = &BranchRecord{CreatedAt: time.Now().Add(-96 * time.Hour).Format(time.RFC3339), Issue: issue}
+	if err := saveState(filepath.Join(dir, "state.json"), st); err != nil {
+		t.Fatal(err)
+	}
+	snap := rcSnapshotFile(t, "", rcSnapIssueOf(issue, "1.13.0", time.Now().Add(-48*time.Hour)))
+	opts := RoundOptions{Repo: repo, FromSnapshot: snap, NoNotify: true}
+	if err := runRound(opts); err != nil {
+		t.Fatalf("round 失败: %v", err)
+	}
+	st2, err := loadState(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := st2.Branches[branch]
+	if rec == nil || !rec.Approved || rec.MergedAt == "" {
+		t.Fatalf("一轮应对账自愈: %+v", rec)
+	}
+	rep := rcReadReport(t, dir)
+	for _, p := range rep.PendingBranches {
+		if p.Branch == branch {
+			t.Fatalf("已合入分支不得再列待处置: %+v", rep.PendingBranches)
+		}
+	}
+	if rep.Selected != nil && rep.Selected.Issue == issue {
+		t.Fatalf("已合入簇不得被重选: %+v", rep.Selected)
+	}
+	md, err := os.ReadFile(filepath.Join(dir, "reports", time.Now().Format("2006-01-02"), "report.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(md), "状态对账") {
+		t.Fatalf("report.md 应含状态对账节:\n%s", md)
+	}
+}
+
+// --- 用例 7（验收 3+末轮改 2，锁变异二）：suggest-merge/fixed-observing 簇删 worktree
+// 与 fix-attempt 后重跑 → cs.LastVerdict 保持 suggest-merge、cs.LastStatus 保持
+// fixed-observing 不回退，且簇不被重选。前提（终审建议②）：分支已合入 dev
+//（approved=false 待对账自愈）且 refs/heads 已删，仅删 worktree 与 fix-attempt.json。
+// 报告行不断言（守卫只管 state 不改报告行，属预期）。
+func TestRoundFixedClusterSurvivesWorktreeDeletion(t *testing.T) {
+	repo := roundRepo(t)
+	dir := stateDir(repo)
+	issue := rcIssue("ffff8888")
+	branch := "fix/diag-ffff8888"
+	snap := rcSnapshotFile(t, "", rcSnapIssueOf(issue, "1.13.0", time.Now().Add(-48*time.Hour)))
+	opts := RoundOptions{Repo: repo, FromSnapshot: snap, NoNotify: true}
+	// 轮1：选中，建 worktree 与分支
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮1 失败: %v", err)
+	}
+	if _, _ = rcLoadOnlyCluster(t, dir); false {
+		_ = ""
+	}
+	wt := filepath.Join(dir, "worktrees", "fix-"+issue[:8])
+	rcWriteFixAttempt(t, wt, issue)
+	// 轮2：建议合并
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮2 失败: %v", err)
+	}
+	fp, cs2 := rcLoadOnlyCluster(t, dir)
+	if cs2.LastVerdict != "suggest-merge" || cs2.LastStatus != "fixed-observing" {
+		t.Fatalf("轮2 应 suggest-merge/fixed-observing: %+v", cs2)
+	}
+	created, err := time.Parse(time.RFC3339, mustBranchRecord(t, dir, branch).CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 模拟修复提交 + 合并 + 收尾删（分支已合入 dev、refs 已删，仅留对账自愈路径）
+	rcCommit(t, wt, "android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt", "// fixed\n",
+		"fix: 修复 fix/diag-ffff8888", time.Now())
+	rcGitAt(t, repo, created.Add(5*time.Minute), "merge", "--no-ff", branch, "-m", "merge fix/diag-ffff8888（pca ffff8888）")
+	rcGit(t, repo, "worktree", "remove", "--force", wt)
+	rcGit(t, repo, "branch", "-D", branch)
+	// 轮3：对账自愈 + 守卫保持
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮3 失败: %v", err)
+	}
+	_, cs3 := rcLoadOnlyCluster(t, dir)
+	_ = fp
+	if cs3.LastVerdict != "suggest-merge" {
+		t.Fatalf("删 worktree 后 LastVerdict 不得回退（M2 根因）: %+v", cs3)
+	}
+	if cs3.LastStatus != "fixed-observing" {
+		t.Fatalf("删 worktree 后 LastStatus 不得回退: %+v", cs3)
+	}
+	rep := rcReadReport(t, dir)
+	if rep.Selected != nil && rep.Selected.Issue == issue {
+		t.Fatalf("已修簇不得被重选: %+v", rep.Selected)
+	}
+	st3, err := loadState(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if rec := st3.Branches[branch]; rec == nil || !rec.Approved {
+		t.Fatalf("轮3 对账应自愈 approved: %+v", rec)
+	}
+}
+
+// --- 用例 8（锁变异八）：已合入簇 roundStatus 按 max(merged_at, FixedAt) 判复发；
+// 被动观察轮 FixedAt 不被推进到次日 now；recurring 回池可重选。
+func TestRoundMergedClusterRecurringAfterMerge(t *testing.T) {
+	now := time.Now()
+	mergedAt := now.Add(-48 * time.Hour).Format(time.RFC3339)
+	cs := &ClusterState{LastStatus: "fixed-observing", LastVerdict: "suggest-merge",
+		FixedAt: now.Add(-24 * time.Hour).Format(time.RFC3339)}
+	// a) 事件晚于 max(merged_at, FixedAt) → recurring
+	cLate := &Cluster{Fingerprint: "fp", LastSeen: now.Add(-time.Hour)}
+	if got := roundStatus(cLate, cs, false, true, mergedAt, false, now); got != "recurring" {
+		t.Fatalf("事件晚于 max(merged_at, FixedAt) 应 recurring，实际 %s", got)
+	}
+	// b) 事件早于 → fixed-observing
+	cOld := &Cluster{Fingerprint: "fp", LastSeen: now.Add(-72 * time.Hour)}
+	if got := roundStatus(cOld, cs, false, true, mergedAt, false, now); got != "fixed-observing" {
+		t.Fatalf("事件早于 max(merged_at, FixedAt) 应 fixed-observing，实际 %s", got)
+	}
+	// c) 边界：晚于 merged_at 但早于 FixedAt → fixed-observing
+	csMid := &ClusterState{LastStatus: "fixed-observing", LastVerdict: "suggest-merge",
+		FixedAt: now.Add(-24 * time.Hour).Format(time.RFC3339)}
+	cMid := &Cluster{Fingerprint: "fp", LastSeen: now.Add(-30 * time.Hour)}
+	if got := roundStatus(cMid, csMid, false, true, mergedAt, false, now); got != "fixed-observing" {
+		t.Fatalf("晚于 merged_at 早于 FixedAt 应 fixed-observing，实际 %s", got)
+	}
+	// d) 终审阻塞 2：已合入簇（LastVerdict 非 suggest-merge，守卫不跳）无新事件的次日重跑，
+	// cs.FixedAt 不被推进到次日 now（被动观察轮不刷新）
+	csPassive := &ClusterState{LastStatus: "fixed-observing", LastVerdict: "suggest-observe",
+		FixedAt: now.Add(-24 * time.Hour).Format(time.RFC3339)}
+	st := newState()
+	st.Clusters["fp"] = csPassive
+	rep := &Report{Entries: []ReportEntry{{Fingerprint: "fp", RoundStatus: "fixed-observing",
+		Verdict: "suggest-observe", Triage: &TriageInfo{Class: ClassDefect}}}}
+	c := &Cluster{Fingerprint: "fp", LastSeen: now.Add(-72 * time.Hour)}
+	updateClusterStates(st, []*Cluster{c}, rep, now.Add(24*time.Hour), nil)
+	if got, err := time.Parse(time.RFC3339, csPassive.FixedAt); err != nil || !got.Equal(now.Add(-24 * time.Hour)) {
+		t.Fatalf("被动观察轮不得刷新 FixedAt（终审阻塞 2）: %q", csPassive.FixedAt)
+	}
+	// e) recurring 回池可重选
+	stPool := newState()
+	stPool.Clusters["fp"] = &ClusterState{LastStatus: "recurring", LastVerdict: "suggest-observe", VerdictAt: now.Add(-48 * time.Hour).Format(time.RFC3339)}
+	rules, err := loadRules("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	triaged := map[string]*TriageInfo{"fp": {Class: ClassDefect, Severity: "block", HasCurrentVersion: true}}
+	sel := selectIssue([]*Cluster{cLate}, triaged, stPool, rules, "1.13.0", now)
+	if sel == nil || sel.Cluster.Fingerprint != "fp" {
+		t.Fatalf("recurring 簇应回池被重选: %+v", sel)
+	}
+}
+
+// --- 用例 12（预审 M2+第三轮改 2，锁变异四）：未合入簇连跑 3 轮（不删 worktree）
+// state 的 LastVerdict 与 LastStatus 两字段连续 3 轮不变（不出现半回退），簇不被重选。
+func TestRoundVerdictStableAcrossRounds(t *testing.T) {
+	repo := roundRepo(t)
+	dir := stateDir(repo)
+	issue := rcIssue("aaaa9999")
+	branch := "fix/diag-aaaa9999"
+	snap := rcSnapshotFile(t, "", rcSnapIssueOf(issue, "1.13.0", time.Now().Add(-48*time.Hour)))
+	opts := RoundOptions{Repo: repo, FromSnapshot: snap, NoNotify: true}
+	// 轮1：选中建 worktree
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮1 失败: %v", err)
+	}
+	wt := filepath.Join(dir, "worktrees", "fix-"+issue[:8])
+	rcWriteFixAttempt(t, wt, issue)
+	// 轮2：建议合并
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮2 失败: %v", err)
+	}
+	// 轮3/4/5：连跑（未合入：分支 refs 在、无合并证据 → 守卫全程保护）
+	for i := 3; i <= 5; i++ {
+		if err := runRound(opts); err != nil {
+			t.Fatalf("轮%d 失败: %v", i, err)
+		}
+		_, cs := rcLoadOnlyCluster(t, dir)
+		if cs.LastVerdict != "suggest-merge" {
+			t.Fatalf("轮%d LastVerdict 回退（M2 半回退形态）: %+v", i, cs)
+		}
+		if cs.LastStatus != "fixed-observing" {
+			t.Fatalf("轮%d LastStatus 回退: %+v", i, cs)
+		}
+		rep := rcReadReport(t, dir)
+		if rep.Selected != nil && rep.Selected.Issue == issue {
+			t.Fatalf("轮%d 已修簇不得被重选: %+v", i, rep.Selected)
+		}
+	}
+	_ = branch
+}
+
+// --- 用例 14（预审 S2+终审阻塞 3，锁 matchClusterBranch 统一）：簇 RepresentID 漂移
+// 到另一 issue，但 issue 集合含分支记录的 Issue → 仍命中固定；走完整 runRound——
+// 落盘 cs.LastStatus 与报告行均为 fixed-observing，branchMerged 与 branchUnapproved
+// 都经 matchClusterBranch 命中（防同层口径分叉）。
+func TestReconcileClusterMatchAnyIssue(t *testing.T) {
+	repo := roundRepo(t)
+	dir := stateDir(repo)
+	issueA := rcIssue("bbbb1111")
+	issueB := rcIssue("cccc2222")
+	branch := "fix/diag-bbbb1111"
+	// dev 上有含「pca bbbb1111」的提交
+	rcCommit(t, repo, "android/app/src/main/kotlin/work/keepwriting/dshanywhere/MatchFix.kt", "// fix\n",
+		"fix: 修复（pca bbbb1111）", time.Now())
+	// 预置未批准记录（分支 refs 不在；超 3 天）
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	st := newState()
+	st.Branches[branch] = &BranchRecord{CreatedAt: time.Now().Add(-96 * time.Hour).Format(time.RFC3339), Issue: issueA}
+	if err := saveState(filepath.Join(dir, "state.json"), st); err != nil {
+		t.Fatal(err)
+	}
+	// 簇含 A（事件旧）与 B（事件新）→ RepresentID=B（漂移形态）；同指纹并簇
+	snap := rcSnapshotFile(t, "",
+		rcSnapIssueOf(issueA, "1.13.0", time.Now().Add(-48*time.Hour)),
+		rcSnapIssueOf(issueB, "1.13.0", time.Now().Add(-time.Hour)))
+	opts := RoundOptions{Repo: repo, FromSnapshot: snap, NoNotify: true}
+	if err := runRound(opts); err != nil {
+		t.Fatalf("round 失败: %v", err)
+	}
+	fp, cs := rcLoadOnlyCluster(t, dir)
+	if cs.LastStatus != "fixed-observing" {
+		t.Fatalf("RepresentID 漂移簇仍应对账固定: %+v", cs)
+	}
+	rep := rcReadReport(t, dir)
+	var row *ReportEntry
+	for i := range rep.Entries {
+		if rep.Entries[i].Fingerprint == fp {
+			row = &rep.Entries[i]
+		}
+	}
+	if row == nil {
+		t.Fatal("报告缺该簇条目")
+	}
+	if row.RoundStatus != "fixed-observing" {
+		t.Fatalf("报告行应 branchMerged 推导 fixed-observing（generateReport 同口径）: %+v", row)
+	}
+	for _, p := range rep.PendingBranches {
+		if p.Branch == branch {
+			t.Fatalf("漂移簇的分支不得再列待处置: %+v", rep.PendingBranches)
+		}
+	}
+	if rep.Selected != nil && rep.Selected.Issue == issueA {
+		t.Fatalf("已合入簇不得被重选: %+v", rep.Selected)
+	}
+}
+
+// --- 用例 18（第三轮改 3+末轮改，锁守卫放行口）：现实放弃场景全程重演——
+// -b 新建分支→提交修复→回填 fix-attempt→删分支与 worktree→不合并；此后 refs 不在、
+// branch_tip 为空、无已知末端、对账三级均未判出已合入 → 守卫放行：LastVerdict 回
+// suggest-observe、LastStatus 回 observing、簇回池可被重选。
+func TestRoundAbandonedBranchDowngradesToPool(t *testing.T) {
+	repo := roundRepo(t)
+	dir := stateDir(repo)
+	issue := rcIssue("dddd3333")
+	branch := "fix/diag-dddd3333"
+	snap := rcSnapshotFile(t, "", rcSnapIssueOf(issue, "1.13.0", time.Now().Add(-48*time.Hour)))
+	opts := RoundOptions{Repo: repo, FromSnapshot: snap, NoNotify: true}
+	// 轮1：选中，-b 建分支与 worktree
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮1 失败: %v", err)
+	}
+	wt := filepath.Join(dir, "worktrees", "fix-"+issue[:8])
+	// 提交修复到分支
+	rcCommit(t, wt, "android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt", "// fixed\n",
+		"fix: 修复 fix/diag-dddd3333", time.Now())
+	// 回填 fix-attempt
+	rcWriteFixAttempt(t, wt, issue)
+	// 轮2：建议合并
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮2 失败: %v", err)
+	}
+	fp, cs2 := rcLoadOnlyCluster(t, dir)
+	if cs2.LastVerdict != "suggest-merge" {
+		t.Fatalf("轮2 应 suggest-merge: %+v", cs2)
+	}
+	// 删分支与 worktree（不合并）——现实放弃形态
+	rcGit(t, repo, "worktree", "remove", "--force", wt)
+	rcGit(t, repo, "branch", "-D", branch)
+	// 轮3：对账三级未命中 → 已放弃集合 → 守卫放行降级
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮3 失败: %v", err)
+	}
+	_, cs3 := rcLoadOnlyCluster(t, dir)
+	if cs3.LastVerdict != "suggest-observe" {
+		t.Fatalf("已放弃分支的簇应守卫放行回 suggest-observe: %+v", cs3)
+	}
+	if !strings.HasPrefix(cs3.LastStatus, "observing") {
+		t.Fatalf("已放弃分支的簇 LastStatus 应回 observing: %+v", cs3)
+	}
+	_ = fp
+	// 轮4：回池可被重选
+	if err := runRound(opts); err != nil {
+		t.Fatalf("轮4 失败: %v", err)
+	}
+	rep := rcReadReport(t, dir)
+	if rep.Selected == nil || rep.Selected.Issue != issue {
+		t.Fatalf("已放弃簇应回池被重选: %+v", rep.Selected)
+	}
+}
+
+// --- 用例 19（第三轮改 4）：合并后真复发〔事件晚于 max(merged_at, FixedAt)〕→
+// recurring 回池 → 重选 → prepareWorktree -b 重置旧记录〔新 CreatedAt、approved=false、
+// 清空 merged_at/branch_tip、base_commit=新 dev HEAD〕，branchMerged 不再按旧
+// merged_at 推导 fixed-observing，重选循环终止。
+func TestRoundRecurAfterMergeReselectResetsRecord(t *testing.T) {
+	repo := roundRepo(t)
+	dir := stateDir(repo)
+	issue := rcIssue("eeee4444")
+	branch := "fix/diag-eeee4444"
+	snap1 := rcSnapshotFile(t, "", rcSnapIssueOf(issue, "1.13.0", time.Now().Add(-48*time.Hour)))
+	opts1 := RoundOptions{Repo: repo, FromSnapshot: snap1, NoNotify: true}
+	// 轮1：选中，建 worktree
+	if err := runRound(opts1); err != nil {
+		t.Fatalf("轮1 失败: %v", err)
+	}
+	wt := filepath.Join(dir, "worktrees", "fix-"+issue[:8])
+	// 提交修复到分支
+	rcCommit(t, wt, "android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt", "// fixed\n",
+		"fix: 修复 fix/diag-eeee4444", time.Now())
+	// 回填 fix-attempt
+	rcWriteFixAttempt(t, wt, issue)
+	// 轮2：建议合并
+	if err := runRound(opts1); err != nil {
+		t.Fatalf("轮2 失败: %v", err)
+	}
+	fp, cs2 := rcLoadOnlyCluster(t, dir)
+	if cs2.LastVerdict != "suggest-merge" {
+		t.Fatalf("轮2 应 suggest-merge: %+v", cs2)
+	}
+	fixedAt, err := time.Parse(time.RFC3339, cs2.FixedAt)
+	if err != nil {
+		t.Fatalf("轮2 应写 FixedAt: %q", cs2.FixedAt)
+	}
+	created, err := time.Parse(time.RFC3339, mustBranchRecord(t, dir, branch).CreatedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 合并 + 收尾删（merge commit 时间显式锚定 created+5min，保证晚于 CreatedAt）
+	rcGitAt(t, repo, created.Add(5*time.Minute), "merge", "--no-ff", branch, "-m", "merge fix/diag-eeee4444（pca eeee4444）")
+	rcGit(t, repo, "worktree", "remove", "--force", wt)
+	rcGit(t, repo, "branch", "-D", branch)
+	// snapshot2：真复发——新事件晚于 max(merged_at=created+5min, FixedAt=轮2 now)
+	snap2 := rcSnapshotFile(t, "", rcSnapIssueOf(issue, "1.13.0", fixedAt.Add(2*time.Hour)))
+	opts2 := RoundOptions{Repo: repo, FromSnapshot: snap2, NoNotify: true}
+	// 轮3：对账自愈 + recurring（守卫放行）
+	if err := runRound(opts2); err != nil {
+		t.Fatalf("轮3 失败: %v", err)
+	}
+	_, cs3 := rcLoadOnlyCluster(t, dir)
+	_ = fp
+	if cs3.LastStatus != "recurring" {
+		t.Fatalf("合并后真复发应 recurring: %+v", cs3)
+	}
+	if rec := mustBranchRecord(t, dir, branch); !rec.Approved || rec.MergedAt == "" {
+		t.Fatalf("轮3 对账应自愈: %+v", rec)
+	}
+	if rep3 := rcReadReport(t, dir); rep3.Selected != nil && rep3.Selected.Issue == issue {
+		t.Fatalf("轮3 簇已固定不得被选中（对账 pin 闸门）: %+v", rep3.Selected)
+	}
+	// 轮4：回池重选 → -b 新建路径重置旧记录
+	if err := runRound(opts2); err != nil {
+		t.Fatalf("轮4 失败: %v", err)
+	}
+	rec4 := mustBranchRecord(t, dir, branch)
+	if rec4.Approved {
+		t.Fatal("重置后 approved 应为 false（新生命周期）")
+	}
+	if rec4.MergedAt != "" || rec4.BranchTip != "" {
+		t.Fatalf("重置应清空 merged_at 与 branch_tip: %+v", rec4)
+	}
+	if rec4.BaseCommit == "" {
+		t.Fatal("重置应写新 base_commit")
+	}
+	if want := strings.TrimSpace(rcGit(t, repo, "rev-parse", "dev")); rec4.BaseCommit != want {
+		t.Fatalf("base_commit 应为当前 dev HEAD %s，实际 %s", want, rec4.BaseCommit)
+	}
+	rep4 := rcReadReport(t, dir)
+	if rep4.Selected == nil || rep4.Selected.Issue != issue {
+		t.Fatalf("复发簇应回池被重选: %+v", rep4.Selected)
+	}
+	for i := range rep4.Entries {
+		if rep4.Entries[i].Fingerprint == fp {
+			if rep4.Entries[i].RoundStatus == "fixed-observing" {
+				t.Fatalf("重置后不得再按旧 merged_at 推导 fixed-observing: %+v", rep4.Entries[i])
+			}
+		}
+	}
+}
