@@ -470,9 +470,26 @@ func TestGuardsPendingBranchesRendered(t *testing.T) {
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
 	pca := diagserveStub(t)
 	notifyStubHome(t, "")
-	// 预置一条 5 天前的未批准分支登记与真实 git 分支
+	// 预置一条 5 天前的未批准分支登记与真实 git 分支；分支带一个未合并提交——
+	// 真实的未修完分支形态（tip 非 dev 祖先、消息无短号模式），状态对账三级均
+	// 未判出已合入，保持 approved=false 继续列待处置（unchanged_behavior）
 	staleBranch := "fix/diag-99999999"
 	if _, err := runGit(repo, "branch", staleBranch, "dev"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(repo, "checkout", staleBranch); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "stale-fixture.txt"), []byte("stale\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(repo, "add", "stale-fixture.txt"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(repo, "commit", "-m", "wip: stale fixture（未完成不触发对账命中）"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runGit(repo, "checkout", "dev"); err != nil {
 		t.Fatal(err)
 	}
 	st := newState()
@@ -871,7 +888,7 @@ func TestRoundHealsStaleBranch(t *testing.T) {
 // --- 用例 7（验收 3+末轮改 2，锁变异二）：suggest-merge/fixed-observing 簇删 worktree
 // 与 fix-attempt 后重跑 → cs.LastVerdict 保持 suggest-merge、cs.LastStatus 保持
 // fixed-observing 不回退，且簇不被重选。前提（终审建议②）：分支已合入 dev
-//（approved=false 待对账自愈）且 refs/heads 已删，仅删 worktree 与 fix-attempt.json。
+// （approved=false 待对账自愈）且 refs/heads 已删，仅删 worktree 与 fix-attempt.json。
 // 报告行不断言（守卫只管 state 不改报告行，属预期）。
 func TestRoundFixedClusterSurvivesWorktreeDeletion(t *testing.T) {
 	repo := roundRepo(t)
@@ -966,7 +983,7 @@ func TestRoundMergedClusterRecurringAfterMerge(t *testing.T) {
 		Verdict: "suggest-observe", Triage: &TriageInfo{Class: ClassDefect}}}}
 	c := &Cluster{Fingerprint: "fp", LastSeen: now.Add(-72 * time.Hour)}
 	updateClusterStates(st, []*Cluster{c}, rep, now.Add(24*time.Hour), nil)
-	if got, err := time.Parse(time.RFC3339, csPassive.FixedAt); err != nil || !got.Equal(now.Add(-24 * time.Hour)) {
+	if got, err := time.Parse(time.RFC3339, csPassive.FixedAt); err != nil || got.Unix() != now.Add(-24*time.Hour).Unix() {
 		t.Fatalf("被动观察轮不得刷新 FixedAt（终审阻塞 2）: %q", csPassive.FixedAt)
 	}
 	// e) recurring 回池可重选
@@ -1149,8 +1166,8 @@ func TestRoundRecurAfterMergeReselectResetsRecord(t *testing.T) {
 		t.Fatalf("轮1 失败: %v", err)
 	}
 	wt := filepath.Join(dir, "worktrees", "fix-"+issue[:8])
-	// 提交修复到分支
-	rcCommit(t, wt, "android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt", "// fixed\n",
+	// 提交修复到分支（新文件：不覆盖 RoomChatPage.kt——合并后簇定位仍按其帧行号找文件）
+	rcCommit(t, wt, "android/app/src/main/kotlin/work/keepwriting/dshanywhere/RecurFix.kt", "// fixed\n",
 		"fix: 修复 fix/diag-eeee4444", time.Now())
 	// 回填 fix-attempt
 	rcWriteFixAttempt(t, wt, issue)
@@ -1192,7 +1209,19 @@ func TestRoundRecurAfterMergeReselectResetsRecord(t *testing.T) {
 	if rep3 := rcReadReport(t, dir); rep3.Selected != nil && rep3.Selected.Issue == issue {
 		t.Fatalf("轮3 簇已固定不得被选中（对账 pin 闸门）: %+v", rep3.Selected)
 	}
-	// 轮4：回池重选 → -b 新建路径重置旧记录
+	// 轮4：回池重选 → -b 新建路径重置旧记录。
+	// 现实形态里重选发生在另一天（事件晚于 merged_at 至少隔天）；这里把 CreatedAt
+	// 拨回昨天模拟跨日，否则同日幂等复用提前 return，-b 重置路径到不了
+	stMid, err := loadState(filepath.Join(dir, "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ct, err := time.Parse(time.RFC3339, stMid.Branches[branch].CreatedAt); err == nil {
+		stMid.Branches[branch].CreatedAt = ct.AddDate(0, 0, -1).Format(time.RFC3339)
+	}
+	if err := saveState(filepath.Join(dir, "state.json"), stMid); err != nil {
+		t.Fatal(err)
+	}
 	if err := runRound(opts2); err != nil {
 		t.Fatalf("轮4 失败: %v", err)
 	}

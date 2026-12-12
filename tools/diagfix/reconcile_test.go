@@ -496,7 +496,7 @@ func TestReconcileHelpZeroSideEffect(t *testing.T) {
 }
 
 // --- 用例 20（第三轮改 7，锁变异七）：旧记录无 base_commit + 刚建分支
-//（tip==dev HEAD、其提交时间早于 CreatedAt）→ 不判已合入、零动作。
+// （tip==dev HEAD、其提交时间早于 CreatedAt）→ 不判已合入、零动作。
 func TestReconcileLegacyRecordFreshBranchNotMerged(t *testing.T) {
 	repo := rcMkRepo(t)
 	issue := rcIssue("llllcccc")

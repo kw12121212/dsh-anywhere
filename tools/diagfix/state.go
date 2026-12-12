@@ -39,7 +39,7 @@ type BranchRecord struct {
 	CreatedAt    string `json:"created_at"`
 	Issue        string `json:"issue"`
 	Approved     bool   `json:"approved"`
-	LastFlowDate string `json:"last_flow_date"` // 该 issue 最近一次计入当日配额的日期
+	LastFlowDate string `json:"last_flow_date"`        // 该 issue 最近一次计入当日配额的日期
 	BaseCommit   string `json:"base_commit,omitempty"` // -b 新建分支路径记录的建分支前 dev HEAD（对账分叉守卫基点）
 	BranchTip    string `json:"branch_tip,omitempty"`  // 末端提交一级解析来源（对账读取）
 	MergedAt     string `json:"merged_at,omitempty"`   // 对账判定的合并时间（提交时间）
