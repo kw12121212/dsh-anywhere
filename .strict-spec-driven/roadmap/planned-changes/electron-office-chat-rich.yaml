@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-chat-rich
   milestone: electron-office-chat
-status: planned
+status: complete
 summary: Electron 像素版聊天富渲染：Markdown 表格与任务列表与代码块、工具步骤折叠、图片缩略图与点击放大、文件 512 KiB 分块下载与阅读全文、沙箱 HTML 卡
 details: Markdown 渲染输出经白名单净化（不执行脚本、不加载远程资源、链接经主进程按导航策略外部打开）；表格、任务列表、代码块套像素面板皮肤。工具步骤默认折叠可展开。图片：经主进程取字节生成缩略图，点击弹出大图，不在渲染页暴露带凭据的 URL。文件：按 512 KiB 分块经主进程下载，保存位置由用户选择，长消息与文本附件提供阅读全文。沙箱 HTML 卡（已确认 2026-12-12）：独立非持久化会话分区、无 preload、无 nodeIntegration、拦截全部导航与网络子资源、不访问本地文件，遵循 tech/webview-isolation 与 electron-layout-security，内容不做像素风重绘；宿主用 WebContentsView 还是 sandbox iframe 由 design 以「卡片脚本无法触达 IPC 与 cookie」为唯一判据选定，并补 e2e 断言卡片内调用 IPC 与读取 cookie 均失败。验收：单测覆盖 Markdown 净化与分块下载；e2e 覆盖缩略图放大、阅读全文与沙箱卡无法触达 IPC；I18n 与无障碍逐项验收；完整回归通过。
 depends_on:

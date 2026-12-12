@@ -466,5 +466,36 @@ export const APPROVAL_STRINGS: Record<'zh' | 'en', ApprovalStrings> = {
   }
 }
 
+export interface RichStrings {
+  toolSteps: (n: number) => string
+  readFull: string
+  collapse: string
+  closeImage: string
+  enlargeImage: string
+  sandboxTitle: string
+  downloadFile: string
+}
+
+export const RICH_STRINGS: Record<'zh' | 'en', RichStrings> = {
+  zh: {
+    toolSteps: (n) => `工具步骤（${n}）`,
+    readFull: '阅读全文',
+    collapse: '收起',
+    closeImage: '关闭大图',
+    enlargeImage: '点击放大图片',
+    sandboxTitle: '沙箱 HTML 卡片',
+    downloadFile: '下载文件'
+  },
+  en: {
+    toolSteps: (n) => `Tool steps (${n})`,
+    readFull: 'Read full text',
+    collapse: 'Collapse',
+    closeImage: 'Close image',
+    enlargeImage: 'Click to enlarge image',
+    sandboxTitle: 'Sandboxed HTML card',
+    downloadFile: 'Download file'
+  }
+}
+
 // 文案表就位后注入给纯视图模型（shell.ts 不能反向 import 文案表，否则循环引用）
 provideShellText({ status: STATUS_NAMES, open: OPEN_FLOOR_NAME })

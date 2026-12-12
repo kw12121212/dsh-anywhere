@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-chat-rich
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 实现聊天富渲染纯逻辑（src/renderer/pixel/chat-rich.ts）：白名单 Markdown 块级解析（标题、代码块、表格、任务列表、段落，不执行脚本不加载远程资源）、512 KiB 文件分块下载编排与长文本阅读全文判定、沙箱 HTML 卡 iframe sandbox 属性与 CSP 构造
+    - 实现像素风富消息渲染组件（src/renderer/pixel/RichMessage.tsx）：支持 Markdown 表格/任务列表/代码块、默认折叠可展开的工具步骤、图片缩略图点击放大弹窗、长消息阅读全文与严格隔离的 sandbox iframe HTML 卡（sandbox='allow-scripts' 且无 allow-same-origin，阻断 IPC 与 cookie 访问），中英双语与无障碍 aria-label
+  why:
+    - 完成 electron-office-chat 里程碑的富渲染能力，与经典版对等
+scope:
+  in:
+    - src/renderer/pixel/chat-rich.ts、chat-rich.test.ts、RichMessage.tsx、RichMessage.test.tsx、i18n.ts
+  out:
+    - 提及与附件上传交互、音效打磨（由后续变更承接）
+unchanged_behavior:
+  - 开发期入口门控、cookie 隔离边界与既有像素场景 golden 快照不变
+roadmap:
+  milestone: electron-office-chat
+  planned_change: electron-office-chat-rich
