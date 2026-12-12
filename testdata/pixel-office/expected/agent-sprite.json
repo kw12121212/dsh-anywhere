@@ -1,0 +1,113 @@
+{
+  "coversRules": [
+    "degrade-missing-field",
+    "layout-agent-seat",
+    "layout-open-floor",
+    "layout-seat-assignment",
+    "model-agent-appearance",
+    "model-agent-sprite",
+    "model-floors-from-sections",
+    "states-agent",
+    "states-scene-agent-shape"
+  ],
+  "derivation": "由 electron-office-walk TS 参考实现冻结：3 个开放区 Bot 加 1 个工作中 DSH Agent 的首帧场景快照，覆盖 layout-agent-seat、model-agent-sprite 与 states-agent。",
+  "id": "agent-sprite",
+  "inputs": [
+    "testdata/pixel-office/fixtures/agent-sprite/live.json",
+    "testdata/pixel-office/fixtures/agent-sprite/state.json"
+  ],
+  "result": {
+    "agents": [
+      {
+        "agentId": "agent-dsh",
+        "cell": {
+          "x": 3,
+          "y": 6
+        },
+        "facing": "down",
+        "floorId": "open-floor",
+        "moving": false,
+        "status": "working"
+      }
+    ],
+    "bots": [
+      {
+        "botId": "session-bot-a",
+        "cell": {
+          "x": 1,
+          "y": 1
+        },
+        "currentRoomId": null,
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "open-floor",
+        "homeRoomId": null,
+        "memberRoomIds": [],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 1,
+          "y": 1
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-b",
+        "cell": {
+          "x": 3,
+          "y": 1
+        },
+        "currentRoomId": null,
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "open-floor",
+        "homeRoomId": null,
+        "memberRoomIds": [],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 1
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-c",
+        "cell": {
+          "x": 1,
+          "y": 6
+        },
+        "currentRoomId": null,
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "open-floor",
+        "homeRoomId": null,
+        "memberRoomIds": [],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 1,
+          "y": 6
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "研发部"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 1,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 0
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

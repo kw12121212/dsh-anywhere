@@ -47,8 +47,8 @@ export function loadExpected(expectedId: string): { coversRules: string[]; resul
 }
 
 /** 夹具的来源清单条目。 */
-export function manifestEntry(fixtureId: string): { coversRules: string[]; files: Record<string, string> } {
-  const manifest = readJson(`${repoRoot}testdata/pixel-office/fixtures-manifest.json`) as { fixtures: { id: string; coversRules: string[]; files: Record<string, string> }[] }
+export function manifestEntry(fixtureId: string): { coversRules: string[]; files: Record<string, string>; tick: number } {
+  const manifest = readJson(`${repoRoot}testdata/pixel-office/fixtures-manifest.json`) as { fixtures: { id: string; coversRules: string[]; files: Record<string, string>; tick: number }[] }
   const entry = manifest.fixtures.find((item) => item.id === fixtureId)
   if (entry === undefined) throw new Error(`夹具来源清单里没有 ${fixtureId}`)
   return entry

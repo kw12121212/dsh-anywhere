@@ -1,0 +1,333 @@
+{
+  "coversRules": [
+    "layout-row-packing",
+    "layout-row-height",
+    "layout-floor-bounds",
+    "scale-overview-scroll-threshold",
+    "scale-no-pagination"
+  ],
+  "derivation": "由 electron-office-walk TS 参考实现冻结：13 间房单层装箱首帧场景快照，覆盖超过 overviewScrollThreshold=12 的规模分支。",
+  "id": "over-12-rooms",
+  "inputs": [
+    "testdata/pixel-office/fixtures/over-12-rooms/live.json",
+    "testdata/pixel-office/fixtures/over-12-rooms/state.json"
+  ],
+  "result": {
+    "agents": [],
+    "bots": [
+      {
+        "botId": "session-bot-01",
+        "cell": {
+          "x": 3,
+          "y": 2
+        },
+        "currentRoomId": "session-room-01",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-01",
+        "memberRoomIds": [
+          "session-room-01"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-02",
+        "cell": {
+          "x": 11,
+          "y": 2
+        },
+        "currentRoomId": "session-room-02",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-02",
+        "memberRoomIds": [
+          "session-room-02"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 11,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-03",
+        "cell": {
+          "x": 19,
+          "y": 2
+        },
+        "currentRoomId": "session-room-03",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-03",
+        "memberRoomIds": [
+          "session-room-03"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 19,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-04",
+        "cell": {
+          "x": 27,
+          "y": 2
+        },
+        "currentRoomId": "session-room-04",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-04",
+        "memberRoomIds": [
+          "session-room-04"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 27,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-05",
+        "cell": {
+          "x": 35,
+          "y": 2
+        },
+        "currentRoomId": "session-room-05",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-05",
+        "memberRoomIds": [
+          "session-room-05"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 35,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-06",
+        "cell": {
+          "x": 3,
+          "y": 11
+        },
+        "currentRoomId": "session-room-06",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-06",
+        "memberRoomIds": [
+          "session-room-06"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 11
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-07",
+        "cell": {
+          "x": 11,
+          "y": 11
+        },
+        "currentRoomId": "session-room-07",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-07",
+        "memberRoomIds": [
+          "session-room-07"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 11,
+          "y": 11
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-08",
+        "cell": {
+          "x": 19,
+          "y": 11
+        },
+        "currentRoomId": "session-room-08",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-08",
+        "memberRoomIds": [
+          "session-room-08"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 19,
+          "y": 11
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-09",
+        "cell": {
+          "x": 27,
+          "y": 11
+        },
+        "currentRoomId": "session-room-09",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-09",
+        "memberRoomIds": [
+          "session-room-09"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 27,
+          "y": 11
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-10",
+        "cell": {
+          "x": 35,
+          "y": 11
+        },
+        "currentRoomId": "session-room-10",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-10",
+        "memberRoomIds": [
+          "session-room-10"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 35,
+          "y": 11
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-11",
+        "cell": {
+          "x": 3,
+          "y": 20
+        },
+        "currentRoomId": "session-room-11",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-11",
+        "memberRoomIds": [
+          "session-room-11"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 20
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-12",
+        "cell": {
+          "x": 11,
+          "y": 20
+        },
+        "currentRoomId": "session-room-12",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-12",
+        "memberRoomIds": [
+          "session-room-12"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 11,
+          "y": 20
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-13",
+        "cell": {
+          "x": 19,
+          "y": 20
+        },
+        "currentRoomId": "session-room-13",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-13",
+        "memberRoomIds": [
+          "session-room-13"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 19,
+          "y": 20
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "Alpha"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 1,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 0
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

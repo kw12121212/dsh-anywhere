@@ -1,0 +1,74 @@
+{
+  "coversRules": [
+    "model-floors-from-sections",
+    "model-main-bot",
+    "degrade-missing-field",
+    "degrade-member-fallback"
+  ],
+  "derivation": "由 electron-office-walk TS 参考实现冻结：缺失 sections/mainBotIds/name/color/live 子字段时的降级首帧场景快照。",
+  "id": "degrade-missing-fields",
+  "inputs": [
+    "testdata/pixel-office/fixtures/degrade-missing-fields/live.json",
+    "testdata/pixel-office/fixtures/degrade-missing-fields/state.json"
+  ],
+  "result": {
+    "agents": [],
+    "bots": [
+      {
+        "botId": "session-bot-a",
+        "cell": {
+          "x": 3,
+          "y": 2
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "open-floor",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-b",
+        "cell": {
+          "x": 5,
+          "y": 2
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "open-floor",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 5,
+          "y": 2
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "open-floor",
+        "index": 0,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 0
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

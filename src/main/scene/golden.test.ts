@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { encodeLayout, layoutFloor, readLayoutRules } from './layout'
 import { buildSceneModel } from './model'
-import { buildScene } from './scene'
+import { buildScene, encodeScene, parsePreviousScene } from './scene'
 import { codepointCompare, parseSceneSpec } from './spec'
 import { envelopeValue, fixturePath, loadAtlas, loadExpected, loadSceneSpec, manifestEntry, repoRoot } from './testkit'
 
@@ -123,4 +123,30 @@ describe('golden：简单装箱（layout 分区）', () => {
       { roomId: 'session-room-b', y: 9 }
     ])
   })
+})
+
+describe('golden：完整冻结场景快照集（electron-office-walk）', () => {
+  const frozenFixtures = [
+    { id: 'removed-from-room', manifestId: 'rule-removed-from-room' },
+    { id: 'same-cell-conflict', manifestId: 'rule-same-cell-conflict' },
+    { id: 'cross-floor-delegation', manifestId: 'rule-cross-floor-delegation' },
+    { id: 'over-12-rooms', manifestId: 'rule-over-12-rooms' },
+    { id: 'main-bot-outfit', manifestId: 'rule-main-bot-outfit' },
+    { id: 'degrade-missing-fields', manifestId: 'rule-degrade-missing-fields' },
+    { id: 'agent-sprite', manifestId: 'rule-agent-sprite' }
+  ] as const
+
+  for (const { id, manifestId } of frozenFixtures) {
+    it(`${id} 输出与冻结快照 expected/${id}.json 规范化后逐项一致`, () => {
+      const entry = manifestEntry(manifestId)
+      const expected = loadExpected(id)
+      const state = envelopeValue(entry.files.state!)
+      const live = entry.files.live ? envelopeValue(entry.files.live) : null
+      const prev = entry.files.previousScene
+        ? parsePreviousScene(JSON.parse(readFileSync(`${repoRoot}${entry.files.previousScene}`, 'utf8')))
+        : null
+      const scene = buildScene(spec, atlas, state, live, prev, entry.tick)
+      expect(normalize(encodeScene(scene))).toEqual(normalize(expected.result))
+    })
+  }
 })

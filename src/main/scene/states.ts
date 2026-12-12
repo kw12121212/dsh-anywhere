@@ -209,18 +209,26 @@ export class StatusContext {
     })
   }
 
+  /** 活动委派的目标房间（visiting-delegation）：startedAt 最大，并列取 roomId 码点最小。 */
+  delegatedRoomId(botId: string, roomIds: ReadonlySet<string>): string | null {
+    const active = this.delegationsOf(botId).filter((delegation) => delegation.status === null || !this.terminal.has(delegation.status))
+    active.sort((a, b) => b.startedAt - a.startedAt || codepointCompare(a.roomId, b.roomId))
+    const delegated = active.find((delegation) => roomIds.has(delegation.roomId))
+    return delegated?.roomId ?? null
+  }
+
+  /** live.work.bots[botId].roomId 指向的有效房间。 */
+  workRoomId(botId: string, roomIds: ReadonlySet<string>): string | null {
+    const workRoom = nonEmptyString(asObject(asObject(this.source.liveObject('work')?.bots)?.[botId])?.roomId)
+    return workRoom !== null && roomIds.has(workRoom) ? workRoom : null
+  }
+
   /**
    * 当前所在房间（model-current-room）：优先取 live.work.bots[botId].roomId，
    * 其次取活动委派中 startedAt 最大者的 roomId（startedAt 并列时取 roomId 码点最小者），都没有时为家。
    */
   currentRoomId(botId: string, roomIds: ReadonlySet<string>, homeRoomId: string | null): string | null {
-    const workRoom = nonEmptyString(asObject(asObject(this.source.liveObject('work')?.bots)?.[botId])?.roomId)
-    if (workRoom !== null && roomIds.has(workRoom)) return workRoom
-    const active = this.delegationsOf(botId).filter((delegation) => delegation.status === null || !this.terminal.has(delegation.status))
-    // startedAt 并列时取 roomId 码点字典序最小者（visiting-delegation 的 tieBreak）。
-    active.sort((a, b) => b.startedAt - a.startedAt || codepointCompare(a.roomId, b.roomId))
-    const delegated = active.find((delegation) => roomIds.has(delegation.roomId))
-    return delegated?.roomId ?? homeRoomId
+    return this.workRoomId(botId, roomIds) ?? this.delegatedRoomId(botId, roomIds) ?? homeRoomId
   }
 
   isSpeaking(botId: string): boolean {

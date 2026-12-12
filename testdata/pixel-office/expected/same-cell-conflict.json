@@ -1,0 +1,104 @@
+{
+  "coversRules": [
+    "visiting-delegation",
+    "layout-visitor-seats",
+    "conflict-processing-order",
+    "conflict-occupied-cell",
+    "conflict-sidestep"
+  ],
+  "derivation": "由 electron-office-walk TS 参考实现冻结：tick 1 时 session-bot-a 从 (3,2) 按 pathfinding-neighbor-order 朝 session-room-2 访客位 (10,1) 先走 (4,2)，session-bot-b 从 (5,2) 朝访客位 (11,1) 按 up/right/down/left 先走 (5,3) 并归零 waitTicks；session-bot-c 留在 (11,2)。",
+  "id": "same-cell-conflict",
+  "inputs": [
+    "testdata/pixel-office/fixtures/same-cell-conflict/live.json",
+    "testdata/pixel-office/fixtures/same-cell-conflict/previous-scene.json",
+    "testdata/pixel-office/fixtures/same-cell-conflict/state.json"
+  ],
+  "result": {
+    "agents": [],
+    "bots": [
+      {
+        "botId": "session-bot-a",
+        "cell": {
+          "x": 4,
+          "y": 2
+        },
+        "currentRoomId": "session-room-2",
+        "doneSeen": {},
+        "facing": "right",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": true,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 10,
+          "y": 1
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-b",
+        "cell": {
+          "x": 5,
+          "y": 3
+        },
+        "currentRoomId": "session-room-2",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": true,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 11,
+          "y": 1
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-c",
+        "cell": {
+          "x": 11,
+          "y": 2
+        },
+        "currentRoomId": "session-room-2",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-2",
+        "memberRoomIds": [
+          "session-room-2"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 11,
+          "y": 2
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "Alpha"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 1,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 1
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

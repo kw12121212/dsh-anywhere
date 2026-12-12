@@ -14,7 +14,7 @@ milestones:
   electron-office-foundation:
     title: Electron 像素版（DSH Office）：规范改向、连接与场景
     path: roadmap/milestones/electron-office-foundation.yaml
-    status: proposed
+    status: complete
   electron-office-chat:
     title: Electron 像素版（DSH Office）：聊天、看板、审批与离线
     path: roadmap/milestones/electron-office-chat.yaml

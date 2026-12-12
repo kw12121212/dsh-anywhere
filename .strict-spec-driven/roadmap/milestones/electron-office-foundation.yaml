@@ -80,7 +80,7 @@ risks:
   - Android 的 golden 对齐依赖 electron-office-walk 冻结；冻结前 Android 不得开始
   - 已落地的 Windows C# 场景实现与新 TS 实现可能对规格解读不同；以场景规格为准，TS 产出的期望快照与既有可手算快照冲突时回到规格裁决，不改快照迁就实现
   - src/ 下的场景与渲染代码计入 80% 行覆盖率门槛：Canvas 与 DOM 相关代码需拆出可测纯逻辑
-status: proposed
+status: complete
 notes:
   - 2026-12-12 需求方改向：像素办公室合并到 Electron，Electron 替换为像素办公室游戏化版本；Windows/macOS 原生保持经典版不再切换；Android 按原计划不变（Kotlin 原生，设置开关双界面），移植基线改为 Electron
   - 设计依据：docs/pixel-office-design.md（改向后的修订 4 由 pixel-retarget-specs 产出）；原 windows-pixel-office 的只读壳与走动串门范围迁入本里程碑，聊天与写操作范围迁入 electron-office-chat

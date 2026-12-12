@@ -3,7 +3,7 @@
 // Canvas 由 draw-floor 纯逻辑产出缓冲后经 canvas-painter 画上；不含任何写调用。
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Atlas } from '../../main/scene/atlas'
-import { buildScene } from '../../main/scene/scene'
+import { buildScene, type Scene } from '../../main/scene/scene'
 import type { SceneSpec } from '../../main/scene/spec'
 import type { PixelNotice, PixelTeamPayload } from './env'
 import { SHELL_STRINGS } from './i18n'
@@ -66,7 +66,28 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
   }).current
 
   const live = (team?.work ?? {}) as Record<string, unknown>
-  const scene = useMemo(() => buildScene(spec, atlas, team ?? {}, live, null, 0), [spec, atlas, team, live])
+  const reducedMotion = typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
+  const prevSceneRef = useRef<Scene | null>(null)
+  const [walkTick, setWalkTick] = useState(0)
+  const scene = useMemo(() => {
+    const next = reducedMotion
+      ? buildScene(spec, atlas, team ?? {}, live, null, 0)
+      : buildScene(spec, atlas, team ?? {}, live, prevSceneRef.current, walkTick)
+    prevSceneRef.current = next
+    return next
+  }, [spec, atlas, team, live, reducedMotion, walkTick])
+
+  const hasWalkingBots = scene.bots.some(
+    (b) => b.moving || (b.cell !== null && b.targetCell !== null && (b.cell.x !== b.targetCell.x || b.cell.y !== b.targetCell.y))
+  )
+  useEffect(() => {
+    if (reducedMotion || !hasWalkingBots) return
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return
+      setWalkTick((t) => t + 1)
+    }, 150)
+    return () => window.clearInterval(timer)
+  }, [reducedMotion, hasWalkingBots])
   const readChats = useMemo(() => new Set(team?.readChats ?? []), [team])
   const overview = useMemo(() => buildOverview(team, live, lang), [team, live, lang])
   const needsYou = useMemo(() => buildNeedsYou(team, live), [team, live])
@@ -123,7 +144,7 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
       const scale = integerScale(layout.width * 16, layout.height * 16, cssW, cssH, dpr)
       const range = visibleRange(layout.width * 16 * scale, layout.height * 16 * scale, 0, 0, cssW * dpr, cssH * dpr)
       const view: Viewport = { width: cssW * dpr, height: cssH * dpr, scrollX: range.x, scrollY: range.y, scale }
-      const buffer = drawFloor({ scene, floorId, atlas, view, background: { r: 6, g: 7, b: 15, a: 255 } })
+      const buffer = drawFloor({ scene, floorId, atlas, view, background: { r: 6, g: 7, b: 15, a: 255 }, reducedMotion })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
     })
     schedulerRef.current = scheduler
