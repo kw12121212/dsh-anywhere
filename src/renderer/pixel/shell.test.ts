@@ -65,7 +65,9 @@ describe('overview > 房间格显示群名与成员数', () => {
   it('有等待处理项的房间才亮角标，总览不显示任务进度与状态点', () => {
     const live = { work: { approvals: [{ id: 'ap-1', roomId: 'room-1' }] } }
     const rows = buildOverview(team(), live)
-    expect(rows.map((r) => r.name)).toEqual(['研发', '运营'])
+    // 三个分组行：研发、运营，以及「开放工位区」——bot-bob 不属于任何分组，
+    // 该层在模型里恒存在（需求方 2026-12-12 代定口径），显示与否交给视图层
+    expect(rows.map((r) => r.name)).toEqual(['研发', '运营', '开放工位区'])
     const rd = rows[0]
     const cell = rd.rooms.find((r) => r.roomId === 'room-2')
     expect(cell?.name).toBe('发布组')

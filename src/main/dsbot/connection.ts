@@ -46,6 +46,10 @@ export interface ConnectionDeps {
   // exchangeToken 以带 token 的原始地址换取会话 cookie；只返回分类结果，不回显地址。
   exchangeToken(raw: string): Promise<{ ok: true } | { ok: false; reason: FailureReason }>
   emit(snapshot: ConnectionSnapshot): void
+  // onTeam：已合并的团队数据变化时推送（只读、单向；payload 由调用方按白名单构造）。
+  onTeam?(state: TeamState): void
+  // onNotice：feed 的 notice 事件帧（应用内提醒的数据来源之一）；payload 由调用方按字段白名单构造。
+  onNotice?(notice: Record<string, unknown>): void
   now?(): number
 }
 
@@ -231,6 +235,7 @@ export class DsbotConnection {
       this.state = applied.state
       if (applied.changed) {
         this.emit()
+        this.emitTeam()
       }
     }
     return true
@@ -345,8 +350,22 @@ export class DsbotConnection {
       }
     } else if (frame.event === 'live') {
       this.requestState(gen)
+    } else if (frame.event === 'notice' && data !== null) {
+      // 应用内提醒：主进程直接转出单条（字段白名单在 payload 构造处），页面不接触 feed
+      this.deps.onNotice?.(data)
     }
     this.emit()
+  }
+
+  // team：已合并团队数据的只读访问（渲染页订阅面的唯一数据来源）。
+  team(): TeamState | null {
+    return this.state
+  }
+
+  private emitTeam(): void {
+    if (!this.disposed && this.state !== null) {
+      this.deps.onTeam?.(this.state)
+    }
   }
 
   private async reread(gen: number, base: string): Promise<void> {

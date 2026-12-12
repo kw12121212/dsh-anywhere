@@ -22,6 +22,7 @@ import type { RequestFactory, TransportRequest } from './dsbot/transport'
 import { PIXEL_CHANNELS } from './pixel-channels'
 import { pixelEntryEnabled, pixelEntryURL } from './pixel-entry'
 import { registerPixelIpc } from './pixel-ipc'
+import { noticePayload, teamPayload } from './pixel-readonly'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
 import { Navigator } from './navigator'
 import { isRemotePermissionAllowed } from './permissions'
@@ -294,6 +295,17 @@ function wirePixelWindow(window: BrowserWindow): void {
     emit: (snapshot) => {
       if (!local.isDestroyed()) {
         local.send(PIXEL_CHANNELS.snapshot, snapshot)
+      }
+    },
+    // 只读数据订阅：payload 按 scene-read-fields 顶层键白名单构造，凭据与地址从不放入
+    onTeam: (state) => {
+      if (!local.isDestroyed()) {
+        local.send(PIXEL_CHANNELS.team, teamPayload(state))
+      }
+    },
+    onNotice: (notice) => {
+      if (!local.isDestroyed()) {
+        local.send(PIXEL_CHANNELS.notices, noticePayload(notice))
       }
     }
   })

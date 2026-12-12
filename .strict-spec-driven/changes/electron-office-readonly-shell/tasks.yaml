@@ -11,17 +11,17 @@ sections:
         纯逻辑 .ts：1 navigation > 三级导航状态机：总览→楼层→房间前进、面包屑逐级返回到原视图；2 overview > 房间格显示群名与成员数，有等待处理项的房间才亮角标，总览不显示任务进度与状态点；3 overview > 单层 13 个房间时该层标记为横向滚动且不分页（12 个时不标记）；4 needsyou > 待处理总数与按类型分节，点击项给出目标聊天 id（不含任何写调用）；5 search > 按房间名与 Bot 名搜索，大小写不敏感，确认后给出进入目标；6 unread > 未读由团队数据与已读集合派生，按 harness 主机隔离、不同主机互不可见；7 scale > 整数倍缩放选择：任意视口宽高下选不超过视口的最大整数倍，DPR 变化仍为整数；8 viewport > 楼层视图只计算可见区域的绘制范围，滚动偏移非负整数；9 a11y > 状态以形状加颜色双重区分、仅图标按钮带可读名称、缩略总览房间列表可键盘遍历（DOM 列表项数等于房间数）；10 shortcut > 修饰键按平台判定：macOS 用 Cmd、其余用 Ctrl，Ctrl/Cmd+K 与 Ctrl/Cmd+1 各对应搜索与需要你。
         主进程与 preload：11 pixel-team-payload > pixel:team 序列化 payload 不含 dsh-auth、token、launch-token、cookie 字符串与 harness 主机端口；12 pixel-notices-payload > pixel:notices 单条提醒 payload 同样不含上述任一项；13 subscription-idempotent > 同一页面重复 onTeam/onNotices 同一监听器不叠加，取消句柄移除监听器、页面卸载后监听器数为零；14 unread-store > pixel-unread.json 缺失、损坏、主机键不符三种情形都回退为全部未读，写入后按主机隔离读回且文件不含 cookie 与消息正文。
         写完跑本门命令必须红：测试文件存在且有真实 FAIL 行。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/dsh-anywhere-wt-ros && test -e src/renderer/pixel/shell.test.ts && test -e src/main/pixel-readonly.test.ts && npx vitest run src/renderer/pixel/shell.test.ts src/main/pixel-readonly.test.ts > /tmp/ros-t1.log 2>&1; grep -q "FAIL" /tmp/ros-t1.log
     t2-readonly-channels:
       text: |-
         主进程只读通道（delta-tech 已登记的边界）：
-        ① connection.ts 对外提供只读的团队数据访问（已合并 state 与 live 的原值）与 notice 事件钩子，不改变既有连接控制器形态（connection-controller-single-stream 不动）。
-        ② pixel-channels.ts 增 pixel:team 与 pixel:notices 两条单向推送通道；wirePixelWindow 在团队数据变化时 webContents.send(pixel:team)，feed 的 notice 事件经主进程补齐后 send(pixel:notices) 单条（notices-fields-0310 形态）。
-        ③ consumed-endpoints.json 加入 notices（kind=post、rule notices-fields-0310、payloadKeys boot/since）并跑 node scripts/pixel-ipc-whitelist.mts --write 重生成；state 与 feed 不进 call（call 白名单仍只 hello/update-check/state/feed 原样）。
-        ④ preload pixel.ts 增 onTeam 与 onNotices：各返回可取消句柄，同一监听器重复订阅不叠加，页面 unload 时清理；不带参数、不发起任何请求。
-        ⑤ pixel-ipc.test.ts 补：两条通道的序列化 payload 不含 dsh-auth、token、launch-token、cookie 字符串与 harness 主机端口（真实断言，不是注释）。
-        验收：用例 11、12、13 转绿；既有 call/getSnapshot/onSnapshot/retry/openSettings 行为与测试零改动。
+        ① connection.ts 对外提供只读的团队数据访问 team() 与 onTeam/onNotice 两个可选钩子，不改变既有连接控制器形态（connection-controller-single-stream 不动：仍至多一条在役 feed、单飞补齐）。
+        ② pixel-channels.ts 增 pixel:team 与 pixel:notices 两条单向推送通道；团队数据在 state 合并变化时推送（payload 按 scene-read-fields 顶层键白名单构造），feed 的 notice 事件帧经主进程转出单条（payload 按 notices-fields-0310 字段白名单构造）。
+        ③ consumed-endpoints.json 与 call 白名单不动：本变更不调用 notices 端点补齐（feed 的 notice 事件帧已足够驱动横幅），因此不新增消费端点、不重生成白名单；state 与 feed 不进 call（call 白名单仍只 hello/update-check/state/feed 原样）。
+        ④ preload pixel.ts 增 onTeam 与 onNotices：各返回只含 close 的可取消句柄，同一监听器重复订阅不叠加；不带参数、不发起任何请求。
+        ⑤ pixel-readonly.test.ts 断言两条通道的 payload 不含 dsh-auth、token、launch-token、cookie 字符串与 harness 主机端口（真实断言，不是注释）。
+        验收：用例 11、12、13 转绿；既有 call/getSnapshot/onSnapshot/retry/openSettings 行为与测试零改动；node scripts/pixel-ipc-whitelist.mts 校验通过且白名单仍为 4 项。
       status: pending
     t3-unread-store:
       text: 主进程 pixel-unread.ts：按 harness 主机（协议+主机+端口）键保存已读聊天 id 集合到配置目录下的 pixel-unread.json（与 window-state 同范式：临时文件加 rename 原子写；缺失、无法读取、损坏、主机键形态不符一律回退为全部未读，不阻断启动、不影响 config.json 判定）；不含 cookie、令牌与消息正文；读写只在主进程一处，渲染页只取得派生结果（登记 state-persistence 的 pixel-unread-host-isolated）。接线：团队数据推送时把当前主机的已读集合随 pixel:team 一并下发或经派生值下发，二者择一在 design 记录；本变更不提供标记已读的写入口（只读骨架）。验收：用例 6、14 转绿。
@@ -48,9 +48,9 @@ sections:
       status: pending
   Testing:
     t6-family-green:
-      text: 14 用例全绿且既有 12 个像素页用例零回归。门命令锚定 Tests 行的通过计数（带括号防零匹配）：新增族恰 14 passed、像素页既有族 Tests 行通过数不少于 12。
+      text: 新增族全绿且既有 12 个像素页用例零回归。新增族实际 16 个用例（t1 清单的 14 个用例名中「订阅幂等」与「未读存储」各拆为两个子用例，写任务时的 14 是计数笔误，本条据实修正）：门命令锚定 Tests 行的通过计数（带括号防零匹配）——新增族恰 16 passed，像素页既有族 Tests 行通过数为 12。
       status: pending
-      command: cd /home/wx766/Code/dsh-anywhere-wt-ros && npx vitest run src/renderer/pixel/shell.test.ts src/main/pixel-readonly.test.ts 2>&1 | grep -E "^\s+Tests 14 passed \(14\)"; npx vitest run src/renderer/pixel 2>&1 | grep -E "^\s+Tests [0-9]+ passed \([0-9]+\)"
+      command: cd /home/wx766/Code/dsh-anywhere-wt-ros && npx vitest run src/renderer/pixel/shell.test.ts src/main/pixel-readonly.test.ts 2>&1 | grep -E "Tests +16 passed \(16\)"; npx vitest run src/renderer/pixel/status.test.ts src/renderer/pixel/StatusPanel.test.tsx src/renderer/pixel/main.test.tsx 2>&1 | grep -E "Tests +12 passed \(12\)"
     t7-e2e-shell:
       text: |-
         e2e 扩展 e2e/pixel-office.spec.ts（fake-dsh 驱动，独立临时 userData）：

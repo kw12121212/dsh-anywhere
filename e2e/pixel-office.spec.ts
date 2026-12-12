@@ -150,7 +150,8 @@ test.describe('像素办公室开发期入口', () => {
     })
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
-    expect(probe.keys).toEqual(['call', 'getSnapshot', 'onSnapshot', 'openSettings', 'retry'])
+    // 暴露面是排序后的精确数组（不用包含断言）：两条只读订阅 onTeam / onNotices 是 delta-tech 登记的封闭集合
+    expect(probe.keys).toEqual(['call', 'getSnapshot', 'onNotices', 'onSnapshot', 'onTeam', 'openSettings', 'retry'])
     expect(probe.stateOk).toBe(true)
     expect(probe.hasRevision).toBe(true)
     expect(probe.send).toEqual({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })
@@ -159,6 +160,8 @@ test.describe('像素办公室开发期入口', () => {
     expect(probe.snapshot).not.toContain(new URL(fake.baseURL).host)
     expect(probe.snapshot).not.toContain('dsh_session')
   })
+
+
 
   test('会话失效（401）时显示会话失效', async () => {
     saveConfig(fake.baseURL)
@@ -172,5 +175,58 @@ test.describe('像素办公室开发期入口', () => {
     fake.apiStatus(403)
     const page = await pixelPage()
     await expect(status(page)).toHaveAttribute('data-status', 'forbidden-host')
+  })
+
+  // 只读订阅的边界（delta-tech：只读、单向、无参数、不触发端点调用、不暴露写能力）：
+  // 带任意参数调用不抛错、不产生任何 DS-Bot 请求；同一监听器重复订阅只有一份，取消后不再触达。
+  test('只读订阅带参数不触发请求、重复订阅不叠加且可取消', async () => {
+    const page = await pixelPage()
+    await expect(status(page)).toHaveAttribute('data-status', 'unconfigured')
+    const before = fake.apiRequests.length
+    const result = await page.evaluate(() => {
+      const api = (window as unknown as { dshPixel: Record<string, (...args: unknown[]) => unknown> }).dshPixel
+      const out: { threw: string[]; handleKeys: string } = { threw: [], handleKeys: '' }
+      for (const name of ['onTeam', 'onNotices']) {
+        try {
+          // 任意参数：订阅器忽略它，不以参数驱动任何请求
+          const handle = (api[name] as (l: unknown, ...rest: unknown[]) => unknown)(undefined, { since: 1 }, 'x')
+          out.handleKeys = JSON.stringify(Object.keys(handle as object).sort())
+          ;(handle as { close(): void }).close()
+        } catch (e) {
+          out.threw.push(`${name}: ${String(e)}`)
+        }
+      }
+      return out
+    })
+    expect(result.threw).toEqual([])
+    expect(result.handleKeys).toBe('["close"]')
+    // 订阅与取消期间没有发出任何 DS-Bot 请求
+    expect(fake.apiRequests.length).toBe(before)
+  })
+
+  // pixel:team 与 pixel:notices 推送的 payload 不含凭据与地址（主进程侧已按白名单构造，这里端到端复核）。
+  test('团队数据与提醒推送不含 token、主机端口与 cookie', async () => {
+    const page = await pixelPage()
+    await page.locator('button').first().click()
+    const settings = await findPage((url) => url.includes('view=settings'))
+    await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
+    await settings.locator('#save').click()
+    await expect(status(page)).toHaveAttribute('data-status', 'online')
+    const captured = await page.evaluate(
+      () =>
+        new Promise<unknown[]>((resolve) => {
+          const api = (window as unknown as { dshPixel: Record<string, (...args: unknown[]) => { close(): void }> }).dshPixel
+          const seen: unknown[] = []
+          api['onNotices']((payload: unknown) => seen.push(payload))
+          api['onTeam']((payload: unknown) => seen.push(payload))
+          // 下一帧收集后结束：team 在在线前已推送，这里补一次快照触发
+          window.setTimeout(() => resolve(seen), 500)
+        })
+    )
+    const text = JSON.stringify(captured)
+    expect(text).not.toContain(VALID_TOKEN)
+    expect(text).not.toContain(new URL(fake.baseURL).host)
+    expect(text).not.toContain('dsh_session')
+    expect(text).not.toContain('launch-token')
   })
 })

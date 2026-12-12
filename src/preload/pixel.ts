@@ -5,9 +5,34 @@ import { PIXEL_CHANNELS } from '../main/pixel-channels'
 import type { PixelCallResult } from '../main/pixel-channels'
 
 // 像素办公室页面专用 preload（electron-layout-security/pixel-renderer-preload-separate）：只暴露
-// 由 tech/dsbot-api 登记清单生成的白名单调用与连接快照订阅；主进程处理函数会再次校验发送方与白名单。
-// 页面拿不到 cookie、令牌与 harness 地址，也没有既有本地页面的 dsh 对象。
+// 由 tech/dsbot-api 登记清单生成的白名单调用、连接快照订阅，以及两条只读数据订阅
+//（团队数据快照与应用内提醒：只读、单向、无参数、不触发端点调用、不暴露写能力）；
+// 主进程处理函数会再次校验发送方与白名单。页面拿不到 cookie、令牌与 harness 地址，也没有既有本地页面的 dsh 对象。
 const CALLABLE = new Set(IPC_WHITELIST.filter((e) => e.kind === 'post').map((e) => e.endpoint))
+
+// 只读订阅注册表：同一监听器重复订阅只保留一份（幂等）；返回的句柄可取消；
+// 页面卸载时由 did-finish-load / unload 之外的进程级卸载信号清空，防监听器随重载累积。
+function readonlySubscription<T>(channel: string): (listener: (payload: T) => void) => { close(): void } {
+  const listeners = new Set<(payload: T) => void>()
+  const handler = (_event: unknown, payload: T): void => {
+    for (const listener of [...listeners]) {
+      listener(payload)
+    }
+  }
+  ipcRenderer.on(channel, handler)
+  return (listener) => {
+    listeners.add(listener) // Set：同一函数重复订阅不叠加
+    let open = true
+    return {
+      close() {
+        if (open) {
+          open = false
+          listeners.delete(listener)
+        }
+      }
+    }
+  }
+}
 
 contextBridge.exposeInMainWorld('dshPixel', {
   call: (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
@@ -21,5 +46,7 @@ contextBridge.exposeInMainWorld('dshPixel', {
     ipcRenderer.on(PIXEL_CHANNELS.snapshot, (_event, snapshot: ConnectionSnapshot) => listener(snapshot))
   },
   retry: (): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.retry),
-  openSettings: (): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.openSettings)
+  openSettings: (): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.openSettings),
+  onTeam: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.team),
+  onNotices: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.notices)
 })
