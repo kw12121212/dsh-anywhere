@@ -377,5 +377,33 @@ export const SIDE_CHAT_STRINGS: Record<'zh' | 'en', SideChatStrings> = {
   }
 }
 
+export interface ViewCardStrings {
+  degradedTitle: string
+  degradedHint: string
+  chartLabel: string
+  sourcesLabel: string
+  dismissLabel: string
+  readOnlyControl: string
+}
+
+export const VIEW_CARD_STRINGS: Record<'zh' | 'en', ViewCardStrings> = {
+  zh: {
+    degradedTitle: '卡片已降级为只读摘要',
+    degradedHint: '内容超限或格式不完整，已安全降级显示。',
+    chartLabel: '图表',
+    sourcesLabel: '来源',
+    dismissLabel: '关闭卡片',
+    readOnlyControl: '只读预览'
+  },
+  en: {
+    degradedTitle: 'Card degraded to read-only summary',
+    degradedHint: 'Content exceeded limits or was malformed; shown safely as summary.',
+    chartLabel: 'Chart',
+    sourcesLabel: 'Sources',
+    dismissLabel: 'Dismiss card',
+    readOnlyControl: 'Read-only preview'
+  }
+}
+
 // 文案表就位后注入给纯视图模型（shell.ts 不能反向 import 文案表，否则循环引用）
 provideShellText({ status: STATUS_NAMES, open: OPEN_FLOOR_NAME })
