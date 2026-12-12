@@ -77,111 +77,41 @@ rules:
         - SqliteOfflineCacheStoreTests：WinSqlite.cs 与 SqliteOfflineCacheStore.cs 经 Compile Include 链接进 Dsh.Core.Tests，每个用例开头 if (!OperatingSystem.IsWindows()) return;
       bad:
         - 为 winsqlite3 适配器单独新建一个只在 Windows 上编译的测试工程，或让适配器源文件引用 WinUI 类型导致 Linux 上 dotnet test 编译失败。
-  pixel-assets-bundled-as-content:
-    strength: MUST
-    statement: 像素办公室的运行期输入只有三份文件：assets/pixel/generated/atlas.bin、assets/pixel/generated/frames.json 与 testdata/pixel-office/scene-spec.json；windows/App 的 csproj 以 Content 项把它们原样带入 dotnet publish 输出（随既有安装程序打包，安装脚本不改），App 层从应用目录读出字节交给 windows/Core；windows/Core 不解码 PNG、不在视图层绘制像素美术，场景参数按规则 id 取自场景规格而不硬编码
-    rationale: pixel-assets 的 pixel-clients-read-raw-only 与 pixel-scene 的 scene-spec-single-source 规定客户端只读原始位图、帧清单与场景规格；接线若放在安装脚本或运行期下载，正式安装包会与开发机的渲染不一致
-    enforcement:
-      method: review
-      detail: 评审检查 windows/App/Dsh.App.csproj 的 Content 项覆盖这三份文件；dotnet publish 后核对输出目录含这三份文件；Core 测试读取仓库根的同一份文件而不是副本
-    examples:
-      good:
-        - csproj 用 Content 项把 ..\..\assets\pixel\generated\atlas.bin 链接到输出目录的 Assets\pixel 下
-      bad:
-        - 把 atlas.png 打进安装包并在运行期解码，或把装箱阈值写成 C# 常量而不读 scene-spec.json
-  pixel-scene-logic-in-windows-core:
-    strength: MUST
-    statement: 像素办公室的场景模型、房间装箱布局、状态判定、帧清单与原始位图读取、小人外观派生与合成、总览模型、命令映射表与重绘调度决策全部下沉 windows/Core（Dsh.Core）并以 xUnit 覆盖；场景模型与装箱读取 testdata/pixel-office/ 的夹具并按规范化结构逐字段断言与期望场景快照一致；windows/App 只保留位图上屏、XAML 界面与系统集成
-    rationale: windows/Core 是唯一进本地完整回归的 .NET 测试面，也是三端场景逻辑的参考实现；逻辑留在 App 既无法在 Linux 回归，也无法作为 golden 基线
+  source-pinned-app-wiring:
+    strength: SHOULD
+    statement: windows/App 没有自动化的界面测试：规格规则的正确性取决于视图层怎么接线的地方（对账取哪一段条目、异常安全包装器的命名、刷新应答的采用、重试时 requestId 的沿用等），除 Core 纯逻辑测试外，应当再用一个读取 App 源码的 Core 测试锁定接线点（断言视图调用的是 Core 的哪个判定函数、不得出现回退写法）。
+    rationale: App 工程不进回归命令，WinUI 视图也没有界面测试；像素办公室时期的两次缺陷（对账窗口按整个列表取、同名重载导致栈溢出）都是 Core 规则正确而视图接线出错，读源码的断言是当前唯一能拦住视图层回退的手段
     enforcement:
       method: test
-      detail: dotnet test windows/Core 含像素场景的测试类，覆盖 home-resolution 与 simple-packing 两份期望快照以及 over-12-rooms 与 degrade-missing-fields 夹具
+      detail: dotnet test windows/Core 里读取 windows/App 源码的用例（TestFixtures.RepoRoot 下），现有 AppSourceWiringTests.AppSource_HasNoSameNameActionAndFuncBoolOverloads；新增的视图接线约束按同样方式补用例
     examples:
       good:
-        - 装箱布局是 Dsh.Core 里的纯函数，测试把 simple-packing 夹具的输出与 expected/simple-packing.json 逐字段比较
+        - 断言 windows/App 全部源码里不存在同名的 Action 与 Func<bool> 参数重载，并用内嵌的违规样本证明扫描能命中
       bad:
-        - 在 MainWindow 的代码后置里按成员数计算房间尺寸，或在 XAML 里用 Shapes 拼小人
-  pixel-bitmap-direct-render:
+        - 规则只写在 Core 的测试里，视图改成另一种接线后测试仍然全绿
+  winui-widget-rules:
     strength: MUST
-    statement: 像素场景用 WriteableBitmap 位图直写上屏：每个场景像素放大为 scale 乘 scale 的整数块（scale 取不小于 1 的整数），不做插值与抗锯齿；渲染循环事件驱动，只有数据变更、动画节拍或视口变化时才重绘，窗口不可见或最小化时暂停节拍与重绘；同一帧内的多次数据变更合并为一次重绘，高频 live 更新按最小帧间隔节流；大楼层只绘制可见区域，视口与滚动位置不参与场景计算；系统开启减少动态效果或团队偏好为安静动效时不启动动画节拍、不播放镜头推近
-    rationale: 设计文档 §7 与 §8：整数倍放大不模糊靠直写与关闭插值，空闲不耗电靠事件驱动与不可见暂停；插值缩放会让 1px 描边发糊，持续重绘会让像素办公室在后台空耗
+    statement: windows/App 用到下列 WinUI 控件或布局时遵守三条约定：一，包含 AutoSuggestBox 的面板或页面上用 Esc 做清空搜索或逐级返回时，必须在祖先的隧道阶段（PreviewKeyDown）接住并标记 Handled，因为 AutoSuggestBox 会自己处理 Esc 并把缓存的手输文字写回来；二，给 AutoSuggestBox 设置或切换可读名称时，必须同时更新外壳与内部编辑框（经可视化树查找）两处，因为它只在套用模板时把名称抄给内部编辑框一次；三，设了最小项尺寸的重复布局容器（ItemsRepeater 配 UniformGridLayout 等）所在的一行必须有不小于一项的最小宽度，窗口变窄时先收窄旁边的列或让溢出被裁掉，不得用横向滚动模式兜底。
+    rationale: 这三条是 WinUI 控件本身的行为，与哪套界面无关：像素办公室桌面验收里各出过一次缺陷（Esc 被搜索框吞掉；English 模式下读屏仍听到中文的编辑框名称；窄窗口时 XAML 布局失败、应用以 0xc000027b 退出），像素办公室下线后经典界面仍在用 AutoSuggestBox（侧栏搜索），规则改为对整个 windows/App 适用
     enforcement:
       method: review
-      detail: 评审检查场景画布只有 WriteableBitmap 一种上屏路径（承载它的 Image 关闭拉伸插值，没有 RenderTransformBitmap 与缩放变换），重绘入口统一经 Core 的重绘调度，窗口可见性变化处有暂停与恢复
+      detail: 评审改动 windows/App 中 AutoSuggestBox、ItemsRepeater 等控件的代码时核对：用 Esc 清空或返回的面板以 AddHandler(PreviewKeyDownEvent, …) 接住；设置可读名称的代码同时写外壳与内部 TextBox；带最小项宽度的网格所在行设了 MinWidth 且外层 ScrollViewer 不开横向滚动
     examples:
       good:
-        - 楼层视图把 Core 产出的可见区域索引帧缓冲按 scale 等于 3 逐块写进 WriteableBitmap 的像素缓冲
-      bad:
-        - 用 Stretch 等于 Uniform 的 Image 放大一张 1 倍位图，或在 DispatcherQueue 的每帧回调里无条件重绘
-  pixel-panel-activation-and-refit:
-    strength: MUST
-    statement: 像素办公室面板的激活必须幂等：主窗口只在切入像素面板时让它做完整激活（加载像素资源、重建场景、重置重绘签名与镜头），已在显示时每个快照只走更新，不得重置场景、节拍序号、重绘签名或重新武装推近；场景区域尺寸变化或放大倍数改变后必须补一次重绘，位图是否居中按画布自己设定的图幅判断，不读 ScrollViewer 尚未更新的范围。
-    rationale: 主窗口每个控制器快照都会先调激活再调更新；激活不幂等时，每次数据更新都重建原生列表打掉键盘焦点、重播推近并让小人动画从头开始。修正后又暴露出进入房间时布局分两步到位、第二次取景后没有重绘的问题：上一档放大倍数的位图会一直挂到下一次数据更新。
-    enforcement:
-      method: review
-      detail: 评审时核对 PixelOfficePanel.Activate 在 _active 为真时直接返回，完整激活只由主窗口在切入像素面板时触发；OnSceneAreaResized 在重算取景后调用 ScheduleRender，PixelSceneCanvas.SurfaceOrigin 用 Extent 判断整幅图放不放得下。桌面复核办法：团队偏好设为安静动效，进入房间后让本房间之外的数据更新一次，前后截图应逐像素一致。
-    examples:
-      good:
-        - 停在房间内部时远端每隔几秒推送一次更新：镜头不重播，键盘焦点在成员列表里不丢
-      bad:
-        - 在每个快照的处理里重置重绘签名并重新武装推近，或重算取景后不补重绘
-  winui-pixel-shell-widget-rules:
-    strength: MUST
-    statement: 像素办公室用到的 WinUI 控件遵守三条约定：一，包含 AutoSuggestBox 的面板或页面上用 Esc 做清空搜索或逐级返回时，必须在祖先的隧道阶段（PreviewKeyDown）接住并标记 Handled，因为 AutoSuggestBox 会自己处理 Esc 并把缓存的手输文字写回来；二，AutoSuggestBox 只在套用模板时把可读名称抄给内部编辑框一次，设置或切换名称时必须同时更新外壳与内部编辑框（经可视化树查找）两处；三，设了最小项尺寸的重复布局容器（ItemsRepeater 配 UniformGridLayout 等）所在的一行必须有不小于一项的最小宽度，窗口变窄时先收窄旁边的列或让溢出被裁掉，不得用横向滚动模式兜底。
-    rationale: 桌面验收里这三处各出过一次缺陷：Esc 被搜索框吞掉；English 模式下读屏仍听到中文的编辑框名称；总览窄到约 660 像素以下时 XAML 布局失败、应用直接退出（异常码 0xc000027b），而给外层 ScrollViewer 开横向滚动虽然不再崩溃，却让房间格不再换行。
-    enforcement:
-      method: review
-      detail: 评审时核对：面板用 AddHandler(PreviewKeyDownEvent, …) 接 Esc；搜索框的可读名称在 Loaded 与语言切换时都经同一段代码写到外壳与内部 TextBox；总览各行设了 MinWidth（楼层名一列加一个房间格宽）且总览 ScrollViewer 只开纵向滚动。桌面复核办法：焦点在搜索框时连按 Esc 应先清空搜索再逐级返回；English 模式下导出 UIA 名称；把窗口从 1100 逐步拉窄到 420 应用不退出。
-    examples:
-      good:
-        - 在面板的隧道阶段接住 Esc，并在语言切换时给搜索框的外壳与内部编辑框同时改名
+        - 侧栏搜索框将来支持 Esc 清空时，在主窗口的隧道阶段接住 Esc 并标记 Handled
       bad:
         - 在冒泡阶段用 handledEventsToo 接 Esc，或给带最小项宽度的网格外层开横向 ScrollMode=Auto
-  pixel-chat-shares-chat-core:
+    exceptions:
+      - 没有用到这些控件或写法的视图不受本条约束（例如经典侧栏搜索框目前既不用 Esc 清空，也不设可读名称）
+  app-no-same-name-action-funcbool-overload:
     strength: MUST
-    statement: 像素聊天面板必须复用 Dsh.Core 既有的聊天组件（页与条目解码、内存发送箱、离线发送队列、内存缓存、统计文本）与同一个会话控制器，不嵌入经典聊天视图，也不为像素办公室复制业务逻辑；承载规格规则的组合逻辑（对账时取哪些服务端用户行、对账窗口、发送箱行与离线队列行的联合两轮对账、发送结果与 requestId 的沿用、群聊 tip 增量的采用与 fail-closed 退回、轮次事件系统行文案）只能存在于 windows/Core 并被两套视图调用；像素面板私聊的 feed 的 message 事件按最新会话的序号去重（去重册只记最新会话的首页与之后接上的条目，更早页来自更早的会话、序号会重号），对账的行与对账窗口也只取最新会话的条目——这两条规则的截取与判定同样只能在 windows/Core，由像素面板调用，经典聊天视图保持既有处理。端点一律按 tech/dsbot-api 的登记形态调用：run-stats 只带 botId，新建分段用 new-part，Bot 间消息用 exchange 与 exchange-text，私聊文字经带 requestId 的 send，群文字经 session/prompt；不得照搬经典界面的请求体，也不得调用登记里在基准版本不存在的端点。聊天条目正文只在内存流转，不写入日志、诊断上报与探针输出。
-    rationale: tech/pixel-office-exceptions 的 shared-core-view-layer-only 要求两套界面的差异只在视图层；经典 Windows 实现在这几处与登记形态不一致（发送不带 requestId、run-stats 发 sessionId、调用已不存在的 bot-open-part 与 bot-new-part），照搬会把已知缺口带进像素办公室；聊天正文属于隐私数据，诊断规格禁止上报。
+    statement: windows/App 里不得让同一个名字的方法同时存在 Action 参数与 Func<bool> 参数的重载；需要「包住异常并返回是否已处理」的布尔包装器时，必须与无返回值的包装器不同名（例如 TryRun 对 RunSafely），转调时用语句体 lambda。
+    rationale: C# 在 Action 与 Func<bool> 同名重载并存时，会把表达式体 lambda () => handled = action() 推断成 Func<bool> 而调回自己：像素办公室桌面验收按 Ctrl+L 时应用栈溢出退出（0xc00000fd），编译器不报任何错（lessons/coding/action-func-bool-lambda-func-bool）；这与像素面板无关，任何 App 视图都可能踩到，只有读源码的测试能提前拦住
     enforcement:
       method: test
-      detail: dotnet test windows/Core 覆盖：带 requestId 的发送载荷与结果分类、bot/unavailable 后沿用 details.requestId、群聊 tip 增量的采用与整页回退、九种轮次事件与 failed 回退链（含 status 与 requestId）、new-part / run-stats / exchange 的请求体逐字锁定、发送箱与离线队列行的联合对账、最新会话去重册（已记在册的序号不重复接，更早会话的序号不挡新消息）、对账的行与窗口不含更早会话的更早页（旧行不误确认，新消息能确认）。评审时核对经典聊天视图与像素聊天面板调用的是同一组 Core 函数（去重册与最新会话截取只由像素面板调用），App 层没有第二份对账或发送流程，也没有把聊天正文写进日志或诊断的调用。
-    examples:
-      good:
-        - 像素聊天面板与经典聊天视图都调用 Core 里同一个对账函数处理发送箱行与离线队列行
-      bad:
-        - 在像素面板里另写一段“服务端出现相同文字就移除本地行”的逻辑，或把经典视图的 run-stats {sessionId} 请求体复制过来
-  pixel-chat-skin-no-font-assets:
-    strength: MUST
-    statement: 像素聊天面板的像素感只由面板皮肤承担：字体用系统等宽字体加整数倍字号，颜色与画刷全部取既有 ThemeResource 锚点并在高对比度下回退系统色；不得为聊天面板入库字体文件或新增设计令牌，也不得在视图层硬编码色值。
-    rationale: 需求方确认不入库像素字体；tech/design-tokens 与 pixel-assets 的规则要求颜色取自令牌、像素客户端只读入库的像素资源，新增字体或令牌会改变三端共用的资源基线。
-    enforcement:
-      method: review
-      detail: 评审像素聊天面板的 XAML 与代码：FontFamily 是系统等宽字体、FontSize 是基准字号的整数倍，画刷是 ThemeResource；node scripts/pixel-tokens.mts 的源码扫描继续通过（路径含 pixel 的 .cs 与 .xaml 里没有令牌外的色值字面量）。
-    examples:
-      good:
-        - 面板用 Cascadia Mono（回退 Consolas）、14 与 28 两档字号（基准 14 的 1 倍与 2 倍），底色与边框取 DshSurfaceSubtleBrush 一类的锚点
-      bad:
-        - 把一款像素字体文件加进 windows/App 并在聊天面板里引用，或在 XAML 里写死面板底色的十六进制色值
-  pixel-panel-bool-wrapper-named-apart:
-    strength: MUST
-    statement: PixelOfficePanel 里包住异常安全执行并返回是否已处理的布尔包装器必须与无返回值的包装器不同名（现为 TryRun 对 RunSafely），转调时用语句体 lambda；不得为它添加同名的 Action 重载，也不得把它改写成与 RunSafely 同名的重载。
-    rationale: C# 在 Action 与 Func<bool> 同名重载并存时，会把表达式体 lambda () => handled = action() 推断成 Func<bool> 而调回自己：桌面验收按 Ctrl+L 时应用栈溢出退出（0xc00000fd），编译器不报任何错，只有读取源码的测试能提前拦住。
-    enforcement:
-      method: test
-      detail: dotnet test windows/Core 的 PixelPanel_NeverOverloadsABoolWrapperWithAnActionOfTheSameName 读取 windows/App/PixelOfficePanel.xaml.cs：参数为 Func<bool> 且返回布尔的私有包装器必须包含 TryRun，且不得存在同名的 Action 参数重载。
+      detail: dotnet test windows/Core 的 AppSourceWiringTests.AppSource_HasNoSameNameActionAndFuncBoolOverloads 扫描 windows/App 下全部 .cs，按方法名收集参数为 Action 与 Func<bool> 的方法声明，同名两者并存即失败；同一文件的 SameNameOverloadScan_FlagsASyntheticViolation 用一段内嵌的违规样本证明扫描能命中
     examples:
       good:
         - private bool TryRun(Func<bool> action) { var handled = false; RunSafely(() => { handled = action(); }); return handled; }
       bad:
         - private bool RunSafely(Func<bool> action) { var handled = false; RunSafely(() => handled = action()); return handled; }
-  source-pinned-app-wiring:
-    strength: SHOULD
-    statement: windows/App 没有自动化的界面测试：规格规则的正确性取决于视图层怎么接线的地方（对账取哪一段条目、异常安全包装器的命名、群聊刷新应答的采用、重试时 requestId 的沿用等），除 Core 纯逻辑测试外，应当再用一个读取 App 源码的 Core 测试锁定接线点（断言视图调用的是 Core 的哪个判定函数、不得出现回退写法）。
-    rationale: App 工程不进回归命令，WinUI 视图也没有界面测试；像素办公室的两次缺陷（对账窗口按整个列表取、同名重载导致栈溢出）都是 Core 规则正确而视图接线出错，读源码的断言是当前唯一能拦住视图层回退的手段。
-    enforcement:
-      method: test
-      detail: dotnet test windows/Core 里读取 windows/App 源码的用例（TestFixtures.RepoRoot 下）：PixelPanel_NeverOverloadsABoolWrapperWithAnActionOfTheSameName、PixelChatView_ReconcilesOnlyAgainstTheLatestSession、PixelChatView_RoomRefreshAndReload_AreWiredToTheCoreDecisions。
-    examples:
-      good:
-        - 断言 PixelChatView.xaml.cs 里有 ChatOutboxRules.BotUserRows(LatestSessionItems)，且不再出现按 _state.Items 取对账行的写法
-      bad:
-        - 规则只写在 Core 的测试里，视图改成另一种接线后测试仍然全绿
