@@ -18,15 +18,15 @@ summary:
 scope:
   in:
     - src/renderer/pixel/：三级导航组件、Canvas 位图直写渲染器、重绘调度、搜索、「需要你」、提醒横幅、面包屑、I18n 资源
-    - src/main/pixel-ipc.ts 与 pixel-channels.ts：pixel:team 与 pixel:notices 只读推送通道
     - src/main/dsbot/connection.ts：对外提供已合并团队数据的只读访问与 notices 补齐钩子
     - src/main/dsbot/consumed-endpoints.json 与白名单重生成：仅为 notices 内部补齐，不把 state 与 feed 放进 call
-    - src/main/pixel-unread.ts：按主机隔离的未读已读存储
-    - src/preload/pixel.ts：onTeam 与 onNotices 订阅器（可取消）
     - src/main/app-menu.ts：像素办公室下既有命令的等价入口
     - e2e/pixel-office.spec.ts：三级导航、搜索、「需要你」、未读跨重启、English 模式无中文、暴露面精确数组断言
     - scripts/pixel-i18n-scan.mts：未本地化中文扫描并进完整回归
     - .strict-spec-driven/changes/electron-office-readonly-shell/tech：electron-layout-security 两条 MODIFIED 与 state-persistence 一条 ADDED
+    - src/main/pixel-ipc.ts 与 pixel-channels.ts：pixel:team 与 pixel:notices 只读推送通道，以及本地未读标记通道 pixel:mark-read（仅写本地状态文件、不触发端点调用、参数经主进程校验）
+    - src/main/pixel-readonly.ts：只读 payload 白名单构造、订阅注册表与按主机隔离的未读已读存储（pixel-unread.json）
+    - src/preload/pixel.ts：onTeam 与 onNotices 订阅器（可取消）与单参数 markRead(chatId) 本地未读标记
   out:
     - 聊天面板、房间对象面板、写操作、作答与审批卡片（由 electron-office-chat 承接；本变更的「需要你」只展示与跳转，跳转后显示占位）
     - 小人走动、A 星寻路与状态机推进、完整 golden 冻结（由 electron-office-walk 承接；本变更的小人直接位于 scene-core 给出的首帧位置，不播放行走动画）

@@ -48,5 +48,6 @@ contextBridge.exposeInMainWorld('dshPixel', {
   retry: (): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.retry),
   openSettings: (): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.openSettings),
   onTeam: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.team),
-  onNotices: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.notices)
+  onNotices: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.notices),
+  markRead: (chatId: string): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.markRead, chatId)
 })

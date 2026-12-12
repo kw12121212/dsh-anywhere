@@ -5,7 +5,14 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { createSubscriptionRegistry, createUnreadStore, noticePayload, teamPayload } from './pixel-readonly'
+import {
+  createSubscriptionRegistry,
+  createUnreadStore,
+  createUnreadStoreWith,
+  knownChatIds,
+  noticePayload,
+  teamPayload
+} from './pixel-readonly'
 
 const dirs: string[] = []
 function tempDir(): string {
@@ -130,5 +137,28 @@ describe('unread-store > 损坏与主机键不符都回退为全部未读，写�
     expect(text).not.toContain('cookie')
     // 只存聊天 id：不存正文（这里没有任何消息字段）
     expect(Object.keys(JSON.parse(text)).sort()).toEqual(['https://a.host', 'https://b.host'])
+  })
+
+  it('markRead 幂等：同一 chatId 重复调用不产生额外写入；knownChatIds 提取房间与私聊 id', () => {
+    let saved: string | null = null
+    let writes = 0
+    const store = createUnreadStoreWith(
+      {
+        read: () => saved,
+        write: (_p, text) => {
+          saved = text
+          writes++
+        }
+      },
+      '/mem/pixel-unread.json'
+    )
+    store.markRead('https://a.host', 'r1')
+    store.markRead('https://a.host', 'r1')
+    expect(writes).toBe(1)
+    expect([...store.read('https://a.host')]).toEqual(['r1'])
+
+    const ids = knownChatIds({ rooms: [{ id: 'r1' }, { id: '' }], bots: [{ id: 'b1' }, {}] })
+    expect([...ids].sort()).toEqual(['b1', 'r1'])
+    expect(knownChatIds(null).size).toBe(0)
   })
 })

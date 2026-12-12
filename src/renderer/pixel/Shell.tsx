@@ -146,6 +146,8 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
   const enterRoom = (roomId: string, floorId: string | null): void => {
     const withFloor: NavState = { ...nav, floorId: floorId ?? nav.floorId }
     setNav(navOpen(withFloor, 'room', roomId))
+    // 本地未读标记：仅写本地状态文件，不触发远端端点调用，失败静默忽略以免阻塞浏览
+    void window.dshPixel?.markRead?.(roomId)?.catch(() => {})
   }
 
   return (

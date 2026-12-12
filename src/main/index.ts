@@ -22,7 +22,7 @@ import type { RequestFactory, TransportRequest } from './dsbot/transport'
 import { PIXEL_CHANNELS } from './pixel-channels'
 import { pixelEntryEnabled, pixelEntryURL } from './pixel-entry'
 import { registerPixelIpc } from './pixel-ipc'
-import { createUnreadStore, hostKey, noticePayload, teamPayload } from './pixel-readonly'
+import { createUnreadStore, hostKey, knownChatIds, noticePayload, teamPayload } from './pixel-readonly'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
 import { Navigator } from './navigator'
 import { isRemotePermissionAllowed } from './permissions'
@@ -47,6 +47,7 @@ let navigator: Navigator | null = null
 // 像素办公室开发期入口（pixel-dev-entry-gated）：只在未打包且带 --dsh-pixel-office 时开启。
 const pixelMode = pixelEntryEnabled(app.isPackaged, process.argv)
 let pixelConnection: DsbotConnection | null = null
+let pixelMarkRead: ((chatId: string) => boolean) | null = null
 let mainWindow: BrowserWindow | null = null
 let diagRuntime: DiagnosticsRuntime | null = null
 const activator = new SingleInstanceActivator()
@@ -285,8 +286,17 @@ function wirePixelWindow(window: BrowserWindow): void {
       redirect: 'manual'
     }) as unknown as TransportRequest
   // 未读已读按 harness 主机隔离（state-persistence 的 pixel-unread-host-isolated）：
-  // 读写只在主进程一处，页面只拿到派生结果；只读骨架不提供标记已读的写入口。
+  // 读写只在主进程一处，页面经只读订阅拿到派生结果，经 markRead(chatId) 标记本地已读（参数经主进程校验）。
   const unread = createUnreadStore(app.getPath('userData'))
+  const pushTeam = (state: unknown): void => {
+    if (!local.isDestroyed()) {
+      const key = hostKey(connection.baseUrl())
+      const payload = teamPayload(state)
+      // 已读集合作为只读派生输入随团队数据一并下发：键名固定，页面据此派生未读
+      payload['readChats'] = key === null ? [] : [...unread.read(key)]
+      local.send(PIXEL_CHANNELS.team, payload)
+    }
+  }
   const connection = new DsbotConnection({
     loadBase: () => {
       const config = loadConfig(configPath)
@@ -301,15 +311,7 @@ function wirePixelWindow(window: BrowserWindow): void {
       }
     },
     // 只读数据订阅：payload 按 scene-read-fields 顶层键白名单构造，凭据与地址从不放入
-    onTeam: (state) => {
-      if (!local.isDestroyed()) {
-        const key = hostKey(connection.baseUrl())
-        const payload = teamPayload(state)
-        // 已读集合作为只读派生输入随团队数据一并下发：键名固定，页面据此派生未读
-        payload['readChats'] = key === null ? [] : [...unread.read(key)]
-        local.send(PIXEL_CHANNELS.team, payload)
-      }
-    },
+    onTeam: pushTeam,
     onNotice: (notice) => {
       if (!local.isDestroyed()) {
         local.send(PIXEL_CHANNELS.notices, noticePayload(notice))
@@ -317,10 +319,21 @@ function wirePixelWindow(window: BrowserWindow): void {
     }
   })
   pixelConnection = connection
+  pixelMarkRead = (chatId) => {
+    const state = connection.team()
+    const key = hostKey(connection.baseUrl())
+    if (state === null || key === null || !knownChatIds(state).has(chatId)) {
+      return false
+    }
+    unread.markRead(key, chatId)
+    pushTeam(state)
+    return true
+  }
   window.on('closed', () => {
     connection.dispose()
     if (pixelConnection === connection) {
       pixelConnection = null
+      pixelMarkRead = null
     }
     if (mainWindow === window) {
       mainWindow = null
@@ -450,7 +463,8 @@ if (app.requestSingleInstanceLock()) {
         call: (endpoint, payload) => pixelConnection?.call(endpoint, payload) ?? Promise.resolve({ ok: false, reason: 'network' }),
         getSnapshot: () => pixelConnection?.snapshot() ?? DsbotConnection.initialSnapshot(),
         retry: () => void pixelConnection?.start(),
-        openSettings
+        openSettings,
+        markRead: (chatId) => pixelMarkRead?.(chatId) ?? false
       })
     }
     Menu.setApplicationMenu(

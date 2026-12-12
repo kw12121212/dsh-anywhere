@@ -20,6 +20,7 @@ export interface PixelIpcDeps {
   getSnapshot(): ConnectionSnapshot
   retry(): void
   openSettings(): void
+  markRead?(chatId: string): boolean
 }
 
 // 参数值只允许 JSON 原始值或原始值数组，序列化后不超过该长度。
@@ -80,5 +81,12 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
   ipc.handle(PIXEL_CHANNELS.openSettings, (event, ...args) => {
     guard(event, args, 0)
     deps.openSettings()
+  })
+  ipc.handle(PIXEL_CHANNELS.markRead, (event, ...args) => {
+    guard(event, args, 1)
+    const [chatId] = args
+    if (typeof chatId !== 'string' || chatId === '' || !(deps.markRead?.(chatId) ?? false)) {
+      throw new Error(REJECTED)
+    }
   })
 }

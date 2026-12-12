@@ -9,7 +9,9 @@ export const PIXEL_CHANNELS = {
   openSettings: 'pixel:open-settings',
   // 只读数据订阅（delta-tech：只读、单向、无参数、不触发端点调用、不暴露写能力）
   team: 'pixel:team',
-  notices: 'pixel:notices'
+  notices: 'pixel:notices',
+  // 本地未读标记（delta-tech：仅写本地状态文件、不触发端点调用、参数经主进程校验）
+  markRead: 'pixel:mark-read'
 } as const
 
 // 白名单调用的返回：失败时只有原因与固定哨兵文本。

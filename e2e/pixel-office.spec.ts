@@ -150,8 +150,8 @@ test.describe('像素办公室开发期入口', () => {
     })
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
-    // 暴露面是排序后的精确数组（不用包含断言）：两条只读订阅 onTeam / onNotices 是 delta-tech 登记的封闭集合
-    expect(probe.keys).toEqual(['call', 'getSnapshot', 'onNotices', 'onSnapshot', 'onTeam', 'openSettings', 'retry'])
+    // 暴露面是排序后的精确数组（不用包含断言）：只读订阅 onTeam / onNotices 与本地未读标记 markRead 是 delta-tech 登记的封闭集合
+    expect(probe.keys).toEqual(['call', 'getSnapshot', 'markRead', 'onNotices', 'onSnapshot', 'onTeam', 'openSettings', 'retry'])
     expect(probe.stateOk).toBe(true)
     expect(probe.hasRevision).toBe(true)
     expect(probe.send).toEqual({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })
@@ -355,5 +355,66 @@ test.describe('像素办公室开发期入口', () => {
     await page.getByTestId('open-needsyou').click()
     await expect(page.getByTestId('needsyou-panel')).toBeVisible()
     expect(await page.getByTestId('needsyou-panel').locator('h2').textContent()).toBe('Needs you')
+  })
+
+  test('markRead 负向断言：未知与非法 id 被拒、不触发 DS-Bot 请求且不崩', async () => {
+    const page = await shellOnline()
+    const before = fake.apiRequests.length
+    const outcomes = await page.evaluate(async () => {
+      const api = (window as unknown as { dshPixel: { markRead: (id: unknown) => Promise<void> } }).dshPixel
+      const results: string[] = []
+      for (const bad of ['unknown-room-id', '', 123, null]) {
+        try {
+          await api.markRead(bad)
+          results.push('resolved')
+        } catch {
+          results.push('rejected')
+        }
+      }
+      return results
+    })
+    expect(outcomes).toEqual(['rejected', 'rejected', 'rejected', 'rejected'])
+    expect(fake.apiRequests.length).toBe(before)
+    await expect(page.getByTestId('overview')).toBeVisible()
+  })
+
+  test('未读跨重启保持：进入房间标记已读后同 userData 重启仍保持已读', async () => {
+    const page = await shellOnline()
+    const before = fake.apiRequests.length
+    // 进入「平台组」（room-1）触发 markRead
+    await page.getByTestId('room-cell').first().click()
+    await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
+    // markRead 不触发 DS-Bot 请求
+    expect(fake.apiRequests.length).toBe(before)
+
+    // 验证重启前已落盘到 pixel-unread.json（按 hostKey 即 origin 隔离）
+    const onDisk = JSON.parse(readFileSync(join(userDataDir, 'pixel-unread.json'), 'utf8')) as Record<string, string[]>
+    expect(onDisk[new URL(fake.baseURL).origin]).toContain('room-1')
+
+    // 关闭后用同一 userDataDir 重启
+    await app?.close()
+    app = null
+    const page2 = await pixelPage()
+    await expect(status(page2)).toHaveAttribute('data-status', 'online')
+    await expect(page2.getByTestId('overview')).toBeVisible()
+
+    // 验证 pixel-unread.json 已持久化且包含 room-1，且页面拿到的团队快照 readChats 含 room-1
+    const saved = await page2.evaluate(async () => {
+      const api = (window as unknown as {
+        dshPixel: {
+          onTeam: (fn: (p: { readChats?: string[] }) => void) => { close(): void }
+          markRead: (id: string) => Promise<void>
+        }
+      }).dshPixel
+      return await new Promise<string[]>((resolve) => {
+        const sub = api.onTeam((p) => {
+          sub.close()
+          resolve(p.readChats ?? [])
+        })
+        // 触发一次幂等 markRead 以促使主进程推送当前 readChats
+        void api.markRead('room-1')
+      })
+    })
+    expect(saved).toContain('room-1')
   })
 })

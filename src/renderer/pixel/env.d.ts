@@ -41,6 +41,7 @@ declare global {
       openSettings(): Promise<void>
       onTeam(listener: (payload: PixelTeamPayload) => void): PixelSubscription
       onNotices(listener: (notice: PixelNotice) => void): PixelSubscription
+      markRead(chatId: string): Promise<void>
     }
   }
 }

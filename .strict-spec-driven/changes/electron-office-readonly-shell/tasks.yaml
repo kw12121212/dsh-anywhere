@@ -35,7 +35,7 @@ sections:
         ④ 重绘调度：可注入调度器，只在数据变更或动画钩子请求时排队一帧；document.visibilityState 为 hidden 或 BrowserWindow 最小化时暂停、恢复时补画一帧；视口与缩放计算拆成纯函数。
         ⑤ 场景色板取 tokens.pixel 不随明暗切换；HUD 与面板跟随主题，prefers-reduced-motion 时停掉动画；prefers-contrast 与 forced-colors 下 HUD 回退系统色。
         验收：用例 1、2、3、7、8、9 转绿；golden.test.ts 的两份已冻结快照零改动。
-      status: pending
+      status: complete
     t5-shell-capabilities:
       text: |-
         外壳能力：
@@ -45,11 +45,11 @@ sections:
         ④ 快捷键等价入口：既有重新加载（接到连接重试）、设置、关于在像素模式下保持可用；映射表落 pixel-office 的 spec delta（delta-spec MODIFIED pixel-office-shell-parity 增 Electron 等价入口清单）。
         ⑤ I18n：全部可见文案走中英双语表；新增 scripts/pixel-i18n-scan.mts 扫描渲染页像素目录与主进程像素模块的字符串字面量（CJK 正则，允许名单登记既有双语表键与 testid），并进完整回归命令（config.yaml 与 AGENTS.md 副本同步，regression-command-copies-verbatim）。
         验收：用例 4、5、10 转绿；扫描脚本在当前树跑通且新增中文文案不带英文时非零退出（用临时改坏副本验证后恢复）。
-      status: pending
+      status: complete
   Testing:
     t6-family-green:
       text: 新增族全绿且既有 12 个像素页用例零回归。新增族实际 16 个用例（t1 清单的 14 个用例名中「订阅幂等」与「未读存储」各拆为两个子用例，写任务时的 14 是计数笔误，本条据实修正）：门命令锚定 Tests 行的通过计数（带括号防零匹配）——新增族恰 16 passed，像素页既有族 Tests 行通过数为 12。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/dsh-anywhere-wt-ros && npx vitest run src/renderer/pixel/shell.test.ts src/main/pixel-readonly.test.ts 2>&1 | grep -E "Tests +16 passed \(16\)"; npx vitest run src/renderer/pixel/status.test.ts src/renderer/pixel/StatusPanel.test.tsx src/renderer/pixel/main.test.tsx 2>&1 | grep -E "Tests +12 passed \(12\)"
     t7-e2e-shell:
       text: |-
@@ -63,12 +63,12 @@ sections:
         ⑦ Canvas：imageSmoothingEnabled 为 false 且缩放为整数倍。
         ⑧ payload 不含凭据：pixel:team 与 pixel:notices 推送的 JSON 不含 token、harness 主机端口与 cookie 字符串。
         门命令：锚定 pixel-office.spec.ts 的 passed 行且通过数不少于 connect 时的基数加新增用例数。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/dsh-anywhere-wt-ros && xvfb-run -a npx playwright test e2e/pixel-office.spec.ts --reporter=line 2>&1 | grep -E "passed \([0-9]+\)$"
   Verification:
     t8-i18n-scan-gate:
       text: 未本地化中文扫描进完整回归：scripts/pixel-i18n-scan.mts 默认校验（命中即非零退出），node scripts/pixel-i18n-scan.mts --write 不存在（只校验不写）；config.yaml 的 review_evidence.project_regression.command 尾部追加 node scripts/pixel-i18n-scan.mts，AGENTS.md 回归命令副本逐字同步并由 scripts/workflows.test.mts 既有断言守住。门：当前树扫描通过退出 0；临时在一个像素源文件里加一行未双语化的中文字面量后扫描必须非零，验证后恢复。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/dsh-anywhere-wt-ros && node scripts/pixel-i18n-scan.mts; echo SCAN_EXIT=$?
     t9-project-regression:
       text: 完整回归命令（config.yaml review_evidence.project_regression.command 原文，含覆盖率门槛与新增的 i18n 扫描段）在本变更最终提交上逐字执行并记录退出码与各段关键输出（vitest 计数、e2e 计数、android BUILD SUCCESSFUL、swift 与 dotnet 计数、diagfix 与 diagserve ok、pixel 四段与 i18n 扫描通过）。

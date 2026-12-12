@@ -193,11 +193,38 @@ export function createUnreadStoreWith(fs: UnreadFs, path: string): UnreadStore {
       }
       const all = normalizeUnread(parsed)
       const ids = all.get(key) ?? new Set<string>()
+      if (ids.has(chatId)) {
+        return // 幂等：已存在时不产生额外写入
+      }
       ids.add(chatId)
       all.set(key, ids)
       fs.write(path, JSON.stringify(Object.fromEntries([...all].map(([h, s]) => [h, [...s].sort()]))))
     }
   }
+}
+
+// knownChatIds：从当前团队快照提取已知的房间与私聊 id，供 markRead 主进程校验。
+export function knownChatIds(state: unknown): ReadonlySet<string> {
+  const out = new Set<string>()
+  if (typeof state !== 'object' || state === null || Array.isArray(state)) {
+    return out
+  }
+  const src = state as Record<string, unknown>
+  for (const field of ['rooms', 'bots'] as const) {
+    const list = src[field]
+    if (!Array.isArray(list)) {
+      continue
+    }
+    for (const item of list) {
+      if (typeof item === 'object' && item !== null && typeof (item as Record<string, unknown>)['id'] === 'string') {
+        const id = (item as Record<string, unknown>)['id'] as string
+        if (id !== '') {
+          out.add(id)
+        }
+      }
+    }
+  }
+  return out
 }
 
 // createUnreadStore：Node fs 实现，临时文件加 rename 原子写（state-persistence 的 atomic-tolerant-state-read）。
