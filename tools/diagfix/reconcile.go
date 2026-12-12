@@ -159,8 +159,11 @@ func findLogCommit(repo, issueID string, created time.Time) (string, time.Time, 
 			continue
 		}
 		sha, subject := parts[0], parts[2]
-		// 排除 revert 提交（首行 revert:/Revert 开头）
-		if strings.HasPrefix(subject, "revert:") || strings.HasPrefix(subject, "Revert:") {
+		// 排除 revert 提交：标准 git revert 自动生成的主题是 `Revert "…"`（Revert
+		// 后是空格与引号、无冒号），团队 revert: 前缀惯例也要挡——统一小写后匹配
+		// revert: / revert(空格) / revert( 三种形态（副脑评审阻塞 1）
+		lower := strings.ToLower(strings.TrimSpace(subject))
+		if strings.HasPrefix(lower, "revert:") || strings.HasPrefix(lower, "revert ") || strings.HasPrefix(lower, "revert(") {
 			continue
 		}
 		var ct int64
@@ -305,6 +308,18 @@ func parseReconcileFlags(args []string) (ReconcileOptions, int, bool) {
 func runReconcile(opts ReconcileOptions) error {
 	dir := stateDir(opts.Repo)
 	path := filepath.Join(dir, "state.json")
+	// --write 先持 round.lock 再读 state（副脑评审阻塞 2，TOCTOU）：若锁前读、锁后
+	// 写，round 在窗口内落盘的新分支/配额/通知记录会被锁前读出的旧 state 覆盖丢失；
+	// 只读模式保持不抢锁、零副作用
+	var release func()
+	if opts.Write {
+		var err error
+		release, err = acquireLock(dir)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	if _, err := os.Stat(path); os.IsNotExist(err) {
 		fmt.Fprintln(os.Stderr, "reconcile：state.json 不存在，无分支记录可对账")
 		return nil
@@ -327,11 +342,6 @@ func runReconcile(opts ReconcileOptions) error {
 		fmt.Fprintln(os.Stderr, "reconcile：只读模式，state 未改动；确认无误后加 --write 应用")
 		return nil
 	}
-	release, err := acquireLock(dir)
-	if err != nil {
-		return err
-	}
-	defer release()
 	if err := saveState(path, st); err != nil {
 		return err
 	}

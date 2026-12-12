@@ -355,8 +355,19 @@ func TestReconcileBareShortIdIgnored(t *testing.T) {
 	rcCommit(t, repo, "docs/note.md", "note\n", "docs: 修复说明（fix/diag-hhhh8888）", rcT0.Add(3*time.Hour))
 	// d tools-only：消息含 pca 前缀但只改 tools/
 	rcCommit(t, repo, "tools/diagfix/note.txt", "x\n", "chore: 工具备注（pca hhhh8888）", rcT0.Add(4*time.Hour))
+	// e 标准 git revert 形态（副脑评审阻塞 1 负例，真造提交不许只造字符串）：
+	// 先造含短号的 fix 提交（提交时间 rcT0+30m 早于 CreatedAt，被③级时间下界挡住），
+	// 再 git revert --no-edit（提交时间 rcT0+2h 晚于 CreatedAt、触及 app 路径、
+	// 主题 `Revert "fix: 误修复（pca hhhh8888）"`——Revert 后是空格与引号无冒号），
+	// 该回滚提交不得命中
+	fixSha := rcCommit(t, repo, "src/RevertFix.kt", "// fix\n", "fix: 误修复（pca hhhh8888）", rcT0.Add(30*time.Minute))
+	rcGitAt(t, repo, rcT0.Add(2*time.Hour), "revert", "--no-edit", fixSha)
+	subject := rcGit(t, repo, "log", "-1", "--format=%s")
+	if !strings.HasPrefix(subject, `Revert "`) {
+		t.Fatalf("夹具应产生标准 git revert 主题（Revert 后空格+引号无冒号），实际 %q", subject)
+	}
 	st := newState()
-	st.Branches[branch] = &BranchRecord{CreatedAt: rcT0.Format(time.RFC3339), Issue: issue}
+	st.Branches[branch] = &BranchRecord{CreatedAt: rcT0.Add(time.Hour).Format(time.RFC3339), Issue: issue}
 	actions, _ := reconcileState(repo, st, nil, rcT0.Add(5*time.Hour))
 	rec := st.Branches[branch]
 	if rec.Approved || rec.MergedAt != "" || len(actions) != 0 {
@@ -456,6 +467,37 @@ func TestReconcileSubcommandWrite(t *testing.T) {
 	rec := st2.Branches[branch]
 	if rec == nil || !rec.Approved || rec.MergedAt == "" {
 		t.Fatalf("--write 应把对账结果落盘: %+v", rec)
+	}
+	// 并发 TOCTOU 锁（副脑评审阻塞 2）：外部先持有 round.lock 时 --write 必须失败
+	// 退出且不读不写 state（不许锁前读旧 state 再覆写 round 的并发落盘）
+	lockF, err := os.OpenFile(filepath.Join(dir, "round.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lockFile(lockF); err != nil {
+		t.Fatal(err)
+	}
+	beforeLocked, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outLocked, codeLocked := runMainInSubprocess(t, []string{"reconcile", "--repo", repo, "--write"})
+	unlockFile(lockF)
+	lockF.Close()
+	if codeLocked == 0 {
+		t.Fatalf("外部持锁时 --write 应失败退出（非 0），实际 %d；输出:\n%s", codeLocked, outLocked)
+	}
+	afterLocked, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(beforeLocked) != string(afterLocked) {
+		t.Fatal("持锁拒绝时 state 字节不得变化")
+	}
+	// 释放锁后 --write 应恢复成功（锁真正生效而非恒拒绝）
+	outRetry, codeRetry := runMainInSubprocess(t, []string{"reconcile", "--repo", repo, "--write"})
+	if codeRetry != 0 {
+		t.Fatalf("释放锁后 --write 应成功，实际 %d；输出:\n%s", codeRetry, outRetry)
 	}
 }
 
