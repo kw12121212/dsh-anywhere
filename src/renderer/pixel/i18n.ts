@@ -405,5 +405,66 @@ export const VIEW_CARD_STRINGS: Record<'zh' | 'en', ViewCardStrings> = {
   }
 }
 
+export interface ApprovalStrings {
+  allow: string
+  reject: string
+  submit: string
+  cancel: string
+  dismiss: string
+  done: string
+  skip: string
+  deny: string
+  once: string
+  always: string
+  stopComputer: string
+  newPart: string
+  resume: string
+  recoverSession: string
+  secretPlaceholder: string
+  readOnlyHint: string
+  withheldPrefix: string
+}
+
+export const APPROVAL_STRINGS: Record<'zh' | 'en', ApprovalStrings> = {
+  zh: {
+    allow: '允许',
+    reject: '拒绝',
+    submit: '提交',
+    cancel: '取消',
+    dismiss: '忽略',
+    done: '已完成',
+    skip: '跳过',
+    deny: '拒绝',
+    once: '仅本次',
+    always: '始终允许',
+    stopComputer: '停止电脑操作',
+    newPart: '新建分段',
+    resume: '重试',
+    recoverSession: '找回会话',
+    secretPlaceholder: '输入密钥值（不回显、不落日志）',
+    readOnlyHint: '此 DSH 为只读',
+    withheldPrefix: '已由外部渠道接管：'
+  },
+  en: {
+    allow: 'Allow',
+    reject: 'Reject',
+    submit: 'Submit',
+    cancel: 'Cancel',
+    dismiss: 'Dismiss',
+    done: 'Done',
+    skip: 'Skip',
+    deny: 'Deny',
+    once: 'Once',
+    always: 'Always',
+    stopComputer: 'Stop computer',
+    newPart: 'New part',
+    resume: 'Retry',
+    recoverSession: 'Recover session',
+    secretPlaceholder: 'Enter secret value (never echoed or logged)',
+    readOnlyHint: 'This DSH is read-only',
+    withheldPrefix: 'Withheld by external channel: '
+  }
+}
+
 // 文案表就位后注入给纯视图模型（shell.ts 不能反向 import 文案表，否则循环引用）
 provideShellText({ status: STATUS_NAMES, open: OPEN_FLOOR_NAME })

@@ -96,7 +96,22 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'side-ask',
       'side-cancel',
       'side-close',
-      'btw-delete'
+      'btw-delete',
+      'answer-question',
+      'dismiss-question',
+      'view-reply',
+      'dismiss-view',
+      'approval-answer',
+      'secret-set',
+      'secret-allow',
+      'secret-cancel',
+      'connector-request-cancel',
+      'learning-answer',
+      'browser-give-back',
+      'computer-app-answer',
+      'computer-stop',
+      'resume',
+      'recover-session'
     ])
     for (const entry of IPC_WHITELIST) {
       expect(entry.rule).toMatch(/^[a-z0-9-]+$/)

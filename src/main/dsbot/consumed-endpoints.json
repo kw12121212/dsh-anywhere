@@ -18,5 +18,20 @@
   { "endpoint": "side-ask", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["sessionId", "text", "chatId", "recent"] },
   { "endpoint": "side-cancel", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["chatId", "entryId"] },
   { "endpoint": "side-close", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["chatId"] },
-  { "endpoint": "btw-delete", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["sessionId", "cardId"] }
+  { "endpoint": "btw-delete", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["sessionId", "cardId"] },
+  { "endpoint": "answer-question", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["sessionId", "questionId", "answer"] },
+  { "endpoint": "dismiss-question", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["sessionId"] },
+  { "endpoint": "view-reply", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["sessionId", "viewId", "action", "values"] },
+  { "endpoint": "dismiss-view", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["sessionId"] },
+  { "endpoint": "approval-answer", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["id", "choice"] },
+  { "endpoint": "secret-set", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId", "value"] },
+  { "endpoint": "secret-allow", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId"] },
+  { "endpoint": "secret-cancel", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId"] },
+  { "endpoint": "connector-request-cancel", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId"] },
+  { "endpoint": "learning-answer", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["id", "approve"] },
+  { "endpoint": "browser-give-back", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["botId", "outcome"] },
+  { "endpoint": "computer-app-answer", "rule": "chat-bars-fields-0310", "kind": "post", "payloadKeys": ["id", "choice"] },
+  { "endpoint": "computer-stop", "rule": "chat-bars-fields-0310", "kind": "post", "payloadKeys": ["botId"] },
+  { "endpoint": "resume", "rule": "chat-bars-fields-0310", "kind": "post", "payloadKeys": ["botId", "roomId"] },
+  { "endpoint": "recover-session", "rule": "chat-recovery-043", "kind": "post", "payloadKeys": ["botId", "sessionId"] }
 ]
