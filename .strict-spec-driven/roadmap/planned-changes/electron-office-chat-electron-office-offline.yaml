@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-offline
   milestone: electron-office-chat
-status: planned
+status: complete
 summary: Electron 像素版离线：新增主进程离线读应答缓存、图片附件缓存、缓存管理、离线消息搜索与离线发送队列，行为对齐 windows-app 的离线规格
 details: 行为基线为 specs/windows-app.yaml 的 windows-offline-viewing、windows-offline-auto-reconnect、windows-offline-send-queue、windows-offline-media-cache、windows-offline-cache-management、windows-offline-search 与 windows-bot-chat-outbox-retry（Android 对应 offline-viewing、chat-offline-send-queue 等同义）。新增主进程应用私有存储并登记 tech/state-persistence。存储引擎（已确认 2026-12-12）：优先用 Node 内置的 node:sqlite（无原生模块，免 asar 解包与三平台重编译）；design 先在 Electron 45 内置 Node 上验证 node:sqlite 可用且无实验警告阻断，不可用时退回 better-sqlite3 并验证 asarUnpack、electronFuses 与 Windows、macOS、Linux 打包。离线读应答缓存：按 harness 源隔离、不保存 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建；图片附件缓存与缓存管理（占用查看与清除）；离线消息搜索。断网或远端不可达时保留并展示上次同步的场景、聊天与房间对象，状态条与面包屑提示离线（pixel-office-offline-hint，不在场景内画水印），并自动重连。离线发送队列：离线时发送的文字进本地队列，联网后自动补发并复用同一 requestId；在线失败仍从不自动重发。验收：单测覆盖缓存隔离、淘汰、换源清除、损坏重建、搜索与队列补发；e2e 断网场景离线查看、搜索与联网补发；I18n 与无障碍逐项验收；完整回归通过。
 depends_on:
