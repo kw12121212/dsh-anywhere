@@ -9,11 +9,11 @@ standard:
 rules:
   keyboard-scene-traversal-exemption:
     strength: MUST
-    statement: 像素办公室豁免「键盘遍历像素场景内的房间与小人」，范围仅限像素场景：房间、小人与其头顶的状态图标是位图直画的自绘画面，不是可聚焦、可朗读的控件；等价入口为缩略总览的房间列表与房间内的成员列表（原生列表，可用键盘与读屏遍历并提供同样的查看与进入操作）；HUD、聊天面板、卡片、列表与场景内的其余可点对象不在豁免范围内，照常满足各端的无障碍要求
+    statement: 像素办公室豁免「键盘遍历像素场景内的房间与小人」，范围仅限像素场景：房间、小人与其头顶的状态图标是位图直画的自绘画面，不是可聚焦、可朗读的控件；等价入口为缩略总览的房间列表与房间内的成员列表（Android 为原生列表，Electron 像素版为可键盘遍历并带可读名称的 DOM 列表，提供同样的查看与进入操作）；HUD、聊天面板、卡片、列表与场景内的其余可点对象不在豁免范围内，照常满足各端的无障碍要求
     rationale: 需求方 2026-12-10 决定像素办公室取无障碍最小合规并登记此豁免；像素场景按位图直写渲染，把每个房间与小人做成可聚焦控件会改变渲染方式与场景规格。豁免若只写在 tech 标准里，既有规格的无障碍 MUST 仍会按字面判定像素办公室违规，所以每一处都经原规格的 MODIFIED delta 登记
     enforcement:
       method: review
-      detail: 评审像素办公室的计划变更时核对豁免只落在四处 delta 登记的范围内：windows-app 的 windows-commands-a11y-and-l10n、macos-app 的 macos-l10n-and-a11y、android-dsbot 的 a11y-baseline 与 pixel-office 的 pixel-office-a11y-minimal；HUD、聊天面板、卡片、列表与场景内其余可点对象的无障碍要求不得引用本条
+      detail: 评审像素办公室的计划变更时核对豁免只落在 delta 登记的范围内：pixel-office 的 pixel-office-a11y-minimal 与 android-dsbot 的 a11y-baseline；macos-app 的 macos-l10n-and-a11y 中的像素条款已由 pixel-retarget-specs 退役，windows-app 的 windows-commands-a11y-and-l10n 中的像素条款由 windows-pixel-retire 退役；HUD、聊天面板、卡片、列表与场景内其余可点对象的无障碍要求不得引用本条
     examples:
       good:
         - 楼层视图里的小人不可聚焦，用户在缩略总览的房间列表里用方向键选中房间并进入
@@ -25,7 +25,7 @@ rules:
     rationale: 需求方把远端范围定为只做 DS-Bot 0.4.7；version-baseline-and-degrade 的尽力可用由版本提示与按能力的降级提示满足。旧形态条款分散在多份规格的 MUST 里，只在 tech 标准登记会让那些条款仍按字面约束像素办公室
     enforcement:
       method: review
-      detail: 落点为 android-dsbot 的 capability-handshake、staged-attachments-043、chat-task-bar、bot-task-detail、inbox-and-notices-043，windows-app 的 windows-chat-status-bars，以及 pixel-office 的 pixel-office-degrade；评审时核对字段缺失即隐藏一类的降级条款（live.work.paused、sessionQueues、userQuestions 等）仍照常适用，不得扩大豁免
+      detail: 落点为 android-dsbot 的 capability-handshake、staged-attachments-043、chat-task-bar、bot-task-detail、inbox-and-notices-043 与 pixel-office 的 pixel-office-degrade；windows-app 的 windows-chat-status-bars 中的像素条款由 windows-pixel-retire 退役；评审时核对字段缺失即隐藏一类的降级条款（live.work.paused、sessionQueues、userQuestions 等）仍照常适用，不得扩大豁免
     examples:
       good:
         - 0.3.10 远端上附件入口提示「此远端版本不支持」
@@ -33,11 +33,11 @@ rules:
         - 为了在 0.3.10 远端可用而实现 state.questions 与 answer-question 形态，或以本条为由在 0.4.7 上隐藏缺失的 live.work.paused
   scene-palette-theme-independent:
     strength: MUST
-    statement: 像素场景的色板固定，不随明暗主题与团队主题切换；色值只取自 testdata/design/tokens.json 的 pixel 段（经各端 core 的强类型常量，不在视图层硬编码）；HUD、聊天面板与卡片跟随主题、强调色与明暗，系统高对比度下 HUD 与面板回退系统色；语义色浅深对比度不低于 4.5:1 的校验只对 HUD 与面板生效
-    rationale: 需求方决定场景配色取 botColors 的 light 套且不随明暗切换；像素美术按固定色板入库，随主题重着色会让三端只读的图集与调色板替换规则失效。既有规格的主题跟随与对比度 MUST 按字面覆盖整个界面，须逐条登记像素场景这一处例外
+    statement: 像素场景的色板固定，不随明暗主题与团队主题切换；色值只取自 testdata/design/tokens.json 的 pixel 段（经各端场景逻辑的强类型常量，不在视图层硬编码）；HUD、聊天面板与卡片跟随主题、强调色与明暗，系统高对比度下 HUD 与面板回退系统色；语义色浅深对比度不低于 4.5:1 的校验只对 HUD 与面板生效
+    rationale: 需求方决定场景配色取 botColors 的 light 套且不随明暗切换；像素美术按固定色板入库，随主题重着色会让各端只读的图集与调色板替换规则失效。既有规格的主题跟随与对比度 MUST 按字面覆盖整个界面，须逐条登记像素场景这一处例外
     enforcement:
       method: test
-      detail: scripts/pixel-tokens.mts 校验 pixel 段色板构成且视图层无硬编码色值，三端 core 的单测逐项锁定常量；像素场景之外的主题跟随与对比度校验由既有规格的测试与各端令牌单测继续守住。落点为 windows-app 的 windows-design-tokens-and-team-palette、macos-app 的 macos-prefs-apply、android-dsbot 的 team-prefs 与 phone-appearance，以及 pixel-office 的 pixel-office-palette-fixed
+      detail: scripts/pixel-tokens.mts 校验 pixel 段色板构成且视图层无硬编码色值，Electron 场景纯逻辑与 Android core 的单测逐项锁定常量；像素场景之外的主题跟随与对比度校验由既有规格的测试与各端令牌单测继续守住。落点为 android-dsbot 的 team-prefs 与 phone-appearance 以及 pixel-office 的 pixel-office-palette-fixed；macos-app 的 macos-prefs-apply 中的像素条款已由 pixel-retarget-specs 退役，windows-app 的 windows-design-tokens-and-team-palette 中的像素条款由 windows-pixel-retire 退役
     examples:
       good:
         - 切换深色主题后聊天面板变深色，像素场景的楼层配色不变
@@ -57,11 +57,11 @@ rules:
         - 在 tech 标准里新增一条规则声明像素办公室不受某条 MUST 约束
   must-disposition-table:
     strength: MUST
-    statement: docs/pixel-office-must-disposition.md 是像素办公室与经典界面对等的判定基准：它登记 specs/windows-app.yaml、specs/macos-app.yaml 与 specs/android-dsbot.yaml 中每一条 MUST 的处置——保留、等价替代或显式豁免，macOS 与 Android 经典界面表述与 Windows 行为基线冲突的条目单独标记；像素办公室的新增需求先落表再实现，规格增删 MUST 时同步更新表
-    rationale: 手工枚举的对等清单已被 review 发现漏掉十余项既有 MUST，逐条登记才能让对等可核对；需求方决定以处置表为对等的判定基准
+    statement: docs/pixel-office-must-disposition.md 是像素办公室对等的判定基准：它登记 specs/windows-app.yaml、specs/macos-app.yaml 与 specs/android-dsbot.yaml 中每一条 MUST 的处置——保留、等价替代或显式豁免；Electron 像素版一列以 specs/windows-app.yaml 为对等基线，原处置为共享经典设置页或复用经典表单的管理类行在 Electron 列标为本地自建并注明承接的计划变更，Windows 与 macOS 原生列标为不再交付；Android 经典界面表述与 Electron 行为基线冲突的条目单独标记；像素办公室的新增需求先落表再实现，规格增删 MUST 时同步更新表
+    rationale: 手工枚举的对等清单已被 review 发现漏掉十余项既有 MUST，逐条登记才能让对等可核对；2026-12-12 改向后 Electron 像素版没有经典界面可共享，管理类行若仍写「设置页共享」就会在 Electron 上无落点，必须在表里改为本地自建并指向承接变更
     enforcement:
       method: review
-      detail: 评审像素办公室的计划变更时核对：实现的能力与表中的保留、等价替代与冲突条目逐条对应，等价替代写明等价入口，显式豁免与冲突条目都能在原规格的 delta 里找到落点；新增需求在实现前已有对应的表行
+      detail: 评审像素办公室的计划变更时核对：实现的能力与表中 Electron 列（或 Android 列）的保留、等价替代、本地自建与冲突条目逐条对应，等价替代写明等价入口，显式豁免与冲突条目都能在原规格的 delta 里找到落点；表中每一行都有 Electron 列取值；新增需求在实现前已有对应的表行
     examples:
       good:
         - 新增一项聊天能力时先在表里登记它对应的既有 MUST 与处置，再立实现变更
@@ -69,49 +69,49 @@ rules:
         - 只在提案里写「与经典界面对等」而不更新处置表，或表里的豁免行在原规格里找不到 delta
   shared-core-view-layer-only:
     strength: MUST
-    statement: 像素办公室与经典界面共享同一 harness 会话、控制器与 core；两者的差异只允许在视图层（布局、绘制与交互），不得为像素办公室复制业务逻辑，也不得为像素办公室引入第二套连接、状态同步或存储
-    rationale: 需求方 2026-12-10 的双界面交付规则第 1 条；复制业务逻辑会让两套界面的行为随时间漂移，离线缓存与发送队列等既有能力也无法直接复用
+    statement: 同时提供经典界面与像素办公室的端（Android）上，两者共享同一 harness 会话、控制器与 core，差异只允许在视图层（布局、绘制与交互），不得为像素办公室复制业务逻辑，也不得引入第二套连接、状态同步或存储；Electron 像素版只有像素界面，其连接、会话、状态同步与持久化在 src/main 只实现一份，渲染页不得另建连接、同步或存储
+    rationale: 需求方 2026-12-10 的双界面交付规则第 1 条；复制业务逻辑会让两套界面的行为随时间漂移。2026-12-12 改向后 Electron 不再有经典界面，「与经典界面共享 core」在 Electron 上无从满足，规则改为约束 Android 的双界面与 Electron 内部的单一实现
     enforcement:
       method: review
-      detail: 评审像素办公室的计划变更时核对新增代码落在视图层与各端既有的 core 扩展点，连接、会话、状态同步与持久化沿用既有实现
+      detail: 评审 Android 像素办公室的计划变更时核对新增代码落在视图层与既有 core 扩展点；评审 Electron 像素版的计划变更时核对连接、会话、同步与持久化只在 src/main 一处，渲染页只经白名单 IPC 访问
     examples:
       good:
-        - 像素办公室的房间聊天复用经典界面的聊天控制器与发送箱
+        - Android 像素办公室的房间聊天复用经典界面的聊天控制器与发送箱；Electron 渲染页经 IPC 读取主进程维护的 state
       bad:
-        - 为像素办公室另写一份状态同步，或另建一个离线缓存库
+        - 为 Android 像素办公室另写一份状态同步，或在 Electron 渲染页里直接 fetch DS-Bot 并自建缓存
   dual-ui-same-change-delivery:
     strength: MUST
-    statement: v1 之后，改动经典界面聊天、待处理、房间对象或主外壳的变更，默认在同一变更内让像素办公室达到同一能力并一起验收；确需滞后时，必须在该变更的 proposal 显式登记像素办公室的能力缺口，并在对应平台的像素办公室里程碑或新里程碑立计划变更补齐；未登记的滞后按范围违规处理；对等的判定以处置表为准
-    rationale: 需求方授权代理于 2026-12-10 定下该规则；两套完整界面长期并存，能力会随时间漂移，不设默认规则时滞后会成为常态，v1 的全量对等也会在后续升级中流失
+    statement: 改动 Windows 或 macOS 原生经典版、Android 经典界面的聊天、待处理、房间对象、管理或主外壳能力的变更，默认在同一变更内让 Electron 像素版（与 Android 像素办公室）达到同一能力并一起验收；确需滞后时，必须在该变更的 proposal 显式登记能力缺口，并在路线图立计划变更或把补齐内容追加到对应的 electron-office-* 或 android-pixel-* 计划变更；未登记的滞后按范围违规处理；对等的判定以处置表为准。本规则自 pixel-retarget-specs 归档起生效：Electron 对应能力所在的计划变更尚未归档时，视为必然滞后，按上述方式登记并追加；对应计划变更已归档的能力严格同一变更交付，不得以建设期为由滞后
+    rationale: 需求方 2026-12-10 定下同平台双界面规则，2026-12-12 改向后选择扩展为跨产品：经典版与 Electron 像素版分属不同产品长期并存，不设默认规则时能力会持续漂移；建设期 Electron 能力尚未建成，若要求同变更交付会让经典版的任何改动都无法进行，所以只对已建成能力严格执行
     enforcement:
       method: review
-      detail: 评审改动经典界面聊天、待处理、房间对象或主外壳的变更时核对：同一变更的验收覆盖像素办公室，或 proposal 显式登记能力缺口且路线图里有对应的补齐计划变更
+      detail: 评审改动经典版聊天、待处理、房间对象、管理或主外壳的变更时核对：同一变更的验收覆盖 Electron 像素版（与 Android 像素办公室），或 proposal 显式登记能力缺口且路线图里有对应的补齐计划变更或已追加到对应计划变更的 details
     examples:
       good:
-        - 新增一种待处理卡片的变更同时交付经典界面与像素办公室的呈现并一起验收
+        - Electron 聊天骨架归档后，经典版新增一种轮次事件系统行的变更同时交付 Electron 像素版的呈现并一起验收
       bad:
-        - 新增卡片只做经典界面，提案里既没有像素办公室的交付也没有登记能力缺口
-  behavior-baseline-windows:
-    strength: MUST
-    statement: macOS 与 Android 的像素办公室以 Windows 像素办公室为行为基线；经典界面在 macOS 或 Android 上表述不同的 MUST，在处置表里逐条标记为冲突并写明像素办公室采用的基线行为，经原规格的 delta 登记
-    rationale: 需求方决定移植不并行并以 Windows 实现为参考；三端行为基线一致才能共用场景规格与 golden 夹具，冲突若不登记会在移植时变成各自的解读
-    enforcement:
-      method: review
-      detail: 评审 macOS 与 Android 像素办公室的计划变更时核对冲突条目的实现与 Windows 像素办公室一致；新发现的冲突先补处置表行与原规格的 delta
-    examples:
-      good:
-        - Android 像素办公室与 Windows 一样提供「需要你」汇总入口，冲突登记在 needs-you-summary 的 delta
-      bad:
-        - Android 像素办公室沿用经典界面「不再提供汇总页」的做法
+        - Electron 卡片已建成后，新增卡片只做 Windows 原生经典版，提案里既没有 Electron 的交付也没有登记能力缺口
   a11y-i18n-accepted-per-change:
     strength: MUST
     statement: 像素办公室的每个计划变更都把无障碍最小合规与中英双语作为验收项：状态不只靠颜色表达，仅图标按钮与状态指示有可读名称，English 模式下所有可见文案为英文且新增文案全部经各端 I18n；两项从第一个平台计划变更起逐变更验收，不留到收尾
     rationale: 需求方决定无障碍与 I18n 不作为收尾项；像素风重写的面板与卡片都是新控件，留到收尾再补会让可读名称与本地化文案散落在几十个文件里返工
     enforcement:
       method: review
-      detail: 评审像素办公室的每个计划变更时核对其验收包含无障碍最小合规与 English 模式无未本地化中文；macos-app 的 macos-l10n-and-a11y 仓库内扫描测试随完整回归运行
+      detail: 评审像素办公室的每个计划变更时核对其验收包含无障碍最小合规与 English 模式无未本地化中文；Electron 像素版自 electron-office-readonly-shell 起建立未本地化中文扫描并随完整回归运行
     examples:
       good:
         - 新增一种像素卡片时同时提供可读名称与中英文案
       bad:
         - 计划变更的验收只写功能可用，无障碍与英文文案留到之后的里程碑
+  behavior-baseline-electron:
+    strength: MUST
+    statement: Android 像素办公室以 Electron 像素版为行为基线；Android 经典界面表述不同的 MUST，在处置表里逐条标记为冲突并写明像素办公室采用的基线行为，经原规格的 delta 登记
+    rationale: 2026-12-12 改向后 Windows 原生不再交付像素办公室，Electron 像素版先于 Android 完成并冻结 golden；行为基线一致才能共用场景规格与 golden 夹具，冲突若不登记会在移植时变成各自的解读
+    enforcement:
+      method: review
+      detail: 评审 Android 像素办公室的计划变更时核对冲突条目的实现与 Electron 像素版一致；新发现的冲突先补处置表行与原规格的 delta
+    examples:
+      good:
+        - Android 像素办公室与 Electron 像素版一样提供「需要你」汇总入口，冲突登记在 needs-you-summary 的 delta
+      bad:
+        - Android 像素办公室沿用经典界面「不再提供汇总页」的做法

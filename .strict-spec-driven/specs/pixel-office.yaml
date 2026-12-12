@@ -8,16 +8,24 @@ spec:
 requirements:
   pixel-office-entry-toggle:
     strength: MUST
-    statement: 像素办公室由设置里的一个开关切换为主界面：桌面端为单窗口开关式切换，同一时间只显示像素办公室或经典界面之一；Android 由设置开关切换主界面。像素办公室与经典界面共享同一 harness 会话与订阅，切换时不重连、不闪断，连接状态保持。
+    statement: 像素办公室的入口按产品区分：Electron 像素版（DSH Office）启动后直接显示像素办公室，不提供经典界面，也不提供切换；Android 由设置里的一个开关在像素办公室与经典界面之间切换主界面，两者共享同一 harness 会话与订阅，切换时不重连、不闪断，连接状态保持；Windows 与 macOS 原生客户端只提供经典界面，不提供像素办公室入口。
     scenarios:
+      electron-start:
+        - GIVEN: Electron 像素版已保存可达的 harness 地址
+        - WHEN: 用户启动应用
+        - THEN: 主窗口直接显示像素办公室；设置与菜单里没有切换到经典界面的入口
       toggle-on:
-        - GIVEN: 客户端在线连接并显示经典界面
+        - GIVEN: Android 客户端在线连接并显示经典界面
         - WHEN: 用户在设置里打开像素办公室开关
         - THEN: 主界面切换为像素办公室，连接保持，不出现重连提示或空白画面
       toggle-off:
-        - GIVEN: 像素办公室正在显示
+        - GIVEN: Android 客户端正在显示像素办公室
         - WHEN: 用户在设置里关闭像素办公室开关
         - THEN: 回到经典界面，连接保持
+      native-desktop-classic-only:
+        - GIVEN: 用户使用 Windows 或 macOS 原生客户端
+        - WHEN: 用户浏览设置与菜单
+        - THEN: 没有像素办公室开关或入口，主界面为经典界面
   pixel-office-three-level-navigation:
     strength: MUST
     statement: 像素办公室的导航分三级：整栋楼缩略总览、楼层视图、房间内部。每一级都有面包屑与返回入口，在房间内部可以返回楼层与总览；楼层视图内可滚动。
@@ -32,7 +40,7 @@ requirements:
         - THEN: 场景滚动而面包屑保持可见
   pixel-office-floor-semantics:
     strength: MUST
-    statement: 每个分组显示为一层楼并以分组名命名；每个群显示为所在层的一个房间，房间里的工位属于该群成员；未归组的 Bot 与不属于任何群的 Bot 所在的一层显示为「开放工位区」。
+    statement: 每个分组显示为一层楼并以分组名命名；每个群显示为所在层的一个房间，房间里的工位属于该群成员；未归组的 Bot 与不属于任何群的 Bot 所在的一层显示为「开放工位区」。团队的 DSH Agent（state.agents 中的条目）在开放工位区显示为一个 Agent 小人，坐在开放区 Bot 之后的工位上，不走动、不串门；它工作中（live work.agents 含它）时显示工作中，否则显示空闲，头顶的状态图标与可读名称和 Bot 小人一致；团队没有 Agent 时不显示。
     scenarios:
       floor-named-by-section:
         - GIVEN: 团队有两个分组
@@ -42,6 +50,14 @@ requirements:
         - GIVEN: 有 Bot 不属于任何群
         - WHEN: 用户查看缩略总览
         - THEN: 「开放工位区」一层里能看到这些 Bot
+      agent-in-open-workarea:
+        - GIVEN: 团队有一个 DSH Agent，且它正在工作
+        - WHEN: 用户查看开放工位区楼层
+        - THEN: 开放区 Bot 之后的工位上有一个 Agent 小人，显示工作中状态；它不随委派或群变化走动
+      no-agent:
+        - GIVEN: 团队没有 DSH Agent
+        - WHEN: 用户查看开放工位区楼层
+        - THEN: 楼层里只有 Bot 小人，没有 Agent 小人，也没有为它预留的空工位
   pixel-office-overview-display:
     strength: MUST
     statement: 整栋楼缩略总览每层一行，每个房间格显示群名与成员数；该房间有等待用户处理的项（提问、审批、卡片或收件箱条目）时房间格亮等待处理角标。总览不显示任务进度，也不显示小人状态点。单层房间数超过 12 时该层转为横向滚动，不做分页。
@@ -100,7 +116,7 @@ requirements:
         - THEN: 看到聊天消息，看不到看板、待办、目标或成员面板
   pixel-office-chat-parity:
     strength: MUST
-    statement: 像素办公室的群聊与私聊都是完整聊天，能力与同一平台的经典界面对等：历史分页、接收与发送图片和附件、@提及、引用其他聊天摘要、忙碌时排队插话、展示卡片（含图表）、Markdown 表格与代码块、工具步骤折叠、分段切换与新建分段、运行统计、Bot 间消息、长消息阅读全文与按团队偏好发送，全部保留。沙箱 HTML 卡的内容不做像素风重绘，沿用各端既有的隔离宿主与隔离要求。
+    statement: 像素办公室的群聊与私聊都是完整聊天，能力与对等基线（Android 为同平台的经典界面，Electron 像素版为 Windows 原生经典版）对等：历史分页、接收与发送图片和附件、@提及、引用其他聊天摘要、忙碌时排队插话、展示卡片（含图表）、Markdown 表格与代码块、工具步骤折叠、分段切换与新建分段、运行统计、Bot 间消息、长消息阅读全文与按团队偏好发送，全部保留。沙箱 HTML 卡的内容不做像素风重绘：Android 沿用经典界面既有的沙箱 WebView 宿主与隔离要求，Electron 像素版在满足同等隔离要求的隔离宿主中显示。
     scenarios:
       history-and-attachments:
         - GIVEN: 群里有带图片和附件的更早消息
@@ -112,7 +128,7 @@ requirements:
         - THEN: 内容在隔离的宿主里原样显示，卡片内容不能访问网络与本地文件
   pixel-office-pending-parity:
     strength: MUST
-    statement: 待处理项在像素办公室内直接作答，种类与同一平台经典界面相同：Bot 提问、工具审批、密钥请求、连接器请求、学习审批、浏览器交接、展示卡片、电脑操作请求、模型失败修复与待发邮件确认全部保留。密钥请求的输入不回显，值不出现在日志与诊断上报里。作答后以服务端推送的最新状态为准，不做本地乐观改写。
+    statement: 待处理项在像素办公室内直接作答，种类与对等基线（Android 为同平台的经典界面，Electron 像素版为 Windows 原生经典版）相同：Bot 提问、工具审批、密钥请求、连接器请求、学习审批、浏览器交接、展示卡片、电脑操作请求、模型失败修复与待发邮件确认全部保留。密钥请求的输入不回显，值不出现在日志与诊断上报里。作答后以服务端推送的最新状态为准，不做本地乐观改写。
     scenarios:
       answer-question:
         - GIVEN: 某 Bot 有等待回答的提问
@@ -124,7 +140,7 @@ requirements:
         - THEN: 输入框不回显所填的值，日志与诊断上报里没有该值
   pixel-office-shell-parity:
     strength: MUST
-    statement: 像素办公室保留与同一平台经典界面等价的外壳能力：搜索房间与 Bot、「需要你」汇总入口（显示待处理总数并可跳转）、本机未读已读状态、应用内提醒横幅，以及既有桌面命令与快捷键在像素办公室下的等价入口。
+    statement: 像素办公室保留与对等基线（Android 为同平台的经典界面，Electron 像素版为 Windows 原生经典版）等价的外壳能力：搜索房间与 Bot、「需要你」汇总入口（显示待处理总数并可跳转）、本机未读已读状态、应用内提醒横幅，以及既有桌面命令与快捷键在像素办公室下的等价入口；Electron 像素版的快捷键在 Windows 与 Linux 上用 Ctrl，在 macOS 上以 Cmd 代替 Ctrl（Ctrl/Cmd 双写）。
     scenarios:
       search-and-jump:
         - GIVEN: 用户在像素办公室的任意一级
@@ -138,6 +154,10 @@ requirements:
         - GIVEN: 用户当前不在某个聊天
         - WHEN: 该聊天收到允许提醒的新消息
         - THEN: 弹出可跳转的应用内提醒横幅
+      shortcut-cmd-on-macos:
+        - GIVEN: 用户在 macOS 上使用 Electron 像素版
+        - WHEN: 用户按 Cmd+K
+        - THEN: 搜索框获得焦点，效果与 Windows 上按 Ctrl+K 相同
   pixel-office-send-failure:
     strength: MUST
     statement: 聊天发送沿用经典界面的发送语义：发送后输入框立即清空，本地行显示发送中，服务端消息出现后由正式消息取代；失败显示未发送与重试入口，应用从不自动重发，手动重试只发送一次且重试中不能再次点按，重试不会在聊天里产生重复消息；离线查看时发送的消息显示为待发送，联网后被发送一次。

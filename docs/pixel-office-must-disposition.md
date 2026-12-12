@@ -1,6 +1,8 @@
 # 像素办公室：既有 MUST 逐条处置表
 
-本表是像素办公室与经典界面对等的判定基准（tech 标准 `pixel-office-exceptions` 的 `must-disposition-table`）。它登记 `specs/windows-app.yaml`、`specs/macos-app.yaml` 与 `specs/android-dsbot.yaml` 里每一条 MUST 在像素办公室下的处置。依据是 `docs/pixel-office-design.md` §1、§3.2、§3.3 与需求方 2026-12-10 确认的规则：v1 全量对等，漏项不作豁免；移植以 Windows 像素办公室为行为基线。
+本表是像素办公室与经典界面对等的判定基准（tech 标准 `pixel-office-exceptions` 的 `must-disposition-table`）。它登记 `specs/windows-app.yaml`、`specs/macos-app.yaml` 与 `specs/android-dsbot.yaml` 里每一条 MUST 在像素办公室下的处置。依据是 `docs/pixel-office-design.md` §1、§3.2、§3.3 与需求方 2026-12-10 确认的规则：v1 全量对等，漏项不作豁免。
+
+2026-12-12 改向（变更 `pixel-retarget-specs`，设计文档修订 4）：Electron 像素版（DSH Office）是唯一的桌面像素载体，Windows 与 macOS 原生只保留经典界面，Android 保留设置开关双界面。对等基线随之改为：Electron 像素版对 `specs/windows-app.yaml`（Windows 原生经典版）对等，Android 像素办公室对同平台经典界面（`specs/android-dsbot.yaml`）对等，移植的行为基线是 Electron 像素版。windows-app 一节新增「Electron 像素版」列逐行登记承接方式与承接变更；原「处置」列记录的是已不再交付的 Windows 原生像素版处置，留作对照。macos-app 一节只作历史记录。
 
 ## 处置口径
 
@@ -9,7 +11,9 @@
 | 保留 | 要求在像素办公室下按原文适用。两套界面共享的实现（会话、网络、启动、窗口、设置页）也记为保留，像素办公室不改变它并保留进入它的入口 |
 | 等价替代 | 要求的能力由像素办公室的等价入口承载，说明栏写明等价入口；被替代的只是入口或视觉常量 |
 | 显式豁免 | 要求的一部分对像素办公室不适用，只限三条例外：① 键盘遍历像素场景内的房间与小人，② 不为 DS-Bot 0.4.3 及更早远端实现旧形态，③ 像素场景色板不随明暗。每条豁免都经原规格的 MODIFIED delta 登记，说明栏写明豁免范围与落点 |
-| 冲突 | macOS 或 Android 经典界面的表述与 Windows 行为基线不一致；像素办公室按 Windows 基线实现，并经原规格的 MODIFIED delta 登记 |
+| 冲突 | Android 经典界面的表述与对等基线（`specs/windows-app.yaml` 与 Electron 像素版的行为）不一致；像素办公室按该基线实现，并经原规格的 MODIFIED delta 登记 |
+
+Electron 像素版列的取值：「既有规格」指沿用 Electron 已有规格（如 `window-state`、`single-instance`、`session-auth`）；「对等实现」指在 Electron 像素版中按原要求实现，写明承接变更；「等价替代」与「显式豁免」含义同上表；「本地自建」指原本由远程网页承载、改向后在 Electron 本地重建的管理与设置能力（里程碑 electron-office-manage 与 electron-office-about-update）；「不适用」指只属于 Windows 原生的要求，写明去向。
 
 维护规则：像素办公室的新增需求先在本表落行再实现；规格增删 MUST 时同步更新本表。新发现的豁免或冲突先立原规格的 delta，再更新对应的行——新立或修订 tech 标准不得改写既有规格。
 
@@ -22,72 +26,76 @@
 | android-dsbot | 97 | 54 | 34 | 8 | 1 |
 | 合计 | 191 | 116 | 61 | 13 | 1 |
 
+windows-app 一节「Electron 像素版」列的取值计数（52 条）：对等实现 22、本地自建 13、等价替代 6、既有规格 4、显式豁免 3、不适用 4。上表的保留、等价替代、显式豁免与冲突计数是改向前的处置，Windows 与 macOS 两行只作对照。
+
 显式豁免与冲突对应的原规格 delta（由变更 `pixel-specs-and-tech` 登记，每条追加一个条款与一个新场景，原文与原场景保留）：
 
 - windows-app：`windows-commands-a11y-and-l10n`（①）、`windows-design-tokens-and-team-palette`（③）、`windows-chat-status-bars`（②）
-- macos-app：`macos-l10n-and-a11y`（①）、`macos-prefs-apply`（③）
+- macos-app：`macos-l10n-and-a11y`（①）、`macos-prefs-apply`（③）——macOS 原生不再交付像素办公室，这两条的像素条款与场景由变更 `pixel-retarget-specs` 撤回
 - android-dsbot：`a11y-baseline`（①）、`team-prefs` 与 `phone-appearance`（③）、`capability-handshake`、`staged-attachments-043`、`chat-task-bar`、`bot-task-detail`、`inbox-and-notices-043`（②）、`needs-you-summary`（冲突）
 
 像素办公室自身的行为要求见规格 `pixel-office`。下表「说明」中的 § 指设计文档的章节。
 
 ## windows-app
 
-| 需求 | 内容 | 处置 | 说明 |
-|---|---|---|---|
-| `session-establish-and-persist` | 带 token 地址一次建会话并 DPAPI 加密持久化 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `origin-scoped-transport-and-headers` | 系统网络栈直连、同源限定、不带跨站标记头 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `session-expired-reauth` | 401 或缺 cookie 时显示本地重新认证页并免重启恢复 | 保留 | 保留：§6.4：会话失效走既有重新认证流程，共享连接层行为不变 |
-| `connection-error-page` | 连接失败按原因分类错误页、离线缓存转离线查看与 tailnet 提示 | 保留 | 保留：§6.4 与 §10：错误页与离线查看复用既有行为 |
-| `forbidden-host-hint` | 403 时显示 trusted-host 配置提示页 | 保留 | 保留：§6.4：Host/Origin 被拒提示不可达，复用本地提示页 |
-| `feed-status-and-lifecycle` | feed SSE 订阅、轮换续传与指数退避重连 | 保留 | 保留：§1：共享同一 harness 会话与 feed 订阅，切换不重连不闪断；状态条在像素办公室保留 |
-| `version-banner` | 连接时 update-check 与基准比对显示可关闭版本提示条 | 保留 | 保留：§3.1 version-baseline-and-degrade 对齐：仍做 update-check 与版本提示（§3.2 例外2 的处理方式） |
-| `first-run-setup-and-live-validation` | 首次设置页实时校验并原子保存干净地址 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `in-app-settings-page` | 应用内设置页展示地址/状态/关于并免重启生效 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `electron-config-readonly-migration` | 只读扫描迁移 Electron 配置并进入重新认证 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-three-column-shell` | Mica 三栏外壳：侧栏/聊天区/详情面板与顶部状态条 | 等价替代 | 等价入口：像素办公室三级导航（缩略总览→楼层→房间）+ 房间内右侧固定聊天面板 + 顶部状态条与版本提示条（§1 房间布局、§6.1）（§6.1 三级导航替换经典三栏；顶部状态条/版本条常驻保留） |
-| `windows-commands-and-shortcuts` | F5/Ctrl+R 重新加载、Ctrl+, 设置与关于对话框等命令 | 等价替代 | 等价入口：既有命令与快捷键经映射表在像素办公室下给出等价入口，快捷键、工具提示与一览保持可用（§6.5）（§6.5：命令到像素办公室入口的映射表在 spec 定稿） |
-| `windows-window-state-memory` | 窗口位置尺寸与侧栏/详情状态原子保存恢复 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-single-instance` | 单实例运行，二次启动重定向并激活已有窗口 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-team-sidebar-and-read-state` | 侧栏按分组渲染条目与本机未读已读按主机持久化 | 等价替代 | 等价入口：缩略总览/房间列表/成员列表承载条目信息与等待角标；未读已读沿用 read-state.json 按 harness 主机隔离持久化（§6.5）（§3.1 对齐条目；§6.5 未读已读等价入口） |
-| `windows-sidebar-search-and-needs-you` | Ctrl+K 搜索筛选与「需要你」汇总入口跳转 | 等价替代 | 等价入口：像素办公室搜索（Ctrl+K 聚焦，按名称/预览摘要/角色筛选房间与 Bot）与「需要你」汇总入口（Ctrl+1，按类型分节列出并可跳转）（§6.5）（§6.5 外壳能力等价；§3.1 对齐条目） |
-| `windows-in-app-notice-banner` | 白名单提醒顶部横幅可跳转、开关持久化 | 等价替代 | 等价入口：像素办公室顶部等价提醒横幅：开关与持久化沿用既有偏好，可跳转对应聊天（§6.5）（§6.5：应用内提醒横幅保留等价入口） |
-| `windows-bot-chat-render-and-stream` | Markdown 原生渲染、流式追加与回到最新 | 保留 | 保留：§1 聊天 v1 全量对等；§6.2 像素聊天组件承载 |
-| `windows-bot-chat-outbox-retry` | 发送箱三态管理、手动重试一次与两轮对账 | 保留 | 保留：§3.1 chat-outbox 语义沿用；§4.4 写操作纪律（从不自动重发） |
-| `windows-bot-chat-controls-and-cache` | 分页/停止/恢复/分段/统计/Bot 间消息与内存缓存 | 保留 | 保留：§3.1 明确对齐：分段切换与新建分段、运行统计、Bot 间消息全部保留 |
-| `windows-attachments-upload-and-send` | 附件选取/拖放/粘贴上传进度与单件重试 | 保留 | 保留：§1 发送图片与附件全量对等；M3c 承接 |
-| `windows-files-download-and-reader` | 图片查看切换、512KiB 分块下载与长消息阅读全文 | 保留 | 保留：§6.2：图片缩略/大图、文件分块下载与长消息阅读全文 |
-| `windows-pending-dock-and-cards` | 待处理停靠区排序单展开与审批/提问/密钥/邮件卡作答 | 保留 | 保留：§3.1 对齐；§6.3 像素办公室弹卡片直接作答（含密钥输入保护） |
-| `windows-native-charts-and-sandbox-html` | show_view 图表原生绘制降级与沙箱 HTML 卡 WebView2 隔离 | 保留 | 保留：§3.1：图表按数据绘制、超限/畸形降级只读摘要；沙箱 HTML 卡沿用隔离 WebView2 不重绘（§6.2） |
-| `windows-group-chat-collaboration` | 群聊成员标识、@补全、引用摘要、群进度与停止操作 | 保留 | 保留：§3.1 群聊协作条目全部保留（含引用其他聊天摘要与群进度）；§6.2 v1 对等清单 |
-| `windows-chat-status-bars` | 后台任务条、电脑操作请求条与模型失败修复卡 | 显式豁免 | 豁免范围（例外②，旧远端形态）：像素办公室不提供后台任务条（后台任务会话已被上游退役）；电脑操作请求条与模型失败修复卡照常按字段显隐。落点：本变更 windows-app 的 MODIFIED delta |
-| `windows-side-chat-and-btw` | Side chat 旁路（新建/提问/取消/关闭）与 btw 卡查看删除 | 保留 | 保留：§3.1/§6.6 对齐 windows-side-chat-and-btw；Windows 由独立变更 windows-pixel-side-chat 承接 |
-| `windows-bot-and-group-management` | Bot 与群完整管理及聊天命令栏模型快速切换 | 等价替代 | 等价入口：管理表单复用经典实现（共享会话、控制器与 core，§3.3 规则1），像素办公室经命令/快捷键映射与对象入口打开；聊天命令栏模型与思考强度快速切换在像素聊天面板给等价入口（§6.5）（§6.5 命令映射；§1 仅聊天/审批/看板面板像素风重写，管理表单不在重写清单） |
-| `windows-agents-management` | 成员 Agent/DSH Agent/本地 Agent 管理与聊天 | 等价替代 | 等价入口：成员 Agent 与本地 Agent 的管理入口经命令映射表进入，表单复用经典界面；DSH Agent 会话由像素聊天组件承载。设计文档与路线图未单列 Agent，按需求方「全量对等、漏项不作豁免」的规则登记为保留能力 |
-| `windows-avatars-and-folders` | 头像库导入裁剪与服务器工作文件夹浏览选择 | 等价替代 | 等价入口：头像库与工作文件夹选择经 Bot 与群管理的等价入口进入，表单复用经典界面；像素聊天面板内的成员头像沿用既有头像规则 |
-| `windows-bot-browser-viewer` | Bot 浏览器快照轮询与接管/交还/停止 | 等价替代 | 等价入口：像素办公室浏览器交接卡（交还 done/skip，§6.3）+ 既有浏览器查看器窗口经成员列表/命令等价入口打开，交接卡「接管」直达保留（§6.3 浏览器交接：交还（done/skip）；查看器窗口复用） |
-| `windows-im-schedules-and-usage` | 设置页 IM 接入、定时日程与用量矢量图表 | 保留 | 保留：设置页共享，像素办公室保留进入设置页的入口 |
-| `windows-memory-management` | 记忆查看/提问/编辑/置顶/移动/遗忘/历史恢复 | 等价替代 | 等价入口：记忆面板经成员列表与命令映射表进入，面板复用经典界面 |
-| `windows-models-providers-043` | 设置页模型与服务商管理与 0.4.3 保存链路回退 | 保留 | 保留：设置页共享，像素办公室保留进入设置页的入口；模型失败修复卡的直达按钮在像素办公室的修复卡里照常提供 |
-| `windows-capabilities-management` | 设置页能力库编辑、批准、删除与 Bot 挂载开关 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-prefs-sections-and-appearance` | 团队偏好读写、侧栏分组管理与本机外观语言 | 保留 | 保留：设置页共享；其中侧栏分组即楼层，分组管理入口经命令映射表进入 |
-| `windows-secrets-connectors-mail` | 密钥管理、连接器授权与待发邮件确认 | 保留 | 保留：§3.1 明确对齐：密钥卡按 delivery 呈现（vault PasswordBox、ref/file 原样提交）、待发邮件确认 mail-send-answer；设置页部分复用经典界面 |
-| `windows-system-about-page` | 关于 DS Bot：版本比对、更新安装与诊断日志 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-self-update` | 自托管更新源检查、sha256 校验与静默安装 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-design-tokens-and-team-palette` | 设计令牌 xUnit 锁定与团队主题/强调色实时生效 | 显式豁免 | 豁免范围（例外③，场景色板不随明暗）：像素场景色板固定、取自 tokens.json 的 pixel 段，不随主题与明暗切换，对比度校验不对场景生效；HUD、聊天面板与卡片照常跟随。落点：本变更 windows-app 的 MODIFIED delta |
-| `windows-fluent-shell-experience` | Fluent 外壳：标题栏、键盘导航侧栏、CommandBar 与空状态 | 等价替代 | 等价入口：像素办公室 HUD 与导航外壳；侧栏键盘方向键导航由缩略总览房间列表与房间内成员列表两个原生列表承载（§3.2 例外1 的等价替代）；标题栏连接状态（形状+文字）与统一空状态保留（§6.1/§6.5 外壳等价；键盘遍历像素场景为登记豁免（§3.2 例外1）） |
-| `windows-chat-composer-polish` | 用户气泡右对齐不跳动、统一输入控件与右键菜单 | 保留 | 保留：§1：聊天面板像素风重写但行为对等；§16 视觉规格按像素面板定稿 |
-| `windows-commands-a11y-and-l10n` | Ctrl 快捷键命令集、对话框规范、Narrator 朗读与 English 模式 | 显式豁免 | 豁免范围（例外①，键盘遍历像素场景）：像素场景内绘制的房间、小人与其状态图标不是可聚焦的自动化元素；等价入口为缩略总览的房间列表与房间内的成员列表。HUD、聊天面板、卡片与列表照常适用。落点：本变更 windows-app 的 MODIFIED delta |
-| `windows-offline-viewing` | 离线查看：按源缓存、离线提示条与恢复整份替换 | 保留 | 保留：§3.1 对齐 windows-offline-viewing：复用既有离线读缓存不新增存储（§10） |
-| `windows-offline-auto-reconnect` | 离线期间指数退避自动重连与手动重试重置 | 保留 | 保留：§10：沿用既有重连语义 |
-| `windows-offline-send-queue` | 离线文字消息本地排队、联网自动补发 | 保留 | 保留：§10/§4.4：离线发送队列复用既有存储（offline-outbox 规格） |
-| `windows-offline-media-cache` | 图片/文件分块/全文应答按源缓存离线可用 | 保留 | 保留：§10：复用既有媒体缓存，不新增存储 |
-| `windows-offline-cache-management` | 设置页离线缓存占用显示与确认清除 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-offline-search` | 侧栏搜索扩展本地消息索引搜索 | 保留 | 保留：像素办公室的搜索同样在本地消息索引里查找消息，在线与离线一致；入口为像素办公室的搜索框 |
-| `windows-pixel-office-shell` | 设置页开关切换主界面、三级导航、总览房间格与等待处理角标与未读标记、原生房间列表与成员列表为等价入口、进入即已读、离线与减少动态效果 | 保留 | 像素办公室自身的要求（变更 windows-pixel-readonly-shell 新增）：开关关闭时经典界面照常，打开后按本条呈现 |
-| `windows-pixel-office-command-map` | 既有桌面命令表在像素办公室下的等价入口映射表 | 保留 | 像素办公室自身的要求（变更 windows-pixel-readonly-shell 新增）：映射表写在本条，new-part、focus-composer 与 side-chat 三项由交付聊天面板与旁路能力的变更补入 |
-| `windows-pixel-chat-core` | 像素聊天面板：房间内部与 Bot 私聊共用同一块面板，显示文字消息与轮次事件系统行、向上翻更早的消息、发送本地行与点按重试、私聊文字经带 requestId 的 send、群文字经 session/prompt、群聊 tip 增量与整页回退、私聊命令栏（新建分段、运行统计、Bot 间消息）、非文字条目占位说明 | 保留 | 像素办公室自身的要求（变更 windows-pixel-chat-core 新增）：两套界面共用 Dsh.Core 的聊天组件与同一个会话控制器，差异只在视图层；端点一律按 tech/dsbot-api 的登记形态调用 |
+| 需求 | 内容 | 处置（原 Windows 原生像素版） | Electron 像素版 | 说明 |
+|---|---|---|---|---|
+| `session-establish-and-persist` | 带 token 地址一次建会话并 DPAPI 加密持久化 | 保留 | 既有规格：沿用 Electron 的 session-auth（launch-token 换 cookie、跨重启保持），主进程持有会话；electron-office-connect 接入 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `origin-scoped-transport-and-headers` | 系统网络栈直连、同源限定、不带跨站标记头 | 保留 | 对等实现：主进程直连、同源限定、不带跨站标记头（auth-cookie-and-host）；electron-office-connect | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `session-expired-reauth` | 401 或缺 cookie 时显示本地重新认证页并免重启恢复 | 保留 | 对等实现：401 判会话失效并走 session-auth 的重新认证；electron-office-connect | 保留：§6.4：会话失效走既有重新认证流程，共享连接层行为不变 |
+| `connection-error-page` | 连接失败按原因分类错误页、离线缓存转离线查看与 tailnet 提示 | 保留 | 对等实现：错误按原因分类提示由 electron-office-connect 承接（沿用 load-failure 的分类口径），转离线查看由 electron-office-offline 承接 | 保留：§6.4 与 §10：错误页与离线查看复用既有行为 |
+| `forbidden-host-hint` | 403 时显示 trusted-host 配置提示页 | 保留 | 对等实现：403 判 Host 或 Origin 被拒并给本地提示；electron-office-connect | 保留：§6.4：Host/Origin 被拒提示不可达，复用本地提示页 |
+| `feed-status-and-lifecycle` | feed SSE 订阅、轮换续传与指数退避重连 | 保留 | 对等实现：主进程 feed 订阅、续传与退避（上限 60s）由 electron-office-connect 承接，状态条由 electron-office-readonly-shell 呈现 | 保留：§1：共享同一 harness 会话与 feed 订阅，切换不重连不闪断；状态条在像素办公室保留 |
+| `version-banner` | 连接时 update-check 与基准比对显示可关闭版本提示条 | 保留 | 对等实现：update-check 与版本提示；electron-office-connect | 保留：§3.1 version-baseline-and-degrade 对齐：仍做 update-check 与版本提示（§3.2 例外2 的处理方式） |
+| `first-run-setup-and-live-validation` | 首次设置页实时校验并原子保存干净地址 | 保留 | 既有规格：沿用 Electron 的 first-run-setup 与 harness-url-config；electron-office-cutover 起从旧配置只读导入 harness URL | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `in-app-settings-page` | 应用内设置页展示地址/状态/关于并免重启生效 | 保留 | 本地自建：设置窗口沿用 Electron 的 settings-window，DS-Bot 设置分节由 electron-office-settings-prefs 自建 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `electron-config-readonly-migration` | 只读扫描迁移 Electron 配置并进入重新认证 | 保留 | 不适用：本条是 Windows 原生读取 Electron 旧配置；DSH Office 自身的旧配置只读导入由 electron-office-cutover 承接 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `windows-three-column-shell` | Mica 三栏外壳：侧栏/聊天区/详情面板与顶部状态条 | 等价替代 | 等价替代：三级导航与房间内右侧聊天面板（electron-office-readonly-shell、electron-office-chat-core） | 等价入口：像素办公室三级导航（缩略总览→楼层→房间）+ 房间内右侧固定聊天面板 + 顶部状态条与版本提示条（§1 房间布局、§6.1）（§6.1 三级导航替换经典三栏；顶部状态条/版本条常驻保留） |
+| `windows-commands-and-shortcuts` | F5/Ctrl+R 重新加载、Ctrl+, 设置与关于对话框等命令 | 等价替代 | 等价替代：快捷键等价入口与映射表；electron-office-readonly-shell | 等价入口：既有命令与快捷键经映射表在像素办公室下给出等价入口，快捷键、工具提示与一览保持可用（§6.5）（§6.5：命令到像素办公室入口的映射表在 spec 定稿） |
+| `windows-window-state-memory` | 窗口位置尺寸与侧栏/详情状态原子保存恢复 | 保留 | 既有规格：沿用 Electron 的 window-state | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `windows-single-instance` | 单实例运行，二次启动重定向并激活已有窗口 | 保留 | 既有规格：沿用 Electron 的 single-instance | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `windows-team-sidebar-and-read-state` | 侧栏按分组渲染条目与本机未读已读按主机持久化 | 等价替代 | 等价替代：缩略总览、房间列表与成员列表，未读已读按主机隔离持久化；electron-office-readonly-shell | 等价入口：缩略总览/房间列表/成员列表承载条目信息与等待角标；未读已读沿用 read-state.json 按 harness 主机隔离持久化（§6.5）（§3.1 对齐条目；§6.5 未读已读等价入口） |
+| `windows-sidebar-search-and-needs-you` | Ctrl+K 搜索筛选与「需要你」汇总入口跳转 | 等价替代 | 等价替代：像素办公室搜索与「需要你」汇总；electron-office-readonly-shell，离线消息搜索由 electron-office-offline 承接 | 等价入口：像素办公室搜索（Ctrl+K 聚焦，按名称/预览摘要/角色筛选房间与 Bot）与「需要你」汇总入口（Ctrl+1，按类型分节列出并可跳转）（§6.5）（§6.5 外壳能力等价；§3.1 对齐条目） |
+| `windows-in-app-notice-banner` | 白名单提醒顶部横幅可跳转、开关持久化 | 等价替代 | 等价替代：顶部提醒横幅；electron-office-readonly-shell | 等价入口：像素办公室顶部等价提醒横幅：开关与持久化沿用既有偏好，可跳转对应聊天（§6.5）（§6.5：应用内提醒横幅保留等价入口） |
+| `windows-bot-chat-render-and-stream` | Markdown 原生渲染、流式追加与回到最新 | 保留 | 对等实现：像素聊天面板；electron-office-chat-core（流式与回到最新）、electron-office-chat-rich（Markdown 富渲染） | 保留：§1 聊天 v1 全量对等；§6.2 像素聊天组件承载 |
+| `windows-bot-chat-outbox-retry` | 发送箱三态管理、手动重试一次与两轮对账 | 保留 | 对等实现：chat-outbox 发送语义；electron-office-chat-core | 保留：§3.1 chat-outbox 语义沿用；§4.4 写操作纪律（从不自动重发） |
+| `windows-bot-chat-controls-and-cache` | 分页/停止/恢复/分段/统计/Bot 间消息与内存缓存 | 保留 | 对等实现：分页、分段、运行统计与 Bot 间消息由 electron-office-chat-core 承接，停止与恢复由 electron-office-write-approvals 承接 | 保留：§3.1 明确对齐：分段切换与新建分段、运行统计、Bot 间消息全部保留 |
+| `windows-attachments-upload-and-send` | 附件选取/拖放/粘贴上传进度与单件重试 | 保留 | 对等实现：图片与附件收发；electron-office-chat-interaction | 保留：§1 发送图片与附件全量对等；M3c 承接 |
+| `windows-files-download-and-reader` | 图片查看切换、512KiB 分块下载与长消息阅读全文 | 保留 | 对等实现：图片查看、512 KiB 分块下载与阅读全文；electron-office-chat-rich | 保留：§6.2：图片缩略/大图、文件分块下载与长消息阅读全文 |
+| `windows-pending-dock-and-cards` | 待处理停靠区排序单展开与审批/提问/密钥/邮件卡作答 | 保留 | 对等实现：弹卡片直接作答（含密钥输入保护）；electron-office-write-approvals | 保留：§3.1 对齐；§6.3 像素办公室弹卡片直接作答（含密钥输入保护） |
+| `windows-native-charts-and-sandbox-html` | show_view 图表原生绘制降级与沙箱 HTML 卡 WebView2 隔离 | 保留 | 对等实现：show_view 图表像素风绘制与降级由 electron-office-view-cards 承接；沙箱 HTML 卡在 Electron 隔离宿主中显示由 electron-office-chat-rich 承接 | 保留：§3.1：图表按数据绘制、超限/畸形降级只读摘要；沙箱 HTML 卡沿用隔离 WebView2 不重绘（§6.2） |
+| `windows-group-chat-collaboration` | 群聊成员标识、@补全、引用摘要、群进度与停止操作 | 保留 | 对等实现：@提及与引用摘要由 electron-office-chat-interaction 承接，群进度与成员状态由 electron-office-room-objects 承接，停止由 electron-office-write-approvals 承接 | 保留：§3.1 群聊协作条目全部保留（含引用其他聊天摘要与群进度）；§6.2 v1 对等清单 |
+| `windows-chat-status-bars` | 后台任务条、电脑操作请求条与模型失败修复卡 | 显式豁免 | 显式豁免（例外②，旧远端形态）：不提供后台任务条，落点为规格 pixel-office 的 pixel-office-degrade 与 tech pixel-office-exceptions 的 legacy-remote-forms-not-implemented；电脑操作请求条与模型失败修复卡由 electron-office-write-approvals 承接 | 豁免范围（例外②，旧远端形态）：像素办公室不提供后台任务条（后台任务会话已被上游退役）；电脑操作请求条与模型失败修复卡照常按字段显隐。落点：本变更 windows-app 的 MODIFIED delta |
+| `windows-side-chat-and-btw` | Side chat 旁路（新建/提问/取消/关闭）与 btw 卡查看删除 | 保留 | 对等实现：Side chat 旁路与 btw 卡；electron-office-side-chat | 保留：§3.1/§6.6 对齐 windows-side-chat-and-btw；Windows 由独立变更 windows-pixel-side-chat 承接（2026-12-12 改向后取消，Electron 由 electron-office-side-chat 承接） |
+| `windows-bot-and-group-management` | Bot 与群完整管理及聊天命令栏模型快速切换 | 等价替代 | 本地自建：Bot 与群管理、命令栏模型快速切换；electron-office-manage-bots | 等价入口：管理表单复用经典实现（共享会话、控制器与 core，§3.3 规则1），像素办公室经命令/快捷键映射与对象入口打开；聊天命令栏模型与思考强度快速切换在像素聊天面板给等价入口（§6.5）（§6.5 命令映射；§1 仅聊天/审批/看板面板像素风重写，管理表单不在重写清单） |
+| `windows-agents-management` | 成员 Agent/DSH Agent/本地 Agent 管理与聊天 | 等价替代 | 本地自建：成员 Agent、DSH Agent 与本地 Agent 管理；electron-office-manage-agents。场景中的 Agent 小人按 pixel-office-floor-semantics 呈现 | 等价入口：成员 Agent 与本地 Agent 的管理入口经命令映射表进入，表单复用经典界面；DSH Agent 会话由像素聊天组件承载。设计文档与路线图未单列 Agent，按需求方「全量对等、漏项不作豁免」的规则登记为保留能力 |
+| `windows-avatars-and-folders` | 头像库导入裁剪与服务器工作文件夹浏览选择 | 等价替代 | 本地自建：头像库与服务器工作文件夹选择；electron-office-manage-bots | 等价入口：头像库与工作文件夹选择经 Bot 与群管理的等价入口进入，表单复用经典界面；像素聊天面板内的成员头像沿用既有头像规则 |
+| `windows-bot-browser-viewer` | Bot 浏览器快照轮询与接管/交还/停止 | 等价替代 | 本地自建：浏览器查看器（快照只在内存）由 electron-office-manage-browser 承接，浏览器交接卡由 electron-office-write-approvals 承接 | 等价入口：像素办公室浏览器交接卡（交还 done/skip，§6.3）+ 既有浏览器查看器窗口经成员列表/命令等价入口打开，交接卡「接管」直达保留（§6.3 浏览器交接：交还（done/skip）；查看器窗口复用） |
+| `windows-im-schedules-and-usage` | 设置页 IM 接入、定时日程与用量矢量图表 | 保留 | 本地自建：IM 接入、定时日程与用量图表；electron-office-settings-integrations | 保留：设置页共享，像素办公室保留进入设置页的入口 |
+| `windows-memory-management` | 记忆查看/提问/编辑/置顶/移动/遗忘/历史恢复 | 等价替代 | 本地自建：记忆面板；electron-office-manage-memory | 等价入口：记忆面板经成员列表与命令映射表进入，面板复用经典界面 |
+| `windows-models-providers-043` | 设置页模型与服务商管理与 0.4.3 保存链路回退 | 保留 | 本地自建：模型与服务商、0.4.3 保存链路回退；electron-office-settings-models | 保留：设置页共享，像素办公室保留进入设置页的入口；模型失败修复卡的直达按钮在像素办公室的修复卡里照常提供 |
+| `windows-capabilities-management` | 设置页能力库编辑、批准、删除与 Bot 挂载开关 | 保留 | 本地自建：能力库编辑、批准、删除与按 Bot 挂载；electron-office-settings-models | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `windows-prefs-sections-and-appearance` | 团队偏好读写、侧栏分组管理与本机外观语言 | 保留 | 本地自建：团队偏好、分组即楼层管理、本机外观与语言；electron-office-settings-prefs | 保留：设置页共享；其中侧栏分组即楼层，分组管理入口经命令映射表进入 |
+| `windows-secrets-connectors-mail` | 密钥管理、连接器授权与待发邮件确认 | 保留 | 本地自建：密钥、连接器与邮箱管理由 electron-office-settings-integrations 承接；密钥卡与待发邮件确认由 electron-office-write-approvals 承接 | 保留：§3.1 明确对齐：密钥卡按 delivery 呈现（vault PasswordBox、ref/file 原样提交）、待发邮件确认 mail-send-answer；设置页部分复用经典界面 |
+| `windows-system-about-page` | 关于 DS Bot：版本比对、更新安装与诊断日志 | 保留 | 本地自建：关于 DS Bot（远端版本比对、DS-Bot 与 dsh 更新安装、诊断日志）由 electron-office-settings-prefs 承接；DSH Office 自身的关于页由 electron-office-about-update 承接 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `windows-self-update` | 自托管更新源检查、sha256 校验与静默安装 | 保留 | 本地自建：DSH Office 自托管更新源检查、sha256 校验与按平台安装；electron-office-about-update（沿用 updates-distribution 的分发口径），打包由 electron-office-dist 承接 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `windows-design-tokens-and-team-palette` | 设计令牌 xUnit 锁定与团队主题/强调色实时生效 | 显式豁免 | 显式豁免（例外③，场景色板不随明暗）：落点为规格 pixel-office 的 pixel-office-palette-fixed 与 tech pixel-office-exceptions 的 scene-palette-theme-independent；HUD、面板与卡片照常跟随团队主题，设计令牌由 Vitest 锁定 | 豁免范围（例外③，场景色板不随明暗）：像素场景色板固定、取自 tokens.json 的 pixel 段，不随主题与明暗切换，对比度校验不对场景生效；HUD、聊天面板与卡片照常跟随。落点：本变更 windows-app 的 MODIFIED delta |
+| `windows-fluent-shell-experience` | Fluent 外壳：标题栏、键盘导航侧栏、CommandBar 与空状态 | 等价替代 | 等价替代：像素办公室 HUD 与导航外壳；electron-office-readonly-shell | 等价入口：像素办公室 HUD 与导航外壳；侧栏键盘方向键导航由缩略总览房间列表与房间内成员列表两个原生列表承载（§3.2 例外1 的等价替代）；标题栏连接状态（形状+文字）与统一空状态保留（§6.1/§6.5 外壳等价；键盘遍历像素场景为登记豁免（§3.2 例外1）） |
+| `windows-chat-composer-polish` | 用户气泡右对齐不跳动、统一输入控件与右键菜单 | 保留 | 对等实现：用户气泡与输入控件行为对等；electron-office-chat-core，视觉在 electron-office-polish 走查 | 保留：§1：聊天面板像素风重写但行为对等；§16 视觉规格按像素面板定稿 |
+| `windows-commands-a11y-and-l10n` | Ctrl 快捷键命令集、对话框规范、Narrator 朗读与 English 模式 | 显式豁免 | 显式豁免（例外①，键盘遍历像素场景）：落点为规格 pixel-office 的 pixel-office-a11y-minimal 与 tech pixel-office-exceptions 的 keyboard-scene-traversal-exemption；快捷键、读屏可读名称与 English 模式由 electron-office-readonly-shell 接入、electron-office-polish 走查 | 豁免范围（例外①，键盘遍历像素场景）：像素场景内绘制的房间、小人与其状态图标不是可聚焦的自动化元素；等价入口为缩略总览的房间列表与房间内的成员列表。HUD、聊天面板、卡片与列表照常适用。落点：本变更 windows-app 的 MODIFIED delta |
+| `windows-offline-viewing` | 离线查看：按源缓存、离线提示条与恢复整份替换 | 保留 | 对等实现：新增主进程离线读应答缓存；electron-office-offline | 保留：§3.1 对齐 windows-offline-viewing：复用既有离线读缓存不新增存储（§10） |
+| `windows-offline-auto-reconnect` | 离线期间指数退避自动重连与手动重试重置 | 保留 | 对等实现：离线期间指数退避自动重连；electron-office-connect 与 electron-office-offline | 保留：§10：沿用既有重连语义 |
+| `windows-offline-send-queue` | 离线文字消息本地排队、联网自动补发 | 保留 | 对等实现：离线发送队列；electron-office-offline | 保留：§10/§4.4：离线发送队列复用既有存储（offline-outbox 规格） |
+| `windows-offline-media-cache` | 图片/文件分块/全文应答按源缓存离线可用 | 保留 | 对等实现：图片与附件缓存；electron-office-offline | 保留：§10：复用既有媒体缓存，不新增存储 |
+| `windows-offline-cache-management` | 设置页离线缓存占用显示与确认清除 | 保留 | 对等实现：缓存占用显示与确认清除；electron-office-offline | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
+| `windows-offline-search` | 侧栏搜索扩展本地消息索引搜索 | 保留 | 对等实现：离线消息搜索；electron-office-offline | 保留：像素办公室的搜索同样在本地消息索引里查找消息，在线与离线一致；入口为像素办公室的搜索框 |
+| `windows-pixel-office-shell` | 设置页开关切换主界面、三级导航、总览房间格与等待处理角标与未读标记、原生房间列表与成员列表为等价入口、进入即已读、离线与减少动态效果 | 保留 | 不适用：Windows 原生像素办公室要求，由 windows-pixel-retire 退役；Electron 的对应要求见规格 pixel-office | 像素办公室自身的要求（变更 windows-pixel-readonly-shell 新增）：开关关闭时经典界面照常，打开后按本条呈现 |
+| `windows-pixel-office-command-map` | 既有桌面命令表在像素办公室下的等价入口映射表 | 保留 | 不适用：Windows 原生像素办公室要求，由 windows-pixel-retire 退役；Electron 的快捷键映射由 electron-office-readonly-shell 承接 | 像素办公室自身的要求（变更 windows-pixel-readonly-shell 新增）：映射表写在本条，new-part、focus-composer 与 side-chat 三项由交付聊天面板与旁路能力的变更补入 |
+| `windows-pixel-chat-core` | 像素聊天面板：房间内部与 Bot 私聊共用同一块面板，显示文字消息与轮次事件系统行、向上翻更早的消息、发送本地行与点按重试、私聊文字经带 requestId 的 send、群文字经 session/prompt、群聊 tip 增量与整页回退、私聊命令栏（新建分段、运行统计、Bot 间消息）、非文字条目占位说明 | 保留 | 不适用：Windows 原生像素办公室要求，由 windows-pixel-retire 退役；Electron 的像素聊天面板由 electron-office-chat-core 承接 | 像素办公室自身的要求（变更 windows-pixel-chat-core 新增）：两套界面共用 Dsh.Core 的聊天组件与同一个会话控制器，差异只在视图层；端点一律按 tech/dsbot-api 的登记形态调用 |
 
 ## macos-app
+
+> 历史记录：2026-12-12 改向后 macOS 原生只保留经典界面，不再交付像素办公室；下表不再约束任何实现，只作改向前的对照。
 
 | 需求 | 内容 | 处置 | 说明 |
 |---|---|---|---|
@@ -136,6 +144,8 @@
 
 ## android-dsbot
 
+> Android 像素办公室按下表处置；移植的行为基线是 Electron 像素版，冲突行按对等基线处理。
+
 | 需求 | 内容 | 处置 | 说明 |
 |---|---|---|---|
 | `native-nav-skeleton` | 原生导航骨架：团队页进私聊/群聊与系统返回 | 等价替代 | 等价入口：像素办公室三级导航（缩略总览→楼层→房间）+ 每级面包屑/返回，系统返回逐级后退（§6.1）（§6.1 三级导航；不加载任何远程网页的约束继续成立） |
@@ -144,13 +154,13 @@
 | `native-error-page` | 本地连接错误页分类说明与重试 | 保留 | 保留：§6.4/§10：错误页复用既有行为 |
 | `team-page-list` | 团队列表：分组排序、头像、预览、长按菜单与滑动 | 等价替代 | 等价入口：缩略总览/楼层/房间 + 成员列表承载列表信息（群名、成员数、等待角标、状态图标，§6.1/§5.2）；置顶/标记已读/移分组等列表操作经等价入口（§6.1 列表形态等价；§6.5 外壳等价入口） |
 | `team-search` | 团队列表搜索框即时过滤 | 等价替代 | 等价入口：像素办公室搜索等价入口（§6.5：按名称、预览摘要与角色筛选房间与 Bot）（§6.5 搜索等价入口） |
-| `needs-you-summary` | 待办行内提示，不再提供独立「需要你」汇总页 | 冲突 | 冲突：本条写明不再提供独立汇总页，与 Windows 行为基线（提供「需要你」汇总入口）不一致；像素办公室按 Windows 基线提供汇总入口与汇总页，条目位置的行内提示由等待处理角标承载。落点：本变更 android-dsbot 的 MODIFIED delta |
+| `needs-you-summary` | 待办行内提示，不再提供独立「需要你」汇总页 | 冲突 | 冲突：本条写明不再提供独立汇总页，与对等基线（Windows 原生经典版与 Electron 像素版均提供「需要你」汇总入口）不一致；像素办公室按该基线提供汇总入口与汇总页，条目位置的行内提示由等待处理角标承载。落点：本变更 android-dsbot 的 MODIFIED delta |
 | `bot-chat-render` | 消息渲染：Markdown/链接/复制/工具折叠/图片/分页 | 保留 | 保留：§6.2 v1 全量对等（含 0.4.7 failed 事件行 HTTP/请求 id 附加） |
 | `bot-chat-send-stream` | 发送文字、流式追加与失败不自动重试 | 保留 | 保留：§6.2/§3.1 chat-outbox 语义 |
 | `bot-chat-work-control` | 停止/恢复/分段切换/运行统计/Bot 间消息入口 | 保留 | 保留：§3.1 漏项保留：分段切换与运行统计与 Bot 间消息 |
 | `attachments-send` | 附件选取上传、单件重试与随消息提交 | 保留 | 保留：§6.2/M3c：附件收发（imageLimits 门控） |
 | `attachments-view` | 附件查看、file-download 分块取回与阅读全文 | 保留 | 保留：§6.2：接收图片与附件、512KiB 分块下载 |
-| `group-chat` | 群聊渲染交互：成员标识、@提及、停止、目标与进度 | 保留 | 保留：群聊能力全部保留；「引用一个聊天」按 Windows 行为基线采用结构化引用（本条登记的文本标注近似是经典界面的现状） |
+| `group-chat` | 群聊渲染交互：成员标识、@提及、停止、目标与进度 | 保留 | 保留：群聊能力全部保留；「引用一个聊天」按对等基线（Windows 原生经典版，Electron 像素版同）采用结构化引用（本条登记的文本标注近似是经典界面的现状） |
 | `interactive-cards` | 审批/提问/show_view/密钥卡作答与网页端同步 | 保留 | 保留：§6.3：像素办公室弹卡片直接作答 |
 | `side-chat` | Side chat 旁路（新建/提问/取消/关闭）与 btw 卡删除 | 保留 | 保留：§3.1/§6.6 对齐 side-chat：平台无关旁路语义 |
 | `capability-handshake` | hello 能力声明门控与旧远端降级 | 显式豁免 | 豁免范围（例外②，旧远端形态）：0.4.3 及更早远端上依赖旧形态端点的能力（旧形态交互卡片、旧附件链路与 Side chat）按「此远端版本不支持」提示；能力声明与版本提示照常。落点：本变更 android-dsbot 的 MODIFIED delta |

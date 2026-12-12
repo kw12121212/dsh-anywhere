@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    needs-you-summary:
+      strength: MUST
+      statement: 团队列表条目行内提示待办：某 Bot 或群有等待用户处理的工具/密钥/连接器/学习审批、ask_user 提问或交互卡片时，对应条目在名称行显示待办标签（类型文案，强调色），点击该条目进入对应聊天处理；作答完成后标签移出。原「需要你」汇总入口与汇总页已被行内提示取代，两端不再提供独立汇总页。；像素办公室不在此列：它按 Electron 像素版的行为基线（对等基线为 Windows 原生经典版）提供「需要你」汇总入口与汇总页，条目位置的行内提示由缩略总览与楼层的等待处理角标承载
+      scenarios:
+        pending-label-jump:
+          - GIVEN: 一个 Bot 发起了 ask_user 提问
+          - WHEN: 团队列表渲染并点击该条目
+          - THEN: 条目名称行显示「提问」待办标签（强调色），点击进入该 Bot 的聊天，作答后该条目标签消失
+        pixel-office-needs-you-entry:
+          - GIVEN: 用户使用 Android 像素办公室且有若干待处理项
+          - WHEN: 用户打开「需要你」汇总入口
+          - THEN: 看到待处理总数与按类型分节的列表，点击某项跳到对应聊天
+  REMOVED: {}

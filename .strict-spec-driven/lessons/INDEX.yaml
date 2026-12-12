@@ -222,6 +222,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/lesson-3b67c3.yaml
+    details-196539:
+      title: 变更问题的答复推翻路线图已登记决策时，须在同一变更内改写依赖它的计划变更 details 与立项问题
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/details-196539.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -594,7 +599,7 @@ categories:
     wsl-dsh-anywhere-shell-linux-android-sdk-3f515f:
       title: 在 WSL 里跑 dsh-anywhere 发版必须用登录 shell、Linux 原生 Android SDK，并保持启动会话存活
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/tooling/wsl-dsh-anywhere-shell-linux-android-sdk-3f515f.yaml
     notice-snackbar-a88353:
       title: 接入成功类提示前先核对提示位的颜色语义：聊天页行内 notice 固定为错误色，成功提示走 Snackbar

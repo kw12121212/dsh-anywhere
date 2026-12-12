@@ -265,6 +265,33 @@
       "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；刻意省略 sections、mainBotIds、bots[].name、bots[].color、rooms[].sectionId、live.inbox、live.work.delegations、live.work.paused 与 work.activeRooms",
       "tick": 0,
       "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "degrade-missing-field",
+        "layout-agent-seat",
+        "layout-open-floor",
+        "layout-seat-assignment",
+        "model-agent-appearance",
+        "model-agent-sprite",
+        "model-floors-from-sections",
+        "states-agent",
+        "states-scene-agent-shape"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/agent-sprite/live.json",
+        "state": "testdata/pixel-office/fixtures/agent-sprite/state.json"
+      },
+      "id": "rule-agent-sprite",
+      "kind": "rule",
+      "knownGaps": [
+        "DSH Agent 的成功形态未实测：真实团队没有 DSH Agent，形态按 ds-bot 0.3.10 源码核对（tech/dsbot-api 的 dsh-agent-endpoints-0310）",
+        "期望快照由 electron-office-walk 冻结"
+      ],
+      "origin": "source-verified",
+      "originRef": "按 tech/dsbot-api 的 dsh-agent-endpoints-0310 与 sections-0310（条目归属记在 bots/rooms/agents 各自的 sectionId）以及 android/core DshAgentsTest 的 state.agents[{id,name,sessions[],createdAt}] 与 live work.agents{agentId→{since}} 形态合成：三个未归组且不属于任何群的 Bot 加一个工作中的 Agent；Agent 带指向已有分组的 sectionId（覆盖 sectionId 不参与楼层判定），另含一条缺 id 的条目与一条重复 id 的条目（覆盖跳过与只取第一条）",
+      "tick": 0,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
     }
   ],
   "schema": "dsh-anywhere/pixel-scene-fixtures-manifest/v1",

@@ -1,6 +1,6 @@
 # 像素办公室（Pixel Office）详细设计
 
-> 状态：设计文档（已按两轮 review 结论修订，修订 3 见文末）。roadmap 已在 `.strict-spec-driven/roadmap/` 立项 4 个里程碑（pixel-office-assets、windows-pixel-office、macos-pixel-office、android-pixel-office）；本文与 roadmap、spec、tech 标准不一致时以它们为准。
+> 状态：设计文档（已按两轮 review 结论修订；修订 4 于 2026-12-12 把像素办公室改投 Electron，见 §0.1 与文末修订记录）。像素办公室在 `.strict-spec-driven/roadmap/` 的里程碑现为 pixel-office-assets、windows-pixel-office（只剩退役变更 windows-pixel-retire）、electron-office-foundation、electron-office-chat、electron-office-manage、electron-office-release 与 android-pixel-office，macos-pixel-office 已删除；本文与 roadmap、spec、tech 标准不一致时以它们为准。
 > 本文不是 `.strict-spec-driven/` 规范；后续要立 spec / tech 标准时一律用 `strict-spec-cli` 生成，不手改 YAML。
 > 基线：DS-Bot 0.4.7 / dsh 0.2.2-rc.3，端点与字段以 `.strict-spec-driven/tech/dsbot-api.yaml` 登记的清单为唯一依据。
 > 与既有规范的对齐与例外登记见 §3，既有 MUST 逐条处置表与双界面交付规则见 §3.3；修订记录见文末。
@@ -9,17 +9,30 @@
 
 把 DS-Bot 的团队（Bot、群、分组、任务、审批）画成一栋像素公司：每个 Bot 是一个会走路的像素小人，每个群是一个像素房间，每个分组是一层楼；能在楼层里看谁在干活、谁在等你处理，点进房间就是完整聊天与看板。
 
+## 0.1 修订 4：改投 Electron（2026-12-12）
+
+- **桌面像素载体**：Electron 像素版（产品名 DSH Office，appId `work.keepwriting.dsh-office`）是唯一的桌面像素载体，Windows、macOS、Linux 三平台以独立身份发布，与原生经典版并存。它启动即像素办公室，不提供经典界面，也不提供切换；它完全替换远程 DSH 网页：渲染页在本地，经主进程直接对接 DS-Bot API。
+- **原生桌面**：Windows 与 macOS 原生只保留经典界面。Windows 已落地的像素代码与规格由 windows-pixel-retire 整体下线，macOS 像素办公室不再立项。
+- **Android**：按原计划不变，Kotlin 原生，设置开关双界面；移植的行为基线与 golden 来源改为 Electron 像素版，在 electron-office-chat 完成后开始。
+- **参考实现**：Electron 的 TypeScript 场景逻辑（electron-office-scene-core、electron-office-walk）是场景规格的参考实现，完整 golden 集在 electron-office-walk 验收时冻结。
+- **管理与设置**：原由远程网页承载的 Bot/群/Agent/记忆管理、浏览器查看器与各类设置，在 Electron 本地自建（electron-office-manage 里程碑与 electron-office-about-update）。
+- **离线**：Electron 新增本地存储（主进程离线读应答缓存、媒体缓存、离线搜索与发送队列，electron-office-offline）；Android 仍复用既有存储。
+- **Linux**：只发像素版，切换在 electron-office-cutover 完成。
+- **Agent 呈现**：团队的 DSH Agent（`state.agents`）在开放工位区呈现为一个 Agent 小人，坐在开放区 Bot 之后的工位，不走动不串门，状态只分工作中与空闲（规格 `pixel-office-floor-semantics`，场景规格 `model-agent-sprite` 等规则）。
+- **双界面规则**：扩展为跨产品，并写明建设期口径（见 §3.3）。
+- 下文与本节冲突的表述以本节与 roadmap 为准；直接冲突的行已就地改写。
+
 ## 1. 需求确认结论
 
 | 主题 | 结论 |
 |---|---|
 | 房间语义 | 群 `state.rooms[]` = 房间；分组 `state.sections[]` = 楼层；未归组 / 私聊 Bot 进「开放工位区」 |
-| 平台 | Windows 原生（WinUI 3）+ macOS 原生（SwiftUI）+ Android APK；**Electron 端完全不动** |
-| 交付顺序 | 先 Windows → 后 macOS → 最后 Android；**不并行**，后一个里程碑在前一个全部完成后才开始 |
-| 入口 | 设置里一个开关；桌面为单窗口开关式切换（同一时间只显示一个界面），Android 为设置开关切换主界面 |
-| 连接 | 像素办公室与经典界面共享同一 harness 会话与 feed 订阅，切换不重连、不闪断 |
+| 平台 | Electron 像素版（DSH Office，Windows / macOS / Linux）+ Android APK；Windows 与 macOS 原生只保留经典界面（修订 4） |
+| 交付顺序 | 先 Electron（electron-office-foundation → electron-office-chat → electron-office-manage → electron-office-release）→ 后 Android；Android 在 electron-office-chat 完成后开始（修订 4） |
+| 入口 | Electron 像素版启动即像素办公室，不提供经典界面与切换；Android 由设置开关切换主界面；Windows 与 macOS 原生没有像素办公室入口（修订 4） |
+| 连接 | Android 的像素办公室与经典界面共享同一 harness 会话与 feed 订阅，切换不重连、不闪断；Electron 像素版由主进程持有会话与订阅 |
 | 写操作 | v1 全功能：聊天、看板、管控、审批四类全要 |
-| 面板实现 | 聊天 / 审批 / 看板面板**像素风重写**，不复用三端既有组件；唯一例外是沙箱 HTML 卡的内容，沿用各端既有沙箱 WebView 宿主与隔离要求 |
+| 面板实现 | 聊天 / 审批 / 看板面板**像素风重写**，不复用既有经典界面组件；唯一例外是沙箱 HTML 卡的内容：Android 沿用既有沙箱 WebView 宿主与隔离要求，Electron 像素版在满足同等隔离要求的隔离宿主中显示 |
 | 外壳能力 | 与经典界面等价：搜索、「需要你」汇总入口、本机未读已读状态、应用内提醒横幅、既有桌面命令与快捷键；命令到像素办公室入口的映射表在 spec 定稿 |
 | 待处理漏项 | 电脑操作请求、模型失败修复卡、邮件发送确认、群进度、群公告条全部保留，不作豁免 |
 | 聊天完整度 | v1 **全量对等**，对等以既有 MUST 逐条处置表为准（见 §3.3）：历史分页、接收图片与附件、发送图片与附件、@提及、引用其他聊天摘要、排队插话、show_view 卡片全部段类型（含图表段）、Markdown 表格、工具步骤折叠、分段切换与新建分段、运行统计、Bot 间消息、Side chat 旁路与 btw 卡、沙箱 HTML 卡、长消息阅读全文；私聊同为完整聊天 |
@@ -40,39 +53,38 @@
 | 规模 | 软上限：单层 >12 房间时缩略总览转横向滚动；楼层内滚动、只画可见区域；不做分页 |
 | 楼层名 | 直接用分组名；不需要公司名 |
 | 音效 | 要；代码合成 8-bit，不存音频文件；静音开关放设置页 |
-| 离线 | **复用既有离线读应答缓存**（Android `OfflineStore` / Windows `SqliteOfflineCacheStore`）与离线发送队列，不新增存储；macOS 目前没有离线查看与离线发送队列，做 macOS 像素办公室之前先确认 macOS 原生端离线功能已交付 |
+| 离线 | Android **复用既有离线读应答缓存**（`OfflineStore`）与离线发送队列，不新增存储；Electron 像素版新增主进程本地存储，行为对齐 windows-app 的离线规格（electron-office-offline，修订 4） |
 | 失败处理 | **沿用 chat-outbox 语义**：发送中 → 已发送等待确认 → 未发送点按重试；**从不自动重发**；手动重试只发一次并复用同一 `requestId`；业务类失败提示原因 + 手动重试；离线查看时发送的消息按 `offline-outbox` 的规格进入本地发送队列、联网后补发（以该变更归档后的规格为准） |
 | 只读宿主 | 写入口禁用并提示「此 DSH 为只读」，能看不能改 |
 | 语言 | 中英双语，对齐现有各端 I18n；**从 M1 起就走 I18n**，不做收尾项 |
 | 主题 / 无障碍 | **最小合规**：状态不只靠颜色、系统「减少动态效果」时停动画、仅图标按钮与状态给可读名称、English 模式无未本地化中文；**豁免**「键盘遍历像素场景内的房间与小人」（见 §3 例外登记）；无障碍与 I18n 作为每个计划变更的验收项，不做收尾项 |
 | 性能 | 事件驱动重绘（仅在动画或数据变化时重绘）+ 窗口不可见 / 后台时暂停；渲染循环在各端的第一个计划变更建立，收尾只做复核 |
-| 像素资源读取 | 生成脚本产出 PNG 预览、调色板索引的原始位图与帧清单；三端 core **只读原始位图，不解码 PNG**（三端 core 都没有图片解码能力，Android 运行时也没有 `javax.imageio`） |
+| 像素资源读取 | 生成脚本产出 PNG 预览、调色板索引的原始位图与帧清单；Electron 与 Android **只读原始位图，不解码 PNG**（各端口径一致；Android 运行时也没有 `javax.imageio`） |
 | 图片显示 | 聊天内缩略图，点击弹出大图 |
-| 三端一致性 | **共享场景规格 + golden test**：同一份输入夹具 + 同一份期望场景快照，输出不一致即挂回归；M0 只定规格、输入夹具与少量可手算的期望快照，完整 golden 集在 Windows 走动串门验收时冻结，Windows 实现为参考实现 |
-| 双界面规则 | **同一变更、同时交付**：v1 之后改动经典界面的变更默认在同一变更内让像素办公室达到同一能力；滞后是例外，必须显式登记能力缺口（见 §3.3） |
+| 跨端一致性 | **共享场景规格 + golden test**：同一份输入夹具 + 同一份期望场景快照，输出不一致即挂回归；M0 只定规格、输入夹具与少量可手算的期望快照，完整 golden 集在 electron-office-walk 验收时冻结，Electron 的 TS 场景逻辑为参考实现，Android 断言同一份快照（修订 4） |
+| 双界面规则 | **跨产品、同一变更、同时交付**：改动 Windows 或 macOS 原生经典版、Android 经典界面的聊天、待处理、房间对象、管理或主外壳能力的变更，默认在同一变更内让 Electron 像素版（与 Android 像素办公室）达到同一能力；滞后是例外，必须显式登记能力缺口；建设期口径见 §3.3（修订 4） |
 | 发布 | 进现有打包 / 发布流程与完整回归命令 |
 
 ## 2. 范围与非目标
 
 **范围内**
 
-- 三端（Windows / macOS / Android）各一个像素办公室界面，共用一份场景规格、像素资源与 golden 夹具。
+- Electron 像素版（DSH Office）与 Android 各一个像素办公室界面，共用一份场景规格、像素资源与 golden 夹具（修订 4）。
 - 像素风重写的聊天 / 审批 / 看板面板，v1 与经典界面能力对等。
 - 只读同步 + v1 全量写操作（聊天、看板、管控、审批）。
 - 离线查看（复用既有缓存）、只读宿主降级、中英双语文案。
 
 **明确不做**
 
-- Electron 端（`src/`）不加任何像素办公室代码，也不为它做适配。
+- Windows 与 macOS 原生不提供像素办公室（修订 4）。
 - 不做手动拖拽串门。
 - 不做键盘遍历像素场景内的房间与小人（登记例外，见 §3）；其余无障碍项按最小合规做。
 - 像素场景色板不随明暗主题切换（色值来自 `tokens.pixel` 段，不在视图层硬编码）。
 - 不为 DS-Bot 0.4.3 及更早远端实现旧形态端点。
-- 不新增本地存储（离线复用既有 SQLite 读应答缓存）。
+- Android 不新增本地存储（离线复用既有读应答缓存）；Electron 像素版的离线存储是新增的（修订 4）。
 - 不新增 DS-Bot 端点；全部能力来自既有登记端点与 `state` / `live` / `feed`。
-- 不把沙箱 HTML 卡的内容做像素风重绘：沿用各端既有沙箱 WebView 宿主与隔离要求。
-- 不立项 Node 版场景参考实现：完整期望场景快照由 Windows 实现在走动串门验收时冻结。
-- 不为像素办公室复制业务逻辑：与经典界面共享同一会话、控制器与 core，差异只在视图层。
+- 不把沙箱 HTML 卡的内容做像素风重绘：Android 沿用既有沙箱 WebView 宿主与隔离要求，Electron 像素版在满足同等隔离要求的隔离宿主中显示。
+- Android 不为像素办公室复制业务逻辑：与经典界面共享同一会话、控制器与 core，差异只在视图层；Electron 像素版没有经典界面，业务逻辑只在主进程保留一份。
 
 ## 3. 与既有规范的对齐与例外登记
 
@@ -118,7 +130,7 @@
 
 2026-12-10 第二轮 review 的结论，随计划变更 `pixel-specs-and-tech` 落档。
 
-**处置表。** §3.1 的对齐表最初是手工枚举的，对照 `specs/windows-app.yaml` 漏掉了 Side chat 旁路、电脑操作请求与模型失败修复卡、邮件发送确认、沙箱 HTML 卡与 show_view 图表段、分段切换与运行统计与 Bot 间消息、群进度、未读已读状态、搜索与「需要你」汇总、桌面命令与快捷键。需求方确认这些漏项**全部补入，不作豁免**。此后「与经典界面对等」不再靠手工清单判定：`pixel-specs-and-tech` 产出一张**既有 MUST 逐条处置表**，把 `specs/windows-app.yaml`、`specs/macos-app.yaml`、`specs/android-dsbot.yaml` 中聊天、待处理与主外壳的每条 MUST 登记为保留、等价替代或显式豁免；豁免只允许经原规格的 delta 显式登记，新立的 tech 标准不改写既有 spec；新增需求先落表再实现。macOS 与 Android 经典界面的部分 MUST 表述与 Windows 不同（例如独立的「需要你」汇总页在 macOS 与 Android 已被行内提示取代），移植以 Windows 像素办公室为行为基线，冲突项在表中逐条登记。
+**处置表。** §3.1 的对齐表最初是手工枚举的，对照 `specs/windows-app.yaml` 漏掉了 Side chat 旁路、电脑操作请求与模型失败修复卡、邮件发送确认、沙箱 HTML 卡与 show_view 图表段、分段切换与运行统计与 Bot 间消息、群进度、未读已读状态、搜索与「需要你」汇总、桌面命令与快捷键。需求方确认这些漏项**全部补入，不作豁免**。此后「与经典界面对等」不再靠手工清单判定：`pixel-specs-and-tech` 产出一张**既有 MUST 逐条处置表**，把 `specs/windows-app.yaml`、`specs/macos-app.yaml`、`specs/android-dsbot.yaml` 中聊天、待处理与主外壳的每条 MUST 登记为保留、等价替代或显式豁免；豁免只允许经原规格的 delta 显式登记，新立的 tech 标准不改写既有 spec；新增需求先落表再实现。macOS 与 Android 经典界面的部分 MUST 表述与 Windows 不同（例如独立的「需要你」汇总页在 macOS 与 Android 已被行内提示取代），移植以 Windows 像素办公室为行为基线（修订 4 改为 Electron 像素版），冲突项在表中逐条登记。
 
 **未登记端点。** `side-new`、`side-ask`、`side-cancel`、`side-close`、`bot-open-part`、`run-stats`、`room-progress`、Bot 间消息与沙箱 HTML 卡的数据来源在 specs 与三端代码中使用，但按名称在 `tech/dsbot-api.yaml` 中检索不到登记。按 `endpoint-inventory-source`，在 `pixel-specs-and-tech` 内逐项核对并补登记（区分实测与源码核对，写类端点只用不存在的 id 或无效参数取证）；补登记完成前后续变更不得消费这些端点。
 
@@ -128,6 +140,12 @@
 2. v1 之后，改动经典界面聊天、待处理、房间对象或主外壳的变更，默认在**同一变更内**让像素办公室达到同一能力并一起验收，不默认滞后。
 3. 确需滞后时，必须在该变更的 `proposal.yaml` 显式登记像素办公室的能力缺口，并在对应平台的像素办公室里程碑（或新里程碑）立计划变更补齐；未登记的滞后按范围违规处理。
 4. 对等的判定以处置表为准。
+
+**修订 4（2026-12-12，随 `pixel-retarget-specs` 落档）。** 处置表在 windows-app 一节新增「Electron 像素版」列，以 `specs/windows-app.yaml`（Windows 原生经典版）为对等基线逐行登记承接方式与承接变更；macOS 一节转为历史记录。双界面交付规则扩展为跨产品：
+
+1. 规则 1 只约束 Android；Electron 像素版没有经典界面，业务逻辑只在主进程保留一份。
+2. 改动 Windows 或 macOS 原生经典版、Android 经典界面的聊天、待处理、房间对象、管理或主外壳能力的变更，默认在同一变更内让 Electron 像素版（与 Android 像素办公室）达到同一能力并一起验收；确需滞后时在该变更的 `proposal.yaml` 显式登记能力缺口，并在路线图立计划变更或把补齐内容追加到对应 electron-office-* 或 android-pixel-* 计划变更的 details；未登记的滞后按范围违规处理。
+3. 建设期口径：规则自 `pixel-retarget-specs` 归档起生效。Electron 对应能力所在的计划变更尚未归档时视为必然滞后，按第 2 条登记并追加；对应计划变更已归档的能力严格同一变更交付，不得以建设期为由滞后。以 tech 标准 `pixel-office-exceptions` 的 `dual-ui-same-change-delivery` 为准。
 
 ## 4. 数据契约
 
@@ -265,7 +283,7 @@
   - 到达后切到该房间的工作姿态；回到「家」时走回原工位。
 - 不提供手动拖拽；不需要用户干预。
 - 同一格冲突：小人按 `botId` 字典序优先占位，后者沿路径错开一格等待；同一房间内工位按成员顺序固定分配，避免重叠。
-- **确定性（三端 golden 一致的前提）**：场景是 `state`、`live`、上一场景与 `tick` 的纯函数，走动、等待与错位按固定节拍推进，不依赖墙钟时间；A* 的启发式、邻居展开顺序与开放集的平局打破顺序、房间装箱的处理顺序都写成唯一规则；字典序定义为按 Unicode 码点（等价于 UTF-8 字节序）逐字符比较，不使用区域敏感或规范等价比较。规格里不留「实现自定」，否则三端会产出同样合法但不同的结果。
+- **确定性（各端 golden 一致的前提）**：场景是 `state`、`live`、上一场景与 `tick` 的纯函数，走动、等待与错位按固定节拍推进，不依赖墙钟时间；A* 的启发式、邻居展开顺序与开放集的平局打破顺序、房间装箱的处理顺序都写成唯一规则；字典序定义为按 Unicode 码点（等价于 UTF-8 字节序）逐字符比较，不使用区域敏感或规范等价比较。规格里不留「实现自定」，否则各端会产出同样合法但不同的结果。
 
 ## 6. 交互
 
@@ -281,7 +299,7 @@
 
 - 群聊走 `room-chat`（0.4.3 tip 增量，失败 fail-closed 整页）；私聊走 `chat`；两者都是完整聊天，共用同一套像素聊天组件。
 - v1 全量对等（以 §3.3 的处置表为准）：历史分页、接收图片与附件、发送图片与附件、@提及（`mentionRefs` / `session-mentions`）、引用其他聊天摘要、忙碌时排队插话、show_view 卡片、Markdown 表格与任务列表与代码块、工具步骤折叠、分段切换与新建分段、运行统计、Bot 间消息、长消息「阅读全文」（`file-text`）、离底时的「回到最新 / N 条新消息」、发送遵循团队偏好 `enterToSend`。
-- **沙箱 HTML 卡**不做像素风重绘：内容沿用各端既有沙箱 WebView 宿主与隔离要求（Windows 为独立临时用户数据目录的 WebView2，关闭宿主对象与消息桥，拦截全部网络、文件与外部导航，运行时缺失时降级为只读文本）。
+- **沙箱 HTML 卡**不做像素风重绘：Android 沿用既有沙箱 WebView 宿主与隔离要求，Electron 像素版在满足同等隔离要求的隔离宿主中显示（以下为改向前登记的各端既有宿主：Windows 为独立临时用户数据目录的 WebView2，关闭宿主对象与消息桥，拦截全部网络、文件与外部导航，运行时缺失时降级为只读文本）。
 - **Side chat 旁路与 btw 卡**：`/side` 指令或入口按钮打开像素风旁路面板，支持新建、附最近消息快照提问（不打断主聊天、不接受附件）、取消、关闭；聊天流中的 btw 卡可查看与删除（见 §6.6）。
 - **show_view 卡片**：`state.views[sessionId].view` 是 deep-view 0.1.2 组件树，按数据像素风原生绘制文本、指标、表格、公式、进度、选择、确认、表单、滑块、数字、开关与来源段，以及折线、面积、柱、横柱与环形图表段（按数据绘制坐标与图例，不执行脚本、不访问网络，输入变化时公式值与图表即时重算）；校验不通过、超限或未知段一律降级为只读摘要，不崩溃；作答参数与 `validateViewAnswer` 一致。真实服务目前只有 `stack` / `text` / `choice` / `submit` 的样本，其余段按源码核对实现并在 FINDINGS 登记待实测。
 - 图片：聊天内缩略图，点击弹出大图；大图不撑爆像素场景。
@@ -376,11 +394,11 @@
 
 ## 10. 离线
 
-- **复用既有离线读应答缓存**（Android `OfflineStore` / Windows `SqliteOfflineCacheStore`），像素办公室不新增任何本地存储。
+- Android **复用既有离线读应答缓存**（`OfflineStore`），像素办公室不新增本地存储；Electron 像素版新增主进程离线存储（electron-office-offline，修订 4），约束同下。
 - 沿用既有约束：按 harness 源（`scheme://host:port`，不含 token）分别保存；不保存 cookie 与任何写操作的应答；条数与字节数上限并淘汰最旧；换源后不再显示上一源缓存并清除；打开失败 / 损坏时删除旧库重建空库并回退为无缓存，不阻断启动。
 - 断线或 harness 不可达时保留上次画面并提示离线，恢复后用最新数据整份替换离线内容。
 - 像素场景（房间布局、小人位置）由缓存的 `state` / `live` 快照实时重建，不单独落盘。
-- **macOS 前提**：macOS 目前没有离线查看缓存与离线发送队列（`offline-viewing` 与 `offline-outbox` 都把 macOS 列为范围外）。做 macOS 像素办公室之前先确认 macOS 原生端离线功能已交付；未交付则不开始移植。
+- **macOS 前提**（修订 4 后不再适用：macOS 原生不提供像素办公室）：macOS 目前没有离线查看缓存与离线发送队列（`offline-viewing` 与 `offline-outbox` 都把 macOS 列为范围外）。做 macOS 像素办公室之前先确认 macOS 原生端离线功能已交付；未交付则不开始移植。
 - 离线查看时发送的消息按 `offline-outbox` 的规格进入本地发送队列、联网后补发；像素办公室复用既有队列存储，具体以该变更归档后的规格为准。
 
 ## 11. 语言
@@ -389,25 +407,39 @@
 
 ## 12. 工程落点
 
-| 端 | 纯逻辑（core） | UI |
+修订 4 起只有 Electron 与 Android 两端落像素代码；Windows 与 macOS 原生不再落像素代码。
+
+| 端 | 纯逻辑 | UI |
 |---|---|---|
-| Windows | `windows/Core`（纯 BCL .NET 10 + xUnit）：场景模型、布局、寻路、状态映射、atlas 读取、像素定义解析 | `windows/App`（WinUI 3，非打包自包含）：画布渲染、HUD、聊天与卡片 |
-| macOS | `macos/Core`（纯 Foundation `DshCore`）：同上 | `macos/App`（SwiftUI，最低 macOS 14） |
+| Electron | `src/` 中的 TypeScript 场景逻辑（Vitest）：场景模型、布局、寻路、状态映射、原始位图与帧清单读取；会话、同步与离线存储在主进程 | 像素办公室渲染页：Canvas 2D 位图直写、HUD、聊天与卡片（面板用 Preact 或 Lit 之一，由 electron-office-connect 选定） |
 | Android | `android/core`（纯 JVM Kotlin）：同上 | `android/app`（Compose Material3 单 Activity） |
 
-- **共享场景规格**：仓库放一份中立的场景规格（布局规则、寻路规则、状态→表现映射、冲突错位规则），三端 core 各自实现但语义以该规格为准。
-- **golden test**：夹具放 `testdata/pixel-office/`（与 `testdata/dsbot/` 同级，三端 core 共读）。夹具分两类：形态夹具是真实响应的脱敏副本；规则夹具以真实形态为模板做合成变体，覆盖被移出群、同格冲突、跨层委派、单层超过 12 个房间等规则。M0 只固定少量可手算的期望场景快照（家的判定、简单装箱、一条最短路径）；完整 golden 集在 Windows 走动串门验收时用 Windows 实现产出并冻结，Windows 实现是场景逻辑的参考实现；不立项 Node 版参考实现。此后三端 core 单测断言各自输出与同一份期望快照一致，输出漂移即挂回归。
-- 像素定义与图集放仓库中立位置（`assets/pixel/`），三端各自打包进产物；打包接线由各端第一个计划变更承接（Windows：csproj 的 Content 项随 `dotnet publish` 进入安装包；macOS：`scripts/macos-package.mts` 带入 `.app` 的 `Contents/Resources`；Android：进入 APK 的 assets，由 app 层读出字节交给 core）。
-- Electron 端（`src/`）不动。
+- **共享场景规格**：仓库放一份中立的场景规格（布局规则、寻路规则、状态→表现映射、冲突错位规则），Electron 与 Android 各自实现但语义以该规格为准。
+- **golden test**：夹具放 `testdata/pixel-office/`（与 `testdata/dsbot/` 同级，Electron 与 Android 共读）。夹具分两类：形态夹具是真实响应的脱敏副本；规则夹具以真实形态为模板做合成变体，覆盖被移出群、同格冲突、跨层委派、单层超过 12 个房间等规则。M0 只固定少量可手算的期望场景快照（家的判定、简单装箱、一条最短路径）；完整 golden 集在 electron-office-walk 验收时用 Electron 的 TS 实现产出并冻结，TS 实现是场景逻辑的参考实现。此后 Electron 与 Android 的单测断言各自输出与同一份期望快照一致，输出漂移即挂回归。
+- 像素定义与图集放仓库中立位置（`assets/pixel/`），两端各自打包进产物；打包接线由各端第一个用到资源的计划变更承接（Electron：随 electron-vite 构建与 electron-builder 打包带入；Android：进入 APK 的 assets，由 app 层读出字节交给 core）。
 
 ## 13. 规范与回归
 
 - 后续按 strict-spec-driven 立 spec（只写可观察行为）与 tech 标准（像素资源流水线、场景只读/写端点清单、与既有规范的例外登记），用 `strict-spec-cli` 生成。处置表、未登记端点补登记与双界面交付规则（§3.3）随同一计划变更 `pixel-specs-and-tech` 落档。
-- 回归：core 纯逻辑测试进现有完整回归命令（`android/gradlew -p android/core test`、`swift test --package-path macos/Core`、`dotnet test windows/Core`），含场景 golden test 与 `tokens.pixel` 逐项锁定测试；UI 构建与设备验收不进回归（与现有约定一致）。
+- 回归：Electron 场景逻辑的 Vitest（`npm run test:coverage`）与 Android core 测试（`android/gradlew -p android/core test`）进现有完整回归命令，含场景 golden test 与 `tokens.pixel` 逐项锁定测试；Android UI 构建与设备验收不进回归（与现有约定一致）。
 - 像素图集与 `tokens.pixel` 校验脚本进回归；回归命令字面量在 `config.yaml`，同步修改 `tech/ci-regression.yaml` 与 `AGENTS.md`、`README.md` 的命令副本（这两处副本现存落后于 `config.yaml`，缺 `tools/diagfix` 与 `tools/diagserve` 两段，同步时以 `config.yaml` 为准补齐）。
-- 发布：Windows 安装包、macOS `.app`、APK 走现有打包 / 发布流程，版本号仍只登记在根 `package.json`。
+- 发布：DSH Office 三平台安装包（electron-office-dist）与 APK 走打包 / 发布流程，版本号仍只登记在根 `package.json`，与原生客户端共用同一版本号。
 
 ## 14. 里程碑
+
+修订 4 后的路线图（以 `.strict-spec-driven/roadmap/` 为准）：
+
+| 里程碑 | 内容 |
+|---|---|
+| pixel-office-assets | 已完成：像素定义、生成脚本与校验，`tokens.pixel`，场景规格与输入夹具，spec、tech 标准、处置表与未登记端点补登记，静态原型图 |
+| windows-pixel-office | 已归档 windows-pixel-readonly-shell、windows-pixel-chat-core；剩 windows-pixel-retire：整体下线 Windows 原生像素代码、规格与 scene |
+| electron-office-foundation | pixel-retarget-specs（本次改向）、electron-office-scene-core、electron-office-connect、electron-office-readonly-shell、electron-office-walk（验收时冻结完整 golden 集） |
+| electron-office-chat | chat-core、chat-rich、chat-interaction、side-chat、view-cards、room-objects、write-approvals、offline、polish |
+| electron-office-manage | manage-bots、manage-agents、manage-memory、manage-browser、settings-models、settings-integrations、settings-prefs |
+| electron-office-release | cutover（改名 DSH Office、删除远程网页外壳、旧配置只读导入）、dist（三平台打包与发布）、about-update |
+| android-pixel-office | android-pixel-scene、android-pixel-chat、android-pixel-write；electron-office-chat 完成后开始 |
+
+改向前的阶段划分如下（正文与处置表中的 M 编号仍指它）：
 
 | 里程碑 | 内容 |
 |---|---|
@@ -430,16 +462,16 @@
 1. **只读 spike 先行**：需对真实服务实测各端 HTTP 客户端是否带 `Origin`、Host 白名单行为、只读宿主下 `feed` / `room-chat` / `notices` 的可用性，以及 0.4.7 上传路由是否经 dsh 可用。实测结果登记后再动手。**已确认（2026-12-10）**：在 M0 期间对真实 dsh 做一次非改动取证（写类端点只用不存在的 id 或无效参数），结论按 `endpoint-inventory-source` 的实测与源码核对区分登记进 `tech/dsbot-api`。
 2. **端点漂移**：`/api/bot` 是内部接口、无跨版本稳定承诺；一切以 `dsbot-api` 登记清单为准，未知项降级不报错。
 3. **进度来源**：0.4.5 起 `bots[].tasks` 基本退役，进度以 `rooms[].tasks` 与 `live.work.delegations` 为主。
-4. **像素风重写 + v1 全量对等是最大工作量项**：三端各重写一套完整聊天，含 show_view 全部段类型、Markdown、图片与文件。已把 M3 拆成 M3a–M3e 五个可独立验收的子里程碑。**已确认（2026-12-10）：不允许顺延** —— M3b 富渲染与 M3d show_view 卡片都在 v1 内完成，v1 与经典界面全量对等；若进度吃紧须在 spec 里显式登记能力缺口并另立变更，不得默认顺延。第二轮 review 补入的对等漏项（Side chat、沙箱 HTML 卡、电脑操作请求与修复卡、邮件发送确认、外壳能力等）进一步扩大了 Windows 端工作量。
+4. **像素风重写 + v1 全量对等是最大工作量项**：各端（修订 4 后为 Electron 与 Android）各重写一套完整聊天，含 show_view 全部段类型、Markdown、图片与文件。已把 M3 拆成 M3a–M3e 五个可独立验收的子里程碑。**已确认（2026-12-10）：不允许顺延** —— M3b 富渲染与 M3d show_view 卡片都在 v1 内完成，v1 与经典界面全量对等；若进度吃紧须在 spec 里显式登记能力缺口并另立变更，不得默认顺延。第二轮 review 补入的对等漏项（Side chat、沙箱 HTML 卡、电脑操作请求与修复卡、邮件发送确认、外壳能力等）进一步扩大了 Windows 端工作量。
 5. **只做 0.4.7 与 `version-baseline-and-degrade` 的张力**：按 §3.2 例外 2 处理（仍做 `update-check` 与版本提示，不实现旧形态端点）；若评审要求「尽力可用」，需补回 0.4.3- 的提问形态。
 6. **无障碍最小合规**：键盘遍历像素场景已登记豁免；无障碍与 I18n 作为每个计划变更的验收项，收尾再做一次覆盖 HUD、像素场景、聊天面板、卡片与房间 / 成员列表的完整走查（Narrator / VoiceOver / TalkBack）。
 7. **隐私**：预览、消息正文、待办与任务文本不进日志、诊断上报与探针输出；离线内容沿用既有缓存的私有目录与按源隔离。
-8. **三端一致性**：靠共享场景规格 + golden test，不靠各端各写；M0 就要把规格与夹具立起来。前提是规格把平局打破、装箱顺序、比较顺序与推进节拍写成确定性规则（见 §5.5），否则三端会产出同样合法但不同的结果；完整 golden 集在 Windows 走动串门验收时冻结，移植不得早于冻结。
+8. **跨端一致性**：靠共享场景规格 + golden test，不靠各端各写；M0 就要把规格与夹具立起来。前提是规格把平局打破、装箱顺序、比较顺序与推进节拍写成确定性规则（见 §5.5），否则各端会产出同样合法但不同的结果；完整 golden 集在 electron-office-walk 验收时冻结（修订 4），移植不得早于冻结。
 9. **规模软上限**：单层 >12 房间转横向滚动；极端规模下的行为待验证。
 10. **未登记端点**：`side-*`、`bot-open-part`、`run-stats`、`room-progress` 等经典界面在用的端点未在 `tech/dsbot-api.yaml` 登记，补登记前不满足「以登记清单为唯一依据」，不得先行消费（见 §3.3）。
 11. **双界面长期并存**：每个平台维护两套完整界面，能力会随时间漂移；靠「同一变更、同时交付」规则与处置表约束（见 §3.3）。
-12. **macOS 离线功能未交付**：macOS 目前没有离线查看与离线发送队列，未交付就开始移植会让能力对等无法验收；已定为移植的前置条件。
-13. **Core 没有图片解码能力**：三端 core 都读不了 PNG（Android 运行时也没有 `javax.imageio`），只能读调色板索引的原始位图；图集流水线若只产出 PNG，三端都得自写解码器。
+12. **macOS 离线功能未交付**（修订 4 后不再适用）：macOS 目前没有离线查看与离线发送队列，未交付就开始移植会让能力对等无法验收；已定为移植的前置条件。
+13. **Core 没有图片解码能力**：原生 core 读不了 PNG（Android 运行时也没有 `javax.imageio`），只能读调色板索引的原始位图；图集流水线若只产出 PNG，各端都得自写解码器。Electron 虽能解码 PNG，也按同一口径只读原始位图（修订 4）。
 14. **32 色上限偏紧**：`botColors` 的 light 套占 10 色，加上每种材质的明暗三阶、描边、肤色发型与状态图标色，很可能超限；`pixel-tokens` 里先用真实色板试算，超限时回报需求方决定。
 
 ## 16. 前置决策（已定稿）
@@ -448,19 +480,19 @@
 
 - **`tokens.pixel` 色板构成与命名**：地板 / 墙 / 门 / 走廊 / 家具 / 描边 6 组语义色 + 一张小人主色映射表（取 `botColors` 的 light 套）；键名用小写语义名，上限 32 色，色值在 M0 定稿并由校验脚本锁定。
 - **场景规格载体与 golden 序列化约定**：JSON 为唯一载体，显式约定整数坐标、确定性键序与 UTF-8 无 BOM；golden 比较按规范化后的结构而非原始文本。
-- **离线提示**：只在状态条与面包屑提示离线，不在像素场景内画水印；三端统一。
+- **离线提示**：只在状态条与面包屑提示离线，不在像素场景内画水印；各端统一。
 - **聊天面板字体**：不入库像素字体，用系统等宽字体加整数倍字号，像素感交给面板皮肤。（曾考虑入库开源像素字体，因界面为中英双语而开源像素字体无完整中文字形，改为系统等宽字体。）
-- **渲染方式**：三端统一位图直写并关闭插值（WinUI `WriteableBitmap` / SwiftUI `CGImage` / Compose `ImageBitmap`），保证整数倍放大不模糊；重绘由数据变更与动画状态机驱动。
+- **渲染方式**：各端统一位图直写并关闭插值（修订 4 后为 Electron Canvas 2D 关闭图像平滑 / Compose `ImageBitmap`），保证整数倍放大不模糊；重绘由数据变更与动画状态机驱动。
 
 仍待执行：只读 spike 在 M0 期间对真实 dsh 做非改动取证并登记结论（见 §15 风险 1）。
 
 第二轮 review 后追加（2026-12-10）：
 
 - **对等基线**：漏项全部补入、不作豁免；对等以既有 MUST 逐条处置表为准，豁免只允许经原规格的 delta 显式登记。
-- **golden 基准**：M0 只定规格、输入夹具与少量可手算的期望快照，不立项 Node 参考实现；完整 golden 集在 Windows 走动串门验收时冻结，Windows 实现为参考实现；原型图按手工摆放的场景样例合成。
-- **移植节奏**：不并行。macOS 在 windows-pixel-office 全部完成后开始，Android 在 macos-pixel-office 全部完成后开始。
-- **macOS 离线**：做 macOS 像素办公室之前先确认 macOS 原生端离线功能已交付。
-- **像素资源读取**：三端 core 只读调色板索引的原始位图，不解码 PNG。
+- **golden 基准**：M0 只定规格、输入夹具与少量可手算的期望快照；完整 golden 集在走动串门验收时冻结（修订 4 起由 Electron 的 TS 实现在 electron-office-walk 冻结并作为参考实现）；原型图按手工摆放的场景样例合成。
+- **移植节奏**：修订 4 起，Android 在 electron-office-chat 完成后开始；macOS 原生不移植。
+- **macOS 离线**（修订 4 后不再适用）：做 macOS 像素办公室之前先确认 macOS 原生端离线功能已交付。
+- **像素资源读取**：各端（修订 4 后为 Electron 与 Android）只读调色板索引的原始位图，不解码 PNG。
 - **双界面交付规则**：由代理定规则，需求方授权；内容见 §3.3。
 - **渲染与无障碍**：渲染循环在第一个计划变更建立；无障碍与 I18n 逐变更验收。
 
@@ -474,3 +506,4 @@
 | 修订 1 | 2026-12-10 | 按 review 结论修订：发送失败改 chat-outbox 语义；无障碍改最小合规并登记键盘遍历豁免；远端范围收窄为只做 0.4.7；场景配色改登记 `tokens.pixel` 段；离线改复用既有缓存；聊天面板改像素风重写且 v1 全量对等；补 `update-check`、show_view 卡片、0.4.7 vault 脱敏与 `imageLimits`；新增 §3 与既有规范的对齐与例外登记；M3 拆为 M3a–M3e；I18n 前置到 M1；补家的排序键、串门语义与冲突错位规则；规模改软上限 |
 | 修订 2 | 2026-12-10 | 按 intake 决策收口：§16 由「未决项」改为「前置决策（已定稿）」并补渲染方式；§15 风险 1 补只读 spike 的登记位置；§15 风险 4 由「M3b / M3d 可顺延」改为「不允许顺延」；键盘遍历豁免的措辞由 Canvas 改为像素场景（渲染已定为位图直写） |
 | 修订 3 | 2026-12-10 | 按第二轮 review 与需求方决定修订：对等漏项全部补入并新增 §3.3（处置表、未登记端点补登记、双界面交付规则）、§6.5 外壳能力与快捷键、§6.6 Side chat；golden 改为 M0 只定规格与少量可手算快照、Windows 走动串门验收时冻结完整集；场景规格补确定性规则；像素图集增加调色板索引原始位图、三端 core 不解码 PNG；移植改为不并行；macOS 离线查看以 macOS 原生端离线功能先行交付为前提；渲染循环前移到第一个计划变更、无障碍与 I18n 逐变更验收；回归同步点改为 config.yaml、tech/ci-regression.yaml、AGENTS.md 与 README.md；失败处理补离线排队发送 |
+| 修订 4 | 2026-12-12 | 像素办公室改投 Electron（变更 pixel-retarget-specs）：新增 §0.1；平台改为 Electron 像素版（DSH Office，三平台）+ Android，Windows 与 macOS 原生只保留经典界面；撤销「Electron 端完全不动」「Electron 端（`src/`）不加任何像素办公室代码」与「不立项 Node 版场景参考实现」，参考实现由「Windows 实现为参考实现」改为 Electron 的 TS 场景逻辑，完整 golden 集在 electron-office-walk 冻结；双界面交付规则扩展为跨产品并补建设期口径（§3.3）；Electron 离线新增本地存储；管理与设置在 Electron 本地自建；DSH Agent 在开放工位区呈现为 Agent 小人；§12 工程落点、§13 回归与发布、§14 里程碑按路线图改写；macOS 离线前提不再适用 |

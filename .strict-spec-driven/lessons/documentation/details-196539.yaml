@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: details-196539
+  title: 变更问题的答复推翻路线图已登记决策时，须在同一变更内改写依赖它的计划变更 details 与立项问题
+category: documentation
+status: active
+created_at: '2026-12-12T06:52:19.247Z'
+updated_at: '2026-12-12T06:52:19.247Z'
+context: roadmap-recommend 生成的变更在 questions.yaml 里提出开放问题，需求方答复与路线图里已写成「已确认」的决策不一致时。
+observation: pixel-retarget-specs 的 agent-sprite-scope 答复（画 state.agents 中唯一的 Agent）推翻了路线图同日登记的「成员 Agent 画、DSH Agent 不画」；规格、场景规则与夹具都按答复写了，但 electron-office-scene-core、electron-office-walk、electron-office-manage-agents、pixel-retarget-specs 自己的 details 以及里程碑立项问题仍是旧决策，直到独立评审才发现——electron-office-walk 会按相反的预期冻结 golden。
+takeaway: 答复一旦与路线图记录冲突，立即 grep 路线图（planned-changes 与 milestones 的 intake_questions）里该决策的所有表述，经 roadmap-generate planned-change / milestone --intake-question 在同一变更内改写，并把改写列进 proposal 的 scope.in；评审清单加一项：答复涉及的决策在路线图中无旧表述残留。
+applies_when: 开放问题的答复与路线图（计划变更 details、里程碑 intake_questions 的 recommendation）中已登记的决策不同，或答复改变了后续计划变更要实现、冻结或验收的内容时。
+occurrences:
+  - origin: pixel-retarget-specs
+    date: '2026-12-12'
+    evidence: 2026-12-12 pixel-retarget-specs 独立评审 M2：四个计划变更 details 与 electron-office-foundation 的 agent-sprites 立项问题仍写「DSH Agent 不画」，经 roadmap-generate 改写后 roadmap-status 有效

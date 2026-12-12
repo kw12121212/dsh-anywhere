@@ -9,23 +9,23 @@ standard:
 rules:
   scene-contract-single-source:
     strength: MUST
-    statement: 像素办公室依赖的端点、请求与响应字段、feed 事件格式以 tech/dsbot-api 的登记清单为唯一依据；本标准只登记像素办公室的使用范围与证据要求，不复制请求与响应形态；登记里没有的端点或字段不得被像素办公室消费，须先经 delta tech 补登记
+    statement: 像素办公室依赖的端点、请求与响应字段、feed 事件格式以 tech/dsbot-api 的登记清单为唯一依据；本标准只登记像素办公室的使用范围与证据要求，不复制请求与响应形态；登记里没有的端点或字段不得被像素办公室消费，须先经 delta tech 补登记。Electron 像素版只在主进程发出 DS-Bot 请求，渲染页经 preload 暴露的白名单 IPC 调用，白名单由脚本从登记清单生成并由测试锁定；Android 像素办公室沿用经典界面的既有连接层
     rationale: endpoint-inventory-source 规定登记清单是唯一依据；九个经典界面在用的端点曾因登记被重写而整体丢失，说明没有这条约束时实现会建立在不可追溯的契约上
     enforcement:
       method: review
-      detail: 评审像素办公室的计划变更时核对其调用的每个端点名都能在 tech/dsbot-api 里按名称检索到登记规则
+      detail: 评审像素办公室的计划变更时核对其调用的每个端点名都能在 tech/dsbot-api 里按名称检索到登记规则；Electron 的 IPC 白名单生成结果与登记清单一致由单测断言
     examples:
       good:
-        - 实现旁路取消前先在 dsbot-api 查到 side-cancel 的登记形态 {chatId, entryId}
+        - 实现旁路取消前先在 dsbot-api 查到 side-cancel 的登记形态 {chatId, entryId}，并经重新生成的 IPC 白名单调用
       bad:
-        - 沿用某个客户端里的请求体写法而不核对登记
+        - 沿用某个客户端里的请求体写法而不核对登记，或在 Electron 渲染页里手写一个未登记端点的 IPC 通道
   scene-read-fields:
     strength: MUST
-    statement: 场景只读字段清单（全部为只读）：小人取 state.bots[] 的 id、name、role、color、capabilities、model、appliedModel、sessionId、sectionId、blocked、failures、sessionMissing 与可选的 cleanParts，不使用 avatar；主 Bot 取 state.mainBotId 与 state.mainBotIds；房间取 state.rooms[] 的 id、name、members、admin、mode、notice、seq、preview、sectionId、idlePaused、goal、todos、tasks 与可选的 cleanParts；楼层取 state.sections[] 的 id、name、collapsed、color 以及 bots 与 rooms 的 sectionId；工作中、串门与暂停取 live.work 的 bots、rooms、activeRooms、delegations 与 paused 以及 rooms 的 idlePaused；等待处理取 live.inbox、live.userQuestions（以 state.userQuestions 字段存在门控）、live.work.approvals、state.secretRequests、state.connectorRequests、live.learning、live.browserHolds 与 state.views；气泡与角标取 live.botTails、feed 的 notice 事件与 notices 应答；门控取 state.readOnly、hello 的 capabilities 名单与 state.imageLimits 的字段存在。字段缺失一律不显示、不报错；聊天记录与附件的读取端点（chat、room-chat、earlier、session-mentions、image、markdown-image、file-text、file-download）不在本条展开，形态以 tech/dsbot-api 的对应登记为准
-    rationale: 设计文档 §4.3 的只读字段清单是三端场景逻辑的共同输入；不登记会让三端各自决定读哪些字段，场景规格与夹具也无法覆盖
+    statement: 场景只读字段清单（全部为只读）：小人取 state.bots[] 的 id、name、role、color、capabilities、model、appliedModel、sessionId、sectionId、blocked、failures、sessionMissing 与可选的 cleanParts，不使用 avatar；主 Bot 取 state.mainBotId 与 state.mainBotIds；Agent 小人取 state.agents[] 的 id 与 name（sectionId、sessions 与 createdAt 不用于场景）；房间取 state.rooms[] 的 id、name、members、admin、mode、notice、seq、preview、sectionId、idlePaused、goal、todos、tasks 与可选的 cleanParts；楼层取 state.sections[] 的 id、name、collapsed、color 以及 bots 与 rooms 的 sectionId；工作中、串门与暂停取 live.work 的 bots、rooms、activeRooms、delegations 与 paused 以及 rooms 的 idlePaused，Agent 小人的工作中取 live.work.agents 的键；等待处理取 live.inbox、live.userQuestions（以 state.userQuestions 字段存在门控）、live.work.approvals、state.secretRequests、state.connectorRequests、live.learning、live.browserHolds 与 state.views；气泡与角标取 live.botTails、feed 的 notice 事件与 notices 应答；门控取 state.readOnly、hello 的 capabilities 名单与 state.imageLimits 的字段存在。字段缺失一律不显示、不报错；聊天记录与附件的读取端点（chat、room-chat、earlier、session-mentions、image、markdown-image、file-text、file-download）不在本条展开，形态以 tech/dsbot-api 的对应登记为准
+    rationale: 设计文档 §4.3 的只读字段清单是各端场景逻辑的共同输入；不登记会让各端各自决定读哪些字段，场景规格与夹具也无法覆盖
     enforcement:
       method: test
-      detail: testdata/pixel-office/ 的形态夹具取自 testdata/dsbot/ 的真实脱敏响应，scripts/pixel-scene.mts 断言来源清单覆盖全部夹具且无真实凭据；评审三端场景逻辑的计划变更时核对实现读取的字段不超出本条清单
+      detail: testdata/pixel-office/ 的形态夹具取自 testdata/dsbot/ 的真实脱敏响应，scripts/pixel-scene.mts 断言来源清单覆盖全部夹具且无真实凭据；评审各端场景逻辑的计划变更时核对实现读取的字段不超出本条清单
     examples:
       good:
         - 小人主色取 bot.color 映射到 tokens.pixel 的小人主色
@@ -45,11 +45,11 @@ rules:
         - 调用 0.4.7 已不存在的 bot-open-part 切换分段，或失败后自动重发
   scene-evidence-levels:
     strength: MUST
-    statement: 像素办公室新增依赖的每个端点与字段，登记时必须标明证据级别（实测或源码核对），只有源码核对的形态由首个消费它的变更先对真实服务实测并补夹具；三端 core 的测试夹具必须是真实响应的脱敏副本（凭据替换为占位值、对话内容为合成文本、结构与字段形态原样保留），形态夹具与规则夹具在 testdata/pixel-office/ 的来源清单里登记
+    statement: 像素办公室新增依赖的每个端点与字段，登记时必须标明证据级别（实测或源码核对），只有源码核对的形态由首个消费它的变更先对真实服务实测并补夹具；各端场景逻辑（Electron TS 与 Android core） 的测试夹具必须是真实响应的脱敏副本（凭据替换为占位值、对话内容为合成文本、结构与字段形态原样保留），形态夹具与规则夹具在 testdata/pixel-office/ 的来源清单里登记
     rationale: endpoint-inventory-source 与 fixtures-sanitized 在像素办公室上的落地；夹具来源不可追溯时评审无法判断哪些字段有实测依据
     enforcement:
       method: test
-      detail: scripts/pixel-scene.mts 断言来源清单覆盖 testdata/pixel-office/ 的全部夹具、形态夹具的来源文件存在于 testdata/dsbot/ 且无真实凭据；三端 core 的夹具加载测试解析各自读取的夹具
+      detail: scripts/pixel-scene.mts 断言来源清单覆盖 testdata/pixel-office/ 的全部夹具、形态夹具的来源文件存在于 testdata/dsbot/ 且无真实凭据；各端场景逻辑（Electron TS 与 Android core） 的夹具加载测试解析各自读取的夹具
     examples:
       good:
         - 新依赖一个只做过源码核对的端点时，先在真实服务上取只读样本或非改动错误形态并补夹具

@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "value": {
+    "activity": {},
+    "learning": {},
+    "liveKey": "pixel-office-agent-sprite:1",
+    "revision": 1,
+    "unchanged": false,
+    "work": {
+      "agents": {
+        "agent-dsh": {
+          "since": 1795000000000
+        }
+      },
+      "approvals": [],
+      "bots": {},
+      "rooms": {},
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}

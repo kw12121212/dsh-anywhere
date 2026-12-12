@@ -1,0 +1,34 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-retarget-specs
+sections:
+  Implementation:
+    resolve-open-questions:
+      text: 按 questions 的 agent-sprite-scope 与 macos-scene-retire 答复更新提案范围；选择画 Agent 时经 strict-spec-cli 给 pixel-office-floor-semantics 加 MODIFIED delta，并在 scene-spec.json 新增规则 id、在 testdata/pixel-office/ 新增规则输入夹具并登记来源清单；选择删除 macOS scene 时先备份到 /tmp 再删除文件与 scenes/INDEX.yaml 条目
+      status: complete
+    disposition-electron-column:
+      text: docs/pixel-office-must-disposition.md：windows-app 一节新增 Electron 像素版列，以 specs/windows-app.yaml 为基线逐行取值（对等实现、本地自建、等价替代、既有规格、显式豁免、不适用）；管理与设置类 13 行标为本地自建并注明承接变更（electron-office-manage-bots、-agents、-memory、-browser、electron-office-settings-models、-integrations、-prefs、electron-office-about-update）；显式豁免行指向规格 pixel-office 与 tech pixel-office-exceptions 的落点；electron-config-readonly-migration 与 windows-pixel-* 行标为不适用；原处置列保留为原 Windows 原生像素版对照，macOS 一节标为历史记录；汇总补 Electron 列计数
+      status: complete
+    design-doc-revision-4:
+      text: docs/pixel-office-design.md 写修订 4：文首状态行与 §1 平台、入口、双界面规则行；§2 撤销「Electron 端完全不动」与「不立项 Node 版参考实现」两条非目标；§3.3 改为跨产品双界面交付规则与建设期口径；§12 工程落点改为 Electron 与 Android；§14 里程碑表改为路线图现状；修订记录追加修订 4
+      status: complete
+  Testing:
+    scan-stale-wording:
+      text: 现行规格与两份文档中不再有旧口径（修订记录行除外）；现行 tech 中的旧口径只出现在本变更 delta 将替换的规则里，由 delta 检查覆盖
+      status: complete
+      command: '! grep -rn ''windows-pixel-walk\|Windows 实现为参考实现\|Electron 端完全不动\|Electron 端（`src/`）不加\|不立项 Node'' .strict-spec-driven/specs docs/pixel-office-design.md docs/pixel-office-must-disposition.md | grep -v ''| 修订 4 |'''
+    run-pixel-validators:
+      text: 像素与场景校验脚本仍全部通过
+      status: complete
+      command: node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts
+    run-full-regression:
+      text: 完整回归命令在本机通过（以 config.yaml 的 review_evidence.project_regression.command 为准）
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts
+  Verification:
+    verify-change:
+      text: strict-spec-cli ready 与 verify 通过；处置表 windows-app 一节每行都有 Electron 像素版列取值；delta 与提案范围一致
+      status: complete
+      command: strict-spec-cli ready pixel-retarget-specs && strict-spec-cli verify pixel-retarget-specs

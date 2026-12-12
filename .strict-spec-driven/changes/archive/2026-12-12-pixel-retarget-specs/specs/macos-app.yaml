@@ -1,0 +1,49 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED: {}
+  MODIFIED:
+    macos-prefs-apply:
+      strength: MUST
+      statement: macOS 原生客户端让团队外观偏好即时生效：主窗口与设置窗口的强调色与内容区背景按 TeamPrefs.palette（主题 × 本机明暗 × 强调色覆盖）计算，偏好保存成功后两窗口立即呈现对应变化且无需重启；主题候选为 deepseek/mono/paper/moonlight/fei（未知回退 deepseek），深色下预设强调色取其深色变体、自定义强调色按原值使用；消息布局为平铺时私聊消息不显示气泡底色；动态效果为安静时不播放非必要动画（如工具折叠卡展开）；未连接或远端未返回偏好时按 deepseek 默认主题呈现；Bot 身份颜色（侧栏头像圈、群聊成员名与色点、Bot 管理与头像库显示）统一由共享品牌令牌按明暗取值，未知颜色名回退强调色或中性色
+      scenarios:
+        theme-accent-switch-instant:
+          - GIVEN: 已连接且团队偏好主题为 deepseek、强调色未设置
+          - WHEN: 在偏好分页把主题改为 paper（或另设强调色玫红）并保存成功
+          - THEN: 主窗口与设置窗口立即以 paper 主题的背景与强调色（或所设强调色）渲染，无需重启应用
+        flat-layout-removes-bubble:
+          - GIVEN: 消息布局偏好为气泡，某私聊有历史消息
+          - WHEN: 把布局改为平铺并保存成功
+          - THEN: 私聊消息区立即平铺呈现：消息不再有气泡底色与圆角背景，右键菜单与文本选择行为不变
+        quiet-motion-stops-animations:
+          - GIVEN: 动态效果偏好为正常，私聊含一张折叠工具卡
+          - WHEN: 把动态效果改为安静并保存后展开该工具卡
+          - THEN: 展开即时完成、不播放动画；其余功能不受影响
+        dark-preset-accent-maps:
+          - GIVEN: 团队强调色为预设 DeepSeek（#4D6BFE）且本机外观为深色
+          - WHEN: 查看主窗口强调色
+          - THEN: tint 使用该预设的深色变体（#6A84FF）；非预设的自定义强调色在深色下按原值使用
+        unconnected-default-theme:
+          - GIVEN: 应用处于首次设置、连接中或错误页（无团队 state）
+          - WHEN: 查看界面
+          - THEN: 界面按 deepseek 默认主题的强调色呈现，不依赖远端偏好
+    macos-l10n-and-a11y:
+      strength: MUST
+      statement: macOS 原生客户端界面文案完整本地化并以测试锁定：App 源码中用户可见中文字面量一律经 I18n.tr 提供中英双语（日志、注释与诊断载荷除外），仓库内扫描测试（随完整回归在 Linux 运行）断言 App 源码 I18n.tr 之外的中文字面量为零；English 模式下界面无未本地化中文；手绘勾选框一律使用原生 Toggle 复选框样式；仅图标按钮提供辅助功能标签（与悬停提示一致）；工作/未读等状态指示具有形状或文字（不只靠颜色），未读点带辅助标签
+      scenarios:
+        english-mode-no-chinese:
+          - GIVEN: 本机语言切换为 English 并联网进入主界面
+          - WHEN: 遍历主窗口、侧栏、聊天、检查器、设置与各工具窗口
+          - THEN: 界面无未本地化中文残留；切回简体中文显示中文文案；扫描测试在完整回归中通过（App 源码 I18n.tr 外中文字面量为零）
+        native-checkboxes:
+          - GIVEN: 打开能力编辑、服务商模型选择、密钥与连接器、Bot 外观等含勾选的界面
+          - WHEN: 查看勾选项
+          - THEN: 勾选为原生复选框控件（键盘可切换、VoiceOver 可读），不再有手绘图标勾选框
+        icon-buttons-labeled:
+          - GIVEN: VoiceOver 开启并遍历工具栏、输入区与停靠区
+          - WHEN: 聚焦仅图标按钮（如添加附件、复制、跳转）
+          - THEN: VoiceOver 读出与悬停提示一致的按钮用途；工作/未读状态可经形状或文字辨别
+  REMOVED: {}

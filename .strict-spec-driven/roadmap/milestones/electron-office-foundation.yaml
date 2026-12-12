@@ -60,9 +60,9 @@ intake_questions:
     recommendation: 已确认（2026-12-12，修正规划时的无框架建议）：场景用 Canvas 2D 位图直写；面板引入一个轻量 UI 框架（Preact 或 Lit），经 vite 打包进 out/ 并登记 tech/frontend-dependencies，具体选型在 electron-office-connect 的 design 按体积与测试支持对比定稿。
   - id: agent-sprites
     question: Agent 在像素场景里是否画成小人？
-    context: 场景规格只定义了 Bot；成员 Agent 是群成员，DSH Agent 不参与已读也不属于团队成员。
+    context: 场景规格只定义了 Bot。tech/dsbot-api 只登记了 state.agents（团队至多一个，即 DSH Agent），成员 Agent 操作用的也是同一组端点，查不到另一种成员 Agent 数据。
     impact: 决定场景规格、golden 夹具与 Agent 管理入口的呈现。
-    recommendation: 已确认（2026-12-12）：成员 Agent 按 Bot 同规则画成小人；DSH Agent 不画小人，只在 HUD 列表出现；由 pixel-retarget-specs 写入规格与夹具，electron-office-scene-core 与 electron-office-walk 实现并冻结快照。
+    recommendation: 已确认（2026-12-12，pixel-retarget-specs 的问题 agent-sprite-scope 需求方选 A，取代同日「成员 Agent 画、DSH Agent 不画」的设想）：state.agents 中的 Agent 画成一个 Agent 小人，坐在开放工位区 Bot 之后的工位，不走动不串门，状态取 live.work.agents（工作中或空闲）；pixel-retarget-specs 写入规格、场景规则与规则夹具，electron-office-scene-core 与 electron-office-walk 实现并冻结快照。
   - id: cross-product-lag
     question: 跨产品同一变更交付在 Electron 建设期间怎么执行？
     context: Electron 能力尚未建成时，经典版的改动无法在同一变更内让 Electron 达到同一能力。

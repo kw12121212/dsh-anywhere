@@ -1,0 +1,124 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: pixel-assets
+operations:
+  ADDED: {}
+  MODIFIED:
+    pixel-atlas-deterministic-committed:
+      strength: MUST
+      statement: 三种入库产物（PNG atlas 供预览与评审、调色板索引的原始位图每像素 1 字节、帧清单 JSON）必须由仓库根生成脚本从定义确定性生成并入库到 assets/pixel/generated/；atlas.bin 与 frames.json 必须可由定义逐字节复现，atlas.png 以解码后的像素一致为准，帧清单带定义版本标识与产物校验和，校验不过关不入库
+      rationale: 各端只读产物，产物与定义一旦不对应就会让各端画面与评审预览脱节；确定性复现让校验能在回归里证明入库产物就是当前定义的编译结果，而不需要人工重新生成。PNG 编码结果依赖 sharp 捆绑的 libvips 与 zlib 版本，跨平台逐字节比对会误报，因此 PNG 的门禁与校验和都取解码后的像素
+      enforcement:
+        method: test
+        detail: 校验脚本重新从定义编译并断言 atlas.bin 与 frames.json 逐字节相同、atlas.png 解码后的像素与重新编译的 RGBA 相同，同时独立断言帧清单登记的校验和与实际文件一致（atlas.bin 取文件字节，atlas.png 取解码后的像素）
+      examples:
+        good:
+          - 校验时在临时目录重新编译，断言 atlas.bin 与 frames.json 逐字节相等、atlas.png 解码后的像素与重新编译的 RGBA 相等
+        bad:
+          - 产物由人工用图像工具导出后入库，或校验只断言文件存在而不断言可复现
+    pixel-clients-read-raw-only:
+      strength: MUST
+      statement: 各端（Electron 像素版的场景纯逻辑与渲染、Android core）只读调色板索引的原始位图与帧清单 JSON，不得引入任何 PNG 解码依赖，也不得在视图层自绘像素美术；分层叠层与保留槽位的调色板替换只按帧清单记录的偏移、锚点与叠层顺序进行
+      rationale: android/core 在 JVM 单测里能用 javax.imageio 但 Android 运行时没有 java.desktop，会单测通过而真机失败；Electron 渲染页虽能解码 PNG，若改读 PNG 就会与 Android 读不同的产物，atlas.png 只是预览、与原始位图逐像素一致的保证只在校验脚本里成立，两端读同一份原始位图才能让画面与 golden 一致
+      enforcement:
+        method: review
+        detail: Electron 与 Android 引入像素资源的计划变更评审时固定检查：不得出现 PNG 解码依赖（含 Electron 用 Image 或 createImageBitmap 解码 atlas.png），不得在视图层自绘像素美术，叠层与调色板替换只读帧清单
+      examples:
+        good:
+          - Electron 渲染页按帧清单的层偏移从 atlas.bin 切片叠出小人写入 ImageData，服装主色按 mainColorRamps 表替换保留槽位
+        bad:
+          - Android 端在运行时用 BitmapFactory 解 PNG atlas，或各端自己画一套小人轮廓
+    pixel-atlas-validation-in-regression:
+      strength: MUST
+      statement: atlas 校验必须追加进 config.yaml 的 review_evidence.project_regression.command，断言尺寸、帧数、颜色属于调色板、alpha 二值以及原始位图与 PNG atlas 逐像素一致；仓库内现存的回归命令副本必须同步
+      rationale: 校验不进完整回归就会被后续提交绕过，尺寸、帧数、调色板与 alpha 约束会静默失效；各端后续只读产物，产物失真会直接变成各端画面缺陷
+      enforcement:
+        method: test
+        detail: 校验脚本以非零退出报告每一类违例，并由 scripts/workflows.test.mts 既有的逐字包含断言守住 AGENTS.md 副本与 config.yaml 一致
+    pixel-manifest-algorithm-self-contained:
+      strength: MUST
+      statement: 帧清单必须自带各端合成所需的全部算法参数：哈希算法标识与编码、各维度位段偏移与位数、位段取值到变体下标的归约规则、模板占位符取值来源（resolvedDir）、状态到动作的映射、主 Bot 专属造型的来源字段与匹配方式、颜色派生公式；各端不得补任何清单未记载的规则，也不得用朝向字段替换 {dir} 模板
+      rationale: 各端各自补规则必然漂移：缺归约规则时各端只能各自猜位段怎么映射到变体，缺 resolvedDir 时 right 帧会被解析出不存在的 part.arm.right，缺状态映射时 paused 与 offline 没有姿态可用。清单是各端唯一共同只读的形态，算法参数必须随清单入库
+      enforcement:
+        method: test
+        detail: scripts/pixel-atlas.mts 的 checkDerivation 断言 derivation.hash 的 algorithm/encoding/offsetUnit/reduce、每个维度的 reduce 与位段不重叠且不超过 32 位、stateAnims 覆盖全部 7 个状态且指向存在的动作、mainBot 的 from/match 与取值合法；validate 断言清单每帧的 resolvedDir 等于 layout、ramps 可由 tokens.pixel 按登记公式重算一致
+      examples:
+        good:
+          - frames.json 的 derivation.dimensions.hair 写明 offset=0、bits=8、reduce=modulo，frames[].resolvedDir 写明 {dir} 的取值来源
+        bad:
+          - 清单只给 offset 与 bits 而不写归约规则，或让各端各自用 dir 字段替换 {dir} 模板
+    pixel-frame-distinctness:
+      strength: MUST
+      statement: 同一动作的各帧在清单层面必须互不相同（布局、镜像、是否显示道具、整体起伏与各槽位位移的组合两两不同），并由校验脚本断言；只断言帧数不算通过
+      rationale: 帧数对而渲染相同会让动画静默退化：4 帧行走退化为 3 拍、4 帧工作退化为 2 帧，而校验只数帧数时完全查不出。各端按清单叠层，帧间差异只能来自清单字段
+      enforcement:
+        method: test
+        detail: scripts/pixel-atlas.mts 的 validate 对全部姿态帧的 frameSignature 做两两去重，重复即报出具体帧标识；scripts/pixel-atlas.test.mts 另有「26 帧签名两两不同」与「两帧渲染完全相同时报违例」两项
+      examples:
+        good:
+          - 行走第 2 帧前腿抬起 1px、第 4 帧后腿抬起 1px，两帧签名不同
+        bad:
+          - walk-down-1 与 walk-down-3 都是 bob=-1 且 deltas 为空，校验只断言帧数是 26
+    pixel-prototype-sample-composed:
+      strength: MUST
+      statement: 原型图只能由仓库根生成脚本按手工摆放的场景样例合成；样例里的瓦片地图、房间、家具、可点对象、小人位置与朝向、状态、气泡、面板与 HUD 示意块、放大倍数、主题与允许色集合必须写在样例文件里，脚本不得实现装箱布局与寻路，也不得读场景规格的布局规则推导任何位置
+      rationale: 原型图一旦由脚本推导位置，就会成为 Electron TS 参考实现之外的又一份场景逻辑，规格的歧义会先被原型脚本的一种解读固化；原型图只用于风格定稿，手工摆放足以评审风格
+      enforcement:
+        method: test
+        detail: scripts/pixel-prototype.mts 的校验断言样例登记了全部绘制元素且脚本不引用 scene-spec.json 的布局规则；scripts/pixel-prototype.test.mts 断言删除样例里的某个元素后合成结果随之变化，证明位置来自样例而非脚本推导
+      examples:
+        good:
+          - 楼层样例里逐格写出瓦片与房间包围盒，脚本只按坐标贴图
+        bad:
+          - 脚本按成员数算房间尺寸并自动排工位
+    pixel-prototype-manifest-only:
+      strength: SHOULD
+      statement: 原型脚本合成小人与图标时只读帧清单登记的图像条目、布局槽位、姿态帧与派生规则，并复用像素图集脚本的同一组导出函数；清单未记载的规则不得在原型脚本里补足，缺口应报违例并回写定义
+      rationale: 原型脚本若自带一份合成规则就会成为各端之外的第二份真相源，清单缺口也会被静默掩盖到各端实现才暴露
+      enforcement:
+        method: test
+        detail: scripts/pixel-prototype.mts 的 checkDerivation 与 checkManifestImages 断言清单登记的哈希算法、编码、偏移单位、维度归约、服装与道具来源与匹配方式都是脚本实现的取值，断言瓦片、状态图标、气泡段与姿态帧布局都能在 images 与 layouts 里命中；scripts/pixel-prototype.test.mts 断言把这些取值改成脚本未实现的值或引用不存在的图像时清单校验报违例
+      examples:
+        good:
+          - 脚本按清单的 resolvedDir、deltas、bob、flip、showProp 与保留槽位 ramps 叠层
+        bad:
+          - 脚本里另写一份状态到动作的映射或另一套服装主色表
+    pixel-manifest-part-ids-resolvable:
+      strength: MUST
+      statement: 帧清单的 character.layouts[].part 解析后必须直接命中 images 的键：清单不得要求客户端补任何前缀或后缀，生成脚本在组装清单时把槽位模板展开为完整图像 id，并在 layoutShape 里写明这一点
+      rationale: pixel-manifest-algorithm-self-contained 要求各端不得补清单未记载的规则；部件 id 的前缀规则原先只存在于生成脚本内部，客户端只能各自猜，清单因此不自洽
+      enforcement:
+        method: test
+        detail: scripts/pixel-atlas.mts 的校验断言清单里每个布局槽位的 part 模板按全部外观变体解析后都能命中 images 的键；scripts/pixel-atlas.test.mts 断言把槽位模板改回相对写法时清单校验报违例
+      examples:
+        good:
+          - 清单里 part 写 part.leg.{dir}，客户端解析后直接查 images
+        bad:
+          - 清单里 part 写 leg.{dir}，要求客户端自己补 part. 前缀
+    pixel-manifest-rule-fields-consumed:
+      strength: SHOULD
+      statement: 消费帧清单的脚本必须读取清单登记的哈希算法、编码、偏移单位、维度归约、服装与道具的来源与匹配方式等取值，遇到脚本未实现的取值一律报违例，不得退回硬编码的等价实现
+      rationale: 脚本自带一份等价实现时清单改规则不会报错，原型图与各端渲染会静默与清单分叉，直到评审看图才发现
+      enforcement:
+        method: test
+        detail: scripts/pixel-prototype.mts 的 checkDerivation 对 algorithm、encoding、offsetUnit、reduce、outfit.from、outfit.match、prop.from、prop.match、mainBot.from、mainBot.match 逐项断言取值已实现，并断言位段 offset 加 bits 不超过 32 位；scripts/pixel-prototype.test.mts 断言把这些取值改成未实现的值时报违例
+      examples:
+        good:
+          - 清单登记 outfit.from 为 role，脚本按 role 关键词匹配，并在清单改成别的来源时报违例
+        bad:
+          - 脚本写死按 role 匹配，清单把来源改成 name 后原型图仍按 role 渲染
+    pixel-manifest-drops-nothing:
+      strength: SHOULD
+      statement: 生成脚本把定义编译成帧清单时，定义登记的元数据（锚点等）必须原样进入清单，不得只保留固定字段子集；清单与定义形状不同时要在清单里写明形状
+      rationale: 只保留固定子集会让定义里写过的信息静默消失：锚点要求写进了设计与提案，生成脚本却丢弃 placement.meta，清单里既没有锚点也不报错，各端只能各自推断
+      enforcement:
+        method: test
+        detail: scripts/pixel-atlas.mts 的 validate 断言每个图像定义登记的 anchor 都出现在清单对应条目且取值一致，缺 anchor 直接报违例；清单的 character.layoutShape 写明 layouts 已拍平为槽位数组
+      examples:
+        good:
+          - 定义里 part.head.down 的 anchor 原样出现在 frames.json 的 images['part.head.down'].anchor
+        bad:
+          - 生成脚本组装清单时只写 kind/x/y/width/height/offset，把定义里的 anchor 丢掉
+  REMOVED: {}

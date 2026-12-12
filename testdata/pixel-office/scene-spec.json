@@ -233,6 +233,14 @@
             "overflow": "queue-below-door"
           },
           "statement": "访客是不属于目标房间但本 tick 目标房间为该房间的 Bot；访客位是房间内部最上一行（内部 y 最小的一行），访客按 botId 码点字典序升序依次占用 x 等于内部左边界加序号的格，访客位不占用成员工位格；访客数超过内部宽时，超出部分按 botId 码点字典序升序在走廊行上从门格正下方格开始按 x 递增依次排队等待"
+        },
+        {
+          "id": "layout-agent-seat",
+          "params": {
+            "after": "open-floor-bots",
+            "order": "agent-id-codepoint-asc"
+          },
+          "statement": "Agent 小人坐在开放工位区：开放区 Bot 按 layout-seat-assignment 取序号 0 到 n-1 之后，Agent 按 agentId 码点字典序升序接着取序号 n、n+1 等，工位格按 layout-seat-assignment 的同一行列公式计算；layout-open-floor 计算开放区宽高时成员数 m 取开放区 Bot 数加 Agent 数；Agent 的工位格计入开放工位区楼层的占用表，Bot 按 conflict-occupied-cell 视其为本 tick 不移动的占用者"
         }
       ]
     },
@@ -323,6 +331,28 @@
             "step": 1
           },
           "statement": "tick 是从 initialTick 起单调递增的整数，步长为 step；走动、等待与错位按 tick 推进，一个 tick 内每个小人最多移动一格"
+        },
+        {
+          "id": "model-agent-sprite",
+          "params": {
+            "dedupe": "first-occurrence",
+            "floorId": "open-floor",
+            "order": "agent-id-codepoint-asc",
+            "sceneKey": "agents",
+            "sectionId": "ignored",
+            "source": "state.agents"
+          },
+          "statement": "state.agents[] 中每个条目在场景里呈现为一个 Agent 小人，记录在场景的 agents 数组中，不进入 bots 数组，不参与家的确定、串门、寻路、错开与 Bot 的状态判定；Agent 小人的 floorId 恒为开放工位区楼层，moving 恒为假，facing 恒为 states-moving 的 defaultFacing；agents 数组按 agentId 码点字典序升序排列；state.agents 缺失或不是数组时按空数组处理，id 缺失或不是非空字符串的条目按 degrade-missing-field 跳过，同一 agentId 出现多次时只取数组中第一条；agents[].sectionId 不参与楼层判定，Agent 小人恒在开放工位区；存在 Agent 小人时，即使没有开放区 Bot，开放工位区楼层也存在"
+        },
+        {
+          "id": "model-agent-appearance",
+          "params": {
+            "hashInput": "agents[].id",
+            "mainColor": "ramps.defaultMainColor",
+            "outfit": "fallback",
+            "prop": "none"
+          },
+          "statement": "Agent 小人的发型、肤色与体型按帧清单 derivation.hash 与 derivation.dimensions 以 agentId 为输入派生；服装取 derivation.outfit 的 fallback，服装主色取帧清单 ramps.defaultMainColor 对应的 mainColorRamps 色阶替换保留槽位，不持道具，不参与 derivation.mainBot 的主 Bot 专属造型匹配"
         }
       ]
     },
@@ -558,6 +588,21 @@
             "fields": "botId,cell,currentRoomId,doneSeen,facing,floorId,homeRoomId,memberRoomIds,moving,speaking,status,targetCell,waitTicks"
           },
           "statement": "场景中每个小人的记录字段为 botId、floorId、cell、facing、status、moving、speaking、targetCell、waitTicks、doneSeen、homeRoomId、currentRoomId 与 memberRoomIds；cell 与 targetCell 为格坐标或 null，waitTicks 为非负整数，doneSeen 为委派 id 到 tick 的映射，homeRoomId 与 currentRoomId 为房间 id 或 null，memberRoomIds 为该 Bot 所属房间 id 按码点字典序升序的数组"
+        },
+        {
+          "id": "states-agent",
+          "params": {
+            "field": "live.work.agents",
+            "statuses": "working,idle"
+          },
+          "statement": "Agent 小人的 status 只取 working 与 idle 两值：live.work.agents 中存在键等于该 agentId 的条目时为 working，否则为 idle；live.work.agents 缺失或不是对象时按空对象处理；states-priority 的七态判定不适用于 Agent 小人"
+        },
+        {
+          "id": "states-scene-agent-shape",
+          "params": {
+            "fields": "agentId,cell,facing,floorId,moving,status"
+          },
+          "statement": "场景 agents 数组中每个 Agent 小人的记录字段为 agentId、floorId、cell、facing、moving 与 status；cell 为格坐标，status 为 working 或 idle；没有 Agent 时 agents 为空数组"
         }
       ]
     },

@@ -240,7 +240,7 @@ public sealed class PixelSceneTests
         Assert.Throws<PixelSceneSpecException>(() => PixelSceneSpec.Load(MutateSpec(rules => rules.Concat(rules.Take(1)))));
         var spec = Spec();
         var ruleCount = spec.RuleIds.Count;
-        Assert.Equal(79, ruleCount);
+        Assert.Equal(84, ruleCount);
         Assert.True(spec.Has("model-home-resolution"));
         Assert.False(spec.Has("no-such-rule"));
         Assert.Equal(["error", "offline", "paused", "waiting", "working", "done", "idle"], spec.List("states-priority", "priority"));

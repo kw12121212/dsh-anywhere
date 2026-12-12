@@ -1,0 +1,39 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-retarget-specs
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 把像素办公室的规格、技术标准、对等处置表与设计文档改向：Electron 像素版（DSH Office）是唯一的桌面像素载体，启动即为像素办公室，不提供经典界面也不提供切换；Windows 与 macOS 原生只保留经典界面，不提供像素办公室；Android 保留设置开关双界面
+    - 场景逻辑的参考实现与完整 golden 冻结方由 Windows 改为 Electron（TypeScript，electron-office-walk），撤销「不立项 Node 版参考实现」
+    - 双界面交付规则扩展为跨产品，并补上建设期生效口径；团队的 DSH Agent（state.agents）在开放工位区呈现为一个 Agent 小人，不走动不串门，状态只分工作中与空闲（需求方 2026-12-12 答复 agent-sprite-scope 选 A）
+  why:
+    - 2026-12-12 需求方改向：像素办公室合并到 Electron，原生桌面保持经典版，Android 按原计划不变；现行 spec 与 tech 仍按「三端原生各做一个可切换的像素办公室、Windows 为参考实现、Electron 端完全不动」约束后续变更，不先改向，electron-office-* 与 windows-pixel-retire 都会与现行规范冲突
+scope:
+  in:
+    - specs/macos-app.yaml：退役 macos-prefs-apply 与 macos-l10n-and-a11y 中描述 macOS 像素办公室的场景（macOS 不再交付像素办公室，且没有其他变更会清理它们）
+    - tech/pixel-scene：参考实现与 golden 冻结方改为 Electron TS、消费端改为 Electron 与 Android；tech/pixel-assets：只读原始位图规则的适用端改为 Electron 与 Android；tech/pixel-endpoints：消费端改为 Electron 主进程与 Android
+    - tech/pixel-office-exceptions：例外登记适用端与落点改为 Electron、Android 与 pixel-office；shared-core-view-layer-only 改为只约束 Android；dual-ui-same-change-delivery 改为跨产品并写明建设期口径；behavior-baseline-windows 改为以 Electron 像素版为行为基线；must-disposition-table 增加 Electron 列
+    - specs/pixel-office.yaml：改写 pixel-office-entry-toggle（Electron 启动即像素办公室、Android 设置开关、原生桌面无入口）；pixel-office-chat-parity、pixel-office-pending-parity、pixel-office-shell-parity 的对等口径改为 Android 对同平台经典界面、Electron 对 Windows 原生经典版；pixel-office-floor-semantics 补 DSH Agent 呈现规则与场景
+    - docs/pixel-office-must-disposition.md：windows-app 一节新增 Electron 像素版列（基线 specs/windows-app.yaml，管理类行标为本地自建并注明承接变更），macOS 一节转为历史记录；docs/pixel-office-design.md 写修订 4
+    - 场景规格 testdata/pixel-office/scene-spec.json 新增 Agent 规则 model-agent-sprite、model-agent-appearance、layout-agent-seat、states-agent、states-scene-agent-shape；新增规则夹具 testdata/pixel-office/fixtures/agent-sprite/ 并登记 fixtures-manifest.json（期望快照留给 electron-office-walk 冻结）
+    - 退役 scenes/macos/macos-pixel-office.yaml：经需求方授权（macos-scene-retire 选 A）直接删除该文件与 scenes/INDEX.yaml 中的条目，删除前备份到 /tmp
+    - specs/android-dsbot.yaml：needs-you-summary 中「按 Windows 像素办公室的行为基线」改为按 Electron 像素版的行为基线（对等基线为 Windows 原生经典版），只改这一处基线措辞
+    - tech/pixel-endpoints 的 scene-read-fields：登记 Agent 小人读取的 state.agents[] 的 id 与 name 与 live.work.agents 的键
+    - 路线图：按 agent-sprite-scope 的答复修正 electron-office-scene-core、electron-office-walk、electron-office-manage-agents、pixel-retarget-specs 计划变更 details 与 electron-office-foundation 的 agent-sprites 立项问题；windows-pixel-retire 的 details 补上三条例外落点条款的退役
+    - windows/Core/Dsh.Core.Tests/PixelSceneTests.cs：场景规格规则总数的锁定断言由 79 改为 84（新增五条 Agent 规则的直接结果；该测试随 windows-pixel-retire 一并删除），不改任何产品代码
+  out:
+    - AGENTS.md、README.md 与 config.yaml 中 Electron 产品描述的改写（由 electron-office-cutover 承接）
+    - 场景规格 scene-spec.json 中既有规则 id、statement 与 params 的改动，以及期望快照的新增或修改（新增 Agent 规则只在 state.agents 非空时影响开放工位区，既有夹具与期望快照不受影响）
+    - src/、windows/、macos/、android/ 下的产品代码改动；Windows 原生像素代码与 specs/windows-app.yaml、tech/windows-client.yaml 中像素要求的退役（由 windows-pixel-retire 承接）
+unchanged_behavior:
+  - 例外登记的豁免范围（键盘遍历像素场景、旧形态端点、场景色板不随明暗）不扩大
+  - 场景规格既有规则的 id、statement 与 params，像素资源定义与生成产物，tokens.pixel 色板，以及既有夹具与期望快照都不变；scripts/pixel-*.mts 的校验口径不变且仍全部通过
+  - Windows 原生经典界面、macOS 原生经典界面与 Android 的运行行为不变（本变更不改产品代码，只改 Windows 像素测试里的规则总数断言）
+roadmap:
+  milestone: electron-office-foundation
+  planned_change: pixel-retarget-specs
