@@ -347,8 +347,10 @@ func TestReconcileBareShortIdIgnored(t *testing.T) {
 	repo := rcMkRepo(t)
 	issue := rcIssue("hhhh8888")
 	branch := "fix/diag-hhhh8888"
-	// a 裸短号（触 app 路径但消息无模式前缀）
-	rcCommit(t, repo, "src/Bare.kt", "// x\n", "fix: unrelated hhhh8888 reference", rcT0.Add(time.Hour))
+	// a 裸短号（触 app 路径但消息无模式前缀；提交时间 rcT0+90m 必须晚于下方
+	// CreatedAt=rcT0+1h——否则被③级时间下界挡掉、走不到裸短号过滤，变异六会被
+	// 打废成假绿，副脑复审缺陷 1）
+	rcCommit(t, repo, "src/Bare.kt", "// x\n", "fix: unrelated hhhh8888 reference", rcT0.Add(90*time.Minute))
 	// b 归档形态：消息含 pca 前缀但只改 .strict-spec-driven/
 	rcCommit(t, repo, ".strict-spec-driven/changes/archive/x/proposal.yaml", "schema: x\n", "fix: 归档 change（pca hhhh8888）", rcT0.Add(2*time.Hour))
 	// c docs-only：消息含 fix/diag- 前缀但只改 docs/*.md
@@ -494,10 +496,50 @@ func TestReconcileSubcommandWrite(t *testing.T) {
 	if string(beforeLocked) != string(afterLocked) {
 		t.Fatal("持锁拒绝时 state 字节不得变化")
 	}
-	// 释放锁后 --write 应恢复成功（锁真正生效而非恒拒绝）
+	// 断言①（副脑复审缺陷 2）：拒绝输出必须含 round.lock 且不得含「reconcile：」
+	// 前缀——若锁被挪到 reconcileState 之后，会先打印「reconcile：无需对账…」再报
+	// 锁错，此断言即可拦死；含「锁在 loadState 之后 reconcileState 之前」的同型变异
+	if !strings.Contains(outLocked, "round.lock") {
+		t.Fatalf("持锁拒绝输出应含 round.lock（锁必须在读 state 之前）:\n%s", outLocked)
+	}
+	if strings.Contains(outLocked, "reconcile：") {
+		t.Fatalf("持锁拒绝时不得出现对账输出（reconcile： 前缀）——锁必须在 reconcileState 之前:\n%s", outLocked)
+	}
+	// 释放锁后 --write 应恢复成功（锁真正生效而非恒拒绝；须在非法 JSON 形态前跑，
+	// 此时 state 仍有效）
 	outRetry, codeRetry := runMainInSubprocess(t, []string{"reconcile", "--repo", repo, "--write"})
 	if codeRetry != 0 {
 		t.Fatalf("释放锁后 --write 应成功，实际 %d；输出:\n%s", codeRetry, outRetry)
+	}
+	// 断言②（更强形态）：持锁期间把 state.json 写成非法 JSON 再调 --write——正确实现
+	// 先撞锁（报 round.lock）；若锁被挪到 loadState 之后，会先报「state.json 非法」，
+	// 该形态也能一并拦死。t.Cleanup 保证断言失败也恢复原文件
+	good, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.WriteFile(path, good, 0o600) })
+	if err := os.WriteFile(path, []byte("{broken json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lockF2, err := os.OpenFile(filepath.Join(dir, "round.lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := lockFile(lockF2); err != nil {
+		t.Fatal(err)
+	}
+	outBroken, codeBroken := runMainInSubprocess(t, []string{"reconcile", "--repo", repo, "--write"})
+	unlockFile(lockF2)
+	lockF2.Close()
+	if codeBroken == 0 {
+		t.Fatalf("持锁+非法 state 时 --write 应失败退出，实际 %d；输出:\n%s", codeBroken, outBroken)
+	}
+	if !strings.Contains(outBroken, "round.lock") {
+		t.Fatalf("持锁时应报锁错而非读 state（锁必须在 loadState 之前）:\n%s", outBroken)
+	}
+	if strings.Contains(outBroken, "非法") {
+		t.Fatalf("持锁时不得先 loadState（应报锁错而非 state.json 非法）:\n%s", outBroken)
 	}
 }
 
