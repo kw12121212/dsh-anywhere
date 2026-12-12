@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-chat-interaction
   milestone: electron-office-chat
-status: planned
+status: complete
 summary: Electron 像素版聊天交互：@提及、引用其他聊天摘要、忙碌时排队插话、图片与附件收发（imageLimits 门控）
 details: '@提及：输入时候选成员，渲染按实际下发的 mentionRefs 高亮（vault 脱敏会删除 mentionRefs，不得假定存在或与原文等长）。引用其他聊天摘要：选择来源聊天生成引用块后发送。忙碌时排队插话：按 state 与 live 字段存在门控（hello capabilities 无对应能力名），排队项可见可撤回。附件：拖放与选择文件，按 state.imageLimits 校验数量与大小，缺失时不显示附件入口；上传经主进程走 0.4.7 暂存附件路由。验收：单测覆盖 mentionRefs 渲染与 imageLimits 门控；真实 0.4.7 远端收发图片与附件、排队插话可用；I18n 与无障碍逐项验收；完整回归通过。'
 depends_on:
