@@ -1,0 +1,71 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: diagfix-state-reconcile
+approach:
+  - 新增 reconcile.go：reconcileState(repo, st, clusters, now) 在 runRound 读 state 后、selectIssue 前调用（dry-run 不读 state 也不对账），遍历 approved=false 的记录与 approved=true 但缺 merged_at 的记录（预审 S1，后者只补 merged_at 不重复置位）做末端提交三级解析：①BranchRecord.branch_tip 字段；②refs/heads 现存末端——仅当 ≠ base_commit 才采纳（base_commit 为 prepareWorktree 仅在 -b 新建分支路径记录的建分支前 dev HEAD；旧记录无 base_commit 以提交时间晚于 rec.CreatedAt 兜底）；③dev 上消息含「pca <短号>」「diagserve <短号>」或「fix/diag-<短号>」的提交——时间下界用提交时间 %ct、按 --reverse --topo-order 拓扑序取最早一条、正向 app 路径要求（git diff-tree --no-renames --no-commit-id --name-only -r -m --first-parent 列出的文件须触及 android/、macos/、windows/、src/ 之一）、排除 revert 提交、不设裸短号兜底。统一用 git merge-base --is-ancestor 判已合入；命中即 rec.Approved=true、写 merged_at（提交时间）、经 matchClusterBranch（簇内任一 issue 前 8 位匹配 rec.Issue 前 8 位）把簇状态行固定 fixed-observing，返回对账动作列表；同时输出已放弃分支集合（refs/heads 引用不在且对账三级均未判出已合入，含 branch_tip 为空、无已知末端的现实放弃形态）供守卫放行降级。report.go 的 roundStatus 在 fixAttempted 之后增 branchMerged 分支：已合入簇每轮从 rec.Approved 与 merged_at 持续推导 fixed-observing，仅修后新事件晚于 max(merged_at, FixedAt) 才转 recurring 回池。updateClusterStates：防回退守卫（本轮 e.Verdict 为 suggest-observe 且 cs.LastVerdict == suggest-merge 时整段状态更新跳过，除非该簇本轮出现 recurring、或经 matchClusterBranch 判定其关联分支在已放弃分支集合内）+ FixedAt 仅在本轮 e.Verdict == suggest-merge（真正产出新修复提案）时刷新。generateReport 的 branchMerged 与 branchUnapproved 查找、reconcileState 簇固定、守卫的已放弃分支关联三处共用 matchClusterBranch（现网 report.go:410-415 硬编码 RepresentID[:8] 直查一并换掉）。prepareWorktree 在 -b 新建分支路径记录 base_commit 并重置旧记录（合并后复发回池重选形态：新 CreatedAt、approved=false、清空 merged_at 与 branch_tip）。main.go 增 reconcile 子命令（默认只读、跑后 state 字节不变；--write 持 round.lock 应用并 saveState；-h 退出 0 零副作用）。对账动作写进 report.json 的 reconciled 字段与 report.md/summary-group.md「状态对账」节。state.go 的 BranchRecord 增 base_commit/branch_tip/merged_at 三个可选字段且 json tag 带 omitempty。提案期已在 /tmp/dsr 用当前代码取两处红基线（场景 A 陈旧分支照列待处置、场景 B 删 worktree 后 verdict 回退两轮重选）。全流程细节、边界与实测证据见 decisions（tip-three-level-resolution、fixedat-refresh-only-on-merge-verdict、cluster-match-any-issue、no-observe-downgrade、base-commit-recorded-at-creation、worktree-record-reset-on-recreate、guard-release-for-abandoned-branch、approved-missing-mergedat-covered、subcommand-read-default-write-optin、merged-cluster-guard-state-divergence）。
+decisions:
+  reconcile-hook-before-select:
+    decision: 对账在 runRound 内 loadState 之后、selectIssue 之前执行：让当轮选择闸门（LastStatus 为 fixed-observing 不流转）立即生效；dry-run 不读 state 也不对账，零副作用不变。
+    rationale: 挂在 select 之后会让已合入分支的簇在自愈首轮仍被选中建 worktree；挂在 loadState 前则无 state 可对账。
+  merged-by-ancestor-not-ref-existence:
+    decision: 「已合入」只认 git merge-base --is-ancestor commit dev；分支是否存在只是末端提交解析的一级来源，合了没删与删了没合都判对。
+    rationale: Chief 派单点名；分支引用存在性无法区分「合了没删」与「删了没合」。
+  status-derived-every-round:
+    decision: roundStatus 在 fixAttempted 之后增 branchMerged 分支：rec.Approved 且合并时间已知时，簇本轮稳定 fixed-observing；仅当 c.LastSeen 晚于 **max(merged_at, FixedAt)** 才转 recurring 回池（第三轮改 4：合并后簇又被重选修复时 FixedAt 晚于 merged_at，只用 merged_at 会让修复期内的旧事件误判复发——回池→重选→branchMerged 又按旧记录推 fixed-observing→又复发，形成重选循环；与 prep -b 重置记录双保险）。reconcile 当轮的簇 pin 只作选择闸门的即时补齐，跨轮固定全靠该分支每轮重推。
+    rationale: updateClusterStates 每轮用报告 RoundStatus 覆写 cs.LastStatus；一次性 pin 下一轮就被 observing-Nd 覆盖（提案期场景 B 实测），固定必须来自 git 事实的持续推导；recurring 比较点取两个时间戳的较大者，防「合并后又重选修复」窗口内的新选中事件被旧 merged_at 误判为复发。
+  merged-verdict-observe-with-reason:
+    decision: 已合入簇 verdict 取 suggest-observe、NotAttemptedReason 写明已合入 dev（对账确认）；不保持 suggest-merge。
+    rationale: suggest-merge 的语义是等待老板批准合并，已合入簇若保留会永远出现在待审批/待合并列表——今天事故的另一种形态；「不回退」的实质伤害（被重选、被列为等待修复/待处置）由 fixed-observing 状态闸门关死，验收门断言这两条。
+  schema-additive-fields:
+    decision: BranchRecord 增 base_commit、branch_tip、merged_at **三个**可选字符串字段（第三轮改 9 勘误：原文写「两个」漏了 base_commit），json tag 一律带 omitempty（第三轮改 10：无 omitempty 时旧 state 加载-对账-落盘会多出空键，用例 4〔幂等字节一致〕与用例 5〔老 state 兼容〕的字节级断言会被空键打红）；loadState 对缺失字段零值兼容，旧二进制忽略未知字段；不引入版本号或迁移。
+    rationale: 验收 5 要求老 state 平滑兼容；Go json 双向天然满足，加法式字段是最低成本；omitempty 保证零值字段不进序列化输出，「对账后仅新增有值字段」与「连跑两次字节一致」两条断言才可判定。
+  reconcile-visible-in-report:
+    decision: 对账动作写进 report.json 的 reconciled 结构化字段，并在 report.md 与 summary-group.md 渲染「状态对账」节（零动作不渲染）；feishu-card.json 不动。
+    rationale: 派单要求「对账动作写进报告/日志，让人看得见改了什么」；卡片结构不动以收窄改动面，report.md 本就是排障记录。
+  no-delta-spec:
+    decision: 本 change 是 diagfix 工具内部状态机缺陷修复：分支生命周期与簇状态不在任何主规格的需求范围内（diagnostics-service 只锁 diagserve 服务契约），无可观察产品行为需求变更，故不写 delta spec。
+    rationale: bugfix light lane：规格索引无 diagfix 状态生命周期需求，本次不改任何主规格。
+  base-commit-recorded-at-creation:
+    decision: prepareWorktree 仅在 -b 新建分支路径（prep.go:142）记录 base_commit：取执行 worktree add -b 之前的 git rev-parse dev（第三轮改 5：值是建分支前瞬间的 dev HEAD）；branch_tip 仍在末端与 merge-base 分叉时回写（供一级解析与审计）。跨日复用两条路径——worktree 已存在直接复用、分支已在但目录缺失挂回旧分支——一律不补写 base_commit（第三轮改 5：挂回路径补写会把当前 refs 末端当基点，旧分支的真实创建基点被覆盖，重新引入 M1 误判）。-b 路径遇已有旧记录（合并后复发回池重选形态）则重置记录：CreatedAt=now、approved=false、清空 merged_at 与 branch_tip、写新 base_commit（第三轮改 4）。判已合入的分支引用级守卫：refs/heads 末端 ≠ base_commit 才参与 is-ancestor 判定（预审 M1+S5：旧「分叉才记 branch_tip」在准备侧是死代码——刚建分支一定没分叉永远不写；守卫必须落在判定侧且依据建时记录的基点）。旧记录无 base_commit 时以「提交时间晚于 rec.CreatedAt」作等价下界。
+    rationale: 铁匠实测：刚建未提交与合了没删两种形态 tip 都等于 merge-base、is-ancestor 都真、退出码都 0——这一级永远区分不了；不加守卫每个刚选中的簇下一轮就被对账成已合入、approved 变 true、固定 fixed-observing 再也不会被修。基点必须来自建分支瞬间的记录，任何事后补写都拿不到那个历史时刻，跨日路径补写还会把旧分支的基点改错。
+  no-observe-downgrade:
+    decision: updateClusterStates 防回退守卫（预审 M2 根因、Chief 选定方案 a，最小改动、不重写状态机）：round.go 覆盖处，当本轮 e.Verdict 为 suggest-observe 且 cs.LastVerdict == suggest-merge 时该簇**整段状态更新跳过**——LastStatus 与 LastVerdict 同时保持（第三轮改 2：铁匠实测只保 verdict 时第 3–6 轮出现 LV=suggest-merge、LS=observing-5d，status 照样回退）、FixedAt 与 VerdictAt 不刷新——除非该簇本轮出现 recurring（修后新事件回池是既定语义），或其关联分支在已放弃分支集合内（见 guard-release-for-abandoned-branch）。守卫集合只留 suggest-merge：fixed-observing 是 LastStatus 的值、不是 verdict，写在 verdict 集合里永远不命中（第三轮改 2 指误）。守卫只加在这一处覆盖判定上，状态机结构、其余 verdict 流转不动。
+    rationale: 铁匠实测（不删 worktree、不合并，连跑 6 轮）Room 簇每轮翻 suggest-merge↔suggest-observe 且 LS 回落 observing-5d：根因是 report.go:388-401 只对本轮被选中的簇读 fix-attempt、round.go:185/193 每轮用报告结果分别覆盖 LastStatus 与 LastVerdict——未选中轮读不到回填就被 suggest-observe 覆盖；删 worktree 只是让重选那轮也读不到、彻底卡死。只修「删 worktree」不修覆盖规则治标不治根；只保一个字段则另一个字段继续漂移，半回退形态（LV=suggest-merge、LS=observing-5d）实证了这一点。
+  approved-missing-mergedat-covered:
+    decision: 对账遍历范围：approved=false 的记录（主场景）之外，同样覆盖 approved=true 但缺 merged_at 的记录（预审 S1：真实 state 的 fix/diag-b1c7d5db 就是该形态，不覆盖它就永远享受不到修复推导）；对这类记录只做末端解析补 merged_at、不重复置位。旧二进制保存 state 会丢新字段（未知字段被丢弃），对账每轮重跑天然兜底字段丢失。
+    rationale: 预审 S1：真实 state 已存在该形态；对账是幂等自愈机制，覆盖缺字段的 approved 记录成本极低。
+  subcommand-read-default-write-optin:
+    decision: diagfix reconcile 子命令默认只读（打印将对账的分支、解析到的提交与动作，跑后 state 文件字节不变——预审 S4 补用例断言），带 --write 才持 round.lock 应用并 saveState（持锁写盘用例断言）；-h 打印用法退出 0 零副作用（不读 state、不动文件——S4 用例断言）；round 内自动对账不依赖该子命令。
+    rationale: Chief 允许可选子命令但禁止把人工流程设为必经；只读默认 + 字节不变断言让「只读」可验证而非口头承诺，-h 零副作用是团队硬规。
+  guard-release-for-abandoned-branch:
+    decision: 守卫放行口（第三轮必须改 3，Chief 裁决；末轮收窄条件）：无放行口时，分支被放弃（删了但没合）的簇会因守卫永远卡在 suggest-merge、永不回池重选。放行条件两条：refs/heads 引用不在，且对账三级均未判出已合入。「已知末端非 dev 祖先」不再单列（末轮改）：有已知末端且非祖先本就属于三级未命中；现实放弃形态（-b 新建→提交→回填 fix-attempt→删分支与 worktree→不合并）refs 不在、branch_tip 为空、没有已知末端——照字面写「末端非祖先」会被实现成要求 tip 非空才判定、永不放行，正是要修的锁死。reconcileState 每轮输出已放弃分支集合（按 rec.Issue 关联簇），守卫据此放行；其余 suggest-merge 簇照常受保护。
+    rationale: 守卫的目的是保护「修复在途」的簇不被误降级；分支确已放弃时保护变成永久锁死，簇再也不被修、也不被老板看见。放行判定只用 git 事实（引用存在性+三级对账结果），与对账同一数据源、不引入新状态字段；分支真被合了（末端是 dev 祖先或消息命中）三级会判出已合入、不会放行，误放行只剩 squash 丢消息形态——后果是簇回池多修一次，属保守失败。
+  worktree-record-reset-on-recreate:
+    decision: prepareWorktree 走 -b 新建分支且已有旧记录（合并后复发回池重选的形态）时**重置记录**（第三轮必须改 4）：CreatedAt=now、approved=false、清空 merged_at 与 branch_tip、写新 base_commit。不重置的两种坏果：新分支因 approved=true 从「待处置」（仅列 approved=false 且超期的分支）永久消失，老板看不到新修复在途；branchMerged 继续按旧 merged_at 推导 fixed-observing，事件又晚于旧 merged_at → recurring → 回池重选 → 循环。重置后 approved=false，走正常未批准分支生命周期（超期正常列待处置）。
+    rationale: 合并后复发回池是 RUNBOOK 既定语义；旧记录是上一轮生命周期的痕迹，新生命周期必须从干净状态开始，否则对账与 branchMerged 会把两个生命周期的 git 事实混在一起；合并事实仍留在 git 历史（提交在 dev 上），state 只承载当前生命周期，审计不丢。
+  merged-cluster-guard-state-divergence:
+    decision: 已知行为（末轮建议 3 注明）：已合入簇被守卫跳过的轮次，state 的 LastVerdict 保留 suggest-merge，与「已合入簇 verdict 取 suggest-observe」在 state 层不一致——后者只作用于报告行的 e.Verdict 与 NotAttemptedReason，不回写 state。守卫管 state 层（LastStatus/LastVerdict 防回退），报告行由 branchMerged/对账语义渲染，两层口径不同但行为收敛：选择闸门看 state（suggest-merge 与 fixed-observing 都不流转），报告行告诉人「已合入、观察中」。属已知行为、不是缺陷，不为此扩大守卫改动。
+    rationale: 让 state 的 LastVerdict 也改写为 suggest-observe 需要在守卫里再开「已合入改写」分支，违反最小改动；且 suggest-merge 在 state 层恰是选择闸门的一半（不流转），改写无行为收益、徒增状态机分支；报告行的 suggest-observe 已由 merged-verdict-observe-with-reason 决策覆盖。
+  fixedat-refresh-only-on-merge-verdict:
+    decision: updateClusterStates 的 FixedAt 刷新规则收紧（终审阻塞 2）：现网 round.go:196-198 是「e.RoundStatus == fixed-observing 则 cs.FixedAt = now」——branchMerged 让已合入簇每轮产出 fixed-observing，且 LastVerdict 非 suggest-merge 的已合入簇（真实 state 里 BotChatPage 即 suggest-observe）不被防回退守卫跳过，于是每天 09:30 把 FixedAt 推成当天：①设备离线延迟上报的崩溃（发生晚于 merged_at、早于昨天 FixedAt）被 max(merged_at, FixedAt) 的比较永久吞掉、永不 recurring；②无变化连跑两轮 fixed_at 每轮漂移、state 序列化字节不一致，幂等用例的字节一致断言必红。改为**仅当本轮 e.Verdict == suggest-merge（真正产出新修复提案）时刷新** cs.FixedAt = now；branchMerged 被动观察轮不刷新——复发基准由 rec.merged_at 承载，FixedAt 保持上一修复轮的值。合并后又重选修复的形态（第三轮改 4）天然兼容：重选修复轮 verdict 恢复 suggest-merge、FixedAt 正常刷新。
+    rationale: FixedAt 的语义是「修复落地点」，被动观察轮没有新修复落地就不该动它；刷新规则与 max(merged_at, FixedAt) 的比较基准配套，把幂等与延迟复发两处一起收口；不收紧的话验收 4（连跑两次状态不变）在已合入簇上永远过不了。
+  tip-three-level-resolution:
+    decision: '末端提交三级解析（预审 M3 收紧+第三轮改 6 细化+终审阻塞 1 升级）：①branch_tip 字段；②refs/heads 现存末端——仅当 ≠ base_commit 才采纳（旧记录无 base_commit 时以提交时间晚于 rec.CreatedAt 兜底）；③dev 上消息含「pca <短号>」「diagserve <短号>」或「fix/diag-<短号>」的提交——时间下界用提交时间 %ct（git show -s --format=%ct：rebase 只会把提交时间往后推、方向安全；作者时间可被改早，不采用）、消息搜索按 --reverse --topo-order 拓扑序取最早一条（不按时间戳排：时间戳并列或乱序时拓扑序的「最早」语义仍确定）、**正向 app 路径要求**（终审阻塞 1：命中提交必须触及至少一个 app 代码目录 android/、macos/、windows/、src/——以 git diff-tree --no-renames --no-commit-id --name-only -r -m --first-parent <sha> 列文件判定，取代旧的负向排除口径；正向要求天然排除 .strict-spec-driven/、tools/、docs/、*.md、package.json 升版与归档提交；-m --first-parent 必须带——merge commit 不带该旗标输出 0 行、带后才有 first-parent 视角文件清单，实测 6770931 两形态 0 行 vs 346 行）、**排除 revert 提交**（首行 revert: 或 Revert 开头）、不设裸短号兜底（铁匠实测：git log dev 里的提交天然是 dev 祖先，is-ancestor 拦不住归档提交误配；归档提交 58ee671 只碰 .strict 被正向要求排除，真正修复是 ff44b09）。三级都解析不到保守不判，留在待处置由老板处置。'
+    rationale: 真实事故（276b4910）只有第三级能解析，但第三级误命中代价比另外两级高——把没修的簇标成已修、再不复选；终审把旧的负向排除口径漏洞钉死：RUNBOOK.md 正文提及 fix-276b4910、README/发版/日报提交都可能带短号，正向 app 路径要求是唯一同时挡住文档、归档、工具目录、升版提交的形态（实测：6e19687 五文件含 android/app/…/BotChatPage.kt 命中、ff44b09 含 android/app 与 android/core 三文件命中、58ee671 归档提交被排除；merge commit 须 -m --first-parent 才能列文件）。diagserve 短号自 12-08 起是诊断源新惯例，与 pca 并列。
+  cluster-match-any-issue:
+    decision: 分支记录与簇的匹配：抽取统一函数 matchClusterBranch(c, st.Branches)——簇内任一 issue ID 前 8 位与 rec.Issue（BranchRecord 的 issue 字段名，state.go:39）前 8 位相等即命中（预审 S2：簇 RepresentID 是最新事件所在 issue 的 ID，簇聚合会漂移，直比会漏配）；**三处共用同一实现**（终审阻塞 3）：reconcileState 的簇固定、generateReport 的 branchMerged 与 branchUnapproved 两个查找（现网 report.go:410-415 硬编码 fix/diag- 加 RepresentID 前 8 位直查，必须一并换掉）、updateClusterStates 守卫的已放弃分支关联。只改 reconcile 一处时，RepresentID 漂移的簇会在同轮被 generateReport 按 RepresentID 查不到 → branchMerged=false → observing-Nd 覆盖，修复当场失效。
+    rationale: 预审 S2+终审阻塞 3：三处口径不一致就是同轮自相矛盾——reconcile 判已合入、报告层判未合入、守卫放行又按第三套口径；统一函数是最小改动且消灭口径分叉，测试用例 14 走完整 runRound 断言两层一致。
+alternatives:
+  - option: 人工 approve 子命令（手动把分支标记为已批准）——用户明确要求「不再复发」且不手工清理；人工步骤漏跑一次就复发，否决。
+    reason: 治标不治根：state 与 git 事实的分歧根源没动。
+  - option: 只在 reconcile 时一次性把簇状态 pin 成 fixed-observing，不改 roundStatus——updateClusterStates 每轮用报告覆写 cs.LastStatus，pin 一轮后即被 observing-Nd 覆盖（场景 B 实测），否决。
+    reason: 固定必须每轮从 git 事实重新推导，否则删 worktree 的回退只是延后一轮发生。
+risks:
+  - 消息兜底依赖既有提交惯例（RUNBOOK「分支：fix/diag-xxxx @ commit 短号」与 12-07 实际提交 6e19687 均含短号）：不带短号又无 merge commit 的历史分支解析不到，保持未批准留在待处置人工处置——保守失败，不误判。
+  - roundStatus 加参波及 report_test.go 既有直调用例：同步补参数，行为断言零改动；全量 go test 基线已绿，回归门把关。
+  - 守卫放行口依赖「引用不在+末端不在 dev+对账未命中」三连：squash 合并丢消息且删引用的分支会被判已放弃而放行降级——簇回池多修一次，属保守失败，不误锁死也不误固定。
+  - prepareWorktree 在 -b 路径重置旧记录会覆盖上一生命周期的 merged_at/branch_tip：合并审计转由 git 历史承载（提交仍在 dev），state 只保当前生命周期。
+  - 「合了没删再复发」不触发重置（末轮建议 4）：复发回池重选时 prepareWorktree 走「worktree 已在」或「挂回旧分支」路径（分支未删），-b 重置只在新建路径——新修复沿用 approved=true 的旧记录、不进待处置（approved=true 不列）。行为不锁死（branchMerged 仍按 git 事实推导、事件晚于 max(merged_at, FixedAt) 仍回池），但待处置可见性缺失；治理（挂回/复用路径也重置）留待后续 change。
+  - 消息兜底的残余误命中面（终审阻塞 1 收紧后）：squash 合并把多个修复压成一条且消息丢短号 → 解析不到（保守不判，留待处置）；app 代码提交消息误提别的簇短号 → 误判已合入，若缺陷真未修，后续事件晚于 merged_at 会转 recurring 自动回池，危害有界且自愈；文档/归档/工具目录提交已被正向路径要求排除（58ee671 实测）。
