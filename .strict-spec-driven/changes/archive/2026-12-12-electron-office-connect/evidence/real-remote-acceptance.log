@@ -1,0 +1,13 @@
+真实 DS-Bot 0.4.7 / dsh 0.2.2-rc.3 只读验收（2026-12-12，electron-office-connect）
+
+启动：out/ 构建产物未打包运行，参数 --dsh-pixel-office；临时 --user-data-dir（结束后删除）；
+      --host-resolver-rules 只把 tailnet 主机名解析到本机 tailnet IP，证书与 Host 仍为 tailnet 主机名。
+流程：像素页「打开设置」→ 设置窗口粘贴 journal 中的带 token 地址（未打印）→ 保存
+      → 主进程换取会话 → hello、update-check、state 全量 → feed 订阅。
+观测（persist:dsh 分区 webRequest 计数，不记录地址与 cookie）：
+  - POST /api/bot 3 次（hello、update-check、state），无任何写端点调用
+  - feed 连接共建立 3 次、服务端轮换结束 2 次，期间状态始终为在线（轮换不闪重连）
+  - 团队计数 Bot 19、群 6、分组 7、Agent 0，与同日 curl 只读探测一致
+  - 远端版本与基准一致，未显示版本提示
+截图：real-remote-zh.png（--lang=zh-CN）、real-remote-en.png（系统默认 English）
+两次运行结果：{"feedDone":2,"feedStarted":3,"postMethods":["POST"],"posts":3}

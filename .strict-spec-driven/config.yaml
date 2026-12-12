@@ -36,6 +36,7 @@ review_evidence:
         include:
           - src/**/*.ts
           - scripts/**/*.mts
+          - src/**/*.tsx
         exclude:
           - '**/*.test.ts'
           - '**/*.test.mts'
@@ -44,3 +45,4 @@ review_evidence:
           - e2e/**
           - node_modules/**
           - out/**
+          - '**/*.test.tsx'

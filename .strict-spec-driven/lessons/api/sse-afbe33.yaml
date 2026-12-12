@@ -8,10 +8,10 @@ lesson:
 category: api
 status: active
 created_at: '2026-12-01T10:30:56.314Z'
-updated_at: '2026-12-01T15:19:08.117Z'
+updated_at: '2026-12-12T14:17:40.243Z'
 context: dsbot-compat-043 为 DS-Bot 0.4.3 的 feed 轮换实现 Last-Event-ID 续传，续传成功（resumed=true）后不再整页重拉聊天页
 observation: '初版 SseParser 读到 id: 行就更新 lastEventId，并在连接结束时一次性记录游标；独立评审指出：id 行后、帧尾前断线会让游标超前一帧，续传从下一帧开始，该帧永久丢失；被取代的旧连接仍投递帧而游标落后，新连接续传会把流式增量重复拼进气泡。以前每次重连整页重拉掩盖了这两类问题'
-takeaway: 按 SSE 规范在帧派发时才更新最近事件 id；App 在该帧事件处理完后逐帧推进游标，帧投递与游标推进都只认当前连接代际；任何绕过退避的立即重连都要有存活下限
+takeaway: 按 SSE 规范在帧派发时才更新最近事件 id；App 在该帧事件处理完后逐帧推进游标，帧投递与游标推进都只认当前连接代际；任何绕过退避的立即重连都要有存活下限；任何重试/重连路径在排程前都要先递增代际、中止旧流并清掉旧定时器，旁路请求（如增量 state）失败只重试它自己，不得拆掉或重开正常的 feed
 applies_when: 实现或修改任何带游标续传的流式订阅（SSE Last-Event-ID、WebSocket 序号补发），尤其是续传成功后移除了整页重拉兜底时
 occurrences:
   - origin: dsbot-compat-043 评审 M1/S1/S2
@@ -20,3 +20,6 @@ occurrences:
   - origin: windows-session-transport 独立评审 M3/M1
     date: '2026-12-01'
     evidence: WindowsSessionController 初版在 SSE 流 EOF 调用 parser.Finish() 派发了无空行半帧并推进 _resumeId，且缺少旧代际迟到帧丢弃单测；修复为 EOF 不调用 Finish() 并补充半帧与旧代际丢帧测试
+  - origin: electron-office-connect 独立评审 MUST FIX 1
+    date: '2026-12-12'
+    evidence: src/main/dsbot/connection.ts 初版增量 state 失败走 retryLater 重开 feed 而不中止旧流、定时器叠加；修复为 retryStateLater 单独重试 state、retryLater 递增 feedGeneration 并 abort 旧流、connectFeed 先中止既有流；connection.test.ts 补「增量失败只重试 state」「迟到重复 end 只留一个定时器一条流」「新周期中止旧流」

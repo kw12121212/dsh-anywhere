@@ -1,0 +1,44 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-connect
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 开发期入口：electron-vite 渲染端新增像素办公室页面入口（src/renderer 下独立 html 入口），只在未打包运行（npm run dev 与 Playwright e2e）且带开发期启动参数时由主窗口加载；打包产物不论是否带该参数都走既有远程网页外壳，由纯函数门控与单测锁定
+    - '主进程 DS-Bot 连接层（src/main 下新模块）：复用 harness-url-config 保存的干净地址与 session-auth 的持久化会话分区，用 Electron net 在主进程发出全部 DS-Bot 请求；在开发期入口下，初始化或设置保存的带 token 地址由连接层在主进程换取 dsh-auth cookie（不加载远程网页）；POST /api/bot 信封按 exact-path-construction 去尾部斜杠后拼 /api/ 子路径，405 加 Allow: GET, HEAD 识别为路径构造缺陷；按 auth-cookie-and-host 使用受信 Host 且不发送 Origin；401 判会话失效、403 判 Host 或 Origin 被拒'
+    - 连接与同步：hello 读取 capabilities 并按 hello-capabilities 判定新能力（LEGACY 与 api 不一致降级），update-check 读取 DS-Bot 与 dsh 版本、与基准（DS-Bot 0.4.7、dsh 0.2.2-rc.3）不一致时给出版本提示；state 全量加 since 与 live 增量，unchanged 应答零负载不触发刷新；GET /api/bot/feed SSE 按帧派发后推进 Last-Event-ID 游标、rotate 与正常关流按轮换立即重连、断线按指数退避（上限 60s，首帧后重置）、旧连接迟到帧按代际丢弃
+    - IPC 边界：新增脚本从像素连接层消费的端点清单生成 IPC 白名单，生成前逐个核对端点名能在 tech/dsbot-api 按名称检索到登记规则，未登记即失败；生成结果入库并由单测断言与登记清单一致；preload 经 contextBridge 只暴露白名单调用与同步快照订阅，主进程 IPC 处理函数校验发送方来源并拒绝未登记端点；渲染页拿不到 cookie、令牌与原始地址
+    - 降级与解码：字段缺失不显示不报错，未知端点（bot/not-found 含 Unknown endpoint）对上层报告此远端版本不支持；群轮次 running 与 speaking 兼容布尔、单值与旧数组三种形态；cookie 与令牌不进日志与诊断上报，错误文本为固定哨兵不含原始输入与带凭据 URL
+    - 渲染页 UI：引入 Preact 作为像素办公室面板的唯一 UI 框架（经 vite 打包进 out/，登记在 devDependencies，lockfile 指向 registry.npmjs.org），本变更只用它渲染开发期入口的连接状态面板（连接中、在线、离线重连中、会话失效、Host 或 Origin 被拒、版本提示、团队计数与 feed 最近事件），文案中英双语、状态不只靠颜色；场景 Canvas 2D 由后续变更接入
+    - 规范登记：delta tech 在 tech/electron-layout-security 新增 DS-Bot 请求只在主进程、生成式 IPC 白名单、像素开发期入口门控三条规则，在 tech/frontend-dependencies 新增渲染页 UI 框架登记规则；覆盖率范围经 config-edit 扩展到 src/**/*.tsx
+  why:
+    - electron-office-foundation 里程碑把像素办公室的桌面载体改为 Electron，Electron 此前只加载远程 harness 网页，没有本地 DS-Bot 客户端层；后续只读骨架、走动、聊天与审批全部依赖主进程连接、同步与 IPC 边界，本变更是它们的共同前置
+    - roadmap 已确认（2026-12-12）：请求只在主进程发出、cookie 留在主进程会话分区，preload 只暴露由脚本从 tech/dsbot-api 登记清单生成的白名单；像素入口切换前只在开发期可达，Linux 正式包身份与默认入口不变；面板在 Preact 与 Lit 之间按体积与测试支持选定其一
+    - 依赖 pixel-retarget-specs 已归档：pixel-office 规格与 tech/pixel-endpoints 已把 Electron 定为唯一桌面像素载体并写明主进程请求加白名单 IPC 的约束，本变更按这些既有规则实现
+scope:
+  in:
+    - src/main：DS-Bot 连接层（地址拼接与信封、HTTP 判定、hello 与 update-check、state 与 live 增量、feed SSE 解析与续传退避、会话换取）、像素入口门控纯函数、白名单 IPC 处理函数；index.ts 在开发期入口下接线
+    - src/preload：像素入口专用 preload 只暴露生成的白名单调用与同步订阅；既有本地页面 preload 不变
+    - src/renderer：像素办公室开发期入口 html 与 Preact 连接状态面板；src/renderer/tsconfig.json 与 vitest 配置支持 .tsx
+    - scripts/：IPC 白名单生成脚本（.mts，带 -h/--help 与校验模式）与生成结果；electron.vite.config 增加渲染入口
+    - 测试：Vitest 覆盖路径构造与 405 识别、401 与 403 判定、hello 与版本提示、since 与 unchanged、SSE 游标与轮换与退避代际、IPC 白名单拒绝未登记端点与非本地发送方、生成结果与登记一致、门控在打包模式恒为关闭、错误不含 token；e2e 经开发期入口连 fake dsh 显示连接状态并断言渲染页取不到 cookie 且 fake dsh 未收到 Origin；testdata/dsbot 新增所需脱敏夹具
+    - 规范：tech/electron-layout-security 与 tech/frontend-dependencies 的 delta tech；config.yaml 覆盖率 include 经 config-edit 增加 src/**/*.tsx；package.json 与 package-lock.json 新增 preact
+    - 验收：经开发期入口连接真实 DS-Bot 0.4.7 远端拉到 state 与 feed 并显示连接状态（只读，不改动真实团队）；完整回归命令通过
+  out:
+    - TS 场景纯逻辑、Canvas 2D 场景渲染、三级导航、搜索、需要你汇总、未读已读与提醒横幅（electron-office-scene-core、electron-office-readonly-shell）
+    - 聊天、room-chat 增量、写端点与审批、离线查看与发送箱、音效（electron-office-chat 里程碑）；本变更的白名单只含连接层消费的只读端点
+    - 产品身份切换、移除远程网页外壳、像素入口成为默认入口与删除开发期门控（electron-office-release / cutover）
+    - Windows、macOS、Android 原生端的任何改动；tech/dsbot-api 的端点登记内容（本变更只消费已登记端点）
+    - pixel-office、session-auth 等主规格的需求变更：开发期入口对用户不可见，不新增或修改可观察行为
+unchanged_behavior:
+  - 打包产物（AppImage、deb 与 Package 工作流产出）的应用身份、默认入口与行为不变：主窗口加载远程 harness 网页，带或不带开发期参数均如此
+  - 未带开发期参数的 npm run dev 与既有 e2e 用例行为不变；远程视图仍不挂 preload、导航策略、权限拒绝与会话失效页按既有规则工作
+  - harness URL 配置文件格式、token 剥离与持久化、设置窗口、首次初始化、单实例、窗口状态、诊断上报行为不变；既有本地页面 IPC 通道与 preload 暴露面不变
+  - 完整回归命令不变且通过，行覆盖率门槛 80% 不降低
+roadmap:
+  milestone: electron-office-foundation
+  planned_change: electron-office-connect

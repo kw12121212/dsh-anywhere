@@ -18,7 +18,8 @@ export default defineConfig({
   preload: {
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/preload/index.ts') }
+        // pixel 为像素办公室开发期入口的专用 preload（pixel-renderer-preload-separate）。
+        input: { index: resolve(__dirname, 'src/preload/index.ts'), pixel: resolve(__dirname, 'src/preload/pixel.ts') }
       }
     }
   },
@@ -26,7 +27,8 @@ export default defineConfig({
     root: resolve(__dirname, 'src/renderer'),
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/renderer/index.html') }
+        // pixel.html 只由开发期门控加载（pixel-dev-entry-gated），打包产物的主窗口不会打开它。
+        input: { index: resolve(__dirname, 'src/renderer/index.html'), pixel: resolve(__dirname, 'src/renderer/pixel.html') }
       }
     }
   }

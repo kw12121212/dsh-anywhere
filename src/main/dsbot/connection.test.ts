@@ -1,0 +1,465 @@
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { classifyResponse } from './api'
+import type { ApiResult, FailureReason } from './api'
+import { DsbotConnection } from './connection'
+import type { ConnectionDeps, ConnectionSnapshot, FeedCallbacks } from './connection'
+
+const fixtureText = (name: string): string => readFileSync(join(__dirname, '../../../testdata/dsbot', name), 'utf8')
+const fixture = (name: string): ApiResult => classifyResponse(200, undefined, fixtureText(name))
+
+interface FakeFeed {
+  lastEventId: string | null
+  callbacks: FeedCallbacks
+  aborted: boolean
+}
+
+// 可控的假传输：post 按端点给应答（可替换为挂起的 Promise），openFeed 记录每次连接。
+class FakeRemote {
+  base: string | null = 'https://dsh.example.test/'
+  answers: Record<string, () => Promise<ApiResult>> = {}
+  posts: { endpoint: string; payload: unknown }[] = []
+  feeds: FakeFeed[] = []
+  exchanges = 0
+  exchangeResult: { ok: true } | { ok: false; reason: FailureReason } = { ok: true }
+  snapshots: ConnectionSnapshot[] = []
+  clock = 0
+
+  constructor() {
+    this.answer('hello', fixture('hello.json'))
+    this.answer('update-check', fixture('update-check-047.json'))
+    this.answer('state', { ok: true, value: { revision: 10, liveKey: 'b:1', bots: [1, 2], rooms: [1], sections: [], agents: [] } })
+  }
+
+  answer(endpoint: string, result: ApiResult): void {
+    this.answers[endpoint] = () => Promise.resolve(result)
+  }
+
+  get deps(): ConnectionDeps {
+    return {
+      loadBase: () => this.base,
+      post: (_base, endpoint, payload) => {
+        this.posts.push({ endpoint, payload })
+        const answer = this.answers[endpoint]
+        return answer ? answer() : Promise.resolve({ ok: false, reason: 'unsupported' })
+      },
+      openFeed: (_base, lastEventId, callbacks) => {
+        const feed: FakeFeed = { lastEventId, callbacks, aborted: false }
+        this.feeds.push(feed)
+        return { abort: () => (feed.aborted = true) }
+      },
+      exchangeToken: () => {
+        this.exchanges += 1
+        return Promise.resolve(this.exchangeResult)
+      },
+      emit: (snapshot) => this.snapshots.push(snapshot),
+      now: () => this.clock
+    }
+  }
+
+  get last(): ConnectionSnapshot {
+    const snapshot = this.snapshots.at(-1)
+    if (snapshot === undefined) {
+      throw new Error('no snapshot')
+    }
+    return snapshot
+  }
+
+  get feed(): FakeFeed {
+    const feed = this.feeds.at(-1)
+    if (feed === undefined) {
+      throw new Error('no feed')
+    }
+    return feed
+  }
+
+  postsOf(endpoint: string): unknown[] {
+    return this.posts.filter((p) => p.endpoint === endpoint).map((p) => p.payload)
+  }
+}
+
+const frame = (id: string, event: string, data: unknown): string => `id: ${id}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`
+
+async function online(remote: FakeRemote): Promise<DsbotConnection> {
+  const connection = new DsbotConnection(remote.deps)
+  await connection.start()
+  remote.feed.callbacks.onResponse({ ok: true })
+  remote.feed.callbacks.onChunk(frame('b:1', 'hello', { revision: 10, boot: '237ee0c9-8b6b-4495-b63d-95bd2c05da59' }))
+  await vi.advanceTimersByTimeAsync(0)
+  return connection
+}
+
+beforeEach(() => {
+  vi.useFakeTimers()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('DsbotConnection 握手与同步', () => {
+  it('未配置时为 unconfigured，不发请求', async () => {
+    const remote = new FakeRemote()
+    remote.base = null
+    await new DsbotConnection(remote.deps).start()
+    expect(remote.last.status).toBe('unconfigured')
+    expect(remote.posts).toHaveLength(0)
+  })
+
+  it('hello、update-check、state 全量后开 feed，首帧 hello 后在线且显示团队计数', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    expect(remote.posts.map((p) => p.endpoint)).toEqual(['hello', 'update-check', 'state'])
+    expect(remote.postsOf('hello')[0]).toEqual({ api: [1] })
+    expect(remote.postsOf('state')[0]).toEqual({})
+    expect(remote.feed.lastEventId).toBeNull()
+    expect(remote.last).toMatchObject({
+      status: 'online',
+      capabilityMode: 'declared',
+      versionHint: null,
+      counts: { bots: 2, rooms: 1, sections: 0, agents: 0 },
+      revision: 10
+    })
+  })
+
+  it('feed hello 的 revision 与本地相同不重取 state；revision 事件不同则以 since 与 live 增量', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    expect(remote.postsOf('state')).toHaveLength(1)
+    remote.answer('state', fixture('state-unchanged.json'))
+    remote.feed.callbacks.onChunk(frame('b:2', 'revision', { revision: 11 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.postsOf('state')[1]).toEqual({ since: 10, live: 'b:1' })
+  })
+
+  it('unchanged 零负载应答不推送新快照', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.answer('state', { ok: true, value: { revision: 10, unchanged: true, liveKey: 'b:2' } })
+    remote.feed.callbacks.onChunk(frame('b:2', 'live', {}))
+    const before = remote.snapshots.length
+    await vi.advanceTimersByTimeAsync(0)
+    // live 帧本身推送一次（最近事件时间），unchanged 应答不再追加。
+    expect(remote.snapshots.length).toBe(before)
+  })
+
+  it('重复的 revision 通知（与本地一致）被忽略', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.feed.callbacks.onChunk(frame('b:2', 'revision', { revision: 10 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.postsOf('state')).toHaveLength(1)
+  })
+
+  it('state 增量单飞：进行中的多次事件只补一次', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    let release: (r: ApiResult) => void = () => {}
+    remote.answers['state'] = () => new Promise((resolve) => (release = resolve))
+    remote.feed.callbacks.onChunk(frame('b:2', 'live', {}) + frame('b:3', 'live', {}) + frame('b:4', 'live', {}))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.postsOf('state')).toHaveLength(2)
+    release({ ok: true, value: { revision: 10, unchanged: true } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.postsOf('state')).toHaveLength(3)
+    release({ ok: true, value: { revision: 10, unchanged: true } })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.postsOf('state')).toHaveLength(3)
+  })
+
+  it('远端版本与基准不一致时快照带版本提示', async () => {
+    const remote = new FakeRemote()
+    remote.answer('update-check', fixture('update-check-043.json'))
+    await online(remote)
+    expect(remote.last.versionHint).toEqual({ dsBot: '0.4.3', dsh: '0.2.2-rc.3' })
+  })
+
+  it('hello 未知端点按 LEGACY 继续连接', async () => {
+    const remote = new FakeRemote()
+    remote.answer('hello', fixture('error-unknown-endpoint.json'))
+    await online(remote)
+    expect(remote.last).toMatchObject({ status: 'online', capabilityMode: 'legacy' })
+  })
+
+  it('feed hello 的 boot 变化时重读能力与版本', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.feed.callbacks.onChunk(frame('c:1', 'hello', { revision: 10, boot: 'other-boot' }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.postsOf('hello')).toHaveLength(2)
+    expect(remote.postsOf('update-check')).toHaveLength(2)
+  })
+})
+
+describe('DsbotConnection 会话与拒绝', () => {
+  it('hello 401 判会话失效，不重试', async () => {
+    const remote = new FakeRemote()
+    remote.answer('hello', { ok: false, reason: 'auth-expired' })
+    await new DsbotConnection(remote.deps).start()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(remote.last.status).toBe('auth-expired')
+    expect(remote.postsOf('hello')).toHaveLength(1)
+  })
+
+  it('state 403 判 Host 或 Origin 被拒', async () => {
+    const remote = new FakeRemote()
+    remote.answer('state', { ok: false, reason: 'forbidden-host' })
+    await new DsbotConnection(remote.deps).start()
+    expect(remote.last.status).toBe('forbidden-host')
+    expect(remote.feeds).toHaveLength(0)
+  })
+
+  it('feed 响应 401 判会话失效', async () => {
+    const remote = new FakeRemote()
+    const connection = new DsbotConnection(remote.deps)
+    await connection.start()
+    remote.feed.callbacks.onResponse({ ok: false, reason: 'auth-expired' })
+    expect(remote.last.status).toBe('auth-expired')
+  })
+
+  it('带 token 的地址先换取会话再连接；不带 token 直接连接', async () => {
+    const remote = new FakeRemote()
+    const connection = new DsbotConnection(remote.deps)
+    await connection.adoptURL('https://dsh.example.test/?token=abc123', true)
+    expect(remote.exchanges).toBe(1)
+    expect(remote.postsOf('hello')).toHaveLength(1)
+    await connection.adoptURL('https://dsh.example.test/', false)
+    expect(remote.exchanges).toBe(1)
+    expect(remote.postsOf('hello')).toHaveLength(2)
+  })
+
+  it('token 失效（401）时进入会话失效，不发 hello', async () => {
+    const remote = new FakeRemote()
+    remote.exchangeResult = { ok: false, reason: 'auth-expired' }
+    await new DsbotConnection(remote.deps).adoptURL('https://dsh.example.test/?token=old', true)
+    expect(remote.last.status).toBe('auth-expired')
+    expect(remote.posts).toHaveLength(0)
+  })
+
+  it('快照中不含任何地址或 token', async () => {
+    const remote = new FakeRemote()
+    const connection = await online(remote)
+    await connection.adoptURL('https://dsh.example.test/?token=abc123', true)
+    for (const snapshot of remote.snapshots) {
+      expect(JSON.stringify(snapshot)).not.toMatch(/abc123|dsh\.example\.test/)
+    }
+  })
+})
+
+describe('DsbotConnection feed 续传、轮换与退避（feed-rotation-resume-043）', () => {
+  it('rotate 注释且存活不少于 1 秒：立即重连并以 Last-Event-ID 续传，不改状态', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.clock = 6_000
+    remote.feed.callbacks.onChunk(': rotate\n\n')
+    const statusBefore = remote.last.status
+    remote.feed.callbacks.onEnd(true)
+    expect(remote.feeds).toHaveLength(2)
+    expect(remote.feed.lastEventId).toBe('b:1')
+    expect(remote.last.status).toBe(statusBefore)
+  })
+
+  it('收到过带 id 的帧并正常关流也按轮换处理', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.clock = 2_000
+    remote.feed.callbacks.onEnd(true)
+    expect(remote.feeds).toHaveLength(2)
+  })
+
+  it('存活不足 1 秒或读异常按断线指数退避，首帧后退避归零', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.feed.callbacks.onEnd(false)
+    expect(remote.last.status).toBe('reconnecting')
+    await vi.advanceTimersByTimeAsync(999)
+    expect(remote.feeds).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(remote.feeds).toHaveLength(2)
+    remote.feed.callbacks.onEnd(true) // 存活 0ms、无帧：断线
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(remote.feeds).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(remote.feeds).toHaveLength(3)
+    remote.feed.callbacks.onChunk(frame('b:5', 'hello', { revision: 10 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.last.status).toBe('online')
+    remote.feed.callbacks.onEnd(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(remote.feeds).toHaveLength(4)
+  })
+
+  it('半帧（id 行后断开）不推进续传游标', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.feed.callbacks.onChunk('id: b:9\nevent: live\n')
+    remote.clock = 6_000
+    remote.feed.callbacks.onChunk(': rotate\n')
+    remote.feed.callbacks.onEnd(true)
+    expect(remote.feed.lastEventId).toBe('b:1')
+  })
+
+  it('被取代的连接迟到的帧不投递、不推进游标', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    const old = remote.feed
+    remote.clock = 6_000
+    old.callbacks.onChunk(': rotate\n')
+    old.callbacks.onEnd(true)
+    const postsBefore = remote.posts.length
+    old.callbacks.onChunk(frame('b:99', 'live', {}))
+    old.callbacks.onEnd(false)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.posts.length).toBe(postsBefore)
+    expect(remote.feeds).toHaveLength(2)
+    remote.clock = 12_000
+    remote.feed.callbacks.onChunk(': rotate\n')
+    remote.feed.callbacks.onEnd(true)
+    expect(remote.feed.lastEventId).toBe('b:1')
+  })
+
+  it('握手不可达时退避重试，重试计数跨周期累加直到成功', async () => {
+    const remote = new FakeRemote()
+    remote.answer('hello', { ok: false, reason: 'network' })
+    await new DsbotConnection(remote.deps).start()
+    expect(remote.last.status).toBe('reconnecting')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(remote.postsOf('hello')).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(1_999)
+    expect(remote.postsOf('hello')).toHaveLength(2)
+    remote.answer('hello', fixture('hello.json'))
+    await vi.advanceTimersByTimeAsync(1)
+    expect(remote.postsOf('hello')).toHaveLength(3)
+    expect(remote.feeds).toHaveLength(1)
+  })
+
+  it('state 非致命失败也走退避；退避上限 60 秒', async () => {
+    const remote = new FakeRemote()
+    remote.answer('state', { ok: false, reason: 'server-error' })
+    await new DsbotConnection(remote.deps).start()
+    // 1、2、4 … 32 秒之后封顶：先推进到封顶后的某次重试，再量下一次的间隔。
+    await vi.advanceTimersByTimeAsync(400_000)
+    let count = remote.postsOf('state').length
+    while (remote.postsOf('state').length === count) {
+      await vi.advanceTimersByTimeAsync(1)
+    }
+    count = remote.postsOf('state').length
+    await vi.advanceTimersByTimeAsync(59_999)
+    expect(remote.postsOf('state').length).toBe(count)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(remote.postsOf('state').length).toBe(count + 1)
+  })
+
+  it('feed 响应非致命失败按退避；dispose 后不再有任何副作用', async () => {
+    const remote = new FakeRemote()
+    const connection = new DsbotConnection(remote.deps)
+    await connection.start()
+    remote.feed.callbacks.onResponse({ ok: false, reason: 'network' })
+    expect(remote.last.status).toBe('reconnecting')
+    connection.dispose()
+    const snapshots = remote.snapshots.length
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(remote.feeds).toHaveLength(1)
+    expect(remote.snapshots.length).toBe(snapshots)
+    await connection.start()
+    expect(remote.postsOf('hello')).toHaveLength(1)
+  })
+
+  it('在线时增量 state 失败只按退避重试 state：不开新 feed、不闪重连', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.answer('state', { ok: false, reason: 'network' })
+    remote.feed.callbacks.onChunk(frame('b:2', 'live', {}))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.last.status).toBe('online')
+    expect(remote.postsOf('state')).toHaveLength(2)
+    remote.answer('state', { ok: true, value: { revision: 11, liveKey: 'b:2', bots: [1, 2, 3] } })
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(remote.postsOf('state')).toHaveLength(3)
+    expect(remote.feeds).toHaveLength(1)
+    expect(remote.feed.aborted).toBe(false)
+    expect(remote.snapshots.every((s, i) => i < 3 || s.status === 'online')).toBe(true)
+    expect(remote.last).toMatchObject({ status: 'online', counts: { bots: 3 }, revision: 11 })
+  })
+
+  it('同一连接迟到的重复结束不再排重试：只留一个定时器与一条 feed，dispose 中止在役流', async () => {
+    const remote = new FakeRemote()
+    const connection = await online(remote)
+    const first = remote.feed
+    first.callbacks.onEnd(false)
+    first.callbacks.onEnd(false)
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(remote.feeds).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(remote.feeds).toHaveLength(2)
+    expect(remote.feed.aborted).toBe(false)
+    connection.dispose()
+    expect(remote.feed.aborted).toBe(true)
+  })
+
+  it('新周期开流前中止仍在役的旧流', async () => {
+    const remote = new FakeRemote()
+    const connection = await online(remote)
+    const first = remote.feed
+    await connection.start()
+    expect(first.aborted).toBe(true)
+    expect(remote.feeds).toHaveLength(2)
+    expect(remote.feeds.filter((f) => !f.aborted)).toHaveLength(1)
+  })
+
+  it('空 id 行清空续传游标', async () => {
+    const remote = new FakeRemote()
+    await online(remote)
+    remote.feed.callbacks.onChunk('id\nevent: live\ndata: {}\n\n')
+    remote.clock = 6_000
+    remote.feed.callbacks.onChunk(': rotate\n')
+    remote.feed.callbacks.onEnd(true)
+    expect(remote.feed.lastEventId).toBeNull()
+  })
+
+  it('新连接周期清空续传游标', async () => {
+    const remote = new FakeRemote()
+    const connection = await online(remote)
+    await connection.start()
+    expect(remote.feed.lastEventId).toBeNull()
+  })
+
+  it('挂起中的旧周期结果晚到不生效', async () => {
+    const remote = new FakeRemote()
+    let release: (r: ApiResult) => void = () => {}
+    remote.answers['hello'] = () => new Promise((resolve) => (release = resolve))
+    const connection = new DsbotConnection(remote.deps)
+    const first = connection.start()
+    remote.answer('hello', fixture('hello.json'))
+    await connection.start()
+    release({ ok: false, reason: 'auth-expired' })
+    await first
+    expect(remote.last.status).not.toBe('auth-expired')
+  })
+})
+
+describe('DsbotConnection.call 与初始快照', () => {
+  it('按已保存地址转发调用；未配置或已释放时按网络失败', async () => {
+    const remote = new FakeRemote()
+    const connection = new DsbotConnection(remote.deps)
+    await expect(connection.call('update-check', {})).resolves.toMatchObject({ ok: true })
+    expect(remote.postsOf('update-check')).toEqual([{}])
+    remote.base = null
+    await expect(connection.call('state', {})).resolves.toEqual({ ok: false, reason: 'network' })
+    remote.base = 'https://dsh.example.test/'
+    connection.dispose()
+    await expect(connection.call('state', {})).resolves.toEqual({ ok: false, reason: 'network' })
+  })
+
+  it('初始快照为连接中且无团队数据', () => {
+    expect(DsbotConnection.initialSnapshot()).toEqual({
+      status: 'connecting',
+      capabilityMode: 'legacy',
+      versionHint: null,
+      counts: { bots: null, rooms: null, sections: null, agents: null },
+      revision: null,
+      lastEventAt: null
+    })
+  })
+})

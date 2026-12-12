@@ -62,7 +62,7 @@ categories:
     sse-afbe33:
       title: SSE 续传游标只能在帧派发并处理后推进，且旧连接的帧要按代际丢弃
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/api/sse-afbe33.yaml
     enforcement-detail-detail-7b42bc:
       title: 端点登记不要只写在一条规则的 enforcement detail 里：detail 被改写时登记整体丢失

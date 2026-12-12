@@ -1,0 +1,53 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-connect
+approach:
+  - '主进程新增 DS-Bot 连接模块（拟 src/main/dsbot/）：纯逻辑部分（地址拼接、HTTP 结果分类、hello 能力解析、版本比对、state 与 live 合并、SSE 帧解析与续传游标、退避计算、running 与 speaking 形态归一）不依赖 Electron，便于 Vitest 直测并计入 80% 门槛；Electron 适配层只负责用 session.fromPartition(''persist:dsh'') 的 net.request（useSessionCookies: true、redirect: manual）发请求，在 src/main/index.ts 装配，与远程视图共享同一会话分区，cookie 不出主进程'
+  - 开发期入口门控：纯函数 pixelEntryEnabled(isPackaged, argv) 仅在 isPackaged 为 false 且 argv 含 --dsh-pixel-office 时为真；为真时主窗口改为加载 src/renderer 的 pixel.html（开发服务器或 app:// 本地协议），并挂专用 preload；否则保持现状。pixel.html 随 out/ 构建（e2e 运行的是 out/ 构建产物），但打包后 isPackaged 恒为真，门控单测锁定该点；不在 electron-builder 里另做排除，留给 cutover 一次切换
+  - 会话：开发期入口下，初始化与设置保存得到的带 token 原始地址交给连接层，主进程以 GET 该地址（redirect manual）让 dsh 在分区写入 dsh-auth cookie，之后丢弃原始地址；已存在有效 cookie 时直接连接；401 进入会话失效状态并提供打开设置入口，403 进入 Host 或 Origin 被拒状态，二者都不自动重试
+  - 同步：连接时依次 hello、update-check、state 全量，然后开 feed SSE；revision 或 live 事件触发单飞的 state since 增量（unchanged 不推送），合并后的快照经单一 IPC 推送通道发给像素页；feed 续传、轮换与退避逐条按 tech/dsbot-api 的 feed-rotation-resume-043 实现，退避 1s 起指数增长上限 60s
+  - 渲染页：Preact 函数组件渲染连接状态面板，状态由主进程推送的快照派生，文案集中在中英双语表；e2e 扩展 fake dsh 支持 /api/bot 的 hello、update-check、state 与 /api/bot/feed，并记录请求头以断言无 Origin、Host 为受信地址
+  - IPC 白名单：scripts/pixel-ipc-whitelist.mts 读取 src/main/dsbot/consumed-endpoints.json（本变更为 hello、update-check、state 与 feed，各带登记规则 id、调用形态与允许的参数键），逐个核对声明的规则存在于 tech/dsbot-api.yaml 且正文以完整词形含端点名，全部命中才写出 src/main/dsbot/ipc-whitelist.generated.ts；默认为校验模式（不一致即非零退出），--write 才写文件；单测断言生成文件与当前登记一致。preload 按白名单预筛，主进程 handler 先按 ipc-sender-validation 校验来源，再按白名单校验端点名与参数形状，未登记端点返回固定哨兵错误
+  - 连接控制器至多一条在役 feed、一个重连定时器与一个 state 补齐重试定时器（评审 MUST FIX 后补充）：开新流前中止旧流并作废其回调；feed 在役时增量 state 的非致命失败只按退避重试 state，不拆 feed、不改连接状态；传输层对已建立的 feed 设 45 秒读空闲上限，超时按断线处理，覆盖半开连接
+decisions:
+  ui-framework-preact:
+    decision: 像素办公室面板的 UI 框架选 Preact（函数组件加 hooks，TypeScript 自动 JSX：jsx react-jsx、jsxImportSource preact），列入 devDependencies 由 vite 打包进 out/，不另引入组件库；Lit 不采用
+    rationale: 按 roadmap 要求的三项对比：体积上 Preact 约 4KB gz、Lit 约 5KB gz，相当；测试上 Preact 渲染到 light DOM，可直接用项目已有的 happy-dom 与 Vitest 断言，也能被 Playwright 普通选择器定位，Lit 的 shadow DOM 需要穿透与 updateComplete 等待；Preact 的 JSX 由 TypeScript 与 vite 内置 esbuild 直接转换，无需 Babel 或装饰器配置；后续聊天与十余种卡片、7 组管理表单以组件树组织更直接；tech/frontend-dependencies 的 lockfile-public-registry 照常适用
+  main-process-only-requests:
+    decision: DS-Bot 请求只在主进程经 Electron net 与 persist:dsh 会话分区发出，渲染页只拿到解码后的数据快照与固定哨兵错误
+    rationale: roadmap 问题 ipc-api-boundary 已确认（2026-12-12）；tech/pixel-endpoints 的 scene-contract-single-source 与 tech/dsbot-api 的 auth-cookie-and-host 要求 cookie 只在应用私有存储；与远程视图共享分区让既有 session-auth 建立的会话直接可用，不引入第二个地址或凭据来源
+  generated-whitelist-name-lookup:
+    decision: IPC 白名单由消费端点清单加 tech/dsbot-api 按名检索生成：清单写在源码里，生成脚本对每个端点名要求在登记标准中能检索到登记规则，检索不到即失败
+    rationale: tech/dsbot-api 的登记是自然语言规则而非机器可读清单，endpoint-rules-standalone 把「按端点名能检索到登记它的规则」定为判定标准；以此为生成门槛既满足「新增端点只能先登记再生成」，又不要求改写 dsbot-api 的结构
+  dev-entry-launch-arg:
+    decision: 开发期入口用启动参数 --dsh-pixel-office 且仅未打包时生效，不使用环境变量或设置项
+    rationale: roadmap 问题 dev-entry-gating 已确认：门控不是面向用户的切换开关；启动参数可由 npm run dev 透传与 Playwright 的 args 传入，且打包判定 app.isPackaged 为真时直接失效，便于单测锁定正式包不可达
+  no-delta-spec:
+    decision: 不产出 delta spec，选 light 车道；版本提示、此远端版本不支持等可观察行为已由 pixel-office 主规格的 pixel-office-degrade 规定，本变更只在开发期入口实现
+    rationale: 开发期入口对打包产物用户不可见，pixel-office 与 session-auth 主规格的需求在本变更内均不改变；正式入口切换时的规格变化由 cutover 变更承担
+  no-scene:
+    decision: 不编写 delta scene
+    rationale: 本变更是连接层与工程边界的技术改动，开发期入口不是面向用户的流程，没有可描述的参与者流程；虚构操作流程会误导后续场景
+  fixtures-from-testdata:
+    decision: 单测与 fake dsh 的应答取 testdata/dsbot 已有的真实脱敏夹具；缺少的 hello、update-check、state unchanged 或 feed 帧形态先在真实 0.4.7 只读取样并脱敏后入库
+    rationale: tech/dsbot-api 的 fixtures-sanitized 与 tech/pixel-endpoints 的 scene-evidence-levels 要求夹具为真实响应的脱敏副本，且对真实服务只做只读与非改动取样
+  feed-idle-watchdog:
+    decision: feed 读空闲 45 秒无任何字节即中止并按断线走退避
+    rationale: 0.4.3 起服务端约 6 秒轮换、旧版每 20 秒发保活注释，45 秒静默足以判定半开连接（换网、休眠、NAT 丢弃），否则状态会停在在线而数据陈旧；与 Android 端 HttpSocket 读超时的做法一致
+alternatives:
+  - option: 选用 Lit 实现面板
+    reason: shadow DOM 让 Playwright 与 happy-dom 断言需要额外穿透与异步等待，装饰器需额外 TypeScript 配置，且与设计 token 的全局样式共享更繁琐，收益不抵测试成本
+  - option: 渲染页直接 fetch DS-Bot（同源代理或放开 CORS）
+    reason: cookie 与凭据会进入渲染进程，违反已确认的 ipc-api-boundary 与 auth-cookie-and-host，渲染页还能越权调用任意写端点
+  - option: 开发期入口用环境变量或打包时剔除 pixel.html
+    reason: 环境变量在正式包中同样可被设置，门控需额外依赖打包判定；剔除文件要改 electron-builder 配置且 cutover 时还要撤回，二者都不比启动参数加 isPackaged 判定更易锁定
+  - option: 在 tech/dsbot-api 新增机器可读端点清单再生成白名单
+    reason: 需要改写既有登记标准的结构并同步 Android 与原生端约定，超出本变更范围；按名检索已是 endpoint-rules-standalone 规定的判定标准
+risks:
+  - Electron net 对主进程 POST 是否自动附加 Origin 需实测；若附加，须在请求层显式剥离并由 e2e 断言 fake dsh 未收到 Origin，否则真实 dsh 会回 403
+  - net.request 在 redirect manual 下由 dsh 302 下发的 Set-Cookie 是否写入分区需实测；若不写入，改为在 redirect 事件中读取响应头并经 session.cookies.set 写入，且全程不记录 cookie 值
+  - SSE 在 Electron net 上的分块读取与半帧处理易出错；帧解析器与游标推进独立为纯逻辑并以分块边界穷举单测（参照 lesson sse-afbe33 与 http-chunked-27be03）
+  - 新增 .tsx 文件若不进覆盖率范围会绕过 80% 门槛；须同时改 vitest 配置与 config.yaml 的覆盖率 include，面板逻辑尽量拆成 .ts 纯函数
+  - 对真实 0.4.7 的验收只做只读：hello、update-check、state 与 feed，不调用任何写端点；取样夹具须脱敏后才入库

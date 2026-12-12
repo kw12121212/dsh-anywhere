@@ -1,8 +1,17 @@
 {
   "extends": "../../tsconfig.json",
   "compilerOptions": {
-    "lib": ["ES2023", "DOM"],
-    "types": []
+    "lib": [
+      "ES2023",
+      "DOM"
+    ],
+    "types": [],
+    "jsx": "react-jsx",
+    "jsxImportSource": "preact"
   },
-  "include": ["src/**/*.ts"]
+  "include": [
+    "src/**/*.ts",
+    "pixel/**/*.ts",
+    "pixel/**/*.tsx"
+  ]
 }

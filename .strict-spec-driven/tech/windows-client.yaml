@@ -25,8 +25,8 @@ rules:
       - 依赖 WinUI 3、Microsoft.UI.Xaml、WinRT、DPAPI、HttpClient、文件对话框或 AppInstance 单实例激活的装配与界面代码
   windows-core-tests-in-regression:
     strength: MUST
-    statement: windows/Core 的测试必须以 dotnet test windows/Core 接入 config.yaml review_evidence.project_regression.command 的完整回归命令（仅依赖 .NET 10 SDK，Linux 与 Windows 均可直接执行，不依赖 Windows App SDK 或 WinUI）；C# 代码不设覆盖率门槛（review_evidence.coverage.scope 维持 src/**/*.ts 与 scripts/**/*.mts）。
-    rationale: 纯 BCL Core 测试进本地回归能在跨平台开发机拦截协议与版本公式回退，同时维持 Node 覆盖率门禁口径不被非 Node 代码稀释或破坏。
+    statement: windows/Core 的测试必须以 dotnet test windows/Core 接入 config.yaml review_evidence.project_regression.command 的完整回归命令（仅依赖 .NET 10 SDK，Linux 与 Windows 均可直接执行，不依赖 Windows App SDK 或 WinUI）；C# 代码不设覆盖率门槛（review_evidence.coverage.scope 只覆盖 Node 侧的 TypeScript 源码与 scripts/**/*.mts，不纳入 C#）。
+    rationale: 纯 BCL Core 测试进本地回归能在跨平台开发机拦截协议与版本公式回退，同时维持 Node 覆盖率门禁口径不被非 Node 代码稀释或破坏；electron-office-connect 把 src/**/*.tsx 纳入 Node 覆盖率范围后，本条改为按语言而非逐条 glob 表述。
     enforcement:
       method: test
       detail: config.yaml 回归命令逐字包含 dotnet test windows/Core，由 scripts/workflows.test.mts 断言锁定；门禁实际执行作为归档证据

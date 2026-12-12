@@ -1,0 +1,55 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-connect
+sections:
+  Implementation:
+    fixtures-and-fake-dsh:
+      text: 对真实 DS-Bot 0.4.7 只读取样 hello、update-check、state（全量与 since unchanged）与 feed 帧，脱敏后补入 testdata/dsbot（已有夹具可复用则复用并在来源中注明）；e2e/fake-dsh.ts 扩展 POST /api/bot 的 hello、update-check、state 与 GET /api/bot/feed，记录请求头供断言 Origin 与 Host
+      status: complete
+    dsbot-core-logic:
+      text: 'src/main/dsbot/ 纯逻辑：基准地址去尾部斜杠拼 /api/ 子路径、405 加 Allow: GET, HEAD 判路径缺陷、401 会话失效与 403 Host/Origin 被拒分类、bot/not-found Unknown endpoint 判此远端版本不支持、hello capabilities 解析与 LEGACY/api 降级、update-check 版本与基准比对、state 全量加 since 与 live 合并与 unchanged 零负载、running 与 speaking 三种形态归一；错误一律固定哨兵文本'
+      status: complete
+    sse-feed-logic:
+      text: src/main/dsbot/ SSE 帧解析与续传：只在帧派发后推进 Last-Event-ID 游标（半帧不推进、含控制字符不发）、rotate 注释或存活不少于 1 秒带 id 正常关流按轮换立即重连、其余按指数退避（1s 起上限 60s，新连接首帧后重置）、旧代际迟到帧丢弃、revision/live 事件触发单飞 state 增量
+      status: complete
+    main-connection-wiring:
+      text: Electron 适配层：persist:dsh 分区 net.request（useSessionCookies、redirect manual、不带 Origin）发 POST /api/bot 与 feed GET；开发期入口下初始化与设置保存的带 token 地址由主进程换取 dsh-auth cookie 后丢弃；连接状态机（连接中、在线、重连中、会话失效、被拒）驱动同步并经单一推送通道下发快照；窗口关闭时作废控制器
+      status: complete
+    ipc-whitelist-generator:
+      text: scripts/pixel-ipc-whitelist.mts（-h/--help 零副作用；默认校验、--write 写出）：读取源码消费端点清单（hello、update-check、state、feed），逐个在 tech/dsbot-api.yaml 按名检索登记规则，全部命中才生成入库文件；主进程白名单 IPC 处理函数先做 ipc-sender-validation 再校验端点名与参数形状，未登记端点以哨兵错误拒绝
+      status: complete
+    dev-entry-and-preload:
+      text: pixelEntryEnabled(isPackaged, argv) 纯函数门控（--dsh-pixel-office，仅未打包）；electron.vite.config 增加 pixel.html 渲染入口与独立 preload 入口；主窗口按门控加载像素页并挂像素 preload；按 electron-vite 实际用法确认 npm run dev 透传该参数的写法并记在代码注释
+      status: complete
+    preact-status-panel:
+      text: 以 npm install --registry=https://registry.npmjs.org 引入 preact 到 devDependencies；src/renderer/tsconfig.json 配置 jsx react-jsx 与 jsxImportSource preact；Preact 连接状态面板显示连接中、在线、重连中、会话失效（含打开设置）、Host 或 Origin 被拒、版本提示、团队 Bot/群/分组计数与 feed 最近事件时间；中英双语文案表、状态带文字不只靠颜色、仅图标元素有可读名称
+      status: complete
+    coverage-scope-tsx:
+      text: vitest.config 的 include 与 coverage.include 增加 src/**/*.tsx 与 *.test.tsx，并经 strict-spec-cli config-edit 把 src/**/*.tsx 加入 review_evidence 覆盖率 include（排除 *.test.tsx）；面板派生逻辑尽量放在 .ts 纯函数
+      status: complete
+  Testing:
+    unit-tests:
+      text: Vitest：路径拼接与 405 识别、401/403/not-found 分类、hello 与 LEGACY 降级、版本提示、since 与 unchanged、running/speaking 归一、SSE 分块边界穷举与游标、轮换与退避代际、白名单生成拒绝未登记端点与生成文件一致、IPC 处理函数拒绝未登记端点与非本地发送方、门控在打包模式恒关闭、错误不含 token、面板中英文案与状态渲染
+      status: complete
+      command: npm run typecheck && npm run test:coverage
+    e2e-dev-entry:
+      text: Playwright：带 --dsh-pixel-office 启动并经 fake dsh 完成 token 初始化，像素页显示在线与团队计数，feed 事件后计数更新；fake dsh 收到的请求无 Origin、Host 为受信地址；像素页 document.cookie 为空且 window 上无 cookie/token 与既有 dsh 对象；fake dsh 回 401 时显示会话失效；不带参数时主窗口仍加载远程页
+      status: complete
+      command: npm run build && npm run test:e2e
+    whitelist-check:
+      text: 生成脚本校验模式通过，生成结果与 tech/dsbot-api 登记一致
+      status: complete
+      command: node scripts/pixel-ipc-whitelist.mts
+  Verification:
+    real-remote-acceptance:
+      text: 带 --dsh-pixel-office 的开发期入口连接真实 DS-Bot 0.4.7（地址经 journal 获取且不打印 token）：显示在线、版本与团队计数，feed 至少完成一次轮换重连；只读，不调用任何写端点；截图留证据
+      status: complete
+    lockfile-and-standards:
+      text: 核对 package-lock.json 的 resolved 全部为 registry.npmjs.org、preact 位于 devDependencies；核对 electron-layout-security 四条新规则与 frontend-dependencies 新规则均有对应测试或审查证据
+      status: complete
+    full-regression:
+      text: 完整回归命令通过（config.yaml review_evidence.project_regression.command），经 evidence-run 记录
+      status: complete
+      command: strict-spec-cli evidence-run electron-office-connect

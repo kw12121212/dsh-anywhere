@@ -15,7 +15,13 @@ import {
   saveDiagEndpoint
 } from './diagnostics-store'
 import { DiagnosticsRuntime, type DiagSendOutcome } from './diagnostics-runtime'
-import { URLValidationError, redactURL } from './url-validation'
+import { URLValidationError, hasToken, redactURL } from './url-validation'
+import { DsbotConnection } from './dsbot/connection'
+import { exchangeToken, openFeed, post } from './dsbot/transport'
+import type { RequestFactory, TransportRequest } from './dsbot/transport'
+import { PIXEL_CHANNELS } from './pixel-channels'
+import { pixelEntryEnabled, pixelEntryURL } from './pixel-entry'
+import { registerPixelIpc } from './pixel-ipc'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
 import { Navigator } from './navigator'
 import { isRemotePermissionAllowed } from './permissions'
@@ -37,6 +43,9 @@ import {
 } from './window'
 
 let navigator: Navigator | null = null
+// 像素办公室开发期入口（pixel-dev-entry-gated）：只在未打包且带 --dsh-pixel-office 时开启。
+const pixelMode = pixelEntryEnabled(app.isPackaged, process.argv)
+let pixelConnection: DsbotConnection | null = null
 let mainWindow: BrowserWindow | null = null
 let diagRuntime: DiagnosticsRuntime | null = null
 const activator = new SingleInstanceActivator()
@@ -127,7 +136,8 @@ function saveFailure(err: unknown): SaveResult {
 }
 
 function createMainWindow(): void {
-  const window = new BrowserWindow(createMainWindowOptions(join(__dirname, '../preload/index.js')))
+  const preload = pixelMode ? '../preload/pixel.js' : '../preload/index.js'
+  const window = new BrowserWindow(createMainWindowOptions(join(__dirname, preload)))
   mainWindow = window
   // 窗口标题固定为应用名，不随本地页面标题变化。
   window.on('page-title-updated', (event) => event.preventDefault())
@@ -180,6 +190,11 @@ function createMainWindow(): void {
   local.on('render-process-gone', (_event, details) => {
     diagRuntime?.reportRenderCrash({ type: 'local', reason: details.reason, exitCode: details.exitCode })
   })
+
+  if (pixelMode) {
+    wirePixelWindow(window)
+    return
+  }
 
   const remote = new WebContentsView(createRemoteViewOptions())
   let remoteShown = false
@@ -254,6 +269,51 @@ function createMainWindow(): void {
   void nav.open()
 }
 
+// wirePixelWindow 让主窗口显示像素办公室开发期页面：DS-Bot 请求全部由主进程经与远程视图共用的
+// persist:dsh 会话分区发出（dsbot-requests-main-process-only），页面只收到连接快照。
+function wirePixelWindow(window: BrowserWindow): void {
+  const local = window.webContents
+  const configPath = join(app.getPath('userData'), CONFIG_FILE_NAME)
+  const remoteSession = session.fromPartition(SESSION_PARTITION)
+  const create: RequestFactory = (options) =>
+    net.request({
+      method: options.method,
+      url: options.url,
+      session: remoteSession,
+      useSessionCookies: true,
+      redirect: 'manual'
+    }) as unknown as TransportRequest
+  const connection = new DsbotConnection({
+    loadBase: () => {
+      const config = loadConfig(configPath)
+      return config.status === 'ok' ? config.url : null
+    },
+    post: (base, endpoint, payload) => post(create, base, endpoint, payload),
+    openFeed: (base, lastEventId, callbacks) => openFeed(create, base, lastEventId, callbacks),
+    exchangeToken: (raw) => exchangeToken(create, raw),
+    emit: (snapshot) => {
+      if (!local.isDestroyed()) {
+        local.send(PIXEL_CHANNELS.snapshot, snapshot)
+      }
+    }
+  })
+  pixelConnection = connection
+  window.on('closed', () => {
+    connection.dispose()
+    if (pixelConnection === connection) {
+      pixelConnection = null
+    }
+    if (mainWindow === window) {
+      mainWindow = null
+    }
+    app.quit()
+  })
+  local.loadURL(pixelEntryURL(app.isPackaged, process.env['ELECTRON_RENDERER_URL'])).catch(() => {
+    console.error('failed to load pixel page')
+  })
+  void connection.start()
+}
+
 // 先预热 Web 全局，避免第一个 app:// 请求触发 undici 懒加载竞态（见 web-globals.ts）。
 warmUpWebGlobals()
 
@@ -307,7 +367,11 @@ if (app.requestSingleInstanceLock()) {
         } catch (err) {
           return saveFailure(err)
         }
-        navigator?.openRemote(raw)
+        if (pixelConnection !== null) {
+          void pixelConnection.adoptURL(raw, hasToken(raw))
+        } else {
+          navigator?.openRemote(raw)
+        }
         return { ok: true }
       },
       getSettingsURL: () => {
@@ -325,6 +389,11 @@ if (app.requestSingleInstanceLock()) {
           clean = saveConfig(configPath, raw)
         } catch (err) {
           return saveFailure(err)
+        }
+        if (pixelConnection !== null) {
+          // 像素开发期入口：保存后由主进程换取会话（带 token 时）并重新连接，不加载远程网页。
+          void pixelConnection.adoptURL(raw, hasToken(raw))
+          return { ok: true }
         }
         if (
           shouldOpenRemoteAfterSettingsSave({
@@ -356,9 +425,18 @@ if (app.requestSingleInstanceLock()) {
         diagQueue.clear()
       }
     })
+    if (pixelMode) {
+      registerPixelIpc(ipcMain, {
+        allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
+        call: (endpoint, payload) => pixelConnection?.call(endpoint, payload) ?? Promise.resolve({ ok: false, reason: 'network' }),
+        getSnapshot: () => pixelConnection?.snapshot() ?? DsbotConnection.initialSnapshot(),
+        retry: () => void pixelConnection?.start(),
+        openSettings
+      })
+    }
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(
-        buildMenuTemplate({ reload: () => void navigator?.open(), openSettings, showAbout })
+        buildMenuTemplate({ reload: () => void (pixelConnection?.start() ?? navigator?.open()), openSettings, showAbout })
       )
     )
     createMainWindow()

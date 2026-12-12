@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 
 // 与 dsh web 会话失效时返回的正文一致。
 export const EXPIRED_TEXT = 'dsh web authentication required; reopen the URL printed by dsh web.\n'
@@ -12,13 +14,45 @@ export interface RequestRecord {
   cookie: 'valid' | 'invalid' | 'none'
 }
 
+// ApiRecord 记录 /api/bot 与 /api/bot/feed 请求的端点与关键请求头，供断言不带 Origin、Host 为受信地址。
+export interface ApiRecord {
+  method: string
+  path: string
+  endpoint: string | null
+  origin: string | undefined
+  host: string | undefined
+  lastEventId: string | undefined
+}
+
+// FakeTeam 是 state 应答中的团队数据；形态取 testdata/dsbot/state-full.json 的真实脱敏结构。
+export interface FakeTeam {
+  bots: unknown[]
+  rooms: unknown[]
+  sections: unknown[]
+  agents: unknown[]
+}
+
+const DSBOT_FIXTURES = join(__dirname, '..', 'testdata', 'dsbot')
+const FEED_BOOT = '00000000-0000-4000-8000-000000000047'
+
 // FakeDsh 模拟 dsh web 的启动令牌流程：带有效 token 的请求签发 HttpOnly、SameSite=Strict 会话 cookie
 // 并 302 到去掉 token 的地址；没有有效会话时返回 401 与固定正文；/status/502 返回带正文的 502，/status/502-empty 返回正文为空的 502。
+//
+// DS-Bot 部分（像素办公室开发期入口用）：POST /api/bot 的 hello、update-check、state 应答取
+// testdata/dsbot 的真实脱敏夹具（hello.json、update-check-047.json、state-unchanged.json 的形态），
+// GET /api/bot/feed 先发带 id 的 hello 帧并保持连接，pushFeed 向在役连接推帧；未持有效会话时 401，
+// apiStatus 可强制下一次起的 /api/bot 应答为指定状态（如 403）。
 export class FakeDsh {
   readonly requests: RequestRecord[] = []
+  readonly apiRequests: ApiRecord[] = []
   private readonly sessions = new Set<string>()
+  private readonly feeds = new Set<ServerResponse>()
   private server: Server | null = null
   private port = 0
+  private revision = 100
+  private feedSeq = 0
+  private team: FakeTeam = { bots: [], rooms: [], sections: [], agents: [] }
+  private forcedApiStatus: number | null = null
 
   get baseURL(): string {
     return `http://127.0.0.1:${this.port}/`
@@ -34,7 +68,34 @@ export class FakeDsh {
     this.port = (server.address() as AddressInfo).port
   }
 
+  // setTeam 替换团队数据并推进 revision；已打开的 feed 连接收到 revision 事件。
+  setTeam(team: FakeTeam): void {
+    this.team = team
+    this.revision += 1
+    this.pushFeed('revision', { revision: this.revision })
+  }
+
+  // apiStatus 让后续 /api/bot 与 feed 请求直接返回该 HTTP 状态（null 恢复正常）。
+  apiStatus(status: number | null): void {
+    this.forcedApiStatus = status
+  }
+
+  pushFeed(event: string, data: unknown): void {
+    this.feedSeq += 1
+    for (const res of this.feeds) {
+      res.write(`id: ${FEED_BOOT}:${this.feedSeq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`)
+    }
+  }
+
+  get openFeeds(): number {
+    return this.feeds.size
+  }
+
   async stop(): Promise<void> {
+    for (const res of this.feeds) {
+      res.destroy()
+    }
+    this.feeds.clear()
     const server = this.server
     this.server = null
     if (server !== null) {
@@ -52,6 +113,10 @@ export class FakeDsh {
     const url = new URL(req.url ?? '/', this.baseURL)
     const session = /(?:^|;\s*)dsh_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     const valid = session !== undefined && this.sessions.has(session)
+    if (url.pathname.startsWith('/api/')) {
+      this.handleApi(req, res, url, valid)
+      return
+    }
     const token = url.searchParams.get('token')
     url.searchParams.delete('token')
     this.requests.push({
@@ -93,4 +158,80 @@ export class FakeDsh {
 <a id="port" href="http://127.0.0.1:${this.port === 1 ? 2 : 1}/">port</a>
 <a id="file" href="file:///etc/passwd">file</a>`)
   }
+
+  private handleApi(req: IncomingMessage, res: ServerResponse, url: URL, valid: boolean): void {
+    const record: ApiRecord = {
+      method: req.method ?? '',
+      path: url.pathname,
+      endpoint: null,
+      origin: req.headers.origin,
+      host: req.headers.host,
+      lastEventId: typeof req.headers['last-event-id'] === 'string' ? req.headers['last-event-id'] : undefined
+    }
+    if (this.forcedApiStatus !== null) {
+      this.apiRequests.push(record)
+      res.writeHead(this.forcedApiStatus, { 'Content-Type': 'text/plain' })
+      res.end('forbidden')
+      return
+    }
+    if (!valid) {
+      this.apiRequests.push(record)
+      res.writeHead(401, { 'Content-Type': 'text/plain' })
+      res.end(EXPIRED_TEXT)
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/api/bot/feed') {
+      this.apiRequests.push(record)
+      res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
+      this.feedSeq += 1
+      const hello = { revision: this.revision, api: 1, boot: FEED_BOOT, seq: 1, resumed: false, feedSeq: this.feedSeq }
+      res.write(`id: ${FEED_BOOT}:${this.feedSeq}\nevent: hello\ndata: ${JSON.stringify(hello)}\n\n`)
+      this.feeds.add(res)
+      res.on('close', () => this.feeds.delete(res))
+      return
+    }
+    if (req.method !== 'POST' || url.pathname !== '/api/bot') {
+      this.apiRequests.push(record)
+      res.writeHead(405, { Allow: 'GET, HEAD' })
+      res.end()
+      return
+    }
+    let body = ''
+    req.on('data', (chunk: Buffer) => {
+      body += chunk.toString('utf8')
+    })
+    req.on('end', () => {
+      let envelope: { endpoint?: unknown; payload?: { since?: unknown } } = {}
+      try {
+        envelope = JSON.parse(body) as typeof envelope
+      } catch {
+        // 非 JSON 信封按未知端点处理。
+      }
+      record.endpoint = typeof envelope.endpoint === 'string' ? envelope.endpoint : null
+      this.apiRequests.push(record)
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(this.answer(record.endpoint, envelope.payload)))
+    })
+  }
+
+  private answer(endpoint: string | null, payload: { since?: unknown } | undefined): unknown {
+    if (endpoint === 'hello') {
+      const hello = fixture('hello.json') as { value: Record<string, unknown> }
+      return { ok: true, value: { ...hello.value, boot: FEED_BOOT, revision: this.revision } }
+    }
+    if (endpoint === 'update-check') {
+      return fixture('update-check-047.json')
+    }
+    if (endpoint === 'state') {
+      if (payload?.since === this.revision) {
+        return { ok: true, value: { revision: this.revision, unchanged: true, liveKey: `${FEED_BOOT}:1` } }
+      }
+      return { ok: true, value: { revision: this.revision, liveKey: `${FEED_BOOT}:1`, ...this.team } }
+    }
+    return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }
+  }
+}
+
+function fixture(name: string): unknown {
+  return JSON.parse(readFileSync(join(DSBOT_FIXTURES, name), 'utf8')) as unknown
 }

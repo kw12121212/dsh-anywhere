@@ -1,0 +1,6 @@
+[
+  { "endpoint": "hello", "rule": "hello-capabilities", "kind": "post", "payloadKeys": ["api"] },
+  { "endpoint": "update-check", "rule": "version-baseline-and-degrade", "kind": "post", "payloadKeys": [] },
+  { "endpoint": "state", "rule": "incremental-sync", "kind": "post", "payloadKeys": ["since", "live"] },
+  { "endpoint": "feed", "rule": "feed-rotation-resume-043", "kind": "sse", "payloadKeys": [] }
+]

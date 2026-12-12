@@ -1,0 +1,126 @@
+import { describe, expect, it } from 'vitest'
+import type { ApiResult } from './dsbot/api'
+import type { ConnectionSnapshot } from './dsbot/connection'
+import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
+import type { IpcEvent } from './ipc'
+import { PIXEL_CHANNELS, registerPixelIpc, validCall } from './pixel-ipc'
+
+const mainFrame = (url: string): IpcEvent => ({ senderFrame: { url, parent: null } })
+const local = mainFrame('app://local/pixel.html')
+
+const SNAPSHOT: ConnectionSnapshot = {
+  status: 'online',
+  capabilityMode: 'declared',
+  versionHint: null,
+  counts: { bots: 1, rooms: 0, sections: 0, agents: 0 },
+  revision: 1,
+  lastEventAt: null
+}
+
+function setup(answer: ApiResult = { ok: true, value: { revision: 1 } }) {
+  const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+  const calls = { call: [] as [string, unknown][], retries: 0, settings: 0 }
+  registerPixelIpc(
+    { handle: (channel, listener) => handlers.set(channel, listener) },
+    {
+      allowedOrigins: ['app://local'],
+      call: (endpoint, payload) => {
+        calls.call.push([endpoint, payload])
+        return Promise.resolve(answer)
+      },
+      getSnapshot: () => SNAPSHOT,
+      retry: () => calls.retries++,
+      openSettings: () => calls.settings++
+    }
+  )
+  const invoke = (channel: string, event: IpcEvent, ...args: unknown[]): unknown => {
+    const handler = handlers.get(channel)
+    if (handler === undefined) {
+      throw new Error(`no handler ${channel}`)
+    }
+    return handler(event, ...args)
+  }
+  return { handlers, calls, invoke }
+}
+
+describe('validCall（dsbot-ipc-generated-whitelist）', () => {
+  it('白名单内的可调用端点与允许的参数键通过', () => {
+    expect(validCall('state', { since: 3, live: 'b:1' })).toBe(true)
+    expect(validCall('hello', { api: [1] })).toBe(true)
+    expect(validCall('update-check', {})).toBe(true)
+  })
+
+  it('未登记端点、SSE 端点、非字符串端点被拒', () => {
+    expect(validCall('send', {})).toBe(false)
+    expect(validCall('feed', {})).toBe(false)
+    expect(validCall(42, {})).toBe(false)
+  })
+
+  it('非普通对象参数、多余参数键、嵌套对象与超长参数被拒', () => {
+    expect(validCall('state', null)).toBe(false)
+    expect(validCall('state', [])).toBe(false)
+    expect(validCall('state', new Map())).toBe(false)
+    expect(validCall('state', { since: 1, cookie: 'x' })).toBe(false)
+    expect(validCall('state', { since: { $gt: 1 } })).toBe(false)
+    expect(validCall('hello', { api: [[1]] })).toBe(false)
+    expect(validCall('state', { since: Number.NaN })).toBe(false)
+    expect(validCall('state', { live: 'x'.repeat(5000) })).toBe(false)
+  })
+
+  it('白名单只来自生成文件，每项都有登记规则', () => {
+    expect(IPC_WHITELIST.map((e) => e.endpoint)).toEqual(['hello', 'update-check', 'state', 'feed'])
+    for (const entry of IPC_WHITELIST) {
+      expect(entry.rule).toMatch(/^[a-z0-9-]+$/)
+    }
+  })
+})
+
+describe('registerPixelIpc', () => {
+  it('注册全部像素通道', () => {
+    expect([...setup().handlers.keys()].sort()).toEqual(
+      [PIXEL_CHANNELS.call, PIXEL_CHANNELS.getSnapshot, PIXEL_CHANNELS.retry, PIXEL_CHANNELS.openSettings].sort()
+    )
+  })
+
+  it('白名单调用转交主进程并返回值', async () => {
+    const { calls, invoke } = setup()
+    await expect(invoke(PIXEL_CHANNELS.call, local, 'state', { since: 1 })).resolves.toEqual({ ok: true, value: { revision: 1 } })
+    expect(calls.call).toEqual([['state', { since: 1 }]])
+  })
+
+  it('未登记端点以固定哨兵拒绝且不发请求', async () => {
+    const { calls, invoke } = setup()
+    await expect(invoke(PIXEL_CHANNELS.call, local, 'send', { text: 'hi' })).resolves.toEqual({
+      ok: false,
+      reason: 'not-allowed',
+      error: '该调用不在允许范围内'
+    })
+    expect(calls.call).toHaveLength(0)
+  })
+
+  it('失败结果只带原因与固定文本', async () => {
+    const { invoke } = setup({ ok: false, reason: 'auth-expired' })
+    await expect(invoke(PIXEL_CHANNELS.call, local, 'hello', {})).resolves.toEqual({ ok: false, reason: 'auth-expired', error: 'DSH 会话已失效' })
+  })
+
+  it('非本地来源、子 frame 与参数个数不符被拒', async () => {
+    const { calls, invoke } = setup()
+    await expect(invoke(PIXEL_CHANNELS.call, mainFrame('https://dsh.example.test/'), 'state', {})).rejects.toThrow()
+    await expect(invoke(PIXEL_CHANNELS.call, { senderFrame: { url: 'app://local/pixel.html', parent: {} } }, 'state', {})).rejects.toThrow()
+    await expect(invoke(PIXEL_CHANNELS.call, local, 'state')).rejects.toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.getSnapshot, mainFrame('https://dsh.example.test/'))).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.retry, local, 'x')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.openSettings, { senderFrame: null })).toThrow()
+    expect(calls.call).toHaveLength(0)
+    expect(calls.retries).toBe(0)
+    expect(calls.settings).toBe(0)
+  })
+
+  it('快照、重试与打开设置', () => {
+    const { calls, invoke } = setup()
+    expect(invoke(PIXEL_CHANNELS.getSnapshot, local)).toEqual(SNAPSHOT)
+    invoke(PIXEL_CHANNELS.retry, local)
+    invoke(PIXEL_CHANNELS.openSettings, local)
+    expect(calls).toMatchObject({ retries: 1, settings: 1 })
+  })
+})
