@@ -134,7 +134,7 @@ test.describe('像素办公室开发期入口', () => {
     const probe = await page.evaluate(async () => {
       const api = (window as unknown as { dshPixel: Record<string, (...args: unknown[]) => Promise<unknown>> }).dshPixel
       const state = (await api['call']?.('state', {})) as { ok: boolean; value?: { revision?: unknown } }
-      const send = await api['call']?.('send', { text: 'hi' })
+      const send = await api['call']?.('unregistered-endpoint', { text: 'hi' })
       const feed = await api['call']?.('feed', {})
       const snapshot = await api['getSnapshot']?.()
       return {
@@ -384,8 +384,9 @@ test.describe('像素办公室开发期入口', () => {
     // 进入「平台组」（room-1）触发 markRead
     await page.getByTestId('room-cell').first().click()
     await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
-    // markRead 不触发 DS-Bot 请求
-    expect(fake.apiRequests.length).toBe(before)
+    // markRead 本身不触发 DS-Bot 请求；进入房间仅由 ChatPanel 发起只读 room-chat/chat 拉取
+    const added = fake.apiRequests.slice(before)
+    expect(added.every((r) => r.endpoint === 'room-chat' || r.endpoint === 'chat')).toBe(true)
 
     // 验证重启前已落盘到 pixel-unread.json（按 hostKey 即 origin 隔离）
     const onDisk = JSON.parse(readFileSync(join(userDataDir, 'pixel-unread.json'), 'utf8')) as Record<string, string[]>

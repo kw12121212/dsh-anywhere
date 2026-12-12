@@ -131,5 +131,129 @@ export const STATUS_NAMES: Record<'zh' | 'en', Record<string, string>> = {
 /** 开放工位区的楼层名。 */
 export const OPEN_FLOOR_NAME: Record<'zh' | 'en', string> = { zh: '开放工位区', en: 'Open desks' }
 
+export interface ChatStrings {
+  loadEarlier: string
+  earliest: string
+  empty: string
+  inputPlaceholder: string
+  send: string
+  sending: string
+  awaiting: string
+  failed: string
+  retry: string
+  remove: string
+  newMessages: (n: number) => string
+  jumpBottom: string
+  newPart: string
+  stats: string
+  exchange: string
+  close: string
+  readOnlyHint: string
+  statsEmpty: string
+  exchangeEmpty: string
+  you: string
+  partLabel: (idx: number) => string
+  fallbackMember: string
+  unknownError: string
+  systemEvent: string
+  eventLabels: Record<string, string>
+  failureLabels: Record<string, string>
+}
+
+export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
+  zh: {
+    loadEarlier: '加载更早',
+    earliest: '已到最早',
+    empty: '暂无消息',
+    inputPlaceholder: '输入消息…',
+    send: '发送',
+    sending: '发送中',
+    awaiting: '已发送等待确认',
+    failed: '未发送',
+    retry: '点按重试',
+    remove: '删除',
+    newMessages: (n) => `${n} 条新消息`,
+    jumpBottom: '回到最新',
+    newPart: '新建分段',
+    stats: '运行统计',
+    exchange: 'Bot 间消息',
+    close: '关闭',
+    readOnlyHint: '此 DSH 为只读',
+    statsEmpty: '暂无运行统计',
+    exchangeEmpty: '暂无 Bot 间消息',
+    you: '我',
+    partLabel: (idx) => `分段 ${idx + 1}`,
+    fallbackMember: '某个 Bot',
+    unknownError: '未知错误',
+    systemEvent: '系统事件',
+    eventLabels: {
+      done: '本轮已完成',
+      stopped: '本轮已停止',
+      working: '成员处理中',
+      approval: '等待用户审批',
+      failed: '本轮失败',
+      missed: '未收到回复',
+      lookup: '正在查阅上下文',
+      resumed: '已恢复继续',
+      cut: '已切入新分段'
+    },
+    failureLabels: {
+      CONTEXT_WINDOW_EXCEEDED: '上下文长度超限',
+      RATE_LIMITED: '请求频率受限',
+      QUOTA_EXCEEDED: '额度已用尽',
+      AUTH_FAILED: '鉴权失败',
+      NETWORK_ERROR: '网络异常',
+      'bot/unavailable': '服务暂不可用',
+      'bot/read-only': '此 DSH 为只读'
+    }
+  },
+  en: {
+    loadEarlier: 'Load earlier',
+    earliest: 'Beginning of history',
+    empty: 'No messages yet',
+    inputPlaceholder: 'Type a message...',
+    send: 'Send',
+    sending: 'Sending',
+    awaiting: 'Sent, awaiting confirmation',
+    failed: 'Not sent',
+    retry: 'Tap to retry',
+    remove: 'Delete',
+    newMessages: (n) => `${n} new message${n === 1 ? '' : 's'}`,
+    jumpBottom: 'Jump to latest',
+    newPart: 'New part',
+    stats: 'Run stats',
+    exchange: 'Bot exchanges',
+    close: 'Close',
+    readOnlyHint: 'This DSH is read-only',
+    statsEmpty: 'No run stats available',
+    exchangeEmpty: 'No bot exchanges yet',
+    you: 'You',
+    partLabel: (idx) => `Part ${idx + 1}`,
+    fallbackMember: 'Some Bot',
+    unknownError: 'Unknown error',
+    systemEvent: 'System event',
+    eventLabels: {
+      done: 'Round completed',
+      stopped: 'Round stopped',
+      working: 'Member working',
+      approval: 'Waiting for approval',
+      failed: 'Round failed',
+      missed: 'Reply missed',
+      lookup: 'Looking up context',
+      resumed: 'Resumed',
+      cut: 'Cut to new part'
+    },
+    failureLabels: {
+      CONTEXT_WINDOW_EXCEEDED: 'Context window exceeded',
+      RATE_LIMITED: 'Rate limited',
+      QUOTA_EXCEEDED: 'Quota exceeded',
+      AUTH_FAILED: 'Authentication failed',
+      NETWORK_ERROR: 'Network error',
+      'bot/unavailable': 'Service unavailable',
+      'bot/read-only': 'This DSH is read-only'
+    }
+  }
+}
+
 // 文案表就位后注入给纯视图模型（shell.ts 不能反向 import 文案表，否则循环引用）
 provideShellText({ status: STATUS_NAMES, open: OPEN_FLOOR_NAME })

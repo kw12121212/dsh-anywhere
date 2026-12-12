@@ -12,5 +12,12 @@ export const IPC_WHITELIST: readonly WhitelistEntry[] = [
   { endpoint: 'hello', rule: 'hello-capabilities', kind: 'post', payloadKeys: ['api'] },
   { endpoint: 'update-check', rule: 'version-baseline-and-degrade', kind: 'post', payloadKeys: [] },
   { endpoint: 'state', rule: 'incremental-sync', kind: 'post', payloadKeys: ['since', 'live'] },
-  { endpoint: 'feed', rule: 'feed-rotation-resume-043', kind: 'sse', payloadKeys: [] }
+  { endpoint: 'feed', rule: 'feed-rotation-resume-043', kind: 'sse', payloadKeys: [] },
+  { endpoint: 'chat', rule: 'chat-recovery-043', kind: 'post', payloadKeys: ['sessionId', 'cursor', 'deliverables'] },
+  { endpoint: 'room-chat', rule: 'live-sync-043', kind: 'post', payloadKeys: ['roomId', 'cursor', 'after', 'deliverables'] },
+  { endpoint: 'send', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['sessionId', 'roomId', 'text', 'requestId'] },
+  { endpoint: 'new-part', rule: 'chat-recovery-043', kind: 'post', payloadKeys: ['botId', 'sessionId'] },
+  { endpoint: 'bot-new-part', rule: 'chat-recovery-043', kind: 'post', payloadKeys: ['botId'] },
+  { endpoint: 'run-stats', rule: 'chat-stats-exchange-and-goal-endpoints', kind: 'post', payloadKeys: ['botId'] },
+  { endpoint: 'exchange', rule: 'chat-stats-exchange-and-goal-endpoints', kind: 'post', payloadKeys: ['a', 'b'] }
 ]

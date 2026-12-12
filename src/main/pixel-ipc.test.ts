@@ -59,7 +59,7 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
   })
 
   it('未登记端点、SSE 端点、非字符串端点被拒', () => {
-    expect(validCall('send', {})).toBe(false)
+    expect(validCall('unregistered-endpoint', {})).toBe(false)
     expect(validCall('feed', {})).toBe(false)
     expect(validCall(42, {})).toBe(false)
   })
@@ -76,7 +76,19 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
   })
 
   it('白名单只来自生成文件，每项都有登记规则', () => {
-    expect(IPC_WHITELIST.map((e) => e.endpoint)).toEqual(['hello', 'update-check', 'state', 'feed'])
+    expect(IPC_WHITELIST.map((e) => e.endpoint)).toEqual([
+      'hello',
+      'update-check',
+      'state',
+      'feed',
+      'chat',
+      'room-chat',
+      'send',
+      'new-part',
+      'bot-new-part',
+      'run-stats',
+      'exchange'
+    ])
     for (const entry of IPC_WHITELIST) {
       expect(entry.rule).toMatch(/^[a-z0-9-]+$/)
     }
@@ -98,7 +110,7 @@ describe('registerPixelIpc', () => {
 
   it('未登记端点以固定哨兵拒绝且不发请求', async () => {
     const { calls, invoke } = setup()
-    await expect(invoke(PIXEL_CHANNELS.call, local, 'send', { text: 'hi' })).resolves.toEqual({
+    await expect(invoke(PIXEL_CHANNELS.call, local, 'unregistered-endpoint', { text: 'hi' })).resolves.toEqual({
       ok: false,
       reason: 'not-allowed',
       error: '该调用不在允许范围内'

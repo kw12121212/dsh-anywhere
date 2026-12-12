@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-chat-core
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 在白名单 IPC（consumed-endpoints.json 与 ipc-whitelist.generated.ts）中接入聊天骨架所需端点：chat、room-chat、session/prompt、bot-open-part、bot-new-part、run-stats、exchange
+    - 实现不依赖 DOM 的 TS 聊天纯逻辑（src/renderer/pixel/chat.ts）：纯文本消息与历史分页（earlier 游标、room-chat tip 增量快路径与 fail-closed 回退）、chat-outbox 发送与对账语义（发送中、已发送等待确认、未发送点按重试与删除、复用 requestId、从不自动重发、预留离线排队接口）、轮次事件系统行（9 种事件与失败原因四级回退）、分段切换/新建、运行统计、Bot 间消息与离底新消息计数
+    - 实现私聊与房间共用的像素聊天组件（src/renderer/pixel/ChatPanel.tsx）并接入 Shell.tsx 房间右侧固定面板，采用系统等宽字体与整数倍字号，支持中英双语与无障碍 aria-label，聊天正文不写入日志与诊断上报
+  why:
+    - 完成 electron-office-chat 里程碑首个基础变更，使 Electron 像素版具备与经典版对等的纯文本聊天、发送箱对账、历史分页与会话控制能力，为后续富渲染、房间对象、审批卡片与离线能力提供底座
+scope:
+  in:
+    - src/main/dsbot/consumed-endpoints.json 与 scripts/pixel-ipc-whitelist.mts 重新生成 ipc-whitelist.generated.ts
+    - src/renderer/pixel/chat.ts 与 chat.test.ts：聊天状态、消息分页、outbox 发送箱与对账规则、轮次事件格式化、离线排队接口预留
+    - src/renderer/pixel/ChatPanel.tsx 与 ChatPanel.test.tsx：私聊/房间共用聊天面板，接入 Shell.tsx 房间右侧
+    - src/renderer/pixel/i18n.ts 与 pixel.css：聊天面板中英双语文案与右侧固定等宽像素风样式
+  out:
+    - Markdown 富渲染、工具步骤折叠、图片与附件收发、@提及、引用、Side chat、show_view 卡片、房间对象看板与离线存储（由后续 electron-office-* 变更承接）
+unchanged_behavior:
+  - 打包默认入口与产品身份保持 DSH Anywhere 远程网页外壳；开发期入口门控与 cookie 隔离边界不变
+  - 已冻结的像素场景 golden 快照与只读骨架导航/搜索/需要你/未读行为保持不变
+roadmap:
+  milestone: electron-office-chat
+  planned_change: electron-office-chat-core

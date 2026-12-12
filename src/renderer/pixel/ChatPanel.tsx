@@ -1,0 +1,365 @@
+// 像素办公室聊天骨架组件（electron-office-chat-core）：私聊与房间共用同一套组件。
+// 纯文本消息、历史分页、chat-outbox 发送语义、轮次事件系统行、分段切换与新建分段、运行统计与 Bot 间消息。
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import {
+  applyRoomRefresh,
+  computeNewMessageBadge,
+  createOutboxEntry,
+  decodeChatPage,
+  decodeExchanges,
+  decodeRunStats,
+  formatRoundEvent,
+  markOutboxAwaiting,
+  markOutboxFailed,
+  mergeEarlierPage,
+  reconcileOutbox,
+  resolveMember,
+  startOutboxRetry,
+  type ChatItem,
+  type ChatMode,
+  type ExchangeRecord,
+  type OutboxEntry,
+  type RosterMember,
+  type RunStatsSummary
+} from './chat'
+import { CHAT_STRINGS } from './i18n'
+import type { Lang } from './status'
+
+export interface ChatPanelProps {
+  lang: Lang
+  mode: ChatMode
+  targetId: string
+  title: string
+  readOnly: boolean
+  roster: ReadonlyMap<string, RosterMember>
+  parts?: readonly string[]
+}
+
+type Drawer = 'none' | 'stats' | 'exchange'
+
+let reqSeq = 0
+function nextRequestId(): string {
+  reqSeq += 1
+  return `px-${Date.now()}-${reqSeq}`
+}
+
+export function ChatPanel({ lang, mode, targetId, title, readOnly, roster, parts = [] }: ChatPanelProps): preact.JSX.Element {
+  const s = CHAT_STRINGS[lang]
+  const [activeSessionId, setActiveSessionId] = useState(targetId)
+  const [items, setItems] = useState<readonly ChatItem[]>([])
+  const [cursor, setCursor] = useState<unknown | null>(null)
+  const [outbox, setOutbox] = useState<readonly OutboxEntry[]>([])
+  const [draft, setDraft] = useState('')
+  const [atBottom, setAtBottom] = useState(true)
+  const [newBadge, setNewBadge] = useState(0)
+  const [drawer, setDrawer] = useState<Drawer>('none')
+  const [stats, setStats] = useState<RunStatsSummary | null>(null)
+  const [exchanges, setExchanges] = useState<readonly ExchangeRecord[]>([])
+  const tipRef = useRef<Record<string, unknown> | null>(null)
+  const listRef = useRef<HTMLDivElement | null>(null)
+  const prevLenRef = useRef(0)
+
+  useEffect(() => {
+    setActiveSessionId(targetId)
+    setItems([])
+    setCursor(null)
+    setOutbox([])
+    setNewBadge(0)
+    setDrawer('none')
+    tipRef.current = null
+    prevLenRef.current = 0
+  }, [targetId, mode])
+
+  const loadLatest = async (useTip: boolean): Promise<void> => {
+    const call = window.dshPixel?.call
+    if (!call) return
+    const endpoint = mode === 'room' ? 'room-chat' : 'chat'
+    const payload: Record<string, unknown> =
+      mode === 'room'
+        ? useTip && tipRef.current !== null
+          ? { roomId: targetId, after: tipRef.current }
+          : { roomId: targetId }
+        : { sessionId: activeSessionId }
+    const res = await call(endpoint, payload)
+    if (!res.ok) return
+    const page = decodeChatPage(res.value)
+    if (page.tip !== null) tipRef.current = page.tip
+    if (!page.incremental) setCursor(page.cursor)
+    setItems((prev) => {
+      const next = mode === 'room' ? applyRoomRefresh(prev, page) : page.items
+      setNewBadge((badge) => computeNewMessageBadge(prevLenRef.current, next.length, atBottom, badge))
+      prevLenRef.current = next.length
+      setOutbox((cur) => reconcileOutbox(cur, next, mode))
+      return next
+    })
+  }
+
+  useEffect(() => {
+    void loadLatest(false)
+  }, [activeSessionId, mode])
+
+  const loadEarlier = async (): Promise<void> => {
+    const call = window.dshPixel?.call
+    if (!call || cursor === null) return
+    const endpoint = mode === 'room' ? 'room-chat' : 'chat'
+    const payload: Record<string, unknown> =
+      mode === 'room' ? { roomId: targetId, cursor } : { sessionId: activeSessionId, cursor }
+    const res = await call(endpoint, payload)
+    if (!res.ok) return
+    const page = decodeChatPage(res.value)
+    setCursor(page.cursor)
+    setItems((prev) => mergeEarlierPage(prev, page.items))
+  }
+
+  const dispatchSend = async (entry: OutboxEntry): Promise<void> => {
+    const call = window.dshPixel?.call
+    if (!call) {
+      setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, 'offline') : e)))
+      return
+    }
+    const payload: Record<string, unknown> =
+      mode === 'room'
+        ? { roomId: targetId, text: entry.text, requestId: entry.requestId }
+        : { sessionId: activeSessionId, text: entry.text, requestId: entry.requestId }
+    const res = await call('send', payload)
+    if (res.ok) {
+      setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxAwaiting(e) : e)))
+      void loadLatest(mode === 'room')
+    } else {
+      setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, res.error ?? res.reason ?? 'error') : e)))
+    }
+  }
+
+  const handleSend = (): void => {
+    const text = draft.trim()
+    if (text.length === 0 || readOnly) return
+    // 发送后输入框立即清空（pixel-office-send-failure）
+    setDraft('')
+    const id = nextRequestId()
+    const entry = createOutboxEntry(id, id, text, items)
+    setOutbox((prev) => [...prev, entry])
+    void dispatchSend(entry)
+  }
+
+  const handleRetry = (localId: string): void => {
+    let retried: OutboxEntry | null = null
+    setOutbox((prev) =>
+      prev.map((e) => {
+        if (e.localId !== localId) return e
+        const next = startOutboxRetry(e)
+        if (next !== null) retried = next
+        return next ?? e
+      })
+    )
+    if (retried !== null) void dispatchSend(retried)
+  }
+
+  const handleRemoveOutbox = (localId: string): void => {
+    setOutbox((prev) => prev.filter((e) => e.localId !== localId))
+  }
+
+  const handleNewPart = async (): Promise<void> => {
+    const call = window.dshPixel?.call
+    if (!call || readOnly || mode !== 'chat') return
+    const res = await call('new-part', { botId: targetId, sessionId: activeSessionId })
+    const value = (res.ok ? res.value : null) as { sessionId?: string } | null
+    if (value?.sessionId) {
+      setActiveSessionId(value.sessionId)
+      return
+    }
+    if (!res.ok && res.error?.includes('Unknown endpoint')) {
+      const legacy = await call('bot-new-part', { botId: targetId })
+      const lv = (legacy.ok ? legacy.value : null) as { sessionId?: string } | null
+      if (lv?.sessionId) setActiveSessionId(lv.sessionId)
+    }
+  }
+
+  const openStats = async (): Promise<void> => {
+    setDrawer('stats')
+    const res = await window.dshPixel?.call('run-stats', { botId: targetId })
+    if (res?.ok) setStats(decodeRunStats(res.value))
+  }
+
+  const openExchange = async (): Promise<void> => {
+    setDrawer('exchange')
+    const res = await window.dshPixel?.call('exchange', {})
+    if (res?.ok) setExchanges(decodeExchanges(res.value))
+  }
+
+  const partOptions = useMemo(() => (parts.length > 0 ? parts : [activeSessionId]), [parts, activeSessionId])
+
+  return (
+    <div class="pixel-chat" data-testid="pixel-chat" data-mode={mode}>
+      <header class="pixel-chat__header">
+        <h2 class="pixel-chat__title">{title}</h2>
+        {mode === 'chat' && (
+          <div class="pixel-chat__tools">
+            {partOptions.length > 1 && (
+              <select
+                aria-label={s.partLabel(0)}
+                value={activeSessionId}
+                onChange={(e) => setActiveSessionId((e.target as HTMLSelectElement).value)}
+                data-testid="chat-part-select"
+              >
+                {partOptions.map((sid, idx) => (
+                  <option key={sid} value={sid}>
+                    {s.partLabel(idx)}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button type="button" onClick={() => void handleNewPart()} disabled={readOnly} aria-label={s.newPart} data-testid="chat-new-part">
+              {s.newPart}
+            </button>
+            <button type="button" onClick={() => void openStats()} aria-label={s.stats} data-testid="chat-stats-btn">
+              {s.stats}
+            </button>
+            <button type="button" onClick={() => void openExchange()} aria-label={s.exchange} data-testid="chat-exchange-btn">
+              {s.exchange}
+            </button>
+          </div>
+        )}
+      </header>
+
+      {drawer === 'stats' && (
+        <section class="pixel-chat__drawer" data-testid="chat-stats-drawer">
+          <div class="pixel-chat__drawer-bar">
+            <strong>{s.stats}</strong>
+            <button type="button" onClick={() => setDrawer('none')} aria-label={s.close}>
+              {s.close}
+            </button>
+          </div>
+          {stats === null ? (
+            <p>{s.statsEmpty}</p>
+          ) : (
+            <p>
+              {stats.turns} / {stats.steps} · {stats.inputTokens + stats.outputTokens} tok
+            </p>
+          )}
+        </section>
+      )}
+
+      {drawer === 'exchange' && (
+        <section class="pixel-chat__drawer" data-testid="chat-exchange-drawer">
+          <div class="pixel-chat__drawer-bar">
+            <strong>{s.exchange}</strong>
+            <button type="button" onClick={() => setDrawer('none')} aria-label={s.close}>
+              {s.close}
+            </button>
+          </div>
+          {exchanges.length === 0 ? (
+            <p>{s.exchangeEmpty}</p>
+          ) : (
+            <ul>
+              {exchanges.map((ex) => (
+                <li key={ex.id}>
+                  {ex.from} → {ex.to}: {ex.text}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      )}
+
+      <div
+        ref={listRef}
+        class="pixel-chat__list"
+        data-testid="chat-list"
+        onScroll={() => {
+          const el = listRef.current
+          if (el === null) return
+          const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 24
+          setAtBottom(nearBottom)
+          if (nearBottom) setNewBadge(0)
+        }}
+      >
+        <div class="pixel-chat__history-bar">
+          {cursor !== null ? (
+            <button type="button" onClick={() => void loadEarlier()} data-testid="chat-load-earlier">
+              {s.loadEarlier}
+            </button>
+          ) : (
+            items.length > 0 && <span class="pixel-chat__earliest">{s.earliest}</span>
+          )}
+        </div>
+
+        {items.length === 0 && outbox.length === 0 && <p class="pixel-chat__empty">{s.empty}</p>}
+
+        {items.map((item) => {
+          if (item.kind === 'event' || item.kind === 'system') {
+            return (
+              <div key={item.id} class="pixel-chat__event" data-testid="chat-event-row">
+                {formatRoundEvent(item, lang)}
+              </div>
+            )
+          }
+          const author = item.kind === 'user' ? s.you : resolveMember(roster, item, lang).name
+          return (
+            <div key={item.id} class={`pixel-chat__row pixel-chat__row--${item.kind}`} data-testid="chat-msg-row">
+              <span class="pixel-chat__author">{author}</span>
+              <span class="pixel-chat__text">{item.text}</span>
+            </div>
+          )
+        })}
+
+        {outbox.map((entry) => (
+          <div key={entry.localId} class={`pixel-chat__row pixel-chat__row--outbox pixel-chat__row--${entry.status}`} data-testid="chat-outbox-row">
+            <span class="pixel-chat__author">{s.you}</span>
+            <span class="pixel-chat__text">{entry.text}</span>
+            <span class="pixel-chat__meta">
+              {entry.status === 'sending' && s.sending}
+              {entry.status === 'awaiting' && s.awaiting}
+              {entry.status === 'failed' && s.failed}
+              {entry.status === 'failed' && (
+                <button type="button" onClick={() => handleRetry(entry.localId)} data-testid="chat-retry-btn">
+                  {s.retry}
+                </button>
+              )}
+              {(entry.status === 'failed' || entry.status === 'awaiting') && (
+                <button type="button" onClick={() => handleRemoveOutbox(entry.localId)} data-testid="chat-remove-btn">
+                  {s.remove}
+                </button>
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
+
+      {!atBottom && newBadge > 0 && (
+        <button
+          type="button"
+          class="pixel-chat__jump"
+          data-testid="chat-jump-bottom"
+          onClick={() => {
+            if (listRef.current) listRef.current.scrollTop = listRef.current.scrollHeight
+            setAtBottom(true)
+            setNewBadge(0)
+          }}
+        >
+          {s.newMessages(newBadge)} · {s.jumpBottom}
+        </button>
+      )}
+
+      <form
+        class="pixel-chat__composer"
+        onSubmit={(e) => {
+          e.preventDefault()
+          handleSend()
+        }}
+      >
+        <input
+          type="text"
+          value={draft}
+          disabled={readOnly}
+          placeholder={readOnly ? s.readOnlyHint : s.inputPlaceholder}
+          aria-label={s.inputPlaceholder}
+          onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
+          data-testid="chat-input"
+        />
+        <button type="submit" disabled={readOnly || draft.trim().length === 0} aria-label={s.send} data-testid="chat-send-btn">
+          {s.send}
+        </button>
+      </form>
+    </div>
+  )
+}

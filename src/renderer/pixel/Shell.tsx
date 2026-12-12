@@ -6,6 +6,8 @@ import type { Atlas } from '../../main/scene/atlas'
 import { buildScene, type Scene } from '../../main/scene/scene'
 import type { SceneSpec } from '../../main/scene/spec'
 import type { PixelNotice, PixelTeamPayload } from './env'
+import { ChatPanel } from './ChatPanel'
+import type { RosterMember } from './chat'
 import { SHELL_STRINGS } from './i18n'
 import { createSurface, paint } from './canvas-painter'
 import { drawFloor, type Viewport } from './draw-floor'
@@ -97,6 +99,15 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
 
   const floorName = (floorId: string): string => overview.find((r) => r.floorId === floorId)?.name ?? floorId
   const currentRoom = nav.roomId === null ? null : (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === nav.roomId)
+  const currentBot = nav.roomId === null ? null : (team?.bots as { id: string; name?: string; parts?: string[] }[] | undefined)?.find((b) => b.id === nav.roomId)
+  const roster = useMemo(() => {
+    const map = new Map<string, RosterMember>()
+    for (const bot of (team?.bots as { id: string; name?: string; color?: string }[] | undefined) ?? []) {
+      map.set(bot.id, { name: bot.name ?? bot.id, color: bot.color ?? null })
+    }
+    return map
+  }, [team])
+  const readOnly = Boolean((team as { readOnly?: boolean } | null)?.readOnly)
 
   // 快捷键：Ctrl/Cmd+K 搜索、Ctrl/Cmd+1 需要你（平台修饰键由纯函数判定）
   const mod = platform === 'darwin' ? 'metaKey' : 'ctrlKey'
@@ -272,10 +283,17 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
           <div class="pixel-floor__stage">
             <canvas ref={canvasCallback} class="pixel-floor__canvas" role="img" aria-label={s.floorViewLabel(floorName(nav.floorId ?? ''))} data-testid="floor-canvas" />
           </div>
-          {nav.level === 'room' && (
-            <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(currentRoom?.name ?? '')}>
-              <h2>{s.chatPlaceholder(currentRoom?.name ?? '')}</h2>
-              <p>{s.chatPlaceholderBody}</p>
+          {nav.level === 'room' && nav.roomId !== null && (
+            <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(currentRoom?.name ?? currentBot?.name ?? '')}>
+              <ChatPanel
+                lang={lang}
+                mode={currentRoom !== undefined ? 'room' : 'chat'}
+                targetId={nav.roomId}
+                title={currentRoom?.name ?? currentBot?.name ?? nav.roomId}
+                readOnly={readOnly}
+                roster={roster}
+                parts={currentBot?.parts ?? []}
+              />
               <ul class="pixel-floor__members" aria-label={s.memberListLabel(currentRoom?.name ?? '')}>
                 {((team?.rooms as { id: string; members?: string[] }[] | undefined)?.find((r) => r.id === nav.roomId)?.members ?? []).map((botId) => {
                   const bot = (team?.bots as { id: string; name?: string }[] | undefined)?.find((b) => b.id === botId)
