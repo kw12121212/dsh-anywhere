@@ -362,6 +362,12 @@ export class DsbotConnection {
     return this.state
   }
 
+  // base：当前连接所用的干净 harness 地址（不含 token）；未配置为 null。只读访问，
+  // 供未读存储按主机隔离取键——页面拿不到该地址，主机键只在主进程内使用。
+  baseUrl(): string | null {
+    return this.base
+  }
+
   private emitTeam(): void {
     if (!this.disposed && this.state !== null) {
       this.deps.onTeam?.(this.state)

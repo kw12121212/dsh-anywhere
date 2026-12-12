@@ -22,7 +22,7 @@ import type { RequestFactory, TransportRequest } from './dsbot/transport'
 import { PIXEL_CHANNELS } from './pixel-channels'
 import { pixelEntryEnabled, pixelEntryURL } from './pixel-entry'
 import { registerPixelIpc } from './pixel-ipc'
-import { noticePayload, teamPayload } from './pixel-readonly'
+import { createUnreadStore, hostKey, noticePayload, teamPayload } from './pixel-readonly'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
 import { Navigator } from './navigator'
 import { isRemotePermissionAllowed } from './permissions'
@@ -284,6 +284,9 @@ function wirePixelWindow(window: BrowserWindow): void {
       useSessionCookies: true,
       redirect: 'manual'
     }) as unknown as TransportRequest
+  // 未读已读按 harness 主机隔离（state-persistence 的 pixel-unread-host-isolated）：
+  // 读写只在主进程一处，页面只拿到派生结果；只读骨架不提供标记已读的写入口。
+  const unread = createUnreadStore(app.getPath('userData'))
   const connection = new DsbotConnection({
     loadBase: () => {
       const config = loadConfig(configPath)
@@ -300,7 +303,11 @@ function wirePixelWindow(window: BrowserWindow): void {
     // 只读数据订阅：payload 按 scene-read-fields 顶层键白名单构造，凭据与地址从不放入
     onTeam: (state) => {
       if (!local.isDestroyed()) {
-        local.send(PIXEL_CHANNELS.team, teamPayload(state))
+        const key = hostKey(connection.baseUrl())
+        const payload = teamPayload(state)
+        // 已读集合作为只读派生输入随团队数据一并下发：键名固定，页面据此派生未读
+        payload['readChats'] = key === null ? [] : [...unread.read(key)]
+        local.send(PIXEL_CHANNELS.team, payload)
       }
     },
     onNotice: (notice) => {
