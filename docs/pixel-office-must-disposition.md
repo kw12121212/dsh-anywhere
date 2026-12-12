@@ -21,16 +21,16 @@ Electron 像素版列的取值：「既有规格」指沿用 Electron 已有规�
 
 | 规格 | MUST 数 | 保留 | 等价替代 | 显式豁免 | 冲突 |
 |---|---|---|---|---|---|
-| windows-app | 52 | 38 | 11 | 3 | 0 |
+| windows-app | 49 | 35 | 11 | 3 | 0 |
 | macos-app | 42 | 24 | 16 | 2 | 0 |
 | android-dsbot | 97 | 54 | 34 | 8 | 1 |
-| 合计 | 191 | 116 | 61 | 13 | 1 |
+| 合计 | 188 | 113 | 61 | 13 | 1 |
 
-windows-app 一节「Electron 像素版」列的取值计数（52 条）：对等实现 22、本地自建 13、等价替代 6、既有规格 4、显式豁免 3、不适用 4。上表的保留、等价替代、显式豁免与冲突计数是改向前的处置，Windows 与 macOS 两行只作对照。
+windows-app 一节「Electron 像素版」列的取值计数（49 条）：对等实现 22、本地自建 13、等价替代 6、既有规格 4、显式豁免 3、不适用 1。上表的保留、等价替代、显式豁免与冲突计数是改向前的处置，Windows 与 macOS 两行只作对照。
 
 显式豁免与冲突对应的原规格 delta（由变更 `pixel-specs-and-tech` 登记，每条追加一个条款与一个新场景，原文与原场景保留）：
 
-- windows-app：`windows-commands-a11y-and-l10n`（①）、`windows-design-tokens-and-team-palette`（③）、`windows-chat-status-bars`（②）
+- windows-app：`windows-commands-a11y-and-l10n`（①）、`windows-design-tokens-and-team-palette`（③）、`windows-chat-status-bars`（②）——Windows 原生不再交付像素办公室，这三条的像素条款与场景由变更 `windows-pixel-retire` 撤回；表中这三行的 Electron 列豁免改由规格 `pixel-office` 承载
 - macos-app：`macos-l10n-and-a11y`（①）、`macos-prefs-apply`（③）——macOS 原生不再交付像素办公室，这两条的像素条款与场景由变更 `pixel-retarget-specs` 撤回
 - android-dsbot：`a11y-baseline`（①）、`team-prefs` 与 `phone-appearance`（③）、`capability-handshake`、`staged-attachments-043`、`chat-task-bar`、`bot-task-detail`、`inbox-and-notices-043`（②）、`needs-you-summary`（冲突）
 
@@ -89,9 +89,6 @@ windows-app 一节「Electron 像素版」列的取值计数（52 条）：对�
 | `windows-offline-media-cache` | 图片/文件分块/全文应答按源缓存离线可用 | 保留 | 对等实现：图片与附件缓存；electron-office-offline | 保留：§10：复用既有媒体缓存，不新增存储 |
 | `windows-offline-cache-management` | 设置页离线缓存占用显示与确认清除 | 保留 | 对等实现：缓存占用显示与确认清除；electron-office-offline | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
 | `windows-offline-search` | 侧栏搜索扩展本地消息索引搜索 | 保留 | 对等实现：离线消息搜索；electron-office-offline | 保留：像素办公室的搜索同样在本地消息索引里查找消息，在线与离线一致；入口为像素办公室的搜索框 |
-| `windows-pixel-office-shell` | 设置页开关切换主界面、三级导航、总览房间格与等待处理角标与未读标记、原生房间列表与成员列表为等价入口、进入即已读、离线与减少动态效果 | 保留 | 不适用：Windows 原生像素办公室要求，由 windows-pixel-retire 退役；Electron 的对应要求见规格 pixel-office | 像素办公室自身的要求（变更 windows-pixel-readonly-shell 新增）：开关关闭时经典界面照常，打开后按本条呈现 |
-| `windows-pixel-office-command-map` | 既有桌面命令表在像素办公室下的等价入口映射表 | 保留 | 不适用：Windows 原生像素办公室要求，由 windows-pixel-retire 退役；Electron 的快捷键映射由 electron-office-readonly-shell 承接 | 像素办公室自身的要求（变更 windows-pixel-readonly-shell 新增）：映射表写在本条，new-part、focus-composer 与 side-chat 三项由交付聊天面板与旁路能力的变更补入 |
-| `windows-pixel-chat-core` | 像素聊天面板：房间内部与 Bot 私聊共用同一块面板，显示文字消息与轮次事件系统行、向上翻更早的消息、发送本地行与点按重试、私聊文字经带 requestId 的 send、群文字经 session/prompt、群聊 tip 增量与整页回退、私聊命令栏（新建分段、运行统计、Bot 间消息）、非文字条目占位说明 | 保留 | 不适用：Windows 原生像素办公室要求，由 windows-pixel-retire 退役；Electron 的像素聊天面板由 electron-office-chat-core 承接 | 像素办公室自身的要求（变更 windows-pixel-chat-core 新增）：两套界面共用 Dsh.Core 的聊天组件与同一个会话控制器，差异只在视图层；端点一律按 tech/dsbot-api 的登记形态调用 |
 
 ## macos-app
 

@@ -224,10 +224,6 @@ areas:
       title: Windows 原生连不上 harness 时离线查看缓存内容并自动重连
       status: draft
       path: .strict-spec-driven/scenes/windows/windows-offline-viewing.yaml
-    windows-pixel-office:
-      title: Windows 像素办公室
-      status: draft
-      path: .strict-spec-driven/scenes/windows/windows-pixel-office.yaml
     windows-prefs-appearance:
       title: Windows 原生团队偏好、侧栏分组与本机外观语言
       status: draft

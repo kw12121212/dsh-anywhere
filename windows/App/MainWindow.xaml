@@ -327,14 +327,6 @@
                                 <ComboBoxItem Content="简体中文" Tag="zh" />
                                 <ComboBoxItem Content="English" Tag="en" />
                             </ComboBox>
-
-                            <!-- 像素办公室（windows-pixel-office-shell）：本机偏好，默认关闭；打开后主界面切换为像素办公室，与经典界面共用同一会话，切换不重连 -->
-                            <ToggleSwitch
-                                x:Name="PixelOfficeToggle"
-                                Header="像素办公室"
-                                OnContent="开启（主界面切换为像素办公室）"
-                                OffContent="关闭（使用经典界面）"
-                                Toggled="OnPixelOfficeToggled" />
                         </StackPanel>
                     </Border>
 
@@ -616,9 +608,6 @@
                     </Border>
                 </Grid>
             </NavigationView>
-
-            <!-- 已连接时的另一块主界面：像素办公室（设置页开关决定显示哪一块；场景逻辑在 Dsh.Core，这里只做位图上屏与 XAML） -->
-            <local:PixelOfficePanel x:Name="PixelOffice" Visibility="Collapsed" />
 
             <!-- 本地连接错误页 -->
             <StackPanel

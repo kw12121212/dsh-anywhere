@@ -2,20 +2,11 @@ namespace Dsh.Core;
 
 /// <summary>
 /// 发送箱对账的组合规则（specs/windows-app 的 chat-outbox、windows-bot-chat-outbox-retry 与
-/// windows-offline-send-queue；tech/windows-client 的 pixel-chat-shares-chat-core）：经典聊天视图与像素聊天面板
-/// 调用同一份，两套界面的差异只在视图层。两轮匹配本身在 <see cref="Outbox.MatchPending"/>；这里只决定
+/// windows-offline-send-queue）：经典聊天视图调用的纯函数。两轮匹配本身在 <see cref="Outbox.MatchPending"/>；这里只决定
 /// 拿哪些服务端用户行来对、对账窗口取多少、内存发送箱的行与离线队列的行怎么一起参与。
 /// </summary>
 public static class ChatOutboxRules
 {
-    /// <summary>
-    /// 私聊列表里属于最新会话的条目：更早页来自更早的会话，接在列表最前面，所以跳过前 <paramref name="earlierCount"/> 条
-    /// 就是最新会话的首页与之后接上的条目。对账的行与窗口都必须只取这一段——序号按会话编号，更早会话的序号可能比最新会话的大
-    /// （新消息永远排不到窗口之后，本地行一直等待确认），更早会话里还可能带着与新消息同文的旧行。
-    /// </summary>
-    public static IEnumerable<ChatRender.Item> LatestSessionItems(IReadOnlyList<ChatRender.Item> items, int earlierCount) =>
-        earlierCount <= 0 ? items : items.Skip(Math.Min(earlierCount, items.Count));
-
     /// <summary>私聊的对账行：当前列表里由用户发出的消息，顺序值取服务端 seq。</summary>
     public static IReadOnlyList<Outbox.UserRow> BotUserRows(IEnumerable<ChatRender.Item> items) =>
         items.OfType<ChatRender.Item.Message>()
@@ -48,8 +39,7 @@ public static class ChatOutboxRules
     /// <summary>
     /// 对账窗口（发送时的服务端顺序位置，只有排在它之后的服务端用户行才能确认这条本地消息）：私聊取已知的最大 seq；
     /// 群聊以服务端 time 为顺序值，取已读到的群页最大 time。群页还没读到时取最大值——宁可不自动确认，也不让旧消息误认。
-    /// 私聊传进来的条目决定窗口的大小：序号按会话编号，翻出的更早页来自更早的会话，像素聊天面板只传最新会话的那一段
-    /// （<see cref="LatestSessionItems"/>）；经典聊天视图传整个列表，是它改动之前的取法，保持不变。
+    /// 私聊取传进来的整个条目列表。
     /// </summary>
     public static long SendWindow(bool isRoom, long roomPageMaxTime, IEnumerable<ChatRender.Item> items) => isRoom
         ? (roomPageMaxTime >= 0 ? roomPageMaxTime : long.MaxValue)
