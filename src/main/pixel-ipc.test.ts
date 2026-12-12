@@ -111,7 +111,10 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'computer-app-answer',
       'computer-stop',
       'resume',
-      'recover-session'
+      'recover-session',
+      'stage-image',
+      'stage-file',
+      'steer'
     ])
     for (const entry of IPC_WHITELIST) {
       expect(entry.rule).toMatch(/^[a-z0-9-]+$/)

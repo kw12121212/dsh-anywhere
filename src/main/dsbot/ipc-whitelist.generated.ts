@@ -43,5 +43,8 @@ export const IPC_WHITELIST: readonly WhitelistEntry[] = [
   { endpoint: 'computer-app-answer', rule: 'chat-bars-fields-0310', kind: 'post', payloadKeys: ['id', 'choice'] },
   { endpoint: 'computer-stop', rule: 'chat-bars-fields-0310', kind: 'post', payloadKeys: ['botId'] },
   { endpoint: 'resume', rule: 'chat-bars-fields-0310', kind: 'post', payloadKeys: ['botId', 'roomId'] },
-  { endpoint: 'recover-session', rule: 'chat-recovery-043', kind: 'post', payloadKeys: ['botId', 'sessionId'] }
+  { endpoint: 'recover-session', rule: 'chat-recovery-043', kind: 'post', payloadKeys: ['botId', 'sessionId'] },
+  { endpoint: 'stage-image', rule: 'staged-attachments-043', kind: 'post', payloadKeys: ['dataUrl', 'name'] },
+  { endpoint: 'stage-file', rule: 'staged-attachments-043', kind: 'post', payloadKeys: ['dataBase64', 'name', 'mediaType'] },
+  { endpoint: 'steer', rule: 'queue-steer-043', kind: 'post', payloadKeys: ['sessionId', 'text'] }
 ]
