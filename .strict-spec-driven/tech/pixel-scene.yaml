@@ -103,3 +103,15 @@ rules:
         - electron-office-walk 验收时用 TS 实现产出快照入库，此后 Android core 的测试读同一份快照
       bad:
         - Android 实现与快照不一致时直接改快照，或在 scripts 下另写一份寻路来产出快照
+  scene-supported-values-asserted:
+    strength: SHOULD
+    statement: 场景逻辑读取规格里取值集合有限的参数（处理顺序、对齐、公式、容量、匹配方式一类）时，对实现只支持的取值做相等断言，取值不在支持范围内时抛错中止，不回退到硬编码的等价实现；整数与标识符一类开放取值的参数不在此列
+    rationale: 规格校验脚本只保证规格自身的结构与确定性，不保证每个端的实现支持全部已登记取值；规格把取值改成实现没跟上的值时，不断言的实现会带着旧逻辑静默产出看似合法的场景，到 golden 冻结或 Android 对齐时才暴露，且分不清是规格没写清还是实现漂移
+    enforcement:
+      method: review
+      detail: 评审场景逻辑的计划变更时核对取参处对枚举类参数有相等断言（Electron 像素版 TS 的 SceneSpec.assertSupported 一类），并有用改坏规格副本取值的单测断言抛错
+    examples:
+      good:
+        - Electron 像素版的 TS 场景逻辑读出 layout-door 的 wall 取值后断言等于 bottom，规格改成 side 时布局直接抛错
+      bad:
+        - 寻路实现只做了规格平局打破方式中的一种，读到别的取值时不报错、照样按自己的方式算

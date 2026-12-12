@@ -1,0 +1,17 @@
+$ cd /home/wx766/Code/dsh-anywhere && npx vitest run src/main/scene/spec.test.ts src/main/scene/model.test.ts src/main/scene/layout.test.ts src/main/scene/agent.test.ts src/main/scene/states.test.ts src/main/scene/appearance.test.ts
+
+ RUN  v5.0.5 /home/wx766/Code/dsh-anywhere
+
+ ✓ src/main/scene/agent.test.ts (8 tests) 13ms
+ ✓ src/main/scene/layout.test.ts (11 tests) 29ms
+ ✓ src/main/scene/model.test.ts (16 tests) 36ms
+ ✓ src/main/scene/appearance.test.ts (14 tests) 42ms
+ ✓ src/main/scene/spec.test.ts (12 tests) 71ms
+ ✓ src/main/scene/states.test.ts (25 tests) 78ms
+
+ Test Files  6 passed (6)
+      Tests  86 passed (86)
+   Start at  23:22:29
+   Duration  664ms (transform 58%, import 25%, tests 14%, worker 3%)
+
+EXIT=0

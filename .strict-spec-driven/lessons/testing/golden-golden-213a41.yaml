@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: golden-golden-213a41
+  title: 移植已退役端的实现时以规格与已冻结 golden 为准：旧实现只是线索，与 golden 冲突时改实现不改快照
+category: testing
+status: active
+created_at: '2026-12-12T15:17:30.117Z'
+updated_at: '2026-12-12T15:17:30.117Z'
+context: 把已下线的 Windows C# 像素场景实现移植为 Electron 像素版的 TS 场景纯逻辑（strict change electron-office-scene-core），对照 testdata/pixel-office 已冻结的两份可手算期望快照
+observation: 开放工位区的名称沿用了 C# 的做法返回 null、把翻译留给界面，而已冻结的 home-resolution 快照写的是规格登记的「开放工位区」，golden 测试首跑即红；同一轮里手算写进任务的 over-12-rooms 期望值连错三次（每行房间数、楼层宽、走廊列数），全靠实跑核对才改准
+takeaway: 参照实现退役后移植只把它当线索：每条规则对着场景规格的 statement 与 params 写，输出先过已冻结的 golden；旧实现与 golden 冲突时改实现、不动快照。手算的期望值写进任务或测试之前先让实现跑一遍，数不对按规格公式重推，不改测试迁就手算
+applies_when: 把别的端已下线或不再是参考实现的场景、协议或布局逻辑移植成新的参考实现，或为它补 golden 与手算期望值时
+occurrences:
+  - origin: electron-office-scene-core
+    date: '2026-12-12'
+    evidence: src/main/scene/model.ts 的开放工位区名称由 null 改为规格 openFloorName 后 src/main/scene/golden.test.ts 转绿；tasks.yaml 里 fixture-rule-tests 文本的楼层宽由手算的 48 改正为实测的 40

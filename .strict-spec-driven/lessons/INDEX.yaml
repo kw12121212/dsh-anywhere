@@ -358,7 +358,7 @@ categories:
     rfc-tech-dsbot-api-a55f95:
       title: 跨语言协议移植必须独立对照 RFC 与 tech/dsbot-api 核查，不可照搬参照实现弱校验
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/rfc-tech-dsbot-api-a55f95.yaml
     lesson-d91b39:
       title: 写拒绝探针的输入必须在服务端规范化之后仍非法
@@ -420,6 +420,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-436785.yaml
+    golden-golden-213a41:
+      title: 移植已退役端的实现时以规格与已冻结 golden 为准：旧实现只是线索，与 golden 冲突时改实现不改快照
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/golden-golden-213a41.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

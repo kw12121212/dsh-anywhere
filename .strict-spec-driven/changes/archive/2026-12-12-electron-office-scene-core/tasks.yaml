@@ -1,0 +1,48 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-scene-core
+sections:
+  Implementation:
+    scene-spec-loader:
+      text: 新建 src/main/scene/json.ts 与 src/main/scene/spec.ts：json.ts 提供不依赖 DOM、Electron API 与 node 模块的 JSON 取值工具（按键取对象、数组、非空字符串、布尔、整数，类型不符按缺失处理，对应 degrade-missing-field）；spec.ts 定义 SceneSpec 并提供 parseSceneSpec(raw)，解析 testdata/pixel-office/scene-spec.json 的九个分区（conflict、degrade、layout、model、pathfinding、scale、serialization、states、visiting）的规则 id 与 params，缺分区或规则 id 不是非空字符串时抛错；提供 rule(partition, id)、string、int、list、assertSupported 取参接口（assertSupported 断言参数等于实现支持的取值，不等则抛错）；导出 codepointCompare 按 Unicode 码点逐字符比较（serialization-codepoint-order，禁用区域敏感与规范等价比较）。实现不得硬编码任何规格参数（tech/pixel-scene 的 scene-spec-single-source 与 scene-determinism-no-impl-freedom）。不改 scripts/pixel-scene.mts，只新增 src/main/scene/ 文件
+      status: complete
+    scene-model:
+      text: 新建 src/main/scene/model.ts：buildSceneModel(spec, state) 只读 state 产出场景模型——楼层按 state.sections 数组顺序排列、开放工位区 open-floor 恒排最后（model-floors-from-sections）；房间按 sectionId 归层（model-room-floor-by-section-id）；Bot 按 sectionId 归层、sectionId 不在 sections 中时归开放工位区（model-bot-floor-by-section-id）；Bot 会话 id 集合取 sessionId 与 parts 并集去重按码点升序（model-bot-sessions）；家的判定三步（model-home-resolution：第一步取 Bot 归属楼层中含它的房间、多个时取 roomId 码点最小者；第二步该楼层没有含它的房间时，取所属全部房间中 roomId 码点最小者所在楼层及该楼层含它的房间；第三步不属于任何房间时家为开放工位区且无房间）；mainBotIds 优先、缺失取 mainBotId 单值（model-main-bot）；DSH Agent 记入独立 agents 数组（model-agent-sprite：state.agents 缺失或不是数组按空数组、缺 id 或 id 不是非空字符串的条目跳过、同一 agentId 只取数组中第一条、sectionId 不参与楼层判定、按 agentId 升序、floorId 恒为开放工位区、不进入 bots 数组）；名册外成员只有 id、归开放工位区（model-member-attribution）；缺字段降级（degrade-missing-field、degrade-member-fallback：sections 缺失视为空数组、name 与 color 缺失为 null）。输出 floors（floorId、index、name）与 homes（botId、floorId、roomId、appliedStep），形状与 testdata/pixel-office/expected/home-resolution.json 的 result 一致
+      status: complete
+    scene-layout:
+      text: 新建 src/main/scene/layout.ts：readLayoutRules(spec) 从 layout 分区读参数（layout-row-packing 与 layout-corridor 的 corridorWidth 不一致时抛错）；measure(memberCount) 房间尺寸（layout-room-size）；layoutFloor(rules, floorId, rooms, openSeatCount) 房间装箱布局：房间按 roomId 码点升序处理（layout-room-order）、行内换行（layout-row-packing）、行高取该行最大包围盒高且顶部对齐（layout-row-height、layout-row-top）、门在底边外墙（layout-door）、左走廊列、行内间隔列与行下走廊行（layout-corridor）、可走性（layout-walkable：房间内部、门、走廊与开放区可走，外墙与楼层范围外不可走）、成员工位按 botId 码点升序取第 k 个（layout-seat-assignment）、开放工位区无外墙开放区且成员数取开放区 Bot 数加 Agent 数（layout-open-floor、layout-agent-seat：Agent 接在开放区 Bot 之后取工位序号）、楼层宽高（layout-floor-bounds）、访客位（layout-visitor-seats）。提供 seatOf、visitorCell、openAreaSeat、isWalkable 查询与 encodeLayout（输出形状与 testdata/pixel-office/expected/simple-packing.json 的 result 一致，坐标全整数，serialization-integer-coordinates）。寻路、conflict 分区与逐 tick 推进不在本任务实现（electron-office-walk 承接）
+      status: complete
+    scene-atlas-tokens:
+      text: 新建 src/main/scene/atlas.ts 与 src/main/scene/tokens.ts：atlas.ts 的 parseAtlas(framesJson, atlasBin) 直读 assets/pixel/generated/frames.json 与 atlas.bin（每像素 1 字节，字节数必须等于画布宽乘高，否则抛错），提供按图像 id 取调色板索引位图（indexAt 与 readImageIndices）、按调色板解析 rgba、按状态取图标与动作、按瓦片 id 取图像的接口，不解码 PNG；帧数、瓦片数、状态图标数、帧尺寸与画布宽的口径和 scripts/pixel-atlas.mts 一致（生产代码不 import scripts，一致性断言放测试）。tokens.ts 的 parsePixelTokens(raw) 从 testdata/design/tokens.json 的 pixel 段解析并返回冻结的强类型常量（scene、character、botMainColors 逐项），键缺失或色值不是井号加六位十六进制形态时抛错；源码不写任何色值字面量
+      status: complete
+    scene-states-appearance:
+      text: 新建 src/main/scene/states.ts、src/main/scene/appearance.ts 与 src/main/scene/scene.ts。states.ts 做状态判定——按 states-priority 的优先级顺序取第一个成立的判定（states-error、states-offline、states-paused、states-waiting、states-working、states-done、states-idle），参数 doneStatus 与 doneTicks 取自 states-done，活动委派的终态集合取自 visiting-delegation 的 terminalStatuses；等你处理在 inbox 存在时只看 inbox.items（states-waiting）；群轮次 speaking 兼容布尔、字符串与旧数组形态（degrade-round-shape、states-speaking）；当前所在房间优先取 live.work.bots 的 roomId、其次活动委派中 startedAt 最大者、都没有时为家（model-current-room）；Agent 状态只分 working 与 idle（states-agent：live.work.agents 含该 agentId 即 working，缺失或不是对象按空对象）。scene.ts 的 buildScene(spec, atlas, state, live, previous, tick) 把模型、布局、状态与外观合成一个场景：每个小人记录 states-scene-bot-shape 的十三个字段，没有上一场景时直接位于家或当前所在房间的目标格、moving 为假、waitTicks 为 0（visiting-first-scene）；Agent 小人记录 states-scene-agent-shape 的六个字段，坐在开放工位区 Bot 之后的工位（layout-agent-seat）；同一组输入与同一 tick 产出逐项相同的场景，不读墙钟、随机数与环境变量（model-scene-purity）。appearance.ts 做外观派生（model-appearance-from-atlas）：哈希算法标识与编码、各维度偏移位数与归约、服装与道具的来源与匹配方式一律读帧清单 derivation，遇到未实现的取值抛错、不退回硬编码（tech/pixel-assets 的 pixel-manifest-rule-fields-consumed）；mainBot 按 id-equals 匹配 mainBotIds 取专属造型；Agent 外观按 model-agent-appearance（服装取 fallback、不持道具、不参与主 Bot 专属造型）；保留槽位的调色板替换按帧清单 ramps 的 reservedSlots、mainColorRamps 与 skinRamps，主色名不在清单时取 defaultMainColor（pixel-clients-read-raw-only）
+      status: complete
+  Testing:
+    golden-tests:
+      text: 新建 src/main/scene/golden.test.ts：读 fixtures/home-resolution 与 fixtures/simple-packing 的 state 与 live 输入（夹具为 ok 与 value 信封，取 value），构建场景模型与布局，按 scene-golden-structural-compare 规范化（整数坐标、码点键序、结构化逐项比较，禁逐字节文本比较）后与 expected/home-resolution.json、expected/simple-packing.json 的 result 逐项一致；断言输出引用的规则 id 与快照 coversRules 对得上，并断言快照文件为 UTF-8 无 BOM。expected/shortest-path.json 不在本测试断言范围
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npx vitest run src/main/scene/golden.test.ts
+    fixture-rule-tests:
+      text: 新建 src/main/scene/spec.test.ts、model.test.ts、layout.test.ts、agent.test.ts、states.test.ts、appearance.test.ts：spec.test.ts 断言 parseSceneSpec 九个分区齐备且缺分区、规则 id 不是非空字符串、id 重复、参数取值不符时抛错，codepointCompare 按码点而不是 UTF-16 码元比较；model.test.ts 用 fixtures/degrade-missing-fields 与 over-12-rooms 断言——缺 sections 时只有开放工位区一层、mainBotIds 缺失取 mainBotId、name 与 color 缺失为 null、房间 sectionId 缺失归开放工位区；over-12-rooms 的 13 间房排成三行（行顶 0、9、18，各 5、5、3 间）、楼层宽 40 高 27、左走廊列加 10 条间隔列共 11 条；layout.test.ts 断言可走性、工位与访客位、行高顶部对齐、Agent 接在开放区 Bot 之后取工位；agent.test.ts 用 fixtures/agent-sprite 断言 agents 恰一条 agent-dsh（缺 id 与重复 id 条目不进数组）、floorId 为开放工位区、状态 working、工位格 (3,6) 接在三个开放区 Bot 之后、开放区成员数按 3 加 1 计；states.test.ts 用内联合成输入断言七态优先级顺序、inbox 存在时只看 inbox、done 委派的首次观察 tick 与 doneSeen 保留、当前所在房间的三级来源、speaking 三种形态、首帧十三个字段与纯函数性；appearance.test.ts 用 fixtures/main-bot-outfit 断言 fnv1a32 已知向量、role 关键词定服装、capabilities 关键词定道具、主 Bot 专属造型覆盖、Agent 外观与保留槽位的调色板替换。断言标题引用真实规则 id
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npx vitest run src/main/scene/spec.test.ts src/main/scene/model.test.ts src/main/scene/layout.test.ts src/main/scene/agent.test.ts src/main/scene/states.test.ts src/main/scene/appearance.test.ts
+    atlas-tokens-tests:
+      text: 新建 src/main/scene/atlas.test.ts 与 src/main/scene/tokens.test.ts：atlas.test.ts 从 scripts/pixel-atlas.mts 导入 EXPECTED_FRAME_COUNT、EXPECTED_TILE_COUNT、EXPECTED_STATUS_ICON_COUNT、ATLAS_WIDTH、FRAME_WIDTH、FRAME_HEIGHT、STATUS_STATES、REQUIRED_TILE_IDS，断言帧清单的帧 id 集合、瓦片 id 集合、状态图标 state 集合、帧尺寸、画布宽与之一致（断言集合与互异，不只断言数量），atlas.bin 字节数等于画布宽乘高且 sha256 与帧清单 checksums 一致，全部图像条目读出的调色板下标都在调色板范围内，状态图标 colorSlot 与调色板条目名逐个对得上；tokens.test.ts 断言 parsePixelTokens 的结果与 tokens.json 的 pixel 段逐项相等（多一个键或少一个键都失败）
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npx vitest run src/main/scene/atlas.test.ts src/main/scene/tokens.test.ts
+  Verification:
+    coverage-gate:
+      text: 覆盖率门槛：npm run test:coverage 退出码 0 且行覆盖率不低于 80%（config.yaml review_evidence 的 coverage scope 含 src/**/*.ts，src/main/scene 计入门槛）
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npm run test:coverage
+    full-regression:
+      text: 完整回归：按 config.yaml 的 review_evidence.project_regression.command 原文通过（npm ci、typecheck、build、test:coverage、test:e2e、android core、swift、dotnet、diagfix、diagserve、四个 pixel 校验脚本）。执行时按既有证据形态注入环境：JAVA_HOME 指向 sdkman current、PATH 加 ~/opt/swift/usr/bin 与 ~/.dotnet、e2e 段经 xvfb-run 包裹（参照 archive/2026-12-12-windows-pixel-retire/evidence/full-regression.log 的执行脚本形态），退出码 0
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts
+    strict-verify:
+      text: strict 验证门：strict-spec-cli verify electron-office-scene-core 退出码 0、无诊断
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && strict-spec-cli verify electron-office-scene-core
