@@ -6,30 +6,30 @@ milestone:
   android-pixel-office:
     title: Android：像素办公室
 order: 2900
-goal: 把已验收的像素办公室移植到 android/：Compose Material3 单 Activity 应用承载像素场景、HUD、像素风聊天与卡片，android/core（不依赖 android.* 的纯 JVM Kotlin）承载场景纯逻辑并读取同一份场景规格、调色板索引原始位图与帧清单及 Windows 端冻结的 golden 夹具。设置开关切换主界面为像素办公室，能力与桌面端对等，对等以既有 MUST 逐条处置表为准。
+goal: 把已验收的 Electron 像素版（DSH Office）像素办公室移植到 android/：Compose Material3 单 Activity 应用承载像素场景、HUD、像素风聊天与卡片，android/core（不依赖 android.* 的纯 JVM Kotlin）承载场景纯逻辑并读取同一份场景规格、调色板索引原始位图与帧清单及 electron-office-walk 冻结的 golden 夹具。设置开关切换主界面为像素办公室（Android 是唯一同时保留经典界面与像素办公室的端），能力与 Electron 像素版对等，对等以既有 MUST 逐条处置表为准。
 scope:
   in:
     - 设置开关切换主界面为像素办公室；与经典界面共享同一 harness 会话与 feed 订阅，切换不重连
-    - android/core 场景纯逻辑：场景模型、房间装箱布局、网格 A 星寻路、状态到表现映射、冲突错位规则、调色板索引原始位图与帧清单读取（不引入 javax.imageio，不解码 PNG）、tokens.pixel 常量；读取 testdata/pixel-office/ 的 golden 夹具并断言与桌面端同一份期望快照一致
     - 三级导航（缩略总览、楼层视图、房间内部）与走动串门、状态图标、小人状态机；楼层内可滚动，大地图只画可见区域
-    - 像素风重写的完整聊天（含 Side chat 旁路与 btw 卡、沙箱 HTML 卡、分段切换、运行统计与 Bot 间消息）与房间对象看板，能力与桌面端对等，对等以既有 MUST 逐条处置表为准；图片缩略图点击弹出大图
     - 写操作与审批卡片（含电脑操作请求、模型失败修复卡、邮件发送确认），密钥请求的 SecretField 加 SecureWhileShown（FLAG_SECURE）加 SensitiveClipboard；只读宿主降级；发送走 chat-outbox 与离线排队语义
     - 音效（代码合成 8-bit）、触感反馈（发送成功、待处理项作答成功与失败可区分）、离线查看（复用既有 OfflineStore 与离线发送队列存储，不新增存储）、ImageBitmap 位图直写并关闭插值的渲染、事件驱动重绘与后台暂停、无障碍最小合规、I18n 中英双语（作为每个计划变更的验收项）
-    - 连接与鉴权、降级规则、场景字段清单与写端点清单与桌面端一致，均以 tech/dsbot-api 登记清单为唯一依据
     - 像素资源打包接线：像素资源进入 APK 的 assets，由 app 层读出字节交给 android/core（core 不依赖 android.*）
+    - android/core 场景纯逻辑：场景模型、房间装箱布局、网格 A 星寻路、状态到表现映射、冲突错位规则、调色板索引原始位图与帧清单读取（不引入 javax.imageio，不解码 PNG）、tokens.pixel 常量；读取 testdata/pixel-office/ 的 golden 夹具并断言与 electron-office-walk 冻结的同一份期望快照一致
+    - 像素风重写的完整聊天（含 Side chat 旁路与 btw 卡、沙箱 HTML 卡、分段切换、运行统计与 Bot 间消息）与房间对象看板，能力与 Electron 像素版对等，对等以既有 MUST 逐条处置表为准；图片缩略图点击弹出大图
+    - 连接与鉴权、降级规则、场景字段清单与写端点清单与 Electron 像素版一致，均以 tech/dsbot-api 登记清单为唯一依据
   out:
-    - Windows 与 macOS 端实现；Electron 端 src/ 的任何变化
     - 像素资源定义、atlas 生成脚本与场景规格本身（由 pixel-office-assets 承接）
     - 为 DS-Bot 0.4.3 及更早远端实现旧形态端点
     - 键盘遍历像素场景内的房间与小人（沿用已登记的例外）；手动拖拽串门；像素场景色板随明暗主题切换
+    - Windows 与 macOS 原生端（保持经典版）与 Electron 端 src/ 的任何变化
 done_criteria:
-  - android/core 的 JUnit 测试覆盖场景纯逻辑并读取 testdata/pixel-office/ golden 夹具，输出与桌面端同一份期望快照一致；tokens.pixel 常量有逐项锁定单测
-  - 在 Android 设备或模拟器上运行：设置开关可切换像素办公室与经典界面且不重连；三级导航、走动串门、状态图标与桌面端行为一致；像素资源随 APK 打包
-  - 聊天、房间对象、写操作与审批卡片能力与桌面端对等（以既有 MUST 逐条处置表逐项核对，含 Side chat 旁路与沙箱 HTML 卡）；发送失败显示未发送点按重试且在线失败的发送从不自动重发，离线排队与联网补发以 offline-outbox 归档后的规格为准；只读宿主下写入口禁用并提示
   - 完整回归命令在本机通过（含 android/gradlew -p android/core test）
   - 可点元素交互区不小于 48dp；仅图标可点元素带双语 contentDescription；状态点有形状差异并带朗读名；系统开启减少动态效果时行走与气泡动画停掉
-  - 连接与鉴权、降级规则与错误脱敏行为与桌面端一致；core 测试夹具为真实响应的脱敏副本
   - 发布口径已登记：APK 走现有打包与发布流程，版本号仍只登记在仓库根 package.json，不引入第二版本来源
+  - android/core 的 JUnit 测试覆盖场景纯逻辑并读取 testdata/pixel-office/ golden 夹具，输出与 electron-office-walk 冻结的同一份期望快照一致；tokens.pixel 常量有逐项锁定单测
+  - 在 Android 设备或模拟器上运行：设置开关可切换像素办公室与经典界面且不重连；三级导航、走动串门、状态图标与 Electron 像素版行为一致；像素资源随 APK 打包
+  - 聊天、房间对象、写操作与审批卡片能力与 Electron 像素版对等（以既有 MUST 逐条处置表逐项核对，含 Side chat 旁路与沙箱 HTML 卡）；发送失败显示未发送点按重试且在线失败的发送从不自动重发，离线排队与联网补发以 offline-outbox 规格为准；只读宿主下写入口禁用并提示
+  - 连接与鉴权、降级规则与错误脱敏行为与 Electron 像素版一致；core 测试夹具为真实响应的脱敏副本
 intake_questions:
   - id: android-entry-form
     question: Android 上像素办公室的入口形态确认？
@@ -41,18 +41,23 @@ intake_questions:
     context: 像素场景是整数倍放大的自绘画面，Compose 可用 Canvas 逐帧绘制或把位图直写到 ImageBitmap；两者在像素不模糊、事件驱动重绘与后台暂停的实现成本不同，且要满足 48dp 交互区要求。
     impact: 决定渲染层实现、事件驱动重绘与后台暂停的落地方式，以及无障碍豁免范围的准确性。
     recommendation: 已确认（2026-12-10）：三端统一位图直写并关闭插值；Android 把位图直写到 ImageBitmap 保证整数倍放大不模糊；重绘由数据变更与动画状态机驱动，App 在后台时暂停。
+  - id: android-unchanged
+    question: 改向后 Android 像素办公室是否调整？
+    context: 2026-12-12 改向把桌面像素办公室合并到 Electron，原计划 Android 在 macOS 之后移植并以 Windows 冻结的 golden 为准。
+    impact: 决定 Android 的范围、移植基线与开始时点。
+    recommendation: 已确认（2026-12-12）：范围不变，仍为 Kotlin 原生实现与设置开关双界面；移植基线与 golden 改为 Electron 像素版，在 Electron 像素版全部完成（electron-office-release）后开始。
 planned_changes: {}
 dependencies:
   - pixel-office-assets 里程碑完成
   - android-app 与 dsbot-native-chat 已完成（连接、会话、feed 与聊天传输层可复用）
-  - windows-pixel-office 与 macos-pixel-office 里程碑全部完成（不并行；含完整 golden 集冻结与既有 MUST 逐条处置表落地，场景规格、像素资源与 golden 夹具已在桌面端验证）
   - offline-viewing 已归档；offline-outbox 归档后其 chat-outbox 规格是像素聊天离线排队语义的依据
+  - electron-office-release 里程碑完成（不并行：完整 golden 集已在 electron-office-walk 冻结，处置表 Electron 列已核对，场景规格、像素资源与 golden 夹具已在 Electron 像素版验证）
 risks:
-  - 场景逻辑第三份实现：必须读取同一份场景规格与 golden 夹具，输出漂移即挂回归
-  - 像素风聊天与卡片在 Compose 上重写的工作量与桌面端同量级，show_view 全部段类型与畸形降级需要完整覆盖
   - 小屏下的像素场景与右侧聊天面板需要自适应：房间内布局在窄屏可能要把聊天面板改为下方或抽屉，需在实现前确认
   - 离线复用既有 OfflineStore：须沿用按源隔离、不保存 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建
   - Android 运行时没有 java.desktop：android/core 若用 javax.imageio 读像素图集，会在 JVM 单测通过而真机失败；core 只读调色板索引原始位图
+  - 场景逻辑第二份实现（Electron TS 为参考实现）：必须读取同一份场景规格与 golden 夹具，输出漂移即挂回归
+  - 像素风聊天与卡片在 Compose 上重写的工作量与 Electron 像素版同量级，show_view 全部段类型与畸形降级需要完整覆盖
 status: proposed
 notes:
   - 2026-12-10 用户确认：交付顺序为先 Windows、后 macOS、最后 Android；Android 端为设置开关切换主界面
@@ -61,4 +66,5 @@ notes:
   - 2026-12-10 review 补漏：补入发布口径、错误脱敏与 one-time-secret-display 相关要求
   - 2026-12-10 intake 决策：入口为设置开关切换主界面、返回键按三级导航逐级返回；渲染方式三端统一位图直写并关闭插值
   - 2026-12-10 第二轮 review 决策：移植不并行，Android 在 macos-pixel-office 全部完成后开始（android-pixel-scene 依赖 macos-pixel-write）；对等范围随桌面端补入的漏项同步扩大；android/core 不引入 javax.imageio，只读调色板索引原始位图
-details: 技术形态：android/core 为不依赖 android.* 的纯 JVM Kotlin 模块，场景纯逻辑与协议解析下沉于此并以 android/gradlew -p android/core test 进入完整回归，只读调色板索引原始位图与帧清单、不引入 javax.imageio、不解码 PNG；android/app 为 Compose Material3 单 Activity 应用（applicationId work.keepwriting.dshanywhere），承载位图直写渲染（ImageBitmap）、HUD、像素风聊天与卡片，像素资源经 assets 由 app 层读出字节交给 core。golden 夹具与场景规格由 pixel-office-assets 提供，期望场景快照为 Windows 端在 windows-pixel-walk 冻结的同一份，Android 端只读不改。桌面端已验收的行为即为移植基线。
+  - 2026-12-12 改向：移植基线由 Windows 与 macOS 原生改为 Electron 像素版；android-pixel-scene 依赖改为 electron-office-dist，golden 以 electron-office-walk 冻结的快照为准
+details: 技术形态：android/core 为不依赖 android.* 的纯 JVM Kotlin 模块，场景纯逻辑与协议解析下沉于此并以 android/gradlew -p android/core test 进入完整回归，只读调色板索引原始位图与帧清单、不引入 javax.imageio、不解码 PNG；android/app 为 Compose Material3 单 Activity 应用（applicationId work.keepwriting.dshanywhere），承载位图直写渲染（ImageBitmap）、HUD、像素风聊天与卡片，像素资源经 assets 由 app 层读出字节交给 core。golden 夹具与场景规格由 pixel-office-assets 提供，期望场景快照为 Electron 像素版在 electron-office-walk 冻结的同一份，Android 端只读不改。Electron 像素版已验收的行为即为移植基线；Android 是唯一同时保留经典界面与像素办公室的端，适用跨产品双界面交付规则。

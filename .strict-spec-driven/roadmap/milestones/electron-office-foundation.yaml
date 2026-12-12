@@ -1,0 +1,77 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  electron-office-foundation:
+    title: Electron 像素版（DSH Office）：规范改向、连接与场景
+order: 3000
+goal: 把像素办公室的桌面交付载体从 Windows/macOS 原生改为 Electron：先改写像素办公室 spec、tech 标准、既有 MUST 逐条处置表、双界面交付规则与设计文档，使 Electron（TypeScript）成为场景逻辑参考实现；再在 src/ 下建立直连 DS-Bot 的本地像素办公室渲染页（开发期入口，打包产物的身份与默认入口保持 DSH Anywhere 远程网页外壳，直到 electron-office-release 一次切换）、主进程连接与同步层、TS 场景纯逻辑、三级导航只读骨架与走动串门，并在 electron-office-walk 验收时冻结完整 golden 集，供 Android 移植对齐。
+scope:
+  in:
+    - 规范改向（pixel-retarget-specs）：改写 specs/pixel-office.yaml 与 tech/pixel-scene、tech/pixel-endpoints、tech/pixel-office-exceptions、tech/pixel-assets 的平台口径——Electron 像素版是唯一桌面像素载体且不提供经典界面、Windows/macOS 原生只保留经典界面且不提供切换、Android 保留设置开关双界面；场景参考实现与完整 golden 冻结方由 Windows 改为 Electron（TS）；双界面交付规则扩展为跨产品；既有 MUST 逐条处置表新增 Electron 列，以 specs/windows-app.yaml 的经典能力为对等基线；同步 docs/pixel-office-design.md（修订 4）与 docs/pixel-office-must-disposition.md；全部经 strict-spec-cli 生成
+    - 开发期入口：electron-vite 新增像素办公室渲染入口，只在 npm run dev 与 Playwright e2e 中通过开发期启动参数可达，不出现在打包产物的任何用户可见入口；打包默认入口与身份保持 DSH Anywhere 远程网页外壳，直到 electron-office-cutover
+    - 主进程 DS-Bot 连接层：沿用既有 harness URL 配置与 launch-token 换 cookie 会话（session-auth）；API 请求只在主进程发出，渲染页经 contextBridge 暴露的白名单 IPC 调用，白名单只含 tech/dsbot-api 登记端点；按 exact-path-construction、auth-cookie-and-host、hello-capabilities、incremental-sync 实现 update-check 与版本提示、state 与 feed 同步（since 加 live 增量、unchanged 零负载、SSE 续传与轮换、指数退避）、401 判会话失效与 403 判 Host 或 Origin 被拒；cookie 不进渲染页、日志与诊断上报
+    - TS 场景纯逻辑（不依赖 DOM 与 Electron API，Vitest 覆盖并计入 80% 行覆盖率门槛）：场景模型（楼层等于分组、房间等于群、未归组进开放工位区）、房间装箱布局、状态到表现映射、调色板索引原始位图与帧清单读取（不解码 PNG）、tokens.pixel 常量逐项锁定；读取 testdata/pixel-office/ 输入夹具并断言与既有可手算期望快照一致
+    - 只读骨架：缩略总览、楼层视图、房间内部三级导航与面包屑；Canvas 2D 位图直写并关闭插值（整数倍放大）、事件驱动重绘、窗口隐藏或最小化时暂停；外壳能力：搜索（Ctrl/Cmd+K）、「需要你」汇总（Ctrl/Cmd+1）、按 harness 主机隔离并跨重启保持的未读已读状态（新增应用私有存储并登记 tech/state-persistence）、应用内提醒横幅、既有桌面命令与快捷键的等价入口（映射表落 spec）
+    - 走动与串门：网格 A 星寻路、门连通、委派与工作目标房间与群成员变化驱动走动、小人状态机（空闲、行走、工作中、群内发言、等你处理、暂停、异常、完成）、楼层视图状态图标（形状加颜色双重区分）、冲突错位规则；验收时用 TS 实现产出并冻结 testdata/pixel-office/ 完整期望快照集
+    - I18n 中英双语与无障碍最小合规（状态不只靠颜色、prefers-reduced-motion 停动画、仅图标按钮与状态有可读名称、English 模式无未本地化中文）作为每个计划变更的验收项
+  out:
+    - 聊天、房间对象、写操作与审批卡片、离线、音效（由 electron-office-chat 承接）
+    - 产品身份切换为 DSH Office、移除远程网页外壳、Windows 与 macOS 的 Electron 打包与发布（由 electron-office-release 承接）
+    - Windows 原生端已落地像素代码的下线（由 windows-pixel-office 的 windows-pixel-retire 承接）
+    - Android 端实现（由 android-pixel-office 承接）
+    - 场景规格规则语义、像素资源定义与图集生成脚本的变更：本里程碑只改平台口径，规则语义沿用 pixel-office-assets 产出
+    - 手动拖拽串门；像素场景色板随明暗主题切换；为 DS-Bot 0.4.3 及更早远端实现旧形态端点；键盘遍历像素场景内的房间与小人（沿用已登记例外，缩略总览房间列表与房间内成员列表为可键盘访问的 DOM 列表）
+done_criteria:
+  - spec 与 tech 改向已经 strict-spec-cli 校验通过：参考实现与 golden 冻结方为 Electron（TS）、Windows/macOS 原生仅经典版且无切换、Android 双界面、跨产品双界面交付规则、处置表 Electron 列均已落档；docs/pixel-office-design.md 修订 4 与 docs/pixel-office-must-disposition.md 已同步
+  - 开发期入口可在 npm run dev 与 e2e 中打开像素办公室；打包产物的身份、默认入口与 Package 工作流产出与本里程碑开始前一致（由打包或工作流测试断言锁定）
+  - 连接真实 0.4.7 远端：房间、小人、楼层与状态图标与团队数据一致；远端版本与基准不一致时显示版本提示；401 与 403 分别判会话失效与 Host 或 Origin 被拒；渲染页取不到 cookie，调用未登记端点被 IPC 层拒绝（单测断言）
+  - 三级导航可用且每级有面包屑或返回，单层超过 12 个房间时该行横向滚动；整数倍放大不模糊；窗口隐藏时不重绘（单测或 e2e 断言）
+  - 小人按委派、工作目标房间变化与群成员变化走动串门；完整 golden 集已由 TS 实现产出并入库，Vitest 断言全部输入夹具的输出与期望快照一致
+  - 搜索、「需要你」汇总、按主机隔离且跨重启保持的未读已读、提醒横幅可用；快捷键映射表逐条有等价入口
+  - English 模式下所有可见文案为英文；仅图标按钮与状态具备可读名称；状态不只靠颜色；prefers-reduced-motion 下行走与镜头动画停掉
+  - 完整回归命令在本机通过（以 config.yaml 的 review_evidence.project_regression.command 为准）
+intake_questions:
+  - id: electron-pixel-pivot
+    question: 像素办公室的交付载体怎么定？
+    context: 原计划为 Windows、macOS、Android 三端原生各做一个可切换的像素办公室，Electron 完全不动；Windows 已落地只读壳与聊天面板。
+    impact: 决定全部后续里程碑的平台、参考实现与 golden 冻结方。
+    recommendation: 已确认（2026-12-12）：Electron 版替换为像素办公室游戏化版本，不提供经典界面也不切换；Windows/macOS 原生保持经典版且不再切换；Android 按原计划保留 Kotlin 原生像素办公室与设置开关双界面，移植基线改为 Electron。
+  - id: remote-page-relation
+    question: Electron 像素版与当前加载的远程 DSH 网页是什么关系？
+    context: 现有 Electron 主窗口只加载远程 harness 网页，没有本地 DS-Bot 客户端层。
+    impact: 决定 Electron 是否要从零实现连接、聊天与审批，以及远程页面相关规格的去留。
+    recommendation: 已确认（2026-12-12）：完全替换。主窗口不再加载远程网页，本地渲染页直连 DS-Bot API，聊天、审批、看板全部像素风本地实现；网页技术只用于沙箱 HTML 卡的隔离宿主。
+  - id: dev-entry-gating
+    question: 切换前如何保证 Linux 旧包照常发布？
+    context: 需求方确认 Linux 只发像素版、切换发生在封版变更；切换前任何发版都会带出 Electron Linux 包。
+    impact: 决定开发期间 Electron 像素代码如何与正式包共存。
+    recommendation: 代理推荐（2026-12-12，需求方可推翻）：像素办公室入口只在 npm run dev 与 e2e 中经开发期启动参数可达，打包默认入口与身份不变，由 electron-office-cutover 一次切换并删除门控；门控不是面向用户的切换开关。
+  - id: ipc-api-boundary
+    question: 渲染页如何访问 DS-Bot API？
+    context: Electron 安全标准要求渲染页无本地特权；会话 cookie 由 launch-token 换取，不得暴露给页面。
+    impact: 决定连接层落点、cookie 边界与写端点的越权面。
+    recommendation: 推荐：请求只在主进程发出，cookie 留在主进程会话分区，渲染页经 contextBridge 调用按 tech/dsbot-api 登记端点生成的白名单；在 electron-office-connect 的 design 定稿。
+  - id: renderer-ui-stack
+    question: 像素办公室渲染页用什么 UI 技术？
+    context: 现有渲染页为无框架原生 TS；像素版需要完整聊天、卡片与看板。
+    impact: 决定前端依赖、打包体积与测试方式。
+    recommendation: 推荐：场景用 Canvas 2D 位图直写，面板用原生 DOM 加 TS 组件，不引入运行时 UI 框架；若 design 认定需要轻量框架，须登记 tech/frontend-dependencies 并经 vite 打包进 out/，在 electron-office-connect 的 design 定稿。
+planned_changes: {}
+dependencies:
+  - pixel-office-assets 里程碑已完成（像素图集、帧清单、场景规格、输入夹具、既有 MUST 逐条处置表与端点补登记就位）
+  - 既有 Electron 外壳的 harness URL 配置、session-auth launch-token 会话，以及 tech/electron-layout-security 与 tech/webview-isolation 标准
+  - dsbot-compat-047 基线与 tech/dsbot-api 登记清单
+risks:
+  - Electron 没有既有 DS-Bot 客户端层：连接、同步、SSE 续传与退避要在 TS 主进程从零实现，工作量与原生端 native-foundation 同量级
+  - 主进程代理与 IPC 白名单若不严，渲染页可能拿到 cookie 或越权调用写端点，违反 security-secrets 与 electron-layout-security
+  - 开发期入口与打包默认入口并存期间，若像素入口误入正式包会提前切换 Linux 用户；须由打包或工作流测试断言锁定
+  - Android 的 golden 对齐依赖 electron-office-walk 冻结；冻结前 Android 不得开始
+  - 已落地的 Windows C# 场景实现与新 TS 实现可能对规格解读不同；以场景规格为准，TS 产出的期望快照与既有可手算快照冲突时回到规格裁决，不改快照迁就实现
+  - src/ 下的场景与渲染代码计入 80% 行覆盖率门槛：Canvas 与 DOM 相关代码需拆出可测纯逻辑
+status: proposed
+notes:
+  - 2026-12-12 需求方改向：像素办公室合并到 Electron，Electron 替换为像素办公室游戏化版本；Windows/macOS 原生保持经典版不再切换；Android 按原计划不变（Kotlin 原生，设置开关双界面），移植基线改为 Electron
+  - 设计依据：docs/pixel-office-design.md（改向后的修订 4 由 pixel-retarget-specs 产出）；原 windows-pixel-office 的只读壳与走动串门范围迁入本里程碑，聊天与写操作范围迁入 electron-office-chat
+details: 技术形态：src/main 新增 DS-Bot 连接与同步层（主进程），src/preload 暴露白名单 IPC，src/renderer 新增像素办公室渲染入口；TS 场景纯逻辑放在不依赖 DOM 与 Electron 的独立目录，由 Vitest 读取 testdata/pixel-office/ 夹具做 golden 测试；渲染用 Canvas 2D 从调色板索引原始位图直写 ImageData 并关闭 imageSmoothing，整数倍放大。像素资源（assets/pixel/ 的原始位图与帧清单）经 electron-vite 打包进 out/。计划变更顺序：pixel-retarget-specs → electron-office-connect → electron-office-readonly-shell → electron-office-walk；windows-pixel-retire 依赖 pixel-retarget-specs，在 windows-pixel-office 里程碑内执行。

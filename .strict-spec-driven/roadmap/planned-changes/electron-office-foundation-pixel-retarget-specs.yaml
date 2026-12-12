@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-retarget-specs
+  milestone: electron-office-foundation
+status: planned
+summary: 像素办公室规范改向：spec、tech 标准、处置表、双界面交付规则与设计文档改为 Electron 像素版为唯一桌面像素载体、TS 为场景参考实现，Windows/macOS 原生仅经典版、Android 双界面
+details: 经 strict-spec-cli 生成 delta 并归档，不手改 YAML。1) specs/pixel-office.yaml：平台口径改为 Electron 像素版（DSH Office，不提供经典界面、无切换）、Android 设置开关双界面；Windows 与 macOS 原生不提供像素办公室入口；入口、快捷键映射表与外壳能力要求按 Electron 改写（Ctrl/Cmd 双写）。2) tech/pixel-scene：参考实现与完整 golden 冻结方由 Windows（windows-pixel-walk）改为 Electron TS（electron-office-walk），撤销「不立项 Node 版参考实现」，改为 TS 场景纯逻辑位于 src/ 且计入 80% 行覆盖率门槛。3) tech/pixel-endpoints：端点清单的消费端改为 Electron 主进程与 Android，写端点经主进程 IPC 白名单消费。4) tech/pixel-office-exceptions：例外登记（键盘遍历像素场景豁免、不实现 0.4.3- 旧形态端点、场景色板不随明暗）适用端改为 Electron 与 Android。5) tech/pixel-assets：打包接线由三端原生改为 Electron（electron-vite 打包进 out/）与 Android（APK assets）。6) 双界面交付规则改为跨产品：改动 Windows/macOS 原生经典版或 Android 经典界面的聊天、待处理、房间对象或主外壳能力的变更，默认在同一变更内让 Electron 像素版（及 Android 像素办公室）达到同一能力；确需滞后须在 proposal 显式登记能力缺口并立计划变更补齐，未登记滞后按范围违规处理。7) 既有 MUST 逐条处置表（docs/pixel-office-must-disposition.md 及其 tech 落档）新增 Electron 列，以 specs/windows-app.yaml 经典能力为对等基线，Windows 与 macOS 列标注不再交付。8) docs/pixel-office-design.md 写修订 4（改向原因、平台表、§2 非目标中「Electron 端完全不动」与「不立项 Node 版参考实现」的撤销、§12 工程落点、§14 里程碑）。9) AGENTS.md 与 config.yaml context 中「Electron 端不动」类表述若存在一并改写（身份与打包描述留给 electron-office-cutover）。验收：strict-spec-cli 校验全部通过；grep 规范与 tech 中不再出现以 Windows 为参考实现或以 windows-pixel-walk 冻结 golden 的表述；完整回归通过。本变更不动任何代码。
+depends_on: []

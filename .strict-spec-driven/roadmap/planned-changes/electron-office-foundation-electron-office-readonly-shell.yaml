@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-readonly-shell
+  milestone: electron-office-foundation
+status: planned
+summary: Electron 像素版只读骨架：三级导航、Canvas 位图直写渲染与事件驱动重绘、搜索与「需要你」汇总、按主机隔离的未读已读、提醒横幅、快捷键等价入口，I18n 与无障碍接入
+details: 三级导航：整栋楼缩略总览（房间名与成员数、等待处理角标，单层超过 12 个房间时该行横向滚动，不做分页）→ 楼层视图（小人头顶只画状态图标，楼层内可滚动且只画可见区域）→ 房间内部（像素场景占主区域，右侧面板位置预留给 electron-office-chat）；每级有面包屑或返回。渲染：Canvas 2D 从调色板索引原始位图直写 ImageData，imageSmoothingEnabled 关闭，整数倍放大；重绘只由数据变更与动画状态机驱动，窗口隐藏或最小化时暂停（document.visibilityState 与 BrowserWindow 事件）；场景色板取 tokens.pixel 不随明暗切换，HUD 与面板跟随主题，高对比度下回退系统色。外壳能力：搜索（Ctrl/Cmd+K）、「需要你」汇总（Ctrl/Cmd+1）、应用内提醒横幅与跳转；未读已读按 harness 主机隔离并跨重启保持，新增主进程应用私有存储（不含 cookie 与消息正文），登记 tech/state-persistence；既有桌面命令与快捷键（含重新加载、设置、诊断上报等应用菜单项）在像素办公室下逐条有等价入口，映射表落 spec。离线只在状态条与面包屑提示、不在场景内画水印（离线缓存在 electron-office-offline）。I18n：全部可见文案走中英双语资源；无障碍：缩略总览房间列表与房间内成员列表为可键盘访问的 DOM 列表并带可读名称，仅图标按钮有 aria-label，状态形状加颜色双重区分，prefers-reduced-motion 下镜头推近等动画停掉。验收：e2e 以夹具驱动三级导航、搜索、「需要你」、未读跨重启保持、English 模式无中文；单测断言窗口隐藏时不重绘与整数倍缩放；真实 0.4.7 远端经开发期入口房间与状态图标与团队数据一致；完整回归通过。
+depends_on:
+  - electron-office-connect

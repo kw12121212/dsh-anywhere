@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: windows-pixel-retire
+  milestone: windows-pixel-office
+status: planned
+summary: Windows 原生像素办公室下线：移除设置切换开关、像素 UI、Core 像素场景逻辑与测试及安装包内像素资源，Windows 原生只保留经典界面且不提供切换
+details: 删除 windows/App 的 PixelOfficePanel.xaml 与 .cs、PixelSceneCanvas.cs、PixelChatView.xaml 与 .cs，以及 MainWindow.xaml 与 .xaml.cs 中的像素办公室切换与入口；删除 Dsh.App.csproj 中像素资源的 Content 项，使 dotnet publish 输出与安装包不再含 assets/pixel 资源。删除 windows/Core 中只服务像素办公室的 PixelAtlas、PixelOverview、PixelRoomLayout、PixelScene、PixelSceneRenderer、PixelSceneSpec、PixelShell、PixelView 及测试 PixelAtlasTests、PixelRenderTests、PixelSceneTests、PixelShellTests、PixelChatCoreTests 中仅覆盖像素代码的部分。保留 windows-pixel-chat-core 抽到 Core 且经典界面在用的共享逻辑（ChatOutboxRules、ChatSend、ChatCommands、RoomSync、ChatCache、Outbox、RoomChat、WindowsSessionController 的相关改动）及其测试，逐个以经典界面引用确认后再决定去留，不得回退经典行为。NativePrefs 移除像素开关偏好项，已存旧值读取时无害忽略。经 strict-spec-cli 以 delta 退役 specs/windows-app.yaml、tech/windows-client.yaml 与 scenes/windows/windows-pixel-office.yaml 中由 windows-pixel-readonly-shell 与 windows-pixel-chat-core 引入的像素办公室要求。验收：dotnet test windows/Core 与完整回归通过；在 Windows 宿主构建并运行，设置页无像素办公室开关、经典界面聊天与发送重试行为按既有 windows-app 场景核对不变；dotnet publish 输出目录不含 assets/pixel；grep windows/ 不再出现像素办公室入口。
+depends_on:
+  - pixel-retarget-specs

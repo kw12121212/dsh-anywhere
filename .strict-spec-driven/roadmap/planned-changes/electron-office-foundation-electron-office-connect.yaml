@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-connect
+  milestone: electron-office-foundation
+status: planned
+summary: Electron 像素版连接层与场景纯逻辑：开发期渲染入口、主进程 DS-Bot 会话与 state/feed 同步、白名单 IPC、TS 场景模型与图集读取及可手算 golden
+details: '开发期入口：electron-vite 新增像素办公室渲染入口，只在 npm run dev 与 e2e 经开发期启动参数可达；打包默认入口与身份不变，并加打包或工作流测试断言像素入口不进正式包的默认启动路径。主进程连接层：复用既有 harness URL 配置与 session-auth 的 launch-token 换 cookie；POST /api/bot 信封与 exact-path-construction（去尾部斜杠再拼子路径，405 加 Allow: GET, HEAD 识别为路径构造缺陷）；Host 受信且不带跨站 Origin；401 判会话失效、403 判 Host 或 Origin 被拒；hello capabilities 作为新能力门控来源，0.4.3+ 无能力名的能力按 state 与 live 字段存在门控；update-check 与远端版本不一致时的版本提示；state 与 feed 同步（since 加 live 增量、unchanged 零负载、SSE 帧 id 续传与轮换、指数退避上限 60s）。IPC 边界：preload 经 contextBridge 只暴露按 tech/dsbot-api 登记端点生成的白名单调用，渲染页拿不到 cookie 与原始 URL 凭据；cookie 与令牌不进日志与诊断上报，错误信息不含原始用户输入与可能带凭据的 URL。TS 场景纯逻辑（不依赖 DOM 与 Electron）：场景模型（楼层等于分组、房间等于群、未归组与私聊 Bot 进开放工位区）、房间装箱布局、状态到表现映射、调色板索引原始位图与帧清单读取（不解码 PNG）、tokens.pixel 强类型常量与逐项锁定单测；读取 testdata/pixel-office/ 夹具断言与既有可手算期望快照（家的判定、简单装箱）一致；测试夹具为真实响应的脱敏副本。降级：字段缺失不显示不报错，未知端点显示此远端版本不支持，群轮次 running 与 speaking 兼容布尔加单值与旧数组形态。design 定稿 IPC 白名单形态与渲染页 UI 技术（见里程碑 intake renderer-ui-stack）。验收：Vitest 覆盖连接、同步、IPC 白名单拒绝未登记端点、渲染页无 cookie、场景纯逻辑 golden；对真实 0.4.7 远端经开发期入口拉到 state 与 feed；完整回归通过。'
+depends_on:
+  - pixel-retarget-specs

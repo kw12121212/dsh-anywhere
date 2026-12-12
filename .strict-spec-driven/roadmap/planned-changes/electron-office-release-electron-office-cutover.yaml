@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-cutover
+  milestone: electron-office-release
+status: planned
+summary: Electron 切换为 DSH Office：产品身份改名、删除远程网页外壳与开发期入口门控、远程页面相关规格退役、旧配置只读导入 harness URL、文档改写
+details: 身份：package.json 的 desktopName、electron-builder.yml 的 appId、productName、Linux executableName 与 artifactName 改为 DSH Office 或 dsh-office；specs/app-identity 与 tech/build-identity 经 delta 改写；scripts/dist.mts 的版本注入不变。外壳：主窗口启动直接加载本地像素办公室渲染页，删除 remote-view 加载远程 harness 页面与导航放行路径及开发期启动参数门控；specs/main-window、specs/navigation-scope、specs/load-failure 中只适用于远程页面的要求经 delta 退役或改写为像素版等价行为（如重新加载改为重新同步、不可达改为离线提示）；first-run-setup、settings-window、single-instance、window-state、diagnostics-reporting、session-auth 按需改写并保留。导入：首次启动若检测到旧 dsh-anywhere 配置目录中的有效 harness URL，只读预填并走初始化校验，不复制 cookie、会话、窗口状态与诊断数据。文档：AGENTS.md、README.md、config.yaml context 与 docs/pixel-office-design.md 改写 Electron 定位。验收：单测与 e2e 覆盖启动即像素办公室、无远程页面路径、旧配置导入不含 cookie；Linux 打包产物为 dsh-office AppImage 与 deb；完整回归通过。
+depends_on:
+  - electron-office-polish

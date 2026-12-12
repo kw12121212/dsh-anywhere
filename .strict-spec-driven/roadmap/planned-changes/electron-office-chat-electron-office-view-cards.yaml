@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-view-cards
+  milestone: electron-office-chat
+status: planned
+summary: Electron 像素版 show_view 卡片：deep-view 0.1.2 组件树（含图表段）像素风绘制，校验不通过或超限降级为只读摘要
+details: 解析并校验 deep-view 0.1.2 组件树（校验与限额规则作为 TS 纯逻辑单测覆盖），全部段类型含图表段以像素风 DOM 或 Canvas 绘制；校验不通过、超限或未知段类型降级为只读摘要且不报错；作答与关闭入口由 electron-office-write-approvals 接线（本变更渲染只读态并预留作答回调）。验收：testdata 中的畸形与超限组件树全部降级；全部段类型有渲染快照或 e2e 截图；I18n 与无障碍逐项验收；完整回归通过。
+depends_on:
+  - electron-office-chat-core

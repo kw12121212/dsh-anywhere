@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-chat-core
+  milestone: electron-office-chat
+status: planned
+summary: Electron 像素版聊天骨架：纯文本消息、历史分页、chat-outbox 发送语义、轮次事件系统行、分段切换与新建分段、运行统计与 Bot 间消息；私聊与房间共用同一套像素聊天组件
+details: 房间内布局为像素场景占主区域、聊天面板固定在右侧；字体用系统等宽字体加整数倍字号（不入库像素字体）。群聊走 room-chat {roomId,after}（tip 增量快路径，失败 fail-closed 退回整页），私聊走 chat，共用同一套组件；历史分页用 earlier 游标向上加载（0.4.7 增 deliverables 参数）；群文字经 session/prompt。发送语义以 chat-outbox 规格为准，行为参照已归档的 windows-pixel-chat-core：发送后输入框立即清空，本地行显示发送中，服务端消息出现后由正式消息取代且不重复；请求成功但未对上时显示已发送等待确认并可删除；失败显示未发送点按重试与删除，重试只发一次且重试中不可再点；在线失败从不自动重发，手动重试复用同一 requestId（bot/unavailable 按 details.requestId 同 id 重试）；早前已有的相同文字不被误判为确认。离线排队接口在本变更预留，存储由 electron-office-offline 落地。轮次事件（done、stopped、working、approval、failed、missed、lookup、resumed、cut）渲染为可见系统行，失败原因按 failureLabel、text、code、未知错误回退。私聊命令栏：分段切换与新建分段（bot-open-part、bot-new-part）、运行统计（run-stats）、Bot 间消息（exchange）。离底时显示新消息计数与回到最新。聊天正文、待办与任务内容不写入日志与诊断上报。对账规则作为 TS 纯逻辑单测覆盖。验收：真实 0.4.7 远端经开发期入口收发纯文本、历史分页、失败点按重试且从不自动重发；分段切换、运行统计、Bot 间消息可用；English 模式无中文、仅图标按钮有 aria-label；完整回归通过。
+depends_on:
+  - electron-office-readonly-shell

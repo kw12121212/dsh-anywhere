@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-offline
+  milestone: electron-office-chat
+status: planned
+summary: Electron 像素版离线：新增主进程离线读应答缓存与离线发送队列，按 offline-viewing 与 offline-outbox 规格离线查看与联网补发
+details: 新增主进程应用私有存储（引擎在 design 定稿，须验证 asar、fuses 与 Windows、macOS、Linux 打包可用，登记 tech/state-persistence）：离线读应答缓存按源隔离、不保存 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建，图片附件缓存与缓存管理行为对齐 offline-viewing 与 offline-cache-manage 规格；断网或远端不可达时保留并展示上次同步的场景、聊天与房间对象，状态条与面包屑提示离线，不在场景内画水印，并自动重连。离线发送队列按 offline-outbox 与 chat-outbox 规格：离线时发送的文字进本地队列，联网后自动补发并复用同一 requestId；在线失败仍从不自动重发。验收：单测覆盖缓存隔离、淘汰、换源清除、损坏重建与队列补发；e2e 断网场景离线查看与联网补发；I18n 与无障碍逐项验收；完整回归通过。
+depends_on:
+  - electron-office-chat-core

@@ -1,0 +1,71 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  electron-office-chat:
+    title: Electron 像素版（DSH Office）：聊天、看板、审批与离线
+order: 3100
+goal: 在 Electron 像素版内完成与经典版全量对等的像素风聊天、房间对象、写操作与审批卡片，按 offline-viewing 与 offline-outbox 规格新增离线读应答缓存与离线发送队列，并完成音效、渲染与性能复核、无障碍与 I18n 最终走查。对等以既有 MUST 逐条处置表的 Electron 列为准，富渲染与 show_view 卡片不允许顺延。
+scope:
+  in:
+    - 聊天骨架：纯文本消息、历史分页、chat-outbox 发送语义（发送中、已发送等待确认、未发送点按重试；在线失败从不自动重发，手动重试只发一次并复用同一 requestId）、轮次事件系统行、分段切换与新建分段、运行统计、Bot 间消息、离底新消息计数与回到最新；私聊与房间共用同一套像素聊天组件，面板固定在房间右侧
+    - 富渲染：Markdown 表格、任务列表与代码块，工具步骤折叠，图片缩略图与点击放大，文件 512 KiB 分块下载与阅读全文，沙箱 HTML 卡（独立会话分区与隔离宿主，遵循 tech/webview-isolation，内容不做像素风重绘）
+    - 聊天交互：@提及（按实际下发的 mentionRefs 渲染）、引用其他聊天摘要、忙碌时排队插话、图片与附件收发（state.imageLimits 门控）
+    - Side chat 旁路（side-new、side-ask、side-cancel、side-close）与 btw 卡查看和删除
+    - show_view 卡片：deep-view 0.1.2 组件树全部段类型（含图表段）像素风绘制，校验不通过或超限降级为只读摘要
+    - 房间对象：白板任务看板（目标、状态、进度、受阻原因、最近备注，可加备注与取消）、便签墙群待办（勾选、增删、清已完成）、目标条群目标与阶段、群进度、群公告条、成员列表与各自状态；任务进度只在房间内可见
+    - 写操作与审批卡片：管控类、Bot 提问、工具审批、密钥请求（按交付方式输入保护、不回显、不进日志）、连接器请求、学习审批、浏览器交接、show_view 关闭与作答、电脑操作请求（computer-app-answer 与 computer-stop）、模型失败修复卡（new-part、换模型、重试与找回会话）、邮件发送确认（mail-send-answer）；只读宿主下写入口禁用并提示
+    - 离线（新增本地存储）：按 offline-viewing 规格的离线读应答缓存与按 offline-outbox 与 chat-outbox 规格的离线发送队列，存储引擎在 electron-office-offline 的 design 定稿并登记 tech/state-persistence；离线只在状态条与面包屑提示
+    - 打磨：代码合成 8-bit 音效（静音开关在设置页）、渲染与性能复核、无障碍与 I18n 最终走查；无障碍与 I18n 同时是每个计划变更的验收项
+  out:
+    - 产品身份切换、移除远程网页外壳、Windows 与 macOS 的 Electron 打包与发布（由 electron-office-release 承接）
+    - 沙箱 HTML 卡内容的像素风重绘
+    - 0.4.5 起退役的后台任务入口（bot-move-to-background、bot-stop-task、bot-task-send）；为 DS-Bot 0.4.3 及更早远端实现旧形态端点
+    - 新增 DS-Bot 端点：全部能力来自 tech/dsbot-api 登记端点与 state、live、feed
+    - Android 端实现（由 android-pixel-office 承接）
+done_criteria:
+  - 房间内聊天与经典版能力对等，以既有 MUST 逐条处置表 Electron 列逐项核对通过：历史分页、图片与附件收发、@提及、引用其他聊天摘要、排队插话、show_view 卡片（含图表段）、Markdown 表格、工具步骤折叠、轮次事件系统行、分段切换与新建分段、运行统计、Bot 间消息、Side chat 旁路与 btw 卡、沙箱 HTML 卡、长消息阅读全文
+  - 发送失败显示未发送点按重试且在线失败的发送从不自动重发；离线时发送进入本地队列、联网后按 offline-outbox 规格补发（单测与 e2e 覆盖）
+  - 房间对象可点开并完成写操作：任务看板加备注与取消、群待办勾选增删清、群目标与阶段与群进度查看、群公告条、成员列表
+  - 审批卡片可在像素版内直接作答（Bot 提问、工具审批、密钥请求、电脑操作请求、模型失败修复卡、邮件发送确认等）；密钥值不回显、不进日志与诊断上报；只读宿主下写入口禁用并提示
+  - 断网或远端不可达时可离线查看上次同步的场景与聊天；缓存按源隔离、不含 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建（单测覆盖）
+  - 音效可在设置页静音，窗口隐藏时无重绘与音效；English 模式无未本地化中文；仅图标按钮有可读名称；减少动态效果时动画停掉
+  - 降级规则生效：字段缺失不显示不报错；未知端点显示此远端版本不支持；错误信息不含原始用户输入与可能带凭据的 URL
+  - 完整回归命令在本机通过；真实 0.4.7 远端经开发期入口完成上述能力的手工验收并留证据
+intake_questions:
+  - id: parity-baseline
+    question: Electron 像素版与经典版的能力对等以什么为准？
+    context: 原决策（2026-12-10）以既有 MUST 逐条处置表为准；改向后 Electron 没有经典界面，需要指定对等基线。
+    impact: 决定本里程碑验收范围。
+    recommendation: 已确认（2026-12-12 沿用原决策）：全量对等，不作豁免；以处置表 Electron 列为准、基线为 specs/windows-app.yaml 的经典能力；豁免只允许经原规格 delta 显式登记。
+  - id: no-deferral
+    question: 富渲染与 show_view 卡片是否允许顺延？
+    context: 原 M3b 与 M3d 已确认不允许顺延。
+    impact: 决定里程碑内优先级与验收口径。
+    recommendation: 已确认（2026-12-10，改向后沿用）：不允许顺延，v1 与经典版全量对等。
+  - id: electron-offline
+    question: Electron 像素版的离线能力怎么定？
+    context: Electron 没有离线缓存与离线发送队列，原设计要求复用既有存储、不新增存储。
+    impact: 决定是否新增存储与本里程碑工作量。
+    recommendation: 已确认（2026-12-12）：新增本地存储，按 offline-viewing 与 offline-outbox 规格实现离线读应答缓存与离线发送队列，纳入本里程碑（electron-office-offline）。
+  - id: offline-watermark
+    question: 离线时像素场景是否显示离线水印？
+    context: 自绘场景画水印会破坏风格，只在状态条提示可能被忽略。
+    impact: 影响离线场景视觉一致性。
+    recommendation: 已确认（2026-12-10，改向后沿用）：只在状态条与面包屑提示离线，不在像素场景内画水印。
+planned_changes: {}
+dependencies:
+  - electron-office-foundation 里程碑完成（连接层、白名单 IPC、只读骨架、走动串门与完整 golden 集）
+  - offline-viewing 与 offline-outbox 已归档，其 chat-outbox 与离线规格是发送语义与离线存储的行为依据
+risks:
+  - 像素风重写完整聊天与审批是最大工作量项：show_view 全部段类型与畸形降级、Markdown 表格、图片放大与文件分块下载都要在渲染页从零实现
+  - 离线需新增主进程存储：存储引擎选型（node:sqlite 或原生模块）影响 asar、fuses 与三平台打包，须在 design 阶段验证 Windows 与 macOS 目标可用
+  - 沙箱 HTML 卡在 Electron 内须用独立会话分区、无 preload 与禁导航的隔离宿主，配置失误会让卡片脚本触达 IPC 或 cookie
+  - hello capabilities 没有 0.4.3+ 的提问、暂停、队列插话、暂存附件等能力名，只能按 state 与 live 字段存在门控；误判会隐藏整类入口
+  - 0.4.7 vault 脱敏会删除 mentionRefs：@ 高亮必须按实际下发的 mentionRefs 渲染，不得假定存在或与原文等长
+  - 处置表若有遗漏会在验收时才暴露；对等核对以 Electron 列逐项进行
+status: proposed
+notes:
+  - 2026-12-12 改向：原 windows-pixel-office 的 chat-rich、chat-interaction、side-chat、view-cards、room-objects、write-approvals、polish 范围迁入本里程碑，并新增 electron-office-offline；Windows 已落地的 windows-pixel-chat-core 语义（chat-outbox 对账规则）作为本里程碑 chat-core 的行为参照
+details: 计划变更顺序：electron-office-chat-core → electron-office-chat-rich → electron-office-chat-interaction；electron-office-side-chat、electron-office-view-cards、electron-office-offline 依赖 chat-core；electron-office-room-objects 依赖 chat-core 与 foundation 的 electron-office-walk；electron-office-write-approvals 依赖 room-objects 与 view-cards；electron-office-polish 收尾。全部写操作经主进程白名单 IPC，渲染页不直接持有会话。

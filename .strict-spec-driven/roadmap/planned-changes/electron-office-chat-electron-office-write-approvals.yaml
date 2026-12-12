@@ -1,0 +1,13 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-write-approvals
+  milestone: electron-office-chat
+status: planned
+summary: Electron 像素版写操作与审批卡片：管控类、审批类、电脑操作请求与模型失败修复卡、邮件发送确认、密钥作答输入保护、只读宿主降级、失败处理
+details: 管控类：stop-member-work、stop-room-work、resume-work、cancel-work、resume-room-pause。审批卡片在像素版内弹出直接作答：Bot 提问、工具审批、密钥请求（vault 用密码输入框，ref 与 file 多行原样提交，均不回显；值只进请求体，不写日志、诊断上报与渲染页持久状态；一次性下发的明文凭据只在内存显示，离开即丢弃）、连接器请求取消、学习审批、浏览器交接、show_view 关闭与富渲染作答（接线 electron-office-view-cards）、电脑操作请求（computer-app-answer 的 deny、once、always 与 computer-stop）、模型失败修复卡（new-part、换模型、重试 resume 与找回会话 recover-session）、邮件发送确认（mail-send-answer）。imWithheld 的卡不显示作答控件；answerPending 为 true 时按改写后的 pending 呈现；失败不自动重试，业务类失败显示可读原因，bot/unavailable 按 details.requestId 同 id 手动重试；错误不含原始用户输入与带凭据 URL；状态以 feed 推送的 state 为准刷新；只读宿主下写入口禁用并提示此 DSH 为只读。验收：单测覆盖密钥不落日志、只读降级与重试规则；真实 0.4.7 远端逐类作答（写类不可实测的按 spike-write-probes-non-mutating 用无效 id 取证）；I18n 与无障碍逐项验收；完整回归通过。
+depends_on:
+  - electron-office-room-objects
+  - electron-office-view-cards
