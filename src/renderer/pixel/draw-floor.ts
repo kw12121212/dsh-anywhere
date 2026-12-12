@@ -53,10 +53,13 @@ export interface DrawFloorInput {
   view: Viewport
   /** 场景外的底色（视口大于楼层时露出的部分）。 */
   background: Rgba
+  /** 系统开启 prefers-reduced-motion 时停掉行走动画，保持静态帧。 */
+  reducedMotion?: boolean
 }
 
 export function drawFloor(input: DrawFloorInput): PixelBuffer {
   const { scene, floorId, atlas, view, background } = input
+  const reducedMotion = input.reducedMotion === true
   const layout = scene.layouts.get(floorId)
   const buffer = createBuffer(view.width, view.height, background)
   if (layout === undefined) {
@@ -105,14 +108,22 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
     const origin = spriteOrigin(bot.cell.x, bot.cell.y, cell, frameW, frameH, ox, oy)
     if (outsideViewport(origin, frameW, frameH, view)) continue
     const appearance = scene.appearanceOf(bot.botId)
-    sprites.push({ y: bot.cell.y, x: bot.cell.x, draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, bot.facing, bot.status, view.scale) })
+    sprites.push({
+      y: bot.cell.y,
+      x: bot.cell.x,
+      draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, bot.facing, bot.status, bot.moving, scene.tick, reducedMotion, view.scale)
+    })
   }
   for (const agent of scene.agents) {
     if (agent.floorId !== floorId || agent.cell === null) continue
     const origin = spriteOrigin(agent.cell.x, agent.cell.y, cell, frameW, frameH, ox, oy)
     if (outsideViewport(origin, frameW, frameH, view)) continue
     const appearance = scene.agentAppearanceOf(agent.agentId)
-    sprites.push({ y: agent.cell.y, x: agent.cell.x, draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, agent.facing, agent.status, view.scale) })
+    sprites.push({
+      y: agent.cell.y,
+      x: agent.cell.x,
+      draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, agent.facing, agent.status, false, scene.tick, reducedMotion, view.scale)
+    })
   }
   sprites.sort((a, b) => a.y - b.y || a.x - b.x)
   for (const s of sprites) s.draw()
@@ -160,6 +171,13 @@ export function firstFrame(atlas: Atlas, anim: string, facing: string): Characte
   return frames[0] ?? null
 }
 
+/** 按动作、朝向与帧序号选帧：reducedMotion 或静止时取首帧，行走时按 tick 轮播。 */
+export function selectFrame(atlas: Atlas, anim: string, facing: string, index: number): CharacterFrame | null {
+  const frames = framesOfAnim(atlas, anim).filter((f) => f.resolvedDir === facing || f.dir === facing)
+  if (frames.length === 0) return null
+  return frames[Math.abs(index) % frames.length] ?? null
+}
+
 function drawSprite(
   buffer: PixelBuffer,
   atlas: Atlas,
@@ -168,10 +186,17 @@ function drawSprite(
   appearance: Appearance,
   facing: string,
   status: string,
+  moving: boolean,
+  tick: number,
+  reducedMotion: boolean,
   scale: number
 ): void {
-  // 首帧形态统一取 idle 动作（不走动画、不按状态换动作）；朝向由布局名给出
-  const frame = firstFrame(atlas, 'idle', facing) ?? firstFrame(atlas, 'idle', 'down')
+  const anim = moving && !reducedMotion ? 'walk' : (atlas.derivation.stateAnims[status] ?? 'idle')
+  const frameIndex = moving && !reducedMotion ? tick : 0
+  const frame =
+    selectFrame(atlas, anim, facing, frameIndex) ??
+    firstFrame(atlas, 'idle', facing) ??
+    firstFrame(atlas, 'idle', 'down')
   if (frame === null) return
   const palette = paletteFor(atlas, appearance, null)
   const slots = atlas.layouts.get(frame.layout) ?? []
