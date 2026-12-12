@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-write-approvals
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 在白名单 IPC 中接入审批与管控端点（按 tech/dsbot-api 登记规则）：answer-question、dismiss-question、view-reply、dismiss-view、approval-answer、secret-set、secret-allow、secret-cancel、connector-request-cancel、learning-answer、browser-give-back、computer-app-answer、computer-stop、mail-send-answer、resume、recover-session
+    - 实现审批与写操作纯逻辑（src/renderer/pixel/approvals.ts）与像素审批卡组件（src/renderer/pixel/ApprovalDock.tsx）：覆盖 Bot 提问（含 imWithheld 只读呈现）、工具审批、密钥请求（vault 密码框、ref/file 多行原样提交、不回显不落日志、answerPending 改写为 pending）、连接器取消、学习审批、浏览器交接、show_view 作答与关闭、电脑操作请求（deny/once/always 与 computer-stop）、模型失败修复卡（new-part/resume/recover-session）与邮件发送确认；只读宿主下全部写入口禁用并提示此 DSH 为只读；失败不自动重试，错误信息不含凭据
+  why:
+    - 完成 electron-office-chat 里程碑的写操作与审批卡片能力，与经典版对等
+scope:
+  in:
+    - src/main/dsbot/consumed-endpoints.json、ipc-whitelist.generated.ts、src/main/pixel-ipc.test.ts
+    - src/renderer/pixel/approvals.ts、approvals.test.ts、ApprovalDock.tsx、ApprovalDock.test.tsx、i18n.ts
+  out:
+    - 富渲染 Markdown/附件、@提及交互与音效打磨（由后续变更承接）
+unchanged_behavior:
+  - 开发期入口门控与 cookie 隔离边界不变；密钥值绝不写入日志、诊断上报或持久状态
+roadmap:
+  milestone: electron-office-chat
+  planned_change: electron-office-write-approvals
