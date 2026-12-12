@@ -72,5 +72,5 @@ sections:
       command: cd /home/wx766/Code/dsh-anywhere-wt-ros && node scripts/pixel-i18n-scan.mts; echo SCAN_EXIT=$?
     t9-project-regression:
       text: 完整回归命令（config.yaml review_evidence.project_regression.command 原文，含覆盖率门槛与新增的 i18n 扫描段）在本变更最终提交上逐字执行并记录退出码与各段关键输出（vitest 计数、e2e 计数、android BUILD SUCCESSFUL、swift 与 dotnet 计数、diagfix 与 diagserve ok、pixel 四段与 i18n 扫描通过）。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/dsh-anywhere-wt-ros && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts
