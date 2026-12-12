@@ -27,7 +27,10 @@ describe('像素页入口', () => {
         push = listener
       }),
       retry: vi.fn(() => Promise.resolve()),
-      openSettings: vi.fn(() => Promise.resolve())
+      openSettings: vi.fn(() => Promise.resolve()),
+      // 只读数据订阅（本用例只测连接状态面板的既有行为）：给空订阅器，断言不变
+      onTeam: vi.fn(() => ({ close: vi.fn() })),
+      onNotices: vi.fn(() => ({ close: vi.fn() }))
     }
     Object.assign(window, { dshPixel: api })
     Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
@@ -43,7 +46,7 @@ describe('像素页入口', () => {
   })
 
   it('没有挂载点时不渲染', async () => {
-    Object.assign(window, { dshPixel: { onSnapshot: vi.fn(), getSnapshot: vi.fn() } })
+    Object.assign(window, { dshPixel: { onSnapshot: vi.fn(), getSnapshot: vi.fn(), onTeam: vi.fn(() => ({ close: vi.fn() })), onNotices: vi.fn(() => ({ close: vi.fn() })) } })
     const module = await import('./main')
     expect(typeof module.App).toBe('function')
     expect(document.body.innerHTML).toBe('')

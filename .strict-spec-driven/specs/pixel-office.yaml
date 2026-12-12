@@ -140,24 +140,12 @@ requirements:
         - THEN: 输入框不回显所填的值，日志与诊断上报里没有该值
   pixel-office-shell-parity:
     strength: MUST
-    statement: 像素办公室保留与对等基线（Android 为同平台的经典界面，Electron 像素版为 Windows 原生经典版）等价的外壳能力：搜索房间与 Bot、「需要你」汇总入口（显示待处理总数并可跳转）、本机未读已读状态、应用内提醒横幅，以及既有桌面命令与快捷键在像素办公室下的等价入口；Electron 像素版的快捷键在 Windows 与 Linux 上用 Ctrl，在 macOS 上以 Cmd 代替 Ctrl（Ctrl/Cmd 双写）。
+    statement: 像素办公室保留与对等基线（Android 为同平台的经典界面，Electron 像素版为 Windows 原生经典版）等价的外壳能力：搜索房间与 Bot、「需要你」汇总入口（显示待处理总数并可跳转）、本机未读已读状态、应用内提醒横幅，以及既有桌面命令与快捷键在像素办公室下的等价入口；Electron 像素版的快捷键在 Windows 与 Linux 上用 Ctrl，在 macOS 上以 Cmd 代替 Ctrl（Ctrl/Cmd 双写）。Electron 像素版的等价入口映射表：搜索对应 Ctrl/Cmd+K，「需要你」汇总对应 Ctrl/Cmd+1，重新加载对应既有视图菜单的重新加载项并在像素办公室下接到连接重试，设置对应既有文件菜单的设置项，关于对应既有帮助菜单的关于项；映射表里每一项都在像素办公室下可达。
     scenarios:
-      search-and-jump:
-        - GIVEN: 用户在像素办公室的任意一级
-        - WHEN: 用户用搜索找到一个房间或 Bot 并确认
-        - THEN: 进入对应的房间或私聊
-      needs-you:
-        - GIVEN: 有若干待处理项
-        - WHEN: 用户打开「需要你」汇总入口
-        - THEN: 看到待处理总数与按类型分节的列表，点击某项跳到它所在的聊天
-      notice-banner:
-        - GIVEN: 用户当前不在某个聊天
-        - WHEN: 该聊天收到允许提醒的新消息
-        - THEN: 弹出可跳转的应用内提醒横幅
-      shortcut-cmd-on-macos:
-        - GIVEN: 用户在 macOS 上使用 Electron 像素版
-        - WHEN: 用户按 Cmd+K
-        - THEN: 搜索框获得焦点，效果与 Windows 上按 Ctrl+K 相同
+      electron-equivalent-entries:
+        - GIVEN: 用户在 Electron 像素版的像素办公室任意一级
+        - WHEN: 用户按 Ctrl/Cmd+K、Ctrl/Cmd+1，或使用应用菜单的重新加载、设置与关于
+        - THEN: 分别打开搜索与「需要你」汇总，重新加载触发连接重试，设置与关于按既有行为打开；五项没有缺失的等价入口
   pixel-office-send-failure:
     strength: MUST
     statement: 聊天发送沿用经典界面的发送语义：发送后输入框立即清空，本地行显示发送中，服务端消息出现后由正式消息取代；失败显示未发送与重试入口，应用从不自动重发，手动重试只发送一次且重试中不能再次点按，重试不会在聊天里产生重复消息；离线查看时发送的消息显示为待发送，联网后被发送一次。

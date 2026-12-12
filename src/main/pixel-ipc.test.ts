@@ -19,7 +19,8 @@ const SNAPSHOT: ConnectionSnapshot = {
 
 function setup(answer: ApiResult = { ok: true, value: { revision: 1 } }) {
   const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
-  const calls = { call: [] as [string, unknown][], retries: 0, settings: 0 }
+  const known = new Set(['r1', 'b1'])
+  const calls = { call: [] as [string, unknown][], retries: 0, settings: 0, marked: [] as string[] }
   registerPixelIpc(
     { handle: (channel, listener) => handlers.set(channel, listener) },
     {
@@ -30,7 +31,14 @@ function setup(answer: ApiResult = { ok: true, value: { revision: 1 } }) {
       },
       getSnapshot: () => SNAPSHOT,
       retry: () => calls.retries++,
-      openSettings: () => calls.settings++
+      openSettings: () => calls.settings++,
+      markRead: (chatId) => {
+        if (!known.has(chatId)) {
+          return false
+        }
+        calls.marked.push(chatId)
+        return true
+      }
     }
   )
   const invoke = (channel: string, event: IpcEvent, ...args: unknown[]): unknown => {
@@ -78,7 +86,7 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
 describe('registerPixelIpc', () => {
   it('注册全部像素通道', () => {
     expect([...setup().handlers.keys()].sort()).toEqual(
-      [PIXEL_CHANNELS.call, PIXEL_CHANNELS.getSnapshot, PIXEL_CHANNELS.retry, PIXEL_CHANNELS.openSettings].sort()
+      [PIXEL_CHANNELS.call, PIXEL_CHANNELS.getSnapshot, PIXEL_CHANNELS.retry, PIXEL_CHANNELS.openSettings, PIXEL_CHANNELS.markRead].sort()
     )
   })
 
@@ -122,5 +130,21 @@ describe('registerPixelIpc', () => {
     invoke(PIXEL_CHANNELS.retry, local)
     invoke(PIXEL_CHANNELS.openSettings, local)
     expect(calls).toMatchObject({ retries: 1, settings: 1 })
+  })
+
+  it('markRead 只接受已知 chatId，未知/非法参数与非本地来源一律拒绝且不触发端点调用', () => {
+    const { calls, invoke } = setup()
+    invoke(PIXEL_CHANNELS.markRead, local, 'r1')
+    invoke(PIXEL_CHANNELS.markRead, local, 'r1')
+    expect(calls.marked).toEqual(['r1', 'r1'])
+    expect(calls.call).toHaveLength(0)
+
+    expect(() => invoke(PIXEL_CHANNELS.markRead, local, 'unknown-room')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.markRead, local, '')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.markRead, local, 123)).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.markRead, local, 'r1', 'extra')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.markRead, mainFrame('https://dsh.example.test/'), 'r1')).toThrow()
+    expect(calls.marked).toEqual(['r1', 'r1'])
+    expect(calls.call).toHaveLength(0)
   })
 })

@@ -72,3 +72,213 @@ button {
   font: inherit;
   padding: 0.4rem 1rem;
 }
+
+/* —— 只读骨架（electron-office-readonly-shell）—— */
+/* HUD 与面板跟随主题；场景色板固定在 Canvas 位图里，不随明暗切换（pixel-office-palette-fixed）。 */
+.pixel-shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+}
+
+.pixel-shell__bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.4rem 0.8rem;
+  border-bottom: 1px solid #2a2d3a;
+}
+
+.pixel-shell__crumbs {
+  display: flex;
+  gap: 0.3rem;
+  align-items: center;
+}
+
+.pixel-shell__crumb {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  padding: 0.2rem 0.5rem;
+  font: inherit;
+}
+
+.pixel-shell__crumb[aria-current='page'] {
+  font-weight: 700;
+  cursor: default;
+}
+
+.pixel-shell__actions {
+  margin-left: auto;
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.pixel-shell__unread,
+.pixel-shell__offline {
+  font-size: 0.9rem;
+  padding: 0.1rem 0.4rem;
+  border: 1px solid currentColor;
+}
+
+.pixel-shell__banners {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.3rem 0.8rem;
+}
+
+.pixel-shell__banner {
+  display: flex;
+  gap: 0.6rem;
+  align-items: baseline;
+  text-align: left;
+  padding: 0.3rem 0.6rem;
+  background: #15182a;
+  border: 1px solid #3a3d4a;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.pixel-shell__banner-kind {
+  font-size: 0.8rem;
+  border: 1px solid currentColor;
+  padding: 0 0.3rem;
+}
+
+.pixel-shell__banner-jump {
+  margin-left: auto;
+  text-decoration: underline;
+}
+
+.pixel-overview {
+  flex: 1;
+  overflow: auto;
+  padding: 1rem;
+}
+
+.pixel-overview__floor {
+  margin-bottom: 1rem;
+}
+
+/* 单层房间数超过 12：该行横向滚动，不分页（pixel-office-overview-display）。 */
+.pixel-overview__rooms {
+  display: flex;
+  gap: 0.5rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-x: auto;
+}
+
+.pixel-overview__cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 9rem;
+  padding: 0.6rem;
+  background: #15182a;
+  border: 1px solid #3a3d4a;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  text-align: left;
+}
+
+/* 等待处理角标：形状（菱形符号）加颜色双重区分，不只靠颜色。 */
+.pixel-overview__badge {
+  position: absolute;
+  top: -0.4rem;
+  right: -0.3rem;
+  padding: 0 0.3rem;
+  font-size: 0.75rem;
+  background: #b45309;
+  color: #fff;
+  border: 1px solid #fbbf24;
+}
+
+.pixel-overview__badge::before {
+  content: '◆ ';
+}
+
+.pixel-floor {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.pixel-floor__stage {
+  flex: 1;
+  min-width: 0;
+  position: relative;
+}
+
+.pixel-floor__canvas {
+  display: block;
+  image-rendering: pixelated;
+}
+
+.pixel-floor__side {
+  width: 22rem;
+  padding: 0.8rem;
+  border-left: 1px solid #2a2d3a;
+}
+
+.pixel-floor__members {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pixel-panel {
+  position: fixed;
+  top: 3rem;
+  right: 1rem;
+  width: min(28rem, 90vw);
+  max-height: 70vh;
+  overflow: auto;
+  padding: 0.8rem;
+  background: #10121f;
+  border: 1px solid #3a3d4a;
+}
+
+.pixel-panel__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pixel-panel__section {
+  margin-top: 0.6rem;
+}
+
+.pixel-panel__empty {
+  opacity: 0.7;
+}
+
+/* 系统高对比度：HUD 与面板回退系统色，像素场景保持原配色（pixel-office-palette-fixed）。 */
+@media (forced-colors: active) {
+  .pixel-shell__bar,
+  .pixel-shell__banner,
+  .pixel-overview__cell,
+  .pixel-panel,
+  .pixel-floor__side {
+    forced-color-adjust: auto;
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+}
+
+/* 减少动态效果：停掉镜头推近等动画（pixel-office-a11y-minimal）。 */
+@media (prefers-reduced-motion: reduce) {
+  .pixel-shell * {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

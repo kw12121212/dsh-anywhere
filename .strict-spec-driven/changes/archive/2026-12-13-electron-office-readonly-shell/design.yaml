@@ -1,0 +1,41 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-readonly-shell
+approach:
+  - 渲染页按三级导航组织为 Preact 组件树：缩略总览、楼层视图、房间内部各一个视图组件，由一个纯函数的导航状态机（当前层级、所选楼层与房间、面包屑）驱动；视图模型层（房间列表、角标、搜索索引、「需要你」分节、未读派生）全部是 .ts 纯函数，由团队数据快照与未读存储派生，Vitest 直测并计入覆盖率门槛。
+  - Canvas 位图直写：渲染器读取 scene-core 的 buildScene 产出（Scene、FloorLayout、Appearance）与 atlas 的调色板索引位图，按整数倍缩放把索引色经 paletteFor 解析为 RGBA 写进 ImageData，imageSmoothingEnabled 恒为 false；重绘由一个可注入的重绘调度器驱动，只在团队数据变更或动画状态机请求帧时排队一帧，document.visibilityState 为 hidden 或 BrowserWindow 最小化时暂停并在恢复时补画一次；Canvas 与 DOM 相关代码拆出可测的纯逻辑（视口计算、可见区域裁剪、整数倍缩放选择）。
+  - 数据通道：主进程 DsbotConnection 对外提供只读的团队数据访问（已合并 state 与 live），wirePixelWindow 在每次快照变化时经 webContents.send 推送 pixel:team；feed 的 notice 事件与 notices 补齐在主进程完成并经 pixel:notices 推送单条提醒；preload 暴露 onTeam 与 onNotices，各返回可取消句柄并在页面卸载时由 preload 自身清理，重复订阅同一监听器不叠加。
+  - 未读已读：主进程 pixel-unread.ts 按 harness 主机键保存已读聊天 id 集合到 pixel-unread.json（临时文件加 rename 原子写，缺失、损坏、主机键不符一律回退全部未读）；页面经团队数据快照取得派生的未读计数与角标，进入房间时经既有的白名单外通道之外不发任何请求——标记已读由主进程在导航事件中完成，本变更不含写操作。
+  - 外壳：搜索与「需要你」是渲染页内的 Preact 面板，经全局键盘监听打开（Ctrl/Cmd+K、Ctrl/Cmd+1，按平台判定修饰键）；提醒横幅由 pixel:notices 驱动；既有菜单的重新加载、设置与关于在像素模式下保持可用并把重新加载接到连接重试，快捷键映射表落 pixel-office 的 spec delta；I18n 文案集中在中英双语表，新增 scripts/pixel-i18n-scan.mts 扫描渲染页与主进程的用户可见文案并进完整回归。
+decisions:
+  team-push-not-pull:
+    decision: 团队数据经主进程单向推送的只读订阅到达页面，页面不以参数驱动拉取，也不经 call 反复请求 state
+    rationale: 白名单 call 是请求-应答式：页面驱动拉取会产生重复请求、与主进程已合并的状态竞争，并让页面能以参数影响请求形状；单向推送让请求时机仍完全由主进程连接控制器决定，与 incremental-sync 的单飞补齐一致
+  two-subscriptions-not-one:
+    decision: pixel:team 与 pixel:notices 是两条独立通道，不合并进既有的 pixel:snapshot
+    rationale: 连接状态、团队数据与提醒三者变更频率不同：合并会让每次 notice 触发整个团队快照的序列化，且既有 snapshot 的不含主机与令牌断言需整段重写；分开后各通道的 payload 白名单断言更直接
+  no-animation-in-shell:
+    decision: 本变更的小人直接位于 scene-core 给出的首帧位置，不播放行走与镜头动画；重绘调度器保留动画钩子但不接入行走
+    rationale: 走动由 electron-office-walk 的逐 tick 推进与状态机产生，本变更没有 tick 来源；提前实现会在没有规格输入的情况下自造动画，违反 scene-spec-single-source
+  unread-main-process-only:
+    decision: 未读已读的读写只在主进程一处，页面只取得派生结果
+    rationale: shared-core-view-layer-only 要求 Electron 的持久化在 src/main 只实现一份、渲染页不得另建存储；页面直接读写文件会让未读状态出现第二个来源
+  readonly-shell-scan-regex:
+    decision: 未本地化中文扫描用一条覆盖 CJK 统一表意文字的正则扫描渲染页与主进程的用户可见字符串字面量，允许名单登记既有像素页里已本地化的中英文案键
+    rationale: a11y-i18n-accepted-per-change 要求自本变更起建立扫描并随完整回归运行；按字符串字面量扫描比按组件扫描更直接，命中即非零退出，改动新增中文文案时必须同时补英文
+alternatives:
+  - option: 渲染页用 call(state) 轮询团队数据
+    reason: 请求-应答式轮询会与主进程已合并的状态竞争并产生重复请求，页面还能以 since 参数影响请求形状，违反只读单向的边界
+  - option: 把团队数据与提醒合并进既有的 pixel:snapshot 通道
+    reason: 三者变更频率不同，合并会让每次 notice 触发整份团队快照的序列化，且既有不含主机与令牌的断言需整段重写，测试面反而变弱
+  - option: 用 DOM 元素逐个绘制房间与小人而不使用 Canvas
+    reason: pixel-office-floor-display 要求像素场景为位图直画且豁免键盘遍历；DOM 逐个绘制会改变渲染方式，也无法满足关闭插值与整数倍放大
+  - option: 在本变更里接入行走与镜头动画
+    reason: 逐 tick 推进与状态机由 electron-office-walk 按场景规格实现并冻结 golden，本变更没有 tick 来源，提前实现等于自造规格外规则
+risks:
+  - Canvas 位图直写与整数倍缩放在不同 DPR 下易出现模糊或半像素错位；须把缩放选择与视口计算拆成纯函数并以单测锁定整数倍，e2e 断言 imageSmoothingEnabled 为 false
+  - 新增 .tsx 组件与 Canvas 代码若不进覆盖率范围会绕过 80% 门槛；须同时改 vitest 配置与 config.yaml 的覆盖率 include，并把视图模型拆成 .ts 纯函数
+  - pixel:team 推送的是整份团队数据，大团队下频繁序列化会占主线程；本变更只在快照变化时推送，后续若成为瓶颈由 walk 或 chat 变更按需引入分片，不在本变更优化
+  - 快捷键等价入口依赖平台修饰键判定，macOS 上 Cmd 与 Linux、Windows 上 Ctrl 的差异若未在纯函数里判定会出现快捷键失效；判定函数单测覆盖三个平台
