@@ -91,7 +91,12 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'room-progress',
       'room-todo',
       'task-note',
-      'task-cancel'
+      'task-cancel',
+      'side-new',
+      'side-ask',
+      'side-cancel',
+      'side-close',
+      'btw-delete'
     ])
     for (const entry of IPC_WHITELIST) {
       expect(entry.rule).toMatch(/^[a-z0-9-]+$/)

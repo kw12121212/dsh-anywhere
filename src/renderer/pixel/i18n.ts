@@ -334,5 +334,48 @@ export const ROOM_OBJECTS_STRINGS: Record<'zh' | 'en', RoomObjectsStrings> = {
   }
 }
 
+export interface SideChatStrings {
+  title: string
+  openBtn: string
+  newBtn: string
+  askPlaceholder: string
+  askBtn: string
+  cancelBtn: string
+  closeBtn: string
+  empty: string
+  answering: string
+  btwLabel: string
+  btwDelete: string
+}
+
+export const SIDE_CHAT_STRINGS: Record<'zh' | 'en', SideChatStrings> = {
+  zh: {
+    title: '旁路提问',
+    openBtn: '旁路',
+    newBtn: '新建旁路',
+    askPlaceholder: '向旁路提问…',
+    askBtn: '提问',
+    cancelBtn: '取消',
+    closeBtn: '关闭旁路',
+    empty: '暂无旁路问答',
+    answering: '作答中…',
+    btwLabel: '插话卡',
+    btwDelete: '删除插话卡'
+  },
+  en: {
+    title: 'Side chat',
+    openBtn: 'Side chat',
+    newBtn: 'New side chat',
+    askPlaceholder: 'Ask in side chat...',
+    askBtn: 'Ask',
+    cancelBtn: 'Cancel',
+    closeBtn: 'Close side chat',
+    empty: 'No side chat entries yet',
+    answering: 'Answering...',
+    btwLabel: 'BTW card',
+    btwDelete: 'Delete BTW card'
+  }
+}
+
 // 文案表就位后注入给纯视图模型（shell.ts 不能反向 import 文案表，否则循环引用）
 provideShellText({ status: STATUS_NAMES, open: OPEN_FLOOR_NAME })

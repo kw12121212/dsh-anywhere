@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-side-chat
   milestone: electron-office-chat
-status: planned
+status: complete
 summary: Electron 像素版 Side chat 旁路与 btw 卡：旁路会话的新建、提问、取消、关闭，聊天流中 btw 卡的查看与删除
 details: Side chat 旁路：side-new、side-ask、side-cancel、side-close，语义以 pixel-specs-and-tech 补登记的 tech/dsbot-api 条目为准；旁路面板与主聊天并存于房间右侧（标签或抽屉形态在 design 定稿），关闭后旁路内容按端点语义处理。btw 卡：在聊天流中渲染，支持查看与删除（btw-delete）。验收：单测覆盖旁路状态机；真实 0.4.7 远端完成新建、提问、取消、关闭与 btw 卡删除；I18n 与无障碍逐项验收；完整回归通过。
 depends_on:
