@@ -2,6 +2,35 @@ import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import type { PixelCallResult } from '../../main/pixel-channels'
 
 // 像素办公室页面专用 preload（src/preload/pixel.ts）经 contextBridge 暴露的 API。
+// 暴露面是封闭集合（electron-layout-security：dsbot-ipc-generated-whitelist 与
+// pixel-renderer-preload-separate 的 delta）：白名单调用、连接控制，以及两条只读数据订阅
+//（onTeam / onNotices：只读、单向、无参数、不触发端点调用、不暴露写能力）。
+export interface PixelTeamPayload {
+  revision?: unknown
+  bots?: unknown
+  rooms?: unknown
+  sections?: unknown
+  agents?: unknown
+  readChats?: string[]
+  [key: string]: unknown
+}
+
+export interface PixelNotice {
+  seq: number
+  time: number | string
+  botId: string
+  name: string
+  kind: string
+  sessionId?: string
+  roomId?: string
+  title?: string
+  text: string
+}
+
+export interface PixelSubscription {
+  close(): void
+}
+
 declare global {
   interface Window {
     dshPixel: {
@@ -10,6 +39,8 @@ declare global {
       onSnapshot(listener: (snapshot: ConnectionSnapshot) => void): void
       retry(): Promise<void>
       openSettings(): Promise<void>
+      onTeam(listener: (payload: PixelTeamPayload) => void): PixelSubscription
+      onNotices(listener: (notice: PixelNotice) => void): PixelSubscription
     }
   }
 }

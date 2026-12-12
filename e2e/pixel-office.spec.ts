@@ -229,4 +229,131 @@ test.describe('像素办公室开发期入口', () => {
     expect(text).not.toContain('dsh_session')
     expect(text).not.toContain('launch-token')
   })
+
+  // —— 只读骨架（electron-office-readonly-shell t7）——
+  // 夹具团队：两个分组各一个房间、一个开放区 Bot；live 带一条审批（让「研发」的房间亮角标）。
+  const TEAM = {
+    bots: [
+      { id: 'bot-alice', name: 'Alice', role: '', color: null, capabilities: [], sessionId: 's-a', sectionId: 'sec-a' },
+      { id: 'bot-bob', name: 'Bob', role: '', color: null, capabilities: [], sessionId: 's-b', sectionId: null }
+    ],
+    sections: [
+      { id: 'sec-a', name: '研发', collapsed: false },
+      { id: 'sec-b', name: '运营', collapsed: false }
+    ],
+    rooms: [
+      { id: 'room-1', name: '平台组', members: ['bot-alice'], admin: 'bot-alice', mode: 'admin', sectionId: 'sec-a' },
+      { id: 'room-2', name: '客服组', members: ['bot-bob'], admin: 'bot-bob', mode: 'admin', sectionId: 'sec-b' }
+    ],
+    agents: []
+  }
+
+  // 到达在线：与既有用例同一方式——经设置页保存带 token 的地址，由主进程换取会话。
+  async function shellOnline(): Promise<Page> {
+    fake.setTeam(TEAM)
+    const page = await pixelPage()
+    await page.locator('button').first().click()
+    const settings = await findPage((url) => url.includes('view=settings'))
+    await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
+    await settings.locator('#save').click()
+    await expect(status(page)).toHaveAttribute('data-status', 'online')
+    await expect(page.getByTestId('overview')).toBeVisible()
+    return page
+  }
+
+  test('三级导航：总览→房间→面包屑返回楼层→返回总览', async () => {
+    const page = await shellOnline()
+    await expect(page.getByTestId('room-cell').first()).toBeVisible()
+    await page.getByTestId('room-cell').first().click()
+    await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
+    await expect(page.getByTestId('crumb-room')).toContainText('平台组')
+    await expect(page.getByTestId('chat-placeholder')).toBeVisible()
+    await page.getByTestId('crumb-floor').click()
+    await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'floor')
+    await page.getByTestId('crumb-overview').click()
+    await expect(page.getByTestId('overview')).toBeVisible()
+  })
+
+  test('等待处理角标：只有带审批的房间亮角标', async () => {
+    fake.setLive({ work: { approvals: [{ id: 'ap-1', roomId: 'room-1', botId: 'bot-alice', tool: 'shell' }] } })
+    const page = await shellOnline()
+    const room1 = page.locator('[data-testid="room-cell"]', { hasText: '平台组' })
+    const room2 = page.locator('[data-testid="room-cell"]', { hasText: '客服组' })
+    await expect(room1).toHaveAttribute('data-pending', 'true')
+    await expect(room2).toHaveAttribute('data-pending', 'false')
+  })
+
+  test('搜索：Ctrl+K 打开，输入即筛选，确认进入目标', async () => {
+    const page = await shellOnline()
+    await page.keyboard.press('Control+k')
+    await expect(page.getByTestId('search-panel')).toBeVisible()
+    await page.getByTestId('search-input').fill('alice')
+    await expect(page.getByTestId('search-hit')).toHaveCount(1)
+    await page.getByTestId('search-hit').click()
+    await expect(page.getByTestId('search-panel')).toHaveCount(0)
+    await expect(page.getByTestId('floor-view')).toBeVisible()
+  })
+
+  test('需要你：Ctrl+1 打开，显示总数与分节，点击跳到聊天占位（不含写操作）', async () => {
+    fake.setLive({ work: { approvals: [{ id: 'ap-1', roomId: 'room-1', botId: 'bot-alice', tool: 'shell' }] } })
+    const page = await shellOnline()
+    await page.keyboard.press('Control+1')
+    await expect(page.getByTestId('needsyou-panel')).toBeVisible()
+    await expect(page.getByTestId('needsyou-total')).toContainText('1')
+    await expect(page.locator('.pixel-panel__section[data-kind="approval"]')).toHaveCount(1)
+    await expect(page.getByTestId('needsyou-panel').locator('input')).toHaveCount(0)
+    await page.getByTestId('needsyou-item').first().click()
+    await expect(page.getByTestId('chat-placeholder')).toBeVisible()
+  })
+
+  test('Canvas 位图直写：关闭插值且缩放为整数倍', async () => {
+    const page = await shellOnline()
+    await page.getByTestId('room-cell').first().click()
+    await expect(page.getByTestId('floor-canvas')).toBeVisible()
+    const probe = await page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+      // 复用页面已建的那个上下文（getContext 对同一 canvas 返回同一实例），读它的平滑开关
+      const ctx = canvas.getContext('2d')
+      const data = ctx?.getImageData(0, 0, canvas.width, canvas.height).data
+      let opaque = 0
+      const colors = new Set<number>()
+      for (let i = 0; data !== undefined && i < data.length; i += 4) {
+        if (data[i + 3] !== 0) opaque++
+        colors.add((data[i] << 16) | (data[i + 1] << 8) | data[i + 2])
+      }
+      return { smoothing: ctx?.imageSmoothingEnabled, w: canvas.width, cssW: canvas.getBoundingClientRect().width, dpr: window.devicePixelRatio || 1, opaque, colors: colors.size, css: getComputedStyle(canvas).imageRendering }
+    })
+    // 画面不是空的：有像素且不止一种颜色（墙、地板、走廊与小人）
+    expect(probe.opaque).toBeGreaterThan(1000)
+    expect(probe.colors).toBeGreaterThan(4)
+    // 位图直写：平滑关闭、image-rendering 为 pixelated
+    expect(probe.smoothing).toBe(false)
+    expect(probe.css).toBe('pixelated')
+    // 视口物理像素 = CSS 像素 × 设备像素比（整数倍放大由单测逐像素锁定，这里断言缓冲与视口对齐）
+    expect(probe.w).toBe(Math.floor(probe.cssW * probe.dpr))
+  })
+
+  test('English 模式下骨架的可见文案无中文', async () => {
+    const page = await shellOnline()
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, 'language', { value: 'en-US', configurable: true })
+    })
+    await page.reload()
+    // reload 后需重新在线
+    await expect(status(page)).toHaveAttribute('data-status', 'online')
+    await expect(status(page)).toHaveAttribute('data-status', 'online')
+    await expect(page.getByTestId('overview')).toBeVisible()
+    // 夹具里的团队数据本身是中文（群名「平台组」等），只断言界面文案：标题、操作与列表名称
+    const chrome = await page.evaluate(() => {
+      const bar = document.querySelector('.pixel-shell__bar')?.textContent ?? ''
+      const lists = [...document.querySelectorAll('.pixel-overview__rooms')].map((ul) => ul.getAttribute('aria-label') ?? '')
+      const heading = document.querySelector('.pixel-overview h1')?.textContent ?? ''
+      return [bar, ...lists, heading].join('\n')
+    })
+    expect(chrome).not.toMatch(/[\u4e00-\u9fff]/)
+    expect(chrome).toContain('Open desks')
+    await page.getByTestId('open-needsyou').click()
+    await expect(page.getByTestId('needsyou-panel')).toBeVisible()
+    expect(await page.getByTestId('needsyou-panel').locator('h2').textContent()).toBe('Needs you')
+  })
 })

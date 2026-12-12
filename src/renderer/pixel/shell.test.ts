@@ -16,6 +16,8 @@ import {
   statusShape,
   visibleRange
 } from './shell'
+// 文案表在加载时把双语名称注入纯视图模型（开放工位区名、状态名）
+import './i18n'
 
 // 最小团队：两个分组、三个群、若干 Bot；字段形态按 tech/pixel-endpoints 的 scene-read-fields。
 function team(): Record<string, unknown> {

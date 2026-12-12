@@ -22,10 +22,10 @@ sections:
         ④ preload pixel.ts 增 onTeam 与 onNotices：各返回只含 close 的可取消句柄，同一监听器重复订阅不叠加；不带参数、不发起任何请求。
         ⑤ pixel-readonly.test.ts 断言两条通道的 payload 不含 dsh-auth、token、launch-token、cookie 字符串与 harness 主机端口（真实断言，不是注释）。
         验收：用例 11、12、13 转绿；既有 call/getSnapshot/onSnapshot/retry/openSettings 行为与测试零改动；node scripts/pixel-ipc-whitelist.mts 校验通过且白名单仍为 4 项。
-      status: pending
+      status: complete
     t3-unread-store:
       text: 主进程 pixel-unread.ts：按 harness 主机（协议+主机+端口）键保存已读聊天 id 集合到配置目录下的 pixel-unread.json（与 window-state 同范式：临时文件加 rename 原子写；缺失、无法读取、损坏、主机键形态不符一律回退为全部未读，不阻断启动、不影响 config.json 判定）；不含 cookie、令牌与消息正文；读写只在主进程一处，渲染页只取得派生结果（登记 state-persistence 的 pixel-unread-host-isolated）。接线：团队数据推送时把当前主机的已读集合随 pixel:team 一并下发或经派生值下发，二者择一在 design 记录；本变更不提供标记已读的写入口（只读骨架）。验收：用例 6、14 转绿。
-      status: pending
+      status: complete
     t4-shell-views:
       text: |-
         渲染页只读骨架（Preact 组件树 + .ts 纯视图模型）：

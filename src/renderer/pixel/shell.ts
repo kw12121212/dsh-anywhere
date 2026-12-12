@@ -2,6 +2,8 @@
 // 导航状态机、缩略总览房间格、「需要你」分节、搜索索引、未读派生、整数倍缩放与可见区域。
 // 输入是主进程推送的团队数据快照（scene-read-fields 的只读字段）；本模块不发起任何请求、不含任何写调用。
 
+import { shellText } from './shell-text'
+
 export type Level = 'overview' | 'floor' | 'room'
 
 export interface NavState {
@@ -169,13 +171,16 @@ function isRecord(v: unknown): v is Record<string, unknown> {
 // —— 缩略总览 ——
 
 export const SCROLL_THRESHOLD = 12
+/** 开放工位区的楼层 id（model-floors-from-sections 的 openFloorId 登记值）。 */
+export const OPEN_FLOOR_ID = 'open-floor'
 
-export function buildOverview(state: unknown, live: Record<string, unknown> | null): FloorRow[] {
+export function buildOverview(state: unknown, live: Record<string, unknown> | null, lang: 'zh' | 'en' = 'zh'): FloorRow[] {
   const team = readTeam(state)
   const pending = pendingByRoom(state, live)
-  const inSection = new Map<string, typeof team.rooms>()
+  // 未归组的房间归入开放工位区：用楼层 id 作键，未归组用 OPEN_FLOOR_ID
+  const inSection = new Map<string, Team['rooms']>()
   for (const room of team.rooms) {
-    const sid = room.sectionId ?? null
+    const sid = room.sectionId ?? OPEN_FLOOR_ID
     const list = inSection.get(sid) ?? []
     list.push(room)
     inSection.set(sid, list)
@@ -196,13 +201,13 @@ export function buildOverview(state: unknown, live: Record<string, unknown> | nu
     }
   })
   // 未归组与不属于任何群的 Bot 所在的一层：「开放工位区」
+  // 未归组与不属于任何群的 Bot 所在的一层：「开放工位区」。该层在模型里恒存在
+  //（需求方 2026-12-12 代定：模型层少一个条件分支，显示与否交给视图层判断）
   const openRooms = [...inSection.values()].flat()
-  const openBots = team.bots.filter((b) => b.sectionId === undefined || b.sectionId === null)
-  const hasOpen = openBots.length > 0 || team.agents.length > 0
-  if (hasOpen || openRooms.length > 0) {
+  {
     rows.push({
-      floorId: '__open__',
-      name: '开放工位区',
+      floorId: OPEN_FLOOR_ID,
+      name: shellText().open[lang],
       rooms: openRooms.map((r) => ({
         roomId: r.id,
         name: r.name ?? r.id,
@@ -315,13 +320,12 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
 
 export function buildSearchIndex(state: unknown): SearchHit[] {
   const team = readTeam(state)
-  const floorOfSection = new Map(team.sections.map((s) => [s.id, s.id]))
   const hits: SearchHit[] = []
   for (const room of team.rooms) {
-    hits.push({ kind: 'room', id: room.id, name: room.name ?? room.id, floorId: room.sectionId ? (floorOfSection.get(room.sectionId) ?? room.sectionId) : null })
+    hits.push({ kind: 'room', id: room.id, name: room.name ?? room.id, floorId: room.sectionId ?? null })
   }
   for (const bot of team.bots) {
-    hits.push({ kind: 'bot', id: bot.id, name: bot.name ?? bot.id, floorId: bot.sectionId ? (floorOfSection.get(bot.sectionId) ?? bot.sectionId) : null })
+    hits.push({ kind: 'bot', id: bot.id, name: bot.name ?? bot.id, floorId: bot.sectionId ?? null })
   }
   return hits
 }
@@ -377,18 +381,20 @@ export function visibleRange(contentW: number, contentH: number, scrollX: number
 
 // —— 无障碍：状态以形状加颜色双重区分并带可读名称 ——
 
-export const STATUS_SHAPES: Record<string, { shape: string; name: string }> = {
-  error: { shape: 'triangle', name: '异常' },
-  offline: { shape: 'hollow-circle', name: '离线' },
-  paused: { shape: 'square', name: '暂停' },
-  waiting: { shape: 'question', name: '等你处理' },
-  working: { shape: 'gear', name: '工作中' },
-  done: { shape: 'check', name: '完成' },
-  idle: { shape: 'dot', name: '空闲' }
+/** 每种状态一个不同形状（形状与颜色双重区分，不只靠颜色）；可读名称由 I18n 的 statusName 给出。 */
+export const STATUS_SHAPES: Record<string, string> = {
+  error: 'triangle',
+  offline: 'hollow-circle',
+  paused: 'square',
+  waiting: 'question',
+  working: 'gear',
+  done: 'check',
+  idle: 'dot'
 }
 
-export function statusShape(status: string): { shape: string; name: string } {
-  return STATUS_SHAPES[status] ?? { shape: 'unknown', name: status }
+export function statusShape(status: string, lang: 'zh' | 'en' = 'zh'): { shape: string; name: string } {
+  // 可读名称取自 I18n 文案表（经 shell-text 注入），形状在这里给出
+  return { shape: STATUS_SHAPES[status] ?? 'unknown', name: shellText().status[lang][status] ?? status }
 }
 
 // —— 快捷键（Ctrl/Cmd 双写：macOS 用 Cmd，其余用 Ctrl）——

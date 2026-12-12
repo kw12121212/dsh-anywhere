@@ -52,6 +52,8 @@ export class FakeDsh {
   private revision = 100
   private feedSeq = 0
   private team: FakeTeam = { bots: [], rooms: [], sections: [], agents: [] }
+  // liveFields 随下一次起的 state 应答下发（live-sync-043：unchanged 应答可只覆盖随附的 live 字段）。
+  private liveFields: Record<string, unknown> = {}
   private forcedApiStatus: number | null = null
 
   get baseURL(): string {
@@ -73,6 +75,12 @@ export class FakeDsh {
     this.team = team
     this.revision += 1
     this.pushFeed('revision', { revision: this.revision })
+  }
+
+  // setLive 设定随 state 应答下发的 live 字段并推 live 事件，让主进程做一次增量补齐。
+  setLive(fields: Record<string, unknown>): void {
+    this.liveFields = fields
+    this.pushFeed('live', { key: `${FEED_BOOT}:live` })
   }
 
   // apiStatus 让后续 /api/bot 与 feed 请求直接返回该 HTTP 状态（null 恢复正常）。
@@ -224,9 +232,9 @@ export class FakeDsh {
     }
     if (endpoint === 'state') {
       if (payload?.since === this.revision) {
-        return { ok: true, value: { revision: this.revision, unchanged: true, liveKey: `${FEED_BOOT}:1` } }
+        return { ok: true, value: { revision: this.revision, unchanged: true, liveKey: `${FEED_BOOT}:1`, ...this.liveFields } }
       }
-      return { ok: true, value: { revision: this.revision, liveKey: `${FEED_BOOT}:1`, ...this.team } }
+      return { ok: true, value: { revision: this.revision, liveKey: `${FEED_BOOT}:1`, ...this.team, ...this.liveFields } }
     }
     return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }
   }
