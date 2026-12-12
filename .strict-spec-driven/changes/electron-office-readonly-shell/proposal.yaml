@@ -1,0 +1,43 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-readonly-shell
+  status: proposed
+summary:
+  what:
+    - 渲染页新增像素办公室只读骨架：整栋楼缩略总览（每层一行，房间格显示群名与成员数、等待处理角标，单层超过 12 个房间时横向滚动不分页）、楼层视图（像素场景，小人头顶只画状态图标，形状与颜色双重区分并带可读名称，楼层内可滚动且只画可见区域）、房间内部（像素场景占主区域，右侧面板位置预留给聊天并先显示占位）；每级有面包屑与返回。
+    - 渲染用 Canvas 2D 从调色板索引原始位图直写 ImageData：imageSmoothingEnabled 关闭、整数倍放大；重绘只由团队数据变更与动画状态机驱动，窗口隐藏或最小化时暂停（document.visibilityState 与 BrowserWindow 事件）；场景色板取 tokens.pixel 不随明暗切换，HUD 与面板跟随主题，高对比度下回退系统色。
+    - 主进程新增两条只读数据订阅通道 pixel:team 与 pixel:notices（只读、单向、无参数、不触发端点调用、不暴露写能力）：pixel:team 推送主进程已合并的团队数据快照（state 与 live 原值），pixel:notices 推送主进程按 notices-fields-0310 补齐的应用内提醒；preload 新增 onTeam 与 onNotices 两个订阅器并返回可取消句柄；对应修订 tech/electron-layout-security 的 dsbot-ipc-generated-whitelist 与 pixel-renderer-preload-separate 两条 MUST（delta-tech）。
+    - 外壳能力：搜索（Ctrl/Cmd+K，搜房间与 Bot）、「需要你」汇总（Ctrl/Cmd+1，显示待处理总数与按类型分节的列表，点击跳到对应聊天并显示占位面板，本变更不含任何写操作与作答）、应用内提醒横幅与跳转、按 harness 主机隔离并跨重启保持的未读已读状态（主进程新增 pixel-unread.json 独立存储，临时文件加 rename 原子写，损坏回退默认，不含 cookie 与消息正文，登记 tech/state-persistence）；既有桌面命令与快捷键（重新加载、设置、关于）在像素办公室下逐条有等价入口，映射表落 spec delta。
+    - 无障碍与 I18n：缩略总览房间列表与房间内成员列表为可键盘访问的 DOM 列表并带可读名称；仅图标按钮有 aria-label；状态形状加颜色双重区分；prefers-reduced-motion 下镜头推近等动画停掉；全部可见文案走中英双语资源；新增未本地化中文扫描并随完整回归运行。
+  why:
+    - 里程碑 electron-office-foundation 的第五个计划变更前的只读骨架：没有它，用户无法看到楼层、房间与小人的像素画面，也无法导航；走动串门（electron-office-walk）与聊天（electron-office-chat）都需要这个承载面。
+    - 当前渲染页只有一个连接状态面板：主进程持有的团队数据没有任何通道送到页面，白名单调用是请求-应答式、不适合作为持续推送面，因此必须新增只读订阅通道并显式修订上游两条安全 MUST 的暴露面清单。
+scope:
+  in:
+    - src/renderer/pixel/：三级导航组件、Canvas 位图直写渲染器、重绘调度、搜索、「需要你」、提醒横幅、面包屑、I18n 资源
+    - src/main/pixel-ipc.ts 与 pixel-channels.ts：pixel:team 与 pixel:notices 只读推送通道
+    - src/main/dsbot/connection.ts：对外提供已合并团队数据的只读访问与 notices 补齐钩子
+    - src/main/dsbot/consumed-endpoints.json 与白名单重生成：仅为 notices 内部补齐，不把 state 与 feed 放进 call
+    - src/main/pixel-unread.ts：按主机隔离的未读已读存储
+    - src/preload/pixel.ts：onTeam 与 onNotices 订阅器（可取消）
+    - src/main/app-menu.ts：像素办公室下既有命令的等价入口
+    - e2e/pixel-office.spec.ts：三级导航、搜索、「需要你」、未读跨重启、English 模式无中文、暴露面精确数组断言
+    - scripts/pixel-i18n-scan.mts：未本地化中文扫描并进完整回归
+    - .strict-spec-driven/changes/electron-office-readonly-shell/tech：electron-layout-security 两条 MODIFIED 与 state-persistence 一条 ADDED
+  out:
+    - 聊天面板、房间对象面板、写操作、作答与审批卡片（由 electron-office-chat 承接；本变更的「需要你」只展示与跳转，跳转后显示占位）
+    - 小人走动、A 星寻路与状态机推进、完整 golden 冻结（由 electron-office-walk 承接；本变更的小人直接位于 scene-core 给出的首帧位置，不播放行走动画）
+    - 离线缓存与离线发送队列（由 electron-office-offline 承接）；音效；产品身份切换与移除远程网页外壳（由 electron-office-release 承接）
+    - 任何新增写端点、通用 invoke、或把 state 与 feed 加入 call 白名单；不为 DS-Bot 0.4.3 及更早远端实现旧形态
+    - 场景规格规则语义与像素资源定义的变更；已冻结的 golden 快照
+unchanged_behavior:
+  - 打包产物的身份、默认入口与开发期门控不变：像素入口仍只在未打包且带 --dsh-pixel-office 时可达，既有本地页面与远程视图的 preload 暴露面不扩大
+  - 白名单生成机制、call 通道、未登记端点被拒、cookie 与令牌不出主进程、IPC 发送方校验全部不变；未登记端点仍以固定哨兵错误拒绝
+  - scene-core 的场景纯逻辑与两份已冻结 golden（home-resolution、simple-packing）不变；场景色板不随明暗主题切换
+  - 连接层至多一条在役 feed、指数退避、版本提示与远端不支持能力的降级提示不变；既有像素开发期入口与连接状态面板在未收到团队数据前的行为不变
+roadmap:
+  milestone: electron-office-foundation
+  planned_change: electron-office-readonly-shell

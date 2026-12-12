@@ -1,0 +1,76 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-readonly-shell
+sections:
+  Implementation:
+    t1-fail-first-regression:
+      text: |-
+        先写失败回归测试族（渲染页视图模型与通道层），恰这 14 个用例名，允许同步落空实现签名（只给签名返回零值）使测试可编译运行取红；空实现不算完成。
+        纯逻辑 .ts：1 navigation > 三级导航状态机：总览→楼层→房间前进、面包屑逐级返回到原视图；2 overview > 房间格显示群名与成员数，有等待处理项的房间才亮角标，总览不显示任务进度与状态点；3 overview > 单层 13 个房间时该层标记为横向滚动且不分页（12 个时不标记）；4 needsyou > 待处理总数与按类型分节，点击项给出目标聊天 id（不含任何写调用）；5 search > 按房间名与 Bot 名搜索，大小写不敏感，确认后给出进入目标；6 unread > 未读由团队数据与已读集合派生，按 harness 主机隔离、不同主机互不可见；7 scale > 整数倍缩放选择：任意视口宽高下选不超过视口的最大整数倍，DPR 变化仍为整数；8 viewport > 楼层视图只计算可见区域的绘制范围，滚动偏移非负整数；9 a11y > 状态以形状加颜色双重区分、仅图标按钮带可读名称、缩略总览房间列表可键盘遍历（DOM 列表项数等于房间数）；10 shortcut > 修饰键按平台判定：macOS 用 Cmd、其余用 Ctrl，Ctrl/Cmd+K 与 Ctrl/Cmd+1 各对应搜索与需要你。
+        主进程与 preload：11 pixel-team-payload > pixel:team 序列化 payload 不含 dsh-auth、token、launch-token、cookie 字符串与 harness 主机端口；12 pixel-notices-payload > pixel:notices 单条提醒 payload 同样不含上述任一项；13 subscription-idempotent > 同一页面重复 onTeam/onNotices 同一监听器不叠加，取消句柄移除监听器、页面卸载后监听器数为零；14 unread-store > pixel-unread.json 缺失、损坏、主机键不符三种情形都回退为全部未读，写入后按主机隔离读回且文件不含 cookie 与消息正文。
+        写完跑本门命令必须红：测试文件存在且有真实 FAIL 行。
+      status: pending
+      command: cd /home/wx766/Code/dsh-anywhere-wt-ros && test -e src/renderer/pixel/shell.test.ts && test -e src/main/pixel-readonly.test.ts && npx vitest run src/renderer/pixel/shell.test.ts src/main/pixel-readonly.test.ts > /tmp/ros-t1.log 2>&1; grep -q "FAIL" /tmp/ros-t1.log
+    t2-readonly-channels:
+      text: |-
+        主进程只读通道（delta-tech 已登记的边界）：
+        ① connection.ts 对外提供只读的团队数据访问（已合并 state 与 live 的原值）与 notice 事件钩子，不改变既有连接控制器形态（connection-controller-single-stream 不动）。
+        ② pixel-channels.ts 增 pixel:team 与 pixel:notices 两条单向推送通道；wirePixelWindow 在团队数据变化时 webContents.send(pixel:team)，feed 的 notice 事件经主进程补齐后 send(pixel:notices) 单条（notices-fields-0310 形态）。
+        ③ consumed-endpoints.json 加入 notices（kind=post、rule notices-fields-0310、payloadKeys boot/since）并跑 node scripts/pixel-ipc-whitelist.mts --write 重生成；state 与 feed 不进 call（call 白名单仍只 hello/update-check/state/feed 原样）。
+        ④ preload pixel.ts 增 onTeam 与 onNotices：各返回可取消句柄，同一监听器重复订阅不叠加，页面 unload 时清理；不带参数、不发起任何请求。
+        ⑤ pixel-ipc.test.ts 补：两条通道的序列化 payload 不含 dsh-auth、token、launch-token、cookie 字符串与 harness 主机端口（真实断言，不是注释）。
+        验收：用例 11、12、13 转绿；既有 call/getSnapshot/onSnapshot/retry/openSettings 行为与测试零改动。
+      status: pending
+    t3-unread-store:
+      text: 主进程 pixel-unread.ts：按 harness 主机（协议+主机+端口）键保存已读聊天 id 集合到配置目录下的 pixel-unread.json（与 window-state 同范式：临时文件加 rename 原子写；缺失、无法读取、损坏、主机键形态不符一律回退为全部未读，不阻断启动、不影响 config.json 判定）；不含 cookie、令牌与消息正文；读写只在主进程一处，渲染页只取得派生结果（登记 state-persistence 的 pixel-unread-host-isolated）。接线：团队数据推送时把当前主机的已读集合随 pixel:team 一并下发或经派生值下发，二者择一在 design 记录；本变更不提供标记已读的写入口（只读骨架）。验收：用例 6、14 转绿。
+      status: pending
+    t4-shell-views:
+      text: |-
+        渲染页只读骨架（Preact 组件树 + .ts 纯视图模型）：
+        ① 导航状态机（总览/楼层/房间三级、面包屑、返回），每级有面包屑与返回入口。
+        ② 缩略总览：每层一行，房间格显示群名与成员数，等待处理角标按 live.inbox、userQuestions（state.userQuestions 存在门控）、work.approvals、secretRequests、connectorRequests、learning、browserHolds、views 派生（scene-read-fields 清单内）；单层超过 12 个房间横向滚动不分页；不显示任务进度与状态点；房间列表是可键盘遍历的 DOM 列表并带可读名称（keyboard-scene-traversal-exemption 的等价入口）。
+        ③ 楼层视图与房间内部：Canvas 2D 位图直写（scene-core 的 buildScene 产出 + atlas 调色板索引位图经 paletteFor 解析 RGBA 写 ImageData），imageSmoothingEnabled=false，整数倍放大；楼层视图只画可见区域且可滚动，小人头顶只画状态图标（形状+颜色双重区分、带可读名称），不画进度条与气泡；房间内部场景占主区域，右侧预留聊天面板位置并显示占位；小人直接位于首帧位置、不播放行走（no-animation-in-shell）。
+        ④ 重绘调度：可注入调度器，只在数据变更或动画钩子请求时排队一帧；document.visibilityState 为 hidden 或 BrowserWindow 最小化时暂停、恢复时补画一帧；视口与缩放计算拆成纯函数。
+        ⑤ 场景色板取 tokens.pixel 不随明暗切换；HUD 与面板跟随主题，prefers-reduced-motion 时停掉动画；prefers-contrast 与 forced-colors 下 HUD 回退系统色。
+        验收：用例 1、2、3、7、8、9 转绿；golden.test.ts 的两份已冻结快照零改动。
+      status: pending
+    t5-shell-capabilities:
+      text: |-
+        外壳能力：
+        ① 搜索：Ctrl/Cmd+K 打开，按房间名与 Bot 名搜索（大小写不敏感、区域无关折叠），确认后进入对应房间或私聊占位。
+        ② 「需要你」：Ctrl/Cmd+1 打开，显示待处理总数与按类型分节的列表，点击项跳到对应聊天并显示占位面板；本变更不含任何写操作与作答（Chief 转达老板确认的口径）。
+        ③ 提醒横幅：由 pixel:notices 驱动，只显示 question/approval/message/group/done（notices-fields-0310），title 只作来源、摘要取 text，(boot,seq) 游标去重；可点击跳转；当前所在聊天不弹。
+        ④ 快捷键等价入口：既有重新加载（接到连接重试）、设置、关于在像素模式下保持可用；映射表落 pixel-office 的 spec delta（delta-spec MODIFIED pixel-office-shell-parity 增 Electron 等价入口清单）。
+        ⑤ I18n：全部可见文案走中英双语表；新增 scripts/pixel-i18n-scan.mts 扫描渲染页像素目录与主进程像素模块的字符串字面量（CJK 正则，允许名单登记既有双语表键与 testid），并进完整回归命令（config.yaml 与 AGENTS.md 副本同步，regression-command-copies-verbatim）。
+        验收：用例 4、5、10 转绿；扫描脚本在当前树跑通且新增中文文案不带英文时非零退出（用临时改坏副本验证后恢复）。
+      status: pending
+  Testing:
+    t6-family-green:
+      text: 14 用例全绿且既有 12 个像素页用例零回归。门命令锚定 Tests 行的通过计数（带括号防零匹配）：新增族恰 14 passed、像素页既有族 Tests 行通过数不少于 12。
+      status: pending
+      command: cd /home/wx766/Code/dsh-anywhere-wt-ros && npx vitest run src/renderer/pixel/shell.test.ts src/main/pixel-readonly.test.ts 2>&1 | grep -E "^\s+Tests 14 passed \(14\)"; npx vitest run src/renderer/pixel 2>&1 | grep -E "^\s+Tests [0-9]+ passed \([0-9]+\)"
+    t7-e2e-shell:
+      text: |-
+        e2e 扩展 e2e/pixel-office.spec.ts（fake-dsh 驱动，独立临时 userData）：
+        ① 暴露面断言改为排序后的精确数组：[call, getSnapshot, onNotices, onSnapshot, onTeam, openSettings, retry]（替换原 5 键断言，不用 toContain）；未登记的 send/feed 仍被拒（原断言保留）；带任意参数调 onTeam(x)/onNotices(x) 不抛错且 fake.apiRequests 计数不变；订阅两次同一监听器后取消一次，后续推送只收到一次。
+        ② 三级导航：总览→楼层→房间，面包屑逐级返回到原视图；单层 13 个房间可横向滚动看到全部房间。
+        ③ 搜索：Ctrl+K 打开、输入房间名、确认进入该房间。
+        ④ 「需要你」：Ctrl+1 打开，显示待处理总数与分节，点击项跳到对应聊天占位。
+        ⑤ 未读跨重启保持：进入房间后关闭应用，以同一 userData 与同一 fake 重启，未读状态保持。
+        ⑥ English 模式无中文：locale 设为 en-US 启动，各级界面可见文本无 CJK。
+        ⑦ Canvas：imageSmoothingEnabled 为 false 且缩放为整数倍。
+        ⑧ payload 不含凭据：pixel:team 与 pixel:notices 推送的 JSON 不含 token、harness 主机端口与 cookie 字符串。
+        门命令：锚定 pixel-office.spec.ts 的 passed 行且通过数不少于 connect 时的基数加新增用例数。
+      status: pending
+      command: cd /home/wx766/Code/dsh-anywhere-wt-ros && xvfb-run -a npx playwright test e2e/pixel-office.spec.ts --reporter=line 2>&1 | grep -E "passed \([0-9]+\)$"
+  Verification:
+    t8-i18n-scan-gate:
+      text: 未本地化中文扫描进完整回归：scripts/pixel-i18n-scan.mts 默认校验（命中即非零退出），node scripts/pixel-i18n-scan.mts --write 不存在（只校验不写）；config.yaml 的 review_evidence.project_regression.command 尾部追加 node scripts/pixel-i18n-scan.mts，AGENTS.md 回归命令副本逐字同步并由 scripts/workflows.test.mts 既有断言守住。门：当前树扫描通过退出 0；临时在一个像素源文件里加一行未双语化的中文字面量后扫描必须非零，验证后恢复。
+      status: pending
+      command: cd /home/wx766/Code/dsh-anywhere-wt-ros && node scripts/pixel-i18n-scan.mts; echo SCAN_EXIT=$?
+    t9-project-regression:
+      text: 完整回归命令（config.yaml review_evidence.project_regression.command 原文，含覆盖率门槛与新增的 i18n 扫描段）在本变更最终提交上逐字执行并记录退出码与各段关键输出（vitest 计数、e2e 计数、android BUILD SUCCESSFUL、swift 与 dotnet 计数、diagfix 与 diagserve ok、pixel 四段与 i18n 扫描通过）。
+      status: pending
+      command: cd /home/wx766/Code/dsh-anywhere-wt-ros && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts
