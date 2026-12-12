@@ -31,14 +31,23 @@ internal sealed class PixelOfficeHost
     /// <summary>进入房间或 Bot：设为当前聊天并把本机未读标记清掉（与经典界面同一段代码）。</summary>
     public required Action<string> OpenTarget { get; init; }
 
-    /// <summary>聊天面板占位的「在经典界面中打开」：关掉像素办公室开关并在经典界面里打开这个聊天。</summary>
+    /// <summary>聊天面板的「在经典界面中打开」：关掉像素办公室开关并在经典界面里打开这个聊天。</summary>
     public required Action<string> OpenInClassic { get; init; }
+
+    /// <summary>像素聊天面板用的会话控制器：与经典界面是同一个，不为像素办公室另起连接。</summary>
+    public required WindowsSessionController Controller { get; init; }
+
+    /// <summary>经典界面与像素聊天面板共用的内存发送箱：未送达与等待确认的消息换一套界面也看得到。</summary>
+    public required Outbox ChatOutbox { get; init; }
+
+    /// <summary>当前 harness 源的 Host 头：聊天缓存、发送箱与离线队列的键都按它隔离。</summary>
+    public required Func<string?> HostKey { get; init; }
 }
 
 /// <summary>
 /// 像素办公室视图（specs/windows-app 的 windows-pixel-office-shell 与 windows-pixel-office-command-map）：
 /// HUD（面包屑、搜索、「需要你」与两个列表的开合）、缩略总览（原生房间列表加每层一行的房间格）、
-/// 楼层视图与房间内部的位图直写画布、成员列表面板与聊天面板占位。
+/// 楼层视图与房间内部的位图直写画布、成员列表面板与像素聊天面板。
 /// 这里只做位图上屏、XAML 与窗口集成；导航、列表、搜索与重绘决策都在 Dsh.Core（PixelShell、PixelOverview、PixelRenderScheduler）。
 /// </summary>
 public sealed partial class PixelOfficePanel : UserControl
@@ -146,7 +155,11 @@ public sealed partial class PixelOfficePanel : UserControl
 
     private Brush AccentBrush => BrushAccent.Background;
 
-    internal void Bind(PixelOfficeHost host) => _host = host;
+    internal void Bind(PixelOfficeHost host)
+    {
+        _host = host;
+        ChatView.Bind(host.Controller, host.ChatOutbox, host.HostKey, host.OpenInClassic);
+    }
 
     /// <summary>主窗口在已连接状态下显示像素办公室时调用；首次调用时加载像素资源。已经在显示时不做任何事（可以每个快照都调）。</summary>
     public void Activate() => RunSafely(ActivateCore);
@@ -191,6 +204,8 @@ public sealed partial class PixelOfficePanel : UserControl
         StartZoom();
         _scheduler.DataChanged();
         Pump();
+        // 重新显示：没加载过的聊天先加载，已打开的群聊补一次增量刷新
+        ChatView.Resume();
     }
 
     /// <summary>主窗口不再显示像素办公室时调用：停掉节拍与重绘。</summary>
@@ -234,6 +249,7 @@ public sealed partial class PixelOfficePanel : UserControl
             return;
         }
         _shell.Reconcile(_scene);
+        ChatView.UpdateSnapshot(snapshot, PixelShell.NameOf(_shell.Place, _scene), RoomChat.Roster(snapshot.StateRaw));
         RefreshAll();
         _scheduler.DataChanged();
         Pump();
@@ -332,6 +348,46 @@ public sealed partial class PixelOfficePanel : UserControl
             handled = true;
             PlaceChangedCore();
         });
+        return handled;
+    }
+
+    // ---- 聊天面板的命令与事件（主窗口转来；面板自己兜底，不抛异常） ----
+
+    /// <summary>
+    /// focus-composer（Ctrl+L）：把键盘焦点放进当前聊天面板的输入框。面板没在显示（不在房间内部与私聊、
+    /// 被「需要你」汇总盖着、或窗口太窄把面板收起了）时没有去处，返回 false。
+    /// </summary>
+    public bool FocusComposer() => ChatPanelShown && TryRun(ChatView.FocusComposer);
+
+    /// <summary>new-part（Ctrl+N）：在 Bot 私聊里新建分段；房间内部与其余去处没有去处，返回 false。</summary>
+    public bool TriggerNewPart() =>
+        ChatPanelShown && _shell.Place.Level == PixelLevel.Bot && TryRun(ChatView.TriggerNewPart);
+
+    /// <summary>聊天面板此刻确实显示着（在房间内部或私聊里，「需要你」汇总没打开，窗口够宽）。</summary>
+    private bool ChatPanelShown =>
+        _shell.Place.TargetId is not null && !_shell.NeedsYouOpen && ChatPanel.Visibility == Visibility.Visible;
+
+    /// <summary>会话控制器的聊天事件（stream / message / room）：像素办公室里打开着的聊天据此跟进。</summary>
+    public void OnChatFeedEvent(ChatFeedEvent ev) => RunSafely(() => ChatView.OnChatFeedEvent(ev));
+
+    /// <summary>feed 重连后补取当前聊天。</summary>
+    public void ChatReloadRequired() => RunSafely(ChatView.ChatReloadRequired);
+
+    /// <summary>离线发送队列有变化：重画本地行。</summary>
+    public void OnSendQueueChanged() => RunSafely(ChatView.OnSendQueueChanged);
+
+    /// <summary>清除离线缓存后由主窗口调用：聊天面板的内存页缓存一并作废。</summary>
+    public void InvalidateChatMemory() => RunSafely(ChatView.InvalidateChatMemory);
+
+    /// <summary>
+    /// RunSafely 的布尔版：面板给出结果时返回它，面板出错时返回 false。
+    /// 不与 RunSafely 构成重载：写成同名的重载时，<c>() => handled = action()</c> 会被推断成 Func&lt;bool&gt; 而调回自己，
+    /// 一按快捷键就栈溢出退出（桌面验收 Ctrl+L 时发现）。这里用语句体 lambda，只可能匹配 Action 版。
+    /// </summary>
+    private bool TryRun(Func<bool> action)
+    {
+        var handled = false;
+        RunSafely(() => { handled = action(); });
         return handled;
     }
 
@@ -492,6 +548,20 @@ public sealed partial class PixelOfficePanel : UserControl
         {
             _openTargetId = null;
         }
+        // 房间内部与 Bot 私聊里是同一块像素聊天面板；其余去处它没有内容
+        if (target is null || _scene is null)
+        {
+            ChatView.Hide();
+        }
+        else
+        {
+            var room = _shell.Place.Level == PixelLevel.Room;
+            ChatView.Show(
+                target,
+                room,
+                PixelShell.NameOf(_shell.Place, _scene),
+                room ? _snap.Team?.Sections.SelectMany(section => section.Entries).FirstOrDefault(entry => entry.Id == target)?.SessionId : null);
+        }
         RefreshAll();
         ApplyGeometry();
         _zoomArmed = _shell.Place.Level is PixelLevel.Room or PixelLevel.Bot;
@@ -538,11 +608,6 @@ public sealed partial class PixelOfficePanel : UserControl
         if (PixelView.RoomAt(_scene, _shell.Place.FloorId ?? "", pixel.X, pixel.Y) is not { } roomId) return;
         e.Handled = true;
         OpenTarget(roomId);
-    }
-
-    private void OnOpenInClassicClick(object sender, RoutedEventArgs e)
-    {
-        if (_openTargetId is { } target) _host?.OpenInClassic(target);
     }
 
     private void OnSearchTextChanged(AutoSuggestBox sender, AutoSuggestBoxTextChangedEventArgs args)
@@ -1024,11 +1089,6 @@ public sealed partial class PixelOfficePanel : UserControl
         {
             MemberListView.Items.Add(BuildMemberRow(row, scene));
         }
-        // 聊天面板区占位：标题是当前聊天的名称
-        ChatPanelTitle.Text = PixelShell.NameOf(_shell.Place, scene);
-        ChatPanelHint.Text = I18n.Tr(
-            "聊天面板会随后续更新交付。当前版本可切换到经典界面查看和发送消息。",
-            "The chat panel arrives in a later update. Switch to the classic view to read and send messages in this version.");
     }
 
     private Grid BuildMemberRow(PixelMemberRow row, PixelScene scene)
@@ -1386,8 +1446,7 @@ public sealed partial class PixelOfficePanel : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(RoomCanvas, I18n.Tr("房间场景（只读画面）", "Room scene (static image)"));
         UnavailableTitle.Text = I18n.Tr("像素办公室暂时不可用", "The pixel office is unavailable right now");
         MemberPanelTitle.Text = I18n.Tr("成员列表", "Members");
-        ChatPanelTitle.Text = I18n.Tr("聊天面板", "Chat panel");
-        OpenInClassicButton.Content = I18n.Tr("在经典界面中打开", "Open in the classic view");
+        ChatView.ApplyLocalization();
         // 已建好的列表、图例与面包屑按语言重画
         _overviewSignature = _floorRoomsSignature = _memberSignature = _needsYouSignature = _legendSignature = _chromeSignature = "";
         if (_active)

@@ -137,3 +137,51 @@ rules:
         - 在面板的隧道阶段接住 Esc，并在语言切换时给搜索框的外壳与内部编辑框同时改名
       bad:
         - 在冒泡阶段用 handledEventsToo 接 Esc，或给带最小项宽度的网格外层开横向 ScrollMode=Auto
+  pixel-chat-shares-chat-core:
+    strength: MUST
+    statement: 像素聊天面板必须复用 Dsh.Core 既有的聊天组件（页与条目解码、内存发送箱、离线发送队列、内存缓存、统计文本）与同一个会话控制器，不嵌入经典聊天视图，也不为像素办公室复制业务逻辑；承载规格规则的组合逻辑（对账时取哪些服务端用户行、对账窗口、发送箱行与离线队列行的联合两轮对账、发送结果与 requestId 的沿用、群聊 tip 增量的采用与 fail-closed 退回、轮次事件系统行文案）只能存在于 windows/Core 并被两套视图调用；像素面板私聊的 feed 的 message 事件按最新会话的序号去重（去重册只记最新会话的首页与之后接上的条目，更早页来自更早的会话、序号会重号），对账的行与对账窗口也只取最新会话的条目——这两条规则的截取与判定同样只能在 windows/Core，由像素面板调用，经典聊天视图保持既有处理。端点一律按 tech/dsbot-api 的登记形态调用：run-stats 只带 botId，新建分段用 new-part，Bot 间消息用 exchange 与 exchange-text，私聊文字经带 requestId 的 send，群文字经 session/prompt；不得照搬经典界面的请求体，也不得调用登记里在基准版本不存在的端点。聊天条目正文只在内存流转，不写入日志、诊断上报与探针输出。
+    rationale: tech/pixel-office-exceptions 的 shared-core-view-layer-only 要求两套界面的差异只在视图层；经典 Windows 实现在这几处与登记形态不一致（发送不带 requestId、run-stats 发 sessionId、调用已不存在的 bot-open-part 与 bot-new-part），照搬会把已知缺口带进像素办公室；聊天正文属于隐私数据，诊断规格禁止上报。
+    enforcement:
+      method: test
+      detail: dotnet test windows/Core 覆盖：带 requestId 的发送载荷与结果分类、bot/unavailable 后沿用 details.requestId、群聊 tip 增量的采用与整页回退、九种轮次事件与 failed 回退链（含 status 与 requestId）、new-part / run-stats / exchange 的请求体逐字锁定、发送箱与离线队列行的联合对账、最新会话去重册（已记在册的序号不重复接，更早会话的序号不挡新消息）、对账的行与窗口不含更早会话的更早页（旧行不误确认，新消息能确认）。评审时核对经典聊天视图与像素聊天面板调用的是同一组 Core 函数（去重册与最新会话截取只由像素面板调用），App 层没有第二份对账或发送流程，也没有把聊天正文写进日志或诊断的调用。
+    examples:
+      good:
+        - 像素聊天面板与经典聊天视图都调用 Core 里同一个对账函数处理发送箱行与离线队列行
+      bad:
+        - 在像素面板里另写一段“服务端出现相同文字就移除本地行”的逻辑，或把经典视图的 run-stats {sessionId} 请求体复制过来
+  pixel-chat-skin-no-font-assets:
+    strength: MUST
+    statement: 像素聊天面板的像素感只由面板皮肤承担：字体用系统等宽字体加整数倍字号，颜色与画刷全部取既有 ThemeResource 锚点并在高对比度下回退系统色；不得为聊天面板入库字体文件或新增设计令牌，也不得在视图层硬编码色值。
+    rationale: 需求方确认不入库像素字体；tech/design-tokens 与 pixel-assets 的规则要求颜色取自令牌、像素客户端只读入库的像素资源，新增字体或令牌会改变三端共用的资源基线。
+    enforcement:
+      method: review
+      detail: 评审像素聊天面板的 XAML 与代码：FontFamily 是系统等宽字体、FontSize 是基准字号的整数倍，画刷是 ThemeResource；node scripts/pixel-tokens.mts 的源码扫描继续通过（路径含 pixel 的 .cs 与 .xaml 里没有令牌外的色值字面量）。
+    examples:
+      good:
+        - 面板用 Cascadia Mono（回退 Consolas）、14 与 28 两档字号（基准 14 的 1 倍与 2 倍），底色与边框取 DshSurfaceSubtleBrush 一类的锚点
+      bad:
+        - 把一款像素字体文件加进 windows/App 并在聊天面板里引用，或在 XAML 里写死面板底色的十六进制色值
+  pixel-panel-bool-wrapper-named-apart:
+    strength: MUST
+    statement: PixelOfficePanel 里包住异常安全执行并返回是否已处理的布尔包装器必须与无返回值的包装器不同名（现为 TryRun 对 RunSafely），转调时用语句体 lambda；不得为它添加同名的 Action 重载，也不得把它改写成与 RunSafely 同名的重载。
+    rationale: C# 在 Action 与 Func<bool> 同名重载并存时，会把表达式体 lambda () => handled = action() 推断成 Func<bool> 而调回自己：桌面验收按 Ctrl+L 时应用栈溢出退出（0xc00000fd），编译器不报任何错，只有读取源码的测试能提前拦住。
+    enforcement:
+      method: test
+      detail: dotnet test windows/Core 的 PixelPanel_NeverOverloadsABoolWrapperWithAnActionOfTheSameName 读取 windows/App/PixelOfficePanel.xaml.cs：参数为 Func<bool> 且返回布尔的私有包装器必须包含 TryRun，且不得存在同名的 Action 参数重载。
+    examples:
+      good:
+        - private bool TryRun(Func<bool> action) { var handled = false; RunSafely(() => { handled = action(); }); return handled; }
+      bad:
+        - private bool RunSafely(Func<bool> action) { var handled = false; RunSafely(() => handled = action()); return handled; }
+  source-pinned-app-wiring:
+    strength: SHOULD
+    statement: windows/App 没有自动化的界面测试：规格规则的正确性取决于视图层怎么接线的地方（对账取哪一段条目、异常安全包装器的命名、群聊刷新应答的采用、重试时 requestId 的沿用等），除 Core 纯逻辑测试外，应当再用一个读取 App 源码的 Core 测试锁定接线点（断言视图调用的是 Core 的哪个判定函数、不得出现回退写法）。
+    rationale: App 工程不进回归命令，WinUI 视图也没有界面测试；像素办公室的两次缺陷（对账窗口按整个列表取、同名重载导致栈溢出）都是 Core 规则正确而视图接线出错，读源码的断言是当前唯一能拦住视图层回退的手段。
+    enforcement:
+      method: test
+      detail: dotnet test windows/Core 里读取 windows/App 源码的用例（TestFixtures.RepoRoot 下）：PixelPanel_NeverOverloadsABoolWrapperWithAnActionOfTheSameName、PixelChatView_ReconcilesOnlyAgainstTheLatestSession、PixelChatView_RoomRefreshAndReload_AreWiredToTheCoreDecisions。
+    examples:
+      good:
+        - 断言 PixelChatView.xaml.cs 里有 ChatOutboxRules.BotUserRows(LatestSessionItems)，且不再出现按 _state.Items 取对账行的写法
+      bad:
+        - 规则只写在 Core 的测试里，视图改成另一种接线后测试仍然全绿

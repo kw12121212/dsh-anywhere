@@ -17,10 +17,10 @@
 
 | 规格 | MUST 数 | 保留 | 等价替代 | 显式豁免 | 冲突 |
 |---|---|---|---|---|---|
-| windows-app | 51 | 37 | 11 | 3 | 0 |
+| windows-app | 52 | 38 | 11 | 3 | 0 |
 | macos-app | 42 | 24 | 16 | 2 | 0 |
 | android-dsbot | 97 | 54 | 34 | 8 | 1 |
-| 合计 | 190 | 115 | 61 | 13 | 1 |
+| 合计 | 191 | 116 | 61 | 13 | 1 |
 
 显式豁免与冲突对应的原规格 delta（由变更 `pixel-specs-and-tech` 登记，每条追加一个条款与一个新场景，原文与原场景保留）：
 
@@ -85,6 +85,7 @@
 | `windows-offline-search` | 侧栏搜索扩展本地消息索引搜索 | 保留 | 保留：像素办公室的搜索同样在本地消息索引里查找消息，在线与离线一致；入口为像素办公室的搜索框 |
 | `windows-pixel-office-shell` | 设置页开关切换主界面、三级导航、总览房间格与等待处理角标与未读标记、原生房间列表与成员列表为等价入口、进入即已读、离线与减少动态效果 | 保留 | 像素办公室自身的要求（变更 windows-pixel-readonly-shell 新增）：开关关闭时经典界面照常，打开后按本条呈现 |
 | `windows-pixel-office-command-map` | 既有桌面命令表在像素办公室下的等价入口映射表 | 保留 | 像素办公室自身的要求（变更 windows-pixel-readonly-shell 新增）：映射表写在本条，new-part、focus-composer 与 side-chat 三项由交付聊天面板与旁路能力的变更补入 |
+| `windows-pixel-chat-core` | 像素聊天面板：房间内部与 Bot 私聊共用同一块面板，显示文字消息与轮次事件系统行、向上翻更早的消息、发送本地行与点按重试、私聊文字经带 requestId 的 send、群文字经 session/prompt、群聊 tip 增量与整页回退、私聊命令栏（新建分段、运行统计、Bot 间消息）、非文字条目占位说明 | 保留 | 像素办公室自身的要求（变更 windows-pixel-chat-core 新增）：两套界面共用 Dsh.Core 的聊天组件与同一个会话控制器，差异只在视图层；端点一律按 tech/dsbot-api 的登记形态调用 |
 
 ## macos-app
 

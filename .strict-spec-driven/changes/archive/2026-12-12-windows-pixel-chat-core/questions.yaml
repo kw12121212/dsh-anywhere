@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-pixel-chat-core
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 需求方在计划变更里确认的问题：Windows 像素办公室的只读壳已经交付（开关、总览、楼层、房间内部与外壳能力的等价入口），但房间内部右侧的聊天面板与 Bot 私聊的资料区还只是占位说明——团队成员在像素办公室里看不到聊天历史、发不出消息，只能点「在经典界面中打开」跳回经典界面；像素办公室与经典界面的 v1 全量对等（以 docs/pixel-office-must-disposition.md 为判定基准）因此不成立，后续的聊天富渲染、聊天交互、旁路与展示卡片等计划变更也都以聊天骨架为依赖。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 按计划变更 details 的验收判定：像素办公室的房间内部与 Bot 私聊里有一块像素风聊天面板，私聊与房间共用同一套组件——能看到纯文字消息与轮次事件系统行、用 earlier 游标向上翻更早的消息；发送后输入框立即清空并出现发送中的本地行，服务端消息出现后由正式消息取代且不重复，失败显示未发送并可点按重试一次或删除，在线失败从不自动重发，手动重试复用同一 requestId；离线查看时发送的文字进入既有本地发送队列并联网补发，与经典界面一致；私聊命令栏的新建分段、运行统计与 Bot 间消息可用（按补登记的形态调用）。分段切换在 0.4.7 没有对应端点，按「此远端版本不支持」处理。验收写明在真实 0.4.7 远端上收发纯文字、历史分页、发送失败点按重试、离线排队与联网补发与经典界面一致。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 需求方确认的交付顺序：Windows 像素办公室里程碑按依赖关系推进，windows-pixel-readonly-shell 已于 2026-12-11 归档并提交（ef37f0b），路线图推荐的下一个计划变更就是 windows-pixel-chat-core；聊天富渲染、聊天交互、旁路、展示卡片与房间对象都依赖它。本次需求方指令为「完成当前变更后继续下一个里程碑，直到 Windows 相关里程碑全部完成」。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 依据计划变更 details 与里程碑的拆分：不做聊天富渲染（Markdown 表格、代码块、工具步骤折叠、图片、文件、阅读全文、沙箱 HTML 卡、enterToSend 与回到最新，归 windows-pixel-chat-rich）；不做聊天交互（@提及、引用摘要、排队插话、附件，归 windows-pixel-chat-interaction）；不做 Side chat、show_view 卡片、管控与审批作答、状态条、离线查看缓存复用与音效（各有独立计划变更）；不做分段切换（0.4.7 无端点）；不入库像素字体；不新增本地存储；经典界面行为不变；不改 scripts/、testdata 与 assets；不做 macOS 与 Android 端；不为 DS-Bot 0.4.3 及更早远端实现已被取代的形态。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 读法是「先把共用的像素聊天组件与发送语义立起来，再逐变更加能力」：本变更只交付纯文字聊天骨架，非文字条目显示一行占位说明而不报错；「字体（已确认）：不入库像素字体，聊天面板用系统等宽字体加整数倍字号，像素感交给面板皮肤」按字面执行；「分段切换、运行统计与 Bot 间消息以 pixel-specs-and-tech 的补登记结果为准」按 tech/dsbot-api 的登记执行——run-stats 只带 botId，0.4.7 上 bot-open-part 与旧的 bot-new-part 不存在、新建分段只有 new-part {botId, sessionId?} 且仅在上下文溢出时被允许，所以不提供分段切换入口；「发送走 chat-outbox 与离线排队语义」以 chat-outbox、windows-bot-chat-outbox-retry 与 windows-offline-send-queue 规格原文为准，并按计划变更 details 补上手动重试复用同一 requestId（0.4.7 幂等键）与 bot/unavailable 时按 details.requestId 重试。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: part-switch-semantics
+    question: 计划变更写的「分段切换与新建分段（bot-open-part、bot-new-part）」在 0.4.7 上按什么语义实现？
+    context: 计划变更 details 写明这组端点在 pixel-specs-and-tech 补登记后才消费、语义以补登记结果为准。影响实现范围与界面：若照搬经典界面，会对 0.4.7 调用不存在的端点并得到 bot/not-found。
+    answer: 按 tech/dsbot-api 的登记（chat-stats-exchange-and-goal-endpoints 与 chat-recovery-043）：bot-open-part 与 bot-new-part 在 0.4.7 不存在（实测 bot/not-found），不调用；新建分段用 new-part {botId, sessionId?} → {sessionId}，仅在当前分段记录了上下文溢出且 Agent 空闲、团队非只读时被允许，否则 bot/refused（This conversation does not need an overflow recovery switch / Unknown Bot / Wait for the current turn to finish before starting a new part / DS Bot is read-only in this window），界面按原因提示；run-stats 只带 botId。分段切换入口不在本变更提供，远端不提供的能力按 pixel-office-degrade 显示「此远端版本不支持」。
+    status: resolved
+    kind: technical
+    answered_by: roadmap

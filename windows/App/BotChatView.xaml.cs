@@ -36,7 +36,8 @@ public sealed partial class BotChatView : UserControl
 
     private readonly ChatCache<ChatRender.Item> _cache = new();
     private readonly ScrollMemory _scrollMemory = new();
-    private readonly Outbox _outbox = new();
+    // 发送箱默认自建；主窗口会传入经典界面与像素聊天面板共用的那一个，两套界面里未送达与等待确认的行才是同一批
+    private Outbox _outbox = new();
     private readonly ChatRender.StreamBuffer _streamBuffer = new();
     private readonly List<PendingAttachment> _pendingAttachments = [];
     private readonly PendingDockPanel _dockPanel = new();
@@ -99,12 +100,20 @@ public sealed partial class BotChatView : UserControl
         ComposerSlot.Content = _composer;
     }
 
-    public void BindController(WindowsSessionController controller, nint hwnd = 0, OptimisticWriteCoordinator? optimistic = null)
+    /// <param name="sharedOutbox">
+    /// 经典界面与像素聊天面板共用的内存发送箱（design 的 one-outbox-shared-by-both-views）；不传时本视图自建一个。
+    /// </param>
+    public void BindController(
+        WindowsSessionController controller,
+        nint hwnd = 0,
+        OptimisticWriteCoordinator? optimistic = null,
+        Outbox? sharedOutbox = null)
     {
         _controller = controller;
         _hwnd = hwnd;
         _optimistic = optimistic;
         _dockPanel.BindController(controller);
+        if (sharedOutbox is not null) _outbox = sharedOutbox;
     }
 
     public void UpdateStateRaw(DshJsonObject? stateRaw)
@@ -283,17 +292,11 @@ public sealed partial class BotChatView : UserControl
         if (_isAtBottom) ScrollToBottom();
     }
 
-    /// <summary>记下读到的这一页群聊里的用户行与页面最大 time，供发送箱对账（每次读取都是整页，直接替换）。</summary>
+    /// <summary>记下读到的这一页群聊里的用户行与页面最大 time，供发送箱对账（每次读取都是整页，直接替换）。取哪些行由 Core 的 ChatOutboxRules 决定。</summary>
     private void NoteRoomPage(RoomChat.RoomPage page)
     {
-        _roomPageUserRows = page.Items
-            .Where(i => i.Kind == "user")
-            .Select(i => new Outbox.UserRow(i.Time ?? i.Seq, i.Text ?? string.Empty))
-            .ToList();
-        foreach (var row in _roomPageUserRows)
-        {
-            if (row.Order is { } order) _roomPageMaxTime = Math.Max(_roomPageMaxTime, order);
-        }
+        _roomPageUserRows = ChatOutboxRules.RoomUserRows(page.Items).ToList();
+        _roomPageMaxTime = ChatOutboxRules.MaxTime(_roomPageUserRows, _roomPageMaxTime);
     }
 
     /// <summary>
@@ -751,51 +754,24 @@ public sealed partial class BotChatView : UserControl
     }
 
     /// <summary>
-    /// 用当前列表里的服务端用户行对账，消掉已被确认的本地行。内存发送箱与离线队列里已经发出过的行（已发送待确认、未发送）
-    /// 用同一段两轮匹配规则一起对；排队中的行请求从未发出，不参与。
+    /// 用服务端用户行对账，消掉已被确认的本地行。取哪些行、内存发送箱的行与离线队列的行怎么一起参与两轮匹配，
+    /// 都在 Core 的 ChatOutboxRules（与像素聊天面板同一份）；这里只负责把被确认的队列行经控制器删掉。
     /// </summary>
     private void ReconcileOutboxFromItems()
     {
         var key = CurrentCacheKey();
         if (key is null) return;
-        var rows = _currentEntry?.Kind == TeamHome.EntryKind.Room
-            ? _roomPageUserRows
-            : _items
-                .OfType<ChatRender.Item.Message>()
-                .Where(m => m.Data.FromUser)
-                .Select(m => new Outbox.UserRow(m.Data.Seq, m.Data.Markdown))
-                .ToList();
-        var queued = _controller?.QueuedSendRows(key)
-            .Where(r => r.State is SendQueue.RowState.Sent or SendQueue.RowState.Failed)
-            .ToList() ?? [];
-        if (queued.Count == 0)
-        {
-            _outbox.Reconcile(key, rows);
-            return;
-        }
-        var own = _outbox.Entries(key).Where(e => e.State != Outbox.EntryState.Queued).ToList();
-        var pending = own
-            .Select(e => new Outbox.Pending(e.Text, e.Window, e.State == Outbox.EntryState.Failed))
-            .Concat(queued.Select(r => new Outbox.Pending(r.Text, r.Window, r.State == SendQueue.RowState.Failed)))
-            .ToList();
-        var hit = Outbox.MatchPending(pending, rows);
-        for (var i = 0; i < own.Count; i++)
-        {
-            if (hit[i]) _outbox.Remove(own[i].Id);
-        }
-        for (var j = 0; j < queued.Count; j++)
-        {
-            if (hit[own.Count + j]) _controller!.DeleteQueuedSend(queued[j].OutboxId);
-        }
+        var isRoom = _currentEntry?.Kind == TeamHome.EntryKind.Room;
+        IReadOnlyList<Outbox.UserRow> rows = isRoom ? _roomPageUserRows : ChatOutboxRules.BotUserRows(_items);
+        var result = ChatOutboxRules.Reconcile(_outbox, key, rows, _controller?.QueuedSendRows(key) ?? []);
+        foreach (var outboxId in result.RemovedQueueRows) _controller!.DeleteQueuedSend(outboxId);
     }
 
     /// <summary>
-    /// 对账窗口（发送时的服务端顺序位置，只有排在它之后的服务端用户行才能确认这条本地消息）：私聊取当前列表已知的最大 seq；
-    /// 群聊以服务端 time 为顺序值，取已读到的群页最大 time。群页还没读到时取最大值——宁可不自动确认，也不让旧消息误认。
+    /// 对账窗口（发送时的服务端顺序位置，只有排在它之后的服务端用户行才能确认这条本地消息）：规则在 Core 的 ChatOutboxRules.SendWindow。
     /// </summary>
-    private long SendWindow() => _currentEntry?.Kind == TeamHome.EntryKind.Room
-        ? (_roomPageMaxTime >= 0 ? _roomPageMaxTime : long.MaxValue)
-        : _items.OfType<ChatRender.Item.Message>().Select(m => m.Data.Seq ?? 0L).DefaultIfEmpty(0L).Max();
+    private long SendWindow() => ChatOutboxRules.SendWindow(
+        _currentEntry?.Kind == TeamHome.EntryKind.Room, _roomPageMaxTime, _items);
 
     private async Task SendComposerAsync()
     {

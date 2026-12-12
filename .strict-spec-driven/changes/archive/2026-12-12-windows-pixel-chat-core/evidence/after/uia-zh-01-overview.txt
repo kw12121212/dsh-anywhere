@@ -1,0 +1,54 @@
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 像素办公室
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 显示或隐藏成员列表 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 返回
+Group: 搜索 Bot / 群聊
+Edit: 搜索 Bot / 群聊
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: 需要你，3 项待处理
+Text: 需要你
+Text: 3
+Button: 展开或收起房间列表
+List: 楼层与房间列表
+ListItem: 前往研究组，13 间房
+ListItem: 研究群 01，2 位成员
+ListItem: 研究群 02，1 位成员
+ListItem: 研究群 03，2 位成员
+ListItem: 研究群 04，2 位成员
+ListItem: 研究群 05，2 位成员
+ListItem: 研究群 06，1 位成员
+ListItem: 研究群 07，2 位成员
+ListItem: 研究群 08，1 位成员
+ListItem: 研究群 09，2 位成员，有等待处理项
+ListItem: 研究群 10，1 位成员
+ListItem: 研究群 11，2 位成员
+ListItem: 研究群 12，1 位成员
+ListItem: 研究群 13，2 位成员
+Hyperlink: 前往研究组
+Pane: 研究组的房间
+Button: 研究群 01，2 位成员
+Button: 研究群 02，1 位成员
+Button: 研究群 03，2 位成员
+Button: 研究群 04，2 位成员
+Hyperlink: 前往运维组
+Button: 值班群，3 位成员，有等待处理项
+Group: 有等待处理项
+Button: 发布群，2 位成员
+Hyperlink: 前往开放工位区
+Button: 综合群，3 位成员
+Button: 临时助手，Bot 私聊
+Button: 数据顾问，数据工程
+Button: 研究员 15，分析师

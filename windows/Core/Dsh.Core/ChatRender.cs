@@ -210,4 +210,30 @@ public static class ChatRender
         }
         return new AppendDecision.Add(new Item.Message(new MessageData(false, text, null, seq)));
     }
+
+    /// <summary>
+    /// 最新会话里已经在列表上的消息序号。feed 的 message 事件与重连后重读的首页会各带一次同一条消息
+    /// （首页应答里已有、事件随后晚到），序号已记在册的条目不再重复接。
+    /// 序号是按会话编号的——更早的会话（翻出的更早页）里会有同样的号——所以只记最新会话：首页与之后接上的条目，
+    /// 更早页不计入，否则当前会话新来的消息会因与更早会话的某一条同号而被误当成重复。
+    /// </summary>
+    public sealed class LatestSessionSeqs
+    {
+        private readonly HashSet<long> _seqs = [];
+
+        /// <summary>换成另一份首页（切换聊天、重读首页）：只认这一页。</summary>
+        public void Reset(IEnumerable<Item> latestPage)
+        {
+            _seqs.Clear();
+            foreach (var item in latestPage) Note(item);
+        }
+
+        /// <summary>记下一条刚接上的消息；没有序号的条目（流式输出落定后先接上的 Bot 行等升级时再记）不记。</summary>
+        public void Note(Item item)
+        {
+            if (item is Item.Message { Data.Seq: { } seq }) _seqs.Add(seq);
+        }
+
+        public bool Contains(long seq) => _seqs.Contains(seq);
+    }
 }

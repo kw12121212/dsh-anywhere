@@ -1,0 +1,65 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED:
+    windows-pixel-chat-core:
+      strength: MUST
+      statement: 像素办公室的房间内部与 Bot 私聊里是同一块像素聊天面板（房间内部像素场景占主区域、聊天面板固定在右侧）：显示纯文字消息与轮次事件系统行，用 earlier 游标向上加载更早的消息，到最早时不再加载；面板用系统等宽字体与整数倍字号，不入库字体文件。群聊经 room-chat 取数，已打开后带着 tip 走增量快路径，增量校验不通过时退回整页，不漏不重；私聊经 chat 取数。发送文字后输入框立即清空，消息以「发送中」出现在聊天末尾；服务端出现对应消息后由正式消息取代、不重复显示；请求成功但尚未对上时显示「已发送，等待确认」并可删除；失败显示「未发送，点按重试」与删除，点按重试只发一次且重试进行中不能再次点按；未送达与等待确认的消息按聊天保留，在像素办公室与经典界面之间切换后仍在；聊天里早前已有的相同文字不会被误当成确认；应用从不自动重发已经发出过的消息。私聊文字经 send 发出，手动重试沿用同一次发送的 requestId，服务端要求以同一 requestId 重试时照做；群文字经 session/prompt 发出，按服务端时间对账。客户端离线查看时发送的文字进入既有本地发送队列，排队与联网补发与经典界面一致。轮次事件（done、stopped、working、approval、failed、missed、lookup、resumed、cut）各显示为一行系统行，失败原因按 failureLabel、text、code、未知错误依次回退，failed 事件带 HTTP 状态码与供应商请求 id 时写进可读原因。Bot 私聊的命令栏提供新建分段、运行统计与 Bot 间消息：运行统计以 botId 查询；新建分段经 new-part，只在当前分段上下文溢出时被服务端允许，其余情况显示可读原因；远端不提供某个端点时对应入口显示「此远端版本不支持」而不报错。图片、文件、工具步骤、待处理卡片等非文字条目在聊天骨架里只显示一行占位说明，完整能力由后续变更交付。聊天条目的正文只在内存流转，不写入日志、诊断上报与探针输出。新增的仅图标按钮与状态指示都有可读名称，状态不只靠颜色表达，English 模式下没有未本地化的中文，新增的对话框设 DefaultButton 与 CloseButtonText。
+      scenarios:
+        history-and-earlier:
+          - GIVEN: 某个房间或 Bot 私聊有多页历史
+          - WHEN: 用户进入它并把聊天面板向上翻到已加载的最前面
+          - THEN: 更早的一页接在前面显示，可以继续向上翻，翻到最早后不再加载
+        send-text:
+          - GIVEN: 客户端在线，用户在房间内部或 Bot 私聊的聊天面板里
+          - WHEN: 用户输入一段文字并发送
+          - THEN: 输入框立即清空，这条消息以「发送中」出现在聊天末尾；服务端消息出现后由正式消息取代，不重复显示
+        retry-once-same-request-id:
+          - GIVEN: 私聊里一条消息在线发送失败，显示为「未发送，点按重试」
+          - WHEN: 用户点按重试
+          - THEN: 只重新发送一次并沿用同一次发送的 requestId，重试进行中不能再次点按；不点重试时应用从不自动重发；服务端回 bot/unavailable 要求以同一 requestId 重试时，按 details.requestId 重试
+        pending-kept-per-chat:
+          - GIVEN: 某个聊天里有未送达或等待确认的本地行
+          - WHEN: 用户切到别的聊天再回来，或换到经典界面再回到像素办公室
+          - THEN: 这些本地行仍在并可删除；聊天里早前已有的相同文字不会被误当成新消息的确认
+        offline-send-queued:
+          - GIVEN: 客户端处于离线查看
+          - WHEN: 用户在像素聊天面板里发送一段文字
+          - THEN: 消息进入既有本地发送队列并显示「排队中」，联网后按先后自动补发，被拒绝或网络失败的那条转「未发送」，与经典界面一致
+        room-text-and-incremental-refresh:
+          - GIVEN: 用户在房间内部，群聊已经打开
+          - WHEN: 用户发送文字，随后群里来了新消息触发刷新
+          - THEN: 文字经 session/prompt 发出并按服务端时间对账；刷新走 tip 增量快路径，增量校验不通过时退回整页，已显示的消息不漏不重
+        run-event-rows:
+          - GIVEN: 群聊里有轮次事件，其中一条是 failed 且带 HTTP 状态码与供应商请求 id
+          - WHEN: 用户查看聊天面板
+          - THEN: 九种轮次事件各显示为一行系统行；failed 的原因按 failureLabel、text、code、未知错误依次回退，并带上状态码与请求 id
+        bot-chat-command-bar:
+          - GIVEN: 用户在 Bot 私聊里
+          - WHEN: 用户在命令栏点新建分段、运行统计或 Bot 间消息
+          - THEN: 运行统计以 botId 查询并显示；Bot 间消息显示当前 Bot 与其他 Bot 之间的记录；新建分段在当前分段上下文溢出时成功，否则显示服务端给的可读原因
+        remote-lacks-endpoint:
+          - GIVEN: 远端不提供某个聊天或命令栏端点
+          - WHEN: 用户打开对应入口
+          - THEN: 入口显示「此远端版本不支持」而不报错，查看与发送纯文字消息照常
+        non-text-placeholder:
+          - GIVEN: 聊天里有图片、文件、工具步骤、待处理卡片或 btw 卡
+          - WHEN: 用户查看聊天面板
+          - THEN: 每条只显示一行占位说明，不报错，其余功能照常
+        a11y-and-privacy:
+          - GIVEN: 像素聊天面板里有仅图标的按钮、发送状态的本地行与对话框
+          - WHEN: 用户用读屏浏览或把界面切到 English
+          - THEN: 按钮与状态都有可读名称，状态不只靠颜色表达，没有未本地化的中文，对话框设 DefaultButton 与 CloseButtonText；聊天正文不进日志、诊断上报与探针输出
+  MODIFIED:
+    windows-pixel-office-shell:
+      strength: MUST
+      statement: Windows 原生客户端在设置页提供「像素办公室」开关（本机偏好，默认关闭，持久化于 prefs.json）：打开后主界面切换为像素办公室，关闭后回到经典三栏界面；两套界面共用同一会话控制器与 feed 订阅，切换不触发重连，顶部标题栏的连接状态、离线提示条、版本提示条与应用内提醒横幅在两种界面下照常可用。像素办公室分三级：整栋楼缩略总览每层一行，房间格显示群名与成员数，有等待用户处理项的房间格亮等待处理角标，有未读消息的房间与 Bot 带未读标记，开放工位区一行列出不属于任何房间的 Bot；单层房间数超过 12 时该行转为横向滚动而不分页。楼层视图以像素场景显示按场景规格装箱的房间、走廊与工位上的小人，小人头顶只显示状态图标；点房间进入房间内部，房间内部以像素场景占主区域、右侧为聊天面板（像素聊天面板，要求见 windows-pixel-chat-core）；面板保留「在经典界面中打开」入口，等同关闭像素办公室开关并回到经典界面打开该聊天，连接不中断。每一级都有面包屑与返回入口（总览、楼层、房间），楼层视图可滚动而面包屑保持可见。像素场景是位图直写的自绘画面，不是可聚焦的自动化元素；缩略总览的房间列表与房间内的成员列表是原生列表，可用键盘与读屏遍历并提供同样的查看、状态可读名称与进入操作。进入房间或 Bot 即视为打开该聊天：按 harness 主机隔离的本机未读标记消失并跨重启保持。离线时像素办公室保留上次画面，离线提示只出现在状态条与面包屑，像素场景内不画水印；系统开启减少动态效果时像素办公室的新增动画以静态帧呈现。
+      scenarios: {}
+    windows-pixel-office-command-map:
+      strength: MUST
+      statement: 像素办公室下既有桌面命令表（Dsh.Core 的 WindowsCommands）在 Windows 上的等价入口如下，快捷键、工具提示与 Ctrl+/ 快捷键一览保持可用：search（Ctrl+K）聚焦像素办公室的搜索框，按名称、预览摘要与角色大小写不敏感筛选房间与 Bot，确认后进入对应房间或私聊；prev-chat（Ctrl+Up）与 next-chat（Ctrl+Down）在当前可见的房间与 Bot 列表里切换到上一个或下一个并进入；needs-you（Ctrl+1）打开像素办公室的「需要你」汇总，显示待处理总数，按类型分节列出全部待处理项并可跳转到它所在的房间或私聊；toggle-sidebar（Ctrl+B）展开或收起缩略总览的楼层与房间列表；toggle-inspector（Ctrl+I）显示或隐藏当前房间或私聊的成员列表面板；settings（Ctrl+,）、reload（F5 与 Ctrl+R）、shortcuts（Ctrl+/）与关于沿用主窗口标题栏的同一入口；dismiss（Esc）在设置页退出设置，否则逐级返回（成员列表收起、房间内部回楼层、楼层回总览）；focus-composer（Ctrl+L）把键盘焦点放进当前聊天面板的输入框；new-part（Ctrl+N）在 Bot 私聊里经 new-part 新建分段（按登记只在当前分段上下文溢出时被服务端允许，否则显示可读原因），在房间内部不执行；side-chat（Ctrl+Shift+S）由交付旁路能力的变更补入本条。应用内提醒横幅沿用同一开关与持久化，在像素办公室下点按后跳转到对应房间或私聊。
+      scenarios: {}
+  REMOVED: {}

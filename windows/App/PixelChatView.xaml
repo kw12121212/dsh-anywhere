@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<UserControl
+    x:Class="Dsh.App.PixelChatView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    FontFamily="Cascadia Mono, Consolas, Courier New"
+    FontSize="14">
+    <!-- 像素聊天面板：像素感只由皮肤承担——系统等宽字体、基准字号 14 的整数倍（正文 14、标题 28）、直角、主题画刷；
+         不入库字体文件，不写死色值。业务逻辑都在 Dsh.Core（与经典聊天视图同一组函数） -->
+    <Grid x:Name="Root" RowDefinitions="Auto,Auto,Auto,*,Auto" RowSpacing="8">
+        <!-- 取色锚点：代码建出来的行从这几块隐形的色块上取主题画刷（跟随明暗与高对比度） -->
+        <Grid x:Name="BrushAnchors" Visibility="Collapsed">
+            <Border x:Name="BrushPrimary" Background="{ThemeResource TextFillColorPrimaryBrush}" />
+            <Border x:Name="BrushSecondary" Background="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Border x:Name="BrushStroke" Background="{ThemeResource CardStrokeColorDefaultBrush}" />
+            <Border x:Name="BrushSurface" Background="{ThemeResource DshSurfaceSubtleBrush}" />
+            <Border x:Name="BrushAccent" Background="{ThemeResource SystemControlHighlightAccentBrush}" />
+            <Border x:Name="BrushOnAccent" Background="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+            <Border x:Name="BrushWarningFg" Background="{ThemeResource DshWarningFgBrush}" />
+            <Border x:Name="BrushWarningContainer" Background="{ThemeResource DshWarningContainerBrush}" />
+        </Grid>
+
+        <!-- 标题与「在经典界面中打开」 -->
+        <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
+            <TextBlock
+                x:Name="TitleText"
+                Grid.Column="0"
+                FontSize="28"
+                FontWeight="SemiBold"
+                VerticalAlignment="Center"
+                TextTrimming="CharacterEllipsis" />
+            <Button
+                x:Name="OpenInClassicButton"
+                Grid.Column="1"
+                Padding="8,6"
+                VerticalAlignment="Center"
+                Click="OnOpenInClassicClick"
+                AutomationProperties.Name="在经典界面中打开"
+                ToolTipService.ToolTip="在经典界面中打开">
+                <FontIcon Glyph="&#xE8A7;" FontSize="14" />
+            </Button>
+        </Grid>
+
+        <!-- 私聊命令栏：新建分段、运行统计、Bot 间消息（面板窄时横向滚动，键盘焦点能把屏外的按钮带进视野） -->
+        <ScrollViewer
+            x:Name="CommandBar"
+            Grid.Row="1"
+            HorizontalScrollMode="Auto"
+            HorizontalScrollBarVisibility="Auto"
+            VerticalScrollMode="Disabled"
+            VerticalScrollBarVisibility="Disabled"
+            Visibility="Collapsed">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button x:Name="NewPartButton" Click="OnNewPartClick" />
+                <Button x:Name="RunStatsButton" Click="OnRunStatsClick" />
+                <Button x:Name="ExchangeButton" Click="OnExchangeClick" />
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 提示行：发送失败的原因、命令栏结果、加载失败（不显示聊天正文以外的服务器原文） -->
+        <Border
+            x:Name="NoticeBar"
+            Grid.Row="2"
+            Padding="8,4"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            Visibility="Collapsed">
+            <TextBlock x:Name="NoticeText" FontSize="14" TextWrapping="Wrap" />
+        </Border>
+
+        <!-- 消息区 -->
+        <Grid Grid.Row="3">
+            <ScrollViewer x:Name="MessageScroller" ViewChanged="OnMessageScrollChanged">
+                <StackPanel x:Name="MessagesStack" Spacing="8" />
+            </ScrollViewer>
+            <Button
+                x:Name="JumpToLatestButton"
+                Margin="0,0,0,8"
+                HorizontalAlignment="Center"
+                VerticalAlignment="Bottom"
+                Visibility="Collapsed"
+                Click="OnJumpToLatestClick" />
+        </Grid>
+
+        <!-- 输入区：与经典界面、Side chat 同一个多行输入控件（不带附件按钮），Enter / Shift+Enter 遵照偏好 -->
+        <ContentPresenter x:Name="ComposerSlot" Grid.Row="4" />
+    </Grid>
+</UserControl>

@@ -28,7 +28,9 @@ public sealed partial class Outbox
         string Display,
         IReadOnlyList<string> Receipts,
         EntryState State,
-        long Window);
+        long Window,
+        /// <summary>这条本地消息的去重 requestId（带 requestId 的发送用它，手动重试原样复用）；不带 id 的发送路径为 null。</summary>
+        string? RequestId = null);
 
     public sealed record UserRow(long? Order, string Text);
 
@@ -63,9 +65,15 @@ public sealed partial class Outbox
         return entry;
     }
 
-    public Entry Add(string chatKey, string text, string display, IReadOnlyList<string>? receipts = null, long window = 0)
+    public Entry Add(
+        string chatKey,
+        string text,
+        string display,
+        IReadOnlyList<string>? receipts = null,
+        long window = 0,
+        string? requestId = null)
     {
-        var entry = new Entry(_nextId++, chatKey, text, display, receipts ?? [], EntryState.Sending, window);
+        var entry = new Entry(_nextId++, chatKey, text, display, receipts ?? [], EntryState.Sending, window, requestId);
         if (!_byChat.TryGetValue(chatKey, out var list))
         {
             list = [];
@@ -73,6 +81,20 @@ public sealed partial class Outbox
         }
         list.Add(entry);
         return entry;
+    }
+
+    /// <summary>换掉一条本地行重试要用的 requestId（服务端要求以 details.requestId 重试时）。</summary>
+    public Entry? SetRequestId(long id, string requestId)
+    {
+        foreach (var (_, list) in _byChat)
+        {
+            var idx = list.FindIndex(e => e.Id == id);
+            if (idx < 0) continue;
+            var updated = list[idx] with { RequestId = requestId };
+            list[idx] = updated;
+            return updated;
+        }
+        return null;
     }
 
     public IReadOnlyList<Entry> Entries(string chatKey) =>

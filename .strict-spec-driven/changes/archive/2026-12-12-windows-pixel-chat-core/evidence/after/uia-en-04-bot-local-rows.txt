@@ -1,0 +1,59 @@
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究员 02
+Text: ○
+Text: Offline
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Text: 警告图标
+Text: Offline — showing content from the last sync
+Text: Unable to connect to remote service · http://127.0.0.1:13093/
+Text: Check that the address is correct and dsh is running.
+Text: 1 message queued. It sends automatically once back online
+Button: Retry connecting (F5 / Ctrl+R)
+Button: Open settings to change the address
+Button: Back
+Hyperlink: Go to Pixel office
+Hyperlink: Go to 研究组
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Button: Show or hide the member list
+Group: Room scene (static image)
+Text: Bot profile
+List: Members
+ListItem: 研究员 02, 后端工程师, Working
+Text: 研究员 02
+Button: Open in the classic view
+Button: New chat part (Ctrl+N)
+Button: Run stats
+Button: Bot exchange
+Pane: Messages
+Text: 收到，我来看一下。
+Text: You
+Text: Awaiting confirmation row
+Text: Sent, awaiting confirmation
+Button: Delete
+Text: You
+Text: Unsent row
+Text: Not sent. Tap retry to send it
+Button: Retry
+Button: Delete
+Text: You
+Text: Queued row
+Text: Queued. It sends automatically once back online
+Button: Delete
+Edit: Message input
+Button: Send

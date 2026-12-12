@@ -1,0 +1,79 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-pixel-chat-core
+approach:
+  - 像素聊天面板是 windows/App 里新的一块视图（PixelChatView），房间内部与 Bot 私聊共用：它不嵌入经典界面的 BotChatView（那会把富渲染、附件、旁路等后续变更的能力提前带进来），而是直接架在经典聊天视图已经在用的同一组 Dsh.Core 组件上——ChatRender 与 RoomChat 负责页与条目、Outbox 与 SendQueue 负责本地行与离线队列、ChatCache 负责内存缓存、BotStatsText 负责统计与 Bot 间消息的文本、控制器负责取数与发送。两套界面之间的差异只在视图层。
+  - 先把只存在于经典视图里的“组合规则”下沉成 Core 的纯函数并让经典视图改为调用（对账时取哪些服务端用户行、对账窗口怎么取、发送箱行与离线队列行如何一起参与两轮对账），行为逐条不变；再为本变更新增的规则写 Core 纯逻辑并用 xUnit 锁定：带 requestId 的发送结果与重试 id 的沿用、群聊 tip 增量与 fail-closed 退回整页的判定、轮次事件系统行（failureLabel 优先，failed 事件带 status 与 requestId）、命令栏请求体（new-part、run-stats 只带 botId、exchange、exchange-text）。端点一律按 tech/dsbot-api 的登记形态调用，不照搬经典界面的请求体。
+  - 像素面板的皮肤：系统等宽字体加整数倍字号（不入库像素字体），颜色全部取既有 ThemeResource 锚点以跟随主题与高对比度；非文字条目（工具步骤、图片、文件、待处理卡片、btw 卡）在本变更只显示一行本地化占位说明，不报错；文字条目按发送方分行显示，状态不只靠颜色（发送中/等待确认/未发送各有文字与可读名称）。
+  - 验收分三层：Core 纯逻辑用 xUnit；桌面用本机 mock（在既有 mock-dsh-server 系的基础上按登记补上 requestId 幂等与 bot/unavailable 形态、run-stats 与 exchange 的真实键集、new-part 的允许与拒绝、九种轮次事件、群聊 tip 增量）；真实 0.4.7 远端只做只读核对（取页、翻更早、run-stats、exchange 的形态，只输出计数与布尔值）。真实远端上的收发、失败重试与离线补发验收需要向需求方的真实团队发消息，有外部副作用，不在无人值守的运行里执行，留作归档前的待办交需求方授权或自行执行。
+decisions:
+  share-chat-core-not-classic-view:
+    decision: 像素聊天面板是新的 App 视图，直接复用 Dsh.Core 的聊天组件与同一个会话控制器，不嵌入经典 BotChatView，也不为像素办公室另写一份业务逻辑；经典视图里承载规格规则的组合逻辑下沉到 Core，两套视图调用同一份。
+    rationale: tech/pixel-office-exceptions 的 shared-core-view-layer-only 要求两者的差异只允许在视图层；嵌入经典视图会把 windows-pixel-chat-rich、chat-interaction、side-chat 等后续变更的能力提前交付，破坏里程碑按依赖分变更交付的安排。
+  one-outbox-shared-by-both-views:
+    decision: 内存发送箱由主窗口这一层持有并交给经典聊天视图与像素聊天面板共用（经典视图未拿到外部实例时仍自建，行为不变）；像素面板自己持有按聊天的页缓存。
+    rationale: 规格要求未送达与等待确认的消息按聊天保留、切走再回来仍在；两套界面各一份发送箱时，在一套里发出的消息换到另一套就看不到它的本地行，也无法在同一处重试。页缓存只影响上屏快慢，各自持有不改变可观察行为。
+  send-with-request-id:
+    decision: 像素面板的私聊文字经新的控制器方法发送：每个本地行首次发送时生成 requestId 并随 send {sessionId, text, requestId} 发出，手动重试沿用同一个；服务端回 bot/unavailable 且消息为「The message could not be confirmed saved to disk. Retry with the same requestId.」时，取 details.requestId 作为重试用的 id。发送结果带回类别（成功、被拒绝及代码与消息、网络失败、远端不支持该端点）而不是单个布尔值。经典界面的既有发送方法与行为不变。
+    rationale: 计划变更 details 与 tech/dsbot-api 的 0.4.7 登记：send 的 requestId 升级为幂等键（重放去重），bot/unavailable 时按 details.requestId 同 id 重试；tech/pixel-endpoints 的 scene-write-endpoints 要求手动重试只发一次并复用同一次发送的 requestId。经典实现完全没有带 requestId，是已知缺口，像素办公室按登记形态调用。
+  room-text-over-session-prompt:
+    decision: 群聊里的文字经 session/prompt（dsh unary RPC）发出：POST /api/session/prompt，请求体是 client-request 信封 {type, rpcId, method, payload:{args:{request}}}，应答按 server-response 信封解析；本变更在控制器里补这一条 HTTP unary 封装（经典视图的群文字仍走 send，不变）。session/prompt 没有幂等键，群消息的确认沿用两轮对账（群用户行只有服务端时间）。
+    rationale: 设计文档 §4.4 与 tech/pixel-endpoints 的 scene-write-endpoints 把群文字登记为 session/prompt；tech/dsbot-api 的 attachment-path 登记了信封形态，并写明纯文本发送走 /api/bot 的 send（私聊）。
+  room-chat-tip-fast-path:
+    decision: 群聊刷新：首次读整页；之后带着上一页给出的 tip 以 room-chat {roomId, after} 请求。服务端只在无 cursor、末分段、boot/会话/分段一致、没有未结轮次且缺口不超一页时回标了 incremental 的一页，有任何疑点（含活动轮次变化、缺口超页）都 fail-closed 退回整页——这两项是服务端的判定，客户端不重复实现。客户端再核对一遍自己能核对的：应答标了 incremental、带 tip、与请求时的 tip 同源，且增量条目接得到已显示条目的后面（顺序校验），对不上就另取整页。中段整块缺失客户端无从发现（tip 的序号没有可据以核对条数的登记语义），依赖服务端 fail-closed。服务端退回的整页直接采用。更早的消息仍经 room-chat 的 cursor 向上翻。
+    rationale: 计划变更 details 与 android-dsbot 的 live-sync-043 登记：0.4.3 起支持 tip 增量快路径，失败 fail-closed 退回整页；登记写明判定条件在服务端（mobile.js）。把服务端义务与客户端核对分开写，避免把服务端的判定条件当成客户端已实现的校验。真实 0.4.7 远端的只读核对里，带 after 的请求对一个团队的全部 6 个房间都退回了整页（即使 tip 与请求的完全相同、没有运行中的轮次），快路径在该远端上暂无收益，退回路径因此必须有测试与桌面证据。
+  run-event-rows-shared-formatter:
+    decision: 九种轮次事件渲染为系统行，文案与经典界面同源；像素办公室按登记让 failureLabel 排在回退链最前（failureLabel、text、code、未知错误），failed 事件带 status（HTTP 码）与 requestId（供应商请求 id）时把它们写进可读原因。实现上把 RoomChat.RoundEventLine 的格式化抽成带选项的同一个 Core 函数，经典界面用原有选项，输出不变。
+    rationale: tech/dsbot-api 的 group-rounds-endpoints-0310 与 0.4.7 登记（failed 事件透传 status 与 requestId）；lesson lesson-88856a 要求跨端重复阈值与文案有共享实现并直接对账。不为展开轮次再调 group-rows，不调 group-relay-replies 与 changes-check。
+  command-bar-per-registration:
+    decision: '私聊命令栏只放新建分段、运行统计与 Bot 间消息三个入口：运行统计以 run-stats {botId} 调用并按登记的键集整理成文本；Bot 间消息以 exchange {a: 当前 Bot} 取记录、exchange-text {id, a} 取全文；新建分段以 new-part {botId, sessionId?} 调用，bot/refused 的四种原因各自映射为可读提示。不提供分段切换入口，也不调用 bot-open-part 与旧的 bot-new-part；远端回 bot/not-found 的 Unknown endpoint 时显示「此远端版本不支持」。'
+    rationale: tech/dsbot-api 的 chat-stats-exchange-and-goal-endpoints、chat-recovery-043 与 tech/pixel-endpoints 的 unregistered-endpoints-divergences：登记形态与经典界面相反（经典发 sessionId、调用已不存在的端点），像素办公室一律按登记形态调用。
+  placeholder-rows-for-non-text:
+    decision: 本变更只渲染纯文字消息与系统行；工具步骤、图片、文件、待处理卡片与 btw 卡各显示一行本地化的占位说明（写明后续更新支持查看或处理），不崩溃、不报错；历史分页不带 deliverables 参数。
+    rationale: 计划变更把聊天富渲染、交互、展示卡片、旁路分给了后续变更；0.4.7 的 deliverables 参数只影响页里是否带交付文件条目，本变更不渲染文件，带上只会取回无法呈现的条目。
+  pixel-skin-monospace:
+    decision: 聊天面板用系统等宽字体（Cascadia Mono，回退 Consolas）与整数倍字号，面板边框与底色取既有 ThemeResource 锚点；不入库任何字体文件，不改设计令牌。
+    rationale: 计划变更 details 里需求方已确认「不入库像素字体，聊天面板用系统等宽字体加整数倍字号，像素感交给面板皮肤」；tech 的令牌规则要求颜色取自令牌并在高对比度下回退系统色。
+  real-remote-readonly-only:
+    decision: '对真实 0.4.7 远端只做只读核对：一次性控制台程序经环境变量取地址，取 chat 首页与 earlier 一页、run-stats 与 exchange、每个房间的 room-chat 首页与最多两次 room-chat {roomId, after: tip}，只输出条数、键名与布尔值。真实远端上的收发、失败重试与离线补发验收不在无人值守的运行里执行，作为归档前的待办留给需求方授权或自行执行。'
+    rationale: 向真实团队发消息有外部副作用（在需求方的真实会话里产生消息、可能触发 Bot 执行），运行指令只授权过只读的一致性核对；既往里程碑对真实远端也只做只读验证，会改变真实会话状态的场景一律用 mock。room-chat 首页与带 after 的读取都在只读白名单里，独立评审据此建议补上：群聊取数与 tip 形态此前只有 mock 证据。
+  mock-extended-by-generator:
+    decision: 桌面验收用的 mock 由临时目录里的生成器 make-mock-chat.mjs 生成（不改 scripts/，也不改仓库里任何 mock）：基底是同一临时目录里已被像素场景验证过可渲染的 pixel-mock.mjs，群轮次事件的条目从 scripts/mock-dsh-server.mjs 的 --group-rounds 分支原样提取，其余聊天端点按登记补全——send 的 requestId 回显与重放去重、失败形态开关（落盘未确认、网络失败、服务器拒绝、受理但页里暂不出现用户行）、run-stats 与 exchange 的真实键集、new-part 的允许与拒绝、群聊 tip 增量与整页回退；另按真实 0.4.7 远端只读核对的形状补了双会话样本（某个 Bot 的更早页来自更早的会话、序号与最新会话重号）、迟到的用户消息、慢应答与端点不存在的开关。
+    rationale: 本机没有任何 mock 支持 0.4.7 的幂等发送语义与这几个端点的真实形态；handoff 约定不改 scripts/，既往里程碑也是用生成器派生 mock（make-mock*.mjs）。以 pixel-mock.mjs 为基底是因为它的团队状态已被验证可渲染，从仓库 mock 起步要重做这一部分；mock 的形态来自登记、源码核对与真实远端的只读观察，不替代真实远端验收。
+  disposition-table-first:
+    decision: 先在 docs/pixel-office-must-disposition.md 为本变更在 windows-app 新增的 MUST 登记表行并更新汇总，再开始实现。
+    rationale: tech/pixel-office-exceptions 的 must-disposition-table 与上一变更的同一决策：像素办公室的新增需求先落表再实现。
+  latest-session-dedupe-pixel-only:
+    decision: 像素聊天面板对私聊 feed 的 message 事件按最新会话的序号去重：去重册（Core 的 ChatRender.LatestSessionSeqs）只记最新会话的首页与之后接上的条目，带已记在册序号的事件不再重复接（重连后重读的首页与随后晚到的同一条事件会各带一次）；更早页来自更早的会话、序号会重号，不计入。经典聊天视图不接这条规则，保持既有处理。
+    rationale: 桌面验收发现补发成功后同一条消息出现两次；序号按会话编号，最初按整个列表的序号去重时，真实 0.4.7 远端那种与首页不同会话的更早页会让当前会话新来的消息被误当成重复。经典视图里同样的重复是改动之前就有的竞态，提案的 unchanged_behavior 约定像素办公室关闭时经典聊天视图的行为不变，所以不在本变更里改，作为既有问题上报。
+  bool-wrapper-named-apart:
+    decision: PixelOfficePanel 里包住异常安全执行、返回是否已处理的布尔包装器取名 TryRun，不与无返回值的 RunSafely 同名构成重载，并用语句体 lambda 转调；Core 测试读取该文件锁定这一点。
+    rationale: C# 在 Action 与 Func<bool> 同名重载并存时，会把表达式体 lambda () => handled = action() 推断成 Func<bool> 而调回自己：桌面验收按 Ctrl+L 时应用栈溢出退出（0xc00000fd），编译器不报任何错。不同名加测试是唯一能提前拦住的办法。
+  reconcile-against-latest-session-only:
+    decision: 像素聊天面板私聊的对账（对账的行与对账窗口）只取最新会话的条目：列表最前面来自更早页的条数记在聊天状态里（重读首页时清零、每翻出一页累加），Core 的 ChatOutboxRules.LatestSessionItems 负责截取，窗口与行都从这一段取。经典聊天视图仍按整个列表取，那是它改动之前的取法，行为不变。
+    rationale: 序号按会话编号，更早页来自更早的会话：桌面验收在双会话样本上发现，按整个列表取时窗口变成更早会话的最大序号，新消息永远排不到窗口之后，本地行一直停在「等待确认」、与服务端那一行重复显示；反过来，更早会话里同文且序号偏大的旧行会误确认本地行。真实 0.4.7 远端的更早页正是另一个会话。经典视图里的同一问题是改动之前就有的缺陷，按 unchanged_behavior 不在本变更里改，作为发现上报。
+  fail-closed-page-reused:
+    decision: 带 tip 的请求被服务端 fail-closed 退回整页时，这一页直接采用，控制器同时把它照首页的键记进离线缓存（离线查看时看到的是最新的）；不再经缓存路径把同一页取第二遍。增量页与它带的 tip 照旧不落盘。应答怎么用（采用的增量、直接采用的整页、要另取整页）由 Core 的 RoomSync.TakeRefresh 判定。
+    rationale: 真实 0.4.7 远端上带 after 的请求目前全部退回整页，而群首页实测有 93 到 401 条：丢掉这一页再取一次等于每次刷新下载两遍。整页与首页等价，记进离线缓存后离线查看的数据也是新的。
+  room-reload-after-reconnect:
+    decision: 群聊还没读成过（离线查看时本地没有这一页、或上次读失败）时没有 tip 可带：feed 重连后由主窗口通知重读时，群聊改读一次整页，重连后自己恢复；已读成的群聊照旧走带 tip 的刷新。
+    rationale: 独立评审指出：原先对未读成的群聊也走增量刷新，而增量刷新在未读成时直接跳过，断线期间进入的房间重连后只能离开再进才看得到内容。
+alternatives:
+  - option: 把经典 BotChatView 嵌进像素面板，只换一层像素皮肤
+    reason: 拒绝：会把富渲染、附件、旁路、状态条等后续变更的能力提前交付，破坏按依赖分变更交付的安排；经典视图的条目样式也不是像素风重写。
+  - option: 两套界面各自一份内存发送箱
+    reason: 拒绝：在一套界面里发出的消息换到另一套就看不到本地行，违背「按聊天保留、切走再回来仍在」。
+  - option: 群聊刷新一律读整页，不走 tip 增量
+    reason: 拒绝：计划变更明确写群聊走 room-chat {roomId, after} 的增量快路径、失败才退回整页；只在增量校验不通过时退回整页。
+  - option: 照搬经典界面的命令栏请求体（run-stats 发 sessionId、新建分段用 bot-new-part）
+    reason: 拒绝：登记形态与经典实现相反，bot-open-part 与 bot-new-part 在 0.4.7 实测不存在；照搬会得到 bot/not-found。
+  - option: 在无人值守的运行里对真实远端做收发验收
+    reason: 拒绝：会向需求方的真实团队发消息，有外部副作用且不可撤销；运行指令只授权只读核对。
+risks:
+  - 经典聊天视图改为调用下沉到 Core 的组合逻辑并改用外部传入的发送箱，这一步没有自动化的界面回归保护：重构保持机械搬移，并用本机 mock 把经典界面的发送、失败重试与对账再走一遍。
+  - session/prompt 的 HTTP unary 信封与群聊 tip 增量的校验规则来自登记与源码核对，真实 0.4.7 远端上的写路径没有在本次运行里验证：mock 按登记实现，真实收发验收留给需求方，发现问题要回到这里修正。
+  - 真实远端上的收发、失败重试与离线补发验收不由无人值守的运行执行：这一项完成之前本变更不能归档，后续依赖它的计划变更也无法开始。
+  - Bot 间消息记录的非空条目形态本机无样本（登记注明为源码核对）：渲染按容错解码，缺失字段显示通用占位，不崩溃。
+  - tip 增量校验写错会造成漏消息或重复：客户端能核对的三类（换过启动、会话或分段不一致、增量条目接不到已显示条目后面）都用 xUnit 锁定，任何不一致都另取整页；活动轮次变化与缺口超页由服务端 fail-closed 判定，中段整块缺失客户端无从发现（tip 的序号没有可据以核对条数的登记语义）。真实 0.4.7 远端的只读核对里带 after 的请求全部退回整页，快路径在该远端上暂无收益；退回路径（直接采用并记进离线缓存）有 Core 测试与桌面证据。

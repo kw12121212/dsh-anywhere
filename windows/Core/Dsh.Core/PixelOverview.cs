@@ -127,10 +127,14 @@ public enum PixelCommandEquivalent
     SharedTitleBar,
     /// <summary>dismiss（Esc）：在设置里退出设置，否则返回上一级。</summary>
     NavigateBack,
-    /// <summary>new-part、focus-composer 与 side-chat：聊天面板入口，由交付聊天面板与旁路能力的变更补入。</summary>
+    /// <summary>side-chat：聊天面板里的旁路入口，由交付旁路能力的变更补入。</summary>
     ChatPanel,
     /// <summary>不在既有命令表里的命令。</summary>
     Unsupported,
+    /// <summary>new-part：Bot 私聊的聊天面板里经 new-part 新建分段（房间内部不执行）。</summary>
+    NewPart,
+    /// <summary>focus-composer：把键盘焦点放进当前聊天面板的输入框。</summary>
+    FocusComposer,
 }
 
 /// <summary>命令映射表与可见列表里的切换规则。</summary>
@@ -146,7 +150,9 @@ public static class PixelCommandMap
         "toggle-inspector" => PixelCommandEquivalent.MemberList,
         "settings" or "reload" or "shortcuts" => PixelCommandEquivalent.SharedTitleBar,
         "dismiss" => PixelCommandEquivalent.NavigateBack,
-        "new-part" or "focus-composer" or "side-chat" => PixelCommandEquivalent.ChatPanel,
+        "new-part" => PixelCommandEquivalent.NewPart,
+        "focus-composer" => PixelCommandEquivalent.FocusComposer,
+        "side-chat" => PixelCommandEquivalent.ChatPanel,
         _ => PixelCommandEquivalent.Unsupported,
     };
 
@@ -169,6 +175,8 @@ public static class PixelCommandMap
         PixelCommandEquivalent.SharedTitleBar => I18n.Tr("标题栏按钮", "Title bar buttons"),
         PixelCommandEquivalent.NavigateBack => I18n.Tr("返回上一级", "Go back one level"),
         PixelCommandEquivalent.ChatPanel => I18n.Tr("聊天面板（由后续变更交付）", "Chat panel (delivered by a later change)"),
+        PixelCommandEquivalent.NewPart => I18n.Tr("聊天面板的「新建分段」", "New part in the chat panel"),
+        PixelCommandEquivalent.FocusComposer => I18n.Tr("聊天面板的输入框", "Chat panel input box"),
         _ => I18n.Tr("没有等价入口", "No equivalent entry"),
     };
 

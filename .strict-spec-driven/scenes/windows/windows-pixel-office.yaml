@@ -41,22 +41,26 @@ main_flow:
       - spec_id: pixel-office
         requirement_id: pixel-office-data-driven-walk
   enter-room:
-    action: 用户点房间进入房间内部：像素场景占主区域，聊天面板固定在右侧
+    action: 用户点房间进入房间内部：像素场景占主区域，聊天面板固定在右侧；面板里是这个群的聊天，与 Bot 私聊用的是同一套像素聊天组件
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-room-layout
       - spec_id: windows-app
         requirement_id: windows-pixel-office-shell
+      - spec_id: windows-app
+        requirement_id: windows-pixel-chat-core
   room-objects:
     action: 用户点击白板、便签墙、目标条或成员名牌，分别看到任务看板、群待办、群目标与阶段、成员列表与各自状态；不点击时不出现
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-room-objects
   read-and-send:
-    action: 用户在聊天面板查看历史与收到的图片和附件，并发送消息、图片与附件；群聊与私聊的能力和同一平台经典界面的同一聊天相同
+    action: 用户在聊天面板里看到纯文字消息与轮次事件系统行，向上翻看更早的消息，并发送文字消息：发送后输入框立即清空，消息先以发送中的本地行出现在末尾，服务端消息出现后由正式消息取代且不重复；图片与附件、@提及、富文本等其余聊天能力由后续变更交付，本变更只显示占位说明
     covered_by:
       - spec_id: pixel-office
         requirement_id: pixel-office-chat-parity
+      - spec_id: windows-app
+        requirement_id: windows-pixel-chat-core
   answer-pending:
     action: 用户点小人头顶的问号或等待处理角标，在弹出的卡片里对提问、工具审批、密钥请求等直接作答
     covered_by:
@@ -78,15 +82,28 @@ main_flow:
         requirement_id: pixel-office-three-level-navigation
       - spec_id: windows-app
         requirement_id: windows-pixel-office-shell
+  bot-chat-commands:
+    action: 用户在 Bot 私聊的命令栏新建分段、查看运行统计与 Bot 间消息记录；新建分段只在当前分段上下文溢出时被服务端允许，其余情况看到可读的原因；远端不提供某个端点时显示「此远端版本不支持」，其他功能照常
+    covered_by:
+      - spec_id: windows-app
+        requirement_id: windows-pixel-chat-core
+      - spec_id: pixel-office
+        requirement_id: pixel-office-degrade
 exception_flows:
   send-fails:
     trigger: 消息发送失败，或离线查看时发送消息
     steps:
       retry-manually:
-        action: 用户看到未发送的本地行与重试入口，点按只重发一次；应用从不自动重发；离线时发送的消息进入本地队列，联网后补发
+        action: 用户看到未发送的本地行与重试入口，点按只重发一次并沿用同一次发送的 requestId，重试进行中不能再次点按；应用从不自动重发；离线时发送的消息进入本地队列，联网后按先后自动补发，被拒绝或网络失败的那条转未发送
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-send-failure
+          - spec_id: windows-app
+            requirement_id: windows-bot-chat-outbox-retry
+          - spec_id: windows-app
+            requirement_id: windows-offline-send-queue
+          - spec_id: windows-app
+            requirement_id: windows-pixel-chat-core
   read-only-host:
     trigger: 远端为只读宿主（state.readOnly 为真）
     steps:
@@ -151,3 +168,13 @@ exception_flows:
             requirement_id: pixel-office-palette-fixed
           - spec_id: windows-app
             requirement_id: windows-pixel-office-shell
+  remote-lacks-chat-endpoint:
+    trigger: 远端不支持某个聊天或命令栏端点（例如 DS-Bot 0.4.3 及更早版本，或 0.4.7 上已不存在的分段切换）
+    steps:
+      unsupported-hint:
+        action: 对应入口显示「此远端版本不支持」而不报错，查看与发送纯文字消息照常
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-degrade
+          - spec_id: windows-app
+            requirement_id: windows-pixel-chat-core

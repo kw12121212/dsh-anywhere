@@ -1,0 +1,54 @@
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: Pixel office
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Button: Expand or collapse the room list
+List: Floors and rooms
+ListItem: Go to 研究组, 13 rooms
+ListItem: 研究群 01, 2 members
+ListItem: 研究群 02, 1 member
+ListItem: 研究群 03, 2 members
+ListItem: 研究群 04, 2 members
+ListItem: 研究群 05, 2 members
+ListItem: 研究群 06, 1 member
+ListItem: 研究群 07, 2 members
+ListItem: 研究群 08, 1 member
+ListItem: 研究群 09, 2 members, Needs you
+ListItem: 研究群 10, 1 member
+ListItem: 研究群 11, 2 members
+ListItem: 研究群 12, 1 member
+ListItem: 研究群 13, 2 members
+Hyperlink: Go to 研究组
+Pane: Rooms on 研究组
+Button: 研究群 01, 2 members
+Button: 研究群 02, 1 member
+Button: 研究群 03, 2 members
+Button: 研究群 04, 2 members
+Hyperlink: Go to 运维组
+Button: 值班群, 3 members, Needs you
+Group: Needs you
+Button: 发布群, 2 members
+Hyperlink: Go to Open desks
+Button: 综合群, 3 members
+Button: 临时助手, Direct Bot
+Button: 数据顾问, 数据工程
+Button: 研究员 15, 分析师

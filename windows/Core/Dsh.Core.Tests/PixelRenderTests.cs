@@ -558,14 +558,18 @@ public sealed class PixelRenderTests
             {
                 PixelCommandEquivalent.SearchBox, PixelCommandEquivalent.VisibleListPrevious, PixelCommandEquivalent.VisibleListNext,
                 PixelCommandEquivalent.NeedsYouEntry, PixelCommandEquivalent.OverviewRoomList, PixelCommandEquivalent.MemberList,
-                PixelCommandEquivalent.SharedTitleBar, PixelCommandEquivalent.SharedTitleBar, PixelCommandEquivalent.ChatPanel,
-                PixelCommandEquivalent.ChatPanel, PixelCommandEquivalent.ChatPanel, PixelCommandEquivalent.SharedTitleBar,
+                PixelCommandEquivalent.SharedTitleBar, PixelCommandEquivalent.SharedTitleBar, PixelCommandEquivalent.NewPart,
+                PixelCommandEquivalent.FocusComposer, PixelCommandEquivalent.ChatPanel, PixelCommandEquivalent.SharedTitleBar,
                 PixelCommandEquivalent.NavigateBack,
             },
             table.Select(row => row.Equivalent));
         Assert.Equal(PixelCommandEquivalent.Unsupported, PixelCommandMap.EquivalentOf("no-such-command"));
         Assert.Equal(PixelCommandEquivalent.Unsupported, PixelCommandMap.EquivalentOf(null));
+        // side-chat 仍由交付旁路能力的变更补入；new-part 与 focus-composer 已随像素聊天面板交付
         Assert.All(table, row => Assert.True(PixelCommandMap.IsDelivered(row.Equivalent) != (row.Equivalent == PixelCommandEquivalent.ChatPanel)));
+        Assert.Equal(PixelCommandEquivalent.NewPart, PixelCommandMap.EquivalentOf("new-part"));
+        Assert.Equal(PixelCommandEquivalent.FocusComposer, PixelCommandMap.EquivalentOf("focus-composer"));
+        Assert.Equal(PixelCommandEquivalent.ChatPanel, PixelCommandMap.EquivalentOf("side-chat"));
         using (I18n.WithLang(Lang.Zh))
         {
             Assert.Equal("像素办公室搜索框", PixelCommandMap.DisplayName(PixelCommandEquivalent.SearchBox));
@@ -576,6 +580,8 @@ public sealed class PixelRenderTests
         {
             Assert.Equal("Go back one level", PixelCommandMap.DisplayName(PixelCommandEquivalent.NavigateBack));
             Assert.Equal("Chat panel (delivered by a later change)", PixelCommandMap.DisplayName(PixelCommandEquivalent.ChatPanel));
+            Assert.Equal("New part in the chat panel", PixelCommandMap.DisplayName(PixelCommandEquivalent.NewPart));
+            Assert.Equal("Chat panel input box", PixelCommandMap.DisplayName(PixelCommandEquivalent.FocusComposer));
             Assert.Contains("Pixel office search box", PixelCommandMap.FormatHelpText());
         }
         Assert.Equal(2, PixelCommandMap.MoveIndex(5, 3, -1));

@@ -202,7 +202,7 @@
                 </Grid>
             </Grid>
 
-            <!-- 房间内部与私聊：像素场景占主区域，成员列表面板，右侧聊天面板区（窄窗口下两个面板依次收起） -->
+            <!-- 房间内部与私聊：像素场景占主区域，成员列表面板，右侧聊天面板（窄窗口下两个面板依次收起） -->
             <Grid x:Name="RoomView" ColumnDefinitions="*,Auto,Auto" Visibility="Collapsed">
                 <Grid x:Name="RoomGrid" ColumnDefinitions="*,Auto,Auto">
                     <Grid x:Name="RoomSceneHost" Grid.Column="0" Margin="12,12,0,12">
@@ -254,22 +254,8 @@
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                         BorderThickness="1"
                         CornerRadius="8">
-                        <StackPanel Spacing="10" VerticalAlignment="Top">
-                            <TextBlock
-                                x:Name="ChatPanelTitle"
-                                Style="{StaticResource SubtitleTextBlockStyle}"
-                                Text="聊天面板"
-                                TextTrimming="CharacterEllipsis" />
-                            <TextBlock
-                                x:Name="ChatPanelHint"
-                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                TextWrapping="Wrap" />
-                            <Button
-                                x:Name="OpenInClassicButton"
-                                HorizontalAlignment="Left"
-                                Content="在经典界面中打开"
-                                Click="OnOpenInClassicClick" />
-                        </StackPanel>
+                        <!-- 像素聊天面板：房间内部与 Bot 私聊共用同一块（specs/windows-app 的 windows-pixel-chat-core） -->
+                        <local:PixelChatView x:Name="ChatView" />
                     </Border>
                 </Grid>
             </Grid>

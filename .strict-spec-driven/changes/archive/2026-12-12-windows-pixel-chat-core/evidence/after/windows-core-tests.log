@@ -1,0 +1,12 @@
+command: dotnet test windows/Core
+date: 2026-12-12 02:27（独立评审修正之后的最终状态）
+  正在确定要还原的项目…
+  所有项目均是最新的，无法还原。
+  Dsh.Core -> C:\zw\Code\dsh-anywhere\windows\Core\Dsh.Core\bin\Debug\net10.0\Dsh.Core.dll
+  Dsh.Core.Tests -> C:\zw\Code\dsh-anywhere\windows\Core\Dsh.Core.Tests\bin\Debug\net10.0\Dsh.Core.Tests.dll
+C:\zw\Code\dsh-anywhere\windows\Core\Dsh.Core.Tests\bin\Debug\net10.0\Dsh.Core.Tests.dll (.NETCoreApp,Version=v10.0)的测试运行
+总共 1 个测试文件与指定模式相匹配。
+
+已通过! - 失败:     0，通过:   397，已跳过:     0，总计:   397，持续时间: 1 s - Dsh.Core.Tests.dll (net10.0)
+
+重跑（2026-12-12 02:55，行尾统一之后）：本变更 7 个新源码文件的工作树行尾由 LF 统一成 CRLF（与仓库里已跟踪的源码一致，代码内容不变）；dotnet test windows/Core 仍为 397 通过、0 失败、0 跳过。

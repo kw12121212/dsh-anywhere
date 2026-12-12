@@ -1,0 +1,89 @@
+windows-pixel-chat-core 改后证据步骤（Windows 桌面，本机；全部取自独立评审修正之后的最终构建）。
+被测程序是本变更的调试构建（dotnet build windows/App/Dsh.App.csproj -p:Platform=x64，0 警告 0 错误，见 windows-app-build.log），只经带护栏的启动器 wp-launch3.ps1 启动：Debug 构建认环境变量 DSH_ANYWHERE_NATIVE_DATA_DIR，它指向临时目录下的一次性数据目录 wp-data，其中 config.json 指向本机 mock（mock-chat.mjs：由临时目录的生成器 make-mock-chat.mjs 生成，基底是像素办公室验收用的 pixel-mock.mjs，群轮次事件取自 scripts/mock-dsh-server.mjs，其余聊天端点按 tech/dsbot-api 的登记补全；数据全是合成的）。不触碰真实数据目录，系统配置未改。启动器要求数据目录在临时区域内、config.json 指向 127.0.0.1:13093、可执行文件在 Debug 输出目录下，否则拒绝启动；启动后界面上一旦出现“重新认证”就立即停掉实例（各轮都没有出现）。
+关于会话：mock 的会话存在它的进程里，重启 mock 后旧会话即失效。第一段与补充段开始前重启 mock，用临时目录里的一次性控制台程序对 mock 建立会话并写进一次性数据目录，应用启动即带着有效会话；第二至五段接在前一段之后（同一个 mock、同一个实例），第五段末尾停掉应用。收尾时应用已停止。
+输入用真实鼠标点击与按键（Enter 经 SendKeys）；输入框文字经 UI 自动化的 ValuePattern 写入；UI 自动化另用来读名称、给点击定位，个别步骤经 Invoke / Select / Toggle 触发。截图是 PrintWindow 取窗口画面（1100×720）。
+mock 的状态：第一段从初始数据开始（13 间房、3 项待处理），已读状态为空。mock 记到的端点调用见 mock-stats.log（已去掉发送与提交的文字）。
+
+A 群聊面板（房间内部，中文、浅色）
+A1 总览 → windows-after-01-overview.png；读屏名称导出 uia-zh-01-overview.txt。
+A2 进入研究群 01：右侧聊天面板显示文字消息（按发送方分行）与九种轮次事件系统行（failed 那行带 HTTP 429 与请求 id vendor-req-9），顶部有“加载更早的消息” → windows-after-02-room-chat.png；uia-zh-02-room.txt。
+A3 点“加载更早的消息”：更早的一页接在前面，到最早后按钮消失（可见的第一行变成“这周的重点是什么”） → windows-after-03-room-earlier.png。
+A4 在群里发送：输入框立即清空，这一条以“发送中”出现在末尾 → windows-after-05-room-sending.png；应答后由服务端那一行取代，只出现一次 → windows-after-06-room-sent.png。文字经 session/prompt 发出（mock 的 prompts 计数）。
+A5 离线查看时在群里发送：“排队中，联网后自动发送” → windows-after-07-room-queued.png；联网后按先后自动补发，只出现一次 → windows-after-08-room-flushed.png。期间 mock 的 feed 连接数由 1 变 2（断线重连一次）。
+A6 群聊刷新走带 tip 的请求；服务端退回整页时直接采用（见 G4）。
+
+B 私聊面板（中文、浅色）
+B1 进入研究员 01：文字消息，以及工具步骤、图片、文件、待处理卡片、插话卡各一行占位说明 → windows-after-09-bot-chat.png；uia-zh-03-bot.txt。
+B2 加载更早：更早的一页接在前面，到最早后按钮消失 → windows-after-10-bot-earlier.png。
+B3 发送：“发送中” → windows-after-11-bot-sending.png；服务端那一行取代后只出现一次 → windows-after-12-bot-sent.png。
+B4 网络失败：提示行“网络失败，可点按重试”，“未发送，点按重试”行带重试与删除 → windows-after-13-bot-unsent.png。
+B5 点重试：只重新发送一次；重试进行中读不到“重试”按钮（不能再次点按） → windows-after-14-bot-retrying.png；完成后由服务端那一行取代，没有残留的重试按钮 → windows-after-15-bot-retried.png。mock 记到两次发送带同一个 requestId（mock-stats.log 的 bot-retried）。
+B6 等待确认与未发送两行并存：请求成功但页里暂不出现用户行 → “已发送，等待确认”；网络失败 → “未发送” → windows-after-16-bot-local-rows.png。
+
+C 本地行的保留、删除与两套界面之间切换
+C1 切到研究员 02：它没有这些行（0 / 0） → windows-after-17-other-bot.png；回到研究员 01：两条仍在（1 / 1） → windows-after-18-bot-rows-kept.png。
+C2 关掉像素办公室开关进入经典界面：同一聊天的两条本地行在经典视图里也在（两套界面共用同一个内存发送箱） → windows-after-19-classic-shared-rows.png；切回像素办公室仍在 → windows-after-20-pixel-rows-after-classic.png。切换前后 mock 的 feed 连接数相同（不重连）。
+C3 删除两条本地行：都没有了（未截图）。
+C4 离线查看时发送 → 排队 → 联网后补发，只出现一次 → windows-after-21-bot-queued.png、windows-after-22-bot-flushed.png。
+
+D 命令栏（私聊）
+D1 运行统计（run-stats 只带 botId）：对话框显示轮次、耗时、Token 与上下文占用 → windows-after-23-run-stats.png；uia-zh-04-run-stats.txt。
+D2 Bot 间消息：记录列表（服务端截断的长文带“查看全文”） → windows-after-24-exchange.png；“查看全文”经 exchange-text 取全文 → windows-after-25-exchange-full.png；uia-zh-05-exchange.txt。
+D3 新建分段被拒：提示行“当前对话没有超出上下文上限，不需要新建分段” → windows-after-26-new-part-refused.png。
+D4 远端没有端点：运行统计 → 提示行“此远端版本不支持”，其余功能照常 → windows-after-29-run-stats-unsupported.png。团队只读时新建分段 → “远端当前只读，不能新建分段”；远端没有 new-part → “此远端版本不支持”（未截图）。
+
+E 快捷键、新建分段与主题
+E1 Ctrl+L 把键盘焦点放进输入框（读屏的焦点元素是“消息输入框”，应用没有退出） → windows-after-30-ctrl-l-focus.png。
+E2 新建分段被允许（研究员 03）：提示“已新建分段。”，聊天换成新会话 → windows-after-28-new-part-started.png。
+E3 新建分段进行中被拒绝（研究员 02）：“等当前这一轮结束后再新建分段” → windows-after-27-new-part-busy.png；Ctrl+N 得到同一种拒绝（未截图）。
+E4 深色主题（设置里运行中切换）：面板画刷跟随主题，等待确认、未发送、排队三种行都可读 → windows-after-38-dark-bot.png、windows-after-39-dark-bot-local-rows.png；联网补发后只出现一次 → windows-after-40-dark-bot-flushed.png。
+
+F English 模式（设置里运行中切换语言）
+F1 总览、房间、私聊：像素办公室自身的文案都是英文（房间名与 Bot 名是数据，保持中文） → windows-after-31-english-overview.png、windows-after-32-english-room.png、windows-after-33-english-bot.png；uia-en-01…03。
+F2 本地行三种状态的英文文案换行后重试、删除按钮不被裁掉 → windows-after-34-english-bot-local-rows.png；uia-en-04-bot-local-rows.txt。联网补发后只出现一次。
+F3 Ctrl+L 在 English 下同样把焦点放进输入框（焦点元素 Message input）。
+F4 运行统计、Bot 间消息、新建分段被拒的英文界面 → windows-after-35-english-run-stats.png、windows-after-36-english-exchange.png、windows-after-37-english-new-part-refused.png；uia-en-05-run-stats.txt、uia-en-06-exchange.txt。对话框用 Esc 关闭。
+F5 标题栏按钮在 English 下的真实可用状态：重新加载与设置可用（截图里字形偏淡是取图时的渲染，读出来是 True）；成员列表在总览层不可用（上一变更的约定）。
+
+G 补充段（全新的 mock 与一次性数据）
+G1 失败的本地行被服务端消息确认：网络失败的“迟到送达的一条”先是“未发送” → windows-after-54-unsent-before-server-row.png；服务端那一行出现后本地行消失（occurrences=1，未发送行 0） → windows-after-55-unsent-confirmed-by-server.png。
+G2 离线排队的消息联网补发失败 → 转未发送（带重试、删除） → windows-after-56-queued-flush-failed.png；手动重试一次后发出（没有残留的重试按钮） → windows-after-57-queued-flush-retried.png。
+G3 离线时进入本地没有缓存的房间（研究群 02）：状态行“离线，暂无缓存内容” → windows-after-58-room-offline-no-cache.png；联网后自动读出群聊，没有离开再进 → windows-after-59-room-recovered-after-reconnect.png。
+G4 服务端对带 tip 的刷新 fail-closed 退回整页（mock 把这个群标成有活动轮次）时直接采用：群里来了新消息，面板随即显示 → windows-after-60-room-full-page-fallback.png。mock 记到这次刷新只发了一次 room-chat（带 after 的请求加 1，整页请求不增加，见 mock-stats.log 的 failclosed-before 与 failclosed-after）。
+
+H 双会话样本（更早页来自更早的会话，序号与最新会话重号；形态取自真实 0.4.7 远端的只读核对）
+H1 研究员 07：最新会话的首页序号到 6，带“加载更早的消息”。
+H2 先在网络失败下发送“更早会话的第 9 条”（未发送；窗口是最新会话的最大序号 6） → 翻出更早页（另一个会话，序号到 10，里面有一条同文同号的旧行） → windows-after-50-two-session-earlier.png：未发送的行仍在，旧行没有把它误确认。
+H3 再发送“翻过更早页之后的新消息”：只出现一次（服务端那一行取代了本地行，不再卡在等待确认） → windows-after-51-two-session-after-send.png。
+H4 点重试：成功，未发送行消失 → windows-after-52-two-session-retried.png。
+
+I 经典界面复验（关掉像素办公室开关；经典聊天视图的代码只做了机械搬移）
+I1 在线发送：本地行出现，服务端那一行出现后消失 → windows-after-41-classic-sending.png、windows-after-42-classic-sent.png；读屏名称导出 uia-zh-06-classic.txt。
+I2 失败 → 未发送 → 手动重试一次后发出 → windows-after-43-classic-unsent.png、windows-after-44-classic-retried.png。
+I3 离线排队 → 联网后补发：同一条消息出现两次 → windows-after-45-classic-queued.png、windows-after-46-classic-flushed.png。这是经典视图改动之前就有的竞态，见“既有问题”D1。
+I4 翻过更早页之后发送：这一轮新消息的序号（11）大于更早会话的最大序号（10），本地行正常确认 → windows-after-47-classic-two-session-after-send.png。序号不大时经典视图会卡在等待确认（见 D2）；前面的步骤已经让序号涨过 10，这一步不能稳定复现，结论以代码比对为准。
+I5 像素办公室与经典界面之间切换不重连（切换前后 mock 的 feed 连接数相同）。
+
+验收中发现并已修复的缺陷（均复验）
+C1 排队中的本地行对比度不足（文字与底色太接近）：排队行改用表面底色与主文字色。
+C2 补发成功后同一条消息出现两次（重连后重读的首页与随后晚到的同一条 feed 事件各带一次）：像素面板按最新会话的序号去重。
+C3 一按 Ctrl+L / Ctrl+N 应用即退出（栈溢出 0xc00000fd）：PixelOfficePanel 里返回布尔的包装器与无返回值的包装器同名重载，表达式体 lambda 被推断成 Func<bool> 调回自己；改名 TryRun 并用语句体 lambda，Core 测试读源码锁定。
+C4 English 模式下本地行的状态文字把重试、删除按钮挤出面板：状态行改为可换行的网格布局。
+C5 去重只按序号会误吞新消息：序号按会话编号，更早页来自更早的会话、序号重号；去重册改为只记最新会话的首页与之后接上的条目。
+C6 对账的行与窗口按整个列表取：更早会话的最大序号比最新会话大时，新消息的序号永远排不到窗口之后，本地行一直停在“已发送，等待确认”并与服务端那一行重复显示；更早会话里同文且序号更大的旧行还会把发送失败的行误确认。像素面板改为只取最新会话那一段（见 H2–H4）。
+
+独立评审后的修正（详见 review-fixes.log）
+E1 离线时进入本地没有缓存的房间，联网后不自动恢复（见 G3）。
+E2 服务端 fail-closed 退回的整页被丢弃后又取一次（见 G4）。
+E3 Bot 间消息对话框没有用面板的等宽字体。
+E4 视图没有调用 Core 里“下一次重试用哪个 requestId”的规则函数；同一增量页被合并两次（纯重构，行为不变）。
+
+既有问题与已知局限（不在本变更范围，未修）
+D1 经典聊天视图：离线排队的消息联网补发后，同一条消息可能出现两次（I3）。原因与像素面板修掉的 C2 相同；按提案的 unchanged_behavior（像素办公室关闭时经典聊天视图的行为不变）不在本变更里改。建议另立变更。
+D2 经典聊天视图：对账的行与窗口仍按整个列表取（与 C6 同根）。私聊翻出来自更早会话的更早页后，新消息的序号不超过更早会话的最大序号时，本地行会一直停在“已发送，等待确认”并重复显示；更早会话里同文且序号更大的旧行也会误确认。真实 0.4.7 远端的更早页正是另一个会话（见 real-remote-readonly.log）。建议另立变更，接入 Core 已就位的 LatestSessionItems。
+D3 真实 0.4.7 远端上 room-chat {roomId, after: tip} 目前一律退回整页（6 个房间，带首页的 tip 与带新 tip 各试一次，共 12 次，都没有出现 incremental），群聊的 tip 快路径在该远端上暂无流量收益；客户端按 fail-closed 采用整页，每次刷新只发一次请求（G4）。原因在服务端，客户端无从核对。
+D4 真实远端上 16 个带游标的私聊里有 15 个的更早页是空的（首页带游标，更早页没有内容），用户要点一次“加载更早的消息”才看到到最早；服务端形态如此。
+D5 真实远端上 Bot 间消息记录为 0 条，exchange-text 与“查看全文”在真实远端上没有读到过数据（只有 mock 证据）。
+D6 像素办公室关闭后，像素聊天面板仍在后台接收 feed 事件并对曾打开的群聊刷新：有意的，切回像素办公室时内容已是最新；只有少量后台流量，没有界面影响。
+D7 App 层没有自动化的界面测试：视图接线只有读源码的 Core 测试与桌面证据把关。
+D8 真实远端上的收发、失败重试与离线补发验收（任务 real-remote-send-acceptance）在取上面的桌面证据时没有执行；之后需求方授权代理执行，2026-12-12 已通过，见 real-remote-send-acceptance.log。

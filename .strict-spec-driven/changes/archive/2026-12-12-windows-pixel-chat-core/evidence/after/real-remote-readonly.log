@@ -1,0 +1,36 @@
+== 任务 real-remote-readonly-check（2026-12-12，独立评审后补入群聊取数后重跑）：一次性控制台程序（放在临时目录，不入库）引用 windows/Core，对真实 0.4.7 远端只调用 hello、state、chat、earlier、run-stats、exchange、room-chat 首页与最多两次 room-chat {roomId, after: tip}（全是只读端点；exchange-text 因远端没有 Bot 间记录未调用）。
+   目标地址只经环境变量 DSH_REAL_URL 传入，未回显、未落盘；会话 cookie 放在一次性目录并在结束时删除。输出只有结果类别、键名、条数与布尔值。
+   读到的形态：群首页带 cursor 与 tip（键集 boot/openCounts/part/roomSeq/seq/sessionId），running 是标量、speaking 缺省，6 个房间的 openCounts 都为空；带 after 的 12 次请求全部退回整页（incremental 从未出现，退回的 tip 与请求的完全相同）——客户端按 fail-closed 采用整页，是 RoomSync.TakeRefresh 与控制器把整页照首页记进离线缓存的依据。
+remote-dsbot-is-0.4.7=true
+bots=19
+chat-first-page-ok-for-every-bot=true
+chat-session-id-present-for-every-bot=true
+chat-user-rows-carry-seq=true
+chat-items-min=3 chat-items-max=42 chat-nontext-items=84
+bots-with-cursor=16 earlier-tried=16 earlier-ok=16 earlier-empty=15 earlier-nonempty=1
+earlier-ok-whenever-tried=true
+empty-earlier-page-with-cursor=0
+empty-earlier-page-means-exhausted=true
+earlier-page-from-other-session=1 earlier-page-same-session=0 other-session-seqs-overlap-first-page=1
+earlier-items-with-own-session-id=2 earlier-items-own-session-differs-from-page=2
+run-stats-tried=5 run-stats-ok=5 run-stats-null=0 run-stats-registered-keys=5
+run-stats-ok-whenever-tried=true
+run-stats-payload-carries-bot-id-only=true
+exchange-tried=19 exchange-ok=19 bots-with-records=0 exchange-records=0
+exchange-ok-whenever-tried=true
+exchange-records-decoded-without-raw-json=true
+exchange-text=skipped-no-record
+rooms=6 rooms-with-session-id-in-state=6
+room-chat-tried=6 room-chat-ok=6 room-items-min=93 room-items-max=401
+room-chat-ok-for-every-room=true
+room-chat-user-rows-carry-time=true
+room-pages-with-cursor=6 room-pages-with-tip=6 room-tip-decodes=6 tip-key-sets=6x[boot,openCounts,part,roomSeq,seq,sessionId]
+running-speaking-forms=running:scalar=6,speaking:missing-or-null=6 rooms-with-running=0 rooms-with-speaking=0
+room-chat-tip-decodable-whenever-present=true
+room-item-kinds=bot:959,event:166,user:38
+after-tip-tried=12 after-incremental=0 first-attempt-incremental=0 second-attempt-incremental=0 after-full-page=6 after-origin-mixed=0 after-failed=0 after-empty-incremental=0 after-items-max=0
+after-tip-present=6 after-tip-identical-to-requested=6
+tip-open-counts-shapes=6x(empty)
+after-tip-ok-whenever-tried=true
+after-tip-incremental-never-mixes-origins=true
+exit=0

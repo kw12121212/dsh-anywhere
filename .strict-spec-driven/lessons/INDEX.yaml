@@ -69,6 +69,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/api/enforcement-detail-detail-7b42bc.yaml
+    seq-510483:
+      title: 私聊序号按会话编号：拿 seq 做去重或对账窗口的逻辑只能认最新会话那一段
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/api/seq-510483.yaml
   architecture:
     dom-2a8261:
       title: 向第三方页面注入的全局点击拦截脚本容易漏掉 DOM 变体并与页面处理器冲突
@@ -206,6 +211,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/hello-a64252.yaml
+    action-func-bool-lambda-func-bool-6a5b8f:
+      title: 同名的 Action 与 Func<bool> 重载并存时，表达式体 lambda 会推断成 Func<bool> 而调回自己
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/action-func-bool-lambda-func-bool-6a5b8f.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -395,6 +405,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/pixel-23d0fc.yaml
+    mock-ascii-node-fetch-44c25f:
+      title: 验收脚本调本机 mock 的控制端点要检查应答，非 ASCII 参数经 node 的 fetch 编码
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/mock-ascii-node-fetch-44c25f.yaml
+    lesson-436785:
+      title: 对真实远端做只读核对时，端点清单要按变更消费的全部端点列全，并记录快路径在真实远端上是否命中
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-436785.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

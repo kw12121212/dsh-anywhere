@@ -33,6 +33,9 @@ public sealed partial class MainWindow : Window
     private readonly WindowsSseStream _sseStream;
     private readonly WindowsSessionController _controller;
     private readonly OptimisticWriteCoordinator _optimistic;
+    // 经典聊天视图与像素聊天面板共用同一个内存发送箱（design 的 one-outbox-shared-by-both-views）：
+    // 未送达与等待确认的消息按聊天保留，换一套界面也看得到、能重试
+    private readonly Outbox _chatOutbox = new();
     private readonly SystemLifecycleMonitor _lifecycleMonitor;
     private readonly DiagnosticsEndpointStore _diagEndpointStore;
     private readonly DiagnosticsQueue _diagQueue;
@@ -176,14 +179,28 @@ public sealed partial class MainWindow : Window
             electronConfigDirectories: WindowsPaths.DefaultElectronDataDirectories(),
             noticesEnabled: () => _nativePrefs.NoticeBannerEnabled,
             onSnapshot: snapshot => DispatcherQueue.TryEnqueue(() => RenderSnapshot(snapshot)),
-            onChatEvent: ev => DispatcherQueue.TryEnqueue(() => ChatView.OnChatFeedEvent(ev)),
-            onChatReloadRequired: () => DispatcherQueue.TryEnqueue(() => _ = ChatView.RefreshCurrentChatAsync(RoomChat.Roster(_controller?.CurrentSnapshot.StateRaw))),
+            // 聊天事件两套界面都收：各自只处理自己打开着的聊天，谁在显示谁就跟上（另一套不必等切回来再补）
+            onChatEvent: ev => DispatcherQueue.TryEnqueue(() =>
+            {
+                ChatView.OnChatFeedEvent(ev);
+                if (!_closed) PixelOffice.OnChatFeedEvent(ev);
+            }),
+            onChatReloadRequired: () => DispatcherQueue.TryEnqueue(() =>
+            {
+                _ = ChatView.RefreshCurrentChatAsync(RoomChat.Roster(_controller?.CurrentSnapshot.StateRaw));
+                if (!_closed) PixelOffice.ChatReloadRequired();
+            }),
             offlineCache: offlineCache,
             // 队列一变（入队、补发推进、对账移除）就通知聊天页重画发送箱；回调线程不固定，切回 UI 线程
             sendQueue: sendQueue,
-            onSendQueueChanged: () => DispatcherQueue.TryEnqueue(() => { if (!_closed) ChatView.OnSendQueueChanged(); }));
+            onSendQueueChanged: () => DispatcherQueue.TryEnqueue(() =>
+            {
+                if (_closed) return;
+                ChatView.OnSendQueueChanged();
+                PixelOffice.OnSendQueueChanged();
+            }));
         _optimistic = new OptimisticWriteCoordinator(_controller);
-        ChatView.BindController(_controller, _hwnd, _optimistic);
+        ChatView.BindController(_controller, _hwnd, _optimistic, _chatOutbox);
         ChatView.OpenSideChatRequested += question =>
         {
             SetInspectorOpen(true);
@@ -194,13 +211,17 @@ public sealed partial class MainWindow : Window
             if (Content?.XamlRoot is { } xr) _ = ModelsCapabilitiesDialogs.ShowProvidersDialogAsync(xr, _controller);
         };
         SideChatView.Bind(_controller, () => ChatView.BuildRecentMessagesSnapshot());
-        // 像素办公室只消费同一会话控制器的快照与既有的已读状态、偏好（不新增第二个控制器）
+        // 像素办公室只消费同一会话控制器的快照与既有的已读状态、偏好（不新增第二个控制器）；
+        // 它的聊天面板与经典界面共用同一个内存发送箱（未送达与等待确认的消息换一套界面也看得到）
         PixelOffice.Bind(new PixelOfficeHost
         {
             ReadState = () => _readState,
             ReduceMotion = () => !_systemAnimations || _teamPrefs.IsQuietMotion,
             OpenTarget = MarkPixelTargetRead,
             OpenInClassic = OpenTargetInClassic,
+            Controller = _controller,
+            ChatOutbox = _chatOutbox,
+            HostKey = () => _controller.CurrentSnapshot.CleanUrl is { } clean ? HarnessUrl.HostHeader(clean) : null,
         });
         PixelOffice.TitleChanged += name =>
         {
@@ -1365,9 +1386,11 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>聊天面板占位的「在经典界面中打开」：关掉像素办公室开关并回到经典界面打开这个聊天，连接不动。</summary>
+    /// <summary>像素聊天面板的「在经典界面中打开」：关掉像素办公室开关并回到经典界面打开这个聊天，连接不动。</summary>
     private void OpenTargetInClassic(string targetId)
     {
+        // 让经典界面重新打开这个聊天：读最新的一页，并用共用的发送箱对账
+        _openedChatTargetId = null;
         _suppressPrefsToggle = true;
         PixelOfficeToggle.IsOn = false;
         _suppressPrefsToggle = false;
@@ -1720,15 +1743,24 @@ public sealed partial class MainWindow : Window
         });
         AddAccel(VirtualKey.N, VirtualKeyModifiers.Control, (_, args) =>
         {
-            // 像素办公室的聊天面板尚未交付：new-part / focus-composer / side-chat 没有像素侧的去处，不落到经典聊天页
-            if (PixelShowing) return;
+            // 像素办公室：new-part 交给聊天面板（只在 Bot 私聊里有去处）；没有去处时不落到经典聊天页
+            if (PixelShowing)
+            {
+                args.Handled = PixelOffice.TriggerNewPart();
+                return;
+            }
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings || _showingNeedsYou) return;
             args.Handled = true;
             ChatView.TriggerNewPart();
         });
         AddAccel(VirtualKey.L, VirtualKeyModifiers.Control, (_, args) =>
         {
-            if (PixelShowing) return;
+            // 像素办公室：focus-composer 交给当前聊天面板的输入框
+            if (PixelShowing)
+            {
+                args.Handled = PixelOffice.FocusComposer();
+                return;
+            }
             if (_controller.CurrentSnapshot.Screen != WindowsScreenKind.Connected || _showingSettings || _showingNeedsYou) return;
             args.Handled = true;
             ChatView.FocusComposer();
@@ -2139,6 +2171,7 @@ public sealed partial class MainWindow : Window
         await Task.Run(() => _controller.ClearOfflineCache());
         // 内存里的聊天页缓存与滚动位置记忆一并作废（不重画当前内容）
         ChatView.InvalidateChatMemory();
+        PixelOffice.InvalidateChatMemory();
         RefreshOfflineCacheSettingsUi();
     }
 
