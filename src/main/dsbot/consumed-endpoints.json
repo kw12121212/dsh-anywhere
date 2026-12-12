@@ -9,5 +9,9 @@
   { "endpoint": "new-part", "rule": "chat-recovery-043", "kind": "post", "payloadKeys": ["botId", "sessionId"] },
   { "endpoint": "bot-new-part", "rule": "chat-recovery-043", "kind": "post", "payloadKeys": ["botId"] },
   { "endpoint": "run-stats", "rule": "chat-stats-exchange-and-goal-endpoints", "kind": "post", "payloadKeys": ["botId"] },
-  { "endpoint": "exchange", "rule": "chat-stats-exchange-and-goal-endpoints", "kind": "post", "payloadKeys": ["a", "b"] }
+  { "endpoint": "exchange", "rule": "chat-stats-exchange-and-goal-endpoints", "kind": "post", "payloadKeys": ["a", "b"] },
+  { "endpoint": "room-progress", "rule": "chat-stats-exchange-and-goal-endpoints", "kind": "post", "payloadKeys": ["roomId"] },
+  { "endpoint": "room-todo", "rule": "room-board-endpoints-0310", "kind": "post", "payloadKeys": ["roomId", "id", "done", "action", "text"] },
+  { "endpoint": "task-note", "rule": "room-board-endpoints-0310", "kind": "post", "payloadKeys": ["roomId", "id", "text"] },
+  { "endpoint": "task-cancel", "rule": "room-board-endpoints-0310", "kind": "post", "payloadKeys": ["roomId", "id"] }
 ]
