@@ -6,7 +6,7 @@ namespace Dsh.Core.Tests;
 /// <summary>
 /// 经典聊天视图在用的 Core 纯逻辑（specs/windows-app 的 windows-bot-chat-outbox-retry、windows-offline-send-queue、
 /// windows-group-chat-collaboration）：发送箱与离线队列行的联合对账、私聊与群聊的对账行与对账窗口、群聊轮次事件系统行、
-/// earlier 分页游标。原在 PixelChatCoreTests 中，windows-pixel-retire 删除像素代码时迁到这里，断言不变。
+/// earlier 分页游标。原在已删除的像素聊天核心测试文件中，windows-pixel-retire 删除像素代码时迁到这里，断言不变。
 /// </summary>
 public sealed class ChatOutboxRulesTests
 {
