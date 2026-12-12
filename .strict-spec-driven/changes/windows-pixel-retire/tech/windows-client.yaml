@@ -1,0 +1,63 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: windows-client
+operations:
+  ADDED:
+    winui-widget-rules:
+      strength: MUST
+      statement: windows/App 用到下列 WinUI 控件或布局时遵守三条约定：一，包含 AutoSuggestBox 的面板或页面上用 Esc 做清空搜索或逐级返回时，必须在祖先的隧道阶段（PreviewKeyDown）接住并标记 Handled，因为 AutoSuggestBox 会自己处理 Esc 并把缓存的手输文字写回来；二，给 AutoSuggestBox 设置或切换可读名称时，必须同时更新外壳与内部编辑框（经可视化树查找）两处，因为它只在套用模板时把名称抄给内部编辑框一次；三，设了最小项尺寸的重复布局容器（ItemsRepeater 配 UniformGridLayout 等）所在的一行必须有不小于一项的最小宽度，窗口变窄时先收窄旁边的列或让溢出被裁掉，不得用横向滚动模式兜底。
+      rationale: 这三条是 WinUI 控件本身的行为，与哪套界面无关：像素办公室桌面验收里各出过一次缺陷（Esc 被搜索框吞掉；English 模式下读屏仍听到中文的编辑框名称；窄窗口时 XAML 布局失败、应用以 0xc000027b 退出），像素办公室下线后经典界面仍在用 AutoSuggestBox（侧栏搜索），规则改为对整个 windows/App 适用
+      enforcement:
+        method: review
+        detail: 评审改动 windows/App 中 AutoSuggestBox、ItemsRepeater 等控件的代码时核对：用 Esc 清空或返回的面板以 AddHandler(PreviewKeyDownEvent, …) 接住；设置可读名称的代码同时写外壳与内部 TextBox；带最小项宽度的网格所在行设了 MinWidth 且外层 ScrollViewer 不开横向滚动
+      examples:
+        good:
+          - 侧栏搜索框将来支持 Esc 清空时，在主窗口的隧道阶段接住 Esc 并标记 Handled
+        bad:
+          - 在冒泡阶段用 handledEventsToo 接 Esc，或给带最小项宽度的网格外层开横向 ScrollMode=Auto
+      exceptions:
+        - 没有用到这些控件或写法的视图不受本条约束（例如经典侧栏搜索框目前既不用 Esc 清空，也不设可读名称）
+    app-no-same-name-action-funcbool-overload:
+      strength: MUST
+      statement: windows/App 里不得让同一个名字的方法同时存在 Action 参数与 Func<bool> 参数的重载；需要「包住异常并返回是否已处理」的布尔包装器时，必须与无返回值的包装器不同名（例如 TryRun 对 RunSafely），转调时用语句体 lambda。
+      rationale: C# 在 Action 与 Func<bool> 同名重载并存时，会把表达式体 lambda () => handled = action() 推断成 Func<bool> 而调回自己：像素办公室桌面验收按 Ctrl+L 时应用栈溢出退出（0xc00000fd），编译器不报任何错（lessons/coding/action-func-bool-lambda-func-bool）；这与像素面板无关，任何 App 视图都可能踩到，只有读源码的测试能提前拦住
+      enforcement:
+        method: test
+        detail: dotnet test windows/Core 的 AppSourceWiringTests.AppSource_HasNoSameNameActionAndFuncBoolOverloads 扫描 windows/App 下全部 .cs，按方法名收集参数为 Action 与 Func<bool> 的方法声明，同名两者并存即失败；同一文件的 SameNameOverloadScan_FlagsASyntheticViolation 用一段内嵌的违规样本证明扫描能命中
+      examples:
+        good:
+          - private bool TryRun(Func<bool> action) { var handled = false; RunSafely(() => { handled = action(); }); return handled; }
+        bad:
+          - private bool RunSafely(Func<bool> action) { var handled = false; RunSafely(() => handled = action()); return handled; }
+  MODIFIED:
+    source-pinned-app-wiring:
+      strength: SHOULD
+      statement: windows/App 没有自动化的界面测试：规格规则的正确性取决于视图层怎么接线的地方（对账取哪一段条目、异常安全包装器的命名、刷新应答的采用、重试时 requestId 的沿用等），除 Core 纯逻辑测试外，应当再用一个读取 App 源码的 Core 测试锁定接线点（断言视图调用的是 Core 的哪个判定函数、不得出现回退写法）。
+      rationale: App 工程不进回归命令，WinUI 视图也没有界面测试；像素办公室时期的两次缺陷（对账窗口按整个列表取、同名重载导致栈溢出）都是 Core 规则正确而视图接线出错，读源码的断言是当前唯一能拦住视图层回退的手段
+      enforcement:
+        method: test
+        detail: dotnet test windows/Core 里读取 windows/App 源码的用例（TestFixtures.RepoRoot 下），现有 AppSourceWiringTests.AppSource_HasNoSameNameActionAndFuncBoolOverloads；新增的视图接线约束按同样方式补用例
+      examples:
+        good:
+          - 断言 windows/App 全部源码里不存在同名的 Action 与 Func<bool> 参数重载，并用内嵌的违规样本证明扫描能命中
+        bad:
+          - 规则只写在 Core 的测试里，视图改成另一种接线后测试仍然全绿
+  REMOVED:
+    pixel-assets-bundled-as-content:
+      reason: Windows 原生不再交付像素办公室（windows-pixel-retire），Dsh.App.csproj 的像素资源 Content 项删除，dotnet publish 输出与安装包不再含 assets/pixel
+    pixel-scene-logic-in-windows-core:
+      reason: Windows 原生像素场景逻辑删除；场景逻辑的参考实现与 golden 冻结方已由 pixel-retarget-specs 改为 Electron TS（tech/pixel-scene）
+    pixel-bitmap-direct-render:
+      reason: Windows 原生像素场景画布删除；像素场景的上屏约束由 Electron 与 Android 的实现与 tech/pixel-scene 承接
+    pixel-panel-activation-and-refit:
+      reason: PixelOfficePanel 删除，面板激活与取景重绘的约束随之退役
+    winui-pixel-shell-widget-rules:
+      reason: 只针对像素面板的表述退役；对经典界面仍适用的三条 WinUI 控件约定改写为本变更新增的 winui-widget-rules
+    pixel-chat-shares-chat-core:
+      reason: Windows 原生像素聊天面板删除；经典聊天视图继续调用 Core 的 ChatOutboxRules 对账函数，只服务像素面板的发送、命令栏与群聊增量组件一并删除
+    pixel-chat-skin-no-font-assets:
+      reason: Windows 原生像素聊天面板删除，其皮肤约束随之退役；Electron 像素聊天面板的皮肤约束由 electron-office-chat-core 承接
+    pixel-panel-bool-wrapper-named-apart:
+      reason: PixelOfficePanel 删除；同名重载的教训与像素面板无关，改写为对整个 windows/App 适用的 app-no-same-name-action-funcbool-overload 并由扫描全部 App 源码的用例强制

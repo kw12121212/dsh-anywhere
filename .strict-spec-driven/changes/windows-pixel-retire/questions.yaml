@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-pixel-retire
+open: []
+resolved:
+  - id: requirement-problem
+    question: 这个变更要解决什么问题？
+    context: 需求问题：只认需求方原话或路线图回放。
+    answer: 路线图 milestone windows-pixel-office（2026-12-12 需求方改向）：像素办公室合并到 Electron，Windows 原生已落地的像素办公室（只读壳与聊天面板，约 9k 行）不再交付；它仍在 Windows 代码库、安装包与规格里，需要整体下线。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 做完以后应该是什么样？
+    context: 需求问题：可观察的结果。
+    answer: 路线图 done_criteria：Windows 原生设置页无像素办公室开关、应用内没有进入像素办公室的路径；dotnet publish 输出与正式安装包不含 assets/pixel；windows/Core 不再包含仅服务像素办公室的代码与测试，经典界面共享逻辑与测试保留、dotnet test windows/Core 通过；windows-app、windows-client 与 windows-pixel-office 场景中的像素要求经 delta 退役并通过 strict-spec-cli 校验；经典界面聊天、发送重试与离线行为不变，完整回归通过。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 为什么是现在做？
+    context: 需求问题：触发时机。
+    answer: 路线图 intake retire-timing（2026-12-12 已确认）：pixel-retarget-specs 归档后立即执行 windows-pixel-retire，排在 Electron 实现变更之前；pixel-retarget-specs 已归档。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些明确不做？
+    context: 需求问题：非目标。
+    answer: 路线图 milestone scope.out：Windows 原生端任何新的像素办公室能力；Electron 端 src/ 与 Android 端的任何变化；Windows 原生经典界面的新功能或行为变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 有哪些容易理解错的地方？
+    context: 需求问题：口径。
+    answer: 路线图 planned change details 与 milestone risks：windows-pixel-chat-core 下沉到 Core 的共享逻辑要逐个以经典界面引用确认后决定去留，经典界面在用的保留、不得回退经典行为；已存的像素开关偏好值读取时须无害忽略、不能导致启动失败；下线无用户影响（像素代码从未发版），不需要迁移提示。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

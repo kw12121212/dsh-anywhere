@@ -1,0 +1,48 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-pixel-retire
+approach:
+  - 按「先规格、后代码、再验证」推进：先经 delta 退役 windows-app 与 windows-client 的像素要求、删除 windows-pixel-office 场景并同步处置表，再删除 windows/App 与 windows/Core 的像素代码，最后在 Linux 跑 Core 测试与完整回归、在 Windows 宿主构建 publish 并做桌面核对
+  - 去留以经典界面的真实引用为准：对 windows-pixel-chat-core 下沉的每个 Core 符号用 git grep 查 windows/App 中非 Pixel* 文件的引用，被经典界面引用的保留，只被像素面板或像素测试引用的删除；删除后以 dotnet test windows/Core 与 Windows 宿主上的 dotnet build 0 错误证明没有遗留引用
+  - MainWindow 的改动以 ef37f0b^（像素只读壳合入前）的经典实现为参照，逐处去掉像素分支，使经典路径的代码回到只有一条分支的形态，不改经典逻辑
+decisions:
+  classic-reference-decides-retention:
+    decision: 经典界面在用的只保留 ChatOutboxRules 的 RoomUserRows、MaxTime、BotUserRows、Reconcile、SendWindow 及 Outbox 的既有对账；ChatSend、DshUnary、ChatCommands、RoomSync、ChatOutboxRules.LatestSessionItems、ChatRender.LatestSessionSeqs、Outbox.Entry.RequestId 与 SetRequestId、RoomChat 的 RoomTipRequest、RoomFeedTarget、FailedEventDetail、includeFailureDetails 参数与 RoomPage 的 Tip、Incremental、控制器的 SendTextWithRequestIdAsync、SendRoomPromptAsync、FetchRoomChatTipAsync 与 ActiveEndpoint、UnifiedComposerControl.SetInputName 全部删除
+    rationale: milestone done_criteria 要求 windows/Core 不再包含仅服务像素办公室的代码；planned change 要求逐个以经典界面引用确认去留。2026-12-12 实查：上述删除项在 windows/App 的非 Pixel 文件里零引用（BotChatView 只调 ChatOutboxRules 的五个函数），删除不改变经典路径；config 的 YAGNI 编码规则也不允许为假想的将来保留无调用的代码
+  drop-room-feed-forwarding:
+    decision: WindowsSessionController 删除 feed 循环里为像素面板加的 room 事件转发分支，room 帧回到 default 分支（只标记在线并继续）
+    rationale: room 信号只用于像素聊天面板的群聊增量刷新；经典 BotChatView.OnChatFeedEvent 只处理 stream 与 message，对 room 事件无动作，删除后经典界面行为不变；转发用例 FeedRoomSignal_IsForwardedToChatEvents 随之删除
+  keep-pixel-tokens:
+    decision: 保留 Dsh.Core 的 PixelTokens 常量与 DesignTokensTests 对 tokens.json pixel 段的逐项锁定
+    rationale: tech/design-tokens 的 design-tokens-single-source（MUST）要求三端原生 Core 都暴露并锁定含 pixel 段的令牌常量，本变更不退役该规则；macOS 原生同样不交付像素办公室但保留 PixelTokens 与 testPixelSegmentMatchesPixelTokens，Windows 保持同一口径
+  keep-classic-refactors:
+    decision: windows-pixel-chat-core 里经典界面也在用的改动保持原样：ChatCache 内部改用 ChatStateCache、主窗口持有发送箱并经 BindController 传给经典视图、经典视图调用 ChatOutboxRules
+    rationale: 这些已是经典界面的实现，回退它们会改动经典路径并扩大回归面，与 scope.out「经典界面行为变更」相冲；ChatStateCache 现在是 ChatCache 的内部实现而非仅服务像素
+  native-prefs-ignore-legacy-key:
+    decision: NativePrefs 删除 PixelOfficeEnabled 字段；Decode 本就按键读取、忽略未知键，旧 prefs.json 里的 pixelOfficeEnabled（true 或 false）读取时无害忽略，其余偏好照常读出；Encode 不再写出该键；新增用例锁定这一点
+    rationale: milestone risks：已存的像素开关偏好值在旧机器上仍存在，读取时须无害忽略、不能导致启动失败；用例让这一点可回归
+  retire-scene-by-delete:
+    decision: scenes/windows/windows-pixel-office.yaml 经 strict-spec-cli scene-edit windows-pixel-office --delete 整份删除并同步 scenes/INDEX.yaml，删除前备份到 /tmp；本变更不新增或改写其他场景
+    rationale: planned change 写明该场景整份退役，它的每一步都只由将被退役的 windows-pixel-* 需求与 pixel-office 覆盖，保留会留下悬空覆盖；pixel-retarget-specs 对 macOS 像素场景采用同样的删除做法。本变更是下线，不引入新的参与者流程，所以不写 delta 场景
+  generalize-winui-rules:
+    decision: tech/windows-client 退役 winui-pixel-shell-widget-rules 与 pixel-panel-bool-wrapper-named-apart，新增 winui-widget-rules（AutoSuggestBox 的 Esc 须在祖先隧道阶段接住、可读名称须同时写到外壳与内部编辑框、带最小项尺寸的重复布局所在行须有最小宽度且不用横向滚动兜底，三条都以「用到该控件或写法时」为条件，适用于整个 windows/App）与 app-no-same-name-action-funcbool-overload（windows/App 不得让同名方法同时存在 Action 与 Func<bool> 参数的重载，由扫描 windows/App 全部 .cs 的 Core 测试强制）；source-pinned-app-wiring 的举证改为该扫描用例
+    rationale: planned change 要求把这两条中只针对像素面板的部分退役、对经典界面仍适用的 WinUI 控件规则改写保留；经典主窗口用 AutoSuggestBox（SidebarSearchBox），三条约定以条件式表述对经典界面仍然适用且经典界面当前不违反；规则 id 带 pixel 会误导，所以用退役加新增而不是 MODIFIED；同名重载的教训（lessons/coding/action-func-bool-lambda-func-bool）与像素面板无关，扫描整个 App 能继续拦住它
+  update-disposition-table:
+    decision: docs/pixel-office-must-disposition.md 删去 windows-pixel-office-shell、windows-pixel-office-command-map、windows-pixel-chat-core 三行，windows-app 汇总改为 49 条（保留 35），合计改为 188 与 113，Electron 列计数「不适用」由 4 改为 1；把 windows-app 三条显式豁免的落点说明改为已由 windows-pixel-retire 撤回
+    rationale: tech/pixel-office-exceptions 的 must-disposition-table 要求规格增删 MUST 时同步更新表
+  windows-host-evidence:
+    decision: Windows App 的 dotnet build、dotnet publish 与桌面核对在 Windows 宿主经 cmd.exe interop 执行，源码用 git archive 导出到本变更独占的 C:\zw\tmp\wpr-<时间> 目录，不触碰 C:\zw\Code\dsh-anywhere 工作区；桌面核对用一次性数据目录指向本机 mock，不碰真实数据目录
+    rationale: WinUI 3 只能在 Windows 上构建（milestone risks）；C:\zw\Code\dsh-anywhere 有他人未提交的改动，团队规矩禁止碰别人的工作区；lessons/tooling 的 windows-autocrlf 条目说明完整回归要在 WSL 原生 ext4 上跑，Windows 侧只做 App 构建与桌面核对
+alternatives:
+  - option: 保留 windows-pixel-chat-core 下沉的全部 Core 组件（ChatSend、ChatCommands、RoomSync 等）作为将来参照
+    reason: 违反 done_criteria「windows/Core 不再包含仅服务像素办公室的代码」与 YAGNI；Electron 的行为参照是已归档变更与规格 pixel-office，不需要 Windows 里留一份无调用的实现
+  - option: 把 windows-pixel-office 场景的 status 改为 obsolete 而不删除
+    reason: planned change 写明整份退役，保留会让场景继续引用已不存在的需求，scene-status 报悬空覆盖；macOS 场景的先例是删除
+  - option: 对 winui-pixel-shell-widget-rules 与 pixel-panel-bool-wrapper-named-apart 用 MODIFIED 保留原 id
+    reason: id 里的 pixel 会让后人以为规则只管像素面板；改写后的适用范围是整个 windows/App，换成新 id 更准确
+risks:
+  - 误删经典界面在用的共享逻辑会回退经典行为：以 git grep 引用清单、dotnet test windows/Core、Windows 宿主 dotnet build 0 错误与桌面核对经典发送重试共同兜底
+  - WinUI 只能在 Windows 宿主构建：App 层编译错误 Linux 回归发现不了，必须以 Windows 宿主 dotnet build 与 publish 的真实输出为证
+  - Windows 宿主的 NuGet 还原依赖网络与本机缓存；还原失败时如实停下报告，不跳过构建证据
