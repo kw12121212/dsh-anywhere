@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-polish
   milestone: electron-office-chat
-status: planned
+status: complete
 summary: Electron 像素版打磨收尾：代码合成 8-bit 音效与静音开关、渲染与性能复核、无障碍与 I18n 最终走查、处置表 Electron 列逐项核对
 details: 音效：Web Audio 代码合成 8-bit（不入库音频文件），事件到音效的映射在 spec 登记，设置页静音开关持久化（pixel-office-sound-mute），窗口隐藏时不播放。渲染与性能复核：事件驱动重绘与不可见暂停已在 electron-office-readonly-shell 建立，本变更以大团队夹具（单层超过 12 个房间）复核重绘次数与 CPU 占用并修正。无障碍与 I18n 最终走查：关键页面完整走查一次，English 模式无未本地化中文。对等核对：按既有 MUST 逐条处置表 Electron 列，对本里程碑负责的聊天、待处理卡片、房间对象、外壳与离线行逐项核对并留证据，未达项在本变更补齐或经原规格 delta 显式登记豁免；管理类行由 electron-office-manage 核对，全表终验在 electron-office-cutover。验收：本里程碑负责的处置表行全部为达成或显式豁免；完整回归通过。
 depends_on:
