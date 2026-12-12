@@ -70,7 +70,7 @@ risks:
   - hello capabilities 没有 0.4.3+ 的提问、暂停、队列插话、暂存附件等能力名，只能按 state 与 live 字段存在门控；误判会隐藏整类入口
   - 0.4.7 vault 脱敏会删除 mentionRefs：@ 高亮必须按实际下发的 mentionRefs 渲染，不得假定存在或与原文等长
   - 处置表若有遗漏会在验收时才暴露；对等核对以 Electron 列逐项进行
-status: proposed
+status: complete
 notes:
   - 2026-12-12 改向：原 windows-pixel-office 的 chat-rich、chat-interaction、side-chat、view-cards、room-objects、write-approvals、polish 范围迁入本里程碑，并新增 electron-office-offline；Windows 已落地的 windows-pixel-chat-core 语义（chat-outbox 对账规则）作为本里程碑 chat-core 的行为参照
 details: 计划变更顺序：electron-office-chat-core → electron-office-chat-rich → electron-office-chat-interaction；electron-office-side-chat、electron-office-view-cards、electron-office-offline 依赖 chat-core；electron-office-room-objects 依赖 chat-core 与 foundation 的 electron-office-walk；electron-office-write-approvals 依赖 room-objects 与 view-cards；electron-office-polish 收尾。全部写操作经主进程白名单 IPC，渲染页不直接持有会话。

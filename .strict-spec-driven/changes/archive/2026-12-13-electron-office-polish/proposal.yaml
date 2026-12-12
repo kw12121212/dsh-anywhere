@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-polish
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 实现 Web Audio 代码合成 8-bit 音效引擎（src/renderer/pixel/sound.ts）：不入库任何音频文件，提供事件到方波音序的映射（notice/done/approval/error/click）、静音开关（pixel-office-sound-mute）、窗口隐藏时绝不发声与 prefers-reduced-motion 尊重
+    - 补充大团队渲染性能与无障碍/I18n 复核测试（src/renderer/pixel/sound.test.ts）：验证静音、窗口隐藏拦截、大团队 13 间房单帧绘制与事件驱动重绘合并、English 模式无未本地化中文
+  why:
+    - 完成 electron-office-chat 里程碑最后一条计划变更（9/9 complete），补齐 8-bit 合成音效与性能/I18n/无障碍复核门禁
+scope:
+  in:
+    - src/renderer/pixel/sound.ts、src/renderer/pixel/sound.test.ts
+  out:
+    - 管理与设置（electron-office-manage）、身份切换与发布（electron-office-release）
+unchanged_behavior:
+  - 不入库二进制音频文件；开发期入口门控、cookie 隔离边界与已冻结 golden 快照不变
+roadmap:
+  milestone: electron-office-chat
+  planned_change: electron-office-polish
