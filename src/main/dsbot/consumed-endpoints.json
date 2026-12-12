@@ -13,5 +13,10 @@
   { "endpoint": "room-progress", "rule": "chat-stats-exchange-and-goal-endpoints", "kind": "post", "payloadKeys": ["roomId"] },
   { "endpoint": "room-todo", "rule": "room-board-endpoints-0310", "kind": "post", "payloadKeys": ["roomId", "id", "done", "action", "text"] },
   { "endpoint": "task-note", "rule": "room-board-endpoints-0310", "kind": "post", "payloadKeys": ["roomId", "id", "text"] },
-  { "endpoint": "task-cancel", "rule": "room-board-endpoints-0310", "kind": "post", "payloadKeys": ["roomId", "id"] }
+  { "endpoint": "task-cancel", "rule": "room-board-endpoints-0310", "kind": "post", "payloadKeys": ["roomId", "id"] },
+  { "endpoint": "side-new", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["sessionId"] },
+  { "endpoint": "side-ask", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["sessionId", "text", "chatId", "recent"] },
+  { "endpoint": "side-cancel", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["chatId", "entryId"] },
+  { "endpoint": "side-close", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["chatId"] },
+  { "endpoint": "btw-delete", "rule": "side-chat-and-btw-endpoints", "kind": "post", "payloadKeys": ["sessionId", "cardId"] }
 ]
