@@ -35,21 +35,21 @@ sections:
       command: dotnet test windows/Core --filter 'FullyQualifiedName~ChatOutboxRulesTests|FullyQualifiedName~AppSourceWiringTests|FullyQualifiedName~NativePrefs_IgnoresTheRetiredOfficeToggleKey'
     windows-app-build:
       text: Windows 宿主：用 git archive 把本分支导出到 C:\zw\tmp\wpr-retire（不碰 C:\zw\Code\dsh-anywhere），dotnet build windows\App\Dsh.App.csproj -p:Platform=x64 期望 0 个警告、0 个错误
-      status: pending
+      status: complete
       command: cd /mnt/c && cmd.exe /c "cd /d C:\zw\tmp\wpr-retire && dotnet build windows\App\Dsh.App.csproj -p:Platform=x64"
     windows-publish-no-pixel:
       text: Windows 宿主：按 scripts/windows-installer.mts 的参数 dotnet publish（Release、win-x64、自包含、x64）到临时输出目录，输出目录含 DshAnywhere.exe 且不含任何路径带 pixel 的文件；对照改动前的 dev 导出同样 publish 一次，记录前后差异
-      status: pending
+      status: complete
       command: cd /mnt/c && cmd.exe /c "cd /d C:\zw\tmp\wpr-retire && dotnet publish windows\App\Dsh.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o C:\zw\tmp\wpr-retire-publish" && test -f /mnt/c/zw/tmp/wpr-retire-publish/DshAnywhere.exe && ! find /mnt/c/zw/tmp/wpr-retire-publish -ipath '*pixel*' | grep -q .
     full-regression:
       text: config.yaml 的完整回归命令在 WSL 原生克隆（本 worktree）以 xvfb-run -a 执行，退出码 0
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts
   Verification:
     desktop-classic-check:
       text: 'Windows 宿主桌面核对（Debug 构建、一次性数据目录经 DSH_ANYWHERE_NATIVE_DATA_DIR 指向临时目录、config.json 指向本机 mock scripts/mock-dsh-server.mjs，不碰真实数据目录）：设置页没有像素办公室开关（导出设置页 UIA 名称并截图）；旧 prefs.json 含 pixelOfficeEnabled: true 时应用照常启动进入经典界面；经典私聊发送出现发送中并被服务端消息取代、离线时发送进入排队；详情面板按钮为经典文案。证据落 changes/windows-pixel-retire/evidence/'
-      status: pending
+      status: complete
     strict-validation:
       text: strict-spec-cli verify windows-pixel-retire 通过；scene-status 无悬空覆盖；spec 索引与场景里没有指向已退役需求的残留
-      status: pending
+      status: complete
       command: strict-spec-cli verify windows-pixel-retire
