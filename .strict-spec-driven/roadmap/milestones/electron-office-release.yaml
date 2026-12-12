@@ -16,6 +16,8 @@ scope:
     - 工作流：package.yml 与 release.yml 在三平台产出并发布 DSH Office 产物与 .sha256，原生经典版 job 不变；scripts/workflows.test.mts 断言同步更新；每次工作流变更过 actionlint
     - 发版与更新：scripts/release.mts 的三平台自托管同步、latest.json 与交叉校验覆盖 DSH Office 产物且对原生三端的既有更新检查向后兼容；specs/updates-distribution 覆盖 DSH Office；npm run release:check 的派生点防硬编码覆盖新身份
     - 文档：AGENTS.md、README.md、config.yaml 的 context 与 docs/pixel-office-design.md 改写 Electron 定位为 DSH Office 像素版，常用命令与产物名同步
+    - 本应用自身的关于页与自更新（electron-office-about-update）：自托管更新源检查 DSH Office 条目、sha256 校验与按平台安装，更新请求不带认证 cookie
+    - 处置表全表终验：electron-office-cutover 按 Electron 列全表核对，每行为达成、等价替代或显式豁免
   out:
     - Windows 与 macOS 原生经典版的身份、安装包与发布流程（保持不变）
     - 代码签名与公证（沿用现有未签名策略）
@@ -27,6 +29,8 @@ done_criteria:
   - Package 与 Release 工作流产出 DSH Office 三平台产物与 .sha256，且不再产出 dsh-anywhere Linux 包；actionlint 与 scripts/workflows.test.mts 通过
   - npm run release -- <版本> --dry-run 覆盖 DSH Office 产物的同步与交叉校验，原生三端更新检查不受影响；npm run release:check 通过
   - AGENTS.md、README.md、config.yaml 的 Electron 描述已改写；完整回归命令在本机通过
+  - DSH Office 在三平台可经自托管更新源从旧版更新到新版，sha256 不符时拒绝安装，更新请求不带认证 cookie（单测与实机证据）
+  - 既有 MUST 逐条处置表 Electron 列全表核对通过，每行为达成、等价替代或经原规格 delta 显式豁免
 intake_questions:
   - id: product-identity
     question: Electron 像素版用什么产品身份？
@@ -50,15 +54,16 @@ intake_questions:
     recommendation: 代理推荐（2026-12-12，需求方可推翻）：只读导入已保存的 harness URL，不复制 cookie、会话与其他状态，导入后照常走初始化校验。
 planned_changes: {}
 dependencies:
-  - electron-office-chat 里程碑完成（像素版能力与经典版全量对等，处置表 Electron 列核对通过）
   - 现有 Release 固定入口 scripts/release.mts 与 /dsh-updates/ 自托管分发（updates-server-migration）
+  - electron-office-chat 与 electron-office-manage 里程碑完成（像素版聊天、审批、离线与管理能力与经典版对等）
 risks:
   - 身份变更会让 userData 目录、单实例锁、桌面条目与更新通道全部换新；旧配置导入范围须严格限定为 harness URL
   - macOS 上 Electron 未签名 .app 与原生未签名 .app 并存，Gatekeeper 提示与应用名区分须实机验证
   - latest.json 与自托管同步结构扩展可能影响原生三端既有更新检查，须保持向后兼容并由测试锁定
   - Linux 旧包用户不会自动迁移到 dsh-office 包，需要在发布说明中提示手动安装与卸载
   - 工作流与发版脚本结构由测试锁定且改动面广，任一同步点遗漏会让 Release 中途失败
+  - Windows 原生经典版的 electron-config-readonly-migration 只读扫描 %APPDATA%\DSH Anywhere\ 与 dsh-anywhere 目录：DSH Office 若写入这些目录会改变原生版首启迁移结果，须使用独立 userData 并由测试锁定
 status: proposed
 notes:
   - 2026-12-12 改向：Electron 产品身份由 DSH Anywhere 改为 DSH Office，三平台发布，与 Windows 与 macOS 原生经典版并存
-details: 计划变更顺序：electron-office-cutover（身份切换、删除远程网页外壳与门控、规格退役、旧配置导入、文档改写，Linux 产物随之改名）→ electron-office-dist（Windows 与 macOS 打包目标、工作流、发版脚本与自托管分发、更新检查）。两步之间不发版；发版只走 npm run release 固定入口。
+details: 计划变更顺序：electron-office-cutover（身份切换、删除远程网页外壳与门控、规格退役、旧配置只读导入、文档改写、处置表全表终验）→ electron-office-dist（Windows 与 macOS 打包目标、工作流、发版脚本、自托管分发）→ electron-office-about-update（本应用关于页与自更新）。三步之间不发版；发版只走 npm run release 固定入口。

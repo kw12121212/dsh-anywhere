@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-about-update
+  milestone: electron-office-release
+status: planned
+summary: DSH Office 自身的关于页与自更新：版本与诊断上报入口、自托管更新源检查 latest.json 中 DSH Office 条目、流式下载、sha256 校验与按平台安装
+details: 行为基线 specs/windows-app.yaml 的 windows-self-update 与 specs/macos-app.yaml 的自更新要求，适配 DSH Office：设置页「关于与更新」显示 DSH Office 版本（来自 package.json）与诊断上报入口；用户配置仅 https 的自托管更新源，检查 latest.json 中 electron-office-dist 加入的 DSH Office 各平台条目（version、文件名、sha256、size，文件名严格匹配 dsh-office_<version>_<os>_<arch>.<ext>）；发现新版时带进度流式下载到临时目录并校验 sha256，不符即删除并给出可读错误；Windows 校验通过后启动静默安装并在完成后重启新版本、静默失败改为打开安装程序；macOS 与 Linux 的安装方式在 design 定稿（以 macOS 原生自更新的替换安装与 Linux AppImage 替换或 deb 交给用户为候选），结论登记 spec；全部更新请求与 harness 会话隔离、不附带任何认证 cookie；与关于 DS Bot 页（electron-office-settings-prefs）相互独立。验收：单测覆盖条目匹配、sha256 不符删除、请求不带 cookie；三平台各完成一次从旧版到新版的更新并留证据；完整回归通过。
+depends_on:
+  - electron-office-dist

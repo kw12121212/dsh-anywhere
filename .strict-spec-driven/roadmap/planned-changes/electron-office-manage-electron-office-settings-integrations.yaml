@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-settings-integrations
+  milestone: electron-office-manage
+status: planned
+summary: Electron 像素版集成设置：IM 接入、定时日程与用量图表，密钥管理、连接器与邮箱管理
+details: 行为基线 windows-im-schedules-and-usage 与 windows-secrets-connectors-mail。IM 接入：增改删、配对与解除、指定聊天、重试与登录链接复制，凭据经密码框不回显不写日志。定时日程：查看、新建 at、every、daily、weekly、cron，暂停与恢复，删除二次确认。用量：携带本机时区查询 usage 与 usage-summary，按时间范围、按 Bot、按模型聚合并以矢量图表展示（不引入未登记依赖，需要时登记 tech/frontend-dependencies）。密钥：secret-add、secret-update、secret-remove，值不回显不写日志；0.4.3 kind=external 条目只显示标签与出错状态。连接器与邮箱：按鉴权类型直接连接、OAuth 经系统默认浏览器、key 与 token 表单、设备码复制验证链接且完成后清理剪贴板、断开、重试、取消、导入扫描；邮箱账号、发送规则与待发邮件确认；聊天连接器请求卡点「连接」直达对应项。验收：单测覆盖凭据不落日志、剪贴板清理与时区参数；真实 0.4.7 远端完成 IM 与日程增删、用量图表、密钥与连接器操作（写类不可实测的按 spike-write-probes-non-mutating 取证）；I18n 与无障碍逐项验收；完整回归通过。
+depends_on:
+  - electron-office-settings-models

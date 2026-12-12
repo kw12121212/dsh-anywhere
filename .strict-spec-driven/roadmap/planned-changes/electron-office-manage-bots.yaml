@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-manage-bots
+  milestone: electron-office-manage
+status: planned
+summary: Electron 像素版 Bot 与群管理：新建、编辑、复制、删除、Main Bot、外观、权限、成员、回复模式与群公告，命令栏模型快速切换，头像库与服务器工作文件夹选择
+details: 行为基线 windows-bot-and-group-management 与 windows-avatars-and-folders。Bot 与群：新建（重名检查后打开新聊天，新 Bot 小人按外观派生规则出现在开放工位区或所在房间）、编辑、复制、删除（二次确认）、设置 Main Bot、私有与置顶、外观形象配色、权限预设、群成员（可搜索选择）、管理员、回复模式与群公告；聊天命令栏模型与思考强度快速切换（efforts 按模型缓存）；字段级写用乐观更新，写不自动重试，失败丢弃补丁并显示服务端原因。头像库：浏览、文件选择或拖入后方形裁剪 256x256 压缩导入、魔数与 160000 字符上限校验、二次确认删除、设给 Bot，图片不进日志。工作文件夹：基于 folders 与 folder-list 面包屑逐级浏览、隐藏项过滤、最近与手输路径、代际防过期、群内各 Bot 文件夹与团队工作区，不用本机文件夹对话框，被拒路径显示服务端原因。入口：成员列表、房间 HUD 与快捷键映射表。验收：单测覆盖乐观写回滚、重名检查、头像校验与文件夹代际；真实 0.4.7 远端完成增改删与头像设置；I18n 与无障碍逐项验收；完整回归通过。
+depends_on:
+  - electron-office-polish

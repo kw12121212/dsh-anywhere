@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-manage-browser
+  milestone: electron-office-manage
+status: planned
+summary: Electron 像素版 Bot 浏览器查看器：可见且在线时约 2 秒单飞轮询快照、接管、交还与停止，快照只在内存
+details: 行为基线 windows-bot-browser-viewer。从成员列表或 Bot 详情进入：仅在视图可见且在线时约 2 秒单飞轮询 browser-frame，代际过期结果丢弃，快照只存内存可缩放，绝不落盘或写日志；显示持有状态并按宿主能力提供接管（browser-takeover）、交还（browser-give-back）与停止（browser-stop）；bot/browser-off 时停止轮询并提示启用方法，bot/not-found 时提示未打开浏览器。与聊天里的浏览器交接卡（electron-office-write-approvals）联动打开。验收：单测覆盖单飞、代际丢弃与不可见停止；真实 0.4.7 远端完成查看与接管交还；I18n 与无障碍逐项验收；完整回归通过。
+depends_on:
+  - electron-office-manage-memory

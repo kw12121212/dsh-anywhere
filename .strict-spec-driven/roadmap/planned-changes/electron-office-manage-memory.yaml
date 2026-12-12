@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-manage-memory
+  milestone: electron-office-manage
+status: planned
+summary: Electron 像素版记忆管理：按 Bot、群与团队查看、提问、新增、编辑、置顶、移动、遗忘、历史与恢复、撤销整理
+details: 行为基线 windows-memory-management。记忆面板经成员列表、房间 HUD 与快捷键映射表进入：memory-view 与 memory-layer 查看（长条目可展开复制）、memory-ask 提问（进行中可见）、memory-add、memory-edit、memory-pin、memory-move 在层级间移动、memory-forget（二次确认）、memory-history 与 memory-restore、memory-tidy-undo；只展示服务端返回内容，记忆正文不写日志与诊断上报。验收：单测断言记忆正文不进日志；真实 0.4.7 远端完成查看、提问、新增编辑置顶移动与遗忘恢复；I18n 与无障碍逐项验收；完整回归通过。
+depends_on:
+  - electron-office-manage-agents

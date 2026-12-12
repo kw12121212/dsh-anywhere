@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-settings-models
+  milestone: electron-office-manage
+status: planned
+summary: Electron 像素版模型与服务商、能力库设置：服务商增删、API key 输入保护、远端模型拉取与 0.4.3 保存链路回退，能力库编辑、批准、删除与按 Bot 挂载
+details: 行为基线 windows-models-providers-043 与 windows-capabilities-management。模型与服务商：provider-add（已知与自定义）、provider-remove（二次确认）、API key 经密码框填写与 value:null 移除（不回显不写日志）、provider-models 拉取；保存优先读 provider-detail 取 revision 与已存条目整表经 provider-save 保存并重读 providers，仅在 provider-detail 回 Unknown endpoint 时回退 provider-models-save；本地路由判定识别 local-acp-*、local-<已知 CLI> 与 local-<已知 CLI>@<profileId>；模型失败修复卡直达本页（接线 electron-office-write-approvals 的修复卡）。能力库：按严重程度合成能力状态，capability-save 多行编辑、capability-approve 批准本地命令 MCP、capability-delete（二次确认）、bot-capability 按 Bot 开关挂载；密钥引用原文提交不解析不写日志。验收：单测覆盖保存链路回退判定与 key 不落日志；真实 0.4.7 远端完成服务商增删与模型保存、能力编辑与挂载；I18n 与无障碍逐项验收；完整回归通过。
+depends_on:
+  - electron-office-manage-browser

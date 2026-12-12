@@ -5,7 +5,7 @@ schema_file: ../schemas/roadmap-milestone.yaml
 milestone:
   android-pixel-office:
     title: Android：像素办公室
-order: 2900
+order: 3300
 goal: 把已验收的 Electron 像素版（DSH Office）像素办公室移植到 android/：Compose Material3 单 Activity 应用承载像素场景、HUD、像素风聊天与卡片，android/core（不依赖 android.* 的纯 JVM Kotlin）承载场景纯逻辑并读取同一份场景规格、调色板索引原始位图与帧清单及 electron-office-walk 冻结的 golden 夹具。设置开关切换主界面为像素办公室（Android 是唯一同时保留经典界面与像素办公室的端），能力与 Electron 像素版对等，对等以既有 MUST 逐条处置表为准。
 scope:
   in:
@@ -50,8 +50,8 @@ planned_changes: {}
 dependencies:
   - pixel-office-assets 里程碑完成
   - android-app 与 dsbot-native-chat 已完成（连接、会话、feed 与聊天传输层可复用）
-  - offline-viewing 已归档；offline-outbox 归档后其 chat-outbox 规格是像素聊天离线排队语义的依据
   - electron-office-release 里程碑完成（不并行：完整 golden 集已在 electron-office-walk 冻结，处置表 Electron 列已核对，场景规格、像素资源与 golden 夹具已在 Electron 像素版验证）
+  - offline-viewing 与 offline-outbox 均已归档（2026-12-10），其 chat-outbox、chat-offline-send-queue 与 offline-viewing 规格是像素聊天离线排队语义的依据
 risks:
   - 小屏下的像素场景与右侧聊天面板需要自适应：房间内布局在窄屏可能要把聊天面板改为下方或抽屉，需在实现前确认
   - 离线复用既有 OfflineStore：须沿用按源隔离、不保存 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建

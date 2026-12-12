@@ -1,0 +1,46 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  electron-office-manage:
+    title: Electron 像素版（DSH Office）：管理与设置
+order: 3150
+goal: 在 Electron 像素版内本地自建经典版的管理与设置能力，替代原先依赖远程 DSH 网页或经典界面共享设置页的部分：Bot 与群管理（含头像库与服务器工作文件夹）、Agent、记忆、Bot 浏览器查看器、模型与服务商及能力库、IM 接入与定时日程与用量、密钥与连接器与邮箱、团队偏好与分组（楼层）与本机外观语言、关于 DS Bot 页。行为基线为 specs/windows-app.yaml 对应要求，对等以既有 MUST 逐条处置表 Electron 列的管理类行为准，入口经像素办公室 HUD、成员列表与快捷键映射表进入，面板套像素面板皮肤。
+scope:
+  in:
+    - Bot 与群管理（基线 windows-bot-and-group-management）：新建、编辑、复制、删除、Main Bot、私有与置顶、外观配色、权限预设、群成员、管理员、回复模式、群公告，聊天命令栏模型与思考强度快速切换；头像库与服务器工作文件夹选择（基线 windows-avatars-and-folders）
+    - Agent 管理（基线 windows-agents-management）：成员 Agent、DSH Agent（agents 能力位门控）与本地 Agent
+    - 记忆管理（基线 windows-memory-management）：按 Bot、群与团队查看、提问、新增、编辑、置顶、移动、遗忘、历史与恢复、撤销整理
+    - Bot 浏览器查看器（基线 windows-bot-browser-viewer）：可见且在线时单飞轮询快照、接管、交还、停止，快照只在内存
+    - 模型与服务商（基线 windows-models-providers-043，含 provider-save 与 provider-models-save 回退）与能力库（基线 windows-capabilities-management）；模型失败修复卡直达按钮接线
+    - IM 接入、定时日程与用量图表（基线 windows-im-schedules-and-usage）；密钥管理、连接器与邮箱管理（基线 windows-secrets-connectors-mail）；连接器请求卡直达连接器页
+    - 团队偏好、分组即楼层的新建重命名排序删除、本机外观与语言（基线 windows-prefs-sections-and-appearance）；关于 DS Bot 页：远端版本比对、DS-Bot 与 dsh 更新安装、诊断日志查看复制清理（基线 windows-system-about-page）
+  out:
+    - 本应用自身的关于、自更新与更新源配置（由 electron-office-release 的 electron-office-about-update 承接，依赖 DSH Office 产物进入自托管分发）
+    - 新增 DS-Bot 端点：全部能力来自 tech/dsbot-api 登记端点
+    - Windows 与 macOS 原生经典版、Android 的任何变化
+done_criteria:
+  - 处置表 Electron 列的管理类行（windows-bot-and-group-management、windows-agents-management、windows-avatars-and-folders、windows-bot-browser-viewer、windows-im-schedules-and-usage、windows-memory-management、windows-models-providers-043、windows-capabilities-management、windows-prefs-sections-and-appearance、windows-secrets-connectors-mail、windows-system-about-page）逐项核对为达成或经原规格 delta 显式豁免，并留证据
+  - 全部写操作经主进程白名单 IPC、不自动重试、失败显示服务端原因；删除类操作二次确认；字段级写的乐观更新失败时丢弃补丁
+  - API key、IM 凭据、密钥值与连接器令牌经密码框输入，不回显、不写日志与诊断上报；记忆正文、Bot 浏览器快照与头像图片不写日志、快照不落盘（单测断言）
+  - 每个管理入口在像素办公室下可经 HUD、成员列表或快捷键映射表到达，映射表已更新到 spec
+  - English 模式无未本地化中文；仅图标按钮有可读名称；完整回归命令在本机通过；真实 0.4.7 远端逐页手工验收并留证据（写类不可实测的按 spike-write-probes-non-mutating 取证）
+intake_questions:
+  - id: manage-in-electron
+    question: Electron 像素版去掉远程网页后，经典版的管理类功能怎么提供？
+    context: 原处置表把这些行处置为「设置页共享」或「表单复用经典实现」，前提是像素办公室旁有经典界面；Electron 改为纯像素版且不再加载远程网页后它们没有入口。
+    impact: 决定 Electron 是否新增一个里程碑与发布前的能力完整度。
+    recommendation: 已确认（2026-12-12）：本地自建，新增本里程碑，放在 electron-office-chat 之后、electron-office-release 之前。
+planned_changes: {}
+dependencies:
+  - electron-office-chat 里程碑完成（写操作 IPC、审批卡片与对应直达按钮的落点已就位）
+risks:
+  - 管理与设置页数量多、表单密集：像素面板皮肤下的可用性与无障碍需逐页验收，工作量约为聊天里程碑的一半以上
+  - 用量图表与浏览器查看器在渲染页实现：图表需矢量绘制且不引入未登记依赖，快照轮询须在不可见时停止
+  - OAuth 连接器经系统默认浏览器与设备码剪贴板清理在三平台行为不同，须分别验证
+  - 0.4.3 与 0.4.7 服务商保存链路差异（provider-save 回退 provider-models-save）只能按 Unknown endpoint 回退判定，误判会丢配置
+status: proposed
+notes:
+  - 2026-12-12 roadmap review 发现：管理类处置表行在 Electron 无落点，需求方确认本地自建
+details: 计划变更顺序（单写者串行）：electron-office-manage-bots → electron-office-manage-agents → electron-office-manage-memory → electron-office-manage-browser → electron-office-settings-models → electron-office-settings-integrations → electron-office-settings-prefs。每个变更以对应 windows-app 要求为行为基线，端点以 tech/dsbot-api 登记为准，写操作经主进程白名单 IPC，I18n 与无障碍逐变更验收。
