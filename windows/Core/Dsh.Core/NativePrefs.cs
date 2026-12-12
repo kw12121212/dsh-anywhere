@@ -3,16 +3,15 @@ using System.Text;
 namespace Dsh.Core;
 
 /// <summary>
-/// Windows 原生端本机偏好（独立 prefs.json：应用内提醒开关、上次打开聊天 id、本机外观与语言预留、
-/// 像素办公室开关）。缺失、损坏或未知键一律按默认处理。
+/// Windows 原生端本机偏好（独立 prefs.json：应用内提醒开关、上次打开聊天 id、本机外观与语言预留）。
+/// 缺失、损坏或未知键一律按默认处理。
 /// </summary>
 public sealed record NativePrefs(
     bool NoticeBannerEnabled = true,
     string? LastChatId = null,
     string ThemeMode = "system",
     string LanguageMode = "system",
-    string? UpdateSourceUrl = null,
-    bool PixelOfficeEnabled = false)
+    string? UpdateSourceUrl = null)
 {
     public const string FileName = "prefs.json";
     public const string TmpPrefix = ".prefs.json.";
@@ -27,8 +26,7 @@ public sealed record NativePrefs(
             LastChatId: root.GetNonEmptyString("lastChatId"),
             ThemeMode: root.GetNonEmptyString("themeMode") ?? "system",
             LanguageMode: root.GetNonEmptyString("languageMode") ?? "system",
-            UpdateSourceUrl: WindowsUpdate.SourceValid(rawUpdate) ? rawUpdate!.Trim() : null,
-            PixelOfficeEnabled: root.GetBool("pixelOfficeEnabled") ?? false);
+            UpdateSourceUrl: WindowsUpdate.SourceValid(rawUpdate) ? rawUpdate!.Trim() : null);
     }
 
     public string Encode()
@@ -46,7 +44,6 @@ public sealed record NativePrefs(
         {
             sb.Append($",\n  \"updateSourceUrl\": {JsonString.Of(UpdateSourceUrl!.Trim())}");
         }
-        sb.Append($",\n  \"pixelOfficeEnabled\": {(PixelOfficeEnabled ? "true" : "false")}");
         sb.Append("\n}\n");
         return sb.ToString();
     }

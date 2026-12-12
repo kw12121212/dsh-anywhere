@@ -265,70 +265,6 @@ public sealed class WindowsSessionController
         return res is DsbotApi.Result.Ok;
     }
 
-    /// <summary>
-    /// 带 requestId 的私聊文字发送（specs/windows-app 的 windows-pixel-chat-core）：send {sessionId, text, requestId}，
-    /// requestId 是这一次发送的去重键，手动重试原样复用。结果按类别返回而不是单个布尔值：服务端回 bot/unavailable
-    /// 且 details.requestId 带着 id 时，那是重试要用的 id（重放去重，见 tech/dsbot-api 的 0.4.7 发送幂等）。
-    /// 既有的发送方法（不带 requestId）与行为不变。
-    /// </summary>
-    public async Task<ChatSend.Outcome> SendTextWithRequestIdAsync(
-        string sessionId,
-        string text,
-        string requestId,
-        CancellationToken cancellationToken = default)
-    {
-        if (ActiveEndpoint() is not { } endpoint) return ChatSend.Outcome.NetworkFailure.Instance;
-        var (result, rawBody) = await CallBotRawAsync(
-            endpoint.Transport, endpoint.CleanUrl, "send", ChatSend.SendPayload(sessionId, text, requestId), cancellationToken).ConfigureAwait(false);
-        return ChatSend.Classify(result, ChatSend.ErrorObjectOf(rawBody));
-    }
-
-    /// <summary>
-    /// 群文字经 dsh unary RPC 提交：POST /api/session/prompt，请求体是 client-request 信封，应答按 server-response
-    /// 信封解析（tech/dsbot-api 的 attachment-path；design 的 room-text-over-session-prompt）。
-    /// </summary>
-    public async Task<ChatSend.Outcome> SendRoomPromptAsync(
-        string sessionId,
-        string text,
-        string requestId,
-        CancellationToken cancellationToken = default)
-    {
-        if (ActiveEndpoint() is not { } endpoint) return ChatSend.Outcome.NetworkFailure.Instance;
-        try
-        {
-            var request = DshUnary.BuildRequest(
-                endpoint.CleanUrl, DshUnary.PromptMethod, AttachmentMessages.PromptRequest(requestId, sessionId, [], text));
-            var response = await endpoint.Transport.SendAsync(request, cancellationToken).ConfigureAwait(false);
-            return ChatSend.ClassifyPrompt(DshUnary.ParseResponse(response.BodyText), response.StatusCode);
-        }
-        catch
-        {
-            // 传输层的任何异常（含连接被取消）都归为没有拿到应答
-            return ChatSend.Outcome.NetworkFailure.Instance;
-        }
-    }
-
-    /// <summary>
-    /// 群聊的增量刷新：room-chat {roomId, after: tip}（tech/dsbot-api 的 live-sync-043）。增量页不是完整的一页，
-    /// 不写进本地库；失败返回 null，调用方另取整页。服务端 fail-closed 退回的整页与首页等价：照首页的键记进离线缓存
-    /// （离线查看要用），调用方直接采用，不必再取一次。
-    /// </summary>
-    public async Task<RoomChat.RoomPage?> FetchRoomChatTipAsync(
-        string roomId,
-        DshJsonValue afterTip,
-        CancellationToken cancellationToken = default)
-    {
-        if (ActiveEndpoint() is not { } endpoint) return null;
-        var (res, rawBody) = await CallBotRawAsync(
-            endpoint.Transport, endpoint.CleanUrl, "room-chat", RoomChat.RoomTipRequest(roomId, afterTip), cancellationToken).ConfigureAwait(false);
-        if (res is not DsbotApi.Result.Ok ok || RoomChat.DecodeRoomPage(ok.Value) is not { } page) return null;
-        if (!page.Incremental && _offlineCache is { } cache && cache.OriginOf(endpoint.CleanUrl) is { } origin)
-        {
-            cache.RecordResponse(origin, "room-chat", RoomChat.RoomChatRequest(roomId), res, rawBody);
-        }
-        return page;
-    }
-
     public async Task<(bool Ok, string Name, byte[]? Bytes, string? Error)> DownloadPresentedFileAsync(
         string sessionId,
         long seq,
@@ -1391,10 +1327,8 @@ public sealed class WindowsSessionController
                 }
             case "live":
                 return await FetchStateAsync(apiTransport, cleanUrl, gen, ct).ConfigureAwait(false);
-            // 群聊的 feed 不推用户消息，只推 room {roomId} 信号（live-sync-043）：已打开群聊的界面据此做一次增量刷新
             case "message":
             case "stream":
-            case "room":
                 {
                     if (!IsCurrentGeneration(gen, ct)) return LoopControl.StopLoop;
                     var sid = DshJson.Parse(frame.Data)?.AsObject?.GetNonEmptyString("sessionId");
@@ -1674,23 +1608,6 @@ public sealed class WindowsSessionController
 
     /// <summary>取出一条未发送的队列行并移出队列：界面把它放回内存发送箱，按在线流程重发。</summary>
     public SendQueue.Row? TakeQueuedSendForRetry(long outboxId) => _sendQueue?.TakeFailed(outboxId);
-
-    /// <summary>
-    /// 在跑的连接的传输通道与基准地址；没有在跑的连接（已停止、睡眠中、还没连上）时为 null。
-    /// 像素聊天面板的发送与群聊增量刷新据此判断请求发不发得出去，不往已经停掉的连接上发。
-    /// </summary>
-    private (IHttpTransport Transport, string CleanUrl)? ActiveEndpoint()
-    {
-        lock (_stateLock)
-        {
-            if (_isSuspended || _activeCts is not { IsCancellationRequested: false }
-                || _activeApiTransport is not { } transport || _activeCleanUrl is not { } cleanUrl)
-            {
-                return null;
-            }
-            return (transport, cleanUrl);
-        }
-    }
 
     /// <summary>当前连接；没有在跑的连接（已停止、睡眠中）时为 null。</summary>
     private ActiveConnection? CurrentConnection()

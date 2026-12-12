@@ -1,0 +1,38 @@
+﻿Pane: 主机弹出窗口
+ToolTip: 打开设置（Ctrl+,）
+Text: 打开设置（Ctrl+,）
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize  [id=Minimize]
+Button: Maximize  [id=Maximize]
+Button: Close  [id=Close]
+Text: DSH Anywhere  [id=TitleBarAppName]
+Text: ·  [id=TitleBarChatSep]
+Text: 研究主管  [id=TitleBarChatName]
+Text: ●  [id=StatusShapeText]
+Text: 在线  [id=StatusLabel]
+Text: http://127.0.0.1:13094/  [id=CleanUrlHeader]
+Button: 重新加载 (F5 / Ctrl+R)  [id=ReloadButton]
+Button: 打开设置 (Ctrl+,)  [id=SettingsButton]
+Button: 快捷键一览 (Ctrl+/)  [id=ShortcutsButton]
+Button: 关于 DSH Anywhere  [id=AboutButton]
+Text: 警告图标  [id=StandardIcon]
+Text: 远端版本提示  [id=Title]
+Text: 远端版本（DS-Bot 9.9.9 / dsh 9.9.9）与已测基准（DS-Bot 0.4.7 / dsh 0.2.2-rc.3）不一致，部分功能可能受限，当前连接仍尽力可用。  [id=Message]
+Button: 关闭  [id=CloseButton]
+Text: 连接状态
+Text: 状态：在线（rev 7）  [id=SettingsStatusText]
+Text: 当前地址：http://127.0.0.1:13094/  [id=SettingsCurrentUrlText]
+Text: 团队管理与集成
+Button: 本地 Agent
+Button: 头像库
+Button: 团队工作区
+Button: IM 接入
+Button: 定时日程
+Button: 用量
+Button: 团队记忆
+Text: 本机外观与语言
+ComboBox: 外观  [id=ThemeModeBox]
+ComboBox: 界面语言  [id=LanguageModeBox]
+Text: 提醒
+Button: 应用内提醒横幅 开启（非当前聊天顶部提示约 8 秒）  [id=NoticeBannerToggle]

@@ -30,7 +30,7 @@ public sealed class ChatCache<T>(int capacity = ChatCacheDefaults.Capacity)
 
 /// <summary>
 /// 最近 capacity 个聊天的纯内存 LRU 状态缓存（与 <see cref="ChatCache{T}"/> 同一套淘汰规则，内容绝不落盘）：
-/// ChatCache 存的是聊天页；像素聊天面板用它按聊天保存整份内存状态（群聊的服务端条目原文、增量游标与翻页游标）。
+/// ChatCache 用它按聊天保存聊天页。
 /// </summary>
 public sealed class ChatStateCache<TState>(int capacity = ChatCacheDefaults.Capacity)
 {

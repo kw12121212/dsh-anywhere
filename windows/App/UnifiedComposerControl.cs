@@ -147,9 +147,6 @@ public sealed class UnifiedComposerControl : Grid
         UpdateDefaultPlaceholder();
     }
 
-    /// <summary>给输入框一个固定的可读名称：占位符会随回车发送的偏好变化，像素聊天面板用它的消息输入框名称。</summary>
-    public void SetInputName(string name) => AutomationProperties.SetName(_inputBox, name);
-
     public void FocusInput() => _inputBox.Focus(FocusState.Programmatic);
 
     private void UpdateDefaultPlaceholder()

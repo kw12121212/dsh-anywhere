@@ -10,7 +10,7 @@ milestones:
   windows-pixel-office:
     title: Windows 原生：像素办公室（已中止并下线，改由 Electron 承接）
     path: roadmap/milestones/windows-pixel-office.yaml
-    status: proposed
+    status: complete
   electron-office-foundation:
     title: Electron 像素版（DSH Office）：规范改向、连接与场景
     path: roadmap/milestones/electron-office-foundation.yaml

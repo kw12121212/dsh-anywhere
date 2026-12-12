@@ -99,6 +99,35 @@ public sealed class TeamSidebarNoticesTests
     }
 
     [Fact]
+    public void NativePrefs_IgnoresTheRetiredOfficeToggleKey()
+    {
+        // 像素办公室已下线（windows-pixel-retire）：旧机器的 prefs.json 里可能还留着 pixelOfficeEnabled，
+        // 读取时无害忽略、其余偏好照常读出，下次保存不再写出该键
+        var dir = MakeTempDir();
+        try
+        {
+            var store = new NativePrefsStore(dir);
+            foreach (var legacy in new[] { "true", "false" })
+            {
+                File.WriteAllText(
+                    Path.Combine(dir, NativePrefs.FileName),
+                    $$"""{"noticeBannerEnabled": false, "lastChatId": "bot-main", "themeMode": "dark", "languageMode": "en", "pixelOfficeEnabled": {{legacy}}}""");
+                var loaded = store.Load();
+                Assert.Equal(new NativePrefs(NoticeBannerEnabled: false, LastChatId: "bot-main", ThemeMode: "dark", LanguageMode: "en"), loaded);
+
+                store.Save(loaded);
+                var saved = File.ReadAllText(Path.Combine(dir, NativePrefs.FileName));
+                Assert.DoesNotContain("pixelOfficeEnabled", saved);
+                Assert.Equal(loaded, store.Load());
+            }
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void NoticeCursor_AndNeedsYouSummary_FromRealFixtures()
     {
         var cursor = new NoticeCursor();

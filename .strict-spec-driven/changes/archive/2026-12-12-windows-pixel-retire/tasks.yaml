@@ -1,0 +1,55 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-pixel-retire
+sections:
+  Implementation:
+    retire-scene:
+      text: 把 .strict-spec-driven/scenes/windows/windows-pixel-office.yaml 与 scenes/INDEX.yaml 备份到 /tmp/wpr-scene-backup/，再执行 strict-spec-cli scene-edit windows-pixel-office --delete 删除该场景并同步索引；完成后 scene-status --area windows 不再列出 windows-pixel-office，其余 windows 场景不变
+      status: complete
+    update-disposition-table:
+      text: docs/pixel-office-must-disposition.md：删去 windows-pixel-office-shell、windows-pixel-office-command-map、windows-pixel-chat-core 三行；windows-app 汇总行改为 MUST 49、保留 35，合计改为 188 与 113；Electron 列计数「不适用」由 4 改为 1、总数 52 改为 49；windows-app 三条显式豁免的落点说明改为已由 windows-pixel-retire 撤回。完成后表身逐行计数与汇总一致
+      status: complete
+    remove-app-pixel-ui:
+      text: windows/App：删除 PixelOfficePanel.xaml 与 .cs、PixelSceneCanvas.cs、PixelChatView.xaml 与 .cs；MainWindow.xaml 删除 PixelOfficeToggle 与 PixelOffice 面板；MainWindow.xaml.cs 以 ef37f0b^ 的经典实现为参照删除像素开关、PixelOffice 绑定与路由（PixelShowing、RouteToPixel、MarkPixelTargetRead、详情面板按钮的像素文案分支、快捷键与 Esc 的像素分支、快捷键一览的像素分支、提醒横幅的像素跳转），经典分支保持原样；Dsh.App.csproj 删除像素资源的三个 Content 项与注释；UnifiedComposerControl 删除只供像素聊天面板使用的 SetInputName
+      status: complete
+    remove-core-pixel-code:
+      text: windows/Core/Dsh.Core：删除 PixelAtlas、PixelOverview、PixelRoomLayout、PixelScene、PixelSceneRenderer、PixelSceneSpec、PixelShell、PixelView 与 ChatSend（含 DshUnary）、ChatCommands、RoomSync；删除只服务像素面板的成员：ChatOutboxRules.LatestSessionItems、ChatRender.LatestSessionSeqs、Outbox.Entry.RequestId 与 Add 的 requestId 参数与 SetRequestId、RoomChat 的 RoomPage.Tip 与 Incremental 及其解码、RoomTipRequest、RoomFeedTarget、FailedEventDetail 与 includeFailureDetails 参数、WindowsSessionController 的 SendTextWithRequestIdAsync、SendRoomPromptAsync、FetchRoomChatTipAsync、ActiveEndpoint 与 feed 的 room 转发分支、NativePrefs 的 PixelOfficeEnabled；PixelTokens 与经典在用的 ChatOutboxRules 五个函数保留。期望：经典路径的代码与改动前逐字相同，只少了上述成员
+      status: complete
+    migrate-and-add-tests:
+      text: windows/Core/Dsh.Core.Tests：删除 PixelAtlasTests、PixelRenderTests、PixelSceneTests、PixelShellTests、PixelChatCoreTests；把其中覆盖经典在用逻辑的用例迁入新文件 ChatOutboxRulesTests.cs（Reconcile_MatchesOutboxAndQueueRowsTogether…、Reconcile_WithoutQueueRows…、UserRowsAndSendWindow…、RoundEvents_AllNineLines…、EarlierPages_TrackTheCursor…，去掉对已删成员的断言）；新增 NativePrefs_IgnoresTheRetiredOfficeToggleKey（含 pixelOfficeEnabled 为 true 或 false 的旧文件照常读出其余偏好、保存后不再写出该键）；新增 AppSourceWiringTests：AppSource_HasNoSameNameActionAndFuncBoolOverloads 扫描 windows/App 全部 .cs，SameNameOverloadScan_FlagsASyntheticViolation 用内嵌违规样本证明扫描能命中
+      status: complete
+  Testing:
+    no-pixel-residue:
+      text: windows/ 下检索 PixelOffice、PixelScene、PixelChat 与像素资源路径无残留引用（git grep 无匹配时命令退出 0）
+      status: complete
+      command: '! git grep -n -E ''PixelOffice|PixelScene|PixelChat|assets.pixel'' -- windows'
+    core-tests:
+      text: dotnet test windows/Core：全部通过、0 失败；用例总数等于 397 减去删除的像素用例、加上新增用例（实施时按删除与新增清单逐一核算并记录）
+      status: complete
+      command: dotnet test windows/Core
+    new-tests-targeted:
+      text: 只跑本变更新增与迁移的用例，全部通过；并把同名重载扫描与 NativePrefs 旧键两类用例各做一次改坏验证（改坏必红、恢复必绿），记录输出
+      status: complete
+      command: dotnet test windows/Core --filter 'FullyQualifiedName~ChatOutboxRulesTests|FullyQualifiedName~AppSourceWiringTests|FullyQualifiedName~NativePrefs_IgnoresTheRetiredOfficeToggleKey'
+    windows-app-build:
+      text: Windows 宿主：用 git archive 把本分支导出到 C:\zw\tmp\wpr-retire（不碰 C:\zw\Code\dsh-anywhere），dotnet build windows\App\Dsh.App.csproj -p:Platform=x64 期望 0 个警告、0 个错误
+      status: complete
+      command: cd /mnt/c && cmd.exe /c "cd /d C:\zw\tmp\wpr-retire && dotnet build windows\App\Dsh.App.csproj -p:Platform=x64"
+    windows-publish-no-pixel:
+      text: Windows 宿主：按 scripts/windows-installer.mts 的参数 dotnet publish（Release、win-x64、自包含、x64）到临时输出目录，输出目录含 DshAnywhere.exe 且不含任何路径带 pixel 的文件；对照改动前的 dev 导出同样 publish 一次，记录前后差异
+      status: complete
+      command: cd /mnt/c && cmd.exe /c "cd /d C:\zw\tmp\wpr-retire && dotnet publish windows\App\Dsh.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o C:\zw\tmp\wpr-retire-publish" && test -f /mnt/c/zw/tmp/wpr-retire-publish/DshAnywhere.exe && ! find /mnt/c/zw/tmp/wpr-retire-publish -ipath '*pixel*' | grep -q .
+    full-regression:
+      text: config.yaml 的完整回归命令在 WSL 原生克隆（本 worktree）以 xvfb-run -a 执行，退出码 0
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts
+  Verification:
+    desktop-classic-check:
+      text: 'Windows 宿主桌面核对（Debug 构建、一次性数据目录经 DSH_ANYWHERE_NATIVE_DATA_DIR 指向临时目录、config.json 指向本机 mock scripts/mock-dsh-server.mjs，不碰真实数据目录）：设置页没有像素办公室开关（导出设置页 UIA 名称并截图）；旧 prefs.json 含 pixelOfficeEnabled: true 时应用照常启动进入经典界面；经典私聊发送出现发送中并被服务端消息取代、离线时发送进入排队；详情面板按钮为经典文案。证据落 changes/windows-pixel-retire/evidence/'
+      status: complete
+    strict-validation:
+      text: strict-spec-cli verify windows-pixel-retire 通过；scene-status 无悬空覆盖；spec 索引与场景里没有指向已退役需求的残留
+      status: complete
+      command: strict-spec-cli verify windows-pixel-retire

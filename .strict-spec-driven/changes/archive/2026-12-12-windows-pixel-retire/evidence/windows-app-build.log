@@ -1,0 +1,12 @@
+command: dotnet build windows\App\Dsh.App.csproj -p:Platform=x64（Windows 宿主，git archive 4564742 导出到 C:\zw\tmp\wpr-retire）
+  正在确定要还原的项目…
+  已还原 C:\zw\tmp\wpr-retire\windows\Core\Dsh.Core\Dsh.Core.csproj (用时 112 毫秒)。
+  已还原 C:\zw\tmp\wpr-retire\windows\App\Dsh.App.csproj (用时 1.74 秒)。
+  Dsh.Core -> C:\zw\tmp\wpr-retire\windows\Core\Dsh.Core\bin\x64\Debug\net10.0\Dsh.Core.dll
+  Dsh.App -> C:\zw\tmp\wpr-retire\windows\App\bin\x64\Debug\net10.0-windows10.0.19041.0\DshAnywhere.dll
+
+已成功生成。
+    0 个警告
+    0 个错误
+
+已用时间 00:00:24.46

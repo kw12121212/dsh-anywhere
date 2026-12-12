@@ -1,0 +1,17 @@
+命令：dotnet test windows/Core --filter 'FullyQualifiedName~ChatOutboxRulesTests|FullyQualifiedName~AppSourceWiringTests|FullyQualifiedName~NativePrefs_IgnoresTheRetiredOfficeToggleKey'
+正常：Passed!  - Failed: 0, Passed: 8, Skipped: 0, Total: 8
+
+改坏验证（在 /tmp/wpr-mut 副本里做，worktree 未改；过滤 AppSourceWiringTests 与 NativePrefs_IgnoresTheRetiredOfficeToggleKey 共 3 个用例）：
+变异 A：在 windows/App/UnifiedComposerControl.cs 植入 private void Guarded(Action) 与 private bool Guarded(Func<bool>) 一对同名重载
+  Failed Dsh.Core.Tests.AppSourceWiringTests.AppSource_HasNoSameNameActionAndFuncBoolOverloads
+   Assert.Empty() Failure: Collection was not empty
+  Failed!  - Failed: 1, Passed: 2, Total: 3
+恢复 A：Passed!  - Failed: 0, Passed: 3, Total: 3
+变异 B：NativePrefs.cs 换回 ef37f0b 的实现（读取并写出 pixelOfficeEnabled）
+  Failed Dsh.Core.Tests.TeamSidebarNoticesTests.NativePrefs_IgnoresTheRetiredOfficeToggleKey
+   Assert.Equal() Failure: Values differ
+   Expected: NativePrefs { ..., PixelOfficeEnabled = False }
+   Actual:   NativePrefs { ..., PixelOfficeEnabled = True }
+  Failed!  - Failed: 1, Passed: 2, Total: 3
+恢复 B：Passed!  - Failed: 0, Passed: 3, Total: 3
+另：SameNameOverloadScan_FlagsASyntheticViolation 以内嵌违规样本断言扫描命中，自身即为能失败的自测。
