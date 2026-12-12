@@ -1,0 +1,102 @@
+// @vitest-environment happy-dom
+import { render } from 'preact'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ChatPanel } from './ChatPanel'
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10))
+
+afterEach(() => {
+  render(null, document.body)
+  document.body.innerHTML = ''
+  delete (window as { dshPixel?: unknown }).dshPixel
+})
+
+describe('ChatPanel（electron-office-chat-core）', () => {
+  it('加载消息、渲染轮次事件系统行、发送清空输入框、失败后手动重试复用 requestId 且不自动重发', async () => {
+    const calls: { endpoint: string; payload: Record<string, unknown> }[] = []
+    let failSend = true
+    const mockCall = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      calls.push({ endpoint, payload })
+      if (endpoint === 'room-chat') {
+        return {
+          ok: true,
+          value: {
+            roomId: 'r1',
+            items: [
+              { id: 'm1', kind: 'bot', botId: 'b1', text: 'ready', time: 100 },
+              { id: 'e1', kind: 'event', event: 'done', time: 101 }
+            ],
+            cursor: null
+          }
+        }
+      }
+      if (endpoint === 'send') {
+        if (failSend) return { ok: false, reason: 'unavailable', error: 'net' }
+        return { ok: true, value: {} }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    const roster = new Map([['b1', { name: 'Alpha', color: 'blue' }]])
+    render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} />, document.body)
+    await flush()
+
+    expect(document.body.querySelectorAll('[data-testid="chat-msg-row"]')).toHaveLength(1)
+    expect(document.body.querySelector('[data-testid="chat-event-row"]')?.textContent).toBe('Round completed')
+
+    const input = document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+    input.value = 'hello room'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(input.value).toBe('')
+
+    const retryBtn = document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement
+    expect(retryBtn).toBeTruthy()
+    const sendCalls1 = calls.filter((c) => c.endpoint === 'send')
+    expect(sendCalls1).toHaveLength(1)
+    const firstReqId = sendCalls1[0]!.payload.requestId
+
+    // 手动重试复用同一 requestId
+    failSend = false
+    retryBtn.click()
+    await flush()
+    const sendCalls2 = calls.filter((c) => c.endpoint === 'send')
+    expect(sendCalls2).toHaveLength(2)
+    expect(sendCalls2[1]!.payload.requestId).toBe(firstReqId)
+  })
+
+  it('私聊命令栏支持运行统计与 Bot 间消息，只读宿主禁用输入', async () => {
+    const mockCall = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'chat') return { ok: true, value: { sessionId: 'b1', items: [], cursor: null } }
+      if (endpoint === 'run-stats') {
+        return {
+          ok: true,
+          value: {
+            sessionStats: { turns: 2, steps: 4, llmMs: 100, toolMs: 50 },
+            tokenUsage: { uncachedInputTokens: 10, outputTokens: 20, cacheReadTokens: 0 }
+          }
+        }
+      }
+      if (endpoint === 'exchange') {
+        return { ok: true, value: [{ id: 'x1', from: 'A', to: 'B', text: 'hi' }] }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" title="Bot 1" readOnly={true} roster={new Map()} />, document.body)
+    await flush()
+
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).disabled).toBe(true)
+    ;(document.body.querySelector('[data-testid="chat-stats-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(document.body.querySelector('[data-testid="chat-stats-drawer"]')?.textContent).toContain('2 / 4')
+
+    ;(document.body.querySelector('[data-testid="chat-exchange-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(document.body.querySelector('[data-testid="chat-exchange-drawer"]')?.textContent).toContain('A → B')
+  })
+})
