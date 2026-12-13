@@ -314,7 +314,8 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
   const fake = new FakeDsh()
   await fake.start()
   const team = {
-    bots: [{ id: 'bot-idle', name: 'IdleBot', color: 'green', sessionId: 'sess-idle-1', parts: ['sess-idle-1'] }],
+    // 0.4.7 真实形态：parts 只列旧分段，不含当前段 sess-idle-1
+    bots: [{ id: 'bot-idle', name: 'IdleBot', color: 'green', sessionId: 'sess-idle-1', parts: ['sess-idle-0'] }],
     rooms: [{ id: 'room-idle', name: 'Idle Room', sectionId: 'sec-1', members: ['bot-idle'] }],
     sections: [{ id: 'sec-1', name: 'Floor 1' }],
     agents: [],
@@ -331,9 +332,10 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
   }
   fake.setTeam(team as unknown as Parameters<FakeDsh['setTeam']>[0])
   // 0.4.7 真实形态：chat 应答 cursor 为 {part, beforeSeq} 对象，原样回传 chat {botId, cursor} 翻到更早
-  const earlierCursor = { part: 2, beforeSeq: 593 }
+  const earlierCursor = { part: 1, beforeSeq: 593 }
   fake.setChatResponse({ sessionId: 'sess-idle-1', items: [{ id: 'm-new', kind: 'bot', botId: 'bot-idle', text: 'newest reply', seq: 605 }], cursor: earlierCursor })
   fake.setChatEarlierResponse({ sessionId: 'sess-idle-1', items: [{ id: 'm-old', kind: 'bot', botId: 'bot-idle', text: 'older reply', seq: 272 }], cursor: null })
+  fake.setChatPartResponse(0, { sessionId: 'sess-idle-1', items: [{ id: 'm-part0', kind: 'bot', botId: 'bot-idle', sessionId: 'sess-idle-0', text: 'part one reply', seq: 40 }], cursor: null })
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && k !== 'ELECTRON_RENDERER_URL') env[k] = v
@@ -367,6 +369,13 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
     await expect(page.getByTestId('pixel-chat')).toContainText('older reply')
     const pageReq = fake.apiRequests.find((r) => r.endpoint === 'chat' && r.payload?.cursor !== undefined)
     expect(pageReq?.payload).toEqual({ botId: 'bot-idle', cursor: earlierCursor })
+    // 分段选择器：旧分段 + 当前段共 2 项，默认最新；选第 1 段按 cursor {part: 0} 查看该段
+    const partSelect = page.getByTestId('chat-part-select')
+    await expect(partSelect.locator('option')).toHaveCount(2)
+    await expect(partSelect).toHaveValue('1')
+    await partSelect.selectOption('0')
+    await expect(page.getByTestId('pixel-chat')).toContainText('part one reply')
+    expect(fake.apiRequests.filter((r) => r.endpoint === 'chat').at(-1)?.payload).toEqual({ botId: 'bot-idle', cursor: { part: 0 } })
     await page.getByTestId('chat-stats-btn').click()
     await expect.poll(() => fake.apiRequests.some((r) => r.endpoint === 'run-stats')).toBe(true)
     expect(fake.apiRequests.find((r) => r.endpoint === 'run-stats')?.payload?.botId).toBe('bot-idle')
@@ -379,6 +388,9 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
     await page.getByTestId('chat-send-btn').click()
     await expect.poll(() => fake.apiRequests.some((r) => r.endpoint === 'send')).toBe(true)
     const sendReq = fake.apiRequests.find((r) => r.endpoint === 'send')
+    // 在旧分段视图里发送：仍发往当前会话，并回到最新分段
+    expect(sendReq?.payload?.sessionId).toBe('sess-idle-1')
+    await expect(partSelect).toHaveValue('1')
     expect(sendReq?.payload?.images).toEqual(['img-staged-1'])
     expect(sendReq?.payload?.files).toEqual(['file-staged-1'])
     expect(fake.apiRequests.some((r) => r.endpoint === 'steer')).toBe(false)

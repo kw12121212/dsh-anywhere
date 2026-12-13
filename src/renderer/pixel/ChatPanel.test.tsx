@@ -195,4 +195,44 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     expect(chatPayloads).toEqual([{ botId: 'b1' }, { botId: 'b1', cursor }])
     expect(mockCall.mock.calls.some((c) => c[0] === 'earlier')).toBe(false)
   })
+
+  it('分段选择器列出旧分段加当前段，选旧段按 cursor {part} 查看，发送仍发往当前会话并回到最新段（fix-electron-part-view）', async () => {
+    const calls: { endpoint: string; payload: Record<string, unknown> }[] = []
+    const mockCall = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      calls.push({ endpoint, payload })
+      if (endpoint === 'chat') {
+        const part = (payload.cursor as { part?: number } | undefined)?.part
+        const text = part === 0 ? 'from part one' : 'latest part'
+        return { ok: true, value: { sessionId: 'cur', items: [{ id: `m-${part ?? 'cur'}`, kind: 'bot', text, seq: 1 }], cursor: null } }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(
+      <ChatPanel lang="en" mode="chat" targetId="b1" sessionId="cur" parts={['p0', 'p1']} title="Bot 1" readOnly={false} roster={new Map()} />,
+      document.body
+    )
+    await flush()
+    const select = document.body.querySelector('[data-testid="chat-part-select"]') as HTMLSelectElement
+    expect(select).not.toBeNull()
+    expect(select.querySelectorAll('option').length).toBe(3)
+    expect(select.value).toBe('2')
+
+    select.value = '0'
+    select.dispatchEvent(new Event('change'))
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'chat').at(-1)?.payload).toEqual({ botId: 'b1', cursor: { part: 0 } })
+    expect(document.body.textContent).toContain('from part one')
+
+    const input = document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+    input.value = 'hi'
+    input.dispatchEvent(new Event('input'))
+    await flush()
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(calls.find((c) => c.endpoint === 'send')?.payload.sessionId).toBe('cur')
+    expect(calls.filter((c) => c.endpoint === 'chat').at(-1)?.payload).toEqual({ botId: 'b1' })
+    expect(select.value).toBe('2')
+  })
 })
