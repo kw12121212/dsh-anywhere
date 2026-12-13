@@ -30,7 +30,7 @@ milestones:
   electron-office-remediation:
     title: Electron 像素版（DSH Office）：纠偏补齐与真切换验收
     path: roadmap/milestones/electron-office-remediation.yaml
-    status: proposed
+    status: complete
   android-pixel-office:
     title: Android：像素办公室
     path: roadmap/milestones/android-pixel-office.yaml

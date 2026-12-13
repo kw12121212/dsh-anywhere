@@ -39,7 +39,7 @@ dependencies:
 risks:
   - chat 7 个未接入组件与 manage 7 组表单工作量大，必须按单写者串行拆分并逐条过铁匠方案预审与副脑实现评审
   - cutover 删除 remote-view 后失去远程网页兜底，必须在 chat 接线与 manage UI 全部在真实 0.4.7 远端验收通过后再执行
-status: proposed
+status: complete
 notes:
   - 2026-12-13 方案 A 纠偏新建：不改写已归档历史，按 chat-rich-wiring → chat-ops-wiring → manage-core-ui → manage-tools-ui → settings-ui → cutover-finish → about-ui → dist-verify 串行补齐，完成后再进入 Android app 侧补齐。
 details: 执行顺序（单写者串行，每条均走 架构师方案→铁匠预审→程序员实现→副脑评审）：electron-office-chat-rich-wiring → electron-office-chat-ops-wiring → electron-office-manage-core-ui → electron-office-manage-tools-ui → electron-office-settings-ui → electron-office-cutover-finish → electron-office-about-ui → electron-office-dist-verify。
