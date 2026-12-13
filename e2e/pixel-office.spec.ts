@@ -7,7 +7,6 @@ import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 
 // 像素办公室开发期入口（electron-layout-security：pixel-dev-entry-gated、dsbot-requests-main-process-only、
 // dsbot-ipc-generated-whitelist、pixel-renderer-preload-separate）。每个测试使用独立的临时 userData。
-const PIXEL_ARG = '--dsh-pixel-office'
 const PIXEL_URL = 'app://local/pixel.html'
 
 let userDataDir: string
@@ -46,7 +45,7 @@ function launchEnv(): Record<string, string> {
 }
 
 async function launch(extra: string[]): Promise<ElectronApplication> {
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`, ...extra], env: launchEnv() })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`, ...extra], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir } })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app }) => app.getPath('userData')))).toBe(realpathSync(userDataDir))
   return launched
@@ -64,19 +63,19 @@ async function findPage(match: (url: string) => boolean): Promise<Page> {
 }
 
 async function pixelPage(): Promise<Page> {
-  await launch([PIXEL_ARG])
+  await launch([])
   return findPage((url) => url === PIXEL_URL)
 }
 
 const status = (page: Page) => page.getByTestId('connection-status')
 
-test.describe('像素办公室开发期入口', () => {
-  test('不带开发期参数时主窗口仍为既有本地页面与远程外壳流程', async () => {
+test.describe('像素办公室主窗口入口', () => {
+  test('无任何开发期参数时主窗口直接加载像素办公室且挂像素 preload', async () => {
     const launched = await launch([])
-    const local = await findPage((url) => url === 'app://local/index.html')
-    await expect(local.locator('#unconfigured')).toBeVisible()
-    expect(launched.windows().some((p) => p.url() === PIXEL_URL)).toBe(false)
-    expect(await local.evaluate(() => 'dshPixel' in window)).toBe(false)
+    const pixel = await findPage((url) => url === PIXEL_URL)
+    await expect(status(pixel)).toHaveAttribute('data-status', 'unconfigured')
+    expect(launched.windows().some((p) => p.url() === 'app://local/index.html')).toBe(false)
+    expect(await pixel.evaluate(() => ['dshPixel' in window, 'dsh' in window])).toEqual([true, false])
   })
 
   test('未配置时显示未配置；经设置保存带 token 的地址后由主进程换取会话并在线', async () => {

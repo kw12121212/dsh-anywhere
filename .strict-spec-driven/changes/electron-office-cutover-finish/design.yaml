@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-cutover-finish
+approach:
+  - 首启旧配置只读导入：修正 src/main/legacy-import.ts 读取真实键名 parsed.harnessURL（原误读 harnessUrl）并换真格式夹具；legacyDirs 按平台定位旧 productName 'DSH Anywhere' 与开发期/Go 版 'dsh-anywhere' 目录并排除当前 userData；仅在 loadConfig() 返回 missing 时、于 connection.start() 之前触发（invalid 照旧提示「已有配置无效」绝不覆盖）；仅导入合法 URL，绝不复制 Cookies、Partitions 或其他状态。
+  - e2e 隔离与迁移：e2e 通过将 XDG_CONFIG_HOME 指向临时目录隔离本机真实 ~/.config/dsh-anywhere；不复制 cookie 锁定三项可判定断言（旧目录放 Cookies 与 Partitions/ -> 新 userData 无这些文件、persist:dsh 无 cookie、旧目录前后哈希不变）；移除 6 个像素 e2e 中全部 12 处 --dsh-pixel-office；4 个旧 e2e 逐条处置（保留中文菜单/复制粘贴/安全 webPreferences/CSP/单实例/窗口状态/关于菜单/关闭主窗口即退出/设置窗口取消与保存失败，其余按老板拍板后的 delta-spec 改写或退役）；从 scripts/pixel-reachability.mts 删除 legacy-import.ts（待接线 3 -> 2）。
+  - 删除与迁移：按 2A 删除 17 个远程链路文件（src/main/{remote-view,pixel-entry,navigation-policy,navigator,probe,permissions,settings-policy}.{ts,test.ts} 及 src/renderer/src/{reasons.ts,reasons.test.ts,local-pages.test.ts}），精简 view-state.ts、移除 createRemoteViewOptions 与 registerLocalPageIpc 废除项及诊断 remote 崩溃类型；将 PIXEL_OFFLINE_SIM_ARG 与 pixelOfflineSimEnabled 迁移至 src/main/pixel-channels.ts（原 4 用例迁至 pixel-channels.test.ts），src/preload/pixel.ts 继续 import；src/main/index.ts 无条件加载像素办公室主窗口，保留 settings-window.ts 与 src/preload/index.ts。
+decisions:
+  decouple-preload-offline-sim:
+    decision: 删除 pixel-entry.ts 后，将 PIXEL_OFFLINE_SIM_ARG 与 pixelOfflineSimEnabled 迁移至 src/main/pixel-channels.ts，原 4 个单测用例同步迁至 pixel-channels.test.ts，preload/pixel.ts 继续从 ../main/pixel-channels import
+    rationale: 保留 !app.isPackaged && --dsh-test-offline-sim 离线模拟门控的全部 4 个单测用例，且避免在 preload 中复制常量。
+  cutover-spec-and-dead-code-policy:
+    decision: 按老板拍板 1A+2A：经 8 份 delta-spec 退役/改写旧远程壳主 spec 并新增首启与旧配置导入规则；删除 navigator.ts/probe.ts/permissions.ts/settings-policy.ts（及单测）与 createRemoteViewOptions/旧本地页废除视图/remote 崩溃类型，Electron 错误态上报改挂到像素连接状态，同步退役 4 条远程视图 tech 规则
+    rationale: 原生 macOS/Windows/Android 均有独立主 spec 不依赖 Electron 远程壳 spec；删除残留死代码避免 pixel-reachability 孤儿报红，错误态上报改挂像素连接状态保持诊断闭环。
+  config-invalid-snapshot-path:
+    decision: 'ConnectionSnapshot 新增可选布尔字段 configInvalid?: boolean（不改既有 ConnectionStatus 枚举），index.ts loadBase 遇 invalid 时置 true，status.ts 在 unconfigured && configInvalid 时显示中英文「已有配置无效」并提供打开设置入口'
+    rationale: 复用既有 ConnectionStatus 枚举不破坏现有消费者与 tech 形态，同时让像素页精确区分「未配置」与「已有配置无效」且不触发旧配置静默覆盖。
+  probe-removal-and-type-migration:
+    decision: '删除 probe.ts 后：删除仅服务错误页的 renderer/src/reasons.ts、reasons.test.ts、local-pages.test.ts；view-state.ts 仅保留设置窗口所需最小状态并移除 FailureReason 引用；DsbotConnection 在 fail() 与重连路径新增 onError(reason: FailureReason) 回调，diagnostics.ts 的 recordLoadError 改接 dsbot/api.ts 的真实 FailureReason（auth-expired、forbidden-host、network、server-error、path-defect）并更新 diagnostics.test.ts'
+    rationale: 彻底消除 probe.ts 删除后的断裂引用与孤儿文件；通过 DsbotConnection.onError 直接传递真实 FailureReason（auth-expired 对应 auth-expired、forbidden-host 对应 forbidden-host、reconnecting 对应 network/server-error/path-defect），保持诊断错误态按原因分类闭环。
+  e2e-xdg-config-isolation:
+    decision: 全部 11 份 e2e/*.spec.ts 在 electron.launch 统一传入 XDG_CONFIG_HOME 指向独立临时目录，防止任一用例读到本机真实 ~/.config/dsh-anywhere
+    rationale: 切换后所有启动路径均执行首启旧配置探测，统一 XDG_CONFIG_HOME 隔离并由门禁命令 test -z "$(grep -L XDG_CONFIG_HOME e2e/*.spec.ts)" 锁定。
+alternatives: []
+risks:
+  - 改写 4 个既有 e2e 时可能漏测无旗标启动或误删设置窗口验证
+  - 删除 remote-view 后可能残留未清理的引用导致 typecheck/build 失败

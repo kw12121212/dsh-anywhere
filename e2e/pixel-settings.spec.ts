@@ -123,8 +123,9 @@ async function openSettingsSession(options: { readOnly?: boolean; withRecoveryAn
   env['LANG'] = 'zh_CN.UTF-8'
   env['LC_ALL'] = 'zh_CN.UTF-8'
 
+  env['XDG_CONFIG_HOME'] = userDataDir
   const app = await electron.launch({
-    args: ['.', '--dsh-pixel-office', `--user-data-dir=${userDataDir}`],
+    args: ['.', `--user-data-dir=${userDataDir}`],
     env
   })
   const mainStd: string[] = []

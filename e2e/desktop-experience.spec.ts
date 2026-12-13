@@ -51,6 +51,7 @@ async function launch(): Promise<Page> {
       env[key] = value
     }
   }
+  env['XDG_CONFIG_HOME'] = userDataDir
   const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
   app = launched
   // macOS 会把 /var/folders 规范化成 /private/var/folders，两侧都按真实路径比较。
@@ -174,29 +175,17 @@ test.describe('单实例（single-instance）', () => {
     }
   })
 
-  test('再次启动后主窗口仍显示 harness 页面，配置与窗口状态不被改写', async () => {
+  test('再次启动后主窗口仍显示像素办公室页面，配置与窗口状态不被改写', async () => {
     await fake.start()
     saveConfig(fake.baseURL)
     const page = await launch()
-    // 等应用自身初始导航结束（无 cookie 时显示重新认证页），再建立 dsh 会话。
-    await expect(page.locator('#reauth')).toBeVisible()
-    await running().evaluate(async ({ webContents }, target) => {
-      const remote = webContents.getAllWebContents().find((w) => !w.getURL().startsWith('app://'))
-      await remote?.loadURL(target)
-    }, `${fake.baseURL}?token=${VALID_TOKEN}`)
-    const remoteURL = async (): Promise<string> =>
-      running().evaluate(({ webContents }) => {
-        const remote = webContents.getAllWebContents().find((w) => !w.getURL().startsWith('app://'))
-        return remote?.getURL() ?? ''
-      })
-    await expect.poll(remoteURL).toBe(fake.baseURL)
+    expect(page.url()).toBe('app://local/pixel.html')
     const configBefore = readFileSync(configPath(), 'utf8')
 
     expect(await launchSecondInstance()).toBe(0)
 
     await expect.poll(async () => (await mainWindow()).count).toBe(1)
-    // 远程视图仍显示同一地址，没有重新加载或回到本地初始化界面。
-    await expect.poll(remoteURL).toBe(fake.baseURL)
+    expect(page.url()).toBe('app://local/pixel.html')
     expect(readFileSync(configPath(), 'utf8')).toBe(configBefore)
   })
 })

@@ -10,7 +10,6 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 
-const PIXEL_ARG = '--dsh-pixel-office'
 const PIXEL_URL = 'app://local/pixel.html'
 
 interface ManageSession {
@@ -73,7 +72,8 @@ async function openManageSession(
     env.LC_ALL = options.langEnv
   }
 
-  const app = await electron.launch({ args: ['.', PIXEL_ARG, `--user-data-dir=${userDataDir}`], env })
+  env.XDG_CONFIG_HOME = userDataDir
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined
     await expect.poll(() => ((found = app.windows().find((p) => match(p.url()))), found !== undefined)).toBe(true)

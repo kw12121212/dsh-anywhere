@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: load-failure
+operations:
+  ADDED: {}
+  MODIFIED: {}
+  REMOVED:
+    unreachable-error-page:
+      reason: 老板拍板 1A：Electron 像素版断连与离线由 pixel-office-offline-hint 承接，不再显示本地错误页。
+    retry-recovers:
+      reason: 老板拍板 1A：Electron 像素版重试恢复由像素办公室连接状态与 retry 承接。
+    http-errors-pass-through:
+      reason: 老板拍板 1A：已删除远程视图，不再存在 502 远程页面透传。
+    connecting-indicator:
+      reason: 老板拍板 1A：连接中指示由像素办公室状态条承接，不再使用独立连接中本地页。

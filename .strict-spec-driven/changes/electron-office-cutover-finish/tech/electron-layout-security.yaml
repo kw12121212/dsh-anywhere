@@ -1,0 +1,35 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: electron-layout-security
+operations:
+  ADDED: {}
+  MODIFIED:
+    pixel-renderer-preload-separate:
+      strength: MUST
+      statement: 像素办公室页面使用独立的 preload，封闭清单只暴露 13 个接口：dsbot-ipc-generated-whitelist 允许的白名单调用（call）、连接控制（getSnapshot、onSnapshot、retry、openSettings）、只读数据订阅（onTeam、onNotices，仅由主进程主动推送）、本地未读标记（markRead）、主进程受控文件读取（fetchFile，经 persist:dsh 会话分区且拒跨源跳转）、以及 4 个本地离线存储接口（offlineEnqueue、offlineListQueue、offlineSearch、offlineClearCache）；只读数据订阅只读、单向、无参数、不触发端点调用，写能力一律不得经此暴露；允许本地未读标记：仅写本地状态文件、不触发端点调用、参数经主进程校验；上述 4 个离线接口仅操作主进程 userData 下按源隔离的本地离线库，offlineEnqueue 只写本地离线队列、恢复在线后由主进程经白名单 send 端点补发，不构成绕过白名单的写能力外泄；测试专用离线模拟开关（offlineSetSimulated）不得进入正式产品暴露面，仅允许在未打包且显式携带测试启动参数（--dsh-test-offline-sim）时注册与暴露；设置窗口的 preload 暴露面不因像素页扩大，像素页也拿不到既有 dsh 对象。
+      rationale: 补齐 chat-rich-wiring 新增的 fetchFile 与 chat-ops-wiring 新增的 4 个离线接口到封闭清单，保留原有全部只读订阅、禁写能力外泄与 markRead 限定约束：离线缓存/队列 SQLite 必须留在主进程（渲染层无 Node/文件系统权限），offlineEnqueue 仅入本地队列并由主进程走白名单 send 补发；测试专用 offlineSetSimulated 若在正式产品暴露会让页面任意拦截 persist:dsh 全部请求，必须以未打包+测试启动参数门控。electron-office-cutover-finish 同步移除已退役的远程视图与开发期门控表述，主窗口固定加载像素办公室 preload，设置窗口保留独立 preload。
+      enforcement:
+        method: test
+        detail: e2e 断言像素页 window 上无既有 dsh 对象、设置窗口没有 dshPixel 对象；审查 electron.vite.config 的 preload 入口与主窗口固定使用的像素 preload 路径；默认（无 --dsh-test-offline-sim）以排序后的精确数组断言像素页暴露面恰为 13 个接口（call、fetchFile、getSnapshot、markRead、offlineClearCache、offlineEnqueue、offlineListQueue、offlineSearch、onNotices、onSnapshot、onTeam、openSettings、retry，不含 offlineSetSimulated），且 markRead 传非法或未知 id 被拒、不产生 DS-Bot 请求；仅在未打包且带 --dsh-test-offline-sim 时才额外暴露 offlineSetSimulated。
+    dsbot-requests-main-process-only:
+      strength: MUST
+      statement: Electron 访问 DS-Bot 的全部请求（POST /api/bot、GET /api/bot/feed 与 launch-token 换取会话）只能在主进程经 Electron net 与 persist:dsh 会话分区发出；渲染页与 preload 不得发起 DS-Bot 请求，也不得收到 dsh-auth cookie、launch-token 或带凭据的原始地址；主进程发出的请求使用受信 Host 且不带 Origin，返回给渲染页与写入日志的错误只用固定哨兵文本。
+      rationale: roadmap 已确认（2026-12-12）的 ipc-api-boundary：cookie 留在主进程会话分区才能满足 tech/dsbot-api 的 auth-cookie-and-host 与 security-secrets 的 no-input-echo-errors；继续使用 persist:dsh 分区隔离主进程 DS-Bot 会话，不出现第二个凭据来源。electron-office-cutover-finish 同步移除已退役的远程视图与开发期入口表述。
+      enforcement:
+        method: test
+        detail: 连接层单测断言请求构造不含 Origin、地址按 exact-path-construction 拼接、错误不含 token；e2e 不带开发期参数直进像素主窗口连 fake dsh，断言 fake dsh 收到的请求无 Origin 且渲染页 document.cookie 与暴露的 API 中取不到 cookie 或 token。
+  REMOVED:
+    remote-view-navigation-policy:
+      reason: electron-office-cutover-finish 已删除 src/main/remote-view.ts 与 src/main/navigation-policy.ts，Electron 主窗口不再挂载远程 WebContentsView，本导航策略规则正式退役。
+    pixel-dev-entry-gated:
+      reason: electron-office-cutover-finish 已删除 src/main/pixel-entry.ts，Electron 主窗口无条件直接加载像素办公室，不再使用 --dsh-pixel-office 开发期门控，本规则正式退役。
+    remote-content-no-preload:
+      reason: 老板拍板 2A：electron-office-cutover-finish 已删除远程视图与全部远程链路文件，不再加载远程网页内容，本规则正式退役。
+    serialize-navigation-effects:
+      reason: 老板拍板 2A：electron-office-cutover-finish 已删除 src/main/navigator.ts 与远程导航链路，本规则正式退役。
+    remote-session-permissions-deny:
+      reason: 老板拍板 2A：electron-office-cutover-finish 已删除 src/main/permissions.ts 与远程视图，本规则正式退役。
+    window-bound-controller-disposal:
+      reason: 老板拍板 2A：electron-office-cutover-finish 已删除 src/main/navigator.ts 与窗口绑定远程导航控制器，本规则正式退役。

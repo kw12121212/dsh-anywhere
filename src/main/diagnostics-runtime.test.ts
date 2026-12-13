@@ -57,8 +57,8 @@ describe('DiagnosticsRuntime', () => {
   it('未配置端点时零行为：不落盘、不发送', () => {
     const h = setup(null)
     h.runtime.reportCrashSync('main', new Error('boom'))
-    h.runtime.reportRenderCrash({ type: 'remote', reason: 'oom', exitCode: 5 })
-    h.runtime.recordLoadError('refused', 'https://a.example.test/')
+    h.runtime.reportRenderCrash({ type: 'main', reason: 'oom', exitCode: 5 })
+    h.runtime.recordLoadError('network', 'https://a.example.test/')
     expect(h.queue.load()).toHaveLength(0)
     return h.runtime.flush().then(() => {
       expect(h.sent).toHaveLength(0)
@@ -80,16 +80,19 @@ describe('DiagnosticsRuntime', () => {
     expect(h.queue.load()).toHaveLength(0)
   })
 
-  it('错误态同会话同原因只落盘一份；渲染崩溃独立成报', async () => {
+  it('错误态同会话同原因只落盘一份；渲染崩溃独立成报（electron-pixel-connection-error-one-report）', async () => {
     const h = setup()
-    h.runtime.recordLoadError('refused', 'https://a.example.test/')
-    h.runtime.recordLoadError('refused', 'https://a.example.test/')
-    h.runtime.recordLoadError('timeout', 'https://a.example.test/')
-    h.runtime.reportRenderCrash({ type: 'remote', reason: 'oom', exitCode: 5 })
+    h.runtime.recordLoadError('network', 'https://a.example.test/')
+    h.runtime.recordLoadError('network', 'https://a.example.test/')
+    h.runtime.recordLoadError('auth-expired', 'https://a.example.test/')
+    h.runtime.recordLoadError('forbidden-host', 'https://a.example.test/')
+    h.runtime.recordLoadError('server-error', 'https://a.example.test/')
+    h.runtime.recordLoadError('path-defect', 'https://a.example.test/')
+    h.runtime.reportRenderCrash({ type: 'main', reason: 'oom', exitCode: 5 })
     await h.runtime.flush()
-    // 同因只一份：refused 一份 + timeout 一份 + 渲染崩溃一份；可能分多批送达。
+    // 5 种真实 FailureReason 各一份 + 主渲染崩溃一份
     const bodies = h.sent.join('')
-    expect((bodies.match(/"kind":"error"/g) ?? []).length).toBe(2)
+    expect((bodies.match(/"kind":"error"/g) ?? []).length).toBe(5)
     expect(bodies).toContain('"kind":"crash"')
     expect(h.queue.load()).toHaveLength(0)
   })

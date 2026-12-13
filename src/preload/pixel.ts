@@ -1,9 +1,8 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ConnectionSnapshot } from '../main/dsbot/connection'
 import { IPC_WHITELIST } from '../main/dsbot/ipc-whitelist.generated'
-import { PIXEL_CHANNELS } from '../main/pixel-channels'
+import { PIXEL_CHANNELS, PIXEL_OFFLINE_SIM_ARG } from '../main/pixel-channels'
 import type { PixelCallResult, PixelFileResult } from '../main/pixel-channels'
-import { PIXEL_OFFLINE_SIM_ARG } from '../main/pixel-entry'
 
 // 像素办公室页面专用 preload（electron-layout-security/pixel-renderer-preload-separate）：只暴露
 // 由 tech/dsbot-api 登记清单生成的白名单调用、连接快照订阅，以及两条只读数据订阅

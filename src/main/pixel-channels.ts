@@ -1,5 +1,13 @@
 import type { FailureReason } from './dsbot/api'
 
+// 离线模拟测试通道门控：仅在未打包运行且显式携带 --dsh-test-offline-sim 时开启，
+// 正式打包产物与常规运行均不注册该 IPC 通道、也不向像素页暴露 offlineSetSimulated。
+export const PIXEL_OFFLINE_SIM_ARG = '--dsh-test-offline-sim'
+
+export function pixelOfflineSimEnabled(isPackaged: boolean, argv: readonly string[]): boolean {
+  return !isPackaged && argv.includes(PIXEL_OFFLINE_SIM_ARG)
+}
+
 // 像素办公室页面与主进程之间的 IPC 通道（主进程处理函数见 pixel-ipc.ts，页面侧暴露见 src/preload/pixel.ts）。
 export const PIXEL_CHANNELS = {
   call: 'pixel:call',

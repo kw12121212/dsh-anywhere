@@ -20,7 +20,7 @@ export function readLegacyHarnessUrl(legacyDirs: readonly string[]): LegacyImpor
     try {
       const raw = readFileSync(configPath, 'utf8')
       const parsed = JSON.parse(raw) as Record<string, unknown>
-      const url = typeof parsed?.harnessUrl === 'string' ? parsed.harnessUrl.trim() : ''
+      const url = typeof parsed?.harnessURL === 'string' ? parsed.harnessURL.trim() : ''
       if (url) {
         const clean = normalizeHarnessURL(url)
         return { harnessUrl: clean, sourcePath: configPath }

@@ -10,6 +10,8 @@ interface Strings {
   title: string
   statusLabel: Record<ConnectionStatus, string>
   statusDetail: Record<ConnectionStatus, string>
+  configInvalidLabel: string
+  configInvalidDetail: string
   versionHint: (dsBot: string, dsh: string) => string
   legacy: string
   counts: { bots: string; rooms: string; sections: string; agents: string }
@@ -37,6 +39,8 @@ export const STRINGS: Record<Lang, Strings> = {
       'auth-expired': 'DSH 会话已失效。请在 DSH 主机上运行 dsh-url 获取新地址，然后在设置中粘贴并保存。',
       'forbidden-host': 'DSH 拒绝了本次请求的 Host 或 Origin，请确认设置中的地址与 DSH 的受信主机一致。'
     },
+    configInvalidLabel: '已有配置无效',
+    configInvalidDetail: '已保存的配置文件损坏或地址无效，请在设置中重新输入有效的 harness 地址。',
     versionHint: (dsBot, dsh) => `远端版本 DS-Bot ${dsBot}、dsh ${dsh} 与已测版本不同，部分功能可能不可用。`,
     legacy: '此远端版本不支持能力握手，新能力不可用。',
     counts: { bots: 'Bot', rooms: '群', sections: '分组', agents: 'Agent' },
@@ -62,6 +66,8 @@ export const STRINGS: Record<Lang, Strings> = {
       'auth-expired': 'The DSH session has expired. Run dsh-url on the DSH host to get a new address, then paste it in Settings and save.',
       'forbidden-host': 'DSH rejected the Host or Origin of this request. Make sure the address in Settings matches the trusted host of DSH.'
     },
+    configInvalidLabel: 'Saved configuration is invalid',
+    configInvalidDetail: 'The saved configuration is corrupted or invalid. Open Settings to enter a valid harness address.',
     versionHint: (dsBot, dsh) => `The remote runs DS-Bot ${dsBot} and dsh ${dsh}, which differ from the tested versions. Some features may be unavailable.`,
     legacy: 'This remote version does not support the capability handshake. New features are unavailable.',
     counts: { bots: 'Bots', rooms: 'Rooms', sections: 'Sections', agents: 'Agents' },
@@ -129,13 +135,14 @@ export function statusView(snapshot: ConnectionSnapshot, lang: Lang): StatusView
     const value = snapshot.counts[key]
     return value === null ? [] : [{ label: s.counts[key], value }]
   })
+  const isInvalid = snapshot.status === 'unconfigured' && snapshot.configInvalid === true
   return {
     title: s.title,
     statusName: s.statusName,
-    label: s.statusLabel[snapshot.status],
+    label: isInvalid ? s.configInvalidLabel : s.statusLabel[snapshot.status],
     icon: ICON[snapshot.status],
-    tone: TONE[snapshot.status],
-    detail: s.statusDetail[snapshot.status],
+    tone: isInvalid ? 'bad' : TONE[snapshot.status],
+    detail: isInvalid ? s.configInvalidDetail : s.statusDetail[snapshot.status],
     versionHint: snapshot.versionHint === null ? null : s.versionHint(snapshot.versionHint.dsBot ?? '?', snapshot.versionHint.dsh ?? '?'),
     legacy: snapshot.status === 'online' && snapshot.capabilityMode === 'legacy' ? s.legacy : null,
     counts,

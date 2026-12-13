@@ -5,7 +5,6 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 
-const PIXEL_ARG = '--dsh-pixel-office'
 const PIXEL_URL = 'app://local/pixel.html'
 
 interface SessionHandle {
@@ -114,8 +113,8 @@ async function openPixelChat(options: {
   }
 
   const app = await electron.launch({
-    args: ['.', PIXEL_ARG, `--user-data-dir=${userDataDir}`],
-    env
+    args: ['.', `--user-data-dir=${userDataDir}`],
+    env: { ...env, XDG_CONFIG_HOME: userDataDir }
   })
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined
@@ -340,7 +339,7 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && k !== 'ELECTRON_RENDERER_URL') env[k] = v
   }
-  const app = await electron.launch({ args: ['.', PIXEL_ARG, `--user-data-dir=${userDataDir}`], env })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...env, XDG_CONFIG_HOME: userDataDir } })
   try {
     const findWin = async (match: (url: string) => boolean): Promise<Page> => {
       let found: Page | undefined

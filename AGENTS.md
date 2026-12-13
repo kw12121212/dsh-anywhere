@@ -7,7 +7,7 @@ dsh-anywhere 是一个多平台（Windows / macOS / Linux）桌面客户端，�
 ## 技术栈
 
 - Electron + TypeScript（Node.js 22+）
-  - 主进程 / preload / 本地页面位于 `src/main`、`src/preload`、`src/renderer`，由 electron-vite 构建到 `out/`
+  - 主进程 / preload / 本地页面位于 `src/main`、`src/preload`、`src/renderer`，由 electron-vite 构建到 `out/`；主窗口无条件加载像素办公室（DSH Office，`pixel.html`），首次启动时只读导入旧配置中的合法 `harnessURL`（不复制 cookie）
   - electron-builder 打包 Linux 安装包（配置在 `electron-builder.yml`，入口为 npm `dist:linux` script，由 `scripts/dist.mts` 注入版本；macOS 与 Windows 分别由原生脚本承接）
   - 单元测试用 Vitest（`*.test.ts` 与源码同目录），端到端用 Playwright 的 Electron 支持（`e2e/`）
   - 打包等构建期脚本放在 `scripts/`（`.mts`）

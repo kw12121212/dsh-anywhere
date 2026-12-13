@@ -24,6 +24,8 @@ export interface ConnectionSnapshot {
   counts: TeamCounts
   revision: number | string | null
   lastEventAt: number | null
+  /** 已保存的配置文件损坏或非法时为 true（仅 status === 'unconfigured' 时有意义）。 */
+  configInvalid?: boolean
 }
 
 export interface FeedCallbacks {
@@ -41,11 +43,15 @@ export interface FeedHandle {
 export interface ConnectionDeps {
   // loadBase 返回已保存的干净 harness 地址；未配置或配置无效为 null。
   loadBase(): string | null
+  // 可选：当 loadBase 返回 null 时区分「缺失」与「配置无效」。
+  isConfigInvalid?(): boolean
   post(base: string, endpoint: string, payload: unknown, timeoutMs?: number): Promise<ApiResult>
   openFeed(base: string, lastEventId: string | null, callbacks: FeedCallbacks): FeedHandle
   // exchangeToken 以带 token 的原始地址换取会话 cookie；只返回分类结果，不回显地址。
   exchangeToken(raw: string): Promise<{ ok: true } | { ok: false; reason: FailureReason }>
   emit(snapshot: ConnectionSnapshot): void
+  // onError：连接进入错误态（auth-expired / forbidden-host / reconnecting）时回调真实 FailureReason，供诊断上报去重记录。
+  onError?(reason: FailureReason): void
   // onTeam：已合并的团队数据变化时推送（只读、单向；payload 由调用方按白名单构造）。
   onTeam?(state: TeamState): void
   // onNotice：feed 的 notice 事件帧（应用内提醒的数据来源之一）；payload 由调用方按字段白名单构造。
@@ -69,6 +75,7 @@ export class DsbotConnection {
   private state: TeamState | null = null
   private modelsKey: string | null = null
   private lastEventAt: number | null = null
+  private configInvalid = false
   private resumeId: string | null = null
   private attempt = 0
   private feed: FeedHandle | null = null
@@ -113,7 +120,8 @@ export class DsbotConnection {
       versionHint: this.status === 'online' || this.status === 'reconnecting' ? versionHint(this.versions, this.caps) : null,
       counts: teamCounts(this.state),
       revision: typeof this.state?.['revision'] === 'number' || typeof this.state?.['revision'] === 'string' ? this.state['revision'] : null,
-      lastEventAt: this.lastEventAt
+      lastEventAt: this.lastEventAt,
+      ...(this.status === 'unconfigured' && this.configInvalid ? { configInvalid: true } : {})
     }
   }
 
@@ -151,9 +159,11 @@ export class DsbotConnection {
     this.state = null
     this.base = this.deps.loadBase()
     if (this.base === null) {
+      this.configInvalid = Boolean(this.deps.isConfigInvalid?.())
       this.setStatus('unconfigured')
       return
     }
+    this.configInvalid = false
     this.setStatus(this.status === 'reconnecting' ? 'reconnecting' : 'connecting')
     const base = this.base
     const hello = await this.deps.post(base, 'hello', HELLO_PAYLOAD)
@@ -418,7 +428,7 @@ export class DsbotConnection {
     return revisionOf(this.state)
   }
 
-  private retryLater(gen: number): void {
+  private retryLater(gen: number, reason: FailureReason = 'network'): void {
     if (gen !== this.generation) {
       return
     }
@@ -431,6 +441,7 @@ export class DsbotConnection {
     }
     const delay = backoffMs(this.attempt)
     this.attempt += 1
+    this.deps.onError?.(reason)
     this.setStatus('reconnecting')
     this.timer = setTimeout(() => {
       this.timer = null
@@ -448,6 +459,7 @@ export class DsbotConnection {
 
   private fail(reason: FailureReason): void {
     this.halt()
+    this.deps.onError?.(reason)
     this.setStatus(reason === 'auth-expired' ? 'auth-expired' : 'forbidden-host')
   }
 

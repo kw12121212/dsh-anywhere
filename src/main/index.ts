@@ -1,9 +1,9 @@
-import { join } from 'node:path'
+import { join, resolve as resolvePath } from 'node:path'
 import os from 'node:os'
-import { BrowserWindow, Menu, WebContentsView, app, dialog, ipcMain, net, protocol, screen, session, shell } from 'electron'
+import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, screen, session } from 'electron'
 import { ABOUT_TITLE, aboutMessage } from './app-info'
 import { buildMenuTemplate } from './app-menu'
-import { APP_SCHEME, createAppProtocolHandler } from './app-protocol'
+import { APP_HOST, APP_SCHEME, createAppProtocolHandler } from './app-protocol'
 import { warmUpWebGlobals } from './web-globals'
 import { APP_VERSION } from './version'
 import { CONFIG_FILE_NAME, ensurePrivateDir, loadConfig, saveConfig } from './config'
@@ -19,35 +19,20 @@ import { URLValidationError, hasToken, redactURL } from './url-validation'
 import { DsbotConnection } from './dsbot/connection'
 import { exchangeToken, openFeed, post } from './dsbot/transport'
 import type { RequestFactory, TransportRequest } from './dsbot/transport'
-import { PIXEL_CHANNELS } from './pixel-channels'
-import { PIXEL_OFFLINE_SIM_ARG, pixelEntryEnabled, pixelEntryURL, pixelOfflineSimEnabled } from './pixel-entry'
+import { PIXEL_CHANNELS, PIXEL_OFFLINE_SIM_ARG, pixelOfflineSimEnabled } from './pixel-channels'
 import { fetchHarnessFile } from './pixel-file'
 import { registerPixelIpc } from './pixel-ipc'
 import { chatMessagesOf, openOfflineStore, type PixelOfflineStore, type QueuedSendItem } from './pixel-offline'
 import { createUnreadStore, hostKey, knownChatIds, noticePayload, teamPayload } from './pixel-readonly'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
-import { Navigator } from './navigator'
-import { isRemotePermissionAllowed } from './permissions'
-import { probe } from './probe'
-import { attachRemoteView } from './remote-view'
+import { readLegacyHarnessUrl } from './legacy-import'
 import { SESSION_PARTITION } from './session'
-import { shouldOpenRemoteAfterSettingsSave } from './settings-policy'
 import { SettingsWindowManager } from './settings-window'
 import { SingleInstanceActivator } from './single-instance'
-import { IPC_CHANNELS } from './view-state'
 import type { SaveResult } from './view-state'
 import { type Screen, WINDOW_STATE_FILE_NAME, loadWindowState, resolve, saveWindowState } from './window-state'
-import {
-  createMainWindowOptions,
-  createRemoteViewOptions,
-  createSettingsWindowOptions,
-  rendererEntryURL,
-  settingsEntryURL
-} from './window'
+import { createMainWindowOptions, createSettingsWindowOptions, settingsEntryURL } from './window'
 
-let navigator: Navigator | null = null
-// 像素办公室开发期入口（pixel-dev-entry-gated）：只在未打包且带 --dsh-pixel-office 时开启。
-const pixelMode = pixelEntryEnabled(app.isPackaged, process.argv)
 // 离线模拟测试通道门控：仅未打包且显式携带 --dsh-test-offline-sim 时开启。
 const pixelOfflineSimMode = pixelOfflineSimEnabled(app.isPackaged, process.argv)
 let pixelConnection: DsbotConnection | null = null
@@ -146,8 +131,8 @@ function saveFailure(err: unknown): SaveResult {
 }
 
 function createMainWindow(): void {
-  const preload = pixelMode ? '../preload/pixel.js' : '../preload/index.js'
-  const extraArgs = pixelMode && pixelOfflineSimMode ? [PIXEL_OFFLINE_SIM_ARG] : undefined
+  const preload = '../preload/pixel.js'
+  const extraArgs = pixelOfflineSimMode ? [PIXEL_OFFLINE_SIM_ARG] : undefined
   const window = new BrowserWindow(createMainWindowOptions(join(__dirname, preload), extraArgs))
   mainWindow = window
   // 窗口标题固定为应用名，不随本地页面标题变化。
@@ -199,85 +184,10 @@ function createMainWindow(): void {
   local.setWindowOpenHandler(() => ({ action: 'deny' }))
   // 渲染进程崩溃报告（diagnostics-reporting）：进程仍存活，落盘后即时尝试发送。
   local.on('render-process-gone', (_event, details) => {
-    diagRuntime?.reportRenderCrash({ type: 'local', reason: details.reason, exitCode: details.exitCode })
+    diagRuntime?.reportRenderCrash({ type: 'main', reason: details.reason, exitCode: details.exitCode })
   })
 
-  if (pixelMode) {
-    wirePixelWindow(window)
-    return
-  }
-
-  const remote = new WebContentsView(createRemoteViewOptions())
-  let remoteShown = false
-  const fitRemote = (): void => {
-    const [width = 0, height = 0] = window.getContentSize()
-    remote.setBounds({ x: 0, y: 0, width, height })
-  }
-  window.on('resize', fitRemote)
-
-  const configPath = join(app.getPath('userData'), CONFIG_FILE_NAME)
-  const remoteSession = session.fromPartition(SESSION_PARTITION)
-  remoteSession.setPermissionRequestHandler((_contents, permission, callback) => callback(isRemotePermissionAllowed(permission)))
-  remoteSession.setPermissionCheckHandler((_contents, permission) => isRemotePermissionAllowed(permission))
-  const nav = new Navigator({
-    loadConfig: () => loadConfig(configPath),
-    probe: (url) => probe(url, (target) => net.request({ url: target, session: remoteSession, redirect: 'manual', useSessionCookies: false })),
-    showLocal: (state) => {
-      if (state.view === 'error') {
-        // 错误态报告（diagnostics-reporting）：未配置端点时 runtime 内部零行为。
-        diagRuntime?.recordLoadError(state.reason, redactURL(state.url))
-      }
-      if (remoteShown) {
-        window.contentView.removeChildView(remote)
-        remoteShown = false
-      }
-      local.send(IPC_CHANNELS.state, state)
-      local.focus()
-    },
-    showRemote: (url) => {
-      if (!remoteShown) {
-        window.contentView.addChildView(remote)
-        remoteShown = true
-        fitRemote()
-      }
-      remote.webContents.loadURL(url).catch(() => {
-        // 失败由 did-fail-load 处理。
-      })
-      remote.webContents.focus()
-    }
-  })
-  navigator = nav
-
-  attachRemoteView(remote.webContents, {
-    harnessURL: () => nav.harnessURL,
-    openExternal: (url) => {
-      shell.openExternal(url).catch(() => console.error(`failed to open external url ${redactURL(url)}`))
-    },
-    generation: () => nav.generationId,
-    sessionExpired: (observed) => nav.sessionExpired(observed),
-    loadFailed: (reason) => nav.loadFailed(reason)
-  })
-  remote.webContents.on('render-process-gone', (_event, details) => {
-    diagRuntime?.reportRenderCrash({ type: 'remote', reason: details.reason, exitCode: details.exitCode })
-  })
-
-  window.on('closed', () => {
-    nav.dispose()
-    remote.webContents.close()
-    if (navigator === nav) {
-      navigator = null
-    }
-    if (mainWindow === window) {
-      mainWindow = null
-    }
-    // 关闭主窗口即退出应用（Go 版 main.go 语义）：设置窗口等辅助窗口不能让进程继续存活。
-    app.quit()
-  })
-
-  local.loadURL(rendererEntryURL(app.isPackaged, process.env['ELECTRON_RENDERER_URL'])).catch(() => {
-    console.error('failed to load local page')
-  })
-  void nav.open()
+  wirePixelWindow(window)
 }
 
 // wirePixelWindow 让主窗口显示像素办公室开发期页面：DS-Bot 请求全部由主进程经与远程视图共用的
@@ -365,6 +275,13 @@ function wirePixelWindow(window: BrowserWindow): void {
       const config = loadConfig(configPath)
       return config.status === 'ok' ? config.url : null
     },
+    isConfigInvalid: () => loadConfig(configPath).status === 'invalid',
+    onError: (reason) => {
+      const base = connection.baseUrl()
+      if (base !== null) {
+        diagRuntime?.recordLoadError(reason, redactURL(base))
+      }
+    },
     post: async (base, endpoint, payload, timeoutMs) => {
       const origin = originOf(base)
       const cacheKey = `${endpoint}:${JSON.stringify(payload ?? {})}`
@@ -448,7 +365,28 @@ function wirePixelWindow(window: BrowserWindow): void {
     }
     app.quit()
   })
-  local.loadURL(pixelEntryURL(app.isPackaged, process.env['ELECTRON_RENDERER_URL'])).catch(() => {
+  // 首启旧配置只读导入：仅当当前配置 missing 时从旧目录读取合法 harnessURL，绝不复制 cookie 或改写旧目录；
+  // 已有配置 invalid 时照旧提示「已有配置无效」，绝不覆盖。
+  if (loadConfig(configPath).status === 'missing') {
+    const currentUserData = resolvePath(app.getPath('userData'))
+    const appData = app.getPath('appData')
+    const legacyDirs = [join(appData, 'DSH Anywhere'), join(appData, 'dsh-anywhere')].filter(
+      (d) => resolvePath(d) !== currentUserData
+    )
+    const imported = readLegacyHarnessUrl(legacyDirs)
+    if (imported !== null) {
+      try {
+        saveConfig(configPath, imported.harnessUrl)
+      } catch {
+        // 导入保存失败不影响后续正常进入未配置态
+      }
+    }
+  }
+  const pixelURL =
+    !app.isPackaged && process.env['ELECTRON_RENDERER_URL']
+      ? `${process.env['ELECTRON_RENDERER_URL'].replace(/\/+$/, '')}/pixel.html`
+      : `${APP_SCHEME}://${APP_HOST}/pixel.html`
+  local.loadURL(pixelURL).catch(() => {
     console.error('failed to load pixel page')
   })
   void connection.start()
@@ -496,55 +434,19 @@ if (app.requestSingleInstanceLock()) {
 
     registerLocalPageIpc(ipcMain, {
       allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
-      getState: () => navigator?.localState ?? { view: 'connecting' },
-      retry: () => void navigator?.open(),
-      openSettings,
-      completeSetup: (raw) => {
-        // 初始化完成：保存干净地址后用原始地址（可能带 token）打开主窗口一次以建立会话
-        // （first-run-setup 主规格 complete-setup）；失败时不导航，页面留在初始化界面。
-        try {
-          saveConfig(configPath, raw)
-        } catch (err) {
-          return saveFailure(err)
-        }
-        if (pixelConnection !== null) {
-          void pixelConnection.adoptURL(raw, hasToken(raw))
-        } else {
-          navigator?.openRemote(raw)
-        }
-        return { ok: true }
-      },
       getSettingsURL: () => {
         // 与 Go 版 CurrentURL 一致：未配置或配置无效时为空字符串。
         const config = loadConfig(configPath)
         return config.status === 'ok' ? config.url : ''
       },
       saveSettings: (raw) => {
-        // 设置保存：保存干净地址，按 settings-policy 判定主窗口是否用原始地址打开一次。
-        // 成功后设置窗口由其页面自行 window.close() 关闭；主进程不在该窗口自己的 IPC
-        // 处理函数里同步关窗，销毁竞态曾导致主进程在部分环境下崩溃。
-        const previous = loadConfig(configPath)
-        let clean: string
         try {
-          clean = saveConfig(configPath, raw)
+          saveConfig(configPath, raw)
         } catch (err) {
           return saveFailure(err)
         }
-        if (pixelConnection !== null) {
-          // 像素开发期入口：保存后由主进程换取会话（带 token 时）并重新连接，不加载远程网页。
-          void pixelConnection.adoptURL(raw, hasToken(raw))
-          return { ok: true }
-        }
-        if (
-          shouldOpenRemoteAfterSettingsSave({
-            previous,
-            clean,
-            trimmedInput: raw.trim(),
-            mainShowsHarness: navigator?.showsHarness ?? false
-          })
-        ) {
-          navigator?.openRemote(raw)
-        }
+        // 保存后由主进程换取会话（带 token 时）并重新连接，无需重启即恢复在线。
+        void pixelConnection?.adoptURL(raw, hasToken(raw))
         return { ok: true }
       },
       getDiagEndpoint: () => {
@@ -565,8 +467,7 @@ if (app.requestSingleInstanceLock()) {
         diagQueue.clear()
       }
     })
-    if (pixelMode) {
-      registerPixelIpc(ipcMain, {
+    registerPixelIpc(ipcMain, {
         allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
         call: (endpoint, payload) => pixelConnection?.call(endpoint, payload) ?? Promise.resolve({ ok: false, reason: 'network' }),
         getSnapshot: () => pixelConnection?.snapshot() ?? DsbotConnection.initialSnapshot(),
@@ -617,11 +518,8 @@ if (app.requestSingleInstanceLock()) {
           pixelConnection?.refresh()
         }
       })
-    }
     Menu.setApplicationMenu(
-      Menu.buildFromTemplate(
-        buildMenuTemplate({ reload: () => void (pixelConnection?.start() ?? navigator?.open()), openSettings, showAbout })
-      )
+      Menu.buildFromTemplate(buildMenuTemplate({ reload: () => void pixelConnection?.start(), openSettings, showAbout }))
     )
     createMainWindow()
   })

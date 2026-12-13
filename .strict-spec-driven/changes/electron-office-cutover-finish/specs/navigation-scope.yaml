@@ -1,0 +1,15 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: navigation-scope
+operations:
+  ADDED: {}
+  MODIFIED: {}
+  REMOVED:
+    same-origin-stays:
+      reason: 老板拍板 1A：已删除远程视图与 navigation-policy.ts，不再存在远程页面同源导航策略。
+    external-to-browser:
+      reason: 老板拍板 1A：已删除远程视图与 navigation-policy.ts，不再存在远程页面外链拦截。
+    only-web-urls-external:
+      reason: 老板拍板 1A：已删除远程视图与 navigation-policy.ts，不再存在远程页面协议过滤。

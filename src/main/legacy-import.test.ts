@@ -23,7 +23,7 @@ describe('legacy-import（旧 dsh-anywhere 配置只读导入）', () => {
     const legacy = makeDir()
     const cfgPath = join(legacy, 'config.json')
     const original = JSON.stringify({
-      harnessUrl: 'https://dsh.example.com/',
+      harnessURL: 'https://dsh.example.com/',
       cookies: 'secret=1',
       windowState: { width: 1200 }
     })
@@ -38,7 +38,7 @@ describe('legacy-import（旧 dsh-anywhere 配置只读导入）', () => {
     const d1 = makeDir()
     writeFileSync(join(d1, 'config.json'), '{bad json', 'utf8')
     const d2 = makeDir()
-    writeFileSync(join(d2, 'config.json'), JSON.stringify({ harnessUrl: 'javascript:alert(1)' }), 'utf8')
+    writeFileSync(join(d2, 'config.json'), JSON.stringify({ harnessURL: 'javascript:alert(1)' }), 'utf8')
     expect(readLegacyHarnessUrl([d1, d2])).toBeNull()
   })
 })

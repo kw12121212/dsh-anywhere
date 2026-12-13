@@ -1,0 +1,31 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: first-run-setup
+operations:
+  ADDED: {}
+  MODIFIED:
+    setup-when-unconfigured:
+      strength: MUST
+      statement: 当本机无已保存配置时，Electron 首启先只读尝试从旧 dsh-anywhere 目录导入合法 harness URL（不复制 cookie/会话）；若仍未配置，主窗口直接显示像素办公室「未配置」状态并提供打开设置窗口的入口。
+      scenarios:
+        unconfigured-shows-pixel-prompt:
+          - GIVEN: 本机无已保存配置且无旧配置可导入
+          - WHEN: 用户启动应用
+          - THEN: 像素办公室主窗口显示未配置提示并可打开本地设置窗口
+    setup-when-config-invalid:
+      strength: MUST
+      statement: 当已有配置文件损坏或地址无效时，不执行旧配置静默覆盖；像素办公室主窗口提示「已有配置无效」并提供打开设置窗口入口。
+      scenarios:
+        invalid-config-shows-hint:
+          - GIVEN: 本机配置文件损坏或含非法地址
+          - WHEN: 用户启动应用
+          - THEN: 像素办公室提示已有配置无效且不自动覆盖，用户可经设置窗口修复
+  REMOVED:
+    live-validation:
+      reason: 老板拍板 1A：主窗口不再承载独立初始化表单，实时校验由 settings-window 的 settings-validation 承接。
+    complete-setup:
+      reason: 老板拍板 1A：主窗口不再承载独立初始化表单，保存与连接由 settings-window 的 settings-save 承接。
+    setup-save-failure:
+      reason: 老板拍板 1A：主窗口不再承载独立初始化表单，保存失败提示由 settings-window 的 settings-save-failure 承接。

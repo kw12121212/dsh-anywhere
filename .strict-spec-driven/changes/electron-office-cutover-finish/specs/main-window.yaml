@@ -1,0 +1,27 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: main-window
+operations:
+  ADDED: {}
+  MODIFIED:
+    start-harness-when-configured:
+      strength: MUST
+      statement: 当本机已保存合法 harness 地址时，启动 Electron 客户端后主窗口无条件直接加载像素办公室，由主进程经 persist:dsh 会话分区连接 harness；不再加载远程网页视图。
+      scenarios:
+        pixel-main-configured:
+          - GIVEN: 本机已保存合法 harness 地址
+          - WHEN: 用户不带 --dsh-pixel-office 参数启动应用
+          - THEN: 主窗口直接显示像素办公室并由主进程建立连接
+    reload-menu:
+      strength: MUST
+      statement: 视图菜单的「重新加载」项在像素办公室主窗口下触发主进程连接重试（refresh/retry），不重载远程网页。
+      scenarios:
+        reload-triggers-retry:
+          - GIVEN: 用户在像素办公室主窗口
+          - WHEN: 触发视图菜单的重新加载或快捷键 CmdOrCtrl+R
+          - THEN: 主进程执行像素连接重试
+  REMOVED:
+    remote-page-no-local-access:
+      reason: 老板拍板 1A：electron-office-cutover-finish 已删除远程视图，主窗口不再加载远程网页。
