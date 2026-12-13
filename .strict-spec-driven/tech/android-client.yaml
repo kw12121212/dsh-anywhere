@@ -53,16 +53,16 @@ rules:
       detail: 验收任务覆盖正路径（assembleDebug 成功）与负路径（移除 DSH_KEYSTORE_PROPS 且缺省文件改名后 assembleDebug 失败并带提示）
   tunnel-single-worker:
     strength: MUST
-    statement: 所有 tsnet（tstunnel.*）调用只在 TunnelManager 唯一的 HandlerThread 上执行；需要同步结果的调用方经该线程上返回 Future 的入口（如 connectAndAwait）等待，等待只能发生在后台 dispatcher，不得在主线程或隧道线程本身上等待；每个会启动节点的入口都必须先做『在役且已连接即直返』的幂等守卫，不得关闭重建在役节点。
-    rationale: tsnet 是阻塞的单节点生命周期：并发 Up 或同进程关闭重建在役节点会造成 tailscaled.state 锁冲突并把在役连接误判失败；android-setup-verify 评审中发现新增的阻塞入口漏掉幂等守卫，此约定此前只写在代码注释里
+    statement: 所有 tsnet（tstunnel.*）调用只在 TunnelManager 唯一的 HandlerThread 上串行执行，严禁并发双节点；需要同步结果的调用方经该线程上返回 Future 的入口（如 connectAndAwait）等待，且等待只能发生在后台 dispatcher，不得在主线程或隧道线程本身上等待。常规启动入口（ensureUp/connectNow/connectAndAwait）必须保持『在役且已连接即直返』的幂等守卫；仅当目标为 tailnet 且隧道已配置（NOT_CONFIGURED 与 NEEDS_KEY 必须直返、零触碰 tstunnel.*），并经健康探测确认为僵死态（state==CONNECTED 但 socksEndpoint==null、或连接 127.0.0.1 回环 SOCKS5 代理本身 ConnectException/EOF，或刷新网卡快照后连续 2 次网络层探测超时/不可达，排除远端 TLS 错与 HTTP 响应）且距上次重建已满 10s 冷却间隔时，才允许经专用入口 rebuildIfStale() 在该唯一 HandlerThread 上串行执行：先 node?.close() 并置空 node 与 socksEndpoint、状态转 CONNECTING，再 injectNetworkFacts→new tstunnel.Node→start→up；重建失败时必须释放并置空 node 与 socksEndpoint、状态降级为 FAILED（脱敏原因）、保留已持久化的 tailscaled.state 不删除，交由上层带抖动退避继续重试。
+    rationale: 原规则完全禁止关闭重建在役节点，导致切网或 Doze 后 tsnet 节点僵死在 CONNECTED 态时上层重连反复复用死实例且无法自愈。本次经老板批准修订为『常规入口仍守幂等，未配置/NEEDS_KEY 零触碰，仅健康探测确认僵死且满足 10s 冷却时允许单线程先关后建串行重建』，既防止 tailscaled.state 锁冲突与并发双节点，又消除僵死死结。
     enforcement:
       method: review
-      detail: 评审检查 tstunnel.* 调用点只出现在隧道线程执行的代码中、*AndAwait 只在 Dispatchers.IO 等后台上下文调用、每个启动节点的入口在改写状态前有已连接直返守卫
+      detail: 评审检查 tstunnel.* 调用点只出现在隧道线程执行的代码中、*AndAwait 只在后台上下文调用、常规入口保留已连接直返守卫、rebuildIfStale() 守卫 NOT_CONFIGURED/NEEDS_KEY 零触碰、校验僵死条件与 10s 冷却并严格先 close+置空再 new、失败时释放置空 node/socksEndpoint 且不删 tailscaled.state；同时核对 android/core 的 NetworkReconnectSimulationTest 验证无并发双节点与冷却生效。
     examples:
       good:
-        - handler.post { if (node != null && state == CONNECTED) return@post; connectNow(key) }；界面 withContext(Dispatchers.IO) { tunnel.connectAndAwait(key) }
+        - 常规入口：handler.post { if (node != null && state == CONNECTED) return@post; connectNow(key) }；僵死重建：handler.post { if (state == NOT_CONFIGURED || state == NEEDS_KEY || !isStaleAndCooledDown()) return@post; runCatching { node?.close() }; node = null; socksEndpoint = null; setState(CONNECTING); startNode(authKey) }
       bad:
-        - 在主线程直接调用 tunnel.connectAndAwait(key)，或带 key 的入口不检查已连接就 close 旧节点并新建 tstunnel.Node
+        - 在主线程直接调用 connectAndAwait(key)，或在常规 ensureUp() 中无条件 close 旧节点，或在 NOT_CONFIGURED/NEEDS_KEY 时触发 rebuildIfStale，或先 new tstunnel.Node 再 close 旧节点造成瞬时双节点
   native-network-path:
     strength: MUST
     statement: Android 的原生网络请求（探测、会话、API、feed）一律经 core 的分流拨号原语（TailnetRouting.splitDial：tailnet 目标经内嵌节点 SOCKS5、其余直连）与 HttpSocket/DialProbe 类手写客户端发出；请求目标限定已保存 harness 的源并携带同源 Host，路径拼接经 DsbotApi.url；不得再引入面向 WebView 的本机代理桥（ProxyBridge/ProxyController）或恢复 androidx.webkit 依赖承载远程页面（沙箱卡片视图由 dsbot-interactive-cards 以禁网隔离用法单独评估）
