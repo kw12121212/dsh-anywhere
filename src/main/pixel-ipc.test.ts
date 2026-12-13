@@ -155,7 +155,10 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'memory-layer',
       'memory-forget',
       'memory-restore',
-      'memory-tidy-undo'
+      'memory-tidy-undo',
+      'browser-frame',
+      'browser-takeover',
+      'browser-stop'
     ])
     for (const entry of IPC_WHITELIST) {
       expect(entry.rule).toMatch(/^[a-z0-9-]+$/)
