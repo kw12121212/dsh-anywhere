@@ -26,7 +26,7 @@ milestones:
   electron-office-release:
     title: Electron 像素版（DSH Office）：身份切换与三平台发布
     path: roadmap/milestones/electron-office-release.yaml
-    status: proposed
+    status: complete
   android-pixel-office:
     title: Android：像素办公室
     path: roadmap/milestones/android-pixel-office.yaml
