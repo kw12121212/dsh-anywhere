@@ -76,5 +76,16 @@ export const IPC_WHITELIST: readonly WhitelistEntry[] = [
   { endpoint: 'local-agent-models', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['route'] },
   { endpoint: 'local-agent-add', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['name', 'command', 'args'] },
   { endpoint: 'local-agent-update', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['id', 'name', 'command', 'args'] },
-  { endpoint: 'local-agent-remove', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['id'] }
+  { endpoint: 'local-agent-remove', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['id'] },
+  { endpoint: 'memory-view', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'summarize'] },
+  { endpoint: 'memory-history', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'before'] },
+  { endpoint: 'memory-ask', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'text'] },
+  { endpoint: 'memory-add', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'topic', 'text'] },
+  { endpoint: 'memory-edit', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'topic', 'text', 'next'] },
+  { endpoint: 'memory-pin', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'topic', 'text', 'pin'] },
+  { endpoint: 'memory-move', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'topic', 'text', 'to'] },
+  { endpoint: 'memory-layer', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'topic', 'text', 'always'] },
+  { endpoint: 'memory-forget', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'topic', 'text'] },
+  { endpoint: 'memory-restore', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'id'] },
+  { endpoint: 'memory-tidy-undo', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'batch'] }
 ]
