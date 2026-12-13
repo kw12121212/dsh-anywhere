@@ -73,6 +73,20 @@ export class FakeDsh {
   private customLocalAgents: { id: string; name: string; command: string; args: string[]; route: string; available: boolean }[] = [
     { id: 'la-1', name: 'EchoCustom', command: 'echo', args: ['hello'], route: 'local-custom-la-1', available: true }
   ]
+  private memoryEntries: { id: string; scope: 'own' | 'team' | 'group'; topic: string | null; text: string; pinned: boolean }[] = [
+    { id: 'm1', scope: 'own', topic: null, text: 'SENTINEL_MEMORY_BODY_7c8d9e', pinned: false }
+  ]
+  private memoryAskFail = false
+  private browserFrameValue: { mime: string; data: string; url: string; title: string } = {
+    mime: 'image/jpeg',
+    data: 'U0VOVElORUxfQlJPV1NFUl9GTEFNRV9CNjQ=',
+    url: 'https://sentinel-browser-url.example.test/private',
+    title: 'SENTINEL_BROWSER_TITLE_9a8b'
+  }
+
+  setMemoryAskFail(fail: boolean): void {
+    this.memoryAskFail = fail
+  }
 
   setCapabilities(caps: string[] | null): void {
     this.customCapabilities = caps
@@ -685,6 +699,53 @@ export class FakeDsh {
         this.customLocalAgents = this.customLocalAgents.filter((c) => c.id !== p['id'])
         return { ok: true, value: true }
       }
+      case 'memory-view':
+        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+      case 'memory-history':
+        return {
+          ok: true,
+          value: {
+            rows: [{ id: 'h-1', time: Date.now(), op: 'forget', scope: 'own', text: 'Deleted note', by: 'user', restored: false }],
+            more: null
+          }
+        }
+      case 'memory-add': {
+        const entry = {
+          id: `m-${Date.now()}`,
+          scope: (p['scope'] === 'team' || p['scope'] === 'group' ? p['scope'] : 'own') as 'own' | 'team' | 'group',
+          topic: typeof p['topic'] === 'string' ? p['topic'] : null,
+          text: String(p['text'] ?? ''),
+          pinned: false
+        }
+        this.memoryEntries = [...this.memoryEntries, entry]
+        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+      }
+      case 'memory-edit': {
+        this.memoryEntries = this.memoryEntries.map((e) => (e.text === p['text'] ? { ...e, text: String(p['next'] ?? e.text) } : e))
+        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+      }
+      case 'memory-pin': {
+        this.memoryEntries = this.memoryEntries.map((e) => (e.text === p['text'] ? { ...e, pinned: Boolean(p['pin']) } : e))
+        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+      }
+      case 'memory-move':
+      case 'memory-layer':
+      case 'memory-restore':
+      case 'memory-tidy-undo':
+        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+      case 'memory-forget': {
+        this.memoryEntries = this.memoryEntries.filter((e) => e.text !== p['text'])
+        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+      }
+      case 'memory-ask':
+        if (this.memoryAskFail) return { ok: false, error: { code: 'bot/unavailable', message: 'Model timeout', details: {} } }
+        return { ok: true, value: { answer: 'Memory answer ok', view: { entries: this.memoryEntries, places: [], tidy: [] } } }
+      case 'browser-frame':
+        return { ok: true, value: this.browserFrameValue }
+      case 'browser-takeover':
+      case 'browser-give-back':
+      case 'browser-stop':
+        return { ok: true, value: { ok: true } }
       default:
         return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }
     }

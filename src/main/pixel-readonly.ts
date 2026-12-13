@@ -39,6 +39,8 @@ export const TEAM_FIELD_ALLOWLIST = [
   'models',
   'permissions',
   'privateArchives',
+  // 浏览器桌面通道门控（electron-office-manage-tools-ui，已登记进 scene-read-fields）
+  'browser',
   'views',
   'imageLimits',
   'inbox',

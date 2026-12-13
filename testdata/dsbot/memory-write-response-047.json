@@ -1,0 +1,76 @@
+{
+  "source": "real DS-Bot 0.4.7 memory-add & memory-edit success response (sanitized)",
+  "addOk": true,
+  "addKeys": [
+    "botId",
+    "entries",
+    "error",
+    "fresh",
+    "keys",
+    "limits",
+    "places",
+    "sizes",
+    "summarizing",
+    "summary",
+    "tidy"
+  ],
+  "editOk": true,
+  "editKeys": [
+    "botId",
+    "entries",
+    "error",
+    "fresh",
+    "keys",
+    "limits",
+    "places",
+    "sizes",
+    "summarizing",
+    "summary",
+    "tidy"
+  ],
+  "value": {
+    "botId": "session-953e072b-42c2-4bf5-b9c6-0fba1a204ae5",
+    "entries": [
+      {
+        "scope": "own",
+        "topic": null,
+        "text": "Synthetic memory entry (sanitized from 0.4.7)",
+        "id": "e1",
+        "added": "2026-12-13",
+        "by": "user",
+        "source": "ui",
+        "until": null,
+        "pinned": false,
+        "expired": false
+      }
+    ],
+    "sizes": {
+      "own": 32,
+      "team": 3077
+    },
+    "limits": {
+      "entry": 300,
+      "group": 12000,
+      "bot": 8000,
+      "team": 4000,
+      "topic": 16000,
+      "topics": 40,
+      "own": 8000
+    },
+    "summary": null,
+    "fresh": false,
+    "summarizing": false,
+    "tidy": null,
+    "keys": {
+      "own": "bot:session-953e072b-42c2-4bf5-b9c6-0fba1a204ae5",
+      "team": "team"
+    },
+    "places": [
+      {
+        "key": "group:room-sample",
+        "label": "Sample Room"
+      }
+    ],
+    "error": null
+  }
+}

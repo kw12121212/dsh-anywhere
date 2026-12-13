@@ -12,9 +12,11 @@ import { buildControlModel, buildDockModel } from './approvals'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
 import { canSteerWhenBusy, decodeImageLimits } from './chat-interaction'
-import { APPROVAL_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SHELL_STRINGS } from './i18n'
+import { APPROVAL_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SHELL_STRINGS, TOOLS_STRINGS } from './i18n'
 import { ManageAgentsPanel } from './ManageAgentsPanel'
 import { ManageBotsPanel } from './ManageBotsPanel'
+import { ManageBrowserPanel } from './ManageBrowserPanel'
+import { ManageMemoryPanel } from './ManageMemoryPanel'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
@@ -52,6 +54,8 @@ export interface ShellControl {
   openNeedsYou(): void
   openManageBots(): void
   openManageAgents(): void
+  openManageMemory(): void
+  openManageBrowser(): void
   pushNotice(notice: PixelNotice): void
 }
 
@@ -61,7 +65,7 @@ export function shellControl(): ShellControl | null {
   return control
 }
 
-type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manage-agents'
+type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser'
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
@@ -176,6 +180,8 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
     return map
   }, [team])
   const readOnly = Boolean((team as { readOnly?: boolean } | null)?.readOnly)
+  // state.browser 字段缺失时不显示浏览器入口不报错；为 true/false 时显示（false 时面板内提示未启用且不轮询）
+  const hasBrowserField = team !== null && typeof (team as { browser?: unknown }).browser === 'boolean'
   // 离线搜索命中的归属：群名、Bot 名或会话所属 Bot 名，都没有时显示 id
   const chatTitle = (id: string): string =>
     (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === id)?.name ?? botNames.get(id) ?? sessionNames.get(id) ?? id
@@ -196,13 +202,21 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
       } else if (e.key.toLowerCase() === 'a' && e[mod] && e.shiftKey) {
         e.preventDefault()
         setPanel('manage-agents')
+      } else if (e.key.toLowerCase() === 'm' && e[mod] && e.shiftKey) {
+        e.preventDefault()
+        setPanel('manage-memory')
+      } else if (e.key.toLowerCase() === 'j' && e[mod] && e.shiftKey) {
+        if (hasBrowserField) {
+          e.preventDefault()
+          setPanel('manage-browser')
+        }
       } else if (e.key === 'Escape') {
         setPanel('none')
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [mod])
+  }, [mod, hasBrowserField])
 
   // 对外控制句柄（入口用它把主进程推送的提醒转进来）；「消息到达」等提醒按 kind 触发对应音效
   useEffect(() => {
@@ -211,6 +225,8 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
       openNeedsYou: () => setPanel('needsyou'),
       openManageBots: () => setPanel('manage-bots'),
       openManageAgents: () => setPanel('manage-agents'),
+      openManageMemory: () => setPanel('manage-memory'),
+      openManageBrowser: () => setPanel('manage-browser'),
       pushNotice: (notice) => {
         setNotices((prev) => [...prev.slice(-4), notice])
         const event = soundEventForNotice(notice.kind)
@@ -354,6 +370,14 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
           <button type="button" onClick={() => setPanel('manage-agents')} data-testid="open-manage-agents" title={shortcutFor(platform, 'shift+a')}>
             {MANAGE_STRINGS[lang].openManageAgents}
           </button>
+          <button type="button" onClick={() => setPanel('manage-memory')} data-testid="open-manage-memory" title={shortcutFor(platform, 'shift+m')}>
+            {TOOLS_STRINGS[lang].openMemory}
+          </button>
+          {hasBrowserField && (
+            <button type="button" onClick={() => setPanel('manage-browser')} data-testid="open-manage-browser" title={shortcutFor(platform, 'shift+j')}>
+              {TOOLS_STRINGS[lang].openBrowser}
+            </button>
+          )}
           <button type="button" onClick={() => setPanel('offline')} data-testid="open-offline" title={s.offlinePanelTitle}>
             {s.offlinePanelTitle}
           </button>
@@ -531,6 +555,18 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
                     {MANAGE_STRINGS[lang].openManageAgents}
                   </button>
                 </li>
+                <li>
+                  <button type="button" onClick={() => setPanel('manage-memory')} data-testid="member-manage-memory">
+                    {TOOLS_STRINGS[lang].openMemory}
+                  </button>
+                </li>
+                {hasBrowserField && (
+                  <li>
+                    <button type="button" onClick={() => setPanel('manage-browser')} data-testid="member-manage-browser">
+                      {TOOLS_STRINGS[lang].openBrowser}
+                    </button>
+                  </li>
+                )}
               </ul>
             </aside>
           )}
@@ -556,6 +592,38 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
           lang={lang}
           team={team}
           capabilities={helloCaps}
+          readOnly={readOnly}
+          onClose={() => setPanel('none')}
+        />
+      )}
+
+      {panel === 'manage-memory' && (() => {
+        const firstBot = (team?.bots as { id: string; name?: string }[] | undefined)?.[0]
+        const memTarget = currentRoom
+          ? { roomId: currentRoom.id }
+          : currentBot
+            ? { botId: currentBot.id }
+            : firstBot
+              ? { botId: firstBot.id }
+              : null
+        const memName = currentRoom?.name ?? currentBot?.name ?? firstBot?.name ?? ''
+        return memTarget ? (
+          <ManageMemoryPanel
+            lang={lang}
+            target={memTarget}
+            targetName={memName}
+            readOnly={readOnly}
+            onClose={() => setPanel('none')}
+          />
+        ) : null
+      })()}
+
+      {panel === 'manage-browser' && hasBrowserField && (
+        <ManageBrowserPanel
+          lang={lang}
+          team={team}
+          initialBotId={currentBot?.id}
+          online={online}
           readOnly={readOnly}
           onClose={() => setPanel('none')}
         />

@@ -365,10 +365,10 @@ function wirePixelWindow(window: BrowserWindow): void {
       const config = loadConfig(configPath)
       return config.status === 'ok' ? config.url : null
     },
-    post: async (base, endpoint, payload) => {
+    post: async (base, endpoint, payload, timeoutMs) => {
       const origin = originOf(base)
       const cacheKey = `${endpoint}:${JSON.stringify(payload ?? {})}`
-      const res = await post(create, base, endpoint, payload)
+      const res = await post(create, base, endpoint, payload, timeoutMs)
       if (res.ok) {
         if (origin !== null) cacheRead(origin, endpoint, cacheKey, payload, res.value)
         return res

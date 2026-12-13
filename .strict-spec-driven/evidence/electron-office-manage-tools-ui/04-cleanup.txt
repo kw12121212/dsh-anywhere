@@ -1,0 +1,14 @@
+electron-office-manage-tools-ui 远端取证清理记录（真实 DS-Bot 0.4.7，2026-12-13T12:31:44.841Z）
+取证结论：完成
+
+- testRoom: e2e-mt-room-1797165090225 (id session-8a02d2dd-d0e6-468d-adde-647c60e9091e) -> delete-room: ok=true
+- testBot: e2e-mt-a-1797165090225 (id session-953e072b-42c2-4bf5-b9c6-0fba1a204ae5) -> delete-bot: ok=true
+- testBot: e2e-mt-b-1797165090225 (id session-84517273-2a61-41a7-91b5-e2d21a45075f) -> delete-bot: ok=true
+
+live state 复核：
+- 测试 Bot 残留：0（通过）
+- 测试群残留：0（通过）
+- 测试 Bot 自有记忆残留：0（通过）
+- 团队记忆前后比对：before count=38 sha256=9e4892f3ad589e15098c7f3219ace47bc6c31a4286beb319d6eb141def0dfcc3 | after count=38 sha256=9e4892f3ad589e15098c7f3219ace47bc6c31a4286beb319d6eb141def0dfcc3 -> 一致（通过）
+
+结果：CLEANED_AND_VERIFIED

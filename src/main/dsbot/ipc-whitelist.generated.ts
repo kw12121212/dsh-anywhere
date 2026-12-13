@@ -93,7 +93,7 @@ export const IPC_WHITELIST: readonly WhitelistEntry[] = [
   { endpoint: 'local-agent-add', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['name', 'command', 'args'] },
   { endpoint: 'local-agent-update', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['id', 'name', 'command', 'args'] },
   { endpoint: 'local-agent-remove', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['id'] },
-  { endpoint: 'memory-view', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'summarize'] },
+  { endpoint: 'memory-view', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId'] },
   { endpoint: 'memory-history', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'before'] },
   { endpoint: 'memory-ask', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'text'] },
   { endpoint: 'memory-add', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'topic', 'text'] },

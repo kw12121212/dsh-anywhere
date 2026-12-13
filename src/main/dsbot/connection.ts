@@ -41,7 +41,7 @@ export interface FeedHandle {
 export interface ConnectionDeps {
   // loadBase 返回已保存的干净 harness 地址；未配置或配置无效为 null。
   loadBase(): string | null
-  post(base: string, endpoint: string, payload: unknown): Promise<ApiResult>
+  post(base: string, endpoint: string, payload: unknown, timeoutMs?: number): Promise<ApiResult>
   openFeed(base: string, lastEventId: string | null, callbacks: FeedCallbacks): FeedHandle
   // exchangeToken 以带 token 的原始地址换取会话 cookie；只返回分类结果，不回显地址。
   exchangeToken(raw: string): Promise<{ ok: true } | { ok: false; reason: FailureReason }>
@@ -52,6 +52,9 @@ export interface ConnectionDeps {
   onNotice?(notice: Record<string, unknown>): void
   now?(): number
 }
+
+// memory-ask 同步等模型作答（单次 120 秒上限、失败重试并换模型），按端点设 300_000ms 长读超时。
+export const MEMORY_ASK_TIMEOUT_MS = 300_000
 
 const FATAL: ReadonlySet<FailureReason> = new Set(['auth-expired', 'forbidden-host'])
 
@@ -92,12 +95,15 @@ export class DsbotConnection {
   }
 
   // call 代页面发一次白名单内的 DS-Bot 调用（白名单校验在 IPC 层完成）；未配置地址时按网络失败。
+  // memory-ask 按端点使用 300_000ms 读超时，其余端点保持默认 POST_TIMEOUT_MS。
   call(endpoint: string, payload: unknown): Promise<ApiResult> {
     const base = this.deps.loadBase()
     if (base === null || this.disposed) {
       return Promise.resolve({ ok: false, reason: 'network' })
     }
-    return this.deps.post(base, endpoint, payload)
+    return endpoint === 'memory-ask'
+      ? this.deps.post(base, endpoint, payload, MEMORY_ASK_TIMEOUT_MS)
+      : this.deps.post(base, endpoint, payload)
   }
 
   snapshot(): ConnectionSnapshot {

@@ -471,11 +471,24 @@ describe('DsbotConnection feed 续传、轮换与退避（feed-rotation-resume-0
 })
 
 describe('DsbotConnection.call 与初始快照', () => {
-  it('按已保存地址转发调用；未配置或已释放时按网络失败', async () => {
+  it('按已保存地址转发调用；未配置或已释放时按网络失败；memory-ask 使用 300_000ms 长读超时', async () => {
+    const timeouts: [string, number | undefined][] = []
     const remote = new FakeRemote()
-    const connection = new DsbotConnection(remote.deps)
+    const deps = remote.deps
+    const origPost = deps.post
+    deps.post = (base, endpoint, payload, timeoutMs) => {
+      timeouts.push([endpoint, timeoutMs])
+      return origPost(base, endpoint, payload, timeoutMs)
+    }
+    const connection = new DsbotConnection(deps)
     await expect(connection.call('update-check', {})).resolves.toMatchObject({ ok: true })
+    // FakeRemote 对未配置应答的端点回 unsupported；这里只关心超时参数是否按端点下发
+    await connection.call('memory-ask', { botId: 'b1', text: 'q' })
     expect(remote.postsOf('update-check')).toEqual([{}])
+    expect(timeouts).toEqual([
+      ['update-check', undefined],
+      ['memory-ask', 300_000]
+    ])
     remote.base = null
     await expect(connection.call('state', {})).resolves.toEqual({ ok: false, reason: 'network' })
     remote.base = 'https://dsh.example.test/'

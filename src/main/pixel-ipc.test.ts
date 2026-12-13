@@ -505,5 +505,30 @@ describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
     // local-agent-add 仅 {name, command, args[]}，无 env
     expect(validCall('local-agent-add', { name: 'a', command: 'echo', args: ['hi'] })).toBe(true)
     expect(validCall('local-agent-add', { name: 'a', command: 'echo', args: [], env: { FOO: '1' } })).toBe(false)
+    // memory-view 已删除 summarize 键，强制绝不触发模型
+    expect(validCall('memory-view', { botId: 'b1' })).toBe(true)
+    expect(validCall('memory-view', { botId: 'b1', summarize: true })).toBe(false)
+  })
+
+  it('browser-takeover / browser-give-back / browser-stop 成功后触发 onWriteSuccess 刷新 live.browserHolds', async () => {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    const onWriteSuccess = vi.fn()
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      {
+        allowedOrigins: ['app://local'],
+        call: async () => ({ ok: true, value: { ok: true } }),
+        getSnapshot: () => SNAPSHOT,
+        retry: () => {},
+        openSettings: () => {},
+        onWriteSuccess
+      }
+    )
+    const callHandler = handlers.get(PIXEL_CHANNELS.call)!
+    await callHandler(local, 'browser-takeover', { botId: 'b1' })
+    await callHandler(local, 'browser-give-back', { botId: 'b1' })
+    await callHandler(local, 'browser-stop', { botId: 'b1' })
+    expect(onWriteSuccess).toHaveBeenCalledTimes(3)
+    expect(onWriteSuccess.mock.calls.map(([ep]) => ep)).toEqual(['browser-takeover', 'browser-give-back', 'browser-stop'])
   })
 })

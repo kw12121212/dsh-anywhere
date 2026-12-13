@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-manage-tools-ui
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 落地记忆管理（按 Bot/群/团队查看、提问、新增、编辑、置顶、移动、遗忘、历史与恢复、撤销整理）与 Bot 浏览器查看器（快照轮询、接管、交还、停止）像素面板 UI，真实接入 manage-memory.ts 与 manage-browser.ts，从 HUD/成员列表/快捷键直达，待接线名单从 8 减至 6。
+  why:
+    - electron-office-manage 已归档的 manage-memory.ts 与 manage-browser.ts 仅为纯逻辑零生产引用，像素办公室缺少记忆与浏览器查看器入口，阻塞 cutover 删除远程网页外壳。
+scope:
+  in:
+    - 记忆管理像素面板（接入 manage-memory.ts）：memory-view（不带 summarize）/memory-history 分页/memory-ask/memory-add/memory-edit/memory-pin/memory-move/memory-layer/memory-forget/memory-restore/memory-tidy-undo 全部真实协议接线
+    - Bot 浏览器查看器像素面板（接入 manage-browser.ts）：browser-frame 约 2 秒单飞轮询（BrowserPollController，可见且在线才轮询、不可见/离线/只读即停）、browser-takeover/browser-give-back/browser-stop、browserHolds 持有状态派生与错误码映射
+    - HUD、成员列表与快捷键映射表直达上述两面板；从 scripts/pixel-reachability.mts 的 PENDING_WIRING 删除 manage-memory.ts 与 manage-browser.ts（8 -> 6）
+    - 真实协议单测、e2e/pixel-manage-tools.spec.ts 与真实 0.4.7 远端 4 份脱敏证据
+  out:
+    - 系统设置三组面板（由 electron-office-settings-ui 承接）
+    - 另行排队的 L1 小项（握手端点 validCall 拒绝、set-main replace、feed 实时刷新、buildNeedsYou、面包屑 sessionId、kind=answer 空行、dsh-url -h）
+    - memory-view 的 summarize 触发与 memory 自动整理（不在本条，避免调用真实模型）
+unchanged_behavior:
+  - 既有像素场景渲染、chat-rich/ops/manage-core 三条变更全部行为不变
+  - 主进程安全边界（persist:dsh 会话分区、13 个正式 preload 暴露面、token/cookie 不落盘不进日志）不变
+roadmap:
+  milestone: electron-office-remediation
+  planned_change: electron-office-manage-tools-ui

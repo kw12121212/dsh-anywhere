@@ -935,7 +935,8 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
       'bot/forbidden': '无权执行此操作',
       'bot/unavailable': '服务暂不可用，请稍后重试',
       'bot/internal': '服务发生内部错误，请稍后重试',
-      'bot/error': '操作失败，请稍后重试'
+      'bot/error': '操作失败，请稍后重试',
+      'bot/browser-off': '远端未启用桌面浏览器通道'
     }
   },
   en: {
@@ -1056,8 +1057,175 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
       'bot/forbidden': 'Permission denied',
       'bot/unavailable': 'Service unavailable, please retry',
       'bot/internal': 'Internal server error, please retry later',
-      'bot/error': 'Action failed, please retry'
+      'bot/error': 'Action failed, please retry',
+      'bot/browser-off': 'Desktop browser channel is disabled on remote'
     }
+  }
+}
+
+export interface ToolsStrings {
+  openMemory: string
+  openBrowser: string
+  memoryTitle: string
+  browserTitle: string
+  closePanel: string
+  tabEntries: string
+  tabHistory: string
+  tabAsk: string
+  addMemory: string
+  editMemory: string
+  pinMemory: string
+  unpinMemory: string
+  forgetMemory: string
+  forgetConfirm: string
+  moveMemory: string
+  moveTargetPlaceholder: string
+  layerAlways: string
+  layerTopic: string
+  tidyUndo: string
+  tidyUndoConfirm: string
+  restoreHistory: string
+  loadMoreHistory: string
+  historyEmpty: string
+  entriesEmpty: string
+  askPlaceholder: string
+  askSubmit: string
+  askThinking: string
+  askFailedRetry: string
+  memoryEmptyError: string
+  memoryTooLongError: string
+  askTooLongError: string
+  entryChangedHint: string
+  scopeOwn: string
+  scopeTeam: string
+  scopeGroup: string
+  topicLabel: string
+  textLabel: string
+  save: string
+  cancel: string
+  confirm: string
+  readOnlyHint: string
+  browserDisabledHint: string
+  browserNotOpenHint: string
+  browserOfflineHint: string
+  browserStateBotUsing: string
+  browserStateHandoff: string
+  browserStateUserTaken: string
+  browserStateStopped: string
+  browserTakeover: string
+  browserGiveBack: string
+  browserStop: string
+  browserSelectBot: string
+}
+
+export const TOOLS_STRINGS: Record<'zh' | 'en', ToolsStrings> = {
+  zh: {
+    openMemory: '记忆管理',
+    openBrowser: '浏览器',
+    memoryTitle: '记忆管理',
+    browserTitle: 'Bot 浏览器查看器',
+    closePanel: '关闭面板',
+    tabEntries: '记忆条目',
+    tabHistory: '变更历史',
+    tabAsk: '提问记忆',
+    addMemory: '新增记忆',
+    editMemory: '编辑',
+    pinMemory: '置顶',
+    unpinMemory: '取消置顶',
+    forgetMemory: '遗忘',
+    forgetConfirm: '确认遗忘该记忆条目？此操作可在历史中恢复。',
+    moveMemory: '移动',
+    moveTargetPlaceholder: '目标位置',
+    layerAlways: '设为常驻',
+    layerTopic: '移出常驻',
+    tidyUndo: '撤销整理',
+    tidyUndoConfirm: '确认撤销本次记忆整理批次？',
+    restoreHistory: '恢复',
+    loadMoreHistory: '加载更多',
+    historyEmpty: '暂无变更历史',
+    entriesEmpty: '暂无记忆条目',
+    askPlaceholder: '输入关于记忆的问题（最多 2000 字）…',
+    askSubmit: '提问',
+    askThinking: '思考中…',
+    askFailedRetry: '提问失败或超时，已保留原问题并刷新视图，请手动重试',
+    memoryEmptyError: '记忆内容不能为空',
+    memoryTooLongError: '记忆内容最多 300 个字符',
+    askTooLongError: '提问内容最多 2000 个字符',
+    entryChangedHint: '条目已变化，已重新读取最新记忆视图',
+    scopeOwn: '自身',
+    scopeTeam: '团队',
+    scopeGroup: '群聊',
+    topicLabel: '主题（可选）',
+    textLabel: '内容',
+    save: '保存',
+    cancel: '取消',
+    confirm: '确认',
+    readOnlyHint: '只读模式：记忆写操作与历史入口已关闭',
+    browserDisabledHint: '远端未启用桌面浏览器通道',
+    browserNotOpenHint: '该 Bot 当前未打开浏览器',
+    browserOfflineHint: '离线状态下已暂停浏览器画面轮询',
+    browserStateBotUsing: 'Bot 使用中',
+    browserStateHandoff: '等待用户交接',
+    browserStateUserTaken: '用户已接管',
+    browserStateStopped: '已停止',
+    browserTakeover: '接管',
+    browserGiveBack: '交还',
+    browserStop: '停止',
+    browserSelectBot: '选择 Bot'
+  },
+  en: {
+    openMemory: 'Memory',
+    openBrowser: 'Browser',
+    memoryTitle: 'Memory Manager',
+    browserTitle: 'Bot Browser Viewer',
+    closePanel: 'Close panel',
+    tabEntries: 'Entries',
+    tabHistory: 'History',
+    tabAsk: 'Ask Memory',
+    addMemory: 'Add memory',
+    editMemory: 'Edit',
+    pinMemory: 'Pin',
+    unpinMemory: 'Unpin',
+    forgetMemory: 'Forget',
+    forgetConfirm: 'Forget this memory entry? You can restore it from history.',
+    moveMemory: 'Move',
+    moveTargetPlaceholder: 'Destination',
+    layerAlways: 'Set always-on',
+    layerTopic: 'Move to topic',
+    tidyUndo: 'Undo tidy',
+    tidyUndoConfirm: 'Undo this memory tidy batch?',
+    restoreHistory: 'Restore',
+    loadMoreHistory: 'Load more',
+    historyEmpty: 'No history yet',
+    entriesEmpty: 'No memory entries',
+    askPlaceholder: 'Ask about memory (up to 2000 chars)...',
+    askSubmit: 'Ask',
+    askThinking: 'Thinking...',
+    askFailedRetry: 'Ask failed or timed out; question kept and view refreshed, please retry manually',
+    memoryEmptyError: 'Memory text is required',
+    memoryTooLongError: 'Memory text must be at most 300 characters',
+    askTooLongError: 'Question must be at most 2000 characters',
+    entryChangedHint: 'Entry changed; refreshed memory view',
+    scopeOwn: 'Own',
+    scopeTeam: 'Team',
+    scopeGroup: 'Group',
+    topicLabel: 'Topic (optional)',
+    textLabel: 'Text',
+    save: 'Save',
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+    readOnlyHint: 'Read-only mode: memory writes and history are disabled',
+    browserDisabledHint: 'Desktop browser channel is disabled on remote',
+    browserNotOpenHint: 'No browser open for this Bot',
+    browserOfflineHint: 'Browser polling paused while offline',
+    browserStateBotUsing: 'Bot using',
+    browserStateHandoff: 'Waiting for handoff',
+    browserStateUserTaken: 'Taken over by user',
+    browserStateStopped: 'Stopped',
+    browserTakeover: 'Take over',
+    browserGiveBack: 'Give back',
+    browserStop: 'Stop',
+    browserSelectBot: 'Select Bot'
   }
 }
 

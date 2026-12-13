@@ -57,7 +57,8 @@ const KNOWN_ERROR_CODES = new Set([
   'bot/forbidden',
   'bot/unavailable',
   'bot/internal',
-  'bot/error'
+  'bot/error',
+  'bot/browser-off'
 ])
 
 export function failure(reason: FailureReason, code?: string): PixelCallResult {
@@ -238,6 +239,9 @@ const REFRESH_AFTER_SUCCESS_ENDPOINTS = new Set([
   'local-agent-add',
   'local-agent-update',
   'local-agent-remove',
+  'browser-takeover',
+  'browser-give-back',
+  'browser-stop',
   'models'
 ])
 
