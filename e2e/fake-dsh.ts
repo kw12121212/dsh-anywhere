@@ -57,6 +57,8 @@ export class FakeDsh {
   private liveFields: Record<string, unknown> = {}
   private forcedApiStatus: number | null = null
   private chatResponse: Record<string, unknown> = { items: [], cursor: null }
+  // 私聊 chat 带 cursor 翻页时的应答（null 表示沿用首屏应答）；0.4.7 的 cursor 是 {part, beforeSeq} 对象
+  private chatEarlierResponse: Record<string, unknown> | null = null
   private sideSeq = 0
 
   get baseURL(): string {
@@ -88,6 +90,10 @@ export class FakeDsh {
 
   setChatResponse(payload: Record<string, unknown>): void {
     this.chatResponse = payload
+  }
+
+  setChatEarlierResponse(payload: Record<string, unknown> | null): void {
+    this.chatEarlierResponse = payload
   }
 
   // apiStatus 让后续 /api/bot 与 feed 请求直接返回该 HTTP 状态（null 恢复正常）。
@@ -283,6 +289,10 @@ export class FakeDsh {
       const botId = (payload as { botId?: unknown } | undefined)?.botId
       if (typeof botId !== 'string' || botId.length === 0) {
         return { ok: false, error: { code: 'bot/not-found', message: 'Unknown Bot', details: {} } }
+      }
+      const cursor = (payload as { cursor?: unknown } | undefined)?.cursor
+      if (cursor !== undefined && cursor !== null && this.chatEarlierResponse !== null) {
+        return { ok: true, value: this.chatEarlierResponse }
       }
       return { ok: true, value: this.chatResponse }
     }

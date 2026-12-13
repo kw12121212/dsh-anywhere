@@ -330,7 +330,10 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
     }
   }
   fake.setTeam(team as unknown as Parameters<FakeDsh['setTeam']>[0])
-  fake.setChatResponse({ items: [], cursor: null })
+  // 0.4.7 真实形态：chat 应答 cursor 为 {part, beforeSeq} 对象，原样回传 chat {botId, cursor} 翻到更早
+  const earlierCursor = { part: 2, beforeSeq: 593 }
+  fake.setChatResponse({ sessionId: 'sess-idle-1', items: [{ id: 'm-new', kind: 'bot', botId: 'bot-idle', text: 'newest reply', seq: 605 }], cursor: earlierCursor })
+  fake.setChatEarlierResponse({ sessionId: 'sess-idle-1', items: [{ id: 'm-old', kind: 'bot', botId: 'bot-idle', text: 'older reply', seq: 272 }], cursor: null })
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && k !== 'ELECTRON_RENDERER_URL') env[k] = v
@@ -354,11 +357,16 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
     await page.locator('.pixel-floor__members button').first().click()
     // 私聊按 sessionId 正确渲染 show_view
     await expect(page.locator('[data-view-type="metric"]')).toContainText('99')
-    // 会话键与 Bot 键各归各位：chat 负载用 sessionId，run-stats 的 botId 仍是 Bot id（不得被 sessionId 顶替）
+    // 0.4.7 的 chat 只按 botId 定位、不读 sessionId：私聊 chat 负载只有 botId，run-stats 的 botId 仍是 Bot id
+    await expect(page.getByTestId('pixel-chat')).toContainText('newest reply')
     const chatReqs = fake.apiRequests.filter((r) => r.endpoint === 'chat')
     expect(chatReqs.length).toBeGreaterThan(0)
-    // 切进私聊后所有 chat 请求都必须带 botId 且 sessionId 为新会话
-    expect(chatReqs.every((r) => r.payload?.botId === 'bot-idle' && r.payload?.sessionId === 'sess-idle-1')).toBe(true)
+    expect(chatReqs.every((r) => r.payload?.botId === 'bot-idle' && !('sessionId' in (r.payload ?? {})))).toBe(true)
+    // 加载更早：对象 cursor 必须穿过 IPC 白名单原样到达远端，并渲染更早一页
+    await page.getByTestId('chat-load-earlier').click()
+    await expect(page.getByTestId('pixel-chat')).toContainText('older reply')
+    const pageReq = fake.apiRequests.find((r) => r.endpoint === 'chat' && r.payload?.cursor !== undefined)
+    expect(pageReq?.payload).toEqual({ botId: 'bot-idle', cursor: earlierCursor })
     await page.getByTestId('chat-stats-btn').click()
     await expect.poll(() => fake.apiRequests.some((r) => r.endpoint === 'run-stats')).toBe(true)
     expect(fake.apiRequests.find((r) => r.endpoint === 'run-stats')?.payload?.botId).toBe('bot-idle')

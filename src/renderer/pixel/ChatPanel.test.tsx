@@ -170,6 +170,29 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     expect(called).toContain('new-part')
     expect(called).toContain('bot-new-part')
     const chatCall = mockCall.mock.calls.find((c) => c[0] === 'chat')
-    expect(chatCall?.[1]).toEqual({ botId: 'b1', sessionId: 'b1' })
+    expect(chatCall?.[1]).toEqual({ botId: 'b1' })
+  })
+
+  it('私聊首屏与分页只按 botId/cursor 调 chat，不带 0.4.7 会忽略的 sessionId（含有真实会话时）', async () => {
+    const cursor = { part: 2, beforeSeq: 593 }
+    const mockCall = vi.fn(async (endpoint: string, payload?: Record<string, unknown>) => {
+      if (endpoint === 'chat' && payload?.cursor === undefined) {
+        return { ok: true, value: { sessionId: 'sess-1', items: [{ id: 'm2', kind: 'bot', text: 'new', seq: 605 }], cursor } }
+      }
+      if (endpoint === 'chat') {
+        return { ok: true, value: { sessionId: 'sess-1', items: [{ id: 'm1', kind: 'bot', text: 'old', seq: 272 }], cursor: null } }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" sessionId="sess-1" title="Bot 1" readOnly={false} roster={new Map()} />, document.body)
+    await flush()
+    ;(document.body.querySelector('[data-testid="chat-load-earlier"]') as HTMLButtonElement).click()
+    await flush()
+
+    const chatPayloads = mockCall.mock.calls.filter((c) => c[0] === 'chat').map((c) => c[1])
+    expect(chatPayloads).toEqual([{ botId: 'b1' }, { botId: 'b1', cursor }])
+    expect(mockCall.mock.calls.some((c) => c[0] === 'earlier')).toBe(false)
   })
 })

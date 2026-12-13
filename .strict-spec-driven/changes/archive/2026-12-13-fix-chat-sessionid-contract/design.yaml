@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-chat-sessionid-contract
+approach:
+  - 在调用层（ChatPanel 的 loadLatest/loadEarlier）把私聊 chat 负载收窄为 {botId} 与 {botId, cursor}，分页继续走 chat 并原样回传服务端 cursor；同时在契约层（consumed-endpoints.json → 生成的 IPC 白名单）删掉 chat 的 sessionId 与 send 的 roomId，使主进程 validCall 对回归写法直接拒绝。先写会失败的断言（ChatPanel 单测断言 chat 负载不含 sessionId、白名单单测断言 chat 带 sessionId 与 send 带 roomId 被拒），再改生产代码。
+  - 以只读探针实测为证据登记 delta-tech 独立规则：chat 只认 botId、cursor 形如 {part, beforeSeq} 且跨分段链、earlier 不接 chat cursor、image 以 {sessionId, attachmentId, preview?} 取图（Android ChatMedia 与上一条 change 的 0.4.7 实测证据一致）。
+decisions:
+  keep-chat-pagination:
+    decision: 私聊分页保留 chat {botId, cursor}，不改走 earlier
+    rationale: 0.4.7 实测 chat {botId, cursor} 沿 part 2→divider→part 1 连续翻页，而 earlier {sessionId, cursor} 用 chat cursor 在最新段对 current 与 parts[] 每个 sessionId 均回 0 条、cursor=null；改走 earlier 会让「加载更早」直接到底
+  drop-sessionid-in-chat:
+    decision: chat 负载不再携带 sessionId，白名单同步删除
+    rationale: 服务端不读该字段（旧分段 id、botId、伪造 id 均返回同一最新段），保留它只会误导后续实现以为能按 sessionId 切段，并让 sessionId=botId 的回退值发往远端；从白名单删除让主进程拒绝这种回归
+  drop-roomid-in-send:
+    decision: send 白名单删除 roomId
+    rationale: 群聊发送已按契约以 roomId 作 sessionId，生产代码无调用方再传 roomId；留在白名单会与测试替身的拒绝规则分叉，IPC 层失去拦截能力
+  allow-json-cursor:
+    decision: validCall 仅对 cursor、after 两个键放行深度≤2 的普通 JSON 对象
+    rationale: 这两个键是服务端下发、客户端原样回传的不透明游标，0.4.7 实测为对象（最大 158 字节）；按键白名单放行并限深度与原型、保留总长上限，比整体放开嵌套对象的攻击面小，也不需要在渲染进程把游标序列化成字符串而改变服务端契约
+alternatives:
+  - option: 按评审原建议私聊分页改走 earlier {sessionId, cursor} 与原生三端一致
+    reason: 实测 earlier 对 chat cursor 在最新段返回空，会使分页失效，属于引入回归
+  - option: 保留 sessionId 但只在有真实会话时发送
+    reason: 服务端对 sessionId 完全不读，有无真实会话结果都相同，保留字段仍会让后续实现误以为可按 sessionId 切段
+  - option: 渲染进程把对象游标 JSON.stringify 成字符串传过 IPC，主进程再解析
+    reason: 需要在主进程按端点逐个识别并还原字段，增加一套编解码约定，且字符串游标与服务端契约形态不一致，容易在别处被原样转发成字符串
+risks:
+  - 若后续 DS-Bot 版本开始读取 chat 的 sessionId 来选段，本改动会让切段走不到旧段；该问题本就存在（0.4.7 已忽略），且分段选择器另开 change 处理
+  - 实测样本来自当前 dsh-web 实例的真实 Bot，结论依赖 0.4.7；tech 规则写明版本与日期以便后续升级时复核
+  - 放宽 IPC 校验属于安全面变化：仅限 cursor/after 两键、深度≤2、普通对象原型、叶子原始值、总长≤4096，并用负样本单测锁定（三层嵌套、Map、带原型对象、其他键传对象均拒）

@@ -64,6 +64,29 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
     expect(validCall(42, {})).toBe(false)
   })
 
+  it('chat 只收 botId/cursor/deliverables，send 不再收 roomId（fix-chat-sessionid-contract）', () => {
+    expect(validCall('chat', { botId: 'b1' })).toBe(true)
+    expect(validCall('chat', { botId: 'b1', cursor: 'c' })).toBe(true)
+    expect(validCall('chat', { botId: 'b1', sessionId: 'b1' })).toBe(false)
+    expect(validCall('send', { sessionId: 'r1', text: 'hi', requestId: 'q1' })).toBe(true)
+    expect(validCall('send', { roomId: 'r1', text: 'hi', requestId: 'q1' })).toBe(false)
+  })
+
+  it('cursor/after 放行 0.4.7 真实形态的对象游标，其余形态仍拒（fix-chat-sessionid-contract）', () => {
+    const tip = { boot: 'b', sessionId: 's', part: 2, seq: 10, roomSeq: 3, openCounts: { s: 1 } }
+    expect(validCall('chat', { botId: 'b1', cursor: { part: 2, beforeSeq: 593 } })).toBe(true)
+    expect(validCall('room-chat', { roomId: 'r1', cursor: { part: 0, beforeSeq: 12 } })).toBe(true)
+    expect(validCall('room-chat', { roomId: 'r1', after: tip })).toBe(true)
+    expect(validCall('room-chat', { roomId: 'r1', after: { ...tip, openCounts: {} } })).toBe(true)
+    // 三层嵌套、非普通对象、对象数组、其他键传对象一律拒
+    expect(validCall('room-chat', { roomId: 'r1', after: { a: { b: { c: 1 } } } })).toBe(false)
+    expect(validCall('chat', { botId: 'b1', cursor: new Map([['part', 1]]) })).toBe(false)
+    expect(validCall('chat', { botId: 'b1', cursor: Object.create({ part: 1 }) })).toBe(false)
+    expect(validCall('chat', { botId: 'b1', cursor: [{ part: 1 }] })).toBe(false)
+    expect(validCall('chat', { botId: { id: 'b1' } })).toBe(false)
+    expect(validCall('chat', { botId: 'b1', cursor: { part: 1, junk: 'x'.repeat(5000) } })).toBe(false)
+  })
+
   it('非普通对象参数、多余参数键、嵌套对象与超长参数被拒', () => {
     expect(validCall('state', null)).toBe(false)
     expect(validCall('state', [])).toBe(false)

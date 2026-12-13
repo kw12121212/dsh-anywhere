@@ -168,7 +168,8 @@ export function ChatPanel({
         ? useTip && tipRef.current !== null
           ? { roomId: targetId, after: tipRef.current }
           : { roomId: targetId }
-        : { botId: targetId, sessionId: activeSessionId }
+        : // 0.4.7 的 chat 只按 botId 定位并总从最新分段起读，不读 sessionId（tech dsbot-api bot-chat-history-047）
+          { botId: targetId }
     const res = await call(endpoint, payload)
     if (!res.ok) return
     const page = decodeChatPage(res.value)
@@ -215,7 +216,7 @@ export function ChatPanel({
     if (!call || cursor === null) return
     const endpoint = mode === 'room' ? 'room-chat' : 'chat'
     const payload: Record<string, unknown> =
-      mode === 'room' ? { roomId: targetId, cursor } : { botId: targetId, sessionId: activeSessionId, cursor }
+      mode === 'room' ? { roomId: targetId, cursor } : { botId: targetId, cursor }
     const res = await call(endpoint, payload)
     if (!res.ok) return
     const page = decodeChatPage(res.value)
