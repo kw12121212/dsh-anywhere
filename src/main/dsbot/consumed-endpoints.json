@@ -36,5 +36,21 @@
   { "endpoint": "recover-session", "rule": "chat-recovery-043", "kind": "post", "payloadKeys": ["botId", "sessionId"] },
   { "endpoint": "stage-image", "rule": "staged-attachments-043", "kind": "post", "payloadKeys": ["dataUrl", "name"] },
   { "endpoint": "stage-file", "rule": "staged-attachments-043", "kind": "post", "payloadKeys": ["dataBase64", "name", "mediaType"] },
-  { "endpoint": "steer", "rule": "queue-steer-043", "kind": "post", "payloadKeys": ["sessionId", "text"] }
+  { "endpoint": "steer", "rule": "queue-steer-043", "kind": "post", "payloadKeys": ["sessionId", "text"] },
+  { "endpoint": "create-bot", "rule": "bot-manage-endpoints-0310", "kind": "post", "payloadKeys": ["name", "role", "instructions", "color", "model", "effort", "workDir", "sectionId"] },
+  { "endpoint": "update-bot", "rule": "bot-manage-endpoints-0310", "kind": "post", "payloadKeys": ["id", "name", "role", "instructions", "color", "avatar", "model", "effort", "permission", "private", "workDir", "changeEngine"] },
+  { "endpoint": "duplicate-bot", "rule": "bot-manage-endpoints-0310", "kind": "post", "payloadKeys": ["id"] },
+  { "endpoint": "delete-bot", "rule": "bot-manage-endpoints-0310", "kind": "post", "payloadKeys": ["id"] },
+  { "endpoint": "set-main", "rule": "bot-manage-endpoints-0310", "kind": "post", "payloadKeys": ["id", "main", "primary", "replace"] },
+  { "endpoint": "set-flags", "rule": "bot-manage-endpoints-0310", "kind": "post", "payloadKeys": ["id", "pinned", "hidden", "sectionId"] },
+  { "endpoint": "efforts", "rule": "bot-manage-endpoints-0310", "kind": "post", "payloadKeys": ["ref"] },
+  { "endpoint": "create-room", "rule": "room-manage-endpoints-0310", "kind": "post", "payloadKeys": ["members", "name", "admin", "section", "sectionId", "greet"] },
+  { "endpoint": "update-room", "rule": "room-manage-endpoints-0310", "kind": "post", "payloadKeys": ["id", "name", "notice", "members", "add", "remove", "admin", "mode", "permission", "workDir", "sectionId"] },
+  { "endpoint": "delete-room", "rule": "room-manage-endpoints-0310", "kind": "post", "payloadKeys": ["id"] },
+  { "endpoint": "avatar-library", "rule": "avatar-library-endpoints-0310", "kind": "post", "payloadKeys": ["offset", "limit"] },
+  { "endpoint": "avatar-import", "rule": "avatar-library-endpoints-0310", "kind": "post", "payloadKeys": ["items"] },
+  { "endpoint": "avatar-delete", "rule": "avatar-library-endpoints-0310", "kind": "post", "payloadKeys": ["id"] },
+  { "endpoint": "folders", "rule": "folder-endpoints-0310", "kind": "post", "payloadKeys": [] },
+  { "endpoint": "folder-list", "rule": "folder-endpoints-0310", "kind": "post", "payloadKeys": ["path"] },
+  { "endpoint": "team-workspace", "rule": "folder-endpoints-0310", "kind": "post", "payloadKeys": ["path"] }
 ]
