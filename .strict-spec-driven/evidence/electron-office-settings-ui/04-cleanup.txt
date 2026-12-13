@@ -1,12 +1,12 @@
-electron-office-settings-ui 远端取证清理记录（真实 DS-Bot 0.4.7，2026-12-13T15:05:07.462Z）
+electron-office-settings-ui 远端取证清理记录（真实 DS-Bot 0.4.7，2026-12-13T15:21:40.077Z）
 取证结论：完成
 
 清理执行：
-- testSkill: e2e-su-sk-287635 -> capability-delete: ok=true
-- testSecret: E2E_SU_SEC_287635 -> secret-delete: ok=true
-- testSchedule: e2e-su-sched-287635 -> 未创建（无需删除）
-- testSection: e2e-su-sec-287635 (id sec-5245849e) -> section-delete: ok=true
-- testBot: e2e-su-bot-1797174287635 (id session-3e2a3067-b3fd-4b9d-a299-88bf79fd6aae) -> delete-bot: ok=true
+- testSkill: e2e-su-sk-279823 -> capability-delete: ok=true
+- testSecret: E2E_SU_SEC_279823 -> secret-delete: ok=true
+- testSchedule: e2e-su-sched-279823 (id schedule-49c63d0e-e5ba-4afe-8276-dd9291632eb2, sessionId session-32275d7d-e656-42e4-9156-435fb5a57162) -> schedule-delete: ok=true
+- testSection: e2e-su-sec-279823 (id sec-825c0f16) -> section-delete: ok=true
+- testBot: e2e-su-bot-1797175279823 (id session-32275d7d-e656-42e4-9156-435fb5a57162) -> delete-bot: ok=true
 
 live state 复核：
 - 测试能力残留：0（通过）

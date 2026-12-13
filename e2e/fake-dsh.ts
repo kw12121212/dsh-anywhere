@@ -808,15 +808,26 @@ export class FakeDsh {
           return { ok: false, error: { code: 'bot/refused', message: 'Denied', details: {} } }
         }
         return { ok: true, value: { ok: true } }
+      case 'provider-key': {
+        if (typeof p['provider'] !== 'string' || p['provider'] === '') return invalid('provider required')
+        if (p['value'] !== null && (typeof p['value'] !== 'string' || p['value'].trim() === '')) return invalid('value must be non-empty string or null')
+        return { ok: true, value: { ok: true } }
+      }
+      case 'im-add': {
+        if (typeof p['platform'] !== 'string' || typeof p['fields'] !== 'object' || p['fields'] === null) return invalid('invalid im-add')
+        const f = p['fields'] as Record<string, unknown>
+        if (p['platform'] === 'feishu' && (typeof f['appId'] !== 'string' || typeof f['appSecret'] !== 'string')) {
+          return invalid('feishu requires appId and appSecret')
+        }
+        return { ok: true, value: { ok: true } }
+      }
       case 'provider-add':
       case 'provider-save':
-      case 'provider-key':
       case 'provider-remove':
       case 'capability-save':
       case 'capability-delete':
       case 'capability-approve':
       case 'bot-capability':
-      case 'im-add':
       case 'im-remove':
       case 'secret-set':
       case 'secret-delete':
@@ -828,21 +839,35 @@ export class FakeDsh {
       case 'section-save':
       case 'section-delete':
       case 'update-install':
-      case 'dsh-update-install':
       case 'diagnostics':
       case 'diagnostics-clear':
         return { ok: true, value: { ok: true } }
       case 'schedules':
         return { ok: true, value: { schedules: this.schedulesList } }
       case 'schedule-create': {
-        const item = { id: `sc-${Date.now()}`, title: String(p['title'] ?? ''), prompt: String(p['prompt'] ?? ''), paused: false }
+        const w = p['when'] as Record<string, unknown> | undefined
+        if (!w || typeof w !== 'object') return invalid('when required')
+        const kind = w['kind']
+        if (kind === 'daily' && (typeof w['time'] !== 'string' || typeof w['timeZone'] !== 'string')) return invalid('daily requires time and timeZone')
+        if (kind === 'weekly' && (typeof w['time'] !== 'string' || typeof w['timeZone'] !== 'string' || !Array.isArray(w['weekdays']))) {
+          return invalid('weekly requires time, timeZone, weekdays')
+        }
+        if (kind === 'at' && typeof w['at'] !== 'string') return invalid('at requires at')
+        if (kind === 'every' && typeof w['minutes'] !== 'number') return invalid('every requires minutes')
+        const item = { id: `sc-${Date.now()}`, sessionId: 'sess-1', title: String(p['title'] ?? ''), prompt: String(p['prompt'] ?? ''), active: true, paused: false }
         this.schedulesList = [...this.schedulesList, item]
         return { ok: true, value: item }
       }
       case 'schedule-pause':
-        this.schedulesList = this.schedulesList.map((s) => (s.id === p['id'] ? { ...s, paused: Boolean(p['paused']) } : s))
+        if (typeof p['sessionId'] !== 'string' || typeof p['id'] !== 'string' || typeof p['active'] !== 'boolean') {
+          return invalid('schedule-pause requires sessionId, id, active')
+        }
+        this.schedulesList = this.schedulesList.map((s) => (s.id === p['id'] ? { ...s, paused: !p['active'] } : s))
         return { ok: true, value: { ok: true } }
       case 'schedule-delete':
+        if (typeof p['sessionId'] !== 'string' || typeof p['id'] !== 'string') {
+          return invalid('schedule-delete requires sessionId and id')
+        }
         this.schedulesList = this.schedulesList.filter((s) => s.id !== p['id'])
         return { ok: true, value: { ok: true } }
       case 'usage':

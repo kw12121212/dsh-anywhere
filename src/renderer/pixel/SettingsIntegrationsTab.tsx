@@ -36,10 +36,64 @@ interface ConfirmBox {
 
 interface ScheduleItem {
   id: string
+  sessionId?: string
   title?: string
   prompt?: string
+  active?: boolean
   paused?: boolean
 }
+
+interface ImFieldDef {
+  key: string
+  label: string
+  secret?: boolean
+  options?: readonly (readonly [string, string])[]
+}
+
+// 对齐上游 ds-bot src/shared/im-platforms.js 平台目录
+const IM_PLATFORM_CATALOG: Record<string, { name: string; fields: readonly ImFieldDef[] }> = {
+  telegram: { name: 'Telegram', fields: [{ key: 'token', label: 'Bot token', secret: true }] },
+  weixin: { name: 'WeChat', fields: [] },
+  feishu: {
+    name: 'Feishu / Lark',
+    fields: [
+      { key: 'domain', label: 'Edition', options: [['feishu', 'Feishu'], ['lark', 'Lark']] },
+      { key: 'appId', label: 'App ID' },
+      { key: 'appSecret', label: 'App Secret', secret: true }
+    ]
+  },
+  dingtalk: {
+    name: 'DingTalk',
+    fields: [
+      { key: 'clientId', label: 'Client ID' },
+      { key: 'clientSecret', label: 'Client Secret', secret: true }
+    ]
+  },
+  wecom: {
+    name: 'WeCom',
+    fields: [
+      { key: 'botId', label: 'Bot ID' },
+      { key: 'secret', label: 'Secret', secret: true }
+    ]
+  },
+  qq: {
+    name: 'QQ',
+    fields: [
+      { key: 'appId', label: 'App ID' },
+      { key: 'appSecret', label: 'App Secret', secret: true }
+    ]
+  },
+  discord: { name: 'Discord', fields: [{ key: 'token', label: 'Bot token', secret: true }] },
+  slack: {
+    name: 'Slack',
+    fields: [
+      { key: 'appToken', label: 'App-Level Token', secret: true },
+      { key: 'botToken', label: 'Bot Token', secret: true }
+    ]
+  }
+}
+
+type ScheduleWhenKind = 'at' | 'daily' | 'weekly' | 'every'
 
 const defaultClipboard: ClipboardAdapter = {
   readText() {
@@ -68,15 +122,23 @@ export function SettingsIntegrationsTab({
   const imState = (team as { im?: { platforms?: string[]; accounts?: { id: string; platform?: string; botId?: string }[] } } | null)?.im
   const imPlatforms = Array.isArray(imState?.platforms) && imState!.platforms!.length > 0 ? imState!.platforms! : ['feishu', 'telegram']
   const imAccounts = Array.isArray(imState?.accounts) ? imState!.accounts! : []
-  const bots = Array.isArray(team?.bots) ? (team!.bots as { id: string; name?: string }[]) : []
+  const bots = Array.isArray(team?.bots) ? (team!.bots as { id: string; name?: string; sessionId?: string }[]) : []
   const [imPlatform, setImPlatform] = useState(imPlatforms[0] ?? 'feishu')
   const [imBotId, setImBotId] = useState(bots[0]?.id ?? '')
-  const [imSecret, setImSecret] = useState('')
+  const [imFields, setImFields] = useState<Record<string, string>>({})
+  const currentImFields = IM_PLATFORM_CATALOG[imPlatform]?.fields ?? [{ key: 'token', label: 'Token', secret: true }]
 
-  // Schedules
+  // Schedules（对齐 tech 4 种 when 形态：at / daily / weekly / every）
+  const defaultTz = buildUsagePayload().timeZone
   const [schedules, setSchedules] = useState<ScheduleItem[]>([])
   const [schedTitle, setSchedTitle] = useState('')
   const [schedPrompt, setSchedPrompt] = useState('')
+  const [schedKind, setSchedKind] = useState<ScheduleWhenKind>('daily')
+  const [schedAt, setSchedAt] = useState('2026-12-31T09:00:00Z')
+  const [schedTime, setSchedTime] = useState('09:00')
+  const [schedTz, setSchedTz] = useState(defaultTz)
+  const [schedWeekdays, setSchedWeekdays] = useState('1,3,5')
+  const [schedMinutes, setSchedMinutes] = useState('60')
 
   // Usage
   const [usageTotals, setUsageTotals] = useState<UsageTotals>({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0, calls: 0 })
@@ -101,8 +163,8 @@ export function SettingsIntegrationsTab({
   const loadSchedules = async (): Promise<void> => {
     const res = await call('schedules', {})
     if (res.ok) {
-      const val = res.value as { schedules?: ScheduleItem[]; items?: ScheduleItem[] } | ScheduleItem[] | null
-      setSchedules(Array.isArray(val) ? val : (val?.schedules ?? val?.items ?? []))
+      const val = res.value as { tasks?: ScheduleItem[]; schedules?: ScheduleItem[]; items?: ScheduleItem[] } | ScheduleItem[] | null
+      setSchedules(Array.isArray(val) ? val : (val?.tasks ?? val?.schedules ?? val?.items ?? []))
     }
   }
 
@@ -132,20 +194,42 @@ export function SettingsIntegrationsTab({
   const barMax = Math.max(metrics.totalTokens, 1)
 
   const handleAddIm = async (): Promise<void> => {
-    if (readOnly || !imSecret.trim()) return
-    const res = await call('im-add', { platform: imPlatform, botId: imBotId || bots[0]?.id || '', fields: { token: imSecret.trim() } })
-    setImSecret('')
+    if (readOnly) return
+    const fields: Record<string, string> = {}
+    for (const f of currentImFields) {
+      const val = (imFields[f.key] ?? (f.options ? f.options[0][0] : '')).trim()
+      if (val !== '') fields[f.key] = val
+    }
+    if (currentImFields.length > 0 && Object.keys(fields).length === 0) return
+    const res = await call('im-add', { platform: imPlatform, botId: imBotId || bots[0]?.id || '', fields })
+    // 提交后清空全部 IM 字段，绝不回显或写日志
+    setImFields({})
     onLogSummary?.(formatIntegrationLogSummary('im', 'add', res.ok))
     if (!res.ok) setErrorText(formatManageError(lang, res))
   }
 
   const handleAddSchedule = async (): Promise<void> => {
     if (readOnly || !schedTitle.trim() || !schedPrompt.trim()) return
+    const tz = schedTz.trim() || defaultTz
+    let when: Record<string, unknown>
+    if (schedKind === 'at') {
+      when = { kind: 'at', at: schedAt.trim() }
+    } else if (schedKind === 'weekly') {
+      const days = schedWeekdays
+        .split(',')
+        .map((s) => Number(s.trim()))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 7)
+      when = { kind: 'weekly', time: schedTime.trim() || '09:00', timeZone: tz, weekdays: days.length > 0 ? days : [1] }
+    } else if (schedKind === 'every') {
+      when = { kind: 'every', minutes: Math.max(1, Math.floor(Number(schedMinutes) || 60)) }
+    } else {
+      when = { kind: 'daily', time: schedTime.trim() || '09:00', timeZone: tz }
+    }
     const res = await call('schedule-create', {
       target: imBotId || bots[0]?.id || '',
       title: schedTitle.trim(),
       prompt: schedPrompt.trim(),
-      when: { kind: 'daily', hour: 9, minute: 0 }
+      when
     })
     onLogSummary?.(formatIntegrationLogSummary('schedule', 'create', res.ok))
     if (!res.ok) {
@@ -279,16 +363,41 @@ export function SettingsIntegrationsTab({
               ))}
             </select>
           </label>
-          <label>
-            {t.imSecretFieldLabel}
-            <input
-              type="password"
-              value={imSecret}
-              disabled={readOnly}
-              onInput={(e) => setImSecret((e.target as HTMLInputElement).value)}
-              data-testid="im-secret-input"
-            />
-          </label>
+          {currentImFields.map((f) => (
+            <label key={`${imPlatform}:${f.key}`}>
+              {f.label}
+              {f.options ? (
+                <select
+                  value={imFields[f.key] ?? f.options[0][0]}
+                  disabled={readOnly}
+                  onChange={(e) => setImFields((prev) => ({ ...prev, [f.key]: (e.target as HTMLSelectElement).value }))}
+                  data-testid={`im-field-${f.key}`}
+                >
+                  {f.options.map(([val, lbl]) => (
+                    <option key={val} value={val}>
+                      {lbl}
+                    </option>
+                  ))}
+                </select>
+              ) : f.secret ? (
+                <input
+                  type="password"
+                  value={imFields[f.key] ?? ''}
+                  disabled={readOnly}
+                  onInput={(e) => setImFields((prev) => ({ ...prev, [f.key]: (e.target as HTMLInputElement).value }))}
+                  data-testid={`im-field-${f.key}`}
+                />
+              ) : (
+                <input
+                  type="text"
+                  value={imFields[f.key] ?? ''}
+                  disabled={readOnly}
+                  onInput={(e) => setImFields((prev) => ({ ...prev, [f.key]: (e.target as HTMLInputElement).value }))}
+                  data-testid={`im-field-${f.key}`}
+                />
+              )}
+            </label>
+          ))}
           <button type="button" disabled={readOnly} data-testid="im-add-submit" onClick={() => void handleAddIm()}>
             {t.imAddBtn}
           </button>
@@ -299,41 +408,45 @@ export function SettingsIntegrationsTab({
       <section data-testid="settings-schedules-section">
         <h3>{t.schedulesHeading}</h3>
         <ul class="pixel-manage-panel__items" data-testid="schedules-list">
-          {schedules.map((sc) => (
-            <li key={sc.id} data-testid={`schedule-row-${sc.id}`}>
-              <span>{sc.title ?? sc.id}</span>
-              <div class="pixel-manage-panel__item-actions">
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  data-testid={`schedule-pause-${sc.id}`}
-                  onClick={async () => {
-                    await call('schedule-pause', { id: sc.id, paused: !sc.paused })
-                    await loadSchedules()
-                  }}
-                >
-                  {sc.paused ? t.scheduleResumeBtn : t.schedulePauseBtn}
-                </button>
-                <button
-                  type="button"
-                  disabled={readOnly}
-                  data-testid={`schedule-delete-${sc.id}`}
-                  onClick={() =>
-                    setConfirmBox({
-                      message: t.scheduleDeleteConfirm,
-                      run: async () => {
-                        if (!requireIntegrationConfirm(true).ok) return
-                        await call('schedule-delete', { id: sc.id })
-                        await loadSchedules()
-                      }
-                    })
-                  }
-                >
-                  {t.delete}
-                </button>
-              </div>
-            </li>
-          ))}
+          {schedules.map((sc) => {
+            const isActive = sc.active !== undefined ? sc.active : !sc.paused
+            const sessionId = sc.sessionId ?? bots[0]?.sessionId ?? bots[0]?.id ?? ''
+            return (
+              <li key={sc.id} data-testid={`schedule-row-${sc.id}`}>
+                <span>{sc.title ?? sc.id}</span>
+                <div class="pixel-manage-panel__item-actions">
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    data-testid={`schedule-pause-${sc.id}`}
+                    onClick={async () => {
+                      await call('schedule-pause', { sessionId, id: sc.id, active: !isActive })
+                      await loadSchedules()
+                    }}
+                  >
+                    {isActive ? t.schedulePauseBtn : t.scheduleResumeBtn}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={readOnly}
+                    data-testid={`schedule-delete-${sc.id}`}
+                    onClick={() =>
+                      setConfirmBox({
+                        message: t.scheduleDeleteConfirm,
+                        run: async () => {
+                          if (!requireIntegrationConfirm(true).ok) return
+                          await call('schedule-delete', { sessionId, id: sc.id })
+                          await loadSchedules()
+                        }
+                      })
+                    }
+                  >
+                    {t.delete}
+                  </button>
+                </div>
+              </li>
+            )
+          })}
         </ul>
         <div class="pixel-manage-panel__form">
           <label>
@@ -344,6 +457,50 @@ export function SettingsIntegrationsTab({
             {t.schedulePromptLabel}
             <input value={schedPrompt} disabled={readOnly} onInput={(e) => setSchedPrompt((e.target as HTMLInputElement).value)} data-testid="schedule-prompt-input" />
           </label>
+          <label>
+            kind
+            <select
+              value={schedKind}
+              disabled={readOnly}
+              onChange={(e) => setSchedKind((e.target as HTMLSelectElement).value as ScheduleWhenKind)}
+              data-testid="schedule-kind-select"
+            >
+              <option value="daily">daily</option>
+              <option value="weekly">weekly</option>
+              <option value="at">at</option>
+              <option value="every">every</option>
+            </select>
+          </label>
+          {schedKind === 'at' && (
+            <label>
+              at
+              <input value={schedAt} disabled={readOnly} onInput={(e) => setSchedAt((e.target as HTMLInputElement).value)} data-testid="schedule-at-input" />
+            </label>
+          )}
+          {(schedKind === 'daily' || schedKind === 'weekly') && (
+            <>
+              <label>
+                time
+                <input value={schedTime} disabled={readOnly} onInput={(e) => setSchedTime((e.target as HTMLInputElement).value)} data-testid="schedule-time-input" />
+              </label>
+              <label>
+                timeZone
+                <input value={schedTz} disabled={readOnly} onInput={(e) => setSchedTz((e.target as HTMLInputElement).value)} data-testid="schedule-tz-input" />
+              </label>
+            </>
+          )}
+          {schedKind === 'weekly' && (
+            <label>
+              weekdays
+              <input value={schedWeekdays} disabled={readOnly} onInput={(e) => setSchedWeekdays((e.target as HTMLInputElement).value)} data-testid="schedule-weekdays-input" />
+            </label>
+          )}
+          {schedKind === 'every' && (
+            <label>
+              minutes
+              <input value={schedMinutes} disabled={readOnly} onInput={(e) => setSchedMinutes((e.target as HTMLInputElement).value)} data-testid="schedule-minutes-input" />
+            </label>
+          )}
           <button type="button" disabled={readOnly} data-testid="schedule-add-submit" onClick={() => void handleAddSchedule()}>
             {t.scheduleAddBtn}
           </button>

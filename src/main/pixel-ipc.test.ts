@@ -544,7 +544,7 @@ describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
     expect(validCall('provider-models-save', { provider: 'p1', models: [{ id: 'm1' }] })).toBe(true)
     expect(validCall('provider-models-save', { provider: 'p1', models: [{ id: 'm1', extraField: true }] })).toBe(false)
 
-    expect(validCall('provider-save', { provider: 'p1', revision: 1, patch: { name: 'New' } })).toBe(true)
+    expect(validCall('provider-save', { provider: 'p1', revision: 1, patch: { displayName: 'New' } })).toBe(true)
     expect(validCall('provider-save', { provider: 'p1', revision: 1, patch: { unknownPatchKey: 'x' } })).toBe(false)
 
     expect(validCall('capability-save', { name: 'mcp-a', kind: 'mcp', transport: 'stdio', command: 'echo', env: { K: 'V' }, headers: { H: 'V' } })).toBe(true)
@@ -560,16 +560,16 @@ describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
     expect(validCall('im-update', { id: 'i1', fields: { token: 't2' } })).toBe(true)
     expect(validCall('im-update', { id: 'i1', fields: { token: null } })).toBe(false)
 
-    expect(validCall('schedule-create', { target: 'b1', title: 'T', prompt: 'P', when: { kind: 'daily', hour: 9 } })).toBe(true)
-    expect(validCall('schedule-create', { target: 'b1', title: 'T', prompt: 'P', when: { kind: 'daily', badWhenKey: 1 } })).toBe(false)
+    expect(validCall('schedule-create', { target: 'b1', title: 'T', prompt: 'P', when: { kind: 'daily', time: '09:00', timeZone: 'Asia/Shanghai' } })).toBe(true)
+    expect(validCall('schedule-create', { target: 'b1', title: 'T', prompt: 'P', when: { kind: 'daily', hour: 9 } })).toBe(false)
 
     expect(validCall('connector-add', { name: 'c1', headers: { A: 'B' }, env: { E: '1' }, oauth: { clientId: 'cid' } })).toBe(true)
     expect(validCall('connector-add', { name: 'c1', oauth: { clientId: 'cid', badOAuthKey: 'x' } })).toBe(false)
     expect(validCall('connector-add', { name: 'c1', headers: { A: 1 } })).toBe(false)
     expect(validCall('connector-add', { name: 'c1', env: { E: true } })).toBe(false)
 
-    expect(validCall('connector-import', { items: [{ name: 'c1', url: 'https://example.test' }] })).toBe(true)
-    expect(validCall('connector-import', { items: [{ name: 'c1', unknownImportKey: 1 }] })).toBe(false)
+    expect(validCall('connector-import', { items: [{ source: 'claude-desktop', name: 'c1' }] })).toBe(true)
+    expect(validCall('connector-import', { items: [{ source: 'claude-desktop', name: 'c1', url: 'https://example.test' }] })).toBe(false)
 
     expect(validCall('set-prefs', { memoryLimits: { group: 12000, bot: 8000, team: 4000 } })).toBe(true)
     expect(validCall('set-prefs', { memoryLimits: { unknownScope: 1000 } })).toBe(false)
@@ -593,7 +593,7 @@ describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
     const callHandler = handlers.get(PIXEL_CHANNELS.call)!
     await callHandler(local, 'set-prefs', { theme: 'mono' })
     await callHandler(local, 'capability-save', { name: 'sk-1', kind: 'skill', content: 'hi' })
-    await callHandler(local, 'schedule-delete', { id: 's1' })
+    await callHandler(local, 'schedule-delete', { sessionId: 'sess-1', id: 's1' })
     await callHandler(local, 'diagnostics-clear', {})
     expect(onWriteSuccess.mock.calls.map(([ep]) => ep)).toEqual(['set-prefs', 'capability-save'])
   })

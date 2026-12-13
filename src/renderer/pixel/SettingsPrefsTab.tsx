@@ -376,23 +376,6 @@ export function SettingsPrefsTab({
           >
             {t.aboutUpdateBtn}
           </button>
-          <button
-            type="button"
-            disabled={readOnly}
-            data-testid="about-dsh-update-btn"
-            onClick={() =>
-              setConfirmBox({
-                message: t.aboutUpdateConfirm,
-                run: async () => {
-                  if (!requireSystemConfirm(true).ok) return
-                  const res = await call('dsh-update-install', {})
-                  if (!res.ok) setErrorText(formatManageError(lang, res))
-                }
-              })
-            }
-          >
-            {t.aboutDshUpdateBtn}
-          </button>
         </div>
       </section>
 

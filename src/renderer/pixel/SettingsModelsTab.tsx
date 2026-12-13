@@ -206,7 +206,7 @@ export function SettingsModelsTab({ lang, team, readOnly, call, onLogSummary }: 
 
   const handleClearKey = async (): Promise<void> => {
     if (readOnly || !selectedProviderId) return
-    const res = await call('provider-key', { provider: selectedProviderId, value: '' })
+    const res = await call('provider-key', { provider: selectedProviderId, value: null })
     setEditProvKey('')
     onLogSummary?.(formatProviderLogSummary('key-clear', selectedProviderId, res.ok))
     if (!res.ok) setErrorText(formatManageError(lang, res))

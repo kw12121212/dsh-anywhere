@@ -132,23 +132,11 @@ const MAX_CONNECTOR_NESTED_BYTES = 16 * 1024
 const MAX_CONNECTOR_IMPORT_BYTES = 32 * 1024
 const MAX_MEMORY_LIMITS_BYTES = 4 * 1024
 
-const PROVIDER_MODEL_KEYS = new Set([
-  'id',
-  'name',
-  'api',
-  'context',
-  'maxOutput',
-  'input',
-  'reasoning',
-  'reasoningEfforts',
-  'defaultReasoningEffort',
-  'cost'
-])
-const PROVIDER_MODEL_COST_KEYS = new Set(['input', 'output', 'cacheRead', 'cacheWrite'])
-const PROVIDER_PATCH_KEYS = new Set(['name', 'baseURL', 'api', 'models', 'env', 'headers', 'defaultModel', 'enabled'])
-const SCHEDULE_WHEN_KEYS = new Set(['kind', 'rrule', 'at', 'every', 'cron', 'tz', 'timeZone', 'hour', 'minute', 'days'])
+const PROVIDER_MODEL_KEYS = new Set(['id', 'name', 'contextWindow', 'maxTokens', 'input', 'reasoning', 'reasoningEfforts'])
+const PROVIDER_PATCH_KEYS = new Set(['displayName', 'baseURL', 'api', 'models', 'modelOverrides', 'retryPolicy'])
+const SCHEDULE_WHEN_KEYS = new Set(['kind', 'at', 'time', 'timeZone', 'weekdays', 'minutes'])
 const CONNECTOR_OAUTH_KEYS = new Set(['clientId', 'clientSecret', 'authUrl', 'tokenUrl', 'scopes', 'scope', 'redirectUri'])
-const CONNECTOR_IMPORT_ITEM_KEYS = new Set(['id', 'name', 'url', 'transport', 'command', 'args', 'headers', 'env', 'source', 'kind'])
+const CONNECTOR_IMPORT_ITEM_KEYS = new Set(['source', 'name'])
 const MEMORY_LIMIT_SCOPES = new Set(['group', 'bot', 'team'])
 
 function isStringMap(value: unknown, maxBytes: number): boolean {
@@ -166,19 +154,11 @@ function isProviderModelItem(value: unknown): boolean {
   }
   if (typeof value['id'] !== 'string' || value['id'].length === 0) return false
   if (value['name'] !== undefined && typeof value['name'] !== 'string') return false
-  if (value['api'] !== undefined && typeof value['api'] !== 'string') return false
-  if (value['context'] !== undefined && !(typeof value['context'] === 'number' && Number.isFinite(value['context']))) return false
-  if (value['maxOutput'] !== undefined && !(typeof value['maxOutput'] === 'number' && Number.isFinite(value['maxOutput']))) return false
+  if (value['contextWindow'] !== undefined && !(typeof value['contextWindow'] === 'number' && Number.isFinite(value['contextWindow']))) return false
+  if (value['maxTokens'] !== undefined && !(typeof value['maxTokens'] === 'number' && Number.isFinite(value['maxTokens']))) return false
   if (value['input'] !== undefined && !isStringArray(value['input'])) return false
   if (value['reasoning'] !== undefined && typeof value['reasoning'] !== 'boolean') return false
   if (value['reasoningEfforts'] !== undefined && !isStringArray(value['reasoningEfforts'])) return false
-  if (value['defaultReasoningEffort'] !== undefined && typeof value['defaultReasoningEffort'] !== 'string') return false
-  if (value['cost'] !== undefined) {
-    if (!isPlainObject(value['cost'])) return false
-    for (const [ck, cv] of Object.entries(value['cost'])) {
-      if (!PROVIDER_MODEL_COST_KEYS.has(ck) || typeof cv !== 'number' || !Number.isFinite(cv)) return false
-    }
-  }
   return true
 }
 
@@ -193,14 +173,12 @@ function isProviderPatch(value: unknown): boolean {
   for (const key of Object.keys(value)) {
     if (!PROVIDER_PATCH_KEYS.has(key)) return false
   }
-  if (value['name'] !== undefined && typeof value['name'] !== 'string') return false
-  if (value['baseURL'] !== undefined && typeof value['baseURL'] !== 'string') return false
-  if (value['api'] !== undefined && typeof value['api'] !== 'string') return false
-  if (value['defaultModel'] !== undefined && value['defaultModel'] !== null && typeof value['defaultModel'] !== 'string') return false
-  if (value['enabled'] !== undefined && typeof value['enabled'] !== 'boolean') return false
-  if (value['models'] !== undefined && !isProviderModelsList(value['models'])) return false
-  if (value['env'] !== undefined && !isStringMap(value['env'], MAX_CAPABILITY_MAP_BYTES)) return false
-  if (value['headers'] !== undefined && !isStringMap(value['headers'], MAX_CAPABILITY_MAP_BYTES)) return false
+  if (value['displayName'] !== undefined && value['displayName'] !== null && typeof value['displayName'] !== 'string') return false
+  if (value['baseURL'] !== undefined && value['baseURL'] !== null && typeof value['baseURL'] !== 'string') return false
+  if (value['api'] !== undefined && value['api'] !== null && typeof value['api'] !== 'string') return false
+  if (value['models'] !== undefined && value['models'] !== null && !isProviderModelsList(value['models'])) return false
+  if (value['modelOverrides'] !== undefined && value['modelOverrides'] !== null && !isPlainObject(value['modelOverrides'])) return false
+  if (value['retryPolicy'] !== undefined && value['retryPolicy'] !== null && !isPlainObject(value['retryPolicy'])) return false
   return JSON.stringify(value).length <= MAX_PROVIDER_PATCH_BYTES
 }
 
@@ -233,16 +211,8 @@ function isConnectorImportItems(value: unknown): boolean {
     for (const key of Object.keys(item)) {
       if (!CONNECTOR_IMPORT_ITEM_KEYS.has(key)) return false
     }
+    if (typeof item['source'] !== 'string' || item['source'].length === 0) return false
     if (typeof item['name'] !== 'string' || item['name'].length === 0) return false
-    if (item['id'] !== undefined && typeof item['id'] !== 'string') return false
-    if (item['url'] !== undefined && typeof item['url'] !== 'string') return false
-    if (item['transport'] !== undefined && typeof item['transport'] !== 'string') return false
-    if (item['command'] !== undefined && typeof item['command'] !== 'string') return false
-    if (item['source'] !== undefined && typeof item['source'] !== 'string') return false
-    if (item['kind'] !== undefined && typeof item['kind'] !== 'string') return false
-    if (item['args'] !== undefined && !isStringArray(item['args'])) return false
-    if (item['headers'] !== undefined && !isStringMap(item['headers'], MAX_CONNECTOR_NESTED_BYTES)) return false
-    if (item['env'] !== undefined && !isStringMap(item['env'], MAX_CONNECTOR_NESTED_BYTES)) return false
   }
   return JSON.stringify(value).length <= MAX_CONNECTOR_IMPORT_BYTES
 }
