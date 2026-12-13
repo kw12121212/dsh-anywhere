@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-manage-core-ui
+approach:
+  - 1) 严格遵守 manage-write-feedback（SHOULD）：写成功后不做本地乐观修改、静默补一次 state；在途键防重复提交；写完仅在用户仍停留在发起页时才跳转；2) 功能→端点→键→来源规则逐条对照：① 头像库：avatar-import {items[{name,image}]}（每次 1 张，单张 image ≤160,000）、avatar {botId|roomId}（只读取图）、update-bot {id, avatar:{shape?,image}}、update-room {id, avatar:{image}|null}（capabilities 含 room-avatars 门控）、create-bot {..., avatar?{shape}, agentPreset?}（avatar-library-endpoints-0310、presets-room-avatar-043）；② Bot/群与预设/模型：create-bot 补 avatar/agentPreset、update-bot 补 agentPreset、update-room 补 avatar、新增 presets 与 models、state 补 models（传 modelsKey 刷新模型目录）、纳入 private-release 与 folder-mkdir；folder-pick 一律不调（按 folders.picker=browse 门控）、team-workspace 留给 settings-prefs；③ 本地 Agent：local-agent-add 仅 {name, command, args[]}（无 env）；④ DSH Agent 会话不推 feed stream/message，靠兜底轮询重读 agent-chat，send 用最新会话 sessionId；3) 错误码口径：PixelCallResult 仅透传服务端结构化 code（严禁透传可能回显用户输入的原始 error.message，遵守 no-input-echo-errors MUST），渲染层按 code + reason 查 i18n.ts 映射双语可读文案，bot/internal 一律只显通用错误；4) PENDING_WIRING 精准删 manage-bots.ts 与 manage-agents.ts（10 -> 8）。
+decisions:
+  avatar-upload-ipc-limit:
+    decision: 在 src/main/pixel-ipc.ts 中将 avatar-import.items、update-bot.avatar、update-room.avatar、create-bot.avatar 登记进 NESTED_FIELDS 结构校验；仅对 avatar-import.items[0].image（每次限 1 张）与 update-bot/update-room 的 avatar.image 单字段放宽至 MAX_AVATAR_DATA_URL_CHARS（160,000 字符），其余字段与非头像端点严格保持 4096 上限。
+    rationale: 按 tech 真实头像端点与嵌套形态放宽，既支持真实 PNG/JPEG/WebP 头像上传，又防止大字符串塞入其他键或非头像端点。
+  error-code-without-raw-echo:
+    decision: 主进程 api.ts / PixelCallResult 仅透传 tech/dsbot-api.yaml 登记的真实结构化 error.code（bot/invalid、bot/refused、bot/not-found、bot/stale、bot/read-only、bot/forbidden、bot/unavailable、bot/internal、bot/error），绝不透传原始 error.message；渲染层按上述真实码 + reason 经 i18n.ts 映射为通用分类双语文案（bot/internal 只显通用错误），重名、群成员 2-12 等具体原因由 manage-bots.ts 在发请求前经本地预校验给出。
+    rationale: 兼顾 manage-write-feedback 的清晰失败反馈与 security-secrets/no-input-echo-errors（MUST）禁止回显用户输入的硬约束，且严格只使用 tech 登记的真实错误码。
+  models-endpoint-empty-payload:
+    decision: '白名单中 models 端点只放行空负载 {}（payloadKeys: []），严禁放行 route、provider、baseURL、api、key（带上述任一键一律拒绝）；本地 Agent 模型走既有 local-agent-models {route}，命令栏目录刷新走 state {models: modelsKey}，思考强度走既有 efforts {ref}。'
+    rationale: 防止把带 API key 的服务商探测形态或会启动本机 CLI 的 {route} 形态暴露进本条管理面板白名单。
+alternatives: []
+risks:
+  - 真实 0.4.7 远端写操作（新建/编辑/复制/删除 Bot、群或自定义本地 Agent）仅限专门创建的测试对象，测完立即删除并经 state 复核，绝不触碰真实团队 Bot/群。
+  - 头像图片字节与 dataUrl 绝不写入日志或诊断上报。
