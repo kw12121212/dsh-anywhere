@@ -130,7 +130,21 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'avatar-delete',
       'folders',
       'folder-list',
-      'team-workspace'
+      'team-workspace',
+      'add-agent',
+      'agent-chat',
+      'agent-session',
+      'agent-archive',
+      'agent-rename',
+      'agent-adopt',
+      'remove-agent',
+      'stop-agent',
+      'local-agents',
+      'local-agent-refresh',
+      'local-agent-models',
+      'local-agent-add',
+      'local-agent-update',
+      'local-agent-remove'
     ])
     for (const entry of IPC_WHITELIST) {
       expect(entry.rule).toMatch(/^[a-z0-9-]+$/)
