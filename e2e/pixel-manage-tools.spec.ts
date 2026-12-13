@@ -180,11 +180,13 @@ test.describe('electron-office-manage-tools-ui', () => {
     }
   })
 
-  test('③ 记忆新增/编辑/置顶/移动/遗忘与二次确认（写成功后以应答视图替换当前视图）', async () => {
+  test('③ 记忆新增/编辑/置顶（含 bot/refused NO_MATCH 重读）/移动/遗忘与二次确认（写成功后以应答视图替换当前视图）', async () => {
     const s = await openToolsSession()
+    s.fake.setMemoryPinNoMatchOnce(true)
     try {
       await s.page.getByTestId('open-manage-memory').click()
       await expect(s.page.getByTestId('memory-entry-own-m1')).toBeVisible()
+      await expect(s.page.getByTestId('memory-move-select-own-m1')).toContainText('Ops Room')
 
       await s.page.getByTestId('memory-add-btn').click()
       await s.page.getByTestId('memory-add-text').fill('New fact added')
@@ -192,8 +194,14 @@ test.describe('electron-office-manage-tools-ui', () => {
       await expect.poll(() => s.payloadsOf('memory-add').length).toBe(1)
       await expect(s.page.getByTestId('memory-entries-list')).toContainText('New fact added')
 
+      // 首次 pin 返回 bot/refused（NO_MATCH）→ 提示条目已变并重读 memory-view
+      const viewBeforePin = s.payloadsOf('memory-view').length
       await s.page.getByTestId('memory-pin-own-m1').click()
-      await expect.poll(() => s.payloadsOf('memory-pin').length).toBe(1)
+      await expect(s.page.getByTestId('manage-memory-info')).toBeVisible()
+      await expect.poll(() => s.payloadsOf('memory-view').length).toBe(viewBeforePin + 1)
+
+      await s.page.getByTestId('memory-pin-own-m1').click()
+      await expect.poll(() => s.payloadsOf('memory-pin').length).toBe(2)
 
       await s.page.getByTestId('memory-move-btn-own-m1').click()
       await expect.poll(() => s.payloadsOf('memory-move').length).toBe(1)
@@ -211,16 +219,27 @@ test.describe('electron-office-manage-tools-ui', () => {
     }
   })
 
-  test('④ memory-ask 失败后保留原问题且不自动重发', async () => {
+  test('④ memory-ask 成功（reply/changes/view）与失败保留原问题且不自动重发', async () => {
     const s = await openToolsSession()
-    s.fake.setMemoryAskFail(true)
     try {
       await s.page.getByTestId('open-manage-memory').click()
+      await s.page.getByTestId('memory-tab-ask').click()
+
+      // 成功路径：展示 reply、changes 条数，并用应答 view 替换当前视图
+      await s.page.getByTestId('memory-ask-input').fill('Remember ask fact')
+      await s.page.getByTestId('memory-ask-submit').click()
+      await expect(s.page.getByTestId('memory-ask-answer')).toHaveText('Memory reply from model')
+      await expect(s.page.getByTestId('memory-ask-changes')).toContainText('1')
+      await s.page.getByTestId('memory-tab-entries').click()
+      await expect(s.page.getByTestId('memory-entry-own-m-ask')).toBeVisible()
+
+      // 失败路径：保留原问题且不自动重发
+      s.fake.setMemoryAskFail(true)
       await s.page.getByTestId('memory-tab-ask').click()
       await s.page.getByTestId('memory-ask-input').fill('Where is the key?')
       await s.page.getByTestId('memory-ask-submit').click()
       await expect(s.page.getByTestId('manage-memory-error')).toBeVisible()
-      expect(s.payloadsOf('memory-ask')).toHaveLength(1)
+      expect(s.payloadsOf('memory-ask')).toHaveLength(2)
       await expect(s.page.getByTestId('memory-ask-input')).toHaveValue('Where is the key?')
     } finally {
       await s.close()

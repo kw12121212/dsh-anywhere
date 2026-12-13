@@ -77,6 +77,8 @@ export class FakeDsh {
     { id: 'm1', scope: 'own', topic: null, text: 'SENTINEL_MEMORY_BODY_7c8d9e', pinned: false }
   ]
   private memoryAskFail = false
+  private memoryPinNoMatchOnce = false
+  private memoryTidy: { scope: 'own' | 'team' | 'group'; batch: string; at: number; merged: number; moved: number; retired: number; items: unknown[] } | null = null
   private browserFrameValue: { mime: string; data: string; url: string; title: string } = {
     mime: 'image/jpeg',
     data: 'U0VOVElORUxfQlJPV1NFUl9GTEFNRV9CNjQ=',
@@ -86,6 +88,10 @@ export class FakeDsh {
 
   setMemoryAskFail(fail: boolean): void {
     this.memoryAskFail = fail
+  }
+
+  setMemoryPinNoMatchOnce(enable: boolean): void {
+    this.memoryPinNoMatchOnce = enable
   }
 
   setCapabilities(caps: string[] | null): void {
@@ -700,7 +706,10 @@ export class FakeDsh {
         return { ok: true, value: true }
       }
       case 'memory-view':
-        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+        return {
+          ok: true,
+          value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', kind: 'group', name: 'Ops Room' }], tidy: this.memoryTidy }
+        }
       case 'memory-history':
         return {
           ok: true,
@@ -718,28 +727,61 @@ export class FakeDsh {
           pinned: false
         }
         this.memoryEntries = [...this.memoryEntries, entry]
-        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+        return {
+          ok: true,
+          value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', kind: 'group', name: 'Ops Room' }], tidy: this.memoryTidy }
+        }
       }
       case 'memory-edit': {
         this.memoryEntries = this.memoryEntries.map((e) => (e.text === p['text'] ? { ...e, text: String(p['next'] ?? e.text) } : e))
-        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+        return {
+          ok: true,
+          value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', kind: 'group', name: 'Ops Room' }], tidy: this.memoryTidy }
+        }
       }
       case 'memory-pin': {
+        if (this.memoryPinNoMatchOnce) {
+          this.memoryPinNoMatchOnce = false
+          return { ok: false, error: { code: 'bot/refused', message: 'NO_MATCH', details: {} } }
+        }
         this.memoryEntries = this.memoryEntries.map((e) => (e.text === p['text'] ? { ...e, pinned: Boolean(p['pin']) } : e))
-        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+        return {
+          ok: true,
+          value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', kind: 'group', name: 'Ops Room' }], tidy: this.memoryTidy }
+        }
       }
       case 'memory-move':
       case 'memory-layer':
       case 'memory-restore':
       case 'memory-tidy-undo':
-        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+        return {
+          ok: true,
+          value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', kind: 'group', name: 'Ops Room' }], tidy: null }
+        }
       case 'memory-forget': {
         this.memoryEntries = this.memoryEntries.filter((e) => e.text !== p['text'])
-        return { ok: true, value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', label: 'Ops Room' }], tidy: [] } }
+        return {
+          ok: true,
+          value: { entries: this.memoryEntries, places: [{ key: 'group:room-1', kind: 'group', name: 'Ops Room' }], tidy: this.memoryTidy }
+        }
       }
-      case 'memory-ask':
+      case 'memory-ask': {
         if (this.memoryAskFail) return { ok: false, error: { code: 'bot/unavailable', message: 'Model timeout', details: {} } }
-        return { ok: true, value: { answer: 'Memory answer ok', view: { entries: this.memoryEntries, places: [], tidy: [] } } }
+        const added = { id: 'm-ask', scope: 'own' as const, topic: null, text: 'Ask updated entry', pinned: false }
+        this.memoryEntries = [...this.memoryEntries, added]
+        return {
+          ok: true,
+          value: {
+            reply: 'Memory reply from model',
+            changes: [{ op: 'add', scope: 'own', text: added.text, ok: true }],
+            view: {
+              entries: this.memoryEntries,
+              places: [{ key: 'group:room-1', kind: 'group', name: 'Ops Room' }],
+              tidy: this.memoryTidy
+            }
+          }
+        }
+      }
       case 'browser-frame':
         return { ok: true, value: this.browserFrameValue }
       case 'browser-takeover':

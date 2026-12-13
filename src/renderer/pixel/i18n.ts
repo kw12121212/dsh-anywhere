@@ -1092,6 +1092,7 @@ export interface ToolsStrings {
   askSubmit: string
   askThinking: string
   askFailedRetry: string
+  askChangesCount: string
   memoryEmptyError: string
   memoryTooLongError: string
   askTooLongError: string
@@ -1148,6 +1149,7 @@ export const TOOLS_STRINGS: Record<'zh' | 'en', ToolsStrings> = {
     askSubmit: '提问',
     askThinking: '思考中…',
     askFailedRetry: '提问失败或超时，已保留原问题并刷新视图，请手动重试',
+    askChangesCount: '已变更记忆条数：',
     memoryEmptyError: '记忆内容不能为空',
     memoryTooLongError: '记忆内容最多 300 个字符',
     askTooLongError: '提问内容最多 2000 个字符',
@@ -1202,6 +1204,7 @@ export const TOOLS_STRINGS: Record<'zh' | 'en', ToolsStrings> = {
     askSubmit: 'Ask',
     askThinking: 'Thinking...',
     askFailedRetry: 'Ask failed or timed out; question kept and view refreshed, please retry manually',
+    askChangesCount: 'Memory changes: ',
     memoryEmptyError: 'Memory text is required',
     memoryTooLongError: 'Memory text must be at most 300 characters',
     askTooLongError: 'Question must be at most 2000 characters',

@@ -22,7 +22,8 @@ export type MemoryTab = 'entries' | 'history' | 'ask'
 
 export interface MemoryPlace {
   key: string
-  label?: string
+  kind?: 'bot' | 'group'
+  name?: string
 }
 
 export interface MemoryTidyInfo {
@@ -33,7 +34,7 @@ export interface MemoryTidyInfo {
 export interface MemoryViewData {
   entries: MemoryEntry[]
   places: MemoryPlace[]
-  tidy: MemoryTidyInfo[]
+  tidy: MemoryTidyInfo | null
   summary?: string | null
 }
 
@@ -90,16 +91,22 @@ export function decodeMemoryView(raw: unknown): MemoryViewData | null {
   const places: MemoryPlace[] = Array.isArray(obj['places'])
     ? (obj['places'] as unknown[])
         .filter((p): p is Record<string, unknown> => typeof p === 'object' && p !== null && typeof (p as Record<string, unknown>)['key'] === 'string')
-        .map((p) => ({ key: String(p['key']), label: typeof p['label'] === 'string' ? p['label'] : undefined }))
-    : []
-  const tidy: MemoryTidyInfo[] = Array.isArray(obj['tidy'])
-    ? (obj['tidy'] as unknown[])
-        .filter((t): t is Record<string, unknown> => typeof t === 'object' && t !== null && typeof (t as Record<string, unknown>)['batch'] === 'string')
-        .map((t) => ({
-          scope: (t['scope'] === 'team' || t['scope'] === 'group' ? t['scope'] : 'own') as MemoryScope,
-          batch: String(t['batch'])
+        .map((p) => ({
+          key: String(p['key']),
+          kind: p['kind'] === 'bot' || p['kind'] === 'group' ? p['kind'] : undefined,
+          name: typeof p['name'] === 'string' && p['name'] !== '' ? p['name'] : undefined
         }))
     : []
+  const rawTidy = obj['tidy']
+  const tidy: MemoryTidyInfo | null =
+    typeof rawTidy === 'object' && rawTidy !== null && !Array.isArray(rawTidy) && typeof (rawTidy as Record<string, unknown>)['batch'] === 'string'
+      ? {
+          scope: ((rawTidy as Record<string, unknown>)['scope'] === 'team' || (rawTidy as Record<string, unknown>)['scope'] === 'group'
+            ? (rawTidy as Record<string, unknown>)['scope']
+            : 'own') as MemoryScope,
+          batch: String((rawTidy as Record<string, unknown>)['batch'])
+        }
+      : null
   const summary = typeof obj['summary'] === 'string' ? obj['summary'] : null
   return { entries, places, tidy, summary }
 }
@@ -125,7 +132,7 @@ export function ManageMemoryPanel({
     }
   }, [])
 
-  const [view, setView] = useState<MemoryViewData>({ entries: [], places: [], tidy: [] })
+  const [view, setView] = useState<MemoryViewData>({ entries: [], places: [], tidy: null })
   const [errorText, setErrorText] = useState<string | null>(null)
   const [infoText, setInfoText] = useState<string | null>(null)
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null)
@@ -148,6 +155,7 @@ export function ManageMemoryPanel({
   // 提问记忆
   const [askText, setAskText] = useState('')
   const [askAnswer, setAskAnswer] = useState<string | null>(null)
+  const [askChangesCount, setAskChangesCount] = useState<number>(0)
 
   const targetKey = 'botId' in target ? `bot:${target.botId}` : `room:${target.roomId}`
 
@@ -192,7 +200,10 @@ export function ManageMemoryPanel({
     }
   }, [tab, readOnly, targetKey])
 
-  // 通用记忆写包装：写成功后直接以应答视图替换当前视图（不补 state）；NO_MATCH（bot/stale / bot/not-found）时重读 memory-view
+  const LOCATED_WRITE_OPS = new Set(['pin', 'forget', 'edit', 'move', 'layer'])
+
+  // 通用记忆写包装：写成功后直接以应答视图替换当前视图（不补 state）；
+  // 定位类写操作收到 NO_MATCH（服务端对外映射为 bot/refused）时提示条目可能已变并重读 memory-view
   const runMemoryWrite = async (
     key: string,
     op: string,
@@ -209,7 +220,11 @@ export function ManageMemoryPanel({
       if (!mountedRef.current) return
       if (!res.ok) {
         onLogSummary?.(formatMemoryLogSummary(op, target, { ok: false, code: res.code }))
-        if (res.code === 'bot/stale' || res.code === 'bot/not-found') {
+        const isNoMatch =
+          (LOCATED_WRITE_OPS.has(op) && res.code === 'bot/refused') ||
+          res.code === 'bot/stale' ||
+          res.code === 'bot/not-found'
+        if (isNoMatch) {
           setInfoText(t.entryChangedHint)
           await loadView()
         } else {
@@ -284,8 +299,9 @@ export function ManageMemoryPanel({
         await loadView()
         return
       }
-      const val = (res.value ?? {}) as { answer?: string; view?: unknown }
-      setAskAnswer(typeof val.answer === 'string' ? val.answer : '')
+      const val = (res.value ?? {}) as { reply?: string; changes?: unknown[]; view?: unknown }
+      setAskAnswer(typeof val.reply === 'string' ? val.reply : '')
+      setAskChangesCount(Array.isArray(val.changes) ? val.changes.length : 0)
       const nextView = decodeMemoryView(val.view ?? res.value)
       if (nextView) setView(nextView)
       onLogSummary?.(formatMemoryLogSummary('ask', target, { ok: true }))
@@ -387,23 +403,24 @@ export function ManageMemoryPanel({
             <button type="button" disabled={readOnly} data-testid="memory-add-btn" onClick={() => setAddOpen((v) => !v)}>
               {t.addMemory}
             </button>
-            {view.tidy.map((td) => (
+            {view.tidy && (
               <button
-                key={`${td.scope}:${td.batch}`}
+                key={`${view.tidy.scope}:${view.tidy.batch}`}
                 type="button"
                 disabled={readOnly}
-                data-testid={`memory-tidy-undo-${td.scope}-${td.batch}`}
-                onClick={() =>
+                data-testid={`memory-tidy-undo-${view.tidy.scope}-${view.tidy.batch}`}
+                onClick={() => {
+                  const td = view.tidy!
                   setConfirmAction({
                     key: `tidy-undo:${td.scope}:${td.batch}`,
                     message: t.tidyUndoConfirm,
                     run: () => runMemoryWrite(`tidy-undo:${td.scope}:${td.batch}`, 'tidy-undo', () => call('memory-tidy-undo', buildMemoryTidyUndoPayload(target, td.scope, td.batch)))
                   })
-                }
+                }}
               >
-                {t.tidyUndo} ({td.scope})
+                {t.tidyUndo} ({view.tidy.scope})
               </button>
-            ))}
+            )}
           </div>
 
           {addOpen && (
@@ -515,7 +532,7 @@ export function ManageMemoryPanel({
                           >
                             {view.places.map((p) => (
                               <option key={p.key} value={p.key}>
-                                {p.label ?? p.key}
+                                {p.name ?? p.key}
                               </option>
                             ))}
                           </select>
@@ -613,9 +630,17 @@ export function ManageMemoryPanel({
             </button>
           </div>
           {askAnswer !== null && (
-            <p class="pixel-manage-panel__info" data-testid="memory-ask-answer">
-              {askAnswer}
-            </p>
+            <div data-testid="memory-ask-result">
+              <p class="pixel-manage-panel__info" data-testid="memory-ask-answer">
+                {askAnswer}
+              </p>
+              {askChangesCount > 0 && (
+                <p class="pixel-manage-panel__item-sub" data-testid="memory-ask-changes">
+                  {t.askChangesCount}
+                  {askChangesCount}
+                </p>
+              )}
+            </div>
           )}
         </div>
       )}

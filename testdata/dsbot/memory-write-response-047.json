@@ -68,7 +68,8 @@
     "places": [
       {
         "key": "group:room-sample",
-        "label": "Sample Room"
+        "kind": "group",
+        "name": "Sample Room"
       }
     ],
     "error": null
