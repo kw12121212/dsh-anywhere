@@ -419,7 +419,7 @@ func (s *Store) List(q Query) (IssuePage, error) {
 		platform = ""
 	}
 	if platform != "" && !validPlatform(platform) {
-		return IssuePage{}, invalid("platform 只能是 dsh_android、dsh_desktop 或 all")
+		return IssuePage{}, invalid("platform 只能是 dsh_android、dsh_desktop、dsh_office 或 all")
 	}
 	limit := q.Limit
 	switch {

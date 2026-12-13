@@ -21,10 +21,11 @@ const (
 	KindUnhandled   = "unhandled"
 )
 
-// 平台封闭集合：本服务仅承接 dsh-anywhere 两端，集合外整批 4xx 拒绝。
+// 平台封闭集合：本服务承接 dsh-anywhere 原生端与 DSH Office，集合外整批 4xx 拒绝。
 const (
 	PlatformDshAndroid = "dsh_android"
 	PlatformDshDesktop = "dsh_desktop"
+	PlatformDshOffice  = "dsh_office"
 )
 
 // Issue 状态。
@@ -63,9 +64,9 @@ func invalid(format string, args ...any) error {
 	return &InvalidError{msg: fmt.Sprintf(format, args...)}
 }
 
-// validPlatform 仅接受 dsh_android 与 dsh_desktop（空串与其他平台一律拒绝）。
+// validPlatform 仅接受 dsh_android、dsh_desktop 与 dsh_office（空串与其他平台一律拒绝）。
 func validPlatform(p string) bool {
-	return p == PlatformDshAndroid || p == PlatformDshDesktop
+	return p == PlatformDshAndroid || p == PlatformDshDesktop || p == PlatformDshOffice
 }
 
 // validKind 仅接受 pca 既有的 6 种报告类型。
@@ -127,7 +128,7 @@ func normalizeReport(r Report) (Report, error) {
 		return Report{}, invalid("报告 kind %q 不受支持", r.Kind)
 	}
 	if !validPlatform(r.Platform) {
-		return Report{}, invalid("报告 platform %q 不受支持（仅接受 dsh_android、dsh_desktop）", r.Platform)
+		return Report{}, invalid("报告 platform %q 不受支持（仅接受 dsh_android、dsh_desktop、dsh_office）", r.Platform)
 	}
 	occurred, err := normalizeTimestamp(r.OccurredAt)
 	if err != nil {

@@ -350,7 +350,7 @@ test.describe('从本地页面恢复会话（session-auth / load-failure）', ()
     expect(await windowCount()).toBe(2)
 
     await running().evaluate(({ BrowserWindow }) => {
-      BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'DSH Anywhere')?.close()
+      BrowserWindow.getAllWindows().find((w) => w.getTitle() === 'DSH Office')?.close()
     })
     await running().waitForEvent('close')
     app = null

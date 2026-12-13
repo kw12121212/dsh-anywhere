@@ -290,7 +290,7 @@ test.describe('窗口状态（window-state）', () => {
 })
 
 test.describe('关于菜单（app-identity）', () => {
-  test('“关于 DSH Anywhere”显示应用名称与版本号，不影响当前页面', async () => {
+  test('“关于 DSH Office”显示应用名称与版本号，不影响当前页面', async () => {
     const page = await launch()
     const urlBefore = page.url()
     // 替换 dialog.showMessageBox 记录参数而不是真的弹出对话框。
@@ -306,7 +306,7 @@ test.describe('关于菜单（app-identity）', () => {
     await running().evaluate(({ Menu }) => {
       for (const top of Menu.getApplicationMenu()?.items ?? []) {
         for (const item of top.submenu?.items ?? []) {
-          if (item.label === '关于 DSH Anywhere') {
+          if (item.label === '关于 DSH Office') {
             item.click()
           }
         }
@@ -316,7 +316,7 @@ test.describe('关于菜单（app-identity）', () => {
     // 版本号单一来源是 package.json（packaging/package-version-single-source）：关于页
     // 显示构建期注入的同一版本号，断言运行时读取 package.json，升版不需要改本测试。
     const version = (JSON.parse(readFileSync(join(__dirname, '..', 'package.json'), 'utf8')) as { version: string }).version
-    expect(about).toEqual([{ title: '关于 DSH Anywhere', message: `DSH Anywhere\n版本 ${version}` }])
+    expect(about).toEqual([{ title: '关于 DSH Office', message: `DSH Office\n版本 ${version}` }])
     expect(page.url()).toBe(urlBefore)
     expect((await mainWindow()).count).toBe(1)
   })

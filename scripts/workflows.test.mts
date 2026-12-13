@@ -250,8 +250,8 @@ describe('release.yml', () => {
       'GH_REPO: ${{ github.repository }}',
       'dsh-anywhere_${VERSION}_windows_amd64_installer.exe',
       'dsh-anywhere_${VERSION}_macos_universal.dmg',
-      'dsh-anywhere_${VERSION}_linux_amd64.AppImage',
-      'dsh-anywhere_${VERSION}_linux_amd64.deb',
+      'dsh-office_${VERSION}_linux_amd64.AppImage',
+      'dsh-office_${VERSION}_linux_amd64.deb',
       'shasum -a 256',
       'SHA256SUMS',
       'gh release create "${GITHUB_REF_NAME}" --draft --verify-tag',
@@ -277,7 +277,7 @@ describe('electron-builder.yml', () => {
   const release = repoFile('.github', 'workflows', 'release.yml')
 
   it('打包身份与应用显示名称同源（app-identity / build-identity）', () => {
-    expect(config).toContain('appId: work.keepwriting.dsh-anywhere')
+    expect(config).toContain('appId: work.keepwriting.dsh-office')
     expect(config).toContain(`productName: ${DISPLAY_NAME}`)
     expect(config).not.toContain('com.example')
     expect(config).not.toContain('My Product')
@@ -299,8 +299,8 @@ describe('electron-builder.yml', () => {
   it('产物命名模板与 release.yml 的断言一一对应（macOS 与 Windows 由原生脚本承接）', () => {
     // electron-builder 只打 Linux；模板用 ${version}，release.yml 断言用 ${VERSION}
     for (const name of ['linux_amd64.AppImage', 'linux_amd64.deb']) {
-      expect(config).toContain(`dsh-anywhere_\${version}_${name}`)
-      expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
+      expect(config).toContain(`dsh-office_\${version}_${name}`)
+      expect(release).toContain(`dsh-office_\${VERSION}_${name}`)
     }
     // Windows 原生安装程序由 scripts/windows-installer.mts 产出并断言。
     expect(repoFile('scripts', 'windows-installer.mts')).toContain('windows_amd64_installer')

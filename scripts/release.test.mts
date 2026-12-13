@@ -974,7 +974,7 @@ describe('check-version', () => {
 
   it('B 层注入 3b：artifactName 写死版本必须判失败', () => {
     const src = realSources()
-    src['electron-builder.yml'] = src['electron-builder.yml'].replace('dsh-anywhere_${version}_linux_amd64.deb', 'dsh-anywhere_1.13.1_linux_amd64.deb')
+    src['electron-builder.yml'] = src['electron-builder.yml'].replace('dsh-office_${version}_linux_amd64.deb', 'dsh-office_1.13.1_linux_amd64.deb')
     expect(failed(src)).toEqual(['B electron-builder.yml artifactName 用 ${version}'])
   })
 

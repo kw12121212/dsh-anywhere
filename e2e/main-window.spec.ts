@@ -172,7 +172,7 @@ test.describe('主窗口', () => {
     await expect(local.locator('#unconfigured')).toBeVisible()
     await expect(local.locator('#invalid-config')).toBeHidden()
     expect(await remoteShown()).toBe(false)
-    expect(await running().evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getTitle())).toBe('DSH Anywhere')
+    expect(await running().evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getTitle())).toBe('DSH Office')
   })
 
   test('应用菜单使用中文标签，编辑菜单保留系统编辑角色', async () => {
@@ -185,8 +185,8 @@ test.describe('主窗口', () => {
     )
     // macOS 不再由 Electron 打包（macos-release-switch）：darwin 菜单分支已删除，各平台菜单一致。
     expect(menu.map((m) => m.label)).toEqual(['文件', '编辑', '视图', '帮助'])
-    // “帮助”中提供“关于 DSH Anywhere”（app-identity 主规格，无系统角色）。
-    expect(menu[3]?.items).toEqual([':关于 DSH Anywhere'])
+    // “帮助”中提供“关于 DSH Office”（app-identity 主规格，无系统角色）。
+    expect(menu[3]?.items).toEqual([':关于 DSH Office'])
     expect(menu[1]?.items).toEqual([
       'undo:撤销',
       'redo:重做',

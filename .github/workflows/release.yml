@@ -66,8 +66,8 @@ jobs:
             "dsh-anywhere_${VERSION}_windows_amd64_installer.exe.sha256" \
             "dsh-anywhere_${VERSION}_macos_universal.dmg" \
             "dsh-anywhere_${VERSION}_macos_universal.zip" \
-            "dsh-anywhere_${VERSION}_linux_amd64.AppImage" \
-            "dsh-anywhere_${VERSION}_linux_amd64.deb"; do
+            "dsh-office_${VERSION}_linux_amd64.AppImage" \
+            "dsh-office_${VERSION}_linux_amd64.deb"; do
             if [ ! -f "dist/$f" ]; then
               echo "missing release artifact: dist/$f" >&2
               exit 1

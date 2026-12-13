@@ -6,7 +6,7 @@ import { redactURL } from './url-validation'
 // 上报平台为 pca 侧专用枚举 dsh_desktop；token 查询参数的值绝不进入任何输出
 // （技术标准 security-secrets/no-input-echo-errors）。
 
-export const DIAG_PLATFORM_DSH_DESKTOP = 'dsh_desktop'
+export const DIAG_PLATFORM_DSH_DESKTOP = 'dsh_office'
 
 export type DiagKind = 'crash' | 'error'
 
