@@ -15,6 +15,9 @@ decisions:
   no-delta-spec:
     decision: 本变更走 light lane，不新增或修改主 spec 需求
     rationale: 本变更仅补齐既定聊天富渲染与旁路模块的 UI 接线、文件取字节通道及工程可达性门禁，无新增用户可观测需求
+  stage-payload-limit:
+    decision: src/main/pixel-ipc.ts 对常规端点保持 4096 字符上限，对 stage-image 与 stage-file 单独放宽 IPC 负载上限（图片按 imageLimits 换算 base64 上限、文件按 16 MiB 换算 base64 上限）。
+    rationale: 原有 4096 字符统一上限会阻断超过约 3 KB 的真实图片与文件暂存；仅对两个暂存端点按协议上限放宽，既保持常规控制端点安全边界又不阻断真实附件上传。
 alternatives: []
 risks:
   - 静态 import 解析遗漏 export-from 或动态 import()：用统一路径解析覆盖 static import/export-from/dynamic import 及 .ts/.tsx/index.ts，并用临时夹具目录的正负样本单测锁定。
