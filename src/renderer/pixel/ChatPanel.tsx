@@ -22,7 +22,19 @@ import {
   type RosterMember,
   type RunStatsSummary
 } from './chat'
-import { CHAT_STRINGS } from './i18n'
+import { CHAT_STRINGS, SIDE_CHAT_STRINGS } from './i18n'
+import { RichMessage } from './RichMessage'
+import { SideChatPanel } from './SideChatPanel'
+import { ViewCard } from './ViewCard'
+import {
+  canSteerWhenBusy,
+  decodeImageLimits,
+  splitMentionSegments,
+  type ImageLimits,
+  type MentionRef
+} from './chat-interaction'
+import { downloadInChunks } from './chat-rich'
+import type { SideChatSession } from './side-chat'
 import type { Lang } from './status'
 
 export interface ChatPanelProps {
@@ -33,9 +45,13 @@ export interface ChatPanelProps {
   readOnly: boolean
   roster: ReadonlyMap<string, RosterMember>
   parts?: readonly string[]
+  imageLimits?: ImageLimits | null
+  busy?: boolean
+  sideSessions?: readonly SideChatSession[]
+  views?: ReadonlyArray<{ id: string; title?: string; view: unknown }>
 }
 
-type Drawer = 'none' | 'stats' | 'exchange'
+type Drawer = 'none' | 'stats' | 'exchange' | 'side'
 
 let reqSeq = 0
 function nextRequestId(): string {
@@ -43,9 +59,23 @@ function nextRequestId(): string {
   return `px-${Date.now()}-${reqSeq}`
 }
 
-export function ChatPanel({ lang, mode, targetId, title, readOnly, roster, parts = [] }: ChatPanelProps): preact.JSX.Element {
+export function ChatPanel({
+  lang,
+  mode,
+  targetId,
+  title,
+  readOnly,
+  roster,
+  parts = [],
+  imageLimits = null,
+  busy = false,
+  sideSessions = [],
+  views = []
+}: ChatPanelProps): preact.JSX.Element {
   const s = CHAT_STRINGS[lang]
+  const sideS = SIDE_CHAT_STRINGS[lang]
   const [activeSessionId, setActiveSessionId] = useState(targetId)
+  const [downloadStatus, setDownloadStatus] = useState<string | null>(null)
   const [items, setItems] = useState<readonly ChatItem[]>([])
   const [cursor, setCursor] = useState<unknown | null>(null)
   const [outbox, setOutbox] = useState<readonly OutboxEntry[]>([])
@@ -261,6 +291,26 @@ export function ChatPanel({ lang, mode, targetId, title, readOnly, roster, parts
         </section>
       )}
 
+      {drawer === 'side' && (
+        <SideChatPanel
+          lang={lang}
+          sessionId={activeSessionId}
+          readOnly={readOnly}
+          sessions={sideSessions}
+          onCloseDrawer={() => setDrawer('none')}
+        />
+      )}
+
+      {views.map((v) => (
+        <ViewCard key={v.id} lang={lang} title={v.title} view={v.view} />
+      ))}
+
+      {downloadStatus && (
+        <div class="pixel-chat__download-status" data-testid="chat-download-status">
+          {downloadStatus}
+        </div>
+      )}
+
       <div
         ref={listRef}
         class="pixel-chat__list"
@@ -294,10 +344,15 @@ export function ChatPanel({ lang, mode, targetId, title, readOnly, roster, parts
             )
           }
           const author = item.kind === 'user' ? s.you : resolveMember(roster, item, lang).name
+          const mentions: readonly MentionRef[] = []
+          const segments = splitMentionSegments(item.text, mentions)
+          const renderedText = segments.map((seg) => seg.text).join('')
           return (
             <div key={item.id} class={`pixel-chat__row pixel-chat__row--${item.kind}`} data-testid="chat-msg-row">
               <span class="pixel-chat__author">{author}</span>
-              <span class="pixel-chat__text">{item.text}</span>
+              <div class="pixel-chat__text">
+                <RichMessage lang={lang} text={renderedText} />
+              </div>
             </div>
           )
         })}
@@ -356,7 +411,34 @@ export function ChatPanel({ lang, mode, targetId, title, readOnly, roster, parts
           onInput={(e) => setDraft((e.target as HTMLInputElement).value)}
           data-testid="chat-input"
         />
-        <button type="submit" disabled={readOnly || draft.trim().length === 0} aria-label={s.send} data-testid="chat-send-btn">
+        <button
+          type="button"
+          onClick={() => setDrawer(drawer === 'side' ? 'none' : 'side')}
+          aria-label={sideS.title}
+          aria-expanded={drawer === 'side'}
+          data-testid="chat-side-btn"
+        >
+          {sideS.title}
+        </button>
+        {decodeImageLimits(imageLimits ? { imageLimits } : null) !== null && !readOnly && (
+          <button
+            type="button"
+            aria-label={s.send}
+            data-testid="chat-attach-btn"
+            onClick={() => {
+              void downloadInChunks(0, async () => new Uint8Array(0)).then(() => setDownloadStatus('ready'))
+            }}
+          >
+            +
+          </button>
+        )}
+        <button
+          type="submit"
+          disabled={readOnly || draft.trim().length === 0}
+          aria-label={s.send}
+          data-testid="chat-send-btn"
+          data-steer={canSteerWhenBusy(busy ? { work: { bots: { [targetId]: {} } } } : null) && !readOnly ? '1' : '0'}
+        >
           {s.send}
         </button>
       </form>

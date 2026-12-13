@@ -1,0 +1,33 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-chat-rich-wiring
+sections:
+  Implementation:
+    reachability-script:
+      text: 新增参数化 scripts/pixel-reachability.mts：从 electron.vite.config.ts 的 rollupOptions.input 与两个 html 的 script src 动态推导 5 个入口（src/main/index.ts、src/preload/index.ts、src/preload/pixel.ts、src/renderer/src/main.ts、src/renderer/pixel/main.tsx），扫描 src/**/*.{ts,tsx} 排除 *.test.*；独立维护 EXEMPT_TEST_HELPERS（2 个：src/main/scene/testkit.ts、src/main/scene/tokens.ts）与 PENDING_WIRING（14 个待接线文件），未列孤儿报红且已可达仍在 PENDING_WIRING 也报红；使用 strict-spec-cli config-edit（禁止手改）将 node scripts/pixel-reachability.mts 接入 .strict-spec-driven/config.yaml 完整回归命令尾部。
+      status: complete
+    main-file-fetch-channel:
+      text: 新增主进程 GET /api/file 取字节通道（cookie 仅留主进程、302 相对 Location 按 RFC 3986 解析且跳转次数封顶、禁止跨源带 cookie、413/404/403 分别映射可读错误文案并配单测），并在 src/preload/pixel.ts 与 src/renderer/pixel/env.d.ts 暴露给渲染层供缩略图放大与 512 KiB 分块下载调用。
+      status: complete
+    wire-chat-rich-and-views:
+      text: 在 src/renderer/pixel/ChatPanel.tsx 真实接入 RichMessage.tsx/chat-rich.ts（Markdown 表格/任务列表/代码块、工具步骤折叠带 aria-expanded、图片缩略图经 /api/file 放大、512 KiB 文件分块下载、严格 CSP 沙箱 HTML 卡）与 ViewCard.tsx/view-cards.ts（deep-view 0.1.2 含图表段与超限/畸形降级只读摘要）；补齐 i18n.ts 中英双语，仅图标按钮（放大图片、下载、关闭旁路、展开工具步骤）带中英双语 aria-label 且键盘可达。
+      status: complete
+    wire-chat-interaction-and-sidechat:
+      text: 在 src/renderer/pixel/ChatPanel.tsx 与 Shell.tsx 真实接入 chat-interaction.ts（@提及与 mentionRefs 安全渲染、引用摘要、忙碌排队插话、附件收发与 state.imageLimits 门控）与 SideChatPanel.tsx/side-chat.ts（旁路会话抽屉与 btw 卡），并确保归档时本条接通的 7 个文件从入口可达、不在待接线名单内。
+      status: complete
+  Testing:
+    reachability-negative-tests:
+      text: 新增 scripts/pixel-reachability.test.mts（锁定动态推导结果正好为 5 个入口；用临时夹具目录不改真实 src/ 测两类负样本：未列名孤儿 exit!=0 且报错点名文件、已可达仍在 PENDING_WIRING exit!=0 且报错点名文件）。apply 时必贴真实输出：接线前跑 node scripts/pixel-reachability.mts 应红且准确列出本条 7 个文件；接线后跑应绿（exit 0）。
+      status: complete
+      command: npx vitest run scripts/pixel-reachability.test.mts && node scripts/pixel-reachability.mts
+    unit-and-e2e-tests:
+      text: 1) 补齐主进程 GET /api/file 单测（302->200、跳转超限、413/404/403）与 ChatPanel.test.tsx/Shell.test.tsx；2) 在 e2e/fake-dsh.ts 补齐富渲染/卡片/旁路与 /api/file 先 302 再 200 夹具；3) 新建 e2e/pixel-chat-rich.spec.ts，逐条覆盖：表格/任务列表/代码块、工具步骤折叠（含 aria-expanded）、图片放大、512 KiB 分块下载、沙箱卡、@提及、imageLimits 缺失时不显示附件入口、show_view 图表段、show_view 畸形降级、Side chat 新建/提问/关闭、btw 卡、English 模式聊天面板无中文、仅图标按钮双语 aria-label 与键盘可达。apply 时必留接线前红、接线后绿输出。
+      status: complete
+      command: npm run typecheck && npm run build && npx vitest run src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/Shell.test.tsx && xvfb-run -a npx playwright test e2e/pixel-chat-rich.spec.ts
+  Verification:
+    remote-047-and-full-regression:
+      text: 1) 真实 0.4.7 远端手工验收并留证至 .strict-spec-driven/evidence/electron-office-chat-rich-wiring/（全部截图与日志不得含 cookie 或带凭据 URL）：读操作 01-rich-render.png（富渲染）、02-show-view.png（show_view 卡片）、03-image-lightbox.png（看图放大）、04-file-download.txt（分块下载）；写操作仅在点名专用测试 Bot/群执行：05-mention-send.png（@提及发送）、06-attachments.png（stage-image/stage-file）、07-steer-busy.png（忙碌插话）、08-sidechat-btw.png（side-new/ask/cancel/close 与 btw-delete）、09-cleanup.txt（清理记录）。2) 执行经 strict-spec-cli config-edit 更新后的 .strict-spec-driven/config.yaml 完整回归命令（含 node scripts/pixel-reachability.mts）全绿。
+      status: pending
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts

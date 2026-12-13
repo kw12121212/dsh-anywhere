@@ -2,7 +2,7 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { ConnectionSnapshot } from '../main/dsbot/connection'
 import { IPC_WHITELIST } from '../main/dsbot/ipc-whitelist.generated'
 import { PIXEL_CHANNELS } from '../main/pixel-channels'
-import type { PixelCallResult } from '../main/pixel-channels'
+import type { PixelCallResult, PixelFileResult } from '../main/pixel-channels'
 
 // 像素办公室页面专用 preload（electron-layout-security/pixel-renderer-preload-separate）：只暴露
 // 由 tech/dsbot-api 登记清单生成的白名单调用、连接快照订阅，以及两条只读数据订阅
@@ -49,5 +49,6 @@ contextBridge.exposeInMainWorld('dshPixel', {
   openSettings: (): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.openSettings),
   onTeam: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.team),
   onNotices: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.notices),
-  markRead: (chatId: string): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.markRead, chatId)
+  markRead: (chatId: string): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.markRead, chatId),
+  fetchFile: (filePath: string): Promise<PixelFileResult> => ipcRenderer.invoke(PIXEL_CHANNELS.fetchFile, filePath)
 })

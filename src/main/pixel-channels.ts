@@ -11,8 +11,14 @@ export const PIXEL_CHANNELS = {
   team: 'pixel:team',
   notices: 'pixel:notices',
   // 本地未读标记（delta-tech：仅写本地状态文件、不触发端点调用、参数经主进程校验）
-  markRead: 'pixel:mark-read'
+  markRead: 'pixel:mark-read',
+  // 主进程 GET /api/file 取字节通道（cookie 仅留主进程）
+  fetchFile: 'pixel:fetch-file'
 } as const
 
 // 白名单调用的返回：失败时只有原因与固定哨兵文本。
 export type PixelCallResult = { ok: true; value: unknown } | { ok: false; reason: FailureReason; error: string }
+
+export type PixelFileResult =
+  | { ok: true; mime: string; base64: string }
+  | { ok: false; code: string; error: string }

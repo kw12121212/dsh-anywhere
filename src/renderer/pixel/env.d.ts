@@ -1,5 +1,5 @@
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
-import type { PixelCallResult } from '../../main/pixel-channels'
+import type { PixelCallResult, PixelFileResult } from '../../main/pixel-channels'
 
 // 像素办公室页面专用 preload（src/preload/pixel.ts）经 contextBridge 暴露的 API。
 // 暴露面是封闭集合（electron-layout-security：dsbot-ipc-generated-whitelist 与
@@ -42,6 +42,7 @@ declare global {
       onTeam(listener: (payload: PixelTeamPayload) => void): PixelSubscription
       onNotices(listener: (notice: PixelNotice) => void): PixelSubscription
       markRead(chatId: string): Promise<void>
+      fetchFile?(filePath: string): Promise<PixelFileResult>
     }
   }
 }

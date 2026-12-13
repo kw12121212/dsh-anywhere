@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-chat-rich-wiring
+approach:
+  - 1) 先落地参数化可测的 scripts/pixel-reachability.mts，从 electron.vite.config.ts 的 rollupOptions.input 与两个 html 的 script src 动态推导 5 个入口，独立维护 EXEMPT_TEST_HELPERS（2 个）与 PENDING_WIRING（14 个）并双向报红；通过 strict-spec-cli config-edit 接入 config.yaml 完整回归命令。2) 在主进程新增 GET /api/file 取字节通道（cookie 仅留主进程、相对 302 Location 按 RFC 3986 解析且限制最大跳转次数、413/404/403 映射明确可读错误），经 src/preload/pixel.ts 与 env.d.ts 暴露给渲染层供 RichMessage 缩略图放大与 512 KiB 分块下载调用。3) 在 ChatPanel.tsx 与 Shell.tsx 真实接入 4 组 7 文件，补齐双语 aria-label/aria-expanded/键盘可达。4) 新建 e2e/pixel-chat-rich.spec.ts 与 fake-dsh.ts 夹具（含 302->200），按清单完成真实 0.4.7 远端验收留证。
+decisions:
+  reachability-two-lists:
+    decision: 独立维护 EXEMPT_TEST_HELPERS（2 个）与 PENDING_WIRING（14 个），入口从 electron.vite.config.ts 与 html script src 动态推导，已可达仍在 PENDING_WIRING 时扫描必须报红
+    rationale: 防止待接线名单只增不减，也防止新增构建入口时扫描漏检
+  chat-rich-wiring-entry:
+    decision: RichMessage 承接消息正文富渲染、ViewCard 承接 show_view 卡片、chat-interaction 承接输入区 @提及/引用/插话/imageLimits 门控附件、SideChatPanel 承接旁路抽屉与 btw 卡，主进程独立通道承接 GET /api/file
+    rationale: 保持单一事实来源且 cookie 绝不离开主进程，不破坏既有 RoomObjectsPanel 与三级导航
+  no-delta-spec:
+    decision: 本变更走 light lane，不新增或修改主 spec 需求
+    rationale: 本变更仅补齐既定聊天富渲染与旁路模块的 UI 接线、文件取字节通道及工程可达性门禁，无新增用户可观测需求
+alternatives: []
+risks:
+  - 静态 import 解析遗漏 export-from 或动态 import()：用统一路径解析覆盖 static import/export-from/dynamic import 及 .ts/.tsx/index.ts，并用临时夹具目录的正负样本单测锁定。
+  - GET /api/file 的相对 302 跳转可能导致循环跳转、跨源泄露 cookie 或未区分 413/404/403：按 RFC 3986 解析相对 Location、限制最大跳转次数且禁止向非同源附带 cookie，单测覆盖 302->200、超限与 413/404/403。
+  - 真实 0.4.7 远端手工验收误改用户数据或泄露凭据：读操作只读查看，写操作仅在点名的专用测试 Bot/群执行并留清理记录（09-cleanup.txt），全部截图与日志脱敏不含 cookie 与带凭据 URL。

@@ -217,7 +217,14 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
 describe('registerPixelIpc', () => {
   it('注册全部像素通道', () => {
     expect([...setup().handlers.keys()].sort()).toEqual(
-      [PIXEL_CHANNELS.call, PIXEL_CHANNELS.getSnapshot, PIXEL_CHANNELS.retry, PIXEL_CHANNELS.openSettings, PIXEL_CHANNELS.markRead].sort()
+      [
+        PIXEL_CHANNELS.call,
+        PIXEL_CHANNELS.fetchFile,
+        PIXEL_CHANNELS.getSnapshot,
+        PIXEL_CHANNELS.markRead,
+        PIXEL_CHANNELS.openSettings,
+        PIXEL_CHANNELS.retry
+      ].sort()
     )
   })
 

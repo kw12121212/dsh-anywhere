@@ -151,7 +151,7 @@ test.describe('像素办公室开发期入口', () => {
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
     // 暴露面是排序后的精确数组（不用包含断言）：只读订阅 onTeam / onNotices 与本地未读标记 markRead 是 delta-tech 登记的封闭集合
-    expect(probe.keys).toEqual(['call', 'getSnapshot', 'markRead', 'onNotices', 'onSnapshot', 'onTeam', 'openSettings', 'retry'])
+    expect(probe.keys).toEqual(['call', 'fetchFile', 'getSnapshot', 'markRead', 'onNotices', 'onSnapshot', 'onTeam', 'openSettings', 'retry'])
     expect(probe.stateOk).toBe(true)
     expect(probe.hasRevision).toBe(true)
     expect(probe.send).toEqual({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })
