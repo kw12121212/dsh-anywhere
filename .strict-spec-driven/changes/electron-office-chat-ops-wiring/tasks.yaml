@@ -17,6 +17,9 @@ sections:
     wire-sound-and-reachability:
       text: 1) 将 src/renderer/pixel/sound.ts（createSoundPlayer、browserSoundHost）真实接入 Shell.tsx：在消息到达、审批待处理、完成、错误四类事件均触发对应 8-bit 音效，并在 HUD 提供静音开关（带中英双语 aria-label 与键盘可达）；2) 从 scripts/pixel-reachability.mts 的 PENDING_WIRING 待接线名单删除本条接通的 4 个文件（src/renderer/pixel/ApprovalDock.tsx、src/renderer/pixel/approvals.ts、src/main/pixel-offline.ts、src/renderer/pixel/sound.ts），剩余 10 个。
       status: complete
+    gate-offline-sim-and-preload-tech:
+      text: 按铁匠终审必改项收口：1) 将测试专用 offlineSetSimulated 从正式产品暴露面移除——仅在未打包（!app.isPackaged）且显式携带测试启动参数 --dsh-test-offline-sim 时在主进程注册对应 IPC 并在 src/preload/pixel.ts 暴露 offlineSetSimulated；2) 更新 e2e/pixel-office.spec.ts：默认（无 --dsh-test-offline-sim）以精确数组断言 window.dshPixel 恰为 13 个正式接口（不含 offlineSetSimulated）；e2e/pixel-chat-ops.spec.ts 启动时显式传入 --dsh-test-offline-sim 并断言此时暴露 offlineSetSimulated；3) 顺手处理铁匠建议（不挡但顺手更干净）：对 03-sound-mute.png 里其他 Bot 的两条密钥名称/用途打码或重拍干净画面（可选，若不动则保持原样）。重跑单测、e2e 与完整回归确认 EXIT=0 后标记本任务 complete 并提交。
+      status: pending
   Testing:
     unit-and-reachability-tests:
       text: 1) 补齐 ApprovalDock.test.tsx / approvals.test.ts / Shell.test.tsx / pixel-ipc.test.ts / pixel-offline.test.ts / sound.test.ts / ChatPanel.test.tsx 单测（夹具必须用 tech/dsbot-api.yaml 登记的真实 state 键：live work.approvals[]（detail 字符串与 {text, code}）、userQuestions[].questions[]、state.questions、state.secretRequests、computerLive.asks、bots[].blocked/failures、live.learning、state.connectorRequests、state.mailRequests、live.work.paused[]）：覆盖 9 类卡片解码（含 answerable=false 与 review.status=reviewing 只读、deadlineAt 到期只读、kind=external 禁替换、delivery:ref|file 多行原样不带 scope、两类提问卡并存各自独立解码）、只读降级、pixel-ipc validCall 对嵌套 answers/answer 对象的结构化放行与其他端点仍只放行原始值、resume/recover-session 白名单收敛为 {botId}、离线缓存按源隔离与 0600 权限、chat-outbox「在线失败从不自动重发」、静音时 createSoundPlayer 不调用 host 以及消息到达/审批待处理/完成/错误事件触发对应音效、停止/暂停按钮按是否有工作门控；2) 验证 node scripts/pixel-reachability.mts 删名单前报已可达仍在名单、删名单后全绿（exit 0，待接线名单精准剩 10 个）。
