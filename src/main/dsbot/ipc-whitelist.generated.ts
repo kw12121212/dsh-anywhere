@@ -62,5 +62,19 @@ export const IPC_WHITELIST: readonly WhitelistEntry[] = [
   { endpoint: 'avatar-delete', rule: 'avatar-library-endpoints-0310', kind: 'post', payloadKeys: ['id'] },
   { endpoint: 'folders', rule: 'folder-endpoints-0310', kind: 'post', payloadKeys: [] },
   { endpoint: 'folder-list', rule: 'folder-endpoints-0310', kind: 'post', payloadKeys: ['path'] },
-  { endpoint: 'team-workspace', rule: 'folder-endpoints-0310', kind: 'post', payloadKeys: ['path'] }
+  { endpoint: 'team-workspace', rule: 'folder-endpoints-0310', kind: 'post', payloadKeys: ['path'] },
+  { endpoint: 'add-agent', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: [] },
+  { endpoint: 'agent-chat', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['agentId', 'cursor'] },
+  { endpoint: 'agent-session', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['agentId'] },
+  { endpoint: 'agent-archive', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['agentId', 'sessionId'] },
+  { endpoint: 'agent-rename', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['agentId', 'sessionId', 'title'] },
+  { endpoint: 'agent-adopt', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['agentId', 'sessionId'] },
+  { endpoint: 'remove-agent', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['agentId'] },
+  { endpoint: 'stop-agent', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['agentId'] },
+  { endpoint: 'local-agents', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: [] },
+  { endpoint: 'local-agent-refresh', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: [] },
+  { endpoint: 'local-agent-models', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['route'] },
+  { endpoint: 'local-agent-add', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['name', 'command', 'args'] },
+  { endpoint: 'local-agent-update', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['id', 'name', 'command', 'args'] },
+  { endpoint: 'local-agent-remove', rule: 'local-agent-endpoints', kind: 'post', payloadKeys: ['id'] }
 ]
