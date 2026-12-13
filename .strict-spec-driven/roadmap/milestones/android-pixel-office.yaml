@@ -53,6 +53,7 @@ dependencies:
   - android-app 与 dsbot-native-chat 已完成（连接、会话、feed 与聊天传输层可复用）
   - offline-viewing 与 offline-outbox 均已归档（2026-12-10），其 chat-outbox、chat-offline-send-queue 与 offline-viewing 规格是像素聊天离线排队语义的依据
   - electron-office-chat 里程碑完成（完整 golden 集已在 electron-office-walk 冻结，聊天、待处理卡片、房间对象、外壳与离线的处置表 Electron 列已核对）；不等 electron-office-manage 与 electron-office-release，可与之并行（按单写者规则在同一工作区串行提交）
+  - electron-office-remediation 里程碑完成（2026-12-13 方案 A 纠偏：Electron 补齐与真切换收口后再进入 Android app 侧补齐）
 risks:
   - 小屏下的像素场景与右侧聊天面板需要自适应：房间内布局在窄屏可能要把聊天面板改为下方或抽屉，需在实现前确认
   - 离线复用既有 OfflineStore：须沿用按源隔离、不保存 cookie 与任何写操作应答、容量淘汰、换源清除、损坏删除重建
@@ -69,4 +70,5 @@ notes:
   - 2026-12-10 第二轮 review 决策：移植不并行，Android 在 macos-pixel-office 全部完成后开始（android-pixel-scene 依赖 macos-pixel-write）；对等范围随桌面端补入的漏项同步扩大；android/core 不引入 javax.imageio，只读调色板索引原始位图
   - 2026-12-12 改向：移植基线由 Windows 与 macOS 原生改为 Electron 像素版；android-pixel-scene 依赖改为 electron-office-dist，golden 以 electron-office-walk 冻结的快照为准
   - 2026-12-12 需求方确认：Android 在 electron-office-chat 完成后即可开始，不等管理与发布里程碑；管理类能力在 Android 由经典界面承载
+  - 2026-12-13 纠偏更新（老板选方案 A）：改为先完成 electron-office-remediation 再进入 Android app 侧补齐（android-pixel-app-scene 依赖 electron-office-dist-verify），不再与 Electron 并行；已归档的 android-pixel-scene 与 android-pixel-chat 的 complete 状态仅指 android/core 纯逻辑部分，完整 app 侧与真机验收由新增的 android-pixel-app-scene 与 android-pixel-app-chat 承接。
 details: 技术形态：android/core 为不依赖 android.* 的纯 JVM Kotlin 模块，场景纯逻辑与协议解析下沉于此并以 android/gradlew -p android/core test 进入完整回归，只读调色板索引原始位图与帧清单、不引入 javax.imageio、不解码 PNG；android/app 为 Compose Material3 单 Activity 应用（applicationId work.keepwriting.dshanywhere），承载位图直写渲染（ImageBitmap）、HUD、像素风聊天与卡片，像素资源经 assets 由 app 层读出字节交给 core。golden 夹具与场景规格由 pixel-office-assets 提供，期望场景快照为 Electron 像素版在 electron-office-walk 冻结的同一份，Android 端只读不改。Electron 像素版已验收的行为即为移植基线；Android 是唯一同时保留经典界面与像素办公室的端，适用跨产品双界面交付规则。

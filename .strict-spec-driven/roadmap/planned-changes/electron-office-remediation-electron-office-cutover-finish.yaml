@@ -1,0 +1,13 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-cutover-finish
+  milestone: electron-office-remediation
+status: planned
+summary: Electron 切换为 DSH Office 真切换：删除 remote-view 与开发期门控，主窗口直接加载像素办公室
+details: 背景：electron-office-cutover 仅改了身份字符串/诊断平台/旧配置导入模块，src/main/remote-view.ts 与开发期门控未删，且 src/main/legacy-import.ts 当前零生产引用未接入。范围：1) 删除清单（明确全删）：src/main/remote-view.ts（及 remote-view.test.ts）、src/main/pixel-entry.ts（及 pixel-entry.test.ts，去除开发期入口门控）、src/main/navigation-policy.ts（及 navigation-policy.test.ts）、远程页专用 src/preload/index.ts（若仅服务远程页则删，保留 src/preload/pixel.ts 与 electron.vite.config.ts 对应入口同步）；2) 保留清单（Chief 已拍板）：保留填 harness URL 的本地设置窗口 src/main/settings-window.ts（specs/settings-window），像素办公室经既有 openSettings 入口打开，cutover 不删；3) 接入（当前零引用）src/main/legacy-import.ts 到主进程首启流程：检测到旧 dsh-anywhere 配置时只读导入已保存的 harness URL，不复制 cookie、会话与其他状态，导入后照常走初始化校验；4) 主进程 src/main/index.ts 无条件直接加载像素办公室主窗口（不再检查 --dsh-pixel-office 参数或 isPackaged 门控）；5) e2e 处置清单：e2e/main-window.spec.ts 改写为像素主窗口直进与无远程回退、e2e/setup-settings.spec.ts 保留并改写为像素+设置窗口流程、e2e/smoke.spec.ts 改写为不带 --dsh-pixel-office 参数启动直进像素办公室、e2e/desktop-experience.spec.ts 保留并适配像素主窗口；6) 退役远程页面相关规格并核对处置表 Electron 列全表达成或显式豁免，同步 AGENTS.md / README.md / config.yaml 描述。验收标准：1) 仓库内不存在上述删除清单文件且入口可达性扫描对 legacy-import.ts 全绿；2) Playwright e2e 实跑验证不带 --dsh-pixel-office 参数启动即进像素办公室、设置窗口可经 openSettings 打开、旧配置只读导入不复制 cookie（真打包启动冒烟归 dist-verify）；3) English 模式、无障碍与完整回归命令全部通过。
+depends_on:
+  - electron-office-cutover
+  - electron-office-settings-ui

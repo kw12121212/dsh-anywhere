@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-chat-ops-wiring
+  milestone: electron-office-remediation
+status: planned
+summary: Electron 像素版审批卡、离线缓存队列与 8-bit 音效接线
+details: 背景：承接 chat 剩余 3 组零生产引用模块（ApprovalDock/approvals、src/main/pixel-offline、sound）。范围：1) 将 ApprovalDock.tsx / approvals.ts（管控、Bot 提问、工具审批、电脑操作请求、模型失败修复卡、邮件发送确认、密钥密码框输入保护、只读宿主降级、失败不自动重试）真实接入 Shell.tsx / ChatPanel.tsx 与主进程白名单 IPC；2) 将 src/main/pixel-offline.ts（离线读应答缓存、图片附件缓存、缓存管理、离线搜索与离线发送队列）接入 src/main/index.ts、pixel-ipc.ts 与前端状态提示；3) 将 sound.ts（代码合成 8-bit 音效与静音开关）接入 Shell.tsx。真实 0.4.7 写操作纪律：破坏性或变更型写操作仅对专门创建的测试 Bot/群执行并在验收后清理，其余管控/审批只验到二次确认或提交前边界；证据落 .strict-spec-driven/evidence/<change>/（命令输出、截图与清理记录）。验收标准：1) 入口可达性扫描对 ApprovalDock、pixel-offline、sound 全绿；2) Playwright e2e 覆盖审批卡展示/只读降级、离线队列排队与静音开关；3) 真实 0.4.7 远端按纪律留证；4) English 模式、无障碍与完整回归命令全部通过。
+depends_on:
+  - electron-office-chat-rich-wiring

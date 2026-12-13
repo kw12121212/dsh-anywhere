@@ -1,0 +1,13 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-app-scene
+  milestone: android-pixel-office
+status: planned
+summary: Android 端 app 侧像素场景补齐：APK assets 打包、设置开关切换、Compose 三级导航/位图直写/走动与真机验收
+details: 范围口径：原 android-pixel-scene 的 details 全部条目，扣掉已归档 android/core/PixelScene.kt 已交付的纯逻辑部分（严禁再次缩水）。逐条对照与补齐清单：1) 像素资源打包接线：atlas.bin、frames.json、scene-spec 打入 android/app assets，由 app 层读出字节交给 android/core（core 不依赖 android.*）；2) 设置开关切换主界面为像素办公室，与经典界面共享同一 harness 会话与 feed 订阅，返回键按三级导航逐级返回后回经典界面；3) 连接与鉴权（POST /api/bot 信封、exact-path-construction、Host 受信、401/403 处理、cookie 私有存储不写日志）、连接含 update-check 与版本提示、state 与 feed 同步（since+live、unchanged 零负载、SSE 帧 id 续传/轮换、指数退避上限 60s）、hello capabilities 门控；4) 降级规则（字段缺失不显示不报错、未知端点显示此远端版本不支持、群轮次 running/speaking 兼容布尔+单值与旧数组）；5) Compose 三级导航（缩略总览、楼层视图、房间内部）、ImageBitmap 无插值位图直写、事件驱动重绘与后台暂停、楼层内可滚动且大地图只画可见区域、走动串门与状态图标、房间内说话气泡文本只在内存流转；6) 外壳能力：搜索、待处理汇总入口、按 team-read-state 的未读已读（聊天页前台可见为已读）、应用内提醒；7) I18n 中英双语与无障碍（交互区 ≥48dp、仅图标带双语 contentDescription、装饰图形 desc 为 null、状态点形状差异并带朗读名、系统开启减少动态效果停动画）。硬验收标准：1) 实跑 android/gradlew -p android assembleDebug 成功出包；2) 安装到真机 427076ea 验收并在 .strict-spec-driven/evidence/<change>/ 留证：切换不重连须以可判定证据证明（切换前后 logcat 无新连/断连日志且服务端 SSE 连接数前后不变），同时留存三级导航/位图渲染/楼层滚动/走动/English/无障碍证据；3) 完整回归命令（含 android/core test 与 android assembleDebug）全部通过。
+depends_on:
+  - electron-office-dist-verify
+  - android-pixel-scene
