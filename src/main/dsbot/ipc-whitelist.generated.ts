@@ -87,5 +87,8 @@ export const IPC_WHITELIST: readonly WhitelistEntry[] = [
   { endpoint: 'memory-layer', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'topic', 'text', 'always'] },
   { endpoint: 'memory-forget', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'topic', 'text'] },
   { endpoint: 'memory-restore', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'id'] },
-  { endpoint: 'memory-tidy-undo', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'batch'] }
+  { endpoint: 'memory-tidy-undo', rule: 'memory-endpoints-0310', kind: 'post', payloadKeys: ['botId', 'roomId', 'scope', 'batch'] },
+  { endpoint: 'browser-frame', rule: 'browser-endpoints-0310', kind: 'post', payloadKeys: ['botId'] },
+  { endpoint: 'browser-takeover', rule: 'browser-endpoints-0310', kind: 'post', payloadKeys: ['botId'] },
+  { endpoint: 'browser-stop', rule: 'browser-endpoints-0310', kind: 'post', payloadKeys: ['botId'] }
 ]
