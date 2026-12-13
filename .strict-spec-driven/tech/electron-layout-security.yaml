@@ -133,16 +133,11 @@ rules:
       - electron-office 切换变更归档后本规则随门控一并退役。
   pixel-renderer-preload-separate:
     strength: MUST
-    statement: 像素办公室页面使用独立的 preload，只暴露 dsbot-ipc-generated-whitelist 允许的白名单调用、连接控制（快照读取与订阅、重试、打开设置）、只读数据订阅（团队数据快照与应用内提醒，仅由主进程主动推送）与本地未读标记（markRead）；只读数据订阅只读、单向、无参数、不触发端点调用，写能力一律不得经此暴露；允许本地未读标记：仅写本地状态文件、不触发端点调用、参数经主进程校验；既有本地页面（初始化、设置、错误与重新认证页）的 preload 暴露面不因像素页扩大，像素页也拿不到既有 dsh 对象，远程视图仍不挂 preload。
-    rationale: 分开 preload 让每类本地页面只拿到自己需要的能力，像素页的 DS-Bot 调用面不会泄漏到设置页，设置页的保存地址等能力也不会暴露给像素页。本条为 electron-office-readonly-shell 修订：把只读骨架新增的两个只读订阅（团队数据快照与应用内提醒）与本地未读标记（markRead）并入同一句封闭清单，限定与 dsbot-ipc-generated-whitelist 一致；为什么不能更窄：团队数据与 notices 的变更频率不同，合并进一条连接快照通道会把连接状态与团队数据两个流耦合，且既有快照断言不含主机与令牌需整段重写；feed 是 sse 类端点、不在 call 白名单，提醒只能由主进程补齐后推送；未读已读跨重启保持需要页面进入房间时通知主进程落盘，仅写本地文件不碰远端端点。
+    statement: 像素办公室页面使用独立的 preload，封闭清单只暴露 13 个接口：dsbot-ipc-generated-whitelist 允许的白名单调用（call）、连接控制（getSnapshot、onSnapshot、retry、openSettings）、只读数据订阅（onTeam、onNotices，仅由主进程主动推送）、本地未读标记（markRead）、主进程受控文件读取（fetchFile，经 persist:dsh 会话分区且拒跨源跳转）、以及 4 个本地离线存储接口（offlineEnqueue、offlineListQueue、offlineSearch、offlineClearCache）；只读数据订阅只读、单向、无参数、不触发端点调用，写能力一律不得经此暴露；允许本地未读标记：仅写本地状态文件、不触发端点调用、参数经主进程校验；上述 4 个离线接口仅操作主进程 userData 下按源隔离的本地离线库，offlineEnqueue 只写本地离线队列、恢复在线后由主进程经白名单 send 端点补发，不构成绕过白名单的写能力外泄；测试专用离线模拟开关（offlineSetSimulated）不得进入正式产品暴露面，仅允许在未打包且显式携带测试启动参数（--dsh-test-offline-sim）时注册与暴露；既有本地页面（初始化、设置、错误与重新认证页）的 preload 暴露面不因像素页扩大，像素页也拿不到既有 dsh 对象，远程视图仍不挂 preload。
+    rationale: 补齐 chat-rich-wiring 新增的 fetchFile 与 chat-ops-wiring 新增的 4 个离线接口到封闭清单，保留原有全部只读订阅、禁写能力外泄与 markRead 限定约束：离线缓存/队列 SQLite 必须留在主进程（渲染层无 Node/文件系统权限），offlineEnqueue 仅入本地队列并由主进程走白名单 send 补发；测试专用 offlineSetSimulated 若在正式产品暴露会让页面任意拦截 persist:dsh 全部请求，必须以未打包+测试启动参数门控。
     enforcement:
       method: test
-      detail: e2e 断言像素页 window 上没有既有 dsh 对象、像素模式下的设置窗口没有 dshPixel 对象；审查 electron.vite.config 的 preload 入口与主窗口按门控选择的 preload 路径；e2e 以排序后的精确数组断言像素页暴露面为 call、getSnapshot、markRead、onNotices、onSnapshot、onTeam、openSettings、retry，且 markRead 传非法或未知 id 被拒、不产生 DS-Bot 请求。
-    examples:
-      good:
-        - 像素页经 window.dshPixel.onTeam 订阅团队数据、经 onNotices 订阅提醒、经 markRead(chatId) 标记本地未读，均不触发 DS-Bot 写端点
-      bad:
-        - 在像素 preload 里暴露一个可带参数拉取数据、读写任意本地路径或触发写端点的通用方法
+      detail: e2e 断言像素页 window 上无既有 dsh 对象、像素模式下的设置窗口没有 dshPixel 对象；审查 electron.vite.config 的 preload 入口与主窗口按门控选择的 preload 路径；默认（无 --dsh-test-offline-sim）以排序后的精确数组断言像素页暴露面恰为 13 个接口（call、fetchFile、getSnapshot、markRead、offlineClearCache、offlineEnqueue、offlineListQueue、offlineSearch、onNotices、onSnapshot、onTeam、openSettings、retry，不含 offlineSetSimulated），且 markRead 传非法或未知 id 被拒、不产生 DS-Bot 请求；仅在未打包且带 --dsh-test-offline-sim 时才额外暴露 offlineSetSimulated。
   connection-controller-single-stream:
     strength: SHOULD
     statement: 主进程的连接控制器至多持有一条在役的流式请求、一个重连定时器与一个数据补齐重试定时器：开新流前中止旧流句柄并作废其回调，排新的重试前清除未到点的同类定时器，dispose 与新连接周期一并中止与清除；流在役时的数据补齐失败只重试补齐，不拆流、不改连接状态。
