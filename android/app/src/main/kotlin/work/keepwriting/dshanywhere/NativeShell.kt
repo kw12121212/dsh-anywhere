@@ -931,9 +931,29 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
             override fun rebuildIfStale(): Boolean = tunnel.rebuildIfStale()
         },
-        probeDialer = work.keepwriting.core.NetworkReconnectCoordinator.ProbeDialer { _ ->
+        probeDialer = work.keepwriting.core.NetworkReconnectCoordinator.ProbeDialer { timeoutMs ->
             val clean = graph.cleanUrl ?: return@ProbeDialer work.keepwriting.core.NetworkReconnectCoordinator.ProbeOutcome.NetworkFailure
-            when (val res = runCatching { DialProbe.probe(clean, DialProbe.Dial { h, p -> graph.nativeDial.dial(h, p) }) }.getOrNull()) {
+            var loopbackSocksFailure = false
+            val res = runCatching {
+                DialProbe.probe(
+                    clean,
+                    DialProbe.Dial { h, p ->
+                        try {
+                            graph.nativeDial.dial(h, p, timeoutMs)
+                        } catch (e: java.io.IOException) {
+                            if (isCurrentTargetTailnet() && (e.message?.startsWith("socks5:") == true || e is java.net.ConnectException)) {
+                                loopbackSocksFailure = true
+                            }
+                            throw e
+                        }
+                    },
+                    timeoutMs = timeoutMs,
+                )
+            }.getOrNull()
+            if (loopbackSocksFailure) {
+                return@ProbeDialer work.keepwriting.core.NetworkReconnectCoordinator.ProbeOutcome.LoopbackProxyFailure
+            }
+            when (res) {
                 DialProbe.ProbeResult.Reachable -> work.keepwriting.core.NetworkReconnectCoordinator.ProbeOutcome.Success
                 is DialProbe.ProbeResult.Unreachable -> when (res.reason) {
                     ProbeFailure.Reason.TLS -> work.keepwriting.core.NetworkReconnectCoordinator.ProbeOutcome.TlsError
@@ -1803,14 +1823,14 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     }
 
     /**
-     * 不可达后自动重连（offline-auto-reconnect）：前台按指数退避（1 秒起步、封顶 60 秒）定时重走探测与会话检查；
+     * 不可达后自动重连（offline-auto-reconnect / android-network-reconnect）：前台按带抖动指数退避（1 秒起步、±25% 抖动、封顶 30 秒）定时重走探测与会话检查；
      * 后台不排定（回前台立即连一次）。定时只认代际：退到后台、恢复在线或被会话失效 / Host 被拒打断后一律作废。
      * 自动重连不经过隧道面板判定：离线查看期间不能被面板盖掉内容，隧道连上后有专门的联动重新连接。
      */
     private fun scheduleOfflineRetry() {
         offlineReconnectActive = true
         if (!inForeground) return
-        val delay = reconnectCoordinator.computeBackoffMs()
+        val delay = reconnectCoordinator.nextBackoffDelayMs()
         val generation = offlineRetryGeneration.incrementAndGet()
         scheduler.schedule({ probeOffline(generation) }, delay, TimeUnit.MILLISECONDS)
     }
@@ -1833,6 +1853,11 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                 }
                 is work.keepwriting.core.NetworkReconnectCoordinator.StepResult.RetryScheduled -> {
                     offlineReconnectActive = true
+                    if (status != DsbotConnection.Status.OFFLINE) {
+                        refreshing = false
+                        graph.cleanUrl?.let { enterOffline(it, ProbeFailure.Reason.TIMEOUT) }
+                        machine.onUnreachable()
+                    }
                     if (inForeground) {
                         val nextGen = offlineRetryGeneration.incrementAndGet()
                         scheduler.schedule({ probeOffline(nextGen) }, step.delayMs, TimeUnit.MILLISECONDS)

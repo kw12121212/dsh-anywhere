@@ -9,16 +9,16 @@ import java.net.Socket
  * 但不经任何本机监听端口。探测、会话、API 与 feed 全部经此拨号。
  */
 class NativeDial(private val tunnel: TunnelManager) {
-    fun dial(host: String, port: Int): Socket {
-        val endpoint = tunnel.socksEndpoint ?: return TailnetRouting.directConnect(host, port)
+    fun dial(host: String, port: Int, connectTimeoutMs: Int = TailnetRouting.DIRECT_CONNECT_TIMEOUT_MS): Socket {
+        val endpoint = tunnel.socksEndpoint ?: return TailnetRouting.directConnect(host, port, connectTimeoutMs)
         return TailnetRouting.splitDial(
             tailnet = { h, p ->
                 val socksHost = endpoint.addr.substringBefore(':')
                 val socksPort = endpoint.addr.substringAfter(':').toInt()
-                work.keepwriting.core.Socks5Dialer(socksHost, socksPort, "tsnet", endpoint.credential)
+                work.keepwriting.core.Socks5Dialer(socksHost, socksPort, "tsnet", endpoint.credential, connectTimeoutMs)
                     .connect(h, p)
             },
-            direct = { h, p -> TailnetRouting.directConnect(h, p) },
+            direct = { h, p -> TailnetRouting.directConnect(h, p, connectTimeoutMs) },
         )(host, port)
     }
 }

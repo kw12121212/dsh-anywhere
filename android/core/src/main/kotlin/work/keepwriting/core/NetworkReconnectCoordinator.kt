@@ -96,6 +96,7 @@ class NetworkReconnectCoordinator(
     private var lastNetwork: NetworkState? = null
     private var refreshedSinceLastFailure: Boolean = false
 
+    @Synchronized
     fun computeBackoffMs(attemptIndex: Int = attempt): Long {
         val shift = attemptIndex.coerceIn(0, 10)
         val base = (BACKOFF_BASE_MS shl shift).coerceAtMost(BACKOFF_MAX_MS)
@@ -104,6 +105,15 @@ class NetworkReconnectCoordinator(
         return jittered.coerceIn(BACKOFF_MIN_JITTERED_MS, BACKOFF_MAX_MS)
     }
 
+    /** 推进一次退避计数并返回带抖动延迟（供外部已确认不可达时统一推进退避）。 */
+    @Synchronized
+    fun nextBackoffDelayMs(): Long {
+        val delay = computeBackoffMs(attempt)
+        attempt += 1
+        return delay
+    }
+
+    @Synchronized
     fun onBackground() {
         inForeground = false
     }
@@ -112,14 +122,16 @@ class NetworkReconnectCoordinator(
      * 回到前台/亮屏：无论进后台前是 ONLINE 还是 OFFLINE，均重置退避、
      * 刷新网卡快照（若适用）并立即触发一次快速探活。
      */
+    @Synchronized
     fun onForeground(): StepResult {
         inForeground = true
         attempt = 0
         if (!networkAvailable) return StepResult.WaitingNetwork
-        lastNetwork?.let { maybeRefreshFacts(it) }
+        maybeRefreshFacts(lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = ""))
         return probeAndHandle()
     }
 
+    @Synchronized
     fun onNetworkChanged(state: NetworkState): StepResult {
         lastNetwork = state
         networkAvailable = state.available
@@ -136,19 +148,22 @@ class NetworkReconnectCoordinator(
         return probeAndHandle()
     }
 
+    @Synchronized
     fun onRetryTick(): StepResult {
         if (!inForeground) return StepResult.DeferredInBackground
         if (!networkAvailable) return StepResult.WaitingNetwork
         return probeAndHandle()
     }
 
+    @Synchronized
     fun onManualRetry(): StepResult {
         attempt = 0
         if (!networkAvailable) return StepResult.WaitingNetwork
-        lastNetwork?.let { maybeRefreshFacts(it) }
+        maybeRefreshFacts(lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = ""))
         return probeAndHandle()
     }
 
+    @Synchronized
     fun reset() {
         attempt = 0
         consecutiveNetworkFailures = 0
@@ -204,7 +219,7 @@ class NetworkReconnectCoordinator(
             is ProbeOutcome.NetworkFailure -> {
                 consecutiveNetworkFailures += 1
                 if (canManageTunnel() && !refreshedSinceLastFailure) {
-                    lastNetwork?.let { maybeRefreshFacts(it) }
+                    maybeRefreshFacts(lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = ""))
                 }
                 if (canManageTunnel() && refreshedSinceLastFailure && consecutiveNetworkFailures >= 2) {
                     tryRebuildAndReprobe()

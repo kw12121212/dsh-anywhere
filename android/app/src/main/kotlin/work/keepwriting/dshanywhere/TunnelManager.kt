@@ -133,27 +133,45 @@ class TunnelManager private constructor(context: Context) {
     /**
      * 运行期刷新网卡快照与默认路由接口名（android-network-reconnect）：
      * 仅在已配置隧道时触碰 tstunnel.*；onLost / 无活跃网络时显式传空串 ""。
+     * 在非 worker 线程调用时同步等待刷新落定（防首探抢在 injectNetworkFacts 之前），最多等 2s。
      */
     fun refreshNetworkFacts(networkLost: Boolean = false) {
-        handler.post {
-            if (state == TunnelStateMachine.State.NOT_CONFIGURED || state == TunnelStateMachine.State.NEEDS_KEY) {
-                return@post
+        val runRefresh = {
+            if (state != TunnelStateMachine.State.NOT_CONFIGURED &&
+                state != TunnelStateMachine.State.NEEDS_KEY &&
+                (hasPersistedState() || hasAuthKey())
+            ) {
+                injectNetworkFacts(if (networkLost) "" else null)
             }
-            if (!hasPersistedState() && !hasAuthKey()) return@post
-            injectNetworkFacts(if (networkLost) "" else null)
         }
+        if (Thread.currentThread() === worker) {
+            runRefresh()
+            return
+        }
+        val done = CompletableFuture<Unit>()
+        handler.post {
+            try {
+                runRefresh()
+            } finally {
+                done.complete(Unit)
+            }
+        }
+        runCatching { done.get(2, java.util.concurrent.TimeUnit.SECONDS) }
     }
 
     /**
      * 僵死隧道受控串行重建（tech/android-client 的 tunnel-single-worker）：
-     * 只可在后台线程调用；未配置/NEEDS_KEY 零触碰直返；满足 10s 冷却时严格先 close+置空再 new，
-     * 失败时释放置空 node/socksEndpoint 并保留 tailscaled.state。
+     * 只可在后台线程调用；未配置/NEEDS_KEY 或无持久状态且无 key 时零触碰直返；
+     * 满足 10s 冷却时严格先 close+置空再 new，失败时释放置空 node/socksEndpoint 并保留 tailscaled.state。
      */
     fun rebuildIfStale(cooldownMs: Long = REBUILD_COOLDOWN_MS): Boolean {
         val done = CompletableFuture<Boolean>()
         handler.post {
             try {
-                if (state == TunnelStateMachine.State.NOT_CONFIGURED || state == TunnelStateMachine.State.NEEDS_KEY) {
+                if (state == TunnelStateMachine.State.NOT_CONFIGURED ||
+                    state == TunnelStateMachine.State.NEEDS_KEY ||
+                    (!hasPersistedState() && !hasAuthKey())
+                ) {
                     done.complete(false)
                     return@post
                 }

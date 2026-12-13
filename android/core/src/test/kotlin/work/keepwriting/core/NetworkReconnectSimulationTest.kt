@@ -369,4 +369,36 @@ class NetworkReconnectSimulationTest {
             assertEquals(0, tunnel.rebuildCount)
         }
     }
+
+    @Test
+    fun coldStartForegroundWithoutPriorNetworkCallbackStillRefreshesAndRebuilds() {
+        val clock = FakeClock()
+        val tunnel = FakeTunnel().apply { staleUntilRebuild = true }
+        val coordinator = NetworkReconnectCoordinator(
+            tunnel = tunnel,
+            probeDialer = {
+                clock.advance(150)
+                if (tunnel.staleUntilRebuild) {
+                    NetworkReconnectCoordinator.ProbeOutcome.NetworkFailure
+                } else {
+                    NetworkReconnectCoordinator.ProbeOutcome.Success
+                }
+            },
+            clock = clock,
+            jitter = { 0.0 },
+        )
+
+        // 冷启后从未收到过 onNetworkChanged（lastNetwork == null），进后台再回前台两连败仍须刷新并重建
+        coordinator.onBackground()
+        val first = coordinator.onForeground()
+        assertTrue(first is NetworkReconnectCoordinator.StepResult.RetryScheduled)
+        assertTrue(tunnel.refreshCount >= 1)
+        assertEquals(0, tunnel.rebuildCount)
+
+        clock.advance(first.delayMs)
+        val second = coordinator.onRetryTick()
+        assertEquals(NetworkReconnectCoordinator.StepResult.Connected, second)
+        assertEquals(1, tunnel.rebuildCount)
+        assertEquals(listOf("close", "new"), tunnel.lifecycleEvents)
+    }
 }
