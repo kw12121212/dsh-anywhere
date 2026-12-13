@@ -18,10 +18,10 @@ scope:
     - 推翻或回滚已归档的纯逻辑模块与历史提交
     - Windows 与 macOS 原生经典版以及 Android 端改动（Android 补齐在 android-pixel-office 里程碑承接）
 done_criteria:
-  - src/renderer/pixel 与 src/main 下所有 chat/manage/offline/sound/office-update 模块均被生产代码 import 并在运行时可达，零孤立测试模块
   - src/main/remote-view.ts 已删除，应用内无加载远程 harness 网页路径与开发期门控，Playwright e2e 验证主窗口直接渲染像素办公室
   - 每个管理入口经 HUD、成员列表或快捷键映射表到达，真实 0.4.7 远端逐页手工验收留证；密码框不回显不写日志，快照不落盘
   - DSH Office 三平台产物、sha256、安装冒烟、English 模式与无障碍走查、完整回归命令全部通过并留真实命令输出证据
+  - src/renderer/pixel 与 src/main 下所有 chat/manage/offline/sound/legacy-import/office-update/office-dist 模块均从 electron.vite.config.ts 入口可达，待接线名单归零，合法豁免仅含测试辅助
 intake_questions:
   - id: remediation-scope
     question: 纠偏返工是否保留已归档逻辑层并用新 planned change 补齐 UI、真切换与真产物验收？
@@ -41,5 +41,5 @@ risks:
   - cutover 删除 remote-view 后失去远程网页兜底，必须在 chat 接线与 manage UI 全部在真实 0.4.7 远端验收通过后再执行
 status: proposed
 notes:
-  - 2026-12-13 方案 A 纠偏新建：不改写已归档历史，按 chat-wiring → manage-ui → cutover-finish → about-ui → dist-verify 串行补齐，完成后再进入 Android app 侧补齐。
+  - 2026-12-13 方案 A 纠偏新建：不改写已归档历史，按 chat-rich-wiring → chat-ops-wiring → manage-core-ui → manage-tools-ui → settings-ui → cutover-finish → about-ui → dist-verify 串行补齐，完成后再进入 Android app 侧补齐。
 details: 执行顺序（单写者串行，每条均走 架构师方案→铁匠预审→程序员实现→副脑评审）：electron-office-chat-rich-wiring → electron-office-chat-ops-wiring → electron-office-manage-core-ui → electron-office-manage-tools-ui → electron-office-settings-ui → electron-office-cutover-finish → electron-office-about-ui → electron-office-dist-verify。

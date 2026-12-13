@@ -7,7 +7,7 @@ planned_change:
   milestone: electron-office-remediation
 status: planned
 summary: DSH Office 关于与更新设置页 UI：把 office-update.ts 接入主进程 IPC 与关于与更新页并实测更新校验
-details: 背景：electron-office-about-update 仅落地孤立的 src/main/office-update.ts 与间接孤立的 src/main/office-dist.ts，两者均未从入口可达，像素办公室无「关于与更新」设置页 UI。范围：1) 将 src/main/office-update.ts 与 src/main/office-dist.ts 接入主进程白名单 IPC；2) 在像素办公室设置内新增「关于与更新」页 UI（经 HUD/设置入口与快捷键可达）：展示来自 package.json 的版本号、诊断上报入口、检查更新源 latest.json 中 DSH Office 条目、流式下载进度、sha256 校验失败拒绝安装、按平台安装触发；3) 更新请求不带认证 cookie。验收标准：1) 入口可达性扫描对 office-update.ts 与 office-dist.ts 全绿；2) 本机用本地临时更新服务器 + 生成的 latest.json（含 sha256 不匹配反例）实跑端到端演练，验证下载、校验通过与 sha256 不符拒绝安装及无 cookie 请求，证据落 .strict-spec-driven/evidence/<change>/（真实自托管源演练归 dist-verify，视老板对 dist-verify-env 的拍板）；3) English 模式、无障碍与完整回归命令全部通过。
+details: 背景：electron-office-about-update 仅落地孤立的 src/main/office-update.ts 与间接孤立的 src/main/office-dist.ts，两者均未从入口可达，像素办公室无「关于与更新」设置页 UI。范围：1) 将 src/main/office-update.ts 与 src/main/office-dist.ts 接入主进程白名单 IPC，并从 scripts/pixel-reachability.mts 待接线名单删除最后 2 项；2) 在像素办公室设置内新增「关于与更新」页 UI（经 HUD/设置入口与快捷键可达）：展示来自 package.json 的版本号、诊断上报入口、检查更新源 latest.json 中 DSH Office 条目、流式下载进度、sha256 校验失败拒绝安装、按平台安装触发；3) 更新请求不带认证 cookie。验收标准：1) 入口可达性扫描全绿且断言「待接线名单为空」（零待接线残留）；2) 本机用本地临时更新服务器 + 生成的 latest.json（含 sha256 不匹配反例）实跑端到端演练，验证下载、校验通过与 sha256 不符拒绝安装及无 cookie 请求，证据落 .strict-spec-driven/evidence/<change>/（真实自托管源演练归 dist-verify，视老板对 dist-verify-env 的拍板）；3) English 模式、无障碍与完整回归命令全部通过。
 depends_on:
   - electron-office-cutover-finish
   - electron-office-about-update
