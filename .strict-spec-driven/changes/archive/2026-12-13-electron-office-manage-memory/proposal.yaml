@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-manage-memory
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 1. 白名单 IPC 接入 11 个 memory-* 端点；2. 落地 src/renderer/pixel/manage-memory.ts 与单测，覆盖条目校验、遗忘二次确认、团队层级切换门控、请求载荷构造与记忆正文脱敏日志断言。
+  why:
+    - Electron 像素版需补齐按 Bot、群与团队的记忆查看、提问、新增、编辑、置顶、移动、遗忘、历史恢复与撤销整理能力，且保证记忆正文不进日志与诊断上报。
+scope:
+  in:
+    - src/main/dsbot/consumed-endpoints.json 与 ipc-whitelist.generated.ts
+    - src/main/pixel-ipc.test.ts 白名单断言同步
+    - src/renderer/pixel/manage-memory.ts 与 src/renderer/pixel/manage-memory.test.ts
+  out:
+    - 不改动场景规则与已冻结 golden 快照
+    - 不改动 main 分支或发版
+unchanged_behavior:
+  - 既有房间 HUD 与聊天交互行为保持不变
+roadmap:
+  milestone: electron-office-manage
+  planned_change: electron-office-manage-memory
