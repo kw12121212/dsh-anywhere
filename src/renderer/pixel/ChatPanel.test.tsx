@@ -148,4 +148,24 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     expect(errText2).toContain('128 MiB')
     expect(document.body.querySelector('[data-testid="chat-download-status"]')).toBeNull()
   })
+
+  it('new-part 返回 reason=unsupported 时回退调用 bot-new-part', async () => {
+    const called: string[] = []
+    const mockCall = vi.fn(async (endpoint: string) => {
+      called.push(endpoint)
+      if (endpoint === 'chat') return { ok: true, value: { sessionId: 'b1', items: [], cursor: null } }
+      if (endpoint === 'new-part') return { ok: false, reason: 'unsupported', error: '此远端版本不支持' }
+      if (endpoint === 'bot-new-part') return { ok: true, value: { sessionId: 'b1-part-2' } }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} />, document.body)
+    await flush()
+
+    ;(document.body.querySelector('[data-testid="chat-new-part"]') as HTMLButtonElement).click()
+    await flush()
+    expect(called).toContain('new-part')
+    expect(called).toContain('bot-new-part')
+  })
 })

@@ -257,7 +257,8 @@ export function ChatPanel({
       setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxAwaiting(e) : e)))
       void loadLatest(mode === 'room')
     } else {
-      setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, res.error ?? res.reason ?? 'error') : e)))
+      // 失败原因只存结构化 reason（与 steer 分支一致），不存主进程的固定哨兵文本
+      setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, res.reason) : e)))
     }
   }
 
@@ -298,7 +299,9 @@ export function ChatPanel({
       setActiveSessionId(value.sessionId)
       return
     }
-    if (!res.ok && res.error?.includes('Unknown endpoint')) {
+    // 远端不认 new-part 时回退旧端点 bot-new-part。主进程只把「Unknown endpoint」归类为
+    // reason 'unsupported' 并返回固定哨兵文本，所以这里只认 reason，不匹配 error 文本。
+    if (!res.ok && res.reason === 'unsupported') {
       const legacy = await call('bot-new-part', { botId: targetId })
       const lv = (legacy.ok ? legacy.value : null) as { sessionId?: string } | null
       if (lv?.sessionId) setActiveSessionId(lv.sessionId)

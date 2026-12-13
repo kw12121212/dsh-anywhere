@@ -78,6 +78,20 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
     expect(validCall('stage-image', { mediaType: 'image/png', data: 'A'.repeat(8000), name: 'big.png' })).toBe(true)
   })
 
+  it('stage-* 负载上限恰为 24 MiB：等于上限通过，超出即被拒', () => {
+    const LIMIT = 24 * 1024 * 1024
+    // 精确压线：让序列化后的总长正好等于上限
+    const overhead = JSON.stringify({ name: 'big.bin', data: '' }).length
+    const atLimit = 'A'.repeat(LIMIT - overhead)
+    expect(JSON.stringify({ name: 'big.bin', data: atLimit }).length).toBe(LIMIT)
+    expect(validCall('stage-file', { name: 'big.bin', data: atLimit })).toBe(true)
+    // 多 1 个字节即拒
+    expect(validCall('stage-file', { name: 'big.bin', data: `${atLimit}A` })).toBe(false)
+    // stage-image 同样受该上限约束
+    const overLimit = 'A'.repeat(LIMIT + 64)
+    expect(validCall('stage-image', { mediaType: 'image/png', data: overLimit, name: 'big.png' })).toBe(false)
+  })
+
   it('白名单只来自生成文件，每项都有登记规则', () => {
     expect(IPC_WHITELIST.map((e) => e.endpoint)).toEqual([
       'hello',
