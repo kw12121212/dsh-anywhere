@@ -40,7 +40,7 @@ risks:
   - 用量图表与浏览器查看器在渲染页实现：图表需矢量绘制且不引入未登记依赖，快照轮询须在不可见时停止
   - OAuth 连接器经系统默认浏览器与设备码剪贴板清理在三平台行为不同，须分别验证
   - 0.4.3 与 0.4.7 服务商保存链路差异（provider-save 回退 provider-models-save）只能按 Unknown endpoint 回退判定，误判会丢配置
-status: proposed
+status: complete
 notes:
   - 2026-12-12 roadmap review 发现：管理类处置表行在 Electron 无落点，需求方确认本地自建
 details: 计划变更顺序（单写者串行）：electron-office-manage-bots → electron-office-manage-agents → electron-office-manage-memory → electron-office-manage-browser → electron-office-settings-models → electron-office-settings-integrations → electron-office-settings-prefs。每个变更以对应 windows-app 要求为行为基线，端点以 tech/dsbot-api 登记为准，写操作经主进程白名单 IPC，I18n 与无障碍逐变更验收。

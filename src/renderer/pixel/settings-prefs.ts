@@ -1,0 +1,120 @@
+/**
+ * Electron 像素版偏好、分组（楼层）管理、本机外观/语言持久化与关于 DS Bot 纯逻辑：
+ * - set-prefs 只发送改动键、无变化返回 null 不发请求、不发送 width/flatWidth
+ * - 未知主题回退默认 deepseek
+ * - 记忆上限 1000..200000 整数校验、命令转后台 0..600s 整数校验
+ * - 本机外观（system|light|dark）与语言（system|zh-CN|en）私有存储持久化
+ * - 分组删除、远端更新安装与诊断清空二次确认
+ */
+
+export const KNOWN_THEMES = new Set(['deepseek', 'mono', 'paper', 'moonlight', 'fei'])
+export const MEMORY_LIMIT_MIN = 1000
+export const MEMORY_LIMIT_MAX = 200000
+export const BACKGROUND_AFTER_MIN = 0
+export const BACKGROUND_AFTER_MAX = 600
+
+export type LocalAppearance = 'system' | 'light' | 'dark'
+export type LocalLanguage = 'system' | 'zh-CN' | 'en'
+
+export interface TeamPrefsSnapshot {
+  theme?: string
+  accent?: string | null
+  layout?: 'bubble' | 'flat'
+  motion?: 'quiet' | 'normal' | 'lively'
+  enterToSend?: boolean
+  defaultBotModel?: string | null
+  memoryAutoRecall?: boolean
+  backgroundAfterSec?: number
+}
+
+export interface StorageAdapter {
+  getItem(key: string): string | null
+  setItem(key: string, value: string): void
+}
+
+const APPEARANCE_KEY = 'dsh.pixel.appearance'
+const LANGUAGE_KEY = 'dsh.pixel.language'
+
+/** 未知主题回退默认 deepseek（支持 0.4.3 用户主题 my-*）。 */
+export function resolveThemeId(raw: string | null | undefined): string {
+  if (!raw) {
+    return 'deepseek'
+  }
+  if (KNOWN_THEMES.has(raw) || /^my-[a-z0-9-]{1,28}$/.test(raw)) {
+    return raw
+  }
+  return 'deepseek'
+}
+
+/** 校验单作用域记忆上限（1000..200000 整数）。 */
+export function validateMemoryLimit(
+  value: number
+): { ok: true; value: number } | { ok: false; reason: 'out-of-range' } {
+  if (!Number.isInteger(value) || value < MEMORY_LIMIT_MIN || value > MEMORY_LIMIT_MAX) {
+    return { ok: false, reason: 'out-of-range' }
+  }
+  return { ok: true, value }
+}
+
+/** 校验命令转后台等待秒数（0..600 整数）。 */
+export function validateBackgroundAfterSec(
+  value: number
+): { ok: true; value: number } | { ok: false; reason: 'out-of-range' } {
+  if (!Number.isInteger(value) || value < BACKGROUND_AFTER_MIN || value > BACKGROUND_AFTER_MAX) {
+    return { ok: false, reason: 'out-of-range' }
+  }
+  return { ok: true, value }
+}
+
+/**
+ * 计算 set-prefs 差异补丁：只包含实际发生变化的键；无任何变化时返回 null（不发请求）。
+ */
+export function buildPrefsPatch(
+  current: TeamPrefsSnapshot,
+  next: TeamPrefsSnapshot
+): Partial<TeamPrefsSnapshot> | null {
+  const patch: Partial<TeamPrefsSnapshot> = {}
+  const keys: (keyof TeamPrefsSnapshot)[] = [
+    'theme',
+    'accent',
+    'layout',
+    'motion',
+    'enterToSend',
+    'defaultBotModel',
+    'memoryAutoRecall',
+    'backgroundAfterSec'
+  ]
+  for (const key of keys) {
+    if (key in next && next[key] !== current[key]) {
+      ;(patch as Record<string, unknown>)[key] = next[key]
+    }
+  }
+  return Object.keys(patch).length > 0 ? patch : null
+}
+
+/** 本机外观持久化（默认 system）。 */
+export function loadLocalAppearance(storage: StorageAdapter): LocalAppearance {
+  const v = storage.getItem(APPEARANCE_KEY)
+  return v === 'light' || v === 'dark' || v === 'system' ? v : 'system'
+}
+
+export function saveLocalAppearance(storage: StorageAdapter, value: LocalAppearance): void {
+  storage.setItem(APPEARANCE_KEY, value)
+}
+
+/** 本机语言持久化（默认 system）。 */
+export function loadLocalLanguage(storage: StorageAdapter): LocalLanguage {
+  const v = storage.getItem(LANGUAGE_KEY)
+  return v === 'zh-CN' || v === 'en' || v === 'system' ? v : 'system'
+}
+
+export function saveLocalLanguage(storage: StorageAdapter, value: LocalLanguage): void {
+  storage.setItem(LANGUAGE_KEY, value)
+}
+
+/** 不可逆操作（section-delete / update-install / dsh-update-install / diagnostics-clear）二次确认。 */
+export function requireSystemConfirm(
+  confirmed: boolean
+): { ok: true } | { ok: false; reason: 'confirm-required' } {
+  return confirmed ? { ok: true } : { ok: false, reason: 'confirm-required' }
+}

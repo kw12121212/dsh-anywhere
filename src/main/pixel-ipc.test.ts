@@ -196,7 +196,17 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'connector-import',
       'mail-account-add',
       'mail-account-remove',
-      'mail-rule-set'
+      'mail-rule-set',
+      'set-prefs',
+      'section-save',
+      'section-order',
+      'section-delete',
+      'update-install',
+      'dsh-update-install',
+      'repo-stars',
+      'diagnostics',
+      'diagnostics-log',
+      'diagnostics-clear'
     ])
     for (const entry of IPC_WHITELIST) {
       expect(entry.rule).toMatch(/^[a-z0-9-]+$/)

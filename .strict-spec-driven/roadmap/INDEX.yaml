@@ -22,7 +22,7 @@ milestones:
   electron-office-manage:
     title: Electron 像素版（DSH Office）：管理与设置
     path: roadmap/milestones/electron-office-manage.yaml
-    status: proposed
+    status: complete
   electron-office-release:
     title: Electron 像素版（DSH Office）：身份切换与三平台发布
     path: roadmap/milestones/electron-office-release.yaml
