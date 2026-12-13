@@ -58,6 +58,8 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     const sendCalls1 = calls.filter((c) => c.endpoint === 'send')
     expect(sendCalls1).toHaveLength(1)
     const firstReqId = sendCalls1[0]!.payload.requestId
+    expect(sendCalls1[0]!.payload).toEqual({ sessionId: 'r1', text: 'hello room', requestId: firstReqId })
+    expect('roomId' in sendCalls1[0]!.payload).toBe(false)
 
     // 手动重试复用同一 requestId
     failSend = false

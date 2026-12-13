@@ -290,6 +290,13 @@ export class FakeDsh {
       return { ok: true, value: this.chatResponse }
     }
     if (endpoint === 'image') {
+      const p = (payload ?? {}) as { sessionId?: unknown; attachmentId?: unknown }
+      if (typeof p.sessionId !== 'string' || p.sessionId.length === 0) {
+        return { ok: false, error: { code: 'bot/not-found', message: 'Unknown session', details: {} } }
+      }
+      if (typeof p.attachmentId !== 'string' || p.attachmentId.length === 0) {
+        return { ok: false, error: { code: 'bot/invalid', message: 'Missing attachmentId', details: {} } }
+      }
       return {
         ok: true,
         value: {
@@ -337,6 +344,10 @@ export class FakeDsh {
       return { ok: true, value: { id: 'file-staged-1' } }
     }
     if (endpoint === 'send') {
+      const p = (payload ?? {}) as { sessionId?: unknown; roomId?: unknown }
+      if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || p.roomId !== undefined) {
+        return { ok: false, error: { code: 'bot/invalid', message: 'Nothing to send', details: {} } }
+      }
       return { ok: true, value: { ok: true } }
     }
     if (endpoint === 'steer') {
