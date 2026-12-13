@@ -168,7 +168,7 @@ export function ChatPanel({
         ? useTip && tipRef.current !== null
           ? { roomId: targetId, after: tipRef.current }
           : { roomId: targetId }
-        : { sessionId: activeSessionId }
+        : { botId: targetId, sessionId: activeSessionId }
     const res = await call(endpoint, payload)
     if (!res.ok) return
     const page = decodeChatPage(res.value)
@@ -215,7 +215,7 @@ export function ChatPanel({
     if (!call || cursor === null) return
     const endpoint = mode === 'room' ? 'room-chat' : 'chat'
     const payload: Record<string, unknown> =
-      mode === 'room' ? { roomId: targetId, cursor } : { sessionId: activeSessionId, cursor }
+      mode === 'room' ? { roomId: targetId, cursor } : { botId: targetId, sessionId: activeSessionId, cursor }
     const res = await call(endpoint, payload)
     if (!res.ok) return
     const page = decodeChatPage(res.value)

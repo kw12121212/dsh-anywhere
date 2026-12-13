@@ -69,7 +69,7 @@ describe('ChatPanel（electron-office-chat-core）', () => {
   })
 
   it('私聊命令栏支持运行统计与 Bot 间消息，只读宿主禁用输入', async () => {
-    const mockCall = vi.fn(async (endpoint: string) => {
+    const mockCall = vi.fn(async (endpoint: string, _payload?: Record<string, unknown>) => {
       if (endpoint === 'chat') return { ok: true, value: { sessionId: 'b1', items: [], cursor: null } }
       if (endpoint === 'run-stats') {
         return {
@@ -101,7 +101,7 @@ describe('ChatPanel（electron-office-chat-core）', () => {
   })
 
   it('English 模式按 reason 显示英文错误（不泄露主进程中文哨兵）且大文件超 256 块报错不保存', async () => {
-    const mockCall = vi.fn(async (endpoint: string) => {
+    const mockCall = vi.fn(async (endpoint: string, _payload?: Record<string, unknown>) => {
       if (endpoint === 'chat') {
         return {
           ok: true,
@@ -151,7 +151,7 @@ describe('ChatPanel（electron-office-chat-core）', () => {
 
   it('new-part 返回 reason=unsupported 时回退调用 bot-new-part', async () => {
     const called: string[] = []
-    const mockCall = vi.fn(async (endpoint: string) => {
+    const mockCall = vi.fn(async (endpoint: string, _payload?: Record<string, unknown>) => {
       called.push(endpoint)
       if (endpoint === 'chat') return { ok: true, value: { sessionId: 'b1', items: [], cursor: null } }
       if (endpoint === 'new-part') return { ok: false, reason: 'unsupported', error: '此远端版本不支持' }
@@ -167,5 +167,7 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     await flush()
     expect(called).toContain('new-part')
     expect(called).toContain('bot-new-part')
+    const chatCall = mockCall.mock.calls.find((c) => c[0] === 'chat')
+    expect(chatCall?.[1]).toEqual({ botId: 'b1', sessionId: 'b1' })
   })
 })

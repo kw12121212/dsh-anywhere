@@ -279,7 +279,14 @@ export class FakeDsh {
       }
       return { ok: true, value: { revision: this.revision, liveKey: `${FEED_BOOT}:1`, ...this.team, ...this.liveFields } }
     }
-    if (endpoint === 'chat' || endpoint === 'room-chat') {
+    if (endpoint === 'chat') {
+      const botId = (payload as { botId?: unknown } | undefined)?.botId
+      if (typeof botId !== 'string' || botId.length === 0) {
+        return { ok: false, error: { code: 'bot/not-found', message: 'Unknown Bot', details: {} } }
+      }
+      return { ok: true, value: this.chatResponse }
+    }
+    if (endpoint === 'room-chat') {
       return { ok: true, value: this.chatResponse }
     }
     if (endpoint === 'image') {

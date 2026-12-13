@@ -353,10 +353,10 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
     // 私聊按 sessionId 正确渲染 show_view
     await expect(page.locator('[data-view-type="metric"]')).toContainText('99')
     // 会话键与 Bot 键各归各位：chat 负载用 sessionId，run-stats 的 botId 仍是 Bot id（不得被 sessionId 顶替）
-    const chatSessions = fake.apiRequests.filter((r) => r.endpoint === 'chat').map((r) => r.payload?.sessionId)
-    expect(chatSessions.length).toBeGreaterThan(0)
-    // 切进私聊后不得再用群/上一个会话的 id 发 chat 请求
-    expect(chatSessions.every((sid) => sid === 'sess-idle-1')).toBe(true)
+    const chatReqs = fake.apiRequests.filter((r) => r.endpoint === 'chat')
+    expect(chatReqs.length).toBeGreaterThan(0)
+    // 切进私聊后所有 chat 请求都必须带 botId 且 sessionId 为新会话
+    expect(chatReqs.every((r) => r.payload?.botId === 'bot-idle' && r.payload?.sessionId === 'sess-idle-1')).toBe(true)
     await page.getByTestId('chat-stats-btn').click()
     await expect.poll(() => fake.apiRequests.some((r) => r.endpoint === 'run-stats')).toBe(true)
     expect(fake.apiRequests.find((r) => r.endpoint === 'run-stats')?.payload?.botId).toBe('bot-idle')

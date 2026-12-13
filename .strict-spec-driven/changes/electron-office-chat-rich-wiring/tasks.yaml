@@ -19,7 +19,7 @@ sections:
       status: complete
     fix-chat-botid-contract:
       text: '修复真实 0.4.7 远端实测暴露的 chat 契约缺口：1) src/main/dsbot/consumed-endpoints.json 中 chat 的 payloadKeys 补齐 botId 并重新生成 src/main/dsbot/ipc-whitelist.generated.ts；2) src/renderer/pixel/ChatPanel.tsx 私聊拉消息改为传 { botId: targetId, sessionId: activeSessionId }（含 cursor 分页）；3) 同步更新 e2e/fake-dsh.ts（要求私聊 chat 带 botId，缺 botId 时返回 bot/not-found）与 e2e/pixel-chat-rich.spec.ts / ChatPanel.test.tsx 断言 chat 请求携带 botId。'
-      status: pending
+      status: complete
   Testing:
     reachability-negative-tests:
       text: 新增 scripts/pixel-reachability.test.mts（锁定动态推导结果正好为 5 个入口；用临时夹具目录不改真实 src/ 测两类负样本：未列名孤儿 exit!=0 且报错点名文件、已可达仍在 PENDING_WIRING exit!=0 且报错点名文件）。apply 时必贴真实输出：接线前跑 node scripts/pixel-reachability.mts 应红且准确列出本条 7 个文件；接线后跑应绿（exit 0）。
@@ -32,5 +32,5 @@ sections:
   Verification:
     remote-047-and-full-regression:
       text: 1) 凭据纪律：经 ~/.local/bin/dsh-url 在本机进程/内存内获取带 token 的 0.4.7 测试 URL，token 绝不写入仓库、证据文件、日志、commit 或聊天；全部截图与日志不得出现 token、cookie 或带凭据 URL，需记录地址时先 redact。2) 真实 0.4.7 远端手工/实机验收并留证至 .strict-spec-driven/evidence/electron-office-chat-rich-wiring/（缺一项不算完成）：读操作 01-rich-render.png（富渲染）、02-show-view.png（show_view 卡片）、03-image-lightbox.png（看图放大）、04-file-download.txt（512 KiB 分块下载）；写操作仅在专门创建的测试 Bot/群执行（名称记入 09-cleanup.txt，测完删除/恢复并留确认）：05-mention-send.png（@提及发送）、06-attachments.png（stage-image/stage-file 附件发送）、07-steer-busy.png（忙碌插话 steer）、08-sidechat-btw.png（side-new/ask/cancel/close 与 btw-delete）、09-cleanup.txt（测试 Bot/群名称与已删除/已恢复确认）。若远端与 0.4.7 契约不符、缺权限或无法在不泄露凭据的前提下采集，立即停下汇报，禁止自行折中。3) 执行经 strict-spec-cli config-edit 更新后的 .strict-spec-driven/config.yaml 完整回归命令（含 node scripts/pixel-reachability.mts）全绿。
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts

@@ -1,0 +1,11 @@
+DS-Bot 0.4.7 real remote file-download verification (redacted)
+remote: <redacted-0.4.7-host>
+endpoint: POST /api/bot (file-download)
+fileName: h3t_00001_.mp4
+mime: video/mp4
+chunksFetched: 2
+totalBytes: 617411
+done: true
+elapsedMs: 185
+chunkMode: HTTP POST file-download 512 KiB chunked protocol (not HTTP Range)
+result: PASS
