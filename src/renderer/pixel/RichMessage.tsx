@@ -22,6 +22,7 @@ export interface RichMessageProps {
 export function RichMessage({ lang, text, toolSteps = [], imageDataUrl, sandboxHtml }: RichMessageProps): preact.JSX.Element {
   const s = RICH_STRINGS[lang]
   const [expandedText, setExpandedText] = useState(false)
+  const [toolsOpen, setToolsOpen] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
 
   const isLong = shouldCollapseLongText(text)
@@ -86,16 +87,25 @@ export function RichMessage({ lang, text, toolSteps = [], imageDataUrl, sandboxH
       )}
 
       {toolSteps.length > 0 && (
-        <details class="pixel-rich__tools" data-testid="rich-tool-steps">
-          <summary>{s.toolSteps(toolSteps.length)}</summary>
-          <ul>
-            {toolSteps.map((st) => (
-              <li key={st.id}>
-                <strong>{st.name}</strong>: {st.summary}
-              </li>
-            ))}
-          </ul>
-        </details>
+        <div class="pixel-rich__tools" data-testid="rich-tool-steps">
+          <button
+            type="button"
+            aria-expanded={toolsOpen}
+            onClick={() => setToolsOpen((v) => !v)}
+            data-testid="rich-tools-toggle"
+          >
+            {s.toolSteps(toolSteps.length)}
+          </button>
+          {toolsOpen && (
+            <ul>
+              {toolSteps.map((st) => (
+                <li key={st.id}>
+                  <strong>{st.name}</strong>: {st.summary}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
       )}
 
       {imageDataUrl && (

@@ -21,6 +21,7 @@ import { exchangeToken, openFeed, post } from './dsbot/transport'
 import type { RequestFactory, TransportRequest } from './dsbot/transport'
 import { PIXEL_CHANNELS } from './pixel-channels'
 import { pixelEntryEnabled, pixelEntryURL } from './pixel-entry'
+import { fetchHarnessFile } from './pixel-file'
 import { registerPixelIpc } from './pixel-ipc'
 import { createUnreadStore, hostKey, knownChatIds, noticePayload, teamPayload } from './pixel-readonly'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
@@ -464,7 +465,17 @@ if (app.requestSingleInstanceLock()) {
         getSnapshot: () => pixelConnection?.snapshot() ?? DsbotConnection.initialSnapshot(),
         retry: () => void pixelConnection?.start(),
         openSettings,
-        markRead: (chatId) => pixelMarkRead?.(chatId) ?? false
+        markRead: (chatId) => pixelMarkRead?.(chatId) ?? false,
+        fetchFile: async (filePath) => {
+          const baseUrl = pixelConnection?.baseUrl()
+          if (!baseUrl) {
+            return { ok: false, code: 'network', error: '未连接到远程 DSH' }
+          }
+          const cookies = await session.fromPartition(SESSION_PARTITION).cookies.get({ url: baseUrl })
+          const cookie = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
+          const res = await fetchHarnessFile({ baseUrl, filePath, cookie: cookie || undefined })
+          return res.ok ? { ok: true, mime: res.mime, base64: res.base64 } : res
+        }
       })
     }
     Menu.setApplicationMenu(

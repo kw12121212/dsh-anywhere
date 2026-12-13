@@ -158,6 +158,10 @@ export interface ChatStrings {
   systemEvent: string
   eventLabels: Record<string, string>
   failureLabels: Record<string, string>
+  attachFile: string
+  downloadFile: string
+  loadImage: string
+  mentionsLabel: string
 }
 
 export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
@@ -205,7 +209,11 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
       NETWORK_ERROR: '网络异常',
       'bot/unavailable': '服务暂不可用',
       'bot/read-only': '此 DSH 为只读'
-    }
+    },
+    attachFile: '添加附件',
+    downloadFile: '下载文件',
+    loadImage: '查看图片',
+    mentionsLabel: '提及'
   },
   en: {
     loadEarlier: 'Load earlier',
@@ -251,7 +259,11 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
       NETWORK_ERROR: 'Network error',
       'bot/unavailable': 'Service unavailable',
       'bot/read-only': 'This DSH is read-only'
-    }
+    },
+    attachFile: 'Attach file',
+    downloadFile: 'Download file',
+    loadImage: 'View image',
+    mentionsLabel: 'Mentions'
   }
 }
 

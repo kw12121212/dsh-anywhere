@@ -25,7 +25,11 @@ describe('RichMessage（electron-office-chat-rich）', () => {
 
     expect(document.body.querySelector('table')).toBeTruthy()
     expect(document.body.querySelector('pre code')?.textContent).toBe('1+1')
-    expect((document.body.querySelector('[data-testid="rich-tool-steps"]') as HTMLDetailsElement).open).toBe(false)
+    const toolsToggle = document.body.querySelector('[data-testid="rich-tools-toggle"]') as HTMLButtonElement
+    expect(toolsToggle.getAttribute('aria-expanded')).toBe('false')
+    toolsToggle.click()
+    await flush()
+    expect(toolsToggle.getAttribute('aria-expanded')).toBe('true')
 
     // 缩略图点击放大
     ;(document.body.querySelector('[data-testid="rich-img-thumb"]') as HTMLButtonElement).click()

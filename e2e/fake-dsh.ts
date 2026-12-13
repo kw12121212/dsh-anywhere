@@ -55,6 +55,8 @@ export class FakeDsh {
   // liveFields 随下一次起的 state 应答下发（live-sync-043：unchanged 应答可只覆盖随附的 live 字段）。
   private liveFields: Record<string, unknown> = {}
   private forcedApiStatus: number | null = null
+  private chatResponse: Record<string, unknown> = { items: [], cursor: null }
+  private sideSeq = 0
 
   get baseURL(): string {
     return `http://127.0.0.1:${this.port}/`
@@ -81,6 +83,10 @@ export class FakeDsh {
   setLive(fields: Record<string, unknown>): void {
     this.liveFields = fields
     this.pushFeed('live', { key: `${FEED_BOOT}:live` })
+  }
+
+  setChatResponse(payload: Record<string, unknown>): void {
+    this.chatResponse = payload
   }
 
   // apiStatus 让后续 /api/bot 与 feed 请求直接返回该 HTTP 状态（null 恢复正常）。
@@ -188,6 +194,34 @@ export class FakeDsh {
       res.end(EXPIRED_TEXT)
       return
     }
+    if (req.method === 'GET' && url.pathname === '/api/file') {
+      this.apiRequests.push(record)
+      const filePath = url.searchParams.get('path') ?? ''
+      if (filePath === 'redirect.png') {
+        res.writeHead(302, { Location: '/api/file?path=final.png' })
+        res.end()
+        return
+      }
+      if (filePath === 'final.png') {
+        // 最小合法 1x1 PNG
+        const png = Buffer.from(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+          'base64'
+        )
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': String(png.length) })
+        res.end(png)
+        return
+      }
+      if (filePath === 'large.bin') {
+        const buf = Buffer.alloc(600 * 1024, 0x41)
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(buf.length) })
+        res.end(buf)
+        return
+      }
+      res.writeHead(404, { 'Content-Type': 'text/plain' })
+      res.end('not found')
+      return
+    }
     if (req.method === 'GET' && url.pathname === '/api/bot/feed') {
       this.apiRequests.push(record)
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache' })
@@ -235,6 +269,19 @@ export class FakeDsh {
         return { ok: true, value: { revision: this.revision, unchanged: true, liveKey: `${FEED_BOOT}:1`, ...this.liveFields } }
       }
       return { ok: true, value: { revision: this.revision, liveKey: `${FEED_BOOT}:1`, ...this.team, ...this.liveFields } }
+    }
+    if (endpoint === 'chat' || endpoint === 'room-chat') {
+      return { ok: true, value: this.chatResponse }
+    }
+    if (endpoint === 'side-new') {
+      this.sideSeq += 1
+      return { ok: true, value: { chatId: `side-${this.sideSeq}` } }
+    }
+    if (endpoint === 'side-ask') {
+      return { ok: true, value: { chatId: `side-${this.sideSeq || 1}`, entryId: `entry-${this.sideSeq || 1}`, answer: 'Side reply ok' } }
+    }
+    if (endpoint === 'side-close' || endpoint === 'btw-delete') {
+      return { ok: true, value: { ok: true } }
     }
     return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }
   }

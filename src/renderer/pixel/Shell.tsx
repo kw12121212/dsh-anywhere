@@ -8,6 +8,8 @@ import type { SceneSpec } from '../../main/scene/spec'
 import type { PixelNotice, PixelTeamPayload } from './env'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
+import { decodeImageLimits } from './chat-interaction'
+import { decodeSideChats } from './side-chat'
 import { ROOM_OBJECTS_STRINGS, SHELL_STRINGS } from './i18n'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
 import { createSurface, paint } from './canvas-painter'
@@ -328,6 +330,8 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
                   readOnly={readOnly}
                   roster={roster}
                   parts={currentBot?.parts ?? []}
+                  imageLimits={decodeImageLimits(team)}
+                  sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, nav.roomId)}
                 />
               )}
               <ul class="pixel-floor__members" aria-label={s.memberListLabel(currentRoom?.name ?? '')}>

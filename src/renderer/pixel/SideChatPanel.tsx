@@ -21,11 +21,13 @@ export interface SideChatPanelProps {
 
 export function SideChatPanel({ lang, sessionId, readOnly, sessions, onCloseDrawer }: SideChatPanelProps): preact.JSX.Element {
   const s = SIDE_CHAT_STRINGS[lang]
-  const [activeChatId, setActiveChatId] = useState<string | null>(sessions[0]?.chatId ?? null)
+  const [localSessions, setLocalSessions] = useState<readonly SideChatSession[]>(sessions)
+  const allSessions = localSessions.length > 0 ? localSessions : sessions
+  const [activeChatId, setActiveChatId] = useState<string | null>(allSessions[0]?.chatId ?? null)
   const [draft, setDraft] = useState('')
   const [error, setError] = useState<string | null>(null)
 
-  const current = sessions.find((c) => c.chatId === activeChatId) ?? sessions[0] ?? null
+  const current = allSessions.find((c) => c.chatId === activeChatId) ?? allSessions[0] ?? null
 
   const handleNew = async (): Promise<void> => {
     const call = window.dshPixel?.call
@@ -37,7 +39,10 @@ export function SideChatPanel({ lang, sessionId, readOnly, sessions, onCloseDraw
       return
     }
     const chatId = (res.value as { chatId?: string } | undefined)?.chatId
-    if (chatId) setActiveChatId(chatId)
+    if (chatId) {
+      setActiveChatId(chatId)
+      setLocalSessions((prev) => (prev.some((c) => c.chatId === chatId) ? prev : [...prev, { chatId, sessionId, entries: [] }]))
+    }
   }
 
   const handleAsk = async (): Promise<void> => {
@@ -51,8 +56,22 @@ export function SideChatPanel({ lang, sessionId, readOnly, sessions, onCloseDraw
       setError(res.error ?? res.reason ?? 'error')
       return
     }
-    const chatId = (res.value as { chatId?: string } | undefined)?.chatId
-    if (chatId) setActiveChatId(chatId)
+    const val = res.value as { chatId?: string; entryId?: string; answer?: string } | undefined
+    const chatId = val?.chatId ?? current?.chatId ?? activeChatId
+    if (chatId) {
+      setActiveChatId(chatId)
+      const entry = {
+        entryId: val?.entryId ?? `e-${Date.now()}`,
+        question: text,
+        answer: val?.answer ?? null,
+        answering: val?.answer === undefined
+      }
+      setLocalSessions((prev) => {
+        const exists = prev.some((c) => c.chatId === chatId)
+        if (!exists) return [...prev, { chatId, sessionId, entries: [entry] }]
+        return prev.map((c) => (c.chatId === chatId ? { ...c, entries: [...c.entries, entry] } : c))
+      })
+    }
   }
 
   const handleCancel = async (chatId: string, entryId: string): Promise<void> => {
@@ -70,6 +89,7 @@ export function SideChatPanel({ lang, sessionId, readOnly, sessions, onCloseDraw
       setError(res.error ?? res.reason ?? 'error')
       return
     }
+    setLocalSessions((prev) => prev.filter((c) => c.chatId !== chatId))
     setActiveChatId(null)
     onCloseDrawer()
   }

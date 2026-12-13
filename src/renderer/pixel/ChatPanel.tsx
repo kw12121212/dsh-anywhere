@@ -23,7 +23,7 @@ import {
   type RunStatsSummary
 } from './chat'
 import { CHAT_STRINGS, SIDE_CHAT_STRINGS } from './i18n'
-import { RichMessage } from './RichMessage'
+import { RichMessage, type ToolStep } from './RichMessage'
 import { SideChatPanel } from './SideChatPanel'
 import { ViewCard } from './ViewCard'
 import {
@@ -34,8 +34,23 @@ import {
   type MentionRef
 } from './chat-interaction'
 import { downloadInChunks } from './chat-rich'
-import type { SideChatSession } from './side-chat'
+import { buildBtwDeletePayload, decodeBtwCard, type BtwCard, type SideChatSession } from './side-chat'
 import type { Lang } from './status'
+
+interface RichItemMeta {
+  toolSteps?: readonly ToolStep[]
+  imagePath?: string
+  fileDownload?: { path: string; name: string; size: number }
+  sandboxHtml?: string
+  mentions?: readonly MentionRef[]
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const out = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i += 1) out[i] = bin.charCodeAt(i)
+  return out
+}
 
 export interface ChatPanelProps {
   lang: Lang
@@ -77,6 +92,10 @@ export function ChatPanel({
   const [activeSessionId, setActiveSessionId] = useState(targetId)
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null)
   const [items, setItems] = useState<readonly ChatItem[]>([])
+  const [richMeta, setRichMeta] = useState<ReadonlyMap<string, RichItemMeta>>(new Map())
+  const [loadedImages, setLoadedImages] = useState<ReadonlyMap<string, string>>(new Map())
+  const [pageViews, setPageViews] = useState<ReadonlyArray<{ id: string; title?: string; view: unknown }>>([])
+  const [btwCards, setBtwCards] = useState<readonly BtwCard[]>([])
   const [cursor, setCursor] = useState<unknown | null>(null)
   const [outbox, setOutbox] = useState<readonly OutboxEntry[]>([])
   const [draft, setDraft] = useState('')
@@ -113,6 +132,31 @@ export function ChatPanel({
     const res = await call(endpoint, payload)
     if (!res.ok) return
     const page = decodeChatPage(res.value)
+    const rawVal = res.value as Record<string, unknown> | null
+    const rawMsgs = Array.isArray(rawVal?.messages) ? rawVal.messages : Array.isArray(rawVal?.items) ? rawVal.items : []
+    const nextMeta = new Map<string, RichItemMeta>()
+    for (let i = 0; i < rawMsgs.length; i += 1) {
+      const m = rawMsgs[i] as Record<string, unknown> | null
+      const id = typeof m?.id === 'string' ? m.id : page.items[i]?.id
+      if (!m || !id) continue
+      const meta: RichItemMeta = {}
+      if (Array.isArray(m.toolSteps)) meta.toolSteps = m.toolSteps as ToolStep[]
+      if (typeof m.imagePath === 'string') meta.imagePath = m.imagePath
+      if (m.fileDownload && typeof m.fileDownload === 'object') {
+        meta.fileDownload = m.fileDownload as { path: string; name: string; size: number }
+      }
+      if (typeof m.sandboxHtml === 'string') meta.sandboxHtml = m.sandboxHtml
+      if (Array.isArray(m.mentions)) meta.mentions = m.mentions as MentionRef[]
+      if (Object.keys(meta).length > 0) nextMeta.set(id, meta)
+    }
+    setRichMeta(nextMeta)
+    if (Array.isArray(rawVal?.views)) {
+      setPageViews(rawVal.views as ReadonlyArray<{ id: string; title?: string; view: unknown }>)
+    }
+    if (Array.isArray(rawVal?.btwCards)) {
+      const decoded = rawVal.btwCards.map((c) => decodeBtwCard(c)).filter((c): c is BtwCard => c !== null)
+      setBtwCards(decoded)
+    }
     if (page.tip !== null) tipRef.current = page.tip
     if (!page.incremental) setCursor(page.cursor)
     setItems((prev) => {
@@ -301,8 +345,28 @@ export function ChatPanel({
         />
       )}
 
-      {views.map((v) => (
+      {[...views, ...pageViews].map((v) => (
         <ViewCard key={v.id} lang={lang} title={v.title} view={v.view} />
+      ))}
+
+      {btwCards.map((card) => (
+        <div key={card.cardId} class="pixel-chat__btw" data-testid="btw-card">
+          <strong>{card.question}</strong>
+          <p>{card.answer}</p>
+          {!readOnly && (
+            <button
+              type="button"
+              data-testid="btw-delete-btn"
+              aria-label={s.remove}
+              onClick={async () => {
+                const res = await window.dshPixel?.call('btw-delete', buildBtwDeletePayload(activeSessionId, card.cardId))
+                if (res?.ok) setBtwCards((prev) => prev.filter((c) => c.cardId !== card.cardId))
+              }}
+            >
+              {s.remove}
+            </button>
+          )}
+        </div>
       ))}
 
       {downloadStatus && (
@@ -344,14 +408,71 @@ export function ChatPanel({
             )
           }
           const author = item.kind === 'user' ? s.you : resolveMember(roster, item, lang).name
-          const mentions: readonly MentionRef[] = []
+          const meta = richMeta.get(item.id)
+          const mentions: readonly MentionRef[] = meta?.mentions ?? []
           const segments = splitMentionSegments(item.text, mentions)
-          const renderedText = segments.map((seg) => seg.text).join('')
+          const hasMentions = segments.some((seg) => seg.mention)
+          const imgUrl = meta?.imagePath ? loadedImages.get(meta.imagePath) : undefined
           return (
             <div key={item.id} class={`pixel-chat__row pixel-chat__row--${item.kind}`} data-testid="chat-msg-row">
               <span class="pixel-chat__author">{author}</span>
               <div class="pixel-chat__text">
-                <RichMessage lang={lang} text={renderedText} />
+                {hasMentions && (
+                  <div class="pixel-chat__mentions" aria-label={s.mentionsLabel}>
+                    {segments
+                      .filter((seg) => seg.mention)
+                      .map((seg, si) => (
+                        <span key={si} class="pixel-chat__mention" data-testid="chat-mention" data-bot-id={seg.botId}>
+                          {seg.text}
+                        </span>
+                      ))}
+                  </div>
+                )}
+                <RichMessage
+                  lang={lang}
+                  text={item.text}
+                  toolSteps={meta?.toolSteps}
+                  imageDataUrl={imgUrl}
+                  sandboxHtml={meta?.sandboxHtml}
+                />
+                {meta?.imagePath && !imgUrl && (
+                  <button
+                    type="button"
+                    data-testid="chat-load-image-btn"
+                    aria-label={s.loadImage}
+                    onClick={async () => {
+                      const res = await window.dshPixel?.fetchFile?.(meta.imagePath!)
+                      if (res?.ok) {
+                        const url = `data:${res.mime || 'image/png'};base64,${res.base64}`
+                        setLoadedImages((prev) => new Map(prev).set(meta.imagePath!, url))
+                      }
+                    }}
+                  >
+                    {s.loadImage}
+                  </button>
+                )}
+                {meta?.fileDownload && (
+                  <button
+                    type="button"
+                    data-testid="chat-file-download-btn"
+                    aria-label={s.downloadFile}
+                    onClick={async () => {
+                      const fd = meta.fileDownload!
+                      const res = await window.dshPixel?.fetchFile?.(fd.path)
+                      if (res?.ok) {
+                        const raw = base64ToBytes(res.base64)
+                        let chunks = 0
+                        const merged = await downloadInChunks(raw.length, async (start, end) => {
+                          chunks += 1
+                          return raw.slice(start, end)
+                        })
+                        setDownloadStatus(`${fd.name}: ${merged.length}B / ${chunks} chunks`)
+                      }
+                    }}
+                  >
+                    {s.downloadFile}: {meta.fileDownload.name}
+                  </button>
+                )}
               </div>
             </div>
           )
@@ -423,7 +544,7 @@ export function ChatPanel({
         {decodeImageLimits(imageLimits ? { imageLimits } : null) !== null && !readOnly && (
           <button
             type="button"
-            aria-label={s.send}
+            aria-label={s.attachFile}
             data-testid="chat-attach-btn"
             onClick={() => {
               void downloadInChunks(0, async () => new Uint8Array(0)).then(() => setDownloadStatus('ready'))
