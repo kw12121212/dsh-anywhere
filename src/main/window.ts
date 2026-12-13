@@ -27,13 +27,20 @@ const SECURE_WEB_PREFERENCES = {
 // 主窗口自身的 webContents 只显示 app:// 本地页面，挂 preload 以调用主进程。
 // 默认几何为 1000x618（window-state 主规格 no-saved-state），先隐藏创建，几何恢复
 // 完成后再显示以避免闪烁（见 index.ts 的恢复接线）。
-export function createMainWindowOptions(preloadPath: string): BrowserWindowConstructorOptions {
+export function createMainWindowOptions(
+  preloadPath: string,
+  additionalArguments?: readonly string[]
+): BrowserWindowConstructorOptions {
   return {
     width: DEFAULT_WINDOW_WIDTH,
     height: DEFAULT_WINDOW_HEIGHT,
     show: false,
     title: MAIN_WINDOW_TITLE,
-    webPreferences: { ...SECURE_WEB_PREFERENCES, preload: preloadPath }
+    webPreferences: {
+      ...SECURE_WEB_PREFERENCES,
+      preload: preloadPath,
+      ...(additionalArguments && additionalArguments.length > 0 ? { additionalArguments: [...additionalArguments] } : {})
+    }
   }
 }
 

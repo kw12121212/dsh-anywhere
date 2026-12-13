@@ -213,10 +213,13 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
     guard(event, args, 0)
     return deps.offlineClearCache?.() ?? false
   })
-  ipc.handle(PIXEL_CHANNELS.offlineSetSimulated, (event, ...args) => {
-    guard(event, args, 1)
-    const [offline] = args
-    if (typeof offline !== 'boolean') throw new Error(REJECTED)
-    return deps.offlineSetSimulated?.(offline) ?? false
-  })
+  if (deps.offlineSetSimulated) {
+    const setSimulated = deps.offlineSetSimulated
+    ipc.handle(PIXEL_CHANNELS.offlineSetSimulated, (event, ...args) => {
+      guard(event, args, 1)
+      const [offline] = args
+      if (typeof offline !== 'boolean') throw new Error(REJECTED)
+      return setSimulated(offline)
+    })
+  }
 }

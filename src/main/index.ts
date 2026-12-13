@@ -20,7 +20,7 @@ import { DsbotConnection } from './dsbot/connection'
 import { exchangeToken, openFeed, post } from './dsbot/transport'
 import type { RequestFactory, TransportRequest } from './dsbot/transport'
 import { PIXEL_CHANNELS } from './pixel-channels'
-import { pixelEntryEnabled, pixelEntryURL } from './pixel-entry'
+import { PIXEL_OFFLINE_SIM_ARG, pixelEntryEnabled, pixelEntryURL, pixelOfflineSimEnabled } from './pixel-entry'
 import { fetchHarnessFile } from './pixel-file'
 import { registerPixelIpc } from './pixel-ipc'
 import { chatMessagesOf, openOfflineStore, type PixelOfflineStore, type QueuedSendItem } from './pixel-offline'
@@ -48,6 +48,8 @@ import {
 let navigator: Navigator | null = null
 // 像素办公室开发期入口（pixel-dev-entry-gated）：只在未打包且带 --dsh-pixel-office 时开启。
 const pixelMode = pixelEntryEnabled(app.isPackaged, process.argv)
+// 离线模拟测试通道门控：仅未打包且显式携带 --dsh-test-offline-sim 时开启。
+const pixelOfflineSimMode = pixelOfflineSimEnabled(app.isPackaged, process.argv)
 let pixelConnection: DsbotConnection | null = null
 let pixelMarkRead: ((chatId: string) => boolean) | null = null
 let pixelRequestFactory: RequestFactory | null = null
@@ -145,7 +147,8 @@ function saveFailure(err: unknown): SaveResult {
 
 function createMainWindow(): void {
   const preload = pixelMode ? '../preload/pixel.js' : '../preload/index.js'
-  const window = new BrowserWindow(createMainWindowOptions(join(__dirname, preload)))
+  const extraArgs = pixelMode && pixelOfflineSimMode ? [PIXEL_OFFLINE_SIM_ARG] : undefined
+  const window = new BrowserWindow(createMainWindowOptions(join(__dirname, preload), extraArgs))
   mainWindow = window
   // 窗口标题固定为应用名，不随本地页面标题变化。
   window.on('page-title-updated', (event) => event.preventDefault())
@@ -599,7 +602,9 @@ if (app.requestSingleInstanceLock()) {
           pixelOfflineStore.clearCache(new URL(base).origin)
           return true
         },
-        offlineSetSimulated: (offline) => pixelSetOfflineSimulated?.(offline) ?? false,
+        ...(pixelOfflineSimMode
+          ? { offlineSetSimulated: (offline: boolean) => pixelSetOfflineSimulated?.(offline) ?? false }
+          : {}),
         // 收到 bot/stale：该项已变化，静默补一次 state（页面只提示，不自动重试）
         onStale: () => pixelConnection?.refresh()
       })

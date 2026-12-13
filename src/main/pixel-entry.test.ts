@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PIXEL_ENTRY_ARG, pixelEntryEnabled, pixelEntryURL } from './pixel-entry'
+import { PIXEL_ENTRY_ARG, PIXEL_OFFLINE_SIM_ARG, pixelEntryEnabled, pixelEntryURL, pixelOfflineSimEnabled } from './pixel-entry'
 
 describe('pixelEntryEnabled（pixel-dev-entry-gated）', () => {
   it('打包产物不论是否带参数恒为关闭', () => {
@@ -11,6 +11,20 @@ describe('pixelEntryEnabled（pixel-dev-entry-gated）', () => {
     expect(pixelEntryEnabled(false, ['electron', '.', PIXEL_ENTRY_ARG])).toBe(true)
     expect(pixelEntryEnabled(false, ['electron', '.'])).toBe(false)
     expect(pixelEntryEnabled(false, ['electron', '.', `${PIXEL_ENTRY_ARG}=1`])).toBe(false)
+  })
+})
+
+describe('pixelOfflineSimEnabled（测试专用离线模拟门控）', () => {
+  it('打包产物即使带测试参数也恒为关闭', () => {
+    expect(pixelOfflineSimEnabled(true, ['/opt/dsh-anywhere/dsh-anywhere', PIXEL_OFFLINE_SIM_ARG])).toBe(false)
+    expect(pixelOfflineSimEnabled(true, [])).toBe(false)
+  })
+
+  it('未打包无参数关闭，未打包带精确参数才开启', () => {
+    expect(pixelOfflineSimEnabled(false, ['electron', '.'])).toBe(false)
+    expect(pixelOfflineSimEnabled(false, ['electron', '.', PIXEL_ENTRY_ARG])).toBe(false)
+    expect(pixelOfflineSimEnabled(false, ['electron', '.', `${PIXEL_OFFLINE_SIM_ARG}=1`])).toBe(false)
+    expect(pixelOfflineSimEnabled(false, ['electron', '.', PIXEL_OFFLINE_SIM_ARG])).toBe(true)
   })
 })
 

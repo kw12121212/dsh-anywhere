@@ -150,8 +150,8 @@ test.describe('像素办公室开发期入口', () => {
     })
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
-    // 暴露面是排序后的精确数组（不用包含断言）：只读订阅 onTeam / onNotices 与本地未读标记 markRead 是 delta-tech 登记的封闭集合；
-    // electron-office-chat-ops-wiring 追加离线队列/缓存/搜索/离线模拟 5 个通道（参数经主进程校验，不暴露写能力给远端）
+    // 暴露面是排序后的精确数组（不用包含断言）：13 个正式接口（含 fetchFile 与 4 个离线通道，均已登记于 electron-layout-security）；
+    // 测试专用 offlineSetSimulated 仅在显式携带 --dsh-test-offline-sim 时暴露，默认运行不得出现。
     expect(probe.keys).toEqual([
       'call',
       'fetchFile',
@@ -161,7 +161,6 @@ test.describe('像素办公室开发期入口', () => {
       'offlineEnqueue',
       'offlineListQueue',
       'offlineSearch',
-      'offlineSetSimulated',
       'onNotices',
       'onSnapshot',
       'onTeam',

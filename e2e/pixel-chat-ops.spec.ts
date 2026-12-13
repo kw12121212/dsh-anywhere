@@ -9,6 +9,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 
 const PIXEL_ARG = '--dsh-pixel-office'
+const OFFLINE_SIM_ARG = '--dsh-test-offline-sim'
 const PIXEL_URL = 'app://local/pixel.html'
 const SECRET_SENTINEL = 'SENTINEL_SECRET_VALUE_9f8e7d6c5b4a'
 const NOW = Date.now()
@@ -170,7 +171,7 @@ async function openOpsSession(options: { langEnv?: string; readOnly?: boolean; t
     env.LC_ALL = options.langEnv
   }
 
-  const app = await electron.launch({ args: ['.', PIXEL_ARG, `--user-data-dir=${userDataDir}`], env })
+  const app = await electron.launch({ args: ['.', PIXEL_ARG, OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env })
   const mainStd: string[] = []
   const proc = app.process()
   proc.stdout?.on('data', (d) => mainStd.push(String(d)))
@@ -459,7 +460,11 @@ test.describe('electron-office-chat-ops-wiring', () => {
     await expect.poll(() => sendsOf('online-fail-msg').length).toBe(2)
     expect(sendsOf('online-fail-msg')[1]!.payload?.['requestId']).toBe(sendsOf('online-fail-msg')[0]!.payload?.['requestId'])
 
-    // —— 离线模拟：状态条与面包屑同时提示，场景无水印 ——
+    // —— 离线模拟（带 --dsh-test-offline-sim 时暴露 offlineSetSimulated）：状态条与面包屑同时提示，场景无水印 ——
+    const hasOfflineSim = await s.page.evaluate(
+      () => typeof (window as unknown as { dshPixel?: { offlineSetSimulated?: unknown } }).dshPixel?.offlineSetSimulated === 'function'
+    )
+    expect(hasOfflineSim).toBe(true)
     const setOffline = (offline: boolean) =>
       s.page.evaluate((value) => (window as unknown as { dshPixel: { offlineSetSimulated(value: boolean): Promise<boolean> } }).dshPixel.offlineSetSimulated(value), offline)
     await setOffline(true)

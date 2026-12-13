@@ -345,7 +345,7 @@ describe('嵌套负载的结构化放行（electron-office-chat-ops-wiring）', 
 })
 
 describe('registerPixelIpc', () => {
-  it('注册全部像素通道', () => {
+  it('默认仅注册全部正式像素通道（不含测试专用 offlineSetSimulated）', () => {
     expect([...setup().handlers.keys()].sort()).toEqual(
       [
         PIXEL_CHANNELS.call,
@@ -356,11 +356,29 @@ describe('registerPixelIpc', () => {
         PIXEL_CHANNELS.offlineEnqueue,
         PIXEL_CHANNELS.offlineListQueue,
         PIXEL_CHANNELS.offlineSearch,
-        PIXEL_CHANNELS.offlineSetSimulated,
         PIXEL_CHANNELS.openSettings,
         PIXEL_CHANNELS.retry
       ].sort()
     )
+  })
+
+  it('仅在显式提供 offlineSetSimulated 时才注册测试离线模拟通道', () => {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    const setSim = vi.fn(() => true)
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      {
+        allowedOrigins: ['app://local'],
+        call: () => Promise.resolve({ ok: true, value: {} }),
+        getSnapshot: () => SNAPSHOT,
+        retry: () => {},
+        openSettings: () => {},
+        offlineSetSimulated: setSim
+      }
+    )
+    expect(handlers.has(PIXEL_CHANNELS.offlineSetSimulated)).toBe(true)
+    expect(handlers.get(PIXEL_CHANNELS.offlineSetSimulated)!(local, true)).toBe(true)
+    expect(setSim).toHaveBeenCalledWith(true)
   })
 
   it('白名单调用转交主进程并返回值', async () => {

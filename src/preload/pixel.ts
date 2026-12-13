@@ -3,6 +3,7 @@ import type { ConnectionSnapshot } from '../main/dsbot/connection'
 import { IPC_WHITELIST } from '../main/dsbot/ipc-whitelist.generated'
 import { PIXEL_CHANNELS } from '../main/pixel-channels'
 import type { PixelCallResult, PixelFileResult } from '../main/pixel-channels'
+import { PIXEL_OFFLINE_SIM_ARG } from '../main/pixel-entry'
 
 // 像素办公室页面专用 preload（electron-layout-security/pixel-renderer-preload-separate）：只暴露
 // 由 tech/dsbot-api 登记清单生成的白名单调用、连接快照订阅，以及两条只读数据订阅
@@ -34,7 +35,7 @@ function readonlySubscription<T>(channel: string): (listener: (payload: T) => vo
   }
 }
 
-contextBridge.exposeInMainWorld('dshPixel', {
+const pixelApi: Record<string, unknown> = {
   call: (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
     if (!CALLABLE.has(endpoint)) {
       return Promise.resolve({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })
@@ -55,6 +56,14 @@ contextBridge.exposeInMainWorld('dshPixel', {
     ipcRenderer.invoke(PIXEL_CHANNELS.offlineEnqueue, item),
   offlineListQueue: (): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineListQueue),
   offlineSearch: (query: string): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineSearch, query),
-  offlineClearCache: (): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineClearCache),
-  offlineSetSimulated: (offline: boolean): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineSetSimulated, offline)
-})
+  offlineClearCache: (): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineClearCache)
+}
+
+// 离线模拟仅在未打包且主进程经 additionalArguments 显式传入 --dsh-test-offline-sim 时暴露；
+// 正式打包产物与常规运行均不暴露该测试开关。
+if (process.argv.includes(PIXEL_OFFLINE_SIM_ARG)) {
+  pixelApi.offlineSetSimulated = (offline: boolean): Promise<boolean> =>
+    ipcRenderer.invoke(PIXEL_CHANNELS.offlineSetSimulated, offline)
+}
+
+contextBridge.exposeInMainWorld('dshPixel', pixelApi)
