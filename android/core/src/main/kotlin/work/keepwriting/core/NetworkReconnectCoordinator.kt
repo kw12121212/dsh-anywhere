@@ -82,22 +82,31 @@ class NetworkReconnectCoordinator(
         override fun factor(): Double = Random.nextDouble(-1.0, 1.0)
     }
 
+    /** 仅保护内存状态读写（微秒级，绝不跨 tunnel.* / probeDialer.probe 持有）。 */
+    private val stateLock = Any()
+    /** 仅串行化阻塞 I/O 流程（锁序严格 ioLock -> stateLock，杜绝死锁）。 */
+    private val ioLock = Any()
+
+    @Volatile
     var inForeground: Boolean = true
         private set
+    @Volatile
     var networkAvailable: Boolean = true
         private set
+    @Volatile
     var consecutiveNetworkFailures: Int = 0
         private set
+    @Volatile
     var attempt: Int = 0
         private set
+    @Volatile
     var lastRebuildAtMs: Long? = null
         private set
 
     private var lastNetwork: NetworkState? = null
     private var refreshedSinceLastFailure: Boolean = false
 
-    @Synchronized
-    fun computeBackoffMs(attemptIndex: Int = attempt): Long {
+    fun computeBackoffMs(attemptIndex: Int = synchronized(stateLock) { attempt }): Long {
         val shift = attemptIndex.coerceIn(0, 10)
         val base = (BACKOFF_BASE_MS shl shift).coerceAtMost(BACKOFF_MAX_MS)
         val f = jitter.factor().coerceIn(-1.0, 1.0)
@@ -105,68 +114,73 @@ class NetworkReconnectCoordinator(
         return jittered.coerceIn(BACKOFF_MIN_JITTERED_MS, BACKOFF_MAX_MS)
     }
 
-    /** 推进一次退避计数并返回带抖动延迟（供外部已确认不可达时统一推进退避）。 */
-    @Synchronized
-    fun nextBackoffDelayMs(): Long {
+    /** 推进一次退避计数并返回带抖动延迟（仅持 stateLock，微秒返回不阻塞调用线程）。 */
+    fun nextBackoffDelayMs(): Long = synchronized(stateLock) {
         val delay = computeBackoffMs(attempt)
         attempt += 1
-        return delay
+        delay
     }
 
-    @Synchronized
     fun onBackground() {
-        inForeground = false
+        synchronized(stateLock) {
+            inForeground = false
+        }
     }
 
     /**
      * 回到前台/亮屏：无论进后台前是 ONLINE 还是 OFFLINE，均重置退避、
      * 刷新网卡快照（若适用）并立即触发一次快速探活。
      */
-    @Synchronized
-    fun onForeground(): StepResult {
-        inForeground = true
-        attempt = 0
-        if (!networkAvailable) return StepResult.WaitingNetwork
-        maybeRefreshFacts(lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = ""))
-        return probeAndHandle()
+    fun onForeground(): StepResult = synchronized(ioLock) {
+        val netToRefresh = synchronized(stateLock) {
+            inForeground = true
+            attempt = 0
+            if (!networkAvailable) return@synchronized null
+            lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = "")
+        } ?: return StepResult.WaitingNetwork
+        maybeRefreshFacts(netToRefresh)
+        probeAndHandle()
     }
 
-    @Synchronized
-    fun onNetworkChanged(state: NetworkState): StepResult {
-        lastNetwork = state
-        networkAvailable = state.available
-        if (!state.available) {
+    fun onNetworkChanged(state: NetworkState): StepResult = synchronized(ioLock) {
+        val (available, foreground) = synchronized(stateLock) {
+            lastNetwork = state
+            networkAvailable = state.available
             attempt = 0
             consecutiveNetworkFailures = 0
+            state.available to inForeground
+        }
+        if (!available) {
             maybeRefreshFacts(state.copy(ifname = ""))
             return StepResult.WaitingNetwork
         }
-        attempt = 0
-        consecutiveNetworkFailures = 0
         maybeRefreshFacts(state)
-        if (!inForeground) return StepResult.DeferredInBackground
-        return probeAndHandle()
+        if (!foreground) return StepResult.DeferredInBackground
+        probeAndHandle()
     }
 
-    @Synchronized
-    fun onRetryTick(): StepResult {
-        if (!inForeground) return StepResult.DeferredInBackground
-        if (!networkAvailable) return StepResult.WaitingNetwork
-        return probeAndHandle()
+    fun onRetryTick(): StepResult = synchronized(ioLock) {
+        val (foreground, available) = synchronized(stateLock) { inForeground to networkAvailable }
+        if (!foreground) return StepResult.DeferredInBackground
+        if (!available) return StepResult.WaitingNetwork
+        probeAndHandle()
     }
 
-    @Synchronized
-    fun onManualRetry(): StepResult {
-        attempt = 0
-        if (!networkAvailable) return StepResult.WaitingNetwork
-        maybeRefreshFacts(lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = ""))
-        return probeAndHandle()
+    fun onManualRetry(): StepResult = synchronized(ioLock) {
+        val netToRefresh = synchronized(stateLock) {
+            attempt = 0
+            if (!networkAvailable) return@synchronized null
+            lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = "")
+        } ?: return StepResult.WaitingNetwork
+        maybeRefreshFacts(netToRefresh)
+        probeAndHandle()
     }
 
-    @Synchronized
     fun reset() {
-        attempt = 0
-        consecutiveNetworkFailures = 0
+        synchronized(stateLock) {
+            attempt = 0
+            consecutiveNetworkFailures = 0
+        }
     }
 
     private fun canManageTunnel(): Boolean {
@@ -178,12 +192,14 @@ class NetworkReconnectCoordinator(
     private fun maybeRefreshFacts(state: NetworkState) {
         if (!canManageTunnel()) return
         tunnel.refreshNetworkFacts(state)
-        refreshedSinceLastFailure = true
+        synchronized(stateLock) {
+            refreshedSinceLastFailure = true
+        }
     }
 
     private fun canRebuildNow(): Boolean {
         if (!canManageTunnel()) return false
-        val last = lastRebuildAtMs ?: return true
+        val last = synchronized(stateLock) { lastRebuildAtMs } ?: return true
         return clock.nowMs() - last >= rebuildCooldownMs
     }
 
@@ -198,14 +214,18 @@ class NetworkReconnectCoordinator(
 
         return when (val outcome = probeDialer.probe(fastProbeTimeoutMs)) {
             is ProbeOutcome.Success -> {
-                attempt = 0
-                consecutiveNetworkFailures = 0
+                synchronized(stateLock) {
+                    attempt = 0
+                    consecutiveNetworkFailures = 0
+                }
                 StepResult.Connected
             }
             is ProbeOutcome.HttpResponse, is ProbeOutcome.TlsError -> {
                 // 远端 HTTP 401/403/5xx 或 TLS 错说明隧道已通，绝不计入僵死也不重建
-                attempt = 0
-                consecutiveNetworkFailures = 0
+                synchronized(stateLock) {
+                    attempt = 0
+                    consecutiveNetworkFailures = 0
+                }
                 StepResult.ReachableWithAppError(outcome)
             }
             is ProbeOutcome.LoopbackProxyFailure -> {
@@ -217,11 +237,19 @@ class NetworkReconnectCoordinator(
                 }
             }
             is ProbeOutcome.NetworkFailure -> {
-                consecutiveNetworkFailures += 1
-                if (canManageTunnel() && !refreshedSinceLastFailure) {
-                    maybeRefreshFacts(lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = ""))
+                val (failures, needRefresh, netSnapshot) = synchronized(stateLock) {
+                    consecutiveNetworkFailures += 1
+                    Triple(
+                        consecutiveNetworkFailures,
+                        !refreshedSinceLastFailure,
+                        lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = ""),
+                    )
                 }
-                if (canManageTunnel() && refreshedSinceLastFailure && consecutiveNetworkFailures >= 2) {
+                if (canManageTunnel() && needRefresh) {
+                    maybeRefreshFacts(netSnapshot)
+                }
+                val refreshed = synchronized(stateLock) { refreshedSinceLastFailure }
+                if (canManageTunnel() && refreshed && failures >= 2) {
                     tryRebuildAndReprobe()
                 } else {
                     scheduleNextRetry(rebuilt = false)
@@ -234,19 +262,23 @@ class NetworkReconnectCoordinator(
         if (!canRebuildNow()) {
             return scheduleNextRetry(rebuilt = false)
         }
-        lastRebuildAtMs = clock.nowMs()
+        synchronized(stateLock) {
+            lastRebuildAtMs = clock.nowMs()
+        }
         val rebuiltOk = runCatching { tunnel.rebuildIfStale() }.getOrDefault(false)
         if (!rebuiltOk) {
             return scheduleNextRetry(rebuilt = true)
         }
-        consecutiveNetworkFailures = 0
+        synchronized(stateLock) {
+            consecutiveNetworkFailures = 0
+        }
         return when (val after = probeDialer.probe(fastProbeTimeoutMs)) {
             is ProbeOutcome.Success -> {
-                attempt = 0
+                synchronized(stateLock) { attempt = 0 }
                 StepResult.Connected
             }
             is ProbeOutcome.HttpResponse, is ProbeOutcome.TlsError -> {
-                attempt = 0
+                synchronized(stateLock) { attempt = 0 }
                 StepResult.ReachableWithAppError(after)
             }
             else -> scheduleNextRetry(rebuilt = true)
@@ -254,8 +286,7 @@ class NetworkReconnectCoordinator(
     }
 
     private fun scheduleNextRetry(rebuilt: Boolean): StepResult {
-        val delay = computeBackoffMs(attempt)
-        attempt += 1
+        val delay = nextBackoffDelayMs()
         return StepResult.RetryScheduled(delayMs = delay, rebuilt = rebuilt)
     }
 

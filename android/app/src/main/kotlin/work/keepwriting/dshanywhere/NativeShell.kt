@@ -941,7 +941,11 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
                         try {
                             graph.nativeDial.dial(h, p, timeoutMs)
                         } catch (e: java.io.IOException) {
-                            if (isCurrentTargetTailnet() && (e.message?.startsWith("socks5:") == true || e is java.net.ConnectException)) {
+                            val msg = e.message
+                            val isLoopbackHandshakeError = msg != null &&
+                                msg.startsWith("socks5:") &&
+                                !msg.startsWith("socks5: connect rejected")
+                            if (isCurrentTargetTailnet() && (isLoopbackHandshakeError || e is java.net.ConnectException)) {
                                 loopbackSocksFailure = true
                             }
                             throw e

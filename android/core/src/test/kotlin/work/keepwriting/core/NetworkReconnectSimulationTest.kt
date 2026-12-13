@@ -401,4 +401,55 @@ class NetworkReconnectSimulationTest {
         assertEquals(1, tunnel.rebuildCount)
         assertEquals(listOf("close", "new"), tunnel.lifecycleEvents)
     }
+
+    @Test
+    fun stateMethodsDoNotBlockWhileRebuildIsInFlight() {
+        val clock = FakeClock()
+        val enteredRebuild = java.util.concurrent.CountDownLatch(1)
+        val releaseRebuild = java.util.concurrent.CountDownLatch(1)
+        val blockingTunnel = object : NetworkReconnectCoordinator.TunnelController {
+            override fun snapshot() = NetworkReconnectCoordinator.TunnelSnapshot(
+                NetworkReconnectCoordinator.TunnelPhase.CONNECTED,
+                "127.0.0.1:41234",
+            )
+
+            override fun refreshNetworkFacts(state: NetworkReconnectCoordinator.NetworkState) = Unit
+
+            override fun rebuildIfStale(): Boolean {
+                enteredRebuild.countDown()
+                releaseRebuild.await(5, java.util.concurrent.TimeUnit.SECONDS)
+                return true
+            }
+        }
+        val coordinator = NetworkReconnectCoordinator(
+            tunnel = blockingTunnel,
+            probeDialer = { NetworkReconnectCoordinator.ProbeOutcome.LoopbackProxyFailure },
+            clock = clock,
+            jitter = { 0.0 },
+        )
+
+        val ioThread = Thread { coordinator.onRetryTick() }.apply { isDaemon = true; start() }
+        assertTrue(enteredRebuild.await(2, java.util.concurrent.TimeUnit.SECONDS), "应进入阻塞中的 rebuildIfStale")
+
+        val done = java.util.concurrent.CountDownLatch(1)
+        val callerThread = Thread {
+            coordinator.onBackground()
+            coordinator.reset()
+            val d = coordinator.nextBackoffDelayMs()
+            assertTrue(d in 750L..30_000L)
+            done.countDown()
+        }.apply { isDaemon = true; start() }
+
+        try {
+            assertTrue(
+                done.await(200, java.util.concurrent.TimeUnit.MILLISECONDS),
+                "rebuildIfStale 在途时 onBackground/reset/nextBackoffDelayMs 不应被阻塞超过 200ms",
+            )
+            assertFalse(coordinator.inForeground)
+        } finally {
+            releaseRebuild.countDown()
+            ioThread.join(2_000)
+            callerThread.join(2_000)
+        }
+    }
 }
