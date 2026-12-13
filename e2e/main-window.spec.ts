@@ -115,12 +115,14 @@ test.describe('主窗口（像素办公室切换后）', () => {
       await settingsWin!.locator('#save').click()
       await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
 
-      // 停掉 fake 触发 feed 断开进入重连态
+      // 停掉 fake 触发 feed 断开进入重连态，等待 10s 将下一次自动退避重试推到 8s 以后
       await fake.stop()
       await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'reconnecting', { timeout: 15000 })
+      await new Promise((r) => setTimeout(r, 10_000))
 
-      // 同端口重启 fake 后经应用菜单「重新加载」立即触发连接重试恢复在线
+      // 同端口重启 fake 后经应用菜单「重新加载」立即触发连接重试，断言 1s 内出现握手请求且 3s 内恢复在线
       await fake.start(port)
+      const beforeApi = fake.apiRequests.length
       await ctx.app.evaluate(({ Menu }) => {
         for (const top of Menu.getApplicationMenu()?.items ?? []) {
           for (const item of top.submenu?.items ?? []) {
@@ -130,7 +132,8 @@ test.describe('主窗口（像素办公室切换后）', () => {
           }
         }
       })
-      await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
+      await expect.poll(() => fake.apiRequests.length, { timeout: 1000 }).toBeGreaterThan(beforeApi)
+      await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 3000 })
     } finally {
       await ctx.close()
       await fake.stop()

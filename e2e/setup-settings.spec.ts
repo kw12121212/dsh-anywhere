@@ -194,18 +194,22 @@ test.describe('设置窗口（像素办公室触发）', () => {
       await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
 
       const s2 = await ctx.openSettingsViaMenu()
-      const baseline = fake.apiRequests.length
+      const baselineApi = fake.apiRequests.length
+      const baselineReq = fake.requests.length
+      const newToken = 'new-secret-token-999'
       // 令 userDataDir 只读，阻塞 config.json 原子写入（临时文件创建失败）
       chmodSync(ctx.userDataDir, 0o555)
       try {
-        await s2.locator('#settings-url').fill(`http://127.0.0.1:1/?token=${VALID_TOKEN}`)
+        await s2.locator('#settings-url').fill(`${fake.baseURL}?token=${newToken}`)
         await s2.locator('#save').click()
-        await expect(s2.locator('#settings-error')).not.toBeEmpty({ timeout: 5000 })
+        await expect(s2.locator('#settings-error')).toContainText('保存失败', { timeout: 5000 })
         const errText = await s2.locator('#settings-error').innerText()
-        expect(errText).not.toContain(VALID_TOKEN)
+        expect(errText).not.toContain(newToken)
         expect(ctx.app.windows().filter((w) => w.url().includes('view=settings'))).toHaveLength(1)
         await new Promise((r) => setTimeout(r, 800))
-        expect(fake.apiRequests.length).toBe(baseline)
+        expect(fake.apiRequests.length).toBe(baselineApi)
+        expect(fake.requests.length).toBe(baselineReq)
+        await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online')
       } finally {
         chmodSync(ctx.userDataDir, 0o700)
       }
