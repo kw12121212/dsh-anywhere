@@ -42,3 +42,29 @@ appImage:
   artifactName: dsh-office_${version}_linux_amd64.AppImage
 deb:
   artifactName: dsh-office_${version}_linux_amd64.deb
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  artifactName: dsh-office_${version}_windows_amd64_setup.exe
+mac:
+  icon: build/icon.icns
+  category: public.app-category.productivity
+  identity: null
+  target:
+    - target: dmg
+      arch:
+        - universal
+    - target: zip
+      arch:
+        - universal
+dmg:
+  artifactName: dsh-office_${version}_macos_universal.dmg
+zip:
+  artifactName: dsh-office_${version}_macos_universal.zip

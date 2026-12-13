@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-dist
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '1. electron-builder.yml 增加 Windows NSIS x64（perMachine: false）与 macOS universal dmg/zip 目标；2. scripts/workflows.test.mts 同步锁定三平台配置；3. 落地 src/main/office-dist.ts 与单测锁定三平台产物名与 latest.json 合并（原生旧键逐项不变）。'
+  why:
+    - DSH Office 需支持 Windows NSIS（per-user）、macOS universal（dmg+zip）与 Linux 三平台打包配置，并在自托管 latest.json 中以独立 office-* 键分发而不影响原生经典版。
+scope:
+  in:
+    - electron-builder.yml 与 scripts/workflows.test.mts
+    - src/main/office-dist.ts 与 src/main/office-dist.test.ts
+  out:
+    - 不改动原生经典版 android/windows/macos 打包脚本与 latest.json 既有字段
+    - 不改动 main 分支、不打 tag、不发版
+unchanged_behavior:
+  - 原生经典版产物命名与自托管既有字段结构保持不变
+roadmap:
+  milestone: electron-office-release
+  planned_change: electron-office-dist

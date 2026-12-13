@@ -311,10 +311,14 @@ describe('electron-builder.yml', () => {
       expect(repoFile('scripts', 'macos-package.mts')).toContain('dsh-anywhere_${version}_' + name)
       expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
     }
-    // Electron 配置不再包含 macOS 与 Windows NSIS 打包段。
-    expect(config).not.toContain('mac:')
-    expect(config).not.toContain('nsis:')
-    expect(config).not.toContain('win:')
+    // Electron 配置同时支持 Linux、Windows NSIS（per-user）与 macOS universal 目标。
+    expect(config).toContain('win:')
+    expect(config).toContain('nsis:')
+    expect(config).toContain('perMachine: false')
+    expect(config).toContain('dsh-office_${version}_windows_amd64_setup.exe')
+    expect(config).toContain('mac:')
+    expect(config).toContain('dsh-office_${version}_macos_universal.dmg')
+    expect(config).toContain('dsh-office_${version}_macos_universal.zip')
   })
 })
 
