@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-chat-ops-wiring
+approach:
+  - ApprovalDock/approvals 已有 3 类（工具审批、提问、密钥）直接接线复用；其余 6 类（管控类、电脑操作、模型失败修复、连接器请求取消、学习审批、邮件发送确认）在 approvals.ts 与 ApprovalDock.tsx 新增真实协议解码与像素面板 UI，并在 consumed-endpoints.json 补齐 6 个管控/邮件端点重新生成白名单。
+decisions:
+  offline-ipc-boundary:
+    decision: 主进程通过独立只读/队列 IPC 通道暴露离线缓存查询、离线搜索、缓存清理与离线发送队列入队/补发，SQLite 文件句柄与路径留在主进程。
+    rationale: 遵守 tech/electron-layout-security.yaml 渲染层无 Node/文件系统权限的约束，同时复用既有 PixelOfflineStore 全部按源隔离与淘汰逻辑。
+  offline-simulation-and-sqlite:
+    decision: '主进程在 Electron 45（Node 24.22）运行时实测加载 node:sqlite（userData 下按源隔离、权限 0600、库内零 cookie）；离线态验证改由 persist:dsh 会话的 session.webRequest.onBeforeRequest 拦截返回 { cancel: true } 触发（经受控测试/演练开关启停），使主进程 net.request 真实抛出网络错误且绝不碰远端；在线失败绝不自动重发，仅离线入队消息在恢复在线后按 FIFO 补发到目标会话。'
+    rationale: '实测 Electron 45.2.1 的 session.enableNetworkEmulation({ offline: true }) 对主进程 net.request 不生效；改用 session.webRequest.onBeforeRequest({ cancel: true }) 可在 e2e 与真实 0.4.7 远端统一无侵入模拟离线。'
+alternatives: []
+risks:
+  - 密钥请求密码框的值绝不能写入日志、诊断或离线缓存，须在单测与 e2e 中显式断言。
+  - 真实 0.4.7 远端写操作仅限专门创建的测试 Bot/群，测完立即清理并经 state 复核，绝不触碰真实团队数据。
