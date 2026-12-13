@@ -506,4 +506,39 @@ describe('DsbotConnection.call 与初始快照', () => {
       lastEventAt: null
     })
   })
+
+  it('onError 按真实 FailureReason 上报：5xx 为 server-error、401 为 auth-expired、feed 断开为 network', async () => {
+    const errors: FailureReason[] = []
+    const remote = new FakeRemote()
+    const deps: ConnectionDeps = { ...remote.deps, onError: (reason) => errors.push(reason) }
+
+    remote.answer('hello', { ok: false, reason: 'server-error' })
+    const c1 = new DsbotConnection(deps)
+    await c1.start()
+    c1.dispose()
+
+    remote.answer('hello', { ok: false, reason: 'auth-expired' })
+    const c2 = new DsbotConnection(deps)
+    await c2.start()
+    c2.dispose()
+
+    remote.answer('hello', fixture('hello.json'))
+    const c3 = new DsbotConnection(deps)
+    await c3.start()
+    remote.feed.callbacks.onResponse({ ok: true })
+    remote.feed.callbacks.onChunk(frame('b:1', 'hello', { revision: 10, boot: '237ee0c9-8b6b-4495-b63d-95bd2c05da59' }))
+    remote.feed.callbacks.onEnd(false)
+    c3.dispose()
+
+    expect(errors).toEqual(['server-error', 'auth-expired', 'network'])
+  })
+
+  it('loadConfigStatus 返回 invalid 时快照为 unconfigured 且 configInvalid 为 true', async () => {
+    const remote = new FakeRemote()
+    remote.base = null
+    const deps: ConnectionDeps = { ...remote.deps, isConfigInvalid: () => true }
+    await new DsbotConnection(deps).start()
+    expect(remote.last.status).toBe('unconfigured')
+    expect(remote.last.configInvalid).toBe(true)
+  })
 })

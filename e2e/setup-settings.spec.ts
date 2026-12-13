@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
@@ -11,11 +11,12 @@ interface SettingsCtx {
   xdgDir: string
   readSavedURL(): string | null
   openSettingsViaButton(): Promise<Page>
-  close(): Promise<void>
+  openSettingsViaMenu(): Promise<Page>
+  close(keepUserData?: boolean): Promise<void>
 }
 
-async function launchForSettings(initialConfig?: string): Promise<SettingsCtx> {
-  const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-setup-ud-'))
+async function launchForSettings(initialConfig?: string, existingUserDataDir?: string): Promise<SettingsCtx> {
+  const userDataDir = existingUserDataDir ?? mkdtempSync(join(tmpdir(), 'dsh-setup-ud-'))
   const xdgDir = mkdtempSync(join(tmpdir(), 'dsh-setup-xdg-'))
   if (initialConfig !== undefined) {
     writeFileSync(join(userDataDir, 'config.json'), initialConfig, 'utf8')
@@ -32,13 +33,30 @@ async function launchForSettings(initialConfig?: string): Promise<SettingsCtx> {
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
 
-  const openSettingsViaButton = async (): Promise<Page> => {
-    // 连接设置窗口的正式入口：像素页 preload 的 openSettings 通道（状态面板「打开设置」按钮与应用菜单均走它）。
-    await page.evaluate(() => window.dshPixel?.openSettings())
+  const waitSettingsPage = async (): Promise<Page> => {
     let found: Page | undefined
     await expect.poll(() => ((found = app.windows().find((w) => w.url().includes('view=settings'))), found !== undefined)).toBe(true)
     await found!.waitForLoadState('domcontentloaded')
     return found!
+  }
+
+  const openSettingsViaButton = async (): Promise<Page> => {
+    // 连接设置窗口的正式入口：像素页 preload 的 openSettings 通道（状态面板「打开设置」按钮与应用菜单均走它）。
+    await page.evaluate(() => window.dshPixel?.openSettings())
+    return waitSettingsPage()
+  }
+
+  const openSettingsViaMenu = async (): Promise<Page> => {
+    await app.evaluate(({ Menu }) => {
+      for (const top of Menu.getApplicationMenu()?.items ?? []) {
+        for (const item of top.submenu?.items ?? []) {
+          if (item.label === '设置…') {
+            item.click()
+          }
+        }
+      }
+    })
+    return waitSettingsPage()
   }
 
   return {
@@ -52,9 +70,12 @@ async function launchForSettings(initialConfig?: string): Promise<SettingsCtx> {
       return (JSON.parse(readFileSync(p, 'utf8')) as { harnessURL?: string }).harnessURL ?? null
     },
     openSettingsViaButton,
-    async close() {
+    openSettingsViaMenu,
+    async close(keepUserData = false) {
       await app.close()
-      rmSync(userDataDir, { recursive: true, force: true })
+      if (!keepUserData) {
+        rmSync(userDataDir, { recursive: true, force: true })
+      }
       rmSync(xdgDir, { recursive: true, force: true })
     }
   }
@@ -123,6 +144,74 @@ test.describe('设置窗口（像素办公室触发）', () => {
     } finally {
       rmSync(ctx.userDataDir, { recursive: true, force: true })
       rmSync(ctx.xdgDir, { recursive: true, force: true })
+    }
+  })
+
+  test('从应用菜单打开设置并回显已保存地址', async () => {
+    const initial = 'https://saved.example.test/'
+    const ctx = await launchForSettings(JSON.stringify({ harnessURL: initial }))
+    try {
+      const s = await ctx.openSettingsViaMenu()
+      await expect(s.locator('#settings-url')).toHaveValue(initial)
+    } finally {
+      await ctx.close()
+    }
+  })
+
+  test('保存新地址后重启应用仍使用该新地址', async () => {
+    const fake = new FakeDsh()
+    await fake.start()
+    const ctx1 = await launchForSettings()
+    const sharedUserData = ctx1.userDataDir
+    try {
+      const s = await ctx1.openSettingsViaButton()
+      await s.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
+      await s.locator('#save').click()
+      await expect(ctx1.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
+      await ctx1.close(true)
+
+      const ctx2 = await launchForSettings(undefined, sharedUserData)
+      try {
+        await expect(ctx2.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
+        expect(ctx2.readSavedURL()).toBe(fake.baseURL)
+      } finally {
+        await ctx2.close()
+      }
+    } finally {
+      rmSync(sharedUserData, { recursive: true, force: true })
+      await fake.stop()
+    }
+  })
+
+  test('保存失败时设置窗口保持打开、错误信息不含 token 且主进程不重连', async () => {
+    const fake = new FakeDsh()
+    await fake.start()
+    const ctx = await launchForSettings()
+    try {
+      const s1 = await ctx.openSettingsViaButton()
+      await s1.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
+      await s1.locator('#save').click()
+      await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
+
+      const s2 = await ctx.openSettingsViaMenu()
+      const baseline = fake.apiRequests.length
+      // 令 userDataDir 只读，阻塞 config.json 原子写入（临时文件创建失败）
+      chmodSync(ctx.userDataDir, 0o555)
+      try {
+        await s2.locator('#settings-url').fill(`http://127.0.0.1:1/?token=${VALID_TOKEN}`)
+        await s2.locator('#save').click()
+        await expect(s2.locator('#settings-error')).not.toBeEmpty({ timeout: 5000 })
+        const errText = await s2.locator('#settings-error').innerText()
+        expect(errText).not.toContain(VALID_TOKEN)
+        expect(ctx.app.windows().filter((w) => w.url().includes('view=settings'))).toHaveLength(1)
+        await new Promise((r) => setTimeout(r, 800))
+        expect(fake.apiRequests.length).toBe(baseline)
+      } finally {
+        chmodSync(ctx.userDataDir, 0o700)
+      }
+    } finally {
+      await ctx.close()
+      await fake.stop()
     }
   })
 })

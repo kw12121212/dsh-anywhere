@@ -79,7 +79,7 @@ test.describe('主窗口（像素办公室切换后）', () => {
     }
   })
 
-  test('连接失败进入重连态可点击重试；会话失效显示 dsh-url 提示且不含 token，保存新地址无需重启即恢复在线', async () => {
+  test('会话失效显示 dsh-url 提示且不含 token，保存新地址无需重启即恢复在线', async () => {
     const fake = new FakeDsh()
     await fake.start()
     const ctx = await launchPixel(JSON.stringify({ harnessURL: fake.baseURL }))
@@ -95,6 +95,41 @@ test.describe('主窗口（像素办公室切换后）', () => {
       await expect.poll(() => ((settingsWin = ctx.app.windows().find((w) => w.url().includes('view=settings'))), settingsWin !== undefined)).toBe(true)
       await settingsWin!.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
       await settingsWin!.locator('#save').click()
+      await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
+    } finally {
+      await ctx.close()
+      await fake.stop()
+    }
+  })
+
+  test('连接断开进入重连态，服务恢复后经菜单「重新加载」恢复在线', async () => {
+    const fake = new FakeDsh()
+    await fake.start()
+    const port = Number(new URL(fake.baseURL).port)
+    const ctx = await launchPixel()
+    try {
+      await ctx.page.getByRole('button', { name: '打开设置' }).click()
+      let settingsWin: Page | undefined
+      await expect.poll(() => ((settingsWin = ctx.app.windows().find((w) => w.url().includes('view=settings'))), settingsWin !== undefined)).toBe(true)
+      await settingsWin!.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
+      await settingsWin!.locator('#save').click()
+      await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
+
+      // 停掉 fake 触发 feed 断开进入重连态
+      await fake.stop()
+      await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'reconnecting', { timeout: 15000 })
+
+      // 同端口重启 fake 后经应用菜单「重新加载」立即触发连接重试恢复在线
+      await fake.start(port)
+      await ctx.app.evaluate(({ Menu }) => {
+        for (const top of Menu.getApplicationMenu()?.items ?? []) {
+          for (const item of top.submenu?.items ?? []) {
+            if (item.label === '重新加载') {
+              item.click()
+            }
+          }
+        }
+      })
       await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
     } finally {
       await ctx.close()

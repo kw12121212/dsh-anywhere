@@ -175,7 +175,7 @@ export class DsbotConnection {
       return
     }
     if (!hello.ok && hello.reason !== 'unsupported') {
-      this.retryLater(gen)
+      this.retryLater(gen, hello.reason)
       return
     }
     this.caps = capabilitiesFrom(hello)
@@ -242,7 +242,7 @@ export class DsbotConnection {
       } else if (incremental) {
         this.retryStateLater(gen)
       } else {
-        this.retryLater(gen)
+        this.retryLater(gen, result.reason)
       }
       return false
     }
@@ -318,7 +318,7 @@ export class DsbotConnection {
         if (FATAL.has(result.reason)) {
           this.fail(result.reason)
         } else {
-          this.retryLater(gen)
+          this.retryLater(gen, result.reason)
         }
       },
       onChunk: (text) => {
