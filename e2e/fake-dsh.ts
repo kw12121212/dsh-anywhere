@@ -871,7 +871,17 @@ export class FakeDsh {
         this.schedulesList = this.schedulesList.filter((s) => s.id !== p['id'])
         return { ok: true, value: { ok: true } }
       case 'usage':
-        return { ok: true, value: { input: 200, cacheRead: 100, cacheWrite: 20, output: 80, calls: 4 } }
+        return {
+          ok: true,
+          value: {
+            owners: ['bot-1'],
+            models: ['deepseek/chat'],
+            kinds: ['chat'],
+            rows: [[1700000000, 0, 0, 0, 200, 100, 20, 80, 4]],
+            now: 1700000000,
+            scanning: false
+          }
+        }
       case 'update-check':
         return { ok: true, value: { current: '0.4.7', latest: '0.4.8', available: true } }
       default:

@@ -1296,6 +1296,7 @@ export interface SettingsStrings {
   usageTotalTokens: string
   usageShownInput: string
   usageCacheHitRate: string
+  usageScanning: string
   secretsHeading: string
   secretAddBtn: string
   secretNameLabel: string
@@ -1412,6 +1413,7 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     usageTotalTokens: '总 Token',
     usageShownInput: '显示输入',
     usageCacheHitRate: '缓存命中率',
+    usageScanning: '统计中…',
     secretsHeading: '密钥管理',
     secretAddBtn: '新增密钥',
     secretNameLabel: '密钥名',
@@ -1524,6 +1526,7 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     usageTotalTokens: 'Total Tokens',
     usageShownInput: 'Shown Input',
     usageCacheHitRate: 'Cache Hit Rate',
+    usageScanning: 'Scanning...',
     secretsHeading: 'Secrets',
     secretAddBtn: 'Add Secret',
     secretNameLabel: 'Name',

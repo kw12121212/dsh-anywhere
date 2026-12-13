@@ -251,6 +251,7 @@ test.describe('electron-office-settings-ui', () => {
       await expect(s.page.getByTestId('usage-chart-svg')).toBeVisible()
       await expect.poll(() => s.payloadsOf('usage').length).toBeGreaterThanOrEqual(1)
       expect(typeof s.payloadsOf('usage')[0]['timeZone']).toBe('string')
+      await expect(s.page.getByTestId('usage-metrics-summary')).toContainText('400')
 
       // 外部密钥只读无删除按钮
       await expect(s.page.getByTestId('secret-delete-EXT_KEY')).toHaveCount(0)

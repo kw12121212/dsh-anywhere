@@ -135,13 +135,28 @@ describe('SettingsPanel', () => {
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) }
     const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
       calls.push({ endpoint, payload })
-      if (endpoint === 'usage') return { ok: true, value: { input: 100, cacheRead: 50, cacheWrite: 10, output: 40, calls: 2 } }
+      if (endpoint === 'usage') {
+        return {
+          ok: true,
+          value: {
+            owners: ['b1'],
+            models: ['deepseek/chat'],
+            kinds: ['chat'],
+            rows: [
+              [1700000000, 0, 0, 0, 100, 50, 10, 40, 2],
+              [1700003600, 0, 0, 0, 50, 150, 0, 100, 1]
+            ],
+            now: 1700003600,
+            scanning: true
+          }
+        }
+      }
       if (endpoint === 'schedules') return { ok: true, value: [] }
       if (endpoint === 'update-check') return { ok: true, value: { current: '0.4.7', latest: '0.4.8', available: true } }
       return { ok: true, value: { ok: true } }
     })
 
-    // 1) 集成页：usage 传 timeZone、外部密钥无删除按钮
+    // 1) 集成页：usage 传 timeZone、按 rows 汇总出精确非 0 指标（总 500 / 输入 160 / 命中率 56%）、scanning=true 显示「统计中」、外部密钥无删除按钮
     const root1 = mount(
       <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="integrations" onClose={() => {}} call={call} />
     )
@@ -150,6 +165,9 @@ describe('SettingsPanel', () => {
     expect(usageCall).toBeTruthy()
     expect(typeof usageCall!.payload['timeZone']).toBe('string')
     expect((usageCall!.payload['timeZone'] as string).length).toBeGreaterThan(0)
+    expect(byId(root1, 'usage-scanning-hint').textContent).toContain('统计中')
+    expect(byId(root1, 'usage-metrics-summary').textContent).toContain('500')
+    expect(byId(root1, 'usage-metrics-summary').textContent).toContain('160')
     expect(root1.querySelector('[data-testid="secret-delete-EXT_SEC"]')).toBeNull()
     expect(root1.querySelector('[data-testid="secret-delete-LOCAL_SEC"]')).not.toBeNull()
     render(null, root1)

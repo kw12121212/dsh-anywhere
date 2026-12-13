@@ -142,6 +142,7 @@ export function SettingsIntegrationsTab({
 
   // Usage
   const [usageTotals, setUsageTotals] = useState<UsageTotals>({ input: 0, cacheRead: 0, cacheWrite: 0, output: 0, calls: 0 })
+  const [usageScanning, setUsageScanning] = useState(false)
 
   // Secrets
   const secretsRaw = (team as { secrets?: SecretItem[] } | null)?.secrets
@@ -173,15 +174,25 @@ export function SettingsIntegrationsTab({
     const res = await call('usage', payload)
     onLogSummary?.(formatIntegrationLogSummary('usage', 'load', res.ok))
     if (res.ok && res.value && typeof res.value === 'object') {
-      const v = res.value as { totals?: Partial<UsageTotals> } & Partial<UsageTotals>
-      const src = v.totals ?? v
-      setUsageTotals({
-        input: safeCount(src.input),
-        cacheRead: safeCount(src.cacheRead),
-        cacheWrite: safeCount(src.cacheWrite),
-        output: safeCount(src.output),
-        calls: safeCount(src.calls)
-      })
+      // tech 登记形态：{owners[], models[], kinds[], rows[[hour, ownerIdx, modelIdx, kindIdx, input, cacheRead, cacheWrite, output, calls]], now, scanning}
+      const v = res.value as { rows?: unknown[]; scanning?: unknown }
+      setUsageScanning(v.scanning === true)
+      let input = 0
+      let cacheRead = 0
+      let cacheWrite = 0
+      let output = 0
+      let calls = 0
+      if (Array.isArray(v.rows)) {
+        for (const row of v.rows) {
+          if (!Array.isArray(row) || row.length < 9) continue
+          input += safeCount(row[4])
+          cacheRead += safeCount(row[5])
+          cacheWrite += safeCount(row[6])
+          output += safeCount(row[7])
+          calls += safeCount(row[8])
+        }
+      }
+      setUsageTotals({ input, cacheRead, cacheWrite, output, calls })
     }
   }
 
@@ -301,6 +312,11 @@ export function SettingsIntegrationsTab({
       {/* 用量矢量 SVG 图表 */}
       <section data-testid="settings-usage-section">
         <h3>{t.usageHeading}</h3>
+        {usageScanning && (
+          <p class="pixel-manage-panel__info" data-testid="usage-scanning-hint">
+            {t.usageScanning}
+          </p>
+        )}
         <p data-testid="usage-metrics-summary">
           {t.usageTotalTokens}: {metrics.totalTokens} | {t.usageShownInput}: {metrics.shownInput} | {t.usageCacheHitRate}:{' '}
           {Math.round(metrics.cacheHitRate * 100)}%
@@ -413,7 +429,7 @@ export function SettingsIntegrationsTab({
             const sessionId = sc.sessionId ?? bots[0]?.sessionId ?? bots[0]?.id ?? ''
             return (
               <li key={sc.id} data-testid={`schedule-row-${sc.id}`}>
-                <span>{sc.title ?? sc.id}</span>
+                <span class="pixel-manage-panel__item-name">{sc.title ?? sc.id}</span>
                 <div class="pixel-manage-panel__item-actions">
                   <button
                     type="button"
