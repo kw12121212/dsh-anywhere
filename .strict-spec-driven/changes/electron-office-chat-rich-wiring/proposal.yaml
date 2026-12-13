@@ -19,6 +19,7 @@ scope:
     - src/renderer/pixel/ChatPanel.tsx 与 src/renderer/pixel/Shell.tsx 真实接入 RichMessage/chat-rich、chat-interaction、ViewCard/view-cards、SideChatPanel/side-chat（含 i18n.ts 双语、aria-label、aria-expanded、键盘可达）
     - e2e/pixel-chat-rich.spec.ts、e2e/fake-dsh.ts（含 /api/file 302->200 夹具）与 ChatPanel.test.tsx/Shell.test.tsx
     - .strict-spec-driven/evidence/electron-office-chat-rich-wiring/ 留存真实 0.4.7 远端逐项验收证据（01~09，不含 cookie 与带凭据 URL）
+    - IPC 白名单补齐 tech/dsbot-api.yaml 已登记端点（file-download、image、markdown-image、stage-image、stage-file、steer）；主进程取文件通道严格遵守 tech/electron-layout-security.yaml 经 Electron net.request + persist:dsh 会话分区发请求（禁止读取 cookie 成 JS 字符串或使用 Node 全局 fetch），跨源跳转直接拒绝，仅返回错误码由渲染层按 i18n 展示
   out:
     - 不接线待接线名单中其余 14 个文件（留给后续纠偏 change 逐条接线并删除名单）
     - 不改动 main 分支、不打 tag、不发版，不修改已有主 spec 需求
