@@ -118,5 +118,15 @@
   { "endpoint": "connector-import", "rule": "connector-endpoints-0310", "kind": "post", "payloadKeys": ["items"] },
   { "endpoint": "mail-account-add", "rule": "connector-endpoints-0310", "kind": "post", "payloadKeys": ["address", "password", "provider", "imapHost", "smtpHost", "google"] },
   { "endpoint": "mail-account-remove", "rule": "connector-endpoints-0310", "kind": "post", "payloadKeys": ["id"] },
-  { "endpoint": "mail-rule-set", "rule": "connector-endpoints-0310", "kind": "post", "payloadKeys": ["removeRecipient", "addRecipient", "botId", "noDraft", "mode"] }
+  { "endpoint": "mail-rule-set", "rule": "connector-endpoints-0310", "kind": "post", "payloadKeys": ["removeRecipient", "addRecipient", "botId", "noDraft", "mode"] },
+  { "endpoint": "set-prefs", "rule": "team-prefs-0310", "kind": "post", "payloadKeys": ["theme", "accent", "layout", "motion", "enterToSend", "defaultBotModel", "approvalModel", "memoryAutoRecall", "memoryLimits", "backgroundAfterSec"] },
+  { "endpoint": "section-save", "rule": "sections-0310", "kind": "post", "payloadKeys": ["id", "name", "collapsed", "color"] },
+  { "endpoint": "section-order", "rule": "sections-0310", "kind": "post", "payloadKeys": ["ids"] },
+  { "endpoint": "section-delete", "rule": "sections-0310", "kind": "post", "payloadKeys": ["id"] },
+  { "endpoint": "update-install", "rule": "system-endpoints-0310", "kind": "post", "payloadKeys": [] },
+  { "endpoint": "dsh-update-install", "rule": "system-endpoints-0310", "kind": "post", "payloadKeys": [] },
+  { "endpoint": "repo-stars", "rule": "system-endpoints-0310", "kind": "post", "payloadKeys": [] },
+  { "endpoint": "diagnostics", "rule": "system-endpoints-0310", "kind": "post", "payloadKeys": ["client"] },
+  { "endpoint": "diagnostics-log", "rule": "system-endpoints-0310", "kind": "post", "payloadKeys": [] },
+  { "endpoint": "diagnostics-clear", "rule": "system-endpoints-0310", "kind": "post", "payloadKeys": [] }
 ]

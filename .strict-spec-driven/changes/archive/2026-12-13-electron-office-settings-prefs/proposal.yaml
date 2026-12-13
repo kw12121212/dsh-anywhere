@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-settings-prefs
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 1. 白名单 IPC 接入 10 个偏好、分组与系统关于端点；2. 落地 src/renderer/pixel/settings-prefs.ts 与单测，覆盖 set-prefs 仅发送改动键与无变化拦截、未知主题回退、记忆上限 1000..200000 与后台等待 0..600s 校验、本机外观与语言持久化及不可逆操作二次确认。
+  why:
+    - Electron 像素版需补齐团队偏好、分组（楼层）管理、本机外观与语言持久化，以及关于 DS Bot（版本比对、更新安装、诊断日志），收口 electron-office-manage 里程碑。
+scope:
+  in:
+    - src/main/dsbot/consumed-endpoints.json 与 ipc-whitelist.generated.ts
+    - src/main/pixel-ipc.test.ts 白名单断言同步
+    - src/renderer/pixel/settings-prefs.ts 与 src/renderer/pixel/settings-prefs.test.ts
+  out:
+    - 远端诊断文本仅内存展示，不写入应用日志、诊断上报、剪贴板或磁盘
+    - 不改动场景色板、已冻结 golden 快照或 main 分支
+unchanged_behavior:
+  - 本应用自身的关于、诊断上报与自更新逻辑与远端 DS Bot 保持独立
+roadmap:
+  milestone: electron-office-manage
+  planned_change: electron-office-settings-prefs
