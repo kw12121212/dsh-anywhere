@@ -5,6 +5,7 @@ import { useState } from 'preact/hooks'
 import type { PixelCallResult } from '../../main/pixel-channels'
 import type { PixelTeamPayload } from './env'
 import { SETTINGS_STRINGS } from './i18n'
+import { SettingsAboutTab } from './SettingsAboutTab'
 import { SettingsIntegrationsTab } from './SettingsIntegrationsTab'
 import { SettingsModelsTab } from './SettingsModelsTab'
 import { SettingsPrefsTab } from './SettingsPrefsTab'
@@ -12,7 +13,7 @@ import type { ClipboardAdapter } from './settings-integrations'
 import type { LocalLanguage, StorageAdapter } from './settings-prefs'
 import type { Lang } from './status'
 
-export type SettingsTab = 'models' | 'integrations' | 'prefs'
+export type SettingsTab = 'models' | 'integrations' | 'prefs' | 'about'
 
 export interface SettingsPanelProps {
   lang: Lang
@@ -95,6 +96,16 @@ export function SettingsPanel({
         >
           {t.tabPrefs}
         </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'about'}
+          aria-controls="settings-panel-body"
+          data-testid="settings-tab-about"
+          onClick={() => setTab('about')}
+        >
+          {t.tabAbout}
+        </button>
       </nav>
 
       <div id="settings-panel-body" class="pixel-manage-panel__body">
@@ -122,6 +133,7 @@ export function SettingsPanel({
             onLanguageChange={onLanguageChange}
           />
         )}
+        {tab === 'about' && <SettingsAboutTab lang={lang} />}
       </div>
     </section>
   )

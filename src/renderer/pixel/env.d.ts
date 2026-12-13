@@ -1,5 +1,14 @@
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
-import type { PixelCallResult, PixelFileResult } from '../../main/pixel-channels'
+import type {
+  OfficeAboutInfo,
+  OfficeCheckUpdateResult,
+  OfficeDownloadUpdateResult,
+  OfficeInstallUpdateResult,
+  OfficeUpdateProgressEvent,
+  OfficeUpdateSourceResult,
+  PixelCallResult,
+  PixelFileResult
+} from '../../main/pixel-channels'
 
 // 像素办公室页面专用 preload（src/preload/pixel.ts）经 contextBridge 暴露的 API。
 // 暴露面是封闭集合（electron-layout-security：dsbot-ipc-generated-whitelist 与
@@ -67,6 +76,17 @@ declare global {
       offlineSearch?(query: string): Promise<PixelSearchHit[]>
       offlineClearCache?(): Promise<boolean>
       offlineSetSimulated?(offline: boolean): Promise<boolean>
+      officeAboutInfo?(): Promise<OfficeAboutInfo>
+      officeSetUpdateSource?(sourceUrl: string): Promise<OfficeUpdateSourceResult>
+      officeCheckUpdate?(): Promise<OfficeCheckUpdateResult>
+      officeDownloadUpdate?(candidate: {
+        version: string
+        file: string
+        sha256: string
+        size?: number
+      }): Promise<OfficeDownloadUpdateResult>
+      officeInstallUpdate?(downloadId: string): Promise<OfficeInstallUpdateResult>
+      onOfficeUpdateProgress?(listener: (event: OfficeUpdateProgressEvent) => void): PixelSubscription
     }
   }
 }

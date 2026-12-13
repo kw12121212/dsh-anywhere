@@ -8,7 +8,15 @@ export function pixelOfflineSimEnabled(isPackaged: boolean, argv: readonly strin
   return !isPackaged && argv.includes(PIXEL_OFFLINE_SIM_ARG)
 }
 
-// 像素办公室页面与主进程之间的 IPC 通道（主进程处理函数见 pixel-ipc.ts，页面侧暴露见 src/preload/pixel.ts）。
+// 本地回环 HTTP 更新源测试门控：仅在未打包运行且显式携带 --dsh-test-update-http 时开启，
+// 正式打包产物恒为关闭，仅允许 HTTPS 更新源。
+export const PIXEL_UPDATE_HTTP_TEST_ARG = '--dsh-test-update-http'
+
+export function pixelUpdateHttpTestEnabled(isPackaged: boolean, argv: readonly string[]): boolean {
+  return !isPackaged && argv.includes(PIXEL_UPDATE_HTTP_TEST_ARG)
+}
+
+// 像素办公室页面与主进程之间的 IPC 通道（主进程处理函数见 pixel-ipc.ts / office-update-ipc.ts，页面侧暴露见 src/preload/pixel.ts）。
 export const PIXEL_CHANNELS = {
   call: 'pixel:call',
   getSnapshot: 'pixel:get-snapshot',
@@ -26,8 +34,71 @@ export const PIXEL_CHANNELS = {
   offlineListQueue: 'pixel:offline-list-queue',
   offlineSearch: 'pixel:offline-search',
   offlineClearCache: 'pixel:offline-clear-cache',
-  offlineSetSimulated: 'pixel:offline-set-simulated'
+  offlineSetSimulated: 'pixel:offline-set-simulated',
+  // DSH Office 关于与自更新受控通道（delta-tech：独立更新源文件、临时目录下载、零 cookie、已校验 downloadId 单次安装）
+  officeAboutInfo: 'pixel:office-about-info',
+  officeSetUpdateSource: 'pixel:office-set-update-source',
+  officeCheckUpdate: 'pixel:office-check-update',
+  officeDownloadUpdate: 'pixel:office-download-update',
+  officeInstallUpdate: 'pixel:office-install-update',
+  officeUpdateProgress: 'pixel:office-update-progress'
 } as const
+
+export interface OfficeAboutInfo {
+  appName: string
+  version: string
+  platform: 'win32' | 'darwin' | 'linux'
+  updateSource: string | null
+  diagEndpoint: string
+}
+
+export type OfficeUpdateSourceResult =
+  | { ok: true; sourceUrl: string | null }
+  | { ok: false; reason: 'invalid' | 'https-only' | 'has-credentials' | 'write-failed' }
+
+export type OfficeCheckUpdateResult =
+  | { ok: true; status: 'up-to-date'; currentVersion: string }
+  | {
+      ok: true
+      status: 'available'
+      currentVersion: string
+      candidate: { key: string; version: string; file: string; sha256: string; size?: number }
+    }
+  | { ok: false; code: 'no-source' | 'invalid-manifest' | 'redirect-blocked' | 'timeout' | 'network' }
+
+export interface OfficeUpdateProgressEvent {
+  downloadId: string
+  receivedBytes: number
+  totalBytes: number | null
+  percent: number | null
+  phase: 'downloading' | 'verifying' | 'verified' | 'failed'
+}
+
+export type OfficeDownloadUpdateResult =
+  | {
+      ok: true
+      downloadId: string
+      version: string
+      file: string
+      sha256: string
+      actionKind: 'win-silent-with-fallback' | 'macos-replace' | 'linux-appimage-replace' | 'linux-deb-open-dir'
+    }
+  | {
+      ok: false
+      code:
+        | 'no-source'
+        | 'busy'
+        | 'invalid-candidate'
+        | 'redirect-blocked'
+        | 'size-exceeded'
+        | 'timeout'
+        | 'sha256-mismatch'
+        | 'network'
+    }
+
+export type OfficeInstallUpdateResult =
+  | { ok: true; mode: 'appimage-replaced' | 'revealed-in-folder' }
+  | { ok: false; code: 'invalid-download' | 'sha256-mismatch' | 'install-failed' }
 
 // 白名单调用的返回：失败时只有原因、固定哨兵文本与可选的 tech 登记结构化 code（严禁透传原始 error.message）。
 // stale=true 表示远端回 bot/stale（该项已变化）：主进程已静默刷新 state，页面只提示「已变化」且不自动重试。

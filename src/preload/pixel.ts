@@ -2,7 +2,16 @@ import { contextBridge, ipcRenderer } from 'electron'
 import type { ConnectionSnapshot } from '../main/dsbot/connection'
 import { IPC_WHITELIST } from '../main/dsbot/ipc-whitelist.generated'
 import { PIXEL_CHANNELS, PIXEL_OFFLINE_SIM_ARG } from '../main/pixel-channels'
-import type { PixelCallResult, PixelFileResult } from '../main/pixel-channels'
+import type {
+  OfficeAboutInfo,
+  OfficeCheckUpdateResult,
+  OfficeDownloadUpdateResult,
+  OfficeInstallUpdateResult,
+  OfficeUpdateProgressEvent,
+  OfficeUpdateSourceResult,
+  PixelCallResult,
+  PixelFileResult
+} from '../main/pixel-channels'
 
 // 像素办公室页面专用 preload（electron-layout-security/pixel-renderer-preload-separate）：只暴露
 // 由 tech/dsbot-api 登记清单生成的白名单调用、连接快照订阅，以及两条只读数据订阅
@@ -55,7 +64,20 @@ const pixelApi: Record<string, unknown> = {
     ipcRenderer.invoke(PIXEL_CHANNELS.offlineEnqueue, item),
   offlineListQueue: (): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineListQueue),
   offlineSearch: (query: string): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineSearch, query),
-  offlineClearCache: (): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineClearCache)
+  offlineClearCache: (): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineClearCache),
+  officeAboutInfo: (): Promise<OfficeAboutInfo> => ipcRenderer.invoke(PIXEL_CHANNELS.officeAboutInfo),
+  officeSetUpdateSource: (sourceUrl: string): Promise<OfficeUpdateSourceResult> =>
+    ipcRenderer.invoke(PIXEL_CHANNELS.officeSetUpdateSource, sourceUrl),
+  officeCheckUpdate: (): Promise<OfficeCheckUpdateResult> => ipcRenderer.invoke(PIXEL_CHANNELS.officeCheckUpdate),
+  officeDownloadUpdate: (candidate: {
+    version: string
+    file: string
+    sha256: string
+    size?: number
+  }): Promise<OfficeDownloadUpdateResult> => ipcRenderer.invoke(PIXEL_CHANNELS.officeDownloadUpdate, candidate),
+  officeInstallUpdate: (downloadId: string): Promise<OfficeInstallUpdateResult> =>
+    ipcRenderer.invoke(PIXEL_CHANNELS.officeInstallUpdate, downloadId),
+  onOfficeUpdateProgress: readonlySubscription<OfficeUpdateProgressEvent>(PIXEL_CHANNELS.officeUpdateProgress)
 }
 
 // 离线模拟仅在未打包且主进程经 additionalArguments 显式传入 --dsh-test-offline-sim 时暴露；

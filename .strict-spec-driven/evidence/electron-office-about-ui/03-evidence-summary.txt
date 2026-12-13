@@ -1,0 +1,10 @@
+electron-office-about-ui local update server verification summary
+exposed_keys_count=19
+exposed_keys=call,fetchFile,getSnapshot,markRead,officeAboutInfo,officeCheckUpdate,officeDownloadUpdate,officeInstallUpdate,officeSetUpdateSource,offlineClearCache,offlineEnqueue,offlineListQueue,offlineSearch,onNotices,onOfficeUpdateProgress,onSnapshot,onTeam,openSettings,retry
+update_requests_count=4
+cookie_or_auth_headers=0
+good_package_verified_and_confirm_cancelled=true
+bad_package_sha256_mismatch_rejected=true
+bad_package_temp_leftover=0
+reachability_before_delete=EXIT_1 (office-dist.ts, office-update.ts)
+reachability_after_delete=EXIT_0 (PENDING_WIRING=[], 89/91)

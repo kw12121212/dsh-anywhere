@@ -1240,6 +1240,38 @@ export interface SettingsStrings {
   tabModels: string
   tabIntegrations: string
   tabPrefs: string
+  tabAbout: string
+  aboutOfficeHeading: string
+  aboutOfficeVersion: string
+  aboutOfficeDiag: string
+  aboutOfficeDiagUnset: string
+  aboutOfficeDiagOpen: string
+  aboutOfficeSourceLabel: string
+  aboutOfficeSourcePlaceholder: string
+  aboutOfficeSourceSave: string
+  aboutOfficeSourceClear: string
+  aboutOfficeSourceSaved: string
+  aboutOfficeSourceCleared: string
+  aboutOfficeSourceHttpsOnly: string
+  aboutOfficeSourceInvalid: string
+  aboutOfficeSourceCreds: string
+  aboutOfficeCheck: string
+  aboutOfficeChecking: string
+  aboutOfficeUpToDate: string
+  aboutOfficeAvailable: string
+  aboutOfficeDownload: string
+  aboutOfficeDownloading: string
+  aboutOfficeVerifying: string
+  aboutOfficeVerified: string
+  aboutOfficeSha256Mismatch: string
+  aboutOfficeInstall: string
+  aboutOfficeConfirmTitle: string
+  aboutOfficeConfirmBody: string
+  aboutOfficeConfirmProceed: string
+  aboutOfficeConfirmCancel: string
+  aboutOfficeInstalled: string
+  aboutOfficeCheckFailed: string
+  aboutOfficeDownloadFailed: string
   save: string
   cancel: string
   confirm: string
@@ -1359,6 +1391,38 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     tabModels: '模型与能力库',
     tabIntegrations: '集成与用量',
     tabPrefs: '偏好与关于',
+    tabAbout: '关于 DSH Office',
+    aboutOfficeHeading: '关于 DSH Office',
+    aboutOfficeVersion: '当前版本',
+    aboutOfficeDiag: '诊断上报端点',
+    aboutOfficeDiagUnset: '未配置',
+    aboutOfficeDiagOpen: '打开连接与诊断设置',
+    aboutOfficeSourceLabel: '自托管更新源（仅 HTTPS）',
+    aboutOfficeSourcePlaceholder: 'https://updates.example.com/dsh-office',
+    aboutOfficeSourceSave: '保存更新源',
+    aboutOfficeSourceClear: '清除',
+    aboutOfficeSourceSaved: '更新源已保存',
+    aboutOfficeSourceCleared: '更新源已清除',
+    aboutOfficeSourceHttpsOnly: '更新源仅支持 HTTPS 地址',
+    aboutOfficeSourceInvalid: '更新源地址格式无效',
+    aboutOfficeSourceCreds: '更新源地址不得包含用户名或密码',
+    aboutOfficeCheck: '检查更新',
+    aboutOfficeChecking: '正在检查更新…',
+    aboutOfficeUpToDate: '已是最新版本',
+    aboutOfficeAvailable: '发现新版本',
+    aboutOfficeDownload: '下载更新',
+    aboutOfficeDownloading: '正在下载更新…',
+    aboutOfficeVerifying: '正在校验 sha256…',
+    aboutOfficeVerified: 'sha256 校验通过，可安装',
+    aboutOfficeSha256Mismatch: 'sha256 校验不匹配，已删除临时文件并拒绝安装',
+    aboutOfficeInstall: '安装更新',
+    aboutOfficeConfirmTitle: '确认安装 DSH Office 更新？',
+    aboutOfficeConfirmBody: '将使用已通过 sha256 校验的安装包执行本地更新（Linux AppImage 将替换并重启，其余平台打开所在目录）。',
+    aboutOfficeConfirmProceed: '确认安装',
+    aboutOfficeConfirmCancel: '取消',
+    aboutOfficeInstalled: '已触发本地安装流程',
+    aboutOfficeCheckFailed: '检查更新失败',
+    aboutOfficeDownloadFailed: '下载更新失败',
     save: '保存',
     cancel: '取消',
     confirm: '确认',
@@ -1472,6 +1536,38 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     tabModels: 'Models & Capabilities',
     tabIntegrations: 'Integrations & Usage',
     tabPrefs: 'Preferences & About',
+    tabAbout: 'About DSH Office',
+    aboutOfficeHeading: 'About DSH Office',
+    aboutOfficeVersion: 'Current Version',
+    aboutOfficeDiag: 'Diagnostics Endpoint',
+    aboutOfficeDiagUnset: 'Not configured',
+    aboutOfficeDiagOpen: 'Open Connection & Diagnostics Settings',
+    aboutOfficeSourceLabel: 'Self-Hosted Update Source (HTTPS only)',
+    aboutOfficeSourcePlaceholder: 'https://updates.example.com/dsh-office',
+    aboutOfficeSourceSave: 'Save Source',
+    aboutOfficeSourceClear: 'Clear',
+    aboutOfficeSourceSaved: 'Update source saved',
+    aboutOfficeSourceCleared: 'Update source cleared',
+    aboutOfficeSourceHttpsOnly: 'Update source must use HTTPS',
+    aboutOfficeSourceInvalid: 'Invalid update source URL',
+    aboutOfficeSourceCreds: 'Update source URL must not contain credentials',
+    aboutOfficeCheck: 'Check for Updates',
+    aboutOfficeChecking: 'Checking for updates…',
+    aboutOfficeUpToDate: 'Up to date',
+    aboutOfficeAvailable: 'Update available',
+    aboutOfficeDownload: 'Download Update',
+    aboutOfficeDownloading: 'Downloading update…',
+    aboutOfficeVerifying: 'Verifying sha256…',
+    aboutOfficeVerified: 'sha256 verified, ready to install',
+    aboutOfficeSha256Mismatch: 'sha256 mismatch: temporary file deleted and installation rejected',
+    aboutOfficeInstall: 'Install Update',
+    aboutOfficeConfirmTitle: 'Confirm DSH Office Update?',
+    aboutOfficeConfirmBody: 'Will install the sha256-verified package locally (Linux AppImage replaces & relaunches; others reveal in folder).',
+    aboutOfficeConfirmProceed: 'Confirm Install',
+    aboutOfficeConfirmCancel: 'Cancel',
+    aboutOfficeInstalled: 'Local installation started',
+    aboutOfficeCheckFailed: 'Update check failed',
+    aboutOfficeDownloadFailed: 'Update download failed',
     save: 'Save',
     cancel: 'Cancel',
     confirm: 'Confirm',

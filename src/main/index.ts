@@ -1,6 +1,6 @@
 import { join, resolve as resolvePath } from 'node:path'
 import os from 'node:os'
-import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, screen, session } from 'electron'
+import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, screen, session, shell } from 'electron'
 import { ABOUT_TITLE, aboutMessage } from './app-info'
 import { buildMenuTemplate } from './app-menu'
 import { APP_HOST, APP_SCHEME, createAppProtocolHandler } from './app-protocol'
@@ -19,7 +19,18 @@ import { URLValidationError, hasToken, redactURL } from './url-validation'
 import { DsbotConnection } from './dsbot/connection'
 import { exchangeToken, openFeed, post } from './dsbot/transport'
 import type { RequestFactory, TransportRequest } from './dsbot/transport'
-import { PIXEL_CHANNELS, PIXEL_OFFLINE_SIM_ARG, pixelOfflineSimEnabled } from './pixel-channels'
+import {
+  PIXEL_CHANNELS,
+  PIXEL_OFFLINE_SIM_ARG,
+  pixelOfflineSimEnabled,
+  pixelUpdateHttpTestEnabled
+} from './pixel-channels'
+import {
+  OfficeUpdateService,
+  createDefaultInstallExecutor,
+  registerOfficeUpdateIpc,
+  type OfficeHttpRequest
+} from './office-update-ipc'
 import { fetchHarnessFile } from './pixel-file'
 import { registerPixelIpc } from './pixel-ipc'
 import { chatMessagesOf, openOfflineStore, type PixelOfflineStore, type QueuedSendItem } from './pixel-offline'
@@ -518,6 +529,44 @@ if (app.requestSingleInstanceLock()) {
           pixelConnection?.refresh()
         }
       })
+    const officeUpdateSession = session.fromPartition('office-update-isolated')
+    const officeUpdateService = new OfficeUpdateService({
+      appName: app.getName(),
+      version: APP_VERSION,
+      platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
+      userDataDir: app.getPath('userData'),
+      tempDir: join(app.getPath('temp'), `dsh-office-updates-${process.pid}`),
+      allowHttpLoopback: pixelUpdateHttpTestEnabled(app.isPackaged, process.argv),
+      getDiagEndpoint: () => {
+        const load = loadDiagEndpoint(diagConfigPath)
+        return load.status === 'ok' ? load.endpoint : ''
+      },
+      requestFactory: ({ method, url }) =>
+        net.request({
+          method,
+          url,
+          session: officeUpdateSession,
+          useSessionCookies: false,
+          redirect: 'manual'
+        }) as unknown as OfficeHttpRequest,
+      installExecutor: createDefaultInstallExecutor({
+        showItemInFolder: (filePath) => shell.showItemInFolder(filePath),
+        relaunch: () => app.relaunch(),
+        exit: (code) => app.exit(code)
+      }),
+      emitProgress: (event) => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send(PIXEL_CHANNELS.officeUpdateProgress, event)
+        }
+      }
+    })
+    registerOfficeUpdateIpc(ipcMain, {
+      allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
+      service: officeUpdateService
+    })
+    app.on('will-quit', () => {
+      officeUpdateService.cleanupTempDir()
+    })
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(buildMenuTemplate({ reload: () => void pixelConnection?.start(), openSettings, showAbout }))
     )

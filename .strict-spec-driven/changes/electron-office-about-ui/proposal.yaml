@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-about-ui
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 在 Electron 像素办公室中落地「关于与更新」设置页 UI（SettingsAboutTab.tsx），将 src/main/office-update.ts 与 src/main/office-dist.ts 接入主进程受控白名单 IPC（不带认证 cookie），并从 scripts/pixel-reachability.mts 待接线名单删除最后 2 项实现待接线彻底清零（2 -> 0）。
+  why:
+    - src/main/office-update.ts 与 src/main/office-dist.ts 是待接线名单中最后 2 个孤立模块，接通后像素办公室具备完整的「关于与更新」页（版本展示、诊断入口、无 cookie 更新检查、流式下载进度、sha256 校验与失败拒绝安装、二次确认安装触发），且全仓待接线名单正式归零。
+scope:
+  in:
+    - 主进程接入 src/main/office-update.ts 与 src/main/office-dist.ts，经受控白名单 IPC 暴露 5 个只读/受控更新接口（officeAboutInfo、officeCheckUpdate、officeDownloadUpdate、officeInstallUpdate、onOfficeUpdateProgress），同步经 delta-tech 更新 pixel-renderer-preload-separate 封闭清单（13 -> 18）
+    - '更新检查与下载强制走 buildIsolatedUpdateFetchInit（credentials: omit，零 cookie，绝不携带 dsh-auth）；下载落临时目录并经 verifyDownloadedFileSha256 校验，sha256 不匹配立即删临时文件并拒绝安装'
+    - SettingsPanel.tsx 新增「关于与更新」页签（SettingsAboutTab.tsx），展示 package.json 版本号、诊断上报入口、检查更新源 latest.json 中当前平台 DSH Office 条目、流式下载进度条、sha256 校验结果与安装二次确认框（测试与取证仅验到确认框即取消，绝不实装）
+    - 从 scripts/pixel-reachability.mts 删除 src/main/office-update.ts 与 src/main/office-dist.ts，断言待接线名单为空（PENDING_WIRING.length === 0）
+    - 本地临时更新服务器 + 生成的 latest.json（含正常包与 sha256 不匹配反例）实跑 e2e 演练并留证 .strict-spec-driven/evidence/electron-office-about-ui/
+  out:
+    - 不做真实自托管更新源演练与打包产物安装冒烟（留给 electron-office-dist-verify）
+    - 绝不实际安装或升级真实服务端或宿主应用，安装动作只验到二次确认框即取消
+    - 不塞入已另记的 L1 小缺陷
+unchanged_behavior:
+  - 既有 13 个正式 preload 接口与 DS-Bot 白名单端点行为不变
+  - 本地设置窗口（settings-window.ts + preload/index.ts）与既有系统设置 3 页签行为不变
+roadmap:
+  milestone: electron-office-remediation
+  planned_change: electron-office-about-ui
