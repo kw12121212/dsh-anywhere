@@ -1232,6 +1232,350 @@ export const TOOLS_STRINGS: Record<'zh' | 'en', ToolsStrings> = {
   }
 }
 
+export interface SettingsStrings {
+  openSettings: string
+  settingsTitle: string
+  closePanel: string
+  readOnlyBanner: string
+  tabModels: string
+  tabIntegrations: string
+  tabPrefs: string
+  save: string
+  cancel: string
+  confirm: string
+  delete: string
+  refresh: string
+  add: string
+  // Models & Capabilities
+  providersHeading: string
+  addProvider: string
+  providerIdLabel: string
+  providerNameLabel: string
+  providerBaseUrlLabel: string
+  providerApiKeyLabel: string
+  providerKeyPlaceholder: string
+  setKeyBtn: string
+  clearKeyBtn: string
+  fetchModelsBtn: string
+  saveModelsBtn: string
+  removeProviderConfirm: string
+  localRouteTag: string
+  invalidApiKey: string
+  capabilitiesHeading: string
+  addCapability: string
+  capNameLabel: string
+  capKindLabel: string
+  capDescLabel: string
+  capTransportLabel: string
+  capCommandLabel: string
+  capUrlLabel: string
+  capContentLabel: string
+  capEnvHeadersWarning: string
+  capEnvHeadersIncomplete: string
+  capEnvHeadersPlaceholderError: string
+  capApproveBtn: string
+  capAttachBtn: string
+  capDetachBtn: string
+  capDeleteConfirm: string
+  capInvalidName: string
+  // Integrations & Usage
+  imHeading: string
+  imAddBtn: string
+  imPlatformLabel: string
+  imBotLabel: string
+  imSecretFieldLabel: string
+  imRemoveConfirm: string
+  schedulesHeading: string
+  scheduleAddBtn: string
+  scheduleTitleLabel: string
+  schedulePromptLabel: string
+  schedulePauseBtn: string
+  scheduleResumeBtn: string
+  scheduleDeleteConfirm: string
+  usageHeading: string
+  usageTotalTokens: string
+  usageShownInput: string
+  usageCacheHitRate: string
+  secretsHeading: string
+  secretAddBtn: string
+  secretNameLabel: string
+  secretPurposeLabel: string
+  secretValueLabel: string
+  secretExternalBadge: string
+  secretDeleteConfirm: string
+  connectorsHeading: string
+  connectorConnectBtn: string
+  connectorCopyCodeBtn: string
+  connectorClearCodeBtn: string
+  connectorImportScanBtn: string
+  connectorRemoveConfirm: string
+  mailHeading: string
+  mailAddBtn: string
+  mailAddressLabel: string
+  mailPasswordLabel: string
+  mailRemoveConfirm: string
+  // Prefs, Sections & About
+  prefsHeading: string
+  themeLabel: string
+  layoutLabel: string
+  motionLabel: string
+  enterToSendLabel: string
+  autoRecallLabel: string
+  bgAfterSecLabel: string
+  memLimitGroupLabel: string
+  memLimitBotLabel: string
+  memLimitTeamLabel: string
+  invalidRangeError: string
+  noChangesHint: string
+  sectionsHeading: string
+  sectionAddBtn: string
+  sectionNameLabel: string
+  sectionDeleteConfirm: string
+  localHeading: string
+  appearanceLabel: string
+  languageLabel: string
+  aboutHeading: string
+  aboutCurrentVersion: string
+  aboutLatestVersion: string
+  aboutUpdateBtn: string
+  aboutDshUpdateBtn: string
+  aboutUpdateConfirm: string
+  diagnosticsHeading: string
+  diagnosticsRefreshBtn: string
+  diagnosticsClearBtn: string
+  diagnosticsClearConfirm: string
+  // Chat direct-jump buttons
+  openModelsSettings: string
+  openConnectorsSettings: string
+}
+
+export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
+  zh: {
+    openSettings: '系统设置',
+    settingsTitle: '系统设置',
+    closePanel: '关闭系统设置',
+    readOnlyBanner: '此 DSH 为只读：所有远端写入口已禁用，仅本机外观与语言可切换',
+    tabModels: '模型与能力库',
+    tabIntegrations: '集成与用量',
+    tabPrefs: '偏好与关于',
+    save: '保存',
+    cancel: '取消',
+    confirm: '确认',
+    delete: '删除',
+    refresh: '刷新',
+    add: '新增',
+    providersHeading: '模型服务商',
+    addProvider: '新增服务商',
+    providerIdLabel: '服务商 ID',
+    providerNameLabel: '显示名称',
+    providerBaseUrlLabel: 'Base URL',
+    providerApiKeyLabel: 'API Key',
+    providerKeyPlaceholder: '输入新 API Key（提交后清空不回显）',
+    setKeyBtn: '保存密钥',
+    clearKeyBtn: '清除密钥',
+    fetchModelsBtn: '拉取模型',
+    saveModelsBtn: '保存模型列表',
+    removeProviderConfirm: '确认删除该服务商？此操作不可逆。',
+    localRouteTag: '本地路由',
+    invalidApiKey: 'API Key 格式无效（须为非空可见 ASCII、无引号、非 NAME=value）',
+    capabilitiesHeading: '能力库（MCP / 技能 / 能力包）',
+    addCapability: '新增能力',
+    capNameLabel: '能力名称',
+    capKindLabel: '类型',
+    capDescLabel: '说明',
+    capTransportLabel: '传输方式',
+    capCommandLabel: '启动命令',
+    capUrlLabel: '服务 URL',
+    capContentLabel: '技能正文',
+    capEnvHeadersWarning: '保存会替换全部环境变量和请求头（支持 $DSH_SECRET_<NAME> 引用），请全量重填所有既有键',
+    capEnvHeadersIncomplete: '存在未重填的既有环境变量或请求头键，已阻止部分提交',
+    capEnvHeadersPlaceholderError: '环境变量或请求头中不得包含占位文字「已设置」',
+    capApproveBtn: '批准',
+    capAttachBtn: '挂载',
+    capDetachBtn: '卸载',
+    capDeleteConfirm: '确认删除该能力？此操作不可逆。',
+    capInvalidName: '能力名称无效（仅小写字母/数字/连字符，最多 32 字符且非保留名）',
+    imHeading: 'IM 接入',
+    imAddBtn: '新增 IM',
+    imPlatformLabel: '平台',
+    imBotLabel: '绑定 Bot',
+    imSecretFieldLabel: '凭据 / Token',
+    imRemoveConfirm: '确认移除该 IM 接入？',
+    schedulesHeading: '定时日程',
+    scheduleAddBtn: '新建日程',
+    scheduleTitleLabel: '标题',
+    schedulePromptLabel: '提示词',
+    schedulePauseBtn: '暂停',
+    scheduleResumeBtn: '恢复',
+    scheduleDeleteConfirm: '确认删除该定时日程？',
+    usageHeading: '用量统计',
+    usageTotalTokens: '总 Token',
+    usageShownInput: '显示输入',
+    usageCacheHitRate: '缓存命中率',
+    secretsHeading: '密钥管理',
+    secretAddBtn: '新增密钥',
+    secretNameLabel: '密钥名',
+    secretPurposeLabel: '用途',
+    secretValueLabel: '密钥值',
+    secretExternalBadge: '外部密钥（只读）',
+    secretDeleteConfirm: '确认删除该密钥？',
+    connectorsHeading: '连接器',
+    connectorConnectBtn: '连接',
+    connectorCopyCodeBtn: '复制设备码',
+    connectorClearCodeBtn: '清理剪贴板',
+    connectorImportScanBtn: '扫描导入',
+    connectorRemoveConfirm: '确认移除该连接器？',
+    mailHeading: '邮箱管理',
+    mailAddBtn: '新增邮箱',
+    mailAddressLabel: '邮箱地址',
+    mailPasswordLabel: '密码 / 授权码',
+    mailRemoveConfirm: '确认移除该邮箱账号？',
+    prefsHeading: '团队偏好',
+    themeLabel: '主题',
+    layoutLabel: '布局',
+    motionLabel: '动效',
+    enterToSendLabel: '回车发送',
+    autoRecallLabel: '自动召回记忆',
+    bgAfterSecLabel: '转后台秒数（0–600）',
+    memLimitGroupLabel: '群记忆上限（1000–200000）',
+    memLimitBotLabel: 'Bot 记忆上限（1000–200000）',
+    memLimitTeamLabel: '团队记忆上限（1000–200000）',
+    invalidRangeError: '数值超出允许范围',
+    noChangesHint: '当前没有改动',
+    sectionsHeading: '分组（楼层）管理',
+    sectionAddBtn: '新建分组',
+    sectionNameLabel: '分组名',
+    sectionDeleteConfirm: '确认删除该分组？',
+    localHeading: '本机外观与语言',
+    appearanceLabel: '外观',
+    languageLabel: '界面语言',
+    aboutHeading: '关于 DS Bot',
+    aboutCurrentVersion: '当前版本',
+    aboutLatestVersion: '最新版本',
+    aboutUpdateBtn: '安装 DS Bot 更新',
+    aboutDshUpdateBtn: '安装 DSH 更新',
+    aboutUpdateConfirm: '确认在远端安装更新？安装过程会重启服务。',
+    diagnosticsHeading: '诊断日志',
+    diagnosticsRefreshBtn: '刷新诊断',
+    diagnosticsClearBtn: '清空诊断',
+    diagnosticsClearConfirm: '确认清空远端诊断日志？',
+    openModelsSettings: '前往模型与能力库设置',
+    openConnectorsSettings: '前往连接器设置'
+  },
+  en: {
+    openSettings: 'Settings',
+    settingsTitle: 'System Settings',
+    closePanel: 'Close settings',
+    readOnlyBanner: 'This DSH host is read-only: remote writes are disabled, local appearance and language remain available',
+    tabModels: 'Models & Capabilities',
+    tabIntegrations: 'Integrations & Usage',
+    tabPrefs: 'Preferences & About',
+    save: 'Save',
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+    delete: 'Delete',
+    refresh: 'Refresh',
+    add: 'Add',
+    providersHeading: 'Model Providers',
+    addProvider: 'Add Provider',
+    providerIdLabel: 'Provider ID',
+    providerNameLabel: 'Display Name',
+    providerBaseUrlLabel: 'Base URL',
+    providerApiKeyLabel: 'API Key',
+    providerKeyPlaceholder: 'Enter new API Key (cleared after submit)',
+    setKeyBtn: 'Save Key',
+    clearKeyBtn: 'Clear Key',
+    fetchModelsBtn: 'Fetch Models',
+    saveModelsBtn: 'Save Models',
+    removeProviderConfirm: 'Remove this provider? This cannot be undone.',
+    localRouteTag: 'Local route',
+    invalidApiKey: 'Invalid API Key (must be non-empty printable ASCII without quotes or NAME=value)',
+    capabilitiesHeading: 'Capabilities (MCP / Skills / Packs)',
+    addCapability: 'Add Capability',
+    capNameLabel: 'Name',
+    capKindLabel: 'Kind',
+    capDescLabel: 'Description',
+    capTransportLabel: 'Transport',
+    capCommandLabel: 'Command',
+    capUrlLabel: 'URL',
+    capContentLabel: 'Skill Content',
+    capEnvHeadersWarning: 'Saving replaces all env and headers ($DSH_SECRET_<NAME> supported); refill all existing keys',
+    capEnvHeadersIncomplete: 'Some existing env or header keys were not refilled; partial submit blocked',
+    capEnvHeadersPlaceholderError: 'Placeholder value must not be submitted in env or headers',
+    capApproveBtn: 'Approve',
+    capAttachBtn: 'Attach',
+    capDetachBtn: 'Detach',
+    capDeleteConfirm: 'Delete this capability? This cannot be undone.',
+    capInvalidName: 'Invalid capability name (lowercase alphanumeric/hyphens, <= 32 chars, not reserved)',
+    imHeading: 'IM Integrations',
+    imAddBtn: 'Add IM',
+    imPlatformLabel: 'Platform',
+    imBotLabel: 'Bot',
+    imSecretFieldLabel: 'Token / Secret',
+    imRemoveConfirm: 'Remove this IM integration?',
+    schedulesHeading: 'Schedules',
+    scheduleAddBtn: 'Add Schedule',
+    scheduleTitleLabel: 'Title',
+    schedulePromptLabel: 'Prompt',
+    schedulePauseBtn: 'Pause',
+    scheduleResumeBtn: 'Resume',
+    scheduleDeleteConfirm: 'Delete this schedule?',
+    usageHeading: 'Usage',
+    usageTotalTokens: 'Total Tokens',
+    usageShownInput: 'Shown Input',
+    usageCacheHitRate: 'Cache Hit Rate',
+    secretsHeading: 'Secrets',
+    secretAddBtn: 'Add Secret',
+    secretNameLabel: 'Name',
+    secretPurposeLabel: 'Purpose',
+    secretValueLabel: 'Value',
+    secretExternalBadge: 'External (read-only)',
+    secretDeleteConfirm: 'Delete this secret?',
+    connectorsHeading: 'Connectors',
+    connectorConnectBtn: 'Connect',
+    connectorCopyCodeBtn: 'Copy Device Code',
+    connectorClearCodeBtn: 'Clear Clipboard',
+    connectorImportScanBtn: 'Scan Import',
+    connectorRemoveConfirm: 'Remove this connector?',
+    mailHeading: 'Mail',
+    mailAddBtn: 'Add Mail Account',
+    mailAddressLabel: 'Address',
+    mailPasswordLabel: 'Password / App Token',
+    mailRemoveConfirm: 'Remove this mail account?',
+    prefsHeading: 'Team Preferences',
+    themeLabel: 'Theme',
+    layoutLabel: 'Layout',
+    motionLabel: 'Motion',
+    enterToSendLabel: 'Enter to send',
+    autoRecallLabel: 'Memory auto-recall',
+    bgAfterSecLabel: 'Background after (0-600s)',
+    memLimitGroupLabel: 'Group memory limit (1000-200000)',
+    memLimitBotLabel: 'Bot memory limit (1000-200000)',
+    memLimitTeamLabel: 'Team memory limit (1000-200000)',
+    invalidRangeError: 'Value out of range',
+    noChangesHint: 'No changes to save',
+    sectionsHeading: 'Sections (Floors)',
+    sectionAddBtn: 'Add Section',
+    sectionNameLabel: 'Section Name',
+    sectionDeleteConfirm: 'Delete this section?',
+    localHeading: 'Local Appearance & Language',
+    appearanceLabel: 'Appearance',
+    languageLabel: 'Language',
+    aboutHeading: 'About DS Bot',
+    aboutCurrentVersion: 'Current Version',
+    aboutLatestVersion: 'Latest Version',
+    aboutUpdateBtn: 'Install DS Bot Update',
+    aboutDshUpdateBtn: 'Install DSH Update',
+    aboutUpdateConfirm: 'Install remote update? This will restart the service.',
+    diagnosticsHeading: 'Diagnostics',
+    diagnosticsRefreshBtn: 'Refresh Diagnostics',
+    diagnosticsClearBtn: 'Clear Diagnostics',
+    diagnosticsClearConfirm: 'Clear remote diagnostics logs?',
+    openModelsSettings: 'Open Models & Capabilities Settings',
+    openConnectorsSettings: 'Open Connectors Settings'
+  }
+}
+
 /** 按 tech 登记的结构化 code + reason 映射双语可读文案（bot/internal 只显通用错误，绝不回显原始 message）。 */
 export function formatManageError(
   lang: 'zh' | 'en',

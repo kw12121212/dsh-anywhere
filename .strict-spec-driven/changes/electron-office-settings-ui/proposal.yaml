@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-settings-ui
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 在 Electron 像素办公室中落地系统设置面板（SettingsPanel），接入 settings-models.ts、settings-integrations.ts 与 settings-prefs.ts 三个已实现纯逻辑模块，补齐主进程只读快照 9 个设置字段外发与写后静默刷新，接线聊天区模型失败修复卡与连接器请求卡的直达按钮，并从 scripts/pixel-reachability.mts 待接线名单移除这 3 个文件（待接线 6 -> 3）。
+    - 在 Electron 像素办公室中落地系统设置面板（SettingsPanel），接入 settings-models.ts、settings-integrations.ts 与 settings-prefs.ts 三个已实现纯逻辑模块，补齐主进程只读快照 8 个设置字段外发（其中 capabilities 经 env/headers 脱敏投影）、IPC 嵌套负载与 secret-set 参数白名单、写后静默刷新，接线聊天区模型失败修复卡与连接器请求卡的直达按钮，并从 scripts/pixel-reachability.mts 待接线名单移除这 3 个文件（待接线 6 -> 3）。
+  why:
+    - 三个 settings 逻辑模块已通过单测但未接入生产入口，系统设置功能在像素办公室中不可达，阻塞后续 cutover-finish 删除远程外壳。接通后管理与设置类全部在像素办公室可用。
+scope:
+  in:
+    - 模型与能力库设置页（服务商增删、API Key 密码框不回显不写日志、远端模型拉取与 0.4.3 Unknown endpoint 回退 provider-save、能力库编辑/批准/删除/按 Bot 挂载；模型失败修复卡直达按钮接线）
+    - 集成设置页（IM 接入、定时日程、矢量 SVG 用量图表、密钥管理与外部密钥只读、连接器与设备码剪贴板、邮箱管理；连接器请求卡直达连接器页）
+    - 偏好与关于页（团队偏好、分组即楼层新建/重命名/排序/删除、本机外观与语言、关于 DS Bot 远端版本比对/更新安装二次确认/诊断日志）
+    - Shell.tsx 顶栏入口与 Ctrl/Cmd+Shift+S 快捷键，及 scripts/pixel-reachability.mts 待接线名单删除上述 3 项（6 -> 3）
+    - 主进程 pixel-readonly.ts TEAM_FIELD_ALLOWLIST 补 8 个只读设置字段（capabilities 经 env/headers 脱敏投影，及 capabilityStatuses、im、imStatus、secrets、secretStore、connectors、prefs）、pixel-ipc.ts 补嵌套负载白名单/长度上限与 settings 写后刷新、consumed-endpoints.json 补 secret-set 的 name/purpose/scope 键
+  out:
+    - 不删除远程外壳与不接入 legacy-import.ts（留给 electron-office-cutover-finish）
+    - 不接入 office-update.ts 与 office-dist.ts（留给 electron-office-about-ui）
+    - 不塞入已登记的 L1 小缺陷（聊天实时刷新、buildNeedsYou、面包屑、kind=answer 空行、握手端点拒绝、set-main、不稳定测试）
+    - 真实 0.4.7 远端绝不修改生产服务商/IM/密钥，关于 DS Bot 更新安装只验到确认框即取消、绝不实装
+unchanged_behavior:
+  - 既有 13 个正式 preload 暴露面不变，不新增 IPC 通道
+  - 既有连接设置窗口（CmdOrCtrl+,）与 src/preload/index.ts 保持不变
+  - 既有聊天、Bot/群/Agent/记忆/浏览器管理面板行为与快捷键（Ctrl/Cmd+K/1/Shift+B/A/M/J）保持不变
+roadmap:
+  milestone: electron-office-remediation
+  planned_change: electron-office-settings-ui

@@ -41,6 +41,16 @@ export const TEAM_FIELD_ALLOWLIST = [
   'privateArchives',
   // 浏览器桌面通道门控（electron-office-manage-tools-ui，已登记进 scene-read-fields）
   'browser',
+  // 系统设置只读字段（electron-office-settings-ui，已登记进 scene-read-fields；不含不存在的 state.version；
+  // capabilities 经 projectCapabilities 投影脱敏，MCP env/headers 只保留键名，值统一替换为占位）
+  'capabilities',
+  'capabilityStatuses',
+  'im',
+  'imStatus',
+  'secrets',
+  'secretStore',
+  'connectors',
+  'prefs',
   'views',
   'imageLimits',
   'inbox',
@@ -53,6 +63,50 @@ export const TEAM_FIELD_ALLOWLIST = [
   'notices'
 ] as const
 
+export const CAPABILITY_SECRET_PLACEHOLDER = '[SET]'
+
+function redactStringMap(raw: unknown): Record<string, string> | unknown {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return raw
+  const out: Record<string, string> = {}
+  for (const key of Object.keys(raw as Record<string, unknown>)) {
+    out[key] = CAPABILITY_SECRET_PLACEHOLDER
+  }
+  return out
+}
+
+function projectCapabilityItem(item: unknown): unknown {
+  if (typeof item !== 'object' || item === null || Array.isArray(item)) return item
+  const src = item as Record<string, unknown>
+  if (!('env' in src) && !('headers' in src)) return src
+  const copy: Record<string, unknown> = { ...src }
+  if ('env' in copy && copy['env'] !== undefined && copy['env'] !== null) {
+    copy['env'] = redactStringMap(copy['env'])
+  }
+  if ('headers' in copy && copy['headers'] !== undefined && copy['headers'] !== null) {
+    copy['headers'] = redactStringMap(copy['headers'])
+  }
+  return copy
+}
+
+// capabilities 脱敏投影：保留结构与键名，MCP 条目的 env / headers 值统一替换为占位，绝不外发明文或落盘离线 sqlite。
+export function projectCapabilities(raw: unknown): unknown {
+  if (Array.isArray(raw)) {
+    return raw.map(projectCapabilityItem)
+  }
+  if (typeof raw === 'object' && raw !== null) {
+    const out: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (Array.isArray(v)) {
+        out[k] = v.map(projectCapabilityItem)
+      } else {
+        out[k] = projectCapabilityItem(v)
+      }
+    }
+    return out
+  }
+  return raw
+}
+
 export function teamPayload(state: unknown): Record<string, unknown> {
   if (typeof state !== 'object' || state === null || Array.isArray(state)) {
     return {}
@@ -61,7 +115,7 @@ export function teamPayload(state: unknown): Record<string, unknown> {
   const out: Record<string, unknown> = {}
   for (const key of TEAM_FIELD_ALLOWLIST) {
     if (key in src && src[key] !== undefined) {
-      out[key] = src[key]
+      out[key] = key === 'capabilities' ? projectCapabilities(src[key]) : src[key]
     }
   }
   return out

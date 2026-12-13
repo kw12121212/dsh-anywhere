@@ -12,11 +12,12 @@ import { buildControlModel, buildDockModel } from './approvals'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
 import { canSteerWhenBusy, decodeImageLimits } from './chat-interaction'
-import { APPROVAL_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SHELL_STRINGS, TOOLS_STRINGS } from './i18n'
+import { APPROVAL_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SETTINGS_STRINGS, SHELL_STRINGS, TOOLS_STRINGS } from './i18n'
 import { ManageAgentsPanel } from './ManageAgentsPanel'
 import { ManageBotsPanel } from './ManageBotsPanel'
 import { ManageBrowserPanel } from './ManageBrowserPanel'
 import { ManageMemoryPanel } from './ManageMemoryPanel'
+import { SettingsPanel, type SettingsTab } from './SettingsPanel'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
@@ -65,14 +66,18 @@ export function shellControl(): ShellControl | null {
   return control
 }
 
-type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser'
+type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
-export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps): preact.JSX.Element {
+export function Shell({ lang: propLang, platform, team, online, atlas, spec }: ShellProps): preact.JSX.Element {
+  const [langOverride, setLangOverride] = useState<Lang | null>(null)
+  const lang: Lang = langOverride ?? propLang
   const s = SHELL_STRINGS[lang]
   const [nav, setNav] = useState<NavState>(initialNav)
   const [panel, setPanel] = useState<Panel>('none')
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>('models')
+  const [settingsIntSection, setSettingsIntSection] = useState<'im' | 'schedules' | 'usage' | 'secrets' | 'connectors' | 'mail' | undefined>(undefined)
   const [roomObjectTab, setRoomObjectTab] = useState<RoomObjectTab | null>(null)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<PixelNotice[]>([])
@@ -210,6 +215,11 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
           e.preventDefault()
           setPanel('manage-browser')
         }
+      } else if (e.key.toLowerCase() === 's' && e[mod] && e.shiftKey) {
+        e.preventDefault()
+        setSettingsTab('models')
+        setSettingsIntSection(undefined)
+        setPanel('settings')
       } else if (e.key === 'Escape') {
         setPanel('none')
       }
@@ -378,6 +388,18 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
               {TOOLS_STRINGS[lang].openBrowser}
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsTab('models')
+              setSettingsIntSection(undefined)
+              setPanel('settings')
+            }}
+            data-testid="open-settings"
+            title={shortcutFor(platform, 'shift+s')}
+          >
+            {SETTINGS_STRINGS[lang].openSettings}
+          </button>
           <button type="button" onClick={() => setPanel('offline')} data-testid="open-offline" title={s.offlinePanelTitle}>
             {s.offlinePanelTitle}
           </button>
@@ -504,6 +526,11 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
                     onSoundEvent={(event) => {
                       soundRef.current.play(event)
                     }}
+                    onOpenSettings={(tab, section) => {
+                      setSettingsTab(tab)
+                      setSettingsIntSection(section)
+                      setPanel('settings')
+                    }}
                   />
                   <ChatPanel
                     lang={lang}
@@ -625,6 +652,18 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
           initialBotId={currentBot?.id}
           online={online}
           readOnly={readOnly}
+          onClose={() => setPanel('none')}
+        />
+      )}
+
+      {panel === 'settings' && (
+        <SettingsPanel
+          lang={lang}
+          team={team}
+          readOnly={readOnly}
+          initialTab={settingsTab}
+          initialIntegrationSection={settingsIntSection}
+          onLanguageChange={(next) => setLangOverride(next === 'en' ? 'en' : next === 'zh-CN' ? 'zh' : null)}
           onClose={() => setPanel('none')}
         />
       )}

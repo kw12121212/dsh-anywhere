@@ -120,6 +120,142 @@ function isAvatarImportItems(value: unknown): boolean {
   )
 }
 
+// —— 系统设置嵌套负载逐键形态校验（settings-nested-ipc-limits） ——
+const MAX_PROVIDER_MODELS_COUNT = 500
+const MAX_PROVIDER_MODELS_BYTES = 256 * 1024
+const MAX_PROVIDER_PATCH_BYTES = 64 * 1024
+const MAX_CAPABILITY_MAP_BYTES = 16 * 1024
+const MAX_CAPABILITY_CONTENT_BYTES = 128 * 1024
+const MAX_IM_FIELDS_BYTES = 16 * 1024
+const MAX_SCHEDULE_WHEN_BYTES = 4 * 1024
+const MAX_CONNECTOR_NESTED_BYTES = 16 * 1024
+const MAX_CONNECTOR_IMPORT_BYTES = 32 * 1024
+const MAX_MEMORY_LIMITS_BYTES = 4 * 1024
+
+const PROVIDER_MODEL_KEYS = new Set([
+  'id',
+  'name',
+  'api',
+  'context',
+  'maxOutput',
+  'input',
+  'reasoning',
+  'reasoningEfforts',
+  'defaultReasoningEffort',
+  'cost'
+])
+const PROVIDER_MODEL_COST_KEYS = new Set(['input', 'output', 'cacheRead', 'cacheWrite'])
+const PROVIDER_PATCH_KEYS = new Set(['name', 'baseURL', 'api', 'models', 'env', 'headers', 'defaultModel', 'enabled'])
+const SCHEDULE_WHEN_KEYS = new Set(['kind', 'rrule', 'at', 'every', 'cron', 'tz', 'timeZone', 'hour', 'minute', 'days'])
+const CONNECTOR_OAUTH_KEYS = new Set(['clientId', 'clientSecret', 'authUrl', 'tokenUrl', 'scopes', 'scope', 'redirectUri'])
+const CONNECTOR_IMPORT_ITEM_KEYS = new Set(['id', 'name', 'url', 'transport', 'command', 'args', 'headers', 'env', 'source', 'kind'])
+const MEMORY_LIMIT_SCOPES = new Set(['group', 'bot', 'team'])
+
+function isStringMap(value: unknown, maxBytes: number): boolean {
+  if (!isPlainObject(value)) return false
+  for (const v of Object.values(value)) {
+    if (typeof v !== 'string') return false
+  }
+  return JSON.stringify(value).length <= maxBytes
+}
+
+function isProviderModelItem(value: unknown): boolean {
+  if (!isPlainObject(value)) return false
+  for (const key of Object.keys(value)) {
+    if (!PROVIDER_MODEL_KEYS.has(key)) return false
+  }
+  if (typeof value['id'] !== 'string' || value['id'].length === 0) return false
+  if (value['name'] !== undefined && typeof value['name'] !== 'string') return false
+  if (value['api'] !== undefined && typeof value['api'] !== 'string') return false
+  if (value['context'] !== undefined && !(typeof value['context'] === 'number' && Number.isFinite(value['context']))) return false
+  if (value['maxOutput'] !== undefined && !(typeof value['maxOutput'] === 'number' && Number.isFinite(value['maxOutput']))) return false
+  if (value['input'] !== undefined && !isStringArray(value['input'])) return false
+  if (value['reasoning'] !== undefined && typeof value['reasoning'] !== 'boolean') return false
+  if (value['reasoningEfforts'] !== undefined && !isStringArray(value['reasoningEfforts'])) return false
+  if (value['defaultReasoningEffort'] !== undefined && typeof value['defaultReasoningEffort'] !== 'string') return false
+  if (value['cost'] !== undefined) {
+    if (!isPlainObject(value['cost'])) return false
+    for (const [ck, cv] of Object.entries(value['cost'])) {
+      if (!PROVIDER_MODEL_COST_KEYS.has(ck) || typeof cv !== 'number' || !Number.isFinite(cv)) return false
+    }
+  }
+  return true
+}
+
+function isProviderModelsList(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length > MAX_PROVIDER_MODELS_COUNT) return false
+  if (!value.every(isProviderModelItem)) return false
+  return JSON.stringify(value).length <= MAX_PROVIDER_MODELS_BYTES
+}
+
+function isProviderPatch(value: unknown): boolean {
+  if (!isPlainObject(value)) return false
+  for (const key of Object.keys(value)) {
+    if (!PROVIDER_PATCH_KEYS.has(key)) return false
+  }
+  if (value['name'] !== undefined && typeof value['name'] !== 'string') return false
+  if (value['baseURL'] !== undefined && typeof value['baseURL'] !== 'string') return false
+  if (value['api'] !== undefined && typeof value['api'] !== 'string') return false
+  if (value['defaultModel'] !== undefined && value['defaultModel'] !== null && typeof value['defaultModel'] !== 'string') return false
+  if (value['enabled'] !== undefined && typeof value['enabled'] !== 'boolean') return false
+  if (value['models'] !== undefined && !isProviderModelsList(value['models'])) return false
+  if (value['env'] !== undefined && !isStringMap(value['env'], MAX_CAPABILITY_MAP_BYTES)) return false
+  if (value['headers'] !== undefined && !isStringMap(value['headers'], MAX_CAPABILITY_MAP_BYTES)) return false
+  return JSON.stringify(value).length <= MAX_PROVIDER_PATCH_BYTES
+}
+
+function isScheduleWhen(value: unknown): boolean {
+  if (!isPlainObject(value)) return false
+  for (const [k, v] of Object.entries(value)) {
+    if (!SCHEDULE_WHEN_KEYS.has(k)) return false
+    if (!isPrimitiveOrList(v)) return false
+  }
+  return JSON.stringify(value).length <= MAX_SCHEDULE_WHEN_BYTES
+}
+
+function isConnectorOAuth(value: unknown): boolean {
+  if (!isPlainObject(value)) return false
+  for (const [k, v] of Object.entries(value)) {
+    if (!CONNECTOR_OAUTH_KEYS.has(k)) return false
+    if (k === 'scopes') {
+      if (!isStringArray(v)) return false
+    } else if (typeof v !== 'string') {
+      return false
+    }
+  }
+  return JSON.stringify(value).length <= MAX_CONNECTOR_NESTED_BYTES
+}
+
+function isConnectorImportItems(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length === 0 || value.length > 200) return false
+  for (const item of value) {
+    if (!isPlainObject(item)) return false
+    for (const key of Object.keys(item)) {
+      if (!CONNECTOR_IMPORT_ITEM_KEYS.has(key)) return false
+    }
+    if (typeof item['name'] !== 'string' || item['name'].length === 0) return false
+    if (item['id'] !== undefined && typeof item['id'] !== 'string') return false
+    if (item['url'] !== undefined && typeof item['url'] !== 'string') return false
+    if (item['transport'] !== undefined && typeof item['transport'] !== 'string') return false
+    if (item['command'] !== undefined && typeof item['command'] !== 'string') return false
+    if (item['source'] !== undefined && typeof item['source'] !== 'string') return false
+    if (item['kind'] !== undefined && typeof item['kind'] !== 'string') return false
+    if (item['args'] !== undefined && !isStringArray(item['args'])) return false
+    if (item['headers'] !== undefined && !isStringMap(item['headers'], MAX_CONNECTOR_NESTED_BYTES)) return false
+    if (item['env'] !== undefined && !isStringMap(item['env'], MAX_CONNECTOR_NESTED_BYTES)) return false
+  }
+  return JSON.stringify(value).length <= MAX_CONNECTOR_IMPORT_BYTES
+}
+
+function isMemoryLimitsMap(value: unknown): boolean {
+  if (!isPlainObject(value)) return false
+  for (const [k, v] of Object.entries(value)) {
+    if (!MEMORY_LIMIT_SCOPES.has(k)) return false
+    if (typeof v !== 'number' || !Number.isInteger(v)) return false
+  }
+  return JSON.stringify(value).length <= MAX_MEMORY_LIMITS_BYTES
+}
+
 // update-bot.avatar：null 清除，或 {shape?, image}（image 必填且非空，放宽至 MAX_AVATAR_DATA_URL_CHARS）。
 function isUpdateBotAvatar(value: unknown): boolean {
   if (value === null) return true
@@ -166,24 +302,72 @@ const NESTED_FIELDS: ReadonlyMap<string, ReadonlyMap<string, (value: unknown) =>
   ['avatar-import', new Map([['items', isAvatarImportItems]])],
   ['update-bot', new Map([['avatar', isUpdateBotAvatar]])],
   ['update-room', new Map([['avatar', isUpdateRoomAvatar]])],
-  ['create-bot', new Map([['avatar', isCreateBotAvatar]])]
+  ['create-bot', new Map([['avatar', isCreateBotAvatar]])],
+  ['provider-add', new Map([['models', isProviderModelsList]])],
+  ['provider-models-save', new Map([['models', isProviderModelsList]])],
+  ['provider-save', new Map([['patch', isProviderPatch]])],
+  [
+    'capability-save',
+    new Map<string, (value: unknown) => boolean>([
+      ['env', (v) => isStringMap(v, MAX_CAPABILITY_MAP_BYTES)],
+      ['headers', (v) => isStringMap(v, MAX_CAPABILITY_MAP_BYTES)],
+      ['content', (v) => typeof v === 'string' && v.length <= MAX_CAPABILITY_CONTENT_BYTES]
+    ])
+  ],
+  ['im-add', new Map([['fields', (v: unknown) => isStringMap(v, MAX_IM_FIELDS_BYTES)]])],
+  ['im-update', new Map([['fields', (v: unknown) => isStringMap(v, MAX_IM_FIELDS_BYTES)]])],
+  ['schedule-create', new Map([['when', isScheduleWhen]])],
+  [
+    'connector-add',
+    new Map<string, (value: unknown) => boolean>([
+      ['headers', (v) => isStringMap(v, MAX_CONNECTOR_NESTED_BYTES)],
+      ['env', (v) => isStringMap(v, MAX_CONNECTOR_NESTED_BYTES)],
+      ['oauth', isConnectorOAuth]
+    ])
+  ],
+  ['connector-import', new Map([['items', isConnectorImportItems]])],
+  ['set-prefs', new Map([['memoryLimits', isMemoryLimitsMap]])]
 ])
 
-// 提取头像负载中允许放宽的单个 image 字段长度（用于从总长度中扣除，确保其余字段仍受 4096 约束）。
-function avatarImageExtraLength(endpoint: string, payload: Record<string, unknown>): number {
+const RELAXED_NESTED_ENDPOINTS = new Set([
+  'provider-add',
+  'provider-models-save',
+  'provider-save',
+  'capability-save',
+  'im-add',
+  'im-update',
+  'schedule-create',
+  'connector-add',
+  'connector-import',
+  'set-prefs'
+])
+
+// 提取已单独校验上限的嵌套/放宽字段长度，从总长度中扣除，确保其余非白名单键仍严格受 4096 字符上限约束。
+function extraAllowedLength(endpoint: string, payload: Record<string, unknown>): number {
+  let extra = 0
   if (endpoint === 'avatar-import' && Array.isArray(payload['items']) && payload['items'].length === 1) {
     const first = payload['items'][0]
     if (isPlainObject(first) && typeof first['image'] === 'string') {
-      return JSON.stringify(first['image']).length
+      extra += JSON.stringify(first['image']).length
     }
   }
   if ((endpoint === 'update-bot' || endpoint === 'update-room') && isPlainObject(payload['avatar'])) {
     const img = payload['avatar']['image']
     if (typeof img === 'string') {
-      return JSON.stringify(img).length
+      extra += JSON.stringify(img).length
     }
   }
-  return 0
+  if (RELAXED_NESTED_ENDPOINTS.has(endpoint)) {
+    const nestedMap = NESTED_FIELDS.get(endpoint)
+    if (nestedMap) {
+      for (const key of nestedMap.keys()) {
+        if (key in payload && payload[key] !== undefined) {
+          extra += JSON.stringify(payload[key]).length
+        }
+      }
+    }
+  }
+  return extra
 }
 
 // validCall 判定一次调用是否在白名单内：端点为可调用（post）登记端点，参数为普通对象且只含允许的键。
@@ -212,7 +396,7 @@ export function validCall(endpoint: unknown, payload: unknown): payload is Recor
   }
   const limit = STAGED_ENDPOINTS.has(entry.endpoint) ? MAX_STAGED_PAYLOAD_LENGTH : MAX_PAYLOAD_LENGTH
   const totalLen = JSON.stringify(payload).length
-  const extra = avatarImageExtraLength(entry.endpoint, payload as Record<string, unknown>)
+  const extra = extraAllowedLength(entry.endpoint, payload as Record<string, unknown>)
   return totalLen - extra <= limit
 }
 
@@ -242,6 +426,38 @@ const REFRESH_AFTER_SUCCESS_ENDPOINTS = new Set([
   'browser-takeover',
   'browser-give-back',
   'browser-stop',
+  // settings 写端点（不含 schedule-* 与 diagnostics-clear）
+  'provider-add',
+  'provider-save',
+  'provider-key',
+  'provider-remove',
+  'provider-models-save',
+  'capability-save',
+  'capability-delete',
+  'capability-approve',
+  'bot-capability',
+  'im-add',
+  'im-update',
+  'im-remove',
+  'im-pair',
+  'im-unpair',
+  'secret-set',
+  'secret-update',
+  'secret-delete',
+  'secret-store',
+  'connector-connect',
+  'connector-sign-in-code',
+  'connector-set',
+  'connector-add',
+  'connector-remove',
+  'connector-import',
+  'mail-account-add',
+  'mail-account-remove',
+  'mail-rule-set',
+  'set-prefs',
+  'section-save',
+  'section-order',
+  'section-delete',
   'models'
 ])
 

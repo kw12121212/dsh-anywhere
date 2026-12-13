@@ -78,6 +78,10 @@ export class FakeDsh {
   ]
   private memoryAskFail = false
   private memoryPinNoMatchOnce = false
+  private providerModelsSaveMode: 'ok' | 'unknown' | 'refused' = 'ok'
+  private schedulesList: { id: string; title: string; prompt: string; paused: boolean }[] = [
+    { id: 'sc-1', title: 'Daily Digest', prompt: 'Summarize', paused: false }
+  ]
   private memoryTidy: { scope: 'own' | 'team' | 'group'; batch: string; at: number; merged: number; moved: number; retired: number; items: unknown[] } | null = null
   private browserFrameValue: { mime: string; data: string; url: string; title: string } = {
     mime: 'image/jpeg',
@@ -92,6 +96,10 @@ export class FakeDsh {
 
   setMemoryPinNoMatchOnce(enable: boolean): void {
     this.memoryPinNoMatchOnce = enable
+  }
+
+  setProviderModelsSaveMode(mode: 'ok' | 'unknown' | 'refused'): void {
+    this.providerModelsSaveMode = mode
   }
 
   setCapabilities(caps: string[] | null): void {
@@ -788,6 +796,59 @@ export class FakeDsh {
       case 'browser-give-back':
       case 'browser-stop':
         return { ok: true, value: { ok: true } }
+      case 'providers':
+        return { ok: true, value: { providers: [{ id: 'deepseek', name: 'DeepSeek', hasKey: true }], revision: 2 } }
+      case 'provider-models':
+        return { ok: true, value: { models: [{ id: 'deepseek-chat', name: 'DeepSeek Chat' }] } }
+      case 'provider-models-save':
+        if (this.providerModelsSaveMode === 'unknown') {
+          return { ok: false, error: { code: 'bot/not-found', message: 'Unknown endpoint', details: {} } }
+        }
+        if (this.providerModelsSaveMode === 'refused') {
+          return { ok: false, error: { code: 'bot/refused', message: 'Denied', details: {} } }
+        }
+        return { ok: true, value: { ok: true } }
+      case 'provider-add':
+      case 'provider-save':
+      case 'provider-key':
+      case 'provider-remove':
+      case 'capability-save':
+      case 'capability-delete':
+      case 'capability-approve':
+      case 'bot-capability':
+      case 'im-add':
+      case 'im-remove':
+      case 'secret-set':
+      case 'secret-delete':
+      case 'connector-connect':
+      case 'connector-remove':
+      case 'connector-import-scan':
+      case 'mail-account-add':
+      case 'set-prefs':
+      case 'section-save':
+      case 'section-delete':
+      case 'update-install':
+      case 'dsh-update-install':
+      case 'diagnostics':
+      case 'diagnostics-clear':
+        return { ok: true, value: { ok: true } }
+      case 'schedules':
+        return { ok: true, value: { schedules: this.schedulesList } }
+      case 'schedule-create': {
+        const item = { id: `sc-${Date.now()}`, title: String(p['title'] ?? ''), prompt: String(p['prompt'] ?? ''), paused: false }
+        this.schedulesList = [...this.schedulesList, item]
+        return { ok: true, value: item }
+      }
+      case 'schedule-pause':
+        this.schedulesList = this.schedulesList.map((s) => (s.id === p['id'] ? { ...s, paused: Boolean(p['paused']) } : s))
+        return { ok: true, value: { ok: true } }
+      case 'schedule-delete':
+        this.schedulesList = this.schedulesList.filter((s) => s.id !== p['id'])
+        return { ok: true, value: { ok: true } }
+      case 'usage':
+        return { ok: true, value: { input: 200, cacheRead: 100, cacheWrite: 20, output: 80, calls: 4 } }
+      case 'update-check':
+        return { ok: true, value: { current: '0.4.7', latest: '0.4.8', available: true } }
       default:
         return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }
     }

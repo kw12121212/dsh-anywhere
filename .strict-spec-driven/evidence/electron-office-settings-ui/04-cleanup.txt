@@ -1,0 +1,21 @@
+electron-office-settings-ui 远端取证清理记录（真实 DS-Bot 0.4.7，2026-12-13T15:05:07.462Z）
+取证结论：完成
+
+清理执行：
+- testSkill: e2e-su-sk-287635 -> capability-delete: ok=true
+- testSecret: E2E_SU_SEC_287635 -> secret-delete: ok=true
+- testSchedule: e2e-su-sched-287635 -> 未创建（无需删除）
+- testSection: e2e-su-sec-287635 (id sec-5245849e) -> section-delete: ok=true
+- testBot: e2e-su-bot-1797174287635 (id session-3e2a3067-b3fd-4b9d-a299-88bf79fd6aae) -> delete-bot: ok=true
+
+live state 复核：
+- 测试能力残留：0（通过）
+- 测试密钥残留：0（通过）
+- 测试日程残留：0（通过）
+- 测试分组残留：0（通过）
+- 测试 Bot 残留：0（通过）
+- 服务商 revision 前后比对：before=1 | after=1 -> 一致（通过）
+- state.prefs 哈希前后比对：before=0e3ff43d59cce80c478f9a457ea165ec7350644a5547164785946366b3788602 | after=0e3ff43d59cce80c478f9a457ea165ec7350644a5547164785946366b3788602 -> 一致（通过）
+- 分组顺序前后比对：before=["个人","炒股","dsh-anywhere","游戏","内容","电脑","厨房"] | after=["个人","炒股","dsh-anywhere","游戏","内容","电脑","厨房"] -> 一致（通过）
+
+结果：CLEANED_AND_VERIFIED

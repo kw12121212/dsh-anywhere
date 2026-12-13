@@ -531,4 +531,70 @@ describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
     expect(onWriteSuccess).toHaveBeenCalledTimes(3)
     expect(onWriteSuccess.mock.calls.map(([ep]) => ep)).toEqual(['browser-takeover', 'browser-give-back', 'browser-stop'])
   })
+
+  it('electron-office-settings-ui：secret-set 两种形态放行、每个嵌套键的未登记字段反例被拒、超限与非白名单大串被拒', () => {
+    // secret-set 两种形态均放行
+    expect(validCall('secret-set', { requestId: 'req-1', value: 'v1' })).toBe(true)
+    expect(validCall('secret-set', { name: 'MY_KEY', value: 'v2', purpose: 'test', scope: 'team' })).toBe(true)
+
+    // 每个嵌套键各测一个合法样本 + 一个塞入未登记字段的反例被拒
+    expect(validCall('provider-add', { custom: true, provider: 'p1', name: 'P1', models: [{ id: 'm1', name: 'M1' }] })).toBe(true)
+    expect(validCall('provider-add', { custom: true, provider: 'p1', models: [{ id: 'm1', unknownKey: 1 }] })).toBe(false)
+
+    expect(validCall('provider-models-save', { provider: 'p1', models: [{ id: 'm1' }] })).toBe(true)
+    expect(validCall('provider-models-save', { provider: 'p1', models: [{ id: 'm1', extraField: true }] })).toBe(false)
+
+    expect(validCall('provider-save', { provider: 'p1', revision: 1, patch: { name: 'New' } })).toBe(true)
+    expect(validCall('provider-save', { provider: 'p1', revision: 1, patch: { unknownPatchKey: 'x' } })).toBe(false)
+
+    expect(validCall('capability-save', { name: 'mcp-a', kind: 'mcp', transport: 'stdio', command: 'echo', env: { K: 'V' }, headers: { H: 'V' } })).toBe(true)
+    expect(validCall('capability-save', { name: 'mcp-a', kind: 'mcp', env: { K: 123 } })).toBe(false)
+    expect(validCall('capability-save', { name: 'mcp-a', kind: 'mcp', headers: { H: { nested: 1 } } })).toBe(false)
+    expect(validCall('capability-save', { name: 'sk-a', kind: 'skill', content: 'a'.repeat(10_000) })).toBe(true)
+    expect(validCall('capability-save', { name: 'sk-a', kind: 'skill', content: 'a'.repeat(128 * 1024 + 1) })).toBe(false)
+    // 大字符串塞进非白名单键（description）仍受 4096 限制被拒
+    expect(validCall('capability-save', { name: 'sk-a', kind: 'skill', description: 'a'.repeat(4097) })).toBe(false)
+
+    expect(validCall('im-add', { platform: 'feishu', botId: 'b1', fields: { token: 't1' } })).toBe(true)
+    expect(validCall('im-add', { platform: 'feishu', botId: 'b1', fields: { token: 42 } })).toBe(false)
+    expect(validCall('im-update', { id: 'i1', fields: { token: 't2' } })).toBe(true)
+    expect(validCall('im-update', { id: 'i1', fields: { token: null } })).toBe(false)
+
+    expect(validCall('schedule-create', { target: 'b1', title: 'T', prompt: 'P', when: { kind: 'daily', hour: 9 } })).toBe(true)
+    expect(validCall('schedule-create', { target: 'b1', title: 'T', prompt: 'P', when: { kind: 'daily', badWhenKey: 1 } })).toBe(false)
+
+    expect(validCall('connector-add', { name: 'c1', headers: { A: 'B' }, env: { E: '1' }, oauth: { clientId: 'cid' } })).toBe(true)
+    expect(validCall('connector-add', { name: 'c1', oauth: { clientId: 'cid', badOAuthKey: 'x' } })).toBe(false)
+    expect(validCall('connector-add', { name: 'c1', headers: { A: 1 } })).toBe(false)
+    expect(validCall('connector-add', { name: 'c1', env: { E: true } })).toBe(false)
+
+    expect(validCall('connector-import', { items: [{ name: 'c1', url: 'https://example.test' }] })).toBe(true)
+    expect(validCall('connector-import', { items: [{ name: 'c1', unknownImportKey: 1 }] })).toBe(false)
+
+    expect(validCall('set-prefs', { memoryLimits: { group: 12000, bot: 8000, team: 4000 } })).toBe(true)
+    expect(validCall('set-prefs', { memoryLimits: { unknownScope: 1000 } })).toBe(false)
+    expect(validCall('set-prefs', { memoryLimits: { group: 12000.5 } })).toBe(false)
+  })
+
+  it('settings 写端点成功后触发 onWriteSuccess（schedule-* 与 diagnostics-clear 不触发）', async () => {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    const onWriteSuccess = vi.fn()
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      {
+        allowedOrigins: ['app://local'],
+        call: async () => ({ ok: true, value: { ok: true } }),
+        getSnapshot: () => SNAPSHOT,
+        retry: () => {},
+        openSettings: () => {},
+        onWriteSuccess
+      }
+    )
+    const callHandler = handlers.get(PIXEL_CHANNELS.call)!
+    await callHandler(local, 'set-prefs', { theme: 'mono' })
+    await callHandler(local, 'capability-save', { name: 'sk-1', kind: 'skill', content: 'hi' })
+    await callHandler(local, 'schedule-delete', { id: 's1' })
+    await callHandler(local, 'diagnostics-clear', {})
+    expect(onWriteSuccess.mock.calls.map(([ep]) => ep)).toEqual(['set-prefs', 'capability-save'])
+  })
 })

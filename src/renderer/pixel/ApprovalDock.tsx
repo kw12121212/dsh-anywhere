@@ -6,7 +6,7 @@
 // 纪律：只读宿主禁用全部写入口；写操作在途禁用（防连点）、失败不自动重试，按 res.reason 展示双语错误并脱敏；
 // 收到 bot/stale 只提示「已变化」（state 由主进程静默刷新）；密钥值只进请求体，不回显、不落日志。
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { APPROVAL_STRINGS } from './i18n'
+import { APPROVAL_STRINGS, SETTINGS_STRINGS } from './i18n'
 import {
   buildAskUserAnswer,
   buildQuestionAnswers,
@@ -32,6 +32,7 @@ export interface ApprovalDockProps {
   /** 会话 id → Bot 名（两类提问卡按会话归属显示）。 */
   sessionNames?: ReadonlyMap<string, string>
   onSoundEvent?: (event: 'done' | 'error') => void
+  onOpenSettings?: (tab: 'models' | 'integrations', section?: 'connectors') => void
 }
 
 interface DoneItem {
@@ -57,9 +58,11 @@ export function ApprovalDock({
   target = null,
   botNames,
   sessionNames,
-  onSoundEvent
+  onSoundEvent,
+  onOpenSettings
 }: ApprovalDockProps): preact.JSX.Element | null {
   const s = APPROVAL_STRINGS[lang]
+  const st = SETTINGS_STRINGS[lang]
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({})
   const [selections, setSelections] = useState<Record<string, QuestionSelections>>({})
   const [customs, setCustoms] = useState<Record<string, QuestionCustoms>>({})
@@ -530,6 +533,11 @@ export function ApprovalDock({
               {s.recoverSession}
             </button>
           )}
+          {onOpenSettings && (
+            <button type="button" data-testid={`recovery-open-models-${item.botId}`} onClick={() => onOpenSettings('models')}>
+              {st.openModelsSettings}
+            </button>
+          )}
         </article>
       ))}
 
@@ -538,6 +546,11 @@ export function ApprovalDock({
           <strong>{con.name}</strong>
           <Who name={botName(con.botId)} testid={`connector-who-${con.requestId}`} />
           <p>{con.purpose}</p>
+          {onOpenSettings && (
+            <button type="button" data-testid={`connector-open-settings-${con.requestId}`} onClick={() => onOpenSettings('integrations', 'connectors')}>
+              {st.openConnectorsSettings}
+            </button>
+          )}
           <button type="button" disabled={disabled} data-testid={`connector-cancel-${con.requestId}`} onClick={() => void invoke('connector-request-cancel', { requestId: con.requestId }, con.name)}>
             {s.cancel}
           </button>

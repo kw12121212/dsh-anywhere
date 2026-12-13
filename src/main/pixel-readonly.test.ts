@@ -98,6 +98,44 @@ describe('pixel-team-payload > 审批停靠区的数据源键外发（scene-read
     expect('privateArchives' in payload).toBe(false)
     expect('browser' in payload).toBe(false)
   })
+
+  it('electron-office-settings-ui 8 个只读设置字段外发（不含 version），且 capabilities 的 MCP env/headers 明文值被投影替换', () => {
+    const payload = teamPayload({
+      ...teamWithSecrets(),
+      version: '0.4.7-should-drop',
+      capabilities: [
+        {
+          name: 'mcp-secret',
+          kind: 'mcp',
+          transport: 'stdio',
+          env: { API_TOKEN: 'MCP_ENV_SECRET_SENTINEL_1' },
+          headers: { Authorization: 'Bearer MCP_HEADER_SECRET_SENTINEL_2' }
+        }
+      ],
+      capabilityStatuses: { 'mcp-secret': 'ready' },
+      im: { platforms: ['feishu'], accounts: [] },
+      imStatus: {},
+      secrets: [{ name: 'GH_TOKEN', kind: 'stored' }],
+      secretStore: { backend: 'vault' },
+      connectors: [{ id: 'github', name: 'GitHub', connected: true }],
+      prefs: { theme: 'deepseek', layout: 'bubble' }
+    })
+    expect('version' in payload).toBe(false)
+    expect(payload['capabilityStatuses']).toEqual({ 'mcp-secret': 'ready' })
+    expect(payload['im']).toEqual({ platforms: ['feishu'], accounts: [] })
+    expect(payload['imStatus']).toEqual({})
+    expect(payload['secrets']).toEqual([{ name: 'GH_TOKEN', kind: 'stored' }])
+    expect(payload['secretStore']).toEqual({ backend: 'vault' })
+    expect(payload['connectors']).toEqual([{ id: 'github', name: 'GitHub', connected: true }])
+    expect(payload['prefs']).toEqual({ theme: 'deepseek', layout: 'bubble' })
+
+    const caps = payload['capabilities'] as { env: Record<string, string>; headers: Record<string, string> }[]
+    expect(caps[0].env).toEqual({ API_TOKEN: '[SET]' })
+    expect(caps[0].headers).toEqual({ Authorization: '[SET]' })
+    const serialized = JSON.stringify(payload)
+    expect(serialized).not.toContain('MCP_ENV_SECRET_SENTINEL_1')
+    expect(serialized).not.toContain('MCP_HEADER_SECRET_SENTINEL_2')
+  })
 })
 
 describe('pixel-notices-payload > 单条提醒 payload 不含凭据与地址', () => {

@@ -1,0 +1,194 @@
+// @vitest-environment happy-dom
+import { render } from 'preact'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PixelCallResult } from '../../main/pixel-channels'
+import type { PixelTeamPayload } from './env'
+import { SettingsPanel } from './SettingsPanel'
+
+const flush = (ms = 25): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+let host: HTMLDivElement | null = null
+function mount(el: preact.VNode): HTMLDivElement {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  render(el, host)
+  return host
+}
+afterEach(() => {
+  if (host) {
+    render(null, host)
+    host.remove()
+    host = null
+  }
+})
+
+const byId = (root: HTMLElement, id: string): HTMLElement => {
+  const el = root.querySelector(`[data-testid="${id}"]`)
+  if (!el) throw new Error(`missing testid ${id}`)
+  return el as HTMLElement
+}
+
+const SAMPLE_TEAM = {
+  bots: [{ id: 'b1', name: 'Alice' }],
+  sections: [{ id: 'sec-1', name: 'Core' }],
+  capabilities: [
+    {
+      name: 'mcp-demo',
+      kind: 'mcp',
+      transport: 'stdio',
+      command: 'node',
+      env: { API_TOKEN: '[SET]' },
+      headers: { Authorization: '[SET]' }
+    }
+  ],
+  capabilityStatuses: { 'mcp-demo': 'ready' },
+  im: { platforms: ['feishu'], accounts: [] },
+  secrets: [
+    { name: 'LOCAL_SEC', kind: 'stored' },
+    { name: 'EXT_SEC', kind: 'external', externalStatus: 'ok' }
+  ],
+  connectors: [{ id: 'github', name: 'GitHub', connected: false }],
+  prefs: { theme: 'deepseek', layout: 'bubble', motion: 'normal', enterToSend: true, memoryAutoRecall: true, backgroundAfterSec: 30 }
+} as unknown as PixelTeamPayload
+
+describe('SettingsPanel', () => {
+  it('API Key 密码框不回显不写日志；编辑已有 MCP 拒绝占位文字与部分提交；0.4.3 仅 Unknown endpoint 回退 provider-save', async () => {
+    const logs: string[] = []
+    const calls: { endpoint: string; payload: Record<string, unknown> }[] = []
+    let modelsSaveMode: 'unknown' | 'other' = 'unknown'
+
+    const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
+      calls.push({ endpoint, payload })
+      if (endpoint === 'providers') return { ok: true, value: { providers: [{ id: 'deepseek', name: 'DeepSeek' }], revision: 3 } }
+      if (endpoint === 'provider-models-save') {
+        if (modelsSaveMode === 'unknown') {
+          return { ok: false, reason: 'refused', error: 'Unknown endpoint', code: 'bot/not-found' }
+        }
+        return { ok: false, reason: 'refused', error: 'Denied', code: 'bot/refused' }
+      }
+      return { ok: true, value: { ok: true } }
+    })
+
+    const root = mount(
+      <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="models" onClose={() => {}} call={call} onLogSummary={(s) => logs.push(s)} />
+    )
+    await flush()
+
+    // 1) API Key 密码框 type=password，提交后清空且日志不含密钥
+    const keyInput = byId(root, 'provider-edit-key-input') as HTMLInputElement
+    expect(keyInput.type).toBe('password')
+    keyInput.value = 'sk-secret-unit-test-999'
+    keyInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    byId(root, 'provider-set-key-btn').click()
+    await flush()
+    expect(keyInput.value).toBe('')
+    expect(logs.join('\n')).not.toContain('sk-secret-unit-test-999')
+
+    // 2) 0.4.3 Unknown endpoint 回退 provider-save
+    byId(root, 'provider-save-models-btn').click()
+    await flush()
+    expect(calls.some((c) => c.endpoint === 'provider-save')).toBe(true)
+
+    // 非 Unknown endpoint 不回退 provider-save
+    const saveCountBefore = calls.filter((c) => c.endpoint === 'provider-save').length
+    modelsSaveMode = 'other'
+    byId(root, 'provider-save-models-btn').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'provider-save').length).toBe(saveCountBefore)
+
+    // 3) 编辑已有 MCP：存在未重填既有键时拒绝部分提交；填占位文字被拒；全量重填才放行
+    byId(root, 'capability-edit-mcp-demo').click()
+    await flush()
+    expect(byId(root, 'mcp-env-headers-warning')).toBeTruthy()
+    byId(root, 'cap-save-submit').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'capability-save')).toHaveLength(0)
+
+    const envIn = byId(root, 'cap-env-input-API_TOKEN') as HTMLInputElement
+    const hdrIn = byId(root, 'cap-header-input-Authorization') as HTMLInputElement
+    envIn.value = '[SET]'
+    envIn.dispatchEvent(new Event('input', { bubbles: true }))
+    hdrIn.value = 'Bearer real'
+    hdrIn.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    byId(root, 'cap-save-submit').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'capability-save')).toHaveLength(0)
+
+    envIn.value = '$DSH_SECRET_API_TOKEN'
+    envIn.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    byId(root, 'cap-save-submit').click()
+    await flush()
+    const capSaves = calls.filter((c) => c.endpoint === 'capability-save')
+    expect(capSaves).toHaveLength(1)
+    expect(capSaves[0].payload['env']).toEqual({ API_TOKEN: '$DSH_SECRET_API_TOKEN' })
+    expect(capSaves[0].payload['headers']).toEqual({ Authorization: 'Bearer real' })
+    expect(JSON.stringify(capSaves[0].payload)).not.toContain('[SET]')
+    expect(calls.some((c) => c.endpoint === 'state')).toBe(false)
+  })
+
+  it('集成页 usage 传 IANA 时区名、外部密钥只读不可删、偏好页只读宿主禁写但本机外观/语言可用、更新安装二次确认取消不发请求', async () => {
+    const calls: { endpoint: string; payload: Record<string, unknown> }[] = []
+    const store = new Map<string, string>()
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) }
+    const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
+      calls.push({ endpoint, payload })
+      if (endpoint === 'usage') return { ok: true, value: { input: 100, cacheRead: 50, cacheWrite: 10, output: 40, calls: 2 } }
+      if (endpoint === 'schedules') return { ok: true, value: [] }
+      if (endpoint === 'update-check') return { ok: true, value: { current: '0.4.7', latest: '0.4.8', available: true } }
+      return { ok: true, value: { ok: true } }
+    })
+
+    // 1) 集成页：usage 传 timeZone、外部密钥无删除按钮
+    const root1 = mount(
+      <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="integrations" onClose={() => {}} call={call} />
+    )
+    await flush()
+    const usageCall = calls.find((c) => c.endpoint === 'usage')
+    expect(usageCall).toBeTruthy()
+    expect(typeof usageCall!.payload['timeZone']).toBe('string')
+    expect((usageCall!.payload['timeZone'] as string).length).toBeGreaterThan(0)
+    expect(root1.querySelector('[data-testid="secret-delete-EXT_SEC"]')).toBeNull()
+    expect(root1.querySelector('[data-testid="secret-delete-LOCAL_SEC"]')).not.toBeNull()
+    render(null, root1)
+    root1.remove()
+    host = null
+
+    // 2) 偏好页（读写）：更新安装确认框取消不发 update-install，确认才发
+    const root2 = mount(
+      <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />
+    )
+    await flush()
+    expect(byId(root2, 'about-version-info').textContent).toContain('0.4.7')
+    byId(root2, 'about-update-install-btn').click()
+    await flush()
+    byId(root2, 'settings-prefs-confirm-cancel').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'update-install')).toHaveLength(0)
+
+    byId(root2, 'about-update-install-btn').click()
+    await flush()
+    byId(root2, 'settings-prefs-confirm-ok').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'update-install')).toHaveLength(1)
+    render(null, root2)
+    root2.remove()
+    host = null
+
+    // 3) 只读宿主：显示只读横幅、禁用写按钮，但本机外观/语言仍可切换
+    const root3 = mount(
+      <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={true} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />
+    )
+    await flush()
+    expect(byId(root3, 'settings-readonly-banner').textContent).toContain('此 DSH 为只读')
+    expect((byId(root3, 'prefs-save-btn') as HTMLButtonElement).disabled).toBe(true)
+    const appSel = byId(root3, 'local-appearance-select') as HTMLSelectElement
+    expect(appSel.disabled).toBe(false)
+    appSel.value = 'dark'
+    appSel.dispatchEvent(new Event('change', { bubbles: true }))
+    expect(store.get('dsh.pixel.appearance')).toBe('dark')
+    expect(calls.some((c) => c.endpoint === 'state')).toBe(false)
+  })
+})

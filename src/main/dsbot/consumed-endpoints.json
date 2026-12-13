@@ -29,7 +29,7 @@
   { "endpoint": "view-reply", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["sessionId", "viewId", "action", "values"] },
   { "endpoint": "dismiss-view", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["sessionId"] },
   { "endpoint": "approval-answer", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["id", "choice"] },
-  { "endpoint": "secret-set", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId", "value"] },
+  { "endpoint": "secret-set", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId", "name", "value", "purpose", "scope"] },
   { "endpoint": "secret-allow", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId"] },
   { "endpoint": "secret-cancel", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId"] },
   { "endpoint": "connector-request-cancel", "rule": "dock-fields-0310", "kind": "post", "payloadKeys": ["requestId"] },
