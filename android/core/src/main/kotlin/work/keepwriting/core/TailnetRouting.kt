@@ -49,10 +49,10 @@ object TailnetRouting {
     }
 
     /** 经平台网络栈直连（系统 DNS）；失败时关闭 socket 再抛出。 */
-    fun directConnect(host: String, port: Int): Socket {
+    fun directConnect(host: String, port: Int, connectTimeoutMs: Int = DIRECT_CONNECT_TIMEOUT_MS): Socket {
         val s = Socket()
         try {
-            s.connect(InetSocketAddress(host, port), DIRECT_CONNECT_TIMEOUT_MS)
+            s.connect(InetSocketAddress(host, port), connectTimeoutMs)
         } catch (e: Exception) {
             try { s.close() } catch (_: Exception) {}
             throw e

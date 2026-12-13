@@ -148,4 +148,21 @@ class Socks5DialerTest {
         val dialer = Socks5Dialer("127.0.0.1", fake.first, "tsnet", "wrong")
         assertFailsWith<java.io.IOException>("socks5: auth failed") { dialer.connect("gamepc", 80) }
     }
+
+    @Test
+    fun handshakeTimeoutThrowsSocketTimeoutException() {
+        val ss = ServerSocket(0, 4, InetAddress.getByName("127.0.0.1"))
+        servers += ss
+        Thread {
+            try {
+                val c = ss.accept()
+                Thread.sleep(2_000)
+                runCatching { c.close() }
+            } catch (_: Exception) {}
+        }.apply { isDaemon = true }.start()
+        val dialer = Socks5Dialer("127.0.0.1", ss.localPort, "tsnet", "secret", connectTimeoutMs = 150)
+        assertFailsWith<java.net.SocketTimeoutException> {
+            dialer.connect("gamepc.ts.net", 13080)
+        }
+    }
 }

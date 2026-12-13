@@ -3,6 +3,8 @@
 
     <!-- WebView 与探测的网络访问。 -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- 监听网络切换（Wi-Fi/蜂窝/断网），刷新 tsnet 网卡快照并触发快速重连（android-network-reconnect）。 -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- 自更新：调起系统安装器与下载完成通知（android-self-update）。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

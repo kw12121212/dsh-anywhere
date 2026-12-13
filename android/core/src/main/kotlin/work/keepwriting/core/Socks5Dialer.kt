@@ -34,6 +34,8 @@ class Socks5Dialer(
         val s = Socket()
         try {
             s.connect(java.net.InetSocketAddress(proxyHost, proxyPort), connectTimeoutMs)
+            // 握手读写前设置 soTimeout，避免僵死回环代理 accept 后在 SOCKS5 握手阶段无限阻塞。
+            s.soTimeout = connectTimeoutMs
             val out = s.getOutputStream()
             val inp = s.getInputStream()
 
