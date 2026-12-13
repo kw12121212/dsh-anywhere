@@ -1,0 +1,36 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-chat-sessionid-contract
+  status: proposed
+  lane: light
+summary:
+  what:
+    - Electron 像素版私聊 chat 请求（首屏与 cursor 分页）只传 botId/cursor，不再携带 0.4.7 会忽略的 sessionId，也不再在 Bot 无会话时把 botId 当 sessionId 发出
+    - chat 白名单 payloadKeys 去掉 sessionId，send 白名单去掉已无调用方的 roomId，并重新生成 ipc-whitelist.generated.ts
+    - 在 tech/dsbot-api.yaml 按端点族独立登记私聊历史读取契约：chat {botId, cursor?, deliverables?}、cursor {part, beforeSeq} 跨分段链、earlier 不能接 chat cursor、image {sessionId, attachmentId, preview?}
+    - 主进程 IPC 白名单 validCall 允许 cursor 与 after 两个键取浅层 JSON 普通对象（深度≤2、叶子为原始值或原始值数组、整体仍受 4096 字节上限），使私聊/群聊「加载更早」与群聊 after:tip 增量刷新在真实 0.4.7 上可用
+  why:
+    - 2026-12-13 对真实 DS-Bot 0.4.7 只读实测：chat 对 sessionId 完全不认（旧分段 id、botId、伪造 id 均返回最新段），客户端却在请求、白名单、单测里把它当有效字段，单测还锁死了 sessionId=botId 的回退写法
+    - 实测 chat {botId, cursor} 能沿分段链翻到最早，而 earlier {sessionId, cursor} 对 chat 返回的 cursor 在最新段回空，评审时提出的「改走 earlier」不成立，需要把实测结论登记进 tech 标准防止下一条 change 误改
+    - send 白名单仍允许 roomId 而群聊发送已改为 roomId 作 sessionId，测试替身也把 roomId 当错误，白名单与替身分叉后 IPC 层拦不住回归
+    - validCall 只放行原始值，而 0.4.7 的 chat/room-chat cursor 为 {part, beforeSeq}、room-chat tip 为 {boot, sessionId, part, seq, roomSeq, openCounts}，IPC 直接回 not-allowed，ChatPanel 静默 return：真实远端上私聊/群聊「加载更早」与群聊发送后的增量刷新全部失效；测试替身 cursor 为 null 所以 e2e 未暴露
+scope:
+  in:
+    - src/renderer/pixel/ChatPanel.tsx 的 loadLatest/loadEarlier 私聊 chat 负载
+    - src/main/dsbot/consumed-endpoints.json 与重新生成的 src/main/dsbot/ipc-whitelist.generated.ts 中 chat、send 两条 payloadKeys
+    - e2e/fake-dsh.ts 的 chat 校验与 e2e/pixel-chat-rich.spec.ts、src/renderer/pixel/ChatPanel.test.tsx、src/main/pixel-ipc 相关单测断言
+    - delta-tech：dsbot-api 新增独立规则登记 chat/earlier/image 私聊历史读取契约
+    - src/main/pixel-ipc.ts 的 validCall 对 cursor/after 值形态的放行规则及其单测
+    - e2e/fake-dsh.ts 私聊 chat 返回真实形态的对象 cursor，e2e 覆盖点击「加载更早」后 chat 携带对象 cursor 成功翻页
+  out:
+    - 分段选择器（chat-part-select）切换旧分段无效的问题：0.4.7 chat 不认 sessionId 且 state.bots[].parts 不含当前段，切段需新设计（如按 cursor {part} 跳段），另开 change
+    - Android/macOS/Windows 原生端用 earlier 接 chat cursor 分页在 0.4.7 可能取空的问题：需各端真机验证，另开 change
+    - steer/send/image/btw-delete/new-part/file-download 等其他端点对 activeSessionId 的回退取值
+unchanged_behavior:
+  - 群聊 room-chat 负载（roomId/after/cursor）与群聊 send 以 roomId 作 sessionId 的写法不变
+  - 私聊 send/steer/new-part/image 负载不变；new-part 成功后仍重新拉取最新段
+  - 私聊历史分页仍走 chat 端点并原样回传服务端 cursor
+  - 除 cursor/after 外所有参数键仍只允许原始值或原始值数组；常规端点 4096 字节与 stage-image/stage-file 24 MiB 上限不变；非普通对象（Map、类实例、带原型对象）仍被拒

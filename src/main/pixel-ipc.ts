@@ -33,10 +33,15 @@ export interface PixelIpcDeps {
 }
 
 // 参数值只允许 JSON 原始值或原始值数组，常规端点序列化后不超过 4096 字节；
+// 例外：cursor / after 是服务端下发、客户端原样回传的不透明游标，0.4.7 实测为对象
+// （chat/room-chat cursor {part, beforeSeq}、room-chat tip {boot, sessionId, part, seq, roomSeq, openCounts}），
+// 这两个键另外放行深度不超过 2 的普通 JSON 对象（叶子仍限原始值或原始值数组）。
 // stage-image / stage-file 携带 base64 附件（≤16 MiB 原始字节膨胀约 21.3 MiB），单独放宽上限。
 const MAX_PAYLOAD_LENGTH = 4096
 const MAX_STAGED_PAYLOAD_LENGTH = 24 * 1024 * 1024
 const STAGED_ENDPOINTS = new Set(['stage-image', 'stage-file'])
+const CURSOR_KEYS = new Set(['cursor', 'after'])
+const MAX_CURSOR_DEPTH = 2
 const REJECTED = '拒绝来自非本地页面或参数无效的请求'
 
 export function failure(reason: FailureReason): PixelCallResult {
@@ -45,6 +50,18 @@ export function failure(reason: FailureReason): PixelCallResult {
 
 function isPrimitive(value: unknown): boolean {
   return value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
+}
+
+function isPrimitiveOrList(value: unknown): boolean {
+  return isPrimitive(value) || (Array.isArray(value) && value.every(isPrimitive))
+}
+
+// isCursorObject 判定游标对象：普通对象原型、嵌套不超过 MAX_CURSOR_DEPTH 层、叶子为原始值或原始值数组。
+function isCursorObject(value: unknown, depth = 1): boolean {
+  if (typeof value !== 'object' || value === null || Array.isArray(value) || Object.getPrototypeOf(value) !== Object.prototype) {
+    return false
+  }
+  return Object.values(value).every((v) => isPrimitiveOrList(v) || (depth < MAX_CURSOR_DEPTH && isCursorObject(v, depth + 1)))
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -70,7 +87,8 @@ function isAnswerItem(value: unknown, requireId: boolean): boolean {
 
 /**
  * 嵌套负载的结构化放行（electron-office-chat-ops-wiring）：只有下列端点的这一个键允许对象，形态按
- * tech/dsbot-api 登记；其余端点与键仍只放行原始值，4096 上限照常适用。严禁把嵌套负载压成字符串绕过。
+ * tech/dsbot-api 登记；其余端点与键仍只放行原始值（游标键 cursor / after 另见 isCursorObject），4096 上限照常适用。
+ * 严禁把嵌套负载压成字符串绕过。命中本表的键只按本表校验，不再套用游标规则。
  * - session-question-answer.answers：非空数组，每项 {id, selected[], custom?}
  * - answer-question.answer：{selected[], custom?}
  */
@@ -102,7 +120,7 @@ export function validCall(endpoint: unknown, payload: unknown): payload is Recor
       }
       continue
     }
-    if (!isPrimitive(value) && !(Array.isArray(value) && value.every(isPrimitive))) {
+    if (!isPrimitiveOrList(value) && !(CURSOR_KEYS.has(key) && isCursorObject(value))) {
       return false
     }
   }

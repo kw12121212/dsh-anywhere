@@ -1,0 +1,22 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-chat-sessionid-contract
+sections:
+  Implementation:
+    narrow-chat-payload:
+      text: 'ChatPanel.tsx loadLatest/loadEarlier 私聊 chat 负载改为 {botId: targetId} / {botId: targetId, cursor}；consumed-endpoints.json chat 删 sessionId、send 删 roomId，按 scripts/pixel-ipc-whitelist.mts 的实际参数重新生成 ipc-whitelist.generated.ts；pixel-ipc.ts validCall 对 cursor/after 放行深度≤2 普通 JSON 对象；fake-dsh 私聊 chat 返回对象 cursor 并支持 cursor 翻页。'
+      status: complete
+    register-chat-history-contract:
+      text: delta-tech 在 dsbot-api 新增独立规则 bot-chat-history-047，statement 以 chat、earlier、image 端点名登记 0.4.7 实测契约与 2026-12-13 只读探针出处。
+      status: complete
+  Testing:
+    failing-regression:
+      text: 先写失败断言再改生产代码：ChatPanel.test.tsx 断言私聊首屏与分页 chat 负载严格等于 {botId} / {botId, cursor} 且不含 sessionId；pixel-ipc 单测断言 chat 带 sessionId、send 带 roomId 被拒，chat 带 {part, beforeSeq} 对象 cursor、room-chat 带真实形态 after:tip 通过，且三层嵌套、Map、其他键传对象被拒；e2e 断言私聊 chat 只含 botId、点击加载更早后 chat 携带对象 cursor 并渲染更早消息。贴出修复前失败输出。
+      status: complete
+  Verification:
+    targeted-and-full-regression:
+      text: 修复后定向单测与 e2e 转绿；node scripts/pixel-ipc-whitelist.mts 校验通过；执行 config.yaml 完整回归命令全绿；strict-spec-cli verify 通过。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts

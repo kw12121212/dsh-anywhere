@@ -142,7 +142,8 @@ public sealed class ChatOutboxRulesTests
         Assert.Null(second.Cursor);
         // 没有 cursor 键同样视为到最早
         Assert.True(ChatRender.Render(DsbotModels.DecodeChatPage(Json("""{"sessionId":"s1","items":[]}"""))!).Exhausted);
-        Assert.Equal("""{"sessionId":"s1","cursor":{"part":1,"beforeSeq":2}}""", BotChatApi.EarlierPayload("s1", first.Cursor!));
+        // 私聊更早页以 chat {botId, cursor} 原样回传游标（0.4.7 earlier 接不住当前段游标）
+        Assert.Equal("""{"botId":"b1","cursor":{"part":1,"beforeSeq":2}}""", BotChatApi.ChatPayload("b1", first.Cursor!));
         // 群聊的更早页：cursor 为 null 表示到最早
         var room = RoomChat.DecodeRoomPage(Json("""{"roomId":"r1","items":[],"cursor":null}"""));
         Assert.Null(room.Cursor);

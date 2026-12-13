@@ -1,0 +1,18 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-electron-part-view
+sections:
+  Implementation:
+    part-view-impl:
+      text: ChatPanel.tsx 增加 viewPart 状态、选择器改为段号、loadLatest 按 viewPart 携带 cursor、handleSend/new-part 复位 viewPart；fake-dsh 支持按 cursor.part 返回指定段应答。
+      status: complete
+  Testing:
+    failing-part-view-tests:
+      text: 先写失败断言：ChatPanel 单测（parts=[p0,p1]、sessionId=cur 时选择器 3 项且默认选最新；选第 1 段发 chat {botId, cursor:{part:0}}；随后发送消息 send 的 sessionId 为 cur 且重新拉取 chat {botId}）；e2e ⑭ 夹具改为真实形态（parts 不含当前段）并断言选旧分段后 chat 携带 {part:0} 且渲染该段内容。贴修复前失败输出。
+      status: complete
+  Verification:
+    part-view-regression:
+      text: 定向单测与 e2e 转绿；完整回归命令全绿；strict verify 通过。
+      status: complete

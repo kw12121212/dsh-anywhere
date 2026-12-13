@@ -425,6 +425,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/golden-golden-213a41.yaml
+    e2e-5865cb:
+      title: 测试替身的不透明游标必须取真实形态，并让 e2e 至少真走一次翻页
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-5865cb.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

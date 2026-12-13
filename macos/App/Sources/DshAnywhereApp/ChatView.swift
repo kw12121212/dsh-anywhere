@@ -145,11 +145,15 @@ struct ChatView: View {
             }
             Menu {
                 Button(I18n.tr("新开分段", "New part")) { chat.newPart() }
-                if entry.parts.count > 1 {
+                // 0.4.7 分段链：state.bots[].parts 只列旧分段，去掉当前会话后再加当前段（末项为当前段，下标即 chat cursor.part）
+                let chain = BotChatApi.partChain(parts: entry.parts, current: entry.sessionId)
+                if chain.count > 1 {
                     Divider()
-                    ForEach(entry.parts, id: \.self) { part in
-                        Button(part == entry.sessionId ? I18n.tr("\(partPrefix(part)) · 当前", "\(partPrefix(part)) · Current") : partPrefix(part)) {
-                            chat.openPart(part)
+                    ForEach(Array(chain.enumerated()), id: \.offset) { index, part in
+                        let current = index == chain.count - 1
+                        let viewing = (chat.viewPart ?? chain.count - 1) == index
+                        Button((current ? I18n.tr("\(partPrefix(part)) · 当前", "\(partPrefix(part)) · Current") : partPrefix(part)) + (viewing ? " ✓" : "")) {
+                            chat.openPart(index: index, total: chain.count)
                         }
                     }
                 }

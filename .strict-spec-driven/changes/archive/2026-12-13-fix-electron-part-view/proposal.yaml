@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-electron-part-view
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 'Electron 像素版私聊分段选择器列出完整分段链（state.bots[].parts 的旧分段加当前段），选第 i 段时以 chat {botId, cursor: {part: i}} 从该段末尾读起并可继续加载更早，选当前段回到 chat {botId}'
+    - 分段选择只影响查看：发送、插话、开新段等写操作始终发往当前会话；用户在旧分段视图里发送时自动回到最新分段
+  why:
+    - pixel-office-chat-parity 要求分段切换；现实现把选中旧分段的 sessionId 塞进 chat（0.4.7 chat 不读 sessionId，切了也只显示最新段），选项又只列 parts（0.4.7 的 parts 不含当前段），且选中旧分段后 send/steer 会以旧分段 sessionId 发往已归档会话
+    - DS-Bot 0.4.7 源码 parts.js chatPage：分段链为 partsOf(botId)（旧段 + 当前段），cursor.part 指定读取段号，partPage 从该段末尾分页并跨段
+scope:
+  in:
+    - src/renderer/pixel/ChatPanel.tsx 的分段选择器、loadLatest 负载与发送/开新段后的视图复位
+    - src/renderer/pixel/ChatPanel.test.tsx 分段查看单测；e2e/pixel-chat-rich.spec.ts 按 cursor 查看旧分段
+  out:
+    - 原生三端分段切换与分页（另一条 change 处理）
+    - 群聊分段（room-chat 分段链）选择入口
+unchanged_behavior:
+  - 群聊 room-chat 负载、私聊首屏 chat {botId} 与 cursor 翻页不变
+  - new-part 优先、unsupported 回退 bot-new-part 的逻辑不变
+  - image/file-download/btw-delete 等仍使用当前会话 sessionId

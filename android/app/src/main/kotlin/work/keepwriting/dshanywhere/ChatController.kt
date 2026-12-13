@@ -69,7 +69,8 @@ class ChatController(
 ) {
     /** 读取当前聊天的端点与 payload（按种类）。 */
     private fun readRequest(id: String): Pair<String, String> =
-        if (agent) "agent-chat" to work.keepwriting.core.DshAgents.Requests.chat(id) else "chat" to "{\"botId\":${JsonString.of(id)}}"
+        if (agent) "agent-chat" to work.keepwriting.core.DshAgents.Requests.chat(id)
+        else "chat" to work.keepwriting.core.BotParts.chatRequest(id, viewPart?.let { work.keepwriting.core.BotParts.partCursor(it) })
 
     /** 渲染行（稳定 key 供 LazyColumn 锚定：单次原子替换不可变列表，消除后台清表闪烁与越界）。 */
     data class Row(val key: Long, val item: ChatRender.Item)
@@ -171,6 +172,7 @@ class ChatController(
     private fun keyOf(id: String) = work.keepwriting.core.ChatCache.key(hostOf(), if (agent) "agent" else "bot", id)
 
     private fun saveToCache() {
+        if (viewPart != null) return
         val id = botId ?: return
         val cur = rows
         if (cur.isEmpty()) return
@@ -221,6 +223,11 @@ class ChatController(
     /** 至少成功读过一次当前聊天（区分「还在读取」与「读到了但没有会话」）。 */
     @Volatile private var openedOnce = false
     @Volatile private var currentSessionId: String? = null
+    /**
+     * 正在查看的分段号（0.4.7 分段链 = state.bots[].parts 的旧分段 + 当前段，chat 以 cursor {part} 选段读取；null 为最新段）。
+     * 只决定读取位置：发送仍发往当前会话（chat 应答的 sessionId 恒为当前段）；查看旧分段时不写聊天缓存。
+     */
+    @Volatile private var viewPart: Int? = null
     private var earlierCursor: Json.Value? = null
     private var openPending = false
     /** 当前 notice 是否来自聊天加载失败：后台/回前台刷新成功时只清除加载失败，不覆盖附件超限或发送失败等用户操作提示。 */
@@ -292,6 +299,7 @@ class ChatController(
     ) {
         if (botId != id) {
             saveToCache()
+            viewPart = null
             botId = id
             openedOnce = false
             currentSessionId = null // 切换目标：旧 sessionId 立即失效，读取确认前发送被拒绝而非错发旧会话
@@ -453,7 +461,8 @@ class ChatController(
         val (endpoint, payload) = if (agent) {
             "agent-chat" to work.keepwriting.core.DshAgents.Requests.chat(target, Json.encode(cursor))
         } else {
-            "earlier" to "{\"sessionId\":${JsonString.of(sid)},\"cursor\":${Json.encode(cursor)}}"
+            // 0.4.7：chat {botId, cursor} 原样回传游标并跨分段；earlier 只读给定会话之前的分段，接不住当前段游标
+            "chat" to work.keepwriting.core.BotParts.chatRequest(target, cursor)
         }
         api(endpoint, payload) { res ->
             loadingEarlier = false
@@ -611,6 +620,15 @@ class ChatController(
         if (queue != null && queue.isFull) {
             showQueueFullNotice()
             return false
+        }
+        if (!agent && viewPart != null) {
+            // 新消息只进当前段：在旧分段视图里发送时先回到最新段
+            execute(Runnable {
+                val id = botId ?: return@Runnable
+                viewPart = null
+                invalidate(id)
+                openOnExecutor(id, jump = true)
+            })
         }
         execute(Runnable {
             val rid = if (!agent && (mode != null || attachmentMode() != work.keepwriting.core.StagedAttachments.Mode.LEGACY)) {
@@ -1100,19 +1118,17 @@ class ChatController(
         })
     }
 
-    /** 打开旧分段（或切回当前分段）：切换后重取显示对应分段条目。 */
-    fun openPart(partIndex: Int, partId: String, total: Int) {
-        val id = botId ?: return
-        api("bot-open-part", "{\"botId\":${JsonString.of(id)},\"part\":${JsonString.of(partId)}}") { res ->
-            when (res) {
-                is DsbotApi.Result.Ok -> {
-                    invalidate(id)
-                    openOnExecutor(id, { notice = tr("已切换到分段 ${partIndex + 1}/$total", "Switched to part ${partIndex + 1}/$total") }, jump = true)
-                }
-                is DsbotApi.Result.BotError -> notice = tr("切换分段失败：${res.code}", "Could not switch part: ${res.code}")
-                is DsbotApi.Result.Failure -> notice = tr("切换分段失败（网络）", "Could not switch part (network)")
-            }
-        }
+    /**
+     * 查看旧分段（或切回当前分段）：0.4.7 没有 bot-open-part，以 chat cursor {part} 只读读取该段，
+     * 不改变服务端当前段；[partIndex] 为分段链（BotParts.partChain）下标，末项为当前段。
+     */
+    fun openPart(partIndex: Int, total: Int) {
+        execute(Runnable {
+            val id = botId ?: return@Runnable
+            viewPart = if (partIndex >= total - 1) null else partIndex
+            invalidate(id)
+            openOnExecutor(id, { notice = tr("正在查看分段 ${partIndex + 1}/$total", "Viewing part ${partIndex + 1}/$total") }, jump = true)
+        })
     }
 
     // ---- 统计：弹窗展示（core 的 BotStatsText 翻译成人话）----

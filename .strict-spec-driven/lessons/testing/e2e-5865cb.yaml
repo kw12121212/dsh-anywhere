@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: e2e-5865cb
+  title: 测试替身的不透明游标必须取真实形态，并让 e2e 至少真走一次翻页
+category: testing
+status: active
+created_at: '2026-12-13T09:15:19.995Z'
+updated_at: '2026-12-13T09:15:19.995Z'
+context: 评审 electron-office-chat-rich-wiring 后核对私聊分页契约，对真实 DS-Bot 0.4.7 做只读探针
+observation: fake-dsh 的 chat/room-chat 应答 cursor 一律为 null、tip 缺省，e2e 从未点过「加载更早」；主进程 IPC 白名单 validCall 只放行原始值，而 0.4.7 的 cursor 是 {part, beforeSeq}、tip 是 {boot, sessionId, part, seq, roomSeq, openCounts}，真实远端上私聊/群聊翻页与群聊 after:tip 增量刷新全被 not-allowed 拒掉，ChatPanel 对 !res.ok 静默 return，回归全绿却功能失效
+takeaway: 服务端下发、客户端原样回传的游标/令牌类字段，测试替身必须按真实样本给出同形态的值（对象就给对象），并至少有一条 e2e 让它完整穿过 IPC/白名单等中间层回到替身再断言负载；只给 null 的替身等于没测这条链路
+applies_when: 新增或修改分页、增量同步、续传等需要回传服务端游标的功能，或修改 IPC/白名单等会过滤请求参数形态的中间层时
+occurrences:
+  - origin: fix-chat-sessionid-contract
+    date: '2026-12-13'
+    evidence: src/main/pixel-ipc.test.ts 新增用例修复前 expected false to be true（对象 cursor 被拒）；e2e/pixel-chat-rich.spec.ts ⑭ 改为对象 cursor 翻页；2026-12-13 只读探针 room-chat tip/cursor 形态记录于 change design

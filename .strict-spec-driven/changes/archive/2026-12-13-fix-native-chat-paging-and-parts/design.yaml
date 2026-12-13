@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-native-chat-paging-and-parts
+approach:
+  - '各端 Core 下沉三类纯逻辑并先写失败单测：分段链 partChain(parts, current)（去掉当前会话的旧分段 + 当前会话，段号即 chat cursor.part）、分段游标 partCursor(i) → {"part": i}、new-part 请求体 newPartPayload(botId, sessionId?) 与 Unknown endpoint 回退判定；删除 earlier/bot-open-part 请求体构造与控制器 fetchEarlier。App 层：加载更早改调既有 chat {botId, cursor}（Windows 群聊改调 room-chat {roomId, cursor}）；新增与当前聊天绑定的查看段号 viewPart，非空时首屏读取带 partCursor，切段整页重置且不写缓存；发送与新建分段成功后复位为最新段。'
+  - 验证：Core 单测随完整回归（android/core JUnit、swift test macos/Core、dotnet test windows/Core）；Windows App 经 cmd.exe interop dotnet build、Android :app 经 assembleDebug 编译验证；macOS App 只能在 macOS 编译，本机无法验证，作为残留风险报告。
+decisions:
+  chat-for-bot-paging:
+    decision: 私聊分页一律用 chat {botId, cursor}，不用 earlier
+    rationale: parts.js chatPage 以 partsOf(botId) 为链、cursor.part 选段并跨段；earlierPage 只读 sessionId 之前的分段（index < at），当前段 cursor 必回空，属于给自绘会话窗口之外的场景（上游网页客户端当前段走实时流）
+  view-part-readonly:
+    decision: 分段切换改为只读查看（chat cursor {part}），不再请求服务端切段
+    rationale: 0.4.7 无 bot-open-part，服务端也没有其他切换当前段的端点；只读查看满足看旧分段内容的需求且不影响网页端与其他客户端的当前段
+  new-part-with-fallback:
+    decision: Windows/macOS 新建分段与 Android/Electron 对齐为 new-part 优先、Unknown endpoint 回退
+    rationale: chat-recovery-043 已登记 0.4.3 起 new-part {botId, sessionId?} 取代 bot-new-part；只在旧远端缺端点时回退，业务拒绝（无需溢出切段、运行中、只读）直接展示服务端原因
+alternatives:
+  - option: 保留 earlier，仅在 cursor.part 小于当前段号时调用
+    reason: 需要客户端得知当前段号并区分两套端点，而 chat 本身已覆盖整条链，额外分支只会增加出错面
+risks:
+  - macOS App 无法在本机编译，改动依赖代码审阅；CI 的 package-macos-native 仅在合入 main 后构建
+  - Windows/macOS 旧分段查看时离线缓存与内存缓存不写入，回到最新段后恢复写入；若遗漏复位会让缓存停在旧分段

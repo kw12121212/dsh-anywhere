@@ -130,6 +130,17 @@ export function ChatPanel({
   const activeSessionId =
     partOverride !== null && partOverride.key === sessionKey ? partOverride.sid : (sessionId ?? targetId)
   const setActiveSessionId = (sid: string): void => setPartOverride({ key: sessionKey, sid: sid === '' ? (sessionId ?? targetId) : sid })
+  // 正在查看的分段号：0.4.7 分段链 = state.bots[].parts（只列旧分段）+ 当前段，chat 以 cursor {part} 选段读取
+  // （tech dsbot-api bot-chat-history-047）。null 表示最新段。它只决定读取位置，写操作仍发往 activeSessionId；
+  // 与会话键绑定，并同步写入 ref，让同一轮里发出的 loadLatest 读到最新值而不是闭包里的旧值。
+  const [viewPartState, setViewPartState] = useState<{ key: string; part: number } | null>(null)
+  const viewPart = viewPartState !== null && viewPartState.key === sessionKey ? viewPartState.part : null
+  const viewPartRef = useRef<number | null>(null)
+  const setViewPart = (part: number | null): void => {
+    viewPartRef.current = part
+    setViewPartState(part === null ? null : { key: sessionKey, part })
+  }
+  const earlierParts = useMemo(() => parts.filter((p) => p !== activeSessionId && p !== sessionId), [parts, activeSessionId, sessionId])
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [stagedImages, setStagedImages] = useState<readonly string[]>([])
@@ -159,6 +170,7 @@ export function ChatPanel({
     setNewBadge(0)
     setDrawer('none')
     tipRef.current = null
+    viewPartRef.current = null
     prevLenRef.current = 0
   }, [targetId, sessionId, mode])
 
@@ -171,7 +183,10 @@ export function ChatPanel({
         ? useTip && tipRef.current !== null
           ? { roomId: targetId, after: tipRef.current }
           : { roomId: targetId }
-        : { botId: targetId, sessionId: activeSessionId }
+        : // 0.4.7 的 chat 只按 botId 定位并总从最新分段起读，不读 sessionId（tech dsbot-api bot-chat-history-047）
+          viewPartRef.current === null
+          ? { botId: targetId }
+          : { botId: targetId, cursor: { part: viewPartRef.current } }
     const res = await call(endpoint, payload)
     if (!res.ok) return
     const page = decodeChatPage(res.value)
@@ -211,7 +226,7 @@ export function ChatPanel({
 
   useEffect(() => {
     void loadLatest(false)
-  }, [activeSessionId, mode])
+  }, [activeSessionId, mode, viewPart])
 
   // 恢复在线后与主进程离线队列对账：已补发受理的 queued 行转等待确认并拉取回显，补发被拒的转未发送（不自动重发）
   const wasOnlineRef = useRef(online)
@@ -240,7 +255,7 @@ export function ChatPanel({
     if (!call || cursor === null) return
     const endpoint = mode === 'room' ? 'room-chat' : 'chat'
     const payload: Record<string, unknown> =
-      mode === 'room' ? { roomId: targetId, cursor } : { botId: targetId, sessionId: activeSessionId, cursor }
+      mode === 'room' ? { roomId: targetId, cursor } : { botId: targetId, cursor }
     const res = await call(endpoint, payload)
     if (!res.ok) return
     const page = decodeChatPage(res.value)
@@ -302,6 +317,8 @@ export function ChatPanel({
   const handleSend = (): void => {
     const text = draft.trim()
     if (text.length === 0 || readOnly) return
+    // 新消息只进当前段：在旧分段视图里发送时先回到最新段，随后的拉取才能看到这条消息
+    if (viewPartRef.current !== null) setViewPart(null)
     // 发送后输入框立即清空（pixel-office-send-failure）
     setDraft('')
     const id = nextRequestId()
@@ -333,6 +350,7 @@ export function ChatPanel({
     const res = await call('new-part', { botId: targetId, sessionId: activeSessionId })
     const value = (res.ok ? res.value : null) as { sessionId?: string } | null
     if (value?.sessionId) {
+      setViewPart(null)
       setActiveSessionId(value.sessionId)
       return
     }
@@ -341,7 +359,10 @@ export function ChatPanel({
     if (!res.ok && res.reason === 'unsupported') {
       const legacy = await call('bot-new-part', { botId: targetId })
       const lv = (legacy.ok ? legacy.value : null) as { sessionId?: string } | null
-      if (lv?.sessionId) setActiveSessionId(lv.sessionId)
+      if (lv?.sessionId) {
+        setViewPart(null)
+        setActiveSessionId(lv.sessionId)
+      }
     }
   }
 
@@ -357,23 +378,24 @@ export function ChatPanel({
     if (res?.ok) setExchanges(decodeExchanges(res.value))
   }
 
-  const partOptions = useMemo(() => (parts.length > 0 ? parts : [activeSessionId]), [parts, activeSessionId])
-
   return (
     <div class="pixel-chat" data-testid="pixel-chat" data-mode={mode}>
       <header class="pixel-chat__header">
         <h2 class="pixel-chat__title">{title}</h2>
         {mode === 'chat' && (
           <div class="pixel-chat__tools">
-            {partOptions.length > 1 && (
+            {earlierParts.length > 0 && (
               <select
                 aria-label={s.partLabel(0)}
-                value={activeSessionId}
-                onChange={(e) => setActiveSessionId((e.target as HTMLSelectElement).value)}
+                value={String(viewPart ?? earlierParts.length)}
+                onChange={(e) => {
+                  const idx = Number((e.target as HTMLSelectElement).value)
+                  setViewPart(idx >= earlierParts.length ? null : idx)
+                }}
                 data-testid="chat-part-select"
               >
-                {partOptions.map((sid, idx) => (
-                  <option key={sid} value={sid}>
+                {[...earlierParts, activeSessionId].map((sid, idx) => (
+                  <option key={sid} value={String(idx)}>
                     {s.partLabel(idx)}
                   </option>
                 ))}

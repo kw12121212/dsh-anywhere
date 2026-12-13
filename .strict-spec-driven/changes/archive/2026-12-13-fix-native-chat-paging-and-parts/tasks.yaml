@@ -1,0 +1,21 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-native-chat-paging-and-parts
+sections:
+  Implementation:
+    core-helpers:
+      text: windows/Core BotChatApi/WindowsSessionController、macos/Core BotChatApi/MacosSessionController、android/core 新增 BotParts 纯逻辑；删除 earlier 与 bot-open-part 请求体构造及 fetchEarlier。
+      status: complete
+    app-wiring:
+      text: windows/App BotChatView、macos/App BotChatModel/AppSessionModel/ChatView、android/app ChatController/BotChatPage 改用 chat 分页、分段链与 viewPart 查看、new-part 回退。
+      status: complete
+  Testing:
+    core-failing-tests:
+      text: 三端 Core 先写失败单测：partChain（parts 含/不含当前会话、current 为空）、partCursor、newPartPayload（含/不含 sessionId）、Unknown endpoint 回退判定；更新既有断言删除 EarlierPayload/BotOpenPartPayload/openPartPayload 用例。贴修复前编译失败或断言失败输出。
+      status: complete
+  Verification:
+    native-builds-and-regression:
+      text: 完整回归命令全绿；cmd.exe interop 执行 dotnet build windows/App/Dsh.App.csproj -p:Platform=x64 通过；android/gradlew -p android assembleDebug 通过；strict verify 通过；macOS App 编译不可在本机验证，如实报告。
+      status: complete

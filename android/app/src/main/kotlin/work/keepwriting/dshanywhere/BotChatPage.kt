@@ -100,6 +100,8 @@ fun BotChatPage(
     val dockAnswered = remember(botId) { androidx.compose.runtime.mutableStateListOf<String>() }
     var input by remember(botId) { mutableStateOf("") }
     var showPartsDialog by remember(botId) { mutableStateOf(false) }
+    // 0.4.7 分段链：state.bots[].parts 只列旧分段，去掉当前会话后再加当前段（末项为当前段，下标即 chat cursor.part）
+    val partChain = remember(parts, entrySessionId) { work.keepwriting.core.BotParts.partChain(parts, entrySessionId) }
     var showAttachMenu by remember(botId) { mutableStateOf(false) }
     var viewingFile by remember { mutableStateOf<Pair<String, ByteArray>?>(null) }
     val clipboard = LocalClipboardManager.current
@@ -109,7 +111,7 @@ fun BotChatPage(
 
     val initialPartsSignal = remember(botId) { openPartsSignal }
     LaunchedEffect(botId, openPartsSignal) {
-        if (openPartsSignal != initialPartsSignal && parts.size > 1) showPartsDialog = true
+        if (openPartsSignal != initialPartsSignal && partChain.size > 1) showPartsDialog = true
     }
 
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -659,24 +661,24 @@ fun BotChatPage(
             onPickFile = { pickFile.launch("*/*") },
         )
     }
-    if (showPartsDialog && parts.size > 1) {
+    if (showPartsDialog && partChain.size > 1) {
         AlertDialog(
             onDismissRequest = { showPartsDialog = false },
             title = { Text(tr("切换分段", "Switch part")) },
             text = {
                 Column {
-                    parts.forEachIndexed { i, sid ->
+                    partChain.forEachIndexed { i, sid ->
                         val isClean = sid in cleanParts
                         TextButton(
                             onClick = {
                                 showPartsDialog = false
-                                controller.openPart(i, parts[i], parts.size)
+                                controller.openPart(i, partChain.size)
                             },
                         ) {
                             Text(
                                 tr(
-                                    "分段 ${i + 1}${if (i == parts.lastIndex) "（当前）" else ""}${if (isClean) " · 已弃置" else ""}",
-                                    "Part ${i + 1}${if (i == parts.lastIndex) " (current)" else ""}${if (isClean) " · discarded" else ""}",
+                                    "分段 ${i + 1}${if (i == partChain.lastIndex) "（当前）" else ""}${if (isClean) " · 已弃置" else ""}",
+                                    "Part ${i + 1}${if (i == partChain.lastIndex) " (current)" else ""}${if (isClean) " · discarded" else ""}",
                                 ),
                                 color = if (isClean) MaterialTheme.colorScheme.onSurfaceVariant else LocalContentColor.current,
                             )

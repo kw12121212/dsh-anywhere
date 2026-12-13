@@ -647,3 +647,10 @@ rules:
         - 旁路端点登记为 side-chat-and-btw-endpoints，statement 以端点名开头
       bad:
         - 把新端点追加到某条总览规则的 detail 长清单里
+  bot-chat-history-047:
+    strength: MUST
+    statement: '私聊历史读取契约（DS-Bot 0.4.7，经 POST /api/bot）：(1) chat {botId, cursor?, deliverables?} → {sessionId, items[], cursor}：服务端只按 botId 定位并总是从当前（最新）分段起读，不读取 sessionId 字段（传旧分段 id、botId 或不存在的 id 均返回同一最新段），缺 botId 回 bot/not-found（Unknown Bot）；客户端请求不得携带 sessionId，也不得把 botId 当 sessionId 发送；(2) chat 与 room-chat 应答的 cursor 是 JSON 对象 {part, beforeSeq?}，room-chat 的 tip 是 JSON 对象 {boot, sessionId, part, seq, roomSeq, openCounts}，客户端必须按对象原样回传（chat {botId, cursor}、room-chat {roomId, cursor} 或 {roomId, after: tip}），任何中间层（如 Electron IPC 白名单）不得因其为对象而拒绝；chat 原样回传 cursor 即可沿分段链向更早翻页（跨段时插入 kind=divider 条目，cursor 变为 {part: n-1}），应答无 cursor 即到最早；(3) earlier {sessionId, cursor} 不能承接 chat 返回的最新段 cursor（实测对 current 与 state.bots[].parts 中每个 sessionId 都回 items=[]、cursor=null），私聊分页必须走 chat；(4) state.bots[].parts 只列旧分段 sessionId、不含当前段，chat 无按段选择参数；(5) image {sessionId, attachmentId, preview?} → {data,…}：sessionId 为附件所属私聊会话或群的 roomId，attachmentId 取自条目 imageRefs[]。'
+    rationale: Electron 像素版曾把 sessionId 当作 chat 的选段与分页参数、在白名单与单测里锁死 sessionId=botId 回退，IPC 白名单又因只收原始值把对象游标全部拒掉，评审时还误以为应改走 earlier；2026-12-13 只读探针证实 chat 不读 sessionId、游标为对象、earlier 接不住 chat cursor，按端点名独立登记可防止下一条 change 依旧按错误假设实现分页。
+    enforcement:
+      method: test
+      detail: ChatPanel.test.tsx 断言私聊首屏/分页 chat 负载严格等于 {botId}/{botId, cursor}；pixel-ipc 单测断言 chat 携带 sessionId 被拒、对象 cursor 与真实形态 tip 通过；e2e pixel-chat-rich 断言 chat 负载不含 sessionId 且对象 cursor 翻页成功；出处：2026-12-13 对 0.4.7 dsh-web 的只读探针（chat/earlier 多 Bot 多分段对照、7 个群 room-chat tip/cursor 形态与最长 158 字节，凭据仅在进程内存，不落盘），image 契约与 android ChatMedia.image 及 electron-office-chat-rich-wiring 的 03-image-lightbox 实测证据一致。
