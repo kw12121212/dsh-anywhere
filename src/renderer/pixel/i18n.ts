@@ -162,6 +162,9 @@ export interface ChatStrings {
   downloadFile: string
   loadImage: string
   mentionsLabel: string
+  steerSend: string
+  stagedCount: (n: number) => string
+  fileErrorLabels: Record<string, string>
 }
 
 export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
@@ -213,7 +216,19 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
     attachFile: '添加附件',
     downloadFile: '下载文件',
     loadImage: '查看图片',
-    mentionsLabel: '提及'
+    mentionsLabel: '提及',
+    steerSend: '插话发送',
+    stagedCount: (n) => `已暂存 ${n} 个附件`,
+    fileErrorLabels: {
+      'invalid-path': '仅允许访问 /api/file 路径',
+      'cross-origin': '已拒绝跨源跳转',
+      'redirect-limit': '文件跳转次数过多',
+      '413': '文件过大，超出允许上限（413）',
+      '404': '文件不存在或已过期（404）',
+      '403': '无权访问该文件（403）',
+      '401': '会话已失效，请重新登录（401）',
+      network: '文件读取失败，请检查网络连接'
+    }
   },
   en: {
     loadEarlier: 'Load earlier',
@@ -263,7 +278,19 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
     attachFile: 'Attach file',
     downloadFile: 'Download file',
     loadImage: 'View image',
-    mentionsLabel: 'Mentions'
+    mentionsLabel: 'Mentions',
+    steerSend: 'Steer',
+    stagedCount: (n) => `${n} attachment${n === 1 ? '' : 's'} staged`,
+    fileErrorLabels: {
+      'invalid-path': 'Only /api/file paths are allowed',
+      'cross-origin': 'Cross-origin redirect blocked',
+      'redirect-limit': 'Too many redirects',
+      '413': 'File too large (413)',
+      '404': 'File not found or expired (404)',
+      '403': 'Access denied (403)',
+      '401': 'Session expired, please sign in again (401)',
+      network: 'Failed to fetch file, check network'
+    }
   }
 }
 

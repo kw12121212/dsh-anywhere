@@ -1,6 +1,7 @@
 // 像素办公室聊天富渲染组件（electron-office-chat-rich）：
 // Markdown 表格/任务列表/代码块、默认折叠可展开的工具步骤、图片缩略图点击放大、长消息阅读全文、sandbox iframe HTML 卡。
 import { useState } from 'preact/hooks'
+import { splitMentionSegments, type MentionRef } from './chat-interaction'
 import { buildSandboxedHtmlDoc, LONG_TEXT_THRESHOLD, parseMarkdownBlocks, shouldCollapseLongText } from './chat-rich'
 import { RICH_STRINGS } from './i18n'
 import type { Lang } from './status'
@@ -14,12 +15,13 @@ export interface ToolStep {
 export interface RichMessageProps {
   lang: Lang
   text: string
+  mentionRefs?: readonly MentionRef[]
   toolSteps?: readonly ToolStep[]
   imageDataUrl?: string
   sandboxHtml?: string
 }
 
-export function RichMessage({ lang, text, toolSteps = [], imageDataUrl, sandboxHtml }: RichMessageProps): preact.JSX.Element {
+export function RichMessage({ lang, text, mentionRefs, toolSteps = [], imageDataUrl, sandboxHtml }: RichMessageProps): preact.JSX.Element {
   const s = RICH_STRINGS[lang]
   const [expandedText, setExpandedText] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
@@ -73,9 +75,25 @@ export function RichMessage({ lang, text, toolSteps = [], imageDataUrl, sandboxH
             </ul>
           )
         }
+        const blockOffset = visibleText.indexOf(block.text)
+        const localRefs =
+          mentionRefs && blockOffset >= 0
+            ? mentionRefs
+                .filter((r) => r.start >= blockOffset && r.end <= blockOffset + block.text.length)
+                .map((r) => ({ ...r, start: r.start - blockOffset, end: r.end - blockOffset }))
+            : undefined
+        const segments = splitMentionSegments(block.text, localRefs)
         return (
           <p key={idx} class="pixel-rich__p">
-            {block.text}
+            {segments.map((seg, si) =>
+              seg.mention ? (
+                <span key={si} class="pixel-chat__mention" data-testid="chat-mention" data-bot-id={seg.botId}>
+                  {seg.text}
+                </span>
+              ) : (
+                <span key={si}>{seg.text}</span>
+              )
+            )}
           </p>
         )
       })}

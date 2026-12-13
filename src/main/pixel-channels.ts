@@ -21,4 +21,4 @@ export type PixelCallResult = { ok: true; value: unknown } | { ok: false; reason
 
 export type PixelFileResult =
   | { ok: true; mime: string; base64: string }
-  | { ok: false; code: string; error: string }
+  | { ok: false; code: 'invalid-path' | 'cross-origin' | 'redirect-limit' | '413' | '404' | '403' | '401' | 'network' }

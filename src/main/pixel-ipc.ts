@@ -8,7 +8,7 @@ import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import { isTrustedSender } from './ipc'
 import { PIXEL_CHANNELS } from './pixel-channels'
 import type { PixelCallResult, PixelFileResult } from './pixel-channels'
-import { FILE_FETCH_ERRORS, isAllowedApiFilePath } from './pixel-file'
+import { isAllowedApiFilePath } from './pixel-file'
 import type { IpcEvent, IpcRegistrar } from './ipc'
 
 export { PIXEL_CHANNELS }
@@ -95,7 +95,7 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
     guard(event, args, 1)
     const [filePath] = args
     if (!isAllowedApiFilePath(filePath) || !deps.fetchFile) {
-      return { ok: false, code: 'invalid-path', error: FILE_FETCH_ERRORS['invalid-path'] }
+      return { ok: false, code: 'invalid-path' }
     }
     return deps.fetchFile(filePath)
   })

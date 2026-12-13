@@ -8,7 +8,7 @@ import type { SceneSpec } from '../../main/scene/spec'
 import type { PixelNotice, PixelTeamPayload } from './env'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
-import { decodeImageLimits } from './chat-interaction'
+import { canSteerWhenBusy, decodeImageLimits } from './chat-interaction'
 import { decodeSideChats } from './side-chat'
 import { ROOM_OBJECTS_STRINGS, SHELL_STRINGS } from './i18n'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
@@ -331,7 +331,17 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
                   roster={roster}
                   parts={currentBot?.parts ?? []}
                   imageLimits={decodeImageLimits(team)}
+                  busy={canSteerWhenBusy(team)}
                   sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, nav.roomId)}
+                  views={(() => {
+                    const rawViews = (team as { views?: Record<string, unknown> } | null)?.views
+                    const entry = rawViews?.[nav.roomId]
+                    if (!entry || typeof entry !== 'object') return []
+                    const list = Array.isArray(entry) ? entry : [entry]
+                    return list
+                      .filter((v): v is { id?: string; title?: string; view: unknown } => typeof v === 'object' && v !== null && 'view' in v)
+                      .map((v, idx) => ({ id: v.id ?? `${nav.roomId}-v-${idx}`, title: v.title, view: v.view }))
+                  })()}
                 />
               )}
               <ul class="pixel-floor__members" aria-label={s.memberListLabel(currentRoom?.name ?? '')}>

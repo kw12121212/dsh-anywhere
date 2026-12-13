@@ -197,13 +197,14 @@ export class FakeDsh {
     if (req.method === 'GET' && url.pathname === '/api/file') {
       this.apiRequests.push(record)
       const filePath = url.searchParams.get('path') ?? ''
-      if (filePath === 'redirect.png') {
-        res.writeHead(302, { Location: '/api/file?path=final.png' })
+      const v = url.searchParams.get('v')
+      if (filePath === '/tmp/redirect.png' && !v) {
+        // 与真实 dsh serveFile 一致：Location 仅给查询串
+        res.writeHead(302, { Location: '?path=%2Ftmp%2Fredirect.png&v=1' })
         res.end()
         return
       }
-      if (filePath === 'final.png') {
-        // 最小合法 1x1 PNG
+      if (filePath === '/tmp/redirect.png' && v === '1') {
         const png = Buffer.from(
           'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
           'base64'
@@ -212,10 +213,14 @@ export class FakeDsh {
         res.end(png)
         return
       }
-      if (filePath === 'large.bin') {
-        const buf = Buffer.alloc(600 * 1024, 0x41)
-        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(buf.length) })
-        res.end(buf)
+      if (filePath === '/tmp/cross.png') {
+        res.writeHead(302, { Location: 'https://evil.other.example/leak.png' })
+        res.end()
+        return
+      }
+      if (filePath === '/tmp/413.bin') {
+        res.writeHead(413, { 'Content-Type': 'text/plain' })
+        res.end('too large')
         return
       }
       res.writeHead(404, { 'Content-Type': 'text/plain' })
@@ -273,6 +278,53 @@ export class FakeDsh {
     if (endpoint === 'chat' || endpoint === 'room-chat') {
       return { ok: true, value: this.chatResponse }
     }
+    if (endpoint === 'image') {
+      return {
+        ok: true,
+        value: {
+          mime: 'image/png',
+          data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='
+        }
+      }
+    }
+    if (endpoint === 'file-download') {
+      const p = (payload ?? {}) as { offset?: number }
+      const offset = typeof p.offset === 'number' ? p.offset : 0
+      const chunk1 = 512 * 1024
+      const total = 600 * 1024
+      if (offset === 0) {
+        return {
+          ok: true,
+          value: {
+            name: 'report.bin',
+            mime: 'application/octet-stream',
+            bytes: Buffer.alloc(chunk1, 0x41).toString('base64'),
+            size: total,
+            version: 'v-1',
+            nextOffset: chunk1,
+            done: false
+          }
+        }
+      }
+      return {
+        ok: true,
+        value: {
+          name: 'report.bin',
+          mime: 'application/octet-stream',
+          bytes: Buffer.alloc(total - chunk1, 0x42).toString('base64'),
+          size: total,
+          version: 'v-1',
+          nextOffset: total,
+          done: true
+        }
+      }
+    }
+    if (endpoint === 'stage-image' || endpoint === 'stage-file') {
+      return { ok: true, value: { id: 'staged-1' } }
+    }
+    if (endpoint === 'steer') {
+      return { ok: true, value: { ok: true } }
+    }
     if (endpoint === 'side-new') {
       this.sideSeq += 1
       return { ok: true, value: { chatId: `side-${this.sideSeq}` } }
@@ -280,8 +332,11 @@ export class FakeDsh {
     if (endpoint === 'side-ask') {
       return { ok: true, value: { chatId: `side-${this.sideSeq || 1}`, entryId: `entry-${this.sideSeq || 1}`, answer: 'Side reply ok' } }
     }
-    if (endpoint === 'side-close' || endpoint === 'btw-delete') {
-      return { ok: true, value: { ok: true } }
+    if (endpoint === 'side-close') {
+      return { ok: true, value: {} }
+    }
+    if (endpoint === 'btw-delete') {
+      return { ok: true, value: { deleted: true } }
     }
     return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }
   }

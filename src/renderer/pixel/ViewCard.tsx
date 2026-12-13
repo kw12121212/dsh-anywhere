@@ -1,7 +1,8 @@
 // 像素办公室 show_view 卡片渲染组件（electron-office-view-cards）：
 // 渲染 deep-view 0.1.2 全部段类型（含图表段），校验不通过或超限时安全降级为只读摘要；
 // 预留 onReply / onDismiss 回调供 electron-office-write-approvals 接线。
-import { VIEW_CARD_STRINGS } from './i18n'
+import { buildSandboxedHtmlDoc } from './chat-rich'
+import { RICH_STRINGS, VIEW_CARD_STRINGS } from './i18n'
 import { normalizeSeries, validateViewTree, type ViewNode } from './view-cards'
 import type { Lang } from './status'
 
@@ -103,12 +104,27 @@ function renderNode(node: ViewNode, lang: Lang, key: string): preact.JSX.Element
         </ul>
       )
     }
-    case 'html':
+    case 'html': {
+      const html = typeof node.html === 'string' ? node.html : ''
+      if (html.length > 0) {
+        return (
+          <iframe
+            key={key}
+            class="pixel-rich__sandbox"
+            title={typeof node.summary === 'string' && node.summary.length > 0 ? node.summary : RICH_STRINGS[lang].sandboxTitle}
+            sandbox="allow-scripts"
+            srcDoc={buildSandboxedHtmlDoc(html)}
+            data-view-type="html"
+            data-testid="rich-sandbox-iframe"
+          />
+        )
+      }
       return (
         <div key={key} class="pixel-view__html-summary" data-view-type="html">
           {String(node.summary ?? '')}
         </div>
       )
+    }
     default:
       return (
         <div key={key} class="pixel-view__control" data-view-type={node.type}>

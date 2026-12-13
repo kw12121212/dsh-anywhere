@@ -49,6 +49,7 @@ let navigator: Navigator | null = null
 const pixelMode = pixelEntryEnabled(app.isPackaged, process.argv)
 let pixelConnection: DsbotConnection | null = null
 let pixelMarkRead: ((chatId: string) => boolean) | null = null
+let pixelRequestFactory: RequestFactory | null = null
 let mainWindow: BrowserWindow | null = null
 let diagRuntime: DiagnosticsRuntime | null = null
 const activator = new SingleInstanceActivator()
@@ -286,6 +287,7 @@ function wirePixelWindow(window: BrowserWindow): void {
       useSessionCookies: true,
       redirect: 'manual'
     }) as unknown as TransportRequest
+  pixelRequestFactory = create
   // 未读已读按 harness 主机隔离（state-persistence 的 pixel-unread-host-isolated）：
   // 读写只在主进程一处，页面经只读订阅拿到派生结果，经 markRead(chatId) 标记本地已读（参数经主进程校验）。
   const unread = createUnreadStore(app.getPath('userData'))
@@ -468,12 +470,10 @@ if (app.requestSingleInstanceLock()) {
         markRead: (chatId) => pixelMarkRead?.(chatId) ?? false,
         fetchFile: async (filePath) => {
           const baseUrl = pixelConnection?.baseUrl()
-          if (!baseUrl) {
-            return { ok: false, code: 'network', error: '未连接到远程 DSH' }
+          if (!baseUrl || !pixelRequestFactory) {
+            return { ok: false, code: 'network' }
           }
-          const cookies = await session.fromPartition(SESSION_PARTITION).cookies.get({ url: baseUrl })
-          const cookie = cookies.map((c) => `${c.name}=${c.value}`).join('; ')
-          const res = await fetchHarnessFile({ baseUrl, filePath, cookie: cookie || undefined })
+          const res = await fetchHarnessFile({ create: pixelRequestFactory, baseUrl, filePath })
           return res.ok ? { ok: true, mime: res.mime, base64: res.base64 } : res
         }
       })

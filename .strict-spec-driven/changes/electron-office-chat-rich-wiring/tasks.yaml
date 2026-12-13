@@ -10,13 +10,13 @@ sections:
       status: complete
     main-file-fetch-channel:
       text: '1) 在主进程 IPC 白名单补齐 tech/dsbot-api.yaml 已登记端点：file-download、image、markdown-image、stage-image、stage-file、steer；2) 主进程 GET /api/file 取字节通道严格遵守 tech/electron-layout-security.yaml：经 Electron net.request + persist:dsh 会话分区（useSessionCookies: true，复用 index.ts 既有 create 模式），严禁从 session.cookies 读出 cookie 成 JS 字符串或使用 Node 全局 fetch；302 仅允许同源相对/查询串 Location 且跳转封顶，遇到跨源 Location 直接拒绝；主进程只返回结构化错误码（如 413/404/403/401/cross-origin/redirect-limit），由渲染层按 i18n 出中英双语文案并在 UI 显式展示（严禁吞错）；补齐单测覆盖 302->200、跨源拒绝、跳转超限、413/404/403。'
-      status: pending
+      status: complete
     wire-chat-rich-and-views:
       text: 在 src/renderer/pixel/ChatPanel.tsx 严格按 tech/dsbot-api.yaml 真实协议字段解码并接入（严禁自编字段名）：1) RichMessage.tsx/chat-rich.ts：Markdown 表格/任务列表/代码块、工具步骤折叠（真实字段 + aria-expanded）、图片缩略图（imageRefs[]={attachmentId,mime,name} 经 image/markdown-image 端点放大）、文件分块下载（files[] 经 file-download 端点按 512 KiB 真实分块拉取并触发保存/阅读全文，严禁内存假切块或只显示 N chunks）、沙箱 HTML 卡（随视图内联下发、严格 CSP）；2) ViewCard.tsx/view-cards.ts（deep-view 0.1.2 含图表段与超限/畸形降级只读摘要）；3) 看图/下载错误码按 i18n 在 UI 显式展示双语文案；4) 补齐 i18n.ts 中英双语，仅图标按钮带双语 aria-label 且键盘可达。
-      status: pending
+      status: complete
     wire-chat-interaction-and-sidechat:
       text: 在 src/renderer/pixel/ChatPanel.tsx 与 Shell.tsx 严格按 tech/dsbot-api.yaml 真实协议字段接入：1) @提及按 mentionRefs [{start,end,botId}] 在正文内联渲染（不在正文上方重复列一段）；2) 附件按钮真实选择文件并调 stage-image/stage-file 发送，受 state.imageLimits 门控（严禁假按钮调 downloadInChunks(0) 显示 ready）；3) 忙碌插话从真实 team/work 状态判定并真实调用 steer 端点（严禁凭空构造空对象或只调 send）；4) 引用摘要与 SideChatPanel.tsx/side-chat.ts（按登记的 sideChats/side-new/side-ask/side-cancel/side-close 与 btw-delete 通道真实接入）；5) 确保本条接通的 7 个文件从入口可达且不在待接线名单内。
-      status: pending
+      status: complete
   Testing:
     reachability-negative-tests:
       text: 新增 scripts/pixel-reachability.test.mts（锁定动态推导结果正好为 5 个入口；用临时夹具目录不改真实 src/ 测两类负样本：未列名孤儿 exit!=0 且报错点名文件、已可达仍在 PENDING_WIRING exit!=0 且报错点名文件）。apply 时必贴真实输出：接线前跑 node scripts/pixel-reachability.mts 应红且准确列出本条 7 个文件；接线后跑应绿（exit 0）。
@@ -24,7 +24,7 @@ sections:
       command: npx vitest run scripts/pixel-reachability.test.mts && node scripts/pixel-reachability.mts
     unit-and-e2e-tests:
       text: 1) 补齐主进程 GET /api/file（net.request + persist:dsh、302->200、跨源拒绝、跳转超限、413/404/403 错误码）与新增白名单端点单测，以及 ChatPanel.test.tsx/Shell.test.tsx；2) e2e/fake-dsh.ts 夹具必须使用 tech/dsbot-api.yaml 登记的真实协议字段（mentionRefs、imageRefs、files[] + file-download 512 KiB 分块、stage-image/stage-file、steer、内联沙箱 HTML、sideChats 等脱敏副本），严禁自编字段名；3) e2e/pixel-chat-rich.spec.ts 逐条覆盖全部 13 项 UI 交互（含真实分块下载、真实附件 stage、真实 steer 调用、错误码双语提示展示、内联提及不重复、English 无中文、仅图标按钮双语 aria-label 与键盘可达）。apply 时必留接线前红、接线后绿输出。
-      status: pending
+      status: complete
       command: npm run typecheck && npm run build && npx vitest run src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/Shell.test.tsx && xvfb-run -a npx playwright test e2e/pixel-chat-rich.spec.ts
   Verification:
     remote-047-and-full-regression:

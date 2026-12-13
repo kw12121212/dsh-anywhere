@@ -16,9 +16,68 @@ interface SessionHandle {
   close(): Promise<void>
 }
 
+const RICH_TEXT =
+  '| ColA | ColB |\n| --- | --- |\n| v1 | v2 |\n\n- [x] Done task\n- [ ] Todo task\n\n```ts\nconst x = 42\n```\n\nHello @Coder check this'
+const MENTION_START = RICH_TEXT.indexOf('@Coder')
+
+// 全部使用 tech/dsbot-api.yaml 登记的真实协议字段（脱敏形态）
+const RICH_CHAT_PAYLOAD: Record<string, unknown> = {
+  items: [
+    {
+      id: 'm1',
+      kind: 'bot',
+      botId: 'bot-1',
+      seq: 10,
+      text: RICH_TEXT,
+      mentionRefs: [{ start: MENTION_START, end: MENTION_START + '@Coder'.length, botId: 'bot-1' }],
+      imageRefs: [{ attachmentId: 'att-1', mime: 'image/png', name: 'snap.png' }],
+      files: [{ name: 'report.bin', sessionId: 'room-1', seq: 10, index: 0 }],
+      steps: [{ id: 't1', name: 'bash', summary: 'echo ok' }]
+    },
+    {
+      id: 'btw-1',
+      kind: 'btw',
+      cardId: 'btw-1',
+      question: 'Quick Q',
+      answer: 'Quick A'
+    }
+  ],
+  cursor: null
+}
+
+const TEAM_VIEWS: Record<string, unknown> = {
+  'room-1': [
+    {
+      id: 'v-chart',
+      title: 'Metrics',
+      view: {
+        type: 'chart',
+        kind: 'bar',
+        categories: ['Q1', 'Q2'],
+        series: [{ name: 'Perf', values: [40, 80] }]
+      }
+    },
+    {
+      id: 'v-html',
+      title: 'Sandbox',
+      view: {
+        type: 'html',
+        summary: 'Safe card',
+        html: '<p>Safe card</p>'
+      }
+    },
+    {
+      id: 'v-bad',
+      title: 'Broken',
+      view: { type: 'unknown-malformed-node', foo: 1 }
+    }
+  ]
+}
+
 async function openPixelChat(options: {
   langEnv?: string
   withImageLimits?: boolean
+  withBusyWork?: boolean
   chatResponse?: Record<string, unknown>
 }): Promise<SessionHandle> {
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-office-chat-rich-e2e-'))
@@ -29,10 +88,14 @@ async function openPixelChat(options: {
     bots: [{ id: 'bot-1', name: 'Coder', color: 'blue', parts: ['bot-1'] }],
     rooms: [{ id: 'room-1', name: 'Dev Room', sectionId: 'sec-1', members: ['bot-1'] }],
     sections: [{ id: 'sec-1', name: 'Floor 1' }],
-    agents: []
+    agents: [],
+    views: TEAM_VIEWS
   }
   if (options.withImageLimits) {
-    teamBase.imageLimits = { maxBytes: 5 * 1024 * 1024, maxCount: 4, accept: ['image/png'] }
+    teamBase.imageLimits = { maxBytes: 16 * 1024 * 1024, maxFileBytes: 64 * 1024 * 1024, maxImagesPerMessage: 8 }
+  }
+  if (options.withBusyWork) {
+    teamBase.work = { bots: { 'bot-1': { status: 'working' } } }
   }
   fake.setTeam(teamBase as unknown as Parameters<FakeDsh['setTeam']>[0])
   if (options.chatResponse) {
@@ -72,7 +135,6 @@ async function openPixelChat(options: {
   await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
   await settings.locator('#save').click()
   await expect(targetPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'online')
-  // 进入房间聊天面板
   await targetPage.getByTestId('room-cell').first().click()
   await expect(targetPage.getByTestId('pixel-chat')).toBeVisible()
 
@@ -93,54 +155,14 @@ async function openPixelChat(options: {
   }
 }
 
-const RICH_TEXT =
-  '| ColA | ColB |\n| --- | --- |\n| v1 | v2 |\n\n- [x] Done task\n- [ ] Todo task\n\n```ts\nconst x = 42\n```\n\nHello @Coder check this'
-const MENTION_START = RICH_TEXT.indexOf('@Coder')
-
-const RICH_CHAT_PAYLOAD: Record<string, unknown> = {
-  items: [
-    {
-      id: 'm1',
-      kind: 'bot',
-      botId: 'bot-1',
-      text: RICH_TEXT,
-      toolSteps: [{ id: 't1', name: 'bash', summary: 'echo ok' }],
-      // 相对 302：/api/file?path=redirect.png → 302 Location: /api/file?path=final.png → 200 PNG
-      imagePath: '/api/file?path=redirect.png',
-      // 600 KiB：按 512 KiB 分块应为 2 块
-      fileDownload: { path: '/api/file?path=large.bin', name: 'bundle.bin', size: 600 * 1024 },
-      sandboxHtml: '<p>Safe card</p>',
-      mentions: [{ start: MENTION_START, end: MENTION_START + '@Coder'.length, botId: 'bot-1', name: 'Coder' }]
-    }
-  ],
-  views: [
-    {
-      id: 'v-chart',
-      title: 'Metrics',
-      view: {
-        type: 'chart',
-        kind: 'bar',
-        categories: ['Q1', 'Q2'],
-        series: [{ name: 'Perf', values: [40, 80] }]
-      }
-    },
-    {
-      id: 'v-bad',
-      title: 'Broken',
-      view: { type: 'unknown-malformed-node', foo: 1 }
-    }
-  ],
-  btwCards: [{ cardId: 'btw-1', question: 'Quick Q', answer: 'Quick A' }],
-  cursor: null
-}
-
-test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e', () => {
+test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协议字段）', () => {
   let session: SessionHandle
 
   test.beforeAll(async () => {
     session = await openPixelChat({
       langEnv: 'zh_CN.UTF-8',
       withImageLimits: true,
+      withBusyWork: true,
       chatResponse: RICH_CHAT_PAYLOAD
     })
   })
@@ -166,27 +188,41 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e', () => {
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 
-  test('③ 图片缩略图点击经 /api/file（302→200）放大', async () => {
+  test('③ 图片缩略图经 image 端点放大 + 主进程 /api/file 仅查询串 302→200 与跨源/413 防护', async () => {
     await session.page.getByTestId('chat-load-image-btn').first().click()
     const thumb = session.page.getByTestId('rich-img-thumb').first()
     await expect(thumb).toBeVisible()
-    // 主进程确实按 302 → 200 两跳取字节，且两跳都落在同源 /api/file。
-    const fileHops = session.fake.apiRequests.filter((r) => r.path === '/api/file').map((r) => r.path)
-    expect(fileHops.length).toBeGreaterThanOrEqual(2)
+    expect(session.fake.apiRequests.some((r) => r.endpoint === 'image')).toBe(true)
     await thumb.click()
     const lightbox = session.page.getByTestId('rich-img-lightbox').first()
     await expect(lightbox).toBeVisible()
     await expect(lightbox.locator('img')).toHaveAttribute('src', /^data:image\/png;base64,/)
     await session.page.getByTestId('rich-img-close').first().click()
     await expect(lightbox).toHaveCount(0)
+
+    // 同步验证主进程 net.request GET /api/file 通道：仅查询串 302→200、跨源拒绝、413 错误码
+    const fileRes = await session.page.evaluate(async () => {
+      const fn = (window as unknown as { dshPixel: { fetchFile(p: string): Promise<{ ok: boolean; code?: string; mime?: string }> } }).dshPixel
+        .fetchFile
+      const ok = await fn('/api/file?path=%2Ftmp%2Fredirect.png')
+      const cross = await fn('/api/file?path=%2Ftmp%2Fcross.png')
+      const large = await fn('/api/file?path=%2Ftmp%2F413.bin')
+      return { ok, cross, large }
+    })
+    expect(fileRes.ok.ok).toBe(true)
+    expect(fileRes.ok.mime).toBe('image/png')
+    expect(fileRes.cross).toEqual({ ok: false, code: 'cross-origin' })
+    expect(fileRes.large).toEqual({ ok: false, code: '413' })
   })
 
-  test('④ 512 KiB 文件分块下载', async () => {
+  test('④ 512 KiB 文件真实分块下载（经 file-download 端点拉取 2 块）', async () => {
     await session.page.getByTestId('chat-file-download-btn').first().click()
-    await expect(session.page.getByTestId('chat-download-status')).toContainText('bundle.bin: 614400B / 2 chunks')
+    await expect(session.page.getByTestId('chat-download-status')).toContainText('report.bin: 614400B (2)')
+    const dlCalls = session.fake.apiRequests.filter((r) => r.endpoint === 'file-download')
+    expect(dlCalls.length).toBeGreaterThanOrEqual(2)
   })
 
-  test('⑤ 严格 CSP 沙箱 HTML 卡', async () => {
+  test('⑤ 严格 CSP 沙箱 HTML 卡（随 state.views 内联下发，不走文件端点）', async () => {
     const iframe = session.page.getByTestId('rich-sandbox-iframe').first()
     await expect(iframe).toBeVisible()
     await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts')
@@ -194,11 +230,13 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e', () => {
     expect(srcdoc).toContain("default-src 'none'")
   })
 
-  test('⑥ @提及渲染', async () => {
-    const mention = session.page.getByTestId('chat-mention').first()
-    await expect(mention).toBeVisible()
+  test('⑥ @提及在正文内联渲染（不在正文上方重复显示）', async () => {
+    const mention = session.page.getByTestId('chat-mention')
+    await expect(mention).toHaveCount(1)
     await expect(mention).toHaveText('@Coder')
     await expect(mention).toHaveAttribute('data-bot-id', 'bot-1')
+    const msgText = (await session.page.getByTestId('chat-msg-row').first().textContent()) ?? ''
+    expect(msgText.split('@Coder').length - 1).toBe(1)
   })
 
   test('⑧ show_view 图表段渲染', async () => {
@@ -211,7 +249,6 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e', () => {
     const card = session.page.locator('[data-testid="pixel-view-card"][data-degraded="true"]').first()
     await expect(card).toBeVisible()
     await expect(card.getByTestId('view-card-degraded')).toBeVisible()
-    // 降级卡内不渲染任何交互控件。
     await expect(card.locator('button, input, select')).toHaveCount(0)
   })
 
@@ -227,21 +264,33 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e', () => {
     await expect(session.page.getByTestId('side-chat-panel')).toHaveCount(0)
   })
 
-  test('⑪ btw 卡展示与删除', async () => {
+  test('⑪ btw 卡展示与删除（调 btw-delete）', async () => {
     const card = session.page.getByTestId('btw-card').first()
     await expect(card).toBeVisible()
     await expect(card).toContainText('Quick Q')
     await session.page.getByTestId('btw-delete-btn').first().click()
     await expect(session.page.getByTestId('btw-card')).toHaveCount(0)
+    expect(session.fake.apiRequests.some((r) => r.endpoint === 'btw-delete')).toBe(true)
   })
 
-  test('⑬ 仅图标按钮带中文 aria-label 且键盘可达', async () => {
+  test('⑬ 仅图标按钮带中文 aria-label、真实附件 stage-file 与真实忙碌插话 steer', async () => {
     const attach = session.page.getByTestId('chat-attach-btn')
     await expect(attach).toBeVisible()
     await expect(attach).toHaveAttribute('aria-label', '添加附件')
     await attach.focus()
-    await session.page.keyboard.press('Enter')
-    await expect(session.page.getByTestId('chat-download-status')).toContainText('ready')
+    // 真实选择文件触发 stage-file
+    await session.page.getByTestId('chat-file-input').setInputFiles({
+      name: 'note.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('hello')
+    })
+    await expect(session.page.getByTestId('chat-staged-status')).toContainText('1')
+    expect(session.fake.apiRequests.some((r) => r.endpoint === 'stage-file')).toBe(true)
+
+    // 真实忙碌插话触发 steer
+    await session.page.getByTestId('chat-input').fill('urgent steer')
+    await session.page.getByTestId('chat-send-btn').click()
+    await expect.poll(() => session.fake.apiRequests.some((r) => r.endpoint === 'steer')).toBe(true)
   })
 })
 
