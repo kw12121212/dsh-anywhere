@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-pixel-chat
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 落地 android/core/src/main/kotlin/work/keepwriting/core/PixelChat.kt 与 PixelChatTest.kt。
+  why:
+    - Android 像素办公室需在 android/core 落地与 Electron 像素版对等的聊天与房间对象策略：房间内任务进度门控、imageLimits 附件门控、在线失败不自动重发与手动重试复用 requestId、沙箱 HTML 拦截策略及窄屏自适应布局。
+scope:
+  in:
+    - android/core/src/main/kotlin/work/keepwriting/core/PixelChat.kt
+    - android/core/src/test/kotlin/work/keepwriting/core/PixelChatTest.kt
+  out:
+    - 不新增离线队列存储（复用既有 SendQueue/Outbox）
+    - 不改动 main 分支、不打 tag、不发版
+unchanged_behavior:
+  - 既有 Electron 像素版、经典聊天发送队列与冻结 golden 快照保持不变
+roadmap:
+  milestone: android-pixel-office
+  planned_change: android-pixel-chat
