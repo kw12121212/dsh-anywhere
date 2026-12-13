@@ -44,6 +44,7 @@ class TunnelManager private constructor(context: Context) {
     private val worker = HandlerThread("dsh-tunnel").apply { start() }
     private val handler = Handler(worker.looper)
     private var node: tstunnel.Node? = null
+    private var lastRebuildAtMs: Long = 0L
 
     fun hasAuthKey(): Boolean = prefs.getString(PREF_AUTH_KEY, null)?.isNotEmpty() == true
 
@@ -129,11 +130,60 @@ class TunnelManager private constructor(context: Context) {
         startNode(prefs.getString(PREF_AUTH_KEY, null) ?: "")
     }
 
+    /**
+     * 运行期刷新网卡快照与默认路由接口名（android-network-reconnect）：
+     * 仅在已配置隧道时触碰 tstunnel.*；onLost / 无活跃网络时显式传空串 ""。
+     */
+    fun refreshNetworkFacts(networkLost: Boolean = false) {
+        handler.post {
+            if (state == TunnelStateMachine.State.NOT_CONFIGURED || state == TunnelStateMachine.State.NEEDS_KEY) {
+                return@post
+            }
+            if (!hasPersistedState() && !hasAuthKey()) return@post
+            injectNetworkFacts(if (networkLost) "" else null)
+        }
+    }
+
+    /**
+     * 僵死隧道受控串行重建（tech/android-client 的 tunnel-single-worker）：
+     * 只可在后台线程调用；未配置/NEEDS_KEY 零触碰直返；满足 10s 冷却时严格先 close+置空再 new，
+     * 失败时释放置空 node/socksEndpoint 并保留 tailscaled.state。
+     */
+    fun rebuildIfStale(cooldownMs: Long = REBUILD_COOLDOWN_MS): Boolean {
+        val done = CompletableFuture<Boolean>()
+        handler.post {
+            try {
+                if (state == TunnelStateMachine.State.NOT_CONFIGURED || state == TunnelStateMachine.State.NEEDS_KEY) {
+                    done.complete(false)
+                    return@post
+                }
+                val now = System.currentTimeMillis()
+                if (lastRebuildAtMs != 0L && now - lastRebuildAtMs < cooldownMs) {
+                    done.complete(false)
+                    return@post
+                }
+                lastRebuildAtMs = now
+                runCatching { node?.close() }
+                node = null
+                socksEndpoint = null
+                setState(TunnelStateMachine.State.CONNECTING)
+                startNode(prefs.getString(PREF_AUTH_KEY, null) ?: "")
+                done.complete(state == TunnelStateMachine.State.CONNECTED)
+            } catch (_: Throwable) {
+                done.complete(false)
+            }
+        }
+        return done.get()
+    }
+
     private fun startNode(authKey: String) {
         try {
+            // 严格先关闭并置空旧节点，杜绝瞬时双节点（tunnel-single-worker）。
+            runCatching { node?.close() }
+            node = null
+            socksEndpoint = null
             injectNetworkFacts()
             val n = tstunnel.Node(NODE_HOSTNAME, stateDir.absolutePath, authKey)
-            runCatching { node?.close() }
             node = n
             n.start()
             n.up()
@@ -153,6 +203,10 @@ class TunnelManager private constructor(context: Context) {
                     classified = TunnelStateMachine.State.NEEDS_KEY
                 }
             }
+            // 失败时释放并置空 node 与 socksEndpoint，保留 tailscaled.state 不删除。
+            runCatching { node?.close() }
+            node = null
+            socksEndpoint = null
             // 错误文本可能回显 key（如 URL 形式的 authkey=…），一律脱敏。
             val sanitized = if (authKey.isNotEmpty()) raw.replace(authKey, "***") else raw
             setState(classified, reason = sanitized)
@@ -163,7 +217,7 @@ class TunnelManager private constructor(context: Context) {
 
     /** tsnet 启动前的 Android 平台前置：注入 Java 网卡快照与默认路由接口名
      *  （SELinux 禁 netlink，参考项目真机实证的硬前置）。 */
-    private fun injectNetworkFacts() {
+    private fun injectNetworkFacts(defaultIfnameOverride: String? = null) {
         val arr = JSONArray()
         val nis = java.net.NetworkInterface.getNetworkInterfaces()
             ?: java.util.Collections.emptyEnumeration<java.net.NetworkInterface>()
@@ -188,10 +242,12 @@ class TunnelManager private constructor(context: Context) {
         }
         tstunnel.Tstunnel.setInterfacesJSON(arr.toString())
         runCatching {
-            val cm = appContext.getSystemService(android.net.ConnectivityManager::class.java)
-            cm?.getLinkProperties(cm.activeNetwork)?.interfaceName?.takeIf { it.isNotEmpty() }?.let {
-                tstunnel.Tstunnel.setDefaultRouteIfname(it)
+            val ifname = defaultIfnameOverride ?: run {
+                val cm = appContext.getSystemService(android.net.ConnectivityManager::class.java)
+                cm?.getLinkProperties(cm.activeNetwork)?.interfaceName.orEmpty()
             }
+            // onLost / 无活跃网络时显式传 "" 通知 Go 侧网络已丢失。
+            tstunnel.Tstunnel.setDefaultRouteIfname(ifname)
         }
     }
 
@@ -203,6 +259,7 @@ class TunnelManager private constructor(context: Context) {
     companion object {
         /** 节点主机名：与 private-content-assistant 的节点区分（milestone 约定）。 */
         const val NODE_HOSTNAME = "dsh-anywhere-android"
+        const val REBUILD_COOLDOWN_MS = 10_000L
         private const val PREF_AUTH_KEY = "auth_key"
 
         /** 进程内单例：隧道节点状态目录唯一，Activity 重建不得再起第二个节点

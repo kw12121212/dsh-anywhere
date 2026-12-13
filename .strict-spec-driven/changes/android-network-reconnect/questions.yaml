@@ -1,0 +1,60 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-network-reconnect
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 手机版在蜂窝网络、切换网络（Wi-Fi与蜂窝/基站）或长时间不用后断线，重连极慢且经常失败，即便其他 App 网络正常
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 切网与后台恢复后能快速稳定自动重连，并通过可量化的模拟测试验证重连耗时与成功率
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 手机网络波动、Wi-Fi与蜂窝切换、长时间后台/Doze 后回到前台或亮屏
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改服务端协议、不静默换数据源、不引入未经批准的新依赖、不改桌面端
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 模拟测试优先落纯 JVM 单测（android/core），覆盖切网/握手超时/DNS失败/Doze恢复/闪断 1s/10s/60s 并量化指标；需要真机/模拟器的部分单列
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: android-keepalive-policy
+    question: 长时间后台保活是否引入可选前台服务（带常驻通知）和/或电池优化关闭引导？
+    context: 涉及 Android 系统行为与通知栏体验。推荐：一期先做无前台服务方案（NetworkCallback + 回前台/亮屏即时刷新与僵死重建），若实测后台体验仍不足再二期加可选前台服务。
+    answer: 一期不加前台服务、不加常驻通知栏；只做切网监听 + 回前台/亮屏即时刷新网卡快照与探测 + 健康探测确认僵死后的串行重建。二期是否加可选前台服务，以真机后台实测效果再议。
+    status: resolved
+    answered_by: human
+  - id: tunnel-stale-rebuild-must
+    question: tech/android-client.yaml 的 MUST 规则 tunnel-single-worker 当前禁止关闭重建在役节点；是否批准经 delta-tech 修订为『正常在役直返，仅在健康探测确认为僵死态时允许在单 worker 线程内串行 close→new 重建』？
+    context: 这是根治『复用已坏隧道导致永远重连失败』的必要前提，直接决定是否新增 delta-tech。推荐：批准。
+    answer: 批准修订 tech/android-client.yaml 的 tunnel-single-worker：正常在役节点直接返回；仅当健康探测确认隧道僵死时，允许在唯一 worker 线程内串行 close→new 重建。delta-tech 写清判僵死条件、重建冷却（10s）、不得出现并发双节点、重建失败后的降级行为。
+    status: resolved
+    answered_by: human
+  - id: reconnect-sla-targets
+    question: 可判定验收指标是否确认：纯 JVM 模拟测试中网络恢复后 <= 3s 重连、连续 20 次切换成功率 >= 95%（目标 100%），退避 1s 起步、±25% 抖动、封顶 30s？
+    context: 决定 tasks.yaml 与模拟测试的硬断言阈值。推荐：确认。
+    answer: 确认：网络恢复后 <= 3s 完成重连；连续 20 次切换成功率 >= 95%（目标 20/20）；退避 1s 起步、±25% 抖动、封顶 30s。
+    status: resolved
+    answered_by: human

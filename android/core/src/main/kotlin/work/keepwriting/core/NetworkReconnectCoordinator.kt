@@ -1,0 +1,255 @@
+package work.keepwriting.core
+
+import kotlin.random.Random
+
+/**
+ * Android 断线重连编排器（纯 JVM，零 android.* 依赖，android-network-reconnect）。
+ *
+ * 职责：
+ * - 接收网络状态变化（onAvailable / onLost / onLinkPropertiesChanged）与前后台切换；
+ * - 切网或回前台时取消旧退避、刷新网卡快照（仅 tailnet 目标且隧道已配置）并快速探活（2s 超时）；
+ * - 区分两类僵死触发：
+ *   (a) 立即触发：CONNECTED 但 socksEndpoint == null，或回环代理 ConnectException/EOF；
+ *   (b) 两连败触发：刷新网卡后连续 2 次网络层探测超时/不可达（排除远端 TLS 错与 HTTP 响应）；
+ * - 满足 10s 冷却时触发单 worker 线程受控重建（rebuildIfStale），未配置/NEEDS_KEY 零触碰；
+ * - 退避：1s 起步、指数翻倍、±25% 抖动后硬截断 [750ms, 30_000ms]；后台零探测、零重建。
+ */
+class NetworkReconnectCoordinator(
+    private val tunnel: TunnelController,
+    private val probeDialer: ProbeDialer,
+    private val clock: Clock = SystemClock,
+    private val jitter: Jitter = RandomJitter,
+    private val isTailnetTarget: () -> Boolean = { true },
+    val fastProbeTimeoutMs: Int = DEFAULT_FAST_PROBE_TIMEOUT_MS,
+    val rebuildCooldownMs: Long = DEFAULT_REBUILD_COOLDOWN_MS,
+) {
+    enum class TunnelPhase { NOT_CONFIGURED, NEEDS_KEY, CONNECTING, CONNECTED, FAILED }
+
+    data class TunnelSnapshot(
+        val phase: TunnelPhase,
+        val socksEndpoint: String?,
+    )
+
+    data class NetworkState(
+        val available: Boolean,
+        val networkId: String,
+        val ifname: String,
+        val addresses: String = "",
+    )
+
+    sealed class ProbeOutcome {
+        data object Success : ProbeOutcome()
+        data class HttpResponse(val status: Int) : ProbeOutcome()
+        data object TlsError : ProbeOutcome()
+        data object LoopbackProxyFailure : ProbeOutcome()
+        data object NetworkFailure : ProbeOutcome()
+    }
+
+    interface TunnelController {
+        fun snapshot(): TunnelSnapshot
+        fun refreshNetworkFacts(state: NetworkState)
+        /** 单 worker 线程串行 close→new 重建；返回 true 表示重建成功，false 或抛异常表示失败。 */
+        fun rebuildIfStale(): Boolean
+    }
+
+    fun interface ProbeDialer {
+        fun probe(timeoutMs: Int): ProbeOutcome
+    }
+
+    fun interface Clock {
+        fun nowMs(): Long
+    }
+
+    /** 返回 [-1.0, 1.0] 之间的抖动因子，对应 ±25%。 */
+    fun interface Jitter {
+        fun factor(): Double
+    }
+
+    sealed class StepResult {
+        data object Connected : StepResult()
+        /** 远端已穿透隧道返回 TLS 错或 HTTP 状态，隧道本身健康，不做僵死重建。 */
+        data class ReachableWithAppError(val outcome: ProbeOutcome) : StepResult()
+        data class RetryScheduled(val delayMs: Long, val rebuilt: Boolean) : StepResult()
+        data object WaitingNetwork : StepResult()
+        data object DeferredInBackground : StepResult()
+    }
+
+    private object SystemClock : Clock {
+        override fun nowMs(): Long = System.currentTimeMillis()
+    }
+
+    private object RandomJitter : Jitter {
+        override fun factor(): Double = Random.nextDouble(-1.0, 1.0)
+    }
+
+    var inForeground: Boolean = true
+        private set
+    var networkAvailable: Boolean = true
+        private set
+    var consecutiveNetworkFailures: Int = 0
+        private set
+    var attempt: Int = 0
+        private set
+    var lastRebuildAtMs: Long? = null
+        private set
+
+    private var lastNetwork: NetworkState? = null
+    private var refreshedSinceLastFailure: Boolean = false
+
+    fun computeBackoffMs(attemptIndex: Int = attempt): Long {
+        val shift = attemptIndex.coerceIn(0, 10)
+        val base = (BACKOFF_BASE_MS shl shift).coerceAtMost(BACKOFF_MAX_MS)
+        val f = jitter.factor().coerceIn(-1.0, 1.0)
+        val jittered = (base * (1.0 + JITTER_RATIO * f)).toLong()
+        return jittered.coerceIn(BACKOFF_MIN_JITTERED_MS, BACKOFF_MAX_MS)
+    }
+
+    fun onBackground() {
+        inForeground = false
+    }
+
+    /**
+     * 回到前台/亮屏：无论进后台前是 ONLINE 还是 OFFLINE，均重置退避、
+     * 刷新网卡快照（若适用）并立即触发一次快速探活。
+     */
+    fun onForeground(): StepResult {
+        inForeground = true
+        attempt = 0
+        if (!networkAvailable) return StepResult.WaitingNetwork
+        lastNetwork?.let { maybeRefreshFacts(it) }
+        return probeAndHandle()
+    }
+
+    fun onNetworkChanged(state: NetworkState): StepResult {
+        lastNetwork = state
+        networkAvailable = state.available
+        if (!state.available) {
+            attempt = 0
+            consecutiveNetworkFailures = 0
+            maybeRefreshFacts(state.copy(ifname = ""))
+            return StepResult.WaitingNetwork
+        }
+        attempt = 0
+        consecutiveNetworkFailures = 0
+        maybeRefreshFacts(state)
+        if (!inForeground) return StepResult.DeferredInBackground
+        return probeAndHandle()
+    }
+
+    fun onRetryTick(): StepResult {
+        if (!inForeground) return StepResult.DeferredInBackground
+        if (!networkAvailable) return StepResult.WaitingNetwork
+        return probeAndHandle()
+    }
+
+    fun onManualRetry(): StepResult {
+        attempt = 0
+        if (!networkAvailable) return StepResult.WaitingNetwork
+        lastNetwork?.let { maybeRefreshFacts(it) }
+        return probeAndHandle()
+    }
+
+    fun reset() {
+        attempt = 0
+        consecutiveNetworkFailures = 0
+    }
+
+    private fun canManageTunnel(): Boolean {
+        if (!isTailnetTarget()) return false
+        val phase = tunnel.snapshot().phase
+        return phase != TunnelPhase.NOT_CONFIGURED && phase != TunnelPhase.NEEDS_KEY
+    }
+
+    private fun maybeRefreshFacts(state: NetworkState) {
+        if (!canManageTunnel()) return
+        tunnel.refreshNetworkFacts(state)
+        refreshedSinceLastFailure = true
+    }
+
+    private fun canRebuildNow(): Boolean {
+        if (!canManageTunnel()) return false
+        val last = lastRebuildAtMs ?: return true
+        return clock.nowMs() - last >= rebuildCooldownMs
+    }
+
+    private fun probeAndHandle(): StepResult {
+        // 立即触发条件 1：已配置 tailnet 隧道处于 CONNECTED 但 socksEndpoint 为空
+        if (canManageTunnel()) {
+            val snap = tunnel.snapshot()
+            if (snap.phase == TunnelPhase.CONNECTED && snap.socksEndpoint == null) {
+                return tryRebuildAndReprobe()
+            }
+        }
+
+        return when (val outcome = probeDialer.probe(fastProbeTimeoutMs)) {
+            is ProbeOutcome.Success -> {
+                attempt = 0
+                consecutiveNetworkFailures = 0
+                StepResult.Connected
+            }
+            is ProbeOutcome.HttpResponse, is ProbeOutcome.TlsError -> {
+                // 远端 HTTP 401/403/5xx 或 TLS 错说明隧道已通，绝不计入僵死也不重建
+                attempt = 0
+                consecutiveNetworkFailures = 0
+                StepResult.ReachableWithAppError(outcome)
+            }
+            is ProbeOutcome.LoopbackProxyFailure -> {
+                // 立即触发条件 2：回环 SOCKS5 代理本身 ConnectException/EOF
+                if (canManageTunnel()) {
+                    tryRebuildAndReprobe()
+                } else {
+                    scheduleNextRetry(rebuilt = false)
+                }
+            }
+            is ProbeOutcome.NetworkFailure -> {
+                consecutiveNetworkFailures += 1
+                if (canManageTunnel() && !refreshedSinceLastFailure) {
+                    lastNetwork?.let { maybeRefreshFacts(it) }
+                }
+                if (canManageTunnel() && refreshedSinceLastFailure && consecutiveNetworkFailures >= 2) {
+                    tryRebuildAndReprobe()
+                } else {
+                    scheduleNextRetry(rebuilt = false)
+                }
+            }
+        }
+    }
+
+    private fun tryRebuildAndReprobe(): StepResult {
+        if (!canRebuildNow()) {
+            return scheduleNextRetry(rebuilt = false)
+        }
+        lastRebuildAtMs = clock.nowMs()
+        val rebuiltOk = runCatching { tunnel.rebuildIfStale() }.getOrDefault(false)
+        if (!rebuiltOk) {
+            return scheduleNextRetry(rebuilt = true)
+        }
+        consecutiveNetworkFailures = 0
+        return when (val after = probeDialer.probe(fastProbeTimeoutMs)) {
+            is ProbeOutcome.Success -> {
+                attempt = 0
+                StepResult.Connected
+            }
+            is ProbeOutcome.HttpResponse, is ProbeOutcome.TlsError -> {
+                attempt = 0
+                StepResult.ReachableWithAppError(after)
+            }
+            else -> scheduleNextRetry(rebuilt = true)
+        }
+    }
+
+    private fun scheduleNextRetry(rebuilt: Boolean): StepResult {
+        val delay = computeBackoffMs(attempt)
+        attempt += 1
+        return StepResult.RetryScheduled(delayMs = delay, rebuilt = rebuilt)
+    }
+
+    companion object {
+        const val DEFAULT_FAST_PROBE_TIMEOUT_MS = 2_000
+        const val DEFAULT_REBUILD_COOLDOWN_MS = 10_000L
+        const val BACKOFF_BASE_MS = 1_000L
+        const val BACKOFF_MAX_MS = 30_000L
+        const val BACKOFF_MIN_JITTERED_MS = 750L
+        const val JITTER_RATIO = 0.25
+    }
+}
