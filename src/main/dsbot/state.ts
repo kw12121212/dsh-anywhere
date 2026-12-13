@@ -6,17 +6,20 @@ export type TeamState = Record<string, unknown>
 // 增量应答中只表示锚点、不带数据的键。
 const ANCHOR_KEYS = new Set(['revision', 'unchanged', 'liveKey'])
 
-// statePayload：已有同步锚点时以 since（revision 原样）与 live 键请求增量，否则请求全量。
-export function statePayload(current: TeamState | null): Record<string, unknown> {
-  if (current === null) {
-    return {}
-  }
+// statePayload：已有同步锚点时以 since（revision 原样）与 live 键请求增量，否则请求全量；
+// 携带 modelsKey 时附带 models 字段以刷新模型目录（dsbot-api/provider-endpoints）。
+export function statePayload(current: TeamState | null, modelsKey?: string | null): Record<string, unknown> {
   const payload: Record<string, unknown> = {}
-  if (typeof current['revision'] === 'number' || typeof current['revision'] === 'string') {
-    payload['since'] = current['revision']
+  if (current !== null) {
+    if (typeof current['revision'] === 'number' || typeof current['revision'] === 'string') {
+      payload['since'] = current['revision']
+    }
+    if (typeof current['liveKey'] === 'string') {
+      payload['live'] = current['liveKey']
+    }
   }
-  if (typeof current['liveKey'] === 'string') {
-    payload['live'] = current['liveKey']
+  if (typeof modelsKey === 'string' && modelsKey !== '') {
+    payload['models'] = modelsKey
   }
   return payload
 }

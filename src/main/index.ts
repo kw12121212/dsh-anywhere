@@ -606,7 +606,16 @@ if (app.requestSingleInstanceLock()) {
           ? { offlineSetSimulated: (offline: boolean) => pixelSetOfflineSimulated?.(offline) ?? false }
           : {}),
         // 收到 bot/stale：该项已变化，静默补一次 state（页面只提示，不自动重试）
-        onStale: () => pixelConnection?.refresh()
+        onStale: () => pixelConnection?.refresh(),
+        // 管理写端点或 models {} 成功后由主进程静默补一次带 since/models 的 state，渲染层不自发 state
+        onWriteSuccess: (endpoint, value) => {
+          if (endpoint === 'models' && typeof value === 'object' && value !== null) {
+            const key = (value as { modelsKey?: unknown }).modelsKey
+            pixelConnection?.refreshModels(typeof key === 'string' ? key : null)
+            return
+          }
+          pixelConnection?.refresh()
+        }
       })
     }
     Menu.setApplicationMenu(

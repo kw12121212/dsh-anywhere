@@ -418,9 +418,7 @@ export function ChatPanel({
                   const nextModel = (e.target as HTMLSelectElement).value
                   if (!nextModel) return
                   const res = await window.dshPixel?.call('update-bot', { id: targetId, model: nextModel })
-                  if (res?.ok) {
-                    void window.dshPixel?.call('state', {}).catch(() => {})
-                  } else if (res) {
+                  if (res && !res.ok) {
                     setErrorBanner(errorForReason(res.reason))
                   }
                 }}
@@ -442,9 +440,7 @@ export function ChatPanel({
                 onChange={async (e) => {
                   const nextEffort = (e.target as HTMLSelectElement).value
                   const res = await window.dshPixel?.call('update-bot', { id: targetId, effort: nextEffort || null })
-                  if (res?.ok) {
-                    void window.dshPixel?.call('state', {}).catch(() => {})
-                  } else if (res) {
+                  if (res && !res.ok) {
                     setErrorBanner(errorForReason(res.reason))
                   }
                 }}
@@ -462,11 +458,8 @@ export function ChatPanel({
               aria-label={m.cmdBarRefreshModels}
               data-testid="chat-cmdbar-refresh-models"
               onClick={async () => {
-                const res = await window.dshPixel?.call('models', {})
-                if (res?.ok) {
-                  const key = (res.value as { modelsKey?: string } | null)?.modelsKey
-                  void window.dshPixel?.call('state', typeof key === 'string' && key ? { models: key } : {}).catch(() => {})
-                }
+                // 主进程在 models {} 成功后自动记录 modelsKey 并静默补一次带 models 的 state，渲染层不自发 state
+                await window.dshPixel?.call('models', {})
               }}
             >
               {m.cmdBarRefreshModels}

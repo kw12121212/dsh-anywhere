@@ -293,8 +293,7 @@ export function ManageBotsPanel({
         setErrorText(formatManageError(lang, res))
         return
       }
-      // manage-write-feedback：写成功后不做本地乐观修改，静默补一次 state
-      void call('state', {}).catch(() => {})
+      // manage-write-feedback：写成功后不做本地乐观修改，由主进程静默补一次带 since 的 state 并经只读通道下发
       const stillOnOrigin = mountedRef.current && tabRef.current === originTab
       onSuccess?.(res.value, stillOnOrigin)
     } finally {
@@ -729,7 +728,13 @@ export function ManageBotsPanel({
                   type="button"
                   disabled={readOnly || inFlight.has(`release:${a.id}`)}
                   data-testid={`private-release-${a.id}`}
-                  onClick={() => void runWrite(`release:${a.id}`, () => call('private-release', { id: a.id }))}
+                  onClick={() =>
+                    setConfirmAction({
+                      key: `release:${a.id}`,
+                      message: m.releasePrivateConfirm(a.name),
+                      run: () => runWrite(`release:${a.id}`, () => call('private-release', { id: a.id }))
+                    })
+                  }
                 >
                   {m.releasePrivate}: {a.name}
                 </button>
@@ -944,8 +949,13 @@ export function ManageBotsPanel({
                     disabled={readOnly || inFlight.has(`avatar-del:${item.id}`)}
                     data-testid={`avatar-delete-${item.id}`}
                     onClick={() =>
-                      void runWrite(`avatar-del:${item.id}`, () => call('avatar-delete', { id: item.id }), () => {
-                        void loadAvatarLibrary()
+                      setConfirmAction({
+                        key: `avatar-del:${item.id}`,
+                        message: m.deleteAvatarConfirm(item.name),
+                        run: () =>
+                          runWrite(`avatar-del:${item.id}`, () => call('avatar-delete', { id: item.id }), () => {
+                            void loadAvatarLibrary()
+                          })
                       })
                     }
                   >

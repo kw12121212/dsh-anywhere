@@ -310,6 +310,14 @@ export class FakeDsh {
       return fixture('update-check-047.json')
     }
     if (endpoint === 'state') {
+      if (payload?.models === 'mk-2') {
+        const teamRec = this.team as unknown as Record<string, unknown>
+        const curModels = Array.isArray(teamRec['models']) ? (teamRec['models'] as unknown[]) : []
+        const hasV4 = curModels.some((m) => (m as { ref?: string }).ref === 'deepseek/v4')
+        const nextModels = hasV4 ? curModels : [...curModels, { ref: 'deepseek/v4', name: 'DeepSeek V4' }]
+        this.revision += 1
+        return { ok: true, value: { revision: this.revision, liveKey: `${FEED_BOOT}:1`, ...this.team, models: nextModels, ...this.liveFields } }
+      }
       if ((payload?.since as unknown) === this.revision) {
         return { ok: true, value: { revision: this.revision, unchanged: true, liveKey: `${FEED_BOOT}:1`, ...this.liveFields } }
       }
@@ -574,7 +582,7 @@ export class FakeDsh {
       case 'presets':
         return { ok: true, value: { presets: [{ id: 'preset-default', name: 'Default Preset' }] } }
       case 'models':
-        return { ok: true, value: { modelsKey: 'mk-1' } }
+        return { ok: true, value: { modelsKey: 'mk-2' } }
       case 'efforts':
         return { ok: true, value: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'low' } }
       case 'create-bot':

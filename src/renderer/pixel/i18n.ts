@@ -725,6 +725,7 @@ export interface ManageStrings {
   setMainConfirm: (name: string) => string
   deleteBotConfirm: (name: string) => string
   releasePrivate: string
+  releasePrivateConfirm: (name: string) => string
   pinned: string
   pinnedOn: string
   hidden: string
@@ -764,6 +765,7 @@ export interface ManageStrings {
   avatarLibraryTitle: string
   avatarImport: string
   avatarDelete: string
+  deleteAvatarConfirm: (name: string) => string
   avatarEmpty: string
   avatarDuplicateHint: string
   avatarInvalidFormat: string
@@ -836,6 +838,7 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     setMainConfirm: (name) => `确认将「${name}」设为 Main Bot？`,
     deleteBotConfirm: (name) => `确认删除 Bot「${name}」？此操作不可撤销。`,
     releasePrivate: '释放私有归档',
+    releasePrivateConfirm: (name) => `确认释放私有归档「${name}」？此操作不可撤销。`,
     pinned: '置顶',
     pinnedOn: '已置顶',
     hidden: '隐藏',
@@ -875,6 +878,7 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     avatarLibraryTitle: '头像库',
     avatarImport: '导入头像',
     avatarDelete: '删除头像',
+    deleteAvatarConfirm: (name) => `确认从团队头像库删除「${name}」？此操作不可撤销。`,
     avatarEmpty: '头像库为空',
     avatarDuplicateHint: '该头像已存在，未重复导入',
     avatarInvalidFormat: '仅支持 PNG、JPEG、WebP 或 GIF 图片',
@@ -955,6 +959,7 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     setMainConfirm: (name) => `Set "${name}" as Main Bot?`,
     deleteBotConfirm: (name) => `Delete Bot "${name}"? This cannot be undone.`,
     releasePrivate: 'Release private archive',
+    releasePrivateConfirm: (name) => `Release private archive "${name}"? This cannot be undone.`,
     pinned: 'Pin',
     pinnedOn: 'Pinned',
     hidden: 'Hidden',
@@ -994,6 +999,7 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     avatarLibraryTitle: 'Avatar Library',
     avatarImport: 'Import avatar',
     avatarDelete: 'Delete avatar',
+    deleteAvatarConfirm: (name) => `Delete "${name}" from team avatar library? This cannot be undone.`,
     avatarEmpty: 'Avatar library is empty',
     avatarDuplicateHint: 'Avatar already exists in library',
     avatarInvalidFormat: 'Only PNG, JPEG, WebP or GIF images are supported',

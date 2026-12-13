@@ -166,7 +166,6 @@ export function ManageAgentsPanel({
         setErrorText(formatManageError(lang, res))
         return
       }
-      void call('state', {}).catch(() => {})
       onSuccess?.(res.value)
     } finally {
       inFlightRef.current.delete(key)

@@ -489,6 +489,8 @@ describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
     expect(validCall('avatar-import', { items: [{ name: 'x'.repeat(5000), image: 'data:image/png;base64,AA==' }] })).toBe(false)
     expect(validCall('update-bot', { id: 'b1', name: 'x'.repeat(5000), avatar: { image: 'data:image/png;base64,AA==' } })).toBe(false)
     expect(validCall('update-bot', { id: 'b1', avatar: { shape: 'cat', image: img160k } })).toBe(true)
+    expect(validCall('update-bot', { id: 'b1', avatar: { shape: 'cat' } })).toBe(false)
+    expect(validCall('update-bot', { id: 'b1', avatar: { image: '' } })).toBe(false)
     expect(validCall('update-bot', { id: 'b1', avatar: { image: img160k1 } })).toBe(false)
     expect(validCall('update-bot', { id: 'b1', avatar: null })).toBe(true)
     // update-room avatar:null 放行，avatar:{image} 放行

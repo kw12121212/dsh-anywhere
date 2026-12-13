@@ -105,13 +105,56 @@ describe('ManageBotsPanel', () => {
     await flush()
     expect(calls.filter((c) => c.endpoint === 'create-bot')).toHaveLength(1)
 
-    // 切走到群聊页签后再完成，不应触发跳转
+    // 切走到群聊页签后再完成，不应触发跳转，且渲染层不自发 state
     byId(root, 'tab-groups').click()
     await flush()
     resolveCreate({ ok: true, value: { id: 'bot-new' } })
     await flush()
-    expect(calls.some((c) => c.endpoint === 'state')).toBe(true)
+    expect(calls.some((c) => c.endpoint === 'state')).toBe(false)
     expect(onNav).not.toHaveBeenCalled()
+  })
+
+  it('private-release 与 avatar-delete 两个不可逆操作均需二次确认：取消不发请求，确认才发', async () => {
+    const teamWithArchive: PixelTeamPayload = {
+      ...TEAM,
+      privateArchives: [{ id: 'pa-1', name: 'OldPrivate' }]
+    }
+    const { call, calls } = makeCall({
+      'avatar-library': () => ({
+        ok: true,
+        value: { items: [{ id: 'av-1', name: 'pic.png', image: 'data:image/png;base64,AA==' }], total: 1, next: 1 }
+      })
+    })
+    const root = mount(<ManageBotsPanel lang="zh" team={teamWithArchive} readOnly={false} onClose={() => {}} call={call} />)
+    await flush()
+
+    // private-release：取消不发，确认才发
+    byId(root, 'private-release-pa-1').click()
+    await flush()
+    byId(root, 'manage-bots-confirm-cancel').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'private-release')).toHaveLength(0)
+
+    byId(root, 'private-release-pa-1').click()
+    await flush()
+    byId(root, 'manage-bots-confirm-ok').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'private-release')).toEqual([{ endpoint: 'private-release', payload: { id: 'pa-1' } }])
+
+    // avatar-delete：取消不发，确认才发
+    byId(root, 'tab-avatars').click()
+    await flush()
+    byId(root, 'avatar-delete-av-1').click()
+    await flush()
+    byId(root, 'manage-bots-confirm-cancel').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'avatar-delete')).toHaveLength(0)
+
+    byId(root, 'avatar-delete-av-1').click()
+    await flush()
+    byId(root, 'manage-bots-confirm-ok').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'avatar-delete')).toEqual([{ endpoint: 'avatar-delete', payload: { id: 'av-1' } }])
   })
 
   it('无 room-avatars 能力时隐藏群头像入口；folders.picker 非 browse 时隐藏文件夹页签且从不调 folder-pick', async () => {

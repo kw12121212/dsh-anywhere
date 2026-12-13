@@ -195,8 +195,12 @@ test.describe('electron-office-manage-core-ui', () => {
       await s.page.getByTestId('room-cell').first().click()
       await s.page.locator('.pixel-floor__members button').first().click()
       await expect(s.page.getByTestId('chat-cmdbar-model')).toBeVisible()
+      const stateCountBeforeWrite = s.payloadsOf('state').length
       await s.page.getByTestId('chat-cmdbar-model').selectOption('deepseek/reasoner')
       await expect.poll(() => s.payloadsOf('update-bot').some((p) => p.id === 'bot-1' && p.model === 'deepseek/reasoner')).toBe(true)
+      // 写成功后由主进程静默补一次带 since 的 state，渲染层不自发无 since 的 state
+      await expect.poll(() => s.payloadsOf('state').slice(stateCountBeforeWrite).some((p) => p.since !== undefined)).toBe(true)
+      expect(s.payloadsOf('state').slice(stateCountBeforeWrite).every((p) => p.since !== undefined)).toBe(true)
 
       await expect(s.page.getByTestId('chat-cmdbar-effort')).toBeVisible()
       await s.page.getByTestId('chat-cmdbar-effort').selectOption('high')
@@ -205,6 +209,8 @@ test.describe('electron-office-manage-core-ui', () => {
       await s.page.getByTestId('chat-cmdbar-refresh-models').click()
       await expect.poll(() => s.payloadsOf('models').length).toBeGreaterThanOrEqual(1)
       expect(s.payloadsOf('models')[0]).toEqual({})
+      // 主进程收到 modelsKey 后自动发带 models: 'mk-2' 的 state，命令栏下拉出现新模型 DeepSeek V4
+      await expect(s.page.getByTestId('chat-cmdbar-model').locator('option[value="deepseek/v4"]')).toHaveCount(1)
     } finally {
       await s.close()
     }

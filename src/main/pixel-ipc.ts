@@ -30,6 +30,8 @@ export interface PixelIpcDeps {
   offlineSetSimulated?(offline: boolean): boolean
   /** 白名单调用收到远端 bot/stale 后的回调：装配处用它静默补一次 state（paused-work-043）。 */
   onStale?(): void
+  /** 管理写端点或 models {} 调用成功后的回调：由主进程静默补一次带 since/models 的 state，渲染层不自发 state。 */
+  onWriteSuccess?(endpoint: string, value: unknown): void
 }
 
 // 参数值只允许 JSON 原始值或原始值数组，常规端点序列化后不超过 4096 字节；
@@ -117,7 +119,7 @@ function isAvatarImportItems(value: unknown): boolean {
   )
 }
 
-// update-bot.avatar：null 清除，或 {shape?, image?}（至少一个键；仅 image 放宽至 MAX_AVATAR_DATA_URL_CHARS）。
+// update-bot.avatar：null 清除，或 {shape?, image}（image 必填且非空，放宽至 MAX_AVATAR_DATA_URL_CHARS）。
 function isUpdateBotAvatar(value: unknown): boolean {
   if (value === null) return true
   if (!isPlainObject(value)) return false
@@ -127,8 +129,7 @@ function isUpdateBotAvatar(value: unknown): boolean {
     if (key !== 'shape' && key !== 'image') return false
   }
   if (value['shape'] !== undefined && (typeof value['shape'] !== 'string' || value['shape'].length > MAX_PAYLOAD_LENGTH)) return false
-  if (value['image'] !== undefined && (typeof value['image'] !== 'string' || value['image'].length > MAX_AVATAR_DATA_URL_CHARS)) return false
-  return true
+  return typeof value['image'] === 'string' && value['image'].length > 0 && value['image'].length <= MAX_AVATAR_DATA_URL_CHARS
 }
 
 // update-room.avatar（presets-room-avatar-043）：null 清除，或 {image}。
@@ -214,6 +215,32 @@ export function validCall(endpoint: unknown, payload: unknown): payload is Recor
   return totalLen - extra <= limit
 }
 
+const REFRESH_AFTER_SUCCESS_ENDPOINTS = new Set([
+  'create-bot',
+  'update-bot',
+  'duplicate-bot',
+  'delete-bot',
+  'private-release',
+  'set-main',
+  'set-flags',
+  'create-room',
+  'update-room',
+  'delete-room',
+  'avatar-import',
+  'avatar-delete',
+  'add-agent',
+  'agent-session',
+  'agent-archive',
+  'agent-rename',
+  'agent-adopt',
+  'remove-agent',
+  'stop-agent',
+  'local-agent-add',
+  'local-agent-update',
+  'local-agent-remove',
+  'models'
+])
+
 export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
   const guard = (event: IpcEvent, args: unknown[], count: number): void => {
     if (!isTrustedSender(event, deps.allowedOrigins) || args.length !== count) {
@@ -228,6 +255,9 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
     }
     const result = await deps.call(endpoint as string, payload)
     if (result.ok) {
+      if (REFRESH_AFTER_SUCCESS_ENDPOINTS.has(endpoint as string)) {
+        deps.onWriteSuccess?.(endpoint as string, result.value)
+      }
       return { ok: true, value: result.value }
     }
     // bot/stale：该项已变化。通知装配处静默刷新 state，并给页面一个可区分的标记（只提示，不自动重试）。

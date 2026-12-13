@@ -64,6 +64,7 @@ export class DsbotConnection {
   private caps: Capabilities = LEGACY_CAPABILITIES
   private versions: RemoteVersions | null = null
   private state: TeamState | null = null
+  private modelsKey: string | null = null
   private lastEventAt: number | null = null
   private resumeId: string | null = null
   private attempt = 0
@@ -215,7 +216,7 @@ export class DsbotConnection {
     if (base === null) {
       return false
     }
-    const result = await this.deps.post(base, 'state', statePayload(this.state))
+    const result = await this.deps.post(base, 'state', statePayload(this.state, this.modelsKey))
     if (gen !== this.generation) {
       return false
     }
@@ -367,6 +368,14 @@ export class DsbotConnection {
   refresh(): void {
     if (this.disposed || this.base === null) return
     this.requestState(this.generation)
+  }
+
+  // refreshModels：记录 models {} 返回的 modelsKey 并静默补一次带 models 的 state，刷新模型目录。
+  refreshModels(modelsKey: string | null): void {
+    if (typeof modelsKey === 'string' && modelsKey !== '') {
+      this.modelsKey = modelsKey
+    }
+    this.refresh()
   }
 
   // base：当前连接所用的干净 harness 地址（不含 token）；未配置为 null。只读访问，
