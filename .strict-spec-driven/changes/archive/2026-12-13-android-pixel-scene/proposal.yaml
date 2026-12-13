@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-pixel-scene
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 落地 android/core/src/main/kotlin/work/keepwriting/core/PixelScene.kt 与 PixelSceneTest.kt，验证 A* 寻路与 testdata/pixel-office/expected/shortest-path.json 22 步逐格一致、atlas.bin 纯字节解析及三级导航逐级回退。
+  why:
+    - Android 像素办公室需在 android/core 纯 JVM 模块落地零 android.*/javax.imageio 依赖的场景核心逻辑（确定性 A* 寻路、atlas.bin 位图头解析与三级导航状态机），并与 Electron 冻结的 shortest-path golden 快照逐格一致。
+scope:
+  in:
+    - android/core/src/main/kotlin/work/keepwriting/core/PixelScene.kt
+    - android/core/src/test/kotlin/work/keepwriting/core/PixelSceneTest.kt
+  out:
+    - 不引入 javax.imageio 或 android.* 依赖
+    - 不改动 main 分支、不打 tag、不发版
+unchanged_behavior:
+  - 既有 Electron 像素版、macOS/Windows Core 与冻结 golden 快照保持不变
+roadmap:
+  milestone: android-pixel-office
+  planned_change: android-pixel-scene
