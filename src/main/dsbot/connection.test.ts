@@ -456,6 +456,18 @@ describe('DsbotConnection feed 续传、轮换与退避（feed-rotation-resume-0
     await first
     expect(remote.last.status).not.toBe('auth-expired')
   })
+
+  it('fetchState 记录 state 应答中的 modelsKey，后续增量 state 自动携带 models', async () => {
+    const remote = new FakeRemote()
+    remote.answer('state', { ok: true, value: { revision: 1, liveKey: 'lk-1', modelsKey: 'mk-x', bots: [], rooms: [] } })
+    const connection = await online(remote)
+    connection.refresh()
+    await Promise.resolve()
+    await Promise.resolve()
+    const statePosts = remote.postsOf('state')
+    expect(statePosts.length).toBeGreaterThanOrEqual(2)
+    expect(statePosts[1]).toMatchObject({ since: 1, live: 'lk-1', models: 'mk-x' })
+  })
 })
 
 describe('DsbotConnection.call 与初始快照', () => {

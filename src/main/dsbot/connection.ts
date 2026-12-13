@@ -231,6 +231,12 @@ export class DsbotConnection {
       return false
     }
     this.stateAttempt = 0
+    if (typeof result.value === 'object' && result.value !== null) {
+      const mk = (result.value as Record<string, unknown>)['modelsKey']
+      if (typeof mk === 'string' && mk !== '') {
+        this.modelsKey = mk
+      }
+    }
     const applied = applyState(this.state, result.value)
     if (applied !== null) {
       this.state = applied.state
