@@ -80,5 +80,17 @@
   { "endpoint": "memory-tidy-undo", "rule": "memory-endpoints-0310", "kind": "post", "payloadKeys": ["botId", "roomId", "scope", "batch"] },
   { "endpoint": "browser-frame", "rule": "browser-endpoints-0310", "kind": "post", "payloadKeys": ["botId"] },
   { "endpoint": "browser-takeover", "rule": "browser-endpoints-0310", "kind": "post", "payloadKeys": ["botId"] },
-  { "endpoint": "browser-stop", "rule": "browser-endpoints-0310", "kind": "post", "payloadKeys": ["botId"] }
+  { "endpoint": "browser-stop", "rule": "browser-endpoints-0310", "kind": "post", "payloadKeys": ["botId"] },
+  { "endpoint": "providers", "rule": "provider-endpoints", "kind": "post", "payloadKeys": [] },
+  { "endpoint": "provider-key", "rule": "provider-endpoints", "kind": "post", "payloadKeys": ["provider", "value"] },
+  { "endpoint": "provider-add", "rule": "provider-endpoints", "kind": "post", "payloadKeys": ["custom", "provider", "name", "baseURL", "api", "key", "models"] },
+  { "endpoint": "provider-models", "rule": "provider-endpoints", "kind": "post", "payloadKeys": ["provider", "baseURL", "api", "key"] },
+  { "endpoint": "provider-models-save", "rule": "provider-endpoints", "kind": "post", "payloadKeys": ["provider", "models", "revision"] },
+  { "endpoint": "provider-detail", "rule": "provider-endpoints", "kind": "post", "payloadKeys": ["provider"] },
+  { "endpoint": "provider-save", "rule": "provider-endpoints", "kind": "post", "payloadKeys": ["provider", "revision", "patch", "key"] },
+  { "endpoint": "provider-remove", "rule": "provider-endpoints", "kind": "post", "payloadKeys": ["provider"] },
+  { "endpoint": "capability-save", "rule": "capability-endpoints-0310", "kind": "post", "payloadKeys": ["name", "kind", "description", "transport", "command", "args", "env", "url", "headers", "content", "items"] },
+  { "endpoint": "capability-delete", "rule": "capability-endpoints-0310", "kind": "post", "payloadKeys": ["name"] },
+  { "endpoint": "capability-approve", "rule": "capability-endpoints-0310", "kind": "post", "payloadKeys": ["name"] },
+  { "endpoint": "bot-capability", "rule": "capability-endpoints-0310", "kind": "post", "payloadKeys": ["botId", "name", "attached", "mode"] }
 ]

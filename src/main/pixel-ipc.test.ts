@@ -158,7 +158,19 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'memory-tidy-undo',
       'browser-frame',
       'browser-takeover',
-      'browser-stop'
+      'browser-stop',
+      'providers',
+      'provider-key',
+      'provider-add',
+      'provider-models',
+      'provider-models-save',
+      'provider-detail',
+      'provider-save',
+      'provider-remove',
+      'capability-save',
+      'capability-delete',
+      'capability-approve',
+      'bot-capability'
     ])
     for (const entry of IPC_WHITELIST) {
       expect(entry.rule).toMatch(/^[a-z0-9-]+$/)
