@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-dist-verify
+approach:
+  - 实包验收：本机实跑 npm run dist:linux 产出 DSH Office 的 AppImage/deb 与 .sha256（sha256sum -c），对 AppImage 做 xvfb-run 真打包启动冒烟（--appimage-extract-and-run、独立临时 userData 与 XDG_CONFIG_HOME、不带 --dsh-pixel-office，验证 DSH Office 身份、dsh-office 可执行名、版本与 package.json 一致、直进像素办公室无远程回退），对 deb 用 dpkg-deb -I/-c 检包（严禁 sudo 安装）。
+  - '实跑中抓出并修复 2 处真缺陷：electron-builder.yml 根级 zip: 被 schema 拒绝，改为 mac.artifactName；package.json 缺 homepage 致 deb 构建失败，补 homepage 并同步 workflows.test.mts 断言；修复后重跑 dist:linux 确认全绿。'
+  - 发布演练：核对 Windows/macOS 发布工作流与独立 appId/userData 不冲突，实跑 workflows.test.mts、release:check、release -- 1.18.0 --dry-run 与 tools/diagserve go test；dry-run 按设计停在预检步，验收口径为「安全停止、无 tag、无 push、main 与 dev 未动，且预检未过项仅剩非 dev 分支与工作区未提交两条本 change 固有项」。
+decisions:
+  dry-run-acceptance-scope:
+    decision: release --dry-run 验收口径为安全停在预检步且仅剩非 dev 分支与工作区未提交两条固有未过项，不要求 EXIT=0
+    rationale: release.mts 预检在短分支未提交状态下必然退出 1，这是本 change 归档合入 dev 前的固有态；该停止无任何副作用，强行要求 EXIT=0 会诱导绕过发版固定入口的安全门。
+  package-homepage-and-artifact-name:
+    decision: '补 package.json homepage 并把 electron-builder.yml 根级 zip: 改为 mac.artifactName，纳入本 change 范围'
+    rationale: 两处均是本条实跑 npm run dist:linux 抓出的真实构建缺陷：deb 构建必败、macOS 配置被 schema 拒绝；不修则无法完成实包验收，且属于打包配置修正不触碰业务源码。
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec，仅修复打包配置（electron-builder.yml mac.artifactName 与 package.json homepage）并完成 Linux 实包验收与发布演练取证
+    rationale: 打包配置修正与验收取证不改变任何用户可见行为或主规格要求；DSH Office 的关于与自更新用户可见行为已由 pixel-office-about-and-self-update（electron-office-about-ui 归档）覆盖，app-identity 与 unified-packaging-identity 对打包身份的约束本条仅做验证不改写。
+alternatives: []
+risks: []

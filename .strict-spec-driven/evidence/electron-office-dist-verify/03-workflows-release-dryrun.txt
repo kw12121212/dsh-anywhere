@@ -1,0 +1,117 @@
+# Workflows & Release Dry-Run Verification (electron-office-dist-verify)
+
+## 0. appId / userData / artifact names (no conflict with native classic apps)
+$ grep -nE "^(appId|productName):|executableName|desktopName|artifactName" electron-builder.yml package.json
+electron-builder.yml:7:appId: work.keepwriting.dsh-office
+electron-builder.yml:8:productName: DSH Office
+electron-builder.yml:27:  # desktopName（package.json）+ syncDesktopName 让条目文件名与 StartupWMClass 同为 dsh-anywhere，
+electron-builder.yml:29:  executableName: dsh-office
+electron-builder.yml:42:  artifactName: dsh-office_${version}_linux_amd64.AppImage
+electron-builder.yml:44:  artifactName: dsh-office_${version}_linux_amd64.deb
+electron-builder.yml:55:  artifactName: dsh-office_${version}_windows_amd64_setup.exe
+electron-builder.yml:60:  artifactName: dsh-office_${version}_macos_universal.${ext}
+electron-builder.yml:69:  artifactName: dsh-office_${version}_macos_universal.dmg
+package.json:8:  "desktopName": "dsh-office",
+EXIT=0
+
+$ grep -nE "appId|CFBundleIdentifier|name" windows/App/Package.appxmanifest 2>/dev/null | head -5; grep -rn "applicationId" android/app/build.gradle.kts | head -3
+51:        applicationId = "work.keepwriting.dshanywhere"
+EXIT=0
+
+## 1. actionlint
+actionlint: not installed (EXIT=127-equivalent, skipped)
+
+## 2. npx vitest run scripts/workflows.test.mts
+
+ RUN  v5.0.5 <HOME>/Code/.worktrees/dsh-anywhere-electron-office-dist-verify
+
+ ✓ scripts/workflows.test.mts (27 tests) 20ms
+
+ Test Files  1 passed (1)
+      Tests  27 passed (27)
+   Start at  01:51:56
+   Duration  190ms (transform 53%, tests 22%, import 17%, worker 8%)
+
+WORKFLOWS_TEST_EXIT=0
+
+## 3. npm run release:check
+OK   package-lock.json version
+OK   package-lock.json packages[""].version
+OK   tag v1.17.0 的 package.json
+SKIP latest.json 与产物文件名：DSH_UPDATES_DIR 未设置
+OK   B build.gradle.kts defaultConfig 绑定 appVersionName/appVersionCode
+OK   B Directory.Build.props <Version> 绑定派生值
+OK   B Directory.Build.props <AssemblyVersion> 绑定派生值
+OK   B Directory.Build.props <FileVersion> 绑定派生值
+OK   B Directory.Build.props <InformationalVersion> 绑定派生值
+OK   B Directory.Build.props 无字面 x.y.z
+OK   B electron-builder.yml artifactName 用 ${version}
+OK   B electron-builder.yml 顶层无字面 version:
+OK   B macos-package.mts CFBundleShortVersionString 绑定 readPackageVersion 派生值
+OK   B macos-package.mts CFBundleVersion 绑定 readPackageVersion 派生值
+check-version OK：1.17.0
+RELEASE_CHECK_EXIT=0
+
+## 4. npm run release -- 1.18.0 --dry-run (no --yes, no tag, no push)
+
+> dsh-anywhere@1.17.0 release
+> node scripts/release.mts 1.18.0 --dry-run
+
+==> [1/12] preflight
+预检：package.json 1.17.0 → 目标 1.18.0（全新发版）
+预检未通过（7 项）：
+  - 当前分支必须是 dev（实际 feat/electron-office-dist-verify）
+  - 工作区不干净：先提交或清理再发版
+  - 缺少工具：swift 不在 PATH
+  - 缺少工具：dotnet 不在 PATH
+  - Android SDK 不可用：设置 ANDROID_HOME（或 ANDROID_SDK_ROOT）指向存在的 Sdk 目录
+  - DSH_UPDATES_DIR 未设置：diagserve 的 updates 自托管更新目录是强制同步目标
+  - JAVA_HOME 未设置：需要 JDK 17+
+停在第 1 步 preflight；修复后在 dev 上重跑同一命令续跑：npm run release -- 1.18.0 --yes（按仓库与远端真实状态续跑，不会重复升版或重复打 tag）
+RELEASE_DRYRUN_EXIT=1
+
+## 5. (cd tools/diagserve && go test ./...)
+ok  	diagserve	0.574s
+DIAGSERVE_EXIT=0
+
+## 6. git state after dry-run (no tag / no main movement / no push)
+HEAD=ff34651 branch=feat/electron-office-dist-verify
+main=6770931 dev=ff34651
+tags_at_HEAD=0
+
+## 4b. npm run release -- 1.18.0 --dry-run (rerun with full toolchain PATH + JAVA_HOME/ANDROID_HOME/DSH_UPDATES_DIR; still on short branch with uncommitted change)
+
+> dsh-anywhere@1.17.0 release
+> node scripts/release.mts 1.18.0 --dry-run
+
+==> [1/12] preflight
+预检：package.json 1.17.0 → 目标 1.18.0（全新发版）
+预检未通过（3 项）：
+  - 当前分支必须是 dev（实际 feat/electron-office-dist-verify）
+  - 工作区不干净：先提交或清理再发版
+  - DSH_UPDATES_DIR 目录不存在：/tmp/dv-updates-dryrun
+停在第 1 步 preflight；修复后在 dev 上重跑同一命令续跑：npm run release -- 1.18.0 --yes（按仓库与远端真实状态续跑，不会重复升版或重复打 tag）
+RELEASE_DRYRUN_EXIT=1
+
+## 7. git state after second dry-run
+HEAD=ff34651 branch=feat/electron-office-dist-verify
+main=6770931 dev=ff34651
+tags_at_HEAD=0
+
+## 4c. npm run release -- 1.18.0 --dry-run (third run: updates dir created; remaining failures are intrinsic to this in-flight change branch)
+
+> dsh-anywhere@1.17.0 release
+> node scripts/release.mts 1.18.0 --dry-run
+
+==> [1/12] preflight
+预检：package.json 1.17.0 → 目标 1.18.0（全新发版）
+预检未通过（2 项）：
+  - 当前分支必须是 dev（实际 feat/electron-office-dist-verify）
+  - 工作区不干净：先提交或清理再发版
+停在第 1 步 preflight；修复后在 dev 上重跑同一命令续跑：npm run release -- 1.18.0 --yes（按仓库与远端真实状态续跑，不会重复升版或重复打 tag）
+RELEASE_DRYRUN_EXIT=1
+
+## 8. git state after third dry-run
+HEAD=ff34651 branch=feat/electron-office-dist-verify
+main=6770931 dev=ff34651
+tags_at_HEAD=0

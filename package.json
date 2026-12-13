@@ -3,6 +3,7 @@
   "version": "1.17.0",
   "private": true,
   "description": "接入远程 DeepSeek harness 的桌面客户端",
+  "homepage": "https://github.com/kw12121212/dsh-anywhere",
   "author": "Keepwriting",
   "desktopName": "dsh-office",
   "main": "out/main/index.js",

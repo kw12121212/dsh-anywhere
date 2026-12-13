@@ -1,0 +1,21 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-dist-verify
+sections:
+  Implementation:
+    linux-dist-build-and-smoke:
+      text: '先修复 2 处实包缺陷：1) electron-builder.yml 根级 zip: 改为 mac.artifactName: dsh-office_${version}_macos_universal.${ext}；2) package.json 补 homepage: https://github.com/kw12121212/dsh-anywhere；并同步 scripts/workflows.test.mts 断言。然后在 worktree 实跑 npm run dist:linux，校验 dist/ 下 DSH Office 的 .AppImage、 .deb 与 .sha256 存在且 sha256sum -c 通过、版本号与 package.json 一致；在 xvfb-run 下对 AppImage 做真打包启动冒烟（使用 --appimage-extract-and-run，独立临时 --user-data-dir 与 XDG_CONFIG_HOME，不带 --dsh-pixel-office），验证应用名 DSH Office、可执行名 dsh-office、版本号与 package.json 一致、无旗标直进像素办公室且无远程网页回退，截图落 .strict-spec-driven/evidence/electron-office-dist-verify/01-appimage-smoke.png；对 .deb 实跑 dpkg-deb -I 与 dpkg-deb -c 核验元数据与文件清单（严禁 sudo 安装），将全部真实命令、输出、sha256 与退出码记录到 02-linux-dist-check.txt。'
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-dist-verify && test -s .strict-spec-driven/evidence/electron-office-dist-verify/01-appimage-smoke.png && test -s .strict-spec-driven/evidence/electron-office-dist-verify/02-linux-dist-check.txt
+  Testing:
+    workflows-and-release-dry-run:
+      text: 核对 Windows/macOS 发布工作流配置与独立 appId/userData 不与原生经典版冲突；实跑 actionlint（若未安装则如实记录 skipped）、npx vitest run scripts/workflows.test.mts、npm run release:check、npm run release -- 1.18.0 --dry-run（严禁 --yes、严禁打 tag 或推送）与 (cd tools/diagserve && go test ./...)。dry-run 验收口径：按设计安全停在预检步，核实无 tag、无 push、main 与 dev 未动，且预检未过项仅剩「非 dev 分支」与「工作区未提交」两条本 change 固有项，证据如实记退出码 1 与原因；将全部真实命令、输出与退出码记录到 .strict-spec-driven/evidence/electron-office-dist-verify/03-workflows-release-dryrun.txt（对本机路径脱敏）。验证证据目录恰 3 份文件、sha256 互异且脱敏自扫 0 命中。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-dist-verify && test "$(ls .strict-spec-driven/evidence/electron-office-dist-verify | wc -l)" -eq 3 && test "$(sha256sum .strict-spec-driven/evidence/electron-office-dist-verify/* | awk '{print $1}' | sort -u | wc -l)" -eq 3 && ! grep -aEn "token=|Bearer |wx766|/home/|launch-token|dsh-auth" .strict-spec-driven/evidence/electron-office-dist-verify/*
+  Verification:
+    full-regression-and-verify:
+      text: 清理 dist/ 构建产物（严禁提交 dist/ 进 git），确认工作区仅含本 change 制品与 3 份证据文件、PENDING_WIRING = []；在最终树运行 config.yaml 完整回归命令（EXIT=0）。
+      status: complete
+      command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-dist-verify && grep -zqE "PENDING_WIRING: readonly string\[\] = \[\s*\]" scripts/pixel-reachability.mts && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts'

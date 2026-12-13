@@ -318,7 +318,7 @@ describe('electron-builder.yml', () => {
     expect(config).toContain('dsh-office_${version}_windows_amd64_setup.exe')
     expect(config).toContain('mac:')
     expect(config).toContain('dsh-office_${version}_macos_universal.dmg')
-    expect(config).toContain('dsh-office_${version}_macos_universal.zip')
+    expect(config).toContain('dsh-office_${version}_macos_universal.${ext}')
   })
 })
 

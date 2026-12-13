@@ -57,6 +57,7 @@ mac:
   icon: build/icon.icns
   category: public.app-category.productivity
   identity: null
+  artifactName: dsh-office_${version}_macos_universal.${ext}
   target:
     - target: dmg
       arch:
@@ -66,5 +67,3 @@ mac:
         - universal
 dmg:
   artifactName: dsh-office_${version}_macos_universal.dmg
-zip:
-  artifactName: dsh-office_${version}_macos_universal.zip
