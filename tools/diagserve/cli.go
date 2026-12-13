@@ -115,9 +115,9 @@ func execList(status, platform, cursor string, limit int, serverFlag, storeFlag 
 		return exitUsage
 	}
 	switch platform {
-	case PlatformDshAndroid, PlatformDshDesktop, "all":
+	case PlatformDshAndroid, PlatformDshDesktop, PlatformDshOffice, "all":
 	default:
-		fmt.Fprintf(stderr, "diagserve list: --platform 只能是 dsh_android、dsh_desktop 或 all，收到 %q\n", platform)
+		fmt.Fprintf(stderr, "diagserve list: --platform 只能是 dsh_android、dsh_desktop、dsh_office 或 all，收到 %q\n", platform)
 		return exitUsage
 	}
 	if limit < 0 || limit > maxPageSize {

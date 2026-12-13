@@ -4,8 +4,8 @@
 # 版本号不在本文件出现：package.json 的 version 是唯一登记处（技术标准
 # packaging/package-version-single-source），由 scripts/dist.mts 经 extraMetadata.version
 # 注入，与 electron-vite define 注入运行时的 APP_VERSION 同源。
-appId: work.keepwriting.dsh-anywhere
-productName: DSH Anywhere
+appId: work.keepwriting.dsh-office
+productName: DSH Office
 copyright: © 2026 Keepwriting
 directories:
   output: dist
@@ -26,7 +26,7 @@ linux:
   # 桌面条目与可执行名保持 Go 版身份：Name 取 productName，Exec/Icon 指向 dsh-anywhere；
   # desktopName（package.json）+ syncDesktopName 让条目文件名与 StartupWMClass 同为 dsh-anywhere，
   # 与 Electron 的 app_id 对齐（窗口与桌面条目正确关联）。
-  executableName: dsh-anywhere
+  executableName: dsh-office
   maintainer: Keepwriting <keepwriting@users.noreply.github.com>
   category: Utility
   syncDesktopName: true
@@ -39,6 +39,6 @@ linux:
       arch:
         - x64
 appImage:
-  artifactName: dsh-anywhere_${version}_linux_amd64.AppImage
+  artifactName: dsh-office_${version}_linux_amd64.AppImage
 deb:
-  artifactName: dsh-anywhere_${version}_linux_amd64.deb
+  artifactName: dsh-office_${version}_linux_amd64.deb

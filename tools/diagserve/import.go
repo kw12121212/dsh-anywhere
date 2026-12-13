@@ -292,7 +292,7 @@ func firstErr(errs ...error) error {
 	return nil
 }
 
-// listPcaIssuesCLI 分页调用 `pca diag list`，仅保留 dsh_android / dsh_desktop 两平台。
+// listPcaIssuesCLI 分页调用 `pca diag list`，仅保留 dsh_android / dsh_desktop / dsh_office 平台。
 // 优先带 --platform 减少拉取量；若 pca 不支持 --platform 参数则自动回退不带 --platform 后本地过滤。
 func listPcaIssuesCLI(run pcaRunner, bin, status string) ([]Issue, error) {
 	byPlatform, err := listPcaIssuesCLIScoped(run, bin, status)
@@ -305,7 +305,7 @@ func listPcaIssuesCLI(run pcaRunner, bin, status string) ([]Issue, error) {
 
 func listPcaIssuesCLIScoped(run pcaRunner, bin, status string) ([]Issue, error) {
 	var all []Issue
-	for _, plat := range []string{PlatformDshAndroid, PlatformDshDesktop} {
+	for _, plat := range []string{PlatformDshAndroid, PlatformDshDesktop, PlatformDshOffice} {
 		items, err := listPcaIssuesCLIFiltered(run, bin, status, plat)
 		if err != nil {
 			return nil, err
@@ -399,7 +399,7 @@ func fetchPcaShowsCLI(run pcaRunner, bin string, issues []Issue) ([]IssueDetail,
 
 func exportPcaViaLoopbackHTTP(client *http.Client, pcaServer string) ([]IssueDetail, error) {
 	var allIssues []Issue
-	for _, plat := range []string{PlatformDshAndroid, PlatformDshDesktop} {
+	for _, plat := range []string{PlatformDshAndroid, PlatformDshDesktop, PlatformDshOffice} {
 		cur := ""
 		seenCursors := map[string]bool{}
 		for {

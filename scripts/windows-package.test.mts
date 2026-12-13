@@ -59,8 +59,8 @@ afterEach(() => {
 })
 
 describe('windows-package', () => {
-  it('应用身份与目标平台常量与仓库约定一致', () => {
-    expect(APP_DISPLAY_NAME).toBe(DISPLAY_NAME)
+  it('应用身份与目标平台常量保持原生经典版 DSH Anywhere', () => {
+    expect(APP_DISPLAY_NAME).toBe('DSH Anywhere')
     expect(APP_ID).toBe('work.keepwriting.dsh-anywhere')
     expect(APP_COMPANY).toBe('Keepwriting')
     expect(APP_COPYRIGHT).toBe('© 2026 Keepwriting')

@@ -60,9 +60,9 @@ afterEach(() => {
 })
 
 describe('macos-package', () => {
-  it('应用身份常量与 Electron app-info 同源', () => {
-    expect(APP_DISPLAY_NAME).toBe(DISPLAY_NAME)
-    expect(APP_EXECUTABLE_NAME).toBe(DISPLAY_NAME)
+  it('应用身份常量保持原生经典版 DSH Anywhere', () => {
+    expect(APP_DISPLAY_NAME).toBe('DSH Anywhere')
+    expect(APP_EXECUTABLE_NAME).toBe('DSH Anywhere')
     expect(APP_BUNDLE_ID).toBe('work.keepwriting.dsh-anywhere')
     expect(APP_COPYRIGHT).toBe('© 2026 Keepwriting')
     expect(MIN_MACOS_VERSION).toBe('14.0')

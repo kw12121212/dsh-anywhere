@@ -29,7 +29,7 @@ describe('createMainWindowOptions', () => {
   it('标题为 DSH Anywhere，启用上下文隔离与沙箱并关闭 Node 集成', () => {
     const options = createMainWindowOptions('/app/out/preload/index.js')
     expect(options.title).toBe(MAIN_WINDOW_TITLE)
-    expect(MAIN_WINDOW_TITLE).toBe('DSH Anywhere')
+    expect(MAIN_WINDOW_TITLE).toBe('DSH Office')
     expect(options.webPreferences).toEqual({ ...secure, preload: '/app/out/preload/index.js' })
   })
 
