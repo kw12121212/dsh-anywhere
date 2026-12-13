@@ -1,0 +1,147 @@
+// @vitest-environment happy-dom
+import { render } from 'preact'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import type { PixelCallResult } from '../../main/pixel-channels'
+import type { PixelTeamPayload } from './env'
+import { formatManageError } from './i18n'
+import { ManageBotsPanel } from './ManageBotsPanel'
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 15))
+
+let host: HTMLDivElement | null = null
+function mount(el: preact.VNode): HTMLDivElement {
+  host = document.createElement('div')
+  document.body.appendChild(host)
+  render(el, host)
+  return host
+}
+afterEach(() => {
+  if (host) {
+    render(null, host)
+    host.remove()
+    host = null
+  }
+})
+
+const byId = (root: HTMLElement, id: string): HTMLElement => {
+  const el = root.querySelector(`[data-testid="${id}"]`)
+  if (!el) throw new Error(`missing testid ${id}`)
+  return el as HTMLElement
+}
+
+const TEAM: PixelTeamPayload = {
+  bots: [
+    { id: 'bot-1', name: 'Alice', role: 'Dev', color: 'blue', main: true, model: 'deepseek/chat' },
+    { id: 'bot-2', name: 'Bob', role: 'QA', color: 'green' },
+    { id: 'bot-priv', name: 'SecretBot', private: true }
+  ],
+  rooms: [
+    { id: 'room-1', name: 'Alpha', members: ['bot-1', 'bot-2'], admin: 'bot-1', mode: 'admin', notice: 'hello' }
+  ],
+  models: [{ ref: 'deepseek/chat', name: 'DeepSeek Chat' }],
+  permissions: { options: [{ value: 'workspace-write', name: 'Workspace Write' }], defaultPreset: 'workspace-write' }
+}
+
+function makeCall(overrides: Record<string, (p: Record<string, unknown>) => Promise<PixelCallResult> | PixelCallResult> = {}) {
+  const calls: { endpoint: string; payload: Record<string, unknown> }[] = []
+  const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
+    calls.push({ endpoint, payload })
+    if (overrides[endpoint]) return overrides[endpoint](payload)
+    if (endpoint === 'presets') return { ok: true, value: { presets: [{ id: 'p1', name: 'Preset 1' }] } }
+    if (endpoint === 'folders') return { ok: true, value: { picker: 'browse', team: '/tmp', folders: [] } }
+    if (endpoint === 'folder-list') return { ok: true, value: { path: '/tmp', parent: '/', entries: [{ name: 'sub', path: '/tmp/sub', hidden: false }] } }
+    if (endpoint === 'avatar-library') return { ok: true, value: { items: [], total: 0, next: 0 } }
+    return { ok: true, value: { id: 'new-1' } }
+  })
+  return { call, calls }
+}
+
+describe('ManageBotsPanel', () => {
+  it('本地预校验重名与群成员 2-12，拦截时不发请求', async () => {
+    const { call, calls } = makeCall()
+    const root = mount(<ManageBotsPanel lang="zh" team={TEAM} readOnly={false} onClose={() => {}} call={call} />)
+    await flush()
+
+    byId(root, 'new-bot-btn').click()
+    await flush()
+    const nameInput = byId(root, 'bot-name-input') as HTMLInputElement
+    nameInput.value = 'alice'
+    nameInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    byId(root, 'bot-form-submit').click()
+    await flush()
+    expect(byId(root, 'manage-bots-error').textContent).toContain('名称已存在')
+    expect(calls.filter((c) => c.endpoint === 'create-bot')).toHaveLength(0)
+
+    byId(root, 'tab-groups').click()
+    await flush()
+    byId(root, 'new-group-btn').click()
+    await flush()
+    byId(root, 'group-member-bot-1').click()
+    await flush()
+    byId(root, 'group-form-submit').click()
+    await flush()
+    expect(byId(root, 'manage-bots-error').textContent).toContain('2 至 12')
+    expect(calls.filter((c) => c.endpoint === 'create-room')).toHaveLength(0)
+  })
+
+  it('在途防重：连续点击提交只发 1 次请求，且切走页签后不触发跳转', async () => {
+    let resolveCreate!: (res: PixelCallResult) => void
+    const { call, calls } = makeCall({
+      'create-bot': () => new Promise<PixelCallResult>((r) => { resolveCreate = r })
+    })
+    const onNav = vi.fn()
+    const root = mount(<ManageBotsPanel lang="zh" team={TEAM} readOnly={false} onClose={() => {}} onNavigateTarget={onNav} call={call} />)
+    await flush()
+
+    byId(root, 'new-bot-btn').click()
+    await flush()
+    const nameInput = byId(root, 'bot-name-input') as HTMLInputElement
+    nameInput.value = 'Charlie'
+    nameInput.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    byId(root, 'bot-form-submit').click()
+    byId(root, 'bot-form-submit').click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'create-bot')).toHaveLength(1)
+
+    // 切走到群聊页签后再完成，不应触发跳转
+    byId(root, 'tab-groups').click()
+    await flush()
+    resolveCreate({ ok: true, value: { id: 'bot-new' } })
+    await flush()
+    expect(calls.some((c) => c.endpoint === 'state')).toBe(true)
+    expect(onNav).not.toHaveBeenCalled()
+  })
+
+  it('无 room-avatars 能力时隐藏群头像入口；folders.picker 非 browse 时隐藏文件夹页签且从不调 folder-pick', async () => {
+    const { call, calls } = makeCall({
+      folders: () => ({ ok: true, value: { picker: 'native', team: '/tmp', folders: [] } })
+    })
+    const root = mount(<ManageBotsPanel lang="zh" team={TEAM} capabilities={[]} readOnly={false} onClose={() => {}} call={call} />)
+    await flush()
+    expect(calls.some((c) => c.endpoint === 'folders')).toBe(true)
+    expect(root.querySelector('[data-testid="tab-folders"]')).toBeNull()
+    expect(calls.some((c) => c.endpoint === 'folder-pick')).toBe(false)
+
+    byId(root, 'tab-groups').click()
+    await flush()
+    expect(root.querySelector('[data-testid="group-clear-avatar-room-1"]')).toBeNull()
+
+    byId(root, 'tab-avatars').click()
+    await flush()
+    expect(root.querySelector('[data-testid="avatar-target-group"]')).toBeNull()
+  })
+
+  it('只读宿主禁用写入口，且真实 code 映射双语错误不回显原始 message', async () => {
+    const { call } = makeCall()
+    const root = mount(<ManageBotsPanel lang="en" team={TEAM} readOnly={true} onClose={() => {}} call={call} />)
+    await flush()
+    expect((byId(root, 'new-bot-btn') as HTMLButtonElement).disabled).toBe(true)
+    expect(byId(root, 'manage-bots-panel').textContent).not.toMatch(/[\u4e00-\u9fff]/)
+
+    expect(formatManageError('zh', { code: 'bot/invalid', reason: 'refused' })).toBe('参数无效，请检查输入')
+    expect(formatManageError('zh', { code: 'bot/internal', reason: 'refused' })).toBe('服务发生内部错误，请稍后重试')
+    expect(formatManageError('en', { code: 'bot/refused', reason: 'refused' })).toBe('Action refused by remote')
+  })
+})

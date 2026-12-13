@@ -344,12 +344,206 @@ button {
   border: 1px dashed currentColor;
 }
 
+/* —— Bot/群与 Agent 管理面板（electron-office-manage-core-ui）：居中置顶对话框，盖住场景与停靠区；
+   头部、提示与页签固定，仅内容区滚动 —— */
+.pixel-manage-panel {
+  position: fixed;
+  top: 3rem;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  flex-direction: column;
+  width: min(46rem, 94vw);
+  max-height: calc(100vh - 4rem);
+  padding: 0.8rem;
+  background: #10121f;
+  border: 1px solid #3a3d4a;
+}
+
+/* 只有内容区可收缩滚动，头部、提示、确认框与页签保持完整 */
+.pixel-manage-panel > :not(.pixel-manage-panel__body) {
+  flex: 0 0 auto;
+}
+
+.pixel-manage-panel__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.pixel-manage-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.pixel-manage-panel__head h2 {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.pixel-manage-panel__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin: 0.5rem 0;
+}
+
+/* 当前页签：双线边框加粗体双重区分，不只靠颜色 */
+.pixel-manage-panel__tabs [role='tab'][aria-selected='true'] {
+  border-style: double;
+  border-width: 3px;
+  font-weight: 700;
+}
+
+/* 置顶开关：已置顶同样以双线边框加粗体区分 */
+.pixel-manage-panel button[aria-pressed='true'] {
+  border-style: double;
+  border-width: 3px;
+  font-weight: 700;
+}
+
+.pixel-manage-panel__toolbar,
+.pixel-manage-panel__form-actions,
+.pixel-manage-panel__composer,
+.pixel-manage-panel__rename,
+.pixel-manage-panel__mkdir {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.4rem 0;
+}
+
+.pixel-manage-panel__items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pixel-manage-panel__items > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid #2a2d3a;
+}
+
+.pixel-manage-panel__item-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+.pixel-manage-panel__item-sub {
+  margin-left: 0.5rem;
+  color: #b8b8c0;
+  font-size: 0.8rem;
+}
+
+.pixel-manage-panel__form {
+  display: grid;
+  gap: 0.4rem;
+  margin: 0.4rem 0;
+  padding: 0.6rem;
+  border: 1px solid #3a3d4a;
+}
+
+.pixel-manage-panel__form label,
+.pixel-manage-panel__form fieldset {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.pixel-manage-panel__form fieldset {
+  margin: 0;
+  padding: 0.4rem;
+}
+
+.pixel-manage-panel__form input:not([type='checkbox']),
+.pixel-manage-panel__form select,
+.pixel-manage-panel__form textarea,
+.pixel-manage-panel__composer input,
+.pixel-manage-panel__rename input,
+.pixel-manage-panel__mkdir input {
+  flex: 1 1 12rem;
+  font: inherit;
+}
+
+.pixel-manage-panel textarea {
+  width: 100%;
+  min-height: 3rem;
+}
+
+.pixel-manage-panel__confirm {
+  margin: 0.4rem 0;
+  padding: 0.6rem;
+  border: 2px solid #f2c86b;
+}
+
+.pixel-manage-panel__error {
+  color: #ff8a80;
+}
+
+.pixel-manage-panel__info {
+  color: #7bd88f;
+}
+
+.pixel-manage-panel__readonly {
+  color: #f2c86b;
+}
+
+.pixel-manage-panel__avatars {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pixel-manage-panel__avatars > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem;
+  border: 1px solid #2a2d3a;
+}
+
+.pixel-manage-panel__avatars img,
+.pixel-manage-panel__avatar-preview img {
+  width: 40px;
+  height: 40px;
+  image-rendering: pixelated;
+  object-fit: contain;
+}
+
+.pixel-manage-panel__dsh-chat {
+  margin-top: 0.5rem;
+  padding: 0.5rem;
+  border: 1px solid #2a2d3a;
+}
+
+.pixel-manage-panel__dsh-chat ul {
+  max-height: 12rem;
+  margin: 0.4rem 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+}
+
 /* 系统高对比度：HUD 与面板回退系统色，像素场景保持原配色（pixel-office-palette-fixed）。 */
 @media (forced-colors: active) {
   .pixel-shell__bar,
   .pixel-shell__banner,
   .pixel-overview__cell,
   .pixel-panel,
+  .pixel-manage-panel,
   .pixel-floor__side {
     forced-color-adjust: auto;
     background: Canvas;

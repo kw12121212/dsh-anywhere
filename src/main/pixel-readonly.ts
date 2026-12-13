@@ -34,6 +34,11 @@ export const TEAM_FIELD_ALLOWLIST = [
   'mailRequests',
   'computerLive',
   'questions',
+  // 以下三个键供管理表单与聊天命令栏读取（electron-office-manage-core-ui，已登记进 scene-read-fields）：
+  // 模型目录（经 state {models: modelsKey} 刷新）、权限预设选项、可释放的私有归档；均为只读
+  'models',
+  'permissions',
+  'privateArchives',
   'views',
   'imageLimits',
   'inbox',

@@ -7,27 +7,27 @@ sections:
   Implementation:
     align-manage-ipc-whitelist:
       text: '1) 按 design 对照表更新 consumed-endpoints.json 并重新生成 ipc-whitelist.generated.ts：create-bot 补 avatar/agentPreset、update-bot 补 agentPreset、update-room 补 avatar、state 补 models（传 modelsKey）、新增 avatar/presets/models（models 仅放行空负载 {}，payloadKeys: []，严禁放行 route/provider/baseURL/api/key），确保 local-agent-add 仅 {name, command, args[]}（无 env），不接入 folder-pick 与 team-workspace；2) 在 src/main/pixel-ipc.ts 将 avatar-import.items、update-bot.avatar、update-room.avatar、create-bot.avatar 登记进 NESTED_FIELDS 结构校验，仅对单张 image 键放宽至 MAX_AVATAR_DATA_URL_CHARS（160,000，avatar-import 每次限 1 张，update-room 允许 avatar:null），其余键与非头像端点保持 4096；3) 在 src/main/dsbot/api.ts 与 pixel-channels.ts 让 PixelCallResult 透传 tech 登记的真实结构化 code（bot/invalid、bot/refused、bot/not-found、bot/stale、bot/read-only、bot/forbidden、bot/unavailable、bot/internal、bot/error，严禁透传原始 error.message）；4) 补边界单测：models 带 route/provider/baseURL/api/key 被拒、160,001 被拒、非头像 >4096 被拒、头像大串塞他键被拒、avatar-import items >1 被拒、update-room avatar:null 放行。'
-      status: pending
+      status: complete
     wire-manage-bots-ui:
       text: 【Bot/群增删改像素面板】新增 src/renderer/pixel/ManageBotsPanel.tsx 并接入 manage-bots.ts（hasDuplicateName、effectiveRoomMode 等）：覆盖 Bot 与群新建、编辑、复制、删除二次确认、Main Bot（含 set-main 二次确认）、私有与 private-release、置顶、外观配色、权限预设、群成员/管理员/回复模式/公告；严格遵守 manage-write-feedback（写成功后不做本地乐观修改、静默补一次 state；在途键防重复提交；写完仅在用户仍停留在发起页时才跳转）；失败不自动重试并按 code + res.reason 查 i18n.ts 展示双语可读文案（bot/internal 只显通用错误）；只读宿主禁用写入口。
-      status: pending
+      status: complete
     wire-avatars-folders-cmdbar:
       text: 【头像库、服务器文件夹与命令栏快切】在 ManageBotsPanel.tsx 与 ChatPanel.tsx 接入：1) 头像库：只读 avatar {botId|roomId} 取图、avatar-import {items:[{name,image}]} 每次 1 张导入（validateAvatarUpload + detectAvatarMime，头像图片绝不写日志）、update-bot/update-room 设置头像（群头像按 capabilities 含 room-avatars 门控）；2) 服务器工作文件夹浏览：按 folders.picker=browse 门控（严禁调用 folder-pick），接入 filterFolderEntries、createGenerationGuard 与 folder-mkdir；3) 聊天命令栏模型与思考强度快切：state 带 models:modelsKey 刷新模型目录（models 端点仅放行空负载 {}），思考强度走 efforts {ref}；4) 按本 change 的 tech/pixel-endpoints.yaml delta tech，把 state.models、state.permissions、state.privateArchives 三个只读键加入 src/main/pixel-readonly.ts 的 TEAM_FIELD_ALLOWLIST（权限预设下拉读 state.permissions、释放私有归档读 state.privateArchives），补单测锁定三个键原样外发且未登记键仍被丢弃。
-      status: pending
+      status: complete
     wire-manage-agents-and-entries:
       text: 1) 新增 src/renderer/pixel/ManageAgentsPanel.tsx 并真实接入 manage-agents.ts（canAddDshAgent、latestActiveAgentSession、isAgentWorking、normalizeAgentSessionTitle、requireConfirmAction、buildAgentRenamePayload、buildAgentSendPayload、splitLocalRoute、resolveLocalAgentsPageStatus、LocalAgentGenTracker、validateCustomLocalAgent）：覆盖成员 Agent、DSH Agent（按 hello capabilities agents 位门控、send 用最新会话 sessionId、兜底轮询重读 agent-chat）、本地 Agent 列表/刷新/模型/自定义增改删（仅 {name, command, args[]}，删除二次确认）；2) 在 Shell.tsx 落地 HUD 入口、成员列表入口与快捷键映射表（Ctrl/Cmd+Shift+B 打开 Bot/群管理、Ctrl/Cmd+Shift+A 打开 Agent 管理，对齐 delta spec），补齐中英双语 i18n.ts 与仅图标按钮双语 aria-label、键盘可达；3) 从 scripts/pixel-reachability.mts 的 PENDING_WIRING 删除 src/renderer/pixel/manage-bots.ts 与 src/renderer/pixel/manage-agents.ts（待接线名单 10 -> 8）。
-      status: pending
+      status: complete
   Testing:
     unit-and-reachability-tests:
       text: 补齐 ManageBotsPanel.test.tsx、ManageAgentsPanel.test.tsx、pixel-ipc.test.ts 单测：覆盖在途防重与仅留本页跳转、真实 code（bot/invalid 等）+ reason 双语错误映射且无原始 message 回显、本地预校验（重名、群成员 2-12）、models 带 route/provider/baseURL/api/key 被拒、160,001 被拒/非头像 >4096 被拒/头像大串塞他键被拒、avatar-import items >1 被拒、update-room avatar:null 放行、无 room-avatars 能力时群头像入口隐藏、folders.picker 非 browse 时隐藏文件夹浏览且从不调 folder-pick、头像不写日志、DSH Agent 能力位门控与兜底轮询 agent-chat、本地 Agent 表单校验与二次确认、只读宿主禁用、English 无中文；验证 node scripts/pixel-reachability.mts 删名单前报已可达仍在名单、删名单后全绿（exit 0，待接线名单精准剩 8 个）。
-      status: pending
+      status: complete
       command: npm run typecheck && npm run build && npx vitest run src/renderer/pixel/ManageBotsPanel.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/manage-bots.test.ts src/renderer/pixel/manage-agents.test.ts src/main/pixel-ipc.test.ts && node scripts/pixel-reachability.mts
     e2e-manage-core:
       text: 1) e2e/fake-dsh.ts 补齐真实协议字段的 Bot/群/头像/文件夹/Agent/本地 Agent 夹具（严禁自编字段）；2) 新建 e2e/pixel-manage-core.spec.ts 逐条覆盖：① 经 HUD/成员列表/快捷键打开 Bot/群与 Agent 管理面板；② 新建/编辑/复制/删除 Bot 与群（验证删除二次确认取消不发请求、确认才发）；③ 聊天命令栏模型与思考强度快切；④ 头像上传（>4 KB 真实 PNG dataUrl）与服务器文件夹浏览；⑤ DSH Agent 按 capabilities.agents 门控显隐；⑥ 本地 Agent 刷新与自定义增改删二次确认；⑦ 只读宿主禁用全部管理写入口；⑧ English 模式下两面板无未本地化中文且仅图标按钮带双语 aria-label、键盘可达。apply 时留接线前红、接线后绿输出。
-      status: pending
+      status: complete
       command: xvfb-run -a npx playwright test e2e/pixel-manage-core.spec.ts
   Verification:
     remote-047-and-full-regression:
       text: 1) 凭据纪律：经 ~/.local/bin/dsh-url 内存取 0.4.7 URL（严禁 dsh-url -h），token/cookie/URL 绝不落盘进仓库/证据/日志/截图；2) 真实 0.4.7 写操作细则（严禁触碰真实团队数据）：set-main replace 只验到确认框即取消（绝不替换真实 Main Bot）；create-room 必须 greet:false（先建 2 个非私有测试 Bot）；命令栏快切只对测试 Bot 做；avatar-import 用合成唯一图，仅删应答 imported 中的 id（落进 duplicates 立即中止绝不删）；禁止在真实远端调用 add-agent（DSH Agent 写由 e2e 夹具覆盖，远端只读展示）；local-agent-add 用无害命令（如 echo）测完删除；文件夹浏览只浏览中性目录（如 /tmp）或打码路径不露用户名；3) 收集 4 份独立哈希逐页脱敏证据至 .strict-spec-driven/evidence/electron-office-manage-core-ui/（SCAN_CLEAN=0）：01-manage-bots-and-avatars.png（Bot 管理 + 头像库页）、02-manage-groups-folders-cmdbar.png（测试群管理 + 中性目录文件夹浏览 + 命令栏模型/思考强度快切）、03-manage-agents-panel.png（成员/DSH/本地 Agent 页）、04-cleanup.txt（逐类复核：测试 Bot、测试群、头像库 imported id、本地 Agent、Main Bot 未变，live state 全通过，CLEANED_AND_VERIFIED）；4) 执行 config.yaml 完整回归命令（含 pixel-reachability，待接线剩 8）全绿。
-      status: pending
+      status: complete
       command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts

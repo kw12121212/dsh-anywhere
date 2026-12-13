@@ -170,17 +170,22 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'update-bot',
       'duplicate-bot',
       'delete-bot',
+      'private-release',
       'set-main',
       'set-flags',
       'efforts',
+      'presets',
+      'models',
       'create-room',
       'update-room',
       'delete-room',
+      'avatar',
       'avatar-library',
       'avatar-import',
       'avatar-delete',
       'folders',
       'folder-list',
+      'folder-mkdir',
       'team-workspace',
       'add-agent',
       'agent-chat',
@@ -338,7 +343,7 @@ describe('嵌套负载的结构化放行（electron-office-chat-ops-wiring）', 
       { allowedOrigins: ['app://local'], call, getSnapshot: () => SNAPSHOT, retry: () => {}, openSettings: () => {}, onStale }
     )
     const handler = handlers.get(PIXEL_CHANNELS.call) as (event: IpcEvent, ...args: unknown[]) => unknown
-    await expect(handler(local, 'resume-work', { id: 'pw-gone' })).resolves.toEqual({ ok: false, reason: 'refused', error: 'DSH 拒绝了该请求', stale: true })
+    await expect(handler(local, 'resume-work', { id: 'pw-gone' })).resolves.toEqual({ ok: false, reason: 'refused', error: 'DSH 拒绝了该请求', code: 'bot/stale', stale: true })
     expect(onStale).toHaveBeenCalledTimes(1)
     expect(call).toHaveBeenCalledTimes(1)
   })
@@ -437,5 +442,66 @@ describe('registerPixelIpc', () => {
     expect(() => invoke(PIXEL_CHANNELS.markRead, mainFrame('https://dsh.example.test/'), 'r1')).toThrow()
     expect(calls.marked).toEqual(['r1', 'r1'])
     expect(calls.call).toHaveLength(0)
+  })
+
+  it('仅透传 tech 登记的真实结构化 code，绝不透传未知 code 或原始 message', async () => {
+    const known = setup({ ok: false, reason: 'refused', code: 'bot/refused' })
+    await expect(known.invoke(PIXEL_CHANNELS.call, local, 'delete-bot', { id: 'b1' })).resolves.toEqual({
+      ok: false,
+      reason: 'refused',
+      error: 'DSH 拒绝了该请求',
+      code: 'bot/refused'
+    })
+    const unknown = setup({ ok: false, reason: 'refused', code: 'bot/custom-leaked' })
+    await expect(unknown.invoke(PIXEL_CHANNELS.call, local, 'delete-bot', { id: 'b1' })).resolves.toEqual({
+      ok: false,
+      reason: 'refused',
+      error: 'DSH 拒绝了该请求'
+    })
+  })
+})
+
+describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
+  it('models 仅放行空负载 {}，带 route/provider/baseURL/api/key 任一键被拒', () => {
+    expect(validCall('models', {})).toBe(true)
+    expect(validCall('models', { route: 'claude' })).toBe(false)
+    expect(validCall('models', { provider: 'openai' })).toBe(false)
+    expect(validCall('models', { baseURL: 'https://api.example.test' })).toBe(false)
+    expect(validCall('models', { api: 'openai-completions' })).toBe(false)
+    expect(validCall('models', { key: 'sk-secret' })).toBe(false)
+  })
+
+  it('头像嵌套结构与 160,000 单张上限边界', () => {
+    const img160k = 'data:image/png;base64,' + 'A'.repeat(160_000 - 'data:image/png;base64,'.length)
+    const img160k1 = img160k + 'A'
+    expect(validCall('avatar-import', { items: [{ name: 'a.png', image: img160k }] })).toBe(true)
+    expect(validCall('avatar-import', { items: [{ name: 'a.png', image: img160k1 }] })).toBe(false)
+    // avatar-import 每次限 1 张，items > 1 被拒
+    expect(
+      validCall('avatar-import', {
+        items: [
+          { name: 'a.png', image: 'data:image/png;base64,AA==' },
+          { name: 'b.png', image: 'data:image/png;base64,BB==' }
+        ]
+      })
+    ).toBe(false)
+    // 大串塞进他键被拒
+    expect(validCall('avatar-import', { items: [{ name: 'x'.repeat(5000), image: 'data:image/png;base64,AA==' }] })).toBe(false)
+    expect(validCall('update-bot', { id: 'b1', name: 'x'.repeat(5000), avatar: { image: 'data:image/png;base64,AA==' } })).toBe(false)
+    expect(validCall('update-bot', { id: 'b1', avatar: { shape: 'cat', image: img160k } })).toBe(true)
+    expect(validCall('update-bot', { id: 'b1', avatar: { image: img160k1 } })).toBe(false)
+    expect(validCall('update-bot', { id: 'b1', avatar: null })).toBe(true)
+    // update-room avatar:null 放行，avatar:{image} 放行
+    expect(validCall('update-room', { id: 'r1', avatar: null })).toBe(true)
+    expect(validCall('update-room', { id: 'r1', avatar: { image: img160k } })).toBe(true)
+    expect(validCall('update-room', { id: 'r1', avatar: { image: img160k1 } })).toBe(false)
+    // create-bot avatar 只允许 {shape?}
+    expect(validCall('create-bot', { name: 'Bot', avatar: { shape: 'fox' }, agentPreset: 'default' })).toBe(true)
+    expect(validCall('create-bot', { name: 'Bot', avatar: { image: 'data:image/png;base64,AA==' } })).toBe(false)
+    // 非头像端点 >4096 被拒
+    expect(validCall('update-bot', { id: 'b1', instructions: 'x'.repeat(5000) })).toBe(false)
+    // local-agent-add 仅 {name, command, args[]}，无 env
+    expect(validCall('local-agent-add', { name: 'a', command: 'echo', args: ['hi'] })).toBe(true)
+    expect(validCall('local-agent-add', { name: 'a', command: 'echo', args: [], env: { FOO: '1' } })).toBe(false)
   })
 })

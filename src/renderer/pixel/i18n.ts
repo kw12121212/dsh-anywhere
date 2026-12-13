@@ -704,5 +704,372 @@ export const RICH_STRINGS: Record<'zh' | 'en', RichStrings> = {
   }
 }
 
+export interface ManageStrings {
+  openManageBots: string
+  openManageAgents: string
+  manageBotsTitle: string
+  manageAgentsTitle: string
+  closePanel: string
+  tabBots: string
+  tabGroups: string
+  tabAvatars: string
+  tabFolders: string
+  tabMemberAgents: string
+  tabDshAgents: string
+  tabLocalAgents: string
+  newBot: string
+  editBot: string
+  duplicateBot: string
+  deleteBot: string
+  setMain: string
+  setMainConfirm: (name: string) => string
+  deleteBotConfirm: (name: string) => string
+  releasePrivate: string
+  pinned: string
+  pinnedOn: string
+  hidden: string
+  isPrivate: string
+  nameLabel: string
+  roleLabel: string
+  instructionsLabel: string
+  colorLabel: string
+  modelLabel: string
+  effortLabel: string
+  permissionLabel: string
+  presetLabel: string
+  workDirLabel: string
+  sectionLabel: string
+  save: string
+  cancel: string
+  confirm: string
+  create: string
+  readOnlyHint: string
+  duplicateNameError: string
+  emptyNameError: string
+  groupMembersError: string
+  groupPrivateMemberError: string
+  newGroup: string
+  editGroup: string
+  deleteGroup: string
+  deleteGroupConfirm: (name: string) => string
+  membersLabel: string
+  adminLabel: string
+  modeLabel: string
+  modeAdmin: string
+  modeEveryone: string
+  noticeLabel: string
+  noAdmin: string
+  roomAvatarLabel: string
+  clearAvatar: string
+  avatarLibraryTitle: string
+  avatarImport: string
+  avatarDelete: string
+  avatarEmpty: string
+  avatarDuplicateHint: string
+  avatarInvalidFormat: string
+  avatarTooLarge: string
+  applyToBot: string
+  applyToGroup: string
+  folderTitle: string
+  folderRefresh: string
+  folderShowHidden: string
+  folderNewDir: string
+  folderNewDirPlaceholder: string
+  folderSelect: string
+  folderParent: string
+  folderEmpty: string
+  cmdBarModel: string
+  cmdBarEffort: string
+  cmdBarRefreshModels: string
+  cmdBarDefaultEffort: string
+  dshAgentAdd: string
+  dshAgentNewSession: string
+  dshAgentRename: string
+  dshAgentArchive: string
+  dshAgentAdopt: string
+  dshAgentStop: string
+  dshAgentRemove: string
+  dshAgentRemoveConfirm: (name: string) => string
+  dshAgentSend: string
+  dshAgentInputPlaceholder: string
+  dshAgentUnsupported: string
+  dshAgentEmpty: string
+  dshAgentWorking: string
+  localAgentRefresh: string
+  localAgentDetected: string
+  localAgentCustom: string
+  localAgentAdd: string
+  localAgentEdit: string
+  localAgentDelete: string
+  localAgentDeleteConfirm: (name: string) => string
+  localAgentCommand: string
+  localAgentArgs: string
+  localAgentModels: string
+  localAgentUnsupported: string
+  localAgentUnavailable: string
+  localAgentNameEmpty: string
+  localAgentNameTooLong: string
+  localAgentCommandEmpty: string
+  memberAgentsEmpty: string
+  codeLabels: Record<string, string>
+}
+
+export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
+  zh: {
+    openManageBots: 'Bot 与群',
+    openManageAgents: 'Agent 管理',
+    manageBotsTitle: 'Bot 与群管理',
+    manageAgentsTitle: 'Agent 管理',
+    closePanel: '关闭面板',
+    tabBots: 'Bot',
+    tabGroups: '群聊',
+    tabAvatars: '头像库',
+    tabFolders: '文件夹',
+    tabMemberAgents: '成员 Agent',
+    tabDshAgents: 'DSH Agent',
+    tabLocalAgents: '本地 Agent',
+    newBot: '新建 Bot',
+    editBot: '编辑',
+    duplicateBot: '复制',
+    deleteBot: '删除',
+    setMain: '设为 Main Bot',
+    setMainConfirm: (name) => `确认将「${name}」设为 Main Bot？`,
+    deleteBotConfirm: (name) => `确认删除 Bot「${name}」？此操作不可撤销。`,
+    releasePrivate: '释放私有归档',
+    pinned: '置顶',
+    pinnedOn: '已置顶',
+    hidden: '隐藏',
+    isPrivate: '私有',
+    nameLabel: '名称',
+    roleLabel: '角色',
+    instructionsLabel: '指令',
+    colorLabel: '配色',
+    modelLabel: '模型',
+    effortLabel: '思考强度',
+    permissionLabel: '权限预设',
+    presetLabel: 'Agent 预设',
+    workDirLabel: '工作目录',
+    sectionLabel: '分组',
+    save: '保存',
+    cancel: '取消',
+    confirm: '确认',
+    create: '创建',
+    readOnlyHint: '只读模式：管理写操作已禁用',
+    duplicateNameError: '名称已存在，请换一个名称',
+    emptyNameError: '名称不能为空',
+    groupMembersError: '群成员需为 2 至 12 个 Bot',
+    groupPrivateMemberError: '私有 Bot 不能加入群聊',
+    newGroup: '新建群聊',
+    editGroup: '编辑群聊',
+    deleteGroup: '删除群聊',
+    deleteGroupConfirm: (name) => `确认删除群聊「${name}」？此操作不可撤销。`,
+    membersLabel: '成员',
+    adminLabel: '管理员',
+    modeLabel: '回复模式',
+    modeAdmin: '管理员优先',
+    modeEveryone: '全员轮流',
+    noticeLabel: '群公告',
+    noAdmin: '无管理员',
+    roomAvatarLabel: '群头像',
+    clearAvatar: '清除头像',
+    avatarLibraryTitle: '头像库',
+    avatarImport: '导入头像',
+    avatarDelete: '删除头像',
+    avatarEmpty: '头像库为空',
+    avatarDuplicateHint: '该头像已存在，未重复导入',
+    avatarInvalidFormat: '仅支持 PNG、JPEG、WebP 或 GIF 图片',
+    avatarTooLarge: '头像超过大小上限（160,000 字符 / 119,982 字节）',
+    applyToBot: '设为 Bot 头像',
+    applyToGroup: '设为群头像',
+    folderTitle: '服务器工作文件夹',
+    folderRefresh: '刷新目录',
+    folderShowHidden: '显示隐藏项',
+    folderNewDir: '新建子目录',
+    folderNewDirPlaceholder: '新文件夹名称',
+    folderSelect: '选择此目录',
+    folderParent: '上一级',
+    folderEmpty: '此目录为空',
+    cmdBarModel: '模型',
+    cmdBarEffort: '思考强度',
+    cmdBarRefreshModels: '刷新模型目录',
+    cmdBarDefaultEffort: '默认',
+    dshAgentAdd: '添加 DSH Agent',
+    dshAgentNewSession: '新建会话',
+    dshAgentRename: '重命名',
+    dshAgentArchive: '归档会话',
+    dshAgentAdopt: '接管会话',
+    dshAgentStop: '停止',
+    dshAgentRemove: '移除 Agent',
+    dshAgentRemoveConfirm: (name) => `确认移除 Agent「${name}」？`,
+    dshAgentSend: '发送',
+    dshAgentInputPlaceholder: '向 Agent 发送消息…',
+    dshAgentUnsupported: '当前远端不支持 DSH Agent',
+    dshAgentEmpty: '暂无 DSH Agent',
+    dshAgentWorking: '运行中',
+    localAgentRefresh: '刷新本地 Agent',
+    localAgentDetected: '已检测',
+    localAgentCustom: '自定义',
+    localAgentAdd: '添加自定义 Agent',
+    localAgentEdit: '编辑',
+    localAgentDelete: '删除',
+    localAgentDeleteConfirm: (name) => `确认删除自定义 Agent「${name}」？`,
+    localAgentCommand: '命令',
+    localAgentArgs: '参数（空格分隔）',
+    localAgentModels: '查看模型',
+    localAgentUnsupported: '当前远端不支持本地 Agent',
+    localAgentUnavailable: '本机暂不可用本地 Agent',
+    localAgentNameEmpty: '名称不能为空',
+    localAgentNameTooLong: '名称最多 40 个字符',
+    localAgentCommandEmpty: '命令不能为空',
+    memberAgentsEmpty: '暂无成员 Agent',
+    codeLabels: {
+      'bot/invalid': '参数无效，请检查输入',
+      'bot/refused': '操作被远端拒绝',
+      'bot/not-found': '目标不存在或不支持此操作',
+      'bot/stale': '状态已变化，已自动刷新',
+      'bot/read-only': '只读模式下无法修改',
+      'bot/forbidden': '无权执行此操作',
+      'bot/unavailable': '服务暂不可用，请稍后重试',
+      'bot/internal': '服务发生内部错误，请稍后重试',
+      'bot/error': '操作失败，请稍后重试'
+    }
+  },
+  en: {
+    openManageBots: 'Bots & Groups',
+    openManageAgents: 'Agents',
+    manageBotsTitle: 'Bots & Groups',
+    manageAgentsTitle: 'Agents',
+    closePanel: 'Close panel',
+    tabBots: 'Bots',
+    tabGroups: 'Groups',
+    tabAvatars: 'Avatars',
+    tabFolders: 'Folders',
+    tabMemberAgents: 'Member Agents',
+    tabDshAgents: 'DSH Agents',
+    tabLocalAgents: 'Local Agents',
+    newBot: 'New Bot',
+    editBot: 'Edit',
+    duplicateBot: 'Duplicate',
+    deleteBot: 'Delete',
+    setMain: 'Set as Main Bot',
+    setMainConfirm: (name) => `Set "${name}" as Main Bot?`,
+    deleteBotConfirm: (name) => `Delete Bot "${name}"? This cannot be undone.`,
+    releasePrivate: 'Release private archive',
+    pinned: 'Pin',
+    pinnedOn: 'Pinned',
+    hidden: 'Hidden',
+    isPrivate: 'Private',
+    nameLabel: 'Name',
+    roleLabel: 'Role',
+    instructionsLabel: 'Instructions',
+    colorLabel: 'Color',
+    modelLabel: 'Model',
+    effortLabel: 'Effort',
+    permissionLabel: 'Permission',
+    presetLabel: 'Agent preset',
+    workDirLabel: 'Working folder',
+    sectionLabel: 'Section',
+    save: 'Save',
+    cancel: 'Cancel',
+    confirm: 'Confirm',
+    create: 'Create',
+    readOnlyHint: 'Read-only mode: management writes are disabled',
+    duplicateNameError: 'Name already exists',
+    emptyNameError: 'Name is required',
+    groupMembersError: 'Group must have 2 to 12 members',
+    groupPrivateMemberError: 'Private bots cannot join a group',
+    newGroup: 'New Group',
+    editGroup: 'Edit Group',
+    deleteGroup: 'Delete Group',
+    deleteGroupConfirm: (name) => `Delete Group "${name}"? This cannot be undone.`,
+    membersLabel: 'Members',
+    adminLabel: 'Admin',
+    modeLabel: 'Reply mode',
+    modeAdmin: 'Admin first',
+    modeEveryone: 'Everyone',
+    noticeLabel: 'Notice',
+    noAdmin: 'No admin',
+    roomAvatarLabel: 'Group avatar',
+    clearAvatar: 'Clear avatar',
+    avatarLibraryTitle: 'Avatar Library',
+    avatarImport: 'Import avatar',
+    avatarDelete: 'Delete avatar',
+    avatarEmpty: 'Avatar library is empty',
+    avatarDuplicateHint: 'Avatar already exists in library',
+    avatarInvalidFormat: 'Only PNG, JPEG, WebP or GIF images are supported',
+    avatarTooLarge: 'Avatar exceeds size limit (160,000 chars / 119,982 bytes)',
+    applyToBot: 'Set as Bot avatar',
+    applyToGroup: 'Set as Group avatar',
+    folderTitle: 'Server Working Folders',
+    folderRefresh: 'Refresh',
+    folderShowHidden: 'Show hidden',
+    folderNewDir: 'New folder',
+    folderNewDirPlaceholder: 'Folder name',
+    folderSelect: 'Select folder',
+    folderParent: 'Up',
+    folderEmpty: 'Empty folder',
+    cmdBarModel: 'Model',
+    cmdBarEffort: 'Effort',
+    cmdBarRefreshModels: 'Refresh models',
+    cmdBarDefaultEffort: 'Default',
+    dshAgentAdd: 'Add DSH Agent',
+    dshAgentNewSession: 'New session',
+    dshAgentRename: 'Rename',
+    dshAgentArchive: 'Archive',
+    dshAgentAdopt: 'Adopt',
+    dshAgentStop: 'Stop',
+    dshAgentRemove: 'Remove Agent',
+    dshAgentRemoveConfirm: (name) => `Remove Agent "${name}"?`,
+    dshAgentSend: 'Send',
+    dshAgentInputPlaceholder: 'Send message to agent...',
+    dshAgentUnsupported: 'DSH Agents are not supported by this remote',
+    dshAgentEmpty: 'No DSH Agents yet',
+    dshAgentWorking: 'Working',
+    localAgentRefresh: 'Refresh local agents',
+    localAgentDetected: 'Detected',
+    localAgentCustom: 'Custom',
+    localAgentAdd: 'Add custom agent',
+    localAgentEdit: 'Edit',
+    localAgentDelete: 'Delete',
+    localAgentDeleteConfirm: (name) => `Delete custom agent "${name}"?`,
+    localAgentCommand: 'Command',
+    localAgentArgs: 'Args (space-separated)',
+    localAgentModels: 'Models',
+    localAgentUnsupported: 'Local agents are not supported by this remote',
+    localAgentUnavailable: 'Local agents are unavailable on this host',
+    localAgentNameEmpty: 'Name is required',
+    localAgentNameTooLong: 'Name must be at most 40 characters',
+    localAgentCommandEmpty: 'Command is required',
+    memberAgentsEmpty: 'No member agents',
+    codeLabels: {
+      'bot/invalid': 'Invalid parameters, please check your input',
+      'bot/refused': 'Action refused by remote',
+      'bot/not-found': 'Target not found or unsupported',
+      'bot/stale': 'State changed; refreshed',
+      'bot/read-only': 'Read-only mode: changes disabled',
+      'bot/forbidden': 'Permission denied',
+      'bot/unavailable': 'Service unavailable, please retry',
+      'bot/internal': 'Internal server error, please retry later',
+      'bot/error': 'Action failed, please retry'
+    }
+  }
+}
+
+/** 按 tech 登记的结构化 code + reason 映射双语可读文案（bot/internal 只显通用错误，绝不回显原始 message）。 */
+export function formatManageError(
+  lang: 'zh' | 'en',
+  res: { reason?: string; code?: string }
+): string {
+  const m = MANAGE_STRINGS[lang]
+  if (res.code && m.codeLabels[res.code]) {
+    return m.codeLabels[res.code]
+  }
+  const a = APPROVAL_STRINGS[lang]
+  if (res.reason && a.reasonLabels[res.reason]) {
+    return a.reasonLabels[res.reason]
+  }
+  return m.codeLabels['bot/error']
+}
+
 // 文案表就位后注入给纯视图模型（shell.ts 不能反向 import 文案表，否则循环引用）
 provideShellText({ status: STATUS_NAMES, open: OPEN_FLOOR_NAME })

@@ -68,6 +68,16 @@ export class FakeDsh {
     return `http://127.0.0.1:${this.port}/`
   }
 
+  private customCapabilities: string[] | null = null
+  private avatarItems: { id: string; name: string; mime: string; bytes: number; createdAt: number; image: string }[] = []
+  private customLocalAgents: { id: string; name: string; command: string; args: string[]; route: string; available: boolean }[] = [
+    { id: 'la-1', name: 'EchoCustom', command: 'echo', args: ['hello'], route: 'local-custom-la-1', available: true }
+  ]
+
+  setCapabilities(caps: string[] | null): void {
+    this.customCapabilities = caps
+  }
+
   async start(port = 0): Promise<void> {
     const server = createServer((req, res) => this.handle(req, res))
     await new Promise<void>((resolve, reject) => {
@@ -293,7 +303,8 @@ export class FakeDsh {
   private answer(endpoint: string | null, payload: Record<string, unknown> | undefined): unknown {
     if (endpoint === 'hello') {
       const hello = fixture('hello.json') as { value: Record<string, unknown> }
-      return { ok: true, value: { ...hello.value, boot: FEED_BOOT, revision: this.revision } }
+      const caps = this.customCapabilities ?? hello.value['capabilities']
+      return { ok: true, value: { ...hello.value, capabilities: caps, boot: FEED_BOOT, revision: this.revision } }
     }
     if (endpoint === 'update-check') {
       return fixture('update-check-047.json')
@@ -559,6 +570,112 @@ export class FakeDsh {
         return typeof bot['sessionMissing'] === 'string'
           ? { ok: true, value: { sessionId: `${p['botId'] as string}-recovered`, recovered: true } }
           : { ok: true, value: { sessionId: bot['sessionId'], recovered: false } }
+      }
+      case 'presets':
+        return { ok: true, value: { presets: [{ id: 'preset-default', name: 'Default Preset' }] } }
+      case 'models':
+        return { ok: true, value: { modelsKey: 'mk-1' } }
+      case 'efforts':
+        return { ok: true, value: { efforts: [{ id: 'low', name: 'Low' }, { id: 'high', name: 'High' }], defaultEffort: 'low' } }
+      case 'create-bot':
+        return { ok: true, value: { id: 'bot-created', name: p['name'] } }
+      case 'update-bot':
+        return { ok: true, value: { id: p['id'], ...p } }
+      case 'duplicate-bot':
+        return { ok: true, value: { id: `${String(p['id'])}-copy`, name: 'Copy' } }
+      case 'delete-bot':
+      case 'private-release':
+      case 'set-main':
+      case 'delete-room':
+        return { ok: true, value: { revision: this.revision, ...this.team } }
+      case 'set-flags':
+        return { ok: true, value: { id: p['id'], pinned: p['pinned'], hidden: p['hidden'] } }
+      case 'create-room':
+        return { ok: true, value: { id: 'room-created', name: p['name'] ?? 'New Room', members: p['members'] } }
+      case 'update-room':
+        return { ok: true, value: { room: { id: p['id'], ...p }, changes: [] } }
+      case 'avatar':
+        return { ok: true, value: { ...p, ref: 'ref-1', image: this.avatarItems[0]?.image ?? null } }
+      case 'avatar-library':
+        return { ok: true, value: { items: this.avatarItems, total: this.avatarItems.length, next: this.avatarItems.length } }
+      case 'avatar-import': {
+        const items = Array.isArray(p['items']) ? (p['items'] as { name: string; image: string }[]) : []
+        const imported = items.map((it, idx) => {
+          const rec = { id: `av-${Date.now()}-${idx}`, name: it.name, mime: 'image/png', bytes: it.image.length, createdAt: Date.now(), image: it.image }
+          this.avatarItems = [rec, ...this.avatarItems]
+          return rec
+        })
+        return { ok: true, value: { imported, duplicates: [], failed: [] } }
+      }
+      case 'avatar-delete': {
+        this.avatarItems = this.avatarItems.filter((a) => a.id !== p['id'])
+        return { ok: true, value: true }
+      }
+      case 'folders':
+        return { ok: true, value: { team: '/tmp', picker: 'browse', folders: [{ path: '/tmp', title: 'tmp' }] } }
+      case 'folder-list': {
+        const cur = typeof p['path'] === 'string' && p['path'] ? p['path'] : '/tmp'
+        return {
+          ok: true,
+          value: {
+            path: cur,
+            parent: cur === '/tmp' ? '/' : '/tmp',
+            home: '/tmp',
+            crumbs: [{ name: 'tmp', path: '/tmp', hidden: false }],
+            entries: [
+              { name: 'work-dir', path: `${cur}/work-dir`, hidden: false },
+              { name: '.secret-dir', path: `${cur}/.secret-dir`, hidden: true }
+            ],
+            truncated: false
+          }
+        }
+      }
+      case 'folder-mkdir':
+        return { ok: true, value: { path: `${String(p['path'])}/${String(p['name'])}`, name: p['name'] } }
+      case 'add-agent':
+        return { ok: true, value: { id: 'ag-new', name: 'DSH Agent', sessions: [{ id: 'ag-s1' }] } }
+      case 'agent-chat':
+        return { ok: true, value: { items: [{ id: 'ag-m1', text: 'Agent ready' }] } }
+      case 'agent-session':
+      case 'agent-archive':
+      case 'agent-rename':
+      case 'agent-adopt':
+      case 'remove-agent':
+      case 'stop-agent':
+        return { ok: true, value: { ok: true } }
+      case 'local-agents':
+      case 'local-agent-refresh':
+        return {
+          ok: true,
+          value: {
+            available: true,
+            detected: [{ route: 'local-claude@work', name: 'Claude CLI', version: '1.2.3', signedIn: true }],
+            custom: this.customLocalAgents
+          }
+        }
+      case 'local-agent-models':
+        return { ok: true, value: [{ id: 'claude-3-7', name: 'Claude 3.7' }] }
+      case 'local-agent-add': {
+        const rec = {
+          id: `la-${Date.now()}`,
+          name: String(p['name']),
+          command: String(p['command']),
+          args: Array.isArray(p['args']) ? (p['args'] as string[]) : [],
+          route: `local-custom-${Date.now()}`,
+          available: true
+        }
+        this.customLocalAgents = [...this.customLocalAgents, rec]
+        return { ok: true, value: rec }
+      }
+      case 'local-agent-update': {
+        this.customLocalAgents = this.customLocalAgents.map((c) =>
+          c.id === p['id'] ? { ...c, name: String(p['name']), command: String(p['command']), args: (p['args'] as string[]) ?? [] } : c
+        )
+        return { ok: true, value: { id: p['id'] } }
+      }
+      case 'local-agent-remove': {
+        this.customLocalAgents = this.customLocalAgents.filter((c) => c.id !== p['id'])
+        return { ok: true, value: true }
       }
       default:
         return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }

@@ -21,11 +21,11 @@ export const PIXEL_CHANNELS = {
   offlineSetSimulated: 'pixel:offline-set-simulated'
 } as const
 
-// 白名单调用的返回：失败时只有原因与固定哨兵文本。
+// 白名单调用的返回：失败时只有原因、固定哨兵文本与可选的 tech 登记结构化 code（严禁透传原始 error.message）。
 // stale=true 表示远端回 bot/stale（该项已变化）：主进程已静默刷新 state，页面只提示「已变化」且不自动重试。
 export type PixelCallResult =
   | { ok: true; value: unknown }
-  | { ok: false; reason: FailureReason; error: string; stale?: true }
+  | { ok: false; reason: FailureReason; error: string; code?: string; stale?: true }
 
 export type PixelFileResult =
   | { ok: true; mime: string; base64: string }

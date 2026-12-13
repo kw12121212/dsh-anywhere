@@ -73,6 +73,29 @@ describe('pixel-team-payload > 审批停靠区的数据源键外发（scene-read
     expect('approvals' in payload).toBe(false)
     expect('modelRecoveries' in payload).toBe(false)
   })
+
+  it('state.models、state.permissions、state.privateArchives 原样进入团队快照；未登记的键仍被丢弃', () => {
+    // 键与形态取自 tech/dsbot-api 的登记（bot-manage-endpoints-0310）
+    const models = [
+      { ref: 'deepseek/chat', provider: 'deepseek', providerName: 'DeepSeek', id: 'deepseek-chat', name: 'DeepSeek Chat', input: ['text'], reasoning: false, needsKey: false }
+    ]
+    const permissions = { options: [{ value: 'workspace-write', name: 'Workspace Write' }], defaultPreset: 'workspace-write' }
+    const privateArchives = [{ id: 'pa-1', name: 'archived-bot', workDir: '/tmp/archived-bot' }]
+    const payload = teamPayload({ ...teamWithSecrets(), models, permissions, privateArchives, providerKeys: { openai: 'sk-leak' } })
+    expect(payload['models']).toEqual(models)
+    expect(payload['permissions']).toEqual(permissions)
+    expect(payload['privateArchives']).toEqual(privateArchives)
+    // 未登记键（含可能带 API key 的自编键）不外发
+    expect('providerKeys' in payload).toBe(false)
+    expect(JSON.stringify(payload)).not.toContain('sk-leak')
+  })
+
+  it('字段缺失时三个键不出现在快照里（下拉与入口按字段存在门控，不报错）', () => {
+    const payload = teamPayload(teamWithSecrets())
+    expect('models' in payload).toBe(false)
+    expect('permissions' in payload).toBe(false)
+    expect('privateArchives' in payload).toBe(false)
+  })
 })
 
 describe('pixel-notices-payload > 单条提醒 payload 不含凭据与地址', () => {

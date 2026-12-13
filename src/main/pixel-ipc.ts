@@ -39,13 +39,28 @@ export interface PixelIpcDeps {
 // stage-image / stage-file 携带 base64 附件（≤16 MiB 原始字节膨胀约 21.3 MiB），单独放宽上限。
 const MAX_PAYLOAD_LENGTH = 4096
 const MAX_STAGED_PAYLOAD_LENGTH = 24 * 1024 * 1024
+export const MAX_AVATAR_DATA_URL_CHARS = 160_000
 const STAGED_ENDPOINTS = new Set(['stage-image', 'stage-file'])
 const CURSOR_KEYS = new Set(['cursor', 'after'])
 const MAX_CURSOR_DEPTH = 2
 const REJECTED = '拒绝来自非本地页面或参数无效的请求'
 
-export function failure(reason: FailureReason): PixelCallResult {
-  return { ok: false, reason, error: FAILURE_TEXT[reason] }
+// tech/dsbot-api.yaml 登记的真实结构化错误码白名单：仅透传此类已知 code，绝不透传原始 error.message。
+const KNOWN_ERROR_CODES = new Set([
+  'bot/invalid',
+  'bot/refused',
+  'bot/not-found',
+  'bot/stale',
+  'bot/read-only',
+  'bot/forbidden',
+  'bot/unavailable',
+  'bot/internal',
+  'bot/error'
+])
+
+export function failure(reason: FailureReason, code?: string): PixelCallResult {
+  const safeCode = code && KNOWN_ERROR_CODES.has(code) ? code : undefined
+  return safeCode ? { ok: false, reason, error: FAILURE_TEXT[reason], code: safeCode } : { ok: false, reason, error: FAILURE_TEXT[reason] }
 }
 
 function isPrimitive(value: unknown): boolean {
@@ -85,20 +100,89 @@ function isAnswerItem(value: unknown, requireId: boolean): boolean {
   return value['custom'] === undefined || typeof value['custom'] === 'string'
 }
 
+// 头像导入条目（avatar-library-endpoints-0310）：每次限 1 张，项为 {name, image}，仅 image 放宽至 MAX_AVATAR_DATA_URL_CHARS。
+function isAvatarImportItems(value: unknown): boolean {
+  if (!Array.isArray(value) || value.length !== 1) return false
+  const item = value[0]
+  if (!isPlainObject(item)) return false
+  for (const key of Object.keys(item)) {
+    if (key !== 'name' && key !== 'image') return false
+  }
+  return (
+    typeof item['name'] === 'string' &&
+    item['name'].length <= MAX_PAYLOAD_LENGTH &&
+    typeof item['image'] === 'string' &&
+    item['image'].length > 0 &&
+    item['image'].length <= MAX_AVATAR_DATA_URL_CHARS
+  )
+}
+
+// update-bot.avatar：null 清除，或 {shape?, image?}（至少一个键；仅 image 放宽至 MAX_AVATAR_DATA_URL_CHARS）。
+function isUpdateBotAvatar(value: unknown): boolean {
+  if (value === null) return true
+  if (!isPlainObject(value)) return false
+  const keys = Object.keys(value)
+  if (keys.length === 0) return false
+  for (const key of keys) {
+    if (key !== 'shape' && key !== 'image') return false
+  }
+  if (value['shape'] !== undefined && (typeof value['shape'] !== 'string' || value['shape'].length > MAX_PAYLOAD_LENGTH)) return false
+  if (value['image'] !== undefined && (typeof value['image'] !== 'string' || value['image'].length > MAX_AVATAR_DATA_URL_CHARS)) return false
+  return true
+}
+
+// update-room.avatar（presets-room-avatar-043）：null 清除，或 {image}。
+function isUpdateRoomAvatar(value: unknown): boolean {
+  if (value === null) return true
+  if (!isPlainObject(value)) return false
+  const keys = Object.keys(value)
+  if (keys.length !== 1 || keys[0] !== 'image') return false
+  return typeof value['image'] === 'string' && value['image'].length > 0 && value['image'].length <= MAX_AVATAR_DATA_URL_CHARS
+}
+
+// create-bot.avatar（bot-manage-endpoints-0310）：{shape?}。
+function isCreateBotAvatar(value: unknown): boolean {
+  if (!isPlainObject(value)) return false
+  const keys = Object.keys(value)
+  for (const key of keys) {
+    if (key !== 'shape') return false
+  }
+  return value['shape'] === undefined || (typeof value['shape'] === 'string' && value['shape'].length <= MAX_PAYLOAD_LENGTH)
+}
+
 /**
- * 嵌套负载的结构化放行（electron-office-chat-ops-wiring）：只有下列端点的这一个键允许对象，形态按
- * tech/dsbot-api 登记；其余端点与键仍只放行原始值（游标键 cursor / after 另见 isCursorObject），4096 上限照常适用。
+ * 嵌套负载的结构化放行：只有下列端点的登记键允许对象，形态按 tech/dsbot-api 登记；
+ * 其余端点与键仍只放行原始值（游标键 cursor / after 另见 isCursorObject），4096 上限照常适用。
  * 严禁把嵌套负载压成字符串绕过。命中本表的键只按本表校验，不再套用游标规则。
- * - session-question-answer.answers：非空数组，每项 {id, selected[], custom?}
- * - answer-question.answer：{selected[], custom?}
  */
 const NESTED_FIELDS: ReadonlyMap<string, ReadonlyMap<string, (value: unknown) => boolean>> = new Map([
   [
     'session-question-answer',
     new Map([['answers', (value: unknown) => Array.isArray(value) && value.length > 0 && value.every((item) => isAnswerItem(item, true))]])
   ],
-  ['answer-question', new Map([['answer', (value: unknown) => isAnswerItem(value, false)]])]
+  ['answer-question', new Map([['answer', (value: unknown) => isAnswerItem(value, false)]])],
+  ['avatar-import', new Map([['items', isAvatarImportItems]])],
+  ['update-bot', new Map([['avatar', isUpdateBotAvatar]])],
+  ['update-room', new Map([['avatar', isUpdateRoomAvatar]])],
+  ['create-bot', new Map([['avatar', isCreateBotAvatar]])]
 ])
+
+// 提取头像负载中允许放宽的单个 image 字段长度（用于从总长度中扣除，确保其余字段仍受 4096 约束）。
+function avatarImageExtraLength(endpoint: string, payload: Record<string, unknown>): number {
+  if (endpoint === 'avatar-import' && Array.isArray(payload['items']) && payload['items'].length === 1) {
+    const first = payload['items'][0]
+    if (isPlainObject(first) && typeof first['image'] === 'string') {
+      return JSON.stringify(first['image']).length
+    }
+  }
+  if ((endpoint === 'update-bot' || endpoint === 'update-room') && isPlainObject(payload['avatar'])) {
+    const img = payload['avatar']['image']
+    if (typeof img === 'string') {
+      return JSON.stringify(img).length
+    }
+  }
+  return 0
+}
 
 // validCall 判定一次调用是否在白名单内：端点为可调用（post）登记端点，参数为普通对象且只含允许的键。
 export function validCall(endpoint: unknown, payload: unknown): payload is Record<string, unknown> {
@@ -125,7 +209,9 @@ export function validCall(endpoint: unknown, payload: unknown): payload is Recor
     }
   }
   const limit = STAGED_ENDPOINTS.has(entry.endpoint) ? MAX_STAGED_PAYLOAD_LENGTH : MAX_PAYLOAD_LENGTH
-  return JSON.stringify(payload).length <= limit
+  const totalLen = JSON.stringify(payload).length
+  const extra = avatarImageExtraLength(entry.endpoint, payload as Record<string, unknown>)
+  return totalLen - extra <= limit
 }
 
 export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
@@ -147,9 +233,9 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
     // bot/stale：该项已变化。通知装配处静默刷新 state，并给页面一个可区分的标记（只提示，不自动重试）。
     if (result.code === 'bot/stale') {
       deps.onStale?.()
-      return { ok: false, reason: result.reason, error: FAILURE_TEXT[result.reason], stale: true }
+      return { ok: false, reason: result.reason, error: FAILURE_TEXT[result.reason], code: 'bot/stale', stale: true }
     }
-    return failure(result.reason)
+    return failure(result.reason, result.code)
   })
   ipc.handle(PIXEL_CHANNELS.getSnapshot, (event, ...args) => {
     guard(event, args, 0)

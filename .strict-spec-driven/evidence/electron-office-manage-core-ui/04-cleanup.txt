@@ -1,0 +1,20 @@
+electron-office-manage-core-ui 远端取证清理记录（真实 DS-Bot 0.4.7，2026-12-13T11:33:26.735Z）
+取证过程日志（已脱敏）：/tmp/mc-047-run2.out
+取证结论：完成
+
+- testRoom: e2e-mc-room-1797161584267 (id session-211b855e-195d-4ff8-9f56-4f029079a3d3) -> delete-room: ok=true
+- localAgent: (id agent-mxlrm72m) command=echo -> local-agent-remove: ok=true
+- avatarImported: (id a2cda6c1675f284d63a186a62c7c840a94c46cec8c3490a4b2bd3cf4790ac81e) -> avatar-delete: ok=true
+- testBot: e2e-mc-a-1797161584267 (id session-4437171c-863b-46d2-b958-9ceaf54838f4) -> delete-bot: ok=true
+- testBot: e2e-mc-b-1797161584267 (id session-0382e75b-e301-4ef7-b625-7cc73e76517e) -> delete-bot: ok=true
+- testBot: e2e-mc-b-1797161584267 copy (id session-8889d357-107e-45fe-bee5-76c39f903812) -> delete-bot: ok=true
+
+live state 复核：
+- 测试 Bot 残留：0（通过）
+- 测试群残留：0（通过）
+- 头像库 imported id 残留：0（通过）
+- 本地 Agent 残留：0（通过）
+- Main Bot 未变：是（通过）
+- 历次运行（均已删净）：run1 (e2e-mc-a/b-1797160822762, aborted on screenshot bug), run2-first (e2e-mc-a/b-1797160860107, complete; re-shot for modal CSS & /tmp path)
+
+结果：CLEANED_AND_VERIFIED

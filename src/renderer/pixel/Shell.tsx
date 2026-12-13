@@ -12,7 +12,9 @@ import { buildControlModel, buildDockModel } from './approvals'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
 import { canSteerWhenBusy, decodeImageLimits } from './chat-interaction'
-import { APPROVAL_STRINGS, ROOM_OBJECTS_STRINGS, SHELL_STRINGS } from './i18n'
+import { APPROVAL_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SHELL_STRINGS } from './i18n'
+import { ManageAgentsPanel } from './ManageAgentsPanel'
+import { ManageBotsPanel } from './ManageBotsPanel'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
@@ -48,6 +50,8 @@ export interface ShellProps {
 export interface ShellControl {
   openSearch(): void
   openNeedsYou(): void
+  openManageBots(): void
+  openManageAgents(): void
   pushNotice(notice: PixelNotice): void
 }
 
@@ -57,7 +61,7 @@ export function shellControl(): ShellControl | null {
   return control
 }
 
-type Panel = 'none' | 'search' | 'needsyou' | 'offline'
+type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manage-agents'
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
@@ -74,7 +78,23 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
   const [offlineQueue, setOfflineQueue] = useState<readonly PixelQueuedSend[]>([])
   const [offlineHits, setOfflineHits] = useState<readonly PixelSearchHit[]>([])
   const [offlineCleared, setOfflineCleared] = useState(false)
+  const [helloCaps, setHelloCaps] = useState<string[]>([])
   const offlineSearchSeq = useRef(0)
+
+  useEffect(() => {
+    if (!online) return
+    let alive = true
+    void window.dshPixel?.call('hello', { api: 1 }).then((res) => {
+      if (!alive || !res?.ok || !res.value || typeof res.value !== 'object') return
+      const caps = (res.value as { capabilities?: unknown }).capabilities
+      if (Array.isArray(caps)) {
+        setHelloCaps(caps.filter((c): c is string => typeof c === 'string'))
+      }
+    })
+    return () => {
+      alive = false
+    }
+  }, [online])
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const schedulerRef = useRef<RepaintScheduler | null>(null)
   // canvas 挂载代次：callback ref 在 canvas 真正挂到 DOM 时递增，驱动重绘 effect 重跑
@@ -160,16 +180,22 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
   const chatTitle = (id: string): string =>
     (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === id)?.name ?? botNames.get(id) ?? sessionNames.get(id) ?? id
 
-  // 快捷键：Ctrl/Cmd+K 搜索、Ctrl/Cmd+1 需要你（平台修饰键由纯函数判定）
+  // 快捷键：Ctrl/Cmd+K 搜索、Ctrl/Cmd+1 需要你、Ctrl/Cmd+Shift+B Bot/群管理、Ctrl/Cmd+Shift+A Agent 管理
   const mod = platform === 'darwin' ? 'metaKey' : 'ctrlKey'
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
-      if (e.key === 'k' && e[mod]) {
+      if (e.key === 'k' && e[mod] && !e.shiftKey) {
         e.preventDefault()
         setPanel('search')
-      } else if (e.key === '1' && e[mod]) {
+      } else if (e.key === '1' && e[mod] && !e.shiftKey) {
         e.preventDefault()
         setPanel('needsyou')
+      } else if (e.key.toLowerCase() === 'b' && e[mod] && e.shiftKey) {
+        e.preventDefault()
+        setPanel('manage-bots')
+      } else if (e.key.toLowerCase() === 'a' && e[mod] && e.shiftKey) {
+        e.preventDefault()
+        setPanel('manage-agents')
       } else if (e.key === 'Escape') {
         setPanel('none')
       }
@@ -183,6 +209,8 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
     control = {
       openSearch: () => setPanel('search'),
       openNeedsYou: () => setPanel('needsyou'),
+      openManageBots: () => setPanel('manage-bots'),
+      openManageAgents: () => setPanel('manage-agents'),
       pushNotice: (notice) => {
         setNotices((prev) => [...prev.slice(-4), notice])
         const event = soundEventForNotice(notice.kind)
@@ -319,6 +347,12 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
             }}
           >
             {soundMuted ? APPROVAL_STRINGS[lang].unmuteSound : APPROVAL_STRINGS[lang].muteSound}
+          </button>
+          <button type="button" onClick={() => setPanel('manage-bots')} data-testid="open-manage-bots" title={shortcutFor(platform, 'shift+b')}>
+            {MANAGE_STRINGS[lang].openManageBots}
+          </button>
+          <button type="button" onClick={() => setPanel('manage-agents')} data-testid="open-manage-agents" title={shortcutFor(platform, 'shift+a')}>
+            {MANAGE_STRINGS[lang].openManageAgents}
           </button>
           <button type="button" onClick={() => setPanel('offline')} data-testid="open-offline" title={s.offlinePanelTitle}>
             {s.offlinePanelTitle}
@@ -459,6 +493,9 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
                     imageLimits={decodeImageLimits(team)}
                     busy={canSteerWhenBusy(team, nav.roomId)}
                     online={online}
+                    botModel={(currentBot as { model?: string } | undefined)?.model ?? ''}
+                    botEffort={(currentBot as { effort?: string } | undefined)?.effort ?? ''}
+                    models={((team?.models ?? []) as { ref: string; name?: string }[])}
                     sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, currentBot?.sessionId ?? nav.roomId)}
                     views={(() => {
                       const rawViews = (team as { views?: Record<string, unknown> } | null)?.views
@@ -484,10 +521,44 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
                     </li>
                   )
                 })}
+                <li>
+                  <button type="button" onClick={() => setPanel('manage-bots')} data-testid="member-manage-bots">
+                    {MANAGE_STRINGS[lang].openManageBots}
+                  </button>
+                </li>
+                <li>
+                  <button type="button" onClick={() => setPanel('manage-agents')} data-testid="member-manage-agents">
+                    {MANAGE_STRINGS[lang].openManageAgents}
+                  </button>
+                </li>
               </ul>
             </aside>
           )}
         </main>
+      )}
+
+      {panel === 'manage-bots' && (
+        <ManageBotsPanel
+          lang={lang}
+          team={team}
+          capabilities={helloCaps}
+          readOnly={readOnly}
+          onClose={() => setPanel('none')}
+          onNavigateTarget={(_kind, id) => {
+            enterRoom(id, nav.floorId)
+            setPanel('none')
+          }}
+        />
+      )}
+
+      {panel === 'manage-agents' && (
+        <ManageAgentsPanel
+          lang={lang}
+          team={team}
+          capabilities={helloCaps}
+          readOnly={readOnly}
+          onClose={() => setPanel('none')}
+        />
       )}
 
       {panel === 'search' && (

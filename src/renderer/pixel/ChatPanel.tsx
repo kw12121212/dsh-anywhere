@@ -23,7 +23,7 @@ import {
   type RosterMember,
   type RunStatsSummary
 } from './chat'
-import { APPROVAL_STRINGS, CHAT_STRINGS, SIDE_CHAT_STRINGS } from './i18n'
+import { APPROVAL_STRINGS, CHAT_STRINGS, MANAGE_STRINGS, SIDE_CHAT_STRINGS } from './i18n'
 import { RichMessage, type ToolStep } from './RichMessage'
 import { SideChatPanel } from './SideChatPanel'
 import { ViewCard } from './ViewCard'
@@ -96,6 +96,9 @@ export interface ChatPanelProps {
   online?: boolean
   sideSessions?: readonly SideChatSession[]
   views?: ReadonlyArray<{ id: string; title?: string; view: unknown }>
+  botModel?: string
+  botEffort?: string
+  models?: readonly { ref: string; name?: string }[]
 }
 
 type Drawer = 'none' | 'stats' | 'exchange' | 'side'
@@ -119,10 +122,31 @@ export function ChatPanel({
   busy = false,
   online = true,
   sideSessions = [],
-  views = []
+  views = [],
+  botModel = '',
+  botEffort = '',
+  models = []
 }: ChatPanelProps): preact.JSX.Element {
   const s = CHAT_STRINGS[lang]
+  const m = MANAGE_STRINGS[lang]
   const sideS = SIDE_CHAT_STRINGS[lang]
+  const [effortOptions, setEffortOptions] = useState<{ id: string; name?: string }[]>([])
+
+  useEffect(() => {
+    if (mode !== 'chat' || !botModel) {
+      setEffortOptions([])
+      return
+    }
+    let alive = true
+    void window.dshPixel?.call('efforts', { ref: botModel }).then((res) => {
+      if (!alive || !res?.ok) return
+      const list = (res.value as { efforts?: { id: string; name?: string }[] } | null)?.efforts
+      setEffortOptions(Array.isArray(list) ? list : [])
+    })
+    return () => {
+      alive = false
+    }
+  }, [mode, botModel])
   // 当前会话 id 在渲染期同步派生：分段切换的本地覆盖与会话键绑定，键一变即自动失效，
   // 避免切会话时靠 effect 重置 state 而让同轮提交的拉取 effect 读到旧 sessionId 发出错误请求。
   const sessionKey = `${mode}:${targetId}:${sessionId ?? ''}`
@@ -384,6 +408,69 @@ export function ChatPanel({
         <h2 class="pixel-chat__title">{title}</h2>
         {mode === 'chat' && (
           <div class="pixel-chat__tools">
+            {models.length > 0 && (
+              <select
+                aria-label={m.cmdBarModel}
+                value={botModel}
+                disabled={readOnly}
+                data-testid="chat-cmdbar-model"
+                onChange={async (e) => {
+                  const nextModel = (e.target as HTMLSelectElement).value
+                  if (!nextModel) return
+                  const res = await window.dshPixel?.call('update-bot', { id: targetId, model: nextModel })
+                  if (res?.ok) {
+                    void window.dshPixel?.call('state', {}).catch(() => {})
+                  } else if (res) {
+                    setErrorBanner(errorForReason(res.reason))
+                  }
+                }}
+              >
+                <option value="">{m.cmdBarModel}</option>
+                {models.map((mod) => (
+                  <option key={mod.ref} value={mod.ref}>
+                    {mod.name ?? mod.ref}
+                  </option>
+                ))}
+              </select>
+            )}
+            {effortOptions.length > 0 && (
+              <select
+                aria-label={m.cmdBarEffort}
+                value={botEffort}
+                disabled={readOnly}
+                data-testid="chat-cmdbar-effort"
+                onChange={async (e) => {
+                  const nextEffort = (e.target as HTMLSelectElement).value
+                  const res = await window.dshPixel?.call('update-bot', { id: targetId, effort: nextEffort || null })
+                  if (res?.ok) {
+                    void window.dshPixel?.call('state', {}).catch(() => {})
+                  } else if (res) {
+                    setErrorBanner(errorForReason(res.reason))
+                  }
+                }}
+              >
+                <option value="">{m.cmdBarDefaultEffort}</option>
+                {effortOptions.map((ef) => (
+                  <option key={ef.id} value={ef.id}>
+                    {ef.name ?? ef.id}
+                  </option>
+                ))}
+              </select>
+            )}
+            <button
+              type="button"
+              aria-label={m.cmdBarRefreshModels}
+              data-testid="chat-cmdbar-refresh-models"
+              onClick={async () => {
+                const res = await window.dshPixel?.call('models', {})
+                if (res?.ok) {
+                  const key = (res.value as { modelsKey?: string } | null)?.modelsKey
+                  void window.dshPixel?.call('state', typeof key === 'string' && key ? { models: key } : {}).catch(() => {})
+                }
+              }}
+            >
+              {m.cmdBarRefreshModels}
+            </button>
             {earlierParts.length > 0 && (
               <select
                 aria-label={s.partLabel(0)}
