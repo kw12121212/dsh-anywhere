@@ -1,12 +1,6 @@
 DS-Bot 0.4.7 dedicated test resources cleanup log (redacted)
 remote: <redacted-0.4.7-host>
-testBot1: e2e-chat-rich-a-1797139409919 (session-6f313762-0951-40ff-8dcf-0a5e021bd40a)
-testBot2: e2e-chat-rich-b-1797139409919 (session-c3a55416-4a7e-4bb2-a263-47a4bbb35ea4)
-testRoom: e2e-chat-rich-room-1797139409919 (session-ed90f210-e3a4-4832-b041-5efd2ecddd30)
-delete-room: ok=true
-delete-bot-1: ok=true
-delete-bot-2: ok=true
-verifyAfterDelete.bot1Exists: false
-verifyAfterDelete.bot2Exists: false
-verifyAfterDelete.roomExists: false
+testBot: e2e-view-img-1797139947196 (session-acbad107-c242-4826-8042-22bc4635c60c)
+delete-bot: ok=true
+verifyAfterDelete.botExists: false
 status: CLEANED_AND_VERIFIED

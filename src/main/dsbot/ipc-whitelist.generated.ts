@@ -17,7 +17,7 @@ export const IPC_WHITELIST: readonly WhitelistEntry[] = [
   { endpoint: 'room-chat', rule: 'live-sync-043', kind: 'post', payloadKeys: ['roomId', 'cursor', 'after', 'deliverables'] },
   { endpoint: 'send', rule: 'dsh-agent-endpoints-0310', kind: 'post', payloadKeys: ['sessionId', 'roomId', 'text', 'requestId', 'images', 'files'] },
   { endpoint: 'file-download', rule: 'endpoint-inventory-0310', kind: 'post', payloadKeys: ['sessionId', 'seq', 'index', 'offset', 'version', 'attachmentId'] },
-  { endpoint: 'image', rule: 'endpoint-inventory-0310', kind: 'post', payloadKeys: ['attachmentId', 'preview'] },
+  { endpoint: 'image', rule: 'endpoint-inventory-0310', kind: 'post', payloadKeys: ['sessionId', 'attachmentId', 'preview'] },
   { endpoint: 'markdown-image', rule: 'endpoint-inventory-0310', kind: 'post', payloadKeys: ['sessionId', 'src', 'knownRev'] },
   { endpoint: 'new-part', rule: 'chat-recovery-043', kind: 'post', payloadKeys: ['botId', 'sessionId'] },
   { endpoint: 'bot-new-part', rule: 'chat-recovery-043', kind: 'post', payloadKeys: ['botId'] },

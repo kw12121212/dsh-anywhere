@@ -240,10 +240,11 @@ export function ChatPanel({
       }
       return
     }
-    const payload: Record<string, unknown> =
-      mode === 'room'
-        ? { roomId: targetId, text: entry.text, requestId: entry.requestId }
-        : { sessionId: activeSessionId, text: entry.text, requestId: entry.requestId }
+    const payload: Record<string, unknown> = {
+      sessionId: mode === 'room' ? targetId : activeSessionId,
+      text: entry.text,
+      requestId: entry.requestId
+    }
     if (stagedImages.length > 0) {
       payload.images = [...stagedImages]
       setStagedImages([])
@@ -495,7 +496,10 @@ export function ChatPanel({
                     aria-label={s.loadImage}
                     onClick={async () => {
                       setErrorBanner(null)
-                      const res = await window.dshPixel?.call('image', { attachmentId: firstImage.attachmentId })
+                      const res = await window.dshPixel?.call('image', {
+                        sessionId: activeSessionId,
+                        attachmentId: firstImage.attachmentId
+                      })
                       if (!res?.ok) {
                         setErrorBanner(errorForReason(res?.reason))
                         return
