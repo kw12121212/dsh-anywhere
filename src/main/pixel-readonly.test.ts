@@ -54,6 +54,27 @@ describe('pixel-team-payload > 序列化 payload 不含凭据与地址', () => {
   })
 })
 
+describe('pixel-team-payload > 审批停靠区的数据源键外发（scene-read-fields delta tech，electron-office-chat-ops-wiring）', () => {
+  it('state.questions、state.mailRequests、computerLive 与 userQuestions 原样进入团队快照；未登记的键仍被丢弃', () => {
+    // 键与形态取自 tech/dsbot-api 的登记（dock-fields-0310、connector-endpoints-0310、chat-bars-fields-0310）
+    const userQuestions: never[] = []
+    const questions = { 's-a': { id: 'q-1', callId: 'c-1', question: 'Ship it?', options: [{ label: 'Yes' }, { label: 'No' }], multiSelect: false, askedAt: 1 } }
+    const mailRequests = {
+      'bot-alice': [{ id: 'ml-1', sessionId: 's-a', to: ['ops@corp.test'], subject: 'Report', body: 'hi', attachments: [], attachmentDetails: [], status: 'pending', askedAt: 1 }]
+    }
+    const computerLive = { asks: { 'ask-1': { id: 'ask-1', botId: 'bot-alice', sessionId: 's-a', appName: 'Terminal', at: 1 } }, bots: {} }
+    const payload = teamPayload({ ...teamWithSecrets(), userQuestions, questions, mailRequests, computerLive, approvals: [], modelRecoveries: [] })
+    // 真实 0.4.7：userQuestions 为空数组时也要原样外发（字段存在门控），不能被当成缺失
+    expect(payload['userQuestions']).toEqual([])
+    expect(payload['questions']).toEqual(questions)
+    expect(payload['mailRequests']).toEqual(mailRequests)
+    expect(payload['computerLive']).toEqual(computerLive)
+    // 没有被任何 tech 登记的自编键不外发
+    expect('approvals' in payload).toBe(false)
+    expect('modelRecoveries' in payload).toBe(false)
+  })
+})
+
 describe('pixel-notices-payload > 单条提醒 payload 不含凭据与地址', () => {
   it('只保留 notices-fields-0310 的条目字段，混入的凭据键被丢弃', () => {
     const notice = {

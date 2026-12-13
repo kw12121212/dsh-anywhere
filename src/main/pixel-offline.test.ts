@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { openOfflineStore } from './pixel-offline'
+import { chatMessagesOf, openOfflineStore } from './pixel-offline'
 
 const dirs: string[] = []
 function tempDb(): string {
@@ -97,5 +97,60 @@ describe('PixelOfflineStore（electron-office-offline）', () => {
     expect(store.getUsage('https://a.example').totalBytes).toBe(0)
     expect(store.putReadCache('https://a.example', 'k1', 'state', '{}')).toBe(true)
     store.close()
+  })
+})
+
+describe('离线库接线约束（electron-office-chat-ops-wiring）', () => {
+  it('库文件权限为 0600：新建、已存在且权限过宽、损坏重建三种情形', () => {
+    const fresh = tempDb()
+    openOfflineStore(fresh).close()
+    expect(statSync(fresh).mode & 0o777).toBe(0o600)
+
+    chmodSync(fresh, 0o644)
+    openOfflineStore(fresh).close()
+    expect(statSync(fresh).mode & 0o777).toBe(0o600)
+
+    const broken = tempDb()
+    writeFileSync(broken, 'not a valid sqlite file!!!', 'utf8')
+    chmodSync(broken, 0o666)
+    openOfflineStore(broken).close()
+    expect(statSync(broken).mode & 0o777).toBe(0o600)
+  })
+
+  it('读缓存按源隔离，写端点与未登记端点的应答从不进入读缓存', () => {
+    const store = openOfflineStore(tempDb())
+    expect(store.putReadCache('https://a.example', 'chat:{}', 'chat', '{"items":[]}')).toBe(true)
+    expect(store.putReadCache('https://a.example', 'send:{}', 'send', '{"ok":true}')).toBe(false)
+    expect(store.putReadCache('https://a.example', 'secret-set:{}', 'secret-set', '{"ok":true}')).toBe(false)
+    expect(store.putReadCache('https://a.example', 'image:{}', 'image', '{"data":"x"}')).toBe(false)
+    expect(store.getReadCache('https://a.example', 'chat:{}')).toBe('{"items":[]}')
+    expect(store.getReadCache('https://b.example', 'chat:{}')).toBeNull()
+    expect(store.getReadCache('https://a.example', 'send:{}')).toBeNull()
+    store.close()
+  })
+
+  it('chatMessagesOf 只取 user/bot 行的非空正文；事件行、系统行、无 id 的行不入索引', () => {
+    expect(
+      chatMessagesOf({
+        sessionId: 's1',
+        items: [
+          { id: 'm1', kind: 'user', text: 'quarterly report', time: 100 },
+          { id: 'm2', role: 'bot', text: 'here it is', at: 200 },
+          { messageId: 'm3', kind: 'bot', text: 'legacy id' },
+          { id: 'e1', kind: 'event', event: 'done', text: 'done text', time: 300 },
+          { id: 's1', kind: 'system', text: 'system text' },
+          { id: 'm4', kind: 'bot', text: '   ' },
+          { kind: 'bot', text: 'no id' },
+          null
+        ],
+        cursor: null
+      })
+    ).toEqual([
+      { msgId: 'm1', text: 'quarterly report', time: 100 },
+      { msgId: 'm2', text: 'here it is', time: 200 },
+      { msgId: 'm3', text: 'legacy id', time: 0 }
+    ])
+    expect(chatMessagesOf(null)).toEqual([])
+    expect(chatMessagesOf({ items: 'not-a-list' })).toEqual([])
   })
 })

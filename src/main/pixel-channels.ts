@@ -13,11 +13,19 @@ export const PIXEL_CHANNELS = {
   // 本地未读标记（delta-tech：仅写本地状态文件、不触发端点调用、参数经主进程校验）
   markRead: 'pixel:mark-read',
   // 主进程 GET /api/file 取字节通道（cookie 仅留主进程）
-  fetchFile: 'pixel:fetch-file'
+  fetchFile: 'pixel:fetch-file',
+  offlineEnqueue: 'pixel:offline-enqueue',
+  offlineListQueue: 'pixel:offline-list-queue',
+  offlineSearch: 'pixel:offline-search',
+  offlineClearCache: 'pixel:offline-clear-cache',
+  offlineSetSimulated: 'pixel:offline-set-simulated'
 } as const
 
 // 白名单调用的返回：失败时只有原因与固定哨兵文本。
-export type PixelCallResult = { ok: true; value: unknown } | { ok: false; reason: FailureReason; error: string }
+// stale=true 表示远端回 bot/stale（该项已变化）：主进程已静默刷新 state，页面只提示「已变化」且不自动重试。
+export type PixelCallResult =
+  | { ok: true; value: unknown }
+  | { ok: false; reason: FailureReason; error: string; stale?: true }
 
 export type PixelFileResult =
   | { ok: true; mime: string; base64: string }

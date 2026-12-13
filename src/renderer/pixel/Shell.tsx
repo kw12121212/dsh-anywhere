@@ -1,16 +1,20 @@
-// 像素办公室只读骨架（electron-office-readonly-shell）：三级导航 + Canvas 楼层 + 外壳能力。
-// 本组件只做组装：导航、总览、搜索、需要你、未读全部由 shell.ts 的纯函数派生；
-// Canvas 由 draw-floor 纯逻辑产出缓冲后经 canvas-painter 画上；不含任何写调用。
+// 像素办公室外壳（electron-office-readonly-shell → electron-office-chat-ops-wiring）：
+// 三级导航 + Canvas 楼层 + 会话内的聊天面板与审批/写操作停靠区 + HUD（搜索、需要你、静音、离线与缓存）。
+// 导航、总览、搜索、需要你、未读全部由 shell.ts 的纯函数派生；停靠区卡片由 approvals.ts 按 tech 登记的数据源解码，
+// 写调用只经 ApprovalDock / ChatPanel 发出。离线时状态条与面包屑同时提示（不在像素场景内画水印）。
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { Atlas } from '../../main/scene/atlas'
 import { buildScene, type Scene } from '../../main/scene/scene'
 import type { SceneSpec } from '../../main/scene/spec'
-import type { PixelNotice, PixelTeamPayload } from './env'
+import type { PixelNotice, PixelQueuedSend, PixelSearchHit, PixelTeamPayload } from './env'
+import { ApprovalDock } from './ApprovalDock'
+import { buildControlModel, buildDockModel } from './approvals'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
 import { canSteerWhenBusy, decodeImageLimits } from './chat-interaction'
+import { APPROVAL_STRINGS, ROOM_OBJECTS_STRINGS, SHELL_STRINGS } from './i18n'
 import { decodeSideChats } from './side-chat'
-import { ROOM_OBJECTS_STRINGS, SHELL_STRINGS } from './i18n'
+import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
 import { createSurface, paint } from './canvas-painter'
 import { drawFloor, type Viewport } from './draw-floor'
@@ -53,7 +57,9 @@ export function shellControl(): ShellControl | null {
   return control
 }
 
-type Panel = 'none' | 'search' | 'needsyou'
+type Panel = 'none' | 'search' | 'needsyou' | 'offline'
+
+type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
 export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps): preact.JSX.Element {
   const s = SHELL_STRINGS[lang]
@@ -62,6 +68,13 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
   const [roomObjectTab, setRoomObjectTab] = useState<RoomObjectTab | null>(null)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<PixelNotice[]>([])
+  const [soundMuted, setSoundMuted] = useState(false)
+  const soundRef = useRef(createSoundPlayer(browserSoundHost(), false))
+  const [offlineQuery, setOfflineQuery] = useState('')
+  const [offlineQueue, setOfflineQueue] = useState<readonly PixelQueuedSend[]>([])
+  const [offlineHits, setOfflineHits] = useState<readonly PixelSearchHit[]>([])
+  const [offlineCleared, setOfflineCleared] = useState(false)
+  const offlineSearchSeq = useRef(0)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const schedulerRef = useRef<RepaintScheduler | null>(null)
   // canvas 挂载代次：callback ref 在 canvas 真正挂到 DOM 时递增，驱动重绘 effect 重跑
@@ -101,9 +114,25 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
   const unread = useMemo(() => deriveUnread(team, readChats), [team, readChats])
   const hits = useMemo(() => search(index, query), [index, query])
 
+  // 审批/写操作停靠区：全部卡片按 tech/dsbot-api 登记的 state 键解码（live 键已并入顶层的团队快照）
+  const dock = useMemo(() => buildDockModel(team ?? {}), [team])
+  // 「审批待处理」音效：待处理项比上一份快照多时响一次（首次加载不响）
+  const prevPendingRef = useRef<number | null>(null)
+  useEffect(() => {
+    const prev = prevPendingRef.current
+    prevPendingRef.current = dock.pendingCount
+    if (prev !== null && dock.pendingCount > prev) soundRef.current.play('approval')
+  }, [dock.pendingCount])
+
   const floorName = (floorId: string): string => overview.find((r) => r.floorId === floorId)?.name ?? floorId
   const currentRoom = nav.roomId === null ? null : (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === nav.roomId)
   const currentBot = nav.roomId === null ? null : (team?.bots as { id: string; name?: string; sessionId?: string; parts?: string[] }[] | undefined)?.find((b) => b.id === nav.roomId)
+  const chatTarget: ChatTarget | null =
+    nav.level === 'room' && nav.roomId !== null ? (currentRoom !== undefined ? { kind: 'room', id: nav.roomId } : { kind: 'bot', id: nav.roomId }) : null
+  const targetKey = chatTarget === null ? '' : `${chatTarget.kind}:${chatTarget.id}`
+  // 停止/暂停按钮的门控：仅在当前 Bot/群确有 running/waiting 工作或 paused 项时显示
+  //（targetKey 把目标的种类与 id 压成一个稳定依赖）
+  const controlModel = useMemo(() => (chatTarget === null ? null : buildControlModel(team ?? {}, chatTarget)), [team, targetKey])
   const roster = useMemo(() => {
     const map = new Map<string, RosterMember>()
     for (const bot of (team?.bots as { id: string; name?: string; color?: string }[] | undefined) ?? []) {
@@ -111,7 +140,25 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
     }
     return map
   }, [team])
+  const botNames = useMemo(() => new Map([...roster].map(([id, member]) => [id, member.name])), [roster])
+  // 会话 id → Bot 名：提问卡按 sessionId 归属到 Bot
+  const sessionNames = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const bot of (team?.bots as { id: string; name?: string; sessionId?: unknown; parts?: unknown }[] | undefined) ?? []) {
+      const name = bot.name ?? bot.id
+      if (typeof bot.sessionId === 'string' && bot.sessionId !== '') map.set(bot.sessionId, name)
+      if (Array.isArray(bot.parts)) {
+        for (const part of bot.parts) {
+          if (typeof part === 'string' && part !== '') map.set(part, name)
+        }
+      }
+    }
+    return map
+  }, [team])
   const readOnly = Boolean((team as { readOnly?: boolean } | null)?.readOnly)
+  // 离线搜索命中的归属：群名、Bot 名或会话所属 Bot 名，都没有时显示 id
+  const chatTitle = (id: string): string =>
+    (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === id)?.name ?? botNames.get(id) ?? sessionNames.get(id) ?? id
 
   // 快捷键：Ctrl/Cmd+K 搜索、Ctrl/Cmd+1 需要你（平台修饰键由纯函数判定）
   const mod = platform === 'darwin' ? 'metaKey' : 'ctrlKey'
@@ -131,17 +178,56 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
     return () => window.removeEventListener('keydown', onKey)
   }, [mod])
 
-  // 对外控制句柄（入口用它把主进程推送的提醒转进来）
+  // 对外控制句柄（入口用它把主进程推送的提醒转进来）；「消息到达」等提醒按 kind 触发对应音效
   useEffect(() => {
     control = {
       openSearch: () => setPanel('search'),
       openNeedsYou: () => setPanel('needsyou'),
-      pushNotice: (notice) => setNotices((prev) => [...prev.slice(-4), notice])
+      pushNotice: (notice) => {
+        setNotices((prev) => [...prev.slice(-4), notice])
+        const event = soundEventForNotice(notice.kind)
+        if (event !== null) soundRef.current.play(event)
+      }
     }
     return () => {
       control = null
     }
   }, [])
+
+  // 离线面板的队列：打开时读一次，恢复在线后短时间内再读两次以反映补发结果
+  useEffect(() => {
+    if (panel !== 'offline') return
+    let cancelled = false
+    const list = window.dshPixel?.offlineListQueue
+    const tick = async (): Promise<void> => {
+      if (!list) return
+      const items = await list().catch(() => [] as PixelQueuedSend[])
+      if (!cancelled) setOfflineQueue(items)
+    }
+    void tick()
+    const timers = [1500, 4000].map((ms) => window.setTimeout(() => void tick(), ms))
+    return () => {
+      cancelled = true
+      for (const timer of timers) window.clearTimeout(timer)
+    }
+  }, [panel, online])
+
+  // 离线消息搜索（仅当前源）：输入即搜，迟到的旧结果丢弃
+  useEffect(() => {
+    const q = offlineQuery.trim()
+    if (panel !== 'offline' || q === '') {
+      setOfflineHits([])
+      return
+    }
+    const run = window.dshPixel?.offlineSearch
+    if (!run) return
+    const seq = (offlineSearchSeq.current += 1)
+    void run(q)
+      .then((found) => {
+        if (offlineSearchSeq.current === seq) setOfflineHits(found)
+      })
+      .catch(() => {})
+  }, [offlineQuery, panel])
 
   // Canvas 重绘：楼层视图与房间内部；数据变更或视口变化时排队一帧，隐藏时暂停
   useEffect(() => {
@@ -203,6 +289,12 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
               {currentRoom?.name ?? nav.roomId}
             </span>
           )}
+          {!online && (
+            // 离线提示同时在状态条与面包屑出现；像素场景内不画水印
+            <span class="pixel-shell__crumb pixel-shell__crumb--offline" data-testid="crumb-offline">
+              {s.offline}
+            </span>
+          )}
         </nav>
         <div class="pixel-shell__actions">
           {unread.total > 0 && (
@@ -210,7 +302,27 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
               {s.unread(unread.total)}
             </span>
           )}
-          {!online && <span class="pixel-shell__offline">{s.offline}</span>}
+          {!online && (
+            <span class="pixel-shell__offline" data-testid="shell-offline-badge">
+              {s.offline}
+            </span>
+          )}
+          <button
+            type="button"
+            data-testid="sound-mute-btn"
+            aria-pressed={soundMuted}
+            aria-label={soundMuted ? APPROVAL_STRINGS[lang].unmuteSound : APPROVAL_STRINGS[lang].muteSound}
+            onClick={() => {
+              const next = !soundMuted
+              setSoundMuted(next)
+              soundRef.current.setMuted(next)
+            }}
+          >
+            {soundMuted ? APPROVAL_STRINGS[lang].unmuteSound : APPROVAL_STRINGS[lang].muteSound}
+          </button>
+          <button type="button" onClick={() => setPanel('offline')} data-testid="open-offline" title={s.offlinePanelTitle}>
+            {s.offlinePanelTitle}
+          </button>
           <button type="button" onClick={() => setPanel('search')} data-testid="open-search" title={s.shortcutSearch}>
             {s.searchTitle}
           </button>
@@ -322,29 +434,44 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
                   }}
                 />
               ) : (
-                <ChatPanel
-                  lang={lang}
-                  mode={currentRoom !== undefined ? 'room' : 'chat'}
-                  targetId={nav.roomId}
-                  sessionId={currentBot?.sessionId}
-                  title={currentRoom?.name ?? currentBot?.name ?? nav.roomId}
-                  readOnly={readOnly}
-                  roster={roster}
-                  parts={currentBot?.parts ?? []}
-                  imageLimits={decodeImageLimits(team)}
-                  busy={canSteerWhenBusy(team, nav.roomId)}
-                  sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, currentBot?.sessionId ?? nav.roomId)}
-                  views={(() => {
-                    const rawViews = (team as { views?: Record<string, unknown> } | null)?.views
-                    const sessionKey = currentBot?.sessionId ?? currentBot?.parts?.[0] ?? nav.roomId
-                    const entry = rawViews?.[sessionKey] ?? rawViews?.[nav.roomId]
-                    if (!entry || typeof entry !== 'object') return []
-                    const list = Array.isArray(entry) ? entry : [entry]
-                    return list
-                      .filter((v): v is { id?: string; title?: string; view: unknown } => typeof v === 'object' && v !== null && 'view' in v)
-                      .map((v, idx) => ({ id: v.id ?? `${sessionKey}-v-${idx}`, title: v.title, view: v.view }))
-                  })()}
-                />
+                <>
+                  <ApprovalDock
+                    lang={lang}
+                    readOnly={readOnly}
+                    model={dock}
+                    control={controlModel}
+                    target={chatTarget}
+                    botNames={botNames}
+                    sessionNames={sessionNames}
+                    onSoundEvent={(event) => {
+                      soundRef.current.play(event)
+                    }}
+                  />
+                  <ChatPanel
+                    lang={lang}
+                    mode={currentRoom !== undefined ? 'room' : 'chat'}
+                    targetId={nav.roomId}
+                    sessionId={currentBot?.sessionId}
+                    title={currentRoom?.name ?? currentBot?.name ?? nav.roomId}
+                    readOnly={readOnly}
+                    roster={roster}
+                    parts={currentBot?.parts ?? []}
+                    imageLimits={decodeImageLimits(team)}
+                    busy={canSteerWhenBusy(team, nav.roomId)}
+                    online={online}
+                    sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, currentBot?.sessionId ?? nav.roomId)}
+                    views={(() => {
+                      const rawViews = (team as { views?: Record<string, unknown> } | null)?.views
+                      const sessionKey = currentBot?.sessionId ?? currentBot?.parts?.[0] ?? nav.roomId
+                      const entry = rawViews?.[sessionKey] ?? rawViews?.[nav.roomId]
+                      if (!entry || typeof entry !== 'object') return []
+                      const list = Array.isArray(entry) ? entry : [entry]
+                      return list
+                        .filter((v): v is { id?: string; title?: string; view: unknown } => typeof v === 'object' && v !== null && 'view' in v)
+                        .map((v, idx) => ({ id: v.id ?? `${sessionKey}-v-${idx}`, title: v.title, view: v.view }))
+                    })()}
+                  />
+                </>
               )}
               <ul class="pixel-floor__members" aria-label={s.memberListLabel(currentRoom?.name ?? '')}>
                 {((team?.rooms as { id: string; members?: string[] }[] | undefined)?.find((r) => r.id === nav.roomId)?.members ?? []).map((botId) => {
@@ -417,6 +544,76 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
               </ul>
             </section>
           ))}
+        </section>
+      )}
+
+      {panel === 'offline' && (
+        <section class="pixel-panel" role="dialog" aria-label={s.offlinePanelTitle} data-testid="offline-panel">
+          <h2>{s.offlinePanelTitle}</h2>
+          {!online && (
+            <p data-testid="offline-hint">{s.offlineHint}</p>
+          )}
+          <section class="pixel-panel__section" data-kind="queue">
+            <h3>{s.offlineQueueTitle}</h3>
+            {offlineQueue.length === 0 ? (
+              <p class="pixel-panel__empty" data-testid="offline-queue-empty">
+                {s.offlineQueueEmpty}
+              </p>
+            ) : (
+              <ul class="pixel-panel__list" data-testid="offline-queue">
+                {offlineQueue.map((item) => (
+                  <li key={item.localId} data-testid="offline-queue-item" data-status={item.status}>
+                    {item.text} · {s.offlineStatus[item.status] ?? item.status}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+          <section class="pixel-panel__section" data-kind="search">
+            <h3>{s.offlineSearchTitle}</h3>
+            <input
+              type="search"
+              value={offlineQuery}
+              placeholder={s.offlineSearchPlaceholder}
+              aria-label={s.offlineSearchPlaceholder}
+              onInput={(e) => setOfflineQuery((e.target as HTMLInputElement).value)}
+              data-testid="offline-search-input"
+            />
+            <ul class="pixel-panel__list">
+              {offlineQuery.trim() !== '' && offlineHits.length === 0 && <li class="pixel-panel__empty">{s.offlineSearchEmpty}</li>}
+              {offlineHits.map((hit) => (
+                <li key={`${hit.chatId}-${hit.msgId}`}>
+                  <button
+                    type="button"
+                    data-testid="offline-hit"
+                    onClick={() => {
+                      enterRoom(hit.chatId, null)
+                      setPanel('none')
+                    }}
+                  >
+                    {hit.text}
+                    <span class="pixel-panel__hint"> · {chatTitle(hit.chatId)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+          <button
+            type="button"
+            data-testid="offline-clear-btn"
+            onClick={() => {
+              // 清缓存只清读缓存、媒体与消息索引；离线发送队列不受影响
+              void window.dshPixel
+                ?.offlineClearCache?.()
+                .then((ok) => {
+                  if (ok) setOfflineCleared(true)
+                })
+                .catch(() => {})
+            }}
+          >
+            {s.offlineClear}
+          </button>
+          {offlineCleared && <p data-testid="offline-cleared">{s.offlineCleared}</p>}
         </section>
       )}
     </div>

@@ -173,3 +173,121 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     expect(chatCall?.[1]).toEqual({ botId: 'b1', sessionId: 'b1' })
   })
 })
+
+describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', () => {
+  const roster = new Map<string, { name: string; color: string | null }>()
+  const rowText = (localText: string): string => {
+    const row = [...document.body.querySelectorAll('[data-testid="chat-outbox-row"]')].find((r) => r.textContent?.includes(localText))
+    return row?.textContent ?? ''
+  }
+  async function type(text: string): Promise<void> {
+    const input = document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await Promise.resolve()
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await Promise.resolve()
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('离线时发送只进入离线队列（目标会话不变、带 requestId），从不调用 send', async () => {
+    const endpoints: string[] = []
+    const enqueued: Record<string, unknown>[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: vi.fn(async (endpoint: string) => {
+        endpoints.push(endpoint)
+        return { ok: true, value: { items: [], cursor: null } }
+      }),
+      offlineEnqueue: vi.fn(async (item: Record<string, unknown>) => {
+        enqueued.push(item)
+        return true
+      })
+    }
+    render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={false} />, document.body)
+    await flush()
+    await type('offline note')
+    expect(enqueued).toHaveLength(1)
+    expect(enqueued[0]).toMatchObject({ targetId: 'r1', mode: 'room', text: 'offline note' })
+    expect(typeof enqueued[0]!.requestId).toBe('string')
+    expect(endpoints).not.toContain('send')
+    expect(rowText('offline note')).toContain('Queued offline')
+  })
+
+  it('在线失败从不自动重发：掉线再恢复也不重发、不入离线队列，只有点重试才再发一次且复用 requestId', async () => {
+    const sent: Record<string, unknown>[] = []
+    let fail = true
+    const offlineEnqueue = vi.fn(async () => true)
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+        if (endpoint === 'send') {
+          sent.push(payload)
+          return fail ? { ok: false, reason: 'network', error: 'x' } : { ok: true, value: {} }
+        }
+        return { ok: true, value: { items: [], cursor: null } }
+      }),
+      offlineEnqueue
+    }
+    const props = { lang: 'en' as const, mode: 'room' as const, targetId: 'r1', title: 'Room 1', readOnly: false, roster }
+    render(<ChatPanel {...props} online={true} />, document.body)
+    await flush()
+    await type('flaky note')
+    expect(sent).toHaveLength(1)
+    expect(rowText('flaky note')).toContain('Not sent')
+    fail = false
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await flush()
+    render(<ChatPanel {...props} online={true} />, document.body)
+    await flush()
+    expect(sent).toHaveLength(1)
+    expect(offlineEnqueue).not.toHaveBeenCalled()
+    ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]!.requestId).toBe(sent[0]!.requestId)
+  })
+
+  it('恢复在线后按离线队列对账：已补发受理的转等待确认并随服务端回显消失，仍在排队的保持，补发被拒的转未发送', async () => {
+    vi.useFakeTimers()
+    const enqueued: Record<string, unknown>[] = []
+    let echo = false
+    let queue: { localId: string; status: string }[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: vi.fn(async (endpoint: string) => {
+        if (endpoint === 'room-chat') {
+          return { ok: true, value: { roomId: 'r1', items: echo ? [{ id: 'u1', kind: 'user', text: 'first note', time: 50 }] : [], cursor: null } }
+        }
+        return { ok: true, value: {} }
+      }),
+      offlineEnqueue: vi.fn(async (item: Record<string, unknown>) => {
+        enqueued.push(item)
+        return true
+      }),
+      offlineListQueue: vi.fn(async () => queue)
+    }
+    const props = { lang: 'en' as const, mode: 'room' as const, targetId: 'r1', title: 'Room 1', readOnly: false, roster }
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await vi.advanceTimersByTimeAsync(20)
+    for (const text of ['first note', 'second note', 'third note']) await type(text)
+    await vi.advanceTimersByTimeAsync(20)
+    expect(enqueued.map((item) => item.text)).toEqual(['first note', 'second note', 'third note'])
+    expect(document.body.querySelectorAll('[data-testid="chat-outbox-row"]')).toHaveLength(3)
+
+    // 主进程补发结果：first 已受理并离开队列，second 仍在排队，third 被拒
+    queue = [
+      { localId: enqueued[1]!.localId as string, status: 'queued' },
+      { localId: enqueued[2]!.localId as string, status: 'failed' }
+    ]
+    echo = true
+    render(<ChatPanel {...props} online={true} />, document.body)
+    await vi.advanceTimersByTimeAsync(900)
+    expect(window.dshPixel.offlineListQueue).toHaveBeenCalled()
+    expect(rowText('second note')).toContain('Queued offline')
+    expect(rowText('third note')).toContain('Not sent')
+    const rows = [...document.body.querySelectorAll('[data-testid="chat-outbox-row"]')].map((r) => r.textContent)
+    expect(rows).toHaveLength(2)
+    expect(rows.some((text) => text?.includes('first note'))).toBe(false)
+  })
+})

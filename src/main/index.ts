@@ -23,6 +23,7 @@ import { PIXEL_CHANNELS } from './pixel-channels'
 import { pixelEntryEnabled, pixelEntryURL } from './pixel-entry'
 import { fetchHarnessFile } from './pixel-file'
 import { registerPixelIpc } from './pixel-ipc'
+import { chatMessagesOf, openOfflineStore, type PixelOfflineStore, type QueuedSendItem } from './pixel-offline'
 import { createUnreadStore, hostKey, knownChatIds, noticePayload, teamPayload } from './pixel-readonly'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
 import { Navigator } from './navigator'
@@ -50,6 +51,9 @@ const pixelMode = pixelEntryEnabled(app.isPackaged, process.argv)
 let pixelConnection: DsbotConnection | null = null
 let pixelMarkRead: ((chatId: string) => boolean) | null = null
 let pixelRequestFactory: RequestFactory | null = null
+let pixelOfflineStore: PixelOfflineStore | null = null
+let pixelOfflineSimulated = false
+let pixelSetOfflineSimulated: ((offline: boolean) => boolean) | null = null
 let mainWindow: BrowserWindow | null = null
 let diagRuntime: DiagnosticsRuntime | null = null
 const activator = new SingleInstanceActivator()
@@ -279,6 +283,59 @@ function wirePixelWindow(window: BrowserWindow): void {
   const local = window.webContents
   const configPath = join(app.getPath('userData'), CONFIG_FILE_NAME)
   const remoteSession = session.fromPartition(SESSION_PARTITION)
+  // 受控离线模拟（design：offline-simulation-and-sqlite）：开关开启时取消 persist:dsh 会话的新请求，
+  // 让主进程 net.request 真实报网络错误且绝不碰远端；关闭后放行。
+  remoteSession.webRequest.onBeforeRequest((_details, callback) => {
+    callback({ cancel: pixelOfflineSimulated })
+  })
+  // 离线库建在 userData 下并按源隔离（pixel-offline 内以 origin 为键）；打开后权限 0600。
+  const offlineDbPath = join(app.getPath('userData'), 'pixel-offline.sqlite')
+  const offlineStore = openOfflineStore(offlineDbPath)
+  pixelOfflineStore = offlineStore
+  let flushingOffline = false
+  const originOf = (base: string): string | null => {
+    try {
+      return new URL(base).origin
+    } catch {
+      return null
+    }
+  }
+  // 离线读缓存：只缓存只读应答（state 的只读字段投影、chat、room-chat）与图片附件；
+  // cookie 与任何写操作应答从不进入，缓存异常不影响主流程。聊天应答同时进入离线消息索引。
+  const cacheRead = (origin: string, endpoint: string, cacheKey: string, payload: unknown, value: unknown): void => {
+    try {
+      if (endpoint === 'state') {
+        offlineStore.putReadCache(origin, cacheKey, endpoint, JSON.stringify(teamPayload(value)))
+      } else if (endpoint === 'chat' || endpoint === 'room-chat') {
+        offlineStore.putReadCache(origin, cacheKey, endpoint, JSON.stringify(value))
+        const p = payload as { roomId?: unknown; sessionId?: unknown; botId?: unknown } | null
+        const chatId = [p?.roomId, p?.sessionId, p?.botId].find((id): id is string => typeof id === 'string' && id !== '')
+        if (chatId !== undefined) offlineStore.indexMessages(origin, chatId, chatMessagesOf(value))
+      } else if (endpoint === 'image') {
+        const image = value as { mime?: unknown; data?: unknown } | null
+        if (typeof image?.mime === 'string' && typeof image.data === 'string') {
+          offlineStore.putMedia(origin, cacheKey, image.mime, Buffer.from(image.data, 'base64'))
+        }
+      }
+    } catch {
+      // 缓存写入异常不影响主流程
+    }
+  }
+  // 离线（连接不在 online，或处于离线模拟）时的读缓存回退：只回退 chat / room-chat 与图片；
+  // 握手类端点（hello / state / feed）绝不回退，以免把陈旧应答当成在线应答喂给连接状态机。
+  const readCached = (origin: string, endpoint: string, cacheKey: string): { ok: true; value: unknown } | null => {
+    if (endpoint !== 'chat' && endpoint !== 'room-chat' && endpoint !== 'image') return null
+    try {
+      if (endpoint === 'image') {
+        const media = offlineStore.getMedia(origin, cacheKey)
+        return media === null ? null : { ok: true, value: { mime: media.mime, data: Buffer.from(media.data).toString('base64') } }
+      }
+      const body = offlineStore.getReadCache(origin, cacheKey)
+      return body === null ? null : { ok: true, value: JSON.parse(body) }
+    } catch {
+      return null
+    }
+  }
   const create: RequestFactory = (options) =>
     net.request({
       method: options.method,
@@ -305,13 +362,48 @@ function wirePixelWindow(window: BrowserWindow): void {
       const config = loadConfig(configPath)
       return config.status === 'ok' ? config.url : null
     },
-    post: (base, endpoint, payload) => post(create, base, endpoint, payload),
+    post: async (base, endpoint, payload) => {
+      const origin = originOf(base)
+      const cacheKey = `${endpoint}:${JSON.stringify(payload ?? {})}`
+      const res = await post(create, base, endpoint, payload)
+      if (res.ok) {
+        if (origin !== null) cacheRead(origin, endpoint, cacheKey, payload, res.value)
+        return res
+      }
+      // 网络失败且当前离线：用同一请求的缓存应答顶上（没有缓存就原样返回失败）
+      if (res.reason === 'network' && origin !== null && (pixelOfflineSimulated || connection.snapshot().status !== 'online')) {
+        const cached = readCached(origin, endpoint, cacheKey)
+        if (cached !== null) return cached
+      }
+      return res
+    },
     openFeed: (base, lastEventId, callbacks) => openFeed(create, base, lastEventId, callbacks),
     exchangeToken: (raw) => exchangeToken(create, raw),
     emit: (snapshot) => {
       if (!local.isDestroyed()) {
         local.send(PIXEL_CHANNELS.snapshot, snapshot)
       }
+      // 恢复在线（且不在离线模拟中）后按 FIFO 补发离线队列；在线失败的条目从不自动重发
+      if (snapshot.status !== 'online' || pixelOfflineSimulated || flushingOffline) return
+      const base = connection.baseUrl()
+      const origin = base === null ? null : originOf(base)
+      if (origin === null) return
+      flushingOffline = true
+      void offlineStore
+        .flushQueue(origin, async (item: QueuedSendItem) => {
+          // 目标会话不变：入队时记的就是 send 的 sessionId（私聊为会话 id，群聊为群 id）
+          const r = await connection.call('send', {
+            sessionId: item.targetId,
+            text: item.text,
+            requestId: item.requestId
+          })
+          if (r.ok) return 'ok'
+          return r.reason === 'network' ? 'disconnected' : 'rejected'
+        })
+        .catch(() => {})
+        .finally(() => {
+          flushingOffline = false
+        })
     },
     // 只读数据订阅：payload 按 scene-read-fields 顶层键白名单构造，凭据与地址从不放入
     onTeam: pushTeam,
@@ -322,6 +414,13 @@ function wirePixelWindow(window: BrowserWindow): void {
     }
   })
   pixelConnection = connection
+  pixelSetOfflineSimulated = (offline) => {
+    pixelOfflineSimulated = offline
+    // 让真实连接状态机走一遍断开/重连：开启后握手与 state 请求被会话拦截取消（net.request 真实报
+    // 网络错误），页面从连接快照得到离线；关闭后重新握手回到 online，并触发离线队列补发。
+    void connection.start()
+    return true
+  }
   pixelMarkRead = (chatId) => {
     const state = connection.team()
     const key = hostKey(connection.baseUrl())
@@ -334,9 +433,12 @@ function wirePixelWindow(window: BrowserWindow): void {
   }
   window.on('closed', () => {
     connection.dispose()
+    offlineStore.close()
     if (pixelConnection === connection) {
       pixelConnection = null
       pixelMarkRead = null
+      pixelOfflineStore = null
+      pixelSetOfflineSimulated = null
     }
     if (mainWindow === window) {
       mainWindow = null
@@ -475,7 +577,31 @@ if (app.requestSingleInstanceLock()) {
           }
           const res = await fetchHarnessFile({ create: pixelRequestFactory, baseUrl, filePath })
           return res.ok ? { ok: true, mime: res.mime, base64: res.base64 } : res
-        }
+        },
+        offlineEnqueue: (item) => {
+          const base = pixelConnection?.baseUrl()
+          if (!base || !pixelOfflineStore) return false
+          return pixelOfflineStore.enqueueSend(new URL(base).origin, { ...item, createdAt: Date.now() })
+        },
+        offlineListQueue: () => {
+          const base = pixelConnection?.baseUrl()
+          if (!base || !pixelOfflineStore) return []
+          return [...pixelOfflineStore.listQueue(new URL(base).origin)]
+        },
+        offlineSearch: (query) => {
+          const base = pixelConnection?.baseUrl()
+          if (!base || !pixelOfflineStore) return []
+          return [...pixelOfflineStore.searchMessages(new URL(base).origin, query)]
+        },
+        offlineClearCache: () => {
+          const base = pixelConnection?.baseUrl()
+          if (!base || !pixelOfflineStore) return false
+          pixelOfflineStore.clearCache(new URL(base).origin)
+          return true
+        },
+        offlineSetSimulated: (offline) => pixelSetOfflineSimulated?.(offline) ?? false,
+        // 收到 bot/stale：该项已变化，静默补一次 state（页面只提示，不自动重试）
+        onStale: () => pixelConnection?.refresh()
       })
     }
     Menu.setApplicationMenu(

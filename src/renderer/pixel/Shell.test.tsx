@@ -20,6 +20,16 @@ const scene = {
 vi.mock('../../main/scene/scene', () => ({ buildScene: () => scene }))
 vi.mock('./canvas-painter', () => ({ createSurface: () => ({ ctx: {}, canvas: {} }), paint: vi.fn() }))
 
+// 音效宿主换成可观测的假宿主（happy-dom 没有 AudioContext）：记录每次实际发声的音序。
+const soundLog = vi.hoisted(() => ({ notes: [] as unknown[] }))
+vi.mock('./sound', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./sound')>()
+  return {
+    ...actual,
+    browserSoundHost: () => ({ isHidden: () => false, playNotes: (notes: unknown) => void soundLog.notes.push(notes) })
+  }
+})
+
 import './i18n' // 文案表加载时注入双语名称
 import { Shell } from './Shell'
 
@@ -190,5 +200,102 @@ describe('Shell > 提醒横幅与 English', () => {
     const floors = [...host.querySelectorAll('.pixel-overview__floor h2')].map((h) => h.textContent)
     expect(floors).toContain('Open desks')
     void openFloor
+  })
+})
+
+describe('Shell > 音效（electron-office-chat-ops-wiring）', () => {
+  it('提醒按 kind 触发对应音效（消息到达/审批待处理/完成/错误），未登记的 kind 不响；静音后 host 不再被调用', async () => {
+    soundLog.notes.length = 0
+    const host = mount()
+    await flush()
+    const { shellControl } = await import('./Shell')
+    shellControl()?.pushNotice({ seq: 1, time: 1, botId: 'bot-alice', name: 'Alice', kind: 'message', text: '新消息' })
+    shellControl()?.pushNotice({ seq: 2, time: 2, botId: 'bot-alice', name: 'Alice', kind: 'approval', text: '审批' })
+    shellControl()?.pushNotice({ seq: 3, time: 3, botId: 'bot-alice', name: 'Alice', kind: 'done', text: '完成' })
+    shellControl()?.pushNotice({ seq: 4, time: 4, botId: 'bot-alice', name: 'Alice', kind: 'blocked', text: '异常' })
+    shellControl()?.pushNotice({ seq: 5, time: 5, botId: 'bot-alice', name: 'Alice', kind: 'not-a-kind', text: 'x' })
+    await flush()
+    expect(soundLog.notes).toHaveLength(4)
+
+    ;(host.querySelector('[data-testid="sound-mute-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="sound-mute-btn"]')?.getAttribute('aria-pressed')).toBe('true')
+    shellControl()?.pushNotice({ seq: 6, time: 6, botId: 'bot-alice', name: 'Alice', kind: 'message', text: '静音后' })
+    await flush()
+    expect(soundLog.notes).toHaveLength(4)
+  })
+
+  it('新快照的待处理项变多时响一次「审批待处理」；不变少不响', async () => {
+    soundLog.notes.length = 0
+    const host = mount()
+    await flush()
+    expect(soundLog.notes).toHaveLength(0)
+    const morePending = { ...team, work: { approvals: [...team.work.approvals, { id: 'ap-2', roomId: 'room-1', botId: 'bot-alice', tool: 'shell' }] } }
+    render(<Shell lang="zh" platform="linux" team={morePending} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(soundLog.notes).toHaveLength(1)
+    render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(soundLog.notes).toHaveLength(1)
+  })
+})
+
+describe('Shell > 离线提示、离线面板与管控门控（electron-office-chat-ops-wiring）', () => {
+  afterEach(() => {
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('离线时状态条与面包屑同时提示；离线面板列出队列、可搜索缓存消息并清除缓存', async () => {
+    const offlineSearch = vi.fn(async (query: string) => (query.includes('report') ? [{ chatId: 'room-1', msgId: 'm1', text: 'quarterly report', time: 1 }] : []))
+    const offlineClearCache = vi.fn(async () => true)
+    const offlineListQueue = vi.fn(async () => [{ localId: 'l1', targetId: 'room-1', mode: 'room', requestId: 'r1', text: 'queued note', status: 'queued', createdAt: 1 }])
+    ;(window as { dshPixel?: unknown }).dshPixel = { offlineSearch, offlineClearCache, offlineListQueue }
+    const host = mount({ online: false })
+    await flush()
+    expect(host.querySelector('[data-testid="shell-offline-badge"]')?.textContent).toBe('离线')
+    expect(host.querySelector('nav[aria-label="面包屑"] [data-testid="crumb-offline"]')?.textContent).toBe('离线')
+    // 进到楼层视图：离线提示仍在 HUD 与面包屑里，像素场景的画布上不画水印
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('nav[aria-label="面包屑"] [data-testid="crumb-offline"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="floor-canvas"]')?.getAttribute('aria-label') ?? '').not.toContain('离线')
+
+    ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="offline-hint"]')?.textContent).toContain('离线队列')
+    expect(offlineListQueue).toHaveBeenCalled()
+    expect(host.querySelector('[data-testid="offline-queue-item"]')?.textContent).toContain('queued note')
+    const input = host.querySelector('[data-testid="offline-search-input"]') as HTMLInputElement
+    input.value = 'report'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(offlineSearch).toHaveBeenCalledWith('report')
+    expect(host.querySelector('[data-testid="offline-hit"]')?.textContent).toContain('quarterly report')
+    // 命中行标明来源会话（群名）
+    expect(host.querySelector('[data-testid="offline-hit"]')?.textContent).toContain('平台组')
+    ;(host.querySelector('[data-testid="offline-clear-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineClearCache).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="offline-cleared"]')?.textContent).toContain('缓存已清除')
+  })
+
+  it('在线时没有离线提示；群内没有在途工作也不暂停时不出现管控卡，有工作时才出现', async () => {
+    const idle = mount()
+    await flush()
+    expect(idle.querySelector('[data-testid="crumb-offline"]')).toBeNull()
+    ;(idle.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(idle.querySelector('[data-testid="approval-ap-1"]')).not.toBeNull()
+    expect(idle.querySelector('[data-testid="control-actions-card"]')).toBeNull()
+
+    const working = { ...team, work: { ...team.work, rooms: { 'room-1': [{ botId: 'bot-alice', tool: 'shell' }] } } }
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    render(<Shell lang="zh" platform="linux" team={working} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="control-stop-room"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="control-stop-member-bot-alice"]')).not.toBeNull()
   })
 })

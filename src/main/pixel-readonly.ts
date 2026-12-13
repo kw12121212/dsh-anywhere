@@ -29,6 +29,11 @@ export const TEAM_FIELD_ALLOWLIST = [
   'userQuestions',
   'secretRequests',
   'connectorRequests',
+  // 以下三个键供审批/写操作卡片读取（electron-office-chat-ops-wiring，已登记进 scene-read-fields）：
+  // 邮件发送确认、电脑操作、Bot ask_user 提问卡（state.questions 与 userQuestions 并存，页面各自独立解码）
+  'mailRequests',
+  'computerLive',
+  'questions',
   'views',
   'imageLimits',
   'inbox',

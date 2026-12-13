@@ -1,0 +1,20 @@
+DS-Bot 0.4.7 dedicated test resources cleanup & live state verification (redacted)
+remote: <redacted-0.4.7-host>
+run: electron-office-chat-ops-wiring remote evidence (tool approval / ask_user question / offline queue) (2026-12-13T08:37:23.036Z)
+created this run: testBot x1, testRoom x0, secrets x0
+
+- testBot: e2e-ops-1797151043036 (id session-fdc3ae29-7836-411e-9976-95c35a68aa74) -> delete-bot: ok=true
+- secrets created during this run: none (no secret request was triggered)
+- testRoom created during this run: none
+- screenshots: chat panels in 01/02 were captured after leaving and re-entering the test bot chat (the open chat panel does not auto-refresh; pre-existing baseline gap, out of scope by architect ruling); delivery of every answered/resent message was confirmed via remote chat before capture
+- earlier runs of this evidence (each delete-bot ok=true and state-verified in its own run): e2e-ops-1797145726548, e2e-ops-1797145933917, e2e-ops-1797146570344, e2e-ops-1797146895468, e2e-ops-1797147218699, e2e-ops-1797148187690 (aborted: approval not triggered under workspace-write), e2e-ops-1797148603508 (aborted in the offline phase: no bot reply within 240s), e2e-ops-1797149410842 (aborted in the offline phase: open chat did not show the second reply), e2e-ops-1797150689240 (complete run; evidence re-shot at a 1200px window because the offline panel covered the breadcrumb hint at the default width), e2e-ops-diag-1797146125470, e2e-ops-diag-1797146267770, e2e-ops-diag02-1797149199742
+
+# Final full state verification (live 0.4.7 POST /api/bot state):
+verifyState_e2eOpsBotExists: false
+verifyState_e2eOpsRoomExists: false
+verifyState_e2eOpsSecretExists: false
+verifyState_anyResidualE2eBots: false
+verifyState_anyResidualE2eRooms: false
+verifyState_testBotApprovalsLeft: 0
+verifyState_testBotQuestionsLeft: 0
+status: CLEANED_AND_VERIFIED

@@ -346,11 +346,7 @@ export function openOfflineStore(dbPath: string, options: OfflineStoreOptions = 
   const openFresh = (): DatabaseSync => {
     const db = new DatabaseSync(dbPath)
     initSchema(db)
-    try {
-      chmodSync(dbPath, 0o600)
-    } catch {
-      // 忽略非 POSIX 文件系统权限设置
-    }
+    chmodPrivate(dbPath)
     return db
   }
   try {
@@ -362,9 +358,42 @@ export function openOfflineStore(dbPath: string, options: OfflineStoreOptions = 
       return new PixelOfflineStore(openFresh(), options)
     }
     initSchema(db)
+    chmodPrivate(dbPath)
     return new PixelOfflineStore(db, options)
   } catch {
     removeDbFiles(dbPath)
     return new PixelOfflineStore(openFresh(), options)
   }
+}
+
+// 库文件只属当前用户读写（0600）；非 POSIX 文件系统上设置失败不阻断打开。
+function chmodPrivate(dbPath: string): void {
+  try {
+    chmodSync(dbPath, 0o600)
+  } catch {
+    // 忽略非 POSIX 文件系统权限设置
+  }
+}
+
+/**
+ * 从 chat / room-chat 应答里取可检索的消息（供离线消息索引）：只取 user/bot 行的非空正文；
+ * 事件行与系统行不入索引。字段与页面解码一致（id/messageId、kind/role、text、time/at）。
+ */
+export function chatMessagesOf(page: unknown): IndexedMessage[] {
+  if (typeof page !== 'object' || page === null) return []
+  const items = (page as { items?: unknown }).items
+  if (!Array.isArray(items)) return []
+  const out: IndexedMessage[] = []
+  for (const raw of items) {
+    if (typeof raw !== 'object' || raw === null) continue
+    const item = raw as Record<string, unknown>
+    const kind = typeof item['kind'] === 'string' ? item['kind'] : typeof item['role'] === 'string' ? item['role'] : 'bot'
+    if (kind !== 'user' && kind !== 'bot') continue
+    const msgId = typeof item['id'] === 'string' ? item['id'] : typeof item['messageId'] === 'string' ? item['messageId'] : null
+    const text = typeof item['text'] === 'string' ? item['text'] : ''
+    if (msgId === null || msgId === '' || text.trim().length === 0) continue
+    const time = typeof item['time'] === 'number' && Number.isFinite(item['time']) ? item['time'] : typeof item['at'] === 'number' && Number.isFinite(item['at']) ? item['at'] : 0
+    out.push({ msgId, text, time })
+  }
+  return out
 }

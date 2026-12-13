@@ -168,6 +168,25 @@ describe('DsbotConnection 握手与同步', () => {
     expect(remote.postsOf('state')).toHaveLength(3)
   })
 
+  it('refresh 静默补一次 state 增量（收到 bot/stale 后用）：不改连接状态、不拆 feed；未配置时不发请求', async () => {
+    const remote = new FakeRemote()
+    const connection = await online(remote)
+    const feedsBefore = remote.feeds.length
+    expect(remote.postsOf('state')).toHaveLength(1)
+    connection.refresh()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.postsOf('state')).toHaveLength(2)
+    expect(remote.postsOf('state')[1]).toEqual({ since: 10, live: 'b:1' })
+    expect(remote.last.status).toBe('online')
+    expect(remote.feeds).toHaveLength(feedsBefore)
+    expect(remote.feed.aborted).toBe(false)
+
+    const idle = new FakeRemote()
+    idle.base = null
+    new DsbotConnection(idle.deps).refresh()
+    expect(idle.posts).toHaveLength(0)
+  })
+
   it('远端版本与基准不一致时快照带版本提示', async () => {
     const remote = new FakeRemote()
     remote.answer('update-check', fixture('update-check-043.json'))

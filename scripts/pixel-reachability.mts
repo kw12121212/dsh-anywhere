@@ -15,10 +15,6 @@ export const EXEMPT_TEST_HELPERS: readonly string[] = [
  * 后续每条 change 归档时必须删掉自己接通的文件；已可达仍在名单内必报红。
  */
 export const PENDING_WIRING: readonly string[] = [
-  'src/renderer/pixel/ApprovalDock.tsx',
-  'src/renderer/pixel/approvals.ts',
-  'src/main/pixel-offline.ts',
-  'src/renderer/pixel/sound.ts',
   'src/renderer/pixel/manage-bots.ts',
   'src/renderer/pixel/manage-agents.ts',
   'src/renderer/pixel/manage-memory.ts',

@@ -362,6 +362,13 @@ export class DsbotConnection {
     return this.state
   }
 
+  // refresh：静默补一次 state（单飞）。供白名单调用收到 bot/stale 等已变化信号后使用：
+  // 不拆 feed、不改连接状态，失败只按既有退避重试（paused-work-043）。
+  refresh(): void {
+    if (this.disposed || this.base === null) return
+    this.requestState(this.generation)
+  }
+
   // base：当前连接所用的干净 harness 地址（不含 token）；未配置为 null。只读访问，
   // 供未读存储按主机隔离取键——页面拿不到该地址，主机键只在主进程内使用。
   baseUrl(): string | null {

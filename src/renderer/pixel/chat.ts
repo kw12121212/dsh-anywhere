@@ -252,6 +252,29 @@ export function startOutboxRetry(entry: OutboxEntry): OutboxEntry | null {
   return { ...entry, status: 'sending', error: null }
 }
 
+export interface QueuedSendInfo {
+  readonly localId: string
+  readonly status: string
+}
+
+/**
+ * 恢复在线后按主进程离线队列对账本地 queued 行（electron-office-chat-ops-wiring）：
+ * - 队列里已没有该条：已补发受理，转 awaiting 交服务端回显确认（reconcileOutbox）；
+ * - 队列里标为 failed：补发被拒，转 failed 等用户手动重试（在线失败从不自动重发）；
+ * - 仍在排队：保持 queued。
+ */
+export function reconcileQueuedWithQueue(outbox: readonly OutboxEntry[], queue: readonly QueuedSendInfo[]): readonly OutboxEntry[] {
+  if (!outbox.some((entry) => entry.status === 'queued')) return outbox
+  const statusOf = new Map(queue.map((item) => [item.localId, item.status]))
+  return outbox.map((entry) => {
+    if (entry.status !== 'queued') return entry
+    const status = statusOf.get(entry.localId)
+    if (status === undefined) return markOutboxAwaiting(entry)
+    if (status === 'failed') return markOutboxFailed(entry, 'offline')
+    return entry
+  })
+}
+
 /**
  * chat-outbox 对账规则：
  * - 私聊（chat）：用户行带 seq，只匹配 seq > baselineSeq（缺 seq 时回退 time > baselineTime）且文本相等的新行。

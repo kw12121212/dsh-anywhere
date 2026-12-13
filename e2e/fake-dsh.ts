@@ -58,6 +58,7 @@ export class FakeDsh {
   private forcedApiStatus: number | null = null
   private chatResponse: Record<string, unknown> = { items: [], cursor: null }
   private sideSeq = 0
+  private readonly stalePausedIds = new Set<string>()
 
   get baseURL(): string {
     return `http://127.0.0.1:${this.port}/`
@@ -124,6 +125,11 @@ export class FakeDsh {
     this.sessions.clear()
   }
 
+  // markPausedStale：让某个 live.work.paused 项在服务端「已不存在」——对其 resume-work/cancel-work 回 bot/stale。
+  markPausedStale(id: string): void {
+    this.stalePausedIds.add(id)
+  }
+
   private handle(req: IncomingMessage, res: ServerResponse): void {
     const url = new URL(req.url ?? '/', this.baseURL)
     const session = /(?:^|;\s*)dsh_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
@@ -183,7 +189,9 @@ export class FakeDsh {
       host: req.headers.host,
       lastEventId: typeof req.headers['last-event-id'] === 'string' ? req.headers['last-event-id'] : undefined
     }
-    if (this.forcedApiStatus !== null) {
+    // 持有效会话的 POST /api/bot 先读完正文再按强制状态应答：强制失败期间请求的端点与负载仍被记录
+    // （供「不自动重发」计数）；无会话或其余请求照旧直接回强制状态。
+    if (this.forcedApiStatus !== null && !(valid && req.method === 'POST' && url.pathname === '/api/bot')) {
       this.apiRequests.push(record)
       res.writeHead(this.forcedApiStatus, { 'Content-Type': 'text/plain' })
       res.end('forbidden')
@@ -249,7 +257,7 @@ export class FakeDsh {
       body += chunk.toString('utf8')
     })
     req.on('end', () => {
-      let envelope: { endpoint?: unknown; payload?: { since?: unknown } } = {}
+      let envelope: { endpoint?: unknown; payload?: Record<string, unknown> } = {}
       try {
         envelope = JSON.parse(body) as typeof envelope
       } catch {
@@ -260,12 +268,17 @@ export class FakeDsh {
         record.payload = envelope.payload as Record<string, unknown>
       }
       this.apiRequests.push(record)
+      if (this.forcedApiStatus !== null) {
+        res.writeHead(this.forcedApiStatus, { 'Content-Type': 'text/plain' })
+        res.end('forbidden')
+        return
+      }
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(this.answer(record.endpoint, envelope.payload)))
     })
   }
 
-  private answer(endpoint: string | null, payload: { since?: unknown } | undefined): unknown {
+  private answer(endpoint: string | null, payload: Record<string, unknown> | undefined): unknown {
     if (endpoint === 'hello') {
       const hello = fixture('hello.json') as { value: Record<string, unknown> }
       return { ok: true, value: { ...hello.value, boot: FEED_BOOT, revision: this.revision } }
@@ -274,7 +287,7 @@ export class FakeDsh {
       return fixture('update-check-047.json')
     }
     if (endpoint === 'state') {
-      if (payload?.since === this.revision) {
+      if ((payload?.since as unknown) === this.revision) {
         return { ok: true, value: { revision: this.revision, unchanged: true, liveKey: `${FEED_BOOT}:1`, ...this.liveFields } }
       }
       return { ok: true, value: { revision: this.revision, liveKey: `${FEED_BOOT}:1`, ...this.team, ...this.liveFields } }
@@ -366,9 +379,177 @@ export class FakeDsh {
     if (endpoint === 'btw-delete') {
       return { ok: true, value: { deleted: true } }
     }
-    return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }
+    return this.answerWrite(endpoint, payload)
+  }
+
+  // answerWrite：审批与管控类写端点按真实服务的形态校验（负载键与取值出自 tech/dsbot-api 的登记，
+  // 拒绝码与文案取自 ds-bot 源码）：旧形态、缺字段、指向不存在的对象一律返回错误，绝不做「什么都接受」的夹具。
+  private answerWrite(endpoint: string | null, payload: Record<string, unknown> | undefined): unknown {
+    const p = payload ?? {}
+    const merged = { ...this.team, ...this.liveFields } as Record<string, unknown>
+    const work = (merged['work'] ?? {}) as Record<string, unknown>
+    const botList = (merged['bots'] ?? []) as Record<string, unknown>[]
+    const roomList = (merged['rooms'] ?? []) as Record<string, unknown>[]
+    const botIds = new Set(botList.map((b) => b['id']).filter((id): id is string => typeof id === 'string'))
+    const roomIds = new Set(roomList.map((r) => r['id']).filter((id): id is string => typeof id === 'string'))
+    const sessionIds = new Set<string>()
+    for (const bot of botList) {
+      if (typeof bot['sessionId'] === 'string') sessionIds.add(bot['sessionId'])
+      if (Array.isArray(bot['parts'])) {
+        for (const part of bot['parts']) if (typeof part === 'string') sessionIds.add(part)
+      }
+    }
+    const onlyKeys = (allowed: readonly string[]): boolean => Object.keys(p).every((key) => allowed.includes(key))
+    const str = (key: string): string | null => (typeof p[key] === 'string' && (p[key] as string).length > 0 ? (p[key] as string) : null)
+    const listOf = (v: unknown): Record<string, unknown>[] =>
+      Array.isArray(v) ? (v as Record<string, unknown>[]) : v && typeof v === 'object' ? (Object.values(v as Record<string, unknown>).flat() as Record<string, unknown>[]) : []
+    const requestsOf = (key: string): Record<string, unknown>[] => listOf(merged[key])
+    // Bot ask_user 的 state.questions{会话id→单卡}（publicCards 输出；数组形态也兼容）
+    const askCardsOf = (sessionId: unknown): Record<string, unknown>[] => {
+      const entry = ((merged['questions'] ?? {}) as Record<string, unknown>)[sessionId as string]
+      return Array.isArray(entry) ? (entry as Record<string, unknown>[]) : entry && typeof entry === 'object' ? [entry as Record<string, unknown>] : []
+    }
+
+    switch (endpoint) {
+      case 'approval-answer': {
+        if (!onlyKeys(['id', 'choice']) || str('id') === null || (p['choice'] !== 'allow' && p['choice'] !== 'reject')) return invalid('Invalid approval answer')
+        const known = listOf(work['approvals']).some((a) => a['id'] === p['id'])
+        return known ? { ok: true, value: true } : notFound('Unknown approval request')
+      }
+      case 'session-question-answer':
+      case 'session-question-dismiss': {
+        if (!onlyKeys(['sessionId', 'requestId', 'answers'])) return invalid('Unexpected fields')
+        const sessionId = p['sessionId']
+        if (typeof sessionId !== 'string' || !sessionIds.has(sessionId)) return notFound('Unknown session')
+        const requestId = typeof p['requestId'] === 'string' ? (p['requestId'] as string).trim() : ''
+        if (requestId === '') return invalid('A question id is required')
+        const group = listOf(merged['userQuestions']).find((g) => g['id'] === requestId && g['sessionId'] === sessionId)
+        const open = group !== undefined && (endpoint === 'session-question-answer' || group['mode'] !== 'continued')
+        if (!open) return stale('This question is no longer open')
+        if (endpoint === 'session-question-dismiss') return { ok: true, value: { accepted: true } }
+        // 与 ds-bot normalizeAnswers 一致：answers 须覆盖每个 question.id 各一次
+        const answers = p['answers']
+        if (!Array.isArray(answers)) return invalid('Answers must be a list')
+        const expected = new Set(listOf(group['questions']).map((q) => q['id']))
+        const seen = new Set<unknown>()
+        for (const item of answers) {
+          if (!item || typeof item !== 'object') return invalid('Invalid answer item')
+          const id = (item as Record<string, unknown>)['id']
+          if (!expected.has(id) || seen.has(id)) return invalid('Answers must match each question once')
+          seen.add(id)
+        }
+        if (seen.size !== expected.size) return invalid('Answers must match each question once')
+        return { ok: true, value: { accepted: true } }
+      }
+      case 'answer-question': {
+        // 与 ds-bot answerQuestion / questionReply 一致：
+        // sessionId 非字符串或 answer 不是对象 → Nothing to send；问题已不在或 id 不符 → bot/stale；
+        // 既无有效选项（单选只取第一个、未知选项过滤）也无自由作答 → Nothing to send
+        if (typeof p['sessionId'] !== 'string') return invalid('Nothing to send')
+        const answer = p['answer']
+        if (!answer || typeof answer !== 'object' || Array.isArray(answer)) return invalid('Nothing to send')
+        const card = askCardsOf(p['sessionId']).find((c) => c['id'] === p['questionId'])
+        if (card === undefined) return stale('This question is no longer open')
+        const a = answer as Record<string, unknown>
+        const labels = new Set(listOf(card['options']).map((o) => o['label']))
+        const picked = (Array.isArray(a['selected']) ? (a['selected'] as unknown[]) : []).filter((l) => typeof l === 'string' && labels.has(l))
+        const selected = card['multiSelect'] === true ? [...new Set(picked)] : picked.slice(0, 1)
+        const custom = typeof a['custom'] === 'string' ? (a['custom'] as string).trim() : ''
+        if (selected.length === 0 && custom === '') return invalid('Nothing to send')
+        return { ok: true, value: true }
+      }
+      case 'dismiss-question': {
+        // 与 ds-bot 一致：有卡就关掉，没有卡也回 true
+        return { ok: true, value: true }
+      }
+      case 'secret-set':
+      case 'secret-allow':
+      case 'secret-cancel': {
+        const allowed = endpoint === 'secret-set' ? ['requestId', 'value'] : ['requestId']
+        if (!onlyKeys(allowed) || str('requestId') === null) return invalid('Invalid request')
+        const request = requestsOf('secretRequests').find((r) => r['id'] === p['requestId'])
+        if (request === undefined) return refused('Unknown secret request')
+        if (endpoint === 'secret-set') {
+          if (typeof p['value'] !== 'string') return invalid('A value is required')
+          if (request['delivery'] === 'file' && ((p['value'] as string).length > 16384 || (p['value'] as string).trim().length < 4)) return refused('Invalid file value')
+        }
+        return { ok: true, value: { secrets: [], secretStore: { mode: 'plaintext', locked: false, source: 'user' } } }
+      }
+      case 'connector-request-cancel': {
+        if (!onlyKeys(['requestId']) || str('requestId') === null) return invalid('Invalid request')
+        return requestsOf('connectorRequests').some((r) => r['id'] === p['requestId']) ? { ok: true, value: true } : refused('Unknown connector request')
+      }
+      case 'learning-answer': {
+        if (!onlyKeys(['id', 'approve']) || str('id') === null || typeof p['approve'] !== 'boolean') return invalid('Invalid request')
+        return requestsOf('learning').some((r) => r['id'] === p['id']) ? { ok: true, value: true } : refused('Unknown learning proposal')
+      }
+      case 'mail-send-answer': {
+        if (!onlyKeys(['requestId', 'choice']) || str('requestId') === null || (p['choice'] !== 'send' && p['choice'] !== 'cancel')) return invalid('Invalid request')
+        return requestsOf('mailRequests').some((r) => r['id'] === p['requestId']) ? { ok: true, value: true } : refused('Unknown mail request')
+      }
+      case 'stop-member-work': {
+        if (!onlyKeys(['roomId', 'botId']) || str('botId') === null) return invalid('Invalid request')
+        if (!botIds.has(p['botId'] as string)) return notFound('Unknown Bot')
+        const roomId = p['roomId']
+        if (roomId !== undefined && roomId !== '' && !roomIds.has(roomId as string)) return notFound('Unknown room')
+        return { ok: true, value: true }
+      }
+      case 'stop-room-work': {
+        if (!onlyKeys(['roomId']) || !roomIds.has(p['roomId'] as string)) return notFound('Unknown room')
+        return { ok: true, value: true }
+      }
+      case 'resume-work':
+      case 'cancel-work': {
+        const allowed = endpoint === 'cancel-work' ? ['id', 'reason'] : ['id']
+        if (!onlyKeys(allowed) || str('id') === null) return invalid('Invalid request')
+        const open = listOf(work['paused']).some((pw) => pw['id'] === p['id']) && !this.stalePausedIds.has(p['id'] as string)
+        if (!open) return stale(endpoint === 'resume-work' ? 'That paused work is no longer open' : 'That work is no longer open')
+        return { ok: true, value: true }
+      }
+      case 'resume-room-pause': {
+        if (!onlyKeys(['roomId'])) return invalid('Invalid request')
+        const paused = roomList.some((r) => r['id'] === p['roomId'] && r['idlePaused'] !== undefined && r['idlePaused'] !== null)
+        return paused ? { ok: true, value: true } : stale('That group is not paused')
+      }
+      case 'computer-app-answer': {
+        // 请求不存在时真实服务回 value:false（已实测）
+        if (!onlyKeys(['id', 'answer']) || (p['answer'] !== 'deny' && p['answer'] !== 'once' && p['answer'] !== 'always')) return invalid('Invalid request')
+        const computer = (merged['computerLive'] ?? {}) as Record<string, unknown>
+        return { ok: true, value: listOf(computer['asks']).some((a) => a['id'] === p['id']) }
+      }
+      case 'computer-stop': {
+        if (!onlyKeys(['botId']) || !botIds.has(p['botId'] as string)) return notFound('Unknown Bot')
+        return { ok: true, value: true }
+      }
+      case 'resume': {
+        if (!onlyKeys(['botId']) || !botIds.has(p['botId'] as string)) return notFound('Unknown Bot')
+        return { ok: true, value: true }
+      }
+      case 'new-part': {
+        if (!onlyKeys(['botId', 'sessionId']) || !botIds.has(p['botId'] as string)) return notFound('Unknown Bot')
+        const bot = botList.find((b) => b['id'] === p['botId']) as Record<string, unknown>
+        const failures = (bot['failures'] ?? {}) as Record<string, Record<string, unknown>>
+        const failure = failures[p['sessionId'] as string]
+        if (failure === undefined) return refused('This conversation does not need an overflow recovery switch')
+        return { ok: true, value: { sessionId: `${p['botId'] as string}-part-2` } }
+      }
+      case 'recover-session': {
+        if (!onlyKeys(['botId']) || !botIds.has(p['botId'] as string)) return notFound('Unknown Bot')
+        const bot = botList.find((b) => b['id'] === p['botId']) as Record<string, unknown>
+        return typeof bot['sessionMissing'] === 'string'
+          ? { ok: true, value: { sessionId: `${p['botId'] as string}-recovered`, recovered: true } }
+          : { ok: true, value: { sessionId: bot['sessionId'], recovered: false } }
+      }
+      default:
+        return { ok: false, error: { code: 'bot/not-found', message: `Unknown endpoint ${endpoint ?? ''}`, details: {} } }
+    }
   }
 }
+
+const invalid = (message: string): unknown => ({ ok: false, error: { code: 'bot/invalid', message, details: {} } })
+const notFound = (message: string): unknown => ({ ok: false, error: { code: 'bot/not-found', message, details: {} } })
+const refused = (message: string): unknown => ({ ok: false, error: { code: 'bot/refused', message, details: {} } })
+const stale = (message: string): unknown => ({ ok: false, error: { code: 'bot/stale', message, details: {} } })
 
 function fixture(name: string): unknown {
   return JSON.parse(readFileSync(join(DSBOT_FIXTURES, name), 'utf8')) as unknown

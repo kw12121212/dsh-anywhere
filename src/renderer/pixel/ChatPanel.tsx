@@ -13,6 +13,7 @@ import {
   markOutboxFailed,
   mergeEarlierPage,
   reconcileOutbox,
+  reconcileQueuedWithQueue,
   resolveMember,
   startOutboxRetry,
   type ChatItem,
@@ -22,7 +23,7 @@ import {
   type RosterMember,
   type RunStatsSummary
 } from './chat'
-import { CHAT_STRINGS, SIDE_CHAT_STRINGS } from './i18n'
+import { APPROVAL_STRINGS, CHAT_STRINGS, SIDE_CHAT_STRINGS } from './i18n'
 import { RichMessage, type ToolStep } from './RichMessage'
 import { SideChatPanel } from './SideChatPanel'
 import { ViewCard } from './ViewCard'
@@ -92,6 +93,7 @@ export interface ChatPanelProps {
   parts?: readonly string[]
   imageLimits?: ImageLimits | null
   busy?: boolean
+  online?: boolean
   sideSessions?: readonly SideChatSession[]
   views?: ReadonlyArray<{ id: string; title?: string; view: unknown }>
 }
@@ -115,6 +117,7 @@ export function ChatPanel({
   parts = [],
   imageLimits = null,
   busy = false,
+  online = true,
   sideSessions = [],
   views = []
 }: ChatPanelProps): preact.JSX.Element {
@@ -210,6 +213,28 @@ export function ChatPanel({
     void loadLatest(false)
   }, [activeSessionId, mode])
 
+  // 恢复在线后与主进程离线队列对账：已补发受理的 queued 行转等待确认并拉取回显，补发被拒的转未发送（不自动重发）
+  const wasOnlineRef = useRef(online)
+  useEffect(() => {
+    const wasOnline = wasOnlineRef.current
+    wasOnlineRef.current = online
+    if (!online || wasOnline) return
+    let cancelled = false
+    const list = window.dshPixel?.offlineListQueue
+    if (!list) return
+    const tick = async (): Promise<void> => {
+      const queue = await list().catch(() => [])
+      if (cancelled) return
+      setOutbox((prev) => reconcileQueuedWithQueue(prev, queue))
+      void loadLatest(false)
+    }
+    const timers = [800, 2000, 5000].map((ms) => window.setTimeout(() => void tick(), ms))
+    return () => {
+      cancelled = true
+      for (const timer of timers) window.clearTimeout(timer)
+    }
+  }, [online, targetId, sessionId, mode])
+
   const loadEarlier = async (): Promise<void> => {
     const call = window.dshPixel?.call
     if (!call || cursor === null) return
@@ -224,6 +249,17 @@ export function ChatPanel({
   }
 
   const dispatchSend = async (entry: OutboxEntry): Promise<void> => {
+    if (!online) {
+      await window.dshPixel?.offlineEnqueue?.({
+        localId: entry.localId,
+        targetId: mode === 'room' ? targetId : activeSessionId,
+        mode,
+        requestId: entry.requestId,
+        text: entry.text
+      })
+      setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? { ...e, status: 'queued' } : e)))
+      return
+    }
     const call = window.dshPixel?.call
     if (!call) {
       setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, 'offline') : e)))
@@ -591,6 +627,7 @@ export function ChatPanel({
             <span class="pixel-chat__meta">
               {entry.status === 'sending' && s.sending}
               {entry.status === 'awaiting' && s.awaiting}
+              {entry.status === 'queued' && APPROVAL_STRINGS[lang].offlineQueued}
               {entry.status === 'failed' && s.failed}
               {entry.status === 'failed' && (
                 <button type="button" onClick={() => handleRetry(entry.localId)} data-testid="chat-retry-btn">

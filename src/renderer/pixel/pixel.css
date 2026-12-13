@@ -260,6 +260,90 @@ button {
   opacity: 0.7;
 }
 
+/* 面板条目的补充说明（如离线搜索命中的来源会话） */
+.pixel-panel__hint {
+  color: #b8b8c0;
+  font-size: 0.85rem;
+}
+
+/* —— 审批与写操作停靠区（electron-office-chat-ops-wiring）：跟随主题，不用场景色板 —— */
+.pixel-approval-dock {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  margin-bottom: 0.6rem;
+}
+
+.pixel-approval-card {
+  padding: 0.5rem 0.6rem;
+  background: #15182a;
+  border: 1px solid #3a3d4a;
+}
+
+.pixel-approval-card p {
+  margin: 0.25rem 0;
+}
+
+.pixel-approval-card__who {
+  display: block;
+  font-size: 0.8rem;
+  color: #b8b8c0;
+}
+
+.pixel-approval-card__task {
+  margin-left: 0.4rem;
+  font-size: 0.85rem;
+  color: #b8b8c0;
+}
+
+.pixel-approval-card__question {
+  margin: 0.3rem 0;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #2a2d3a;
+}
+
+.pixel-approval-card__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+}
+
+/* 已选选项：边框加粗体双重区分，不只靠颜色。 */
+.pixel-approval-card__options button[aria-pressed='true'] {
+  border-color: #7bd88f;
+  border-style: double;
+  border-width: 3px;
+  font-weight: 700;
+}
+
+.pixel-approval-card textarea {
+  width: 100%;
+  min-height: 3rem;
+  font: inherit;
+}
+
+.pixel-approval-dock__error {
+  color: #ff8a80;
+}
+
+.pixel-approval-dock__notice {
+  color: #f2c86b;
+}
+
+.pixel-approval-dock__done {
+  margin: 0;
+  padding-left: 1.2rem;
+  font-size: 0.85rem;
+  color: #7bd88f;
+}
+
+/* 面包屑里的离线提示：与状态条同时出现，虚线边框加文字双重区分。 */
+.pixel-shell__crumb--offline {
+  cursor: default;
+  font-size: 0.9rem;
+  border: 1px dashed currentColor;
+}
+
 /* 系统高对比度：HUD 与面板回退系统色，像素场景保持原配色（pixel-office-palette-fixed）。 */
 @media (forced-colors: active) {
   .pixel-shell__bar,

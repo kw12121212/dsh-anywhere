@@ -50,5 +50,11 @@ contextBridge.exposeInMainWorld('dshPixel', {
   onTeam: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.team),
   onNotices: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.notices),
   markRead: (chatId: string): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.markRead, chatId),
-  fetchFile: (filePath: string): Promise<PixelFileResult> => ipcRenderer.invoke(PIXEL_CHANNELS.fetchFile, filePath)
+  fetchFile: (filePath: string): Promise<PixelFileResult> => ipcRenderer.invoke(PIXEL_CHANNELS.fetchFile, filePath),
+  offlineEnqueue: (item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): Promise<boolean> =>
+    ipcRenderer.invoke(PIXEL_CHANNELS.offlineEnqueue, item),
+  offlineListQueue: (): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineListQueue),
+  offlineSearch: (query: string): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineSearch, query),
+  offlineClearCache: (): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineClearCache),
+  offlineSetSimulated: (offline: boolean): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineSetSimulated, offline)
 })

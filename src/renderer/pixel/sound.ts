@@ -59,6 +59,22 @@ export function createSoundPlayer(host: SoundHost, initialMuted = false): SoundP
   }
 }
 
+/** 需要用户决定或处理的提醒 kind（inbox-and-notices-043 的 16 种提醒之列）。 */
+const DECISION_NOTICE_KINDS: ReadonlySet<string> = new Set(['question', 'view', 'approval', 'secret', 'connector', 'handoff', 'learning', 'mail', 'computer', 'goal', 'paused'])
+
+/**
+ * 应用内提醒 kind → 音效事件（electron-office-chat-ops-wiring 的四类事件）：
+ * 消息到达（message/group）→ notice；待你决定（question/approval/secret/…）→ approval；
+ * 完成（done）→ done；异常（blocked/alert）→ error。未登记的 kind 不发声。
+ */
+export function soundEventForNotice(kind: string): SoundEvent | null {
+  if (kind === 'message' || kind === 'group') return 'notice'
+  if (kind === 'done') return 'done'
+  if (kind === 'blocked' || kind === 'alert') return 'error'
+  if (DECISION_NOTICE_KINDS.has(kind)) return 'approval'
+  return null
+}
+
 /** 浏览器侧 Web Audio 方波合成宿主（无 AudioContext 时静默降级）。 */
 export function browserSoundHost(): SoundHost {
   return {

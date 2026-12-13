@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ApiResult } from './dsbot/api'
 import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
@@ -119,6 +119,8 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'btw-delete',
       'answer-question',
       'dismiss-question',
+      'session-question-answer',
+      'session-question-dismiss',
       'view-reply',
       'dismiss-view',
       'approval-answer',
@@ -132,6 +134,12 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
       'computer-stop',
       'resume',
       'recover-session',
+      'stop-member-work',
+      'stop-room-work',
+      'resume-work',
+      'cancel-work',
+      'resume-room-pause',
+      'mail-send-answer',
       'stage-image',
       'stage-file',
       'steer',
@@ -234,6 +242,85 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
   })
 })
 
+describe('嵌套负载的结构化放行（electron-office-chat-ops-wiring）', () => {
+  it('session-question-answer 的 answers[] 与 answer-question 的 answer 按登记形态放行', () => {
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: [{ id: 'q1', selected: ['Yes'] }] })).toBe(true)
+    expect(
+      validCall('session-question-answer', {
+        sessionId: 's1',
+        requestId: 'uq-1',
+        answers: [
+          { id: 'q1', selected: [], custom: 'free text' },
+          { id: 'q2', selected: ['A', 'B'] }
+        ]
+      })
+    ).toBe(true)
+    expect(validCall('answer-question', { sessionId: 's1', questionId: 'q1', answer: { selected: ['Yes'] } })).toBe(true)
+    expect(validCall('answer-question', { sessionId: 's1', questionId: 'q1', answer: { custom: 'note' } })).toBe(true)
+  })
+
+  it('形态不符的嵌套负载被拒：空数组、缺 id、未知键、嵌套过深、类型不符、字符串化的 answers', () => {
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: [] })).toBe(false)
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: [{ selected: ['Yes'] }] })).toBe(false)
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: [{ id: 'q1', selected: 'Yes' }] })).toBe(false)
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: [{ id: 'q1', selected: [{ label: 'Yes' }] }] })).toBe(false)
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: [{ id: 'q1', selected: ['Yes'], scope: 'all' }] })).toBe(false)
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: [{ id: 'q1', custom: 42 }] })).toBe(false)
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: '[{"id":"q1"}]' })).toBe(false)
+    expect(validCall('answer-question', { sessionId: 's1', questionId: 'q1', answer: 'Yes' })).toBe(false)
+    expect(validCall('answer-question', { sessionId: 's1', questionId: 'q1', answer: {} })).toBe(false)
+    expect(validCall('answer-question', { sessionId: 's1', questionId: 'q1', answer: { selected: ['Yes'], extra: 1 } })).toBe(false)
+  })
+
+  it('其他端点仍只放行原始值，常规 4096 上限对嵌套负载照常适用', () => {
+    expect(validCall('mail-send-answer', { requestId: 'ml-1', choice: 'send' })).toBe(true)
+    expect(validCall('mail-send-answer', { requestId: 'ml-1', choice: 'send', fields: { to: 'a@b.test' } })).toBe(false)
+    expect(validCall('mail-send-answer', { id: 'ml-1', approve: true })).toBe(false)
+    expect(validCall('computer-app-answer', { id: 'ask-1', answer: 'always' })).toBe(true)
+    expect(validCall('computer-app-answer', { id: 'ask-1', choice: 'always' })).toBe(false)
+    expect(validCall('approval-answer', { id: 'ap-1', choice: { v: 'allow' } })).toBe(false)
+    expect(validCall('session-question-answer', { sessionId: 's1', requestId: 'uq-1', answers: [{ id: 'q1', custom: 'x'.repeat(4090) }] })).toBe(false)
+  })
+
+  it('本条补齐的 8 个端点与更正的键全部在白名单内，参数键逐项与 tech 登记一致', () => {
+    const keys = (endpoint: string): readonly string[] | undefined => IPC_WHITELIST.find((e) => e.endpoint === endpoint)?.payloadKeys
+    expect(keys('session-question-answer')).toEqual(['sessionId', 'requestId', 'answers'])
+    expect(keys('session-question-dismiss')).toEqual(['sessionId', 'requestId'])
+    expect(keys('stop-member-work')).toEqual(['roomId', 'botId'])
+    expect(keys('stop-room-work')).toEqual(['roomId'])
+    expect(keys('resume-work')).toEqual(['id'])
+    expect(keys('cancel-work')).toEqual(['id', 'reason'])
+    expect(keys('resume-room-pause')).toEqual(['roomId'])
+    expect(keys('mail-send-answer')).toEqual(['requestId', 'choice'])
+    // 登记负载是 computer-app-answer {id, answer}，不是 choice
+    expect(keys('computer-app-answer')).toEqual(['id', 'answer'])
+  })
+
+  it('resume 与 recover-session 白名单收敛为 {botId}（对齐 tech 登记）：带 roomId / sessionId 被拒', () => {
+    const keys = (endpoint: string): readonly string[] | undefined => IPC_WHITELIST.find((e) => e.endpoint === endpoint)?.payloadKeys
+    expect(keys('resume')).toEqual(['botId'])
+    expect(keys('recover-session')).toEqual(['botId'])
+    expect(validCall('resume', { botId: 'bot-1' })).toBe(true)
+    expect(validCall('resume', { botId: 'bot-1', roomId: 'room-1' })).toBe(false)
+    expect(validCall('recover-session', { botId: 'bot-1' })).toBe(true)
+    expect(validCall('recover-session', { botId: 'bot-1', sessionId: 'sess-1' })).toBe(false)
+  })
+
+  it('白名单调用收到 bot/stale：转交 onStale 并给页面 stale 标记（只发一次、不带服务端正文）', async () => {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    const onStale = vi.fn()
+    const call = vi.fn((_endpoint: string, _payload: Record<string, unknown>): Promise<ApiResult> => Promise.resolve({ ok: false, reason: 'refused', code: 'bot/stale' }))
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      { allowedOrigins: ['app://local'], call, getSnapshot: () => SNAPSHOT, retry: () => {}, openSettings: () => {}, onStale }
+    )
+    const handler = handlers.get(PIXEL_CHANNELS.call) as (event: IpcEvent, ...args: unknown[]) => unknown
+    await expect(handler(local, 'resume-work', { id: 'pw-gone' })).resolves.toEqual({ ok: false, reason: 'refused', error: 'DSH 拒绝了该请求', stale: true })
+    expect(onStale).toHaveBeenCalledTimes(1)
+    expect(call).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('registerPixelIpc', () => {
   it('注册全部像素通道', () => {
     expect([...setup().handlers.keys()].sort()).toEqual(
@@ -242,6 +329,11 @@ describe('registerPixelIpc', () => {
         PIXEL_CHANNELS.fetchFile,
         PIXEL_CHANNELS.getSnapshot,
         PIXEL_CHANNELS.markRead,
+        PIXEL_CHANNELS.offlineClearCache,
+        PIXEL_CHANNELS.offlineEnqueue,
+        PIXEL_CHANNELS.offlineListQueue,
+        PIXEL_CHANNELS.offlineSearch,
+        PIXEL_CHANNELS.offlineSetSimulated,
         PIXEL_CHANNELS.openSettings,
         PIXEL_CHANNELS.retry
       ].sort()

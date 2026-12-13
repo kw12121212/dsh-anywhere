@@ -31,6 +31,25 @@ export interface PixelSubscription {
   close(): void
 }
 
+/** 离线发送队列条目（主进程 pixel-offline 的 QueuedSendItem 原样下发）。 */
+export interface PixelQueuedSend {
+  localId: string
+  targetId: string
+  mode: 'chat' | 'room'
+  requestId: string
+  text: string
+  status: 'queued' | 'sending' | 'failed'
+  createdAt: number
+}
+
+/** 离线消息搜索命中（仅当前源）。 */
+export interface PixelSearchHit {
+  chatId: string
+  msgId: string
+  text: string
+  time: number
+}
+
 declare global {
   interface Window {
     dshPixel: {
@@ -43,6 +62,11 @@ declare global {
       onNotices(listener: (notice: PixelNotice) => void): PixelSubscription
       markRead(chatId: string): Promise<void>
       fetchFile?(filePath: string): Promise<PixelFileResult>
+      offlineEnqueue?(item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): Promise<boolean>
+      offlineListQueue?(): Promise<PixelQueuedSend[]>
+      offlineSearch?(query: string): Promise<PixelSearchHit[]>
+      offlineClearCache?(): Promise<boolean>
+      offlineSetSimulated?(offline: boolean): Promise<boolean>
     }
   }
 }

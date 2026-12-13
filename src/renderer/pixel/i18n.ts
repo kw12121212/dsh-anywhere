@@ -33,6 +33,16 @@ export interface ShellStrings {
   bannerJump: string
   noticeKind: Record<string, string>
   offline: string
+  offlinePanelTitle: string
+  offlineHint: string
+  offlineQueueTitle: string
+  offlineQueueEmpty: string
+  offlineStatus: Record<string, string>
+  offlineSearchTitle: string
+  offlineSearchPlaceholder: string
+  offlineSearchEmpty: string
+  offlineClear: string
+  offlineCleared: string
   shortcutSearch: string
   shortcutNeedsYou: string
 }
@@ -76,6 +86,16 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     bannerJump: '打开',
     noticeKind: { question: '提问', approval: '审批', message: '新消息', group: '群消息', done: '完成' },
     offline: '离线',
+    offlinePanelTitle: '离线与缓存',
+    offlineHint: '当前离线：发出的消息进入离线队列，恢复在线后按先后顺序补发到原会话。',
+    offlineQueueTitle: '离线队列',
+    offlineQueueEmpty: '队列是空的',
+    offlineStatus: { queued: '排队中', sending: '补发中', failed: '未发出' },
+    offlineSearchTitle: '离线消息搜索',
+    offlineSearchPlaceholder: '搜索已缓存的消息',
+    offlineSearchEmpty: '没有匹配的消息',
+    offlineClear: '清除缓存',
+    offlineCleared: '缓存已清除，离线队列不受影响',
     shortcutSearch: 'Ctrl/Cmd+K 搜索',
     shortcutNeedsYou: 'Ctrl/Cmd+1 需要你'
   },
@@ -117,6 +137,16 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     bannerJump: 'Open',
     noticeKind: { question: 'Question', approval: 'Approval', message: 'New message', group: 'Room message', done: 'Done' },
     offline: 'Offline',
+    offlinePanelTitle: 'Offline & cache',
+    offlineHint: 'You are offline. Sent messages join the offline queue and are resent to the same chat in order once back online.',
+    offlineQueueTitle: 'Offline queue',
+    offlineQueueEmpty: 'The queue is empty',
+    offlineStatus: { queued: 'Queued', sending: 'Sending', failed: 'Not sent' },
+    offlineSearchTitle: 'Offline message search',
+    offlineSearchPlaceholder: 'Search cached messages',
+    offlineSearchEmpty: 'No matching message',
+    offlineClear: 'Clear cache',
+    offlineCleared: 'Cache cleared; the offline queue is untouched',
     shortcutSearch: 'Ctrl/Cmd+K search',
     shortcutNeedsYou: 'Ctrl/Cmd+1 needs you'
   }
@@ -487,6 +517,37 @@ export interface ApprovalStrings {
   secretPlaceholder: string
   readOnlyHint: string
   withheldPrefix: string
+  stopMember: string
+  stopRoom: string
+  resumeWork: string
+  cancelWork: string
+  resumeRoomPause: string
+  externalSecretHint: string
+  approveMail: string
+  rejectMail: string
+  approveLearning: string
+  rejectLearning: string
+  muteSound: string
+  unmuteSound: string
+  offlineQueued: string
+  questionTitle: string
+  planReview: string
+  reviewing: string
+  reviewReturnedPrefix: string
+  expired: string
+  customAnswerPlaceholder: string
+  staleHint: string
+  fileTooLong: string
+  fileTooShort: string
+  controlTitle: string
+  computerAsk: (app: string) => string
+  computerOperating: (app: string | null) => string
+  modelBlocked: (code: string) => string
+  contextOverflow: string
+  sessionMissing: string
+  learningSkill: string
+  learningAgents: string
+  reasonLabels: Record<string, string>
 }
 
 export const APPROVAL_STRINGS: Record<'zh' | 'en', ApprovalStrings> = {
@@ -507,7 +568,48 @@ export const APPROVAL_STRINGS: Record<'zh' | 'en', ApprovalStrings> = {
     recoverSession: '找回会话',
     secretPlaceholder: '输入密钥值（不回显、不落日志）',
     readOnlyHint: '此 DSH 为只读',
-    withheldPrefix: '已由外部渠道接管：'
+    withheldPrefix: '已由外部渠道接管：',
+    stopMember: '停止成员工作',
+    stopRoom: '停止群工作',
+    resumeWork: '继续工作',
+    cancelWork: '取消工作',
+    resumeRoomPause: '恢复群接力',
+    externalSecretHint: '外部托管密钥，不可替换值',
+    approveMail: '允许发信',
+    rejectMail: '拒绝发信',
+    approveLearning: '批准学习',
+    rejectLearning: '拒绝学习',
+    muteSound: '静音',
+    unmuteSound: '取消静音',
+    offlineQueued: '离线排队中',
+    questionTitle: '提问',
+    planReview: '计划审阅',
+    reviewing: '正在复核',
+    reviewReturnedPrefix: '已退回给你：',
+    expired: '已到时限，仅可查看',
+    customAnswerPlaceholder: '输入你的回答',
+    staleHint: '该项已变化，已为你刷新',
+    fileTooLong: '内容超过 16384 字符',
+    fileTooShort: '内容不足 4 个字符',
+    controlTitle: '工作管控',
+    computerAsk: (app) => `请求使用 ${app}`,
+    computerOperating: (app) => (app === null ? '正在操作电脑' : `正在操作 ${app}`),
+    modelBlocked: (code) => (code === '' ? '模型不可用' : `模型不可用（${code}）`),
+    contextOverflow: '上下文已溢出',
+    sessionMissing: '会话已丢失',
+    learningSkill: '学习：技能',
+    learningAgents: '学习：agents 文件',
+    reasonLabels: {
+      'not-allowed': '请求被拦截或参数无效',
+      network: '网络异常，请稍后重试',
+      'server-error': '服务端处理失败',
+      'auth-expired': '会话已失效，请重新登录',
+      'forbidden-host': 'DSH 拒绝了请求的 Host 或 Origin',
+      'path-defect': '请求路径构造错误',
+      unsupported: '此远端版本不支持',
+      refused: '远端拒绝了该请求',
+      timeout: '请求超时'
+    }
   },
   en: {
     allow: 'Allow',
@@ -526,7 +628,48 @@ export const APPROVAL_STRINGS: Record<'zh' | 'en', ApprovalStrings> = {
     recoverSession: 'Recover session',
     secretPlaceholder: 'Enter secret value (never echoed or logged)',
     readOnlyHint: 'This DSH is read-only',
-    withheldPrefix: 'Withheld by external channel: '
+    withheldPrefix: 'Withheld by external channel: ',
+    stopMember: 'Stop member',
+    stopRoom: 'Stop room',
+    resumeWork: 'Resume work',
+    cancelWork: 'Cancel work',
+    resumeRoomPause: 'Resume room',
+    externalSecretHint: 'Externally managed secret (value cannot be replaced)',
+    approveMail: 'Approve mail',
+    rejectMail: 'Reject mail',
+    approveLearning: 'Approve learning',
+    rejectLearning: 'Reject learning',
+    muteSound: 'Mute sound',
+    unmuteSound: 'Unmute sound',
+    offlineQueued: 'Queued offline',
+    questionTitle: 'Question',
+    planReview: 'Plan review',
+    reviewing: 'Reviewing',
+    reviewReturnedPrefix: 'Returned to you: ',
+    expired: 'Deadline passed (read-only)',
+    customAnswerPlaceholder: 'Type your answer',
+    staleHint: 'This item changed; state refreshed',
+    fileTooLong: 'Value exceeds 16384 characters',
+    fileTooShort: 'Value needs at least 4 characters',
+    controlTitle: 'Work control',
+    computerAsk: (app) => `Wants to use ${app}`,
+    computerOperating: (app) => (app === null ? 'Operating the computer' : `Operating ${app}`),
+    modelBlocked: (code) => (code === '' ? 'Model unavailable' : `Model unavailable (${code})`),
+    contextOverflow: 'Context overflow',
+    sessionMissing: 'Session missing',
+    learningSkill: 'Learning: skill',
+    learningAgents: 'Learning: agents file',
+    reasonLabels: {
+      'not-allowed': 'Request blocked or invalid parameters',
+      network: 'Network error, please try again',
+      'server-error': 'Server error',
+      'auth-expired': 'Session expired, please sign in again',
+      'forbidden-host': 'DSH rejected the Host or Origin',
+      'path-defect': 'Malformed request path',
+      unsupported: 'Not supported by this remote version',
+      refused: 'Request refused by remote',
+      timeout: 'Request timed out'
+    }
   }
 }
 

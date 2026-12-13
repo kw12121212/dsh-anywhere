@@ -150,8 +150,24 @@ test.describe('像素办公室开发期入口', () => {
     })
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
-    // 暴露面是排序后的精确数组（不用包含断言）：只读订阅 onTeam / onNotices 与本地未读标记 markRead 是 delta-tech 登记的封闭集合
-    expect(probe.keys).toEqual(['call', 'fetchFile', 'getSnapshot', 'markRead', 'onNotices', 'onSnapshot', 'onTeam', 'openSettings', 'retry'])
+    // 暴露面是排序后的精确数组（不用包含断言）：只读订阅 onTeam / onNotices 与本地未读标记 markRead 是 delta-tech 登记的封闭集合；
+    // electron-office-chat-ops-wiring 追加离线队列/缓存/搜索/离线模拟 5 个通道（参数经主进程校验，不暴露写能力给远端）
+    expect(probe.keys).toEqual([
+      'call',
+      'fetchFile',
+      'getSnapshot',
+      'markRead',
+      'offlineClearCache',
+      'offlineEnqueue',
+      'offlineListQueue',
+      'offlineSearch',
+      'offlineSetSimulated',
+      'onNotices',
+      'onSnapshot',
+      'onTeam',
+      'openSettings',
+      'retry'
+    ])
     expect(probe.stateOk).toBe(true)
     expect(probe.hasRevision).toBe(true)
     expect(probe.send).toEqual({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })

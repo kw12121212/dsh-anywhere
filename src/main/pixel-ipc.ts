@@ -23,6 +23,13 @@ export interface PixelIpcDeps {
   openSettings(): void
   markRead?(chatId: string): boolean
   fetchFile?(filePath: string): Promise<PixelFileResult>
+  offlineEnqueue?(item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): boolean
+  offlineListQueue?(): unknown[]
+  offlineSearch?(query: string): unknown[]
+  offlineClearCache?(): boolean
+  offlineSetSimulated?(offline: boolean): boolean
+  /** 白名单调用收到远端 bot/stale 后的回调：装配处用它静默补一次 state（paused-work-043）。 */
+  onStale?(): void
 }
 
 // 参数值只允许 JSON 原始值或原始值数组，常规端点序列化后不超过 4096 字节；
@@ -40,6 +47,41 @@ function isPrimitive(value: unknown): boolean {
   return value === null || typeof value === 'string' || typeof value === 'boolean' || (typeof value === 'number' && Number.isFinite(value))
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
+}
+
+function isStringArray(value: unknown): boolean {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+// 提问作答条目的形态（user-questions-043 / dock-fields-0310）：{id, selected[], custom?} 或 {selected[], custom?}。
+// 只接受登记的键；selected 是字符串数组，custom 是字符串；至少带一个字段。
+function isAnswerItem(value: unknown, requireId: boolean): boolean {
+  if (!isPlainObject(value)) return false
+  for (const key of Object.keys(value)) {
+    if (key !== 'selected' && key !== 'custom' && !(requireId && key === 'id')) return false
+  }
+  if (requireId && !(typeof value['id'] === 'string' && value['id'] !== '')) return false
+  if (value['selected'] === undefined && value['custom'] === undefined) return false
+  if (value['selected'] !== undefined && !isStringArray(value['selected'])) return false
+  return value['custom'] === undefined || typeof value['custom'] === 'string'
+}
+
+/**
+ * 嵌套负载的结构化放行（electron-office-chat-ops-wiring）：只有下列端点的这一个键允许对象，形态按
+ * tech/dsbot-api 登记；其余端点与键仍只放行原始值，4096 上限照常适用。严禁把嵌套负载压成字符串绕过。
+ * - session-question-answer.answers：非空数组，每项 {id, selected[], custom?}
+ * - answer-question.answer：{selected[], custom?}
+ */
+const NESTED_FIELDS: ReadonlyMap<string, ReadonlyMap<string, (value: unknown) => boolean>> = new Map([
+  [
+    'session-question-answer',
+    new Map([['answers', (value: unknown) => Array.isArray(value) && value.length > 0 && value.every((item) => isAnswerItem(item, true))]])
+  ],
+  ['answer-question', new Map([['answer', (value: unknown) => isAnswerItem(value, false)]])]
+])
+
 // validCall 判定一次调用是否在白名单内：端点为可调用（post）登记端点，参数为普通对象且只含允许的键。
 export function validCall(endpoint: unknown, payload: unknown): payload is Record<string, unknown> {
   const entry = IPC_WHITELIST.find((e) => e.endpoint === endpoint && e.kind === 'post')
@@ -52,6 +94,13 @@ export function validCall(endpoint: unknown, payload: unknown): payload is Recor
   for (const [key, value] of Object.entries(payload)) {
     if (!entry.payloadKeys.includes(key)) {
       return false
+    }
+    const nested = NESTED_FIELDS.get(entry.endpoint)?.get(key)
+    if (nested !== undefined) {
+      if (!nested(value)) {
+        return false
+      }
+      continue
     }
     if (!isPrimitive(value) && !(Array.isArray(value) && value.every(isPrimitive))) {
       return false
@@ -74,7 +123,15 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
       return failure('not-allowed')
     }
     const result = await deps.call(endpoint as string, payload)
-    return result.ok ? { ok: true, value: result.value } : failure(result.reason)
+    if (result.ok) {
+      return { ok: true, value: result.value }
+    }
+    // bot/stale：该项已变化。通知装配处静默刷新 state，并给页面一个可区分的标记（只提示，不自动重试）。
+    if (result.code === 'bot/stale') {
+      deps.onStale?.()
+      return { ok: false, reason: result.reason, error: FAILURE_TEXT[result.reason], stale: true }
+    }
+    return failure(result.reason)
   })
   ipc.handle(PIXEL_CHANNELS.getSnapshot, (event, ...args) => {
     guard(event, args, 0)
@@ -102,5 +159,46 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
       return { ok: false, code: 'invalid-path' }
     }
     return deps.fetchFile(filePath)
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineEnqueue, (event, ...args) => {
+    guard(event, args, 1)
+    const item = args[0] as Record<string, unknown> | null
+    if (
+      !item ||
+      typeof item.localId !== 'string' ||
+      typeof item.targetId !== 'string' ||
+      (item.mode !== 'chat' && item.mode !== 'room') ||
+      typeof item.requestId !== 'string' ||
+      typeof item.text !== 'string'
+    ) {
+      throw new Error(REJECTED)
+    }
+    return deps.offlineEnqueue?.({
+      localId: item.localId,
+      targetId: item.targetId,
+      mode: item.mode,
+      requestId: item.requestId,
+      text: item.text
+    }) ?? false
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineListQueue, (event, ...args) => {
+    guard(event, args, 0)
+    return deps.offlineListQueue?.() ?? []
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineSearch, (event, ...args) => {
+    guard(event, args, 1)
+    const [q] = args
+    if (typeof q !== 'string') throw new Error(REJECTED)
+    return deps.offlineSearch?.(q) ?? []
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineClearCache, (event, ...args) => {
+    guard(event, args, 0)
+    return deps.offlineClearCache?.() ?? false
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineSetSimulated, (event, ...args) => {
+    guard(event, args, 1)
+    const [offline] = args
+    if (typeof offline !== 'boolean') throw new Error(REJECTED)
+    return deps.offlineSetSimulated?.(offline) ?? false
   })
 }
