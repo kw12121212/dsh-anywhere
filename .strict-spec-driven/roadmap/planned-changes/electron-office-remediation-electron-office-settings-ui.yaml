@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-settings-ui
   milestone: electron-office-remediation
-status: planned
+status: complete
 summary: Electron 像素版系统设置 UI：接入 settings-models、settings-integrations 与 settings-prefs 像素面板
 details: 背景：承接 settings-models.ts、settings-integrations.ts 与 settings-prefs.ts 像素面板 UI，完成后管理类全部在像素办公室可用，解除 cutover 删除远程外壳的前置阻塞。范围：1) 接入 settings-models.ts（服务商增删、API key 密码框不回显不写日志、远端模型拉取与 0.4.3 Unknown endpoint 回退、能力库编辑/批准/删除/按 Bot 挂载；模型失败修复卡直达按钮接线）；2) 接入 settings-integrations.ts（IM 接入、定时日程、矢量用量图表、密钥管理、连接器、邮箱管理；连接器请求卡直达连接器页）；3) 接入 settings-prefs.ts（团队偏好、分组即楼层新建/重命名/排序/删除、本机外观与语言、关于 DS Bot 远端版本比对/更新安装/诊断日志）；4) 从 scripts/pixel-reachability.mts 待接线名单删除上述 3 个文件。真实 0.4.7 写操作纪律：破坏性或凭据类写操作仅对测试项执行并清理或验到二次确认框取消，不改真实生产服务商/IM/密钥；「关于 DS Bot 更新安装」无测试项可选，明确只验到确认框即取消，绝不实际安装或升级真实 0.4.7 服务端；证据落 .strict-spec-driven/evidence/<change>/。验收标准：1) 入口可达性扫描对 3 组 settings 模块全绿且待接线名单已移除该 3 项；2) 单测断言密码框不回显不写日志、0.4.3 回退仅按 Unknown endpoint；3) Playwright e2e 与真实 0.4.7 远端逐页留证；4) 处置表 Electron 列管理类行逐项核对通过，English 模式、无障碍与完整回归命令通过。
 depends_on:
