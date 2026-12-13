@@ -17,6 +17,9 @@ sections:
     wire-chat-interaction-and-sidechat:
       text: 在 src/renderer/pixel/ChatPanel.tsx 与 Shell.tsx 严格按 tech/dsbot-api.yaml 真实协议字段接入：1) @提及按 mentionRefs [{start,end,botId}] 在正文内联渲染（不在正文上方重复列一段）；2) 附件按钮真实选择文件并调 stage-image/stage-file 发送，受 state.imageLimits 门控（严禁假按钮调 downloadInChunks(0) 显示 ready）；3) 忙碌插话从真实 team/work 状态判定并真实调用 steer 端点（严禁凭空构造空对象或只调 send）；4) 引用摘要与 SideChatPanel.tsx/side-chat.ts（按登记的 sideChats/side-new/side-ask/side-cancel/side-close 与 btw-delete 通道真实接入）；5) 确保本条接通的 7 个文件从入口可达且不在待接线名单内。
       status: complete
+    fix-chat-botid-contract:
+      text: '修复真实 0.4.7 远端实测暴露的 chat 契约缺口：1) src/main/dsbot/consumed-endpoints.json 中 chat 的 payloadKeys 补齐 botId 并重新生成 src/main/dsbot/ipc-whitelist.generated.ts；2) src/renderer/pixel/ChatPanel.tsx 私聊拉消息改为传 { botId: targetId, sessionId: activeSessionId }（含 cursor 分页）；3) 同步更新 e2e/fake-dsh.ts（要求私聊 chat 带 botId，缺 botId 时返回 bot/not-found）与 e2e/pixel-chat-rich.spec.ts / ChatPanel.test.tsx 断言 chat 请求携带 botId。'
+      status: pending
   Testing:
     reachability-negative-tests:
       text: 新增 scripts/pixel-reachability.test.mts（锁定动态推导结果正好为 5 个入口；用临时夹具目录不改真实 src/ 测两类负样本：未列名孤儿 exit!=0 且报错点名文件、已可达仍在 PENDING_WIRING exit!=0 且报错点名文件）。apply 时必贴真实输出：接线前跑 node scripts/pixel-reachability.mts 应红且准确列出本条 7 个文件；接线后跑应绿（exit 0）。
