@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED: {}
+  MODIFIED:
+    windows-bot-chat-controls-and-cache:
+      strength: MUST
+      statement: '私聊命令栏提供向上分页（私聊以 chat {botId, cursor} 原样回传服务端游标、群聊以 room-chat {roomId, cursor} 翻页，跨分段时显示分段分隔）、停止工作（stop-member-work）、恢复（resume）、分段查看与新建分段、运行统计（run-stats）与 Bot 间消息（exchange）入口：分段入口按 DS-Bot 0.4.7 分段链列出（state.bots[].parts 只列旧分段，去掉当前会话后再加当前段），选旧分段以 chat {botId, cursor: {part: 段号}} 只读查看并可继续加载更早，选当前段回到最新，发送仍发往当前会话并回到最新段；新建分段调用 new-part {botId, sessionId}，仅在远端回 Unknown endpoint 时回退 bot-new-part，业务拒绝按服务端原因提示；不调用 0.4.7 不存在的 bot-open-part，也不以 earlier 承接 chat 游标；最近访问的聊天（LRU 容量 16）与滚动位置（容量 50）缓存在内存中，切换聊天时即时上屏并恢复位置；聊天页读到的内容另按 windows-offline-viewing 写入本地数据库供离线查看。'
+      scenarios:
+        pagination-controls-and-memory-cache:
+          - GIVEN: Bot 存在多页历史与多个分段
+          - WHEN: 用户加载更早记录、切换分段/停止/查看统计并在聊天间切换
+          - THEN: 加载更早连续翻到最早且跨段显示分段分隔；分段入口列出全部分段，选旧分段显示该段内容、选当前段回到最新；控制调用对应端点生效，切回已访问聊天立即命中内存缓存并恢复滚动位置
+        new-part-refused-shows-reason:
+          - GIVEN: 当前分段没有上下文溢出记录
+          - WHEN: 用户点新建分段
+          - THEN: 远端回 bot/refused 时显示服务端给出的原因，不回退 bot-new-part，聊天保持当前分段
+  REMOVED: {}

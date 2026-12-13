@@ -462,14 +462,6 @@ public actor MacosSessionController {
         return nil
     }
 
-    /// 向上翻页（earlier {sessionId, cursor}）；失败返回 nil。
-    public func fetchEarlier(sessionId: String, cursor: JsonValue) async -> DsbotModels.ChatPage? {
-        if case .ok(let value) = await chatPost(endpoint: "earlier", payloadJson: BotChatApi.earlierPayload(sessionId: sessionId, cursor: cursor)) {
-            return DsbotModels.decodeChatPage(value)
-        }
-        return nil
-    }
-
     /// 群聊首页或翻页（room-chat {roomId, cursor?}，macos-group-chat）；失败返回 nil。
     public func fetchRoomChatPage(roomId: String, cursor: JsonValue? = nil) async -> RoomChat.RoomPage? {
         let cursorJson = cursor.map { Json.encode($0) }

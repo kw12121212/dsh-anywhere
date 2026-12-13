@@ -200,12 +200,6 @@ public sealed class WindowsSessionController
         return res is DsbotApi.Result.Ok ok ? DsbotModels.DecodeChatPage(ok.Value) : null;
     }
 
-    public async Task<DsbotModels.ChatPage?> FetchEarlierAsync(string sessionId, DshJsonValue cursor, CancellationToken cancellationToken = default)
-    {
-        var res = await CallBotActionAsync("earlier", BotChatApi.EarlierPayload(sessionId, cursor), cancellationToken).ConfigureAwait(false);
-        return res is DsbotApi.Result.Ok ok ? DsbotModels.DecodeChatPage(ok.Value) : null;
-    }
-
     public async Task<RoomChat.RoomPage?> FetchRoomChatPageAsync(string roomId, DshJsonValue? cursor = null, CancellationToken cancellationToken = default)
     {
         var cursorJson = cursor is not null ? DshJson.Encode(cursor) : null;
