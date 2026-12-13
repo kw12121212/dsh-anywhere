@@ -80,7 +80,7 @@ risks:
   - Linux 旧包用户不会自动迁移到 dsh-office 包，需要在发布说明中提示手动安装与卸载
   - 工作流与发版脚本结构由测试锁定且改动面广，任一同步点遗漏会让 Release 中途失败
   - Windows 原生经典版的 electron-config-readonly-migration 只读扫描 %APPDATA%\DSH Anywhere\ 与 dsh-anywhere 目录：DSH Office 若写入这些目录会改变原生版首启迁移结果，须使用独立 userData 并由测试锁定
-status: proposed
+status: complete
 notes:
   - 2026-12-12 改向：Electron 产品身份由 DSH Anywhere 改为 DSH Office，三平台发布，与 Windows 与 macOS 原生经典版并存
 details: 计划变更顺序：electron-office-cutover（身份切换、删除远程网页外壳与门控、规格退役、旧配置只读导入、文档改写、处置表全表终验）→ electron-office-dist（Windows 与 macOS 打包目标、工作流、发版脚本、自托管分发）→ electron-office-about-update（本应用关于页与自更新）。三步之间不发版；发版只走 npm run release 固定入口。

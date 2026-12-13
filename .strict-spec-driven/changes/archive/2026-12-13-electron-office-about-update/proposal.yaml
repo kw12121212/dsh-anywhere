@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-about-update
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '落地 src/main/office-update.ts 与 src/main/office-update.test.ts，覆盖 https 更新源校验、latest.json office-* 条目与文件名/sha256/版本校验、credentials: omit 会话隔离、sha256 不符删临时文件及三平台安装动作映射。'
+  why:
+    - DSH Office 需要独立于远端 DS Bot 的自身关于与自更新能力：仅 https 更新源、校验 latest.json 中的 office-* 条目、流式 sha256 校验（不符即删）、请求与 harness 会话隔离不带 cookie、按平台选择安装方式。
+scope:
+  in:
+    - src/main/office-update.ts 与 src/main/office-update.test.ts
+  out:
+    - 不改动远端 DS Bot 关于页（electron-office-settings-prefs）与原生客户端自更新
+    - 不改动 main 分支、不打 tag、不发版
+unchanged_behavior:
+  - 原生经典版自更新与关于 DS Bot 页面保持独立不变
+roadmap:
+  milestone: electron-office-release
+  planned_change: electron-office-about-update
