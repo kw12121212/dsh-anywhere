@@ -164,6 +164,9 @@ export interface ChatStrings {
   mentionsLabel: string
   steerSend: string
   stagedCount: (n: number) => string
+  stageMissingId: string
+  downloadTooLarge: string
+  reasonLabels: Record<string, string>
   fileErrorLabels: Record<string, string>
 }
 
@@ -219,6 +222,17 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
     mentionsLabel: '提及',
     steerSend: '插话发送',
     stagedCount: (n) => `已暂存 ${n} 个附件`,
+    stageMissingId: '附件暂存失败：未返回附件标识',
+    downloadTooLarge: '文件超过 128 MiB 分块上限，已中止下载',
+    reasonLabels: {
+      'not-allowed': '请求被拦截或参数无效',
+      network: '网络异常，请稍后重试',
+      'server-error': '服务端处理失败',
+      'auth-expired': '会话已失效，请重新登录',
+      forbidden: '无权执行该操作',
+      refused: '远端拒绝了该请求',
+      timeout: '请求超时'
+    },
     fileErrorLabels: {
       'invalid-path': '仅允许访问 /api/file 路径',
       'cross-origin': '已拒绝跨源跳转',
@@ -281,6 +295,17 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
     mentionsLabel: 'Mentions',
     steerSend: 'Steer',
     stagedCount: (n) => `${n} attachment${n === 1 ? '' : 's'} staged`,
+    stageMissingId: 'Attachment staging failed: missing attachment ID',
+    downloadTooLarge: 'File exceeds 128 MiB chunk limit, download aborted',
+    reasonLabels: {
+      'not-allowed': 'Request blocked or invalid parameters',
+      network: 'Network error, please try again',
+      'server-error': 'Server error',
+      'auth-expired': 'Session expired, please sign in again',
+      forbidden: 'Permission denied',
+      refused: 'Request refused by remote',
+      timeout: 'Request timed out'
+    },
     fileErrorLabels: {
       'invalid-path': 'Only /api/file paths are allowed',
       'cross-origin': 'Cross-origin redirect blocked',

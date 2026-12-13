@@ -29,7 +29,10 @@ describe('聊天交互纯逻辑（electron-office-chat-interaction）', () => {
     expect(filterMentionCandidates(members, 'ping @ARC').map((m) => m.id)).toEqual(['b2'])
     expect(filterMentionCandidates(members, 'no mention')).toEqual([])
     expect(buildQuoteBlock('Room A', 'line1\nline2')).toContain('> [Room A]\n> line1\n> line2')
-    expect(canSteerWhenBusy({ work: { steered: {} } })).toBe(true)
+    expect(canSteerWhenBusy({ work: { bots: {} } })).toBe(false)
+    expect(canSteerWhenBusy({ work: { bots: { other: { status: 'working' } } } }, 'idle-bot')).toBe(false)
+    expect(canSteerWhenBusy({ work: { bots: { 'busy-bot': { status: 'working' } } } }, 'busy-bot')).toBe(true)
+    expect(canSteerWhenBusy({ work: { steered: { 'busy-bot': true } } }, 'busy-bot')).toBe(true)
     expect(canSteerWhenBusy({})).toBe(false)
   })
 

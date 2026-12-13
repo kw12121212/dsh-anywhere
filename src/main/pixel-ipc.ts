@@ -25,8 +25,11 @@ export interface PixelIpcDeps {
   fetchFile?(filePath: string): Promise<PixelFileResult>
 }
 
-// 参数值只允许 JSON 原始值或原始值数组，序列化后不超过该长度。
+// 参数值只允许 JSON 原始值或原始值数组，常规端点序列化后不超过 4096 字节；
+// stage-image / stage-file 携带 base64 附件（≤16 MiB 原始字节膨胀约 21.3 MiB），单独放宽上限。
 const MAX_PAYLOAD_LENGTH = 4096
+const MAX_STAGED_PAYLOAD_LENGTH = 24 * 1024 * 1024
+const STAGED_ENDPOINTS = new Set(['stage-image', 'stage-file'])
 const REJECTED = '拒绝来自非本地页面或参数无效的请求'
 
 export function failure(reason: FailureReason): PixelCallResult {
@@ -54,7 +57,8 @@ export function validCall(endpoint: unknown, payload: unknown): payload is Recor
       return false
     }
   }
-  return JSON.stringify(payload).length <= MAX_PAYLOAD_LENGTH
+  const limit = STAGED_ENDPOINTS.has(entry.endpoint) ? MAX_STAGED_PAYLOAD_LENGTH : MAX_PAYLOAD_LENGTH
+  return JSON.stringify(payload).length <= limit
 }
 
 export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {

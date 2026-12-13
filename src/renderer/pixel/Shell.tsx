@@ -103,7 +103,7 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
 
   const floorName = (floorId: string): string => overview.find((r) => r.floorId === floorId)?.name ?? floorId
   const currentRoom = nav.roomId === null ? null : (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === nav.roomId)
-  const currentBot = nav.roomId === null ? null : (team?.bots as { id: string; name?: string; parts?: string[] }[] | undefined)?.find((b) => b.id === nav.roomId)
+  const currentBot = nav.roomId === null ? null : (team?.bots as { id: string; name?: string; sessionId?: string; parts?: string[] }[] | undefined)?.find((b) => b.id === nav.roomId)
   const roster = useMemo(() => {
     const map = new Map<string, RosterMember>()
     for (const bot of (team?.bots as { id: string; name?: string; color?: string }[] | undefined) ?? []) {
@@ -326,21 +326,23 @@ export function Shell({ lang, platform, team, online, atlas, spec }: ShellProps)
                   lang={lang}
                   mode={currentRoom !== undefined ? 'room' : 'chat'}
                   targetId={nav.roomId}
+                  sessionId={currentBot?.sessionId}
                   title={currentRoom?.name ?? currentBot?.name ?? nav.roomId}
                   readOnly={readOnly}
                   roster={roster}
                   parts={currentBot?.parts ?? []}
                   imageLimits={decodeImageLimits(team)}
-                  busy={canSteerWhenBusy(team)}
-                  sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, nav.roomId)}
+                  busy={canSteerWhenBusy(team, nav.roomId)}
+                  sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, currentBot?.sessionId ?? nav.roomId)}
                   views={(() => {
                     const rawViews = (team as { views?: Record<string, unknown> } | null)?.views
-                    const entry = rawViews?.[nav.roomId]
+                    const sessionKey = currentBot?.sessionId ?? currentBot?.parts?.[0] ?? nav.roomId
+                    const entry = rawViews?.[sessionKey] ?? rawViews?.[nav.roomId]
                     if (!entry || typeof entry !== 'object') return []
                     const list = Array.isArray(entry) ? entry : [entry]
                     return list
                       .filter((v): v is { id?: string; title?: string; view: unknown } => typeof v === 'object' && v !== null && 'view' in v)
-                      .map((v, idx) => ({ id: v.id ?? `${nav.roomId}-v-${idx}`, title: v.title, view: v.view }))
+                      .map((v, idx) => ({ id: v.id ?? `${sessionKey}-v-${idx}`, title: v.title, view: v.view }))
                   })()}
                 />
               )}

@@ -95,7 +95,7 @@ async function openPixelChat(options: {
     teamBase.imageLimits = { maxBytes: 16 * 1024 * 1024, maxFileBytes: 64 * 1024 * 1024, maxImagesPerMessage: 8 }
   }
   if (options.withBusyWork) {
-    teamBase.work = { bots: { 'bot-1': { status: 'working' } } }
+    teamBase.work = { bots: { 'bot-1': { status: 'working' }, 'room-1': { status: 'working' } } }
   }
   fake.setTeam(teamBase as unknown as Parameters<FakeDsh['setTeam']>[0])
   if (options.chatResponse) {
@@ -273,25 +273,110 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协
     expect(session.fake.apiRequests.some((r) => r.endpoint === 'btw-delete')).toBe(true)
   })
 
-  test('⑬ 仅图标按钮带中文 aria-label、真实附件 stage-file 与真实忙碌插话 steer', async () => {
+  test('⑬ 仅图标按钮带中文 aria-label、大于 4 KB 附件参数键与 images/files 分流、真实忙碌插话 steer', async () => {
     const attach = session.page.getByTestId('chat-attach-btn')
     await expect(attach).toBeVisible()
     await expect(attach).toHaveAttribute('aria-label', '添加附件')
     await attach.focus()
-    // 真实选择文件触发 stage-file
+    // 大于 4 KB 的普通文件（8 KB）触发 stage-file，断言精确参数键 {name, data}
     await session.page.getByTestId('chat-file-input').setInputFiles({
-      name: 'note.txt',
+      name: 'big-note.txt',
       mimeType: 'text/plain',
-      buffer: Buffer.from('hello')
+      buffer: Buffer.alloc(8 * 1024, 0x61)
     })
     await expect(session.page.getByTestId('chat-staged-status')).toContainText('1')
-    expect(session.fake.apiRequests.some((r) => r.endpoint === 'stage-file')).toBe(true)
+    const fileReq = session.fake.apiRequests.find((r) => r.endpoint === 'stage-file')
+    expect(fileReq).toBeDefined()
+    expect(Object.keys(fileReq?.payload ?? {}).sort()).toEqual(['data', 'name'])
+
+    // 大于 4 KB 的图片（8 KB）触发 stage-image，断言精确参数键 {data, mediaType, name}
+    await session.page.getByTestId('chat-file-input').setInputFiles({
+      name: 'big-pic.png',
+      mimeType: 'image/png',
+      buffer: Buffer.alloc(8 * 1024, 0x89)
+    })
+    await expect(session.page.getByTestId('chat-staged-status')).toContainText('2')
+    const imgReq = session.fake.apiRequests.find((r) => r.endpoint === 'stage-image')
+    expect(imgReq).toBeDefined()
+    expect(Object.keys(imgReq?.payload ?? {}).sort()).toEqual(['data', 'mediaType', 'name'])
 
     // 真实忙碌插话触发 steer
     await session.page.getByTestId('chat-input').fill('urgent steer')
     await session.page.getByTestId('chat-send-btn').click()
     await expect.poll(() => session.fake.apiRequests.some((r) => r.endpoint === 'steer')).toBe(true)
   })
+})
+
+test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且私聊 show_view 按 sessionId 显示', async () => {
+  const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-office-chat-rich-dm-'))
+  const fake = new FakeDsh()
+  await fake.start()
+  const team = {
+    bots: [{ id: 'bot-idle', name: 'IdleBot', color: 'green', sessionId: 'sess-idle-1', parts: ['sess-idle-1'] }],
+    rooms: [{ id: 'room-idle', name: 'Idle Room', sectionId: 'sec-1', members: ['bot-idle'] }],
+    sections: [{ id: 'sec-1', name: 'Floor 1' }],
+    agents: [],
+    // 只有其他 Bot 在忙，当前 bot-idle 空闲
+    work: { bots: { 'other-bot': { status: 'working' } } },
+    imageLimits: { maxBytes: 16 * 1024 * 1024, maxFileBytes: 64 * 1024 * 1024, maxImagesPerMessage: 8 },
+    views: {
+      'sess-idle-1': {
+        id: 'dm-view-1',
+        title: 'DM Metric',
+        view: { type: 'metric', label: 'Score', value: '99' }
+      }
+    }
+  }
+  fake.setTeam(team as unknown as Parameters<FakeDsh['setTeam']>[0])
+  fake.setChatResponse({ items: [], cursor: null })
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) {
+    if (v !== undefined && k !== 'ELECTRON_RENDERER_URL') env[k] = v
+  }
+  const app = await electron.launch({ args: ['.', PIXEL_ARG, `--user-data-dir=${userDataDir}`], env })
+  try {
+    const findWin = async (match: (url: string) => boolean): Promise<Page> => {
+      let found: Page | undefined
+      await expect.poll(() => ((found = app.windows().find((p) => match(p.url()))), found !== undefined)).toBe(true)
+      return found as Page
+    }
+    const page = await findWin((url) => url === PIXEL_URL)
+    await page.waitForLoadState('domcontentloaded')
+    await page.locator('button').first().click()
+    const settings = await findWin((url) => url.includes('view=settings'))
+    await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
+    await settings.locator('#save').click()
+    await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online')
+    // 进入群再点成员进入私聊
+    await page.getByTestId('room-cell').first().click()
+    await page.locator('.pixel-floor__members button').first().click()
+    // 私聊按 sessionId 正确渲染 show_view
+    await expect(page.locator('[data-view-type="metric"]')).toContainText('99')
+    // 会话键与 Bot 键各归各位：chat 负载用 sessionId，run-stats 的 botId 仍是 Bot id（不得被 sessionId 顶替）
+    const chatSessions = fake.apiRequests.filter((r) => r.endpoint === 'chat').map((r) => r.payload?.sessionId)
+    expect(chatSessions.length).toBeGreaterThan(0)
+    // 切进私聊后不得再用群/上一个会话的 id 发 chat 请求
+    expect(chatSessions.every((sid) => sid === 'sess-idle-1')).toBe(true)
+    await page.getByTestId('chat-stats-btn').click()
+    await expect.poll(() => fake.apiRequests.some((r) => r.endpoint === 'run-stats')).toBe(true)
+    expect(fake.apiRequests.find((r) => r.endpoint === 'run-stats')?.payload?.botId).toBe('bot-idle')
+    // 暂存 1 图片 + 1 文件后发送，空闲 Bot 走 send 且 images/files 分流
+    await page.getByTestId('chat-file-input').setInputFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.alloc(6 * 1024, 1) })
+    await expect(page.getByTestId('chat-staged-status')).toContainText('1')
+    await page.getByTestId('chat-file-input').setInputFiles({ name: 'b.txt', mimeType: 'text/plain', buffer: Buffer.alloc(6 * 1024, 2) })
+    await expect(page.getByTestId('chat-staged-status')).toContainText('2')
+    await page.getByTestId('chat-input').fill('hello idle')
+    await page.getByTestId('chat-send-btn').click()
+    await expect.poll(() => fake.apiRequests.some((r) => r.endpoint === 'send')).toBe(true)
+    const sendReq = fake.apiRequests.find((r) => r.endpoint === 'send')
+    expect(sendReq?.payload?.images).toEqual(['img-staged-1'])
+    expect(sendReq?.payload?.files).toEqual(['file-staged-1'])
+    expect(fake.apiRequests.some((r) => r.endpoint === 'steer')).toBe(false)
+  } finally {
+    await app.close()
+    await fake.stop()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
 })
 
 test('⑦ state.imageLimits 缺失时不显示附件入口', async () => {

@@ -73,6 +73,9 @@ describe('validCall（dsbot-ipc-generated-whitelist）', () => {
     expect(validCall('hello', { api: [[1]] })).toBe(false)
     expect(validCall('state', { since: Number.NaN })).toBe(false)
     expect(validCall('state', { live: 'x'.repeat(5000) })).toBe(false)
+    // stage-file / stage-image 允许 >4 KB 的 base64 负载
+    expect(validCall('stage-file', { name: 'big.bin', data: 'A'.repeat(8000) })).toBe(true)
+    expect(validCall('stage-image', { mediaType: 'image/png', data: 'A'.repeat(8000), name: 'big.png' })).toBe(true)
   })
 
   it('白名单只来自生成文件，每项都有登记规则', () => {

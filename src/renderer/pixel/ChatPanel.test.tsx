@@ -99,4 +99,53 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     await flush()
     expect(document.body.querySelector('[data-testid="chat-exchange-drawer"]')?.textContent).toContain('A → B')
   })
+
+  it('English 模式按 reason 显示英文错误（不泄露主进程中文哨兵）且大文件超 256 块报错不保存', async () => {
+    const mockCall = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'chat') {
+        return {
+          ok: true,
+          value: {
+            sessionId: 'b1',
+            items: [
+              {
+                id: 'm-err',
+                kind: 'bot',
+                botId: 'b1',
+                text: 'file and img',
+                imageRefs: [{ attachmentId: 'att-bad', mime: 'image/png' }],
+                files: [{ name: 'huge.bin', sessionId: 'b1', seq: 1, index: 0 }]
+              }
+            ],
+            cursor: null
+          }
+        }
+      }
+      if (endpoint === 'image') {
+        return { ok: false, reason: 'server-error', error: '主进程固定中文哨兵错误' }
+      }
+      if (endpoint === 'file-download') {
+        return { ok: true, value: { bytes: 'AA==', mime: 'application/octet-stream', version: 'v1', nextOffset: 1, done: false } }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} />, document.body)
+    await flush()
+
+    // English 模式错误提示无中文
+    ;(document.body.querySelector('[data-testid="chat-load-image-btn"]') as HTMLButtonElement).click()
+    await flush()
+    const errText = document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent ?? ''
+    expect(errText).toBe('Server error')
+    expect(errText).not.toMatch(/[\u4e00-\u9fff]/)
+
+    // 超过 256 块仍未 done：显式报错且不触发保存（无 download-status）
+    ;(document.body.querySelector('[data-testid="chat-file-download-btn"]') as HTMLButtonElement).click()
+    await new Promise((r) => setTimeout(r, 40))
+    const errText2 = document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent ?? ''
+    expect(errText2).toContain('128 MiB')
+    expect(document.body.querySelector('[data-testid="chat-download-status"]')).toBeNull()
+  })
 })

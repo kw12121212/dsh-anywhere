@@ -19,6 +19,7 @@ export interface ApiRecord {
   method: string
   path: string
   endpoint: string | null
+  payload?: Record<string, unknown>
   origin: string | undefined
   host: string | undefined
   lastEventId: string | undefined
@@ -255,6 +256,9 @@ export class FakeDsh {
         // 非 JSON 信封按未知端点处理。
       }
       record.endpoint = typeof envelope.endpoint === 'string' ? envelope.endpoint : null
+      if (envelope.payload && typeof envelope.payload === 'object') {
+        record.payload = envelope.payload as Record<string, unknown>
+      }
       this.apiRequests.push(record)
       res.writeHead(200, { 'Content-Type': 'application/json' })
       res.end(JSON.stringify(this.answer(record.endpoint, envelope.payload)))
@@ -319,8 +323,14 @@ export class FakeDsh {
         }
       }
     }
-    if (endpoint === 'stage-image' || endpoint === 'stage-file') {
-      return { ok: true, value: { id: 'staged-1' } }
+    if (endpoint === 'stage-image') {
+      return { ok: true, value: { id: 'img-staged-1' } }
+    }
+    if (endpoint === 'stage-file') {
+      return { ok: true, value: { id: 'file-staged-1' } }
+    }
+    if (endpoint === 'send') {
+      return { ok: true, value: { ok: true } }
     }
     if (endpoint === 'steer') {
       return { ok: true, value: { ok: true } }

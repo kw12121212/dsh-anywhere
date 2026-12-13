@@ -86,10 +86,20 @@ export function buildQuoteBlock(sourceTitle: string, excerpt: string): string {
   return `> [${sourceTitle}]\n${quoted}\n\n`
 }
 
-/** 忙碌时排队插话门控：按 live.work.steered 或 live.work.bots 字段存在判定。 */
-export function canSteerWhenBusy(live: unknown): boolean {
+/** 忙碌时排队插话门控：按当前目标在 live.work.bots / live.work.steered 中是否真正在忙判定。 */
+export function canSteerWhenBusy(live: unknown, targetId?: string): boolean {
   const work = asObj(asObj(live)?.work)
-  return work !== null && (asObj(work.steered) !== null || asObj(work.bots) !== null)
+  if (work === null) return false
+  const bots = asObj(work.bots)
+  const steered = asObj(work.steered)
+  if (targetId !== undefined) {
+    const botWork = bots?.[targetId]
+    const steeredWork = steered?.[targetId]
+    const botBusy = botWork !== undefined && botWork !== null && botWork !== false
+    const steeredBusy = steeredWork !== undefined && steeredWork !== null && steeredWork !== false
+    return botBusy || steeredBusy
+  }
+  return (bots !== null && Object.keys(bots).length > 0) || (steered !== null && Object.keys(steered).length > 0)
 }
 
 /** 解码 state.imageLimits；缺失时返回 null（调用方据此隐藏附件入口）。 */

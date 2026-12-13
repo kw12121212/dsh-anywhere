@@ -84,6 +84,8 @@ export interface ChatPanelProps {
   lang: Lang
   mode: ChatMode
   targetId: string
+  /** 私聊当前分段的真实会话 id；缺省时沿用 targetId。targetId 始终是 Bot/群 id（new-part、run-stats 的 botId 与 room 负载的 roomId）。 */
+  sessionId?: string
   title: string
   readOnly: boolean
   roster: ReadonlyMap<string, RosterMember>
@@ -106,6 +108,7 @@ export function ChatPanel({
   lang,
   mode,
   targetId,
+  sessionId,
   title,
   readOnly,
   roster,
@@ -117,16 +120,24 @@ export function ChatPanel({
 }: ChatPanelProps): preact.JSX.Element {
   const s = CHAT_STRINGS[lang]
   const sideS = SIDE_CHAT_STRINGS[lang]
-  const [activeSessionId, setActiveSessionId] = useState(targetId)
+  // 当前会话 id 在渲染期同步派生：分段切换的本地覆盖与会话键绑定，键一变即自动失效，
+  // 避免切会话时靠 effect 重置 state 而让同轮提交的拉取 effect 读到旧 sessionId 发出错误请求。
+  const sessionKey = `${mode}:${targetId}:${sessionId ?? ''}`
+  const [partOverride, setPartOverride] = useState<{ key: string; sid: string } | null>(null)
+  const activeSessionId =
+    partOverride !== null && partOverride.key === sessionKey ? partOverride.sid : (sessionId ?? targetId)
+  const setActiveSessionId = (sid: string): void => setPartOverride({ key: sessionKey, sid: sid === '' ? (sessionId ?? targetId) : sid })
   const [downloadStatus, setDownloadStatus] = useState<string | null>(null)
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
-  const [stagedAttachments, setStagedAttachments] = useState<readonly string[]>([])
+  const [stagedImages, setStagedImages] = useState<readonly string[]>([])
+  const [stagedFiles, setStagedFiles] = useState<readonly string[]>([])
   const [items, setItems] = useState<readonly ChatItem[]>([])
   const [richMeta, setRichMeta] = useState<ReadonlyMap<string, RichItemMeta>>(new Map())
   const [loadedImages, setLoadedImages] = useState<ReadonlyMap<string, string>>(new Map())
   const [btwCards, setBtwCards] = useState<readonly BtwCard[]>([])
   const [cursor, setCursor] = useState<unknown | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
+  const errorForReason = (reason?: string): string => (reason && s.reasonLabels[reason]) || s.unknownError
   const [outbox, setOutbox] = useState<readonly OutboxEntry[]>([])
   const [draft, setDraft] = useState('')
   const [atBottom, setAtBottom] = useState(true)
@@ -139,7 +150,6 @@ export function ChatPanel({
   const prevLenRef = useRef(0)
 
   useEffect(() => {
-    setActiveSessionId(targetId)
     setItems([])
     setCursor(null)
     setOutbox([])
@@ -147,7 +157,7 @@ export function ChatPanel({
     setDrawer('none')
     tipRef.current = null
     prevLenRef.current = 0
-  }, [targetId, mode])
+  }, [targetId, sessionId, mode])
 
   const loadLatest = async (useTip: boolean): Promise<void> => {
     const call = window.dshPixel?.call
@@ -225,8 +235,8 @@ export function ChatPanel({
         setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxAwaiting(e) : e)))
         void loadLatest(mode === 'room')
       } else {
-        setErrorBanner(res.error ?? res.reason ?? s.unknownError)
-        setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, res.error ?? res.reason ?? 'error') : e)))
+        setErrorBanner(errorForReason(res.reason))
+        setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, res.reason ?? 'error') : e)))
       }
       return
     }
@@ -234,9 +244,13 @@ export function ChatPanel({
       mode === 'room'
         ? { roomId: targetId, text: entry.text, requestId: entry.requestId }
         : { sessionId: activeSessionId, text: entry.text, requestId: entry.requestId }
-    if (stagedAttachments.length > 0) {
-      payload.files = [...stagedAttachments]
-      setStagedAttachments([])
+    if (stagedImages.length > 0) {
+      payload.images = [...stagedImages]
+      setStagedImages([])
+    }
+    if (stagedFiles.length > 0) {
+      payload.files = [...stagedFiles]
+      setStagedFiles([])
     }
     const res = await call('send', payload)
     if (res.ok) {
@@ -480,7 +494,7 @@ export function ChatPanel({
                       setErrorBanner(null)
                       const res = await window.dshPixel?.call('image', { attachmentId: firstImage.attachmentId })
                       if (!res?.ok) {
-                        setErrorBanner(res?.error ?? res?.reason ?? s.fileErrorLabels.network)
+                        setErrorBanner(errorForReason(res?.reason))
                         return
                       }
                       const val = res.value as { mime?: string; data?: string } | undefined
@@ -523,7 +537,7 @@ export function ChatPanel({
                         if (version !== undefined) payload.version = version
                         const res = await call('file-download', payload)
                         if (!res.ok) {
-                          setErrorBanner(res.error ?? res.reason ?? s.fileErrorLabels.network)
+                          setErrorBanner(errorForReason(res.reason))
                           return
                         }
                         const val = res.value as {
@@ -537,7 +551,12 @@ export function ChatPanel({
                         if (val.version) version = val.version
                         if (val.bytes) parts.push(base64ToBytes(val.bytes))
                         offset = typeof val.nextOffset === 'number' ? val.nextOffset : offset
-                        done = val.done === true || parts.length >= 256
+                        if (val.done === true) {
+                          done = true
+                        } else if (parts.length >= 256) {
+                          setErrorBanner(s.downloadTooLarge)
+                          return
+                        }
                       }
                       const total = parts.reduce((sum, p) => sum + p.length, 0)
                       const merged = new Uint8Array(total)
@@ -643,14 +662,23 @@ export function ChatPanel({
                 const b64 = bytesToBase64(bytes)
                 const isImg = file.type.startsWith('image/')
                 const res = isImg
-                  ? await call('stage-image', { dataUrl: `data:${file.type};base64,${b64}`, name: file.name })
-                  : await call('stage-file', { dataBase64: b64, name: file.name, mediaType: file.type || 'application/octet-stream' })
+                  ? await call('stage-image', { mediaType: file.type, data: b64, name: file.name })
+                  : await call('stage-file', { name: file.name, data: b64 })
                 if (!res.ok) {
-                  setErrorBanner(res.error ?? res.reason ?? s.fileErrorLabels.network)
+                  setErrorBanner(errorForReason(res.reason))
                   return
                 }
-                const id = (res.value as { id?: string; attachmentId?: string } | undefined)?.id ?? file.name
-                setStagedAttachments((prev) => [...prev, id])
+                const val = res.value as { id?: string; attachmentId?: string } | undefined
+                const id = val?.id ?? val?.attachmentId
+                if (!id) {
+                  setErrorBanner(s.stageMissingId)
+                  return
+                }
+                if (isImg) {
+                  setStagedImages((prev) => [...prev, id])
+                } else {
+                  setStagedFiles((prev) => [...prev, id])
+                }
               }}
             />
             <button
@@ -663,8 +691,8 @@ export function ChatPanel({
             </button>
           </>
         )}
-        {stagedAttachments.length > 0 && (
-          <span data-testid="chat-staged-status">{s.stagedCount(stagedAttachments.length)}</span>
+        {stagedImages.length + stagedFiles.length > 0 && (
+          <span data-testid="chat-staged-status">{s.stagedCount(stagedImages.length + stagedFiles.length)}</span>
         )}
         <button
           type="submit"
