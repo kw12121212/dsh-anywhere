@@ -578,6 +578,7 @@ if (app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(buildMenuTemplate({ reload: () => void pixelConnection?.start(), openSettings, showAbout }))
     )
+    createMainWindow()
     // 构造默认不启动的经典外壳控制器：保证恢复模块从入口静态可达（零新增孤儿），且默认启动行为不变。
     classicShell = new ClassicShell({
       host: {
@@ -592,7 +593,7 @@ if (app.requestSingleInstanceLock()) {
         removeChildView: (view) => mainWindow?.contentView.removeChildView(view),
         focusLocal: () => mainWindow?.webContents.focus(),
         onResize: (fit) => mainWindow?.on('resize', fit),
-        onClosed: (dispose) => app.once('will-quit', dispose)
+        onClosed: (dispose) => mainWindow?.once('closed', dispose)
       },
       loadConfig: () => loadConfig(join(app.getPath('userData'), CONFIG_FILE_NAME)),
       fromPartition: (partition) => session.fromPartition(partition),
@@ -602,7 +603,6 @@ if (app.requestSingleInstanceLock()) {
       requestFactory: (target, sessionObj) =>
         net.request({ url: target, session: sessionObj, redirect: 'manual', useSessionCookies: false }) as never
     })
-    createMainWindow()
   })
 } else {
   app.quit()

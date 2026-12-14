@@ -3,16 +3,14 @@ import type { Session, WebContentsView } from 'electron'
 import type { ConfigLoad } from './config'
 import { ClassicShell } from './classic-shell'
 import type { ClassicShellHost } from './classic-shell'
-import type { ProbeRequest, ProbeResult } from './probe'
+import type { ProbeRequest } from './probe'
 import type { LocalState } from './view-state'
 
 // 可控的假 Electron 运行时：记录每次调用，探测由测试决定何时完成。
 function fakeRuntime(config: ConfigLoad) {
   const log: string[] = []
-  const permissionRequests: string[] = []
-  const permissionChecks: string[] = []
   const probes: { url: string; respond: () => void }[] = []
-  const localStates: unknown[] = []
+  const localStates: LocalState[] = []
   const loaded: string[] = []
   const attachedHandlers: Record<string, ((...args: unknown[]) => void)[]> = {}
 
@@ -155,6 +153,7 @@ describe('ClassicShell（electron-classic-shell-restore）', () => {
     r.shell.start()
     const opening = r.shell.open()
     expect(r.localStates).toEqual([{ view: 'connecting' }])
+    expect(r.log).toContain('host.focusLocal')
     expect(r.host.children).toHaveLength(0)
     expect(r.probes).toHaveLength(1)
     expect(r.probes[0]?.url).toBe('https://dsh.example.test/')
@@ -197,18 +196,27 @@ describe('ClassicShell（electron-classic-shell-restore）', () => {
     listener({}, -102, 'net::ERR_CONNECTION_REFUSED', 'https://dsh.example.test/', true)
     expect(r.host.children).toHaveLength(0)
     expect(r.localStates.at(-1)).toEqual({ view: 'error', url: 'https://dsh.example.test/', reason: 'refused' })
+    expect(r.log).toContain('host.focusLocal')
   })
 
   it('dispose 后再 open / openRemote / 晚到的探测结果均无副作用', async () => {
     const r = fakeRuntime(saved)
     r.shell.start()
+    const pending = r.shell.open()
+    expect(r.probes).toHaveLength(1)
     r.host.closed()
     expect(r.shell.isDisposed).toBe(true)
     expect(r.log).toContain('wc.close')
-    const before = r.log.length
+    const afterDispose = r.log.length
+    r.probes[0]?.respond()
+    await pending
+    expect(r.host.children).toHaveLength(0)
+    expect(r.loaded).toEqual([])
+    expect(r.shell.currentMode).toBe('idle')
+    expect(r.log.length).toBe(afterDispose)
     await r.shell.open()
     r.shell.openRemote('https://dsh.example.test/?token=x')
-    expect(r.log.length).toBe(before)
+    expect(r.log.length).toBe(afterDispose)
     expect(r.shell.currentMode).toBe('idle')
     expect(r.shell.showsHarness).toBe(false)
   })
@@ -222,14 +230,22 @@ describe('ClassicShell（electron-classic-shell-restore）', () => {
     expect(
       r.shell.shouldReloadAfterSettingsSave({ previous: saved, clean: 'https://other.example.test/', trimmedInput: 'https://other.example.test/', mainShowsHarness: false })
     ).toBe(true)
+    // showsHarness === true 且保存同地址无 token 时不需要重开远程
+    r.shell.start()
+    r.shell.openRemote(saved.url)
+    expect(r.shell.showsHarness).toBe(true)
+    expect(
+      r.shell.shouldReloadAfterSettingsSave({ previous: saved, clean: saved.url, trimmedInput: saved.url, mainShowsHarness: false })
+    ).toBe(false)
   })
 
   it('classifyOpen 在无 harness 时一律 ignore，有 harness 时按同源判定', () => {
     const r = fakeRuntime(saved)
     expect(r.shell.classifyOpen('https://dsh.example.test/x')).toBe('ignore')
+    r.shell.start()
+    r.shell.openRemote(saved.url)
+    expect(r.shell.classifyOpen('https://dsh.example.test/x')).toBe('stay')
+    expect(r.shell.classifyOpen('https://other.example.test/x')).toBe('external')
+    expect(r.shell.classifyOpen('javascript:alert(1)')).toBe('ignore')
   })
 })
-
-// LocalState 类型从 view-state 导入并由控制器 onLocalState 透传（确保类型可用、不产生孤儿）。
-const _state: LocalState = { view: 'connecting' }
-void _state

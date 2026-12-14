@@ -14,6 +14,7 @@ import { attachRemoteView } from './remote-view'
 import { shouldOpenRemoteAfterSettingsSave } from './settings-policy'
 import type { SettingsSaveInput } from './settings-policy'
 import { SESSION_PARTITION } from './session'
+import type { LocalState } from './view-state'
 import { createRemoteViewOptions } from './window'
 
 // 控制器宿主窗口与 Electron 能力的最小抽象，便于单测注入。
@@ -39,7 +40,7 @@ export interface ClassicShellDeps {
   // 探测请求工厂：单测注入假的 RequestFactory；运行时由装配处注入 Electron net.request 工厂。
   requestFactory?: (target: string, sessionObj: Session) => ProbeRequest
   // 本地状态通报：经典模式下由本地页面渲染；本条默认 pixel 模式下仅记录，不触达像素页。
-  onLocalState?(state: unknown): void
+  onLocalState?(state: LocalState): void
 }
 
 export type ClassicShellMode = 'idle' | 'remote' | 'local'
@@ -158,7 +159,7 @@ export class ClassicShell {
     view.setBounds({ x: 0, y: 0, width, height })
   }
 
-  private showLocal(state: unknown): void {
+  private showLocal(state: LocalState): void {
     if (this.disposed) {
       return
     }
@@ -169,6 +170,7 @@ export class ClassicShell {
     }
     this.mode = 'local'
     this.deps.onLocalState?.(state)
+    this.deps.host.focusLocal()
   }
 
   private showRemote(url: string): void {
