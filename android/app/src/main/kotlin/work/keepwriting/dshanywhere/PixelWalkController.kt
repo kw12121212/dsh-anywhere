@@ -52,10 +52,12 @@ class PixelWalkController {
             }
         }
         var openIdx = 0
-        actors = entries.mapIndexed { idx, entry ->
+        val botEntries = entries.filter { it.kind == TeamHome.Entry.Kind.BOT }
+        actors = botEntries.mapIndexedNotNull { idx, entry ->
             val seat = seatByBot[entry.id]
                 ?: layout.openAreaSeat(openIdx++)
-                ?: PixelGridPoint(1.coerceAtMost(layout.width - 1), 1.coerceAtMost(layout.height - 1))
+                ?: return@mapIndexedNotNull null
+            if (!layout.isWalkable(seat.x, seat.y)) return@mapIndexedNotNull null
             val status = PixelStatusMapper.map(
                 hasPending = entry.pendingKinds.isNotEmpty(),
                 busy = entry.working

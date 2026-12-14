@@ -408,11 +408,14 @@ fun PixelOfficeScreen(
                             rooms = listOf(PixelRoomInput(level.roomId, members.map { it.id }.ifEmpty { listOf(level.roomId) })),
                             openSeatCount = 0
                         ).rooms.first()
-                    val roomActors = walkController.actors.filter { a ->
-                        members.any { it.id == a.id }
-                    }.ifEmpty {
-                        roomBox.seats.mapIndexed { idx, seat ->
-                            val m = members.getOrNull(idx)
+                    val walkById = walkController.actors.associateBy { it.id }
+                    val memberById = members.associateBy { it.id }
+                    val roomActors = roomBox.seats.map { seat ->
+                        val existing = walkById[seat.botId]
+                        if (existing != null) {
+                            existing
+                        } else {
+                            val m = memberById[seat.botId]
                             PixelActorState(
                                 id = seat.botId,
                                 name = m?.name ?: seat.botId,
