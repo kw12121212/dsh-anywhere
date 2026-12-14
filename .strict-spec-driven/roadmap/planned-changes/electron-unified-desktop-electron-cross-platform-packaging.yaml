@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-cross-platform-packaging
+  milestone: electron-unified-desktop
+status: planned
+summary: Linux / Windows / macOS 三平台统一由 Electron（electron-builder）打包、工作流对齐与 latest.json 同步
+details: 扩展 electron-builder.yml、scripts/dist.mts、.github/workflows/package.yml 与 release.yml、scripts/release.mts 及 packaging.yaml，使三平台桌面安装包全部由 Electron 产出并覆盖 latest.json 与 verify-cross；通过 actionlint、workflows.test.mts、release.test.mts 与 Linux 本地实包冒烟验证（此阶段暂不删 windows/ 与 macos/）；保证 android/ 零改动。
+depends_on:
+  - electron-mode-switcher

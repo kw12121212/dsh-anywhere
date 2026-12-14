@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-classic-shell-restore
+  milestone: electron-unified-desktop
+status: planned
+summary: 恢复 Electron 远程经典外壳（remote-view、导航守卫、加载失败页与权限拦截）并与像素办公室安全隔离共存
+details: 从 git 历史（cutover 前）恢复远程经典外壳核心模块（remote-view、navigation-policy、navigator、probe、permissions 等）及对应单测；恢复 load-failure.yaml 与 navigation-scope.yaml 主 specs；在 electron-layout-security.yaml 明确双模式安全隔离（远程经典页独立会话分区，像素页维持零 Cookie/零 token 与封闭 preload）；保证 android/ 零改动。
+depends_on: []

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-mode-switcher
+  milestone: electron-unified-desktop
+status: planned
+summary: 在 Electron 内实现经典版与像素游戏版开关切换、模式持久化、不重登录切换及双界面交付规范
+details: 新增界面模式持久化配置（pixel / classic），在设置页与顶栏/菜单提供一键切换；切换时不重登录、不丢失配置与离线队列；更新 main-window.yaml、pixel-office.yaml、settings-window.yaml、session-auth.yaml 落双界面交付规则（参考 Android 双界面规则）；补齐 Playwright e2e 与真实 0.4.7 远端双向切换取证；保证 android/ 零改动。
+depends_on:
+  - electron-classic-shell-restore
