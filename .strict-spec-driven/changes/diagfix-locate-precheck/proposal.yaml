@@ -35,4 +35,4 @@ unchanged_behavior:
   - |
     selectIssue 签名不变；无仓库（repo 为空）的既有单测与全部 20 处调用点行为不变，不打 Unlocatable 标
   - |
-    真冷却期内（第 1 到 6 天）未选中的簇保留 not-attempted 且 VerdictAt 不漂移；cooldown_repro_test.go 六条原样通过
+    真冷却期内（第 1 到 6 天）未选中的簇保留 not-attempted 且 VerdictAt 不漂移；cooldown_repro_test.go 的 5 条测试原样通过

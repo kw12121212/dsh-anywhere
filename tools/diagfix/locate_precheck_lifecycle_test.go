@@ -66,8 +66,9 @@ func TestSelectedButLocateFailsStillNotAttempted(t *testing.T) {
 	if cs == nil || cs.LastVerdict != "not-attempted" {
 		t.Fatalf("真选中且定位失败应写 not-attempted，实际 %+v", cs)
 	}
-	if !strings.HasPrefix(cs.VerdictAt, today) {
-		t.Errorf("not-attempted 的 verdict_at 应为今日，实际 %s", cs.VerdictAt)
+	// verdict_at 是 UTC 的 RFC3339 时刻，不能拿本地日期做前缀比对（北京时间 00:00–07:59 跨 UTC 日界必败）
+	if vat, err := time.Parse(time.RFC3339, cs.VerdictAt); err != nil || vat.Before(now0.Add(-2*time.Second)) || vat.After(time.Now().Add(2*time.Second)) {
+		t.Errorf("not-attempted 的 verdict_at 应为本轮写入时刻（now0=%s），实际 %s", now0.UTC().Format(time.RFC3339), cs.VerdictAt)
 	}
 	wantAt := cs.VerdictAt
 	rep := readJSONFile(t, filepath.Join(dir, "reports", today, "report.json"))
