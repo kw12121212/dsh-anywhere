@@ -8,20 +8,28 @@ spec:
 requirements:
   start-harness-when-configured:
     strength: MUST
-    statement: 当本机已保存合法 harness 地址时，启动 Electron 客户端后主窗口无条件直接加载像素办公室，由主进程经 persist:dsh 会话分区连接 harness；不再加载远程网页视图。
+    statement: Electron 桌面端默认界面模式为像素办公室（无 ui-mode.json 或内容非法时回退 pixel）；启动时及 macOS 无主窗 activate 时按持久化界面模式创建主窗口：pixel 模式加载像素办公室并由主进程经 persist:dsh 连接 harness；classic 模式加载经典本地壳并经经典外壳控制器探测后打开共享 persist:dsh 的无 preload 远程 WebContentsView。
     scenarios:
-      pixel-main-configured:
-        - GIVEN: 本机已保存合法 harness 地址
-        - WHEN: 用户不带 --dsh-pixel-office 参数启动应用
-        - THEN: 主窗口直接显示像素办公室并由主进程建立连接
+      pixel-main-default:
+        - GIVEN: 本机无 ui-mode.json（或 ui-mode.json 内容损坏）且已保存合法 harness 地址
+        - WHEN: 用户启动 Electron 应用
+        - THEN: 主窗口默认显示像素办公室并由主进程建立连接，不修改 config.json
+      classic-main-persisted:
+        - GIVEN: 本机已持久化界面模式为 classic 且已保存合法 harness 地址
+        - WHEN: 用户启动 Electron 应用
+        - THEN: 主窗口以经典外壳打开远程 harness 视图且复用 persist:dsh 会话
   reload-menu:
     strength: MUST
-    statement: 视图菜单的「重新加载」项在像素办公室主窗口下触发主进程连接重试（refresh/retry），不重载远程网页。
+    statement: 视图菜单的「重新加载」（CmdOrCtrl+R）按当前活跃界面模式分发：像素模式下触发主进程连接重试，经典模式下触发经典外壳控制器重新探测并打开已保存 harness 地址，均不使用 Chromium 默认 reload。
     scenarios:
-      reload-triggers-retry:
+      reload-in-pixel:
         - GIVEN: 用户在像素办公室主窗口
         - WHEN: 触发视图菜单的重新加载或快捷键 CmdOrCtrl+R
         - THEN: 主进程执行像素连接重试
+      reload-in-classic:
+        - GIVEN: 用户在经典模式主窗口
+        - WHEN: 触发视图菜单的重新加载或快捷键 CmdOrCtrl+R
+        - THEN: 主进程经经典外壳控制器重新探测并加载已保存地址
   menu-labels-chinese:
     strength: MUST
     statement: 应用菜单中由应用提供的菜单与菜单项使用中文标签（macOS 应用菜单中的系统项除外）：Windows/Linux 菜单栏为“文件”“编辑”“视图”，macOS 在应用菜单之后为“编辑”“视图”“窗口”；“编辑”菜单包含撤销、重做、剪切、复制、粘贴、删除、全选（macOS 另有粘贴并匹配样式与语音），macOS “窗口”菜单包含最小化、缩放、前置全部窗口；各项保留系统原有的编辑与窗口行为及快捷键。
@@ -38,3 +46,11 @@ requirements:
         - GIVEN: 在 macOS 上启动应用
         - WHEN: 查看菜单栏并展开“编辑”与“窗口”菜单
         - THEN: 应用菜单之后依次显示“编辑”“视图”“窗口”，“编辑”菜单项与“窗口”菜单项均为中文
+  view-menu-mode-switch:
+    strength: MUST
+    statement: 应用顶栏「视图」菜单提供「像素办公室」与「经典版」单选切换项（勾选状态与当前模式一致）以及「切换经典/像素模式」（快捷键 CmdOrCtrl+Shift+O，不与像素办公室或系统菜单快捷键冲突）；在任一模式下点击或按键均立即持久化并切换主窗口，不触发应用退出。
+    scenarios:
+      menu-switch-bidirectional:
+        - GIVEN: 应用正在像素办公室主窗口运行
+        - WHEN: 用户经视图菜单切换到经典版，再经视图菜单或 CmdOrCtrl+Shift+O 切回像素办公室
+        - THEN: 主窗口先后切换为经典版与像素办公室、应用进程不退出、菜单勾选态同步更新且 ui-mode.json 原子落盘

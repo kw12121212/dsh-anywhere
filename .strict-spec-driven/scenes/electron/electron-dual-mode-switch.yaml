@@ -1,0 +1,91 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: electron-dual-mode-switch
+  title: Electron 经典版与像素办公室双向切换与会话保持
+area: electron
+status: draft
+actors:
+  - name: 用户
+    role: 启动 Electron 桌面端，在设置窗口或顶栏视图菜单切换界面模式，并在像素与经典模式下访问 harness
+  - name: Electron 客户端
+    role: 按持久化偏好启动对应界面，双模式共享 persist:dsh 会话，保持安全隔离、配置与离线队列不丢
+preconditions:
+  - 用户已安装 Electron 桌面端，且配置目录可写（首次未配置或已配置可达 harness 地址）
+main_flow:
+  default-pixel-start:
+    action: 新安装或无有效界面模式文件时启动应用，主窗口默认进入像素办公室并经 persist:dsh 连接 harness
+    covered_by:
+      - spec_id: main-window
+        requirement_id: start-harness-when-configured
+      - spec_id: pixel-office
+        requirement_id: pixel-office-entry-toggle
+  switch-to-classic-via-menu-or-settings:
+    action: 用户在顶栏视图菜单点击经典版/按 CmdOrCtrl+Shift+O，或在设置窗口选择经典版，偏好原子写入 ui-mode.json，主窗口切至经典远程外壳并复用 persist:dsh 直接显示远程页面免重登录
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-entry-toggle
+      - spec_id: main-window
+        requirement_id: view-menu-mode-switch
+      - spec_id: settings-window
+        requirement_id: settings-ui-mode-switch
+      - spec_id: session-auth
+        requirement_id: session-survives-restart
+  classic-navigation-and-reload:
+    action: 经典模式下同源链接与 window.open 留在主窗口内，异源 http/https 交给系统默认浏览器，非 http/https 协议忽略；视图菜单重新加载重新探测并打开经典远程视图
+    covered_by:
+      - spec_id: navigation-scope
+        requirement_id: same-origin-stays
+      - spec_id: navigation-scope
+        requirement_id: external-to-browser
+      - spec_id: navigation-scope
+        requirement_id: only-web-urls-external
+      - spec_id: main-window
+        requirement_id: reload-menu
+  restart-preserves-mode-and-session:
+    action: 关闭并重启应用后按已持久化模式启动并复用 persist:dsh 会话免重登录
+    covered_by:
+      - spec_id: main-window
+        requirement_id: start-harness-when-configured
+      - spec_id: session-auth
+        requirement_id: session-survives-restart
+  switch-back-to-pixel-keeps-queue:
+    action: 用户从经典版切回像素办公室，主窗口回到封闭 19 键 preload 的像素页并复用同一会话恢复在线，config.json 与本地离线队列完整保留
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-entry-toggle
+      - spec_id: session-auth
+        requirement_id: session-survives-restart
+exception_flows:
+  classic-load-failure:
+    trigger: 经典模式下已保存 harness 地址因 DNS、拒绝连接、超时或 TLS 错误不可达
+    steps:
+      show-error-and-recover:
+        action: 经典主窗口本地壳展示不含 token 的干净地址、分类失败原因及重试与修改地址按钮；点击重试恢复或点击修改地址打开设置窗口，HTTP 响应透传给远程页面
+        covered_by:
+          - spec_id: load-failure
+            requirement_id: unreachable-error-page
+          - spec_id: load-failure
+            requirement_id: retry-recovers
+          - spec_id: load-failure
+            requirement_id: http-errors-pass-through
+          - spec_id: load-failure
+            requirement_id: connecting-indicator
+  classic-settings-save:
+    trigger: 经典模式下用户在设置窗口保存合法新地址或带新 token 的地址
+    steps:
+      apply-new-url-in-classic:
+        action: 设置窗口关闭并仅持久化干净地址，主进程按 settings-policy 用原始地址在经典主窗口打开一次，无需重启
+        covered_by:
+          - spec_id: settings-window
+            requirement_id: settings-save
+  corrupt-ui-mode-file:
+    trigger: ui-mode.json 内容损坏或含非法模式值
+    steps:
+      fallback-to-pixel:
+        action: 启动时安全回退默认像素办公室模式，不崩溃且不改动 config.json
+        covered_by:
+          - spec_id: main-window
+            requirement_id: start-harness-when-configured

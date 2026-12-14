@@ -141,6 +141,11 @@ areas:
       title: 客户端错误上报诊断
       status: draft
       path: .strict-spec-driven/scenes/diagnostics/report-client-errors.yaml
+  electron:
+    electron-dual-mode-switch:
+      title: Electron 经典版与像素办公室双向切换与会话保持
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-dual-mode-switch.yaml
   macos:
     macos-connect-and-session:
       title: macOS 原生客户端连接、会话建立与断线恢复
