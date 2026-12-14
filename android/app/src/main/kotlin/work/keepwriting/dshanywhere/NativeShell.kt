@@ -88,7 +88,20 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
     // 草稿、滚动位置与已作答记录都保留）；连接里预先组装好的团队列表按新语言重组装。
     val lang = graph.phone.lang
     LaunchedEffect(lang) { connection.relocalize() }
-    ShellScaffold(connection = connection, onOpenSettings = onOpenSettings)
+    // 经 core 的 PixelShellSwitcher 切换经典界面与像素办公室：同一 NativeShellConnection 不离开组合，绝不重连。
+    val switcher = remember(connection) {
+        work.keepwriting.core.PixelShellSwitcher(connection, graph.phone.pixelOfficeEnabled)
+    }
+    val shellMode = switcher.setPixelOfficeEnabled(graph.phone.pixelOfficeEnabled)
+    if (shellMode == work.keepwriting.core.PixelShellMode.PIXEL) {
+        PixelOfficeScreen(
+            connection = connection,
+            onOpenSettings = onOpenSettings,
+            onExitPixel = { graph.phone.choosePixelOfficeEnabled(false) }
+        )
+    } else {
+        ShellScaffold(connection = connection, onOpenSettings = onOpenSettings)
+    }
     // 隧道联动（tunnel-gated-tailnet-load）：tailnet 目标在等待面板下、隧道连上后自动继续
     val tunnelState = graph.tunnel.state
     LaunchedEffect(tunnelState) {
@@ -331,7 +344,21 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
  * feed 订阅自身长阻塞，放独立线程并持代际令牌（[feedGeneration]），被取代/停止时
  * 靠 stop 谓词与读超时（≤30s）自然收尾。
  */
-class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Listener, FeedSync.Listener {
+class NativeShellConnection(private val graph: AppGraph) :
+    DsbotConnection.Listener,
+    FeedSync.Listener,
+    work.keepwriting.core.PixelSwitchableConnection {
+    private val debugFeedOpenCount = java.util.concurrent.atomic.AtomicInteger(0)
+    private val debugHandshakeCount = java.util.concurrent.atomic.AtomicInteger(0)
+
+    internal fun logPixelConnEvent(event: String) {
+        if (BuildConfig.DEBUG) {
+            android.util.Log.d(
+                "DshPixelConn",
+                "event=$event feedOpenCount=${debugFeedOpenCount.get()} handshakeCount=${debugHandshakeCount.get()}"
+            )
+        }
+    }
 
     /**
      * 对话内链接打开（主线程调用）：http(s) 走系统浏览器；无 scheme 的服务器本地路径
@@ -1136,7 +1163,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     // ---- UI 动作（主线程调用）----
 
-    fun start() {
+    override fun start() {
         executor.execute { evaluateTunnelGate { machine.beginConnect() } }
     }
 
@@ -1561,7 +1588,7 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
         )
     }
 
-    fun stop() {
+    override fun stop() {
         stopped = true
         networkCallback?.let { cb ->
             runCatching {
@@ -2127,6 +2154,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
 
     /** 读 hello 能力集合并重算版本提示条（executor 线程）；新连接或远端重启时重置 session-queue-update 可用性探测。 */
     private fun readCapabilities(clean: String) {
+        debugHandshakeCount.incrementAndGet()
+        logPixelConnEvent("handshake")
         mainHandler.post { queueUpdateSupported = true }
         capabilities = try {
             val res = graph.nativeSession.apiRequest(
@@ -2143,6 +2172,8 @@ class NativeShellConnection(private val graph: AppGraph) : DsbotConnection.Liste
     /** feed 首帧 hello：远端重启/换插件（boot 变化或不再带 boot）时整体重读版本与能力集合；
      *  再按 (boot, seq) 游标决定提醒补齐或重取整体状态（dsbot-notices-banner）。 */
     override fun onFeedHello(hello: DsbotHello.FeedHello) {
+        debugFeedOpenCount.incrementAndGet()
+        logPixelConnEvent("feed_open")
         // 未续传（首连、游标失效、0.3.10 无 resumed）时断开窗口内的 message/stream 不会补发：补取当前聊天页（私聊与群聊）；
         // 0.4.3 续传成功（resumed=true）时服务端已按序补发，重拉会清空流式气泡，跳过
         if (hello.needsChatReload) {

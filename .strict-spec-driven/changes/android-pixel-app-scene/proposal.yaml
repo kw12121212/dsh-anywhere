@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-pixel-app-scene
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 补齐 Android 端 :app 侧像素办公室场景 UI：将 atlas.bin、frames.json、scene-spec 打入 APK assets；在设置中增加像素办公室开关并与经典界面共享同一 NativeSession 与 feed 订阅（切换不重连）；落地 Compose 三级导航（缩略总览/楼层视图/房间内部）、ImageBitmap FilterQuality.None 位图直写、事件驱动重绘与后台暂停、楼层滚动可见区域裁剪、走动串门与状态图标、搜索/待处理/未读/提醒外壳能力、中英双语与无障碍；完成 WSL 原生 assembleDebug 与真机 427076ea 留证验收。
+  why:
+    - android-pixel-scene 仅交付了 android/core 纯逻辑（PixelScene.kt），:app 侧尚未打包像素资源、未提供设置切换开关、未落地 Compose 像素场景 UI 与真机验收；补齐后 Android 端正式具备双界面像素场景能力，并解除 android-pixel-app-chat 的前置阻塞。
+scope:
+  in:
+    - 1) APK assets 打包接线：android/app/build.gradle.kts 将 assets/pixel/atlas.bin、assets/pixel/frames.json 与 testdata/pixel-office/scene-spec.json 打入 APK assets/pixel/，app 层读字节交给 android/core 解析（core 不依赖 android.*、不引入 javax.imageio）
+    - 2) 设置开关切换主界面且不重连：PhonePrefsStore 新增 pixelOfficeEnabled（默认 false），设置页暴露开关，NativeShell 与经典界面共享同一 NativeSession 与 feed 订阅，切换不重连，返回键按三级导航逐级返回后回经典界面
+    - 3) 复用 NativeSession 连接/鉴权/同步/降级能力（POST /api/bot、exact-path-construction、401/403、私有 cookie 不写日志、update-check、since+live、SSE 续传/退避、capabilities 门控、字段缺失降级、群轮次兼容）
+    - 4) Compose 三级导航（总览/楼层/房间）、ImageBitmap FilterQuality.None 位图直写、事件驱动重绘与后台暂停、楼层滚动与可见区域裁剪、走动串门与状态图标、说话气泡仅内存流转
+    - 5) 外壳能力：搜索、待处理汇总入口、按 team-read-state 的未读已读（聊天页前台可见为已读）、应用内提醒横幅
+    - 6) I18n 中英双语与无障碍（交互区 >=48dp、仅图标双语 contentDescription、装饰图形 desc=null、状态点形状差异+朗读名、系统减少动态效果停动画呈静态帧）
+    - 7) WSL 原生 assembleDebug + adb 安装真机 427076ea 留证（含切换不重连 logcat/SSE 连接数证据）+ 完整回归
+  out:
+    - 不做像素风完整聊天流与房间对象看板 UI（留给 android-pixel-app-chat）
+    - 不做写操作、审批卡片与音效触感（留给 android-pixel-write）
+    - 不把 assembleDebug 放进 config.yaml 全局回归（全局回归只跑 android/core test）
+unchanged_behavior:
+  - Android 经典界面默认开启且全部既有功能行为不变
+  - android/core 保持纯 JVM Kotlin，零 android.* 与 javax.imageio 依赖
+roadmap:
+  milestone: android-pixel-office
+  planned_change: android-pixel-app-scene

@@ -25,6 +25,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -241,6 +242,8 @@ fun SettingsOverviewPage(
             }
         }
 
+        PixelOfficeToggleCard()
+
         TeamSummaryCard(team = snapshot.team, onNavigate = onNavigate)
 
         TilesGrid(snapshot = snapshot, onNavigate = onNavigate)
@@ -251,6 +254,45 @@ fun SettingsOverviewPage(
 
         Spacer(Modifier.height(12.dp))
     }
+    }
+}
+
+@Composable
+private fun PixelOfficeToggleCard() {
+    val store = PhonePrefsStore.current ?: return
+    val enabled = store.pixelOfficeEnabled
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { store.choosePixelOfficeEnabled(!enabled) }
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    tr("像素办公室", "Pixel Office"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    tr("切换主界面为像素风团队办公室（不断开连接）", "Switch main screen to pixel office without reconnecting"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = enabled,
+                onCheckedChange = { store.choosePixelOfficeEnabled(it) },
+                modifier = Modifier.semantics {
+                    contentDescription = tr("像素办公室开关", "Pixel Office toggle")
+                },
+            )
+        }
     }
 }
 

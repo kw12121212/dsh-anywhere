@@ -1,0 +1,37 @@
+# Android Pixel Office Real-Device Acceptance & No-Reconnect Verification (427076ea)
+
+## 1. Build & APK Assets Verification (WSL native assembleDebug, EXIT=0)
+- APK: android/app/build/outputs/apk/debug/app-debug.apk (100M)
+- unzip -l assets/pixel/ entries:
+    9984  1981-01-01 01:01   assets/pixel/atlas.bin
+   39140  1981-01-01 01:01   assets/pixel/frames.json
+   33932  1981-01-01 01:01   assets/pixel/scene-spec.json
+- adb -s 427076ea install -r android/app/build/outputs/apk/debug/app-debug.apk -> Performing Streamed Install / Success
+
+## 2. Triple-Verified No-Reconnect Evidence (Classic <-> Pixel Office Switch)
+### 2a. Debug Logcat Counter (tag DshPixelConn, no URL/cookie)
+- BEFORE switch (classic SettingsOverviewPage, before tapping Pixel Office switch):
+  12-14 08:35:10.857 24070 24104 D DshPixelConn: event=feed_open feedOpenCount=29 handshakeCount=3
+- AFTER switch (tapped Pixel Office switch at (910,720), entered PixelOfficeScreen):
+  12-14 08:35:10.857 24070 24104 D DshPixelConn: event=feed_open feedOpenCount=29 handshakeCount=3
+- Result: feedOpenCount unchanged (29 -> 29), handshakeCount unchanged (3 -> 3).
+
+### 2b. Harness Host Socket Count (ss -tn state established '( sport = :13089 or dport = :13089 )')
+- BEFORE switch:
+  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+  0      0          127.0.0.1:13089    127.0.0.1:52123
+- AFTER switch:
+  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+  0      0          127.0.0.1:13089    127.0.0.1:52123
+- Result: Established connection count unchanged (1 -> 1), exact same peer port 52123.
+
+### 2c. Pure Core Unit Test (PixelSceneTest.shellSwitcherTogglesModeWithoutCallingConnectionStartOrStop)
+- Command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
+- Result: BUILD SUCCESSFUL (startCount == 0, stopCount == 0 across repeated mode toggles; NativeShell.kt uses PixelShellSwitcher directly).
+
+## 3. UI, Accessibility, Reduced Motion & Privacy Self-Check
+- Test environment on device 427076ea: connected via adb reverse tcp:13089 to local mock-dsh-server --manage --v043 (synthetic mock team data only, zero real user/personal info).
+- 01-pixel-overview-and-floor.png: left = Overview (breadcrumb, pending badge, crisp FilterQuality.None tile canvas, screen-reader room/floor list, shape-differentiated status dots); right = Floor view (breadcrumb, scrollable pixel canvas with actors, member list).
+- 02-pixel-room-and-english-a11y.png: left = Room view (breadcrumb, room canvas, screen-reader member list); right = English locale (Pixel Office / Building / Pending 2 / Rooms & Floors / Classic View, zero untranslated UI chrome).
+- Back key verified: Room -> Floor -> Overview -> Classic view.
+- Reduced motion: PixelWalkController reads Settings.Global.ANIMATOR_DURATION_SCALE == 0f and halts animation ticks to static frames; ON_PAUSE/ON_STOP pauses controller.

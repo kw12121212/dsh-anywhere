@@ -25,6 +25,10 @@ class PhonePrefsStore(context: Context) {
     var lang by mutableStateOf(resolve(language))
         private set
 
+    /** 像素办公室主界面开关（默认 false，切换不重连）。 */
+    var pixelOfficeEnabled by mutableStateOf(prefs.getBoolean(KEY_PIXEL_OFFICE, false))
+        private set
+
     init {
         I18n.source = { lang }
     }
@@ -40,6 +44,11 @@ class PhonePrefsStore(context: Context) {
         refreshLang()
     }
 
+    fun choosePixelOfficeEnabled(enabled: Boolean) {
+        pixelOfficeEnabled = enabled
+        prefs.edit().putBoolean(KEY_PIXEL_OFFICE, enabled).apply()
+    }
+
     /** 系统语言可能在后台被改：回前台时重新解析（跟随系统时）。 */
     fun refreshLang() {
         lang = resolve(language)
@@ -51,6 +60,7 @@ class PhonePrefsStore(context: Context) {
     companion object {
         private const val KEY_APPEARANCE = "appearance"
         private const val KEY_LANGUAGE = "language"
+        private const val KEY_PIXEL_OFFICE = "pixel_office_enabled"
 
         /** 当前存储实例（AppGraph 创建）；tr() 经它读取可观察的语言状态。 */
         @Volatile

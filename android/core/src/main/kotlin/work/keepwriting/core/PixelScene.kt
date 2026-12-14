@@ -124,3 +124,83 @@ object PixelNavReducer {
         PixelNavLevel.Classic -> PixelNavLevel.Classic
     }
 }
+
+enum class PixelShellMode {
+    CLASSIC,
+    PIXEL
+}
+
+interface PixelSwitchableConnection {
+    fun start()
+    fun stop()
+}
+
+/**
+ * 经典界面与像素办公室切换器：只切换展示模式并复用同一连接，绝不调用 start()/stop()。
+ */
+class PixelShellSwitcher(
+    val connection: PixelSwitchableConnection,
+    initialPixelEnabled: Boolean = false
+) {
+    var mode: PixelShellMode = if (initialPixelEnabled) PixelShellMode.PIXEL else PixelShellMode.CLASSIC
+        private set
+
+    fun setPixelOfficeEnabled(enabled: Boolean): PixelShellMode {
+        mode = if (enabled) PixelShellMode.PIXEL else PixelShellMode.CLASSIC
+        return mode
+    }
+}
+
+data class PixelFrameRect(val x: Int, val y: Int, val w: Int, val h: Int)
+
+data class PixelFramesManifest(
+    val width: Int,
+    val height: Int,
+    val paletteArgb: IntArray,
+    val frames: Map<String, PixelFrameRect>
+) {
+    companion object {
+        private fun intOf(v: Json.Value?): Int? = (v as? Json.Value.NumberValue)?.raw?.toDoubleOrNull()?.toInt()
+
+        fun parse(jsonText: String): PixelFramesManifest {
+            val root = Json.parse(jsonText) as? Json.Value.Object
+                ?: throw IllegalArgumentException("frames.json 必须是 JSON 对象")
+            val canvas = root.members["canvas"] as? Json.Value.Object
+                ?: throw IllegalArgumentException("frames.json 缺少 canvas")
+            val width = intOf(canvas.members["width"])
+                ?: throw IllegalArgumentException("frames.json 缺少 canvas.width")
+            val height = intOf(canvas.members["height"])
+                ?: throw IllegalArgumentException("frames.json 缺少 canvas.height")
+            val paletteArr = (root.members["palette"] as? Json.Value.Array)?.items ?: emptyList()
+            val maxIdx = paletteArr.mapNotNull {
+                intOf((it as? Json.Value.Object)?.members?.get("index"))
+            }.maxOrNull() ?: 0
+            val argb = IntArray(maxIdx + 1)
+            for (item in paletteArr) {
+                val obj = item as? Json.Value.Object ?: continue
+                val idx = intOf(obj.members["index"]) ?: continue
+                val rgba = (obj.members["rgba"] as? Json.Value.Array)?.items ?: continue
+                if (idx in argb.indices && rgba.size >= 4) {
+                    val r = (intOf(rgba[0]) ?: 0) and 0xFF
+                    val g = (intOf(rgba[1]) ?: 0) and 0xFF
+                    val b = (intOf(rgba[2]) ?: 0) and 0xFF
+                    val a = (intOf(rgba[3]) ?: 255) and 0xFF
+                    argb[idx] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                }
+            }
+            val framesMap = LinkedHashMap<String, PixelFrameRect>()
+            val framesObj = root.members["frames"] as? Json.Value.Object
+            if (framesObj != null) {
+                for ((name, raw) in framesObj.members) {
+                    val f = raw as? Json.Value.Object ?: continue
+                    val x = intOf(f.members["x"]) ?: continue
+                    val y = intOf(f.members["y"]) ?: continue
+                    val w = intOf(f.members["w"]) ?: continue
+                    val h = intOf(f.members["h"]) ?: continue
+                    framesMap[name] = PixelFrameRect(x, y, w, h)
+                }
+            }
+            return PixelFramesManifest(width, height, argb, framesMap)
+        }
+    }
+}

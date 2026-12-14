@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-pixel-app-scene
+approach:
+  - Compose 像素渲染与动画生命周期：新增 PixelBitmapRenderer.kt 将调色板索引位图解码为 IntArray 构建 ImageBitmap，Canvas 绘制强制 FilterQuality.None（无插值整数倍放大）；新增 PixelWalkController.kt 驱动小人走动串门与状态图标，仅在数据变更或动画帧推进时触发重绘，经 DisposableEffect/LifecycleEventObserver 在 ON_PAUSE/ON_STOP 暂停循环，检测 Settings.Global.ANIMATOR_DURATION_SCALE == 0f 时停动画呈静态帧；楼层视图支持滚动且仅绘制与当前 viewport 相交的房间与角色；说话气泡文本仅存于内存状态，不落盘不写日志。
+  - 资源打包与加载：在 android/app/build.gradle.kts 通过 copy task 将仓库根 assets/pixel/generated/atlas.bin、assets/pixel/generated/frames.json（内含 palette 调色板）与 testdata/pixel-office/scene-spec.json 打包进 APK assets/pixel/；新增 PixelAssetsLoader.kt 在 app 层读取字节传给 android/core 的 PixelAtlasBin 与场景解析，由门禁 ! grep -rnE "^import (android\.|javax\.imageio)" android/core/src/main 锁定 core 纯度。
+  - 双界面切换与零重连：PhonePrefsStore.kt 新增可观察状态 pixelOfficeEnabled（SharedPreferences key pixel_office_enabled，默认 false）；开关仅放在外壳内的 SettingsOverviewPage（直接写 PhonePrefsStore，绝不走 SettingsScreen.onSaved -> graph.requestReload()）；切换点在 NativeShell.kt 内部，同一 NativeShellConnection 实例不离开组合，仅将 ShellScaffold(connection) 替换为按开关二选一渲染 PixelOfficeScreen(connection) 或 ShellScaffold(connection)；BackHandler 按 PixelNavReducer 逐级返回（Room -> Floor -> Overview -> 关闭开关回经典界面）。仅在 BuildConfig.DEBUG 下以固定 logcat tag DshPixelConn 输出 feedOpenCount 与 handshakeCount（不含 URL/cookie）供不重连实证。
+  - 三级导航、外壳、I18n 与无障碍：PixelOfficeScreen 每一级（总览/楼层/房间）均展示面包屑与返回入口；提供读屏等价入口——总览页提供房间列表、房间内提供成员列表（读屏可逐个遍历、查看与进入）；顶部集成搜索（GroupSearch）、待处理汇总入口（PendingDock/Inbox）、按 ReadStore（聊天页前台可见为已读）的未读角标、应用内提醒横幅；全部文案经 tr(zh, en) 双语输出；可点交互区 >=48.dp、仅图标带双语 contentDescription、装饰图形 desc=null、状态点形状差异+朗读名。
+decisions:
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec，所有 Android 双界面、三级导航、渲染、外壳、I18n 与无障碍行为均已由主 specs/pixel-office.yaml 覆盖
+    rationale: specs/pixel-office.yaml 已登记 pixel-office-entry-toggle、three-level-navigation、overview/floor-display、data-driven-walk、shell-parity、a11y-minimal 等全部 MUST 规则，本条为 Android :app 侧对既有规格的落地实现。
+  wsl-native-apk-build:
+    decision: Android :app 构建在 WSL 原生执行（显式 export JAVA_HOME 与 ANDROID_HOME），不走 Windows interop Gradle，也不加入 config.yaml 全局回归
+    rationale: 已实测 WSL 原生 assembleDebug 20s 成功，Windows interop 在 \\wsl.localhost UNC 上因 FileHasher 失败；全局回归保留 android/core test，assembleDebug 作为 Android 三条的硬验收命令。
+alternatives:
+  - option: 在像素办公室下独立新建一套 DsbotConnection 实例
+    reason: 违反 pixel-office-entry-toggle「切换不重连」MUST；复用 NativeShell 既有 NativeSession 才能保证切换前后 SSE 连接数不变、零断连重连。
+risks:
+  - 真机 427076ea 验收截图可能露出真实团队敏感名称或地址（缓解：真机截图脱敏或使用脱敏自扫 0 命中，证据目录逐张目检）
+  - android/core 若误引入 javax.imageio 或 android.* 会导致真机崩溃（缓解：core 仅用纯 JVM Kotlin 字节解析，由 android/core test 与 assembleDebug 双重验证）

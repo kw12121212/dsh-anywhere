@@ -1,0 +1,724 @@
+package work.keepwriting.dshanywhere
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
+import work.keepwriting.core.PixelNavLevel
+import work.keepwriting.core.PixelNavReducer
+import work.keepwriting.core.TeamHome
+
+/**
+ * Android 像素办公室场景主界面（android-pixel-app-scene）：
+ * - 三级导航：Overview（缩略总览）→ Floor（楼层视图可滚动+viewport 裁剪）→ Room（房间内部）
+ * - 每级带面包屑与返回入口，BackHandler 逐级返回后回经典界面
+ * - 读屏等价入口：总览提供房间列表，房间内提供成员列表
+ * - 复用 NativeShellConnection（绝不重连），集成搜索、待处理汇总、未读角标、应用内提醒与设置入口
+ */
+@Composable
+fun PixelOfficeScreen(
+    connection: NativeShellConnection,
+    onOpenSettings: () -> Unit,
+    onExitPixel: () -> Unit
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val assetsBundle = remember(context) {
+        runCatching { PixelAssetsLoader.load(context.assets) }.getOrNull()
+    }
+    val atlasBitmap = remember(assetsBundle) {
+        assetsBundle?.let { runCatching { PixelBitmapRenderer.buildAtlasBitmap(it) }.getOrNull() }
+    }
+    val walkController = remember { PixelWalkController() }
+
+    var navLevel by remember { mutableStateOf<PixelNavLevel>(PixelNavLevel.Overview) }
+    var searchOpen by remember { mutableStateOf(false) }
+
+    DisposableEffect(lifecycleOwner) {
+        walkController.refreshReducedMotion(context)
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    walkController.paused = false
+                    walkController.refreshReducedMotion(context)
+                }
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
+                    walkController.paused = true
+                }
+                else -> {}
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val team = connection.team
+    val allEntries = remember(team) {
+        team?.sections?.flatMap { it.entries } ?: emptyList()
+    }
+    val sections = remember(team) {
+        team?.sections ?: emptyList()
+    }
+
+    LaunchedEffect(allEntries, walkController.reducedMotion) {
+        walkController.syncEntries(allEntries)
+        while (!walkController.paused && !walkController.reducedMotion) {
+            if (!walkController.stepOnce()) break
+            delay(220L)
+        }
+    }
+
+    val handleBack = {
+        val next = PixelNavReducer.back(navLevel)
+        if (next is PixelNavLevel.Classic) {
+            onExitPixel()
+        } else {
+            navLevel = next
+        }
+    }
+
+    BackHandler(enabled = true) { handleBack() }
+
+    val query = connection.teamQuery.trim()
+    val filteredEntries = remember(allEntries, query) {
+        if (query.isEmpty()) allEntries
+        else allEntries.filter {
+            it.name.contains(query, ignoreCase = true) ||
+                (it.role?.contains(query, ignoreCase = true) == true) ||
+                (it.lastSummary?.contains(query, ignoreCase = true) == true)
+        }
+    }
+    val pendingCount = remember(allEntries) { allEntries.count { it.pendingKinds.isNotEmpty() } }
+    val unreadCount = allEntries.count { connection.isUnread(it, open = false) }
+
+    Scaffold(
+        topBar = {
+            Surface(tonalElevation = 2.dp) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        IconButton(
+                            onClick = handleBack,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = tr("返回上一级", "Back")
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = tr("像素办公室", "Pixel Office"),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = breadcrumbText(navLevel, sections, allEntries),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        if (pendingCount > 0) {
+                            Badge(
+                                modifier = Modifier.semantics {
+                                    contentDescription = tr("待处理 $pendingCount 项", "$pendingCount pending")
+                                }
+                            ) {
+                                Text(tr("待办 $pendingCount", "Pending $pendingCount"))
+                            }
+                        }
+                        if (unreadCount > 0) {
+                            Badge(
+                                containerColor = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.semantics {
+                                    contentDescription = tr("未读 $unreadCount 项", "$unreadCount unread")
+                                }
+                            ) {
+                                Text(tr("未读 $unreadCount", "Unread $unreadCount"))
+                            }
+                        }
+                        IconButton(
+                            onClick = { searchOpen = !searchOpen },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = tr("搜索成员与房间", "Search members and rooms")
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Settings,
+                                contentDescription = tr("打开设置", "Open settings")
+                            )
+                        }
+                    }
+
+                    if (searchOpen) {
+                        OutlinedTextField(
+                            value = connection.teamQuery,
+                            onValueChange = { connection.updateTeamQuery(it) },
+                            singleLine = true,
+                            placeholder = { Text(tr("搜索 Bot 或房间…", "Search bots or rooms…")) },
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                        )
+                    }
+
+                    connection.noticeBanner?.let { banner ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.tertiaryContainer,
+                            shape = RoundedCornerShape(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                        ) {
+                            Text(
+                                text = "${banner.notice.name}: ${banner.notice.text}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            if (atlasBitmap == null) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = tr("像素资源未就绪，已降级为列表视图", "Pixel assets unavailable; degraded to list view"),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+
+            when (val level = navLevel) {
+                PixelNavLevel.Overview -> {
+                    PixelOverviewView(
+                        atlas = atlasBitmap,
+                        sections = sections,
+                        entries = filteredEntries,
+                        connection = connection,
+                        onOpenFloor = { floorId -> navLevel = PixelNavLevel.Floor(floorId) },
+                        onOpenRoom = { floorId, roomId -> navLevel = PixelNavLevel.Room(floorId, roomId) },
+                        onExitPixel = onExitPixel
+                    )
+                }
+                is PixelNavLevel.Floor -> {
+                    val sec = sections.firstOrNull { (it.id ?: "default") == level.floorId }
+                    val floorEntries = (sec?.entries ?: filteredEntries).filter { e ->
+                        query.isEmpty() || e.name.contains(query, ignoreCase = true)
+                    }
+                    PixelFloorView(
+                        atlas = atlasBitmap,
+                        floorName = sec?.name ?: tr("开放工位区", "Open Floor"),
+                        entries = floorEntries,
+                        walkController = walkController,
+                        connection = connection,
+                        onBackToOverview = { navLevel = PixelNavLevel.Overview },
+                        onOpenRoom = { roomId -> navLevel = PixelNavLevel.Room(level.floorId, roomId) }
+                    )
+                }
+                is PixelNavLevel.Room -> {
+                    val roomEntry = allEntries.firstOrNull { it.id == level.roomId }
+                    val memberIds = roomEntry?.members?.toSet() ?: emptySet()
+                    val members = if (memberIds.isNotEmpty()) {
+                        allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT && it.id in memberIds }
+                    } else {
+                        allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT && (it.id == level.roomId || it.sectionId == level.floorId) }
+                    }
+                    PixelRoomView(
+                        atlas = atlasBitmap,
+                        roomName = roomEntry?.name ?: level.roomId,
+                        members = members,
+                        connection = connection,
+                        onBackToFloor = { navLevel = PixelNavLevel.Floor(level.floorId) }
+                    )
+                }
+                PixelNavLevel.Classic -> {
+                    // 已由 onExitPixel 切回经典界面
+                }
+            }
+        }
+    }
+}
+
+private fun breadcrumbText(
+    level: PixelNavLevel,
+    sections: List<TeamHome.Section>,
+    entries: List<TeamHome.Entry>
+): String {
+    val root = tr("整栋楼", "Building")
+    return when (level) {
+        PixelNavLevel.Overview, PixelNavLevel.Classic -> root
+        is PixelNavLevel.Floor -> {
+            val secName = sections.firstOrNull { (it.id ?: "default") == level.floorId }?.name
+                ?: tr("开放工位区", "Open Floor")
+            "$root / $secName"
+        }
+        is PixelNavLevel.Room -> {
+            val secName = sections.firstOrNull { (it.id ?: "default") == level.floorId }?.name
+                ?: tr("开放工位区", "Open Floor")
+            val roomName = entries.firstOrNull { it.id == level.roomId }?.name ?: level.roomId
+            "$root / $secName / $roomName"
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.PixelOverviewView(
+    atlas: androidx.compose.ui.graphics.ImageBitmap?,
+    sections: List<TeamHome.Section>,
+    entries: List<TeamHome.Entry>,
+    connection: NativeShellConnection,
+    onOpenFloor: (String) -> Unit,
+    onOpenRoom: (String, String) -> Unit,
+    onExitPixel: () -> Unit
+) {
+    // 顶部缩略总览画布（装饰性图形 desc=null，强制 FilterQuality.None）
+    if (atlas != null) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(110.dp)
+                    .background(Color(0xFF2B2A33))
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawPixelTileBand(
+                        atlas = atlas,
+                        originX = 0,
+                        originY = 0,
+                        widthPx = size.width.toInt(),
+                        heightPx = size.height.toInt(),
+                        scale = 3,
+                        tint = Color(0xFFD8C39A)
+                    )
+                }
+                Text(
+                    text = tr("整栋楼缩略总览（${sections.size} 层 / ${entries.size} 成员与房间）", "Building Overview (${sections.size} floors / ${entries.size} items)"),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = tr("房间与楼层列表（读屏等价入口）", "Rooms & Floors (Screen-Reader Equivalent)"),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        TextButton(
+            onClick = onExitPixel,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        ) {
+            Text(tr("返回经典界面", "Classic View"))
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(sections, key = { it.id ?: "default" }) { sec ->
+            val floorId = sec.id ?: "default"
+            val floorUnread = sec.entries.count { connection.isUnread(it, open = false) }
+            val floorWorking = sec.entries.count { it.working }
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable { onOpenFloor(floorId) },
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatusShapeDot(working = floorWorking > 0, hasPending = sec.entries.any { it.pendingKinds.isNotEmpty() })
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = sec.name.ifBlank { tr("开放工位区", "Open Floor") },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = tr("${sec.entries.size} 项 · $floorWorking 忙碌 · $floorUnread 未读", "${sec.entries.size} items · $floorWorking busy · $floorUnread unread"),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    TextButton(
+                        onClick = { onOpenFloor(floorId) },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(tr("进入楼层", "Enter Floor"))
+                    }
+                }
+            }
+        }
+
+        val rooms = entries.filter { it.kind == TeamHome.Entry.Kind.ROOM }
+        if (rooms.isNotEmpty()) {
+            items(rooms, key = { "room:${it.id}" }) { room ->
+                val floorId = room.sectionId ?: "default"
+                Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .defaultMinSize(minHeight = 48.dp)
+                        .clickable { onOpenRoom(floorId, room.id) },
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        StatusShapeDot(working = room.working, hasPending = room.pendingKinds.isNotEmpty())
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(room.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(
+                                text = tr("群房间 · ${room.members.size} 成员", "Room · ${room.members.size} members"),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        TextButton(
+                            onClick = { onOpenRoom(floorId, room.id) },
+                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        ) {
+                            Text(tr("进房间", "Enter"))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.PixelFloorView(
+    atlas: androidx.compose.ui.graphics.ImageBitmap?,
+    floorName: String,
+    entries: List<TeamHome.Entry>,
+    walkController: PixelWalkController,
+    connection: NativeShellConnection,
+    onBackToOverview: () -> Unit,
+    onOpenRoom: (String) -> Unit
+) {
+    val hScroll = rememberScrollState()
+    val tick = walkController.frameTick
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = tr("楼层：$floorName", "Floor: $floorName"),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        TextButton(
+            onClick = onBackToOverview,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        ) {
+            Text(tr("返回总览", "Overview"))
+        }
+    }
+
+    // 可滚动楼层像素画布（viewport 裁剪 + FilterQuality.None 整数倍缩放 + 走动小人）
+    Card(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .horizontalScroll(hScroll)
+                .background(Color(0xFF23222A))
+        ) {
+            val canvasWidthDp = maxOf(420, entries.size * 72 + 120).dp
+            Canvas(modifier = Modifier.width(canvasWidthDp).height(180.dp)) {
+                val _unusedTick = tick // 订阅事件驱动帧号
+                if (atlas != null) {
+                    drawPixelTileBand(
+                        atlas = atlas,
+                        originX = 0,
+                        originY = 0,
+                        widthPx = size.width.toInt(),
+                        heightPx = size.height.toInt(),
+                        scale = 3,
+                        tint = Color(0xFF9FB8AD)
+                    )
+                }
+                val actors = walkController.actors.values.toList()
+                actors.forEachIndexed { idx, actor ->
+                    val cx = (actor.pos.x * 36f + idx * 14f).coerceIn(24f, size.width - 24f)
+                    val cy = (actor.pos.y * 20f).coerceIn(24f, size.height - 24f)
+                    val color = when {
+                        actor.hasPending -> Color(0xFFF59E0B)
+                        actor.working -> Color(0xFF22C55E)
+                        else -> Color(0xFF60A5FA)
+                    }
+                    drawRect(
+                        color = color,
+                        topLeft = Offset(cx - 10f, cy - 10f),
+                        size = Size(20f, 20f)
+                    )
+                }
+            }
+        }
+    }
+
+    LazyColumn(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(entries, key = { it.id }) { entry ->
+            val unread = connection.isUnread(entry, open = false)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+                    .clickable { onOpenRoom(entry.id) }
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatusShapeDot(working = entry.working, hasPending = entry.pendingKinds.isNotEmpty())
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(entry.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        val sub = when {
+                            entry.pendingKinds.isNotEmpty() -> tr("有待处理事项", "Action needed")
+                            entry.working -> tr("工作中", "Working")
+                            unread -> tr("有未读消息", "Unread messages")
+                            else -> tr("空闲", "Idle")
+                        }
+                        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    TextButton(
+                        onClick = { onOpenRoom(entry.id) },
+                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                    ) {
+                        Text(tr("进入", "Open"))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.PixelRoomView(
+    atlas: androidx.compose.ui.graphics.ImageBitmap?,
+    roomName: String,
+    members: List<TeamHome.Entry>,
+    connection: NativeShellConnection,
+    onBackToFloor: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = tr("房间：$roomName", "Room: $roomName"),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        TextButton(
+            onClick = onBackToFloor,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        ) {
+            Text(tr("返回楼层", "Back to Floor"))
+        }
+    }
+
+    if (atlas != null) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(120.dp)
+                    .background(Color(0xFF1F242D))
+            ) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    drawPixelTileBand(
+                        atlas = atlas,
+                        originX = 0,
+                        originY = 0,
+                        widthPx = size.width.toInt(),
+                        heightPx = size.height.toInt(),
+                        scale = 4,
+                        tint = Color(0xFFE2C799)
+                    )
+                }
+            }
+        }
+    }
+
+    Text(
+        text = tr("成员列表（读屏等价入口 · ${members.size} 人）", "Members (Screen-Reader Equivalent · ${members.size})"),
+        style = MaterialTheme.typography.labelLarge
+    )
+
+    LazyColumn(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(members, key = { it.id }) { m ->
+            val unread = connection.isUnread(m, open = false)
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .defaultMinSize(minHeight = 48.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    StatusShapeDot(working = m.working, hasPending = m.pendingKinds.isNotEmpty())
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(m.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = buildString {
+                                append(m.role ?: tr("成员", "Member"))
+                                if (unread) append(tr(" · 未读", " · Unread"))
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 无障碍状态点：用形状差异（三角=待处理、方形=工作中、圆形=空闲）加双语朗读名区分，不单靠颜色。
+ */
+@Composable
+private fun StatusShapeDot(working: Boolean, hasPending: Boolean) {
+    val desc = when {
+        hasPending -> tr("状态：待处理", "Status: Needs attention")
+        working -> tr("状态：工作中", "Status: Working")
+        else -> tr("状态：空闲", "Status: Idle")
+    }
+    val color = when {
+        hasPending -> Color(0xFFF59E0B)
+        working -> Color(0xFF22C55E)
+        else -> Color(0xFF94A3B8)
+    }
+    Canvas(
+        modifier = Modifier
+            .size(14.dp)
+            .semantics { contentDescription = desc }
+    ) {
+        when {
+            hasPending -> {
+                val tri = Path().apply {
+                    moveTo(size.width / 2f, 0f)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(tri, color = color)
+            }
+            working -> drawRect(color = color)
+            else -> drawCircle(color = color)
+        }
+    }
+}

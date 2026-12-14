@@ -72,4 +72,30 @@ class PixelSceneTest {
         assertEquals(PixelNavLevel.Classic, PixelNavReducer.back(classic))
         assertTrue(PixelSceneTokens.MIN_TOUCH_TARGET_DP >= 48)
     }
+
+    @Test
+    fun shellSwitcherTogglesModeWithoutCallingConnectionStartOrStop() {
+        var starts = 0
+        var stops = 0
+        val fakeConn = object : PixelSwitchableConnection {
+            override fun start() { starts++ }
+            override fun stop() { stops++ }
+        }
+        val switcher = PixelShellSwitcher(fakeConn, initialPixelEnabled = false)
+        assertEquals(PixelShellMode.CLASSIC, switcher.mode)
+        assertEquals(PixelShellMode.PIXEL, switcher.setPixelOfficeEnabled(true))
+        assertEquals(PixelShellMode.CLASSIC, switcher.setPixelOfficeEnabled(false))
+        assertEquals(PixelShellMode.PIXEL, switcher.setPixelOfficeEnabled(true))
+        assertEquals(0, starts)
+        assertEquals(0, stops)
+    }
+
+    @Test
+    fun framesManifestParsesRealGeneratedFramesJson() {
+        val root = repoRoot()
+        val json = File(root, "assets/pixel/generated/frames.json").readText()
+        val manifest = PixelFramesManifest.parse(json)
+        assertTrue(manifest.width > 0 && manifest.height > 0)
+        assertTrue(manifest.paletteArgb.size > 1)
+    }
 }
