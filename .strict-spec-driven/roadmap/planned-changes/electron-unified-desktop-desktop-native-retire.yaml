@@ -7,6 +7,6 @@ planned_change:
   milestone: electron-unified-desktop
 status: planned
 summary: 最后一步清除旧 Windows/macOS 原生桌面端代码、打包脚本、CI job、回归命令与对应 specs/tech
-details: 彻底删除 windows/（.NET 10 + WinUI 3）、macos/（SwiftPM + SwiftUI）、scripts/macos-package.mts、scripts/windows-package.mts、scripts/windows-installer.mts；清理 package.yml/release.yml 中的原生打包 job 与 .strict-spec-driven/config.yaml 回归命令中的 swift test / dotnet test；退役 macos-client.yaml、windows-client.yaml 及对应 specs；更新 AGENTS.md；全仓无残留引用且更新后完整回归 EXIT=0；保证 android/ 零改动。
+details: 在三平台 Electron 打包验证通过后，彻底删除 windows/（.NET 10 + WinUI 3）、macos/（SwiftPM + SwiftUI）、scripts/macos-package.mts、scripts/windows-package.mts、scripts/windows-installer.mts；清理 package.yml/release.yml 中的原生打包 job 与 .strict-spec-driven/config.yaml 回归命令中的 swift test / dotnet test；退役 macos-client.yaml、windows-client.yaml 及对应 specs；更新 AGENTS.md；验证全仓无残留引用且更新后完整回归 EXIT=0；强制 android/ 零改动门禁。
 depends_on:
   - electron-cross-platform-packaging

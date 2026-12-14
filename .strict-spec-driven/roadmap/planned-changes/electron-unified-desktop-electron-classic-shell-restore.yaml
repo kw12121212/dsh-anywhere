@@ -7,5 +7,5 @@ planned_change:
   milestone: electron-unified-desktop
 status: planned
 summary: 恢复 Electron 远程经典外壳（remote-view、导航守卫、加载失败页与权限拦截）并与像素办公室安全隔离共存
-details: 从 git 历史（cutover 前）恢复远程经典外壳核心模块（remote-view、navigation-policy、navigator、probe、permissions 等）及对应单测；恢复 load-failure.yaml 与 navigation-scope.yaml 主 specs；在 electron-layout-security.yaml 明确双模式安全隔离（远程经典页独立会话分区，像素页维持零 Cookie/零 token 与封闭 preload）；保证 android/ 零改动。
+details: 从 cutover 前历史（6806c41~1）恢复远程经典外壳核心模块（src/main/{remote-view,navigation-policy,navigator,probe,permissions,settings-policy}.ts 与对应单测，以及 src/main/view-state.ts 的 LocalState、src/main/window.ts 的 createRemoteViewOptions()），封装为主进程经典外壳控制器并从 src/main/index.ts 静态可达（本条默认启动仍为像素办公室，不改变用户可观测行为）；在 electron-layout-security.yaml 经 delta-tech 登记双模式隔离红线（经典远程视图复用 persist:dsh 分区、绝不挂载任何 preload、受导航守卫/权限默认拒绝/代次串行化与随窗释放约束；像素页维持 app://local + 封闭 pixel preload 零 Cookie/零 token）；load-failure 与 navigation-scope 主 specs 随第 2 条用户可观测切换一并恢复；全量回归含 pixel-reachability 零新增孤儿及 android/ 零改动门禁通过。
 depends_on: []

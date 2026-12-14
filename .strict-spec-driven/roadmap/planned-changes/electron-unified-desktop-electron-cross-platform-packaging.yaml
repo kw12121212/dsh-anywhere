@@ -7,6 +7,6 @@ planned_change:
   milestone: electron-unified-desktop
 status: planned
 summary: Linux / Windows / macOS 三平台统一由 Electron（electron-builder）打包、工作流对齐与 latest.json 同步
-details: 扩展 electron-builder.yml、scripts/dist.mts、.github/workflows/package.yml 与 release.yml、scripts/release.mts 及 packaging.yaml，使三平台桌面安装包全部由 Electron 产出并覆盖 latest.json 与 verify-cross；通过 actionlint、workflows.test.mts、release.test.mts 与 Linux 本地实包冒烟验证（此阶段暂不删 windows/ 与 macos/）；保证 android/ 零改动。
+details: 扩展 electron-builder.yml、scripts/dist.mts、.github/workflows/package.yml 与 release.yml、scripts/release.mts 及 packaging.yaml，使 Linux / Windows / macOS 三平台桌面安装包全部由 Electron 产出且产物命名统一为 dsh-office_*（Linux dsh-office_<ver>_linux_amd64.{AppImage,deb}、Windows dsh-office_<ver>_windows_amd64_installer.exe、macOS dsh-office_<ver>_macos_universal.{dmg,zip}），覆盖 latest.json 与 verify-cross；通过 actionlint、workflows.test.mts、release.test.mts 与 Linux 本地实包冒烟验证（本条暂不删 windows/ 与 macos/）；强制 android/ 零改动门禁。
 depends_on:
   - electron-mode-switcher

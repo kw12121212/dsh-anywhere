@@ -9,39 +9,39 @@ order: 3400
 goal: 将桌面端统一回 Electron 单一架构，在 Electron 内同时提供「经典版」与「像素游戏版」并支持开关切换；待三平台 Electron 双模式稳定交付后，彻底清除旧 Windows/macOS 原生桌面端；Android APK 保持完全不动。
 scope:
   in:
-    - 恢复 Electron 远程经典外壳（remote-view、navigation-policy、probe、permissions、load-failure、navigation-scope）并与像素办公室安全隔离共存
-    - 在 Electron 内提供「经典版 / 像素游戏版」开关与模式持久化，切换不重登录，落双界面交付规则到 specs/tech
-    - Linux / Windows / macOS 三平台统一由 Electron（electron-builder）打包与同步 latest.json
     - 最后一步彻底清除 windows/（WinUI 3）与 macos/（SwiftUI）原生桌面代码、打包脚本、CI job 与对应 tech/specs
+    - 恢复 Electron 远程经典外壳（方案 A：remote-view、navigation-policy、navigator、probe、permissions、settings-policy、view-state.LocalState、window.createRemoteViewOptions），复用 SESSION_PARTITION（persist:dsh）且绝不挂载 preload，与像素页（app://local + 封闭 pixel preload）严格隔离共存
+    - 在 Electron 内提供「经典版 / 像素游戏版」开关与模式持久化（默认像素模式，设置页与顶栏一键切换、切换复用 persist:dsh 不重登录），恢复 load-failure/navigation-scope 并落双界面交付规则到 specs/tech
+    - Linux / Windows / macOS 三平台统一由 Electron（electron-builder）打包，三平台产物命名统一为 dsh-office_* 并同步 latest.json 与 verify-cross
   out:
     - Android（android/core、android/app、APK 签名与发布流程）完全不动，每条 change 强制零改动门禁
     - 不改动 DS-Bot 服务端协议与现有像素办公室核心功能
 done_criteria:
   - Electron 内经典版与像素游戏版可经设置页/顶栏一键双向切换、重启保持偏好、切换不重登录，像素页零 Cookie/零 token 隔离不退化
-  - Linux / Windows / macOS 三平台 Electron 打包、工作流、发布脚本与 latest.json 校验全绿
   - windows/ 与 macos/ 原生目录、原生打包脚本与 CI job 已彻底清除，更新后的完整回归 EXIT=0
-  - 全里程碑期间 git diff --name-only <base>..HEAD -- android/ 恒为 0
+  - Linux / Windows / macOS 三平台 Electron 统一以 dsh-office_* 命名打包，工作流（actionlint + workflows.test.mts）、发布脚本（release.test.mts）与 latest.json 校验全绿
+  - 全里程碑期间每条 change 均满足 git diff --name-only <base> -- android/ 与 git ls-files --others --exclude-standard -- android/ 均为 0 行
 intake_questions:
   - id: classic-form
     question: Electron 内「经典版」采用什么形态？
     context: Electron 在 cutover 时已删除原远程网页外壳，现需恢复经典版与像素版共存
     impact: 决定第 1 条 change 的技术路线与工作量
-    recommendation: 推荐 A：恢复原远程 WebView 外壳（remote-view + 同源导航守卫 + 加载失败页 + 权限拦截），功能 100% 与 Web 端一致
+    recommendation: 【已拍板 2026-12-14】采用方案 A：恢复原 Electron 远程 WebContentsView 外壳（remote-view + 同源导航守卫 + 加载失败页 + 权限默认拒绝 + 禁挂 preload），功能与 Web 端 100% 一致
   - id: default-mode-and-switch
     question: 新安装/首次启动默认进入哪种模式？切换时连接如何处理？
     context: 双界面共存需确定默认入口与切换时的会话保持语义
     impact: 决定第 2 条 change 的默认配置、UI 开关位置与测试断言
-    recommendation: 推荐默认进像素办公室，设置页与顶栏提供一键切换并持久化偏好，切换复用同一会话分区、不重登录
+    recommendation: 【已拍板 2026-12-14】默认进像素办公室（pixel），设置页与顶栏提供一键切换并持久化偏好，切换复用既有 persist:dsh 会话分区、不重登录
   - id: artifact-naming-and-retire-timing
     question: 三平台 Electron 产物命名如何统一？旧原生桌面清除是否在三平台打包验证之后执行？
     context: 当前 Linux 为 dsh-office_* 而 Win/macOS 为 dsh-anywhere_*，需统一命名并确认下线时点
     impact: 决定第 3 条打包脚本命名与第 4 条删除 windows/ 和 macos/ 的前置条件
-    recommendation: 建议统一命名（dsh-anywhere_* 或 dsh-office_* 由老板定），并在第 3 条三平台 Electron 打包验证通过后于第 4 条彻底清除旧原生桌面
+    recommendation: 【已拍板 2026-12-14】三平台统一命名为 dsh-office_*；旧原生桌面（windows/ 与 macos/）锁定在第 4 条、三平台 Electron 打包验证通过后再彻底清除
 planned_changes: {}
 dependencies: []
 risks:
-  - 像素页与远程经典页共享 Electron 进程时若会话分区隔离不严可能破坏零 Cookie 边界：须严格维持独立 partition 与独立 preload
   - 提前删除 windows/ 或 macos/ 会导致三平台发版断档：必须把 desktop-native-retire 锁定为最后一条且依赖 electron-cross-platform-packaging
+  - 经典远程 WebContentsView 与像素办公室共存时，必须复用既有 persist:dsh 分区（保免重登录）且绝不挂载任何 preload，同时确保像素页继续运行在 app://local 默认分区与封闭 pixel preload 下、零 Cookie/零 token 边界不退化
 status: proposed
 notes:
   - 2026-12-14 老板拍板全部采纳：①经典版=A（恢复原 Electron 远程 WebView 外壳与像素办公室同进程共存）；②默认模式=像素（设置页与顶栏可切经典并持久化、不重登录）；③三平台产物统一命名 dsh-office_*，旧原生桌面（windows/+macos/）放第 4 条三平台 Electron 验证通过后再彻底清除；android/ 全程零改动。
