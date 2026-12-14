@@ -34,6 +34,7 @@ type ReportEntry struct {
 	Verdict                 string                    `json:"verdict"` // suggest-merge / suggest-observe / suggest-no-fix
 	NeedsDeviceVerification bool                      `json:"needs_device_verification"`
 	DeviceVerification      *DeviceVerificationReport `json:"device_verification,omitempty"`
+	Selected                bool                      `json:"selected"` // 本轮确实选中了该簇（diagfix-locate-precheck：not-attempted 只在本轮选中或仍在有效冷却期时保留）
 }
 
 // DeviceVerificationReport 真机验证标注：验证机与原机型号或 API 不一致时必须含异机型标注。
@@ -80,16 +81,17 @@ type PendingBranchInfo struct {
 
 // Report 是一轮的完整报告（report.json 原值保留；出站 md/card 过脱敏）。
 type Report struct {
-	Date            string              `json:"date"`
-	GeneratedAt     string              `json:"generated_at"`
-	CurrentVersion  string              `json:"current_version"`
-	TotalOpen       int                 `json:"total_open"`
-	ClusterCount    int                 `json:"cluster_count"`
-	Entries         []ReportEntry       `json:"entries"`
-	Selected        *SelectedInfo       `json:"selected"`
-	PendingBranches []PendingBranchInfo `json:"pending_branches"`
-	Reconciled      []ReconcileAction   `json:"reconciled,omitempty"`    // 本轮状态对账动作（零动作不渲染不落键）
-	VersionCheck    *VersionCheck       `json:"version_check,omitempty"` // 版本匹配检查（只读；基线取不到时为无法判定并带 error）
+	Date              string              `json:"date"`
+	GeneratedAt       string              `json:"generated_at"`
+	CurrentVersion    string              `json:"current_version"`
+	TotalOpen         int                 `json:"total_open"`
+	ClusterCount      int                 `json:"cluster_count"`
+	Entries           []ReportEntry       `json:"entries"`
+	Selected          *SelectedInfo       `json:"selected"`
+	PendingBranches   []PendingBranchInfo `json:"pending_branches"`
+	Reconciled        []ReconcileAction   `json:"reconciled,omitempty"`    // 本轮状态对账动作（零动作不渲染不落键）
+	VersionCheck      *VersionCheck       `json:"version_check,omitempty"` // 版本匹配检查（只读；基线取不到时为无法判定并带 error）
+	NoLocatableDefect bool                `json:"no_locatable_defect"`     // 本轮未选中任何簇，且当日进入预检的缺陷候选不少于 1 条并全部被预检剔除（无可映射帧）
 }
 
 // SelectedInfo 是本轮选中（0 或 1）。
@@ -247,6 +249,10 @@ func validateFixAttempt(repo string, fa *FixAttempt, rules Rules) (ok bool, devi
 	return true, deviceRequired, ""
 }
 
+// unlocatableReason 预检剔除的未尝试理由（diagfix-locate-precheck）：无可映射帧，
+// 不占名额、不进冷却（与「真选中后才定位失败」的 notAttemptedReason 区分）。
+const unlocatableReason = "未尝试：无可映射帧，不占名额（归一化应用帧无法映射到仓库内真实源文件，已跳过、不进入冷却）"
+
 // buildEntry 组装单簇条目。
 func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, locations []Location,
 	fa *FixAttempt, faValid bool, faReason string, branchMerged bool, mergedAt string, branchUnapproved bool, rules Rules, now time.Time) ReportEntry {
@@ -291,7 +297,12 @@ func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, 
 		e.NotAttempted = true
 		e.NotAttemptedReason = "未尝试：簇内无当前版本事件，历史无当前版本复现，观察即可"
 	default: // defect
-		if fa != nil {
+		if info.Unlocatable {
+			// 预检剔除（diagfix-locate-precheck）：无可映射帧，不占名额、不进冷却
+			e.Verdict = "suggest-observe"
+			e.NotAttempted = true
+			e.NotAttemptedReason = unlocatableReason
+		} else if fa != nil {
 			if faValid {
 				e.RootCause = fa.RootCause
 				e.ChangeSummary = fa.ChangeSummary
@@ -421,7 +432,10 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 		isSelected := sel != nil && sel.Cluster.Fingerprint == c.Fingerprint
 		if info.Class == ClassDefect && (isSelected || cs != nil) {
 			// 选中簇：先定位（跳过外部内联帧）；已有 worktree 的簇读 fix-attempt
-			locations = locateCluster(repo, c)
+			// 预检已判无可映射帧的簇不再重复定位（同一函数，结果必然为空）
+			if !info.Unlocatable {
+				locations = locateClusterFn(repo, c)
+			}
 			if isSelected {
 				// 赋值给外层 fa（不得用 := 遮蔽——出块后 buildEntry 靠它产出建议合并）
 				var faLoadErr error
@@ -450,6 +464,7 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 			}
 		}
 		entry := buildEntry(c, info, cs, sel, locations, fa, faValid, faReason, branchMerged, mergedAt, branchUnapproved, rules, now)
+		entry.Selected = isSelected
 		if info.Class == ClassDefect && !info.HasCurrentVersion {
 			// stale 簇不应到这里（分诊已归类），防御性处理
 			entry.Verdict = "suggest-observe"
@@ -457,8 +472,36 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 		rep.Entries = append(rep.Entries, entry)
 	}
 	sortEntries(rep.Entries, rules)
+	rep.NoLocatableDefect = allDefectsUnlocatable(clusters, triaged, sel, st, rules, now)
 	rep.PendingBranches = pendingBranches(st, rules, now)
 	return rep
+}
+
+// allDefectsUnlocatable 「今日无可定位缺陷」的精确边界（no-locatable-defect-boundary）：
+// sel 非空时恒为 false（被选中即证明存在通过预检的可定位候选）。这条守卫必须显式写出、
+// 不能靠事后重算 eligible：generateReport 运行时，选中且定位失败的簇已被 round.go 写成
+// not-attempted 且 verdict_at 为本轮时刻，selectable 对它变为 false、不再计入；若同时存在
+// 不可定位的兄弟簇就会误判为「全部不可定位」。sel 为空时：当日至少 1 条 defect 候选通过
+// 状态闸门进入预检（与 selectIssue 的候选集合同一口径），且全部被预检剔除（带 Unlocatable）。
+// 当日没有 defect 候选、或候选全在待审/观察中被闸门挡下时为 false——那两种情况走原
+// 「无可流转候选或当日配额已满」文案。
+func allDefectsUnlocatable(clusters []*Cluster, triaged map[string]*TriageInfo, sel *Selection, st *State, rules Rules, now time.Time) bool {
+	if sel != nil {
+		// 本轮选中了通过预检的簇：即使它正式定位失败，也不是「今日无可定位缺陷」
+		return false
+	}
+	eligible, unlocatable := 0, 0
+	for _, c := range clusters {
+		info := triaged[c.Fingerprint]
+		if info == nil || info.Class != ClassDefect || !selectable(st.Clusters[c.Fingerprint], rules, now) {
+			continue
+		}
+		eligible++
+		if info.Unlocatable {
+			unlocatable++
+		}
+	}
+	return eligible >= 1 && eligible == unlocatable
 }
 
 func rec2BranchName(rec *BranchRecord, issueID string) string {

@@ -27,6 +27,7 @@ type TriageInfo struct {
 	MatchedPattern     string      `json:"matched_pattern,omitempty"`
 	HasCurrentVersion  bool        `json:"has_current_version"`
 	DaysSinceLastEvent int         `json:"days_since_last_event"`
+	Unlocatable        bool        `json:"unlocatable,omitempty"` // 可定位性预检剔除（无可映射帧）：不占名额、不写 not-attempted、不进冷却
 }
 
 // readCurrentVersion 当前版本从仓库 package.json 读取（版本号唯一登记处）。
@@ -128,24 +129,13 @@ func selectIssue(clusters []*Cluster, triaged map[string]*TriageInfo, st *State,
 		if info == nil || info.Class != ClassDefect {
 			continue
 		}
-		if cs := st.Clusters[c.Fingerprint]; cs != nil {
-			// 复发（recurring）优先回池：修过的簇又有新事件，重新进入候选
-			if cs.LastStatus != "recurring" {
-				// 已产出待审候选（建议合并）或修复后观察中的簇不再流转——否则
-				// block ≤3/天 配额卡死在第 1 条；复发时状态变 recurring 自然回池
-				if cs.LastVerdict == "suggest-merge" || cs.LastStatus == "fixed-observing" {
-					continue
-				}
-			}
-			// 冷却：已给不修或无法定位结论的簇 cooldown_days 天内不再选
-			if cs.VerdictAt != "" && cs.LastStatus != "recurring" {
-				vt, err := time.Parse(time.RFC3339, cs.VerdictAt)
-				if err == nil && now.Sub(vt).Hours()/24 < float64(rules.CooldownDays) {
-					if cs.LastVerdict == "suggest-no-fix" || cs.LastVerdict == "not-attempted" {
-						continue
-					}
-				}
-			}
+		// 可定位性预检剔除（diagfix-locate-precheck）：无可映射帧的簇不占名额、不写
+		// not-attempted、不进冷却；标志由 runRound 在选择前经 precheckLocatability 打上
+		if info.Unlocatable {
+			continue
+		}
+		if !selectable(st.Clusters[c.Fingerprint], rules, now) {
+			continue
 		}
 		var curN int
 		for _, ci := range c.Issues {
@@ -175,4 +165,63 @@ func selectIssue(clusters []*Cluster, triaged map[string]*TriageInfo, st *State,
 		// 该档配额已满：继续找下一档（block 满后 normal 仍可按配额流转）
 	}
 	return nil
+}
+
+// selectable 是 selectIssue 的状态闸门（diagfix-locate-precheck 从候选循环抽出，供预检与
+// 选择共用同一实现）：cs 为 nil 即通过；已产出待审候选（建议合并）或修复后观察中的簇
+// 不再流转；冷却中的 suggest-no-fix / not-attempted 不再选。复发（recurring）优先回池。
+func selectable(cs *ClusterState, rules Rules, now time.Time) bool {
+	if cs == nil {
+		return true
+	}
+	if cs.LastStatus != "recurring" {
+		// 已产出待审候选（建议合并）或修复后观察中的簇不再流转——否则
+		// block ≤3/天 配额卡死在第 1 条；复发时状态变 recurring 自然回池
+		if cs.LastVerdict == "suggest-merge" || cs.LastStatus == "fixed-observing" {
+			return false
+		}
+	}
+	// 冷却：已给不修或无法定位结论的簇 cooldown_days 天内不再选
+	if inCooldown(cs, rules, now) {
+		return cs.LastVerdict != "suggest-no-fix" && cs.LastVerdict != "not-attempted"
+	}
+	return true
+}
+
+// inCooldown 冷却判定（selectIssue 跳过冷却簇与 updateClusterStates 保留 not-attempted
+// 用同一函数，状态层与选择层不各算一套）：VerdictAt 非空、LastStatus 非 recurring、
+// 可解析，且距今小于 CooldownDays 天。
+func inCooldown(cs *ClusterState, rules Rules, now time.Time) bool {
+	if cs == nil || cs.VerdictAt == "" || cs.LastStatus == "recurring" {
+		return false
+	}
+	vt, err := time.Parse(time.RFC3339, cs.VerdictAt)
+	return err == nil && now.Sub(vt).Hours()/24 < float64(rules.CooldownDays)
+}
+
+// precheckLocatability 可定位性预检（diagfix-locate-precheck）：runRound 在 selectIssue
+// 之前调用。对每个通过状态闸门的缺陷候选跑正式定位的同一函数（locateClusterFn），
+// 返回 0 条 Location 即在分诊结论上打 Unlocatable——selectIssue 据此跳过：不占当日
+// 名额、不写 not-attempted、不进冷却。repo 为空直接跳过磁盘预检（无仓库的纯配额/排序/
+// 冷却单测行为不变）。返回 eligible（进入预检的缺陷候选数）与 rejected（被剔除数）。
+func precheckLocatability(repo string, clusters []*Cluster, triaged map[string]*TriageInfo,
+	st *State, rules Rules, now time.Time) (eligible, rejected int) {
+	if repo == "" {
+		return 0, 0
+	}
+	for _, c := range clusters {
+		info := triaged[c.Fingerprint]
+		if info == nil || info.Class != ClassDefect {
+			continue
+		}
+		if !selectable(st.Clusters[c.Fingerprint], rules, now) {
+			continue
+		}
+		eligible++
+		if len(locateClusterFn(repo, c)) == 0 {
+			info.Unlocatable = true
+			rejected++
+		}
+	}
+	return eligible, rejected
 }
