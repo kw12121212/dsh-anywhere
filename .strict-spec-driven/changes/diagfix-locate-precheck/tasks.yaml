@@ -19,7 +19,7 @@ sections:
   Testing:
     precheck-acceptance-green:
       text: |
-        修后验收：五条全绿（验收 1 TestPrecheckSkipsUnlocatableFirstChoice、验收 2 TestPrecheckAllUnlocatableReportsNoLocatableDefect、验收 2 的 dry-run 面 TestPrecheckDryRunAllUnlocatableZeroWrite、验收 3 TestSelectedButLocateFailsStillNotAttempted、验收 0 TestUnselectedClusterNeverInheritsNotAttempted），锚定 --- PASS 行恰 5 条（也证明 lifecycle 文件已参与编译）。本命令在改动前实跑 GREENGATE_BEFORE_EXIT=1（红）；改动后必须 EXIT=0，并贴 /tmp/lp-green.log 里的 5 行 --- PASS。
+        修后验收：五条全绿（验收 1 TestPrecheckSkipsUnlocatableFirstChoice、验收 2 TestPrecheckAllUnlocatableReportsNoLocatableDefect、验收 2 的 dry-run 面 TestPrecheckDryRunAllUnlocatableZeroWrite、验收 3 TestSelectedButLocateFailsStillNotAttempted、验收 0 TestUnselectedClusterNeverInheritsNotAttempted），锚定 --- PASS 行恰 5 条（也证明 lifecycle 文件已参与编译）。本命令在改动前实跑 GREENGATE_BEFORE_EXIT=1（红）；改动后必须 EXIT=0，并贴 /tmp/lp-green.log 里的 5 行 --- PASS。架构师修正记录（2026-12-15，程序员停手回报后）：验收 1 的分支计数原用 strings.Fields 数 git branch --list 的输出，而 git 给 linked worktree 里检出的分支加 "+ " 前导标记，验收 1 恰恰要求建 worktree，所以该断言在任何按设计实现的版本下都过不了（改动前无分支可数，红基线验不出这一面）；已改为 git for-each-ref --format=%(refname:short) refs/heads/fix/diag-* 计数，断言语义不变（恰 1 条且为 fix/diag-276b4910…）。实施者仍不得改测试断言。
       status: pending
       command: |
         cd tools/diagfix && go test -run 'TestPrecheck|TestSelectedButLocateFails|TestUnselectedCluster' -count=1 -v . > /tmp/lp-green.log 2>&1 && test "$(grep -c '^--- PASS:' /tmp/lp-green.log)" = 5

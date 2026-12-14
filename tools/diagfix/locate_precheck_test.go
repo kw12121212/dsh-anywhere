@@ -160,9 +160,17 @@ func TestPrecheckSkipsUnlocatableFirstChoice(t *testing.T) {
 	if cs := clusterStateOf(t, dir, room.Fingerprint); cs != nil && cs.LastVerdict == "not-attempted" {
 		t.Errorf("预检剔除的 Room 簇不得写 not-attempted（会进 7 天冷却）：verdict_at=%s", cs.VerdictAt)
 	}
-	out, _ := runGit(repo, "branch", "--list", "fix/diag-*")
-	if n := len(strings.Fields(strings.TrimSpace(out))); n != 1 || !strings.Contains(out, "276b4910") {
-		t.Errorf("应恰建 1 条分支（Bot 簇 fix/diag-276b4910…），实际 %d 条：%q", n, out)
+	// 用 for-each-ref 计数：git branch --list 给 linked worktree 里检出的分支加 "+ " 前导标记，
+	// strings.Fields 会把它数成一个字段（验收 1 恰恰要求建 worktree，标记必然出现）
+	branches, _ := runGit(repo, "for-each-ref", "--format=%(refname:short)", "refs/heads/fix/diag-*")
+	var names []string
+	for _, b := range strings.Split(strings.TrimSpace(branches), "\n") {
+		if b = strings.TrimSpace(b); b != "" {
+			names = append(names, b)
+		}
+	}
+	if len(names) != 1 || !strings.HasPrefix(names[0], "fix/diag-276b4910") {
+		t.Errorf("应恰建 1 条分支（Bot 簇 fix/diag-276b4910…），实际 %d 条：%q", len(names), names)
 	}
 	rep := readJSONFile(t, filepath.Join(dir, "reports", today, "report.json"))
 	roomEntry := entryOf(t, rep, "b1c7d5db")
