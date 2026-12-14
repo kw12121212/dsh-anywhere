@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: diagfix-locate-precheck
+  status: proposed
+  lane: light
+summary:
+  what:
+    - |
+      修复 diagfix 的选择正确性缺陷，三条一起：①not-attempted 只允许「本轮真选中且定位失败」写入，且只在「本轮选中」或「仍处于有效冷却期」时保留，冷却届满后未选中的簇不得继承 state 里的旧值；②选择阶段先做可定位性预检——runRound 在 selectIssue 之前对每个通过状态闸门的 defect 候选调用既有 locateCluster（经注入点 locateClusterFn），返回 0 条 Location 的簇打 Unlocatable 标并被 selectIssue 跳过：不占当日名额、不写 not-attempted、不进 7 天冷却，报告记 suggest-observe 并标「无可映射帧，不占名额」；③当日全部 defect 候选都不可定位时，报告、群摘要、飞书卡片与 dry-run 计划明确写「今日无可定位缺陷」，不选中、不耗配额、不建分支。保持「单次串行一个 issue」不变，不在一个 round 里连环试多个候选。
+  why:
+    - 现网 b53f330f（群聊加载失败，1.17.0 上 5 次、当前版本 10 次）连续多日未被处理，查证发现两个选择层缺陷：其一，updateClusterStates 对未被选中的簇会保留 state 里旧的 not-attempted（round.go 的保留分支不校验本轮是否真的选中了它），使该簇无端进入 7 天冷却且日报无法解释（12-12 日报三处出口一致写「未选中」，state 却是 not-attempted）；其二，定位失败的簇（归一化帧全是 LazyDsl.kt 等外部内联帧）会先抢走当日唯一名额再判失败，把可定位的簇挤掉——清掉 b53f330f 的冷却后 dry-run 实证：全是外部内联帧的 55183aaf 被选中并将写 not-attempted，而事件数更多的 b53f330f 继续「未选中」。
+scope:
+  in:
+    - |
+      tools/diagfix/triage.go：新增 precheckLocatability（复用 locateClusterFn，repo 为空跳过），状态闸门与冷却判定抽成 selectable 与 inCooldown 供 selectIssue 共用；TriageInfo 新增 Unlocatable；selectIssue 签名不变，只新增「跳过 Unlocatable」的判断
+    - |
+      tools/diagfix/round.go：runRound 在 selectIssue 之前调 precheckLocatability，被预检剔除的簇不进 prepare、不写 not-attempted；updateClusterStates 增加 rules 参数，not-attempted 只在「本轮选中」或「仍处于有效冷却期（inCooldown）」时保留；planJSON 带 no_locatable_defect 与每个缺陷候选行的 unlocatable
+    - |
+      tools/diagfix/report.go 与 render.go：ReportEntry 新增 Selected；Report 新增 NoLocatableDefect（边界：进入预检的 defect 候选不少于 1 条且全部被剔除）；新增「无可映射帧，不占名额」的 not-attempted 理由；report.md、summary-group.md、feishu-card「本轮流转」同步输出「今日无可定位缺陷」
+    - |
+      tools/diagfix/locate.go：只新增包级注入点 locateClusterFn（三处定位调用统一经它），定位规则本身不改
+    - |
+      tools/diagfix/locate_precheck_test.go（验收 1、2、2 的 dry-run 面、0；只用改动前就有的 API，是改动前可编译的红基线）与 locate_precheck_lifecycle_test.go（验收 3；首行 build 约束 ignore，实施时删除该行）：含变异验证；既有 TestRoundCooldownNotAttempted 按新语义改写为 TestRoundUnlocatableClustersNeverCooldown
+  out:
+    - 不改 locate.go 的定位规则本身（预检与正式定位同函数，不造第二套判定）；不改 rules.json 冷却天数与配额；不改 state 结构；不改 reconcile；不改 dry-run 零副作用
+unchanged_behavior:
+  - 「单次串行一个 issue」不变：一个 round 仍恰选 0 或 1 个
+  - 真选中且定位失败（预检通过后、正式定位前文件被删的残余窗口）仍写 not-attempted 并进入 7 天冷却，原语义不变
+  - cooldown_days=7、配额 block≤3/普通≤1、state.json 结构、reconcile 对账逻辑均不变
+  - 可定位簇的选中顺序不变（仍按当前版本事件数降序 → 最近发生时间降序 → 指纹）；预检只剔除，不重排
+  - dry-run 仍不取锁、不读不写 state、零副作用；planJSON 仍完整输出
+  - |
+    selectIssue 签名不变；无仓库（repo 为空）的既有单测与全部 20 处调用点行为不变，不打 Unlocatable 标
+  - |
+    真冷却期内（第 1 到 6 天）未选中的簇保留 not-attempted 且 VerdictAt 不漂移；cooldown_repro_test.go 六条原样通过
