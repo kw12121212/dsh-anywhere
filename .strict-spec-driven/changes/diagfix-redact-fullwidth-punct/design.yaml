@@ -22,6 +22,9 @@ decisions:
   go-only-android-parity:
     decision: 只改 Go 端 redact.go；不动 Android DiagReport.kt
     rationale: Android 的 TOKEN_VALUE = token=[^&\s"'<>]* 没有前导锚，任何位置的 token= 都脱敏，本就没有这个缺口；为一个不存在的缺口动 Kotlin 与其回归是浪费
+  kv-test-case-english-key:
+    decision: 全角冒号 KV 用例的输入用英文键名 password：abc123（期望 password：***）；中文键名（如 密码：abc）不纳入本 change
+    rationale: 'reKVSecret 的键名清单只有英文，与 android/core DiagReport.kt 的同源 KV 正则一致；中文键名连 ASCII 分隔符形态（密码:abc、密码=abc）都不脱敏，那是键名清单的范围，不是本 change 的分隔符根因，且扩清单须 Go 与 Android 两端同步，属另一个缺陷。实施中发现该用例输入误写成 密码：abc123，按 design 口径改回。改后复跑（2026-12-15）：c841406 上红基线仍为 1 个测试函数红、ERROR_ROWS=26、BUILD_FAILED=0；实现上绿门 --- PASS: 恰 3；变异 ④（reKVSecret 分隔符还原 [=:]\s*）恰好只红这一条用例，若保留中文键名则该变异改前改后都红、无牙'
 alternatives:
   - option: 前导锚改为负向前瞻 (?<![A-Za-z0-9_])，不再枚举分隔符
     reason: Go RE2 不支持前瞻/后顾；换成手工等价物会显著改写正则并改变 ASCII 形态的匹配边界，与「最小修复」冲突

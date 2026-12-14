@@ -20,7 +20,7 @@ func TestReportRedactFullWidthSeparators(t *testing.T) {
 		{"全角分号后 access_token", "；access_token=abc123", "；access_token=***"},
 		{"全角分号后 %3D 变体", "；token%3Dabc123", "；token=***"},
 		{"全角空格后 token", "全角空格　token=abc123", "全角空格　token=***"},
-		{"全角冒号 KV 凭据", "密码：abc123", "密码：***"},
+		{"全角冒号 KV 凭据", "password：abc123", "password：***"},
 		{"全角冒号 Authorization", "Authorization：Bearer abc123", "Authorization：Bearer ***"},
 		{"值在全角分号处截止", "token=abc123；x=1", "token=***；x=1"},
 		{"换行后 token", "line1\ntoken=abc123\nline2", "line1\ntoken=***\nline2"},
