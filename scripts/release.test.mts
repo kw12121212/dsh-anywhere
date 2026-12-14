@@ -1253,4 +1253,12 @@ describe('运行锁（并发拒绝 / 陈旧锁 / 全流程删锁 / dry-run 零�
     expect(existsSync(lockPath)).toBe(true)
     rmSync(lockPath, { force: true })
   })
+
+  it('expectedAssets 使用 dsh-office Linux 资产前缀而非旧 dsh-anywhere 前缀（release-linux-prefix-fix）', () => {
+    const assets = expectedAssets('1.18.0')
+    expect(assets).toContain('dsh-office_1.18.0_linux_amd64.AppImage')
+    expect(assets).toContain('dsh-office_1.18.0_linux_amd64.deb')
+    expect(assets).not.toContain('dsh-anywhere_1.18.0_linux_amd64.AppImage')
+    expect(assets).not.toContain('dsh-anywhere_1.18.0_linux_amd64.deb')
+  })
 })

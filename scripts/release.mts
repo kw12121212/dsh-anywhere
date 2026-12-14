@@ -914,8 +914,8 @@ export function expectedAssets(version: string): string[] {
   const mac = macosArtifactNames(version)
   const apk = apkArtifactName(version)
   return [
-    `dsh-anywhere_${version}_linux_amd64.AppImage`,
-    `dsh-anywhere_${version}_linux_amd64.deb`,
+    `dsh-office_${version}_linux_amd64.AppImage`,
+    `dsh-office_${version}_linux_amd64.deb`,
     mac.zip,
     mac.sha256,
     win.installer,
