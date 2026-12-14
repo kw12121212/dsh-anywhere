@@ -7,8 +7,8 @@ operations:
   ADDED:
     no-match-refused-047:
       strength: SHOULD
-      statement: DS-Bot 0.4.7 的 memory-write 等写端点内部返回 NO_MATCH 时，经 channel.js 对外折叠为结构化错误码 bot/refused；客户端应将 bot/refused 视为条目已变更并静默重读，不得依赖原始 NO_MATCH 字符串
-      rationale: 实测 0.4.7 远端脱敏样本 memory-write-response-047.json 确认 NO_MATCH 不会透传给客户端，对外错误码统一为 bot/refused
+      statement: DS-Bot 0.4.7 的 memory-pin/memory-edit/memory-forget/memory-move/memory-layer 等定位写端点内部返回 NO_MATCH 时，经 channel.js 对外折叠为结构化错误码 bot/refused；客户端应将 bot/refused 视为条目已变更并静默重读，不得依赖原始 NO_MATCH 字符串
+      rationale: channel.js 源码核对确认内部 NO_MATCH 对外折叠为 bot/refused（bot/refused 错误包络实测样本见 testdata/dsbot/memory-restore-unknown.json）
       enforcement:
         method: test
     schedules-tasks-key-047:

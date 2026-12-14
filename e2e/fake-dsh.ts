@@ -874,12 +874,19 @@ export class FakeDsh {
         return {
           ok: true,
           value: {
-            hour: 3600,
-            owners: ['bot-1'],
-            models: ['deepseek/chat'],
+            owners: [{ key: 'bot-1', kind: 'bot', id: 'bot-1', name: 'Alice' }],
+            models: [
+              {
+                key: 'deepseek/chat',
+                provider: 'deepseek',
+                model: 'chat',
+                name: 'DeepSeek Chat',
+                providerName: 'DeepSeek'
+              }
+            ],
             kinds: ['chat'],
-            rows: [[1700000000, 0, 0, 0, 200, 100, 20, 80, 4]],
-            now: 1700000000,
+            rows: [['2026-11-24 16', 0, 0, 0, 200, 100, 20, 80, 4]],
+            now: '2026-11-25 13',
             scanning: false
           }
         }
