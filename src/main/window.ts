@@ -1,6 +1,7 @@
-import type { BrowserWindowConstructorOptions, WebPreferences } from 'electron'
+import type { BrowserWindowConstructorOptions, WebContentsViewConstructorOptions, WebPreferences } from 'electron'
 import { DISPLAY_NAME } from './app-info'
 import { APP_ENTRY_URL } from './app-protocol'
+import { SESSION_PARTITION } from './session'
 import { DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH } from './window-state'
 
 export const MAIN_WINDOW_TITLE = DISPLAY_NAME
@@ -40,6 +41,13 @@ export function createMainWindowOptions(
       preload: preloadPath,
       ...(additionalArguments && additionalArguments.length > 0 ? { additionalArguments: [...additionalArguments] } : {})
     }
+  }
+}
+
+// 远程 harness 视图（经典外壳）：持久化分区保存会话 cookie，绝不挂 preload（技术标准 remote-content-no-preload）。
+export function createRemoteViewOptions(): WebContentsViewConstructorOptions {
+  return {
+    webPreferences: { ...SECURE_WEB_PREFERENCES, partition: SESSION_PARTITION }
   }
 }
 

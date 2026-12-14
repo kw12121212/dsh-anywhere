@@ -4,6 +4,7 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, screen, sessi
 import { ABOUT_TITLE, aboutMessage } from './app-info'
 import { buildMenuTemplate } from './app-menu'
 import { APP_HOST, APP_SCHEME, createAppProtocolHandler } from './app-protocol'
+import { ClassicShell } from './classic-shell'
 import { warmUpWebGlobals } from './web-globals'
 import { APP_VERSION } from './version'
 import { CONFIG_FILE_NAME, ensurePrivateDir, loadConfig, saveConfig } from './config'
@@ -47,6 +48,13 @@ import { createMainWindowOptions, createSettingsWindowOptions, settingsEntryURL 
 // 离线模拟测试通道门控：仅未打包且显式携带 --dsh-test-offline-sim 时开启。
 const pixelOfflineSimMode = pixelOfflineSimEnabled(app.isPackaged, process.argv)
 let pixelConnection: DsbotConnection | null = null
+// 经典外壳控制器（electron-classic-shell-restore）：默认模式仍为 pixel，实例被构造但未 start()，
+// 不创建远程视图、不探测、不加载远程；第 2 条 electron-mode-switcher 在用户切到经典模式时调用 classicShell.start()。
+let classicShell: ClassicShell | null = null
+// 只读访问：第 2 条 electron-mode-switcher 经此取得控制器并调用 start()/open()；本条仅保证入口静态可达。
+export function getClassicShell(): ClassicShell | null {
+  return classicShell
+}
 let pixelMarkRead: ((chatId: string) => boolean) | null = null
 let pixelRequestFactory: RequestFactory | null = null
 let pixelOfflineStore: PixelOfflineStore | null = null
@@ -570,6 +578,30 @@ if (app.requestSingleInstanceLock()) {
     Menu.setApplicationMenu(
       Menu.buildFromTemplate(buildMenuTemplate({ reload: () => void pixelConnection?.start(), openSettings, showAbout }))
     )
+    // 构造默认不启动的经典外壳控制器：保证恢复模块从入口静态可达（零新增孤儿），且默认启动行为不变。
+    classicShell = new ClassicShell({
+      host: {
+        contentSize: (): readonly [number, number] => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            const [width, height] = mainWindow.getContentSize()
+            return [width, height]
+          }
+          return [0, 0]
+        },
+        addChildView: (view) => mainWindow?.contentView.addChildView(view),
+        removeChildView: (view) => mainWindow?.contentView.removeChildView(view),
+        focusLocal: () => mainWindow?.webContents.focus(),
+        onResize: (fit) => mainWindow?.on('resize', fit),
+        onClosed: (dispose) => app.once('will-quit', dispose)
+      },
+      loadConfig: () => loadConfig(join(app.getPath('userData'), CONFIG_FILE_NAME)),
+      fromPartition: (partition) => session.fromPartition(partition),
+      openExternal: (url) => {
+        shell.openExternal(url).catch(() => console.error(`failed to open external url ${redactURL(url)}`))
+      },
+      requestFactory: (target, sessionObj) =>
+        net.request({ url: target, session: sessionObj, redirect: 'manual', useSessionCookies: false }) as never
+    })
     createMainWindow()
   })
 } else {

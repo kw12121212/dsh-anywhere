@@ -1,3 +1,12 @@
+import type { FailureReason } from './probe'
+
+// 主窗口本地页面要显示的内容；由主进程下发，本地页面只负责渲染（经典外壳控制器经此向本地视图通报状态）。
+export type LocalState =
+  | { view: 'connecting' }
+  | { view: 'error'; url: string; reason: FailureReason }
+  | { view: 'unconfigured'; invalidConfig: boolean }
+  | { view: 'reauth' }
+
 // 保存类 IPC（设置保存）的返回：失败时 error 为不含 token 的固定可读文本，
 // 不经由抛错传递，避免 IPC 错误包装把通道名等细节暴露给页面。
 export type SaveResult = { ok: true } | { ok: false; error: string }

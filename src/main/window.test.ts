@@ -8,6 +8,7 @@ import {
   SETTINGS_WINDOW_TITLE,
   SETTINGS_WINDOW_WIDTH,
   createMainWindowOptions,
+  createRemoteViewOptions,
   createSettingsWindowOptions,
   rendererEntryURL,
   settingsEntryURL
@@ -41,6 +42,15 @@ describe('createMainWindowOptions', () => {
     expect(options.show).toBe(false)
     expect(options.x).toBeUndefined()
     expect(options.y).toBeUndefined()
+  })
+})
+
+describe('createRemoteViewOptions', () => {
+  it('远程视图使用持久化分区与安全设置，且不挂 preload（electron-classic-shell-restore）', () => {
+    const prefs = createRemoteViewOptions().webPreferences ?? {}
+    expect(prefs).toEqual({ ...secure, partition: SESSION_PARTITION })
+    expect('preload' in prefs).toBe(false)
+    expect(SESSION_PARTITION).toBe('persist:dsh')
   })
 })
 
