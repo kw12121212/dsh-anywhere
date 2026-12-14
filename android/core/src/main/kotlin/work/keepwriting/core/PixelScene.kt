@@ -153,14 +153,49 @@ class PixelShellSwitcher(
 
 data class PixelFrameRect(val x: Int, val y: Int, val w: Int, val h: Int)
 
+data class PixelCharacterSlot(
+    val slot: String,
+    val partTemplate: String,
+    val dx: Int,
+    val dy: Int,
+    val requiredOutfit: String? = null,
+    val requiresProp: Boolean = false
+)
+
 data class PixelFramesManifest(
     val width: Int,
     val height: Int,
     val paletteArgb: IntArray,
-    val frames: Map<String, PixelFrameRect>
+    val frames: Map<String, PixelFrameRect>,
+    val characterFrameWidth: Int = 32,
+    val characterFrameHeight: Int = 48,
+    val characterAnchorX: Int = 16,
+    val characterAnchorY: Int = 47,
+    val characterDownSlots: List<PixelCharacterSlot> = emptyList()
 ) {
+    fun resolveCharacterParts(
+        dir: String = "down",
+        body: String = "narrow",
+        hair: String = "a",
+        outfit: String = "default"
+    ): List<Triple<String, Int, Int>> {
+        val out = ArrayList<Triple<String, Int, Int>>()
+        for (s in characterDownSlots) {
+            if (s.requiresProp) continue
+            if (s.requiredOutfit != null && s.requiredOutfit != outfit) continue
+            val key = s.partTemplate
+                .replace("{dir}", dir)
+                .replace("{body}", body)
+                .replace("{hair}", hair)
+            out.add(Triple(key, s.dx, s.dy))
+        }
+        return out
+    }
+
     companion object {
         private fun intOf(v: Json.Value?): Int? = (v as? Json.Value.NumberValue)?.raw?.toDoubleOrNull()?.toInt()
+        private fun strOf(v: Json.Value?): String? = (v as? Json.Value.StringValue)?.value
+        private fun boolOf(v: Json.Value?): Boolean = (v as? Json.Value.BoolValue)?.value == true
 
         fun parse(jsonText: String): PixelFramesManifest {
             val root = Json.parse(jsonText) as? Json.Value.Object
@@ -211,7 +246,27 @@ data class PixelFramesManifest(
                     framesMap[name] = PixelFrameRect(x, y, w, h)
                 }
             }
-            return PixelFramesManifest(width, height, argb, framesMap)
+            val charObj = root.members["character"] as? Json.Value.Object
+            val charFrame = charObj?.members?.get("frame") as? Json.Value.Object
+            val charW = intOf(charFrame?.members?.get("width")) ?: 32
+            val charH = intOf(charFrame?.members?.get("height")) ?: 48
+            val charAnchor = charFrame?.members?.get("anchor") as? Json.Value.Object
+            val anchorX = intOf(charAnchor?.members?.get("x")) ?: 16
+            val anchorY = intOf(charAnchor?.members?.get("y")) ?: 47
+            val layoutsObj = charObj?.members?.get("layouts") as? Json.Value.Object
+            val downArr = (layoutsObj?.members?.get("down") as? Json.Value.Array)?.items ?: emptyList()
+            val downSlots = downArr.mapNotNull { item ->
+                val obj = item as? Json.Value.Object ?: return@mapNotNull null
+                val slot = strOf(obj.members["slot"]) ?: return@mapNotNull null
+                val part = strOf(obj.members["part"]) ?: return@mapNotNull null
+                val dx = intOf(obj.members["dx"]) ?: 0
+                val dy = intOf(obj.members["dy"]) ?: 0
+                val req = obj.members["requires"] as? Json.Value.Object
+                val reqOutfit = strOf(req?.members?.get("outfit"))
+                val reqProp = boolOf(req?.members?.get("prop"))
+                PixelCharacterSlot(slot, part, dx, dy, reqOutfit, reqProp)
+            }
+            return PixelFramesManifest(width, height, argb, framesMap, charW, charH, anchorX, anchorY, downSlots)
         }
     }
 }

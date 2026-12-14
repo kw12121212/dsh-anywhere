@@ -45,13 +45,14 @@ adb -s 427076ea logcat -d -s DshPixelConn
 - `feedOpenCount=8` 与 `handshakeCount=1` 完全一致；
 - 两行 `mode_PIXEL` / `mode_CLASSIC` 之间零 `feed_open`、零 `handshake`。
 
-### 2c. android/core 单测不重连与 golden 装箱断言
+### 2c. android/core 单测不重连、golden 全量装箱与角色部件断言
 - `PixelSceneTest.pixelShellSwitcherTogglesWithoutCallingStartOrStop` 通过（`startCount == 0`、`stopCount == 0`）；
-- `PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshot` 通过（`PixelLayoutRules.parse(sceneSpecJson)` + `PixelFloorPacker.layoutFloor` 与 `testdata/pixel-office/expected/simple-packing.json` 100% 一致）；
+- `PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields` 通过（直接读取 `testdata/pixel-office/expected/simple-packing.json` 的 `result`，逐字段全量比对 `floorId`/`floorWidth`/`floorHeight`/`corridorColumns`/`corridorRows`/`rooms`）；
+- `PixelSceneLayoutTest.framesJsonCharacterLayoutsResolveToExistingImageKeys` 通过（解析 `frames.json` 的 `character.layouts.down`，断言展开 `{dir}`/`{body}`/`{hair}` 后含 `part.torso.down.narrow`/`.wide` 在内的所有部件均存在于 `images` 中）；
 - `PixelSceneLayoutTest.statusMapperMapsToFramesJsonIconKeys` 通过。
 
 ## 3. 真实像素场景链核验
-- `android/core`：`PixelSceneLayout.kt` 实现 `scene-spec.json` 解析、房间装箱布局（外墙/门/内部/走廊/开放区/工位）与状态到 `frames.json` `statusIcons` 映射；`PixelFramesManifest.parse` 完整解析 `frames.json` 的 59 张 `images` 瓦片、图标与角色零件；
-- `android/app`：`PixelBitmapRenderer.kt` 用 `FilterQuality.None` 真实绘制外墙、门、地板、走廊、家具（桌/显示器/白板/绿植/沙发）、角色精灵与头顶状态图标（彻底移除 `drawRect` 色块占位）；`PixelWalkController.kt` 基于 `PixelFloorLayout` 沿 `PixelPathfinder` 可通行路径走动；
-- `01-pixel-overview-and-floor.png`：左为像素总览（顶部真实像素场景缩略图 + 每层一行横向可滚房间格，显示群名/成员数/待处理角标），右为「楼层：未分组」（真实房间外墙/门/走廊/家具/角色精灵/头顶状态图标）；
-- `02-pixel-room-and-english-a11y.png`：左为房间内部真实像素场景（外墙/门/地板/家具/角色精灵/状态图标 + 读屏等价成员列表），右为 English 语言模式像素办公室（`Pixel Office`、`Building`、`Pending 2`、`Unread 8`）。
+- `android/core`：`PixelSceneLayout.kt` 实现 `scene-spec.json` 解析、房间装箱布局（外墙/门/内部/走廊/开放区/工位）与状态到 `frames.json` `statusIcons` 映射；`PixelFramesManifest.parse` 完整解析 `frames.json` 的 59 张 `images` 瓦片、图标、角色部件及 `character.frame`/`character.layouts.down`；
+- `android/app`：`PixelBitmapRenderer.kt` 按 `character.layouts.down`（32×48 帧 + anchor + 各部件 `dx`/`dy`，展开 `{dir}`/`{body}`/`{hair}`）拼装含完整躯干与头发的角色精灵，并用 `FilterQuality.None` 绘制外墙、门、地板、走廊、家具（桌/显示器/白板/绿植/沙发）与头顶 `statusIcons`；`PixelWalkController.kt` 严格数据驱动，仅在目标工位坐标变化时沿 `PixelPathfinder` 寻路走动；
+- `01-pixel-overview-and-floor.png`：左为像素总览（顶部楼层布局缩略图不含角色精灵与状态点、标题与画面楼层一致；下方每层一行展示房间格「项目群 · 2 成员」「闲聊群 · 2 成员」，不含汇总状态点），右为「楼层：未分组」（真实房间外墙/门/走廊/家具/完整躯干角色精灵/头顶状态图标，Bot 行按钮为「私聊」、群行按钮为「进房间」）；
+- `02-pixel-room-and-english-a11y.png`：左为真实群房间「房间：项目群」（外墙/门/地板/家具/完整躯干角色精灵/头顶状态图标 + 读屏等价成员列表 2 人），右为 English 语言模式像素办公室（`Pixel Office`、`Building`、`Pending 2`、`Unread 8`）。

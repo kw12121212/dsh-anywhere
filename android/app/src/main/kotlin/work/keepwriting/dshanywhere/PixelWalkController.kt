@@ -62,13 +62,8 @@ class PixelWalkController {
             )
             val prev = existing[entry.id]
             val start = prev?.pos?.takeIf { layout.isWalkable(it.x, it.y) } ?: seat
-            // 若在忙碌或待处理，从当前位沿可通行路径走向工位或门前
-            val goal = if (entry.working || entry.pendingKinds.isNotEmpty()) {
-                val roomDoor = layout.rooms.firstOrNull { r -> r.seats.any { it.botId == entry.id } }?.door
-                if (start == seat && roomDoor != null) roomDoor else seat
-            } else {
-                seat
-            }
+            // pixel-office-data-driven-walk：仅在目标工位坐标变化时沿可通行路径走到新工位，目标未变则原地不动
+            val goal = seat
             val path = if (reducedMotion || start == goal) {
                 emptyList()
             } else {

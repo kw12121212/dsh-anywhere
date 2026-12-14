@@ -63,10 +63,11 @@ fun DrawScope.drawPixelFrameCrisp(
     )
 }
 
-/** 用 frames.json 角色零件组合绘制真实角色精灵 + 头顶状态图标（零 drawRect 色块占位）。 */
+/** 按 frames.json character.layouts（32x48 帧 + anchor + 各部件 dx/dy）拼装完整角色精灵（含躯干/头发）与头顶状态图标。 */
 fun DrawScope.drawPixelCharacterSprite(
     atlas: ImageBitmap,
     manifest: PixelFramesManifest,
+    actorId: String,
     cellX: Int,
     cellY: Int,
     originX: Int,
@@ -77,31 +78,31 @@ fun DrawScope.drawPixelCharacterSprite(
 ) {
     val s = max(1, scale)
     val tilePx = 16 * s
-    val px = originX + cellX * tilePx
-    val py = originY + cellY * tilePx
+    // 脚底对齐到格底中心：(cellX * 16 + 8, cellY * 16 + 15) 对应帧 anchor (characterAnchorX, characterAnchorY)
+    val frameLeft = originX + cellX * tilePx + (8 - manifest.characterAnchorX) * s
+    val frameTop = originY + cellY * tilePx + (15 - manifest.characterAnchorY) * s
     val bob = if (stepPhase % 2 == 1) -s else 0
 
-    // 按层次叠画真实角色部件（腿 -> 躯干 -> 手臂 -> 头）
-    manifest.frames["part.leg.down"]?.let { r ->
-        drawPixelFrameCrisp(atlas, r, px + 5 * s, py + 6 * s + bob, s)
+    val h = actorId.hashCode() and 0x7FFFFFFF
+    val body = if (h % 2 == 0) "narrow" else "wide"
+    val hair = when (h % 3) {
+        0 -> "a"
+        1 -> "b"
+        else -> "c"
     }
-    manifest.frames["part.torso.down"]?.let { r ->
-        drawPixelFrameCrisp(atlas, r, px + 3 * s, py + 2 * s + bob, s)
-    }
-    manifest.frames["part.arm.down"]?.let { r ->
-        drawPixelFrameCrisp(atlas, r, px + 1 * s, py + 3 * s + bob, s)
-        drawPixelFrameCrisp(atlas, r, px + 11 * s, py + 3 * s + bob, s)
-    }
-    manifest.frames["part.head.down"]?.let { r ->
-        drawPixelFrameCrisp(atlas, r, px + 1 * s, py - 8 * s + bob, s)
+    val parts = manifest.resolveCharacterParts(dir = "down", body = body, hair = hair)
+    for ((partKey, dx, dy) in parts) {
+        manifest.frames[partKey]?.let { rect ->
+            drawPixelFrameCrisp(atlas, rect, frameLeft + dx * s, frameTop + dy * s + bob, s)
+        }
     }
     // 头顶状态图标（来自 frames.json statusIcons）
     manifest.frames[statusIconKey]?.let { icon ->
-        drawPixelFrameCrisp(atlas, icon, px, py - 20 * s + bob, s)
+        drawPixelFrameCrisp(atlas, icon, originX + cellX * tilePx, frameTop - 14 * s + bob, s)
     }
 }
 
-/** 绘制完整楼层像素场景：房间外墙、门、地板、走廊、家具、走动角色精灵与头顶状态图标（含视口裁剪）。 */
+/** 绘制完整楼层像素场景：房间外墙、门、地板、走廊、家具；drawActors=true 时绘制角色精灵与头顶状态图标。 */
 fun DrawScope.drawPixelFloorScene(
     atlas: ImageBitmap,
     manifest: PixelFramesManifest,
@@ -109,7 +110,8 @@ fun DrawScope.drawPixelFloorScene(
     actors: List<PixelActorState>,
     originX: Int,
     originY: Int,
-    scale: Int
+    scale: Int,
+    drawActors: Boolean = true
 ) {
     val s = max(1, scale)
     val tilePx = 16 * s
@@ -169,19 +171,22 @@ fun DrawScope.drawPixelFloorScene(
         monitorTile?.let { drawPixelFrameCrisp(atlas, it, originX + seat.x * tilePx, originY + deskY * tilePx, s) }
     }
 
-    // 3. 角色精灵 + 头顶状态图标
-    for (actor in actors) {
-        drawPixelCharacterSprite(
-            atlas = atlas,
-            manifest = manifest,
-            cellX = actor.pos.x,
-            cellY = actor.pos.y,
-            originX = originX,
-            originY = originY,
-            scale = s,
-            statusIconKey = actor.status.iconKey,
-            stepPhase = actor.stepPhase
-        )
+    // 3. 角色精灵 + 头顶状态图标（总览模式 drawActors=false 时不画，遵守 pixel-office-overview-display）
+    if (drawActors) {
+        for (actor in actors) {
+            drawPixelCharacterSprite(
+                atlas = atlas,
+                manifest = manifest,
+                actorId = actor.id,
+                cellX = actor.pos.x,
+                cellY = actor.pos.y,
+                originX = originX,
+                originY = originY,
+                scale = s,
+                statusIconKey = actor.status.iconKey,
+                stepPhase = actor.stepPhase
+            )
+        }
     }
 }
 
@@ -237,6 +242,7 @@ fun DrawScope.drawPixelRoomScene(
         drawPixelCharacterSprite(
             atlas = atlas,
             manifest = manifest,
+            actorId = actor.id,
             cellX = lx,
             cellY = ly,
             originX = 0,

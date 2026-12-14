@@ -386,7 +386,11 @@ fun PixelOfficeScreen(
                         walkController = walkController,
                         connection = connection,
                         onBackToOverview = { navLevel = PixelNavLevel.Overview },
-                        onOpenRoom = { roomId -> navLevel = PixelNavLevel.Room(level.floorId, roomId) }
+                        onOpenRoom = { roomId -> navLevel = PixelNavLevel.Room(level.floorId, roomId) },
+                        onOpenBotChat = { botId ->
+                            connection.openChat(botId)
+                            onExitPixel()
+                        }
                     )
                 }
                 is PixelNavLevel.Room -> {
@@ -475,8 +479,11 @@ private fun ColumnScope.PixelOverviewView(
     onOpenRoom: (String, String) -> Unit,
     onExitPixel: () -> Unit
 ) {
-    // 顶部真实像素缩略总览画布（房间外墙/门/走廊/家具/角色精灵/状态图标，FilterQuality.None）
+    // 顶部真实像素缩略图画布（pixel-office-overview-display：总览不画角色精灵与头顶状态图标，标题与当前层一致）
     if (atlas != null && manifest != null) {
+        val previewFloorName = sections.firstOrNull { (it.id ?: "default") == previewLayout.floorId }?.name
+            ?.ifBlank { tr("开放工位区", "Open Floor") }
+            ?: tr("开放工位区", "Open Floor")
         Card(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
@@ -492,14 +499,15 @@ private fun ColumnScope.PixelOverviewView(
                         atlas = atlas,
                         manifest = manifest,
                         layout = previewLayout,
-                        actors = actors,
+                        actors = emptyList(),
                         originX = 12,
-                        originY = 24,
-                        scale = scale
+                        originY = 16,
+                        scale = scale,
+                        drawActors = false
                     )
                 }
                 Text(
-                    text = tr("整栋楼缩略总览（${sections.size} 层 / ${entries.size} 成员与房间）", "Building Overview (${sections.size} floors / ${entries.size} items)"),
+                    text = tr("楼层布局缩略图：$previewFloorName（${previewLayout.rooms.size} 房间）", "Floor Layout Preview: $previewFloorName (${previewLayout.rooms.size} rooms)"),
                     style = MaterialTheme.typography.labelMedium,
                     color = Color.White,
                     modifier = Modifier
@@ -551,7 +559,6 @@ private fun ColumnScope.PixelOverviewView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        StatusShapeDot(working = floorWorking > 0, hasPending = sec.entries.any { it.pendingKinds.isNotEmpty() })
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = sec.name.ifBlank { tr("开放工位区", "Open Floor") },
@@ -559,7 +566,7 @@ private fun ColumnScope.PixelOverviewView(
                                 fontWeight = FontWeight.SemiBold
                             )
                             Text(
-                                text = tr("${sec.entries.size} 项 · $floorWorking 忙碌 · $floorUnread 未读", "${sec.entries.size} items · $floorWorking busy · $floorUnread unread"),
+                                text = tr("${floorRooms.size} 房间 · ${sec.entries.size} 项 · $floorUnread 未读", "${floorRooms.size} rooms · ${sec.entries.size} items · $floorUnread unread"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -619,7 +626,8 @@ private fun ColumnScope.PixelFloorView(
     walkController: PixelWalkController,
     connection: NativeShellConnection,
     onBackToOverview: () -> Unit,
-    onOpenRoom: (String) -> Unit
+    onOpenRoom: (String) -> Unit,
+    onOpenBotChat: (String) -> Unit
 ) {
     val hScroll = rememberScrollState()
 
@@ -674,11 +682,15 @@ private fun ColumnScope.PixelFloorView(
     ) {
         items(entries, key = { it.id }) { entry ->
             val unread = connection.isUnread(entry, open = false)
+            val isRoom = entry.kind == TeamHome.Entry.Kind.ROOM
+            val onClickEntry = {
+                if (isRoom) onOpenRoom(entry.id) else onOpenBotChat(entry.id)
+            }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
-                    .clickable { onOpenRoom(entry.id) }
+                    .clickable { onClickEntry() }
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
@@ -697,10 +709,10 @@ private fun ColumnScope.PixelFloorView(
                         Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     TextButton(
-                        onClick = { onOpenRoom(entry.id) },
+                        onClick = onClickEntry,
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     ) {
-                        Text(tr("进入", "Open"))
+                        Text(if (isRoom) tr("进房间", "Enter Room") else tr("私聊", "Chat"))
                     }
                 }
             }
