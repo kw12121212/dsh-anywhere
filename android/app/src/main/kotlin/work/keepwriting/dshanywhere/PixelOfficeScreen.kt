@@ -61,8 +61,13 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import work.keepwriting.core.PixelFloorLayout
+import work.keepwriting.core.PixelFloorPacker
+import work.keepwriting.core.PixelFramesManifest
+import work.keepwriting.core.PixelLayoutRules
 import work.keepwriting.core.PixelNavLevel
 import work.keepwriting.core.PixelNavReducer
+import work.keepwriting.core.PixelRoomInput
 import work.keepwriting.core.TeamHome
 
 /**
@@ -86,6 +91,10 @@ fun PixelOfficeScreen(
     }
     val atlasBitmap = remember(assetsBundle) {
         assetsBundle?.let { runCatching { PixelBitmapRenderer.buildAtlasBitmap(it) }.getOrNull() }
+    }
+    val layoutRules = remember(assetsBundle) {
+        assetsBundle?.let { runCatching { PixelLayoutRules.parse(it.sceneSpecJson) }.getOrNull() }
+            ?: PixelLayoutRules()
     }
     val walkController = remember { PixelWalkController() }
 
@@ -118,8 +127,34 @@ fun PixelOfficeScreen(
         team?.sections ?: emptyList()
     }
 
-    LaunchedEffect(allEntries, walkController.reducedMotion) {
-        walkController.syncEntries(allEntries)
+    fun buildFloorLayout(floorId: String, entriesForFloor: List<TeamHome.Entry>): PixelFloorLayout {
+        val roomInputs = entriesForFloor
+            .filter { it.kind == TeamHome.Entry.Kind.ROOM }
+            .map { r -> PixelRoomInput(r.id, r.members.ifEmpty { listOf(r.id) }) }
+        val botsInRooms = roomInputs.flatMap { it.members }.toSet()
+        val openBots = entriesForFloor.filter { it.kind == TeamHome.Entry.Kind.BOT && it.id !in botsInRooms }
+        return PixelFloorPacker.layoutFloor(
+            rules = layoutRules,
+            floorId = floorId,
+            rooms = roomInputs,
+            openSeatCount = openBots.size
+        )
+    }
+
+    val activeFloorId = when (val lv = navLevel) {
+        is PixelNavLevel.Floor -> lv.floorId
+        is PixelNavLevel.Room -> lv.floorId
+        else -> sections.firstOrNull()?.id ?: "default"
+    }
+    val activeFloorEntries = remember(sections, allEntries, activeFloorId) {
+        sections.firstOrNull { (it.id ?: "default") == activeFloorId }?.entries ?: allEntries
+    }
+    val activeFloorLayout = remember(layoutRules, activeFloorId, activeFloorEntries) {
+        buildFloorLayout(activeFloorId, activeFloorEntries)
+    }
+
+    LaunchedEffect(activeFloorLayout, activeFloorEntries, walkController.reducedMotion) {
+        walkController.syncFloor(activeFloorLayout, activeFloorEntries)
         while (!walkController.paused && !walkController.reducedMotion) {
             if (!walkController.stepOnce()) break
             delay(220L)
@@ -326,6 +361,9 @@ fun PixelOfficeScreen(
                 PixelNavLevel.Overview -> {
                     PixelOverviewView(
                         atlas = atlasBitmap,
+                        manifest = assetsBundle?.manifest,
+                        previewLayout = activeFloorLayout,
+                        actors = walkController.actors,
                         sections = sections,
                         entries = filteredEntries,
                         connection = connection,
@@ -341,6 +379,8 @@ fun PixelOfficeScreen(
                     }
                     PixelFloorView(
                         atlas = atlasBitmap,
+                        manifest = assetsBundle?.manifest,
+                        layout = activeFloorLayout,
                         floorName = sec?.name ?: tr("开放工位区", "Open Floor"),
                         entries = floorEntries,
                         walkController = walkController,
@@ -357,8 +397,35 @@ fun PixelOfficeScreen(
                     } else {
                         allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT && (it.id == level.roomId || it.sectionId == level.floorId) }
                     }
+                    val roomBox = activeFloorLayout.rooms.firstOrNull { it.roomId == level.roomId }
+                        ?: PixelFloorPacker.layoutFloor(
+                            rules = layoutRules,
+                            floorId = level.floorId,
+                            rooms = listOf(PixelRoomInput(level.roomId, members.map { it.id }.ifEmpty { listOf(level.roomId) })),
+                            openSeatCount = 0
+                        ).rooms.first()
+                    val roomActors = walkController.actors.filter { a ->
+                        members.any { it.id == a.id }
+                    }.ifEmpty {
+                        roomBox.seats.mapIndexed { idx, seat ->
+                            val m = members.getOrNull(idx)
+                            PixelActorState(
+                                id = seat.botId,
+                                name = m?.name ?: seat.botId,
+                                pos = work.keepwriting.core.PixelGridPoint(seat.x, seat.y),
+                                path = emptyList(),
+                                status = work.keepwriting.core.PixelStatusMapper.map(
+                                    hasPending = m?.pendingKinds?.isNotEmpty() == true,
+                                    busy = m?.working == true
+                                )
+                            )
+                        }
+                    }
                     PixelRoomView(
                         atlas = atlasBitmap,
+                        manifest = assetsBundle?.manifest,
+                        roomBox = roomBox,
+                        roomActors = roomActors,
                         roomName = roomEntry?.name ?: level.roomId,
                         members = members,
                         connection = connection,
@@ -398,6 +465,9 @@ private fun breadcrumbText(
 @Composable
 private fun ColumnScope.PixelOverviewView(
     atlas: androidx.compose.ui.graphics.ImageBitmap?,
+    manifest: PixelFramesManifest?,
+    previewLayout: PixelFloorLayout,
+    actors: List<PixelActorState>,
     sections: List<TeamHome.Section>,
     entries: List<TeamHome.Entry>,
     connection: NativeShellConnection,
@@ -405,24 +475,27 @@ private fun ColumnScope.PixelOverviewView(
     onOpenRoom: (String, String) -> Unit,
     onExitPixel: () -> Unit
 ) {
-    // 顶部缩略总览画布（装饰性图形 desc=null，强制 FilterQuality.None）
-    if (atlas != null) {
+    // 顶部真实像素缩略总览画布（房间外墙/门/走廊/家具/角色精灵/状态图标，FilterQuality.None）
+    if (atlas != null && manifest != null) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(110.dp)
-                    .background(Color(0xFF2B2A33))
+                    .height(160.dp)
+                    .horizontalScroll(rememberScrollState())
+                    .background(Color(0xFF23222A))
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawPixelTileBand(
+                val scale = 2
+                val canvasW = maxOf(360, previewLayout.width * 16 * scale + 32).dp
+                Canvas(modifier = Modifier.width(canvasW).height(160.dp)) {
+                    drawPixelFloorScene(
                         atlas = atlas,
-                        originX = 0,
-                        originY = 0,
-                        widthPx = size.width.toInt(),
-                        heightPx = size.height.toInt(),
-                        scale = 3,
-                        tint = Color(0xFFD8C39A)
+                        manifest = manifest,
+                        layout = previewLayout,
+                        actors = actors,
+                        originX = 12,
+                        originY = 24,
+                        scale = scale
                     )
                 }
                 Text(
@@ -431,7 +504,7 @@ private fun ColumnScope.PixelOverviewView(
                     color = Color.White,
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .background(Color.Black.copy(alpha = 0.55f))
+                        .background(Color.Black.copy(alpha = 0.6f))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
@@ -444,7 +517,7 @@ private fun ColumnScope.PixelOverviewView(
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
-            text = tr("房间与楼层列表（读屏等价入口）", "Rooms & Floors (Screen-Reader Equivalent)"),
+            text = tr("楼层与房间格（读屏等价入口）", "Floors & Rooms (Screen-Reader Equivalent)"),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
@@ -456,6 +529,7 @@ private fun ColumnScope.PixelOverviewView(
         }
     }
 
+    // pixel-office-overview-display: 每层一行，房间格显示群名、成员数与待处理角标，房间数 >12 支持横向滚动
     LazyColumn(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -464,71 +538,69 @@ private fun ColumnScope.PixelOverviewView(
             val floorId = sec.id ?: "default"
             val floorUnread = sec.entries.count { connection.isUnread(it, open = false) }
             val floorWorking = sec.entries.count { it.working }
+            val floorRooms = sec.entries.filter { it.kind == TeamHome.Entry.Kind.ROOM }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clickable { onOpenFloor(floorId) },
+                    .defaultMinSize(minHeight = 48.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    StatusShapeDot(working = floorWorking > 0, hasPending = sec.entries.any { it.pendingKinds.isNotEmpty() })
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = sec.name.ifBlank { tr("开放工位区", "Open Floor") },
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = tr("${sec.entries.size} 项 · $floorWorking 忙碌 · $floorUnread 未读", "${sec.entries.size} items · $floorWorking busy · $floorUnread unread"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    TextButton(
-                        onClick = { onOpenFloor(floorId) },
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    ) {
-                        Text(tr("进入楼层", "Enter Floor"))
-                    }
-                }
-            }
-        }
-
-        val rooms = entries.filter { it.kind == TeamHome.Entry.Kind.ROOM }
-        if (rooms.isNotEmpty()) {
-            items(rooms, key = { "room:${it.id}" }) { room ->
-                val floorId = room.sectionId ?: "default"
-                Card(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .clickable { onOpenRoom(floorId, room.id) },
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
-                ) {
+                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                        modifier = Modifier.fillMaxWidth().clickable { onOpenFloor(floorId) },
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        StatusShapeDot(working = room.working, hasPending = room.pendingKinds.isNotEmpty())
+                        StatusShapeDot(working = floorWorking > 0, hasPending = sec.entries.any { it.pendingKinds.isNotEmpty() })
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(room.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
                             Text(
-                                text = tr("群房间 · ${room.members.size} 成员", "Room · ${room.members.size} members"),
+                                text = sec.name.ifBlank { tr("开放工位区", "Open Floor") },
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = tr("${sec.entries.size} 项 · $floorWorking 忙碌 · $floorUnread 未读", "${sec.entries.size} items · $floorWorking busy · $floorUnread unread"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         TextButton(
-                            onClick = { onOpenRoom(floorId, room.id) },
+                            onClick = { onOpenFloor(floorId) },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) {
-                            Text(tr("进房间", "Enter"))
+                            Text(tr("进入楼层", "Enter Floor"))
+                        }
+                    }
+
+                    if (floorRooms.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            for (room in floorRooms) {
+                                val roomPending = room.pendingKinds.size
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                    modifier = Modifier
+                                        .defaultMinSize(minWidth = 112.dp, minHeight = 48.dp)
+                                        .clickable { onOpenRoom(floorId, room.id) }
+                                ) {
+                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            Text(room.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                                            if (roomPending > 0) {
+                                                Badge { Text("$roomPending") }
+                                            }
+                                        }
+                                        Text(
+                                            text = tr("${room.members.size} 成员", "${room.members.size} members"),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -540,6 +612,8 @@ private fun ColumnScope.PixelOverviewView(
 @Composable
 private fun ColumnScope.PixelFloorView(
     atlas: androidx.compose.ui.graphics.ImageBitmap?,
+    manifest: PixelFramesManifest?,
+    layout: PixelFloorLayout,
     floorName: String,
     entries: List<TeamHome.Entry>,
     walkController: PixelWalkController,
@@ -548,7 +622,6 @@ private fun ColumnScope.PixelFloorView(
     onOpenRoom: (String) -> Unit
 ) {
     val hScroll = rememberScrollState()
-    val tick = walkController.frameTick
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -568,42 +641,27 @@ private fun ColumnScope.PixelFloorView(
         }
     }
 
-    // 可滚动楼层像素画布（viewport 裁剪 + FilterQuality.None 整数倍缩放 + 走动小人）
+    // 真实楼层像素场景画布（房间/外墙/门/走廊/家具/走动角色精灵/头顶状态图标，FilterQuality.None + 视口裁剪）
     Card(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(180.dp)
+                .height(240.dp)
                 .horizontalScroll(hScroll)
                 .background(Color(0xFF23222A))
         ) {
-            val canvasWidthDp = maxOf(420, entries.size * 72 + 120).dp
-            Canvas(modifier = Modifier.width(canvasWidthDp).height(180.dp)) {
-                val _unusedTick = tick // 订阅事件驱动帧号
-                if (atlas != null) {
-                    drawPixelTileBand(
+            val scale = 2
+            val canvasWidthDp = maxOf(380, layout.width * 16 * scale + 48).dp
+            Canvas(modifier = Modifier.width(canvasWidthDp).height(240.dp)) {
+                if (atlas != null && manifest != null) {
+                    drawPixelFloorScene(
                         atlas = atlas,
-                        originX = 0,
-                        originY = 0,
-                        widthPx = size.width.toInt(),
-                        heightPx = size.height.toInt(),
-                        scale = 3,
-                        tint = Color(0xFF9FB8AD)
-                    )
-                }
-                val actors = walkController.actors.values.toList()
-                actors.forEachIndexed { idx, actor ->
-                    val cx = (actor.pos.x * 36f + idx * 14f).coerceIn(24f, size.width - 24f)
-                    val cy = (actor.pos.y * 20f).coerceIn(24f, size.height - 24f)
-                    val color = when {
-                        actor.hasPending -> Color(0xFFF59E0B)
-                        actor.working -> Color(0xFF22C55E)
-                        else -> Color(0xFF60A5FA)
-                    }
-                    drawRect(
-                        color = color,
-                        topLeft = Offset(cx - 10f, cy - 10f),
-                        size = Size(20f, 20f)
+                        manifest = manifest,
+                        layout = layout,
+                        actors = walkController.actors,
+                        originX = 16,
+                        originY = 32,
+                        scale = scale
                     )
                 }
             }
@@ -653,6 +711,9 @@ private fun ColumnScope.PixelFloorView(
 @Composable
 private fun ColumnScope.PixelRoomView(
     atlas: androidx.compose.ui.graphics.ImageBitmap?,
+    manifest: PixelFramesManifest?,
+    roomBox: work.keepwriting.core.PixelRoomBox,
+    roomActors: List<PixelActorState>,
     roomName: String,
     members: List<TeamHome.Entry>,
     connection: NativeShellConnection,
@@ -676,23 +737,24 @@ private fun ColumnScope.PixelRoomView(
         }
     }
 
-    if (atlas != null) {
+    if (atlas != null && manifest != null) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(120.dp)
+                    .height(220.dp)
+                    .horizontalScroll(rememberScrollState())
                     .background(Color(0xFF1F242D))
             ) {
-                Canvas(modifier = Modifier.fillMaxSize()) {
-                    drawPixelTileBand(
+                val scale = 2
+                val canvasW = maxOf(260, roomBox.width * 16 * scale + 32).dp
+                Canvas(modifier = Modifier.width(canvasW).height(220.dp)) {
+                    drawPixelRoomScene(
                         atlas = atlas,
-                        originX = 0,
-                        originY = 0,
-                        widthPx = size.width.toInt(),
-                        heightPx = size.height.toInt(),
-                        scale = 4,
-                        tint = Color(0xFFE2C799)
+                        manifest = manifest,
+                        room = roomBox,
+                        actors = roomActors,
+                        scale = scale
                     )
                 }
             }

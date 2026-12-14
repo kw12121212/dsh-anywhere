@@ -189,14 +189,25 @@ data class PixelFramesManifest(
                 }
             }
             val framesMap = LinkedHashMap<String, PixelFrameRect>()
+            val imagesObj = root.members["images"] as? Json.Value.Object
+            if (imagesObj != null) {
+                for ((name, raw) in imagesObj.members) {
+                    val f = raw as? Json.Value.Object ?: continue
+                    val x = intOf(f.members["x"]) ?: continue
+                    val y = intOf(f.members["y"]) ?: continue
+                    val w = intOf(f.members["width"]) ?: intOf(f.members["w"]) ?: continue
+                    val h = intOf(f.members["height"]) ?: intOf(f.members["h"]) ?: continue
+                    framesMap[name] = PixelFrameRect(x, y, w, h)
+                }
+            }
             val framesObj = root.members["frames"] as? Json.Value.Object
             if (framesObj != null) {
                 for ((name, raw) in framesObj.members) {
                     val f = raw as? Json.Value.Object ?: continue
                     val x = intOf(f.members["x"]) ?: continue
                     val y = intOf(f.members["y"]) ?: continue
-                    val w = intOf(f.members["w"]) ?: continue
-                    val h = intOf(f.members["h"]) ?: continue
+                    val w = intOf(f.members["w"]) ?: intOf(f.members["width"]) ?: continue
+                    val h = intOf(f.members["h"]) ?: intOf(f.members["height"]) ?: continue
                     framesMap[name] = PixelFrameRect(x, y, w, h)
                 }
             }

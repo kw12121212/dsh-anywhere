@@ -1,63 +1,57 @@
-# android-pixel-app-scene 真机验收与切换不重连实证（终审必改复验）
+# android-pixel-app-scene 真机验收与切换不重连实证（真实像素场景补齐版）
 
 ## 1. 测试环境与真实说明
 - 真机序列号：427076ea（Android）
-- 连接目标：本机 mock-dsh-server（`node scripts/mock-dsh-server.mjs --port 13089 --manage --v043`，经 `adb -s 427076ea reverse tcp:13089 tcp:13089` 转发，不含任何真实凭据或生产团队数据；本轮如实注明连本地 mock）
-- 构建产物：WSL 原生 `android/gradlew -p android assembleDebug`（`BUILD SUCCESSFUL`，APK 内 `assets/pixel/{atlas.bin,frames.json,scene-spec.json}` 齐全）
+- 连接目标：本机 mock-dsh-server（`node scripts/mock-dsh-server.mjs --port 13089 --manage --v043`，经 `adb -s 427076ea reverse tcp:13089 tcp:13089` 转发，不含任何真实凭据或生产团队数据；如实注明连本地 mock）
+- mock feed 轮换机制说明：`scripts/mock-dsh-server.mjs` 在 `--v043` 模式下每隔约 6 秒主动结束一次 SSE 流促使客户端重开 feed（不触发重新握手），因此在跨 6 秒边界采样 `ss` 时会看到新建的 TCP 对端端口；以下 2a/2b 实证同步于一次 `feed_open` 之后、完整落在同一 6 秒窗口内完成。
 
-## 2. 切换不重连三联实证
+## 2. 切换不重连三联实证（6 秒窗口内同一 TCP 连接）
 
-### 2a. 端上 DshPixelConn 模式切换完整 logcat（先 `logcat -c`，连续切换 2 次：CLASSIC -> PIXEL -> CLASSIC）
+### 2a. 服务端端口 13089 连接数与对端端口（毫秒级时间戳）
 命令：
 ```
-adb -s 427076ea logcat -c
+echo "BEFORE_TS=$(date +%T.%N)" && ss -tn state established '( sport = :13089 or dport = :13089 )'
 # 切换 1: SettingsOverviewPage 开启「像素办公室」开关 (CLASSIC -> PIXEL)
 # 切换 2: PixelOfficeScreen 总览级按返回键退出 (PIXEL -> CLASSIC)
+echo "AFTER_TS=$(date +%T.%N)" && ss -tn state established '( sport = :13089 or dport = :13089 )'
+```
+原始输出：
+```
+BEFORE_TS=09:44:26.827098986
+Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+0      0          127.0.0.1:13089    127.0.0.1:56051
+AFTER_TS=09:44:29.724066768
+Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+0      0          127.0.0.1:13089    127.0.0.1:56051
+```
+判定：切换前后两个毫秒时间戳下均为完全同一条 TCP 连接（`127.0.0.1:13089 <-> 127.0.0.1:56051`），连接数均为 1，未发生断连重连。
+
+### 2b. 端上 DshPixelConn 模式切换完整 logcat（时间窗口完整包住两次 ss）
+命令：
+```
 adb -s 427076ea logcat -d -s DshPixelConn
 ```
 完整原始输出：
 ```
 --------- beginning of main
-12-14 09:05:00.033 25737 25772 D DshPixelConn: event=feed_open feedOpenCount=28 handshakeCount=1
---------- beginning of system
-12-14 09:05:00.491 25737 25737 D DshPixelConn: event=mode_PIXEL feedOpenCount=28 handshakeCount=1
 --------- beginning of crash
-12-14 09:05:02.347 25737 25737 D DshPixelConn: event=mode_CLASSIC feedOpenCount=28 handshakeCount=1
+12-14 09:44:25.439 30849 30945 D DshPixelConn: event=feed_open feedOpenCount=8 handshakeCount=1
+--------- beginning of system
+12-14 09:44:26.638 30849 30849 D DshPixelConn: event=mode_PIXEL feedOpenCount=8 handshakeCount=1
+12-14 09:44:28.477 30849 30849 D DshPixelConn: event=mode_CLASSIC feedOpenCount=8 handshakeCount=1
 ```
 判定：
-- 两行模式切换日志时间戳不同（`09:05:00.491` vs `09:05:02.347`）；
-- `feedOpenCount=28` 与 `handshakeCount=1` 完全一致；
+- 两行模式切换日志时间戳不同（`09:44:26.638` vs `09:44:28.477`）；
+- `feedOpenCount=8` 与 `handshakeCount=1` 完全一致；
 - 两行 `mode_PIXEL` / `mode_CLASSIC` 之间零 `feed_open`、零 `handshake`。
 
-### 2b. 服务端端口 13089 连接数（带 `date -Is` 时间戳）
-命令：
-```
-date -Is && ss -tn state established '( sport = :13089 or dport = :13089 )'
-```
-切换前：
-```
-2026-12-14T09:05:00+08:00
-Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
-0      0          127.0.0.1:13089    127.0.0.1:60853
-```
-切换后：
-```
-2026-12-14T09:05:03+08:00
-Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
-0      0          127.0.0.1:13089    127.0.0.1:60671
-```
-判定：切换前后两个独立时刻建立的连接数均为 1。
+### 2c. android/core 单测不重连与 golden 装箱断言
+- `PixelSceneTest.pixelShellSwitcherTogglesWithoutCallingStartOrStop` 通过（`startCount == 0`、`stopCount == 0`）；
+- `PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshot` 通过（`PixelLayoutRules.parse(sceneSpecJson)` + `PixelFloorPacker.layoutFloor` 与 `testdata/pixel-office/expected/simple-packing.json` 100% 一致）；
+- `PixelSceneLayoutTest.statusMapperMapsToFramesJsonIconKeys` 通过。
 
-### 2c. android/core 单测不重连断言
-- `PixelSceneTest.pixelShellSwitcherTogglesWithoutCallingStartOrStop` 通过（`android/gradlew -p android/core test` `BUILD SUCCESSFUL`），假连接反复切换 `startCount == 0`、`stopCount == 0`。
-
-## 3. 终审 5 项必改核验结果
-1. `NativeShell.kt`：`LaunchedEffect(shellMode)` 在 `BuildConfig.DEBUG` 下输出 `event=mode_PIXEL` / `event=mode_CLASSIC`；`logcat -c` + 2 次切换完整输出与带 `date -Is` 的 `ss` 实证见第 2 节。
-2. `PixelOfficeScreen.kt`：顶栏待处理入口改为 `>= 48.dp` 可点击 `Box` + `Badge`（双语 `contentDescription`），真机点击 `(586, 149)` 实测跳转至经典界面待处理页（「需要你处理 / 共 2 项等待处理 / 研究主管 · 审批」）。
-3. `PixelOfficeScreen.kt`：提醒横幅补齐 `LaunchedEffect(notice.id)` 8 秒自动 `connection.dismissNotice(notice.id)` 及点击 `connection.openNotice(banner)` + `onExitPixel()`。
-4. `PixelOfficeScreen.kt`：接入经典界面版本提示条与 `connection.dismissVersionBanner()`（见 `01-pixel-overview-and-floor.png` 与 `02-pixel-room-and-english-a11y.png` 顶部「远端版本 DS-Bot 0.3.10 / dsh 0.2.2-rc.3 与已测基准不一致，部分功能可能不可用 · 本次不再提示」）。
-5. `NativeShell.kt`：`snackbarHostState` 与 `connection.snackbars` 消费 `LaunchedEffect` 提升至 `NativeShell` 顶层，经典界面与像素模式共用同一 `SnackbarHostState` 实时消费不堆积。
-
-## 4. 真机证据图说明
-- `01-pixel-overview-and-floor.png`：左为像素总览（含顶栏可点击 `待办 2`、版本提示条、像素地板缩略图、读屏等价房间与楼层列表），右为「楼层：未分组」（含面包屑、像素地板、成员列表与状态点形状差异）。
-- `02-pixel-room-and-english-a11y.png`：左为「房间：研究主管」（含面包屑、版本提示条、房间像素地板、读屏等价成员列表），右为 English 语言模式像素办公室（`Pixel Office`、`Building`、`Pending 2`、`Unread 8`、无中文标签泄漏）。
+## 3. 真实像素场景链核验
+- `android/core`：`PixelSceneLayout.kt` 实现 `scene-spec.json` 解析、房间装箱布局（外墙/门/内部/走廊/开放区/工位）与状态到 `frames.json` `statusIcons` 映射；`PixelFramesManifest.parse` 完整解析 `frames.json` 的 59 张 `images` 瓦片、图标与角色零件；
+- `android/app`：`PixelBitmapRenderer.kt` 用 `FilterQuality.None` 真实绘制外墙、门、地板、走廊、家具（桌/显示器/白板/绿植/沙发）、角色精灵与头顶状态图标（彻底移除 `drawRect` 色块占位）；`PixelWalkController.kt` 基于 `PixelFloorLayout` 沿 `PixelPathfinder` 可通行路径走动；
+- `01-pixel-overview-and-floor.png`：左为像素总览（顶部真实像素场景缩略图 + 每层一行横向可滚房间格，显示群名/成员数/待处理角标），右为「楼层：未分组」（真实房间外墙/门/走廊/家具/角色精灵/头顶状态图标）；
+- `02-pixel-room-and-english-a11y.png`：左为房间内部真实像素场景（外墙/门/地板/家具/角色精灵/状态图标 + 读屏等价成员列表），右为 English 语言模式像素办公室（`Pixel Office`、`Building`、`Pending 2`、`Unread 8`）。
