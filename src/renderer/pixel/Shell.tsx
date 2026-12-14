@@ -89,6 +89,14 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   const [offlineCleared, setOfflineCleared] = useState(false)
   const [helloCaps, setHelloCaps] = useState<string[]>([])
   const offlineSearchSeq = useRef(0)
+  const [feedTick, setFeedTick] = useState(0)
+  const prevTeamRef = useRef(team)
+  useEffect(() => {
+    if (team !== null && team !== prevTeamRef.current) {
+      setFeedTick((n) => n + 1)
+    }
+    prevTeamRef.current = team
+  }, [team])
 
   useEffect(() => {
     if (!online) return
@@ -544,6 +552,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
                     imageLimits={decodeImageLimits(team)}
                     busy={canSteerWhenBusy(team, nav.roomId)}
                     online={online}
+                    feedTick={feedTick}
                     botModel={(currentBot as { model?: string } | undefined)?.model ?? ''}
                     botEffort={(currentBot as { effort?: string } | undefined)?.effort ?? ''}
                     models={((team?.models ?? []) as { ref: string; name?: string }[])}

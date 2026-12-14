@@ -354,3 +354,181 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     expect(rows.some((text) => text?.includes('first note'))).toBe(false)
   })
 })
+
+describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
+  const roster = new Map<string, { name: string; color: string | null }>()
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('私聊收到 feedTick 递增时实时拉取最新消息，无需重进聊天', async () => {
+    let replyArrived = false
+    const mockCall = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'chat') {
+        const items = replyArrived
+          ? [
+              { id: 'm1', kind: 'user', text: 'hello', seq: 1 },
+              { id: 'm2', kind: 'bot', text: 'live bot reply', seq: 2 }
+            ]
+          : [{ id: 'm1', kind: 'user', text: 'hello', seq: 1 }]
+        return { ok: true, value: { sessionId: 's1', items, cursor: null } }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
+    await flush()
+    expect(document.body.textContent).not.toContain('live bot reply')
+
+    replyArrived = true
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
+    await flush()
+    expect(document.body.textContent).toContain('live bot reply')
+  })
+
+  it('群聊收到 feedTick 递增时携带 tip 增量拉取新消息', async () => {
+    const calls: Record<string, unknown>[] = []
+    let step = 0
+    const mockCall = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      if (endpoint === 'room-chat') {
+        calls.push(payload)
+        if (step === 0) {
+          step = 1
+          return {
+            ok: true,
+            value: {
+              roomId: 'r1',
+              items: [{ id: 'rm1', kind: 'bot', botId: 'b1', name: 'A', text: 'first', seq: 1 }],
+              tip: { seq: 1 },
+              cursor: null
+            }
+          }
+        }
+        return {
+          ok: true,
+          value: {
+            roomId: 'r1',
+            incremental: true,
+            items: [{ id: 'rm2', kind: 'bot', botId: 'b1', name: 'A', text: 'room live msg', seq: 2 }],
+            tip: { seq: 2 },
+            cursor: null
+          }
+        }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
+    await flush()
+    expect(document.body.textContent).toContain('first')
+
+    render(<ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
+    await flush()
+    expect(calls.at(-1)).toEqual({ roomId: 'r1', after: { seq: 1 } })
+    expect(document.body.textContent).toContain('room live msg')
+  })
+
+  it('高频 feedTick 单飞+尾合并+节流，不并发刷爆请求', async () => {
+    vi.useFakeTimers()
+    let chatCalls = 0
+    let resolveInFlight: (() => void) | null = null
+    const mockCall = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'chat') {
+        chatCalls += 1
+        if (chatCalls === 2) {
+          await new Promise<void>((r) => {
+            resolveInFlight = r
+          })
+        }
+        return { ok: true, value: { sessionId: 's1', items: [{ id: `m${chatCalls}`, kind: 'bot', text: `msg-${chatCalls}`, seq: chatCalls }], cursor: null } }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
+    await vi.advanceTimersByTimeAsync(50)
+    expect(chatCalls).toBe(1)
+
+    // 连续推 4 次 feedTick：第 1 次在途，后 3 次合并为 1 次尾请求
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
+    await vi.advanceTimersByTimeAsync(10)
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={2} />, document.body)
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={3} />, document.body)
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={4} />, document.body)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(chatCalls).toBe(2)
+
+    ;(resolveInFlight as (() => void) | null)?.()
+    await vi.advanceTimersByTimeAsync(350)
+    expect(chatCalls).toBe(3)
+  })
+
+  it('查看历史旧分段与离线状态下，feedTick 递增不拉取不覆盖', async () => {
+    let chatCalls = 0
+    const mockCall = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      if (endpoint === 'chat') {
+        chatCalls += 1
+        const part = (payload.cursor as { part?: number } | undefined)?.part
+        return { ok: true, value: { sessionId: 'cur', items: [{ id: `m-${part ?? 'cur'}`, kind: 'bot', text: part === 0 ? 'old-part-text' : 'latest', seq: 1 }], cursor: null } }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="cur" parts={['p0', 'p1']} title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
+    await flush()
+    const select = document.body.querySelector('[data-testid="chat-part-select"]') as HTMLSelectElement
+    select.value = '0'
+    select.dispatchEvent(new Event('change'))
+    await flush()
+    await flush()
+    const afterOldPart = chatCalls
+    expect(document.body.textContent).toContain('old-part-text')
+
+    // 查看旧分段时推 feedTick 不拉取
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="cur" parts={['p0', 'p1']} title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
+    await flush()
+    expect(chatCalls).toBe(afterOldPart)
+    expect(document.body.textContent).toContain('old-part-text')
+
+    // 离线状态下推 feedTick 不拉取
+    render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="cur" parts={['p0', 'p1']} title="Bot 1" readOnly={false} roster={roster} online={false} feedTick={2} />, document.body)
+    await flush()
+    expect(chatCalls).toBe(afterOldPart)
+  })
+
+  it('不在底部时收到实时新消息累加 newBadge', async () => {
+    let step = 0
+    const mockCall = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'chat') {
+        step += 1
+        const items = step === 1
+          ? [{ id: 'm1', kind: 'user', text: 'first', seq: 1 }]
+          : [
+              { id: 'm1', kind: 'user', text: 'first', seq: 1 },
+              { id: 'm2', kind: 'bot', text: 'arrived while scrolled up', seq: 2 }
+            ]
+        return { ok: true, value: { sessionId: 's1', items, cursor: null } }
+      }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
+    await flush()
+    const list = document.body.querySelector('[data-testid="chat-list"]') as HTMLDivElement
+    Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true })
+    Object.defineProperty(list, 'clientHeight', { value: 300, configurable: true })
+    Object.defineProperty(list, 'scrollTop', { value: 0, configurable: true })
+    list.dispatchEvent(new Event('scroll'))
+    await flush()
+
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
+    await flush()
+    expect(document.body.textContent).toContain('1 new')
+  })
+})

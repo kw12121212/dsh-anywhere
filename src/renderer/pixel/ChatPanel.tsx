@@ -94,6 +94,8 @@ export interface ChatPanelProps {
   imageLimits?: ImageLimits | null
   busy?: boolean
   online?: boolean
+  /** 随主进程 feed 推送的 team 更新递增，驱动打开的 ChatPanel 实时刷新。 */
+  feedTick?: number
   sideSessions?: readonly SideChatSession[]
   views?: ReadonlyArray<{ id: string; title?: string; view: unknown }>
   botModel?: string
@@ -121,6 +123,7 @@ export function ChatPanel({
   imageLimits = null,
   busy = false,
   online = true,
+  feedTick = 0,
   sideSessions = [],
   views = [],
   botModel = '',
@@ -179,6 +182,8 @@ export function ChatPanel({
   const [outbox, setOutbox] = useState<readonly OutboxEntry[]>([])
   const [draft, setDraft] = useState('')
   const [atBottom, setAtBottom] = useState(true)
+  const atBottomRef = useRef(true)
+  atBottomRef.current = atBottom
   const [newBadge, setNewBadge] = useState(0)
   const [drawer, setDrawer] = useState<Drawer>('none')
   const [stats, setStats] = useState<RunStatsSummary | null>(null)
@@ -186,8 +191,24 @@ export function ChatPanel({
   const tipRef = useRef<Record<string, unknown> | null>(null)
   const listRef = useRef<HTMLDivElement | null>(null)
   const prevLenRef = useRef(0)
+  const sessionKeyRef = useRef(sessionKey)
+  sessionKeyRef.current = sessionKey
+  const loadGenRef = useRef(0)
+  const feedInFlightRef = useRef(false)
+  const feedPendingTailRef = useRef(false)
+  const lastFeedRefreshAtRef = useRef(0)
+  const feedThrottleTimerRef = useRef<number | null>(null)
+  const onlineRef = useRef(online)
+  onlineRef.current = online
 
   useEffect(() => {
+    loadGenRef.current += 1
+    feedInFlightRef.current = false
+    feedPendingTailRef.current = false
+    if (feedThrottleTimerRef.current !== null) {
+      window.clearTimeout(feedThrottleTimerRef.current)
+      feedThrottleTimerRef.current = null
+    }
     setItems([])
     setCursor(null)
     setOutbox([])
@@ -201,6 +222,9 @@ export function ChatPanel({
   const loadLatest = async (useTip: boolean): Promise<void> => {
     const call = window.dshPixel?.call
     if (!call) return
+    const capturedKey = sessionKeyRef.current
+    const capturedGen = loadGenRef.current
+    const capturedViewPart = viewPartRef.current
     const endpoint = mode === 'room' ? 'room-chat' : 'chat'
     const payload: Record<string, unknown> =
       mode === 'room'
@@ -208,11 +232,15 @@ export function ChatPanel({
           ? { roomId: targetId, after: tipRef.current }
           : { roomId: targetId }
         : // 0.4.7 的 chat 只按 botId 定位并总从最新分段起读，不读 sessionId（tech dsbot-api bot-chat-history-047）
-          viewPartRef.current === null
+          capturedViewPart === null
           ? { botId: targetId }
-          : { botId: targetId, cursor: { part: viewPartRef.current } }
+          : { botId: targetId, cursor: { part: capturedViewPart } }
     const res = await call(endpoint, payload)
     if (!res.ok) return
+    // 过时响应守卫：会话已切换或已切到其他分段时丢弃晚归结果
+    if (sessionKeyRef.current !== capturedKey || loadGenRef.current !== capturedGen || viewPartRef.current !== capturedViewPart) {
+      return
+    }
     const page = decodeChatPage(res.value)
     const rawVal = res.value as Record<string, unknown> | null
     const rawMsgs = Array.isArray(rawVal?.messages) ? rawVal.messages : Array.isArray(rawVal?.items) ? rawVal.items : []
@@ -241,7 +269,7 @@ export function ChatPanel({
     if (!page.incremental) setCursor(page.cursor)
     setItems((prev) => {
       const next = mode === 'room' ? applyRoomRefresh(prev, page) : page.items
-      setNewBadge((badge) => computeNewMessageBadge(prevLenRef.current, next.length, atBottom, badge))
+      setNewBadge((badge) => computeNewMessageBadge(prevLenRef.current, next.length, atBottomRef.current, badge))
       prevLenRef.current = next.length
       setOutbox((cur) => reconcileOutbox(cur, next, mode))
       return next
@@ -251,6 +279,49 @@ export function ChatPanel({
   useEffect(() => {
     void loadLatest(false)
   }, [activeSessionId, mode, viewPart])
+
+  // 响应主进程 feed 推送递增的 feedTick：仅在在线且查看最新分段时单飞+尾合并+300ms 节流刷新
+  useEffect(() => {
+    if (!online || viewPart !== null || feedTick <= 0) return
+    const FEED_THROTTLE_MS = 300
+    const runFeedRefresh = (): void => {
+      if (!onlineRef.current || viewPartRef.current !== null) return
+      if (feedInFlightRef.current) {
+        feedPendingTailRef.current = true
+        return
+      }
+      feedInFlightRef.current = true
+      feedPendingTailRef.current = false
+      lastFeedRefreshAtRef.current = Date.now()
+      void loadLatest(mode === 'room').finally(() => {
+        feedInFlightRef.current = false
+        if (feedPendingTailRef.current && onlineRef.current && viewPartRef.current === null) {
+          feedPendingTailRef.current = false
+          if (feedThrottleTimerRef.current !== null) window.clearTimeout(feedThrottleTimerRef.current)
+          feedThrottleTimerRef.current = window.setTimeout(() => {
+            feedThrottleTimerRef.current = null
+            runFeedRefresh()
+          }, FEED_THROTTLE_MS)
+        }
+      })
+    }
+
+    if (feedInFlightRef.current) {
+      feedPendingTailRef.current = true
+      return
+    }
+    const elapsed = Date.now() - lastFeedRefreshAtRef.current
+    if (elapsed < FEED_THROTTLE_MS) {
+      if (feedThrottleTimerRef.current === null) {
+        feedThrottleTimerRef.current = window.setTimeout(() => {
+          feedThrottleTimerRef.current = null
+          runFeedRefresh()
+        }, FEED_THROTTLE_MS - elapsed)
+      }
+      return
+    }
+    runFeedRefresh()
+  }, [feedTick, online, viewPart, activeSessionId, mode])
 
   // 恢复在线后与主进程离线队列对账：已补发受理的 queued 行转等待确认并拉取回显，补发被拒的转未发送（不自动重发）
   const wasOnlineRef = useRef(online)
