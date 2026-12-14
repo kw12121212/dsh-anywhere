@@ -256,8 +256,20 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       })
       const activeApp = app
       await expect
-        .poll(async () => activeApp.evaluate(() => (globalThis as unknown as { __extOpened?: string[] }).__extOpened ?? []))
-        .toContain('https://example.org/docs')
+        .poll(async () => {
+          const opened = await activeApp.evaluate(
+            () => (globalThis as unknown as { __extOpened?: string[] }).__extOpened ?? []
+          )
+          return (
+            opened.includes('https://example.org/docs') &&
+            opened.some((u) => /^http:\/\/127\.0\.0\.1:[12]\/$/.test(u))
+          )
+        })
+        .toBe(true)
+      const openedAfterClicks = await activeApp.evaluate(
+        () => (globalThis as unknown as { __extOpened?: string[] }).__extOpened ?? []
+      )
+      expect(openedAfterClicks.some((u) => u.startsWith('file:'))).toBe(false)
       expect((await getRemoteViewInfo(app)).heading).toBe('harness /sessions/3')
 
       // 视图 -> 重新加载回到已保存根路径
@@ -344,6 +356,8 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
 
       // config.json 未被污染且仅含 harnessURL
       expect(JSON.parse(readFileSync(join(userDataDir, 'config.json'), 'utf8'))).toEqual({ harnessURL: fake.baseURL })
+      // 像素→经典→像素双向切换期间零重复 token 登录请求
+      expect(fake.requests.filter((r) => r.path.includes('token=*'))).toHaveLength(1)
       // 离线队列在恢复在线后被自动补发（或留在队列里），验证服务端收到了该条 send 请求
       await expect
         .poll(() => fake.apiRequests.some((r) => r.endpoint === 'send' && r.payload?.['requestId'] === 'req-ems-4'), {
