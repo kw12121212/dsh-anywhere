@@ -38,5 +38,5 @@ sections:
         cd tools/diagfix && go test -run 'TestReportRedact|TestVersionCheckFeishuCard' -count=1 -v . > /tmp/rf-mut-restored.log 2>&1 && test "$(grep -c '^--- PASS:' /tmp/rf-mut-restored.log)" = 3
     verify-and-regression:
       text: strict-spec-cli verify diagfix-redact-fullwidth-punct（锚定 valid:true、remainingPending:0、openQuestionCount:0），并在最终提交上逐字跑 config.yaml 完整回归命令（独立取退出码；e2e 段在命令外按 AGENTS.md 用 xvfb-run -a 包裹并说明）。
-      status: pending
+      status: complete
       command: (set -o pipefail; strict-spec-cli verify diagfix-redact-fullwidth-punct | grep -q '"valid":true')
