@@ -9,7 +9,7 @@ approach:
   - |
     not-attempted 的写入收口：updateClusterStates 的保留分支（e.Triage.Class 为 ClassDefect 且 e.NotAttempted 且 cs.LastVerdict 为 not-attempted 且 e.Verdict 不为 suggest-merge）改为额外要求「本轮确实选中了该簇」（ReportEntry.Selected，由 generateReport 按 sel 写入）或「该簇正处于 not-attempted 的有效冷却期内」二者之一；后者由与 selectIssue 同口径的 inCooldown(cs, rules, now) 判定（VerdictAt 非空、LastStatus 非 recurring、可解析、距今小于 CooldownDays 天），为此 updateClusterStates 末尾增加 rules Rules 参数，8 处调用点机械补参（round.go 一处、cooldown_repro_test.go 六处、round_test.go 一处）。于是：第 0 天真选中且定位失败由 Selected 保留；第 1 到 6 天因冷却未选中由 inCooldown 保留且 VerdictAt 不漂移；冷却已届满（含 verdict_at 为 20 天前的脏值）或 verdict_at 为空却落选则不保留，被报告层真实结论（suggest-observe 加未选中理由）覆写。被预检剔除的簇同样不会命中保留分支。not-attempted 自此只有 round.go 定位失败分支一处生产写入。
   - |
-    报告与出站：buildEntry 的 defect 分支首个判断 info.Unlocatable 为真时 verdict=suggest-observe、NotAttempted=true、NotAttemptedReason 为「未尝试：无可映射帧，不占名额（归一化应用帧无法映射到仓库内真实源文件，已跳过、不进入冷却）」，其后判断链不变；generateReport 对 Unlocatable 簇不再重复定位。Report 新增 NoLocatableDefect（json 键 no_locatable_defect），由 allDefectsUnlocatable(clusters, triaged, st, rules, now) 计算，精确边界：当日至少 1 条 defect 候选通过状态闸门进入预检（eligible 大于等于 1）且全部被预检剔除（eligible 等于 rejected）；当日原本没有 defect 候选、或候选全在待审/观察中被闸门挡下时为 false，走原「无（无可流转候选或当日配额已满）」文案。为 true 时：renderReportMD 在「本轮选中」行后输出一行「今日无可定位缺陷：N 个缺陷候选均无可映射帧，未占用名额、未进入冷却」（N 为 Unlocatable 条目数），renderSummaryMD 在「本轮无流转。」后输出同一句，feishu-card「本轮流转」一节的 items 恰为这一句。全部不可定位时 selected 为空、不 bumpQuota、不 prepareWorktree；planJSON 同样带 no_locatable_defect 与每个缺陷候选行的 unlocatable，dry-run 零副作用不变。
+    报告与出站：buildEntry 的 defect 分支首个判断 info.Unlocatable 为真时 verdict=suggest-observe、NotAttempted=true、NotAttemptedReason 为「未尝试：无可映射帧，不占名额（归一化应用帧无法映射到仓库内真实源文件，已跳过、不进入冷却）」，其后判断链不变；generateReport 对 Unlocatable 簇不再重复定位。Report 新增 NoLocatableDefect（json 键 no_locatable_defect），由 allDefectsUnlocatable(clusters, triaged, sel, st, rules, now) 计算，精确边界：sel 非空时恒为 false（被选中即证明存在通过预检的可定位候选）；sel 为空时，当日至少 1 条 defect 候选通过状态闸门进入预检（eligible 大于等于 1）且全部被预检剔除（eligible 等于 rejected）。sel 非空的守卫必须显式写出、不能靠事后重算 eligible：generateReport 运行时，选中且定位失败的簇已被 round.go 写成 not-attempted 且 verdict_at 为本轮时刻，selectable 对它变为 false、不再计入 eligible，若同时存在不可定位的兄弟簇就会误判为「全部不可定位」（架构师验收探针实证：selected 非空却标 true）。当日原本没有 defect 候选、或候选全在待审/观察中被闸门挡下时为 false，走原「无（无可流转候选或当日配额已满）」文案。为 true 时：renderReportMD 在「本轮选中」行后输出一行「今日无可定位缺陷：N 个缺陷候选均无可映射帧，未占用名额、未进入冷却」（N 为 Unlocatable 条目数），renderSummaryMD 在「本轮无流转。」后输出同一句，feishu-card「本轮流转」一节的 items 恰为这一句。全部不可定位时 selected 为空、不 bumpQuota、不 prepareWorktree；planJSON 同样带 no_locatable_defect 与每个缺陷候选行的 unlocatable，dry-run 零副作用不变。
 decisions:
   precheck-same-function:
     decision: 可定位性预检直接复用正式定位的 locateCluster，不另写一套轻量判定
@@ -29,9 +29,9 @@ decisions:
       预审指出只看「本轮选中」会在第 1 天把真冷却中的簇覆写成 suggest-observe，第 2 天它就不在 selectIssue 的 suggest-no-fix/not-attempted 跳过名单里被重选，7 天冷却形同虚设并直接打挂 cooldown_repro_test.go；而只看旧 state（原实现）又让 verdict_at 为 20 天前的脏值永久冷却。两个条件分别守住这两端，同一个函数保证状态层与选择层不会各算一套冷却
   no-locatable-defect-boundary:
     decision: |
-      Report.NoLocatableDefect 当且仅当「进入预检的 defect 候选不少于 1 条且全部被预检剔除」
+      Report.NoLocatableDefect 当且仅当「sel 为空，且进入预检的 defect 候选不少于 1 条并全部被预检剔除」；sel 非空恒为 false，守卫显式写在 allDefectsUnlocatable 开头
     rationale: |
-      不写死边界就会把「今日没有 defect 候选」「候选全在待审/观察中被闸门挡下」与「有候选但全部不可定位」混为一谈，日报会对前两种情况谎称无可定位缺陷；预审要求把触发边界写死，本定义与 selectIssue 的候选集合严格一致（为 true 时 selected 必为空）
+      不写死边界就会把「今日没有 defect 候选」「候选全在待审/观察中被闸门挡下」与「有候选但全部不可定位」混为一谈，日报会对前两种情况谎称无可定位缺陷；sel 非空的显式守卫是验收探针补上的——generateReport 事后重算 eligible 时，选中且定位失败的簇已因 not-attempted 加本轮 verdict_at 被 selectable 排除，兄弟簇不可定位就会误判（探针实证 selected 非空却标 true，TestPrecheckNoLocatableFlagFalseWhenSelected 改动前红）
   lifecycle-test-build-ignored-until-impl:
     decision: |
       验收 3（TestSelectedButLocateFailsStillNotAttempted）放在 locate_precheck_lifecycle_test.go，首行 build 约束 ignore，实施任务删除该行后生效；它不进改动前的红基线，牙齿由变异演练证明

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -102,5 +103,47 @@ func TestSelectedButLocateFailsStillNotAttempted(t *testing.T) {
 	}
 	if s := selectIssue(clusters, tri7, st, rules, "1.13.0", now7); s == nil || s.Cluster.Fingerprint != room.Fingerprint {
 		t.Fatalf("冷却届满后 Room 簇应可被重选，实际 %+v", s)
+	}
+}
+
+// TestPrecheckNoLocatableFlagFalseWhenSelected 边界守卫（架构师验收发现，2026-12-15）：残余窗口里
+// 选中簇预检通过、正式定位失败，且另有不可定位的兄弟簇时，report.no_locatable_defect 必须
+// 为 false——「今日无可定位缺陷」只在 selected 为空时成立（no-locatable-defect-boundary）。
+// 原实现事后重算 eligible 时，选中且定位失败的簇已被写成 not-attempted + 本轮 verdict_at，
+// 被 selectable 排除、不再计入，兄弟簇不可定位就误判成「全部不可定位」。
+func TestPrecheckNoLocatableFlagFalseWhenSelected(t *testing.T) {
+	repo := onlyBotRepo(t) // Room 簇不可定位；Bot 簇可定位
+	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
+	notifyStubHome(t, "")
+	today := time.Now().Format("2006-01-02")
+	real := locateClusterFn
+	calls := 0
+	locateClusterFn = func(r string, c *Cluster) []Location {
+		if strings.HasPrefix(c.RepresentID, "276b4910") {
+			calls++
+			if calls >= 2 { // 预检（第 1 次）通过，正式定位与报告（第 2 次起）失败
+				return nil
+			}
+		}
+		return real(r, c)
+	}
+	t.Cleanup(func() { locateClusterFn = real })
+	pca := diagserveStub(t)
+	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
+		t.Fatalf("round 失败: %v", err)
+	}
+	rep := readJSONFile(t, filepath.Join(dir, "reports", today, "report.json"))
+	if rep["selected"] == nil {
+		t.Fatalf("前提不成立：Bot 簇预检通过应被选中")
+	}
+	if rep["no_locatable_defect"] == true {
+		t.Fatalf("selected 非空时不得标 no_locatable_defect（有可定位候选入选，不是「今日无可定位缺陷」）")
+	}
+	md, err := os.ReadFile(filepath.Join(dir, "reports", today, "report.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(md), "今日无可定位缺陷") {
+		t.Errorf("选中了簇的一轮，report.md 不得写「今日无可定位缺陷」")
 	}
 }
