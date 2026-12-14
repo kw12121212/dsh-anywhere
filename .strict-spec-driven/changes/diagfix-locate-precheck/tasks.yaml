@@ -44,5 +44,5 @@ sections:
     strict-verify-and-regression:
       text: |
         strict-spec-cli verify diagfix-locate-precheck（锚定 valid:true、remainingPending:0、openQuestionCount:0）。完整回归在归档合 dev 那一步基于最新 dev 的最终提交上跑（rebase 后逐字跑 config.yaml 完整回归命令，各段独立取退出码；e2e 段按 AGENTS.md 在命令外用 xvfb-run -a 包裹并说明）；本次只需在修复后的分支提交上跑 diagfix 全量测试与 verify，回报里注明完整回归留给 rebase 后的最终 HEAD。
-      status: pending
+      status: complete
       command: (set -o pipefail; strict-spec-cli verify diagfix-locate-precheck | grep -q '"valid":true')
