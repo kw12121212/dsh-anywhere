@@ -733,11 +733,12 @@ const server = createServer((req, res) => {
           ok: true,
           value: {
             revision: stateRevision, liveKey: 'mock-live', mainBotIds: ['bot-1'],
+            imageLimits: { maxBytes: 5 * 1024 * 1024, maxCount: 4, accept: ['image/png', 'image/jpeg', 'image/webp'] },
             bots: [
               { id: 'bot-1', name: '研究主管', color: 'blue', role: '研究', sessionId: 's-bot-1', pinned: true, preview: '关于市场数据的最新分析', unread: 3, parts: ['part-0', 'part-1'] },
               { id: 'bot-2', name: '运维值班', color: 'green', role: '运维', sessionId: 's-bot-2', preview: '磁盘告警已处理', parts: ['part-0', 'part-1', 'part-2'] },
             ],
-            rooms: [{ id: 'room-1', name: '项目群', color: 'violet', members: ['bot-1', 'bot-2'], sessionId: 'room-1', preview: '讨论发布计划' }],
+            rooms: [{ id: 'room-1', name: '项目群', color: 'violet', members: ['bot-1', 'bot-2'], sessionId: 'room-1', preview: '讨论发布计划', notice: '每周一篇公众号', goal: { title: 'Android 像素办公室交付', status: 'active' } }],
             sections: [{ id: 'sec-1', name: '常用', itemIds: ['bot-1'] }],
             questions: cardAnswered ? {} : { 's-bot-2': { question: '选哪个维护窗口？' } },
             work: { approvals: cardAnswered ? [] : [{ sessionId: 's-bot-1', botId: 'bot-1', title: '部署审批' }], bots: { 'bot-2': { turn: 1 } } },
@@ -805,8 +806,8 @@ const server = createServer((req, res) => {
             running: ['bot-2'],
             speaking: [],
             items: [
-              { kind: 'user', text: '群消息探针', turn: 1, seq: 1 },
-              { kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'blue', text: '收到，安排分工', turn: 1, seq: 2 },
+              { kind: 'user', text: '群消息探针 @研究主管', mentionRefs: [{ id: 'bot-1', name: '研究主管', start: 6, end: 11 }], turn: 1, seq: 1 },
+              { kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'blue', text: '收到，安排分工', stats: { durationMs: 1240, inputTokens: 820, outputTokens: 310 }, views: [{ id: 'v-sandbox-1', title: '沙箱统计卡', sections: [{ type: 'html', html: '<div style="font-family:monospace;padding:6px">Pixel Sandbox OK</div>', summary: '沙箱 HTML 摘要' }] }], turn: 1, seq: 2 },
               { kind: 'bot', botId: 'bot-2', name: '运维值班', color: 'green', text: '巡检进行中', turn: 1, seq: 3 },
               { kind: 'bot', botId: 'bot-1', name: '研究主管', color: 'blue', text: '成片好了：[clean 版](/home/wx766/.dsh/bot/workspace/deliverables/demo.mp4)（对比度 9.5:1）', turn: 1, seq: 4 },
               { kind: 'bot', botId: 'bot-2', name: '运维值班', color: 'green', text: '[demo 视频文件](/home/wx766/.dsh/bot/workspace/deliverables/demo.mp4)', turn: 1, seq: 5 },

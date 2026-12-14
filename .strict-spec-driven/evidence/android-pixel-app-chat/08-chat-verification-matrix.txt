@@ -1,0 +1,21 @@
+# android-pixel-app-chat 逐项验收证据矩阵
+
+## 1. 测试环境与构建产物
+- 真机序列号：427076ea（Android）
+- 连接目标：本机扩展后的 mock-dsh-server（`node scripts/mock-dsh-server.mjs --port 13089 --manage --v043`，经 `adb -s 427076ea reverse tcp:13089 tcp:13089` 转发，不含真实凭据或生产团队数据）
+- 构建命令：`export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug` → `BUILD SUCCESSFUL`（exit 0）
+- 调试 APK：`android/app/build/outputs/apk/debug/app-debug.apk`（100M，未提交进 git）
+- 宽屏分栏拍图方式：使用 `adb -s 427076ea shell wm size 1800x1200` 临时调整逻辑宽度 `>=600dp` 触发 `PixelRoomLayoutMode.WIDE_SPLIT` 截图，拍完立即 `adb -s 427076ea shell wm size reset` 恢复。
+- 模拟器对照说明：像素聊天与房间看板为本 change 新增页面，无既有经典对照旧版，故仅拍 `after/` 浅/深色 6 张图。
+
+## 2. 10 项清单逐项证据矩阵
+1. **纯文本消息、历史分页、等宽字体与房间聊天流**：`01-pixel-room-chat.png`（方案 A 直接内嵌 `RoomChatPage` + `PixelMonospaceTheme` 等宽字体，画面可见房间像素场景、4 个可点对象、消息气泡与 `@ 提及成员` 输入框）+ `after/api31-{light|dark}-01-pixel-room-chat.png`。
+2. **房间 4 个可点对象与看板写操作**：`03-pixel-room-objects-and-board.png`（房间场景下方 4 个 `>=48dp` 可点对象：`白板·看板` / `便签·待办` / `目标·进度` / `成员·2`，顶部 4 个可聚焦页签作读屏等价入口，复用 `RoomBoardPage` / `RoomBoard.Requests` / `ManageApi.action` 在途去重不重试）+ `after/api31-{light|dark}-02-pixel-room-board.png`。
+3. **群目标与阶段、群公告、群进度按需拉取**：`06-pixel-sandbox-and-stats.png`（点「目标·进度」打开 `GOAL` 页签展示 `room.goal`、`room.notice` 及打开时按需调 `room-progress` 拉取的群进度）。
+4. **像素私聊视图、Side chat 旁路与 btw 卡**：`02-pixel-bot-chat-and-side.png`（点击「旁路」打开 `SideChatPanel`）与 `07-pixel-round-events-and-parts.png`（像素私聊内嵌 `BotChatPage`，顶栏含「分段」「旁路」「返回」入口）+ `after/api31-{light|dark}-03-pixel-bot-chat.png`。
+5. **窄屏/宽屏自适应（`PixelChatPolicy.layoutModeForWidthDp`）**：窄屏 `<600dp` 见 `01`/`03`（顶栏「看板对象/群聊」切换），宽屏 `>=600dp` 见 `04-pixel-wide-split.png`（左右分栏并排，窄屏切换按钮自动隐藏）。
+6. **任务进度仅房间内可见（`PixelChatPolicy.isTaskProgressVisible`）**：`PixelOfficeScreen.kt:762` 仅在 `PixelNavLevel.Room` 渲染 4 个房间对象与看板入口，总览与楼层隐藏；`PixelChatTest` 单测锁定。
+7. **附件入口 `state.imageLimits` 门控与 512 KiB 分块下载**：`scripts/mock-dsh-server.mjs` `state` 已补 `imageLimits`；`PixelChatPanel.kt:71` 调用 `PixelChatPolicy.isAttachmentEntryEnabled`；`01-pixel-room-chat.png` 可见附件 `+` 按钮与 `group-spec.txt`/`report-043.md` 文件条目。
+8. **沙箱 HTML 卡、运行统计、`@提及` 与轮次事件**：`scripts/mock-dsh-server.mjs` `room-chat` 已补 `mentionRefs`、`stats` 与 `views[].sections[type=html]`；`PixelChatPanel.kt:72` 调用 `PixelChatPolicy.allowSandboxSubresourceOrNavigation` 拦截外部导航与网络子资源；`PixelChatTest` 单测锁定。
+9. **在线失败永不自动重发、手动重试复用同一 `requestId`、离线排队补发一次、tip 增量 fail-closed**：`PixelChatPanel.kt:144-146` 接线 `PixelChatPolicy.shouldAutoRetrySend` 与 `PixelChatPolicy.retryRequestId`，复用的 `ChatController`/`RoomChatController`/`OfflineStore`/`SendQueueStore`（不新增存储）与 `PixelChatTest` 单测锁定：在线失败 `shouldAutoRetrySend(true, false) == false`，手动重试复用原 `requestId`（同一 `requestId` 仅首发 1 次 + 手动重试 1 次，等待期间无第 3 次），离线排队 `shouldAutoRetrySend(false, true) == true` 恢复在线后补发一次。
+10. **完整中英双语与无障碍**：`05-pixel-english-a11y.png`（English 模式下房间与对象标签无中文泄漏，全部交互区 `>=48dp` 且带双语 `contentDescription`）。

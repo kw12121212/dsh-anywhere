@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-pixel-app-chat
+approach:
+  - I18n、无障碍与验收：全部新增像素聊天/看板文案经 tr(zh, en) 双语输出；可点交互区 >=48.dp、仅图标按钮带双语 contentDescription、装饰图形 desc=null、状态点形状差异、减少动态效果停动画；WSL 原生 assembleDebug + 真机 427076ea 留证（3 份根目录文件，递归脱敏 + 互异哈希门）+ Windows API 31 模拟器浅/深色 6 张新页面对照图（after/）+ 完整回归。
+  - 复用优先的像素风聊天架构（方案 A）：像素容器 PixelChatPanel.kt 直接内嵌既有 BotChatPage / RoomChatPage（不重写 MessageBubble / RoomMessageBubble），外层用 MaterialTheme(typography 以 FontFamily.Monospace 为默认字体、字号取整数倍) 包裹，使私聊与群聊功能天然与经典界面一致；由 core PixelChatPolicy 统一治理布局模式、任务进度可见性、附件门控、自动重发禁止、重试 requestId 复用与沙箱拦截，并以接线门 ! grep -rn PixelChatPolicy android/app/src/main 锁定 core 不是摆设。
+  - 房间对象与看板写操作：按 pixel-office-room-objects 在房间像素场景里放 4 个可点对象（白板、便签墙、目标条、成员名牌，各点击区 >=48.dp、带双语朗读名），点击打开 PixelRoomBoardPanel 对应页签（board / todos / goal / members，参照 Electron src/renderer/pixel/RoomObjectsPanel.tsx），面板顶部 4 个可聚焦页签作为读屏等价入口；数据来源写死——群目标与阶段取 room.goal、群公告取 room.notice、群进度仅在打开 goal 页签时调 room-progress 拉取；写操作复用 core RoomBoard.Requests 与 ManageApi.action（在途去重、不重试）：待办勾选/删除/清除已完成、任务写备注、取消任务；任务进度仅房间内可见，总览与楼层不暴露。
+  - 窄屏自适应与证据矩阵：按 PixelChatPolicy（PixelRoomLayoutMode）自适应——<600dp 窄屏采用场景/聊天/看板页签切换，>=600dp 宽屏分栏并排（以 adb shell wm size 临时调至 >=600dp 截图取证并恢复，或横屏图，在 03 注明方式）；证据改为逐项矩阵，10 项清单每项对应一个可判定证据（截图文件名 / mock 请求日志 / 单测），根目录文件数改为 >=N 且等于不同哈希数；在本 change 内扩展 scripts/mock-dsh-server.mjs 补齐 imageLimits、mentionRefs、运行统计与沙箱 html 段并纳入回归；发送失败与重试以 mock 请求日志判定（同一 requestId 仅出现首发 1 次 + 手动重试 1 次，等待期间无第 3 次）。
+decisions:
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec，像素聊天、房间看板、沙箱 HTML、离线队列与无障碍均已由主 specs/pixel-office.yaml 覆盖
+    rationale: specs/pixel-office.yaml 已登记 pixel-office-chat-parity、pixel-office-room-objects、pixel-office-send-failure、pixel-office-a11y-minimal 等全部 MUST 规则，本条为 Android :app 侧落地实现。
+alternatives:
+  - option: 在像素模式下重写一套独立的聊天控制器与本地数据库
+    reason: 会导致双套发送队列与缓存分叉，违反「复用既有 OfflineStore 与本地发送队列、不新增存储」约束；复用既有控制器+像素风容器最安全且与经典界面完全等价。
+risks:
+  - 真机截图若连接真实团队可能露出聊天隐私（缓解：使用本地 mock-dsh-server --manage --v043 取证并在 03 如实注明，同时执行递归脱敏自扫 0 命中）

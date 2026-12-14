@@ -52,6 +52,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import kotlinx.coroutines.delay
+import work.keepwriting.core.PixelChatPolicy
 import work.keepwriting.core.PixelFloorLayout
 import work.keepwriting.core.PixelFloorPacker
 import work.keepwriting.core.PixelFramesManifest
@@ -68,6 +70,7 @@ import work.keepwriting.core.PixelLayoutRules
 import work.keepwriting.core.PixelNavLevel
 import work.keepwriting.core.PixelNavReducer
 import work.keepwriting.core.PixelRoomInput
+import work.keepwriting.core.PixelRoomLayoutMode
 import work.keepwriting.core.TeamHome
 
 /**
@@ -99,6 +102,7 @@ fun PixelOfficeScreen(
     val walkController = remember { PixelWalkController() }
 
     var navLevel by remember { mutableStateOf<PixelNavLevel>(PixelNavLevel.Overview) }
+    var activePixelBotId by remember { mutableStateOf<String?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
 
     DisposableEffect(lifecycleOwner) {
@@ -162,11 +166,15 @@ fun PixelOfficeScreen(
     }
 
     val handleBack = {
-        val next = PixelNavReducer.back(navLevel)
-        if (next is PixelNavLevel.Classic) {
-            onExitPixel()
+        if (activePixelBotId != null) {
+            activePixelBotId = null
         } else {
-            navLevel = next
+            val next = PixelNavReducer.back(navLevel)
+            if (next is PixelNavLevel.Classic) {
+                onExitPixel()
+            } else {
+                navLevel = next
+            }
         }
     }
 
@@ -357,7 +365,17 @@ fun PixelOfficeScreen(
                 }
             }
 
-            when (val level = navLevel) {
+            val botChatId = activePixelBotId
+            if (botChatId != null) {
+                val botEntry = allEntries.firstOrNull { it.id == botChatId }
+                PixelBotChatView(
+                    connection = connection,
+                    botId = botChatId,
+                    entry = botEntry,
+                    onBack = { activePixelBotId = null },
+                    onOpenBot = { targetBotId -> activePixelBotId = targetBotId }
+                )
+            } else when (val level = navLevel) {
                 PixelNavLevel.Overview -> {
                     PixelOverviewView(
                         atlas = atlasBitmap,
@@ -387,10 +405,7 @@ fun PixelOfficeScreen(
                         connection = connection,
                         onBackToOverview = { navLevel = PixelNavLevel.Overview },
                         onOpenRoom = { roomId -> navLevel = PixelNavLevel.Room(level.floorId, roomId) },
-                        onOpenBotChat = { botId ->
-                            connection.openChat(botId)
-                            onExitPixel()
-                        }
+                        onOpenBotChat = { botId -> activePixelBotId = botId }
                     )
                 }
                 is PixelNavLevel.Room -> {
@@ -429,14 +444,18 @@ fun PixelOfficeScreen(
                         }
                     }
                     PixelRoomView(
+                        navLevel = level,
                         atlas = atlasBitmap,
                         manifest = assetsBundle?.manifest,
                         roomBox = roomBox,
                         roomActors = roomActors,
+                        roomId = level.roomId,
+                        roomEntry = roomEntry,
                         roomName = roomEntry?.name ?: level.roomId,
                         members = members,
                         connection = connection,
-                        onBackToFloor = { navLevel = PixelNavLevel.Floor(level.floorId) }
+                        onBackToFloor = { navLevel = PixelNavLevel.Floor(level.floorId) },
+                        onOpenBot = { botId -> activePixelBotId = botId }
                     )
                 }
                 PixelNavLevel.Classic -> {
@@ -725,15 +744,30 @@ private fun ColumnScope.PixelFloorView(
 
 @Composable
 private fun ColumnScope.PixelRoomView(
+    navLevel: PixelNavLevel.Room,
     atlas: androidx.compose.ui.graphics.ImageBitmap?,
     manifest: PixelFramesManifest?,
     roomBox: work.keepwriting.core.PixelRoomBox,
     roomActors: List<PixelActorState>,
+    roomId: String,
+    roomEntry: TeamHome.Entry?,
     roomName: String,
     members: List<TeamHome.Entry>,
     connection: NativeShellConnection,
-    onBackToFloor: () -> Unit
+    onBackToFloor: () -> Unit,
+    onOpenBot: (String) -> Unit
 ) {
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val layoutMode = PixelChatPolicy.layoutModeForWidthDp(screenWidthDp)
+    val showTaskProgress = PixelChatPolicy.isTaskProgressVisible(navLevel)
+    var compactPane by remember(roomId) { mutableStateOf("chat") } // "chat" | "board"
+    var boardTab by remember(roomId) { mutableStateOf(PixelBoardTab.BOARD) }
+
+    val openObjectTab: (PixelBoardTab) -> Unit = { tab ->
+        boardTab = tab
+        compactPane = "board"
+    }
+
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
@@ -744,72 +778,134 @@ private fun ColumnScope.PixelRoomView(
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
-        TextButton(
-            onClick = onBackToFloor,
-            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-        ) {
-            Text(tr("返回楼层", "Back to Floor"))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (layoutMode == PixelRoomLayoutMode.COMPACT_STACK) {
+                TextButton(
+                    onClick = { compactPane = if (compactPane == "chat") "board" else "chat" },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(if (compactPane == "chat") tr("看板对象", "Board") else tr("群聊", "Chat"))
+                }
+            }
+            TextButton(
+                onClick = onBackToFloor,
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            ) {
+                Text(tr("返回楼层", "Back to Floor"))
+            }
         }
     }
 
+    // 房间像素场景 + 4 个可点对象（白板、便签墙、目标条、成员名牌，各 >=48dp 带双语朗读名）
     if (atlas != null && manifest != null) {
         Card(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp)
-                    .horizontalScroll(rememberScrollState())
-                    .background(Color(0xFF1F242D))
-            ) {
-                val scale = 2
-                val canvasW = maxOf(260, roomBox.width * 16 * scale + 32).dp
-                Canvas(modifier = Modifier.width(canvasW).height(220.dp)) {
-                    drawPixelRoomScene(
-                        atlas = atlas,
-                        manifest = manifest,
-                        room = roomBox,
-                        actors = roomActors,
-                        scale = scale
-                    )
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(140.dp)
+                        .horizontalScroll(rememberScrollState())
+                        .background(Color(0xFF1F242D))
+                ) {
+                    val scale = 2
+                    val canvasW = maxOf(260, roomBox.width * 16 * scale + 32).dp
+                    Canvas(modifier = Modifier.width(canvasW).height(140.dp)) {
+                        drawPixelRoomScene(
+                            atlas = atlas,
+                            manifest = manifest,
+                            room = roomBox,
+                            actors = roomActors,
+                            scale = scale
+                        )
+                    }
+                }
+                if (showTaskProgress) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        val objects = listOf(
+                            Triple(PixelBoardTab.BOARD, tr("白板·看板", "Whiteboard"), tr("点击白板打开任务看板", "Open task board from whiteboard")),
+                            Triple(PixelBoardTab.TODOS, tr("便签·待办", "Sticky Wall"), tr("点击便签墙打开群待办", "Open group todos from sticky wall")),
+                            Triple(PixelBoardTab.GOAL, tr("目标·进度", "Goal Bar"), tr("点击目标条查看群目标与进度", "Open group goal and progress from goal bar")),
+                            Triple(PixelBoardTab.MEMBERS, tr("成员·${members.size}", "Members ${members.size}"), tr("点击成员名牌查看成员列表", "Open member list from nameplate"))
+                        )
+                        for ((tab, label, desc) in objects) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = if (compactPane == "board" && boardTab == tab) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clickable { openObjectTab(tab) }
+                                    .semantics { contentDescription = desc }
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
     }
 
-    Text(
-        text = tr("成员列表（读屏等价入口 · ${members.size} 人）", "Members (Screen-Reader Equivalent · ${members.size})"),
-        style = MaterialTheme.typography.labelLarge
-    )
+    val memberNames = remember(members) { members.map { it.name } }
+    val memberIds = remember(members) { members.map { it.id } }
 
-    LazyColumn(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(members, key = { it.id }) { m ->
-            val unread = connection.isUnread(m, open = false)
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    StatusShapeDot(working = m.working, hasPending = m.pendingKinds.isNotEmpty())
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(m.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-                        Text(
-                            text = buildString {
-                                append(m.role ?: tr("成员", "Member"))
-                                if (unread) append(tr(" · 未读", " · Unread"))
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
+    if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) {
+        // 宽屏 >=600dp：左群聊 + 右房间对象看板分栏并排
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(modifier = Modifier.weight(0.55f).fillMaxSize()) {
+                PixelRoomChatView(
+                    connection = connection,
+                    roomId = roomId,
+                    entry = roomEntry,
+                    memberNames = memberNames,
+                    memberIds = memberIds,
+                    onOpenBoard = { openObjectTab(PixelBoardTab.BOARD) },
+                    onOpenBot = onOpenBot
+                )
+            }
+            Box(modifier = Modifier.weight(0.45f).fillMaxSize()) {
+                PixelRoomBoardPanel(
+                    connection = connection,
+                    roomId = roomId,
+                    members = members,
+                    selectedTab = boardTab,
+                    onSelectTab = { boardTab = it },
+                    onOpenBot = onOpenBot
+                )
+            }
+        }
+    } else {
+        // 窄屏 <600dp：群聊与看板对象页签切换
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            if (compactPane == "board") {
+                PixelRoomBoardPanel(
+                    connection = connection,
+                    roomId = roomId,
+                    members = members,
+                    selectedTab = boardTab,
+                    onSelectTab = { boardTab = it },
+                    onOpenBot = onOpenBot
+                )
+            } else {
+                PixelRoomChatView(
+                    connection = connection,
+                    roomId = roomId,
+                    entry = roomEntry,
+                    memberNames = memberNames,
+                    memberIds = memberIds,
+                    onOpenBoard = { openObjectTab(PixelBoardTab.BOARD) },
+                    onOpenBot = onOpenBot
+                )
             }
         }
     }
@@ -819,7 +915,7 @@ private fun ColumnScope.PixelRoomView(
  * 无障碍状态点：用形状差异（三角=待处理、方形=工作中、圆形=空闲）加双语朗读名区分，不单靠颜色。
  */
 @Composable
-private fun StatusShapeDot(working: Boolean, hasPending: Boolean) {
+internal fun StatusShapeDot(working: Boolean, hasPending: Boolean) {
     val desc = when {
         hasPending -> tr("状态：待处理", "Status: Needs attention")
         working -> tr("状态：工作中", "Status: Working")
