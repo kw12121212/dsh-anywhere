@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-long-message-collapse
+approach:
+  - 1. 纯逻辑下沉 core（遵循 android-client/pure-logic-in-core）：新增 MessageCollapse（DEFAULT_MAX_CHARS=400、DEFAULT_MAX_LINES=8、DEFAULT_PREVIEW_LINES=6、DEFAULT_PREVIEW_CHARS=240），先归一化 CRLF→LF，流式态 isStreaming=true 永不折叠；超过阈值时截取前 6 行且不超过 240 UTF-16 字符（不劈裂代理对），若截断在未闭合三反引号代码围栏内自动补闭合围栏并避免截坏表格分隔行，确保 MarkdownParse.parseBlocks 始终稳定产出合法块；以不可变 CollapseState(expandedKeys) 管理单会话内存展开状态。
+  - 2. 共享气泡正文组件接入双页面与双界面：新增 CollapsibleMessageBody，由 BotChatPage.MessageBubble 与 RoomChatPage.RoomMessageBubble 共用；页面级通过 remember(botId) / remember(roomId) 持有 CollapseState（以 row.key 索引），既避免 LazyColumn 滚动回收丢失已展开状态，又在离开聊天、切换会话或重启 App 后天然恢复默认折叠；PixelBotChatView 与 PixelRoomChatView 直接内嵌这两页，天然同步生效。
+  - 3. 无障碍与视觉基线合规（遵循 app-color-literals-in-theme、a11y-touch-desc-shape、android-type-and-surface-tokens、android-chat-reverse-layout）：切换按钮使用 Material3 TextButton + Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp) + 双语 tr() 文案与方向符号（▾/▴），附 contentDescription 与 stateDescription；折叠态点按气泡正文或展开按钮均可展开，展开后气泡正文点按保持无操作以守住「点按不触发复制」旧规格，仅经「收起 ▴」收起；全部颜色取 MaterialTheme.colorScheme 与 AppColors() 令牌。
+  - 4. 零敏感真机取证：在 WSL 原生编译 assembleDebug 安装到真机 427076ea；若机内已有私有配置先在 run-as 私有目录静默备份并于测后还原，经 adb reverse 连接本地合成 mock 服务验证经典折叠/展开/收起、流式长回复不折叠、短消息不折叠及像素聊天折叠，并经 uiautomator dump 核实热区高度 >=48dp 与无障碍朗读标签。
+decisions:
+  core-markdown-safe-preview:
+    decision: 折叠阈值判定、Markdown 围栏安全预览截取与不可变 CollapseState 全部放在 android/core/MessageCollapse.kt
+    rationale: 遵守 tech/android-client 的 pure-logic-in-core 与 core-jvm-tests-in-regression，使 400/401 字、8/9 行、代码块/表格、代理对与流式免折叠边界全部由 JVM JUnit 回归锁定且零 android.* 依赖。
+  page-scoped-remember-collapse-state:
+    decision: 在 BotChatPage/RoomChatPage 页面级以 remember(botId/roomId) 持有 CollapseState（按 row.key 索引），而非在 LazyColumn item 内局部 remember
+    rationale: item 级 remember 在 LazyColumn 滑出视口回收后会被清空导致已展开消息意外重折；页面级 remember(botId/roomId) 既保当前会话滚动期间状态稳定，又在切会话/退出/重启后自动清空，精准满足老板「仅内存态」拍板。
+  tap-collapsed-bubble-or-48dp-button:
+    decision: 折叠态支持点击 >=48dp 的「展开全文 ▾」按钮或点击气泡展开；展开态气泡点击保持无操作，由 >=48dp「收起 ▴」按钮收起，不与群聊服务端 wholeFileJson「阅读全文」按钮冲突
+    rationale: 同时满足老板「默认缩小、点击再展开」、tech/android-client 的 a11y-touch-desc-shape（>=48dp 热区与双语语义）以及 android-dsbot/bot-chat-render「点按气泡不触发复制」与「服务端长帖阅读全文」既有契约。
+alternatives:
+  - option: 在 LazyColumn 的每个 MessageBubble 内部用 remember { mutableStateOf(false) } 保存展开态
+    reason: 长列表上下滚动出视口后 Compose 会销毁 item 组合状态，用户回滑时刚展开的消息会莫名重新折叠，体验退化。
+  - option: 将展开状态写入 SharedPreferences 或 Room 离线库持久化
+    reason: 违背老板 2026-12-14 拍板（明确仅内存态，切出重进/重启恢复默认折叠），且会不必要地增加离线存储复杂度。
+  - option: 折叠态仅用 Compose Text(maxLines=6) 裁切纯文本而非截取预览 Markdown
+    reason: 聊天正文由 MarkdownText 分块渲染（Heading/Bullet/Code/Table 等多组件），单 Text maxLines 无法跨多块限制总高度；在 core 截取安全预览 Markdown 既统一控制高度又保留代码块/表格预览可读性。
+risks:
+  - 截断在多行代码块中间若未闭合三反引号围栏或截在表格分隔行中间可能导致渲染畸形；缓解：MessageCollapse.evaluate 显式补全奇数围栏并处理表格边界，并在 MessageCollapseTest 中串联 MarkdownParse.parseBlocks 断言产出有效块。
+  - 折叠按钮在真机上被压缩小于 48dp 或缺无障碍标签；缓解：使用 defaultMinSize(minWidth=48.dp, minHeight=48.dp) + semantics，并在真机 427076ea 上用 uiautomator dump 实测 bounds 与 content-desc。
+  - 真机测试若直接覆盖用户原配置的 harness URL 会影响手机正常使用；缓解：在 run-as 私有目录静默备份并在取证后还原，测试全程仅连本地 adb reverse 合成 mock 服务，零真实聊天数据与凭据暴露。

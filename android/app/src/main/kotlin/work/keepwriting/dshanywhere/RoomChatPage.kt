@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import work.keepwriting.core.AvatarShapes
 import work.keepwriting.core.ChatBars
 import work.keepwriting.core.ChatRender
+import work.keepwriting.core.MessageCollapse
 import work.keepwriting.core.RoomChat
 import work.keepwriting.core.TeamHome
 import work.keepwriting.dshanywhere.ui.theme.AppColors
@@ -93,6 +94,7 @@ fun RoomChatPage(
     var input by remember(roomId) { mutableStateOf("") }
     var showMentions by remember(roomId) { mutableStateOf(false) }
     var showGoalDialog by remember(roomId) { mutableStateOf(false) }
+    var collapseState by remember(roomId) { mutableStateOf(MessageCollapse.CollapseState()) }
     var goalText by remember(roomId) { mutableStateOf("") }
     var showRefPicker by remember(roomId) { mutableStateOf(false) }
     var showAttachMenu by remember(roomId) { mutableStateOf(false) }
@@ -362,6 +364,8 @@ fun RoomChatPage(
                                         } else {
                                             null
                                         },
+                                        expanded = collapseState.isExpanded(row.key.toString()),
+                                        onToggleCollapse = { collapseState = collapseState.toggle(row.key.toString()) },
                                     )
                                 }
                                 is ChatRender.Item.PresentedFile -> PresentedFileRow(
@@ -671,9 +675,12 @@ private fun RoomMessageBubble(
     onCopyBlock: (String) -> Unit,
     onOpenLink: (String, Boolean) -> Unit,
     onReadFull: (() -> Unit)? = null,
+    expanded: Boolean = true,
+    onToggleCollapse: (() -> Unit)? = null,
 ) {
     val flat = LocalTeamPrefs.current.flat
     val colors = AppColors()
+    val collapseEval = remember(markdown) { MessageCollapse.evaluate(markdown) }
     val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
     val topPad = if (chained) 2.dp else 7.dp
     val bubbleShape = when {
@@ -735,7 +742,14 @@ private fun RoomMessageBubble(
                     fromUser -> Modifier.padding(start = 44.dp)
                     else -> Modifier.padding(end = 16.dp)
                 }
-                ).combinedClickable(onClick = {}, onLongClick = { if (!LinkLongPress.recent()) onLongPress() }),
+                ).combinedClickable(
+                    onClick = {
+                        if (!expanded && onToggleCollapse != null && collapseEval.collapsible) {
+                            onToggleCollapse()
+                        }
+                    },
+                    onLongClick = { if (!LinkLongPress.recent()) onLongPress() },
+                ),
         ) {
             Column(
                 modifier = if (flat) {
@@ -762,7 +776,17 @@ private fun RoomMessageBubble(
                         )
                     }
                 }
-                MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+                if (onToggleCollapse != null) {
+                    CollapsibleMessageBody(
+                        markdown = markdown,
+                        expanded = expanded,
+                        onToggle = onToggleCollapse,
+                        onCopyBlock = onCopyBlock,
+                        onOpenLink = onOpenLink,
+                    )
+                } else {
+                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+                }
                 if (onReadFull != null) {
                     TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }
                 }

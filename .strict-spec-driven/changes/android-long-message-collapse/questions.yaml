@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-long-message-collapse
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: Android APK 聊天流当前对超长内容消息全量展开显示，在手机窄屏上占满整屏，阅读长对话不清晰。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 在 Android 经典与像素两套聊天流（私聊与群聊）中，字符数 >400 或行数 >8 的 Bot 与用户长文本/Markdown 消息（含代码块、表格）默认折叠展示前 6 行/约 240 字与「展开全文」入口，点击可完整展开并再点「收起」；系统事件行、审批/视图卡片与流式输出中的当前回复不折叠；展开状态仅内存态；核心策略在 android/core 配 JUnit 单测，满足 >=48dp 热区与双语无障碍，并过真机 427076ea 取证与完整回归。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 用户进入 Android 私聊或群聊（经典或像素办公室）浏览消息列表时自动对满足阈值的消息呈现默认折叠态；用户点击展开按钮（或折叠态气泡）展开全文，点击收起按钮回到折叠态；切出聊天重进或重启 App 后恢复默认折叠。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 绝不改动桌面端（src/、e2e/、windows/、macos/）；不改动 DS-Bot 服务端协议、消息分页与持久化存储；不对流式输出中的当前回复、短消息、系统行或卡片做折叠；不提交 APK/AAR/截图入库。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 已全部由老板 2026-12-14 拍板确认：阈值 >400 字或 >8 行、折叠态前 6 行/约 240 字 + 展开全文、适用 Bot 与用户长文本/Markdown（含代码块表格）不含系统行/卡片/流式回复、展开仅内存态。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
