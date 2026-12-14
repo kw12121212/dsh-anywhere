@@ -91,7 +91,7 @@ type Report struct {
 	PendingBranches   []PendingBranchInfo `json:"pending_branches"`
 	Reconciled        []ReconcileAction   `json:"reconciled,omitempty"`    // 本轮状态对账动作（零动作不渲染不落键）
 	VersionCheck      *VersionCheck       `json:"version_check,omitempty"` // 版本匹配检查（只读；基线取不到时为无法判定并带 error）
-	NoLocatableDefect bool                `json:"no_locatable_defect"`     // 当日进入预检的缺陷候选不少于 1 条且全部被预检剔除（无可映射帧）
+	NoLocatableDefect bool                `json:"no_locatable_defect"`     // 本轮未选中任何簇，且当日进入预检的缺陷候选不少于 1 条并全部被预检剔除（无可映射帧）
 }
 
 // SelectedInfo 是本轮选中（0 或 1）。
@@ -472,16 +472,24 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 		rep.Entries = append(rep.Entries, entry)
 	}
 	sortEntries(rep.Entries, rules)
-	rep.NoLocatableDefect = allDefectsUnlocatable(clusters, triaged, st, rules, now)
+	rep.NoLocatableDefect = allDefectsUnlocatable(clusters, triaged, sel, st, rules, now)
 	rep.PendingBranches = pendingBranches(st, rules, now)
 	return rep
 }
 
 // allDefectsUnlocatable 「今日无可定位缺陷」的精确边界（no-locatable-defect-boundary）：
-// 当日至少 1 条 defect 候选通过状态闸门进入预检（与 selectIssue 的候选集合同一口径），
-// 且全部被预检剔除（带 Unlocatable）。当日没有 defect 候选、或候选全在待审/观察中被
-// 闸门挡下时为 false——那两种情况走原「无可流转候选或当日配额已满」文案。
-func allDefectsUnlocatable(clusters []*Cluster, triaged map[string]*TriageInfo, st *State, rules Rules, now time.Time) bool {
+// sel 非空时恒为 false（被选中即证明存在通过预检的可定位候选）。这条守卫必须显式写出、
+// 不能靠事后重算 eligible：generateReport 运行时，选中且定位失败的簇已被 round.go 写成
+// not-attempted 且 verdict_at 为本轮时刻，selectable 对它变为 false、不再计入；若同时存在
+// 不可定位的兄弟簇就会误判为「全部不可定位」。sel 为空时：当日至少 1 条 defect 候选通过
+// 状态闸门进入预检（与 selectIssue 的候选集合同一口径），且全部被预检剔除（带 Unlocatable）。
+// 当日没有 defect 候选、或候选全在待审/观察中被闸门挡下时为 false——那两种情况走原
+// 「无可流转候选或当日配额已满」文案。
+func allDefectsUnlocatable(clusters []*Cluster, triaged map[string]*TriageInfo, sel *Selection, st *State, rules Rules, now time.Time) bool {
+	if sel != nil {
+		// 本轮选中了通过预检的簇：即使它正式定位失败，也不是「今日无可定位缺陷」
+		return false
+	}
 	eligible, unlocatable := 0, 0
 	for _, c := range clusters {
 		info := triaged[c.Fingerprint]
