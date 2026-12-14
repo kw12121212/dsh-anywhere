@@ -348,7 +348,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
           )}
           {nav.level === 'room' && (
             <span class="pixel-shell__crumb" aria-current="page" data-testid="crumb-room">
-              {currentRoom?.name ?? nav.roomId}
+              {currentRoom?.name ?? currentBot?.name ?? nav.roomId}
             </span>
           )}
           {!online && (

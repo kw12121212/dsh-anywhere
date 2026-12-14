@@ -298,4 +298,19 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     expect(host.querySelector('[data-testid="control-stop-room"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="control-stop-member-bot-alice"]')).not.toBeNull()
   })
+
+  it('进入 Bot 私聊时面包屑显示 Bot 名称而非 sessionId/botId（electron-pixel-chat-l1-fixes）', async () => {
+    const host = mount()
+    await flush()
+    // 从「需要你」或搜索直接跳进开放工位 Bot（bot-bob）的私聊
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }))
+    await flush()
+    const input = document.querySelector('[data-testid="search-input"]') as HTMLInputElement
+    input.value = 'Bob'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(document.querySelector('[data-testid="search-hit"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('Bob')
+  })
 })

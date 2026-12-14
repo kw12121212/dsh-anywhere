@@ -136,4 +136,19 @@ describe('聊天纯逻辑（electron-office-chat-core）', () => {
     expect(computeNewMessageBadge(2, 5, false, 1)).toBe(4)
     expect(computeNewMessageBadge(2, 5, true, 4)).toBe(0)
   })
+
+  it('kind=answer 有可读文本时解码为 user 消息，无可读正文时返回 null 过滤而不渲染空行', () => {
+    const page = decodeChatPage({
+      sessionId: 's1',
+      items: [
+        { id: 'a1', kind: 'answer', answer: '确认执行', seq: 10, time: 1000 },
+        { id: 'a2', kind: 'answer', text: '选择方案 B', seq: 11, time: 1001 },
+        { id: 'a3', kind: 'answer', seq: 12, time: 1002 },
+        { id: 'a4', kind: 'answer', text: '   ', seq: 13, time: 1003 }
+      ]
+    })
+    expect(page.items).toHaveLength(2)
+    expect(page.items[0]).toMatchObject({ id: 'a1', kind: 'user', text: '确认执行' })
+    expect(page.items[1]).toMatchObject({ id: 'a2', kind: 'user', text: '选择方案 B' })
+  })
 })

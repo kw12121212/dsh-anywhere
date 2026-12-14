@@ -131,6 +131,31 @@ describe('needsyou > 待处理总数与按类型分节', () => {
       }
     }
   })
+
+  it('同时解析 0.4.3+ 数组形态 userQuestions[] 与 state.questions（ask_user 映射），不互斥降级', () => {
+    const state = {
+      ...team(),
+      userQuestions: [
+        { sessionId: 's-a', questions: [{ id: 'q1', question: '来自数组形态的提问' }] }
+      ],
+      questions: {
+        's-b': { id: 'q2', question: '来自 ask_user 映射的提问' }
+      }
+    }
+    const ny = buildNeedsYou(state, null)
+    expect(ny.total).toBe(2)
+    const qSection = ny.sections.find((s) => s.kind === 'question')
+    expect(qSection?.items.map((i) => i.summary)).toEqual([
+      '来自数组形态的提问',
+      '来自 ask_user 映射的提问'
+    ])
+    expect(qSection?.items[0]).toMatchObject({ chatId: 'room-1', chatKind: 'room', title: 'Alice' })
+    expect(qSection?.items[1]).toMatchObject({ chatId: 'bot-bob', chatKind: 'bot', title: 'Bob' })
+    // buildOverview 也同步点亮 Alice 所在房间的 pending
+    const overview = buildOverview(state, null)
+    const room1 = overview.flatMap((f) => f.rooms).find((r) => r.roomId === 'room-1')
+    expect(room1?.pending).toBe(true)
+  })
 })
 
 describe('search > 按房间名与 Bot 名搜索', () => {

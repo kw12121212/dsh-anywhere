@@ -136,9 +136,66 @@ function pendingByRoom(state: unknown, live: Record<string, unknown> | null): Se
   if (isRecord(views)) {
     for (const id of Object.keys(views)) addRoomOfSession(state, out, id)
   }
-  const questions = merged['userQuestions']
+  for (const q of collectQuestionEntries(merged)) {
+    addRoomOfSession(state, out, q.sessionId)
+  }
+  return out
+}
+
+interface QuestionEntry {
+  readonly sessionId: string
+  readonly text: string
+}
+
+/**
+ * 统一解析 state.userQuestions（0.4.3+ 数组形态与旧 Record 形态）及 state.questions（Bot ask_user 映射）。
+ * 两者在 DS-Bot 0.4.7 中并存，不得互斥降级。
+ */
+function collectQuestionEntries(merged: Record<string, unknown>): QuestionEntry[] {
+  const out: QuestionEntry[] = []
+  const pushFromValue = (sessionId: string, val: unknown): void => {
+    if (Array.isArray(val)) {
+      for (const q of val) {
+        if (!isRecord(q)) continue
+        const text = typeof q['question'] === 'string' ? q['question'] : ''
+        out.push({ sessionId, text })
+      }
+      return
+    }
+    if (isRecord(val)) {
+      if (Array.isArray(val['questions'])) {
+        pushFromValue(sessionId, val['questions'])
+      } else {
+        const text = typeof val['question'] === 'string' ? val['question'] : ''
+        out.push({ sessionId, text })
+      }
+    }
+  }
+
+  const userQuestions = merged['userQuestions']
+  if (Array.isArray(userQuestions)) {
+    for (const entry of userQuestions) {
+      if (!isRecord(entry)) continue
+      const sessionId = typeof entry['sessionId'] === 'string' ? entry['sessionId'] : null
+      if (sessionId === null) continue
+      if (Array.isArray(entry['questions'])) {
+        pushFromValue(sessionId, entry['questions'])
+      } else {
+        const text = typeof entry['question'] === 'string' ? entry['question'] : ''
+        out.push({ sessionId, text })
+      }
+    }
+  } else if (isRecord(userQuestions)) {
+    for (const [sessionId, list] of Object.entries(userQuestions)) {
+      pushFromValue(sessionId, list)
+    }
+  }
+
+  const questions = merged['questions']
   if (isRecord(questions)) {
-    for (const id of Object.keys(questions)) addRoomOfSession(state, out, id)
+    for (const [sessionId, val] of Object.entries(questions)) {
+      pushFromValue(sessionId, val)
+    }
   }
   return out
 }
@@ -255,18 +312,10 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     if (chatId === null) continue
     push('approval', chatId, roomId !== null || chatId !== botId ? 'room' : 'bot', botId !== null ? botName.get(botId) ?? botId : chatId, tool)
   }
-  const questions = merged['userQuestions']
-  if (isRecord(questions)) {
-    for (const [sessionId, list] of Object.entries(questions)) {
-      if (!Array.isArray(list)) continue
-      const botId = botOfSession.get(sessionId) ?? sessionId
-      const roomId = roomOfBot(botId)
-      for (const q of list) {
-        if (!isRecord(q)) continue
-        const text = typeof q['question'] === 'string' ? q['question'] : ''
-        push('question', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, text)
-      }
-    }
+  for (const q of collectQuestionEntries(merged)) {
+    const botId = botOfSession.get(q.sessionId) ?? q.sessionId
+    const roomId = roomOfBot(botId)
+    push('question', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, q.text)
   }
   const secret = merged['secretRequests']
   if (isRecord(secret)) {
