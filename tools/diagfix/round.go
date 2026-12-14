@@ -104,13 +104,17 @@ func runRound(opts RoundOptions) error {
 			fmt.Fprintf(os.Stderr, "状态对账：%s → %s\n", a.Branch, a.Note)
 		}
 	}
+	// 3.5 可定位性预检（diagfix-locate-precheck）：选择前对通过状态闸门的缺陷候选跑正式
+	// 定位的同一函数（locateClusterFn），无可映射帧者打 Unlocatable，selectIssue 据此跳过：
+	// 不占名额、不写 not-attempted、不进冷却。dry-run 同样预检（只读），零副作用不变
+	precheckLocatability(opts.Repo, clusters, triaged, st, rules, now)
 	// 4. select（单次串行恰 0 或 1）
 	sel := selectIssue(clusters, triaged, st, rules, currentVersion, now)
 	// 5. prepare（幂等 worktree；定位失败不建分支）
 	var worktree, branch string
 	var selectedLocations []Location
 	if sel != nil {
-		selectedLocations = locateCluster(opts.Repo, sel.Cluster)
+		selectedLocations = locateClusterFn(opts.Repo, sel.Cluster)
 	}
 	if !opts.DryRun && sel != nil {
 		if len(selectedLocations) == 0 {
@@ -172,7 +176,7 @@ func runRound(opts RoundOptions) error {
 	}
 	// 更新簇状态表（四态转移基准）+ 结论记录；abandonedBranches 是对账输出的已放弃
 	// 分支集合（refs 不在且未判出已合入），供防回退守卫放行降级
-	updateClusterStates(st, clusters, rep, now, abandonedBranches)
+	updateClusterStates(st, clusters, rep, now, abandonedBranches, rules)
 	reportDir, err := writeReportFiles(dir, rep, sel)
 	if err != nil {
 		return fmt.Errorf("写报告失败: %w", err)
@@ -207,7 +211,8 @@ func runRound(opts RoundOptions) error {
 // updateClusterStates 更新簇状态表：首末时间、本轮四态、结论与冷却时间戳。
 // abandonedBranches 是 reconcileState 输出的已放弃分支集合（refs 不在且未判出已
 // 合入）；防回退守卫据其放行被放弃分支的簇降级回池（不再永久锁死在 suggest-merge）。
-func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.Time, abandonedBranches []string) {
+// rules 供冷却判定 inCooldown 使用（与 selectIssue 同一实现、同一口径）。
+func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.Time, abandonedBranches []string, rules Rules) {
 	abandoned := map[string]bool{}
 	for _, b := range abandonedBranches {
 		abandoned[b] = true
@@ -245,10 +250,14 @@ func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.T
 			cs.LastStatus = e.RoundStatus
 			// 定位失败的簇保留 not-attempted 结论（7 天冷却依据）：round 层定位
 			// 失败分支已写入 not-attempted；只要本轮没有产出建议合并（未回填有效
-			// fix-attempt），就不被报告的 suggest-observe 覆写——否则冷却死码
+			// fix-attempt），且「本轮确实选中了该簇」或「该簇仍处于 not-attempted 的
+			// 有效冷却期内」，就不被报告的 suggest-observe 覆写——否则冷却死码；
+			// 冷却已届满或 verdict_at 为空却落选的簇不保留，由报告层结论覆写
+			//（diagfix-locate-precheck：未选中的簇不得继承 state 里的旧 not-attempted）
 			writtenVerdict := e.Verdict
 			if e.Triage.Class == ClassDefect && e.NotAttempted &&
-				cs.LastVerdict == "not-attempted" && e.Verdict != "suggest-merge" {
+				cs.LastVerdict == "not-attempted" && e.Verdict != "suggest-merge" &&
+				(e.Selected || inCooldown(cs, rules, now)) {
 				writtenVerdict = "not-attempted"
 			}
 			cs.LastVerdict = writtenVerdict
@@ -270,17 +279,18 @@ func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.T
 
 // planJSON 是 --dry-run 的输出契约（只读零副作用）。
 type planJSON struct {
-	DryRun          bool             `json:"dry_run"`
-	NoWriteEffects  bool             `json:"no_write_effects"`
-	Date            string           `json:"date"`
-	CurrentVersion  string           `json:"current_version"`
-	TotalOpen       int              `json:"total_open"`
-	ClusterStats    map[string]int   `json:"cluster_stats"`
-	Selected        *SelectedInfo    `json:"selected"`
-	PlannedBranch   string           `json:"planned_branch"`
-	PlannedWorktree string           `json:"planned_worktree"`
-	Quota           planQuota        `json:"quota"`
-	Clusters        []planClusterRow `json:"clusters"`
+	DryRun            bool             `json:"dry_run"`
+	NoWriteEffects    bool             `json:"no_write_effects"`
+	Date              string           `json:"date"`
+	CurrentVersion    string           `json:"current_version"`
+	TotalOpen         int              `json:"total_open"`
+	ClusterStats      map[string]int   `json:"cluster_stats"`
+	Selected          *SelectedInfo    `json:"selected"`
+	PlannedBranch     string           `json:"planned_branch"`
+	PlannedWorktree   string           `json:"planned_worktree"`
+	NoLocatableDefect bool             `json:"no_locatable_defect"` // 当日缺陷候选全部不可定位：未选中、未耗配额、未进冷却
+	Quota             planQuota        `json:"quota"`
+	Clusters          []planClusterRow `json:"clusters"`
 }
 
 type planQuota struct {
@@ -298,6 +308,7 @@ type planClusterRow struct {
 	Severity           string      `json:"severity,omitempty"`
 	Verdict            string      `json:"verdict"`
 	NotAttemptedReason string      `json:"not_attempted_reason,omitempty"`
+	Unlocatable        bool        `json:"unlocatable,omitempty"`
 	EventCount         int         `json:"event_count"`
 }
 
@@ -317,6 +328,9 @@ func buildPlanJSON(col *Collected, clusters []*Cluster, triaged map[string]*Tria
 		// 复用报告条目逻辑生成 verdict（不落盘）
 		rep = generateReport(col, clusters, triaged, sel, st, rules, "", "", currentVersion, now)
 	}
+	// 当日缺陷候选全部被预检剔除（边界由 allDefectsUnlocatable 界定）：计划里明示，
+	// 此时 selected 必为空、不耗配额
+	p.NoLocatableDefect = rep.NoLocatableDefect
 	byFp := map[string]*ReportEntry{}
 	for i := range rep.Entries {
 		byFp[rep.Entries[i].Fingerprint] = &rep.Entries[i]
@@ -336,6 +350,7 @@ func buildPlanJSON(col *Collected, clusters []*Cluster, triaged map[string]*Tria
 			Represent:   c.RepresentID,
 			Class:       info.Class,
 			Severity:    info.Severity,
+			Unlocatable: info.Unlocatable,
 			EventCount:  c.EventCount,
 		}
 		if e, ok := byFp[c.Fingerprint]; ok {

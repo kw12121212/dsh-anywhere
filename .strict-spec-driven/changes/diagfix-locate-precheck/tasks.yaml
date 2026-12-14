@@ -8,7 +8,7 @@ sections:
     precheck-red-baseline-repro:
       text: |
         红基线复现（改动前，2026-12-15 已实跑，存储命令原样）：go test -run 'TestPrecheckSkips|TestPrecheckAll|TestPrecheckDryRun|TestUnselectedCluster' -count=1 -v . → RED_EXIT=1、FAIL_COUNT=4、PASS_COUNT=0、BUILD_FAILED=0，四条全红在断言上——TestPrecheckSkipsUnlocatableFirstChoice：「应跳过不可定位的 Room 簇选 Bot 簇，实际选中 b1c7d5db-4002-4ae7-95e2-a68933cec099」「预检剔除的 Room 簇不得写 not-attempted（会进 7 天冷却）：verdict_at=2026-12-14T16:11:50Z」「应恰建 1 条分支，实际 0 条」「Room 簇 triage.unlocatable 应为 true，实际 nil」；TestPrecheckAllUnlocatableReportsNoLocatableDefect：「全部不可定位时不得选中，实际 b1c7d5db-…」「全部不可定位时不得写 not-attempted」「report.no_locatable_defect 应为 true，实际 nil」「report.md / summary-group.md 应明确写「今日无可定位缺陷」」「feishu-card「本轮流转」应恰为固定文案，实际 [issue b1c7d5db-…]」；TestPrecheckDryRunAllUnlocatableZeroWrite：「dry-run selected 应为空」「plan.no_locatable_defect 应为 true，实际 nil」「缺陷候选 … 应标 unlocatable，实际 nil」（Room、Bot 各一条）；TestUnselectedClusterNeverInheritsNotAttempted：「未选中的簇不得保留 not-attempted（无端冷却且日报无法解释）：LastVerdict:not-attempted」。同一时刻 gofmt -l . 为空、go vet ./... 通过、go list 的 TestGoFiles 不含 locate_precheck_lifecycle_test.go（//go:build ignore 生效）；precheck-acceptance-green 的存储命令在改动前实跑 GREENGATE_BEFORE_EXIT=1（红）。验收 3（TestSelectedButLocateFailsStillNotAttempted）依赖实施才有的注入点，不在红基线里，其牙齿由变异演练第 5、6 项证明。实施者在实施前重跑本命令应得到同样的 4 条 FAIL。
-      status: pending
+      status: complete
       command: cd tools/diagfix && go test -run 'TestPrecheckSkips|TestPrecheckAll|TestPrecheckDryRun|TestUnselectedCluster' -count=1 -v .
     implement-precheck-and-notattempted-gate:
       text: |
