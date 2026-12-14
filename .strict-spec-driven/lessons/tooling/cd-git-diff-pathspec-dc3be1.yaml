@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: cd-git-diff-pathspec-dc3be1
+  title: cd 子目录后的 git diff 相对 pathspec 是永真门
+category: tooling
+status: active
+created_at: '2026-12-14T17:17:04.724Z'
+updated_at: '2026-12-14T17:17:04.724Z'
+context: strict tasks 的不触及门：cd tools/diagfix && test "$(git diff <base> --name-only -- tools/diagfix/rules.json | wc -l)" = 0
+observation: git pathspec 按当前目录解析，cd 进 tools/diagfix 后 tools/diagfix/rules.json 指向不存在的路径，diff 恒空、计数恒 0，受保护文件怎么改门都绿；副脑预审实测裸前缀路径返回 0 行，改为解析得到的路径后返回 1 行
+takeaway: 子目录内的 git pathspec 用仓库根锚定 ':/tools/diagfix/x' 或相对 cwd 的裸文件名；写完要拿一个确有改动的文件跑同一管道，确认门有牙
+applies_when: 验证命令里 cd 到子目录后再调 git diff / git log / git ls-files 的路径参数
+occurrences:
+  - origin: diagfix-locate-precheck
+    date: '2026-12-15'
+    evidence: tasks.yaml implement-precheck-and-notattempted-gate 的命令（提交 5197274）；有牙验证：对 1389b58..707f6c3 的 round.go 套同一管道返回非零
