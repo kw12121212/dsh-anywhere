@@ -34,4 +34,4 @@ milestones:
   android-pixel-office:
     title: Android：像素办公室
     path: roadmap/milestones/android-pixel-office.yaml
-    status: proposed
+    status: complete

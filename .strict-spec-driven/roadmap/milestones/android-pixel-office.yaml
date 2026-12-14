@@ -60,7 +60,7 @@ risks:
   - Android 运行时没有 java.desktop：android/core 若用 javax.imageio 读像素图集，会在 JVM 单测通过而真机失败；core 只读调色板索引原始位图
   - 场景逻辑第二份实现（Electron TS 为参考实现）：必须读取同一份场景规格与 golden 夹具，输出漂移即挂回归
   - 像素风聊天与卡片在 Compose 上重写的工作量与 Electron 像素版同量级，show_view 全部段类型与畸形降级需要完整覆盖
-status: proposed
+status: complete
 notes:
   - 2026-12-10 用户确认：交付顺序为先 Windows、后 macOS、最后 Android；Android 端为设置开关切换主界面
   - 设计依据：docs/pixel-office-design.md 的 §14 里程碑 M7、§12 工程落点、§15 风险 8
