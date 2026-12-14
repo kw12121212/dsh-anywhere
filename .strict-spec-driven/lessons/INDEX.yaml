@@ -445,6 +445,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/verdict-at-utc-c487bd.yaml
+    linux-import-dafc53:
+      title: Linux 大小写敏感文件系统会掩盖无扩展名相对 import 的大小写撞名，须在本地回归中以大小写不敏感解析守卫常驻拦截
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/linux-import-dafc53.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -676,6 +681,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/cd-git-diff-pathspec-dc3be1.yaml
+    git-grep-git-grep-5f2984:
+      title: git grep 只搜索已跟踪文件，含 git grep 的任务门必须在提交后跑且演练时须先暂存新文件
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/git-grep-git-grep-5f2984.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
