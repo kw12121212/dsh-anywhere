@@ -7,12 +7,13 @@ import type { ProbeRequest } from './probe'
 import type { LocalState } from './view-state'
 
 // 可控的假 Electron 运行时：记录每次调用，探测由测试决定何时完成。
-function fakeRuntime(config: ConfigLoad) {
+function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean } = {}) {
   const log: string[] = []
   const probes: { url: string; respond: () => void }[] = []
   const localStates: LocalState[] = []
   const loaded: string[] = []
   const attachedHandlers: Record<string, ((...args: unknown[]) => void)[]> = {}
+  let destroyed = opts.destroyed ?? false
 
   const webContents = {
     on(event: string, listener: (...args: unknown[]) => void): void {
@@ -30,7 +31,11 @@ function fakeRuntime(config: ConfigLoad) {
     focus(): void {
       log.push('wc.focus')
     },
+    isDestroyed(): boolean {
+      return destroyed
+    },
     close(): void {
+      destroyed = true
       log.push('wc.close')
     },
     navigationHistory: { getAllEntries: () => [], getActiveIndex: () => 0, removeEntryAtIndex: () => {} },
@@ -247,5 +252,32 @@ describe('ClassicShell（electron-classic-shell-restore）', () => {
     expect(r.shell.classifyOpen('https://dsh.example.test/x')).toBe('stay')
     expect(r.shell.classifyOpen('https://other.example.test/x')).toBe('external')
     expect(r.shell.classifyOpen('javascript:alert(1)')).toBe('ignore')
+  })
+
+  it('dispose 在 webContents 已销毁时跳过 close，且视图已显示时先 removeChildView', () => {
+    const r = fakeRuntime(saved, { destroyed: true })
+    r.shell.start()
+    r.shell.openRemote(saved.url)
+    expect(r.host.children).toHaveLength(1)
+    r.shell.dispose()
+    expect(r.host.children).toHaveLength(0)
+    expect(r.log).toContain('host.removeChildView')
+    expect(r.log).not.toContain('wc.close')
+  })
+
+  it('localState 追踪最新 LocalState，进入远程或 dispose 后归零', async () => {
+    const r = fakeRuntime(saved)
+    expect(r.shell.localState).toBeNull()
+    r.shell.start()
+    const opening = r.shell.open()
+    expect(r.shell.localState).toEqual({ view: 'connecting' })
+    r.probes[0]?.respond()
+    await opening
+    expect(r.shell.localState).toBeNull()
+    const failHandlers = r.attachedHandlers['did-fail-load'] ?? []
+    failHandlers[0]?.({}, -102, 'net::ERR_CONNECTION_REFUSED', 'https://dsh.example.test/', true)
+    expect(r.shell.localState).toEqual({ view: 'error', url: 'https://dsh.example.test/', reason: 'refused' })
+    r.shell.dispose()
+    expect(r.shell.localState).toBeNull()
   })
 })

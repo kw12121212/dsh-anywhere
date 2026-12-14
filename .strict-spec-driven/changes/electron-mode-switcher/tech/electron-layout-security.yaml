@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: electron-layout-security
+operations:
+  ADDED: {}
+  MODIFIED:
+    dsbot-requests-main-process-only:
+      strength: MUST
+      statement: 在像素办公室模式下，Electron 访问 DS-Bot 的全部请求（POST /api/bot、GET /api/bot/feed 与 launch-token 换取会话）只能在主进程经 Electron net 与 persist:dsh 会话分区发出；像素渲染页与 src/preload/pixel.ts 不得发起 DS-Bot 请求，也不得收到 dsh-auth cookie、launch-token 或带凭据的原始地址；主进程发出的请求使用受信 Host 且不带 Origin，返回给渲染页与写入日志的错误只用固定哨兵文本。经典模式下的远程网页加载由无 preload 的隔离 WebContentsView 按 dual-mode-classic-pixel-isolation 规则独立承担，不放宽像素页隔离边界。
+      rationale: 双模式启用后，像素模式仍严格遵守主进程代发与零 cookie/零 token 边界（auth-cookie-and-host 与 no-input-echo-errors），同时消除与 dual-mode-classic-pixel-isolation 允许经典模式加载无 preload 远程 WebContentsView 的字面冲突（落实副脑预审备忘）。
+      enforcement:
+        method: test
+        detail: 像素连接单测与 e2e 断言像素模式请求无 Origin 且页面拿不到 cookie/token、window.dshPixel 精确 19 键；双模式 e2e 断言经典远程 WebContentsView 无 preload 且与像素主进程共享 persist:dsh。
+  REMOVED: {}

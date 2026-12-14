@@ -72,6 +72,21 @@
             <button id="cancel" type="button" class="secondary">取消</button>
           </div>
         </form>
+        <div id="ui-mode-block">
+          <h2>界面模式</h2>
+          <p class="notice">在像素办公室与经典版之间切换，立即生效并保持登录状态。</p>
+          <div class="ui-mode-options" role="radiogroup" aria-label="界面模式">
+            <label class="ui-mode-option">
+              <input id="ui-mode-pixel" type="radio" name="ui-mode" value="pixel" />
+              <span>像素办公室</span>
+            </label>
+            <label class="ui-mode-option">
+              <input id="ui-mode-classic" type="radio" name="ui-mode" value="classic" />
+              <span>经典版</span>
+            </label>
+          </div>
+          <p id="ui-mode-error" class="error" aria-live="polite"></p>
+        </div>
         <div id="diag-block">
           <h2>诊断上报</h2>
           <p class="notice">崩溃与错误信息会上报到此诊断端点（可选）。保存后立即生效，清除后回到未配置。</p>

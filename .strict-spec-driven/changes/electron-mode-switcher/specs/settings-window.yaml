@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: settings-window
+operations:
+  ADDED:
+    settings-ui-mode-switch:
+      strength: MUST
+      statement: 独立设置窗口提供「界面模式」开关（像素办公室 / 经典版），打开时回显当前已持久化模式；用户切换后立即经主进程原子持久化到 ui-mode.json 并切换主窗口，无需重启；写入失败时显示可读错误并保持原模式与主窗口不变，不影响地址表单的保存/取消行为。
+      scenarios:
+        settings-switch-mode:
+          - GIVEN: 用户打开独立设置窗口
+          - WHEN: 将界面模式从像素办公室切换为经典版，再切回像素办公室
+          - THEN: 每次切换均原子写入 ui-mode.json 并立即切换主窗口，无需重启，且 config.json 不被改写
+  MODIFIED:
+    settings-save:
+      strength: MUST
+      statement: 用户在设置窗口保存合法新地址后，设置窗口关闭，配置文件仅持久化去掉 token 后的干净地址；主进程按当前界面模式立即生效：像素模式下用原始地址重连并刷新像素办公室，经典模式下按 settings-policy 在需要时用原始地址在主窗口打开远程视图一次，且新地址在应用重启后仍生效。
+      scenarios:
+        save-reconnects-pixel:
+          - GIVEN: 用户处于像素办公室模式并打开设置窗口
+          - WHEN: 输入合法带 token 的新地址并点击保存
+          - THEN: 设置窗口关闭、配置只存干净地址、主进程重连并刷新像素办公室，且重启后仍使用该新地址
+        save-opens-classic:
+          - GIVEN: 用户处于经典模式并打开设置窗口
+          - WHEN: 输入合法带 token 的新地址并点击保存
+          - THEN: 设置窗口关闭、配置只存干净地址、经典主窗口立即用原始地址打开远程页面无需重启
+  REMOVED: {}

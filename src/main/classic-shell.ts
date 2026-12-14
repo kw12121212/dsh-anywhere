@@ -54,6 +54,7 @@ export class ClassicShell {
   private disposed = false
   private started = false
   private mode: ClassicShellMode = 'idle'
+  private lastLocalState: LocalState | null = null
 
   constructor(private readonly deps: ClassicShellDeps) {
     this.nav = new Navigator({
@@ -82,6 +83,10 @@ export class ClassicShell {
 
   get harnessURL(): string | null {
     return this.nav.harnessURL
+  }
+
+  get localState(): LocalState | null {
+    return this.lastLocalState
   }
 
   // start 把控制器接到宿主窗口：安装权限策略、创建（但不加载）远程视图、挂导航守卫，并监听窗口关闭以随窗释放。
@@ -142,11 +147,22 @@ export class ClassicShell {
     this.disposed = true
     this.nav.dispose()
     const view = this.remote
+    const wasShown = this.remoteShown
     this.remote = null
     this.remoteShown = false
     this.mode = 'idle'
+    this.lastLocalState = null
     if (view !== null) {
-      view.webContents.close()
+      if (wasShown) {
+        try {
+          this.deps.host.removeChildView(view)
+        } catch {
+          // 宿主窗口可能正在关闭，忽略移除异常。
+        }
+      }
+      if (typeof view.webContents.isDestroyed !== 'function' || !view.webContents.isDestroyed()) {
+        view.webContents.close()
+      }
     }
   }
 
@@ -169,6 +185,7 @@ export class ClassicShell {
       this.remoteShown = false
     }
     this.mode = 'local'
+    this.lastLocalState = state
     this.deps.onLocalState?.(state)
     this.deps.host.focusLocal()
   }
@@ -190,6 +207,7 @@ export class ClassicShell {
       // 失败由 did-fail-load 处理。
     })
     this.mode = 'remote'
+    this.lastLocalState = null
     view.webContents.focus()
   }
 

@@ -1,5 +1,6 @@
 import { bindValidation } from './validation'
 import { validateDiagnosticsEndpoint } from '../../main/diagnostics'
+import type { UiMode } from '../../main/view-state'
 
 function element(id: string): HTMLElement {
   const found = document.getElementById(id)
@@ -27,6 +28,7 @@ export async function startSettingsPage(): Promise<void> {
   const cancelButton = element('cancel') as HTMLButtonElement
 
   section.hidden = false
+  startUiModeBlock()
   startDiagnosticsBlock()
   const validation = bindValidation(input, errorText, saveButton)
   try {
@@ -59,6 +61,60 @@ export async function startSettingsPage(): Promise<void> {
 
   cancelButton.addEventListener('click', () => {
     window.close()
+  })
+}
+
+// startUiModeBlock 渲染设置窗口的「界面模式」切换区块：读取当前模式并支持即时在像素办公室/经典版之间切换。
+export function startUiModeBlock(): void {
+  const pixelRadio = element('ui-mode-pixel') as HTMLInputElement
+  const classicRadio = element('ui-mode-classic') as HTMLInputElement
+  const errorText = element('ui-mode-error')
+
+  let currentMode: UiMode = 'pixel'
+  const syncRadios = (mode: UiMode): void => {
+    currentMode = mode
+    pixelRadio.checked = mode === 'pixel'
+    classicRadio.checked = mode === 'classic'
+  }
+
+  void window.dsh
+    .getUiMode()
+    .then((mode) => syncRadios(mode))
+    .catch(() => syncRadios('pixel'))
+
+  const onChange = async (target: UiMode): Promise<void> => {
+    if (target === currentMode) {
+      return
+    }
+    errorText.textContent = ''
+    pixelRadio.disabled = true
+    classicRadio.disabled = true
+    try {
+      const result = await window.dsh.setUiMode(target)
+      if (!result.ok) {
+        syncRadios(currentMode)
+        errorText.textContent = result.error
+      } else {
+        syncRadios(target)
+      }
+    } catch {
+      syncRadios(currentMode)
+      errorText.textContent = '切换界面模式失败，请重试。'
+    } finally {
+      pixelRadio.disabled = false
+      classicRadio.disabled = false
+    }
+  }
+
+  pixelRadio.addEventListener('change', () => {
+    if (pixelRadio.checked) {
+      void onChange('pixel')
+    }
+  })
+  classicRadio.addEventListener('change', () => {
+    if (classicRadio.checked) {
+      void onChange('classic')
+    }
   })
 }
 

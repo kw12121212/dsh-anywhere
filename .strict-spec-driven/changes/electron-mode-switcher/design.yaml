@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-mode-switcher
+approach:
+  - 1. 独立持久化层：新增 src/main/ui-mode.ts（userData/ui-mode.json，0o600 原子写），缺失/损坏/非法值回退 pixel，绝不污染 config.json（保护共享测试向量 testdata/harness-url-vectors.json）。
+  - 2. 双模式窗口无缝切换：Electron BrowserWindow 创建后无法动态更换 preload，因此 createMainWindow(mode, overridePlacement?) 按 mode 绑定 preload/pixel.js（pixel.html）或 preload/index.js（index.html + ClassicShell 零 preload WebContentsView）；运行时切换先持久化 ui-mode.json、幂等清理旧像素连接与离线库防 SQLite 双关/锁冲突、用 WeakSet 标记旧主窗以阻止 closed 回调触发 app.quit()、继承窗口几何创建新窗并关闭旧窗、刷新菜单。
+  - 3. 双入口切换不扩大 pixel preload：顶栏应用菜单「视图」提供像素办公室/经典版 radio 与 CmdOrCtrl+Shift+O 一键切换（双模式始终可见）；独立设置窗口（挂 preload/index.js 的 window.dsh）提供界面模式开关经 getUiMode/setUiMode IPC 立即生效，严守 src/preload/pixel.ts 零改动与 19 键封闭暴露面。
+  - 4. 经典本地页与副脑备忘落实：从 6806c41~1 恢复 reasons.ts 与 main.ts ?view=settings 分流确保 pixel-reachability.mts 零孤儿；ClassicShell.dispose() 增加 !view.webContents.isDestroyed() 守卫并暴露 localState 供 getState 拉取；主进程注册 app.on('activate') 在无主窗时按当前模式同步重建主窗与 ClassicShell。
+decisions:
+  separate-ui-mode-file:
+    decision: 界面模式独立存放在 userData/ui-mode.json，不向 config.json 追加字段
+    rationale: config.json 与 Android core 共享 testdata/harness-url-vectors.json 且多条单测/e2e 精确断言其仅含 harnessURL 键；独立文件镜像 window-state.json 与 diagnostics.json，损坏时可安全回退 pixel 且不破坏 harness 配置。
+  window-swap-preserves-preload-isolation:
+    decision: 切换模式采用同几何重建主窗口（WeakSet 防退出），不共享或扩大 pixel preload
+    rationale: 遵守 electron-layout-security/pixel-renderer-preload-separate 与 dual-mode-classic-pixel-isolation：pixel 窗口仅挂未改动的 src/preload/pixel.ts（19 键），classic 窗口本地壳仅挂 src/preload/index.ts，远程 WebContentsView 零 preload；Electron 应用级 persist:dsh 会话与磁盘 SQLite 离线库在换窗间天然保留，不重登录不丢队列。
+  top-menu-and-settings-window-entries:
+    decision: 顶栏一键切换由应用顶部菜单栏「视图」菜单（含快捷键 CmdOrCtrl+Shift+O）承担，设置页开关落在独立设置窗口
+    rationale: 硬门禁禁止修改 src/preload/pixel.ts（像素页不得新增切模式 IPC），且经典模式下远程 WebContentsView 铺满内容区不显示像素 DOM；顶栏应用菜单与设置窗口（CmdOrCtrl+,）在双模式下均原生可达且零快捷键冲突。
+  idempotent-offline-store-cleanup:
+    decision: wirePixelWindow 统一使用单次幂等 cleanup 关闭 DsbotConnection 与 PixelOfflineStore，切离像素模式前主动执行
+    rationale: node:sqlite DatabaseSync.close() 重复调用会抛 ERR_INVALID_STATE，且连续快速切回像素模式若等待旧窗异步 closed 才关库可能撞锁；切离前幂等关库并置空引用确保零异常零丢队列。
+alternatives:
+  - option: 将 uiMode 字段写入 config.json
+    reason: 会破坏 config.test.ts、smoke.spec.ts 对 { harnessURL } 精确形态的断言，并污染与 Android core 共享的 harness-url-vectors 契约。
+  - option: 在单主窗口内把 pixel.html 与 classic 都塞进子 WebContentsView 或合并 preload
+    reason: 合并 preload 违反 pixel-renderer-preload-separate 与 src/preload/pixel.ts 零改动硬门禁；全改子 WebContentsView 会破坏 Playwright app.firstWindow() 既有 93 条像素 e2e。
+  - option: 在 src/preload/pixel.ts 新增 switchMode 接口供像素 HUD 按钮直接调用
+    reason: 直接违背本条 src/preload/pixel.ts 零改动硬门禁及 19 键封闭暴露面技术标准。
+risks:
+  - 换窗瞬间若旧窗口 closed 触发 app.quit() 会导致切换变成退出应用；缓解：使用 WeakSet<BrowserWindow> 精确记录切换待关旧窗，仅在非切换关闭时退出，并在 e2e 中验证连续双向切换不退出。
+  - 像素切经典再切回像素时若离线队列被误清或 SQLite 重复 close 会丢消息或崩进程；缓解：幂等 cleanup 并在 e2e 中实测离线入队→切经典→切回像素队列完整保留。
+  - 新增模式切换菜单项或快捷键若与像素办公室既有快捷键冲突会破坏 pixel-office-shell-parity；缓解：选用全仓未占用的 CmdOrCtrl+Shift+O 并在 app-menu.test.ts 与全量回归中锁定。

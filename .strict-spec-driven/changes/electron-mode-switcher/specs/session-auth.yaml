@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: session-auth
+operations:
+  ADDED: {}
+  MODIFIED:
+    session-survives-restart:
+      strength: MUST
+      statement: 主进程经 persist:dsh 会话分区保存的 DS-Bot 认证会话 cookie 跨应用重启及像素办公室与经典版双向切换保留；重启或切换模式后直接复用既有会话恢复在线或打开远程页面，无需重新输入 token；经典模式下若远程视图观测到会话失效（401），主窗口显示本地重新认证页并引导打开设置窗口保存新地址。
+      scenarios:
+        session-persists-across-restart:
+          - GIVEN: 用户已在像素办公室或经典模式完成带 token 的首次连接
+          - WHEN: 关闭并重启应用
+          - THEN: 复用 persist:dsh 会话直接恢复在线或打开远程页面，无需重新输入 token
+        session-persists-across-mode-switch:
+          - GIVEN: 用户已在像素办公室完成带 token 登录并在线
+          - WHEN: 切换至经典模式再切回像素办公室
+          - THEN: 两次切换均直接复用 persist:dsh 会话免重登录，不出现重新认证提示
+  REMOVED: {}

@@ -103,3 +103,22 @@ button:disabled {
 code {
   word-break: break-all;
 }
+
+#ui-mode-block {
+  margin-top: 1.2rem;
+  padding-top: 1rem;
+  border-top: 1px solid #262938;
+}
+
+.ui-mode-options {
+  display: flex;
+  gap: 1rem;
+  margin: 0.6rem 0;
+}
+
+.ui-mode-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  cursor: pointer;
+}

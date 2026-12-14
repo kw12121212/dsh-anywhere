@@ -1,7 +1,18 @@
 import type { MenuItemConstructorOptions } from 'electron'
 import { describe, expect, it } from 'vitest'
 import { ABOUT_TITLE, DISPLAY_NAME, aboutMessage } from './app-info'
-import { RELOAD_ACCELERATOR, RELOAD_LABEL, SETTINGS_ACCELERATOR, SETTINGS_LABEL, buildMenuTemplate } from './app-menu'
+import {
+  CLASSIC_MODE_LABEL,
+  PIXEL_MODE_LABEL,
+  RELOAD_ACCELERATOR,
+  RELOAD_LABEL,
+  SETTINGS_ACCELERATOR,
+  SETTINGS_LABEL,
+  TOGGLE_UI_MODE_ACCELERATOR,
+  TOGGLE_UI_MODE_LABEL,
+  buildMenuTemplate
+} from './app-menu'
+import type { UiMode } from './ui-mode'
 
 function findReload(template: MenuItemConstructorOptions[]): MenuItemConstructorOptions | undefined {
   for (const item of template) {
@@ -104,6 +115,41 @@ describe('buildMenuTemplate', () => {
     const edit = buildMenuTemplate(ACTIONS).find((item) => item.label === '编辑')
     expect(edit?.role).toBeUndefined()
     expect(edit?.submenu).toEqual(WIN_LINUX_EDIT_ITEMS)
+  })
+
+  it('视图菜单提供像素办公室/经典版 radio 单选并随 uiMode 反映勾选状态', () => {
+    const switched: UiMode[] = []
+    const pixelTemplate = buildMenuTemplate({ ...ACTIONS, uiMode: 'pixel', switchUiMode: (m) => switched.push(m) })
+    const pixelView = pixelTemplate.find((item) => item.label === '视图')?.submenu as MenuItemConstructorOptions[]
+    const pixelItem = pixelView.find((i) => i.label === PIXEL_MODE_LABEL)
+    const classicItem = pixelView.find((i) => i.label === CLASSIC_MODE_LABEL)
+    expect(pixelItem?.type).toBe('radio')
+    expect(pixelItem?.checked).toBe(true)
+    expect(classicItem?.type).toBe('radio')
+    expect(classicItem?.checked).toBe(false)
+    ;(classicItem?.click as () => void)()
+    expect(switched).toEqual(['classic'])
+
+    const classicTemplate = buildMenuTemplate({ ...ACTIONS, uiMode: 'classic', switchUiMode: (m) => switched.push(m) })
+    const classicView = classicTemplate.find((item) => item.label === '视图')?.submenu as MenuItemConstructorOptions[]
+    expect(classicView.find((i) => i.label === PIXEL_MODE_LABEL)?.checked).toBe(false)
+    expect(classicView.find((i) => i.label === CLASSIC_MODE_LABEL)?.checked).toBe(true)
+  })
+
+  it('视图菜单提供 CmdOrCtrl+Shift+O 一键切换经典/像素模式', () => {
+    const switched: UiMode[] = []
+    const fromPixel = buildMenuTemplate({ ...ACTIONS, uiMode: 'pixel', switchUiMode: (m) => switched.push(m) })
+    const viewFromPixel = fromPixel.find((item) => item.label === '视图')?.submenu as MenuItemConstructorOptions[]
+    const toggle1 = viewFromPixel.find((i) => i.label === TOGGLE_UI_MODE_LABEL)
+    expect(toggle1?.accelerator).toBe(TOGGLE_UI_MODE_ACCELERATOR)
+    expect(TOGGLE_UI_MODE_ACCELERATOR).toBe('CmdOrCtrl+Shift+O')
+    ;(toggle1?.click as () => void)()
+
+    const fromClassic = buildMenuTemplate({ ...ACTIONS, uiMode: 'classic', switchUiMode: (m) => switched.push(m) })
+    const viewFromClassic = fromClassic.find((item) => item.label === '视图')?.submenu as MenuItemConstructorOptions[]
+    const toggle2 = viewFromClassic.find((i) => i.label === TOGGLE_UI_MODE_LABEL)
+    ;(toggle2?.click as () => void)()
+    expect(switched).toEqual(['classic', 'pixel'])
   })
 })
 

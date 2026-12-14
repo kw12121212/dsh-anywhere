@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-mode-switcher
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 新增 Electron 界面模式持久化（userData/ui-mode.json，pixel/classic 默认 pixel），在独立设置窗口与顶栏视图菜单（含快捷键 CmdOrCtrl+Shift+O）提供一键双向切换，切换复用 SESSION_PARTITION='persist:dsh' 免重登录并保留 config.json 与 pixel-offline.sqlite 离线队列；恢复 src/renderer/src/reasons.ts 与 src/renderer/src/main.ts（?view=settings 分流并静态消费 reasons.ts）及 load-failure/navigation-scope 主 specs；更新 main-window/pixel-office/settings-window/session-auth 主 specs 与 electron-layout-security 技术标准；落实 ClassicShell.dispose() 的 isDestroyed 守卫与 macOS activate 同步重建 ClassicShell；补齐 Playwright e2e 与真实 0.4.7 远端只读双向切换取证。
+  why:
+    - 第 1 条已恢复经典外壳主进程模块但默认不启动、用户无入口切换；需将经典版与像素办公室双向切换、本地错误/重认证页与双界面规范一次交付到位，同时严守 android/ 与 src/preload/pixel.ts 零改动硬门禁。
+scope:
+  in:
+    - 新增 src/main/ui-mode.ts 与 src/main/ui-mode.test.ts（独立持久化 userData/ui-mode.json，缺失或损坏回退 pixel）
+    - 更新 src/main/classic-shell.ts 与 src/main/classic-shell.test.ts（dispose 补 !view.webContents.isDestroyed() 守卫并新增 localState getter）
+    - 恢复 src/renderer/src/reasons.ts 与 src/renderer/src/reasons.test.ts，恢复 src/renderer/src/main.ts 的 ?view=settings 分流并静态消费 reasons.ts
+    - 更新 src/main/view-state.ts、src/main/ipc.ts、src/main/ipc.test.ts、src/preload/index.ts、src/renderer/src/env.d.ts（恢复经典本地页 IPC 通道并新增 getUiMode/setUiMode）
+    - '更新 src/renderer/index.html、src/renderer/src/settings.ts、src/renderer/style.css（在设置窗口新增界面模式开关区块 #ui-mode-block）'
+    - 更新 src/main/app-menu.ts 与 src/main/app-menu.test.ts（视图菜单新增像素办公室/经典版单选与 CmdOrCtrl+Shift+O 一键切换）
+    - 更新 src/main/index.ts（按持久化模式创建主窗、运行时无缝切换窗口且用 WeakSet 防误退出与先释放离线库防锁竞争、分发 reload/saveSettings/completeSetup/retry/getState、注册 app.on('activate') 同步重建主窗与 ClassicShell）
+    - 新增 e2e/mode-switcher.spec.ts 并完成真实 0.4.7 远端只读双向切换脱敏取证
+    - 新增 delta-scene（electron-dual-mode-switch）、恢复 load-failure 与 navigation-scope、更新 main-window/pixel-office/settings-window/session-auth 与 delta-tech（electron-layout-security）
+  out:
+    - 绝不改动 android/ 与 src/preload/pixel.ts（19 键封闭暴露面与 android 零改动硬门禁）
+    - 不改动 windows/、macos/ 原生目录与打包发布工作流（三平台 Electron 打包归第 3 条，旧原生退场归第 4 条）
+    - 不修改 config.json 结构（保持与共享测试向量及 Android core 同源格式）与 DS-Bot 服务端协议
+    - 不改变 SETTINGS_WINDOW_WIDTH/HEIGHT（560x320）与像素办公室既有快捷键
+unchanged_behavior:
+  - 默认无 ui-mode.json 或文件损坏时无条件进入像素办公室，既有像素办公室全部 e2e 与单测行为不变
+  - src/preload/pixel.ts 精确保持 19 键封闭暴露面，像素页零 Cookie/零 token 且无 window.dsh 对象
+  - 经典远程 WebContentsView 绝不挂载任何 preload，复用 persist:dsh 会话分区
+  - config.json 与 pixel-offline.sqlite 离线队列在双模式双向切换后完整保留、不重登录
+  - android/、windows/、macos/ 与 src/preload/pixel.ts 零改动
+roadmap:
+  milestone: electron-unified-desktop
+  planned_change: electron-mode-switcher

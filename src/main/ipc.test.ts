@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { PACKAGED_ORIGIN, allowedLocalOrigins, isTrustedSender, registerLocalPageIpc } from './ipc'
 import type { IpcEvent } from './ipc'
+import type { UiMode } from './ui-mode'
 import { IPC_CHANNELS } from './view-state'
 
 function mainFrame(url: string): IpcEvent {
@@ -29,14 +30,40 @@ describe('isTrustedSender', () => {
 describe('registerLocalPageIpc', () => {
   function setup() {
     const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
-    const calls = { saveSettings: [] as string[], diagSaved: [] as string[], diagCleared: 0 }
+    let currentMode: UiMode = 'pixel'
+    const calls = {
+      retries: 0,
+      openSettings: 0,
+      completeSetup: [] as string[],
+      saveSettings: [] as string[],
+      setUiMode: [] as UiMode[],
+      diagSaved: [] as string[],
+      diagCleared: 0
+    }
     registerLocalPageIpc(
       { handle: (channel, listener) => handlers.set(channel, listener) },
       {
         allowedOrigins: [PACKAGED_ORIGIN],
+        getState: () => ({ view: 'connecting' }),
+        retry: () => {
+          calls.retries++
+        },
+        openSettings: () => {
+          calls.openSettings++
+        },
+        completeSetup: (raw) => {
+          calls.completeSetup.push(raw)
+          return { ok: true }
+        },
         getSettingsURL: () => 'https://dsh.example.test/',
         saveSettings: (raw) => {
           calls.saveSettings.push(raw)
+          return { ok: true }
+        },
+        getUiMode: () => currentMode,
+        setUiMode: (mode) => {
+          currentMode = mode
+          calls.setUiMode.push(mode)
           return { ok: true }
         },
         getDiagEndpoint: () => '',
@@ -60,10 +87,40 @@ describe('registerLocalPageIpc', () => {
     handlers.get(IPC_CHANNELS.diagSaveEndpoint)?.(local, 'https://gamepc.example.ts.net:18790')
     handlers.get(IPC_CHANNELS.diagClearEndpoint)?.(local)
     expect(calls).toEqual({
+      retries: 0,
+      openSettings: 0,
+      completeSetup: [],
       saveSettings: ['https://b.example.test/'],
+      setUiMode: [],
       diagSaved: ['https://gamepc.example.ts.net:18790'],
       diagCleared: 1
     })
+  })
+
+  it('经典本地页可调用 getState/retry/openSettings/completeSetup', () => {
+    const { handlers, calls } = setup()
+    const main = mainFrame('app://local/index.html')
+    expect(handlers.get(IPC_CHANNELS.getState)?.(main)).toEqual({ view: 'connecting' })
+    handlers.get(IPC_CHANNELS.retry)?.(main)
+    handlers.get(IPC_CHANNELS.openSettings)?.(main)
+    expect(handlers.get(IPC_CHANNELS.completeSetup)?.(main, 'https://dsh.example.test/?token=x')).toEqual({ ok: true })
+    expect(calls.retries).toBe(1)
+    expect(calls.openSettings).toBe(1)
+    expect(calls.completeSetup).toEqual(['https://dsh.example.test/?token=x'])
+  })
+
+  it('getUiMode/setUiMode 仅接受本地来源与 pixel/classic 白名单值', () => {
+    const { handlers, calls } = setup()
+    const remote = mainFrame('https://dsh.example.test/')
+    expect(handlers.get(IPC_CHANNELS.getUiMode)?.(local)).toBe('pixel')
+    expect(handlers.get(IPC_CHANNELS.setUiMode)?.(local, 'classic')).toEqual({ ok: true })
+    expect(handlers.get(IPC_CHANNELS.getUiMode)?.(local)).toBe('classic')
+    expect(calls.setUiMode).toEqual(['classic'])
+    expect(() => handlers.get(IPC_CHANNELS.setUiMode)?.(local, 'invalid')).toThrow()
+    expect(() => handlers.get(IPC_CHANNELS.setUiMode)?.(local)).toThrow()
+    expect(() => handlers.get(IPC_CHANNELS.setUiMode)?.(local, 'pixel', 'extra')).toThrow()
+    expect(() => handlers.get(IPC_CHANNELS.setUiMode)?.(remote, 'pixel')).toThrow()
+    expect(() => handlers.get(IPC_CHANNELS.getUiMode)?.(remote)).toThrow()
   })
 
   it('非本地来源与子 frame 的请求全部被拒绝', () => {

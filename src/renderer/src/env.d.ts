@@ -1,4 +1,4 @@
-import type { LocalState, SaveResult } from '../../main/view-state'
+import type { LocalState, SaveResult, UiMode } from '../../main/view-state'
 
 // preload 经 contextBridge 暴露的本地页面 API（主窗口与设置窗口共用）。
 declare global {
@@ -11,6 +11,8 @@ declare global {
       completeSetup(raw: string): Promise<SaveResult>
       getSettingsURL(): Promise<string>
       saveSettings(raw: string): Promise<SaveResult>
+      getUiMode(): Promise<UiMode>
+      setUiMode(mode: UiMode): Promise<SaveResult>
       getDiagEndpoint(): Promise<string>
       saveDiagEndpoint(raw: string): Promise<SaveResult>
       clearDiagEndpoint(): Promise<void>
