@@ -218,5 +218,31 @@ describe('ManageBotsPanel', () => {
     expect(calls2.filter((c) => c.endpoint === 'set-main')).toEqual([
       { endpoint: 'set-main', payload: { id: 'bot-2', main: true } }
     ])
+
+    // 真实 DS-Bot 0.4.7 形态：bots[] 无 .main 字段，主 Bot 来自顶层 mainBotIds / mainBotId（含英文文案）
+    const realShapeTeam: PixelTeamPayload = {
+      ...TEAM,
+      mainBotId: 'bot-1',
+      mainBotIds: ['bot-1'],
+      bots: [
+        { id: 'bot-1', name: 'Alice', role: 'Dev', color: 'blue', model: 'deepseek/chat' },
+        { id: 'bot-2', name: 'Bob', role: 'QA', color: 'green' }
+      ]
+    }
+    const { call: call3, calls: calls3 } = makeCall()
+    const root3 = mount(<ManageBotsPanel lang="en" team={realShapeTeam} readOnly={false} onClose={() => {}} call={call3} />)
+    await flush()
+    expect(byId(root3, 'bot-row-bot-1').textContent).toContain('★')
+    expect(root3.querySelector('[data-testid="bot-set-main-bot-1"]')).toBeNull()
+    byId(root3, 'bot-set-main-bot-2').click()
+    await flush()
+    const confirmText3 = byId(root3, 'manage-bots-confirm').textContent ?? ''
+    expect(confirmText3).toContain('Alice')
+    expect(confirmText3).toContain('replace')
+    byId(root3, 'manage-bots-confirm-ok').click()
+    await flush()
+    expect(calls3.filter((c) => c.endpoint === 'set-main')).toEqual([
+      { endpoint: 'set-main', payload: { id: 'bot-2', main: true, replace: true } }
+    ])
   })
 })

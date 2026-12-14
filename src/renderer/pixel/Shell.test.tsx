@@ -314,27 +314,62 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('Bob')
   })
 
-  it('不经 IPC 调用 hello，改为从 getSnapshot/onSnapshot 读取 capabilities（electron-shell-ipc-hardening）', async () => {
+  it('不经 IPC 调用 hello，挂载时单次订阅 getSnapshot/onSnapshot 读取 capabilities 并驱动面板能力门控（electron-shell-ipc-hardening）', async () => {
     const callSpy = vi.fn(async (_endpoint: string, _payload: Record<string, unknown>) => ({ ok: true as const, value: {} }))
+    let snapshotListener: ((snap: unknown) => void) | null = null
+    const getSnapshotSpy = vi.fn(async () => ({
+      status: 'online' as const,
+      capabilityMode: 'declared' as const,
+      capabilities: [] as string[],
+      versionHint: null,
+      counts: { bots: 0, rooms: 0, agents: 0 },
+      revision: 1,
+      lastEventAt: null
+    }))
+    const onSnapshotSpy = vi.fn((listener: (snap: unknown) => void) => {
+      snapshotListener = listener
+    })
     const prev = window.dshPixel
     window.dshPixel = {
       ...prev,
       call: callSpy,
-      getSnapshot: vi.fn(async () => ({
-        status: 'online' as const,
-        capabilityMode: 'declared' as const,
-        capabilities: ['room-avatars', 'dsh-agent'],
-        versionHint: null,
-        counts: { bots: 0, rooms: 0, agents: 0 },
-        revision: 1,
-        lastEventAt: null
-      })),
-      onSnapshot: vi.fn(() => () => {})
+      getSnapshot: getSnapshotSpy,
+      onSnapshot: onSnapshotSpy
     } as unknown as typeof window.dshPixel
     try {
-      mount()
+      const host = document.createElement('div')
+      document.body.appendChild(host)
+      render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={atlas} spec={spec} />, host)
+      await flush()
+      // 翻转 online 不应重复订阅 onSnapshot 或重复拉取 getSnapshot
+      render(<Shell lang="zh" platform="linux" team={team} online={false} atlas={atlas} spec={spec} />, host)
+      await flush()
+      render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={atlas} spec={spec} />, host)
       await flush()
       expect(callSpy.mock.calls.some((c) => c[0] === 'hello')).toBe(false)
+      expect(getSnapshotSpy).toHaveBeenCalledTimes(1)
+      expect(onSnapshotSpy).toHaveBeenCalledTimes(1)
+
+      // 打开 manage-agents 面板切到 DSH Agent 页签：初始无 agents 能力时显示不支持提示；onSnapshot 推送 agents 能力后提示消失
+      ;(host.querySelector('[data-testid="open-manage-agents"]') as HTMLButtonElement).click()
+      await flush()
+      ;(host.querySelector('[data-testid="tab-dsh-agents"]') as HTMLButtonElement).click()
+      await flush()
+      expect(host.querySelector('[data-testid="dsh-agents-unsupported"]')).not.toBeNull()
+      const pushSnap = snapshotListener as ((snap: unknown) => void) | null
+      pushSnap?.({
+        status: 'online',
+        capabilityMode: 'declared',
+        capabilities: ['agents', 'room-avatars'],
+        versionHint: null,
+        counts: { bots: 0, rooms: 0, agents: 0 },
+        revision: 2,
+        lastEventAt: null
+      })
+      await flush()
+      expect(host.querySelector('[data-testid="dsh-agents-unsupported"]')).toBeNull()
+      render(null, host)
+      host.remove()
     } finally {
       window.dshPixel = prev
     }

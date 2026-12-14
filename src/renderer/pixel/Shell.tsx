@@ -114,7 +114,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
       if (typeof sub === 'function') sub()
       else sub?.dispose?.()
     }
-  }, [online])
+  }, [])
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const schedulerRef = useRef<RepaintScheduler | null>(null)
   // canvas 挂载代次：callback ref 在 canvas 真正挂到 DOM 时递增，驱动重绘 effect 重跑

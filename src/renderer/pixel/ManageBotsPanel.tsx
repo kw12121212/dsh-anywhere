@@ -128,6 +128,18 @@ export function ManageBotsPanel({
   const [infoText, setInfoText] = useState<string | null>(null)
   const [confirmAction, setConfirmAction] = useState<ConfirmAction | null>(null)
 
+  const mainBotIdSet = useMemo(() => {
+    const raw = team as Record<string, unknown> | null | undefined
+    if (!raw) return new Set<string>()
+    const ids = raw['mainBotIds']
+    if (Array.isArray(ids)) {
+      return new Set(ids.filter((id): id is string => typeof id === 'string' && id.length > 0))
+    }
+    const single = raw['mainBotId']
+    return typeof single === 'string' && single.length > 0 ? new Set([single]) : new Set<string>()
+  }, [team])
+  const isMainBot = (b: BotRecord): boolean => mainBotIdSet.has(b.id) || Boolean(b.main)
+
   const bots = useMemo<BotRecord[]>(() => {
     const raw = (team?.bots ?? []) as BotRecord[]
     return Array.isArray(raw) ? raw : []
@@ -660,7 +672,7 @@ export function ManageBotsPanel({
               <li key={bot.id} data-testid={`bot-row-${bot.id}`}>
                 <span class="pixel-manage-panel__item-name">
                   {bot.name}
-                  {bot.main ? ' ★' : ''}
+                  {isMainBot(bot) ? ' ★' : ''}
                   {bot.private ? ` (${m.isPrivate})` : ''}
                   {bot.role ? <span class="pixel-manage-panel__item-sub">{bot.role}</span> : null}
                 </span>
@@ -685,13 +697,13 @@ export function ManageBotsPanel({
                   >
                     {bot.pinned ? m.pinnedOn : m.pinned}
                   </button>
-                  {!bot.main && (
+                  {!isMainBot(bot) && (
                     <button
                       type="button"
                       disabled={readOnly}
                       data-testid={`bot-set-main-${bot.id}`}
                       onClick={() => {
-                        const currentMain = bots.find((b) => b.main)
+                        const currentMain = bots.find((b) => isMainBot(b) && b.id !== bot.id)
                         const payload: Record<string, unknown> = currentMain
                           ? { id: bot.id, main: true, replace: true }
                           : { id: bot.id, main: true }
