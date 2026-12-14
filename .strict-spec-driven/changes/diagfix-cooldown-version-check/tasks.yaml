@@ -33,5 +33,5 @@ sections:
       command: cd tools/diagfix && go test -run 'TestCooldown|TestSuggestNoFix|TestEmptyVerdictAt' -count=1 .
     strict-verify-and-regression:
       text: strict-spec-cli verify diagfix-cooldown-version-check（锚定 valid:true、remainingPending:0、openQuestionCount:0），并在最终提交上逐字跑 config.yaml 完整回归命令（独立取退出码，不靠管道吞码）。
-      status: pending
+      status: complete
       command: (set -o pipefail; strict-spec-cli verify diagfix-cooldown-version-check | grep -q '"valid":true')
