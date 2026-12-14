@@ -150,6 +150,10 @@ areas:
       title: Electron 经典版与像素办公室双向切换与会话保持
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-dual-mode-switch.yaml
+    electron-office-artifacts-release-and-update:
+      title: Electron 三平台安装包发布、清单同步与自更新分发
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-office-artifacts-release-and-update.yaml
   macos:
     macos-connect-and-session:
       title: macOS 原生客户端连接、会话建立与断线恢复
