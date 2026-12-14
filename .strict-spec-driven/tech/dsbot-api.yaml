@@ -654,3 +654,15 @@ rules:
     enforcement:
       method: test
       detail: ChatPanel.test.tsx 断言私聊首屏/分页 chat 负载严格等于 {botId}/{botId, cursor}；pixel-ipc 单测断言 chat 携带 sessionId 被拒、对象 cursor 与真实形态 tip 通过；e2e pixel-chat-rich 断言 chat 负载不含 sessionId 且对象 cursor 翻页成功；出处：2026-12-13 对 0.4.7 dsh-web 的只读探针（chat/earlier 多 Bot 多分段对照、7 个群 room-chat tip/cursor 形态与最长 158 字节，凭据仅在进程内存，不落盘），image 契约与 android ChatMedia.image 及 electron-office-chat-rich-wiring 的 03-image-lightbox 实测证据一致。
+  no-match-refused-047:
+    strength: SHOULD
+    statement: DS-Bot 0.4.7 的 memory-pin/memory-edit/memory-forget/memory-move/memory-layer 等定位写端点内部返回 NO_MATCH 时，经 channel.js 对外折叠为结构化错误码 bot/refused；客户端应将 bot/refused 视为条目已变更并静默重读，不得依赖原始 NO_MATCH 字符串
+    rationale: channel.js 源码核对确认内部 NO_MATCH 对外折叠为 bot/refused（bot/refused 错误包络实测样本见 testdata/dsbot/memory-restore-unknown.json）
+    enforcement:
+      method: test
+  schedules-tasks-key-047:
+    strength: SHOULD
+    statement: DS-Bot 0.4.7 的 schedules 端点应答中日程数组位于顶层 tasks 键（非 schedules 键），客户端读取日程列表须优先读 tasks
+    rationale: 实测 0.4.7 远端 schedules 应答确认日程列表在 tasks 键下
+    enforcement:
+      method: test
