@@ -2292,4 +2292,4 @@ private const val SEARCH_DEBOUNCE_MS = 150L
 // dsbot-notices-banner：能力名与「应用内提醒」开关键
 private const val NOTICES_CAPABILITY = "notices"
 const val NOTICE_BANNER_KEY = "bannerEnabled"
-private const val NOTICE_BANNER_MS = 8_000L
+internal const val NOTICE_BANNER_MS = 8_000L

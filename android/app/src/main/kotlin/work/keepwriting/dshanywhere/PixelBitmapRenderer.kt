@@ -83,14 +83,8 @@ fun DrawScope.drawPixelCharacterSprite(
     val frameTop = originY + cellY * tilePx + (15 - manifest.characterAnchorY) * s
     val bob = if (stepPhase % 2 == 1) -s else 0
 
-    val h = actorId.hashCode() and 0x7FFFFFFF
-    val body = if (h % 2 == 0) "narrow" else "wide"
-    val hair = when (h % 3) {
-        0 -> "a"
-        1 -> "b"
-        else -> "c"
-    }
-    val parts = manifest.resolveCharacterParts(dir = "down", body = body, hair = hair)
+    val appearance = work.keepwriting.core.PixelAppearanceResolver.resolve(actorId, isMainBot = actorId == "bot-1")
+    val parts = manifest.resolveCharacterParts(dir = "down", body = appearance.body, hair = appearance.hair, outfit = appearance.outfit)
     for ((partKey, dx, dy) in parts) {
         manifest.frames[partKey]?.let { rect ->
             drawPixelFrameCrisp(atlas, rect, frameLeft + dx * s, frameTop + dy * s + bob, s)
@@ -200,6 +194,8 @@ fun DrawScope.drawPixelRoomScene(
 ) {
     val s = max(1, scale)
     val tilePx = 16 * s
+    // 预留顶边距 24*s，确保房间视图中小人头顶状态图标完整展示不被画布顶边裁切
+    val topPad = 24 * s
     val floorTile = manifest.frames["tile.floor"]
     val wallTile = manifest.frames["tile.wall"]
     val doorTile = manifest.frames["tile.door"]
@@ -219,21 +215,21 @@ fun DrawScope.drawPixelRoomScene(
                 else -> floorTile
             }
             if (tile != null) {
-                drawPixelFrameCrisp(atlas, tile, lx * tilePx, ly * tilePx, s)
+                drawPixelFrameCrisp(atlas, tile, lx * tilePx, topPad + ly * tilePx, s)
             }
         }
     }
 
-    whiteboardTile?.let { drawPixelFrameCrisp(atlas, it, 1 * tilePx, 1 * tilePx, s) }
-    plantTile?.let { drawPixelFrameCrisp(atlas, it, (room.width - 2) * tilePx, 1 * tilePx, s) }
+    whiteboardTile?.let { drawPixelFrameCrisp(atlas, it, 1 * tilePx, topPad + 1 * tilePx, s) }
+    plantTile?.let { drawPixelFrameCrisp(atlas, it, (room.width - 2) * tilePx, topPad + 1 * tilePx, s) }
     if (room.height >= 6) {
-        sofaTile?.let { drawPixelFrameCrisp(atlas, it, 1 * tilePx, (room.height - 2) * tilePx, s) }
+        sofaTile?.let { drawPixelFrameCrisp(atlas, it, 1 * tilePx, topPad + (room.height - 2) * tilePx, s) }
     }
     for (seat in room.seats) {
         val lx = seat.x - room.x
         val ly = (seat.y - room.y - 1).coerceAtLeast(1)
-        deskTile?.let { drawPixelFrameCrisp(atlas, it, lx * tilePx, ly * tilePx, s) }
-        monitorTile?.let { drawPixelFrameCrisp(atlas, it, lx * tilePx, ly * tilePx, s) }
+        deskTile?.let { drawPixelFrameCrisp(atlas, it, lx * tilePx, topPad + ly * tilePx, s) }
+        monitorTile?.let { drawPixelFrameCrisp(atlas, it, lx * tilePx, topPad + ly * tilePx, s) }
     }
 
     for (actor in actors) {
@@ -246,7 +242,7 @@ fun DrawScope.drawPixelRoomScene(
             cellX = lx,
             cellY = ly,
             originX = 0,
-            originY = 0,
+            originY = topPad,
             scale = s,
             statusIconKey = actor.status.iconKey,
             stepPhase = actor.stepPhase

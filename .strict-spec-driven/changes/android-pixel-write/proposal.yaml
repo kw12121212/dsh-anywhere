@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-pixel-write
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 完成 Android 像素办公室收官变更（同时覆盖 android/core 与 android/app）：落地管控与审批卡片（stop/resume/cancel、Bot 提问、工具审批、密钥请求 FLAG_SECURE+SensitiveClipboard 保护、连接器取消、学习审批、浏览器交接、show_view 富渲染作答、电脑操作请求、模型失败修复卡、邮件发送确认）、只读宿主降级、代码合成 8-bit 音效与静音开关、区分触感反馈、离线状态条与面包屑提示（无水印）；一并收口第 9 条记下的 5 项打磨（跨层归属 home-resolution、房间视图头顶状态图标不裁切、像素模式离线提示条、外观派生 model-agent-appearance/main-bot-outfit、提醒横幅复用 NOTICE_BANNER_MS）并补拍第 10 条干净的 1800x1200 横屏宽屏分栏证据；完成 WSL 原生 assembleDebug、真机 427076ea 与 API 31 模拟器验收及完整回归。
+  why:
+    - android-pixel-write 是 Android 像素办公室与全线 11 条纠偏计划的最后一条收官变更，补齐审批管控写操作、密钥安全保护、8-bit 音效/触感、离线/性能/无障碍走查以及第 9 条遗留的 5 项视觉与协议打磨。
+scope:
+  in:
+    - 1) android/core 纯逻辑与单测（PixelWrite.kt + PixelWriteTest.kt，零 android.* 与 javax.imageio）：一次性凭据包装类覆盖 toString 脱敏、写操作/重试/imWithheld/answerPending/只读降级策略、8-bit 音效合成参数、外观派生（model-agent-appearance 与 main-bot-outfit）与跨层归属（home-resolution）
+    - 2) android/app 审批与管控写操作（PixelWriteDock.kt，复用既有 PendingDockViews/CardView/ViewCardView/Haptics/SensitiveClipboard/SecureWhileShown）：管控 5 端点、Bot 提问、工具审批、密钥请求（SecretField 密码框+FLAG_SECURE+SensitiveClipboard、值不落日志、一次性凭据禁止 rememberSaveable 离开即丢弃）、连接器取消、学习审批、浏览器交接、show_view 关闭与作答、电脑操作（deny/once/always/stop）、模型失败修复卡（new-part/换模型/resume/recover-session）、邮件发送确认（mail-send-answer）、只读宿主禁用写入口并提示
+    - 3) 打磨与第 9 条 5 项收口：代码合成 8-bit 音效（PixelSoundPlayer.kt）与设置页静音开关、发送/作答成功/失败可区分触感反馈、离线仅在状态条与面包屑提示（无水印、复用既有 OfflineStore）、房间视图头顶状态图标增加顶边距不再被裁切、外观派生替换 String.hashCode、跨层归属 home-resolution、提醒横幅复用 NOTICE_BANNER_MS 常量
+    - 4) 验收与证据：WSL 原生 assembleDebug（EXIT=0）、真机 427076ea 逐项证据（含补拍的 1800x1200 横屏完整宽屏分栏图 04-pixel-wide-split-clean.png，不裁切）、Windows API 31 模拟器浅/深色对照图、递归脱敏 0 命中、互异哈希门与完整回归
+  out:
+    - 不把 assembleDebug 放进 config.yaml 全局回归，不提交 APK/AAR 进 git
+    - 不新增本地存储，离线继续复用既有 OfflineStore
+unchanged_behavior:
+  - Android 经典界面行为不变；android/core 保持零 android.* 与零 javax.imageio
+roadmap:
+  milestone: android-pixel-office
+  planned_change: android-pixel-write

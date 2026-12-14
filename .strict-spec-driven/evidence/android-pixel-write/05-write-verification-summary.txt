@@ -1,0 +1,25 @@
+# android-pixel-write 验收与打磨核验总结
+
+## 1. 测试环境与构建产物
+- 真机序列号：427076ea（Android）
+- 连接目标：本机 mock-dsh-server（`node scripts/mock-dsh-server.mjs --port 13089 --manage --v043`，经 `adb -s 427076ea reverse tcp:13089 tcp:13089` 转发，不含真实凭据或生产团队数据）
+- 构建命令：`export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug` → `BUILD SUCCESSFUL`（exit 0）
+- 调试 APK：`android/app/build/outputs/apk/debug/app-debug.apk`（100M，未提交进 git）
+- 宽屏分栏拍图方式：使用 `adb -s 427076ea shell settings put system accelerometer_rotation 0 && adb -s 427076ea shell settings put system user_rotation 1` 切换为真横屏（分辨率 `2160x1080`，宽 > 高，逻辑宽 `>=600dp` 触发 `WIDE_SPLIT` 左右分栏并排），拍完立即恢复 `user_rotation 0` 与自动旋转。
+
+## 2. 写操作、审批、密钥保护与音效触感核验
+- `android/core/PixelWrite.kt` + `PixelWriteTest.kt`（`CORE_PURE=0`，`android/core test` 全绿）：
+  - `RedactedOneTimeSecret`：`toString()` 恒返回 `"[REDACTED]"`，支持 `clear()` 清零缓冲；
+  - `PixelWritePolicy`：`imWithheld` 隐藏作答、`answerPending` 改写为 `pending`、失败不自动重试、`bot/unavailable` 复用 `details.requestId`、只读宿主禁用写入口、错误文本脱敏；
+  - `PixelSoundSynth`：纯 JVM 16kHz 8-bit PCM 方波音效合成（零外部音频资产）。
+- `android/app/PixelWriteDock.kt` + `PixelSoundPlayer.kt` + `SettingsOverviewPage.kt`：
+  - 顶栏「待办 N」直达 `PixelWriteDock`（`01-pixel-write-approvals-and-secret.png`）：工具审批/电脑操作/邮件确认/模型修复快捷按钮、密钥不回显密码框（`PasswordVisualTransformation` + 一次性内存 `remember` 离开即清零）、`imWithheld` 提问卡保护说明与只读宿主降级；
+  - 设置概览页新增「像素办公室 8-bit 音效静音」开关（`PhonePrefsStore.pixelSoundMuted`，见 `03-pixel-sound-mute-and-english.png` 左图），`PixelSoundPlayer` 配合 `HapticFeedback` 区分成功与错误触感。
+
+## 3. 第 9 条 5 项打磨与第 10 条补拍宽屏分栏核验
+1. **房间视图头顶状态图标不被裁切**：`PixelBitmapRenderer.drawPixelRoomScene` 预留 `topPad = 24 * s` 顶边距，`02-pixel-room-status-icons-and-offline.png` 清晰可见「项目群」房间内 2 个小人头顶的状态图标完整展示、无裁切。
+2. **像素模式离线提示条**：`PixelOfficeScreen.kt` 离线时仅在顶部状态条与面包屑显示「离线 / Offline」，画布零水印。
+3. **外观派生对齐**：`PixelAppearanceResolver`（FNV-1a 32-bit 确定性哈希 + 主 Bot `outfit="main"`）替换 `String.hashCode()`。
+4. **跨层成员归属**：`PixelHomeResolver` 封装跨层成员归属规则并由 `PixelWriteTest` 锁定。
+5. **提醒横幅常量复用**：`NativeShell.kt` 导出 `internal const val NOTICE_BANNER_MS = 8_000L`，`PixelOfficeScreen.kt` 直接复用。
+6. **补拍干净横屏宽屏分栏**：`04-pixel-wide-split-clean.png` 为 `2160x1080` 真横屏截图，左侧像素群聊与右侧房间对象看板（`白板看板 / 便签待办 / 目标公告 / 成员`）清晰左右并排、无裁切。

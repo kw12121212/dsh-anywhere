@@ -265,6 +265,7 @@ private fun PixelOfficeToggleCard() {
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
     ) {
+        Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -292,6 +293,36 @@ private fun PixelOfficeToggleCard() {
                     contentDescription = tr("像素办公室开关", "Pixel Office toggle")
                 },
             )
+        }
+        val muted = store.pixelSoundMuted
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { store.choosePixelSoundMuted(!muted) }
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    tr("像素办公室 8-bit 音效静音", "Mute Pixel Office 8-bit Sound"),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    tr("关闭 8-bit 合成提示音（保留触感反馈）", "Mute synthesized 8-bit sounds while keeping haptics"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = muted,
+                onCheckedChange = { store.choosePixelSoundMuted(it) },
+                modifier = Modifier.semantics {
+                    contentDescription = tr("像素办公室音效静音开关", "Mute Pixel Office sound toggle")
+                },
+            )
+        }
         }
     }
 }

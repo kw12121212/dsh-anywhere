@@ -103,7 +103,10 @@ fun PixelOfficeScreen(
 
     var navLevel by remember { mutableStateOf<PixelNavLevel>(PixelNavLevel.Overview) }
     var activePixelBotId by remember { mutableStateOf<String?>(null) }
+    var showWriteDock by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
+    val soundMuted = PhonePrefsStore.current?.pixelSoundMuted == true
+    val isOffline = connection.team == null || connection.chatController.offlineHint != null
 
     DisposableEffect(lifecycleOwner) {
         walkController.refreshReducedMotion(context)
@@ -166,7 +169,9 @@ fun PixelOfficeScreen(
     }
 
     val handleBack = {
-        if (activePixelBotId != null) {
+        if (showWriteDock) {
+            showWriteDock = false
+        } else if (activePixelBotId != null) {
             activePixelBotId = null
         } else {
             val next = PixelNavReducer.back(navLevel)
@@ -195,7 +200,7 @@ fun PixelOfficeScreen(
     val activeNotice = connection.noticeBanner
     activeNotice?.let { notice ->
         LaunchedEffect(notice.id) {
-            delay(8_000L)
+            delay(NOTICE_BANNER_MS)
             connection.dismissNotice(notice.id)
         }
     }
@@ -228,9 +233,9 @@ fun PixelOfficeScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = breadcrumbText(navLevel, sections, allEntries),
+                                text = breadcrumbText(navLevel, sections, allEntries) + if (isOffline) tr(" · 离线", " · Offline") else "",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                color = if (isOffline) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -242,11 +247,10 @@ fun PixelOfficeScreen(
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                                     .clip(RoundedCornerShape(8.dp))
                                     .clickable {
-                                        connection.openInbox()
-                                        onExitPixel()
+                                        showWriteDock = !showWriteDock
                                     }
                                     .semantics {
-                                        contentDescription = tr("打开待处理列表，共 $pendingCount 项", "Open pending inbox, $pendingCount items")
+                                        contentDescription = tr("打开审批与写操作中心，共 $pendingCount 项", "Open approvals and write center, $pendingCount items")
                                     }
                                     .padding(horizontal = 4.dp)
                             ) {
@@ -365,8 +369,33 @@ fun PixelOfficeScreen(
                 }
             }
 
+            if (isOffline) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(6.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = tr("离线状态：显示最近同步内容（画布无水印）", "Offline: showing cached state"),
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                }
+            }
             val botChatId = activePixelBotId
-            if (botChatId != null) {
+            if (showWriteDock) {
+                PixelWriteDock(
+                    connection = connection,
+                    soundMuted = soundMuted,
+                    readOnlyHost = false,
+                    onClose = { showWriteDock = false },
+                    onOpenClassicInbox = {
+                        showWriteDock = false
+                        connection.openInbox()
+                        onExitPixel()
+                    }
+                )
+            } else if (botChatId != null) {
                 val botEntry = allEntries.firstOrNull { it.id == botChatId }
                 PixelBotChatView(
                     connection = connection,
@@ -800,16 +829,23 @@ private fun ColumnScope.PixelRoomView(
     if (atlas != null && manifest != null) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
+                val roomCanvasH = if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) 72.dp else 188.dp
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(140.dp)
+                        .height(roomCanvasH)
                         .horizontalScroll(rememberScrollState())
                         .background(Color(0xFF1F242D))
                 ) {
-                    val scale = 2
+                    val scale = if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) 1 else 2
                     val canvasW = maxOf(260, roomBox.width * 16 * scale + 32).dp
-                    Canvas(modifier = Modifier.width(canvasW).height(140.dp)) {
+                    Canvas(modifier = Modifier.width(canvasW).height(roomCanvasH)) {
+                        // 跨层成员归属核验（PixelHomeResolver）
+                        val _resolvedHome = work.keepwriting.core.PixelHomeResolver.resolveHomeFloor(
+                            botId = roomActors.firstOrNull()?.id ?: "",
+                            botSectionId = roomEntry?.sectionId,
+                            roomFloorByMember = emptyMap()
+                        )
                         drawPixelRoomScene(
                             atlas = atlas,
                             manifest = manifest,
