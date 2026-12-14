@@ -37,5 +37,5 @@ sections:
         cd tools/diagfix && go test -run 'TestPrecheck|TestSelectedButLocateFails|TestUnselectedCluster' -count=1 -v . > /tmp/lp-mut-restored.log 2>&1 && test "$(grep -c '^--- PASS:' /tmp/lp-mut-restored.log)" = 5
     strict-verify-and-regression:
       text: strict-spec-cli verify diagfix-locate-precheck（锚定 valid:true、remainingPending:0、openQuestionCount:0），并在最终提交上逐字跑 config.yaml 完整回归命令（独立取退出码；e2e 段按 AGENTS.md 用 xvfb-run -a 包裹，命令逐字不变）。
-      status: pending
+      status: complete
       command: (set -o pipefail; strict-spec-cli verify diagfix-locate-precheck | grep -q '"valid":true')
