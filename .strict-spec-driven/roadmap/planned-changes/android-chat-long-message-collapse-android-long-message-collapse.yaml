@@ -7,5 +7,5 @@ planned_change:
   milestone: android-chat-long-message-collapse
 status: planned
 summary: Android 聊天长内容消息默认折叠、点击展开与收起（core 纯逻辑策略 + app 经典/像素共用气泡接入 + 真机验收）
-details: 在 android/core 新增纯 JVM 折叠策略（按老板拍板阈值判定长文本/Markdown/代码块/表格是否默认折叠，生成预览摘要与展开/收起状态管理，零 android.* 依赖，附 JUnit 单测）；在 android/app 的 BotChatPage 与 RoomChatPage 消息气泡（像素办公室 PixelChatPanel 通过外层主题复用，两模式同步生效）接入默认折叠与点击展开/收起交互，补齐中英文文案、>=48dp 热区与读屏无障碍状态；通过 WSL 原生 assembleDebug、真机 427076ea 折叠/展开/收起对比取证（递归脱敏自扫 0 命中）与完整回归 EXIT=0；强制桌面端（src/、e2e/）零改动。
+details: 在 android/core 新增纯 JVM 折叠策略（字符数 > 400 或换行数 > 8 行触发默认折叠，折叠态截取前 6 行/约 240 字预览，仅内存态按 messageId 管理展开/收起状态，零 android.* 依赖，附 JUnit 单测）；在 android/app 的 BotChatPage 与 RoomChatPage 消息气泡（像素办公室 PixelChatPanel 复用同一套气泡同步生效）对 Bot 与用户的长文本/Markdown（含代码块、表格）接入默认折叠与点击展开/收起（系统事件行、审批/视图卡片、流式输出中的当前回复不折叠），补齐双语 i18n、>=48dp 热区与读屏无障碍标签；通过 WSL 原生 assembleDebug、真机 427076ea 折叠/展开/收起对比取证（递归脱敏自扫 0 命中）与完整回归 EXIT=0；强制桌面端（src/、e2e/）零改动。
 depends_on: []
