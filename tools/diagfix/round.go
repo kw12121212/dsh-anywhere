@@ -49,6 +49,10 @@ func parseRoundFlags(args []string) (RoundOptions, int, bool) {
 	return opts, 0, false
 }
 
+// versionCheckReaders 是版本采集的 I/O 注入点：生产为 defaultVersionReaders()，
+// 测试通过 runRoundWithReaders 换成假实现。
+var versionCheckReaders = defaultVersionReaders()
+
 // runRound 执行一轮流水线：collect → cluster → triage → select → prepare → report → notify。
 // --dry-run 全程只读：不取锁、不落盘、不发消息，stdout 输出计划 JSON。
 // 正常路径：round.lock 非阻塞锁 → state → 幂等 worktree → 报告四件 → notify-feishu。
@@ -137,11 +141,31 @@ func runRound(opts RoundOptions) error {
 	// 6. report
 	rep := generateReport(col, clusters, triaged, sel, st, rules, opts.Repo, worktree, currentVersion, now)
 	rep.Reconciled = reconciled
+	// 版本匹配检查（只读、零副作用；dry-run 与正式轮同一份结果）：readRepoBaselines
+	// 报错不中断分诊主流程，降级为「无法判定」并把原因显式带到各输出
+	//（baseline-error-non-blocking）
+	vc := buildVersionCheck(opts.Repo, versionCheckReaders)
+	if vc.Error != "" {
+		fmt.Fprintf(os.Stderr, "版本匹配检查：%s（%s）\n", vc.Status, vc.Error)
+	}
+	rep.VersionCheck = &vc
 	if opts.DryRun {
 		plan := buildPlanJSON(col, clusters, triaged, sel, st, rules, opts.Repo, currentVersion, now)
 		out, err := json.MarshalIndent(plan, "", "  ")
 		if err != nil {
 			return err
+		}
+		// dry-run 的 planJSON 输出同一份版本检查字段（只读，不读不写 state）
+		if rep.VersionCheck != nil {
+			var planAny map[string]any
+			if err := json.Unmarshal(out, &planAny); err != nil {
+				return err
+			}
+			planAny["version_check"] = rep.VersionCheck
+			out, err = json.MarshalIndent(planAny, "", "  ")
+			if err != nil {
+				return err
+			}
 		}
 		fmt.Println(string(out))
 		return nil
@@ -216,17 +240,23 @@ func updateClusterStates(st *State, clusters []*Cluster, rep *Report, now time.T
 					continue
 				}
 			}
+			// 上一轮结论：VerdictAt 只在本轮写入的结论与它不同时刷新（先留副本再改写）
+			prevVerdict := cs.LastVerdict
 			cs.LastStatus = e.RoundStatus
 			// 定位失败的簇保留 not-attempted 结论（7 天冷却依据）：round 层定位
 			// 失败分支已写入 not-attempted；只要本轮没有产出建议合并（未回填有效
 			// fix-attempt），就不被报告的 suggest-observe 覆写——否则冷却死码
+			writtenVerdict := e.Verdict
 			if e.Triage.Class == ClassDefect && e.NotAttempted &&
 				cs.LastVerdict == "not-attempted" && e.Verdict != "suggest-merge" {
-				cs.LastVerdict = "not-attempted"
-			} else {
-				cs.LastVerdict = e.Verdict
+				writtenVerdict = "not-attempted"
 			}
-			cs.VerdictAt = now.UTC().Format(time.RFC3339)
+			cs.LastVerdict = writtenVerdict
+			// VerdictAt 只在结论变化、或旧 state 缺 verdict_at（空串兜底）时刷新
+			//（verdict-at-on-change）：每轮无条件刷新会让同结论的冷却永不届满
+			if writtenVerdict != prevVerdict || cs.VerdictAt == "" {
+				cs.VerdictAt = now.UTC().Format(time.RFC3339)
+			}
 			// FixedAt 刷新收紧（终审阻塞 2）：仅本轮真正产出新修复提案（verdict
 			// suggest-merge）时刷新；branchMerged 被动观察轮不动 FixedAt——复发基准
 			// 由 rec.merged_at 承载，否则每天 09:30 都把 FixedAt 推成当天，吞掉延迟

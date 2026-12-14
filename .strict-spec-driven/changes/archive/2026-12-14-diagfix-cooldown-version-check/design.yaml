@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: diagfix-cooldown-version-check
+approach:
+  - 冷却修复取最小改动：updateClusterStates 里把『无条件 VerdictAt=now』改为『仅当本轮写入的结论与上一轮 LastVerdict 不同、或 cs.VerdictAt 为空（旧 state 兜底）时才刷新 VerdictAt』。比对的是实际写入 cs.LastVerdict 的那个值（含 not-attempted 保留分支：定位失败簇保持 not-attempted）。这样同结论多轮冷却起点稳定在首次结论时刻、cooldown_days 后自然届满；结论变化（如变为 suggest-merge）时照常刷新。冷却届满后再次定位失败时，由 round.go 定位失败分支（原 L118-119）刷新 VerdictAt 重新进入 7 天冷却，属预期行为；防回退守卫（原 L212-218）整段 continue 不受影响。不新增字段、不改 state 结构、不改 triage.go 与 rules.json。
+  - 五态比对（互斥、完备）：任一侧取不到→无法判定；两侧均等于基线→完全一致；两侧都不低于基线且至少一侧更高→服务端更新；两侧都不高于基线且至少一侧更低→服务端更旧；一侧更高且另一侧更低→混合偏离。语义化比较支持预发布段（规则与 DsbotVersions.compare 对齐：无预发布段 > 有预发布段，预发布段按点分数值+字典序）。只有非『完全一致』且非『无法判定』才给升级建议并说清升哪边：服务端更新→App 已测基线已过时，建议随新版发布更新基线并回归验证；服务端更旧→建议升级服务端 DSH/DS-Bot 至基线版本；混合偏离→分别指出哪侧偏新哪侧偏旧及各自处置。落点：结果挂进 Report 新字段并由 render.go 渲染到 report.md 一节、summary-group.md 一行、feishu-card 一个 section（过 RedactText 且为合法 JSON）；dry-run 的 planJSON 输出同一字段，--dry-run 仍不读不写 state、零副作用。纯函数（采集、解析、比对、话术）与 I/O 分离，Go 测试用注入读取函数覆盖五态、预发布段比较、基线不一致报错、取不到不误报与渲染输出。
+  - 版本匹配检查全部只读，基线来源单一：diagfix 从 opts.Repo 源码解析四端客户端基线常量（DsbotVersions.kt 的 BASELINE_DS_BOT/BASELINE_DSH、hello.ts 的同名导出、DsbotVersions.swift、DsbotHello.cs），不硬编码任何基线副本。readRepoBaselines(repo) 本身严格校验：任一文件缺失或四处不一致即返回明确 error（由 TestReadRepoBaselines 单测锁死，四端一致性另由 scripts 侧 Vitest 进回归门）。但 runRound 装配层遇到该 error 时【不中断分诊主流程】：版本检查结果标为「无法判定」，具体原因显式写入 VersionCheck.Error，并在 stderr 告警与 report.md / 群摘要 / 飞书卡片 / dry-run planJSON 中可见——既保住既有 round_test.go 的 roundRepo 夹具（不含四端基线文件）与每日 09:30 分诊可用性，又不静默吞错。实际版本采集：DSH 优先 exec.LookPath("dsh") + filepath.EvalSymlinks 上溯所在包的 package.json 并校验包名 @deepseek-ai/dsh，兜底读 ~/.nvm/current/lib/node_modules/@deepseek-ai/dsh/package.json；DS-Bot 读 ~/.dsh/profiles/web/node_modules/ds-bot/package.json。路径一律基于 os.UserHomeDir() 或 LookPath 结果，不硬编码用户名与 Node 版本号；任一读不到返回空串→「无法判定」。
+decisions:
+  light-lane:
+    decision: 本变更走 light lane、不新增 delta-spec
+    rationale: 冷却修复是纯内部缺陷修复，不改变任何主规格契约；版本匹配检查是诊断工具的只读新增输出，不触及 App 行为与协议，属于工具内部增强，无主规格条文被修改
+  verdict-at-on-change:
+    decision: 冷却起点采用『结论变化或 VerdictAt 为空才刷新』，不新增 cooldown_from 字段
+    rationale: 现有 VerdictAt 语义本就是『最近结论时刻』，每轮无条件刷新才是偏离语义的 bug；最小改动即可修复且不引入 state 结构变更与旧二进制兼容问题；空值兜底保证旧 state 缺字段时仍能进入冷却
+  baseline-error-non-blocking:
+    decision: readRepoBaselines 严格校验并返回 error，但 runRound 遇错不退出，版本检查降级为「无法判定」并把错误原因显式写入 VersionCheck.Error 与各输出
+    rationale: 硬退出会让 20+ 条以 roundRepo 为夹具、不含四端基线文件的既有 round_test.go 集成测试全部炸红，且线上任一端基线文件被重构移动时，一个只读的版本提示功能会打挂每日崩溃分诊与飞书日报主流程；降级并显式报错既不静默吞错，也不让辅助功能阻断主流程
+alternatives:
+  - option: 新增独立 cooldown_from 字段只在首次落地 not-attempted 时写
+    reason: 需要改 state 结构与迁移逻辑、且与 VerdictAt 语义重叠；在『结论变化才刷新』方案下 VerdictAt 本身已等价于冷却起点，新增字段属冗余
+risks:
+  - 结论比对若漏掉 not-attempted 保留分支，可能让冷却仍被刷新：用红基线复现测试与变异演练（改回每轮刷新）守住
+  - 实际版本读取路径因安装方式不同而取不到：取不到一律标『无法判定』且不误报升级建议，路径作为常量集中便于维护

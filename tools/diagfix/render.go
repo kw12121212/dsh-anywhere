@@ -56,6 +56,8 @@ func renderReportMD(rep *Report) string {
 		}
 		b.WriteString("\n")
 	}
+	// 版本匹配检查节（diagfix-cooldown-version-check）：四端已测基线 vs 本机实际
+	b.WriteString(renderVersionMD(rep.VersionCheck))
 	// 状态对账节：零动作不渲染（reconcile-visible-in-report）；feishu-card 不动
 	if len(rep.Reconciled) > 0 {
 		b.WriteString("## 状态对账\n\n")
@@ -105,6 +107,9 @@ func renderSummaryMD(rep *Report) string {
 	}
 	if len(rep.Reconciled) > 0 {
 		fmt.Fprintf(&b, "状态对账 %d 条（已合入分支自动置已批准，簇固定观察）。", len(rep.Reconciled))
+	}
+	if line := renderVersionSummary(rep.VersionCheck); line != "" {
+		fmt.Fprintf(&b, "%s。", line)
 	}
 	b.WriteString("\n")
 	return b.String()
@@ -213,6 +218,9 @@ func renderFeishuCardJSON(rep *Report) string {
 			redacted = append(redacted, RedactText(s))
 		}
 		card.Sections = append(card.Sections, cardSection{Type: "list", Heading: "候选与观察（为什么不修见条目）", Items: redacted})
+	}
+	if sec := renderVersionCardSection(rep.VersionCheck); sec != nil {
+		card.Sections = append(card.Sections, *sec)
 	}
 	if len(rep.PendingBranches) > 0 {
 		items := []string{}
