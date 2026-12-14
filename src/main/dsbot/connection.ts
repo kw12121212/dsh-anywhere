@@ -20,6 +20,8 @@ export type ConnectionStatus =
 export interface ConnectionSnapshot {
   status: ConnectionStatus
   capabilityMode: CapabilityMode
+  /** 已握手能力列表（只读副本），供渲染层读取，避免经 IPC 重复调用 hello。 */
+  capabilities?: readonly string[]
   versionHint: RemoteVersions | null
   counts: TeamCounts
   revision: number | string | null
@@ -117,6 +119,7 @@ export class DsbotConnection {
     return {
       status: this.status,
       capabilityMode: this.caps.mode,
+      capabilities: [...this.caps.names],
       versionHint: this.status === 'online' || this.status === 'reconnecting' ? versionHint(this.versions, this.caps) : null,
       counts: teamCounts(this.state),
       revision: typeof this.state?.['revision'] === 'number' || typeof this.state?.['revision'] === 'string' ? this.state['revision'] : null,

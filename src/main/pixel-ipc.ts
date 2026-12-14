@@ -340,8 +340,14 @@ function extraAllowedLength(endpoint: string, payload: Record<string, unknown>):
   return extra
 }
 
+// state / hello 属主进程握手专用端点，不向像素渲染页开放直接 IPC 调用（状态与能力经快照/推送下发）。
+const HANDSHAKE_ONLY_ENDPOINTS = new Set(['state', 'hello'])
+
 // validCall 判定一次调用是否在白名单内：端点为可调用（post）登记端点，参数为普通对象且只含允许的键。
 export function validCall(endpoint: unknown, payload: unknown): payload is Record<string, unknown> {
+  if (typeof endpoint !== 'string' || HANDSHAKE_ONLY_ENDPOINTS.has(endpoint)) {
+    return false
+  }
   const entry = IPC_WHITELIST.find((e) => e.endpoint === endpoint && e.kind === 'post')
   if (entry === undefined || typeof payload !== 'object' || payload === null || Array.isArray(payload)) {
     return false

@@ -99,17 +99,20 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   }, [team])
 
   useEffect(() => {
-    if (!online) return
     let alive = true
-    void window.dshPixel?.call('hello', { api: 1 }).then((res) => {
-      if (!alive || !res?.ok || !res.value || typeof res.value !== 'object') return
-      const caps = (res.value as { capabilities?: unknown }).capabilities
+    const applyCaps = (snap: unknown): void => {
+      if (!alive || !snap || typeof snap !== 'object') return
+      const caps = (snap as { capabilities?: unknown }).capabilities
       if (Array.isArray(caps)) {
         setHelloCaps(caps.filter((c): c is string => typeof c === 'string'))
       }
-    })
+    }
+    void window.dshPixel?.getSnapshot?.().then(applyCaps).catch(() => {})
+    const sub = window.dshPixel?.onSnapshot?.(applyCaps) as (() => void) | { dispose?: () => void } | undefined
     return () => {
       alive = false
+      if (typeof sub === 'function') sub()
+      else sub?.dispose?.()
     }
   }, [online])
   const canvasRef = useRef<HTMLCanvasElement | null>(null)

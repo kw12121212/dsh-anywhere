@@ -264,6 +264,13 @@ describe('DsbotConnection 会话与拒绝', () => {
       expect(JSON.stringify(snapshot)).not.toMatch(/abc123|dsh\.example\.test/)
     }
   })
+
+  it('握手后 ConnectionSnapshot 透出只读 capabilities 列表（electron-shell-ipc-hardening）', async () => {
+    const remote = new FakeRemote()
+    const connection = await online(remote)
+    expect(Array.isArray(connection.snapshot().capabilities)).toBe(true)
+    expect(connection.snapshot().capabilities).toContain('state-avatar-refs')
+  })
 })
 
 describe('DsbotConnection feed 续传、轮换与退避（feed-rotation-resume-043）', () => {

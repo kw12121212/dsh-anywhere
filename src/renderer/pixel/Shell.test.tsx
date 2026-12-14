@@ -313,4 +313,30 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     await flush()
     expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('Bob')
   })
+
+  it('不经 IPC 调用 hello，改为从 getSnapshot/onSnapshot 读取 capabilities（electron-shell-ipc-hardening）', async () => {
+    const callSpy = vi.fn(async (_endpoint: string, _payload: Record<string, unknown>) => ({ ok: true as const, value: {} }))
+    const prev = window.dshPixel
+    window.dshPixel = {
+      ...prev,
+      call: callSpy,
+      getSnapshot: vi.fn(async () => ({
+        status: 'online' as const,
+        capabilityMode: 'declared' as const,
+        capabilities: ['room-avatars', 'dsh-agent'],
+        versionHint: null,
+        counts: { bots: 0, rooms: 0, agents: 0 },
+        revision: 1,
+        lastEventAt: null
+      })),
+      onSnapshot: vi.fn(() => () => {})
+    } as unknown as typeof window.dshPixel
+    try {
+      mount()
+      await flush()
+      expect(callSpy.mock.calls.some((c) => c[0] === 'hello')).toBe(false)
+    } finally {
+      window.dshPixel = prev
+    }
+  })
 })

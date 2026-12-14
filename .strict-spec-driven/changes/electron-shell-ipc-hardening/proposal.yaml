@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-shell-ipc-hardening
+  status: proposed
+  lane: light
+summary:
+  what:
+    - L1 第 2 批外壳与 IPC 加固：validCall 拒绝像素页调用握手端点 state/hello（Shell.tsx 改从 ConnectionSnapshot 读取 capabilities）；ManageBotsPanel set-main 确认框点名现任 Main Bot 并按是否存在现任 Main Bot 决定 replace 语义
+  why:
+    - '纠偏返工期间记下的 2 处 L1 加固项：握手端点 state/hello 应由主进程 DsbotConnection 独占不经像素页 IPC 暴露；set-main 写死 replace: true 且确认框未点名现任 Main Bot 易造成误替换'
+scope:
+  in:
+    - src/main/pixel-ipc.ts：validCall 显式拒绝 state 与 hello 端点调用，并更新 src/main/pixel-ipc.test.ts
+    - src/main/dsbot/connection.ts 与 src/renderer/pixel/Shell.tsx：ConnectionSnapshot 透出只读 capabilities，Shell.tsx 从快照读取 capabilities 并移除 call(hello)
+    - 'src/renderer/pixel/ManageBotsPanel.tsx 与 i18n.ts：存在现任 Main Bot 时确认框点名现任 Main Bot 且传 replace: true；无现任 Main Bot 时不传 replace: true'
+    - 补齐 pixel-ipc.test.ts、connection.test.ts、Shell.test.tsx、ManageBotsPanel.test.tsx 对应单测
+  out:
+    - 不修改 src/preload/pixel.ts 封闭接口清单，不涉及 L1 第 3 批其余项
+unchanged_behavior:
+  - 不改变主进程 DsbotConnection 内部的 hello/state 握手与增量同步逻辑，不改变其余白名单端点的校验规则

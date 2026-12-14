@@ -187,4 +187,36 @@ describe('ManageBotsPanel', () => {
     expect(formatManageError('zh', { code: 'bot/internal', reason: 'refused' })).toBe('服务发生内部错误，请稍后重试')
     expect(formatManageError('en', { code: 'bot/refused', reason: 'refused' })).toBe('Action refused by remote')
   })
+
+  it('set-main 确认框在有现任 Main Bot 时点名并传 replace: true；无现任时不传 replace（electron-shell-ipc-hardening）', async () => {
+    const { call: call1, calls: calls1 } = makeCall()
+    const root1 = mount(<ManageBotsPanel lang="zh" team={TEAM} readOnly={false} onClose={() => {}} call={call1} />)
+    await flush()
+    byId(root1, 'bot-set-main-bot-2').click()
+    await flush()
+    const confirmText1 = byId(root1, 'manage-bots-confirm').textContent ?? ''
+    expect(confirmText1).toContain('Alice')
+    byId(root1, 'manage-bots-confirm-ok').click()
+    await flush()
+    expect(calls1.filter((c) => c.endpoint === 'set-main')).toEqual([
+      { endpoint: 'set-main', payload: { id: 'bot-2', main: true, replace: true } }
+    ])
+
+    const noMainTeam: PixelTeamPayload = {
+      ...TEAM,
+      bots: (TEAM.bots as Array<Record<string, unknown>>).map((b) => ({ ...b, main: false }))
+    }
+    const { call: call2, calls: calls2 } = makeCall()
+    const root2 = mount(<ManageBotsPanel lang="zh" team={noMainTeam} readOnly={false} onClose={() => {}} call={call2} />)
+    await flush()
+    byId(root2, 'bot-set-main-bot-2').click()
+    await flush()
+    const confirmText2 = byId(root2, 'manage-bots-confirm').textContent ?? ''
+    expect(confirmText2).not.toContain('替换现任')
+    byId(root2, 'manage-bots-confirm-ok').click()
+    await flush()
+    expect(calls2.filter((c) => c.endpoint === 'set-main')).toEqual([
+      { endpoint: 'set-main', payload: { id: 'bot-2', main: true } }
+    ])
+  })
 })

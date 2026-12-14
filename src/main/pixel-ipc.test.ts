@@ -53,8 +53,7 @@ function setup(answer: ApiResult = { ok: true, value: { revision: 1 } }) {
 
 describe('validCall（dsbot-ipc-generated-whitelist）', () => {
   it('白名单内的可调用端点与允许的参数键通过', () => {
-    expect(validCall('state', { since: 3, live: 'b:1' })).toBe(true)
-    expect(validCall('hello', { api: [1] })).toBe(true)
+    expect(validCall('chat', { botId: 'b1' })).toBe(true)
     expect(validCall('update-check', {})).toBe(true)
   })
 
@@ -334,6 +333,13 @@ describe('嵌套负载的结构化放行（electron-office-chat-ops-wiring）', 
     expect(validCall('recover-session', { botId: 'bot-1', sessionId: 'sess-1' })).toBe(false)
   })
 
+  it('握手专用端点 state 与 hello 由 validCall 显式拒绝（electron-shell-ipc-hardening）', () => {
+    expect(validCall('state', {})).toBe(false)
+    expect(validCall('state', { since: 1 })).toBe(false)
+    expect(validCall('hello', { api: 1 })).toBe(false)
+    expect(validCall('hello', {})).toBe(false)
+  })
+
   it('白名单调用收到 bot/stale：转交 onStale 并给页面 stale 标记（只发一次、不带服务端正文）', async () => {
     const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
     const onStale = vi.fn()
@@ -388,8 +394,8 @@ describe('registerPixelIpc', () => {
 
   it('白名单调用转交主进程并返回值', async () => {
     const { calls, invoke } = setup()
-    await expect(invoke(PIXEL_CHANNELS.call, local, 'state', { since: 1 })).resolves.toEqual({ ok: true, value: { revision: 1 } })
-    expect(calls.call).toEqual([['state', { since: 1 }]])
+    await expect(invoke(PIXEL_CHANNELS.call, local, 'update-check', {})).resolves.toEqual({ ok: true, value: { revision: 1 } })
+    expect(calls.call).toEqual([['update-check', {}]])
   })
 
   it('未登记端点以固定哨兵拒绝且不发请求', async () => {
@@ -404,7 +410,7 @@ describe('registerPixelIpc', () => {
 
   it('失败结果只带原因与固定文本', async () => {
     const { invoke } = setup({ ok: false, reason: 'auth-expired' })
-    await expect(invoke(PIXEL_CHANNELS.call, local, 'hello', {})).resolves.toEqual({ ok: false, reason: 'auth-expired', error: 'DSH 会话已失效' })
+    await expect(invoke(PIXEL_CHANNELS.call, local, 'update-check', {})).resolves.toEqual({ ok: false, reason: 'auth-expired', error: 'DSH 会话已失效' })
   })
 
   it('非本地来源、子 frame 与参数个数不符被拒', async () => {

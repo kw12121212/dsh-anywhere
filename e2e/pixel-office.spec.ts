@@ -132,16 +132,20 @@ test.describe('像素办公室主窗口入口', () => {
 
     const probe = await page.evaluate(async () => {
       const api = (window as unknown as { dshPixel: Record<string, (...args: unknown[]) => Promise<unknown>> }).dshPixel
-      const state = (await api['call']?.('state', {})) as { ok: boolean; value?: { revision?: unknown } }
+      const updateCheck = (await api['call']?.('update-check', {})) as { ok: boolean }
+      const state = await api['call']?.('state', {})
+      const hello = await api['call']?.('hello', { api: 1 })
       const send = await api['call']?.('unregistered-endpoint', { text: 'hi' })
       const feed = await api['call']?.('feed', {})
-      const snapshot = await api['getSnapshot']?.()
+      const snapshot = (await api['getSnapshot']?.()) as { capabilities?: unknown }
       return {
         cookie: document.cookie,
         hasDsh: 'dsh' in window,
         keys: Object.keys(api).sort(),
-        stateOk: state.ok,
-        hasRevision: typeof state.value?.revision === 'number',
+        updateCheckOk: updateCheck.ok,
+        state,
+        hello,
+        hasCapabilities: Array.isArray(snapshot?.capabilities),
         send,
         feed,
         snapshot: JSON.stringify(snapshot)
@@ -172,8 +176,10 @@ test.describe('像素办公室主窗口入口', () => {
       'openSettings',
       'retry'
     ])
-    expect(probe.stateOk).toBe(true)
-    expect(probe.hasRevision).toBe(true)
+    expect(probe.updateCheckOk).toBe(true)
+    expect(probe.hasCapabilities).toBe(true)
+    expect(probe.state).toEqual({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })
+    expect(probe.hello).toEqual({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })
     expect(probe.send).toEqual({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })
     expect(probe.feed).toEqual({ ok: false, reason: 'not-allowed', error: '该调用不在允许范围内' })
     expect(probe.snapshot).not.toContain(VALID_TOKEN)

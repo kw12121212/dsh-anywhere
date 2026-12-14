@@ -690,13 +690,17 @@ export function ManageBotsPanel({
                       type="button"
                       disabled={readOnly}
                       data-testid={`bot-set-main-${bot.id}`}
-                      onClick={() =>
+                      onClick={() => {
+                        const currentMain = bots.find((b) => b.main)
+                        const payload: Record<string, unknown> = currentMain
+                          ? { id: bot.id, main: true, replace: true }
+                          : { id: bot.id, main: true }
                         setConfirmAction({
                           key: `set-main:${bot.id}`,
-                          message: m.setMainConfirm(bot.name),
-                          run: () => runWrite(`set-main:${bot.id}`, () => call('set-main', { id: bot.id, main: true, replace: true }))
+                          message: m.setMainConfirm(bot.name, currentMain?.name ?? null),
+                          run: () => runWrite(`set-main:${bot.id}`, () => call('set-main', payload))
                         })
-                      }
+                      }}
                     >
                       {m.setMain}
                     </button>

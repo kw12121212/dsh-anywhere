@@ -722,7 +722,7 @@ export interface ManageStrings {
   duplicateBot: string
   deleteBot: string
   setMain: string
-  setMainConfirm: (name: string) => string
+  setMainConfirm: (name: string, currentMainName?: string | null) => string
   deleteBotConfirm: (name: string) => string
   releasePrivate: string
   releasePrivateConfirm: (name: string) => string
@@ -835,7 +835,8 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     duplicateBot: '复制',
     deleteBot: '删除',
     setMain: '设为 Main Bot',
-    setMainConfirm: (name) => `确认将「${name}」设为 Main Bot？`,
+    setMainConfirm: (name, currentMainName) =>
+      currentMainName ? `确认将「${name}」设为 Main Bot，并替换现任 Main Bot「${currentMainName}」？` : `确认将「${name}」设为 Main Bot？`,
     deleteBotConfirm: (name) => `确认删除 Bot「${name}」？此操作不可撤销。`,
     releasePrivate: '释放私有归档',
     releasePrivateConfirm: (name) => `确认释放私有归档「${name}」？此操作不可撤销。`,
@@ -957,7 +958,10 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     duplicateBot: 'Duplicate',
     deleteBot: 'Delete',
     setMain: 'Set as Main Bot',
-    setMainConfirm: (name) => `Set "${name}" as Main Bot?`,
+    setMainConfirm: (name, currentMainName) =>
+      currentMainName
+        ? `Set "${name}" as Main Bot and replace current Main Bot "${currentMainName}"?`
+        : `Set "${name}" as Main Bot?`,
     deleteBotConfirm: (name) => `Delete Bot "${name}"? This cannot be undone.`,
     releasePrivate: 'Release private archive',
     releasePrivateConfirm: (name) => `Release private archive "${name}"? This cannot be undone.`,
