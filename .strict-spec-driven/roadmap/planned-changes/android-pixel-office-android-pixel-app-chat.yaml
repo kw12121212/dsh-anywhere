@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: android-pixel-app-chat
   milestone: android-pixel-office
-status: planned
+status: complete
 summary: Android 端 app 侧像素风聊天与房间对象补齐：Compose 完整聊天/卡片/沙箱/离线队列与真机验收
 details: 范围口径：原 android-pixel-chat 的 details 全部条目，扣掉已归档 android/core/PixelChat.kt 已交付的纯逻辑部分（严禁再次缩水）。逐条对照与补齐清单：1) Compose 像素风聊天组件（群聊 room-chat tip 增量快路径+失败 fail-closed 整页，与私聊 chat 共用；系统等宽字体+整数倍字号）；2) 历史分页、Markdown 表格/任务列表/代码块、工具步骤折叠、图片缩略图与点击弹出大图、文件 512 KiB 分块下载与阅读全文；3) @提及（按实际下发 mentionRefs 渲染，兼容 vault 脱敏删除 mentionRefs）、引用其他聊天摘要、忙碌时排队插话、附件收发与 state.imageLimits 门控（接上 core 已有逻辑，缺失时不显示附件入口）；4) show_view 卡片全部段类型（含图表段）像素风绘制与畸形降级只读摘要；5) 沙箱 HTML 卡沿用 Android 既有隔离 WebView 宿主（非持久化存储、无脚本桥接、拦截导航与网络子资源、不访问本地文件）；6) 轮次事件系统行、分段切换与新建分段、运行统计与 Bot 间消息；7) Side chat 旁路（side-new/ask/cancel/close）与 btw 卡（btw-delete）；8) 发送走 chat-outbox 与离线排队语义（在线失败从不自动重发，手动重试复用同一 requestId；离线复用既有 OfflineStore 与本地发送队列，不新增存储）；9) 房间对象看板（白板任务、便签墙待办、目标条与阶段、群进度、群公告、成员列表；任务进度仅房间内可见）+ 窄屏自适应布局；10) I18n 中英双语与无障碍（≥48dp、contentDescription、状态点形状差异、减少动态效果）。硬验收标准：1) 显式导出环境实跑 export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug，贴真实输出、退出码 EXIT=0 与 APK 路径 android/app/build/outputs/apk/debug/app-debug.apk；2) adb 安装到真机 427076ea 逐项验证并在 .strict-spec-driven/evidence/<change>/ 留证（真实 0.4.7 写操作仅对专门测试 Bot/群执行并清理）；可视化对照按 tech/android-client.yaml 的 Windows 模拟器口径执行；3) 完整回归命令全部通过。
 depends_on:
