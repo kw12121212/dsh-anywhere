@@ -269,14 +269,13 @@ func TestRenderVersionOutputs(t *testing.T) {
 }
 
 func TestVersionCheckFeishuCardIsValidJSONAndRedacted(t *testing.T) {
-	// 出站卡片必须合法 JSON，且字段级先过 RedactText：用现有规则能命中的形态验证
-	//（token= 位于行首或 ASCII 分隔符之后；ts.net 主机名；Advice 与 Error 字段都过脱敏）。
-	// 注：全角标点（如「；」「）」）之后的 token= 现有 reTokenKV 前瞻不命中，属
-	// redact.go 既有缺口，不在本 change 范围（已单独上报），故此处不以其为断言。
+	// 出站卡片必须合法 JSON，且字段级先过 RedactText：token= 位于全角标点之后
+	//（diagfix-redact-fullwidth-punct 已修复 reTokenKV 对全角标点与 Unicode 空白的不命中）、
+	// ts.net 主机名；Advice 与 Error 字段都过脱敏。
 	vc := VersionCheck{
 		Status: StatusMixed, BaselineDsBot: "0.4.7", BaselineDsh: "0.2.2-rc.3",
 		InstalledDsBot: "0.4.12", InstalledDsh: "0.3.0-rc.1",
-		Advice: "DSH 本机 0.3.0-rc.1 偏新, token=abc123secret 应被脱敏, 主机 box.ts.net 应被脱敏",
+		Advice: "DSH 本机 0.3.0-rc.1 偏新，token=abc123secret 应被脱敏，主机 box.ts.net 应被脱敏",
 		Error:  "两端基线读取失败: token=zzz999secret; 请检查",
 	}
 	rep := &Report{Date: "2026-12-14", Entries: []ReportEntry{}, VersionCheck: &vc}
