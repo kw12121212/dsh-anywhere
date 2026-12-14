@@ -79,8 +79,8 @@ export class FakeDsh {
   private memoryAskFail = false
   private memoryPinNoMatchOnce = false
   private providerModelsSaveMode: 'ok' | 'unknown' | 'refused' = 'ok'
-  private schedulesList: { id: string; title: string; prompt: string; paused: boolean }[] = [
-    { id: 'sc-1', title: 'Daily Digest', prompt: 'Summarize', paused: false }
+  private schedulesList: { id: string; sessionId: string; title: string; prompt: string; paused: boolean; canPause?: boolean }[] = [
+    { id: 'sc-1', sessionId: 'sess-1', title: 'Daily Digest', prompt: 'Summarize', paused: false, canPause: true }
   ]
   private memoryTidy: { scope: 'own' | 'team' | 'group'; batch: string; at: number; merged: number; moved: number; retired: number; items: unknown[] } | null = null
   private browserFrameValue: { mime: string; data: string; url: string; title: string } = {
@@ -843,7 +843,7 @@ export class FakeDsh {
       case 'diagnostics-clear':
         return { ok: true, value: { ok: true } }
       case 'schedules':
-        return { ok: true, value: { schedules: this.schedulesList } }
+        return { ok: true, value: { tasks: this.schedulesList, schedules: this.schedulesList } }
       case 'schedule-create': {
         const w = p['when'] as Record<string, unknown> | undefined
         if (!w || typeof w !== 'object') return invalid('when required')
@@ -874,6 +874,7 @@ export class FakeDsh {
         return {
           ok: true,
           value: {
+            hour: 3600,
             owners: ['bot-1'],
             models: ['deepseek/chat'],
             kinds: ['chat'],

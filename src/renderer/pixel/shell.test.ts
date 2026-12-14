@@ -136,10 +136,13 @@ describe('needsyou > 待处理总数与按类型分节', () => {
     const state = {
       ...team(),
       userQuestions: [
-        { sessionId: 's-a', questions: [{ id: 'q1', question: '来自数组形态的提问' }] }
+        { sessionId: 's-a', questions: [{ id: 'q1', question: '来自数组形态的提问' }, {}] },
+        { sessionId: '', questions: [{ id: 'q-empty', question: '空会话应跳过' }] }
       ],
       questions: {
-        's-b': { id: 'q2', question: '来自 ask_user 映射的提问' }
+        's-b': { id: 'q2', question: '来自 ask_user 映射的提问' },
+        '': { id: 'q-empty-2', question: '空键应跳过' },
+        's-c': {}
       }
     }
     const ny = buildNeedsYou(state, null)

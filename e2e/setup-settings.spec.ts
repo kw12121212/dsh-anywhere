@@ -109,7 +109,9 @@ test.describe('设置窗口（像素办公室触发）', () => {
       const s1 = await ctx.openSettingsViaButton()
       await expect(s1.locator('#settings-url')).toHaveValue(initial)
       await s1.locator('#settings-url').fill('https://other.example.test/')
-      await s1.evaluate(() => (document.getElementById('cancel') as HTMLButtonElement | null)?.click())
+      const s1Closed = s1.waitForEvent('close')
+      await s1.evaluate(() => (document.getElementById('cancel') as HTMLButtonElement | null)?.click()).catch(() => {})
+      await s1Closed
       await expect.poll(() => ctx.app.windows().filter((w) => w.url().includes('view=settings')).length).toBe(0)
       expect(ctx.readSavedURL()).toBe(initial)
 

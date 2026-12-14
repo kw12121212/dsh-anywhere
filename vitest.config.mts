@@ -3,6 +3,8 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
+    // v8 覆盖率 + 95 文件并发下，sharp 原型图编解码与真实节流计时器单测偶发超过 5s 默认线；放宽至 15s。
+    testTimeout: 15_000,
     include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.mts'],
     coverage: {
       provider: 'v8',

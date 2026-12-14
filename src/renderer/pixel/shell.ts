@@ -110,7 +110,8 @@ function readTeam(state: unknown): Team {
 }
 
 // pendingRoomIds：有等待用户处理项的房间。来源按 scene-read-fields：live.work.approvals（含 roomId）、
-// state.userQuestions（以字段存在门控，键为会话 id）、live.inbox（含 roomId）、state.views（会话 id）。
+// state.userQuestions（0.4.3+ 数组形态与旧 Record 形态）与 state.questions（Bot ask_user 映射，并存不互斥）、
+// live.inbox（含 roomId）、state.views（会话 id）。
 // 本阶段只做「是否有」的布尔派生，具体条目的分节归 buildNeedsYou。
 function pendingByRoom(state: unknown, live: Record<string, unknown> | null): Set<string> {
   const out = new Set<string>()
@@ -154,20 +155,19 @@ interface QuestionEntry {
 function collectQuestionEntries(merged: Record<string, unknown>): QuestionEntry[] {
   const out: QuestionEntry[] = []
   const pushFromValue = (sessionId: string, val: unknown): void => {
+    if (sessionId.trim().length === 0) return
     if (Array.isArray(val)) {
       for (const q of val) {
-        if (!isRecord(q)) continue
-        const text = typeof q['question'] === 'string' ? q['question'] : ''
-        out.push({ sessionId, text })
+        if (!isRecord(q) || typeof q['question'] !== 'string') continue
+        out.push({ sessionId, text: q['question'] })
       }
       return
     }
     if (isRecord(val)) {
       if (Array.isArray(val['questions'])) {
         pushFromValue(sessionId, val['questions'])
-      } else {
-        const text = typeof val['question'] === 'string' ? val['question'] : ''
-        out.push({ sessionId, text })
+      } else if (typeof val['question'] === 'string') {
+        out.push({ sessionId, text: val['question'] })
       }
     }
   }
@@ -176,13 +176,12 @@ function collectQuestionEntries(merged: Record<string, unknown>): QuestionEntry[
   if (Array.isArray(userQuestions)) {
     for (const entry of userQuestions) {
       if (!isRecord(entry)) continue
-      const sessionId = typeof entry['sessionId'] === 'string' ? entry['sessionId'] : null
-      if (sessionId === null) continue
+      const sessionId = typeof entry['sessionId'] === 'string' ? entry['sessionId'].trim() : ''
+      if (sessionId.length === 0) continue
       if (Array.isArray(entry['questions'])) {
         pushFromValue(sessionId, entry['questions'])
-      } else {
-        const text = typeof entry['question'] === 'string' ? entry['question'] : ''
-        out.push({ sessionId, text })
+      } else if (typeof entry['question'] === 'string') {
+        out.push({ sessionId, text: entry['question'] })
       }
     }
   } else if (isRecord(userQuestions)) {

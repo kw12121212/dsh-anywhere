@@ -120,10 +120,26 @@ export function decodeChatItem(raw: unknown, index: number, fallbackSessionId: s
   if (obj === null) return null
   const rawKind = asStr(obj.kind) ?? asStr(obj.role) ?? 'bot'
   if (rawKind === 'answer') {
-    const answerText =
+    let answerText =
       (typeof obj.text === 'string' && obj.text.trim().length > 0 ? obj.text : null) ??
       (typeof obj.content === 'string' && obj.content.trim().length > 0 ? obj.content : null) ??
       (typeof obj.answer === 'string' && obj.answer.trim().length > 0 ? obj.answer : null)
+    if (answerText === null && Array.isArray(obj.answers)) {
+      const parts: string[] = []
+      for (const entry of obj.answers) {
+        const rec = asObj(entry)
+        if (rec === null) continue
+        if (Array.isArray(rec.selected)) {
+          for (const sel of rec.selected) {
+            if (typeof sel === 'string' && sel.trim().length > 0) parts.push(sel.trim())
+          }
+        }
+        if (typeof rec.custom === 'string' && rec.custom.trim().length > 0) {
+          parts.push(rec.custom.trim())
+        }
+      }
+      if (parts.length > 0) answerText = parts.join(' / ')
+    }
     if (answerText === null) return null
     const seq = asNum(obj.seq)
     const time = asNum(obj.time) ?? asNum(obj.at)

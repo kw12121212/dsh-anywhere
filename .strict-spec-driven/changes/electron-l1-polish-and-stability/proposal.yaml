@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-l1-polish-and-stability
+  status: proposed
+  lane: light
+summary:
+  what:
+    - L1 第 3 批收尾：修复 2 处不稳定测试根因、补登 dsbot-api delta-tech（NO_MATCH→bot/refused、schedules 应答键 tasks）、修复设置页 3 项细节（fake usage 真实形态、日程 sessionId 缺失禁用、canPause 显隐），并顺手收掉 kind=answer 提取 answers[] 与 shell.ts 注释/空对象边界
+  why:
+    - 清零纠偏返工与 L1 第 1 批副脑评审留下的剩余小缺陷与技术标准漂移
+scope:
+  in:
+    - 不稳定测试根因修复：排查并修复 e2e/setup-settings.spec.ts 取消竞态，以及 vitest 并发下 ChatPanel.test.tsx 与原型图测试的偶发超时根因（不靠盲目加重试掩盖）
+    - delta-tech 补登（dsbot-api）：记录 NO_MATCH 经 channel.js 对外折叠为 bot/refused，以及 schedules 应答数组键为 tasks
+    - 设置页 3 项细节：e2e/fake-dsh.ts usage 补齐 hour/now/owners/models 真实形态；SettingsIntegrationsTab.tsx 日程缺失 sessionId 时不回退 bots[0] 而是禁用操作按钮；日程暂停按钮按 canPause 显隐，并补单测
+    - 顺手收掉副脑留的 2 条边界：chat.ts decodeChatItem 对 kind=answer 提取 answers[]（selected/custom）还原可读文本；shell.ts 同步 L112-114 注释并跳过空 sessionId/空对象畸形条目，并补单测
+  out:
+    - 不涉及 ~/.local/bin/dsh-url -h（小工具单独修，不进本仓 change），不改 src/preload/pixel.ts
+unchanged_behavior:
+  - 不改变设置页既有 5 类写操作契约与脱敏规则，不改变正常消息与卡片解码行为

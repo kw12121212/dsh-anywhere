@@ -209,4 +209,36 @@ describe('SettingsPanel', () => {
     expect(store.get('dsh.pixel.appearance')).toBe('dark')
     expect(calls.some((c) => c.endpoint === 'state')).toBe(false)
   })
+
+  it('日程缺失 sessionId 时不回退 bots[0] 且禁用暂停/删除按钮；canPause=false 时隐藏暂停按钮（electron-l1-polish-and-stability）', async () => {
+    const calls: Array<{ endpoint: string; payload: Record<string, unknown> }> = []
+    const call = async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
+      calls.push({ endpoint, payload })
+      if (endpoint === 'schedules') {
+        return {
+          ok: true,
+          value: {
+            tasks: [
+              { id: 'sc-no-sess', title: '无会话日程', active: true },
+              { id: 'sc-no-pause', sessionId: 'sess-1', title: '不可暂停日程', active: true, canPause: false },
+              { id: 'sc-ok', sessionId: 'sess-1', title: '正常日程', active: true, canPause: true }
+            ]
+          }
+        }
+      }
+      return { ok: true, value: {} }
+    }
+    const root = mount(
+      <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="integrations" onClose={() => {}} call={call} />
+    )
+    await flush()
+    expect((byId(root, 'schedule-pause-sc-no-sess') as HTMLButtonElement).disabled).toBe(true)
+    expect((byId(root, 'schedule-delete-sc-no-sess') as HTMLButtonElement).disabled).toBe(true)
+    expect(root.querySelector('[data-testid="schedule-pause-sc-no-pause"]')).toBeNull()
+    expect((byId(root, 'schedule-delete-sc-no-pause') as HTMLButtonElement).disabled).toBe(false)
+    expect((byId(root, 'schedule-pause-sc-ok') as HTMLButtonElement).disabled).toBe(false)
+    ;(byId(root, 'schedule-pause-sc-no-sess') as HTMLButtonElement).click()
+    await flush()
+    expect(calls.some((c) => c.endpoint === 'schedule-pause')).toBe(false)
+  })
 })

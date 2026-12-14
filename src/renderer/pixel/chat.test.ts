@@ -144,11 +144,14 @@ describe('聊天纯逻辑（electron-office-chat-core）', () => {
         { id: 'a1', kind: 'answer', answer: '确认执行', seq: 10, time: 1000 },
         { id: 'a2', kind: 'answer', text: '选择方案 B', seq: 11, time: 1001 },
         { id: 'a3', kind: 'answer', seq: 12, time: 1002 },
-        { id: 'a4', kind: 'answer', text: '   ', seq: 13, time: 1003 }
+        { id: 'a4', kind: 'answer', text: '   ', seq: 13, time: 1003 },
+        { id: 'a5', kind: 'answer', answers: [{ id: 'q1', selected: ['方案 A'], custom: '补充说明' }], seq: 14, time: 1004 },
+        { id: 'a6', kind: 'answer', answers: [{ id: 'q2', selected: [] }], seq: 15, time: 1005 }
       ]
     })
-    expect(page.items).toHaveLength(2)
+    expect(page.items).toHaveLength(3)
     expect(page.items[0]).toMatchObject({ id: 'a1', kind: 'user', text: '确认执行' })
     expect(page.items[1]).toMatchObject({ id: 'a2', kind: 'user', text: '选择方案 B' })
+    expect(page.items[2]).toMatchObject({ id: 'a5', kind: 'user', text: '方案 A / 补充说明' })
   })
 })

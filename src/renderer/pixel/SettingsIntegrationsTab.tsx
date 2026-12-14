@@ -41,6 +41,7 @@ interface ScheduleItem {
   prompt?: string
   active?: boolean
   paused?: boolean
+  canPause?: boolean
 }
 
 interface ImFieldDef {
@@ -426,27 +427,32 @@ export function SettingsIntegrationsTab({
         <ul class="pixel-manage-panel__items" data-testid="schedules-list">
           {schedules.map((sc) => {
             const isActive = sc.active !== undefined ? sc.active : !sc.paused
-            const sessionId = sc.sessionId ?? bots[0]?.sessionId ?? bots[0]?.id ?? ''
+            const sessionId = typeof sc.sessionId === 'string' ? sc.sessionId.trim() : ''
+            const hasSession = sessionId.length > 0
             return (
               <li key={sc.id} data-testid={`schedule-row-${sc.id}`}>
                 <span class="pixel-manage-panel__item-name">{sc.title ?? sc.id}</span>
                 <div class="pixel-manage-panel__item-actions">
+                  {sc.canPause !== false && (
+                    <button
+                      type="button"
+                      disabled={readOnly || !hasSession}
+                      data-testid={`schedule-pause-${sc.id}`}
+                      onClick={async () => {
+                        if (!hasSession) return
+                        await call('schedule-pause', { sessionId, id: sc.id, active: !isActive })
+                        await loadSchedules()
+                      }}
+                    >
+                      {isActive ? t.schedulePauseBtn : t.scheduleResumeBtn}
+                    </button>
+                  )}
                   <button
                     type="button"
-                    disabled={readOnly}
-                    data-testid={`schedule-pause-${sc.id}`}
-                    onClick={async () => {
-                      await call('schedule-pause', { sessionId, id: sc.id, active: !isActive })
-                      await loadSchedules()
-                    }}
-                  >
-                    {isActive ? t.schedulePauseBtn : t.scheduleResumeBtn}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={readOnly}
+                    disabled={readOnly || !hasSession}
                     data-testid={`schedule-delete-${sc.id}`}
-                    onClick={() =>
+                    onClick={() => {
+                      if (!hasSession) return
                       setConfirmBox({
                         message: t.scheduleDeleteConfirm,
                         run: async () => {
@@ -455,7 +461,7 @@ export function SettingsIntegrationsTab({
                           await loadSchedules()
                         }
                       })
-                    }
+                    }}
                   >
                     {t.delete}
                   </button>
