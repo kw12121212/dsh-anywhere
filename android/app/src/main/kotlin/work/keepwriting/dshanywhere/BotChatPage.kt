@@ -842,6 +842,12 @@ internal fun MessageBubble(
                         onToggle = onToggleCollapse,
                         onCopyBlock = onCopyBlock,
                         onOpenLink = onOpenLink,
+                        collapse = collapseEval,
+                        buttonColor = if (fromUser && !flat) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
                     )
                 } else {
                     MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)

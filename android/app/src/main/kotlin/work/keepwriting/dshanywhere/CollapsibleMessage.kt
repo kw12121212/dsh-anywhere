@@ -9,6 +9,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -26,8 +27,9 @@ internal fun CollapsibleMessageBody(
     onToggle: () -> Unit,
     onCopyBlock: (String) -> Unit,
     onOpenLink: (String, Boolean) -> Unit,
+    collapse: MessageCollapse.Result = remember(markdown) { MessageCollapse.evaluate(markdown) },
+    buttonColor: Color = MaterialTheme.colorScheme.primary,
 ) {
-    val collapse = remember(markdown) { MessageCollapse.evaluate(markdown) }
     if (!collapse.collapsible) {
         MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
         return
@@ -66,7 +68,7 @@ internal fun CollapsibleMessageBody(
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
+                color = buttonColor,
             )
         }
     }
