@@ -13,26 +13,26 @@ sections:
     implement-precheck-and-notattempted-gate:
       text: |
         按 design 三条 approach 实现，改动点：①locate.go 新增包级注入点 var locateClusterFn = locateCluster（同 versionCheckReaders 风格），round.go 正式定位、report.go generateReport 的定位、新预检三处统一经它调用；locate.go 相对基点 707f6c3 只允许新增行。②triage.go：把 selectIssue 候选循环里的状态闸门抽成 selectable(cs, rules, now) bool（cs 为 nil 即通过；含 suggest-merge/fixed-observing 与冷却两道闸），冷却判定抽成 inCooldown(cs, rules, now) bool（VerdictAt 非空、LastStatus 非 recurring、可解析、距今小于 CooldownDays 天），selectIssue 改用它们，并在候选收集处新增「info.Unlocatable 为真即跳过」——签名不变；TriageInfo 新增 Unlocatable bool（json 键 unlocatable，omitempty）。新增 precheckLocatability(repo, clusters, triaged, st, rules, now) 返回 eligible、rejected：repo 为空直接返回 (0,0)；否则对每个 ClassDefect 且 selectable 的簇 eligible 加一，locateClusterFn(repo,c) 为空即 info.Unlocatable=true、rejected 加一。③round.go：runRound 在 selectIssue 之前调 precheckLocatability(opts.Repo, …)；updateClusterStates 末尾增加 rules Rules 参数，保留分支改为原有条件再加 cs.LastVerdict 为 not-attempted 且（e.Selected 或 inCooldown(cs, rules, now)）；全部 8 处调用点机械补参（round.go 一处、cooldown_repro_test.go 六处、round_test.go 一处）。④report.go：ReportEntry 新增 Selected bool（json 键 selected，generateReport 按 isSelected 写入）；Report 新增 NoLocatableDefect（json 键 no_locatable_defect），由 allDefectsUnlocatable(clusters, triaged, st, rules, now) 计算（进入预检的 defect 候选不少于 1 条且全部带 Unlocatable）；buildEntry 的 defect 分支首个判断 info.Unlocatable 为真 → verdict=suggest-observe、NotAttempted=true、NotAttemptedReason 为「未尝试：无可映射帧，不占名额（归一化应用帧无法映射到仓库内真实源文件，已跳过、不进入冷却）」；generateReport 对 Unlocatable 簇不再重复定位。⑤render.go：NoLocatableDefect 为真时 renderReportMD 在「本轮选中」行后加一行「今日无可定位缺陷：N 个缺陷候选均无可映射帧，未占用名额、未进入冷却」（N 为 Unlocatable 条目数），renderSummaryMD 在「本轮无流转。」后加同一句，feishu-card「本轮流转」一节 items 恰为这一句。⑥planJSON 新增 NoLocatableDefect（json 键 no_locatable_defect）、planClusterRow 新增 Unlocatable（json 键 unlocatable，omitempty）。⑦测试配套：删除 locate_precheck_lifecycle_test.go 首行 //go:build ignore 及其后的空行（断言一字不改）；既有 TestRoundCooldownNotAttempted（round_test.go）按新语义改写并更名 TestRoundUnlocatableClustersNeverCooldown：noKtRepo 下两簇都被预检剔除，连续两轮均 selected 为空、state 无 not-attempted、不建分支、report.json 的 no_locatable_defect 为 true——它原来锁的「定位失败→冷却」链路改由验收 3 端到端锁住。回报里逐条说明改了哪些文件、为什么。
-      status: pending
+      status: complete
       command: |
         cd tools/diagfix && go build ./... && go vet ./... && test -z "$(gofmt -l .)" && test "$(git diff 707f6c3 -- ':/tools/diagfix/locate.go' | grep -c '^-[^-]')" = 0 && test "$(git diff 707f6c3 --name-only -- ':/tools/diagfix/rules.json' ':/tools/diagfix/state.go' | wc -l)" = 0
   Testing:
     precheck-acceptance-green:
       text: |
         修后验收：五条全绿（验收 1 TestPrecheckSkipsUnlocatableFirstChoice、验收 2 TestPrecheckAllUnlocatableReportsNoLocatableDefect、验收 2 的 dry-run 面 TestPrecheckDryRunAllUnlocatableZeroWrite、验收 3 TestSelectedButLocateFailsStillNotAttempted、验收 0 TestUnselectedClusterNeverInheritsNotAttempted），锚定 --- PASS 行恰 5 条（也证明 lifecycle 文件已参与编译）。本命令在改动前实跑 GREENGATE_BEFORE_EXIT=1（红）；改动后必须 EXIT=0，并贴 /tmp/lp-green.log 里的 5 行 --- PASS。架构师修正记录（2026-12-15，程序员停手回报后）：验收 1 的分支计数原用 strings.Fields 数 git branch --list 的输出，而 git 给 linked worktree 里检出的分支加 "+ " 前导标记，验收 1 恰恰要求建 worktree，所以该断言在任何按设计实现的版本下都过不了（改动前无分支可数，红基线验不出这一面）；已改为 git for-each-ref --format=%(refname:short) refs/heads/fix/diag-* 计数，断言语义不变（恰 1 条且为 fix/diag-276b4910…）。实施者仍不得改测试断言。
-      status: pending
+      status: complete
       command: |
         cd tools/diagfix && go test -run 'TestPrecheck|TestSelectedButLocateFails|TestUnselectedCluster' -count=1 -v . > /tmp/lp-green.log 2>&1 && test "$(grep -c '^--- PASS:' /tmp/lp-green.log)" = 5
     diagfix-full-go-tests:
       text: |
         diagfix 全量 Go 测试无回归（原生退出码，不接管道）；既有 round_test.go 除按新语义改写的 TestRoundUnlocatableClustersNeverCooldown（原 TestRoundCooldownNotAttempted）外原样通过，cooldown_repro_test.go 的 5 条测试（6 处 updateClusterStates 调用补参后）原样通过。
-      status: pending
+      status: complete
       command: cd tools/diagfix && go test -count=1 ./...
   Verification:
     precheck-mutation-drill:
       text: |
         变异演练：把 tools/diagfix 整目录拷到 /tmp/lp-mut，在拷贝里逐项改（不动 worktree）。每项先确认锚点在拷贝里恰 1 处、改后 go build ./... 通过，再在拷贝里跑 go test -run 'TestPrecheck|TestSelectedButLocateFails|TestUnselectedCluster|TestCooldown' -count=1 -v .，必须是 --- FAIL 的断言红而不是 build failed；每项贴锚点行、改后行、FAIL 行与退出码。①去掉预检剔除：selectIssue 候选收集处删掉「跳过 Unlocatable」的判断 → 验收 1、2、2b 必须红（Room 簇被选中）。②预检恒判不可定位：precheckLocatability 里「定位结果为空」的判断改成恒真 → 验收 1（选不到任何簇）与验收 3（Room 簇预检不过、未被选中）必须红；验收 2 仍绿属预期（它本来就全不可定位）。③预检晚于选择：runRound 里 precheckLocatability 的调用挪到 selectIssue 之后 → 验收 1、2 必须红（旧逻辑先选中 Room 再定位失败、写 not-attempted、进冷却，即「全部不可定位时仍占名额」）。④全不可定位不渲染：allDefectsUnlocatable 恒返回 false → 验收 2、2b 必须红（三处出口与 planJSON 都没有「今日无可定位缺陷」/ no_locatable_defect）。⑤保留分支去掉冷却判定：(e.Selected || inCooldown(cs, rules, now)) 改成只看 e.Selected → 验收 3（第 1 天被覆写）与 TestCooldownExpiresAfterSevenDaysAcrossRounds、TestCooldownVerdictAtHoldsAcrossSameVerdictRounds 必须红。⑥定位失败不写入：删掉 round.go 定位失败分支的 cs.LastVerdict = "not-attempted" 一行 → 验收 3 必须红。⑦保留分支改回只看旧 state：去掉 Selected 与 inCooldown 两个条件（只要 cs.LastVerdict 为 not-attempted 就保留）→ 验收 0 必须红，冷却类测试仍绿属预期。七项做完删 /tmp/lp-mut，在 worktree 上重跑本任务命令证明已复原（恰 5 条 PASS）。
-      status: pending
+      status: complete
       command: |
         cd tools/diagfix && go test -run 'TestPrecheck|TestSelectedButLocateFails|TestUnselectedCluster' -count=1 -v . > /tmp/lp-mut-restored.log 2>&1 && test "$(grep -c '^--- PASS:' /tmp/lp-mut-restored.log)" = 5
     strict-verify-and-regression:
