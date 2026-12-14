@@ -42,4 +42,4 @@ milestones:
   android-chat-long-message-collapse:
     title: Android：聊天长内容消息默认折叠、点击展开
     path: roadmap/milestones/android-chat-long-message-collapse.yaml
-    status: proposed
+    status: complete

@@ -80,6 +80,10 @@ areas:
       title: 维护本地 Agent 配置档
       status: draft
       path: .strict-spec-driven/scenes/android/android-local-agent-profiles-043.yaml
+    android-long-message-collapse:
+      title: Android 聊天长内容消息默认折叠、点击展开与收起
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-long-message-collapse.yaml
     android-mcp-access:
       title: 在手机端管理 DS-Bot MCP 访问
       status: draft
