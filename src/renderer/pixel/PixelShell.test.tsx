@@ -31,7 +31,7 @@ vi.mock('./sound', async (importOriginal) => {
 })
 
 import './i18n' // 文案表加载时注入双语名称
-import { Shell } from './Shell'
+import { Shell } from './PixelShell'
 
 const team = {
   revision: 7,
@@ -177,7 +177,7 @@ describe('Shell > 提醒横幅与 English', () => {
   it('提醒经控制句柄推进来后显示为可跳转横幅', async () => {
     mount()
     await flush()
-    const { shellControl } = await import('./Shell')
+    const { shellControl } = await import('./PixelShell')
     shellControl()?.pushNotice({ seq: 1, time: 1, botId: 'bot-alice', name: 'Alice', kind: 'message', text: '新消息' })
     await flush()
     const banner = document.querySelector('[data-testid="notice-banner"]')
@@ -208,7 +208,7 @@ describe('Shell > 音效（electron-office-chat-ops-wiring）', () => {
     soundLog.notes.length = 0
     const host = mount()
     await flush()
-    const { shellControl } = await import('./Shell')
+    const { shellControl } = await import('./PixelShell')
     shellControl()?.pushNotice({ seq: 1, time: 1, botId: 'bot-alice', name: 'Alice', kind: 'message', text: '新消息' })
     shellControl()?.pushNotice({ seq: 2, time: 2, botId: 'bot-alice', name: 'Alice', kind: 'approval', text: '审批' })
     shellControl()?.pushNotice({ seq: 3, time: 3, botId: 'bot-alice', name: 'Alice', kind: 'done', text: '完成' })

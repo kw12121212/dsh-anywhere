@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-pixel-shell-case-collision
+approach:
+  - 先立会失败的守卫，再做最小改名。第一步新增扫描器：对 src、e2e、scripts 下的源文件收集以 ./ 或 ../ 开头且省略扩展名的相对 import（from、import()、import、require 四种写法），按扩展名优先级（空、.ts、.tsx、.d.ts、.mts、.cts、.js、.jsx、.mjs、.cjs、.json，再试目录下 index.<扩展名>）分别算出区分大小写文件系统上的解析结果，与按小写名匹配目录项模拟的大小写不敏感文件系统上的解析结果，两者不同即歧义；同时报告完整路径仅大小写不同的两个文件。第二步 git mv 组件文件为 PixelShell.tsx（测试文件同名跟随），只改 4 处 import 说明符。守卫测试两条：全仓零歧义（改名前为红）与临时夹具撞名恰报 1 条（证明守卫有牙，不依赖仓库当前状态）。
+decisions:
+  rename-component-file:
+    decision: 改名组件文件 Shell.tsx 为 PixelShell.tsx，而不是改 shell.ts 或改导出名。
+    rationale: 组件文件只有两个引用方（main.tsx 与自身测试），改名面最小；shell.ts 是被 Shell.tsx 与 shell.test.ts 共用的视图模型模块，现有待办与文档都按 shell.ts 指称，保持其路径稳定。导出名保持 Shell、shellControl 不变，使 diff 只有文件名与 4 行 import 说明符，符合 L1「不改接口、约 50 行内」的边界。
+  guard-as-scanner-plus-test:
+    decision: 守卫做成「纯模块 + 命令行入口 + vitest 测试」三合一：findImportCaseCollisions 可被测试与普通 node 直接 import，命令行形态作为可判真伪的复现与验证命令。
+    rationale: 缺陷的根因是本地回归没有能力表达「文件系统大小写敏感性」这一维度：测试文件随 npm run test:coverage 进入 config.yaml 的完整回归命令，每次 change 都会跑；命令行形态让验证命令在改名前退出 1（恰 4 处）、改名后退出 0，两头都可判定。夹具用例保证守卫本身的检出能力被独立验证，不会因为仓库恰好干净而变成空断言。
+alternatives:
+  - option: 把 shell.ts 改名为 shell-model.ts，保留 Shell.tsx。
+    reason: shell.ts 是共用模块，改名牵动 Shell.tsx 与 shell.test.ts 两处 import 以及既有待办、文档对它的指称；而组件文件只有两个引用方。选影响面更小的一方。
+risks:
+  - 改名后若遗漏任何一处 './Shell' 说明符，Linux 构建与回归会立即失败（文件不存在），不会静默；反之若未来再出现同基名仅大小写不同的文件，守卫测试会让完整回归失败并指出两种文件系统各自解析到的文件。
