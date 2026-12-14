@@ -1,6 +1,6 @@
 // diagserve — dsh-anywhere 专用诊断接收服务与查询 CLI（纯标准库单文件二进制）。
 //
-// 仅接收 dsh_android / dsh_desktop 两平台脱敏诊断报告，监听本机 loopback 端口并由
+// 仅接收 dsh_android / dsh_desktop / dsh_office 平台脱敏诊断报告，监听本机 loopback 端口并由
 // tailscale serve 在 tailnet 边界终结 HTTPS；不做应用层鉴权，诊断数据不进入任何导出或备份。
 package main
 
@@ -58,11 +58,11 @@ const serveUsage = `diagserve serve — 启动本机诊断接收与应用更新�
 const listUsage = `diagserve list — 列出聚合 issue
 
 用法:
-  diagserve list [--status open|resolved|all] [--platform dsh_android|dsh_desktop|all] [--cursor <cursor>] [--limit <n>] [--server <url> | --store <path>] [--json]
+  diagserve list [--status open|resolved|all] [--platform dsh_android|dsh_desktop|dsh_office|all] [--cursor <cursor>] [--limit <n>] [--server <url> | --store <path>] [--json]
 
 参数:
   --status      状态筛选：open、resolved 或 all（默认 all）
-  --platform    平台筛选：dsh_android、dsh_desktop 或 all（默认 all）
+  --platform    平台筛选：dsh_android、dsh_desktop、dsh_office 或 all（默认 all）
   --cursor      分页游标
   --limit       每页条数（1..200；不传 --limit 与 --cursor 时自动翻页返回全量，仅单页分页默认 50）
   --server      已运行 serve 的本机基地址（默认 $DIAGSERVE_URL 或 http://127.0.0.1:18791）

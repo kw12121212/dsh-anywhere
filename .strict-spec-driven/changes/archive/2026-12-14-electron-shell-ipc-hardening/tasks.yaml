@@ -1,0 +1,16 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-shell-ipc-hardening
+sections:
+  Implementation:
+    t1-ipc-and-set-main:
+      text: 收敛 pixel-ipc.ts validCall 拒绝 state/hello，经 ConnectionSnapshot 透出只读 capabilities 供 Shell.tsx 读取（移除 call(hello)），并修复 ManageBotsPanel.tsx + i18n.ts set-main 确认框点名现任 Main Bot 与 replace 语义，补齐对应单测
+      status: complete
+      command: npx vitest run src/main/pixel-ipc.test.ts src/main/dsbot/connection.test.ts src/renderer/pixel/Shell.test.tsx src/renderer/pixel/ManageBotsPanel.test.tsx && git diff --name-only src/preload/pixel.ts | wc -l | grep -qx 0
+  Verification:
+    t2-regression-verify:
+      text: 在 worktree 跑完整回归并确认 strict-spec-cli verify electron-shell-ipc-hardening 通过，仅暂存本 change 文件提交
+      status: complete
+      command: strict-spec-cli verify electron-shell-ipc-hardening

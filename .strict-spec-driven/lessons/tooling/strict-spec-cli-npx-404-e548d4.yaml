@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: strict-spec-cli-npx-404-e548d4
+  title: strict-spec-cli 只能直接调用全局可执行：经 npx 调用会 404 且参数在换行处被截断
+category: tooling
+status: active
+created_at: '2026-12-10T12:09:47.157Z'
+updated_at: '2026-12-10T12:09:47.157Z'
+context: pixel-scene-spec 在 Windows Git Bash 会话里生成与维护 strict 工件（generate、config-edit、verify、evidence-run、lesson-create）
+observation: 用 npx strict-spec-cli 调用时命令以 404 失败（该包不在 npm registry），同一参数改用全局可执行的 strict-spec-cli 立即成功；另有一次经 npx 传含换行的长文本参数时换行之后的内容被静默丢弃而命令仍报成功。
+takeaway: 本仓库的 strict-spec-cli 只以全局可执行形式安装，一律直接写 strict-spec-cli，不要加 npx 前缀；给 CLI 传长文本参数保持单行，写完回到文件里确认内容确实落盘，不要以命令成功退出为准。
+applies_when: 在 strict-spec-driven 仓库里调用 strict-spec-cli 子命令，或需要给 CLI 传多行自由文本参数时。
+occurrences:
+  - origin: pixel-scene-spec
+    date: '2026-12-10'
+    evidence: 2026-12-10 npx strict-spec-cli 报 404 not found；改用全局 strict-spec-cli 后 generate、config-edit、verify、evidence-run、lesson-create 全部正常。

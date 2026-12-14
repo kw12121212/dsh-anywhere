@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-pixel-retire
+  status: proposed
+  lane: full
+summary:
+  what:
+    - Windows 原生端整体下线像素办公室：删除设置页的像素办公室开关、主窗口的像素面板与入口接线、windows/App 的像素 UI（PixelOfficePanel、PixelSceneCanvas、PixelChatView），以及 Dsh.App.csproj 中把 assets/pixel 资源带入构建与 publish 输出的 Content 项；Windows 原生只保留经典界面且不提供切换
+    - 删除 windows/Core 中只服务像素办公室的代码与测试：Pixel* 场景逻辑 8 个文件与 Pixel* 测试 5 个文件；windows-pixel-chat-core 下沉的组件中经典界面不调用的部分（ChatSend 与 DshUnary、ChatCommands、RoomSync、ChatOutboxRules.LatestSessionItems、ChatRender.LatestSessionSeqs、Outbox 的 requestId、RoomChat 的 tip 增量与 failed 详情后缀、控制器的带 requestId 发送、群文字 session/prompt 与 tip 刷新及 feed 的 room 信号转发、UnifiedComposerControl.SetInputName）一并删除；经典界面在用的 ChatOutboxRules 对账函数及其测试保留并迁出像素测试文件
+    - NativePrefs 移除 pixelOfficeEnabled 偏好项：读取已存旧值时无害忽略、不影响其余偏好，下次保存不再写出该键
+    - 规格退役：specs/windows-app.yaml 退役 windows-pixel-office-shell、windows-pixel-office-command-map、windows-pixel-chat-core，并从 windows-commands-a11y-and-l10n、windows-design-tokens-and-team-palette、windows-chat-status-bars 撤回由 pixel-specs-and-tech 追加的像素条款与像素场景；tech/windows-client.yaml 退役 pixel-assets-bundled-as-content、pixel-scene-logic-in-windows-core、pixel-bitmap-direct-render、pixel-panel-activation-and-refit、pixel-chat-shares-chat-core、pixel-chat-skin-no-font-assets，把 winui-pixel-shell-widget-rules 与 pixel-panel-bool-wrapper-named-apart 改写为对经典界面仍适用的通用 WinUI 规则，source-pinned-app-wiring 的举证改指向保留的源码测试；场景 scenes/windows/windows-pixel-office.yaml 整份删除；docs/pixel-office-must-disposition.md 同步删去三条已退役 MUST 的表行并更新计数
+  why:
+    - 2026-12-12 需求方改向：像素办公室合并到 Electron 像素版（DSH Office），Windows 与 macOS 原生只保留经典界面；pixel-retarget-specs 已归档，milestone windows-pixel-office 的 intake 已确认 Windows 已落地的像素代码整体下线删除、在 pixel-retarget-specs 归档后立即执行
+    - Windows 像素代码在 1.17.0 发版之后才合入、从未发给用户（无任何 tag 包含 ef37f0b），下线无用户影响、不需要迁移提示；保留它会在 Windows 代码库与回归里留第二份不再交付的场景实现，并让规格继续约束一个已取消的界面
+scope:
+  in:
+    - windows/App：PixelOfficePanel.xaml 与 .cs、PixelSceneCanvas.cs、PixelChatView.xaml 与 .cs 删除；MainWindow.xaml 与 .xaml.cs 删除像素办公室开关、PixelOffice 面板与全部像素路由；Dsh.App.csproj 删除像素资源 Content 项；UnifiedComposerControl 删除只供像素聊天面板使用的 SetInputName
+    - windows/Core：删除 PixelAtlas、PixelOverview、PixelRoomLayout、PixelScene、PixelSceneRenderer、PixelSceneSpec、PixelShell、PixelView 与 ChatSend、ChatCommands、RoomSync；RoomChat、Outbox、ChatRender、ChatOutboxRules、WindowsSessionController、NativePrefs 中只服务像素面板的成员删除
+    - windows/Core/Dsh.Core.Tests：删除 PixelAtlasTests、PixelRenderTests、PixelSceneTests、PixelShellTests、PixelChatCoreTests；其中覆盖经典界面在用逻辑的用例（ChatOutboxRules 对账三例、九种轮次事件系统行、earlier 游标）迁入新文件 ChatOutboxRulesTests.cs；新增旧偏好无害忽略的用例与扫描 windows/App 源码的同名重载用例
+    - 规格与标准：specs/windows-app.yaml、tech/windows-client.yaml 的 delta 退役与改写；scenes/windows/windows-pixel-office.yaml 经 scene-edit --delete 删除（删除前备份到 /tmp）；docs/pixel-office-must-disposition.md 同步更新
+  out:
+    - Electron 端 src/、Android 端与 macOS 端的任何改动
+    - Windows 原生经典界面的新功能或行为变更；ChatCache 内部改用 ChatStateCache 的重构、主窗口持有并共享发送箱、经典视图调用 ChatOutboxRules 等经典界面在用的改动保持原样
+    - PixelTokens 常量与 DesignTokensTests 对 tokens.json pixel 段的锁定（tech/design-tokens 的 design-tokens-single-source 要求三端 Core 都锁定 pixel 段，与 macOS 原生的做法一致）
+    - assets/pixel、testdata/pixel-office 与 scripts/pixel-*.mts 等跨端像素资源与校验（Electron 与 Android 继续使用）；tech/pixel-office-exceptions 中「由 windows-pixel-retire 退役」的落点说明；.strict-spec-driven/lessons 里以 Windows 像素代码为出处的历史经验条目
+unchanged_behavior:
+  - 经典聊天视图的发送、发送中、已发送等待确认、未发送与点按重试、离线排队与联网补发、对账与去重行为按 windows-app 既有需求不变（windows-bot-chat-outbox-retry、windows-offline-send-queue 等）
+  - 经典界面的快捷键与命令（Ctrl+K、Ctrl+B、Ctrl+I、Ctrl+1、Ctrl+Up/Down、Ctrl+N、Ctrl+L、Esc、Ctrl+/ 一览）、详情面板按钮文案、设置页其余开关与偏好持久化不变
+  - 群聊轮次事件系统行的经典文案逐字不变（经典界面从未带 failed 详情后缀）；windows-app 其余需求与场景不变
+  - prefs.json 里除 pixelOfficeEnabled 外的偏好读写不变；含旧 pixelOfficeEnabled 值的偏好文件照常读取、不导致启动失败
+  - dotnet test windows/Core 中非像素测试全部保留并通过；完整项目回归命令不变且通过
+roadmap:
+  milestone: windows-pixel-office
+  planned_change: windows-pixel-retire

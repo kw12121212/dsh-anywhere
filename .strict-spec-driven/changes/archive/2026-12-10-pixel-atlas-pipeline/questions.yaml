@@ -1,0 +1,14 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-atlas-pipeline
+open: []
+resolved:
+  - id: status-icon-colors
+    question: 设计要求 7 个状态图标，但 tokens.pixel.character.status 只有 5 个键：暂停与掉线的颜色从哪里来？
+    context: '影响：设计文档 §7.1 与 §5.2 要求状态图标为工作中、等待、暂停、异常、空闲、掉线、完成共 7 个，且须形状加颜色双重区分并带可读名称；pixel-tokens 已归档并锁定的 tokens.pixel.character.status 只有 idle、working、waiting、error、done 五个键（#8a8f98、#2f7de1、#e8a33d、#d94a4a、#4caf50），scene.outline.ink 为 #26262e。缺的是暂停与掉线两个颜色。选项 A（推荐）：本变更扩展 tokens.pixel.character.status 增加 paused 与 offline 两个键，7 个图标各配独立颜色，真正满足形状加颜色双重区分；代价是解除本变更已声明的「tokens.json 只读」，并同步 scripts/pixel-tokens.mts 的 STATUS_KEYS、其单测与三端 core 常量及单测（都是机械改动；场景色板仍是 16 色，不触碰 32 色上限，character 由 10 色增至 12 色，pixel 段合计由 36 增至 38）。选项 B：复用现有 5 色加描边色（暂停借 waiting、掉线借 outline.ink），本变更不改 tokens.json；代价是 7 个图标里有两对同色，颜色不再独立区分，只能靠形状区分，削弱无障碍要求的双重区分。选项 C：由生成脚本像主色三阶那样派生两个新色写入帧清单，不改 tokens.pixel；代价是状态色出现第二个来源，与 design-tokens-single-source 的单一真相源要求冲突。'
+    answer: '需求方 2026-12-10 拍板：选项 A，扩展 tokens.pixel.character.status 增加 paused 与 offline 两个键，7 个状态图标各配独立颜色，真正满足形状加颜色双重区分。色值定稿为 paused #7a5cc4（紫，与 waiting 的橙、error 的红、working 的蓝、done 的绿、idle 的灰都不同）、offline #4a4f58（深灰，承接状态机里掉线置灰的表现，比 idle 的 #8a8f98 明显更深，形状仍与空闲图标不同）。代价是本变更解除原定的 tokens.json 只读：须同步 scripts/pixel-tokens.mts 的 STATUS_KEYS、scripts/pixel-tokens.test.mts 与三端 core 常量及单测；场景色板仍为 16 色，不触碰 32 色上限，character 由 10 色增至 12 色，pixel 段合计由 36 增至 38。'
+    status: resolved
+    kind: technical
+    answered_by: human

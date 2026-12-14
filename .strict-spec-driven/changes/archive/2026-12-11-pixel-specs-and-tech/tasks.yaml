@@ -1,0 +1,51 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-specs-and-tech
+sections:
+  Implementation:
+    disposition-table:
+      text: 产出 docs/pixel-office-must-disposition.md：把 specs/windows-app.yaml、specs/macos-app.yaml 与 specs/android-dsbot.yaml 的全部 MUST（共 188 条）逐条登记为保留、等价替代或显式豁免，与 Windows 行为基线冲突的条目单独标记；每条显式豁免与冲突写明原规格 delta 的落点，判定依据为设计文档 §1、§3.2、§3.3 与需求方已确认的规则 已落档 docs/pixel-office-must-disposition.md：三份规格共 188 条 MUST 逐条登记，保留 113、等价替代 61、显式豁免 13、冲突 1；13 条豁免与 1 条冲突都写明原规格 MODIFIED delta 的落点。处置口径：两套界面共享的实现记为保留，管理类入口迁到等价入口的记为等价替代；Agent 相关三条（windows-agents-management、macos-dsh-agent、dsh-agent）按需求方「全量对等、漏项不作豁免」的规则登记为等价替代，设计文档与路线图未单列 Agent，已在汇报中单列待需求方确认。
+      status: complete
+    spike-probes:
+      text: 新增 android/core/src/spike 下的 ProbesPixelOffice 探针组并在 SpikeMain 注册：未登记端点的错误形态与只读形态、三端经典界面现行请求体是否被拒、二进制上传路由经 dsh 的可达性；全部只读或写入前被拒，遇到意外成功一律判失败 新增 android/core/src/spike/kotlin/work/keepwriting/core/spike/ProbesPixelOffice.kt 并在 SpikeMain.kt 的 5aj 段注册：27 项检查覆盖 side-* 与 btw-delete 的参数校验和不存在 id 的错误形态、三端现行请求体是否被拒、bot-open-part 与 bot-new-part、run-stats、room-progress、exchange 与 exchange-text、goal-draft 与 goal-control、二进制上传路由与 state.readOnly 形态；写端点只用不存在的 id 或无效参数，意外成功判 FAIL。
+      status: complete
+    run-readonly-spike:
+      text: 在 WSL 用 dsh-url 取得的目标对真实 dsh 运行 runSpike（不开 DSH_SPIKE_SEND、不落 dump），输出过滤掉含真实主机的行后存入变更的证据目录；token、cookie 与真实 harness 地址不写入任何文件 在 WSL 对真实 dsh 运行 runSpike（未开 DSH_SPIKE_SEND、未开 dump）：SPIKE PASS，142 PASS / 0 FAIL / 154 INFO，DS-Bot 0.4.7、dsh 0.2.2-rc.3，新增探针 25 PASS / 2 INFO。目标为 dsh-url 给出的 tailnet 地址，URL、Host 头与 TLS 校验与真实客户端一致；WSL 的系统解析器未指向 MagicDNS，主机名只在探针 JVM 内用 jdk.net.hosts.file 解析。输出掩码主机名后存 evidence/after/spike-pixel-office.log，日志里没有主机名、token 或 tailnet 地址。
+      status: complete
+    findings-and-registration:
+      text: FINDINGS.md 新增小节登记本次实测与源码核对；tech/dsbot-api 以 ADDED 规则补登记 side-new、side-ask、side-cancel、side-close、btw-delete、bot-open-part、bot-new-part、run-stats、room-progress、exchange、exchange-text、goal-draft、goal-control 与沙箱 HTML 卡的数据来源以及只读 spike 的连接层结论；pixel-endpoints 登记三端经典界面现行请求体的已知缺口 FINDINGS.md 新增 §62（实测与源码核对分列）；tech/dsbot-api 新增 4 条 ADDED 规则：side-chat-and-btw-endpoints、chat-stats-exchange-and-goal-endpoints、sandbox-html-card-source、pixel-office-connection-probes-047；pixel-endpoints 新增 unregistered-endpoints-divergences，登记三端经典界面现行请求体与登记形态不一致的已知缺口。
+      status: complete
+    sync-points-check:
+      text: 核对完整回归命令的同步点：config.yaml 的命令字面量、AGENTS.md 副本与 tech/ci-regression.yaml 的登记一致，README.md 现无命令副本；结论记入设计 核对结果：config.yaml 回归命令尾部含四段像素校验；AGENTS.md 副本与之逐字一致（scripts/workflows.test.mts 27 项通过）；tech/ci-regression.yaml 由本变更新增 pixel-validations-in-regression 登记。README.md 现无回归命令副本（检索 npm run test:coverage 为 0 处），不新增，已记为设计决策 sync-points-recorded。
+      status: complete
+  Testing:
+    spike-compiles:
+      text: spike 源集可编译（不连真实 dsh） android/gradlew -p android/core compileSpikeKotlin --offline：BUILD SUCCESSFUL（Windows 宿主，JDK 25），证据 evidence/after/spike-compile.log。
+      status: complete
+      command: android/gradlew -p android/core compileSpikeKotlin
+    android-core-tests:
+      text: 新增探针不影响 android/core 的主代码与单测 android/gradlew -p android/core test --offline：BUILD SUCCESSFUL（Windows 宿主），证据 evidence/after/android-core-test.log。
+      status: complete
+      command: android/gradlew -p android/core test
+    pixel-validations:
+      text: ci-regression 新规则引用的四段像素校验在当前命令下全部通过 四段校验全部通过（像素令牌、像素图集、场景规格与夹具、原型图）。在 WSL 克隆（同一提交 9afc2e8，scripts 未改）运行：Windows 侧 node_modules 缺 win32 的 sharp 二进制，需先 npm ci 才能在 Windows 运行。证据 evidence/after/pixel-validations.log。
+      status: complete
+      command: node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts
+    workflows-test:
+      text: 回归命令副本与 config.yaml 逐字一致的既有断言仍然通过 npx vitest run scripts/workflows.test.mts：1 个文件 27 项测试通过。在 WSL 克隆运行（Windows 侧 node_modules 缺 vitest 可执行文件），证据 evidence/after/workflows-test.log。
+      status: complete
+      command: npx vitest run scripts/workflows.test.mts
+  Verification:
+    disposition-table-audit:
+      text: 处置表逐条核对：三份规格的每条 MUST 恰有一行、每条显式豁免与冲突行都能在本变更的原规格 delta 里找到落点，判定与设计文档一致 脚本核对通过：三份规格 MUST 49 + 42 + 97 = 188 条各恰有一行；13 条显式豁免与 1 条冲突都能在本变更对应规格的 MODIFIED delta 里找到，14 条 MODIFIED delta 也都是豁免或冲突行。证据 evidence/after/disposition-table-audit.log。
+      status: complete
+    cli-verify:
+      text: strict-spec 校验通过 strict-spec verify pixel-specs-and-tech：除任务完成状态外无诊断（规格、场景、tech 的结构与引用校验全部通过）；本任务记为完成时仅剩 full-regression 待完成。
+      status: complete
+      command: node C:/Users/wx766/AppData/Roaming/npm/node_modules/strict-spec-driven/dist/scripts/strict-spec-driven.js verify pixel-specs-and-tech
+    full-regression:
+      text: 完整回归命令在最终状态上通过 在 WSL 原生克隆上对本变更的最终工作区状态（补丁 31 个文件：变更目录、探针与 FINDINGS、处置表、教训）执行 config.yaml 的完整回归命令原文：REGRESSION_EXIT=0（02:17:54–02:19:49）——Vitest 40 个文件 582 项通过、行覆盖率 90.91%、e2e 42 通过 2 跳过、Android core BUILD SUCCESSFUL、Dsh.Core 229 项通过、Swift 403 项通过、Go diagfix 与 diagserve 通过、四段像素校验通过；结束后克隆恢复干净。日志 evidence/after/full-regression.log；评审修正前工作区状态的另一次通过记录见 evidence/after/full-regression-run1.log。Windows 侧 node_modules 缺 win32 的 sharp 与 vitest 可执行文件，所以在 WSL 克隆运行。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts

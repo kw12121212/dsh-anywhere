@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-scene-core
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 以 Vitest 读取 testdata/pixel-office/ 输入夹具做测试：golden 断言输出与已固定的可手算期望快照（expected/home-resolution.json 与 expected/simple-packing.json）规范化后逐项一致；断言 atlas.bin 与 frames.json 的读取结果与 scripts/pixel-atlas.mts 的校验口径一致（帧数、尺寸、颜色属于调色板）
+    - 在 src/main/scene/ 新建不依赖 DOM、Electron API 与 node 模块的 TS 场景纯逻辑目录（落点遵守 tech/electron-layout-security 的 electron-project-layout；主进程与渲染页都可引用），作为 Electron 像素版场景逻辑的参考实现：场景模型（楼层等于 state.sections 分组、房间等于 state.rooms 群、未归组与不属于任何群的 Bot 进开放工位区、家的判定、DSH Agent 记入独立 agents 数组）、房间装箱布局（按场景规格的处理顺序与平局打破）、状态到表现映射、外观派生（bot.color 映射 tokens.pixel 小人主色、botId 稳定哈希定发型肤色体型、role 与 capabilities 定服装道具、mainBotIds 专属造型）、调色板索引原始位图与帧清单直读、tokens.pixel 强类型常量；全部规格参数与规则 id 从 testdata/pixel-office/scene-spec.json 读取，不硬编码
+  why:
+    - 里程碑 electron-office-foundation 规定场景参考实现与完整 golden 冻结方由 Electron TS 承担（planned change electron-office-scene-core）；连接层 electron-office-connect 已归档，本变更是只读骨架 electron-office-readonly-shell 与走动串门 electron-office-walk 的前置依赖
+    - tech/pixel-scene 的 scene-reference-impl-electron 规定参考实现必须落在 src/ 下不依赖 DOM 与 Electron API 的 TS 纯逻辑、由 Vitest 覆盖并计入 80% 行覆盖率门槛，本变更是该规则的落地
+scope:
+  in:
+    - src/main/scene/ 场景模型：楼层、房间、开放工位区、家的判定、Bot 与 DSH Agent 建模（Agent 记入独立 agents 数组、坐在开放工位区 Bot 之后的工位、不走动、状态只分工作中与空闲，规则按 scene-spec 的 model-agent-sprite、model-agent-appearance、layout-agent-seat、states-agent、states-scene-agent-shape）
+    - src/main/scene/ 房间装箱布局（layout-room-size、layout-room-order、layout-row-packing、layout-row-height、layout-door、layout-corridor、layout-seat-assignment、layout-open-floor、layout-floor-bounds、layout-visitor-seats）与状态到表现映射
+    - src/main/scene/ 外观派生与 tokens.pixel 强类型常量及逐项锁定单测（色值从 testdata/design/tokens.json 的 pixel 段解析）
+    - src/main/scene/ 调色板索引原始位图（assets/pixel/generated/atlas.bin，每像素 1 字节）与帧清单（assets/pixel/generated/frames.json）直读，不解码 PNG
+    - Vitest 测试：golden（home-resolution、simple-packing）、规则夹具单测（agent-sprite、degrade-missing-fields、main-bot-outfit、over-12-rooms 的结构断言）、atlas 与 frames 读取一致性断言；全部计入 80% 行覆盖率门槛
+    - 完整回归（config.yaml 的 review_evidence.project_regression.command）通过
+  out:
+    - 不接 UI、不连远端、不建渲染入口与 IPC（electron-office-readonly-shell 承接）
+    - 寻路、走动串门与完整期望快照集冻结（electron-office-walk 承接；expected/shortest-path.json 不在本变更断言范围）
+    - 不改场景规格 JSON、像素资源定义与图集生成脚本（沿用 pixel-office-assets 产出）
+    - 不改主规格；tech 标准只在归档时经 delta tech 向 pixel-scene 追加一条 SHOULD 规则 scene-supported-values-asserted（归档前技术标准同步得出：场景逻辑对枚举类规格参数的取值做相等断言），不改其余 tech 标准
+unchanged_behavior:
+  - 打包产物的默认入口与应用身份不变（不触碰 electron 打包与入口门控）
+  - 既有校验脚本（scripts/pixel-scene.mts、scripts/pixel-atlas.mts、scripts/pixel-tokens.mts 等）行为不变
+  - 既有 src/ 代码与既有测试不变（本变更只新增文件）
+roadmap:
+  milestone: electron-office-foundation
+  planned_change: electron-office-scene-core

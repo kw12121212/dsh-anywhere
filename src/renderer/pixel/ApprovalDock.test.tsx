@@ -1,0 +1,468 @@
+// @vitest-environment happy-dom
+import { render } from 'preact'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ApprovalDock } from './ApprovalDock'
+import { buildControlModel, buildDockModel } from './approvals'
+
+const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10))
+
+type Call = { endpoint: string; payload: Record<string, unknown> }
+
+function mockPixel(override?: (endpoint: string) => unknown): Call[] {
+  const calls: Call[] = []
+  ;(window as { dshPixel?: unknown }).dshPixel = {
+    call: vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      calls.push({ endpoint, payload })
+      if (override !== undefined) {
+        const forced = override(endpoint)
+        if (forced !== undefined) return forced
+      }
+      return { ok: true, value: true }
+    })
+  }
+  return calls
+}
+
+// 夹具的键取自 tech/dsbot-api.yaml 的登记；now 固定让 deadlineAt=1000 的提问已到期。
+const NOW = 5000
+const team = {
+  bots: [
+    { id: 'bot-1', name: 'Coder', sessionId: 'sess-1', parts: ['sess-1'], latestTurn: 3, failures: { 'sess-1': { turn: 5, code: 'CONTEXT_WINDOW_EXCEEDED' } } },
+    { id: 'bot-2', name: 'Writer', sessionId: 'sess-2', blocked: { code: 'QUOTA' } },
+    { id: 'bot-3', name: 'Lost', sessionId: 'sess-3', sessionMissing: 'sess-3' }
+  ],
+  rooms: [{ id: 'room-1', name: 'Ops', members: ['bot-1', 'bot-2'], idlePaused: { limit: 3, count: 3 } }],
+  work: {
+    approvals: [
+      { id: 'ap-1', sessionId: 'sess-1', botId: 'bot-1', roomId: 'room-1', taskTitle: 'Build', tool: 'bash', reason: 'run tests', answerable: true },
+      { id: 'ap-ro', sessionId: 'sess-1', botId: 'bot-1', tool: 'bash', reason: 'rm build', answerable: true, review: { status: 'reviewing' } },
+      { id: 'ap-na', sessionId: 'sess-1', botId: 'bot-1', tool: 'bash', reason: 'auto', answerable: false }
+    ],
+    bots: { 'bot-1': { since: 1, tool: 'bash', roomId: 'room-1' } },
+    rooms: { 'room-1': [{ botId: 'bot-1', tool: 'bash' }] },
+    paused: [{ id: 'pw-1', from: 'bot-2', fromName: 'Writer', to: 'bot-1', toName: 'Coder', reason: 'needs review', kind: 'handoff', goal: 'Ship v1', roomId: 'room-1', at: 1 }]
+  },
+  userQuestions: [
+    {
+      id: 'uq-1',
+      sessionId: 'sess-1',
+      kind: 'question',
+      mode: 'blocking',
+      at: 1,
+      questions: [{ id: 'qq-1', question: 'Deploy now?', options: [{ label: 'Yes' }, { label: 'No' }], multiSelect: false }]
+    },
+    { id: 'uq-2', sessionId: 'sess-2', kind: 'plan-review', mode: 'continued', timed: true, deadlineAt: 1000, at: 2, questions: [{ id: 'qq-2', question: 'Review?' }] },
+    { id: 'uq-3', sessionId: 'sess-2', kind: 'question', mode: 'continued', at: 3, questions: [{ id: 'qq-3', question: 'A?' }, { id: 'qq-4', question: 'B?' }] }
+  ],
+  secretRequests: {
+    'bot-1': [
+      { id: 'sec-vault', sessionId: 'sess-1', name: 'API_TOKEN', purpose: 'Auth', kind: 'fill', status: 'pending', askedAt: 1 },
+      { id: 'sec-ref', sessionId: 'sess-1', name: 'TLS_CERT', purpose: 'Cert', kind: 'fill', status: 'pending', askedAt: 2, delivery: 'ref' },
+      { id: 'sec-file', sessionId: 'sess-1', name: 'PEM_KEY', purpose: 'Key', kind: 'fill', status: 'pending', askedAt: 3, delivery: 'file' },
+      { id: 'sec-allow', sessionId: 'sess-1', name: 'GITHUB_TOKEN', purpose: 'Read', kind: 'allow', status: 'pending', askedAt: 4 },
+      { id: 'sec-ext', sessionId: 'sess-1', name: 'OP_VAULT', purpose: 'Vault', kind: 'external', status: 'pending', askedAt: 5 }
+    ]
+  },
+  computerLive: {
+    asks: { 'ask-1': { id: 'ask-1', botId: 'bot-2', sessionId: 'sess-2', appName: 'Terminal', at: 1, roomId: 'room-1' } },
+    bots: { 'bot-2': { state: 'waiting', app: 'Terminal', waitingFor: 'ask-1', steps: [] }, 'bot-1': { state: 'bot' } }
+  },
+  connectorRequests: { 'bot-2': [{ id: 'con-1', sessionId: 'sess-2', connectorId: 'github', name: 'GitHub', purpose: 'Issues', status: 'pending', askedAt: 1 }] },
+  learning: {
+    'bot-1': [
+      { id: 'lr-1', action: 'add', name: 'lint-rule', description: 'Run lint', content: '---', why: 'Style' },
+      { id: 'lr-2', path: 'AGENTS.md', edits: [{ op: 'replace', old: 'a', text: 'b', why: 'Docs' }] }
+    ]
+  },
+  mailRequests: {
+    'bot-2': [
+      { id: 'ml-1', sessionId: 'sess-2', account: 'ops@corp.test', to: 'ops@example.com', cc: [], bcc: [], subject: 'Report', body: 'hi', attachments: [], attachmentDetails: [], status: 'pending', askedAt: 1 },
+      { id: 'ml-2', sessionId: 'sess-2', account: 'ops@corp.test', to: 'ops@example.com', subject: 'Sent', body: 'x', attachments: [], status: 'sent', askedAt: 2 }
+    ]
+  }
+}
+
+const roomTarget = { kind: 'room' as const, id: 'room-1' }
+const botTarget = { kind: 'bot' as const, id: 'bot-1' }
+const botNames = new Map([
+  ['bot-1', 'Coder'],
+  ['bot-2', 'Writer'],
+  ['bot-3', 'Lost']
+])
+const sessionNames = new Map([
+  ['sess-1', 'Coder'],
+  ['sess-2', 'Writer'],
+  ['sess-3', 'Lost']
+])
+
+function mount(options: { lang?: 'zh' | 'en'; readOnly?: boolean; target?: typeof roomTarget | typeof botTarget | null; team?: unknown } = {}): void {
+  const source = options.team === undefined ? team : options.team
+  render(
+    <ApprovalDock
+      lang={options.lang ?? 'en'}
+      readOnly={options.readOnly ?? false}
+      model={buildDockModel(source, NOW)}
+      control={options.target === undefined ? buildControlModel(source, roomTarget) : options.target === null ? null : buildControlModel(source, options.target)}
+      target={options.target === undefined ? roomTarget : options.target}
+      botNames={botNames}
+      sessionNames={sessionNames}
+    />,
+    document.body
+  )
+}
+
+const q = (testid: string): HTMLElement => {
+  const el = document.body.querySelector(`[data-testid="${testid}"]`)
+  if (el === null) throw new Error(`missing ${testid}`)
+  return el as HTMLElement
+}
+const maybe = (testid: string): Element | null => document.body.querySelector(`[data-testid="${testid}"]`)
+
+afterEach(() => {
+  render(null, document.body)
+  document.body.innerHTML = ''
+  delete (window as { dshPixel?: unknown }).dshPixel
+})
+
+describe('ApprovalDock > 工具审批（live work.approvals[]）', () => {
+  it('作答 approval-answer {id, choice}；reviewing 与 answerable=false 的卡片没有按钮', async () => {
+    const calls = mockPixel()
+    mount()
+    expect(q('approval-who-ap-1').textContent).toBe('Coder')
+    ;(q('approval-allow-ap-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('approval-reject-ap-1') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'approval-answer', payload: { id: 'ap-1', choice: 'allow' } },
+      { endpoint: 'approval-answer', payload: { id: 'ap-1', choice: 'reject' } }
+    ])
+    expect(q('approval-reviewing-ap-ro').textContent).toBe('Reviewing')
+    expect(maybe('approval-allow-ap-ro')).toBeNull()
+    expect(maybe('approval-allow-ap-na')).toBeNull()
+    expect(q('approval-done-list').textContent).toContain('run tests')
+  })
+})
+
+describe('ApprovalDock > DSH 原生提问（userQuestions[].questions[]）', () => {
+  it('选完再提交 session-question-answer {sessionId, requestId, answers}（嵌套对象原样）；仅 blocking 可忽略', async () => {
+    const calls = mockPixel()
+    mount()
+    expect(q('question-who-uq-1').textContent).toBe('Coder')
+    const submit = q('question-submit-uq-1') as HTMLButtonElement
+    expect(submit.disabled).toBe(true)
+    ;(q('question-opt-uq-1-qq-1-Yes') as HTMLButtonElement).click()
+    await flush()
+    expect(q('question-opt-uq-1-qq-1-Yes').getAttribute('aria-pressed')).toBe('true')
+    expect(submit.disabled).toBe(false)
+    submit.click()
+    await flush()
+    ;(q('question-dismiss-uq-1') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'session-question-answer', payload: { sessionId: 'sess-1', requestId: 'uq-1', answers: [{ id: 'qq-1', selected: ['Yes'] }] } },
+      { endpoint: 'session-question-dismiss', payload: { sessionId: 'sess-1', requestId: 'uq-1' } }
+    ])
+    // continued 的提问没有忽略按钮
+    expect(maybe('question-dismiss-uq-3')).toBeNull()
+  })
+
+  it('deadlineAt 到期切只读；多问须全部作答才能提交，自由作答进 custom', async () => {
+    const calls = mockPixel()
+    mount()
+    expect(q('question-expired-uq-2').textContent).toBe('Deadline passed (read-only)')
+    expect(maybe('question-submit-uq-2')).toBeNull()
+    const submit = q('question-submit-uq-3') as HTMLButtonElement
+    expect(submit.disabled).toBe(true)
+    const customA = q('question-custom-uq-3-qq-3') as HTMLInputElement
+    customA.value = '  keep A  '
+    customA.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(submit.disabled).toBe(true)
+    const customB = q('question-custom-uq-3-qq-4') as HTMLInputElement
+    customB.value = 'drop B'
+    customB.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    submit.click()
+    await flush()
+    expect(calls).toEqual([
+      {
+        endpoint: 'session-question-answer',
+        payload: { sessionId: 'sess-2', requestId: 'uq-3', answers: [{ id: 'qq-3', selected: [], custom: 'keep A' }, { id: 'qq-4', selected: [], custom: 'drop B' }] }
+      }
+    ])
+  })
+
+  it('远端回 bot/stale 只提示已变化且不重试', async () => {
+    const calls = mockPixel((endpoint) => (endpoint === 'resume-work' ? { ok: false, reason: 'refused', error: 'refused', stale: true } : undefined))
+    mount()
+    ;(q('control-resume-work-pw-1') as HTMLButtonElement).click()
+    await flush()
+    expect(q('approval-notice').textContent).toBe('This item changed; state refreshed')
+    expect(maybe('approval-error')).toBeNull()
+    expect(calls).toHaveLength(1)
+  })
+})
+
+describe('ApprovalDock > 两类提问卡并存（userQuestions 与 state.questions）', () => {
+  it('两键同时存在时两类卡都渲染、各调各的端点；answer-question 的 answer 是嵌套对象 {selected}；imWithheld 只读', async () => {
+    const calls = mockPixel()
+    mount({
+      team: {
+        ...team,
+        questions: {
+          'sess-1': { id: 'lq-1', callId: 'call-a', question: 'Ship the release tonight?', options: [{ label: 'Yes' }, { label: 'No' }], multiSelect: false, askedAt: 1 },
+          'sess-2': { id: 'lq-2', question: 'IM?', options: [{ label: 'Yes' }], multiSelect: false, imWithheld: { reason: 'Handled in Lark' }, askedAt: 2 }
+        }
+      }
+    })
+    // DSH 原生提问卡照常渲染
+    expect(maybe('question-group-uq-1')).not.toBeNull()
+    // Bot ask_user 卡同时渲染，并按会话归属到 Bot
+    expect(q('ask-question-lq-1').textContent).toContain('Ship the release tonight?')
+    expect(q('ask-question-who-lq-1').textContent).toBe('Coder')
+    ;(q('ask-question-opt-lq-1-Yes') as HTMLButtonElement).click()
+    await flush()
+    ;(q('ask-question-dismiss-lq-1') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'answer-question', payload: { sessionId: 'sess-1', questionId: 'lq-1', answer: { selected: ['Yes'] } } },
+      { endpoint: 'dismiss-question', payload: { sessionId: 'sess-1' } }
+    ])
+    expect(q('ask-question-withheld-lq-2').textContent).toContain('Handled in Lark')
+    expect(maybe('ask-question-opt-lq-2-Yes')).toBeNull()
+  })
+
+  it('多选先选后提交 {selected:[…], custom?}；allowCustom 的自由作答进 custom；空选不可提交', async () => {
+    const calls = mockPixel()
+    mount({
+      team: {
+        questions: {
+          'sess-1': { id: 'lq-multi', question: 'Pick extras', detail: 'choose any', options: [{ label: 'A' }, { label: 'B' }], multiSelect: true, allowCustom: true, askedAt: 1 },
+          'sess-2': { id: 'lq-custom', question: 'Where?', options: [{ label: 'Here' }, { label: 'There' }], multiSelect: false, allowCustom: true, askedAt: 2 }
+        }
+      }
+    })
+    expect(q('ask-question-lq-multi').textContent).toContain('choose any')
+    const submitMulti = q('ask-question-submit-lq-multi') as HTMLButtonElement
+    expect(submitMulti.disabled).toBe(true)
+    ;(q('ask-question-opt-lq-multi-B') as HTMLButtonElement).click()
+    ;(q('ask-question-opt-lq-multi-A') as HTMLButtonElement).click()
+    await flush()
+    expect(q('ask-question-opt-lq-multi-A').getAttribute('aria-pressed')).toBe('true')
+    expect(submitMulti.disabled).toBe(false)
+    const customMulti = q('ask-question-custom-lq-multi') as HTMLInputElement
+    customMulti.value = '  also this  '
+    customMulti.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    submitMulti.click()
+    await flush()
+    // 单选 + allowCustom：点选项只选中不提交，要点提交
+    ;(q('ask-question-opt-lq-custom-There') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toHaveLength(1)
+    ;(q('ask-question-submit-lq-custom') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'answer-question', payload: { sessionId: 'sess-1', questionId: 'lq-multi', answer: { selected: ['B', 'A'], custom: 'also this' } } },
+      { endpoint: 'answer-question', payload: { sessionId: 'sess-2', questionId: 'lq-custom', answer: { selected: ['There'] } } }
+    ])
+  })
+})
+
+describe('ApprovalDock > 密钥请求', () => {
+  it('vault 用 password 框；ref 用多行框原样提交不带 scope；file 不足 4 字符不可提交；allow 与 external 不提供值', async () => {
+    const calls = mockPixel()
+    mount()
+    const vault = q('secret-input-sec-vault') as HTMLInputElement
+    expect(vault.type).toBe('password')
+    vault.value = 'sk-super-secret'
+    vault.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(q('secret-submit-sec-vault') as HTMLButtonElement).click()
+    await flush()
+    expect(vault.value).toBe('')
+
+    const ref = q('secret-input-sec-ref') as HTMLTextAreaElement
+    const raw = '  line1\nline2  \n'
+    ref.value = raw
+    ref.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(q('secret-submit-sec-ref') as HTMLButtonElement).click()
+    await flush()
+
+    const file = q('secret-input-sec-file') as HTMLTextAreaElement
+    file.value = 'ab'
+    file.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect((q('secret-submit-sec-file') as HTMLButtonElement).disabled).toBe(true)
+    expect(q('secret-invalid-sec-file').textContent).toBe('Value needs at least 4 characters')
+    file.value = '-----BEGIN KEY-----\n'
+    file.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(q('secret-submit-sec-file') as HTMLButtonElement).click()
+    await flush()
+    ;(q('secret-allow-sec-allow') as HTMLButtonElement).click()
+    await flush()
+    expect(maybe('secret-input-sec-ext')).toBeNull()
+    expect(maybe('secret-input-sec-allow')).toBeNull()
+    ;(q('secret-allow-sec-ext') as HTMLButtonElement).click()
+    await flush()
+    ;(q('secret-cancel-sec-ext') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'secret-set', payload: { requestId: 'sec-vault', value: 'sk-super-secret' } },
+      { endpoint: 'secret-set', payload: { requestId: 'sec-ref', value: raw } },
+      { endpoint: 'secret-set', payload: { requestId: 'sec-file', value: '-----BEGIN KEY-----\n' } },
+      { endpoint: 'secret-allow', payload: { requestId: 'sec-allow' } },
+      { endpoint: 'secret-allow', payload: { requestId: 'sec-ext' } },
+      { endpoint: 'secret-cancel', payload: { requestId: 'sec-ext' } }
+    ])
+    for (const call of calls) expect('scope' in call.payload).toBe(false)
+  })
+
+  it('提交失败时错误文案不回显密钥值', async () => {
+    mockPixel((endpoint) => (endpoint === 'secret-set' ? { ok: false, reason: 'refused', error: 'echoed sk-super-secret' } : undefined))
+    mount()
+    const vault = q('secret-input-sec-vault') as HTMLInputElement
+    vault.value = 'sk-super-secret'
+    vault.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(q('secret-submit-sec-vault') as HTMLButtonElement).click()
+    await flush()
+    expect(q('approval-error').textContent).toBe('Request refused by remote')
+  })
+})
+
+describe('ApprovalDock > 管控（停止/暂停按是否有工作门控）', () => {
+  it('群内：停止群、按成员停止（带当前群真实 id）、恢复群接力、继续/取消暂停的工作', async () => {
+    const calls = mockPixel()
+    mount()
+    ;(q('control-stop-room') as HTMLButtonElement).click()
+    await flush()
+    ;(q('control-stop-member-bot-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('control-resume-room-pause') as HTMLButtonElement).click()
+    await flush()
+    ;(q('control-resume-work-pw-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('control-cancel-work-pw-1') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'stop-room-work', payload: { roomId: 'room-1' } },
+      { endpoint: 'stop-member-work', payload: { roomId: 'room-1', botId: 'bot-1' } },
+      { endpoint: 'resume-room-pause', payload: { roomId: 'room-1' } },
+      { endpoint: 'resume-work', payload: { id: 'pw-1' } },
+      { endpoint: 'cancel-work', payload: { id: 'pw-1' } }
+    ])
+  })
+
+  it('私聊：停止成员不带 roomId；当前 Bot 没有工作也没有 paused 项时不出现管控卡', async () => {
+    const calls = mockPixel()
+    const privateWork = { ...team, work: { ...team.work, bots: { 'bot-1': { since: 1, tool: 'bash' } }, paused: [...team.work.paused, { id: 'pw-2', from: 'bot-2', to: 'bot-1', reason: 'stuck', kind: 'handoff', at: 2 }] } }
+    mount({ target: botTarget, team: privateWork })
+    ;(q('control-stop-member') as HTMLButtonElement).click()
+    await flush()
+    ;(q('control-resume-work-pw-2') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'stop-member-work', payload: { botId: 'bot-1' } },
+      { endpoint: 'resume-work', payload: { id: 'pw-2' } }
+    ])
+    // pw-1 带 roomId（属于 room-1），在私聊里不出它的继续/取消按钮；群的工作也不算私聊工作
+    expect(maybe('control-resume-work-pw-1')).toBeNull()
+    expect(maybe('control-stop-room')).toBeNull()
+
+    // 全新挂载：没有任何卡片时整个停靠区不渲染
+    render(null, document.body)
+    render(
+      <ApprovalDock lang="en" readOnly={false} model={buildDockModel({ work: {} }, NOW)} control={buildControlModel({ work: {} }, botTarget)} target={botTarget} />,
+      document.body
+    )
+    expect(maybe('control-actions-card')).toBeNull()
+    expect(maybe('approval-dock')).toBeNull()
+  })
+})
+
+describe('ApprovalDock > 电脑操作、模型修复、连接器、学习与邮件', () => {
+  it('每类卡片按登记端点与精确负载作答', async () => {
+    const calls = mockPixel()
+    mount()
+    ;(q('computer-always-ask-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('computer-deny-ask-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('computer-stop-bot-2') as HTMLButtonElement).click()
+    await flush()
+    ;(q('computer-stop-bot-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('recovery-resume-bot-2') as HTMLButtonElement).click()
+    await flush()
+    ;(q('recovery-new-part-bot-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('recovery-session-bot-3') as HTMLButtonElement).click()
+    await flush()
+    ;(q('connector-cancel-con-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('learning-approve-lr-1') as HTMLButtonElement).click()
+    await flush()
+    ;(q('learning-reject-lr-2') as HTMLButtonElement).click()
+    await flush()
+    ;(q('mail-cancel-ml-1') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'computer-app-answer', payload: { id: 'ask-1', answer: 'always' } },
+      { endpoint: 'computer-app-answer', payload: { id: 'ask-1', answer: 'deny' } },
+      { endpoint: 'computer-stop', payload: { botId: 'bot-2' } },
+      { endpoint: 'computer-stop', payload: { botId: 'bot-1' } },
+      { endpoint: 'resume', payload: { botId: 'bot-2' } },
+      { endpoint: 'new-part', payload: { botId: 'bot-1', sessionId: 'sess-1' } },
+      { endpoint: 'recover-session', payload: { botId: 'bot-3' } },
+      { endpoint: 'connector-request-cancel', payload: { requestId: 'con-1' } },
+      { endpoint: 'learning-answer', payload: { id: 'lr-1', approve: true } },
+      { endpoint: 'learning-answer', payload: { id: 'lr-2', approve: false } },
+      { endpoint: 'mail-send-answer', payload: { requestId: 'ml-1', choice: 'cancel' } }
+    ])
+    // 已发送的邮件没有作答按钮，只显示状态
+    expect(maybe('mail-send-ml-2')).toBeNull()
+    expect(q('mail-status-ml-2').textContent).toBe('sent')
+  })
+
+  it('new-part 远端不认识（reason=unsupported）时降级到旧端点 bot-new-part', async () => {
+    const calls = mockPixel((endpoint) => (endpoint === 'new-part' ? { ok: false, reason: 'unsupported', error: 'nope' } : undefined))
+    mount()
+    ;(q('recovery-new-part-bot-1') as HTMLButtonElement).click()
+    await flush()
+    expect(calls).toEqual([
+      { endpoint: 'new-part', payload: { botId: 'bot-1', sessionId: 'sess-1' } },
+      { endpoint: 'bot-new-part', payload: { botId: 'bot-1' } }
+    ])
+  })
+
+  it('失败只发一次（不自动重试）并按 reason 显示双语错误；在途时全部按钮禁用', async () => {
+    let release: (value: unknown) => void = () => {}
+    mockPixel((endpoint) => (endpoint === 'approval-answer' ? new Promise((resolve) => (release = resolve)) : undefined))
+    mount({ lang: 'zh' })
+    const allow = q('approval-allow-ap-1') as HTMLButtonElement
+    allow.click()
+    await flush()
+    expect((q('approval-reject-ap-1') as HTMLButtonElement).disabled).toBe(true)
+    expect((q('control-stop-room') as HTMLButtonElement).disabled).toBe(true)
+    release({ ok: false, reason: 'network', error: '哨兵' })
+    await flush()
+    expect(q('approval-error').textContent).toBe('网络异常，请稍后重试')
+    expect((q('approval-reject-ap-1') as HTMLButtonElement).disabled).toBe(false)
+    expect(window.dshPixel.call).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ApprovalDock > 只读宿主', () => {
+  it('显示只读提示并禁用全部写入口', () => {
+    mockPixel()
+    mount({ lang: 'zh', readOnly: true })
+    expect(q('approval-readonly-hint').textContent).toContain('只读')
+    for (const testid of ['approval-allow-ap-1', 'question-submit-uq-1', 'secret-submit-sec-vault', 'secret-cancel-sec-ext', 'control-stop-room', 'control-resume-work-pw-1', 'computer-always-ask-1', 'recovery-resume-bot-2', 'connector-cancel-con-1', 'learning-approve-lr-1', 'mail-cancel-ml-1']) {
+      expect((q(testid) as HTMLButtonElement).disabled, testid).toBe(true)
+    }
+  })
+})

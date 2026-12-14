@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: enforcement-detail-detail-7b42bc
+  title: 端点登记不要只写在一条规则的 enforcement detail 里：detail 被改写时登记整体丢失
+category: api
+status: active
+created_at: '2026-12-10T18:16:58.441Z'
+updated_at: '2026-12-10T18:16:58.441Z'
+context: pixel-specs-and-tech 为像素办公室补登记 tech/dsbot-api 里经典界面在用却按名称检索不到的端点（side-new、side-ask、side-cancel、side-close、btw-delete、run-stats、room-progress、exchange、goal-draft、goal-control 与沙箱 HTML 卡的数据来源）。
+observation: 这批端点曾由 cff09a14 登记在 endpoint-inventory-source 的 enforcement detail 的长清单里；74b6ce36（dsbot-047）重写该 detail 时整段被删，按端点名在标准里再也检索不到登记。与此同时，三端按各自的写法构造的请求体与 0.4.7 服务端的字段名不一致，没有登记可对照，直到本次逐条核对源码并对真实 dsh 实测才发现。
+takeaway: 端点按端点族登记为可按名称检索的独立规则（statement 以端名列出端点）；总览类规则只保留指引，不承载唯一一份清单。改写任何规则的 enforcement detail 之前，先确认其中没有别处没有的登记；补登记或核对请求体时按端点名检索，检索不到就是缺口。
+applies_when: 向 tech/dsbot-api 新增端点或字段登记、改写某条规则的 enforcement detail，或排查客户端请求体与服务端不一致的时候
+occurrences:
+  - origin: pixel-specs-and-tech
+    date: '2026-12-11'
+    evidence: 归档的 2026-11-23-dsbot-baseline-0310/tech/dsbot-api.yaml 第 44 行含这批端点的登记；74b6ce36 之后按端点名检索不到，本变更补登记 4 条 ADDED 规则后恢复；android/core/src/spike/FINDINGS.md 第 62 节；evidence/after/spike-pixel-office.log 的 px-side-cancel-client-shape、px-btw-delete-client-shape、px-run-stats-session-id-shape 与 px-bot-open-part-* 行。

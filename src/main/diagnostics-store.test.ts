@@ -85,6 +85,6 @@ describe('DiagnosticsQueue', () => {
     queue.add(report('00000000-0000-4000-8000-000000000009'))
     const loaded = queue.load()
     expect(loaded[0]!.report.message).toBe('boom')
-    expect(encodeReport(loaded[0]!.report)).toContain('"platform":"dsh_desktop"')
+    expect(encodeReport(loaded[0]!.report)).toContain('"platform":"dsh_office"')
   })
 })

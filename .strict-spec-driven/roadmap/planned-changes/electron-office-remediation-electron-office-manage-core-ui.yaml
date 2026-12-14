@@ -1,0 +1,13 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-manage-core-ui
+  milestone: electron-office-remediation
+status: complete
+summary: Electron 像素版 Bot/群与 Agent 管理 UI：接入 manage-bots 与 manage-agents 像素面板
+details: 背景：electron-office-manage 7/7 均为纯逻辑零生产引用，拆为 3 条串行补齐 UI。本条承接 manage-bots.ts 与 manage-agents.ts。范围：1) 落地像素面板 UI 接入 manage-bots.ts（Bot/群新建、编辑、复制、删除二次确认、Main Bot、私有与置顶、外观配色、权限预设、群成员/管理员/回复模式/公告、聊天命令栏模型与思考强度快切、头像库与服务器工作文件夹选择）与 manage-agents.ts（成员 Agent、DSH Agent 能力位门控与聊天/停止、本地 Agent 列表/刷新/模型/增改删）；2) 从像素办公室 HUD、成员列表与快捷键映射表直达，映射表同步更新到 spec；3) 写操作经主进程白名单 IPC、不自动重试、失败显示服务端原因。真实 0.4.7 写操作纪律：新建/编辑/复制/删除 Bot、群或自定义 Agent 仅对专门创建的测试对象执行并在验收后清理，绝不触碰真实团队 Bot/群；其余删除类操作验到二次确认框后取消；证据落 .strict-spec-driven/evidence/<change>/（页面截图、命令输出与清理记录）。验收标准：1) 入口可达性扫描对 manage-bots 与 manage-agents 全绿；2) Playwright e2e 验证 HUD/成员列表/快捷键到达与删除二次确认；3) 真实 0.4.7 远端逐页留证；4) English 模式、无障碍与完整回归命令通过。
+depends_on:
+  - electron-office-chat-ops-wiring
+  - electron-office-settings-prefs

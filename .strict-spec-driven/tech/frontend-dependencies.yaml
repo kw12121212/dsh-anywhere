@@ -19,3 +19,15 @@ rules:
         - '\"resolved\": \"https://registry.npmjs.org/vite/-/vite-8.3.5.tgz\"'
       bad:
         - '\"resolved\": \"https://registry.npmmirror.com/vite/-/vite-8.3.5.tgz\"'
+  renderer-ui-framework-preact:
+    strength: MUST
+    statement: Electron 本地渲染页的 UI 框架只允许 Preact（像素办公室面板与后续卡片、表单均用它），不得再引入第二个 UI 框架或组件库；preact 登记在 package.json 的 devDependencies、由 electron-vite 打包进 out/，不作为运行时 node_modules 进入安装包；TSX 使用 TypeScript 自动 JSX（jsxImportSource preact），.tsx 源文件与 .ts 同样计入行覆盖率门槛；像素场景本身用 Canvas 2D 位图直写，不经 UI 框架。
+    rationale: roadmap 问题 renderer-ui-stack 已确认引入一个轻量 UI 框架并在 electron-office-connect 的 design 定稿；单一框架避免体积与测试方式分裂，devDependencies 加打包产物内联让安装包不多带依赖目录，覆盖率范围同步才能让新增 UI 代码受 80% 门槛约束。
+    enforcement:
+      method: review
+      detail: 审查 package.json 只新增 preact 一个 UI 框架依赖且位于 devDependencies，package-lock.json 的 resolved 均为 registry.npmjs.org；vitest 配置与 config.yaml 覆盖率 include 含 src/**/*.tsx。
+    examples:
+      good:
+        - src/renderer/pixel/StatusPanel.tsx 以 Preact 函数组件渲染连接状态，配套 StatusPanel.test.tsx 在 happy-dom 中断言
+      bad:
+        - 为某张卡片单独引入 React 或 Lit，或把 preact 放进 dependencies 让 electron-builder 打进 app.asar 的 node_modules

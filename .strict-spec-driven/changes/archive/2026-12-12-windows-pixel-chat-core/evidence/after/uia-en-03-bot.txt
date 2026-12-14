@@ -1,0 +1,56 @@
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究员 02
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Hyperlink: Go to Pixel office
+Hyperlink: Go to 研究组
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Button: Show or hide the member list
+Group: Room scene (static image)
+Text: Bot profile
+List: Members
+ListItem: 研究员 02, 后端工程师, Working
+Text: 研究员 02
+Button: Open in the classic view
+Button: New chat part (Ctrl+N)
+Button: Run stats
+Button: Bot exchange
+Pane: Messages
+Text: 研究员 02
+Text: 成立，而且更明显了
+Text: You
+Text: 把数据来源列一下
+Text: 研究员 02
+Text: 来源有三份：台账、巡检与财务导出
+Text: You
+Text: 好的，继续
+Text: 研究员 02
+Text: 收到，本周继续跟进
+Text: You
+Text: 今天有什么进展
+Text: 研究员 02
+Text: 研究员 02：一切正常，昨天的告警已经处理。
+Text: You
+Text: 深色里排队的一条
+Text: 研究员 02
+Text: 收到，我来看一下。
+Edit: Message input
+Button: Send

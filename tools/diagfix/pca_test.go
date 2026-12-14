@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -83,26 +84,7 @@ func TestPcaSnapshotMissingShow(t *testing.T) {
 
 // TestPcaExecSmoke 真实 spawn 冒烟：桩 diagserve 二进制（脚本）走真实 exec 采集路径。
 func TestPcaExecSmoke(t *testing.T) {
-	b, _ := os.ReadFile(testSnapshot)
-	var snap Snapshot
-	json.Unmarshal(b, &snap)
-	listJSON, _ := json.Marshal(snap.List)
-	dir := t.TempDir()
-	// 桩 diagserve：按参数分发 list 与 show
-	shows := map[string]string{}
-	for id, sh := range snap.Shows {
-		j, _ := json.Marshal(sh)
-		shows[id] = string(j)
-	}
-	script := "#!/bin/sh\n"
-	script += fmt.Sprintf("if [ \"$1\" = \"list\" ]; then printf '%%s' '%s'; exit 0; fi\n", escapeShell(string(listJSON)))
-	for id, sj := range shows {
-		script += fmt.Sprintf("if [ \"$1\" = \"show\" ] && [ \"$2\" = \"%s\" ]; then printf '%%s' '%s'; exit 0; fi\n", id, escapeShell(sj))
-	}
-	script += "echo 'unexpected args' >&2; exit 1\n"
-	stub := filepath.Join(dir, "diagserve-stub")
-	os.WriteFile(stub, []byte(script), 0o755)
-	col, err := collectIssues(stub, "")
+	col, err := collectIssues(diagserveStubIn(t, t.TempDir()), "")
 	if err != nil {
 		t.Fatalf("exec 桩采集失败: %v", err)
 	}
@@ -111,18 +93,94 @@ func TestPcaExecSmoke(t *testing.T) {
 	}
 }
 
+// diagserveStubIn 在 dir 写按参数分发 list 与 show 的 diagserve 桩，返回桩路径。
+// 载荷写进文件由桩原样输出（JSON 的引号与转义不进脚本）；Windows 无法执行无扩展名脚本，桩写成 .cmd。
+func diagserveStubIn(t *testing.T, dir string) string {
+	t.Helper()
+	b, _ := os.ReadFile(testSnapshot)
+	var snap Snapshot
+	json.Unmarshal(b, &snap)
+	listJSON, _ := json.Marshal(snap.List)
+	listPath := filepath.Join(dir, "list.json")
+	if err := os.WriteFile(listPath, listJSON, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	stub := filepath.Join(dir, "diagserve-stub")
+	if runtime.GOOS == "windows" {
+		script := "@echo off\r\n"
+		script += fmt.Sprintf("if \"%%1\"==\"list\" ( type \"%s\" & exit /b 0 )\r\n", listPath)
+		for id, sh := range snap.Shows {
+			j, _ := json.Marshal(sh)
+			showPath := filepath.Join(dir, "show-"+id+".json")
+			if err := os.WriteFile(showPath, j, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			script += fmt.Sprintf("if \"%%1\"==\"show\" if \"%%2\"==\"%s\" ( type \"%s\" & exit /b 0 )\r\n", id, showPath)
+		}
+		script += "echo unexpected args 1>&2\r\nexit /b 1\r\n"
+		stub += ".cmd"
+		if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return stub
+	}
+	script := "#!/bin/sh\n"
+	script += fmt.Sprintf("if [ \"$1\" = \"list\" ]; then cat '%s'; exit 0; fi\n", listPath)
+	for id, sh := range snap.Shows {
+		j, _ := json.Marshal(sh)
+		showPath := filepath.Join(dir, "show-"+id+".json")
+		if err := os.WriteFile(showPath, j, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		script += fmt.Sprintf("if [ \"$1\" = \"show\" ] && [ \"$2\" = \"%s\" ]; then cat '%s'; exit 0; fi\n", id, showPath)
+	}
+	script += "echo 'unexpected args' >&2; exit 1\n"
+	if err := os.WriteFile(stub, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return stub
+}
+
+// writeExecStub 在 dir 写一个可执行桩并返回其路径：Unix 写 shell 脚本，Windows 写 .cmd。
+// 桩必须真的能被 exec，否则「非零退出 / 非法 JSON」的断言会退化成「exec 失败」而恒真。
+func writeExecStub(t *testing.T, dir, name string, code int, stdout string) string {
+	t.Helper()
+	path := filepath.Join(dir, name)
+	var body string
+	if runtime.GOOS == "windows" {
+		path += ".cmd"
+		body = "@echo off\r\n"
+		if stdout != "" {
+			body += fmt.Sprintf("echo %s\r\n", stdout)
+		}
+		body += fmt.Sprintf("exit /b %d\r\n", code)
+	} else {
+		body = "#!/bin/sh\n"
+		if stdout != "" {
+			body += fmt.Sprintf("echo '%s'\n", stdout)
+		}
+		body += fmt.Sprintf("exit %d\n", code)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // TestPcaExecFail 退出码非 0 / 非法 JSON 必须 fail-loud。
 func TestPcaExecFail(t *testing.T) {
 	dir := t.TempDir()
-	badExit := filepath.Join(dir, "diagserve-bad-exit")
-	os.WriteFile(badExit, []byte("#!/bin/sh\nexit 1\n"), 0o755)
+	badExit := writeExecStub(t, dir, "diagserve-bad-exit", 1, "")
 	if _, err := collectIssues(badExit, ""); err == nil {
 		t.Fatal("退出码 1 应报错")
+	} else if !strings.Contains(err.Error(), "diagserve list 失败") {
+		t.Fatalf("应因非零退出报错，实际: %v", err)
 	}
-	badJSON := filepath.Join(dir, "diagserve-bad-json")
-	os.WriteFile(badJSON, []byte("#!/bin/sh\necho 'not json'\n"), 0o755)
+	badJSON := writeExecStub(t, dir, "diagserve-bad-json", 0, "not json")
 	if _, err := collectIssues(badJSON, ""); err == nil {
 		t.Fatal("非法 JSON 应报错")
+	} else if !strings.Contains(err.Error(), "不是合法 JSON") {
+		t.Fatalf("应因非法 JSON 报错，实际: %v", err)
 	}
 }
 

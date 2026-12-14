@@ -130,4 +130,61 @@ public sealed class DesignTokensTests
         Assert.Equal("#9E9E9E", DesignTokens.BotColorHex("graphite", dark: true));
         Assert.Equal("#4D6BFE", DesignTokens.BotColorHex("deepseek", dark: false));
     }
+
+    [Fact]
+    public void PixelTokens_MatchesSharedJsonPixelSegment()
+    {
+        var root = LoadTokensRoot();
+        var pixel = root.GetObject("pixel")!;
+        var scene = pixel.GetObject("scene")!;
+
+        static PixelTokens.Ramp ReadRamp(DshJsonObject o) => new(
+            o.GetNonEmptyString("light")!,
+            o.GetNonEmptyString("base")!,
+            o.GetNonEmptyString("dark")!);
+
+        Assert.Equal(PixelTokens.Floor, ReadRamp(scene.GetObject("floor")!));
+        Assert.Equal(PixelTokens.Wall, ReadRamp(scene.GetObject("wall")!));
+        Assert.Equal(PixelTokens.Door, ReadRamp(scene.GetObject("door")!));
+        Assert.Equal(PixelTokens.Corridor, ReadRamp(scene.GetObject("corridor")!));
+        Assert.Equal(PixelTokens.Furniture, ReadRamp(scene.GetObject("furniture")!));
+        Assert.Equal(PixelTokens.OutlineInk, scene.GetObject("outline")!.GetNonEmptyString("ink"));
+
+        var character = pixel.GetObject("character")!;
+        var skin = character.GetObject("skin")!;
+        Assert.Equal(
+            PixelTokens.Skin,
+            new PixelTokens.SkinTones(skin.GetNonEmptyString("light")!, skin.GetNonEmptyString("dark")!));
+        var hair = character.GetObject("hair")!;
+        Assert.Equal(
+            PixelTokens.Hair,
+            new PixelTokens.HairTones(hair.GetNonEmptyString("dark")!, hair.GetNonEmptyString("mid")!, hair.GetNonEmptyString("light")!));
+
+        var status = character.GetObject("status")!;
+        Assert.Equal(PixelTokens.Status.Keys.OrderBy(k => k), status.Keys.OrderBy(k => k));
+        foreach (var (key, value) in PixelTokens.Status)
+        {
+            Assert.Equal(value, status.GetNonEmptyString(key));
+        }
+
+        var botMain = pixel.GetObject("botMainColors")!;
+        Assert.Equal(PixelTokens.BotMainColors.Keys.OrderBy(k => k), botMain.Keys.OrderBy(k => k));
+        foreach (var (key, value) in PixelTokens.BotMainColors)
+        {
+            Assert.Equal(value, botMain.GetNonEmptyString(key));
+        }
+
+        // 场景色板去重后不超过上限（character 色与小人主色映射不计入）
+        var colors = new List<string>();
+        void Collect(DshJsonObject o)
+        {
+            foreach (var entry in o.Entries)
+            {
+                if (entry.Value.AsString is { } text) colors.Add(text);
+                else if (entry.Value.AsObject is { } child) Collect(child);
+            }
+        }
+        Collect(scene);
+        Assert.True(colors.Distinct().Count() <= PixelTokens.SceneColorLimit);
+    }
 }

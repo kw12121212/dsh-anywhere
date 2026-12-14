@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED:
+    no-match-refused-047:
+      strength: SHOULD
+      statement: DS-Bot 0.4.7 的 memory-pin/memory-edit/memory-forget/memory-move/memory-layer 等定位写端点内部返回 NO_MATCH 时，经 channel.js 对外折叠为结构化错误码 bot/refused；客户端应将 bot/refused 视为条目已变更并静默重读，不得依赖原始 NO_MATCH 字符串
+      rationale: channel.js 源码核对确认内部 NO_MATCH 对外折叠为 bot/refused（bot/refused 错误包络实测样本见 testdata/dsbot/memory-restore-unknown.json）
+      enforcement:
+        method: test
+    schedules-tasks-key-047:
+      strength: SHOULD
+      statement: DS-Bot 0.4.7 的 schedules 端点应答中日程数组位于顶层 tasks 键（非 schedules 键），客户端读取日程列表须优先读 tasks
+      rationale: 实测 0.4.7 远端 schedules 应答确认日程列表在 tasks 键下
+      enforcement:
+        method: test
+  MODIFIED: {}
+  REMOVED: {}

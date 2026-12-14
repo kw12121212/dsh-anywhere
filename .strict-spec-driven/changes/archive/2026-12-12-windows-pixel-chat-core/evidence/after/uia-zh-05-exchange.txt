@@ -1,0 +1,61 @@
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Window: 弹出窗口
+Window: Bot 间消息
+Text: Bot 间消息
+Text: · 第 1 段：记录正文。第 2 段：记录正文。第 3 段：记录正文。第 4 段：记录正文。第 5 段：记录正文。第 6 段：记录正文。第 7 段：记录正文。第 8 段：记录正�
+Button: 查看全文
+Text: · 短记录：巡检完成，无需处理。
+Button: 关闭
+Text: DSH Anywhere
+Text: ·
+Text: 研究员 01
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 显示或隐藏成员列表 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 返回
+Hyperlink: 前往像素办公室
+Hyperlink: 前往研究组
+Group: 搜索 Bot / 群聊
+Edit: 搜索 Bot / 群聊
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: 需要你，3 项待处理
+Text: 需要你
+Text: 3
+Button: 显示或隐藏成员列表
+Group: 房间场景（只读画面）
+Text: Bot 资料
+List: 成员列表
+ListItem: 研究员 01，分析师，空闲
+Text: 研究员 01
+Button: 在经典界面中打开
+Button: 新建聊天分段 (Ctrl+N)
+Button: 运行统计
+Button: Bot 间消息
+Pane: 消息列表
+Button: 加载更早的消息
+Text: [文件] 后续更新支持查看
+Text: [待处理卡片] 后续更新支持处理
+Text: [插话卡] 后续更新支持查看
+Text: 你
+Text: 私聊的第一条
+Text: 研究员 01
+Text: 收到，我来看一下。
+Text: 你
+Text: 断线的这一条
+Text: 研究员 01
+Text: 收到，我来看一下。
+Text: 你
+Text: 离线排队的一条
+Text: 研究员 01
+Text: 收到，我来看一下。
+Edit: 消息输入框
+Button: 发送

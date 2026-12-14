@@ -50,6 +50,10 @@ class AppGraph private constructor(context: Context) {
 
     private val appContext: Context = context.applicationContext
 
+    /** 系统连接管理器（android-network-reconnect 注册/反注册默认网络回调）。 */
+    val connectivityManager: android.net.ConnectivityManager?
+        get() = appContext.getSystemService(android.net.ConnectivityManager::class.java)
+
     /** 上次打开的聊天（dsbot-chat-cache 启动预取用，只存 id 与类型，不存聊天内容）：独立偏好文件。 */
     val chatPrefs: android.content.SharedPreferences by lazy { appContext.getSharedPreferences("chat", Context.MODE_PRIVATE) }
 

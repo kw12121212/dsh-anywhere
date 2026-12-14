@@ -1,0 +1,294 @@
+{
+  "ok": true,
+  "value": {
+    "bots": [
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-01",
+        "name": "Bot 01",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-01"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-02",
+        "name": "Bot 02",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-02"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-03",
+        "name": "Bot 03",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-03"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-04",
+        "name": "Bot 04",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-04"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-05",
+        "name": "Bot 05",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-05"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-06",
+        "name": "Bot 06",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-06"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-07",
+        "name": "Bot 07",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-07"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-08",
+        "name": "Bot 08",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-08"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-09",
+        "name": "Bot 09",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-09"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-10",
+        "name": "Bot 10",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-10"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-11",
+        "name": "Bot 11",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-11"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-12",
+        "name": "Bot 12",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-12"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-13",
+        "name": "Bot 13",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-13"
+      }
+    ],
+    "mainBotId": "session-bot-01",
+    "mainBotIds": [
+      "session-bot-01"
+    ],
+    "revision": 5,
+    "rooms": [
+      {
+        "admin": "session-bot-01",
+        "id": "session-room-01",
+        "members": [
+          "session-bot-01"
+        ],
+        "mode": "admin",
+        "name": "房间 01",
+        "sectionId": "sec-alpha",
+        "seq": 1,
+        "sessionId": "session-room-01"
+      },
+      {
+        "admin": "session-bot-02",
+        "id": "session-room-02",
+        "members": [
+          "session-bot-02"
+        ],
+        "mode": "admin",
+        "name": "房间 02",
+        "sectionId": "sec-alpha",
+        "seq": 2,
+        "sessionId": "session-room-02"
+      },
+      {
+        "admin": "session-bot-03",
+        "id": "session-room-03",
+        "members": [
+          "session-bot-03"
+        ],
+        "mode": "admin",
+        "name": "房间 03",
+        "sectionId": "sec-alpha",
+        "seq": 3,
+        "sessionId": "session-room-03"
+      },
+      {
+        "admin": "session-bot-04",
+        "id": "session-room-04",
+        "members": [
+          "session-bot-04"
+        ],
+        "mode": "admin",
+        "name": "房间 04",
+        "sectionId": "sec-alpha",
+        "seq": 4,
+        "sessionId": "session-room-04"
+      },
+      {
+        "admin": "session-bot-05",
+        "id": "session-room-05",
+        "members": [
+          "session-bot-05"
+        ],
+        "mode": "admin",
+        "name": "房间 05",
+        "sectionId": "sec-alpha",
+        "seq": 5,
+        "sessionId": "session-room-05"
+      },
+      {
+        "admin": "session-bot-06",
+        "id": "session-room-06",
+        "members": [
+          "session-bot-06"
+        ],
+        "mode": "admin",
+        "name": "房间 06",
+        "sectionId": "sec-alpha",
+        "seq": 6,
+        "sessionId": "session-room-06"
+      },
+      {
+        "admin": "session-bot-07",
+        "id": "session-room-07",
+        "members": [
+          "session-bot-07"
+        ],
+        "mode": "admin",
+        "name": "房间 07",
+        "sectionId": "sec-alpha",
+        "seq": 7,
+        "sessionId": "session-room-07"
+      },
+      {
+        "admin": "session-bot-08",
+        "id": "session-room-08",
+        "members": [
+          "session-bot-08"
+        ],
+        "mode": "admin",
+        "name": "房间 08",
+        "sectionId": "sec-alpha",
+        "seq": 8,
+        "sessionId": "session-room-08"
+      },
+      {
+        "admin": "session-bot-09",
+        "id": "session-room-09",
+        "members": [
+          "session-bot-09"
+        ],
+        "mode": "admin",
+        "name": "房间 09",
+        "sectionId": "sec-alpha",
+        "seq": 9,
+        "sessionId": "session-room-09"
+      },
+      {
+        "admin": "session-bot-10",
+        "id": "session-room-10",
+        "members": [
+          "session-bot-10"
+        ],
+        "mode": "admin",
+        "name": "房间 10",
+        "sectionId": "sec-alpha",
+        "seq": 10,
+        "sessionId": "session-room-10"
+      },
+      {
+        "admin": "session-bot-11",
+        "id": "session-room-11",
+        "members": [
+          "session-bot-11"
+        ],
+        "mode": "admin",
+        "name": "房间 11",
+        "sectionId": "sec-alpha",
+        "seq": 11,
+        "sessionId": "session-room-11"
+      },
+      {
+        "admin": "session-bot-12",
+        "id": "session-room-12",
+        "members": [
+          "session-bot-12"
+        ],
+        "mode": "admin",
+        "name": "房间 12",
+        "sectionId": "sec-alpha",
+        "seq": 12,
+        "sessionId": "session-room-12"
+      },
+      {
+        "admin": "session-bot-13",
+        "id": "session-room-13",
+        "members": [
+          "session-bot-13"
+        ],
+        "mode": "admin",
+        "name": "房间 13",
+        "sectionId": "sec-alpha",
+        "seq": 13,
+        "sessionId": "session-room-13"
+      }
+    ],
+    "sections": [
+      {
+        "id": "sec-alpha",
+        "name": "Alpha"
+      }
+    ],
+    "workspaceId": "workspace-pixel-office"
+  }
+}

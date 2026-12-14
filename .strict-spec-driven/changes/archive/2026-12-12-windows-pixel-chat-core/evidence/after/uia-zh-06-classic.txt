@@ -1,0 +1,93 @@
+Pane: 主机弹出窗口
+ToolTip: 显示或隐藏右侧详情面板（Ctrl+I / Esc 关闭）
+Text: 显示或隐藏右侧详情面板（Ctrl+I / Esc 关闭）
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究员 02
+Text: ●
+Text: 在线
+Text: http://127.0.0.1:13093/
+Button: 切换详情面板 (Ctrl+I)
+Button: 重新加载 (F5 / Ctrl+R)
+Button: 打开设置 (Ctrl+,)
+Button: 快捷键一览 (Ctrl+/)
+Button: 关于 DSH Anywhere
+Button: 关闭导航
+Text: 团队
+Edit: 搜索 Bot / 群聊 (Ctrl+K)
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: + Bot
+Button: + 群聊
+Text: 需要你
+Text: 3
+Text: ▾
+Text: Ungrouped (3)
+Text: 小
+Text: ★ 小深
+Text: 随时可以开始
+Text: 数
+Text: 数据顾问
+Text: 数据管道巡检完成
+Text: 综
+Text: 综合群
+Text: 周会纪要
+Text: ▾
+Text: 研究组 (29)
+Text: 研
+Text: 研究员 02 · 工作中
+Text: 查资料中
+Text: 研
+Text: 研究员 07
+Text: 更早会话的第 9 条
+Text: 研
+Text: 研究员 01
+Text: 离线排队的一条
+Text: 研
+Text: 研究群 01 · 工作中
+Text: 群里离线的一条
+Text: 研
+Text: 研究员 04
+Text: 关于课题 04 的最新进展
+Text: 研
+Text: 研究员 09
+Text: 关于课题 09 的最新进展
+Text: 研
+Text: 研究员 03
+Text: 关于课题 03 的最新进展
+Text: 研究员 02
+Text: 后端工程师 · 工作中
+Button: 停止当前工作
+Button: 恢复工作
+Button: 打开旁路提问 (Ctrl+Shift+S)
+Button: 新建聊天分段 (Ctrl+N)
+Button: 切换模型
+Button: 更多选项
+Text: 研究员 02
+Text: 收到，本周继续跟进
+
+Text: 你
+Text: 今天有什么进展
+
+Text: 研究员 02
+Text: 研究员 02：一切正常，昨天的告警已经处理。
+
+Text: 你
+Text: 深色里排队的一条
+
+Text: 研究员 02
+Text: 收到，我来看一下。
+
+Text: 你
+Text: Queued row
+
+Text: 研究员 02
+Text: 收到，我来看一下。
+
+Button: 添加附件
+Edit: 输入消息（Enter 发送，Shift+Enter 换行）
+Button: 发送

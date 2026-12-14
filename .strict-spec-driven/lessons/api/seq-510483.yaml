@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: seq-510483
+  title: 私聊序号按会话编号：拿 seq 做去重或对账窗口的逻辑只能认最新会话那一段
+category: api
+status: active
+created_at: '2026-12-11T18:04:02.078Z'
+updated_at: '2026-12-11T18:04:02.078Z'
+context: Windows 像素聊天面板给 feed 的 message 事件去重、给本地行对账取窗口与对账行；消息列表里混有 earlier 分页取回的更早页。
+observation: 真实 0.4.7 远端上更早页来自更早的会话，序号与最新会话重号且可能更大。按整个列表的最大序号取对账窗口时，新消息的序号永远排不到窗口之后，本地行一直停在已发送等待确认，并与服务端那一行重复显示；更早会话里同文且序号更大的旧行还会把发送失败的行误确认；按整个列表的序号去重，则把当前会话新来的消息当成重复不显示。
+takeaway: 凡是按 seq 判断新旧或重复的逻辑（去重、对账窗口、对账行）都只在最新会话的条目范围内取：更早页单独计数、整段排除；用带双会话样本（更早页的序号与最新会话重号且更大、含同文旧行）的夹具把误确认与真确认两个方向都锁住。
+applies_when: 任何平台的客户端在私聊里用 seq 做去重、排序或对账窗口，且列表里混有 earlier 分页取回的条目时。
+occurrences:
+  - origin: windows-pixel-chat-core
+    date: '2026-12-12'
+    evidence: evidence/after/windows-after-51-two-session-after-send.png（修正前本地行与服务端那一行并存）；evidence/after/real-remote-readonly.log 的 earlier-page-from-other-session=1；windows/Core 的 ChatRender.LatestSessionSeqs 与 ChatOutboxRules.LatestSessionItems 及其测试；经典聊天视图里同一问题尚未修（既有缺陷，另立变更）。

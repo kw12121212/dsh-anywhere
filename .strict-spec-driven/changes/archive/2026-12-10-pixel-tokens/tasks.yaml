@@ -1,0 +1,50 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-tokens
+sections:
+  Implementation:
+    add-pixel-segment:
+      text: 在 testdata/design/tokens.json 末尾新增 pixel 段（scene 含 floor、wall、door、corridor、furniture 各 light、base、dark 三阶与 outline；character 含 skin、hair、status；botMainColors 逐项取 botColors 的 light 套），色值定稿，既有段一字不改
+      status: complete
+    add-pixel-validator:
+      text: '新增 scripts/pixel-tokens.mts 校验脚本：断言 pixel 段结构与键名完整、场景色板去重后不超过 32 色、botMainColors 与 botColors 的 light 套逐项一致、色值为小写 #rrggbb、像素相关源码无令牌外硬编码色值；违例打印具体条目并以非零退出'
+      status: complete
+    add-core-constants:
+      text: 三端 core 新增 pixel 强类型常量：android/core DesignTokens.kt、macos/Core DesignTokens.swift、windows/Core DesignTokens.cs，键名与取值与 tokens.json 的 pixel 段逐项一致
+      status: complete
+    wire-regression-command:
+      text: 把 node scripts/pixel-tokens.mts 追加到 config.yaml 完整回归命令尾部（经 config-edit），并同步 AGENTS.md 中现存的回归命令副本
+      status: complete
+    fix-release-test-paths:
+      text: 修复 release 在 Windows 宿主上的不兼容：scripts/release.test.mts 的假文件系统键与查找路径统一归一化为正斜杠、check-version 注入针按 \r?\n 匹配、spawn runner 用 node 打印 cwd 取代 POSIX pwd、文件级 testTimeout 放宽到 30 秒；scripts/release.mts 新增 resolveSpawn（win32 + npm 走 shell，命令不加引号、参数按需加引号，含引号/百分号/感叹号的参数直接拒绝）
+      status: complete
+    fix-diagfix-windows:
+      text: 修复 tools/diagfix 在 Windows 上无法编译与测试失真的问题：acquireLock 拆成 lock_unix.go 与 lock_windows.go（kernel32 LockFileEx），测试桩在 Windows 写成 .cmd、路径断言归一化、stateDir 改平台中立断言、round 测试并发读管道、权限位与缺 notify-feishu 的用例按平台或依赖跳过、pca 失败用例断言真实失败原因
+      status: complete
+    review-hardening:
+      text: 按独立评审意见加固：32 色上限只统计 pixel.scene（脚本与三端单测口径一致）、pixel 段加严格键集使「不随明暗主题切换」可被断言、入口判定在 Windows 上大小写不敏感、resolveSpawn 导出并补单测、workflows.test.mts 断言 AGENTS.md 副本与 config.yaml 逐字一致
+      status: complete
+  Testing:
+    validator-unit-tests:
+      text: 新增 scripts/pixel-tokens.test.mts，覆盖通过路径与各类违例（缺键、超上限、小人主色不同源、色值格式非法、像素源码出现令牌外色值）
+      status: complete
+      command: npx vitest run scripts/pixel-tokens.test.mts
+    core-token-tests:
+      text: 三端 core 单测逐项锁定 pixel 段与 tokens.json 一致（Kotlin、Swift、C# 各一）
+      status: complete
+      command: android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core
+    release-test-suite:
+      text: release 单测全绿（此前在 Windows 上 65 项因假文件系统路径分隔符失败）
+      status: complete
+      command: npx vitest run scripts/release.test.mts
+  Verification:
+    verify-validator-and-copies:
+      text: 运行校验脚本确认通过，并核对 config.yaml 与 AGENTS.md 的回归命令副本逐字一致
+      status: complete
+      command: node scripts/pixel-tokens.mts
+    run-full-regression:
+      text: 执行完整回归命令并记录证据（evidence-run）
+      status: complete
+      command: strict-spec-cli evidence-run pixel-tokens

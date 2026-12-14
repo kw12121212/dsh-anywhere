@@ -1,0 +1,46 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-scene-spec
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 在 testdata/pixel-office/ 下建立跨端中立的场景规格 scene-spec.json，作为三端 core 共读的唯一载体（JSON、整数坐标、确定性键序、UTF-8 无 BOM）：层级模型（楼层等于分组 sections[]、房间等于群 rooms[]、未归组与私聊 Bot 进开放工位区）、家的确定规则、房间按成员数装箱与走廊连通、网格 A 星寻路、串门触发与优先级、同格冲突错位、状态到表现映射、规模软上限与降级规则
+    - 规格把三端不得自定的部分全部写成唯一规则：A 星启发式、邻居展开顺序、开放集平局打破顺序、房间装箱处理顺序、同房间工位分配顺序、字典序定义（按 Unicode 码点逐字符比较，不用区域敏感或规范等价比较）、推进节拍（场景是 state、live、上一场景与 tick 的纯函数，不依赖墙钟时间）
+    - 形态夹具复用 testdata/dsbot/ 下已有的两个真实脱敏响应 state-full.json 与 state-unchanged-live.json，逐条标注来源、版本形态与已知缺口（sections 为空数组、无 delegations、无 work.paused、无 botTails）
+    - 规则夹具以真实形态为模板做合成变体，覆盖真实快照未必出现的规则：被移出群、同格冲突、跨层委派、单层超过 12 个房间、主 Bot 专属造型、降级缺字段；0.4.7 独有键按源码核对记录的字段形态合成并标注来源
+    - 新增 scripts/pixel-scene.mts 校验脚本及其单元测试，只断言规格与夹具的结构与一致性（不实现布局与寻路），并把校验追加到完整回归命令尾部、同步仓库内现存的命令副本
+    - delta tech 新建场景规格与 golden 夹具标准
+  why:
+    - 三端各自实现场景逻辑时，规格只要留一处实现自定，三端就会产出同样合法但不同的结果；届时 golden 比较无法区分规格没写清与实现漂移
+    - 三端 core 是唯一共同只读的形态，规格与输入夹具必须在三端实现之前立起来；完整 golden 集按里程碑在 Windows 走动串门验收时冻结，此前的实现没有对齐基准
+    - 校验不进完整回归命令就会被后续提交绕过，规格的规则编号、夹具的来源标注与敏感字段约束会静默失效
+    - 本会话没有可用的真实 dsh（只读取证需要带 token 的目标地址），形态夹具只能复用仓库已有的真实脱敏响应并逐条标注来源，否则夹具来源不可追溯、评审无法判断哪些字段有实测依据
+scope:
+  in:
+    - testdata/pixel-office/scene-spec.json 中立场景规格（层级、布局、寻路、串门、冲突、状态映射、规模、降级、序列化九个分区，每条规则带稳定 id）
+    - testdata/pixel-office/ 下的形态夹具（引用 testdata/dsbot/ 已有真实脱敏响应）与规则夹具（合成变体），以及逐条标注来源的夹具来源清单
+    - testdata/pixel-office/ 下少量可手算的期望快照：家的判定、简单装箱、一条最短路径
+    - scripts/pixel-scene.mts 校验脚本及其单元测试
+    - 完整回归命令尾部追加场景规格校验，并同步仓库内现存的命令副本
+    - delta tech 新建场景规格与 golden 夹具标准
+  out:
+    - 三端 core 与 UI 的任何实现（由 windows-pixel-office、macos-pixel-office、android-pixel-office 承接）
+    - 完整期望场景快照集与 Node 版场景参考实现（完整 golden 集由 windows-pixel-walk 验收时以 Windows 实现产出并冻结）
+    - pixel-specs-and-tech 承接的三份标准、既有 MUST 逐条处置表与未登记端点补登记
+    - 像素定义、图集产物与图集校验（已由 pixel-tokens 与 pixel-atlas-pipeline 归档）
+    - 楼层与房间静态原型图（由 pixel-prototype 承接）
+    - testdata/dsbot/ 既有夹具的任何修改（本变更只读引用）
+    - Electron 端 src/ 的任何变化；只读 spike 对真实 dsh 的取证与 tech/dsbot-api 登记
+unchanged_behavior:
+  - 完整回归命令既有各步骤不删不改，只在尾部追加场景规格校验
+  - testdata/dsbot/ 既有夹具一字不改
+  - assets/pixel/ 与 testdata/design/tokens.json 的 pixel 段逐字不变
+  - 三端既有 core 与视图层行为不变
+  - 仓库既有 scripts/ 的行为与测试不变
+roadmap:
+  milestone: pixel-office-assets
+  planned_change: pixel-scene-spec

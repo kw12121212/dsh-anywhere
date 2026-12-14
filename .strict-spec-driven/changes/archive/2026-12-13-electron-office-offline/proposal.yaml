@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-offline
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 在主进程实现基于 Node 内置 node:sqlite 的离线存储（src/main/pixel-offline.ts）：按 harness origin 隔离、离线读应答缓存（不保存 cookie 与任何写操作应答）、容量淘汰、换源清除、损坏自动删除重建、图片/附件媒体缓存与缓存占用查看/清除、离线消息全文检索与离线发送队列（联网自动补发并复用同一 requestId）
+    - 在像素办公室 IPC 与渲染层接入离线能力：离线查看缓存场景与聊天、状态条与面包屑离线提示（不在像素场景画水印）、离线消息搜索、离线发送入队与联网自动补发（在线失败仍从不自动重发）
+  why:
+    - 完成 electron-office-chat 里程碑的离线能力，使 Electron 像素版断网或远端不可达时具备与 windows-app 对齐的离线查看、搜索、媒体缓存管理与离线发送队列能力
+scope:
+  in:
+    - src/main/pixel-offline.ts 与 pixel-offline.test.ts：node:sqlite 离线存储（源隔离、读缓存、媒体缓存、容量淘汰、换源清除、损坏重建、消息搜索、离线发送队列）
+    - src/main/pixel-channels.ts、src/main/pixel-ipc.ts、src/preload/pixel.ts 与对应单测：离线缓存管理、离线搜索与离线队列 IPC 通道
+    - src/renderer/pixel/：离线发送队列适配器接线与双语文案
+  out:
+    - Markdown 富渲染、@提及、Side chat、show_view 卡片、房间对象看板与写审批（由后续变更承接）
+unchanged_behavior:
+  - 打包默认入口与产品身份保持 DSH Anywhere 远程网页外壳；开发期入口门控与 cookie 隔离边界不变
+  - 离线提示只在状态条与面包屑呈现，不在像素场景内画水印；在线发送失败从不自动重发
+roadmap:
+  milestone: electron-office-chat
+  planned_change: electron-office-offline

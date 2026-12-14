@@ -1,10 +1,11 @@
 {
   "name": "dsh-anywhere",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "private": true,
   "description": "接入远程 DeepSeek harness 的桌面客户端",
+  "homepage": "https://github.com/kw12121212/dsh-anywhere",
   "author": "Keepwriting",
-  "desktopName": "dsh-anywhere",
+  "desktopName": "dsh-office",
   "main": "out/main/index.js",
   "engines": {
     "node": ">=22.18"
@@ -34,6 +35,7 @@
     "electron-builder": "^26.18.0",
     "electron-vite": "^6.0.0",
     "happy-dom": "^21.0.4",
+    "preact": "^11.3.0",
     "sharp": "^0.35.5",
     "typescript": "^7.0.2",
     "vite": "^8.3.5",

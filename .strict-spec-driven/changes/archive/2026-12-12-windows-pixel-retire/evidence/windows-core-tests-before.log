@@ -1,0 +1,9 @@
+  Determining projects to restore...
+  Restored /home/wx766/Code/dsh-anywhere-wpr/windows/Core/Dsh.Core/Dsh.Core.csproj (in 79 ms).
+  Restored /home/wx766/Code/dsh-anywhere-wpr/windows/Core/Dsh.Core.Tests/Dsh.Core.Tests.csproj (in 2.41 sec).
+  Dsh.Core -> /home/wx766/Code/dsh-anywhere-wpr/windows/Core/Dsh.Core/bin/Debug/net10.0/Dsh.Core.dll
+  Dsh.Core.Tests -> /home/wx766/Code/dsh-anywhere-wpr/windows/Core/Dsh.Core.Tests/bin/Debug/net10.0/Dsh.Core.Tests.dll
+Test run for /home/wx766/Code/dsh-anywhere-wpr/windows/Core/Dsh.Core.Tests/bin/Debug/net10.0/Dsh.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:   397, Skipped:     0, Total:   397, Duration: 1 s - Dsh.Core.Tests.dll (net10.0)

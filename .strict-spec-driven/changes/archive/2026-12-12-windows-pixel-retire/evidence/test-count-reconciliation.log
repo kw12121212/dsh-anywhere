@@ -1,0 +1,17 @@
+# 用例核算：改前 397（dev 6dd2935 导出副本 dotnet test --list-tests），改后 237
+# 删除 168（全部在 5 个 Pixel 测试类）：
+     77 PixelAtlasTests
+     39 PixelChatCoreTests
+     16 PixelRenderTests
+     19 PixelSceneTests
+     17 PixelShellTests
+# 新增或迁入 8：
+Dsh.Core.Tests.AppSourceWiringTests.AppSource_HasNoSameNameActionAndFuncBoolOverloads
+Dsh.Core.Tests.AppSourceWiringTests.SameNameOverloadScan_FlagsASyntheticViolation
+Dsh.Core.Tests.ChatOutboxRulesTests.EarlierPages_TrackTheCursor_AndStopAtTheOldest
+Dsh.Core.Tests.ChatOutboxRulesTests.Reconcile_MatchesOutboxAndQueueRowsTogether_SoNeitherStealsTheOthersConfirmation
+Dsh.Core.Tests.ChatOutboxRulesTests.Reconcile_WithoutQueueRows_BehavesLikeTheOutboxAlone
+Dsh.Core.Tests.ChatOutboxRulesTests.RoundEvents_AllNineLines_AndFailedFallsBackLabelTextCodeUnknown
+Dsh.Core.Tests.ChatOutboxRulesTests.UserRowsAndSendWindow_FollowTheServerOrderFieldOfEachEndpoint
+Dsh.Core.Tests.TeamSidebarNoticesTests.NativePrefs_IgnoresTheRetiredPixelOfficeKey
+# 397 - 168 + 8 = 237

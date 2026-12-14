@@ -1,0 +1,9 @@
+proxy 13094 -> 13181
+SEND seen slow=true
+OFFLINE refuse
+OFFLINE refuse
+SEND seen slow=false
+SEND seen slow=true
+OFFLINE refuse
+OFFLINE refuse
+SEND seen slow=false

@@ -1,0 +1,13 @@
+$ cd /home/wx766/Code/dsh-anywhere && npx vitest run src/main/scene/atlas.test.ts src/main/scene/tokens.test.ts
+
+ RUN  v5.0.5 /home/wx766/Code/dsh-anywhere
+
+ ✓ src/main/scene/tokens.test.ts (5 tests) 26ms
+ ✓ src/main/scene/atlas.test.ts (18 tests) 129ms
+
+ Test Files  2 passed (2)
+      Tests  23 passed (23)
+   Start at  23:22:30
+   Duration  506ms (transform 50%, tests 31%, import 17%, worker 3%)
+
+EXIT=0

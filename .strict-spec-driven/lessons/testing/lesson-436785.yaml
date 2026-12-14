@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-436785
+  title: 对真实远端做只读核对时，端点清单要按变更消费的全部端点列全，并记录快路径在真实远端上是否命中
+category: testing
+status: active
+created_at: '2026-12-11T18:44:13.999Z'
+updated_at: '2026-12-11T18:44:13.999Z'
+context: 'Windows 像素聊天面板的群聊刷新走 room-chat {roomId, after: tip} 的增量快路径。对真实 0.4.7 远端做只读核对时，最初只列了 chat、earlier、run-stats、exchange 四个端点，room-chat 只有 mock 证据。'
+observation: 独立评审指出缺群聊取数后补核对：6 个房间的首页都带游标与 tip，但带 after 的 12 次请求全部退回整页（tip 与请求的相同、没有运行中的轮次时也一样）。按原来的设计，这一页会被丢弃再取一次整页，真实远端上等于每次刷新下载两遍（群首页实测 93 到 401 条）；mock 里的增量快路径却一直命中，这个问题在补核对之前不会暴露。
+takeaway: 只读核对的端点清单按变更消费了哪些端点列全并逐项打勾，不按改动大小取舍；每个端点除首页形态外，还要记录它在真实远端上走了哪个应答分支（快路径命中与退回各几次）。依赖服务端判定才会命中的快路径，退回路径必须有测试和桌面证据，并按真实远端上可能从不命中来设计。
+applies_when: 变更新增或改写了某个端点的调用，并对真实远端做只读核对时；尤其是带可选快路径（增量、条件请求）的读取。
+occurrences:
+  - origin: windows-pixel-chat-core
+    date: '2026-12-12'
+    evidence: evidence/after/real-remote-readonly.log（room-chat 带 after 的 12 次请求全部退回整页）；evidence/after/review-fixes.log 的 S1、S2、N2；设计决策 fail-closed-page-reused 与 Core 的 RoomSync.TakeRefresh。

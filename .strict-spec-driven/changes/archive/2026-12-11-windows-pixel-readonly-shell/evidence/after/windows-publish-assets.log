@@ -1,0 +1,18 @@
+== dotnet publish windows/App/Dsh.App.csproj -p:Platform=x64 -o windows/App/obj/pixel-publish-check
+  正在确定要还原的项目…
+  所有项目均是最新的，无法还原。
+  Dsh.Core -> C:\zw\Code\dsh-anywhere\windows\Core\Dsh.Core\bin\x64\Release\net10.0\Dsh.Core.dll
+  Dsh.App -> C:\zw\Code\dsh-anywhere\windows\App\bin\x64\Release\net10.0-windows10.0.19041.0\DshAnywhere.dll
+  Dsh.App -> C:\zw\Code\dsh-anywhere\windows\App\obj\pixel-publish-check\
+== 输出目录 Assets/pixel 下的文件:
+0	./
+0	../
+9984	atlas.bin
+41300	frames.json
+31344	scene-spec.json
+== 与源文件逐字节比较（cmp 无输出即一致）:
+atlas.bin == assets/pixel/generated/atlas.bin : identical
+frames.json == assets/pixel/generated/frames.json : identical
+scene-spec.json == testdata/pixel-office/scene-spec.json : identical
+
+== Assets\pixel 下的 PNG 数量: 0（发布目录里其余 PNG 是 WinUI 与 Windows App Runtime 自带的资源，不在这三种产物之列）

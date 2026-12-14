@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-walk
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 在 Electron 像素版 TS 场景纯逻辑中按 tech/pixel-scene 确定性规则实现网格 A 星寻路与门连通、跨层切换、委派/工作目标房间变化/被加入群/被移出群驱动的逐 tick 走动与冲突错位规则、小人完整状态机与朝向切换
+    - 在像素办公室渲染层接入逐 tick 走动推进（含 prefers-reduced-motion 下瞬移到目标格并保持静态帧）、楼层视图小人头顶状态图标（形状加颜色双重区分并带可读名称，不画进度与气泡）
+    - 用本变更的 TS 场景参考实现对 testdata/pixel-office/ 全部输入夹具产出期望场景快照并入库冻结（JSON、整数坐标、确定性键序、UTF-8 无 BOM，按规范化结构比较），并以 Vitest 断言全部夹具输出与冻结快照一致
+  why:
+    - 完成 electron-office-foundation 里程碑最后一条计划变更，使 Electron 像素版具备数据驱动走动串门能力，并冻结完整 golden 集作为后续 Android 像素办公室移植的权威基线
+scope:
+  in:
+    - src/main/scene/：网格 A 星寻路（pathfinding-*）、冲突与错位结算（conflict-*）、串门触发与优先级（visiting-*）、小人逐 tick 移动与朝向/状态机（states-*）
+    - src/renderer/pixel/：按 tick 驱动场景走动重绘、prefers-reduced-motion 瞬移静态帧、楼层视图小人头顶状态图标与可读名称、不提供手动拖拽
+    - testdata/pixel-office/expected/：冻结全部输入夹具的期望场景快照（含 removed-from-room、same-cell-conflict、cross-floor-delegation、over-12-rooms、main-bot-outfit、degrade-missing-fields、agent-sprite 等），并与既有可手算快照（home-resolution、simple-packing、shortest-path）保持一致
+    - Vitest 单元测试与完整 golden 断言（覆盖 src/main/scene 与 src/renderer/pixel，满足 80% 行覆盖率门槛）
+  out:
+    - 聊天发送、房间对象面板（白板/便签墙/目标条）、写操作与审批卡片、离线缓存、音效（归 electron-office-chat）
+    - 手动拖拽小人或手动指定目标；改动主 spec 或 tech 标准；改动正式打包入口与产品身份
+unchanged_behavior:
+  - 没有开放区 Bot、也没有 Agent 时，空的「开放工位区」楼层在模型里恒产出，显示与否交给渲染层判断，模型层不加条件分支，不改既有可手算快照
+  - 「需要你」本阶段保持只展示与点击跳转，不引入写操作
+  - 打包默认入口与产品身份保持 DSH Anywhere 远程网页外壳；开发期入口门控与 IPC 白名单边界不变
+roadmap:
+  milestone: electron-office-foundation
+  planned_change: electron-office-walk

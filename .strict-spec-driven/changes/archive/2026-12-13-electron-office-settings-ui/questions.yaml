@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-settings-ui
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 三个 settings 纯逻辑模块（settings-models/integrations/prefs）尚未接入 Electron 像素办公室生产入口，用户无法在像素办公室配置服务商、能力库、IM、日程、用量、密钥、连接器、邮箱、团队偏好与查看关于信息，阻塞 cutover-finish 删除远程外壳。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 系统设置面板在像素办公室通过 HUD 按钮、Ctrl/Cmd+Shift+S 以及聊天修复/连接器请求卡直达可达；3 个 settings 模块全部接通且待接线名单从 6 减至 3；密码框不回显不写日志、0.4.3 仅 Unknown endpoint 回退、只读宿主降级、中英文与无障碍及完整回归全部通过，并完成真实 0.4.7 逐页留证。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 用户点击像素办公室顶栏「系统设置」按钮、按 Ctrl/Cmd+Shift+S，或点击聊天中的模型失败修复卡/连接器请求卡直达按钮时打开对应设置页签。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不删除远程外壳（留 cutover-finish）；不接入 office-update/office-dist（留 about-ui）；不处理已另记的 L1 小缺陷；真实 0.4.7 远端不改生产服务商/IM/密钥且不实际执行 update-install。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 严格按 planned-change electron-office-settings-ui 与 tech/dsbot-api.yaml 登记契约落地；「关于 DS Bot 更新安装」在真实 0.4.7 仅验到二次确认框即取消；所有破坏性操作须二次确认。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

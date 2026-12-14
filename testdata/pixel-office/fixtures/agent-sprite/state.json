@@ -1,0 +1,67 @@
+{
+  "ok": true,
+  "value": {
+    "agents": [
+      {
+        "createdAt": 1795000000000,
+        "id": "agent-dsh",
+        "name": "DSH Agent",
+        "sectionId": "sec-alpha",
+        "sessions": [
+          "agent-session-1",
+          "agent-session-2"
+        ]
+      },
+      {
+        "name": "缺 id 的 Agent 条目"
+      },
+      {
+        "createdAt": 1795000000001,
+        "id": "agent-dsh",
+        "name": "重复 id 的 Agent 条目",
+        "sessions": []
+      }
+    ],
+    "bots": [
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-a",
+        "name": "Bot A",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-a"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-b",
+        "name": "Bot B",
+        "parts": [],
+        "role": "编辑",
+        "sessionId": "session-bot-b"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-c",
+        "name": "Bot C",
+        "parts": [],
+        "role": "检索",
+        "sessionId": "session-bot-c"
+      }
+    ],
+    "mainBotIds": [
+      "session-bot-a"
+    ],
+    "revision": 1,
+    "rooms": [],
+    "sections": [
+      {
+        "id": "sec-alpha",
+        "name": "研发部"
+      }
+    ],
+    "workspaceId": "pixel-office-agent-sprite"
+  }
+}

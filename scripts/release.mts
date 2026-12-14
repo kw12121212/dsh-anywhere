@@ -145,25 +145,55 @@ export interface ReleaseDeps {
   pidAlive?: (pid: number) => boolean
 }
 
+/**
+ * Windows 上 npm 是 .cmd 垫片，Node 不带 shell 无法 spawn（ENOENT/EINVAL）。只对 npm 走 shell，
+ * 并按既有约定合成单个命令串（不带参数组，避免 DEP0190 的拼接不转义）。命令本身不能加引号：
+ * npm.cmd 靠 %~dp0 定位自身，给命令加引号会让它退化成按 cwd 解析模块而找不到 npm-cli。
+ * cmd 无法逐字传递引号、百分号与感叹号（双引号内 %VAR% 仍会展开），含这些字符的参数直接拒绝，
+ * 让发版停下，而不是拼出一条被 shell 改写的命令。
+ */
+export function resolveSpawn(
+  command: string,
+  args: string[],
+  platform: string = process.platform
+): { command: string; args: string[]; shell: boolean } {
+  if (platform === 'win32' && command === 'npm') {
+    const unsafe = args.find((value) => /["%!]/.test(value))
+    if (unsafe !== undefined) {
+      throw new Error(`Windows 上无法经 shell 安全传递 npm 参数：${unsafe}`)
+    }
+    const quote = (value: string): string => (/[\s&|<>^()]/.test(value) ? `"${value}"` : value)
+    return { command: [command, ...args.map(quote)].join(' '), args: [], shell: true }
+  }
+  return { command, args, shell: false }
+}
+
 export function createSpawnRunner(repo: string): ReleaseRunner {
   return (command, args, opts) => {
     const cwd = opts?.cwd ?? repo
     const env = opts?.env ? { ...process.env, ...opts.env } : process.env
     const tail = (r: { error?: Error }): { error?: string } => (r.error ? { error: r.error.message } : {})
+    const target = resolveSpawn(command, args)
     if (opts?.stdio === 'inherit') {
-      const r = spawnSync(command, args, { cwd, env, stdio: 'inherit' })
+      const r = spawnSync(target.command, target.args, { cwd, env, stdio: 'inherit', shell: target.shell })
       return { status: r.status, stdout: '', stderr: '', ...tail(r) }
     }
     if (opts?.stdio !== undefined) {
       const fd = openSync(opts.stdio.logFile, 'w')
       try {
-        const r = spawnSync(command, args, { cwd, env, stdio: ['ignore', fd, fd] })
+        const r = spawnSync(target.command, target.args, { cwd, env, stdio: ['ignore', fd, fd], shell: target.shell })
         return { status: r.status, stdout: '', stderr: '', ...tail(r) }
       } finally {
         closeSync(fd)
       }
     }
-    const r = spawnSync(command, args, { cwd, env, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    const r = spawnSync(target.command, target.args, {
+      cwd,
+      env,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      shell: target.shell
+    })
     return { status: r.status, stdout: r.stdout ?? '', stderr: r.stderr ?? '', ...tail(r) }
   }
 }

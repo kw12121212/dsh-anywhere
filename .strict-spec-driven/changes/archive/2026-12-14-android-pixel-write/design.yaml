@@ -1,0 +1,17 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-pixel-write
+approach:
+  - core 纯逻辑（PixelWrite.kt）：实现 RedactedOneTimeSecret（覆盖 toString 返回 "[REDACTED]"）、PixelWritePolicy（imWithheld 隐藏作答、answerPending 呈现、失败不自动重试、bot/unavailable 按 details.requestId 同 id 重试、只读宿主禁用写入口、错误文本不回显输入与 URL 脱敏）、PixelAppearanceResolver（对齐 model-agent-appearance 与 main-bot-outfit，替换 String.hashCode）、PixelHomeResolver（跨层成员归属 home-resolution）与 8-bit 音效波形参数生成器（纯 PCM 样本数组，零 android.*）。
+  - app 写操作、安全与打磨：新增 PixelWriteDock.kt 在像素办公室内接入全部审批与管控卡片（复用既有 PendingDockViews/CardView/ViewCardView/SensitiveClipboard/SecureWhileShown），密钥输入强制 SecretField + FLAG_SECURE + SensitiveClipboard，一次性凭据仅存页面级 remember（禁止 rememberSaveable 与任何持久化，离开页面即清空）；新增 PixelSoundPlayer.kt 用 AudioTrack 播放 core 生成的 8-bit PCM 样本并由 PhonePrefsStore 的 pixelSoundMuted 开关控制静音；Haptics 区分发送成功/作答成功/失败触感；PixelOfficeScreen 离线时仅在状态条与面包屑显示「离线 / Offline」（像素画布零水印），修复房间视图顶边距使状态图标完整可见，提醒横幅复用 NOTICE_BANNER_MS。
+decisions:
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec，所有写操作、审批、密钥保护、只读降级、静音、离线与无障碍行为均已由主 specs/pixel-office.yaml 覆盖
+    rationale: 主 spec 已完整登记 pixel-office-pending-parity、pixel-office-readonly-host、pixel-office-offline-hint、pixel-office-sound-mute 与 pixel-office-a11y-minimal，本条为 Android 端最终落地。
+alternatives:
+  - option: 引入外部 MP3/OGG 音效文件打入 APK assets
+    reason: planned-change 明确要求代码合成 8-bit 音效，纯代码生成 PCM 样本零资源体积开销且可由 core 单测锁定。
+risks:
+  - 真机宽屏分栏截图若未按真实横屏方向截取可能再次被竖屏画布裁切（缓解：使用 wm size 1800x1200 并确认截图分辨率宽大于高、左右分栏完整并排入镜，拍完立即 wm size reset）

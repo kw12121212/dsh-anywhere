@@ -1,0 +1,43 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-pixel-chat-core
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 像素办公室里聊天面板从占位说明换成像素风聊天面板：房间内部仍是像素场景占主区域、聊天面板固定在右侧，Bot 私聊的资料区换成同一块面板；私聊与房间共用同一套像素聊天组件。本变更只交付聊天骨架：纯文字消息的查看与发送、历史分页、发送队列语义、轮次事件系统行、新建分段、运行统计与 Bot 间消息；其余聊天能力由后续计划变更交付。字体用系统等宽字体加整数倍字号，像素感由面板皮肤承担，不入库像素字体（需求方已确认）。
+    - 取数：群聊走 room-chat {roomId, after}（0.4.3 起支持 tip 增量快路径，失败 fail-closed 退回整页），私聊走 chat；历史分页用 earlier 游标向上加载（0.4.7 增 deliverables 参数，本变更只渲染文字，不带该参数）。群文字经 session/prompt（dsh unary RPC，client-request 与 server-response 信封），私聊文字经 send。
+    - 发送遵循 chat-outbox 与离线排队语义（以 chat-outbox、windows-bot-chat-outbox-retry 与 windows-offline-send-queue 规格为准）：发送后输入框立即清空，本地行显示发送中；服务端出现对应消息后由正式消息取代且不重复；请求成功但尚未对上时显示「已发送，等待确认」并可删除；失败显示「未发送，点按重试」与删除，点按重试只发一次且重试进行中不能再次点按；未送达与等待确认的消息按聊天保留，切走再回来仍在；失败的消息若实际已送达，服务端消息出现后本地行同样消失；聊天里早前已有的相同文字不被误当成确认；应用对在线失败的发送从不自动重发。
+    - 手动重试复用同一次发送的 requestId（0.4.7 起为幂等键，重放去重）；服务端回 bot/unavailable「The message could not be confirmed saved to disk. Retry with the same requestId.」时按 details.requestId 以同一 id 重试。客户端离线查看时发送的文字消息不立即发出，进入既有本地发送队列并按其规则排队与联网补发，像素办公室复用既有队列存储，不新增存储。
+    - 轮次事件（done、stopped、working、approval、failed、missed、lookup、resumed、cut）渲染为可见的系统行；失败原因按 failureLabel、text、code、未知错误依次回退，failed 事件透传的 status（HTTP 码）与 requestId（供应商请求 id）用于可读原因。不为展开轮次再调 group-rows，不调 group-relay-replies 与 changes-check。
+    - 私聊命令栏（对齐 windows-bot-chat-controls-and-cache 中属于本变更的部分）：新建分段、运行统计（run-stats）与 Bot 间消息（exchange）。三者按 pixel-specs-and-tech 的补登记消费：run-stats 只带 botId；0.4.7 上 bot-open-part 与旧的 bot-new-part 已不存在，新建分段只有 new-part {botId, sessionId?}，它只在当前分段上下文溢出时被允许，其余情况服务端回 bot/refused，界面按原因提示；因此本变更不提供分段切换入口，对应能力按「此远端版本不支持」处理。
+    - 隐私：聊天条目的正文、待办、任务目标、进度、结果与备注只在内存流转，不写入日志、诊断上报与探针输出；返回给界面或写入日志的错误不含聊天正文与可能带凭据的地址。
+    - 无障碍（本里程碑逐变更执行）：新增的全部仅图标按钮与状态指示都有可读名称（AutomationProperties.Name），状态不只靠颜色表达，English 模式下无未本地化中文，新增的 ContentDialog 设 DefaultButton 与 CloseButtonText。
+  why:
+    - 需求方要把像素办公室做成与经典界面能力对等的第二套界面（v1 全量对等，以 docs/pixel-office-must-disposition.md 为判定基准）；只读壳交付后房间内部的聊天面板还只是占位说明，团队成员在像素办公室里看不到也发不出消息，只能跳回经典界面。
+    - 计划变更 windows-pixel-chat-core 是 Windows 像素办公室里程碑里聊天能力的第一个变更，后面的聊天富渲染、聊天交互、旁路与展示卡片都以它为依赖：先把共用的像素聊天组件、发送队列语义与命令栏骨架立起来，后续变更只在上面加能力。
+    - 需求方确认的交付顺序（里程碑计划变更的依赖关系）：windows-pixel-readonly-shell → windows-pixel-chat-core → windows-pixel-chat-rich 等。本次需求方指令为「完成当前变更后继续下一个里程碑，直到 Windows 相关里程碑全部完成」。
+scope:
+  in:
+    - windows/Core/Dsh.Core：像素聊天的纯逻辑——发送结果与 requestId 管理、分页状态、轮次事件系统行（含 failed 的 status 与 requestId）、命令栏请求体（new-part、run-stats、exchange、exchange-text）与结果整理；为复用而对既有聊天逻辑做的小幅抽取（对账窗口等），经典界面改为调用同一份。
+    - windows/Core/Dsh.Core/WindowsSessionController：带 requestId 的文字发送（返回可读的失败类别与 details.requestId）、按登记形态调用 new-part / run-stats / exchange 的小幅扩展；既有方法与行为不变。
+    - windows/App：新增像素聊天面板（PixelChatView）并接进 PixelOfficePanel 的房间内部与 Bot 私聊；既有命令映射表补入 new-part 与 focus-composer。
+    - windows/Core/Dsh.Core.Tests：像素聊天纯逻辑的 xUnit 用例；docs/pixel-office-must-disposition.md 登记本变更新增的 MUST；specs/windows-app 与 scenes/windows 的 delta；tech/windows-client 的 delta（如有新增工程规则）。
+  out:
+    - 聊天富渲染（Markdown 表格、任务列表、代码块、工具步骤折叠、图片缩略图与查看、文件下载与阅读全文、沙箱 HTML 卡、enterToSend 与「回到最新」）由 windows-pixel-chat-rich 承接；本变更遇到非文字条目只显示一行占位说明。
+    - 聊天交互（@提及、引用其他聊天摘要、忙碌时排队插话、图片与附件收发）由 windows-pixel-chat-interaction 承接。
+    - Side chat 旁路与 btw 卡（windows-pixel-side-chat）、show_view 卡片（windows-pixel-view-cards）、停止与恢复等管控、状态条与审批作答（windows-pixel-write-approvals）、离线查看复用缓存与音效（windows-pixel-polish）不在本变更。
+    - 分段切换：0.4.7 没有 bot-open-part，按登记不实现也不调用（远端不提供的能力按「此远端版本不支持」提示）。
+    - 经典三栏界面的行为不变；不改 scripts/、testdata、assets 与设计令牌；不新增本地存储；不改完整回归命令；不做 macOS 与 Android 端。
+unchanged_behavior:
+  - 像素办公室开关关闭时经典三栏界面的全部既有行为不变；经典聊天视图的发送、重试、对账与离线队列行为不变（改为调用抽到 Core 的同一份逻辑后行为逐条一致）。
+  - 连接、鉴权、feed 订阅、重连与离线查看沿用同一会话控制器；像素办公室的导航、总览、楼层渲染、重绘调度与已读逻辑不变。
+  - 既有本地发送队列与离线缓存的存储、条数上限与补发规则不变；像素办公室不新增任何存储。
+  - testdata、assets、设计令牌与像素资源一字不改；完整回归命令原文不变，windows/App 的构建与设备验收不进回归命令。
+  - docs/pixel-office-must-disposition.md 的既有条目不变（只追加本变更新增的 MUST 并更新汇总）；真实 harness 地址与凭据不入仓库、证据与日志。
+roadmap:
+  milestone: windows-pixel-office
+  planned_change: windows-pixel-chat-core

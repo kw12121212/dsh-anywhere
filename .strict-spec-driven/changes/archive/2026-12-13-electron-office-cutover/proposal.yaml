@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-cutover
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 1. tools/diagserve 支持 dsh_office 平台并与 dsh_desktop/dsh_android 严格隔离；2. package.json、electron-builder.yml、release.yml Linux 两行与 workflows.test.mts 切换为 DSH Office / dsh-office（原生 Windows/macOS 产物名保持 dsh-anywhere_ 不动）；3. Electron 诊断平台切换为 dsh_office，新增 src/main/legacy-import.ts 只读导入旧配置 harnessUrl。
+  why:
+    - Electron 正式切换为 DSH Office：产品身份与 Linux 产物名切换为 DSH Office / dsh-office，诊断上报使用独立平台 dsh_office 与原生版隔离，支持只读导入旧 dsh-anywhere 配置中的有效 harness URL。
+scope:
+  in:
+    - tools/diagserve/ 新增 dsh_office 平台与隔离单测
+    - package.json、electron-builder.yml、.github/workflows/release.yml、scripts/workflows.test.mts
+    - src/main/app-info.ts、src/main/diagnostics.ts、src/main/legacy-import.ts 及相关单测
+  out:
+    - 不改动 Windows/macOS 原生版产物名（dsh-anywhere_*）与原生端诊断平台（dsh_desktop）
+    - 不部署重启线上 diagserve.service（另排运维）
+unchanged_behavior:
+  - Android/macOS/Windows 原生客户端与已冻结 golden 快照保持不变
+roadmap:
+  milestone: electron-office-release
+  planned_change: electron-office-cutover

@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-network-reconnect
+approach:
+  - 1. 纯逻辑下沉 android/core（遵循 tech/android-client 的 pure-logic-in-core）：定义可注入抽象（NetworkState、TunnelController、ProbeDialer、Clock、Jitter），实现 NetworkReconnectCoordinator。网络可用或切换时立即重置退避、刷新网卡快照并探测；连续 2 次探测失败或明确代理拒绝即判定隧道僵死，在单 worker 线程内串行 close→new 重建（附最小 10s 冷却）；退避采用 1s 起步、指数翻倍、封顶 30s、±25% 抖动。
+  - 2. android/app 薄装配层：AndroidManifest.xml 声明 ACCESS_NETWORK_STATE；注册 ConnectivityManager.registerDefaultNetworkCallback 监听 onAvailable/onLost/onLinkPropertiesChanged；TunnelManager 新增 refreshNetworkFacts() 与 rebuildIfStale()（全部在唯一 HandlerThread 串行执行）；NativeShell 接入网络恢复与回前台/亮屏事件，取消旧退避定时并立即触发探测。
+  - 3. 纯 JVM 模拟测试（硬要求）：在 android/core 新增 NetworkReconnectSimulationTest，使用可控假时钟与故障注入器模拟 Wi-Fi→蜂窝切换、隧道握手超时、DNS 失败、Doze 恢复、1s/10s/60s 闪断及连续 20 次切换压测，量化断言 time-to-reconnect <= 3s 与连续 20 次切换成功率 >= 95%（模拟目标 20/20）。
+  - 4. 真机/模拟器验收单列（遵循 android-build-outside-gate，不进回归门禁）：在 API 31 模拟器上通过 adb shell svc wifi/data 切换与 dumpsys deviceidle force-idle 实测恢复耗时与日志。
+  - 1. 僵死判定与现网暗坑修复：仅当目标为 tailnet 主机且隧道已配置（非 NOT_CONFIGURED/NEEDS_KEY）时才参与僵死判定。区分两类触发：(a) 立即触发——state == CONNECTED 但 socksEndpoint == null，或连接 127.0.0.1:<proxyPort> 回环代理本身抛出 ConnectException/EOF；(b) 两连败触发——刷新网卡快照后连续 2 次网络层探测超时/不可达（明确排除远端 TLS 错与 HTTP 401/403/5xx 等已穿透隧道的响应）。同时修复三处现网暗坑：refreshNetworkFacts() 在 onLost/无活跃网络时显式传 setDefaultRouteIfname("")；Socks5Dialer.connect 在握手读写前设 s.soTimeout = connectTimeoutMs；startNode()/rebuildIfStale() 严格先 node?.close() 并置空 node 与 socksEndpoint、状态转 CONNECTING 再构造新 tstunnel.Node，失败时同样释放置空 node/socksEndpoint 且保留 tailscaled.state。
+  - 2. SLA、退避与 NativeShell 分工：time-to-reconnect <= 3s 定义为从『网络恢复/故障清除或回前台触发时刻』起到探测成功/重连完成的虚拟时钟耗时（不含故障持续期本身），切网/回前台快速探活超时设 2s。退避采用 1s 起步、指数翻倍、施 ±25% 抖动后硬截断至 [750ms, 30_000ms]（严格满足封顶 30s）。NetworkReconnectCoordinator 取代 NativeShellConnection 内原 OfflineReconnect 的退避调度；无论进后台前是 ONLINE 还是 OFFLINE，回前台均刷新网卡快照并触发一次探活/连接校验；ConnectivityManager.NetworkCallback 在 NativeShellConnection.stop() 中反注册，回调仅向受 ShutdownTolerantExecutor 保护的执行器投递（遵循 android-shutdown-tolerant-pools MUST）。
+decisions:
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec；纯逻辑与故障恢复编排修复既定连接可靠性，不改变外部协议或主规格契约
+    rationale: 主规格已定义离线重连与隧道按需启动行为，本变更修复 Android 端实现缺口；老板已批准修订 tech/android-client 的 tunnel-single-worker MUST 规则，已以 delta-tech 落盘
+  core-simulation-first:
+    decision: 重连编排状态机与故障注入模拟测试全部下沉 android/core 纯 JVM 模块
+    rationale: 遵循 tech/android-client 的 pure-logic-in-core 与 core-jvm-tests-in-regression，使切网/超时/Doze 模拟测试只需 JDK 17+ 即可确定性进门禁回归
+alternatives:
+  - option: 仅调短上层 OfflineReconnect 退避上限而不刷新网卡和重建隧道
+    reason: 无法解决 tsnet 旧网卡快照冻结和僵死节点被 CONNECTED 守卫锁死的问题，重连仍会反复复用坏隧道并持续失败
+  - option: 强制常驻前台服务保活
+    reason: 会引入常驻系统通知栏并增加电量消耗，须先由老板拍板是否需要，不能作为无条件默认
+risks:
+  - 僵死判定阈值过低可能在短暂网络抖动时误重建隧道：通过先刷新网卡+快速探测、连续 2 次失败才触发重建并加 10s 重建冷却缓解
+  - 允许单 worker 线程受控重建需避免并发双节点：严格保持所有 tstunnel.* 调用仅在 TunnelManager 唯一 HandlerThread 串行执行

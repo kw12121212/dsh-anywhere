@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-about-ui
+approach:
+  - 可达性清零与本地更新源演练：从 scripts/pixel-reachability.mts 删除 src/main/office-update.ts 与 src/main/office-dist.ts，断言 PENDING_WIRING 为空数组；新增 e2e/pixel-about-update.spec.ts，使用本地临时 HTTP 更新服务器（127.0.0.1）提供 latest.json、合法测试包与 sha256 篡改反例包，断言请求头无 Cookie/Authorization、流式下载进度可见、合法包通过校验并弹出安装二次确认框（点取消不触发安装）、篡改包返回 sha256 不匹配并拒绝安装且删除临时文件，落证 .strict-spec-driven/evidence/electron-office-about-ui/。
+  - 主进程受控 IPC 与网络边界：新增 src/main/office-update-ipc.ts，消费 office-update.ts 与 office-dist.ts，遵守 main-net-injected-factory（请求工厂注入，仅 index.ts 绑定独立非持久会话分区保证结构零 cookie），暴露 6 个受控接口（officeAboutInfo、officeSetUpdateSource、officeCheckUpdate、officeDownloadUpdate、officeInstallUpdate、onOfficeUpdateProgress）：更新源独立存 userData/office-update-source.json（支持保存与清除）；正式环境仅允许 HTTPS，测试回环 HTTP 走 pixel-channels.ts 的纯函数 pixelUpdateHttpTestEnabled(!isPackaged && --dsh-test-update-http)；下载地址按 sourceUrl + "/" + file 拼接（OFFICE_ARTIFACT_RE 挡路径穿越），拒绝跨源与非 HTTPS 重定向，单次检查超时 15s、下载超时 5min、硬大小上限 256 MiB、单飞并发锁、应用退出清理临时目录；下载后 verifyDownloadedFileSha256 校验失败立即删临时文件并拒绝安装；安装执行前复核文件 sha256 并经可注入 OfficeInstallExecutor 执行（本条只真正实现 Linux：linux-appimage-replace 先复制到 process.env.APPIMAGE 同目录临时文件避免 EXDEV 跨盘失败，chmod +x 后原子 rename 覆盖并调用 app.relaunch() + app.exit(0)，无 APPIMAGE 或目标目录不可写时回退 shell.showItemInFolder；linux-deb-open-dir 及 Windows/macOS 统一回退 shell.showItemInFolder），每个 downloadId 至多消费一次。
+  - 渲染层「关于 DSH Office」页签：新增 src/renderer/pixel/SettingsAboutTab.tsx 并挂载为 SettingsPanel.tsx 第 4 页签「关于 DSH Office」（与偏好页「关于 DS Bot」区分，经 HUD 系统设置按钮或既有快捷键 Ctrl/Cmd+Shift+S 进入第 4 页签可达，不改变帮助菜单「关于 DSH Office」原生关于对话框）：展示 package.json 版本号、诊断上报入口、更新源输入/保存/清除、检查更新、流式下载进度条、sha256 校验失败拒绝提示与校验通过后的安装二次确认框（点取消不发 officeInstallUpdate）。
+decisions:
+  preload-office-update-channels:
+    decision: 经 delta-tech MODIFIED pixel-renderer-preload-separate 将像素页 preload 封闭清单扩充为 19 个正式接口（新增 officeAboutInfo/officeSetUpdateSource/officeCheckUpdate/officeDownloadUpdate/officeInstallUpdate/onOfficeUpdateProgress）并登记 --dsh-test-update-http 未打包测试门控
+    rationale: 显式登记全部 6 个受控接口与例外边界（独立更新源文件、临时目录下载、已校验且复核哈希的 downloadId 安装、零 DS-Bot 触碰），e2e 精确数组锁定 19 个键，正式打包恒只认 HTTPS。
+  injectable-office-install-executor:
+    decision: 本条实现可注入的平台安装执行器 OfficeInstallExecutor，仅在 Linux 实现 AppImage 跨盘先同目录复制再原子替换+relaunch/exit（无 APPIMAGE 或不可写回退 showItemInFolder）与 deb 打开目录，Windows/macOS 统一回退 showItemInFolder；执行前复核文件 sha256 且单次消费 downloadId
+    rationale: Electron CI 目前仅打包 Linux（AppImage/deb），Windows 与 macOS 由原生端承接；先复制至目标同目录再 rename 解决跨文件系统 EXDEV，无 APPIMAGE 或不可写安全回退，单测用假执行器/假文件系统覆盖全部分支，e2e 停在确认框取消永不执行。
+alternatives:
+  - option: 复现自更新逻辑在渲染层直接 fetch latest.json
+    reason: 渲染层无权写临时文件且可能误带同源/会话状态；放在主进程复用 office-update.ts 的 buildIsolatedUpdateFetchInit 与 verifyDownloadedFileSha256 才能保证零 cookie 与强校验。
+risks:
+  - 测试或取证误触发真实安装动作（缓解：前端强制二次确认框，e2e 与取证均在确认框点取消并断言 officeInstallUpdate 调用次数为 0）
+  - sha256 校验失败后残留损坏的临时下载文件（缓解：主进程校验失败立即 unlink 临时文件并由单测与 e2e 断言临时文件不存在）

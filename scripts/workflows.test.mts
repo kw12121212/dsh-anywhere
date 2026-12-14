@@ -88,6 +88,11 @@ describe('config.yaml 完整回归口径', () => {
     const entry = execFileSync('git', ['ls-files', '-s', 'android/gradlew'], { cwd: repoRoot, encoding: 'utf8' })
     expect(entry.split(/\s+/)[0]).toBe('100755')
   })
+
+  it('AGENTS.md 的回归命令副本与 config.yaml 逐字一致（副本漂移即第二命令来源）', () => {
+    const command = regressionCommand()
+    expect(repoFile('AGENTS.md')).toContain(command)
+  })
 })
 
 describe('package.yml', () => {
@@ -245,8 +250,8 @@ describe('release.yml', () => {
       'GH_REPO: ${{ github.repository }}',
       'dsh-anywhere_${VERSION}_windows_amd64_installer.exe',
       'dsh-anywhere_${VERSION}_macos_universal.dmg',
-      'dsh-anywhere_${VERSION}_linux_amd64.AppImage',
-      'dsh-anywhere_${VERSION}_linux_amd64.deb',
+      'dsh-office_${VERSION}_linux_amd64.AppImage',
+      'dsh-office_${VERSION}_linux_amd64.deb',
       'shasum -a 256',
       'SHA256SUMS',
       'gh release create "${GITHUB_REF_NAME}" --draft --verify-tag',
@@ -272,7 +277,7 @@ describe('electron-builder.yml', () => {
   const release = repoFile('.github', 'workflows', 'release.yml')
 
   it('打包身份与应用显示名称同源（app-identity / build-identity）', () => {
-    expect(config).toContain('appId: work.keepwriting.dsh-anywhere')
+    expect(config).toContain('appId: work.keepwriting.dsh-office')
     expect(config).toContain(`productName: ${DISPLAY_NAME}`)
     expect(config).not.toContain('com.example')
     expect(config).not.toContain('My Product')
@@ -294,8 +299,8 @@ describe('electron-builder.yml', () => {
   it('产物命名模板与 release.yml 的断言一一对应（macOS 与 Windows 由原生脚本承接）', () => {
     // electron-builder 只打 Linux；模板用 ${version}，release.yml 断言用 ${VERSION}
     for (const name of ['linux_amd64.AppImage', 'linux_amd64.deb']) {
-      expect(config).toContain(`dsh-anywhere_\${version}_${name}`)
-      expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
+      expect(config).toContain(`dsh-office_\${version}_${name}`)
+      expect(release).toContain(`dsh-office_\${VERSION}_${name}`)
     }
     // Windows 原生安装程序由 scripts/windows-installer.mts 产出并断言。
     expect(repoFile('scripts', 'windows-installer.mts')).toContain('windows_amd64_installer')
@@ -306,10 +311,14 @@ describe('electron-builder.yml', () => {
       expect(repoFile('scripts', 'macos-package.mts')).toContain('dsh-anywhere_${version}_' + name)
       expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
     }
-    // Electron 配置不再包含 macOS 与 Windows NSIS 打包段。
-    expect(config).not.toContain('mac:')
-    expect(config).not.toContain('nsis:')
-    expect(config).not.toContain('win:')
+    // Electron 配置同时支持 Linux、Windows NSIS（per-user）与 macOS universal 目标。
+    expect(config).toContain('win:')
+    expect(config).toContain('nsis:')
+    expect(config).toContain('perMachine: false')
+    expect(config).toContain('dsh-office_${version}_windows_amd64_setup.exe')
+    expect(config).toContain('mac:')
+    expect(config).toContain('dsh-office_${version}_macos_universal.dmg')
+    expect(config).toContain('dsh-office_${version}_macos_universal.${ext}')
   })
 })
 

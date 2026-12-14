@@ -1,0 +1,33 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-pixel-write
+sections:
+  Implementation:
+    implement-core-pixel-write-and-polish:
+      text: 在 android/core 新增 PixelWrite.kt 与 PixelWriteTest.kt（严格零 android.* 与零 javax.imageio）：1) RedactedOneTimeSecret 覆盖 toString 返回 "[REDACTED]"；2) PixelWritePolicy 封装 imWithheld 隐藏作答、answerPending 呈现、失败不自动重试、bot/unavailable 按 details.requestId 同 id 重试、只读宿主禁用写入口与错误脱敏；3) PixelAppearanceResolver 对齐 model-agent-appearance 与 main-bot-outfit；4) PixelHomeResolver 实现跨层成员归属 home-resolution；5) 纯 PCM 8-bit 音效样本生成函数。android/core test 全绿。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-write && ! grep -rnE "^import (android\.|javax\.imageio)" android/core/src/main && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
+    implement-app-pixel-write-and-polish:
+      text: 在 android/app 落地写操作/审批卡片与全部打磨项：1) 新增 PixelWriteDock.kt 接入管控 5 端点、Bot 提问、工具审批、密钥请求（SecretField + SecureWhileShown FLAG_SECURE + SensitiveClipboard，一次性凭据禁 rememberSaveable 离开即丢弃）、连接器取消、学习审批、浏览器交接、show_view 关闭与作答、电脑操作（deny/once/always/stop）、模型失败修复卡（new-part/换模型/resume/recover-session）、邮件发送确认（mail-send-answer）、只读宿主禁用写入口并提示；2) 新增 PixelSoundPlayer.kt 播放 8-bit 合成音效并在 SettingsOverviewPage 增加静音开关（PhonePrefsStore.pixelSoundMuted），Haptics 区分发送成功/作答成功/失败触感；3) 落地第 9 条 5 项打磨：PixelOfficeScreen 离线时仅在状态条与面包屑提示（画布零水印）、房间视图增加顶边距使小人头顶状态图标不被裁切、接入 PixelAppearanceResolver 与 PixelHomeResolver、提醒横幅复用 NOTICE_BANNER_MS；4) 完整 I18n 中英双语与无障碍走查（>=48dp、双语 contentDescription、状态点形状差异、减少动态效果）。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-write && ! grep -rnE "^import (android\.|javax\.imageio)" android/core/src/main && grep -rn "PixelWritePolicy" android/app/src/main && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android :app:compileDebugKotlin
+  Testing:
+    build-debug-apk:
+      text: 显式导出环境实跑 WSL 原生 assembleDebug：export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug（EXIT=0），验证产出 android/app/build/outputs/apk/debug/app-debug.apk 且 android/core test 全绿。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-write && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug && test -s android/app/build/outputs/apk/debug/app-debug.apk && android/gradlew -p android/core test
+    device-427076ea-write-evidence:
+      text: 将 app-debug.apk 经 adb -s 427076ea install -r 安装到真机 427076ea 验收（连 mock-dsh-server --manage --v043，在 05 如实注明），在 .strict-spec-driven/evidence/android-pixel-write/ 根目录留存 >=5 份脱敏证据（逐张目检、sha256 互异、递归脱敏自扫 0 命中）：01-pixel-write-approvals-and-secret.png（审批/管控/密钥不回显密码框与只读降级）；02-pixel-room-status-icons-and-offline.png（房间视图头顶状态图标完整不被裁切 + 离线状态条与面包屑提示无水印）；03-pixel-sound-mute-and-english.png（设置页 8-bit 音效静音开关 + English 模式无未本地化中文）；04-pixel-wide-split-clean.png（补拍第 10 条干净宽屏分栏：1800x1200 横屏完整入镜、宽>高不裁切、左右分栏清晰并排，拍后 wm size reset）；05-write-verification-summary.txt（assembleDebug 输出、APK 路径与大小、全部写操作/密钥保护/5 项打磨逐项核验清单）。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-write && test "$(find .strict-spec-driven/evidence/android-pixel-write -maxdepth 1 -type f | wc -l)" -ge 5 && test "$(find .strict-spec-driven/evidence/android-pixel-write -maxdepth 1 -type f | wc -l)" -eq "$(find .strict-spec-driven/evidence/android-pixel-write -maxdepth 1 -type f -exec sha256sum {} + | awk '{print $1}' | sort -u | wc -l)" && ! grep -raEn "token=|Bearer |wx766|/home/|launch-token|dsh-auth" .strict-spec-driven/evidence/android-pixel-write
+    emulator-api31-visual-evidence:
+      text: 按 tech/android-client.yaml 口径在 Windows 侧 API 31 模拟器连 mock-dsh-server --manage --v043 拍摄浅色与深色两档对照图落 .strict-spec-driven/evidence/android-pixel-write/after/：api31-{light|dark}-01-pixel-write-dock.png、api31-{light|dark}-02-pixel-room-polished.png 共 4 张，逐张目检且 sha256 两两互异。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-write && test "$(find .strict-spec-driven/evidence/android-pixel-write/after -type f -name "api31-*.png" | wc -l)" -ge 4 && test "$(find .strict-spec-driven/evidence/android-pixel-write/after -type f -name "api31-*.png" | wc -l)" -eq "$(find .strict-spec-driven/evidence/android-pixel-write/after -type f -name "api31-*.png" -exec sha256sum {} + | awk '{print $1}' | sort -u | wc -l)"
+  Verification:
+    full-regression-and-verify:
+      text: '确认工作树仅含本 change 文件、未提交 APK/AAR、android/core 纯度通过；在最终树运行 config.yaml 完整回归命令（EXIT=0）与 strict-spec-cli verify（6/6 valid: true）。'
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-write && ! grep -rnE "^import (android\.|javax\.imageio)" android/core/src/main && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts

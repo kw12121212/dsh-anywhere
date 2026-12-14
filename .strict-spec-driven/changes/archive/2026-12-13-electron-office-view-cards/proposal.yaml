@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-view-cards
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 实现 deep-view 0.1.2 组件树解析、校验与限额纯逻辑（src/renderer/pixel/view-cards.ts）：支持全部段类型（stack/row/text/metric/table/chart/progress/callout/sources/html/slider/number/choice/toggle/options/confirm/form/submit）及 8 KB 大小上限与嵌套深度限额，校验不通过、超限或未知段类型降级为只读摘要且不报错
+    - 实现像素风 ViewCard 组件（src/renderer/pixel/ViewCard.tsx）：按段类型渲染布局、指标、表格、图表（bar/hbar/line/area/donut）、进度条、提示框、来源与只读态交互控件，预留作答/关闭回调供 electron-office-write-approvals 接线，中英双语与无障碍 aria-label
+  why:
+    - 完成 electron-office-chat 里程碑的 show_view 卡片渲染能力，与经典版对等，并为后续审批作答接线提供组件底座
+scope:
+  in:
+    - src/renderer/pixel/view-cards.ts、view-cards.test.ts、ViewCard.tsx、ViewCard.test.tsx、i18n.ts
+  out:
+    - show_view 作答与关闭的写端点接线（由 electron-office-write-approvals 承接）
+unchanged_behavior:
+  - 开发期入口门控、cookie 隔离边界与既有像素场景 golden 快照不变
+roadmap:
+  milestone: electron-office-chat
+  planned_change: electron-office-view-cards

@@ -1,0 +1,12 @@
+$ cd /home/wx766/Code/dsh-anywhere && npx vitest run src/main/scene/golden.test.ts
+
+ RUN  v5.0.5 /home/wx766/Code/dsh-anywhere
+
+ ✓ src/main/scene/golden.test.ts (11 tests) 30ms
+
+ Test Files  1 passed (1)
+      Tests  11 passed (11)
+   Start at  23:22:27
+   Duration  553ms (transform 75%, import 15%, tests 8%, worker 2%)
+
+EXIT=0

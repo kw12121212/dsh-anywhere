@@ -1,0 +1,134 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: macos-pixel-office
+scene:
+  title: macOS 像素办公室
+  area: macos
+  actors:
+    - name: user
+      role: macOS 客户端的团队成员，在像素办公室里查看谁在干活、处理待办并在房间里聊天
+  preconditions:
+    - 客户端已配置 harness 地址并在线连接
+    - 团队里至少有一个 Bot；分组与群的有无只影响楼层与房间的数量
+operations:
+  ADDED:
+    exception_flows:
+      send-fails:
+        trigger: 消息发送失败，或离线查看时发送消息
+        steps:
+          retry-manually:
+            action: 用户看到未发送的本地行与重试入口，点按只重发一次；应用从不自动重发；离线时发送的消息进入本地队列，联网后补发
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-send-failure
+      read-only-host:
+        trigger: 远端为只读宿主（state.readOnly 为真）
+        steps:
+          write-disabled:
+            action: 用户看到提示「此 DSH 为只读」，输入框、勾选与作答按钮全部禁用，仍可查看全部内容
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-readonly-host
+      offline:
+        trigger: 断线或 harness 不可达
+        steps:
+          offline-hint:
+            action: 用户仍看到上次画面，状态条与面包屑提示离线，像素场景内没有水印；恢复在线后画面被最新数据整份替换
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-offline-hint
+      unsupported-remote:
+        trigger: 远端缺少某个端点，或为 DS-Bot 0.4.3 及更早版本
+        steps:
+          degrade-hint:
+            action: 对应能力显示「此远端版本不支持」而不报错，缺失的字段不显示；连接时仍显示版本提示
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-degrade
+      reduced-motion:
+        trigger: 系统开启「减少动态效果」
+        steps:
+          static-frames:
+            action: 小人行走、气泡跳动与镜头推近全部停止，状态以静态帧呈现
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-a11y-minimal
+      keyboard-traversal:
+        trigger: 用户尝试用键盘或读屏遍历像素场景内的房间与小人
+        steps:
+          list-equivalents:
+            action: 像素场景不可聚焦；用户改用缩略总览的房间列表与房间内的成员列表完成同样的查看与进入，HUD、聊天面板、卡片与列表照常可用键盘与读屏
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-a11y-minimal
+      large-floor:
+        trigger: 单层房间数超过 12
+        steps:
+          scroll-row:
+            action: 该层在缩略总览里转横向滚动，不做分页
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-overview-display
+      theme-change:
+        trigger: 用户切换明暗主题
+        steps:
+          scene-palette-fixed:
+            action: 像素场景配色不变，HUD、聊天面板与卡片跟随主题
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-palette-fixed
+    main_flow:
+      toggle-pixel-office:
+        action: 用户在设置里打开像素办公室开关，主界面切换为像素办公室，已建立的连接与订阅保持不中断
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-entry-toggle
+      overview:
+        action: 用户看到整栋楼缩略总览：每层一行，房间格显示群名与成员数，有等待处理项的房间格亮等待处理角标；看不到进度线与小人状态点
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-overview-display
+      enter-floor:
+        action: 用户进入某一楼层，看到房间、走廊与小人；小人头顶只有状态图标（形状与颜色双重区分并带可读名称），没有进度条与气泡
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-floor-display
+      watch-walk:
+        action: Bot 因委派或工作目标房间变化在楼层里自行走到目标房间，被移出群时走回家；用户不能拖拽小人
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-data-driven-walk
+      enter-room:
+        action: 用户点房间进入房间内部：像素场景占主区域，聊天面板固定在右侧
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-room-layout
+      room-objects:
+        action: 用户点击白板、便签墙、目标条或成员名牌，分别看到任务看板、群待办、群目标与阶段、成员列表与各自状态；不点击时不出现
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-room-objects
+      read-and-send:
+        action: 用户在聊天面板查看历史与收到的图片和附件，并发送消息、图片与附件；群聊与私聊的能力和同一平台经典界面的同一聊天相同
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-chat-parity
+      answer-pending:
+        action: 用户点小人头顶的问号或等待处理角标，在弹出的卡片里对提问、工具审批、密钥请求等直接作答
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-pending-parity
+      shell-capabilities:
+        action: 用户用搜索找到房间与 Bot、从「需要你」汇总入口查看待处理总数并跳转、收到应用内提醒横幅、用既有快捷键执行命令
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-shell-parity
+      navigate-back:
+        action: 用户经面包屑在房间内部、楼层视图与缩略总览之间返回；楼层内可滚动
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-three-level-navigation
+  MODIFIED: {}
+  REMOVED: {}

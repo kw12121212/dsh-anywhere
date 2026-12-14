@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-pixel-readonly-shell
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 需求方确认的结论（设计文档 §0、§1 与里程碑 goal）：Windows 原生端现在只有经典三栏界面，团队成员看不到 DS-Bot 团队被画成一栋像素公司——每个 Bot 是像素小人、每个群是房间、每个分组是楼层；像素办公室的整体需求已经由 pixel-office-assets 里程碑立好规格、场景规格、像素资源与处置表，但 Windows 端还没有任何界面。本计划变更是 Windows 像素办公室的第一个变更（M1 只读骨架），要解决的是「没有入口、没有外壳、没有渲染循环、像素资源没有接线」。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 按计划变更 details 的验收判定：连接真实 0.4.7 远端后房间、小人、楼层与团队数据一致；远端版本不一致时显示提示；windows/Core 的 dotnet test 覆盖场景纯逻辑与 golden 夹具；像素资源出现在 dotnet publish 输出中；搜索、「需要你」、未读已读与提醒横幅可用；完整回归通过。里程碑 done_criteria 中本变更承接的部分：设置开关可在像素办公室与经典界面间切换且切换不重连、不闪断；缩略总览、楼层视图、房间内部三级导航可用且每级有面包屑或返回；单层超过 12 个房间时该行转横向滚动；外壳能力与经典界面等价（搜索 Ctrl+K、「需要你」Ctrl+1、按 harness 主机隔离并跨重启保持的未读已读、应用内提醒横幅）；既有桌面命令与快捷键表逐条有等价入口且映射表落在 spec 中；English 模式下像素办公室所有可见文案为英文；全部仅图标按钮与状态指示具备 AutomationProperties.Name；系统开启减少动态效果时新增动画停掉；像素资源随 dotnet publish 进入应用输出目录。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 需求方确认的交付顺序（里程碑 notes：2026-12-10）：像素办公室按平台拆成四个里程碑，先 Windows、后 macOS、最后 Android，不并行；跨端共享基座 pixel-office-assets 的最后一个计划变更 pixel-specs-and-tech 已归档，windows-pixel-readonly-shell 是 windows-pixel-office 里第一个可做的计划变更（其余九个都依赖它）。本次需求方指示：完成后进行下一个 milestone，直到 Windows 相关 milestone 全部完成。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 依据里程碑 scope.out 与计划变更的拆分：不做 macOS 与 Android 端实现；Electron 端 src/ 不动；不做手动拖拽串门；像素场景色板不随明暗主题切换；不为 DS-Bot 0.4.3 及更早远端实现旧形态端点；不提供 0.4.5 起退役的后台任务入口；不豁免 HUD、聊天面板、卡片与列表；不做沙箱 HTML 卡内容的像素风重绘；不立项 Node 版场景参考实现；不为像素办公室复制业务逻辑。走动串门、聊天、房间对象、写操作与审批、音效与离线收尾分别由后续计划变更承接，不在本变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 读法：三级导航、总览显示、楼层显示、外壳能力等价、无障碍最小合规与降级规则以规格 pixel-office 的 MUST 原文为准，逐条对等以 docs/pixel-office-must-disposition.md 为准（漏项全部补入、不作豁免；豁免只允许经原规格 delta 登记的三条例外）；「命令到像素办公室入口的映射表写进 spec」指把 Dsh.Core 的 WindowsCommands 逐条映射写进 specs/windows-app.yaml 的新要求；聊天、旁路与房间对象尚未交付的命令，其等价入口在交付对应能力的计划变更里补入映射表；渲染方式按里程碑 intake 决策：三端统一位图直写并关闭插值，Windows 用 WriteableBitmap，重绘由数据变更与动画状态机驱动、窗口不可见时暂停；离线只在状态条与面包屑提示、不在场景内画水印；像素场景内绘制的房间与小人不可键盘遍历是唯一豁免，等价入口是缩略总览的房间列表与房间内的成员列表。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

@@ -1,0 +1,107 @@
+{
+  "coversRules": [
+    "visiting-delegation",
+    "layout-visitor-seats",
+    "pathfinding-cross-floor"
+  ],
+  "derivation": "由 electron-office-walk TS 参考实现冻结：session-bot-a 收到跨层委派去往 sec-beta 的 session-room-2，按 pathfinding-cross-floor 同 tick 切入 sec-beta 入口格 (0,0)，moving 为真。",
+  "id": "cross-floor-delegation",
+  "inputs": [
+    "testdata/pixel-office/fixtures/cross-floor-delegation/live.json",
+    "testdata/pixel-office/fixtures/cross-floor-delegation/previous-scene.json",
+    "testdata/pixel-office/fixtures/cross-floor-delegation/state.json"
+  ],
+  "result": {
+    "agents": [],
+    "bots": [
+      {
+        "botId": "session-bot-a",
+        "cell": {
+          "x": 0,
+          "y": 0
+        },
+        "currentRoomId": "session-room-2",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-beta",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": true,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 2,
+          "y": 1
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-b",
+        "cell": {
+          "x": 3,
+          "y": 2
+        },
+        "currentRoomId": "session-room-2",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-beta",
+        "homeRoomId": "session-room-2",
+        "memberRoomIds": [
+          "session-room-2"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-c",
+        "cell": {
+          "x": 5,
+          "y": 2
+        },
+        "currentRoomId": "session-room-2",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-beta",
+        "homeRoomId": "session-room-2",
+        "memberRoomIds": [
+          "session-room-2"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 5,
+          "y": 2
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "Alpha"
+      },
+      {
+        "floorId": "sec-beta",
+        "index": 1,
+        "name": "Beta"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 2,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 1
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

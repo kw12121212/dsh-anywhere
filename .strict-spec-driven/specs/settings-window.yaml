@@ -32,24 +32,12 @@ requirements:
         - THEN: “保存”不可用
   settings-save:
     strength: MUST
-    statement: 点击“保存”后，应用只保存去掉 token 的干净地址并关闭设置窗口，主窗口打开用户输入的原始地址（含 token）一次；新地址在重启后仍生效。地址未改动、输入不带 token 且主窗口正显示 harness 页面时，保存不重新加载主窗口。
+    statement: 用户在设置窗口保存合法新地址后，设置窗口关闭，配置文件仅持久化去掉 token 后的干净地址，主进程立即用原始地址（含一次性 token）重连并在像素办公室主窗口生效，且新地址在应用重启后仍生效。
     scenarios:
-      save-new-token-url:
-        - GIVEN: 已保存 https://a.example.test/，主窗口显示该页面
-        - WHEN: 用户在设置窗口粘贴 http://127.0.0.1:13080/?token=abc123 并保存
-        - THEN: 配置中为 http://127.0.0.1:13080/ 且不含 abc123，设置窗口关闭，主窗口打开 http://127.0.0.1:13080/?token=abc123；重启后主窗口打开 http://127.0.0.1:13080/
-      save-unchanged:
-        - GIVEN: 已保存 https://dsh.example.test/，主窗口显示 harness 页面
-        - WHEN: 用户不修改地址直接保存
-        - THEN: 设置窗口关闭，主窗口不重新加载
-      save-same-url-new-token:
-        - GIVEN: 已保存 http://127.0.0.1:13080/
-        - WHEN: 用户粘贴 http://127.0.0.1:13080/?token=def456 并保存
-        - THEN: 配置不变，设置窗口关闭，主窗口打开 http://127.0.0.1:13080/?token=def456
-      save-unchanged-from-local-page:
-        - GIVEN: 已保存 https://dsh.example.test/，主窗口显示重新认证提示页
-        - WHEN: 用户在设置中不修改地址直接保存
-        - THEN: 设置窗口关闭，主窗口重新打开 https://dsh.example.test/
+      save-reconnects-pixel:
+        - GIVEN: 用户从像素办公室或菜单打开设置窗口
+        - WHEN: 输入合法带 token 的新地址并点击保存
+        - THEN: 设置窗口关闭、配置只存干净地址、主进程重连并刷新像素办公室，且重启后仍使用该新地址
   settings-cancel:
     strength: MUST
     statement: 在设置窗口中点击“取消”或直接关闭窗口时，配置不变，主窗口停留在原页面。

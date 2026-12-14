@@ -1,0 +1,435 @@
+{
+  "allowedThemeColors": [
+    "accent",
+    "bg",
+    "card",
+    "text"
+  ],
+  "background": "outline.ink",
+  "blocks": [
+    {
+      "height": 16,
+      "themeColor": "bg",
+      "width": 416,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 56,
+      "x": 8,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 40,
+      "x": 72,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 56,
+      "x": 352,
+      "y": 4
+    }
+  ],
+  "bubbles": [],
+  "canvas": {
+    "height": 496,
+    "width": 416
+  },
+  "characters": [
+    {
+      "botId": "bot-a1",
+      "capabilities": [
+        "code"
+      ],
+      "color": "blue",
+      "frame": "work-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 56,
+      "y": 79
+    },
+    {
+      "botId": "bot-a2",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "orange",
+      "frame": "raise-0",
+      "mainBot": false,
+      "role": "产品经理",
+      "x": 88,
+      "y": 79
+    },
+    {
+      "botId": "bot-b1",
+      "capabilities": [
+        "ops"
+      ],
+      "color": "red",
+      "frame": "error-0",
+      "mainBot": false,
+      "role": "运维工程师",
+      "x": 184,
+      "y": 79
+    },
+    {
+      "botId": "bot-b2",
+      "capabilities": [
+        "doc"
+      ],
+      "color": "green",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "财务",
+      "x": 216,
+      "y": 79
+    },
+    {
+      "botId": "bot-b3",
+      "capabilities": [
+        "code"
+      ],
+      "color": "cyan",
+      "frame": "work-1",
+      "mainBot": false,
+      "role": "前端工程师",
+      "x": 184,
+      "y": 159
+    },
+    {
+      "botId": "bot-b4",
+      "capabilities": [
+        "doc"
+      ],
+      "color": "yellow",
+      "frame": "done-0",
+      "mainBot": false,
+      "role": "数据分析师",
+      "x": 216,
+      "y": 159
+    },
+    {
+      "botId": "bot-c1",
+      "capabilities": [],
+      "color": "violet",
+      "frame": "idle-1",
+      "mainBot": false,
+      "role": "设计师",
+      "x": 312,
+      "y": 79
+    },
+    {
+      "botId": "bot-c2",
+      "capabilities": [
+        "write"
+      ],
+      "color": "gray",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "测试工程师",
+      "x": 344,
+      "y": 79
+    },
+    {
+      "botId": "bot-c3",
+      "capabilities": [
+        "code"
+      ],
+      "color": "magenta",
+      "frame": "work-2",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 312,
+      "y": 159
+    },
+    {
+      "botId": "bot-c4",
+      "capabilities": [
+        "deploy"
+      ],
+      "color": "blue",
+      "frame": "raise-1",
+      "mainBot": false,
+      "role": "运维",
+      "x": 344,
+      "y": 159
+    },
+    {
+      "botId": "bot-c5",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "green",
+      "frame": "idle-1",
+      "mainBot": false,
+      "role": "产品经理",
+      "x": 312,
+      "y": 239
+    },
+    {
+      "botId": "bot-c6",
+      "capabilities": [
+        "code"
+      ],
+      "color": "orange",
+      "frame": "done-0",
+      "mainBot": false,
+      "role": "前端工程师",
+      "x": 344,
+      "y": 239
+    },
+    {
+      "botId": "bot-d1",
+      "capabilities": [
+        "write"
+      ],
+      "color": "gray",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "测试工程师",
+      "x": 56,
+      "y": 383
+    },
+    {
+      "botId": "bot-e1",
+      "capabilities": [
+        "code"
+      ],
+      "color": "red",
+      "frame": "work-3",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 184,
+      "y": 383
+    },
+    {
+      "botId": "bot-e2",
+      "capabilities": [
+        "ops"
+      ],
+      "color": "violet",
+      "frame": "error-0",
+      "mainBot": false,
+      "role": "运维工程师",
+      "x": 216,
+      "y": 383
+    },
+    {
+      "botId": "bot-main",
+      "capabilities": [
+        "doc"
+      ],
+      "color": "deepseek",
+      "frame": "walk-right-1",
+      "mainBot": true,
+      "role": "主助手",
+      "x": 136,
+      "y": 175
+    },
+    {
+      "botId": "bot-walk",
+      "capabilities": [
+        "code"
+      ],
+      "color": "cyan",
+      "frame": "walk-left-2",
+      "mainBot": false,
+      "role": "前端工程师",
+      "x": 200,
+      "y": 287
+    }
+  ],
+  "icons": [
+    {
+      "state": "working",
+      "x": 48,
+      "y": 16
+    },
+    {
+      "state": "waiting",
+      "x": 80,
+      "y": 16
+    },
+    {
+      "state": "error",
+      "x": 176,
+      "y": 16
+    },
+    {
+      "state": "idle",
+      "x": 208,
+      "y": 16
+    },
+    {
+      "state": "working",
+      "x": 176,
+      "y": 96
+    },
+    {
+      "state": "done",
+      "x": 208,
+      "y": 96
+    },
+    {
+      "state": "paused",
+      "x": 304,
+      "y": 16
+    },
+    {
+      "state": "offline",
+      "x": 336,
+      "y": 16
+    },
+    {
+      "state": "working",
+      "x": 304,
+      "y": 96
+    },
+    {
+      "state": "waiting",
+      "x": 336,
+      "y": 96
+    },
+    {
+      "state": "idle",
+      "x": 304,
+      "y": 176
+    },
+    {
+      "state": "done",
+      "x": 336,
+      "y": 176
+    },
+    {
+      "state": "offline",
+      "x": 48,
+      "y": 320
+    },
+    {
+      "state": "working",
+      "x": 176,
+      "y": 320
+    },
+    {
+      "state": "error",
+      "x": 208,
+      "y": 320
+    },
+    {
+      "state": "idle",
+      "x": 128,
+      "y": 112
+    },
+    {
+      "state": "working",
+      "x": 192,
+      "y": 224
+    }
+  ],
+  "id": "floor",
+  "legend": {
+    "#": "wall",
+    ".": "floor",
+    "D": "door",
+    "G": "goal-bar",
+    "S": "sticky-wall",
+    "W": "whiteboard",
+    "c": "corridor",
+    "d": "desk",
+    "f": "sofa",
+    "m": "monitor",
+    "p": "plant"
+  },
+  "legendIcons": [
+    {
+      "state": "working",
+      "x": 8,
+      "y": 480
+    },
+    {
+      "state": "waiting",
+      "x": 32,
+      "y": 480
+    },
+    {
+      "state": "paused",
+      "x": 56,
+      "y": 480
+    },
+    {
+      "state": "error",
+      "x": 80,
+      "y": 480
+    },
+    {
+      "state": "idle",
+      "x": 104,
+      "y": 480
+    },
+    {
+      "state": "offline",
+      "x": 128,
+      "y": 480
+    },
+    {
+      "state": "done",
+      "x": 152,
+      "y": 480
+    }
+  ],
+  "origin": "手工摆放：房间包围盒、门位与工位坐标沿用 testdata/pixel-office/expected/simple-packing.json 的约定（墙厚 1、门在底边外墙、工位列步长 2 与行步长 5）；行步长取 5 是因为一排工位纵向要放下状态图标 1 格、小人帧 3 格与工位桌 1 格，后排的图标与气泡因此不会压住前一排的工位桌。房间数量、成员数与家具位置为评审样例新增；原型图不是场景规格的产出。",
+  "rows": [
+    "                          ",
+    "                          ",
+    "c#######c#######c#######  ",
+    "c#W...S#c#W.G.S#c#W.G.S#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.dmdm#c#.dmdm#c#.dmdm#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.dmdm#c#.dmdm#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.dmdm#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c#.....#c#.....#c#.....#  ",
+    "c###D###c###D###c###D###  ",
+    "cccccccccccccccccccccccc  ",
+    "c#######c#######c         ",
+    "c#p...f#c#W...S#c         ",
+    "c#.....#c#.....#c         ",
+    "c#.dm..#c#.dmdm#c         ",
+    "c#.....#c#.....#c         ",
+    "c#.....#c#.....#c         ",
+    "c#.....#c#.....#c         ",
+    "c###D###c###D###c         ",
+    "cccccccccccccccc          ",
+    "                          "
+  ],
+  "scale": 3,
+  "schema": "dsh-anywhere/pixel-prototype-sample/v1",
+  "theme": {
+    "id": "deepseek",
+    "variants": [
+      "light",
+      "dark"
+    ]
+  },
+  "title": "楼层视图",
+  "unoccludableTiles": [
+    "desk",
+    "monitor"
+  ],
+  "voidChar": " "
+}

@@ -8,7 +8,7 @@ lesson:
 category: tooling
 status: active
 created_at: '2026-12-09T06:04:09.341Z'
-updated_at: '2026-12-09T18:03:50.037Z'
+updated_at: '2026-12-12T06:52:19.046Z'
 context: 2026-12-09 从 agent 会话（Git Bash 经 wsl.exe）在 WSL 开发机执行 npm run release -- 1.16.0 --yes 发版。
 observation: 同一版本连跑四次才完成，前三次都在不同位置中断：(1) 按脚本注释用 nohup … & 启动，启动它的 wsl.exe 会话返回约 25 秒后，回归步骤里的 npm ci 收到 SIGHUP（npm error signal SIGHUP）——nohup 只保住了外层 npm，子进程没有；(2) 用非登录 sh -c 并把 /mnt/c/Users/<user>/bin 前置到 PATH，swift 解析到 Windows 侧的包装脚本（指向已不存在的工具链路径），回归在 swift test 以退出码 127 失败，而预检只检查 swift 是否在 PATH 上，dry-run 照样通过；(3) ANDROID_HOME 指向 Windows 的 Android SDK 目录，sync-android 的 assembleRelease 报 Installed Build Tools revision 36.0.0 is corrupted（Windows SDK 里只有 .exe），此时 main 与 tag 已推送、GitHub Release 已发布，自托管更新目录仍是旧版本。
 takeaway: 按用户登录 shell 的真实形态启动：wsl.exe -e zsh -lc（PATH 由 profile 配好 swiftly、sdkman、nvm），只补登录 shell 缺的三项——ANDROID_HOME=$HOME/Android/Sdk（Linux 原生 SDK，不是 /mnt/c 下的 Windows SDK）、DSH_UPDATES_DIR、把 $HOME/.dotnet 加进 PATH；不要把 Windows 的 bin 目录前置到 PATH。用保持挂接的后台任务跑，让启动会话活到进程退出，而不是 nohup … &。dry-run 通过只代表预检与版本检查通过，不代表回归与三端同步能跑。
@@ -20,3 +20,6 @@ occurrences:
   - origin: offline-viewing
     date: '2026-12-10'
     evidence: 2026-12-10 在 WSL 原生克隆跑完整回归时用了 wsl.exe -e bash -l（而不是用户登录 shell 的 zsh -lc）：npm 解析到 Windows 的 npm.exe（报 ENOTEMPTY rmdir，路径落在 wsl.localhost 共享路径下的 node_modules/.bin），补上 nvm 后 Gradle 又报 requires JVM 17 or later、configured to use JVM 8（sdkman 未加载）；在脚本里显式加载 nvm 与 sdkman 之后通过。同一次还因 Git Bash 的路径改写把 /mnt/c/… 参数变成了 C:/Program Files/Git/mnt/c/…，需加 MSYS_NO_PATHCONV=1 与 MSYS2_ARG_CONV_EXCL=*。
+  - origin: pixel-retarget-specs
+    date: '2026-12-12'
+    evidence: 2026-12-12 pixel-retarget-specs：在 Claude Code 的 Bash 工具中用 xvfb-run -a bash -c 运行完整回归，非登录 shell 的 PATH 没有 $HOME/.dotnet，到 dotnet test windows/Core 时 command not found（exit 127），而外层后台任务仍报 exit 0；补 export PATH=$PATH:$HOME/.dotnet 后重跑

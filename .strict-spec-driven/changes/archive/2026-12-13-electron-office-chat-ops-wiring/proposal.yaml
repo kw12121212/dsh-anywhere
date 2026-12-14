@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-chat-ops-wiring
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 将 ApprovalDock.tsx/approvals.ts、src/main/pixel-offline.ts、src/renderer/pixel/sound.ts 4 个待接线模块真实接入 Shell.tsx/ChatPanel.tsx 与主进程 IPC，从待接线名单删除该 4 项（剩 10 项），并补齐真实 0.4.7 远端取证（含群聊看图）。
+  why:
+    - electron-office-chat 既有实现中这 4 个模块零生产引用，无法在运行时提供审批卡、离线缓存/队列与 8-bit 音效能力。
+scope:
+  in:
+    - ApprovalDock/approvals 接入 Shell/ChatPanel 与白名单 IPC（审批/提问/密钥密码框/电脑操作/模型修复/只读降级/失败不自动重试与双语错误）
+    - src/main/pixel-offline.ts 接入主进程 index.ts/pixel-ipc.ts/preload 与前端状态提示（离线读缓存、图片缓存、离线搜索、离线发送队列与联网补发）
+    - src/renderer/pixel/sound.ts 接入 Shell.tsx（8-bit 音效与 HUD 静音开关）
+    - scripts/pixel-reachability.mts 待接线名单删除上述 4 个文件（剩余 10 个）
+    - 真实 0.4.7 远端取证（含补拍一张真实群聊看图 04-room-image-lightbox.png）与完整回归
+    - IPC 白名单补齐 tech/dsbot-api.yaml 已登记的管控与邮件端点：stop-member-work、stop-room-work、resume-work、cancel-work、resume-room-pause、mail-send-answer
+    - 在已有 3 类卡片（工具审批/提问/密钥含 delivery:ref|file 与 external 规则）基础上，新增 6 类卡片解码与 UI：管控类、电脑操作、模型失败修复、连接器请求取消、学习审批、邮件发送确认
+  out:
+    - 管理与设置面板 UI（留给 manage-core-ui 等后续变更）
+    - 面包屑显示 sessionId 而非 Bot 名（Shell.tsx:203 既有 bug，按 L1 bugfix 另开一条）
+unchanged_behavior:
+  - 既有像素场景渲染、chat-rich-wiring 富渲染/分块下载/附件/Side chat 行为不变
+  - 主进程安全边界（persist:dsh 会话分区、常规 IPC 4096 上限、token/cookie 不落盘不进日志）不变
+roadmap:
+  milestone: electron-office-remediation
+  planned_change: electron-office-chat-ops-wiring

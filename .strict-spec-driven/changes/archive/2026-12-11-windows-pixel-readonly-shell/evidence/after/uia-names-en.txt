@@ -1,0 +1,332 @@
+Accessible names (UIA Name) of each pixel office view in English mode (exported read-only by external UI automation, final build)
+== Overview
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: Pixel office
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Button: Expand or collapse the room list
+List: Floors and rooms
+ListItem: Go to 研究组, 13 rooms
+ListItem: 研究群 01, 2 members
+ListItem: 研究群 02, 1 member
+ListItem: 研究群 03, 2 members
+ListItem: 研究群 04, 2 members
+ListItem: 研究群 05, 2 members
+ListItem: 研究群 06, 1 member
+ListItem: 研究群 07, 2 members
+ListItem: 研究群 08, 1 member
+ListItem: 研究群 09, 2 members, Needs you
+ListItem: 研究群 10, 1 member
+ListItem: 研究群 11, 2 members
+ListItem: 研究群 12, 1 member
+ListItem: 研究群 13, 2 members
+Hyperlink: Go to 研究组
+Pane: Rooms on 研究组
+Button: 研究群 01, 2 members
+Button: 研究群 02, 1 member
+Button: 研究群 03, 2 members
+Button: 研究群 04, 2 members
+Hyperlink: Go to 运维组
+Button: 值班群, 3 members, Needs you
+Group: Needs you
+Button: 发布群, 2 members
+Hyperlink: Go to Open desks
+Button: 综合群, 3 members
+Button: 临时助手, Direct Bot
+Button: 数据顾问, 数据工程
+Button: 研究员 15, 分析师
+
+== Floor
+Pane: 主机弹出窗口
+ToolTip: Reload (F5 / Ctrl+R)
+Text: Reload (F5 / Ctrl+R)
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究组
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Hyperlink: Go to Pixel office
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Text: Rooms on this floor (open a room cell or a room in the scene)
+Button: 研究群 01, 2 members
+Button: 研究群 02, 1 member
+Button: 研究群 03, 2 members
+Button: 研究群 04, 2 members
+Button: 研究群 05, 2 members
+Button: 研究群 06, 1 member
+Button: 研究群 07, 2 members
+Group: Floor view (static image)
+ScrollBar: 水平
+Group: Error
+Group: Offline
+Group: Paused
+Group: Needs You
+Group: Working
+Group: Idle
+
+== Room
+Pane: 主机弹出窗口
+ToolTip: Toggle the member list (Ctrl+I / Esc)
+Text: Toggle the member list (Ctrl+I / Esc)
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究群 05
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Hyperlink: Go to Pixel office
+Hyperlink: Go to 研究组
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Button: Show or hide the member list
+Group: Room scene (static image)
+Group: Idle
+Text: Members
+List: Members
+ListItem: 研究员 05, 财务, Working
+ListItem: 研究员 06, 运维, Idle
+Text: 研究群 05
+Text: The chat panel arrives in a later update. Switch to the classic view to read and send messages in this version.
+Button: Open in the classic view
+
+== Bot
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究员 15
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Hyperlink: Go to Pixel office
+Hyperlink: Go to Open desks
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Button: Show or hide the member list
+Group: Room scene (static image)
+Text: 研究员 15
+Text: The chat panel arrives in a later update. Switch to the classic view to read and send messages in this version.
+Button: Open in the classic view
+
+== Needs You
+Pane: 主机弹出窗口
+ToolTip: Needs You (Ctrl+1)
+Text: Needs You (Ctrl+1)
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: Needs You
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Hyperlink: Go to Pixel office
+Hyperlink: Go to Open desks
+Hyperlink: Go to 研究员 15
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Text: Needs You (3)
+Text: Approvals (1)
+Button: 研究员 05 · 部署到生产环境
+Text: Questions (1)
+Button: 研究员 11 · 用哪个数据集？
+Text: Cards (1)
+Button: 值班群 · 巡检周报
+
+== Shortcuts
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Window: 弹出窗口
+Window: Keyboard Shortcuts
+Text: Keyboard Shortcuts
+Pane: Navigation
+  Ctrl+K           Search Bots / Groups → Pixel office search box
+  Ctrl+Up          Previous chat → Previous item in the visible list
+  Ctrl+Down        Next chat → Next item in the visible list
+  Ctrl+1           Open Needs You inbox → Needs You entry in the pixel office
+
+Window
+  Ctrl+B           Toggle sidebar → Overview room list
+  Ctrl+I           Toggle inspector panel → Member list panel
+  Ctrl+,           Open settings → Title bar buttons
+  Ctrl+R           Reload (also F5) → Title bar buttons
+  Esc              Close inspector or exit settings → Go back one level
+
+Chat
+  Ctrl+N           New chat part → Chat panel (delivered by a later change)
+  Ctrl+L           Focus composer → Chat panel (delivered by a later change)
+  Ctrl+Shift+S     Open Side chat → Chat panel (delivered by a later change)
+
+Help
+  Ctrl+/           Show keyboard shortcuts → Title bar buttons
+Text: Navigation
+  Ctrl+K           Search Bots / Groups → Pixel office search box
+  Ctrl+Up          Previous chat → Previous item in the visible list
+  Ctrl+Down        Next chat → Next item in the visible list
+  Ctrl+1           Open Needs You inbox → Needs You entry in the pixel office
+
+Window
+  Ctrl+B           Toggle sidebar → Overview room list
+  Ctrl+I           Toggle inspector panel → Member list panel
+  Ctrl+,           Open settings → Title bar buttons
+  Ctrl+R           Reload (also F5) → Title bar buttons
+  Esc              Close inspector or exit settings → Go back one level
+
+Chat
+  Ctrl+N           New chat part → Chat panel (delivered by a later change)
+  Ctrl+L           Focus composer → Chat panel (delivered by a later change)
+  Ctrl+Shift+S     Open Side chat → Chat panel (delivered by a later change)
+
+Help
+  Ctrl+/           Show keyboard shortcuts → Title bar buttons
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: Needs You
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Hyperlink: Go to Pixel office
+Hyperlink: Go to Open desks
+Hyperlink: Go to 研究员 15
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Text: Needs You (3)
+Text: Approvals (1)
+Button: 研究员 05 · 部署到生产环境
+Text: Questions (1)
+Button: 研究员 11 · 用哪个数据集？
+Text: Cards (1)
+Button: 值班群 · 巡检周报
+
+== Settings
+Pane: 主机弹出窗口
+ToolTip: Open settings (Ctrl+,)
+Text: Open settings (Ctrl+,)
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: Needs You
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Text: Settings
+Button: Back
+Text: 远程 Harness 地址
+Text: 粘贴新的地址或带 token 地址；在线且地址未改动时保存不会中断当前连接。
+Edit: https://<host>.ts.net/
+Button: Save
+Button: 取消
+Text: 连接状态
+Text: 状态：Online（rev 8）
+Text: 当前地址：http://127.0.0.1:13093/
+Text: 团队管理与集成
+Button: Local Agents
+Button: Avatars
+Button: Workspace
+Button: IM Bridges
+Button: Schedules
+Button: Usage
+Button: Team Memory
+Text: 本机外观与语言
+ComboBox: Appearance
+ComboBox: Language
+

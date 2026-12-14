@@ -1,0 +1,63 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-prototype
+open: []
+resolved:
+  - id: prototype-panel-hud
+    question: 原型图要不要把右侧聊天面板与 HUD 画进去？
+    context: 计划变更的评审要点含右侧聊天面板与像素场景的视觉协调、场景固定色板与跟随主题的 HUD 并置时的观感；不画则这两条无法在图上验证，渲染文字又会引入抗锯齿。影响原型图数量与合成脚本范围。
+    answer: 画纯色块示意，light 与 dark 各一版，共 4 张；面板与 HUD 只用 tokens 主题色的纯色块占位、不渲染文字，整图仍无抗锯齿无渐变。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: prototype-writeback-boundary
+    question: 风格评审提出的改动允许回写到哪一层？
+    context: 验收要求评审提出的改动已回写定义与规格，但 tokens.pixel 键集合、frames.json 结构与三份已归档标准的 MUST 及锁定断言是三端与既有校验的共同前提。影响本变更的范围边界与是否需要另立计划变更。
+    answer: 只回写定义与未锁定内容：允许改 assets/pixel 定义（会重新生成 atlas 与 frames.json）、tokens.pixel 既有键的色值、scene-spec.json 未被校验锁定的规则与参数；不动 tokens.pixel 键集合、frames.json 结构、已归档标准的 MUST 与已锁定断言，需要突破时另立计划变更。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: prototype-regression-wiring
+    question: 原型合成脚本要不要进完整回归命令？
+    context: scripts 下的 mts 落入 80% 覆盖率门槛，进回归意味着要写单测并同步 config.yaml 与 AGENTS.md 副本；不进回归则入库 PNG 与定义可能漂移而无人发现。影响回归时长与原型图的可信度。
+    answer: 进回归并写单测：追加 node scripts/pixel-prototype.mts 到 config.yaml 回归命令并同步 AGENTS.md 副本，默认校验模式断言可复现、整数倍放大与允许色集合。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: manifest-part-prefix-gap
+    question: 帧清单缺「部件 id 带 part. 前缀」这条规则，怎么处理？
+    context: frames.json 的 character.layouts[].part 写的是 leg.{dir}，而 images 的键是 part.leg.down，前缀规则只存在于生成脚本内部；已归档标准 pixel-manifest-algorithm-self-contained 要求三端不得补清单未记载的规则，原型脚本因此渲染不出小人。影响本变更范围与三端后续的清单自洽性。
+    answer: 本变更内修清单：生成脚本组装清单时给槽位模板补 part. 前缀，layoutShape 文案同步说明，assets/pixel 定义与清单结构不变，重新生成 frames.json；原型脚本不补任何规则。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: style-review-round-one
+    question: 第一轮风格评审的结论是什么，小改项怎么落？
+    context: 原型图产出后由需求方看图拍板；评审提出的小改要按回写边界落到定义与规格，落在边界外则要另立计划变更。影响本变更能否归档与三端实现的风格依据。
+    answer: '第一轮结论为通过但需小改，小改项是墙与走廊的区分度：把 testdata/design/tokens.json 的 pixel.scene.corridor 色值改为 light #8f98a8、base #6f7889、dark #535b6a，键集合与场景色板 32 色上限不变，重新生成 4 张原型图。'
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: style-review-occlusion
+    question: 上下排小人互相遮挡、状态图标压住前排小人的脚、图标与气泡压住前一排的工位桌，怎么修？
+    context: 行步长决定一排工位在纵向占多少格；步长不足时后排的图标格会与前排的工位桌格重合，图标与气泡作为最上层会盖住桌子。影响场景规格的布局参数、锁定断言与两份期望快照。
+    answer: 行步长由 2 改 3、再改 4，最后为修复图标与气泡压住工位桌改为 5：一排工位纵向要放下状态图标 1 格、小人帧 3 格与工位桌 1 格共 5 格，步长为 4 时后排图标格必然与前排桌行同格。改后图标、气泡、小人与家具两两无重叠。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: style-review-scope-expansion
+    question: 遮挡修法要改 scene-spec.json 的锁定参数与 pixel-scene.mts 的锁定断言，是否授权在本变更内改？
+    context: 原回写边界写的是只改未被校验锁定的内容；seatRowStride 是 REQUIRED_RULE_PARAMS 锁住的确定性参数，改它会让两份期望快照与锁定断言一起变。影响本变更范围与已归档变更的证据是否失效。
+    answer: 授权在本变更内改：testdata/pixel-office/scene-spec.json 的 layout-room-size.seatRowStride 改为 5，scripts/pixel-scene.mts 的 REQUIRED_RULE_PARAMS 同步，testdata/pixel-office/expected/ 的 simple-packing.json 与 shortest-path.json 按规格复算后重写；不改规则 id 集合、规则条文、tokens.pixel 键集合、frames.json 结构与已归档标准的 MUST 条文。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: style-review-final
+    question: 修订版原型图是否可以定稿？
+    context: 风格评审是人工门禁，未拿到定稿结论不能归档；三端实现以定稿的原型图为风格依据。影响本变更能否归档与后续里程碑的推进。
+    answer: 定稿。按样例几何两两求交机检，图标与家具、图标与小人、气泡与家具、气泡与小人、小人与小人、小人与家具均无重叠；首排小人头部遮住后墙白板与便签墙约一半属于小人站在后墙装饰前面的自然遮挡，装饰仍可辨认，不作为缺陷处理。
+    status: resolved
+    kind: technical
+    answered_by: human

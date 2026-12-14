@@ -1,0 +1,33 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-pixel-app-chat
+sections:
+  Implementation:
+    implement-pixel-chat-and-board:
+      text: 在 android/app 落地像素风聊天与房间对象看板并接入 PixelOfficeScreen.kt：1) 新增 PixelChatPanel.kt 直接内嵌既有 BotChatPage / RoomChatPage（不重写 MessageBubble / RoomMessageBubble），外层 MaterialTheme 以 FontFamily.Monospace 为默认字体且字号取整数倍，完整保留 chat / room-chat tip 增量快路径与 fail-closed 整页、历史分页、@提及兼容 vault 脱敏、引用摘要、忙碌排队插话、轮次事件行、分段切换与新建分段、运行统计、Bot 间消息、Markdown、ChatMedia 图片缩略图大图与 512 KiB 分块下载、state.imageLimits 门控、ViewCardView 全部段类型与既有隔离 WebView 沙箱 HTML、SideChatPanel（side-new/ask/cancel/close 与 btw-delete）、OutboxViews 与既有 OfflineStore/SendQueueStore（不新增存储）；2) 按 pixel-office-room-objects 在房间像素场景放 4 个可点对象（白板/便签墙/目标条/成员名牌，点击区 >=48.dp 带双语朗读名），点击打开 PixelRoomBoardPanel 对应页签（board/todos/goal/members，顶部 4 个可聚焦页签作读屏等价入口）；群目标与阶段取 room.goal、群公告取 room.notice、群进度仅在打开 goal 页签时调 room-progress；看板写操作复用 core RoomBoard.Requests 与 ManageApi.action（在途去重、不重试）：待办勾选/删除/清除已完成、任务写备注、取消任务；任务进度仅房间内可见；3) 按 PixelChatPolicy 实现窄屏自适应（<600dp 页签切换、>=600dp 分栏），PixelOfficeScreen 房间内嵌群聊+看板，点击 Bot 进入像素私聊视图，BackHandler 逐级返回；4) 完整中英双语 I18n 与无障碍；锁定 android/core 零 android.* 与 javax.imageio，并以接线门确保 core PixelChatPolicy 的 6 个函数（布局模式、任务进度可见、附件门控、自动重发、重试 requestId、沙箱拦截）在 android/app/src/main 均有调用。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-app-chat && ! grep -rnE "^import (android\.|javax\.imageio)" android/core/src/main && grep -rn "PixelChatPolicy" android/app/src/main && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android :app:compileDebugKotlin && android/gradlew -p android/core test
+  Testing:
+    build-debug-apk:
+      text: 显式导出环境实跑 WSL 原生 assembleDebug：export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug（EXIT=0），验证产出 android/app/build/outputs/apk/debug/app-debug.apk 且 android/core test 全绿。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-app-chat && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug && test -s android/app/build/outputs/apk/debug/app-debug.apk && android/gradlew -p android/core test
+    device-427076ea-chat-evidence:
+      text: 将 app-debug.apk 经 adb -s 427076ea install -r 安装到真机 427076ea 验收（连扩展后的 mock-dsh-server --manage --v043，在 03 如实注明），在 .strict-spec-driven/evidence/android-pixel-app-chat/ 根目录留存逐项证据矩阵（每项 YAML 要求入镜的内容均真实拍进去，放不下则拆 a/b；逐张目检、sha256 互异、递归脱敏自扫 0 命中，图注只写画面可见内容）：01 像素风房间聊天流（等宽字体/Markdown/@提及/图片缩略图/附件入口门控/show_view 卡片）；02 像素私聊视图、Side chat 旁路与 btw 卡；03 房间 4 个可点对象（白板/便签墙/目标条/成员名牌）与看板页签（board/todos/goal/members 含群目标与阶段、群公告、群进度）；04 宽屏分栏证据（adb shell wm size 临时调至 >=600dp 截图后恢复，或横屏图，在 03 注明方式）；05 English 模式无未本地化中文与无障碍检查；06 沙箱 HTML 卡与运行统计；07 运行统计、轮次事件行与分段切换；08-chat-verification-matrix.txt（10 项清单逐项对应证据文件名/mock 请求日志/单测，含 assembleDebug 输出、APK 路径与大小、requestId 首发 1 次+手动重试 1 次的 mock 日志摘录与离线队列补发一次说明）。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-app-chat && test "$(find .strict-spec-driven/evidence/android-pixel-app-chat -maxdepth 1 -type f | wc -l)" -ge 8 && test "$(find .strict-spec-driven/evidence/android-pixel-app-chat -maxdepth 1 -type f | wc -l)" -eq "$(find .strict-spec-driven/evidence/android-pixel-app-chat -maxdepth 1 -type f -exec sha256sum {} + | awk '{print $1}' | sort -u | wc -l)" && ! grep -raEn "token=|Bearer |wx766|/home/|launch-token|dsh-auth" .strict-spec-driven/evidence/android-pixel-app-chat
+    emulator-api31-visual-evidence:
+      text: 按 tech/android-client.yaml 口径在 Windows 侧 API 31 模拟器连扩展后的 mock-dsh-server --manage --v043 拍摄浅色与深色两档像素聊天/看板新页面证据落 .strict-spec-driven/evidence/android-pixel-app-chat/after/（新页面无 before，在 08-chat-verification-matrix.txt 注明原因）：api31-{light|dark}-01-pixel-room-chat.png、api31-{light|dark}-02-pixel-room-board.png、api31-{light|dark}-03-pixel-bot-chat.png 共 6 张，逐张目检且 sha256 两两互异。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-app-chat && test "$(find .strict-spec-driven/evidence/android-pixel-app-chat/after -type f -name "api31-*.png" | wc -l)" -ge 6 && test "$(find .strict-spec-driven/evidence/android-pixel-app-chat/after -type f -name "api31-*.png" | wc -l)" -eq "$(find .strict-spec-driven/evidence/android-pixel-app-chat/after -type f -name "api31-*.png" -exec sha256sum {} + | awk '{print $1}' | sort -u | wc -l)"
+    extend-mock-and-verify-chat-policies:
+      text: 扩展 scripts/mock-dsh-server.mjs 补齐 imageLimits、mentionRefs、run-stats（运行统计）与沙箱 html 卡片段等数据（补齐后纳入完整回归），并补充单测验证：在线失败从不自动重发、手动重试复用同一 requestId、离线排队恢复在线后补发一次、tip 增量失败 fail-closed 整页、沙箱拦截网络子资源；以 mock 请求日志断言同一 requestId 仅出现首发 1 次 + 手动重试 1 次（等待期间无第 3 次）。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-app-chat && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test && node scripts/workflows.test.mts
+  Verification:
+    full-regression-and-verify:
+      text: '确认工作树仅含本 change 文件、未提交 APK/AAR、android/core 纯度通过；在最终树运行 config.yaml 完整回归命令（EXIT=0）与 strict-spec-cli verify（5/5 valid: true）。'
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-app-chat && ! grep -rnE "^import (android\.|javax\.imageio)" android/core/src/main && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts

@@ -1,0 +1,62 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-tokens
+approach:
+  - '新增 scripts/pixel-tokens.mts 作为仓库根校验脚本（与既有 scripts 一样由 Node 22 直接运行 .mts），读 tokens.json 断言：pixel 段结构与键名完整、场景色板去重后不超过 32 色、小人主色映射与 botColors 的 light 套逐项一致、色值格式为小写 #rrggbb、像素相关源码不出现令牌外的硬编码色值；违例时打印具体条目并以非零退出。'
+  - 三端 core 各自新增 pixel 强类型常量（Kotlin object、Swift enum、C# static class），沿用既有 DesignTokens 文件与读取方式（Android 测试资源 srcDir、Windows TestFixtures RepoRoot、Swift filePath 定位），并新增单测逐项锁定与 JSON 一致。
+  - 把 node scripts/pixel-tokens.mts 追加到 config.yaml 完整回归命令尾部，并同步 AGENTS.md 中现存的命令副本；scripts/workflows.test.mts 的既有断言继续通过。
+  - 在 testdata/design/tokens.json 末尾新增 pixel 段（纯新增，既有段一字不改）：scene 下按 floor、wall、door、corridor、furniture 各含 light、base、dark 三阶，outline 一组；character 下含 skin、hair 与 status；botMainColors 为小人主色映射表，逐项取 botColors 的 light 套。场景色板去重后 16 色，不超过 32；character 色与小人主色映射不计入上限。
+decisions:
+  palette-cap-scope:
+    decision: 32 色上限只约束场景色板（pixel.scene）；character 的肤色、发型与状态色，以及取自 botColors light 套的小人主色映射，都不计入上限。脚本与三端单测的上限断言口径一致。
+    rationale: 需求方 2026-12-10 拍板。character 色与小人主色各有独立约束（格式、同源），再计入场景上限会迫使材质降阶或状态图标减色，损害后续图集表现与无障碍双重区分；实现首版曾把 character 计入（26 色），与该拍板和 delta tech 的表述相反，评审时按拍板口径改回只统计 scene。
+  pixel-segment-shape:
+    decision: 'pixel 段分 scene、character、botMainColors 三个子对象，键名全小写语义名；scene 与 character 的色值统一小写 #rrggbb，botMainColors 逐字复制 botColors 的 light 套原值（保留其大写写法）。'
+    rationale: 三端 core 要用强类型常量逐项锁定，键名与格式必须先固定；scene 与 character 统一小写让校验与三端解析都不必做大小写归一，而 botMainColors 逐字复制原值让同源约束可以用字面相等断言，避免同一颜色在像素段与 botColors 之间出现两种写法。
+  view-layer-scan-scope:
+    decision: 硬编码色值断言只扫描像素相关源码（路径或文件名含 pixel 的三端视图与 core 源文件），不扫描既有视图层。
+    rationale: 仓库现存 windows/App 34 处、android/app 2 处十六进制色值属既有实现，纳入扫描会让校验在本次变更即失败且超出范围；限定到像素相关源码后，约束在首个像素实现落地时即生效。
+  regression-copies-actual:
+    decision: 回归命令副本只同步 config.yaml 与 AGENTS.md 两处，并由 scripts/workflows.test.mts 断言 AGENTS.md 逐字包含 config.yaml 的命令；tech/ci-regression.yaml 与 README.md 经查不含命令字面量，不新增副本。
+    rationale: 计划变更描述四处副本，仓库实测只有两处含命令字面量；新增副本会制造第二命令来源，与 ci-regression-verbatim 以 config.yaml 为单一来源的要求冲突。副本逐字一致原先只靠人工核对，加断言后漂移会被回归拦住。
+  delta-tech-design-tokens:
+    decision: 以 delta tech MODIFIED 更新 tech/design-tokens 的 design-tokens-single-source，把 pixel 段纳入 tokens.json 段落枚举，并写明场景色板不随明暗切换与校验脚本入口。
+    rationale: 标准原文枚举了 tokens.json 的段落，新增 pixel 段后枚举不再完整；按工作流约定不在变更中直接编辑生效标准，且 MODIFIED 需带完整规则体含 enforcement，以免合并时丢内容。
+  no-delta-spec:
+    decision: 本变更不产出 delta spec。
+    rationale: 像素令牌与校验脚本不改变任何主规格的可观察行为：没有用户可见界面、流程或协议变化，主规格索引中也没有设计令牌相关规格，行为约束由 tech/design-tokens 标准承载。
+  no-scene:
+    decision: 本变更不产出 delta scene。
+    rationale: 纯技术变更：新增的是设计令牌数据、校验脚本与三端常量，没有任何参与者流程或用户可见交互，场景模型不适用。
+  release-test-path-normalization:
+    decision: scripts/release.test.mts 的 Windows 宿主不兼容统一在测试侧修：假文件系统键与查找路径都归一化为正斜杠、check-version 注入针按 \r?\n 匹配、spawn runner 用 node 打印 cwd 取代 POSIX pwd，并在文件级用 vi.setConfig 把 testTimeout 放宽到 30 秒；不改 release.mts 的真实文件系统路径构造。
+    rationale: 这些断言依赖 POSIX 宿主假设（正斜杠字面量键、LF 换行、pwd 输出、5 秒足够跑完 git+npm），在 Windows 上分别表现为查找落空、注入未命中、MSYS 把临时目录映射成 /tmp 形式，以及真跑 git 与 npm 的夹具单条 2.5 到 5 秒、整套并行时哪一条超限并不固定；逐条加超时会漏，文件级放宽一次覆盖全部真进程用例，假 Runner 用例是毫秒级不受影响。
+  release-npm-spawn-windows:
+    decision: release.mts 新增并导出 resolveSpawn：仅在 win32 且命令为 npm 时改为经 shell 启动，命令本身不加引号、只对含空白或 shell 特殊字符的参数加引号；含引号、百分号或感叹号的参数直接抛错拒绝；其余平台与其余命令保持原样。
+    rationale: Windows 上 spawnSync npm 因 npm 是 .cmd 垫片直接 ENOENT，是完整回归里 bump 夹具真跑 npm version 的阻塞点；实测给命令本身加引号会让 npm.cmd 的 %~dp0 失效并报找不到 npm-prefix.js。cmd 无法逐字传递引号与 %VAR%（双引号内仍展开），拒绝这类参数比拼出被 shell 改写的命令安全。
+  diagfix-lock-platform-split:
+    decision: tools/diagfix 的 acquireLock 拆成平台文件：lock_unix.go（//go:build !windows，保留 syscall.Flock）与 lock_windows.go（//go:build windows，经 kernel32 LockFileEx/UnlockFileEx 取非阻塞独占锁），prep.go 只调用 lockFile/unlockFile，错误文案与非阻塞语义不变。
+    rationale: syscall.Flock 是 Unix 专有，Windows 上 diagfix 直接编译失败，整段 go test 无法运行；标准库 syscall 在 Windows 没有 LockFileEx，引入 golang.org/x/sys 会给零依赖模块加依赖，因此用 NewLazyDLL 调 kernel32。Windows 的锁按句柄生效，同进程第二个句柄抢同一区间会立即失败，与 flock 的同进程互斥一致，进程退出自动释放也一致。
+  diagfix-test-windows-compat:
+    decision: diagfix 测试按平台收敛而不是放宽断言：可执行桩在 Windows 写成 .cmd（载荷写文件由 type/cat 原样输出，JSON 不进脚本）、仓库相对路径断言前用 filepath.ToSlash 归一化、stateDir 断言改为「与仓库同级且不在仓库内」的平台中立性质、round 测试改为并发读管道；权限位断言在 Windows 跳过，缺 notify-feishu 的两个真实 spawn 用例在 resolveNotifyBin 失败时跳过。
+    rationale: 这些用例原本依赖 POSIX 宿主：Windows 无法执行无扩展名脚本、路径分隔符不同、匿名管道缓冲只有 4KB（runRound 输出超过即死锁）、不实施 Unix 权限位、本机没有 notify-feishu。逐项按平台或依赖跳过并写明理由，比改成恒真断言更诚实；Unix 分支的行为保持不变。
+  regression-host-shell-windows:
+    decision: 在 Windows 宿主上记录回归证据时，evidence-run 的 shell:true 默认走 cmd.exe，无法逐字执行这条 POSIX 回归命令，因此把 COMSPEC 指向一个宿主包装程序：它把命令交给 Git Bash 执行，并在子进程环境里去掉 COMSPEC（Go 在 COMSPEC 带路径时无法正确执行 .cmd 桩，未设置或裸 cmd.exe 才正常）；同一次运行去掉小写代理变量与宿主注入的 ELECTRON_RUN_AS_NODE。
+    rationale: 回归命令含 android/gradlew 无扩展名脚本与 (cd … && …) 子 shell，本就只能在 POSIX shell 下逐字执行；直接让子进程继承 COMSPEC=bash 会让 Go 用 bash 解释 .cmd 桩而失败。这些都是宿主环境适配，不改仓库里的命令字面量，也不违反 ci-regression-verbatim 的单一来源要求。
+  pixel-strict-key-set:
+    decision: 校验脚本对 pixel、scene、character 及各材质/色调组做严格键集校验：出现固定键集之外的键即报违例，不只是检查必需键存在。
+    rationale: delta tech 要求场景色板不随明暗主题切换；只查必需键时，像 pixel.themes 或 scene.floor.night 这类随主题切换的变体可以静默通过，标准条款无法被任何断言行使。严格键集把「键名固定」变成可校验事实，后续要加键必须同时改校验脚本与三端常量。
+alternatives:
+  - option: 把像素色板单独放 assets/pixel/palette.json，不进 tokens.json
+    reason: 设计令牌单一来源标准要求三端共享令牌只有 tokens.json 一个真相源；第二个文件会让各端 core 常量与校验出现两套来源，漂移无法用单测拦住。
+  - option: 只写 tokens.json 不加校验脚本，靠评审人工把关
+    reason: 色板上限、同源约束与视图层硬编码色值都无法靠评审稳定拦住；回归命令没有守卫步骤就会被后续提交静默绕过。
+risks:
+  - 三端 core 常量与 tokens.json 是两份字面量，任一端漏改都会被单测拦住，但表现为三端必须同步改动的维护成本。
+  - 校验脚本按路径与文件名识别像素相关源码，若后续像素实现不遵循该命名约定，硬编码色值断言会静默失效。
+  - 完整回归命令尾部追加步骤后命令变长，任何副本不同步都会让口径漂移。
+  - release.mts 在 Windows 上经 shell 启动 npm，参数拼接依赖引号规则；后续新增含空白或 shell 特殊字符的参数时需复核引号是否正确。
+  - diagfix 的 Windows 锁实现只由 TestPrepLock 的同进程双句柄互斥覆盖，跨进程并发抢锁未在 Windows 上实测。
+  - 场景色板 16 色、character 10 色与小人主色 10 色合计 36 个不同色值；32 色上限只约束场景色板的 16 色，后续新增材质或状态色会再次触碰上限，必须重新试算并回报

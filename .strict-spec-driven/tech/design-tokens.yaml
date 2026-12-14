@@ -9,8 +9,8 @@ standard:
 rules:
   design-tokens-single-source:
     strength: MUST
-    statement: 三端原生客户端（Android / macOS / Windows）共享品牌设计令牌的唯一来源为仓库根 testdata/design/tokens.json（包含 themes、accents、botColors、semantic、spacing、radius 与 schemaVersion）；各端 Core 层必须暴露强类型常量并以纯逻辑单元测试（JUnit / swift test / xUnit）读取该 JSON 逐项锁定一致且验证语义色浅/深两组 WCAG 对比度 ≥ 4.5:1，禁止各端在视图层散落与令牌漂移的硬编码色值。
-    rationale: 三端原生实现独立演进极易导致品牌主题、强调色、Bot 头像色与语义状态色发生漂移；单一 JSON 真相源加各端回归单测可在不增加运行期 IO 的前提下杜绝漂移。
+    statement: 三端原生客户端（Android / macOS / Windows）共享品牌设计令牌的唯一来源为仓库根 testdata/design/tokens.json（包含 themes、accents、botColors、semantic、spacing、radius、pixel 与 schemaVersion）；各端 Core 层必须暴露强类型常量并以纯逻辑单元测试（JUnit / swift test / xUnit）读取该 JSON 逐项锁定一致且验证语义色浅/深两组 WCAG 对比度 >= 4.5:1，禁止各端在视图层散落与令牌漂移的硬编码色值。pixel 段是像素场景配色的唯一来源：键名固定（pixel、scene、character 及各材质与色调组不允许出现固定键集之外的键），场景色板（floor、wall、door、corridor、furniture 各含 light、base、dark 三阶，另有 outline 一组）去重后不超过 32 色且不随明暗主题切换，character 色与 botMainColors 不计入该上限，botMainColors 必须逐项等于 botColors 的 light 套；pixel 段由仓库根校验脚本 scripts/pixel-tokens.mts 校验并进入完整回归命令。
+    rationale: 三端原生实现独立演进极易导致品牌主题、强调色、Bot 头像色与语义状态色发生漂移；单一 JSON 真相源加各端回归单测可在不增加运行期 IO 的前提下杜绝漂移。像素场景由三端各自绘制，色板漂移会直接破坏风格一致与 golden 可比性，因此像素配色也必须落在同一真相源，并由入库校验锁死键名、色板上限与小人主色同源约束；上限只约束场景色板，character 色与小人主色各有独立约束，不重复计入。
     enforcement:
       method: test
-      detail: android/core/src/test/.../DesignTokensTest.kt、windows/Core/Dsh.Core.Tests/DesignTokensTests.cs（及后续 macOS 对应测试）直接读取 testdata/design/tokens.json 逐项断言并进完整回归命令
+      detail: android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest.kt、windows/Core/Dsh.Core.Tests/DesignTokensTests.cs 与 macos/Core/Tests/DshCoreTests/DesignTokensTests.swift 直接读取 testdata/design/tokens.json 逐项断言（含 pixel 段，场景色板上限只统计 scene）并进完整回归命令；scripts/pixel-tokens.mts 断言 pixel 段结构与严格键集、场景色板上限（只统计 pixel.scene）、小人主色映射与 botColors 的 light 套一致、色值格式、像素相关源码无令牌外硬编码色值，同样进完整回归命令

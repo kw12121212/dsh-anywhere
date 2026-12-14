@@ -101,7 +101,22 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
+
+    sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/pixelAssets").get().asFile.absolutePath)
+}
+
+val syncPixelAssets = tasks.register<Copy>("syncPixelAssets") {
+    val repoRoot = rootDir.parentFile
+    from(repoRoot.resolve("assets/pixel/generated/atlas.bin"))
+    from(repoRoot.resolve("assets/pixel/generated/frames.json"))
+    from(repoRoot.resolve("testdata/pixel-office/scene-spec.json"))
+    into(layout.buildDirectory.dir("generated/pixelAssets/pixel"))
+}
+
+tasks.named("preBuild").configure {
+    dependsOn(syncPixelAssets)
 }
 
 // 验收辅助：打印派生出的版本号（build-acceptance 断言 versionName 等于 package.json

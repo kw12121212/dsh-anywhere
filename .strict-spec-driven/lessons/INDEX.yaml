@@ -27,7 +27,7 @@ categories:
     lesson-eb4c09:
       title: 继承上一里程碑的协议实现前，按新基准版本的源码核对一遍数据来源与请求体
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/api/lesson-eb4c09.yaml
     ds-bot-shown-4c3529:
       title: DS-Bot 的存储字段不等于生效值：显示设置前先找网页端的 shown*/有效值推导
@@ -62,8 +62,18 @@ categories:
     sse-afbe33:
       title: SSE 续传游标只能在帧派发并处理后推进，且旧连接的帧要按代际丢弃
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/api/sse-afbe33.yaml
+    enforcement-detail-detail-7b42bc:
+      title: 端点登记不要只写在一条规则的 enforcement detail 里：detail 被改写时登记整体丢失
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/api/enforcement-detail-detail-7b42bc.yaml
+    seq-510483:
+      title: 私聊序号按会话编号：拿 seq 做去重或对账窗口的逻辑只能认最新会话那一段
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/api/seq-510483.yaml
   architecture:
     dom-2a8261:
       title: 向第三方页面注入的全局点击拦截脚本容易漏掉 DOM 变体并与页面处理器冲突
@@ -90,6 +100,11 @@ categories:
       status: promoted
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/lesson-9b57a1.yaml
+    go-go-build-runtime-goos-windows-b8eae6:
+      title: Go 工具的平台专有系统调用必须用 //go:build 拆文件：runtime.GOOS 运行时分支在 Windows 仍然编译失败
+      status: promoted
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/go-go-build-runtime-goos-windows-b8eae6.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
@@ -196,12 +211,22 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/hello-a64252.yaml
+    action-func-bool-lambda-func-bool-6a5b8f:
+      title: 同名的 Action 与 Func<bool> 重载并存时，表达式体 lambda 会推断成 Func<bool> 而调回自己
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/action-func-bool-lambda-func-bool-6a5b8f.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/lesson-3b67c3.yaml
+    details-196539:
+      title: 变更问题的答复推翻路线图已登记决策时，须在同一变更内改写依赖它的计划变更 details 与立项问题
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/details-196539.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -333,7 +358,7 @@ categories:
     rfc-tech-dsbot-api-a55f95:
       title: 跨语言协议移植必须独立对照 RFC 与 tech/dsbot-api 核查，不可照搬参照实现弱校验
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/rfc-tech-dsbot-api-a55f95.yaml
     lesson-d91b39:
       title: 写拒绝探针的输入必须在服务端规范化之后仍非法
@@ -345,16 +370,66 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-dfac5b.yaml
+    lesson-88856a:
+      title: 跨端重复的阈值口径各自取值时自洽断言查不出错误：必须有一处直接对账权威条文或共享夹具
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-88856a.yaml
+    lesson-c1291e:
+      title: 生成式产物的校验只断言「数量对」会漏掉「内容退化」：必须断言集合、互异性与元数据保全
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-c1291e.yaml
     lesson-e7b901:
       title: 新增「做不了」类提示要沿真实操作路径在设备上点到：页面自己的就绪判定会让操作到不了控制器
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-e7b901.yaml
+    windows-e2e-6866cc:
+      title: Windows 宿主完整回归里 e2e 编辑菜单复制粘贴用例偶发超时：单独重跑通过即可判定为剪贴板争用
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/windows-e2e-6866cc.yaml
+    tokens-pixel-core-android-core-06294d:
+      title: 改 tokens.pixel 色值必须同步三端 core 常量：本地像素校验全绿但完整回归在 Android core 才失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tokens-pixel-core-android-core-06294d.yaml
+    lesson-7da5da:
+      title: 图层遮挡靠看图评审会反复打回：先写两两求交的机检断言再评审
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-7da5da.yaml
     evidence-656914:
       title: 真实屏幕像素的验收截图会带入个人信息：存入 evidence 前必须涂掉
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/evidence-656914.yaml
+    pixel-23d0fc:
+      title: 像素令牌校验也扫描三端路径含 pixel 的测试源码：解析器测试里的合成色值会让完整回归在最后一步失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/pixel-23d0fc.yaml
+    mock-ascii-node-fetch-44c25f:
+      title: 验收脚本调本机 mock 的控制端点要检查应答，非 ASCII 参数经 node 的 fetch 编码
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/mock-ascii-node-fetch-44c25f.yaml
+    lesson-436785:
+      title: 对真实远端做只读核对时，端点清单要按变更消费的全部端点列全，并记录快路径在真实远端上是否命中
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-436785.yaml
+    golden-golden-213a41:
+      title: 移植已退役端的实现时以规格与已冻结 golden 为准：旧实现只是线索，与 golden 冲突时改实现不改快照
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/golden-golden-213a41.yaml
+    e2e-5865cb:
+      title: 测试替身的不透明游标必须取真实形态，并让 e2e 至少真走一次翻页
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-5865cb.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -459,7 +534,7 @@ categories:
     wsl-worktree-android-tailnet-keystore-aar-90484d:
       title: WSL 新 worktree 里跑 Android 取证与构建的三个环境前提：tailnet 解析、keystore 路径、AAR
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/tooling/wsl-worktree-android-tailnet-keystore-aar-90484d.yaml
     mock-dsh-server-mock-393a7d:
       title: 改了 mock-dsh-server 要重启进程再验收，且 mock 各接口的数据要互相一致
@@ -534,7 +609,7 @@ categories:
     wsl-dsh-anywhere-shell-linux-android-sdk-3f515f:
       title: 在 WSL 里跑 dsh-anywhere 发版必须用登录 shell、Linux 原生 Android SDK，并保持启动会话存活
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/tooling/wsl-dsh-anywhere-shell-linux-android-sdk-3f515f.yaml
     notice-snackbar-a88353:
       title: 接入成功类提示前先核对提示位的颜色语义：聊天页行内 notice 固定为错误色，成功提示走 Snackbar
@@ -556,11 +631,26 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/windows-npx-cli-0ef50f.yaml
+    windows-comspec-git-bash-go-cmd-comspec-8f98aa:
+      title: 在 Windows 宿主上把 COMSPEC 指向 Git Bash 会让 Go 无法执行 .cmd 桩：必须用包装器转交并从子进程环境剔除 COMSPEC
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/windows-comspec-git-bash-go-cmd-comspec-8f98aa.yaml
+    lesson-8cda5d:
+      title: 二进制入库产物的逐字节门禁会因编码库版本跨平台误报：门禁与校验和都应取解码后的内容
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-8cda5d.yaml
     lesson-563197:
       title: 断网开关型代理必须同时断开已有连接：长连接不断，应用不会进入离线查看
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/lesson-563197.yaml
+    strict-spec-cli-npx-404-e548d4:
+      title: strict-spec-cli 只能直接调用全局可执行：经 npx 调用会 404 且参数在换行处被截断
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/strict-spec-cli-npx-404-e548d4.yaml
     dsh-anywhere-dev-origin-dev-f1e287:
       title: dsh-anywhere 发版预检要求本地 dev 与 origin/dev 一致：未推送的提交要先推送再跑固定入口
       status: active
@@ -607,3 +697,18 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/lesson-bb665b.yaml
+    winui-autosuggestbox-esc-previewkeydown-8ede78:
+      title: WinUI AutoSuggestBox 会吞掉 Esc 并把缓存的手输文字写回来：要在隧道阶段的 PreviewKeyDown 里接住
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/winui-autosuggestbox-esc-previewkeydown-8ede78.yaml
+    itemsrepeater-uniformgridlayout-xaml-2f0b69:
+      title: ItemsRepeater 配 UniformGridLayout 的可用宽度小于一格时 XAML 布局直接失败：给容器设最小宽度，别用横向滚动兜底
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/itemsrepeater-uniformgridlayout-xaml-2f0b69.yaml
+    winui-11ea7c:
+      title: WinUI 自绘画布在重算取景后必须补一次重绘：可见区域没变时画布不会自己报视口变化
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/winui-11ea7c.yaml

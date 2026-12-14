@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-native-chat-paging-and-parts
+  status: proposed
+  lane: full
+summary:
+  what:
+    - Android/macOS/Windows 私聊「加载更早」由 earlier {sessionId, cursor} 改为 chat {botId, cursor}；Windows 群聊「加载更早」改为 room-chat {roomId, cursor}
+    - '三端分段入口按 0.4.7 分段链（state.bots[].parts 的旧分段去掉当前会话后加当前段）列出，选旧分段以 chat {botId, cursor: {part: i}} 只读查看并可继续加载更早，选当前段回到最新；不再调用 0.4.7 不存在的 bot-open-part；发送仍发往当前会话并回到最新段'
+    - Windows 与 macOS 新建分段改为 new-part {botId, sessionId}，仅在远端回 Unknown endpoint 时回退 bot-new-part，业务拒绝按服务端原因提示
+    - 各端 Core 下沉分段链、分段游标、new-part 请求体与回退判定纯逻辑并以单测锁定，删除 earlier/bot-open-part 请求体构造
+  why:
+    - 'DS-Bot 0.4.7 源码 parts.js earlierPage 只读 sessionId 之前的分段（index < at），三端用 chat 返回的当前段 cursor {part: 当前, beforeSeq} 调 earlier 必回 items=[]、cursor=null，「加载更早」在当前段直接到底（2026-12-13 只读探针复现）'
+    - 0.4.7 无 bot-open-part（windows-pixel-chat-core 已实测 bot/not-found），bot-new-part 自 0.4.3 退役；state.bots[].parts 不含当前段而三端都把 parts 末项当当前段，分段切换与新建分段在 0.4.7 全部失效
+scope:
+  in:
+    - windows/Core（BotChatApi、WindowsSessionController）与 windows/App/BotChatView.xaml.cs 的分页、分段、新建分段
+    - macos/Core（BotChatApi、MacosSessionController）与 macos/App（BotChatModel、AppSessionModel、ChatView）的分页、分段、新建分段
+    - android/core 新增分段链与请求体纯逻辑，android/app ChatController/BotChatPage 的分页与分段
+    - 主规范 windows-app windows-bot-chat-controls-and-cache 与 android-dsbot bot-chat-work-control 的端点表述
+  out:
+    - run-stats/exchange 等其他请求体的三端分叉
+    - macOS 依据 parts 包含当前会话推断「中断可恢复」的近似信号
+    - 群聊分段选择入口
+unchanged_behavior:
+  - Android Agent 聊天仍用 agent-chat {agentId, cursor} 分页
+  - Android new-part 优先、Unknown endpoint 回退 bot-new-part 的既有逻辑与修复卡不变
+  - 首屏 chat {botId}、room-chat 首屏、发送/停止/恢复/统计请求不变；离线缓存与 MessageIndex 对既有 earlier 缓存条目的读取不变

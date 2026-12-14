@@ -71,7 +71,7 @@ describe('buildMenuTemplate', () => {
     expect(reloads).toBe(1)
   })
 
-  it('“关于 DSH Anywhere”点击调用 showAbout', () => {
+  it('“关于 DSH Office”点击调用 showAbout', () => {
     let abouts = 0
     const about = findAbout(buildMenuTemplate({ ...ACTIONS, showAbout: () => abouts++ }))
     expect(about?.label).toBe(ABOUT_TITLE)
@@ -109,12 +109,12 @@ describe('buildMenuTemplate', () => {
 
 describe('应用身份与关于文案', () => {
   it('显示名称与关于标题同源', () => {
-    expect(DISPLAY_NAME).toBe('DSH Anywhere')
-    expect(ABOUT_TITLE).toBe('关于 DSH Anywhere')
+    expect(DISPLAY_NAME).toBe('DSH Office')
+    expect(ABOUT_TITLE).toBe('关于 DSH Office')
   })
 
   it('关于正文同时显示应用名称与版本号（标签构建与未打标签构建）', () => {
-    expect(aboutMessage('0.1.0')).toBe('DSH Anywhere\n版本 0.1.0')
-    expect(aboutMessage('dev')).toBe('DSH Anywhere\n版本 dev')
+    expect(aboutMessage('0.1.0')).toBe('DSH Office\n版本 0.1.0')
+    expect(aboutMessage('dev')).toBe('DSH Office\n版本 dev')
   })
 })

@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-chat-rich-wiring
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 1. 新增 scripts/pixel-reachability.mts（从 electron.vite.config.ts 的 rollupOptions.input 与两个 html 的 script src 动态推导 5 个入口做可达性扫描、排除 *.test.*、区分合法豁免 2 个与待接线名单 14 个、双向报红），经 strict-spec-cli config-edit 接入 .strict-spec-driven/config.yaml 完整回归命令，并配 scripts/pixel-reachability.test.mts（含 5 入口推导锁定与临时目录负样本自测）；2. 新增主进程 GET /api/file 取字节通道（cookie 仅留主进程、相对 302 Location 按 RFC 3986 解析且跳转封顶、413/404/403 分别处理）并在 src/preload/pixel.ts 与 src/renderer/pixel/env.d.ts 暴露接口；3. 将 RichMessage.tsx/chat-rich.ts、chat-interaction.ts、ViewCard.tsx/view-cards.ts、SideChatPanel.tsx/side-chat.ts 共 7 文件真实接入 Shell.tsx 与 ChatPanel.tsx（含中英双语 aria-label、aria-expanded、键盘可达与 English 模式无中文）；4. 新建 e2e/pixel-chat-rich.spec.ts（11 项功能 + English/无障碍用例）与 fake-dsh.ts 夹具（含 /api/file 302->200），并完成真实 0.4.7 远端逐项验收留证。
+  why:
+    - 2026-12-13 审计发现 electron-office-chat 的 7 个富渲染/交互/卡片/旁路模块零生产引用，且完整回归命令缺少入口可达性扫描导致孤儿模块溜过；同时图片缩略图与 512 KiB 文件分块下载需要主进程 GET /api/file 取字节通道支持。必须补齐入口可达性门禁、文件取字节通道并将 4 组模块真实接入 Shell.tsx 与 ChatPanel.tsx。
+scope:
+  in:
+    - scripts/pixel-reachability.mts 与 scripts/pixel-reachability.test.mts（动态推导 5 入口、参数化扫描、临时夹具目录双负样本）
+    - 通过 strict-spec-cli config-edit 将 node scripts/pixel-reachability.mts 接入 .strict-spec-driven/config.yaml 完整回归命令
+    - 主进程 GET /api/file 取字节通道（cookie 仅留主进程、RFC 3986 相对 302 解析与跳转封顶、413/404/403 文案与单测）+ src/preload/pixel.ts 与 src/renderer/pixel/env.d.ts 暴露接口
+    - src/renderer/pixel/ChatPanel.tsx 与 src/renderer/pixel/Shell.tsx 真实接入 RichMessage/chat-rich、chat-interaction、ViewCard/view-cards、SideChatPanel/side-chat（含 i18n.ts 双语、aria-label、aria-expanded、键盘可达）
+    - e2e/pixel-chat-rich.spec.ts、e2e/fake-dsh.ts（含 /api/file 302->200 夹具）与 ChatPanel.test.tsx/Shell.test.tsx
+    - .strict-spec-driven/evidence/electron-office-chat-rich-wiring/ 留存真实 0.4.7 远端逐项验收证据（01~09，不含 cookie 与带凭据 URL）
+    - IPC 白名单补齐 tech/dsbot-api.yaml 已登记端点（file-download、image、markdown-image、stage-image、stage-file、steer）；主进程取文件通道严格遵守 tech/electron-layout-security.yaml 经 Electron net.request + persist:dsh 会话分区发请求（禁止读取 cookie 成 JS 字符串或使用 Node 全局 fetch），跨源跳转直接拒绝，仅返回错误码由渲染层按 i18n 展示
+  out:
+    - 不接线待接线名单中其余 14 个文件（留给后续纠偏 change 逐条接线并删除名单）
+    - 不改动 main 分支、不打 tag、不发版，不修改已有主 spec 需求
+unchanged_behavior:
+  - 既有房间对象看板（RoomObjectsPanel）、只读骨架三级导航、已冻结 golden 快照及原生三端 Core 行为保持不变
+  - 既有纯文本聊天、历史分页、房间聊天增量快路径、只读宿主降级不得回退
+  - 远程网页主窗口本次不动（留到 electron-office-cutover-finish 处理）
+roadmap:
+  milestone: electron-office-remediation
+  planned_change: electron-office-chat-rich-wiring

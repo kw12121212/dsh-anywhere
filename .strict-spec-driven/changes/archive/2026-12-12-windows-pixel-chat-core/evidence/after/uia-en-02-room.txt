@@ -1,0 +1,53 @@
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize
+Button: Maximize
+Button: Close
+Text: DSH Anywhere
+Text: ·
+Text: 研究群 01
+Text: ●
+Text: Online
+Text: http://127.0.0.1:13093/
+Button: Toggle member list (Ctrl+I)
+Button: Reload (F5 / Ctrl+R)
+Button: Open settings (Ctrl+,)
+Button: Keyboard shortcuts (Ctrl+/)
+Button: About DSH Anywhere
+Button: Back
+Hyperlink: Go to Pixel office
+Hyperlink: Go to 研究组
+Group: Search Bots / groups
+Edit: Search Bots / groups
+Text: Search Bots / Groups (Ctrl+K)
+Button: Needs You, 3 pending
+Text: Needs You
+Text: 3
+Button: Show or hide the member list
+Group: Room scene (static image)
+Group: Working
+Group: Idle
+Text: Members
+List: Members
+ListItem: 研究员 01, 分析师, Idle
+ListItem: 研究员 02, 后端工程师, Working
+Text: 研究群 01
+Button: Open in the classic view
+Pane: Messages
+Text: 研究员 02 paused for your approval
+Text: 研究员 02 looked up its own chat for “上周巡检”
+Text: 研究员 01 didn't answer in time
+Text: 研究员 02 stopped: The account is out of quota · HTTP 429 · request id vendor-req-9. Switch its model or ask it to go on.
+Text: 研究员 01 was cut off by a restart and picked its work back up
+Text: 研究员 01 was cut off by a restart again and stopped
+Text: You stopped 研究员 02's work
+Text: You
+Text: 继续补充数据
+Text: 研究员 01
+Text: 数据已补充。
+Text: You
+Text: 群里的第一条
+Text: You
+Text: 群里离线的一条
+Edit: Message input
+Button: Send

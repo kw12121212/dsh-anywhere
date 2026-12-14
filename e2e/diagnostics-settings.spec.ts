@@ -36,10 +36,10 @@ function launchEnv(): Record<string, string> {
 }
 
 async function launch(): Promise<Page> {
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: launchEnv() })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir } })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app }) => app.getPath('userData')))).toBe(realpathSync(userDataDir))
-  return findPage((url) => url === 'app://local/index.html')
+  return findPage((url) => url === 'app://local/pixel.html')
 }
 
 async function findPage(match: (url: string) => boolean): Promise<Page> {

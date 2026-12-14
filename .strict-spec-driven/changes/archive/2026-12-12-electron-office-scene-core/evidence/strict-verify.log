@@ -1,0 +1,3 @@
+$ cd /home/wx766/Code/dsh-anywhere && strict-spec-cli verify electron-office-scene-core
+{"valid":true,"diagnostics":[],"changeName":"electron-office-scene-core","totalTasks":11,"completeTasks":11,"remainingPending":0,"openQuestionCount":0}
+EXIT=0

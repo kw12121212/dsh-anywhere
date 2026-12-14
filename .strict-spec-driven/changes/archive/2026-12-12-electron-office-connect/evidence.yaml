@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: electron-office-connect
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts
+  exit_status: 0
+  started_at: '2026-12-12T14:16:18.327Z'
+  finished_at: '2026-12-12T14:18:15.736Z'
+  log_path: .strict-spec-driven/.runtime/evidence/electron-office-connect.log
+  fingerprint:
+    method: git-worktree
+    digest: sha256:90d319ea8dccaa42f827ba3fd6bf5198a98c91e7aa333c127ce47184d554459d
+    excludes:
+      - .strict-spec-driven/
+      - ARCHITECTURE.md
+      - DESIGN.md

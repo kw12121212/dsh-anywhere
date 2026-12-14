@@ -1,0 +1,22 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: go-go-build-runtime-goos-windows-b8eae6
+  title: Go 工具的平台专有系统调用必须用 //go:build 拆文件：runtime.GOOS 运行时分支在 Windows 仍然编译失败
+category: architecture
+status: promoted
+created_at: '2026-12-10T09:43:14.406Z'
+updated_at: '2026-12-10T09:43:42.613Z'
+context: pixel-tokens 变更的完整回归在 Windows 宿主上第一次执行到 tools/diagfix 的 go test ./...，该工具此前只在 Unix 宿主上跑过。
+observation: 'tools/diagfix/prep.go 直接调用 syscall.Flock / LOCK_EX / LOCK_NB / LOCK_UN，在 Windows 上编译失败（undefined: syscall.Flock 等）。这类平台专有符号即使放进 runtime.GOOS 运行时分支也救不了：两个分支都要通过类型检查，编译器仍会因不适用平台的符号未定义而失败。改为 lock_unix.go（//go:build !windows，syscall.Flock）与 lock_windows.go（//go:build windows，syscall.NewLazyDLL 调 kernel32 LockFileEx/UnlockFileEx）两个文件导出同一组 lockFile/unlockFile 后，prep.go 不含任何平台判断且零新依赖。'
+takeaway: Go 工具需要平台专有系统调用时，按 //go:build 把实现拆成按平台划分的源文件并导出同一组函数签名，让上层代码不含平台判断；不要指望 runtime.GOOS 运行时分支，也不要为此引入第三方依赖（保住标准库单文件二进制默认）。新增或修改 tools/ 下 Go 工具时，必须在 Windows 与 Unix 两个宿主上各跑一次 go test ./...。
+applies_when: 给 tools/ 下的 Go 命令行工具新增或修改涉及平台专有系统调用（文件锁、进程/信号、终端、注册表等）的代码时
+occurrences:
+  - origin: pixel-tokens
+    date: '2026-12-10'
+    evidence: 'Windows 宿主首跑报 undefined: syscall.Flock / LOCK_EX / LOCK_NB / LOCK_UN；新增 tools/diagfix/lock_unix.go 与 lock_windows.go 后 go test ./... 通过，且 lock_windows.go 的锁语义由 TestPrepLock 同进程双句柄互斥覆盖'
+promoted_to:
+  standard: go-package-layout
+  rule: go-cli-platform-build-split

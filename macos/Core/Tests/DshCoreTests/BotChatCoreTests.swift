@@ -257,14 +257,33 @@ final class BotChatCoreTests: XCTestCase {
     func testBotChatApiPayloads() {
         XCTAssertEqual(#"{"botId":"b1"}"#, BotChatApi.chatPayload(botId: "b1"))
         XCTAssertEqual(#"{"botId":"b1","cursor":{"part":1,"beforeSeq":9}}"#, BotChatApi.chatPayload(botId: "b1", cursor: Json.parse(#"{"part":1,"beforeSeq":9}"#)))
-        XCTAssertEqual(#"{"sessionId":"s1","cursor":{"part":1}}"#, BotChatApi.earlierPayload(sessionId: "s1", cursor: Json.parse(#"{"part":1}"#)!))
         XCTAssertEqual(#"{"sessionId":"s1","text":"你好\n世界"}"#, BotChatApi.sendPayload(sessionId: "s1", text: "你好\n世界"))
         XCTAssertEqual(#"{"roomId":"","botId":"b1"}"#, BotChatApi.stopPayload(botId: "b1"))
         XCTAssertEqual(#"{"botId":"b1"}"#, BotChatApi.resumePayload(botId: "b1"))
-        XCTAssertEqual(#"{"botId":"b1"}"#, BotChatApi.newPartPayload(botId: "b1"))
-        XCTAssertEqual(#"{"botId":"b1","part":"p2"}"#, BotChatApi.openPartPayload(botId: "b1", part: "p2"))
+        XCTAssertEqual(#"{"botId":"b1"}"#, BotChatApi.legacyNewPartPayload(botId: "b1"))
         XCTAssertEqual(#"{"botId":"b1"}"#, BotChatApi.runStatsPayload(botId: "b1"))
         XCTAssertEqual("{}", BotChatApi.exchangePayload)
+    }
+
+    // MARK: - 0.4.7 分段链、分段游标与 new-part（fix-native-chat-paging-and-parts）
+
+    func testPartChainAndCursorFollowDsBot047Chain() {
+        // state.bots[].parts 只列旧分段；分段链 = 旧分段（去掉当前会话）+ 当前会话，下标即 chat cursor.part
+        XCTAssertEqual(["p0", "p1", "cur"], BotChatApi.partChain(parts: ["p0", "p1"], current: "cur"))
+        XCTAssertEqual(["p0", "cur"], BotChatApi.partChain(parts: ["p0", "cur"], current: "cur"))
+        XCTAssertEqual(["p0"], BotChatApi.partChain(parts: ["p0"], current: nil))
+        XCTAssertEqual([], BotChatApi.partChain(parts: [], current: nil))
+        XCTAssertEqual(#"{"part":1}"#, Json.encode(BotChatApi.partCursor(1)))
+        XCTAssertEqual(#"{"botId":"b1","cursor":{"part":0}}"#, BotChatApi.chatPayload(botId: "b1", cursor: BotChatApi.partCursor(0)))
+    }
+
+    func testNewPartUsesNewPartWithUnknownEndpointFallbackOnly() {
+        XCTAssertEqual(#"{"botId":"b1","sessionId":"s1"}"#, BotChatApi.newPartPayload(botId: "b1", sessionId: "s1"))
+        XCTAssertEqual(#"{"botId":"b1"}"#, BotChatApi.newPartPayload(botId: "b1", sessionId: nil))
+        XCTAssertTrue(BotChatApi.shouldFallbackNewPart(.botError(code: "bot/not-found", message: "Unknown endpoint new-part")))
+        XCTAssertFalse(BotChatApi.shouldFallbackNewPart(.botError(code: "bot/not-found", message: "Unknown Bot")))
+        XCTAssertFalse(BotChatApi.shouldFallbackNewPart(.botError(code: "bot/refused", message: "This conversation does not need an overflow recovery switch")))
+        XCTAssertFalse(BotChatApi.shouldFallbackNewPart(.ok(.null)))
     }
 
     // MARK: - FileDownload（真实夹具 + 拼接校验）

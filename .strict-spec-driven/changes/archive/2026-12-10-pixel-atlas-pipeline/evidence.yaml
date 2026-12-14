@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: pixel-atlas-pipeline
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts
+  exit_status: 0
+  started_at: '2026-12-10T10:39:43.441Z'
+  finished_at: '2026-12-10T10:43:32.876Z'
+  log_path: .strict-spec-driven/.runtime/evidence/pixel-atlas-pipeline.log
+  fingerprint:
+    method: git-worktree
+    digest: sha256:07bc72160c8b64e3045db6f1ad27efeda5f607a6637a369d25a486d7477bc751
+    excludes:
+      - .strict-spec-driven/
+      - ARCHITECTURE.md
+      - DESIGN.md

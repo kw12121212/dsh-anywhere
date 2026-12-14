@@ -104,6 +104,10 @@ areas:
       title: Android 暂停工作的继续、取消与群接力暂停续跑
       status: draft
       path: .strict-spec-driven/scenes/android/android-paused-work.yaml
+    android-pixel-office:
+      title: Android 像素办公室
+      status: draft
+      path: .strict-spec-driven/scenes/android/android-pixel-office.yaml
     android-presets-room-avatar-043:
       title: 为 Bot 选 Agent 预设并为群设置头像
       status: draft

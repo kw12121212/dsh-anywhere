@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: winui-11ea7c
+  title: WinUI 自绘画布在重算取景后必须补一次重绘：可见区域没变时画布不会自己报视口变化
+category: ui
+status: active
+created_at: '2026-12-11T13:12:15.339Z'
+updated_at: '2026-12-11T13:12:15.339Z'
+context: windows-pixel-readonly-shell 变更评审后把像素面板的激活改成幂等，复核时在安静动效下逐像素比对进入房间前后的截图。
+observation: 进入房间时布局分两步到位：先按侧面板还没摆好的宽度取景（放大倍数 3），约 20 毫秒后侧面板就位、倍数改为 2。第二次取景后没有人补重绘——整幅房间图本来就放得下，可见区域按场景像素计没变，画布不报视口变化；位图是否居中又是按 ScrollViewer 的范围判断的，那个范围要到下一轮布局才更新。于是进入房间后先挂着偏大、偏左的位图，直到下一次数据更新。之前每个快照都重跑激活，恰好盖住了这个问题。
+takeaway: 尺寸变化或放大倍数改变后，除了重算取景还要显式调度一次重绘；位图位置按自己设定的图幅判断，不读 ScrollViewer 尚未更新的范围。把一处“每个快照都重置”改成幂等后，要重新验证那些原来被重置顺带修好的路径。
+applies_when: WinUI 3 里用 WriteableBitmap 加 ScrollViewer 自绘场景，取景随容器尺寸或放大倍数变化时
+occurrences:
+  - origin: windows-pixel-readonly-shell
+    date: '2026-12-11'
+    evidence: windows/App/PixelOfficePanel.xaml.cs 的 OnSceneAreaResized 末尾调用 ScheduleRender；windows/App/PixelSceneCanvas.cs 的 SurfaceOrigin 用 Extent 判断；evidence/after/review-fixes.log 的 E3 与 windows-after-41 / 42 两张截图。

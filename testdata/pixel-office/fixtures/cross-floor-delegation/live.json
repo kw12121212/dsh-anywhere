@@ -1,0 +1,32 @@
+{
+  "ok": true,
+  "value": {
+    "activity": {},
+    "learning": {},
+    "liveKey": "pixel-office-cross-floor-delegation:4",
+    "revision": 4,
+    "unchanged": false,
+    "work": {
+      "activeRooms": [
+        "session-room-2"
+      ],
+      "approvals": [],
+      "bots": {},
+      "delegations": {
+        "session-room-2": [
+          {
+            "botId": "session-bot-a",
+            "id": "delegation-cross-floor",
+            "startedAt": 300,
+            "status": "running"
+          }
+        ]
+      },
+      "paused": [],
+      "rooms": {},
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}

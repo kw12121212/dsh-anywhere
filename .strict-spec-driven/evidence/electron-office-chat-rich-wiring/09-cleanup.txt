@@ -1,0 +1,21 @@
+DS-Bot 0.4.7 dedicated test resources full cleanup & state verification (redacted)
+remote: <redacted-0.4.7-host>
+
+# Round 1 (05-mention-send / 06-attachments / 07-steer-busy / 08-sidechat-btw):
+- testRoom: e2e-chat-rich-room-1797139792967 (session-a5735833-2d19-404e-bc3d-f5c68680dd1b) -> delete-room: ok=true
+- testBotA: e2e-chat-rich-a-1797139792967 (session-a5a0489f-e891-4ea6-8e6e-e16a1812dd87) -> delete-bot: ok=true
+- testBotB: e2e-chat-rich-b-1797139792967 (session-4c6243ed-efb6-4141-8fab-686bdf63e467) -> delete-bot: ok=true
+- sideChat (opened on testBotA in 08-sidechat-btw.png) -> side-close: ok=true (and parent testBotA deleted)
+
+# Round 2 (02-show-view / 03-image-lightbox):
+- testBotViewImg: e2e-view-img-1797139947196 (session-acbad107-c242-4826-8042-22bc4635c60c) -> delete-bot: ok=true
+
+# Final full state verification (live 0.4.7 POST /api/bot state):
+verifyState.e2eChatRichRoomExists: false
+verifyState.e2eChatRichBotAExists: false
+verifyState.e2eChatRichBotBExists: false
+verifyState.e2eViewImgBotExists: false
+verifyState.anyResidualE2eOrDiagBots: false
+verifyState.anyResidualE2eOrDiagRooms: false
+verifyState.anyResidualTestSideChats: false
+status: CLEANED_AND_VERIFIED

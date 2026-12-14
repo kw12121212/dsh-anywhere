@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-cutover-finish
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 按老板拍板 1A+2A 完成 Electron 向 DSH Office 的真切换：彻底删除远程壳及残留远程链路文件（remote-view、pixel-entry、navigation-policy、navigator、probe、permissions、settings-policy 及各自单测，外加 renderer/src/reasons.ts 与旧本地页测试）；主进程 src/main/index.ts 无条件直接加载像素办公室主窗口并支持配置无效提示与诊断错误态改挂像素连接状态；接入修正键名（harnessURL）后的 src/main/legacy-import.ts 并从待接线名单删除（3 -> 2）；统一全部 11 处 e2e 的 XDG_CONFIG_HOME 隔离并改写 4 个旧远程壳 e2e；经 8 份 delta-spec 与 8 条 delta-tech（6 退役 + 2 修订）完成规格与技术标准收口，同步 AGENTS.md 与 README.md。
+  why:
+    - 全部聊天、管理与设置像素面板已接通并验收，阻塞删除远程外壳的前置条件已全部解除；删除远程视图与开发期门控并接入 legacy-import，使 Electron 桌面客户端真正默认进入像素办公室。
+scope:
+  in:
+    - 解耦 src/preload/pixel.ts 对 ../main/pixel-entry 的引用，保留 --dsh-test-offline-sim 仅在 !app.isPackaged 下生效的测试门控
+    - 接入 src/main/legacy-import.ts（readLegacyHarnessUrl）到 src/main/index.ts 首启流程：无已保存配置时只读导入旧 dsh-anywhere 的 harness URL，不复制 cookie/会话/其他状态，导入后走既有 URL 校验；从 scripts/pixel-reachability.mts 删除 legacy-import.ts（待接线 3 -> 2）
+    - src/main/index.ts 无条件加载像素办公室主窗口，移除 attachRemoteView 与 --dsh-pixel-office 门控
+    - 改写 e2e/main-window.spec.ts、e2e/setup-settings.spec.ts、e2e/smoke.spec.ts、e2e/desktop-experience.spec.ts，覆盖无旗标直进像素办公室、openSettings 打开设置窗口与旧配置只读导入不复制 cookie
+    - 按 2A 删除 7 个主进程远程链路源文件及各自单测（remote-view/pixel-entry/navigation-policy/navigator/probe/permissions/settings-policy）、renderer/src/reasons.ts（含 reasons.test.ts、local-pages.test.ts）、createRemoteViewOptions、registerLocalPageIpc 废除项与诊断 remote 崩溃类型；Electron 错误态上报改挂到像素连接状态
+    - 经 8 份 delta-spec（按 1A 退役/改写旧远程壳主 spec、新增像素首启/旧配置导入与会话失效重认证规则，保留原生条款）与 8 条 delta-tech（6 退役 + 2 修订）完成规格与标准收口，同步 AGENTS.md / README.md
+  out:
+    - 不删除填 harness URL 的本地设置窗口 src/main/settings-window.ts 与 src/preload/index.ts（明确保留）
+    - 不接入 office-update.ts 与 office-dist.ts（留给 electron-office-about-ui）
+    - 不做真打包安装启动冒烟（留给 electron-office-dist-verify）
+    - 不触碰仓库中非本任务的 worktree（dsh-anywhere-android-network-reconnect）
+unchanged_behavior:
+  - 既有 13 个正式 preload 暴露面不变，不新增 IPC 通道
+  - 本地设置窗口（settings-window.ts + preload/index.ts + CmdOrCtrl+, / openSettings）行为不变
+  - 像素办公室全部聊天、管理与设置面板行为与快捷键不变
+roadmap:
+  milestone: electron-office-remediation
+  planned_change: electron-office-cutover-finish

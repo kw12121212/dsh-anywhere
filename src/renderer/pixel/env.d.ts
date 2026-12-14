@@ -1,0 +1,92 @@
+import type { ConnectionSnapshot } from '../../main/dsbot/connection'
+import type {
+  OfficeAboutInfo,
+  OfficeCheckUpdateResult,
+  OfficeDownloadUpdateResult,
+  OfficeInstallUpdateResult,
+  OfficeUpdateProgressEvent,
+  OfficeUpdateSourceResult,
+  PixelCallResult,
+  PixelFileResult
+} from '../../main/pixel-channels'
+
+// 像素办公室页面专用 preload（src/preload/pixel.ts）经 contextBridge 暴露的 API。
+// 暴露面是封闭集合（electron-layout-security：dsbot-ipc-generated-whitelist 与
+// pixel-renderer-preload-separate 的 delta）：白名单调用、连接控制，以及两条只读数据订阅
+//（onTeam / onNotices：只读、单向、无参数、不触发端点调用、不暴露写能力）。
+export interface PixelTeamPayload {
+  revision?: unknown
+  bots?: unknown
+  rooms?: unknown
+  sections?: unknown
+  agents?: unknown
+  readChats?: string[]
+  [key: string]: unknown
+}
+
+export interface PixelNotice {
+  seq: number
+  time: number | string
+  botId: string
+  name: string
+  kind: string
+  sessionId?: string
+  roomId?: string
+  title?: string
+  text: string
+}
+
+export interface PixelSubscription {
+  close(): void
+}
+
+/** 离线发送队列条目（主进程 pixel-offline 的 QueuedSendItem 原样下发）。 */
+export interface PixelQueuedSend {
+  localId: string
+  targetId: string
+  mode: 'chat' | 'room'
+  requestId: string
+  text: string
+  status: 'queued' | 'sending' | 'failed'
+  createdAt: number
+}
+
+/** 离线消息搜索命中（仅当前源）。 */
+export interface PixelSearchHit {
+  chatId: string
+  msgId: string
+  text: string
+  time: number
+}
+
+declare global {
+  interface Window {
+    dshPixel: {
+      call(endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult>
+      getSnapshot(): Promise<ConnectionSnapshot>
+      onSnapshot(listener: (snapshot: ConnectionSnapshot) => void): void
+      retry(): Promise<void>
+      openSettings(): Promise<void>
+      onTeam(listener: (payload: PixelTeamPayload) => void): PixelSubscription
+      onNotices(listener: (notice: PixelNotice) => void): PixelSubscription
+      markRead(chatId: string): Promise<void>
+      fetchFile?(filePath: string): Promise<PixelFileResult>
+      offlineEnqueue?(item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): Promise<boolean>
+      offlineListQueue?(): Promise<PixelQueuedSend[]>
+      offlineSearch?(query: string): Promise<PixelSearchHit[]>
+      offlineClearCache?(): Promise<boolean>
+      offlineSetSimulated?(offline: boolean): Promise<boolean>
+      officeAboutInfo?(): Promise<OfficeAboutInfo>
+      officeSetUpdateSource?(sourceUrl: string): Promise<OfficeUpdateSourceResult>
+      officeCheckUpdate?(): Promise<OfficeCheckUpdateResult>
+      officeDownloadUpdate?(candidate: {
+        version: string
+        file: string
+        sha256: string
+        size?: number
+      }): Promise<OfficeDownloadUpdateResult>
+      officeInstallUpdate?(downloadId: string): Promise<OfficeInstallUpdateResult>
+      onOfficeUpdateProgress?(listener: (event: OfficeUpdateProgressEvent) => void): PixelSubscription
+    }
+  }
+}

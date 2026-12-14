@@ -1,0 +1,9 @@
+# strict-validation 2026-12-12 20:25:13 +0800
+$ strict-spec-cli verify windows-pixel-retire
+{"valid":true,"diagnostics":[],"changeName":"windows-pixel-retire","totalTasks":13,"completeTasks":13,"remainingPending":0,"openQuestionCount":0}
+
+VERIFY_EXIT=0
+$ strict-spec-cli scene-status --area windows（摘要）
+valid True sceneCount(windows) 24 coverage {'covered': 92, 'waived': 0, 'unresolved': 0} diagnostics 0
+windows-pixel-office present: False
+$ git grep 退役需求 id 于 scenes/ 与 specs/INDEX.yaml → 无命中（exit 1）

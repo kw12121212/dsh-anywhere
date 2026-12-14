@@ -1,0 +1,83 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-atlas-pipeline
+approach:
+  - 在 assets/pixel/ 下按类别放 JSON 像素定义（palette.json、tiles.json、character.json、icons.json）：点阵每行一个字符串、每个字符一个调色板槽位索引；定义只写槽位名不写色值，色值由生成脚本从 testdata/design/tokens.json 的 pixel 段解析
+  - 新增 scripts/pixel-atlas.mts：读定义与 tokens.pixel，编译出 PNG atlas（预览与评审）、调色板索引的原始位图（每像素 1 字节，按母版层行优先连续平铺）与帧清单 JSON（每层偏移、宽高、锚点，每个动作帧的叠层顺序与偏移，外观维度取值表与主色三阶表）；产物入库到 assets/pixel/generated/
+  - 新增 scripts/pixel-atlas.test.mts 与校验入口：断言尺寸、帧数、瓦片标识集合、状态图标形状与颜色两两不同、帧签名两两不同、颜色属于调色板、alpha 二值、原始位图与 PNG atlas 逐像素一致、atlas.bin 与 frames.json 可由定义逐字节复现而 atlas.png 以解码后像素一致为准、帧清单登记的校验和与实际文件一致、定义中不出现色值字面量；校验追加到 config.yaml 完整回归命令尾部并同步 AGENTS.md 副本
+decisions:
+  definition-format-json:
+    decision: 像素定义用 JSON 承载，按类别拆成 assets/pixel/ 下的 palette.json、tiles.json、character.json、icons.json 四个文件，由生成脚本合并编译；点阵以每行一个字符串、每个字符一个调色板槽位索引表示，索引字符集固定为 0-9、a-z、A-Z（62 个槽位），第 0 号槽位固定为透明。定义只写槽位名不写色值。
+    rationale: 里程碑 intake 已定场景规格与 golden 快照用 JSON 载体加确定性键序，像素定义沿用同一载体可让三端与评审工具共用一套解析约定；按类别拆文件让数千行量级的点阵在 diff 与评审时不必整文件重排；行字符串比逐像素数组省一个数量级体积且 diff 仍逐行可读；只写槽位名可让校验脚本断言产物调色板完全由 tokens.pixel 派生，不与 design-tokens-single-source 的单一真相源冲突。
+  atlas-composition-layered:
+    decision: 图集组合方式定为部件母版分层加运行时调色板映射，不预烘焙全部外观组合：图集只存母版层（体型与肤色、发型、服装、手持道具），帧清单记录每个动作帧的叠层顺序与偏移，服装主色用保留槽位由三端按 bot.color 查表替换。
+    rationale: 预烘焙的组合数是服装主色、发型、肤色、体型、服装类型与道具各维度相乘；32x48 单帧 1536 字节、26 帧约 4 万字节，即便只取 10 种主色 × 3 发型 × 2 肤色 × 2 体型 × 3 服装类型 = 360 种外观也要约 14 MB 原始位图，且每加一个发型或道具就要整表重烘。分层后图集体积与外观维度解耦，三端按清单叠层并替换保留槽位即可，叠层是按清单 blit 而非各自绘制美术。
+  appearance-derivation:
+    decision: 外观派生规则定为：botId 的 UTF-8 字节按 FNV-1a 32 位哈希，取不同位移段分别决定发型、肤色与体型；role 决定服装类型，capabilities 决定手持道具，命中 mainBotIds 时改用专属造型母版；哈希算法标识与各维度取值表随帧清单入库，三端只实现 FNV-1a 与查表。
+    rationale: 三端各自实现哈希必然漂移；FNV-1a 32 位只用整数乘加与异或，Kotlin、Swift、C# 都能逐位复现且不依赖任何平台库。取值表与算法标识随帧清单入库，让三端不必各自硬编码维度顺序与分段位置，维度增删只改定义与清单。
+  frame-direction-scope:
+    decision: 4 方向只用于行走（4 方向 × 4 帧 = 16 帧）；待机 2 帧、工作 4 帧、举手与等待 2 帧、异常 1 帧、完成 1 帧各只出正面单方向，合计 26 帧。姿态表按方向可选，定义格式不写死单方向。
+    rationale: 设计文档 §5.4 状态机只给行走标注 4 方向，工作中、等你处理、暂停、异常、完成的表现描述都不带方向；§7.1 动作集同样只在行走前写 4 方向。按方向可选的姿态表让后续若风格评审要求非行走状态也出 4 方向时只需补 30 帧母版数据，不改定义格式、生成脚本与帧清单结构。
+  main-color-ramp:
+    decision: 生成脚本为 botMainColors 的 10 个色各派生三阶（主、暗、亮）写入帧清单的 mainColorRamps 表，三端按 bot.color 查表替换服装主色保留槽位，不做运行时颜色运算；派生公式固定为暗阶各通道乘 0.72 向下取整、亮阶各通道加 (255 减通道) 乘 0.28 向下取整，公式写进帧清单。
+    rationale: botMainColors 取自 botColors 的 light 套，本身只有单阶；服装需要主、暗、亮三阶才符合光源左上的风格约束。把派生放进生成脚本并写进清单，三端只查表，避免三套语言各自实现颜色运算产生漂移；公式随清单入库，校验脚本可断言由 tokens.pixel 重算结果一致。
+  icon-and-plate-sizes:
+    decision: 状态图标 16×16，角标 8×8，气泡底板高 16 并按 9 切分三段（左端、中段、右端各 8×16，中段由三端横向平铺）。
+    rationale: 设计文档未规定三者尺寸；16×16 与瓦片同栅格，楼层视图里可对齐网格且状态图标形状加颜色双重区分有足够像素可辨；8×8 角标叠在 16×16 图标角上不遮挡形状；气泡要承载变长文本，固定宽度底板会逼三端拉伸或截断，9 切分只需按清单平铺中段，仍是只读位图。
+  raw-bitmap-layout:
+    decision: 原始位图是每像素 1 字节的调色板索引，按母版层行优先连续平铺；帧清单 JSON 记录每层的偏移、宽高与锚点，以及每个动作帧的叠层顺序与偏移；清单同时带产物校验和与定义版本标识。
+    rationale: 行优先加连续平铺让三端用同一段代码按偏移切片，不需解析任何容器格式；清单显式给出偏移与叠层顺序，避免三端各自推断；校验和与定义版本标识让校验脚本能断言产物与定义一一对应。
+  alpha-binary-index:
+    decision: 透明用固定 0 号槽位表示，全图 alpha 只有透明与不透明两种取值；生成脚本写 PNG 前把 0 号槽位映射为 alpha 0、其余映射为 alpha 255，校验断言 PNG 的 alpha 只出现这两个值。
+    rationale: 里程碑要求 alpha 二值；用保留槽位而不是独立 alpha 通道，让原始位图保持每像素 1 字节，三端不必处理半透明混合，风格约束里的无抗锯齿与无渐变也由二值 alpha 强制。
+  no-png-decode:
+    decision: PNG atlas 只供预览与评审，三端 core 只读原始位图与帧清单，任何端都不得引入 PNG 解码。
+    rationale: windows/Core 是纯 BCL、macos/Core 是纯 Foundation，都没有 PNG 解码器；android/core 在 JVM 单测里能用 javax.imageio，但 Android 运行时没有 java.desktop，会单测通过而真机失败。
+  regression-copies-actual:
+    decision: 回归命令副本只同步 config.yaml 与 AGENTS.md 两处；tech/ci-regression.yaml 与 README.md 经查不含命令字面量，不新增副本，由 scripts/workflows.test.mts 既有的逐字包含断言守住。
+    rationale: 计划变更与设计文档都写同步 tech/ci-regression.yaml 与 AGENTS.md、README.md 共四处，仓库实测只有 config.yaml 与 AGENTS.md 含命令字面量；新增副本会制造第二命令来源，与 ci-regression-verbatim 以 config.yaml 为单一来源的要求冲突，也与 pixel-tokens 已落档的 regression-command-copies-verbatim 规则一致。
+  delta-tech-pixel-assets:
+    decision: 以 delta tech 新建标准 pixel-assets（category tooling），记录像素资源流水线：定义为唯一真相源且只写槽位名不写色值、产物由脚本确定性生成并入库、三端只读原始位图与帧清单且不解码 PNG、校验不过关不入库。
+    rationale: 这四条是本变更建立的可复用工程约定；pixel-specs-and-tech 按里程碑排在 pixel-scene-spec 之后，若留到那时才写就是先实现后立标，且评审不允许把已确认可复用的约定推迟到归档之后。pixel-specs-and-tech 将在本标准上扩展，不另起一份像素资源流水线标准。
+  no-delta-spec:
+    decision: 本变更不产出 delta spec。
+    rationale: 像素定义、图集产物与校验脚本不改变任何主规格的可观察行为：没有用户可见界面、流程或协议变化，主规格索引中也没有像素资源相关规格，行为约束由 tech 标准与校验脚本承载。
+  no-scene:
+    decision: 本变更不产出 delta scene。
+    rationale: 纯技术变更：新增的是美术定义、生成脚本、校验脚本与入库产物，没有任何参与者流程或用户可见交互，场景模型不适用。
+  costume-prop-mapping:
+    decision: 服装母版定为 3 种（默认、马甲、帽子），手持道具母版定为 4 种；映射表写在像素定义里，按 role 与 bots[].capabilities 的关键词包含关系匹配（设计文档举例的财务对应马甲、运维对应帽子），未命中任何关键词时一律回退默认服装且不带道具；母版与映射表都只是数据，扩充不改格式与生成脚本。
+    rationale: tech/dsbot-api.yaml 只把 role 登记为 create-bot 与 update-bot 上的自由字符串字段，没有任何取值枚举；设计文档 §7.3 也只给了财务马甲与运维帽子两个例子。关键词包含加回退让定义不依赖完整词表，未知取值有确定的降级表现；三端只查表，不各自判断。
+  status-icon-colors-extend:
+    decision: 'tokens.pixel.character.status 增加 paused 与 offline 两个键，色值定稿为 paused #7a5cc4、offline #4a4f58；7 个状态图标各配独立颜色，形状加颜色双重区分由此成立。同步 scripts/pixel-tokens.mts 的 STATUS_KEYS、scripts/pixel-tokens.test.mts 与三端 core 常量及单测。'
+    rationale: '需求方 2026-12-10 拍板。设计文档 §7.1 与 §5.2 要求 7 个状态图标且须形状加颜色双重区分，pixel-tokens 锁定的 5 个键不够；复用现有色会让两对图标同色、颜色不再独立区分，由生成脚本派生则让状态色出现第二个来源并与 design-tokens-single-source 冲突。paused 取紫以区别于 waiting 的橙、error 的红、working 的蓝、done 的绿与 idle 的灰；offline 承接状态机里掉线置灰的表现，取比 idle 的 #8a8f98 明显更深的灰，形状仍与空闲图标不同。扩展只动 character.status，场景色板仍 16 色，不触碰 32 色上限。'
+  parts-and-pose-table:
+    decision: 图集存的是部件母版而不是逐帧整图：部件为 head、hair、torso、legs、armBack、armFront、vest、hat、prop，各自带方向与变体；帧清单用「每个方向一套布局偏移 + 每帧只写变化的部件」表达 26 个姿态帧，三端按清单把部件 blit 到 32x48 画布。行走 4 帧靠腿与手臂的部件位移与换件表达，不为每帧单独画一套腿。
+    rationale: 逐帧分层要求 26 个姿态乘以每个外观维度的变体各画一张，量级是数百张 32x48 点阵；部件加布局表把点阵数量压到几十张，同时让外观变体成为纯数据。行走循环用部件位移是像素游戏的常规做法，四个行走帧仍然互不相同，校验可断言 26 帧齐备且各为 32x48。
+  png-gate-decoded-pixels:
+    decision: atlas.bin 与 frames.json 的门禁是逐字节比对，atlas.png 的门禁与校验和都取解码后的 RGBA 像素；帧清单的 checksumBasis 写明每个产物校验和的取值基准。
+    rationale: PNG 编码结果依赖 sharp 捆绑的 libvips 与 zlib 版本，package.json 的 ^0.35.5 范围在不同平台可能解析到不同的预编译二进制，跨平台逐字节比对会误报。三端只读 atlas.bin 与 frames.json，PNG 仅供预览与评审，解码后像素一致才是它真正需要保证的性质。
+  manifest-algorithm-params:
+    decision: 帧清单自带三端合成所需的全部算法参数：哈希算法标识与编码、位偏移单位、各维度位段偏移与位数、位段取值到变体下标的归约规则（modulo）、{dir} 模板取值来源（frames[].resolvedDir 等于 layout）、状态到动作的映射 stateAnims、主 Bot 专属造型的来源字段与匹配方式、颜色派生公式 formulas；三端不得补清单未记载的规则。
+    rationale: 三端各自补规则必然漂移：缺归约规则时三端只能猜位段怎么映射到变体，缺 resolvedDir 时 right 帧会被解析出不存在的 part.arm.right，缺状态映射时 paused 与 offline 没有姿态可用。清单是三端唯一共同只读的形态，算法参数必须随它入库。
+alternatives:
+  - option: 预烘焙全部外观组合，客户端只按 bot 查表取整帧
+    reason: 组合数随外观维度相乘，32x48 单帧 1536 字节、26 帧约 4 万字节，360 种外观约 14 MB 原始位图；每加一个发型或道具都要整表重烘，入库产物体积会让三端包体与回归时间一起上涨。
+  - option: 像素定义用自定义文本格式而不是 JSON
+    reason: 自定义格式要额外写解析器与错误定位，且与里程碑已定的场景规格与 golden 快照用 JSON 不一致；JSON 行字符串已经同时满足点阵可读与 diff 友好。
+  - option: 像素定义里直接写色值，不引用 tokens.pixel 槽位名
+    reason: 与 design-tokens-single-source 的单一真相源要求冲突，色值会在定义与 tokens.json 之间出现两份；只写槽位名可让校验脚本断言产物调色板完全由 tokens.pixel 派生。
+  - option: 三端直接读 PNG atlas
+    reason: windows/Core 与 macos/Core 没有 PNG 解码器；android/core 单测能用 javax.imageio 而真机没有 java.desktop，会单测通过而真机失败。
+risks:
+  - 像素美术是本变更的主要工作量：11 个瓦片、26 个姿态帧的部件母版与 7 个状态图标全部以文本点阵手写，点阵质量直接决定风格评审结论；风格定稿评审在 pixel-prototype，本变更只保证风格约束中可机械校验的部分。
+  - 分层叠层把合成责任放到三端渲染循环：帧清单的叠层顺序或锚点写错会让三端各自拼出不同画面，校验脚本只能断言产物自洽，无法替三端验证合成结果。
+  - 1px 深色描边与光源左上无法用脚本断言，校验只能覆盖尺寸、帧数、调色板、alpha 与产物一致性；这两条风格约束靠 pixel-prototype 的原型图人工评审。
+  - 保留槽位与主色三阶派生把一部分颜色逻辑放进生成脚本：派生公式一旦改动会让三端画面整体偏移，公式必须写进帧清单并由校验断言可由 tokens.pixel 重算一致。
+  - 非行走状态只出正面单方向是按设计文档状态机的读法定的；若风格评审要求补方向，是数据变更（补 30 帧母版），不改格式，但会显著增加点阵工作量。
+  - 帧清单与原始位图入库后体积随母版数量增长；三端打包接线由各自第一个计划变更承接，本变更不校验打包后体积。
+  - role 与 bots[].capabilities 的取值集合未在任何标准登记，关键词映射表可能覆盖不全，表现为多数 Bot 都回退默认服装；母版与映射表是数据，风格评审后扩充不需要改格式、生成脚本与帧清单结构。
+  - 场景美术必须复用 character.status 的绿与黄（绿植与便签墙），因为场景色板只有 16 色且不含绿与黄；这是 32 色上限的必然结果，植物与完成图标的绿相同，靠形状区分。
+  - PNG 门禁改为解码后像素一致后，编码参数变化（如压缩级别）不再被回归拦住；这只影响预览与评审用的 PNG，三端不读它，atlas.bin 与 frames.json 仍逐字节门禁。

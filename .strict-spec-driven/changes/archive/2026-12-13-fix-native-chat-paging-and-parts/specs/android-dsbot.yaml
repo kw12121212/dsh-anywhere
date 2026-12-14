@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    bot-chat-work-control:
+      strength: MUST
+      statement: '私聊界面提供停止 Bot 当前工作的入口（stop/abandon 语义）：停止后网页端同步显示已停止；中断的 Bot 可从私聊界面恢复（resume）；提供新开分段与查看旧分段入口：新开分段调用 new-part {botId, sessionId}，仅在远端回 Unknown endpoint 时回退 bot-new-part；分段入口按 DS-Bot 0.4.7 分段链列出（state.bots[].parts 只列旧分段，去掉当前会话后再加当前段），选旧分段以 chat {botId, cursor: {part: 段号}} 只读查看该分段条目并可继续加载更早，选当前段回到最新，发送仍发往当前会话并回到最新段，不调用 0.4.7 不存在的 bot-open-part；私聊「加载更早」以 chat {botId, cursor} 原样回传服务端游标并跨分段翻到最早，不以 earlier 承接 chat 游标；私聊界面可查看运行统计（run-stats）与 Bot 之间的消息记录（exchange）。消息引用的文件文本（file-text）与记录文本详情（exchange-text）在 0.3.x 未观测到实样本，移交附件里程碑实测后接入。平台差异：Android 的入口在聊天页顶部栏与菜单；macOS 在聊天头部工具栏（按钮与菜单一致可达）。'
+      scenarios:
+        stop-syncs:
+          - GIVEN: 某 Bot 正在工作
+          - WHEN: 在其私聊点按停止
+          - THEN: 该 Bot 停止工作，网页端同步显示已停止
+        resume-and-parts:
+          - GIVEN: 某 Bot 曾被中断且存在旧分段
+          - WHEN: 在其私聊点按恢复，随后在分段入口选一个旧分段再选回当前段
+          - THEN: 恢复后 Bot 继续工作；选旧分段时聊天显示该分段条目，选回当前段时显示最新条目，期间发送的消息进入当前分段
+        load-earlier-crosses-parts:
+          - GIVEN: 某 Bot 当前分段有多页历史且存在旧分段
+          - WHEN: 在其私聊连续点「加载更早」
+          - THEN: 依次显示当前分段更早的消息、分段分隔与旧分段消息，直到提示已到最早
+  REMOVED: {}

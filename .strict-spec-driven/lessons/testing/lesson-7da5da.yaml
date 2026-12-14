@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-7da5da
+  title: 图层遮挡靠看图评审会反复打回：先写两两求交的机检断言再评审
+category: testing
+status: active
+created_at: '2026-12-10T15:15:24.865Z'
+updated_at: '2026-12-10T15:15:24.865Z'
+context: pixel-prototype 的风格评审要确认后排小人的状态图标与说话气泡不压住前一排的工位桌，评审方式是需求方看缩放后的原型图拍板。
+observation: 工位行步长从 2 改到 3 再改到 4 都没解决，直到把纵向预算算清楚（状态图标 1 格 + 小人帧 3 格 + 工位桌 1 格 = 5 格）改成 5 才一次修好；期间三次出图、三次人工评审打回。步长为 4 时后排图标格恰好等于前排桌行，肉眼在缩放图上看不出这种同格重合。
+takeaway: 涉及图层遮挡的布局参数先写按样例几何两两求交的机检断言（图标、气泡、小人帧与不可遮挡瓦片），让评审只看交集为空这个不变量，而不是靠肉眼看缩放后的图判断边界。
+applies_when: 评审要点包含元素互相遮挡、覆盖或层级关系时
+occurrences:
+  - origin: pixel-prototype
+    date: '2026-12-10'
+    evidence: scripts/pixel-prototype.mts 的 checkOcclusion 与 testdata/pixel-office/prototype/*-sample.json 的 unoccludableTiles；scripts/pixel-prototype.test.mts 断言图标、气泡、小人压住工位桌或互相遮挡时报违例

@@ -345,12 +345,9 @@ final class AppSessionModel {
 
     // MARK: - 私聊透传（macos-bot-chat）
 
-    func fetchChatPage(botId: String) async -> DsbotModels.ChatPage? {
-        await controller.fetchChatPage(botId: botId)
-    }
-
-    func fetchEarlier(sessionId: String, cursor: JsonValue) async -> DsbotModels.ChatPage? {
-        await controller.fetchEarlier(sessionId: sessionId, cursor: cursor)
+    /// chat {botId, cursor?}：首页、「加载更早」与查看旧分段都走它（0.4.7 earlier 接不住当前段游标）。
+    func fetchChatPage(botId: String, cursor: JsonValue? = nil) async -> DsbotModels.ChatPage? {
+        await controller.fetchChatPage(botId: botId, cursor: cursor)
     }
 
     func sendChatMessage(sessionId: String, text: String) async -> Bool {

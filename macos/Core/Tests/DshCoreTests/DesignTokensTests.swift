@@ -149,4 +149,57 @@ final class DesignTokensTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(darkOnContainer, 4.5, "\(name) dark fg on container contrast=\(darkOnContainer) < 4.5")
         }
     }
+
+    func testPixelSegmentMatchesPixelTokens() throws {
+        let pixel = try obj("pixel")
+        let scene = try XCTUnwrap(pixel.object("scene"))
+
+        func ramp(_ o: JsonObject) throws -> PixelTokens.Ramp {
+            PixelTokens.Ramp(light: try str(o, "light"), base: try str(o, "base"), dark: try str(o, "dark"))
+        }
+
+        XCTAssertEqual(PixelTokens.floor, try ramp(try XCTUnwrap(scene.object("floor"))))
+        XCTAssertEqual(PixelTokens.wall, try ramp(try XCTUnwrap(scene.object("wall"))))
+        XCTAssertEqual(PixelTokens.door, try ramp(try XCTUnwrap(scene.object("door"))))
+        XCTAssertEqual(PixelTokens.corridor, try ramp(try XCTUnwrap(scene.object("corridor"))))
+        XCTAssertEqual(PixelTokens.furniture, try ramp(try XCTUnwrap(scene.object("furniture"))))
+        XCTAssertEqual(PixelTokens.outlineInk, try str(try XCTUnwrap(scene.object("outline")), "ink"))
+
+        let character = try XCTUnwrap(pixel.object("character"))
+        let skin = try XCTUnwrap(character.object("skin"))
+        XCTAssertEqual(
+            PixelTokens.skin,
+            PixelTokens.SkinTones(light: try str(skin, "light"), dark: try str(skin, "dark"))
+        )
+        let hair = try XCTUnwrap(character.object("hair"))
+        XCTAssertEqual(
+            PixelTokens.hair,
+            PixelTokens.HairTones(dark: try str(hair, "dark"), mid: try str(hair, "mid"), light: try str(hair, "light"))
+        )
+
+        func stringMap(_ o: JsonObject) -> [String: String] {
+            var out: [String: String] = [:]
+            for entry in o.entries {
+                if let value = entry.value.stringValue { out[entry.key] = value }
+            }
+            return out
+        }
+
+        XCTAssertEqual(PixelTokens.status, stringMap(try XCTUnwrap(character.object("status"))))
+        XCTAssertEqual(PixelTokens.botMainColors, stringMap(try XCTUnwrap(pixel.object("botMainColors"))))
+
+        // 场景色板去重后不超过上限（character 色与小人主色映射不计入）
+        var colors: [String] = []
+        func collect(_ o: JsonObject) {
+            for entry in o.entries {
+                if let value = entry.value.stringValue {
+                    colors.append(value)
+                } else if let child = entry.value.objectValue {
+                    collect(child)
+                }
+            }
+        }
+        collect(scene)
+        XCTAssertLessThanOrEqual(Set(colors).count, PixelTokens.sceneColorLimit)
+    }
 }

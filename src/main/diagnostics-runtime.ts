@@ -8,6 +8,7 @@ import {
   truncateBytes,
   type DiagReport
 } from './diagnostics'
+import type { FailureReason } from './dsbot/api'
 import { DiagnosticsQueue, newDiagId } from './diagnostics-store'
 
 // 诊断上报运行时（diagnostics-reporting 规格）：崩溃类捕获在进程终止前同步落盘、
@@ -45,7 +46,7 @@ export class DiagnosticsRuntime {
   }
 
   // reportRenderCrash 渲染进程崩溃：进程仍存活，落盘后触发一轮发送。
-  reportRenderCrash(detail: { type: string; reason: string; exitCode: number }): void {
+  reportRenderCrash(detail: { type: 'main'; reason: string; exitCode: number }): void {
     if (this.deps.loadEndpoint() === null) {
       return
     }
@@ -54,15 +55,15 @@ export class DiagnosticsRuntime {
     void this.flush()
   }
 
-  // recordLoadError 加载失败错误态（同会话同原因一次）。
-  recordLoadError(reason: string, redactedUrl: string): void {
+  // recordLoadError 像素连接进入错误态（auth-expired / forbidden-host / reconnecting 对应真实 FailureReason，同会话同类最多一次）。
+  recordLoadError(reason: FailureReason, redactedUrl: string): void {
     if (this.deps.loadEndpoint() === null) {
       return
     }
     if (this.dedup.seenBefore(`load:${reason}`)) {
       return
     }
-    this.deps.queue.add(this.build('error', 'main', `harness 加载失败（${reason}）：${redactedUrl}`, ''))
+    this.deps.queue.add(this.build('error', 'main', `harness 连接错误（${reason}）：${redactedUrl}`, ''))
     void this.flush()
   }
 

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: action-func-bool-lambda-func-bool-6a5b8f
+  title: 同名的 Action 与 Func<bool> 重载并存时，表达式体 lambda 会推断成 Func<bool> 而调回自己
+category: coding
+status: active
+created_at: '2026-12-11T18:04:01.668Z'
+updated_at: '2026-12-11T18:04:01.668Z'
+context: 为 Windows 像素办公室面板加一个返回布尔的安全执行包装器（把桌面命令转交给聊天面板），与已有的无返回值包装器写成同名重载。
+observation: RunSafely(Action) 与 RunSafely(Func<bool>) 并存时，RunSafely(() => handled = action()) 被编译器推断成 Func<bool> 重载并调回自己；编译零警告，一按快捷键（Ctrl+L）进程即以 0xc00000fd 栈溢出退出，桌面验收里表现为应用直接消失。
+takeaway: 不用同名重载区分无返回值与返回布尔的包装器：布尔版取不同的名字（如 TryRun 对 RunSafely），转调用语句体 lambda 并把结果写进局部变量；App 层没有界面测试时，用读源码的 Core 测试锁住同名重载不得并存。
+applies_when: 在 C# 里给已有的 Action 包装器添加返回布尔的变体，或看到表达式体 lambda 转调同名方法（X(() => v = f())）的写法时。
+occurrences:
+  - origin: windows-pixel-chat-core
+    date: '2026-12-12'
+    evidence: windows/App/PixelOfficePanel.xaml.cs 的 TryRun；windows/Core/Dsh.Core.Tests/PixelChatCoreTests.cs 的 PixelPanel_NeverOverloadsABoolWrapperWithAnActionOfTheSameName；崩溃转储的栈里反复出现 RunSafely(Func<bool>) 调用自己；tech/windows-client 增量规则 pixel-panel-bool-wrapper-named-apart。

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-first-run-and-legacy-import:
+      strength: MUST
+      statement: Electron 像素版无条件作为主窗口入口（无需 --dsh-pixel-office 参数）：首启配置缺失时先只读探测旧 dsh-anywhere 目录并仅导入合法 harnessURL（绝不复制 cookie、会话或其他状态）；若仍未配置则主窗口显示未配置提示并提供打开本地设置窗口入口。
+      scenarios:
+        first-run-and-legacy-import:
+          - GIVEN: 首次启动 Electron 像素版，新 userData 无配置但旧 dsh-anywhere 目录存在合法 harnessURL 与 Cookies/Partitions
+          - WHEN: 不带开发期参数启动应用
+          - THEN: 主窗口直接进入像素办公室、只读导入合法 URL 并连接，且新 userData 不含旧 Cookies/Partitions、persist:dsh 无旧 cookie、旧目录前后哈希不变
+    pixel-office-auth-expired-and-reauth:
+      strength: MUST
+      statement: Electron 像素版主进程连接遇到会话失效（401 / auth-expired）时，像素办公室状态条显示「会话失效」，附运行 dsh-url 重新获取地址的说明，并提供打开本地设置窗口的入口；提示与日志中绝不含 token；用户在设置窗口保存新的带 token 地址后，主进程立即换取新会话并恢复像素办公室在线，无需重启应用。
+      scenarios:
+        auth-expired-reauth-without-restart:
+          - GIVEN: Electron 像素版在线后会话失效（401）
+          - WHEN: 用户点击状态条打开设置窗口并保存新的带 token 地址
+          - THEN: 状态条先显示会话失效与 dsh-url 说明（不含 token），保存新地址后无需重启即恢复在线
+  MODIFIED: {}
+  REMOVED: {}

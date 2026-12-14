@@ -6,7 +6,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"time"
 )
 
@@ -19,7 +18,8 @@ func stateDir(repo string) string {
 	return filepath.Join(filepath.Dir(abs), filepath.Base(abs)+"-diag")
 }
 
-// acquireLock 对 round.lock 取非阻塞 flock；抢锁失败立即非零退出（防 DSH 定时会话与人工撞车）。
+// acquireLock 对 round.lock 取非阻塞独占锁（Unix flock、Windows LockFileEx，见 lock_unix.go 与
+// lock_windows.go）；抢锁失败立即非零退出（防 DSH 定时会话与人工撞车）。
 // 状态目录 0700、锁文件 0600：只含本机用户数据，不对组/其他用户开放。
 func acquireLock(dir string) (func(), error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -29,12 +29,12 @@ func acquireLock(dir string) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockFile(f); err != nil {
 		f.Close()
 		return nil, fmt.Errorf("另一轮 round 正在运行（round.lock 被占用），本次退出")
 	}
 	return func() {
-		syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+		unlockFile(f)
 		f.Close()
 	}, nil
 }
@@ -124,6 +124,11 @@ func prepareWorktree(repo, dir, issueID string, st *State, now time.Time) (strin
 		return "", "", err
 	}
 
+	// isNewBranchPath 仅 -b 新建路径为真：只有它记录 base_commit（建分支瞬间 dev HEAD）
+	// 并在遇旧记录时重置（合并后复发回池重选形态）；跨日复用两条路径一律不补写
+	//（第三轮改 5：挂回路径补写会把当前 refs 末端当基点，重新引入 M1 误判）
+	isNewBranchPath := false
+	var baseCommit string
 	if _, err := os.Stat(wtPath); err == nil {
 		// worktree 已存在（跨日）：未提交改动拒绝覆盖；干净则复用
 		dirty, derr := worktreeDirty(wtPath)
@@ -139,13 +144,41 @@ func prepareWorktree(repo, dir, issueID string, st *State, now time.Time) (strin
 			return "", "", err
 		}
 	} else {
+		// -b 新建：先取建分支前 dev HEAD（base-commit-recorded-at-creation：值是
+		// 建分支前瞬间的 dev HEAD，任何事后补写都拿不到那个历史时刻）
+		out, err := runGit(repo, "rev-parse", "dev")
+		if err != nil {
+			return "", "", err
+		}
+		baseCommit = strings.TrimSpace(out)
 		if _, err := runGit(repo, "worktree", "add", wtPath, "-b", branch, "dev"); err != nil {
 			return "", "", err
 		}
+		isNewBranchPath = true
 	}
-	// 未批准分支记创建时间（超 3 天在报告单列待处置，不自动删）；
+	// 分支登记：-b 新建路径写新记录或重置旧记录（worktree-record-reset-on-recreate：
+	// 合并后复发回池重选时旧记录是上一轮生命周期的痕迹，新生命周期必须从干净状态
+	// 开始——CreatedAt=now、approved=false、清空 merged_at 与 branch_tip、写新
+	// base_commit；否则 branchMerged 按旧 merged_at 继续推导会形成重选循环）；
+	// 非 -b 路径遇无记录（如 state 丢失）补登记但不补写 base_commit；
 	// LastFlowDate 由 round 层在计入当日配额时回填
-	if _, ok := st.Branches[branch]; !ok {
+	if isNewBranchPath {
+		if rec, ok := st.Branches[branch]; ok {
+			rec.CreatedAt = now.UTC().Format(time.RFC3339)
+			rec.Issue = issueID
+			rec.Approved = false
+			rec.MergedAt = ""
+			rec.BranchTip = ""
+			rec.BaseCommit = baseCommit
+		} else {
+			st.Branches[branch] = &BranchRecord{
+				CreatedAt:  now.UTC().Format(time.RFC3339),
+				Issue:      issueID,
+				Approved:   false,
+				BaseCommit: baseCommit,
+			}
+		}
+	} else if _, ok := st.Branches[branch]; !ok {
 		st.Branches[branch] = &BranchRecord{
 			CreatedAt: now.UTC().Format(time.RFC3339),
 			Issue:     issueID,

@@ -1,0 +1,93 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: pixel-scene
+operations:
+  ADDED:
+    scene-reference-impl-electron:
+      strength: MUST
+      statement: 场景逻辑的参考实现是 Electron 像素版 src/ 下不依赖 DOM 与 Electron API 的 TS 场景纯逻辑，由 Vitest 覆盖并计入 80% 行覆盖率门槛；完整期望快照集由它在 electron-office-walk 验收时对 testdata/pixel-office/ 全部输入夹具产出并冻结；Android core 断言与同一份快照一致；冻结后的快照只经修订场景规格的变更改动，参考实现的输出与既有可手算快照冲突时回到规格裁决，不改快照迁就实现
+      rationale: 2026-12-12 改向后 Windows 原生不再交付像素办公室，原定的 Windows 参考实现与 windows-pixel-walk 冻结点不复存在；Electron 是唯一的桌面像素载体且先于 Android 实现，由它冻结快照才能让 Android 移植有可比对的基线
+      enforcement:
+        method: test
+        detail: electron-office-walk 的 Vitest 断言全部输入夹具的输出与冻结快照规范化后一致；Android core 的 JUnit 读取同一份快照断言一致；评审时核对快照改动都伴随场景规格修订
+      examples:
+        good:
+          - electron-office-walk 验收时用 TS 实现产出快照入库，此后 Android core 的测试读同一份快照
+        bad:
+          - Android 实现与快照不一致时直接改快照，或在 scripts 下另写一份寻路来产出快照
+  MODIFIED:
+    scene-spec-single-source:
+      strength: MUST
+      statement: 场景逻辑的唯一真相源是 testdata/pixel-office/scene-spec.json；各端场景逻辑（Electron 像素版的 TS 场景纯逻辑与 Android core）只读其中的参数与规则 id，不得在各自实现里补规格未记载的规则，也不得把规格参数硬编码成实现内的常量
+      rationale: Electron 与 Android 各自实现场景逻辑时，规格只要留一处实现自定，两端就会产出同样合法但不同的结果，golden 比较届时无法区分规格没写清与实现漂移；参数与规则 id 随规格入库，规格修订时各端只需重新读取
+      enforcement:
+        method: test
+        detail: scripts/pixel-scene.mts 断言规格九个分区齐备、规则 id 唯一且为 kebab-case、每条规则带 statement、params 只含整数与字符串常量；Electron 与 Android 场景逻辑的计划变更评审时固定检查实现不得硬编码规格参数
+      examples:
+        good:
+          - Electron 像素版的 TS 场景纯逻辑从 scene-spec.json 读取 A 星邻居展开顺序与推进节拍，代码里不写死常量
+        bad:
+          - Android core 把邻居展开顺序写成自己的常量数组，规格改了也不跟随
+    scene-determinism-no-impl-freedom:
+      strength: MUST
+      statement: 规格必须把 A 星启发式、邻居展开顺序、开放集平局打破顺序、重复发现时的父节点更新规则、房间装箱处理顺序、同房间工位分配顺序、同格冲突优先级、推进节拍与字典序定义逐条写成唯一规则并给出参数；字典序定义为按 Unicode 码点逐字符比较，禁用区域敏感与规范等价比较；任何规则的 statement 都不得出现实现自定、自行决定一类留白
+      rationale: 启发式、展开顺序、平局打破与父节点更新是 A 星最常见的四个分歧点，任何一个留空都会让各端在等长路径上走出不同路线；装箱与工位分配若依赖数组顺序会因服务端返回顺序抖动而漂移；推进节拍若允许按墙钟时间推进，golden 比较就无法复现；码点字典序在各端都能直接比较，而区域敏感与规范等价比较的默认行为各端不同
+      enforcement:
+        method: test
+        detail: scripts/pixel-scene.mts 断言 pathfinding、layout、conflict、serialization 分区各自包含上述规则的条目、REQUIRED_RULE_PARAMS 锁定的参数取值逐项相符、任何规则的 statement 不出现留白措辞，且字典序规则的 ordering 参数为 codepoint
+      examples:
+        good:
+          - 规格写明开放集平局按 f 升序、h 升序、插入序号升序打破，重复发现时只有严格更小代价才更新父节点，并给出每 tick 走一格的节拍参数
+        bad:
+          - 规格只写网格 A 星寻路，平局时由实现自行决定，或漏掉重复发现时的父节点更新规则
+    scene-fixture-provenance:
+      strength: MUST
+      statement: testdata/pixel-office/ 下每个夹具都必须在来源清单里登记类别、来源、来源文件或依据条目、版本形态、已知缺口与所覆盖的规则 id；形态夹具必须是真实响应的脱敏副本，规则夹具必须以真实形态为模板做合成变体；命中凭据键名的字符串值与字符串数组元素必须是占位符
+      rationale: 夹具来源不可追溯时，评审无法判断哪些字段有实测依据、哪些只是源码核对或合成，合成文件冒充真实形态会把形态错误一路带到各端实现；敏感键按键名命中加值类型白名单判定，既不放行真实凭据（必为字符串）也不误报脱敏后的布尔占位与 state.secrets 这类元数据集合
+      enforcement:
+        method: test
+        detail: scripts/pixel-scene.mts 断言来源清单覆盖 testdata/pixel-office/ 下全部夹具文件、每个条目引用的路径真实存在、形态夹具的来源文件在 testdata/dsbot/ 下存在、规则夹具标注了所覆盖的规则 id 且这些 id 存在于规格、命中凭据键名的字符串值与字符串数组元素是占位符
+      examples:
+        good:
+          - 清单登记 state-full.json 为形态夹具、来源为实测脱敏、版本形态 0.3.10、已知缺口为 sections 为空数组且无 delegations
+        bad:
+          - 规则夹具未登记来源，或把合成文件标注为实测脱敏，或夹具里留下非占位符的 token 字符串
+    scene-golden-structural-compare:
+      strength: MUST
+      statement: 期望快照按规范化后的结构比较而非原始文本：坐标一律整数、键序遵循规格登记的确定性键序约定、文件为 UTF-8 无 BOM；快照只固定可手算的样例并标注所依据的规则 id 与手算推导过程，完整 golden 集由参考实现产出并冻结
+      rationale: 各端序列化 JSON 的默认行为不同（键序、空白、数字格式），逐字节比较文本会把格式差异误判为实现漂移；按规范化结构比较才能只对语义差异敏感。本变更没有参考实现，手算全量快照等于把规格的歧义写进快照，冻结时才发现与实现不符还要回头改规格
+      enforcement:
+        method: test
+        detail: scripts/pixel-scene.mts 断言夹具与快照文件为 UTF-8 无 BOM、坐标字段为整数、键序符合规格登记的确定性键序约定、每个快照条目引用的规则 id 存在于规格且附带推导过程说明
+      examples:
+        good:
+          - 各端单测把输出规范化后与快照逐字段比较，快照条目写明所依据的规则 id 与逐格推导
+        bad:
+          - 各端单测逐字节比较 JSON 文本，或快照里出现需要跑一遍寻路才能得到且无推导过程的路径序列
+    scene-validation-no-reference-impl:
+      strength: MUST
+      statement: 场景规格校验脚本只断言规格与夹具的结构与一致性，不得实现房间装箱、走廊生成、A 星寻路与错位推进；校验必须追加进 config.yaml 的 review_evidence.project_regression.command，仓库内现存的回归命令副本必须同步
+      rationale: 场景逻辑的参考实现是 Electron 像素版 src/ 下的 TS 场景纯逻辑（见 scene-reference-impl-electron）；scripts 下的校验脚本若顺带实现一套布局与寻路，就成为与参考实现并行的第二份 TS 实现，规格的歧义会被某一种解读掩盖，直到冻结 golden 时才暴露两端不一致。校验不进完整回归就会被后续提交绕过，规格的规则编号、夹具来源标注与敏感字段约束会静默失效
+      enforcement:
+        method: test
+        detail: scripts/pixel-scene.mts 以非零退出报告每一类违例，并由 scripts/workflows.test.mts 既有的逐字包含断言守住 AGENTS.md 副本与 config.yaml 一致；评审时固定检查校验脚本不含布局与寻路实现
+      examples:
+        good:
+          - 校验只断言规格分区、规则 id、参数范围、夹具来源与序列化约定，违例时以非零退出
+        bad:
+          - 校验脚本里写一套 A 星用来验证快照路径，或校验不进完整回归命令
+    scene-rule-ids-stable:
+      strength: SHOULD
+      statement: 规则 id 一经登记保持稳定：修订规格时只新增或改写 statement 与 params，不重排、不复用、不删除已有 id；各端单测、夹具来源清单与期望快照一律按 id 引用规则
+      rationale: 按 id 引用让规格修订不必同步改各端单测与快照的文本引用；若允许重排或复用 id，规格改写会让既有引用指向另一条规则且无法被校验发现
+      enforcement:
+        method: review
+        detail: 评审规格修订时检查已有 id 是否被删除、重排或复用；校验脚本断言规格内 id 唯一，引用侧只做存在性检查
+      examples:
+        good:
+          - 规格补充一条平局打破细则时新增规则 id，既有 id 与其引用保持不动
+        bad:
+          - 规格重写时把 layout 分区的规则 id 重新编号，各端单测仍按旧编号引用
+  REMOVED: {}

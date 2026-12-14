@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-pixel-app-chat
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 补齐 Android 端 :app 侧像素风聊天与房间对象看板 UI：在像素办公室内落地 Compose 像素风聊天组件（私聊与群聊共用，系统等宽字体+整数倍字号，覆盖历史分页、Markdown/图片/512 KiB 分块文件、@提及与引用摘要、忙碌插话、附件与 imageLimits 门控、show_view 全部段类型与隔离 WebView 沙箱 HTML、轮次事件行/分段切换/运行统计/Bot 间消息、Side chat 旁路与 btw 卡、chat-outbox 与 OfflineStore 离线队列复用）、房间对象看板（白板任务/便签墙待办/目标条与阶段/群进度/群公告/成员列表，任务进度仅房间内可见）、窄屏自适应、中英双语与无障碍；完成 WSL 原生 assembleDebug、真机 427076ea 与 API 31 模拟器留证验收。
+  why:
+    - android-pixel-chat 仅交付了 android/core 纯逻辑（PixelChat.kt），:app 侧房间内部尚无像素风聊天流与房间对象看板 UI；补齐后 Android 像素办公室具备完整的读/发聊天、卡片与房间看板能力，并解除最后一条 android-pixel-write 的前置阻塞。
+scope:
+  in:
+    - 1) Compose 像素风聊天组件（PixelChatScreen.kt）：群聊 room-chat tip 增量快路径+失败 fail-closed 整页与私聊 chat 共用，系统等宽字体（FontFamily.Monospace）+ 整数倍字号，复用于 PixelOfficeScreen 房间内与像素私聊视图
+    - 2) 完整富消息：历史分页、Markdown 表格/任务列表/代码块、工具步骤折叠、图片缩略图与点击大图、文件 512 KiB 分块下载与阅读全文、@提及（兼容 vault 脱敏删除 mentionRefs）、引用摘要、忙碌排队插话、附件收发与 state.imageLimits 门控（缺失隐藏附件入口）
+    - 3) 卡片、旁路与会话能力：show_view 全部段类型（含图表段与畸形降级只读摘要）、沙箱 HTML 沿用既有隔离 WebView 宿主（非持久化、无脚本桥接、拦截导航与网络子资源、不访问本地文件）、轮次事件行、分段切换与新建分段、运行统计、Bot 间消息、Side chat 旁路（side-new/ask/cancel/close）与 btw 卡（btw-delete）
+    - 4) 发送与离线语义：复用既有 chat-outbox（在线失败从不自动重发，手动重试复用同一 requestId）与既有 OfflineStore / SendQueueStore，不新增存储
+    - 5) 房间对象看板（PixelRoomBoardPanel.kt）：白板任务、便签墙待办、目标条与阶段、群进度、群公告、成员列表（任务进度仅房间内可见），配合 PixelChatPolicy 窄屏自适应布局
+    - 6) I18n 中英双语与无障碍（>=48dp、双语 contentDescription、状态点形状差异、减少动态效果）+ WSL 原生 assembleDebug + 真机 427076ea 与 API 31 模拟器留证 + 完整回归
+    - 5) 房间对象看板（PixelRoomBoardPanel.kt）含写操作：复用 core RoomBoard.Requests 与 ManageApi.action（在途去重、不重试）完成待办勾选/删除/清除已完成、任务写备注与取消任务
+  out:
+    - 不把 assembleDebug 放进 config.yaml 全局回归，不提交 APK/AAR 进 git
+    - 不做审批/管控类交互卡片与音效触感（看板写操作已纳入范围）、不塞入第 9 条已记入 android-pixel-write 的 5 项打磨项（留给 android-pixel-write）
+unchanged_behavior:
+  - Android 经典界面全部聊天与看板行为不变；既有 OfflineStore 与 SendQueueStore 存储格式不变；android/core 保持零 android.* 与零 javax.imageio
+roadmap:
+  milestone: android-pixel-office
+  planned_change: android-pixel-app-chat

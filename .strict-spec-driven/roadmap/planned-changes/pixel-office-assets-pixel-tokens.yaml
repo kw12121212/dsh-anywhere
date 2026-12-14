@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-tokens
+  milestone: pixel-office-assets
+status: complete
+summary: 在 testdata/design/tokens.json 新增 pixel 段作为像素场景配色的唯一来源，并加校验锁定色板构成与上限
+details: pixel 段含场景固定色板（地板、墙、门、走廊、家具、描边各一组语义色）与小人主色映射表（取 botColors 的 light 套，与聊天成员色同源），上限 32 色。场景色板不随明暗主题切换；HUD、聊天面板与卡片跟随主题，高对比度下回退系统色。键名用小写语义名，色值在本变更定稿。定稿前用一张真实色板试算总数：光源左上意味着每种材质至少亮、基、暗三阶，再加描边、肤色与发型、状态图标色与小人主色（botColors 的 light 套本身占 10 色）；试算超过 32 色时回报需求方决定，不得自行突破上限。不得破坏 tokens.json 既有段（themes、accents、botColors、semantic、spacing、radius、schemaVersion），pixel 段为纯新增。校验脚本断言：pixel 段色板不超过 32 色、小人主色映射与 botColors 的 light 套逐项一致、视图层无与令牌漂移的硬编码色值。校验脚本插入完整回归命令：命令字面量在 config.yaml 的 review_evidence.project_regression.command，并同步修改 tech/ci-regression.yaml 以及 AGENTS.md 与 README.md 中的命令副本（这两处副本现存落后于 config.yaml，缺 tools/diagfix 与 tools/diagserve 两段 go test，同步时以 config.yaml 为准一并补齐）。验收：校验脚本通过；pixel 段可被三端 core 的强类型常量单测读取并逐项锁定与 JSON 一致；四处回归命令副本一致。
+depends_on: []

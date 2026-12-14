@@ -8,7 +8,7 @@ lesson:
 category: api
 status: active
 created_at: '2026-11-23T08:05:12.762Z'
-updated_at: '2026-11-23T08:05:12.762Z'
+updated_at: '2026-12-10T18:16:58.185Z'
 context: dsbot-pending-dock 要把聊天中的交互卡片汇集到停靠区，初版沿用 dsbot-native-chat 里程碑（按 DS-Bot 0.3.5 实测）实现的聊天条目卡片解析与 Cards 请求体。
 observation: 独立评审核对 0.3.10 源码发现：聊天条目 kind=answer 已变为用户回复记录（parts.js REPLY_KIND），真正待处理的提问/卡片/审批/密钥请求只在 state 里；answer-question、approval-answer、btw-delete 的参数也都变了（{sessionId, questionId, answer}、{id, choice}、{sessionId, cardId}）。初版停靠区把已回答的提问当待处理、真正的待处理一个都收不到，mock 因按旧形态自造数据而让验收通过。改造后整个待处理来源与作答参数重写，并把聊天里的卡片一律只读。
 takeaway: 基准版本升级后（dsbot-baseline-0310 把基准升到 0.3.10），凡是新变更要复用的旧协议实现（解析哪个字段、调用哪个端点、请求体长什么样），先在新版本源码里按端点逐个核对一遍，并用真实夹具（如 chat-page.json）断言旧解析的语义；mock 必须照新版本形态构造，不能沿用旧实现假设的形态。
@@ -17,3 +17,6 @@ occurrences:
   - origin: dsbot-pending-dock
     date: '2026-11-23'
     evidence: 评审 MUST 1：parts.js:1941-1943、channel.js:524/675/714、approvals.js answerApproval；改造后模拟器以 0.3.10 state 形态验收 7 类作答参数全部与上游一致；CardsTest 真实夹具断言 answer 条目只读
+  - origin: pixel-specs-and-tech
+    date: '2026-12-11'
+    evidence: 2026-12-11 pixel-specs-and-tech：核对 DS-Bot 0.4.7 源码并对真实 dsh 实测，三端经典界面仍在发旧请求体——side-cancel 与 side-close 发 {sideId}（服务端读 chatId、entryId）、btw-delete 发 {id}（本教训已记 0.3.10 起为 {sessionId, cardId}）、Windows 的 run-stats 发 {sessionId}（服务端读 botId），在真实 dsh 上分别回 bot/invalid 或 Unknown Bot；三端还在调用已不存在的 bot-open-part。这些端点的登记此前已在 endpoint-inventory-source 的 detail 重写中丢失，没有登记可对照。见 android/core/src/spike/FINDINGS.md 第 62 节与 tech/pixel-endpoints 的 unregistered-endpoints-divergences。

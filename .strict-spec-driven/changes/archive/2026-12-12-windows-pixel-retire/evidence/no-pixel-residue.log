@@ -1,0 +1,6 @@
+# no-pixel-residue 复跑（架构师评审 MUST FIX：ChatOutboxRulesTests.cs:9 注释命中 PixelChat，已改表述）2026-12-12 20:31:17 +0800
+$ ! git grep -n -E 'PixelOffice|PixelScene|PixelChat|assets.pixel' -- windows
+git grep exit=1（1=无命中）
+GATE_EXIT=0
+$ dotnet test windows/Core
+Passed!  - Failed:     0, Passed:   237, Skipped:     0, Total:   237, Duration: 1 s - Dsh.Core.Tests.dll (net10.0)

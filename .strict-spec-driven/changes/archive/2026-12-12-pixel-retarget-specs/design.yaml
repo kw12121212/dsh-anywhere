@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-retarget-specs
+approach:
+  - 文档与夹具在实现阶段直接编辑：docs/pixel-office-must-disposition.md 在 windows-app 一节新增「Electron 像素版」列（基线 windows-app，取值分既有规格、对等实现、等价替代、显式豁免、本地自建与不适用，并写明承接变更），原处置列保留为原 Windows 原生像素版的对照，macOS 一节标为历史记录；docs/pixel-office-design.md 写修订 4（新增 §0.1，改写 §1 平台、入口、离线、一致性与双界面规则行，§2 撤销两条非目标，§3.3 跨产品规则与建设期口径，§10 离线，§12 工程落点，§13 回归与发布，§14 里程碑，§15、§16 相关条目，修订记录）。Agent 呈现：pixel-office-floor-semantics 以 MODIFIED delta 补条款与两个场景，scene-spec.json 新增五条 Agent 规则，新增合成规则夹具 agent-sprite 并登记清单。macOS scene：经授权备份到 /tmp 后直接删除文件与 scenes/INDEX.yaml 条目。
+  - 验证：strict-spec-cli ready 与 verify；在 specs、tech 与两份 docs 中检索 windows-pixel-walk、「Windows 实现为参考实现」与「Electron 端完全不动」，修订记录与本变更 delta 将替换的现行 tech 规则以外无命中；检查处置表 windows-app 一节每行都有 Electron 列取值；像素校验脚本与完整回归命令通过。
+  - 本变更只改规范、文档、场景规格与夹具，不改产品代码；唯一的代码侧改动是 Windows 像素测试里锁定场景规格规则总数的断言（79 改为 84，新增 Agent 规则的直接结果，该测试随 windows-pixel-retire 删除）。规范部分全部经 strict-spec-cli 生成 delta：specs/pixel-office.yaml 改写入口要求、把三条对等要求的基线写明为「Android 对同平台经典界面、Electron 像素版对 Windows 原生经典版」并补 Agent 呈现；specs/macos-app.yaml 去掉两条要求中的像素条款与像素场景；specs/android-dsbot.yaml 的 needs-you-summary 改基线措辞；四份 tech 标准按改向改写适用端、参考实现、落点与只读字段，新增 scene-reference-impl-electron 与 behavior-baseline-electron，删除 behavior-baseline-windows。
+decisions:
+  spec-ahead-of-implementation:
+    decision: 规格与标准先于实现改向：归档后 pixel-office 的入口要求描述的是目标状态，其中 Electron 启动即像素办公室要到 electron-office-cutover 才成立，Windows 原生无入口要到 windows-pixel-retire 才成立
+    rationale: 路线图把本变更定为 electron-office-foundation 的第一步，windows-pixel-retire 与 electron-office-* 都依赖它；pixel-specs-and-tech 已有先立规格后实现的先例。若等实现再改规格，现行的 behavior-baseline-windows、shared-core-view-layer-only 与 Windows 参考实现条款会让后续每个变更都与 MUST 冲突。windows-pixel-retire 是紧接的下一个变更，Windows 的不一致窗口很短
+  tech-wording-generic-swap:
+    decision: tech 标准中仅措辞涉及「三端」的规则统一改为「各端」或「各端场景逻辑（Electron TS 与 Android core）」，涉及 Windows 参考实现、原生落点或基线的规则逐条重写；unregistered-endpoints-divergences 保持不变
+    rationale: 只改涉及平台口径的文字，不动规则的约束内容，避免借改向扩大或收窄约束；unregistered-endpoints-divergences 中的「三端经典界面」说的是三端经典界面的请求体缺口，改向后依然成立
+  baseline-rule-replace:
+    decision: 删除 behavior-baseline-windows 并新增 behavior-baseline-electron，而不是在原 id 上改写
+    rationale: 规则 id 本身写着 windows，原地改写会让 id 与语义矛盾，后续按 id 引用的评审会被误导；tech 规则 id 不受 scene-rule-ids-stable 约束（那条只管场景规格的规则 id）
+  macos-cleanup-here:
+    decision: macos-app 中两条要求的像素条款与像素场景由本变更退役，Windows 的对应条款留给 windows-pixel-retire
+    rationale: macOS 像素里程碑已删除，没有其他变更会清理 macos-app 的像素条款；Windows 的条款与 Windows 代码下线必须同步，放在 windows-pixel-retire 才能让规格与代码同一时刻一致
+  no-new-scene:
+    decision: 本变更不新增或修改 scene 文件；macOS 像素办公室 scene 经需求方授权（macos-scene-retire 选 A）直接删除，Electron 像素版的场景由实现它的 electron-office-readonly-shell 起逐步编写
+    rationale: 本变更不实现任何参与者流程，凭空写 Electron 的操作流程等于虚构；CLI 的 delta-scene 只能增删步骤，删光会让 scene 无效，需求方授权直接删除整份文件，与删除 macOS 里程碑同样处理；Android 的 scene 第一步仍是设置开关切换，改向后依然成立
+  agent-sprite-additive-rules:
+    decision: Agent 小人以五条新增场景规则表达（model-agent-sprite、model-agent-appearance、layout-agent-seat、states-agent、states-scene-agent-shape），记录在场景的独立 agents 数组，不进 bots 数组、不改既有规则的 statement 与 params；agents[].sectionId 不参与楼层判定，同一 agentId 只取第一条；外观复用帧清单 derivation 的 hash 维度，服装取 fallback、主色取 ramps.defaultMainColor、不持道具；读取的字段登记进 tech/pixel-endpoints 的 scene-read-fields
+    rationale: 既有规则 id 与语义受 scene-rule-ids-stable 约束，既有期望快照已入库；独立数组与新增规则让 state.agents 为空时的输出与改向前逐项相同，既有夹具与快照无需改动。Agent 没有 color 字段，不写明主色就会留给实现决定；分组端点允许 agents 携带 sectionId，不写明忽略就与分组即楼层的读法冲突。外观若要专属造型就得改像素资源定义与生成产物，超出本变更只改规范的范围；Agent 与 Bot 的区分由可读名称与 HUD 列表承担。layout-agent-seat 让开放区成员计数包含 Agent，这是新增规则对开放区的扩展，在 state.agents 非空时才生效；scene-contract-single-source 要求消费的字段先登记
+alternatives:
+  - option: 只改 tech 标准，规格与处置表留到各实现变更再改
+    reason: pixel-office 的入口与对等要求、处置表的管理类行仍按三端原生与共享设置页书写，electron-office-manage 等变更会在评审时找不到对等落点；路线图也已确认在本变更统一改向
+  - option: 把 behavior-baseline-windows 原地改写为以 Electron 为基线
+    reason: id 中的 windows 与语义矛盾，按 id 引用的评审与历史归档会误读
+risks:
+  - 规格领先实现的窗口：cutover 前 Electron 仍是远程网页外壳，retire 前 Windows 仍有像素开关；评审时须以路线图状态理解这段差异
+  - Agent 规则依据的 state.agents 与 live work.agents 成功形态未实测（真实团队没有 DSH Agent，按 0.3.10 源码核对）；夹具标注 source-verified 并在 knownGaps 登记，期望快照留给 electron-office-walk 冻结，届时若实测形态不同先回改规格
+  - 直接删除 scene 文件绕过了 CLI：已备份到 /tmp/retarget-tools/scenes-bak/，并以 scene-status 校验删除后索引有效

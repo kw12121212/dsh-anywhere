@@ -1,0 +1,1333 @@
+# full-regression：/tmp/eoc-fullreg.sh（config.yaml 回归命令原文，xvfb-run 包裹；dev 68d9a1d 加本变更未提交的新增文件）
+START 2026-12-12 23:20:03
+HEAD=68d9a1dcc4fbf1d16ce41c27c484b40361c64415
+npm warn deprecated inflight@1.0.6: This module is not supported, and leaks memory. Do not use it. Check out lru-cache if you want a good and tested way to coalesce async requests by a key value, which is much more comprehensive and powerful.
+npm warn deprecated rimraf@2.6.3: Rimraf versions prior to v4 are no longer supported
+npm warn deprecated glob@7.2.3: Old versions of glob are not supported, and contain widely publicized security vulnerabilities, which have been fixed in the current version. Please update. Support for old versions may be purchased (at exorbitant rates) by contacting i@izs.me
+npm warn deprecated boolean@3.2.0: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
+
+> dsh-anywhere@1.17.0 postinstall
+> node scripts/install-electron.mts
+
+
+added 380 packages in 8s
+
+70 packages are looking for funding
+  run `npm fund` for details
+npm warn install-scripts 1 package has install scripts not yet covered by allowScripts:
+npm warn install-scripts   electron-winstaller@5.4.0 (install: node ./script/select-7z-arch.js)
+npm warn install-scripts
+npm warn install-scripts Run `npm install-scripts ls` to review, or `npm install-scripts approve <pkg>` to allow.
+
+> dsh-anywhere@1.17.0 typecheck
+> tsc --noEmit -p tsconfig.json && tsc --noEmit -p src/renderer/tsconfig.json && tsc --noEmit -p e2e/tsconfig.json
+
+
+> dsh-anywhere@1.17.0 build
+> electron-vite build
+
+vite v8.3.5 building ssr environment for production...
+transforming...
+✓ 35 modules transformed.
+rendering chunks...
+out/main/index.js  64.47 kB
+
+✓ built in 62ms
+vite v8.3.5 building ssr environment for production...
+transforming...
+✓ 6 modules transformed.
+rendering chunks...
+out/preload/index.js  1.36 kB
+out/preload/pixel.js  1.49 kB
+
+✓ built in 17ms
+vite v8.3.5 building client environment for production...
+transforming...
+✓ 17 modules transformed.
+rendering chunks...
+out/renderer/pixel.html                  0.53 kB
+out/renderer/index.html                  4.05 kB
+out/renderer/assets/pixel-CKFtWY3M.css   1.09 kB
+out/renderer/assets/index-DnYWQ-CY.css   1.52 kB
+out/renderer/assets/index-DSCz50n9.js    8.39 kB
+out/renderer/assets/pixel-CMOq8c4-.js   24.93 kB
+
+✓ built in 52ms
+
+> dsh-anywhere@1.17.0 test:coverage
+> vitest run --coverage
+
+
+ RUN  v5.0.5 /home/wx766/Code/dsh-anywhere
+      Coverage enabled with v8
+
+场景规格与夹具校验通过
+ ✓ src/main/dsbot/transport.test.ts (12 tests) 22ms
+ ✓ scripts/pixel-tokens.test.mts (14 tests) 38ms
+stdout | scripts/android-release.test.mts > main 序列（假 Runner，process.exit 打桩） > 同名资产已存在且无 --overwrite 时拒绝（不出现 upload）
+==> android-release v1.17.0
+
+stdout | scripts/android-release.test.mts > main 序列（假 Runner，process.exit 打桩） > 构建产物缺失即失败（到达 gradle 之后、upload 之前）
+==> android-release v1.17.0
+
+stdout | scripts/android-release.test.mts > main 序列（假 Runner，process.exit 打桩） > win32 上 gradle 调用为 gradlew.bat 且经 shell（修复前记录的是无扩展名 android/gradlew）
+==> android-release v1.17.0
+
+场景规格与夹具校验失败（4 处）：
+  - scene-spec.json 的分区集合应为 conflict、degrade、layout、model、pathfinding、scale、serialization、states、visiting，实际为 conflict、degrade、layout、model、pathfinding、serialization、states、visiting
+  - scene-spec.json 缺少需要锁定参数的规则 scale-overview-scroll-threshold
+  - fixtures-manifest.json 夹具 rule-over-12-rooms 引用了规格中不存在的规则 scale-overview-scroll-threshold
+  - fixtures-manifest.json 夹具 rule-over-12-rooms 引用了规格中不存在的规则 scale-no-pagination
+ ✓ scripts/workflows.test.mts (27 tests) 37ms
+ ✓ src/main/scene/states.test.ts (25 tests) 72ms
+ ✓ src/renderer/src/local-pages.test.ts (11 tests) 359ms
+ ✓ scripts/macos-package.test.mts (9 tests) 114ms
+ ✓ src/main/scene/appearance.test.ts (14 tests) 35ms
+ ✓ src/main/dsbot/connection.test.ts (31 tests) 335ms
+ ✓ src/main/window-state.test.ts (20 tests) 125ms
+ ✓ src/main/scene/spec.test.ts (12 tests) 47ms
+ ✓ src/main/navigator.test.ts (17 tests) 24ms
+ ✓ src/main/scene/layout.test.ts (11 tests) 24ms
+ ✓ src/main/scene/model.test.ts (16 tests) 35ms
+stdout | scripts/android-release.test.mts > main 序列（假 Runner，process.exit 打桩） > 成功路径：apksigner 按平台入口与 shell、keytool 透传 env 且带 -v/-storepass:env，密码不进命令行与输出，upload 携带双资产，自托管三件套先于 upload 落盘
+==> android-release v1.17.0
+==> 自托管更新目录已更新：/tmp/dsh-updates-cY8AHd（latest.json → 1.17.0）
+==> 完成：DSH-Anywhere-1.17.0.apk 与 .sha256 已上传到 Release v1.17.0
+
+ ✓ scripts/windows-package.test.mts (7 tests) 73ms
+ ✓ src/main/scene/atlas.test.ts (18 tests) 176ms
+像素图集校验通过
+已写入 assets/pixel/generated/atlas.png、atlas.bin、frames.json
+ ✓ src/main/scene/golden.test.ts (11 tests) 18ms
+像素图集校验失败（1 处）：
+  - frames.json 与由定义重新编译的结果不一致
+ ✓ scripts/windows-release.test.mts (5 tests) 63ms
+ ✓ scripts/pixel-atlas.test.mts (48 tests) 1113ms
+ ✓ src/main/ipc.test.ts (8 tests) 17ms
+ ✓ src/main/remote-view.test.ts (9 tests) 15ms
+ ✓ src/main/app-protocol.test.ts (18 tests) 98ms
+ ✓ src/main/pixel-ipc.test.ts (10 tests) 18ms
+stderr | scripts/macos-release.test.mts > macos-release > DSH_UPDATES_DIR 缺失即拒绝
+macos-release: DSH_UPDATES_DIR 未设置：自托管更新源为强制同步目标（同 android-release 约定）
+
+stderr | scripts/macos-release.test.mts > macos-release > DSH_UPDATES_DIR 目录不存在即拒绝
+macos-release: DSH_UPDATES_DIR 目录不存在：/nonexistent-updates-dir
+
+stderr | scripts/macos-release.test.mts > macos-release > 下载目录缺资产或 sha 格式不符即拒绝且不写清单
+macos-release: 下载目录缺少 dsh-anywhere_1.17.0_macos_universal.zip 或 dsh-anywhere_1.17.0_macos_universal.zip.sha256
+macos-release: dsh-anywhere_1.17.0_macos_universal.zip.sha256 内容格式不符（应为 "<64位hex>  <文件名>"）
+
+stderr | scripts/macos-release.test.mts > macos-release > sidecar 哈希与 zip 实算不符即拒绝（不把坏哈希发进清单）
+macos-release: zip 实算 sha256（8183b2e6b416…）与 dsh-anywhere_1.17.0_macos_universal.zip.sha256 声明不符：下载可能损坏，请重跑
+
+stderr | scripts/macos-release.test.mts > macos-release > latest.json 已存在但非法 JSON 即拒绝
+macos-release: latest.json 已存在但不是合法 JSON；请手工修复后重跑
+
+ ✓ src/main/config.test.ts (11 tests) 94ms
+ ✓ scripts/macos-release.test.mts (8 tests) 42ms
+ ✓ scripts/pixel-ipc-whitelist.test.mts (9 tests) 46ms
+ ✓ src/main/url-validation.test.ts (9 tests) 12ms
+ ✓ src/main/scene/agent.test.ts (8 tests) 15ms
+ ✓ scripts/windows-installer.test.mts (3 tests) 19ms
+stdout | scripts/android-release.test.mts > main 序列（假 Runner，process.exit 打桩） > gh 上传失败时自托管已先落盘（同步先于上传，失败可收敛重跑）
+==> android-release v1.17.0
+==> 自托管更新目录已更新：/tmp/dsh-updates-pyZ5ig（latest.json → 1.17.0）
+
+ ✓ src/main/app-menu.test.ts (7 tests) 11ms
+ ✓ scripts/android-release.test.mts (28 tests) 1576ms
+   ✓ main 序列（假 Runner，process.exit 打桩） (5)
+     ✓ 成功路径：apksigner 按平台入口与 shell、keytool 透传 env 且带 -v/-storepass:env，密码不进命令行与输出，upload 携带双资产，自托管三件套先于 upload 落盘 817ms
+     ✓ gh 上传失败时自托管已先落盘（同步先于上传，失败可收敛重跑） 704ms
+ ✓ src/main/diagnostics.test.ts (9 tests) 17ms
+ ✓ src/main/scene/tokens.test.ts (5 tests) 28ms
+ ✓ src/main/dsbot/api.test.ts (12 tests) 20ms
+ ✓ src/main/dsbot/sse.test.ts (9 tests) 79ms
+ ✓ src/main/diagnostics-runtime.test.ts (4 tests) 64ms
+ ✓ scripts/android-keystore.test.mts (4 tests) 20ms
+ ✓ src/main/dsbot/hello.test.ts (11 tests) 10ms
+ ✓ src/main/diagnostics-store.test.ts (4 tests) 50ms
+ ✓ src/main/window.test.ts (8 tests) 13ms
+ ✓ src/main/probe.test.ts (5 tests) 24ms
+ ✓ src/renderer/pixel/status.test.ts (7 tests) 19ms
+ ✓ src/main/dsbot/state.test.ts (11 tests) 14ms
+ ✓ src/main/single-instance.test.ts (5 tests) 12ms
+ ✓ scripts/package-version.test.mts (6 tests) 12ms
+ ✓ scripts/android-icons.test.mts (4 tests) 161ms
+ ✓ src/main/navigation-policy.test.ts (5 tests) 10ms
+ ✓ src/main/settings-window.test.ts (3 tests) 9ms
+ ✓ src/main/session.test.ts (4 tests) 11ms
+ ✓ scripts/macos-l10n-check.test.mts (5 tests) 259ms
+ ✓ src/main/settings-policy.test.ts (5 tests) 13ms
+ ✓ src/main/pixel-entry.test.ts (4 tests) 8ms
+ ✓ src/main/permissions.test.ts (2 tests) 8ms
+ ✓ src/renderer/src/reasons.test.ts (1 test) 6ms
+ ✓ src/main/version.test.ts (1 test) 6ms
+ ✓ src/renderer/pixel/StatusPanel.test.tsx (3 tests) 32ms
+ ✓ src/main/web-globals.test.ts (1 test) 38ms
+ ✓ src/renderer/pixel/main.test.tsx (2 tests) 143ms
+ ✓ scripts/pixel-scene.test.mts (67 tests) 3162ms
+ ✓ scripts/fuses.test.mts (3 tests) 1280ms
+   ✓ applyFuses (2)
+     ✓ 翻转 Electron 二进制副本中的三项 fuse，且不改动原文件 1265ms
+原型图校验通过
+ ✓ scripts/release.test.mts (128 tests) 4959ms
+   ✓ bump 步骤 (4)
+     ✓ npm version 同步两文件并以固定消息提交，只提交 package.json 与 package-lock.json 749ms
+     ✓ 升版时出现其它改动即停（禁止夹带） 539ms
+   ✓ merge 步骤 (5)
+     ✓ git merge --no-ff 合 dev：合并提交双亲、tree 与 dev 一致、HEAD 留在 main 648ms
+     ✓ main 有 dev 之外的内容致合并 tree 不一致即停（不推送） 477ms
+   ✓ push 步骤 (3)
+     ✓ 带 --yes 依次单推 dev、main、tag，远端三者到位 487ms
+     ✓ 推 main 失败即停：提示已推与未推，tag 不推 408ms
+原型图校验失败（3 处）：
+  - testdata/pixel-office/prototype/floor-sample.json 的小人 bot-a1 的 frame 引用了帧清单里没有的姿态帧 nope
+  - testdata/pixel-office/prototype/floor-light.png 与重新合成结果有 4392 个像素不一致（首个在 x=147, y=108）
+  - testdata/pixel-office/prototype/floor-dark.png 与重新合成结果有 4392 个像素不一致（首个在 x=147, y=108）
+已写入 testdata/pixel-office/prototype/floor-light.png、testdata/pixel-office/prototype/floor-dark.png、testdata/pixel-office/prototype/room-light.png、testdata/pixel-office/prototype/room-dark.png
+原型图生成失败（1 处）：
+  - testdata/pixel-office/prototype/room-sample.json 缺失
+原型图生成失败（1 处）：
+  - testdata/pixel-office/prototype/floor-sample.json 的状态图标压住不可遮挡瓦片：状态图标 working 与 瓦片 desk 重叠 16x16
+ ✓ scripts/pixel-prototype.test.mts (49 tests) 21358ms
+   ✓ 仓库根 (4)
+     ✓ 入库样例与原型图通过校验 3006ms
+     ✓ main 校验返回 0 1731ms
+   ✓ 合成 (6)
+     ✓ 整图每个像素都在允许色集合内 355ms
+   ✓ 入库原型图校验 (10)
+     ✓ 入库图被改动一个像素时报不一致 1674ms
+     ✓ 入库图出现允许色集合外的颜色时报违例 1621ms
+     ✓ 入库图缺失时报违例并提示先 --write 1199ms
+     ✓ 入库图尺寸与画布乘放大倍数不符时报违例 1318ms
+     ✓ main 在违例时以非零退出 1671ms
+     ✓ --write 重新生成全部原型图并随后通过校验 3122ms
+     ✓ --write 遇到缺失样例时以非零退出 810ms
+     ✓ --write 在样例不合规时一张图都不写盘 1316ms
+     ✓ 原型目录里有多余 PNG 时报违例 1713ms
+     ✓ 违例超过展示上限时补一条汇总而不静默截断 1656ms
+
+ Test Files  61 passed (61)
+      Tests  823 passed (823)
+   Start at  23:20:12
+   Duration  22.25s (tests 79%, transform 11%, worker 4%, import 4%, environment 3%)
+
+ % Coverage report from v8
+-------------------|---------|----------|---------|---------|-------------------
+File               | % Stmts | % Branch | % Funcs | % Lines | Uncovered Line #s 
+-------------------|---------|----------|---------|---------|-------------------
+All files          |   90.62 |    82.57 |   93.51 |   92.71 |                   
+ scripts           |   87.64 |    78.56 |   91.64 |   90.28 |                   
+  ...oid-icons.mts |   71.87 |    81.25 |   66.66 |   71.42 | 57-60,65-69       
+  ...-keystore.mts |   65.51 |    84.21 |      50 |   67.85 | 107-111,116-120   
+  ...d-release.mts |   86.42 |     62.4 |   90.47 |    91.8 | ...24,272,281,293 
+  ...-tstunnel.mts |       0 |        0 |       0 |       0 | 19-94             
+  dist.mts         |       0 |        0 |       0 |       0 | 13-42             
+  fuses.mts        |     100 |      100 |     100 |     100 |                   
+  ...-electron.mts |       0 |        0 |     100 |       0 | 10-19             
+  ...10n-check.mts |   93.81 |    93.33 |     100 |   93.81 | ...12-113,157-159 
+  ...s-package.mts |   90.42 |    76.78 |   71.42 |   90.32 | ...31-233,237-241 
+  ...s-release.mts |   68.65 |       50 |   66.66 |   68.65 | ...60-161,165-169 
+  ...e-version.mts |     100 |      100 |     100 |     100 |                   
+  pixel-atlas.mts  |   86.54 |    75.76 |   96.29 |   92.72 | ...26,944,981-985 
+  ...whitelist.mts |   95.83 |    94.44 |     100 |   95.69 | 182-186           
+  ...prototype.mts |   88.32 |    79.44 |    97.4 |   92.99 | ...1101,1139-1143 
+  pixel-scene.mts  |   90.83 |    87.79 |     100 |   91.57 | ...89-690,769-773 
+  pixel-tokens.mts |   97.46 |    87.32 |     100 |   99.27 | 263               
+  release.mts      |   94.96 |     89.9 |   94.93 |   97.13 | ...,871,1079,1099 
+  ...installer.mts |   70.14 |    43.75 |   66.66 |    75.4 | ...05-206,210-214 
+  ...s-package.mts |   86.56 |    73.91 |   71.42 |   86.36 | ...57-159,163-167 
+  ...s-release.mts |   81.81 |    67.74 |      60 |   81.81 | ...87-188,194-198 
+ src/main          |   98.52 |    96.52 |     100 |   98.48 |                   
+  app-info.ts      |     100 |      100 |     100 |     100 |                   
+  app-menu.ts      |     100 |      100 |     100 |     100 |                   
+  app-protocol.ts  |     100 |      100 |     100 |     100 |                   
+  config.ts        |     100 |      100 |     100 |     100 |                   
+  ...cs-runtime.ts |   97.87 |    85.71 |     100 |   97.77 | 92                
+  ...tics-store.ts |    92.3 |    77.77 |     100 |      92 | 30,81-82,105      
+  diagnostics.ts   |     100 |    97.56 |     100 |     100 | 79                
+  ipc.ts           |     100 |      100 |     100 |     100 |                   
+  ...ion-policy.ts |     100 |      100 |     100 |     100 |                   
+  navigator.ts     |     100 |      100 |     100 |     100 |                   
+  permissions.ts   |     100 |      100 |     100 |     100 |                   
+  ...l-channels.ts |     100 |      100 |     100 |     100 |                   
+  pixel-entry.ts   |     100 |      100 |     100 |     100 |                   
+  pixel-ipc.ts     |     100 |      100 |     100 |     100 |                   
+  probe.ts         |     100 |      100 |     100 |     100 |                   
+  remote-view.ts   |     100 |      100 |     100 |     100 |                   
+  session.ts       |     100 |      100 |     100 |     100 |                   
+  ...ngs-policy.ts |     100 |      100 |     100 |     100 |                   
+  ...ngs-window.ts |     100 |      100 |     100 |     100 |                   
+  ...e-instance.ts |     100 |      100 |     100 |     100 |                   
+  ...validation.ts |   97.36 |       90 |     100 |   97.29 | 41                
+  version.ts       |     100 |       50 |     100 |     100 | 8                 
+  view-state.ts    |     100 |      100 |     100 |     100 |                   
+  web-globals.ts   |     100 |      100 |     100 |     100 |                   
+  window-state.ts  |      96 |    98.36 |     100 |      96 | 111,212-213       
+  window.ts        |     100 |    83.33 |     100 |     100 | 62                
+ src/main/dsbot    |   95.62 |    90.57 |   98.92 |   95.67 |                   
+  api.ts           |     100 |      100 |     100 |     100 |                   
+  connection.ts    |   92.09 |    82.99 |     100 |   92.05 | ...70,377,385,422 
+  hello.ts         |     100 |    97.67 |     100 |     100 | 63                
+  ....generated.ts |     100 |      100 |     100 |     100 |                   
+  sse.ts           |     100 |      100 |     100 |     100 |                   
+  state.ts         |     100 |      100 |     100 |     100 |                   
+  transport.ts     |   96.32 |    85.71 |   97.22 |   96.74 | 52,79-81          
+ src/main/scene    |   96.77 |    88.69 |   98.86 |   99.72 |                   
+  appearance.ts    |   95.23 |    87.09 |     100 |     100 | 34-41,123         
+  atlas.ts         |   90.74 |    72.82 |   97.72 |   99.39 | 155               
+  json.ts          |     100 |      100 |     100 |     100 |                   
+  layout.ts        |   99.31 |    96.22 |     100 |     100 | 114,324           
+  model.ts         |     100 |    94.91 |     100 |     100 | 184-185,193       
+  scene.ts         |   98.21 |    85.71 |   88.88 |      98 | 168               
+  spec.ts          |     100 |    87.93 |     100 |     100 | ...00,109,115,121 
+  states.ts        |   98.21 |    93.28 |     100 |     100 | ...58-161,171,195 
+  testkit.ts       |   93.33 |       50 |     100 |     100 | 53                
+  tokens.ts        |     100 |      100 |     100 |     100 |                   
+ src/preload       |       0 |        0 |       0 |       0 |                   
+  index.ts         |       0 |      100 |       0 |       0 | 6-18              
+  pixel.ts         |       0 |        0 |       0 |       0 | 10-24             
+ ...renderer/pixel |     100 |    91.17 |     100 |     100 |                   
+  StatusPanel.tsx  |     100 |       90 |     100 |     100 | 29                
+  env.d.ts         |       0 |        0 |       0 |       0 |                   
+  main.tsx         |     100 |    83.33 |     100 |     100 | 27                
+  status.ts        |     100 |    94.44 |     100 |     100 | 139               
+ src/renderer/src  |   85.98 |       60 |    90.9 |   85.89 |                   
+  env.d.ts         |       0 |        0 |       0 |       0 |                   
+  main.ts          |   97.18 |    83.33 |     100 |   97.18 | 9,68              
+  reasons.ts       |     100 |      100 |     100 |     100 |                   
+  settings.ts      |   71.42 |    35.71 |   77.77 |   71.42 | ...96-107,111-113 
+  validation.ts    |     100 |       75 |     100 |     100 | 25                
+-------------------|---------|----------|---------|---------|-------------------
+
+> dsh-anywhere@1.17.0 test:e2e
+> playwright test
+
+
+Running 50 tests using 1 worker
+
+(node:468983) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(Use `node --trace-warnings ...` to show where the warning was created)
+  ✓   1 e2e/desktop-experience.spec.ts:144:7 › 单实例（single-instance） › 再次启动不出现第二个主窗口，已有窗口被带到前台，新进程以成功状态退出 (730ms)
+  -   2 e2e/desktop-experience.spec.ts:160:7 › 单实例（single-instance） › 已最小化的主窗口在再次启动时取消最小化并前置
+  ✓   3 e2e/desktop-experience.spec.ts:177:7 › 单实例（single-instance） › 再次启动后主窗口仍显示 harness 页面，配置与窗口状态不被改写 (842ms)
+  ✓   4 e2e/desktop-experience.spec.ts:205:7 › 窗口状态（window-state） › 保存的位置与尺寸在重启后恢复 (416ms)
+  -   5 e2e/desktop-experience.spec.ts:214:7 › 窗口状态（window-state） › 保存的最大化状态在重启后恢复
+  ✓   6 e2e/desktop-experience.spec.ts:221:7 › 窗口状态（window-state） › 状态文件损坏时按默认尺寸在主显示器工作区居中启动 (421ms)
+  ✓   7 e2e/desktop-experience.spec.ts:236:7 › 窗口状态（window-state） › 关闭应用时保存当前几何，覆盖旧状态且不影响 harness 配置 (830ms)
+  ✓   8 e2e/desktop-experience.spec.ts:293:7 › 关于菜单（app-identity） › “关于 DSH Anywhere”显示应用名称与版本号，不影响当前页面 (413ms)
+  ✓   9 e2e/diagnostics-settings.spec.ts:75:5 › 默认未配置：输入为空、保存禁用 (552ms)
+  ✓  10 e2e/diagnostics-settings.spec.ts:84:5 › 非法地址不可保存，合法 https 可保存并持久化，重启后回显 (1.2s)
+  ✓  11 e2e/diagnostics-settings.spec.ts:106:5 › 清除回到未配置并删除配置文件 (634ms)
+  ✓  12 e2e/main-window.spec.ts:170:7 › 主窗口 › 没有配置时显示未配置页，不加载远程页面 (481ms)
+  ✓  13 e2e/main-window.spec.ts:178:7 › 主窗口 › 应用菜单使用中文标签，编辑菜单保留系统编辑角色 (388ms)
+  ✓  14 e2e/main-window.spec.ts:201:7 › 主窗口 › 编辑菜单的“复制”“粘贴”执行系统编辑动作 (470ms)
+  ✓  15 e2e/main-window.spec.ts:253:7 › 主窗口 › 配置无效时提示已有配置无效 (459ms)
+  ✓  16 e2e/main-window.spec.ts:260:7 › 主窗口 › 地址返回 502 时视为可达，主窗口显示远程返回的内容 (3.4s)
+  ✓  17 e2e/main-window.spec.ts:268:7 › 主窗口 › 地址返回正文为空的 502 时也视为可达，不显示本地错误页 (951ms)
+  ✓  18 e2e/main-window.spec.ts:278:7 › 主窗口 › 主机名无法解析时显示说明无法解析主机名的错误页 (468ms)
+  ✓  19 e2e/main-window.spec.ts:286:7 › 主窗口 › 连接被拒绝时显示错误页，服务恢复后重试打开 harness (693ms)
+  ✓  20 e2e/main-window.spec.ts:316:7 › dsh 会话 › 带 token 地址换取会话 cookie，会话跨重启保留，失效后显示重新认证页 (1.1s)
+  ✓  21 e2e/main-window.spec.ts:349:7 › 导航范围 › 同源链接留在主窗口，非同源链接交给系统浏览器，其他协议被忽略 (1.2s)
+  ✓  22 e2e/main-window.spec.ts:378:7 › 导航范围 › window.open 不弹出新窗口：同源在主窗口打开，非同源交给系统浏览器 (627ms)
+  ✓  23 e2e/main-window.spec.ts:403:7 › 远程页面隔离 › 远程页面没有 Node 能力与本地 API，无法改写配置或把主窗口导航到本地页面 (777ms)
+  ✓  24 e2e/pixel-office.spec.ts:74:7 › 像素办公室开发期入口 › 不带开发期参数时主窗口仍为既有本地页面与远程外壳流程 (449ms)
+  ✓  25 e2e/pixel-office.spec.ts:82:7 › 像素办公室开发期入口 › 未配置时显示未配置；经设置保存带 token 的地址后由主进程换取会话并在线 (769ms)
+  ✓  26 e2e/pixel-office.spec.ts:111:7 › 像素办公室开发期入口 › feed 推送 revision 后团队计数更新 (788ms)
+  ✓  27 e2e/pixel-office.spec.ts:126:7 › 像素办公室开发期入口 › 页面拿不到 cookie 与令牌，只有白名单调用；未登记端点被拒 (808ms)
+  ✓  28 e2e/pixel-office.spec.ts:163:7 › 像素办公室开发期入口 › 会话失效（401）时显示会话失效 (437ms)
+  ✓  29 e2e/pixel-office.spec.ts:170:7 › 像素办公室开发期入口 › Host 或 Origin 被拒（403）时显示请求被拒 (427ms)
+  ✓  30 e2e/setup-settings.spec.ts:151:7 › 首次设置（first-run-setup） › 未配置启动显示初始化界面：空输入、按钮禁用、无无效提示 (468ms)
+  ✓  31 e2e/setup-settings.spec.ts:159:7 › 首次设置（first-run-setup） › 配置损坏或地址无效时显示初始化界面与已有配置无效提示 (799ms)
+  ✓  32 e2e/setup-settings.spec.ts:172:7 › 首次设置（first-run-setup） › 实时校验：非法地址禁用并显示原因，合法地址启用且无错误 (496ms)
+  ✓  33 e2e/setup-settings.spec.ts:191:7 › 首次设置（first-run-setup） › 开始使用保存干净地址并用原始地址打开主窗口一次 (640ms)
+  ✓  34 e2e/setup-settings.spec.ts:199:7 › 首次设置（first-run-setup） › 保存失败时显示不含 token 的错误并停留在初始化界面 (503ms)
+  ✓  35 e2e/setup-settings.spec.ts:213:7 › 设置窗口（settings-window） › 菜单打开设置窗口显示当前地址，重复打开聚焦不新建 (829ms)
+  ✓  36 e2e/setup-settings.spec.ts:225:7 › 设置窗口（settings-window） › 保存新地址：关闭设置窗口，主窗口打开原始地址，配置只存干净地址 (911ms)
+  ✓  37 e2e/setup-settings.spec.ts:240:7 › 设置窗口（settings-window） › 地址未改动、不带 token 且主窗口正显示 harness 时保存不重新加载 (1.7s)
+  ✓  38 e2e/setup-settings.spec.ts:251:7 › 设置窗口（settings-window） › 同一地址粘贴新 token 保存后主窗口仍打开原始地址 (923ms)
+  ✓  39 e2e/setup-settings.spec.ts:268:7 › 设置窗口（settings-window） › 编辑后取消不改变配置与主窗口 (1.7s)
+  ✓  40 e2e/setup-settings.spec.ts:280:7 › 设置窗口（settings-window） › 直接关闭设置窗口不改变配置与主窗口 (1.6s)
+  ✓  41 e2e/setup-settings.spec.ts:291:7 › 设置窗口（settings-window） › 保存失败时设置窗口保持打开、显示不含 token 的错误且主窗口不导航 (1.7s)
+  ✓  42 e2e/setup-settings.spec.ts:305:7 › 设置窗口（settings-window） › 保存非法地址被实时校验拦截，保存按钮不可用 (855ms)
+  ✓  43 e2e/setup-settings.spec.ts:318:7 › 从本地页面恢复会话（session-auth / load-failure） › 重新认证页打开设置，粘贴新地址保存后主窗口恢复 harness (985ms)
+  ✓  44 e2e/setup-settings.spec.ts:336:7 › 从本地页面恢复会话（session-auth / load-failure） › 错误页“修改地址”打开设置窗口并显示当前地址 (864ms)
+  ✓  45 e2e/setup-settings.spec.ts:346:7 › 从本地页面恢复会话（session-auth / load-failure） › 关闭主窗口即退出应用，设置窗口不能让进程继续存活 (774ms)
+  ✓  46 e2e/smoke.spec.ts:31:5 › 启动后显示 app:// 本地页面，并使用临时 userData (386ms)
+  ✓  47 e2e/smoke.spec.ts:38:5 › 主窗口使用安全的 webPreferences (354ms)
+  ✓  48 e2e/smoke.spec.ts:54:5 › 渲染进程中没有 Node 能力 (393ms)
+  ✓  49 e2e/smoke.spec.ts:62:5 › 本地页面的 CSP 拒绝字符串求值与内联脚本 (560ms)
+  ✓  50 e2e/smoke.spec.ts:84:5 › app:// 响应头带 CSP，越界路径返回 404，其他来源被 CSP 拦截 (398ms)
+
+  2 skipped
+  48 passed (39.6s)
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :compileKotlin UP-TO-DATE
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :jar UP-TO-DATE
+> Task :compileTestKotlin UP-TO-DATE
+> Task :compileTestJava NO-SOURCE
+> Task :processTestResources UP-TO-DATE
+> Task :testClasses UP-TO-DATE
+> Task :test
+
+BUILD SUCCESSFUL in 37s
+5 actionable tasks: 1 executed, 4 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.6.0/userguide/configuration_cache_enabling.html
+Building for debugging...
+[Computing dependencies]
+Build complete! (0.93 secs)
+Test Suite 'All tests' started at 2026-12-12 23:21:55.239
+Test Suite 'Debug-linux-x86_64.xctest' started at 2026-12-12 23:21:55.241
+Test Suite 'AgentsTests' started at 2026-12-12 23:21:55.241
+Test Case 'AgentsTests.testAgentRequestBodies' started at 2026-12-12 23:21:55.241
+Test Case 'AgentsTests.testAgentRequestBodies' passed (0.004 seconds)
+Test Case 'AgentsTests.testCanAddGates' started at 2026-12-12 23:21:55.244
+Test Case 'AgentsTests.testCanAddGates' passed (0.006 seconds)
+Test Case 'AgentsTests.testDecodeAgentsAndRunning' started at 2026-12-12 23:21:55.251
+Test Case 'AgentsTests.testDecodeAgentsAndRunning' passed (0.001 seconds)
+Test Case 'AgentsTests.testDecodesDetectedAndCustomAgents' started at 2026-12-12 23:21:55.251
+Test Case 'AgentsTests.testDecodesDetectedAndCustomAgents' passed (0.001 seconds)
+Test Case 'AgentsTests.testFormValidationMirrorsValidateCustom' started at 2026-12-12 23:21:55.252
+Test Case 'AgentsTests.testFormValidationMirrorsValidateCustom' passed (0.004 seconds)
+Test Case 'AgentsTests.testLocalAgentRequestBodies' started at 2026-12-12 23:21:55.256
+Test Case 'AgentsTests.testLocalAgentRequestBodies' passed (0.0 seconds)
+Test Case 'AgentsTests.testModelsAnswer' started at 2026-12-12 23:21:55.256
+Test Case 'AgentsTests.testModelsAnswer' passed (0.0 seconds)
+Test Case 'AgentsTests.testShortVersionAndSignInStateFollowWeb' started at 2026-12-12 23:21:55.257
+Test Case 'AgentsTests.testShortVersionAndSignInStateFollowWeb' passed (0.001 seconds)
+Test Case 'AgentsTests.testTitleRules' started at 2026-12-12 23:21:55.258
+Test Case 'AgentsTests.testTitleRules' passed (0.0 seconds)
+Test Suite 'AgentsTests' passed at 2026-12-12 23:21:55.258
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.017 (0.017) seconds
+Test Suite 'AttachmentLogicTests' started at 2026-12-12 23:21:55.258
+Test Case 'AttachmentLogicTests.testFileTextDecode' started at 2026-12-12 23:21:55.258
+Test Case 'AttachmentLogicTests.testFileTextDecode' passed (0.0 seconds)
+Test Case 'AttachmentLogicTests.testImageSizingScalesLongEdge' started at 2026-12-12 23:21:55.259
+Test Case 'AttachmentLogicTests.testImageSizingScalesLongEdge' passed (0.0 seconds)
+Test Case 'AttachmentLogicTests.testPromptRequestVerifiedForm' started at 2026-12-12 23:21:55.259
+Test Case 'AttachmentLogicTests.testPromptRequestVerifiedForm' passed (0.0 seconds)
+Test Case 'AttachmentLogicTests.testUploadUrlQuery' started at 2026-12-12 23:21:55.259
+Test Case 'AttachmentLogicTests.testUploadUrlQuery' passed (0.0 seconds)
+Test Suite 'AttachmentLogicTests' passed at 2026-12-12 23:21:55.260
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+Test Suite 'AvatarFolderTests' started at 2026-12-12 23:21:55.260
+Test Case 'AvatarFolderTests.testAvatarRequestBodies' started at 2026-12-12 23:21:55.260
+Test Case 'AvatarFolderTests.testAvatarRequestBodies' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testDataUrlRoundTrip' started at 2026-12-12 23:21:55.260
+Test Case 'AvatarFolderTests.testDataUrlRoundTrip' passed (0.001 seconds)
+Test Case 'AvatarFolderTests.testDecodeListingWithFixture' started at 2026-12-12 23:21:55.261
+Test Case 'AvatarFolderTests.testDecodeListingWithFixture' passed (0.001 seconds)
+Test Case 'AvatarFolderTests.testDecodeOverviewWithFixtures' started at 2026-12-12 23:21:55.262
+Test Case 'AvatarFolderTests.testDecodeOverviewWithFixtures' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testDecodePageAndEmptyFixture' started at 2026-12-12 23:21:55.262
+Test Case 'AvatarFolderTests.testDecodePageAndEmptyFixture' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testFolderRequestBodies' started at 2026-12-12 23:21:55.263
+Test Case 'AvatarFolderTests.testFolderRequestBodies' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testImportResults' started at 2026-12-12 23:21:55.263
+Test Case 'AvatarFolderTests.testImportResults' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testLimitsMatchUpstream' started at 2026-12-12 23:21:55.263
+Test Case 'AvatarFolderTests.testLimitsMatchUpstream' passed (0.001 seconds)
+Test Case 'AvatarFolderTests.testListingErrorFixtureIsBotRefusal' started at 2026-12-12 23:21:55.264
+Test Case 'AvatarFolderTests.testListingErrorFixtureIsBotRefusal' passed (0.001 seconds)
+Test Case 'AvatarFolderTests.testListingGateOnlyAcceptsLatest' started at 2026-12-12 23:21:55.265
+Test Case 'AvatarFolderTests.testListingGateOnlyAcceptsLatest' passed (0.001 seconds)
+Test Case 'AvatarFolderTests.testMagicNumbers' started at 2026-12-12 23:21:55.266
+Test Case 'AvatarFolderTests.testMagicNumbers' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testProfileCarriesPhoto' started at 2026-12-12 23:21:55.267
+Test Case 'AvatarFolderTests.testProfileCarriesPhoto' passed (0.001 seconds)
+Test Case 'AvatarFolderTests.testRoomStateHelpers' started at 2026-12-12 23:21:55.268
+Test Case 'AvatarFolderTests.testRoomStateHelpers' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testSquareCrop' started at 2026-12-12 23:21:55.268
+Test Case 'AvatarFolderTests.testSquareCrop' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testUnquoteAndFullPath' started at 2026-12-12 23:21:55.268
+Test Case 'AvatarFolderTests.testUnquoteAndFullPath' passed (0.0 seconds)
+Test Case 'AvatarFolderTests.testVisibleFiltersHidden' started at 2026-12-12 23:21:55.269
+Test Case 'AvatarFolderTests.testVisibleFiltersHidden' passed (0.001 seconds)
+Test Suite 'AvatarFolderTests' passed at 2026-12-12 23:21:55.269
+	 Executed 16 tests, with 0 failures (0 unexpected) in 0.009 (0.009) seconds
+Test Suite 'AvatarShapesTests' started at 2026-12-12 23:21:55.269
+Test Case 'AvatarShapesTests.testDefaultLookMatchesWeb' started at 2026-12-12 23:21:55.269
+Test Case 'AvatarShapesTests.testDefaultLookMatchesWeb' passed (0.001 seconds)
+Test Case 'AvatarShapesTests.testEveryShapeParsesIntoInBoundsGeometry' started at 2026-12-12 23:21:55.270
+Test Case 'AvatarShapesTests.testEveryShapeParsesIntoInBoundsGeometry' passed (0.005 seconds)
+Test Case 'AvatarShapesTests.testExplicitLookDecisionsMatchWeb' started at 2026-12-12 23:21:55.275
+Test Case 'AvatarShapesTests.testExplicitLookDecisionsMatchWeb' passed (0.001 seconds)
+Test Case 'AvatarShapesTests.testEyePolygonIsRotatedCapsule' started at 2026-12-12 23:21:55.276
+Test Case 'AvatarShapesTests.testEyePolygonIsRotatedCapsule' passed (0.0 seconds)
+Test Case 'AvatarShapesTests.testEyesLieInsideBodySoEvenOddFillMatchesWebMask' started at 2026-12-12 23:21:55.276
+Test Case 'AvatarShapesTests.testEyesLieInsideBodySoEvenOddFillMatchesWebMask' passed (0.005 seconds)
+Test Case 'AvatarShapesTests.testFnv1aMatchesWeb' started at 2026-12-12 23:21:55.281
+Test Case 'AvatarShapesTests.testFnv1aMatchesWeb' passed (0.001 seconds)
+Test Case 'AvatarShapesTests.testHexColorValidationMatchesWeb' started at 2026-12-12 23:21:55.282
+Test Case 'AvatarShapesTests.testHexColorValidationMatchesWeb' passed (0.002 seconds)
+Test Case 'AvatarShapesTests.testInkHexResolution' started at 2026-12-12 23:21:55.284
+Test Case 'AvatarShapesTests.testInkHexResolution' passed (0.0 seconds)
+Test Case 'AvatarShapesTests.testInksAndPoolsMatchWeb' started at 2026-12-12 23:21:55.284
+Test Case 'AvatarShapesTests.testInksAndPoolsMatchWeb' passed (0.0 seconds)
+Test Case 'AvatarShapesTests.testLookKnowsGradient' started at 2026-12-12 23:21:55.285
+Test Case 'AvatarShapesTests.testLookKnowsGradient' passed (0.0 seconds)
+Test Case 'AvatarShapesTests.testLookOfReadsRawBotObject' started at 2026-12-12 23:21:55.285
+Test Case 'AvatarShapesTests.testLookOfReadsRawBotObject' passed (0.001 seconds)
+Test Case 'AvatarShapesTests.testPolygonsParseRelativeAbsoluteAndCompactForms' started at 2026-12-12 23:21:55.286
+Test Case 'AvatarShapesTests.testPolygonsParseRelativeAbsoluteAndCompactForms' passed (0.0 seconds)
+Test Case 'AvatarShapesTests.testShapeAliasesResolveLikeWeb' started at 2026-12-12 23:21:55.286
+Test Case 'AvatarShapesTests.testShapeAliasesResolveLikeWeb' passed (0.0 seconds)
+Test Case 'AvatarShapesTests.testShapeTableMatchesWebInventory' started at 2026-12-12 23:21:55.286
+Test Case 'AvatarShapesTests.testShapeTableMatchesWebInventory' passed (0.0 seconds)
+Test Suite 'AvatarShapesTests' passed at 2026-12-12 23:21:55.287
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.017 (0.017) seconds
+Test Suite 'BotBrowserTests' started at 2026-12-12 23:21:55.287
+Test Case 'BotBrowserTests.testDecodeControlResult' started at 2026-12-12 23:21:55.287
+Test Case 'BotBrowserTests.testDecodeControlResult' passed (0.0 seconds)
+Test Case 'BotBrowserTests.testDecodeFrameResult' started at 2026-12-12 23:21:55.287
+Test Case 'BotBrowserTests.testDecodeFrameResult' passed (1.27 seconds)
+Test Case 'BotBrowserTests.testDesktopControlsByHoldState' started at 2026-12-12 23:21:56.557
+Test Case 'BotBrowserTests.testDesktopControlsByHoldState' passed (0.0 seconds)
+Test Case 'BotBrowserTests.testHostChannelAndHoldStates' started at 2026-12-12 23:21:56.558
+Test Case 'BotBrowserTests.testHostChannelAndHoldStates' passed (0.0 seconds)
+Test Case 'BotBrowserTests.testPollControllerGatingAndStaleDrop' started at 2026-12-12 23:21:56.558
+Test Case 'BotBrowserTests.testPollControllerGatingAndStaleDrop' passed (0.0 seconds)
+Test Case 'BotBrowserTests.testPollControllerHostOffRetryAndSwitchTarget' started at 2026-12-12 23:21:56.558
+Test Case 'BotBrowserTests.testPollControllerHostOffRetryAndSwitchTarget' passed (0.0 seconds)
+Test Case 'BotBrowserTests.testRequestBodies' started at 2026-12-12 23:21:56.558
+Test Case 'BotBrowserTests.testRequestBodies' passed (0.0 seconds)
+Test Case 'BotBrowserTests.testTextsFollowI18n' started at 2026-12-12 23:21:56.559
+Test Case 'BotBrowserTests.testTextsFollowI18n' passed (0.0 seconds)
+Test Case 'BotBrowserTests.testWebHostDegradeDualGuard' started at 2026-12-12 23:21:56.559
+Test Case 'BotBrowserTests.testWebHostDegradeDualGuard' passed (0.0 seconds)
+Test Suite 'BotBrowserTests' passed at 2026-12-12 23:21:56.559
+	 Executed 9 tests, with 0 failures (0 unexpected) in 1.272 (1.272) seconds
+Test Suite 'BotChatCoreTests' started at 2026-12-12 23:21:56.559
+Test Case 'BotChatCoreTests.testBotChatApiPayloads' started at 2026-12-12 23:21:56.559
+Test Case 'BotChatCoreTests.testBotChatApiPayloads' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testChatCacheLruAndInvalidate' started at 2026-12-12 23:21:56.560
+Test Case 'BotChatCoreTests.testChatCacheLruAndInvalidate' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testChatKeyHostIsolation' started at 2026-12-12 23:21:56.560
+Test Case 'BotChatCoreTests.testChatKeyHostIsolation' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testChatRefreshKeepsLocalItems' started at 2026-12-12 23:21:56.560
+Test Case 'BotChatCoreTests.testChatRefreshKeepsLocalItems' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testChatRefreshNoOverlapResets' started at 2026-12-12 23:21:56.560
+Test Case 'BotChatCoreTests.testChatRefreshNoOverlapResets' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testChatRefreshOverlapMergeKeepsEarlierAndCursor' started at 2026-12-12 23:21:56.561
+Test Case 'BotChatCoreTests.testChatRefreshOverlapMergeKeepsEarlierAndCursor' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testChatsAreIndependent' started at 2026-12-12 23:21:56.561
+Test Case 'BotChatCoreTests.testChatsAreIndependent' passed (0.001 seconds)
+Test Case 'BotChatCoreTests.testEmptyTextEntryMatchesOnlyEmptyText' started at 2026-12-12 23:21:56.561
+Test Case 'BotChatCoreTests.testEmptyTextEntryMatchesOnlyEmptyText' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testFailedEntryAlsoRemovedWhenDelivered' started at 2026-12-12 23:21:56.562
+Test Case 'BotChatCoreTests.testFailedEntryAlsoRemovedWhenDelivered' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testFailedEntryDoesNotStealConfirmationOfLaterSend' started at 2026-12-12 23:21:56.562
+Test Case 'BotChatCoreTests.testFailedEntryDoesNotStealConfirmationOfLaterSend' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testFileDownloadAssemblerRejectsBadSequences' started at 2026-12-12 23:21:56.563
+Test Case 'BotChatCoreTests.testFileDownloadAssemblerRejectsBadSequences' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testFileDownloadDecodesRealChunkAndAssembler' started at 2026-12-12 23:21:56.563
+Test Case 'BotChatCoreTests.testFileDownloadDecodesRealChunkAndAssembler' passed (0.001 seconds)
+Test Case 'BotChatCoreTests.testFileDownloadSafeName' started at 2026-12-12 23:21:56.564
+Test Case 'BotChatCoreTests.testFileDownloadSafeName' passed (0.001 seconds)
+Test Case 'BotChatCoreTests.testJumpButtonLabelAndCounting' started at 2026-12-12 23:21:56.565
+Test Case 'BotChatCoreTests.testJumpButtonLabelAndCounting' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testJumpButtonResumeFollowingOnOwnInput' started at 2026-12-12 23:21:56.565
+Test Case 'BotChatCoreTests.testJumpButtonResumeFollowingOnOwnInput' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testOldSameTextRowOutsideWindowDoesNotMatch' started at 2026-12-12 23:21:56.566
+Test Case 'BotChatCoreTests.testOldSameTextRowOutsideWindowDoesNotMatch' passed (0.002 seconds)
+Test Case 'BotChatCoreTests.testOverlapStartPrefersLongestRun' started at 2026-12-12 23:21:56.568
+Test Case 'BotChatCoreTests.testOverlapStartPrefersLongestRun' passed (0.002 seconds)
+Test Case 'BotChatCoreTests.testRapidIdenticalSendsMatchFirstInFirstOut' started at 2026-12-12 23:21:56.570
+Test Case 'BotChatCoreTests.testRapidIdenticalSendsMatchFirstInFirstOut' passed (0.001 seconds)
+Test Case 'BotChatCoreTests.testReadFlightSingleFlightAndStale' started at 2026-12-12 23:21:56.571
+Test Case 'BotChatCoreTests.testReadFlightSingleFlightAndStale' passed (0.001 seconds)
+Test Case 'BotChatCoreTests.testRetryAndDelete' started at 2026-12-12 23:21:56.571
+Test Case 'BotChatCoreTests.testRetryAndDelete' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testRowsWithoutSeqNeverMatch' started at 2026-12-12 23:21:56.572
+Test Case 'BotChatCoreTests.testRowsWithoutSeqNeverMatch' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testScrollDistanceBelowPx' started at 2026-12-12 23:21:56.572
+Test Case 'BotChatCoreTests.testScrollDistanceBelowPx' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testScrollMemorySaveForgetAndCapacity' started at 2026-12-12 23:21:56.572
+Test Case 'BotChatCoreTests.testScrollMemorySaveForgetAndCapacity' passed (0.002 seconds)
+Test Case 'BotChatCoreTests.testServerRowRemovesSendingEntry' started at 2026-12-12 23:21:56.574
+Test Case 'BotChatCoreTests.testServerRowRemovesSendingEntry' passed (0.001 seconds)
+Test Case 'BotChatCoreTests.testTwoPendingSameTextNeedTwoServerRows' started at 2026-12-12 23:21:56.575
+Test Case 'BotChatCoreTests.testTwoPendingSameTextNeedTwoServerRows' passed (0.0 seconds)
+Test Case 'BotChatCoreTests.testWhitespaceDifferencesStillMatch' started at 2026-12-12 23:21:56.575
+Test Case 'BotChatCoreTests.testWhitespaceDifferencesStillMatch' passed (0.0 seconds)
+Test Suite 'BotChatCoreTests' passed at 2026-12-12 23:21:56.575
+	 Executed 26 tests, with 0 failures (0 unexpected) in 0.016 (0.016) seconds
+Test Suite 'BotGroupManageTests' started at 2026-12-12 23:21:56.576
+Test Case 'BotGroupManageTests.testBotRequestBodies' started at 2026-12-12 23:21:56.576
+Test Case 'BotGroupManageTests.testBotRequestBodies' passed (0.001 seconds)
+Test Case 'BotGroupManageTests.testEffortsFixtures' started at 2026-12-12 23:21:56.576
+Test Case 'BotGroupManageTests.testEffortsFixtures' passed (0.101 seconds)
+Test Case 'BotGroupManageTests.testEngineChangeNeedsConfirm' started at 2026-12-12 23:21:56.677
+Test Case 'BotGroupManageTests.testEngineChangeNeedsConfirm' passed (0.0 seconds)
+Test Case 'BotGroupManageTests.testErrorTextPrefersServerMessage' started at 2026-12-12 23:21:56.678
+Test Case 'BotGroupManageTests.testErrorTextPrefersServerMessage' passed (0.0 seconds)
+Test Case 'BotGroupManageTests.testMemberAndNoticeProblems' started at 2026-12-12 23:21:56.678
+Test Case 'BotGroupManageTests.testMemberAndNoticeProblems' passed (0.001 seconds)
+Test Case 'BotGroupManageTests.testNameRules' started at 2026-12-12 23:21:56.679
+Test Case 'BotGroupManageTests.testNameRules' passed (0.0 seconds)
+Test Case 'BotGroupManageTests.testPalette' started at 2026-12-12 23:21:56.680
+Test Case 'BotGroupManageTests.testPalette' passed (0.0 seconds)
+Test Case 'BotGroupManageTests.testRealStateMainBotProfile' started at 2026-12-12 23:21:56.680
+Test Case 'BotGroupManageTests.testRealStateMainBotProfile' passed (0.006 seconds)
+Test Case 'BotGroupManageTests.testRealStateModelsPermissionsAndArchives' started at 2026-12-12 23:21:56.687
+Test Case 'BotGroupManageTests.testRealStateModelsPermissionsAndArchives' passed (0.007 seconds)
+Test Case 'BotGroupManageTests.testRoomDecodeAndCandidates' started at 2026-12-12 23:21:56.693
+Test Case 'BotGroupManageTests.testRoomDecodeAndCandidates' passed (0.008 seconds)
+Test Case 'BotGroupManageTests.testRoomRequestBodies' started at 2026-12-12 23:21:56.701
+Test Case 'BotGroupManageTests.testRoomRequestBodies' passed (0.001 seconds)
+Test Case 'BotGroupManageTests.testShownModeMatchesWeb' started at 2026-12-12 23:21:56.703
+Test Case 'BotGroupManageTests.testShownModeMatchesWeb' passed (0.0 seconds)
+Test Case 'BotGroupManageTests.testVisibilityRules' started at 2026-12-12 23:21:56.703
+Test Case 'BotGroupManageTests.testVisibilityRules' passed (0.001 seconds)
+Test Suite 'BotGroupManageTests' passed at 2026-12-12 23:21:56.704
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.128 (0.128) seconds
+Test Suite 'CapabilityLibraryTests' started at 2026-12-12 23:21:56.704
+Test Case 'CapabilityLibraryTests.testBotRows' started at 2026-12-12 23:21:56.704
+Test Case 'CapabilityLibraryTests.testBotRows' passed (0.103 seconds)
+Test Case 'CapabilityLibraryTests.testBotSummaryCountsOnlyLibraryItems' started at 2026-12-12 23:21:56.807
+Test Case 'CapabilityLibraryTests.testBotSummaryCountsOnlyLibraryItems' passed (0.001 seconds)
+Test Case 'CapabilityLibraryTests.testDeleteApproveAttachRequestBodies' started at 2026-12-12 23:21:56.808
+Test Case 'CapabilityLibraryTests.testDeleteApproveAttachRequestBodies' passed (0.0 seconds)
+Test Case 'CapabilityLibraryTests.testDraftRoundTrip' started at 2026-12-12 23:21:56.809
+Test Case 'CapabilityLibraryTests.testDraftRoundTrip' passed (0.001 seconds)
+Test Case 'CapabilityLibraryTests.testLibraryGatingAndDecoding' started at 2026-12-12 23:21:56.809
+Test Case 'CapabilityLibraryTests.testLibraryGatingAndDecoding' passed (0.0 seconds)
+Test Case 'CapabilityLibraryTests.testModesStatusesAndTeamStatus' started at 2026-12-12 23:21:56.810
+Test Case 'CapabilityLibraryTests.testModesStatusesAndTeamStatus' passed (0.001 seconds)
+Test Case 'CapabilityLibraryTests.testNameValidation' started at 2026-12-12 23:21:56.811
+Test Case 'CapabilityLibraryTests.testNameValidation' passed (0.0 seconds)
+Test Case 'CapabilityLibraryTests.testRealFixtureStateFull' started at 2026-12-12 23:21:56.811
+Test Case 'CapabilityLibraryTests.testRealFixtureStateFull' passed (0.007 seconds)
+Test Case 'CapabilityLibraryTests.testSaveLocalRejections' started at 2026-12-12 23:21:56.818
+Test Case 'CapabilityLibraryTests.testSaveLocalRejections' passed (0.001 seconds)
+Test Case 'CapabilityLibraryTests.testSaveRequestBodiesFourKinds' started at 2026-12-12 23:21:56.819
+Test Case 'CapabilityLibraryTests.testSaveRequestBodiesFourKinds' passed (0.001 seconds)
+Test Case 'CapabilityLibraryTests.testSeverityOrderAndStatusText' started at 2026-12-12 23:21:56.820
+Test Case 'CapabilityLibraryTests.testSeverityOrderAndStatusText' passed (0.001 seconds)
+Test Suite 'CapabilityLibraryTests' passed at 2026-12-12 23:21:56.820
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.116 (0.116) seconds
+Test Suite 'CardsAndChatRenderTests' started at 2026-12-12 23:21:56.820
+Test Case 'CardsAndChatRenderTests.testApprovalQuestionAndViewCards' started at 2026-12-12 23:21:56.820
+Test Case 'CardsAndChatRenderTests.testApprovalQuestionAndViewCards' passed (0.001 seconds)
+Test Case 'CardsAndChatRenderTests.testCardsFromRealChatPageFixtureAndPayloads' started at 2026-12-12 23:21:56.821
+Test Case 'CardsAndChatRenderTests.testCardsFromRealChatPageFixtureAndPayloads' passed (0.001 seconds)
+Test Case 'CardsAndChatRenderTests.testCardsLimitsAndDegradation' started at 2026-12-12 23:21:56.822
+Test Case 'CardsAndChatRenderTests.testCardsLimitsAndDegradation' passed (0.013 seconds)
+Test Case 'CardsAndChatRenderTests.testChatRenderWithFixturesAndStreamBuffer' started at 2026-12-12 23:21:56.835
+Test Case 'CardsAndChatRenderTests.testChatRenderWithFixturesAndStreamBuffer' passed (0.001 seconds)
+Test Case 'CardsAndChatRenderTests.testMarkdownParseBlocksInlineTableAndNegatives' started at 2026-12-12 23:21:56.837
+Test Case 'CardsAndChatRenderTests.testMarkdownParseBlocksInlineTableAndNegatives' passed (0.002 seconds)
+Test Suite 'CardsAndChatRenderTests' passed at 2026-12-12 23:21:56.839
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.018 (0.018) seconds
+Test Suite 'ChatBarsTests' started at 2026-12-12 23:21:56.839
+Test Case 'ChatBarsTests.testActionErrorsAreReadable' started at 2026-12-12 23:21:56.839
+Test Case 'ChatBarsTests.testActionErrorsAreReadable' passed (0.0 seconds)
+Test Case 'ChatBarsTests.testAsksWithoutAtSortLast' started at 2026-12-12 23:21:56.839
+Test Case 'ChatBarsTests.testAsksWithoutAtSortLast' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testClipKeepsSurrogatePairs' started at 2026-12-12 23:21:56.840
+Test Case 'ChatBarsTests.testClipKeepsSurrogatePairs' passed (0.0 seconds)
+Test Case 'ChatBarsTests.testComputerAbsentOrMalformed' started at 2026-12-12 23:21:56.840
+Test Case 'ChatBarsTests.testComputerAbsentOrMalformed' passed (0.0 seconds)
+Test Case 'ChatBarsTests.testComputerAsksPrivateFilterAndOrder' started at 2026-12-12 23:21:56.840
+Test Case 'ChatBarsTests.testComputerAsksPrivateFilterAndOrder' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testComputerAsksRoomFilter' started at 2026-12-12 23:21:56.841
+Test Case 'ChatBarsTests.testComputerAsksRoomFilter' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testComputerBusyStates' started at 2026-12-12 23:21:56.842
+Test Case 'ChatBarsTests.testComputerBusyStates' passed (0.004 seconds)
+Test Case 'ChatBarsTests.testGoalActiveDecodesStagesAndProgress' started at 2026-12-12 23:21:56.846
+Test Case 'ChatBarsTests.testGoalActiveDecodesStagesAndProgress' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testGoalAllStagesPassedHasNoCurrent' started at 2026-12-12 23:21:56.847
+Test Case 'ChatBarsTests.testGoalAllStagesPassedHasNoCurrent' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testGoalDraftingWithoutStagesAndBadCurrent' started at 2026-12-12 23:21:56.847
+Test Case 'ChatBarsTests.testGoalDraftingWithoutStagesAndBadCurrent' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testGoalHiddenWhenCompleteOrAbsent' started at 2026-12-12 23:21:56.848
+Test Case 'ChatBarsTests.testGoalHiddenWhenCompleteOrAbsent' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testLiveFieldsReadableAfterMergeDelta' started at 2026-12-12 23:21:56.849
+Test Case 'ChatBarsTests.testLiveFieldsReadableAfterMergeDelta' passed (0.008 seconds)
+Test Case 'ChatBarsTests.testRealBaselineStateDerivesNothing' started at 2026-12-12 23:21:56.857
+Test Case 'ChatBarsTests.testRealBaselineStateDerivesNothing' passed (0.006 seconds)
+Test Case 'ChatBarsTests.testRepairAbsentOrMalformedIsNull' started at 2026-12-12 23:21:56.864
+Test Case 'ChatBarsTests.testRepairAbsentOrMalformedIsNull' passed (0.002 seconds)
+Test Case 'ChatBarsTests.testRepairCodesHaveReadableTexts' started at 2026-12-12 23:21:56.865
+Test Case 'ChatBarsTests.testRepairCodesHaveReadableTexts' passed (0.1 seconds)
+Test Case 'ChatBarsTests.testRepairDirectsOnlyKeyCodesToProviders' started at 2026-12-12 23:21:56.966
+Test Case 'ChatBarsTests.testRepairDirectsOnlyKeyCodesToProviders' passed (0.0 seconds)
+Test Case 'ChatBarsTests.testRepairGuidanceVariants' started at 2026-12-12 23:21:56.966
+Test Case 'ChatBarsTests.testRepairGuidanceVariants' passed (0.0 seconds)
+Test Case 'ChatBarsTests.testRepairMissingKeyUsesBotNameAndNoTopUp' started at 2026-12-12 23:21:56.966
+Test Case 'ChatBarsTests.testRepairMissingKeyUsesBotNameAndNoTopUp' passed (0.101 seconds)
+Test Case 'ChatBarsTests.testRepairQuotaOfficialShowsTopUpWithStatus' started at 2026-12-12 23:21:57.068
+Test Case 'ChatBarsTests.testRepairQuotaOfficialShowsTopUpWithStatus' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testRepairTopUpOnlyForOfficialQuotaOrAccountQuota' started at 2026-12-12 23:21:57.069
+Test Case 'ChatBarsTests.testRepairTopUpOnlyForOfficialQuotaOrAccountQuota' passed (0.0 seconds)
+Test Case 'ChatBarsTests.testRoomTasksFilterAndSort' started at 2026-12-12 23:21:57.069
+Test Case 'ChatBarsTests.testRoomTasksFilterAndSort' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testSideChatDecodeQAEntriesForm' started at 2026-12-12 23:21:57.071
+Test Case 'ChatBarsTests.testSideChatDecodeQAEntriesForm' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testTaskStatusLabels' started at 2026-12-12 23:21:57.071
+Test Case 'ChatBarsTests.testTaskStatusLabels' passed (0.0 seconds)
+Test Case 'ChatBarsTests.testTasksAbsentOrMalformedAreEmpty' started at 2026-12-12 23:21:57.072
+Test Case 'ChatBarsTests.testTasksAbsentOrMalformedAreEmpty' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testTasksCapAndTitleFallbackAndClip' started at 2026-12-12 23:21:57.073
+Test Case 'ChatBarsTests.testTasksCapAndTitleFallbackAndClip' passed (0.101 seconds)
+Test Case 'ChatBarsTests.testTasksPrivateOnlyActiveSortedLikeWeb' started at 2026-12-12 23:21:57.174
+Test Case 'ChatBarsTests.testTasksPrivateOnlyActiveSortedLikeWeb' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testTasksSortByUpdatedDescending' started at 2026-12-12 23:21:57.175
+Test Case 'ChatBarsTests.testTasksSortByUpdatedDescending' passed (0.001 seconds)
+Test Case 'ChatBarsTests.testWorkEntriesForBotAndRoom' started at 2026-12-12 23:21:57.175
+Test Case 'ChatBarsTests.testWorkEntriesForBotAndRoom' passed (0.001 seconds)
+Test Suite 'ChatBarsTests' passed at 2026-12-12 23:21:57.177
+	 Executed 28 tests, with 0 failures (0 unexpected) in 0.337 (0.337) seconds
+Test Suite 'ChatTranscriptTests' started at 2026-12-12 23:21:57.177
+Test Case 'ChatTranscriptTests.testClockFormatsHourAndMinute' started at 2026-12-12 23:21:57.177
+Test Case 'ChatTranscriptTests.testClockFormatsHourAndMinute' passed (0.001 seconds)
+Test Case 'ChatTranscriptTests.testDuplicateContentGetsDistinctRowIds' started at 2026-12-12 23:21:57.178
+Test Case 'ChatTranscriptTests.testDuplicateContentGetsDistinctRowIds' passed (0.001 seconds)
+Test Case 'ChatTranscriptTests.testEmptyItemsGiveNoRows' started at 2026-12-12 23:21:57.178
+Test Case 'ChatTranscriptTests.testEmptyItemsGiveNoRows' passed (0.0 seconds)
+Test Case 'ChatTranscriptTests.testRowIdsAreStableAcrossPrepend' started at 2026-12-12 23:21:57.179
+Test Case 'ChatTranscriptTests.testRowIdsAreStableAcrossPrepend' passed (0.001 seconds)
+Test Case 'ChatTranscriptTests.testRowsCarryAbsoluteIndex' started at 2026-12-12 23:21:57.179
+Test Case 'ChatTranscriptTests.testRowsCarryAbsoluteIndex' passed (0.0 seconds)
+Test Case 'ChatTranscriptTests.testRowsInsertSeparatorsAndClocks' started at 2026-12-12 23:21:57.180
+Test Case 'ChatTranscriptTests.testRowsInsertSeparatorsAndClocks' passed (0.0 seconds)
+Test Case 'ChatTranscriptTests.testSeparatorLabelFollowsLanguage' started at 2026-12-12 23:21:57.180
+Test Case 'ChatTranscriptTests.testSeparatorLabelFollowsLanguage' passed (0.0 seconds)
+Test Case 'ChatTranscriptTests.testSeparatorLabelsTodayYesterdayAndDate' started at 2026-12-12 23:21:57.181
+Test Case 'ChatTranscriptTests.testSeparatorLabelsTodayYesterdayAndDate' passed (0.001 seconds)
+Test Case 'ChatTranscriptTests.testSeparatorOnDayChangeOrLongGap' started at 2026-12-12 23:21:57.181
+Test Case 'ChatTranscriptTests.testSeparatorOnDayChangeOrLongGap' passed (0.001 seconds)
+Test Case 'ChatTranscriptTests.testTimeLabelAddsDayPrefixOutsideToday' started at 2026-12-12 23:21:57.182
+Test Case 'ChatTranscriptTests.testTimeLabelAddsDayPrefixOutsideToday' passed (0.0 seconds)
+Test Case 'ChatTranscriptTests.testWindowClampsTheReportedViewportAndStaysPutAfterRecentering' started at 2026-12-12 23:21:57.182
+Test Case 'ChatTranscriptTests.testWindowClampsTheReportedViewportAndStaysPutAfterRecentering' passed (0.001 seconds)
+Test Case 'ChatTranscriptTests.testWindowKeepsTheTailWhenReadingNearTheEnd' started at 2026-12-12 23:21:57.183
+Test Case 'ChatTranscriptTests.testWindowKeepsTheTailWhenReadingNearTheEnd' passed (0.0 seconds)
+Test Case 'ChatTranscriptTests.testWindowRecentersWhenTheViewportNearsAnEdge' started at 2026-12-12 23:21:57.183
+Test Case 'ChatTranscriptTests.testWindowRecentersWhenTheViewportNearsAnEdge' passed (0.0 seconds)
+Test Case 'ChatTranscriptTests.testWindowRendersEverythingUpToTheCap' started at 2026-12-12 23:21:57.184
+Test Case 'ChatTranscriptTests.testWindowRendersEverythingUpToTheCap' passed (0.0 seconds)
+Test Case 'ChatTranscriptTests.testWindowStartsAsTailUntilTheViewportIsKnown' started at 2026-12-12 23:21:57.184
+Test Case 'ChatTranscriptTests.testWindowStartsAsTailUntilTheViewportIsKnown' passed (0.0 seconds)
+Test Suite 'ChatTranscriptTests' passed at 2026-12-12 23:21:57.184
+	 Executed 15 tests, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
+Test Suite 'DesignTokensTests' started at 2026-12-12 23:21:57.184
+Test Case 'DesignTokensTests.testPixelSegmentMatchesPixelTokens' started at 2026-12-12 23:21:57.184
+Test Case 'DesignTokensTests.testPixelSegmentMatchesPixelTokens' passed (0.001 seconds)
+Test Case 'DesignTokensTests.testSemanticColorsSatisfyWcagAAContrast' started at 2026-12-12 23:21:57.185
+Test Case 'DesignTokensTests.testSemanticColorsSatisfyWcagAAContrast' passed (0.002 seconds)
+Test Case 'DesignTokensTests.testTokensJsonMatchesDesignTokensAndTeamPrefs' started at 2026-12-12 23:21:57.187
+Test Case 'DesignTokensTests.testTokensJsonMatchesDesignTokensAndTeamPrefs' passed (0.002 seconds)
+Test Suite 'DesignTokensTests' passed at 2026-12-12 23:21:57.188
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+Test Suite 'DiagnosticsTests' started at 2026-12-12 23:21:57.188
+Test Case 'DiagnosticsTests.testBatchingSplitsByCountBytesAndKeepsOrder' started at 2026-12-12 23:21:57.188
+Test Case 'DiagnosticsTests.testBatchingSplitsByCountBytesAndKeepsOrder' passed (0.156 seconds)
+Test Case 'DiagnosticsTests.testCrashSyncPersistsWithoutNetworkSend' started at 2026-12-12 23:21:57.344
+Test Case 'DiagnosticsTests.testCrashSyncPersistsWithoutNetworkSend' passed (0.012 seconds)
+Test Case 'DiagnosticsTests.testDecodeReportRejectsMalformedInput' started at 2026-12-12 23:21:57.357
+Test Case 'DiagnosticsTests.testDecodeReportRejectsMalformedInput' passed (0.001 seconds)
+Test Case 'DiagnosticsTests.testDiagTimestampFormat' started at 2026-12-12 23:21:57.357
+Test Case 'DiagnosticsTests.testDiagTimestampFormat' passed (0.0 seconds)
+Test Case 'DiagnosticsTests.testEncodeDecodeRoundTripAndPlatform' started at 2026-12-12 23:21:57.358
+Test Case 'DiagnosticsTests.testEncodeDecodeRoundTripAndPlatform' passed (0.0 seconds)
+Test Case 'DiagnosticsTests.testErrorDedupOncePerKey' started at 2026-12-12 23:21:57.358
+Test Case 'DiagnosticsTests.testErrorDedupOncePerKey' passed (0.0 seconds)
+Test Case 'DiagnosticsTests.testFlushDrainsUntilEmpty' started at 2026-12-12 23:21:57.358
+Test Case 'DiagnosticsTests.testFlushDrainsUntilEmpty' passed (0.214 seconds)
+Test Case 'DiagnosticsTests.testFlushFailedRetainsQueueAndRejectedDropsBatch' started at 2026-12-12 23:21:57.573
+Test Case 'DiagnosticsTests.testFlushFailedRetainsQueueAndRejectedDropsBatch' passed (0.006 seconds)
+Test Case 'DiagnosticsTests.testQueueAtomicAddLoadRemoveAndPermissions' started at 2026-12-12 23:21:57.579
+Test Case 'DiagnosticsTests.testQueueAtomicAddLoadRemoveAndPermissions' passed (0.007 seconds)
+Test Case 'DiagnosticsTests.testQueueDropsCorruptFilesOnLoad' started at 2026-12-12 23:21:57.587
+Test Case 'DiagnosticsTests.testQueueDropsCorruptFilesOnLoad' passed (0.02 seconds)
+Test Case 'DiagnosticsTests.testQueueEvictsOldestBeyondCapacity' started at 2026-12-12 23:21:57.607
+Test Case 'DiagnosticsTests.testQueueEvictsOldestBeyondCapacity' passed (0.111 seconds)
+Test Case 'DiagnosticsTests.testRecordLoadErrorDedupsAndFlushes' started at 2026-12-12 23:21:57.718
+Test Case 'DiagnosticsTests.testRecordLoadErrorDedupsAndFlushes' passed (0.013 seconds)
+Test Case 'DiagnosticsTests.testReportTargetTrimsTrailingSlashes' started at 2026-12-12 23:21:57.731
+Test Case 'DiagnosticsTests.testReportTargetTrimsTrailingSlashes' passed (0.006 seconds)
+Test Case 'DiagnosticsTests.testSanitizeAuthHeaderAndMcpToken' started at 2026-12-12 23:21:57.737
+Test Case 'DiagnosticsTests.testSanitizeAuthHeaderAndMcpToken' passed (0.0 seconds)
+Test Case 'DiagnosticsTests.testSanitizeBreadcrumbTruncates' started at 2026-12-12 23:21:57.738
+Test Case 'DiagnosticsTests.testSanitizeBreadcrumbTruncates' passed (0.0 seconds)
+Test Case 'DiagnosticsTests.testSanitizeJsonSecretFields' started at 2026-12-12 23:21:57.738
+Test Case 'DiagnosticsTests.testSanitizeJsonSecretFields' passed (0.0 seconds)
+Test Case 'DiagnosticsTests.testSanitizeKeyValueAndEnvForms' started at 2026-12-12 23:21:57.738
+Test Case 'DiagnosticsTests.testSanitizeKeyValueAndEnvForms' passed (0.0 seconds)
+Test Case 'DiagnosticsTests.testSanitizeSecretSetValue' started at 2026-12-12 23:21:57.739
+Test Case 'DiagnosticsTests.testSanitizeSecretSetValue' passed (0.0 seconds)
+Test Case 'DiagnosticsTests.testSanitizeUrlTokenAndBareToken' started at 2026-12-12 23:21:57.739
+Test Case 'DiagnosticsTests.testSanitizeUrlTokenAndBareToken' passed (0.001 seconds)
+Test Case 'DiagnosticsTests.testTruncateBytesMultibyteSafe' started at 2026-12-12 23:21:57.740
+Test Case 'DiagnosticsTests.testTruncateBytesMultibyteSafe' passed (0.002 seconds)
+Test Case 'DiagnosticsTests.testUnconfiguredEndpointIsZeroBehavior' started at 2026-12-12 23:21:57.742
+Test Case 'DiagnosticsTests.testUnconfiguredEndpointIsZeroBehavior' passed (0.101 seconds)
+Test Suite 'DiagnosticsTests' passed at 2026-12-12 23:21:57.843
+	 Executed 21 tests, with 0 failures (0 unexpected) in 0.654 (0.654) seconds
+Test Suite 'DsbotClientAndSyncTests' started at 2026-12-12 23:21:57.843
+Test Case 'DsbotClientAndSyncTests.testFeedSyncAndDsbotConnectionStateMachine' started at 2026-12-12 23:21:57.843
+Test Case 'DsbotClientAndSyncTests.testFeedSyncAndDsbotConnectionStateMachine' passed (0.005 seconds)
+Test Case 'DsbotClientAndSyncTests.testHelloCapabilitiesAndVersionBanner' started at 2026-12-12 23:21:57.849
+Test Case 'DsbotClientAndSyncTests.testHelloCapabilitiesAndVersionBanner' passed (0.005 seconds)
+Test Case 'DsbotClientAndSyncTests.testResponseParsingAndErrorMapping' started at 2026-12-12 23:21:57.854
+Test Case 'DsbotClientAndSyncTests.testResponseParsingAndErrorMapping' passed (0.001 seconds)
+Test Case 'DsbotClientAndSyncTests.testSharedFixturesAreValidAndSanitized' started at 2026-12-12 23:21:57.855
+Test Case 'DsbotClientAndSyncTests.testSharedFixturesAreValidAndSanitized' passed (0.022 seconds)
+Test Case 'DsbotClientAndSyncTests.testSseParserWithFixturesAndChunks' started at 2026-12-12 23:21:57.876
+Test Case 'DsbotClientAndSyncTests.testSseParserWithFixturesAndChunks' passed (0.001 seconds)
+Test Case 'DsbotClientAndSyncTests.testSseStreamProtocolInjectionFeedsSseParser' started at 2026-12-12 23:21:57.877
+Test Case 'DsbotClientAndSyncTests.testSseStreamProtocolInjectionFeedsSseParser' passed (0.001 seconds)
+Test Case 'DsbotClientAndSyncTests.testStateAndDeltaDecodingAndMerge' started at 2026-12-12 23:21:57.878
+Test Case 'DsbotClientAndSyncTests.testStateAndDeltaDecodingAndMerge' passed (0.01 seconds)
+Test Case 'DsbotClientAndSyncTests.testTransportClientDetectsSpaFallbackAndInjectsHeaders' started at 2026-12-12 23:21:57.888
+Test Case 'DsbotClientAndSyncTests.testTransportClientDetectsSpaFallbackAndInjectsHeaders' passed (0.001 seconds)
+Test Case 'DsbotClientAndSyncTests.testUrlAndRequestBuilding' started at 2026-12-12 23:21:57.889
+Test Case 'DsbotClientAndSyncTests.testUrlAndRequestBuilding' passed (0.0 seconds)
+Test Suite 'DsbotClientAndSyncTests' passed at 2026-12-12 23:21:57.889
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.046 (0.046) seconds
+Test Suite 'DsbotSystemTests' started at 2026-12-12 23:21:57.889
+Test Case 'DsbotSystemTests.testBaselineMismatchWhenEitherVersionDiffers' started at 2026-12-12 23:21:57.890
+Test Case 'DsbotSystemTests.testBaselineMismatchWhenEitherVersionDiffers' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testBotRowEnglish' started at 2026-12-12 23:21:57.890
+Test Case 'DsbotSystemTests.testBotRowEnglish' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testBotRowStatesAndButtons' started at 2026-12-12 23:21:57.890
+Test Case 'DsbotSystemTests.testBotRowStatesAndButtons' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testDecodeDegradesMissingAndMalformedFields' started at 2026-12-12 23:21:57.890
+Test Case 'DsbotSystemTests.testDecodeDegradesMissingAndMalformedFields' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testDecodesDiagnosticsReportBody' started at 2026-12-12 23:21:57.891
+Test Case 'DsbotSystemTests.testDecodesDiagnosticsReportBody' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testDecodesRealUpdateCheckFixture' started at 2026-12-12 23:21:57.891
+Test Case 'DsbotSystemTests.testDecodesRealUpdateCheckFixture' passed (0.001 seconds)
+Test Case 'DsbotSystemTests.testDiagnosticsReportDegrades' started at 2026-12-12 23:21:57.892
+Test Case 'DsbotSystemTests.testDiagnosticsReportDegrades' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testDshRowStatesAndButtons' started at 2026-12-12 23:21:57.892
+Test Case 'DsbotSystemTests.testDshRowStatesAndButtons' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testInstallingPollsWhileEitherInstalls' started at 2026-12-12 23:21:57.892
+Test Case 'DsbotSystemTests.testInstallingPollsWhileEitherInstalls' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testRequestBodies' started at 2026-12-12 23:21:57.893
+Test Case 'DsbotSystemTests.testRequestBodies' passed (0.0 seconds)
+Test Case 'DsbotSystemTests.testStarsDecodeAndCompactText' started at 2026-12-12 23:21:57.893
+Test Case 'DsbotSystemTests.testStarsDecodeAndCompactText' passed (0.102 seconds)
+Test Suite 'DsbotSystemTests' passed at 2026-12-12 23:21:57.995
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.105 (0.105) seconds
+Test Suite 'FeedResumeTests' started at 2026-12-12 23:21:57.995
+Test Case 'FeedResumeTests.testFeedSyncBaseline047AgainstUpdateCheckFixture' started at 2026-12-12 23:21:57.995
+Test Case 'FeedResumeTests.testFeedSyncBaseline047AgainstUpdateCheckFixture' passed (0.105 seconds)
+Test Case 'FeedResumeTests.testFeedSyncConnectionOnFeedEndedRotationAndDisconnect' started at 2026-12-12 23:21:58.100
+Test Case 'FeedResumeTests.testFeedSyncConnectionOnFeedEndedRotationAndDisconnect' passed (0.001 seconds)
+Test Case 'FeedResumeTests.testFeedSyncHelloResumedDecoding' started at 2026-12-12 23:21:58.100
+Test Case 'FeedResumeTests.testFeedSyncHelloResumedDecoding' passed (0.001 seconds)
+Test Case 'FeedResumeTests.testFeedSyncResumeIdAndBackoffLifecycle' started at 2026-12-12 23:21:58.101
+Test Case 'FeedResumeTests.testFeedSyncResumeIdAndBackoffLifecycle' passed (0.0 seconds)
+Test Case 'FeedResumeTests.testFeedSyncRotationClassification' started at 2026-12-12 23:21:58.102
+Test Case 'FeedResumeTests.testFeedSyncRotationClassification' passed (0.0 seconds)
+Test Case 'FeedResumeTests.testSseParser043HalfFrameDoesNotAdvanceCursor' started at 2026-12-12 23:21:58.102
+Test Case 'FeedResumeTests.testSseParser043HalfFrameDoesNotAdvanceCursor' passed (0.0 seconds)
+Test Case 'FeedResumeTests.testSseParser043IdRotateAndDispatchCursor' started at 2026-12-12 23:21:58.103
+Test Case 'FeedResumeTests.testSseParser043IdRotateAndDispatchCursor' passed (0.0 seconds)
+Test Case 'FeedResumeTests.testSseParser043NulIgnoredEmptyIdClears' started at 2026-12-12 23:21:58.103
+Test Case 'FeedResumeTests.testSseParser043NulIgnoredEmptyIdClears' passed (0.0 seconds)
+Test Case 'FeedResumeTests.testSseParser043RealFixtureStreamChunked' started at 2026-12-12 23:21:58.103
+Test Case 'FeedResumeTests.testSseParser043RealFixtureStreamChunked' passed (0.001 seconds)
+Test Suite 'FeedResumeTests' passed at 2026-12-12 23:21:58.104
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.109 (0.109) seconds
+Test Suite 'HarnessUrlAndConfigTests' started at 2026-12-12 23:21:58.104
+Test Case 'HarnessUrlAndConfigTests.testJsonStrictNumberGrammarDeepNestingAndSurrogates' started at 2026-12-12 23:21:58.104
+Test Case 'HarnessUrlAndConfigTests.testJsonStrictNumberGrammarDeepNestingAndSurrogates' passed (0.002 seconds)
+Test Case 'HarnessUrlAndConfigTests.testNormalizeVectors' started at 2026-12-12 23:21:58.106
+Test Case 'HarnessUrlAndConfigTests.testNormalizeVectors' passed (0.001 seconds)
+Test Case 'HarnessUrlAndConfigTests.testReadConfigVectors' started at 2026-12-12 23:21:58.107
+Test Case 'HarnessUrlAndConfigTests.testReadConfigVectors' passed (0.07 seconds)
+Test Case 'HarnessUrlAndConfigTests.testRedactAndHasToken' started at 2026-12-12 23:21:58.178
+Test Case 'HarnessUrlAndConfigTests.testRedactAndHasToken' passed (0.001 seconds)
+Test Case 'HarnessUrlAndConfigTests.testSaveIsAtomicAndRoundTrips' started at 2026-12-12 23:21:58.178
+Test Case 'HarnessUrlAndConfigTests.testSaveIsAtomicAndRoundTrips' passed (0.007 seconds)
+Test Case 'HarnessUrlAndConfigTests.testSaveRejectsInvalidWithoutTouchingExisting' started at 2026-12-12 23:21:58.185
+Test Case 'HarnessUrlAndConfigTests.testSaveRejectsInvalidWithoutTouchingExisting' passed (0.004 seconds)
+Test Suite 'HarnessUrlAndConfigTests' passed at 2026-12-12 23:21:58.189
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.085 (0.085) seconds
+Test Suite 'ImBridgesTests' started at 2026-12-12 23:21:58.189
+Test Case 'ImBridgesTests.testAddValidationAndFormDefaults' started at 2026-12-12 23:21:58.189
+Test Case 'ImBridgesTests.testAddValidationAndFormDefaults' passed (0.0 seconds)
+Test Case 'ImBridgesTests.testAddablePlatformsFollowRemoteListInCatalogOrder' started at 2026-12-12 23:21:58.190
+Test Case 'ImBridgesTests.testAddablePlatformsFollowRemoteListInCatalogOrder' passed (0.001 seconds)
+Test Case 'ImBridgesTests.testDecodesConnectionsChatsAndRequests' started at 2026-12-12 23:21:58.190
+Test Case 'ImBridgesTests.testDecodesConnectionsChatsAndRequests' passed (0.0 seconds)
+Test Case 'ImBridgesTests.testGatingByImObjectPresence' started at 2026-12-12 23:21:58.191
+Test Case 'ImBridgesTests.testGatingByImObjectPresence' passed (0.0 seconds)
+Test Case 'ImBridgesTests.testLoginAnswers' started at 2026-12-12 23:21:58.191
+Test Case 'ImBridgesTests.testLoginAnswers' passed (0.0 seconds)
+Test Case 'ImBridgesTests.testRequestBodiesMatchUpstreamEndpoints' started at 2026-12-12 23:21:58.191
+Test Case 'ImBridgesTests.testRequestBodiesMatchUpstreamEndpoints' passed (0.0 seconds)
+Test Case 'ImBridgesTests.testStateTextFollowsWebStateOf' started at 2026-12-12 23:21:58.192
+Test Case 'ImBridgesTests.testStateTextFollowsWebStateOf' passed (0.0 seconds)
+Test Case 'ImBridgesTests.testTitlesChatNamesAndTargets' started at 2026-12-12 23:21:58.192
+Test Case 'ImBridgesTests.testTitlesChatNamesAndTargets' passed (0.0 seconds)
+Test Case 'ImBridgesTests.testWaitingRequestsSpanConnections' started at 2026-12-12 23:21:58.193
+Test Case 'ImBridgesTests.testWaitingRequestsSpanConnections' passed (0.0 seconds)
+Test Suite 'ImBridgesTests' passed at 2026-12-12 23:21:58.193
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'MacUpdateTests' started at 2026-12-12 23:21:58.193
+Test Case 'MacUpdateTests.testCheckOutcome' started at 2026-12-12 23:21:58.193
+Test Case 'MacUpdateTests.testCheckOutcome' passed (0.001 seconds)
+Test Case 'MacUpdateTests.testParseManifest' started at 2026-12-12 23:21:58.194
+Test Case 'MacUpdateTests.testParseManifest' passed (0.001 seconds)
+Test Case 'MacUpdateTests.testSha256Matches' started at 2026-12-12 23:21:58.194
+Test Case 'MacUpdateTests.testSha256Matches' passed (0.0 seconds)
+Test Case 'MacUpdateTests.testSourceValidation' started at 2026-12-12 23:21:58.195
+Test Case 'MacUpdateTests.testSourceValidation' passed (0.0 seconds)
+Test Case 'MacUpdateTests.testURLJoining' started at 2026-12-12 23:21:58.195
+Test Case 'MacUpdateTests.testURLJoining' passed (0.0 seconds)
+Test Suite 'MacUpdateTests' passed at 2026-12-12 23:21:58.195
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'ManageWritesTests' started at 2026-12-12 23:21:58.195
+Test Case 'ManageWritesTests.testEmptyPatchesReturnInput' started at 2026-12-12 23:21:58.195
+Test Case 'ManageWritesTests.testEmptyPatchesReturnInput' passed (0.001 seconds)
+Test Case 'ManageWritesTests.testFieldPatchAppliesAndClears' started at 2026-12-12 23:21:58.197
+Test Case 'ManageWritesTests.testFieldPatchAppliesAndClears' passed (0.0 seconds)
+Test Case 'ManageWritesTests.testInsertAppendsAndMerges' started at 2026-12-12 23:21:58.197
+Test Case 'ManageWritesTests.testInsertAppendsAndMerges' passed (0.0 seconds)
+Test Case 'ManageWritesTests.testMainBotPatch' started at 2026-12-12 23:21:58.197
+Test Case 'ManageWritesTests.testMainBotPatch' passed (0.0 seconds)
+Test Case 'ManageWritesTests.testMultiplePatchesCompose' started at 2026-12-12 23:21:58.198
+Test Case 'ManageWritesTests.testMultiplePatchesCompose' passed (0.0 seconds)
+Test Case 'ManageWritesTests.testReoverlaySurvivesNewState' started at 2026-12-12 23:21:58.198
+Test Case 'ManageWritesTests.testReoverlaySurvivesNewState' passed (0.0 seconds)
+Test Case 'ManageWritesTests.testRoomPatchApplies' started at 2026-12-12 23:21:58.199
+Test Case 'ManageWritesTests.testRoomPatchApplies' passed (0.0 seconds)
+Test Suite 'ManageWritesTests' passed at 2026-12-12 23:21:58.199
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+Test Suite 'MemoryPanelTests' started at 2026-12-12 23:21:58.199
+Test Case 'MemoryPanelTests.testAskResult' started at 2026-12-12 23:21:58.199
+Test Case 'MemoryPanelTests.testAskResult' passed (0.002 seconds)
+Test Case 'MemoryPanelTests.testBotViewFixture' started at 2026-12-12 23:21:58.201
+Test Case 'MemoryPanelTests.testBotViewFixture' passed (0.001 seconds)
+Test Case 'MemoryPanelTests.testEnabledFlag' started at 2026-12-12 23:21:58.202
+Test Case 'MemoryPanelTests.testEnabledFlag' passed (0.0 seconds)
+Test Case 'MemoryPanelTests.testEntryLimit' started at 2026-12-12 23:21:58.202
+Test Case 'MemoryPanelTests.testEntryLimit' passed (0.0 seconds)
+Test Case 'MemoryPanelTests.testHistoryFixtureAndErrors' started at 2026-12-12 23:21:58.202
+Test Case 'MemoryPanelTests.testHistoryFixtureAndErrors' passed (0.0 seconds)
+Test Case 'MemoryPanelTests.testMoveTargetsExcludeCurrent' started at 2026-12-12 23:21:58.203
+Test Case 'MemoryPanelTests.testMoveTargetsExcludeCurrent' passed (0.001 seconds)
+Test Case 'MemoryPanelTests.testRequestBodies' started at 2026-12-12 23:21:58.203
+Test Case 'MemoryPanelTests.testRequestBodies' passed (0.001 seconds)
+Test Case 'MemoryPanelTests.testRoomViewEmptyAndMalformed' started at 2026-12-12 23:21:58.205
+Test Case 'MemoryPanelTests.testRoomViewEmptyAndMalformed' passed (0.001 seconds)
+Test Case 'MemoryPanelTests.testSameIdAcrossScopes' started at 2026-12-12 23:21:58.205
+Test Case 'MemoryPanelTests.testSameIdAcrossScopes' passed (0.0 seconds)
+Test Suite 'MemoryPanelTests' passed at 2026-12-12 23:21:58.206
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
+Test Suite 'ModelProvidersTests' started at 2026-12-12 23:21:58.206
+Test Case 'ModelProvidersTests.testBotModelBatch' started at 2026-12-12 23:21:58.206
+Test Case 'ModelProvidersTests.testBotModelBatch' passed (0.0 seconds)
+Test Case 'ModelProvidersTests.testCustomProviderValidationAndModels' started at 2026-12-12 23:21:58.206
+Test Case 'ModelProvidersTests.testCustomProviderValidationAndModels' passed (0.001 seconds)
+Test Case 'ModelProvidersTests.testDecodesProvidersAddableProtocolsRevision' started at 2026-12-12 23:21:58.207
+Test Case 'ModelProvidersTests.testDecodesProvidersAddableProtocolsRevision' passed (0.001 seconds)
+Test Case 'ModelProvidersTests.testDraftAndAffectedBotsSkipLocalAgents' started at 2026-12-12 23:21:58.208
+Test Case 'ModelProvidersTests.testDraftAndAffectedBotsSkipLocalAgents' passed (0.001 seconds)
+Test Case 'ModelProvidersTests.testKeyTextHintAndUsers' started at 2026-12-12 23:21:58.209
+Test Case 'ModelProvidersTests.testKeyTextHintAndUsers' passed (0.001 seconds)
+Test Case 'ModelProvidersTests.testKeyValidationMirrorsCheckKey' started at 2026-12-12 23:21:58.210
+Test Case 'ModelProvidersTests.testKeyValidationMirrorsCheckKey' passed (0.001 seconds)
+Test Case 'ModelProvidersTests.testLocalRoutesFollowUpstreamBadgeOf' started at 2026-12-12 23:21:58.210
+Test Case 'ModelProvidersTests.testLocalRoutesFollowUpstreamBadgeOf' passed (0.004 seconds)
+Test Case 'ModelProvidersTests.testRequestBodiesMatchUpstreamEndpoints' started at 2026-12-12 23:21:58.214
+Test Case 'ModelProvidersTests.testRequestBodiesMatchUpstreamEndpoints' passed (0.101 seconds)
+Test Suite 'ModelProvidersTests' passed at 2026-12-12 23:21:58.315
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.109 (0.109) seconds
+Test Suite 'PendingDockTests' started at 2026-12-12 23:21:58.315
+Test Case 'PendingDockTests.testAnswerableFalseOtherSessionsAndSettledAreExcluded' started at 2026-12-12 23:21:58.315
+Test Case 'PendingDockTests.testAnswerableFalseOtherSessionsAndSettledAreExcluded' passed (0.001 seconds)
+Test Case 'PendingDockTests.testAnsweredIdsExcludedAndEmptyState' started at 2026-12-12 23:21:58.316
+Test Case 'PendingDockTests.testAnsweredIdsExcludedAndEmptyState' passed (0.001 seconds)
+Test Case 'PendingDockTests.testDecodeRejectsMalformed' started at 2026-12-12 23:21:58.317
+Test Case 'PendingDockTests.testDecodeRejectsMalformed' passed (0.001 seconds)
+Test Case 'PendingDockTests.testGroupChatCollectsRoomApprovalsAndMemberSessionQuestions' started at 2026-12-12 23:21:58.318
+Test Case 'PendingDockTests.testGroupChatCollectsRoomApprovalsAndMemberSessionQuestions' passed (0.001 seconds)
+Test Case 'PendingDockTests.testHandoffNeedsCallIdAndEachHandoffHasItsOwnId' started at 2026-12-12 23:21:58.319
+Test Case 'PendingDockTests.testHandoffNeedsCallIdAndEachHandoffHasItsOwnId' passed (0.001 seconds)
+Test Case 'PendingDockTests.testLearningLinesSkillAndAgents' started at 2026-12-12 23:21:58.320
+Test Case 'PendingDockTests.testLearningLinesSkillAndAgents' passed (0.001 seconds)
+Test Case 'PendingDockTests.testLineDiffCasesAndFold' started at 2026-12-12 23:21:58.321
+Test Case 'PendingDockTests.testLineDiffCasesAndFold' passed (0.001 seconds)
+Test Case 'PendingDockTests.testPrivateChatCollectsAllKindsInPriorityOrder' started at 2026-12-12 23:21:58.322
+Test Case 'PendingDockTests.testPrivateChatCollectsAllKindsInPriorityOrder' passed (0.002 seconds)
+Test Case 'PendingDockTests.testRequestBodiesMatchUpstream' started at 2026-12-12 23:21:58.325
+Test Case 'PendingDockTests.testRequestBodiesMatchUpstream' passed (0.1 seconds)
+Test Suite 'PendingDockTests' passed at 2026-12-12 23:21:58.425
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.11 (0.11) seconds
+Test Suite 'RoomChatMergeTests' started at 2026-12-12 23:21:58.425
+Test Case 'RoomChatMergeTests.testMergeEarlierPutsOldPageFirstAndDedups' started at 2026-12-12 23:21:58.425
+Test Case 'RoomChatMergeTests.testMergeEarlierPutsOldPageFirstAndDedups' passed (0.001 seconds)
+Test Case 'RoomChatMergeTests.testRawKeyDistinguishesTurnsAndFallsBackToText' started at 2026-12-12 23:21:58.426
+Test Case 'RoomChatMergeTests.testRawKeyDistinguishesTurnsAndFallsBackToText' passed (0.003 seconds)
+Test Case 'RoomChatMergeTests.testReloadingAppendsItemsThatArrivedSince' started at 2026-12-12 23:21:58.429
+Test Case 'RoomChatMergeTests.testReloadingAppendsItemsThatArrivedSince' passed (0.001 seconds)
+Test Case 'RoomChatMergeTests.testReloadingFallsBackToThePageWhenItNoLongerJoins' started at 2026-12-12 23:21:58.430
+Test Case 'RoomChatMergeTests.testReloadingFallsBackToThePageWhenItNoLongerJoins' passed (0.0 seconds)
+Test Case 'RoomChatMergeTests.testReloadingKeepsEarlierPagesWhenNothingChanged' started at 2026-12-12 23:21:58.430
+Test Case 'RoomChatMergeTests.testReloadingKeepsEarlierPagesWhenNothingChanged' passed (0.0 seconds)
+Test Case 'RoomChatMergeTests.testReloadingKeepsItemsThatRolledOutOfTheLatestPage' started at 2026-12-12 23:21:58.431
+Test Case 'RoomChatMergeTests.testReloadingKeepsItemsThatRolledOutOfTheLatestPage' passed (0.0 seconds)
+Test Suite 'RoomChatMergeTests' passed at 2026-12-12 23:21:58.431
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+Test Suite 'RoomChatPayloadTests' started at 2026-12-12 23:21:58.431
+Test Case 'RoomChatPayloadTests.testStopMemberWorkCarriesRoomIdAndBotId' started at 2026-12-12 23:21:58.431
+Test Case 'RoomChatPayloadTests.testStopMemberWorkCarriesRoomIdAndBotId' passed (0.1 seconds)
+Test Case 'RoomChatPayloadTests.testStopMemberWorkEscapesQuotesAndBackslashes' started at 2026-12-12 23:21:58.532
+Test Case 'RoomChatPayloadTests.testStopMemberWorkEscapesQuotesAndBackslashes' passed (0.0 seconds)
+Test Suite 'RoomChatPayloadTests' passed at 2026-12-12 23:21:58.532
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.101 (0.101) seconds
+Test Suite 'SchedulesTests' started at 2026-12-12 23:21:58.532
+Test Case 'SchedulesTests.testCreateValidationMirrorsTaskForm' started at 2026-12-12 23:21:58.532
+Test Case 'SchedulesTests.testCreateValidationMirrorsTaskForm' passed (0.003 seconds)
+Test Case 'SchedulesTests.testDecodesTasksAndFlags' started at 2026-12-12 23:21:58.535
+Test Case 'SchedulesTests.testDecodesTasksAndFlags' passed (0.002 seconds)
+Test Case 'SchedulesTests.testGroupsFollowBotsThenRoomsOrder' started at 2026-12-12 23:21:58.536
+Test Case 'SchedulesTests.testGroupsFollowBotsThenRoomsOrder' passed (0.001 seconds)
+Test Case 'SchedulesTests.testNextTextAndPausability' started at 2026-12-12 23:21:58.537
+Test Case 'SchedulesTests.testNextTextAndPausability' passed (0.01 seconds)
+Test Case 'SchedulesTests.testRequestBodiesMatchUpstreamEndpoints' started at 2026-12-12 23:21:58.547
+Test Case 'SchedulesTests.testRequestBodiesMatchUpstreamEndpoints' passed (0.001 seconds)
+Test Case 'SchedulesTests.testTimingTextFollowsWebTimingText' started at 2026-12-12 23:21:58.549
+Test Case 'SchedulesTests.testTimingTextFollowsWebTimingText' passed (0.004 seconds)
+Test Suite 'SchedulesTests' passed at 2026-12-12 23:21:58.553
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.021 (0.021) seconds
+Test Suite 'SecretsConnectorTests' started at 2026-12-12 23:21:58.553
+Test Case 'SecretsConnectorTests.testConnectorAddValidationAndRequests' started at 2026-12-12 23:21:58.553
+Test Case 'SecretsConnectorTests.testConnectorAddValidationAndRequests' passed (0.004 seconds)
+Test Case 'SecretsConnectorTests.testConnectorDecodeAndGating' started at 2026-12-12 23:21:58.557
+Test Case 'SecretsConnectorTests.testConnectorDecodeAndGating' passed (0.002 seconds)
+Test Case 'SecretsConnectorTests.testConnectorSectionsAndBotRows' started at 2026-12-12 23:21:58.559
+Test Case 'SecretsConnectorTests.testConnectorSectionsAndBotRows' passed (0.001 seconds)
+Test Case 'SecretsConnectorTests.testConnectorStatusTextAndActions' started at 2026-12-12 23:21:58.560
+Test Case 'SecretsConnectorTests.testConnectorStatusTextAndActions' passed (0.001 seconds)
+Test Case 'SecretsConnectorTests.testMailAddValidationAndRequests' started at 2026-12-12 23:21:58.561
+Test Case 'SecretsConnectorTests.testMailAddValidationAndRequests' passed (0.001 seconds)
+Test Case 'SecretsConnectorTests.testMailDecodeSummaryAndGuides' started at 2026-12-12 23:21:58.562
+Test Case 'SecretsConnectorTests.testMailDecodeSummaryAndGuides' passed (0.001 seconds)
+Test Case 'SecretsConnectorTests.testMailSendCardsAndRules' started at 2026-12-12 23:21:58.562
+Test Case 'SecretsConnectorTests.testMailSendCardsAndRules' passed (0.003 seconds)
+Test Case 'SecretsConnectorTests.testSecretsDecodeAndGating' started at 2026-12-12 23:21:58.565
+Test Case 'SecretsConnectorTests.testSecretsDecodeAndGating' passed (0.001 seconds)
+Test Case 'SecretsConnectorTests.testSecretsMetaLine' started at 2026-12-12 23:21:58.566
+Test Case 'SecretsConnectorTests.testSecretsMetaLine' passed (0.001 seconds)
+Test Case 'SecretsConnectorTests.testSecretsNormalizeAndValidate' started at 2026-12-12 23:21:58.567
+Test Case 'SecretsConnectorTests.testSecretsNormalizeAndValidate' passed (0.002 seconds)
+Test Case 'SecretsConnectorTests.testSecretsRequestBodies' started at 2026-12-12 23:21:58.569
+Test Case 'SecretsConnectorTests.testSecretsRequestBodies' passed (0.001 seconds)
+Test Suite 'SecretsConnectorTests' passed at 2026-12-12 23:21:58.569
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.016 (0.016) seconds
+Test Suite 'SessionControllerFeedResumeTests' started at 2026-12-12 23:21:58.569
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerControlCharacterCursorNotSent' started at 2026-12-12 23:21:58.569
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerControlCharacterCursorNotSent' passed (0.024 seconds)
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerDisconnectBackoffAndUnresumedReload' started at 2026-12-12 23:21:58.594
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerDisconnectBackoffAndUnresumedReload' passed (0.019 seconds)
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerEofDoesNotFlushHalfFrame' started at 2026-12-12 23:21:58.613
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerEofDoesNotFlushHalfFrame' passed (0.019 seconds)
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerNewCycleClearsCursorAndDropsStaleFrames' started at 2026-12-12 23:21:58.632
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerNewCycleClearsCursorAndDropsStaleFrames' passed (0.237 seconds)
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerRotationResumesWithLastEventIdAndSkipsChatReload' started at 2026-12-12 23:21:58.869
+Test Case 'SessionControllerFeedResumeTests.testSessionControllerRotationResumesWithLastEventIdAndSkipsChatReload' passed (0.018 seconds)
+Test Suite 'SessionControllerFeedResumeTests' passed at 2026-12-12 23:21:58.887
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.318 (0.318) seconds
+Test Suite 'SessionTransportTests' started at 2026-12-12 23:21:58.888
+Test Case 'SessionTransportTests.testCanonicalOriginAndHostHeader' started at 2026-12-12 23:21:58.888
+Test Case 'SessionTransportTests.testCanonicalOriginAndHostHeader' passed (0.0 seconds)
+Test Case 'SessionTransportTests.testController401RetryOnceMissingCookieReauthAnd403' started at 2026-12-12 23:21:58.888
+Test Case 'SessionTransportTests.testController401RetryOnceMissingCookieReauthAnd403' passed (0.081 seconds)
+Test Case 'SessionTransportTests.testControllerErrorPageRetryRecovery' started at 2026-12-12 23:21:58.969
+Test Case 'SessionTransportTests.testControllerErrorPageRetryRecovery' passed (0.029 seconds)
+Test Case 'SessionTransportTests.testControllerFeedBackoffReconnectAndSleepWakeCatchup' started at 2026-12-12 23:21:58.998
+Test Case 'SessionTransportTests.testControllerFeedBackoffReconnectAndSleepWakeCatchup' passed (0.041 seconds)
+Test Case 'SessionTransportTests.testControllerFirstTokenEstablishRestartAndNoTokenLeak' started at 2026-12-12 23:21:59.039
+Test Case 'SessionTransportTests.testControllerFirstTokenEstablishRestartAndNoTokenLeak' passed (0.033 seconds)
+Test Case 'SessionTransportTests.testControllerVersionBannerAndDismiss' started at 2026-12-12 23:21:59.072
+Test Case 'SessionTransportTests.testControllerVersionBannerAndDismiss' passed (0.02 seconds)
+Test Case 'SessionTransportTests.testHttpLocationRfc3986Resolution' started at 2026-12-12 23:21:59.092
+Test Case 'SessionTransportTests.testHttpLocationRfc3986Resolution' passed (0.001 seconds)
+Test Case 'SessionTransportTests.testNetErrorClassifierAndTailnetHints' started at 2026-12-12 23:21:59.092
+Test Case 'SessionTransportTests.testNetErrorClassifierAndTailnetHints' passed (0.004 seconds)
+Test Case 'SessionTransportTests.testOriginScopedTransportStripsCrossSiteHeadersAndBlocksCrossOrigin' started at 2026-12-12 23:21:59.097
+Test Case 'SessionTransportTests.testOriginScopedTransportStripsCrossSiteHeadersAndBlocksCrossOrigin' passed (0.009 seconds)
+Test Case 'SessionTransportTests.testSessionCookieStore0600PermissionsOriginIsolationAndRedaction' started at 2026-12-12 23:21:59.105
+Test Case 'SessionTransportTests.testSessionCookieStore0600PermissionsOriginIsolationAndRedaction' passed (0.006 seconds)
+Test Case 'SessionTransportTests.testSessionEstablishSingleUseSameOriginRedirectAndCrossOriginBlock' started at 2026-12-12 23:21:59.112
+Test Case 'SessionTransportTests.testSessionEstablishSingleUseSameOriginRedirectAndCrossOriginBlock' passed (0.007 seconds)
+Test Suite 'SessionTransportTests' passed at 2026-12-12 23:21:59.118
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.231 (0.231) seconds
+Test Suite 'SettingsCompat043Tests' started at 2026-12-12 23:21:59.119
+Test Case 'SettingsCompat043Tests.testModelProvidersAdoptAndEntriesToSave' started at 2026-12-12 23:21:59.119
+Test Case 'SettingsCompat043Tests.testModelProvidersAdoptAndEntriesToSave' passed (0.001 seconds)
+Test Case 'SettingsCompat043Tests.testModelProvidersDecodeDetailFixture' started at 2026-12-12 23:21:59.120
+Test Case 'SettingsCompat043Tests.testModelProvidersDecodeDetailFixture' passed (0.0 seconds)
+Test Case 'SettingsCompat043Tests.testModelProvidersDetailUnsupportedAndDraftFromDetail' started at 2026-12-12 23:21:59.120
+Test Case 'SettingsCompat043Tests.testModelProvidersDetailUnsupportedAndDraftFromDetail' passed (0.0 seconds)
+Test Case 'SettingsCompat043Tests.testModelProvidersIsLocalProfileRoutes' started at 2026-12-12 23:21:59.121
+Test Case 'SettingsCompat043Tests.testModelProvidersIsLocalProfileRoutes' passed (0.0 seconds)
+Test Case 'SettingsCompat043Tests.testModelProvidersKeptEntriesBranches' started at 2026-12-12 23:21:59.121
+Test Case 'SettingsCompat043Tests.testModelProvidersKeptEntriesBranches' passed (0.0 seconds)
+Test Case 'SettingsCompat043Tests.testSecretsSettingsDockSecretDelivery' started at 2026-12-12 23:21:59.121
+Test Case 'SettingsCompat043Tests.testSecretsSettingsDockSecretDelivery' passed (0.004 seconds)
+Test Case 'SettingsCompat043Tests.testSecretsSettingsExternalEntriesFixture' started at 2026-12-12 23:21:59.126
+Test Case 'SettingsCompat043Tests.testSecretsSettingsExternalEntriesFixture' passed (0.001 seconds)
+Test Suite 'SettingsCompat043Tests' passed at 2026-12-12 23:21:59.127
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.008 (0.008) seconds
+Test Suite 'SetupCheckAndSessionTests' started at 2026-12-12 23:21:59.127
+Test Case 'SetupCheckAndSessionTests.testSessionAuthWithRealFixtureAndHistory' started at 2026-12-12 23:21:59.127
+Test Case 'SetupCheckAndSessionTests.testSessionAuthWithRealFixtureAndHistory' passed (0.0 seconds)
+Test Case 'SetupCheckAndSessionTests.testSessionCookiesParsingAndRoundTrip' started at 2026-12-12 23:21:59.127
+Test Case 'SetupCheckAndSessionTests.testSessionCookiesParsingAndRoundTrip' passed (0.0 seconds)
+Test Case 'SetupCheckAndSessionTests.testSetupCheckInvalidUrlStopsBeforeProbe' started at 2026-12-12 23:21:59.128
+Test Case 'SetupCheckAndSessionTests.testSetupCheckInvalidUrlStopsBeforeProbe' passed (0.0 seconds)
+Test Case 'SetupCheckAndSessionTests.testSetupCheckTailnetHints' started at 2026-12-12 23:21:59.128
+Test Case 'SetupCheckAndSessionTests.testSetupCheckTailnetHints' passed (0.0 seconds)
+Test Case 'SetupCheckAndSessionTests.testSetupCheckVerifyPassesCleanUrlAndPropagatesUnreachable' started at 2026-12-12 23:21:59.128
+Test Case 'SetupCheckAndSessionTests.testSetupCheckVerifyPassesCleanUrlAndPropagatesUnreachable' passed (0.001 seconds)
+Test Suite 'SetupCheckAndSessionTests' passed at 2026-12-12 23:21:59.129
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'SetupSettingsMigrationTests' started at 2026-12-12 23:21:59.129
+Test Case 'SetupSettingsMigrationTests.testControllerElectronMigrationReauthAndSetupWriteFailure' started at 2026-12-12 23:21:59.129
+Test Case 'SetupSettingsMigrationTests.testControllerElectronMigrationReauthAndSetupWriteFailure' passed (0.06 seconds)
+Test Case 'SetupSettingsMigrationTests.testControllerSaveSettingsUrlPaths' started at 2026-12-12 23:21:59.189
+Test Case 'SetupSettingsMigrationTests.testControllerSaveSettingsUrlPaths' passed (0.1 seconds)
+Test Case 'SetupSettingsMigrationTests.testDiagnosticsEndpointValidationAndStoreRoundTrip' started at 2026-12-12 23:21:59.288
+Test Case 'SetupSettingsMigrationTests.testDiagnosticsEndpointValidationAndStoreRoundTrip' passed (0.008 seconds)
+Test Case 'SetupSettingsMigrationTests.testElectronConfigMigratorFallbackAndCorruptGuards' started at 2026-12-12 23:21:59.296
+Test Case 'SetupSettingsMigrationTests.testElectronConfigMigratorFallbackAndCorruptGuards' passed (0.031 seconds)
+Test Case 'SetupSettingsMigrationTests.testElectronConfigMigratorReadOnlyPriorityAndGuards' started at 2026-12-12 23:21:59.327
+Test Case 'SetupSettingsMigrationTests.testElectronConfigMigratorReadOnlyPriorityAndGuards' passed (0.031 seconds)
+Test Case 'SetupSettingsMigrationTests.testFirstRunSubmitProbeFailureStaysOnSetupWithoutToken' started at 2026-12-12 23:21:59.358
+Test Case 'SetupSettingsMigrationTests.testFirstRunSubmitProbeFailureStaysOnSetupWithoutToken' passed (0.001 seconds)
+Test Suite 'SetupSettingsMigrationTests' passed at 2026-12-12 23:21:59.359
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.229 (0.229) seconds
+Test Suite 'TeamPrefsTests' started at 2026-12-12 23:21:59.359
+Test Case 'TeamPrefsTests.testAccentInkFollowsWeb' started at 2026-12-12 23:21:59.359
+Test Case 'TeamPrefsTests.testAccentInkFollowsWeb' passed (0.003 seconds)
+Test Case 'TeamPrefsTests.testAccentNames' started at 2026-12-12 23:21:59.362
+Test Case 'TeamPrefsTests.testAccentNames' passed (0.0 seconds)
+Test Case 'TeamPrefsTests.testAdvancedDecodeAndDegrade' started at 2026-12-12 23:21:59.362
+Test Case 'TeamPrefsTests.testAdvancedDecodeAndDegrade' passed (0.0 seconds)
+Test Case 'TeamPrefsTests.testAdvancedNumberValidationAndLabels' started at 2026-12-12 23:21:59.362
+Test Case 'TeamPrefsTests.testAdvancedNumberValidationAndLabels' passed (0.0 seconds)
+Test Case 'TeamPrefsTests.testDefaultsAndOddValues' started at 2026-12-12 23:21:59.363
+Test Case 'TeamPrefsTests.testDefaultsAndOddValues' passed (0.0 seconds)
+Test Case 'TeamPrefsTests.testEveryThemeMatchesWeb' started at 2026-12-12 23:21:59.363
+Test Case 'TeamPrefsTests.testEveryThemeMatchesWeb' passed (0.0 seconds)
+Test Case 'TeamPrefsTests.testPalettes' started at 2026-12-12 23:21:59.363
+Test Case 'TeamPrefsTests.testPalettes' passed (0.0 seconds)
+Test Case 'TeamPrefsTests.testRealPrefs' started at 2026-12-12 23:21:59.363
+Test Case 'TeamPrefsTests.testRealPrefs' passed (0.006 seconds)
+Test Case 'TeamPrefsTests.testRequestBodies' started at 2026-12-12 23:21:59.370
+Test Case 'TeamPrefsTests.testRequestBodies' passed (0.0 seconds)
+Test Suite 'TeamPrefsTests' passed at 2026-12-12 23:21:59.370
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.011 (0.011) seconds
+Test Suite 'TeamRoomSideStatsTests' started at 2026-12-12 23:21:59.370
+Test Case 'TeamRoomSideStatsTests.testRoomChatWithRealFixtureAndRoundEvents' started at 2026-12-12 23:21:59.370
+Test Case 'TeamRoomSideStatsTests.testRoomChatWithRealFixtureAndRoundEvents' passed (0.002 seconds)
+Test Case 'TeamRoomSideStatsTests.testSideChatAndBotStatsText' started at 2026-12-12 23:21:59.373
+Test Case 'TeamRoomSideStatsTests.testSideChatAndBotStatsText' passed (0.001 seconds)
+Test Case 'TeamRoomSideStatsTests.testTeamHomeWithRealStateAndSorting' started at 2026-12-12 23:21:59.374
+Test Case 'TeamRoomSideStatsTests.testTeamHomeWithRealStateAndSorting' passed (0.007 seconds)
+Test Case 'TeamRoomSideStatsTests.testWorkPhraseI18nAndTeamPreview' started at 2026-12-12 23:21:59.381
+Test Case 'TeamRoomSideStatsTests.testWorkPhraseI18nAndTeamPreview' passed (0.005 seconds)
+Test Suite 'TeamRoomSideStatsTests' passed at 2026-12-12 23:21:59.386
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.016 (0.016) seconds
+Test Suite 'TeamSidebarNoticesTests' started at 2026-12-12 23:21:59.386
+Test Case 'TeamSidebarNoticesTests.testControllerBootChangeRefetchesStateWithoutBanner' started at 2026-12-12 23:21:59.386
+Test Case 'TeamSidebarNoticesTests.testControllerBootChangeRefetchesStateWithoutBanner' passed (0.033 seconds)
+Test Case 'TeamSidebarNoticesTests.testControllerNoticeDisabledAndLegacyCapability' started at 2026-12-12 23:21:59.420
+Test Case 'TeamSidebarNoticesTests.testControllerNoticeDisabledAndLegacyCapability' passed (0.644 seconds)
+Test Case 'TeamSidebarNoticesTests.testControllerPublishesTeamAndNotices' started at 2026-12-12 23:22:00.063
+Test Case 'TeamSidebarNoticesTests.testControllerPublishesTeamAndNotices' passed (0.35 seconds)
+Test Case 'TeamSidebarNoticesTests.testCursorBatchResetOrForeignBootRefetches' started at 2026-12-12 23:22:00.413
+Test Case 'TeamSidebarNoticesTests.testCursorBatchResetOrForeignBootRefetches' passed (0.001 seconds)
+Test Case 'TeamSidebarNoticesTests.testCursorBootChangeResetsWithoutRepeat' started at 2026-12-12 23:22:00.414
+Test Case 'TeamSidebarNoticesTests.testCursorBootChangeResetsWithoutRepeat' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testCursorFirstHelloAdoptsCursorWithoutBackfill' started at 2026-12-12 23:22:00.414
+Test Case 'TeamSidebarNoticesTests.testCursorFirstHelloAdoptsCursorWithoutBackfill' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testCursorHelloWithoutBootAfterBootIsReset' started at 2026-12-12 23:22:00.415
+Test Case 'TeamSidebarNoticesTests.testCursorHelloWithoutBootAfterBootIsReset' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testCursorLiveDuplicatesAndOutOfOrderDropped' started at 2026-12-12 23:22:00.415
+Test Case 'TeamSidebarNoticesTests.testCursorLiveDuplicatesAndOutOfOrderDropped' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testCursorLiveNoticeDuringFillMakesOlderBatchItemsStale' started at 2026-12-12 23:22:00.415
+Test Case 'TeamSidebarNoticesTests.testCursorLiveNoticeDuringFillMakesOlderBatchItemsStale' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testCursorSameBootReconnectFills' started at 2026-12-12 23:22:00.415
+Test Case 'TeamSidebarNoticesTests.testCursorSameBootReconnectFills' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testNativePrefsDecodeDefaultsAndRoundTrip' started at 2026-12-12 23:22:00.416
+Test Case 'TeamSidebarNoticesTests.testNativePrefsDecodeDefaultsAndRoundTrip' passed (0.007 seconds)
+Test Case 'TeamSidebarNoticesTests.testNoticesBannerTextAndTarget' started at 2026-12-12 23:22:00.423
+Test Case 'TeamSidebarNoticesTests.testNoticesBannerTextAndTarget' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testNoticesDecodeRejectsMissingFields' started at 2026-12-12 23:22:00.423
+Test Case 'TeamSidebarNoticesTests.testNoticesDecodeRejectsMissingFields' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testNoticesDecodesRealBatchAndReset' started at 2026-12-12 23:22:00.423
+Test Case 'TeamSidebarNoticesTests.testNoticesDecodesRealBatchAndReset' passed (0.001 seconds)
+Test Case 'TeamSidebarNoticesTests.testNoticesDecodesRealFeedNoticeEvent' started at 2026-12-12 23:22:00.424
+Test Case 'TeamSidebarNoticesTests.testNoticesDecodesRealFeedNoticeEvent' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testNoticesGroupFormsSourceFromTitle' started at 2026-12-12 23:22:00.424
+Test Case 'TeamSidebarNoticesTests.testNoticesGroupFormsSourceFromTitle' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testNoticesKindWhitelist' started at 2026-12-12 23:22:00.425
+Test Case 'TeamSidebarNoticesTests.testNoticesKindWhitelist' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testNoticesPickBannerSkipsCurrentChatAndHiddenKinds' started at 2026-12-12 23:22:00.425
+Test Case 'TeamSidebarNoticesTests.testNoticesPickBannerSkipsCurrentChatAndHiddenKinds' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testReadStateEncodeDecodeRoundTripAndTolerance' started at 2026-12-12 23:22:00.425
+Test Case 'TeamSidebarNoticesTests.testReadStateEncodeDecodeRoundTripAndTolerance' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testReadStateHostKey' started at 2026-12-12 23:22:00.426
+Test Case 'TeamSidebarNoticesTests.testReadStateHostKey' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testReadStateMarkOnlyMovesForward' started at 2026-12-12 23:22:00.426
+Test Case 'TeamSidebarNoticesTests.testReadStateMarkOnlyMovesForward' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testReadStateMergeTakesMaxPerEntry' started at 2026-12-12 23:22:00.426
+Test Case 'TeamSidebarNoticesTests.testReadStateMergeTakesMaxPerEntry' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testReadStateReadAtUsesNewestOnlyForTheSameChat' started at 2026-12-12 23:22:00.426
+Test Case 'TeamSidebarNoticesTests.testReadStateReadAtUsesNewestOnlyForTheSameChat' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testReadStateSeedOnlyForUnknownHost' started at 2026-12-12 23:22:00.426
+Test Case 'TeamSidebarNoticesTests.testReadStateSeedOnlyForUnknownHost' passed (0.0 seconds)
+Test Case 'TeamSidebarNoticesTests.testReadStateStoreRoundTripAndTolerance' started at 2026-12-12 23:22:00.427
+Test Case 'TeamSidebarNoticesTests.testReadStateStoreRoundTripAndTolerance' passed (0.024 seconds)
+Test Case 'TeamSidebarNoticesTests.testReadStateUnreadNeedsNewerActivityAndNotOpen' started at 2026-12-12 23:22:00.450
+Test Case 'TeamSidebarNoticesTests.testReadStateUnreadNeedsNewerActivityAndNotOpen' passed (0.003 seconds)
+Test Suite 'TeamSidebarNoticesTests' passed at 2026-12-12 23:22:00.453
+	 Executed 26 tests, with 0 failures (0 unexpected) in 1.066 (1.066) seconds
+Test Suite 'UsageTests' started at 2026-12-12 23:22:00.453
+Test Case 'UsageTests.testByBotSeriesTopSevenMoreAndRest' started at 2026-12-12 23:22:00.453
+Test Case 'UsageTests.testByBotSeriesTopSevenMoreAndRest' passed (0.055 seconds)
+Test Case 'UsageTests.testByModelSeriesTopSevenAndMore' started at 2026-12-12 23:22:00.508
+Test Case 'UsageTests.testByModelSeriesTopSevenAndMore' passed (0.059 seconds)
+Test Case 'UsageTests.testChineseTexts' started at 2026-12-12 23:22:00.567
+Test Case 'UsageTests.testChineseTexts' passed (0.008 seconds)
+Test Case 'UsageTests.testEmptyRangeChangeNilAndText' started at 2026-12-12 23:22:00.575
+Test Case 'UsageTests.testEmptyRangeChangeNilAndText' passed (0.04 seconds)
+Test Case 'UsageTests.testEnglishTexts' started at 2026-12-12 23:22:00.615
+Test Case 'UsageTests.testEnglishTexts' passed (0.001 seconds)
+Test Case 'UsageTests.testFocusSingleSeriesAndShare' started at 2026-12-12 23:22:00.615
+Test Case 'UsageTests.testFocusSingleSeriesAndShare' passed (0.095 seconds)
+Test Case 'UsageTests.testHeatMapWeeksPeakAndFilter' started at 2026-12-12 23:22:00.710
+Test Case 'UsageTests.testHeatMapWeeksPeakAndFilter' passed (0.149 seconds)
+Test Case 'UsageTests.testMalformedRowsSkippedAndCountsClamped' started at 2026-12-12 23:22:00.859
+Test Case 'UsageTests.testMalformedRowsSkippedAndCountsClamped' passed (0.101 seconds)
+Test Case 'UsageTests.testOldestDay' started at 2026-12-12 23:22:00.961
+Test Case 'UsageTests.testOldestDay' passed (0.041 seconds)
+Test Case 'UsageTests.testOwnerAndModelNames' started at 2026-12-12 23:22:01.002
+Test Case 'UsageTests.testOwnerAndModelNames' passed (0.005 seconds)
+Test Case 'UsageTests.testPollDelayAndTicks' started at 2026-12-12 23:22:01.007
+Test Case 'UsageTests.testPollDelayAndTicks' passed (0.005 seconds)
+Test Case 'UsageTests.testPresetWindowAdjoinsAndEndsAtNow' started at 2026-12-12 23:22:01.012
+Test Case 'UsageTests.testPresetWindowAdjoinsAndEndsAtNow' passed (0.014 seconds)
+Test Case 'UsageTests.testRanksByLifetimeTotals' started at 2026-12-12 23:22:01.026
+Test Case 'UsageTests.testRanksByLifetimeTotals' passed (0.049 seconds)
+Test Case 'UsageTests.testRealFixtureDecode' started at 2026-12-12 23:22:01.075
+Test Case 'UsageTests.testRealFixtureDecode' passed (0.001 seconds)
+Test Case 'UsageTests.testRealFixtureMatchesWebAlgorithm' started at 2026-12-12 23:22:01.077
+Test Case 'UsageTests.testRealFixtureMatchesWebAlgorithm' passed (0.259 seconds)
+Test Case 'UsageTests.testRequestBodiesCarryTimeZone' started at 2026-12-12 23:22:01.336
+Test Case 'UsageTests.testRequestBodiesCarryTimeZone' passed (0.0 seconds)
+Test Case 'UsageTests.testSpanFixtureMatchesWebAlgorithm' started at 2026-12-12 23:22:01.336
+Test Case 'UsageTests.testSpanFixtureMatchesWebAlgorithm' passed (0.624 seconds)
+Test Case 'UsageTests.testSpanPicksUnitAndSwapsEnds' started at 2026-12-12 23:22:01.960
+Test Case 'UsageTests.testSpanPicksUnitAndSwapsEnds' passed (0.017 seconds)
+Test Case 'UsageTests.testSummaryDecodeAndHitRate' started at 2026-12-12 23:22:01.977
+Test Case 'UsageTests.testSummaryDecodeAndHitRate' passed (0.001 seconds)
+Test Suite 'UsageTests' passed at 2026-12-12 23:22:01.978
+	 Executed 19 tests, with 0 failures (0 unexpected) in 1.524 (1.524) seconds
+Test Suite 'VersionSpecTests' started at 2026-12-12 23:22:01.978
+Test Case 'VersionSpecTests.testAppIdentityMatchesCanonicalConstants' started at 2026-12-12 23:22:01.978
+Test Case 'VersionSpecTests.testAppIdentityMatchesCanonicalConstants' passed (0.0 seconds)
+Test Case 'VersionSpecTests.testParseRejectsInvalidFormats' started at 2026-12-12 23:22:01.978
+Test Case 'VersionSpecTests.testParseRejectsInvalidFormats' passed (0.0 seconds)
+Test Case 'VersionSpecTests.testParseValidVersionsAndVersionCode' started at 2026-12-12 23:22:01.979
+Test Case 'VersionSpecTests.testParseValidVersionsAndVersionCode' passed (0.0 seconds)
+Test Case 'VersionSpecTests.testRepoRootPackageJsonMatchesSingleSourceContract' started at 2026-12-12 23:22:01.979
+Test Case 'VersionSpecTests.testRepoRootPackageJsonMatchesSingleSourceContract' passed (0.001 seconds)
+Test Case 'VersionSpecTests.testVersionFromPackageJsonRejectsMalformedOrMissing' started at 2026-12-12 23:22:01.980
+Test Case 'VersionSpecTests.testVersionFromPackageJsonRejectsMalformedOrMissing' passed (0.0 seconds)
+Test Suite 'VersionSpecTests' passed at 2026-12-12 23:22:01.980
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+Test Suite 'ViewCardTests' started at 2026-12-12 23:22:01.980
+Test Case 'ViewCardTests.testFormAndConfirmReplies' started at 2026-12-12 23:22:01.980
+Test Case 'ViewCardTests.testFormAndConfirmReplies' passed (0.001 seconds)
+Test Case 'ViewCardTests.testFormulaEdgeSemantics' started at 2026-12-12 23:22:01.981
+Test Case 'ViewCardTests.testFormulaEdgeSemantics' passed (0.003 seconds)
+Test Case 'ViewCardTests.testFormulaSemanticsMatchDeepView' started at 2026-12-12 23:22:01.984
+Test Case 'ViewCardTests.testFormulaSemanticsMatchDeepView' passed (0.001 seconds)
+Test Case 'ViewCardTests.testFormulasDriveChartsMetricsProgressAndCsv' started at 2026-12-12 23:22:01.985
+Test Case 'ViewCardTests.testFormulasDriveChartsMetricsProgressAndCsv' passed (0.102 seconds)
+Test Case 'ViewCardTests.testMalformedOrOversizeDegrades' started at 2026-12-12 23:22:02.087
+Test Case 'ViewCardTests.testMalformedOrOversizeDegrades' passed (0.003 seconds)
+Test Case 'ViewCardTests.testMeasuredBlueprintDecodesAndAnswers' started at 2026-12-12 23:22:02.090
+Test Case 'ViewCardTests.testMeasuredBlueprintDecodesAndAnswers' passed (0.001 seconds)
+Test Case 'ViewCardTests.testReplyLiteralsKeepFullPrecision' started at 2026-12-12 23:22:02.092
+Test Case 'ViewCardTests.testReplyLiteralsKeepFullPrecision' passed (0.001 seconds)
+Test Case 'ViewCardTests.testSliderSnapStaysInRange' started at 2026-12-12 23:22:02.093
+Test Case 'ViewCardTests.testSliderSnapStaysInRange' passed (0.0 seconds)
+Test Case 'ViewCardTests.testValidationExtrasAndSingleOptionReply' started at 2026-12-12 23:22:02.093
+Test Case 'ViewCardTests.testValidationExtrasAndSingleOptionReply' passed (0.001 seconds)
+Test Suite 'ViewCardTests' passed at 2026-12-12 23:22:02.094
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.114 (0.114) seconds
+Test Suite 'WindowStateTests' started at 2026-12-12 23:22:02.094
+Test Case 'WindowStateTests.testDecodeAllowsOffscreenPosition' started at 2026-12-12 23:22:02.094
+Test Case 'WindowStateTests.testDecodeAllowsOffscreenPosition' passed (0.001 seconds)
+Test Case 'WindowStateTests.testDecodeDefaultsForPanelFields' started at 2026-12-12 23:22:02.094
+Test Case 'WindowStateTests.testDecodeDefaultsForPanelFields' passed (0.003 seconds)
+Test Case 'WindowStateTests.testDecodeRejectsInvalidGeometry' started at 2026-12-12 23:22:02.097
+Test Case 'WindowStateTests.testDecodeRejectsInvalidGeometry' passed (0.001 seconds)
+Test Case 'WindowStateTests.testDecodeRejectsMissingOrMalformedFields' started at 2026-12-12 23:22:02.098
+Test Case 'WindowStateTests.testDecodeRejectsMissingOrMalformedFields' passed (0.001 seconds)
+Test Case 'WindowStateTests.testEncodeDecodeRoundTrip' started at 2026-12-12 23:22:02.099
+Test Case 'WindowStateTests.testEncodeDecodeRoundTrip' passed (0.0 seconds)
+Test Case 'WindowStateTests.testIntersectsAnyScreen' started at 2026-12-12 23:22:02.099
+Test Case 'WindowStateTests.testIntersectsAnyScreen' passed (0.0 seconds)
+Test Case 'WindowStateTests.testJsonNumberFormatting' started at 2026-12-12 23:22:02.099
+Test Case 'WindowStateTests.testJsonNumberFormatting' passed (0.001 seconds)
+Test Case 'WindowStateTests.testSidebarWidthClampedOnDecodeAndInit' started at 2026-12-12 23:22:02.100
+Test Case 'WindowStateTests.testSidebarWidthClampedOnDecodeAndInit' passed (0.0 seconds)
+Test Case 'WindowStateTests.testStoreOverwritesPreviousState' started at 2026-12-12 23:22:02.100
+Test Case 'WindowStateTests.testStoreOverwritesPreviousState' passed (0.009 seconds)
+Test Case 'WindowStateTests.testStoreSaveLoadRoundTripAndPermissions' started at 2026-12-12 23:22:02.110
+Test Case 'WindowStateTests.testStoreSaveLoadRoundTripAndPermissions' passed (0.011 seconds)
+Test Case 'WindowStateTests.testStoreToleratesCorruptAndInvalidContent' started at 2026-12-12 23:22:02.121
+Test Case 'WindowStateTests.testStoreToleratesCorruptAndInvalidContent' passed (0.01 seconds)
+Test Suite 'WindowStateTests' passed at 2026-12-12 23:22:02.131
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.037 (0.037) seconds
+Test Suite 'WsMuxAndAttachmentsTests' started at 2026-12-12 23:22:02.131
+Test Case 'WsMuxAndAttachmentsTests.testAttachmentMessages' started at 2026-12-12 23:22:02.131
+Test Case 'WsMuxAndAttachmentsTests.testAttachmentMessages' passed (0.006 seconds)
+Test Case 'WsMuxAndAttachmentsTests.testDshMuxCallItemEndAndError' started at 2026-12-12 23:22:02.137
+Test Case 'WsMuxAndAttachmentsTests.testDshMuxCallItemEndAndError' passed (0.001 seconds)
+Test Case 'WsMuxAndAttachmentsTests.testWsFrameCodecRoundTripMaskingAndLengths' started at 2026-12-12 23:22:02.138
+Test Case 'WsMuxAndAttachmentsTests.testWsFrameCodecRoundTripMaskingAndLengths' passed (0.034 seconds)
+Test Case 'WsMuxAndAttachmentsTests.testWsHandshakeValidationAndRfc6455Vector' started at 2026-12-12 23:22:02.172
+Test Case 'WsMuxAndAttachmentsTests.testWsHandshakeValidationAndRfc6455Vector' passed (0.001 seconds)
+Test Case 'WsMuxAndAttachmentsTests.testWsMessageAssemblerFragmentationAndErrors' started at 2026-12-12 23:22:02.174
+Test Case 'WsMuxAndAttachmentsTests.testWsMessageAssemblerFragmentationAndErrors' passed (0.0 seconds)
+Test Suite 'WsMuxAndAttachmentsTests' passed at 2026-12-12 23:22:02.174
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.043 (0.043) seconds
+Test Suite 'Debug-linux-x86_64.xctest' passed at 2026-12-12 23:22:02.174
+	 Executed 403 tests, with 0 failures (0 unexpected) in 6.918 (6.918) seconds
+Test Suite 'All tests' passed at 2026-12-12 23:22:02.174
+	 Executed 403 tests, with 0 failures (0 unexpected) in 6.918 (6.918) seconds
+◇ Test run started.
+↳ Testing Library Version: 6.4.3 (ba0861fb203553c)
+↳ Target Platform: x86_64-unknown-linux-gnu
+✔ Test run with 0 tests in 0 suites passed after 0.001 seconds.
+  Determining projects to restore...
+  All projects are up-to-date for restore.
+  Dsh.Core -> /home/wx766/Code/dsh-anywhere/windows/Core/Dsh.Core/bin/Debug/net10.0/Dsh.Core.dll
+  Dsh.Core.Tests -> /home/wx766/Code/dsh-anywhere/windows/Core/Dsh.Core.Tests/bin/Debug/net10.0/Dsh.Core.Tests.dll
+Test run for /home/wx766/Code/dsh-anywhere/windows/Core/Dsh.Core.Tests/bin/Debug/net10.0/Dsh.Core.Tests.dll (.NETCoreApp,Version=v10.0)
+A total of 1 test files matched the specified pattern.
+
+Passed!  - Failed:     0, Passed:   237, Skipped:     0, Total:   237, Duration: 1 s - Dsh.Core.Tests.dll (net10.0)
+ok  	diagfix	(cached)
+ok  	diagserve	(cached)
+像素令牌校验通过
+像素图集校验通过
+场景规格与夹具校验通过
+原型图校验通过
+END 2026-12-12 23:22:13
+FULLREG_EXIT=0

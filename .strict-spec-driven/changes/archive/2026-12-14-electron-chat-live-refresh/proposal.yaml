@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-chat-live-refresh
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 补齐 Electron 像素办公室 pixel-office-chat-parity 的 MUST 缺口：打开的 ChatPanel 随远端 /api/bot/feed（经 PIXEL_CHANNELS.team 推送）实时刷新新消息，无需离开再重进聊天
+  why:
+    - 当前 ChatPanel 仅在进入会话、自己发送后或重连后 0.8/2/5 秒拉取 chat/room-chat，远端 Bot 或群成员回复到达时打开的聊天窗口不会自动出现新消息，违反 pixel-office-chat-parity
+scope:
+  in:
+    - Shell.tsx 随 team 推送递增 feedTick 透传给 ChatPanel
+    - ChatPanel.tsx 在 online 且查看最新段（viewPart === null）时响应 feedTick，以单飞+尾合并+轻量节流（~300ms）触发 loadLatest（群聊沿用 tip 增量、私聊拉最新页）
+    - Vitest 单测覆盖私聊实时刷新、群聊 tip 增量刷新、高频 feedTick 单飞合并、查看旧分段不覆盖、离线不发请求、不在底部时累加 newBadge 且不丢 draft/outbox
+    - Playwright e2e 用例覆盖打开 ChatPanel 后收到 feed 推送无需重进即渲染新消息
+    - 真实 0.4.7 远端取证：打开 ChatPanel 不重进，实拍新消息实时出现证据并经递归脱敏自扫
+  out:
+    - 不修改 src/preload/pixel.ts 封闭接口清单，不新增 IPC 通道或白名单端点
+    - 不处理其他 L1 待排清单项（buildNeedsYou、Shell 面包屑、kind=answer 空行等另起变更）
+unchanged_behavior:
+  - 不改变 ChatPanel 查看历史旧分段、加载更早分页、outbox 失败不自动重发与离线排队行为
+  - 不改变 DsbotConnection 的 SSE feed 轮换续传与单飞增量 state 语义

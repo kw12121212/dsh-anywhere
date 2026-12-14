@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-pixel-chat-l1-fixes
+  status: proposed
+  lane: light
+summary:
+  what:
+    - L1 像素聊天 3 处小缺陷修复：buildNeedsYou 正确解析 0.4.3+ 数组形态 userQuestions[] 与 state.questions、Shell.tsx 面包屑优先显示 currentBot.name、chat.ts decodeChatItem 妥善处理 kind=answer 避免渲染空行
+  why:
+    - 纠偏返工期间记下的 3 处 L1 小缺陷：userQuestions 数组形态被当映射读导致待你处理漏项、私聊面包屑暴露 sessionId、kind=answer 渲染成只有作者标签的空行
+scope:
+  in:
+    - src/renderer/pixel/shell.ts：buildNeedsYou 同时正确解析数组形态 userQuestions[]（sessionId + questions[]）与 state.questions（Bot ask_user 映射），并同步核查 hasNeedsYou
+    - src/renderer/pixel/Shell.tsx：面包屑 crumb-room 改为 currentRoom?.name ?? currentBot?.name ?? nav.roomId
+    - src/renderer/pixel/chat.ts：decodeChatItem 对 rawKind === answer 提取可读作答文本为 user 消息或无正文时返回 null 过滤，避免渲染空行
+    - src/renderer/pixel/shell.test.ts、Shell.test.tsx、chat.test.ts 补齐对应回归单测
+  out:
+    - 不改 preload/IPC、不涉及 L1 第 2/3 批其余项
+unchanged_behavior:
+  - 不改变 ApprovalDock 的 9 类卡片解码与作答语义，不改变正常 user/bot/event/system 消息渲染

@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: packaging
+operations:
+  ADDED:
+    pixel-office-release-pipeline:
+      strength: MUST
+      statement: 像素办公室不新增打包或发布入口：Windows 安装程序、macOS 应用与 Android APK 只经既有打包与发布流程产出（windows-native-installer、macos-native-artifacts、android-local-release），像素资源与场景规格随各端产物打包，版本号仍只登记在仓库根 package.json
+      rationale: 里程碑 pixel-office-assets 的发布口径；像素办公室是三端既有应用里的一个界面而不是新产物，另立发布入口会与 release-single-entry 和 package-version-single-source 形成第二个版本来源
+      enforcement:
+        method: review
+        detail: CI 工作流只含打包与发布，由 scripts/workflows.test.mts 的既有断言守住；评审像素办公室各端第一个计划变更时核对其打包接线只把 assets/pixel/generated 与 testdata/pixel-office 带进既有产物，不改发布入口与版本来源
+      examples:
+        good:
+          - Windows 端在 csproj 里把像素产物作为 Content 项随 dotnet publish 进入既有安装程序
+        bad:
+          - 为像素办公室单独发布一个安装包或在产物里另写一份版本号
+  MODIFIED: {}
+  REMOVED: {}

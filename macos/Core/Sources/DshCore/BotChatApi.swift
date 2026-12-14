@@ -12,9 +12,17 @@ public enum BotChatApi: Sendable {
         return out + "}"
     }
 
-    /// earlier {sessionId, cursor}（向上翻页；cursor 为上一页返回的原始对象）。
-    public static func earlierPayload(sessionId: String, cursor: JsonValue) -> String {
-        "{\"sessionId\":\(JsonString.of(sessionId)),\"cursor\":\(Json.encode(cursor))}"
+    /// DS-Bot 0.4.7 私聊分段链（parts.js partsOf）：state.bots[].parts 只列旧分段，链 = 旧分段（去掉当前会话）+ 当前会话；
+    /// 下标即 chat cursor.part。私聊分页与查看旧分段都走 chat {botId, cursor}——earlier 只读给定会话之前的分段，接不住当前段游标。
+    public static func partChain(parts: [String], current: String?) -> [String] {
+        var chain = parts.filter { !$0.isEmpty && $0 != current }
+        if let current, !current.isEmpty { chain.append(current) }
+        return chain
+    }
+
+    /// 定位到第 part 段末尾的 chat 游标 {"part": part}。
+    public static func partCursor(_ part: Int) -> JsonValue {
+        .object(JsonObject([("part", .number(String(part)))]))
     }
 
     /// send {sessionId, text}（纯文本）。
@@ -32,14 +40,23 @@ public enum BotChatApi: Sendable {
         "{\"botId\":\(JsonString.of(botId))}"
     }
 
-    /// bot-new-part {botId}。
-    public static func newPartPayload(botId: String) -> String {
+    /// 0.4.3 起的新建分段 new-part {botId, sessionId?}（tech dsbot-api chat-recovery-043）。
+    public static func newPartPayload(botId: String, sessionId: String?) -> String {
+        guard let sessionId else { return "{\"botId\":\(JsonString.of(botId))}" }
+        return "{\"botId\":\(JsonString.of(botId)),\"sessionId\":\(JsonString.of(sessionId))}"
+    }
+
+    /// 旧远端回退：bot-new-part {botId}，只在 new-part 回 Unknown endpoint 时使用。
+    public static func legacyNewPartPayload(botId: String) -> String {
         "{\"botId\":\(JsonString.of(botId))}"
     }
 
-    /// bot-open-part {botId, part}。
-    public static func openPartPayload(botId: String, part: String) -> String {
-        "{\"botId\":\(JsonString.of(botId)),\"part\":\(JsonString.of(part))}"
+    /// new-part 只在远端缺端点（bot/not-found + Unknown endpoint）时回退；业务拒绝不回退。
+    public static func shouldFallbackNewPart(_ result: DsbotApi.Result) -> Bool {
+        if case .botError(let code, let message) = result {
+            return code == "bot/not-found" && message.lowercased().contains("unknown endpoint")
+        }
+        return false
     }
 
     /// run-stats {botId}。

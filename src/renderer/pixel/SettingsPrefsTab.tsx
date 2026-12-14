@@ -1,0 +1,411 @@
+// 系统设置「偏好与关于」页签（electron-office-settings-ui）：
+// 消费 settings-prefs.ts 全部导出：团队偏好（diff patch + 范围预校验）、分组（楼层）管理、
+// 本机外观与语言（只读宿主下仍可用）、关于 DS Bot（走 update-check 应答比对版本，不读 state.version）与诊断日志。
+import { useEffect, useState } from 'preact/hooks'
+import type { PixelCallResult } from '../../main/pixel-channels'
+import type { PixelTeamPayload } from './env'
+import { formatManageError, SETTINGS_STRINGS } from './i18n'
+import {
+  buildPrefsPatch,
+  KNOWN_THEMES,
+  loadLocalAppearance,
+  loadLocalLanguage,
+  requireSystemConfirm,
+  resolveThemeId,
+  saveLocalAppearance,
+  saveLocalLanguage,
+  validateBackgroundAfterSec,
+  validateMemoryLimit,
+  type LocalAppearance,
+  type LocalLanguage,
+  type StorageAdapter,
+  type TeamPrefsSnapshot
+} from './settings-prefs'
+import type { Lang } from './status'
+
+export interface SettingsPrefsTabProps {
+  lang: Lang
+  team: PixelTeamPayload | null
+  readOnly: boolean
+  call: (endpoint: string, payload: Record<string, unknown>) => Promise<PixelCallResult>
+  storage?: StorageAdapter
+  onLanguageChange?(lang: LocalLanguage): void
+}
+
+interface ConfirmBox {
+  message: string
+  run: () => Promise<void>
+}
+
+interface UpdateCheckInfo {
+  current?: string
+  latest?: string
+  available?: boolean
+  dshCurrent?: string
+  dshLatest?: string
+}
+
+const defaultStorage: StorageAdapter = {
+  getItem(key: string) {
+    try {
+      return typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null
+    } catch {
+      return null
+    }
+  },
+  setItem(key: string, value: string) {
+    try {
+      if (typeof localStorage !== 'undefined') localStorage.setItem(key, value)
+    } catch {
+      // ignore storage errors
+    }
+  }
+}
+
+export function SettingsPrefsTab({
+  lang,
+  team,
+  readOnly,
+  call,
+  storage = defaultStorage,
+  onLanguageChange
+}: SettingsPrefsTabProps): preact.JSX.Element {
+  const t = SETTINGS_STRINGS[lang]
+  const rawPrefs = ((team as { prefs?: TeamPrefsSnapshot } | null)?.prefs ?? {}) as TeamPrefsSnapshot
+
+  const [theme, setTheme] = useState(resolveThemeId(rawPrefs.theme))
+  const [layout, setLayout] = useState<'bubble' | 'flat'>(rawPrefs.layout === 'flat' ? 'flat' : 'bubble')
+  const [motion, setMotion] = useState<'quiet' | 'normal' | 'lively'>(
+    rawPrefs.motion === 'quiet' || rawPrefs.motion === 'lively' ? rawPrefs.motion : 'normal'
+  )
+  const [enterToSend, setEnterToSend] = useState(Boolean(rawPrefs.enterToSend ?? true))
+  const [autoRecall, setAutoRecall] = useState(Boolean(rawPrefs.memoryAutoRecall ?? true))
+  const [bgSec, setBgSec] = useState(String(rawPrefs.backgroundAfterSec ?? 30))
+  const [memGroup, setMemGroup] = useState('12000')
+  const [memBot, setMemBot] = useState('8000')
+  const [memTeam, setMemTeam] = useState('4000')
+
+  const [sectionName, setSectionName] = useState('')
+  const [appearance, setAppearance] = useState<LocalAppearance>(() => loadLocalAppearance(storage))
+  const [localLang, setLocalLang] = useState<LocalLanguage>(() => loadLocalLanguage(storage))
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckInfo | null>(null)
+  const [diagSummary, setDiagSummary] = useState<string>('')
+  const [errorText, setErrorText] = useState<string | null>(null)
+  const [infoText, setInfoText] = useState<string | null>(null)
+  const [confirmBox, setConfirmBox] = useState<ConfirmBox | null>(null)
+
+  const sections = Array.isArray(team?.sections)
+    ? (team!.sections as { id?: string; name?: string }[]).map((s, idx) => ({
+        id: s.id ?? s.name ?? String(idx),
+        name: s.name ?? s.id ?? String(idx)
+      }))
+    : []
+
+  useEffect(() => {
+    void (async () => {
+      const res = await call('update-check', {})
+      if (res.ok && res.value && typeof res.value === 'object') {
+        setUpdateInfo(res.value as UpdateCheckInfo)
+      }
+    })()
+  }, [])
+
+  const handleSavePrefs = async (): Promise<void> => {
+    if (readOnly) return
+    setErrorText(null)
+    setInfoText(null)
+    const bgCheck = validateBackgroundAfterSec(Number(bgSec))
+    const gCheck = validateMemoryLimit(Number(memGroup))
+    const bCheck = validateMemoryLimit(Number(memBot))
+    const tCheck = validateMemoryLimit(Number(memTeam))
+    if (!bgCheck.ok || !gCheck.ok || !bCheck.ok || !tCheck.ok) {
+      setErrorText(t.invalidRangeError)
+      return
+    }
+    const patch = buildPrefsPatch(rawPrefs, {
+      theme: resolveThemeId(theme),
+      layout,
+      motion,
+      enterToSend,
+      memoryAutoRecall: autoRecall,
+      backgroundAfterSec: bgCheck.value
+    })
+    if (!patch) {
+      setInfoText(t.noChangesHint)
+      return
+    }
+    const res = await call('set-prefs', { ...patch })
+    if (!res.ok) setErrorText(formatManageError(lang, res))
+    else setInfoText(t.save)
+  }
+
+  const handleAddSection = async (): Promise<void> => {
+    if (readOnly || !sectionName.trim()) return
+    const res = await call('section-save', { name: sectionName.trim() })
+    if (!res.ok) {
+      setErrorText(formatManageError(lang, res))
+      return
+    }
+    setSectionName('')
+  }
+
+  const handleAppearanceChange = (next: LocalAppearance): void => {
+    setAppearance(next)
+    saveLocalAppearance(storage, next)
+  }
+
+  const handleLanguageChange = (next: LocalLanguage): void => {
+    setLocalLang(next)
+    saveLocalLanguage(storage, next)
+    onLanguageChange?.(next)
+  }
+
+  const handleRefreshDiagnostics = async (): Promise<void> => {
+    const res = await call('diagnostics', {})
+    if (res.ok) {
+      setDiagSummary('ok')
+    } else {
+      setErrorText(formatManageError(lang, res))
+    }
+  }
+
+  return (
+    <div data-testid="settings-prefs-tab">
+      {errorText && (
+        <p class="pixel-manage-panel__error" role="alert" data-testid="settings-prefs-error">
+          {errorText}
+        </p>
+      )}
+      {infoText && (
+        <p class="pixel-manage-panel__info" role="status" data-testid="settings-prefs-info">
+          {infoText}
+        </p>
+      )}
+      {confirmBox && (
+        <div class="pixel-manage-panel__confirm" role="alertdialog" data-testid="settings-prefs-confirm">
+          <p>{confirmBox.message}</p>
+          <button
+            type="button"
+            disabled={readOnly}
+            data-testid="settings-prefs-confirm-ok"
+            onClick={() => {
+              const act = confirmBox
+              setConfirmBox(null)
+              void act.run()
+            }}
+          >
+            {t.confirm}
+          </button>
+          <button type="button" data-testid="settings-prefs-confirm-cancel" onClick={() => setConfirmBox(null)}>
+            {t.cancel}
+          </button>
+        </div>
+      )}
+
+      {/* 团队偏好 */}
+      <section data-testid="settings-team-prefs-section">
+        <h3>{t.prefsHeading}</h3>
+        <div class="pixel-manage-panel__form">
+          <label>
+            {t.themeLabel}
+            <select value={theme} disabled={readOnly} onChange={(e) => setTheme((e.target as HTMLSelectElement).value)} data-testid="prefs-theme-select">
+              {[...KNOWN_THEMES].map((th) => (
+                <option key={th} value={th}>
+                  {th}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            {t.layoutLabel}
+            <select
+              value={layout}
+              disabled={readOnly}
+              onChange={(e) => setLayout((e.target as HTMLSelectElement).value as 'bubble' | 'flat')}
+              data-testid="prefs-layout-select"
+            >
+              <option value="bubble">bubble</option>
+              <option value="flat">flat</option>
+            </select>
+          </label>
+          <label>
+            {t.motionLabel}
+            <select
+              value={motion}
+              disabled={readOnly}
+              onChange={(e) => setMotion((e.target as HTMLSelectElement).value as 'quiet' | 'normal' | 'lively')}
+              data-testid="prefs-motion-select"
+            >
+              <option value="quiet">quiet</option>
+              <option value="normal">normal</option>
+              <option value="lively">lively</option>
+            </select>
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={enterToSend}
+              disabled={readOnly}
+              onChange={(e) => setEnterToSend((e.target as HTMLInputElement).checked)}
+              data-testid="prefs-enter-checkbox"
+            />
+            {t.enterToSendLabel}
+          </label>
+          <label>
+            <input
+              type="checkbox"
+              checked={autoRecall}
+              disabled={readOnly}
+              onChange={(e) => setAutoRecall((e.target as HTMLInputElement).checked)}
+              data-testid="prefs-recall-checkbox"
+            />
+            {t.autoRecallLabel}
+          </label>
+          <label>
+            {t.bgAfterSecLabel}
+            <input value={bgSec} disabled={readOnly} onInput={(e) => setBgSec((e.target as HTMLInputElement).value)} data-testid="prefs-bgsec-input" />
+          </label>
+          <label>
+            {t.memLimitGroupLabel}
+            <input value={memGroup} disabled={readOnly} onInput={(e) => setMemGroup((e.target as HTMLInputElement).value)} data-testid="prefs-mem-group-input" />
+          </label>
+          <label>
+            {t.memLimitBotLabel}
+            <input value={memBot} disabled={readOnly} onInput={(e) => setMemBot((e.target as HTMLInputElement).value)} data-testid="prefs-mem-bot-input" />
+          </label>
+          <label>
+            {t.memLimitTeamLabel}
+            <input value={memTeam} disabled={readOnly} onInput={(e) => setMemTeam((e.target as HTMLInputElement).value)} data-testid="prefs-mem-team-input" />
+          </label>
+          <button type="button" disabled={readOnly} data-testid="prefs-save-btn" onClick={() => void handleSavePrefs()}>
+            {t.save}
+          </button>
+        </div>
+      </section>
+
+      {/* 分组（楼层）管理 */}
+      <section data-testid="settings-sections-section">
+        <h3>{t.sectionsHeading}</h3>
+        <ul class="pixel-manage-panel__items" data-testid="sections-list">
+          {sections.map((sec) => (
+            <li key={sec.id} data-testid={`section-row-${sec.id}`}>
+              <span>{sec.name}</span>
+              <button
+                type="button"
+                disabled={readOnly}
+                data-testid={`section-delete-${sec.id}`}
+                onClick={() =>
+                  setConfirmBox({
+                    message: t.sectionDeleteConfirm,
+                    run: async () => {
+                      if (!requireSystemConfirm(true).ok) return
+                      const res = await call('section-delete', { id: sec.id })
+                      if (!res.ok) setErrorText(formatManageError(lang, res))
+                    }
+                  })
+                }
+              >
+                {t.delete}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <div class="pixel-manage-panel__form">
+          <label>
+            {t.sectionNameLabel}
+            <input value={sectionName} disabled={readOnly} onInput={(e) => setSectionName((e.target as HTMLInputElement).value)} data-testid="section-name-input" />
+          </label>
+          <button type="button" disabled={readOnly} data-testid="section-add-btn" onClick={() => void handleAddSection()}>
+            {t.sectionAddBtn}
+          </button>
+        </div>
+      </section>
+
+      {/* 本机外观与语言（只读宿主下仍可切换） */}
+      <section data-testid="settings-local-section">
+        <h3>{t.localHeading}</h3>
+        <div class="pixel-manage-panel__form">
+          <label>
+            {t.appearanceLabel}
+            <select
+              value={appearance}
+              onChange={(e) => handleAppearanceChange((e.target as HTMLSelectElement).value as LocalAppearance)}
+              data-testid="local-appearance-select"
+            >
+              <option value="system">system</option>
+              <option value="light">light</option>
+              <option value="dark">dark</option>
+            </select>
+          </label>
+          <label>
+            {t.languageLabel}
+            <select
+              value={localLang}
+              onChange={(e) => handleLanguageChange((e.target as HTMLSelectElement).value as LocalLanguage)}
+              data-testid="local-language-select"
+            >
+              <option value="system">system</option>
+              <option value="zh-CN">zh-CN</option>
+              <option value="en">en</option>
+            </select>
+          </label>
+        </div>
+      </section>
+
+      {/* 关于 DS Bot（走 update-check 应答，绝不读 state.version） */}
+      <section data-testid="settings-about-section">
+        <h3>{t.aboutHeading}</h3>
+        <p data-testid="about-version-info">
+          {t.aboutCurrentVersion}: {updateInfo?.current ?? '-'} | {t.aboutLatestVersion}: {updateInfo?.latest ?? '-'}
+        </p>
+        <div class="pixel-manage-panel__toolbar">
+          <button
+            type="button"
+            disabled={readOnly}
+            data-testid="about-update-install-btn"
+            onClick={() =>
+              setConfirmBox({
+                message: t.aboutUpdateConfirm,
+                run: async () => {
+                  if (!requireSystemConfirm(true).ok) return
+                  const res = await call('update-install', {})
+                  if (!res.ok) setErrorText(formatManageError(lang, res))
+                }
+              })
+            }
+          >
+            {t.aboutUpdateBtn}
+          </button>
+        </div>
+      </section>
+
+      {/* 诊断日志 */}
+      <section data-testid="settings-diagnostics-section">
+        <h3>{t.diagnosticsHeading}</h3>
+        <div class="pixel-manage-panel__toolbar">
+          <button type="button" data-testid="diagnostics-refresh-btn" onClick={() => void handleRefreshDiagnostics()}>
+            {t.diagnosticsRefreshBtn}
+          </button>
+          <button
+            type="button"
+            disabled={readOnly}
+            data-testid="diagnostics-clear-btn"
+            onClick={() =>
+              setConfirmBox({
+                message: t.diagnosticsClearConfirm,
+                run: async () => {
+                  if (!requireSystemConfirm(true).ok) return
+                  const res = await call('diagnostics-clear', {})
+                  if (!res.ok) setErrorText(formatManageError(lang, res))
+                }
+              })
+            }
+          >
+            {t.diagnosticsClearBtn}
+          </button>
+        </div>
+        {diagSummary && <p data-testid="diagnostics-status">{diagSummary}</p>}
+      </section>
+    </div>
+  )
+}

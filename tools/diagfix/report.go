@@ -88,6 +88,7 @@ type Report struct {
 	Entries         []ReportEntry       `json:"entries"`
 	Selected        *SelectedInfo       `json:"selected"`
 	PendingBranches []PendingBranchInfo `json:"pending_branches"`
+	Reconciled      []ReconcileAction   `json:"reconciled,omitempty"` // 本轮状态对账动作（零动作不渲染不落键）
 }
 
 // SelectedInfo 是本轮选中（0 或 1）。
@@ -101,12 +102,33 @@ type SelectedInfo struct {
 
 // roundStatus 四态转移（state.json 簇状态表驱动）：
 // state 无记录 → new；fix-attempt 本轮回填且有证据 → fixed-observing；
+// branchMerged（分支记录已批准且 merged_at 可解析）→ 每轮从 git 事实推导
+// fixed-observing，仅修后新事件晚于 max(merged_at, FixedAt) 才转 recurring（t2 实装）；
 // 上一态 fixed-observing 且本轮又有新事件 → recurring（仅当分支已获批合并——
 // 未批准分支的簇不因现网新事件复发重选撞自己的 worktree，批准后复发才回池）；
 // 其余 → observing-<N>d。
-func roundStatus(c *Cluster, cs *ClusterState, fixAttempted bool, branchUnapproved bool, now time.Time) string {
+func roundStatus(c *Cluster, cs *ClusterState, fixAttempted bool, branchMerged bool, mergedAt string, branchUnapproved bool, now time.Time) string {
 	if fixAttempted {
 		return "fixed-observing"
+	}
+	// branchMerged：已合入簇每轮从 git 事实（rec.Approved + merged_at）持续推导
+	// fixed-observing（status-derived-every-round：一次性 pin 下一轮就被 observing-Nd
+	// 覆盖，固定必须每轮重推）；仅修后新事件晚于 max(merged_at, FixedAt) 才转
+	// recurring 回池（第三轮改 4：合并后又重选修复时 FixedAt 更晚，只用 merged_at
+	// 会把修复期内旧事件误判复发、形成重选循环）
+	if branchMerged {
+		if m, err := time.Parse(time.RFC3339, mergedAt); err == nil {
+			cutoff := m
+			if cs != nil {
+				if f, ferr := time.Parse(time.RFC3339, cs.FixedAt); ferr == nil && f.After(cutoff) {
+					cutoff = f
+				}
+			}
+			if !c.LastSeen.IsZero() && c.LastSeen.After(cutoff) {
+				return "recurring"
+			}
+			return "fixed-observing"
+		}
 	}
 	if cs == nil {
 		return "new"
@@ -226,7 +248,7 @@ func validateFixAttempt(repo string, fa *FixAttempt, rules Rules) (ok bool, devi
 
 // buildEntry 组装单簇条目。
 func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, locations []Location,
-	fa *FixAttempt, faValid bool, faReason string, branchUnapproved bool, rules Rules, now time.Time) ReportEntry {
+	fa *FixAttempt, faValid bool, faReason string, branchMerged bool, mergedAt string, branchUnapproved bool, rules Rules, now time.Time) ReportEntry {
 	e := ReportEntry{
 		DiagID:             c.RepresentID,
 		Kind:               c.Kind,
@@ -249,7 +271,7 @@ func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, 
 		}
 	}
 	// 四态（未批准分支的簇不转 recurring）
-	e.RoundStatus = roundStatus(c, cs, faValid, branchUnapproved, now)
+	e.RoundStatus = roundStatus(c, cs, faValid, branchMerged, mergedAt, branchUnapproved, now)
 
 	isSelected := sel != nil && sel.Cluster.Fingerprint == c.Fingerprint
 
@@ -291,6 +313,14 @@ func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, 
 				e.NotAttemptedReason = "未尝试：fix-attempt 校验未通过——" + faReason
 				e.RootCause = fa.RootCause
 			}
+		} else if branchMerged {
+			// 已合入簇 verdict 取 suggest-observe、写明已合入（merged-verdict-observe-
+			// with-reason）：suggest-merge 的语义是等待老板批准合并，已合入簇若保留会
+			// 永远出现在待审批列表；「不回退」的实质伤害（被重选、被列为等待修复/
+			// 待处置）由 fixed-observing 状态闸门关死
+			e.Verdict = "suggest-observe"
+			e.NotAttempted = true
+			e.NotAttemptedReason = "未尝试：修复分支已合入 dev（对账确认，合并时间 " + mergedAt + "）；继续观察"
 		} else if isSelected {
 			if fa == nil && faReason != "" && !strings.Contains(faReason, "无 fix-attempt 回填") {
 				// fix-attempt 存在但损坏：显式拒绝原因（「无回填」是正常未修复，不算损坏）
@@ -406,14 +436,19 @@ func generateReport(col *Collected, clusters []*Cluster, triaged map[string]*Tri
 				}
 			}
 		}
-		// 未批准分支判定（recurring 闸门）：该簇代表 issue 的分支登记存在且未批准
-		branchUnapproved := false
-		if len(c.RepresentID) >= 8 {
-			if rec, ok := st.Branches["fix/diag-"+c.RepresentID[:8]]; ok && !rec.Approved {
-				branchUnapproved = true
+		// 分支记录关联判定统一走 matchClusterBranch（终审阻塞 3：簇内任一 issue
+		// 匹配，防 RepresentID 漂移漏配；branchMerged、branchUnapproved、对账簇固定、
+		// 守卫关联四处同一实现，消灭同轮口径分叉）
+		_, rec := matchClusterBranch(c, st.Branches)
+		branchUnapproved := rec != nil && !rec.Approved
+		branchMerged, mergedAt := false, ""
+		if rec != nil && rec.Approved && rec.MergedAt != "" {
+			if mt, err := time.Parse(time.RFC3339, rec.MergedAt); err == nil {
+				branchMerged = true
+				mergedAt = mt.Format(time.RFC3339)
 			}
 		}
-		entry := buildEntry(c, info, cs, sel, locations, fa, faValid, faReason, branchUnapproved, rules, now)
+		entry := buildEntry(c, info, cs, sel, locations, fa, faValid, faReason, branchMerged, mergedAt, branchUnapproved, rules, now)
 		if info.Class == ClassDefect && !info.HasCurrentVersion {
 			// stale 簇不应到这里（分诊已归类），防御性处理
 			entry.Verdict = "suggest-observe"

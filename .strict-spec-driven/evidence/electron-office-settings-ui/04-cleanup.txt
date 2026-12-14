@@ -1,0 +1,28 @@
+electron-office-settings-ui 远端取证清理记录（真实 DS-Bot 0.4.7，第 2 轮重拍，2026-12-13T15:37:47.328Z）
+取证结论：完成
+
+清理执行：
+- testSkill: e2e-su-sk-246894 -> capability-delete: ok=true
+- testSecret: E2E_SU_SEC_246894 -> secret-delete: ok=true
+- testSchedule: e2e-su-sched-246894 (id schedule-804c3dfd-055f-49b2-9599-074c343a718f, sessionId session-9e759387-2e95-4714-bc99-0ca9e8892911) -> schedule-delete: ok=true
+- testSection: e2e-su-sec-246894 (id sec-edf667fa) -> section-delete: ok=true
+- testBot: e2e-su-bot-1797176246894 (id session-9e759387-2e95-4714-bc99-0ca9e8892911) -> delete-bot: ok=true
+
+live state 复核：
+- 测试能力残留：0（通过）
+- 测试密钥残留：0（通过）
+- 测试日程残留：0（通过）
+- 测试分组残留：0（通过）
+- 测试 Bot 残留：0（通过）
+- 服务商 revision 前后比对：before=1 | after=1 -> 一致（通过）
+- state.prefs 哈希前后比对：before=0e3ff43d59cce80c478f9a457ea165ec7350644a5547164785946366b3788602 | after=0e3ff43d59cce80c478f9a457ea165ec7350644a5547164785946366b3788602 -> 一致（通过）
+- 分组顺序前后比对：before=["个人","炒股","dsh-anywhere","游戏","内容","电脑","厨房"] | after=["个人","炒股","dsh-anywhere","游戏","内容","电脑","厨房"] -> 一致（通过）
+
+打码自检（严格裁剪在 .pixel-manage-panel__body 可视矩形内，并扣除 header/nav/button 等控件盒）：
+- 01-① 服务商与顶部能力: kept=0 masked=53 rects=6 controlsExcluded=186
+- 01-② 能力库: kept=1 masked=53 rects=12 controlsExcluded=189
+- 02-① 用量图与日程打码: kept=1 masked=72 rects=9 controlsExcluded=176
+- 02-② 测试日程行与其余日程打码: kept=1 masked=72 rects=17 controlsExcluded=176
+- 02-③ 密钥区: kept=1 masked=5 rects=5 controlsExcluded=176
+
+结果：CLEANED_AND_VERIFIED

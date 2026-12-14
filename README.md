@@ -1,9 +1,10 @@
 # DSH Anywhere
 
-多平台（Windows / macOS / Linux）桌面客户端，接入用户指定的远程 DeepSeek harness URL，在本地提供交互界面。
+多平台（Windows / macOS / Linux）桌面客户端，接入用户指定的远程 DeepSeek harness URL，在本地提供交互界面。Linux 桌面端为 DSH Office 像素办公室（Electron），直接在本地渲染团队、聊天、审批与设置，不再内嵌远程网页外壳。
 
 - 技术栈：Linux 桌面端使用 Electron + TypeScript（electron-vite / electron-builder），macOS 与 Windows 桌面端使用各自原生工程（SwiftUI / WinUI 3），Android 使用 Kotlin + Jetpack Compose。
 - 远程 harness URL 与凭据只来自用户配置，不内置任何地址或密钥。
+- 首次启动若本机存在旧版 dsh-anywhere 配置目录（`~/.config/DSH Anywhere` 或 `~/.config/dsh-anywhere`），会只读导入其中合法的 `harnessURL`；会话凭据不迁移，需重新粘贴一次 dsh-url 完成认证。
 
 ## 安装
 

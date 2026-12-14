@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-readonly-shell
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 需求方 2026-12-12 定像素办公室改由 Electron 承载（里程碑 intake 问题 electron-pixel-pivot 与 remote-page-relation：Electron 版替换为像素办公室游戏化版本、主窗口不再加载远程网页）。改向后用户今天面对的是：Electron 主窗口仍是远程网页外壳，开发期入口打开后只有一个连接状态面板，看不到楼层、房间与小人的像素画面，也无法在楼里导航；群与 Bot 只是一串计数。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 里程碑 done_criteria 原文：三级导航可用且每级有面包屑或返回，单层超过 12 个房间时该行横向滚动；整数倍放大不模糊；窗口隐藏时不重绘；搜索、「需要你」汇总、按主机隔离且跨重启保持的未读已读、提醒横幅可用；快捷键映射表逐条有等价入口；English 模式下所有可见文案为英文，仅图标按钮与状态具备可读名称，状态不只靠颜色。验收形态按计划变更 details：e2e 以夹具驱动三级导航、搜索、「需要你」、未读跨重启保持、English 模式无中文；单测断言窗口隐藏时不重绘与整数倍缩放；完整回归通过。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 需求方 2026-12-12 改向：像素办公室合并到 Electron，并定下「只读骨架 → 走动串门」的顺序（里程碑 details：electron-office-scene-core 与 electron-office-connect 之后就是 electron-office-readonly-shell，再才是 electron-office-walk）。前两者已归档，只读骨架是当前唯一可做的计划变更；没有它，走动与聊天都没有承载面。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 里程碑 scope.out 原文：聊天、房间对象、写操作与审批卡片、离线、音效由 electron-office-chat 承接；产品身份切换为 DSH Office、移除远程网页外壳与发布由 electron-office-release 承接；Android 端实现由 android-pixel-office 承接；场景规格规则语义、像素资源定义与图集生成脚本的变更不在本里程碑；手动拖拽串门、像素场景色板随明暗主题切换、为 DS-Bot 0.4.3 及更早远端实现旧形态端点、键盘遍历像素场景内的房间与小人都明确不做。另：Chief 转达老板 2026-12-12 的裁定，本变更的「需要你」只展示与跳转，不含写操作与作答。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按计划变更 details 的唯一读法：只读骨架是「能看、能导航、能搜、能汇总待处理、能收到提醒」，不含聊天与任何写操作；右侧聊天面板在本阶段只预留位置并显示占位。两处需求方已明确的口径：①空的「开放工位区」楼层在模型里恒存在，显示与否交给只读骨架判断（Chief 2026-12-12 代定）；②「需要你」本阶段只展示加点击跳转，跳到对应聊天后显示占位面板，写操作留在后续变更（Chief 转达老板确认）。
+    status: resolved
+    kind: requirement
+    answered_by: human

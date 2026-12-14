@@ -174,3 +174,53 @@ object DesignTokens {
         return (lighter + 0.05) / (darker + 0.05)
     }
 }
+
+/**
+ * 像素场景配色（tech/design-tokens 的 design-tokens-single-source 的 pixel 段）：
+ * 唯一真相源为仓库根 testdata/design/tokens.json 的 pixel 段；本对象全部常量由
+ * DesignTokensTest 逐项锁定一致。场景色板不随明暗主题切换。
+ */
+object PixelTokens {
+    /** 场景色板（scene 与 character）去重后的色值上限。 */
+    const val SCENE_COLOR_LIMIT = 32
+
+    data class Ramp(val light: String, val base: String, val dark: String)
+
+    data class SkinTones(val light: String, val dark: String)
+
+    data class HairTones(val dark: String, val mid: String, val light: String)
+
+    val FLOOR = Ramp("#d8c39a", "#c2a878", "#a0865c")
+    val WALL = Ramp("#e6e1d6", "#cdc7b9", "#a59e8f")
+    val DOOR = Ramp("#7fa3b5", "#5b8296", "#3e5f71")
+    val CORRIDOR = Ramp("#8f98a8", "#6f7889", "#535b6a")
+    val FURNITURE = Ramp("#c98f6b", "#a66b48", "#7b4c32")
+    const val OUTLINE_INK = "#26262e"
+
+    val SKIN = SkinTones("#f1c9a5", "#b8825a")
+    val HAIR = HairTones("#2b1d14", "#7a4a2a", "#d8b56d")
+
+    val STATUS: Map<String, String> = linkedMapOf(
+        "idle" to "#8a8f98",
+        "working" to "#2f7de1",
+        "waiting" to "#e8a33d",
+        "error" to "#d94a4a",
+        "done" to "#4caf50",
+        "paused" to "#7a5cc4",
+        "offline" to "#4a4f58",
+    )
+
+    /** 小人主色映射：逐项等于 botColors 的 light 套（与聊天成员色同源）。 */
+    val BOT_MAIN_COLORS: Map<String, String> = linkedMapOf(
+        "red" to "#E53935",
+        "orange" to "#FB8C00",
+        "yellow" to "#FDD835",
+        "green" to "#43A047",
+        "cyan" to "#00ACC1",
+        "blue" to "#1E88E5",
+        "violet" to "#8E24AA",
+        "magenta" to "#D81B60",
+        "gray" to "#757575",
+        "deepseek" to "#4D6BFE",
+    )
+}

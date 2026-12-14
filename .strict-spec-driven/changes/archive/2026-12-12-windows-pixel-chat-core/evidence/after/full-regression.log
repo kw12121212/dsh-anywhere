@@ -1,0 +1,82 @@
+== config.yaml review_evidence.project_regression.command 原文，在 WSL 原生克隆（快进到 ef37f0b）上应用本变更的实现补丁后以 xvfb-run -a 执行；脚本 regress-cc.sh（与上一变更的 regress-wpr.sh 同一模板）。
+== 补丁只含本变更的实现部分（docs 与 windows 下 20 个文件：13 个改动的已跟踪文件加 7 个新文件），不含变更目录里的规划工件与经验条目；克隆里 git status 记到 20 项。
+== 只跑了一轮：桌面取证全部结束、独立评审的修正都已落到代码里之后。02:36:18–02:38:52，退出码 0；跑完撤销补丁后克隆恢复干净（git status 0 项，分支 dev）。
+== 回归之后只做了一处不改变内容的整理：7 个新源码文件的工作树行尾由 LF 统一成 CRLF；整理后重新生成的补丁与本次回归用的逐字节相同，Windows 上的 Core 测试（397）与 App 构建（0 警告 0 错误）重跑结果不变。
+== node: /home/wx766/.nvm/versions/node/v24.22.3/bin/node v24.22.3  npm: 11.19.1
+== java: /home/wx766/.sdkman/candidates/java/current/bin/java openjdk version "25.0.2" 2026-01-20 LTS
+== dotnet: 10.0.404  swift: Swift version 6.4 (swift-6.4-RELEASE)  go: go version go1.27.3 linux/amd64
+== xvfb-run: /usr/bin/xvfb-run
+==
+== 说明：Vitest 阶段 stdout 里的“场景规格与夹具校验失败（4 处）”是 scripts/pixel-scene.test.mts 的单元测试在验证坏输入时的预期输出（该测试文件通过），命令末尾的像素校验四项都通过。
+== 日志经用真实地址做针核对（地址只进变量、不打印），不含真实主机名、cookie 与 token（命中数均为 0；仅有的两处 https 链接是 npm 与 Gradle 提示里的公开文档地址）。下列为运行信息与各测试阶段的结果行（省去逐条用例行）。
+> dsh-anywhere@1.17.0 postinstall
+added 379 packages in 9s
+> dsh-anywhere@1.17.0 typecheck
+> dsh-anywhere@1.17.0 build
+✓ built in 56ms
+✓ built in 19ms
+✓ built in 44ms
+> dsh-anywhere@1.17.0 test:coverage
+场景规格与夹具校验通过
+像素图集校验通过
+原型图校验通过
+ Test Files  40 passed (40)
+      Tests  582 passed (582)
+   Start at  02:36:31
+   Duration  22.77s (tests 93%, transform 4%, import 2%, worker 1%)
+All files          |   88.62 |       80 |   91.63 |   90.91 |                   
+> dsh-anywhere@1.17.0 test:e2e
+Running 44 tests using 1 worker
+  2 skipped
+  42 passed (33.6s)
+> Task :test
+BUILD SUCCESSFUL in 47s
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.042 (0.042) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.005 (0.005) seconds
+	 Executed 16 tests, with 0 failures (0 unexpected) in 0.127 (0.127) seconds
+	 Executed 14 tests, with 0 failures (0 unexpected) in 0.213 (0.213) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 1.187 (1.187) seconds
+	 Executed 26 tests, with 0 failures (0 unexpected) in 0.017 (0.017) seconds
+	 Executed 13 tests, with 0 failures (0 unexpected) in 0.218 (0.218) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.007 (0.007) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.016 (0.016) seconds
+	 Executed 28 tests, with 0 failures (0 unexpected) in 0.024 (0.024) seconds
+	 Executed 15 tests, with 0 failures (0 unexpected) in 0.003 (0.003) seconds
+	 Executed 3 tests, with 0 failures (0 unexpected) in 0.008 (0.008) seconds
+	 Executed 21 tests, with 0 failures (0 unexpected) in 0.534 (0.534) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.094 (0.094) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.105 (0.105) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.104 (0.104) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.071 (0.071) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.002 (0.002) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.011 (0.011) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.013 (0.013) seconds
+	 Executed 8 tests, with 0 failures (0 unexpected) in 0.103 (0.103) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.103 (0.103) seconds
+	 Executed 2 tests, with 0 failures (0 unexpected) in 0.0 (0.0) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.056 (0.056) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.306 (0.306) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.234 (0.234) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.018 (0.018) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.102 (0.102) seconds
+	 Executed 6 tests, with 0 failures (0 unexpected) in 0.219 (0.219) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.004 (0.004) seconds
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.011 (0.011) seconds
+	 Executed 26 tests, with 0 failures (0 unexpected) in 1.051 (1.051) seconds
+	 Executed 19 tests, with 0 failures (0 unexpected) in 0.992 (0.992) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.202 (0.202) seconds
+	 Executed 9 tests, with 0 failures (0 unexpected) in 0.11 (0.11) seconds
+	 Executed 11 tests, with 0 failures (0 unexpected) in 0.045 (0.045) seconds
+	 Executed 5 tests, with 0 failures (0 unexpected) in 0.019 (0.019) seconds
+	 Executed 403 tests, with 0 failures (0 unexpected) in 6.387 (6.387) seconds
+	 Executed 403 tests, with 0 failures (0 unexpected) in 6.387 (6.387) seconds
+Passed!  - Failed:     0, Passed:   397, Skipped:     0, Total:   397, Duration: 1 s - Dsh.Core.Tests.dll (net10.0)
+ok  	diagfix	(cached)
+ok  	diagserve	(cached)
+像素令牌校验通过
+像素图集校验通过
+场景规格与夹具校验通过
+原型图校验通过

@@ -1,0 +1,83 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: diagfix-state-reconcile
+sections:
+  Implementation:
+    t1-fail-first-regression:
+      text: |-
+        先写失败回归测试族（tools/diagfix/reconcile_test.go 新文件与 round_test.go 增补），恰这 21 个用例名（第四轮改：+用例 21；用例 7/8/11/14 按终审阻塞 1/2/3 与终审建议 ② 补口径），覆盖验收 1-6 与预审 M1/M2/M3/S1-S4 及第三轮必须改 3/4/7 与末轮改（用例 7 断言口径、用例 18 现实场景）：
+        1 TestReconcileDeletedMergedBranchHeals（分支已删+branch_tip 空+dev 有含「pca <短号>」提交且提交时间（%ct）晚于 CreatedAt → 对账置 approved=true、写 merged_at、返回恰 1 条动作）
+        2 TestReconcileMergedBranchRefExists（合了没删：refs 在、末端 ≠ base_commit 且是 dev 祖先 → 判已合入）
+        3 TestReconcileDeletedNotMergedNoFalsePositive（删了没合：branch_tip 指向未合入提交且 dev 无相关消息 → 状态零变化、零动作）
+        4 TestReconcileIdempotent（同一仓同一 state 连跑两次：第二次零动作且 state 序列化字节一致——新字段零值不落盘）
+        5 TestReconcileLegacyStateCompat（无 base_commit/branch_tip/merged_at 字段的老 state JSON 可加载、对账后仅新增有值字段、其余原样〔omitempty：零值字段不出现在序列化输出〕）
+        6 TestRoundHealsStaleBranch（集成·验收1现场：approved=false+分支已删+commit 在 dev+簇在快照中 → 跑一轮后报告不列该分支、该簇不被选中、approved 变 true、report 含对账节）
+        7 TestRoundFixedClusterSurvivesWorktreeDeletion（集成·验收3+末轮改 2：suggest-merge/fixed-observing 簇删 worktree 与 fix-attempt 后重跑 → 断言只按 state 字段与重选判：cs.LastVerdict 保持 suggest-merge、cs.LastStatus 保持 fixed-observing 不回退，且簇不被重选；报告行仍显示 suggest-observe/observing-Nd 属预期〔守卫只管 state 不改报告行〕，不算失败、不断言报告行内容；前提〔终审建议 ②〕：该簇分支已合入 dev（approved=false 待对账自愈）且 refs/heads 引用已删，仅删 worktree 与 fix-attempt.json——与用例 18〔删分支引用且未合入 → 守卫放行回池〕彻底区分，防实现误删未合入引用触发放行口）
+        8 TestRoundMergedClusterRecurringAfterMerge（已合入簇：事件晚于 max(merged_at, FixedAt) → recurring 回池；早于（含晚于 merged_at 但早于 FixedAt 的边界）→ fixed-observing；终审阻塞 2 断言：已合入簇无新事件的次日重跑，cs.FixedAt 不被推进到次日 now——被动观察轮不刷新 FixedAt）
+        9 TestReconcileFreshBranchNotMerged（预审 M1：分支存在且无新提交——tip == base_commit → 不判已合入、零动作、approved 仍 false）
+        10 TestReconcilePreCreationCommitIgnored（预审 M3-a：建分支之前的提交提到该短号 → 提交时间早于 CreatedAt，不判已合入）
+        11 TestReconcileBareShortIdIgnored（预审 M3-b：无关提交消息只含裸短号（无 pca/fix/diag- 前缀）→ 不判已合入；归档提交「fix: 归档 …（pca b1c7d5db）」同构造型须被正向 app 路径要求挡住；终审阻塞 1-④ 断言：消息含「pca <短号>」或「fix/diag-<短号>」但只改 tools/diagfix/ 或 docs/*.md 的提交不得命中）
+        12 TestRoundVerdictStableAcrossRounds（预审 M2+第三轮改 2：未合入簇连跑 3 轮（不删 worktree）state 的 LastVerdict 与 LastStatus 两字段连续 3 轮不变——不出现 LV=suggest-merge、LS=observing-Nd 的半回退——且簇不被重选）
+        13 TestReconcileApprovedWithoutMergedAt（预审 S1：approved=true 且缺 merged_at 的记录 → 对账补 merged_at、对应簇获固定推导）
+        14 TestReconcileClusterMatchAnyIssue（预审 S2+终审阻塞 3：簇 RepresentID 漂移到另一 issue，但 issue 集合含分支记录的 Issue → 仍命中固定；走完整 runRound 集成断言——落盘 cs.LastStatus 与报告行均为 fixed-observing，generateReport 的 branchMerged 与 branchUnapproved 都经 matchClusterBranch 命中（防同层口径分叉））
+        15 TestReconcileSubcommandReadonly（预审 S4-a：reconcile 子命令默认只读，跑后 state 文件字节不变）
+        16 TestReconcileSubcommandWrite（预审 S4-b：--write 持 round.lock 应用并落盘）
+        17 TestReconcileHelpZeroSideEffect（预审 S4-c：reconcile -h 退出 0、state 不动、无文件副作用）
+        18 TestRoundAbandonedBranchDowngradesToPool（第三轮改 3+末轮改：现实放弃场景全程重演——-b 新建分支→提交修复→回填 fix-attempt→删分支与 worktree→不合并；此后 refs 不在、branch_tip 为空、无已知末端、对账三级均未判出已合入 → 守卫放行：LastVerdict 回 suggest-observe、LastStatus 回 observing、簇回池可被重选。不许手工造 branch_tip——现实形态就是空）
+        19 TestRoundRecurAfterMergeReselectResetsRecord（第三轮改 4：合并后真复发〔事件晚于 max(merged_at, FixedAt)〕→ recurring 回池 → 重选 → prepareWorktree -b 重置旧记录〔新 CreatedAt、approved=false、清空 merged_at/branch_tip、base_commit=新 dev HEAD〕→ 记录回到未批准生命周期〔超期未批准会正常列待处置，不再因 approved=true 永久消失〕，branchMerged 不再按旧 merged_at 推导 fixed-observing，重选循环终止）
+        20 TestReconcileLegacyRecordFreshBranchNotMerged（第三轮改 7：旧记录无 base_commit+刚建分支〔tip==dev HEAD、其提交时间早于 CreatedAt〕→ 不判已合入、零动作）
+        21 TestReconcileMergeCommitPathFilter（终审阻塞 1-②：--no-ff 合并提交消息含「fix/diag-<短号>」且 -m --first-parent 文件清单含 app 目录 → ③级命中；实现漏 -m --first-parent 时 merge commit 列不出文件、本用例必须红；同消息但文件只碰 .strict-spec-driven/ 或 *.md → 不命中）。
+        编译顺序（第三轮改 8）：先写测试允许同步落新函数的空实现签名（reconcileState、matchClusterBranch 等只给签名返回零值、不含逻辑），使测试可编译运行取红；空实现不算实现完成，t2 才填逻辑。
+        写完跑本门命令必须红转绿：族存在且因功能未实现而真实 FAIL。当前态红基线实跑 2026-12-12（第四轮改后命令原样存储形态，加 -count=1）：族不存在时 go test 输出「ok diagfix 0.006s [no tests to run]」退出 0，门以 ! 翻转判红，T1_NOW_EXIT=1（真实执行非缓存）。
+      status: complete
+      command: 'cd /home/wx766/Code/dsh-anywhere/tools/diagfix && ! go test -count=1 -run ''TestReconcile|TestRoundHeals|TestRoundFixedCluster|TestRoundMergedCluster|TestRoundVerdictStable|TestRoundAbandonedBranch|TestRoundRecurAfterMerge'' -v . > /tmp/dsr-t1.log 2>&1 && grep -q ''^--- FAIL: '' /tmp/dsr-t1.log'
+    t2-implement-reconcile:
+      text: |-
+        最小实现（顺序：reconcile.go → state.go 字段 → round.go 挂钩+防回退+FixedAt 收紧 → report.go branchMerged+matchClusterBranch → render.go 对账节 → prep.go base_commit+重置 → main.go 子命令）：
+        a reconcile.go 新增 reconcileState(repo, st, clusters, now)：遍历 approved=false 的记录与 approved=true 但缺 merged_at 的记录（预审 S1，后者只补 merged_at 不重复置位）；末端提交三级解析——①branch_tip 字段；②refs/heads 现存末端，仅当 ≠ base_commit 才采纳（旧记录无 base_commit 时以提交时间晚于 rec.CreatedAt 作下界兜底，预审 M1）；③git log dev 消息含「pca <短号>」「diagserve <短号>」或「fix/diag-<短号>」的提交：时间下界用提交时间 %ct（git show -s --format=%ct；rebase 只会把提交时间往后推、方向安全，第三轮改 6）、按 --reverse --topo-order 拓扑序取最早一条（不按时间戳排）、正向 app 路径要求（终审阻塞 1：git diff-tree --no-renames --no-commit-id --name-only -r -m --first-parent 列出的文件须触及 android/、macos/、windows/、src/ 至少一个，取代旧「排除只改 .strict-spec-driven/」的负向口径；-m --first-parent 必须带——merge commit 不带该旗标列不出文件）、排除 revert 提交（首行 revert:/Revert 开头）、不设裸短号兜底（预审 M3）；分支引用级命中须 is-ancestor(tip, dev)；命中置 approved=true、写 merged_at（提交时间）、经 matchClusterBranch 按簇内任一 issue 前 8 位匹配 rec.Issue（预审 S2+终审阻塞 3）把簇状态行置 fixed-observing，返回动作列表；同时输出已放弃分支集合——refs/heads 引用不在且对账三级均未判出已合入（末轮收窄：不要求已知末端非祖先；branch_tip 为空、无已知末端的现实放弃形态照常入集合）——传给守卫（第三轮改 3）；dry-run 路径不调用。
+        b state.go：BranchRecord 增 base_commit、branch_tip、merged_at 可选字符串字段，json tag 一律带 omitempty（第三轮改 10）。
+        c round.go：runRound 在 loadState 成功后、selectIssue 前调用 reconcileState（动作与已放弃分支集合存入本轮上下文供守卫与报告渲染）。
+        d round.go updateClusterStates 防回退守卫（预审 M2 方案 a+第三轮改 2，最小改动）：本轮 e.Verdict 为 suggest-observe 且 cs.LastVerdict == suggest-merge 时该簇整段状态更新跳过（LastStatus、LastVerdict、VerdictAt、FixedAt 全不动；守卫集合只留 suggest-merge——fixed-observing 是 LastStatus 值、写在 verdict 集合里永远不命中），除非该簇本轮出现 recurring、或经 matchClusterBranch 判定其关联分支在已放弃分支集合内（第三轮改 3+终审阻塞 3：放行降级回池重选；关联判定与 t2-a/t2-e 同用 matchClusterBranch，三处口径一致）；守卫只改 state 字段、不改报告行（报告行由报告层语义渲染，末轮建议 3 的已知不一致见 design 决策 merged-cluster-guard-state-divergence）；状态机其余流转不动。FixedAt 刷新收紧（终审阻塞 2）：现网 round.go:196-198「e.RoundStatus == fixed-observing 即 cs.FixedAt = now」改为仅本轮 e.Verdict == suggest-merge（真正产出新修复提案）时刷新；branchMerged 被动观察轮不动 FixedAt，复发基准由 rec.merged_at 承载。
+        e report.go：roundStatus 在 fixAttempted 之后增 branchMerged 分支（rec.Approved 且 merged_at 可解析时：LastSeen 晚于 max(merged_at, FixedAt) → recurring，否则 fixed-observing——第三轮改 4）；generateReport 计算已合入并传参，branchMerged 与 branchUnapproved 两处查找统一换 matchClusterBranch（终审阻塞 3：簇内任一 issue 匹配，不再按 RepresentID[:8] 直查现网 report.go:410-415 的硬编码）；Report 增 reconciled 字段；已合入簇 verdict 取 suggest-observe、NotAttemptedReason 注明已合入 dev（对账确认）。
+        f render.go：report.md 与 summary-group.md 渲染「状态对账」节（零动作不渲染，风格同待处置节）。
+        g prep.go：-b 新建分支路径（prep.go:142）在建分支前以 git rev-parse dev 记录 base_commit；该路径遇已有旧记录（合并后复发回池重选形态）则重置：CreatedAt=now、approved=false、清空 merged_at 与 branch_tip、写新 base_commit（第三轮改 4）；跨日复用两条路径（worktree 已在直接复用、分支已在但目录缺失挂回旧分支）一律不补写 base_commit（第三轮改 5）；branch_tip 仍仅分叉时回写（预审 S5）。
+        h main.go：reconcile 子命令（默认只读打印计划、跑后 state 文件字节不变；--write 持 round.lock 应用并 saveState；-h 打印用法退出 0 零副作用），usage 文本补一行。
+        红线：不改 app 客户端代码；不实现 merge/push/tag 任何子命令；只动 tools/diagfix。
+      status: complete
+    t3-adapt-existing-tests:
+      text: 适配既有测试：report_test.go 直调 roundStatus 的用例补 branchMerged/mergeAt 新参（行为断言零改动）；main_test.go 若锁 usage 结构则补 reconcile 行。适配后跑 t5 门全绿（基线已绿：ok diagfix）。
+      status: complete
+  Testing:
+    t4-new-family-green:
+      text: '新测试族全绿门（预审 S3 收紧+第三轮改 1+第四轮改：逐个锚定 21 个用例名+总计数恰 21，防改名/漏跑/零匹配假绿；go test 加 -count=1 防测试缓存——终审建议 ①，本轮实跑旧命令曾命中 cached）。grep 锚点为 ^--- PASS: <用例名> （——go test -v 的 PASS 行行尾带耗时括号，如「--- PASS: TestClusterFixtureCounts (0.00s)」；锚行尾将永远不匹配、门永远红）。锚点匹配实跑证据 2026-12-12：go test -run TestClusterFixtureCounts -v 真实输出「--- PASS: TestClusterFixtureCounts (0.00s)」，旧锚 ^--- PASS: TestX〔行尾〕MISS、新锚 ^--- PASS: TestX〔后接空格开括号〕MATCH。当前态红基线实跑 2026-12-12（第四轮改后命令原样存储形态，-count=1）：族不存在时 0 条 PASS、go test 原始退出 0（零匹配假绿形态）、首个锚定名即被 grep 拦截，T4_NOW_EXIT=1。'
+      status: complete
+      command: 'cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 -run ''TestReconcile|TestRoundHeals|TestRoundFixedCluster|TestRoundMergedCluster|TestRoundVerdictStable|TestRoundAbandonedBranch|TestRoundRecurAfterMerge'' -v . > /tmp/dsr-t4.log 2>&1 && for t in TestReconcileDeletedMergedBranchHeals TestReconcileMergedBranchRefExists TestReconcileDeletedNotMergedNoFalsePositive TestReconcileIdempotent TestReconcileLegacyStateCompat TestRoundHealsStaleBranch TestRoundFixedClusterSurvivesWorktreeDeletion TestRoundMergedClusterRecurringAfterMerge TestReconcileFreshBranchNotMerged TestReconcilePreCreationCommitIgnored TestReconcileBareShortIdIgnored TestRoundVerdictStableAcrossRounds TestReconcileApprovedWithoutMergedAt TestReconcileClusterMatchAnyIssue TestReconcileSubcommandReadonly TestReconcileSubcommandWrite TestReconcileHelpZeroSideEffect TestRoundAbandonedBranchDowngradesToPool TestRoundRecurAfterMergeReselectResetsRecord TestReconcileLegacyRecordFreshBranchNotMerged TestReconcileMergeCommitPathFilter; do grep -q "^--- PASS: $t (" /tmp/dsr-t4.log || exit 1; done && test $(grep -c ''^--- PASS: '' /tmp/dsr-t4.log) -eq 21'
+    t5-package-suite:
+      text: diagfix 包全量回归（含全部既有用例与新增 21 例，防既有行为回归；基线实跑：提案期 T5_EXIT=0、第三轮改后 2026-12-12 复跑 T5_NOW_EXIT=0、第四轮改后（加 -count=1）复跑 ok diagfix 2.216s 退出 0——真实执行非缓存；第三轮改 9 勘误：原文误写「新增 8 例」，第三轮实为 20 例、第四轮 21 例）。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere/tools/diagfix && go test -count=1 ./...
+    t6-project-regression:
+      text: 完整项目回归（config.yaml review_evidence 原文，xvfb-run 包裹、带 JAVA_HOME/swift/dotnet 环境，与 release-pipeline 同款形态）：提案期已在未改动 dev 上实跑取基线，九段全绿、FULLREG_EXIT=0（日志 /tmp/dsr/fullreg.log）；实施后必须在实施提交上重跑且 EXIT=0。
+      status: complete
+      command: cd /home/wx766/Code/dsh-anywhere && JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem PATH=/home/wx766/.local/share/swiftly/toolchains/6.4.0/usr/bin:/home/wx766/.dotnet:$PATH xvfb-run -a bash -c 'npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts'
+  Verification:
+    t7-mutation-rehearsal:
+      text: |-
+        变异演练（评审阶段执行并记证据，证明测试真有牙）：在 /tmp 副本仓上分别做十个变异，每个都要让 t4 族的对应用例以 FAILED（非 error/零匹配）收场：
+        变异一：删掉 runRound 里的 reconcileState 调用 → TestRoundHealsStaleBranch 必须红；
+        变异二（终审后改锚，程序员已实证）：删掉 roundStatus 的 branchMerged 分支 → TestRoundMergedClusterRecurringAfterMerge（用例 8）必须红（round_test.go 直调 roundStatus 断言：事件早于 max(merged_at, FixedAt) 应 fixed-observing，实际会变 observing-Nd）；恢复后必须绿。单删本分支在用例 7 上不红属预期——防回退守卫独立保护 state、把影响兜住（双保险互为备份），用例 7 的牙口由新增复合变异验证；
+        变异三：第二级解析去掉「末端 ≠ base_commit」守卫（refs 末端直接参与判定，预审 M1 的误判形态）→ TestReconcileFreshBranchNotMerged 必须红；
+        变异四：删掉 updateClusterStates 的防回退守卫（预审 M2 的根因形态）→ TestRoundVerdictStableAcrossRounds 必须红；
+        变异五（第三轮改 7）：第三级解析去掉「提交时间晚于 CreatedAt」下界（建分支前的提及提交直接参与命中，预审 M3-a 的误判形态）→ TestReconcilePreCreationCommitIgnored 必须红；
+        变异六（第三轮改 7，终审修订措辞）：第三级解析加回裸短号兜底（归档提交 58ee671 误配形态）→ TestReconcileBareShortIdIgnored 必须红；
+        变异七（末轮建议 1）：第二级解析去掉旧记录的「提交时间晚于 CreatedAt」下界兜底（旧记录无 base_commit 时 refs 末端直接参与 is-ancestor 判定）→ TestReconcileLegacyRecordFreshBranchNotMerged 必须红；
+        变异八（终审阻塞 2）：updateClusterStates 的 FixedAt 恢复旧规则「e.RoundStatus == fixed-observing 即 cs.FixedAt = now」（去掉 suggest-merge 限定）→ TestRoundMergedClusterRecurringAfterMerge 的 FixedAt 不推进断言必须红（TestReconcileIdempotent 的字节一致断言同样应红）；
+        变异九（终审阻塞 1）：第三级去掉正向 app 路径要求、或去掉 diff-tree 的 -m --first-parent（任做其一）→ TestReconcileMergeCommitPathFilter 必须红（去 -m 时正例命中失败；去路径要求时负例漏拦、TestReconcileBareShortIdIgnored 的 docs-only 断言同红）；
+        变异十（终审后裁定新增，复合变异）：同时删防回退守卫与 roundStatus 的 branchMerged 分支 → TestRoundFixedClusterSurvivesWorktreeDeletion（用例 7）必须红——证明双保险确实互为备份、用例 7 本身有牙，而不是被守卫单条遮蔽；恢复后必须绿。
+        每次变异先确认锚点恰命中（改后源码与基线 diff 非空），跑完恢复（恢复后必须回到全绿），最后主工作树全量重绿。证据贴进评审记录。
+      status: complete
+testing_gates:
+  validation_task: t4-new-family-green
+  unit_test_task: t5-package-suite

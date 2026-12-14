@@ -1,0 +1,43 @@
+ok   会话建立
+ok   chat 首页带游标
+ok   chat 首页含非文字条目
+ok   earlier 到最早后不再有游标
+ok   未知 Bot 的 chat 回 Unknown Bot
+ok   双会话样本：最新会话首页带游标
+ok   更早页来自更早的会话，序号与最新会话重号
+ok   room-chat 首页带 tip 与游标  items=14 incremental=undefined
+ok   room-chat 九种轮次事件  working,done,approval,lookup,missed,failed,resumed,cut,stopped
+ok   failed 事件带 status 与 requestId
+ok   room-chat 翻到更早页后到最早
+ok   tip 无变化时回空增量
+ok   群里的 room 信号
+ok   tip 之后的新消息走增量
+ok   缺口超页时 fail-closed 退回整页
+ok   boot 变了退回整页
+ok   活动轮次变化退回整页
+ok   running 布尔形态
+ok   落盘未确认的应答
+ok   同一 requestId 重放被受理
+ok   用户行进了私聊页
+ok   服务器拒绝
+ok   受理但页里暂不出现用户行
+ok   发到最新会话的消息接着最新会话的序号
+ok   session/prompt 的 server-response
+ok   群文字进了群页
+ok   run-stats 真实键集
+ok   run-stats 只发 sessionId 回 Unknown Bot
+ok   run-stats 宿主无统计回 null
+ok   exchange 记录（长文截断带 length）
+ok   exchange-text 全文
+ok   exchange-text 记录不在回 bot/stale
+ok   new-part 溢出时允许
+ok   new-part 未溢出被拒绝
+ok   new-part 运行中被拒绝
+ok   new-part 未知 Bot
+ok   new-part 只读被拒绝
+ok   端点不存在回 Unknown endpoint
+ok   新建分段后的私聊页是新会话
+ok   延迟应答开关  elapsed=508
+ok   迟到的用户消息补进私聊页
+ok   统计记到同一个 requestId 的次数  calls={"send":5,"prompt":2,"runStats":4,"exchange":1,"exchangeText":2,"newPart":5,"chat":7,"earlier":2,"roomChat":{"total":9,"full":4,"after":5,"cursor":1}} byRequestId={"req-a":2,"req-b":1,"req-s":1,"req-t":1}
+SMOKE OK

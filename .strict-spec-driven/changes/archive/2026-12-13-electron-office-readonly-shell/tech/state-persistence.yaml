@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: state-persistence
+operations:
+  ADDED:
+    pixel-unread-host-isolated:
+      strength: SHOULD
+      statement: Electron 像素版的未读已读状态按 harness 主机（协议、主机与端口）隔离，存放在应用配置目录下的独立文件，不含 cookie、令牌与消息正文；写入以临时文件加重命名的原子替换完成，读取把文件缺失、无法读取、内容损坏与主机键形态不符一律当作没有保存状态回退到全部未读，不阻断启动，也不使 harness 配置等其他状态被判定为无效；未读已读的读写只在主进程一处，渲染页经只读数据订阅取得派生结果，经单参数 markRead(chatId) 通知主进程标记已读（参数经主进程校验，不直接读写该文件）。
+      rationale: pixel-office-shell-parity 要求本机未读已读状态跨重启保持并按 harness 主机隔离；同一台机器切换到另一台 DSH 时，未读不应串台。沿用 window-state 的文件形态与原子写，不引入数据库：未读只是按主机键的聊天 id 集合，体量小且整份替换。
+      enforcement:
+        method: review
+        detail: 审查未读存储使用独立文件与临时文件加重命名写入，读取失败回退为全部未读而不是抛错；单测覆盖缺失、损坏、主机键不符三种回退与按主机隔离互不可见，以及 markRead 的主进程参数校验与幂等性。
+      examples:
+        good:
+          - src/main/pixel-readonly.ts 读写 pixel-unread.json，键为 harness 主机，换主机后读不到上一台主机的已读记录
+        bad:
+          - 把未读已读写进 config.json 与 harness 地址共用文件，或未读记录里存消息正文
+  MODIFIED: {}
+  REMOVED: {}

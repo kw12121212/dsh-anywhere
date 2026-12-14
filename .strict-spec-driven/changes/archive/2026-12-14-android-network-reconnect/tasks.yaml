@@ -1,0 +1,31 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-network-reconnect
+sections:
+  Implementation:
+    core-reconnect-coordinator:
+      text: 在 android/core 实现纯 JVM 重连协调器 NetworkReconnectCoordinator 与可注入抽象（NetworkState/TunnelController/ProbeDialer/Clock/Jitter），并修复 Socks5Dialer.connect 握手读写前补齐 s.soTimeout = connectTimeoutMs。实现：仅 tailnet 目标且已配置隧道参与僵死判定；区分立即触发（CONNECTED 且 socksEndpoint==null 或回环代理 ConnectException/EOF）与两连败触发（刷新网卡后连续 2 次网络层超时/不可达，排除 TLS 错与 HTTP 响应）；10s 重建冷却；退避 1s 起步、指数翻倍、±25% 抖动后硬截断 [750ms, 30_000ms]；切网/回前台快速探活超时 2s；不引入 android.* 依赖。
+      status: complete
+    app-network-callback-and-tunnel-refresh:
+      text: 在 AndroidManifest.xml 增加 ACCESS_NETWORK_STATE 权限；在 TunnelManager.kt 实现运行期 refreshNetworkFacts()（onLost/无活跃网络时显式传 setDefaultRouteIfname("")）与单 worker 线程受控重建 rebuildIfStale()（NOT_CONFIGURED/NEEDS_KEY 零触碰直返；严格先 node?.close() + 置空 node/socksEndpoint + 转 CONNECTING 再 new tstunnel.Node；失败释放置空且保留 tailscaled.state）；注册 ConnectivityManager.registerDefaultNetworkCallback 并在 NativeShellConnection.stop() 反注册（回调仅投递给 ShutdownTolerantExecutor）；NetworkReconnectCoordinator 取代原 OfflineReconnect 退避调度，且无论进后台前是 ONLINE 还是 OFFLINE，回前台/亮屏均刷新网卡快照并立即探活。
+      status: complete
+  Testing:
+    core-simulation-tests:
+      text: 在 android/core 新增 NetworkReconnectSimulationTest，纯 JVM 假时钟 + 故障注入覆盖 8 项有牙契约：(1) Wi-Fi→蜂窝切换：假隧道在收到新网卡 refreshNetworkFacts() 前恒失败（删刷新必红）；(2) 僵死隧道/15s 握手超时：仅刷新仍失败，连续 2 次失败后必须调 rebuildIfStale() 且 close 先于 new 才恢复（删重建必红）；(3) 10s 冷却：重建后 <10s 连续失败不二次重建、>=10s 允许，全程 activeNodes <= 1；(4) 重建失败降级：注入异常，断言清空 socksEndpoint、状态落 FAILED、保留 tailscaled.state、转抖动退避；(5) Doze 后台恢复：后台零探测零重建，回前台（含进后台前为 ONLINE 态）立即取消旧退避并 <=3s 恢复；(6) 1s/10s/60s 闪断与抖动退避：确定性 Jitter 断言 1s 起步、±25% 范围、硬封顶 [750ms, 30_000ms]；(7) 连续 20 次切换压测：混合正常切网/闪断/僵死重建，断言成功率 >=95%（目标 20/20）且从故障清除起算 time-to-reconnect <=3s；(8) 未配置隧道/非 tailnet 目标/远端 TLS 或 HTTP 401 响应：零触碰 rebuildIfStale。红基线已实跑：EXIT=1（No tests found for given includes）。实施后须在 /tmp 做 3 项变异演练（删 refreshNetworkFacts / 删 rebuildIfStale / 删 10s 冷却）实证必红。
+      status: complete
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --rerun-tasks --tests work.keepwriting.core.NetworkReconnectSimulationTest
+    core-regression-tests:
+      text: 运行 android/core 全部 JUnit 测试，确认既有 OfflineReconnectTest / TunnelStateMachineTest / FeedSyncTest / Socks5DialerTest 等无回归。基线验证已在 worktree 实跑 BUILD SUCCESSFUL EXIT=0。
+      status: complete
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
+  Verification:
+    android-app-build-and-emulator-verify:
+      text: （不进回归门禁，遵循 android-build-outside-gate）执行 android/gradlew -p android assembleDebug 验证 :app 编译打包通过；在 API 31 模拟器上通过 adb shell svc wifi/data 切换与 dumpsys deviceidle force-idle 实测断网恢复与日志，留存证据。
+      status: complete
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+    strict-verify-and-regression:
+      text: 运行 strict-spec-cli verify android-network-reconnect（断言 valid:true、remainingPending:0、openQuestionCount:0）并执行 config.yaml 完整回归命令，确认全绿后归档。
+      status: complete
+      command: strict-spec-cli verify android-network-reconnect | grep -q '"valid":true'

@@ -1,0 +1,309 @@
+> Task :checkKotlinGradlePluginConfigurationErrors SKIPPED
+> Task :compileKotlin UP-TO-DATE
+> Task :compileJava NO-SOURCE
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :processSpikeResources NO-SOURCE
+> Task :compileSpikeKotlin
+> Task :compileSpikeJava NO-SOURCE
+> Task :spikeClasses UP-TO-DATE
+> Task :runSpike
+PASS auth-token-session — HTTP 200；取得 dsh-auth 会话 cookie ×1（名称与值均不回显），重定向 1 次
+PASS api-state-full — revision=16197；bots=19、rooms=6；顶层键: revision,workspaceId,mainBotId,mainBotIds,bots,rooms,privateArchives,exchangeTurns,questions,views,closedCards,btwCards,sideChats,agents,sections,secrets,secretStore,capabilities,secretRequests,connectorRequests,mailRequests,colors,models,defaultModel,profileDefaultModel,permissions,modelsKey,prefs,imageLimits,approvalReviews,browser,memory,memoryReview,memoryReviewAvailable,readOnly,im,computer,liveKey,activity,work,memoryNews,memoryReviews,learning,learningSettled,connectors,capabilityStatuses,phone,api,imStatus,imVia,apiVia,computerLive,browserHolds,inbox,plugins,speech,userQuestions,sessionQueues,botTails,telemetryPrompt,releaseNotes
+PASS api-state-since — unchanged=true，liveKey 字段存在
+PASS api-state-since-live — since+live 全命中：仅返回 {revision, unchanged, liveKey}，无 live 字段
+PASS api-chat — bot=session-2f6d9790-919f-4a53-b13c-e016a3acf4e8 条目数=29；kind 分布={bot=15, event=10, user=4}（文本已脱敏入 dump）
+PASS version-update-check — DS-Bot value.current=0.4.7；dsh 版本 value.dsh.current=0.2.2-rc.3
+PASS hello — api=1 apiMin=1 apiMax=1 plugin=0.4.7 seq=320 readOnly=null feed=api/bot/feed；键=api,apiMin,apiMax,plugin,capabilities,boot,seq,revision,readOnly,memory,feed,rpc
+INFO hello-capabilities — state,state-avatar-refs,avatar,room-avatars,chat,room-chat,agents,send,send-images,feed,feed-room,notices,questions,views,approvals,stop-member-work,memory,memory-edit,usage-summary,stop-chat,stop-agent,row-meta,chat-steps,link-feed,images,image-preview,file-download,markdown-image,file-download-chunks,write-state,push-register,rpc
+INFO hello-api99 — 客户端只提供 api=99 → api=null（协商失败的形态）
+PASS notices — reset=true seq=320 条数=200 kind={message=97, group=95, done=4, question=2, learning=2} 条目键=[botId, kind, messageId, name, roomId, seq, sessionId, text, time, title]
+PASS notices-stale-boot — 陌生 boot → reset=true（客户端须重取整体状态）
+INFO state-avatars-ref — bots=19 avatar 键=[shape]（image 字段应被 imageRef 取代）
+INFO probe-avatar — POST avatar → HTTP 200 ok=true value={botId,ref,image}
+INFO probe-usage-summary — POST usage-summary → HTTP 200 ok=true value={botId,day,week,month,models,scanning}
+INFO media-samples — 扫描 20 个聊天首页：image 附件=false file 附件=true
+INFO probe-image-preview — POST image → HTTP 200 ok=false error.code=bot/not-found
+INFO probe-file-text — POST file-text → HTTP 200 ok=false error.code=bot/unavailable
+INFO probe-file-download-chunk — POST file-download → HTTP 200 ok=true value={name,mime,bytes,size,version,nextOffset,done}
+INFO probe-file-download-bad-offset — POST file-download → HTTP 200 ok=false error.code=bot/invalid
+INFO probe-markdown-image-missing — POST markdown-image → HTTP 200 ok=false error.code=bot/forbidden
+INFO probe-markdown-image-scheme — POST markdown-image → HTTP 200 ok=false error.code=bot/invalid
+INFO probe-room-chat-0310 — POST room-chat → HTTP 200 ok=true value={roomId,tip,items,cursor,running,speaking}
+INFO probe-bot-stop-task — POST bot-stop-task → HTTP 200 ok=false error.code=bot/unsupported
+INFO probe-computer-app-answer — POST computer-app-answer → HTTP 200 ok=true value=false
+INFO probe-computer-stop — POST computer-stop → HTTP 200 ok=true value=true
+INFO probe-learning-answer — POST learning-answer → HTTP 200 ok=false error.code=bot/stale
+INFO probe-connector-request-cancel — POST connector-request-cancel → HTTP 200 ok=false error.code=bot/refused
+INFO probe-agent-chat — POST agent-chat → HTTP 200 ok=false error.code=bot/not-found
+INFO probe-stop-agent — POST stop-agent → HTTP 200 ok=true value=false
+INFO probe-memory-add — POST memory-add → HTTP 200 ok=false error.code=bot/refused
+INFO probe-memory-edit — POST memory-edit → HTTP 200 ok=false error.code=bot/refused
+INFO probe-schedule-pause — POST schedule-pause → HTTP 200 ok=false error.code=bot/invalid
+INFO probe-stage-image-invalid — POST stage-image → HTTP 200 ok=false error.code=bot/invalid
+INFO probe-send-images-invalid — POST send → HTTP 200 ok=false error.code=bot/stale
+INFO probe-unknown-endpoint — POST spike-unknown-endpoint → HTTP 200 ok=false error.code=bot/not-found
+PASS caps-library — state.capabilities=[51] kind={skill=46, pack=1, mcp=4} transport={streamable-http=1, stdio=3} 未批准stdio=0 Bot提议=44；键集=builtin,content,createdAt,createdBy,description,kind,name,updatedAt | builtin,createdAt,createdBy,description,items,kind,name,updatedAt | content,createdAt,createdBy,description,kind,name,updatedAt | approved,createdAt,createdBy,description,headers,kind,name,transport,updatedAt,url | approved,args,command,createdAt,createdBy,description,env,kind,name,transport,updatedAt
+INFO caps-bots — bots=19 带 capabilities 数组=19 带 packs 数组=19 常驻挂载=42 按需挂载=0
+PASS caps-statuses — capabilityStatuses 为对象：botId 键=19 状态分布={ready=5} 条目键=state
+INFO caps-capability-approve — POST capability-approve → HTTP 200 ok=false error.code=bot/refused message=No unapproved stdio MCP named spike-none.
+INFO caps-capability-delete — POST capability-delete → HTTP 200 ok=false error.code=bot/refused message=No capability named spike-none.
+INFO caps-bot-capability — POST bot-capability → HTTP 200 ok=false error.code=bot/refused message=Unknown Bot
+INFO caps-capability-save-invalid-name — POST capability-save → HTTP 200 ok=false error.code=bot/refused message=Use a capability name with lowercase letters, digits, and single hyphens; connector names are reserved.
+INFO caps-capability-save-invalid-pack — POST capability-save → HTTP 200 ok=false error.code=bot/refused message=Packs can include only saved MCP servers and skills. spike-none is not one.
+PASS conn-view — state.connectors 键=[connectors, mail] 行=38 状态={off=38} 鉴权={oauth=31, none=6, key=1} 类别={dev=6, docs=7, work=11, commerce=3, data=4, design=5, search=2} 自加=0 带readOnly=0 pending=[]；键集=about,account,auth,category,id,name,offFor,state,tools
+PASS conn-mail — mail 键=[accounts, allowedRecipients, google, noDraftFor, offFor] 账号=0 账号键集= google=false 允许收件人=0 直接发送Bot=0
+PASS conn-connectorRequests — state.connectorRequests 为对象：botId 键=0 条目=0 状态={} 键集=
+PASS conn-mailRequests — state.mailRequests 为对象：botId 键=0 条目=0 状态={} 键集=
+PASS conn-import-scan — 数组 2 项 来源={cursor=2} 键集=args,command,envNames,headersNames,name,source
+INFO conn-connector-retry — POST connector-retry → HTTP 200 ok=false error.code=bot/refused message=No such connector
+INFO conn-connector-sign-in-code — POST connector-sign-in-code → HTTP 200 ok=false error.code=bot/refused message=No such connector
+INFO conn-connector-set — POST connector-set → HTTP 200 ok=false error.code=bot/refused message=No such connector
+INFO conn-connector-remove — POST connector-remove → HTTP 200 ok=false error.code=bot/refused message=No such connector
+INFO conn-connector-add-no-name — POST connector-add → HTTP 200 ok=false error.code=bot/refused message=Name the connector
+INFO conn-connector-request-cancel — POST connector-request-cancel → HTTP 200 ok=false error.code=bot/refused message=This request is gone
+INFO conn-mail-account-remove — POST mail-account-remove → HTTP 200 ok=false error.code=bot/refused message=No such account
+INFO conn-mail-send-answer — POST mail-send-answer → HTTP 200 ok=false error.code=bot/refused message=This card was already answered
+INFO conn-mail-account-add-bad-address — POST mail-account-add → HTTP 200 ok=false error.code=bot/refused message=Enter an email address
+INFO conn-mail-sign-in-code-empty — POST mail-sign-in-code → HTTP 200 ok=false error.code=bot/refused message=No Google sign-in is waiting
+PASS im-view — state.im 键=[connections, platforms] platforms=[telegram, weixin, feishu, dingtalk, wecom, qq, discord, slack] 连接=0 平台分布={} 键集=
+PASS im-status — imStatus 为对象：连接键=0 状态={} 条目键=[]
+INFO im-im-update — POST im-update → HTTP 200 ok=false error.code=bot/refused message=No such IM bot
+INFO im-im-remove — POST im-remove → HTTP 200 ok=false error.code=bot/refused message=No such IM bot
+INFO im-im-pair — POST im-pair → HTTP 200 ok=false error.code=bot/refused message=No such IM bot
+INFO im-im-unpair — POST im-unpair → HTTP 200 ok=false error.code=bot/refused message=No such IM bot
+INFO im-im-chat — POST im-chat → HTTP 200 ok=false error.code=bot/refused message=No such IM bot
+INFO im-im-retry — POST im-retry → HTTP 200 ok=false error.code=bot/refused message=No such IM bot
+INFO im-im-add-unknown-platform — POST im-add → HTTP 200 ok=false error.code=bot/refused message=This platform is not available yet
+INFO im-im-login-start-no-qr — POST im-login-start → HTTP 200 ok=false error.code=bot/refused message=This platform has no QR login
+INFO im-im-login-wait-no-qr — POST im-login-wait → HTTP 200 ok=false error.code=bot/refused message=This platform has no QR login
+PASS la-list — 键=[available, custom, detected, profiles] available=true detected=8 routes=[local-claude-code, local-codex-cli, local-copilot-cli, local-antigravity, local-opencode, local-kimi-cli, local-qoder, local-factory-droid] signedIn={true=3, null=5} detected 键集=[name,path,route,signIn,signedIn,supportsProfiles,supportsQuota,version] custom=0 custom 键集=[]
+INFO la-local-agent-update — POST local-agent-update → HTTP 200 ok=false error.code=bot/refused message=Unknown agent
+INFO la-local-agent-remove — POST local-agent-remove → HTTP 200 ok=false error.code=bot/refused message=Unknown agent
+INFO la-local-agent-add-invalid — POST local-agent-add → HTTP 200 ok=false error.code=bot/refused message=Command must be a program name, an absolute path, or a ~/path
+PASS pv-list — 键=[addable, available, protocols, providers, revision] available=true providers=4 key={configured=true,writable=true=3, null=1} flags={refreshable=2, removable=3, custom=3} models=31 declared=4 出错=1 addable=42 protocols=[openai-completions, openai-responses, anthropic-messages, google-generative-ai] revision 类型=NumberValue provider 键集=[custom,declaredModels,editable,id,key,models,name,refreshable,removable, custom,declaredModels,editable,error,id,key,models,name,refreshable,removable]
+INFO pv-provider-key-quoted — POST provider-key → HTTP 200 ok=false error.code=bot/invalid message=Paste the key without quotes
+INFO pv-provider-key-unknown — POST provider-key → HTTP 200 ok=false error.code=bot/invalid message=spike-none takes no API key here
+INFO pv-provider-add-unknown — POST provider-add → HTTP 200 ok=false error.code=bot/invalid message=DSH offers no provider spike-none
+INFO pv-provider-models-save-unknown — POST provider-models-save → HTTP 200 ok=false error.code=bot/not-found message=Unknown endpoint provider-models-save
+INFO pv-provider-remove-unknown — POST provider-remove → HTTP 200 ok=false error.code=bot/invalid message=spike-none is not set up
+PASS sc-list — 键=[available, canPause, tasks] available=true canPause=true tasks=60 kind={rrule=46, daily=3, cron=1, at=9, after=1} status={active=32, ended=23, paused=5} state={scheduled=32, finished=23, paused=5} owner={bot=60} task键集=[botId,createdAt,id,involvedSessionIds,kind,lastDelivery,prompt,roomId,rrule,scheduledAt,sessionId,state,status,target,title,updatedAt, botId,id,involvedSessionIds,kind,lastDelivery,prompt,scheduledAt,sessionId,state,status,target,time,timeZone,title,updatedAt, botId,createdAt,id,involvedSessionIds,kind,lastDelivery,prompt,rrule,scheduledAt,sessionId,state,status,target,title,updatedAt, botId,createdAt,id,involvedSessionIds,kind,prompt,rrule,scheduledAt,sessionId,state,status,target,title,updatedAt, botId,expression,id,involvedSessionIds,kind,lastDelivery,prompt,scheduledAt,sessionId,state,status,target,timeZone,title,updatedAt, botId,createdAt,id,involvedSessionIds,kind,prompt,roomId,rrule,scheduledAt,sessionId,state,status,target,title,updatedAt, botId,id,involvedSessionIds,kind,lastDelivery,prompt,scheduledAt,sessionId,state,status,target,title,updatedAt, botId,id,involvedSessionIds,kind,lastDelivery,prompt,roomId,scheduledAt,sessionId,state,status,target,time,timeZone,title,updatedAt, botId,id,involvedSessionIds,kind,lastDelivery,prompt,scheduledAt,sessionId,state,status,target,title, afterSeconds,botId,id,involvedSessionIds,kind,lastDelivery,prompt,scheduledAt,sessionId,state,status,target,title]
+INFO sc-create-unknown — POST schedule-create → HTTP 200 ok=false error.code=bot/invalid message=No such Bot or group chat
+INFO sc-create-empty-title — POST schedule-create → HTTP 200 ok=false error.code=bot/invalid message=No such Bot or group chat
+INFO sc-pause-unknown — POST schedule-pause → HTTP 200 ok=false error.code=bot/invalid message=No such task
+INFO sc-delete-unknown — POST schedule-delete → HTTP 200 ok=false error.code=bot/invalid message=No such task
+PASS sec-state — secrets数=5 条目键集=[createdAt,lastUsedAt,name,purpose,requestedBy,scope,updatedAt] secretStore键=[locked, mode, source] mode=plaintext locked=false readOnly=false
+PASS sec-store — 键=[locked, mode, source] mode=plaintext locked=false source=null reason=null
+INFO sec-set-short-value — POST secret-set → HTTP 200 ok=false error.code=bot/refused message=A key must have at least 4 characters
+INFO sec-set-bad-name — POST secret-set → HTTP 200 ok=false error.code=bot/refused message=A name uses capitals, digits, and underscores, and starts with a letter
+INFO sec-update-missing — POST secret-update → HTTP 200 ok=false error.code=bot/refused message=No such key
+INFO sec-delete-missing — POST secret-delete → HTTP 200 ok=false error.code=bot/refused message=No such key
+INFO sec-unlock-short — POST secret-unlock → HTTP 200 ok=false error.code=bot/refused message=A passphrase has at least 8 characters.
+INFO sec-encrypt-short — POST secret-encrypt → HTTP 200 ok=false error.code=bot/refused message=A passphrase has at least 8 characters.
+INFO sec-decrypt-short — POST secret-decrypt → HTTP 200 ok=false error.code=bot/refused message=A passphrase has at least 8 characters.
+PASS sys-repo-stars — value 形态=整数（可解析）
+PASS sys-diagnostics — 键=[entries, facts, issuesUrl, markdown, total] facts键=[botVersion, dshVersion, models, node, os, team] total=200 entries数=50 条目键集=[code,level,source,stack,text,time, level,source,text,time, bot,code,level,sessionId,source,status,text,time,where, bot,code,level,sessionId,source,text,time,where] level分布={warn=44, error=6} source分布={host=42, turn=8} 新到旧=true markdown=字符串
+PASS sys-diagnostics-log — 纯文本 长度=79032 行数=703
+PASS us-view — 键=[kinds, models, now, owners, rows, scanning] 字节=119126 rows=2434 元组长度={9=2434} 小时键非法=0 升序=true 最早月=2026-10 now形态=true scanning=false owners=30 ownerKind={other=1, bot=21, room=8} deleted=4 owner键集=[key,kind, id,key,kind,name, deleted,id,key,kind,name] models=8 model键集=[key,model,name,provider,providerName, key,model,name,provider] kinds=[chat, group, memory, compaction, session-title, image, side]
+PASS us-view-bad-zone — 键=[kinds, models, now, owners, rows, scanning] 字节=119126 rows=2434 元组长度={9=2434} 小时键非法=0 升序=true 最早月=2026-10 now形态=true scanning=false owners=30 ownerKind={other=1, bot=21, room=8} deleted=4 owner键集=[key,kind, id,key,kind,name, deleted,id,key,kind,name] models=8 model键集=[key,model,name,provider,providerName, key,model,name,provider] kinds=[chat, group, memory, compaction, session-title, image, side]
+PASS us-summary — 键=[botId, day, models, month, scanning, week] day键=[cacheRead, cacheWrite, calls, input, output] week键=[cacheRead, cacheWrite, calls, input, output] month键=[cacheRead, cacheWrite, calls, input, output] models=1 model键集=[cacheRead,cacheWrite,calls,input,key,name,output] scanning=false
+INFO us-summary-unknown — POST usage-summary → HTTP 200 ok=false error.code=bot/not-found message=Unknown Bot
+INFO bt-read-unknown-bot — POST bot-task-read → HTTP 200 ok=false error.code=bot/not-found message=Unknown Bot
+INFO bt-send-unknown-bot — POST bot-task-send → HTTP 200 ok=false error.code=bot/unsupported message=Per-Bot background task sessions were retired (#2808).
+INFO bt-read-unknown-task — POST bot-task-read → HTTP 200 ok=false error.code=bot/not-found message=Unknown task
+INFO bt-send-unknown-task — POST bot-task-send → HTTP 200 ok=false error.code=bot/unsupported message=Per-Bot background task sessions were retired (#2808).
+INFO bt-read-existing — 当前 state.bots[].tasks 无已有任务样本（按源码核对形态实现）
+PASS dss-status — 顶层键=[endpoint, key, ocr, preferences, speech, tts] key键=[configured, ref](configured=true,hasReason=false) ocr键=[configured, enabled, supported](supported=true,enabled=false,configured=true,hasReason=false) tts键=[configured, enabled, supported, voices](supported=true,enabled=false,configured=true,voices=[stella, tide],hasReason=false) speech键=[configured, enabled, providerId, ready, reason, registered](registered=false,providerId=deepseek-asr,configured=true,ready=false,hasReason=true) prefs键=[ocr, tts, voice](ocr=false,tts=system,voice=stella)
+INFO dss-config-bad-ocr — POST deepseek-services-config → HTTP 200 ok=false error.code=bot/invalid message=ocr must be true, false or null
+INFO dss-config-bad-tts — POST deepseek-services-config → HTTP 200 ok=false error.code=bot/invalid message=tts must be "deepseek", "system" or null
+INFO dss-config-bad-voice — POST deepseek-services-config → HTTP 200 ok=false error.code=bot/invalid message=voice must be stella or tide or null
+INFO dss-synth-empty-text — POST deepseek-synthesize → HTTP 200 ok=false error.code=bot/unavailable message=DeepSeek text-to-speech is off. Turn it on in DS Bot settings.
+INFO dss-synth-bad-voice — POST deepseek-synthesize → HTTP 200 ok=false error.code=bot/unavailable message=DeepSeek text-to-speech is off. Turn it on in DS Bot settings.
+PASS general-adv-prefs — state.memory=true prefs键=[defaultBotModel, theme, width] memoryAutoRecall=null memoryLimits=null backgroundAfterSec=null
+PASS general-adv-bg-over-max — POST set-prefs {"backgroundAfterSec":601} → HTTP 200 ok=false code=bot/invalid message=The background wait is 0 to 600 seconds
+PASS general-adv-bg-negative — POST set-prefs {"backgroundAfterSec":-1} → HTTP 200 ok=false code=bot/invalid message=The background wait is 0 to 600 seconds
+PASS general-adv-bg-decimal — POST set-prefs {"backgroundAfterSec":1.5} → HTTP 200 ok=false code=bot/invalid message=The background wait is 0 to 600 seconds
+INFO gr-rows-unknown-room — POST group-rows → HTTP 200 ok=true value={open=bool(false), rows=array(0), speaking=array(0)} error.code=null message=null
+INFO gr-relay-unknown — POST group-relay-replies → HTTP 200 ok=true value=null error.code=null message=null
+INFO gr-changes-unknown — POST changes-check → HTTP 200 ok=true value=bool(false) error.code=null message=null
+INFO gr-rooms — state.rooms 共 6 个群（不回显 id 与名称）
+INFO gr-rows-bad-from — POST group-rows → HTTP 200 ok=true value={open=bool(false), rows=array(0), speaking=array(0)} error.code=null message=null
+INFO gr-relay-no-marker — POST group-relay-replies → HTTP 200 ok=true value=null error.code=null message=null
+PASS gr-room-chat-0 — 顶层键=[cursor, items, roomId, running, speaking, tip] running=bool(false) speaking=null 条数=89 kind分布={user=12, bot=63, event=14} event分布={working=13, done=1} 各kind键集={user=[id, kind, sessionId, text, time, turn], bot=[botId, changes, color, duration, id, kind, mentionRefs, messageId, name, sessionId, text, time, turn], event=[botId, color, event, id, kind, name, sessionId, time, turn]} 轮次行(id含:)=66 live=0 duration=17
+PASS gr-room-chat-1 — 顶层键=[cursor, items, roomId, running, speaking, tip] running=bool(false) speaking=null 条数=401 kind分布={bot=358, event=39, user=4} event分布={working=20, done=19} 各kind键集={bot=[botId, changes, color, duration, id, kind, mentionRefs, messageId, name, sessionId, text, time, turn], event=[botId, color, event, id, kind, name, sessionId, time, turn], user=[id, kind, sessionId, text, time, turn]} 轮次行(id含:)=396 live=0 duration=78
+PASS gr-room-chat-2 — 顶层键=[cursor, items, roomId, running, speaking, tip] running=bool(false) speaking=null 条数=51 kind分布={event=9, bot=40, user=2} event分布={done=4, working=4, failed=1} 各kind键集={event=[botId, code, event, id, kind, name, sessionId, status, text, time, turn], bot=[botId, changes, color, duration, files, id, kind, mentionRefs, messageId, name, sessionId, text, time, turn], user=[id, kind, sessionId, text, time, turn]} 轮次行(id含:)=33 live=0 duration=22
+PASS gr-room-chat-3 — 顶层键=[cursor, items, roomId, running, speaking, tip] running=bool(false) speaking=null 条数=191 kind分布={bot=160, event=30, user=1} event分布={working=19, done=11} 各kind键集={bot=[botId, changes, color, duration, id, kind, mentionRefs, messageId, name, sessionId, text, time, turn], event=[botId, event, id, kind, name, sessionId, time, turn], user=[id, kind, sessionId, text, time, turn]} 轮次行(id含:)=190 live=0 duration=70
+PASS gr-room-chat-4 — 顶层键=[cursor, items, roomId, running, speaking, tip] running=bool(false) speaking=null 条数=122 kind分布={user=7, bot=95, event=20} event分布={working=13, done=7} 各kind键集={user=[id, kind, sessionId, text, time, turn], bot=[botId, changes, claims, color, duration, id, kind, mentionRefs, messageId, name, sessionId, text, time, turn], event=[botId, color, event, id, kind, name, sessionId, time, turn]} 轮次行(id含:)=104 live=0 duration=26
+PASS gr-room-chat-5 — 顶层键=[cursor, items, roomId, running, speaking, tip] running=bool(false) speaking=null 条数=202 kind分布={event=26, bot=170, user=6} event分布={done=10, working=16} 各kind键集={event=[botId, color, event, id, kind, name, sessionId, time, turn], bot=[botId, changes, color, duration, id, kind, mentionRefs, messageId, name, sessionId, text, time, turn], user=[id, kind, sessionId, text, time, turn]} 轮次行(id含:)=189 live=0 duration=30
+PASS gr-rows-first-round — 顶层键=[active, open, rows, speaking] rows=0 行键集=[] open=bool(false) active=bool(false) speaking=array(0)
+PASS cmp-state — computer 键=[bots, enabled, macos, provider] enabled=false provider键=[state] provider.state=off macos=false bots=19 条目键集=[apps,level] 级别分布={background=19} 授权总数=0
+INFO cmp-system-status — POST computer-system-status → HTTP 200 ok=true value=null error.code=null message=null
+INFO cmp-set-level-unknown-bot — POST computer-set-level → HTTP 200 ok=false value=null error.code=bot/refused message=Unknown Bot
+INFO cmp-set-level-bad-level — POST computer-set-level → HTTP 200 ok=false value=null error.code=bot/refused message=Level must be one of off, view, background, foreground, full
+INFO cmp-revoke-unknown-bot — POST computer-revoke-app → HTTP 200 ok=false value=null error.code=bot/refused message=Unknown Bot
+INFO cmp-permission-no-access — POST computer-permission → HTTP 200 ok=false value=null error.code=bot/refused message=System permissions are not available here
+INFO cmp-unknown-sub-endpoint — POST computer-spike-none → HTTP 200 ok=false value=null error.code=bot/not-found message=Unknown endpoint spike-none
+INFO gs-unknown-room — POST group-search → HTTP 200 ok=false value=absent error.code=bot/not-found message=Unknown group chat
+INFO gs-rooms — state.rooms 共 6 个群（不回显 id 与名称）
+INFO gs-blank-query — POST group-search → HTTP 200 ok=true value={hasMore=bool(false), results=array(0)} error.code=null message=null
+INFO gs-no-hit — POST group-search → HTTP 200 ok=true value={hasMore=bool(false), results=array(0)} error.code=null message=null
+PASS gs-hit-0-latin — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+PASS gs-hit-0-cjk — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=19 带name=20 time类型=[number]
+PASS gs-hit-1-latin — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=19 带name=20 time类型=[number]
+PASS gs-hit-1-cjk — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=19 带name=20 time类型=[number]
+PASS gs-hit-2-latin — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=19 带name=20 time类型=[number]
+PASS gs-hit-2-cjk — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=19 带name=20 time类型=[number]
+PASS gs-hit-3-latin — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+PASS gs-hit-3-cjk — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+PASS gs-hit-4-latin — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+PASS gs-hit-4-cjk — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+PASS gs-hit-5-latin — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+PASS gs-hit-5-cjk — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+INFO gs-order — 首页 20 条，seq 全为整数=true，按新到旧（seq 递减）=true
+PASS gs-page2-before — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+PASS gs-page2-offset — 顶层键=[hasMore, results] results=20 hasMore=bool(true) 命中键集=[after, before, botId, name, seq, text, time] before键集=[botId, name, seq, text, time] after键集=[botId, name, seq, text, time] 带botId=20 带name=20 time类型=[number]
+INFO gs-paging — before 页与 offset 页 seq 序列相同=true，before 页与首页重叠=0，before 页 seq 全小于 3950=true
+INFO mcp-state — state 不含 mcp 对象
+INFO mcp-set-bad-port — POST mcp-set → HTTP 200 ok=false value=null error.code=bot/not-found message=Unknown endpoint mcp-set
+INFO mcp-add-empty-name — POST mcp-client-add → HTTP 200 ok=false value=null error.code=bot/not-found message=Unknown endpoint mcp-client-add
+INFO mcp-update-unknown — POST mcp-client-update → HTTP 200 ok=false value=null error.code=bot/not-found message=Unknown endpoint mcp-client-update
+INFO mcp-remove-unknown — POST mcp-client-remove → HTTP 200 ok=false value=null error.code=bot/not-found message=Unknown endpoint mcp-client-remove
+INFO rb-todo-unknown-room — POST room-todo → HTTP 200 ok=false value=absent error.code=room/not-found message=Unknown group chat
+INFO rb-note-unknown-room — POST task-note → HTTP 200 ok=false value=absent error.code=bot/refused message=No such group.
+INFO rb-cancel-unknown-room — POST task-cancel → HTTP 200 ok=false value=absent error.code=bot/refused message=No such group.
+PASS rb-state — 群=6 带todos=0 带tasks=6 todos类型=[] tasks类型=[object] 待办=0（已完成 0） 待办键集=[] 任务=0 任务键集=[] status分布={} blocked键集=[] notes元素键集=[]
+INFO rb-todo-check-unknown — POST room-todo → HTTP 200 ok=false value=absent error.code=bot/refused message=That to-do is no longer on the list.
+INFO rb-todo-remove-unknown — POST room-todo → HTTP 200 ok=false value=absent error.code=bot/refused message=That to-do is no longer on the list.
+INFO rb-note-unknown-task — POST task-note → HTTP 200 ok=false value=absent error.code=bot/refused message=No such task.
+INFO rb-note-blank-unknown-task — POST task-note → HTTP 200 ok=false value=absent error.code=bot/refused message=No such task.
+INFO rb-cancel-unknown-task — POST task-cancel → HTTP 200 ok=false value=absent error.code=bot/refused message=No such task.
+INFO rb-todo-clear-none-done — POST room-todo → HTTP 200 ok=true value={removed=number, todos=array} error.code=null message=null
+PASS f043-rotation — 窗口=6055ms 正常关流=true id数=1 id形态=boot:seq→true rotate注释=true hello键=[api, boot, feedSeq, resumed, revision, seq] resumed=false
+PASS f043-resume — Last-Event-ID=<上一连接最后 id> → hello.resumed=true feedSeq=15080 首帧id等于游标=true 帧数=1
+PASS f043-resume-invalid — 失效 boot 游标 → hello.resumed=false
+PASS f043-production-classify — HttpSocket.feed 结束：frames=1 rotated=true cleanEof=true 存活=6050ms 有id=true → isRotation=true
+PASS f043-provider-detail — 键=[api, baseURL, declared, displayName, env, family, fields, id, key, models, name, removable, retry, revision, writable] family=null declared=false fields=[] revision类型=NumberValue models键=[defaults, inherited, installed, levelsOnly, listable, overrides, reasoningLevels, served, user] user=null inherited=0 installed=0 served=27 user条目键集=null
+INFO f043-save-bad-field — POST provider-save → HTTP 200 ok=false error.code=bot/invalid message=<provider> cannot change spikeNone here
+INFO f043-detail-unknown — POST provider-detail → HTTP 200 ok=false error.code=bot/invalid message=spike-none is not set up
+INFO f043-save-unknown — POST provider-save → HTTP 200 ok=false error.code=bot/invalid message=spike-none is not set up
+INFO f043-models-save-removed — POST provider-models-save → HTTP 200 ok=false error.code=bot/not-found message=Unknown endpoint provider-models-save
+INFO ar-state-reviews — hasApprovalReviews=true count=0 entryKeys=[] outcomes={}
+INFO ar-permissions — options=[read-only, workspace-write, danger-full-access, review] hasReview=true reviewKeys=[description, name, value]
+INFO ar-prefs-approval-model — hasApprovalModel=false
+PASS ar-set-prefs-local-agent — POST set-prefs (local-agent) → HTTP 200 ok=false error.code=bot/invalid message=Choose a model API for approval review
+PASS ar-set-prefs-bad-type — POST set-prefs (bad-type) → HTTP 200 ok=false error.code=bot/invalid message=Choose an approval model
+INFO att043-image-limits — hasImageLimits=true keys=[maxBatchBytes, maxFileBytes, maxImageBytes, maxImagesPerMessage, maxMessageImageBytes, mediaTypes] maxImageBytes=16777216 maxFileBytes=67108864 maxBatchBytes=67108864 mediaTypes=[image/gif, image/jpeg, image/png, image/webp]
+PASS att043-stage-image-bad-type — POST stage-image (stage-image-bad-type) → HTTP 200 ok=false error.code=bot/invalid message=This is not a photo DS Bot can send
+PASS att043-stage-image-bad-b64 — POST stage-image (stage-image-bad-b64) → HTTP 200 ok=false error.code=bot/invalid message=This is not a photo DS Bot can send
+PASS att043-stage-file-empty-name — POST stage-file (stage-file-empty-name) → HTTP 200 ok=false error.code=bot/invalid message=This is not a file DS Bot can send
+PASS att043-stage-file-bad-b64 — POST stage-file (stage-file-bad-b64) → HTTP 200 ok=false error.code=bot/invalid message=This is not a file DS Bot can send
+PASS att043-send-dup-image — POST send (send-dup-image) → HTTP 200 ok=false error.code=bot/invalid message=Duplicate attachment reference
+PASS att043-send-stale-image — POST send (send-stale-image) → HTTP 200 ok=false error.code=bot/stale message=A photo did not arrive. Send it again.
+PASS att043-send-stale-file — POST send (send-stale-file) → HTTP 200 ok=false error.code=bot/stale message=A file did not arrive. Send it again.
+INFO rec043-state-scan — is043=true bots=19 withFailures=0 withSessionMissing=0
+PASS rec043-new-part-unknown-bot — POST new-part (new-part-unknown-bot) → HTTP 200 ok=false error.code=bot/refused message=Unknown Bot
+PASS rec043-recover-session-unknown-bot — POST recover-session (recover-session-unknown-bot) → HTTP 200 ok=false error.code=bot/not-found message=Unknown Bot
+PASS rec043-new-part-not-overflow — POST new-part (new-part-not-overflow) → HTTP 200 ok=false error.code=bot/refused message=This conversation does not need a recovery switch
+PASS inbox043-state — keys=[count, counts, items] count=1 counts={decide=1,fix=0,suggest=0} kinds={goal=1}
+PASS inbox043-delta — state {since} 增量含 inbox（keys=[count, counts, items]）
+PASS live043-bottails — count=19 sampleKeys=[lastAt, preview, lastBotAt, latestTurn]
+PASS live043-active-rooms — activeRooms.size=0
+PASS live043-delta — state {since} 增量含 botTails(19) 与 work.activeRooms(0)
+PASS live043-room-tip — tipKeys=[boot, sessionId, part, seq, roomSeq, openCounts] items=89 messageId=63 turn=89 claims=0 changes=1
+INFO live043-room-inc — 未命中增量（可能恰有活动轮次）：incremental=null keys=[roomId, tip, items, cursor, running, speaking]
+PASS live043-room-fallback — 错误 boot fail-closed 退回整页：incremental=null items=89
+PASS paused043-state — work.paused.size=0 idlePausedRooms=0
+PASS paused043-resume-work-stale — POST resume-work (resume-work-stale) → HTTP 200 ok=false error.code=bot/stale message=That paused work is no longer open
+PASS paused043-cancel-work-stale — POST cancel-work (cancel-work-stale) → HTTP 200 ok=false error.code=bot/stale message=That work is no longer open
+PASS paused043-resume-room-pause-stale — POST resume-room-pause (resume-room-pause-stale) → HTTP 200 ok=false error.code=bot/stale message=That group is not paused
+PASS qs043-state — sessionQueues=0 canBackground=0
+PASS qs043-bot-steer-queue-unknown — POST bot-steer-queue (bot-steer-queue-unknown) → HTTP 200 ok=false error.code=bot/not-found message=Unknown Bot session
+PASS qs043-bot-move-to-background-unknown — POST bot-move-to-background (bot-move-to-background-unknown) → HTTP 200 ok=false error.code=bot/unsupported message=Moving a live turn to a background task has been retired. Queue your message or delegate to another Bot.
+PASS qs043-session-queue-update-unknown — POST session-queue-update (session-queue-update-unknown) → HTTP 200 ok=false error.code=bot/not-found message=Unknown session
+PASS uq043-state — userQuestions=0
+PASS uq043-answer-unknown — POST session-question-answer (answer-unknown) → HTTP 200 ok=false error.code=bot/not-found message=Unknown session
+PASS uq043-dismiss-unknown — POST session-question-dismiss (dismiss-unknown) → HTTP 200 ok=false error.code=bot/not-found message=Unknown session
+PASS api043-state — api 键=[baseUrl, boundPort, enabled, endpointPath, host, lanExposed, mcpUrl, openaiCompat, openaiUrl, port, scopes, status, tokens] enabled=false host=127.0.0.1 port=17830 status=off lanExposed=false openaiCompat=false baseUrl有=false scopes=[read, message, event:ingest, memory:write, approval, team:manage] tokens=0 条目键集=[] 条目含hash/salt=false apiVia=对象
+INFO api043-set-bad-port — POST api-set → HTTP 200 ok=false error.code=bot/invalid message=Port must be a whole number from 0 to 65535
+INFO api043-create-empty-name — POST api-token-create → HTTP 200 ok=false error.code=bot/invalid message=Give the token a name
+INFO api043-create-high-risk-no-confirm — POST api-token-create → HTTP 200 ok=false error.code=bot/invalid message=High-risk scopes (approval, team:manage) require explicit confirmation
+INFO api043-revoke-unknown — POST api-token-revoke → HTTP 200 ok=false error.code=bot/not-found message=Unknown token
+PASS api043-audit — value 键=[entries, total] entries=0 total=0 条目键集=[]
+PASS appearance043-state — prefs 键=[defaultBotModel, theme, width] themes=0 个 id=[] 条目键集=[] appearance 键=[] bots 带 background=0 键集=[] rooms 带 background=0 键集=[]（缺省不落盘：未设置的条目无该键）
+INFO appearance043-picture — POST background-picture {64 位全零 id} → HTTP 200 ok=true value=NullValue
+INFO appearance043-themes-bad-id — POST set-prefs → HTTP 200 ok=false error.code=bot/invalid message=A theme of your own has an id that starts with my-
+INFO appearance043-themes-missing-color — POST set-prefs → HTTP 200 ok=false error.code=bot/invalid message=Theme light.bg must be a #rrggbb color
+INFO appearance043-appearance-unknown-field — POST set-prefs → HTTP 200 ok=false error.code=bot/invalid message=Unknown appearance field: spikeUnknown
+INFO appearance043-appearance-bad-background — POST set-prefs → HTTP 200 ok=false error.code=bot/invalid message=A background is a color, a gradient or an image
+INFO appearance043-chat-bg-unknown-bot — POST set-chat-background → HTTP 200 ok=false error.code=bot/not-found message=Unknown Bot
+INFO appearance043-chat-bg-bad-kind — POST set-chat-background → HTTP 200 ok=false error.code=bot/invalid message=A background is a color, a gradient or an image
+PASS opsecrets043-state — secrets 总数=5 external=0 条目键集=[] externalStatus 取值=[] 引用长度=[]（引用全文不打印）
+INFO opsecrets043-refresh — POST secret-refresh-external {} → HTTP 200 ok=true value 键=[refreshed] refreshed=true
+INFO opsecrets043-bad-reference — POST secret-set → HTTP 200 ok=false error.code=bot/refused message=Enter a valid 1Password reference like op://vault/item/field
+INFO opsecrets043-bad-name — POST secret-set → HTTP 200 ok=false error.code=bot/refused message=A name uses capitals, digits, and underscores, and starts with a letter
+PASS oprofiles043-list — local-agents 顶层键=[available, custom, detected, profiles] profiles=0 条目键集=[] detected=8 detected 键集=[name,path,route,signIn,signedIn,supportsProfiles,supportsQuota,version] supportsProfiles 布尔项=8（路径/登录命令/环境变量取值不打印）
+INFO oprofiles043-bad-id — POST local-agent-profile-add → HTTP 200 ok=false error.code=bot/refused message=Profile ID must start with a lowercase letter or digit and use only a-z, 0-9, -, _
+INFO oprofiles043-unknown-base — POST local-agent-profile-add → HTTP 200 ok=false error.code=bot/refused message=Choose a built-in local agent
+INFO oprofiles043-unknown-update — POST local-agent-profile-update → HTTP 200 ok=false error.code=bot/refused message=Unknown profile
+INFO oprofiles043-unknown-remove — POST local-agent-profile-remove → HTTP 200 ok=false error.code=bot/refused message=Unknown profile
+PASS opa043-presets — presets {} → 顶层键=[dsBotDefault, presets] 条目=5 键集=[id, broken,id, id,name] broken 项=1
+PASS opa043-state — bots=19 键集=[appliedEffort,appliedModel,avatar,capabilities,color,createdAt,createdBy,effort,id,instructions,lastAt,lastBotAt,latestTurn,model,name,packs,parts,preview,role,sessionId, appliedEffort,appliedModel,capabilities,createdAt,createdBy,effort,id,instructions,lastAt,lastBotAt,latestTurn,model,name,packs,parts,permission,preview,role,sectionId,sessionId,workDir, appliedEffort,appliedModel,capabilities,createdAt,createdBy,effort,id,instructions,lastAt,lastBotAt,latestTurn,model,name,packs,parts,preview,role,sectionId,sessionId,workDir, appliedEffort,appliedModel,capabilities,createdAt,createdBy,effort,id,instructions,lastAt,lastBotAt,latestTurn,model,name,packs,parts,preview,role,sectionId,sessionId, appliedEffort,appliedModel,capabilities,createdAt,createdBy,effort,id,instructions,lastAt,latestTurn,model,name,packs,parts,preview,role,sectionId,sessionId,workDir, appliedModel,capabilities,createdAt,createdBy,engine,id,instructions,lastAt,lastBotAt,latestTurn,model,name,packs,parts,preview,role,sectionId,sessionId, appliedModel,capabilities,createdAt,createdBy,engine,id,instructions,lastAt,lastBotAt,latestTurn,model,name,packs,parts,preview,role,sectionId,sessionId,workDir, agentPreset,appliedModel,avatar,capabilities,color,createdAt,createdBy,id,instructions,lastAt,latestTurn,model,name,packs,parts,preview,role,sectionId,sessionId] 含 agentPreset=1；rooms=6 avatar 键形态=[]
+INFO opa043-avatar — POST avatar {} → HTTP 200 ok=false error.code=bot/not-found
+INFO opa043-unknown-preset — POST update-bot → HTTP 200 ok=false error.code=bot/refused message=The agent preset "spike-none" is not available in this DeepSeek Harness. Pick another preset in the Bot's settings.
+INFO opa043-unknown-bot-preset — POST update-bot → HTTP 200 ok=false error.code=bot/refused message=Unknown Bot
+INFO opa043-unknown-room-avatar — POST update-room → HTTP 200 ok=false error.code=bot/refused message=Unknown group chat
+PASS ov043-live-speech — state 应答 speech=false
+INFO ov043-catalog — speech-catalog 不可用：HTTP 200 ok=false error.code=bot/unavailable message=Speech recognition service is not available on this host
+INFO ov043-empty — POST speech-transcribe {} → HTTP 200 ok=false error.code=bot/unavailable message=Speech recognition service is not available on this host
+INFO ov043-transcribe — 真实转写被拒（宿主可能无 speechController）：HTTP 200 error.code=bot/unavailable message=Speech recognition service is not available on this host
+PASS c047-update-check — current=0.4.7（与 dsbot-compat-047 基准一致）dsh.current=0.2.2-rc.3
+PASS c047-state-memory-review — memoryReview=true memoryReviewAvailable=true
+PASS c047-state-delegations — live.work.delegations 对象（session-49478599-55b6-44e0-98da-930b736989ac→12 条）
+PASS c047-image-limits — maxFileBytes=67108864 maxImagesPerMessage=20 maxMessageImageBytes=209715200
+PASS c047-clean-parts — bots=19 含 cleanParts 非空的 Bot=0（缺省即无干净分段，容忍）
+PASS c047-local-agents — detected=8 全部含 supportsQuota；键集=[name,path,route,signIn,signedIn,supportsProfiles,supportsQuota,version]
+PASS c047-retired-move-to-background — POST bot-move-to-background → HTTP 200 ok=false error.code=bot/unsupported message=<redacted:err 104 chars>
+PASS c047-retired-stop-task — POST bot-stop-task → HTTP 200 ok=false error.code=bot/unsupported message=<redacted:err 54 chars>
+PASS c047-retired-task-send — POST bot-task-send → HTTP 200 ok=false error.code=bot/unsupported message=<redacted:err 54 chars>
+PASS c047-new-part-unknown-bot — POST new-part (new-part-unknown-bot) → HTTP 200 ok=false error.code=bot/refused message=Unknown Bot
+PASS c047-new-part-clean-needs-manual — POST new-part (new-part-clean-needs-manual) → HTTP 200 ok=false error.code=bot/refused message=This conversation does not need a recovery switch
+PASS c047-folder-mkdir — POST folder-mkdir {空 path} → HTTP 200 ok=false error.code=bot/refused message=<redacted:err 38 chars>
+PASS c047-session-mentions-limit — POST session-mentions {65 seqs} → HTTP 200 ok=false error.code=bot/invalid
+PASS c047-session-mentions-empty — ok 空对象（查不到的 seq 缺省）
+INFO px-state-read-only — state.readOnly=null（本机宿主非只读）；只读宿主下 READS 白名单端点可用、其余回 bot/read-only 为源码核对
+PASS px-side-new-missing-session — POST side-new → HTTP 200 ok=false error.code=bot/invalid message=Nothing to open
+PASS px-side-new-unknown-session — POST side-new → HTTP 200 ok=false error.code=bot/refused message=Unknown Bot
+PASS px-side-ask-missing-session — POST side-ask → HTTP 200 ok=false error.code=bot/invalid message=Nothing to ask
+PASS px-side-ask-empty-text — POST side-ask → HTTP 200 ok=false error.code=bot/invalid message=Write a question.
+PASS px-side-ask-unknown-session — POST side-ask → HTTP 200 ok=false error.code=bot/refused message=Unknown Bot
+PASS px-side-cancel-client-shape — POST side-cancel → HTTP 200 ok=false error.code=bot/invalid message=Nothing to cancel
+PASS px-side-cancel-unknown — POST side-cancel → HTTP 200 ok=false error.code=bot/refused message=<redacted:err 33 chars>
+PASS px-side-close-client-shape — POST side-close → HTTP 200 ok=false error.code=bot/invalid message=Nothing to close
+PASS px-side-close-unknown — ok 空对象（不存在的旁路会话是无副作用的空操作）
+PASS px-btw-delete-client-shape — POST btw-delete → HTTP 200 ok=false error.code=bot/invalid message=Nothing to delete
+PASS px-btw-delete-unknown — POST btw-delete → HTTP 200 ok=false error.code=bot/refused message=Unknown Bot
+PASS px-bot-open-part-android-macos-shape — 0.4.7 无此端点：POST bot-open-part → HTTP 200 ok=false error.code=bot/not-found message=Unknown endpoint bot-open-part
+PASS px-bot-open-part-windows-shape — 0.4.7 无此端点：POST bot-open-part → HTTP 200 ok=false error.code=bot/not-found message=Unknown endpoint bot-open-part
+PASS px-bot-new-part — 0.4.7 无此端点：POST bot-new-part → HTTP 200 ok=false error.code=bot/not-found message=Unknown endpoint bot-new-part
+PASS px-run-stats-unknown-bot — POST run-stats → HTTP 200 ok=false error.code=bot/not-found message=Unknown Bot
+PASS px-run-stats-session-id-shape — POST run-stats → HTTP 200 ok=false error.code=bot/not-found message=Unknown Bot
+PASS px-run-stats-read — ok；value=sessionStats{decodeMs,decodeTokens,llmMs,steps,toolMs,ttftMs,ttftSteps,turns},tokenUsage{cacheReadTokens,cacheWriteTokens,outputTokens,uncachedInputTokens},contextPressure{contextWindow,pressureTokens,projectedTokens}
+PASS px-room-progress-unknown — 不存在的群 → ok 空数组
+PASS px-room-progress-read — ok；value=数组 0 条；元素键集=[]
+PASS px-exchange-all — ok；value=数组 0 条；元素键集=[]
+PASS px-exchange-pair — ok；value=数组 0 条；元素键集=[]
+PASS px-exchange-text-unknown — POST exchange-text → HTTP 200 ok=false error.code=bot/stale message=<redacted:err 30 chars>
+PASS px-goal-draft-unknown-room — POST goal-draft → HTTP 200 ok=false error.code=bot/refused message=Unknown group chat
+PASS px-goal-draft-missing-room — POST goal-draft → HTTP 200 ok=false error.code=bot/refused message=Unknown group chat
+PASS px-goal-control-unknown-room — POST goal-control → HTTP 200 ok=false error.code=bot/refused message=Unknown group chat
+INFO px-upload-route — 上传路由经 dsh 不可用（HTTP 502，降级登记：附件发送走 stage-image / stage-file）：POST /api/bot/upload {kind=image, mediaType=application/octet-stream, 0 字节} → HTTP 502 Bad Gateway content-type=- body=「」(0 字符) ok=null error.code=null message=-；对照 POST /api/bot/spike-unknown-route → HTTP 404 Not Found
+INFO feed-hello-fields — hello 键=revision,api,boot,seq,resumed,feedSeq
+INFO feed-new-events — notice=0 room=0（窗口内有活动才会出现）
+PASS feed-events — 事件=hello（窗口 6055ms）
+PASS err-401-no-cookie — 无 cookie POST /api/bot → 401；固定失效标记=不匹配
+PASS err-wrong-host — Host 与 trusted-host 不一致 → HTTP 403
+INFO err-cross-origin — 带跨站 Origin + 有效 cookie → HTTP 403（被拦截；原生路径不带 Origin，此项仅记录）
+INFO summary — dump=<未开启>；FAIL=0
+SPIKE PASS
+BUILD SUCCESSFUL in 57s
+3 actionable tasks: 2 executed, 1 up-to-date

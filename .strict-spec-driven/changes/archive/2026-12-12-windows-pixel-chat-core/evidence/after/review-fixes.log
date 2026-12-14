@@ -1,0 +1,51 @@
+windows-pixel-chat-core：独立评审结论的处理记录（评审在全新上下文里只读进行：先只读规划工件重建 19 条验收项与 5 条 unchanged_behavior，再逐个完整读实现与测试文件；结论为“无必须修”，4 项应该修、7 个小项、2 项存疑、1 项既有问题上报）。
+下面每条写明评审指出的问题、处理与复核方式。复核都在修正后的调试构建上做，环境同 windows-after-steps.log。
+
+评审期间实现者已先做的一处修正（评审按磁盘上的最新内容核对，结论“修法正确且充分”）
+R1 私聊对账的行与窗口只取最新会话那一段（步骤日志的 C6）：ChatOutboxRules.LatestSessionItems、ChatState.EarlierCount 与两个测试。评审逐项核对了重读首页、连续翻页、在途翻页时切聊天、翻页与重连重读竞态下的计数一致性。
+
+S1（应该修，已补）真实远端只读核对缺群聊取数
+问题：只读核对只覆盖 chat / earlier / run-stats / exchange，room-chat 首页与 tip 形态只有 mock 证据。
+处理：一次性控制台程序补上每个房间的 room-chat 首页与最多两次 room-chat {roomId, after: tip}（都是只读端点），重跑后写入 real-remote-readonly.log。
+结果：6 个房间的首页都带游标与 tip，tip 键集与登记一致并可解码，用户行带服务端时间，房间在团队状态里都带会话号；带 after 的 12 次请求全部退回整页。这个事实又带出下面 S2 与 N2 的处理。
+
+S2（应该修，已修订设计文本并把判定收进 Core）设计里的 tip 采用判定与实现有出入
+问题：design 把“活动轮次未变、没有缺口”写进客户端的采用条件；实现只核对“标了增量、带 tip、同源”，顺序由合并兜底。
+处理：按 tech/dsbot-api 的 live-sync-043 与 Android 探针的源码核对记录（服务端只在无 cursor、末分段、同源、没有未结轮次且缺口不超一页时回增量页），这两项是服务端的判定，客户端不重复实现；design 的决策与风险据此改写，Core 注释写明中段整块缺失客户端无从发现（tip 的序号没有可据以核对条数的登记语义）。新增 RoomSync.TakeRefresh 把“采用的增量 / 直接采用的整页 / 要另取整页”的判定收进 Core，xUnit 覆盖换过启动、会话或分段不一致、顺序对不上三类。
+复核：dotnet test windows/Core 397 个全部通过（windows-core-tests.log）。
+
+S3（应该修，已更新）任务状态滞后于证据：按任务顺序补备注并标记；real-remote-send-acceptance 仍留给需求方，保持未完成。
+
+S4（应该修，已修）离线无缓存的群聊在 feed 重连后不自动恢复
+问题：ChatReloadRequired 对群聊只走增量刷新，而群聊未读成时增量刷新直接跳过；离线无缓存的状态行也没有重试入口。断线期间进入的房间重连后只能离开再进。
+修正：群聊未读成（离线查看时本地没有这一页、上次读失败）时，重连后读一次整页。
+复核：离线时进入研究群 02 显示“离线，暂无缓存内容”，联网后自动读出群聊，没有离开再进（windows-after-58-room-offline-no-cache.png、windows-after-59-room-recovered-after-reconnect.png）。
+
+小项
+N1（已修）ChatSend.RequestIdForRetry 有测试、没有调用方：视图改为经它取下一次重试的 requestId（读源码的 Core 测试锁定调用点）。
+N2（已修；因 S1 的发现从“省一次请求”变成有实际收益）服务端 fail-closed 退回的整页被丢弃后又取一次：真实远端上带 after 的请求目前一律退回整页，群首页实测 93 到 401 条，等于每次刷新下载两遍。
+修正：控制器把退回的整页照首页的键记进离线缓存（离线查看时看到的仍是最新的一页），视图直接采用；增量页与它带的 tip 照旧不落盘。
+复核：Core 测试（整页记在首页的键下、带 after 的键下没有记录、不再发第二次请求）；桌面（mock 记到这次刷新只发了一次 room-chat，见 mock-stats.log 的 failclosed-before 与 failclosed-after；windows-after-60-room-full-page-fallback.png）。
+N3（已修）同一增量页被合并两次：合并结果随 TakeRefresh 返回，只算一次。
+N4（不修，说明理由）像素办公室关闭后像素聊天面板仍接收 feed 事件并对曾打开的群聊刷新：有意的，切回像素办公室时内容已是最新；只有后台流量，没有界面影响。记入步骤日志的已知局限。
+N5（不修）ApplyRoomIncremental 里 tip 解码的兜底分支：采用判定已保证可解码，留着作防御，不影响行为。
+N6（不修，说明理由）群聊 feed 的 message 事件按会话号判断是不是本群：room 信号是主路径（live-sync-043），message 只是补充；放宽成“任何 message 都刷新”会在活跃团队里造成连续请求。
+N7（已修）mock-stats.log 带发送文字：证据里的 mock 统计改为去掉文字（只留条数、会话与 requestId）。
+
+存疑
+Q1（已有证据，写路径仍待收发验收）session/prompt 对房间用的会话号：真实远端的 6 个房间在团队状态里都带会话号，面板用的就是它，不会落到用房间号兜底的那条路；真实远端上的写路径仍待 real-remote-send-acceptance。
+Q2（已解决）运行时 a11y 与界面行为证据：最终构建上重取六段，见 windows-after-steps.log 与 uia-zh-*.txt、uia-en-*.txt；PixelChatView 里含中文的字面量全部是 I18n.Tr 的键（XAML 里没有中文字面量），对话框统一经 DialogHelper 补默认键与关闭键。
+
+既有问题（评审上报，不属于本变更）
+E1 经典聊天视图的对账行与窗口仍按整个列表取（与 C6 同根）：按提案的 unchanged_behavior 不在本变更里修，记入步骤日志的已知局限 D2，建议另立变更接入 Core 已就位的 LatestSessionItems。
+
+自己看截图时发现并修正
+F1 Bot 间消息列表对话框没有用面板的等宽字体（运行统计与全文两个对话框用了）：补上（windows-after-24-exchange.png）。
+
+规范与技术标准
+- 设计：mock 的来源按实际更正；新增 6 条决策（最新会话去重、布尔包装器不同名、对账只取最新会话、fail-closed 整页直接采用、群聊重连后读整页、只读核对的范围）；tip 快路径的职责划分与风险文本改写。
+- 技术标准增量（windows-client）：pixel-panel-bool-wrapper-named-apart（MUST）、source-pinned-app-wiring（SHOULD，评审提出的约定候选）；pixel-chat-shares-chat-core 的陈述补上去重与对账两条规则；字号示例按实现更正为 14 与 28。
+- 经验：同名 Action / Func<bool> 重载的自递归；序号按会话编号；mock 控制端点的非 ASCII 参数；只读核对的端点范围。
+
+后续（2026-12-12）
+独立评审时留给需求方的真实远端收发验收，已由需求方授权代理执行并通过（evidence/after/real-remote-send-acceptance.log）；上面 S3 与 Q1 里“留给需求方”“仍待验收”的事项据此了结。

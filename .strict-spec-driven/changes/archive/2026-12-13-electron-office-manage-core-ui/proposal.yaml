@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-manage-core-ui
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 落地 Bot/群管理（含头像库、服务器工作文件夹与命令栏模型/思考强度快切）与 Agent 管理（成员 Agent、DSH Agent 能力位门控、本地 Agent）像素面板 UI，真实接入 manage-bots.ts 与 manage-agents.ts，从 HUD/成员列表/快捷键直达，并将待接线名单从 10 减至 8。
+  why:
+    - electron-office-manage 已归档的 manage-bots.ts 与 manage-agents.ts 仅为纯逻辑零生产引用，像素办公室缺少管理入口，阻塞 cutover 删除远程网页外壳。
+scope:
+  in:
+    - Bot 与群管理像素面板 UI（接入 manage-bots.ts）：Bot/群新建、编辑、复制、删除二次确认、Main Bot、私有与置顶、外观配色、权限预设、群成员/管理员/回复模式/公告、聊天命令栏模型与思考强度快切、头像库上传（validateAvatarUpload）与服务器工作文件夹选择（filterFolderEntries）
+    - Agent 管理像素面板 UI（接入 manage-agents.ts）：成员 Agent、DSH Agent（按 hello capabilities agents 位门控）与聊天/停止、本地 Agent 列表/刷新/模型/自定义增改删（validateCustomLocalAgent）与二次确认
+    - HUD、成员列表与快捷键映射表直达上述管理面板；从 scripts/pixel-reachability.mts 的 PENDING_WIRING 删除 manage-bots.ts 与 manage-agents.ts（10 -> 8）
+    - 真实协议单测、e2e/pixel-manage-core.spec.ts 与真实 0.4.7 远端 4 份脱敏证据
+  out:
+    - 记忆管理与 Bot 浏览器查看器（由 electron-office-manage-tools-ui 承接）
+    - 系统设置 3 组面板（由 electron-office-settings-ui 承接）
+    - 另行排队的 L1 小缺陷（feed 实时刷新、buildNeedsYou、面包屑 sessionId、kind=answer 空行）
+unchanged_behavior:
+  - 既有像素场景渲染、chat-rich-wiring 与 chat-ops-wiring 全部行为不变
+  - 主进程安全边界（persist:dsh 会话分区、13 个正式 preload 暴露面、token/cookie 不落盘不进日志）不变
+roadmap:
+  milestone: electron-office-remediation
+  planned_change: electron-office-manage-core-ui

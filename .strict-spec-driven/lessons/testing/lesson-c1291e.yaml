@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-c1291e
+  title: 生成式产物的校验只断言「数量对」会漏掉「内容退化」：必须断言集合、互异性与元数据保全
+category: testing
+status: active
+created_at: '2026-12-10T10:38:53.225Z'
+updated_at: '2026-12-10T10:38:53.225Z'
+context: pixel-atlas-pipeline 变更为像素图集流水线写校验脚本：断言尺寸、帧数、颜色属于调色板、alpha 二值、产物可复现。校验全绿、完整回归通过。
+observation: 独立评审仍提出 5 项 MUST FIX，全部是数量对而内容不对：26 个姿态帧里只有 19 个不同渲染（walk-*-1 与 -3 相同、work-0≡work-2、work-1≡work-3，4 帧行走退化成 3 拍）；7 个状态图标只断言数量，没断言形状与颜色两两不同；帧清单要求记录锚点，生成脚本组装时丢弃 placement.meta，定义里写了锚点也到不了清单；派生维度只给 offset 与 bits，没有位段整数到变体下标的归约规则；主 Bot 只有 {outfit,prop} 而没有专属母版部件。校验脚本对每一条都自洽通过。
+takeaway: 为生成式产物（清单、快照、图集、导出文件）写校验时，数量与尺寸只是最低门槛；必须另外断言三类内容性质：① 集合断言——要求的标识逐个点名，多余的也报出来；② 互异性断言——同一动作各帧、同一组图标的两两不同，用签名去重而不是数个数；③ 元数据保全断言——定义登记的字段逐个出现在产物里且取值一致，生成脚本不得只保留固定字段子集。写完校验后逐条问「这条断言在实现退化成什么样时仍会通过」，答不上来就是漏的。
+applies_when: 为生成式产物（帧清单、快照、导出文件、图集、代码生成结果）编写或评审校验脚本，且校验目前以数量、尺寸、存在性断言为主时
+occurrences:
+  - origin: pixel-atlas-pipeline
+    date: '2026-12-10'
+    evidence: 独立评审 MUST FIX 5 项：帧签名重复、图标颜色与形状未断言互异、清单丢弃锚点、派生缺归约规则、主 Bot 无专属母版；修复后新增 frameSignature 两两去重、REQUIRED_TILE_IDS 集合断言、图标 colorSlot 与点阵互异断言、checkDerivation 的 reduce 与位段重叠检查、images anchor 保全断言，scripts/pixel-atlas.test.mts 由 27 项增至 45 项

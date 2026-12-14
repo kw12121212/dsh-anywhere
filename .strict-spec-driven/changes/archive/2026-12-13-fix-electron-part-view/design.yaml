@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-electron-part-view
+approach:
+  - 'ChatPanel 新增与会话键绑定的查看段号 viewPart（null 为最新段），与仅承载写操作会话的 partOverride 分开：loadLatest 在 viewPart 非空时发 chat {botId, cursor: {part: viewPart}}；选择器选项为去掉当前会话后的 parts 加当前会话，值为段号；handleSend 与 new-part 成功时把 viewPart 复位为 null。先写失败单测与 e2e 再改实现。'
+decisions:
+  view-by-cursor-part:
+    decision: '旧分段查看用 chat 的 cursor {part: i}，不调用任何切段写端点'
+    rationale: 0.4.7 的 chatPage 以 cursor.part 选段且为只读 READS 端点；bot-open-part 在 0.4.7 不存在（windows-pixel-chat-core 已实测 bot/not-found），不改变服务端当前段也就不会影响网页端与其他客户端
+  writes-target-current:
+    decision: 分段选择不改变写操作目标，旧段视图中发送自动回到最新段
+    rationale: 服务端只在当前段接收新消息；把旧段 sessionId 用于 send/steer 会写进已归档会话，回到最新段让用户看到自己刚发的消息
+alternatives:
+  - option: '选旧段时调用 earlier {sessionId: 当前段}'
+    reason: earlier 从当前段之前开始读，只能逐段向前，不能直接定位到第 i 段末尾，且不读当前段
+risks:
+  - parts 里若混入当前会话 id（夹具或旧远端），选项会重复；实现按当前会话 id 去重

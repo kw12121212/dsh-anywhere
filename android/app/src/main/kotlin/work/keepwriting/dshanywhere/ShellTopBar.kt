@@ -196,7 +196,7 @@ internal fun ShellTopBar(
                             BotChatOverflowMenu(
                                 connection = connection,
                                 botId = page.targetId,
-                                partsCount = chatEntry?.parts?.size ?: 0,
+                                partsCount = work.keepwriting.core.BotParts.partChain(chatEntry?.parts ?: emptyList(), chatEntry?.sessionId).size,
                                 onOpenSettings = onOpenSettings,
                             )
                         }

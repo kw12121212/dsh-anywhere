@@ -1,0 +1,7 @@
+== dotnet test windows/Core（Windows 宿主，本变更最终代码）
+  Dsh.Core -> C:\zw\Code\dsh-anywhere\windows\Core\Dsh.Core\bin\Debug\net10.0\Dsh.Core.dll
+  Dsh.Core.Tests -> C:\zw\Code\dsh-anywhere\windows\Core\Dsh.Core.Tests\bin\Debug\net10.0\Dsh.Core.Tests.dll
+C:\zw\Code\dsh-anywhere\windows\Core\Dsh.Core.Tests\bin\Debug\net10.0\Dsh.Core.Tests.dll (.NETCoreApp,Version=v10.0)的测试运行
+总共 1 个测试文件与指定模式相匹配。
+
+已通过! - 失败:     0，通过:   358，已跳过:     0，总计:   358，持续时间: 1 s - Dsh.Core.Tests.dll (net10.0)

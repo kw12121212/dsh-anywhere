@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: ci-regression
+operations:
+  ADDED:
+    pixel-validations-in-regression:
+      strength: MUST
+      statement: 完整回归命令的尾部必须依次包含 node scripts/pixel-tokens.mts、node scripts/pixel-atlas.mts、node scripts/pixel-scene.mts 与 node scripts/pixel-prototype.mts 四段像素校验，不得删除或改写；里程碑 pixel-office-assets 不含任何端实现，回归命令不得因它新增端构建或设备验收步骤
+      rationale: 四段校验分别守住像素令牌、图集产物、场景规格与夹具、原型图的可复现性；不进完整回归就会被后续提交绕过。里程碑把「校验进回归且回归通过」列为验收，ci-regression 需与 config.yaml 的命令字面量同步登记
+      enforcement:
+        method: review
+        detail: AGENTS.md 副本与 config.yaml 逐字一致由 scripts/workflows.test.mts 的既有断言守住；评审修改回归命令的变更时核对四段校验仍在尾部且顺序不变，端构建与设备验收仍不进回归
+      examples:
+        good:
+          - 新增像素校验时追加在回归命令尾部并同步 AGENTS.md 副本
+        bad:
+          - 把像素校验从回归命令里移到单独的脚本，或为像素办公室在回归命令里加入 dotnet build windows/App
+  MODIFIED: {}
+  REMOVED: {}

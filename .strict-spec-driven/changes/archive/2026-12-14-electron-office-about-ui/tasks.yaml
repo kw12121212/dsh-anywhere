@@ -1,0 +1,29 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-about-ui
+sections:
+  Implementation:
+    wire-office-update-ipc:
+      text: 在主进程与 preload 接入 src/main/office-update.ts 与 src/main/office-dist.ts：1) pixel-channels.ts 新增 PIXEL_UPDATE_HTTP_TEST_ARG（--dsh-test-update-http）与纯函数 pixelUpdateHttpTestEnabled(!isPackaged && argv.includes(...))；2) 新增 src/main/office-update-ipc.ts，遵守 main-net-injected-factory（仅 index.ts 绑定独立非持久会话分区零 cookie），暴露 6 个受控接口（officeAboutInfo、officeSetUpdateSource、officeCheckUpdate、officeDownloadUpdate、officeInstallUpdate、onOfficeUpdateProgress），更新源存 userData/office-update-source.json，下载地址 sourceUrl + "/" + file，拒绝跨源/非 HTTPS 重定向、硬上限 256 MiB、超时 15s/5min、单飞锁、退出清临时目录；3) 实现可注入 OfficeInstallExecutor（Linux AppImage 先复制到目标同目录临时文件防 EXDEV 再 chmod +x 原子 rename 并 app.relaunch()+app.exit(0)，无 APPIMAGE 或不可写、Linux deb、Windows/macOS 统一回退 shell.showItemInFolder），执行前复核 sha256 且每个 downloadId 至多执行一次；4) 同步 preload/pixel.ts 与既有 e2e 精确暴露面数组断言（13 -> 19）。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-about-ui && npx vitest run src/main/pixel-channels.test.ts src/main/office-update.test.ts src/main/office-dist.test.ts src/main/office-update-ipc.test.ts src/main/pixel-ipc.test.ts && npm run typecheck
+    wire-settings-about-tab-and-reachability:
+      text: 新增 src/renderer/pixel/SettingsAboutTab.tsx 并挂载为 SettingsPanel.tsx 第 4 页签「关于 DSH Office」（经 HUD 系统设置按钮或 Ctrl/Cmd+Shift+S 进入，不改变帮助菜单原生关于对话框，同步中英文 i18n 与无障碍 aria 标签）：展示 package.json 版本号、诊断上报入口、更新源配置/保存/清除（仅 HTTPS）、检查更新与 latest.json 候选版本、流式下载进度条、sha256 失败拒绝提示与校验通过后的安装二次确认框（取消不发 officeInstallUpdate）；从 scripts/pixel-reachability.mts 的 PENDING_WIRING 删除 src/main/office-update.ts 与 src/main/office-dist.ts 实现待接线清零（PENDING_WIRING = []），保留删前红/删后绿输出。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-about-ui && npm run typecheck && npm run build && node scripts/pixel-reachability.mts
+  Testing:
+    unit-tests-about-update:
+      text: 补齐主进程与渲染层单测：1) pixel-channels.test.ts 锁定 pixelUpdateHttpTestEnabled 打包后恒为关闭；2) src/main/office-update-ipc.test.ts 断言独立非持久分区零 cookie、拒绝跨源/降级重定向与超 256 MiB 上限、sha256 不匹配删临时文件并拒绝安装、假执行器/假文件系统断言 AppImage 跨盘同目录复制+原子改名+relaunch/exit、无 APPIMAGE/不可写/deb/Win/macOS 回退 showItemInFolder、仅已校验且复核哈希的 downloadId 执行一次、伪造 downloadId 被拒、非像素页 sender 被拒；3) SettingsAboutTab.test.tsx 断言版本号、更新源仅 HTTPS 校验、下载进度、sha256 失败拒绝提示、安装二次确认框点取消不调用 officeInstallUpdate、English 模式无未本地化中文。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-about-ui && npx vitest run src/main/pixel-channels.test.ts src/main/office-update.test.ts src/main/office-dist.test.ts src/main/office-update-ipc.test.ts src/main/pixel-ipc.test.ts src/renderer/pixel/SettingsAboutTab.test.tsx
+    e2e-local-update-server-and-evidence:
+      text: 新增 e2e/pixel-about-update.spec.ts（传入 XDG_CONFIG_HOME 隔离与 --dsh-test-update-http 测试参数）：启动本机临时 HTTP 更新服务器（127.0.0.1），提供生成的 latest.json、合法测试包与 sha256 不匹配反例包，断言：① 默认（无 --dsh-test-offline-sim）像素页暴露面恰为排序后的 19 个精确接口；② 更新检查与下载请求头不含 Cookie/Authorization；③ 合法包流式下载有进度、sha256 校验通过、点安装弹出二次确认框且点取消不触发 officeInstallUpdate；④ 篡改包返回 sha256 不匹配、拒绝安装且临时文件已删除；⑤ English 模式无未本地化中文。将演练证据落盘至 .strict-spec-driven/evidence/electron-office-about-ui/（01-about-update-verified-confirm.png、02-about-update-sha256-mismatch.png、03-evidence-summary.txt），验证 3 份文件 sha256 互异、脱敏自扫 0 命中，保留接线前红/接线后绿对比。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-about-ui && xvfb-run -a npx playwright test e2e/pixel-about-update.spec.ts && test "$(ls .strict-spec-driven/evidence/electron-office-about-ui | wc -l)" -eq 3 && test "$(sha256sum .strict-spec-driven/evidence/electron-office-about-ui/* | awk '{print $1}' | sort -u | wc -l)" -eq 3 && ! grep -aEn "token=|Bearer |wx766|/home/|launch-token|dsh-auth" .strict-spec-driven/evidence/electron-office-about-ui/*
+  Verification:
+    full-regression-and-zero-pending:
+      text: 断言 scripts/pixel-reachability.mts 的 PENDING_WIRING 为空（待接线彻底清零 0 项）、全部 e2e/*.spec.ts 含 XDG_CONFIG_HOME 隔离、证据目录 3 份文件 sha256 互异且脱敏自扫 0 命中；在最终树运行 config.yaml 完整回归命令（EXIT=0）。
+      status: complete
+      command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-about-ui && grep -zqE "PENDING_WIRING: readonly string\[\] = \[\s*\]" scripts/pixel-reachability.mts && test -z "$(grep -L XDG_CONFIG_HOME e2e/*.spec.ts)" && npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts'

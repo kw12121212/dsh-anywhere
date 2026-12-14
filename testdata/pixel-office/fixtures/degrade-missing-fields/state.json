@@ -1,0 +1,35 @@
+{
+  "ok": true,
+  "value": {
+    "bots": [
+      {
+        "capabilities": [],
+        "id": "session-bot-a",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-a"
+      },
+      {
+        "id": "session-bot-b",
+        "parts": [],
+        "sessionId": "session-bot-b"
+      }
+    ],
+    "mainBotId": "session-bot-a",
+    "revision": 7,
+    "rooms": [
+      {
+        "admin": "session-bot-a",
+        "id": "session-room-1",
+        "members": [
+          "session-bot-a",
+          "session-bot-b"
+        ],
+        "mode": "admin",
+        "seq": 1,
+        "sessionId": "session-room-1"
+      }
+    ],
+    "workspaceId": "workspace-pixel-office"
+  }
+}

@@ -1,0 +1,66 @@
+﻿Pane: 主机弹出窗口
+ToolTip: F5
+Text: F5
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize  [id=Minimize]
+Button: Maximize  [id=Maximize]
+Button: Close  [id=Close]
+Text: DSH Anywhere  [id=TitleBarAppName]
+Text: ·  [id=TitleBarChatSep]
+Text: 研究主管  [id=TitleBarChatName]
+Text: ●  [id=StatusShapeText]
+Text: 在线  [id=StatusLabel]
+Text: http://127.0.0.1:13094/  [id=CleanUrlHeader]
+Button: 切换详情面板 (Ctrl+I)  [id=ToggleInspectorButton]
+Button: 重新加载 (F5 / Ctrl+R)  [id=ReloadButton]
+Button: 打开设置 (Ctrl+,)  [id=SettingsButton]
+Button: 快捷键一览 (Ctrl+/)  [id=ShortcutsButton]
+Button: 关于 DSH Anywhere  [id=AboutButton]
+Text: 警告图标  [id=StandardIcon]
+Text: 远端版本提示  [id=Title]
+Text: 远端版本（DS-Bot 9.9.9 / dsh 9.9.9）与已测基准（DS-Bot 0.4.7 / dsh 0.2.2-rc.3）不一致，部分功能可能受限，当前连接仍尽力可用。  [id=Message]
+Button: 关闭  [id=CloseButton]
+Button: 关闭导航  [id=TogglePaneButton]
+Text: 团队  [id=PaneTitleTextBlock]
+Edit: 搜索 Bot / 群聊 (Ctrl+K)  [id=TextBox]
+Text: 搜索 Bot / 群聊 (Ctrl+K)
+Button: + Bot  [id=CreateBotButton]
+Button: + 群聊  [id=CreateGroupButton]
+Text: 需要你
+Text: 研
+Text: ★ 研究主管
+Text: 研究
+Text: 运
+Text: 运维值班
+Text: 运维
+Text: 项
+Text: 项目群
+ListItem: 设置  [id=SettingsItem]
+Text: 研究主管  [id=ChatHeaderTitle]
+Text: 研究  [id=ChatHeaderSubtitle]
+Button: 停止当前工作  [id=StopButton]
+Button: 恢复工作  [id=ResumeButton]
+Button: 打开旁路提问 (Ctrl+Shift+S)  [id=SideChatButton]
+Button: 新建聊天分段 (Ctrl+N)  [id=NewPartButton]
+Button: 切换模型  [id=QuickModelButton]
+Button: 更多选项  [id=MoreButton]
+Button: 工具：web_search
+Text: 工具：web_search
+Text: 选择发布窗口？
+Text: 待处理项请在输入框上方的待处理区或网页端处理
+Text: 顺便一提（研究主管）：插话：这个数据源过期了
+Button: 删除
+Text: API key
+Text: 待处理项请在输入框上方的待处理区或网页端处理
+Text: 交互卡片
+Text: 待处理项请在输入框上方的待处理区或网页端处理
+Button: 🖼 查看图片：mock.png
+Text: 📎 note.txt
+Button: 阅读文本
+Text: 你
+Text: retire-check-offline-2
+
+Button: 添加附件
+Edit: 输入消息（Enter 发送，Shift+Enter 换行）
+Button: 发送

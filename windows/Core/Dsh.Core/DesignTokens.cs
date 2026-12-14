@@ -206,3 +206,56 @@ public static class DesignTokens
         return l * l > 1.05 * (Luminance(DarkInkRgb) + 0.05) ? "#141414" : "#FFFFFF";
     }
 }
+
+/// <summary>
+/// 像素场景配色（tech/design-tokens 的 design-tokens-single-source 的 pixel 段）：
+/// 唯一真相源为仓库根 testdata/design/tokens.json 的 pixel 段；由 DesignTokensTests 逐项锁定一致。
+/// 场景色板不随明暗主题切换。
+/// </summary>
+public static class PixelTokens
+{
+    /// <summary>场景色板（scene 与 character）去重后的色值上限。</summary>
+    public const int SceneColorLimit = 32;
+
+    public sealed record Ramp(string Light, string Base, string Dark);
+
+    public sealed record SkinTones(string Light, string Dark);
+
+    public sealed record HairTones(string Dark, string Mid, string Light);
+
+    public static readonly Ramp Floor = new("#d8c39a", "#c2a878", "#a0865c");
+    public static readonly Ramp Wall = new("#e6e1d6", "#cdc7b9", "#a59e8f");
+    public static readonly Ramp Door = new("#7fa3b5", "#5b8296", "#3e5f71");
+    public static readonly Ramp Corridor = new("#8f98a8", "#6f7889", "#535b6a");
+    public static readonly Ramp Furniture = new("#c98f6b", "#a66b48", "#7b4c32");
+    public const string OutlineInk = "#26262e";
+
+    public static readonly SkinTones Skin = new("#f1c9a5", "#b8825a");
+    public static readonly HairTones Hair = new("#2b1d14", "#7a4a2a", "#d8b56d");
+
+    public static readonly IReadOnlyDictionary<string, string> Status = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["idle"] = "#8a8f98",
+        ["working"] = "#2f7de1",
+        ["waiting"] = "#e8a33d",
+        ["error"] = "#d94a4a",
+        ["done"] = "#4caf50",
+        ["paused"] = "#7a5cc4",
+        ["offline"] = "#4a4f58"
+    };
+
+    /// <summary>小人主色映射：逐项等于 botColors 的 light 套（与聊天成员色同源）。</summary>
+    public static readonly IReadOnlyDictionary<string, string> BotMainColors = new Dictionary<string, string>(StringComparer.Ordinal)
+    {
+        ["red"] = "#E53935",
+        ["orange"] = "#FB8C00",
+        ["yellow"] = "#FDD835",
+        ["green"] = "#43A047",
+        ["cyan"] = "#00ACC1",
+        ["blue"] = "#1E88E5",
+        ["violet"] = "#8E24AA",
+        ["magenta"] = "#D81B60",
+        ["gray"] = "#757575",
+        ["deepseek"] = "#4D6BFE"
+    };
+}

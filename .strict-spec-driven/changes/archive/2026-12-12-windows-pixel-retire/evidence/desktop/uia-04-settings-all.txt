@@ -1,0 +1,73 @@
+﻿Pane: 主机弹出窗口
+Window: 弹出窗口
+ToolTip: 打开设置（Ctrl+,）
+Text: 打开设置（Ctrl+,）
+Pane: Non Client Input Sink Window
+Pane: AppWindow Custom Title Bar
+Button: Minimize  [id=Minimize]
+Button: Maximize  [id=Maximize]
+Button: Close  [id=Close]
+Text: DSH Anywhere  [id=TitleBarAppName]
+Text: ·  [id=TitleBarChatSep]
+Text: 研究主管  [id=TitleBarChatName]
+Text: ●  [id=StatusShapeText]
+Text: 在线  [id=StatusLabel]
+Text: http://127.0.0.1:13094/  [id=CleanUrlHeader]
+Button: 重新加载 (F5 / Ctrl+R)  [id=ReloadButton]
+Button: 打开设置 (Ctrl+,)  [id=SettingsButton]
+Button: 快捷键一览 (Ctrl+/)  [id=ShortcutsButton]
+Button: 关于 DSH Anywhere  [id=AboutButton]
+Text: 警告图标  [id=StandardIcon]
+Text: 远端版本提示  [id=Title]
+Text: 远端版本（DS-Bot 9.9.9 / dsh 9.9.9）与已测基准（DS-Bot 0.4.7 / dsh 0.2.2-rc.3）不一致，部分功能可能受限，当前连接仍尽力可用。  [id=Message]
+Button: 关闭  [id=CloseButton]
+Text: 设置  [id=SettingsPageTitle]
+Button: 返回  [id=SettingsBackButton]
+Text: 远程 Harness 地址
+Text: 粘贴新的地址或带 token 地址；在线且地址未改动时保存不会中断当前连接。
+Edit: https://your-host.ts.net/  [id=SettingsUrlBox]
+Button: 保存  [id=SettingsSaveButton]
+Button: 取消
+Text: 连接状态
+Text: 状态：在线（rev 7）  [id=SettingsStatusText]
+Text: 当前地址：http://127.0.0.1:13094/  [id=SettingsCurrentUrlText]
+Text: 团队管理与集成
+Button: 本地 Agent
+Button: 头像库
+Button: 团队工作区
+Button: IM 接入
+Button: 定时日程
+Button: 用量
+Button: 团队记忆
+Button: 模型与服务商
+Button: 能力库
+Button: 团队偏好
+Button: 侧栏分组
+Button: 密钥
+Button: 连接器与邮箱
+Button: 关于 DS Bot
+Text: 本机外观与语言
+ComboBox: 外观  [id=ThemeModeBox]
+ComboBox: 界面语言  [id=LanguageModeBox]
+Text: 提醒
+Button: 应用内提醒横幅 开启（非当前聊天顶部提示约 8 秒）  [id=NoticeBannerToggle]
+Text: 诊断上报
+Text: 当前状态：未配置（已关闭）  [id=DiagStatusText]
+Text: 默认未配置即完全关闭（零文件、零请求）。填写 https 上报端点后，仅在崩溃与连接错误页上报脱敏后的故障信息（不含 token、cookie 与聊天内容）。
+Edit: https://diag.example.ts.net:18790  [id=DiagEndpointBox]
+Button: 保存端点  [id=DiagSaveButton]
+Button: 清除  [id=DiagClearButton]
+Text: 离线缓存  [id=OfflineCacheTitleText]
+Text: 当前占用：124.4 KB  [id=OfflineCacheUsageText]
+Text: 清除会删除全部源的离线内容（聊天页、团队列表、图片与附件、消息索引），不影响地址、偏好与排队消息。离线查看中清除后需要重新联网才能再看。  [id=OfflineCacheDescText]
+Button: 清除缓存  [id=OfflineCacheClearButton]
+Text: 更新
+Text: 配置仅支持 https 的自托管更新源，手动检查 latest.json 中的 Windows 新版。下载后强制校验 sha256，校验通过即退出并静默安装、完成后自动重启。
+Edit: https://updates.example.ts.net/dsh-updates  [id=UpdateSourceBox]
+Button: 保存更新源  [id=UpdateSaveButton]
+Button: 清除  [id=UpdateClearButton]
+Button: 检查更新  [id=UpdateCheckButton]
+Text: 关于 DSH Anywhere
+Text: DSH Anywhere  v1.17.0  [id=AboutNameVersionText]
+Text: © 2026 Keepwriting · work.keepwriting.dsh-anywhere  [id=AboutCopyrightText]
+ScrollBar: 垂直  [id=VerticalScrollBar]

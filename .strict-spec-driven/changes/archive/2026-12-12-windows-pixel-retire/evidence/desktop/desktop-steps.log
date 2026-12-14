@@ -1,0 +1,71 @@
+windows-pixel-retire 桌面核对（任务 desktop-classic-check；Windows 宿主本机，2026-12-12 20:20–20:26 +08）
+
+被测程序：本变更 4564742 的调试构建 C:\zw\tmp\wpr-retire\windows\App\bin\x64\Debug\net10.0-windows10.0.19041.0\DshAnywhere.exe
+（git archive 导出后 dotnet build windows\App\Dsh.App.csproj -p:Platform=x64，0 警告 0 错误，见 ../windows-app-build.log）。
+数据目录：Debug 构建认 DSH_ANYWHERE_NATIVE_DATA_DIR，指向一次性目录 C:\zw\tmp\wpr-desk\data（lib.ps1 的 Start-App 拒绝临时区以外的路径）；不碰真实数据目录，系统配置未改。
+服务端：本仓 scripts/mock-dsh-server.mjs --port 13181 --outbox（数据全是合成的；13080 被本机另一个进程占用，未动它，换用 13181）。
+应用经一次性 TCP 代理 scripts/proxy.mjs（127.0.0.1:13094 → 13181）访问 mock：offline.flag 存在时断开全部连接并拒绝新连接（模拟断网）；
+slow.flag 存在时把含 "endpoint":"send" 的数据块延后 1.5 秒转发（只为截到「发送中」）。代理日志见 proxy.log，mock 日志见 mock.log。
+操作经 UI 自动化（ValuePattern 写输入框、Invoke/Toggle 点按钮），截图为 PrintWindow 取窗口画面（1100×720）。脚本原文在 scripts/。
+
+插曲（已纠正，不计入证据）：第一次启动时数据目录里没有 config.json，应用按既有行为从本机 Electron 配置做只读迁移，
+一次性目录里出现了真实远端地址（停在「需要重新认证」）；没有向它提交任何东西，随即关闭应用，删掉整个一次性目录重来，
+之后各段都预先写好 config.json 指向本机代理。这一轮的截图与读屏导出已删除，证据里没有真实地址。
+
+== A 首次连接（p1.ps1）
+prefs before: {   "noticeBannerEnabled": true,   "themeMode": "light",   "languageMode": "zh",   "pixelOfficeEnabled": true }
+（旧 prefs.json 由脚本写入，含已退役键 pixelOfficeEnabled: true；config.json 预写 {"harnessURL": "http://127.0.0.1:13094/"}）
+reauth form (no session yet): Edit: 粘贴新的 dsh-url 地址...  [id=ReauthUrlBox]
+（在重新认证表单里提交 http://127.0.0.1:13094/?token=emu-token-1；mock 记到 GET /?token=emu-token-1 → issue session s1）
+connected: Text: 研究主管  [id=TitleBarChatName]
+→ desk-01-first-connect-classic.png：经典界面（侧栏 + 私聊 + 输入区），标题栏按钮「详情面板」；读屏导出 uia-01-first-connect.txt
+config.json: {   "harnessURL": "http://127.0.0.1:13094/" }
+
+== B 旧 prefs 照常启动进入经典界面（p2.ps1）
+prefs: {   "noticeBannerEnabled": true,   "themeMode": "light",   "languageMode": "zh",   "pixelOfficeEnabled": true }
+classic chat ready: Text: 研究主管  [id=TitleBarChatName]
+reauth shown: False
+pixel names on main window: 0          （主窗口全部读屏名称——含屏外——里没有 像素|Pixel|办公室|Office）
+→ desk-02-restart-old-prefs-classic.png；uia-02-restart-classic.txt
+
+== C 详情面板按钮为经典文案（p2.ps1）
+inspector button: name=切换详情面板 (Ctrl+I) help=
+Button: 切换详情面板 (Ctrl+I)  [id=ToggleInspectorButton]     （可见文字「详情面板」，见截图）
+点开后右侧是经典详情面板（标题「详情面板」、类型/状态、编辑设置/取消 Main/复制/Agent、Side chat 旁路提问）
+→ desk-03-inspector-open.png；uia-03-inspector-open.txt
+
+== D 设置页没有像素办公室开关（p2.ps1、p5.ps1）
+settings element count (incl. offscreen): 73
+settings pixel/office names: 0
+设置页全部控件（含屏外）：外观 ComboBox、界面语言 ComboBox、应用内提醒横幅开关、诊断端点、离线缓存、更新源等，完整清单见 uia-04-settings-all.txt；
+「本机外观与语言」一节只有「外观」「界面语言」两项 → desk-04-settings.png（页首）、desk-05-settings-appearance-section.png（外观与语言、提醒两节）；
+uia-05-settings-appearance-visible.txt。
+改一个设置后存盘的 prefs.json 不再带旧键（关再开提醒横幅）：
+prefs after toggle off: {   "noticeBannerEnabled": false,   "themeMode": "light",   "languageMode": "zh" }
+prefs after toggle on: {   "noticeBannerEnabled": true,   "themeMode": "light",   "languageMode": "zh" }
+
+== E 经典私聊在线发送（p4.ps1，研究主管）
+sends before: {"retire-check-online":1,"retire-check-offline":1}     （p3 草稿轮发的两条，见下「备注」）
+while sending (incl. offscreen): Text: retire-check-online-2 | Text: 发送中...
+→ desk-06-classic-sending.png：末尾一行「你 / retire-check-online-2 / 发送中...」
+after confirm: Text: retire-check-online-2                           （发送中字样消失，只剩服务端确认的那一行，出现一次）
+→ desk-07-classic-sent.png
+sends after: {"retire-check-online":1,"retire-check-offline":1,"retire-check-online-2":1}
+
+== F 离线时发送进入排队，联网后补发一次（p4.ps1）
+offline: Text: 离线  [id=StatusLabel]
+queued (incl. offscreen): Text: 离线 | Text: 离线，显示的是上次同步的内容 | Text: 1 条消息排队中，联网后自动发送 | Text: retire-check-offline-2 | Text: 排队中，联网后自动发送
+→ desk-08-classic-offline-queued.png：横幅「离线，显示的是上次同步的内容 … 1 条消息排队中，联网后自动发送」，末尾一行带「排队中，联网后自动发送」与「删除」
+sends while offline: {"retire-check-online":1,"retire-check-offline":1,"retire-check-online-2":1}   （离线期间没有发出）
+back online: Text: 在线  [id=StatusLabel]
+after flush: Text: retire-check-offline-2                            （排队字样消失，这一条只出现一次）
+→ desk-09-classic-flushed.png；uia-09-after-flush.txt
+sends after flush: {"retire-check-online":1,"retire-check-offline":1,"retire-check-online-2":1,"retire-check-offline-2":1}   （补发恰好一次）
+（重连后应用重读聊天首页；这个 mock 不把发出的用户消息写进历史，所以 retire-check-online-2 在重读后不再显示，属 mock 行为。）
+
+备注
+- p3 草稿轮：同样的在线发送与离线排队先跑过一遍（文字 retire-check-online / retire-check-offline，各发出一次，见 mock.log 的 send accepted），
+  但聊天列表当时不在底部，「发送中」行在截图之外；p4 先把列表滚到底再重做，证据以 p4 为准，p3 的截图已被覆盖。
+- 既有现象（非本变更引入）：侧栏顶部「团队」标签与搜索框重叠；上一变更归档证据 windows-after-41-classic-sending.png 里同样如此，
+  且本变更的 MainWindow.xaml 与 ef37f0b^（像素办公室之前）逐字节相同。
+- 收尾：应用已关闭；mock（pid 9804）与代理（pid 200）已停止。

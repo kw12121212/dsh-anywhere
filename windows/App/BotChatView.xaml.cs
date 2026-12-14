@@ -36,7 +36,8 @@ public sealed partial class BotChatView : UserControl
 
     private readonly ChatCache<ChatRender.Item> _cache = new();
     private readonly ScrollMemory _scrollMemory = new();
-    private readonly Outbox _outbox = new();
+    // 发送箱默认自建；主窗口会传入经典界面与像素聊天面板共用的那一个，两套界面里未送达与等待确认的行才是同一批
+    private Outbox _outbox = new();
     private readonly ChatRender.StreamBuffer _streamBuffer = new();
     private readonly List<PendingAttachment> _pendingAttachments = [];
     private readonly PendingDockPanel _dockPanel = new();
@@ -66,6 +67,10 @@ public sealed partial class BotChatView : UserControl
     private List<Outbox.UserRow> _roomPageUserRows = [];
     private long _roomPageMaxTime = -1;
     private bool _suppressPartSelection;
+    // 正在查看的分段号（0.4.7 分段链 = state.bots[].parts 的旧分段 + 当前段，chat 以 cursor {part} 选段读取；null 为最新段）。
+    // 只决定读取位置：写操作仍发往当前会话；查看旧分段时不写聊天缓存。
+    private int? _viewPart;
+    private IReadOnlyList<string> _partChain = [];
     private long _loadToken;
 
     public event Action<string?>? OpenSideChatRequested;
@@ -99,12 +104,20 @@ public sealed partial class BotChatView : UserControl
         ComposerSlot.Content = _composer;
     }
 
-    public void BindController(WindowsSessionController controller, nint hwnd = 0, OptimisticWriteCoordinator? optimistic = null)
+    /// <param name="sharedOutbox">
+    /// 经典界面与像素聊天面板共用的内存发送箱（design 的 one-outbox-shared-by-both-views）；不传时本视图自建一个。
+    /// </param>
+    public void BindController(
+        WindowsSessionController controller,
+        nint hwnd = 0,
+        OptimisticWriteCoordinator? optimistic = null,
+        Outbox? sharedOutbox = null)
     {
         _controller = controller;
         _hwnd = hwnd;
         _optimistic = optimistic;
         _dockPanel.BindController(controller);
+        if (sharedOutbox is not null) _outbox = sharedOutbox;
     }
 
     public void UpdateStateRaw(DshJsonObject? stateRaw)
@@ -189,6 +202,7 @@ public sealed partial class BotChatView : UserControl
         var prevId = _currentEntry?.Id;
         _currentEntry = entry;
         _currentSessionId = entry.SessionId;
+        if (prevId != entry.Id) _viewPart = null;
         _unseenBelowCount = 0;
         _streamBuffer.Settle();
         StreamingBubble.Visibility = Visibility.Collapsed;
@@ -263,7 +277,7 @@ public sealed partial class BotChatView : UserControl
         }
         else
         {
-            var page = await _controller.FetchChatPageAsync(entry.Id);
+            var page = await _controller.FetchChatPageAsync(entry.Id, _viewPart is int part ? BotChatApi.PartCursor(part) : null);
             if (token != _loadToken) return;
             if (page is null)
             {
@@ -278,22 +292,16 @@ public sealed partial class BotChatView : UserControl
         }
 
         ReconcileOutboxFromItems();
-        SaveCache();
+        if (_viewPart is null) SaveCache();
         RenderMessages();
         if (_isAtBottom) ScrollToBottom();
     }
 
-    /// <summary>记下读到的这一页群聊里的用户行与页面最大 time，供发送箱对账（每次读取都是整页，直接替换）。</summary>
+    /// <summary>记下读到的这一页群聊里的用户行与页面最大 time，供发送箱对账（每次读取都是整页，直接替换）。取哪些行由 Core 的 ChatOutboxRules 决定。</summary>
     private void NoteRoomPage(RoomChat.RoomPage page)
     {
-        _roomPageUserRows = page.Items
-            .Where(i => i.Kind == "user")
-            .Select(i => new Outbox.UserRow(i.Time ?? i.Seq, i.Text ?? string.Empty))
-            .ToList();
-        foreach (var row in _roomPageUserRows)
-        {
-            if (row.Order is { } order) _roomPageMaxTime = Math.Max(_roomPageMaxTime, order);
-        }
+        _roomPageUserRows = ChatOutboxRules.RoomUserRows(page.Items).ToList();
+        _roomPageMaxTime = ChatOutboxRules.MaxTime(_roomPageUserRows, _roomPageMaxTime);
     }
 
     /// <summary>
@@ -402,14 +410,17 @@ public sealed partial class BotChatView : UserControl
     {
         _suppressPartSelection = true;
         PartSelector.Items.Clear();
-        if (entry.Kind == TeamHome.EntryKind.Bot && entry.PartsList.Count > 1)
+        _partChain = entry.Kind == TeamHome.EntryKind.Bot
+            ? BotChatApi.PartChain(entry.PartsList, _currentSessionId ?? entry.SessionId)
+            : [];
+        if (_partChain.Count > 1)
         {
-            for (var i = 0; i < entry.PartsList.Count; i++)
+            for (var i = 0; i < _partChain.Count; i++)
             {
-                PartSelector.Items.Add(new ComboBoxItem { Content = $"分段 {i + 1}", Tag = entry.PartsList[i] });
+                var label = i == _partChain.Count - 1 ? I18n.Tr($"分段 {i + 1}（当前）", $"Part {i + 1} (current)") : I18n.Tr($"分段 {i + 1}", $"Part {i + 1}");
+                PartSelector.Items.Add(new ComboBoxItem { Content = label, Tag = i });
             }
-            var idx = entry.SessionId is not null ? entry.PartsList.ToList().IndexOf(entry.SessionId) : entry.PartsList.Count - 1;
-            PartSelector.SelectedIndex = idx >= 0 ? idx : entry.PartsList.Count - 1;
+            PartSelector.SelectedIndex = _viewPart is int part && part < _partChain.Count - 1 ? part : _partChain.Count - 1;
             PartSelector.Visibility = Visibility.Visible;
         }
         else
@@ -751,51 +762,24 @@ public sealed partial class BotChatView : UserControl
     }
 
     /// <summary>
-    /// 用当前列表里的服务端用户行对账，消掉已被确认的本地行。内存发送箱与离线队列里已经发出过的行（已发送待确认、未发送）
-    /// 用同一段两轮匹配规则一起对；排队中的行请求从未发出，不参与。
+    /// 用服务端用户行对账，消掉已被确认的本地行。取哪些行、内存发送箱的行与离线队列的行怎么一起参与两轮匹配，
+    /// 都在 Core 的 ChatOutboxRules（与像素聊天面板同一份）；这里只负责把被确认的队列行经控制器删掉。
     /// </summary>
     private void ReconcileOutboxFromItems()
     {
         var key = CurrentCacheKey();
         if (key is null) return;
-        var rows = _currentEntry?.Kind == TeamHome.EntryKind.Room
-            ? _roomPageUserRows
-            : _items
-                .OfType<ChatRender.Item.Message>()
-                .Where(m => m.Data.FromUser)
-                .Select(m => new Outbox.UserRow(m.Data.Seq, m.Data.Markdown))
-                .ToList();
-        var queued = _controller?.QueuedSendRows(key)
-            .Where(r => r.State is SendQueue.RowState.Sent or SendQueue.RowState.Failed)
-            .ToList() ?? [];
-        if (queued.Count == 0)
-        {
-            _outbox.Reconcile(key, rows);
-            return;
-        }
-        var own = _outbox.Entries(key).Where(e => e.State != Outbox.EntryState.Queued).ToList();
-        var pending = own
-            .Select(e => new Outbox.Pending(e.Text, e.Window, e.State == Outbox.EntryState.Failed))
-            .Concat(queued.Select(r => new Outbox.Pending(r.Text, r.Window, r.State == SendQueue.RowState.Failed)))
-            .ToList();
-        var hit = Outbox.MatchPending(pending, rows);
-        for (var i = 0; i < own.Count; i++)
-        {
-            if (hit[i]) _outbox.Remove(own[i].Id);
-        }
-        for (var j = 0; j < queued.Count; j++)
-        {
-            if (hit[own.Count + j]) _controller!.DeleteQueuedSend(queued[j].OutboxId);
-        }
+        var isRoom = _currentEntry?.Kind == TeamHome.EntryKind.Room;
+        IReadOnlyList<Outbox.UserRow> rows = isRoom ? _roomPageUserRows : ChatOutboxRules.BotUserRows(_items);
+        var result = ChatOutboxRules.Reconcile(_outbox, key, rows, _controller?.QueuedSendRows(key) ?? []);
+        foreach (var outboxId in result.RemovedQueueRows) _controller!.DeleteQueuedSend(outboxId);
     }
 
     /// <summary>
-    /// 对账窗口（发送时的服务端顺序位置，只有排在它之后的服务端用户行才能确认这条本地消息）：私聊取当前列表已知的最大 seq；
-    /// 群聊以服务端 time 为顺序值，取已读到的群页最大 time。群页还没读到时取最大值——宁可不自动确认，也不让旧消息误认。
+    /// 对账窗口（发送时的服务端顺序位置，只有排在它之后的服务端用户行才能确认这条本地消息）：规则在 Core 的 ChatOutboxRules.SendWindow。
     /// </summary>
-    private long SendWindow() => _currentEntry?.Kind == TeamHome.EntryKind.Room
-        ? (_roomPageMaxTime >= 0 ? _roomPageMaxTime : long.MaxValue)
-        : _items.OfType<ChatRender.Item.Message>().Select(m => m.Data.Seq ?? 0L).DefaultIfEmpty(0L).Max();
+    private long SendWindow() => ChatOutboxRules.SendWindow(
+        _currentEntry?.Kind == TeamHome.EntryKind.Room, _roomPageMaxTime, _items);
 
     private async Task SendComposerAsync()
     {
@@ -819,6 +803,13 @@ public sealed partial class BotChatView : UserControl
             return;
         }
         if (text.Length == 0 && receipts.Count == 0) return;
+        if (_viewPart is not null)
+        {
+            // 新消息只进当前段：在旧分段视图里发送时回到最新段
+            _viewPart = null;
+            PopulateParts(_currentEntry);
+            _ = RefreshCurrentChatAsync();
+        }
 
         var sessionId = _currentSessionId ?? _currentEntry.SessionId ?? _currentEntry.Id;
         var key = CurrentCacheKey();
@@ -1420,14 +1411,30 @@ public sealed partial class BotChatView : UserControl
         LoadEarlierButton.IsEnabled = false;
         try
         {
-            var earlier = await _controller.FetchEarlierAsync(_currentSessionId, _cursor);
-            if (earlier is not null)
+            // 0.4.7：私聊以 chat {botId, cursor}、群聊以 room-chat {roomId, cursor} 原样回传游标翻页（跨分段）；
+            // earlier 只读给定会话之前的分段，接不住当前段游标（tech dsbot-api bot-chat-history-047）。
+            if (_currentEntry is { Kind: TeamHome.EntryKind.Room } room)
             {
-                var rendered = ChatRender.Render(earlier);
-                _items.InsertRange(0, rendered.Items);
-                _cursor = rendered.Cursor;
-                SaveCache();
-                RenderMessages();
+                var roomPage = await _controller.FetchRoomChatPageAsync(room.Id, _cursor);
+                if (roomPage is not null && ReferenceEquals(_currentEntry, room))
+                {
+                    _items.InsertRange(0, RoomChat.RenderRoom(roomPage, _currentRoster));
+                    _cursor = roomPage.Cursor;
+                    SaveCache();
+                    RenderMessages();
+                }
+            }
+            else if (_currentEntry is { } bot)
+            {
+                var earlier = await _controller.FetchChatPageAsync(bot.Id, _cursor);
+                if (earlier is not null && ReferenceEquals(_currentEntry, bot))
+                {
+                    var rendered = ChatRender.Render(earlier);
+                    _items.InsertRange(0, rendered.Items);
+                    _cursor = rendered.Cursor;
+                    if (_viewPart is null) SaveCache();
+                    RenderMessages();
+                }
             }
         }
         finally
@@ -1440,10 +1447,13 @@ public sealed partial class BotChatView : UserControl
     private async void OnPartSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressPartSelection || _controller is null || _currentEntry is null) return;
-        if (PartSelector.SelectedItem is ComboBoxItem { Tag: string partId })
+        // 0.4.7 没有 bot-open-part：旧分段只读查看，以 chat cursor {part} 读取，不改变服务端当前段。
+        if (PartSelector.SelectedItem is ComboBoxItem { Tag: int index })
         {
-            await _controller.CallBotActionAsync("bot-open-part", BotChatApi.BotOpenPartPayload(_currentEntry.Id, partId));
-            InvalidateCache();
+            _viewPart = index >= _partChain.Count - 1 ? null : index;
+            _items = [];
+            _cursor = null;
+            RenderMessages();
             await RefreshCurrentChatAsync();
         }
     }
@@ -1451,7 +1461,24 @@ public sealed partial class BotChatView : UserControl
     private async void OnNewPartClick(object sender, RoutedEventArgs e)
     {
         if (_controller is null || _currentEntry is null) return;
-        await _controller.CallBotActionAsync("bot-new-part", BotChatApi.BotNewPartPayload(_currentEntry.Id));
+        var botId = _currentEntry.Id;
+        // 0.4.3 起 new-part {botId, sessionId}；只在旧远端回 Unknown endpoint 时回退 bot-new-part，业务拒绝按服务端原因提示。
+        var res = await _controller.CallBotActionAsync("new-part", BotChatApi.NewPartPayload(botId, _currentSessionId ?? _currentEntry.SessionId));
+        if (BotChatApi.ShouldFallbackNewPart(res))
+        {
+            res = await _controller.CallBotActionAsync("bot-new-part", BotChatApi.LegacyNewPartPayload(botId));
+        }
+        if (res is DsbotApi.Result.BotError err)
+        {
+            ShowNotice(I18n.Tr($"无法新建分段：{err.Message}", $"Could not start a new part: {err.Message}"));
+            return;
+        }
+        if (res is not DsbotApi.Result.Ok)
+        {
+            ShowNotice(I18n.Tr("新建分段失败（网络）", "Could not start a new part (network)"));
+            return;
+        }
+        _viewPart = null;
         InvalidateCache();
         await _controller.RefreshStateAsync();
         await RefreshCurrentChatAsync();

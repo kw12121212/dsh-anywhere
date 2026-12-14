@@ -56,6 +56,15 @@ func renderReportMD(rep *Report) string {
 		}
 		b.WriteString("\n")
 	}
+	// 状态对账节：零动作不渲染（reconcile-visible-in-report）；feishu-card 不动
+	if len(rep.Reconciled) > 0 {
+		b.WriteString("## 状态对账\n\n")
+		b.WriteString("以下分支记录已按 git 真实状态自动对账（幂等；删 worktree 与回填不回退）：\n\n")
+		for _, a := range rep.Reconciled {
+			fmt.Fprintf(&b, "- 分支 %s（issue %s）：%s\n", a.Branch, a.Issue, a.Note)
+		}
+		b.WriteString("\n")
+	}
 	// 待处置节：存在超 3 天未批准分支时必须渲染（分支、创建时间、涉及 issue），不自动删除
 	if len(rep.PendingBranches) > 0 {
 		b.WriteString("## 待处置：超期未批准分支\n\n")
@@ -93,6 +102,9 @@ func renderSummaryMD(rep *Report) string {
 	}
 	if len(rep.PendingBranches) > 0 {
 		fmt.Fprintf(&b, "⚠ %d 条超期未批准分支待处置。", len(rep.PendingBranches))
+	}
+	if len(rep.Reconciled) > 0 {
+		fmt.Fprintf(&b, "状态对账 %d 条（已合入分支自动置已批准，簇固定观察）。", len(rep.Reconciled))
 	}
 	b.WriteString("\n")
 	return b.String()

@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-room-objects
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 在白名单 IPC 中接入房间对象所需端点：room-progress、room-todo-add、room-todo-toggle、room-todo-remove、room-todo-clear、room-task-note、room-task-cancel（按 tech/dsbot-api 实际登记名）
+    - 实现房间对象纯逻辑（src/renderer/pixel/room-objects.ts）与面板组件（src/renderer/pixel/RoomObjectsPanel.tsx）：白板任务看板（目标、状态、进度、受阻原因、最近备注，可加备注与取消）、便签墙群待办（勾选、增删、清已完成）、目标条（群目标与阶段）、群进度、群公告条、可键盘访问的成员列表与各自状态
+    - 接入 Shell.tsx 房间内 HUD 入口（默认显示聊天，点击对应入口打开房间对象面板；任务进度只在房间内可见；写操作失败不自动重试、只读宿主禁用并提示；中英双语与无障碍 aria-label）
+  why:
+    - 完成 electron-office-chat 里程碑的房间对象能力，使房间内白板任务看板、便签墙群待办、目标条、群进度、公告与成员状态与经典版对等
+scope:
+  in:
+    - src/main/dsbot/consumed-endpoints.json 与 ipc-whitelist.generated.ts（如端点已登记）
+    - src/renderer/pixel/room-objects.ts、room-objects.test.ts、RoomObjectsPanel.tsx、RoomObjectsPanel.test.tsx、i18n.ts、Shell.tsx
+  out:
+    - 聊天富渲染、@提及、Side chat、show_view 卡片、审批卡片（由后续变更承接）
+unchanged_behavior:
+  - 楼层视图与缩略总览不显示任务进度；开发期入口门控与 cookie 隔离边界不变
+roadmap:
+  milestone: electron-office-chat
+  planned_change: electron-office-room-objects

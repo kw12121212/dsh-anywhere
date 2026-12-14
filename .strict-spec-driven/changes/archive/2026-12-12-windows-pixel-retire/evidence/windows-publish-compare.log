@@ -1,0 +1,12 @@
+command: dotnet publish windows\App\Dsh.App.csproj -c Release -r win-x64 --self-contained true -p:Platform=x64 -o <临时目录>（Windows 宿主；参数取自 scripts/windows-installer.mts）
+本变更（4564742 导出）：PUBLISH 退出码 0，输出 513 个文件，DshAnywhere.exe 在位，路径含 pixel 的文件：0 个
+改动前（dev 6dd2935 导出）：PUBLISH 退出码 0，输出 516 个文件，路径含 pixel 的文件：
+  Assets/pixel/atlas.bin
+  Assets/pixel/frames.json
+  Assets/pixel/scene-spec.json
+文件清单差异（dev → 本变更），只少了这三份：
+2,4d1
+< ./Assets/pixel/atlas.bin
+< ./Assets/pixel/frames.json
+< ./Assets/pixel/scene-spec.json
+门禁：test -f DshAnywhere.exe && ! find <输出> -ipath '*pixel*' | grep -q . → 退出码 0

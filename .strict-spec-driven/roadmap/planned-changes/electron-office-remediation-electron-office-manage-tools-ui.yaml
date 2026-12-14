@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-manage-tools-ui
+  milestone: electron-office-remediation
+status: complete
+summary: Electron 像素版记忆管理与 Bot 浏览器查看器 UI：接入 manage-memory 与 manage-browser 像素面板
+details: 背景：承接 manage-memory.ts 与 manage-browser.ts 像素面板 UI。范围：1) 接入 manage-memory.ts（按 Bot/群/团队查看、提问、新增、编辑、置顶、移动、遗忘、历史与恢复、撤销整理），记忆正文不写日志；2) 接入 manage-browser.ts（可见且在线时约 2 秒单飞轮询快照、接管、交还、停止；不可见时停止轮询；快照仅存内存不落盘不写日志）；3) 经 HUD、成员列表与快捷键映射表直达。真实 0.4.7 写操作纪律：记忆新增/编辑/遗忘仅对专门创建的测试 Bot 执行并清理，不触碰真实团队记忆；浏览器查看器验证轮询启停与只读快照；证据落 .strict-spec-driven/evidence/<change>/（截图、单测与命令输出）。验收标准：1) 入口可达性扫描对 manage-memory 与 manage-browser 全绿；2) 单测断言记忆正文与浏览器快照不写日志不落盘、不可见停轮询；3) Playwright e2e 与真实 0.4.7 远端逐页留证；4) English 模式、无障碍与完整回归命令通过。
+depends_on:
+  - electron-office-manage-core-ui

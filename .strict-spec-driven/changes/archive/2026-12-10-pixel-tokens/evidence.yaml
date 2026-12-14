@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: pixel-tokens
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts
+  exit_status: 0
+  started_at: '2026-12-10T09:44:53.602Z'
+  finished_at: '2026-12-10T09:48:27.607Z'
+  log_path: .strict-spec-driven/.runtime/evidence/pixel-tokens.log
+  fingerprint:
+    method: git-worktree
+    digest: sha256:a19cc86210e480cf0f99e1a34c58be9d77c8b98253de43220acd06bfe7c0cb09
+    excludes:
+      - .strict-spec-driven/
+      - ARCHITECTURE.md
+      - DESIGN.md

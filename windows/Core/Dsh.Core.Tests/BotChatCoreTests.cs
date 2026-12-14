@@ -41,14 +41,11 @@ public sealed class BotChatCoreTests
         Assert.Equal("""{"botId":"b1"}""", BotChatApi.ChatPayload("b1"));
         Assert.Equal("""{"botId":"b1","cursor":{"part":"p1","beforeSeq":10}}""",
             BotChatApi.ChatPayload("b1", DshJson.Parse("""{"part":"p1","beforeSeq":10}""")));
-        Assert.Equal("""{"sessionId":"s1","cursor":{"beforeSeq":5}}""",
-            BotChatApi.EarlierPayload("s1", DshJson.Parse("""{"beforeSeq":5}""")!));
         Assert.Equal("""{"sessionId":"s1","text":"hi"}""", BotChatApi.SendPayload("s1", "hi"));
         Assert.Equal("""{"botId":"b1"}""", BotChatApi.StopMemberWorkPayload("b1"));
         Assert.Equal("""{"botId":"b1","roomId":"r1"}""", BotChatApi.StopMemberWorkPayload("b1", "r1"));
         Assert.Equal("""{"sessionId":"s1"}""", BotChatApi.ResumePayload("s1"));
-        Assert.Equal("""{"botId":"b1"}""", BotChatApi.BotNewPartPayload("b1"));
-        Assert.Equal("""{"botId":"b1","sessionId":"p2"}""", BotChatApi.BotOpenPartPayload("b1", "p2"));
+        Assert.Equal("""{"botId":"b1"}""", BotChatApi.LegacyNewPartPayload("b1"));
         Assert.Equal("""{"sessionId":"s1"}""", BotChatApi.RunStatsPayload("s1"));
         Assert.Equal("""{"botId":"b1"}""", BotChatApi.ExchangePayload("b1"));
     }
@@ -154,5 +151,28 @@ public sealed class BotChatCoreTests
         {
             Directory.Delete(dir, recursive: true);
         }
+    }
+
+    [Fact]
+    public void PartChainAndCursorFollowDsBot047Chain()
+    {
+        // 0.4.7 state.bots[].parts 只列旧分段；分段链 = 旧分段（去掉当前会话）+ 当前会话，段号即 chat cursor.part
+        Assert.Equal(new[] { "p0", "p1", "cur" }, BotChatApi.PartChain(new[] { "p0", "p1" }, "cur"));
+        Assert.Equal(new[] { "p0", "cur" }, BotChatApi.PartChain(new[] { "p0", "cur" }, "cur"));
+        Assert.Equal(new[] { "p0" }, BotChatApi.PartChain(new[] { "p0" }, null));
+        Assert.Empty(BotChatApi.PartChain(Array.Empty<string>(), null));
+        Assert.Equal("""{"part":1}""", DshJson.Encode(BotChatApi.PartCursor(1)));
+        Assert.Equal("""{"botId":"b1","cursor":{"part":0}}""", BotChatApi.ChatPayload("b1", BotChatApi.PartCursor(0)));
+    }
+
+    [Fact]
+    public void NewPartUsesNewPartWithUnknownEndpointFallbackOnly()
+    {
+        Assert.Equal("""{"botId":"b1","sessionId":"s1"}""", BotChatApi.NewPartPayload("b1", "s1"));
+        Assert.Equal("""{"botId":"b1"}""", BotChatApi.NewPartPayload("b1", null));
+        Assert.True(BotChatApi.ShouldFallbackNewPart(new DsbotApi.Result.BotError("bot/not-found", "Unknown endpoint new-part")));
+        Assert.False(BotChatApi.ShouldFallbackNewPart(new DsbotApi.Result.BotError("bot/not-found", "Unknown Bot")));
+        Assert.False(BotChatApi.ShouldFallbackNewPart(new DsbotApi.Result.BotError("bot/refused", "This conversation does not need an overflow recovery switch")));
+        Assert.False(BotChatApi.ShouldFallbackNewPart(new DsbotApi.Result.Ok(DshJsonNull.Instance)));
     }
 }

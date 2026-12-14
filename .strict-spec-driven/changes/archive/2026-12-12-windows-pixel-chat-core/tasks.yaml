@@ -1,0 +1,61 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-pixel-chat-core
+sections:
+  Implementation:
+    disposition-table:
+      text: 先在 docs/pixel-office-must-disposition.md 为本变更在 windows-app 新增的 MUST（windows-pixel-chat-core）登记表行并更新汇总，再开始实现；既有条目不变。实现后期望：表里能找到这条 MUST 的处置与说明，汇总计数与表身一致。 已在 docs/pixel-office-must-disposition.md 登记 windows-pixel-chat-core 表行（保留：两套界面共用 Dsh.Core 聊天组件与同一控制器，端点按登记形态），汇总更新为 windows-app 52/38 与合计 191/116，与表身逐行计数一致
+      status: complete
+    shared-chat-rules-in-core:
+      text: 把只存在于经典聊天视图里的对账组合逻辑下沉为 windows/Core 的纯函数（ChatOutboxRules：对账时取哪些服务端用户行、对账窗口、发送箱行与离线队列行的联合两轮对账），经典视图改为调用同一份，行为逐条不变；内存发送箱改由主窗口这一层持有并交给经典视图与像素聊天面板共用（经典视图未拿到外部实例时仍自建）。实现后期望：dotnet build 0 警告 0 错误，经典视图里不再有第二份对账组合逻辑。 新增 Core 的 ChatOutboxRules（私聊与群聊各取哪些服务端用户行、对账窗口、内存发送箱行与离线队列行的联合两轮对账），经典 BotChatView 的 ReconcileOutboxFromItems / NoteRoomPage / SendWindow 改为调用它；发送箱改由 MainWindow 持有并经 BindController 的 sharedOutbox 传给经典视图（不传时仍自建）。应用构建 0 警告 0 错误，Core 既有 358 个测试全部通过
+      status: complete
+    send-with-request-id-and-room-prompt:
+      text: windows/Core：新增带 requestId 的私聊文字发送——每个本地行首次发送时生成 requestId 并随 send {sessionId, text, requestId} 发出，手动重试沿用同一个；服务端回 bot/unavailable 且消息为「The message could not be confirmed saved to disk. Retry with the same requestId.」时取 details.requestId 作为重试用的 id；结果带回类别（成功、被拒绝及代码与消息、网络失败、远端不支持该端点）。新增群文字的 session/prompt HTTP unary 封装（client-request 信封与 server-response 解析）。既有发送方法与行为不变。 新增 Core 的 ChatSend（send {sessionId,text,requestId} 载荷、结果五类：Accepted / Unconfirmed / Refused / NetworkFailure / Unsupported、bot/unavailable 且 details.requestId 带 id 时取为重试 id、CanRetry 只允许未发送的行）与 DshUnary（POST /api/session/prompt 的 client-request 信封与 server-response 解析）；控制器新增 SendTextWithRequestIdAsync、SendRoomPromptAsync，都没有在跑的连接时不发请求；Outbox.Entry 增加 RequestId 与 SetRequestId；既有发送方法与载荷不变。错误文案只按错误码挑一句，不回显服务器原文
+      status: complete
+    room-sync-and-run-events:
+      text: windows/Core：群聊刷新带 tip 走增量快路径的采用判定（boot、会话、分段、活动轮次与缺口校验），任何不一致 fail-closed 退回整页；轮次事件系统行的共享格式化——九种事件文案与经典同源，像素办公室让 failureLabel 排在回退链最前，failed 事件带 status 与 requestId 时写进可读原因（经典界面输出不变）。 新增 Core 的 RoomSync（tip 解码与同源判定、增量采用判定、按条目标识去重的增量合并、顺序对不上即拒绝并退回整页、整页回退时保留已翻出的更早页）；RoomPage 增加 Tip 与 Incremental，新增 RoomTipRequest；控制器新增 FetchRoomChatTipAsync（绕过离线缓存，增量页与 tip 不落盘）并把 feed 的 room 信号转给界面；RoomChat.RoundEventLine / RenderRoom 增加 includeFailureDetails，failed 事件带 status 与 requestId 时写进原因，不传时经典输出逐字不变
+      status: complete
+    command-bar-requests:
+      text: windows/Core：命令栏的请求体与结果整理——run-stats 只带 botId 并按登记键集整理成文本，exchange {a} 与 exchange-text {id, a} 取 Bot 间消息，new-part {botId, sessionId?} 及 bot/refused 四种原因的可读映射；earlier 分页状态（游标、是否到最早）。 新增 Core 的 ChatCommands：run-stats 只带 botId、exchange {a}、exchange-text {id, a}、new-part {botId, sessionId?}，new-part 的结果分成已新建、不需要（未溢出）、未知 Bot、进行中、只读、远端不支持与其余失败并各有可读文案；exchange 记录容错解码不回显原始 JSON；读端点应答分成成功、远端不支持与其余失败。命令映射表补入 new-part 与 focus-composer 两个已交付的等价入口（side-chat 仍待后续变更）
+      status: complete
+    pixel-chat-view:
+      text: windows/App：新增像素聊天面板 PixelChatView 并接进 PixelOfficePanel 的房间内部与 Bot 私聊——消息列表（文字消息按发送方分行、轮次事件系统行、非文字条目一行占位说明）、输入框与发送、本地行（发送中、已发送等待确认、未发送、排队中）及重试与删除、向上翻更早的消息、私聊命令栏（新建分段、运行统计、Bot 间消息）；像素皮肤用系统等宽字体与整数倍字号、画刷取 ThemeResource 锚点；命令映射补入 new-part 与 focus-composer；保留「在经典界面中打开」入口。 新增 windows/App 的 PixelChatView（XAML 与代码后置），在 PixelOfficePanel 的房间内部与 Bot 私聊里承载聊天面板：消息列表（文字消息按发送方分行、九种轮次事件系统行、工具步骤、图片、文件、待处理卡片、插话卡各一行占位说明）、输入框与发送、本地行（发送中、已发送等待确认、未发送、排队中）及重试与删除、向上翻更早的消息、私聊命令栏（新建分段、运行统计、Bot 间消息与查看全文）；像素皮肤用系统等宽字体与整数倍字号、画刷取 ThemeResource 锚点；保留在经典界面中打开的入口。验收中修掉 6 个缺陷（排队行对比度、重连后重复行、Ctrl+L 与 Ctrl+N 栈溢出、English 状态行裁掉按钮、按序号去重误吞新消息、对账行与窗口按整个列表取），独立评审后又修 4 处（离线无缓存的群聊重连后不恢复、fail-closed 整页重复取、Bot 间消息对话框字体、重试的 requestId 取法）；步骤与截图见 evidence/after/windows-after-steps.log 和 review-fixes.log。
+      status: complete
+    a11y-l10n-privacy:
+      text: 像素聊天面板的可见文案全部经 I18n；仅图标按钮与状态指示都有可读名称，状态不只靠颜色；新增对话框设 DefaultButton 与 CloseButtonText；聊天条目正文不写入日志、诊断上报与探针输出，返回给界面的错误不含聊天正文。 面板里可见的文案全部经 I18n（PixelChatView 中含中文的字面量都是 I18n.Tr 的键，XAML 里没有中文字面量）；仅图标按钮与状态指示都有可读名称，本地行的状态有文字、不只靠颜色；三个对话框（运行统计、Bot 间消息、查看全文）统一经 DialogHelper 补默认键与关闭键；聊天条目正文不写入日志、诊断上报与探针输出（新增代码里没有输出聊天正文的调用点，PixelOfficePanel 里只有调试构建下的异常输出，是上一变更的既有代码），返回给界面的错误只按错误码挑一句、不回显服务器原文。读屏名称导出见 evidence/after 的 uia-zh-01…06 与 uia-en-01…06。
+      status: complete
+  Testing:
+    core-tests:
+      text: dotnet test windows/Core：覆盖带 requestId 的发送载荷与结果分类、bot/unavailable 后沿用 details.requestId、群聊 tip 增量的采用与整页回退、九种轮次事件与 failed 回退链（含 status 与 requestId）、new-part / run-stats / exchange 的请求体逐字锁定、发送箱与离线队列行的联合对账、earlier 分页状态。实现后期望：全部通过、0 失败。 dotnet test windows/Core：397 个全部通过、0 失败（改动前 358 个，本变更新增 39 个）。覆盖带 requestId 的发送载荷与结果分类、bot/unavailable 后沿用 details.requestId、群聊 tip 增量的采用判定与整页回退（RoomSync.TakeRefresh 的三类情形）、九种轮次事件与 failed 回退链、new-part、run-stats、exchange 的请求体逐字锁定、发送箱与离线队列行的联合对账、earlier 分页状态、只按最新会话去重与对账；另有读取 App 源码的用例锁定视图接线（对账只取最新会话、群聊刷新与重连的取数、重试的 requestId、布尔包装器不与无返回值的同名）。日志 evidence/after/windows-core-tests.log。
+      status: complete
+      command: dotnet test windows/Core
+    app-build:
+      text: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64：实现后期望 0 个警告、0 个错误。 0 个警告、0 个错误（独立评审修正后的最终构建，桌面证据都取自这一次构建）。日志 evidence/after/windows-app-build.log。
+      status: complete
+      command: dotnet build windows/App/Dsh.App.csproj -p:Platform=x64
+    pixel-lint:
+      text: node scripts/pixel-tokens.mts：新增的路径含 pixel 的 .cs 与 .xaml 里没有令牌外的色值字面量，令牌校验通过。 通过：PixelChatView.xaml、PixelChatView.xaml.cs 与本变更改动的其余含 pixel 路径里没有令牌外的色值字面量，令牌校验通过（最终代码上运行）。
+      status: complete
+      command: node scripts/pixel-tokens.mts
+    mock-acceptance:
+      text: 本机 mock 桌面验收（Debug 构建 + 一次性数据目录 + 由临时目录的生成器生成并按登记补全的 mock：基底是像素办公室验收用的 pixel-mock，群轮次事件取自 scripts/mock-dsh-server.mjs，不改 scripts/）：房间内部与 Bot 私聊的聊天面板显示文字消息与轮次事件系统行，非文字条目显示占位行；向上翻更早的一页；发送后输入框清空并出现发送中的本地行，服务端消息出现后由正式消息取代；发送失败显示未发送，点按重试只发一次且沿用同一 requestId（mock 记到同一 requestId 的次数），重试中不可再点；等待确认与未发送的行切走再回来、换到经典界面再回来仍在，可删除；离线查看时发送进入队列并在联网后补发；运行统计、Bot 间消息与新建分段（允许与拒绝两种应答）可用；English 模式与读屏名称逐视图导出；像素办公室与经典界面之间切换不重连。 在本机 mock 上通过（Debug 构建、一次性数据目录、由临时目录的生成器生成并按登记补全的 mock，不改 scripts/）：步骤日志的 A1–A6、B1–B6、C1–C4、D1–D4、E1–E4、F1–F5 与补充段 G1–G4，都在最终构建上取齐；重试沿用同一个 requestId（mock 记到同一 requestId 两次），重试进行中读不到重试按钮；像素办公室与经典界面之间切换不重连（切换前后 mock 的 feed 连接数相同）。证据见 evidence/after/windows-after-steps.log、mock-smoke.log 与去掉正文的 mock-stats.log。
+      status: complete
+  Verification:
+    classic-chat-regression:
+      text: 经典界面的聊天在本机 mock 上复验：发送、失败后的手动重试、服务端消息出现后本地行消失、离线排队与联网补发，行为与改动前一致（经典视图改为调用下沉到 Core 的同一份逻辑并使用外部传入的发送箱之后）。 经典界面在本机 mock 上复验（步骤日志 I1–I5）：在线发送、失败后手动重试一次后发出、本地行在服务端消息出现后消失、像素办公室与经典界面之间切换不重连，行为与改动前一致。发现两处改动前就有的问题并如实记录：离线排队联网补发后同一条消息出现两次（I3），对账行与窗口按整个列表取（I4）——与像素面板修掉的 C2、C6 同根，按提案的 unchanged_behavior（像素办公室关闭时经典聊天视图的行为不变）不在本变更里改，建议另立变更接入 Core 已就位的 LatestSessionItems 与去重规则。
+      status: complete
+    a11y-i18n-walkthrough:
+      text: 像素聊天面板的仅图标按钮与状态指示逐个核对可读名称（代码层与 UIA 名称导出），状态有文字不只靠颜色，English 模式下像素办公室自身的文案全部是英文，新增对话框设 DefaultButton 与 CloseButtonText；聊天正文不进日志与诊断的调用点核对。 逐个核对通过：仅图标按钮与状态指示在代码层与读屏名称导出（uia-zh-01…06、uia-en-01…06）里都有可读名称，本地行的状态都有文字；English 模式下像素办公室自身的文案全部是英文（房间名与 Bot 名是数据，保持中文），本地行状态文字换行后重试、删除按钮不被裁掉；三个对话框都经 DialogHelper 设了默认键与关闭键，Esc 可关闭；聊天正文不进日志与诊断的调用点核对通过（新增代码里没有输出聊天正文的调用点）。
+      status: complete
+    real-remote-readonly-check:
+      text: '真实 0.4.7 远端只做只读核对：一次性控制台程序（放在临时目录，不入库）引用 windows/Core，目标地址只经环境变量传入，取 chat 首页与 earlier 一页、run-stats 与 exchange、每个房间的 room-chat 首页与最多两次 room-chat {roomId, after: tip}，只输出条数、键名与布尔值；地址不回显、不落盘。 2026-12-12 执行完成（退出码 0）：19 个私聊首页正常；16 个带游标的私聊里 15 个的更早页为空、1 个来自更早的会话；run-stats 5 个全部读到；exchange 19 个都应答但记录为 0 条；6 个房间的 room-chat 首页都带游标与 tip（键集 boot、openCounts、part、roomSeq、seq、sessionId，可解码）；带 after: tip 的 12 次请求全部退回整页。只输出条数、键名与布尔值，地址没有回显；日志 evidence/after/real-remote-readonly.log。两处发现已落到实现：更早页来自更早的会话（带出只按最新会话去重与对账）、带 after 的请求在该远端上一律退回整页（带出 fail-closed 整页直接采用并记进离线缓存）。'
+      status: complete
+    real-remote-send-acceptance:
+      text: 计划变更 details 写明的真实 0.4.7 远端收发验收：真实远端上收发纯文字、历史分页、发送失败点按重试且在线失败的发送从不自动重发、离线排队与联网补发与经典界面一致。向真实团队发消息有外部副作用，无人值守的运行不执行这一项：由需求方授权代理执行，或由需求方自行验收后把结果记在这里。这一项完成之前本变更不归档。 状态（2026-12-12）：未执行，留给需求方。向真实团队发消息有外部副作用（在真实会话里产生消息、可能触发 Bot 执行），无人值守的运行不执行。需求方授权代理执行或自行验收后，把四项的结果（真实远端上收发纯文字、历史分页、发送失败点按重试且在线失败的发送不自动重发、离线排队与联网补发与经典界面一致）记在这一项，再归档；在那之前本变更不归档、不提交。 2026-12-12 由需求方授权代理执行，全部通过（evidence/after/real-remote-send-acceptance.log）。做法：被测应用仍经带护栏的启动器与一次性数据目录启动，13093 上是只监听回环地址的本机转发代理，真实地址只在代理进程的内存里，真实数据目录没有读写；会话由一次性播种程序经代理建立，验收后删除了一次性数据目录里的会话 cookie 与缓存。结果：收发纯文字通过（一个群的在线发送与一个 Bot 私聊的在线发送都只出现一次）；历史分页通过（私聊点一次加载更早后到最早，所选的群历史不足一页）；发送失败点按重试通过（两轮：被切断后约 30 秒内没有自动重发，重试只发一次并沿用同一个 requestId）；离线排队与联网补发通过（群与私聊各一条，恢复后各补发一次，走经典界面同一条队列通道）。共发 6 条以验收测试开头的消息，除此之外没有向真实远端发出写请求。
+      status: complete
+    full-regression:
+      text: config.yaml 的完整回归命令在本机通过（Windows 工作区按教训 windows-autocrlf-wsl-mnt-c-crlf-9p-unix-flock 在 WSL 原生克隆上应用本变更的实现补丁后以 xvfb-run -a 执行命令原文）。实现后期望：退出码 0。 2026-12-12 02:36:18–02:38:52 在 WSL 原生克隆（快进到 ef37f0b）上应用本变更的实现补丁（docs 与 windows 下 20 个文件）后以 xvfb-run -a 执行命令原文，退出码 0：Vitest 40 个文件 582 个用例通过，行覆盖率 90.91%（门槛 80）；Playwright 42 通过、2 跳过；Android core 构建成功；macOS Core 403 个测试通过；Windows Core 397 个测试通过；diagfix 与 diagserve 的 go test 通过；四项像素校验通过。只跑一轮（桌面取证与独立评审的修正都已在代码里）。结果行见 evidence/after/full-regression.log。
+      status: complete
+      command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && android/gradlew -p android/core test && swift test --package-path macos/Core && dotnet test windows/Core && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts

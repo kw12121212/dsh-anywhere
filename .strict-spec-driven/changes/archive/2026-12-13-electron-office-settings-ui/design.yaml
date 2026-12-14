@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-settings-ui
+approach:
+  - 渲染层面板拆分：新增 SettingsPanel.tsx 容器（含页签切换：模型与能力库 / 集成与用量 / 偏好与关于）及三个子页签组件，分别消费 settings-models.ts、settings-integrations.ts、settings-prefs.ts 的全部导出校验、状态聚合、确认守卫、日志脱敏摘要与本机存储适配器。
+  - 安全与降级：所有密钥/API Key/邮箱密码/IM 密钥输入框使用 type=password 且提交后清空不回显；日志摘要仅走 formatProviderLogSummary/formatIntegrationLogSummary 不含凭据值；provider-models-save 仅在 shouldFallbackToLegacyModelsSave 命中 Unknown endpoint 时回退 provider-save；只读宿主下禁用所有写入口并提示「此 DSH 为只读」，本机外观/语言仍可切换；更新安装/删除类操作一律二次确认。
+  - 入口与直达接线：Shell.tsx 顶栏增加「系统设置」按钮并注册 Ctrl/Cmd+Shift+S 快捷键；ChatPanel 模型失败修复卡直达 SettingsPanel 的 models 页签，连接器请求卡直达 integrations 页签的连接器子区；从 scripts/pixel-reachability.mts 待接线名单删除 3 个 settings 模块（6 -> 3）。
+  - 主进程边界与投影：pixel-readonly.ts 的 TEAM_FIELD_ALLOWLIST 补 8 个只读设置字段（capabilities、capabilityStatuses、im、imStatus、secrets、secretStore、connectors、prefs，不外发不存在的 state.version）；其中 capabilities 绝不原样外发——teamPayload 对 MCP 的 env 与 headers 做投影，只保留键名、值统一替换为占位（已设置），防止密钥进入渲染页与离线 sqlite。consumed-endpoints.json 对 secret-set 放行 requestId/name/value/purpose/scope 并重生成白名单。pixel-ipc.ts 登记嵌套负载 NESTED_FIELDS 与长度上限：provider-add.models[]（对象数组，上限 500 项，256 KiB）、provider-models-save.models[]（上限 500 项，256 KiB）、provider-save.patch{}（受控补丁对象，64 KiB）、capability-save.env/headers（字符串映射，16 KiB；transport 为字符串 stdio|streamable-http 不属嵌套对象；skill content 放宽至 128 KiB）、im-add/im-update.fields{}（字符串映射，16 KiB）、schedule-create.when{}（对象，4 KiB）、connector-add.headers/env/oauth（对象，16 KiB）、connector-import.items[]（对象数组，32 KiB）、set-prefs.memoryLimits{}（整数映射，4 KiB），其余键保持 4096 字符上限。嵌套键形态校验总规则：每个嵌套键按 tech/dsbot-api 登记字段逐键校验，未登记字段一律拒绝；env/headers/fields 仅允许字符串到字符串映射；memoryLimits 仅允许 group/bot/team 到整数映射。REFRESH_AFTER_SUCCESS_ENDPOINTS 补 settings 写端点（不含 schedule-* 与 diagnostics-clear），写后由主进程静默刷新 state。
+decisions:
+  settings-state-allowlist:
+    decision: 经 delta tech scene-read-fields 与 pixel-readonly.ts TEAM_FIELD_ALLOWLIST 外发 8 个只读设置顶层字段（capabilities 经 env/headers 脱敏投影，及 capabilityStatuses/im/imStatus/secrets/secretStore/connectors/prefs），不外发 state.version，不扩大 preload 接口面
+    rationale: 复用既有 13 个 preload 接口与白名单外发机制；capabilities 的 env/headers 经主进程投影去掉明文值，避免密钥进入渲染页与离线 sqlite；关于页版本比对改走 update-check 应答；单测锁定这 8 键连同既有 4 键共 12 个扩展键原样/投影外发、未登记键继续丢弃。
+  settings-shortcut-key:
+    decision: 像素办公室系统设置面板快捷键采用 Ctrl/Cmd+Shift+S，保留 CmdOrCtrl+, 打开连接设置窗口
+    rationale: app-menu.ts 已占用 CmdOrCtrl+, 打开连接设置窗口，renderer 已占用 K/1/Shift+B/Shift+A/Shift+M/Shift+J；Ctrl/Cmd+Shift+S 无冲突且语义直观。
+  no-delta-scene:
+    decision: 本变更不新增 delta-scene，仅经 delta-spec 更新 pixel-office-shell-parity 映射表与经 delta-tech 更新 scene-read-fields
+    rationale: 设置面板的交互流属于既有像素办公室外壳对等能力的增量入口与既有 dsbot-api 端点的 UI 接线，无新的跨角色场景流。
+  settings-nested-ipc-limits:
+    decision: pixel-ipc.ts 按逐键对照表与形态总规则校验 settings 嵌套负载 NESTED_FIELDS 及长度上限（不含字符串键 transport），非白名单键继续锁定 4096 字符
+    rationale: 形态总规则明确每个嵌套键按 tech/dsbot-api 登记字段逐键校验、未登记字段一律拒绝，env/headers/fields 限字符串到字符串映射，memoryLimits 限作用域到整数映射；单测对每个嵌套键各测一个未登记字段反例断言被拒。
+  mcp-edit-env-headers-policy:
+    decision: 编辑已有 MCP 能力时，env 与 headers 仅展示键名、明示「保存会替换全部环境变量和请求头」，须全量重填（支持 $DSH_SECRET_<NAME> 引用）才允许提交，绝不提交占位文字或部分键
+    rationale: 上游 capabilities.js 的 capability-save 对 env/headers 按 stringMap(body.env/headers) 整表替换，不带或部分提交会静默清空未改动的密钥，提交占位文字则会覆盖真实密钥；要求全量重填并由单测锁定绝不出现占位文字、不可部分提交，彻底消除静默写坏风险。
+alternatives:
+  - option: 将 3 个 settings 页拆成 3 个独立顶层弹窗与 3 个快捷键
+    reason: 会导致顶栏按钮与快捷键膨胀；统一收口到 SettingsPanel 3 页签 + Ctrl/Cmd+Shift+S 且支持带初始页签直达更清晰。
+risks:
+  - 真实 0.4.7 远端取证误改生产服务商/IM/密钥或误点更新安装（缓解：远端仅只读浏览/测试项/确认框取消，更新安装严格停在确认框即取消，04-cleanup 复核零残留与脱敏自扫 0 命中）
+  - 凭据明文意外泄漏到日志或离线缓存（缓解：e2e 注入凭据哨兵，断言主进程 stdout/stderr、渲染 console 与 userData/sqlite 全部 0 命中）

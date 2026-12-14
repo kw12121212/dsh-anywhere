@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-manage-agents
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 1. 白名单 IPC 接入 14 个 DSH/成员/本地 Agent 端点；2. 落地 src/renderer/pixel/manage-agents.ts 与单测，覆盖能力位门控、会话操作、本地 Agent 降级、代次防乱序、自定义校验与删除二次确认。
+  why:
+    - Electron 像素版需补齐成员 Agent、DSH Agent 与本地 Agent 管理能力，覆盖能力位门控、聊天停止、本地 CLI 刷新与自定义增改删，并与既有场景规则保持一致。
+scope:
+  in:
+    - src/main/dsbot/consumed-endpoints.json 与 ipc-whitelist.generated.ts
+    - src/main/pixel-ipc.test.ts 白名单断言同步
+    - src/renderer/pixel/manage-agents.ts 与 src/renderer/pixel/manage-agents.test.ts
+  out:
+    - 不新增场景规则（沿用 state.agents 既有规则）
+    - 不改动 main 分支或发版
+unchanged_behavior:
+  - state.agents 在开放工位区的场景呈现与已冻结 golden 快照保持不变
+roadmap:
+  milestone: electron-office-manage
+  planned_change: electron-office-manage-agents

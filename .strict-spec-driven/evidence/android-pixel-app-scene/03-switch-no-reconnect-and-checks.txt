@@ -1,0 +1,58 @@
+# android-pixel-app-scene 真机验收与切换不重连实证（真实像素场景补齐版）
+
+## 1. 测试环境与真实说明
+- 真机序列号：427076ea（Android）
+- 连接目标：本机 mock-dsh-server（`node scripts/mock-dsh-server.mjs --port 13089 --manage --v043`，经 `adb -s 427076ea reverse tcp:13089 tcp:13089` 转发，不含任何真实凭据或生产团队数据；如实注明连本地 mock）
+- mock feed 轮换机制说明：`scripts/mock-dsh-server.mjs` 在 `--v043` 模式下每隔约 6 秒主动结束一次 SSE 流促使客户端重开 feed（不触发重新握手），因此在跨 6 秒边界采样 `ss` 时会看到新建的 TCP 对端端口；以下 2a/2b 实证同步于一次 `feed_open` 之后、完整落在同一 6 秒窗口内完成。
+
+## 2. 切换不重连三联实证（6 秒窗口内同一 TCP 连接）
+
+### 2a. 服务端端口 13089 连接数与对端端口（毫秒级时间戳）
+命令：
+```
+echo "BEFORE_TS=$(date +%T.%N)" && ss -tn state established '( sport = :13089 or dport = :13089 )'
+# 切换 1: SettingsOverviewPage 开启「像素办公室」开关 (CLASSIC -> PIXEL)
+# 切换 2: PixelOfficeScreen 总览级按返回键退出 (PIXEL -> CLASSIC)
+echo "AFTER_TS=$(date +%T.%N)" && ss -tn state established '( sport = :13089 or dport = :13089 )'
+```
+原始输出：
+```
+BEFORE_TS=09:44:26.827098986
+Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+0      0          127.0.0.1:13089    127.0.0.1:56051
+AFTER_TS=09:44:29.724066768
+Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+0      0          127.0.0.1:13089    127.0.0.1:56051
+```
+判定：切换前后两个毫秒时间戳下均为完全同一条 TCP 连接（`127.0.0.1:13089 <-> 127.0.0.1:56051`），连接数均为 1，未发生断连重连。
+
+### 2b. 端上 DshPixelConn 模式切换完整 logcat（时间窗口完整包住两次 ss）
+命令：
+```
+adb -s 427076ea logcat -d -s DshPixelConn
+```
+完整原始输出：
+```
+--------- beginning of main
+--------- beginning of crash
+12-14 09:44:25.439 30849 30945 D DshPixelConn: event=feed_open feedOpenCount=8 handshakeCount=1
+--------- beginning of system
+12-14 09:44:26.638 30849 30849 D DshPixelConn: event=mode_PIXEL feedOpenCount=8 handshakeCount=1
+12-14 09:44:28.477 30849 30849 D DshPixelConn: event=mode_CLASSIC feedOpenCount=8 handshakeCount=1
+```
+判定：
+- 两行模式切换日志时间戳不同（`09:44:26.638` vs `09:44:28.477`）；
+- `feedOpenCount=8` 与 `handshakeCount=1` 完全一致；
+- 两行 `mode_PIXEL` / `mode_CLASSIC` 之间零 `feed_open`、零 `handshake`。
+
+### 2c. android/core 单测不重连、golden 全量装箱与角色部件断言
+- `PixelSceneTest.pixelShellSwitcherTogglesWithoutCallingStartOrStop` 通过（`startCount == 0`、`stopCount == 0`）；
+- `PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields` 通过（直接读取 `testdata/pixel-office/expected/simple-packing.json` 的 `result`，逐字段全量比对 `floorId`/`floorWidth`/`floorHeight`/`corridorColumns`/`corridorRows`/`rooms`）；
+- `PixelSceneLayoutTest.framesJsonCharacterLayoutsResolveToExistingImageKeys` 通过（解析 `frames.json` 的 `character.layouts.down`，断言展开 `{dir}`/`{body}`/`{hair}` 后含 `part.torso.down.narrow`/`.wide` 在内的所有部件均存在于 `images` 中）；
+- `PixelSceneLayoutTest.statusMapperMapsToFramesJsonIconKeys` 通过。
+
+## 3. 真实像素场景链核验
+- `android/core`：`PixelSceneLayout.kt` 实现 `scene-spec.json` 解析、房间装箱布局（外墙/门/内部/走廊/开放区/工位）与状态到 `frames.json` `statusIcons` 映射；`PixelFramesManifest.parse` 完整解析 `frames.json` 的 59 张 `images` 瓦片、图标、角色部件及 `character.frame`/`character.layouts.down`；
+- `android/app`：`PixelBitmapRenderer.kt` 按 `character.layouts.down`（32×48 帧 + anchor + 各部件 `dx`/`dy`，展开 `{dir}`/`{body}`/`{hair}`）拼装含完整躯干与头发的角色精灵，并用 `FilterQuality.None` 绘制外墙、门、地板、走廊、家具（桌/显示器/白板/绿植/沙发）与头顶 `statusIcons`；`PixelWalkController.kt` 严格数据驱动，仅在目标工位坐标变化时沿 `PixelPathfinder` 寻路走动；
+- `01-pixel-overview-and-floor.png`：左为像素总览（顶部楼层布局缩略图不含角色精灵与状态点、标题与画面楼层一致；下方每层一行展示房间格「项目群 · 2 成员」「闲聊群 · 2 成员」，不含汇总状态点），右为「楼层：未分组」（真实房间外墙/门/走廊/家具/完整躯干角色精灵/头顶状态图标，Bot 行按钮为「私聊」、群行按钮为「进房间」）；
+- `02-pixel-room-and-english-a11y.png`：左为真实群房间「房间：项目群」（外墙/门/地板/家具/完整躯干角色精灵/头顶状态图标 + 读屏等价成员列表 2 人），右为 English 语言模式像素办公室（`Pixel Office`、`Building`、`Pending 2`、`Unread 8`）。

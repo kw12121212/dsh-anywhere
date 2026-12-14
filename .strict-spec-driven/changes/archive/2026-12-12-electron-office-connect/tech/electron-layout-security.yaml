@@ -1,0 +1,63 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: electron-layout-security
+operations:
+  ADDED:
+    dsbot-requests-main-process-only:
+      strength: MUST
+      statement: Electron 访问 DS-Bot 的全部请求（POST /api/bot、GET /api/bot/feed 与 launch-token 换取会话）只能在主进程经 Electron net 与远程视图共用的 persist:dsh 会话分区发出；渲染页与 preload 不得发起 DS-Bot 请求，也不得收到 dsh-auth cookie、launch-token 或带凭据的原始地址；主进程发出的请求使用受信 Host 且不带 Origin，返回给渲染页与写入日志的错误只用固定哨兵文本。
+      rationale: roadmap 已确认（2026-12-12）的 ipc-api-boundary：cookie 留在主进程会话分区才能满足 tech/dsbot-api 的 auth-cookie-and-host 与 security-secrets 的 no-input-echo-errors；与远程视图共用分区让 session-auth 已建立的会话直接复用，不出现第二个凭据来源。
+      enforcement:
+        method: test
+        detail: 连接层单测断言请求构造不含 Origin、地址按 exact-path-construction 拼接、错误不含 token；e2e 经像素开发期入口连 fake dsh，断言 fake dsh 收到的请求无 Origin 且渲染页 document.cookie 与暴露的 API 中取不到 cookie 或 token。
+      examples:
+        good:
+          - 渲染页调用 window.dshPixel.call('state', { since }) 得到解码后的快照，请求由主进程 net.request 在 persist:dsh 分区发出
+        bad:
+          - 渲染页用 fetch(harnessURL + '/api/bot') 直连，或主进程把 Set-Cookie 原样经 IPC 转给页面
+    dsbot-ipc-generated-whitelist:
+      strength: MUST
+      statement: 像素办公室页面可调用的 DS-Bot 端点白名单必须由 scripts/ 下的生成脚本从源码中的消费端点清单生成：每个端点名在 tech/dsbot-api 中按名称检索到登记规则才写入，检索不到即生成失败；生成结果入库，单测断言其与当前登记一致；preload 经 contextBridge 暴露的 DS-Bot 调用只有白名单调用（另可暴露不发 DS-Bot 请求的连接控制：读取与订阅连接快照、重试连接、打开设置），不得暴露通用 invoke；主进程处理函数在 ipc-sender-validation 之后再按白名单校验端点名与参数形状，未登记端点以固定哨兵错误拒绝。
+      rationale: tech/pixel-endpoints 的 scene-contract-single-source 要求 Electron 白名单由脚本从登记清单生成并由测试锁定；tech/dsbot-api 的 endpoint-rules-standalone 以按名检索为登记判定标准，生成门槛与之一致才能保证新端点只能先登记再消费。
+      enforcement:
+        method: test
+        detail: 生成脚本默认校验模式在生成结果与登记不一致时非零退出，--write 才写文件；单测覆盖未登记端点被生成拒绝、生成文件与登记一致、主进程处理函数拒绝未登记端点与非本地来源发送方；e2e 断言页面暴露面只有 call、getSnapshot、onSnapshot、retry、openSettings 且未登记端点被拒。
+      examples:
+        good:
+          - 新增消费 room-chat 前先确认 tech/dsbot-api 能检索到其登记规则，再改 src/main/dsbot/consumed-endpoints.json 并运行生成脚本 --write，提交生成结果
+        bad:
+          - 在 preload 里手写一个通用 invoke(channel, ...args) 或为未登记端点手加 IPC 通道
+    pixel-dev-entry-gated:
+      strength: MUST
+      statement: 在 electron-office 切换变更之前，像素办公室渲染入口只能在未打包运行且带开发期启动参数 --dsh-pixel-office 时由主窗口加载，门控由一个纯函数按 isPackaged 与启动参数判定；打包产物不论是否带该参数都保持 DSH Anywhere 远程网页外壳的身份与默认入口，像素入口不出现在任何用户可见的菜单、设置或启动路径中。
+      rationale: roadmap 已确认（2026-12-12）的 dev-entry-gating：Linux 正式包在切换前照常发布远程网页外壳，像素入口误入正式包会提前切换用户；门控不是面向用户的开关，由 cutover 一次删除。
+      enforcement:
+        method: test
+        detail: 门控纯函数单测断言 isPackaged 为真时不论参数恒为关闭、未打包无参数为关闭、未打包带参数为开启；e2e 不带参数时主窗口仍为既有流程，带参数时显示像素页。
+      exceptions:
+        - electron-office 切换变更归档后本规则随门控一并退役。
+    pixel-renderer-preload-separate:
+      strength: MUST
+      statement: 像素办公室页面使用独立的 preload，只暴露 dsbot-ipc-generated-whitelist 允许的白名单调用与连接控制（快照读取与订阅、重试、打开设置）；既有本地页面（初始化、设置、错误与重新认证页）的 preload 暴露面不因像素页扩大，像素页也拿不到既有 dsh 对象，远程视图仍不挂 preload。
+      rationale: 分开 preload 让每类本地页面只拿到自己需要的能力，像素页的 DS-Bot 调用面不会泄漏到设置页，设置页的保存地址等能力也不会暴露给像素页。
+      enforcement:
+        method: test
+        detail: e2e 断言像素页 window 上没有既有 dsh 对象、像素模式下的设置窗口没有 dshPixel 对象；审查 electron.vite.config 的 preload 入口与主窗口按门控选择的 preload 路径。
+    connection-controller-single-stream:
+      strength: SHOULD
+      statement: 主进程的连接控制器至多持有一条在役的流式请求、一个重连定时器与一个数据补齐重试定时器：开新流前中止旧流句柄并作废其回调，排新的重试前清除未到点的同类定时器，dispose 与新连接周期一并中止与清除；流在役时的数据补齐失败只重试补齐，不拆流、不改连接状态。
+      rationale: electron-office-connect 评审发现增量 state 失败会经断线路径重开 feed 而不中止旧流，且重复的断线信号会叠加定时器，在不轮换的旧版远端上逐次泄漏连接；后续 room-chat 增量与轮询沿用同一控制器形态，需要同一约束。
+      enforcement:
+        method: test
+        detail: 控制器单测用假传输断言：重复的断线信号只排一个定时器、只开一条新流；新周期开流前旧句柄被中止；在线时补齐失败不开新流且状态保持在线；dispose 后在役句柄被中止。
+    main-net-injected-factory:
+      strength: SHOULD
+      statement: 主进程的 HTTP 访问代码通过注入的请求工厂工作，工厂类型只取 Electron ClientRequest 与 IncomingMessage 的最小子集；只有 src/main/index.ts 绑定 net.request 与会话分区，请求构造、应答分类、超时、空闲断线与中止路径都用假实现单测。
+      rationale: probe.ts 与 dsbot/transport.ts 已采用同一模式，使不依赖真实网络的分支（超时、重定向、半开连接、读异常）可测并计入覆盖率门槛，同时把会话分区与 cookie 绑定收敛到装配入口一处。
+      enforcement:
+        method: review
+        detail: 审查新增主进程网络模块不直接 import electron 的 net，而是接收请求工厂；对应单测以 EventEmitter 假请求覆盖错误与超时路径。
+  MODIFIED: {}
+  REMOVED: {}

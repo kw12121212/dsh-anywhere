@@ -1,0 +1,49 @@
+electron-office-manage-tools-ui 远端取证清理记录（真实 DS-Bot 0.4.7）
+第 2 轮（重拍 01：「记忆条目」「变更历史」两页签团队记忆正文打码），取证时间 2026-12-13T12:53:41.197Z
+取证结论：完成
+
+本轮写操作范围（全部经界面，仅测试 Bot 自有记忆）：
+- 新建 testBot: e2e-mt-r2-1797166406513 (id session-43e05a99-8260-41e8-8bdc-71fd23dfada5)；本轮未建测试群（上一轮的 greet:false 测试群已在上轮删除）
+- memory-add(scope=own)、memory-edit、memory-pin、memory-forget 只作用于该测试 Bot；未调用 memory-layer、memory-move、memory-tidy-undo、memory-restore、memory-ask、browser-takeover、browser-stop
+- 团队范围记忆：零写入
+
+本轮清理（追加在上一轮记录之前）：
+- testBot: e2e-mt-r2-1797166406513 (id session-43e05a99-8260-41e8-8bdc-71fd23dfada5) -> delete-bot: ok=true
+
+live state 复核：
+- 测试 Bot 残留：0（通过）
+- 测试群残留：0（通过，本轮未建群）
+- 测试 Bot 自有记忆残留（删除前 memory-view）：0（通过）
+- 已删测试 Bot 的 memory-view（删除后复核）：ok=false code=bot/refused
+- live.browserHolds 中测试 Bot 持有残留：0（通过）
+- 上一轮测试 Bot/群仍无残留：是（通过）
+- live flags：hasTestBot=false hasTestRoom=false hasOwnMemoryLeft=false hasBrowserHold=false
+- 团队记忆前后比对：before count=38 sha256=9e4892f3ad589e15098c7f3219ace47bc6c31a4286beb319d6eb141def0dfcc3 | after count=38 sha256=9e4892f3ad589e15098c7f3219ace47bc6c31a4286beb319d6eb141def0dfcc3 -> 一致（通过）
+
+本轮结果：CLEANED_AND_VERIFIED
+
+实测说明：
+- browser-frame：本轮远端 state.browser=false；对测试 Bot 调 browser-frame {botId} 返回 refused/bot/not-found。远端实测形态为 bot/not-found（界面归类 not-open，文案「该 Bot 当前未打开浏览器」；03 画面停在 state.browser=false 的门控提示「远端未启用桌面浏览器通道」，未触发该帧提示）。
+- bot/browser-off：未在远端实测到，不得写成已实测；其归类与文案（「远端未启用桌面浏览器通道」）由单测夹具覆盖（manage-browser.test.ts、ManageBrowserPanel.test.tsx），e2e 用例 ⑥ 覆盖的是 state.browser=false 门控且不轮询。
+
+打码自检（逐帧像素比对：打码块外与原图逐像素一致、打码块内全为打码色；打码块落笔前先减去页签/按钮等控件盒）：
+- 01-① 记忆条目：条目页留 1 盖 38；历史页留 0 盖 0（0 行文本）；打码块 5 个共 232880 像素；控件盒 238 个，相交裁剪 0 处；changedOutside=0 uncovered=0 maxDev=0
+- 01-② 变更历史：条目页留 0 盖 0；历史页留 3 盖 47（190 行文本）；打码块 21 个共 331033 像素；控件盒 55 个，相交裁剪 0 处；changedOutside=0 uncovered=0 maxDev=0
+- 02-① 二次确认：条目页留 1 盖 38；历史页留 0 盖 0（0 行文本）；打码块 5 个共 190990 像素；控件盒 240 个，相交裁剪 0 处；changedOutside=0 uncovered=0 maxDev=0
+- 02-② 遗忘后视图：条目页留 0 盖 38；历史页留 0 盖 0（0 行文本）；打码块 6 个共 274060 像素；控件盒 233 个，相交裁剪 0 处；changedOutside=0 uncovered=0 maxDev=0
+
+上一轮记录（第 1 轮取证；对应 commit 216f941 所附 04-cleanup.txt 原文）：
+electron-office-manage-tools-ui 远端取证清理记录（真实 DS-Bot 0.4.7，2026-12-13T12:31:44.841Z）
+取证结论：完成
+
+- testRoom: e2e-mt-room-1797165090225 (id session-8a02d2dd-d0e6-468d-adde-647c60e9091e) -> delete-room: ok=true
+- testBot: e2e-mt-a-1797165090225 (id session-953e072b-42c2-4bf5-b9c6-0fba1a204ae5) -> delete-bot: ok=true
+- testBot: e2e-mt-b-1797165090225 (id session-84517273-2a61-41a7-91b5-e2d21a45075f) -> delete-bot: ok=true
+
+live state 复核：
+- 测试 Bot 残留：0（通过）
+- 测试群残留：0（通过）
+- 测试 Bot 自有记忆残留：0（通过）
+- 团队记忆前后比对：before count=38 sha256=9e4892f3ad589e15098c7f3219ace47bc6c31a4286beb319d6eb141def0dfcc3 | after count=38 sha256=9e4892f3ad589e15098c7f3219ace47bc6c31a4286beb319d6eb141def0dfcc3 -> 一致（通过）
+
+结果：CLEANED_AND_VERIFIED

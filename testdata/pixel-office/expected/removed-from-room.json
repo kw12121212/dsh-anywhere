@@ -1,0 +1,81 @@
+{
+  "coversRules": [
+    "model-home-resolution",
+    "visiting-target-room",
+    "visiting-removed-from-room",
+    "pathfinding-astar"
+  ],
+  "derivation": "由 electron-office-walk TS 参考实现冻结：session-bot-b 被移出 session-room-2 后，按 visiting-removed-from-room 与 pathfinding-astar 从 (13,2) 朝家 session-room-1 工位推进首步。",
+  "id": "removed-from-room",
+  "inputs": [
+    "testdata/pixel-office/fixtures/removed-from-room/live.json",
+    "testdata/pixel-office/fixtures/removed-from-room/previous-scene.json",
+    "testdata/pixel-office/fixtures/removed-from-room/state.json"
+  ],
+  "result": {
+    "agents": [],
+    "bots": [
+      {
+        "botId": "session-bot-a",
+        "cell": {
+          "x": 3,
+          "y": 2
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1",
+          "session-room-2"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-b",
+        "cell": {
+          "x": 12,
+          "y": 2
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "left",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": true,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 5,
+          "y": 2
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "Alpha"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 1,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 1
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

@@ -29,6 +29,9 @@ final class BotChatModel {
     }
     /// 更早记录游标（首页应答的 cursor；nil = 已到最早或未加载）。
     private(set) var earlierCursor: JsonValue?
+    /// 正在查看的分段号（0.4.7 分段链 = state.bots[].parts 的旧分段 + 当前段，chat 以 cursor {part} 选段读取；nil 为最新段）。
+    /// 只决定读取位置：发送仍发往当前会话（chat 应答的 sessionId 恒为当前段）；查看旧分段时不写聊天缓存。
+    private(set) var viewPart: Int?
     private(set) var loading = false
     private(set) var loadingEarlier = false
     private(set) var atEarliest = false
@@ -88,6 +91,7 @@ final class BotChatModel {
     func open(botId: String) {
         guard self.botId != botId else { return }
         self.botId = botId
+        viewPart = nil
         sessionId = nil
         atEarliest = false
         loadingEarlier = false
@@ -146,7 +150,7 @@ final class BotChatModel {
     }
 
     private func fetchLatest(botId: String, gen: Int, jumpToBottomOnFirst: Bool) async {
-        guard let page = await session?.fetchChatPage(botId: botId) else {
+        guard let page = await session?.fetchChatPage(botId: botId, cursor: viewPart.map(BotChatApi.partCursor)) else {
             _ = applyFlightFinish(gen)
             if items.isEmpty {
                 loading = false
@@ -196,7 +200,9 @@ final class BotChatModel {
         }
         loading = false
         reconcileOutbox()
-        cache.put(key, .init(items: items, cursor: earlierCursor, sessionId: sessionId))
+        if viewPart == nil {
+            cache.put(key, .init(items: items, cursor: earlierCursor, sessionId: sessionId))
+        }
         if jumpToBottomOnFirst || hadNoItems {
             jumpToLatest(immediate: true)
         }
@@ -255,10 +261,11 @@ final class BotChatModel {
     // MARK: - 更早分页
 
     func loadEarlier() {
-        guard !loadingEarlier, let sid = sessionId, let cursor = earlierCursor, let botId else { return }
+        guard !loadingEarlier, let cursor = earlierCursor, let botId else { return }
         loadingEarlier = true
         Task {
-            let page = await session?.fetchEarlier(sessionId: sid, cursor: cursor)
+            // 0.4.7：chat {botId, cursor} 原样回传游标并跨分段；earlier 只读给定会话之前的分段，接不住当前段游标
+            let page = await session?.fetchChatPage(botId: botId, cursor: cursor)
             loadingEarlier = false
             guard self.botId == botId else { return }
             guard let page else {
@@ -270,7 +277,9 @@ final class BotChatModel {
             items = rendered + items
             earlierCursor = page.cursor
             atEarliest = page.cursor == nil
-            cache.put(chatKey(botId), .init(items: items, cursor: earlierCursor, sessionId: sessionId))
+            if viewPart == nil {
+                cache.put(chatKey(botId), .init(items: items, cursor: earlierCursor, sessionId: sessionId))
+            }
         }
     }
 
@@ -350,6 +359,11 @@ final class BotChatModel {
             // 会话确认前提示稍候，不发往可能已过期的会话。
             notice = I18n.tr("正在确认会话，请稍候…", "Confirming the session, please wait…")
             return false
+        }
+        if viewPart != nil {
+            // 新消息只进当前段：在旧分段视图里发送时回到最新段
+            viewPart = nil
+            reloadView(botId: botId)
         }
         // 带附件：receipt 齐备后经 mux session/prompt 提交；纯文本仍走 send。
         if !pendingAttachments.isEmpty {
@@ -596,27 +610,46 @@ final class BotChatModel {
         }
     }
 
-    /// 新开分段：缓存失效、在途读取作废，按新分段（chat 应答）重载。
+    /// 新开分段：0.4.3 起 new-part {botId, sessionId}，只在旧远端回 Unknown endpoint 时回退 bot-new-part；
+    /// 业务拒绝（无需溢出切段、运行中、只读）按服务端原因提示。成功后缓存失效、在途读取作废，按新分段重载。
     func newPart() {
         guard let botId else { return }
+        let sid = sessionId
         Task {
-            if case .ok = await session?.chatAction(endpoint: "bot-new-part", payloadJson: BotChatApi.newPartPayload(botId: botId)) {
+            var result = await session?.chatAction(endpoint: "new-part", payloadJson: BotChatApi.newPartPayload(botId: botId, sessionId: sid)) ?? .failure(status: nil, reason: .network)
+            if BotChatApi.shouldFallbackNewPart(result) {
+                result = await session?.chatAction(endpoint: "bot-new-part", payloadJson: BotChatApi.legacyNewPartPayload(botId: botId)) ?? .failure(status: nil, reason: .network)
+            }
+            guard self.botId == botId else { return }
+            switch result {
+            case .ok:
+                viewPart = nil
                 invalidateAndReload(botId: botId)
-            } else {
-                notice = I18n.tr("新开分段失败", "Failed to start a new part")
+            case .botError(_, let message):
+                notice = I18n.tr("无法新开分段：\(message)", "Could not start a new part: \(message)")
+            case .failure:
+                notice = I18n.tr("新开分段失败（网络）", "Failed to start a new part (network)")
             }
         }
     }
 
-    func openPart(_ part: String) {
+    /// 查看分段：0.4.7 没有 bot-open-part，以 chat cursor {part} 只读读取该段，不改变服务端当前段。
+    /// index 为分段链（BotChatApi.partChain）下标，末项为当前段。
+    func openPart(index: Int, total: Int) {
         guard let botId else { return }
-        Task {
-            if case .ok = await session?.chatAction(endpoint: "bot-open-part", payloadJson: BotChatApi.openPartPayload(botId: botId, part: part)) {
-                invalidateAndReload(botId: botId)
-            } else {
-                notice = I18n.tr("切换分段失败", "Failed to switch parts")
-            }
-        }
+        viewPart = index >= total - 1 ? nil : index
+        reloadView(botId: botId)
+    }
+
+    /// 切换查看位置后整页重读（不合并旧条目、不清当前会话）。
+    private func reloadView(botId: String) {
+        cache.invalidate(chatKey(botId))
+        readFlight.reset()
+        items = []
+        earlierCursor = nil
+        atEarliest = false
+        loading = true
+        refresh(jumpToBottomOnFirst: true)
     }
 
     private func invalidateAndReload(botId: String) {

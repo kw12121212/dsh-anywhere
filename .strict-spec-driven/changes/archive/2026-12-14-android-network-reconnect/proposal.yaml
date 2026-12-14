@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-network-reconnect
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 为 Android 客户端补齐系统网络变化感知（ConnectivityManager.NetworkCallback + ACCESS_NETWORK_STATE）、运行期 tsnet 网卡与默认路由刷新、僵死隧道单线程受控重建、带抖动指数退避（1s 起步、±25% 抖动、封顶 30s）及回前台/亮屏即时重连；在 android/core 建立纯 JVM 可注入模拟测试套件，覆盖切网、握手超时、DNS 失败、Doze 恢复与 1s/10s/60s 闪断并量化重连耗时与成功率。
+  why:
+    - 手机版在蜂窝网络、Wi-Fi 与蜂窝切换、长时间后台后频繁断线，重连极慢且经常失败（diagserve 累计 30 次 harness 连接失败、49 次隧道未就绪）。根因是运行期从未刷新 tsnet 网卡快照且 TunnelManager 强幂等守卫把僵死节点锁死在 CONNECTED，导致上层重连反复复用坏隧道。
+scope:
+  in:
+    - android/core 纯 JVM 重连协调器与可注入模拟测试基建（NetworkReconnectCoordinator 与 NetworkReconnectSimulationTest）
+    - android/app 网络变化回调绑定（AndroidManifest.xml 增加 ACCESS_NETWORK_STATE，ConnectivityManager.NetworkCallback 驱动网卡刷新与即时重连）
+    - android/app TunnelManager 运行期网卡刷新与单 worker 线程僵死重建，NativeShell 与 MainActivity 接入网络恢复与回前台/亮屏触发
+    - android/core Socks5Dialer 握手阶段补齐 soTimeout 防僵死代理无限阻塞
+  out:
+    - 不改 harness 服务端协议、不静默换数据源、不引入未经批准的第三方依赖、不修改 Electron/macOS/Windows 客户端
+    - 一期不引入前台服务、常驻通知栏与电池优化关闭引导（留待二期视真机后台实测再议）
+unchanged_behavior:
+  - 未配置隧道时 ensureUp 仍不触碰 tsnet；auth key 注册成功即删且绝不进日志；离线查看与本地发送队列语义不变；android/core 保持纯 JVM 零 android.* 依赖

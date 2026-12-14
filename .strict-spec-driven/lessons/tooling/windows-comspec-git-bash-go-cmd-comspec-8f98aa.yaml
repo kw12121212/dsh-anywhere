@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: windows-comspec-git-bash-go-cmd-comspec-8f98aa
+  title: 在 Windows 宿主上把 COMSPEC 指向 Git Bash 会让 Go 无法执行 .cmd 桩：必须用包装器转交并从子进程环境剔除 COMSPEC
+category: tooling
+status: active
+created_at: '2026-12-10T09:43:06.645Z'
+updated_at: '2026-12-10T09:43:06.645Z'
+context: 'pixel-tokens 变更在 Windows 宿主上执行 evidence-run：strict-spec-cli 用 spawnSync(command, { shell: true }) 跑 POSIX 风格的完整回归命令，需要让 shell 落到 Git Bash 而不是 cmd.exe。'
+observation: '把 COMSPEC 直接指向 Git Bash 后，tools/diagfix 的 Go 单测里 exec.Command 执行 .cmd 桩全部失败：COMSPEC=bash 时报 exit status 126 且 /c: /c: Is a directory；改成带路径的 C://WINDOWS//system32//cmd.exe 又报「命令语法不正确」。逐项隔离后确认：Go 在 Windows 上用 COMSPEC 拼 .cmd 的命令行，COMSPEC 带路径时 exec 直接失败，只有未设置或裸 cmd.exe 才正常；而 strict-spec-cli 的 shell:true 又必须靠 COMSPEC 才会走 Git Bash。'
+takeaway: 要让 POSIX 风格回归命令与 Go 的 .cmd 执行在同一宿主共存，不要把 COMSPEC 直接改成 bash 或带路径的 cmd.exe：写一个包装程序 exec Git Bash，并在传给子进程的环境里删除 COMSPEC。排查这类「只有 Go 的 .cmd 桩失败、node/npm 正常」的现象时，先看 COMSPEC 的取值形态（未设置 / 裸 cmd.exe / 带路径）再怀疑桩脚本本身。
+applies_when: 在 Windows 宿主上执行本仓 evidence-run 或完整回归命令（POSIX 风格、CLI 经 spawnSync shell:true），需要把 shell 交给 Git Bash；同时回归链里有 Go 工具的 .cmd / .bat 外部命令桩时
+occurrences:
+  - origin: pixel-tokens
+    date: '2026-12-10'
+    evidence: 'tools/diagfix 的 TestPcaExecSmoke / TestRoundNotify* 在 COMSPEC=bash 时 exit status 126（/c: /c: Is a directory），COMSPEC=C://WINDOWS//system32//cmd.exe 时「命令语法不正确」；改用临时包装程序 regression-bash.exe（exec Git Bash 且子进程环境剔除 COMSPEC）后 go test ./... 全绿，evidence-run passed:true fingerprint sha256:a19cc86210e480cf0f99e1a34c58be9d77c8b98253de43220acd06bfe7c0cb09'

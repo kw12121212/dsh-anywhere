@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-settings-integrations
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 1. 白名单 IPC 接入 15 个 IM/日程/用量/密钥/连接器端点；2. 落地 src/renderer/pixel/settings-integrations.ts 与单测，覆盖凭据脱敏日志、设备码剪贴板清理、本机时区参数与用量聚合、0.4.3 external 密钥只读展示与删除二次确认。
+  why:
+    - Electron 像素版需补齐 IM 接入、定时日程、用量聚合、密钥管理、连接器与邮箱管理设置，并确保凭据不回显不写日志、设备码完成后清理剪贴板、用量携带本机时区。
+scope:
+  in:
+    - src/main/dsbot/consumed-endpoints.json 与 ipc-whitelist.generated.ts
+    - src/main/pixel-ipc.test.ts 白名单断言同步
+    - src/renderer/pixel/settings-integrations.ts 与 src/renderer/pixel/settings-integrations.test.ts
+  out:
+    - 不引入未登记前端依赖
+    - 凭据、密钥值、设备码与连接器 token 绝不写日志或落盘
+unchanged_behavior:
+  - 既有聊天与管理面板行为、场景规则与已冻结 golden 快照保持不变
+roadmap:
+  milestone: electron-office-manage
+  planned_change: electron-office-settings-integrations

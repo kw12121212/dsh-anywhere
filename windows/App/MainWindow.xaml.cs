@@ -33,6 +33,8 @@ public sealed partial class MainWindow : Window
     private readonly WindowsSseStream _sseStream;
     private readonly WindowsSessionController _controller;
     private readonly OptimisticWriteCoordinator _optimistic;
+    // 主窗口持有内存发送箱并交给经典聊天视图（未送达与等待确认的消息按聊天保留）
+    private readonly Outbox _chatOutbox = new();
     private readonly SystemLifecycleMonitor _lifecycleMonitor;
     private readonly DiagnosticsEndpointStore _diagEndpointStore;
     private readonly DiagnosticsQueue _diagQueue;
@@ -180,7 +182,7 @@ public sealed partial class MainWindow : Window
             sendQueue: sendQueue,
             onSendQueueChanged: () => DispatcherQueue.TryEnqueue(() => { if (!_closed) ChatView.OnSendQueueChanged(); }));
         _optimistic = new OptimisticWriteCoordinator(_controller);
-        ChatView.BindController(_controller, _hwnd, _optimistic);
+        ChatView.BindController(_controller, _hwnd, _optimistic, _chatOutbox);
         ChatView.OpenSideChatRequested += question =>
         {
             SetInspectorOpen(true);

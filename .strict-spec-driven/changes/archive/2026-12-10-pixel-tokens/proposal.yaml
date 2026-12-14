@@ -1,0 +1,45 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-tokens
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 在仓库根 testdata/design/tokens.json 新增 pixel 段，作为像素场景配色的唯一来源：场景固定色板（地板、墙、门、走廊、家具各含亮、基、暗三阶，描边一组）与小人主色映射表（取 botColors 的 light 套，与聊天成员色同源）
+    - 新增仓库根校验脚本，断言 pixel 段色板构成与上限、小人主色映射与 botColors 的 light 套逐项一致、像素相关视图源码不出现令牌外的硬编码色值
+    - 三端 core（Android Kotlin、macOS Swift、Windows C#）新增 pixel 段强类型常量，并由各自纯逻辑单测读取 tokens.json 逐项锁定与 JSON 一致
+    - 校验脚本插入完整回归命令，并同步仓库内现存的回归命令副本
+  why:
+    - 像素办公室三端各自绘制会立刻漂移，必须先有唯一配色真相源与入库校验，否则后续图集、场景规格与 golden 夹具都建立在漂移的色值上
+    - 设计令牌单一来源标准要求各端 core 暴露强类型常量并以纯逻辑单测逐项锁定；pixel 段若只写 JSON 不落常量，三端会各自硬编码
+    - 校验不进完整回归命令就会被后续提交绕过，色板上限与同源约束会静默失效
+scope:
+  in:
+    - testdata/design/tokens.json 新增 pixel 段（纯新增，既有段一字不改）
+    - 场景固定色板 6 组语义色：floor、wall、door、corridor、furniture 各含 light、base、dark 三阶，outline 一组
+    - 小人主色映射表：botColors 的 light 套 10 色逐项同源
+    - 肤色、发型与状态图标色（状态图标形状加颜色双重区分）
+    - 校验脚本 scripts/pixel-tokens.mts 及其单元测试 scripts/pixel-tokens.test.mts
+    - 三端 core 的 pixel 常量与逐项锁定单测
+    - 完整回归命令追加校验步骤，并同步仓库内现存的命令副本
+    - delta tech 更新 design-tokens 标准中 tokens.json 的段落枚举与 pixel 段约束
+    - scripts/release.test.mts 与 scripts/release.mts 的 Windows 宿主兼容修复：假文件系统路径分隔符归一化、CRLF 换行下的注入针、POSIX pwd 改为 node 打印 cwd、真跑 git+npm 的测试超时放宽，以及 release.mts 在 Windows 上经 shell 启动 npm（Windows 上完整回归被既有缺陷阻塞，需求方 2026-12-10 授权纳入本变更）
+    - tools/diagfix 的 Windows 宿主兼容：acquireLock 拆成 lock_unix.go 与 lock_windows.go（Windows 走 kernel32 LockFileEx，纯标准库），测试桩在 Windows 写成 .cmd、路径断言归一化、round 测试并发读管道，权限位与缺 notify-feishu 的用例按平台或依赖跳过（Windows 上完整回归被既有缺陷阻塞，需求方 2026-12-10 授权纳入本变更）
+  out:
+    - 像素定义、图集生成脚本、场景规格与 golden 夹具（由 pixel-atlas-pipeline 与 pixel-scene-spec 承接）
+    - 三端任何 UI 或像素场景实现
+    - Electron 端 src/ 的任何变化
+    - tokens.json 既有段（themes、accents、botColors、semantic、spacing、radius、schemaVersion）的任何修改
+    - 各端视图层既有硬编码色值的清理
+    - 像素字体、音频文件与任何外部图片素材
+unchanged_behavior:
+  - tokens.json 既有段的内容、键名与取值不变
+  - 三端既有主题、强调色、Bot 色与语义色的取值与行为不变
+  - 完整回归命令既有各步骤不删不改，只在尾部追加像素令牌校验
+  - 三端视图层现有渲染行为与 Electron 端行为不变
+roadmap:
+  milestone: pixel-office-assets
+  planned_change: pixel-tokens

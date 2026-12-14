@@ -1,0 +1,56 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: diagfix-state-reconcile
+open: []
+resolved:
+  - id: requirement-problem
+    question: 这段修复要解决什么问题？
+    context: 来自 Chief 派单（12-12），两个现象均已复现；派单原文即问题口径。
+    answer: state 只写不校：分支合并进 dev 并删除后 approved 恒为 false，日报每天列已合入分支为待处置；删 worktree 与 fix-attempt.json 让已修簇 verdict 回退、下轮被重选。用户要求「不再复发」，不手工清 state。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 修完之后可观察的结果是什么？
+    context: 派单给了六条可判定验收条目，归并为可观察结果。
+    answer: 每轮 round 自动对账：今天现场（approved=false+分支已删+commit 在 dev）跑一轮即自愈——分支不再列待处置、簇不被选中、approved 变 true；合了没删判已合入、删了没合不误判；删 worktree 后已修簇不回退不重选；连跑两次状态不变且报告可见对账动作；老 state 平滑兼容；拆掉对账逻辑测试必须红。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: verdict-field-semantics
+    question: 已合入簇的 verdict 字段取什么值？
+    context: 派单写「verdict 不回退」，但 suggest-merge 的语义是等待老板批准合并；已合入簇若保持 suggest-merge 会永远出现在待审批列表（今天事故的另一种形态）。
+    answer: 已合入簇 verdict 取 suggest-observe、NotAttemptedReason 写明已合入 dev（对账确认）；「不回退」的实质伤害——被重选、被列为等待修复/待处置——由 fixed-observing 状态闸门（roundStatus branchMerged 分支）关死，两条都在验收门里断言。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按 Chief 派单口径：走状态对账（reconcile）自动自愈，不加人工 approve 按钮；「已合入」判定用 git merge-base --is-ancestor，不以分支存在性为准；六条可判定验收条目（现场自愈、合删两判、删 worktree 不回退不重选、幂等可见、老 state 兼容、单测含变异）为准绳。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改 app 客户端代码、不碰 main/tag/合并（diagfix 物理上无 merge/push/tag 子命令）；不改 notify 与飞书卡片结构、配额口径、fix-attempt 校验、worktree 复用与锁；未合入的超期分支仍列待处置由老板决定删留，不自动删；dry-run 保持不读不写 state。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 12-12 日报仍把 12-07 已合并删除的 fix/diag-276b4910 列进待处置（approved 恒 false）；用户当场要求「不再复发」且否决手工清理，Chief 同日派单修根因。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: merged-detection-source
+    question: 「已合入」的提交从哪来？分支已删时如何解析末端提交？
+    context: 终审阻塞 1 后口径重录：正向 app 路径要求+revert 排除+diagserve 短号；-m --first-parent 让 merge commit 可列文件。
+    answer: 三级解析：①branch_tip 字段；②refs/heads 现存末端（仅当 ≠ base_commit 才采纳——base_commit 仅在 -b 新建分支路径记录、建分支前 dev HEAD，跨日复用两条路径不补写；旧记录无 base_commit 用提交时间晚于 rec.CreatedAt 兜底）；③dev 上消息含「pca <短号>」「diagserve <短号>」或「fix/diag-<短号>」的提交（时间下界用提交时间 %ct、按 --reverse --topo-order 拓扑序取最早一条、正向 app 路径要求——git diff-tree -m --first-parent 列出的文件须触及 android/macos/windows/src 之一，天然排除文档/归档/工具目录/升版提交，且 merge commit 不带该旗标列不出文件；排除 revert 提交；不设裸短号兜底）。解析不到保守不判已合入，绝不误判。对账另输出已放弃分支集合（refs 引用不在+对账三级均未判出已合入，含无已知末端形态）供守卫放行降级。
+    status: resolved
+    kind: technical
+    answered_by: human

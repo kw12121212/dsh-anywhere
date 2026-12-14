@@ -1,6 +1,6 @@
 // 应用显示名称与“关于”文案的唯一来源（对应 Go 版 internal/appinfo，供菜单、
 // 窗口标题与关于对话框共用，不得在其他模块重复身份字面量）。
-export const DISPLAY_NAME = 'DSH Anywhere'
+export const DISPLAY_NAME = 'DSH Office'
 
 // ABOUT_TITLE 是“关于”菜单项与对话框的标题。
 export const ABOUT_TITLE = `关于 ${DISPLAY_NAME}`

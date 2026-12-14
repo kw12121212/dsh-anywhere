@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-manage-tools-ui
+approach:
+  - 1) 新增 ManageMemoryPanel.tsx 与 ManageBrowserPanel.tsx 像素面板，复用 manage-memory.ts 与 manage-browser.ts 全部纯逻辑校验、负载构造、持有状态派生与 BrowserPollController，经 Shell.tsx 的 HUD、成员列表与快捷键（Ctrl/Cmd+Shift+M、Ctrl/Cmd+Shift+J）打开；2) 全部读写严格按 tech/dsbot-api.yaml 的 memory-endpoints-0310 与 browser-endpoints-0310 登记形态走主进程白名单 IPC（memory-view 删除 summarize 键强制不触发模型；memory 端点以 {botId} 或 {roomId} 指明面板；条目以 (scope, topic, text) 定位）；3) 写后反馈分两类：记忆写端点均返回最新视图，写成功后直接以应答视图替换当前视图（以服务端结果为准，不补 state），仅在 NO_MATCH 拒绝、memory-ask 失败或超时三处重读 memory-view；浏览器 takeover/give-back/stop 会改 live.browserHolds，加入 pixel-ipc 的 REFRESH_AFTER_SUCCESS_ENDPOINTS 由主进程刷新；只读宿主隐藏历史与恢复入口并禁用写入口；4) 浏览器快照仅存渲染层内存状态，面板不可见、离线或只读宿主时停止轮询并丢弃过期帧；5) 从 PENDING_WIRING 精准移除 manage-memory.ts 与 manage-browser.ts（8 -> 6）。
+decisions:
+  memory-ask-long-timeout:
+    decision: memory-ask 走主进程长读超时（≥5 分钟）且前端提交时禁用输入与提问按钮显示「思考中」；失败或超时后自动重读 memory-view 并保留用户原问题供手动重试（绝不自动重发）。
+    rationale: tech memory-endpoints-0310 登记 memory-ask 同步等模型（单次 120 秒上限、失败重试并换模型），短超时会把仍在作答的请求误判为失败。
+  browser-frame-memory-only:
+    decision: browser-frame 返回的 base64 JPEG、页面标题与 URL 只进入渲染层内存状态直接渲染为 img，绝不写日志、诊断上报、离线 sqlite 磁盘缓存或任何持久化；卸载面板、切走或停止轮询时立即清空帧与 URL/标题。
+    rationale: tech browser-endpoints-0310 MUST：浏览器快照的图像与页面标题/URL 可能含用户敏感页面内容，不得落盘或进日志。
+  state-browser-allowlist:
+    decision: 经 delta tech 将 state.browser 登记进 scene-read-fields 门控清单，并同步加入 src/main/pixel-readonly.ts 的 TEAM_FIELD_ALLOWLIST，单测锁定四键（models/permissions/privateArchives/browser）原样外发且未登记键丢弃。
+    rationale: 渲染层入口门控依赖 state.browser 布尔值区分远端未启用（false）与字段缺失。
+alternatives: []
+risks:
+  - 真实 0.4.7 远端记忆写操作（add/edit/pin/move/forget/restore）只能对专门创建的测试 Bot 的记忆执行并在测完后遗忘清空，绝不触碰真实团队/真实 Bot 的记忆（会改变 Bot 行为）。
+  - memory-add/memory-edit 的成功应答形态在 tech 中为源码核对、待实测（FINDINGS 第 24 节）：实现须在真实远端对测试 Bot 实测成功应答并补脱敏夹具，按已实测的 memory-view 形态解码。
+  - 本机 dsh Web 宿主 state.browser=false：真实远端只能实测 browser-frame/takeover/give-back/stop 的错误码形态（bot/browser-off），成功帧与接管写入只能由 e2e 真实协议夹具覆盖。

@@ -1,0 +1,100 @@
+{
+  "coversRules": [
+    "model-main-bot",
+    "model-appearance-from-atlas"
+  ],
+  "derivation": "由 electron-office-walk TS 参考实现冻结：双主 Bot 场景首帧快照，覆盖 state.mainBotIds 命中与外观派生。",
+  "id": "main-bot-outfit",
+  "inputs": [
+    "testdata/pixel-office/fixtures/main-bot-outfit/live.json",
+    "testdata/pixel-office/fixtures/main-bot-outfit/state.json"
+  ],
+  "result": {
+    "agents": [],
+    "bots": [
+      {
+        "botId": "session-bot-main-1",
+        "cell": {
+          "x": 3,
+          "y": 2
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-main-2",
+        "cell": {
+          "x": 5,
+          "y": 2
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 5,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-plain",
+        "cell": {
+          "x": 3,
+          "y": 7
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "idle",
+        "targetCell": {
+          "x": 3,
+          "y": 7
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "Alpha"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 1,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 0
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}
