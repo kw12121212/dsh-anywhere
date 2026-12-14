@@ -88,19 +88,37 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
     // 草稿、滚动位置与已作答记录都保留）；连接里预先组装好的团队列表按新语言重组装。
     val lang = graph.phone.lang
     LaunchedEffect(lang) { connection.relocalize() }
+    // Snackbar（android-state-feedback）：提到 NativeShell 顶层常驻串行消费，经典界面与像素模式共用同一 SnackbarHostState 绝不堆积。
+    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
+    LaunchedEffect(Unit) {
+        androidx.compose.runtime.snapshotFlow { connection.snackbars.size }.collect {
+            while (connection.snackbars.isNotEmpty()) {
+                val text = connection.snackbars.removeAt(0)
+                snackbarHostState.showSnackbar(text, duration = androidx.compose.material3.SnackbarDuration.Short)
+            }
+        }
+    }
     // 经 core 的 PixelShellSwitcher 切换经典界面与像素办公室：同一 NativeShellConnection 不离开组合，绝不重连。
     val switcher = remember(connection) {
         work.keepwriting.core.PixelShellSwitcher(connection, graph.phone.pixelOfficeEnabled)
     }
     val shellMode = switcher.setPixelOfficeEnabled(graph.phone.pixelOfficeEnabled)
+    LaunchedEffect(shellMode) {
+        connection.logPixelConnEvent("mode_${shellMode.name}")
+    }
     if (shellMode == work.keepwriting.core.PixelShellMode.PIXEL) {
         PixelOfficeScreen(
             connection = connection,
+            snackbarHostState = snackbarHostState,
             onOpenSettings = onOpenSettings,
             onExitPixel = { graph.phone.choosePixelOfficeEnabled(false) }
         )
     } else {
-        ShellScaffold(connection = connection, onOpenSettings = onOpenSettings)
+        ShellScaffold(
+            connection = connection,
+            snackbarHostState = snackbarHostState,
+            onOpenSettings = onOpenSettings
+        )
     }
     // 隧道联动（tunnel-gated-tailnet-load）：tailnet 目标在等待面板下、隧道连上后自动继续
     val tunnelState = graph.tunnel.state
@@ -218,7 +236,11 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
     }
 
 @Composable
-private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () -> Unit) {
+private fun ShellScaffold(
+    connection: NativeShellConnection,
+    snackbarHostState: androidx.compose.material3.SnackbarHostState,
+    onOpenSettings: () -> Unit,
+) {
     var showSidePanel by remember { mutableStateOf(false) }
     val reducedMotion = rememberReducedMotion()
     val colors = work.keepwriting.dshanywhere.ui.theme.AppColors()
@@ -237,17 +259,6 @@ private fun ShellScaffold(connection: NativeShellConnection, onOpenSettings: () 
             showSidePanel = true
         } else {
             connection.sideChatController.postNoticeStatic(tr("会话信息不可用，无法侧问", "Session info unavailable, cannot open side chat"))
-        }
-    }
-    // Snackbar（android-state-feedback）：成功/信息类一次性提示经连接队列投递，这里常驻串行消费展示。
-    // 不以 size 为 LaunchedEffect 键：removeAt 会让键归零重启、取消进行中的展示（实测发现）。
-    val snackbarHostState = remember { androidx.compose.material3.SnackbarHostState() }
-    LaunchedEffect(Unit) {
-        androidx.compose.runtime.snapshotFlow { connection.snackbars.size }.collect {
-            while (connection.snackbars.isNotEmpty()) {
-                val text = connection.snackbars.removeAt(0)
-                snackbarHostState.showSnackbar(text, duration = androidx.compose.material3.SnackbarDuration.Short)
-            }
         }
     }
     // 外壳统一顶栏（android-shell-scaffold）：Scaffold 承接内边距（含状态栏），设置/刷新与状态收进顶栏

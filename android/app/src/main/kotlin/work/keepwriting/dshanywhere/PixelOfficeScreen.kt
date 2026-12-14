@@ -75,6 +75,7 @@ import work.keepwriting.core.TeamHome
 @Composable
 fun PixelOfficeScreen(
     connection: NativeShellConnection,
+    snackbarHostState: androidx.compose.material3.SnackbarHostState,
     onOpenSettings: () -> Unit,
     onExitPixel: () -> Unit
 ) {
@@ -148,7 +149,16 @@ fun PixelOfficeScreen(
     val pendingCount = remember(allEntries) { allEntries.count { it.pendingKinds.isNotEmpty() } }
     val unreadCount = allEntries.count { connection.isUnread(it, open = false) }
 
+    val activeNotice = connection.noticeBanner
+    activeNotice?.let { notice ->
+        LaunchedEffect(notice.id) {
+            delay(8_000L)
+            connection.dismissNotice(notice.id)
+        }
+    }
+
     Scaffold(
+        snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
         topBar = {
             Surface(tonalElevation = 2.dp) {
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp)) {
@@ -183,12 +193,23 @@ fun PixelOfficeScreen(
                             )
                         }
                         if (pendingCount > 0) {
-                            Badge(
-                                modifier = Modifier.semantics {
-                                    contentDescription = tr("待处理 $pendingCount 项", "$pendingCount pending")
-                                }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        connection.openInbox()
+                                        onExitPixel()
+                                    }
+                                    .semantics {
+                                        contentDescription = tr("打开待处理列表，共 $pendingCount 项", "Open pending inbox, $pendingCount items")
+                                    }
+                                    .padding(horizontal = 4.dp)
                             ) {
-                                Text(tr("待办 $pendingCount", "Pending $pendingCount"))
+                                Badge {
+                                    Text(tr("待办 $pendingCount", "Pending $pendingCount"))
+                                }
                             }
                         }
                         if (unreadCount > 0) {
@@ -231,11 +252,17 @@ fun PixelOfficeScreen(
                         )
                     }
 
-                    connection.noticeBanner?.let { banner ->
+                    activeNotice?.let { banner ->
                         Surface(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
                             shape = RoundedCornerShape(8.dp),
-                            modifier = Modifier.fillMaxWidth().padding(top = 6.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .clickable {
+                                    connection.openNotice(banner)
+                                    onExitPixel()
+                                }
                         ) {
                             Text(
                                 text = "${banner.notice.name}: ${banner.notice.text}",
@@ -257,6 +284,30 @@ fun PixelOfficeScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            val versionBanner = connection.versionBanner
+            if (versionBanner != null && !connection.versionBannerDismissed) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        androidx.compose.ui.res.stringResource(
+                            R.string.version_banner_mismatch,
+                            versionBanner.first,
+                            versionBanner.second
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    TextButton(onClick = { connection.dismissVersionBanner() }) {
+                        Text(
+                            androidx.compose.ui.res.stringResource(R.string.version_banner_dismiss),
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    }
+                }
+            }
             if (atlasBitmap == null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,

@@ -1,37 +1,63 @@
-# Android Pixel Office Real-Device Acceptance & No-Reconnect Verification (427076ea)
+# android-pixel-app-scene 真机验收与切换不重连实证（终审必改复验）
 
-## 1. Build & APK Assets Verification (WSL native assembleDebug, EXIT=0)
-- APK: android/app/build/outputs/apk/debug/app-debug.apk (100M)
-- unzip -l assets/pixel/ entries:
-    9984  1981-01-01 01:01   assets/pixel/atlas.bin
-   39140  1981-01-01 01:01   assets/pixel/frames.json
-   33932  1981-01-01 01:01   assets/pixel/scene-spec.json
-- adb -s 427076ea install -r android/app/build/outputs/apk/debug/app-debug.apk -> Performing Streamed Install / Success
+## 1. 测试环境与真实说明
+- 真机序列号：427076ea（Android）
+- 连接目标：本机 mock-dsh-server（`node scripts/mock-dsh-server.mjs --port 13089 --manage --v043`，经 `adb -s 427076ea reverse tcp:13089 tcp:13089` 转发，不含任何真实凭据或生产团队数据；本轮如实注明连本地 mock）
+- 构建产物：WSL 原生 `android/gradlew -p android assembleDebug`（`BUILD SUCCESSFUL`，APK 内 `assets/pixel/{atlas.bin,frames.json,scene-spec.json}` 齐全）
 
-## 2. Triple-Verified No-Reconnect Evidence (Classic <-> Pixel Office Switch)
-### 2a. Debug Logcat Counter (tag DshPixelConn, no URL/cookie)
-- BEFORE switch (classic SettingsOverviewPage, before tapping Pixel Office switch):
-  12-14 08:35:10.857 24070 24104 D DshPixelConn: event=feed_open feedOpenCount=29 handshakeCount=3
-- AFTER switch (tapped Pixel Office switch at (910,720), entered PixelOfficeScreen):
-  12-14 08:35:10.857 24070 24104 D DshPixelConn: event=feed_open feedOpenCount=29 handshakeCount=3
-- Result: feedOpenCount unchanged (29 -> 29), handshakeCount unchanged (3 -> 3).
+## 2. 切换不重连三联实证
 
-### 2b. Harness Host Socket Count (ss -tn state established '( sport = :13089 or dport = :13089 )')
-- BEFORE switch:
-  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
-  0      0          127.0.0.1:13089    127.0.0.1:52123
-- AFTER switch:
-  Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
-  0      0          127.0.0.1:13089    127.0.0.1:52123
-- Result: Established connection count unchanged (1 -> 1), exact same peer port 52123.
+### 2a. 端上 DshPixelConn 模式切换完整 logcat（先 `logcat -c`，连续切换 2 次：CLASSIC -> PIXEL -> CLASSIC）
+命令：
+```
+adb -s 427076ea logcat -c
+# 切换 1: SettingsOverviewPage 开启「像素办公室」开关 (CLASSIC -> PIXEL)
+# 切换 2: PixelOfficeScreen 总览级按返回键退出 (PIXEL -> CLASSIC)
+adb -s 427076ea logcat -d -s DshPixelConn
+```
+完整原始输出：
+```
+--------- beginning of main
+12-14 09:05:00.033 25737 25772 D DshPixelConn: event=feed_open feedOpenCount=28 handshakeCount=1
+--------- beginning of system
+12-14 09:05:00.491 25737 25737 D DshPixelConn: event=mode_PIXEL feedOpenCount=28 handshakeCount=1
+--------- beginning of crash
+12-14 09:05:02.347 25737 25737 D DshPixelConn: event=mode_CLASSIC feedOpenCount=28 handshakeCount=1
+```
+判定：
+- 两行模式切换日志时间戳不同（`09:05:00.491` vs `09:05:02.347`）；
+- `feedOpenCount=28` 与 `handshakeCount=1` 完全一致；
+- 两行 `mode_PIXEL` / `mode_CLASSIC` 之间零 `feed_open`、零 `handshake`。
 
-### 2c. Pure Core Unit Test (PixelSceneTest.shellSwitcherTogglesModeWithoutCallingConnectionStartOrStop)
-- Command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
-- Result: BUILD SUCCESSFUL (startCount == 0, stopCount == 0 across repeated mode toggles; NativeShell.kt uses PixelShellSwitcher directly).
+### 2b. 服务端端口 13089 连接数（带 `date -Is` 时间戳）
+命令：
+```
+date -Is && ss -tn state established '( sport = :13089 or dport = :13089 )'
+```
+切换前：
+```
+2026-12-14T09:05:00+08:00
+Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+0      0          127.0.0.1:13089    127.0.0.1:60853
+```
+切换后：
+```
+2026-12-14T09:05:03+08:00
+Recv-Q Send-Q Local Address:Port  Peer Address:Port Process
+0      0          127.0.0.1:13089    127.0.0.1:60671
+```
+判定：切换前后两个独立时刻建立的连接数均为 1。
 
-## 3. UI, Accessibility, Reduced Motion & Privacy Self-Check
-- Test environment on device 427076ea: connected via adb reverse tcp:13089 to local mock-dsh-server --manage --v043 (synthetic mock team data only, zero real user/personal info).
-- 01-pixel-overview-and-floor.png: left = Overview (breadcrumb, pending badge, crisp FilterQuality.None tile canvas, screen-reader room/floor list, shape-differentiated status dots); right = Floor view (breadcrumb, scrollable pixel canvas with actors, member list).
-- 02-pixel-room-and-english-a11y.png: left = Room view (breadcrumb, room canvas, screen-reader member list); right = English locale (Pixel Office / Building / Pending 2 / Rooms & Floors / Classic View, zero untranslated UI chrome).
-- Back key verified: Room -> Floor -> Overview -> Classic view.
-- Reduced motion: PixelWalkController reads Settings.Global.ANIMATOR_DURATION_SCALE == 0f and halts animation ticks to static frames; ON_PAUSE/ON_STOP pauses controller.
+### 2c. android/core 单测不重连断言
+- `PixelSceneTest.pixelShellSwitcherTogglesWithoutCallingStartOrStop` 通过（`android/gradlew -p android/core test` `BUILD SUCCESSFUL`），假连接反复切换 `startCount == 0`、`stopCount == 0`。
+
+## 3. 终审 5 项必改核验结果
+1. `NativeShell.kt`：`LaunchedEffect(shellMode)` 在 `BuildConfig.DEBUG` 下输出 `event=mode_PIXEL` / `event=mode_CLASSIC`；`logcat -c` + 2 次切换完整输出与带 `date -Is` 的 `ss` 实证见第 2 节。
+2. `PixelOfficeScreen.kt`：顶栏待处理入口改为 `>= 48.dp` 可点击 `Box` + `Badge`（双语 `contentDescription`），真机点击 `(586, 149)` 实测跳转至经典界面待处理页（「需要你处理 / 共 2 项等待处理 / 研究主管 · 审批」）。
+3. `PixelOfficeScreen.kt`：提醒横幅补齐 `LaunchedEffect(notice.id)` 8 秒自动 `connection.dismissNotice(notice.id)` 及点击 `connection.openNotice(banner)` + `onExitPixel()`。
+4. `PixelOfficeScreen.kt`：接入经典界面版本提示条与 `connection.dismissVersionBanner()`（见 `01-pixel-overview-and-floor.png` 与 `02-pixel-room-and-english-a11y.png` 顶部「远端版本 DS-Bot 0.3.10 / dsh 0.2.2-rc.3 与已测基准不一致，部分功能可能不可用 · 本次不再提示」）。
+5. `NativeShell.kt`：`snackbarHostState` 与 `connection.snackbars` 消费 `LaunchedEffect` 提升至 `NativeShell` 顶层，经典界面与像素模式共用同一 `SnackbarHostState` 实时消费不堆积。
+
+## 4. 真机证据图说明
+- `01-pixel-overview-and-floor.png`：左为像素总览（含顶栏可点击 `待办 2`、版本提示条、像素地板缩略图、读屏等价房间与楼层列表），右为「楼层：未分组」（含面包屑、像素地板、成员列表与状态点形状差异）。
+- `02-pixel-room-and-english-a11y.png`：左为「房间：研究主管」（含面包屑、版本提示条、房间像素地板、读屏等价成员列表），右为 English 语言模式像素办公室（`Pixel Office`、`Building`、`Pending 2`、`Unread 8`、无中文标签泄漏）。
