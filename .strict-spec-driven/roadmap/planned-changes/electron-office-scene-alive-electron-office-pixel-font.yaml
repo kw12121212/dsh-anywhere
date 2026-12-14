@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-pixel-font
+  milestone: electron-office-scene-alive
+status: planned
+summary: 入库一款带中文字形的像素字体并接入像素页：许可证文件随包、经 vite publicDir 带进 out 与安装包、@font-face、整数倍字号与缺字回退
+details: pixel-office-assets 里程碑的 intake 决定 pixel-font 是「不入库像素字体，聊天面板用系统等宽字体加整数倍字号，像素感交给面板皮肤」，理由是开源像素字体没有完整中文字形；pixel.css 实际用的是 system-ui。需求方 2026-12-14 要求重新检索并入库，选型已拍板为缝合像素字体 Fusion Pixel 12px 比例模式（里程碑 intake pixel-font-choice）。本变更：把该字体的 ttf 或 woff2 与许可证文件（OFL-1.1）放到仓库中立位置（assets/pixel 之下），经 vite publicDir 带进 out/renderer/pixel 并随 electron-builder 进安装包（沿用软链指向唯一来源的做法，不产生第二份资产）；像素页用 @font-face 声明并替换 pixel.css 的字体栈；字号只取 12 的整数倍，并按设备像素比换算 CSS 字号使设备像素是 12 的整数倍，避免 Windows 125% 与 150% 缩放下的插值模糊；缺字（GB2312 之外约 67 个字符、生僻字、繁体、日文、emoji）回退系统字体；入库前实测 zh_hans 单语言文件的体积并记录在证据里，评估只子集化到 GB2312 加界面常用符号以控制体积（OFL 允许修改与子集化，许可证文件随包），引入子集化工具时按 frontend-dependencies 用公共 registry 生成 lockfile；同步改写设计文档 §16 的字体决定并记修订。验收：单测断言字体文件存在且与登记的哈希一致；e2e 断言像素页 computed font-family 为入库字体；中英文两种语言、设备像素比 1、1.25、1.5、2 下截图清晰；安装包体积变化记录在证据里。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：像素字体只改变可见文字的字形，文字仍是 DOM 文本，读屏与可读名称不受影响；HUD 与面板语义色的浅深对比度不低于 4.5 比 1；English 模式下拉丁字形完整、无未本地化中文。新增需求先在 docs/pixel-office-must-disposition.md 落行，并注明本变更是 pixel-office-assets 里 pixel-font 决定的替代决定。
+depends_on: []

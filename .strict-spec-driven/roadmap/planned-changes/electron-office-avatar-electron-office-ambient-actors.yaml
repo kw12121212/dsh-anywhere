@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-ambient-actors
+  milestone: electron-office-avatar
+status: planned
+summary: 电梯或楼梯替代跨层瞬移，纯装饰的环境角色（前台、保洁、猫）与新瓦片；全部确定性，不参与 Bot 的冲突结算
+details: pathfinding-cross-floor 现在是同一 tick 内把 floorId 改为目标楼层、cell 设为入口格（entranceX 与 entranceY 都是 0），小人瞬间出现在另一层的左上角。本变更在场景规格里把每层入口改到电梯间或楼梯间格（新增 layout 规则与瓦片：电梯门、楼梯，位置规则写成唯一参数），跨层移动播放进门、换层、出门的表现（表现层，场景输出仍是一个 tick 完成换层）；环境角色记录在场景的新数组里（做法同 agents：独立数组、不参与家的确定、串门与冲突），按角色 id 与 tick 的确定性哈希在走廊与大堂里走固定路线；新母版帧与瓦片经图集流水线入库并校验。重冻 golden；Android core 对齐或登记缺口。色板余量：32 色上限只约束 pixel.scene 且现用 16 色，电梯与楼梯的新瓦片要与楼体外壳（electron-office-building）合计用在余量内。验收：golden 全绿；图集校验通过；截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：环境角色是纯装饰，不进 DOM、不新增可聚焦元素与文案。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on:
+  - electron-office-idle-stroll

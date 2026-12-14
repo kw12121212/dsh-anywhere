@@ -1,0 +1,13 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-actor-interaction
+  milestone: electron-office-avatar
+status: planned
+summary: 角色互动：同房间有人发言时面向说话者，收到新委派时转向门口，等你处理的 Bot 走到化身或门口举手，完成时打勾动效；朝向与位置变化进入场景输出
+details: SceneBot 已有 facing 与 speaking 两个记录字段，states-moving 规定不移动时保留上一场景的 facing，所以小人到达后永远朝向最后一步行走的方向，同房间的人不会互相面对。本变更修订场景规格新增姿态朝向规则：房间内有人 speaking 时，同房间其他小人下一 tick 面向说话者，说话者面向房间内大多数人或化身；Bot 出现 startedAt 晚于上一场景的新委派（live.work.delegations）时转向目标房间的门；出现新的等你处理项时，该 Bot 走到房间门口或化身相邻格并切到 raise 姿态，作答后回工位（数据来源仍是 states-waiting 的判定，不新增字段）；完成态播放打勾动效并冒出像素粒子（表现层）。数据边界：场景只读 tech/pixel-endpoints 的 scene-read-fields 登记的字段；「被 @ 时转身」在现有登记里没有数据来源（mentionRefs 只在聊天条目上，live.work 与 botTails 没有提及事件），首版不做（里程碑 intake mention-reaction 已拍板），以后要做必须先经 delta 给 scene-read-fields 登记来源。所有规则写成确定性规则并给出参数；重冻 golden；Android core 对齐或登记缺口。验收：golden 全绿；e2e 用夹具触发发言、委派与提问后截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：姿态只是辅助，等你处理仍以状态图标的形状加颜色与可读名称表达；不新增界面文案。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on:
+  - electron-office-idle-stroll
+  - electron-office-player-avatar

@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-animation-clock
+  milestone: electron-office-scene-alive
+status: planned
+summary: 页面可见时常驻低频动画时钟，驱动待机、工作、举手、完成帧轮播与格间平滑位移，修正完成打勾卡住；隐藏即停，减少动态效果时静态
+details: 现状：Shell.tsx 只在 hasWalkingBots 为真时每 150 毫秒推进一次 walkTick；draw-floor.ts 的帧序号只在 moving 时取 tick，其余状态恒取 0，于是 frames.json 的 idle-1、work-1 到 work-3、raise-1 五帧永不显示；states-done 以 tick 差判定完成态（doneTicks 为 4），没人在走动时 tick 不推进，完成图标一直挂着。本变更把节拍驱动从「有人在走才走」改为「页面可见时常驻」：动画帧时钟决定取哪一帧，待机 2 帧、工作 4 帧、举手 2 帧按各自周期轮播，完成态播放一次打勾后消失；走路时在上一格与当前格之间按节拍进度插值落点，到达时对齐格坐标；场景 tick 仍是 model-tick 规定的单调整数并作为 buildScene 的输入，推进条件由提案定，但必须保证完成态在 doneTicks 个节拍后结束；窗口隐藏或最小化时停止并作废排队帧（沿用 scheduler.ts 的 pause 与 resume）；prefers-reduced-motion 下不启动时钟，状态以静态帧呈现（pixel-office-a11y-minimal）；团队偏好 motion 为 quiet 时不启动时钟，与减少动态效果同口径（经典界面的 quiet 就是不播放动画，见 specs/macos-app 的 quiet-motion-stops-animations；里程碑 intake quiet-motion 已拍板）；没有任何可见动画需要推进时请求数为零。节拍与口径按里程碑 intake animation-clock-rate 的结论，并在设计文档 §8 改写「空闲不耗电」。验收：单测断言非行走状态帧序号随时钟轮播、reducedMotion 与 motion 为 quiet 时恒为首帧、隐藏后不再请求帧；e2e 断言完成图标在 doneTicks 个节拍后消失；golden 测试不变。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：减少动态效果下静态帧与焦点可见性不退化；不新增界面文案。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on: []

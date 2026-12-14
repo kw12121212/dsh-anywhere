@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-camera
+  milestone: electron-office-scene-alive
+status: planned
+summary: 镜头：楼层取景居中、点房间推近进入房间内部、返回拉远，拖拽与滚轮平移、整数倍缩放；房间内部成为独立取景而不是带侧栏的整层画面
+details: 现状：Shell.tsx 用 integerScale 把整层按整数倍缩进视口且滚动偏移恒为 0、0，场景贴在左上角，其余是底色；进入房间只是切换导航状态并在右侧挂聊天面板，画面仍是整层。设计文档 §6.1 与 scene-spec 的 states-reduced-motion 都把「镜头推近」当作既有表现，Electron 版没有实现（已退役的 Windows 原生版有 ZoomSteps 推近）。本变更在渲染层引入镜头状态（目标矩形、整数倍倍数、过渡进度）：楼层视图把整层居中，放不下时允许平移（pixel-office-three-level-navigation 的楼层视图内可滚动由此落实）；进入房间时把镜头推近到该房间包围盒并留出状态图标与小人的高度；返回时拉远；prefers-reduced-motion 下直接切到目标取景不播过渡；镜头状态不进入场景计算（scale-visible-region），draw-floor 仍只接收 Viewport。过渡只播一次：数据更新不重播推近，进入房间后按最终取景补一次重绘（吸取 Windows 版评审 E1 每个快照重复推近与 E3 进入房间后挂着上一档倍数位图的教训，见 2026-12-11-windows-pixel-readonly-shell 的 review-fixes.log）。验收：单测断言取景矩形、倍数与钳制；e2e 在 1280×720 与 2560×1440 下截图，房间内部占满主区域。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：镜头的移动与缩放不移动面包屑、状态灯与可聚焦的热区，键盘焦点始终落在可视区域内；不新增界面文案。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on: []

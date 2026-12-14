@@ -43,3 +43,19 @@ milestones:
     title: Android：聊天长内容消息默认折叠、点击展开
     path: roadmap/milestones/android-chat-long-message-collapse.yaml
     status: complete
+  electron-office-scene-alive:
+    title: Electron 像素版（DSH Office）游戏化一：场景活起来——家具、动画时钟、镜头、气泡、可点场景、像素字体与外壳、音效
+    path: roadmap/milestones/electron-office-scene-alive.yaml
+    status: proposed
+  electron-office-building:
+    title: Electron 像素版（DSH Office）游戏化二：整幢大楼——楼体总览、全屏场景与对话窗、信息进场景、昼夜灯光
+    path: roadmap/milestones/electron-office-building.yaml
+    status: proposed
+  electron-office-avatar:
+    title: Electron 像素版（DSH Office）游戏化三：玩家化身与角色自主行为——化身、空闲踱步、角色互动、电梯与环境角色
+    path: roadmap/milestones/electron-office-avatar.yaml
+    status: proposed
+  android-pixel-parity:
+    title: Android 像素办公室对齐 Electron 游戏化并补齐场景逻辑与 golden
+    path: roadmap/milestones/android-pixel-parity.yaml
+    status: proposed

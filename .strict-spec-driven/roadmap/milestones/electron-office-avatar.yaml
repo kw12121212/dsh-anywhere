@@ -1,0 +1,73 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  electron-office-avatar:
+    title: Electron 像素版（DSH Office）游戏化三：玩家化身与角色自主行为——化身、空闲踱步、角色互动、电梯与环境角色
+order: 3800
+goal: 给玩家一个自己在楼里的化身，并让 Bot 有不依赖远端事件的自主行为：玩家小人可以在楼里走动并与 Bot、房间互动；空闲 Bot 偶尔踱步；Bot 之间与对玩家有姿态互动；跨层走动经电梯或楼梯。这些会改变场景输出，必须修订场景规格、重冻 golden，并由 Android core 对齐或登记缺口。
+scope:
+  in:
+    - 玩家化身：外观、输入（点击寻路与方向键）、碰撞、与 Bot 和房间的互动、位置本机记忆、减少动态效果回退
+    - 空闲踱步：落实 scene-spec 的 states-idle，确定性
+    - 角色互动：同房间有人发言时面向说话者，收到新委派时转向目标房间的门，等你处理的 Bot 走到化身或门口举手，完成时打勾动效
+    - 电梯或楼梯替代跨层瞬移（pathfinding-cross-floor 的入口格）
+    - 纯装饰的环境角色（前台、保洁、猫）与新母版帧、新瓦片
+    - 修订场景规格并重冻完整 golden；Android core 对齐或登记缺口
+  out:
+    - 不把玩家化身或任何本地行为写入 DS-Bot：不新增端点、不上传位置
+    - 不手动拖拽或指定 Bot 的目标（pixel-office-data-driven-walk 与 visiting-no-manual 不变）
+    - 不改状态判定与优先级（states-priority 七态不变）
+    - 不做成就、等级等元层
+    - Android 像素办公室的实现不在本里程碑：另立里程碑对齐并在每条变更的 proposal 登记能力缺口
+    - 不做「被 @ 时转身」：场景只读的字段里没有提及事件（里程碑 intake mention-reaction 已拍板首版不做）
+done_criteria:
+  - 玩家能用点击或方向键在任意楼层走动，走到 Bot 面前能打开聊天，走进房间能进入房间内部；化身的移动不改变任何 Bot 的场景输出
+  - 空闲 Bot 按规格写明的节拍间隔在所在房间内踱步；工作、等待、暂停等状态出现时下一 tick 回工位；踱步不改变 currentRoomId 与目标格
+  - 场景规格新增规则都有唯一参数与 statement，不出现实现自定；完整 golden 集按 scene-reference-impl-electron 重冻并入库，Android core 断言与同一份快照一致或已登记缺口
+  - 减少动态效果时化身点击直达，不播走路与互动动画
+  - 完整回归 EXIT=0
+intake_questions:
+  - id: avatar-controls
+    question: 化身怎么操控，镜头跟不跟？
+    context: 场景是 16 像素网格加 A 星寻路（pathfinding-astar 四邻接），可走图由 layout-walkable 决定；键盘遍历场景内的房间与小人是登记豁免
+    impact: 决定 electron-office-player-avatar 的输入模型、碰撞与镜头跟随，以及键盘用户是否多出一条必须支持的导航路径
+    recommendation: 【已拍板 2026-12-14】点击可走格后化身沿 A 星路径走过去（复用 findPath），方向键与 WASD 逐格移动为辅；镜头柔跟化身；键盘用户仍可只用 DOM 列表导航，化身不是必经路径
+  - id: avatar-appearance
+    question: 化身长什么样，要不要能换装？
+    context: 外观派生靠 botId 哈希与 role、capabilities（model-appearance-from-atlas）；化身不是 Bot，没有这些输入
+    impact: 决定要不要新增母版帧与设置项
+    recommendation: 【已拍板 2026-12-14】首版固定一套专属造型（沿用主 Bot 专属造型的做法），不做换装；发型与肤色由本机偏好里的一个固定种子派生
+  - id: avatar-state
+    question: 化身的状态放在哪里？
+    context: 场景是 state、live、上一场景与 tick 的纯函数，冻结快照的 encodeScene 编码了 bots 与 agents；把化身塞进 Scene 会改变快照形状
+    impact: 决定 golden 是否受影响与 Android 对齐的范围
+    recommendation: 【已拍板 2026-12-14】化身放在渲染层的独立状态里，不进 Scene 与 encodeScene，位置只存本机；只有「Bot 走到化身面前」这类互动进入场景规格
+  - id: stroll-rule
+    question: 空闲踱步的规则参数怎么定？
+    context: scene-spec 的 states-idle 写了 idle-occasionally-stroll 但没有参数，场景逻辑没有实现；model-scene-purity 禁随机数与墙钟
+    impact: 决定 electron-office-idle-stroll 的规格修订内容与 golden 重冻范围
+    recommendation: 【已拍板 2026-12-14】每 40 个 tick 为一段（约 6 秒），由 botId 与段序号的 FNV-1a 哈希决定是否起步与方向；只在所在房间的内部可走格里走一到三步，不进走廊、不占他人工位与访客位；任何非空闲状态成立时下一 tick 回工位
+  - id: mention-reaction
+    question: 「被 @ 时转身」要不要做？
+    context: 场景只读 tech/pixel-endpoints 的 scene-read-fields 登记的字段；提及信息（mentionRefs）只在聊天条目上，live.work 与 botTails 没有提及事件
+    impact: 决定要不要给 scene-read-fields 立 delta 登记新的数据来源，以及 electron-office-actor-interaction 的范围
+    recommendation: 【已拍板 2026-12-14】首版不做：转身触发只用已登记的发言（speaking）与新委派（delegations）；以后要做就先经 delta 登记数据来源再实现
+planned_changes: {}
+dependencies:
+  - electron-office-building
+risks:
+  - 踱步与互动改变 SceneBot 的 cell 与 facing，冻结快照必须重冻；Android core 若不同步，两端场景会不一致
+  - 化身的输入会与房间热区、镜头拖拽抢事件，需要明确事件优先级
+  - 无障碍：引入键盘操控后，不能让键盘用户被迫走化身才能完成任务
+  - 电梯或楼梯改变 pathfinding-cross-floor，Android 的跨层实现要同步
+  - 环境角色与新瓦片要经图集流水线入库；32 色上限只约束 pixel.scene 且现用 16 色，电梯与楼梯瓦片要与楼体外壳合计用在余量内；校验脚本与夹具同步更新
+status: proposed
+notes:
+  - 2026-12-14 需求方确认需要玩家化身。本里程碑每条变更都会改动场景输出，按 scene-reference-impl-electron，冻结后的快照只经修订场景规格的变更改动。
+  - 2026-12-14 需求方接受全部建议并拍板：① 化身点击寻路为主、方向键与 WASD 为辅，镜头柔跟；② 首版固定一套专属造型、不做换装；③ 化身状态放渲染层，不进 Scene 与 encodeScene；④ 踱步每 40 个 tick 一段，由 botId 与段序号的 FNV-1a 哈希决定
+  - 2026-12-14 strict-roadmap-review：4 条计划变更补了无障碍与中英双语验收；electron-office-actor-interaction 的转身触发收窄为已登记的数据来源（发言与新委派），「被 @ 时转身」登记为 intake mention-reaction；按实测色板余量更正了风险
+  - 2026-12-14 需求方接受评审建议并拍板：「被 @ 时转身」首版不做，转身触发只用发言与新委派
+  - 2026-12-14 需求方决定建立 Android 对齐里程碑 android-pixel-parity：本里程碑每条变更在 proposal 登记的 Android 能力缺口，追加到它的 android-pixel-avatar 计划变更的 details
+details: 顺序：先玩家化身（只动渲染层，golden 不变），再空闲踱步（第一次重冻），然后角色互动与环境角色及电梯（各自重冻）。每条变更都新增覆盖它的规则夹具并更新 testdata/pixel-office 的来源清单；Android core 的对齐方式在每条提案里写明：同变更交付，或登记能力缺口并指向对齐里程碑。
