@@ -36,12 +36,12 @@ intake_questions:
     question: Android 像素界面是否也内置像素字体？
     context: Electron 已拍板入库缝合像素字体 Fusion Pixel 12px 比例模式（OFL-1.1）；Android 像素界面的文字现在用 MaterialTheme 的字体，内置字体要随 APK 打包，小字号在低密度屏上的清晰度取决于设备密度
     impact: 决定 APK 体积增量、Android 像素界面的字号体系，以及两端观感是否一致
-    recommendation: 【建议，待确认】同样内置以保持两端观感一致，只在像素界面使用，字号取 12 的整数倍并按设备密度换算；APK 体积敏感时只打包 GB2312 子集；许可文件随字体入库
+    recommendation: 【已拍板 2026-12-15】同样内置以保持两端观感一致，只在像素界面使用，字号取 12 的整数倍并按设备密度换算；APK 体积敏感时只打包 GB2312 子集；许可文件随字体入库
   - id: android-input-model
     question: 触屏上化身怎么操控，镜头怎么跟？
     context: Electron 已拍板点击寻路为主、方向键与 WASD 为辅，镜头柔跟；Android 没有键盘与鼠标，像素场景现在按固定倍率绘制（总览与楼层 2 倍，房间内部 2 倍、宽屏分栏时 1 倍），不能拖拽平移或双指缩放；可点元素的触控区要不小于 48dp（a11y-baseline）
     impact: 决定玩家化身与镜头在 Android 上的输入模型，以及场景热区与拖拽平移之间的手势优先级
-    recommendation: 【建议，待确认】点按可走格后化身沿路径走过去，拖拽平移、双指缩放镜头，不提供虚拟方向键；房间列表与成员列表保留为读屏等价入口，化身不是完成任何任务的必经路径
+    recommendation: 【已拍板 2026-12-15】点按可走格后化身沿路径走过去，拖拽平移、双指缩放镜头，不提供虚拟方向键；房间列表与成员列表保留为读屏等价入口，化身不是完成任何任务的必经路径
 planned_changes: {}
 dependencies: []
 risks:
@@ -56,4 +56,5 @@ notes:
   - 2026-12-14 需求方决定建立本里程碑：Android 像素办公室以 Electron 像素版为行为基线，对齐三个游戏化里程碑
   - 2026-12-14 评审发现既有缺口：android/core 的测试只断言 testdata/pixel-office/expected 的 simple-packing.json 与 shortest-path.json 两份快照，其余 8 份在 android 目录下从未被引用；core 有装箱布局、A 星寻路、简化版的家判定（PixelHomeResolver）与外观派生，但没有场景构建、按 tick 推进、串门、同格冲突错位与完成态。已归档里程碑 android-pixel-office 的 android-pixel-scene 写的是 core 实现场景模型与冲突错位规则、断言输出与 Electron 冻结的同一份期望快照一致，与现状不符；已完成的里程碑不改，补齐工作放在本里程碑第一条
   - 本里程碑不标 deferred：第一条补齐场景逻辑与 golden 不依赖 Electron，现在就可以做；其余三条靠计划变更级依赖等 Electron 归档
+  - 2026-12-15 需求方接受评审建议并拍板：① android-pixel-font 内置同一款 Fusion Pixel 像素字体、只在像素界面使用，APK 体积敏感时只打包 GB2312 子集；② android-input-model 点按寻路、拖拽平移、双指缩放，不提供虚拟方向键
 details: 顺序与依赖：先做 android-pixel-scene-golden-parity（不依赖 Electron）；之后按 Electron 的归档顺序对齐——android-pixel-scene-alive 依赖游戏化一的全部 8 条计划变更，android-pixel-building 依赖它和游戏化二的 4 条，android-pixel-avatar 依赖补齐 golden、场景对齐和游戏化三的 4 条。每条对齐变更以 Electron 归档后的行为基线、规格 delta 与证据截图为准；Electron 每条变更的 proposal 登记的 Android 能力缺口按 dual-ui-same-change-delivery 追加到本里程碑对应的计划变更。现状（2026-12-14，依据代码）：Android 已有经典与像素两种外壳（core 的 PixelShellSwitcher）和总览、楼层、房间内部三级导航（PixelNavReducer）；PixelBitmapRenderer 画墙、地板、门、走廊和工位桌、显示器、白板、绿植、沙发五种家具；PixelWalkController 只在有人走动时每 220 毫秒推进一拍，小人固定朝下、走路时按步数上下交替 1 像素，停下后不再变化；PixelActorState.bubbleText 存了 lastSummary 的前 36 个字符但没有地方绘制；场景按固定倍率绘制，没有平移与缩放；总览是 160dp 的像素缩略图加每层一张 Material 卡片；房间内部是画布加白板、便签墙、目标条、成员名牌四个按钮；文字用 MaterialTheme 字体；音效只有发送成功、回答成功、出错三种（core 的 PixelSoundSynth），静音开关是 PhonePrefsStore.pixelSoundMuted；PixelStatusMapper 是五分支映射，七态里的暂停与完成不会产生。
