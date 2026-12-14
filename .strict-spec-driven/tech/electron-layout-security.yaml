@@ -103,3 +103,9 @@ rules:
     enforcement:
       method: review
       detail: 审查新增主进程网络模块不直接 import electron 的 net，而是接收请求工厂；对应单测以 EventEmitter 假请求覆盖错误与超时路径。
+  dual-mode-classic-pixel-isolation:
+    strength: MUST
+    statement: Electron 双模式（经典远程外壳与像素办公室）共存时：经典远程 WebContentsView 必须遵守 secure-webpreferences、复用既有 SESSION_PARTITION（persist:dsh，与主进程 DS-Bot 请求共享认证 Cookie 以保证双模式切换不重登录），绝不挂载任何 preload，并受同源导航守卫（navigation-policy）、权限默认拒绝（permissions）与导航代次串行化/随窗释放（Navigator.dispose）约束；像素办公室页面必须继续运行在 app://local 默认分区并使用独立封闭的 pixel preload，不得读取远程 Cookie、认证令牌或经典远程视图对象
+    rationale: 保证桌面端回到 Electron 单一架构并恢复经典远程外壳后，既有 remote-content-no-preload、secure-webpreferences、remote-session-permissions-deny、serialize-navigation-effects、window-bound-controller-disposal 等 MUST 零退化，并落实老板「切换不重登录」拍板
+    enforcement:
+      method: test
