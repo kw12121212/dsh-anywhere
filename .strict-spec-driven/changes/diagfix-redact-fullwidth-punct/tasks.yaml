@@ -1,0 +1,40 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: diagfix-redact-fullwidth-punct
+sections:
+  Implementation:
+    redact-fullwidth-red-baseline:
+      text: |
+        红基线复现（改动前，2026-12-15 已实跑，存储命令原样）：go test -run 'TestReportRedactFullWidthSeparators' -count=1 -v . → RED_EXIT=1，FAIL_COUNT=1（该测试函数），ERROR_ROWS=26（13 条用例各报「got ≠ want」与「脱敏后仍含原值」两次）：全角分号/逗号/顿号/句号/冒号/括号/引号之后的 token=、「；access_token=」「；token%3D」、U+3000 全角空格之后的 token=、「password：abc」「Authorization：Bearer abc」均原样输出，「token=abc123；x=1」输出 token=***（吞掉 ；x=1），二次脱敏幂等断言红；换行与 Tab 两例改动前即绿（防回归守卫）。BUILD_FAILED=0；gofmt -l . 为空；go vet ./... 通过；既有 TestReportRedact / TestReportFilesWritten / TestVersionCheckFeishuCardIsValidJSONAndRedacted 改动前全绿。同族形态 /tmp 探针：「密码：password=abc」「密码；password=abc」已脱敏（reKVSecret 的 \b 不依赖前导字符），「password：abc」「Authorization：Bearer abc」未脱敏。
+      status: pending
+      command: cd tools/diagfix && go test -run 'TestReportRedactFullWidthSeparators' -count=1 -v .
+    redact-fullwidth-fix:
+      text: |
+        按 design 实现，只动 redact.go 三条正则与注释：①新增常量 fwPunct；reTokenKV 前导锚加 \p{Z} 与 fwPunct，值字符类排除 fwPunct；②reKVSecret 分隔符 [=:]\s* 改 [=:：]\s*，值字符类排除 fwPunct；③reAuthHeader 的 Authorization\s*:\s* 改 Authorization\s*[:：]\s*，值字符类排除 fwPunct。redactTokenKV、RedactText 签名与调用方不变。测试配套：versioncheck_test.go:269-272 的过期注释改为已修复，并把该用例 Advice 里的 ASCII 逗号换成全角逗号（只改测试与注释）；redact_fullwidth_test.go 的断言一字不改。改动文件只允许 redact.go、redact_fullwidth_test.go、versioncheck_test.go（存储命令里有不触及门）。
+      status: pending
+      command: |
+        cd tools/diagfix && go build ./... && go vet ./... && test -z "$(gofmt -l .)" && test "$(git diff c841406 --name-only -- ':/tools/diagfix' | grep -v -E '^tools/diagfix/(redact\.go|redact_fullwidth_test\.go|versioncheck_test\.go)$' | wc -l)" = 0
+  Testing:
+    redact-fullwidth-green:
+      text: |
+        修后验收：TestReportRedactFullWidthSeparators 全绿（13 条全角/空白用例 + ASCII 不回归 + 幂等 + 原值不残留），既有 TestReportRedact 与 TestVersionCheckFeishuCardIsValidJSONAndRedacted 仍绿，锚定 --- PASS: 恰 3 条。本命令改动前实跑为红（新测试 FAIL）；改动后必须 EXIT=0，贴 /tmp/rf-green.log 的 3 行 --- PASS。
+      status: pending
+      command: |
+        cd tools/diagfix && go test -run 'TestReportRedact|TestVersionCheckFeishuCard' -count=1 -v . > /tmp/rf-green.log 2>&1 && test "$(grep -c '^--- PASS:' /tmp/rf-green.log)" = 3
+    diagfix-full-go-tests:
+      text: diagfix 全量 Go 测试无回归（原生退出码，不接管道）。
+      status: pending
+      command: cd tools/diagfix && go test -count=1 ./...
+  Verification:
+    redact-fullwidth-mutation-drill:
+      text: |
+        变异演练（tools/diagfix 整目录拷到 /tmp/rf-mut，在拷贝里改；每项先确认锚点恰 1 处、go build ./... 通过，再跑 go test -run 'TestReportRedact|TestVersionCheckFeishuCard' -count=1 -v .，必须是 --- FAIL 的断言红而非 build failed；每项贴锚点行、改后行、FAIL 行与退出码）：①reTokenKV 前导锚去掉 fwPunct → 9 条全角分隔用例 + 幂等 + 原值残留红；②前导锚去掉 \p{Z} → 「全角空格后 token」红；③reTokenKV 值字符类去掉 fwPunct → 「连接失败；token=***；请重试」「token=abc123；x=1」等值截止用例红；④reKVSecret 分隔符还原为 [=:]\s* → 「全角冒号 KV 凭据」红；⑤reAuthHeader 分隔符还原为 \s*:\s* → 「全角冒号 Authorization」红。五项做完删 /tmp/rf-mut，在 worktree 重跑本任务命令证明已复原（恰 3 条 PASS）。
+      status: pending
+      command: |
+        cd tools/diagfix && go test -run 'TestReportRedact|TestVersionCheckFeishuCard' -count=1 -v . > /tmp/rf-mut-restored.log 2>&1 && test "$(grep -c '^--- PASS:' /tmp/rf-mut-restored.log)" = 3
+    verify-and-regression:
+      text: strict-spec-cli verify diagfix-redact-fullwidth-punct（锚定 valid:true、remainingPending:0、openQuestionCount:0），并在最终提交上逐字跑 config.yaml 完整回归命令（独立取退出码；e2e 段在命令外按 AGENTS.md 用 xvfb-run -a 包裹并说明）。
+      status: pending
+      command: (set -o pipefail; strict-spec-cli verify diagfix-redact-fullwidth-punct | grep -q '"valid":true')

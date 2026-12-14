@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: diagfix-redact-fullwidth-punct
+approach:
+  - |
+    在 redact.go 定义常量 fwPunct = "；，、。：！？（）「」『』【】《》〈〉“”‘’·…—"，三条正则用它拼接：①reTokenKV 的前导锚由 (^|[?&\s"'<>({[=:]) 改为 (^|[?&\s\p{Z}"'<>({[=:` + fwPunct + `])，值字符类由 [^&\s"'<>]* 改为 [^&\s"'<>` + fwPunct + `]*；②reKVSecret 的键值分隔符 [=:]\s* 改为 [=:：]\s*，值字符类 [^\s&"',;}\]]+ 改为 [^\s&"',;}\]` + fwPunct + `]+；③reAuthHeader 的 Authorization\s*:\s* 改为 Authorization\s*[:：]\s*，值字符类 [^\s"',;}\]]+ 改为 [^\s"',;}\]` + fwPunct + `]+。redactTokenKV 不变（前导分隔符原样回写，键名小写、%3D 归一为 =）。注释同步说明全角标点与 Unicode 空白也是分隔符。改动局限在 redact.go 的三条正则与注释，不碰函数签名与调用方。
+decisions:
+  explicit-fw-punct-list:
+    decision: 全角标点用显式清单常量 fwPunct，而不是 Unicode 类 \p{P}
+    rationale: \p{P} 会把 ASCII 连字符等也当前导锚（x-token=abc 变成命中），改变既有 ASCII 形态的匹配边界、超出缺陷范围；显式清单只补中文文本里实际充当分隔符的标点，行为可枚举、测试可穷举，评审一眼能对清范围
+  value-stop-fw-punct:
+    decision: reTokenKV 的值字符类同样排除 fwPunct，值在全角标点处截止
+    rationale: 不排除的话 token=abc；x=1 会把「；x=1」一并吞进 ***，日报丢掉后续上下文（改动前探针实证输出 token=***）；ASCII 形态本来就在 ; , 处截止，这只是把同一语义补到全角
+  unicode-space-anchor:
+    decision: 前导锚加 \p{Z}（Unicode 空白分隔符，含 U+3000 全角空格与 NBSP）
+    rationale: Go RE2 的 \s 只匹配 ASCII 空白，全角空格之后的 token= 不命中（探针实证）；派单明确要求「与空白」
+  kv-and-auth-fullwidth-colon:
+    decision: reKVSecret 与 reAuthHeader 的键值分隔符加全角冒号 ：（同根因的同族泄漏）
+    rationale: password：abc、Authorization：Bearer abc 现原样输出，与 ;token= 是同一根因（分隔符只认 ASCII）、同一后果（凭据外泄）；改法 2 个字符，不修则「全角标点脱敏漏洞」名不副实。值字符类顺手排除 fwPunct 以保持与 ASCII 行为对称
+  go-only-android-parity:
+    decision: 只改 Go 端 redact.go；不动 Android DiagReport.kt
+    rationale: Android 的 TOKEN_VALUE = token=[^&\s"'<>]* 没有前导锚，任何位置的 token= 都脱敏，本就没有这个缺口；为一个不存在的缺口动 Kotlin 与其回归是浪费
+alternatives:
+  - option: 前导锚改为负向前瞻 (?<![A-Za-z0-9_])，不再枚举分隔符
+    reason: Go RE2 不支持前瞻/后顾；换成手工等价物会显著改写正则并改变 ASCII 形态的匹配边界，与「最小修复」冲突
+  - option: 去掉前导锚，对齐 Android 的任何位置匹配
+    reason: redact.go 注释写明前导锚是为了避免对已脱敏产物 token=*** 套娃；去掉会改变既有行为并需要重新验证幂等与不误伤
+risks:
+  - 值字符类新增全角标点后，若真实 token 值含全角标点会只脱敏前半段——token 类值是 URL 安全/base64 字符集，不含全角，风险可忽略；测试用 %3D 变体与「原值不残留」断言兜底
+  - reKVSecret / reAuthHeader 的全角冒号属于同族顺手修复，评审若判范围外可单独回退这 2 处，不影响 ;token= 主修复与红基线
