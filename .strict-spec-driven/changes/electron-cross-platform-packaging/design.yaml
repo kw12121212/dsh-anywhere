@@ -1,0 +1,51 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-cross-platform-packaging
+approach:
+  - 并行期形态：原生打包链路整体不动，Electron 三平台产物并行加入。package.yml 的 Electron 矩阵扩为 ubuntu-latest、windows-latest、macos-latest，按 runner.os 调用 npm run dist:linux、dist:win、dist:mac:electron（三者都落到 scripts/dist.mts 再调 electron-builder，配置仍是仓库根 electron-builder.yml），上传路径按 dsh-office_ 精确文件名通配，只带五类安装包不带 electron-builder 的中间文件；package-windows-installer 与 package-macos-native 两个原生 job 及其 dsh-anywhere_ 产物一字不改。release.yml 的发布前校验清单从 6 个文件扩为原生四件加 Electron 五件共 9 个，任一缺失即失败。依据：第 4 条 desktop-native-retire 的职责清单写明清理 package.yml 与 release.yml 中的原生打包 job，说明本条之后原生 job 必须仍在。
+  - 清单与同步：新增 scripts/office-release.mts，与 android-release、windows-release、macos-release 同构。脚本先校验工作区干净、HEAD 在 tag 提交、Release 已存在、DSH_UPDATES_DIR 已设置并存在，再经 gh release download 拉取 Electron 五件与 SHA256SUMS，逐个实算 sha256 并与 SHA256SUMS 对应行比对，不一致即失败且不落盘；随后先复制产物到更新目录，再读 latest.json 并用 src/main/office-dist.ts 的 mergeOfficeManifest 以临时文件加改名原子合并 office-windows、office-macos、office-linux 三条目，其余键逐字保留。release.mts 在 sync-macos 之后插入 sync-office 步骤，已同步判定看三条目版本与文件在位；expectedAssets 纳入 Electron 五件；verify-cross 对三条目新增版本、文件在位与 sha256 实算核对。产物命名只取 officeArtifactNames，与 electron-builder.yml、release.yml 的一致性由 workflows.test.mts 三方断言锁定。
+  - 分发白名单与验证边界：diagserve 白名单新增 dsh-office_ 五类正则，使自托管更新源能分发 Electron 安装包。本机能真实构建的只有 Linux：以 npm run dist:linux 实包冒烟取退出码、文件名、sha256 与 deb 元数据为证，该次打包同时让 electron-builder 对整份配置（含 win 与 mac 段）做 schema 校验。Windows 与 macOS 的构建通过性本条无法验证，只能以 actionlint 与 workflows.test.mts 的结构和命名断言核对，留待下一次真实发版的三平台 job，并在交付回报中明示该限制；第 4 条必须等真实三平台构建通过后再开工。
+decisions:
+  windows-suffix-setup-exe:
+    decision: Electron Windows 安装包后缀沿用 windows_amd64_setup.exe，不采用 planned change 文案里的 installer.exe。
+    rationale: office-dist.ts、office-update.ts 的 OFFICE_ARTIFACT_RE 与 electron-builder.yml 自提交 76d56c6（2026-12-13 09:21）起已落地 setup.exe 并被单测锁定，早于 planned change 的创建（2026-12-14 13:50）；老板拍板只到统一前缀 dsh-office_。改后缀会扩到运行时更新校验，并让已发布客户端把新清单判成 bad-filename。
+  native-artifacts-stay-in-release:
+    decision: 并行期原生四件与 Electron 五件同时进入 Release 与 latest.json。
+    rationale: 已安装的原生 Windows 与 macOS 客户端读 latest.json 的 windows 与 macos 子对象并要求 dsh-anywhere_ 文件名，停止携带原生产物会即时切断它们的更新链；第 4 条以原生 job 仍在为前提。
+  electron-builder-yml-untouched:
+    decision: 不改 electron-builder.yml 内容。
+    rationale: 五类 artifactName 已是 dsh-office_ 且带 version 占位，本条改它没有增量；改以测试锁定它与 office-dist.ts、release.yml 三方一致，避免为改而改引入 schema 风险。
+  office-release-reuses-office-dist:
+    decision: scripts/office-release.mts 直接 import src/main/office-dist.ts 复用 officeArtifactNames 与 mergeOfficeManifest。
+    rationale: 产物命名与清单合并保持单一来源；Node 24 原生类型剥离已实测可直接 import，tsconfig 已开 allowImportingTsExtensions，src/ 得以零改动。
+  macos-office-entry-is-zip:
+    decision: office-macos 条目的 file 记 zip 而不是 dmg。
+    rationale: resolveOfficeInstallAction 对 darwin 做 macos-replace，需要可解压得到 .app 的 zip，office-update 单测亦以 zip 为例；dmg 只作为 Release 里供用户手动下载的资产。
+  diagserve-whitelist-in-scope:
+    decision: 把 tools/diagserve 的更新分发白名单纳入本条。
+    rationale: release.mts 强制把产物同步到 diagserve 的 updates 目录，白名单不放行则 office 条目指向的文件经自托管源返回 404，latest.json 同步形同虚设；第 4 条只做删除，本条是唯一合理的补齐时点，改动仅两处正则与测试。
+  config-yaml-left-to-retire:
+    decision: 不改 .strict-spec-driven/config.yaml。
+    rationale: 回归命令不变；context 段落里过时的打包描述由第 4 条随回归命令（去掉 swift test 与 dotnet test）一并修订，本条不手改工作流配置。
+  sha256sums-parser-normalizes-prefix:
+    decision: scripts/office-release.mts 导出 parseSha256Sums，解析时剥离可选的前导星号与 ./ 前缀后按裸文件名取哈希，不用整行或裸文件名做精确匹配。
+    rationale: release.yml 以 (cd dist && shasum -a 256 ./* > SHA256SUMS) 生成校验和，真实行形如「<hex>  ./<文件名>」；若实现按裸文件名精确匹配整行，用假样例写的单测会全绿而真实发版的 sync-office 必然报缺行。方案期已用本机 shasum 实测确认带 ./ 前缀，任务命令把真实输出喂给导出函数做门。
+  check-version-office-transition:
+    decision: checkVersionA 对 office 三条目：strict 为 true 时必须齐全且版本与文件在位；strict 为 false 且三个 office 键全部不存在时输出 SKIP，只要任一存在就全部严格校验。
+    rationale: 当前自托管更新目录的 latest.json（v1.18.0）没有 office 键；非严格模式若无条件判 FAIL，下一次发版必跑的 --dry-run 与 release:check 会立即失败，固定入口被本条改坏。三键全无是尚未发过 office 产物的历史清单的确定特征，半残清单（只有部分键）则必须暴露为失败。任务用临时目录里的历史清单与半残清单两份样例做门。
+alternatives:
+  - option: Release 只放 Electron 五件，原生 job 保留但产物不再进入 Release。
+    reason: 已安装的原生客户端读 latest.json 的 windows 与 macos 子对象，停止产出即断更新链，与里程碑不停档的目标相悖，也与第 4 条清理原生 job 的职责划分冲突。
+  - option: 把 Windows 后缀改成 planned change 文案里的 installer.exe。
+    reason: 需要改 electron-builder.yml、office-dist.ts、office-update.ts 与四份单测，范围扩到运行时；且与原生 installer.exe 只差前缀，用户更易混淆。
+  - option: 本条内用 workflow_dispatch 触发 package.yml 来验证三平台构建。
+    reason: workflow_dispatch 只运行默认分支上的工作流定义，要先合 main 才能跑到新工作流，违反不碰 main 与不真发版的红线。
+  - option: 把 office 同步逻辑并入 windows-release.mts 与 macos-release.mts。
+    reason: 两个脚本写的是原生键并校验原生 .sha256 sidecar，混写会让原生契约测试与 office 逻辑互相牵连，且第 4 条删除原生脚本时还要再拆一次；独立脚本与现有每平台一脚本的结构一致。
+risks:
+  - Windows 与 macOS 的 Electron 构建未被真实执行：NSIS 工具下载、universal 合并与未签名 dmg 在 windows-latest 与 macos-latest 上的通过性未知。缓解：第 4 条 desktop-native-retire 以真实三平台构建通过为开工前置条件，本条交付回报明示该限制。
+  - 并行期同一 Release 含两套 Windows 与 macOS 安装包，用户可能下载错版本。缓解：发布说明与 README 明示两套包的适用对象（原生客户端老用户继续用 dsh-anywhere_，Electron 双模式桌面用 dsh-office_）。
+  - electron-builder 在 macOS 上还会产出 latest-mac.yml 与 builder-debug.yml 等中间文件，若上传路径过宽会混入 Release。缓解：package.yml 上传路径按 dsh-office_ 精确文件名通配，并由 workflows.test.mts 断言锁定。
+  - scripts/office-release.mts 计入 scripts 覆盖率门槛（百分之八十），且它直接 import src/main/office-dist.ts。缓解：office-release.test.mts 以假 Runner 覆盖前置失败、SHA256SUMS 交叉核对与合并保留各分支，任务门含 npm run typecheck。

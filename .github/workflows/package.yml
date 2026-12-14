@@ -14,9 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS 产物由原生 job（package-macos-native）承接；Windows 产物由原生安装器 job
-        # （package-windows-installer）承接；Electron 仅打包 Linux。
-        os: [ubuntu-latest]
+        os: [ubuntu-latest, windows-latest, macos-latest]
     defaults:
       run:
         shell: bash
@@ -37,23 +35,34 @@ jobs:
       # 版本号从 package.json 注入 define 与 extraMetadata.version，fuses 由
       # electron-builder 内建 electronFuses 配置），不得在工作流复制打包命令
       # （技术标准 packaging/ci-calls-electron-builder-package）。
+      # 三平台均经 npm 打包 script（内部执行 electron-vite build 与 electron-builder），
+      # 按 runner.os 分发：Linux 跑 dist:linux、Windows 跑 dist:win、macOS 跑 dist:mac:electron。
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: npm run dist:linux
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: npm run dist:win
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: npm run dist:mac:electron
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:
-          name: dsh-anywhere-${{ runner.os }}
+          name: dsh-office-${{ runner.os }}
           # 产物只作为发布中转：72 小时足够 release.yml 下载，堆积会撑爆账号级
           # Artifact 存储配额（artifact-cleanup.yml 每日兜底清理）。
           retention-days: 3
           path: |
-            dist/*.AppImage
-            dist/*.deb
+            dist/dsh-office_*_linux_amd64.AppImage
+            dist/dsh-office_*_linux_amd64.deb
+            dist/dsh-office_*_windows_amd64_setup.exe
+            dist/dsh-office_*_macos_universal.dmg
+            dist/dsh-office_*_macos_universal.zip
           if-no-files-found: error
 
   # macOS 原生产物（macos-release-switch）：universal dmg + zip 各带 .sha256，
-  # 命名与 Release 校验约定一致；Electron 打包不再包含 macOS。
+  # 命名与 Release 校验约定一致；并行期与 Electron 三平台产物并存，清除归第 4 条 desktop-native-retire。
   package-macos-native:
     name: Package (macOS native)
     runs-on: macos-latest

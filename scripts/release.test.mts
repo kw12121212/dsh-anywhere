@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { officeArtifactNames } from '../src/main/office-dist.ts'
 import {
   AWAIT_INTERVAL_MS,
   AWAIT_TIMEOUT_MS,
@@ -44,6 +45,7 @@ import {
   runRelease,
   syncAndroid,
   syncMacos,
+  syncOffice,
   syncWindows,
   tag,
   verifyCross,
@@ -178,6 +180,7 @@ interface Fake {
 
 function manifest(version: string, over: Record<string, unknown> = {}): Record<string, unknown> {
   const code = compareVersions(version, '0.0.0') >= 0 ? version.split('.').map(Number).reduce((acc, n, i) => acc + n * [10000, 100, 1][i], 0) : 0
+  const office = officeArtifactNames(version)
   return {
     version_name: version,
     version_code: code,
@@ -185,14 +188,28 @@ function manifest(version: string, over: Record<string, unknown> = {}): Record<s
     size: 10,
     windows: { version, installer: `dsh-anywhere_${version}_windows_amd64_installer.exe`, sha256: 'b'.repeat(64), size: 20 },
     macos: { version, zip: `dsh-anywhere_${version}_macos_universal.zip`, sha256: 'c'.repeat(64), size: 30 },
+    // office 三条目（electron-cross-platform-packaging）：verifyCross 在 strict 模式要求齐全。
+    'office-windows': { version, file: office.windows, sha256: 'd'.repeat(64), size: 40 },
+    'office-macos': { version, file: office.macosZip, sha256: 'e'.repeat(64), size: 50 },
+    'office-linux': { version, file: office.linuxAppImage, sha256: 'f'.repeat(64), size: 60 },
     ...over,
   }
+}
+
+/** 去掉 office 三条目的历史清单（v1.18.0 及更早的自托管 latest.json 形态）。 */
+function legacyManifest(version: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  const { 'office-windows': _w, 'office-macos': _m, 'office-linux': _l, ...rest } = manifest(version)
+  void _w
+  void _m
+  void _l
+  return { ...rest, ...over }
 }
 
 function fake(opts: { sim?: Partial<Sim>; overrides?: Override[]; env?: NodeJS.ProcessEnv; pkg?: string; files?: Record<string, string>; noDirs?: string[] } = {}): Fake {
   const sim = freshSim(opts.sim)
   const { run, calls } = simRunner(sim, opts.overrides)
   const pkg = opts.pkg ?? '1.13.1'
+  const office = officeArtifactNames(pkg)
   const files: Record<string, string> = {
     [`${REPO}/package.json`]: JSON.stringify({ name: 'dsh-anywhere', version: pkg }),
     [`${REPO}/package-lock.json`]: JSON.stringify({ name: 'dsh-anywhere', version: pkg, packages: { '': { version: pkg } } }),
@@ -201,6 +218,9 @@ function fake(opts: { sim?: Partial<Sim>; overrides?: Override[]; env?: NodeJS.P
     [`${UPD}/DSH-Anywhere-${pkg}.apk`]: 'apk',
     [`${UPD}/dsh-anywhere_${pkg}_windows_amd64_installer.exe`]: 'exe',
     [`${UPD}/dsh-anywhere_${pkg}_macos_universal.zip`]: 'zip',
+    [`${UPD}/${office.windows}`]: 'office-exe',
+    [`${UPD}/${office.macosZip}`]: 'office-zip',
+    [`${UPD}/${office.linuxAppImage}`]: 'office-appimage',
     '/home/u/.config/dsh-anywhere/keys/keystore.properties': 'storeFile=x\n',
     ...opts.files,
   }
@@ -215,6 +235,9 @@ function fake(opts: { sim?: Partial<Sim>; overrides?: Override[]; env?: NodeJS.P
     [`${UPD}/DSH-Anywhere-${pkg}.apk`]: 'a'.repeat(64),
     [`${UPD}/dsh-anywhere_${pkg}_windows_amd64_installer.exe`]: 'b'.repeat(64),
     [`${UPD}/dsh-anywhere_${pkg}_macos_universal.zip`]: 'c'.repeat(64),
+    [`${UPD}/${office.windows}`]: 'd'.repeat(64),
+    [`${UPD}/${office.macosZip}`]: 'e'.repeat(64),
+    [`${UPD}/${office.linuxAppImage}`]: 'f'.repeat(64),
   }
   // release.mts 用 node:path join 构造路径，Windows 上得到反斜杠；假文件系统的键是正斜杠字面量，
   // 两边不归一化就永远 ENOENT。查找时两边都归一化，键本身保持原样（测试会直接改 f.files）。
@@ -466,7 +489,7 @@ describe('步骤机：固定顺序、任一步失败即停、finally 切回 dev'
     return steps
   }
 
-  it('全部成功：十一步按固定顺序执行，结束切回 dev', () => {
+  it('全部成功：十二步按固定顺序执行，结束切回 dev', () => {
     const f = fake()
     const log: string[] = []
     expect(runRelease(f.deps, { version: '1.13.2', dryRun: false, yes: true }, stubSteps(log))).toBe(0)
@@ -830,14 +853,19 @@ describe('await-release 步骤', () => {
 describe('sync 步骤', () => {
   const stale = { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.0')) }
 
-  it('三脚本按 android → windows → macos 顺序执行；调用时 HEAD 在 tag 提交；结束时回到 dev', () => {
+  it('四脚本按 android → windows → macos → office 顺序执行；调用时 HEAD 在 tag 提交；结束时回到 dev', () => {
     const f = fake({ sim: RESUME, files: stale })
     const noop: StepFn = () => 0
     const steps = { ...STEPS, bump: noop, regression: noop, merge: noop, tag: noop, push: noop, 'await-release': noop, 'verify-cross': noop, report: noop }
     expect(runRelease(f.deps, { version: '1.13.1', dryRun: false, yes: true }, steps)).toBe(0)
     const syncs = f.calls.filter((c) => c.cmd === 'node')
-    expect(syncs.map((c) => c.args[0])).toEqual(['scripts/android-release.mts', 'scripts/windows-release.mts', 'scripts/macos-release.mts'])
-    expect(syncs.map((c) => c.head)).toEqual(['M1', 'M1', 'M1'])
+    expect(syncs.map((c) => c.args[0])).toEqual([
+      'scripts/android-release.mts',
+      'scripts/windows-release.mts',
+      'scripts/macos-release.mts',
+      'scripts/office-release.mts'
+    ])
+    expect(syncs.map((c) => c.head)).toEqual(['M1', 'M1', 'M1', 'M1'])
     for (const c of syncs) expect(c.opts?.stdio).toBe('inherit')
     expect(syncs[0].opts?.env).toEqual({ DSH_UPDATES_DIR: UPD, ANDROID_HOME: '/sdk' })
     expect(f.calls.at(-1)?.args).toEqual(['checkout', 'dev'])
@@ -1260,5 +1288,129 @@ describe('运行锁（并发拒绝 / 陈旧锁 / 全流程删锁 / dry-run 零�
     expect(assets).toContain('dsh-office_1.18.0_linux_amd64.deb')
     expect(assets).not.toContain('dsh-anywhere_1.18.0_linux_amd64.AppImage')
     expect(assets).not.toContain('dsh-anywhere_1.18.0_linux_amd64.deb')
+  })
+
+  it('sync-office：expectedAssets 含 Electron 五件（Linux 两件、Windows setup.exe、macOS dmg 与 zip）', () => {
+    const assets = expectedAssets('1.18.0')
+    for (const name of [
+      'dsh-office_1.18.0_linux_amd64.AppImage',
+      'dsh-office_1.18.0_linux_amd64.deb',
+      'dsh-office_1.18.0_windows_amd64_setup.exe',
+      'dsh-office_1.18.0_macos_universal.dmg',
+      'dsh-office_1.18.0_macos_universal.zip'
+    ]) {
+      expect(assets).toContain(name)
+    }
+    // Windows 后缀为 setup.exe，不是原生 installer.exe。
+    expect(assets).not.toContain('dsh-office_1.18.0_windows_amd64_installer.exe')
+  })
+})
+
+describe('sync-office 步骤（electron-cross-platform-packaging）', () => {
+  it('sync-office：STEP_NAMES 中 sync-office 紧跟 sync-macos 且在 verify-cross 之前；STEPS 键顺序一致', () => {
+    const i = STEP_NAMES.indexOf('sync-office')
+    expect(i).toBeGreaterThan(0)
+    expect(STEP_NAMES[i - 1]).toBe('sync-macos')
+    expect(STEP_NAMES[i + 1]).toBe('verify-cross')
+    expect(Object.keys(STEPS)).toEqual(STEP_NAMES.slice(1))
+  })
+
+  it('sync-office：sync 调用时跑 scripts/office-release.mts，HEAD 在 tag 提交', () => {
+    const f = fake({ sim: RESUME, files: { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.0')) } })
+    expect(syncOffice(f.deps, state())).toBe(0)
+    const sync = f.calls.find((c) => c.cmd === 'node')
+    expect(sync?.args[0]).toBe('scripts/office-release.mts')
+    expect(sync?.head).toBe('M1')
+    expect(sync?.opts?.stdio).toBe('inherit')
+  })
+
+  it('sync-office：office 三条目已是目标版本且五件文件在位时续跑跳过', () => {
+    const names = officeArtifactNames('1.13.1')
+    const synced = manifest('1.13.1', {
+      'office-windows': { version: '1.13.1', file: names.windows, sha256: 'd'.repeat(64), size: 40 },
+      'office-macos': { version: '1.13.1', file: names.macosZip, sha256: 'e'.repeat(64), size: 50 },
+      'office-linux': { version: '1.13.1', file: names.linuxAppImage, sha256: 'f'.repeat(64), size: 60 },
+    })
+    const f = fake({
+      sim: RESUME,
+      files: {
+        [`${UPD}/latest.json`]: JSON.stringify(synced),
+        [`${UPD}/${names.windows}`]: 'exe',
+        [`${UPD}/${names.macosDmg}`]: 'dmg',
+        [`${UPD}/${names.macosZip}`]: 'zip',
+        [`${UPD}/${names.linuxAppImage}`]: 'appimage',
+        [`${UPD}/${names.linuxDeb}`]: 'deb'
+      }
+    })
+    expect(syncOffice(f.deps, state())).toBe(0)
+    expect(f.calls.some((c) => c.cmd === 'node')).toBe(false)
+    expect(f.outs.join('\n')).toContain('跳过：office 已同步到 1.13.1')
+  })
+
+  it('sync-office：verifyCross 对 office 条目缺失或哈希不符判 EXIT_FAIL', () => {
+    const names = officeArtifactNames('1.13.1')
+    const synced = manifest('1.13.1', {
+      'office-windows': { version: '1.13.1', file: names.windows, sha256: 'd'.repeat(64), size: 40 },
+      'office-macos': { version: '1.13.1', file: names.macosZip, sha256: 'e'.repeat(64), size: 50 },
+      'office-linux': { version: '1.13.1', file: names.linuxAppImage, sha256: 'f'.repeat(64), size: 60 },
+    })
+    const officeFiles = {
+      [`${UPD}/${names.windows}`]: 'exe',
+      [`${UPD}/${names.macosZip}`]: 'zip',
+      [`${UPD}/${names.linuxAppImage}`]: 'appimage'
+    }
+    const allAssets = (c: string, a: string[]): ReturnType<Override> =>
+      c === 'gh' && a.includes('assets') ? ok(JSON.stringify({ assets: expectedAssets('1.13.1').map((n) => ({ name: n })) })) : undefined
+    // 缺 office 条目：strict 模式必须 FAIL（用历史清单）
+    const missing = fake({ sim: RESUME, files: { [`${UPD}/latest.json`]: JSON.stringify(legacyManifest('1.13.1')) }, overrides: [allAssets] })
+    expect(verifyCross(missing.deps, state())).toBe(EXIT_FAIL)
+    expect(missing.errs.join('\n')).toMatch(/office-windows\.version/)
+    // 哈希不符：实算 sha256 与清单不一致必须 FAIL
+    const mismatch = fake({
+      sim: RESUME,
+      files: {
+        [`${UPD}/latest.json`]: JSON.stringify({
+          ...synced,
+          'office-windows': { version: '1.13.1', file: names.windows, sha256: '0'.repeat(64), size: 40 }
+        }),
+        ...officeFiles
+      },
+      overrides: [allAssets]
+    })
+    expect(verifyCross(mismatch.deps, state())).toBe(EXIT_FAIL)
+    expect(mismatch.errs.join('\n')).toMatch(/sha256 office-windows 实算等于清单/)
+  })
+
+  it('sync-office：checkVersionA 三种情形（strict=true 缺条目 FAIL、strict=false 无 office 键 SKIP、strict=false 半残清单 FAIL）', () => {
+    // strict=true 缺条目：FAIL
+    const strictMissing = fake({ sim: RESUME, files: { [`${UPD}/latest.json`]: JSON.stringify(legacyManifest('1.13.1')) } })
+    expect(checkVersionA(strictMissing.deps, '1.13.1', true).some((l) => l.status === 'FAIL' && /office-/.test(l.item))).toBe(true)
+
+    // strict=false 且三个 office 键全部不存在：三条目各出一行 SKIP，item 含条目键名
+    const legacy = fake({ sim: RESUME, files: { [`${UPD}/latest.json`]: JSON.stringify(legacyManifest('1.13.1')) } })
+    const skipLines = checkVersionA(legacy.deps, '1.13.1', false).filter((l) => l.status === 'SKIP' && /office-/.test(l.item))
+    expect(skipLines).toHaveLength(3)
+    for (const key of ['office-windows', 'office-macos', 'office-linux']) {
+      expect(skipLines.some((l) => l.item.includes(key))).toBe(true)
+    }
+    expect(checkVersionA(legacy.deps, '1.13.1', false).every((l) => l.status !== 'FAIL')).toBe(true)
+
+    // strict=false 半残清单（只有 office-windows）：三条目全部严格校验，缺项 FAIL 且失败行提到 office-macos
+    const names = officeArtifactNames('1.13.1')
+    const partial = fake({
+      sim: RESUME,
+      files: {
+        // 半残清单：基于历史清单只加 office-windows 一个键
+        [`${UPD}/latest.json`]: JSON.stringify(
+          legacyManifest('1.13.1', { 'office-windows': { version: '1.13.1', file: names.windows, sha256: 'd'.repeat(64), size: 40 } })
+        ),
+        [`${UPD}/${names.windows}`]: 'exe'
+      }
+    })
+    const partialLines = checkVersionA(partial.deps, '1.13.1', false)
+    expect(partialLines.some((l) => l.status === 'FAIL' && l.item.includes('office-macos'))).toBe(true)
+    expect(partialLines.some((l) => l.status === 'FAIL' && l.item.includes('office-linux'))).toBe(true)
+    expect(runCheckVersion(partial.deps)).toBe(EXIT_FAIL)
+    expect(partial.errs.join('\n')).toMatch(/office-macos/)
   })
 })

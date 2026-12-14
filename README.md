@@ -12,9 +12,11 @@
 
 | 平台 | 安装包 |
 | --- | --- |
-| Windows | `dsh-anywhere_<版本>_windows_amd64_installer.exe`（原生 Inno Setup 安装程序，附 `.sha256`） |
-| macOS | `dsh-anywhere_<版本>_macos_universal.dmg`（arm64 + amd64 通用，原生应用，附 `.sha256`） |
-| Linux | `dsh-anywhere_<版本>_linux_amd64.deb` 或 `dsh-anywhere_<版本>_linux_amd64.AppImage` |
+| Windows | `dsh-office_<版本>_windows_amd64_setup.exe`（Electron，双模式桌面：经典版与像素办公室） |
+| macOS | `dsh-office_<版本>_macos_universal.dmg`（Electron，arm64 + amd64 通用；另有 `.zip` 供自更新使用） |
+| Linux | `dsh-office_<版本>_linux_amd64.deb` 或 `dsh-office_<版本>_linux_amd64.AppImage` |
+
+并行期原生 Windows 与 macOS 安装包（`dsh-anywhere_<版本>_windows_amd64_installer.exe` 与 `dsh-anywhere_<版本>_macos_universal.dmg`，各附 `.sha256`）仍随 Release 发布，供原生客户端老用户继续使用；原生桌面清除归后续变更。
 
 ## 首次启动：绕过未签名警告
 
@@ -41,7 +43,10 @@
 npm install               # 安装依赖
 npm run dev               # 开发模式（electron-vite）
 npm run build             # 生产构建（输出 out/）
-npm run dist:linux        # 打包当前版本 Linux AppImage / deb（dist:mac / dist:win-installer 分别打包 macOS / Windows 原生安装包）
+npm run dist:linux        # 打包当前版本 Linux AppImage / deb
+npm run dist:win          # 打包当前版本 Windows NSIS 安装包（需 Windows）
+npm run dist:mac:electron # 打包当前版本 macOS universal dmg / zip（需 macOS）
+                         # 以上三条均经 scripts/dist.mts 调 electron-builder；dist:mac / dist:win-installer 为并行期保留的原生入口
 ```
 
 打包版本号取自 `package.json` 的 `version`（唯一版本来源），同一版本号注入应用内关于页、安装包元数据与文件名。完整回归与打包流程见 `.github/workflows/`。
@@ -67,7 +72,7 @@ swift test --package-path macos/Core   # 运行纯 Foundation Core 测试（Linu
 node scripts/macos-package.mts         # 在 macOS 上构建通用二进制（arm64 + x86_64）未签名 .app 与 .zip
 ```
 
-自 macos-release-switch 起，macOS 安装包（`dsh-anywhere_<版本>_macos_universal.dmg` 与 `.zip`，各带 `.sha256`）由原生工程构建发布；自 windows-release-switch 起，Electron 打包仅覆盖 Linux。
+并行期两套安装包并存：Electron 三平台安装包（`dsh-office_`）由 `dist:linux` / `dist:win` / `dist:mac:electron` 经 electron-builder 产出，供双模式桌面（经典版与像素办公室）使用；原生 macOS 安装包（`dsh-anywhere_<版本>_macos_universal.dmg` 与 `.zip`，各带 `.sha256`）与原生 Windows 安装包由原生工程并行构建发布，供原生客户端老用户使用。
 
 **从 Electron 版迁移到原生版**：
 

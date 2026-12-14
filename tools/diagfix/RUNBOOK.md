@@ -277,7 +277,7 @@ tailscale serve status
 
 ### 应用自托管更新分发（`GET /dsh-updates/`）
 
-`diagserve serve` 同进程同端口承载只读应用更新分发路由 `GET/HEAD /dsh-updates/`（`--updates-dir`，默认 `~/.local/share/dsh-diagserve/updates`），白名单放行 `latest.json` 及三平台安装包与 `.sha256`（`DSH-Anywhere-x.y.z.apk[.sha256]`、`dsh-anywhere_x.y.z_macos_universal.zip[.sha256]`、`dsh-anywhere_x.y.z_windows_amd64_installer.exe[.sha256]`），原生支持 `Range` 断点续传与 `If-Modified-Since`；`latest.json` 携带 `Cache-Control: no-cache`；目录根、路径穿越、临时文件与诊断存储 `store.json`/`.bak` 一律返回 404，非 `GET`/`HEAD` 返回 405。
+`diagserve serve` 同进程同端口承载只读应用更新分发路由 `GET/HEAD /dsh-updates/`（`--updates-dir`，默认 `~/.local/share/dsh-diagserve/updates`），白名单放行 `latest.json` 及三平台安装包与 `.sha256`（`DSH-Anywhere-x.y.z.apk[.sha256]`、`dsh-anywhere_x.y.z_macos_universal.zip[.sha256]`、`dsh-anywhere_x.y.z_windows_amd64_installer.exe[.sha256]`），并行期另放行 Electron 三平台 dsh-office_ 五类（`dsh-office_x.y.z_windows_amd64_setup.exe`、`dsh-office_x.y.z_macos_universal.dmg`、`dsh-office_x.y.z_macos_universal.zip`、`dsh-office_x.y.z_linux_amd64.AppImage`、`dsh-office_x.y.z_linux_amd64.deb`，均可带 `.sha256`），原生支持 `Range` 断点续传与 `If-Modified-Since`；`latest.json` 携带 `Cache-Control: no-cache`；目录根、路径穿越、临时文件与诊断存储 `store.json`/`.bak` 一律返回 404，非 `GET`/`HEAD` 返回 405。
 
 - **存量更新包一次性只读迁移**（不改不删 `pca` 原目录）：
   ```bash

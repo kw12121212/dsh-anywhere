@@ -102,13 +102,13 @@ describe('package.yml', () => {
       'workflow_call',
       'node-version: 22',
       'npm ci',
-      'npm run dist:linux'
+      'npm run dist:linux',
+      'npm run dist:win',
+      'npm run dist:mac:electron'
     ]) {
       expect(workflow).toContain(fragment)
     }
-    // Electron 矩阵只剩 Linux：Windows 产物由原生安装器 job 承接（windows-release-switch）。
-    expect(workflow).toContain('os: [ubuntu-latest]')
-    expect(workflow).not.toContain('npm run dist:win')
+    // Electron 三平台产物统一 dsh-office_ 命名；原生 installer.exe 由原生 job 产出，Electron 矩阵不得产出它。
     expect(workflow).not.toContain('dist/*_installer.exe')
     // 负向断言：Go/Wails/GTK 与 NSIS choco 步骤不得回流，也不得直接调 electron-builder；
     // 版本号来自 package.json，不再需要为 git describe 深拉取标签。
@@ -147,9 +147,8 @@ describe('package.yml', () => {
     expect(workflow).not.toContain('ISCC.exe dist')
   })
 
-  it('包含 macOS 原生 .app 预览打包 job 且 Release tag 期间跳过', () => {
+  it('原生 macOS job 并行保留：产出带 .sha256 的 universal dmg/zip 且不复制打包命令', () => {
     const workflow = repoFile('.github', 'workflows', 'package.yml')
-    const release = repoFile('.github', 'workflows', 'release.yml')
     for (const fragment of [
       'package-macos-native:',
       'runs-on: macos-latest',
@@ -167,10 +166,6 @@ describe('package.yml', () => {
     for (const forbidden of ['swift build', 'codesign', 'xcodebuild', 'ditto']) {
       expect(workflow).not.toContain(forbidden)
     }
-    // Electron 矩阵不再包含 macOS 与 Windows（均由原生 job 承接）。
-    expect(workflow).toContain('os: [ubuntu-latest]')
-    expect(workflow).not.toContain('os: [ubuntu-latest, macos-latest')
-    expect(workflow).not.toContain('os: [ubuntu-latest, windows-latest')
   })
 
   it('Windows 安装器 job 随 Release tag 一并构建并进入 release.yml 断言（取代旧预览 zip job）', () => {
@@ -296,12 +291,24 @@ describe('electron-builder.yml', () => {
     expect(config).not.toContain('afterPack:')
   })
 
-  it('产物命名模板与 release.yml 的断言一一对应（macOS 与 Windows 由原生脚本承接）', () => {
-    // electron-builder 只打 Linux；模板用 ${version}，release.yml 断言用 ${VERSION}
-    for (const name of ['linux_amd64.AppImage', 'linux_amd64.deb']) {
-      expect(config).toContain(`dsh-office_\${version}_${name}`)
+  it('产物命名模板与 release.yml 的断言一一对应（Electron 三平台 dsh-office_ 与原生产物并行）', () => {
+    // 模板用 ${version}，release.yml 断言用 ${VERSION}
+    // electron-builder.yml 的 macOS zip 由 ${ext} 模板产出（mac 段），其余四件逐字出现。
+    const configTemplates: Record<string, string> = {
+      'linux_amd64.AppImage': 'dsh-office_${version}_linux_amd64.AppImage',
+      'linux_amd64.deb': 'dsh-office_${version}_linux_amd64.deb',
+      'windows_amd64_setup.exe': 'dsh-office_${version}_windows_amd64_setup.exe',
+      'macos_universal.zip': 'dsh-office_${version}_macos_universal.${ext}'
+    }
+    for (const name of Object.keys(configTemplates)) {
       expect(release).toContain(`dsh-office_\${VERSION}_${name}`)
     }
+    for (const template of Object.values(configTemplates)) {
+      expect(config).toContain(template)
+    }
+    // dmg 由 dmg 段单独命名，不走 ${ext} 模板。
+    expect(config).toContain('dsh-office_${version}_macos_universal.dmg')
+    expect(release).toContain('dsh-office_${VERSION}_macos_universal.dmg')
     // Windows 原生安装程序由 scripts/windows-installer.mts 产出并断言。
     expect(repoFile('scripts', 'windows-installer.mts')).toContain('windows_amd64_installer')
     expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe')
@@ -319,6 +326,93 @@ describe('electron-builder.yml', () => {
     expect(config).toContain('mac:')
     expect(config).toContain('dsh-office_${version}_macos_universal.dmg')
     expect(config).toContain('dsh-office_${version}_macos_universal.${ext}')
+  })
+})
+
+describe('三平台 Electron 打包矩阵（electron-cross-platform-packaging）', () => {
+  const workflow = repoFile('.github', 'workflows', 'package.yml')
+  const release = repoFile('.github', 'workflows', 'release.yml')
+
+  it('三平台 Electron：矩阵为 ubuntu-latest、windows-latest、macos-latest 单行', () => {
+    expect(workflow).toContain('os: [ubuntu-latest, windows-latest, macos-latest]')
+    // 负向断言：单平台矩阵的换行形态不得回流。
+    expect(workflow).not.toContain('os: [ubuntu-latest]\n')
+  })
+
+  it('三平台 Electron：按 runner.os 分发到 dist:linux、dist:win、dist:mac:electron 三个 npm script', () => {
+    expect(workflow).toContain("if: runner.os == 'Linux'\n        run: npm run dist:linux")
+    expect(workflow).toContain("if: runner.os == 'Windows'\n        run: npm run dist:win")
+    expect(workflow).toContain("if: runner.os == 'macOS'\n        run: npm run dist:mac:electron")
+    // 负向断言：不得直接调用 electron-builder。
+    expect(workflow).not.toContain('npx electron-builder')
+    expect(workflow).not.toContain('electron-builder --')
+  })
+
+  it('三平台 Electron：artifact 名为 dsh-office-${{ runner.os }} 且上传路径恰为五类产物', () => {
+    expect(workflow).toContain('name: dsh-office-${{ runner.os }}')
+    const uploadBlock = workflow.split('name: dsh-office-${{ runner.os }}')[1]?.split('package-macos-native:')[0] ?? ''
+    for (const pattern of [
+      'dist/dsh-office_*_linux_amd64.AppImage',
+      'dist/dsh-office_*_linux_amd64.deb',
+      'dist/dsh-office_*_windows_amd64_setup.exe',
+      'dist/dsh-office_*_macos_universal.dmg',
+      'dist/dsh-office_*_macos_universal.zip'
+    ]) {
+      expect(uploadBlock).toContain(pattern)
+    }
+    // 不上传 dist/* 全量，避免带入 latest-mac.yml、builder-debug.yml 等中间文件。
+    expect(uploadBlock).not.toMatch(/^\s*dist\/\*\s*$/m)
+    expect(uploadBlock).not.toContain('latest-mac.yml')
+    expect(uploadBlock).not.toContain('builder-debug.yml')
+    expect(uploadBlock).toContain('if-no-files-found: error')
+  })
+
+  it('原生 job 并行保留：Windows 安装器与 macOS 原生 job 仍产出 dsh-anywhere_ 产物', () => {
+    expect(workflow).toContain('package-windows-installer:')
+    expect(workflow).toContain('package-macos-native:')
+    expect(workflow).toContain('dist/windows-installer/dsh-anywhere_*_windows_amd64_installer.exe')
+    expect(workflow).toContain('dist/macos-native/dsh-anywhere_*_macos_universal.dmg')
+  })
+
+  it('三平台 Electron：release.yml 发布前校验原生四件加 Electron 五件共 9 个文件', () => {
+    for (const name of [
+      'dsh-anywhere_${VERSION}_windows_amd64_installer.exe',
+      'dsh-anywhere_${VERSION}_windows_amd64_installer.exe.sha256',
+      'dsh-anywhere_${VERSION}_macos_universal.dmg',
+      'dsh-anywhere_${VERSION}_macos_universal.zip',
+      'dsh-office_${VERSION}_linux_amd64.AppImage',
+      'dsh-office_${VERSION}_linux_amd64.deb',
+      'dsh-office_${VERSION}_windows_amd64_setup.exe',
+      'dsh-office_${VERSION}_macos_universal.dmg',
+      'dsh-office_${VERSION}_macos_universal.zip'
+    ]) {
+      expect(release).toContain(`"${name}"`)
+    }
+    // 过时文案不得回流。
+    expect(release).not.toContain('Electron 仅 Linux')
+    expect(release).not.toContain('SmartScreen，原生安装程序')
+  })
+
+  it('三平台 Electron：electron-builder.yml、src/main/office-dist.ts 与 release.yml 三方命名一致', () => {
+    const config = repoFile('electron-builder.yml')
+    const officeDist = repoFile('src', 'main', 'office-dist.ts')
+    // electron-builder.yml 的 zip 由 mac 段 ${ext} 模板产出，其余四件逐一出现。
+    for (const name of [
+      'linux_amd64.AppImage',
+      'linux_amd64.deb',
+      'windows_amd64_setup.exe',
+      'macos_universal.dmg'
+    ]) {
+      expect(config).toContain(`dsh-office_\${version}_${name}`)
+      expect(officeDist).toContain(`dsh-office_${'${version}'}_${name}`)
+      expect(release).toContain(`dsh-office_\${VERSION}_${name}`)
+    }
+    expect(config).toContain('dsh-office_${version}_macos_universal.${ext}')
+    expect(officeDist).toContain('dsh-office_${version}_macos_universal.zip')
+    expect(release).toContain('dsh-office_${VERSION}_macos_universal.zip')
+    // Windows 后缀为 windows_amd64_setup.exe，不是 installer.exe。
+    expect(config).toContain('dsh-office_${version}_windows_amd64_setup.exe')
+    expect(config).not.toContain('dsh-office_${version}_windows_amd64_installer.exe')
   })
 })
 
@@ -373,7 +467,7 @@ describe('发版固定入口（packaging/release-single-entry）', () => {
     expect(agents).toContain('npm run release -- <版本>')
     expect(agents).toContain('npm run release:check')
     expect(agents).not.toMatch(/git merge|git tag|npm version|--no-git-tag-version|合入 `main` → 打/)
-    expect(agents).not.toMatch(/node scripts\/(android|windows|macos)-release\.mts/)
+    expect(agents).not.toMatch(/node scripts\/(android|windows|macos|office)-release\.mts/)
   })
 })
 

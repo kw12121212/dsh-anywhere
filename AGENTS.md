@@ -8,7 +8,7 @@ dsh-anywhere 是一个多平台（Windows / macOS / Linux）桌面客户端，�
 
 - Electron + TypeScript（Node.js 22+）
   - 主进程 / preload / 本地页面位于 `src/main`、`src/preload`、`src/renderer`，由 electron-vite 构建到 `out/`；主窗口无条件加载像素办公室（DSH Office，`pixel.html`），首次启动时只读导入旧配置中的合法 `harnessURL`（不复制 cookie）
-  - electron-builder 打包 Linux 安装包（配置在 `electron-builder.yml`，入口为 npm `dist:linux` script，由 `scripts/dist.mts` 注入版本；macOS 与 Windows 分别由原生脚本承接）
+  - electron-builder 打包三平台安装包（配置在 `electron-builder.yml`，入口为 npm `dist:linux` / `dist:win` / `dist:mac:electron` 三个 script，均经 `scripts/dist.mts` 注入版本；产物统一命名 `dsh-office_*`；并行期原生入口 `dist:mac` / `dist:win-installer` 保留，原生桌面清除归后续变更）
   - 单元测试用 Vitest（`*.test.ts` 与源码同目录），端到端用 Playwright 的 Electron 支持（`e2e/`）
   - 打包等构建期脚本放在 `scripts/`（`.mts`）
 - Android 客户端（`android/`，自成一体的 Gradle 多模块工程）
@@ -46,6 +46,8 @@ npm run test       # Vitest 单元测试
 npm run test:coverage   # 单元测试 + 行覆盖率（门槛 80%）
 npm run test:e2e   # Playwright 端到端（Electron）
 npm run dist:linux          # 打包 Linux AppImage / deb（输出 dist/）
+npm run dist:win            # 打包 Windows NSIS 安装包（需 Windows，经 electron-builder）
+npm run dist:mac:electron   # 打包 macOS universal dmg / zip（需 macOS，经 electron-builder）
 npm run dist:win-installer  # 在 Windows 上构建原生 Inno Setup 安装程序与 .sha256（需 Inno Setup 6）
 node scripts/android-keystore.mts   # 生成 Android 统一签名 keystore（一次性，不入库，请自行备份）
 android/gradlew -p android/core test          # core 纯 JVM 模块 JUnit 测试（只需 JDK 17+）

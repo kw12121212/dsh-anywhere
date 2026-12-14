@@ -1,0 +1,56 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-cross-platform-packaging
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决的问题是什么：三平台桌面安装包的产出与命名为何必须在本条统一？
+    context: 这是 full lane 的需求澄清问题，只接受派单方原话或路线图回放。充分回答应说明现状缺口（哪些平台、哪些校验点仍只认旧命名）以及不做的后果。
+    answer: 三平台桌面安装包目前只有 Linux 由 Electron 产出并命名 dsh-office_*；Windows 与 macOS 的 Release 产物、发版脚本校验与自托管分发白名单仍只认原生 dsh-anywhere_*，Electron 客户端读取的 office-* 清单条目没有任何同步步骤写出。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 做完成后对外可观察的结果是什么？
+    context: 只接受派单方原话或路线图回放。充分回答应列出三平台产物来源、命名、清单与分发四方面的可观察变化，并写明并行期哪些旧产物仍在。
+    answer: Linux / Windows / macOS 三平台桌面安装包全部由 Electron 产出并统一命名 dsh-office_*，工作流、发版脚本校验、latest.json 与分发白名单同步到新命名；与旧原生桌面并行，不删 windows/ 与 macos/，原生 dsh-anywhere_ 产物继续发布。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么触发了这项变更，何时算完成？
+    context: 只接受派单方原话或路线图回放。充分回答应给出变更在里程碑中的位置、前置依赖与完成判据。
+    answer: 里程碑 electron-unified-desktop 第 3 条，前置依赖第 2 条 electron-mode-switcher 已于 2026-12-14 归档；完成判据为三平台 Electron 以 dsh-office_* 命名打包、工作流（actionlint 与 workflows.test.mts）、发布脚本（release.test.mts）与 latest.json 校验全绿。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 明确不做什么？
+    context: 只接受派单方原话或路线图回放。充分回答应点名不触碰的目录、不执行的发布动作。
+    answer: 不删除 windows/ 与 macos/ 及其打包脚本与 CI job（第 4 条 desktop-native-retire 负责）；android/ 完全不动；本条不合并 main、不打 tag、不真实发版。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 派单与路线图用语在本仓应如何理解？
+    context: 只接受派单方原话或路线图回放。充分回答应把三平台产物、清单条目与并行范围翻译成仓库里的具体对象；具体后缀取值留给 design 决策记录。
+    answer: 按 planned change 与里程碑拍板：三平台 Electron 产物统一前缀 dsh-office_（Linux AppImage 与 deb、Windows 安装程序、macOS dmg 与 zip），latest.json 与 verify-cross 同步新命名；Windows 安装包后缀的落地取值见 design 决策 windows-suffix-setup-exe。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: parallel-release-form
+    question: 并行期 Release 与 latest.json 是否继续携带原生 Windows 与 macOS 产物？
+    context: 影响发版资产布局与已安装原生客户端的更新链。若停止携带，原生客户端读 windows 与 macos 子对象将取不到新版本产物。建议继续携带。
+    answer: 继续携带：原生两个 CI job、dsh-anywhere_ 原生产物与 latest.json 的 windows 与 macos 子对象原样保留到第 4 条；依据是第 4 条 planned change 的职责清单写明清理 package.yml 与 release.yml 中的原生打包 job，里程碑风险写明提前删除会导致三平台发版断档。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: windows-macos-build-evidence
+    question: 本机无法构建 Windows 与 macOS 安装包时，两者的验收证据以什么为准？
+    context: 影响验收诚实性。可选项：只认本机实包（则两平台无法验收）、以工作流配置核对加产物命名断言为准并在回报写明限制。派单方已给口径。
+    answer: 本机能真实打的只有 Linux 包；Windows 与 macOS 以工作流配置核对加产物命名断言为准，不把看起来通过当证据，做不到的项在回报里写清限制与原因。
+    status: resolved
+    kind: technical
+    answered_by: human

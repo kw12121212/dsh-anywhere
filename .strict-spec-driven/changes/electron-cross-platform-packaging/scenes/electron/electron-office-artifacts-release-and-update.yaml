@@ -1,0 +1,63 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: electron-office-artifacts-release-and-update
+scene:
+  title: Electron 三平台安装包发布、清单同步与自更新分发
+  area: electron
+  actors:
+    - name: 发版执行人
+      role: 在 dev 上经固定发版入口 npm run release 发版并完成自托管同步与交叉校验
+    - name: Electron 桌面客户端用户
+      role: 在应用里检查更新并安装 dsh-office_ 命名的本平台安装包
+  preconditions:
+    - package.json 的 version 已升到目标版本，dev 已合入 main 并打上 v 前缀 tag
+    - DSH_UPDATES_DIR 指向 diagserve 的 updates 自托管更新目录，其中 latest.json 是合法 JSON 或尚不存在
+    - electron-builder.yml 的五类 artifactName 已是 dsh-office_ 命名且带 version 占位
+operations:
+  ADDED:
+    exception_flows:
+      office-artifact-missing:
+        trigger: Release 里 Electron 五件或 SHA256SUMS 任一缺失，或 gh release download 失败
+        steps:
+          fail-without-writing:
+            action: office 同步在下载阶段以非零退出码失败，更新目录与 latest.json 不被改动，发版入口打印停在第几步与续跑指引
+            covered_by:
+              - spec_id: updates-distribution
+                requirement_id: manifest-office-entries
+      office-sha256-mismatch:
+        trigger: 下载的安装包实算 sha256 与 SHA256SUMS 对应行不一致
+        steps:
+          abort-without-writing:
+            action: office 同步以非零退出码失败且不落盘，不把损坏包写进自托管源
+            covered_by:
+              - spec_id: updates-distribution
+                requirement_id: manifest-office-entries
+    main_flow:
+      release-runs-electron-matrix:
+        action: Release 工作流复用 Package 工作流：Electron 矩阵在 Linux、Windows、macOS 三个 runner 上经 npm 打包 script 产出 dsh-office_ 五类安装包，原生两个 job 同时产出 dsh-anywhere_ 四件
+        no_coverage_reason: CI 工作流结构由技术标准 packaging 的 release-reuses-package-workflow、ci-calls-electron-builder-package 与 electron-three-platform-packaging 约束，不是用户可观察行为
+      release-publishes-nine-artifacts:
+        action: 发布 job 校验原生四件与 Electron 五件共 9 个文件齐全后生成 SHA256SUMS，先建草稿 Release 再转为正式发布
+        no_coverage_reason: 发布原子性与产物齐全校验由技术标准 packaging 的 release-draft-verify-then-publish 约束，不是用户可观察行为
+      release-syncs-office-manifest:
+        action: 发版入口在原生三段同步之后执行 office 同步：下载 Electron 五件与 SHA256SUMS、逐个实算核对、复制到更新目录，并把 office-windows、office-macos、office-linux 三条目合并进 latest.json
+        covered_by:
+          - spec_id: updates-distribution
+            requirement_id: manifest-office-entries
+      verify-cross-checks-office-entries:
+        action: 交叉校验对 office 三条目核对版本、文件在位与 sha256 实算，任一不符即失败并停在该步
+        covered_by:
+          - spec_id: updates-distribution
+            requirement_id: manifest-office-entries
+      update-source-serves-office-artifacts:
+        action: Electron 桌面客户端用户检查更新时，更新分发服务对 dsh-office_ 五类文件名的 GET 与 HEAD 请求返回 200
+        covered_by:
+          - spec_id: updates-distribution
+            requirement_id: serve-updates-whitelist
+      client-installs-office-update:
+        action: 客户端读到本平台 office 条目版本更高且文件名、sha256 合法后提示更新，下载并校验 sha256 一致后执行安装
+        no_coverage_reason: 客户端检查与安装更新的行为由既有运行时代码 src/main/office-update.ts 实现且本 change 不改客户端，只让清单与分发两侧就位
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,41 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: updates-distribution
+operations:
+  ADDED:
+    manifest-office-entries:
+      strength: MUST
+      statement: 发版同步完成后，自托管更新目录的 latest.json 必须含 office-windows、office-macos、office-linux 三条目，每条为 { version, file, sha256, size }：version 等于本次发布版本；file 为对应的 dsh-office_ 安装包文件名（Windows 为 setup.exe、macOS 为 zip、Linux 为 AppImage）且该文件已在更新目录中；sha256 为该文件实算的 64 位小写十六进制。合并时 Android 顶层字段、windows 与 macos 子对象及其余既有键逐字保留。同步任一步失败（Release 资产缺失、实算 sha256 与 SHA256SUMS 不符）时更新目录与 latest.json 不得被改动。
+      scenarios:
+        office-entries-present-after-sync:
+          - GIVEN: Release v<x.y.z> 含 Electron 五件与 SHA256SUMS，且更新目录已有包含 Android 顶层字段与 windows、macos 子对象的 latest.json
+          - WHEN: 发版入口执行 office 同步步骤
+          - THEN: latest.json 的三个 office 条目版本为 x.y.z，file 与 sha256 和更新目录中同名文件的实算值一致，原有条目逐字不变
+        office-sync-failure-leaves-state:
+          - GIVEN: Release 缺少任一 Electron 安装包，或某安装包实算 sha256 与 SHA256SUMS 对应行不一致
+          - WHEN: 发版入口执行 office 同步步骤
+          - THEN: 同步以非零退出码失败，更新目录与 latest.json 保持同步前的内容
+  MODIFIED:
+    serve-updates-whitelist:
+      strength: MUST
+      statement: 服务在 /dsh-updates/ 下以只读 GET 与 HEAD 分发更新目录中的白名单文件：latest.json、DSH-Anywhere-<x.y.z>.apk[.sha256]、dsh-anywhere_<x.y.z>_macos_universal.zip[.sha256]、dsh-anywhere_<x.y.z>_windows_amd64_installer.exe[.sha256] 与 Electron 安装包 dsh-office_<x.y.z>_windows_amd64_setup.exe、dsh-office_<x.y.z>_macos_universal.dmg、dsh-office_<x.y.z>_macos_universal.zip、dsh-office_<x.y.z>_linux_amd64.AppImage、dsh-office_<x.y.z>_linux_amd64.deb（各自可带 .sha256）；目录根、子目录、路径穿越、临时文件（.tmp/.part）与白名单外任意文件一律返回 404 不暴露目录列表；非 GET/HEAD 方法返回 405。
+      scenarios:
+        whitelist-assets-served:
+          - GIVEN: 更新目录存在 latest.json、Android 与原生 macOS、Windows 安装包及 .sha256 文件，以及 dsh-office_ 命名的 Electron 五类安装包
+          - WHEN: 以 GET 或 HEAD 请求上述任一白名单路径 /dsh-updates/<name>
+          - THEN: 返回 200 并提供与磁盘文件字节一致的内容
+        office-prefix-outside-five-kinds-404:
+          - GIVEN: 更新目录存在文件 dsh-office_1.18.0_linux_amd64.rpm 与 dsh-office_1.18.0_macos_universal.pkg
+          - WHEN: 以 GET 请求 /dsh-updates/dsh-office_1.18.0_linux_amd64.rpm 或 /dsh-updates/dsh-office_1.18.0_macos_universal.pkg
+          - THEN: 全部返回 404，仅有 dsh-office_ 前缀但不在五类文件名形态内的文件不被分发
+        non-whitelist-and-traversal-404:
+          - GIVEN: 更新目录存在白名单外文件（如 secret.txt、latest.json.tmp、.part）或请求目录根与路径穿越
+          - WHEN: 请求 /dsh-updates/、/dsh-updates/secret.txt、/dsh-updates/nested/DSH-Anywhere-1.0.0.apk 或 /dsh-updates/..%2Fstore.json
+          - THEN: 全部返回 404，不暴露目录列表与目标文件内容
+        non-get-method-405:
+          - GIVEN: 服务正在运行
+          - WHEN: 对 /dsh-updates/latest.json 发起 POST、PUT 或 DELETE 请求
+          - THEN: 返回 405 Method Not Allowed 且目录文件未被改动
+  REMOVED: {}
