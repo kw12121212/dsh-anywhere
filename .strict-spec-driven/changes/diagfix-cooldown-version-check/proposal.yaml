@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: diagfix-cooldown-version-check
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 diagfix 簇冷却永不届满的 bug，并新增每日「版本匹配」检查：①updateClusterStates 只在簇结论变化时（或 VerdictAt 为空时兜底）刷新 VerdictAt，同结论多轮保持首次结论时刻，使 not-attempted/suggest-no-fix 的 cooldown_days 冷却可正常届满；②diagfix 每轮只读采集本机 DSH 与 DS-Bot 实际版本，与从 opts.Repo 源码解析的四端客户端基线（Android/Electron/macOS/Windows）比对，按「完全一致 / 服务端更新 / 服务端更旧 / 混合偏离 / 无法判定」五态输出到 report.md、群摘要一行与飞书卡片字段，仅不匹配时建议升级；③新增 scripts 侧 Vitest 测试校验全仓四处基线常量一致。
+  why:
+    - tools/diagfix/round.go 的 updateClusterStates 每轮无条件写 VerdictAt=now，而 triage.go 冷却判定用 now-VerdictAt<cooldown_days，导致 not-attempted 簇冷却起点每天被重置、永不届满、永不重试；现网 b53f330f（1.17.0 上 5 次的真实错误）连续两天因此被跳过。另老板要求巡检对比 dsh、ds-bot 的匹配版本，不匹配就建议升级；本机实数 DSH 0.3.0-rc.1、DS-Bot 0.4.12 已偏离已测基线 0.2.2-rc.3/0.4.7，而全仓四处基线常量（DsbotVersions.kt、hello.ts、DsbotVersions.swift、DsbotHello.cs）当前无跨文件一致性校验。
+scope:
+  in:
+    - tools/diagfix/round.go updateClusterStates 的 VerdictAt 刷新条件（仅结论变化时刷新）
+    - tools/diagfix 新增版本匹配检查：只读采集本机 DSH/DS-Bot 实际版本、从 opts.Repo 解析四端基线源码、五态比对、渲染进 report.md/summary-group.md/feishu-card.json 与 dry-run planJSON
+    - 新增 scripts 侧 Vitest 测试校验 android/core DsbotVersions.kt、src/main/dsbot/hello.ts、macos/Core DsbotVersions.swift、windows/Core DsbotHello.cs 四处基线一致
+  out:
+    - 不改 reconcile 与分诊逻辑、不改 rules.json 冷却天数、不改 App 基线值本身、不自动执行任何升级动作、不引入新依赖
+unchanged_behavior:
+  - reconcile 状态对账与 triage 分诊逻辑不变；rules.json 的 cooldown_days=7 与配额不变
+  - suggest-merge 仍刷新 FixedAt；防回退守卫与 recurring 回池语义不变
+  - state.json 结构不变（不新增字段，旧二进制兼容）；dry-run 仍不读不写 state、零副作用
+  - report.json 四件产物结构与脱敏规则不变，版本信息只作为新增字段/行/section 附加
+  - App 四处基线常量值本身不变（DS-Bot 0.4.7、DSH 0.2.2-rc.3）；diagfix 不硬编码任何基线常量，只从 opts.Repo 源码解析；版本检查只读、不自动执行任何升级

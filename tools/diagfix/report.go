@@ -88,7 +88,8 @@ type Report struct {
 	Entries         []ReportEntry       `json:"entries"`
 	Selected        *SelectedInfo       `json:"selected"`
 	PendingBranches []PendingBranchInfo `json:"pending_branches"`
-	Reconciled      []ReconcileAction   `json:"reconciled,omitempty"` // 本轮状态对账动作（零动作不渲染不落键）
+	Reconciled      []ReconcileAction   `json:"reconciled,omitempty"`    // 本轮状态对账动作（零动作不渲染不落键）
+	VersionCheck    *VersionCheck       `json:"version_check,omitempty"` // 版本匹配检查（只读；基线取不到时为无法判定并带 error）
 }
 
 // SelectedInfo 是本轮选中（0 或 1）。

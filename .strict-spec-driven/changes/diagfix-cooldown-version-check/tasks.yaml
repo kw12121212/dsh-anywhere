@@ -1,0 +1,37 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: diagfix-cooldown-version-check
+sections:
+  Implementation:
+    cooldown-red-baseline-repro:
+      text: 冷却 bug 红基线复现（改动前）：在 tools/diagfix/cooldown_repro_test.go 用假时钟模拟同一 not-attempted / suggest-no-fix 结论连续多轮，断言 cooldown_days 天后可被重选、同结论 VerdictAt 不漂移、结论变化时重置、空 verdict_at 兜底写入。改动前实跑红：go test -run TestCooldown BEFORE_EXIT=1（『冷却已满 7 天仍未被重选：VerdictAt=2026-12-14T12:00:00Z 被每轮刷新，冷却永不届满』、『第 1 天同结论 VerdictAt 漂移』）；go test -run TestSuggestNoFix 同样红；TestEmptyVerdictAtIsBackfilled 修前即绿（防回归守卫）。
+      status: complete
+      command: cd tools/diagfix && go test -run 'TestCooldown|TestSuggestNoFix|TestEmptyVerdictAt' -count=1 -v .
+    fix-cooldown-verdict-at:
+      text: 修复 tools/diagfix/round.go updateClusterStates：VerdictAt 只在本轮写入的结论与上一轮 LastVerdict 不同、或 cs.VerdictAt 为空时刷新（比对实际写入 cs.LastVerdict 的值，含 not-attempted 保留分支）；不改 state 结构、triage.go 与 rules.json。修后 cooldown_repro_test.go 全部测试绿。
+      status: complete
+      command: (set -o pipefail; cd tools/diagfix && go test -run 'TestCooldown|TestSuggestNoFix|TestEmptyVerdictAt' -count=1 -v . | grep -E '^--- PASS:')
+    version-check-implementation:
+      text: 在 tools/diagfix 实现只读版本匹配检查：①readRepoBaselines(repo) 从 opts.Repo 源码解析四端基线常量（DsbotVersions.kt / hello.ts / DsbotVersions.swift / DsbotHello.cs），不硬编码；任一文件缺失或四处不一致返回明确 error。②runRound 装配层遇到该 error 不中断分诊主流程：版本检查结果标「无法判定」，原因写入 VersionCheck.Error，并在 stderr 告警与 report.md / summary-group.md / feishu-card.json / dry-run planJSON 中可见（既有 round_test.go 的 roundRepo 夹具不含基线文件，既有集成测试必须原样全绿）。③版本采集函数（可注入）：DSH 经 exec.LookPath("dsh") + EvalSymlinks 上溯 package.json 并校验包名 @deepseek-ai/dsh，兜底 ~/.nvm/current/lib/node_modules/@deepseek-ai/dsh/package.json；DS-Bot 读 ~/.dsh/profiles/web/node_modules/ds-bot/package.json；基于 os.UserHomeDir()，不硬编码用户名与 Node 版本号，读不到返回空串。④五态互斥完备比对（无法判定/完全一致/服务端更新/服务端更旧/混合偏离），语义化比较支持预发布段。⑤升级建议话术（仅非完全一致且非无法判定时，说清升哪边，混合偏离分别指出）。⑥结果挂进 Report 并渲染到 report.md 一节、summary-group.md 一行、feishu-card 一个 section，planJSON 的 --dry-run 同样输出；reconcile 与分诊不动。
+      status: complete
+      command: cd tools/diagfix && go build ./... && go vet ./...
+  Testing:
+    version-check-tests:
+      text: Go 测试覆盖版本匹配：五态各一条（含预发布段比较 0.2.2-rc.3 < 0.3.0-rc.1、一高一低的混合偏离）；readRepoBaselines 在四端任一处缺失或不一致时返回明确 error（TestReadRepoBaselines）；runRound 在 readRepoBaselines 报错时不中断、版本检查标「无法判定」且 Error 非空并出现在各输出；任一侧实际版本取不到时标「无法判定」且无升级建议；只有不匹配才有建议话术；feishu-card 为合法 JSON 且过 RedactText；--dry-run planJSON 含版本字段且不写 state。既有 round_test.go 集成测试原样全绿。并新增 scripts/dsbot-baseline-consistency.test.mts（Vitest）解析四处基线常量比对，不一致即红。
+      status: complete
+      command: (set -o pipefail; cd tools/diagfix && go test -run 'TestVersion|TestReadRepoBaselines|TestRenderVersion|TestPlanJSONVersion|TestRound' -count=1 -v . | grep -E '^--- PASS:') && (set -o pipefail; npx vitest run scripts/dsbot-baseline-consistency.test.mts --reporter=verbose | grep -E 'Tests +[0-9]+ passed')
+    diagfix-full-go-tests:
+      text: diagfix 全量 Go 测试无回归（原生退出码判定，不接管道）。
+      status: complete
+      command: cd tools/diagfix && go test -count=1 ./...
+  Verification:
+    cooldown-mutation-drill:
+      text: 冷却变异演练（在 /tmp 拷贝上做，不动 worktree）：①把 VerdictAt 刷新改回每轮无条件 → TestCooldown*/TestSuggestNoFix* 必须红；②去掉结论变化时的刷新（恒不刷新）→ TestCooldownResetsWhenVerdictChanges 必须红；③去掉空值兜底 → TestEmptyVerdictAtIsBackfilled 必须红。三处变异各贴真实输出与退出码后清理 /tmp。
+      status: complete
+      command: cd tools/diagfix && go test -run 'TestCooldown|TestSuggestNoFix|TestEmptyVerdictAt' -count=1 .
+    strict-verify-and-regression:
+      text: strict-spec-cli verify diagfix-cooldown-version-check（锚定 valid:true、remainingPending:0、openQuestionCount:0），并在最终提交上逐字跑 config.yaml 完整回归命令（独立取退出码，不靠管道吞码）。
+      status: pending
+      command: (set -o pipefail; strict-spec-cli verify diagfix-cooldown-version-check | grep -q '"valid":true')
