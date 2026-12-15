@@ -941,6 +941,13 @@ class NativeShellConnection(private val graph: AppGraph) :
         rejectedExecutionHandler = work.keepwriting.core.DROP_REJECTED_TASKS
     }
     private val feedGeneration = AtomicLong(0)
+    // 重连专用单线程（android-reconnect-deadends）：承载 NetworkReconnectCoordinator 的全部阻塞调用
+    // （探活 2 秒、隧道重建最长 65 秒），不占共享退避定时线程；scheduler 只负责到点把任务投到这里
+    private val reconnectWorker = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newSingleThreadExecutor { r -> Thread(r, "reconnect-worker").apply { isDaemon = true } },
+    )
+    /** 网络事件探测合并标记：已有一个探测任务在 reconnectWorker 上排队时，新事件只更新状态不重复投递。 */
+    private val probeQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // ---- 离线查看与不可达自动重连（offline-viewing / offline-auto-reconnect / android-network-reconnect）----
     /** 离线缓存策略（core）：读应答与团队列表写进本地库，不可达时回退与回填。 */
@@ -1071,12 +1078,37 @@ class NativeShellConnection(private val graph: AppGraph) :
         }
     }
 
+    /**
+     * 网络回调（回调线程）：状态立即按序生效、一个都不丢（applyNetworkState 不做 I/O）；
+     * 探测合并后投到 reconnectWorker。任务入口先清合并标记再探活，在途探测期间到达的新事件一定再触发一次探活。
+     * 探测走 onRetryTick（前台先按活跃网络刷新网卡快照再探活），不再调 onNetworkChanged，以免重复应用旧状态。
+     */
     private fun dispatchNetworkEvent(state: work.keepwriting.core.NetworkReconnectCoordinator.NetworkState) {
         if (stopped) return
+        reconnectCoordinator.applyNetworkState(state)
+        android.util.Log.i("DshReconnect", "event=network available=${state.available} networkId=${state.networkId} ifname=${state.ifname}")
+        offlineRetryGeneration.incrementAndGet() // 未到点的退避定时作废，由这次探测接管
+        if (!probeQueued.compareAndSet(false, true)) return
+        reconnectWorker.execute {
+            probeQueued.set(false)
+            if (stopped) return@execute
+            val generation = offlineRetryGeneration.incrementAndGet()
+            val result = reconnectCoordinator.onRetryTick()
+            handleReconnectStep(generation, result)
+        }
+    }
+
+    /**
+     * 发送触发的即时连接检查（android-reconnect-deadends）：离线入队成功、在线发送或补发遇网络失败时调用，
+     * 与手动重试同路径（重置退避并立即探活），失败则进入既有离线查看与退避循环。
+     */
+    private fun nudgeReconnect() {
+        if (stopped) return
         val generation = offlineRetryGeneration.incrementAndGet()
-        scheduler.execute {
+        android.util.Log.i("DshReconnect", "event=nudge source=send")
+        reconnectWorker.execute {
             if (stopped || offlineRetryGeneration.get() != generation) return@execute
-            val result = reconnectCoordinator.onNetworkChanged(state)
+            val result = reconnectCoordinator.onManualRetry()
             handleReconnectStep(generation, result)
         }
     }
@@ -1209,7 +1241,7 @@ class NativeShellConnection(private val graph: AppGraph) :
         executor.execute {
             machine.onForeground()
             // 无论进后台前是 ONLINE 还是 OFFLINE，回前台均刷新网卡快照并立即探活（android-network-reconnect）
-            scheduler.execute {
+            reconnectWorker.execute {
                 if (stopped || offlineRetryGeneration.get() != generation) return@execute
                 val result = reconnectCoordinator.onForeground()
                 handleReconnectStep(generation, result)
@@ -1612,6 +1644,7 @@ class NativeShellConnection(private val graph: AppGraph) :
         feedGeneration.incrementAndGet()
         offlineRetryGeneration.incrementAndGet()
         scheduler.shutdownNow()
+        reconnectWorker.shutdownNow()
         readExecutor.shutdownNow()
         slowExecutor.shutdownNow()
         uploadExecutor.shutdownNow()
@@ -1874,12 +1907,13 @@ class NativeShellConnection(private val graph: AppGraph) :
         if (!inForeground) return
         val delay = reconnectCoordinator.nextBackoffDelayMs()
         val generation = offlineRetryGeneration.incrementAndGet()
-        scheduler.schedule({ probeOffline(generation) }, delay, TimeUnit.MILLISECONDS)
+        scheduler.schedule({ reconnectWorker.execute { probeOffline(generation) } }, delay, TimeUnit.MILLISECONDS)
     }
 
     private fun handleReconnectStep(generation: Long, step: work.keepwriting.core.NetworkReconnectCoordinator.StepResult) {
         executor.execute {
             if (stopped || offlineRetryGeneration.get() != generation) return@execute
+            android.util.Log.i("DshReconnect", "event=step result=${step.javaClass.simpleName} delayMs=${(step as? work.keepwriting.core.NetworkReconnectCoordinator.StepResult.RetryScheduled)?.delayMs ?: 0} rebuilt=${(step as? work.keepwriting.core.NetworkReconnectCoordinator.StepResult.RetryScheduled)?.rebuilt ?: false} foreground=$inForeground")
             when (step) {
                 work.keepwriting.core.NetworkReconnectCoordinator.StepResult.Connected -> {
                     offlineReconnectActive = false
@@ -1902,17 +1936,26 @@ class NativeShellConnection(private val graph: AppGraph) :
                     }
                     if (inForeground) {
                         val nextGen = offlineRetryGeneration.incrementAndGet()
-                        scheduler.schedule({ probeOffline(nextGen) }, step.delayMs, TimeUnit.MILLISECONDS)
+                        scheduler.schedule({ reconnectWorker.execute { probeOffline(nextGen) } }, step.delayMs, TimeUnit.MILLISECONDS)
                     }
                 }
-                work.keepwriting.core.NetworkReconnectCoordinator.StepResult.WaitingNetwork,
+                work.keepwriting.core.NetworkReconnectCoordinator.StepResult.WaitingNetwork -> {
+                    // 前台等网络也续排下一次探活（不靠网络事件唤醒，回调丢失或次序错乱也不停摆）；后台不排
+                    offlineReconnectActive = true
+                    if (inForeground) {
+                        val delay = reconnectCoordinator.nextBackoffDelayMs()
+                        val nextGen = offlineRetryGeneration.incrementAndGet()
+                        android.util.Log.i("DshReconnect", "event=wait-network delayMs=$delay")
+                        scheduler.schedule({ reconnectWorker.execute { probeOffline(nextGen) } }, delay, TimeUnit.MILLISECONDS)
+                    }
+                }
                 work.keepwriting.core.NetworkReconnectCoordinator.StepResult.DeferredInBackground -> Unit
             }
         }
     }
 
     /**
-     * 到点的自动重连：在定时线程上经 NetworkReconnectCoordinator 执行探活与僵死重建（不占状态 executor），
+     * 到点的自动重连：在 reconnectWorker 上经 NetworkReconnectCoordinator 执行探活与僵死重建（不占状态 executor 与退避定时线程），
      * 结果回 executor 决定恢复连接或按抖动退避排下一次。探测只认排定它的代际，被取代的结果一律丢弃。
      */
     private fun probeOffline(generation: Long) {
