@@ -44,6 +44,7 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 |---|---|---|---|
 | `pixel-office-animation-clock` | 常驻低频动画时钟：状态帧轮播、格间平滑位移与完成打勾消退 | `electron-office-animation-clock` | 页面可见期间以 150 毫秒一拍的常驻动画时钟驱动状态帧轮播、格间平滑位移与完成打勾消退；没有任何可见动画需要推进时不重绘，窗口隐藏即停。Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-camera` | 镜头取景：楼层居中、进入房间推近、返回拉远、拖拽与滚轮平移、整数倍缩放 | `electron-office-camera` | 镜头是渲染层表现、不改场景计算；Android 像素办公室暂无对应镜头能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-pixel-font` | 像素页入库像素字体与按设备像素比换算的 12 设备像素整数倍字号 | `electron-office-pixel-font` | 字体为 Fusion Pixel 12px 比例模式 zh_hans，字号为 12 设备像素整数倍且按设备像素比换算 CSS 字号、缺字回退系统字体、OFL-1.1 许可证随包；本变更替代 pixel-office-assets 里 pixel-font「不入库像素字体」的决定；Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 
 ## windows-app
 
