@@ -51,7 +51,7 @@ sections:
         ③ 在 PixelShell.test.tsx 的「Shell > 动画时钟」describe 里新增至少 1 条用例，用例名含「总览下隐藏」（门按此 grep）。用例复现：mount()（默认在缩略总览，画布未挂载），用 machine 状态机按 tick 给场景（例如 done 委派未满，needsSceneTick 恒真）→ wait 320ms 断言 m.calls 已增长 → setVisibility('hidden') 后 wait 450ms 断言 m.calls 不再增长（允许已排队的最多 1 拍）→ setVisibility('visible') 后 wait 400ms 断言 m.calls.length 比隐藏结束时更大（时钟被续跑）。先在修复前加测试并跑一次看红（红结果写入 /tmp/dnr-anim/t6-before.log），再修复；修后该用例与全文件 24+ 条全过。
         ④ 既有用例「不再请求帧：窗口隐藏后时钟停止、不请求重绘；恢复可见补一拍并补画一帧」保持通过。改动的生产文件只有 PixelShell.tsx 与 PixelShell.test.tsx，其它文件不动。
         命令：本命令在修复前实跑 EXIT=1、零输出（首个失败子句是 grep 新用例计数 0）；868 字节、零分号，bash -n 0。修复后要输出 S6_OVERVIEW_HIDDEN_CASE_PRESENT、S6_SHELL_TESTS_PASS、S6_NO_FAILED、S6_TYPECHECK_EXIT=0、S6_SCENE_CORE_AND_GOLDEN_UNTOUCHED。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && mkdir -p /tmp/dnr-anim && test "$(grep -cE "^[[:space:]]+it\(.*(总览下隐藏|隐藏.*总览|总览.*隐藏)" src/renderer/pixel/PixelShell.test.tsx)" -ge 1 && echo S6_OVERVIEW_HIDDEN_CASE_PRESENT && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-anim/t6-shell.log 2>&1 && grep -E '^ +Tests +2[4-9] passed \(' /tmp/dnr-anim/t6-shell.log > /dev/null && echo S6_SHELL_TESTS_PASS && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-anim/t6-shell.log)" = 0 && echo S6_NO_FAILED && npm run typecheck > /tmp/dnr-anim/t6-typecheck.log 2>&1 && echo S6_TYPECHECK_EXIT=0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main/scene testdata/pixel-office | grep -v '^src/main/scene/draw-floor\.render\.test\.ts$' | wc -l)" = 0 && echo S6_SCENE_CORE_AND_GOLDEN_UNTOUCHED
   Testing:
     e2e-done-check-fades:
