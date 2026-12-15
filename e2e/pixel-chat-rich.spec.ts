@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
+import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 
 const PIXEL_URL = 'app://local/pixel.html'
@@ -154,6 +154,14 @@ async function openPixelChat(options: {
   }
 }
 
+// 在线连接状态收成顶栏状态灯后页面变矮，消息列表里的按钮要靠整页滚动才进视口；
+// xvfb 软件渲染下点击前的自动滚动量偏小时，滚动后的首个鼠标事件会丢失（点击落空）。
+// 点击前先显式滚入视口并等一帧让滚动落定，再执行原点击（design 决策 e2e-scroll-stabilization，不改断言与超时）。
+async function scrollIntoViewAndSettle(page: Page, target: Locator): Promise<void> {
+  await target.scrollIntoViewIfNeeded()
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())))
+}
+
 test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协议字段）', () => {
   let session: SessionHandle
 
@@ -180,15 +188,19 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协
   test('② 工具步骤折叠（含 aria-expanded 状态切换）', async () => {
     const toggle = session.page.getByTestId('rich-tools-toggle').first()
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    await scrollIntoViewAndSettle(session.page, toggle)
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'true')
     await expect(session.page.getByTestId('rich-tool-steps')).toContainText('echo ok')
+    await scrollIntoViewAndSettle(session.page, toggle)
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-expanded', 'false')
   })
 
   test('③ 图片缩略图经 image 端点放大 + 主进程 /api/file 仅查询串 302→200 与跨源/413 防护', async () => {
-    await session.page.getByTestId('chat-load-image-btn').first().click()
+    const loadImageButton = session.page.getByTestId('chat-load-image-btn').first()
+    await scrollIntoViewAndSettle(session.page, loadImageButton)
+    await loadImageButton.click()
     const thumb = session.page.getByTestId('rich-img-thumb').first()
     await expect(thumb).toBeVisible()
     const imgReq = session.fake.apiRequests.find((r) => r.endpoint === 'image')
@@ -217,7 +229,9 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协
   })
 
   test('④ 512 KiB 文件真实分块下载（经 file-download 端点拉取 2 块）', async () => {
-    await session.page.getByTestId('chat-file-download-btn').first().click()
+    const downloadButton = session.page.getByTestId('chat-file-download-btn').first()
+    await scrollIntoViewAndSettle(session.page, downloadButton)
+    await downloadButton.click()
     await expect(session.page.getByTestId('chat-download-status')).toContainText('report.bin: 614400B (2)')
     const dlCalls = session.fake.apiRequests.filter((r) => r.endpoint === 'file-download')
     expect(dlCalls.length).toBeGreaterThanOrEqual(2)
@@ -269,7 +283,9 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协
     const card = session.page.getByTestId('btw-card').first()
     await expect(card).toBeVisible()
     await expect(card).toContainText('Quick Q')
-    await session.page.getByTestId('btw-delete-btn').first().click()
+    const btwDeleteButton = session.page.getByTestId('btw-delete-btn').first()
+    await scrollIntoViewAndSettle(session.page, btwDeleteButton)
+    await btwDeleteButton.click()
     await expect(session.page.getByTestId('btw-card')).toHaveCount(0)
     expect(session.fake.apiRequests.some((r) => r.endpoint === 'btw-delete')).toBe(true)
   })
