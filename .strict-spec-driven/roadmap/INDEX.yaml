@@ -3,38 +3,6 @@ schema_version: 2
 artifact_type: roadmap_index
 schema_file: ../schemas/roadmap-index.yaml
 milestones:
-  pixel-office-assets:
-    title: 像素办公室：像素资源、场景规格与 golden 夹具
-    path: roadmap/milestones/pixel-office-assets.yaml
-    status: complete
-  windows-pixel-office:
-    title: Windows 原生：像素办公室（已中止并下线，改由 Electron 承接）
-    path: roadmap/milestones/windows-pixel-office.yaml
-    status: complete
-  electron-office-foundation:
-    title: Electron 像素版（DSH Office）：规范改向、连接与场景
-    path: roadmap/milestones/electron-office-foundation.yaml
-    status: complete
-  electron-office-chat:
-    title: Electron 像素版（DSH Office）：聊天、看板、审批与离线
-    path: roadmap/milestones/electron-office-chat.yaml
-    status: complete
-  electron-office-manage:
-    title: Electron 像素版（DSH Office）：管理与设置
-    path: roadmap/milestones/electron-office-manage.yaml
-    status: complete
-  electron-office-release:
-    title: Electron 像素版（DSH Office）：身份切换与三平台发布
-    path: roadmap/milestones/electron-office-release.yaml
-    status: complete
-  electron-office-remediation:
-    title: Electron 像素版（DSH Office）：纠偏补齐与真切换验收
-    path: roadmap/milestones/electron-office-remediation.yaml
-    status: complete
-  android-pixel-office:
-    title: Android：像素办公室
-    path: roadmap/milestones/android-pixel-office.yaml
-    status: complete
   electron-office-scene-alive:
     title: Electron 像素版（DSH Office）游戏化一：场景活起来——家具、动画时钟、镜头、气泡、可点场景、像素字体与外壳、音效
     path: roadmap/milestones/electron-office-scene-alive.yaml
