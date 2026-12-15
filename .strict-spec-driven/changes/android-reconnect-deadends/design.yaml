@@ -10,8 +10,8 @@ decisions:
     decision: 'networkAvailable 改为按活跃网络表 LinkedHashMap<String, NetworkState> 判定：onNetworkChanged 中 available=true 时把 state.networkId→state 放入、available=false 时移除；集合非空即网络可用；首次收到事件前保持默认 true；lastNetwork 始终取 activeNetworks.values.lastOrNull() ?: state.copy(available = false, ifname = "")，确保仍有活跃网络时绝不把 available=false / ifname="" 传给 refreshNetworkFacts（避免向 Go 隧道误发 setDefaultRouteIfname("")）'
     rationale: 当前把每个事件当权威，旧网络的 onLost 晚到会把 networkAvailable 永久置假；按 id 表判定与回调到达次序无关，无需在 core 引入 Android API，且用现有 API 即可写红基线。若直接覆盖 lastNetwork，旧网络 onLost 会把活蜂窝网的默认路由清成空串，因此在仍有活跃网络时以活跃表最后一项为准。
   foreground-retries-never-gated:
-    decision: onRetryTick、onForeground、onManualRetry 不再因缓存 networkAvailable 早退 WaitingNetwork，前台一律实际探活；移除后集合仍非空的 onNetworkChanged 也照常探活；onNetworkChanged 在集合为空时仍返回 WaitingNetwork 以保持既有仿真测试语义；handleReconnectStep 对前台 WaitingNetwork 也续排：置 offlineReconnectActive = true，用 reconnectCoordinator.nextBackoffDelayMs() 取延迟，按与 RetryScheduled 相同的递增代际 + scheduler.schedule 路径续排，后台不排
-    rationale: 前台重试循环靠事件唤醒，回调丢失或次序错乱就会永久停摆；探测才是当前可达性的真相，缓存标记不应作为跳过错。WaitingNetwork 没有 delayMs，延迟只能取自协调器的退避（nextBackoffDelayMs 会推进计数并返回带抖动延迟），且要让外壳把它当重连中的离线状态处理。保持 WaitingNetwork 返回值让既有 flap 测试无需改写。
+    decision: onRetryTick、onForeground、onManualRetry 不再因缓存 networkAvailable 早退 WaitingNetwork，前台一律先 maybeRefreshFacts(currentNetworkLocked()) 再 probeAndHandle（onRetryTick 的这一步由 core-retry-tick-refreshes-facts 落地并加红基线）；移除后集合仍非空的 onNetworkChanged 也照常探活；onNetworkChanged 在集合为空时仍返回 WaitingNetwork 以保持既有仿真测试语义；handleReconnectStep 对前台 WaitingNetwork 也续排：置 offlineReconnectActive = true，用 reconnectCoordinator.nextBackoffDelayMs() 取延迟，按与 RetryScheduled 相同的递增代际 + scheduler.schedule 路径续排，后台不排
+    rationale: 前台重试循环靠事件唤醒，回调丢失或次序错乱就会永久停摆；探测才是当前可达性的真相，缓存标记不应作为跳过错。WaitingNetwork 没有 delayMs，延迟只能取自协调器的退避（nextBackoffDelayMs 会推进计数并返回带抖动延迟），且要让外壳把它当重连中的离线状态处理。保持 WaitingNetwork 返回值让既有 flap 测试无需改写。T2 文本已写「前台一律 maybeRefreshFacts + probeAndHandle」，onRetryTick 漏刷新会让 T3 的网络事件探测任务在切网时刷新不到 Go 隧道，故单立任务补齐。
   state-events-never-dropped:
     decision: NativeShell.dispatchNetworkEvent 在回调线程立即调用 reconnectCoordinator.applyNetworkState(state)（状态全部生效、顺序应用），不再按 offlineRetryGeneration 丢弃状态；只对探测请求做合并，合并后的探测投到 reconnect-worker
     rationale: 代际丢弃本为探测去抖动，却连状态一起丢，造成 onAvailable(新) 被 onLost(旧) 覆盖；把状态应用与探测执行解耦即可既保留去抖动又不丢状态。
@@ -36,6 +36,9 @@ decisions:
   probe-coalescing-atomic-flag:
     decision: NativeShell 探测合并用 AtomicBoolean probeQueued：网络回调在回调线程先 reconnectCoordinator.applyNetworkState(state)，随后仅当 probeQueued.compareAndSet(false, true) 成功时向 reconnectWorker 投递探测任务；任务入口先 probeQueued.set(false) 再执行 coordinator.onRetryTick() 与 handleReconnectStep，保证在途探测（2s 探活或最长 65s 重建）期间新到的网络事件一定再触发一次探活
     rationale: 合并探测去抖动不能丢唤醒：若实现成「有在途探测就丢弃新事件」，在旧探测超时或重建期间到达的新网络将失去立即探活，恢复延迟不可接受。
+  event-probe-via-retry-tick:
+    decision: 外壳网络事件的合并探测任务调用 coordinator.onRetryTick()（前台先按当前活跃网络刷新网卡快照再探活），不调用 onNetworkChanged（会再次应用状态，旧 onLost 回放有把已恢复网络删掉的风险）；onRetryTick 负责刷新 facts 后，T3 无需另加 onNetworkSettled 之类的新公开方法，onNetworkChanged 保留给既有测试与直接调用方
+    rationale: 方案 A（新增 onNetworkSettled）引入额外公开 API 与测试面；方案 B（探测任务重放 latest state）有旧事件回退竞态；方案 C（按原 T3 不刷新 facts）会让 tailnet 切网时 Go 隧道默认路由不更新、重现 d971 切网僵死。选在 onRetryTick 内补 maybeRefreshFacts：与 T2 文本一致、不增 API、不重放状态，旧 onLost 回放风险为零。
 alternatives:
   - option: 每次探测时向系统查询 ConnectivityManager.activeNetwork 判定有无网络
     reason: 需把 Android API 注入 core 或让 core 依赖 android.*，破坏纯 JVM 可测约束；按活跃网络 id 集合判定同样与事件次序无关且用现有 API 可测。

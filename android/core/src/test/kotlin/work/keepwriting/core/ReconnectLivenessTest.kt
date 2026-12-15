@@ -138,4 +138,36 @@ class ReconnectLivenessTest {
             "仍有活跃网络时，refreshNetworkFacts 不得收到 available=false / ifname 为空（否则会清空 Go 隧道的默认路由）",
         )
     }
+
+    @Test
+    fun retryTickRefreshesNetworkFactsForCurrentNetwork() {
+        val refreshed = mutableListOf<Pair<Boolean, String>>()
+        val tunnel = object : NetworkReconnectCoordinator.TunnelController {
+            override fun snapshot() = NetworkReconnectCoordinator.TunnelSnapshot(
+                NetworkReconnectCoordinator.TunnelPhase.CONNECTED,
+                "127.0.0.1:41234",
+            )
+
+            override fun refreshNetworkFacts(state: NetworkReconnectCoordinator.NetworkState) {
+                refreshed += state.available to state.ifname
+            }
+
+            override fun rebuildIfStale(): Boolean = false
+        }
+        val coordinator = NetworkReconnectCoordinator(
+            tunnel = tunnel,
+            probeDialer = { NetworkReconnectCoordinator.ProbeOutcome.Success },
+            clock = { 100_000L },
+            jitter = { 0.0 },
+            isTailnetTarget = { true },
+        )
+        // 外壳的网络事件探测任务：先按序应用状态，再由合并后的探测任务调用 onRetryTick 探活
+        coordinator.applyNetworkState(NetworkReconnectCoordinator.NetworkState(true, "cell-1", "rmnet0"))
+        assertEquals(NetworkReconnectCoordinator.StepResult.Connected, coordinator.onRetryTick())
+        assertEquals(
+            listOf(true to "rmnet0"),
+            refreshed,
+            "网络事件的探测任务经 onRetryTick 探活前，必须先按当前活跃网络刷新网卡快照（否则 Go 隧道不知道切换后的网络）",
+        )
+    }
 }
