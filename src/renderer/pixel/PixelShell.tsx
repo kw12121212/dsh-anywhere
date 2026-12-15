@@ -270,6 +270,8 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   const transitionRef = useRef<{ raf: number; from: FramingRect; to: FramingRect; startedAt: number } | null>(null)
   const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null)
   const pinchAccRef = useRef(0)
+  /** 上次按视口算出的适配倍数（进入新目标、过渡结束、重新取景时更新）：视口尺寸变化时据此区分「用户放大过」与「停在适配倍数」。 */
+  const fitScaleRef = useRef<number | null>(null)
   /** 量取视口：stage 的 CSS 尺寸与物理像素尺寸（与 canvas-painter 同口径，非整数 DPR 不出现小数宽高）。 */
   const measureView = (stage: Element | null = canvasRef.current?.parentElement ?? null): { cssW: number; cssH: number; dpr: number; viewW: number; viewH: number } => {
     const box = stage?.getBoundingClientRect()
@@ -287,7 +289,9 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   /** 目标取景的最终帧：按当前视口适配、居中并钳在目标边界内。 */
   const settleFrame = (rect: FramingRect): CameraFrame => {
     const { viewW, viewH } = measureView()
-    return clampFrame(fitFrame(rect, viewW, viewH), rect, viewW, viewH, fitScale(rect, viewW, viewH))
+    const fit = fitScale(rect, viewW, viewH)
+    fitScaleRef.current = fit
+    return clampFrame(fitFrame(rect, viewW, viewH), rect, viewW, viewH, fit)
   }
   const cancelTransition = (): void => {
     const t = transitionRef.current
@@ -316,7 +320,9 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
       const view = measureView()
       if (linear >= 1) {
         transitionRef.current = null
-        cameraRef.current = clampFrame(fitFrame(t.to, view.viewW, view.viewH), t.to, view.viewW, view.viewH, fitScale(t.to, view.viewW, view.viewH))
+        const fit = fitScale(t.to, view.viewW, view.viewH)
+        fitScaleRef.current = fit
+        cameraRef.current = clampFrame(fitFrame(t.to, view.viewW, view.viewH), t.to, view.viewW, view.viewH, fit)
       } else {
         cameraRef.current = transitionFrame(t.from, t.to, eased, view.viewW, view.viewH)
         t.raf = requestAnimationFrame(tick)
@@ -340,14 +346,22 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
     }
     lastRectRef.current = { floorId, rect: target.rect }
   }
-  /** 空闲态视口尺寸变化：按新视口重算适配倍数（不低于当前倍数）并重新居中或钳制。 */
+  /** 空闲态视口尺寸变化：按新视口重算适配倍数并重新居中或钳制。用户没有放大过（当前倍数不高于上次按视口算出的适配倍数，
+  *  含 Ctrl 滚轮缩回适配倍数）时跟到新视口的适配倍数——窗口放大时升、缩小时降；用户放大过时保留用户的倍数（不低于新适配倍数）
+  *  只重新钳制。 */
   const refitCamera = (): void => {
     const target = cameraTargetRef.current
     const frame = cameraRef.current
     if (target === null || frame === null) return
     const { viewW, viewH } = measureView()
-    const minScale = fitScale(target.rect, viewW, viewH)
-    cameraRef.current = clampFrame({ x: frame.x, y: frame.y, scale: Math.max(minScale, frame.scale) }, target.rect, viewW, viewH, minScale)
+    const fit = fitScale(target.rect, viewW, viewH)
+    const zoomedByUser = frame.scale > (fitScaleRef.current ?? frame.scale)
+    fitScaleRef.current = fit
+    if (!zoomedByUser) {
+      cameraRef.current = clampFrame(fitFrame(target.rect, viewW, viewH), target.rect, viewW, viewH, fit)
+      return
+    }
+    cameraRef.current = clampFrame({ x: frame.x, y: frame.y, scale: Math.max(fit, frame.scale) }, target.rect, viewW, viewH, fit)
   }
   /** 平移与缩放的尺标：按当前视图目标取（楼层=整层、房间=房间包围盒），倍数范围 [适配倍数, MAX_SCALE]。 */
   const cameraRuler = (): { bounds: FramingRect; viewW: number; viewH: number; minScale: number; dpr: number } => {
@@ -417,6 +431,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
     cameraRef.current = null
     cameraTargetRef.current = null
     lastRectRef.current = null
+    fitScaleRef.current = null
   }, [nav.level])
   useEffect(() => () => cancelTransition(), [])
   // 画布交互只绑在 floor-canvas 上（拖拽平移、滚轮平移、Ctrl/Meta + 滚轮缩放）；卸载或离开视图（画布卸载）时移除。

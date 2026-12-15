@@ -608,6 +608,13 @@ describe('Shell > 镜头', () => {
   const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
   const views = (): Viewport[] => draws().map((d) => d.view)
   const lastView = (): Viewport => views()[views().length - 1]
+  /** 视口在源像素坐标里覆盖的矩形（scrollX/scrollY 为视口左上角的世界源像素 × scale，可为负）。 */
+  const worldOf = (view: Viewport): { left: number; top: number; right: number; bottom: number } => ({
+    left: view.scrollX / view.scale,
+    top: view.scrollY / view.scale,
+    right: (view.scrollX + view.width) / view.scale,
+    bottom: (view.scrollY + view.height) / view.scale
+  })
   const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
   /** 楼层替身：20×12 格（320×192 源像素）配一间房；大楼层 100×40 格（1600×640）在 1280×720 下放得下高、放不下宽，可沿 X 平移。 */
   function useCameraScene(floor: { width: number; height: number; rooms?: unknown[] }, botsByTick: (tick: number) => Bot[] = () => []): void {
@@ -798,6 +805,69 @@ describe('Shell > 镜头', () => {
     window.dispatchEvent(new Event('resize'))
     await wait(60)
     expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 5, scrollX: -160, scrollY: -60 })
+  })
+
+  it('缩小窗口：房间视图下把 stage 从 1280×720 缩到 640×360，倍数降到新适配倍数并按新视口居中，房间与上方留白不被裁', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -208, scrollY: -120 })
+    stageSize(640, 360)
+    window.dispatchEvent(new Event('resize'))
+    await wait(60)
+    // 没有放大过（6 = 旧适配倍数）：跟到新视口的适配倍数 min(8, 3) = 3，居中后 scrollX = −104、scrollY = −60
+    expect(lastView()).toEqual({ width: 640, height: 360, scale: 3, scrollX: -104, scrollY: -60 })
+    const world = worldOf(lastView())
+    expect(world.left).toBeLessThanOrEqual(32) // 房间左缘
+    expect(world.right).toBeGreaterThanOrEqual(112) // 房间右缘
+    expect(world.top).toBeLessThanOrEqual(-16) // 上方 32 源像素留白（状态图标）
+    expect(world.bottom).toBeGreaterThanOrEqual(96) // 房间底缘
+  })
+
+  it('缩小窗口：楼层视图下把 stage 从 1280×720 缩到 640×360，倍数降到新适配倍数且整层仍居中（不停在旧倍数被裁）', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    await backToFloor(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+    stageSize(640, 360)
+    window.dispatchEvent(new Event('resize'))
+    await wait(60)
+    // 整层 320×192 源像素：新适配倍数 min(2, 1) = 1，居中后两侧各留 160、上下各留 84
+    expect(lastView()).toEqual({ width: 640, height: 360, scale: 1, scrollX: -160, scrollY: -84 })
+    const world = worldOf(lastView())
+    expect(world.left).toBe(-160) // 视口左缘在世界 x = −160：整层（0..320）左侧留白 160、右侧留白 480 − 320 = 160
+    expect(world.top).toBe(-84) // 整层（0..192）上方留白 84、下方留白 276 − 192 = 84
+    expect(world.right).toBe(480)
+    expect(world.bottom).toBe(276)
+  })
+
+  it('缩小窗口：用户放大过再缩小窗口时保留用户倍数并重新钳制（不回落到新适配倍数）', async () => {
+    useCameraScene({ width: 100, height: 40, rooms: [ROOM] }) // 1600×640 源像素：适配倍数 1，可平移可放大
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    await backToFloor(host)
+    const canvas = canvasOf(host)
+    wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 })
+    wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 }) // 中心锚点放大两步：3 倍
+    await wait(60)
+    expect(lastView().scale).toBe(3)
+    wheel(canvas, { deltaX: 4000, deltaY: 4000 }) // 平移到楼层右下角：3 倍下 scrollX 上限 3520、scrollY 上限 1200
+    await wait(60)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: 3520, scrollY: 1200 })
+    stageSize(640, 360)
+    window.dispatchEvent(new Event('resize'))
+    await wait(60)
+    // 放大过（3 > 上次适配倍数 1）：保留 3 倍，世界位置不动（缩小后可平移范围更宽，钳制不改位置）
+    expect(lastView()).toEqual({ width: 640, height: 360, scale: 3, scrollX: 3520, scrollY: 1200 })
+    stageSize(1920, 1080)
+    window.dispatchEvent(new Event('resize'))
+    await wait(60)
+    // 窗口放大：仍保留 3 倍（新适配倍数 1），但按新视口重新钳制到楼层边界内
+    expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 3, scrollX: 2880, scrollY: 840 })
   })
 
   it('取景：团队偏好 motion 为 quiet 时导航目标改变不播过渡、直接切到目标取景（没有中间过渡帧）', async () => {
