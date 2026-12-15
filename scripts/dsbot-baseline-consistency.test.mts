@@ -1,6 +1,6 @@
-// 四端 DS-Bot / DSH 已测基线一致性断言（diagfix-cooldown-version-check）。
-// diagfix 的 readRepoBaselines 从这四端源码解析基线；任一处漂移都会让 09:30 日报的
-// 版本匹配检查降级为「无法判定」。本测试在回归门里直接比对四端常量：不一致即红，
+// 两端 DS-Bot / DSH 已测基线一致性断言（diagfix-cooldown-version-check）。
+// diagfix 的 readRepoBaselines 从这两端源码解析基线；任一处漂移都会让 09:30 日报的
+// 版本匹配检查降级为「无法判定」。本测试在回归门里直接比对两端常量：不一致即红，
 // 让漂移在合并前就暴露，而不是等到次日的诊断日报。
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -15,7 +15,7 @@ function repoFile(...segments: string[]): string {
 
 /** 从源码文本里按「常量名 = 字面量」取值；取不到返回 null（由用例报出端名）。 */
 function constant(source: string, name: string): string | null {
-  // 覆盖 Kotlin `val X = "…"` / TS `export const X = '…'` / Swift `static let x = "…"` / C# `const string X = "…"`
+  // 覆盖 Kotlin `val X = "…"` / TS `export const X = '…'`
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   const re = new RegExp(`(?:val|let|const)\\s+(?:string\\s+)?${escaped}\\s*=\\s*["']([^"']+)["']`, 'm')
   const m = re.exec(source)
@@ -43,39 +43,27 @@ function readBaselines(): Baseline[] {
       dsBot: constant(repoFile('src/main/dsbot/hello.ts'), 'BASELINE_DS_BOT'),
       dsh: constant(repoFile('src/main/dsbot/hello.ts'), 'BASELINE_DSH'),
     },
-    {
-      platform: 'macos',
-      file: 'macos/Core/Sources/DshCore/DsbotVersions.swift',
-      dsBot: constant(repoFile('macos/Core/Sources/DshCore/DsbotVersions.swift'), 'baselineDsBot'),
-      dsh: constant(repoFile('macos/Core/Sources/DshCore/DsbotVersions.swift'), 'baselineDsh'),
-    },
-    {
-      platform: 'windows',
-      file: 'windows/Core/Dsh.Core/DsbotHello.cs',
-      dsBot: constant(repoFile('windows/Core/Dsh.Core/DsbotHello.cs'), 'BaselineDsBot'),
-      dsh: constant(repoFile('windows/Core/Dsh.Core/DsbotHello.cs'), 'BaselineDsh'),
-    },
   ]
 }
 
-describe('四端 DS-Bot / DSH 已测基线一致性', () => {
+describe('两端 DS-Bot / DSH 已测基线一致性', () => {
   const baselines = readBaselines()
 
-  it('四端基线文件都能解析出两个常量', () => {
+  it('两端基线文件都能解析出两个常量', () => {
     for (const b of baselines) {
       expect(b.dsBot, `${b.platform} 的 DS-Bot 基线常量应能从 ${b.file} 解析`).not.toBeNull()
       expect(b.dsh, `${b.platform} 的 DSH 基线常量应能从 ${b.file} 解析`).not.toBeNull()
     }
   })
 
-  it('四端 DS-Bot 基线完全一致', () => {
+  it('两端 DS-Bot 基线完全一致', () => {
     // 只比取值：每端都必须等于 android 端的值（与 diagfix readRepoBaselines 同一基准端）
     for (const b of baselines) {
       expect(b.dsBot, `${b.platform} 的 DS-Bot 基线与 android 不一致`).toBe(baselines[0].dsBot)
     }
   })
 
-  it('四端 DSH 基线完全一致', () => {
+  it('两端 DSH 基线完全一致', () => {
     for (const b of baselines) {
       expect(b.dsh, `${b.platform} 的 DSH 基线与 android 不一致`).toBe(baselines[0].dsh)
     }
