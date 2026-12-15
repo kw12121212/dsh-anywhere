@@ -1,0 +1,60 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: electron-pixel-camera
+  title: 像素办公室的镜头取景：楼层居中、进入房间推近与拖拽滚轮平移缩放
+area: electron
+status: draft
+actors:
+  - name: 用户
+    role: 在楼层视图与房间内部观看场景并用拖拽与滚轮操作镜头
+  - name: Bot
+    role: 在场景里按数据走动与切换状态
+preconditions:
+  - 像素办公室在线并显示楼层视图或房间内部
+  - 窗口可见
+main_flow:
+  floor-framed:
+    action: 用户进入楼层视图，整层按整数倍缩放并居中显示
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-camera
+  enter-room-zoom:
+    action: 用户进入一个房间，镜头推近到该房间的包围盒并留出状态图标与小人的高度，房间内部占满主区域
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-camera
+  pan-zoom:
+    action: 用户在楼层视图或房间内部拖拽、滚轮平移或按住 Ctrl 或 Meta 滚动滚轮缩放，画面在目标边界内平移并按整数倍缩放
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-camera
+  back-zoom-out:
+    action: 用户返回楼层视图或总览，镜头拉远回整层取景或关闭画布
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-camera
+  data-updates-no-replay:
+    action: 场景数据更新与动画节拍推进期间，镜头不重播过渡，场景纯逻辑与 golden 不变
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-camera
+exception_flows:
+  reduced-or-quiet:
+    trigger: 系统开启减少动态效果，或团队偏好 motion 为 quiet
+    steps:
+      snap:
+        action: 不播放镜头过渡，直接切到目标取景并补一次重绘
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-a11y-minimal
+          - spec_id: pixel-office
+            requirement_id: pixel-office-camera
+  unknown-room:
+    trigger: 进入的 roomId 不在当前楼层的房间包围盒里
+    steps:
+      floor-fallback:
+        action: 镜头退化为整层取景，不抛错
+        no_coverage_reason: 异常输入退化到整层取景属实现稳健性，规格不单列要求

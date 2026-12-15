@@ -1,0 +1,44 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-pixel-font
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 入库 Fusion Pixel 12px 比例模式 zh_hans woff2 字体与 OFL-1.1 许可证到 assets/pixel/fonts，经软链与 vite publicDir 带入 out/renderer/pixel/fonts 并随 electron-builder 安装包分发
+    - 像素页以 @font-face 加载入库字体并替换字体栈，全部可见文字（含表单控件）使用像素字体，缺字回退系统字体
+    - '关闭像素页的字体合成粗体（font-synthesis: none），避免像素字形被合成加粗模糊，既有的双线边框等粗体替代线索保留'
+    - 新增规格需求 pixel-office-pixel-font 与场景 electron-pixel-font，更新设计文档 §16 与处置表登记，记录字体体积与安装包体积证据
+    - 像素页字号统一为 12 设备像素的整数倍：倍数 N=max(1, round(设备像素比)) 随设备像素比取整，正文 12N 设备像素、标题 2 倍档 24N 设备像素，按 devicePixelRatio 换算 CSS 字号（12N/dpr 与 24N/dpr）并在窗口尺寸或缩放变化时更新，确保 DPR 1/1.25/1.5/2 下正文 CSS 12/9.6/16/12 px 清晰
+  why:
+    - 设计文档 §16 原决定「不入库像素字体」已被需求方 2026-12-14 重新检索后的选型拍板取代（Fusion Pixel 12px 比例模式 zh_hans）；像素页当前字体栈是 system-ui，与里程碑验收要求（所有可见文案使用入库像素字体、DPR 1/1.25/1.5/2 清晰、English 无未本地化中文）不符
+    - 非整数设备像素比下按固定 CSS 字号渲染会让 12 像素网格字体被缩放插值模糊，需要按 devicePixelRatio 换算 CSS 字号使设备像素落在 12 的整数倍
+    - 老板 2026-12-15 拍板 B：倍数随设备像素比取整 N=max(1, round(dpr))，字号取 12N 设备像素，避免高 DPI 屏上正文固定 12 设备像素显得过小
+scope:
+  in:
+    - 入库 Fusion Pixel 12px 比例模式 zh_hans woff2（2026.11.10，958664 字节，sha256 36af87a9bfee40173d7eff551558f02258a98304b1ec74dab4773e9931682fc7）与 OFL-1.1 许可证（OFL.txt 及 LICENSES/ark-pixel、cubic-11、galmuri）到 assets/pixel/fonts，并写 fonts.json 登记字体族、文件、哈希、字节数、来源与许可
+    - src/renderer/public/pixel/fonts 下软链指向唯一来源，vite publicDir 拷入 out/renderer/pixel/fonts，安装包随 out/** 分发
+    - pixel.css 用 @font-face 声明字体族 Fusion Pixel 12px Prop zh-Hans，字体栈为入库字体后接原系统字体；input、textarea、select 继承字体与字号；全部 font-size 改为 12 设备像素整数倍档位
+    - 新增单元测试验证字体文件、许可证、哈希与 fonts.json、字号换算（DPR 1/1.25/1.5/2 下 CSS 字号乘 DPR 恰为 12 的整数倍）与 pixel.css 无 rem 字号残留；新增 e2e 在 zh 与 en 两语言、DPR 1/1.25/1.5/2 下验证 computed font-family、字体加载、字号为 12 整数倍、文本截图像素为前景与背景两色、缺字仍可见、语义色对比度不低于 4.5，并入库 8 张截图证据
+    - 记录字体资产体积与 Linux 安装包（AppImage 与 deb）体积变化证据
+    - 设计文档 §16 改写字体决定并补修订记录；处置表新增行 pixel-office-pixel-font，注明替代 pixel-office-assets 的 pixel-font 决定
+    - 登记 Android 像素办公室能力缺口：Android 像素办公室尚未入库像素字体，也没有按设备像素比换算的整数倍像素字号，由里程碑 android-pixel-parity 对齐；本变更不改 android/
+    - 测试分层：渲染层 src/renderer/pixel/font-scale.test.ts 保持零 node 依赖的纯逻辑测试；涉及 node:fs 与 node:crypto 的字体资产、许可证、fonts.json 与 pixel.css 断言放根 tsconfig 覆盖的 src/main/pixel-font-assets.test.ts
+    - 为让 12 像素档代表文本在四档设备像素比下起点落在整数设备像素，把 .pixel-overview__cell 横向内边距由 0.6rem 改为 0.75rem（纵向不变，是既有布局间距的唯一例外，单列 font-grid-alignment 任务）
+    - 新增纯逻辑字号换算模块按 devicePixelRatio 与倍数 N=max(1, round(devicePixelRatio)) 计算 CSS 字号单位（12N/dpr px）：正文、标签、按钮与表单控件为 12N 设备像素（1 倍档），总览与面板标题及连接状态主标题为 2 倍档 24N 设备像素；window resize 与设备像素比变化时更新 CSS 变量
+  out:
+    - 不做字体子集化，不引入新的依赖或构建工具，不改 package-lock.json（实测 woff2 958664 字节可接受，保留 zh_hans 全量覆盖）
+    - 不改 android/、src/preload/pixel.ts、testdata/pixel-office/ 夹具与 expected 快照、src/main/scene 场景纯逻辑与 golden、assets/pixel/generated 既有图集产物
+    - 不改 pixel-office 既有任何 MUST 原文；不新增像素页界面文案；不改布局结构与配色；不做 HUD 跟随主题、像素图标按钮与面板皮肤（属 electron-office-hud-skin）
+    - 不改经典界面 index.html 与 style.css、设置窗口、tools/diagserve/、.github/workflows/；不碰 main、tag 与发布
+    - 不做全页横向间距重排：其它横向 rem 内边距可能让部分文本起点落在小数设备像素，记录为后续，不在本变更扩大范围
+unchanged_behavior:
+  - 场景纯逻辑、黄金快照与像素图集资源不变；既有渲染、相机、动画时钟、导航与聊天面板行为不变
+  - 像素页所有文字仍是 DOM 文本，读屏与可读名称不受影响；English 模式可见文案无未本地化中文；HUD 与面板语义色对比度保持不低于 4.5:1；forced-colors 与减少动态效果规则不变
+  - 既有测试与完整回归保持通过；字体文件缺失时页面不崩溃并按系统字体回退显示
+roadmap:
+  milestone: electron-office-scene-alive
+  planned_change: electron-office-pixel-font

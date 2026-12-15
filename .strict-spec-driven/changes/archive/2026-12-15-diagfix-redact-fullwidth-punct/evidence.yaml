@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: diagfix-redact-fullwidth-punct
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  exit_status: 0
+  started_at: '2026-12-15T07:02:10.641Z'
+  finished_at: '2026-12-15T07:04:56.517Z'
+  log_path: .strict-spec-driven/.runtime/evidence/diagfix-redact-fullwidth-punct.log
+  fingerprint:
+    method: git-worktree
+    digest: sha256:5d32a309f05f74596a0dce4004c0959674f12dcf75de86f0339796d8cd7f9f88
+    excludes:
+      - .strict-spec-driven/
+      - ARCHITECTURE.md
+      - DESIGN.md

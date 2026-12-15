@@ -51,6 +51,16 @@ class RoomChatController(
      * 缺省为 null——离线时不排队，行为同以前。
      */
     private val sendQueue: work.keepwriting.core.SendQueue.Access? = null,
+    /**
+     * 发送触发重连（android-reconnect-deadends）：离线入队成功（落盘回调 ok == true）时触发，外壳据此立即做一次连接检查。
+     * 缺省为 null——不触发，行为同以前。
+     */
+    private val onOfflineQueued: (() -> Unit)? = null,
+    /**
+     * 发送触发重连（android-reconnect-deadends）：在线发送请求因网络失败（DsbotApi Reason.NETWORK 或 mux 的 "gateway/closed"）时触发；
+     * 401/403 等非网络失败不触发。缺省为 null——不触发，行为同以前。
+     */
+    private val onSendNetworkFailure: (() -> Unit)? = null,
 ) {
     data class Row(val key: Long, val item: ChatRender.Item)
 
@@ -551,6 +561,7 @@ class RoomChatController(
             if (ok) {
                 refreshOutboxView()
                 sendScrollSignal++
+                onOfflineQueued?.invoke()
             } else {
                 enqueue(text, text, emptyList())
             }
@@ -616,6 +627,7 @@ class RoomChatController(
                         refreshOutboxView()
                     }
                     is DsbotApi.Result.Failure -> {
+                        if (res.reason == DsbotApi.Reason.NETWORK) onSendNetworkFailure?.invoke()
                         outboxStore.setState(entry.id, work.keepwriting.core.Outbox.State.FAILED)
                         notice = tr("发送失败（网络），可点按重试", "Send failed (network). Tap to retry")
                         noticeIsLoadError = false
@@ -628,6 +640,8 @@ class RoomChatController(
         val request = promptRequest(sessionId, entry.text, entry.receipts, entry.requestId)
         rpcCall("session/prompt", request) { res ->
             if (res is work.keepwriting.core.DshMux.Result.Err) {
+                // mux 通道把断连、超时等传输层失败统一报成 gateway/closed
+                if (res.code == "gateway/closed") onSendNetworkFailure?.invoke()
                 outboxStore.setState(entry.id, work.keepwriting.core.Outbox.State.FAILED)
                 notice = tr("发送失败：${res.code}，可点按重试", "Send failed: ${res.code}. Tap to retry")
                 noticeIsLoadError = false

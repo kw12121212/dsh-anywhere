@@ -7,6 +7,7 @@ import { StatusPanel } from './StatusPanel'
 import { langFrom } from './status'
 import type { Action } from './status'
 import { Shell, shellControl } from './PixelShell'
+import { applyPixelFontScale } from './font-scale'
 // 文案表在加载时把双语名称注入纯视图模型（shell.ts 经 shell-text 读取）
 import './i18n'
 import type { Atlas } from '../../main/scene/atlas'
@@ -59,6 +60,31 @@ export function App() {
     return () => {
       teamSub.close()
       noticeSub.close()
+    }
+  }, [])
+  // 像素字体字号按设备像素比换算（runtime-dpr-update）：挂载时应用，窗口 resize 与设备像素比变化时重算。
+  // 只写文档根的 --pixel-font-unit，不进渲染状态、不每次渲染重算、不改 window.devicePixelRatio；卸载时移除监听。
+  useEffect(() => {
+    const apply = (): void => {
+      applyPixelFontScale(document, window.devicePixelRatio)
+    }
+    let query: MediaQueryList | null = null
+    // 设备像素比变化：监听当前分辨率的 matchMedia，变化后按新的 devicePixelRatio 重算并重建监听
+    const watch = (): void => {
+      query?.removeEventListener('change', onChange)
+      query = typeof window.matchMedia === 'function' ? window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`) : null
+      query?.addEventListener('change', onChange)
+    }
+    const onChange = (): void => {
+      apply()
+      watch()
+    }
+    apply()
+    window.addEventListener('resize', onChange)
+    watch()
+    return () => {
+      window.removeEventListener('resize', onChange)
+      query?.removeEventListener('change', onChange)
     }
   }, [])
   const onAction = useCallback((action: Action): void => {

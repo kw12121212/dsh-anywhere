@@ -1,0 +1,48 @@
+android-reconnect-deadends T8 模拟器切网验收（2026-12-15 16:28–16:38 +08，铁匠）
+
+构建：存储命令 assembleDebug，退出 0，BUILD SUCCESSFUL；app-debug.apk 取自 HEAD f69b87d（T1–T7 全部提交后）。
+  本机 shell 有 ANDROID_SDK_ROOT=/mnt/c/.../Android/Sdk，与 ANDROID_HOME 冲突会让 gradle 报「SDK 路径不一致」，
+  所以跑存储命令时先 unset ANDROID_SDK_ROOT（命令本身未改）。
+模拟器：Windows 侧 emulator.exe -avd api31 -no-window -read-only -no-snapshot（API 31 / x86_64）。adb 一律带 -s emulator-5554；
+  真机 427076ea 当时也连在 adb 上，全程没有对它发任何命令（真机验收等老板批准）。
+  如实说明：第一次以非只读方式启动时，install -r 已经把共享 AVD 里的应用换成了本次 debug 包（原 1.17.0，数据保留）；
+  发现后立即关掉，改用 -read-only 冷启动重做，之后的安装、pm clear、配置都只在临时会话里，不落盘。
+harness：本仓 scripts/mock-dsh-server.mjs --port 13181 --outbox（Windows 侧 node，数据全合成），App 地址 http://10.0.2.2:13181/?token=emu-token-1，
+  非 tailnet 目标（隧道 NOT_CONFIGURED，不涉及重建）。
+脚本：h.sh（adb/uiautomator 辅助）、t8.sh（第一轮）、t8b.sh（第二轮）。面包屑：adb logcat -v time -s DshReconnect。
+  面包屑里只有 available / networkId（系统序号）/ ifname / 步骤结果 / 延迟，没有地址、token 与消息正文（grep token|cleanUrl 无命中）。
+
+A 第一轮（logcat-a-first-run.txt）
+  只读冷启动后 wifi 没有自动连上 AndroidWifi（cmd wifi status：Wifi is not connected），所以「只开 wifi」时系统没有任何网络事件，
+  UI 30 秒未恢复（TIMEOUT）——这是模拟器 wifi 没联网，不是 App 问题。同一段里看到：
+  - 断网后退避探活持续续排、不停摆：RetryScheduled 844 → 1843 → 4456 → 6238 → 17936 → 30000ms（封顶 30s）
+  - 开蜂窝：08:31:46.321 network available=true id=101 eth0 → 08:31:46.347 Connected（26ms）
+  之后手动 cmd wifi connect-network AndroidWifi open 让 wifi 可用，做第二轮。
+
+B 第二轮（logcat-b-switches.txt；t8b.sh 输出）
+  B1 wifi 关（无网络）：UI 2.2s 进入离线；退避续排 823 → 1887 → 3994 → 6643 → 17101ms
+  B2 开 wifi（无手动重试）：08:34:00.383 wlan0 id=103 可用 → 2s 探活超时（模拟器 wifi 刚出现时尚未通路）→ id=103 被系统撤掉、
+     08:34:04.332 id=104 可用 → 08:34:04.378 Connected（46ms）。UI 回到在线（从开 wifi 算 9.7s，含 wifi 关联与 uiautomator 轮询开销）。
+  B3/B4 三轮 wifi⇄蜂窝来回切（先开新网再关旧网），每轮切完 UI 都是在线：
+     wifi→蜂窝：lost 104 @13.688 → eth0 105 @13.770 → Connected @13.866；lost 107 @44.845 → eth0 108 @44.964 → Connected @44.977；
+                lost 109 @15.796 → eth0 110 @15.879 → Connected @15.907（新网络出现后 12–96ms 连上）
+     蜂窝→wifi：wlan0 出现后第一次探活都在 2s 超时（模拟器 wifi 刚成为默认网络时还不通），随后 1.1–1.2s 退避重试或网络更新后连上：
+                106/107：首个 onAvailable 27.015 → Connected 31.068（4.1s）；109：57.935 → 03.093（5.2s）；111：28.975 → 34.714（5.7s）
+  B5 长断网 30s：退避续排 1032 → 2482 → 3086 → 8707 → 14198 → 28266ms，没有停摆。
+  关于「旧网络 onLost 晚于新网络」：registerDefaultNetworkCallback 在本模拟器上总是先报旧网络 lost、再报新网络 available，
+  晚到次序没有自然复现；这一路径由 ReconnectLivenessTest 的 lostEventFromOldNetworkDoesNotMarkOffline 等用例覆盖（见 T7 变异 m1/m1b）。
+  ≤3 秒口径：从「最终可用的网络」出现算起，各次在 10ms–1.35s 内连上；从 wifi 首个 onAvailable 算起是 4.1–5.7s，
+  多出来的是 2s 探活超时加一次 ~1.1s 退避（模拟器 wifi 出现后 2–4 秒才通路）。是否要在真机上按这个口径复核，留给真机验收判断。
+
+C 离线发送触发探活（logcat-c-offline-send.txt）
+  无网络时在聊天里发送 offline-nudge-check（主机 16:36:46.333 点发送）：
+  08:36:46.167 event=nudge source=send → 08:36:46.173 RetryScheduled delayMs=798（退避重置回 1s 起步，没有等原先 28s 的定时）
+  行显示「Queued. It sends automatically once back online」（t8-04）。开蜂窝：08:37:01.365 eth0 可用 → 08:37:01.375 Connected（10ms），
+  排队消息补发恰一次（mock /mock/sends = {"offline-nudge-check":1}，t8-05）。
+
+D 在线发送网络失败触发探活（logcat-d-online-send-failure.txt）
+  mock 打开 fail-sends（send 请求直接断连接 → Reason.NETWORK），发送 online-fail-check：
+  08:37:20.784 event=nudge source=send → 08:37:20.814 Connected；行显示「Not sent, tap to retry」与「Send failed (network). Tap to retry」（t8-06）。
+  mock 未计入这条（被断开），之后关闭 fail-sends。
+
+收尾：模拟器 emu kill；Windows 侧 mock（pid 35764）已停。

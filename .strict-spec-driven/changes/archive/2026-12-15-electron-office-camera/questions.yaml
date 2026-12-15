@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-camera
+open: []
+resolved:
+  - id: requirement-problem
+    question: 像素办公室的镜头取景要解决什么问题？
+    context: 决定本变更范围：当前整层贴左上角、不能平移、进入房间后画面仍是整层，本变更要引入镜头状态把这些都变成可推近可平移的独立取景。
+    answer: 计划变更 electron-office-camera 的 details：Shell.tsx 用 integerScale 把整层按整数倍缩进视口且滚动偏移恒为 0、0，场景贴在左上角，其余是底色；进入房间只是切换导航状态并在右侧挂聊天面板，画面仍是整层。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 做完之后用户能看到什么变化？
+    context: 决定验收口径：楼层居中、房间推近后占满主区域、返回拉远、拖拽与滚轮平移、整数倍缩放，并在 1280×720 与 2560×1440 下截图验收。
+    answer: 楼层视图整层居中，放不下时允许平移；进入房间时镜头推近到该房间包围盒并留出状态图标与小人的高度，房间内部占满主区域；返回时拉远；支持拖拽与滚轮平移、整数倍缩放；减少动态效果下直接切到目标取景不播过渡。验收：单测断言取景矩形、倍数与钳制；e2e 在 1280×720 与 2560×1440 下截图，房间内部占满主区域。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候、由什么触发这项工作？
+    context: 决定它与同里程碑其它计划变更的先后，以及是否要等别的变更先落地。
+    answer: 里程碑 electron-office-scene-alive 按家具与动画时钟、镜头、气泡与场景热区、像素字体、外壳皮肤、音效引擎的顺序落地；本变更在 animation-clock 之后是第一条可做的计划变更（depends_on 为空）。需求方 2026-12-14 拍板里程碑 intake。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 这次明确不做什么？
+    context: 决定范围边界，防止把同里程碑其它计划变更的内容带进来。
+    answer: 不做家具、说话气泡、场景可点 DOM 热区、像素字体、外壳皮肤与音效；不做玩家化身与整幢大楼；不改场景规格参数、不改冻结快照、不改场景纯逻辑输出、不改既有 pixel-office MUST 原文；不改聊天面板固定右侧的布局与侧栏；不改 Android 与像素页 preload。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 怎样理解「镜头」与减少动态效果、场景计算的关系？
+    context: 决定镜头过渡时机、减少动态效果与 quiet 下的行为，以及镜头是否影响场景。
+    answer: 镜头是渲染层的取景状态（目标矩形、整数倍倍数、过渡进度），不进入场景计算；场景规格 scale-visible-region 写明视口与滚动位置不参与场景计算、affectsScene=false；states-reduced-motion 把镜头推近列为停掉的动画；设计文档 §6.1 写明进入房间时镜头推近进入房间内部。过渡只在进入或离开房间的导航目标改变时播一次，数据更新不重播；减少动态效果或 motion 为 quiet 下直接切到目标取景。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

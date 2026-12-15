@@ -1,0 +1,46 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-camera
+  status: proposed
+summary:
+  what:
+    - 渲染层引入镜头取景（新增纯逻辑模块 camera.ts）：楼层视图把整层按整数倍缩放后居中于主区域（内容小于视口时居中，大于视口时允许平移），落实像素办公室三级导航中「楼层视图内可滚动」。
+    - 进入房间（导航从楼层或其他入口进入 room）时镜头推近到该房间的包围盒，并在上方留出状态图标与小人的高度；房间内部成为独立取景占满主区域（聊天面板仍固定在右侧），返回楼层或总览时镜头拉远。
+    - 楼层与房间视图支持拖拽与滚轮平移、整数倍缩放（缩放步进为整数倍、受上下限钳制，平移限制在目标边界内，内容小于视口时居中）。
+    - 镜头过渡只在进入或离开房间的导航目标改变时播一次（约 250 毫秒，按目标矩形插值并用整数倍取景）；数据更新不重播推近；进入房间后在过渡结束或直接切换时按最终取景补一次重绘。
+    - 系统开启减少动态效果或团队偏好 motion 为 quiet 时不播放镜头过渡，直接切到目标取景；matchMedia 的 change 监听即时生效。
+    - 镜头状态不进入场景计算（scale-visible-region）：场景 tick、动画相位、状态帧轮播与格间插值不受镜头影响，drawFloor 仍只接收 Viewport；场景纯逻辑、golden 与期望快照不变。
+    - 无障碍与中英双语：镜头移动与缩放只改画布像素，不移动面包屑、状态灯与可聚焦热区（键盘焦点保持在原元素且可见）；不新增界面文案。新增规格需求 pixel-office-camera，并在 docs/pixel-office-must-disposition.md 的「pixel-office 新增需求登记」落一行。
+    - 登记 Android 能力缺口：Android 像素办公室没有镜头取景（整层贴左上角、无房间推近、无拖拽滚轮平移与整数倍缩放），由里程碑 android-pixel-parity 对齐；本变更不改 android/。
+  why:
+    - 现状 PixelShell.tsx 用 integerScale 把整层按整数倍缩进视口且滚动偏移恒为 0、0，场景贴左上角，其余是底色，楼层视图并不居中，也不能平移；设计文档 §6.1 的「楼层视图：点房间 → 镜头推近进入房间内部」与像素办公室三级导航的「楼层视图内可滚动」在 Electron 版未实现（已退役的 Windows 原生版有 ZoomSteps 推近）。
+    - 进入房间只是切换导航状态并在右侧挂聊天面板，画面仍是整层，房间内部不是独立取景；场景规格 states-reduced-motion 与规格 pixel-office-a11y-minimal 都把「镜头推近」当作既有表现，Electron 版没有实现。
+    - 里程碑 electron-office-scene-alive 的 scope in 要「镜头：楼层取景居中、点房间推近进入房间内部、返回拉远、拖拽与滚轮平移、整数倍缩放」，本变更是其第三个计划变更（electron-office-camera）。
+scope:
+  in:
+    - src/renderer/pixel/camera.ts（新增）：取景矩形（楼层整层、房间包围盒并向上留出状态图标与小人高度）、整数倍缩放适配与居中、平移与缩放钳制、过渡插值、CameraFrame 到 Viewport 的换算，均不依赖 DOM。
+    - src/renderer/pixel/camera.test.ts（新增）：取景矩形、倍数、居中、钳制、缩放锚点、平移、过渡插值、Viewport 换算的单测与三项变异演练。
+    - src/renderer/pixel/PixelShell.tsx：接线镜头（导航目标变化时启动一次过渡、数据更新不重播、减少动态效果或 quiet 直接切）、画布上的拖拽与滚轮平移、Ctrl 或 Meta 滚轮整数倍缩放、视口尺寸变化时按当前视图重新取景、最终取景补一次重绘；不每帧重建调度器。
+    - src/renderer/pixel/PixelShell.test.tsx：镜头接线用例（取景居中、推近、拉远、平移、缩放、减少动态效果直接切、数据更新不重播过渡）。
+    - e2e/pixel-office.spec.ts：两条「镜头」用例，在 1280×720 与 2560×1440 下验房间内部占满主区域并截 4 张图入 evidence/after。
+    - 文档与制品：docs/pixel-office-design.md、docs/pixel-office-must-disposition.md；delta spec（pixel-office ADDED pixel-office-camera）、delta scene（electron-pixel-camera）。
+  out:
+    - 不改 testdata/pixel-office/scene-spec.json 的规则与参数，不改 testdata/pixel-office/expected 的冻结快照，不改 src/main/scene 场景纯逻辑的输出。
+    - 不改规格 pixel-office 既有任何 MUST 的原文（只 ADDED 新需求 pixel-office-camera）；不改楼层视图不出气泡与进度条、聊天面板固定在右侧、总览每层一行房间格等既有行为。
+    - 不做场景可点 DOM 热区（electron-office-scene-hit-targets）、家具、说话气泡、像素字体、外壳皮肤、音效（同里程碑的其它计划变更）。
+    - 不改聊天面板的固定位置与侧栏布局（房间内部仍是画布主区域加右侧固定聊天面板）；不改房间对象面板与消息行为。
+    - 不扩大像素页 preload 的暴露面，不新增 DS-Bot 端点，不引入第二个 UI 框架或组件库，不新增界面文案与按钮。
+    - 不改 android/ 与 src/preload/pixel.ts；不发版、不碰 main、不打 tag。
+unchanged_behavior:
+  - golden 测试与 testdata/pixel-office/expected 的期望快照逐项一致，证明场景逻辑与快照未被改动。
+  - electron-office-animation-clock 的动画行为不变：常驻 150 毫秒动画时钟、状态帧轮播、完成打勾消退、格间插值、减少动态效果与 quiet 下的静态呈现与总览视图下的隐藏恢复（组件测试与 e2e 保持通过）。
+  - 楼层视图仍只显示状态图标（形状加颜色双重区分并带可读名称），不出说话气泡与进度条；缩略总览仍是每层一行的房间格，不做分页，单层 >12 房间横向滚动不变。
+  - Canvas 位图直写、关闭插值、整数倍放大不变（e2e「Canvas 位图直写」用例继续通过）；像素场景配色不随主题变化（pixel-office-palette-fixed）。
+  - 面包屑、状态灯、房间列表、成员列表与面板等 DOM 元素不被镜头移动或重建；既有无障碍与键盘导航用例照常通过。
+  - 镜头状态不进入场景计算：buildScene 的输入与输出、场景 tick、上一拍场景与逐 tick 行为不受视口与滚动影响。
+roadmap:
+  milestone: electron-office-scene-alive
+  planned_change: electron-office-camera

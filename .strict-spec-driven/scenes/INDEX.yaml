@@ -154,6 +154,18 @@ areas:
       title: Electron 三平台安装包发布、清单同步与自更新分发
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-office-artifacts-release-and-update.yaml
+    electron-pixel-animation-clock:
+      title: 像素办公室场景的动画时钟：状态帧轮播、格间平滑位移与完成打勾消退
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-animation-clock.yaml
+    electron-pixel-camera:
+      title: 像素办公室的镜头取景：楼层居中、进入房间推近与拖拽滚轮平移缩放
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-camera.yaml
+    electron-pixel-font:
+      title: 像素办公室像素页的入库像素字体与按设备像素比换算的字号
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-font.yaml
   release:
     release-new-version:
       title: 发布新版本

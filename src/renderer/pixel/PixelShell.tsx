@@ -22,7 +22,22 @@ import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
 import { createSurface, paint } from './canvas-painter'
-import { drawFloor, type Viewport } from './draw-floor'
+import { BEAT_MS, createAnimationClock, hasVisibleAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
+import { drawFloor, frameCountOf } from './draw-floor'
+import {
+  MAX_SCALE,
+  clampFrame,
+  fitFrame,
+  fitScale,
+  floorFraming,
+  frameViewport,
+  panBy,
+  roomFraming,
+  transitionFrame,
+  zoomBy,
+  type CameraFrame,
+  type FramingRect
+} from './camera'
 import { browserEnv, createScheduler, type RepaintScheduler } from './scheduler'
 import {
   buildNeedsYou,
@@ -30,12 +45,10 @@ import {
   buildSearchIndex,
   deriveUnread,
   initialNav,
-  integerScale,
   navBack,
   navOpen,
   search,
   shortcutFor,
-  visibleRange,
   type Level,
   type NavState
 } from './shell'
@@ -64,6 +77,48 @@ let control: ShellControl | null = null
 /** 供入口把快捷键与推送转给当前挂载的骨架（页面只有一个实例）。 */
 export function shellControl(): ShellControl | null {
   return control
+}
+
+/** 系统是否开启减少动态效果（mount 时读一次，之后由 matchMedia 的 change 事件驱动）。 */
+function readReducedMotion(): boolean {
+  return typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
+}
+
+/** 浏览器默认的动画时钟环境：定时器、performance.now 与页面可见性。 */
+function browserClockEnv(): AnimationClockEnv {
+  return {
+    setTimer: (callback, ms) => window.setTimeout(callback, ms),
+    clearTimer: (handle) => window.clearTimeout(handle as number),
+    now: () => performance.now(),
+    isVisible: () => document.visibilityState !== 'hidden'
+  }
+}
+
+/** 镜头过渡时长（毫秒）：只在导航目标改变时播一次。 */
+const CAMERA_TRANSITION_MS = 250
+/** Ctrl/Meta + 滚轮缩放的步进阈值（deltaY 像素）：鼠标滚轮一格约 100，触控板捏合的零碎增量累计到一步再动。 */
+const WHEEL_ZOOM_STEP_DELTA = 40
+
+/** 镜头取景用到的楼层布局字段；房间包围盒可选（楼层替身可以没有 rooms，取景退化为整层）。 */
+interface CameraLayout {
+  readonly width: number
+  readonly height: number
+  readonly rooms?: readonly { readonly roomId: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[]
+}
+
+/**
+ * 静态态（减少动态效果或 quiet）下画面的签名：小人画在哪格、什么状态。这一态下场景 tick 照常推进，
+ * 但只有签名变化（状态切换、到达目标格）时才需要重绘。
+ */
+function staticSignature(scene: Scene): string {
+  const at = (floorId: string, status: string, moving: boolean, cell: { x: number; y: number } | null, targetCell: { x: number; y: number } | null): string => {
+    const c = moving ? (targetCell ?? cell) : cell
+    return `${floorId}:${status}:${c === null ? '-' : `${c.x},${c.y}`}`
+  }
+  return [
+    ...scene.bots.map((b) => `${b.botId}:${at(b.floorId, b.status, b.moving, b.cell, b.targetCell)}`),
+    ...scene.agents.map((a) => `${a.agentId}:${at(a.floorId, a.status, a.moving, a.cell, null)}`)
+  ].join('|')
 }
 
 type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
@@ -125,34 +180,373 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   }).current
 
   const live = (team?.work ?? {}) as Record<string, unknown>
-  const reducedMotion = typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
-  const prevSceneRef = useRef<Scene | null>(null)
-  const [walkTick, setWalkTick] = useState(0)
-  const scene = useMemo(() => {
-    const next = reducedMotion
-      ? buildScene(spec, atlas, team ?? {}, live, null, 0)
-      : buildScene(spec, atlas, team ?? {}, live, prevSceneRef.current, walkTick)
-    prevSceneRef.current = next
-    return next
-  }, [spec, atlas, team, live, reducedMotion, walkTick])
-
-  const hasWalkingBots = scene.bots.some(
-    (b) => b.moving || (b.cell !== null && b.targetCell !== null && (b.cell.x !== b.targetCell.x || b.cell.y !== b.targetCell.y))
-  )
+  // ── 动画时钟（pixel-office-animation-clock）──────────────────────────────
+  // 两层节拍都在渲染层：场景 tick 是 buildScene 的输入，只在「有 Bot 在走动，或有完成态未满 doneTicks 个节拍」时每拍加一；
+  // 动画相位只用于取帧，画面里有可见动画（当前显示楼层上走动的、或处于多帧状态的小人）时每拍加一并请求重绘。
+  // 减少动态效果（监听系统设置变化，即时生效）与团队偏好 motion 为 quiet 同口径：相位不推进、恒取首帧，走动中的小人由
+  // draw-floor 直接画在目标格，场景 tick 照常推进（完成打勾按时消退）；这一态下只在画面签名变化时重绘。
+  const [reducedMotion, setReducedMotion] = useState(readReducedMotion)
   useEffect(() => {
-    if (reducedMotion || !hasWalkingBots) return
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'hidden') return
-      setWalkTick((t) => t + 1)
-    }, 150)
-    return () => window.clearInterval(timer)
-  }, [reducedMotion, hasWalkingBots])
+    const query = typeof window === 'undefined' ? undefined : window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    if (query === undefined || typeof query.addEventListener !== 'function') return
+    const onChange = (event: MediaQueryListEvent): void => setReducedMotion(event.matches)
+    query.addEventListener('change', onChange)
+    return () => query.removeEventListener('change', onChange)
+  }, [])
+  const quiet = ((team as { prefs?: { motion?: unknown } } | null)?.prefs?.motion ?? undefined) === 'quiet'
+  const staticFrames = reducedMotion || quiet
+  const doneTicks = spec.int('states', 'states-done', 'doneTicks')
+  const reducedRef = useRef(reducedMotion)
+  reducedRef.current = reducedMotion
+  const quietRef = useRef(quiet)
+  quietRef.current = quiet
+  const staticRef = useRef(staticFrames)
+  staticRef.current = staticFrames
+
+  // 场景：lastSceneRef 是 buildScene 的上一场景输入（数据更新与 tick 推进都用最近一次建出的场景）；
+  // prevSceneRef 是上一拍场景，只在场景 tick 推进时更新，供 draw-floor 做格间插值的起点。
+  const lastSceneRef = useRef<Scene | null>(null)
+  const prevSceneRef = useRef<Scene | null>(null)
+  const sceneRef = useRef<Scene | null>(null)
+  const [sceneTick, setSceneTick] = useState(0)
+  const scene = useMemo(() => {
+    const next = buildScene(spec, atlas, team ?? {}, live, lastSceneRef.current, sceneTick)
+    lastSceneRef.current = next
+    return next
+  }, [spec, atlas, team, live, sceneTick])
+  sceneRef.current = scene
+
+  const [animPhase, setAnimPhase] = useState(0)
+  const animPhaseRef = useRef(animPhase)
+  animPhaseRef.current = animPhase
+  // 当前拍的起点与进度：走动的 Bot 在一拍之内按 requestAnimationFrame 的进度在上一格与当前格之间插值（取整数像素）
+  const beatAtRef = useRef(0)
+  const stepRef = useRef(1)
+  const navRef = useRef(nav)
+  navRef.current = nav
+  // 当前显示的楼层（缩略总览为 undefined）：可见动画只看这一层上的小人与 Agent
+  const shownFloorRef = useRef<string | undefined>(undefined)
+  // 每拍要用的参数经 ref 读取，时钟回调只建一次
+  const beatOptsRef = useRef({ doneTicks, frameCountOf: (_status: string, _facing: string): number => 0 })
+  beatOptsRef.current = {
+    doneTicks,
+    frameCountOf: (status, facing) => {
+      const anim: string | undefined = atlas.derivation?.stateAnims?.[status]
+      return anim === undefined ? 0 : frameCountOf(atlas, anim, facing)
+    }
+  }
+  const clockRef = useRef<AnimationClock | null>(null)
+  if (clockRef.current === null) {
+    clockRef.current = createAnimationClock(browserClockEnv(), () => {
+      const current = sceneRef.current
+      if (current === null) return
+      // ① 先判断场景 tick：有走动或完成态未满就加一并重建场景（减少动态效果与 quiet 下条件不变）
+      if (needsSceneTick(current, beatOptsRef.current.doneTicks)) {
+        prevSceneRef.current = current
+        beatAtRef.current = performance.now()
+        setSceneTick((t) => t + 1)
+      }
+      // ② 再判断画面里是否有可见动画：只看当前显示楼层，且画布已挂载（楼层视图或房间内部）才推进动画相位
+      const floorId = shownFloorRef.current
+      const mounted = canvasRef.current !== null && navRef.current.level !== 'overview'
+      if (!staticRef.current && floorId !== undefined && hasVisibleAnimation(current, floorId, beatOptsRef.current.frameCountOf, mounted)) {
+        setAnimPhase((p) => p + 1)
+      }
+    })
+  }
+  useEffect(() => {
+    const clock = clockRef.current
+    if (clock === null) return
+    clock.start()
+    return () => clock.pause()
+  }, [])
+
+  // ── 镜头（pixel-office-camera）─────────────────────────────────────────────
+  // 相机帧、当前目标与过渡进度都放 ref：数据刷新（总览重算、场景 tick）不重置用户的平移与缩放，只有导航目标改变
+  //（目标 key 按值比较：视图层次、floorId、命中房间的 roomId）才重新取景；过渡只插值目标矩形，每帧取整数倍。
+  const cameraRef = useRef<CameraFrame | null>(null)
+  const cameraTargetRef = useRef<{ key: string; rect: FramingRect; floorId: string } | null>(null)
+  const lastRectRef = useRef<{ floorId: string; rect: FramingRect } | null>(null)
+  const transitionRef = useRef<{ raf: number; from: FramingRect; to: FramingRect; startedAt: number } | null>(null)
+  const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null)
+  const pinchAccRef = useRef(0)
+  /** 上次按视口算出的适配倍数（进入新目标、过渡结束、重新取景时更新）：视口尺寸变化时据此区分「用户放大过」与「停在适配倍数」。 */
+  const fitScaleRef = useRef<number | null>(null)
+  /** 量取视口：stage 的 CSS 尺寸与物理像素尺寸（与 canvas-painter 同口径，非整数 DPR 不出现小数宽高）。 */
+  const measureView = (stage: Element | null = canvasRef.current?.parentElement ?? null): { cssW: number; cssH: number; dpr: number; viewW: number; viewH: number } => {
+    const box = stage?.getBoundingClientRect()
+    const cssW = Math.max(64, Math.floor(box?.width ?? 640))
+    const cssH = Math.max(64, Math.floor(box?.height ?? 480))
+    const dpr = window.devicePixelRatio || 1
+    return { cssW, cssH, dpr, viewW: Math.max(1, Math.floor(cssW * dpr)), viewH: Math.max(1, Math.floor(cssH * dpr)) }
+  }
+  /** 当前导航目标的取景矩形：房间内部且 roomId 命中当前楼层的房间包围盒时推近到房间，否则整层（未知房间不抛错）。 */
+  const cameraTarget = (state: NavState, floorId: string, layout: CameraLayout): { key: string; rect: FramingRect } => {
+    const room = state.level === 'room' && state.roomId !== null ? layout.rooms?.find((r) => r.roomId === state.roomId) : undefined
+    const rect = room === undefined ? floorFraming(layout) : roomFraming(room)
+    return { key: `${state.level}|${floorId}|${room === undefined ? '' : room.roomId}`, rect }
+  }
+  /** 目标取景的最终帧：按当前视口适配、居中并钳在目标边界内。 */
+  const settleFrame = (rect: FramingRect): CameraFrame => {
+    const { viewW, viewH } = measureView()
+    const fit = fitScale(rect, viewW, viewH)
+    fitScaleRef.current = fit
+    return clampFrame(fitFrame(rect, viewW, viewH), rect, viewW, viewH, fit)
+  }
+  const cancelTransition = (): void => {
+    const t = transitionRef.current
+    if (t === null) return
+    cancelAnimationFrame(t.raf)
+    transitionRef.current = null
+  }
+  /** 过渡中直接落到目标取景：窗口隐藏、减少动态效果或 quiet 的设置变化时不播过渡。 */
+  const snapTransition = (): void => {
+    const t = transitionRef.current
+    if (t === null) return
+    cancelTransition()
+    cameraRef.current = settleFrame(t.to)
+  }
+  /** 播一次过渡：约 250 毫秒缓动插值目标矩形，每帧按插值矩形取整数倍并居中；视口尺寸每帧重量，过渡中 resize 不取消。 */
+  const startTransition = (from: FramingRect, to: FramingRect): void => {
+    const size = measureView()
+    cameraRef.current = transitionFrame(from, to, 0, size.viewW, size.viewH)
+    const run = { raf: 0, from, to, startedAt: performance.now() }
+    transitionRef.current = run
+    const tick = (now: number): void => {
+      const t = transitionRef.current
+      if (t === null) return // 已被取消
+      const linear = Math.min(1, Math.max(0, (now - t.startedAt) / CAMERA_TRANSITION_MS))
+      const eased = linear < 0.5 ? 4 * linear * linear * linear : 1 - Math.pow(-2 * linear + 2, 3) / 2
+      const view = measureView()
+      if (linear >= 1) {
+        transitionRef.current = null
+        const fit = fitScale(t.to, view.viewW, view.viewH)
+        fitScaleRef.current = fit
+        cameraRef.current = clampFrame(fitFrame(t.to, view.viewW, view.viewH), t.to, view.viewW, view.viewH, fit)
+      } else {
+        cameraRef.current = transitionFrame(t.from, t.to, eased, view.viewW, view.viewH)
+        t.raf = requestAnimationFrame(tick)
+      }
+      schedulerRef.current?.request()
+    }
+    run.raf = requestAnimationFrame(tick)
+  }
+  /** 导航目标改变时重新取景：首次进入与跨楼层直接切到目标；同层的两个目标之间播一次过渡（减少动态效果或 quiet 直接切）。 */
+  const retargetCamera = (state: NavState, floorId: string, layout: CameraLayout): void => {
+    const target = cameraTarget(state, floorId, layout)
+    const previous = cameraTargetRef.current
+    cameraTargetRef.current = { ...target, floorId }
+    if (previous !== null && previous.key === target.key) return // 数据刷新或同目标重建调度器：相机帧保持
+    cancelTransition()
+    const last = lastRectRef.current
+    if (last === null || last.floorId !== floorId || staticRef.current) {
+      cameraRef.current = settleFrame(target.rect)
+    } else {
+      startTransition(last.rect, target.rect)
+    }
+    lastRectRef.current = { floorId, rect: target.rect }
+  }
+  /** 空闲态视口尺寸变化：按新视口重算适配倍数并重新居中或钳制。用户没有放大过（当前倍数不高于上次按视口算出的适配倍数，
+  *  含 Ctrl 滚轮缩回适配倍数）时跟到新视口的适配倍数——窗口放大时升、缩小时降；用户放大过时保留用户的倍数（不低于新适配倍数）
+  *  只重新钳制。 */
+  const refitCamera = (): void => {
+    const target = cameraTargetRef.current
+    const frame = cameraRef.current
+    if (target === null || frame === null) return
+    const { viewW, viewH } = measureView()
+    const fit = fitScale(target.rect, viewW, viewH)
+    const zoomedByUser = frame.scale > (fitScaleRef.current ?? frame.scale)
+    fitScaleRef.current = fit
+    if (!zoomedByUser) {
+      cameraRef.current = clampFrame(fitFrame(target.rect, viewW, viewH), target.rect, viewW, viewH, fit)
+      return
+    }
+    cameraRef.current = clampFrame({ x: frame.x, y: frame.y, scale: Math.max(fit, frame.scale) }, target.rect, viewW, viewH, fit)
+  }
+  /** 平移与缩放的尺标：按当前视图目标取（楼层=整层、房间=房间包围盒），倍数范围 [适配倍数, MAX_SCALE]。 */
+  const cameraRuler = (): { bounds: FramingRect; viewW: number; viewH: number; minScale: number; dpr: number } => {
+    const { viewW, viewH, dpr } = measureView()
+    const bounds = cameraTargetRef.current?.rect ?? { x: 0, y: 0, width: 16, height: 16 }
+    return { bounds, viewW, viewH, minScale: fitScale(bounds, viewW, viewH), dpr }
+  }
+  const onPointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) return
+    cancelTransition() // 过渡中用户操作：停在操作后的帧
+    dragRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
+    try {
+      canvasRef.current?.setPointerCapture(event.pointerId)
+    } catch {
+      // 宿主不支持指针捕获时仍可拖拽
+    }
+  }
+  const onPointerMove = (event: PointerEvent): void => {
+    const drag = dragRef.current
+    const frame = cameraRef.current
+    if (drag === null || frame === null || drag.pointerId !== event.pointerId) return
+    event.preventDefault()
+    const { bounds, viewW, viewH, minScale, dpr } = cameraRuler()
+    const dxPx = (event.clientX - drag.lastX) * dpr
+    const dyPx = (event.clientY - drag.lastY) * dpr
+    drag.lastX = event.clientX
+    drag.lastY = event.clientY
+    cameraRef.current = panBy(frame, bounds, viewW, viewH, minScale, dxPx, dyPx)
+    schedulerRef.current?.request()
+  }
+  const onPointerUp = (event: PointerEvent): void => {
+    const drag = dragRef.current
+    if (drag === null || drag.pointerId !== event.pointerId) return
+    dragRef.current = null
+    try {
+      canvasRef.current?.releasePointerCapture(event.pointerId)
+    } catch {
+      // 宿主不支持指针捕获时忽略
+    }
+  }
+  const onWheel = (event: WheelEvent): void => {
+    event.preventDefault() // passive:false：画布上的滚轮只操作镜头，不滚动页面
+    const frame = cameraRef.current
+    if (frame === null) return
+    const { bounds, viewW, viewH, minScale, dpr } = cameraRuler()
+    cancelTransition() // 过渡中用户操作：停在操作后的帧
+    if (event.ctrlKey || event.metaKey) {
+      // Ctrl/Meta + 滚轮（含触控板捏合）：整数倍步进 ±1，指针下的世界点不动；捏合的零碎增量累计到一步再动
+      pinchAccRef.current += event.deltaY
+      if (Math.abs(pinchAccRef.current) < WHEEL_ZOOM_STEP_DELTA) return
+      const step = pinchAccRef.current < 0 ? 1 : -1
+      pinchAccRef.current = 0
+      const box = canvasRef.current?.getBoundingClientRect()
+      const anchorX = (event.clientX - (box?.left ?? 0)) * dpr
+      const anchorY = (event.clientY - (box?.top ?? 0)) * dpr
+      cameraRef.current = zoomBy(frame, bounds, viewW, viewH, minScale, step, anchorX, anchorY)
+    } else {
+      // 普通滚轮平移：滚轮向下（deltaY > 0）时内容向上走，与拖拽方向相反
+      cameraRef.current = panBy(frame, bounds, viewW, viewH, minScale, -event.deltaX * dpr, -event.deltaY * dpr)
+    }
+    schedulerRef.current?.request()
+  }
+  // 回到缩略总览：画布关闭，清掉同层旧矩形、当前目标与在途过渡；下次进入没有可播的过渡，直接切到目标取景
+  useEffect(() => {
+    if (nav.level !== 'overview') return
+    cancelTransition()
+    cameraRef.current = null
+    cameraTargetRef.current = null
+    lastRectRef.current = null
+    fitScaleRef.current = null
+  }, [nav.level])
+  useEffect(() => () => cancelTransition(), [])
+  // 画布交互只绑在 floor-canvas 上（拖拽平移、滚轮平移、Ctrl/Meta + 滚轮缩放）；卸载或离开视图（画布卸载）时移除。
+  // 镜头只改画布像素：不移动或重建面包屑、状态灯与可聚焦热区，键盘焦点留在原元素；不新增按钮、文案或快捷键。
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (canvas === null) return
+    canvas.addEventListener('pointerdown', onPointerDown)
+    canvas.addEventListener('pointermove', onPointerMove)
+    canvas.addEventListener('pointerup', onPointerUp)
+    canvas.addEventListener('pointercancel', onPointerUp)
+    canvas.addEventListener('wheel', onWheel, { passive: false })
+    return () => {
+      canvas.removeEventListener('pointerdown', onPointerDown)
+      canvas.removeEventListener('pointermove', onPointerMove)
+      canvas.removeEventListener('pointerup', onPointerUp)
+      canvas.removeEventListener('pointercancel', onPointerUp)
+      canvas.removeEventListener('wheel', onWheel)
+      dragRef.current = null
+    }
+  }, [canvasTick])
+  // 视口尺寸变化（窗口 resize、房间内部的聊天面板出现或消失让 stage 变宽变窄）：空闲态按新视口重算适配并重新居中或钳制，
+  // 过渡中只重绘（下一帧按新尺寸取景，不取消过渡）。ResizeObserver 观察 stage，窗口 resize 兜底；卸载时清理。
+  useEffect(() => {
+    const onResize = (): void => {
+      if (transitionRef.current === null) refitCamera()
+      schedulerRef.current?.request()
+    }
+    window.addEventListener('resize', onResize)
+    const stage = canvasRef.current?.parentElement ?? null
+    let observer: ResizeObserver | null = null
+    if (stage !== null && typeof ResizeObserver === 'function') {
+      observer = new ResizeObserver(onResize)
+      observer.observe(stage)
+    }
+    return () => {
+      window.removeEventListener('resize', onResize)
+      observer?.disconnect()
+    }
+  }, [canvasTick])
+  // 页面可见性与画布/调度器无关：挂载级监听，隐藏时停时钟并作废调度器里排队的帧，恢复可见时补一拍、补画一帧。
+  // 缩略总览下没有调度器，时钟同样要停/续跑：隐藏期间到期的拍因不可见不续排，恢复后若无人 resume 时钟就此停摆。
+  useEffect(() => {
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        clockRef.current?.pause()
+        schedulerRef.current?.pause()
+        snapTransition() // 隐藏时不播镜头过渡：直接落到最终取景，恢复可见补画一帧
+      } else {
+        clockRef.current?.resume()
+        schedulerRef.current?.resume()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
   const readChats = useMemo(() => new Set(team?.readChats ?? []), [team])
   const overview = useMemo(() => buildOverview(team, live, lang), [team, live, lang])
+  // 当前显示的楼层随导航与总览数据同步到 ref（时钟回调与重绘回调经 ref 读取，不进 effect 依赖）
+  useEffect(() => {
+    shownFloorRef.current = nav.level === 'overview' ? undefined : (nav.floorId ?? overview[0]?.floorId)
+  })
   const needsYou = useMemo(() => buildNeedsYou(team, live), [team, live])
   const index = useMemo(() => buildSearchIndex(team), [team])
   const unread = useMemo(() => deriveUnread(team, readChats), [team, readChats])
   const hits = useMemo(() => search(index, query), [index, query])
+
+  // 场景变化（数据更新或场景 tick 推进）→ 请求一帧；静态态下只在画面签名变化时请求
+  const staticSigRef = useRef('')
+  useEffect(() => {
+    const scheduler = schedulerRef.current
+    if (scheduler === null) return
+    if (staticRef.current) {
+      const signature = staticSignature(scene)
+      if (signature === staticSigRef.current) return
+      staticSigRef.current = signature
+    } else {
+      staticSigRef.current = ''
+    }
+    scheduler.request()
+  }, [scene])
+  // 动画相位变化 → 请求一帧
+  useEffect(() => {
+    schedulerRef.current?.request()
+  }, [animPhase])
+  // 减少动态效果或 quiet 的取值变化：即时生效——重置画面签名并补画一帧（静态态下按首帧重画）
+  useEffect(() => {
+    staticSigRef.current = ''
+    if (staticRef.current) snapTransition() // 减少动态效果或 quiet：镜头过渡中直接切到当前目标取景
+    schedulerRef.current?.request()
+  }, [reducedMotion, quiet])
+  // 走动的 Bot 在一拍之内按 requestAnimationFrame 的进度插值重绘；没有 Bot 走动时不产生逐帧请求
+  const walking =
+    !staticFrames &&
+    nav.level !== 'overview' &&
+    canvasTick > 0 &&
+    shownFloorRef.current !== undefined &&
+    scene.bots.some((b) => b.moving && b.floorId === shownFloorRef.current && b.cell !== null)
+  useEffect(() => {
+    if (!walking) {
+      stepRef.current = 1
+      return
+    }
+    let handle = 0
+    const step = (): void => {
+      stepRef.current = Math.min(1, Math.max(0, (performance.now() - beatAtRef.current) / BEAT_MS))
+      schedulerRef.current?.request()
+      handle = window.requestAnimationFrame(step)
+    }
+    handle = window.requestAnimationFrame(step)
+    return () => {
+      window.cancelAnimationFrame(handle)
+      stepRef.current = 1
+    }
+  }, [walking])
 
   // 审批/写操作停靠区：全部卡片按 tech/dsbot-api 登记的 state 键解码（live 键已并入顶层的团队快照）
   const dock = useMemo(() => buildDockModel(team ?? {}), [team])
@@ -294,38 +688,51 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
       .catch(() => {})
   }, [offlineQuery, panel])
 
-  // Canvas 重绘：楼层视图与房间内部；数据变更或视口变化时排队一帧，隐藏时暂停
+  // Canvas 重绘：楼层视图与房间内部。调度器只在导航、图集、总览数据或画布挂载变化时重建；场景、上一拍场景、
+  // 动画相位、节拍进度、减少动态效果/quiet 与相机帧都经 ref 读取（它们每拍都在变，不进依赖），由各自的 effect 请求帧。
+  // 取景由 camera.ts 负责：楼层整层居中、房间内部推近到房间包围盒，CameraFrame 经 frameViewport 换算成 drawFloor 的 Viewport。
   useEffect(() => {
     const canvas = canvasRef.current
     if (canvas === null || nav.level === 'overview') return // canvas 尚未挂载：挂载后 canvasTick 变化会重跑
     const floorId = nav.floorId ?? overview[0]?.floorId
     if (floorId === undefined) return
     const scheduler = createScheduler(browserEnv(), () => {
-      const layout = scene.layouts.get(floorId)
+      const current = sceneRef.current
+      if (current === null) return
+      const layout = current.layouts.get(floorId)
       if (layout === undefined) return
-      const box = canvas.parentElement?.getBoundingClientRect()
-      const cssW = Math.max(64, Math.floor(box?.width ?? 640))
-      const cssH = Math.max(64, Math.floor(box?.height ?? 480))
-      const dpr = window.devicePixelRatio || 1
-      const scale = integerScale(layout.width * 16, layout.height * 16, cssW, cssH, dpr)
-      const range = visibleRange(layout.width * 16 * scale, layout.height * 16 * scale, 0, 0, cssW * dpr, cssH * dpr)
-      const view: Viewport = { width: cssW * dpr, height: cssH * dpr, scrollX: range.x, scrollY: range.y, scale }
-      const buffer = drawFloor({ scene, floorId, atlas, view, background: { r: 6, g: 7, b: 15, a: 255 }, reducedMotion })
+      // 镜头：导航目标改变（或首次拿到楼层布局）时重新取景；目标没变（数据刷新、场景 tick）时保持用户的平移与缩放
+      const target = cameraTarget(navRef.current, floorId, layout)
+      if (cameraTargetRef.current?.key === target.key) {
+        cameraTargetRef.current.rect = target.rect // 布局随数据变化时只刷新尺标与下次过渡的起点，相机帧不动
+        if (lastRectRef.current !== null) lastRectRef.current.rect = target.rect
+      } else {
+        retargetCamera(navRef.current, floorId, layout)
+      }
+      if (cameraRef.current === null) cameraRef.current = settleFrame(target.rect)
+      const { cssW, cssH, dpr, viewW, viewH } = measureView(canvas.parentElement)
+      const view = frameViewport(cameraRef.current, viewW, viewH)
+      const buffer = drawFloor({
+        scene: current,
+        floorId,
+        atlas,
+        view,
+        background: { r: 6, g: 7, b: 15, a: 255 },
+        reducedMotion: reducedRef.current,
+        quiet: quietRef.current,
+        animPhase: animPhaseRef.current,
+        prevScene: prevSceneRef.current,
+        stepProgress: stepRef.current
+      })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
     })
     schedulerRef.current = scheduler
-    const onVisibility = (): void => {
-      if (document.visibilityState === 'hidden') scheduler.pause()
-      else scheduler.resume()
-    }
-    document.addEventListener('visibilitychange', onVisibility)
     scheduler.request()
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
       scheduler.dispose()
       schedulerRef.current = null
     }
-  }, [nav, scene, atlas, overview, canvasTick])
+  }, [nav, atlas, overview, canvasTick])
 
   const enterFloor = (floorId: string): void => {
     setNav(navOpen(nav, 'floor', floorId))
@@ -488,7 +895,14 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
       {nav.level !== 'overview' && (
         <main class="pixel-floor" data-testid="floor-view" data-level={nav.level}>
           <div class="pixel-floor__stage">
-            <canvas ref={canvasCallback} class="pixel-floor__canvas" role="img" aria-label={s.floorViewLabel(floorName(nav.floorId ?? ''))} data-testid="floor-canvas" />
+            <canvas
+              ref={canvasCallback}
+              class="pixel-floor__canvas"
+              role="img"
+              aria-label={s.floorViewLabel(floorName(nav.floorId ?? ''))}
+              data-testid="floor-canvas"
+              style={{ touchAction: 'none' }}
+            />
           </div>
           {nav.level === 'room' && nav.roomId !== null && (
             <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(currentRoom?.name ?? currentBot?.name ?? '')}>

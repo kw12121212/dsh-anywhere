@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-reconnect-deadends
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-15：「自动重试似乎还是有问题，比如我明明网络很好，但是离线后并没有重连接，另外发消息的时候如果断线，似乎也不会重连接」。即离线后网络已好仍不自动重连、断线时发消息不触发重试。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 老板 2026-12-15：「我希望能积极重连接」；沿用 2026-12-14 老板确认的 SLA：网络恢复后 ≤3 秒重连、连续 20 次切换成功率 ≥95%、退避 1 秒起步、±25% 抖动、封顶 30 秒；离线发送与在线发送遇网络失败立即触发一次连接检查。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-15 在「维护dsh-anywhere」群反馈两条重连问题；当天 09:50 diagserve 记录 harness 加载失败（连接失败），手机 logcat 无重连痕迹；此前 2026-12-14 android-network-reconnect 已合入 v1.18.0 但未做真机实测。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 老板 2026-12-14 答：不改服务端协议、不静默换数据源、不引入未经批准的新依赖、不改桌面端；二期才议前台服务（一期不加）。老板 2026-12-15 提的连接信息 UI 精简另案 android-connection-status-compact，本 change 不动界面。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 读作「修复自动重连停摆（网络事件次序、阻塞重建占定时线程、WaitingNetwork 不续排）与发消息不触发重连（离线入队、在线发送/补发网络失败）这两个已定位缺陷，并保留既有 SLA 与离线队列语义」；连接信息 UI 收成一块紧凑状态另开一个 change。
+    status: resolved
+    kind: requirement
+    answered_by: human

@@ -1,0 +1,53 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-animation-clock
+approach:
+  - 把「节拍」拆成两层并都放在渲染层：场景 tick 与动画相位。动画时钟是可注入的纯逻辑模块（定时器、当前时间、可见性都经接口注入，风格同 scheduler.ts），页面可见且未处于减少动态效果或 quiet 时每 150 毫秒给出一拍。每一拍先判断是否有 Bot 在走动、或有完成态未满 doneTicks 个节拍：有则把场景 tick 加一并重建场景（buildScene 仍是纯函数，输入仍是单调整数 tick），否则场景不动；再判断画面里是否有可见动画需要推进（走动的 Bot，或处于多帧状态的 Bot），有则动画相位加一并经既有重绘调度器请求一帧，没有则什么都不请求。取帧改为按状态动画与动画相位在帧清单登记的帧数内取模；走动的 Bot 在一拍之内由 requestAnimationFrame 按节拍进度在上一格与当前格之间插值，位移取整数像素，新节拍对齐格坐标。减少动态效果（经 matchMedia 的 change 监听即时生效）与团队偏好 motion 为 quiet 时：动画相位不推进、不插值、恒取首帧，但场景 tick 的推进条件不变。隐藏或最小化时时钟停止、调度器作废排队帧，恢复可见补画一帧。文档先行：设计文档 §8 与处置表登记在实现前落。
+decisions:
+  two-layer-beat:
+    decision: 场景 tick 与动画相位分离：tick 只在「有 Bot 在走动，或有完成态未满 doneTicks 个节拍」时每拍加一并重建场景；动画相位每拍加一只用于取帧，画面里没有走动的 Bot 也没有多帧状态时不推进、不请求重绘。
+    rationale: 场景规格 model-tick 规定 tick 是从 initialTick 起单调递增的整数、一 tick 内每个小人最多移动一格，states-done 以 tick 差判定完成态；tick 只按需推进保住了 golden 与夹具的输入语义，也满足 intake animation-clock-rate 拍板的「没有任何可见动画需要推进时不重绘」。
+  tick-advances-under-reduced-motion:
+    decision: 减少动态效果与 motion 为 quiet 时不冻结场景 tick：推进条件与正常态相同（走动与完成态都按节拍推进并结束），但渲染层把走动中的 Bot 直接画在目标格（targetCell，没有则取当前格），不做格间位移、不逐格移动；动画相位不推进、恒取首帧。现状 PixelShell.tsx 在减少动态效果下传 tick 0 与空的上一场景，本变更改掉。
+    rationale: 首帧（previous 为 null）的目标房间认委派（states.ts 的 currentRoomId 先看工作目标房间、再看委派），所以现状在减少动态效果下是直接出现在目标位置，符合规格 pixel-office-a11y-minimal 的 reduced-motion 场景（小人直接出现在目标位置）；真正被 tick 0 冻住的是 doneSeen，完成打勾永不消失。完成态要按时结束就必须有上一场景与推进的 tick（场景规格 states-reduced-motion 写明 affectsScene=false）；a11y-minimal 是既有 MUST、里程碑红线不许改，所以位置表现保持直接出现，由渲染层画目标格来实现。
+  frames-and-ticks-from-manifest:
+    decision: 帧序号按帧清单 stateAnims 与该动作的帧数取模，doneTicks 取自场景规格 states-done；渲染层不硬编码「待机 2 帧、工作 4 帧、举手 2 帧」或 4。
+    rationale: 技术标准 pixel-assets 的 pixel-manifest-algorithm-self-contained 与 pixel-scene 的 scene-spec-single-source（均为 MUST）要求各端只读清单与规格登记的取值，不在实现里补常量；场景规格 states-status-anim-map 也规定状态到动作的映射以帧清单为准。
+  beat-150ms:
+    decision: 节拍沿用 150 毫秒；状态动画每拍换一帧。
+    rationale: 里程碑 intake animation-clock-rate 拍板的区间是约 150 到 250 毫秒；取现状值使走动速度不变（仍是 150 毫秒一格），proposal 的 unchanged 有此一条。
+  interpolate-in-renderer:
+    decision: 格间插值只在渲染层做：上一格取自渲染层保留的上一拍场景（prevSceneRef 已有）；首帧（没有上一拍）、跨层切换（上一拍的楼层不同）不插值；位移取整数像素，新节拍对齐格坐标。减少动态效果与 quiet 下不插值，走动中的 Bot 直接画在目标格。
+    rationale: 场景记录的字段集合由 states-scene-bot-shape 固定为十三项，里程碑红线是不改场景纯逻辑的输出，所以不给 SceneBot 加「上一格」字段；像素风格下取整像素避免亚像素模糊，Canvas 位图直写与整数倍放大（e2e 既有用例）不受影响；直接画目标格是为了对齐 pixel-office-a11y-minimal 的 reduced-motion 场景。
+  walk-interpolates-per-frame:
+    decision: 走动期间一拍之内按 requestAnimationFrame 的进度插值重绘；没有 Bot 走动时只在动画相位变化的节拍重绘。
+    rationale: 计划变更要求「按节拍进度插值落点」，离散的半格两帧仍是跳变；额外的帧只在有可见位移时产生，窗口隐藏即停，与「不可见即不耗电」不冲突。
+  injectable-clock:
+    decision: 动画时钟做成可注入的纯逻辑模块（设定与清除定时器、当前时间、是否可见都经接口注入），PixelShell.tsx 只做接线；单测用假定时器断言推进条件与「隐藏后不再请求帧」。
+    rationale: 沿用 scheduler.ts 的既有做法（纯逻辑可注入、不依赖真实 DOM 时序）；时钟的推进条件是本变更最容易被写错的地方，放在 node 侧纯函数测试里比放在 happy-dom 组件测试里可靠。
+  motion-prefs-live:
+    decision: 减少动态效果经 matchMedia 的 change 事件监听即时生效，团队偏好 motion 直接读团队快照的 prefs.motion，取值只有 quiet 时按减少动态效果处理。
+    rationale: 现状只在首次渲染时读一次 matchMedia，用户在应用运行期间切换系统设置不会生效；SettingsPrefsTab.tsx 已按 quiet、lively、normal 三值读 prefs.motion，口径一致。
+  no-delta-tech:
+    decision: 不新增 delta tech：只改写设计文档 §8 的书面口径。
+    rationale: 「事件驱动重绘、空闲不耗电」只记在设计文档 §8，不在任何技术标准里（已逐条核对 tech 目录）；本变更不新增也不修改任何工程规则，符合「只合规的技术变更不带 delta tech」。
+  docs-first:
+    decision: 文档先行：设计文档 §8 的改写与处置表的登记排在实现之前。
+    rationale: 里程碑风险第 4 条：常驻动画时钟与既有决定相反，不在设计文档留下新的书面口径，后续评审会按原决定判违规；处置表维护规则要求像素办公室的新增需求先落行再实现。
+alternatives:
+  - option: 让场景 tick 常驻推进，把状态帧轮播也挂在 tick 上。
+    reason: tick 是场景状态机的输入：waitTicks、doneSeen 等判定都按 tick 计时，常驻推进会让它们在无人走动时也持续变化，夹具与 golden 以 tick 为输入；而且只要页面可见就得每拍重绘，与「没有任何可见动画需要推进时不重绘」冲突。
+  - option: 减少动态效果下冻结场景 tick（保持现状）。
+    reason: 被委派的小人永远走不到目标房间、完成打勾永不消失，违反 pixel-office-data-driven-walk 与场景规格 states-reduced-motion 的 affectsScene=false。
+  - option: 给 SceneBot 加「上一格」字段，由场景纯逻辑提供插值起点。
+    reason: 场景记录字段集合由 states-scene-bot-shape 固定为十三项，加字段就是改场景纯逻辑的输出，触碰里程碑红线，也会让冻结快照失效。
+  - option: 离散的两段插值：每拍画半格与整格两帧。
+    reason: 仍然是跳变，达不到计划变更要求的「按节拍进度」平滑位移；按帧插值的额外重绘只在有 Bot 走动时发生。
+risks:
+  - 走动期间按帧插值会提高重绘频率：只在有 Bot 走动时发生，隐藏即停；单测锁定「无走动且无多帧状态时零请求」。
+  - 推进条件写错会造成空转或完成态不结束：只看 status 为 done 会在委派被清理后仍空转，只看 doneSeen 会在首次观察的那一拍漏判；由 node 侧纯函数单测覆盖有走动、完成态未满、完成态已满、两者皆无四种输入。
+  - e2e 读画布像素判定完成打勾消失，受窗口尺寸与缩放影响：用 fake-dsh 推送 done 委派，比较同一小人头顶区域在打勾出现时与其后的像素，断言写在区域差异上；用例首轮不过按既定口径重跑一次再判。
+  - 两端画面分叉：Android 像素办公室暂无对应改动，能力缺口已在 proposal 登记，由里程碑 android-pixel-parity 对齐。
+  - happy-dom 组件测试依赖假定时器与时序：时钟与取帧逻辑放在 node 侧纯函数测试，组件测试只验接线（推进条件触发重建、隐藏后不再请求帧）。

@@ -1,0 +1,46 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-animation-clock
+  status: proposed
+summary:
+  what:
+    - 像素页楼层视图与房间内部的场景画面，在页面可见期间由一个常驻的低频动画时钟驱动（150 毫秒一拍）：待机、工作、举手的状态动画按帧清单 stateAnims 登记的帧数逐拍轮播（待机 2 帧、工作 4 帧、举手 2 帧）；没有任何可见动画需要推进时不请求重绘。
+    - 场景 tick（buildScene 的输入）仍是场景规格 model-tick 规定的单调整数，推进条件从「有 Bot 在走动才推进」改为「有 Bot 在走动，或有完成态未满 states-done 的 doneTicks 个节拍」；修正无人走动时 tick 不推进导致的完成打勾一直挂着。
+    - 走路的 Bot 在一拍之内于上一格与当前格之间按节拍进度插值落点（取整数像素），新节拍到达时对齐格坐标；插值只在渲染层做，上一格取自渲染层保留的上一拍场景，只在未开启减少动态效果且团队偏好 motion 不为 quiet 时做。
+    - 系统开启减少动态效果、或团队偏好 motion 为 quiet 时：不播放帧轮播与格间插值，状态以首帧静态呈现；走动中的小人直接出现在目标位置（渲染层把走动中的 Bot 画在目标格，不逐格移动），与规格 pixel-office-a11y-minimal 的减少动态效果场景一致；场景 tick 照常按上述条件推进，状态照常切换（含完成打勾在 doneTicks 个节拍后消失）。减少动态效果的设置变化即时生效（监听 matchMedia 的 change）。
+    - 窗口隐藏或最小化时停止动画时钟并作废排队中的帧，恢复可见时补画一帧并继续（沿用 scheduler.ts 的 pause 与 resume）。
+    - 文档：docs/pixel-office-design.md 的 §8 把「空闲不耗电」改写为「不可见即不耗电」并写明动画时钟口径（含 quiet 与减少动态效果下场景状态照常切换、小人直接出现在目标位置）；docs/pixel-office-must-disposition.md 新增「pixel-office 新增需求登记」小节并登记本变更新增的需求。
+    - 规格与测试：规格 pixel-office 新增 MUST 需求 pixel-office-animation-clock（delta spec）与场景 electron-pixel-animation-clock（delta scene）；新增渲染层纯逻辑单测、PixelShell 组件测试，e2e 断言完成打勾在 doneTicks 个节拍后消失；证据截图入库到变更目录的 evidence 下；golden 测试与期望快照不变。
+    - 登记 Android 能力缺口：Android 像素办公室没有常驻动画时钟、状态帧轮播、完成打勾消退与格间平滑位移，画面在无人走动时仍是静止的；对应改动由里程碑 android-pixel-parity 对齐，本变更不改 android/。
+  why:
+    - 现状 PixelShell.tsx 只在 hasWalkingBots 为真时每 150 毫秒推进一次 walkTick；draw-floor.ts 的帧序号只在 moving 时取 tick，其余状态恒取 0，于是帧清单里 idle 的第 2 帧、work 的第 2 到 4 帧、raise 的第 2 帧永不显示，没人在走动时场景是静止的。
+    - 完成态以 tick 差判定（states-done 的 doneTicks 为 4），doneSeen 要有上一场景才能记住首次观察的节拍：现状在减少动态效果下固定传 tick 0 与空的上一场景，于是完成图标一直挂着。小人直接出现在目标位置是首帧语义的既有行为，符合规格 pixel-office-a11y-minimal，本变更保持。
+    - 小人按格跳变落点，没有格间位移，观感是瞬移。里程碑 electron-office-scene-alive 的目标是让场景「一直在动」，其 intake animation-clock-rate 与 quiet-motion 已由需求方于 2026-12-14 拍板。
+scope:
+  in:
+    - src/renderer/pixel/animation-clock.ts（新增）：可注入的动画时钟纯逻辑，以及判断是否需要推进场景 tick、按帧数取帧序号、计算格间插值偏移的纯函数。
+    - src/renderer/pixel/draw-floor.ts：按状态动画与动画相位取帧（减少动态效果或 quiet 时恒为首帧），小人落点加格间插值偏移。
+    - src/renderer/pixel/PixelShell.tsx：接入动画时钟、场景 tick 的新推进条件、matchMedia 的 change 监听、团队偏好 motion 为 quiet 的读取、隐藏时停止与恢复时补画。
+    - 测试：渲染层纯逻辑单测、draw-floor.render.test.ts 增用例、PixelShell.test.tsx 增用例、e2e/pixel-office.spec.ts 增完成打勾消退用例（fake-dsh 推送 done 委派）。
+    - 文档：docs/pixel-office-design.md 的 §8、docs/pixel-office-must-disposition.md。
+    - 变更目录：delta spec（pixel-office 新增 pixel-office-animation-clock）与 delta scene（electron-pixel-animation-clock）。
+  out:
+    - 不改 testdata/pixel-office/scene-spec.json 的规则与参数，不改 testdata/pixel-office/expected 的冻结快照。
+    - 不改 src/main/scene 场景纯逻辑的输出（SceneBot 的十三项字段、buildScene 的结果）与 golden.test.ts。
+    - 不改规格 pixel-office 既有的任何 MUST；楼层视图仍不出说话气泡与进度条，聊天面板仍固定在右侧。
+    - 不改状态图标的形状、颜色与可读名称；不新增界面文案；不做家具、镜头、气泡、场景热区、像素字体与音效（同里程碑的其它计划变更）。
+    - 不扩大像素页 preload 的暴露面，不新增 DS-Bot 端点，不引入第二个 UI 框架或组件库。
+    - 不改 android/ 与 src/preload/pixel.ts；不发版、不碰 main、不打 tag。
+unchanged_behavior:
+  - golden 测试与 testdata/pixel-office/expected 的期望快照逐项一致，证明场景逻辑与快照未被改动。
+  - 小人只按数据走动（pixel-office-data-driven-walk）：走动仍是一 tick 最多一格、150 毫秒一格，不提供拖拽或手动移动。
+  - 楼层视图仍只显示状态图标，状态图标的形状、颜色与可读名称不变；缩略总览（画布未挂载）不因动画时钟重绘。
+  - Canvas 位图直写、关闭插值、整数倍放大不变（e2e「Canvas 位图直写」用例继续通过）。
+  - HUD、聊天面板、卡片、搜索、需要你、音效与三级导航的行为不变；English 模式下可见文案仍为英文。
+  - 减少动态效果或团队偏好 motion 为 quiet 时，被委派的小人直接出现在目标位置（规格 pixel-office-a11y-minimal 的 reduced-motion 场景）不变。
+roadmap:
+  milestone: electron-office-scene-alive
+  planned_change: electron-office-animation-clock

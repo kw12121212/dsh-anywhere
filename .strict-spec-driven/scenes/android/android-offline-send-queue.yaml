@@ -21,12 +21,12 @@ main_flow:
       - spec_id: android-dsbot
         requirement_id: chat-offline-send-queue
   queue-locally:
-    action: App 清空输入框，不发出请求，把消息存入本地队列；消息以「排队中，联网后自动发送」出现在聊天末尾并可删除，离线提示条显示排队条数
+    action: App 清空输入框，不发出该消息的发送请求，把消息存入本地队列；消息以「排队中，联网后自动发送」出现在聊天末尾并可删除，连接状态胶囊显示排队条数徽标；同时 App 立即发起一次连接检查与重连尝试
     covered_by:
       - spec_id: android-dsbot
         requirement_id: chat-offline-send-queue
   back-online:
-    action: harness 恢复，App 自动重连回到在线，离线提示条消失
+    action: harness 恢复，App 自动重连回到在线，连接状态胶囊消失
     covered_by:
       - spec_id: android-dsbot
         requirement_id: offline-auto-reconnect
@@ -63,7 +63,7 @@ exception_flows:
     trigger: 补发途中网络失败，或远端返回会话失效
     steps:
       stop-flush:
-        action: 正在补发的这条转「未发送」，其余排队消息保持排队；连接仍在时稍后自动重试，已离线则下次连上继续；会话失效按 android-offline-viewing 的重新认证页面处理
+        action: 正在补发的这条转「未发送」，其余排队消息保持排队；网络失败时立即发起一次连接检查与重连尝试：连接仍在时稍后自动重试，已离线则进入离线查看并按自动重连继续；会话失效按 android-offline-viewing 的重新认证页面处理
         covered_by:
           - spec_id: android-dsbot
             requirement_id: chat-offline-send-queue

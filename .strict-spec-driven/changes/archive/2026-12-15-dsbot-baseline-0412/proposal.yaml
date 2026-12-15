@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot-baseline-0412
+  status: proposed
+summary:
+  what:
+    - 把现存两端的已测基线常量从 DS-Bot 0.4.7 / dsh 0.2.2-rc.3 升到 DS-Bot 0.4.12 / dsh 0.3.0-rc.1：android/core 的 DsbotVersions.kt 与 src/main/dsbot/hello.ts 的常量和注释同改；新增取自真实 0.4.12 应答的脱敏夹具 update-check-0412.json，hello.test.ts 与 DsbotClientTest 改为「0.4.12 与基准一致不提示、上一基准 0.4.7 提示」，DsbotFixturesTest 把新夹具纳入清单；spike 探针 ProbesCompat047 的版本断言由字面量 0.4.7 改为引用 DsbotVersions.BASELINE_DS_BOT；FINDINGS.md 记录 2026-12-15 对真实 0.4.12 的只读复验；主规范 android-dsbot 的 version-banner 与技术标准 dsbot-api 的 version-baseline-and-degrade 的基线值同步，并新增基线常量一致性规则 baseline-constants-consistency。顺带落地原 L0 待办：config.yaml 完整回归命令的 e2e 段包 xvfb-run -a（根 AGENTS.md 副本逐字同步），使回归命令可以逐字执行并由 evidence-run 留证。
+  why:
+    - 本机已升级到 dsh 0.3.0-rc.1 / DS-Bot 0.4.12，App 仍按 0.4.7 / 0.2.2-rc.3 判定，连接即显示「远端版本与已测基准不一致」提示条（老板 2026-12-15：「版本不匹配，dsh, ds-bot 都已经升级了」）。2026-12-15 以 runSpike 对本机真实服务做只读复验：149 项探针 PASS，唯一 FAIL 是设计好的版本漂移信号 c047-update-check；hello 仍 api=1（握手兼容）、capabilities 为超集、update-check 仅新增 channel 键、无端点删除。这是老板 2026-12-14 已批准的基线升级，2026-12-15 提前执行。
+scope:
+  in:
+    - android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt 的 BASELINE_DS_BOT / BASELINE_DSH 与 KDoc 基线说明
+    - src/main/dsbot/hello.ts 的 BASELINE_DS_BOT / BASELINE_DSH 与注释
+    - testdata/dsbot/update-check-0412.json（真实 0.4.12 update-check 的脱敏副本）与测试：src/main/dsbot/hello.test.ts、android/core 的 DsbotClientTest.kt 与 DsbotFixturesTest.kt
+    - android/core/src/spike 的 ProbesCompat047.kt 版本断言改读常量；FINDINGS.md 新增「DS-Bot 0.4.12 基线复验」一节
+    - 主规范 android-dsbot 的 version-banner（陈述与场景的基线值）；技术标准 dsbot-api 的 version-baseline-and-degrade，并新增 baseline-constants-consistency 规则
+    - .strict-spec-driven/config.yaml 完整回归命令的 e2e 段包 xvfb-run -a，根 AGENTS.md 的副本逐字同步
+  out:
+    - 不实现 0.4.8 至 0.4.12 的新功能；升基线只表示协议兼容与已测
+    - 不改 version-banner 的行为语义（不一致才提示、尽力可用、UNKNOWN 不提示、握手不兼容另按 capability-handshake 提示）
+    - 不改 e2e 假服务器的 update-check 应答（不带 dsh 段，本就不触发版本提示）
+    - 不恢复已退役的 macOS 与 Windows 原生端，不为它们保留任何基线文件或文档
+    - 不改 pixel-office-exceptions 中「像素办公室只为 DS-Bot 0.4.7 实现」的口径
+    - 不修 scripts/dsbot-baseline-consistency.test.mts 正则未锚行首的既有瑕疵（另案）
+unchanged_behavior:
+  - 远端为 0.4.7 或更早版本时仍显示版本提示条并带远端版本，聊天功能仍尽力可用
+  - 读不到版本（UNKNOWN）时不按版本提示
+  - hello 能力握手（CLIENT_API、capabilities 协商）逻辑与两端实现不变
+  - 关于页「App 已测基准」文案随常量自动变化，排版与入口不变
+  - 完整回归命令除 e2e 段包 xvfb-run -a 外逐字不变，六段像素校验仍在尾部且顺序不变

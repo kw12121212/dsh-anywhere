@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: roadmap-open-question-188e95
+  title: 以 roadmap 作答的 open question 必须逐字引用原文；原文留白处的口径收窄是需求决策，要交老板拍板
+category: architecture
+status: active
+created_at: '2026-12-15T15:49:03.575Z'
+updated_at: '2026-12-15T15:49:03.575Z'
+context: 为 electron-office-pixel-font 写 questions.yaml：正文字号口径要从里程碑 electron-office-scene-alive 的 planned change 取答案
+observation: 'planned change 原文只写「字号只取 12 的整数倍并按设备像素比换算」；方案把它收窄成「正文固定 1 倍 = 12 设备像素」并标 answered_by: roadmap 记为已答。实现评审指出 DPR 2 下正文只有 6 CSS px，高 DPI 屏文字缩成一半；核对该收窄不是老板原话，成为需求层阻塞：老板拍板 B（倍数随设备像素比取整）后经 modify 新增任务、改单测与 e2e 期望、重出证据图并重跑全量回归，多耗一轮返工。'
+takeaway: '引用 roadmap 作答时答案要逐字对应原文；来源留白处的口径选择属于需求决策，标 answered_by: roadmap 不算已答，应在方案阶段开 open question（answered_by: human）交老板，并把高 DPI 等极端条件下的实际效果写进问题背景供拍板。'
+applies_when: '在 questions.yaml 里用 answered_by: roadmap（或其它非 human 来源）关闭一条需求口径类问题，且答案比来源原文更具体时'
+occurrences:
+  - origin: electron-office-pixel-font
+    date: '2026-12-15'
+    evidence: questions.yaml 的 font-size-high-dpi：158f1b4 记为 open，67dc19d 以 answered_by human 记老板拍板 B；返工提交 0376e26..f217173

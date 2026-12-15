@@ -110,6 +110,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/state-a5821b.yaml
+    lesson-f8af3a:
+      title: 把事件改路由到另一个协调器入口时，新入口可能漏掉原入口附带的前置副作用（如刷新网络事实）
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/lesson-f8af3a.yaml
+    ui-c4ffe1:
+      title: 点击触发异步探测的状态胶囊需叠加 UI 本地最短可见反馈
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/ui-c4ffe1.yaml
+    roadmap-open-question-188e95:
+      title: 以 roadmap 作答的 open question 必须逐字引用原文；原文留白处的口径收窄是需求决策，要交老板拍板
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/roadmap-open-question-188e95.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
@@ -221,6 +236,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/action-func-bool-lambda-func-bool-6a5b8f.yaml
+    effect-c53d9c:
+      title: 暂停与恢复类页面级监听要绑在组件挂载级，不能只绑在按条件创建资源的 effect 里
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/effect-c53d9c.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -455,6 +475,26 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/narrative-residue-4a34fd.yaml
+    lesson-568d66:
+      title: 脱敏红基线用例的键名须与正则白名单同源
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-568d66.yaml
+    since-live-toctou-18fcd3:
+      title: 活跃宿主上的 since+live 增量探针存在 TOCTOU 竞态
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/since-live-toctou-18fcd3.yaml
+    must-given-2ff983:
+      title: 写「不重绘」类 MUST 的组件用例时，GIVEN 要同时覆盖「未显示区域有状态推进」（走动、计时态），不能只覆盖「未显示区域有多帧动画」
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/must-given-2ff983.yaml
+    given-925099:
+      title: 「按新尺寸重算」类需求的用例 GIVEN 要同时覆盖放大与缩小两个方向
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/given-925099.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

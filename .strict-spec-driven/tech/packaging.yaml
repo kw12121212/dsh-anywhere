@@ -102,11 +102,11 @@ rules:
       detail: scripts/android-release.test.mts 以注入 Runner 断言五类前置失败（工作区脏、tag/HEAD 不符、Release 缺失、keystore 缺失、DSH_UPDATES_DIR 未设置或目录不存在）、资产冲突与命令序列；成功路径断言自托管三件套内容（latest.json 字段与 version_code 派生、.sha256 内容、无 .tmp 残片）与「同步先于 gh release upload」顺序（upload 命中时记录落盘状态），并覆盖 gh 上传失败时自托管已先落盘的收敛路径；latest.json 合并：预置含 windows 与 macos 子对象的清单跑 publishSelfhost 后两者逐键相等、非法 JSON 时拒绝写入且原文件字节不变；完整发布由真实 v* tag 环境验收（tag 提交、Release 已建、DSH_UPDATES_DIR 指向自托管 updates 目录）
   release-single-entry:
     strength: MUST
-    statement: 发版只允许经固定入口 scripts/release.mts（npm run release -- <版本>）：预检（按 package.json 版本分流全新发版与同版本续跑两种模式）、升版、完整回归（xvfb-run -a 包 config.yaml 命令原文，含安装依赖、类型检查、构建、覆盖率门槛、端到端、Android core JVM 测试、diagfix 与 diagserve 的 Go 测试与像素校验，不含已退役的 swift test 与 dotnet test）、合 main（带 no-ff 并校验合并 tree 与 dev 一致）、打 tag、带显式 --yes 才推（依次单推 dev、main、tag）、等 Release 工作流成功、HEAD 在 main 时两段自托管同步（android、office）、三方交叉校验与最终报告（含执行人）由脚本按固定顺序执行，每条外部命令单独取退出码不得经管道；未带 --yes 时在任何写操作前打印摘要并退出非零；失败即停并打印所在步骤与续跑指引，重跑不得重复升版或重复打 tag；版本一致性由 npm run release:check（check-version）按版本出现点清单校验（A 层直接可读项加 B 层负向防硬编码断言），任一不一致即失败。手工 git merge、手工 git tag、单独运行两个同步脚本不属于发版流程；AGENTS.md 发布流程段只指向固定入口
+    statement: 发版只允许经固定入口 scripts/release.mts（npm run release -- <版本>）：预检（按 package.json 版本分流全新发版与同版本续跑两种模式）、升版、完整回归（xvfb-run -a 包 config.yaml 命令原文，含安装依赖、类型检查、构建、覆盖率门槛、端到端、Android core JVM 测试、diagfix 与 diagserve 的 Go 测试与像素校验，不含已退役的 swift test 与 dotnet test）、合 main（带 no-ff 并校验合并 tree 与 dev 一致）、打 tag、带显式 --yes 才推（依次单推 dev、main、tag）、等 Release 工作流成功、HEAD 在 main 时两段自托管同步（android、office）、交叉校验（latest.json、本地实算 sha256、Release 资产，以及对运行中自托管更新服务的探测，见 release-probes-running-update-service）与最终报告（含执行人）由脚本按固定顺序执行，每条外部命令单独取退出码不得经管道；未带 --yes 时在任何写操作前打印摘要并退出非零；失败即停并打印所在步骤与续跑指引，重跑不得重复升版或重复打 tag；版本一致性由 npm run release:check（check-version）按版本出现点清单校验（A 层直接可读项加 B 层负向防硬编码断言），任一不一致即失败。手工 git merge、手工 git tag、单独运行两个同步脚本不属于发版流程；AGENTS.md 发布流程段只指向固定入口
     rationale: 老板 2026-12-07 要求发版走固定脚本固定流程、AI 只校验收尾；1.13.1 两起事故（管道吞退出码致 tag 打错提交并推远端、同步脚本顺序依赖）共同根因是流程无固定入口靠人与 AI 记住顺序与手工检查；--yes 手闸为 Chief 裁决的不可逆动作防线
     enforcement:
       method: test
-      detail: scripts/release.test.mts 以假 Runner 锁定步骤顺序、每步失败即停、幂等跳过、dry-run 零写命令、不带 --yes 零 git push 与零 tag 与零 merge、check-version 正反例与硬编码注入判失败、sync 调用时 HEAD 在 tag 提交与结束回到 dev；scripts/workflows.test.mts 断言 package.json 含 release 与 release:check 两个 script 且指向 scripts/release.mts、AGENTS.md 发布流程段不含手写 git merge 或 git tag 步骤；office-release.test.mts 以假 Runner 锁定 office 同步的前置失败、SHA256SUMS 交叉核对与合并保留，release.test.mts 锁定 sync-office 的步骤位置与 verify-cross 的 office 条目核对
+      detail: scripts/release.test.mts 以假 Runner 锁定步骤顺序、每步失败即停、幂等跳过、dry-run 零写命令、不带 --yes 零 git push 与零 tag 与零 merge、check-version 正反例与硬编码注入判失败、sync 调用时 HEAD 在 tag 提交与结束回到 dev；scripts/workflows.test.mts 断言 package.json 含 release 与 release:check 两个 script 且指向 scripts/release.mts、AGENTS.md 发布流程段不含手写 git merge 或 git tag 步骤；office-release.test.mts 以假 Runner 锁定 office 同步的前置失败、SHA256SUMS 交叉核对与合并保留，release.test.mts 锁定 sync-office 的步骤位置与 verify-cross 的 office 条目核对；verify-cross 对运行中更新服务的探测由 release.test.mts 以注入的假 curl 正反例锁定，真实服务冒烟对 127.0.0.1:18791 通过、对关闭端口失败
   pixel-office-release-pipeline:
     strength: MUST
     statement: 像素办公室不新增版本来源：像素办公室所在的 Electron 桌面安装包只经 npm 打包 script（dist:linux、dist:win、dist:mac:electron）与 electron-builder.yml 产出，并经既有发版入口的 sync-office 步骤同步（office-release-sync）；Android APK 仍只经既有打包与发布流程产出（android-local-release）；像素资源与场景规格随各端产物打包，版本号仍只登记在仓库根 package.json
@@ -133,3 +133,15 @@ rules:
     enforcement:
       method: test
       detail: scripts/office-release.test.mts 以假 Runner 锁定四类前置失败、SHA256SUMS 缺行与资产缺失、合并保留其余键、原子写无 .tmp 残片与命令序列，并以真实 shasum -a 256 ./* 输出样例锁定解析；scripts/release.test.mts 锁定 sync-office 紧跟 sync-android 之后且在 verify-cross 之前（原生同步步骤已退役）、verify-cross 对 office 条目判缺失与哈希不符，以及 check-version 三种情形（严格缺条目 FAIL、非严格无键 SKIP、非严格半残清单 FAIL）。
+  release-probes-running-update-service:
+    strength: MUST
+    statement: 发版入口的交叉校验（verify-cross）必须探测运行中的自托管更新服务，而不只核对更新目录里的文件：地址取环境变量 DSH_UPDATES_URL，未设置时为 diagserve 的默认 loopback 监听地址 http://127.0.0.1:18791，设为 off 时显式关闭探测并在输出中留下 SKIP 行与修复提示；探测对本次版本的 latest.json 发 GET 并校验 version_name 与 office-windows、office-macos、office-linux 三条目的 version 均等于本次版本，对本次版本的 Electron 五件安装包与 Android APK 发 HEAD 并要求 200 且 Content-Length 大于 0；任一非 200、版本不符、正文不是 JSON、不可达（连接被拒或超时）或 curl 不可用均判 verify-cross 失败，并打印指向 RUNBOOK 升级小节的修复指引，不得把 off 以外的任何情形当作通过或跳过。
+    rationale: v1.19.0 发版后自托管更新服务仍是 12-08 构建的旧二进制、缺 dsh-office_ 白名单，Electron 安装包全部 404；根因是改了 tools/diagserve 没人重建安装并重启，而发版流程只核对文件系统、从不探测运行中的服务。默认地址必探、显式 off 才跳过，才能让默认路径抓到这类漂移。
+    enforcement:
+      method: test
+      detail: scripts/release.test.mts 以注入的假 curl 锁定：正常服务通过；旧二进制（dsh-office_ 返回 404、清单无 office 条目）失败并打印重建安装指引；curl 非零退出（拒绝或超时）失败；Content-Length 为 0 失败；清单版本不符失败；DSH_UPDATES_URL=off 输出 SKIP 且不计失败；未设变量时请求打到 http://127.0.0.1:18791；-h 含 DSH_UPDATES_URL。交付 HEAD 另对真实服务冒烟：127.0.0.1:18791 通过、关闭端口失败、off 跳过。
+    examples:
+      good:
+        - verify-cross 输出一行「OK   更新服务探测」（一次 GET 清单的 version_name 与三个 office 条目版本一致，五件 Electron 安装包与 Android APK 的 HEAD 均 200 且带 Content-Length）后进入 report。
+      bad:
+        - 更新服务仍是旧二进制时 verify-cross 判 FAIL 并打印「重建安装并 restart」，发版停下，修复后续跑 npm run release -- 1.19.0 --yes。

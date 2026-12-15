@@ -1,0 +1,15 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-team-chat
+operations:
+  ADDED: {}
+  MODIFIED:
+    main_flow:
+      status-pill:
+        action: 连接断开时顶栏显示带文字的连接状态胶囊（点按立即重试并立即显示「正在连接」、至少保持约 0.8 秒可见反馈，长按打开连接详情），恢复在线后胶囊消失
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: shell-topbar
+  REMOVED: {}

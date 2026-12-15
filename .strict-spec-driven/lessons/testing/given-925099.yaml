@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: given-925099
+  title: 「按新尺寸重算」类需求的用例 GIVEN 要同时覆盖放大与缩小两个方向
+category: testing
+status: active
+created_at: '2026-12-15T13:25:45.310Z'
+updated_at: '2026-12-15T13:25:45.310Z'
+context: 为像素办公室镜头（electron-office-camera）的「视口尺寸变化时按新视口重新取景」写组件用例与实现：空闲态 resize 时按新视口的适配倍数重新居中或钳制。
+observation: 用例只测了窗口放大（1280×720 到 1920×1080，适配倍数升到新 fit），实现写成 scale = max(新 fit, 当前倍数) 只升不降；实现评审实测缩小窗口（房间视图 1000×720 适配 6 缩到 640×360 新适配 3）时倍数停在 6，可视高度只剩 60 源像素、小于房间 112，房间被裁、顶排状态图标出画，楼层视图也不再居中。放大方向的用例全绿，查不出缩小方向的裁切。
+takeaway: 取景、布局、钳制、适配这类「尺寸或视口变化后重算」的行为，用例的 GIVEN 必须同时给出尺寸变大与变小两个方向，并各自断言结果按新尺寸居中或钳制；实现里「不低于当前值」的 max 分支要单独审，用户主动放大与被动跟随后续尺寸要分开记状态。
+applies_when: 为「尺寸、视口或容器变化后重算适配、取景或钳制」类行为写用例或评审其实现时（关键词：resize、refit、fit、适配倍数、重新居中、缩小窗口）。
+occurrences:
+  - origin: electron-office-camera（实现评审打回的 t6 阻塞项：空闲时缩小窗口镜头不重新取景）
+    date: '2026-12-15'
+    evidence: /tmp/dnr-cam/t6-before.log（Tests 2 failed | 37 passed (39)：房间 640×360 实际 scale 6 期望 3；楼层实际 scale 3 期望 1）；修复见 PixelShell.tsx 的 refitCamera 与 fitScaleRef、PixelShell.test.tsx 三条「缩小窗口」用例

@@ -1,0 +1,52 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: release-update-service-probe
+approach:
+  - 文档与帮助：tools/diagfix/RUNBOOK.md 在「应用自托管更新分发」小节末、下一节「历史数据一次性导入」之前增补「升级：改了 tools/diagserve 之后」小节，步骤为 cd tools/diagserve 与 go test ./... 、CGO_ENABLED=0 go build -trimpath -ldflags 带上 -s -w 重建安装到 ~/.local/bin/diagserve（同目录暂存后 rename，不写正在执行的 inode）、systemctl --user restart diagserve.service、curl -fsS 对 /healthz 与 /dsh-updates/latest.json 复测；小节注明发版入口的 verify-cross 会探测运行中的服务。scripts/release.mts 的 -h 环境段在 DSH_UPDATES_DIR 之后加 DSH_UPDATES_URL 一行：运行中自托管更新服务的基址，默认 http://127.0.0.1:18791，设为 off 显式关闭探测并告警。
+  - 探测实现：scripts/release.mts 新增导出函数 probeUpdateSource(d, version)，返回与 check-version 同形的 CheckLine 数组，内部只经既有 runner 跑 curl 子命令（HEAD 用 -sS -I --max-time 5 取状态行与 Content-Length；GET latest.json 用 -sS --max-time 5 加 -w 把状态码附在输出末行），不用异步 fetch，步骤机保持同步，测试沿用 fake 的 overrides 按命令与参数模拟。verifyCross 在既有核对 lines 之后把探测 lines 并入 printLines，探测有 FAIL 即按既有路径 failWith。preflight 增加一条 curl 可用性检查（跑 curl --version，与 JAVA_HOME 的检查同形）。
+  - 测试：scripts/release.test.mts 新增 describe「verify-cross：运行中更新服务探测」8 条用例，经 fake 的 overrides 注入假 curl 响应：正常服务通过；旧二进制（latest.json 无 office 条目且 dsh-office_ 为 404）失败并打印重建安装的指引；连接拒绝与超时（curl 非零退出）失败；Content-Length 为 0 失败；latest.json 版本不符失败；DSH_UPDATES_URL=off 输出 SKIP 且不计失败；未设变量时请求打到 http://127.0.0.1:18791；-h 含 DSH_UPDATES_URL。另做变异演练：在 /tmp 副本把 probeUpdateSource 改成恒返回空数组，新用例必须变红。
+  - 真实冒烟与收尾：在交付 HEAD 上用 node -e 直接调 probeUpdateSource 对真实 diagserve 跑三态：对 http://127.0.0.1:18791 探测全 OK；对关闭端口 http://127.0.0.1:1 判 FAIL 且不再继续 HEAD 六件；DSH_UPDATES_URL=off 输出 SKIP。随后跑存储原样的完整回归命令、原生引用守卫、范围门、android 双门与 src/preload/pixel.ts 零改动门，再经 archive 合并 delta tech 并推 dev。
+decisions:
+  probe-inside-verify-cross:
+    decision: 探测放进既有 verify-cross 步骤，在其 latest.json、本地实算 sha256、Release 资产核对之后执行，不新增发版步骤，不改 STEP_NAMES。
+    rationale: verify-cross 的语义本就是交叉校验，运行中的更新服务是第四方；不新增步骤就不动 -h 的步骤行、技术标准 release-single-entry 的步骤枚举与多处步数断言，L1 改动面最小；resumeHint 已把 verify-cross 列为可续跑步骤，探测失败 → 重装服务 → 续跑正好重新走到 verify-cross 再探一次。
+  updates-url-default-loopback-off-to-skip:
+    decision: 探测地址取新环境变量 DSH_UPDATES_URL：未设置为 http://127.0.0.1:18791，设为 off 显式关闭并输出 SKIP 行（带修复提示），其它值作为基址使用（去掉尾部斜杠）；preflight 对非 http 与 https 开头的取值判失败。
+    rationale: 默认值与 diagserve serve 的默认监听地址、diagserve CLI 的 --server 默认值同源，不另造一套约定；默认有牙——本机部署了服务却跑着旧二进制时必红，这正是 v1.19.0 漏掉的情形；显式 off 是服务在他机或本次确实无服务时的出口，但必须在输出里留下 SKIP 与修复提示，不能静默。不复用 DIAGSERVE_URL：它是 diagserve 各子命令的 --server 默认，设成 off 会污染其 CLI。
+  unreachable-is-failure:
+    decision: 更新服务不可达（连接被拒或超时）、curl 不可用、非 200 响应一律判 FAIL，不把任何不可达情形当作通过或跳过；GET latest.json 失败即短路返回，不再对六件产物逐个 HEAD。
+    rationale: Chief 明确要求服务不可达不等于通过；DSH_UPDATES_DIR 已是 preflight 必填、两段同步是强制步骤，本项目发版从不在离线状态进行，默认地址不可达意味着服务没起或配置漂移，正是要抓的问题；跳过的唯一出口是显式 off。短路避免不可达时等满六个 5 秒超时。
+  anti-false-pass:
+    decision: 四条防假通过：状态码非 200 即 FAIL；HEAD 200 但无 Content-Length 或其值为 0 即 FAIL；latest.json 200 但正文不是 JSON（如 tailscale 登录页）或 version_name 与三个 office 条目的 version 任一不等于本次版本即 FAIL；curl 非零退出即 FAIL。每个请求 --max-time 5。
+    rationale: 旧二进制的两种表现（白名单缺 dsh-office_ 返回 404、清单无 office 条目）必须各自被独立断言抓到，任何一条退化成放行都会让这次的坑重现；HTML 登录页与空文件都返回 200，只有看正文与长度才能判别。
+  failure-message-names-fix:
+    decision: 探测失败的 detail 点名对象与修复路径：运行中的更新服务未分发哪个路径（HTTP 状态码或 curl 的错误原因），改过 tools/diagserve 后须按 RUNBOOK 升级小节重建安装并 restart，再续跑 npm run release -- <版本> --yes。
+    rationale: 这次问题的修复动作不在代码里而在本机服务上；失败文案若只说「404」发版人仍不知道要重装服务，文案直接指向 RUNBOOK 小节才能一次收敛。
+  docs-scope-minimal:
+    decision: 文档只改 RUNBOOK 的升级小节与 release.mts 的 -h 环境段；AGENTS.md 不动，不新增独立探测脚本。
+    rationale: AGENTS.md 发版段只指向固定入口与其 -h，最小够用；单独探测脚本会成为第二个入口，违背 release-single-entry；Chief 要求最小够用并明确不扩范围。
+  no-delta-spec:
+    decision: 不带 delta spec：不改 updates-distribution 规格，探测作为发版工程规则经 delta tech 落到 packaging（ADDED release-probes-running-update-service，MODIFIED release-single-entry）。
+    rationale: updates-distribution 约束的是服务端分发行为与同步后清单，两者都不变；探测改的是发版流程的工程规则，归技术标准，用户可观察行为无变化，故走 light lane。
+  probe-url-redaction:
+    decision: preflight 的取值非法文案与探测的全部失败文案里出现的地址一律经 redactUrl 去掉 userinfo 与 query 后再输出，解析失败的值只打印固定占位；curl 请求本身仍用原地址。
+    rationale: AGENTS.md 与团队规矩禁止把密钥写进日志与错误信息；DSH_UPDATES_URL 是用户提供的基址，带凭据的写法（user:pass@ 或问号 token=）一旦出现会被原样打进终端与发版日志；文档约定取值不带凭据，但不能靠约定防泄漏，评审把它列为非阻塞建议，趁同一 change 内闭环。
+alternatives:
+  - option: 新增第 12 个发版步骤 probe-updates 放在 verify-cross 之后。
+    reason: 要改 STEP_NAMES、-h 步骤行、技术标准 release-single-entry 的步骤枚举和多处步数断言，L1 小改动面扩大；而 verify-cross 本就是交叉校验，探测是其第四方。
+  - option: 从 systemd 单元文件或 /proc 探测服务进程与运行二进制的哈希，不走来路不明的 HTTP。
+    reason: 把发版脚本耦合到 systemd 单元格式与本机部署细节，且证明不了客户端能下载这一用户可见症状；HTTP 探测直接命中症状，也与 diagserve 自身 CLI 的 --server 约定一致。
+  - option: 探测设为可选告警：未设置地址即 SKIP，只有显式设置地址才探测。
+    reason: 会回到忘了就漏的老路——这次的坑正是没人记得重装服务；默认地址必探、只有显式 off 才跳过，才能让默认路径有牙。
+  - option: 复用 diagserve CLI 既有的 DIAGSERVE_URL 作为探测地址开关。
+    reason: DIAGSERVE_URL 是 diagserve 各子命令 --server 的默认值，把它设成 off 会让 diagserve 自己的 CLI 把 off 当成地址解析。
+  - option: 发版脚本在探测失败时自动重建安装并重启 diagserve。
+    reason: 越权：发版入口不应改动本机服务；重装服务是人的决定，脚本只负责把失败指到 RUNBOOK 的升级小节。
+risks:
+  - 真实服务对 HEAD 的响应形态与测试里的假 curl 不一致（如 Content-Length 缺失）：以真实服务三态冒烟作为独立任务门，事实取自 2026-12-15 对 127.0.0.1:18791 的 curl 实测（200 且带 Content-Length，不存在的产物 404，关闭端口超时）。
+  - 本机 diagserve 改过默认端口时默认地址误判不可达：RUNBOOK 已要求记录端口，DSH_UPDATES_URL 可覆盖，off 可关闭且输出留痕。
+  - loopback 关闭端口在本机表现为超时而非拒绝，不可达要等满 --max-time：统一 5 秒并短路，文案同时覆盖拒绝与超时。
+  - 8 条新用例增加 release.test.mts 时长：全部是假 curl 的同步用例，毫秒级；基线 131 passed 的时长量级不变。
+  - delta tech MODIFIED release-single-entry 的措辞变化影响归档合并：只改「三方交叉校验」一处短语并在 detail 末尾追加一句，从主制品原文精确替换生成，归档前内存模拟合并结果。

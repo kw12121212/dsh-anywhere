@@ -275,8 +275,8 @@ test.describe('像素办公室主窗口入口', () => {
   }
 
   // 到达在线：与既有用例同一方式——经设置页保存带 token 的地址，由主进程换取会话。
-  async function shellOnline(): Promise<Page> {
-    fake.setTeam(TEAM)
+  async function shellOnline(team: typeof TEAM = TEAM): Promise<Page> {
+    fake.setTeam(team)
     const page = await pixelPage()
     await page.locator('button').first().click()
     const settings = await findPage((url) => url.includes('view=settings'))
@@ -443,5 +443,323 @@ test.describe('像素办公室主窗口入口', () => {
       })
     })
     expect(saved).toContain('room-1')
+  })
+
+  // —— 动画时钟：完成打勾消退（electron-office-animation-clock t4）——
+  // 页面内探针：每 25 毫秒读一次 floor-canvas 的像素。先采基线（待机动画的全部帧都进「已知」），再把带 done 委派的
+  // live 推给 fake-dsh；此后每帧统计「不属于任何已知基线帧」的像素数——它就是小人状态变化（含头顶打勾）区域的大小，
+// 由涨到落即打勾出现与消失。断言写在该区域的像素差异上，不写绝对坐标。
+  const PROBE_THRESHOLD = 40
+
+  function doneWork(roomId: string, botId: string): Record<string, unknown> {
+    return {
+      work: {
+        activeRooms: [],
+        approvals: [],
+        bots: {},
+        delegations: { [roomId]: [{ botId, id: `delegation-done-${botId}`, roomId, status: 'done', startedAt: 1 }] },
+        paused: [],
+        rooms: {},
+        steered: {},
+        turns: {},
+        waiting: {}
+      }
+    }
+  }
+
+  async function startDoneProbe(page: Page): Promise<void> {
+    await page.evaluate((threshold) => {
+      interface Probe {
+        phase: 'baseline' | 'watch'
+        appearedAt: number | null
+        fadedAt: number | null
+        peak: number
+        samples: number
+        knownFrames: number
+        top: number
+        height: number
+        grab(): Uint32Array
+        stop(): void
+      }
+      const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+      const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+      const w = canvas.width
+      const h = canvas.height
+      const grab = (): Uint32Array => new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer)
+      const known: Uint32Array[] = []
+      const probe: Probe = {
+        phase: 'baseline',
+        appearedAt: null,
+        fadedAt: null,
+        peak: 0,
+        samples: 0,
+        knownFrames: 0,
+        top: -1,
+        height: -1,
+        grab,
+        stop: () => {}
+      }
+      ;(window as unknown as { __doneProbe: Probe }).__doneProbe = probe
+      const startedAt = performance.now()
+      const timer = setInterval(() => {
+        const frame = grab()
+        if (probe.phase === 'baseline') {
+          // 只保留互不相同的基线帧（待机 2 帧 → 2 帧），比对成本与基线时长无关
+          if (!known.some((k) => k.length === frame.length && k.every((v, i) => v === frame[i]))) known.push(frame)
+          probe.knownFrames = known.length
+          return
+        }
+        let unknown = 0
+        let top = -1
+        let bottom = -1
+        for (let i = 0; i < frame.length; i++) {
+          const c = frame[i]
+          let seen = false
+          for (const k of known) {
+            if (k[i] === c) {
+              seen = true
+              break
+            }
+          }
+          if (!seen) {
+            unknown++
+            const y = (i / w) | 0
+            if (top === -1 || y < top) top = y
+            if (y > bottom) bottom = y
+          }
+        }
+        probe.samples += 1
+        const t = performance.now() - startedAt
+        if (unknown >= threshold) {
+          probe.peak = Math.max(probe.peak, unknown)
+          if (probe.appearedAt === null) {
+            probe.appearedAt = t
+            probe.top = top
+            probe.height = bottom - top + 1
+          }
+        } else if (probe.appearedAt !== null && probe.fadedAt === null && unknown < threshold / 4) {
+          probe.fadedAt = t
+        }
+      }, 25)
+      probe.stop = () => clearInterval(timer)
+    }, PROBE_THRESHOLD)
+  }
+
+  const probeOf = (page: Page): Promise<{ appearedAt: number | null; fadedAt: number | null; peak: number; samples: number; knownFrames: number; top: number; height: number }> =>
+    page.evaluate(() => {
+      const p = (window as unknown as { __doneProbe: { appearedAt: number | null; fadedAt: number | null; peak: number; samples: number; knownFrames: number; top: number; height: number } }).__doneProbe
+      return { appearedAt: p.appearedAt, fadedAt: p.fadedAt, peak: p.peak, samples: p.samples, knownFrames: p.knownFrames, top: p.top, height: p.height }
+    })
+
+  /** 证据截图只在给了目录时写（回归时不落盘）：after 存正常态与减少动态效果下的出现/消失，before 存改前打勾一直挂着的现状。 */
+  async function shot(page: Page, name: string): Promise<void> {
+    const dir = name === 'baseline-done-check-stuck' ? process.env.DSH_ANIM_EVIDENCE_BEFORE : process.env.DSH_ANIM_EVIDENCE_AFTER
+    if (dir === undefined || dir === '') return
+    await page.getByTestId('floor-canvas').screenshot({ path: join(dir, `${name}.png`) })
+  }
+
+  /** 进入「平台组」的楼层视图，等画布挂载并稳定，启动探针并采完基线，切到观察态。 */
+  async function floorWithProbe(page: Page, baselineMs: number): Promise<void> {
+    await page.locator('[data-testid="room-cell"]', { hasText: '平台组' }).click()
+    await expect(page.getByTestId('floor-canvas')).toBeVisible()
+    await page.waitForTimeout(300)
+    await startDoneProbe(page)
+    await page.waitForTimeout(baselineMs)
+    const known = (await probeOf(page)).knownFrames
+    expect(known, '基线应采到至少一帧完整画面').toBeGreaterThanOrEqual(1)
+    await page.evaluate(() => {
+      ;(window as unknown as { __doneProbe: { phase: 'watch' } }).__doneProbe.phase = 'watch'
+    })
+  }
+
+  // 顶排座位的头顶图标会画到画布上沿之外（sprite 比一格高，图标再画在 sprite 之上）。楼层按 roomId 码点升序装箱，
+  // 给「平台组」前面放 6 间 id 更小的空房间，把它挤到第二行，打勾才在画布内。
+  const CLOCK_TEAM = {
+    ...TEAM,
+    rooms: [
+      ...[0, 1, 2, 3, 4, 5].map((k) => ({ id: `room-0-${k}`, name: `填充 ${k}`, members: [], admin: '', mode: 'admin', sectionId: 'sec-a' })),
+      ...TEAM.rooms
+    ]
+  }
+
+  test('动画时钟 ① 完成打勾消退：done 委派后打勾出现，并在 doneTicks 个节拍后消失（正常态）', async () => {
+    const page = await shellOnline(CLOCK_TEAM)
+    // 基线 450 毫秒：覆盖至少两个节拍，待机动画的 2 帧都进「已知」
+    await floorWithProbe(page, 450)
+    fake.setLive(doneWork('room-1', 'bot-alice'))
+    await expect.poll(() => probeOf(page).then((p) => p.appearedAt), { timeout: 3000 }).not.toBeNull()
+    console.log(`动画时钟 ① 变化区域：top=${(await probeOf(page)).top} height=${(await probeOf(page)).height} peak=${(await probeOf(page)).peak}`)
+    await shot(page, 'normal-appeared')
+    await page.waitForFunction(() => (window as unknown as { __doneProbe: { fadedAt: number | null } }).__doneProbe.fadedAt !== null, null, { timeout: 2000 }).catch(() => {})
+    const probe = await probeOf(page)
+    if (probe.fadedAt === null) await shot(page, 'baseline-done-check-stuck')
+    await shot(page, 'normal-faded')
+    await page.evaluate(() => (window as unknown as { __doneProbe: { stop(): void } }).__doneProbe.stop())
+    expect(probe.peak).toBeGreaterThanOrEqual(PROBE_THRESHOLD)
+    expect(probe.fadedAt, '完成打勾应在 doneTicks（4 × 150 毫秒）个节拍后消失，而不是一直挂着').not.toBeNull()
+    const shown = (probe.fadedAt as number) - (probe.appearedAt as number)
+    // 4 个节拍 = 600 毫秒，加采样与一拍的推进延迟：至少 3 个节拍，至多约 7 个节拍
+    expect(shown).toBeGreaterThanOrEqual(450)
+    expect(shown).toBeLessThanOrEqual(1100)
+  })
+
+  test('动画时钟 ② 减少动态效果：打勾仍在 doneTicks 个节拍后消失，消失后画面不再变化（动画相位不推进）', async () => {
+    const page = await shellOnline(CLOCK_TEAM)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await floorWithProbe(page, 450)
+    const baseline = await probeOf(page)
+    // 减少动态效果：待机以首帧静态呈现，基线里只有一种画面
+    expect(baseline.knownFrames).toBe(1)
+    fake.setLive(doneWork('room-1', 'bot-alice'))
+    await expect.poll(() => probeOf(page).then((p) => p.appearedAt), { timeout: 3000 }).not.toBeNull()
+    await shot(page, 'reduced-appeared')
+    await page.waitForFunction(() => (window as unknown as { __doneProbe: { fadedAt: number | null } }).__doneProbe.fadedAt !== null, null, { timeout: 2000 }).catch(() => {})
+    const probe = await probeOf(page)
+    await shot(page, 'reduced-faded')
+    await page.evaluate(() => (window as unknown as { __doneProbe: { stop(): void } }).__doneProbe.stop())
+    expect(probe.fadedAt, '减少动态效果下完成打勾也应在 doneTicks 个节拍后消失').not.toBeNull()
+    const shown = (probe.fadedAt as number) - (probe.appearedAt as number)
+    expect(shown).toBeGreaterThanOrEqual(450)
+    expect(shown).toBeLessThanOrEqual(1100)
+    // 打勾消失后连续采两帧（相隔数拍）比对：画面相同，动画相位没有推进
+    const still = await page.evaluate(async () => {
+      const grab = (window as unknown as { __doneProbe: { grab(): Uint32Array } }).__doneProbe.grab
+      const a = grab()
+      await new Promise((r) => setTimeout(r, 450))
+      const b = grab()
+      let diff = 0
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++
+      return diff
+    })
+    expect(still).toBe(0)
+  })
+
+  // —— 镜头（electron-office-camera t4）——
+  // 夹具：在 TEAM 基础上给 sec-a 再加两间同层空房间（与 room-1 同排，roomId 保持码点序）；sec-a 没有开放区
+  //（bot-bob 在 open-floor），整层 24×9 格（384×144 源像素）：1280×720 下楼层适配 3 倍、房间 4 倍；2560×1440 下楼层 6 倍。
+  const CAMERA_TEAM = {
+    ...TEAM,
+    rooms: [
+      { id: 'room-0', name: '空房甲', members: [], admin: '', mode: 'admin', sectionId: 'sec-a' },
+      ...TEAM.rooms.slice(0, 1),
+      { id: 'room-1b', name: '空房乙', members: [], admin: '', mode: 'admin', sectionId: 'sec-a' },
+      ...TEAM.rooms.slice(1)
+    ]
+  }
+  const CAMERA_SIZES = [
+    { width: 1280, height: 720, tag: '1280x720' },
+    { width: 2560, height: 1440, tag: '2560x1440' }
+  ]
+  interface CanvasBox {
+    width: number
+    height: number
+    minX: number
+    minY: number
+    maxX: number
+    maxY: number
+    bboxW: number
+    bboxH: number
+  }
+  /** 窗口内容区尺寸：用 setContentSize（不含菜单栏的尺寸），等到页面 innerWidth/innerHeight 达到目标再稳定一帧。 */
+  async function resizeWindow(page: Page, size: { width: number; height: number }): Promise<void> {
+    await app?.evaluate(({ BrowserWindow }, s) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(s.width, s.height)
+    }, size)
+    await expect.poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { timeout: 5000 }).toEqual([size.width, size.height])
+    await page.waitForTimeout(150)
+  }
+  /** floor-canvas 里非背景像素（背景约 r=6、g=7、b=15）的包围盒与画布物理尺寸。 */
+  async function canvasBox(page: Page): Promise<CanvasBox> {
+    return page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+      const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+      const { width, height } = canvas
+      const data = ctx.getImageData(0, 0, width, height).data
+      let minX = width
+      let minY = height
+      let maxX = -1
+      let maxY = -1
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4
+          const off = Math.abs(data[i] - 6) + Math.abs(data[i + 1] - 7) + Math.abs(data[i + 2] - 15)
+          if (off > 12) {
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          }
+        }
+      }
+      return { width, height, minX, minY, maxX, maxY, bboxW: maxX - minX + 1, bboxH: maxY - minY + 1 }
+    })
+  }
+  /** 证据截图：只在设了 DSH_CAMERA_EVIDENCE_AFTER 时写 floor-canvas 元素图。 */
+  async function cameraShot(page: Page, name: string): Promise<void> {
+    const dir = process.env.DSH_CAMERA_EVIDENCE_AFTER
+    if (dir === undefined || dir === '') return
+    await page.getByTestId('floor-canvas').screenshot({ path: join(dir, `${name}.png`) })
+  }
+  /** 进入「平台组」（房间内部）并等画布稳定。 */
+  async function enterPlatformRoom(page: Page): Promise<void> {
+    await page.locator('[data-testid="room-cell"]', { hasText: '平台组' }).click()
+    await expect(page.getByTestId('floor-canvas')).toBeVisible()
+    await page.waitForTimeout(400)
+  }
+  const coverage = (box: CanvasBox): number => Math.max(box.bboxW / box.width, box.bboxH / box.height)
+
+  test('镜头 ① 楼层居中与房间推近：1280×720 与 2560×1440 下房间内部占满主区域的受限轴并推近，楼层整层水平居中且上下留白', async () => {
+    const page = await shellOnline(CAMERA_TEAM)
+    for (const size of CAMERA_SIZES) {
+      await resizeWindow(page, size)
+      await enterPlatformRoom(page) // 总览首次进入房间：直接切到房间取景
+      const room = await canvasBox(page)
+      await cameraShot(page, `camera-${size.tag}-room`)
+      await page.getByTestId('crumb-floor').click()
+      await page.waitForTimeout(400) // 房间 → 楼层的过渡约 250 毫秒
+      const floor = await canvasBox(page)
+      await cameraShot(page, `camera-${size.tag}-floor`)
+      console.log(
+        `${size.tag} canvas ${room.width}x${room.height} | room bbox ${room.bboxW}x${room.bboxH} cover=${coverage(room).toFixed(3)} v=${(room.bboxH / room.height).toFixed(3)}` +
+          ` | floor bbox ${floor.bboxW}x${floor.bboxH} dx=${((floor.minX + floor.maxX) / 2 - floor.width / 2).toFixed(1)} minY=${floor.minY} maxY=${floor.maxY} v=${(floor.bboxH / floor.height).toFixed(3)}`
+      )
+      // 房间内部占满主区域的受限轴：均匀整数倍缩放只保证受限轴满屏，不断言整幅包围盒的中心
+      expect(coverage(room), `${size.tag} 房间内部受限轴覆盖率`).toBeGreaterThanOrEqual(0.8)
+      // 推近：进入房间后画布垂直非背景占比严格高于楼层视图
+      expect(room.bboxH / room.height, `${size.tag} 房间内部垂直占比应高于楼层视图`).toBeGreaterThan(floor.bboxH / floor.height)
+      // 楼层整层居中：X 轴包围盒中心偏差不超过 2 物理像素；Y 轴只断言上下均有底色留白
+      expect(Math.abs((floor.minX + floor.maxX) / 2 - floor.width / 2), `${size.tag} 楼层水平居中`).toBeLessThanOrEqual(2)
+      expect(floor.minY, `${size.tag} 楼层上方留白`).toBeGreaterThan(0)
+      expect(floor.maxY, `${size.tag} 楼层下方留白`).toBeLessThan(floor.height - 1)
+      await page.getByTestId('crumb-overview').click()
+      await expect(page.getByTestId('overview')).toBeVisible()
+    }
+  })
+
+  test('镜头 ② 减少动态效果：进入房间直接切到目标取景——受限轴覆盖率不低于 0.8，稳定后相隔两帧画布相同', async () => {
+    const page = await shellOnline(CAMERA_TEAM)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    for (const size of CAMERA_SIZES) {
+      await resizeWindow(page, size)
+      await enterPlatformRoom(page)
+      const room = await canvasBox(page)
+      console.log(`${size.tag} (reduced) canvas ${room.width}x${room.height} | room bbox ${room.bboxW}x${room.bboxH} cover=${coverage(room).toFixed(3)}`)
+      expect(coverage(room), `${size.tag} 减少动态效果下房间内部受限轴覆盖率`).toBeGreaterThanOrEqual(0.8)
+      // 稳定后相隔两帧（数拍）比对：画面相同，没有过渡在播
+      const still = await page.evaluate(async () => {
+        const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+        const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+        const grab = (): Uint32Array => new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0))
+        const a = grab()
+        await new Promise((r) => setTimeout(r, 450))
+        const b = grab()
+        let diff = 0
+        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++
+        return diff
+      })
+      expect(still, `${size.tag} 减少动态效果下稳定后画面不再变化`).toBe(0)
+      await page.getByTestId('crumb-overview').click()
+      await expect(page.getByTestId('overview')).toBeVisible()
+    }
   })
 })

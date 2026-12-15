@@ -1,0 +1,20 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-offline-send-queue
+operations:
+  ADDED: {}
+  MODIFIED:
+    main_flow:
+      queue-locally:
+        action: App 清空输入框，不发出该消息的发送请求，把消息存入本地队列；消息以「排队中，联网后自动发送」出现在聊天末尾并可删除，连接状态胶囊显示排队条数徽标；同时 App 立即发起一次连接检查与重连尝试
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-offline-send-queue
+      back-online:
+        action: harness 恢复，App 自动重连回到在线，连接状态胶囊消失
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: offline-auto-reconnect
+  REMOVED: {}

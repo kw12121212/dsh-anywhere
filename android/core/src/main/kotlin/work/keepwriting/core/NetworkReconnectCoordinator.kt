@@ -13,6 +13,12 @@ import kotlin.random.Random
  *   (b) 两连败触发：刷新网卡后连续 2 次网络层探测超时/不可达（排除远端 TLS 错与 HTTP 响应）；
  * - 满足 10s 冷却时触发单 worker 线程受控重建（rebuildIfStale），未配置/NEEDS_KEY 零触碰；
  * - 退避：1s 起步、指数翻倍、±25% 抖动后硬截断 [750ms, 30_000ms]；后台零探测、零重建。
+ *
+ * 重连活性（android-reconnect-deadends）：
+ * - 网络可用性按活跃网络表判定（onAvailable 加入、onLost 移除），与回调到达次序无关：
+ *   旧网络 id 的 onLost 晚到不会把仍有活跃网络的连接标成无网络，也不会把空网卡名刷进隧道；
+ * - 前台的定时重试、回前台与手动重试不看缓存的无网络标记，一律实际探活（探测才是可达性的真相）；
+ * - [applyNetworkState] 只应用状态、不做 I/O，供外壳在回调线程按序调用，探测另行合并执行。
  */
 class NetworkReconnectCoordinator(
     private val tunnel: TunnelController,
@@ -104,6 +110,8 @@ class NetworkReconnectCoordinator(
         private set
 
     private var lastNetwork: NetworkState? = null
+    /** 活跃网络表（networkId -> 最近一次可用状态），最近报告可用的网络排在最后；仅在 stateLock 内读写。 */
+    private val activeNetworks = LinkedHashMap<String, NetworkState>()
     private var refreshedSinceLastFailure: Boolean = false
 
     fun computeBackoffMs(attemptIndex: Int = synchronized(stateLock) { attempt }): Long {
@@ -131,50 +139,82 @@ class NetworkReconnectCoordinator(
      * 回到前台/亮屏：无论进后台前是 ONLINE 还是 OFFLINE，均重置退避、
      * 刷新网卡快照（若适用）并立即触发一次快速探活。
      */
+    /**
+     * 回到前台/亮屏：无论进后台前是 ONLINE 还是 OFFLINE，均重置退避、
+     * 刷新网卡快照（若适用）并立即触发一次快速探活；不因缓存的无网络标记早退。
+     */
     fun onForeground(): StepResult = synchronized(ioLock) {
         val netToRefresh = synchronized(stateLock) {
             inForeground = true
             attempt = 0
-            if (!networkAvailable) return@synchronized null
-            lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = "")
-        } ?: return StepResult.WaitingNetwork
+            currentNetworkLocked()
+        }
         maybeRefreshFacts(netToRefresh)
         probeAndHandle()
     }
 
+    /**
+     * 只应用一次网络状态更新（活跃网络表、lastNetwork、networkAvailable，并把退避与连败计数归零），
+     * 不做任何 I/O、不探活；外壳在回调线程按序调用，保证状态事件一个都不丢。
+     */
+    fun applyNetworkState(state: NetworkState) {
+        synchronized(stateLock) { applyNetworkStateLocked(state) }
+    }
+
+    /**
+     * 网络状态变化：先按活跃网络表更新状态；表为空时刷新空网卡快照并返回 WaitingNetwork，
+     * 否则用活跃网络刷新快照并在前台立即探活（后台返回 DeferredInBackground）。
+     */
     fun onNetworkChanged(state: NetworkState): StepResult = synchronized(ioLock) {
-        val (available, foreground) = synchronized(stateLock) {
-            lastNetwork = state
-            networkAvailable = state.available
-            attempt = 0
-            consecutiveNetworkFailures = 0
-            state.available to inForeground
+        val (available, foreground, net) = synchronized(stateLock) {
+            applyNetworkStateLocked(state)
+            Triple(networkAvailable, inForeground, currentNetworkLocked())
         }
-        if (!available) {
-            maybeRefreshFacts(state.copy(ifname = ""))
-            return StepResult.WaitingNetwork
-        }
-        maybeRefreshFacts(state)
-        if (!foreground) return StepResult.DeferredInBackground
-        probeAndHandle()
-    }
-
-    fun onRetryTick(): StepResult = synchronized(ioLock) {
-        val (foreground, available) = synchronized(stateLock) { inForeground to networkAvailable }
-        if (!foreground) return StepResult.DeferredInBackground
+        maybeRefreshFacts(net)
         if (!available) return StepResult.WaitingNetwork
+        if (!foreground) return StepResult.DeferredInBackground
         probeAndHandle()
     }
 
+    /**
+     * 前台定时重试（含外壳合并后的网络事件探测）：先按活跃网络刷新网卡快照（若适用），再实际探活，
+     * 不看缓存的无网络标记；后台返回 DeferredInBackground。
+     */
+    fun onRetryTick(): StepResult = synchronized(ioLock) {
+        val (foreground, net) = synchronized(stateLock) { inForeground to currentNetworkLocked() }
+        if (!foreground) return StepResult.DeferredInBackground
+        maybeRefreshFacts(net)
+        probeAndHandle()
+    }
+
+    /** 手动重试（含发送触发的探活）：重置退避、刷新网卡快照（若适用）并立即探活。 */
     fun onManualRetry(): StepResult = synchronized(ioLock) {
         val netToRefresh = synchronized(stateLock) {
             attempt = 0
-            if (!networkAvailable) return@synchronized null
-            lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = "")
-        } ?: return StepResult.WaitingNetwork
+            currentNetworkLocked()
+        }
         maybeRefreshFacts(netToRefresh)
         probeAndHandle()
     }
+
+    /** 调用方须持有 stateLock。 */
+    private fun applyNetworkStateLocked(state: NetworkState) {
+        if (state.available) {
+            // 先移除再放入：最近报告可用的网络排在最后，作为当前网络
+            activeNetworks.remove(state.networkId)
+            activeNetworks[state.networkId] = state
+        } else {
+            activeNetworks.remove(state.networkId)
+        }
+        networkAvailable = activeNetworks.isNotEmpty()
+        lastNetwork = activeNetworks.values.lastOrNull() ?: state.copy(available = false, ifname = "")
+        attempt = 0
+        consecutiveNetworkFailures = 0
+    }
+
+    /** 调用方须持有 stateLock。尚未收到任何网络事件时按「当前网络可用、网卡未知」处理。 */
+    private fun currentNetworkLocked(): NetworkState =
+        lastNetwork ?: NetworkState(available = true, networkId = "current", ifname = "")
 
     fun reset() {
         synchronized(stateLock) {

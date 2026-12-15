@@ -220,11 +220,16 @@ class DsbotClientTest {
 
     @Test
     fun `update-check 夹具解码双版本并与基准比对`() {
-        // 0.4.7 真实应答（dsbot-compat-047 runSpike 脱敏）与基准一致：不显示提示条
-        val remote = DsbotVersions.fromUpdateCheck(fixtureValue("update-check-047.json"))
-        assertEquals("0.4.7", remote.dsBot)
-        assertEquals("0.2.2-rc.3", remote.dsh)
-        assertEquals(DsbotVersions.Verdict.MATCHED, DsbotVersions.againstBaseline(remote))
+        // 0.4.12 真实应答（dsbot-baseline-0412 runSpike 脱敏，2026-12-15）与基准一致：不显示提示条
+        val current = DsbotVersions.fromUpdateCheck(fixtureValue("update-check-0412.json"))
+        assertEquals("0.4.12", current.dsBot)
+        assertEquals("0.3.0-rc.1", current.dsh)
+        assertEquals(DsbotVersions.Verdict.MATCHED, DsbotVersions.againstBaseline(current))
+        // 上一基准 0.4.7 远端（真实夹具）：版本不一致，显示提示条但尽力可用
+        val previous047 = DsbotVersions.fromUpdateCheck(fixtureValue("update-check-047.json"))
+        assertEquals("0.4.7", previous047.dsBot)
+        assertEquals("0.2.2-rc.3", previous047.dsh)
+        assertEquals(DsbotVersions.Verdict.MISMATCHED, DsbotVersions.againstBaseline(previous047))
         // 上一基准 0.4.3 远端（真实夹具）：版本不一致，显示提示条但尽力可用
         val previous043 = DsbotVersions.fromUpdateCheck(fixtureValue("update-check-043.json"))
         assertEquals("0.4.3", previous043.dsBot)

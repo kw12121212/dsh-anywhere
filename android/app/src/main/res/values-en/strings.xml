@@ -28,6 +28,7 @@
     <string name="connection_reconnecting">Disconnected, reconnecting…</string>
     <string name="version_banner_mismatch">Remote DS-Bot %1$s / dsh %2$s differs from the tested baseline; some features may not work</string>
     <string name="version_banner_dismiss">Dismiss for now</string>
+    <string name="version_mismatch_marker_desc">Remote version differs from the tested baseline. Tap for details</string>
     <string name="team_search_hint">Search names or messages</string>
     <string name="team_search_empty">No matching entries</string>
     <string name="team_tag_main">Main</string>
@@ -43,6 +44,11 @@
     <string name="status_online">Connected</string>
     <string name="status_offline">Offline</string>
     <string name="offline_bar_title">Offline — showing content from the last sync</string>
+    <string name="status_pill_retry_desc">Connection: %1$s. Tap to retry, long-press for connection details</string>
+    <string name="connection_details_open">Connection details</string>
+    <string name="connection_details_title">Connection details</string>
+    <string name="connection_details_status">Status: %1$s</string>
+    <string name="connection_details_address">Address: %1$s</string>
     <string name="settings_url_label">Harness address</string>
     <string name="settings_save">Save</string>
     <string name="settings_cancel">Cancel</string>

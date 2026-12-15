@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-animation-clock
+open: []
+resolved:
+  - id: requirement-problem
+    question: 像素办公室的场景画面要解决什么问题？
+    context: 决定本变更的范围：是只修完成打勾卡住，还是连同帧轮播与格间位移一起做。
+    answer: 计划变更 electron-office-animation-clock 的 details 与里程碑 details 的现状诊断：节拍只在有人走动时推进，待机、工作、举手的状态动画只有首帧会显示，没人在走动时场景静止；完成态以 tick 差判定，没人在走动时打勾一直挂着；小人按格跳变没有格间位移。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 做完之后用户能看到什么变化？
+    context: 决定验收口径：帧轮播、完成打勾消退与格间位移都要有可自动断言的结果。
+    answer: 页面可见时常驻低频动画时钟：待机 2 帧、工作 4 帧、举手 2 帧轮播，走路时格间平滑位移，完成打勾在 doneTicks 个节拍后消失；隐藏即停，减少动态效果与团队偏好 motion 为 quiet 时静态。验收：单测断言非行走状态帧序号随时钟轮播、减少动态效果与 quiet 时恒为首帧、隐藏后不再请求帧；e2e 断言完成图标在 doneTicks 个节拍后消失；golden 测试不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候、由什么触发这项工作？
+    context: 决定它与同里程碑其它计划变更的先后，以及是否要等别的变更先落地。
+    answer: 里程碑 electron-office-scene-alive 按家具与动画时钟、镜头、气泡与场景热区、像素字体、外壳皮肤、音效引擎的顺序落地；本变更无外部依赖（depends_on 为空），是可先做的五条之一。需求方 2026-12-14 拍板 intake animation-clock-rate 与 quiet-motion。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 这次明确不做什么？
+    context: 决定范围边界，防止把同里程碑其它计划变更的内容带进来。
+    answer: 不做家具、镜头、气泡、场景热区、像素字体、外壳皮肤与音效；不做玩家化身、空闲踱步与整幢大楼；不改场景规格的规则与参数、不改冻结快照、不改场景纯逻辑的输出、不改规格 pixel-office 的任何既有 MUST；Android 像素办公室的对应改动不在本里程碑。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 怎样理解「动画时钟」与既有「事件驱动重绘、空闲不耗电」的关系？
+    context: 决定场景 tick 的推进条件，以及减少动态效果与 quiet 下场景状态是否照常切换。
+    answer: 动画时钟是表现层的节拍，场景 tick 仍是 model-tick 规定的单调整数并作为 buildScene 的输入，推进条件由本变更的设计定，但必须保证完成态在 doneTicks 个节拍后结束；减少动态效果与 motion 为 quiet 时不启动帧动画，状态以静态帧呈现并照常切换；「空闲不耗电」改写为「不可见即不耗电」，没有任何可见动画需要推进时不重绘。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

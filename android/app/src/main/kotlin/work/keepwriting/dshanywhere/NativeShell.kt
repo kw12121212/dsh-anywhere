@@ -103,6 +103,8 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
         work.keepwriting.core.PixelShellSwitcher(connection, graph.phone.pixelOfficeEnabled)
     }
     val shellMode = switcher.setPixelOfficeEnabled(graph.phone.pixelOfficeEnabled)
+    // 连接详情（android-connection-status-compact）：开关提到外壳分支之外，经典壳与像素壳共用同一对话框
+    var showConnectionDetails by remember { mutableStateOf(false) }
     LaunchedEffect(shellMode) {
         connection.logPixelConnEvent("mode_${shellMode.name}")
     }
@@ -111,13 +113,42 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
             connection = connection,
             snackbarHostState = snackbarHostState,
             onOpenSettings = onOpenSettings,
-            onExitPixel = { graph.phone.choosePixelOfficeEnabled(false) }
+            onExitPixel = { graph.phone.choosePixelOfficeEnabled(false) },
+            onOpenConnectionDetails = { showConnectionDetails = true },
         )
     } else {
         ShellScaffold(
             connection = connection,
             snackbarHostState = snackbarHostState,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            onOpenConnectionDetails = { showConnectionDetails = true },
+        )
+    }
+    if (showConnectionDetails) {
+        val statusText = when {
+            connection.refreshing -> stringResource(R.string.main_connecting)
+            connection.status == DsbotConnection.Status.ONLINE -> stringResource(R.string.status_online)
+            connection.status == DsbotConnection.Status.CONNECTING ||
+                connection.status == DsbotConnection.Status.RECONNECTING -> stringResource(R.string.main_connecting)
+            else -> stringResource(R.string.status_offline)
+        }
+        ConnectionDetailsDialog(
+            statusText = statusText,
+            cleanUrlText = connection.cleanUrlText,
+            offlineNotice = connection.offlineNotice,
+            queuedSends = connection.queuedSends,
+            versionBanner = connection.versionBanner,
+            versionBannerDismissed = connection.versionBannerDismissed,
+            onRetry = {
+                showConnectionDetails = false
+                connection.retry()
+            },
+            onChangeAddress = {
+                showConnectionDetails = false
+                onOpenSettings()
+            },
+            onDismissVersionBanner = { connection.dismissVersionBanner() },
+            onDismiss = { showConnectionDetails = false },
         )
     }
     // 隧道联动（tunnel-gated-tailnet-load）：tailnet 目标在等待面板下、隧道连上后自动继续
@@ -240,6 +271,7 @@ private fun ShellScaffold(
     connection: NativeShellConnection,
     snackbarHostState: androidx.compose.material3.SnackbarHostState,
     onOpenSettings: () -> Unit,
+    onOpenConnectionDetails: () -> Unit,
 ) {
     var showSidePanel by remember { mutableStateOf(false) }
     val reducedMotion = rememberReducedMotion()
@@ -270,37 +302,15 @@ private fun ShellScaffold(
                 connection = connection,
                 onOpenSettings = onOpenSettings,
                 onOpenSideChat = openSideChatForCurrent,
+                onOpenConnectionDetails = onOpenConnectionDetails,
             )
         },
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val banner = connection.versionBanner
-            if (banner != null && !connection.versionBannerDismissed) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.version_banner_mismatch, banner.first, banner.second),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { connection.dismissVersionBanner() }) {
-                        Text(stringResource(R.string.version_banner_dismiss), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            // 离线查看（offline-viewing）：不可达但有缓存内容时，内容留在原处，顶部显示离线提示条
-            connection.offlineNotice?.let { notice ->
-                OfflineNoticeBar(
-                    notice = notice,
-                    queued = connection.queuedSends,
-                    onRetry = { connection.retry() },
-                    onChangeAddress = onOpenSettings,
-                )
-            }
+            // 版本不一致不再占整行：顶栏紧凑提示标记 + 连接详情（android-connection-status-compact）
+            // 离线查看（offline-viewing）：不可达但有缓存内容时内容留在原处；连接状态只在顶栏状态胶囊里，
+            // 原因、地址、检查提示与修改地址收进连接详情（android-connection-status-compact）
             Box(modifier = Modifier.weight(1f)) {
                 ShellRouter(connection = connection, onOpenSettings = onOpenSettings, onOpenSideChat = { showSidePanel = true })
                 // 应用内提醒横幅改为顶部悬浮叠层：出现/自动收起绝不挤压或抖动聊天滚动位置
@@ -707,6 +717,9 @@ class NativeShellConnection(private val graph: AppGraph) :
             onStateRefresh = ::refreshStateQuietly,
             // 离线查看时发送的文字消息进离线队列，联网后由这里的补发循环补发（chat-offline-send-queue）
             sendQueue = sendQueueAccess,
+            // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
+            onOfflineQueued = ::nudgeReconnect,
+            onSendNetworkFailure = ::nudgeReconnect,
         )
     }
 
@@ -758,6 +771,9 @@ class NativeShellConnection(private val graph: AppGraph) :
             onStateRefresh = ::refreshStateQuietly,
             // 离线查看时发送的文字消息进离线队列，联网后由这里的补发循环补发（chat-offline-send-queue）
             sendQueue = sendQueueAccess,
+            // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
+            onOfflineQueued = ::nudgeReconnect,
+            onSendNetworkFailure = ::nudgeReconnect,
         )
     }
 
@@ -882,6 +898,9 @@ class NativeShellConnection(private val graph: AppGraph) :
             onStateRefresh = ::refreshStateQuietly,
             // 离线查看时发送的文字消息进离线队列，联网后由这里的补发循环补发（chat-offline-send-queue）
             sendQueue = sendQueueAccess,
+            // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
+            onOfflineQueued = ::nudgeReconnect,
+            onSendNetworkFailure = ::nudgeReconnect,
         )
     }
 
@@ -941,6 +960,13 @@ class NativeShellConnection(private val graph: AppGraph) :
         rejectedExecutionHandler = work.keepwriting.core.DROP_REJECTED_TASKS
     }
     private val feedGeneration = AtomicLong(0)
+    // 重连专用单线程（android-reconnect-deadends）：承载 NetworkReconnectCoordinator 的全部阻塞调用
+    // （探活 2 秒、隧道重建最长 65 秒），不占共享退避定时线程；scheduler 只负责到点把任务投到这里
+    private val reconnectWorker = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newSingleThreadExecutor { r -> Thread(r, "reconnect-worker").apply { isDaemon = true } },
+    )
+    /** 网络事件探测合并标记：已有一个探测任务在 reconnectWorker 上排队时，新事件只更新状态不重复投递。 */
+    private val probeQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
     // ---- 离线查看与不可达自动重连（offline-viewing / offline-auto-reconnect / android-network-reconnect）----
     /** 离线缓存策略（core）：读应答与团队列表写进本地库，不可达时回退与回填。 */
@@ -1071,12 +1097,37 @@ class NativeShellConnection(private val graph: AppGraph) :
         }
     }
 
+    /**
+     * 网络回调（回调线程）：状态立即按序生效、一个都不丢（applyNetworkState 不做 I/O）；
+     * 探测合并后投到 reconnectWorker。任务入口先清合并标记再探活，在途探测期间到达的新事件一定再触发一次探活。
+     * 探测走 onRetryTick（前台先按活跃网络刷新网卡快照再探活），不再调 onNetworkChanged，以免重复应用旧状态。
+     */
     private fun dispatchNetworkEvent(state: work.keepwriting.core.NetworkReconnectCoordinator.NetworkState) {
         if (stopped) return
+        reconnectCoordinator.applyNetworkState(state)
+        android.util.Log.i("DshReconnect", "event=network available=${state.available} networkId=${state.networkId} ifname=${state.ifname}")
+        offlineRetryGeneration.incrementAndGet() // 未到点的退避定时作废，由这次探测接管
+        if (!probeQueued.compareAndSet(false, true)) return
+        reconnectWorker.execute {
+            probeQueued.set(false)
+            if (stopped) return@execute
+            val generation = offlineRetryGeneration.incrementAndGet()
+            val result = reconnectCoordinator.onRetryTick()
+            handleReconnectStep(generation, result)
+        }
+    }
+
+    /**
+     * 发送触发的即时连接检查（android-reconnect-deadends）：离线入队成功、在线发送或补发遇网络失败时调用，
+     * 与手动重试同路径（重置退避并立即探活），失败则进入既有离线查看与退避循环。
+     */
+    private fun nudgeReconnect() {
+        if (stopped) return
         val generation = offlineRetryGeneration.incrementAndGet()
-        scheduler.execute {
+        android.util.Log.i("DshReconnect", "event=nudge source=send")
+        reconnectWorker.execute {
             if (stopped || offlineRetryGeneration.get() != generation) return@execute
-            val result = reconnectCoordinator.onNetworkChanged(state)
+            val result = reconnectCoordinator.onManualRetry()
             handleReconnectStep(generation, result)
         }
     }
@@ -1209,7 +1260,7 @@ class NativeShellConnection(private val graph: AppGraph) :
         executor.execute {
             machine.onForeground()
             // 无论进后台前是 ONLINE 还是 OFFLINE，回前台均刷新网卡快照并立即探活（android-network-reconnect）
-            scheduler.execute {
+            reconnectWorker.execute {
                 if (stopped || offlineRetryGeneration.get() != generation) return@execute
                 val result = reconnectCoordinator.onForeground()
                 handleReconnectStep(generation, result)
@@ -1612,6 +1663,7 @@ class NativeShellConnection(private val graph: AppGraph) :
         feedGeneration.incrementAndGet()
         offlineRetryGeneration.incrementAndGet()
         scheduler.shutdownNow()
+        reconnectWorker.shutdownNow()
         readExecutor.shutdownNow()
         slowExecutor.shutdownNow()
         uploadExecutor.shutdownNow()
@@ -1828,6 +1880,8 @@ class NativeShellConnection(private val graph: AppGraph) :
                     work.keepwriting.core.SendOutcome.CONNECTION_LOST -> {
                         endFlush()
                         scheduleFlushRetry()
+                        // 补发遇网络失败：补发退避照旧，另立即做一次连接检查（android-reconnect-deadends）
+                        nudgeReconnect()
                     }
                     // 会话失效、Host 未受信任：等用户重新认证后恢复在线再继续
                     work.keepwriting.core.SendOutcome.BLOCKED -> endFlush()
@@ -1874,12 +1928,13 @@ class NativeShellConnection(private val graph: AppGraph) :
         if (!inForeground) return
         val delay = reconnectCoordinator.nextBackoffDelayMs()
         val generation = offlineRetryGeneration.incrementAndGet()
-        scheduler.schedule({ probeOffline(generation) }, delay, TimeUnit.MILLISECONDS)
+        scheduler.schedule({ reconnectWorker.execute { probeOffline(generation) } }, delay, TimeUnit.MILLISECONDS)
     }
 
     private fun handleReconnectStep(generation: Long, step: work.keepwriting.core.NetworkReconnectCoordinator.StepResult) {
         executor.execute {
             if (stopped || offlineRetryGeneration.get() != generation) return@execute
+            android.util.Log.i("DshReconnect", "event=step result=${step.javaClass.simpleName} delayMs=${(step as? work.keepwriting.core.NetworkReconnectCoordinator.StepResult.RetryScheduled)?.delayMs ?: 0} rebuilt=${(step as? work.keepwriting.core.NetworkReconnectCoordinator.StepResult.RetryScheduled)?.rebuilt ?: false} foreground=$inForeground")
             when (step) {
                 work.keepwriting.core.NetworkReconnectCoordinator.StepResult.Connected -> {
                     offlineReconnectActive = false
@@ -1902,17 +1957,26 @@ class NativeShellConnection(private val graph: AppGraph) :
                     }
                     if (inForeground) {
                         val nextGen = offlineRetryGeneration.incrementAndGet()
-                        scheduler.schedule({ probeOffline(nextGen) }, step.delayMs, TimeUnit.MILLISECONDS)
+                        scheduler.schedule({ reconnectWorker.execute { probeOffline(nextGen) } }, step.delayMs, TimeUnit.MILLISECONDS)
                     }
                 }
-                work.keepwriting.core.NetworkReconnectCoordinator.StepResult.WaitingNetwork,
+                work.keepwriting.core.NetworkReconnectCoordinator.StepResult.WaitingNetwork -> {
+                    // 前台等网络也续排下一次探活（不靠网络事件唤醒，回调丢失或次序错乱也不停摆）；后台不排
+                    offlineReconnectActive = true
+                    if (inForeground) {
+                        val delay = reconnectCoordinator.nextBackoffDelayMs()
+                        val nextGen = offlineRetryGeneration.incrementAndGet()
+                        android.util.Log.i("DshReconnect", "event=wait-network delayMs=$delay")
+                        scheduler.schedule({ reconnectWorker.execute { probeOffline(nextGen) } }, delay, TimeUnit.MILLISECONDS)
+                    }
+                }
                 work.keepwriting.core.NetworkReconnectCoordinator.StepResult.DeferredInBackground -> Unit
             }
         }
     }
 
     /**
-     * 到点的自动重连：在定时线程上经 NetworkReconnectCoordinator 执行探活与僵死重建（不占状态 executor），
+     * 到点的自动重连：在 reconnectWorker 上经 NetworkReconnectCoordinator 执行探活与僵死重建（不占状态 executor 与退避定时线程），
      * 结果回 executor 决定恢复连接或按抖动退避排下一次。探测只认排定它的代际，被取代的结果一律丢弃。
      */
     private fun probeOffline(generation: Long) {

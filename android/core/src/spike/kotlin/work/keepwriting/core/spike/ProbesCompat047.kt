@@ -1,10 +1,11 @@
 package work.keepwriting.core.spike
 
 import work.keepwriting.core.Json
+import work.keepwriting.core.DsbotVersions
 
 /**
  * DS-Bot 0.4.7 兼容基线探针组（dsbot-compat-047），全部只读或写入前被拒：
- *  - update-check 读数断言 0.4.7 基准（dsh 仍 0.2.2-rc.3，读数只登记不重复断言）；
+ *  - update-check 读数断言已测基准 DsbotVersions.BASELINE_DS_BOT（dsh 读数只登记不重复断言）；
  *  - state 新键只读：顶层 memoryReview/memoryReviewAvailable（布尔）、live.work.delegations（对象）、
  *    imageLimits 的 0.4.7 可选键 maxImagesPerMessage/maxMessageImageBytes（host 注入才有）、
  *    bots[].cleanParts 条件键（缺省即无干净分段，存在须为数组）；
@@ -31,7 +32,7 @@ internal class ProbesCompat047(
         sessionMentionsForms()
     }
 
-    /** update-check 读数断言 0.4.7 基准；远端漂移到其他版本时本探针 FAIL 即为升级信号。 */
+    /** update-check 读数断言已测基准（DsbotVersions.BASELINE_DS_BOT）；远端漂移到其他版本时本探针 FAIL 即为升级信号。 */
     private fun versionReadout() {
         val res = try {
             post("update-check", "{}")
@@ -49,10 +50,10 @@ internal class ProbesCompat047(
             fail("c047-update-check", "update-check 不可用：HTTP ${res.status} ok=$ok current=$current")
             return
         }
-        if (current == "0.4.7") {
-            pass("c047-update-check", "current=0.4.7（与 dsbot-compat-047 基准一致）dsh.current=$dsh")
+        if (current == DsbotVersions.BASELINE_DS_BOT) {
+            pass("c047-update-check", "current=$current（与已测基准一致）dsh.current=$dsh")
         } else {
-            fail("c047-update-check", "current=$current ≠ 基准 0.4.7（远端已漂移，需复验兼容性）dsh.current=$dsh")
+            fail("c047-update-check", "current=$current ≠ 基准 ${DsbotVersions.BASELINE_DS_BOT}（远端已漂移，需复验兼容性）dsh.current=$dsh")
         }
     }
 

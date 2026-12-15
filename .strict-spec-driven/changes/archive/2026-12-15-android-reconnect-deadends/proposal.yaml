@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-reconnect-deadends
+  status: proposed
+summary:
+  what:
+    - 修复 Android 客户端自动重连停摆与发消息不触发重连：android/core 的 NetworkReconnectCoordinator 按活跃网络 id 表判定网络可用性（旧网络 onLost 晚到不再把状态锁成无网络、也不把仍是活跃网络的 refreshNetworkFacts 污染成 available=false），前台定时重试、回前台与手动重试不再被缓存的无网络标记拦成 WaitingNetwork 而一律探活并续排；android/app 的 NativeShell 网络回调状态全部按序生效（不按代际丢弃）、只合并探测并投到独立单线程 reconnect-worker，不再占用共享退避定时线程；TunnelManager.rebuildIfStale 的同步等待加 65 秒上限；ChatController 与 RoomChatController 离线入队成功与在线发送/补发网络失败立即触发一次连接检查与重连尝试；重连链路加固定 tag DshReconnect 的脱敏 logcat 面包屑；规范 offline-auto-reconnect 的退避封顶从 60 秒更正为已批 SLA 的 30 秒并补场景，新增技术标准规则 reconnect-liveness-invariants。
+  why:
+    - 老板 2026-12-15 反馈两条：「自动重试似乎还是有问题，比如我明明网络很好，但是离线后并没有重连接，另外发消息的时候如果断线，似乎也不会重连接，我希望能积极重连接」。代码层定位到三处死路：NativeShell 每个网络回调换代际、旧事件连状态一起丢弃，旧网络 onLost 晚到会把 networkAvailable 永久置假（还会把仍是活跃网络的隧道网卡刷新污染成 available=false），之后 onRetryTick/onForeground 恒 WaitingNetwork 且 handleReconnectStep 对 WaitingNetwork 什么都不排；TunnelManager.rebuildIfStale 的 done.get() 无时限（tstunnel Up 最长 60 秒）却在唯一共享 scheduler 上同步调用，一次重建卡住全部重连定时；WaitingNetwork/DeferredInBackground 不续排。另有离线发送只入队、在线发送/补发遇网络失败（含群聊 rpcCall 的 gateway/closed）只排补发退避，均无即时连接检查。2026-12-15 09:50 的 harness 断线因 App 无重连诊断痕迹，手机 logcat 无法还原，故同时加脱敏面包屑。
+scope:
+  in:
+    - android/core NetworkReconnectCoordinator：活跃网络 id 集合、applyNetworkState 状态入口、前台 onRetryTick/onForeground/onManualRetry 不被缓存无网络标记早退；新增 ReconnectLivenessTest 红基线（架构师随规格提交）
+    - android/app NativeShell：网络回调状态立即按序应用（不按代际丢弃）、探测请求合并、独立单线程 reconnect-worker 承载 coordinator 全部阻塞调用；handleReconnectStep 前台 WaitingNetwork 续排
+    - android/app TunnelManager.rebuildIfStale：done.get 有界等待（65s，超时/中断返回 false），不改隧道 HandlerThread 单线程 close→new 与 10s 冷却
+    - android/app NativeShell 与 TunnelManager 重连链路的固定 tag DshReconnect 脱敏 logcat 面包屑
+    - 主规范 android-dsbot 的 offline-auto-reconnect（封顶 30 秒、不停摆场景）与 chat-offline-send-queue（发送触发重连场景）；场景 android-offline-viewing 与 android-offline-send-queue；技术标准 android-client 新增 reconnect-liveness-invariants
+    - android/app ChatController、RoomChatController 与 NativeShell：离线入队成功回调、在线发送/补发网络失败回调触发即时连接检查（nudgeReconnect）
+  out:
+    - 不改连接信息界面布局与紧凑状态胶囊（另案 android-connection-status-compact）
+    - 不引入前台服务、常驻通知栏与电池优化关闭引导（2026-12-14 老板已定一期不做）
+    - 不改 harness 服务端协议、不引入新依赖、不改 Electron 桌面端
+    - 不改离线发送队列语义（入队、补发顺序、200 条上限、重启保留、换源隔离）
+    - 不把 logcat 面包屑写入诊断上报载荷或持久化存储；不改诊断上报触发点与脱敏规则
+    - 不改 tunnel-single-worker 的单线程串行与 10s 冷却规则本身，不动 tstunnel Go 代码
+unchanged_behavior:
+  - 退避 1 秒起步、±25% 抖动、封顶 30 秒与 20 次切换 ≥95%、恢复后 ≤3 秒重连的既有 SLA
+  - 退到后台期间不发重连探测；回到前台立即重试一次
+  - 离线查看、离线缓存、本地连接错误页、手动重试与下拉刷新的既有行为
+  - 离线发送队列语义：入队/补发/重启保留/换源隔离/200 条上限
+  - tunnel-single-worker：未配置/NEEDS_KEY 零触碰、重建失败保留 tailscaled.state、单 worker 串行
+  - 诊断上报的触发点、脱敏规则与载荷；桌面端（Electron）行为
