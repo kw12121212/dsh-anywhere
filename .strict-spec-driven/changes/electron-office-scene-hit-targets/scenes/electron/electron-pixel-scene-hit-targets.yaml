@@ -21,7 +21,7 @@ operations:
         trigger: 用户从画布或小人热区拖拽超过阈值，或用滚轮/Ctrl+滚轮平移缩放
         steps:
           suppress-click:
-            action: 不触发热区点击导航，小人位置与场景快照不变，镜头平移与缩放照常生效
+            action: 短按不捕获指针、位移超过阈值才捕获拖动；不触发热区点击导航，小人位置与场景快照不变，镜头平移与缩放照常生效
             covered_by:
               - spec_id: pixel-office
                 requirement_id: pixel-office-scene-hit-targets
@@ -47,12 +47,12 @@ operations:
           - spec_id: pixel-office
             requirement_id: pixel-office-scene-hit-targets
       show-room-person-and-object-hotspots:
-        action: 房间内部为每个可见小人叠一个热区，为白板、便签墙、目标条、成员名牌各叠一个热区，全部随镜头与场景更新
+        action: 房间内部按小人身体框（横向对齐座位列宽 16 源像素，不遮住白板/目标条/便签墙）为每个可见小人叠一个热区，为白板、便签墙、目标条、成员名牌各叠一个热区，全部随镜头与场景更新
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-scene-hit-targets
       click-person-and-objects:
-        action: 点小人打开该 Bot 聊天并在有待处理项时打开对应卡片；点白板、便签墙、目标条分别打开看板、待办、目标面板，点成员名牌打开成员列表入口；保留既有侧栏按钮与成员列表
+        action: 点小人先关闭房间对象面板再打开该 Bot 聊天、有待处理项时打开并聚焦对应卡片（不误开其他 Bot 卡）；点白板、便签墙、目标条分别打开看板、待办、目标面板，点成员名牌打开既有房间对象面板的成员页签（成员与状态）；保留既有侧栏按钮与成员列表
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-scene-hit-targets
