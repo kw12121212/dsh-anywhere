@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-connection-status-compact
+  status: proposed
+summary:
+  what:
+    - 把 Android 端离线/连接信息收成一块紧凑状态：移除占屏的全局离线提示条（OfflineNoticeBar），顶栏连接状态胶囊（连接中/离线等非在线状态）改为可点按——点按立即重试、长按打开连接详情，并以数字徽标显示离线排队消息条数；离线原因、干净地址、检查提示与「修改地址」收进新的连接详情对话框（顶栏溢出菜单「连接详情」也可打开），详情里同时保留「重试」；整行的版本不一致提示条不再占内容区，改为顶栏（经典壳与像素壳）紧凑的版本不一致提示标记，点按打开同一连接详情看远端版本与基准不一致说明并可「本次不再提示」。桌面端（Electron）无同类整块提示条，本轮不改。
+  why:
+    - 老板 2026-12-15 在「维护dsh-anywhere」群指出：「连接信息干扰太多，占屏幕一大块，其实只要有一块连接状态，点击后重试就可以」。现状：安卓离线查看时 OfflineNoticeBar 占满顶部多行（标题、原因·地址、检查提示、排队条数、修改地址/重试按钮），版本不一致另有整行提示条与关闭按钮；顶栏状态胶囊不可点，重试只能去提示条或下拉刷新。重连修复（android-reconnect-deadends）已合入 dev，本轮只调整信息呈现与入口，不改变离线查看、自动重连、离线发送队列与错误页的既有语义。
+scope:
+  in:
+    - android/app ShellTopBar：状态胶囊可点按（connection.retry() 立即重试）、长按打开连接详情、48dp 触控区与语义描述、离线排队条数数字徽标；顶栏溢出菜单新增「连接详情」；顶栏新增紧凑的版本不一致提示标记（点按打开连接详情）
+    - android/app 新增 ConnectionDetailsDialog.kt（AlertDialog）：显示连接状态、离线原因/干净地址/检查提示/排队条数/「重试」/「修改地址」，版本不一致说明与「本次不再提示」；NativeShell 顶层持有开关并接入经典壳与像素壳
+    - android/app 删除 OfflineNoticeBar.kt 及 NativeShell 调用；移除 NativeShell 与 PixelOfficeScreen 两处整行版本提示条；像素壳顶栏以紧凑提示标记替代，并共用同一连接详情对话框
+    - android/app 中英文字符串（values / values-en）：connection_details_title、connection_details_open、connection_details_address、connection_details_status、version_mismatch_marker_desc、status_pill_retry_desc
+    - scripts/android-connection-ui.test.mts 结构断言测试（红基线，架构师提交）与对应任务；主规范 android-dsbot（connection-status-bar、version-banner、capability-handshake、dsbot-about-updates、shell-topbar、offline-viewing、chat-offline-send-queue）与 android-app（main-page-load、load-error-page、refresh-entry）delta-spec；相关场景 delta-scene
+  out:
+    - 不改桌面端 Electron 客户端（含像素壳开发入口 StatusPanel、桌面状态条与版本提示）；桌面端无同类占屏离线提示条，本轮范围界定为仅安卓端
+    - 不改离线查看、离线缓存、自动重连、离线发送队列、补发、200 条上限、重启保留、换源隔离等既有语义与逻辑
+    - 不改本地无缓存时的连接错误页（native-error-page）：仍为整页，含干净地址、原因说明、「重试」与「修改地址」
+    - 不改版本基线值（0.4.12 / 0.3.0-rc.1）、version-banner 的版本比对逻辑与「本次不再提示」的会话内语义
+    - 不引入新依赖、不改 android/core 纯 JVM 逻辑、不改 TunnelManager/重连协调器
+unchanged_behavior:
+  - 离线查看保留已缓存内容，不出现空白或整页错误面板；打开无缓存聊天仍显示「离线，暂无缓存内容」
+  - 离线队列语义：入队立即清空输入框、排队行「排队中，联网后自动发送」与删除、恢复后按序补发、200 条上限、重启保留、换源隔离
+  - 连接状态胶囊只在非在线状态显示（连接中/重连/离线），在线时顶栏保持简洁；连接状态条不遮挡页面操作
+  - 版本一致或读不到版本时不按版本提示；能力握手不兼容时仍按 capability-handshake 提示并尽力可用；版本不一致时既有聊天功能仍尽力可用
+  - 本地连接错误页（无离线缓存）的整页布局与「重试」「修改地址」行为
+  - 手动重试与下拉刷新行为、自动重连退避与 SLA、+发送触发重连逻辑
+  - 桌面端 Electron 行为与界面

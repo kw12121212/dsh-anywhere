@@ -1,0 +1,55 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-connection-status-compact
+sections:
+  Implementation:
+    red-baseline-ui-structure:
+      text: 红基线复现：架构师已随规格提交 scripts/android-connection-ui.test.mts（5 条结构断言；Android :app 无 Compose 单测环境，按项目既有 scripts/*.test.mts 做法在完整回归里锁定端侧结构契约，行为由 API 31 模拟器截图与交互证据补足）。存储命令改动前原样实跑：RED_EXIT=1，Test Files 1 failed (1)，Tests 5 failed (5)——OfflineNoticeBar.kt 仍存在且被引用；ShellTopBar 缺 connection.retry()/combinedClickable/minimumInteractiveComponentSize/onOpenConnectionDetails/queuedSends/status_pill_retry_desc/connection_details_open；缺 version_mismatch_marker_desc 且 NativeShell/PixelOfficeScreen 仍含整行 version_banner_mismatch；ConnectionDetailsDialog.kt 不存在、NativeShell 无 ConnectionDetailsDialog(；中英文字符串缺 connection_details_title 等 6 个键。改动前必须退出 1；修完必须退出 0。
+      status: pending
+      command: npx vitest run scripts/android-connection-ui.test.mts
+    compact-status-pill-and-remove-offline-bar:
+      text: '按 design 实现顶栏紧凑状态胶囊并移除占屏离线提示条：①android/app/src/main/kotlin/work/keepwriting/dshanywhere/ShellTopBar.kt：ShellTopBar 新增参数 onOpenConnectionDetails: () -> Unit（可先给缺省空 lambda 保持中间态可编译，T3 接入真实回调）；StatusPill 改为可点按——Modifier.combinedClickable(onClick = { connection.retry() }, onLongClick = onOpenConnectionDetails)（或等价实现），加 Modifier.minimumInteractiveComponentSize() 保证 ≥48dp 触控区，语义/contentDescription 用 status_pill_retry_desc；离线且 connection.queuedSends > 0 时在胶囊内显示数字徽标（排队条数）；溢出菜单（经典壳 OverflowMenu）新增「连接详情」项，文本用 connection_details_open，点击调用 onOpenConnectionDetails；②NativeShell.kt 的 ShellScaffold：删除 OfflineNoticeBar(...) 调用块并删除 OfflineNoticeBar.kt 文件；③values/strings.xml 与 values-en/strings.xml 新增 status_pill_retry_desc 与 connection_details_open 两个字符串（双语）。不改 StatusPill 的显示条件（仅非在线显示）、不改在线态顶栏其他图标。存储命令 assembleDebug 改动前实跑退出 0（既有 app 可构建），改后必须退出 0；完整结构断言在 ui-structure-tests-green 验收。'
+      status: pending
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+    connection-details-dialog:
+      text: 按 design 新建连接详情对话框并接线：①新建 android/app/src/main/kotlin/work/keepwriting/dshanywhere/ConnectionDetailsDialog.kt，@Composable internal fun ConnectionDetailsDialog(...) 使用 Material3 AlertDialog；入参包含当前连接状态文本、offlineNotice（OfflineNotice? 含 reason/cleanUrl）、queuedSends、versionBanner（Pair<String,String>?）与是否已 dismiss、onRetry、onChangeAddress、onDismissVersionBanner、onDismiss；内容：标题 connection_details_title；状态行 connection_details_status；离线时显示 offlineNotice.reason、connection_details_address 格式化后的干净地址（不含 token）、SetupCheck.errorHint(cleanUrl) 对应的 error_hint_tailscale / error_hint_address 检查提示、queuedSends>0 时排队条数文案，并提供 error_retry 与 error_change_address 按钮（「修改地址」先关对话框再调 onOpenSettings 进入设置页）；版本不一致且未 dismiss 时显示 version_banner_mismatch（远端 DS-Bot/dsh 版本）与 version_banner_dismiss 按钮（调 onDismissVersionBanner）；有「关闭」。②NativeShell.kt：在 NativeShell composable 顶层持有 var showConnectionDetails by remember { mutableStateOf(false) }，渲染 ConnectionDetailsDialog(...)（经典壳与像素壳共用，放在外壳分支之外），把 onOpenConnectionDetails = { showConnectionDetails = true } 经 ShellScaffold 传给 ShellTopBar，并传给 PixelOfficeScreen（T4 改签名）；onRetry 调 connection.retry() 并关闭对话框。③values/values-en 补 connection_details_title、connection_details_address、connection_details_status 三个串。不改离线查看、设置页与重连逻辑。存储命令 assembleDebug 必须退出 0。
+      status: pending
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+    version-mismatch-compact-marker:
+      text: '按 design 把整行版本提示条收成顶栏紧凑提示标记：①NativeShell.kt 与 PixelOfficeScreen.kt 删除整行 version banner 渲染块（含 version_banner_mismatch 文本与「本次不再提示」按钮行）；②ShellTopBar.kt 的 actions 区：当 connection.versionBanner != null && !connection.versionBannerDismissed 时显示一个小警告图标按钮（如 Icons.Filled.Warning，contentDescription 用 version_mismatch_marker_desc，onClick = onOpenConnectionDetails）；③PixelOfficeScreen.kt：函数签名新增 onOpenConnectionDetails: () -> Unit（NativeShell 调用处传 { showConnectionDetails = true }），在像素壳顶栏行（待办/未读徽章/搜索/设置图标同一行）加同样的紧凑提示标记并调 onOpenConnectionDetails；④values/values-en 补 version_mismatch_marker_desc 字符串（中文如「远端版本与已测基准不一致，点按查看详情」，英文对应）。在线且版本一致时不显示任何标记与整行提示；「本次不再提示」后标记隐藏（沿用 connection.versionBannerDismissed 语义）。存储命令 assembleDebug 必须退出 0。'
+      status: pending
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+  Testing:
+    ui-structure-tests-green:
+      text: 修后结构测试绿门：npx vitest run scripts/android-connection-ui.test.mts 必须退出 0，Test Files 1 passed (1)，Tests 5 passed (5)；改动前实跑退出 1（5 failed）见 red-baseline-ui-structure。贴 vitest 的 Test Files 与 Tests 行、退出码。
+      status: pending
+      command: npx vitest run scripts/android-connection-ui.test.mts
+    app-build-compact-ui:
+      text: 构建 debug APK 佐证改动可编译：android/gradlew -p android assembleDebug（JAVA_HOME/ANDROID_HOME 按存储命令）必须退出 0、BUILD SUCCESSFUL；改动前实跑退出 0（既有 app 可构建），本门只保证 :app 编译，UI 行为由结构测试与模拟器验收兜底。
+      status: pending
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+  Verification:
+    mutation-drill:
+      text: 变异演练（在 worktree 已提交状态上做，每项改完跑 npx vitest run scripts/android-connection-ui.test.mts 看红，再用 git checkout -- 或删除临时文件复原；最后原样跑本任务存储命令证明复原）：m1 在 android/app/src/main/kotlin/work/keepwriting/dshanywhere/ 下新建空 OfflineNoticeBar.kt → 第一条断言（OfflineNoticeBar.kt 不存在）变红，退出 1，删掉后复原；m2 删掉 ShellTopBar.kt 里的 connection.retry() 调用 → 第二条断言变红；m3 删掉 NativeShell.kt 的 onOpenConnectionDetails 接线（ShellTopBar 传递或 ConnectionDetailsDialog 调用处）→ 第四条断言变红；m4 在 NativeShell.kt 里加回 version_banner_mismatch 字样（如还原整行提示块或注释）→ 第三条断言变红；m5 删掉 PixelOfficeScreen.kt 的 version_mismatch_marker_desc 用法 → 第三条断言变红。每项贴改后行、红行与退出码；复原后本命令须退出 0（5 passed (5)）。
+      status: pending
+      command: npx vitest run scripts/android-connection-ui.test.mts
+    emulator-ui-verification:
+      text: |-
+        API 31 模拟器 UI 验收（android-visual-evidence SHOULD）：存储命令 assembleDebug 必须退出 0（改动前实跑退出 0）；随后在 Windows 侧模拟器（/mnt/c/Users/wx766/AppData/Local/Android/Sdk/emulator/emulator.exe，AVD api31，~/.local/bin/adb；用 mock harness 驱动离线/版本不一致状态）验证并截图存证，证据落 .strict-spec-driven/changes/android-connection-status-compact/evidence/ui/（before/ 与 after/ 同页面对、文件名成对；关键截图含浅色与深色两档）：
+        a) 改前（dev 基线构建或当前 HEAD 改动前）：离线查看时顶部有占屏的离线提示条（OfflineNoticeBar：标题、原因·地址、检查提示、排队数、修改地址/重试）；版本不一致时有整行版本提示条；
+        b) 改后：离线查看内容区顶部不再有整块离线提示条；顶栏连接状态胶囊（非在线时显示）带文字与圆点，点按立即触发重试（状态变为连接中/重试中），长按打开连接详情对话框；溢出菜单有「连接详情」入口并打开同一对话框；对话框显示连接状态、离线原因、干净地址（不含 token）、检查提示、排队条数与「重试」「修改地址」，「修改地址」关闭对话框并进设置页回显当前地址；离线发送一条消息后胶囊排队条数徽标加一，恢复在线补发后徽标消失；
+        c) 版本不一致（mock update-check 返回低于/偏离基准的版本）：顶栏出现紧凑版本不一致提示标记（不再有整行提示条）；点按打开连接详情显示远端版本与基准不一致说明与「本次不再提示」；点「本次不再提示」后本次连接期内标记隐藏且不再出现整行提示条；一致或读不到版本时无标记；
+        d) 像素壳：版本不一致提示标记在像素顶栏出现并可打开同一详情对话框，像素壳无整行版本提示条；
+        e) 模拟器不可用或起不来时如实回报不可用与原因，不得跳过、不得伪造截图/logcat；证据须标注「API 31 / x86_64 模拟器，与原机 arm64 渲染有差异」。
+      status: pending
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+    regression-evidence:
+      text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run android-connection-status-compact（作为后台任务运行，不要加 --background——xvfb-run 会随启动命令退出关显示；本分支 config.yaml 的回归命令已含 xvfb-run -a npm run test:e2e，不要包外层 xvfb-run）。证据落 .strict-spec-driven/changes/android-connection-status-compact/evidence.yaml，日志在已忽略的 .runtime/evidence/。要求退出 0、evidence-run 原样 JSON passed:true；贴 JSON、vitest 的 % Lines 行与 gradle BUILD SUCCESSFUL 行。红侧由架构师在提议期实跑后补写。
+      status: pending
+      command: strict-spec-cli evidence-run android-connection-status-compact
+    strict-verify:
+      text: strict-spec-cli verify android-connection-status-compact，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON。（提议期 verify 只应有 10 条 pending 任务的生命周期诊断，属预期。）
+      status: pending
+      command: (set -o pipefail; strict-spec-cli verify android-connection-status-compact | grep -q '"valid":true')

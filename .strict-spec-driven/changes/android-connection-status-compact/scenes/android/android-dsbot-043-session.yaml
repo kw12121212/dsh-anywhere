@@ -1,0 +1,24 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-dsbot-043-session
+operations:
+  ADDED: {}
+  MODIFIED:
+    exception_flows:
+      real-disconnect:
+        steps:
+          show-reconnecting:
+            action: 连接状态胶囊显示已断开并按退避重连，恢复后补齐状态并重新加载当前聊天页
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: connection-status-bar
+      older-remote:
+        steps:
+          banner-and-legacy:
+            action: 显示版本不一致提示标记（连接详情可见不一致说明），feed 与服务商保存按 0.3.10 既有方式工作
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: version-banner
+  REMOVED: {}
