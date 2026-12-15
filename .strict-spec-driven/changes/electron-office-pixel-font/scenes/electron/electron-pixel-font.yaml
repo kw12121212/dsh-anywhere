@@ -38,7 +38,7 @@ operations:
           - spec_id: pixel-office
             requirement_id: pixel-office-pixel-font
       scale-by-dpr:
-        action: 按当前 devicePixelRatio 换算 CSS 字号，正文为 12 设备像素、标题为 24 设备像素，设备像素比 1、1.25、1.5、2 下文本截图仅前景与背景两色
+        action: 按当前 devicePixelRatio 取整得到倍数 N=max(1, round(dpr))，按 12N/dpr 与 24N/dpr 换算 CSS 字号，正文为 12N 设备像素、标题为 24N 设备像素（DPR 1/1.25/1.5/2 下正文 CSS 12/9.6/16/12 像素、设备像素 12/12/24/24），四档文本截图仅前景与背景两色
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-pixel-font
@@ -48,7 +48,7 @@ operations:
           - spec_id: pixel-office
             requirement_id: pixel-office-pixel-font
       resize-recompute:
-        action: 窗口尺寸或设备像素比变化时重新计算字号单位并更新 CSS 变量，字号仍保持 12 设备像素的整数倍
+        action: 窗口尺寸或设备像素比变化时按新的 devicePixelRatio 重新取 N=max(1, round(dpr)) 并更新 CSS 变量，字号仍保持 12N/24N 设备像素（12 设备像素的整数倍）
         covered_by:
           - spec_id: pixel-office
             requirement_id: pixel-office-pixel-font

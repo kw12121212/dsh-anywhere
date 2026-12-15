@@ -3,12 +3,7 @@ schema_version: 1
 artifact_type: question_list
 schema_file: templates/strict-spec-driven/schemas/question-list.yaml
 change: electron-office-pixel-font
-open:
-  - id: font-size-high-dpi
-    question: 像素字体正文的字号在高 DPI 屏上应保持固定 12 设备像素，还是随设备像素比放大到 12 的整数倍以维持视觉大小？
-    context: 铁匠实现评审判查：roadmap 只写「字号只取 12 的整数倍，并按设备像素比换算 CSS 字号使设备像素是 12 的整数倍」，我在 requirement-interpretation 里把它落成「正文 1 倍（12 设备像素）、标题 2 倍（24 设备像素）」。现状 CSS 字号 = 12/dpr：DPR 2 时正文 6 CSS px（物理仍是 12 设备像素），高 DPI 屏与 Windows 200% 缩放下字只有正常的一半大；代码严格按 YAML 实现，代码层无阻塞。需老板拍板：A 保持现状（任何 DPR 下最清晰，代价是高 DPI 屏字小，不改代码与 YAML 口径）；B 倍数随 DPR 取整 N=max(1, round(dpr))，字号取 12N 设备像素（DPR 1/1.25/1.5/2 对应 12/9.6/16/12 CSS px，看着大致稳定且仍是 12 整数倍，改动 font-scale.ts 一行、单测与 e2e 期望、delta spec 与场景表述走 modify、重出 8 张证据图并重跑 t5；代价 DPR 1.5 下字比 1 大、1.25 下仍偏小）。建议 B，但由老板决定。
-    status: open
-    kind: requirement
+open: []
 resolved:
   - id: requirement-problem
     question: 像素页当前的字体现状是什么，为什么需要把像素字体入库并接入？
@@ -40,8 +35,15 @@ resolved:
     answered_by: roadmap
   - id: requirement-interpretation
     question: 「字号只取 12 的整数倍」与「按设备像素比换算 CSS 字号」应如何落地？
-    context: 决定字号档位与换算公式，影响清晰度断言；回答取自 roadmap 计划变更 details。
-    answer: 字号档位以设备像素计只取 12 的整数倍：正文、标签、按钮与表单控件为 1 倍（12 设备像素），总览与面板标题及连接状态主标题为 2 倍（24 设备像素）；运行期按 CSS 字号 = 12 乘倍数 除以 devicePixelRatio 设置 CSS 变量，使 CSS 字号乘设备像素比恰为 12 的整数倍；关闭字体合成粗体避免像素字形模糊。
+    context: 决定字号档位与换算公式，影响清晰度断言；原答案把正文固定为 1 倍，老板 2026-12-15 拍板 B 后更正。
+    answer: 字号取 12 的整数倍：倍数 N=max(1, round(设备像素比)) 随设备像素比取整；正文、标签、按钮与表单控件为 12N 设备像素，总览与面板标题及连接状态主标题为 2 倍档 24N 设备像素；CSS 字号单位 = 12N/dpr 像素，设备像素比 1、1.25、1.5、2 下正文 CSS 字号为 12、9.6、16、12 px（设备像素 12、12、24、24）；关闭字体合成粗体避免字形模糊。
     status: resolved
     kind: requirement
-    answered_by: roadmap
+    answered_by: human
+  - id: font-size-high-dpi
+    question: 像素字体正文的字号在高 DPI 屏上应保持固定 12 设备像素，还是随设备像素比放大到 12 的整数倍以维持视觉大小？
+    context: 铁匠实现评审判查：roadmap 只写「字号只取 12 的整数倍，并按设备像素比换算 CSS 字号使设备像素是 12 的整数倍」，我在 requirement-interpretation 里把它落成「正文 1 倍（12 设备像素）、标题 2 倍（24 设备像素）」。现状 CSS 字号 = 12/dpr：DPR 2 时正文 6 CSS px（物理仍是 12 设备像素），高 DPI 屏与 Windows 200% 缩放下字只有正常的一半大；代码严格按 YAML 实现，代码层无阻塞。需老板拍板：A 保持现状（任何 DPR 下最清晰，代价是高 DPI 屏字小，不改代码与 YAML 口径）；B 倍数随 DPR 取整 N=max(1, round(dpr))，字号取 12N 设备像素（DPR 1/1.25/1.5/2 对应 12/9.6/16/12 CSS px，看着大致稳定且仍是 12 整数倍，改动 font-scale.ts 一行、单测与 e2e 期望、delta spec 与场景表述走 modify、重出 8 张证据图并重跑 t5；代价 DPR 1.5 下字比 1 大、1.25 下仍偏小）。建议 B，但由老板决定。
+    answer: 老板 2026-12-15 拍板 B：字号取 12 的整数倍，正文倍数 N=max(1, round(设备像素比))，正文 12N 设备像素、标题 2 倍档 24N 设备像素，再按设备像素比换算 CSS 字号（DPR 1/1.25/1.5/2 下正文 CSS 12/9.6/16/12 px，对应设备像素 12/12/24/24；标题 2 倍）。取代 requirement-interpretation 里把正文固定为 1 倍的收窄推断。
+    status: resolved
+    kind: requirement
+    answered_by: human
