@@ -1,0 +1,36 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: release-update-service-probe
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 发版入口 scripts/release.mts 的 verify-cross 在既有核对之后增加对运行中自托管更新服务的探测：地址取环境变量 DSH_UPDATES_URL（未设置为 diagserve 的默认 loopback 监听地址 http://127.0.0.1:18791，设为 off 显式关闭并输出 SKIP 行）；GET /dsh-updates/latest.json 并校验 version_name 与 office-windows、office-macos、office-linux 三条目的 version 均等于本次发布版本；对本次版本的 Electron 五件安装包与 Android APK 发 HEAD，要求 200 且 Content-Length 大于 0；任一非 200、版本不符、响应不是 JSON、不可达（拒绝或超时）均判 verify-cross 失败，并打印指向 RUNBOOK 升级小节的修复指引。
+    - preflight 增加 curl 可用性检查；release.mts 的 -h 环境段说明 DSH_UPDATES_URL 的取值与 off 的含义。
+    - tools/diagfix/RUNBOOK.md 在「应用自托管更新分发」小节末增补「升级：改了 tools/diagserve 之后」小节：go test → 重建安装到 ~/.local/bin → systemctl --user restart diagserve.service → curl 复测，并注明发版 verify-cross 会探测运行中的服务。
+    - 技术标准 packaging 新增 MUST 规则 release-probes-running-update-service，并把 release-single-entry 中的「三方交叉校验」改为含运行中更新服务探测的交叉校验；scripts/release.test.mts 以注入的假 curl 锁定探测正反例。
+  why:
+    - v1.19.0 发版后本机自托管更新服务仍是 12-08 构建的旧二进制，缺 dsh-office_ 白名单，客户端查得到 1.19.0 却下不了 Electron 安装包（全部 404）；Android 不受影响。
+    - 根因：electron-cross-platform-packaging（d72918d）改了 tools/diagserve 源码与白名单，但没有人重建安装并重启服务；发版流程的 verify-cross 只核对更新目录文件（latest.json、本地 sha256、Release 资产），从不探测运行中的服务；RUNBOOK 只有首次部署流程，全仓没有「改了 diagserve 要重建安装并重启」的步骤。
+scope:
+  in:
+    - scripts/release.mts：verify-cross 探测（导出 probeUpdateSource）、preflight 的 curl 检查、-h 环境段。
+    - scripts/release.test.mts：探测正反例（正常通过、旧二进制 404、不可达、Content-Length 为 0、版本不符、off、默认地址、-h 含变量）。
+    - tools/diagfix/RUNBOOK.md：diagserve 升级小节。
+    - 变更目录 delta tech：packaging ADDED release-probes-running-update-service、MODIFIED release-single-entry。
+  out:
+    - 不改 tools/diagserve 源码、白名单与路由，服务端行为不变。
+    - 不改 scripts/android-release.mts 与 scripts/office-release.mts 的同步逻辑与顺序。
+    - 不新增发版步骤，不改 STEP_NAMES 步骤枚举与步数。
+    - 不改 AGENTS.md（发版段已指向 release.mts -h），不新增独立探测脚本入口。
+    - 不改 .github/workflows，不发版，不碰 main，不打 tag。
+    - 不改主规格：updates-distribution 的服务端分发与同步后清单需求不变。
+unchanged_behavior:
+  - verify-cross 既有的 latest.json、本地实算 sha256、Release 资产三方核对逐行不变；探测失败同样使 verify-cross 以非零退出，并按既有续跑语义修复后重跑。
+  - 不带 --yes 与带 --dry-run 时的零写行为不变；preflight 其余检查项不变。
+  - diagserve 的 /dsh-updates/ 路由、白名单、404 与 405 行为、Cache-Control 与 Range 支持不变。
+  - sync-android 在 sync-office 之前、两者在 verify-cross 之前的步骤顺序不变。
+  - npm run release:check（check-version）的行为不变。
