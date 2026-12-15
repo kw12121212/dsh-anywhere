@@ -1,6 +1,6 @@
 // office-release — Electron 三平台安装包的本地发布同步脚本（electron-cross-platform-packaging）。
 //
-// 步骤序列（任一前置不满足即失败退出且不落盘，与 android-release / windows-release / macos-release 前置约定一致）：
+// 步骤序列（任一前置不满足即失败退出且不落盘，与 android-release 前置约定一致）：
 //   1. 前置校验：工作区干净、HEAD 正好位于 v<package.json version> tag 提交、
 //      对应 GitHub Release 已存在（由 Release 工作流创建）、DSH_UPDATES_DIR 已设置且目录存在；
 //   2. 下载：gh release download 拉取 Electron 五件与 SHA256SUMS 到临时目录；
@@ -141,7 +141,7 @@ export function syncOfficeRelease(options: SyncOptions = {}): OfficeSyncResult {
   // 4. DSH_UPDATES_DIR 强制检查
   const updatesDir = options.updatesDir ?? env.DSH_UPDATES_DIR
   if (!updatesDir) {
-    fail('DSH_UPDATES_DIR 未设置：自托管更新源为强制同步目标（同 android-release / windows-release / macos-release 约定）')
+    fail('DSH_UPDATES_DIR 未设置：自托管更新源为强制同步目标（同 android-release 约定）')
   }
   if (!existsSync(updatesDir)) {
     fail(`DSH_UPDATES_DIR 目录不存在：${updatesDir}`)

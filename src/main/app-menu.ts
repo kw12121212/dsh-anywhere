@@ -22,7 +22,7 @@ export interface MenuActions {
 }
 
 // 编辑菜单：与 Electron 默认 editMenu 的结构一致，保留系统编辑角色（行为与快捷键由平台提供），只把标签改为中文。
-// macOS 不再由 Electron 打包（macos-release-switch），darwin 专属菜单分支已删除。
+// 桌面端已统一为 Electron 三平台（desktop-native-retire）；darwin 专属菜单分支不再单独维护。
 function editMenu(): MenuItemConstructorOptions {
   return {
     label: '编辑',

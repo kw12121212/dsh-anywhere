@@ -225,12 +225,12 @@ describe('像素源码硬编码色值扫描', () => {
   it('只收集三端源码树中路径含 pixel 的源文件，并跳过构建与依赖目录', () => {
     const repo = tempRepo()
     mkdirSync(join(repo, 'android', 'app', 'src', 'main', 'kotlin', 'pixel'), { recursive: true })
-    mkdirSync(join(repo, 'windows', 'App', 'obj'), { recursive: true })
-    mkdirSync(join(repo, 'macos', 'App', 'Sources'), { recursive: true })
+    mkdirSync(join(repo, 'android', 'app', 'build', 'generated'), { recursive: true })
+    mkdirSync(join(repo, 'android', 'app', 'src', 'main', 'kotlin', 'ui'), { recursive: true })
     writeFileSync(join(repo, 'android', 'app', 'src', 'main', 'kotlin', 'pixel', 'Scene.kt'), 'val a = 1')
     writeFileSync(join(repo, 'android', 'app', 'src', 'main', 'kotlin', 'pixel', 'notes.md'), '#d8c39a')
-    writeFileSync(join(repo, 'windows', 'App', 'obj', 'PixelGenerated.cs'), 'var c = "#123456";')
-    writeFileSync(join(repo, 'macos', 'App', 'Sources', 'ContentView.swift'), 'let c = "#123456"')
+    writeFileSync(join(repo, 'android', 'app', 'build', 'generated', 'PixelGenerated.kt'), 'val c = "#123456"')
+    writeFileSync(join(repo, 'android', 'app', 'src', 'main', 'kotlin', 'ui', 'ContentView.kt'), 'val c = "#123456"')
 
     const found = findPixelSourceFiles(repo).map((file) => file.replace(/\\/g, '/'))
     expect(found).toHaveLength(1)
@@ -239,14 +239,14 @@ describe('像素源码硬编码色值扫描', () => {
 
   it('令牌外色值报违例并带文件与行号，令牌内色值放行', () => {
     const repo = tempRepo()
-    const dir = join(repo, 'windows', 'App', 'Pixel')
+    const dir = join(repo, 'android', 'app', 'src', 'main', 'kotlin', 'pixel')
     mkdirSync(dir, { recursive: true })
-    writeFileSync(join(dir, 'PixelScene.cs'), 'var ok = "#D8C39A";\nvar bad = "#123456";\n')
+    writeFileSync(join(dir, 'PixelScene.kt'), 'val ok = "#D8C39A"\nval bad = "#123456"\n')
 
     const allowed = allowedSourceColors(validTokens())
     expect(allowed.has('#d8c39a')).toBe(true)
     const violations = validatePixelSources(repo, allowed)
-    expect(violations).toEqual(['windows/App/Pixel/PixelScene.cs:2 出现令牌外的硬编码色值 #123456'])
+    expect(violations).toEqual(['android/app/src/main/kotlin/pixel/PixelScene.kt:2 出现令牌外的硬编码色值 #123456'])
   })
 
   it('源码根目录不存在时返回空列表', () => {
