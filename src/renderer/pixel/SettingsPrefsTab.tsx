@@ -152,6 +152,8 @@ export function SettingsPrefsTab({
   const handleAppearanceChange = (next: LocalAppearance): void => {
     setAppearance(next)
     saveLocalAppearance(storage, next)
+    // 同页设置面板里改外观不会触发 storage 事件：显式派发，让 main.tsx 的主题接线立即重算（appearance-precedence-and-events）。
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('dsh-pixel-appearance'))
   }
 
   const handleLanguageChange = (next: LocalLanguage): void => {

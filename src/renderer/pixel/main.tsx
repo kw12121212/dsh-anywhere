@@ -8,6 +8,9 @@ import { langFrom } from './status'
 import type { Action } from './status'
 import { Shell, shellControl } from './PixelShell'
 import { applyPixelFontScale } from './font-scale'
+import { applyHudTheme, resolveHudTheme } from './hud-theme'
+import type { HudThemeInput } from './hud-theme'
+import { loadLocalAppearance } from './settings-prefs'
 // 文案表在加载时把双语名称注入纯视图模型（shell.ts 经 shell-text 读取）
 import './i18n'
 import type { Atlas } from '../../main/scene/atlas'
@@ -87,6 +90,42 @@ export function App() {
       query?.removeEventListener('change', onChange)
     }
   }, [])
+  // HUD 主题（appearance-precedence-and-events）：按团队偏好（主题/强调色/自定义主题）、本机外观（localStorage 的
+  // dsh.pixel.appearance，只决定明暗）与系统 prefers-color-scheme 解析并写到文档根；像素场景 Canvas 不读这些变量。
+  // 监听系统外观 change、跨窗口 storage 事件与设置页同页派发的 dsh-pixel-appearance 事件；team 推送变化时重新计算；卸载时移除。
+  useEffect(() => {
+    const scheme = typeof window.matchMedia === 'function' ? window.matchMedia('(prefers-color-scheme: dark)') : null
+    const apply = (): void => {
+      let appearance: HudThemeInput['appearance'] = 'system'
+      try {
+        appearance = loadLocalAppearance(window.localStorage)
+      } catch {
+        // 存储不可用（被禁用或抛错）时按 system 处理
+      }
+      // 团队载荷只声明了索引签名：这里把 prefs 收窄为主题解析需要的三个字段，非法形态一律按缺省处理。
+      const raw: unknown = team?.prefs
+      const record = typeof raw === 'object' && raw !== null ? (raw as Record<string, unknown>) : null
+      const prefs: HudThemeInput['prefs'] =
+        record === null
+          ? null
+          : {
+              theme: typeof record.theme === 'string' ? record.theme : null,
+              accent: typeof record.accent === 'string' ? record.accent : null,
+              themes: typeof record.themes === 'object' && record.themes !== null ? (record.themes as Record<string, unknown>) : undefined
+            }
+      applyHudTheme(document, resolveHudTheme({ prefs, appearance, systemDark: scheme?.matches === true }))
+    }
+    const onStorage = (): void => apply()
+    apply()
+    scheme?.addEventListener('change', apply)
+    window.addEventListener('storage', onStorage)
+    window.addEventListener('dsh-pixel-appearance', apply)
+    return () => {
+      scheme?.removeEventListener('change', apply)
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('dsh-pixel-appearance', apply)
+    }
+  }, [team])
   const onAction = useCallback((action: Action): void => {
     void (action === 'retry' ? window.dshPixel.retry() : window.dshPixel.openSettings())
   }, [])

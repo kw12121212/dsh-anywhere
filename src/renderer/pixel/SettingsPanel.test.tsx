@@ -210,6 +210,34 @@ describe('SettingsPanel', () => {
     expect(calls.some((c) => c.endpoint === 'state')).toBe(false)
   })
 
+  it('偏好页切换本机外观：保存 localStorage 后派发 dsh-pixel-appearance 事件，让 HUD 主题接线立即重算（electron-office-hud-skin）', async () => {
+    const store = new Map<string, string>()
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) }
+    const events: string[] = []
+    const listener = (event: Event): void => {
+      events.push(event.type)
+    }
+    window.addEventListener('dsh-pixel-appearance', listener)
+    try {
+      const call = vi.fn(async (): Promise<PixelCallResult> => ({ ok: true, value: null }))
+      const root = mount(
+        <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />
+      )
+      await flush()
+      const appSel = byId(root, 'local-appearance-select') as HTMLSelectElement
+      appSel.value = 'light'
+      appSel.dispatchEvent(new Event('change', { bubbles: true }))
+      expect(store.get('dsh.pixel.appearance')).toBe('light')
+      expect(events).toEqual(['dsh-pixel-appearance'])
+      appSel.value = 'system'
+      appSel.dispatchEvent(new Event('change', { bubbles: true }))
+      expect(store.get('dsh.pixel.appearance')).toBe('system')
+      expect(events).toEqual(['dsh-pixel-appearance', 'dsh-pixel-appearance'])
+    } finally {
+      window.removeEventListener('dsh-pixel-appearance', listener)
+    }
+  })
+
   it('日程缺失 sessionId 时不回退 bots[0] 且禁用暂停/删除按钮；canPause=false 时隐藏暂停按钮（electron-l1-polish-and-stability）', async () => {
     const calls: Array<{ endpoint: string; payload: Record<string, unknown> }> = []
     const call = async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
