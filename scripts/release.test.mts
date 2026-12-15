@@ -44,9 +44,7 @@ import {
   runCheckVersion,
   runRelease,
   syncAndroid,
-  syncMacos,
   syncOffice,
-  syncWindows,
   tag,
   verifyCross,
 } from './release.mts'
@@ -58,7 +56,7 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 vi.setConfig({ testTimeout: 30_000 })
 const REPO = '/repo'
 const UPD = '/updates'
-const SOURCES = ['android/app/build.gradle.kts', 'windows/Directory.Build.props', 'electron-builder.yml', 'scripts/macos-package.mts']
+const SOURCES = ['android/app/build.gradle.kts', 'electron-builder.yml']
 const REGRESSION = 'npm ci && npm run typecheck && echo regression-ok'
 
 // ── 模拟 git/gh 状态的假 Runner ─────────────────────────────────────────
@@ -186,8 +184,6 @@ function manifest(version: string, over: Record<string, unknown> = {}): Record<s
     version_code: code,
     sha256: 'a'.repeat(64),
     size: 10,
-    windows: { version, installer: `dsh-anywhere_${version}_windows_amd64_installer.exe`, sha256: 'b'.repeat(64), size: 20 },
-    macos: { version, zip: `dsh-anywhere_${version}_macos_universal.zip`, sha256: 'c'.repeat(64), size: 30 },
     // office 三条目（electron-cross-platform-packaging）：verifyCross 在 strict 模式要求齐全。
     'office-windows': { version, file: office.windows, sha256: 'd'.repeat(64), size: 40 },
     'office-macos': { version, file: office.macosZip, sha256: 'e'.repeat(64), size: 50 },
@@ -216,8 +212,6 @@ function fake(opts: { sim?: Partial<Sim>; overrides?: Override[]; env?: NodeJS.P
     [`${REPO}/.strict-spec-driven/config.yaml`]: `review_evidence:\n  project_regression:\n    method: complete_project_regression\n    command: ${REGRESSION}\n`,
     [`${UPD}/latest.json`]: JSON.stringify(manifest(pkg)),
     [`${UPD}/DSH-Anywhere-${pkg}.apk`]: 'apk',
-    [`${UPD}/dsh-anywhere_${pkg}_windows_amd64_installer.exe`]: 'exe',
-    [`${UPD}/dsh-anywhere_${pkg}_macos_universal.zip`]: 'zip',
     [`${UPD}/${office.windows}`]: 'office-exe',
     [`${UPD}/${office.macosZip}`]: 'office-zip',
     [`${UPD}/${office.linuxAppImage}`]: 'office-appimage',
@@ -225,7 +219,7 @@ function fake(opts: { sim?: Partial<Sim>; overrides?: Override[]; env?: NodeJS.P
     ...opts.files,
   }
   for (const rel of SOURCES) files[`${REPO}/${rel}`] = readFileSync(join(repoRoot, rel), 'utf8')
-  const dirs = new Set([UPD, '/sdk', ...['git', 'node', 'gh', 'xvfb-run', 'swift', 'dotnet'].map((t) => `/bin/${t}`)])
+  const dirs = new Set([UPD, '/sdk', ...['git', 'node', 'gh', 'xvfb-run'].map((t) => `/bin/${t}`)])
   for (const d of opts.noDirs ?? []) dirs.delete(d)
   const outs: string[] = []
   const errs: string[] = []
@@ -233,8 +227,6 @@ function fake(opts: { sim?: Partial<Sim>; overrides?: Override[]; env?: NodeJS.P
   const clock = { t: 0 }
   const shaOf: Record<string, string> = {
     [`${UPD}/DSH-Anywhere-${pkg}.apk`]: 'a'.repeat(64),
-    [`${UPD}/dsh-anywhere_${pkg}_windows_amd64_installer.exe`]: 'b'.repeat(64),
-    [`${UPD}/dsh-anywhere_${pkg}_macos_universal.zip`]: 'c'.repeat(64),
     [`${UPD}/${office.windows}`]: 'd'.repeat(64),
     [`${UPD}/${office.macosZip}`]: 'e'.repeat(64),
     [`${UPD}/${office.linuxAppImage}`]: 'f'.repeat(64),
@@ -377,7 +369,6 @@ describe('preflight', () => {
     ['本地 tag 已存在', { sim: { tags: { 'v1.13.2': 'X' } } }, /本地 tag v1\.13\.2 已存在/],
     ['远端 tag 已存在', { sim: { remoteTags: { 'v1.13.2': 'X' } } }, /远端 tag v1\.13\.2 已存在/],
     ['git fetch 失败', { overrides: [(c, a) => (c === 'git' && a[0] === 'fetch' ? bad('no network') : undefined)] }, /git fetch origin 失败/],
-    ['缺 swift', { noDirs: ['/bin/swift'] }, /缺少工具：swift/],
     ['缺 xvfb-run', { noDirs: ['/bin/xvfb-run'] }, /缺少工具：xvfb-run/],
     ['gh 未登录', { sim: { ghAuth: 1 } }, /gh 未登录/],
     ['Android SDK 不可用', { noDirs: ['/sdk'] }, /Android SDK 不可用/],
@@ -403,12 +394,12 @@ describe('preflight', () => {
   })
 
   it('多项缺失一次全部列出，并打印停在第 1 步', () => {
-    const f = fake({ noDirs: ['/bin/swift', '/bin/dotnet', '/sdk'], env: { JAVA_HOME: '' }, sim: { ghAuth: 1 } })
+    const f = fake({ noDirs: ['/bin/xvfb-run', '/sdk'], env: { JAVA_HOME: '', DSH_UPDATES_DIR: '' }, sim: { ghAuth: 1 } })
     const r = preflight(f.deps, '1.13.2')
     expect(r.problems.length).toBeGreaterThanOrEqual(5)
     expect(runRelease(f.deps, { version: '1.13.2', dryRun: false, yes: true })).toBe(EXIT_FAIL)
     const err = f.errs.join('\n')
-    for (const p of [/swift/, /dotnet/, /Android SDK/, /JAVA_HOME/, /gh 未登录/]) expect(err).toMatch(p)
+    for (const p of [/xvfb-run/, /Android SDK/, /DSH_UPDATES_DIR/, /JAVA_HOME/, /gh 未登录/]) expect(err).toMatch(p)
     expect(err).toMatch(/停在第 1 步 preflight/)
     expect(f.calls.filter(WRITE)).toEqual([])
   })
@@ -489,7 +480,7 @@ describe('步骤机：固定顺序、任一步失败即停、finally 切回 dev'
     return steps
   }
 
-  it('全部成功：十二步按固定顺序执行，结束切回 dev', () => {
+  it('全部成功：十步按固定顺序执行，结束切回 dev', () => {
     const f = fake()
     const log: string[] = []
     expect(runRelease(f.deps, { version: '1.13.2', dryRun: false, yes: true }, stubSteps(log))).toBe(0)
@@ -518,7 +509,7 @@ describe('步骤机：固定顺序、任一步失败即停、finally 切回 dev'
   })
 
   it('续跑指引：推送之后的步骤提示已推部分不可撤回', () => {
-    expect(resumeHint('sync-macos', '1.2.3')).toMatch(/不可撤回/)
+    expect(resumeHint('sync-office', '1.2.3')).toMatch(/不可撤回/)
     expect(resumeHint('bump', '1.2.3')).not.toMatch(/不可撤回/)
   })
 
@@ -853,36 +844,36 @@ describe('await-release 步骤', () => {
 describe('sync 步骤', () => {
   const stale = { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.0')) }
 
-  it('四脚本按 android → windows → macos → office 顺序执行；调用时 HEAD 在 tag 提交；结束时回到 dev', () => {
+  it('两脚本按 android → office 顺序执行；调用时 HEAD 在 tag 提交；结束时回到 dev', () => {
     const f = fake({ sim: RESUME, files: stale })
     const noop: StepFn = () => 0
     const steps = { ...STEPS, bump: noop, regression: noop, merge: noop, tag: noop, push: noop, 'await-release': noop, 'verify-cross': noop, report: noop }
     expect(runRelease(f.deps, { version: '1.13.1', dryRun: false, yes: true }, steps)).toBe(0)
     const syncs = f.calls.filter((c) => c.cmd === 'node')
-    expect(syncs.map((c) => c.args[0])).toEqual([
-      'scripts/android-release.mts',
-      'scripts/windows-release.mts',
-      'scripts/macos-release.mts',
-      'scripts/office-release.mts'
-    ])
-    expect(syncs.map((c) => c.head)).toEqual(['M1', 'M1', 'M1', 'M1'])
+    expect(syncs.map((c) => c.args[0])).toEqual(['scripts/android-release.mts', 'scripts/office-release.mts'])
+    expect(syncs.map((c) => c.head)).toEqual(['M1', 'M1'])
     for (const c of syncs) expect(c.opts?.stdio).toBe('inherit')
     expect(syncs[0].opts?.env).toEqual({ DSH_UPDATES_DIR: UPD, ANDROID_HOME: '/sdk' })
+    expect(syncs[1].opts?.env).toEqual({ DSH_UPDATES_DIR: UPD })
     expect(f.calls.at(-1)?.args).toEqual(['checkout', 'dev'])
     expect(f.sim.branch).toBe('dev')
   })
 
   it('同步脚本失败即停，提示已推 main 与 tag、重跑续跑', () => {
-    const f = fake({ sim: RESUME, files: stale, overrides: [(c, a) => (c === 'node' && a[0] === 'scripts/windows-release.mts' ? bad('', 1) : undefined)] })
-    expect(syncWindows(f.deps, state())).toBe(EXIT_FAIL)
+    const f = fake({ sim: RESUME, files: stale, overrides: [(c, a) => (c === 'node' && a[0] === 'scripts/office-release.mts' ? bad('', 1) : undefined)] })
+    expect(syncOffice(f.deps, state())).toBe(EXIT_FAIL)
     expect(f.errs.join('\n')).toMatch(/已推 main 与 tag/)
   })
 
   it('已同步的平台（清单已是目标版本且产物在位）续跑时跳过', () => {
-    const f = fake({ sim: RESUME, overrides: [(c, a) => (c === 'gh' && a.includes('assets') ? ok('{"assets":[{"name":"DSH-Anywhere-1.13.1.apk"}]}') : undefined)] })
+    const office = officeArtifactNames('1.13.1')
+    const f = fake({
+      sim: RESUME,
+      overrides: [(c, a) => (c === 'gh' && a.includes('assets') ? ok('{"assets":[{"name":"DSH-Anywhere-1.13.1.apk"}]}') : undefined)],
+      files: { [`${UPD}/${office.macosDmg}`]: 'dmg', [`${UPD}/${office.linuxDeb}`]: 'deb' },
+    })
     expect(syncAndroid(f.deps, state())).toBe(0)
-    expect(syncWindows(f.deps, state())).toBe(0)
-    expect(syncMacos(f.deps, state())).toBe(0)
+    expect(syncOffice(f.deps, state())).toBe(0)
     expect(f.calls.some((c) => c.cmd === 'node')).toBe(false)
   })
 
@@ -894,7 +885,7 @@ describe('sync 步骤', () => {
 
   it('切到 tag 提交失败即停，不跑同步脚本', () => {
     const f = fake({ sim: RESUME, files: stale, overrides: [(c, a) => (c === 'git' && a[0] === 'checkout' ? bad('locked') : undefined)] })
-    expect(syncMacos(f.deps, state())).toBe(EXIT_FAIL)
+    expect(syncOffice(f.deps, state())).toBe(EXIT_FAIL)
     expect(f.calls.some((c) => c.cmd === 'node')).toBe(false)
   })
 })
@@ -911,15 +902,13 @@ describe('crossverify（verify-cross 步骤）', () => {
   const cases: Array<[string, Parameters<typeof fake>[0], RegExp]> = [
     ['version_name 不一致', { files: { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.1', { version_name: '1.13.0' })) } }, /latest\.json version_name/],
     ['version_code 不等于公式值', { files: { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.1', { version_code: 11300 })) } }, /version_code/],
-    ['windows 条目仍是旧版本', { files: { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.1', { windows: { version: '1.13.0' } })) } }, /windows\.version/],
-    ['macos 条目被冲掉', { files: { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.1', { macos: undefined })) } }, /macos\.version/],
     ['sha256 实算与清单不符', { files: { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.1', { sha256: 'e'.repeat(64) })) } }, /sha256 android 实算等于清单/],
     ['产物文件缺失', { files: {} }, /产物文件名|sha256/],
   ]
   for (const [name, opts, pattern] of cases) {
     it(`不一致即失败：${name}`, () => {
       const f = fake({ sim: RESUME, ...opts, overrides: [assets(expectedAssets('1.13.1'))] })
-      if (name === '产物文件缺失') delete f.files[`${UPD}/dsh-anywhere_1.13.1_macos_universal.zip`]
+      if (name === '产物文件缺失') delete f.files[`${UPD}/${officeArtifactNames('1.13.1').macosZip}`]
       expect(verifyCross(f.deps, state())).toBe(EXIT_FAIL)
       expect(f.errs.join('\n')).toMatch(pattern)
     })
@@ -947,7 +936,7 @@ describe('crossverify（verify-cross 步骤）', () => {
 })
 
 describe('report 步骤', () => {
-  it('报告记录执行人（git user.email 与 gh 账号）、版本、合并提交、run 与三平台 sha256 前 12 位', () => {
+  it('报告记录执行人（git user.email 与 gh 账号）、版本、合并提交、run 与各平台 sha256 前 12 位', () => {
     const f = fake({ sim: RESUME })
     expect(report(f.deps, state({ mergeSha: 'M1', runId: '42' }))).toBe(0)
     const text = f.outs.join('\n')
@@ -955,7 +944,8 @@ describe('report 步骤', () => {
     expect(text).toContain('版本：1.13.1（续跑）')
     expect(text).toContain('合并提交：M1  tag：v1.13.1')
     expect(text).toContain('Release run：42')
-    expect(text).toContain(`android ${'a'.repeat(12)}  windows ${'b'.repeat(12)}  macos ${'c'.repeat(12)}`)
+    expect(text).toContain(`android ${'a'.repeat(12)}`)
+    expect(text).toContain(`office-windows ${'d'.repeat(12)}  office-macos ${'e'.repeat(12)}  office-linux ${'f'.repeat(12)}`)
   })
 
   it('执行人信息缺失时如实标注，不报错', () => {
@@ -972,7 +962,7 @@ describe('check-version', () => {
   const reader = (src: Record<string, string>) => (rel: string): string => src[rel]
   const failed = (src: Record<string, string>): string[] => checkSources(reader(src)).filter((l) => l.status === 'FAIL').map((l) => l.item)
 
-  it('B 层：真实仓库四处派生点全部通过', () => {
+  it('B 层：真实仓库两处派生点全部通过', () => {
     expect(failed(realSources())).toEqual([])
   })
 
@@ -988,12 +978,6 @@ describe('check-version', () => {
     expect(failed(src)).toEqual(['B build.gradle.kts defaultConfig 绑定 appVersionName/appVersionCode'])
   })
 
-  it('B 层注入 2：Directory.Build.props 追加字面 <Version>1.13.1</Version> 必须判失败', () => {
-    const src = realSources()
-    src['windows/Directory.Build.props'] = src['windows/Directory.Build.props'].replace('<Product>', '<Version>1.13.1</Version>\n    <Product>')
-    expect(failed(src)).toEqual(['B Directory.Build.props <Version> 绑定派生值', 'B Directory.Build.props 无字面 x.y.z'])
-  })
-
   it('B 层注入 3：electron-builder.yml 顶层加字面 version:（artifactName 仍用 ${version}）必须判失败', () => {
     const src = realSources()
     src['electron-builder.yml'] = `version: 1.13.1\n${src['electron-builder.yml']}`
@@ -1004,18 +988,6 @@ describe('check-version', () => {
     const src = realSources()
     src['electron-builder.yml'] = src['electron-builder.yml'].replace('dsh-office_${version}_linux_amd64.deb', 'dsh-office_1.13.1_linux_amd64.deb')
     expect(failed(src)).toEqual(['B electron-builder.yml artifactName 用 ${version}'])
-  })
-
-  it('B 层注入 4：macos-package.mts 的 CFBundleShortVersionString 写字面版本（readPackageVersion 仍在）必须判失败', () => {
-    const src = realSources()
-    const before = src['scripts/macos-package.mts']
-    // 仓库按 autocrlf 检出，换行可能是 CRLF；针与替换都按 \r?\n 匹配，避免注入落空
-    src['scripts/macos-package.mts'] = before.replace(
-      /(<key>CFBundleShortVersionString<\/key>\r?\n\s*<string>)\$\{escapeXml\(version\)\}(<\/string>)/,
-      (_m, head: string, tail: string) => `${head}1.13.1${tail}`,
-    )
-    expect(src['scripts/macos-package.mts']).not.toBe(before)
-    expect(failed(src)).toEqual(['B macos-package.mts CFBundleShortVersionString 绑定 readPackageVersion 派生值'])
   })
 
   it('extractBlock 取配对括号内的块；找不到返回 null', () => {
@@ -1043,7 +1015,6 @@ describe('check-version', () => {
     ['package.json 不是目标版本', (f) => (f.files[`${REPO}/package.json`] = JSON.stringify({ version: '1.13.0' })), /package\.json version：实际 1\.13\.0/],
     ['package-lock.json 根条目漂移', (f) => (f.files[`${REPO}/package-lock.json`] = JSON.stringify({ version: '1.13.1', packages: { '': { version: '1.13.0' } } })), /packages\[""\]\.version/],
     ['tag 提交的 package.json 不是目标版本', (f) => (f.sim.tagPackageVersion = '1.13.0'), /tag v1\.13\.1 的 package\.json：实际 1\.13\.0/],
-    ['latest.json 的 macos 条目缺失', (f) => (f.files[`${UPD}/latest.json`] = JSON.stringify(manifest('1.13.1', { macos: undefined }))), /macos\.version/],
     ['latest.json 非法', (f) => (f.files[`${UPD}/latest.json`] = '{'), /latest\.json：不是合法 JSON/],
     ['latest.json 不存在', (f) => delete f.files[`${UPD}/latest.json`], /latest\.json：不存在/],
     ['package-lock.json 不可读', (f) => (f.files[`${REPO}/package-lock.json`] = '{'), /FAIL package-lock\.json/],
@@ -1307,10 +1278,10 @@ describe('运行锁（并发拒绝 / 陈旧锁 / 全流程删锁 / dry-run 零�
 })
 
 describe('sync-office 步骤（electron-cross-platform-packaging）', () => {
-  it('sync-office：STEP_NAMES 中 sync-office 紧跟 sync-macos 且在 verify-cross 之前；STEPS 键顺序一致', () => {
+  it('sync-office：STEP_NAMES 中 sync-office 紧跟 sync-android 且在 verify-cross 之前；STEPS 键顺序一致', () => {
     const i = STEP_NAMES.indexOf('sync-office')
     expect(i).toBeGreaterThan(0)
-    expect(STEP_NAMES[i - 1]).toBe('sync-macos')
+    expect(STEP_NAMES[i - 1]).toBe('sync-android')
     expect(STEP_NAMES[i + 1]).toBe('verify-cross')
     expect(Object.keys(STEPS)).toEqual(STEP_NAMES.slice(1))
   })
@@ -1412,5 +1383,44 @@ describe('sync-office 步骤（electron-cross-platform-packaging）', () => {
     expect(partialLines.some((l) => l.status === 'FAIL' && l.item.includes('office-linux'))).toBe(true)
     expect(runCheckVersion(partial.deps)).toBe(EXIT_FAIL)
     expect(partial.errs.join('\n')).toMatch(/office-macos/)
+  })
+})
+
+describe('原生桌面退役（desktop-native-retire）：发版入口只留 Android 与 Electron', () => {
+  it('STEP_NAMES 恰 11 步、不含原生同步步骤；STEPS 键数恰 10', () => {
+    expect(STEP_NAMES).toHaveLength(11)
+    expect(Object.keys(STEPS)).toHaveLength(10)
+    expect(STEP_NAMES.filter((n) => n.startsWith('sync-'))).toEqual(['sync-android', 'sync-office'])
+    for (const p of ['windows', 'macos']) expect(STEP_NAMES).not.toContain(`sync-${p}`)
+  })
+
+  it('expectedAssets 恰 8 项：Electron 五件、APK、APK 的 sha256 与 SHA256SUMS，不含旧 dsh-anywhere 资产', () => {
+    const assets = expectedAssets('1.19.0')
+    expect(assets).toHaveLength(8)
+    expect(assets.filter((n) => n.startsWith('dsh-anywhere'))).toEqual([])
+    expect(assets.filter((n) => n.startsWith('dsh-office_'))).toHaveLength(5)
+    expect(assets.slice(-3)).toEqual(['DSH-Anywhere-1.19.0.apk', 'DSH-Anywhere-1.19.0.apk.sha256', 'SHA256SUMS'])
+  })
+
+  it('latest.json 带遗留 windows 与 macos 键（旧值、文件不在位）时，checkVersionA 与 verifyCross 的结论与不带这两键完全一致', () => {
+    const legacyKeys = {
+      windows: { version: '1.13.0', installer: 'dsh-anywhere_1.13.0_windows_amd64_installer.exe', sha256: 'b'.repeat(64), size: 20 },
+      macos: { version: '1.13.0', zip: 'dsh-anywhere_1.13.0_macos_universal.zip', sha256: 'c'.repeat(64), size: 30 },
+    }
+    const allAssets: Override = (c, a) => (c === 'gh' && a.includes('assets') ? ok(JSON.stringify({ assets: expectedAssets('1.13.1').map((n) => ({ name: n })) })) : undefined)
+    const plain = fake({ sim: RESUME, overrides: [allAssets] })
+    const withLegacy = fake({ sim: RESUME, files: { [`${UPD}/latest.json`]: JSON.stringify(manifest('1.13.1', legacyKeys)) }, overrides: [allAssets] })
+    // A 层：两键既不产生 FAIL 行也不产生 SKIP 行，逐行与不带两键时相等
+    for (const strict of [true, false]) {
+      const a = checkVersionA(plain.deps, '1.13.1', strict)
+      const b = checkVersionA(withLegacy.deps, '1.13.1', strict)
+      expect(b).toEqual(a)
+      expect(b.every((l) => l.status === 'OK')).toBe(true)
+    }
+    // verify-cross：两边都通过，输出逐行相同，零错误
+    expect(verifyCross(plain.deps, state())).toBe(0)
+    expect(verifyCross(withLegacy.deps, state())).toBe(0)
+    expect(withLegacy.outs).toEqual(plain.outs)
+    expect(withLegacy.errs).toEqual([])
   })
 })
