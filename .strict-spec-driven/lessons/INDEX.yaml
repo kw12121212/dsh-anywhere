@@ -115,6 +115,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/lesson-f8af3a.yaml
+    ui-c4ffe1:
+      title: 点击触发异步探测的状态胶囊需叠加 UI 本地最短可见反馈
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/ui-c4ffe1.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
