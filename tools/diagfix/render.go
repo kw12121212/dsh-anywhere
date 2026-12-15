@@ -59,7 +59,7 @@ func renderReportMD(rep *Report) string {
 		}
 		b.WriteString("\n")
 	}
-	// 版本匹配检查节（diagfix-cooldown-version-check）：四端已测基线 vs 本机实际
+	// 版本匹配检查节（diagfix-cooldown-version-check）：两端已测基线 vs 本机实际
 	b.WriteString(renderVersionMD(rep.VersionCheck))
 	// 状态对账节：零动作不渲染（reconcile-visible-in-report）；feishu-card 不动
 	if len(rep.Reconciled) > 0 {

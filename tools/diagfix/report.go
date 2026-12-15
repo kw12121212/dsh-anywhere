@@ -181,7 +181,7 @@ func loadFixAttempt(worktree string) (*FixAttempt, error) {
 
 // validateFixAttempt fix-attempt 双层校验的第二层（红线 3 可执行化）：
 // 缺仓库内文件行定位或缺改前失败加改后通过证据时拒绝产出建议合并。
-// 触及 android/app、macos/App、windows/App 的条目 needs_device_verification 强制 true，
+// 触及 android/app 的条目 needs_device_verification 强制 true，
 // 验证机与原机型号或 API 不一致时必须含异机型标注（缺标注校验失败）。
 func validateFixAttempt(repo string, fa *FixAttempt, rules Rules) (ok bool, deviceRequired bool, reason string) {
 	if fa == nil {
@@ -223,7 +223,7 @@ func validateFixAttempt(repo string, fa *FixAttempt, rules Rules) (ok bool, devi
 	}
 	// 真机验证判定
 	for _, f := range fa.ChangedFiles {
-		for _, hot := range []string{"android/app/", "macos/App/", "windows/App/"} {
+		for _, hot := range []string{"android/app/"} {
 			if strings.HasPrefix(f, hot) {
 				deviceRequired = true
 			}
@@ -313,7 +313,7 @@ func buildEntry(c *Cluster, info *TriageInfo, cs *ClusterState, sel *Selection, 
 					e.DeviceVerification = fa.DeviceVerification
 				}
 				for _, f := range fa.ChangedFiles {
-					for _, hot := range []string{"android/app/", "macos/App/", "windows/App/"} {
+					for _, hot := range []string{"android/app/"} {
 						if strings.HasPrefix(f, hot) {
 							e.NeedsDeviceVerification = true
 						}

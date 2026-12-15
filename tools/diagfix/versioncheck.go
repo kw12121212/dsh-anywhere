@@ -11,11 +11,11 @@ import (
 	"strings"
 )
 
-// 版本匹配检查（diagfix-cooldown-version-check）：只读比对「四端客户端已测基线」与
+// 版本匹配检查（diagfix-cooldown-version-check）：只读比对「两端客户端已测基线」与
 // 「本机实际安装的 DSH / DS-Bot 版本」，结果挂进 Report 供日报与飞书卡片提示。
 // 全程不写任何状态、不发任何请求；任何一步取不到都降级为「无法判定」，绝不误报。
 
-// RepoBaselines 是从仓库四端源码解析出的已测基线（两值必已一致，否则拿不到本类型）。
+// RepoBaselines 是从仓库两端源码解析出的已测基线（两值必已一致，否则拿不到本类型）。
 type RepoBaselines struct {
 	DsBot string
 	Dsh   string
@@ -50,20 +50,15 @@ type VersionCheck struct {
 }
 
 var (
-	// 四端基线常量在源码中的形态；只认这两个常量名，不硬编码任何基线值。
-	// 每端一条精确正则：Kotlin `val BASELINE_X = "…"`、TS `export const BASELINE_X = '…'`、
-	// Swift `public static let baselineX = "…"`、C# `public const string BaselineX = "…"`。
+	// 两端基线常量在源码中的形态；只认这两个常量名，不硬编码任何基线值。
+	// 每端一条精确正则：Kotlin `val BASELINE_X = "…"`、TS `export const BASELINE_X = '…'`。
 	reBaselineKotlinBot = regexp.MustCompile(`(?m)^\s*(?:const\s+)?val\s+BASELINE_DS_BOT\s*=\s*["']([^"']+)["']`)
 	reBaselineKotlinDsh = regexp.MustCompile(`(?m)^\s*(?:const\s+)?val\s+BASELINE_DSH\s*=\s*["']([^"']+)["']`)
 	reBaselineTSBot     = regexp.MustCompile(`(?m)^\s*(?:export\s+)?const\s+BASELINE_DS_BOT\s*=\s*["']([^"']+)["']`)
 	reBaselineTSDsh     = regexp.MustCompile(`(?m)^\s*(?:export\s+)?const\s+BASELINE_DSH\s*=\s*["']([^"']+)["']`)
-	reBaselineSwiftBot  = regexp.MustCompile(`(?m)^\s*public\s+static\s+let\s+baselineDsBot\s*=\s*"([^"]+)"`)
-	reBaselineSwiftDsh  = regexp.MustCompile(`(?m)^\s*public\s+static\s+let\s+baselineDsh\s*=\s*"([^"]+)"`)
-	reBaselineCsBot     = regexp.MustCompile(`(?m)^\s*public\s+const\s+string\s+BaselineDsBot\s*=\s*"([^"]+)"`)
-	reBaselineCsDsh     = regexp.MustCompile(`(?m)^\s*public\s+const\s+string\s+BaselineDsh\s*=\s*"([^"]+)"`)
 )
 
-// repoBaselineFiles 四端基线常量所在文件（相对仓库根）。
+// repoBaselineFiles 两端基线常量所在文件（相对仓库根）。
 var repoBaselineFiles = []struct {
 	name  string
 	rel   string
@@ -72,11 +67,9 @@ var repoBaselineFiles = []struct {
 }{
 	{"android", "android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt", reBaselineKotlinBot, reBaselineKotlinDsh},
 	{"electron", "src/main/dsbot/hello.ts", reBaselineTSBot, reBaselineTSDsh},
-	{"macos", "macos/Core/Sources/DshCore/DsbotVersions.swift", reBaselineSwiftBot, reBaselineSwiftDsh},
-	{"windows", "windows/Core/Dsh.Core/DsbotHello.cs", reBaselineCsBot, reBaselineCsDsh},
 }
 
-// readRepoBaselines 从仓库源码解析四端基线常量：任一文件缺失、常量找不到或四处不一致，
+// readRepoBaselines 从仓库源码解析两端基线常量：任一文件缺失、常量找不到或两处不一致，
 // 返回明确 error（baseline-error-non-blocking：调用方据此降级而不是中断主流程）。
 func readRepoBaselines(repo string) (RepoBaselines, error) {
 	var out RepoBaselines
@@ -105,7 +98,7 @@ func readRepoBaselines(repo string) (RepoBaselines, error) {
 		}
 	}
 	if len(problems) > 0 {
-		return RepoBaselines{}, fmt.Errorf("四端基线读取失败: %s", strings.Join(problems, "；"))
+		return RepoBaselines{}, fmt.Errorf("两端基线读取失败: %s", strings.Join(problems, "；"))
 	}
 	return out, nil
 }
@@ -322,7 +315,7 @@ func compareVersions(installed, baseline string) (int, bool) {
 func versionAdvice(status VersionStatus, base RepoBaselines, inst InstalledVersions) string {
 	switch status {
 	case StatusServerNewer:
-		return fmt.Sprintf("本机 DSH %s / DS-Bot %s 均不低于已测基线（DSH %s / DS-Bot %s）：App 已测基线已过时，建议随新版发布更新四端基线常量并回归验证",
+		return fmt.Sprintf("本机 DSH %s / DS-Bot %s 均不低于已测基线（DSH %s / DS-Bot %s）：App 已测基线已过时，建议随新版发布更新两端基线常量并回归验证",
 			inst.Dsh, inst.DsBot, base.Dsh, base.DsBot)
 	case StatusServerOlder:
 		return fmt.Sprintf("本机 DSH %s / DS-Bot %s 均不高于已测基线（DSH %s / DS-Bot %s）：建议升级服务端 DSH / DS-Bot 至基线版本",

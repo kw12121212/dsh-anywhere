@@ -60,14 +60,12 @@ func fakeReadersWith(t *testing.T, dshName, dshVer, dsBotVer string) versionRead
 	}
 }
 
-// writeBaselines 在临时仓写入四端基线常量文件。
+// writeBaselines 在临时仓写入两端基线常量文件。
 func writeBaselines(t *testing.T, repo, dsBot, dsh string) {
 	t.Helper()
 	files := map[string]string{
 		"android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt": "object DsbotVersions {\n    val BASELINE_DS_BOT = \"" + dsBot + "\"\n    val BASELINE_DSH = \"" + dsh + "\"\n}\n",
-		"src/main/dsbot/hello.ts":                        "export const BASELINE_DS_BOT = '" + dsBot + "'\nexport const BASELINE_DSH = '" + dsh + "'\n",
-		"macos/Core/Sources/DshCore/DsbotVersions.swift": "public enum DsbotVersions {\n    public static let baselineDsBot = \"" + dsBot + "\"\n    public static let baselineDsh = \"" + dsh + "\"\n}\n",
-		"windows/Core/Dsh.Core/DsbotHello.cs":            "public static class DsbotHello {\n    public const string BaselineDsBot = \"" + dsBot + "\";\n    public const string BaselineDsh = \"" + dsh + "\";\n}\n",
+		"src/main/dsbot/hello.ts": "export const BASELINE_DS_BOT = '" + dsBot + "'\nexport const BASELINE_DSH = '" + dsh + "'\n",
 	}
 	for rel, body := range files {
 		p := filepath.Join(repo, filepath.FromSlash(rel))
@@ -165,7 +163,7 @@ func TestVersionCompareOrders(t *testing.T) {
 }
 
 func TestReadRepoBaselines(t *testing.T) {
-	t.Run("四端齐全且一致", func(t *testing.T) {
+	t.Run("两端齐全且一致", func(t *testing.T) {
 		repo := t.TempDir()
 		writeBaselines(t, repo, "0.4.7", "0.2.2-rc.3")
 		got, err := readRepoBaselines(repo)
@@ -187,34 +185,39 @@ func TestReadRepoBaselines(t *testing.T) {
 			t.Fatalf("缺失应报出端名与文件，got %v", err)
 		}
 	})
-	t.Run("四处不一致返回明确 error", func(t *testing.T) {
+	t.Run("两处不一致返回明确 error", func(t *testing.T) {
 		repo := t.TempDir()
 		writeBaselines(t, repo, "0.4.7", "0.2.2-rc.3")
-		// 改写 macOS 基线造成不一致
-		p := filepath.Join(repo, "macos", "Core", "Sources", "DshCore", "DsbotVersions.swift")
-		if err := os.WriteFile(p, []byte("public enum DsbotVersions {\n    public static let baselineDsBot = \"0.4.9\"\n    public static let baselineDsh = \"0.2.2-rc.3\"\n}\n"), 0o644); err != nil {
+		// 改写 electron 基线造成不一致
+		p := filepath.Join(repo, "src", "main", "dsbot", "hello.ts")
+		if err := os.WriteFile(p, []byte("export const BASELINE_DS_BOT = '0.4.9'\nexport const BASELINE_DSH = '0.2.2-rc.3'\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		_, err := readRepoBaselines(repo)
-		if err == nil || !strings.Contains(err.Error(), "macos") || !strings.Contains(err.Error(), "不一致") {
+		if err == nil || !strings.Contains(err.Error(), "electron") || !strings.Contains(err.Error(), "不一致") {
 			t.Fatalf("不一致应报出端名与差异，got %v", err)
 		}
 	})
-	t.Run("仓库完全为空时报出四端均缺失", func(t *testing.T) {
+	t.Run("仓库完全为空时报出两端均缺失", func(t *testing.T) {
 		_, err := readRepoBaselines(t.TempDir())
 		if err == nil {
 			t.Fatal("空仓应报错")
 		}
-		for _, name := range []string{"android", "electron", "macos", "windows"} {
+		for _, name := range []string{"android", "electron"} {
 			if !strings.Contains(err.Error(), name) {
 				t.Errorf("错误应点名 %s: %v", name, err)
+			}
+		}
+		for _, name := range []string{"macos", "windows"} {
+			if strings.Contains(err.Error(), name) {
+				t.Errorf("原生端已退役，错误不应再点名 %s: %v", name, err)
 			}
 		}
 	})
 }
 
 func TestBuildVersionCheckDegradedWhenBaselinesUnreadable(t *testing.T) {
-	// roundRepo 式的仓不含四端基线文件：必须降级为无法判定并带 error，而不是 panic/退出
+	// roundRepo 式的仓不含两端基线文件：必须降级为无法判定并带 error，而不是 panic/退出
 	vc := buildVersionCheck(t.TempDir(), fakeReaders("", ""))
 	if vc.Status != StatusUndetermined || vc.Error == "" {
 		t.Fatalf("应降级为无法判定并带 error，got %+v", vc)
@@ -243,7 +246,7 @@ func TestRenderVersionOutputs(t *testing.T) {
 	vc := VersionCheck{
 		Status: StatusServerNewer, BaselineDsBot: "0.4.7", BaselineDsh: "0.2.2-rc.3",
 		InstalledDsBot: "0.4.12", InstalledDsh: "0.3.0-rc.1",
-		Advice: "本机 DSH 0.3.0-rc.1 / DS-Bot 0.4.12 均不低于已测基线：App 已测基线已过时，建议随新版发布更新四端基线常量并回归验证",
+		Advice: "本机 DSH 0.3.0-rc.1 / DS-Bot 0.4.12 均不低于已测基线：App 已测基线已过时，建议随新版发布更新两端基线常量并回归验证",
 	}
 	md := renderVersionMD(&vc)
 	for _, want := range []string{"## 版本匹配检查", "服务端更新", "DS-Bot 0.4.7 / DSH 0.2.2-rc.3", "DS-Bot 0.4.12 / DSH 0.3.0-rc.1", "处置建议"} {
@@ -274,7 +277,7 @@ func TestVersionCheckFeishuCardIsValidJSONAndRedacted(t *testing.T) {
 		Status: StatusMixed, BaselineDsBot: "0.4.7", BaselineDsh: "0.2.2-rc.3",
 		InstalledDsBot: "0.4.12", InstalledDsh: "0.3.0-rc.1",
 		Advice: "DSH 本机 0.3.0-rc.1 偏新, token=abc123secret 应被脱敏, 主机 box.ts.net 应被脱敏",
-		Error:  "四端基线读取失败: token=zzz999secret; 请检查",
+		Error:  "两端基线读取失败: token=zzz999secret; 请检查",
 	}
 	rep := &Report{Date: "2026-12-14", Entries: []ReportEntry{}, VersionCheck: &vc}
 	card := renderFeishuCardJSON(rep)
@@ -293,7 +296,7 @@ func TestVersionCheckFeishuCardIsValidJSONAndRedacted(t *testing.T) {
 }
 
 func TestRoundRunDoesNotAbortWhenBaselinesUnreadable(t *testing.T) {
-	// roundRepo 夹具不含四端基线：runRound 不得中断，版本检查降级并出现在各输出
+	// roundRepo 夹具不含两端基线：runRound 不得中断，版本检查降级并出现在各输出
 	repo := roundRepo(t)
 	orig := versionCheckReaders
 	versionCheckReaders = fakeReaders("", "")

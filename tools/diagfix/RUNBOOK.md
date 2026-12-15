@@ -85,7 +85,7 @@ fix-attempt.json 在下一轮 round 会被校验拒绝，不得产出「建议�
 ## 测试诚实性
 
 - 纯索引或边界逻辑下沉 `android/core` 写 JVM 单测时，报告必须显式声明：JVM 单测仅覆盖纯逻辑边界、**未覆盖 Compose UI 渲染竞态**。
-- 凡改动触及 `android/app`、`macos/App`、`windows/App`，`needs_device_verification` 强制 true（填 false 校验失败）并附可执行真机步骤。
+- 凡改动触及 `android/app`，`needs_device_verification` 强制 true（填 false 校验失败）并附可执行真机步骤。
 
 ## 真机验证（设备事实：运维 2026-12-07 实测查清）
 
@@ -202,7 +202,7 @@ diagfix round
 【发布建议】现在发 / 再攒攒（一句话理由）
 - 基线：v<package.json 版本>（上次发版提交 <短号>）
 - 未发布的用户可见修复：N 条（逐条列：短号 + 一句话）；仅统计 app 路径
-  （android/、macos/、windows/、src/ 等），tools/、.strict-spec-driven/、文档类一律不计
+  （android/、src/ 等），tools/、.strict-spec-driven/、文档类一律不计
 - 建议版本：<版本号>（patch/minor/major 按 AGENTS.md 语义化规则给）
 ```
 
