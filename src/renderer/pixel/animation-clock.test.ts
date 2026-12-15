@@ -83,7 +83,7 @@ function scene(bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = 
 }
 
 /** 帧清单登记的帧数：idle 2、work 4、raise 2、walk 4，error 与 done 单帧（测试内按清单取值的替身）。 */
-const frameCountOf = (status: string): number =>
+const frameCountOf = (status: string, _facing: string): number =>
   ({ idle: 2, working: 4, waiting: 2, error: 1, done: 1 })[status] ?? 1
 
 describe('createAnimationClock > 可见期间每 150 毫秒一拍，不可见不排定时器', () => {

@@ -5,6 +5,7 @@
 // draw-floor.render.test 与 e2e 覆盖）。
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'preact'
+import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
 
 const scene = {
   tick: 0,
@@ -17,8 +18,18 @@ const scene = {
   agentAppearanceOf: () => ({ hair: 'a', skin: 'light', body: 'narrow', outfit: 'default', prop: null })
 }
 
-vi.mock('../../main/scene/scene', () => ({ buildScene: () => scene }))
+// buildScene 桩：默认返回固定场景；动画时钟用例经 sceneStub.impl 按（上一场景, tick）返回不同场景（状态机替身）。
+const sceneStub = vi.hoisted(() => ({ impl: null as null | ((previous: unknown, tick: number) => unknown) }))
+vi.mock('../../main/scene/scene', () => ({
+  buildScene: (_spec: unknown, _atlas: unknown, _team: unknown, _live: unknown, previous: unknown, tick: number) =>
+    sceneStub.impl === null ? scene : sceneStub.impl(previous, tick)
+}))
 vi.mock('./canvas-painter', () => ({ createSurface: () => ({ ctx: {}, canvas: {} }), paint: vi.fn() }))
+// drawFloor 换成记录入参的桩：组件测试只验接线（相位、quiet、上一拍场景、节拍进度），真实绘制由 node 侧渲染测试覆盖
+vi.mock('./draw-floor', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./draw-floor')>()
+  return { ...actual, drawFloor: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }
+})
 
 // 音效宿主换成可观测的假宿主（happy-dom 没有 AudioContext）：记录每次实际发声的音序。
 const soundLog = vi.hoisted(() => ({ notes: [] as unknown[] }))
@@ -31,6 +42,8 @@ vi.mock('./sound', async (importOriginal) => {
 })
 
 import './i18n' // 文案表加载时注入双语名称
+import { paint } from './canvas-painter'
+import { drawFloor, type DrawFloorInput } from './draw-floor'
 import { Shell } from './PixelShell'
 
 const team = {
@@ -54,22 +67,33 @@ const team = {
   readChats: ['room-1']
 }
 
-const atlas = {} as never
-const spec = {} as never
+// 图集只给帧清单的最小替身：状态到动作的映射，以及各动作在 down 朝向登记的帧数（idle 2、work 4、raise 2、walk 2、error/done 1）
+const frame = (anim: string, index: number): Record<string, unknown> => ({ id: `${anim}-down-${index}`, anim, dir: 'down', index, layout: 'down', flip: false, showProp: false, bob: 0, resolvedDir: 'down' })
+const atlas = {
+  derivation: { stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' } },
+  frames: [frame('idle', 0), frame('idle', 1), frame('work', 0), frame('work', 1), frame('work', 2), frame('work', 3), frame('raise', 0), frame('raise', 1), frame('walk', 0), frame('walk', 1), frame('error', 0), frame('done', 0)]
+} as never
+const spec = { int: () => 4 } as never // doneTicks 取自场景规格 states-done
 
 // Preact 的 effect 挂载与状态更新需要几轮 tick 才落到 DOM
 async function flush(): Promise<void> {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
 }
 
+const hosts: HTMLElement[] = []
 function mount(props: Record<string, unknown> = {}): HTMLElement {
   const host = document.createElement('div')
   document.body.appendChild(host)
+  hosts.push(host)
   render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={atlas} spec={spec} {...props} />, host)
   return host
 }
 
 afterEach(() => {
+  // 真正卸载组件：停掉动画时钟与重绘调度器，不让定时器跨用例泄漏
+  for (const host of hosts) render(null, host)
+  hosts.length = 0
+  sceneStub.impl = null
   document.body.innerHTML = ''
 })
 
@@ -373,5 +397,184 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     } finally {
       window.dshPixel = prev
     }
+  })
+})
+
+// ── 动画时钟接线（electron-office-animation-clock t3）────────────────────────────
+// 用真实节拍（150 毫秒）观察接线：buildScene 桩按 tick 返回不同场景，drawFloor 桩记录每次重绘的输入，
+// paint 的调用次数就是真正画出的帧数。时钟与取帧的纯逻辑由 animation-clock.test.ts 锁定，这里只验接线。
+describe('Shell > 动画时钟', () => {
+  type Bot = Partial<SceneBot> & { botId: string }
+  const floor = { floorId: 'sec-a', width: 20, height: 12 }
+  function clockScene(bots: Bot[], agents: Partial<SceneAgentSprite>[] = [], tick = 0): Scene {
+    return {
+      ...scene,
+      tick,
+      layouts: new Map([['sec-a', floor]]),
+      bots: bots.map(({ botId, ...rest }) => ({
+        botId,
+        floorId: 'sec-a',
+        cell: { x: 1, y: 1 },
+        facing: 'down',
+        status: 'idle',
+        moving: false,
+        speaking: false,
+        targetCell: null,
+        waitTicks: 0,
+        doneSeen: new Map<string, number>(),
+        homeRoomId: null,
+        currentRoomId: null,
+        memberRoomIds: [],
+        ...rest
+      })),
+      agents: agents.map((a) => ({ agentId: 'agent', floorId: 'sec-a', cell: { x: 2, y: 2 }, facing: 'down', moving: false, status: 'working', ...a }))
+    } as unknown as Scene
+  }
+  /** 状态机替身：按 tick 出场景，并记录每次 buildScene 收到的（上一场景, tick）。 */
+  function machine(build: (tick: number) => Scene): { calls: Array<{ previous: unknown; tick: number }> } {
+    const calls: Array<{ previous: unknown; tick: number }> = []
+    sceneStub.impl = (previous, tick) => {
+      calls.push({ previous, tick })
+      return build(tick)
+    }
+    return { calls }
+  }
+  const paints = (): number => vi.mocked(paint).mock.calls.length
+  const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  async function enterFloor(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="floor-canvas"]')).not.toBeNull()
+  }
+  function setVisibility(state: 'hidden' | 'visible'): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  /** 系统减少动态效果的设置替身：可推送 change 事件。 */
+  function motionQuery(initial = false): { push(matches: boolean): void } {
+    const listeners: Array<(event: { matches: boolean }) => void> = []
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: initial,
+      addEventListener: (_type: string, cb: (event: { matches: boolean }) => void) => {
+        listeners.push(cb)
+      },
+      removeEventListener: () => {}
+    } as never)
+    return { push: (matches) => listeners.forEach((cb) => cb({ matches })) }
+  }
+
+  it('帧轮播：楼层视图里有多帧状态的 Bot 时，动画相位随节拍加一并逐拍重绘；场景 tick 不推进', async () => {
+    const m = machine(() => clockScene([{ botId: 'w', status: 'working' }]))
+    const host = mount()
+    await enterFloor(host)
+    vi.mocked(paint).mockClear()
+    vi.mocked(drawFloor).mockClear()
+    await wait(520) // 至少 3 拍
+    const phases = draws().map((d) => d.animPhase ?? 0)
+    expect(Math.max(...phases)).toBeGreaterThanOrEqual(3)
+    expect(new Set(phases).size).toBeGreaterThanOrEqual(3) // 逐拍换相位，不是一拍多画
+    expect(paints()).toBeGreaterThanOrEqual(3)
+    expect(m.calls).toHaveLength(1) // 无人走动也没有完成态：场景不重建
+    expect(draws().every((d) => d.quiet === false && d.reducedMotion === false)).toBe(true)
+  })
+
+  it('不再请求帧：画面里没有可见动画（只有单帧状态且无人走动；多帧状态的小人在未显示楼层）时不推进相位、不请求重绘', async () => {
+    const m = machine(() => clockScene([{ botId: 'e', status: 'error' }, { botId: 'w', status: 'working', floorId: 'sec-b' }]))
+    const host = mount()
+    await enterFloor(host)
+    const before = paints()
+    expect(before).toBeGreaterThanOrEqual(1)
+    await wait(500)
+    expect(paints()).toBe(before)
+    expect(draws().every((d) => d.animPhase === 0)).toBe(true)
+    expect(m.calls).toHaveLength(1)
+  })
+
+  it('不再请求帧：窗口隐藏后时钟停止、不请求重绘；恢复可见补一拍并补画一帧', async () => {
+    const m = machine(() => clockScene([{ botId: 'w', status: 'working' }]))
+    const host = mount()
+    await enterFloor(host)
+    await wait(320)
+    expect(paints()).toBeGreaterThanOrEqual(2)
+    setVisibility('hidden')
+    const hidden = { paints: paints(), phases: draws().length }
+    await wait(500)
+    expect(paints()).toBe(hidden.paints)
+    expect(draws().length).toBe(hidden.phases)
+    setVisibility('visible')
+    await wait(60)
+    expect(paints()).toBeGreaterThan(hidden.paints) // 补画一帧
+    expect(m.calls.length).toBeGreaterThanOrEqual(1)
+  })
+
+  it('完成打勾：无人走动但有 done 委派时场景 tick 仍每拍加一并传上一场景，完成态满 doneTicks 后停止推进', async () => {
+    const m = machine((tick) => clockScene([{ botId: 'd', status: tick < 4 ? 'done' : 'idle', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }], [], tick))
+    mount() // 缩略总览下场景 tick 照常推进：走动与完成态不因没人看而冻结
+    await wait(800)
+    const ticks = m.calls.map((c) => c.tick)
+    expect(ticks).toEqual([0, 1, 2, 3, 4])
+    expect(m.calls.slice(1).every((c) => (c.previous as { tick: number } | null)?.tick !== undefined)).toBe(true) // 推进时传上一场景
+    await wait(350)
+    expect(m.calls).toHaveLength(5) // 完成态已满、无人走动：不再推进
+  })
+
+  it('恒为首帧：motion 为 quiet 时动画相位不推进、恒取首帧，走动中的小人直接画在目标格，场景 tick 照常推进（完成态仍会结束）', async () => {
+    const m = machine((tick) =>
+      clockScene(
+        [
+          { botId: 'walk', moving: true, cell: { x: 1 + tick, y: 2 }, targetCell: { x: 9, y: 2 } },
+          { botId: 'd', status: tick < 4 ? 'done' : 'idle', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }
+        ],
+        [],
+        tick
+      )
+    )
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await enterFloor(host)
+    vi.mocked(paint).mockClear()
+    vi.mocked(drawFloor).mockClear()
+    await wait(520)
+    expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进
+    expect(m.calls.slice(1).every((c) => (c.previous as { tick: number } | null)?.tick !== undefined)).toBe(true)
+    const seen = draws()
+    expect(seen.length).toBeGreaterThanOrEqual(1)
+    expect(seen.every((d) => d.quiet === true && d.animPhase === 0)).toBe(true) // 恒取首帧
+    // 静态态下只在画面签名变化时重绘：走动中的小人一直画在目标格，签名只在完成态结束时变一次
+    expect(paints()).toBeLessThanOrEqual(2)
+    const walker = seen[seen.length - 1].scene.bots.find((b) => b.botId === 'walk')
+    expect(walker?.moving).toBe(true)
+  })
+
+  it('恒为首帧：系统减少动态效果的设置变化即时生效——变化后相位不再推进、重绘收到 reducedMotion', async () => {
+    const mq = motionQuery(false)
+    machine(() => clockScene([{ botId: 'w', status: 'working' }]))
+    const host = mount()
+    await enterFloor(host)
+    await wait(320)
+    expect(Math.max(...draws().map((d) => d.animPhase ?? 0))).toBeGreaterThanOrEqual(1)
+    const before = draws().length
+    mq.push(true)
+    await flush()
+    await wait(350)
+    const after = draws().slice(before)
+    expect(after.length).toBeGreaterThanOrEqual(1) // 设置变化即时生效：补画一帧
+    expect(after.every((d) => d.reducedMotion === true)).toBe(true)
+    const frozen = after[after.length - 1].animPhase ?? 0
+    expect(after.every((d) => (d.animPhase ?? 0) === frozen)).toBe(true) // 之后相位不再推进
+  })
+
+  it('格间：有 Bot 走动时按 requestAnimationFrame 的进度逐帧重绘，stepProgress 介于 0 与 1 之间，新节拍对齐格坐标并带上一拍场景', async () => {
+    machine((tick) => clockScene([{ botId: 'walk', moving: true, cell: { x: 1 + tick, y: 2 }, targetCell: { x: 9, y: 2 } }], [], tick))
+    const host = mount()
+    await enterFloor(host)
+    vi.mocked(drawFloor).mockClear()
+    await wait(520)
+    const seen = draws()
+    const progresses = seen.map((d) => d.stepProgress ?? 1)
+    expect(progresses.some((p) => p > 0 && p < 1)).toBe(true) // 两格之间
+    expect(progresses.some((p) => p >= 0.95)).toBe(true) // 到达时对齐
+    expect(seen.some((d) => d.scene.tick >= 1 && (d.prevScene as { tick: number } | null | undefined)?.tick === d.scene.tick - 1)).toBe(true)
+    expect(seen.filter((d) => d.stepProgress !== undefined && d.stepProgress < 0.95).length).toBeGreaterThanOrEqual(3) // 逐帧，不是只画两帧
   })
 })

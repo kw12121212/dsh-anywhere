@@ -123,24 +123,24 @@ export function stepOffset(from: SpritePos | null, to: SpritePos | null, progres
 /**
  * 画面里是否有可见动画需要推进：只看当前显示楼层上的 Bot 与 Agent——有走动的 Bot，或有处于多帧状态动画
  * （帧清单 stateAnims 对应动作的帧数大于 1）的 Bot 或 Agent。缩略总览（画布未挂载）与未显示楼层里的小人不计入。
- * frameCountOf 由调用方按帧清单提供（渲染层不硬编码各动作的帧数）。
+ * frameCountOf 由调用方按帧清单提供（渲染层不硬编码各动作的帧数）：按状态与朝向取该动作登记的帧数。
  */
 export function hasVisibleAnimation(
   scene: Scene,
   floorId: string,
-  frameCountOf: (status: string) => number,
+  frameCountOf: (status: string, facing: string) => number,
   viewMounted = true
 ): boolean {
   if (!viewMounted) return false
   for (const bot of scene.bots) {
     if (bot.floorId !== floorId) continue
     if (bot.moving) return true
-    if (frameCountOf(bot.status) > 1) return true
+    if (frameCountOf(bot.status, bot.facing) > 1) return true
   }
   for (const agent of scene.agents) {
     if (agent.floorId !== floorId) continue
     if (agent.moving) return true
-    if (frameCountOf(agent.status) > 1) return true
+    if (frameCountOf(agent.status, agent.facing) > 1) return true
   }
   return false
 }
