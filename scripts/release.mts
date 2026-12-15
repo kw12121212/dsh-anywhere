@@ -504,7 +504,7 @@ export function preflight(d: ReleaseDeps, version: string): PreflightResult {
   if (curl.status !== 0) problems.push(`curl 不可用：verify-cross 需要用 curl 探测运行中的更新服务（${reason(curl)}）`)
   const updatesUrl = (d.env.DSH_UPDATES_URL ?? '').trim()
   if (updatesUrl !== '' && updatesUrl !== 'off' && !/^https?:\/\//.test(updatesUrl)) {
-    problems.push(`DSH_UPDATES_URL 须以 http:// 或 https:// 开头，或设为 off 关闭探测（实际：${updatesUrl}）`)
+    problems.push(`DSH_UPDATES_URL 须以 http:// 或 https:// 开头，或设为 off 关闭探测（实际：${redactUrl(updatesUrl)}）`)
   }
   try {
     readRegressionCommand(d)
@@ -952,6 +952,29 @@ function resolveUpdatesUrl(env: NodeJS.ProcessEnv): string {
   return raw === '' ? UPDATES_URL_DEFAULT : raw
 }
 
+/** redactUrl 的占位：取值解析不出 http(s) 地址时只输出它，绝不回显原串。 */
+const REDACTED_URL = '<无法解析的地址>'
+
+/**
+ * 输出用的地址脱敏（preflight 的取值非法文案与探测的全部 FAIL detail 都经它输出）：去掉 userinfo（user:pass@）
+ * 与 query（问号及其后内容），只留 scheme、host、port 与 path。取值不以 http:// 或 https:// 开头（例如没写 scheme 的
+ * user:pass@host 会被 URL 解析成 scheme=user 而原样回显）、或 URL 解析失败，一律返回占位——DSH_UPDATES_URL 若被人
+ * 写了凭据，不能跟着文案进终端与发版日志。curl 请求本身仍用原地址。
+ */
+function redactUrl(url: string): string {
+  if (!/^https?:\/\//.test(url)) return REDACTED_URL
+  try {
+    const u = new URL(url)
+    u.username = ''
+    u.password = ''
+    u.search = ''
+    u.hash = ''
+    return u.toString()
+  } catch {
+    return REDACTED_URL
+  }
+}
+
 /**
  * 探测运行中的自托管更新服务是否真在分发本次版本，返回与 check-version 同形的 CheckLine。
  * 只经 runner 同步跑 curl，步骤机保持同步：
@@ -961,7 +984,7 @@ function resolveUpdatesUrl(env: NodeJS.ProcessEnv): string {
  *    都是恰一条 FAIL 并短路——不可达时不逐个等满六次超时。
  * 3. 对本次版本的 Electron 五件安装包与 Android APK 逐个 HEAD：状态行非 200、无 Content-Length 或其为 0、
  *    curl 非零退出，都记入失败清单，汇总成一条 FAIL。
- * 失败文案点名未分发的路径与原因（HTTP 状态或 curl 的错误），并指向 RUNBOOK 的升级小节。
+ * 失败文案点名未分发的路径与原因（HTTP 状态或 curl 的错误），地址一律经 redactUrl 脱敏，并指向 RUNBOOK 的升级小节。
  */
 export function probeUpdateSource(d: Pick<ReleaseDeps, 'runner' | 'env'>, version: string): CheckLine[] {
   if ((d.env.DSH_UPDATES_URL ?? '').trim() === 'off') {
@@ -971,17 +994,18 @@ export function probeUpdateSource(d: Pick<ReleaseDeps, 'runner' | 'env'>, versio
   const fail = (what: string): CheckLine[] => [{ status: 'FAIL', item: PROBE_ITEM, detail: `${what}；${PROBE_FIX}` }]
 
   const manifestUrl = `${base}/dsh-updates/latest.json`
+  const shownManifest = redactUrl(manifestUrl)
   const get = d.runner('curl', ['-sS', '--max-time', '5', '-w', '\n%{http_code}', manifestUrl])
-  if (get.status !== 0) return fail(`运行中的更新服务不可达：GET ${manifestUrl} 失败（${reason(get)}）`)
+  if (get.status !== 0) return fail(`运行中的更新服务不可达：GET ${shownManifest} 失败（${reason(get)}）`)
   const getLines = get.stdout.split('\n')
   const code = (getLines.pop() ?? '').trim()
   const body = getLines.join('\n')
-  if (code !== '200') return fail(`运行中的更新服务未分发 ${manifestUrl}（HTTP ${code || '无状态码'}）`)
+  if (code !== '200') return fail(`运行中的更新服务未分发 ${shownManifest}（HTTP ${code || '无状态码'}）`)
   let parsed: unknown
   try {
     parsed = JSON.parse(body)
   } catch {
-    return fail(`${manifestUrl} 返回 200 但正文不是 JSON（首 60 字符：${JSON.stringify(body.slice(0, 60))}）`)
+    return fail(`${shownManifest} 返回 200 但正文不是 JSON（首 60 字符：${JSON.stringify(body.slice(0, 60))}）`)
   }
   const manifest = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
   const versions: Array<[string, unknown]> = [
@@ -996,18 +1020,19 @@ export function probeUpdateSource(d: Pick<ReleaseDeps, 'runner' | 'env'>, versio
   const notServed: string[] = []
   for (const name of expectedAssets(version).filter((n) => n.startsWith('dsh-office_') || n.endsWith('.apk'))) {
     const url = `${base}/dsh-updates/${name}`
+    const shown = redactUrl(url)
     const head = d.runner('curl', ['-sS', '-I', '--max-time', '5', url])
     if (head.status !== 0) {
-      notServed.push(`${url}（${reason(head)}）`)
+      notServed.push(`${shown}（${reason(head)}）`)
       continue
     }
     const statusLine = (head.stdout.split('\n')[0] ?? '').trim()
     if (!/^HTTP\/\S+ 200\b/.test(statusLine)) {
-      notServed.push(`${url}（${statusLine || '无状态行'}）`)
+      notServed.push(`${shown}（${statusLine || '无状态行'}）`)
       continue
     }
     const length = /^content-length:\s*(\d+)\s*$/im.exec(head.stdout)
-    if (length === null || Number(length[1]) === 0) notServed.push(`${url}（${length === null ? '无 Content-Length' : 'Content-Length 为 0'}）`)
+    if (length === null || Number(length[1]) === 0) notServed.push(`${shown}（${length === null ? '无 Content-Length' : 'Content-Length 为 0'}）`)
   }
   if (notServed.length > 0) return fail(`运行中的更新服务未正确分发：${notServed.join('；')}`)
   return [{ status: 'OK', item: PROBE_ITEM }]

@@ -965,6 +965,11 @@ describe('verify-cross：运行中更新服务探测', () => {
     (name: string, headers: string): Override =>
     (c, a) =>
       c === 'curl' && a.includes('-I') && a[a.length - 1].endsWith(`/${name}`) ? ok(headers) : undefined
+  /** 只让对 name 的 HEAD 以 curl 非零退出结束（连接中途断开等）。 */
+  const headExitFor =
+    (name: string, stderr: string, status: number): Override =>
+    (c, a) =>
+      c === 'curl' && a.includes('-I') && a[a.length - 1].endsWith(`/${name}`) ? bad(stderr, status) : undefined
   const lastArg = (c: Call): string => c.args[c.args.length - 1]
   const probes = (f: Fake): Call[] => f.calls.filter((c) => c.cmd === 'curl')
   const probeLines = (f: Fake, outs: string[]): string[] => outs.filter((l) => /^FAIL 更新服务探测：/.test(l) || /^SKIP 更新服务探测：/.test(l))
@@ -982,13 +987,18 @@ describe('verify-cross：运行中更新服务探测', () => {
     expect([...gets, ...heads].every((c) => c.args.includes('--max-time') && c.args[c.args.indexOf('--max-time') + 1] === '5')).toBe(true)
   })
 
-  it('2 旧二进制：dsh-office_ 的 HEAD 返回 HTTP/1.1 404 即 FAIL，文案点名该路径与状态码并含「重建安装」', () => {
+  it('2 旧二进制：dsh-office_ 的 HEAD 返回 HTTP/1.1 404 即 FAIL，文案点名该路径与状态码并含「重建安装」；HEAD 时 curl 非零退出同样 FAIL 并带 curl 的原因', () => {
     const exe = officeArtifactNames(PKG).windows
     const f = fake({ sim: RESUME, overrides: [allAssets, headFor(exe, 'HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n')] })
     expect(verifyCross(f.deps, state())).toBe(EXIT_FAIL)
     expect(probeLines(f, f.errs)).toEqual([expect.stringContaining(`/dsh-updates/${exe}（HTTP/1.1 404 Not Found）`)])
     expect(f.errs.join('\n')).toContain('重建安装')
     expect(f.errs.join('\n')).toContain('RUNBOOK 升级小节')
+    const stderr = 'curl: (18) transfer closed with outstanding read data remaining'
+    const g = fake({ sim: RESUME, overrides: [allAssets, headExitFor(exe, stderr, 18)] })
+    expect(verifyCross(g.deps, state())).toBe(EXIT_FAIL)
+    expect(probeLines(g, g.errs)).toEqual([expect.stringContaining(`/dsh-updates/${exe}（${stderr}）`)])
+    expect(g.errs.join('\n')).toContain('重建安装')
   })
 
   it('3 curl 非零退出（连接被拒或超时）：探测恰一条 FAIL（短路，不再 HEAD 六件），detail 含 curl 的错误原因与「重建安装」', () => {
@@ -1021,14 +1031,16 @@ describe('verify-cross：运行中更新服务探测', () => {
     }
   })
 
-  it('5 latest.json 为 200 但清单不是本次版本（version_name 旧、office 条目旧）或正文不是 JSON 即 FAIL，短路不 HEAD', () => {
+  it('5 latest.json 为 200 但清单不是本次版本（version_name 旧、office 条目旧、完全没有 office 条目）或正文不是 JSON 即 FAIL，短路不 HEAD', () => {
     const officeLinux = manifest(PKG)['office-linux'] as Record<string, unknown>
     const bodies = [
       JSON.stringify(manifest(PKG, { version_name: '1.13.0' })),
       JSON.stringify(manifest(PKG, { 'office-linux': { ...officeLinux, version: '1.13.0' } })),
       '<html><body>Tailscale login</body></html>',
+      // 清单完全没有 office 条目（旧二进制分发的 v1.18.0 形态 latest.json）：三条 office 的 version 都取到 undefined
+      JSON.stringify(legacyManifest(PKG)),
     ]
-    const whys = ['version_name=1.13.0', 'office-linux.version=1.13.0', '正文不是 JSON']
+    const whys = ['version_name=1.13.0', 'office-linux.version=1.13.0', '正文不是 JSON', 'office-windows.version=undefined']
     bodies.forEach((body, i) => {
       const f = fake({ sim: RESUME, overrides: [allAssets, getBody(body)] })
       expect(verifyCross(f.deps, state())).toBe(EXIT_FAIL)
@@ -1038,7 +1050,7 @@ describe('verify-cross：运行中更新服务探测', () => {
     })
   })
 
-  it('6 DSH_UPDATES_URL=off：恰一条 SKIP（带修复提示）、不发任何 curl、verify-cross 不因探测失败；预检接受 off、拒绝非 http(s) 取值', () => {
+  it('6 DSH_UPDATES_URL=off：恰一条 SKIP（带修复提示）、不发任何 curl、verify-cross 不因探测失败；预检接受 off、拒绝非 http(s) 取值且文案不回显原值', () => {
     const f = fake({ sim: RESUME, env: { DSH_UPDATES_URL: 'off' }, overrides: [allAssets] })
     const lines = probeUpdateSource(f.deps, PKG)
     expect(lines).toHaveLength(1)
@@ -1051,9 +1063,19 @@ describe('verify-cross：运行中更新服务探测', () => {
     expect(preflight(f.deps, PKG).problems).toEqual([])
     const g = fake({ sim: RESUME, env: { DSH_UPDATES_URL: '127.0.0.1:18791' } })
     expect(preflight(g.deps, PKG).problems).toEqual([expect.stringContaining('DSH_UPDATES_URL 须以 http:// 或 https:// 开头')])
+    // 取值非法的 preflight 文案不回显原值：像密钥的串、没写 scheme 的 user:pass@…?token= 都只出占位
+    for (const raw of ['sk-live-9f3a7c21d4e8b0', 'user:pass@office.example.ts.net:8443/?token=abc']) {
+      const h = fake({ sim: RESUME, env: { DSH_UPDATES_URL: raw } })
+      const problems = preflight(h.deps, PKG).problems
+      expect(problems).toEqual([expect.stringContaining('DSH_UPDATES_URL 须以 http:// 或 https:// 开头')])
+      expect(problems.join('\n')).toContain('<无法解析的地址>')
+      expect(problems.join('\n')).not.toContain(raw)
+      expect(problems.join('\n')).not.toContain('user:pass')
+      expect(problems.join('\n')).not.toContain('token=')
+    }
   })
 
-  it('7 未设 DSH_UPDATES_URL 时 7 个请求都打到 http://127.0.0.1:18791/dsh-updates/；设了基址（去尾部斜杠）就打到该基址，HTTP/2 与小写头也认', () => {
+  it('7 未设 DSH_UPDATES_URL 时 7 个请求都打到 http://127.0.0.1:18791/dsh-updates/；设了基址（去尾部斜杠）就打到该基址，HTTP/2 与小写头也认；基址带 userinfo 与 query 时输出全部脱敏', () => {
     const f = fake({ sim: RESUME, overrides: [allAssets] })
     expect(f.deps.env.DSH_UPDATES_URL).toBeUndefined()
     expect(verifyCross(f.deps, state())).toBe(0)
@@ -1069,6 +1091,22 @@ describe('verify-cross：运行中更新服务探测', () => {
     expect(verifyCross(g.deps, state())).toBe(0)
     expect(probes(g).map(lastArg)).toHaveLength(7)
     for (const c of probes(g)) expect(lastArg(c).startsWith('https://office.example.ts.net:8443/dsh-updates/')).toBe(true)
+    // 基址带 userinfo 与 query：某件 HEAD 404 时，errs 与 outs 里出现的地址全部脱敏，请求仍打原地址。
+    // 夹具的 query 放在一段路径之后：基址按 `${base}/dsh-updates/…` 字符串拼接，query 紧跟端口时拼接出的路径会并进 query，
+    // 脱敏（去 query）后输出里就不剩 /dsh-updates/ 路径了。
+    const secret = 'https://user:pass@office.example.ts.net:8443/dsh-updates/?token=abc'
+    const exe = officeArtifactNames(PKG).windows
+    const h = fake({
+      sim: RESUME,
+      env: { DSH_UPDATES_URL: secret },
+      overrides: [allAssets, headFor(exe, 'HTTP/1.1 404 Not Found\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n')],
+    })
+    expect(verifyCross(h.deps, state())).toBe(EXIT_FAIL)
+    expect(probeLines(h, h.errs)).toEqual([expect.stringContaining('https://office.example.ts.net:8443/dsh-updates/（HTTP/1.1 404 Not Found）')])
+    const shown = [...h.errs, ...h.outs].join('\n')
+    for (const leak of ['user:pass', 'token=', 'abc']) expect(shown).not.toContain(leak)
+    expect(probes(h).map(lastArg)).toHaveLength(7)
+    for (const c of probes(h)) expect(lastArg(c).startsWith(`${secret}/dsh-updates/`)).toBe(true)
   })
 
   it('8 -h 文本含 DSH_UPDATES_URL、默认地址与 off 的含义', () => {
