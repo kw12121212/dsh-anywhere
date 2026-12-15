@@ -8,7 +8,7 @@ operations:
   MODIFIED:
     main_flow:
       queue-locally:
-        action: App 清空输入框，不发出请求，把消息存入本地队列；消息以「排队中，联网后自动发送」出现在聊天末尾并可删除，离线提示条显示排队条数；同时 App 立即发起一次连接检查与重连尝试
+        action: App 清空输入框，不发出该消息的发送请求，把消息存入本地队列；消息以「排队中，联网后自动发送」出现在聊天末尾并可删除，离线提示条显示排队条数；同时 App 立即发起一次连接检查与重连尝试
         covered_by:
           - spec_id: android-dsbot
             requirement_id: chat-offline-send-queue

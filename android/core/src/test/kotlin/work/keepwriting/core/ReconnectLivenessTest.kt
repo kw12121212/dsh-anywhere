@@ -104,4 +104,38 @@ class ReconnectLivenessTest {
             "旧网络 onLost 到达时仍有活跃网络，应立即探活而不是等待网络",
         )
     }
+
+    @Test
+    fun lostEventForOldNetworkKeepsActiveNetworkForFactsRefresh() {
+        val refreshed = mutableListOf<Pair<Boolean, String>>()
+        val tunnel = object : NetworkReconnectCoordinator.TunnelController {
+            override fun snapshot() = NetworkReconnectCoordinator.TunnelSnapshot(
+                NetworkReconnectCoordinator.TunnelPhase.CONNECTED,
+                "127.0.0.1:41234",
+            )
+
+            override fun refreshNetworkFacts(state: NetworkReconnectCoordinator.NetworkState) {
+                refreshed += state.available to state.ifname
+            }
+
+            override fun rebuildIfStale(): Boolean = false
+        }
+        val coordinator = NetworkReconnectCoordinator(
+            tunnel = tunnel,
+            probeDialer = { NetworkReconnectCoordinator.ProbeOutcome.Success },
+            clock = { 100_000L },
+            jitter = { 0.0 },
+            isTailnetTarget = { true },
+        )
+        assertEquals(
+            NetworkReconnectCoordinator.StepResult.Connected,
+            coordinator.onNetworkChanged(NetworkReconnectCoordinator.NetworkState(true, "cell-1", "rmnet0")),
+        )
+        coordinator.onNetworkChanged(NetworkReconnectCoordinator.NetworkState(false, "wifi-old", ""))
+        assertEquals(
+            true to "rmnet0",
+            refreshed.last(),
+            "仍有活跃网络时，refreshNetworkFacts 不得收到 available=false / ifname 为空（否则会清空 Go 隧道的默认路由）",
+        )
+    }
 }
