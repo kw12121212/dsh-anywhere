@@ -1,35 +1,43 @@
 == m1: 新建空 OfflineNoticeBar.kt
    changed: 
-   red:      × 占屏的离线提示条已移除且无残留引用 11ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 占屏的离线提示条已移除且无残留引用 
-   Tests  1 failed | 4 passed (5)  EXIT=1
+   red:      × 占屏的离线提示条已移除且无残留引用 6ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 占屏的离线提示条已移除且无残留引用 
+   Tests  1 failed | 5 passed (6)  EXIT=1
    untracked: ?? android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineNoticeBar.kt
 == m2: StatusPill 调用点 onRetry 改 {}
    changed: -                        onRetry = { connection.retry() }, +                        onRetry = {}, 
-   red:      × 顶栏状态胶囊点按即重试、长按打开详情、重试中显示正在连接、带排队徽标与 48dp 触控区 10ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏状态胶囊点按即重试、长按打开详情、重试中显示正在连接、带排队徽标与 48dp 触控区 
-   Tests  1 failed | 4 passed (5)  EXIT=1
+   red:      × 顶栏状态胶囊点按即重试、长按打开详情、重试中显示正在连接、带排队徽标与 48dp 触控区 6ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏状态胶囊点按即重试、长按打开详情、重试中显示正在连接、带排队徽标与 48dp 触控区 
+   Tests  1 failed | 5 passed (6)  EXIT=1
 == m3a: 删 NativeShell 中 ShellTopBar(...) 调用块的 onOpenConnectionDetails
    changed: -                onOpenConnectionDetails = onOpenConnectionDetails, 
-   red:      × 连接详情对话框存在并承载连接状态、干净地址、离线原因、排队条数与版本说明 10ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 连接详情对话框存在并承载连接状态、干净地址、离线原因、排队条数与版本说明 
-   Tests  1 failed | 4 passed (5)  EXIT=1
+   red:      × 连接详情对话框存在并承载连接状态、干净地址、离线原因、排队条数与版本说明 7ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 连接详情对话框存在并承载连接状态、干净地址、离线原因、排队条数与版本说明 
+   Tests  1 failed | 5 passed (6)  EXIT=1
 == m3b: 删 NativeShell 中 PixelOfficeScreen(...) 调用块的 onOpenConnectionDetails
    changed: -            onOpenConnectionDetails = { showConnectionDetails = true }, 
-   red:      × 连接详情对话框存在并承载连接状态、干净地址、离线原因、排队条数与版本说明 10ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 连接详情对话框存在并承载连接状态、干净地址、离线原因、排队条数与版本说明 
-   Tests  1 failed | 4 passed (5)  EXIT=1
+   red:      × 连接详情对话框存在并承载连接状态、干净地址、离线原因、排队条数与版本说明 7ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 连接详情对话框存在并承载连接状态、干净地址、离线原因、排队条数与版本说明 
+   Tests  1 failed | 5 passed (6)  EXIT=1
 == m4: NativeShell 加回 version_banner_mismatch 字样
    changed: +// version_banner_mismatch 
-   red:      × 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 19ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 
-   Tests  1 failed | 4 passed (5)  EXIT=1
+   red:      × 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 11ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 
+   Tests  1 failed | 5 passed (6)  EXIT=1
 == m5a: 删 PixelOfficeScreen 的 version_mismatch_marker_desc 用法
    changed: -                                    contentDescription = androidx.compose.ui.res.stringResource(R.string.version_mismatch_marker_desc), +                                    contentDescription = androidx.compose.ui.res.stringResource(R.string.version_banner_dismiss), 
-   red:      × 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 13ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 
-   Tests  1 failed | 4 passed (5)  EXIT=1
+   red:      × 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 8ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 
+   Tests  1 failed | 5 passed (6)  EXIT=1
 == m5b: 去掉 PixelOfficeScreen 标记的 versionBannerDismissed 门控
    changed: -                        if (connection.versionBanner != null && !connection.versionBannerDismissed) { +                        if (connection.versionBanner != null) { 
-   red:      × 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 14ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 
-   Tests  1 failed | 4 passed (5)  EXIT=1
+   red:      × 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 9ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏与像素壳有受 versionBanner 门控的紧凑版本不一致提示标记，不再渲染整行版本提示条 
+   Tests  1 failed | 5 passed (6)  EXIT=1
 == m6: 删 BotChatOverflowMenu 的「连接详情」项
    changed: -        DropdownMenuItem( -            text = { Text(stringResource(R.string.connection_details_open)) }, -            onClick = { open = false; onOpenConnectionDetails() }, 
-   red:      × 顶栏状态胶囊点按即重试、长按打开详情、重试中显示正在连接、带排队徽标与 48dp 触控区 12ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏状态胶囊点按即重试、长按打开详情、重试中显示正在连接、带排队徽标与 48dp 触控区 
-   Tests  1 failed | 4 passed (5)  EXIT=1
+   red:      × 顶栏状态胶囊点按即重试、长按打开详情、重试中显示正在连接、带排队徽标与 48dp 触控区 11ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 顶栏状态胶囊点按即重试、长按打开详情、重试中显示正在连接、带排队徽标与 48dp 触控区 
+   Tests  1 failed | 5 passed (6)  EXIT=1
+== m7a: StatusPill onClick 删 retryFeedback = true（只留 onRetry()）
+   changed: -            .combinedClickable(onClick = { retryFeedback = true; onRetry() }, onLongClick = onLongClick) +            .combinedClickable(onClick = { onRetry() }, onLongClick = onLongClick) 
+   red:      × 状态胶囊点按后本地至少约 0.8 秒显示正在连接（与 refreshing 取或，无网络瞬间失败也有可见反馈） 7ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 状态胶囊点按后本地至少约 0.8 秒显示正在连接（与 refreshing 取或，无网络瞬间失败也有可见反馈） 
+   Tests  1 failed | 5 passed (6)  EXIT=1
+== m7b: 连接条件 refreshing || retryFeedback 改成 refreshing
+   changed: -    val connecting = refreshing || retryFeedback +    val connecting = refreshing 
+   red:      × 状态胶囊点按后本地至少约 0.8 秒显示正在连接（与 refreshing 取或，无网络瞬间失败也有可见反馈） 7ms  FAIL  scripts/android-connection-ui.test.mts > Android 连接状态 UI 紧凑化（android-connection-status-compact） > 状态胶囊点按后本地至少约 0.8 秒显示正在连接（与 refreshing 取或，无网络瞬间失败也有可见反馈） 
+   Tests  1 failed | 5 passed (6)  EXIT=1
 == restored: porcelain=0
-== 复原后: Test Files  1 passed (1) | Tests  5 passed (5)  EXIT=0
+== 复原后: Test Files  1 passed (1) | Tests  6 passed (6)  EXIT=0

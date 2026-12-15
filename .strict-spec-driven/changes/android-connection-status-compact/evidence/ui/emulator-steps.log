@@ -1,9 +1,11 @@
-android-connection-status-compact T8 模拟器 UI 验收（2026-12-15 19:05–19:21 +08，铁匠；进行中）
+android-connection-status-compact T8 模拟器 UI 验收（2026-12-15 19:05–19:37 +08，铁匠）
 环境：Windows 侧 emulator.exe -avd api31 -no-window -read-only -no-snapshot（API 31 / x86_64 模拟器，与原机 arm64 渲染有差异），
   adb 一律 -s emulator-5554；真机 427076ea 同时连在 adb 上，全程未对它发任何命令。只读启动，共享 AVD 不落盘。
 harness：WSL 侧 node scripts/mock-dsh-server.mjs --port 13181 --outbox（数据全合成；默认 update-check 回 9.9.9 → 版本不一致），
   App 地址 http://10.0.2.2:13181/?token=emu-token-1。
-APK：before.apk = a0ea77d 构建（sha256 9d9d2df2…），after.apk = 实现提交构建（sha256 fcf8d130…），after 以 install -r 覆盖（保留数据）。
+APK：before.apk = a0ea77d 构建（sha256 9d9d2df2…）；after.apk = dabc413 构建（sha256 fcf8d130…，第一轮）；
+  after2.apk = 3fad81a 构建（sha256 5f17107d…，加最短反馈后第二轮），均以 install -r 覆盖（保留数据）。
+  mock 重启后会话失效（内存会话），每次重启 mock 后经设置页重新保存带 token 的地址。
 
 a) 改前（before/）
   01-online-version-banner-{light,dark}：内容区顶部整行「Remote DS-Bot 9.9.9 / dsh 9.9.9 differs…」+「Dismiss for now」。
@@ -18,7 +20,25 @@ b) 改后（after/）
   10-offline-queued-badge-light：离线在研究主管私聊发 queued-badge-check：行显示「Queued. It sends automatically once back online」，胶囊带数字徽标 1；详情里显示「1 message queued…」。
   11-change-address-settings-light：详情「Change address」关闭对话框并进设置页，回显 http://10.0.2.2:13181/。
   12-online-flushed-no-pill-light：开 data（19:19:29.369）→ 3.1s 内胶囊消失（logcat 11:19:29.265 eth0 可用 → 11:19:29.285 Connected），mock /mock/sends = {"queued-badge-check":1}（补发恰一次）。
-  03-pill-tap-connecting-light：网络在、harness 不可达（停 mock）时点按胶囊（19:20:23.772）：0.6s 截图胶囊为「Connecting」（desc Connection: Connecting），
-    探测约 18s 超时后回到 Offline（19:20:45 复查）。
-  发现（未通过项）：完全无网络时点按胶囊（19:21:03.579），重试确实触发（logcat 退避从 8019ms 重置为 1500ms），但 screenrecord 逐帧取胶囊色点，
-    29 帧全为离线红点、从未出现「Connecting」——无网络时探测瞬间失败，refreshing 为真的时长不足一帧，点按没有任何可见反馈。
+第一轮发现（dabc413）：完全无网络时点按胶囊，重试确实触发（logcat 退避 8019ms→1500ms），但 screenrecord 逐帧取胶囊色点 29 帧全为离线红点，
+  从未出现「Connecting」——探测瞬间失败，refreshing 为真不足一帧。已 ask_back 架构师，经 strict-spec-modify 增补任务 status-pill-min-feedback
+  （本地最短 800ms「正在连接」与 refreshing 取或），实现于 3fad81a。
+第二轮（after2.apk，3fad81a）：
+  03-pill-tap-nonetwork-frames.png / 03-pill-tap-nonetwork.mp4 / 03-pill-tap-nonetwork-0.3s-light.png：关 wifi+data 离线后点按胶囊（19:29:57.909）。
+    采集方法：adb shell screenrecord --time-limit 6（只在画面变化时出帧），ffprobe 取每帧 pts，ffmpeg -fps_mode passthrough 裁出顶栏胶囊区逐帧拼图。
+    观察：f001 t=0.000 Offline → f002 t=1.441 起「Connecting」（橙点）连续到 f035 t=2.248 → f036 t=2.299 回到「Offline」，
+    「正在连接」可见约 0.81–0.86s（≥0.8s 最短反馈）；logcat 11:29:58.717 退避重置为 1542ms（重试已触发，结束仍不可达回到离线）。
+  03-pill-tap-unreachable-connecting-light.png：网络在、停掉 mock（harness 不可达，探测超时）时点按（19:31:26.147），0.6s 截图为「Connecting」，
+    持续显示到探测超时，19:31:43.123 回到 Offline（约 17s）。
+  （第一轮旧截图 03-pill-tap-connecting-light / 03-pill-tap-retrying-light 已删，由以上第二轮证据取代；其余 after/01、02、04–12 为第一轮截图，
+   第二轮只改了胶囊点按的本地反馈，其它画面不受影响。）
+c) 版本一致/读不到版本（仓库外临时代理 proxy.mjs：监听 13183 转发 mock，只改写 update-check；App 地址改 http://10.0.2.2:13183/?token=…）：
+  16-pixel-baseline-no-marker-light / 16-classic-baseline-no-marker-light：update-check 回基准 0.4.12 / 0.3.0-rc.1，像素壳与经典壳顶栏均无标记、无整行提示条。
+  17-classic-unreadable-version-no-marker-light：update-check 回 500（curl 经代理复核 -> 500），经典壳无标记。
+d) 像素壳（总览页 Pixel Office 开关）：
+  before/13-pixel-version-banner-{light,dark}：改前像素壳内容区整行版本提示条 + Dismiss for now。
+  after/13-pixel-version-marker-{light,dark}：改后像素顶栏（搜索、设置同一行）出现警告标记，内容区无整行提示条（uiautomator 计数 0）。
+  after/14-pixel-details-{light,dark}：点标记打开同一连接详情（Status: Connected、Address、版本说明）。
+  after/15-pixel-offline-unchanged-light：像素壳离线：面包屑「Building · Offline」与单行「Offline: showing cached state」保持不变。
+观察（不影响验收）：切换深浅色会重建界面，已打开的连接详情对话框随之关闭（对话框开关用 remember 持有）。
+收尾：emu kill（只读会话不落盘），mock 与代理已停；全程未对真机 427076ea 发命令。logcat 文件 grep token|http(s):// 0 命中。

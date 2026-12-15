@@ -41,7 +41,7 @@ sections:
   Verification:
     mutation-drill:
       text: 变异演练（在 worktree 已提交状态上做，每项改完跑 npx vitest run scripts/android-connection-ui.test.mts 看红，再用 git checkout -- 或删除临时文件复原；最后原样跑本任务存储命令证明复原）：m1 新建空 OfflineNoticeBar.kt（android/app/src/main/kotlin/work/keepwriting/dshanywhere/）→ 第一条断言（OfflineNoticeBar.kt 不存在）变红，删掉后复原；m2 把 ShellTopBar.kt 里 StatusPill 调用点的 onRetry = { connection.retry() } 改成 onRetry = {} 或删掉该参数 → 第二条断言（调用块含 connection.retry()）变红；m3 删掉 NativeShell.kt 中 ShellTopBar(...) 或 PixelOfficeScreen(...) 调用块里的 onOpenConnectionDetails = ...（任一处）→ 第四条断言（两处调用块各自含 onOpenConnectionDetails）变红；m4 在 NativeShell.kt 加回 version_banner_mismatch 字样 → 第三条断言变红；m5 删掉 PixelOfficeScreen.kt 的 version_mismatch_marker_desc 用法或去掉其 versionBannerDismissed 门控 → 第三条断言变红；m6 删掉任一溢出菜单（OverflowMenu/BotChatOverflowMenu/RoomChatOverflowMenu）里的 connection_details_open 或 onOpenConnectionDetails → 第二条断言变红；m7 把 ShellTopBar.kt 里 StatusPill 的 onClick 中 retryFeedback = true 删掉（onClick 只留 onRetry()），或把连接条件里的 refreshing || retryFeedback 改成 refreshing → 第 6 条最短反馈断言变红。每项贴改后行、红行与退出码；复原后本任务命令须退出 0（6 passed (6)）。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-connection-ui.test.mts
     emulator-ui-verification:
       text: |-
@@ -51,7 +51,7 @@ sections:
         c) 版本不一致（mock update-check 返回偏离基准版本）：顶栏出现紧凑版本不一致提示标记（不再有整行提示条）；点按打开连接详情显示远端版本与基准不一致说明与「本次不再提示」；点「本次不再提示」后本次连接期内标记隐藏且不再出现整行提示条；一致或读不到版本时无标记；
         d) 像素壳：版本不一致提示标记在像素顶栏出现并可打开同一详情对话框，像素壳无整行版本提示条（像素壳既有的面包屑 · 离线 与单行离线状态栏保持不变）；
         e) 模拟器不可用或起不来时如实回报不可用与原因，不得跳过、不得伪造截图/logcat；证据须标注「API 31 / x86_64 模拟器，与原机 arm64 渲染有差异」；无网络点按最短反馈的逐帧/screenrecord 证据（帧序列或结论说明）一并落 evidence/ui/ 并在 emulator-steps.log 记录采集方法与观察到的「正在连接」持续时长。
-      status: pending
+      status: complete
       command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
     regression-evidence:
       text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run android-connection-status-compact（作为后台任务运行，不要加 --background——xvfb-run 会随启动命令退出关显示；本分支 config.yaml 的回归命令已含 xvfb-run -a npm run test:e2e，不要包外层 xvfb-run）。证据落 .strict-spec-driven/changes/android-connection-status-compact/evidence.yaml，日志在已忽略的 .runtime/evidence/。要求退出 0、evidence-run 原样 JSON passed:true；贴 JSON、vitest 的 % Lines 行与 gradle BUILD SUCCESSFUL 行。红侧实跑（改动前，2026-12-15 18:58，提交 f7e62d1 上存储命令原样）：UI_EVIDENCE_RED2_EXIT=1，JSON 为 passed:false、exitStatus:1、treeChangedDuringRun:false、diagnostics:[]，指纹 sha256:29a41f97 开头；14 段里前 3 段绿（npm ci、typecheck、build），停在第 4 段 test:coverage：Test Files 1 failed | 102 passed (103)，Tests 5 failed | 1096 passed (1101)，红的是 scripts/android-connection-ui.test.mts 的 5 条结构断言（切片版）；后 10 段未执行。改完后本命令必须退出 0 且 passed:true。
