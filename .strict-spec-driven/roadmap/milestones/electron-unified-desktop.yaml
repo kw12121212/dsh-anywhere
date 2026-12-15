@@ -49,7 +49,7 @@ risks:
   - 提前删除 windows/ 或 macos/ 会导致三平台发版断档：必须把 desktop-native-retire 锁定为最后一条且依赖 electron-cross-platform-packaging
   - 经典远程 WebContentsView 与像素办公室共存时，必须复用既有 persist:dsh 分区（保免重登录）且绝不挂载任何 preload，同时确保像素页继续运行在 app://local 默认分区与封闭 pixel preload 下、零 Cookie/零 token 边界不退化
   - desktop-native-retire 若在 native-user-migration 拍板前删除 latest.json 的 windows 与 macos 子对象或 diagserve 白名单，已安装的原生客户端检查更新会失败；若只删代码不告知用户，存量用户会停在最后一个原生版本而不知道要改装 Electron 安装包
-status: proposed
+status: complete
 notes:
   - 2026-12-14 老板拍板全部采纳：①经典版=A（恢复原 Electron 远程 WebView 外壳与像素办公室同进程共存）；②默认模式=像素（设置页与顶栏可切经典并持久化、不重登录）；③三平台产物统一命名 dsh-office_*，旧原生桌面（windows/+macos/）放第 4 条三平台 Electron 验证通过后再彻底清除；android/ 全程零改动。
   - 2026-12-15 strict-roadmap-review：前三条计划变更已归档；按全仓盘点补全 desktop-native-retire 的删除与修订清单（漏列的 scripts/macos-release.mts、release.mts 的 sync-windows 与 sync-macos 及 verify-cross 原生断言、diagserve 更新白名单、updates-distribution、pixel-tokens.mts 扫描根、design-tokens 等 tech 条款）与残留 grep 验收；新增待确认 intake native-user-migration

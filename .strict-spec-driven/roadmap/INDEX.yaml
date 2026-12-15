@@ -38,7 +38,7 @@ milestones:
   electron-unified-desktop:
     title: Desktop 回到 Electron 单一架构：经典/像素双模式切换与旧原生桌面退场
     path: roadmap/milestones/electron-unified-desktop.yaml
-    status: proposed
+    status: complete
   android-chat-long-message-collapse:
     title: Android：聊天长内容消息默认折叠、点击展开
     path: roadmap/milestones/android-chat-long-message-collapse.yaml

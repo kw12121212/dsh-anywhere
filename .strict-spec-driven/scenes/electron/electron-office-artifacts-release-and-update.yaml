@@ -18,13 +18,13 @@ preconditions:
   - electron-builder.yml 的五类 artifactName 已是 dsh-office_ 命名且带 version 占位
 main_flow:
   release-runs-electron-matrix:
-    action: Release 工作流复用 Package 工作流：Electron 矩阵在 Linux、Windows、macOS 三个 runner 上经 npm 打包 script 产出 dsh-office_ 五类安装包，原生两个 job 同时产出 dsh-anywhere_ 四件
+    action: Release 工作流复用 Package 工作流：Electron 矩阵在 Linux、Windows、macOS 三个 runner 上经 npm 打包 script 产出 dsh-office_ 五类安装包
     no_coverage_reason: CI 工作流结构由技术标准 packaging 的 release-reuses-package-workflow、ci-calls-electron-builder-package 与 electron-three-platform-packaging 约束，不是用户可观察行为
   release-publishes-nine-artifacts:
-    action: 发布 job 校验原生四件与 Electron 五件共 9 个文件齐全后生成 SHA256SUMS，先建草稿 Release 再转为正式发布
+    action: 发布 job 校验 Electron 五件齐全后生成 SHA256SUMS，先建草稿 Release 再转为正式发布（步骤 id 沿用历史名：产物已由九件收为五件）
     no_coverage_reason: 发布原子性与产物齐全校验由技术标准 packaging 的 release-draft-verify-then-publish 约束，不是用户可观察行为
   release-syncs-office-manifest:
-    action: 发版入口在原生三段同步之后执行 office 同步：下载 Electron 五件与 SHA256SUMS、逐个实算核对、复制到更新目录，并把 office-windows、office-macos、office-linux 三条目合并进 latest.json
+    action: 发版入口在 Android 同步之后执行 office 同步：下载 Electron 五件与 SHA256SUMS、逐个实算核对、复制到更新目录，并把 office-windows、office-macos、office-linux 三条目合并进 latest.json
     covered_by:
       - spec_id: updates-distribution
         requirement_id: manifest-office-entries

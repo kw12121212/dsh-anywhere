@@ -39,10 +39,6 @@ standards:
     title: Go 包布局
     category: architecture
     path: .strict-spec-driven/tech/go-package-layout.yaml
-  - id: macos-client
-    title: macOS 原生客户端工程约定
-    category: tooling
-    path: .strict-spec-driven/tech/macos-client.yaml
   - id: packaging
     title: 安装包打包
     category: tooling
@@ -75,7 +71,3 @@ standards:
     title: webview 远程内容隔离
     category: security
     path: .strict-spec-driven/tech/webview-isolation.yaml
-  - id: windows-client
-    title: Windows 原生客户端工程约定
-    category: tooling
-    path: .strict-spec-driven/tech/windows-client.yaml
