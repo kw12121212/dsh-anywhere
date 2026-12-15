@@ -120,6 +120,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/ui-c4ffe1.yaml
+    roadmap-open-question-188e95:
+      title: 以 roadmap 作答的 open question 必须逐字引用原文；原文留白处的口径收窄是需求决策，要交老板拍板
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/roadmap-open-question-188e95.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义

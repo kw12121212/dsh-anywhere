@@ -162,6 +162,10 @@ areas:
       title: 像素办公室的镜头取景：楼层居中、进入房间推近与拖拽滚轮平移缩放
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-pixel-camera.yaml
+    electron-pixel-font:
+      title: 像素办公室像素页的入库像素字体与按设备像素比换算的字号
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-font.yaml
   release:
     release-new-version:
       title: 发布新版本
