@@ -37,39 +37,50 @@ const CELL_TILE: Record<number, string | null> = {
 }
 
 /**
- * 家具摆放表（electron-office-scene-furniture，design 决策 furniture-placement-table、furniture-open-area）。
+ * 家具摆放表（electron-office-scene-furniture，design 决策 furniture-placement-table、furniture-open-area、
+ * screenshot-reviewed-desk-placement）。
  * 数组顺序即保留优先级（从高到低）：逐项把候选目标格分配给家具，越出房间内部、压到门格或已被更高优先级家具占用的项省略，
  * 所以放不下时按 白板 → 显示器与工位桌 → 便签墙 → 目标条 → 沙发 → 绿植 的顺序省略。
- * 同一项的 tiles 在同一格依次叠画（工位：先工位桌 desk 后显示器 monitor），共用一次占位检查。
+ * 工位桌与显示器是一对：工位桌在工位格正下方一格 (seat.x, seat.y+1)，显示器在桌右侧一格 (seat.x+1, seat.y+1)（对齐原型 #.dmdm#；
+ * 角色帧 32×48 只向上伸出工位格上方两格，桌这一行不被坐着的小人遮挡）。一对的两格共用一次占位检查，任一格不可用则整对省略、不占格。
  * 家具是纯装饰层：只读已产出的布局，不改场景、工位格、访客位与可走性，摆放计算不读视口。
  */
+interface FurnitureTarget {
+  readonly x: number
+  readonly y: number
+  /** 画在该格的瓦片 id。 */
+  readonly tile: string
+}
+
 interface FurnitureRule {
   readonly id: string
-  /** 在同一目标格依次叠画的瓦片 id。 */
-  readonly tiles: readonly string[]
-  /** 候选目标格（楼层格坐标）。 */
-  readonly targets: (room: RoomBox) => readonly { x: number; y: number }[]
+  /** 候选目标：每一项是不可分割的一组（单件家具一格，工位桌与显示器两格），整组都可用才落定。 */
+  readonly targets: (room: RoomBox) => readonly (readonly FurnitureTarget[])[]
+}
+
+const at = (x: number, y: number, tile: string): FurnitureTarget => ({ x, y, tile })
+
+/** 一个座位的工位桌与显示器：工位桌在座位正下方一格、显示器在桌右侧一格（房间工位与开放区座位共用）。 */
+function seatDeskPair(seat: { readonly x: number; readonly y: number }): readonly FurnitureTarget[] {
+  return [at(seat.x, seat.y + 1, 'desk'), at(seat.x + 1, seat.y + 1, 'monitor')]
 }
 
 const ROOM_FURNITURE_RULES: readonly FurnitureRule[] = [
   // 绿植：房间内部右下
-  { id: 'plant', tiles: ['plant'], targets: (room) => [{ x: room.interior.x + room.interior.width - 1, y: room.interior.y + room.interior.height - 1 }] },
+  { id: 'plant', targets: (room) => [[at(room.interior.x + room.interior.width - 1, room.interior.y + room.interior.height - 1, 'plant')]] },
   // 沙发：房间内部左下
-  { id: 'sofa', tiles: ['sofa'], targets: (room) => [{ x: room.interior.x, y: room.interior.y + room.interior.height - 1 }] },
+  { id: 'sofa', targets: (room) => [[at(room.interior.x, room.interior.y + room.interior.height - 1, 'sofa')]] },
   // 目标条：门同列的内部顶行
-  { id: 'goal-bar', tiles: ['goal-bar'], targets: (room) => [{ x: room.door.x, y: room.interior.y }] },
+  { id: 'goal-bar', targets: (room) => [[at(room.door.x, room.interior.y, 'goal-bar')]] },
   // 便签墙：房间内部右上
-  { id: 'sticky-wall', tiles: ['sticky-wall'], targets: (room) => [{ x: room.interior.x + room.interior.width - 1, y: room.interior.y }] },
-  // 工位桌与显示器：每个工位格正上方一格，先桌后显示器
-  { id: 'seat-desk', tiles: ['desk', 'monitor'], targets: (room) => room.seats.map((seat) => ({ x: seat.x, y: seat.y - 1 })) },
+  { id: 'sticky-wall', targets: (room) => [[at(room.interior.x + room.interior.width - 1, room.interior.y, 'sticky-wall')]] },
+  // 工位桌与显示器：每个工位格正下方一格工位桌、桌右侧一格显示器
+  { id: 'seat-desk', targets: (room) => room.seats.map(seatDeskPair) },
   // 白板：房间内部左上
-  { id: 'whiteboard', tiles: ['whiteboard'], targets: (room) => [{ x: room.interior.x, y: room.interior.y }] }
+  { id: 'whiteboard', targets: (room) => [[at(room.interior.x, room.interior.y, 'whiteboard')]] }
 ]
 
-/** 开放工位区座位上方的工位桌与显示器（同一格先桌后显示器）。 */
-const OPEN_SEAT_TILES: readonly string[] = ['desk', 'monitor']
-
-/** 一件落定的家具：目标格与在该格依次叠画的瓦片 id。 */
+/** 一件落定的家具：目标格与画在该格的瓦片 id（一件一格一块瓦片）。 */
 export interface PlacedFurniture {
   readonly id: string
   readonly x: number
@@ -81,41 +92,52 @@ function inRect(x: number, y: number, rect: { readonly x: number; readonly y: nu
   return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
 }
 
-/** 按 ROOM_FURNITURE_RULES 分配一间房的家具：目标格须在房间内部且不是门格，已被更高优先级家具占用的省略。 */
-export function placeRoomFurniture(room: RoomBox): PlacedFurniture[] {
+/**
+ * 按保留优先级逐组分配格子：一组内的每一格都须通过 free 检查且未被占用才整组落定（先判定后渲染），
+ * 落定时逐格放置并标记占用；任一格不通过则整组省略、一格也不占。
+ */
+function allocate(
+  groupsByPriority: readonly { readonly id: string; readonly groups: readonly (readonly FurnitureTarget[])[] }[],
+  free: (target: FurnitureTarget) => boolean
+): PlacedFurniture[] {
   const occupied = new Set<string>()
   const placed: PlacedFurniture[] = []
-  for (const rule of ROOM_FURNITURE_RULES) {
-    for (const target of rule.targets(room)) {
-      if (!inRect(target.x, target.y, room.interior)) continue
-      if (target.x === room.door.x && target.y === room.door.y) continue
-      const key = `${target.x},${target.y}`
-      if (occupied.has(key)) continue
-      occupied.add(key)
-      placed.push({ id: rule.id, x: target.x, y: target.y, tiles: rule.tiles })
+  for (const { id, groups } of groupsByPriority) {
+    for (const group of groups) {
+      if (!group.every((target) => free(target) && !occupied.has(`${target.x},${target.y}`))) continue
+      for (const { x, y, tile } of group) {
+        occupied.add(`${x},${y}`)
+        placed.push({ id, x, y, tiles: [tile] })
+      }
     }
   }
   return placed
 }
 
-/** 开放工位区的家具：每个开放区座位正上方一格的工位桌与显示器，目标格须落在开放区内；不画房间专属家具。 */
+/** 按 ROOM_FURNITURE_RULES 分配一间房的家具：目标格须在房间内部且不是门格，已被更高优先级家具占用的省略。 */
+export function placeRoomFurniture(room: RoomBox): PlacedFurniture[] {
+  const free = (target: FurnitureTarget): boolean =>
+    inRect(target.x, target.y, room.interior) && !(target.x === room.door.x && target.y === room.door.y)
+  return allocate(
+    ROOM_FURNITURE_RULES.map((rule) => ({ id: rule.id, groups: rule.targets(room) })),
+    free
+  )
+}
+
+/**
+ * 开放工位区的家具：每个开放区座位正下方一格工位桌、桌右侧一格显示器（与房间工位同一对规则），
+ * 两格都须落在开放区内且未被占用，否则整对跳过；不画房间专属家具。
+ */
 export function placeOpenAreaFurniture(layout: FloorLayout): PlacedFurniture[] {
   const area = layout.openArea
   if (area === null) return []
-  const occupied = new Set<string>()
-  const placed: PlacedFurniture[] = []
+  const groups: (readonly FurnitureTarget[])[] = []
   for (let index = 0; index < layout.openSeatCount; index++) {
     const seat = openAreaSeat(layout, index)
     if (seat === null) continue
-    const x = seat.x
-    const y = seat.y - 1
-    if (!inRect(x, y, area)) continue
-    const key = `${x},${y}`
-    if (occupied.has(key)) continue
-    occupied.add(key)
-    placed.push({ id: 'open-seat-desk', x, y, tiles: OPEN_SEAT_TILES })
+    groups.push(seatDeskPair(seat))
   }
-  return placed
+  return allocate([{ id: 'open-seat-desk', groups }], (target) => inRect(target.x, target.y, area))
 }
 
 export interface Viewport {

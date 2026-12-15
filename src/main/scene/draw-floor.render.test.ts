@@ -1,7 +1,7 @@
 // 位图直写与楼层绘制的纯逻辑测试（electron-office-readonly-shell t4）。
 // blit 部分用最小合成图集验证直写规则；draw-floor 用真实图集与 scene-core 的真实夹具，
 // 断言画面里确实画出了瓦片与小人（不是空缓冲），并锁定可见区域裁剪与整数倍放大。
-// 家具层（electron-office-scene-furniture）：用真实图集逐像素核对七种家具瓦片、层级、门格、开放工位区、省略顺序与缺瓦片容错。
+// 家具层（electron-office-scene-furniture）：用真实图集逐像素核对七种家具瓦片、层级、门格、开放工位区、省略顺序、缺瓦片容错，以及有人坐着时座位正下方的工位桌与右侧显示器不被角色帧遮挡。
 // 放在 node 侧（src/main/scene）：它经 testkit 读真实文件；被测对象是 src/renderer/pixel 的纯逻辑，
 // 渲染层自身保持无 node 依赖。
 import { readFileSync } from 'node:fs'
@@ -332,35 +332,45 @@ describe('draw-floor > 家具层：七种家具瓦片画在瓦片层之上、小
   /** bare：去掉全部小人与 Agent 的对照画面，用来逐像素核对家具本身；默认是带小人的正常画面。 */
   const paint = (over: Partial<DrawFloorInput> = {}, bare = false): Buffer =>
     drawFloor({ scene: bare ? { ...scene, bots: [], agents: [] } : scene, floorId, atlas, view, background: CLEAR, ...over })
+  /** 一个座位的工位桌与显示器：[相对座位格的 x 偏移, 瓦片 id]，两件都在座位正下方一行。 */
+  const SEAT_PIECES: readonly (readonly [number, string])[] = [[0, 'desk'], [1, 'monitor']]
 
-  it('七种家具瓦片在真实图集与夹具房间里确实画出：摆放坐标符合规则，格内像素逐个等于瓦片叠画的调色板色', () => {
+  it('七种家具瓦片在真实图集与夹具房间里确实画出：摆放坐标符合规则，格内像素逐个等于瓦片的调色板色', () => {
     const bare = paint({}, true)
     expect(layout.rooms.length).toBeGreaterThanOrEqual(2)
     const everyTile = new Set<string>()
+    const usedCells = new Set<string>()
     for (const room of layout.rooms) {
       const placed = placeRoomFurniture(room)
-      const byId = new Map(placed.map((item) => [item.id, item]))
+      const single = (id: string): { x: number; y: number; tiles: readonly string[] } | undefined => placed.find((item) => item.id === id)
       const { x: ix, y: iy } = room.interior
       // 左上白板、右上便签墙、右下绿植、左下沙发、目标条在门同列的内部顶行
-      expect(byId.get('whiteboard')).toMatchObject({ x: ix, y: iy, tiles: ['whiteboard'] })
-      expect(byId.get('sticky-wall')).toMatchObject({ x: ix + room.interior.width - 1, y: iy, tiles: ['sticky-wall'] })
-      expect(byId.get('plant')).toMatchObject({ x: ix + room.interior.width - 1, y: iy + room.interior.height - 1, tiles: ['plant'] })
-      expect(byId.get('sofa')).toMatchObject({ x: ix, y: iy + room.interior.height - 1, tiles: ['sofa'] })
-      expect(byId.get('goal-bar')).toMatchObject({ x: room.door.x, y: iy, tiles: ['goal-bar'] })
-      // 每个工位格正上方一格：先工位桌后显示器
-      expect(placed.filter((item) => item.id === 'seat-desk').map((item) => [item.x, item.y])).toEqual(room.seats.map((seat) => [seat.x, seat.y - 1]))
+      expect(single('whiteboard')).toMatchObject({ x: ix, y: iy, tiles: ['whiteboard'] })
+      expect(single('sticky-wall')).toMatchObject({ x: ix + room.interior.width - 1, y: iy, tiles: ['sticky-wall'] })
+      expect(single('plant')).toMatchObject({ x: ix + room.interior.width - 1, y: iy + room.interior.height - 1, tiles: ['plant'] })
+      expect(single('sofa')).toMatchObject({ x: ix, y: iy + room.interior.height - 1, tiles: ['sofa'] })
+      expect(single('goal-bar')).toMatchObject({ x: room.door.x, y: iy, tiles: ['goal-bar'] })
+      // 每个工位格正下方一格工位桌、桌右侧一格显示器（先桌后显示器）
+      expect(placed.filter((item) => item.id === 'seat-desk').map((item) => [item.x, item.y, ...item.tiles])).toEqual(
+        room.seats.flatMap((seat) => SEAT_PIECES.map(([dx, tile]) => [seat.x + dx, seat.y + 1, tile]))
+      )
       for (const item of placed) {
-        expect(item.tiles).toEqual(item.id === 'seat-desk' ? ['desk', 'monitor'] : [item.id])
+        // 一件家具占一格、画一块瓦片，同一格不落两件
+        expect(item.tiles).toHaveLength(1)
+        const key = `${item.x},${item.y}`
+        expect(usedCells.has(key), `格 (${item.x},${item.y}) 只落一件家具`).toBe(false)
+        usedCells.add(key)
         expectCellPainted(atlas, bare, item.x, item.y, item.tiles)
-        for (const id of item.tiles) everyTile.add(id)
+        everyTile.add(item.tiles[0] as string)
       }
     }
     expect([...everyTile].sort()).toEqual(['desk', 'goal-bar', 'monitor', 'plant', 'sofa', 'sticky-wall', 'whiteboard'])
   })
 
-  it('层级：家具盖在地板瓦片之上、画在小人层之下——小人盖住工位上方桌椅的部分像素而自己完整画出，底行沙发与绿植不被遮挡', () => {
+  it('层级：家具盖在地板瓦片之上、画在小人层之下——首排小人的角色帧盖住内部顶行家具的少量像素而自己完整画出，工位桌、显示器与底行沙发、绿植不被遮挡', () => {
     const bare = paint({}, true)
     const full = paint()
+    let partlyCovered = 0
     for (const room of layout.rooms) {
       const whiteboard = placeRoomFurniture(room).find((item) => item.id === 'whiteboard') as { x: number; y: number }
       // 白板不透明处的像素与「只画地板」不同：家具确实盖在瓦片层之上
@@ -374,24 +384,62 @@ describe('draw-floor > 家具层：七种家具瓦片画在瓦片层之上、小
         }
       }
       expect(overFloor).toBeGreaterThan(0)
-      // 小人层在家具之上：带小人的画面里，工位上方的工位桌与显示器被角色帧盖住大部分
-      for (const seat of room.seats) {
-        const uncovered = countFurniturePixels(atlas, bare, seat.x, seat.y - 1, ['desk', 'monitor'])
-        const covered = countFurniturePixels(atlas, full, seat.x, seat.y - 1, ['desk', 'monitor'])
-        expect(uncovered.matched).toBe(uncovered.total)
-        // 角色帧 32×48 盖住工位上方两格：桌椅合成约 198 个像素里露出 35–53 个（实测 simple-packing，idle），
-        // 这里只锁住「仍有一部分可见」与「确实被小人盖住」，不锁具体张数
-        expect(covered.matched).toBeGreaterThanOrEqual(20)
-        expect(covered.matched).toBeLessThan(covered.total)
-        // 小人画在家具之上：同一格有小人与没有小人的画面相差一百多个像素（实测 173–196）
-        expect(cellDiff(full, bare, seat.x, seat.y - 1)).toBeGreaterThanOrEqual(100)
-      }
+      // 小人层在家具之上：坐在首排工位的小人，角色帧向上伸出两格盖到内部顶行，目标条与便签墙靠近工位的一侧被盖住少量像素
+      //（实测 simple-packing：目标条 106/112、便签墙 247/256 可见），这里只锁住「至少有一件被盖住一部分」与「每件仍大部分可见」，不锁具体张数
       for (const item of placeRoomFurniture(room)) {
-        // 底行的沙发与绿植不在任何小人的帧范围内：带小人与不带小人的画面在这些格逐像素相同
-        if (item.id !== 'sofa' && item.id !== 'plant') continue
+        if (item.y !== room.interior.y) continue
+        const c = countFurniturePixels(atlas, full, item.x, item.y, item.tiles)
+        expect(c.matched).toBeGreaterThan(0)
+        expect(c.matched * 10, `${item.tiles[0]} 大部分可见`).toBeGreaterThanOrEqual(c.total * 9)
+        if (c.matched < c.total) partlyCovered++
+      }
+      // 小人自己完整画出：每个工位格上，带小人的画面与不带小人的画面不同
+      for (const seat of room.seats) expect(cellDiff(full, bare, seat.x, seat.y)).toBeGreaterThan(0)
+      // 工位桌与显示器在座位正下方一行、沙发与绿植在底行，都不在任何小人的帧范围内：带小人与不带小人的画面在这些格逐像素相同
+      for (const item of placeRoomFurniture(room)) {
+        if (item.id !== 'seat-desk' && item.id !== 'sofa' && item.id !== 'plant') continue
         expect(cellDiff(full, bare, item.x, item.y)).toBe(0)
         const c = countFurniturePixels(atlas, full, item.x, item.y, item.tiles)
         expect(c.matched).toBe(c.total)
+      }
+    }
+    expect(partlyCovered, '内部顶行至少一件家具被角色帧盖住一部分').toBeGreaterThanOrEqual(2)
+  })
+
+  it('有人坐着的工位：座位正下方一格的工位桌与桌右侧一格的显示器全部像素照常可见，不被角色帧与头顶状态图标遮挡', () => {
+    const full = paint()
+    const bare = paint({}, true)
+    // 房间（simple-packing）：每个工位都坐着一个小人——角色帧 32×48 站在工位格上，只向上伸出工位格上方两格
+    const roomSeats: Cell[] = []
+    for (const room of layout.rooms) {
+      for (const seat of room.seats) {
+        expect(scene.bots.some((bot) => bot.floorId === floorId && bot.cell !== null && bot.cell.x === seat.x && bot.cell.y === seat.y), `${seat.botId} 坐在工位 (${seat.x},${seat.y})`).toBe(true)
+        roomSeats.push({ x: seat.x, y: seat.y })
+      }
+    }
+    // 开放工位区（agent-sprite）：四个座位上都站着小人——三个 Bot 加一个 Agent
+    const openScene = buildScene(spec, atlas, envelopeValue(fixturePath('agent-sprite', 'state')), envelopeValue(fixturePath('agent-sprite', 'live')), null, 0)
+    const openLayout = openScene.layouts.get(openScene.model.openFloorId) as typeof layout
+    const openView = { width: openLayout.width * TILE, height: openLayout.height * TILE, scrollX: 0, scrollY: 0, scale: 1 }
+    const openSeats: Cell[] = []
+    for (let index = 0; index < openLayout.openSeatCount; index++) {
+      const seat = openAreaSeat(openLayout, index)
+      expect(seat).not.toBeNull()
+      const { x, y } = seat as Cell
+      expect([...openScene.bots, ...openScene.agents].some((who) => who.floorId === openLayout.floorId && who.cell !== null && who.cell.x === x && who.cell.y === y), `开放区座位 (${x},${y}) 上有小人`).toBe(true)
+      openSeats.push({ x, y })
+    }
+    const openFull = drawFloor({ scene: openScene, floorId: openLayout.floorId, atlas, view: openView, background: CLEAR })
+    const openBare = drawFloor({ scene: { ...openScene, bots: [], agents: [] }, floorId: openLayout.floorId, atlas, view: openView, background: CLEAR })
+    for (const [buf, ref, seats] of [[full, bare, roomSeats], [openFull, openBare, openSeats]] as const) {
+      for (const seat of seats) {
+        // 工位格上确实画着小人：下面的可见性断言不是在空画面上空过
+        expect(cellDiff(buf, ref, seat.x, seat.y)).toBeGreaterThan(0)
+        for (const [dx, tile] of SEAT_PIECES) {
+          const c = countFurniturePixels(atlas, buf, seat.x + dx, seat.y + 1, [tile])
+          expect(c.total, `${tile} 的不透明像素`).toBeGreaterThan(0)
+          expect(c.matched, `${tile} @(${seat.x + dx},${seat.y + 1}) 被遮挡`).toBe(c.total)
+        }
       }
     }
   })
@@ -412,22 +460,17 @@ describe('draw-floor > 家具层：七种家具瓦片画在瓦片层之上、小
     }
   })
 
-  it('开放工位区：每个开放区座位正上方一格画工位桌与显示器，开放区其余格只有地板，没有房间专属家具', () => {
+  it('开放工位区：每个开放区座位正下方一格画工位桌、桌右侧一格画显示器，开放区其余格只有地板，没有房间专属家具', () => {
     const openScene = buildScene(spec, atlas, envelopeValue(fixturePath('agent-sprite', 'state')), envelopeValue(fixturePath('agent-sprite', 'live')), null, 0)
     const openLayout = openScene.layouts.get(openScene.model.openFloorId) as typeof layout
     const area = openLayout.openArea as Rect
     expect(openLayout.rooms).toHaveLength(0)
     expect(openLayout.openSeatCount).toBeGreaterThan(0)
+    const seats = Array.from({ length: openLayout.openSeatCount }, (_, index) => openAreaSeat(openLayout, index)).filter((seat): seat is Cell => seat !== null)
     const placed = placeOpenAreaFurniture(openLayout)
-    expect(placed.map((item) => [item.x, item.y])).toEqual(
-      Array.from({ length: openLayout.openSeatCount }, (_, index) => index)
-        .map((index) => openAreaSeat(openLayout, index))
-        .filter((seat): seat is Cell => seat !== null)
-        .map((seat) => [seat.x, seat.y - 1])
-    )
+    expect(placed.map((item) => [item.x, item.y, ...item.tiles])).toEqual(seats.flatMap((seat) => SEAT_PIECES.map(([dx, tile]) => [seat.x + dx, seat.y + 1, tile])))
     for (const item of placed) {
       expect(item.id).toBe('open-seat-desk')
-      expect(item.tiles).toEqual(['desk', 'monitor'])
       expect(inRectCell(item.x, item.y, area)).toBe(true)
     }
     const bare = drawFloor({ scene: { ...openScene, bots: [], agents: [] }, floorId: openLayout.floorId, atlas, view: { width: openLayout.width * TILE, height: openLayout.height * TILE, scrollX: 0, scrollY: 0, scale: 1 }, background: CLEAR })
@@ -439,20 +482,43 @@ describe('draw-floor > 家具层：七种家具瓦片画在瓦片层之上、小
         expectCellPainted(atlas, bare, gx, gy, [], false)
       }
     }
+    // 显示器越出开放区右边界：这一对整对跳过，工位桌也不画
+    const clipped = placeOpenAreaFurniture({ ...openLayout, openSeatCount: 1, openArea: { x: area.x, y: area.y, width: 2, height: area.height } })
+    expect(clipped).toEqual([])
   })
 
   it('小房间与异常房间：放不下时按 白板、显示器与工位桌、便签墙、目标条、沙发、绿植 顺序省略，落定的家具都在内部且不在门格', () => {
     const seat = (botId: string, x: number, y: number) => ({ botId, x, y })
-    // 标准房间（内部 5×6，两个工位在 (2,2)、(4,2)）：七件全放，顺序即优先级
+    const list = (room: RoomBox) => placeRoomFurniture(room).map((item) => [item.id, item.x, item.y, ...item.tiles])
+    // 标准房间（内部 5×6，两个工位在 (2,2)、(4,2)）：七件全放，顺序即优先级；每个工位正下方一格工位桌、桌右侧一格显示器
     const standard = roomBox({ x: 1, y: 1, width: 5, height: 6 }, { x: 3, y: 7 }, [seat('b1', 2, 2), seat('b2', 4, 2)])
-    expect(placeRoomFurniture(standard).map((item) => [item.id, item.x, item.y])).toEqual([
-      ['plant', 5, 6],
-      ['sofa', 1, 6],
-      ['goal-bar', 3, 1],
-      ['sticky-wall', 5, 1],
-      ['seat-desk', 2, 1],
-      ['seat-desk', 4, 1],
-      ['whiteboard', 1, 1]
+    expect(list(standard)).toEqual([
+      ['plant', 5, 6, 'plant'],
+      ['sofa', 1, 6, 'sofa'],
+      ['goal-bar', 3, 1, 'goal-bar'],
+      ['sticky-wall', 5, 1, 'sticky-wall'],
+      ['seat-desk', 2, 3, 'desk'],
+      ['seat-desk', 3, 3, 'monitor'],
+      ['seat-desk', 4, 3, 'desk'],
+      ['seat-desk', 5, 3, 'monitor'],
+      ['whiteboard', 1, 1, 'whiteboard']
+    ])
+    // 两排工位（内部 5×11，行步长 5）：每排的工位桌落在本排座位正下方一行，不压下一排小人与底行沙发、绿植
+    const twoRows = roomBox({ x: 1, y: 1, width: 5, height: 11 }, { x: 3, y: 12 }, [seat('b1', 2, 2), seat('b2', 4, 2), seat('b3', 2, 7), seat('b4', 4, 7)])
+    expect(list(twoRows)).toEqual([
+      ['plant', 5, 11, 'plant'],
+      ['sofa', 1, 11, 'sofa'],
+      ['goal-bar', 3, 1, 'goal-bar'],
+      ['sticky-wall', 5, 1, 'sticky-wall'],
+      ['seat-desk', 2, 3, 'desk'],
+      ['seat-desk', 3, 3, 'monitor'],
+      ['seat-desk', 4, 3, 'desk'],
+      ['seat-desk', 5, 3, 'monitor'],
+      ['seat-desk', 2, 8, 'desk'],
+      ['seat-desk', 3, 8, 'monitor'],
+      ['seat-desk', 4, 8, 'desk'],
+      ['seat-desk', 5, 8, 'monitor'],
+      ['whiteboard', 1, 1, 'whiteboard']
     ])
     // 内部只有 1×1：只有优先级最高的绿植被保留
     expect(placeRoomFurniture(roomBox({ x: 1, y: 1, width: 1, height: 1 }, { x: 1, y: 2 }, [seat('b1', 1, 1)])).map((item) => item.id)).toEqual(['plant'])
@@ -467,14 +533,43 @@ describe('draw-floor > 家具层：七种家具瓦片画在瓦片层之上、小
       ['sofa', 1, 3],
       ['whiteboard', 1, 1]
     ])
-    // 工位正上方一格与目标条、便签墙同格：目标条与便签墙优先级更高，这两个工位桌省略，第三个工位桌照常
+    // 拥挤房间（内部 5×6）：b1 的一对两格都可用而落定；b2 的显示器越出内部右边界，整对省略（它的工位桌格空着也不占）；
+    // b3 的显示器格已被 b1 的工位桌占用，整对省略
     const crowded = roomBox({ x: 1, y: 1, width: 5, height: 6 }, { x: 3, y: 7 }, [seat('b1', 3, 2), seat('b2', 5, 2), seat('b3', 2, 2)])
-    expect(placeRoomFurniture(crowded).filter((item) => item.id === 'seat-desk').map((item) => [item.x, item.y])).toEqual([[2, 1]])
-    // 落定的家具都在内部矩形内且不等于门格
-    for (const room of [standard, crowded]) {
+    expect(list(crowded).filter(([id]) => id === 'seat-desk')).toEqual([
+      ['seat-desk', 3, 3, 'desk'],
+      ['seat-desk', 4, 3, 'monitor']
+    ])
+    // 工位桌格正好是门格：这一对整对省略，目标条仍画在门同列的内部顶行
+    expect(list(roomBox({ x: 1, y: 1, width: 5, height: 6 }, { x: 2, y: 3 }, [seat('b1', 2, 2), seat('b2', 4, 2)]))).toEqual([
+      ['plant', 5, 6, 'plant'],
+      ['sofa', 1, 6, 'sofa'],
+      ['goal-bar', 2, 1, 'goal-bar'],
+      ['sticky-wall', 5, 1, 'sticky-wall'],
+      ['seat-desk', 4, 3, 'desk'],
+      ['seat-desk', 5, 3, 'monitor'],
+      ['whiteboard', 1, 1, 'whiteboard']
+    ])
+    // 显示器格被更高优先级的绿植占用（内部 5×3，绿植在右下）：整对省略
+    expect(list(roomBox({ x: 1, y: 1, width: 5, height: 3 }, { x: 3, y: 4 }, [seat('b1', 2, 2), seat('b2', 4, 2)]))).toEqual([
+      ['plant', 5, 3, 'plant'],
+      ['sofa', 1, 3, 'sofa'],
+      ['goal-bar', 3, 1, 'goal-bar'],
+      ['sticky-wall', 5, 1, 'sticky-wall'],
+      ['seat-desk', 2, 3, 'desk'],
+      ['seat-desk', 3, 3, 'monitor'],
+      ['whiteboard', 1, 1, 'whiteboard']
+    ])
+    // 工位格不在内部：这一对整对省略
+    expect(placeRoomFurniture(roomBox({ x: 1, y: 1, width: 5, height: 6 }, { x: 3, y: 7 }, [seat('out', 20, 2)])).map((item) => item.id)).toEqual(['plant', 'sofa', 'goal-bar', 'sticky-wall', 'whiteboard'])
+    // 落定的家具都在内部矩形内且不等于门格，同一格不落两件
+    for (const room of [standard, twoRows, crowded]) {
+      const used = new Set<string>()
       for (const item of placeRoomFurniture(room)) {
         expect(inRectCell(item.x, item.y, room.interior)).toBe(true)
         expect(item.x === room.door.x && item.y === room.door.y).toBe(false)
+        expect(used.has(`${item.x},${item.y}`)).toBe(false)
+        used.add(`${item.x},${item.y}`)
       }
     }
     // 画异常房间的楼层不报错
@@ -487,13 +582,15 @@ describe('draw-floor > 家具层：七种家具瓦片画在瓦片层之上、小
     const room = layout.rooms[0]
     const whiteboard = placeRoomFurniture(room).find((item) => item.id === 'whiteboard') as Cell
     const seat = room.seats[0]
-    // 缺工位桌：同一格只剩显示器，白板照常
+    // 缺工位桌：工位桌那一格只有地板，显示器与白板照常
     const noDesk = drawFloor({ scene: { ...scene, bots: [], agents: [] }, floorId, atlas: withoutTile('desk'), view, background: CLEAR })
-    expectCellPainted(atlas, noDesk, seat.x, seat.y - 1, ['monitor'])
+    expectCellPainted(atlas, noDesk, seat.x, seat.y + 1, [], false)
+    expectCellPainted(atlas, noDesk, seat.x + 1, seat.y + 1, ['monitor'])
     expectCellPainted(atlas, noDesk, whiteboard.x, whiteboard.y, ['whiteboard'])
-    // 缺显示器：同一格只剩工位桌
+    // 缺显示器：显示器那一格只有地板，工位桌照常
     const noMonitor = drawFloor({ scene: { ...scene, bots: [], agents: [] }, floorId, atlas: withoutTile('monitor'), view, background: CLEAR })
-    expectCellPainted(atlas, noMonitor, seat.x, seat.y - 1, ['desk'])
+    expectCellPainted(atlas, noMonitor, seat.x, seat.y + 1, ['desk'])
+    expectCellPainted(atlas, noMonitor, seat.x + 1, seat.y + 1, [], false)
     // 缺绿植：绿植格只有地板，白板照常
     const plant = placeRoomFurniture(room).find((item) => item.id === 'plant') as Cell
     const noPlant = drawFloor({ scene: { ...scene, bots: [], agents: [] }, floorId, atlas: withoutTile('plant'), view, background: CLEAR })

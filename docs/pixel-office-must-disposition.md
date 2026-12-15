@@ -46,7 +46,7 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | `pixel-office-camera` | 镜头取景：楼层居中、进入房间推近、返回拉远、拖拽与滚轮平移、整数倍缩放 | `electron-office-camera` | 镜头是渲染层表现、不改场景计算；Android 像素办公室暂无对应镜头能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-pixel-font` | 像素页入库像素字体与按设备像素比换算的 12 设备像素整数倍字号 | `electron-office-pixel-font` | 字体为 Fusion Pixel 12px 比例模式 zh_hans，字号为 12 设备像素整数倍且按设备像素比换算 CSS 字号、缺字回退系统字体、OFL-1.1 许可证随包；本变更替代 pixel-office-assets 里 pixel-font「不入库像素字体」的决定；Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-hud-skin` | 像素外壳主题跟随、状态灯、像素图标按钮、九宫格皮肤与面包屑通用名称回退 | `electron-office-hud-skin` | HUD、聊天面板、卡片与对话框跟随团队主题、强调色与本机外观，在线连接状态收成顶栏像素状态灯，顶栏改像素图标按钮，面板卡片套像素九宫格边框与像素滚动条，面包屑缺名显示通用名称；Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
-| `pixel-office-scene-furniture` | 装饰家具的画面映射：七种家具瓦片按确定性摆放规则画在瓦片层之上、小人层之下 | `electron-office-scene-furniture` | 装饰家具为纯装饰层，不承载信息、不新增可点元素与文案，处置为保留；房间与开放工位区绘制工位桌、显示器、白板、便签墙、目标条、沙发、绿植，不改场景规格、可走性与 golden；Android 像素办公室当前只画五种家具且摆放有差异，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-scene-furniture` | 装饰家具的画面映射：七种家具瓦片按确定性摆放规则画在瓦片层之上、小人层之下 | `electron-office-scene-furniture` | 装饰家具为纯装饰层，不承载信息、不新增可点元素与文案，处置为保留；房间与开放工位区绘制工位桌、显示器、白板、便签墙、目标条、沙发、绿植，不改场景规格、可走性与 golden；Android 像素办公室当前只画五种家具且摆放有差异：工位桌与显示器在 seat.y-1 同格叠放，Electron 改为座位正下方一格画工位桌、桌右侧一格画显示器（对齐原型），缺口由里程碑 `android-pixel-parity` 对齐 |
 
 ## windows-app
 

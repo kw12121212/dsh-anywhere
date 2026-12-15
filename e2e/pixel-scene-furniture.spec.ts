@@ -8,7 +8,8 @@ import type { FakeTeam } from './fake-dsh'
 
 // 像素场景家具层（electron-office-scene-furniture）：楼层视图、房间内部与开放工位区的画布确实画出家具瓦片
 //（testdata/design/tokens.json 的 pixel.scene.furniture 三色在画布像素里出现；图集里只有工位桌、显示器、沙发、绿植用这组色），
-// 家具是纯位图装饰层，不新增可点元素与界面文案。
+// 家具是纯位图装饰层，不新增可点元素与界面文案。工位桌在座位正下方一格、显示器在桌右侧一格：角色帧 32×48 只向上伸出，
+// 有人坐着时桌与显示器完整可见——两个夹具的成员都坐在自己的座位上，不靠离座腾出工位。
 // 沿用 pixel-hud-skin 的 Electron 启动方式与 FakeDsh：每个 test 独立临时 userData 与 FakeDsh，
 // 在线会话经设置窗口保存带 token 的地址换取（不直接写含 token 的 config.json）；证据图仅在 DSH_FURNITURE_EVIDENCE_AFTER 设置时落盘。
 test.setTimeout(120_000)
@@ -45,8 +46,7 @@ const bot = (id: string, name: string, sectionId: string | null): Record<string,
   sectionId
 })
 
-// 夹具①：sec-a「研发」两间房——「平台组」两名成员，加一间空房「客服组」；Bob 正在客服组工作（live.work.bots 的 roomId），
-// 它在平台组的工位空出来，工位桌与显示器不被角色帧挡住；该层没有开放工位区座位。
+// 夹具①：sec-a「研发」两间房——「平台组」两名成员都坐在自己的工位上，加一间没有成员的空房「客服组」；该层没有开放工位区座位。
 const ROOM_TEAM: FakeTeam = ({
   bots: [bot('bot-alice', 'Alice', 'sec-a'), bot('bot-bob', 'Bob', 'sec-a')],
   sections: [{ id: 'sec-a', name: '研发', collapsed: false }],
@@ -57,19 +57,16 @@ const ROOM_TEAM: FakeTeam = ({
   agents: [],
   prefs: { motion: 'quiet' }
 }) as unknown as FakeTeam
-const ROOM_LIVE = { work: { bots: { 'bot-bob': { status: 'working', roomId: 'room-2' } } } }
 
-// 夹具②：三个 Bot 都住开放工位区，该层没有房间（整层视图里只有开放区，不会被同层房间的家具帮过断言）；
-// Erin 正在别的楼层的「远程组」工作，它在开放工位区的座位空出来，第二排的工位桌与显示器完整可见。
+// 夹具②：三个 Bot 都住开放工位区、都坐在自己的座位上；没有分组也没有房间，整层视图里只有开放区，不会被同层房间的家具帮过断言。
 const OPEN_TEAM: FakeTeam = ({
   // 三个 Bot 的分组都写开放工位区的楼层 id（model-floors-from-sections 的 openFloorId）：搜索命中按 sectionId 取楼层，这样面包屑回到的就是开放工位区
   bots: [bot('bot-carol', 'Carol', 'open-floor'), bot('bot-dan', 'Dan', 'open-floor'), bot('bot-erin', 'Erin', 'open-floor')],
-  sections: [{ id: 'sec-x', name: '别处', collapsed: false }],
-  rooms: [{ id: 'room-x', name: '远程组', members: [], admin: '', mode: 'admin', sectionId: 'sec-x' }],
+  sections: [],
+  rooms: [],
   agents: [],
   prefs: { motion: 'quiet' }
 }) as unknown as FakeTeam
-const OPEN_LIVE = { work: { bots: { 'bot-erin': { status: 'working', roomId: 'room-x' } } } }
 
 interface Session {
   app: ElectronApplication
@@ -123,10 +120,9 @@ async function goOnline(fake: FakeDsh, session: Session): Promise<void> {
   await expect(page.getByTestId('overview')).toBeVisible()
 }
 
-/** 在线启动：设置团队与 live 字段、启动、减少动态效果下在线（团队偏好 motion 已是 quiet）。 */
-async function onlineSession(fake: FakeDsh, team: FakeTeam, live: Record<string, unknown>): Promise<Session> {
+/** 在线启动：设置团队、启动、减少动态效果下在线（团队偏好 motion 已是 quiet）。 */
+async function onlineSession(fake: FakeDsh, team: FakeTeam): Promise<Session> {
   fake.setTeam(team)
-  fake.setLive(live)
   const session = await launchPixel()
   await session.page.emulateMedia({ reducedMotion: 'reduce' })
   await goOnline(fake, session)
@@ -214,7 +210,7 @@ test.describe('像素场景家具层', () => {
     const fake = new FakeDsh()
     await fake.start()
     try {
-      const session = await onlineSession(fake, ROOM_TEAM, ROOM_LIVE)
+      const session = await onlineSession(fake, ROOM_TEAM)
       const { page } = session
       try {
         // 房间内部：总览点「平台组」进入
@@ -222,9 +218,15 @@ test.describe('像素场景家具层', () => {
         await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
         await settle(page)
         const room = await canvasStats(page)
-        // 房间里的工位桌、显示器、沙发与绿植都是家具色（Bob 不在，它工位上的桌椅完整可见；Alice 坐着，她那格只露出两侧）
-        console.log(`家具 ① 房间内部: canvas ${room.width}x${room.height} furniture=${room.furniture}`)
-        expect(room.furniture).toBeGreaterThanOrEqual(500)
+        const roomGroups = groupByRowGap(room.furniturePixels, 2 * CELL_PX)
+        // 房间里的工位桌、显示器、沙发与绿植都是家具色。两名成员都坐着：3 倍下一对桌椅 1044 个家具色像素（桌 990、显示器 54），沙发 1134、绿植 180；
+        // 房间内部画布比整层窄，平台组全部家具之外还露出客服组的沙发。家具色分上下两组（座位正下方一行、底行）：
+        // 桌那一行不少于 2000，要求平台组两对桌椅都基本完整露出（缺一整对只剩 1044）
+        console.log(`家具 ① 房间内部: canvas ${room.width}x${room.height} furniture=${room.furniture} groups=${describeGroups(roomGroups)}`)
+        expect(room.furniture).toBeGreaterThanOrEqual(3000)
+        expect(roomGroups).toHaveLength(2)
+        for (const group of roomGroups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(CELL_PX)
+        expect(roomGroups[0]?.count ?? 0, '座位正下方一行的工位桌与显示器').toBeGreaterThanOrEqual(2000)
         await shot(page, 'furniture-room.png')
         // 楼层视图：面包屑回该层
         await page.getByTestId('crumb-floor').click()
@@ -234,11 +236,14 @@ test.describe('像素场景家具层', () => {
         const groups = groupByRowGap(floor.furniturePixels, 2 * CELL_PX)
         console.log(`家具 ① 楼层视图: canvas ${floor.width}x${floor.height} furniture=${floor.furniture} groups=${describeGroups(groups)}`)
         await shot(page, 'furniture-floor.png')
-        // 家具色只落在两行格子里——两间房同排，房间内部顶行（工位桌与显示器）与底行（沙发、绿植）各在同一行：
-        // 中间格行没有家具色，所以恰好分成上下两组，各组不超过一格高；底行从左边房间的沙发到右边房间的绿植
-        expect(floor.furniture).toBeGreaterThanOrEqual(500)
+        // 家具色只落在两行格子里——两间房同排，座位正下方一行（工位桌与显示器）与底行（沙发、绿植）各在同一行：
+        // 中间两行格子没有家具色，所以恰好分成上下两组，各组不超过一格高；底行从左边房间的沙发到右边房间的绿植
+        // 两间房的沙发与绿植共 2628 个家具色像素，平台组两对桌椅 2088 个：总量不少于 4400、「桌那一行」不少于 2000，
+        // 都要求有人坐着时两对桌椅完整露出（没有桌椅只有 2628，缺一整对只有 3672）
+        expect(floor.furniture).toBeGreaterThanOrEqual(4400)
         expect(groups).toHaveLength(2)
         for (const group of groups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(CELL_PX)
+        expect(groups[0]?.count ?? 0, '座位正下方一行的工位桌与显示器').toBeGreaterThanOrEqual(2000)
         const bottom = groups[1] as PixelGroup
         expect(bottom.maxX - bottom.minX, '从左边房间的沙发到右边房间的绿植').toBeGreaterThanOrEqual(8 * CELL_PX)
         // 家具是纯位图装饰层：画布没有子元素，页面没有家具相关的文案
@@ -253,11 +258,11 @@ test.describe('像素场景家具层', () => {
     }
   })
 
-  test('家具 ② 开放工位区：经搜索进入后回到整层视图，座位上方画出工位桌与显示器（出现家具色）', async () => {
+  test('家具 ② 开放工位区：经搜索进入后回到整层视图，座位正下方画出工位桌与显示器，有人坐着也完整可见（出现家具色）', async () => {
     const fake = new FakeDsh()
     await fake.start()
     try {
-      const session = await onlineSession(fake, OPEN_TEAM, OPEN_LIVE)
+      const session = await onlineSession(fake, OPEN_TEAM)
       const { page } = session
       try {
         // 开放工位区：经搜索进入开放区 Bot，再点面包屑楼层回到只有开放区的整层视图
@@ -273,15 +278,18 @@ test.describe('像素场景家具层', () => {
         const groups = groupByRowGap(open.furniturePixels, 2 * CELL_PX)
         console.log(`家具 ② 开放工位区: canvas ${open.width}x${open.height} furniture=${open.furniture} groups=${describeGroups(groups)}`)
         await shot(page, 'furniture-open-area.png')
-        // 座位上方的工位桌与显示器：三个座位按两列排成两排，家具色只落在两排座位上方的两行格子里（相隔 4 格）；
-        // Erin 不在，第二排那张桌椅完整可见；沙发与绿植也是家具色，若被画进开放区会落在底部那行格子里多出一组
-        // 一张完整可见的桌椅约 216 个家具色像素，被坐着的小人盖住后只剩约 30 个：阈值取得足以要求第二排那张桌椅完整露出
-        expect(open.furniture).toBeGreaterThanOrEqual(150)
+        // 座位正下方的工位桌与显示器：三个座位按两列排成两排（相隔 5 格），家具色只落在两排座位正下方的两行格子里；
+        // 沙发与绿植也是家具色，若被画进开放区会落在底部那行格子里多出一组
+        // 三个人都坐着：3 倍下一对桌椅 1044 个家具色像素，第一排两对 2088、第二排一对 1044；
+        // 阈值要求三对桌椅都基本完整露出（旧摆放把桌放在座位正上方时，被角色帧盖住后每对只剩约 30 个）
+        expect(open.furniture).toBeGreaterThanOrEqual(3000)
         expect(groups).toHaveLength(2)
         for (const group of groups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(CELL_PX)
-        // 第一排两列工位：横向跨到两格；第二排只有一个座位
+        // 第一排两列工位：横向跨到桌与显示器四格，家具色不少于两对桌椅；第二排只有一个座位
         const first = groups[0] as PixelGroup
         expect(first.maxX - first.minX, '第一排有两列工位').toBeGreaterThanOrEqual(2 * CELL_PX)
+        expect(first.count, '第一排两对桌椅完整可见').toBeGreaterThanOrEqual(2000)
+        expect(groups[1]?.count ?? 0, '第二排一对桌椅完整可见').toBeGreaterThanOrEqual(1000)
       } finally {
         await session.close()
       }
