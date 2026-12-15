@@ -37,5 +37,5 @@ sections:
       command: strict-spec-cli evidence-run dsbot-baseline-0412
     baseline-verify:
       text: strict-spec-cli verify dsbot-baseline-0412，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON。
-      status: pending
+      status: complete
       command: (set -o pipefail; strict-spec-cli verify dsbot-baseline-0412 | grep -q '"valid":true')
