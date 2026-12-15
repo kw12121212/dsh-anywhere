@@ -109,7 +109,7 @@ sections:
         门命令先 npm run build（e2e 用 out/ 启动）再带 DSH_FONT_EVIDENCE_AFTER 指向变更目录 evidence/after 跑本文件。既有 e2e 用例（pixel-office.spec.ts 的 Canvas 位图直写与镜头等）不要求本任务重跑，t5 完整回归覆盖；端到端偶发瞬态按既定口径（首轮不过重跑一次再判）。不新增界面文案，中英双语与无障碍由测试①英文扫描、测试② DOM 与对比度断言及回归的未本地化中文扫描覆盖。
         门命令先跑后再交付：必须看到 P4_E2E_CASES_AT_LEAST_3、P4_BUILD_EXIT=0、P4_E2E_PASS、P4_EVIDENCE_SHOTS。
         实跑证据（基点 84736e6）：本命令改前退出 1、零输出（首个失败子句 test -f e2e/pixel-font.spec.ts 不存在）；命令 1083 字节、零分号、bash -n 0。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-pixel-font && mkdir -p /tmp/dnr-pixfont && D=.strict-spec-driven/changes/electron-office-pixel-font/evidence/after && mkdir -p "$D" && test -f e2e/pixel-font.spec.ts && test "$(grep -cE "^[[:space:]]+test\(" e2e/pixel-font.spec.ts)" -ge 3 && echo P4_E2E_CASES_AT_LEAST_3 && npm run build > /tmp/dnr-pixfont/t4-build.log 2>&1 && echo P4_BUILD_EXIT=0 && DSH_FONT_EVIDENCE_AFTER="$PWD/$D" xvfb-run -a npx playwright test e2e/pixel-font.spec.ts > /tmp/dnr-pixfont/t4-e2e.log 2>&1 && grep -E '^ +([3-9]|[1-9][0-9]+) passed' /tmp/dnr-pixfont/t4-e2e.log > /dev/null && test "$(grep -cE '^ +[0-9]+ (failed|flaky)' /tmp/dnr-pixfont/t4-e2e.log)" = 0 && echo P4_E2E_PASS && test -s "$D/font-zh-dpr1.png" && test -s "$D/font-zh-dpr125.png" && test -s "$D/font-zh-dpr150.png" && test -s "$D/font-zh-dpr2.png" && test -s "$D/font-en-dpr1.png" && test -s "$D/font-en-dpr125.png" && test -s "$D/font-en-dpr150.png" && test -s "$D/font-en-dpr2.png" && test "$(find "$D" -maxdepth 1 -name 'font-*.png' | wc -l)" = 8 && echo P4_EVIDENCE_SHOTS
   Verification:
     final-regression-and-gates:
