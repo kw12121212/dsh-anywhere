@@ -4,14 +4,14 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: android-connection-status-compact
 approach:
-  - 安卓端删除占屏离线提示条（OfflineNoticeBar），把连接状态收进顶栏 StatusPill：非在线状态显示、点按 connection.retry() 立即重试、长按打开连接详情、数字徽标显示离线排队条数、最小 48dp 触控区与朗读描述；顶栏溢出菜单新增「连接详情」。新建 ConnectionDetailsDialog（Material3 AlertDialog），显示连接状态、离线原因/干净地址/检查提示/排队条数及「重试」「修改地址」，版本不一致时显示远端版本与基准不一致说明并保留「本次不再提示」；对话框在 NativeShell 顶层持有状态，经典壳与像素壳共用。版本提示条不再占内容区：经典壳顶栏与像素壳顶栏各显示紧凑的版本不一致提示标记（点按打开连接详情），两处整行提示条移除。同步改主规范 8+3 条（delta-spec）、5 个场景步骤（delta-scene），新增 scripts/android-connection-ui.test.mts 结构断言红基线（Android :app 无 Compose 单测，行为由 API 31 模拟器前后截图与交互证据补足），并跑完整回归。
+  - '安卓端删除占屏离线提示条（OfflineNoticeBar），把连接状态收进顶栏 StatusPill：非在线状态显示、点按 connection.retry() 立即重试、长按打开连接详情、重试期间按 connection.refreshing 显示「正在连接」、数字徽标显示离线排队条数、48dp 触控区与朗读描述；顶栏三个溢出菜单（经典壳、私聊、群聊）都新增「连接详情」。新建 ConnectionDetailsDialog（Material3 AlertDialog）：始终显示连接状态与干净地址（offlineNotice?.cleanUrl ?: connection.cleanUrlText）及「重试」「修改地址」，离线时另显示原因/检查提示/排队条数，版本不一致时显示说明与「本次不再提示」；对话框在 NativeShell 顶层持有状态，经典壳与像素壳共用。版本提示条不再占内容区：经典壳顶栏与像素壳顶栏各显示受 versionBanner/versionBannerDismissed 门控的紧凑版本不一致提示标记（点按打开连接详情），两处整行提示条移除；像素壳既有面包屑「· 离线」与单行离线状态栏保持不变。同步改主规范 7+3 条（delta-spec）、4 个场景文件共 9 个步骤（delta-scene），新增 scripts/android-connection-ui.test.mts 结构断言红基线（Android :app 无 Compose 单测，行为由 API 31 模拟器前后截图与交互证据补足），并跑完整回归。'
 decisions:
   status-pill-click-retry:
-    decision: 顶栏 StatusPill（非在线状态显示）改为可点按：点按调用 connection.retry() 立即重试；长按打开连接详情；用 combinedClickable + minimumInteractiveComponentSize()（≥48dp 触控区），语义含状态与「点按重试」动作；在线时不显示胶囊（沿用现状）
-    rationale: 老板原话「只要有一块连接状态，点击后重试就可以」：直接把现有状态胶囊变成重试入口，不新增控件；组合点击同时承载二级详情入口，触控区与朗读名满足 a11y-touch-desc-shape。
+    decision: '顶栏 StatusPill（非在线状态显示）改为可点按：函数签名带 onRetry: () -> Unit、onLongClick: () -> Unit、refreshing: Boolean、queued: Int；调用点传 onRetry = { connection.retry() }、onLongClick = onOpenConnectionDetails、refreshing = connection.refreshing、queued = connection.queuedSends；用 combinedClickable + minimumInteractiveComponentSize()（≥48dp），语义用 status_pill_retry_desc；标签在 refreshing 为真时显示「正在连接」（main_connecting，warning 色点），否则按 status 映射（连接中/重连→main_connecting、离线→status_offline）；保留 NativeShell.kt 的 CONNECTING+offlineReconnectActive 防闪白守卫不改'
+    rationale: 老板原话「只要有一块连接状态，点击后重试就可以」：直接把现有状态胶囊变成重试入口，不新增控件；NativeShell 在离线重试期间维持 status==OFFLINE 防界面闪白，必须结合 connection.refreshing 才能在点按后给出「正在连接」的即时反馈（否则点按后文字色点完全不变）；组合点击同时承载二级详情入口，触控区与朗读名满足 a11y-touch-desc-shape。
   connection-details-dialog:
-    decision: 新建 ConnectionDetailsDialog（Material3 AlertDialog，共享文件 ConnectionDetailsDialog.kt）：显示连接状态、离线时原因/干净地址/检查提示/排队条数与「重试」「修改地址」按钮；版本不一致时显示 version_banner_mismatch 文案与「本次不再提示」；入口为顶栏溢出菜单「连接详情」、长按状态胶囊、版本不一致提示标记；NativeShell 顶层持有开关，经典壳与像素壳共用
-    rationale: 把原因/地址/改地址等细节从常驻版面收进二级（详情或设置页口径），同时保留全部信息与操作；AlertDialog 是现有 Material3 组件、无需新依赖，状态提升到外壳顶层让两种外壳共用一个对话框。
+    decision: '新建 ConnectionDetailsDialog（Material3 AlertDialog，共享文件 ConnectionDetailsDialog.kt）：始终显示连接状态与干净地址（offlineNotice?.cleanUrl ?: connection.cleanUrlText，非空时显示，不含 token）及「重试」「修改地址」按钮；仅 offlineNotice != null 时显示离线原因与检查提示（SetupCheck.errorHint → error_hint_tailscale/error_hint_address）；queuedSends>0 时显示排队条数；版本不一致且未 dismiss 时显示 version_banner_mismatch 与「本次不再提示」。入口为三个溢出菜单「连接详情」、长按状态胶囊、版本不一致提示标记；NativeShell 顶层持有 showConnectionDetails 状态，经典壳与像素壳共用'
+    rationale: 把原因/地址/改地址等细节从常驻版面收进二级详情，同时保留全部信息与操作；leaveOffline() 会在非离线态清空 offlineNotice，故干净地址改用 connection.cleanUrlText 兜底，在线或过渡态打开详情也能看到地址与修改入口；AlertDialog 是现有 Material3 组件、无需新依赖，状态提升到外壳顶层让两种外壳共用一个对话框。
   remove-offline-notice-bar:
     decision: 删除 OfflineNoticeBar.kt 及 NativeShell 中的调用；离线时内容区顶部不再有整块提示条
     rationale: 占屏的根源是离线提示条本身；状态胶囊已承载离线状态与重试入口，详情对话框承载原因/地址/修改地址，提示条无剩余职责。
@@ -19,11 +19,11 @@ decisions:
     decision: 离线排队条数显示在状态胶囊上的数字徽标（queuedSends>0 时显示），并同步出现在连接详情里；不再在提示条里用整行文字显示
     rationale: chat-offline-send-queue 要求显示排队条数；徽标保留可见性又不占内容区行高，详情里保留文字明细。
   version-mismatch-compact-marker:
-    decision: 移除 NativeShell 与 PixelOfficeScreen 两处整行版本提示条（文本+本次不再提示按钮行）；改为紧凑的版本不一致提示标记（AnchoredDraggable 无，用 IconButton/警告图标，contentDescription 为 version_mismatch_marker_desc），点按打开连接详情；详情内显示远端版本与已测基准不一致说明并可「本次不再提示」，点击后本次连接期内标记隐藏（沿用 versionBannerDismissed 语义）
-    rationale: 老板要求版本提示条按同样原则处理；整行提示条在在线时也占内容区顶部一行，改为顶栏/像素顶栏的小标记后内容区不再被占；说明与不再提示收进二级详情，保留 version-banner 的可见提示与关闭能力。
+    decision: 移除 NativeShell 与 PixelOfficeScreen 两处整行版本提示条（文本+本次不再提示按钮行）；改为受 connection.versionBanner != null && !connection.versionBannerDismissed 门控的紧凑版本不一致提示标记（警告图标，contentDescription 为 version_mismatch_marker_desc），点按打开连接详情；详情内显示远端版本与已测基准不一致说明并可「本次不再提示」，点击后本次连接期内标记隐藏（沿用 versionBannerDismissed 语义）
+    rationale: 老板要求版本提示条按同样原则处理；整行提示条在在线时也占内容区顶部一行，改为顶栏/像素顶栏的小标记后内容区不再被占；说明与不再提示收进二级详情，保留 version-banner 的可见提示与关闭能力，门控条件防止无条件显示标记。
   pixel-shell-shares-dialog:
-    decision: PixelOfficeScreen 的版本提示条同样改为紧凑标记并把 onOpenConnectionDetails 回调上提到 NativeShell 顶层，与经典壳共用同一 ConnectionDetailsDialog；像素壳离线展示（面包屑 · 离线）保持不变
-    rationale: 像素壳有自己独立的 Scaffold，不能直接用经典壳的 ShellTopBar；版本提示条是两处重复实现，统一改法并共用对话框避免两套详情。
+    decision: PixelOfficeScreen 的版本提示条同样改为紧凑标记并把 onOpenConnectionDetails 回调上提到 NativeShell 顶层，与经典壳共用同一 ConnectionDetailsDialog；像素壳既有的面包屑「· 离线」与单行离线状态栏（pixel-office-offline-hint）保持不变
+    rationale: 像素壳有自己独立的 Scaffold，不能直接用经典壳的 ShellTopBar；版本提示条是两处重复实现，统一改法并共用对话框避免两套详情。像素壳没有 OfflineNoticeBar 类整块提示条，其既有离线提示由 pixel-office-offline-hint 规范覆盖，本轮不改。
   desktop-out-of-scope:
     decision: 桌面端 Electron 不改：其像素壳离线经状态条与面包屑提示、无 OfflineNoticeBar 类整块离线提示条；StatusPanel 仅用于开发期入口，不属于产品面
     rationale: 派单要求桌面端如有同样问题在方案里界定范围；只读核查确认桌面无同类占屏提示条，改它无对象且会扩大回归面与风险。
@@ -36,6 +36,12 @@ decisions:
   strings-bilingual:
     decision: 新增字符串同时补 values/strings.xml 与 values-en/strings.xml：connection_details_title、connection_details_open、connection_details_address、connection_details_status、version_mismatch_marker_desc、status_pill_retry_desc；旧 offline_bar_title 等字符串若不再引用则保留（不动资源清理面）
     rationale: 项目双语资源必须成对（既有约定），结构测试锁住 6 个键两种语言都齐备。
+  three-overflow-menus-include-details:
+    decision: ShellTopBar 的三个溢出菜单 OverflowMenu（团队/子页）、BotChatOverflowMenu（私聊）、RoomChatOverflowMenu（群聊）都新增「连接详情」项（文本 connection_details_open，onClick 调 onOpenConnectionDetails）；BotChat/RoomChat 菜单签名补 onOpenConnectionDetails 参数并在调用点传入
+    rationale: shell-topbar 规范写明顶栏溢出菜单含设置、刷新、连接详情；私聊与群聊页使用独立溢出菜单函数，只改 OverflowMenu 会让最常停留的两页没有详情入口。
+  red-baseline-scoped-assertions:
+    decision: scripts/android-connection-ui.test.mts 按函数体/调用块切片断言：StatusPill 函数体（combinedClickable、minimumInteractiveComponentSize、status_pill_retry_desc、main_connecting、refreshing、queued、onLongClick）与其调用点（connection.retry()、onOpenConnectionDetails、connection.queuedSends）；三个溢出菜单函数体各含 connection_details_open 与 onOpenConnectionDetails；ShellTopBar( 与 PixelOfficeScreen( 调用块各含 onOpenConnectionDetails；版本标记受 versionBanner 与 versionBannerDismissed 门控
+    rationale: 整文件 contains 断言会被既有 connection.retry()（ShellTopBar 原有 5 处菜单重试）或另一处接线假绿，变异 m2/m3 打不红；切片断言让删掉 StatusPill 的重试接法、任一外壳的详情接线或任一菜单入口都必然变红。
 alternatives:
   - option: 把状态胶囊改成点开连接详情、再在详情里点重试
     reason: 违背老板「点击后重试就可以」：多一步操作；因此点按=重试、长按=详情。
