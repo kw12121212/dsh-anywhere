@@ -43,7 +43,8 @@ vi.mock('./sound', async (importOriginal) => {
 
 import './i18n' // 文案表加载时注入双语名称
 import { paint } from './canvas-painter'
-import { drawFloor, type DrawFloorInput } from './draw-floor'
+import { drawFloor, type DrawFloorInput, type Viewport } from './draw-floor'
+import { MAX_SCALE } from './camera'
 import { Shell } from './PixelShell'
 
 const team = {
@@ -594,5 +595,270 @@ describe('Shell > 动画时钟', () => {
     expect(progresses.some((p) => p >= 0.95)).toBe(true) // 到达时对齐
     expect(seen.some((d) => d.scene.tick >= 1 && (d.prevScene as { tick: number } | null | undefined)?.tick === d.scene.tick - 1)).toBe(true)
     expect(seen.filter((d) => d.stepProgress !== undefined && d.stepProgress < 0.95).length).toBeGreaterThanOrEqual(3) // 逐帧，不是只画两帧
+  })
+})
+
+// ── 镜头接线（electron-office-camera t3）────────────────────────────────────────
+// 用 drawFloor 桩记录的 view 断言取景：stage 的尺寸经 getBoundingClientRect 桩给定（happy-dom 里恒为 0），DPR 取 window.devicePixelRatio。
+// 缩略总览点房间格进入的是房间内部（首次进入直接切到目标取景），再点楼层面包屑回到楼层视图。
+describe('Shell > 镜头', () => {
+  type Bot = Partial<SceneBot> & { botId: string }
+  const ROOM = { roomId: 'room-1', x: 2, y: 1, width: 5, height: 5 }
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
+  const views = (): Viewport[] => draws().map((d) => d.view)
+  const lastView = (): Viewport => views()[views().length - 1]
+  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+  /** 楼层替身：20×12 格（320×192 源像素）配一间房；大楼层 100×40 格（1600×640）在 1280×720 下放得下高、放不下宽，可沿 X 平移。 */
+  function useCameraScene(floor: { width: number; height: number; rooms?: unknown[] }, botsByTick: (tick: number) => Bot[] = () => []): void {
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        layouts: new Map([['sec-a', { floorId: 'sec-a', ...floor }]]),
+        bots: botsByTick(tick).map(({ botId, ...rest }) => ({
+          botId,
+          floorId: 'sec-a',
+          cell: { x: 1, y: 1 },
+          facing: 'down',
+          status: 'idle',
+          moving: false,
+          speaking: false,
+          targetCell: null,
+          waitTicks: 0,
+          doneSeen: new Map<string, number>(),
+          homeRoomId: null,
+          currentRoomId: null,
+          memberRoomIds: [],
+          ...rest
+        })),
+        agents: []
+      }) as unknown as Scene
+  }
+  /** stage 的 CSS 尺寸（left/top 为 0）。 */
+  function stageSize(width: number, height: number): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+  }
+  /** 系统减少动态效果的设置替身：可推送 change 事件。 */
+  function motionQuery(initial = false): { push(matches: boolean): void } {
+    const listeners: Array<(event: { matches: boolean }) => void> = []
+    vi.spyOn(window, 'matchMedia').mockReturnValue({
+      matches: initial,
+      addEventListener: (_type: string, cb: (event: { matches: boolean }) => void) => {
+        listeners.push(cb)
+      },
+      removeEventListener: () => {}
+    } as never)
+    return { push: (matches) => listeners.forEach((cb) => cb({ matches })) }
+  }
+  async function openRoom(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+    expect(canvasOf(host)).not.toBeNull()
+  }
+  async function backToFloor(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+  }
+  function pointer(canvas: HTMLCanvasElement, type: string, clientX: number, clientY: number): void {
+    canvas.dispatchEvent(new MouseEvent(type, { clientX, clientY, button: 0, bubbles: true, cancelable: true }))
+  }
+  /** happy-dom 的 WheelEvent 不带入 ctrlKey/clientX，这里显式定义。 */
+  function wheel(canvas: HTMLCanvasElement, init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean; clientX?: number; clientY?: number }): void {
+    const event = new WheelEvent('wheel', { deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0, bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'ctrlKey', { value: init.ctrlKey ?? false })
+    Object.defineProperty(event, 'clientX', { value: init.clientX ?? 640 })
+    Object.defineProperty(event, 'clientY', { value: init.clientY ?? 360 })
+    canvas.dispatchEvent(event)
+  }
+  afterEach(() => {
+    vi.restoreAllMocks()
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true })
+  })
+
+  it('取景：楼层视图整层按整数倍缩放并居中（scrollX/scrollY 为负的居中值，物理宽高与画布一致）', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    await backToFloor(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 }) // 320×192 源像素 ×3 = 960×576，两侧各留 160/72
+  })
+
+  it('推近：进入房间时镜头推近到房间包围盒并向上留 32 源像素（房间取景居中，倍数高于整层）', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    // 房间 (2,1,5,5)：取景 x=32、y=−16、80×112 源像素；适配倍数 min(16, 6) = 6
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -208, scrollY: -120 })
+  })
+
+  it('拉远：从房间返回楼层时镜头拉远回整层取景', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    expect(lastView().scale).toBe(6)
+    await backToFloor(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+  })
+
+  it('推近：roomId 不在当前楼层的房间包围盒里时退化为整层取景，不抛错（楼层替身没有 rooms 也不报错）', async () => {
+    useCameraScene({ width: 20, height: 12 })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+  })
+
+  it('平移：拖拽与滚轮平移改变 scrollX/scrollY 并被钳制在楼层边界内；镜头不移动面包屑，键盘焦点留在原元素', async () => {
+    useCameraScene({ width: 100, height: 40, rooms: [ROOM] }) // 1600×640 源像素：X 可平移，Y 放得下
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    await backToFloor(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -40 })
+    const crumb = host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement
+    crumb.focus()
+    const canvas = canvasOf(host)
+    pointer(canvas, 'pointerdown', 500, 300)
+    pointer(canvas, 'pointermove', 400, 300) // 内容左移 100 物理像素
+    await wait(60)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 260, scrollY: -40 })
+    pointer(canvas, 'pointermove', 0, 300) // 再左移 400：钳在楼层右边界（1600 − 1280）
+    pointer(canvas, 'pointerup', 0, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(320)
+    wheel(canvas, { deltaX: -120 }) // 滚轮向左：内容右移 120（滚轮平移与拖拽同向于内容、反向于滚轮）
+    await wait(60)
+    expect(lastView().scrollX).toBe(200)
+    wheel(canvas, { deltaY: 300 }) // 短轴放得下：保持居中
+    await wait(60)
+    expect(lastView().scrollY).toBe(-40)
+    pointer(canvas, 'pointerdown', 300, 300)
+    pointer(canvas, 'pointermove', 900, 300) // 向右拖 600：钳在左边界 0
+    pointer(canvas, 'pointerup', 900, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    expect(host.querySelector('[data-testid="crumb-floor"]')).toBe(crumb) // 面包屑没有被重建
+    expect(document.activeElement).toBe(crumb) // 焦点留在原元素
+  })
+
+  it('缩放：Ctrl+滚轮按整数倍步进缩放并钳制在适配倍数到 16 倍之间，指针下的世界点保持不动', async () => {
+    useCameraScene({ width: 100, height: 40, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    await backToFloor(host)
+    const canvas = canvasOf(host)
+    wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 }) // 中心锚点放大一步：2 倍
+    await wait(60)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 2, scrollX: 960, scrollY: 280 })
+    wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 })
+    await wait(60)
+    const zoomed = lastView()
+    expect(zoomed.scale).toBe(3)
+    expect(zoomed.scrollX / zoomed.scale + 640 / zoomed.scale).toBeCloseTo(800, 5) // 锚点下的世界点 x = 160 + 640
+    expect(zoomed.scrollY / zoomed.scale + 360 / zoomed.scale).toBeCloseTo(320, 5)
+    for (let i = 0; i < 3; i++) wheel(canvas, { deltaY: 100, ctrlKey: true })
+    await wait(60)
+    expect(lastView().scale).toBe(1) // 缩回适配倍数后不再变小
+    for (let i = 0; i < 17; i++) wheel(canvas, { deltaY: -100, ctrlKey: true })
+    await wait(60)
+    expect(lastView().scale).toBe(MAX_SCALE) // 封顶 16 倍
+    wheel(canvas, { deltaY: 100 }) // 普通滚轮不缩放
+    await wait(60)
+    expect(lastView().scale).toBe(MAX_SCALE)
+  })
+
+  it('缩放：非整数 DPR（1.5）下视口物理宽高向下取整，取景按物理像素适配', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(643, 361)
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true })
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    expect(lastView().width).toBe(964) // floor(643 × 1.5)
+    expect(lastView().height).toBe(541) // floor(361 × 1.5)
+    expect(Number.isInteger(lastView().width)).toBe(true)
+    expect(Number.isInteger(lastView().height)).toBe(true)
+    expect(lastView().scale).toBe(4) // 房间 80×112：min(12, floor(541/112)) = 4
+  })
+
+  it('取景：视口尺寸变化时按当前视图重新取景并补一帧（空闲态重算适配倍数并居中）', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    await backToFloor(host)
+    expect(lastView().scale).toBe(3)
+    stageSize(1920, 1080)
+    window.dispatchEvent(new Event('resize'))
+    await wait(60)
+    expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 5, scrollX: -160, scrollY: -60 })
+  })
+
+  it('取景：团队偏好 motion 为 quiet 时导航目标改变不播过渡、直接切到目标取景（没有中间过渡帧）', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await openRoom(host)
+    await backToFloor(host)
+    await wait(320)
+    expect(new Set(views().map((v) => v.scale))).toEqual(new Set([6, 3])) // 只出现两个目标取景的整数倍
+  })
+
+  it('取景：系统减少动态效果的设置变化即时生效——开启后导航目标改变直接切到目标取景', async () => {
+    const mq = motionQuery(false)
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount()
+    await openRoom(host)
+    mq.push(true)
+    await flush()
+    vi.mocked(drawFloor).mockClear()
+    await backToFloor(host)
+    await wait(320)
+    expect(new Set(views().map((v) => v.scale))).toEqual(new Set([3]))
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+  })
+
+  it('推近：正常态下同层两个目标之间播一次过渡（约 250 毫秒，中间帧仍取整数倍），结束后停在最终取景', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount()
+    await openRoom(host)
+    vi.mocked(drawFloor).mockClear()
+    await backToFloor(host) // 房间 → 楼层：同层，播一次过渡
+    await wait(120)
+    const middle = views()
+    expect(middle.some((v) => v.scale !== 6 && v.scale !== 3)).toBe(true) // 插值矩形的整数倍（4 或 5）
+    expect(middle.every((v) => Number.isInteger(v.scale))).toBe(true)
+    await wait(260)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+  })
+
+  it('推近：数据更新与场景 tick 推进不重播过渡、不重置相机（用户平移后的取景保持）', async () => {
+    useCameraScene({ width: 100, height: 40, rooms: [ROOM] }, (tick) => [{ botId: 'walk', moving: true, cell: { x: 1 + Math.min(tick, 8), y: 2 }, targetCell: { x: 9, y: 2 } }])
+    stageSize(1280, 720)
+    const host = mount()
+    await openRoom(host)
+    await backToFloor(host)
+    await wait(320) // 过渡结束
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -40 })
+    const canvas = canvasOf(host)
+    pointer(canvas, 'pointerdown', 500, 300)
+    pointer(canvas, 'pointermove', 400, 300)
+    pointer(canvas, 'pointerup', 400, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(260)
+    vi.mocked(drawFloor).mockClear()
+    // 数据更新：换一份团队快照（总览重算、场景重建）；场景 tick 由走动的 Bot 每拍推进
+    render(<Shell lang="zh" platform="linux" team={{ ...team, revision: team.revision + 1 }} online={true} atlas={atlas} spec={spec} />, host)
+    await wait(500)
+    expect(views().length).toBeGreaterThanOrEqual(2) // 确有重绘
+    expect(new Set(views().map((v) => `${v.scale}:${v.scrollX}:${v.scrollY}`))).toEqual(new Set(['1:260:-40'])) // 取景纹丝不动
   })
 })
