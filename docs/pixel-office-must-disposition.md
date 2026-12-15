@@ -36,6 +36,14 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 
 像素办公室自身的行为要求见规格 `pixel-office`。下表「说明」中的 § 指设计文档的章节。
 
+## pixel-office 新增需求登记
+
+像素办公室自身新增的 MUST 先在此登记再实现；行为要求以规格 `pixel-office` 为准。
+
+| 需求 id | 标题 | 承接变更 | 说明 |
+|---|---|---|---|
+| `pixel-office-animation-clock` | 常驻低频动画时钟：状态帧轮播、格间平滑位移与完成打勾消退 | `electron-office-animation-clock` | 页面可见期间以 150 毫秒一拍的常驻动画时钟驱动状态帧轮播、格间平滑位移与完成打勾消退；没有任何可见动画需要推进时不重绘，窗口隐藏即停。Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+
 ## windows-app
 
 | 需求 | 内容 | 处置（原 Windows 原生像素版） | Electron 像素版 | 说明 |
