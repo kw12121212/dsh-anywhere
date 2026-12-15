@@ -19,7 +19,8 @@ import {
 } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
 import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, cellKind } from '../../main/scene/layout'
-import { type Scene } from '../../main/scene/scene'
+import { type Scene, type SceneBot } from '../../main/scene/scene'
+import { frameIndexFor, stepOffset } from './animation-clock'
 import { blitRect, createBuffer, type PixelBuffer } from './blit'
 
 /**
@@ -53,13 +54,25 @@ export interface DrawFloorInput {
   view: Viewport
   /** 场景外的底色（视口大于楼层时露出的部分）。 */
   background: Rgba
-  /** 系统开启 prefers-reduced-motion 时停掉行走动画，保持静态帧。 */
+  /** 系统开启 prefers-reduced-motion：不播放帧轮播与格间位移，走动中的小人直接画在目标格。 */
   reducedMotion?: boolean
+  /** 团队偏好 motion 为 quiet：与减少动态效果同口径。 */
+  quiet?: boolean
+  /** 动画相位（动画时钟的拍数）：非行走状态与行走的帧序号都由它按帧数取模。 */
+  animPhase?: number
+  /** 上一拍的场景：走动中的小人从上一格插值到当前格；首帧（null）与跨层切换不插值。 */
+  prevScene?: Scene | null
+  /** 当前拍的进度 0 到 1：0 落在上一格、1 对齐当前格；只在有 Bot 走动时由调用方按 requestAnimationFrame 推进。 */
+  stepProgress?: number
 }
 
 export function drawFloor(input: DrawFloorInput): PixelBuffer {
   const { scene, floorId, atlas, view, background } = input
-  const reducedMotion = input.reducedMotion === true
+  // 减少动态效果或 quiet：恒取首帧，不做格间位移
+  const staticFrames = input.reducedMotion === true || input.quiet === true
+  const animPhase = input.animPhase ?? 0
+  const stepProgress = input.stepProgress ?? 1
+  const prevScene = input.prevScene ?? null
   const layout = scene.layouts.get(floorId)
   const buffer = createBuffer(view.width, view.height, background)
   if (layout === undefined) {
@@ -105,13 +118,13 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
   const sprites: { y: number; x: number; draw: () => void }[] = []
   for (const bot of scene.bots) {
     if (bot.floorId !== floorId || bot.cell === null) continue
-    const origin = spriteOrigin(bot.cell.x, bot.cell.y, cell, frameW, frameH, ox, oy)
+    const origin = botOrigin(bot, prevScene, staticFrames, stepProgress, cell, frameW, frameH, ox, oy)
     if (outsideViewport(origin, frameW, frameH, view)) continue
     const appearance = scene.appearanceOf(bot.botId)
     sprites.push({
-      y: bot.cell.y,
-      x: bot.cell.x,
-      draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, bot.facing, bot.status, bot.moving, scene.tick, reducedMotion, view.scale)
+      y: origin.y,
+      x: origin.x,
+      draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, bot.facing, bot.status, bot.moving, animPhase, staticFrames, view.scale)
     })
   }
   for (const agent of scene.agents) {
@@ -120,14 +133,35 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
     if (outsideViewport(origin, frameW, frameH, view)) continue
     const appearance = scene.agentAppearanceOf(agent.agentId)
     sprites.push({
-      y: agent.cell.y,
-      x: agent.cell.x,
-      draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, agent.facing, agent.status, false, scene.tick, reducedMotion, view.scale)
+      y: origin.y,
+      x: origin.x,
+      // Agent 小人不走动插值，但与 Bot 用同一套取帧规则
+      draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, agent.facing, agent.status, agent.moving, animPhase, staticFrames, view.scale)
     })
   }
+  // 画家序按落点（脚底基线）：走动插值与静态态画到目标格时，落点可能不在当前格
   sprites.sort((a, b) => a.y - b.y || a.x - b.x)
   for (const s of sprites) s.draw()
   return buffer
+}
+
+/**
+ * Bot 的落点：走动中且不处于静态态时加格间偏移（上一格 → 当前格按节拍进度，取整数像素，到达时对齐格坐标）；
+ * 减少动态效果或 quiet 时走动中的 Bot 直接画在目标格（没有目标格取当前格），不逐格移动、不插值
+ * （规格 pixel-office-a11y-minimal 的 reduced-motion 场景：小人直接出现在目标位置）。
+ */
+function botOrigin(bot: SceneBot, prevScene: Scene | null, staticFrames: boolean, progress: number, cell: number, frameW: number, frameH: number, ox: number, oy: number): { x: number; y: number } {
+  if (bot.cell === null || !bot.moving) {
+    return bot.cell === null ? { x: 0, y: 0 } : spriteOrigin(bot.cell.x, bot.cell.y, cell, frameW, frameH, ox, oy)
+  }
+  if (staticFrames) {
+    const at = bot.targetCell ?? bot.cell
+    return spriteOrigin(at.x, at.y, cell, frameW, frameH, ox, oy)
+  }
+  const base = spriteOrigin(bot.cell.x, bot.cell.y, cell, frameW, frameH, ox, oy)
+  const prev = prevScene === null ? null : (prevScene.bots.find((p) => p.botId === bot.botId) ?? null)
+  const offset = stepOffset(prev, bot, progress, cell)
+  return { x: base.x + offset.x, y: base.y + offset.y }
 }
 
 function outsideViewport(origin: { x: number; y: number }, w: number, h: number, view: Viewport): boolean {
@@ -171,11 +205,16 @@ export function firstFrame(atlas: Atlas, anim: string, facing: string): Characte
   return frames[0] ?? null
 }
 
-/** 按动作、朝向与帧序号选帧：reducedMotion 或静止时取首帧，行走时按 tick 轮播。 */
+/** 按动作、朝向与帧序号选帧（帧序号由 frameIndexFor 按动画相位与帧数取模得到）。 */
 export function selectFrame(atlas: Atlas, anim: string, facing: string, index: number): CharacterFrame | null {
   const frames = framesOfAnim(atlas, anim).filter((f) => f.resolvedDir === facing || f.dir === facing)
   if (frames.length === 0) return null
   return frames[Math.abs(index) % frames.length] ?? null
+}
+
+/** 某动作在指定朝向登记的帧数（帧清单）；没登记该朝向为 0。 */
+export function frameCountOf(atlas: Atlas, anim: string, facing: string): number {
+  return framesOfAnim(atlas, anim).filter((f) => f.resolvedDir === facing || f.dir === facing).length
 }
 
 function drawSprite(
@@ -187,12 +226,14 @@ function drawSprite(
   facing: string,
   status: string,
   moving: boolean,
-  tick: number,
-  reducedMotion: boolean,
+  animPhase: number,
+  staticFrames: boolean,
   scale: number
 ): void {
-  const anim = moving && !reducedMotion ? 'walk' : (atlas.derivation.stateAnims[status] ?? 'idle')
-  const frameIndex = moving && !reducedMotion ? tick : 0
+  // 取帧按状态动画（帧清单 stateAnims）与动画相位：走动且非静态态取 walk，其余取状态对应的动作；
+  // 减少动态效果或 quiet 时恒取首帧（error、done 等单帧动作自然恒定）
+  const anim = moving && !staticFrames ? 'walk' : (atlas.derivation.stateAnims[status] ?? 'idle')
+  const frameIndex = frameIndexFor(animPhase, frameCountOf(atlas, anim, facing), staticFrames)
   const frame =
     selectFrame(atlas, anim, facing, frameIndex) ??
     firstFrame(atlas, 'idle', facing) ??

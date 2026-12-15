@@ -3,11 +3,12 @@
 // 断言画面里确实画出了瓦片与小人（不是空缓冲），并锁定可见区域裁剪与整数倍放大。
 // 放在 node 侧（src/main/scene）：它经 testkit 读真实文件；被测对象是 src/renderer/pixel 的纯逻辑，
 // 渲染层自身保持无 node 依赖。
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { buildScene } from './scene'
+import { buildScene, parsePreviousScene, type Scene } from './scene'
 import { envelopeValue, fixturePath, loadAtlas, loadSceneSpec } from './testkit'
 import { blitRect, chooseScale, createBuffer } from '../../renderer/pixel/blit'
-import { drawFloor, firstFrame, resolvePart } from '../../renderer/pixel/draw-floor'
+import { type DrawFloorInput, drawFloor, firstFrame, frameCountOf, resolvePart } from '../../renderer/pixel/draw-floor'
 
 const OPAQUE = { r: 10, g: 20, b: 30, a: 255 }
 const RED = { r: 255, g: 0, b: 0, a: 255 }
@@ -129,6 +130,107 @@ describe('draw-floor > 用真实图集画楼层', () => {
     const needsProp = slots.find((s) => s.requires?.prop === true)
     if (needsProp !== undefined && appearance.prop === null) {
       expect(resolvePart(needsProp, 'down', appearance)).toBeNull()
+    }
+  })
+})
+
+describe('draw-floor > 动画时钟：按动画相位取帧与格间位移（electron-office-animation-clock）', () => {
+  const atlas = loadAtlas()
+  const spec = loadSceneSpec()
+
+  function diff(a: ReturnType<typeof createBuffer>, b: ReturnType<typeof createBuffer>): number {
+    expect(a.width).toBe(b.width)
+    expect(a.height).toBe(b.height)
+    let n = 0
+    for (let i = 0; i < a.data.length; i += 4) {
+      if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2] || a.data[i + 3] !== b.data[i + 3]) n++
+    }
+    return n
+  }
+
+  /** 把场景里某个小人换成给定记录（其余成员与方法原样保留），用来构造「上一拍」或「目标格」的对照画面。 */
+  function withBot(scene: Scene, botId: string, patch: Record<string, unknown>): Scene {
+    return { ...scene, bots: scene.bots.map((b) => (b.botId === botId ? ({ ...b, ...patch } as typeof b) : b)) }
+  }
+
+  it('同一 Bot 在动画相位 0 与 1 的画面不同、quiet 下相同：状态帧按动画相位轮播，静态态恒为首帧', () => {
+    const scene = buildScene(spec, atlas, envelopeValue(fixturePath('simple-packing', 'state')), envelopeValue(fixturePath('simple-packing', 'live')), null, 0)
+    const layout = [...scene.layouts.values()][0]
+    const floorId = layout.floorId
+    const draw = (over: Partial<DrawFloorInput>): ReturnType<typeof createBuffer> =>
+      drawFloor({ scene, floorId, atlas, view: { width: layout.width * 16, height: layout.height * 16, scrollX: 0, scrollY: 0, scale: 1 }, background: CLEAR, ...over })
+    // 画面里确有处于多帧状态动画（帧清单 stateAnims 对应动作的帧数大于 1）的小人，否则下面的「不同」无从成立
+    const multiFrame = scene.bots.filter((b) => {
+      const anim = atlas.derivation.stateAnims[b.status]
+      return b.floorId === floorId && anim !== undefined && frameCountOf(atlas, anim, b.facing) > 1
+    })
+    expect(multiFrame.length).toBeGreaterThan(0)
+    const phase0 = draw({ animPhase: 0 })
+    const phase1 = draw({ animPhase: 1 })
+    expect(diff(phase0, phase1)).toBeGreaterThan(0)
+    // quiet（团队偏好 motion 为 quiet）与 reducedMotion：两个相位画面相同，恒为首帧
+    const quiet0 = draw({ animPhase: 0, quiet: true })
+    const quiet1 = draw({ animPhase: 1, quiet: true })
+    expect(diff(quiet0, quiet1)).toBe(0)
+    expect(diff(draw({ animPhase: 1, reducedMotion: true }), quiet1)).toBe(0)
+  })
+
+  /** 跨层委派夹具在带上一场景时 Bot 逐格走：取一个走动中、上一拍格与当前格不同的小人。 */
+  function walkingScene() {
+    const fixture = 'cross-floor-delegation'
+    const previous = parsePreviousScene(JSON.parse(readFileSync(fixturePath(fixture, 'previous-scene'), 'utf8')))
+    const state = envelopeValue(fixturePath(fixture, 'state'))
+    const live = envelopeValue(fixturePath(fixture, 'live'))
+    let found: { scene: Scene; botId: string; prevCell: { x: number; y: number }; targetCell: { x: number; y: number }; floorId: string } | null = null
+    for (const tick of [1, 2, 3, 4, 5, 6]) {
+      const scene = buildScene(spec, atlas, state, live, previous, tick)
+      for (const bot of scene.bots) {
+        const before = previous?.bots.find((p) => p.botId === bot.botId)?.cell
+        if (bot.moving && bot.cell !== null && bot.targetCell !== null && before !== undefined && before !== null && (before.x !== bot.cell.x || before.y !== bot.cell.y)) {
+          found = { scene, botId: bot.botId, prevCell: before, targetCell: bot.targetCell, floorId: bot.floorId }
+          break
+        }
+      }
+      if (found !== null) break
+    }
+    expect(found, '夹具里应有一个走动中且上一拍格与当前格不同的小人').not.toBeNull()
+    return found!
+  }
+
+  it('走动插值的落点在两格之间且到达时对齐格坐标', () => {
+    const { scene, botId, prevCell, floorId } = walkingScene()
+    const layout = scene.layouts.get(floorId) ?? [...scene.layouts.values()][0]
+    const paint = (over: Partial<DrawFloorInput>): ReturnType<typeof createBuffer> =>
+      drawFloor({ scene, floorId: floorId, atlas, view: { width: layout.width * 16, height: layout.height * 16, scrollX: 0, scrollY: 0, scale: 1 }, background: CLEAR, ...over })
+    // 上一拍场景：同一小人在上一格、尚未走动
+    const prevScene = withBot(scene, botId, { cell: prevCell, moving: false })
+    const start = paint({ prevScene, stepProgress: 0 })
+    const middle = paint({ prevScene, stepProgress: 0.5 })
+    const arrive = paint({ prevScene, stepProgress: 1 })
+    // 起点、中点、终点两两不同：中点的落点在两格之间
+    expect(diff(start, arrive)).toBeGreaterThan(0)
+    expect(diff(start, middle)).toBeGreaterThan(0)
+    expect(diff(middle, arrive)).toBeGreaterThan(0)
+    // 到达时对齐格坐标：进度 1 与没有上一拍（首帧不插值）的画面逐像素相同
+    expect(diff(arrive, paint({ prevScene: null }))).toBe(0)
+    expect(diff(arrive, paint({ prevScene: null, stepProgress: 0 }))).toBe(0)
+    // 跨层切换不插值：上一拍的楼层不同时偏移为 0
+    expect(diff(paint({ prevScene: { ...prevScene, bots: prevScene.bots.map((b) => (b.botId === botId ? { ...b, floorId: 'other-floor' } : b)) }, stepProgress: 0 }), arrive)).toBe(0)
+  })
+
+  it('quiet 或 reducedMotion 下走动中的 Bot 画在目标格（不逐格移动、不插值）', () => {
+    const { scene, botId, targetCell, floorId } = walkingScene()
+    const layout = scene.layouts.get(floorId) ?? [...scene.layouts.values()][0]
+    const paint = (s: Scene, over: Partial<DrawFloorInput>): ReturnType<typeof createBuffer> =>
+      drawFloor({ scene: s, floorId, atlas, view: { width: layout.width * 16, height: layout.height * 16, scrollX: 0, scrollY: 0, scale: 1 }, background: CLEAR, ...over })
+    // 对照：同一小人作为静态小人直接站在目标格
+    const standing = withBot(scene, botId, { cell: targetCell, moving: false })
+    const expected = paint(standing, {})
+    const prevScene = withBot(scene, botId, { cell: scene.bots.find((b) => b.botId === botId)?.cell, moving: false })
+    for (const flag of [{ quiet: true }, { reducedMotion: true }]) {
+      // 无论节拍进度与上一拍场景如何，静态态下都直接画在目标格
+      expect(diff(paint(scene, { ...flag, prevScene, stepProgress: 0 }), expected)).toBe(0)
+      expect(diff(paint(scene, { ...flag, prevScene, stepProgress: 0.5 }), expected)).toBe(0)
     }
   })
 })
