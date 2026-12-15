@@ -18,7 +18,7 @@ import {
   type Rgba
 } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
-import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, cellKind } from '../../main/scene/layout'
+import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, cellKind, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
 import { type Scene, type SceneBot } from '../../main/scene/scene'
 import { frameIndexFor, stepOffset } from './animation-clock'
 import { blitRect, createBuffer, type PixelBuffer } from './blit'
@@ -34,6 +34,88 @@ const CELL_TILE: Record<number, string | null> = {
   [CELL_CORRIDOR]: 'corridor',
   [CELL_OPEN_FLOOR]: 'floor',
   0: null
+}
+
+/**
+ * 家具摆放表（electron-office-scene-furniture，design 决策 furniture-placement-table、furniture-open-area）。
+ * 数组顺序即保留优先级（从高到低）：逐项把候选目标格分配给家具，越出房间内部、压到门格或已被更高优先级家具占用的项省略，
+ * 所以放不下时按 白板 → 显示器与工位桌 → 便签墙 → 目标条 → 沙发 → 绿植 的顺序省略。
+ * 同一项的 tiles 在同一格依次叠画（工位：先工位桌 desk 后显示器 monitor），共用一次占位检查。
+ * 家具是纯装饰层：只读已产出的布局，不改场景、工位格、访客位与可走性，摆放计算不读视口。
+ */
+interface FurnitureRule {
+  readonly id: string
+  /** 在同一目标格依次叠画的瓦片 id。 */
+  readonly tiles: readonly string[]
+  /** 候选目标格（楼层格坐标）。 */
+  readonly targets: (room: RoomBox) => readonly { x: number; y: number }[]
+}
+
+const ROOM_FURNITURE_RULES: readonly FurnitureRule[] = [
+  // 绿植：房间内部右下
+  { id: 'plant', tiles: ['plant'], targets: (room) => [{ x: room.interior.x + room.interior.width - 1, y: room.interior.y + room.interior.height - 1 }] },
+  // 沙发：房间内部左下
+  { id: 'sofa', tiles: ['sofa'], targets: (room) => [{ x: room.interior.x, y: room.interior.y + room.interior.height - 1 }] },
+  // 目标条：门同列的内部顶行
+  { id: 'goal-bar', tiles: ['goal-bar'], targets: (room) => [{ x: room.door.x, y: room.interior.y }] },
+  // 便签墙：房间内部右上
+  { id: 'sticky-wall', tiles: ['sticky-wall'], targets: (room) => [{ x: room.interior.x + room.interior.width - 1, y: room.interior.y }] },
+  // 工位桌与显示器：每个工位格正上方一格，先桌后显示器
+  { id: 'seat-desk', tiles: ['desk', 'monitor'], targets: (room) => room.seats.map((seat) => ({ x: seat.x, y: seat.y - 1 })) },
+  // 白板：房间内部左上
+  { id: 'whiteboard', tiles: ['whiteboard'], targets: (room) => [{ x: room.interior.x, y: room.interior.y }] }
+]
+
+/** 开放工位区座位上方的工位桌与显示器（同一格先桌后显示器）。 */
+const OPEN_SEAT_TILES: readonly string[] = ['desk', 'monitor']
+
+/** 一件落定的家具：目标格与在该格依次叠画的瓦片 id。 */
+export interface PlacedFurniture {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  readonly tiles: readonly string[]
+}
+
+function inRect(x: number, y: number, rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): boolean {
+  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+}
+
+/** 按 ROOM_FURNITURE_RULES 分配一间房的家具：目标格须在房间内部且不是门格，已被更高优先级家具占用的省略。 */
+export function placeRoomFurniture(room: RoomBox): PlacedFurniture[] {
+  const occupied = new Set<string>()
+  const placed: PlacedFurniture[] = []
+  for (const rule of ROOM_FURNITURE_RULES) {
+    for (const target of rule.targets(room)) {
+      if (!inRect(target.x, target.y, room.interior)) continue
+      if (target.x === room.door.x && target.y === room.door.y) continue
+      const key = `${target.x},${target.y}`
+      if (occupied.has(key)) continue
+      occupied.add(key)
+      placed.push({ id: rule.id, x: target.x, y: target.y, tiles: rule.tiles })
+    }
+  }
+  return placed
+}
+
+/** 开放工位区的家具：每个开放区座位正上方一格的工位桌与显示器，目标格须落在开放区内；不画房间专属家具。 */
+export function placeOpenAreaFurniture(layout: FloorLayout): PlacedFurniture[] {
+  const area = layout.openArea
+  if (area === null) return []
+  const occupied = new Set<string>()
+  const placed: PlacedFurniture[] = []
+  for (let index = 0; index < layout.openSeatCount; index++) {
+    const seat = openAreaSeat(layout, index)
+    if (seat === null) continue
+    const x = seat.x
+    const y = seat.y - 1
+    if (!inRect(x, y, area)) continue
+    const key = `${x},${y}`
+    if (occupied.has(key)) continue
+    occupied.add(key)
+    placed.push({ id: 'open-seat-desk', x, y, tiles: OPEN_SEAT_TILES })
+  }
+  return placed
 }
 
 export interface Viewport {
@@ -84,6 +166,22 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
   const ox = -view.scrollX
   const oy = -view.scrollY
   const tilePalette = atlas.palette.map((p) => p.rgba)
+  // 把一块瓦片图像画到楼层格 (gx, gy)：家具层与瓦片层共用
+  const paintTile = (image: AtlasImage, gx: number, gy: number): void => {
+    blitRect(buffer, {
+      source: readImageIndices(atlas, image),
+      sourceWidth: image.width,
+      sourceHeight: image.height,
+      sourceX: 0,
+      sourceY: 0,
+      width: image.width,
+      height: image.height,
+      destX: ox + gx * cell,
+      destY: oy + gy * cell,
+      scale: view.scale,
+      palette: tilePalette
+    })
+  }
 
   // 1. 瓦片层：整行整列落在视口外的跳过
   for (let gy = 0; gy < layout.height; gy++) {
@@ -96,23 +194,28 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
       if (tileId === null || tileId === undefined) continue
       const image = tileImage(atlas, tileId)
       if (image === null) continue
-      blitRect(buffer, {
-        source: readImageIndices(atlas, image),
-        sourceWidth: image.width,
-        sourceHeight: image.height,
-        sourceX: 0,
-        sourceY: 0,
-        width: image.width,
-        height: image.height,
-        destX: px,
-        destY: py,
-        scale: view.scale,
-        palette: tilePalette
-      })
+      paintTile(image, gx, gy)
     }
   }
 
-  // 2. 小人层：格 y 升序（画家序：下方的盖住上方的），同 y 按 x 升序
+  // 2. 家具层：瓦片之上、小人之下（electron-office-scene-furniture）。摆放只读布局；
+  //    视口只用来跳过整格落在视口外的项（blitRect 自身也会裁剪），摆放计算不读视口。
+  const furniture: PlacedFurniture[] = []
+  for (const room of layout.rooms) furniture.push(...placeRoomFurniture(room))
+  furniture.push(...placeOpenAreaFurniture(layout))
+  for (const item of furniture) {
+    const px = ox + item.x * cell
+    const py = oy + item.y * cell
+    if (px >= view.width || py >= view.height || px + cell <= 0 || py + cell <= 0) continue
+    for (const tileId of item.tiles) {
+      const image = tileImage(atlas, tileId)
+      // 图集缺该瓦片时跳过这一件，不报错，其余家具照常
+      if (image === null) continue
+      paintTile(image, item.x, item.y)
+    }
+  }
+
+  // 3. 小人层：格 y 升序（画家序：下方的盖住上方的），同 y 按 x 升序
   const frameW = atlas.characterFrame.width * view.scale
   const frameH = atlas.characterFrame.height * view.scale
   const sprites: { y: number; x: number; draw: () => void }[] = []
