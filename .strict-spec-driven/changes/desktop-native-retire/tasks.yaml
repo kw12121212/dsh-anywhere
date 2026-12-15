@@ -37,7 +37,7 @@ sections:
         验证：把下方 command 原样存成脚本执行。它断言文件里没有任何 macos/ 或 windows/ 路径、不再出现「四端」、来源条目恰两条（platform: ' 恰出现 2 次），然后跑该测试文件要求退出 0 且恰 4 条用例全部通过。
         【方案期实跑】bash -n EXIT=0，零分号。改前原样实跑：退出 1、零输出——停在首个断言（文件里 6 行含 macos/ 或 windows/）。在 worktree 里按上述两点临时改写后原样实跑：退出 0，标记依次为 S3_NO_NATIVE_SOURCE、S3_WORDING_TWO_ENDS、S3_TWO_PLATFORMS、S3_VITEST_EXIT=0、S3_FOUR_CASES_PASSED（Test Files 1 passed、Tests 4 passed）。实跑后用 git checkout 精确复原并与备份逐字节比对一致，树干净。
         连带说明：本文件与 t2 的 diagfix readRepoBaselines 是同一组基线来源的两处消费者，必须都改；任一处漏改，删除原生目录后完整回归都会变红（diagfix 报「基线文件读取失败」，本文件在读文件时就抛 ENOENT）。
-      status: pending
+      status: complete
       command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-desktop-native-retire && mkdir -p /tmp/dnr-impl && test "$(grep -cE ''macos/|windows/'' scripts/dsbot-baseline-consistency.test.mts)" = 0 && echo S3_NO_NATIVE_SOURCE && test "$(grep -c ''四端'' scripts/dsbot-baseline-consistency.test.mts)" = 0 && echo S3_WORDING_TWO_ENDS && grep -c "platform: ''" scripts/dsbot-baseline-consistency.test.mts | grep -qx 2 && echo S3_TWO_PLATFORMS && npx vitest run scripts/dsbot-baseline-consistency.test.mts > /tmp/dnr-impl/t3-vitest.log 2>&1 && echo S3_VITEST_EXIT=0 && grep -E ''^ +Tests +4 passed \(4\)'' /tmp/dnr-impl/t3-vitest.log > /dev/null && echo S3_FOUR_CASES_PASSED'
     t4-release-step-machine:
       text: |-
