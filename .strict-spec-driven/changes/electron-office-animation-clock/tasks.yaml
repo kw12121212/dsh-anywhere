@@ -1,0 +1,58 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-animation-clock
+sections:
+  Implementation:
+    docs-animation-clock-wording:
+      text: |-
+        文档先行（design 决策 docs-first）。
+        ① docs/pixel-office-design.md 的 §8「渲染与性能」：把现有一行「事件驱动重绘：仅在有动画或数据变化时重绘；空闲不耗电。」改写为新口径——数据变化或动画需要推进时才重绘；页面可见期间常驻低频动画时钟（150 毫秒一拍）驱动状态帧轮播与格间位移；没有任何可见动画需要推进时不重绘；不可见即不耗电。把现有一行「系统开启「减少动态效果」时停掉行走、气泡跳动与镜头推近动画。」扩写为：系统开启减少动态效果、或团队偏好 motion 为 quiet 时不播放帧轮播与格间位移，状态以首帧静态呈现，但场景 tick 照常推进、场景状态照常切换（依据场景规格 states-reduced-motion 的 affectsScene=false）。§8 其余各条原样保留（含「窗口不可见 / App 在后台时暂停动画与重绘。」）。§8 之外不改。
+        ② docs/pixel-office-must-disposition.md：在「汇总」节之后、windows-app 节之前新增小节「pixel-office 新增需求登记」，一句维护说明（像素办公室自身新增的 MUST 先在此登记再实现，行为要求以规格 pixel-office 为准）与一张四列表（需求 id、标题、承接变更、说明），落一行：pixel-office-animation-clock，标题「常驻低频动画时钟：状态帧轮播、格间平滑位移与完成打勾消退」，承接变更 electron-office-animation-clock，说明写明 Android 像素办公室的能力缺口由里程碑 android-pixel-parity 对齐。汇总表的数字不动（它统计的是三份经典界面规格）。其它章节不改。
+        本任务结束时改动只应是这两个文档与变更目录。
+        实跑证据（基点 ab882e9，即 dev）：本命令改前退出 1、零输出，首个失败子句是查「不可见即不耗电」（文档现有「空闲不耗电」1 处，新口径各短语 0 处，保留行 1 处）；范围门用反例验过判别力：白名单 0，加入 README、PixelShell.test.tsx.extra、animation-clock.tsx、别的变更目录、scene.ts 各数出 1。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && mkdir -p /tmp/dnr-anim && grep -qF '不可见即不耗电' docs/pixel-office-design.md && test "$(grep -cF '空闲不耗电' docs/pixel-office-design.md)" = 0 && grep -qF '动画时钟' docs/pixel-office-design.md && grep -qF 'motion 为 quiet' docs/pixel-office-design.md && grep -qF '场景状态照常切换' docs/pixel-office-design.md && grep -qF '窗口不可见 / App 在后台时暂停动画与重绘。' docs/pixel-office-design.md && echo S1_DESIGN_SECTION8 && grep -qF 'pixel-office 新增需求登记' docs/pixel-office-must-disposition.md && grep -cE '^\| .pixel-office-animation-clock. \|' docs/pixel-office-must-disposition.md > /tmp/dnr-anim/t1-disposition-rows.txt && test "$(cat /tmp/dnr-anim/t1-disposition-rows.txt)" = 1 && echo S1_DISPOSITION_ROW && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md)$|^\.strict-spec-driven/changes/electron-office-animation-clock/' | wc -l)" = 0 && echo S1_SCOPE_OK
+    animation-clock-pure-logic:
+      text: |-
+        新增 src/renderer/pixel/animation-clock.ts（纯逻辑、可注入，风格同 scheduler.ts，渲染层保持无 node 依赖），导出四个函数：
+        createAnimationClock(env, onBeat)：env 注入 setTimer、clearTimer、now、isVisible；页面可见时每 150 毫秒给出一拍，不可见时不排定时器，恢复可见补一拍。
+        needsSceneTick(scene, doneTicks)：有 Bot 在走动，或某 Bot 的 doneSeen 里存在当前 tick 减首次观察 tick 小于 doneTicks 的委派时为真；四种输入都要有用例：有走动、完成态未满、完成态已满、两者皆无。
+        frameIndexFor(animTick, frameCount)：按帧数取模。
+        stepOffset(from, to, progress, cellPx)：上一格到当前格的整数像素偏移；两格楼层不同或任一为空时偏移为 0。
+        draw-floor.ts：取帧不再以 moving 决定帧序号，改为按状态动画（帧清单 stateAnims）与动画相位取帧，reducedMotion 或 quiet 时恒取首帧（error、done 等单帧动作自然恒定）；drawFloor 增加上一拍场景、动画相位与 quiet 三个输入，走动的 Bot 落点加格间偏移，首帧与跨层切换不插值。
+        不改 src/main/scene 的任何非测试文件，不改 testdata/pixel-office。
+        测试：新增 src/renderer/pixel/animation-clock.test.ts 至少 8 条用例（非行走状态帧序号随时钟轮播、reducedMotion 与 quiet 恒为首帧、隐藏后不再请求帧、无可见动画零请求、needsSceneTick 的四种输入、stepOffset 的对齐与跨层）；src/main/scene/draw-floor.render.test.ts 至少增 1 条用例（真实图集下同一 Bot 在动画相位 0 与 1 的画面不同、quiet 下相同；走动插值的落点在两格之间且到达时对齐格坐标）。
+        变异演练：在 /tmp 的副本上分别把 frameIndexFor 改成恒 0、needsSceneTick 改成恒 false、stepOffset 改成恒 0，各跑一次新测试，把结果写进 /tmp/dnr-anim/t2-mutation.log：每种变异只在有用例变红时输出一行标记 MUT2_RED=函数名，并附 vitest 的 Tests 行；三种都必须有用例变红。仓库文件不受影响。
+        实跑证据（基点 ab882e9）：本命令改前退出 1、零输出，首个失败子句是 animation-clock.ts 不存在；基线 draw-floor.render.test.ts 有 9 条用例（门槛 10），golden.test.ts 18 条、PixelShell.test.tsx 16 条，三者合计 43 passed。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && mkdir -p /tmp/dnr-anim && test -f src/renderer/pixel/animation-clock.ts && test -f src/renderer/pixel/animation-clock.test.ts && echo S2_FILES_PRESENT && grep -qF 'needsSceneTick' src/renderer/pixel/animation-clock.ts && grep -qF 'frameIndexFor' src/renderer/pixel/animation-clock.ts && grep -qF 'stepOffset' src/renderer/pixel/animation-clock.ts && echo S2_EXPORTS_PRESENT && test "$(grep -cE '^[[:space:]]+it\(' src/renderer/pixel/animation-clock.test.ts)" -ge 8 && echo S2_NEW_CASES_AT_LEAST_8 && test "$(grep -cE '^[[:space:]]+it\(' src/main/scene/draw-floor.render.test.ts)" -ge 10 && echo S2_RENDER_CASES_GROWN && npx vitest run src/renderer/pixel/animation-clock.test.ts src/main/scene/draw-floor.render.test.ts src/main/scene/golden.test.ts > /tmp/dnr-anim/t2-tests.log 2>&1 && grep -E '^ +Tests +[0-9]+ passed' /tmp/dnr-anim/t2-tests.log > /dev/null && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-anim/t2-tests.log)" = 0 && echo S2_TESTS_PASS && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main/scene testdata/pixel-office | wc -l)" = 0 && echo S2_SCENE_CORE_AND_GOLDEN_UNTOUCHED && grep -qF 'MUT2_RED=frameIndexFor' /tmp/dnr-anim/t2-mutation.log && grep -qF 'MUT2_RED=needsSceneTick' /tmp/dnr-anim/t2-mutation.log && grep -qF 'MUT2_RED=stepOffset' /tmp/dnr-anim/t2-mutation.log && echo S2_MUTATION_RED
+    pixel-shell-clock-wiring:
+      text: |-
+        PixelShell.tsx 接线：
+        ① 用 createAnimationClock 替换只在 hasWalkingBots 为真时跑的 setInterval；每拍先用 needsSceneTick 判断是否把场景 tick 加一并重建场景，再判断画面里是否有可见动画需要推进（有走动的 Bot，或有处于多帧状态动画的 Bot，且当前在楼层视图或房间内部），有才把动画相位加一并经既有重绘调度器请求一帧；缩略总览（画布未挂载）不推进。
+        ② 删掉减少动态效果下传空上一场景与 tick 0 的写法（buildScene(spec, atlas, team ?? {}, live, null, 0)），场景 tick 的推进条件在减少动态效果与 quiet 下不变。
+        ③ reducedMotion 改为 state 并监听 matchMedia 的 change，变化即时生效，组件卸载时移除监听；团队偏好读 team.prefs.motion，取值为 quiet 时与减少动态效果同口径。
+        ④ 走动的 Bot 在一拍之内按 requestAnimationFrame 的进度插值重绘（位移取整数像素），没有 Bot 走动时不产生逐帧请求。
+        ⑤ 窗口隐藏或最小化时时钟停止、调度器作废排队帧，恢复可见补画一帧（沿用 scheduler 的 pause 与 resume）。不改 scheduler.ts 的对外接口。
+        测试 PixelShell.test.tsx 增至少 5 条用例，用例名含这些关键词之一：帧轮播、恒为首帧、不再请求帧、完成打勾、格间。用假定时器推进：非行走状态下重建与重绘随节拍发生；reducedMotion 与 motion 为 quiet 时取帧恒为首帧且完成态仍会结束；隐藏后不再请求帧；无可见动画时零请求；走动时格间偏移介于两格之间。
+        实跑证据（基点 ab882e9）：本命令改前退出 1、零输出，首个失败子句是新用例计数 0（基线 PixelShell.test.tsx 共 16 条，无匹配关键词的用例）；基线 PixelShell.tsx 里 quiet、doneTicks、animation-clock 均 0 处，待删的冻结写法 1 处。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && test "$(grep -cE "^[[:space:]]+it\(.*(帧轮播|恒为首帧|不再请求帧|完成打勾|格间)" src/renderer/pixel/PixelShell.test.tsx)" -ge 5 && echo S3_NEW_CASES_AT_LEAST_5 && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-anim/t3-shell.log 2>&1 && grep -E '^ +Tests +[0-9]+ passed' /tmp/dnr-anim/t3-shell.log > /dev/null && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-anim/t3-shell.log)" = 0 && echo S3_SHELL_TESTS_PASS && npm run typecheck > /tmp/dnr-anim/t3-typecheck.log 2>&1 && echo S3_TYPECHECK_EXIT=0 && grep -qF 'prefers-reduced-motion' src/renderer/pixel/PixelShell.tsx && grep -qF 'animation-clock' src/renderer/pixel/PixelShell.tsx && grep -qF 'quiet' src/renderer/pixel/PixelShell.tsx && grep -qF 'doneTicks' src/renderer/pixel/PixelShell.tsx && test "$(grep -cF 'buildScene(spec, atlas, team ?? {}, live, null, 0)' src/renderer/pixel/PixelShell.tsx)" = 0 && echo S3_WIRING_PRESENT
+  Testing:
+    e2e-done-check-fades:
+      text: |-
+        e2e/pixel-office.spec.ts 增至少 2 条用例，用例名以「动画时钟」开头以便用 -g 选中：
+        ① 完成打勾消退：fake-dsh 推送一个带 done 委派的 Bot（此时没有 Bot 在走动），进入楼层视图，读 floor-canvas 的像素确认打勾出现；等待超过 doneTicks 个节拍（每拍 150 毫秒）后再读，确认打勾消失。断言写在同一小人头顶区域的像素差异上，不写绝对坐标。
+        ② 减少动态效果：用 emulateMedia 把 prefers-reduced-motion 设为 reduce，同样的 done 委派下确认打勾仍会在 doneTicks 个节拍后消失，且画面不随节拍变化（相隔数拍的两次读取相同）。
+        需要时在 e2e/fake-dsh.ts 增加推送 done 委派的最小支持（只增不改既有路由行为）。既有用例「Canvas 位图直写：关闭插值且缩放为整数倍」必须继续通过。
+        端到端偶发瞬态按既定口径：首轮不过重跑一次再判，仍不过才算失败。
+        实跑证据（基点 ab882e9）：本命令改前退出 1、零输出，首个失败子句是用例计数 0（基线 e2e/pixel-office.spec.ts 无名称含「动画时钟」的用例）；单独实跑 playwright 带 -g 动画时钟 因无匹配用例退出 1。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && test "$(grep -cE "^[[:space:]]+test\(.*动画时钟" e2e/pixel-office.spec.ts)" -ge 2 && echo S4_E2E_CASES_AT_LEAST_2 && xvfb-run -a npx playwright test e2e/pixel-office.spec.ts -g '动画时钟' > /tmp/dnr-anim/t4-e2e.log 2>&1 && grep -E '^ +[0-9]+ passed' /tmp/dnr-anim/t4-e2e.log > /dev/null && test "$(grep -cE '^ +[0-9]+ (failed|flaky)' /tmp/dnr-anim/t4-e2e.log)" = 0 && echo S4_E2E_PASS
+  Verification:
+    final-regression-and-gates:
+      text: 本命令在基点 ab882e9 上实跑：回归 EXIT=0（12:41:05–12:44:05），守卫、范围门、android 与 pixel.ts 与 lockfile 零改动、场景纯逻辑与 golden 未动四道门通过；最后一道「树干净」当时未过，原因是变更目录的制品尚未提交（命令本身无误）。最终门不要求改前红。回归日志取数口径：vitest 的 Test Files 与 Tests 行、e2e 的 passed 行、Android core 的 BUILD SUCCESSFUL 与 XML 的 tests 数、Go 的 ok 行。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && mkdir -p /tmp/dnr-anim && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-anim/t5-cmd.txt && test "$(wc -c < /tmp/dnr-anim/t5-cmd.txt)" = 485 && xvfb-run -a bash -c "$(cat /tmp/dnr-anim/t5-cmd.txt)" > /tmp/dnr-anim/t5-regression.log 2>&1 && echo S5_REGRESSION_EXIT=0 && node scripts/native-retirement.mts > /tmp/dnr-anim/t5-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-anim/t5-guard.out && echo S5_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md|src/renderer/pixel/animation-clock\.ts|src/renderer/pixel/animation-clock\.test\.ts|src/renderer/pixel/draw-floor\.ts|src/main/scene/draw-floor\.render\.test\.ts|src/renderer/pixel/PixelShell\.tsx|src/renderer/pixel/PixelShell\.test\.tsx|e2e/pixel-office\.spec\.ts|e2e/fake-dsh\.ts)$|^\.strict-spec-driven/changes/electron-office-animation-clock/' | wc -l)" = 0 && echo S5_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android/ src/preload/pixel.ts package-lock.json | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard -- android/ | wc -l)" = 0 && echo S5_ANDROID_PIXEL_LOCKFILE_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main/scene testdata/pixel-office | grep -v '^src/main/scene/draw-floor\.render\.test\.ts$' | wc -l)" = 0 && echo S5_SCENE_CORE_AND_GOLDEN_UNTOUCHED && test -z "$(git status --porcelain)" && echo S5_CLEAN_TREE_OK
