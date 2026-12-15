@@ -3,7 +3,12 @@ schema_version: 1
 artifact_type: question_list
 schema_file: templates/strict-spec-driven/schemas/question-list.yaml
 change: electron-office-pixel-font
-open: []
+open:
+  - id: font-size-high-dpi
+    question: 像素字体正文的字号在高 DPI 屏上应保持固定 12 设备像素，还是随设备像素比放大到 12 的整数倍以维持视觉大小？
+    context: 铁匠实现评审判查：roadmap 只写「字号只取 12 的整数倍，并按设备像素比换算 CSS 字号使设备像素是 12 的整数倍」，我在 requirement-interpretation 里把它落成「正文 1 倍（12 设备像素）、标题 2 倍（24 设备像素）」。现状 CSS 字号 = 12/dpr：DPR 2 时正文 6 CSS px（物理仍是 12 设备像素），高 DPI 屏与 Windows 200% 缩放下字只有正常的一半大；代码严格按 YAML 实现，代码层无阻塞。需老板拍板：A 保持现状（任何 DPR 下最清晰，代价是高 DPI 屏字小，不改代码与 YAML 口径）；B 倍数随 DPR 取整 N=max(1, round(dpr))，字号取 12N 设备像素（DPR 1/1.25/1.5/2 对应 12/9.6/16/12 CSS px，看着大致稳定且仍是 12 整数倍，改动 font-scale.ts 一行、单测与 e2e 期望、delta spec 与场景表述走 modify、重出 8 张证据图并重跑 t5；代价 DPR 1.5 下字比 1 大、1.25 下仍偏小）。建议 B，但由老板决定。
+    status: open
+    kind: requirement
 resolved:
   - id: requirement-problem
     question: 像素页当前的字体现状是什么，为什么需要把像素字体入库并接入？
