@@ -224,7 +224,7 @@ button {
   flex-direction: column;
   gap: 0.2rem;
   min-width: 9rem;
-  padding: 0.6rem;
+  padding: 0.6rem 0.75rem;
   background: #15182a;
   border: 1px solid #3a3d4a;
   color: inherit;
