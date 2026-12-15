@@ -49,5 +49,5 @@ sections:
       command: xvfb-run -a strict-spec-cli evidence-run android-reconnect-deadends
     strict-verify:
       text: strict-spec-cli verify android-reconnect-deadends，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON。（提议期 verify 只应有 10 条 pending 任务的生命周期诊断，属预期。）
-      status: pending
+      status: complete
       command: (set -o pipefail; strict-spec-cli verify android-reconnect-deadends | grep -q '"valid":true')
