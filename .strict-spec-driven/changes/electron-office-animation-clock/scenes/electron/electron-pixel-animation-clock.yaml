@@ -21,7 +21,7 @@ operations:
         trigger: 系统开启减少动态效果，或团队偏好 motion 为 quiet
         steps:
           static-frames:
-            action: 状态动画恒为首帧、小人直接对齐格坐标不做位移，走动与完成态照常按节拍推进并结束
+            action: 状态动画恒为首帧，走动的小人直接出现在目标位置、不逐格移动；走动与完成态照常按节拍推进并结束
             covered_by:
               - spec_id: pixel-office
                 requirement_id: pixel-office-a11y-minimal

@@ -7,7 +7,7 @@ operations:
   ADDED:
     pixel-office-animation-clock:
       strength: MUST
-      statement: 像素办公室的场景画面在页面可见期间由常驻低频动画时钟驱动：待机、工作、举手的状态动画按帧清单登记的帧数逐拍轮播，走路的小人在格间按节拍进度平滑位移、每个节拍到达时对齐格坐标；完成打勾在场景规格 states-done 的 doneTicks 个节拍后消失；没有任何可见动画需要推进时不重绘，窗口隐藏或最小化时停止并作废排队中的帧，恢复可见后补画一帧。系统开启减少动态效果或团队偏好 motion 为 quiet 时不播放帧轮播与格间位移，状态以首帧静态呈现并照常切换。
+      statement: 像素办公室的场景画面在页面可见期间由常驻低频动画时钟驱动：待机、工作、举手的状态动画按帧清单登记的帧数逐拍轮播，走路的小人在格间按节拍进度平滑位移、每个节拍到达时对齐格坐标；完成打勾在场景规格 states-done 的 doneTicks 个节拍后消失；没有任何可见动画需要推进时不重绘，窗口隐藏或最小化时停止并作废排队中的帧，恢复可见后补画一帧。系统开启减少动态效果或团队偏好 motion 为 quiet 时不播放帧轮播与格间位移，状态以首帧静态呈现，走动中的小人直接出现在目标位置，走动与完成态照常按节拍推进并结束。
       scenarios:
         frames-rotate-while-visible:
           - GIVEN: 页面可见，楼层视图里有处于待机、工作或举手状态的 Bot，系统未开启减少动态效果且团队偏好 motion 不为 quiet
@@ -28,7 +28,7 @@ operations:
         reduced-motion-or-quiet-static:
           - GIVEN: 系统开启减少动态效果，或团队偏好 motion 为 quiet
           - WHEN: 有 Bot 在走动，也有委派完成
-          - THEN: 状态动画恒为首帧、小人直接对齐格坐标不做位移；走动照常到达目标房间，完成打勾照常在 doneTicks 个节拍后消失
+          - THEN: 状态动画恒为首帧，走动的小人直接出现在目标位置、不逐格移动；委派完成后完成打勾仍在 doneTicks 个节拍后消失
         no-animation-no-repaint:
           - GIVEN: 页面可见，画面里没有走动的 Bot，也没有多帧的状态动画
           - WHEN: 时间经过

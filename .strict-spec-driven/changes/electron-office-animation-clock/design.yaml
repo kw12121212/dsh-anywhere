@@ -10,8 +10,8 @@ decisions:
     decision: 场景 tick 与动画相位分离：tick 只在「有 Bot 在走动，或有完成态未满 doneTicks 个节拍」时每拍加一并重建场景；动画相位每拍加一只用于取帧，画面里没有走动的 Bot 也没有多帧状态时不推进、不请求重绘。
     rationale: 场景规格 model-tick 规定 tick 是从 initialTick 起单调递增的整数、一 tick 内每个小人最多移动一格，states-done 以 tick 差判定完成态；tick 只按需推进保住了 golden 与夹具的输入语义，也满足 intake animation-clock-rate 拍板的「没有任何可见动画需要推进时不重绘」。
   tick-advances-under-reduced-motion:
-    decision: 减少动态效果与 motion 为 quiet 时不冻结场景 tick：推进条件与正常态相同，只是不播帧轮播、不做格间插值、恒取首帧。现状 PixelShell.tsx 在减少动态效果下传 tick 0 与空的上一场景，本变更改掉。
-    rationale: 场景规格 states-reduced-motion 写明 affectsScene=false（行走动画停掉只影响表现层，场景状态不变）；里程碑 intake quiet-motion 拍板原文是「状态以静态帧呈现并照常切换状态」；规格 pixel-office-data-driven-walk（MUST）要求被委派后小人走到目标房间并停下。冻结 tick 会让小人永远走不到、完成打勾永不消失，三者都不成立。
+    decision: 减少动态效果与 motion 为 quiet 时不冻结场景 tick：推进条件与正常态相同（走动与完成态都按节拍推进并结束），但渲染层把走动中的 Bot 直接画在目标格（targetCell，没有则取当前格），不做格间位移、不逐格移动；动画相位不推进、恒取首帧。现状 PixelShell.tsx 在减少动态效果下传 tick 0 与空的上一场景，本变更改掉。
+    rationale: 首帧（previous 为 null）的目标房间认委派（states.ts 的 currentRoomId 先看工作目标房间、再看委派），所以现状在减少动态效果下是直接出现在目标位置，符合规格 pixel-office-a11y-minimal 的 reduced-motion 场景（小人直接出现在目标位置）；真正被 tick 0 冻住的是 doneSeen，完成打勾永不消失。完成态要按时结束就必须有上一场景与推进的 tick（场景规格 states-reduced-motion 写明 affectsScene=false）；a11y-minimal 是既有 MUST、里程碑红线不许改，所以位置表现保持直接出现，由渲染层画目标格来实现。
   frames-and-ticks-from-manifest:
     decision: 帧序号按帧清单 stateAnims 与该动作的帧数取模，doneTicks 取自场景规格 states-done；渲染层不硬编码「待机 2 帧、工作 4 帧、举手 2 帧」或 4。
     rationale: 技术标准 pixel-assets 的 pixel-manifest-algorithm-self-contained 与 pixel-scene 的 scene-spec-single-source（均为 MUST）要求各端只读清单与规格登记的取值，不在实现里补常量；场景规格 states-status-anim-map 也规定状态到动作的映射以帧清单为准。
@@ -19,8 +19,8 @@ decisions:
     decision: 节拍沿用 150 毫秒；状态动画每拍换一帧。
     rationale: 里程碑 intake animation-clock-rate 拍板的区间是约 150 到 250 毫秒；取现状值使走动速度不变（仍是 150 毫秒一格），proposal 的 unchanged 有此一条。
   interpolate-in-renderer:
-    decision: 格间插值只在渲染层做：上一格取自渲染层保留的上一拍场景（prevSceneRef 已有）；首帧（没有上一拍）、跨层切换（上一拍的楼层不同）不插值；位移取整数像素，新节拍对齐格坐标。
-    rationale: 场景记录的字段集合由 states-scene-bot-shape 固定为十三项，里程碑红线是不改场景纯逻辑的输出，所以不给 SceneBot 加「上一格」字段；像素风格下取整像素避免亚像素模糊，Canvas 位图直写与整数倍放大（e2e 既有用例）不受影响。
+    decision: 格间插值只在渲染层做：上一格取自渲染层保留的上一拍场景（prevSceneRef 已有）；首帧（没有上一拍）、跨层切换（上一拍的楼层不同）不插值；位移取整数像素，新节拍对齐格坐标。减少动态效果与 quiet 下不插值，走动中的 Bot 直接画在目标格。
+    rationale: 场景记录的字段集合由 states-scene-bot-shape 固定为十三项，里程碑红线是不改场景纯逻辑的输出，所以不给 SceneBot 加「上一格」字段；像素风格下取整像素避免亚像素模糊，Canvas 位图直写与整数倍放大（e2e 既有用例）不受影响；直接画目标格是为了对齐 pixel-office-a11y-minimal 的 reduced-motion 场景。
   walk-interpolates-per-frame:
     decision: 走动期间一拍之内按 requestAnimationFrame 的进度插值重绘；没有 Bot 走动时只在动画相位变化的节拍重绘。
     rationale: 计划变更要求「按节拍进度插值落点」，离散的半格两帧仍是跳变；额外的帧只在有可见位移时产生，窗口隐藏即停，与「不可见即不耗电」不冲突。
