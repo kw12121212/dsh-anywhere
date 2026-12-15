@@ -26,6 +26,7 @@ scope:
     - 记录字体资产体积与 Linux 安装包（AppImage 与 deb）体积变化证据
     - 设计文档 §16 改写字体决定并补修订记录；处置表新增行 pixel-office-pixel-font，注明替代 pixel-office-assets 的 pixel-font 决定
     - 登记 Android 像素办公室能力缺口：Android 像素办公室尚未入库像素字体，也没有按设备像素比换算的整数倍像素字号，由里程碑 android-pixel-parity 对齐；本变更不改 android/
+    - 测试分层：渲染层 src/renderer/pixel/font-scale.test.ts 保持零 node 依赖的纯逻辑测试；涉及 node:fs 与 node:crypto 的字体资产、许可证、fonts.json 与 pixel.css 断言放根 tsconfig 覆盖的 src/main/pixel-font-assets.test.ts
   out:
     - 不做字体子集化，不引入新的依赖或构建工具，不改 package-lock.json（实测 woff2 958664 字节可接受，保留 zh_hans 全量覆盖）
     - 不改 android/、src/preload/pixel.ts、testdata/pixel-office/ 夹具与 expected 快照、src/main/scene 场景纯逻辑与 golden、assets/pixel/generated 既有图集产物
