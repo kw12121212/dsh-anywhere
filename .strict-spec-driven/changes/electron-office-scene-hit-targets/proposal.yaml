@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-scene-hit-targets
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 新增纯逻辑 src/renderer/pixel/scene-hit-targets.ts：按当前镜头帧、视口 CSS/物理尺寸与设备像素比、场景布局/场景/人员/房间对象位置计算 Canvas 上方透明 DOM 热区的 CSS 像素矩形；楼层视图每个房间一个热区（点击进入房间内部）；房间内部每个小人一个热区（打开该 Bot 聊天，有待处理项时打开对应卡片）、白板/便签墙/目标条/成员名牌各一个热区（打开与现有侧栏按钮/成员列表相同的面板或入口）；热区随镜头与场景每帧重算位置。
+    - PixelShell.tsx 在 .pixel-floor__stage 上叠透明可聚焦 DOM 热区按钮：native button、可 Tab 聚焦、经 I18n 的双语可读名称、可见焦点框，Tab 顺序按楼层→房间→小人的空间顺序稳定；悬停时把目标传给 drawFloor 在位图缓冲里给对应房间或小人画高亮框，光标切到像素指针；拖拽超过阈值不触发点击且不改变小人位置，镜头拖拽平移/滚轮缩放仍可用；总览房间列表、房间内成员列表与既有侧栏按钮保留，不扩大 keyboard-scene-traversal-exemption 豁免范围。
+    - draw-floor.ts 增加可选 highlight 输入，在位图缓冲最上层给悬停房间或小人画高亮框，颜色只取 atlas 调色板（tokens.pixel），无新资产；pixel.css 增加热区透明样式、像素指针光标与焦点框样式；i18n.ts 按需补充双语可读名称/悬停提示（English 无未本地化中文）。
+    - 测试与证据：新增 src/renderer/pixel/scene-hit-targets.test.ts（≥4 条纯逻辑坐标/排序测试）；更新 PixelShell.test.tsx（≥45 条，覆盖点房间热区进房、小人热区开聊天/待处理卡、四类对象热区开面板、键盘 Tab 顺序与 Enter、悬停高亮与光标、拖拽不触发点击、既有列表保留）；draw-floor.render.test.ts 补 highlight 像素断言；新增 e2e/pixel-scene-hit-targets.spec.ts（≥3 条：点热区进房间与开四类面板、仅键盘导航、悬停高亮与像素指针、拖动小人后场景快照不变）并在 DSH_HIT_EVIDENCE_AFTER 设置时写入 hit-floor-hover.png、hit-room-objects.png；docs/pixel-office-design.md 补场景可点热区口径与修订 9；docs/pixel-office-must-disposition.md 登记表追加 pixel-office-scene-hit-targets 行（含保留、electron-office-scene-hit-targets 与 android-pixel-parity）；新增规格需求 pixel-office-scene-hit-targets 与场景 electron-pixel-scene-hit-targets。
+    - 登记 Android 能力缺口：Android 像素办公室暂无等同于本变更的可聚焦场景热区、悬停高亮与键盘空间顺序遍历能力，由里程碑 android-pixel-parity 对齐；本变更不改 android/。
+  why:
+    - 现状：Shell.tsx 的 canvas 没有任何点击、悬停、滚轮处理，enterFloor 定义后从未被调用，楼层视图只能从房间按返回到达且里面没法进任何房间；进房间只能靠总览列表、搜索与「需要你」等 DOM 列表；规格 pixel-office-room-objects 原文要求房间内像素场景提供白板、便签墙、目标条与成员名牌四类可点对象，现实现是侧栏按钮条；本变更补齐场景可点、悬停高亮与键盘可达。
+scope:
+  in:
+    - src/renderer/pixel/scene-hit-targets.ts（新增）与 scene-hit-targets.test.ts（新增）：按镜头帧+布局+场景计算房间、小人、白板、便签墙、目标条、成员名牌热区 CSS 像素矩形与空间排序；处理视口裁剪、镜头平移缩放/过渡后重算；不依赖 DOM/node 的纯逻辑。
+    - src/renderer/pixel/PixelShell.tsx 与 PixelShell.test.tsx：在 .pixel-floor__stage 叠透明可聚焦热区按钮（楼层房间热区→enterRoom；房间小人热区→打开聊天/有待处理项时聚焦对应卡片；白板/便签墙/目标条→与现有 open-board/open-todos/open-goal 相同的 setRoomObjectTab；成员名牌→聚焦既有成员列表）；悬停状态传给 drawFloor 画高亮框；像素指针与焦点框样式；把拖拽平移/滚轮缩放事件处理与热区点击阈值协调（拖拽超过阈值不触发导航、不改变小人位置）；保留既有总览房间列表、成员列表与侧栏按钮。
+    - src/renderer/pixel/draw-floor.ts 与 src/main/scene/draw-floor.render.test.ts：新增可选 highlight 输入，按悬停目标在位图缓冲最上层给房间（房间包围盒）或小人（小人当前落点/身体包围框）画高亮框，颜色取自 atlas 调色板、不新增 tokens/资产；补渲染测试断言高亮像素出现与消失且既有 20 条全过。
+    - src/renderer/pixel/pixel.css、src/renderer/pixel/i18n.ts、src/renderer/pixel/ApprovalDock.tsx（及必要时 ApprovalDock.test.tsx）：热区透明按钮样式、像素指针 cursor（data URI 像素箭头 + pointer 回退）、可见焦点框；所有热区可读名称/悬停提示与待处理卡聚焦所需的新双语文案进 i18n.ts；点击有待处理项的小人时聚焦对应待处理卡片。
+    - e2e/pixel-scene-hit-targets.spec.ts（新增）与证据：覆盖点房间热区进入房间、点小人热区打开聊天/待处理卡、点白板/便签墙/目标条/成员名牌打开对应面板或成员列表、仅用键盘 Tab+Enter 完成同样导航与焦点框可见、悬停时位图画高亮框与像素指针、拖动小人后场景快照不变（no-manual-move）；DSH_HIT_EVIDENCE_AFTER 设置时写入 hit-floor-hover.png、hit-room-objects.png 两张证据图；必要时对 e2e/pixel-office.spec.ts 做由画布事件改绑 stage 引起的最小适配（不改验收意图）。
+    - 文档：docs/pixel-office-design.md 补场景可点热区/悬停高亮/像素指针/键盘空间顺序口径与修订 9；docs/pixel-office-must-disposition.md 的「pixel-office 新增需求登记」表追加 pixel-office-scene-hit-targets 行（含保留、electron-office-scene-hit-targets 与 android-pixel-parity 缺口登记）；登记 Android 能力缺口：Android 像素办公室暂无对应可聚焦场景热区/悬停高亮/键盘空间顺序遍历能力，由里程碑 android-pixel-parity 对齐，本变更不改 android/。
+  out:
+    - 不改 android/、src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、scripts、testdata/pixel-office、testdata/design/tokens.json、assets/pixel/generated、assets/pixel/fonts、assets/pixel/fonts.json；src/main/scene 下除 draw-floor.render.test.ts 外零改动（场景纯逻辑、scene-spec 与 golden/expected 快照不动）；不新增 npm 依赖。
+    - 不改规格 pixel-office 既有任何 MUST 原文（只 ADDED 新需求 pixel-office-scene-hit-targets）；不改数据驱动走动逻辑、可走性、工位/访客位、镜头数学、动画时钟、家具层布局与主题/HUD 皮肤；不改聊天/审批的数据逻辑与端点；不扩大 keyboard-scene-traversal-exemption 豁免范围；不做 Android 像素办公室对齐；不碰 main、tag 与发版。
+unchanged_behavior:
+  - 既有总览房间列表、房间内成员列表与侧栏按钮条（open-board/open-todos/open-goal、成员列表）保留且继续可键盘遍历与可读名称；keyboard-scene-traversal-exemption 的豁免范围不扩大，HUD、聊天面板、卡片、列表与场景内其余可点对象照常满足无障碍要求。
+  - 相机拖拽平移、滚轮平移、Ctrl/Meta+滚轮缩放、镜头过渡与减少动态效果/quiet、动画时钟、家具层、主题切换时 Canvas 像素不变、像素字体与 HUD 皮肤等既有行为不变；English 模式无未本地化中文，i18n 扫描与可达性扫描通过。
+  - 场景纯逻辑、scene-spec、golden 与 expected 快照不变；拖动小人绝不改变小人位置与场景快照（pixel-office-data-driven-walk 的 no-manual-move）；既有 e2e（pixel-office、pixel-hud-skin、pixel-font、pixel-scene-furniture、pixel-chat-rich 等）与全部单测通过。
+roadmap:
+  milestone: electron-office-scene-alive
+  planned_change: electron-office-scene-hit-targets

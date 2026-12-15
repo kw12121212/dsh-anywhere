@@ -1,0 +1,74 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: electron-pixel-scene-hit-targets
+scene:
+  title: 像素场景可点热区：楼层进房、小人开聊天或卡片、四类对象与键盘悬停高亮
+  area: electron
+  actors:
+    - name: 用户
+      role: 在楼层视图与房间内部用鼠标、键盘或读屏点击/聚焦场景热区并查看悬停高亮
+    - name: 像素渲染层
+      role: 按镜头帧与场景在画布上叠透明可聚焦热区、画悬停高亮框与像素指针
+  preconditions:
+    - Electron 像素版进入楼层视图或房间内部，场景布局与像素资产已加载，镜头帧可用
+    - 当前语言为中文或 English，既有总览房间列表、成员列表与侧栏对象按钮可用
+operations:
+  ADDED:
+    exception_flows:
+      drag-or-zoom-threshold:
+        trigger: 用户从画布或小人热区拖拽超过阈值，或用滚轮/Ctrl+滚轮平移缩放
+        steps:
+          suppress-click:
+            action: 不触发热区点击导航，小人位置与场景快照不变，镜头平移与缩放照常生效
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-scene-hit-targets
+              - spec_id: pixel-office
+                requirement_id: pixel-office-data-driven-walk
+      camera-or-viewport-change:
+        trigger: 镜头平移、缩放、过渡或视口尺寸变化导致场景目标移出/移入视口
+        steps:
+          recompute-and-clip:
+            action: 按新镜头帧重算热区位置，视口外目标不生成或裁剪，不留下脱离画面的不可见热区
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-scene-hit-targets
+    main_flow:
+      show-floor-room-hotspots:
+        action: 按镜头坐标在楼层视图场景上为每个房间叠一个透明可聚焦热区，位置与房间包围盒随镜头平移缩放过渡重算
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-hit-targets
+      click-room-enter:
+        action: 点击或用键盘激活房间热区进入该房间内部
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-hit-targets
+      show-room-person-and-object-hotspots:
+        action: 房间内部为每个可见小人叠一个热区，为白板、便签墙、目标条、成员名牌各叠一个热区，全部随镜头与场景更新
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-hit-targets
+      click-person-and-objects:
+        action: 点小人打开该 Bot 聊天并在有待处理项时打开对应卡片；点白板、便签墙、目标条分别打开看板、待办、目标面板，点成员名牌打开成员列表入口；保留既有侧栏按钮与成员列表
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-hit-targets
+          - spec_id: pixel-office
+            requirement_id: pixel-office-room-objects
+      hover-highlight-and-pixel-cursor:
+        action: 悬停房间或小人热区时位图缓冲在对应目标上画高亮框并切像素指针，移开恢复
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-hit-targets
+      keyboard-focus-and-activate:
+        action: 热区可 Tab 聚焦并显示焦点框，带 I18n 双语可读名称并按空间顺序排列，Enter 或空格激活与鼠标相同的动作
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-hit-targets
+          - spec_id: pixel-office
+            requirement_id: pixel-office-a11y-minimal
+  MODIFIED: {}
+  REMOVED: {}

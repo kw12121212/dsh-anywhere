@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-scene-hit-targets:
+      strength: MUST
+      statement: 像素办公室在楼层视图与房间内部的像素场景上叠一层随镜头与场景实时对齐的透明 DOM 热区：楼层视图每个房间一个热区，点击或键盘激活进入该房间内部；房间内部每个小人一个热区，打开该 Bot 聊天并在其有待处理项时打开对应卡片，白板、便签墙、目标条、成员名牌各一个热区，打开与既有侧栏按钮/成员列表相同的面板或入口；热区是 native button，可 Tab 聚焦、带经 I18n 的双语可读名称与可见焦点框，Tab 顺序按楼层、房间、小人的空间顺序稳定；悬停房间或小人时在位图缓冲画高亮框、光标切为像素指针；拖动小人或场景超过阈值不触发热区导航且不改变小人位置，镜头平移与缩放照常可用；既有总览房间列表、房间内成员列表与侧栏按钮保留，keyboard-scene-traversal-exemption 豁免范围不扩大，English 模式无未本地化中文。
+      scenarios:
+        floor-room-hotspots:
+          - GIVEN: 用户在楼层视图查看像素场景
+          - WHEN: 用户点击或用键盘激活某个房间热区
+          - THEN: 进入该房间内部，随后可经面包屑返回楼层；总览房间列表仍保留且可键盘遍历
+        room-actor-and-object-hotspots:
+          - GIVEN: 用户在房间内部，场景里显示小人、白板、便签墙、目标条与成员名牌
+          - WHEN: 用户点击或用键盘激活小人热区，或分别激活四类对象热区
+          - THEN: 点小人打开该 Bot 聊天、有待处理项时打开对应卡片；点白板、便签墙、目标条分别打开与现有按钮相同的看板/待办/目标面板，点成员名牌打开现有成员列表入口；既有侧栏按钮与成员列表仍在
+        hover-highlight-and-pixel-cursor:
+          - GIVEN: 楼层视图或房间内部的像素场景显示热区
+          - WHEN: 鼠标悬停在房间或小人热区上随后移开
+          - THEN: 悬停时位图缓冲给对应房间或小人画出高亮框且光标为像素指针，移开后高亮消失；场景数据与镜头取景不变
+        keyboard-a11y-i18n-tab-order:
+          - GIVEN: 像素办公室在中文与 English 两种语言下显示带热区的楼层与房间场景
+          - WHEN: 用户只用键盘 Tab 与 Enter 浏览和激活热区
+          - THEN: 每个热区可 Tab 聚焦、有经 I18n 的双语可读名称与可见焦点框，Tab 顺序按楼层、房间、小人的空间顺序稳定，English 模式无未本地化中文，不新增豁免
+        drag-no-manual-move:
+          - GIVEN: 楼层视图或房间内部存在可拖拽的画布与小人热区
+          - WHEN: 用户从画布或小人热区起手拖拽超过阈值、用滚轮或 Ctrl/Meta+滚轮平移缩放场景
+          - THEN: 不触发热区点击导航，小人位置与场景快照不变（no-manual-move），镜头平移与缩放照常生效
+  MODIFIED: {}
+  REMOVED: {}
