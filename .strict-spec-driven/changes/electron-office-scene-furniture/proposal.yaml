@@ -9,19 +9,19 @@ change:
 summary:
   what:
     - 在 src/renderer/pixel/draw-floor.ts 增加家具层：把 assets/pixel/tiles.json 已入库并已生成进 assets/pixel/generated 的七种 16 像素家具瓦片（desk 工位桌、monitor 显示器、whiteboard 白板、sticky-wall 便签墙、goal-bar 目标条、sofa 沙发、plant 绿植）按集中摆放表画在瓦片层之上、小人层之下；房间内部与开放工位区均绘制，颜色只取 atlas 调色板（tokens.pixel）
-    - 房间内部摆放规则（起始规则，可按截图评审微调）：工位格正上方一格画工位桌与显示器；内部左上放白板、右上放便签墙、右下放绿植、下方放沙发、目标条靠门侧；不遮挡门格、不改变工位格与访客位；房间内部放不下的家具按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略；开放工位区每个开放工位正上方一格画工位桌与显示器；摆放规则集中成一张表，与 Android 现状逐项对照，差异登记为跨端对齐项
-    - 更新 src/main/scene/draw-floor.render.test.ts 断言七种家具像素确实画出、在瓦片层之上且小人层之下、开放工位区工位桌与显示器、门格不被遮挡、小房间省略顺序与缺瓦片容错；golden 测试保持全绿；新增 e2e/pixel-scene-furniture.spec.ts 覆盖楼层、房间内部与开放工位区的家具可见性并入库 3 张截图证据；场景规格、场景纯逻辑输出与 golden 不变
     - 文档：docs/pixel-office-design.md 补家具层口径与修订 8；docs/pixel-office-must-disposition.md 的 pixel-office 新增需求登记表追加 pixel-office-scene-furniture 行（登记 electron-office-scene-furniture、处置为保留、Android 缺口归 android-pixel-parity）；新增规格需求 pixel-office-scene-furniture 与场景 electron-pixel-scene-furniture
-    - 登记 Android 像素办公室能力缺口：Android 的 PixelBitmapRenderer.kt 目前画工位桌、显示器、白板、绿植、沙发五种（绿植在右上、沙发仅内部高≥4、无便签墙与目标条、无省略优先级）；本变更不改 android/，差异登记为跨端对齐项，由里程碑 android-pixel-parity 对齐
+    - 房间内部摆放规则（经截图评审按 roadmap 授权对齐原型与 tech pixel-prototype-unoccluded-furniture）：工位格正下方一格画工位桌、桌右侧一格画显示器，工位桌与显示器不被角色帧遮挡；内部左上放白板、右上放便签墙、右下放绿植、下方放沙发、目标条靠门侧；不遮挡门格、不改变工位格与访客位；房间内部放不下的家具按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略；开放工位区每个开放工位正下方一格画工位桌、桌右侧一格画显示器；摆放规则集中成一张表，与 Android 现状逐项对照，差异登记为跨端对齐项
+    - 更新 src/main/scene/draw-floor.render.test.ts 断言七种家具像素确实画出、在瓦片层之上且小人层之下、有人坐着的工位桌与显示器不被角色帧遮挡、开放工位区工位桌与显示器、门格不被遮挡、小房间省略顺序与缺瓦片容错；golden 测试保持全绿；新增 e2e/pixel-scene-furniture.spec.ts 覆盖楼层、房间内部与开放工位区的家具可见性并入库 3 张截图证据；场景规格、场景纯逻辑输出与 golden 不变
+    - 登记 Android 像素办公室能力缺口：Android 的 PixelBitmapRenderer.kt 目前画工位桌、显示器、白板、绿植、沙发五种（工位桌与显示器在 seat.y-1 同格叠放、绿植在右上、沙发仅内部高≥4、无便签墙与目标条、无省略优先级）；Electron 按原型把工位桌改到座位正下方、显示器改到桌右侧一格并新增便签墙、目标条、省略优先级与缺瓦片容错；本变更不改 android/，差异登记为跨端对齐项，由里程碑 android-pixel-parity 对齐
   why:
     - assets/pixel/tiles.json 已定义 desk、monitor、whiteboard、sticky-wall、goal-bar、sofa、plant 七种 16 像素瓦片并已生成进 assets/pixel/generated，但 src/renderer/pixel/draw-floor.ts 的 CELL_TILE 只映射墙、地板、门、走廊四种，家具从未绘制；Android 的 PixelBitmapRenderer.kt 已画工位桌、显示器、白板、绿植、沙发五种。场景画面缺少家具层，是里程碑 electron-office-scene-alive 的首条 planned change 要补齐的表现层缺口
 scope:
   in:
-    - src/renderer/pixel/draw-floor.ts：新增家具层绘制与集中摆放表（七种家具瓦片的目标格计算、房间内部边界与门格保护、开放工位区工位桌与显示器、放不下时按白板→显示器与工位桌→便签墙→目标条→沙发→绿植顺序省略、缺瓦片跳过容错）；不改场景纯逻辑、可走性、工位格与访客位
-    - src/main/scene/draw-floor.render.test.ts：更新渲染测试断言七种家具像素确实画出、层级（瓦片层之后、小人层之前）、开放工位区、门格不覆盖、小房间省略顺序与缺瓦片容错；既有渲染测试与 golden 测试保持通过
     - e2e/pixel-scene-furniture.spec.ts（新增）与证据：覆盖楼层视图、房间内部与开放工位区的家具可见性并在 DSH_FURNITURE_EVIDENCE_AFTER 设置时写入 furniture-floor.png、furniture-room.png、furniture-open-area.png 三张截图，对照原型 testdata/pixel-office/prototype/floor-light.png
-    - 文档：docs/pixel-office-design.md 补家具层口径与修订 8；docs/pixel-office-must-disposition.md 的「pixel-office 新增需求登记」表追加 pixel-office-scene-furniture 行（含「保留」、electron-office-scene-furniture 与 android-pixel-parity 缺口登记）
-    - 登记 Android 能力缺口：Android 像素办公室当前家具种类与摆放和 Electron 新规则有差异，由里程碑 android-pixel-parity 对齐；本变更不改 android/
+    - src/renderer/pixel/draw-floor.ts：新增家具层绘制与集中摆放表（七种家具瓦片的目标格计算、工位桌在座位正下方与显示器在桌右侧一格且不被角色帧遮挡、房间内部边界与门格保护、开放工位区工位桌与显示器、放不下时按白板→显示器与工位桌→便签墙→目标条→沙发→绿植顺序省略、缺瓦片跳过容错）；不改场景纯逻辑、可走性、工位格与访客位
+    - src/main/scene/draw-floor.render.test.ts：更新渲染测试断言七种家具像素确实画出、层级（瓦片层之后、小人层之前）、有人坐着的工位桌与显示器不被角色帧遮挡、开放工位区、门格不覆盖、小房间省略顺序与缺瓦片容错；既有渲染测试与 golden 测试保持通过
+    - 文档：docs/pixel-office-design.md 补家具层口径（含工位桌在座位正下方、显示器在桌右侧一格，对齐原型）与修订 8；docs/pixel-office-must-disposition.md 的「pixel-office 新增需求登记」表追加 pixel-office-scene-furniture 行（含「保留」、electron-office-scene-furniture 与 android-pixel-parity 缺口登记，并说明 Android 仍在 seat.y-1 同格叠放）
+    - 登记 Android 能力缺口：Android 像素办公室当前只画五种家具且工位桌/显示器仍在 seat.y-1 同格，Electron 新规则与 Android 现状有差异，由里程碑 android-pixel-parity 对齐；本变更不改 android/
   out:
     - 不改 android/、src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、scripts、testdata/pixel-office、testdata/design/tokens.json、assets/pixel/generated、assets/pixel/fonts 与 assets/pixel/fonts.json；不新增 npm 依赖
     - src/main/scene 下除 draw-floor.render.test.ts 外零改动（场景纯逻辑、场景规格与 golden/expected 快照不动）；不改 testdata/pixel-office/scene-spec.json、不改 buildScene 输出、可走性、工位格与访客位与寻路行为
