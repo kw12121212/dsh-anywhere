@@ -170,6 +170,10 @@ areas:
       title: 像素办公室外壳像素化：主题跟随、状态灯、图标按钮、九宫格皮肤与面包屑回退
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-pixel-hud-skin.yaml
+    electron-pixel-scene-furniture:
+      title: 像素场景家具层：七种装饰家具瓦片按确定性规则绘制
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-scene-furniture.yaml
   release:
     release-new-version:
       title: 发布新版本

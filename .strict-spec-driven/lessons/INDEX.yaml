@@ -792,3 +792,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/winui-11ea7c.yaml
+    lesson-65d461:
+      title: 相对位置的摆放规则，提案阶段就要拿角色帧尺寸与原型几何实算遮挡
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lesson-65d461.yaml
