@@ -90,7 +90,10 @@ test.describe('像素办公室主窗口入口', () => {
     await settings.locator('#save').click()
 
     await expect(status(page)).toHaveAttribute('data-status', 'online')
-    await expect(page.getByTestId('team-counts')).toBeVisible()
+    // 在线后连接状态收成顶栏状态灯（electron-office-hud-skin）：完整面板与 team-counts 不再渲染，总览可见
+    await expect(page.locator('.pixel-status')).toHaveCount(0)
+    await expect(status(page)).toHaveAttribute('role', 'status')
+    await expect(page.getByTestId('overview')).toBeVisible()
     // 会话由主进程以原始地址换取，主窗口没有加载远程网页。
     expect(fake.requests.some((r) => r.path.includes('token=*'))).toBe(true)
     expect(app?.windows().some((p) => p.url().startsWith(fake.baseURL))).toBe(false)
@@ -115,11 +118,14 @@ test.describe('像素办公室主窗口入口', () => {
     await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
     await settings.locator('#save').click()
     await expect(status(page)).toHaveAttribute('data-status', 'online')
-    await expect(page.getByTestId('team-counts')).toContainText('1')
+    // 在线后团队规模由总览反映（electron-office-hud-skin：team-counts 随完整面板一起收起）：此时没有房间，总览没有房间格
+    await expect(page.getByTestId('room-cell')).toHaveCount(0)
     await expect.poll(() => fake.openFeeds).toBe(1)
 
-    fake.setTeam({ bots: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], rooms: [{ id: 'r' }], sections: [], agents: [] })
-    await expect(page.getByTestId('team-counts')).toContainText('3')
+    fake.setTeam({ bots: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], rooms: [{ id: 'r1' }, { id: 'r2' }, { id: 'r3' }], sections: [], agents: [] })
+    await expect(page.locator('.pixel-status')).toHaveCount(0)
+    await expect(status(page)).toHaveAttribute('data-status', 'online')
+    await expect(page.getByTestId('room-cell')).toHaveCount(3)
   })
 
   test('页面拿不到 cookie 与令牌，只有白名单调用；未登记端点被拒', async () => {
