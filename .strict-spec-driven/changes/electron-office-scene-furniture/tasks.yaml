@@ -37,7 +37,7 @@ sections:
         ② 证据截图：仅在设置环境变量 DSH_FURNITURE_EVIDENCE_AFTER 时写入 3 张 PNG 到该变量目录（变更目录 evidence/after/）：furniture-floor.png（含房间与家具的楼层视图）、furniture-room.png（房间内部家具视图）、furniture-open-area.png（开放工位区家具视图）；未设置环境变量时不落盘。截图应能对照原型 testdata/pixel-office/prototype/floor-light.png 查看七种家具（白板、便签墙、目标条、沙发、绿植与工位桌+显示器）的位置与层级。
         ③ 不改既有 e2e 文件与产品代码；仅新增 e2e/pixel-scene-furniture.spec.ts 与证据 PNG。
         门命令先跑后再交付：改前在 HEAD 43d6d87 实跑退出 1、零输出（首个失败子句 test -f e2e/pixel-scene-furniture.spec.ts 不存在）；命令 966 字节、零分号、bash -n 0。修后输出 F3_E2E_CASES_AT_LEAST_2、F3_BUILD_EXIT=0、F3_E2E_PASS、F3_EVIDENCE_SHOTS。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-furniture && mkdir -p /tmp/dnr-furniture && D=.strict-spec-driven/changes/electron-office-scene-furniture/evidence/after && mkdir -p "$D" && test -f e2e/pixel-scene-furniture.spec.ts && test "$(grep -cE '^[[:space:]]+test\(' e2e/pixel-scene-furniture.spec.ts)" -ge 2 && echo F3_E2E_CASES_AT_LEAST_2 && npm run build > /tmp/dnr-furniture/t3-build.log 2>&1 && echo F3_BUILD_EXIT=0 && DSH_FURNITURE_EVIDENCE_AFTER="$PWD/$D" xvfb-run -a npx playwright test e2e/pixel-scene-furniture.spec.ts > /tmp/dnr-furniture/t3-e2e.log 2>&1 && grep -qE '^ +[1-9][0-9]* passed' /tmp/dnr-furniture/t3-e2e.log && test "$(grep -cE '^ +[0-9]+ (failed|flaky)' /tmp/dnr-furniture/t3-e2e.log)" = 0 && echo F3_E2E_PASS && test -s "$D/furniture-floor.png" && test -s "$D/furniture-room.png" && test -s "$D/furniture-open-area.png" && test "$(find "$D" -maxdepth 1 -name 'furniture-*.png' | wc -l)" = 3 && echo F3_EVIDENCE_SHOTS
   Verification:
     final-regression-and-gates:
