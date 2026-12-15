@@ -287,6 +287,25 @@ tailscale serve status
 - **发版脚本环境变量切换**：将 `DSH_UPDATES_DIR` 指向新目录（WSL 侧 `/home/<user>/.local/share/dsh-diagserve/updates`；Windows 侧 `\\wsl.localhost\<distro>\home\<user>\.local\share\dsh-diagserve\updates`）。
 - **两端更新源地址切换**：Android 与 Electron 桌面在设置页将更新源改为 `https://<tailnet-host>:<tailnet-port>/dsh-updates`（与诊断端点同一主机与端口，客户端零代码改动）。
 
+### 升级：改了 tools/diagserve 之后
+
+改了 `tools/diagserve` 下任何 Go 源码或白名单后，常驻的 `diagserve` 进程仍是旧二进制，不会自动更新；必须依次完成下面四步，新的白名单与路由才对客户端生效（2026-12-15 教训：`d72918d` 加了 `dsh-office_` 白名单却没人重建安装并重启，v1.19.0 发版后 Electron 安装包在自托管源全部 404）。
+
+```bash
+# ① 测试
+cd tools/diagserve && go test ./...
+# ② 重建安装：静态单文件，先写到同目录临时文件再 rename（不写正在执行的 inode）
+CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o ~/.local/bin/diagserve.new . && mv -f ~/.local/bin/diagserve.new ~/.local/bin/diagserve
+# ③ 重启
+systemctl --user restart diagserve.service
+# ④ 复测
+curl -fsS http://127.0.0.1:<loopback-port>/healthz
+curl -fsSI http://127.0.0.1:<loopback-port>/dsh-updates/latest.json
+```
+
+- **发版入口会探测运行中的服务**：`scripts/release.mts` 的 verify-cross 按 `DSH_UPDATES_URL`（运行中自托管更新服务的基址，未设置时为默认监听地址 `http://127.0.0.1:18791`，设为 `off` 显式关闭探测并输出 SKIP）对本次版本的 `latest.json` 发 GET、对各端安装包发 HEAD；任一非 200、版本不符、正文不是 JSON 或不可达都判 verify-cross 失败，并打印「重建安装」指引。
+- **探测失败时**：按本小节四步处理后续跑 `npm run release -- <版本> --yes`（续跑按仓库与远端真实状态接上，不重复升版或打 tag）。
+
 ## 历史数据一次性导入（只读导出 pca，不碰 pca 代码与库）
 
 导入命令（自动按三级顺序只读导出 `dsh_android` 与 `dsh_desktop` 两平台历史条目，按原 issue `id`、状态、时间戳与保留事件原样写入 `diagserve`，并在导入完成后自动回查核对条数一致）：
@@ -329,4 +348,3 @@ tailscale serve status
 | --- | --- | --- | --- | --- |
 | Electron 桌面（灰度先行） | `dsh_desktop` | [ ] | [ ] | [ ] |
 | Android 客户端 | `dsh_android` | [ ] | [ ] | [ ] |
-

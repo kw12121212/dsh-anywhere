@@ -257,6 +257,8 @@ export const USAGE = `用法：
   续跑只按仓库与远端真实状态判定——远端失败修复后直接 npm run release -- <版本> --yes 接上。
 
 环境：DSH_UPDATES_DIR（diagserve 的 updates 自托管更新目录，必填）、JAVA_HOME（JDK 17+）、ANDROID_HOME、
+  DSH_UPDATES_URL（运行中自托管更新服务的基址，verify-cross 探测用；默认 http://127.0.0.1:18791，
+  设为 off 显式关闭探测并输出 SKIP）、
   keystore（~/.config/dsh-anywhere/keys/keystore.properties 或 DSH_KEYSTORE_PROPS）、
   PATH 中的 git / node / gh（已登录）/ xvfb-run。`
 
