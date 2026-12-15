@@ -1,0 +1,41 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-hud-skin
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 新增纯逻辑 hud-theme.ts：把团队偏好 state.prefs 的 theme（内置 deepseek、mono、paper、moonlight、fei 与 prefs.themes 的 my-* 用户主题）与 accent（#rrggbb 或 accents 名）、以及本机外观 dsh.pixel.appearance（system、light、dark，localStorage）解析为 HUD 主题与深浅两套语义色，生成 CSS 变量与像素九宫格边框 SVG 数据 URI，通过 applyHudTheme 写到文档根
+    - 像素页 HUD、聊天面板、卡片、对话框、表单与列表全部改用 --px-* CSS 变量跟随主题、强调色与明暗；像素场景 Canvas 色板与场景逻辑不变；深浅语义色与重点颜色对比度不低于 4.5 比 1；系统高对比度下 HUD 与面板回退系统色且像素场景不变
+    - 连接状态在线时收成顶栏一角的像素状态灯（保留 connection-status/data-status online 与可读名称），未配置、连接中、重连中、会话失效、请求被拒时展开完整说明与操作（保留 dsh-url 说明、打开设置与重试入口）；在线时的版本提示与旧远端提示以紧凑提示条保留
+    - 顶栏文字按钮改为像素 SVG 图标按钮（搜索、需要你、Bot 与群、Agent、记忆、浏览器、设置、离线与缓存、静音），保留原有 data-testid、可读名称 aria-label、title 快捷键提示与静音 aria-pressed；快捷键映射表不变；新增跨端双语字符串进 i18n.ts
+    - 面板、卡片、对话框、聊天面板与房间格套像素九宫格边框（主题色 SVG border-image，覆盖层不改变盒模型与文字起点）与像素滚动条；键盘焦点框在像素边框下清晰可见
+    - 面包屑缺失房间、Bot 或楼层名称时显示通用名称（房间、Bot、楼层，中英双语）而不是原始 session- 或 group id；更新设计文档与处置表 windows-design-tokens-and-team-palette 行（Electron 列登记实际承接变更 electron-office-hud-skin，处置保留）；新增规格需求 pixel-office-hud-skin 与场景 electron-pixel-hud-skin；e2e 与 6 张截图证据
+  why:
+    - 规格 pixel-office-palette-fixed 与处置表要求 HUD、聊天面板与卡片跟随团队主题、强调色与明暗，高对比度下回退系统色；现状 pixel.css 全是硬编码色值且没有任何主题变量，团队主题、accent 与设置页本机外观都未作用到页面，HUD 恒为深色，是已登记的既有 MUST 缺口
+    - main.tsx 无条件在 Shell 上方渲染整块「DSH Office connection」状态页，在线后仍占顶部大块；顶栏是文字按钮与原生 1px 边框；面包屑在找不到名称时显示 session- 开头的原始 id；本变更补齐外壳像素化
+scope:
+  in:
+    - src/renderer/pixel/hud-theme.ts（新增）：主题/语义色/强调色常量、主题与外观解析、accentInk 判定、导数色与对比度计算、applyHudTheme 写 CSS 变量与 data 属性、像素九宫格边框 SVG 数据 URI 生成；零 node 与 DOM 强依赖
+    - 'src/renderer/pixel/hud-theme.test.ts（新增，零 node: 导入）与 src/main/pixel-hud-tokens.test.ts（新增，node:fs 读 testdata/design/tokens.json）：锁定常量与 tokens.json 一致、解析与回退、全主题全模式对比度不低于 4.5、CSS 变量写入与边框 URI、pixel.css 主题化与皮肤静态断言'
+    - src/renderer/pixel/pixel.css：用 --px-* 变量替换硬编码颜色（:root 保留 deepseek 深色回退值）；新增像素九宫格边框覆盖层、像素滚动条、focus-visible 焦点框、聊天面板皮肤与 forced-colors 回退；保持字号规则与 .pixel-overview__cell 盒模型
+    - src/renderer/pixel/main.tsx：按 team.prefs、localStorage 的 dsh.pixel.appearance 与 matchMedia prefers-color-scheme 计算并应用主题，监听系统外观、storage 与设置页外观变更事件；在线时只渲染 Shell（含状态灯），非在线保留 StatusPanel 在 Shell 上方
+    - src/renderer/pixel/StatusPanel.tsx、PixelShell.tsx、SettingsPrefsTab.tsx、i18n.ts、PixelIcon.tsx：新增 StatusLamp 紧凑状态灯、在线版本提示条、像素图标按钮与 SVG 图标、面包屑通用名称回退、外观变更事件与新双语文案
+    - 测试与证据：更新 StatusPanel/PixelShell/main 组件测试与 pixel-office.spec 中在线 team-counts 等与新布局冲突的断言；新增 e2e/pixel-hud-skin.spec.ts 覆盖状态灯与离线展开、主题/强调色/本机外观切换且场景像素不变、图标按钮可读名称与快捷键、面包屑回退、像素边框与高对比度、English 模式，并入库 6 张截图证据
+    - 文档：docs/pixel-office-design.md 补 HUD 皮肤口径与修订 7；docs/pixel-office-must-disposition.md 的 windows-design-tokens-and-team-palette 行 Electron 列登记实际承接变更 electron-office-hud-skin 且处置保留
+    - 登记 Android 能力缺口：Android 像素办公室暂无 HUD 主题变量跟随、在线状态灯、像素图标按钮与九宫格皮肤对应能力，由里程碑 android-pixel-parity 对齐；本变更不改 android/
+  out:
+    - 不改 android/、src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、scripts、testdata/pixel-office、src/main/scene、testdata/design/tokens.json、assets/pixel/generated 与 assets/pixel/fonts；不新增 npm 依赖
+    - 不改规格 pixel-office 既有任何 MUST 原文（只 ADDED 新需求 pixel-office-hud-skin）；不改场景纯逻辑、golden 与 Canvas 绘制配色；不改聊天、审批、面板的数据逻辑与既有文案键语义
+    - 不加新的设置项控件（accent 与主题经团队偏好推送/既有主题选择生效；本机外观用既有设置页下拉）；不做 Android 像素办公室对齐；不碰 main、tag 与发版
+unchanged_behavior:
+  - '字体与字号规则保持：pixel.css 的 @font-face、字体栈、font-synthesis: none 与全部 font-size 仍引用 var(--pixel-font-unit)，pixel-font 的 15 条单测与 e2e 字体用例保持通过'
+  - 像素场景配色固定：Canvas 绘制只读像素图集与场景色板，主题切换前后场景像素不变；buildScene 输入输出、golden 与 testdata 不变
+  - 快捷键映射、导航、镜头、动画时钟、未读、搜索、需要你、离线与审批行为不变；原有 data-testid 与操作回调保持；English 模式无未本地化中文，i18n 扫描与可达性扫描通过
+  - 既有测试在只改与新规格冲突的布局断言（在线不再显示完整状态面板及其计数）外保持通过；高对比度与减少动态效果规则不退化
+roadmap:
+  milestone: electron-office-scene-alive
+  planned_change: electron-office-hud-skin
