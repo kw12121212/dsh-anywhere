@@ -103,6 +103,17 @@ describe('Android 连接状态 UI 紧凑化（android-connection-status-compact�
     expect(shell).not.toContain('OfflineNoticeBar(')
   })
 
+  it('状态胶囊点按后本地至少约 0.8 秒显示正在连接（与 refreshing 取或，无网络瞬间失败也有可见反馈）', () => {
+    const src = read('ShellTopBar.kt')
+    expect(src).toContain('private const val STATUS_PILL_MIN_CONNECTING_MS = 800L')
+    const body = fnBody(src, 'private fun StatusPill(')
+    expect(body).toContain('LaunchedEffect')
+    expect(body).toContain('delay(STATUS_PILL_MIN_CONNECTING_MS)')
+    expect(body).toContain('refreshing || retryFeedback')
+    expect(body).toContain('retryFeedback = true')
+    expect(body).toContain('onRetry()')
+  })
+
   it('新增中英文字符串齐备', () => {
     const keys = [
       'connection_details_title',

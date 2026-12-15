@@ -27,12 +27,12 @@ sections:
         ①android/app/src/main/kotlin/work/keepwriting/dshanywhere/ShellTopBar.kt：文件顶层新增 private const val STATUS_PILL_MIN_CONNECTING_MS = 800L；StatusPill 内新增本地状态 var retryFeedback by remember { mutableStateOf(false) }，并用 LaunchedEffect(retryFeedback) { if (retryFeedback) { delay(STATUS_PILL_MIN_CONNECTING_MS); retryFeedback = false } }（import androidx.compose.runtime.LaunchedEffect 与 kotlinx.coroutines.delay）；显示条件改为 val connecting = refreshing || retryFeedback，标签分支从 refreshing 改为 connecting（仍用 main_connecting，warning 色点）；combinedClickable 的 onClick 改为 { retryFeedback = true; onRetry() }，onLongClick 保持不变；不改 NativeShell.kt 的 CONNECTING+offlineReconnectActive 防闪白守卫，不改 connection.retry()/refreshing 语义、重连与队列逻辑，不改其它文件；
         ②scripts/android-connection-ui.test.mts 新增第 6 条 it 测试（测试总数 5→6），切片读取 ShellTopBar.kt 的 StatusPill 函数体与顶层常量，断言：源文件含 private const val STATUS_PILL_MIN_CONNECTING_MS = 800L，函数体含 LaunchedEffect、delay(STATUS_PILL_MIN_CONNECTING_MS)、refreshing || retryFeedback、retryFeedback = true、onRetry()；
         存储命令 assembleDebug 改动前实跑退出 0（当前 HEAD 4695725 可构建），改后必须退出 0；结构断言 6 条由 ui-structure-tests-green（Tests 6 passed (6)）与 mutation-drill 的 m7 验收。
-      status: pending
+      status: complete
       command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
   Testing:
     ui-structure-tests-green:
       text: 修后结构测试绿门：npx vitest run scripts/android-connection-ui.test.mts 必须退出 0，Test Files 1 passed (1)，Tests 6 passed (6)（新增第 6 条最短可见反馈断言后）；改动前实跑退出 1（5 failed，见 red-baseline-ui-structure）；最短反馈断言的变异在 mutation-drill 的 m7 验证。贴 vitest 的 Test Files 与 Tests 行、退出码。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-connection-ui.test.mts
     app-build-compact-ui:
       text: 构建 debug APK 佐证改动可编译：android/gradlew -p android assembleDebug（存储命令已带 unset ANDROID_SDK_ROOT 与 JAVA_HOME/ANDROID_HOME）必须退出 0、BUILD SUCCESSFUL；改动前实跑退出 0（既有 app 可构建），本门只保证 :app 编译，UI 行为由结构测试与模拟器验收兜底。

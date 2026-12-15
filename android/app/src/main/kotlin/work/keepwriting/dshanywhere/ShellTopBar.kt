@@ -34,6 +34,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,10 @@ import work.keepwriting.core.AvatarShapes
 import work.keepwriting.core.DsbotConnection
 import work.keepwriting.core.TeamHome
 import work.keepwriting.dshanywhere.ui.theme.AppColors
+import kotlinx.coroutines.delay
+
+/** 点按状态胶囊后本地「正在连接」的最短可见时长：无网络时重试瞬间失败，refreshing 不足一帧也要有反馈。 */
+private const val STATUS_PILL_MIN_CONNECTING_MS = 800L
 
 /**
  * 外壳统一顶栏（对齐 DS-Bot 现代头部）：
@@ -286,8 +291,9 @@ private fun TopBarEntryAvatar(
 
 /**
  * 非在线时显示的连接状态胶囊（在线态自动隐藏，保持顶栏清爽）：
- * 点按立即重试，长按打开连接详情；重试期间（[refreshing]）显示「正在连接」——离线重连期间外壳刻意维持
- * OFFLINE 状态防闪白，靠 refreshing 给出点按的即时反馈；[queued] > 0 时带离线排队条数徽标。
+ * 点按立即重试，长按打开连接详情；点按后本地至少 [STATUS_PILL_MIN_CONNECTING_MS] 显示「正在连接」，并与重试期间的
+ * [refreshing] 取或——离线重连期间外壳刻意维持 OFFLINE 状态防闪白，无网络时探测又瞬间失败，两者合起来保证点按
+ * 总有可见反馈；[queued] > 0 时带离线排队条数徽标。
  * 外层 48dp 触控区与朗读描述（a11y-touch-desc-shape）。
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -301,8 +307,16 @@ private fun StatusPill(
 ) {
     val colors = AppColors()
     val semantic = colors.semantic
+    var retryFeedback by remember { mutableStateOf(false) }
+    LaunchedEffect(retryFeedback) {
+        if (retryFeedback) {
+            delay(STATUS_PILL_MIN_CONNECTING_MS)
+            retryFeedback = false
+        }
+    }
+    val connecting = refreshing || retryFeedback
     val (color, label) = when {
-        refreshing -> semantic.warning to stringResource(R.string.main_connecting)
+        connecting -> semantic.warning to stringResource(R.string.main_connecting)
         status == DsbotConnection.Status.ONLINE -> semantic.success to stringResource(R.string.status_online)
         status == DsbotConnection.Status.CONNECTING || status == DsbotConnection.Status.RECONNECTING ->
             semantic.warning to stringResource(R.string.main_connecting)
@@ -315,7 +329,7 @@ private fun StatusPill(
             .padding(end = 4.dp)
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(9999.dp))
-            .combinedClickable(onClick = onRetry, onLongClick = onLongClick)
+            .combinedClickable(onClick = { retryFeedback = true; onRetry() }, onLongClick = onLongClick)
             .semantics { contentDescription = description },
     ) {
         Surface(
