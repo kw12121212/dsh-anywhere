@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-pixel-font
+open: []
+resolved:
+  - id: requirement-problem
+    question: 像素页当前的字体现状是什么，为什么需要把像素字体入库并接入？
+    context: 决定本变更是否必须改字体资产与像素页样式；回答取自 roadmap 计划变更与里程碑 details。
+    answer: pixel-office-assets 里程碑原决定不入库像素字体，pixel.css 实际用的是 system-ui 字体栈；需求方 2026-12-14 重新检索后拍板入库缝合像素字体 Fusion Pixel 12px 比例模式（zh_hans），并要求像素页所有可见文案使用入库像素字体、非整数设备像素比下清晰、缺字回退系统字体。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后像素页的字体、字号与打包产物应呈现什么可观察结果？
+    context: 决定验收条目与测试断言；回答取自 roadmap 计划变更 details。
+    answer: 像素页以 @font-face 使用入库的 Fusion Pixel 12px 比例模式 zh_hans woff2，字体栈缺字回退系统字体；字号为 12 设备像素的整数倍并按设备像素比换算；字体与 OFL-1.1 许可证入库并随 electron-builder 安装包分发；单测断言字体文件存在且与登记哈希一致；e2e 断言 computed font-family 为入库字体，中英文两语言与 DPR 1、1.25、1.5、2 下截图清晰；体积变化记录在证据里。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 这些字体与字号规则在什么界面、语言、缩放条件下生效？
+    context: 决定作用范围与测试矩阵；回答取自 roadmap 计划变更 details。
+    answer: 作用于 Electron 像素版像素页的全部可见文案（含 HUD、面板、卡片、表单控件与列表），中英双语模式都生效；系统设备像素比为 1、1.25、1.5、2 或窗口缩放导致设备像素比变化时重新换算字号；经典界面与设置窗口不在本变更范围。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本变更明确不做什么？
+    context: 决定范围边界与红线；回答取自 roadmap 计划变更 details、里程碑 scope out 与团队红线。
+    answer: 不做字体子集化、不引入新依赖与构建工具、不改 package-lock.json；不改场景规格、像素图集产物、testdata 冻结快照与 src/main/scene 场景纯逻辑；不改 pixel-office 既有 MUST 原文；不改 android/ 与 src/preload/pixel.ts；不做 HUD 跟随主题、像素图标按钮与面板皮肤（留给 electron-office-hud-skin）；不做界面文案与布局配色改版。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 「字号只取 12 的整数倍」与「按设备像素比换算 CSS 字号」应如何落地？
+    context: 决定字号档位与换算公式，影响清晰度断言；回答取自 roadmap 计划变更 details。
+    answer: 字号档位以设备像素计只取 12 的整数倍：正文、标签、按钮与表单控件为 1 倍（12 设备像素），总览与面板标题及连接状态主标题为 2 倍（24 设备像素）；运行期按 CSS 字号 = 12 乘倍数 除以 devicePixelRatio 设置 CSS 变量，使 CSS 字号乘设备像素比恰为 12 的整数倍；关闭字体合成粗体避免像素字形模糊。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

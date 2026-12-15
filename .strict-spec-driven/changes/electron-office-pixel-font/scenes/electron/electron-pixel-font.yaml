@@ -1,0 +1,61 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: electron-pixel-font
+scene:
+  title: 像素办公室像素页的入库像素字体与按设备像素比换算的字号
+  area: electron
+  actors:
+    - name: 用户
+      role: 打开像素页，查看中英文界面，并用键盘与读屏浏览 HUD 与面板
+    - name: 像素页
+      role: 加载入库像素字体并按设备像素比换算字号
+  preconditions:
+    - Electron 像素版启动并进入像素办公室像素页
+    - 仓库已入库 Fusion Pixel 12px 比例模式 zh_hans 字体与 OFL-1.1 许可证资产
+operations:
+  ADDED:
+    exception_flows:
+      missing-glyph:
+        trigger: 页面出现入库字体未覆盖的字符，如 emoji 或扩展区汉字
+        steps:
+          fallback:
+            action: 字体栈逐字回退系统字体，字符仍渲染出可见非背景像素
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-pixel-font
+      font-unavailable:
+        trigger: 字体文件缺失或加载失败
+        steps:
+          system-stack:
+            action: 页面继续以系统字体栈显示文案，不白屏不崩溃
+            no_coverage_reason: 字体资源缺失属部署异常下的稳健性回退，规格只要求缺字回退系统字体
+    main_flow:
+      load-font:
+        action: 像素页加载 @font-face 声明的入库像素字体，所有可见文案与 input、textarea、select 控件使用该字体，document.fonts 状态为 loaded
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-pixel-font
+      scale-by-dpr:
+        action: 按当前 devicePixelRatio 换算 CSS 字号，正文为 12 设备像素、标题为 24 设备像素，设备像素比 1、1.25、1.5、2 下文本截图仅前景与背景两色
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-pixel-font
+      render-bilingual:
+        action: 中文与 English 两种语言下显示 HUD 与面板文字，文字保持 DOM 文本与可读名称，语义色对比度不低于 4.5，English 模式无未本地化中文
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-pixel-font
+      resize-recompute:
+        action: 窗口尺寸或设备像素比变化时重新计算字号单位并更新 CSS 变量，字号仍保持 12 设备像素的整数倍
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-pixel-font
+      package-assets:
+        action: 构建与打包后字体文件与许可证进入 out/renderer/pixel/fonts 与安装包，字体 sha256 与 assets/pixel/fonts.json 登记一致
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-pixel-font
+  MODIFIED: {}
+  REMOVED: {}

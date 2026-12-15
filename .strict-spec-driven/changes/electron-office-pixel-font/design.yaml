@@ -1,0 +1,53 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-pixel-font
+approach:
+  - '资产与打包：取上游 TakWolf/fusion-pixel-font release 2026.11.10 的 fusion-pixel-12px-proportional-zh_hans.ttf.woff2（实测 958664 字节，sha256 36af87a9bfee40173d7eff551558f02258a98304b1ec74dab4773e9931682fc7）与压缩包内 OFL.txt 及 LICENSES/ark-pixel、LICENSES/cubic-11、LICENSES/galmuri 原样放进 assets/pixel/fonts/；在 assets/pixel/fonts.json 登记字体族 Fusion Pixel 12px Prop zh-Hans、文件相对路径、sha256、字节数、上游版本与来源 URL、许可证文件清单。在 src/renderer/public/pixel/fonts/ 建指向这些唯一来源的软链，由 vite publicDir 拷进 out/renderer/pixel/fonts/，随 electron-builder 的 files: out/** 进安装包。不子集化、不引入新依赖、不改 package-lock.json。'
+  - '像素页样式：pixel.css 顶部加 @font-face，font-family 定为 ''Fusion Pixel 12px Prop zh-Hans''，src 用 url(''/pixel/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2'') format(''woff2'')，font-weight 400、font-style normal、font-display swap；:root 的 font-family 改为 ''Fusion Pixel 12px Prop zh-Hans'', system-ui, -apple-system, ''Segoe UI'', sans-serif，并设 font-synthesis: none；新增 input、textarea、select { font: inherit } 让表单控件继承字体与字号。字号统一走 CSS 变量 --pixel-font-unit 与档位变量：正文、标签、按钮、提示、徽标、表单控件用 1 倍档（12 设备像素），总览与面板标题以及连接状态主标题用 2 倍档（24 设备像素）；原有 0.75rem 至 0.9rem 的 font-size 全部改 1 倍档，1.1rem 与 1.15rem 改 2 倍档；保留 root 的 16px 与既有 rem 间距/布局尺寸不变。'
+  - 运行期换算：新增纯逻辑模块 src/renderer/pixel/font-scale.ts，导出 pixelFontUnits(dpr) 与 applyPixelFontScale(doc, dpr)；单元为 12/dpr px，写入 documentElement 的 --pixel-font-unit 为 px 字符串（DPR 1、1.25、1.5、2 时分别为 12px、9.6px、8px、6px）。main.tsx 在挂载 effect 中调用应用当前 devicePixelRatio，监听 window resize 与设备像素比变化（matchMedia resolution 变化或 resize 重新读取 window.devicePixelRatio），卸载时移除监听；不依赖 Preact 重渲染。
+  - 测试与证据：新增 src/renderer/pixel/font-scale.test.ts，断言字体与四个许可证文件存在、字体 sha256 与字节数和 assets/pixel/fonts.json 登记一致、fonts.json 的 fontFamily 与 pixel.css 的 @font-face 声明一致、pixelFontUnits 在 DPR 1/1.25/1.5/2 下的 CSS 字号乘 DPR 为 12 或 24、pixel.css 无 rem 字号残留且 form 控件继承字体。新增 e2e/pixel-font.spec.ts：以 zh_CN.UTF-8 与 en_US.UTF-8 两种 LANG、再按 DPR 1、1.25、1.5、2 分别用 --force-device-scale-factor 启动 Electron（同时加 --disable-lcd-text 消除次像素彩边），等 document.fonts.ready 后断言 window.devicePixelRatio 等于目标、body 的 computed font-family 首项为入库字体、document.fonts 中该字体 status 为 loaded、正文与标题元素的 computed font-size 乘 DPR 分别等于 12 与 24；对代表文本元素截图并用 sharp 逐像素统计颜色数恰为 2（前景与背景）；对缺字（如 emoji 或扩展区汉字）注入可见文本断言截图有非背景像素；对代表性语义色文本按 WCAG 公式算对比度不低于 4.5；保存中英文各四档共 8 张截图到证据目录。t5 记录字体与许可证字节数、out/renderer/pixel/fonts 体积及 Linux 安装包（AppImage 与 deb）相对添加字体前基线的体积变化。
+  - '默认字号与语义标签也纳入两档：body 继承 1 倍档；h1 与 h2 用 2 倍档；h3 至 h6、small、code、pre 用 1 倍档；button、input、select、textarea 设 font: inherit；不保留浏览器默认字号（h2 默认 1.5em、code/pre 默认 monospace 13px 等都不是 12 设备像素整数倍），pixel.css 中不再有 rem 字号。'
+decisions:
+  font-choice-woff2-unhinted:
+    decision: 选用上游 2026.11.10 的 fusion-pixel-12px-proportional-zh_hans.ttf.woff2（958664 字节）作为唯一入库字体文件，不做子集化、不新增 npm 依赖、不改 package-lock.json。
+    rationale: 实测 zh_hans 单语言 woff2 为 958664 字节，已小于 1MB，Electron/Chromium 原生支持 woff2；保留上游全量覆盖（含 GB2312 与 21943 字），OFL-1.1 允许原样随包分发且当前许可证头无保留字体名。子集化需引入新工具、改 lockfile 并收缩字符覆盖，收益不抵成本；本里程碑红线也不允许无必要地改 lockfile。
+  asset-symlink-publicdir:
+    decision: 字体与 OFL.txt、LICENSES/ark-pixel/OFL.txt、LICENSES/cubic-11/OFL.txt、LICENSES/galmuri/LICENSE.txt 放 assets/pixel/fonts/ 作唯一来源，在 src/renderer/public/pixel/fonts/ 建逐个文件的相对软链，由 vite publicDir 拷入 out/renderer/pixel/fonts/ 并随 electron-builder 的 out/** 进安装包。
+    rationale: 沿用既有 atlas.bin、frames.json、scene-spec.json 的软链加 publicDir 做法（设计文档 §12 要求像素资源放仓库中立位置、不产生第二份资产，里程碑细节要求沿用软链指向唯一来源）；许可证随 out 进安装包才能满足 OFL 要求每份副本带版权与许可文本。
+  font-stack-fallback:
+    decision: '像素页字体族名用字体内部族名 ''Fusion Pixel 12px Prop zh-Hans''；字体栈为 ''Fusion Pixel 12px Prop zh-Hans'', system-ui, -apple-system, ''Segoe UI'', sans-serif；@font-face 用 font-display: swap，字体文件缺失或加载失败时浏览器自动落到系统字体栈，页面不崩溃。'
+    rationale: 字体内部族名经 fc-scan 实测为 Fusion Pixel 12px Prop zh-Hans，沿用内部名避免 CSS 名与字体元数据不一致；缺字按浏览器的逐字回退机制自动使用后续系统字体，保留原系统栈保证中英与生僻字可读；swap 让字体加载失败或慢时仍有可读文本，不会白屏。
+  font-size-device-multiple:
+    decision: 字号档位以设备像素只取 12 的整数倍：1 倍档 12 设备像素用于正文、标签、按钮、提示与表单控件，2 倍档 24 设备像素用于总览与面板标题及连接状态主标题；运行期把 --pixel-font-unit 设为 (12 / devicePixelRatio) px，CSS 用 calc(var(--pixel-font-unit) * 1) 与 calc(var(--pixel-font-unit) * 2)；不改 :root 的 16px 根字号。
+    rationale: 直接保留 12px CSS 字号在 DPR 1.25 与 1.5 下会落到 15 与 18 设备像素，实测文本截图出现 15 种与 5 种颜色的插值灰边；把 CSS 字号按 DPR 换算成 12/dpr 后实测四档 DPR 文本截图都只有前景与背景两色。两档覆盖既有正文与标题层级，不改根字号避免 rem 间距和既有布局尺寸漂移。现有 0.75rem 至 0.9rem 全部归 1 倍档、1.1rem 与 1.15rem 归 2 倍档。
+  font-synthesis-none:
+    decision: '像素页设 font-synthesis: none，禁止浏览器为 font-weight: 700 合成粗体；既有使用 700 的位置（当前面包屑、选中选项、页签、置顶按钮、状态图标）保持原样，视觉区分继续由既有双线边框等非颜色线索承担。'
+    rationale: '字体只提供 Regular 一个字重；实测在 DPR 1.25 下 font-weight: 700 且 font-synthesis: auto 时文本截图出现 26 种颜色（合成加粗涂抹像素边缘），设为 none 后恢复前景/背景两色。既有粗体位置都同时有 3px 双线边框或图标形状等非颜色线索，关闭合成粗体不损失信息层级。'
+  runtime-dpr-update:
+    decision: 新增纯逻辑 font-scale.ts 计算单位并写 CSS 变量；main.tsx 在挂载时应用并按 window resize 与设备像素比变化（matchMedia resolution 监听）重新计算，卸载时清理；不依赖每次渲染重算，不监听滚动。
+    rationale: Windows 125% 与 150% 缩放、拖动窗口到不同 DPI 显示器或浏览器缩放都会改变 devicePixelRatio；把换算放纯函数可被单测覆盖，接线只在入口一次，避免在 PixelShell 内增加无关状态与重渲染。
+  no-delta-tech:
+    decision: 不新增也不修改 tech 标准（不带 delta tech）：本次只新增行为需求 pixel-office-pixel-font 与场景 electron-pixel-font，更新设计文档 §16 与处置表登记；许可证随包与字体资源打包沿用既有 pixel-assets 与 packaging 口径。
+    rationale: 本变更不在工程标准层新增或废止规则：frontend-dependencies 的 lockfile 规则因不引入依赖而保持合规，packaging 的 out/** 打包规则不变，pixel-assets 的中立资源位置规则沿用；把运算符与字号口径写成可观察行为规格即可被 e2e 与单测锁定，设计文档与处置表按团队规矩先落书面口径。
+  font-size-tiers-cover-defaults:
+    decision: '为浏览器默认带字号或字体的语义标签显式定档：h1 与 h2 用 2 倍档，h3 至 h6、small、code、pre 用 1 倍档，code 与 pre 继承像素字体，button、input、select、textarea 设 font: inherit；pixel.css 全部 font-size 只引用 --pixel-font-unit 的整数倍。'
+    rationale: 像素页现有 h2 楼层标题、h3 面板小标题与 code/pre 片段没有显式 font-size，继承浏览器默认（h2 为 1.5em，code/pre 为 monospace 13px）会落在 18 或 13 设备像素等非 12 整数倍上，产生插值模糊并破坏全页统一字体；显式定档后 computed font-size 乘 DPR 才逐元素成立。
+alternatives:
+  - option: 继续使用系统字体（system-ui）并把字号固定为 12 的倍数。
+    reason: 违反需求方 2026-12-14 的拍板与计划变更验收（computed font-family 必须为入库字体），也无法实现像素风字形；系统字体会随 Windows 与 Linux 平台不同而漂移。
+  - option: 把上游完整 ttf 直接入库。
+    reason: 同一发布包的 ttf 体积显著大于 woff2（woff2 单语言已实测 958664 字节），Chromium 原生支持 woff2；入库 ttf 会无收益地增大仓库与安装包体积。
+  - option: 引入子集化工具，把字体裁剪到 GB2312 加界面常用符号后再入库，并按 frontend-dependencies 更新 lockfile。
+    reason: 需新增 npm 依赖并改 package-lock.json（与里程碑红线及最小改动相悖），裁剪会永久丢失 GB2312 之外的 2 万余常用字覆盖并需要额外记录裁剪清单；958664 字节的 woff2 已可接受，计划只要求实测体积并评估，评估结论是不子集化。
+  - option: CSS 直接写固定 px 字号（如 12px、24px），不做 DPR 换算。
+    reason: 在 DPR 1.25 与 1.5 下 CSS 12px 会分别渲染成 15 与 18 设备像素，像素网格字体被非整数倍缩放插值发糊；实测出现中间灰边，达不到 DPR 1、1.25、1.5、2 截图清晰验收。
+  - option: '用 CSS zoom 或 transform: scale 把整页放大到整数倍。'
+    reason: 会同时放大画布、热区与布局坐标，破坏镜头取景、点击目标与滚动范围，且现有像素画布与浏览器缩放语义冲突；只按 DPR 换算字号可保持布局与画布不动。
+risks:
+  - 两档字号中标题从原 1.1rem/1.15rem 变为 24 CSS 像素（DPR 1 时），可能让部分固定高度容器换行或溢出；t3/t4 跑既有组件与 e2e 验证，若溢出只调整该处行高或容器尺寸，不改布局语义。
+  - 上游字体覆盖 21943 字但不含 emoji 与部分扩展区字符，缺字依赖系统字体；无头测试机可能缺 emoji 字体，e2e 只断言回退字体栈在 computed style 中且缺字渲染非空，不把特定彩色 emoji 像素写死。
+  - 8 张截图在重跑 e2e 时可能因等待相位或字体渲染微差重写字节（camera 的 t4 教训）；t4 产出自动提交后，评审若重跑 t4 会重写证据 PNG，需在评审说明里提醒并恢复已提交版本。
+  - 打包体积测量需运行 npm run dist:linux，依赖本机 electron-builder 缓存与网络；若构建失败只记录失败原因与已测得的 out 体积增量，不静默跳过，停下报架构师。
+  - 'font-display: swap 首帧可能短暂显示系统字体；e2e 等 document.fonts.ready 后再断言与截图避免误判，生产环境字体本地加载极快可接受。'

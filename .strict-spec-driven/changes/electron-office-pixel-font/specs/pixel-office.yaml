@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-pixel-font:
+      strength: MUST
+      statement: 像素办公室像素页的所有可见文案（HUD、面板、卡片、列表与表单控件）以入库的缝合像素字体 Fusion Pixel 12px 比例模式 zh_hans 呈现，缺字回退系统字体；字号只取 12 设备像素的整数倍（正文 1 倍即 12 设备像素，标题 2 倍即 24 设备像素），并按设备像素比换算 CSS 字号使设备像素落在 12 的整数倍，设备像素比 1、1.25、1.5、2 下中英文文字清晰无插值模糊；文字仍是 DOM 文本，读屏与可读名称不受影响，HUD 与面板语义色对比度不低于 4.5 比 1，English 模式无未本地化中文且拉丁字形完整；字体文件与 OFL-1.1 许可证入库并随安装包分发，字体文件与其登记的 sha256 一致。
+      scenarios:
+        font-loaded:
+          - GIVEN: 像素办公室在线并打开像素页，界面语言为中文或英文
+          - WHEN: 页面完成字体加载
+          - THEN: 正文与标题的 computed font-family 首项为入库字体 Fusion Pixel 12px Prop zh-Hans，document.fonts 中该字体状态为 loaded，全部可见文案与 input、textarea、select 控件都继承该字体
+        crisp-at-device-pixel-ratios:
+          - GIVEN: 设备像素比为 1、1.25、1.5 或 2，界面语言为中文或英文，关闭次像素抗锯齿
+          - WHEN: 像素页显示 HUD 与面板文字并截图
+          - THEN: 正文字号乘设备像素比等于 12、标题字号乘设备像素比等于 24，代表文本截图只含前景与背景两种颜色，无插值灰边
+        missing-glyph-fallback:
+          - GIVEN: 像素页渲染入库字体未覆盖的字符（如 emoji 或扩展区汉字）
+          - WHEN: 页面显示该字符
+          - THEN: 字体栈按顺序回退到系统字体，字符渲染出可见非背景像素且页面不报错不崩溃
+        device-pixel-ratio-change:
+          - GIVEN: 像素页已打开且窗口尺寸或显示缩放导致 devicePixelRatio 改变
+          - WHEN: 窗口 resize 或设备像素比变化
+          - THEN: CSS 字号单位按 12 除以新的设备像素比更新，正文与标题字号仍分别为 12 设备像素与 24 设备像素的整数倍
+        text-and-a11y-retained:
+          - GIVEN: 像素页在中文与 English 两种语言下显示 HUD 与面板
+          - WHEN: 用户用键盘与读屏浏览
+          - THEN: 所有文字仍是 DOM 文本，仅图标按钮带双语可读名称，English 模式可见文案无未本地化中文且拉丁字形完整，代表性 HUD 与面板语义色文本对比度不低于 4.5 比 1
+        font-assets-packaged:
+          - GIVEN: 仓库包含入库字体与 OFL-1.1 许可证资产并完成构建
+          - WHEN: 运行单测、构建与 Linux 打包
+          - THEN: 字体文件存在且 sha256 与 assets/pixel/fonts.json 登记一致，OFL.txt 与上游许可文本存在并出现在 out/renderer/pixel/fonts 与安装包内
+  MODIFIED: {}
+  REMOVED: {}
