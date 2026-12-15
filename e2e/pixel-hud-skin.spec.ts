@@ -132,6 +132,16 @@ const computedColours = (page: Page, selector: string): Promise<{ background: st
     return [...document.querySelectorAll(sel)].slice(0, 3).map((el) => ({ background: getComputedStyle(el).backgroundColor, color: getComputedStyle(el).color }))
   }, selector)
 
+/** 读顶栏全部像素图标按钮的 computed 文字色与其 svg 的 computed 填充色（svg fill=currentColor 时两者相等）。 */
+const barIconColours = (page: Page): Promise<{ testid: string; color: string; fill: string }[]> =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.pixel-shell__bar .pixel-icon-btn')].map((button) => ({
+      testid: button.getAttribute('data-testid') ?? '',
+      color: getComputedStyle(button).color,
+      fill: getComputedStyle(button.querySelector('svg') as Element).fill
+    }))
+  )
+
 const hexToRgb = (hex: string): string => {
   const n = parseInt(hex.slice(1), 16)
   return `rgb(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255})`
@@ -227,6 +237,15 @@ test.describe('像素外壳皮肤', () => {
         await expect.poll(() => computedColours(page, '.pixel-overview__cell').then((c) => c[0]?.background)).toBe(hexToRgb('#1f1f1f'))
         await page.getByTestId('settings-panel-close').click()
         await expect(page.getByTestId('settings-panel')).toHaveCount(0)
+        // 深色主题：顶栏像素图标随按钮文字色（--px-text）着色（svg fill=currentColor），不再落成默认的纯黑
+        expect(await rootVar(page, '--px-text')).toBe('#f2f2f2')
+        const darkIcons = await barIconColours(page)
+        expect(darkIcons.length).toBeGreaterThanOrEqual(8)
+        for (const icon of darkIcons) {
+          expect(icon.color, icon.testid).toBe(hexToRgb('#f2f2f2'))
+          expect(icon.fill, icon.testid).toBe(icon.color)
+          expect(icon.fill, icon.testid).not.toBe('rgb(0, 0, 0)')
+        }
         await shot(page, 'hud-overview-dark.png')
 
         // 总览层没有楼层画布：进入房间后读取像素场景位图（motion quiet，场景静止）

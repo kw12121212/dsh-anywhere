@@ -42,7 +42,7 @@ export function PixelIcon({ name }: PixelIconProps): preact.JSX.Element {
     }
   })
   return (
-    <svg class="pixel-icon" viewBox="0 0 8 8" width="16" height="16" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
+    <svg class="pixel-icon" viewBox="0 0 8 8" width="16" height="16" fill="currentColor" shape-rendering="crispEdges" aria-hidden="true" focusable="false">
       {rects}
     </svg>
   )

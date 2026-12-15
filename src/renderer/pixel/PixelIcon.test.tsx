@@ -26,6 +26,7 @@ describe('PixelIcon', () => {
       expect(svg?.getAttribute('shape-rendering'), name).toBe('crispEdges')
       expect(svg?.getAttribute('aria-hidden'), name).toBe('true')
       expect(svg?.getAttribute('focusable'), name).toBe('false')
+      expect(svg?.getAttribute('fill'), name).toBe('currentColor')
       const rects = [...(svg?.querySelectorAll('rect') ?? [])]
       expect(rects.length, name).toBeGreaterThan(4)
       for (const rect of rects) {
@@ -39,6 +40,16 @@ describe('PixelIcon', () => {
         expect(y).toBeLessThan(8)
       }
       expect(root.textContent, name).toBe('')
+    }
+  })
+
+  it('图标随所在按钮的文字色着色：svg 带 fill="currentColor"，像素块不自带 fill（全部继承）', () => {
+    for (const name of PIXEL_ICON_NAMES) {
+      const svg = mount(name).querySelector('svg') as SVGSVGElement
+      expect(svg.getAttribute('fill'), name).toBe('currentColor')
+      const rects = [...svg.querySelectorAll('rect')]
+      expect(rects.length, name).toBeGreaterThan(0)
+      for (const rect of rects) expect(rect.hasAttribute('fill'), `${name} 像素块`).toBe(false)
     }
   })
 
