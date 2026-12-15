@@ -45,6 +45,12 @@ export interface ShellStrings {
   offlineCleared: string
   shortcutSearch: string
   shortcutNeedsYou: string
+  /** 面包屑缺名时的通用名称（楼层 / 房间 / Bot），绝不回退到原始 id。 */
+  floorFallback: string
+  roomFallback: string
+  chatFallback: string
+  /** 顶栏「需要你」图标按钮的可读名称（有待处理项时带数量）。 */
+  needsYouButton: (n: number | null) => string
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
@@ -97,7 +103,11 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineClear: '清除缓存',
     offlineCleared: '缓存已清除，离线队列不受影响',
     shortcutSearch: 'Ctrl/Cmd+K 搜索',
-    shortcutNeedsYou: 'Ctrl/Cmd+1 需要你'
+    shortcutNeedsYou: 'Ctrl/Cmd+1 需要你',
+    floorFallback: '楼层',
+    roomFallback: '房间',
+    chatFallback: 'Bot',
+    needsYouButton: (n) => (n === null || n === 0 ? '需要你' : `需要你（${n}）`)
   },
   en: {
     appName: 'DSH Office',
@@ -148,7 +158,11 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineClear: 'Clear cache',
     offlineCleared: 'Cache cleared; the offline queue is untouched',
     shortcutSearch: 'Ctrl/Cmd+K search',
-    shortcutNeedsYou: 'Ctrl/Cmd+1 needs you'
+    shortcutNeedsYou: 'Ctrl/Cmd+1 needs you',
+    floorFallback: 'Floor',
+    roomFallback: 'Room',
+    chatFallback: 'Bot',
+    needsYouButton: (n) => (n === null || n === 0 ? 'Needs you' : `Needs you (${n})`)
   }
 }
 

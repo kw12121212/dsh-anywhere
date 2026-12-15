@@ -131,10 +131,14 @@ export function App() {
   }, [])
   const platform = useRef(navigator.platform.includes('Mac') ? 'darwin' : 'linux').current
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN'
+  // 在线时连接状态收成外壳顶栏的状态灯，不再渲染完整状态面板（online-status-lamp-layout）；
+  // 像素资产缺失时 Shell 不挂载，此时仍保留完整面板承载状态与操作（degrade-missing-field）。非在线保持面板在 Shell 上方。
+  const online = snapshot.status === 'online'
+  const showStatusPanel = !online || assets === null
   return (
     <div>
-      <StatusPanel snapshot={snapshot} lang={lang} onAction={onAction} />
-      {assets !== null && <Shell lang={lang} platform={platform} team={team} online={snapshot.status === 'online'} atlas={assets.atlas} spec={assets.spec} />}
+      {showStatusPanel && <StatusPanel snapshot={snapshot} lang={lang} onAction={onAction} />}
+      {assets !== null && <Shell lang={lang} platform={platform} team={team} online={online} snapshot={snapshot} atlas={assets.atlas} spec={assets.spec} />}
     </div>
   )
 }

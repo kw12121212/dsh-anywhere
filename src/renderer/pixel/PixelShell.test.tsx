@@ -218,13 +218,118 @@ describe('Shell > 提醒横幅与 English', () => {
     await flush()
     // 夹具的群名与分组名是中文数据（服务端给的），不属于界面文案：只断言顶栏、标题与楼层标题里的界面文案
     const openFloor = [...host.querySelectorAll('.pixel-overview__floor')].find((f) => f.querySelector('h2')?.textContent === '研发')?.nextElementSibling
-    const chrome = [host.querySelector('.pixel-shell__bar')?.textContent, host.querySelector('.pixel-overview h1')?.textContent].join('\n')
+    // 顶栏操作按钮已改为像素图标按钮：可读名称在各按钮的 aria-label 上，连同顶栏文本一起锁定
+    const bar = host.querySelector('.pixel-shell__bar')
+    const barLabels = [...(bar?.querySelectorAll('button[aria-label]') ?? [])].map((b) => b.getAttribute('aria-label') ?? '')
+    const chrome = [bar?.textContent, ...barLabels, host.querySelector('.pixel-overview h1')?.textContent].join('\n')
     expect(chrome).not.toMatch(/[\u4e00-\u9fff]/)
     expect(chrome).toContain('Needs you')
+    expect(barLabels).toContain('Search')
+    expect(barLabels).toContain('Settings')
     // 开放工位区恒存在，且在 English 模式下用英文名
     const floors = [...host.querySelectorAll('.pixel-overview__floor h2')].map((h) => h.textContent)
     expect(floors).toContain('Open desks')
     void openFloor
+  })
+
+  it('顶栏操作按钮是像素图标按钮：各有双语 aria-label 与快捷键 title，图标 svg 对读屏隐藏、按钮无可读文字', async () => {
+    const host = mount()
+    await flush()
+    // title 保留原快捷键提示：Linux 平台 shortcutFor 给出小写组合键，搜索与需要你用文案表原文（含 K 与 1）
+    const expectations: Array<[string, string, string]> = [
+      ['sound-mute-btn', '静音', ''],
+      ['open-manage-bots', 'Bot 与群', 'shift+b'],
+      ['open-manage-agents', 'Agent 管理', 'shift+a'],
+      ['open-manage-memory', '记忆管理', 'shift+m'],
+      ['open-settings', '系统设置', 'shift+s'],
+      ['open-offline', '离线与缓存', '离线与缓存'],
+      ['open-search', '搜索', 'K'],
+      ['open-needsyou', '需要你（2）', '1']
+    ]
+    for (const [testid, label, titlePart] of expectations) {
+      const button = host.querySelector(`[data-testid="${testid}"]`) as HTMLButtonElement
+      expect(button, testid).not.toBeNull()
+      expect(button.classList.contains('pixel-icon-btn'), testid).toBe(true)
+      expect(button.getAttribute('aria-label'), testid).toBe(label)
+      if (titlePart !== '') expect(button.getAttribute('title'), testid).toContain(titlePart)
+      const svg = button.querySelector('svg')
+      expect(svg?.getAttribute('aria-hidden'), testid).toBe('true')
+      expect(svg?.getAttribute('shape-rendering'), testid).toBe('crispEdges')
+    }
+    // 图标按钮的可见文字全部消失，只剩「需要你」的数量角标（对读屏隐藏）
+    expect((host.querySelector('[data-testid="open-search"]') as HTMLElement).textContent?.trim()).toBe('')
+    const badge = host.querySelector('[data-testid="open-needsyou"] .pixel-icon-btn__badge')
+    expect(badge?.getAttribute('aria-hidden')).toBe('true')
+    expect(badge?.textContent).toBe('2')
+    // 浏览器按钮只在团队数据声明 browser 字段时出现
+    expect(host.querySelector('[data-testid="open-manage-browser"]')).toBeNull()
+    // 静音：图标不变，aria-pressed 与 aria-label 切换
+    const muted = host.querySelector('[data-testid="sound-mute-btn"]') as HTMLButtonElement
+    expect(muted.getAttribute('aria-pressed')).toBe('false')
+    muted.click()
+    await flush()
+    expect(muted.getAttribute('aria-pressed')).toBe('true')
+    expect(muted.getAttribute('aria-label')).toBe('取消静音')
+  })
+
+  it('传入在线快照时顶栏渲染状态灯与紧凑提示条；不传快照（既有挂法）时不渲染', async () => {
+    const snapshot = {
+      status: 'online',
+      capabilityMode: 'legacy',
+      versionHint: { dsBot: '0.4.3', dsh: '0.2.2' },
+      counts: { bots: 2, rooms: 2, sections: 2, agents: 0 },
+      revision: 1,
+      lastEventAt: null
+    } as never
+    const host = mount({ snapshot })
+    await flush()
+    const lamp = host.querySelector('.pixel-shell__bar [data-testid="connection-status"]')
+    expect(lamp?.getAttribute('data-status')).toBe('online')
+    expect(lamp?.getAttribute('role')).toBe('status')
+    expect(lamp?.getAttribute('aria-label')).toBe('连接状态: 在线')
+    expect(host.querySelector('[data-testid="version-hint"]')?.textContent).toContain('0.4.3')
+    expect(host.querySelector('[data-testid="legacy-hint"]')).not.toBeNull()
+    // 在线时完整状态面板的标题与计数不进入外壳
+    expect(host.querySelector('.pixel-status')).toBeNull()
+    expect(host.querySelector('[data-testid="team-counts"]')).toBeNull()
+
+    const bare = mount()
+    await flush()
+    expect(bare.querySelector('[data-testid="connection-status"]')).toBeNull()
+    expect(bare.querySelector('[data-testid="version-hint"]')).toBeNull()
+  })
+
+  it('面包屑缺名显示通用名称：缺名楼层「楼层」、缺名房间「房间」、缺名 Bot「Bot」，绝不出现原始 id', async () => {
+    const nameless = {
+      ...team,
+      sections: [{ id: 'sec-x', name: '', collapsed: false }],
+      rooms: [{ id: 'room-raw-id', name: '', members: ['session-raw-bot-id'], admin: 'session-raw-bot-id', mode: 'admin', sectionId: 'sec-x' }],
+      bots: [
+        { id: 'bot-alice', name: 'Alice', sectionId: null, sessionId: 's-a', role: '', capabilities: [] },
+        { id: 'session-raw-bot-id', name: '', sectionId: null, sessionId: 's-c', role: '', capabilities: [] }
+      ],
+      work: {},
+      userQuestions: {}
+    }
+    const host = mount({ team: nameless })
+    await flush()
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="crumb-floor"]')?.textContent).toBe('楼层')
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('房间')
+    expect(host.querySelector('[data-testid="chat-placeholder"]')?.getAttribute('aria-label')).toBe('房间 的聊天面板')
+    // 从成员列表进入缺名 Bot 的聊天：面包屑显示通用名称「Bot」
+    ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('Bot')
+    const crumbs = host.querySelector('.pixel-shell__crumbs')?.textContent ?? ''
+    expect(crumbs).not.toMatch(/room-raw-id|session-raw-bot-id|sec-x/)
+    // 有名数据照常显示名称（既有行为不退化）
+    const named = mount()
+    await flush()
+    ;(named.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(named.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('平台组')
   })
 })
 

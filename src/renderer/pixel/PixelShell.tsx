@@ -3,6 +3,7 @@
 // 导航、总览、搜索、需要你、未读全部由 shell.ts 的纯函数派生；停靠区卡片由 approvals.ts 按 tech 登记的数据源解码，
 // 写调用只经 ApprovalDock / ChatPanel 发出。离线时状态条与面包屑同时提示（不在像素场景内画水印）。
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import type { Atlas } from '../../main/scene/atlas'
 import { buildScene, type Scene } from '../../main/scene/scene'
 import type { SceneSpec } from '../../main/scene/spec'
@@ -18,9 +19,12 @@ import { ManageBotsPanel } from './ManageBotsPanel'
 import { ManageBrowserPanel } from './ManageBrowserPanel'
 import { ManageMemoryPanel } from './ManageMemoryPanel'
 import { SettingsPanel, type SettingsTab } from './SettingsPanel'
+import { PixelIcon } from './PixelIcon'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
+import { StatusLamp } from './StatusPanel'
+import { statusView } from './status'
 import { createSurface, paint } from './canvas-painter'
 import { BEAT_MS, createAnimationClock, hasVisibleAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
 import { drawFloor, frameCountOf } from './draw-floor'
@@ -59,6 +63,8 @@ export interface ShellProps {
   platform: string
   team: PixelTeamPayload | null
   online: boolean
+  /** 在线连接快照：传入后顶栏渲染状态灯与紧凑提示条；缺省（既有组件测试直接挂 Shell）时不渲染。 */
+  snapshot?: ConnectionSnapshot
   atlas: Atlas
   spec: SceneSpec
 }
@@ -99,6 +105,9 @@ const CAMERA_TRANSITION_MS = 250
 /** Ctrl/Meta + 滚轮缩放的步进阈值（deltaY 像素）：鼠标滚轮一格约 100，触控板捏合的零碎增量累计到一步再动。 */
 const WHEEL_ZOOM_STEP_DELTA = 40
 
+// 顶栏图标按钮的紧凑布局（electron-office-hud-skin）：本任务不改 pixel.css，布局用内联样式，颜色走全局按钮规则的主题变量。
+const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.3rem 0.5rem', lineHeight: '1' }
+
 /** 镜头取景用到的楼层布局字段；房间包围盒可选（楼层替身可以没有 rooms，取景退化为整层）。 */
 interface CameraLayout {
   readonly width: number
@@ -125,7 +134,7 @@ type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manag
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
-export function Shell({ lang: propLang, platform, team, online, atlas, spec }: ShellProps): preact.JSX.Element {
+export function Shell({ lang: propLang, platform, team, online, snapshot, atlas, spec }: ShellProps): preact.JSX.Element {
   const [langOverride, setLangOverride] = useState<Lang | null>(null)
   const lang: Lang = langOverride ?? propLang
   const s = SHELL_STRINGS[lang]
@@ -558,9 +567,19 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
     if (prev !== null && dock.pendingCount > prev) soundRef.current.play('approval')
   }, [dock.pendingCount])
 
-  const floorName = (floorId: string): string => overview.find((r) => r.floorId === floorId)?.name ?? floorId
+  // 面包屑通用名称回退（breadcrumb-generic-fallback）：楼层、房间与 Bot 缺名或名为空串时显示通用名称，绝不回退到 nav 里的原始 id。
+  const named = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
+  const floorName = (floorId: string): string => named(overview.find((r) => r.floorId === floorId)?.name) ?? s.floorFallback
   const currentRoom = nav.roomId === null ? null : (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === nav.roomId)
   const currentBot = nav.roomId === null ? null : (team?.bots as { id: string; name?: string; sessionId?: string; parts?: string[] }[] | undefined)?.find((b) => b.id === nav.roomId)
+  const hasRoom = currentRoom !== undefined && currentRoom !== null
+  const hasBot = currentBot !== undefined && currentBot !== null
+  const roomName = hasRoom ? named(currentRoom.name) : null
+  const botName = hasBot ? named(currentBot.name) : null
+  const roomCrumb: string =
+    roomName ?? (hasRoom ? s.roomFallback : (botName ?? (hasBot ? s.chatFallback : s.roomFallback)))
+  // 在线时的紧凑状态（online-status-lamp-layout）：顶栏状态灯与顶栏下方的版本/旧远端提示条，文案取 statusView。
+  const statusLite = online && snapshot !== undefined ? statusView(snapshot, lang) : null
   const chatTarget: ChatTarget | null =
     nav.level === 'room' && nav.roomId !== null ? (currentRoom !== undefined ? { kind: 'room', id: nav.roomId } : { kind: 'bot', id: nav.roomId }) : null
   const targetKey = chatTarget === null ? '' : `${chatTarget.kind}:${chatTarget.id}`
@@ -758,7 +777,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
           )}
           {nav.level === 'room' && (
             <span class="pixel-shell__crumb" aria-current="page" data-testid="crumb-room">
-              {currentRoom?.name ?? currentBot?.name ?? nav.roomId}
+              {roomCrumb}
             </span>
           )}
           {!online && (
@@ -779,57 +798,134 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
               {s.offline}
             </span>
           )}
+          {statusLite !== null && snapshot !== undefined && <StatusLamp snapshot={snapshot} lang={lang} />}
           <button
             type="button"
+            class="pixel-icon-btn"
             data-testid="sound-mute-btn"
             aria-pressed={soundMuted}
             aria-label={soundMuted ? APPROVAL_STRINGS[lang].unmuteSound : APPROVAL_STRINGS[lang].muteSound}
+            style={ICON_BUTTON_STYLE}
             onClick={() => {
               const next = !soundMuted
               setSoundMuted(next)
               soundRef.current.setMuted(next)
             }}
           >
-            {soundMuted ? APPROVAL_STRINGS[lang].unmuteSound : APPROVAL_STRINGS[lang].muteSound}
+            <PixelIcon name="sound" />
           </button>
-          <button type="button" onClick={() => setPanel('manage-bots')} data-testid="open-manage-bots" title={shortcutFor(platform, 'shift+b')}>
-            {MANAGE_STRINGS[lang].openManageBots}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('manage-bots')}
+            data-testid="open-manage-bots"
+            aria-label={MANAGE_STRINGS[lang].openManageBots}
+            title={shortcutFor(platform, 'shift+b')}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="bots" />
           </button>
-          <button type="button" onClick={() => setPanel('manage-agents')} data-testid="open-manage-agents" title={shortcutFor(platform, 'shift+a')}>
-            {MANAGE_STRINGS[lang].openManageAgents}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('manage-agents')}
+            data-testid="open-manage-agents"
+            aria-label={MANAGE_STRINGS[lang].openManageAgents}
+            title={shortcutFor(platform, 'shift+a')}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="agents" />
           </button>
-          <button type="button" onClick={() => setPanel('manage-memory')} data-testid="open-manage-memory" title={shortcutFor(platform, 'shift+m')}>
-            {TOOLS_STRINGS[lang].openMemory}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('manage-memory')}
+            data-testid="open-manage-memory"
+            aria-label={TOOLS_STRINGS[lang].openMemory}
+            title={shortcutFor(platform, 'shift+m')}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="memory" />
           </button>
           {hasBrowserField && (
-            <button type="button" onClick={() => setPanel('manage-browser')} data-testid="open-manage-browser" title={shortcutFor(platform, 'shift+j')}>
-              {TOOLS_STRINGS[lang].openBrowser}
+            <button
+              type="button"
+              class="pixel-icon-btn"
+              onClick={() => setPanel('manage-browser')}
+              data-testid="open-manage-browser"
+              aria-label={TOOLS_STRINGS[lang].openBrowser}
+              title={shortcutFor(platform, 'shift+j')}
+              style={ICON_BUTTON_STYLE}
+            >
+              <PixelIcon name="browser" />
             </button>
           )}
           <button
             type="button"
+            class="pixel-icon-btn"
             onClick={() => {
               setSettingsTab('models')
               setSettingsIntSection(undefined)
               setPanel('settings')
             }}
             data-testid="open-settings"
+            aria-label={SETTINGS_STRINGS[lang].openSettings}
             title={shortcutFor(platform, 'shift+s')}
+            style={ICON_BUTTON_STYLE}
           >
-            {SETTINGS_STRINGS[lang].openSettings}
+            <PixelIcon name="settings" />
           </button>
-          <button type="button" onClick={() => setPanel('offline')} data-testid="open-offline" title={s.offlinePanelTitle}>
-            {s.offlinePanelTitle}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('offline')}
+            data-testid="open-offline"
+            aria-label={s.offlinePanelTitle}
+            title={s.offlinePanelTitle}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="offline" />
           </button>
-          <button type="button" onClick={() => setPanel('search')} data-testid="open-search" title={s.shortcutSearch}>
-            {s.searchTitle}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('search')}
+            data-testid="open-search"
+            aria-label={s.searchTitle}
+            title={s.shortcutSearch}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="search" />
           </button>
-          <button type="button" onClick={() => setPanel('needsyou')} data-testid="open-needsyou" title={s.shortcutNeedsYou}>
-            {s.needsYouTitle}
-            {needsYou.total > 0 && ` (${needsYou.total})`}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('needsyou')}
+            data-testid="open-needsyou"
+            aria-label={s.needsYouButton(needsYou.total)}
+            title={s.shortcutNeedsYou}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="needsyou" />
+            {needsYou.total > 0 && (
+              <span class="pixel-icon-btn__badge" aria-hidden="true">
+                {needsYou.total}
+              </span>
+            )}
           </button>
         </div>
       </header>
+
+      {statusLite !== null && statusLite.versionHint !== null && (
+        <div class="pixel-shell__version-hint" role="note" data-testid="version-hint">
+          {statusLite.versionHint}
+        </div>
+      )}
+      {statusLite !== null && statusLite.legacy !== null && (
+        <div class="pixel-shell__legacy-hint" role="note" data-testid="legacy-hint">
+          {statusLite.legacy}
+        </div>
+      )}
 
       {notices.length > 0 && (
         <div class="pixel-shell__banners" role="status" aria-live="polite" data-testid="notice-banners">
@@ -905,7 +1001,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
             />
           </div>
           {nav.level === 'room' && nav.roomId !== null && (
-            <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(currentRoom?.name ?? currentBot?.name ?? '')}>
+            <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(roomCrumb)}>
               {currentRoom !== undefined && (
                 <div class="pixel-floor__objects-bar" data-testid="room-objects-bar">
                   <button type="button" onClick={() => setRoomObjectTab('board')} data-testid="open-board">
@@ -962,7 +1058,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
                     mode={currentRoom !== undefined ? 'room' : 'chat'}
                     targetId={nav.roomId}
                     sessionId={currentBot?.sessionId}
-                    title={currentRoom?.name ?? currentBot?.name ?? nav.roomId}
+                    title={roomCrumb}
                     readOnly={readOnly}
                     roster={roster}
                     parts={currentBot?.parts ?? []}
