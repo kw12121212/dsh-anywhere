@@ -25,7 +25,7 @@ sections:
   Verification:
     baseline-live-spike:
       text: 对真实服务复跑只读 spike（探针改读常量后，版本漂移信号应转绿）：要求 runSpike 退出 0、日志里 ^FAIL 行数为 0、且有 PASS c047-update-check 行；贴 PASS 总数（改动前为 149）。目标地址只经环境变量传入，不回显、不落盘（不设 DSH_SPIKE_DUMP，避免把团队内容写进 /tmp）。本命令改动前实跑：退出 1（PASS=149、FAIL=1 即 c047-update-check）。dsh-web 或 dsh-url 不可用时本门为红，按不可用处理并回报，不得跳过。
-      status: pending
+      status: complete
       command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && DSH_SPIKE_TARGET="$(dsh-url)" android/gradlew -p android/core runSpike > /tmp/b4-spike-after.log 2>&1 && test "$(grep -c '^FAIL' /tmp/b4-spike-after.log)" = 0 && grep -q '^PASS c047-update-check' /tmp/b4-spike-after.log
     baseline-mutation-drill:
       text: 变异演练（在 worktree 已提交的状态上做，每项改完先跑对应命令看红，再用 git checkout -- 文件 复原，最后原样跑本任务命令证明复原）：m1 只把 hello.ts 两个常量改回 0.4.7 / 0.2.2-rc.3 → npx vitest run src/main/dsbot/hello.test.ts scripts/dsbot-baseline-consistency.test.mts 退出 1，且一致性测试红（只升一端会被拦）；m2 只把 DsbotVersions.kt 改回 0.4.7 / 0.2.2-rc.3 → 存储命令里的 gradle 段退出 1（DsbotClientTest 的 MATCHED 断言红），npx vitest run scripts/dsbot-baseline-consistency.test.mts 退出 1；m3 把 hello.ts 的 versionHint 里比较两个基线的 || 改成 && → npx vitest run src/main/dsbot/hello.test.ts 退出 1，且恰红两条单侧用例「仅 dsh 与基准不一致时也提示（DS-Bot 与基准相同）」「仅 DS-Bot 与基准不一致时也提示（dsh 与基准相同）」，其余 11 条仍绿。m3 已模拟实证（2026-12-15，提交 70181a1 上把两个常量升至 0.4.12 / 0.3.0-rc.1 并把 || 改成 &&，之后复原、hello.ts diff 0 行）：Tests 2 failed | 11 passed (13)，红的正是这两条；只升常量不改 || 时 13 passed (13)。背景：047 与 043 夹具相对新基线两侧同时偏离，|| 改成 && 对它们仍为真，原先只靠旧夹具的 m3 写法无牙（副脑预审抓出）。每项贴改后行、红行与退出码。
