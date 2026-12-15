@@ -18,7 +18,7 @@ sections:
            汇总表的数字不动；其它章节不改。
         本任务结束时改动只应是这两个文档与变更目录。
         实跑证据（基点 df8aec9 = dev）：本命令改前退出 1、零输出，首个失败子句是查「整层居中」（设计文档现有这些字面短语各 0 处，处置表 pixel-office-camera 行 0 处）；命令 1008 字节、零分号、bash -n 0。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-camera && mkdir -p /tmp/dnr-cam && grep -qF '整层居中' docs/pixel-office-design.md && grep -qF '推近到房间包围盒' docs/pixel-office-design.md && grep -qF '拖拽与滚轮平移' docs/pixel-office-design.md && grep -qF '整数倍缩放' docs/pixel-office-design.md && grep -qF '留出状态图标与小人的高度' docs/pixel-office-design.md && grep -qF '只在进入或离开房间时播一次' docs/pixel-office-design.md && grep -qF '直接切到目标取景' docs/pixel-office-design.md && grep -qF '不新增界面文案' docs/pixel-office-design.md && echo C1_DESIGN_CAMERA && test "$(grep -cE '^\| .pixel-office-camera. \|' docs/pixel-office-must-disposition.md)" = 1 && echo C1_DISPOSITION_ROW && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md)$|^\.strict-spec-driven/changes/electron-office-camera/' | wc -l)" = 0 && echo C1_SCOPE_OK
     camera-pure-logic:
       text: |-
