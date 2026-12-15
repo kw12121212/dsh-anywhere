@@ -4,14 +4,14 @@ artifact_type: change_evidence
 schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
 change: android-reconnect-deadends
 project_regression:
-  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
-  exit_status: 1
-  started_at: '2026-12-15T07:53:14.886Z'
-  finished_at: '2026-12-15T07:55:49.823Z'
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  exit_status: 0
+  started_at: '2026-12-15T08:38:19.615Z'
+  finished_at: '2026-12-15T08:41:07.865Z'
   log_path: .strict-spec-driven/.runtime/evidence/android-reconnect-deadends.log
   fingerprint:
     method: git-worktree
-    digest: sha256:4161c4a3ca4f177933a40509c20c1da144e0f2e6762f7d5647bb9ba4809b1b5a
+    digest: sha256:4c3988ba862a24545fde30807e56d4e3686eb8c0c777eef5481d6823e20b59fa
     excludes:
       - .strict-spec-driven/
       - ARCHITECTURE.md
