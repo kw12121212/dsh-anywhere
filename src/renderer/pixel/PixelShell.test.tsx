@@ -508,6 +508,24 @@ describe('Shell > 动画时钟', () => {
     expect(m.calls.length).toBeGreaterThanOrEqual(1)
   })
 
+  it('总览下隐藏再恢复：缩略总览没有调度器时窗口隐藏让时钟停摆、恢复可见后续跑（场景 tick 继续推进）', async () => {
+    // 验收发现的缺陷：visibilitychange 原先只绑在「有画布时创建调度器」的 effect 里，总览下无人 pause/resume；
+    // 隐藏期间到期的拍因不可见不续排，恢复后也没有 resume，时钟就此停摆。走动中的 Bot 让场景 tick 每拍都该推进。
+    const m = machine((tick) => clockScene([{ botId: 'walk', moving: true, cell: { x: 1 + Math.min(tick, 8), y: 2 }, targetCell: { x: 9, y: 2 } }], [], tick))
+    const host = mount() // 默认在缩略总览：画布未挂载、调度器未创建
+    expect(host.querySelector('[data-testid="floor-canvas"]')).toBeNull()
+    await wait(320)
+    expect(m.calls.length).toBeGreaterThanOrEqual(2) // 时钟在走：场景 tick 已推进
+    setVisibility('hidden')
+    const hiddenAt = m.calls.length
+    await wait(450)
+    expect(m.calls.length).toBeLessThanOrEqual(hiddenAt + 1) // 隐藏后停：允许已排队的最多 1 拍
+    const hiddenEnd = m.calls.length
+    setVisibility('visible')
+    await wait(400)
+    expect(m.calls.length).toBeGreaterThan(hiddenEnd) // 恢复可见：时钟续跑
+  })
+
   it('完成打勾：无人走动但有 done 委派时场景 tick 仍每拍加一并传上一场景，完成态满 doneTicks 后停止推进', async () => {
     const m = machine((tick) => clockScene([{ botId: 'd', status: tick < 4 ? 'done' : 'idle', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }], [], tick))
     mount() // 缩略总览下场景 tick 照常推进：走动与完成态不因没人看而冻结

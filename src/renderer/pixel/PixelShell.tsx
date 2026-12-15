@@ -236,6 +236,21 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
     clock.start()
     return () => clock.pause()
   }, [])
+  // 页面可见性与画布/调度器无关：挂载级监听，隐藏时停时钟并作废调度器里排队的帧，恢复可见时补一拍、补画一帧。
+  // 缩略总览下没有调度器，时钟同样要停/续跑：隐藏期间到期的拍因不可见不续排，恢复后若无人 resume 时钟就此停摆。
+  useEffect(() => {
+    const onVisibility = (): void => {
+      if (document.visibilityState === 'hidden') {
+        clockRef.current?.pause()
+        schedulerRef.current?.pause()
+      } else {
+        clockRef.current?.resume()
+        schedulerRef.current?.resume()
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => document.removeEventListener('visibilitychange', onVisibility)
+  }, [])
   const readChats = useMemo(() => new Set(team?.readChats ?? []), [team])
   const overview = useMemo(() => buildOverview(team, live, lang), [team, live, lang])
   // 当前显示的楼层随导航与总览数据同步到 ref（时钟回调与重绘回调经 ref 读取，不进 effect 依赖）
@@ -469,20 +484,8 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
     })
     schedulerRef.current = scheduler
-    const onVisibility = (): void => {
-      // 窗口隐藏或最小化：时钟停止、调度器作废排队帧；恢复可见：时钟补一拍、调度器补画一帧
-      if (document.visibilityState === 'hidden') {
-        clockRef.current?.pause()
-        scheduler.pause()
-      } else {
-        clockRef.current?.resume()
-        scheduler.resume()
-      }
-    }
-    document.addEventListener('visibilitychange', onVisibility)
     scheduler.request()
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility)
       scheduler.dispose()
       schedulerRef.current = null
     }
