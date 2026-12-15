@@ -69,7 +69,7 @@ sections:
         ② 减少动态效果：用 page.emulateMedia({ reducedMotion: 'reduce' }) 后按同一路径进入「平台组」房间，读取画布做与 ① 相同的「受限轴覆盖率 >= 0.8」断言（不要求全图 bbox 中心），并确认进入房间稳定后相隔两帧的画布内容相同（无过渡变化）。
         需要时在不破坏既有用例的前提下新增 e2e 局部 helper（窗口内容区尺寸设置、画布包围盒）。既有用例「Canvas 位图直写：关闭插值且缩放为整数倍」必须继续通过；端到端偶发瞬态按既定口径（首轮不过重跑一次再判）。中英双语与无障碍验收口径（pixel-office-exceptions 的 a11y-i18n-accepted-per-change）：本变更不新增界面文案，场景画面不含文案，双语以回归的未本地化中文扫描与既有 English 用例为准；无障碍以既有键盘导航用例与「面包屑/状态灯/可聚焦热区不随镜头移动」的组件用例为准，焦点可见性不退化。
         实跑证据（基点 df8aec9）：本命令改前退出 1、零输出，首个失败子句是用例计数 0（基线 e2e/pixel-office.spec.ts 无名称以「镜头」开头的用例）；命令 799 字节、零分号、bash -n 0。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-camera && mkdir -p /tmp/dnr-cam && mkdir -p .strict-spec-driven/changes/electron-office-camera/evidence/after && test "$(grep -cE "^[[:space:]]+test\('镜头" e2e/pixel-office.spec.ts)" -ge 2 && echo C4_E2E_CASES_AT_LEAST_2 && DSH_CAMERA_EVIDENCE_AFTER="$PWD/.strict-spec-driven/changes/electron-office-camera/evidence/after" xvfb-run -a npx playwright test e2e/pixel-office.spec.ts -g '镜头' > /tmp/dnr-cam/t4-e2e.log 2>&1 && grep -E '^ +([2-9]|[1-9][0-9]+) passed' /tmp/dnr-cam/t4-e2e.log > /dev/null && test "$(grep -cE '^ +[0-9]+ (failed|flaky)' /tmp/dnr-cam/t4-e2e.log)" = 0 && echo C4_E2E_PASS && test "$(find .strict-spec-driven/changes/electron-office-camera/evidence/after -name '*.png' | wc -l)" -ge 4 && echo C4_EVIDENCE_SHOTS
   Verification:
     final-regression-and-gates:
