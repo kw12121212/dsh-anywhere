@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot-baseline-0412
+approach:
+  - 改两端常量与注释，测试改期望（新增真实 0.4.12 夹具，0.4.7 旧夹具转「上一基准→提示」），spike 探针改读常量，FINDINGS 记录复验，delta-spec 与 delta-tech 同步基线值并登记一致性规则，config.yaml 与 AGENTS.md 的回归命令 e2e 段包 xvfb-run -a。验证：两端单测与一致性测试、对真实 0.4.12 的只读 runSpike（版本漂移探针转绿）、变异演练、evidence-run 逐字跑完整回归。
+decisions:
+  two-ends-only:
+    decision: 现存基线常量只有两端：android/core 的 DsbotVersions.kt 与 src/main/dsbot/hello.ts；只升这两处
+    rationale: macOS 与 Windows 原生端已随 desktop-native-retire 退役，常量文件不存在；派单写的「四处」是按旧现场描述的。为不存在的端保留文档没有意义，diagfix 的 readRepoBaselines 也只读这两端。
+  real-fixture-from-live-spike:
+    decision: 新夹具 update-check-0412.json 取自 2026-12-15 对本机真实 0.4.12 的只读 runSpike 脱敏 dump；0.4.7 旧夹具原样保留，用例改为「上一基准→提示」
+    rationale: 技术标准 MUST fixtures-sanitized 要求夹具是真实应答的脱敏副本；直接改旧夹具里的版本号等于伪造证据，也看不到 0.4.12 新增的 channel 键。
+  spike-probe-reads-constant:
+    decision: ProbesCompat047 的版本断言由字面量 0.4.7 改为引用 DsbotVersions.BASELINE_DS_BOT
+    rationale: 探针的职责是「远端是否漂移出已测基线」，基线唯一来源是常量；写死字面量会让每次升基线都要同步改探针，漏改就假红。
+  e2e-untouched:
+    decision: e2e 假服务器的 update-check 应答不改
+    rationale: 它不带 dsh 段，versionsFrom 得到 dsh 为 null，versionHint 不触发；现有 e2e 不受基线影响，改它只会扩大回归面。
+  regression-command-xvfb:
+    decision: config.yaml 完整回归命令的 e2e 段改为 xvfb-run -a npm run test:e2e，根 AGENTS.md 副本逐字同步
+    rationale: ci-regression 的 MUST 要求回归命令逐字执行；本机无显示时 npm run test:e2e 必红，实施者每次手工外包等于存储形态不可逐字运行，evidence-run 也无法原样跑。这是原 L0 待办，并入本 change 由紧随其后的 evidence-run 原样验证。
+  no-scene-baseline-bump:
+    decision: 不写 delta-scene
+    rationale: 没有新的角色流程，只是既有 version-banner 需求在 0.4.12 上不再触发；可观察变化已由 delta-spec 的场景覆盖。
+  pixel-office-exceptions-untouched:
+    decision: 不改「像素办公室只为 DS-Bot 0.4.7 实现」的口径
+    rationale: 该条描述的是实现所依据的端点形态；2026-12-15 对 0.4.12 的 149 项只读探针未发现端点删除或形态变化，改它需要的是兼容性结论而不是基线数字。
+alternatives:
+  - option: 只升常量与测试，不对真实 0.4.12 做只读复验
+    reason: 基线的含义是「已测」；没有对 0.4.12 的只读探针就没有「测」的证据，提示条消失只是把未知风险藏起来。
+  - option: 把 0.4.7 夹具里的版本号直接改成 0.4.12 当作新夹具
+    reason: 伪造夹具，违反 MUST fixtures-sanitized；也看不到 0.4.12 应答新增的 channel 键。
+risks:
+  - 升基线只表示协议兼容，不表示 0.4.8 至 0.4.12 的新功能已接入；提示条消失后用户不再被提醒这一差异
+  - live 验证门依赖本机 dsh-web 与 dsh-url；不可用时该门为红，按不可用处理，不降级放行
