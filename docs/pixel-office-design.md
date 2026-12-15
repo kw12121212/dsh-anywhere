@@ -343,6 +343,7 @@
 - 应用内提醒横幅：开关与持久化沿用既有偏好，非当前打开聊天收到白名单提醒时弹出并可跳转。
 - 桌面命令与快捷键：既有命令表（Windows 为 Dsh.Core 的 `WindowsCommands`）逐条在像素办公室下给出等价入口，快捷键、工具提示与快捷键一览保持可用；命令到像素办公室入口的映射表在 spec 定稿。
 - 各端以自己的经典界面为外壳基线（macOS 为 ⌘K 搜索、⌃⌘↑/↓ 切换聊天等），与 Windows 表述不同的条目在 §3.3 的处置表登记。
+- HUD 皮肤（2026-12-16 随变更 electron-office-hud-skin）：HUD、聊天面板、卡片与对话框跟随团队主题、强调色与本机外观，像素场景配色固定；在线时连接状态收成顶栏状态灯，非在线展开说明与操作；顶栏文字按钮改像素图标按钮并保留可读名称与快捷键提示；面板、卡片与对话框套像素九宫格边框与像素滚动条；面包屑缺名显示通用名称（楼层/房间/Bot）而不是原始 id；高对比度下回退系统色，对比度不低于 4.5 比 1，English 无未本地化中文。
 
 ### 6.6 Side chat 旁路
 
@@ -510,3 +511,4 @@
 | 修订 3 | 2026-12-10 | 按第二轮 review 与需求方决定修订：对等漏项全部补入并新增 §3.3（处置表、未登记端点补登记、双界面交付规则）、§6.5 外壳能力与快捷键、§6.6 Side chat；golden 改为 M0 只定规格与少量可手算快照、Windows 走动串门验收时冻结完整集；场景规格补确定性规则；像素图集增加调色板索引原始位图、三端 core 不解码 PNG；移植改为不并行；macOS 离线查看以 macOS 原生端离线功能先行交付为前提；渲染循环前移到第一个计划变更、无障碍与 I18n 逐变更验收；回归同步点改为 config.yaml、tech/ci-regression.yaml、AGENTS.md 与 README.md；失败处理补离线排队发送 |
 | 修订 4 | 2026-12-12 | 像素办公室改投 Electron（变更 pixel-retarget-specs）：新增 §0.1；平台改为 Electron 像素版（DSH Office，三平台）+ Android，Windows 与 macOS 原生只保留经典界面；撤销「Electron 端完全不动」「Electron 端（`src/`）不加任何像素办公室代码」与「不立项 Node 版场景参考实现」，参考实现由「Windows 实现为参考实现」改为 Electron 的 TS 场景逻辑，完整 golden 集在 electron-office-walk 冻结；双界面交付规则扩展为跨产品并补建设期口径（§3.3）；Electron 离线新增本地存储；管理与设置在 Electron 本地自建；DSH Agent 在开放工位区呈现为 Agent 小人；§12 工程落点、§13 回归与发布、§14 里程碑按路线图改写；macOS 离线前提不再适用 |
 | 修订 6 | 2026-12-15 | 变更 electron-office-pixel-font：像素页入库 Fusion Pixel 12px 比例模式 zh_hans 像素字体，替换系统字体栈；字号改为 12 设备像素整数倍（倍数随设备像素比取整）并按设备像素比换算 CSS 字号；新增规格需求 pixel-office-pixel-font 与场景 electron-pixel-font；替代 pixel-office-assets 的 pixel-font 决定 |
+| 修订 7 | 2026-12-16 | 变更 electron-office-hud-skin：HUD、聊天面板、卡片与对话框跟随团队主题、强调色与本机外观；在线连接状态收成顶栏像素状态灯；顶栏改像素图标按钮；面板卡片套像素九宫格边框与像素滚动条；面包屑缺名显示通用名称 |
