@@ -6,12 +6,12 @@ change: dsbot-baseline-0412
 project_regression:
   command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
   exit_status: 0
-  started_at: '2026-12-15T07:43:03.221Z'
-  finished_at: '2026-12-15T07:45:47.964Z'
+  started_at: '2026-12-15T08:04:24.626Z'
+  finished_at: '2026-12-15T08:07:10.776Z'
   log_path: .strict-spec-driven/.runtime/evidence/dsbot-baseline-0412.log
   fingerprint:
     method: git-worktree
-    digest: sha256:2dbee8a6f06089d1681559b9deb4c6cae762d3c402379fb25e6dc4d7b103b0c0
+    digest: sha256:746ca0dd851c0340cca3207639272eb6d02e49b4a75ad314554cef4c514c13f4
     excludes:
       - .strict-spec-driven/
       - ARCHITECTURE.md
