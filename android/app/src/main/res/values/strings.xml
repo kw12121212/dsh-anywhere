@@ -28,6 +28,7 @@
     <string name="connection_reconnecting">已断开，正在重连…</string>
     <string name="version_banner_mismatch">远端版本 DS-Bot %1$s / dsh %2$s 与已测基准不一致，部分功能可能不可用</string>
     <string name="version_banner_dismiss">本次不再提示</string>
+    <string name="version_mismatch_marker_desc">远端版本与已测基准不一致，点按查看详情</string>
     <string name="team_search_hint">搜索名称或消息</string>
     <string name="team_search_empty">没有匹配的条目</string>
     <string name="team_tag_main">主</string>
@@ -43,6 +44,11 @@
     <string name="status_online">已连接</string>
     <string name="status_offline">离线</string>
     <string name="offline_bar_title">离线，显示的是上次同步的内容</string>
+    <string name="status_pill_retry_desc">连接状态：%1$s。点按重试，长按查看连接详情</string>
+    <string name="connection_details_open">连接详情</string>
+    <string name="connection_details_title">连接详情</string>
+    <string name="connection_details_status">连接状态：%1$s</string>
+    <string name="connection_details_address">地址：%1$s</string>
     <string name="settings_url_label">harness 地址</string>
     <string name="settings_save">保存</string>
     <string name="settings_cancel">取消</string>

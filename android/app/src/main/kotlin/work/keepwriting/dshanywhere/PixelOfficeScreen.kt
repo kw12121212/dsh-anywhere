@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Card
@@ -85,7 +86,8 @@ fun PixelOfficeScreen(
     connection: NativeShellConnection,
     snackbarHostState: androidx.compose.material3.SnackbarHostState,
     onOpenSettings: () -> Unit,
-    onExitPixel: () -> Unit
+    onExitPixel: () -> Unit,
+    onOpenConnectionDetails: () -> Unit,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
@@ -269,6 +271,19 @@ fun PixelOfficeScreen(
                                 Text(tr("未读 $unreadCount", "Unread $unreadCount"))
                             }
                         }
+                        // 版本不一致紧凑提示标记（android-connection-status-compact）：取代内容区整行提示条，点按打开连接详情
+                        if (connection.versionBanner != null && !connection.versionBannerDismissed) {
+                            IconButton(
+                                onClick = onOpenConnectionDetails,
+                                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Warning,
+                                    contentDescription = androidx.compose.ui.res.stringResource(R.string.version_mismatch_marker_desc),
+                                    tint = MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = { searchOpen = !searchOpen },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -331,30 +346,6 @@ fun PixelOfficeScreen(
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            val versionBanner = connection.versionBanner
-            if (versionBanner != null && !connection.versionBannerDismissed) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        androidx.compose.ui.res.stringResource(
-                            R.string.version_banner_mismatch,
-                            versionBanner.first,
-                            versionBanner.second
-                        ),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { connection.dismissVersionBanner() }) {
-                        Text(
-                            androidx.compose.ui.res.stringResource(R.string.version_banner_dismiss),
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                }
-            }
             if (atlasBitmap == null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
