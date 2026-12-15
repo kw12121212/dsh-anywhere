@@ -499,6 +499,13 @@ export function preflight(d: ReleaseDeps, version: string): PreflightResult {
     const major = jv.status === 0 ? javaMajor(`${jv.stderr}\n${jv.stdout}`) : null
     if (major === null || major < 17) problems.push(`JAVA_HOME 不是 JDK 17+（${javaHome}，检测到 ${String(major)}）`)
   }
+  // verify-cross 要用 curl 探测运行中的自托管更新服务：curl 不可用、探测地址取值非法都在预检拦下。
+  const curl = run(d, 'curl', ['--version'])
+  if (curl.status !== 0) problems.push(`curl 不可用：verify-cross 需要用 curl 探测运行中的更新服务（${reason(curl)}）`)
+  const updatesUrl = (d.env.DSH_UPDATES_URL ?? '').trim()
+  if (updatesUrl !== '' && updatesUrl !== 'off' && !/^https?:\/\//.test(updatesUrl)) {
+    problems.push(`DSH_UPDATES_URL 须以 http:// 或 https:// 开头，或设为 off 关闭探测（实际：${updatesUrl}）`)
+  }
   try {
     readRegressionCommand(d)
   } catch (e) {
@@ -930,6 +937,82 @@ export function expectedAssets(version: string): string[] {
   ]
 }
 
+// ── verify-cross：探测运行中的自托管更新服务 ─────────────────────────────
+// packaging/release-probes-running-update-service：只核对更新目录里的文件证明不了客户端能下载——
+// v1.19.0 发版后本机 diagserve 仍是旧二进制、缺 dsh-office_ 白名单，文件齐全而安装包全部 404。
+
+/** 探测的默认基址：diagserve serve 的默认 loopback 监听地址（DSH_UPDATES_URL 未设置时）。 */
+const UPDATES_URL_DEFAULT = 'http://127.0.0.1:18791'
+const PROBE_ITEM = '更新服务探测'
+const PROBE_FIX = '改过 tools/diagserve 须按 RUNBOOK 升级小节重建安装并 restart，再续跑 npm run release -- <版本> --yes'
+
+/** 探测基址：DSH_UPDATES_URL 去首尾空白与尾部斜杠；未设置为默认 loopback 地址。 */
+function resolveUpdatesUrl(env: NodeJS.ProcessEnv): string {
+  const raw = (env.DSH_UPDATES_URL ?? '').trim().replace(/\/+$/, '')
+  return raw === '' ? UPDATES_URL_DEFAULT : raw
+}
+
+/**
+ * 探测运行中的自托管更新服务是否真在分发本次版本，返回与 check-version 同形的 CheckLine。
+ * 只经 runner 同步跑 curl，步骤机保持同步：
+ * 1. DSH_UPDATES_URL=off → 恰一条 SKIP（带修复提示），不发请求。
+ * 2. GET /dsh-updates/latest.json（状态码由 -w 附在输出末行）：curl 非零退出、非 200、正文不是 JSON、
+ *    version_name 与 office-windows / office-macos / office-linux 的 version 任一不等于本次版本，
+ *    都是恰一条 FAIL 并短路——不可达时不逐个等满六次超时。
+ * 3. 对本次版本的 Electron 五件安装包与 Android APK 逐个 HEAD：状态行非 200、无 Content-Length 或其为 0、
+ *    curl 非零退出，都记入失败清单，汇总成一条 FAIL。
+ * 失败文案点名未分发的路径与原因（HTTP 状态或 curl 的错误），并指向 RUNBOOK 的升级小节。
+ */
+export function probeUpdateSource(d: Pick<ReleaseDeps, 'runner' | 'env'>, version: string): CheckLine[] {
+  if ((d.env.DSH_UPDATES_URL ?? '').trim() === 'off') {
+    return [{ status: 'SKIP', item: PROBE_ITEM, detail: `DSH_UPDATES_URL=off：未探测运行中的自托管更新服务；${PROBE_FIX}` }]
+  }
+  const base = resolveUpdatesUrl(d.env)
+  const fail = (what: string): CheckLine[] => [{ status: 'FAIL', item: PROBE_ITEM, detail: `${what}；${PROBE_FIX}` }]
+
+  const manifestUrl = `${base}/dsh-updates/latest.json`
+  const get = d.runner('curl', ['-sS', '--max-time', '5', '-w', '\n%{http_code}', manifestUrl])
+  if (get.status !== 0) return fail(`运行中的更新服务不可达：GET ${manifestUrl} 失败（${reason(get)}）`)
+  const getLines = get.stdout.split('\n')
+  const code = (getLines.pop() ?? '').trim()
+  const body = getLines.join('\n')
+  if (code !== '200') return fail(`运行中的更新服务未分发 ${manifestUrl}（HTTP ${code || '无状态码'}）`)
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(body)
+  } catch {
+    return fail(`${manifestUrl} 返回 200 但正文不是 JSON（首 60 字符：${JSON.stringify(body.slice(0, 60))}）`)
+  }
+  const manifest = parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {}
+  const versions: Array<[string, unknown]> = [
+    ['version_name', manifest.version_name],
+    ['office-windows.version', sub(manifest, 'office-windows').version],
+    ['office-macos.version', sub(manifest, 'office-macos').version],
+    ['office-linux.version', sub(manifest, 'office-linux').version],
+  ]
+  const stale = versions.filter(([, got]) => got !== version).map(([key, got]) => `${key}=${String(got)}`)
+  if (stale.length > 0) return fail(`运行中的更新服务清单不是本次版本 ${version}（${stale.join('、')}）`)
+
+  const notServed: string[] = []
+  for (const name of expectedAssets(version).filter((n) => n.startsWith('dsh-office_') || n.endsWith('.apk'))) {
+    const url = `${base}/dsh-updates/${name}`
+    const head = d.runner('curl', ['-sS', '-I', '--max-time', '5', url])
+    if (head.status !== 0) {
+      notServed.push(`${url}（${reason(head)}）`)
+      continue
+    }
+    const statusLine = (head.stdout.split('\n')[0] ?? '').trim()
+    if (!/^HTTP\/\S+ 200\b/.test(statusLine)) {
+      notServed.push(`${url}（${statusLine || '无状态行'}）`)
+      continue
+    }
+    const length = /^content-length:\s*(\d+)\s*$/im.exec(head.stdout)
+    if (length === null || Number(length[1]) === 0) notServed.push(`${url}（${length === null ? '无 Content-Length' : 'Content-Length 为 0'}）`)
+  }
+  if (notServed.length > 0) return fail(`运行中的更新服务未正确分发：${notServed.join('；')}`)
+  return [{ status: 'OK', item: PROBE_ITEM }]
+}
+
 export const verifyCross: StepFn = (d, s) => {
   const dir = d.env.DSH_UPDATES_DIR ?? ''
   const lines = checkVersionA(d, s.version, true)
@@ -954,6 +1037,7 @@ export const verifyCross: StepFn = (d, s) => {
     const missing = expectedAssets(s.version).filter((n) => !assets.includes(n))
     lines.push(check(`Release v${s.version} 资产齐全`, missing.length === 0, `缺少 ${missing.join('、')}`))
   }
+  lines.push(...probeUpdateSource(d, s.version))
   const failed = printLines(d, lines)
   return failed === 0 ? 0 : failWith(d, `交叉校验 ${failed} 项不一致`)
 }
