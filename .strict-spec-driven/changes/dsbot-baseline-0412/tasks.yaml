@@ -20,7 +20,7 @@ sections:
   Testing:
     baseline-green-unit:
       text: 修后单测绿门：TS 的 hello.test.ts（0.4.12 与基准一致不提示、上一基准 0.4.7 提示）、connection.test.ts（默认夹具改 update-check-0412.json 后版本提示快照 versionHint 为 null；043 不一致仍提示）、两端基线一致性测试、回归命令副本一致性测试（config.yaml 与 AGENTS.md 逐字一致）全绿；Android 的 DsbotClientTest、DsbotHelloTest、DsbotFixturesTest、DsbotSystemTest 全绿，其中 DsbotSystemTest 断言 0412 与基准一致、047 不一致。本命令在三处改动前实跑：提案期常量未升时退出 1（vitest 在 hello.test.ts 处 1 failed 即停）；t2 完成后的提交 63b71f1 上退出 1（vitest 1 failed | 84 passed (85)，红在 connection.test.ts:117；gradle 78 tests completed, 1 failed，红在 DsbotSystemTest.kt:63），由 baseline-fix-dependent-tests 修复。改完必须退出 0，贴 vitest 的 Tests 行与 gradle 的 BUILD SUCCESSFUL。
-      status: pending
+      status: complete
       command: npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts scripts/dsbot-baseline-consistency.test.mts scripts/workflows.test.mts && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.DsbotClientTest' --tests 'work.keepwriting.core.DsbotHelloTest' --tests 'work.keepwriting.core.DsbotFixturesTest' --tests 'work.keepwriting.core.DsbotSystemTest'
   Verification:
     baseline-live-spike:
