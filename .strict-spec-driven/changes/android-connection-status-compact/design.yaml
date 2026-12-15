@@ -4,11 +4,11 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: android-connection-status-compact
 approach:
-  - '安卓端删除占屏离线提示条（OfflineNoticeBar），把连接状态收进顶栏 StatusPill：非在线状态显示、点按 connection.retry() 立即重试、长按打开连接详情、重试期间按 connection.refreshing 显示「正在连接」、数字徽标显示离线排队条数、48dp 触控区与朗读描述；顶栏三个溢出菜单（经典壳、私聊、群聊）都新增「连接详情」。新建 ConnectionDetailsDialog（Material3 AlertDialog）：始终显示连接状态与干净地址（offlineNotice?.cleanUrl ?: connection.cleanUrlText）及「重试」「修改地址」，离线时另显示原因/检查提示/排队条数，版本不一致时显示说明与「本次不再提示」；对话框在 NativeShell 顶层持有状态，经典壳与像素壳共用。版本提示条不再占内容区：经典壳顶栏与像素壳顶栏各显示受 versionBanner/versionBannerDismissed 门控的紧凑版本不一致提示标记（点按打开连接详情），两处整行提示条移除；像素壳既有面包屑「· 离线」与单行离线状态栏保持不变。同步改主规范 7+3 条（delta-spec）、4 个场景文件共 9 个步骤（delta-scene），新增 scripts/android-connection-ui.test.mts 结构断言红基线（Android :app 无 Compose 单测，行为由 API 31 模拟器前后截图与交互证据补足），并跑完整回归。'
+  - '安卓端删除占屏离线提示条（OfflineNoticeBar），把连接状态收进顶栏 StatusPill：非在线状态显示、点按 connection.retry() 立即重试并立即显示「正在连接」、长按打开连接详情、点按后至少约 0.8 秒可见反馈（本地最短反馈状态与 connection.refreshing 取或）、数字徽标显示离线排队条数、48dp 触控区与朗读描述；顶栏三个溢出菜单（经典壳、私聊、群聊）都新增「连接详情」。新建 ConnectionDetailsDialog（Material3 AlertDialog）：始终显示连接状态与干净地址（offlineNotice?.cleanUrl ?: connection.cleanUrlText）及「重试」「修改地址」，离线时另显示原因/检查提示/排队条数，版本不一致时显示说明与「本次不再提示」；对话框在 NativeShell 顶层持有状态，经典壳与像素壳共用。版本提示条不再占内容区：经典壳顶栏与像素壳顶栏各显示受 versionBanner/versionBannerDismissed 门控的紧凑版本不一致提示标记（点按打开连接详情），两处整行提示条移除；像素壳既有面包屑「· 离线」与单行离线状态栏保持不变。同步改主规范 7+3 条（delta-spec）、4 个场景文件共 10 个步骤（delta-scene），新增 scripts/android-connection-ui.test.mts 结构断言红基线（Android :app 无 Compose 单测，行为由 API 31 模拟器前后截图与交互证据补足），并跑完整回归。'
 decisions:
   status-pill-click-retry:
-    decision: '顶栏 StatusPill（非在线状态显示）改为可点按：函数签名带 onRetry: () -> Unit、onLongClick: () -> Unit、refreshing: Boolean、queued: Int；调用点传 onRetry = { connection.retry() }、onLongClick = onOpenConnectionDetails、refreshing = connection.refreshing、queued = connection.queuedSends；用 combinedClickable + minimumInteractiveComponentSize()（≥48dp），语义用 status_pill_retry_desc；标签在 refreshing 为真时显示「正在连接」（main_connecting，warning 色点），否则按 status 映射（连接中/重连→main_connecting、离线→status_offline）；保留 NativeShell.kt 的 CONNECTING+offlineReconnectActive 防闪白守卫不改'
-    rationale: 老板原话「只要有一块连接状态，点击后重试就可以」：直接把现有状态胶囊变成重试入口，不新增控件；NativeShell 在离线重试期间维持 status==OFFLINE 防界面闪白，必须结合 connection.refreshing 才能在点按后给出「正在连接」的即时反馈（否则点按后文字色点完全不变）；组合点击同时承载二级详情入口，触控区与朗读名满足 a11y-touch-desc-shape。
+    decision: '顶栏 StatusPill（非在线状态显示）改为可点按：函数签名带 onRetry: () -> Unit、onLongClick: () -> Unit、refreshing: Boolean、queued: Int；调用点传 onRetry = { connection.retry() }、onLongClick = onOpenConnectionDetails、refreshing = connection.refreshing、queued = connection.queuedSends；用 combinedClickable + minimumInteractiveComponentSize()（≥48dp），语义用 status_pill_retry_desc；标签在 refreshing || retryFeedback 为真时显示「正在连接」（main_connecting，warning 色点），否则按 status 映射（连接中/重连→main_connecting、离线→status_offline）；retryFeedback 是 StatusPill 本地最短反馈状态：combinedClickable 的 onClick 内置 retryFeedback = true 后再调 onRetry()，LaunchedEffect(retryFeedback) + delay(STATUS_PILL_MIN_CONNECTING_MS = 800L) 到期复位，保证无网络、探测瞬间失败时也至少有约 0.8 秒可见的「正在连接」反馈；保留 NativeShell.kt 的 CONNECTING+offlineReconnectActive 防闪白守卫不改；不改 NativeShell/重连/防闪白守卫与队列语义'
+    rationale: 老板原话「只要有一块连接状态，点击后重试就可以」：直接把现有状态胶囊变成重试入口，不新增控件；NativeShell 在离线重试期间维持 status==OFFLINE 防界面闪白，必须结合 connection.refreshing 才能在点按后给出「正在连接」的即时反馈；模拟器验收又发现完全无网络时重试探测瞬间失败、refreshing 不到一帧，只靠 connection.refreshing 仍看不到任何变化，故加本地最短 800ms 反馈（与 refreshing 取或，只改 StatusPill 视觉，不碰重连逻辑）；组合点击同时承载二级详情入口，触控区与朗读名满足 a11y-touch-desc-shape。
   connection-details-dialog:
     decision: '新建 ConnectionDetailsDialog（Material3 AlertDialog，共享文件 ConnectionDetailsDialog.kt）：始终显示连接状态与干净地址（offlineNotice?.cleanUrl ?: connection.cleanUrlText，非空时显示，不含 token）及「重试」「修改地址」按钮；仅 offlineNotice != null 时显示离线原因与检查提示（SetupCheck.errorHint → error_hint_tailscale/error_hint_address）；queuedSends>0 时显示排队条数；版本不一致且未 dismiss 时显示 version_banner_mismatch 与「本次不再提示」。入口为三个溢出菜单「连接详情」、长按状态胶囊、版本不一致提示标记；NativeShell 顶层持有 showConnectionDetails 状态，经典壳与像素壳共用'
     rationale: 把原因/地址/改地址等细节从常驻版面收进二级详情，同时保留全部信息与操作；leaveOffline() 会在非离线态清空 offlineNotice，故干净地址改用 connection.cleanUrlText 兜底，在线或过渡态打开详情也能看到地址与修改入口；AlertDialog 是现有 Material3 组件、无需新依赖，状态提升到外壳顶层让两种外壳共用一个对话框。
@@ -40,8 +40,8 @@ decisions:
     decision: ShellTopBar 的三个溢出菜单 OverflowMenu（团队/子页）、BotChatOverflowMenu（私聊）、RoomChatOverflowMenu（群聊）都新增「连接详情」项（文本 connection_details_open，onClick 调 onOpenConnectionDetails）；BotChat/RoomChat 菜单签名补 onOpenConnectionDetails 参数并在调用点传入
     rationale: shell-topbar 规范写明顶栏溢出菜单含设置、刷新、连接详情；私聊与群聊页使用独立溢出菜单函数，只改 OverflowMenu 会让最常停留的两页没有详情入口。
   red-baseline-scoped-assertions:
-    decision: scripts/android-connection-ui.test.mts 按函数体/调用块切片断言：StatusPill 函数体（combinedClickable、minimumInteractiveComponentSize、status_pill_retry_desc、main_connecting、refreshing、queued、onLongClick）与其调用点（connection.retry()、onOpenConnectionDetails、connection.queuedSends）；三个溢出菜单函数体各含 connection_details_open 与 onOpenConnectionDetails；ShellTopBar( 与 PixelOfficeScreen( 调用块各含 onOpenConnectionDetails；版本标记受 versionBanner 与 versionBannerDismissed 门控
-    rationale: 整文件 contains 断言会被既有 connection.retry()（ShellTopBar 原有 5 处菜单重试）或另一处接线假绿，变异 m2/m3 打不红；切片断言让删掉 StatusPill 的重试接法、任一外壳的详情接线或任一菜单入口都必然变红。
+    decision: scripts/android-connection-ui.test.mts 按函数体/调用块切片断言：StatusPill 函数体（combinedClickable、minimumInteractiveComponentSize、status_pill_retry_desc、main_connecting、refreshing、queued、onLongClick）与其调用点（connection.retry()、onOpenConnectionDetails、connection.queuedSends）；三个溢出菜单函数体各含 connection_details_open 与 onOpenConnectionDetails；ShellTopBar( 与 PixelOfficeScreen( 调用块各含 onOpenConnectionDetails；版本标记受 versionBanner 与 versionBannerDismissed 门控；第 6 条断言锁定本地最短反馈：顶层常量 STATUS_PILL_MIN_CONNECTING_MS = 800L 与函数体内 LaunchedEffect、delay(STATUS_PILL_MIN_CONNECTING_MS)、refreshing || retryFeedback、retryFeedback = true、onRetry()（变异 m7 证明有牙）
+    rationale: 整文件 contains 断言会被既有 connection.retry()（ShellTopBar 原有 5 处菜单重试）或另一处接线假绿，变异 m2/m3 打不红；切片断言让删掉 StatusPill 的重试接法、任一外壳的详情接线或任一菜单入口都必然变红。新增第 6 条断言把「无网时点按无可见反馈」的修复固定下来，m7 删掉本地反馈置位或取或条件即变红。
 alternatives:
   - option: 把状态胶囊改成点开连接详情、再在详情里点重试
     reason: 违背老板「点击后重试就可以」：多一步操作；因此点按=重试、长按=详情。
@@ -49,6 +49,8 @@ alternatives:
     reason: 仍占内容区一整行且原因/地址仍暴露屏上，未达成「一块连接状态」的收口。
   - option: 删除版本提示、不显示任何版本不一致标记
     reason: 丢失版本不一致的可见提示与「本次不再提示」路径，违背 version-banner 既有约定；改为紧凑标记+详情保留两者。
+  - option: 接受无网络时点按状态胶囊没有可见反馈，把它记为已知限制
+    reason: 完全无网络是最常见的离线场景，点按后胶囊文字与色点毫无变化会让用户以为控件失效或没点到；本地最短 800ms 反馈只影响 StatusPill 的视觉状态、不改重连与防闪白语义，约 10 行代码即可消除该问题，故不采用接受现状。
 risks:
   - Android :app 无 Compose 单元测试，UI 行为只能靠结构断言测试+API 31 模拟器截图与交互证据；模拟器 x86_64/API 31 与真机 arm64 渲染有差异，证据需标注
   - 状态胶囊点按区增大后，360dp 屏宽下顶栏（标题/返回/收件箱/搜索/溢出等图标）可能拥挤，需模拟器实测确认不遮挡
