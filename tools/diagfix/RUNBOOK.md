@@ -220,7 +220,7 @@ diagfix round
 
 ## 诊断接收服务（diagserve）部署与常驻
 
-`tools/diagserve` 承接本仓四端客户端（`dsh_android`、`dsh_desktop`）的诊断上报接收、指纹聚簇与 CLI 查询；`pca` 侧自家应用诊断原地不动。
+`tools/diagserve` 承接本仓两端客户端（Android 与 Electron 桌面：`dsh_android`、`dsh_desktop`）的诊断上报接收、指纹聚簇与 CLI 查询；`pca` 侧自家应用诊断原地不动。
 
 ### 构建与安装（静态单文件）
 
@@ -285,7 +285,7 @@ tailscale serve status
   cp -a ~/.local/share/private-content-assistant/dsh-updates/. ~/.local/share/dsh-diagserve/updates/
   ```
 - **发版脚本环境变量切换**：将 `DSH_UPDATES_DIR` 指向新目录（WSL 侧 `/home/<user>/.local/share/dsh-diagserve/updates`；Windows 侧 `\\wsl.localhost\<distro>\home\<user>\.local\share\dsh-diagserve\updates`）。
-- **三端更新源地址切换**：Android、macOS 原生、Windows 原生三端在设置页将更新源改为 `https://<tailnet-host>:<tailnet-port>/dsh-updates`（与诊断端点同一主机与端口，客户端零代码改动）。
+- **两端更新源地址切换**：Android 与 Electron 桌面在设置页将更新源改为 `https://<tailnet-host>:<tailnet-port>/dsh-updates`（与诊断端点同一主机与端口，客户端零代码改动）。
 
 ## 历史数据一次性导入（只读导出 pca，不碰 pca 代码与库）
 
@@ -313,7 +313,7 @@ tailscale serve status
 ~/.local/bin/diagfix round --dry-run
 ```
 
-## 四端端点切换核对单（运维单窗口执行）
+## 两端端点切换核对单（运维单窗口执行）
 
 - **执行人与审批**：运维单人一个切换窗口按序执行，老板口头放行即可，无需更重审批。
 - **时序锚点**：安排在次日 **09:30 `diagfix` 无人值守轮次之前**完成。
@@ -321,7 +321,7 @@ tailscale serve status
   1. 在部署主机常驻 `diagserve` 并执行历史导入，确认 `verify-history-import` 通过（条数、原 `id` 与 `diagfix` 簇数均一致）。
   2. 同窗口构建并安装新 `diagfix` 二进制至 `~/.local/bin/diagfix`（采集目标已切至 `diagserve`），跑 `diagfix round --dry-run` 确认采集正常。
   3. **Electron 端先灰度**：在 Electron 设置窗口粘贴新端点 `https://<tailnet-host>:<tailnet-port>`，触发一次错误态（如临时输入不可达地址触发错误页），确认报告只落入 `diagserve`、`diagserve list/show` 可见且 `diagfix round --dry-run` 采集内容一致（`verify-live-roundtrip`）。
-  4. **其余三端逐端切换**：灰度通过后依次修改 Android、macOS 原生、Windows 原生三端设置里的诊断端点，每端各产生一份测试报告并确认只出现在 `diagserve`。
+  4. **其余一端切换**：灰度通过后修改 Android 设置里的诊断端点，产生一份测试报告并确认只出现在 `diagserve`。
   5. **收尾观察**：观察 `pca diag list --platform dsh_android` 与 `dsh_desktop` 条目不再增长；若发现仍在增长，排查漏配端补配后重验。
 - **回退方案**：`pca` 原端点与数据零改动；若切换异常，只需将客户端设置改回原端点地址并恢复旧 `diagfix` 二进制即可立即回退。
 
@@ -329,6 +329,4 @@ tailscale serve status
 | --- | --- | --- | --- | --- |
 | Electron 桌面（灰度先行） | `dsh_desktop` | [ ] | [ ] | [ ] |
 | Android 客户端 | `dsh_android` | [ ] | [ ] | [ ] |
-| macOS 原生客户端 | `dsh_desktop` | [ ] | [ ] | [ ] |
-| Windows 原生客户端 | `dsh_desktop` | [ ] | [ ] | [ ] |
 

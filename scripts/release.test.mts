@@ -1118,7 +1118,7 @@ describe('await-release 失败明细与超时参数化', () => {
         (c, a) => (c === 'gh' && a[0] === 'run' && a[1] === 'list' ? ok('[{"databaseId":47850573063,"status":"completed","conclusion":"failure"}]') : undefined),
         (c, a) => {
           if (c === 'gh' && a[0] === 'run' && a[1] === 'view' && a.includes('--json')) {
-            return ok('{"jobs":[{"name":"Package Windows","databaseId":31,"conclusion":"success"},{"name":"Package macOS native","databaseId":32,"conclusion":"failure"},{"name":"Publish","databaseId":33,"conclusion":"skipped"}]}')
+            return ok('{"jobs":[{"name":"Package (windows-latest)","databaseId":31,"conclusion":"success"},{"name":"Package (macos-latest)","databaseId":32,"conclusion":"failure"},{"name":"Publish","databaseId":33,"conclusion":"skipped"}]}')
           }
           return undefined
         },
@@ -1127,8 +1127,8 @@ describe('await-release 失败明细与超时参数化', () => {
     const s = state()
     expect(awaitRelease(f.deps, s)).toBe(EXIT_FAIL)
     const err = f.errs.join('\n')
-    expect(err).toContain('失败 job：Package macOS native（id=32，conclusion=failure）')
-    expect(err).not.toContain('失败 job：Package Windows')
+    expect(err).toContain('失败 job：Package (macos-latest)（id=32，conclusion=failure）')
+    expect(err).not.toContain('失败 job：Package (windows-latest)')
     expect(err).not.toContain('失败 job：Publish')
     expect(err).toContain('Release run 47850573063 结论 failure')
     expect(err).toContain('gh run rerun 47850573063 --failed')

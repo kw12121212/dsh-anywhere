@@ -1,6 +1,6 @@
 /**
  * DSH Office 三平台打包产物命名与自托管 latest.json 新键合并逻辑：
- * - 新增 office-windows / office-macos / office-linux 键，绝不修改原生三端既有字段
+ * - 新增 office-windows / office-macos / office-linux 键，绝不修改 Android 与遗留旧键既有字段
  * - 产物命名统一 dsh-office_<version>_<os>_<arch>.<ext>
  */
 
@@ -31,7 +31,7 @@ export function officeArtifactNames(version: string): {
 
 /**
  * 将 DSH Office 三平台条目合入 latest.json：
- * 原生 android / windows / macos 等既有键逐项原样保留，只写入 office-* 新键。
+ * Android 与遗留的 windows / macos 旧键等既有键逐项原样保留，只写入 office-* 新键。
  */
 export function mergeOfficeManifest(
   existing: Readonly<Record<string, unknown>>,

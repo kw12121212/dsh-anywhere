@@ -1,6 +1,6 @@
 # DSH Anywhere
 
-多平台（Windows / macOS / Linux）桌面客户端，接入用户指定的远程 DeepSeek harness URL，在本地提供交互界面。Linux 桌面端为 DSH Office 像素办公室（Electron），直接在本地渲染团队、聊天、审批与设置，不再内嵌远程网页外壳。
+多平台（Windows / macOS / Linux）桌面客户端，接入用户指定的远程 DeepSeek harness URL，在本地提供交互界面。桌面端为 DSH Office（Electron，经典版与像素办公室双模式），直接在本地渲染团队、聊天、审批与设置，不再内嵌远程网页外壳。
 
 - 技术栈：桌面端统一为 Electron + TypeScript（经典版与像素办公室双模式），三平台安装包命名 `dsh-office_`；Android 使用 Kotlin + Jetpack Compose。
 - 远程 harness URL 与凭据只来自用户配置，不内置任何地址或密钥。
