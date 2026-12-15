@@ -1,0 +1,50 @@
+--------- beginning of main
+12-15 11:29:50.657 I/DshReconnect( 9251): event=network available=false networkId=102 ifname=
+12-15 11:29:50.676 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=940 rebuilt=false foreground=true
+12-15 11:29:51.621 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=2142 rebuilt=false foreground=true
+12-15 11:29:53.767 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=3832 rebuilt=false foreground=true
+12-15 11:29:58.717 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=1542 rebuilt=false foreground=true
+12-15 11:30:00.262 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=3432 rebuilt=false foreground=true
+12-15 11:30:03.696 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=6117 rebuilt=false foreground=true
+12-15 11:30:09.816 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=13077 rebuilt=false foreground=true
+12-15 11:30:22.897 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=30000 rebuilt=false foreground=true
+12-15 11:30:39.685 I/DshReconnect( 9251): event=network available=true networkId=103 ifname=eth0
+12-15 11:30:39.685 I/DshReconnect( 9251): event=network available=true networkId=103 ifname=eth0
+12-15 11:30:39.729 I/DshReconnect( 9251): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:30:40.108 I/DshReconnect( 9251): event=network available=true networkId=103 ifname=eth0
+12-15 11:30:40.133 I/DshReconnect( 9251): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:31:16.133 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=1540 rebuilt=false foreground=true
+12-15 11:31:19.679 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=4345 rebuilt=false foreground=true
+12-15 11:31:45.244 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=4692 rebuilt=false foreground=true
+12-15 11:31:51.942 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=8194 rebuilt=false foreground=true
+12-15 11:32:00.159 I/DshReconnect( 9251): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:33:49.441 I/DshReconnect( 9251): event=network available=true networkId=103 ifname=eth0
+12-15 11:33:49.442 I/DshReconnect( 9251): event=network available=true networkId=103 ifname=eth0
+12-15 11:33:49.471 I/DshReconnect( 9251): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:00.572 I/DshReconnect( 9251): event=network available=true networkId=103 ifname=eth0
+12-15 11:34:00.575 I/DshReconnect( 9251): event=network available=true networkId=103 ifname=eth0
+12-15 11:34:00.589 I/DshReconnect( 9251): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:10.551 I/DshReconnect( 9251): event=network available=false networkId=103 ifname=
+12-15 11:34:10.558 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=1182 rebuilt=false foreground=true
+12-15 11:34:11.743 I/DshReconnect( 9251): event=step result=RetryScheduled delayMs=1648 rebuilt=false foreground=true
+12-15 11:34:13.319 I/DshReconnect( 9251): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:13.319 I/DshReconnect( 9251): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:13.349 I/DshReconnect( 9251): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:13.454 I/DshReconnect( 9251): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:13.492 I/DshReconnect( 9251): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:37.127 I/DshReconnect(11179): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:37.127 I/DshReconnect(11179): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:37.138 I/DshReconnect(11179): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:37.409 I/DshReconnect(11179): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:52.468 I/DshReconnect(11179): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:52.469 I/DshReconnect(11179): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:52.488 I/DshReconnect(11179): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:52.727 I/DshReconnect(11179): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:56.685 I/DshReconnect(11179): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:56.688 I/DshReconnect(11179): event=network available=true networkId=104 ifname=eth0
+12-15 11:34:56.708 I/DshReconnect(11179): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:34:57.040 I/DshReconnect(11179): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:35:17.319 I/DshReconnect(11409): event=network available=true networkId=104 ifname=eth0
+12-15 11:35:17.321 I/DshReconnect(11409): event=network available=true networkId=104 ifname=eth0
+12-15 11:35:17.364 I/DshReconnect(11409): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 11:35:17.682 I/DshReconnect(11409): event=step result=Connected delayMs=0 rebuilt=false foreground=true

@@ -3,6 +3,7 @@ package work.keepwriting.dshanywhere
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -30,7 +32,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,16 +43,23 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.AvatarShapes
 import work.keepwriting.core.DsbotConnection
 import work.keepwriting.core.TeamHome
 import work.keepwriting.dshanywhere.ui.theme.AppColors
+import kotlinx.coroutines.delay
+
+/** 点按状态胶囊后本地「正在连接」的最短可见时长：无网络时重试瞬间失败，refreshing 不足一帧也要有反馈。 */
+private const val STATUS_PILL_MIN_CONNECTING_MS = 800L
 
 /**
  * 外壳统一顶栏（对齐 DS-Bot 现代头部）：
- * - 在线时隐藏常驻「已连接」胶囊，只在连接中/重连/离线时浮出状态提示；
+ * - 在线时隐藏常驻「已连接」胶囊，只在连接中/重连/离线时浮出状态胶囊：点按立即重试、长按打开连接详情，
+ *   带离线排队条数徽标（android-connection-status-compact，取代占屏的离线提示条）；
  * - 聊天页标题区呈现 DS-Bot 风格可点胶囊（真实角色头像/群叠放头像 + 名称 + 成员数或工作态），点按直达详情页；
  * - 聊天操作整合进顶栏（高频图标 + 单一溢出菜单），消除底部冗余双工具栏与双「⋮」按钮。
  */
@@ -58,6 +69,7 @@ internal fun ShellTopBar(
     connection: NativeShellConnection,
     onOpenSettings: () -> Unit,
     onOpenSideChat: () -> Unit = {},
+    onOpenConnectionDetails: () -> Unit,
 ) {
     val colors = AppColors()
     val allEntries = remember(connection.team) {
@@ -145,7 +157,23 @@ internal fun ShellTopBar(
             },
             actions = {
                 if (connection.status != DsbotConnection.Status.ONLINE) {
-                    StatusPill(connection.status)
+                    StatusPill(
+                        status = connection.status,
+                        refreshing = connection.refreshing,
+                        queued = connection.queuedSends,
+                        onRetry = { connection.retry() },
+                        onLongClick = onOpenConnectionDetails,
+                    )
+                }
+                // 版本不一致紧凑提示标记（version-banner）：取代整行提示条，点按打开连接详情看说明与「本次不再提示」
+                if (connection.versionBanner != null && !connection.versionBannerDismissed) {
+                    IconButton(onClick = onOpenConnectionDetails) {
+                        Icon(
+                            Icons.Filled.Warning,
+                            contentDescription = stringResource(R.string.version_mismatch_marker_desc),
+                            tint = MaterialTheme.colorScheme.tertiary,
+                        )
+                    }
                 }
                 when (val page = connection.page) {
                     ShellPage.Team -> {
@@ -175,7 +203,11 @@ internal fun ShellTopBar(
                         IconButton(onClick = { connection.openSettingsOverview() }) {
                             Icon(Icons.Filled.List, contentDescription = tr("概览", "Overview"))
                         }
-                        OverflowMenu(onOpenSettings = onOpenSettings, onRefresh = { connection.retry() })
+                        OverflowMenu(
+                            onOpenSettings = onOpenSettings,
+                            onRefresh = { connection.retry() },
+                            onOpenConnectionDetails = onOpenConnectionDetails,
+                        )
                     }
                     is ShellPage.Chat -> {
                         if (chatEntry?.kind == TeamHome.Entry.Kind.ROOM) {
@@ -188,6 +220,7 @@ internal fun ShellTopBar(
                                 entry = chatEntry,
                                 entryMap = entryMap,
                                 onOpenSettings = onOpenSettings,
+                                onOpenConnectionDetails = onOpenConnectionDetails,
                             )
                         } else {
                             IconButton(onClick = onOpenSideChat) {
@@ -198,6 +231,7 @@ internal fun ShellTopBar(
                                 botId = page.targetId,
                                 partsCount = work.keepwriting.core.BotParts.partChain(chatEntry?.parts ?: emptyList(), chatEntry?.sessionId).size,
                                 onOpenSettings = onOpenSettings,
+                                onOpenConnectionDetails = onOpenConnectionDetails,
                             )
                         }
                     }
@@ -205,10 +239,18 @@ internal fun ShellTopBar(
                         TextButton(onClick = { connection.triggerAgentMenuDialog() }) {
                             Text(tr("会话", "Sessions"))
                         }
-                        OverflowMenu(onOpenSettings = onOpenSettings, onRefresh = { connection.retry() })
+                        OverflowMenu(
+                            onOpenSettings = onOpenSettings,
+                            onRefresh = { connection.retry() },
+                            onOpenConnectionDetails = onOpenConnectionDetails,
+                        )
                     }
                     else -> {
-                        OverflowMenu(onOpenSettings = onOpenSettings, onRefresh = { connection.retry() })
+                        OverflowMenu(
+                            onOpenSettings = onOpenSettings,
+                            onRefresh = { connection.retry() },
+                            onOpenConnectionDetails = onOpenConnectionDetails,
+                        )
                     }
                 }
             },
@@ -247,30 +289,73 @@ private fun TopBarEntryAvatar(
     }
 }
 
-/** 非在线时显示的连接状态胶囊（在线态自动隐藏，保持顶栏清爽）。 */
+/**
+ * 非在线时显示的连接状态胶囊（在线态自动隐藏，保持顶栏清爽）：
+ * 点按立即重试，长按打开连接详情；点按后本地至少 [STATUS_PILL_MIN_CONNECTING_MS] 显示「正在连接」，并与重试期间的
+ * [refreshing] 取或——离线重连期间外壳刻意维持 OFFLINE 状态防闪白，无网络时探测又瞬间失败，两者合起来保证点按
+ * 总有可见反馈；[queued] > 0 时带离线排队条数徽标。
+ * 外层 48dp 触控区与朗读描述（a11y-touch-desc-shape）。
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun StatusPill(status: DsbotConnection.Status) {
+private fun StatusPill(
+    status: DsbotConnection.Status,
+    refreshing: Boolean,
+    queued: Int,
+    onRetry: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     val colors = AppColors()
     val semantic = colors.semantic
-    val (color, label) = when (status) {
-        DsbotConnection.Status.ONLINE -> semantic.success to stringResource(R.string.status_online)
-        DsbotConnection.Status.CONNECTING, DsbotConnection.Status.RECONNECTING ->
+    var retryFeedback by remember { mutableStateOf(false) }
+    LaunchedEffect(retryFeedback) {
+        if (retryFeedback) {
+            delay(STATUS_PILL_MIN_CONNECTING_MS)
+            retryFeedback = false
+        }
+    }
+    val connecting = refreshing || retryFeedback
+    val (color, label) = when {
+        connecting -> semantic.warning to stringResource(R.string.main_connecting)
+        status == DsbotConnection.Status.ONLINE -> semantic.success to stringResource(R.string.status_online)
+        status == DsbotConnection.Status.CONNECTING || status == DsbotConnection.Status.RECONNECTING ->
             semantic.warning to stringResource(R.string.main_connecting)
         else -> MaterialTheme.colorScheme.error to stringResource(R.string.status_offline)
     }
-    Surface(
-        color = colors.subtleFill,
-        shape = RoundedCornerShape(9999.dp),
-        border = BorderStroke(1.dp, colors.hairline),
-        modifier = Modifier.padding(end = 4.dp),
+    val description = stringResource(R.string.status_pill_retry_desc, label)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .padding(end = 4.dp)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(9999.dp))
+            .combinedClickable(onClick = { retryFeedback = true; onRetry() }, onLongClick = onLongClick)
+            .semantics { contentDescription = description },
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+        Surface(
+            color = colors.subtleFill,
+            shape = RoundedCornerShape(9999.dp),
+            border = BorderStroke(1.dp, colors.hairline),
         ) {
-            Box(modifier = Modifier.size(7.dp).background(color, CircleShape))
-            Spacer(Modifier.width(5.dp))
-            Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+            ) {
+                Box(modifier = Modifier.size(7.dp).background(color, CircleShape))
+                Spacer(Modifier.width(5.dp))
+                Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                if (queued > 0) {
+                    Spacer(Modifier.width(5.dp))
+                    Surface(color = MaterialTheme.colorScheme.error, shape = CircleShape) {
+                        Text(
+                            queued.toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onError,
+                            modifier = Modifier.padding(horizontal = 5.dp),
+                        )
+                    }
+                }
+            }
         }
     }
 }
@@ -281,6 +366,7 @@ private fun BotChatOverflowMenu(
     botId: String,
     partsCount: Int,
     onOpenSettings: () -> Unit,
+    onOpenConnectionDetails: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val controller = connection.chatController
@@ -321,6 +407,10 @@ private fun BotChatOverflowMenu(
             text = { Text(stringResource(R.string.main_open_settings)) },
             onClick = { open = false; onOpenSettings() },
         )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.connection_details_open)) },
+            onClick = { open = false; onOpenConnectionDetails() },
+        )
     }
 }
 
@@ -331,6 +421,7 @@ private fun RoomChatOverflowMenu(
     entry: TeamHome.Entry,
     entryMap: Map<String, TeamHome.Entry>,
     onOpenSettings: () -> Unit,
+    onOpenConnectionDetails: () -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val raw = connection.stateSnapshot?.raw
@@ -388,6 +479,10 @@ private fun RoomChatOverflowMenu(
             text = { Text(stringResource(R.string.main_open_settings)) },
             onClick = { open = false; onOpenSettings() },
         )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.connection_details_open)) },
+            onClick = { open = false; onOpenConnectionDetails() },
+        )
         if (hasRoomWork) {
             HorizontalDivider()
             DropdownMenuItem(
@@ -401,7 +496,7 @@ private fun RoomChatOverflowMenu(
 
 /** 通用溢出菜单（团队页与管理子页）。 */
 @Composable
-private fun OverflowMenu(onOpenSettings: () -> Unit, onRefresh: () -> Unit) {
+private fun OverflowMenu(onOpenSettings: () -> Unit, onRefresh: () -> Unit, onOpenConnectionDetails: () -> Unit) {
     var open by remember { mutableStateOf(false) }
     IconButton(onClick = { open = true }) {
         Icon(Icons.Filled.MoreVert, contentDescription = tr("更多", "More"))
@@ -414,6 +509,10 @@ private fun OverflowMenu(onOpenSettings: () -> Unit, onRefresh: () -> Unit) {
         DropdownMenuItem(
             text = { Text(stringResource(R.string.main_refresh)) },
             onClick = { open = false; onRefresh() },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(R.string.connection_details_open)) },
+            onClick = { open = false; onOpenConnectionDetails() },
         )
     }
 }

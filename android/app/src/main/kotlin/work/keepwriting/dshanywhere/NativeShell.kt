@@ -103,6 +103,8 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
         work.keepwriting.core.PixelShellSwitcher(connection, graph.phone.pixelOfficeEnabled)
     }
     val shellMode = switcher.setPixelOfficeEnabled(graph.phone.pixelOfficeEnabled)
+    // 连接详情（android-connection-status-compact）：开关提到外壳分支之外，经典壳与像素壳共用同一对话框
+    var showConnectionDetails by remember { mutableStateOf(false) }
     LaunchedEffect(shellMode) {
         connection.logPixelConnEvent("mode_${shellMode.name}")
     }
@@ -111,13 +113,42 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
             connection = connection,
             snackbarHostState = snackbarHostState,
             onOpenSettings = onOpenSettings,
-            onExitPixel = { graph.phone.choosePixelOfficeEnabled(false) }
+            onExitPixel = { graph.phone.choosePixelOfficeEnabled(false) },
+            onOpenConnectionDetails = { showConnectionDetails = true },
         )
     } else {
         ShellScaffold(
             connection = connection,
             snackbarHostState = snackbarHostState,
-            onOpenSettings = onOpenSettings
+            onOpenSettings = onOpenSettings,
+            onOpenConnectionDetails = { showConnectionDetails = true },
+        )
+    }
+    if (showConnectionDetails) {
+        val statusText = when {
+            connection.refreshing -> stringResource(R.string.main_connecting)
+            connection.status == DsbotConnection.Status.ONLINE -> stringResource(R.string.status_online)
+            connection.status == DsbotConnection.Status.CONNECTING ||
+                connection.status == DsbotConnection.Status.RECONNECTING -> stringResource(R.string.main_connecting)
+            else -> stringResource(R.string.status_offline)
+        }
+        ConnectionDetailsDialog(
+            statusText = statusText,
+            cleanUrlText = connection.cleanUrlText,
+            offlineNotice = connection.offlineNotice,
+            queuedSends = connection.queuedSends,
+            versionBanner = connection.versionBanner,
+            versionBannerDismissed = connection.versionBannerDismissed,
+            onRetry = {
+                showConnectionDetails = false
+                connection.retry()
+            },
+            onChangeAddress = {
+                showConnectionDetails = false
+                onOpenSettings()
+            },
+            onDismissVersionBanner = { connection.dismissVersionBanner() },
+            onDismiss = { showConnectionDetails = false },
         )
     }
     // 隧道联动（tunnel-gated-tailnet-load）：tailnet 目标在等待面板下、隧道连上后自动继续
@@ -240,6 +271,7 @@ private fun ShellScaffold(
     connection: NativeShellConnection,
     snackbarHostState: androidx.compose.material3.SnackbarHostState,
     onOpenSettings: () -> Unit,
+    onOpenConnectionDetails: () -> Unit,
 ) {
     var showSidePanel by remember { mutableStateOf(false) }
     val reducedMotion = rememberReducedMotion()
@@ -270,37 +302,15 @@ private fun ShellScaffold(
                 connection = connection,
                 onOpenSettings = onOpenSettings,
                 onOpenSideChat = openSideChatForCurrent,
+                onOpenConnectionDetails = onOpenConnectionDetails,
             )
         },
         snackbarHost = { androidx.compose.material3.SnackbarHost(snackbarHostState) },
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            val banner = connection.versionBanner
-            if (banner != null && !connection.versionBannerDismissed) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.version_banner_mismatch, banner.first, banner.second),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        modifier = Modifier.weight(1f),
-                    )
-                    TextButton(onClick = { connection.dismissVersionBanner() }) {
-                        Text(stringResource(R.string.version_banner_dismiss), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
-            }
-            // 离线查看（offline-viewing）：不可达但有缓存内容时，内容留在原处，顶部显示离线提示条
-            connection.offlineNotice?.let { notice ->
-                OfflineNoticeBar(
-                    notice = notice,
-                    queued = connection.queuedSends,
-                    onRetry = { connection.retry() },
-                    onChangeAddress = onOpenSettings,
-                )
-            }
+            // 版本不一致不再占整行：顶栏紧凑提示标记 + 连接详情（android-connection-status-compact）
+            // 离线查看（offline-viewing）：不可达但有缓存内容时内容留在原处；连接状态只在顶栏状态胶囊里，
+            // 原因、地址、检查提示与修改地址收进连接详情（android-connection-status-compact）
             Box(modifier = Modifier.weight(1f)) {
                 ShellRouter(connection = connection, onOpenSettings = onOpenSettings, onOpenSideChat = { showSidePanel = true })
                 // 应用内提醒横幅改为顶部悬浮叠层：出现/自动收起绝不挤压或抖动聊天滚动位置

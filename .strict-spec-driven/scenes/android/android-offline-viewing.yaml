@@ -25,7 +25,7 @@ main_flow:
       - spec_id: android-dsbot
         requirement_id: offline-viewing
   show-offline-content:
-    action: 显示上次的团队列表，状态条显示离线，页面顶部的离线提示条给出不含 token 的干净地址、按原因分类的说明与检查提示
+    action: 显示上次的团队列表，连接状态胶囊显示离线；连接详情（顶栏溢出菜单「连接详情」或长按状态胶囊打开）给出不含 token 的干净地址、按原因分类的说明、检查提示与「修改地址」；内容区顶部不再显示占屏的离线提示条
     covered_by:
       - spec_id: android-dsbot
         requirement_id: offline-viewing
@@ -44,14 +44,14 @@ main_flow:
       - spec_id: android-dsbot
         requirement_id: offline-auto-reconnect
   back-online:
-    action: 状态条回到在线，离线提示条消失，团队列表与当前聊天页更新为最新内容
+    action: 连接状态胶囊消失（回到在线），团队列表与当前聊天页更新为最新内容
     covered_by:
       - spec_id: android-dsbot
         requirement_id: offline-auto-reconnect
       - spec_id: android-dsbot
         requirement_id: connection-status-bar
   manual-retry:
-    action: 用户随时可以点离线提示条上的「重试」或下拉刷新立即重连，点「修改地址」进入设置页
+    action: 用户随时可以点按顶栏连接状态胶囊立即重试、下拉刷新立即重连，或在连接详情里点「修改地址」进入设置页
     covered_by:
       - spec_id: android-app
         requirement_id: refresh-entry
@@ -82,7 +82,7 @@ exception_flows:
     trigger: 在线显示内容时 harness 变为不可达，用户下拉刷新或连接中断
     steps:
       keep-content:
-        action: 已显示的内容原样保留，状态条转为离线并出现离线提示条，不出现空白或整页错误面板
+        action: 已显示的内容原样保留，连接状态胶囊转为离线并可点按重试，不出现空白或整页错误面板
         covered_by:
           - spec_id: android-app
             requirement_id: refresh-entry

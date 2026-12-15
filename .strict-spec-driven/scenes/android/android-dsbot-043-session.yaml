@@ -21,7 +21,7 @@ main_flow:
       - spec_id: android-dsbot
         requirement_id: version-banner
   chat-long-reply:
-    action: 用户进入私聊，Bot 流式输出长回复，期间远端多次轮换 feed，状态条保持在线、回复连续显示
+    action: 用户进入私聊，Bot 流式输出长回复，期间远端多次轮换 feed，连接状态保持在线（顶栏不显示状态胶囊）、回复连续显示
     covered_by:
       - spec_id: android-dsbot
         requirement_id: connection-status-bar
@@ -45,7 +45,7 @@ exception_flows:
     trigger: 远端服务停止或网络中断（不是轮换）
     steps:
       show-reconnecting:
-        action: 状态条显示已断开并按退避重连，恢复后补齐状态并重新加载当前聊天页
+        action: 连接状态胶囊显示已断开并按退避重连，恢复后补齐状态并重新加载当前聊天页
         covered_by:
           - spec_id: android-dsbot
             requirement_id: connection-status-bar
@@ -53,7 +53,7 @@ exception_flows:
     trigger: 远端仍为 DS-Bot 0.3.10
     steps:
       banner-and-legacy:
-        action: 显示版本提示条，feed 与服务商保存按 0.3.10 既有方式工作
+        action: 显示版本不一致提示标记（连接详情可见不一致说明），feed 与服务商保存按 0.3.10 既有方式工作
         covered_by:
           - spec_id: android-dsbot
             requirement_id: version-banner

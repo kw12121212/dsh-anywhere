@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: ui-c4ffe1
+  title: 点击触发异步探测的状态胶囊需叠加 UI 本地最短可见反馈
+category: architecture
+status: active
+created_at: '2026-12-15T11:50:21.722Z'
+updated_at: '2026-12-15T11:50:21.722Z'
+context: android-connection-status-compact 模拟器验收：完全无网络时点按顶栏状态胶囊触发重试
+observation: 探测在单帧（<16ms）内瞬间失败，connection.refreshing 为真不足一帧，只靠 refreshing 显示「正在连接」的界面没有任何可见变化；screenrecord 29 帧全为离线红点
+takeaway: 点击触发异步探测/重连的状态胶囊不能仅绑定后端 refreshing 状态；应在 UI 组件本地叠加最短可见反馈窗口（约 800ms 定时与 refreshing 取或），并在无网络场景用逐帧录屏验收
+applies_when: 实现或修改点击即触发异步探测/重连的移动端状态控件与无网络场景 UI 验收时
+occurrences:
+  - origin: android-connection-status-compact
+    date: '2026-12-15'
+    evidence: 2026-12-15 模拟器发现无网络点按无可见反馈；加 800ms 本地反馈后逐帧证据 f002 t=1.441s–f035 t=2.248s Connecting、f036 t=2.299s Offline
