@@ -12,7 +12,7 @@ sections:
         ② docs/pixel-office-must-disposition.md：在「汇总」节之后、windows-app 节之前新增小节「pixel-office 新增需求登记」，一句维护说明（像素办公室自身新增的 MUST 先在此登记再实现，行为要求以规格 pixel-office 为准）与一张四列表（需求 id、标题、承接变更、说明），落一行：pixel-office-animation-clock，标题「常驻低频动画时钟：状态帧轮播、格间平滑位移与完成打勾消退」，承接变更 electron-office-animation-clock，说明写明 Android 像素办公室的能力缺口由里程碑 android-pixel-parity 对齐。表格行的需求 id 两侧带反引号，与表内既有行的写法一致（门按此匹配）。汇总表的数字不动（它统计的是三份经典界面规格）。其它章节不改。
         本任务结束时改动只应是这两个文档与变更目录。
         实跑证据（基点 ab882e9，即 dev）：本命令改前退出 1、零输出，首个失败子句是查「不可见即不耗电」（文档现有「空闲不耗电」1 处，新口径各短语 0 处，保留行 1 处）；范围门用反例验过判别力：白名单 0，加入 README、PixelShell.test.tsx.extra、animation-clock.tsx、别的变更目录、scene.ts 各数出 1。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && mkdir -p /tmp/dnr-anim && grep -qF '不可见即不耗电' docs/pixel-office-design.md && test "$(grep -cF '空闲不耗电' docs/pixel-office-design.md)" = 0 && grep -qF '动画时钟' docs/pixel-office-design.md && grep -qF 'motion 为 quiet' docs/pixel-office-design.md && grep -qF '场景状态照常切换' docs/pixel-office-design.md && grep -qF '窗口不可见 / App 在后台时暂停动画与重绘。' docs/pixel-office-design.md && echo S1_DESIGN_SECTION8 && grep -qF 'pixel-office 新增需求登记' docs/pixel-office-must-disposition.md && grep -cE '^\| .pixel-office-animation-clock. \|' docs/pixel-office-must-disposition.md > /tmp/dnr-anim/t1-disposition-rows.txt && test "$(cat /tmp/dnr-anim/t1-disposition-rows.txt)" = 1 && echo S1_DISPOSITION_ROW && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md)$|^\.strict-spec-driven/changes/electron-office-animation-clock/' | wc -l)" = 0 && echo S1_SCOPE_OK
     animation-clock-pure-logic:
       text: |-
