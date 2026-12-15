@@ -17,7 +17,7 @@ sections:
            汇总表的数字与其它章节不改。
         本任务结束时改动只应是这两个文档与变更目录；不要改实现文件。
         实跑证据（基点 84736e6）：本命令改前退出 1、零输出（首个失败子句查 design 文档的「Fusion Pixel 12px 比例模式 zh_hans」，现有 0 处；处置表 pixel-office-pixel-font 行 0 处；文末表格「| 修订 6 |…electron-office-pixel-font」0 处，而正文「修订 5」已有 1 处所以门不用它）；命令 1010 字节、零分号、bash -n 0。修后输出 P1_DESIGN_FONT、P1_DISPOSITION_ROW、P1_SCOPE_OK。
-      status: pending
+      status: complete
       command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-pixel-font && mkdir -p /tmp/dnr-pixfont && grep -qF ''Fusion Pixel 12px 比例模式 zh_hans'' docs/pixel-office-design.md && grep -qF ''12 设备像素的整数倍'' docs/pixel-office-design.md && grep -qF ''按设备像素比换算 CSS 字号'' docs/pixel-office-design.md && grep -qF ''缺字回退系统字体'' docs/pixel-office-design.md && grep -qF ''font-synthesis: none'' docs/pixel-office-design.md && grep -qE ''^\| 修订 6 \|.*electron-office-pixel-font'' docs/pixel-office-design.md && echo P1_DESIGN_FONT && test "$(grep -cE ''^\| .pixel-office-pixel-font. \|'' docs/pixel-office-must-disposition.md)" = 1 && grep -qF ''替代 pixel-office-assets'' docs/pixel-office-must-disposition.md && echo P1_DISPOSITION_ROW && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE ''^(docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md)$|^\.strict-spec-driven/changes/electron-office-pixel-font/'' | wc -l)" = 0 && echo P1_SCOPE_OK'
     font-assets-and-scale-logic:
       text: |-
