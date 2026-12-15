@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-9b1ca6
+  title: 测试标题声称的每条行为都要有对应断言
+category: testing
+status: active
+created_at: '2026-12-15T18:29:52.283Z'
+updated_at: '2026-12-15T18:29:52.283Z'
+context: 为像素外壳皮肤变更 electron-office-hud-skin 实现 8×8 内联 SVG 像素图标按钮，并写了组件单测、e2e 与证据截图；实现评审在归档前指出该缺口。
+observation: 'PixelIcon 单测第一条用例的标题写着「…且用 currentColor 填充」，用例体内却没有任何关于 fill 的断言；实现也漏了 fill="currentColor"，深色主题下顶栏图标是 SVG 默认的纯黑，在 #1f1f1f 卡片上几乎不可见。t4 门、单测、e2e 全绿，缺陷一直拖到验收看证据图（顶栏区域 880 个纯黑像素）才发现。'
+takeaway: 用例标题声称的每一条行为都必须有至少一条直接对应的断言，标题罗列几个性质就有几组断言；写完或评审时把标题拆成性质清单，逐条找到对应的断言行，找不到就补断言或把该措辞从标题删掉。属性类性质（如 fill=currentColor）在 jsdom/happy-dom 里用属性断言，计算值等式放到真实浏览器的 e2e 里验证。
+applies_when: 编写或评审测试用例，且用例标题或 describe 名用「且/并/与」罗列多个性质，或标题包含实现应具备的属性名时；尤其是某个属性只写在注释或标题里、实现漏掉它时全部测试仍然通过的情形。
+occurrences:
+  - origin: electron-office-hud-skin
+    date: '2026-12-16'
+    evidence: 'src/renderer/pixel/PixelIcon.test.tsx 在提交 cb4f2d0 的第一条用例标题含「用 currentColor 填充」而无 fill 断言；修复提交 cd48c46（svg 加 fill="currentColor"、单测补断言、e2e 断言深色下 computed fill 等于按钮文字色）；证据图 hud-overview-dark.png 修前全图纯黑 #000000 像素 880 个、修后 0 个；评审报告 /tmp/dnr-review-hud-skin-impl/report.md。'

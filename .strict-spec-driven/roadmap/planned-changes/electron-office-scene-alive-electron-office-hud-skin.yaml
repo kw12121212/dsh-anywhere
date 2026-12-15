@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-hud-skin
   milestone: electron-office-scene-alive
-status: planned
+status: complete
 summary: 外壳像素化：补齐 HUD 跟随团队主题、强调色与本机外观的既有缺口，连接状态页在线时收成状态灯，顶栏按钮改像素图标按钮，面板与卡片套像素边框皮肤，面包屑不再显示原始 id；高对比度、双语与可读名称不退化
 details: 现状：pixel.css 用 system-ui 字体、原生按钮与 1 像素边框；main.tsx 无条件在 Shell 上方渲染「DSH Office connection」状态页（.pixel-status 按 12vh 上边距的独立页面排版），在线后仍占着窗口上方一大块；面包屑在找不到房间或 Bot 名时直接显示 nav.roomId，证据截图里是 session- 开头的原始 id；pixel.css 没有任何主题变量，团队偏好的 theme 与 accent、设置页的本机外观（system、light、dark，存在 localStorage）都没有作用到页面，HUD 恒为深色，与 pixel-office-palette-fixed 的「HUD、聊天面板与卡片跟随主题、强调色与明暗」不符。本变更：① 把团队偏好（state.prefs 的 theme 与 accent）与本机外观接到 CSS 变量，补齐深浅两套语义色，让聊天面板、卡片、对话框与 HUD 一起跟随，像素场景配色不变；② 连接状态在线时收成顶栏一角的像素状态灯，未配置、连接中、重连中、会话失效、请求被拒时才展开说明与操作（pixel-office-auth-expired-and-reauth 的状态条显示会话失效、dsh-url 说明与打开设置入口，以及 pixel-office-degrade 的版本提示都保留）；③ 顶栏文字按钮改为像素图标按钮并保留可读名称与快捷键提示（pixel-office-shell-parity 的快捷键映射表不变）；④ 面板、卡片与对话框套像素九宫格边框与像素滚动条（气泡底板的九宫格思路可扩展）；⑤ 面包屑缺失名称时显示通用名称而不是原始 id（与 degrade-member-fallback 同口径）。约束：系统高对比度下 HUD 与面板回退系统色，对比度不低于 4.5 比 1；仅图标按钮与状态都有可读名称；English 模式无未本地化中文（scripts/pixel-i18n-scan.mts 通过）。验收：截图对照现证据目录；对比度与未本地化中文扫描通过；e2e 切换团队主题、强调色与本机外观后 HUD、聊天面板与卡片跟随而像素场景配色不变。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：图标按钮与状态灯都有经 I18n 的可读名称，焦点框在像素边框下可见。主题跟随是既有 MUST 的补齐：在 docs/pixel-office-must-disposition.md 的 windows-design-tokens-and-team-palette 一行登记实际承接的变更为本变更，处置为保留。
 depends_on:

@@ -166,6 +166,10 @@ areas:
       title: 像素办公室像素页的入库像素字体与按设备像素比换算的字号
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-pixel-font.yaml
+    electron-pixel-hud-skin:
+      title: 像素办公室外壳像素化：主题跟随、状态灯、图标按钮、九宫格皮肤与面包屑回退
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-hud-skin.yaml
   release:
     release-new-version:
       title: 发布新版本
