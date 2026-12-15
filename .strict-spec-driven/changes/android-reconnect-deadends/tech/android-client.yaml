@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    reconnect-liveness-invariants:
+      strength: MUST
+      statement: 安卓自动重连的活性不得依赖网络回调的到达次序或单个事件：网络可用性按活跃网络 id 集合判定（可用事件加入、丢失事件移除，未知或旧网络 id 的丢失事件不得把仍有活跃网络的状态标成无网络）；前台处于离线状态时自动重连循环不得停摆，定时重试、回前台与手动重试都必须实际探活，缓存的无网络标记不得作为跳过探活的依据，前台收到 WaitingNetwork 或 RetryScheduled 结果必须续排下一次；协调器的全部阻塞调用（探活、隧道重建）只在独立于共享退避定时线程的单个重连 worker 线程上串行执行，隧道重建的同步等待必须有上限（约 65 秒，超时按失败走退避）；离线发送入队成功、在线发送或补发遇网络失败时，必须立即触发一次连接检查与重连尝试；重连链路必须记录固定 tag 的脱敏 logcat 面包屑（只含事件名、状态与延迟，不含地址、token 与消息内容）。
+      rationale: android-network-reconnect 合入后仍有三处停摆：NativeShell 每个网络回调换代际、旧事件连状态一起丢，旧网络 onLost 晚到会把 networkAvailable 永久锁死；rebuildIfStale 在共享退避定时线程上同步等待 done.get() 最长 60 秒；WaitingNetwork/DeferredInBackground 不续排。同时离线发消息只入队、在线发送/补发网络失败只排补发退避，均无即时连接检查。2026-12-15 09:50 的断线因 App 无重连诊断痕迹无法从手机 logcat 还原。
+      enforcement:
+        method: review
+        detail: 评审核对 android/core 的 NetworkReconnectCoordinator 按活跃网络 id 集合维护 networkAvailable、前台 onRetryTick/onForeground/onManualRetry 不被缓存无网络标记早退，并由 ReconnectLivenessTest 覆盖；核对 NativeShell 网络事件在回调线程立即 applyNetworkState 且不按代际丢弃状态、探测合并投到独立 reconnect-worker、scheduler 不直接同步调用 coordinator、handleReconnectStep 对前台 WaitingNetwork 续排；核对 TunnelManager.rebuildIfStale 用 done.get(REBUILD_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS) 有界等待、超时/中断返回 false；核对 ChatController 的入队与网络失败回调接到重连触发；核对 logcat 面包屑不含地址、token 与消息内容。
+      examples:
+        good:
+          - onNetworkChanged 维护 activeNetworks 集合并据此判定 networkAvailable；dispatchNetworkEvent 立即 applyNetworkState 后把合并探测投到 reconnect-worker；rebuildIfStale 用 done.get(REBUILD_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS) 超时返回 false
+        bad:
+          - 每个网络回调先 incrementAndGet 再按代际丢弃旧事件（状态一起丢）；在共享 scheduler 上同步调用 rebuildIfStale；onRetryTick 见 networkAvailable=false 直接 return WaitingNetwork；离线发送只入队不触发连接检查
+  MODIFIED: {}
+  REMOVED: {}

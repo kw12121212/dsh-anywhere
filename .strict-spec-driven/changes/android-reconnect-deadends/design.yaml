@@ -1,0 +1,48 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-reconnect-deadends
+approach:
+  - 把可判定的重连活性下沉到 android/core 的 NetworkReconnectCoordinator：网络可用性按活跃网络 id 集合判定（onAvailable 加入、onLost 移除，未知/旧 id 的 onLost 不把仍有活跃网络的连接标成无网络）；前台 onRetryTick、onForeground、onManualRetry 不被缓存无网络标记早退而一律实际探活；新增仅应用状态的快速入口 applyNetworkState 供外壳按序调用。android/app 只做接线与线程隔离：NativeShell 网络回调状态立即按序应用（不按代际丢弃），探测请求合并后投到独立单线程 reconnect-worker（不占用共享 dsbot-backoff scheduler），WaitingNetwork 在前台续排；TunnelManager.rebuildIfStale 的 done.get 加 65 秒上限（超时/中断返回 false），保持唯一 HandlerThread 串行 close→new 与 10s 冷却；ChatController 增可选回调把离线入队成功与在线发送/补发网络失败接到外壳即时探活（onManualRetry）；重连链路加固定 tag DshReconnect 的脱敏 logcat 面包屑。规范层：MODIFIED offline-auto-reconnect（封顶 60→30 秒、补不停摆场景）、MODIFIED chat-offline-send-queue（补发送触发重连场景）、delta-scene 改两个场景的步骤、delta-tech 新增 reconnect-liveness-invariants。验证：ReconnectLivenessTest 红基线（架构师提交）+ core 既有仿真/离线测试全绿、app 结构化门、变异演练、APK 构建与 API 31 模拟器切网验收、evidence-run 完整回归。
+decisions:
+  active-network-set:
+    decision: networkAvailable 改为按活跃网络 id 集合判定：onNetworkChanged 中 available=true 时把 state.networkId 加入集合、available=false 时移除；集合非空即网络可用；首次收到事件前保持默认 true
+    rationale: 当前把每个事件当权威，旧网络的 onLost 晚到会把 networkAvailable 永久置假；按 id 集合判定与回调到达次序无关，无需在 core 引入 Android API，且用现有 API 即可写红基线。
+  foreground-retries-never-gated:
+    decision: onRetryTick、onForeground、onManualRetry 不再因缓存 networkAvailable 早退 WaitingNetwork，前台一律实际探活；移除后集合仍非空时 onNetworkChanged 也照常探活；onNetworkChanged 在集合为空时仍返回 WaitingNetwork 以保持既有仿真测试语义；handleReconnectStep 对前台 WaitingNetwork 也续排下一次重试
+    rationale: 前台重试循环靠事件唤醒，回调丢失或次序错乱就会永久停摆；探测才是当前可达性的真相，缓存标记不应作为跳过错。保持 WaitingNetwork 返回值让既有 flap 测试无需改写。
+  state-events-never-dropped:
+    decision: NativeShell.dispatchNetworkEvent 在回调线程立即调用 reconnectCoordinator.applyNetworkState(state)（状态全部生效、顺序应用），不再按 offlineRetryGeneration 丢弃状态；只对探测请求做合并，合并后的探测投到 reconnect-worker
+    rationale: 代际丢弃本为探测去抖动，却连状态一起丢，造成 onAvailable(新) 被 onLost(旧) 覆盖；把状态应用与探测执行解耦即可既保留去抖动又不丢状态。
+  dedicated-reconnect-worker:
+    decision: NativeShell 新增独立单线程守护执行器 reconnect-worker，承载 coordinator 的全部阻塞调用（探活 2 秒、重建最长 60 秒）；共享 scheduler 只保留定时投递，到点把任务投给 reconnect-worker；stop() 里 shutdownNow()
+    rationale: 共享 scheduler 同时承载离线重试、feed 退避、补发退避与搜索防抖；一次阻塞重建会卡住全部定时。独立 worker 不改 tunnel-single-worker 要求的单线程串行，也不引入并发。
+  bounded-tunnel-rebuild-wait:
+    decision: TunnelManager.rebuildIfStale 的 done.get() 改为 done.get(REBUILD_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)，REBUILD_WAIT_TIMEOUT_MS = 65_000L（略大于 tstunnel Up 的 60 秒 upTimeout）；TimeoutException 与 InterruptedException 返回 false（中断时恢复中断标记）
+    rationale: tstunnel Up 最长 60 秒，当时调用无上限；有界等待保证调用方最多等 65 秒并走退避，handler 线程仍保持单 worker 串行、10s 冷却与先 close 后 new 语义。
+  send-triggers-reconnect:
+    decision: ChatController 增两个可选回调（缺省 null 保持兼容）：离线入队成功回调与在线发送/补发网络失败回调；NativeShell 把它们接到同一 nudgeReconnect()：递增 offlineRetryGeneration 并在 reconnect-worker 上调用 coordinator.onManualRetry() 后 handleReconnectStep；离线入队成功时立即触发一次，在线发送失败（api send 返回 Failure）与补发 CONNECTION_LOST 同样立即触发，补发退避保留
+    rationale: 老板要求发消息断线也要触发重连；离线入队后干等退避、在线发送失败只排补发退避都没有连接健康检查。onManualRetry 重置退避并立即探活，与手动点重试同路径，失败会进入既有离线查看与退避循环。
+  reconnect-logcat-breadcrumb:
+    decision: 重连链路写固定 tag DshReconnect 的 android.util.Log.i 面包屑（debug 与 release 均写）：网络事件（available、networkId 序号或哈希、ifname，不写地址/SSID/token）、handleReconnectStep 的步骤结果与延迟、rebuild 开始/成功/失败/超时、发送触发的探活；不写 URL、token、消息文本与载荷
+    rationale: 今早 09:50 断线因 App 无重连痕迹无法从 logcat 还原；固定 tag 便于 adb logcat -s DshReconnect 抓取，脱敏字段约束与项目「凭据不得写日志」一致，不扩诊断上报协议。
+  no-ui-change-here:
+    decision: 不改 OfflineNoticeBar/StatusPill 等界面元素
+    rationale: 老板的「连接信息收成一块紧凑状态、点按重试」是独立 UI 需求，另开 android-connection-status-compact；本 change 只修重连行为，避免测试面与评审互相干扰。
+  spec-cap-30s-correction:
+    decision: 主规范 offline-auto-reconnect 陈述与 auto-recovers 场景的封顶 60 秒更正为 30 秒
+    rationale: 12-14 老板确认的 SLA 与既有实现（NetworkReconnectCoordinator.BACKOFF_MAX_MS=30_000）都是封顶 30 秒；规范 60 秒属旧文案漂移，MODIFIED 时一并更正，不新造规则。
+alternatives:
+  - option: 每次探测时向系统查询 ConnectivityManager.activeNetwork 判定有无网络
+    reason: 需把 Android API 注入 core 或让 core 依赖 android.*，破坏纯 JVM 可测约束；按活跃网络 id 集合判定同样与事件次序无关且用现有 API 可测。
+  - option: 保留按代际丢弃事件，但先把状态更新移出代际检查再丢弃探测
+    reason: 状态与探测仍然分裂：在途探测用的仍是旧状态，且状态在回调线程直接改需额外加锁；让状态全部按序应用、只合并探测更简单也更好验证。
+  - option: 不拆线程，只把 rebuildIfStale 的等待加超时
+    reason: 超时前的阻塞仍会占住承载离线重试、feed 退避与补发退避的共享 scheduler，治标不治本。
+risks:
+  - API 31 x86_64 模拟器的 NetworkCallback 次序与 Redmi API 28 真机可能不同；修复与次序无关，但真机切网验收要等老板批准装同签名 debug 包后才能补做
+  - reconnect-worker 卡在最长 65 秒的隧道重建时，期间到点的重试与网络事件探测会排队到重建结束后才执行，恢复延迟最长约 65 秒
+  - 有界等待超时后隧道 HandlerThread 上的 Up 可能仍在进行（handler 单线程会自然串行后续重建），超时只让调用方按失败走退避，不代表隧道已复位
+  - logcat 面包屑不持久化、受系统日志缓冲限制；发布构建是否保留取决于用户抓日志的时机
+  - 新增 ChatController 回调必须缺省 null，3 处构造点不传时行为保持不变，否则会改到在线发送的既有语义

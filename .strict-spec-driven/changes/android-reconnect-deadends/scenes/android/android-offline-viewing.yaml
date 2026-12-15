@@ -1,0 +1,15 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-offline-viewing
+operations:
+  ADDED: {}
+  MODIFIED:
+    main_flow:
+      auto-reconnect:
+        action: App 在前台按带抖动指数退避自动重连（1 秒起步、封顶 30 秒），前台期间重试不会因未收到网络变化通知而停摆；harness 恢复后无需手动操作即重连成功
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: offline-auto-reconnect
+  REMOVED: {}
