@@ -30,6 +30,9 @@ decisions:
   no-delta-spec:
     decision: 不带 delta spec：不改 updates-distribution 规格，探测作为发版工程规则经 delta tech 落到 packaging（ADDED release-probes-running-update-service，MODIFIED release-single-entry）。
     rationale: updates-distribution 约束的是服务端分发行为与同步后清单，两者都不变；探测改的是发版流程的工程规则，归技术标准，用户可观察行为无变化，故走 light lane。
+  probe-url-redaction:
+    decision: preflight 的取值非法文案与探测的全部失败文案里出现的地址一律经 redactUrl 去掉 userinfo 与 query 后再输出，解析失败的值只打印固定占位；curl 请求本身仍用原地址。
+    rationale: AGENTS.md 与团队规矩禁止把密钥写进日志与错误信息；DSH_UPDATES_URL 是用户提供的基址，带凭据的写法（user:pass@ 或问号 token=）一旦出现会被原样打进终端与发版日志；文档约定取值不带凭据，但不能靠约定防泄漏，评审把它列为非阻塞建议，趁同一 change 内闭环。
 alternatives:
   - option: 新增第 12 个发版步骤 probe-updates 放在 verify-cross 之后。
     reason: 要改 STEP_NAMES、-h 步骤行、技术标准 release-single-entry 的步骤枚举和多处步数断言，L1 小改动面扩大；而 verify-cross 本就是交叉校验，探测是其第四方。

@@ -12,6 +12,7 @@ summary:
     - preflight 增加 curl 可用性检查；release.mts 的 -h 环境段说明 DSH_UPDATES_URL 的取值与 off 的含义。
     - tools/diagfix/RUNBOOK.md 在「应用自托管更新分发」小节末增补「升级：改了 tools/diagserve 之后」小节：go test → 重建安装到 ~/.local/bin → systemctl --user restart diagserve.service → curl 复测，并注明发版 verify-cross 会探测运行中的服务。
     - 技术标准 packaging 新增 MUST 规则 release-probes-running-update-service，并把 release-single-entry 中的「三方交叉校验」改为含运行中更新服务探测的交叉校验；scripts/release.test.mts 以注入的假 curl 锁定探测正反例。
+    - 探测相关输出（preflight 取值非法文案与全部探测失败文案）对地址脱敏：去掉 userinfo 与 query，解析失败只打印固定占位；并在既有用例内补 HEAD 时 curl 非零退出与清单无 office 条目两个分支。
   why:
     - v1.19.0 发版后本机自托管更新服务仍是 12-08 构建的旧二进制，缺 dsh-office_ 白名单，客户端查得到 1.19.0 却下不了 Electron 安装包（全部 404）；Android 不受影响。
     - 根因：electron-cross-platform-packaging（d72918d）改了 tools/diagserve 源码与白名单，但没有人重建安装并重启服务；发版流程的 verify-cross 只核对更新目录文件（latest.json、本地 sha256、Release 资产），从不探测运行中的服务；RUNBOOK 只有首次部署流程，全仓没有「改了 diagserve 要重建安装并重启」的步骤。
