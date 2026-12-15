@@ -22,4 +22,12 @@ operations:
           - GIVEN: 远端 DS-Bot 版本为 0.4.0
           - WHEN: 连接建立完成
           - THEN: 显示版本提示条且包含不一致说明；点击关闭后本次连接期内不再显示
+        unknown-no-banner:
+          - GIVEN: 远端版本字段缺失（读不到版本）
+          - WHEN: 连接建立完成
+          - THEN: 不显示版本提示条
+        older-banner-still-usable:
+          - GIVEN: 远端 DS-Bot 为 0.3.6
+          - WHEN: 连接建立完成后进入私聊并发送消息
+          - THEN: 显示版本提示条，私聊、群聊、交互卡片与附件仍照常可用
   REMOVED: {}

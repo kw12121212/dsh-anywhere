@@ -72,6 +72,18 @@ describe('versionsFrom 与 versionHint（version-baseline-and-degrade）', () =>
     expect(versionHint(previous047, declared)).toEqual(previous047)
   })
 
+  // 单侧偏离：047/043 夹具相对新基线两侧同时不相等，|| 写成 && 对它们仍为真；
+  // 这两条让「只比一侧」的写法有牙（变异演练 m3）。
+  it('仅 dsh 与基准不一致时也提示（DS-Bot 与基准相同）', () => {
+    const onlyDsh = { dsBot: BASELINE_DS_BOT, dsh: '0.0.0' }
+    expect(versionHint(onlyDsh, declared)).toEqual(onlyDsh)
+  })
+
+  it('仅 DS-Bot 与基准不一致时也提示（dsh 与基准相同）', () => {
+    const onlyDsBot = { dsBot: '0.0.0', dsh: BASELINE_DSH }
+    expect(versionHint(onlyDsBot, declared)).toEqual(onlyDsBot)
+  })
+
   it('版本与基准不一致时提示远端版本', () => {
     const remote = versionsFrom(fixture('update-check-043.json'))
     expect(remote?.dsBot).toBe('0.4.3')

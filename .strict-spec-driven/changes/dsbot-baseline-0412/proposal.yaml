@@ -30,4 +30,4 @@ unchanged_behavior:
   - 读不到版本（UNKNOWN）时不按版本提示
   - hello 能力握手（CLIENT_API、capabilities 协商）逻辑与两端实现不变
   - 关于页「App 已测基准」文案随常量自动变化，排版与入口不变
-  - 完整回归命令除 e2e 段包 xvfb-run -a 外逐字不变，四段像素校验仍在尾部且顺序不变
+  - 完整回归命令除 e2e 段包 xvfb-run -a 外逐字不变，六段像素校验仍在尾部且顺序不变
