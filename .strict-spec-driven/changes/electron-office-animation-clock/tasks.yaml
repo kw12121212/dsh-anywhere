@@ -40,7 +40,7 @@ sections:
         ⑥ 重绘回调经 ref 读取最新的场景、上一拍场景与动画相位，不把每拍变化的值放进重绘 effect 的依赖，不每拍销毁重建调度器与 visibilitychange 监听器。窗口隐藏或最小化时时钟停止、调度器作废排队帧，恢复可见补画一帧（沿用 scheduler 的 pause 与 resume）。不改 scheduler.ts 的对外接口。
         测试 PixelShell.test.tsx 增至少 5 条用例，用例名含这些关键词之一：帧轮播、恒为首帧、不再请求帧、完成打勾、格间。用假定时器推进：非行走状态下重建与重绘随节拍发生；reducedMotion 与 motion 为 quiet 时取帧恒为首帧、走动中的小人画在目标格且完成态仍会结束；隐藏后不再请求帧；无可见动画时零请求（含未显示楼层有多帧状态的小人时）；走动时格间偏移介于两格之间。
         实跑证据（基点 ab882e9）：本命令改前退出 1、零输出，首个失败子句是新用例计数 0（基线 PixelShell.test.tsx 共 16 条，无匹配关键词的用例）；基线 PixelShell.tsx 里 quiet、doneTicks、animation-clock 均 0 处，待删的冻结写法 1 处。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && test "$(grep -cE "^[[:space:]]+it\(.*(帧轮播|恒为首帧|不再请求帧|完成打勾|格间)" src/renderer/pixel/PixelShell.test.tsx)" -ge 5 && echo S3_NEW_CASES_AT_LEAST_5 && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-anim/t3-shell.log 2>&1 && grep -E '^ +Tests +[0-9]+ passed' /tmp/dnr-anim/t3-shell.log > /dev/null && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-anim/t3-shell.log)" = 0 && echo S3_SHELL_TESTS_PASS && npm run typecheck > /tmp/dnr-anim/t3-typecheck.log 2>&1 && echo S3_TYPECHECK_EXIT=0 && grep -qF 'prefers-reduced-motion' src/renderer/pixel/PixelShell.tsx && grep -qF 'animation-clock' src/renderer/pixel/PixelShell.tsx && grep -qF 'quiet' src/renderer/pixel/PixelShell.tsx && grep -qF 'doneTicks' src/renderer/pixel/PixelShell.tsx && test "$(grep -cF 'buildScene(spec, atlas, team ?? {}, live, null, 0)' src/renderer/pixel/PixelShell.tsx)" = 0 && echo S3_WIRING_PRESENT
   Testing:
     e2e-done-check-fades:
