@@ -5,13 +5,13 @@ schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
 change: android-connection-status-compact
 project_regression:
   command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
-  exit_status: 1
-  started_at: '2026-12-15T10:58:31.885Z'
-  finished_at: '2026-12-15T10:59:14.321Z'
+  exit_status: 0
+  started_at: '2026-12-15T11:37:50.468Z'
+  finished_at: '2026-12-15T11:41:03.660Z'
   log_path: .strict-spec-driven/.runtime/evidence/android-connection-status-compact.log
   fingerprint:
     method: git-worktree
-    digest: sha256:29a41f97f0281becd2bfe83a75f8dfc7e138837b16e0d1cdef60cf4d7f151da5
+    digest: sha256:cf7793fb5b6409597c69fe6b15d5952f99a4b7139b8c4755a40258a0cdb15114
     excludes:
       - .strict-spec-driven/
       - ARCHITECTURE.md
