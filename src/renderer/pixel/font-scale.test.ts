@@ -20,16 +20,31 @@ describe('font-scale', () => {
     expect(unit * 1.25).toBe(12)
   })
 
-  it('DPR 1.5 下 CSS 字号单位为 8 像素，乘 DPR 恰为 12', () => {
+  it('DPR 1.5 下倍数 N 取 2，CSS 字号单位为 16 像素，乘 DPR 恰为 24', () => {
     const unit = pixelFontUnit(1.5)
-    expect(unit).toBe(8)
-    expect(unit * 1.5).toBe(12)
+    expect(unit).toBe(16)
+    expect(unit * 1.5).toBe(24)
   })
 
-  it('DPR 2 下 CSS 字号单位为 6 像素，乘 DPR 恰为 12', () => {
+  it('DPR 2 下倍数 N 取 2，CSS 字号单位为 12 像素，乘 DPR 恰为 24', () => {
     const unit = pixelFontUnit(2)
-    expect(unit).toBe(6)
-    expect(unit * 2).toBe(12)
+    expect(unit).toBe(12)
+    expect(unit * 2).toBe(24)
+  })
+
+  it('取整边界：DPR 1.6 四舍五入为 2 倍（单位 15，乘 DPR 恰为 24），DPR 2.5 四舍五入为 3 倍（单位 14.4，乘 DPR 恰为 36）', () => {
+    const unit1_6 = pixelFontUnit(1.6)
+    expect(unit1_6).toBe(15)
+    expect(unit1_6 * 1.6).toBe(24)
+    const unit2_5 = pixelFontUnit(2.5)
+    expect(unit2_5).toBe(14.4)
+    expect(unit2_5 * 2.5).toBe(36)
+  })
+
+  it('倍数下限为 1：DPR 0.5 时 N 仍取 1，CSS 字号单位 24 像素，乘 DPR 恰为 12', () => {
+    const unit = pixelFontUnit(0.5)
+    expect(unit).toBe(24)
+    expect(unit * 0.5).toBe(12)
   })
 
   it('异常 DPR（0、负数、NaN、Infinity）按 1 处理，单位回退为 12', () => {
@@ -42,11 +57,11 @@ describe('font-scale', () => {
     const writes: Array<[string, string]> = []
     const doc = { documentElement: { style: { setProperty(name: string, value: string): void { writes.push([name, value]) } } } }
     expect(applyPixelFontScale(doc, 1)).toBe(12)
-    expect(applyPixelFontScale(doc, 1.5)).toBe(8)
+    expect(applyPixelFontScale(doc, 1.5)).toBe(16)
     expect(applyPixelFontScale(doc, Number.NaN)).toBe(12)
     expect(writes).toEqual([
       ['--pixel-font-unit', '12px'],
-      ['--pixel-font-unit', '8px'],
+      ['--pixel-font-unit', '16px'],
       ['--pixel-font-unit', '12px']
     ])
   })

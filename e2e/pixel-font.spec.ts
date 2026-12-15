@@ -9,6 +9,7 @@ import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 // 像素页入库字体（electron-office-pixel-font）：字体加载、四档设备像素比与中英双语清晰、缺字回退与对比度、设备像素比变化重算。
 // 每个 test 用独立临时 userData 与 FakeDsh；在线会话按既有 shellOnline 同一路径经设置窗口换取（不写带 token 的 config.json，
 // loadConfig 会剥掉 token，直接启动只会 401 停在 auth-expired）。两种语言都显式设置 LANG/LC_ALL（本机默认 LANG 是 C.UTF-8）。
+// 字号：倍数 N = max(1, round(dpr))，正文 12N 设备像素、标题 2 倍档 24N（DPR 1/1.25/1.5/2 下正文 CSS 12/9.6/16/12 像素）。
 // 清晰度：--disable-lcd-text 关闭次像素彩边后，12 设备像素整数倍的字号截图只应有前景与背景两色。
 test.setTimeout(120_000) // 测试①要启动 8 次 Electron（2 种语言 × 4 档设备像素比），默认 60 秒不够
 
@@ -205,7 +206,7 @@ const contrastOf = (page: Page, selectors: string[]): Promise<ContrastItem[]> =>
   }, selectors)
 
 test.describe('像素页入库字体', () => {
-  test('字体 ① 加载与四档设备像素比清晰：zh/en × DPR 1/1.25/1.5/2 下 computed 字体为入库字体、字号乘 DPR 为 12 与 24、代表文本截图只有前景与背景两色', async () => {
+  test('字体 ① 加载与四档设备像素比清晰：zh/en × DPR 1/1.25/1.5/2 下 computed 字体为入库字体、字号乘 DPR 为 12N 与 24N（N=max(1, round(dpr))，正文 CSS 12/9.6/16/12 像素）、代表文本截图只有前景与背景两色', async () => {
     const fake = new FakeDsh()
     await fake.start()
     try {
@@ -216,23 +217,24 @@ test.describe('像素页入库字体', () => {
           const session = await openOnline(fake, lang, dpr)
           try {
             const probe = await probeFonts(session.page)
+            const steps = Math.max(1, Math.round(dpr)) // 正文 12N、标题 24N 设备像素
             // 代表文本截图一律 .first() 取唯一：总览有多个楼层标题与房间格
             const nameShot = await session.page.locator('.pixel-overview__cell-name').first().screenshot()
             const titleShot = await session.page.locator('.pixel-overview__floor h2').first().screenshot()
             const nameStats = await pixelStats(nameShot)
             const titleStats = await pixelStats(titleShot)
             console.log(
-              `${lang} dpr${dpr}: dpr=${probe.dpr} family="${probe.families[0]}" body=${probe.bodySize}px title=${probe.titleSize}px` +
+              `${lang} dpr${dpr}: dpr=${probe.dpr} N=${steps} family="${probe.families[0]}" body=${probe.bodySize}px title=${probe.titleSize}px` +
                 ` | cell-name ${nameShot.length}B colors=${nameStats.colors} | h2 ${titleShot.length}B colors=${titleStats.colors}`
             )
             expect(Math.abs(probe.dpr - dpr), `${lang} DPR ${dpr} 的 window.devicePixelRatio`).toBeLessThan(0.01)
             expect(probe.families[0], `${lang} DPR ${dpr} body 字体栈首项`).toBe(FAMILY)
             expect(probe.faces.some((face) => face.family === FAMILY && face.status === 'loaded'), `${lang} DPR ${dpr} 字体加载状态`).toBe(true)
-            expect(Math.abs(probe.bodySize * probe.dpr - 12), `${lang} DPR ${dpr} 正文字号 × DPR`).toBeLessThan(0.01)
+            expect(Math.abs(probe.bodySize * probe.dpr - 12 * steps), `${lang} DPR ${dpr} 正文字号 × DPR（应为 12N）`).toBeLessThan(0.01)
             expect(probe.titleSize, `${lang} DPR ${dpr} 楼层标题存在`).not.toBeNull()
-            expect(Math.abs((probe.titleSize ?? 0) * probe.dpr - 24), `${lang} DPR ${dpr} 标题字号 × DPR`).toBeLessThan(0.01)
-            expect(nameStats.colors, `${lang} DPR ${dpr} 12 像素档（房间名）`).toBe(2)
-            expect(titleStats.colors, `${lang} DPR ${dpr} 24 像素档（楼层标题）`).toBe(2)
+            expect(Math.abs((probe.titleSize ?? 0) * probe.dpr - 24 * steps), `${lang} DPR ${dpr} 标题字号 × DPR（应为 24N）`).toBeLessThan(0.01)
+            expect(nameStats.colors, `${lang} DPR ${dpr} 正文 1 倍档（房间名）`).toBe(2)
+            expect(titleStats.colors, `${lang} DPR ${dpr} 标题 2 倍档（楼层标题）`).toBe(2)
 
             const shellText = await session.page.locator('.pixel-shell').innerText()
             const cellNames = await session.page.locator('.pixel-overview__cell-name').allInnerTexts()
@@ -318,7 +320,7 @@ test.describe('像素页入库字体', () => {
     }
   })
 
-  test('字体 ③ 设备像素比变化重算字号：DPR 1 下正文 12px；devicePixelRatio 变为 1.5 并 resize 后 --pixel-font-unit 为 8px，正文 8px（×1.5=12）、标题 16px（×1.5=24）', async () => {
+  test('字体 ③ 设备像素比变化重算字号：DPR 1 下正文 12px；devicePixelRatio 变为 1.5 并 resize 后 --pixel-font-unit 为 16px，正文 16px（×1.5=24）、标题 32px（×1.5=48）', async () => {
     const fake = new FakeDsh()
     await fake.start()
     try {
@@ -330,15 +332,15 @@ test.describe('像素页入库字体', () => {
           Object.defineProperty(window, 'devicePixelRatio', { value: 1.5, configurable: true })
           window.dispatchEvent(new Event('resize'))
         })
-        await expect.poll(() => session.page.evaluate(() => document.documentElement.style.getPropertyValue('--pixel-font-unit'))).toBe('8px')
+        await expect.poll(() => session.page.evaluate(() => document.documentElement.style.getPropertyValue('--pixel-font-unit'))).toBe('16px')
         const sizes = await session.page.evaluate(() => ({
           body: parseFloat(getComputedStyle(document.body).fontSize),
           title: parseFloat(getComputedStyle(document.querySelector('.pixel-overview__floor h2') as Element).fontSize)
         }))
-        expect(sizes.body).toBe(8)
-        expect(Math.abs(sizes.body * 1.5 - 12)).toBeLessThan(0.01)
-        expect(sizes.title).toBe(16)
-        expect(Math.abs(sizes.title * 1.5 - 24)).toBeLessThan(0.01)
+        expect(sizes.body).toBe(16)
+        expect(Math.abs(sizes.body * 1.5 - 24)).toBeLessThan(0.01)
+        expect(sizes.title).toBe(32)
+        expect(Math.abs(sizes.title * 1.5 - 48)).toBeLessThan(0.01)
       } finally {
         await session.close()
       }
