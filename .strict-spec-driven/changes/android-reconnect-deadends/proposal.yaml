@@ -15,9 +15,9 @@ scope:
     - android/core NetworkReconnectCoordinator：活跃网络 id 集合、applyNetworkState 状态入口、前台 onRetryTick/onForeground/onManualRetry 不被缓存无网络标记早退；新增 ReconnectLivenessTest 红基线（架构师随规格提交）
     - android/app NativeShell：网络回调状态立即按序应用（不按代际丢弃）、探测请求合并、独立单线程 reconnect-worker 承载 coordinator 全部阻塞调用；handleReconnectStep 前台 WaitingNetwork 续排
     - android/app TunnelManager.rebuildIfStale：done.get 有界等待（65s，超时/中断返回 false），不改隧道 HandlerThread 单线程 close→new 与 10s 冷却
-    - android/app ChatController 与 NativeShell：离线入队成功回调、在线发送/补发网络失败回调触发即时连接检查（nudgeReconnect）
     - android/app NativeShell 与 TunnelManager 重连链路的固定 tag DshReconnect 脱敏 logcat 面包屑
     - 主规范 android-dsbot 的 offline-auto-reconnect（封顶 30 秒、不停摆场景）与 chat-offline-send-queue（发送触发重连场景）；场景 android-offline-viewing 与 android-offline-send-queue；技术标准 android-client 新增 reconnect-liveness-invariants
+    - android/app ChatController、RoomChatController 与 NativeShell：离线入队成功回调、在线发送/补发网络失败回调触发即时连接检查（nudgeReconnect）
   out:
     - 不改连接信息界面布局与紧凑状态胶囊（另案 android-connection-status-compact）
     - 不引入前台服务、常驻通知栏与电池优化关闭引导（2026-12-14 老板已定一期不做）

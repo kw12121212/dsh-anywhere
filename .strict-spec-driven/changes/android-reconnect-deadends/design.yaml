@@ -22,7 +22,7 @@ decisions:
     decision: TunnelManager.rebuildIfStale 的 done.get() 改为 done.get(REBUILD_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)，REBUILD_WAIT_TIMEOUT_MS = 65_000L（略大于 tstunnel Up 的 60 秒 upTimeout）；TimeoutException 与 InterruptedException 返回 false（中断时恢复中断标记）
     rationale: tstunnel Up 最长 60 秒，当时调用无上限；有界等待保证调用方最多等 65 秒并走退避，handler 线程仍保持单 worker 串行、10s 冷却与先 close 后 new 语义。
   send-triggers-reconnect:
-    decision: ChatController 增两个可选回调（缺省 null 保持兼容）：离线入队成功回调与在线发送/补发网络失败回调；NativeShell 把它们接到同一 nudgeReconnect()：递增 offlineRetryGeneration 并在 reconnect-worker 上调用 coordinator.onManualRetry() 后 handleReconnectStep；离线入队成功时立即触发一次，在线发送失败（api send 返回 Failure）与补发 CONNECTION_LOST 同样立即触发，补发退避保留
+    decision: ChatController 与 RoomChatController 各增两个可选回调（缺省 null 保持兼容）：离线入队成功回调与在线发送/补发网络失败回调；NativeShell 把它们接到同一 nudgeReconnect()：递增 offlineRetryGeneration 并在 reconnectWorker 上调用 coordinator.onManualRetry() 后 handleReconnectStep；离线入队成功时立即触发一次，在线发送失败（api send 返回 Failure）与补发 CONNECTION_LOST 同样立即触发，补发退避保留
     rationale: 老板要求发消息断线也要触发重连；离线入队后干等退避、在线发送失败只排补发退避都没有连接健康检查。onManualRetry 重置退避并立即探活，与手动点重试同路径，失败会进入既有离线查看与退避循环。
   reconnect-logcat-breadcrumb:
     decision: 重连链路写固定 tag DshReconnect 的 android.util.Log.i 面包屑（debug 与 release 均写）：网络事件（available、networkId 序号或哈希、ifname，不写地址/SSID/token）、handleReconnectStep 的步骤结果与延迟、rebuild 开始/成功/失败/超时、发送触发的探活；不写 URL、token、消息文本与载荷
