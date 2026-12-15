@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-f8af3a
+  title: 把事件改路由到另一个协调器入口时，新入口可能漏掉原入口附带的前置副作用（如刷新网络事实）
+category: architecture
+status: active
+created_at: '2026-12-15T10:33:29.326Z'
+updated_at: '2026-12-15T10:33:29.326Z'
+context: android-reconnect-deadends 把网络事件后的探活从 onNetworkChanged 改走 reconnect-worker 上的 onRetryTick 以合并探测
+observation: onRetryTick 原本只 probeAndHandle，不调 maybeRefreshFacts；而 refreshedSinceLastFailure 从不复位，改路由后网络切换不再刷新网络事实。方案未预见，T3 实施时停手 ask_back，追加任务 core-retry-tick-refreshes-facts 与第 7 条红基线 retryTickRefreshesNetworkFactsForCurrentNetwork
+takeaway: 改变事件进入状态机的入口前，先逐个列出原入口与新入口的前置副作用（刷新事实、复位计数、置标志）做差集；缺的要么补到新入口，要么写进 design，并配一条删掉该副作用就变红的测试
+applies_when: 把某类事件或定时器的处理改走协调器/状态机的另一个公开入口（合并探测、换线程、去重）时
+occurrences:
+  - origin: android-reconnect-deadends
+    date: '2026-12-15'
+    evidence: NetworkReconnectCoordinator.onRetryTick 增 maybeRefreshFacts(net)（7a4a3e4）；变异 m5 删除该调用 → ReconnectLivenessTest.retryTickRefreshesNetworkFactsForCurrentNetwork FAILED
