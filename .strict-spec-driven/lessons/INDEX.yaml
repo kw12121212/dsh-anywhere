@@ -455,6 +455,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/narrative-residue-4a34fd.yaml
+    lesson-568d66:
+      title: 脱敏红基线用例的键名须与正则白名单同源
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-568d66.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
