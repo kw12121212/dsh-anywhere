@@ -46,7 +46,7 @@ sections:
       status: pending
       command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
     regression-evidence:
-      text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run android-connection-status-compact（作为后台任务运行，不要加 --background——xvfb-run 会随启动命令退出关显示；本分支 config.yaml 的回归命令已含 xvfb-run -a npm run test:e2e，不要包外层 xvfb-run）。证据落 .strict-spec-driven/changes/android-connection-status-compact/evidence.yaml，日志在已忽略的 .runtime/evidence/。要求退出 0、evidence-run 原样 JSON passed:true；贴 JSON、vitest 的 % Lines 行与 gradle BUILD SUCCESSFUL 行。红侧由架构师在提议期实跑后补写。
+      text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run android-connection-status-compact（作为后台任务运行，不要加 --background——xvfb-run 会随启动命令退出关显示；本分支 config.yaml 的回归命令已含 xvfb-run -a npm run test:e2e，不要包外层 xvfb-run）。证据落 .strict-spec-driven/changes/android-connection-status-compact/evidence.yaml，日志在已忽略的 .runtime/evidence/。要求退出 0、evidence-run 原样 JSON passed:true；贴 JSON、vitest 的 % Lines 行与 gradle BUILD SUCCESSFUL 行。红侧实跑（改动前，2026-12-15 18:48，提交 e490297 上存储命令原样）：UI_EVIDENCE_RED_EXIT=1，JSON 为 passed:false、exitStatus:1、treeChangedDuringRun:false、diagnostics:[]，指纹 sha256:467c07b8 开头；14 段里前 3 段绿（npm ci、typecheck、build），停在第 4 段 test:coverage：Test Files 1 failed | 102 passed (103)，Tests 5 failed | 1096 passed (1101)，红的是 scripts/android-connection-ui.test.mts 的 5 条结构断言；后 10 段未执行。改完后本命令必须退出 0 且 passed:true。
       status: pending
       command: strict-spec-cli evidence-run android-connection-status-compact
     strict-verify:

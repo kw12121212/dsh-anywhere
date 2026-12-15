@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: android-connection-status-compact
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  exit_status: 1
+  started_at: '2026-12-15T10:48:36.199Z'
+  finished_at: '2026-12-15T10:49:13.615Z'
+  log_path: .strict-spec-driven/.runtime/evidence/android-connection-status-compact.log
+  fingerprint:
+    method: git-worktree
+    digest: sha256:467c07b85697b00e24d74b2b9c92d3b9849c143564e34cebb437bc374d186926
+    excludes:
+      - .strict-spec-driven/
+      - ARCHITECTURE.md
+      - DESIGN.md
