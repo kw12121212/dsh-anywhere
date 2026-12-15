@@ -6,12 +6,12 @@ change: android-reconnect-deadends
 project_regression:
   command: npm ci && npm run typecheck && npm run build && npm run test:coverage && npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
   exit_status: 1
-  started_at: '2026-12-15T07:28:59.866Z'
-  finished_at: '2026-12-15T07:31:36.691Z'
+  started_at: '2026-12-15T07:53:14.886Z'
+  finished_at: '2026-12-15T07:55:49.823Z'
   log_path: .strict-spec-driven/.runtime/evidence/android-reconnect-deadends.log
   fingerprint:
     method: git-worktree
-    digest: sha256:4bdf49be8b09b790e71411dc64225644eef54b5a8bae54c99913c0a08bdbc88e
+    digest: sha256:4161c4a3ca4f177933a40509c20c1da144e0f2e6762f7d5647bb9ba4809b1b5a
     excludes:
       - .strict-spec-driven/
       - ARCHITECTURE.md
