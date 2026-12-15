@@ -34,6 +34,9 @@ decisions:
   font-size-tiers-cover-defaults:
     decision: '为浏览器默认带字号或字体的语义标签显式定档：h1 与 h2 用 2 倍档，h3 至 h6、small、code、pre 用 1 倍档，code 与 pre 继承像素字体，button、input、select、textarea 设 font: inherit；pixel.css 全部 font-size 只引用 --pixel-font-unit 的整数倍。'
     rationale: 像素页现有 h2 楼层标题、h3 面板小标题与 code/pre 片段没有显式 font-size，继承浏览器默认（h2 为 1.5em，code/pre 为 monospace 13px）会落在 18 或 13 设备像素等非 12 整数倍上，产生插值模糊并破坏全页统一字体；显式定档后 computed font-size 乘 DPR 才逐元素成立。
+  text-origin-device-pixel-alignment:
+    decision: 为让 12 像素档代表文本在 DPR 1/1.25/1.5/2 下恰为前景/背景两色，只把 .pixel-overview__cell 的横向内边距从 0.6rem(9.6px) 改为 0.75rem(12px)，纵向内边距 0.6rem 不动；单列 font-grid-alignment 任务，其它横向间距不重排。
+    rationale: 实测房间名起点 x=16+1+9.6=26.6 CSS px 在小数设备像素上，DPR 1/1.5/2 出现 4/4/6 色灰边；横向 0.75rem 使 x=29 CSS px，实测中英文四档均 2 色。全页其它横向 rem 间距（如顶栏 0.8rem=12.8px）同样可能让文本起点落小数设备像素，但属既有布局间距的全局对齐，超出本变更多列一行像素字体的范围，记为后续；delta spec 的清晰场景只断言代表文本。
 alternatives:
   - option: 继续使用系统字体（system-ui）并把字号固定为 12 的倍数。
     reason: 违反需求方 2026-12-14 的拍板与计划变更验收（computed font-family 必须为入库字体），也无法实现像素风字形；系统字体会随 Windows 与 Linux 平台不同而漂移。
@@ -51,3 +54,4 @@ risks:
   - 8 张截图在重跑 e2e 时可能因等待相位或字体渲染微差重写字节（camera 的 t4 教训）；t4 产出自动提交后，评审若重跑 t4 会重写证据 PNG，需在评审说明里提醒并恢复已提交版本。
   - 打包体积测量需运行 npm run dist:linux，依赖本机 electron-builder 缓存与网络；若构建失败只记录失败原因与已测得的 out 体积增量，不静默跳过，停下报架构师。
   - 'font-display: swap 首帧可能短暂显示系统字体；e2e 等 document.fonts.ready 后再断言与截图避免误判，生产环境字体本地加载极快可接受。'
+  - 其它未抽样文本元素若横向起点落在小数设备像素，在部分 DPR 下仍可能有个别灰边像素；本变更只修 12 像素档代表元素 .pixel-overview__cell-name 与 24 像素档 .pixel-overview__floor h2，全页横向间距对齐记后续。

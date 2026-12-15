@@ -27,11 +27,13 @@ scope:
     - 设计文档 §16 改写字体决定并补修订记录；处置表新增行 pixel-office-pixel-font，注明替代 pixel-office-assets 的 pixel-font 决定
     - 登记 Android 像素办公室能力缺口：Android 像素办公室尚未入库像素字体，也没有按设备像素比换算的整数倍像素字号，由里程碑 android-pixel-parity 对齐；本变更不改 android/
     - 测试分层：渲染层 src/renderer/pixel/font-scale.test.ts 保持零 node 依赖的纯逻辑测试；涉及 node:fs 与 node:crypto 的字体资产、许可证、fonts.json 与 pixel.css 断言放根 tsconfig 覆盖的 src/main/pixel-font-assets.test.ts
+    - 为让 12 像素档代表文本在四档设备像素比下起点落在整数设备像素，把 .pixel-overview__cell 横向内边距由 0.6rem 改为 0.75rem（纵向不变，是既有布局间距的唯一例外，单列 font-grid-alignment 任务）
   out:
     - 不做字体子集化，不引入新的依赖或构建工具，不改 package-lock.json（实测 woff2 958664 字节可接受，保留 zh_hans 全量覆盖）
     - 不改 android/、src/preload/pixel.ts、testdata/pixel-office/ 夹具与 expected 快照、src/main/scene 场景纯逻辑与 golden、assets/pixel/generated 既有图集产物
     - 不改 pixel-office 既有任何 MUST 原文；不新增像素页界面文案；不改布局结构与配色；不做 HUD 跟随主题、像素图标按钮与面板皮肤（属 electron-office-hud-skin）
     - 不改经典界面 index.html 与 style.css、设置窗口、tools/diagserve/、.github/workflows/；不碰 main、tag 与发布
+    - 不做全页横向间距重排：其它横向 rem 内边距可能让部分文本起点落在小数设备像素，记录为后续，不在本变更扩大范围
 unchanged_behavior:
   - 场景纯逻辑、黄金快照与像素图集资源不变；既有渲染、相机、动画时钟、导航与聊天面板行为不变
   - 像素页所有文字仍是 DOM 文本，读屏与可读名称不受影响；English 模式可见文案无未本地化中文；HUD 与面板语义色对比度保持不低于 4.5:1；forced-colors 与减少动态效果规则不变
