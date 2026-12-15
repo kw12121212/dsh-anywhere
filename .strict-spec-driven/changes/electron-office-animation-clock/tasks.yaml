@@ -54,7 +54,7 @@ sections:
         中英双语与无障碍验收口径（pixel-office-exceptions 的 a11y-i18n-accepted-per-change）：本变更不新增界面文案，场景画面不含文案，双语以回归里的未本地化中文扫描与既有 English 用例为准；无障碍以第 ② 条用例与既有键盘导航用例为准，焦点可见性不退化。
         端到端偶发瞬态按既定口径：首轮不过重跑一次再判，仍不过才算失败。
         实跑证据（基点 ab882e9）：本命令改前退出 1、零输出，首个失败子句是用例计数 0；单独实跑 playwright 带 -g 动画时钟 因无匹配用例退出 1。门的通过数下界为 2 条 passed，防止 1 条通过加 1 条跳过蒙混。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-alive && test "$(grep -cE "^[[:space:]]+test\(.*动画时钟" e2e/pixel-office.spec.ts)" -ge 2 && echo S4_E2E_CASES_AT_LEAST_2 && xvfb-run -a npx playwright test e2e/pixel-office.spec.ts -g '动画时钟' > /tmp/dnr-anim/t4-e2e.log 2>&1 && grep -E '^ +([2-9]|[1-9][0-9]+) passed' /tmp/dnr-anim/t4-e2e.log > /dev/null && test "$(grep -cE '^ +[0-9]+ (failed|flaky)' /tmp/dnr-anim/t4-e2e.log)" = 0 && echo S4_E2E_PASS && test -d .strict-spec-driven/changes/electron-office-animation-clock/evidence/before && test -d .strict-spec-driven/changes/electron-office-animation-clock/evidence/after && test "$(find .strict-spec-driven/changes/electron-office-animation-clock/evidence/before -name '*.png' | wc -l)" -ge 1 && test "$(find .strict-spec-driven/changes/electron-office-animation-clock/evidence/after -name '*.png' | wc -l)" -ge 4 && echo S4_EVIDENCE_SHOTS
   Verification:
     final-regression-and-gates:
