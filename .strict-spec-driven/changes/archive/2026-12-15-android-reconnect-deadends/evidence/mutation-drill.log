@@ -1,0 +1,16 @@
+# mutation-drill（2026-12-15，worktree 已提交状态上逐项变异，git checkout -- <文件> 复原）
+m1  NetworkReconnectCoordinator.kt:209 networkAvailable = state.available
+    → lostEventForOldNetworkWhileAnotherActiveProbesImmediately FAILED、lostEventFromOldNetworkDoesNotMarkOffline FAILED；23 tests completed, 2 failed；EXIT=1
+    与任务文本的差异：lostEventForOldNetworkKeepsActiveNetworkForFactsRefresh 在 m1 下仍绿（它守的是 lastNetwork，不是 networkAvailable），
+    另一条「旧网络 onLost 仍有活跃网络应立即探活」变红。补跑 m1b 证明它有牙：
+m1b NetworkReconnectCoordinator.kt:210 lastNetwork = state
+    → lostEventForOldNetworkKeepsActiveNetworkForFactsRefresh FAILED；23 tests completed, 1 failed；EXIT=1
+m2  onRetryTick 恢复 if (!networkAvailable) return StepResult.WaitingNetwork（:186）
+    → foregroundRetryTickStillProbesAfterNoNetworkEvent FAILED；23 tests completed, 1 failed；EXIT=1
+m3  onForeground 恢复 if (!networkAvailable) return StepResult.WaitingNetwork（:152）
+    → foregroundReturnStillProbesAfterNoNetworkEvent FAILED；23 tests completed, 1 failed；EXIT=1
+m4  TunnelManager.kt:200 val ok = done.get()
+    → 结构化门（app-wiring-structural-gate 存储命令原样）GATE_EXIT=1
+m5  删掉 onRetryTick 的 maybeRefreshFacts(net)（实现里变量名为 net = currentNetworkLocked()）
+    → retryTickRefreshesNetworkFactsForCurrentNetwork FAILED；23 tests completed, 1 failed；EXIT=1
+复原后 porcelain 0；存储命令原样：BUILD SUCCESSFUL，EXIT=0；XML：ReconnectLivenessTest 7/0、NetworkReconnectSimulationTest 10/0、OfflineReconnectTest 6/0（23 tests, 0 failed）

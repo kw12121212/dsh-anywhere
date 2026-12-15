@@ -110,6 +110,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/state-a5821b.yaml
+    lesson-f8af3a:
+      title: 把事件改路由到另一个协调器入口时，新入口可能漏掉原入口附带的前置副作用（如刷新网络事实）
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/lesson-f8af3a.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义

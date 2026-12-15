@@ -12,6 +12,8 @@ import org.json.JSONObject
 import work.keepwriting.core.TunnelStateMachine
 import java.io.File
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 
 /**
  * 内嵌 tailnet 隧道生命周期（android-tstunnel）：进程内单例、按需启动，全部
@@ -165,6 +167,7 @@ class TunnelManager private constructor(context: Context) {
      * 满足 10s 冷却时严格先 close+置空再 new，失败时释放置空 node/socksEndpoint 并保留 tailscaled.state。
      */
     fun rebuildIfStale(cooldownMs: Long = REBUILD_COOLDOWN_MS): Boolean {
+        android.util.Log.i("DshReconnect", "event=rebuild-start state=$state")
         val done = CompletableFuture<Boolean>()
         handler.post {
             try {
@@ -191,7 +194,20 @@ class TunnelManager private constructor(context: Context) {
                 done.complete(false)
             }
         }
-        return done.get()
+        // 有界等待（android-reconnect-deadends）：tstunnel Up 最长 60 秒，调用方最多等 65 秒后按失败走退避；
+        // handler 线程上的重建仍单 worker 串行，超时不代表隧道已复位
+        return try {
+            val ok = done.get(REBUILD_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            android.util.Log.i("DshReconnect", "event=rebuild-result ok=$ok")
+            ok
+        } catch (_: TimeoutException) {
+            android.util.Log.i("DshReconnect", "event=rebuild-timeout waitMs=$REBUILD_WAIT_TIMEOUT_MS")
+            false
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            android.util.Log.i("DshReconnect", "event=rebuild-interrupted")
+            false
+        }
     }
 
     private fun startNode(authKey: String) {
@@ -278,6 +294,8 @@ class TunnelManager private constructor(context: Context) {
         /** 节点主机名：与 private-content-assistant 的节点区分（milestone 约定）。 */
         const val NODE_HOSTNAME = "dsh-anywhere-android"
         const val REBUILD_COOLDOWN_MS = 10_000L
+        /** 重建有界等待：略大于 tstunnel Up 的 60 秒 upTimeout（android-reconnect-deadends）。 */
+        const val REBUILD_WAIT_TIMEOUT_MS = 65_000L
         private const val PREF_AUTH_KEY = "auth_key"
 
         /** 进程内单例：隧道节点状态目录唯一，Activity 重建不得再起第二个节点

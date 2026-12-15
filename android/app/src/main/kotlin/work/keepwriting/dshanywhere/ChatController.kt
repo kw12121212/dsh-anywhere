@@ -66,6 +66,16 @@ class ChatController(
      * 缺省为 null——离线时不排队，行为同以前（请求发出后失败，留在内存发送箱等手动重试）。
      */
     private val sendQueue: work.keepwriting.core.SendQueue.Access? = null,
+    /**
+     * 发送触发重连（android-reconnect-deadends）：离线入队成功（落盘回调 ok == true）时触发，外壳据此立即做一次连接检查。
+     * 缺省为 null——不触发，行为同以前。
+     */
+    private val onOfflineQueued: (() -> Unit)? = null,
+    /**
+     * 发送触发重连（android-reconnect-deadends）：在线发送请求因网络失败（DsbotApi Reason.NETWORK 或 mux 的 "gateway/closed"）时触发；
+     * 401/403 等非网络失败不触发。缺省为 null——不触发，行为同以前。
+     */
+    private val onSendNetworkFailure: (() -> Unit)? = null,
 ) {
     /** 读取当前聊天的端点与 payload（按种类）。 */
     private fun readRequest(id: String): Pair<String, String> =
@@ -667,6 +677,7 @@ class ChatController(
             if (ok) {
                 refreshOutboxView()
                 sendScrollSignal++
+                onOfflineQueued?.invoke()
             } else {
                 enqueue(text, text, emptyList(), requestId = requestId, useBotSend = true, mode = mode)
             }
@@ -723,6 +734,7 @@ class ChatController(
             val payload = botSendPayload(sid, entry.text, entry.requestId, entry.mode, entry.stagedImages, entry.stagedFiles)
             val hasStaged = entry.stagedImages.isNotEmpty() || entry.stagedFiles.isNotEmpty()
             api("send", payload) { res ->
+                if (res is DsbotApi.Result.Failure && res.reason == DsbotApi.Reason.NETWORK) onSendNetworkFailure?.invoke()
                 val why = when (res) {
                     is DsbotApi.Result.Ok -> {
                         if (entry.mode != null) onStateRefresh?.invoke()
@@ -749,6 +761,8 @@ class ChatController(
                 text = entry.text.trim(),
             )
             muxCall("session/prompt", request) { res ->
+                // mux 通道把断连、超时等传输层失败统一报成 gateway/closed
+                if (res is work.keepwriting.core.DshMux.Result.Err && res.code == "gateway/closed") onSendNetworkFailure?.invoke()
                 onDispatched(entry.id, (res as? work.keepwriting.core.DshMux.Result.Err)?.let { tr("发送失败：${it.code}", "Send failed: ${it.code}") })
             }
         }

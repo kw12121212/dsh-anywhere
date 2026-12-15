@@ -1,0 +1,83 @@
+--------- beginning of main
+12-15 08:33:44.819 I/DshReconnect( 2876): event=network available=false networkId=102 ifname=
+12-15 08:33:44.871 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=823 rebuilt=false foreground=true
+12-15 08:33:45.698 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1887 rebuilt=false foreground=true
+12-15 08:33:47.589 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=3994 rebuilt=false foreground=true
+12-15 08:33:51.587 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=6643 rebuilt=false foreground=true
+12-15 08:33:58.234 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=17101 rebuilt=false foreground=true
+12-15 08:34:00.383 I/DshReconnect( 2876): event=network available=true networkId=103 ifname=wlan0
+12-15 08:34:00.383 I/DshReconnect( 2876): event=network available=true networkId=103 ifname=wlan0
+12-15 08:34:02.389 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1059 rebuilt=false foreground=true
+12-15 08:34:02.769 I/DshReconnect( 2876): event=network available=false networkId=103 ifname=
+12-15 08:34:02.797 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1104 rebuilt=false foreground=true
+12-15 08:34:03.905 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=2449 rebuilt=false foreground=true
+12-15 08:34:04.332 I/DshReconnect( 2876): event=network available=true networkId=104 ifname=wlan0
+12-15 08:34:04.333 I/DshReconnect( 2876): event=network available=true networkId=104 ifname=wlan0
+12-15 08:34:04.378 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:34:04.964 I/DshReconnect( 2876): event=network available=true networkId=104 ifname=wlan0
+12-15 08:34:05.012 I/DshReconnect( 2876): event=network available=true networkId=104 ifname=wlan0
+12-15 08:34:05.050 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:34:13.688 I/DshReconnect( 2876): event=network available=false networkId=104 ifname=
+12-15 08:34:13.710 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1200 rebuilt=false foreground=true
+12-15 08:34:13.770 I/DshReconnect( 2876): event=network available=true networkId=105 ifname=eth0
+12-15 08:34:13.783 I/DshReconnect( 2876): event=network available=true networkId=105 ifname=eth0
+12-15 08:34:13.866 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:34:27.015 I/DshReconnect( 2876): event=network available=true networkId=106 ifname=wlan0
+12-15 08:34:27.015 I/DshReconnect( 2876): event=network available=true networkId=106 ifname=wlan0
+12-15 08:34:29.020 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1202 rebuilt=false foreground=true
+12-15 08:34:29.407 I/DshReconnect( 2876): event=network available=false networkId=106 ifname=
+12-15 08:34:30.326 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=4868 rebuilt=false foreground=true
+12-15 08:34:31.022 I/DshReconnect( 2876): event=network available=true networkId=107 ifname=wlan0
+12-15 08:34:31.023 I/DshReconnect( 2876): event=network available=true networkId=107 ifname=wlan0
+12-15 08:34:31.068 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:34:31.595 I/DshReconnect( 2876): event=network available=true networkId=107 ifname=wlan0
+12-15 08:34:31.661 I/DshReconnect( 2876): event=network available=true networkId=107 ifname=wlan0
+12-15 08:34:31.663 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:34:31.701 I/DshReconnect( 2876): event=network available=true networkId=107 ifname=wlan0
+12-15 08:34:31.729 I/DshReconnect( 2876): event=network available=true networkId=107 ifname=wlan0
+12-15 08:34:31.867 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:34:44.845 I/DshReconnect( 2876): event=network available=false networkId=107 ifname=
+12-15 08:34:44.856 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=915 rebuilt=false foreground=true
+12-15 08:34:44.964 I/DshReconnect( 2876): event=network available=true networkId=108 ifname=eth0
+12-15 08:34:44.965 I/DshReconnect( 2876): event=network available=true networkId=108 ifname=eth0
+12-15 08:34:44.977 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:34:57.935 I/DshReconnect( 2876): event=network available=true networkId=109 ifname=wlan0
+12-15 08:34:57.935 I/DshReconnect( 2876): event=network available=true networkId=109 ifname=wlan0
+12-15 08:34:59.962 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1115 rebuilt=false foreground=true
+12-15 08:35:02.650 I/DshReconnect( 2876): event=network available=true networkId=109 ifname=wlan0
+12-15 08:35:02.677 I/DshReconnect( 2876): event=network available=true networkId=109 ifname=wlan0
+12-15 08:35:02.721 I/DshReconnect( 2876): event=network available=true networkId=109 ifname=wlan0
+12-15 08:35:02.761 I/DshReconnect( 2876): event=network available=true networkId=109 ifname=wlan0
+12-15 08:35:03.093 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:35:15.796 I/DshReconnect( 2876): event=network available=false networkId=109 ifname=
+12-15 08:35:15.833 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1219 rebuilt=false foreground=true
+12-15 08:35:15.879 I/DshReconnect( 2876): event=network available=true networkId=110 ifname=eth0
+12-15 08:35:15.879 I/DshReconnect( 2876): event=network available=true networkId=110 ifname=eth0
+12-15 08:35:15.907 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:35:28.975 I/DshReconnect( 2876): event=network available=true networkId=111 ifname=wlan0
+12-15 08:35:28.975 I/DshReconnect( 2876): event=network available=true networkId=111 ifname=wlan0
+12-15 08:35:31.014 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1177 rebuilt=false foreground=true
+12-15 08:35:33.368 I/DshReconnect( 2876): event=network available=true networkId=111 ifname=wlan0
+12-15 08:35:33.399 I/DshReconnect( 2876): event=network available=true networkId=111 ifname=wlan0
+12-15 08:35:33.431 I/DshReconnect( 2876): event=network available=true networkId=111 ifname=wlan0
+12-15 08:35:34.714 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:35:40.164 I/DshReconnect( 2876): event=network available=false networkId=111 ifname=
+12-15 08:35:40.212 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1032 rebuilt=false foreground=true
+12-15 08:35:41.249 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=2482 rebuilt=false foreground=true
+12-15 08:35:43.734 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=3086 rebuilt=false foreground=true
+12-15 08:35:46.823 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=8707 rebuilt=false foreground=true
+12-15 08:35:55.534 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=14198 rebuilt=false foreground=true
+12-15 08:36:09.736 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=28266 rebuilt=false foreground=true
+12-15 08:36:38.006 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=27397 rebuilt=false foreground=true
+12-15 08:36:46.167 I/DshReconnect( 2876): event=nudge source=send
+12-15 08:36:46.173 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=798 rebuilt=false foreground=true
+12-15 08:36:46.974 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1996 rebuilt=false foreground=true
+12-15 08:36:48.973 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=4481 rebuilt=false foreground=true
+12-15 08:36:53.457 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=9648 rebuilt=false foreground=true
+12-15 08:37:01.365 I/DshReconnect( 2876): event=network available=true networkId=112 ifname=eth0
+12-15 08:37:01.366 I/DshReconnect( 2876): event=network available=true networkId=112 ifname=eth0
+12-15 08:37:01.375 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:37:01.500 I/DshReconnect( 2876): event=network available=true networkId=112 ifname=eth0
+12-15 08:37:01.545 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:37:20.784 I/DshReconnect( 2876): event=nudge source=send
+12-15 08:37:20.814 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
