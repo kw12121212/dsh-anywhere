@@ -58,4 +58,34 @@ describe('pixel-font-assets', () => {
     expect(licenses).toEqual(['OFL.txt', 'LICENSES/ark-pixel/OFL.txt', 'LICENSES/cubic-11/OFL.txt', 'LICENSES/galmuri/LICENSE.txt'])
     for (const license of licenses) expect(existsSync(`${FONT_DIR}/${license}`), license).toBe(true)
   })
+
+  it('pixel.css 声明入库字体：@font-face 与 woff2 路径、:root 字体栈首项为入库字体且含 system-ui 回退、font-synthesis: none，h1/h2 与 h3 档及表单控件继承规则存在', () => {
+    const css = readFileSync('src/renderer/pixel/pixel.css', 'utf8')
+    expect(css).toContain('@font-face')
+    expect(css).toContain("font-family: 'Fusion Pixel 12px Prop zh-Hans'")
+    expect(css).toContain("url('/pixel/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2')")
+    expect(css).toContain('font-synthesis: none')
+    const rootBlock = css.slice(css.indexOf(':root {'), css.indexOf('}', css.indexOf(':root {')))
+    const stack = /font-family:\s*([^;]+);/.exec(rootBlock)?.[1] ?? ''
+    const families = stack.split(',').map((family) => family.trim().replace(/^['"]|['"]$/g, ''))
+    expect(families[0]).toBe('Fusion Pixel 12px Prop zh-Hans') // 首项为入库字体
+    expect(families.slice(1)).toContain('system-ui') // 缺字回退系统字体
+    const flat = css.replace(/\s+/g, ' ')
+    expect(flat).toContain('h1, h2 { font-size: calc(var(--pixel-font-unit) * 2); }')
+    expect(flat).toContain('h3, h4, h5, h6, small, code, pre { font-size: calc(var(--pixel-font-unit) * 1); }')
+    expect(flat).toContain('input, select, textarea { font: inherit; }')
+    expect(flat).toContain('button { font: inherit;')
+  })
+
+  it('pixel.css 无 rem 字号、无字面 px 字号：所有 font-size 行都引用 var(--pixel-font-unit) 或 inherit', () => {
+    const fontSizes = readFileSync('src/renderer/pixel/pixel.css', 'utf8')
+      .split(/\r?\n/)
+      .filter((line) => /font-size\s*:/.test(line))
+    expect(fontSizes.length).toBeGreaterThan(0)
+    for (const line of fontSizes) {
+      expect(line, line).toMatch(/var\(--pixel-font-unit\)|inherit/)
+      expect(line, line).not.toMatch(/[\d.]+rem/)
+      expect(line, line).not.toMatch(/[\d.]+px/)
+    }
+  })
 })

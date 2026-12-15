@@ -1,11 +1,55 @@
+/* 入库像素字体（electron-office-pixel-font）：字体与许可证经软链与 vite publicDir 带入 out/renderer/pixel/fonts，
+   同源经 app://local 加载；缺字回退系统字体栈，字体缺失或加载失败时浏览器自动落到系统字体，页面不崩溃。 */
+@font-face {
+  font-family: 'Fusion Pixel 12px Prop zh-Hans';
+  src: url('/pixel/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
-  font-family: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* 字号单位 = 12 / devicePixelRatio 像素（main.tsx 挂载时与设备像素比变化时写入），使设备像素是 12 的整数倍；12px 是 DPR 1 的回退。 */
+  --pixel-font-unit: 12px;
+  font-family: 'Fusion Pixel 12px Prop zh-Hans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* 字体只有 Regular 一个字重：禁止合成粗体，避免像素字形被涂抹；粗体位置的双线边框等线索保留。 */
+  font-synthesis: none;
   color: #e6e6e6;
   background-color: #06070f;
 }
 
 body {
   margin: 0;
+  font-size: calc(var(--pixel-font-unit) * 1);
+}
+
+/* 字号只有两档：1 倍（12 设备像素）给正文、标签、按钮、提示、徽标与表单控件，2 倍（24 设备像素）给 h1/h2 标题。
+   语义标签显式定档，不保留浏览器默认字号（h2 的 1.5em、code/pre 的 monospace 13px 等都不是 12 设备像素的整数倍）。 */
+h1,
+h2 {
+  font-size: calc(var(--pixel-font-unit) * 2);
+}
+
+h3,
+h4,
+h5,
+h6,
+small,
+code,
+pre {
+  font-size: calc(var(--pixel-font-unit) * 1);
+}
+
+code,
+pre {
+  font-family: inherit;
+}
+
+/* 表单控件继承字体与字号（ChatPanel、ApprovalDock、Manage 各面板里的 input/select/textarea）。 */
+input,
+select,
+textarea {
+  font: inherit;
 }
 
 .pixel-status {
@@ -17,7 +61,7 @@ body {
   display: flex;
   align-items: center;
   gap: 0.6rem;
-  font-size: 1.15rem;
+  font-size: calc(var(--pixel-font-unit) * 2);
 }
 
 .pixel-status__icon {
@@ -118,7 +162,7 @@ button {
 
 .pixel-shell__unread,
 .pixel-shell__offline {
-  font-size: 0.9rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
   padding: 0.1rem 0.4rem;
   border: 1px solid currentColor;
 }
@@ -144,7 +188,7 @@ button {
 }
 
 .pixel-shell__banner-kind {
-  font-size: 0.8rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
   border: 1px solid currentColor;
   padding: 0 0.3rem;
 }
@@ -195,7 +239,7 @@ button {
   top: -0.4rem;
   right: -0.3rem;
   padding: 0 0.3rem;
-  font-size: 0.75rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
   background: #b45309;
   color: #fff;
   border: 1px solid #fbbf24;
@@ -263,7 +307,7 @@ button {
 /* 面板条目的补充说明（如离线搜索命中的来源会话） */
 .pixel-panel__hint {
   color: #b8b8c0;
-  font-size: 0.85rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
 }
 
 /* —— 审批与写操作停靠区（electron-office-chat-ops-wiring）：跟随主题，不用场景色板 —— */
@@ -286,13 +330,13 @@ button {
 
 .pixel-approval-card__who {
   display: block;
-  font-size: 0.8rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
   color: #b8b8c0;
 }
 
 .pixel-approval-card__task {
   margin-left: 0.4rem;
-  font-size: 0.85rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
   color: #b8b8c0;
 }
 
@@ -333,14 +377,14 @@ button {
 .pixel-approval-dock__done {
   margin: 0;
   padding-left: 1.2rem;
-  font-size: 0.85rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
   color: #7bd88f;
 }
 
 /* 面包屑里的离线提示：与状态条同时出现，虚线边框加文字双重区分。 */
 .pixel-shell__crumb--offline {
   cursor: default;
-  font-size: 0.9rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
   border: 1px dashed currentColor;
 }
 
@@ -379,7 +423,7 @@ button {
 
 .pixel-manage-panel__head h2 {
   margin: 0;
-  font-size: 1.1rem;
+  font-size: calc(var(--pixel-font-unit) * 2);
 }
 
 .pixel-manage-panel__tabs {
@@ -440,7 +484,7 @@ button {
 .pixel-manage-panel__item-sub {
   margin-left: 0.5rem;
   color: #b8b8c0;
-  font-size: 0.8rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
 }
 
 .pixel-manage-panel__form {
