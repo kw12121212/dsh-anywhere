@@ -176,10 +176,14 @@ class NetworkReconnectCoordinator(
         probeAndHandle()
     }
 
-    /** 前台定时重试：一律实际探活，不看缓存的无网络标记；后台返回 DeferredInBackground。 */
+    /**
+     * 前台定时重试（含外壳合并后的网络事件探测）：先按活跃网络刷新网卡快照（若适用），再实际探活，
+     * 不看缓存的无网络标记；后台返回 DeferredInBackground。
+     */
     fun onRetryTick(): StepResult = synchronized(ioLock) {
-        val foreground = synchronized(stateLock) { inForeground }
+        val (foreground, net) = synchronized(stateLock) { inForeground to currentNetworkLocked() }
         if (!foreground) return StepResult.DeferredInBackground
+        maybeRefreshFacts(net)
         probeAndHandle()
     }
 
