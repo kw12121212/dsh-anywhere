@@ -707,6 +707,9 @@ class NativeShellConnection(private val graph: AppGraph) :
             onStateRefresh = ::refreshStateQuietly,
             // 离线查看时发送的文字消息进离线队列，联网后由这里的补发循环补发（chat-offline-send-queue）
             sendQueue = sendQueueAccess,
+            // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
+            onOfflineQueued = ::nudgeReconnect,
+            onSendNetworkFailure = ::nudgeReconnect,
         )
     }
 
@@ -758,6 +761,9 @@ class NativeShellConnection(private val graph: AppGraph) :
             onStateRefresh = ::refreshStateQuietly,
             // 离线查看时发送的文字消息进离线队列，联网后由这里的补发循环补发（chat-offline-send-queue）
             sendQueue = sendQueueAccess,
+            // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
+            onOfflineQueued = ::nudgeReconnect,
+            onSendNetworkFailure = ::nudgeReconnect,
         )
     }
 
@@ -882,6 +888,9 @@ class NativeShellConnection(private val graph: AppGraph) :
             onStateRefresh = ::refreshStateQuietly,
             // 离线查看时发送的文字消息进离线队列，联网后由这里的补发循环补发（chat-offline-send-queue）
             sendQueue = sendQueueAccess,
+            // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
+            onOfflineQueued = ::nudgeReconnect,
+            onSendNetworkFailure = ::nudgeReconnect,
         )
     }
 
@@ -1861,6 +1870,8 @@ class NativeShellConnection(private val graph: AppGraph) :
                     work.keepwriting.core.SendOutcome.CONNECTION_LOST -> {
                         endFlush()
                         scheduleFlushRetry()
+                        // 补发遇网络失败：补发退避照旧，另立即做一次连接检查（android-reconnect-deadends）
+                        nudgeReconnect()
                     }
                     // 会话失效、Host 未受信任：等用户重新认证后恢复在线再继续
                     work.keepwriting.core.SendOutcome.BLOCKED -> endFlush()
