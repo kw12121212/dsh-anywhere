@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-568d66
+  title: 脱敏红基线用例的键名须与正则白名单同源
+category: testing
+status: active
+created_at: '2026-12-15T06:48:14.663Z'
+updated_at: '2026-12-15T06:48:14.663Z'
+context: diagfix-redact-fullwidth-punct 出方案时，为 reKVSecret 的全角冒号键值分隔符缺陷编写红基线用例
+observation: 用例输入误用了白名单外的中文键名（密码：abc123），而 reKVSecret 的键名清单只有英文（与 Android 同源）；该用例改前改后恒红，对应的变异演练（reKVSecret 分隔符还原为 ASCII）无牙，并把「键名清单扩展」与「分隔符缺陷」两个独立根因混为一谈
+takeaway: 构造「分隔符、空白、边界不被识别」类脱敏缺陷的红基线测试时，先核对目标正则的键名白名单；用例键名必须在白名单内，否则变异无牙、根因混淆
+applies_when: 为「分隔符、空白、边界不被识别」类脱敏缺陷编写红基线用例或变异演练时
+occurrences:
+  - origin: diagfix-redact-fullwidth-punct
+    date: '2026-12-15'
+    evidence: tools/diagfix/redact_fullwidth_test.go 第 23 行原用例 密码：abc123 改前改后均不脱敏（密码:abc、密码=abc 的 ASCII 形态同样不脱敏）；改为 password：abc123 后变异 ④ 恰只红该用例

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: diagfix-redact-fullwidth-punct
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 diagfix 出站脱敏的漏洞：全角标点（；，、。：（）「」等）与 Unicode 空白之后的 token 类键值（token= / access_token= / refresh_token= / id_token=，含 %3D 变体）不被脱敏——中文诊断文本里「…失败；token=xxx」会把令牌原样送进 report.md、summary-group.md 与飞书卡片。改法：reTokenKV 的前导分隔符集合扩到全角标点与 Unicode 空白（\p{Z}），值字符类同步在全角标点处截止；同根因的全角冒号键值分隔符补进 reKVSecret 与 reAuthHeader（password：abc、Authorization：Bearer abc 现原样输出）。补回归测试（；，、。：（）「」、全角空格、换行、Tab、%3D 变体、值截止、幂等）与 5 项变异验证。
+  why:
+    - 实测（改动前，/tmp 探针与红基线）：RedactText("连接失败；token=abc123；请重试") 原样输出；「，」「、」「。」「：」「（）」「「」」之后的 token=、U+3000 全角空格之后的 token= 均不脱敏；password：abc 与 Authorization：Bearer abc 原样输出；token=abc；x=1 会把「；x=1」一并吞进 ***。根因一处：reTokenKV 的前导锚字符类 [?&\s"'<>({[=:] 与值字符类 [^&\s"'<>]*、reKVSecret/reAuthHeader 的键值分隔符 [=:] 都只认 ASCII。日报是中文文本，全角标点是中文的默认分隔符，这个缺口让 MUST report-content-redaction（specs/diagnostics-reporting.yaml:69-71，token/cookie/API key/密钥/口令绝不出现在报告或日志中）在出站层对最常见的中文形态失效。
+scope:
+  in:
+    - tools/diagfix/redact.go：reTokenKV 前导锚与值字符类加全角标点集 fwPunct（；，、。：！？（）「」『』【】《》〈〉“”‘’·…—）与前导 \p{Z}；reKVSecret、reAuthHeader 的键值分隔符加全角冒号 ：，值字符类排除 fwPunct；注释同步
+    - tools/diagfix/redact_fullwidth_test.go：新增 TestReportRedactFullWidthSeparators（13 条全角/空白用例 + ASCII 不回归 + 幂等 + 原值不残留）
+    - tools/diagfix/versioncheck_test.go:269-272：把「全角标点后的 token= 不命中属既有缺口」的过期注释改为已修复，并把卡片用例的分隔符换成全角逗号以覆盖卡片路径（只改测试与注释）
+  out:
+    - 不改 Android 侧 DiagReport.kt 等各端清洗器（其 TOKEN_VALUE 无前导锚、任何位置的 token= 都脱敏，本就没有这个缺口）；不改 reJSONSecret / reSecretSetValue / reURL / reTokenParam / reEmail* / reTsNetHost / rePrivIP；不改脱敏产物的形态（***、<EMAIL>、<HOST>、<PRIV-IP>）；不改仅本地 report.json 保留原值的约定
+unchanged_behavior:
+  - ASCII 形态逐字不变：既有 TestReportRedact 的 15 条正反例原样通过（token 查询参数、user:pass、Bearer/Basic、dsb_、DSH_SECRET_、JSON 字段、passphrase、ts.net、私有 IP、邮箱三变体）
+  - 幂等：对已脱敏产物再脱敏不变（出站文本可能过两层 RedactText）
+  - '不误伤：100.63/100.128 网段与普通崩溃消息（index: 198, size: 110）不含 *** 与 <'
+  - dry-run 零副作用与 report.json 原值保留不变；RedactText 签名不变
