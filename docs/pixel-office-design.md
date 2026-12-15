@@ -363,7 +363,7 @@
 
 - 仓库内放一份**中立的像素定义**（点阵 + 调色板，文本 / JSON），作为唯一真相源。
 - 生成脚本（仓库根 Node，用已有 `sharp`）把定义编译为三种入库产物：**PNG atlas**（仅供预览与评审）、**调色板索引的原始位图**（每像素 1 字节）与**帧清单 JSON**。
-- 各端 core 只读原始位图与清单，不解码 PNG、不各自绘制，保证 Windows / macOS / Android 画面一致。原因：`android/core` 是纯 JVM（桌面端像素画面由 Electron 渲染，不经各端 core 解码），都没有 PNG 解码器；`android/core` 在 JVM 单测里能用 `javax.imageio`，但 Android 运行时没有 `java.desktop`，会单测通过而真机失败。
+- 客户端只读原始位图与清单，不解码 PNG、不各自绘制：`android/core` 在 Android 运行时读原始位图，桌面端像素画面由 Electron 渲染（不经 core 解码），两端画面都由同一份中立定义派生。原因：`android/core` 是纯 JVM，在 Android 运行时没有 PNG 解码器——JVM 单测虽能用 `javax.imageio`，但真机没有 `java.desktop`，会单测通过而真机失败——所以入库产物必须是已解码的原始位图而非 PNG。
 - 校验脚本断言：尺寸、帧数、颜色 ⊆ 调色板、alpha 二值、原始位图与 PNG atlas 逐像素一致；校验进回归命令，不过关不入库。回归命令的字面量在 `config.yaml` 的 `review_evidence.project_regression.command`，同步点是它加上 `tech/ci-regression.yaml` 与 `AGENTS.md`、`README.md` 两份命令副本。
 - 图集组合方式（预烘焙全部外观组合，或部件母版分层加运行时调色板映射）在计划变更 `pixel-atlas-pipeline` 定稿；两种方式都不需要客户端解码图片。
 

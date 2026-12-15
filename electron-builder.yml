@@ -1,6 +1,6 @@
 # electron-builder 打包配置（设计决策 electron-builder-config-file）。
-# 身份元数据沿用 Go 版定稿文案（主规格 app-identity / 技术标准 build-identity）：
-# 显示名称 DSH Anywhere、包标识 work.keepwriting.dsh-anywhere、版权与描述保持一致。
+# 身份元数据以 DSH Office 为准（主规格 app-identity / 技术标准 build-identity）：
+# 显示名称 DSH Office、包标识 work.keepwriting.dsh-office、版权与描述保持一致。
 # 版本号不在本文件出现：package.json 的 version 是唯一登记处（技术标准
 # packaging/package-version-single-source），由 scripts/dist.mts 经 extraMetadata.version
 # 注入，与 electron-vite define 注入运行时的 APP_VERSION 同源。
@@ -23,8 +23,8 @@ electronFuses:
   enableNodeOptionsEnvironmentVariable: false
   enableNodeCliInspectArguments: false
 linux:
-  # 桌面条目与可执行名保持 Go 版身份：Name 取 productName，Exec/Icon 指向 dsh-anywhere；
-  # desktopName（package.json）+ syncDesktopName 让条目文件名与 StartupWMClass 同为 dsh-anywhere，
+  # 桌面条目与可执行名保持 DSH Office 身份：Name 取 productName（DSH Office），Exec 为 executableName（dsh-office）；
+  # desktopName（package.json）+ syncDesktopName 让条目文件名与 StartupWMClass 同为 dsh-office，
   # 与 Electron 的 app_id 对齐（窗口与桌面条目正确关联）。
   executableName: dsh-office
   maintainer: Keepwriting <keepwriting@users.noreply.github.com>
