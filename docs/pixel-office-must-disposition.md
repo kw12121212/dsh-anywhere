@@ -43,6 +43,7 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | 需求 id | 标题 | 承接变更 | 说明 |
 |---|---|---|---|
 | `pixel-office-animation-clock` | 常驻低频动画时钟：状态帧轮播、格间平滑位移与完成打勾消退 | `electron-office-animation-clock` | 页面可见期间以 150 毫秒一拍的常驻动画时钟驱动状态帧轮播、格间平滑位移与完成打勾消退；没有任何可见动画需要推进时不重绘，窗口隐藏即停。Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-camera` | 镜头取景：楼层居中、进入房间推近、返回拉远、拖拽与滚轮平移、整数倍缩放 | `electron-office-camera` | 镜头是渲染层表现、不改场景计算；Android 像素办公室暂无对应镜头能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 
 ## windows-app
 
