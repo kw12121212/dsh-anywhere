@@ -4,26 +4,26 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: electron-office-camera
 approach:
-  - 镜头实现为渲染层的纯逻辑模块 camera.ts：用「源像素」为世界坐标，定义一个取景目标矩形（楼层为整层包围盒；房间为该房间 RoomBox 换算源像素并向上多留状态图标与小人高度，y 钳到 0）与整数倍缩放（物理像素每源像素，钳制在 [fitScale, MAX_SCALE=16]）。取景帧是 (x, y, scale)：x/y 为视口左上角的世界源像素坐标，居中时可为小数；frameViewport 把它换算成 drawFloor 已在用的 Viewport（width/height 为画布物理像素，scrollX=round(x*scale)、scrollY=round(y*scale)，scale 为整数倍，scrollX/scrollY 允许负值表示居中向右下的偏移）。楼层取景把整层 fit 进视口并居中；内容大于视口时允许平移并钳制在页面内；房间取景把房间包围盒 fit 进视口并居中（房间内部为独立取景占满主区域，聊天面板仍固定右侧）。进入房间与返回楼层的过渡通过插值目标矩形再 fit 取整数倍实现（约 250 毫秒、缓动），不插值 scale，保证像素始终按整数倍放大、关闭插值；过渡只在导航目标变化时播一次，数据更新或场景 tick 不重播推近，过渡结束或直接切换后按最终取景补一次重绘。系统开启减少动态效果、或团队偏好 motion 为 quiet 时不播过渡、直接切到目标取景（监听 matchMedia 的 change 即时生效）。画布上接收指针拖拽与普通滚轮平移、Ctrl/Meta 滚轮按整数倍步进缩放并保持指针下世界点不动；平移与缩放都经 camera.ts 钳制，内容小于视口时居中；监听只绑画布并 preventDefault，不新增按钮与文案，镜头只改画布像素，不移动面包屑、状态灯与可聚焦热区（键盘焦点不变）。视口尺寸变化（窗口 resize、侧栏出现或消失）时按当前视图目标重新取景、不重播过渡。镜头状态不进入 buildScene，drawFloor 仍只接收 Viewport；场景纯逻辑、golden 与期望快照不动。文档先行：设计文档 §5.2/§6.1 的镜头口径与处置表新增行在实现前落。
+  - 镜头实现为渲染层的纯逻辑模块 camera.ts：用「源像素」为世界坐标，定义取景目标矩形（楼层为整层包围盒；房间为该房间 RoomBox 换算源像素并向上多留 32 源像素——依据来自 draw-floor 的 spriteOrigin 与图标位置：访客位 interior.y = room.y+1 时状态图标顶在 room.y*16−32，成员工位 room.y+2 时在 room.y*16−16，故 32 覆盖访客位，且不把 y 钳到 0，首行房间 y=0 也保留这 32 源像素上留白）与整数倍缩放（物理像素每源像素，fitScale 钳到 [1, MAX_SCALE=16]，缩放范围 [fitScale, 16]）。取景帧是 (x, y, scale)：x/y 为视口左上角的世界源像素坐标，居中时可为小数与负值（draw-floor 的 oy=-view.scrollY 对负坐标天然支持，blitRect 越界静默裁剪）。frameViewport 把它换算成 drawFloor 已在用的 Viewport（width/height 为画布物理像素 Math.max(1, Math.floor(css*dpr))，scrollX=round(x*scale)、scrollY=round(y*scale)，允许负值表示居中偏移）。楼层取景把整层 fit 进视口并居中；内容大于视口时允许平移并钳在边界内；房间取景把房间包围盒（含 32 上留白）fit 进视口并居中，房间内部为独立取景占满主区域、聊天面板仍固定右侧。进入房间与返回楼层的过渡通过插值目标矩形再 fit 取整数倍实现（约 250 毫秒、缓动），不插值 scale；过渡只在导航目标（按值比较 level、floorId、命中房间的 roomId）变化时播一次，数据更新或场景 tick 不重播推近，结束后按最终取景补一次重绘；从总览首次进入或跨楼层切换没有同层旧矩形时直接切目标不播过渡；回到总览时清掉旧矩形与在途 rAF；过渡中 resize 只更新视口尺寸并重绘、不取消过渡（空闲态 resize 才重算 fit 与钳制）；窗口隐藏时取消在途过渡 rAF，恢复可见落到最终取景补画一帧；过渡中用户拖拽或缩放即取消过渡。系统开启减少动态效果、或团队偏好 motion 为 quiet 时不播过渡、直接切到目标取景（监听 matchMedia 的 change 即时生效）。画布上接收指针拖拽（pointerdown/move/up 含 pointercancel）与普通滚轮平移、Ctrl/Meta 滚轮按整数倍步进缩放并保持指针下世界点不动（wheel 监听 passive:false）；平移与缩放都经 camera.ts 钳制，尺标取当前视图的 bounds（房间=roomFraming、楼层=floorFraming）；监听只绑画布并 preventDefault，不新增按钮、文案或键盘快捷键，镜头只改画布像素、不移动面包屑、状态灯与可聚焦热区（键盘焦点不变）。视口尺寸变化按当前视图目标重新取景、不重播过渡。镜头状态不进入 buildScene，drawFloor 仍只接收 Viewport；场景纯逻辑、golden 与期望快照不动。文档先行：设计文档 §5.2/§6.1/§8 的镜头口径与处置表新增行在实现前落。
 decisions:
   camera-pure-module:
     decision: 镜头取景、缩放、平移钳制、过渡插值与 Viewport 换算都放进新增的纯逻辑模块 camera.ts（不依赖 DOM），PixelShell.tsx 只做接线；单测在 camera.test.ts。
     rationale: 沿用本仓渲染层纯逻辑可注入的既有做法（scheduler.ts、animation-clock.ts）；取景矩形、倍数与钳制的边界最容易写错，放在纯函数测试里比放组件测试可靠。
   integer-scale-discrete:
-    decision: 缩放始终是整数倍（源像素到画布物理像素的倍数，默认取 fitScale，范围 [fitScale, MAX_SCALE=16]）；过渡只插值目标矩形，每步用插值矩形的 fit 整数倍取景并把该矩形居中，不插值 scale。
-    rationale: 里程碑要求「整数倍缩放」与关闭插值；非整数倍 scale 会让 blit 的像素块宽窄不一、画面发糊，且 drawFloor/既有「Canvas 位图直写、关闭插值、整数倍放大」用例假定整数倍。插值目标矩形同样能让镜头平滑推近与拉远。
+    decision: 缩放始终是整数倍（源像素到画布物理像素的倍数，fitScale 钳到 [1, MAX_SCALE=16] 后再作为下限，范围 [fitScale, 16]）；过渡只插值目标矩形，每步用插值矩形的 fit 整数倍取景并把该矩形居中，不插值 scale。
+    rationale: 里程碑要求「整数倍缩放」与关闭插值；非整数倍 scale 会让 blit 的像素块宽窄不一、画面发糊，且 drawFloor/既有「Canvas 位图直写、关闭插值、整数倍放大」用例假定整数倍。fitScale 必须自身钳到 MAX_SCALE：2560×1440、dpr=2 下小房间的 fit 可到 21，不钳会让 scale 超过规格上限且把 minScale 传成 21 形成 [21,16] 倒挂区间。插值目标矩形同样能让镜头平滑推近与拉远。
   floor-centered-scroll:
     decision: 楼层取景目标为整层包围盒（layout.width×16 与 layout.height×16 的源像素矩形）；fit 后居中（内容小于视口时滚动偏移为负的居中值）；内容大于视口时允许拖拽或滚轮平移并钳制在楼层边界内。缩放至上界后仍可平移。「楼层视图内可滚动」由此落实。
     rationale: 计划变更 details 明确「楼层视图把整层居中，放不下时允许平移（pixel-office-three-level-navigation 的楼层视图内可滚动由此落实）」；滚轮与拖拽平移是纯视觉位移，不改动场景计算（scale-visible-region）。
   room-framing-headroom:
-    decision: 房间取景目标为该房间 RoomBox（x、y、width、height 换算源像素）并向上多留 48 源像素，y 钳到不小于 0；房间内部占满主区域，聊天面板仍固定在右侧。若进入的 roomId 在当前楼层的 rooms 里找不到，退化为整层取景（不抛错）。
-    rationale: 角色帧 48 源像素高、状态图标 16 源像素高、格 16 源像素，一格内的顶排小人会向上伸出 32 px、图标再向上 16 px，故向上留 48 源像素（留出状态图标与小人的高度），否则顶排小人或图标会被裁掉；未知房间退化为整层保证私聊与异常输入不崩。
+    decision: 房间取景目标为该房间 RoomBox（x、y、width、height 换算源像素）并向上多留 32 源像素：top = y*16 − 32、height = height*16 + 32，不把 top 钳到 0（y 可为负，draw-floor 的 oy=-view.scrollY 对负值天然支持）。房间内部占满主区域，聊天面板仍固定在右侧。若进入的 roomId 在当前楼层的 rooms 里找不到，退化为整层取景（不抛错）。
+    rationale: 原 48 且钳 y>=0 有误：RoomBox.y 是不可走的顶外墙（wallThickness=1），最高可站格是访客位 interior.y = room.y+1：spriteOrigin.y = (room.y+2)*16 − 48 = room.y*16 − 16，状态图标顶再减 16 = room.y*16 − 32（成员工位 seat.y = room.y+2 → 图标顶 room.y*16 − 16），所以真实几何上限是 32 源像素；首行房间 y=0 时若钳 top>=0 会把上留白归零、裁掉顶排图标。改为 32 且不钳，既完整留出状态图标与小人高度，又让 1280×720 保持 scale=4（占高约 95%）而不是 48 留白时掉到 3。未知房间退化为整层保证私聊与异常输入不崩。
   negative-scroll-center:
     decision: CameraFrame 到 drawFloor 的 Viewport 换算写进 camera.ts：width/height 是画布物理像素（cssW×dpr、cssH×dpr），scale 为整数倍，scrollX=round(frame.x*scale)、scrollY=round(frame.y*scale) 允许负值表示内容由居中向右/下偏移。drawFloor 仍只接收 Viewport；visibleRange 的既有语义不改，钳制在 camera.ts 做。
     rationale: draw-floor 的绘制用 ox=-view.scrollX、oy=-view.scrollY 并只裁 visible 区域，负 scroll 天然可居中且不必扩展 Viewport 字段；保留 visibleRange 原语义与既有单测，避免破坏既有调用。
   transition-once-per-nav:
-    decision: 过渡只在导航目标改变时启动一次（目标 key 由当前视图层次、floorId、roomId 是否命中房间共同决定），约 250 毫秒缓动插值目标矩形；scene/tick 等数据更新不重播推近；过渡结束、直接切换或过渡中用户拖拽/缩放取消过渡时都按最终取景补一次重绘；不每帧重建调度器或时钟。
-    rationale: 计划变更写明「过渡只播一次：数据更新不重播推近，进入房间后按最终取景补一次重绘（吸取 Windows 版评审 E1 每个快照重复推近与 E3 进入房间后挂着上一档倍数位图的教训）」；沿用 electron-office-animation-clock 接线里经 ref 读最新场景与不每拍重建调度器的做法。
+    decision: 过渡只在导航目标改变时启动一次（目标 key 按值比较：当前视图层次、floorId、命中房间的 roomId），约 250 毫秒缓动插值目标矩形；scene/tick 等数据更新不重播推近；过渡结束或直接切换后按最终取景补一次重绘。边界：从总览首次进入或跨楼层切换没有同层旧矩形时直接切到目标不播过渡；回到总览清掉旧矩形与在途 rAF；过渡中 resize 只更新视口尺寸并重绘、不取消过渡（空闲态才重算 fit 与钳制）；窗口隐藏时取消在途过渡 rAF，恢复可见落到最终取景补画一帧；过渡中用户拖拽/缩放取消过渡。相机帧与目标 key 放 ref、不每帧重建调度器或时钟。
+    rationale: 计划变更写明「过渡只播一次：数据更新不重播推近，进入房间后按最终取景补一次重绘（吸取 Windows 版评审 E1 每个快照重复推近与 E3 进入房间后挂着上一档倍数位图的教训）」；目标 key 按值比较放 ref 可防数据刷新（总览重算等）把用户的平移/缩放重置；跨层或首次进入没有同层旧矩形、没有过渡可播；隐藏不重绘是既有红线。
   reduced-motion-quiet-snap:
     decision: 系统开启减少动态效果（prefers-reduced-motion）或团队偏好 motion 为 quiet 时，导航目标改变不做过渡、直接切到目标取景并补一次重绘；matchMedia 的 change 监听即时生效（设置变化时直接切到当前目标取景）。
     rationale: 计划变更写明 prefers-reduced-motion 下直接切到目标取景不播过渡；场景规格 states-reduced-motion 与设计文档 §8 都把镜头推近列为减少动态效果要停掉的动画；quiet 与减少动态效果同口径是里程碑 intake quiet-motion 的拍板。
@@ -37,8 +37,8 @@ decisions:
     decision: 不新增 delta tech：只改写设计文档 §5.2/§6.1 的镜头口径与处置表新增行 `pixel-office-camera`；camera 的约定由 delta spec pixel-office-camera 承载。
     rationale: 本变更不新增也不修改工程标准（既有 pixel-scene/pixel-assets 的规则已约束场景单源与整数倍绘制）；只合规的技术变更按技能不带 delta tech，设计文档与处置表的书面口径更新落在任务里。
   viewport-resize-refit:
-    decision: 视口尺寸变化（窗口 resize、右侧聊天面板出现或消失改变画布主区域尺寸）时按当前视图的目标重新取景并补画一帧，不重播过渡；当前相机在框内时也以新视口尺寸的 fit 重新居中。
-    rationale: 进入房间时聊天面板出现会让画布主区域变窄，若不平移重新取景会裁掉房间；窗口尺寸是 e2e 两种尺寸验收的变量，需按新视口重算 fit 与居中。
+    decision: 视口尺寸变化（窗口 resize、右侧聊天面板出现或消失改变画布主区域尺寸）时按当前视图的目标重新取景并补画一帧，不重播过渡；若处于过渡中，resize 只更新视口尺寸并重绘，不取消过渡；空闲态按新视口尺寸的 fit 重新居中/钳制。
+    rationale: 进入房间时聊天面板出现会让画布主区域变窄，若不平移重新取景会裁掉房间；窗口尺寸是 e2e 两种尺寸验收的变量，需按新视口重算 fit 与居中；过渡中 resize 若取消过渡会第一帧掐死 250 毫秒过渡。
 alternatives:
   - option: 插值连续的 scale，做非整数倍的平滑缩放。
     reason: 像素块宽窄不一、画面发糊，违背「整数倍缩放」与关闭插值；drawFloor 的位图直写与既有「整数倍放大」用例假定整数倍。改为插值目标矩形、每步仍取整数倍。
@@ -51,6 +51,6 @@ alternatives:
 risks:
   - 整数倍缩放在过渡中是离散变化的，视觉上可能阶梯式放大：用约 250 毫秒的矩形插值加缓动减轻；验收只断言首末取景与减少动态效果无过渡，不要求逐帧连续 scale。
   - 拖拽与滚轮的监听只绑在画布上并 preventDefault，避免拦截面板或列表的滚动；组件测试验事件后不影响其它 DOM 行为。
-  - 无头 Xvfb 下 2560×1440 窗口可能受窗口管理器限制：e2e 用 app.evaluate 调 BrowserWindow.setSize 后先确认 page 视口尺寸达到目标再截图测量；若环境设不了目标尺寸，停下报架构师，不自行降级验收。
   - 房间包围盒来自 FloorLayout.rooms；roomId 不在当前楼层 rooms（私聊、别的楼层或异常值）时退化为整层取景而不抛错，避免进入时崩掉。
   - 组件测试若用真实定时器与固定等待窗口可能偶发：镜头相关新用例尽量用同步触发的事件与可控假时间，既有动画时钟用例保持原风格。
+  - 无头 Xvfb 默认 1280×1024 屏幕下实测 setContentSize(2560,1440) 可让 window.innerWidth/innerHeight 与 PNG 截图都到 2560×1440；e2e 用 setContentSize（不用含菜单栏的 setSize）并先断言 innerWidth/innerHeight 达到目标再测量与截图；若环境设不到目标尺寸，停下报架构师，不自行降级验收。

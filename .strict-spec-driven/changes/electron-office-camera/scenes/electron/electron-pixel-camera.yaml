@@ -25,6 +25,8 @@ operations:
             covered_by:
               - spec_id: pixel-office
                 requirement_id: pixel-office-a11y-minimal
+              - spec_id: pixel-office
+                requirement_id: pixel-office-camera
       unknown-room:
         trigger: 进入的 roomId 不在当前楼层的房间包围盒里
         steps:
