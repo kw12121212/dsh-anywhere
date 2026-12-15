@@ -1,0 +1,56 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: desktop-native-retire
+approach:
+  - 总策略是「先拆消费者、再删被引用物、最后收口」，一个 change 内用任务顺序保证每个任务边界仓库都可构建。顺序与任务一一对应：t1 先立进完整回归的残留引用守卫测试（改前为红）→ t2 拆消费者之一，tools/diagfix 不再把原生源文件与原生目录当输入（versioncheck、report、reconcile 及其测试与 RUNBOOK.md）→ t3 拆消费者之二，scripts/dsbot-baseline-consistency.test.mts 只读 Android 与 Electron 两条基线 → t4 发版步骤机 scripts/release.mts 与其测试只留 Android 与 Electron → t5 工作流 package.yml 与 release.yml 只留 Electron 并重写 workflows.test.mts → t6 回归命令经 config-edit 去掉 swift test 与 dotnet test，AGENTS.md 同步 → t7 活文档与过时注释（README.md、.gitignore、docs/pixel-office-design.md 的修订注记与各处过时注释，并把 scripts/pixel-tokens.mts 收到 Android 一端）→ t8 删除 windows/ 与 macos/ 两个工程、六个原生脚本及其测试、package.json 的两个原生入口 → t9 经 strict-spec-cli scene-edit --delete 逐个删除 27 个原生场景 → t10 收尾：完整回归、残留引用门、范围门、android 零改动双门、干净树。原生目录与脚本在 t2 到 t7 期间仍在仓库里，留给 t8 统一删除；规格与技术标准的 delta 在方案期经 CLI 落盘、归档时由 CLI 合并进主制品，归档前主制品零改动。每条任务的验证命令都以存储形态落脚本原样实跑，改前红、改后绿。
+  - 发版入口：STEP_NAMES 由十三步收为十一步（去掉 sync-windows 与 sync-macos），Platform 类型只剩 android 与 office，expectedAssets 与 verifyCross 只含 Android 与 Electron 五件，checkVersion 与 checkVersionA 不再读取 latest.json 的 windows 与 macos 子清单，删掉读取 windows/Directory.Build.props 与 scripts/macos-package.mts 的 B 层注入检查，头注释、writePlan 与帮助文案同步。release.test.mts 删掉只对原生成立的用例、重写顺序与清单用例，并新增「STEP_NAMES 恰 11 步且不含原生步骤」「带遗留 windows 与 macos 键的 latest.json 不影响 verify-cross」两类用例。工作流：package.yml 删除 package-windows-installer 与 package-macos-native 两个 job 及并行期注释，不动 Electron 矩阵 job；release.yml 的发布前校验清单由九文件改为 Electron 五件，发布说明去掉原生安装包段落；workflows.test.mts 删除四条原生 job 用例、重写产物清单与命名对应用例、新增「不含原生 job 名与 dsh-anywhere_ 路径」的反向断言；两个工作流过 actionlint。
+  - 遗留兼容按老板 2026-12-15 拍板（legacy-native-update-source 选 A）落定：本条不读写真实自托管更新目录、不改 tools/diagserve 的 dsh-anywhere_ 白名单规则与其测试、不从 latest.json 清理 windows 与 macos 旧键也不校验它们；保留少量带原生资产名的测试夹具并标注为遗留，在残留引用门里按精确路径列入白名单。tools/diagserve/ 因此零改动，收尾任务的范围门不再放行该目录。
+  - strict 退役全部经 strict 自己的入口，不手改主制品：delta-spec 对 windows-app 的 49 条需求与 macos-app 的 42 条需求全部 REMOVED，diagnostics-reporting 中五条带原生场景的需求 MODIFIED（endpoint-config-desktop、crash-persist-next-launch、error-state-capture、send-path-and-queue、report-content-redaction，原生 Windows 场景换成对应的 Electron 场景），pixel-office 的 pixel-office-entry-toggle 去掉「退场前原生客户端仅经典界面」的末句与场景；app-identity 三条 MUST 按老板拍板改写为 Electron 身份（about-shows-name-and-version 与 window-title-shows-display-name 的显示名称改为 DSH Office，unified-packaging-identity 的四个场景按 Electron 三平台安装包元数据与 Linux 桌面条目描述），android-dsbot 的 new-messages-jump 最小退役式改写（删去原生桌面离底阈值两句、平台差异里只对 macOS 成立的一句与场景 macos-threshold-follows-web，只删不增）；delta-tech 对 windows-client 的 12 条规则与 macos-client 的 14 条规则全部 REMOVED，packaging 的 macos-native-artifacts、windows-native-installer、windows-self-update-and-sync 三条纯原生规则 REMOVE，packaging 其余七条（release-single-entry 的完整回归由「九段」改为枚举且同步由四段收为两段、office-release-sync 的同步位置断言改为紧跟 sync-android，含 release-tag-guard 的 rationale 既有漂移）、diagnostics 的 diagnostics-endpoint-user-configured、design-tokens 一条、state-persistence 的 local-search-folded-column、ci-regression 的 pixel-validations-in-regression 作 MODIFIED，diagnostics 的 diag-sanitize-secret-fields 与 state-persistence 的 cross-client-config-migration-readonly 只在原生端存在时成立、REMOVE；delta-scene 对 electron-office-artifacts-release-and-update 的三个步骤 MODIFIED。归档只会自动清掉被掏空的规格与技术标准文件，场景不会自动删除：scenes/windows 下 24 个与 scenes/macos 下 3 个场景作为一条实施任务逐个经 strict-spec-cli scene-edit --delete 删除，INDEX 由命令对账。delta 条目用脚本从主制品枚举 ID 生成参数，并断言 delta 文件条目数等于枚举数（49、42、12、14）。归档前主制品零改动（git diff 为空）。app-identity 与 android-dsbot 两处规格漂移相对 Electron 早已存在、退役后不再描述真实产物，按老板 2026-12-15 拍板在本条内经 delta 处置（见上）；electron-builder.yml 的过时头注释作为 L0 另行更正，不在本条范围。
+decisions:
+  delete-consumers-first:
+    decision: 先改所有读取原生文件的消费者，再删原生工程
+    rationale: tools/diagfix 的版本核对与 dsbot-baseline-consistency 测试都在完整回归里且直接读 macos/Core 与 windows/Core 的源文件；先删目录会让回归在中间态必红，报错落在「文件不存在」上，掩盖真正的断言问题。反过来先改消费者，每一步的红都能定位到具体规则。
+  single-change-ordered-tasks:
+    decision: 不拆成多个 change，用任务顺序保证每个边界可构建
+    rationale: 里程碑只剩这一条，且各部分互相引用：release.mts 直接 import 两个原生脚本，工作流测试断言发版步骤，回归口径测试断言 config.yaml 与 AGENTS.md 逐字一致。拆成「先清代码、再清规格」两个 change，会出现上游已归档、下游未开工时仓库不可构建或口径自相矛盾的窗口；放在一个 change 里，每个任务边界都要求 typecheck 与相关单测为绿。
+  retire-via-strict-delta:
+    decision: 规格与技术标准经 strict delta 退役，归档时由 CLI 删掉被掏空的文件并重建索引；场景经 strict-spec-cli scene-edit --delete 逐个删除，归档不会自动删场景
+    rationale: strict 没有「退役但保留」的状态：一份规格的全部需求 REMOVED 后归档即删除该文件，先例是 electron-office-cutover-finish 删掉两份规格。手删主文件会让 INDEX 与归档合并失配。场景不同：strict CLI 的归档只自动清掉被掏空的规格与技术标准文件，对场景没有自动删除，先例 windows-pixel-retire 的场景是归档时经 CLI 的 scene-edit --delete 删的；所以 27 个原生场景列为独立任务逐个经该命令删除，INDEX 由命令对账。
+  residual-reference-guard:
+    decision: 新增进完整回归的残留引用守卫测试，带显式白名单与夹具
+    rationale: 任务里的一次性 grep 门只在归档那一刻成立。守卫测试让以后有人把 swift test、dotnet test、原生 job 名或原生脚本名重新写回回归命令、工作流或脚本时，在 Linux 本地跑完整回归就红；夹具用例保证它有牙（造一个含原生引用的临时文件必须被判出），白名单按精确路径列在一处。
+  legacy-zero-behavior-change:
+    decision: 按老板拍板的选项 A：对已分发数据与老原生客户端零行为变化，不追加清理
+    rationale: 仍在用原生客户端的机器在 latest.json 读不到 windows 与 macos 键时的行为，取决于即将删除的客户端代码，本仓无法验证；改动已分发的真实更新目录属于运维操作而不是代码变更。A 的代价是仓库里留下少量标注为遗留的白名单条目，可随后续运维变更清理。老板 2026-12-15 拍板选 A，清理旧键与白名单留作后续运维变更。
+  release-step-machine-11-steps:
+    decision: 发版步骤机删掉两个原生步骤与原生平台类型，不保留空壳步骤
+    rationale: 保留空壳会让 --step 选择与断点续跑多出两个无意义分支，release.test.mts 的顺序断言也得跟着造假；彻底删除后步骤数、平台类型与清单单一来源都只剩真实存在的平台，测试断言的是事实而不是占位。
+  docs-living-vs-historical:
+    decision: 活文档更新到现状，历史记录原样保留，不进守卫的扫描或放行范围
+    rationale: README、AGENTS.md、RUNBOOK.md 与 docs/pixel-office-design.md 是会被人照着执行的活文档，必须与仓库一致（design 文档不逐句改写历史，只加修订注记并更正仍在描述现行结构的代码路径句）。lessons、roadmap 归档与变更归档是对当时决定的记录，改写会破坏可追溯性：它们位于 .strict-spec-driven/ 下，守卫按设计不扫该目录（主制品由 delta 退役与归档后门禁负责）。docs/pixel-office-must-disposition.md 对守卫零命中，不需要白名单条目；方案期实扫 190 处命中里 docs 下只有 docs/pixel-office-design.md 第 364 行一处，由活文档任务更正。
+  spec-drift-minimal-retirement:
+    decision: 规格里提及原生桌面的残留按性质分别处理：纯退役的只删不增，身份类改写为 Electron 的真实身份
+    rationale: android-dsbot 的离底阈值挂在 Android 需求的平台枚举里，Electron 的阈值与按钮行为是否要进规格是新的产品判断，本条只删去描述已删实现的句子、不替 Electron 下结论；app-identity 的三条 MUST 描述的是当前唯一存在的 Electron 产物，显示名称、包标识与可执行名在 electron-builder.yml 与 src/main/app-info.ts 里都有确定取值，改写为事实不引入新约束。两处都只改主规格不改代码，改动经 delta 在归档时合并。
+alternatives:
+  - option: 先删 windows/ 与 macos/ 目录，再修残留引用
+    reason: 中间态完整回归必红，且报错落在「文件不存在」上，掩盖真正的断言问题；release.mts 仍 import 已删的两个原生脚本，typecheck 整体失败，无法区分真缺陷与连带断裂。
+  - option: 软退役：保留两个目录，只移出回归命令与工作流
+    reason: 老板拍板是彻底清除；dsbot-baseline-consistency 测试与 diagfix 仍把原生源文件当基线来源读，双架构负担没有消失，322 个受跟踪文件继续占着仓库。
+  - option: 把原生规格与技术标准改成保留文件的归档态而不删
+    reason: strict 没有「退役保留」状态：全部需求 REMOVED 后归档即删文件。保留文件会让 scenes/INDEX.yaml、场景覆盖统计与 verify 继续要求一份已无代码的规格的覆盖证据。
+  - option: 在 GitHub Actions 增加三平台回归 job 兜住平台类问题
+    reason: 回归不上 GitHub Actions 是项目既定口径（AGENTS.md 与 workflows.test.mts 都锁着），而且它解决的是另一个问题，与本条「清除原生端」无关，不该混进来。
+  - option: 拆成「清代码」与「清规格」两个 change 分别归档
+    reason: 回归口径测试断言 config.yaml 与 AGENTS.md 逐字一致，workflows 测试断言发版步骤与产物清单；拆开后从上游归档到下游归档之间仓库口径自相矛盾，两个 change 都无法独立通过完整回归。
+  - option: 手改主规格、主技术标准与 scenes/INDEX.yaml 完成退役
+    reason: 归档时 CLI 会把 delta 合并进主制品并重建索引，手改结果与之冲突；先例 electron-office-cutover-finish 与 windows-pixel-retire 都走 delta REMOVED。
+risks:
+  - 删掉 package.yml 两个原生 job 时误伤 Electron 矩阵 job 或其依赖步骤，会让三平台构建断档。缓解：只删原生 job，workflows.test.mts 保留六条三平台矩阵断言；归档后在 dev 上实跑 package.yml 三平台验证。
+  - diagfix 版本核对少了 macos 与 windows 两个来源，交叉校验层变薄。缓解：保留剩余来源之间的一致性断言并同步改写 versioncheck 测试，RUNBOOK 记录现行来源清单。
+  - release.mts 是发版入口，改错会让下一次发版中断。缓解：release.test.mts 相关用例全量重写且全绿、typecheck 通过；本条不真发版，首次真实使用由发版人先跑 --dry-run。
+  - 并行会话仍在向 dev 提交（今晚已有 roadmap 提交与 diagfix 联动），实施期 rebase 可能冲突。缓解：开工时 fetch 最新 dev；涉及 tools/diagfix 与 scripts/dsbot-baseline-consistency.test.mts 的任务在动手前重读现状。
+  - 删除与重写测试会改变 vitest 用例数，覆盖率门槛 80% 可能受影响。缓解：删的是脚本与其测试而非被统计覆盖率的源码；实施时核对行覆盖不低于门槛并在任务文本记录前后数字。
+  - strict delta 体量大（specs 91 条需求与 tech 26 条规则随整份 REMOVED、5 条规则部分 REMOVE、specs 10 条与 tech 11 条共 21 条 MODIFIED、1 个场景的 3 个步骤 MODIFIED，另有 27 个场景逐个删除），逐条 CLI 写入容易漏：方案期预审即查出 packaging 的 release-single-entry 与 office-release-sync 两条 MUST 漏改。缓解：整份 REMOVED 由脚本从主制品枚举 ID 生成全部参数并断言条目数等于枚举数；部分 REMOVE 与 MODIFIED 逐条对照主制品中提及原生的规则清单复核，归档后门禁再断言主制品无原生残留。
+  - 老原生客户端的自更新检查依赖 latest.json 的 windows 与 macos 键。缓解：老板已拍板 A——发版入口把这两个旧键按遗留跳过、diagserve 白名单不动，对已分发数据零行为变化；清理属后续运维变更。

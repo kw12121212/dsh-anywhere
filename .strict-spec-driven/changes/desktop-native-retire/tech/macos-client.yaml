@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: macos-client
+operations:
+  ADDED: {}
+  MODIFIED: {}
+  REMOVED:
+    macos-package-layout:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    pure-logic-in-macos-core:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-core-tests-in-regression:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-app-build-and-ci:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    dshcore-foundation-json-and-concurrency:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-app-network-and-storage-boundary:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-ui-verification-matches-ci-link-sdk:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-app-local-build-before-ci:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-single-main-window-scene:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-manage-optimistic-writes:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-app-color-literals-in-design-system:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-transcript-eager-layout:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-type-scale-in-design-system:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    macos-transcript-follow-rules:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、swift 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。

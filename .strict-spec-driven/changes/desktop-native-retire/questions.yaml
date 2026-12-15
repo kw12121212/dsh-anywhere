@@ -1,0 +1,63 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: desktop-native-retire
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题？
+    context: roadmap/planned-changes/electron-unified-desktop-desktop-native-retire.yaml 与里程碑 electron-unified-desktop（老板 2026-12-14 拍板：旧原生桌面放最后一步、三平台 Electron 验证通过后彻底清除；android 全程零改动）
+    answer: 三平台 Electron 双模式桌面已能独立交付后，旧 Windows 与 macOS 原生桌面端仍留在仓库：windows/（.NET 10 + WinUI 3）与 macos/（SwiftPM + SwiftUI）两套原生工程、六个原生打包发布脚本、两个 CI job、回归命令里的 swift test 与 dotnet test，以及对应的规格、技术标准与场景都在，形成双架构并存的维护负担和发版链路上的双份产物。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 做完后要达到什么结果？
+    context: roadmap/planned-changes/electron-unified-desktop-desktop-native-retire.yaml 与里程碑 electron-unified-desktop（老板 2026-12-14 拍板：旧原生桌面放最后一步、三平台 Electron 验证通过后彻底清除；android 全程零改动）
+    answer: 最后一步彻底清除 windows/ 与 macos/ 原生桌面代码、打包脚本、CI job 与对应 tech/specs；工作流只留 Electron 产物；更新 AGENTS.md 与回归命令；全仓无残留引用；更新后的完整回归 EXIT=0；android/ 零改动门禁为 0。派单补充：退役 specs 与 tech 的 windows-client、macos-client 走 strict delta 退役流程不手删主规格；顺手修正主 tech/packaging.yaml 的 release-tag-guard rationale 既有漂移。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么条件下做这一步？
+    context: roadmap/planned-changes/electron-unified-desktop-desktop-native-retire.yaml 与里程碑 electron-unified-desktop（老板 2026-12-14 拍板：旧原生桌面放最后一步、三平台 Electron 验证通过后彻底清除；android 全程零改动）
+    answer: 前置变更 electron-cross-platform-packaging 已归档，且三平台 Electron 打包在 GitHub Actions 上实际构建全绿之后才开工；里程碑风险条明确提前删除会让三平台发版断档，所以本条锁定为最后一条。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 明确不做什么？
+    context: roadmap/planned-changes/electron-unified-desktop-desktop-native-retire.yaml 与里程碑 electron-unified-desktop（老板 2026-12-14 拍板：旧原生桌面放最后一步、三平台 Electron 验证通过后彻底清除；android 全程零改动）
+    answer: 不动 Android（android/core、android/app、APK 签名与发布流程完全不动）；不改 DS-Bot 服务端协议与现有像素办公室核心功能；Electron 内经典版与像素游戏版的双模式切换不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 怎么理解彻底清除与验证通过？
+    context: roadmap/planned-changes/electron-unified-desktop-desktop-native-retire.yaml 与里程碑 electron-unified-desktop（老板 2026-12-14 拍板：旧原生桌面放最后一步、三平台 Electron 验证通过后彻底清除；android 全程零改动）
+    answer: 彻底清除指仓库内的代码、脚本、工作流 job、回归命令、规格、技术标准与场景全部移除，规格类经 strict delta 退役；验证通过以 CI 三平台 Package 构建全绿为准；清除后 Electron 三平台 dsh-office_* 是唯一的桌面安装包来源。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: legacy-native-update-source
+    question: 已分发到自托管更新源的原生安装包、latest.json 里已有的 windows 与 macos 旧条目、以及 diagserve 更新分发白名单里的 dsh-anywhere_ 规则，本条如何处理？
+    context: 选项 A（建议）：仓库内彻底退役，但对已分发数据与仍在用原生客户端的机器零行为变化——任何任务都不读写真实自托管更新目录（本里程碑既有硬约束，约 2.4GB 真实数据），diagserve 白名单继续放行旧的 dsh-anywhere_ 资产，发版入口不再同步原生产物且版本一致性检查把 windows 与 macos 旧键按遗留条目跳过（存在不比版本、不存在也不报错），release.test.mts 与 diagserve 测试里保留少量原生资产夹具并显式标注为遗留、在残留引用门里列入白名单。选项 B：同时删除 diagserve 的原生白名单规则及其测试，并在发版入口加一步从 latest.json 清掉 windows 与 macos 旧键——仓库更干净，但仍在用原生客户端的机器自更新检查会读不到对应键（行为取决于即将删除的客户端代码），且会改动已分发数据。两个选项下已分发的旧安装包文件本身都不在本条删除，属运维操作。不确认则实施不开工。评审联动（副脑预审 2026-12-15）：收尾任务 t10 的范围门目前放行整个 tools/diagserve/ 以兼容选项 B；若拍板为 A，经 /strict-spec-modify 把 tools/diagserve/ 移出范围门白名单（A 下该目录零改动，届时范围门收紧）；若为 B 则保留并追加 diagserve 清理任务。
+    answer: A（老板 2026-12-15「接受建议」）：仓库内彻底退役，但对已分发数据与仍在用原生客户端的机器零行为变化——任何任务都不读写真实自托管更新目录，不改 tools/diagserve 的 dsh-anywhere_ 白名单规则与其测试，发版入口把 latest.json 的 windows 与 macos 旧键按遗留跳过，保留少量标注为遗留的测试夹具并列入残留引用门白名单。联动：t10 范围门把 tools/diagserve/ 移出允许清单（A 下该目录零改动）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: app-identity-after-native-retire
+    question: 主规格 app-identity 的 unified-packaging-identity（MUST）写的是原生桌面身份——显示名称 DSH Anywhere、包标识 work.keepwriting.dsh-anywhere、Exec 指向 dsh-anywhere——并以原生 macOS 应用包与 Windows 安装包为场景前提；而 Electron 的真实身份自里程碑早期起就是 productName DSH Office、appId work.keepwriting.dsh-office、可执行名 dsh-office（electron-builder.yml 第 7 到 9、29 行）。原生端退役后这条需求不再描述任何真实产物，本条如何处置？
+    context: 事实：该需求相对 Electron 早已漂移（electron-builder.yml 头注释仍写「显示名称 DSH Anywhere、包标识 work.keepwriting.dsh-anywhere」，与同文件的取值不一致），不是本条引入；它有四个场景（macos-bundle-metadata、windows-metadata、linux-package-metadata、app-icons-from-project-source）；覆盖它的两个场景步骤只在即将删除的 scenes/windows/windows-release-switch.yaml 里。同一规格的另外两条 MUST（about-shows-name-and-version、window-title-shows-display-name）也写显示名称 DSH Anywhere，而 Electron 的显示名单一来源是 src/main/app-info.ts 的 DISPLAY_NAME = DSH Office。选项 A（建议）：在本条里经 delta 把它 MODIFIED 为 Electron 的真实身份（显示名称 DSH Office、包标识 work.keepwriting.dsh-office、可执行名 dsh-office、版权 © 2026 Keepwriting，四个场景改为按 Electron 三平台安装包的元数据与 Linux 桌面条目描述），并把 about-shows-name-and-version 与 window-title-shows-display-name 的显示名称一并改为 DSH Office（三者是同一个显示名，建议一并改以免规格内自相矛盾），electron-builder.yml 的过时头注释作为 L0 另行更正。选项 B：unified-packaging-identity 整条 REMOVED，身份约束只保留在技术标准 build-identity 的 electron-identity-single-source 规则里，另外两条不动。选项 C：本条不动，另立一个规格同步变更处理。A 与 B 都不涉及改代码，只改主规格；不确认则本条对 app-identity 零改动。
+    answer: A（老板 2026-12-15「接受建议」）：经 delta 把 app-identity 的三条 MUST 改写为 Electron 的真实身份——显示名称 DSH Office、包标识 work.keepwriting.dsh-office、可执行名 dsh-office、版权 © 2026 Keepwriting；unified-packaging-identity 的四个场景按 Electron 三平台安装包元数据与 Linux 桌面条目描述，about-shows-name-and-version 与 window-title-shows-display-name 的显示名称一并改为 DSH Office。只改主规格不改代码；electron-builder.yml 的过时头注释作为 L0 另行更正，不在本条范围。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: android-dsbot-desktop-threshold-after-native-retire
+    question: 主规格 android-dsbot 的 new-messages-jump（MUST）在离底阈值的平台枚举里写了原生桌面的两套实现——Windows 约为 600 密度无关像素（估算）、macOS 取 25 点——并以场景 macos-threshold-follows-web 按 25 点判定；原生端退役后这两句不再对应任何真实产物（Electron 像素版的实际阈值是 24 像素、精确测量，但规格没有描述它）。这一处怎么处置？
+    context: 事实：src/renderer/pixel/ChatPanel.tsx 第 661 行以 scrollHeight - scrollTop - clientHeight <= 24 判定贴底（24 像素、按实际布局精确测量）。该需求的覆盖证据不依赖原生场景（count-new-while-away、android-exact-threshold-follow 都是 Android 场景），所以不影响本条归档；但挂在 macOS 那句后面的行为描述（上翻超过阈值后不再被新消息或流式输出拽回底部、贴底与否只看用户滚动产生的距离、自己发送消息后回到贴底）是否同样适用于 Electron，仓库里没有可直接引用的规格依据；Electron 的回到最新按钮（class pixel-chat__jump）在仓库内没有专属定位样式，位置也给不出可靠表述。选项 A（建议，最小退役式）：在本条内经 delta 把 new-messages-jump MODIFIED——平台枚举只保留 Android 一段，删去 Windows 与 macOS 两句及其后只对原生成立的行为描述，并删除场景 macos-threshold-follows-web；只删不增，不替 Electron 下规格结论。Electron 的阈值与按钮行为要不要写进规格，留给后续规格同步变更（可与 app-identity-after-native-retire 选 C 时合并处理）。选项 B：本条对 android-dsbot 零改动，整处留给另立的规格同步变更，归档后主规格留下一处描述已删实现的已知漂移。两个选项都不改代码（android/ 零改动硬门禁不受影响，改的是 .strict-spec-driven/ 下的主规格）。不确认则本条对 android-dsbot 零改动。
+    answer: A（老板 2026-12-15「接受建议」）：最小退役式——在本条内经 delta 把 new-messages-jump MODIFIED：删去 Windows 与 macOS 两句离底阈值及其后只对原生成立的行为描述、删去平台差异里只对 macOS 成立的一句，并删除场景 macos-threshold-follows-web；只删不增，不替 Electron 下规格结论，Electron 的阈值与按钮行为留给后续规格同步变更。
+    status: resolved
+    kind: requirement
+    answered_by: human

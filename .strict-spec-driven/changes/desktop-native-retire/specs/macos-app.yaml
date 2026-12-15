@@ -1,0 +1,93 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: macos-app
+operations:
+  ADDED: {}
+  MODIFIED: {}
+  REMOVED:
+    session-establish-and-persist:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    origin-scoped-transport-and-headers:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    session-expired-reauth:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    connection-error-page:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    forbidden-host-hint:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    feed-status-and-lifecycle:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    version-banner:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    first-run-setup-and-live-validation:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-settings-window:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    electron-config-migration:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-shell-three-column:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-app-menus-and-shortcuts:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-window-state-memory:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-single-window-lifecycle:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-team-sidebar-shell:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-notice-banner-window:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-bot-chat-shell:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-cards-dock-shell:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-group-chat-shell:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-side-chat-shell:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-bot-manage:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-group-manage:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-dsh-agent:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-local-agents:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-avatar-library:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-work-folder-picker:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-bot-browser:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-im-bridges:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-schedules:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-usage:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-memory:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-models-capabilities:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-prefs-appearance:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-secrets-connectors:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-system-about:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-self-update:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-prefs-apply:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-chat-composer-consistency:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-form-keyboard-actions:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-l10n-and-a11y:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-avatar-marks:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    macos-web-typography:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：macos/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。

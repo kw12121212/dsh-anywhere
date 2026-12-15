@@ -1,0 +1,23 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: state-persistence
+operations:
+  ADDED: {}
+  MODIFIED:
+    local-search-folded-column:
+      strength: SHOULD
+      statement: 用本地数据库做文本的大小写不敏感搜索（SQLite 的 LIKE 或等价物）时，不得依赖数据库自带的大小写折叠：SQLite 的 LIKE 只折叠 ASCII 字母。为可搜索文本另存一列折叠副本，折叠使用与区域无关的函数（Kotlin 的 lowercase()），并在截断之后进行以与正文列保持对应；LIKE 在折叠列上执行并始终带 ESCAPE 子句，查询词先经同一个折叠函数处理再转义成 LIKE 模式。
+      rationale: offline-cache-manage 的离线消息搜索在规格里写的是不区分大小写，实现时才发现 SQLite 的 LIKE 对非 ASCII 字母（Ä/ä、É/é、西里尔、希腊等）不折叠：直接对正文列 LIKE 只对英文不区分大小写，大写的非 ASCII 查询词永远搜不到。加折叠列后英文与非 ASCII 字母都能命中，中文不受影响。
+      enforcement:
+        method: test
+        detail: Android 消息索引的单元测试须含非 ASCII 字母大小写互换仍能命中的用例（android/core 的 MessageIndexTest：foldLowercasesAsciiAndNonAsciiInvariantly、foldedPatternMatchesFoldedTextLikeTheStoreDoes）。
+      examples:
+        good:
+          - MessageIndex.extract 先按上限截断正文再 fold，把 text 与 text_folded 两列一起写入；OfflineCache.searchMessages 用 likePattern(fold(query)) 生成模式，存储在 text_folded 上 LIKE 并带 ESCAPE。
+        bad:
+          - 只对正文列执行 LIKE 就在说明里写不区分大小写；或正文折叠了而查询词不折叠，大写查询词永远搜不到。
+  REMOVED:
+    cross-client-config-migration-readonly:
+      reason: 规则只约束原生客户端（macOS 与 Windows）从旧 Electron 目录只读迁移配置；原生客户端随 desktop-native-retire 退役后不再有承载对象
