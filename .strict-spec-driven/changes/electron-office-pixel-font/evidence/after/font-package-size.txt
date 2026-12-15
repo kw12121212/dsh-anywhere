@@ -1,0 +1,9 @@
+font_file=fusion-pixel-12px-proportional-zh_hans.ttf.woff2
+font_bytes=958664
+font_sha256=36af87a9bfee40173d7eff551558f02258a98304b1ec74dab4773e9931682fc7
+license_bytes=18554
+out_fonts_bytes=977218
+base_appimage_bytes=125655008
+base_deb_bytes=100735236
+after_appimage_bytes=126585600
+after_deb_bytes=101665248

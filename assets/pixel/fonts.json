@@ -1,0 +1,15 @@
+{
+  "fontFamily": "Fusion Pixel 12px Prop zh-Hans",
+  "file": "fusion-pixel-12px-proportional-zh_hans.ttf.woff2",
+  "sha256": "36af87a9bfee40173d7eff551558f02258a98304b1ec74dab4773e9931682fc7",
+  "bytes": 958664,
+  "source": "https://github.com/TakWolf/fusion-pixel-font/releases/download/2026.11.10/fusion-pixel-font-12px-proportional-ttf.woff2-v2026.11.10.zip",
+  "version": "2026.11.10",
+  "license": "OFL-1.1",
+  "licenses": [
+    "OFL.txt",
+    "LICENSES/ark-pixel/OFL.txt",
+    "LICENSES/cubic-11/OFL.txt",
+    "LICENSES/galmuri/LICENSE.txt"
+  ]
+}
