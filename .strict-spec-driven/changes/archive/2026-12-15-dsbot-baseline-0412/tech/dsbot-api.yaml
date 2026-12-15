@@ -1,0 +1,27 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED:
+    baseline-constants-consistency:
+      strength: MUST
+      statement: 已测基线常量只存在于两端源码（android/core 的 DsbotVersions.kt：BASELINE_DS_BOT 与 BASELINE_DSH；src/main/dsbot/hello.ts：BASELINE_DS_BOT 与 BASELINE_DSH），两处必须同值，并且只能随同一次已测复验一起升级；一致性由 scripts/dsbot-baseline-consistency.test.mts 锁定并进完整回归，diagfix 的版本匹配检查按这两处读基线
+      rationale: 基线值曾散落在常量、测试与文档多处，原生端退役前有四处；没有测试锁定时任一端漂移只会在次日诊断日报里表现为「无法判定」，用户看到的是莫名其妙的版本不一致横幅
+      enforcement:
+        method: test
+        detail: scripts/dsbot-baseline-consistency.test.mts 从两端源码按「常量名 = 字面量」取值并逐端比对，任一端解析不出或不等于 android 端即红；该测试由 vitest 配置的 scripts/**/*.test.mts 纳入完整回归
+      examples:
+        good:
+          - 升级基线的变更同时改 DsbotVersions.kt 与 hello.ts 的两个常量，并让 hello.test.ts 与 DsbotClientTest 用真实脱敏夹具断言「与基准一致不提示、上一基准提示」
+        bad:
+          - 只升 Android 的常量或只升 hello.ts；或把测试夹具里的版本号直接改成新基线值而不取真实应答
+  MODIFIED:
+    version-baseline-and-degrade:
+      strength: MUST
+      statement: 连接时必须以 POST /api/bot update-check 读取远端版本：DS-Bot 版本取 value.current、dsh 版本取 value.dsh.current；与已测基准（DS-Bot 0.4.12、dsh 0.3.0-rc.1）不一致时显示提示但尽力可用；未知端点与未知字段必须降级显示而不是失败
+      rationale: update-check 属 DS-Bot READS 白名单（只读宿主也可应答）；基准随 spike/复验更新：0.3.2（spike 首测）→ 0.3.5（里程碑真机验收）→ 0.3.6（2026-11-13 runSpike 复验）→ dsh 0.2.2-rc.3（2026-11-15 复验）→ DS-Bot 0.3.10（dsbot-baseline-0310 实测）→ DS-Bot 0.4.3（dsbot-compat-043 实测，dsh 仍 0.2.2-rc.3）→ DS-Bot 0.4.7（dsbot-compat-047 前置实测：2026-12-05 runSpike 对本机真实服务，97 项既有探针仅 move-to-background 退役形态一项差异；api 版本仍 1、CAPABILITIES 名单不变、feed SSE 协议不变、无端点删除、dsh 仍 0.2.2-rc.3；请求者决定 dsh 基准不升）→ DS-Bot 0.4.12 与 dsh 0.3.0-rc.1（dsbot-baseline-0412：2026-12-15 runSpike 对本机真实服务，149 项只读探针仅版本漂移信号 c047-update-check 一项 FAIL；hello api、apiMin、apiMax 仍为 1，capabilities 为 0.4.7 名单的超集，update-check 新增 channel 键，无端点删除）
+      enforcement:
+        method: manual
+  REMOVED: {}

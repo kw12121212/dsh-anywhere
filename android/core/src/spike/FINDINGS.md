@@ -1005,3 +1005,12 @@ defaultBotModel 经 resolveModel 解析、本地 Agent 拒绝「A local agent ca
 - **沙箱 HTML 卡的数据来源**：是 deep-view 0.1.2 的 `html` 展示段（`PROPS.html = ["html", "summary", "height"]`），随 `state.views[sessionId].view` 的组件树内联下发，没有独立取回端点；网页端在 `sandbox="allow-scripts"` 的 iframe（`srcDoc` 加 CSP、`referrerPolicy=no-referrer`、默认高度 120、二次加载即停止）里渲染。三端经典界面的解析口径（卡片 `type/kind:"html"`，`callId` 必需、`html` 必需、`title` 可选）与之在字段名上略有出入（`summary` 对 `title`），本机没有真实样本，整体仍为源码核对、待实测。
 - **登记丢失的原因**：这批端点曾由 `cff09a14` 写入 `endpoint-inventory-source` 的 enforcement detail，`74b6ce36`（dsbot-047）重写该 detail 时整体删除。本次把它们重新登记为独立规则，不再依赖单条 detail 里的长清单。
 - **旁路回答的下发通道**：`side.js` 的 `persist` 只改写该 Bot 的旁路会话文件并让随后的 state 保存把 revision 加一（源码注释写明窗口靠轮询取到新会话），`channel.js:458` 以 `sideChats: rt.sideView?.()` 把每个 Bot 的会话列表放进全量视图；`side.js` 里没有任何 feed 发布，所以回答不走 feed 事件、经 state 顶层键 `sideChats` 轮询取回。`sideChats` 键在全量 state 应答的顶层键里实测存在（`api-state-full`），「不走 feed」沿用 0.3.5 探针实证的既有登记（dsbot-baseline-0310），本次未重新实测。
+
+## 63. DS-Bot 0.4.12 基线复验（2026-12-15，dsbot-baseline-0412）
+
+**实测（本机 WSL dsh-web + npm `ds-bot@0.4.12`，dsh 0.3.0-rc.1；`runSpike` 全量只读复验，`PASS=149 / FAIL=1`，唯一 FAIL 即 `c047-update-check` 版本漂移信号——探针当时仍按字面量 0.4.7 断言，基线常量升到 0.4.12 并改读常量后该探针转绿）：**
+
+- **协议不变性（0.4.7 → 0.4.12 无 breaking）**：hello 仍 `api=1`（`apiMin:1, apiMax:1`，`plugin=0.4.12`）；`CAPABILITIES` 名单为 0.4.7 名单的超集；全部已登记端点照旧可达，无端点删除。
+- **update-check**：`current=0.4.12`、`dsh.current=0.3.0-rc.1`；顶层键集在 0.4.7 基础上新增 `channel`（实测值 `"stable"`），其余键（name、current、latest、source、notesUrl、repoUrl、enabled、checkedAt、phase、installed、error、available、dsh）不变。脱敏夹具 `testdata/dsbot/update-check-0412.json`（name 字段已掩码，无凭据形态）；0.4.7 旧夹具 `update-check-047.json` 原样保留，用例改为「上一基准→提示」。
+- **基线切换**：`DsbotVersions.BASELINE_DS_BOT / BASELINE_DSH` 与 `src/main/dsbot/hello.ts` 两端常量同升至 0.4.12 / 0.3.0-rc.1（一致性由 `scripts/dsbot-baseline-consistency.test.mts` 锁定）；基准切换后连接 0.4.12 不再显示版本提示条。探针 `ProbesCompat047.versionReadout` 的版本断言改读 `DsbotVersions.BASELINE_DS_BOT`，文件内不再出现字面量 `"0.4.7"`。
+- **边界**：升基线只表示协议兼容与已测，不表示 0.4.8 至 0.4.12 的新功能已接入；「像素办公室只为 DS-Bot 0.4.7 实现」的口径不变（见 pixel-office-exceptions）。本次未重新实测只读宿主下的 READS 白名单与二进制上传路由，沿用第 62 节登记。
