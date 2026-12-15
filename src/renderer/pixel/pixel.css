@@ -9,7 +9,7 @@
 }
 
 :root {
-  /* 字号单位 = 12 / devicePixelRatio 像素（main.tsx 挂载时与设备像素比变化时写入），使设备像素是 12 的整数倍；12px 是 DPR 1 的回退。 */
+  /* 字号单位 = 12N / devicePixelRatio 像素，N = max(1, round(devicePixelRatio))（main.tsx 挂载时与设备像素比变化时写入），使设备像素是 12 的整数倍；12px 是 DPR 1 的回退。 */
   --pixel-font-unit: 12px;
   font-family: 'Fusion Pixel 12px Prop zh-Hans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* 字体只有 Regular 一个字重：禁止合成粗体，避免像素字形被涂抹；粗体位置的双线边框等线索保留。 */
