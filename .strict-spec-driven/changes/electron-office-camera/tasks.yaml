@@ -66,7 +66,7 @@ sections:
         ③ PixelShell.test.tsx 新增至少 2 条用例，用例名含「缩小」（门按此 grep）：一条房间视图（例如 1280×720 进房间后把 stage 尺寸缩到 640×360 触发 resize，断言 drawFloor 收到的 view 的 scale 降到新 fit 且内容按新视口居中/钳制、房间不被裁——用现有 drawFloor 桩记录的 view，参照现有「取景：视口尺寸变化…」用例的 stage 尺寸设置方式）；一条楼层视图（1280×720 → 640×360，scale 降到新 fit 且整层居中）。再补一条「用户放大过再缩小窗口，保留用户倍数并重新钳制」防回归。先在修复前加用例跑一次看红，把红结果写到 /tmp/dnr-cam/t6-before.log（应为期望新 fit、实际旧 fit 的断言失败），再修复；修后该文件 38+ 条全过。
         ④ 既有「取景：视口尺寸变化时按当前视图重新取景并补一帧（空闲态重算适配倍数并居中）」用例保持通过。
         命令：本命令在修复前实跑 EXIT=1、零输出（首个失败子句是 grep 新用例计数 0）；737 字节、零分号、bash -n 0。修复后输出 C6_SHRINK_CASES_AT_LEAST_2、C6_SHELL_TESTS_PASS、C6_TYPECHECK_EXIT=0、C6_SCENE_CORE_AND_GOLDEN_UNTOUCHED。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-camera && mkdir -p /tmp/dnr-cam && test "$(grep -cE "^[[:space:]]+it\(.*缩小" src/renderer/pixel/PixelShell.test.tsx)" -ge 2 && echo C6_SHRINK_CASES_AT_LEAST_2 && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-cam/t6-shell.log 2>&1 && grep -E '^ +Tests +[3-9][0-9] passed \(' /tmp/dnr-cam/t6-shell.log > /dev/null && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-cam/t6-shell.log)" = 0 && echo C6_SHELL_TESTS_PASS && npm run typecheck > /tmp/dnr-cam/t6-typecheck.log 2>&1 && echo C6_TYPECHECK_EXIT=0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main/scene testdata/pixel-office | wc -l)" = 0 && echo C6_SCENE_CORE_AND_GOLDEN_UNTOUCHED
   Testing:
     e2e-camera-and-screenshots:
