@@ -485,6 +485,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/must-given-2ff983.yaml
+    given-925099:
+      title: 「按新尺寸重算」类需求的用例 GIVEN 要同时覆盖放大与缩小两个方向
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/given-925099.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
