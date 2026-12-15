@@ -141,6 +141,8 @@
 3. 确需滞后时，必须在该变更的 `proposal.yaml` 显式登记像素办公室的能力缺口，并在对应平台的像素办公室里程碑（或新里程碑）立计划变更补齐；未登记的滞后按范围违规处理。
 4. 对等的判定以处置表为准。
 
+**修订 5（2026-12-15，随 `desktop-native-retire` 落档）。** 旧 Windows 与 macOS 原生桌面端已退役：本文中提到「Windows 与 macOS 原生」的段落是退役前的设计记录，现行桌面实现只有 Electron（经典版与像素办公室双模式）。
+
 **修订 4（2026-12-12，随 `pixel-retarget-specs` 落档）。** 处置表在 windows-app 一节新增「Electron 像素版」列，以 `specs/windows-app.yaml`（Windows 原生经典版）为对等基线逐行登记承接方式与承接变更；macOS 一节转为历史记录。双界面交付规则扩展为跨产品：
 
 1. 规则 1 只约束 Android；Electron 像素版没有经典界面，业务逻辑只在主进程保留一份。
@@ -361,7 +363,7 @@
 
 - 仓库内放一份**中立的像素定义**（点阵 + 调色板，文本 / JSON），作为唯一真相源。
 - 生成脚本（仓库根 Node，用已有 `sharp`）把定义编译为三种入库产物：**PNG atlas**（仅供预览与评审）、**调色板索引的原始位图**（每像素 1 字节）与**帧清单 JSON**。
-- 各端 core 只读原始位图与清单，不解码 PNG、不各自绘制，保证 Windows / macOS / Android 画面一致。原因：`windows/Core` 是纯 BCL、`macos/Core` 是纯 Foundation，都没有 PNG 解码器；`android/core` 在 JVM 单测里能用 `javax.imageio`，但 Android 运行时没有 `java.desktop`，会单测通过而真机失败。
+- 客户端只读原始位图与清单，不解码 PNG、不各自绘制：`android/core` 在 Android 运行时读原始位图，桌面端像素画面由 Electron 渲染（不经 core 解码），两端画面都由同一份中立定义派生。原因：`android/core` 是纯 JVM，在 Android 运行时没有 PNG 解码器——JVM 单测虽能用 `javax.imageio`，但真机没有 `java.desktop`，会单测通过而真机失败——所以入库产物必须是已解码的原始位图而非 PNG。
 - 校验脚本断言：尺寸、帧数、颜色 ⊆ 调色板、alpha 二值、原始位图与 PNG atlas 逐像素一致；校验进回归命令，不过关不入库。回归命令的字面量在 `config.yaml` 的 `review_evidence.project_regression.command`，同步点是它加上 `tech/ci-regression.yaml` 与 `AGENTS.md`、`README.md` 两份命令副本。
 - 图集组合方式（预烘焙全部外观组合，或部件母版分层加运行时调色板映射）在计划变更 `pixel-atlas-pipeline` 定稿；两种方式都不需要客户端解码图片。
 
@@ -423,7 +425,7 @@
 - 后续按 strict-spec-driven 立 spec（只写可观察行为）与 tech 标准（像素资源流水线、场景只读/写端点清单、与既有规范的例外登记），用 `strict-spec-cli` 生成。处置表、未登记端点补登记与双界面交付规则（§3.3）随同一计划变更 `pixel-specs-and-tech` 落档。
 - 回归：Electron 场景逻辑的 Vitest（`npm run test:coverage`）与 Android core 测试（`android/gradlew -p android/core test`）进现有完整回归命令，含场景 golden test 与 `tokens.pixel` 逐项锁定测试；Android UI 构建与设备验收不进回归（与现有约定一致）。
 - 像素图集与 `tokens.pixel` 校验脚本进回归；回归命令字面量在 `config.yaml`，同步修改 `tech/ci-regression.yaml` 与 `AGENTS.md`、`README.md` 的命令副本（这两处副本现存落后于 `config.yaml`，缺 `tools/diagfix` 与 `tools/diagserve` 两段，同步时以 `config.yaml` 为准补齐）。
-- 发布：DSH Office 三平台安装包（electron-office-dist）与 APK 走打包 / 发布流程，版本号仍只登记在根 `package.json`，与原生客户端共用同一版本号。
+- 发布：DSH Office 三平台安装包（electron-office-dist）与 APK 走打包 / 发布流程，版本号仍只登记在根 `package.json`；旧原生桌面端已退役（desktop-native-retire）。
 
 ## 14. 里程碑
 

@@ -12,7 +12,7 @@ describe('office-dist（DSH Office 三平台产物与 latest.json 合并）', ()
     })
   })
 
-  it('合入 office-* 新键时原生三端旧字段逐项不变', () => {
+  it('合入 office-* 新键时 Android 与遗留旧键旧字段逐项不变', () => {
     const nativeManifest = {
       android: { version_name: '1.17.0', version_code: 11700, sha256: 'aaa' },
       windows: { version: '1.17.0', file: 'dsh-anywhere_1.17.0_windows_amd64_installer.exe', sha256: 'bbb' },

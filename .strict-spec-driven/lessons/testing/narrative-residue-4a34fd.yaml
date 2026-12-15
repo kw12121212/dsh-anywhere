@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: narrative-residue-4a34fd
+  title: 退役类变更的残留守卫只匹配工程引用模式，覆盖不到叙述类残留 narrative-residue
+category: testing
+status: active
+created_at: '2026-12-15T02:10:27.370Z'
+updated_at: '2026-12-15T02:10:27.370Z'
+context: 为 dsh-anywhere 退役原生 Windows 与 macOS 桌面端的变更 desktop-native-retire 设计残留引用守卫 scripts/native-retirement.mts：按八类工程引用模式（目录路径、脚本名、npm script、workflow job 名、token 等）扫描全仓，并在回归里锁 NATIVE_REFERENCES=0。
+observation: 实施完 t1 到 t10 后守卫为 0、范围门为 0，但 tools/diagfix/RUNBOOK.md 的运维核对单仍写四端/三端与 macOS/Windows 原生客户端，scripts/release.test.mts 夹具仍用已删 job 名 Package macOS native，src/main/office-dist.ts 注释仍写原生三端，README 首段仍写 Linux 桌面端为像素办公室——守卫与范围门全部放行；直到架构师验收用叙述类词表做宽扫描才发现，经 strict-spec-modify 补了 t11 并重开 t10。
+takeaway: 退役或删除类变更的残留守卫若只匹配工程引用模式，对自然语言叙述与测试夹具里的字符串是盲的。方案期除工程模式外，要另列一份叙述类词表（端数、平台名加原生、旧产品名、已删 job 名等）对活文档、测试夹具、注释做一次性宽扫描，把命中逐条定性为活文档要改或历史记录保留，并把改法定成任务与门。
+applies_when: 删除或退役一整个平台、模块或产品形态，会同时在文档叙述、测试夹具与注释里留下旧表述的变更。
+occurrences:
+  - origin: dsh-anywhere 变更 desktop-native-retire（2026-12-15，实现评审由铁匠提出）
+    date: '2026-12-15'
+    evidence: 守卫 NATIVE_REFERENCES=0 时，git grep -nE 四端|三端|原生客户端|原生三端 仍命中 RUNBOOK.md 6 行、release.test.mts 3 行、office-dist.ts 与 office-dist.test.ts 共 3 行、README.md 1 行；证据文件 /home/wx766/Code/.strict-refs/dsh-anywhere-desktop-native-retire/tasks/evidence/evidence-t11.out

@@ -1,15 +1,15 @@
 // release — 固定发版入口（release-pipeline 变更；技术标准 packaging/release-single-entry）。
 //
 // 用法：npm run release -- <版本> [--dry-run] [--yes]；npm run release:check [-- --expect <版本>]。
-// 步骤机按固定顺序执行十二步：preflight → bump → regression → merge → tag → push →
-// await-release → sync-android → sync-windows → sync-macos → verify-cross → report。
+// 步骤机按固定顺序执行十一步：preflight → bump → regression → merge → tag → push →
+// await-release → sync-android → sync-office → verify-cross → report。
 // 每步是独立函数、返回退出码；每条外部命令单独取 status，物理上不接管道（子进程输出
 // 要么缓冲回本进程、要么直通终端、要么写日志文件）。任一步非零即停，打印「停在第 N 步」
 // 与续跑指引；只要越过 preflight，finally 一律切回 dev。
 //
 // 幂等只看仓库与远端真实状态，不写任何本地状态文件：package.json 小于目标版本走全新发版，
 // 等于目标版本走续跑（已升版不再升、tag 已存在且指向合并提交则复用、Release 已正式则跳等待、
-// 已同步的平台跳过同步），大于目标版本拒绝。
+// 已同步的平台（含 Electron 三平台的 office 条目）跳过同步），大于目标版本拒绝。
 //
 // --yes 是不可逆动作的手闸：未带 --yes 时预检后只打印将要执行的写操作摘要并非零退出，
 // 不写 package.json、不切分支、不 merge、不打 tag、不推送、不同步。
@@ -21,9 +21,8 @@ import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { apkArtifactName, keystorePropsPath, versionCodeOf } from './android-release.mts'
 import type { RunnerOptions, RunnerResult } from './android-release.mts'
-import { macosArtifactNames } from './macos-release.mts'
 import { VERSION_PATTERN, versionFromManifest } from './package-version.mts'
-import { installerArtifactNames } from './windows-installer.mts'
+import { officeArtifactNames } from '../src/main/office-dist.ts'
 
 export const STEP_NAMES = [
   'preflight',
@@ -34,8 +33,7 @@ export const STEP_NAMES = [
   'push',
   'await-release',
   'sync-android',
-  'sync-windows',
-  'sync-macos',
+  'sync-office',
   'verify-cross',
   'report',
 ] as const
@@ -260,7 +258,7 @@ export const USAGE = `用法：
 
 环境：DSH_UPDATES_DIR（diagserve 的 updates 自托管更新目录，必填）、JAVA_HOME（JDK 17+）、ANDROID_HOME、
   keystore（~/.config/dsh-anywhere/keys/keystore.properties 或 DSH_KEYSTORE_PROPS）、
-  PATH 中的 git / node / gh（已登录）/ xvfb-run / swift / dotnet。`
+  PATH 中的 git / node / gh（已登录）/ xvfb-run。`
 
 export function parseArgs(argv: string[]): ParsedArgs {
   if (argv.includes('-h') || argv.includes('--help')) return { kind: 'help' }
@@ -476,7 +474,7 @@ export function preflight(d: ReleaseDeps, version: string): PreflightResult {
   }
 
   // 工具链：缺失项全部收集后一次列出。
-  for (const tool of ['git', 'node', 'gh', 'xvfb-run', 'swift', 'dotnet']) {
+  for (const tool of ['git', 'node', 'gh', 'xvfb-run']) {
     if (!onPath(d, tool)) problems.push(`缺少工具：${tool} 不在 PATH`)
   }
   if (onPath(d, 'gh')) {
@@ -562,20 +560,37 @@ export function checkVersionA(d: ReleaseDeps, expect: string, strict: boolean): 
     lines.push({ status: 'FAIL', item: 'latest.json', detail: manifest === null ? '不存在' : '不是合法 JSON' })
     return lines
   }
-  const win = sub(manifest, 'windows')
-  const mac = sub(manifest, 'macos')
   lines.push(check('latest.json version_name', manifest.version_name === expect, `实际 ${String(manifest.version_name)}`))
   lines.push(check('latest.json version_code', manifest.version_code === versionCodeOf(expect), `实际 ${String(manifest.version_code)}，期望 ${versionCodeOf(expect)}`))
-  lines.push(check('latest.json windows.version', win.version === expect, `实际 ${String(win.version)}`))
-  lines.push(check('latest.json macos.version', mac.version === expect, `实际 ${String(mac.version)}`))
   const files: Array<[string, string, unknown]> = [
     ['Android APK', apkArtifactName(expect), apkArtifactName(expect)],
-    ['Windows 安装程序', installerArtifactNames(expect).installer, win.installer],
-    ['macOS zip', macosArtifactNames(expect).zip, mac.zip],
   ]
   for (const [label, name, listed] of files) {
     const exists = d.fileExists(join(updatesDir, name))
     lines.push(check(`产物文件名 ${label} ${name}`, listed === name && exists, `清单为 ${String(listed)}，文件${exists ? '存在' : '缺失'}`))
+  }
+
+  // office 三条目过渡期语义（三条目逐条各出一行，item 文案含条目键名）：strict=true 必须齐全、版本等于目标
+  // 且文件在位；strict=false 且三个 office 键全部不存在（尚未发过 office 产物的历史清单）则 SKIP，
+  // 只要任一 office 键存在就三条目全部严格校验，半残清单必须暴露为失败。
+  const officeNames = officeArtifactNames(expect)
+  const officeEntries: Array<[string, string]> = [
+    ['office-windows', officeNames.windows],
+    ['office-macos', officeNames.macosZip],
+    ['office-linux', officeNames.linuxAppImage],
+  ]
+  const officeKeysPresent = officeEntries.filter(([key]) => manifest[key] !== undefined)
+  if (!strict && officeKeysPresent.length === 0) {
+    for (const [key, name] of officeEntries) {
+      lines.push({ status: 'SKIP', item: `latest.json ${key}.version 与 产物文件名 ${key} ${name}`, detail: 'latest.json 无 office 键（尚未发过 office 产物）' })
+    }
+  } else {
+    for (const [key, name] of officeEntries) {
+      const entry = sub(manifest, key)
+      const exists = d.fileExists(join(updatesDir, name))
+      lines.push(check(`latest.json ${key}.version`, entry.version === expect, `实际 ${String(entry.version)}`))
+      lines.push(check(`产物文件名 ${key} ${name}`, entry.file === name && exists, `清单为 ${String(entry.file)}，文件${exists ? '存在' : '缺失'}`))
+    }
   }
   return lines
 }
@@ -615,26 +630,11 @@ export function checkSources(read: (rel: string) => string): CheckLine[] {
     !literalVersion(block)
   lines.push(check('B build.gradle.kts defaultConfig 绑定 appVersionName/appVersionCode', gradleOk, 'defaultConfig 缺少派生绑定或出现字面量版本'))
 
-  const props = read('windows/Directory.Build.props')
-  for (const tag of ['Version', 'AssemblyVersion', 'FileVersion', 'InformationalVersion']) {
-    const values = [...props.matchAll(new RegExp(`<${tag}(?:\\s[^>]*)?>([^<]*)</${tag}>`, 'g'))].map((m) => m[1])
-    const ok = values.length > 0 && values.every((v) => v.includes('$(_DshValidPackageVersion)') && !literalVersion(v))
-    lines.push(check(`B Directory.Build.props <${tag}> 绑定派生值`, ok, `取值 ${JSON.stringify(values)}`))
-  }
-  lines.push(check('B Directory.Build.props 无字面 x.y.z', !literalVersion(props), '文件出现字面量版本'))
-
   const builder = read('electron-builder.yml')
   const names = [...builder.matchAll(/^\s*artifactName:\s*(.+)$/gm)].map((m) => m[1])
   lines.push(check('B electron-builder.yml artifactName 用 ${version}', names.length > 0 && names.every((n) => n.includes('${version}') && !literalVersion(n)), `artifactName ${JSON.stringify(names)}`))
   lines.push(check('B electron-builder.yml 顶层无字面 version:', !/^version\s*:/m.test(builder), '出现顶层 version: 键'))
 
-  const macos = read('scripts/macos-package.mts')
-  const bound = /const version = readPackageVersion\(/.test(macos)
-  for (const key of ['CFBundleShortVersionString', 'CFBundleVersion']) {
-    const m = new RegExp(`<key>${key}</key>\\s*<string>([^<]*)</string>`).exec(macos)
-    const ok = bound && m !== null && m[1] === '${escapeXml(version)}'
-    lines.push(check(`B macos-package.mts ${key} 绑定 readPackageVersion 派生值`, ok, `取值 ${m ? m[1] : '缺失'}`))
-  }
   return lines
 }
 
@@ -860,7 +860,7 @@ export const awaitRelease: StepFn = (d, s) => {
   }
 }
 
-type Platform = 'android' | 'windows' | 'macos'
+type Platform = 'android' | 'office'
 
 function releaseAssets(d: ReleaseDeps, version: string): string[] | null {
   const r = run(d, 'gh', ['release', 'view', `v${version}`, '--json', 'assets'])
@@ -881,9 +881,14 @@ function alreadySynced(d: ReleaseDeps, s: ReleaseState, platform: Platform): boo
     const apk = apkArtifactName(s.version)
     return manifest.version_name === s.version && d.fileExists(join(dir, apk)) && (releaseAssets(d, s.version) ?? []).includes(apk)
   }
-  const entry = sub(manifest, platform)
-  const name = platform === 'windows' ? installerArtifactNames(s.version).installer : macosArtifactNames(s.version).zip
-  return entry.version === s.version && d.fileExists(join(dir, name))
+  const names = officeArtifactNames(s.version)
+  const allVersions = (['office-windows', 'office-macos', 'office-linux'] as const).every(
+    (key) => sub(manifest, key).version === s.version
+  )
+  const allFiles = [names.windows, names.macosDmg, names.macosZip, names.linuxAppImage, names.linuxDeb].every((name) =>
+    d.fileExists(join(dir, name))
+  )
+  return allVersions && allFiles
 }
 
 function syncStep(platform: Platform): StepFn {
@@ -906,20 +911,17 @@ function syncStep(platform: Platform): StepFn {
 }
 
 export const syncAndroid = syncStep('android')
-export const syncWindows = syncStep('windows')
-export const syncMacos = syncStep('macos')
+export const syncOffice = syncStep('office')
 
 export function expectedAssets(version: string): string[] {
-  const win = installerArtifactNames(version)
-  const mac = macosArtifactNames(version)
   const apk = apkArtifactName(version)
+  const office = officeArtifactNames(version)
   return [
-    `dsh-anywhere_${version}_linux_amd64.AppImage`,
-    `dsh-anywhere_${version}_linux_amd64.deb`,
-    mac.zip,
-    mac.sha256,
-    win.installer,
-    win.sha256,
+    `dsh-office_${version}_linux_amd64.AppImage`,
+    `dsh-office_${version}_linux_amd64.deb`,
+    office.windows,
+    office.macosDmg,
+    office.macosZip,
     apk,
     `${apk}.sha256`,
     'SHA256SUMS',
@@ -931,12 +933,12 @@ export const verifyCross: StepFn = (d, s) => {
   const lines = checkVersionA(d, s.version, true)
   const manifest = readManifest(d, dir)
   if (manifest !== null && manifest !== 'invalid') {
-    const win = sub(manifest, 'windows')
-    const mac = sub(manifest, 'macos')
+    const officeNames = officeArtifactNames(s.version)
     const files: Array<[string, string, unknown]> = [
       ['android', apkArtifactName(s.version), manifest.sha256],
-      ['windows', installerArtifactNames(s.version).installer, win.sha256],
-      ['macos', macosArtifactNames(s.version).zip, mac.sha256],
+      ['office-windows', officeNames.windows, sub(manifest, 'office-windows').sha256],
+      ['office-macos', officeNames.macosZip, sub(manifest, 'office-macos').sha256],
+      ['office-linux', officeNames.linuxAppImage, sub(manifest, 'office-linux').sha256],
     ]
     for (const [label, name, listed] of files) {
       const path = join(dir, name)
@@ -966,7 +968,10 @@ export const report: StepFn = (d, s) => {
   d.out(`版本：${s.version}（${s.mode === 'fresh' ? '全新发版' : '续跑'}）`)
   d.out(`合并提交：${s.mergeSha ?? tagCommit(d, s.version) ?? '?'}  tag：v${s.version}`)
   d.out(`Release run：${s.runId ?? '（已正式发布，未等待）'}`)
-  d.out(`sha256：android ${short(m.sha256)}  windows ${short(sub(m, 'windows').sha256)}  macos ${short(sub(m, 'macos').sha256)}`)
+  d.out(`sha256：android ${short(m.sha256)}`)
+  d.out(
+    `sha256：office-windows ${short(sub(m, 'office-windows').sha256)}  office-macos ${short(sub(m, 'office-macos').sha256)}  office-linux ${short(sub(m, 'office-linux').sha256)}`
+  )
   return 0
 }
 
@@ -978,8 +983,7 @@ export const STEPS: Record<Exclude<StepName, 'preflight'>, StepFn> = {
   push,
   'await-release': awaitRelease,
   'sync-android': syncAndroid,
-  'sync-windows': syncWindows,
-  'sync-macos': syncMacos,
+  'sync-office': syncOffice,
   'verify-cross': verifyCross,
   report,
 }
@@ -1000,7 +1004,7 @@ export function writePlan(version: string, mode: ReleaseMode, command: string): 
     `tag：git tag v${version}（打在合并提交上）`,
     `push：git push origin dev；git push origin main；git push origin refs/tags/v${version}`,
     'await-release：gh run list --workflow release.yml --commit <合并提交> 轮询至 success',
-    'sync：node scripts/android-release.mts；node scripts/windows-release.mts；node scripts/macos-release.mts（HEAD 在 tag 提交）',
+    'sync：node scripts/android-release.mts；node scripts/office-release.mts（HEAD 在 tag 提交）',
     'verify-cross / report：latest.json、本地实算 sha256、Release 资产三方核对并输出报告',
     'finally：git checkout dev',
   ]

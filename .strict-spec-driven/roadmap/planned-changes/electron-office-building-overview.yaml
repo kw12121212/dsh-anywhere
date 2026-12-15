@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-building-overview
+  milestone: electron-office-building
+status: planned
+summary: 整幢大楼总览：把 HTML 卡片列表换成画在 Canvas 上的像素楼体剖面，分组是上下叠放的楼层、开放工位区是大堂层，房间格显示群名、成员数与等待处理角标，DOM 房间列表与热区保留为键盘与读屏等价入口
+details: 现状：Shell.tsx 的总览是标题加按楼层分节的按钮列表（pixel-overview__cell），没有任何像素画面；规格 pixel-office-overview-display 要求每层一行、房间格显示群名与成员数、有等待处理项时亮角标、不显示任务进度与小人状态点、单层超过 12 间横向滚动且不分页。本变更新增楼体绘制（纯逻辑产缓冲，沿用 blit 与 canvas-painter）：外壳、屋顶、门厅、每层楼板与窗户，新瓦片经 assets/pixel/tiles.json 与 scripts/pixel-atlas.mts 入库并校验；楼层排布按里程碑 intake building-floor-order 的已拍板结论：首个分组在顶楼、往下依次是后续分组、开放工位区是最底层的大堂，楼层顺序仍取 state.sections 数组、开放工位区在最后（不改 model-floors-from-sections）；每层一行房间格，格内群名、成员数与角标用 DOM 叠层；窗户亮灯表示该房间当前有 Bot 在工作（里程碑 intake overview-activity-lights 已拍板），灯的取值读场景输出里该房间小人的 working 状态，不画小人不画进度条；单层超过 12 间时该层横向滚动，楼体高于视口时纵向滚动；点楼层进入楼层视图，点房间进入房间内部；DOM 房间列表保留为可键盘遍历、带可读名称的真实列表。规格落点：pixel-office-overview-display 的 MODIFIED delta（总览以楼体呈现、等价入口的表述，以及放行工作中亮灯这一个布尔迹象）；处置表登记。同步改写设计文档 §6.1 的总览形态并记修订。色板余量：scripts/pixel-tokens.mts 的 32 色上限只约束 pixel.scene（character 与 botMainColors 不计入），现用 16 色，新瓦片的色值要用在余量内。验收：e2e 用两个分组加开放工位区的夹具截图；13 间房的夹具断言横向滚动且无分页；键盘走查与读屏名称断言。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：楼层名与房间名是数据，角标与图例文案经 I18n，English 模式无未本地化中文；亮灯不是唯一线索，房间是否有 Bot 在工作在房间列表里有同样的文字说明。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on:
+  - electron-office-camera

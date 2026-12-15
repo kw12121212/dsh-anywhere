@@ -6,7 +6,7 @@ import { parseSceneSpec } from '../../main/scene/spec'
 import { StatusPanel } from './StatusPanel'
 import { langFrom } from './status'
 import type { Action } from './status'
-import { Shell, shellControl } from './Shell'
+import { Shell, shellControl } from './PixelShell'
 // 文案表在加载时把双语名称注入纯视图模型（shell.ts 经 shell-text 读取）
 import './i18n'
 import type { Atlas } from '../../main/scene/atlas'

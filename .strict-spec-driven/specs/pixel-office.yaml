@@ -8,12 +8,12 @@ spec:
 requirements:
   pixel-office-entry-toggle:
     strength: MUST
-    statement: 像素办公室的入口按产品区分：Electron 像素版（DSH Office）启动后直接显示像素办公室，不提供经典界面，也不提供切换；Android 由设置里的一个开关在像素办公室与经典界面之间切换主界面，两者共享同一 harness 会话与订阅，切换时不重连、不闪断，连接状态保持；Windows 与 macOS 原生客户端只提供经典界面，不提供像素办公室入口。
+    statement: 像素办公室的入口按产品区分：Electron 桌面端（DSH Office）同时提供像素办公室与经典版双界面，默认启动进入像素办公室，用户可经独立设置窗口的界面模式开关或顶栏视图菜单（含 CmdOrCtrl+Shift+O）一键双向切换并跨重启持久化；切换复用既有 persist:dsh 会话分区不重登录，不丢失 config.json 与离线队列，像素页继续保持 app://local 与封闭 19 键 preload 隔离不退化；Android 由设置开关在像素办公室与经典界面间切换并保持会话。
     scenarios:
-      electron-start:
-        - GIVEN: Electron 像素版已保存可达的 harness 地址
-        - WHEN: 用户启动应用
-        - THEN: 主窗口直接显示像素办公室；设置与菜单里没有切换到经典界面的入口
+      electron-default-and-switch:
+        - GIVEN: Electron 桌面端已保存可达 harness 地址并在像素办公室在线，且存在待发离线队列或已建立会话
+        - WHEN: 用户经顶栏视图菜单或设置窗口切到经典版，随后切回像素办公室
+        - THEN: 启动默认进像素办公室；切经典免重登录进入远程网页；切回像素免重登录恢复在线，config.json 与离线队列完整保留，像素页暴露面保持 19 键不变
       toggle-on:
         - GIVEN: Android 客户端在线连接并显示经典界面
         - WHEN: 用户在设置里打开像素办公室开关
@@ -22,10 +22,6 @@ requirements:
         - GIVEN: Android 客户端正在显示像素办公室
         - WHEN: 用户在设置里关闭像素办公室开关
         - THEN: 回到经典界面，连接保持
-      native-desktop-classic-only:
-        - GIVEN: 用户使用 Windows 或 macOS 原生客户端
-        - WHEN: 用户浏览设置与菜单
-        - THEN: 没有像素办公室开关或入口，主界面为经典界面
   pixel-office-three-level-navigation:
     strength: MUST
     statement: 像素办公室的导航分三级：整栋楼缩略总览、楼层视图、房间内部。每一级都有面包屑与返回入口，在房间内部可以返回楼层与总览；楼层视图内可滚动。

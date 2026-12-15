@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-classic-shell-restore
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 从 cutover 前历史（6806c41~1）恢复 Electron 远程经典外壳的主进程模块并接入可装配的经典外壳控制器：恢复 src/main/{remote-view,navigation-policy,navigator,probe,permissions,settings-policy}.ts 及其单测、src/main/view-state.ts 的 LocalState 类型、src/main/window.ts 的 createRemoteViewOptions()（含 window.test.ts 断言），新增 src/main/classic-shell.ts 控制器并从 src/main/index.ts 静态可达；本条默认启动仍进像素办公室（用户可观测行为不变），并在 electron-layout-security 登记 dual-mode-classic-pixel-isolation 安全红线
+  why:
+    - 老板 2026-12-14 拍板 desktop 回到 Electron 单一架构、经典版=恢复原远程 WebContentsView 外壳（方案 A）与像素办公室共存；cutover-finish（6806c41）已删除这些模块，需先恢复并验证安全隔离与入口可达性，第 2 条 electron-mode-switcher 才能接上双模式开关
+scope:
+  in:
+    - 恢复 src/main/remote-view.ts、navigation-policy.ts、navigator.ts、probe.ts、permissions.ts、settings-policy.ts 及各自 *.test.ts（来自 6806c41~1，适配当前类型；不恢复 pixel-entry.ts 开发期门控）
+    - 恢复 src/main/view-state.ts 的 LocalState 类型（connecting/error/unconfigured/reauth 四态）与 src/main/window.ts 的 createRemoteViewOptions()（webPreferences 复用 SECURE_WEB_PREFERENCES + SESSION_PARTITION，绝不包含 preload），并在 window.test.ts 锁定「无 preload 键且 partition === persist:dsh」
+    - 新增 src/main/classic-shell.ts 经典外壳控制器：静态引用 remote-view/navigator/navigation-policy/permissions/settings-policy/probe 全部恢复模块（含 shouldOpenRemoteAfterSettingsSave 判定入口），封装「创建远程 WebContentsView（createRemoteViewOptions）→ attachRemoteView → Navigator.open/openRemote/sessionExpired/loadFailed → dispose」生命周期；由 src/main/index.ts 静态 import 并构造（默认模式 pixel 下不触发远程加载），保证 scripts/pixel-reachability.mts 零新增孤儿
+    - 新增 src/main/classic-shell.test.ts 控制器单测，并在 electron-layout-security.yaml 经 delta-tech 登记双模式隔离红线
+    - 全量回归（含可达性扫描）与 android/、src/preload/pixel.ts 零改动门禁通过
+  out:
+    - 不新增设置页/顶栏切换开关 UI、不做模式持久化（归第 2 条 electron-mode-switcher）
+    - 不恢复 src/renderer/src/reasons.ts、local-pages 与 load-failure.yaml / navigation-scope.yaml 主 specs（归第 2 条随用户可观测切换一并恢复）
+    - 不恢复旧 --dsh-pixel-office 开发期门控（pixel-entry.ts）；不动 windows/、macos/、android/ 与 src/preload/pixel.ts
+unchanged_behavior:
+  - 本条归档后默认启动仍无条件进入像素办公室；既有像素办公室全部功能、src/preload/pixel.ts 封闭清单与既有 e2e 用例行为不变；DsbotConnection 与 SESSION_PARTITION 现有语义不变
+roadmap:
+  milestone: electron-unified-desktop
+  planned_change: electron-classic-shell-restore

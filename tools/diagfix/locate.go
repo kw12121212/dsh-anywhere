@@ -115,6 +115,11 @@ func locateCluster(repo string, c *Cluster) []Location {
 	return locateFrames(repo, ev.StackTrace)
 }
 
+// locateClusterFn 是定位的注入点（diagfix-locate-precheck，同 versionCheckReaders 风格）：
+// 生产为 locateCluster；可定位性预检、runRound 的正式定位与 generateReport 的定位三处
+// 统一经它调用，保证同一簇一轮内只有一套判定。测试可替换它以制造确定性时序。
+var locateClusterFn = locateCluster
+
 // notAttemptedReason 生成定位失败的原因说明。
 func notAttemptedReason(c *Cluster) string {
 	return fmt.Sprintf("未尝试：簇 %s 的归一化应用帧无法映射到仓库内真实源文件（全部为外部内联帧或行号越界），定位失败不建分支", shortFingerprint(c.Fingerprint))

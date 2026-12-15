@@ -75,12 +75,14 @@ describe('config.yaml 完整回归口径', () => {
     expect(regressionCommand()).toContain('android/gradlew -p android/core test')
   })
 
-  it('回归命令尾部包含 macOS Core Swift 测试段（tech/macos-client 的 macos-core-tests-in-regression）', () => {
-    expect(regressionCommand()).toContain('swift test --package-path macos/Core')
+  it('回归命令不含 macOS Core Swift 测试段（原生桌面已退役，desktop-native-retire）', () => {
+    // 旧原生 macOS 客户端已退役：swift 工具链不得回流到完整回归命令。
+    expect(regressionCommand()).not.toContain('swift')
   })
 
-  it('回归命令尾部包含 Windows Core .NET 测试段（tech/windows-client 的 windows-core-tests-in-regression）', () => {
-    expect(regressionCommand()).toContain('dotnet test windows/Core')
+  it('回归命令不含 Windows Core .NET 测试段（原生桌面已退役，desktop-native-retire）', () => {
+    // 旧原生 Windows 客户端已退役：dotnet 工具链不得回流到完整回归命令。
+    expect(regressionCommand()).not.toContain('dotnet')
   })
 
   it('android/gradlew 在 git 索引中可执行（100755），回归命令末段可直接运行', () => {
@@ -102,13 +104,13 @@ describe('package.yml', () => {
       'workflow_call',
       'node-version: 22',
       'npm ci',
-      'npm run dist:linux'
+      'npm run dist:linux',
+      'npm run dist:win',
+      'npm run dist:mac:electron'
     ]) {
       expect(workflow).toContain(fragment)
     }
-    // Electron 矩阵只剩 Linux：Windows 产物由原生安装器 job 承接（windows-release-switch）。
-    expect(workflow).toContain('os: [ubuntu-latest]')
-    expect(workflow).not.toContain('npm run dist:win')
+    // Electron 三平台产物统一 dsh-office_ 命名；旧原生 installer.exe 已随原生 job 退役（desktop-native-retire），不得回流。
     expect(workflow).not.toContain('dist/*_installer.exe')
     // 负向断言：Go/Wails/GTK 与 NSIS choco 步骤不得回流，也不得直接调 electron-builder；
     // 版本号来自 package.json，不再需要为 git describe 深拉取标签。
@@ -128,64 +130,6 @@ describe('package.yml', () => {
     }
   })
 
-  it('包含原生 Windows Inno Setup 安装器 job 且产出 installer.exe 与 .sha256', () => {
-    const workflow = repoFile('.github', 'workflows', 'package.yml')
-    for (const fragment of [
-      'package-windows-installer:',
-      'runs-on: windows-latest',
-      "dotnet-version: '10.0.x'",
-      'choco install innosetup',
-      'node scripts/windows-installer.mts',
-      'name: dsh-anywhere-windows-installer',
-      'dist/windows-installer/dsh-anywhere_*_windows_amd64_installer.exe',
-      'dist/windows-installer/dsh-anywhere_*_windows_amd64_installer.exe.sha256'
-    ]) {
-      expect(workflow).toContain(fragment)
-    }
-    // 打包逻辑集中在 scripts/windows-installer.mts，不得在工作流内直接复制 dotnet publish / iscc 命令。
-    expect(workflow).not.toContain('dotnet publish')
-    expect(workflow).not.toContain('ISCC.exe dist')
-  })
-
-  it('包含 macOS 原生 .app 预览打包 job 且 Release tag 期间跳过', () => {
-    const workflow = repoFile('.github', 'workflows', 'package.yml')
-    const release = repoFile('.github', 'workflows', 'release.yml')
-    for (const fragment of [
-      'package-macos-native:',
-      'runs-on: macos-latest',
-      'node scripts/macos-package.mts',
-      'name: dsh-anywhere-macos-native',
-      // 原生产物 dmg/zip 各带 .sha256，Release 断言与自更新源共用命名（macos-release-switch）
-      'dist/macos-native/dsh-anywhere_*_macos_universal.dmg',
-      'dist/macos-native/dsh-anywhere_*_macos_universal.dmg.sha256',
-      'dist/macos-native/dsh-anywhere_*_macos_universal.zip',
-      'dist/macos-native/dsh-anywhere_*_macos_universal.zip.sha256'
-    ]) {
-      expect(workflow).toContain(fragment)
-    }
-    // 打包逻辑集中在 scripts/macos-package.mts，不得在工作流内直接复制 swift build / codesign / ditto 命令。
-    for (const forbidden of ['swift build', 'codesign', 'xcodebuild', 'ditto']) {
-      expect(workflow).not.toContain(forbidden)
-    }
-    // Electron 矩阵不再包含 macOS 与 Windows（均由原生 job 承接）。
-    expect(workflow).toContain('os: [ubuntu-latest]')
-    expect(workflow).not.toContain('os: [ubuntu-latest, macos-latest')
-    expect(workflow).not.toContain('os: [ubuntu-latest, windows-latest')
-  })
-
-  it('Windows 安装器 job 随 Release tag 一并构建并进入 release.yml 断言（取代旧预览 zip job）', () => {
-    const workflow = repoFile('.github', 'workflows', 'package.yml')
-    const release = repoFile('.github', 'workflows', 'release.yml')
-    const winInstBlock = workflow.split('  package-windows-installer:')[1] ?? ''
-    expect(winInstBlock).toContain('node scripts/windows-installer.mts')
-    expect(winInstBlock).not.toContain("if: github.ref_type != 'tag'")
-    // 旧预览 zip job 不再保留在 package.yml 中。
-    expect(workflow).not.toContain('package-windows-native:')
-    expect(workflow).not.toContain('Compress-Archive')
-    expect(release).not.toContain('windows_native_x64')
-    expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe')
-    expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe.sha256')
-  })
 })
 
 describe('release.yml', () => {
@@ -242,16 +186,17 @@ describe('release.yml', () => {
     expect(packageJobNeeds).toContain('needs: verify-tag')
   })
 
-  it('先草稿、校验四类产物、再发布，失败只删草稿', () => {
+  it('先草稿、校验 Electron 五件产物、再发布，失败只删草稿', () => {
     const workflow = repoFile('.github', 'workflows', 'release.yml')
     for (const fragment of [
       'contents: write',
       // 发布 job 不 checkout，必须以 GH_REPO 显式定位仓库，gh 才不回退 git 远端探测。
       'GH_REPO: ${{ github.repository }}',
-      'dsh-anywhere_${VERSION}_windows_amd64_installer.exe',
-      'dsh-anywhere_${VERSION}_macos_universal.dmg',
       'dsh-office_${VERSION}_linux_amd64.AppImage',
       'dsh-office_${VERSION}_linux_amd64.deb',
+      'dsh-office_${VERSION}_windows_amd64_setup.exe',
+      'dsh-office_${VERSION}_macos_universal.dmg',
+      'dsh-office_${VERSION}_macos_universal.zip',
       'shasum -a 256',
       'SHA256SUMS',
       'gh release create "${GITHUB_REF_NAME}" --draft --verify-tag',
@@ -296,21 +241,24 @@ describe('electron-builder.yml', () => {
     expect(config).not.toContain('afterPack:')
   })
 
-  it('产物命名模板与 release.yml 的断言一一对应（macOS 与 Windows 由原生脚本承接）', () => {
-    // electron-builder 只打 Linux；模板用 ${version}，release.yml 断言用 ${VERSION}
-    for (const name of ['linux_amd64.AppImage', 'linux_amd64.deb']) {
-      expect(config).toContain(`dsh-office_\${version}_${name}`)
+  it('产物命名模板与 release.yml 的断言一一对应（Electron 三平台 dsh-office_）', () => {
+    // 模板用 ${version}，release.yml 断言用 ${VERSION}
+    // electron-builder.yml 的 macOS zip 由 ${ext} 模板产出（mac 段），其余四件逐字出现。
+    const configTemplates: Record<string, string> = {
+      'linux_amd64.AppImage': 'dsh-office_${version}_linux_amd64.AppImage',
+      'linux_amd64.deb': 'dsh-office_${version}_linux_amd64.deb',
+      'windows_amd64_setup.exe': 'dsh-office_${version}_windows_amd64_setup.exe',
+      'macos_universal.zip': 'dsh-office_${version}_macos_universal.${ext}'
+    }
+    for (const name of Object.keys(configTemplates)) {
       expect(release).toContain(`dsh-office_\${VERSION}_${name}`)
     }
-    // Windows 原生安装程序由 scripts/windows-installer.mts 产出并断言。
-    expect(repoFile('scripts', 'windows-installer.mts')).toContain('windows_amd64_installer')
-    expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe')
-    expect(release).toContain('dsh-anywhere_${VERSION}_windows_amd64_installer.exe.sha256')
-    // macOS dmg/zip 由 scripts/macos-package.mts 产出并断言。
-    for (const name of ['macos_universal.dmg', 'macos_universal.zip']) {
-      expect(repoFile('scripts', 'macos-package.mts')).toContain('dsh-anywhere_${version}_' + name)
-      expect(release).toContain(`dsh-anywhere_\${VERSION}_${name}`)
+    for (const template of Object.values(configTemplates)) {
+      expect(config).toContain(template)
     }
+    // dmg 由 dmg 段单独命名，不走 ${ext} 模板。
+    expect(config).toContain('dsh-office_${version}_macos_universal.dmg')
+    expect(release).toContain('dsh-office_${VERSION}_macos_universal.dmg')
     // Electron 配置同时支持 Linux、Windows NSIS（per-user）与 macOS universal 目标。
     expect(config).toContain('win:')
     expect(config).toContain('nsis:')
@@ -319,6 +267,120 @@ describe('electron-builder.yml', () => {
     expect(config).toContain('mac:')
     expect(config).toContain('dsh-office_${version}_macos_universal.dmg')
     expect(config).toContain('dsh-office_${version}_macos_universal.${ext}')
+  })
+})
+
+describe('三平台 Electron 打包矩阵（electron-cross-platform-packaging）', () => {
+  const workflow = repoFile('.github', 'workflows', 'package.yml')
+  const release = repoFile('.github', 'workflows', 'release.yml')
+
+  it('三平台 Electron：矩阵为 ubuntu-latest、windows-latest、macos-latest 单行', () => {
+    expect(workflow).toContain('os: [ubuntu-latest, windows-latest, macos-latest]')
+    // 负向断言：单平台矩阵的换行形态不得回流。
+    expect(workflow).not.toContain('os: [ubuntu-latest]\n')
+  })
+
+  it('三平台 Electron：按 runner.os 分发到 dist:linux、dist:win、dist:mac:electron 三个 npm script', () => {
+    expect(workflow).toContain("if: runner.os == 'Linux'\n        run: npm run dist:linux")
+    expect(workflow).toContain("if: runner.os == 'Windows'\n        run: npm run dist:win")
+    expect(workflow).toContain("if: runner.os == 'macOS'\n        run: npm run dist:mac:electron")
+    // 负向断言：不得直接调用 electron-builder。
+    expect(workflow).not.toContain('npx electron-builder')
+    expect(workflow).not.toContain('electron-builder --')
+  })
+
+  it('三平台 Electron：artifact 名为 dsh-office-${{ runner.os }} 且上传路径恰为五类产物', () => {
+    expect(workflow).toContain('name: dsh-office-${{ runner.os }}')
+    // 有界截取：从 artifact 名起到下一个 job 键（两格缩进）为止，没有下一个 job 就到文件末尾；不依赖任何后续 job 的名字。
+    const afterName = workflow.split('name: dsh-office-${{ runner.os }}')[1] ?? ''
+    const nextJob = afterName.search(/\n  [A-Za-z0-9_-]+:/)
+    const uploadBlock = nextJob === -1 ? afterName : afterName.slice(0, nextJob)
+    for (const pattern of [
+      'dist/dsh-office_*_linux_amd64.AppImage',
+      'dist/dsh-office_*_linux_amd64.deb',
+      'dist/dsh-office_*_windows_amd64_setup.exe',
+      'dist/dsh-office_*_macos_universal.dmg',
+      'dist/dsh-office_*_macos_universal.zip'
+    ]) {
+      expect(uploadBlock).toContain(pattern)
+    }
+    // 不上传 dist/* 全量，避免带入 latest-mac.yml、builder-debug.yml 等中间文件。
+    expect(uploadBlock).not.toMatch(/^\s*dist\/\*\s*$/m)
+    expect(uploadBlock).not.toContain('latest-mac.yml')
+    expect(uploadBlock).not.toContain('builder-debug.yml')
+    expect(uploadBlock).toContain('if-no-files-found: error')
+  })
+
+  it('三平台 Electron：release.yml 发布前校验 Electron 五件', () => {
+    for (const name of [
+      'dsh-office_${VERSION}_linux_amd64.AppImage',
+      'dsh-office_${VERSION}_linux_amd64.deb',
+      'dsh-office_${VERSION}_windows_amd64_setup.exe',
+      'dsh-office_${VERSION}_macos_universal.dmg',
+      'dsh-office_${VERSION}_macos_universal.zip'
+    ]) {
+      expect(release).toContain(`"${name}"`)
+    }
+    // 过时文案不得回流。
+    expect(release).not.toContain('Electron 仅 Linux')
+    expect(release).not.toContain('SmartScreen，原生安装程序')
+  })
+
+  it('三平台 Electron：electron-builder.yml、src/main/office-dist.ts 与 release.yml 三方命名一致', () => {
+    const config = repoFile('electron-builder.yml')
+    const officeDist = repoFile('src', 'main', 'office-dist.ts')
+    // electron-builder.yml 的 zip 由 mac 段 ${ext} 模板产出，其余四件逐一出现。
+    for (const name of [
+      'linux_amd64.AppImage',
+      'linux_amd64.deb',
+      'windows_amd64_setup.exe',
+      'macos_universal.dmg'
+    ]) {
+      expect(config).toContain(`dsh-office_\${version}_${name}`)
+      expect(officeDist).toContain(`dsh-office_${'${version}'}_${name}`)
+      expect(release).toContain(`dsh-office_\${VERSION}_${name}`)
+    }
+    expect(config).toContain('dsh-office_${version}_macos_universal.${ext}')
+    expect(officeDist).toContain('dsh-office_${version}_macos_universal.zip')
+    expect(release).toContain('dsh-office_${VERSION}_macos_universal.zip')
+    // Windows 后缀为 windows_amd64_setup.exe，不是 installer.exe。
+    expect(config).toContain('dsh-office_${version}_windows_amd64_setup.exe')
+    expect(config).not.toContain('dsh-office_${version}_windows_amd64_installer.exe')
+  })
+})
+
+describe('原生桌面退役（desktop-native-retire）：工作流只留 Electron 三平台', () => {
+  /** jobs 段内两格缩进的键，即 job 名清单。 */
+  function jobKeys(workflow: string): string[] {
+    const jobsAt = workflow.indexOf('\njobs:\n')
+    return jobsAt === -1 ? [] : [...workflow.slice(jobsAt).matchAll(/^  ([A-Za-z0-9_-]+):$/gm)].map((m) => m[1])
+  }
+
+  it('package.yml 的 jobs 恰只有 package 一个，不含原生 job 名与原生 artifact 名', () => {
+    const workflow = repoFile('.github', 'workflows', 'package.yml')
+    expect(jobKeys(workflow)).toEqual(['package'])
+    for (const job of ['package-windows-installer', 'package-macos-native']) expect(workflow).not.toContain(`${job}:`)
+    expect(workflow).not.toContain('dsh-anywhere')
+  })
+
+  it('release.yml 的发布前校验清单恰五个 dsh-office_ 文件，全文不含 dsh-anywhere', () => {
+    const workflow = repoFile('.github', 'workflows', 'release.yml')
+    const checklist = [...workflow.matchAll(/"(dsh-[a-z]+_\$\{VERSION\}_[A-Za-z0-9_.]+)"/g)].map((m) => m[1])
+    expect(checklist).toEqual([
+      'dsh-office_${VERSION}_linux_amd64.AppImage',
+      'dsh-office_${VERSION}_linux_amd64.deb',
+      'dsh-office_${VERSION}_windows_amd64_setup.exe',
+      'dsh-office_${VERSION}_macos_universal.dmg',
+      'dsh-office_${VERSION}_macos_universal.zip'
+    ])
+    expect(workflow).not.toContain('dsh-anywhere')
+  })
+
+  it('两个工作流不含 swift、dotnet、Inno Setup、setup-dotnet 与原生脚本名', () => {
+    const workflows = [repoFile('.github', 'workflows', 'package.yml'), repoFile('.github', 'workflows', 'release.yml')].join('\n')
+    for (const forbidden of ['swift', 'dotnet', 'Inno Setup', 'innosetup', 'setup-dotnet', 'scripts/windows-installer.mts', 'scripts/macos-package.mts']) {
+      expect(workflows).not.toContain(forbidden)
+    }
   })
 })
 
@@ -373,7 +435,7 @@ describe('发版固定入口（packaging/release-single-entry）', () => {
     expect(agents).toContain('npm run release -- <版本>')
     expect(agents).toContain('npm run release:check')
     expect(agents).not.toMatch(/git merge|git tag|npm version|--no-git-tag-version|合入 `main` → 打/)
-    expect(agents).not.toMatch(/node scripts\/(android|windows|macos)-release\.mts/)
+    expect(agents).not.toMatch(/node scripts\/(android|windows|macos|office)-release\.mts/)
   })
 })
 

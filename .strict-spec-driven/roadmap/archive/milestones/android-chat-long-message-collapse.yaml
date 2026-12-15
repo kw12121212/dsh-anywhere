@@ -1,0 +1,45 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  android-chat-long-message-collapse:
+    title: Android：聊天长内容消息默认折叠、点击展开
+order: 3500
+goal: 在 Android APK 聊天流（私聊与群聊，同时覆盖经典界面与像素办公室界面）中，对超长内容消息默认折叠显示摘要与「展开」入口，点击后完整展开并支持再次收起，提升长对话浏览清晰度；仅改动 android/，不触碰桌面端。
+scope:
+  in:
+    - 在 android/core 新增纯 JVM 长消息折叠判定与摘要截取策略（可配置阈值、行数/字符数判定、折叠状态切换、零 android.* 依赖）及完整 JUnit 单测
+    - 在 android/app 聊天消息气泡（BotChatPage / RoomChatPage，像素办公室 PixelChatPanel 复用同一套气泡天然同步生效）接入默认折叠态（前 N 行预览 + 「展开」按钮，点击完整展开并可「收起」），补齐双语 i18n 与无障碍朗读/最小 48dp 点击热区
+    - 真机 427076ea 实拍长消息默认折叠态、点击展开态与再次收起态证据（脱敏自扫），跑通 WSL assembleDebug 与完整回归
+  out:
+    - 不触碰桌面端（Electron、windows/、macos/、electron-unified-desktop），强制 src/ 与 e2e/ 零改动
+    - 不改动 DS-Bot 服务端协议、消息分页与离线存储格式
+done_criteria:
+  - android/core 纯逻辑单测覆盖阈值边界、换行/代码块/表格长文本、短消息不折叠、展开/收起状态切换，且 android/core 保持零 android.* 依赖
+  - 真机 427076ea 实测验证长消息默认折叠、点击展开完整内容、再点收起，窄屏排版清晰无截断，双语与无障碍朗读达标，证据落盘脱敏自扫 0 命中
+  - WSL 原生 assembleDebug EXIT=0 且完整回归 EXIT=0，桌面端（src/、e2e/）零改动
+intake_questions:
+  - id: collapse-threshold
+    question: 折叠阈值如何定义（按字符数、行数，还是两者满足其一）？折叠态预览展示多少内容？
+    context: 需要确定可单测、跨屏幕一致的纯逻辑判定规则（放 android/core）
+    impact: 决定哪些消息默认折叠以及折叠态预览高度
+    recommendation: 【已拍板 2026-12-14】字符数 > 400 或换行数 > 8 行即触发折叠（满足其一）；折叠态展示前 6 行（或约 240 字）+ 截断提示与「展开全文」按钮
+  - id: applicable-message-types
+    question: 哪些消息类型适用默认折叠？是否包含用户自己发的长消息、以及含代码块/表格的 Markdown 长消息？
+    context: Android 聊天含 Bot 回复、用户消息、Markdown 富文本（代码块/表格）、系统/工具行与卡片
+    impact: 决定折叠逻辑挂载在气泡级还是文本段级，以及是否影响用户自发消息
+    recommendation: 【已拍板 2026-12-14】Bot 与用户发送的长文本/Markdown 消息（含代码块、表格）统一适用默认折叠；系统事件行、审批/视图卡片与正在流式输出的当前回复不折叠
+  - id: expand-state-persistence
+    question: 展开/收起状态仅在当前页面会话内保持（切换会话或重启 App 后恢复默认折叠），还是需要持久化？
+    context: 决定是否需要新增本地存储字段
+    impact: 影响实现复杂度与离线存储结构
+    recommendation: 【已拍板 2026-12-14】仅内存态（当前会话页内按 messageId 记住展开状态，切出重进或重启 App 恢复默认折叠），不做持久化
+planned_changes: {}
+dependencies: []
+risks:
+  - 正在流式输出的 Bot 消息若在输出中途反复触发布局折叠跳动会影响阅读：流式态不自动折叠，或由老板在 intake question 确认
+  - 折叠按钮点击区过小在手机上难点击：强制 >=48dp 点击热区并带清晰中文/英文无障碍标签
+status: complete
+notes:
+  - 2026-12-14 老板拍板全部采纳：①折叠阈值：>400 字或 >8 行触发，折叠态显示前 6 行/约 240 字 + 「展开全文」；②适用范围：Bot 与用户的长文本/Markdown（含代码块、表格），系统事件行/审批与视图卡片/流式输出中的当前回复不折叠；③展开状态：仅内存态（切出重进或重启恢复默认折叠）。当前整体暂停待命，等开工指令再建 change。

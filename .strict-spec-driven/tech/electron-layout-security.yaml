@@ -65,11 +65,11 @@ rules:
       detail: 菜单模板单元测试按平台断言每一项的 label 与 role 及结构；端到端测试读取真实应用菜单并通过菜单项执行编辑动作。
   dsbot-requests-main-process-only:
     strength: MUST
-    statement: Electron 访问 DS-Bot 的全部请求（POST /api/bot、GET /api/bot/feed 与 launch-token 换取会话）只能在主进程经 Electron net 与 persist:dsh 会话分区发出；渲染页与 preload 不得发起 DS-Bot 请求，也不得收到 dsh-auth cookie、launch-token 或带凭据的原始地址；主进程发出的请求使用受信 Host 且不带 Origin，返回给渲染页与写入日志的错误只用固定哨兵文本。
-    rationale: roadmap 已确认（2026-12-12）的 ipc-api-boundary：cookie 留在主进程会话分区才能满足 tech/dsbot-api 的 auth-cookie-and-host 与 security-secrets 的 no-input-echo-errors；继续使用 persist:dsh 分区隔离主进程 DS-Bot 会话，不出现第二个凭据来源。electron-office-cutover-finish 同步移除已退役的远程视图与开发期入口表述。
+    statement: 在像素办公室模式下，Electron 访问 DS-Bot 的全部请求（POST /api/bot、GET /api/bot/feed 与 launch-token 换取会话）只能在主进程经 Electron net 与 persist:dsh 会话分区发出；像素渲染页与 src/preload/pixel.ts 不得发起 DS-Bot 请求，也不得收到 dsh-auth cookie、launch-token 或带凭据的原始地址；主进程发出的请求使用受信 Host 且不带 Origin，返回给渲染页与写入日志的错误只用固定哨兵文本。经典模式下的远程网页加载由无 preload 的隔离 WebContentsView 按 dual-mode-classic-pixel-isolation 规则独立承担，不放宽像素页隔离边界。
+    rationale: 双模式启用后，像素模式仍严格遵守主进程代发与零 cookie/零 token 边界（auth-cookie-and-host 与 no-input-echo-errors），同时消除与 dual-mode-classic-pixel-isolation 允许经典模式加载无 preload 远程 WebContentsView 的字面冲突（落实副脑预审备忘）。
     enforcement:
       method: test
-      detail: 连接层单测断言请求构造不含 Origin、地址按 exact-path-construction 拼接、错误不含 token；e2e 不带开发期参数直进像素主窗口连 fake dsh，断言 fake dsh 收到的请求无 Origin 且渲染页 document.cookie 与暴露的 API 中取不到 cookie 或 token。
+      detail: 像素连接单测与 e2e 断言像素模式请求无 Origin 且页面拿不到 cookie/token、window.dshPixel 精确 19 键；双模式 e2e 断言经典远程 WebContentsView 无 preload 且与像素主进程共享 persist:dsh。
   dsbot-ipc-generated-whitelist:
     strength: MUST
     statement: 像素办公室页面可调用的 DS-Bot 端点白名单必须由 scripts/ 下的生成脚本从源码中的消费端点清单生成：每个端点名在 tech/dsbot-api 中按名称检索到登记规则才写入，检索不到即生成失败；生成结果入库，单测断言其与当前登记一致；preload 经 contextBridge 暴露的 DS-Bot 调用只有白名单调用（另可暴露不发 DS-Bot 请求的连接控制：读取与订阅连接快照、重试连接、打开设置），以及不发起请求的只读数据订阅：订阅主进程已合并的团队数据快照（state 与 live 的原值，不含 ok 与 value 信封）与主进程按 notices-fields-0310 补齐的应用内提醒条目；只读数据订阅只读、单向、无参数、不触发任何端点调用，写能力一律不得经此暴露；允许本地未读标记（markRead）：仅写本地状态文件、不触发端点调用、参数经主进程校验（必须是当前团队快照里已知的房间或私聊 id，未知 id 直接拒绝且不静默写入，幂等）；不得暴露通用 invoke；主进程处理函数在 ipc-sender-validation 之后再按白名单校验端点名与参数形状，未登记端点以固定哨兵错误拒绝。
@@ -103,3 +103,9 @@ rules:
     enforcement:
       method: review
       detail: 审查新增主进程网络模块不直接 import electron 的 net，而是接收请求工厂；对应单测以 EventEmitter 假请求覆盖错误与超时路径。
+  dual-mode-classic-pixel-isolation:
+    strength: MUST
+    statement: Electron 双模式（经典远程外壳与像素办公室）共存时：经典远程 WebContentsView 必须遵守 secure-webpreferences、复用既有 SESSION_PARTITION（persist:dsh，与主进程 DS-Bot 请求共享认证 Cookie 以保证双模式切换不重登录），绝不挂载任何 preload，并受同源导航守卫（navigation-policy）、权限默认拒绝（permissions）与导航代次串行化/随窗释放（Navigator.dispose）约束；像素办公室页面必须继续运行在 app://local 默认分区并使用独立封闭的 pixel preload，不得读取远程 Cookie、认证令牌或经典远程视图对象
+    rationale: 保证桌面端回到 Electron 单一架构并恢复经典远程外壳后，既有 remote-content-no-preload、secure-webpreferences、remote-session-permissions-deny、serialize-navigation-effects、window-bound-controller-disposal 等 MUST 零退化，并落实老板「切换不重登录」拍板
+    enforcement:
+      method: test

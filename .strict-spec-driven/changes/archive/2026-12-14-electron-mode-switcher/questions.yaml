@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-mode-switcher
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 第 1 条已恢复经典外壳主进程模块但默认不启动，用户缺少在 Electron 内切换到经典远程 WebView 版的持久化开关与顶栏/菜单入口，且经典本地错误页（reasons.ts/main.ts）与双界面规范（load-failure/navigation-scope/main-window/pixel-office/settings-window/session-auth/electron-layout-security）尚未补齐。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: Electron 默认启动进像素办公室，支持经设置窗口开关与顶栏视图菜单（含 CmdOrCtrl+Shift+O）一键双向切换像素/经典模式并持久化到 userData/ui-mode.json；切换复用 persist:dsh 免重登录且保留 config.json 与离线队列；经典模式具备完整本地错误页、重认证页、同源导航守卫、isDestroyed 释放守卫与 macOS activate 同步重建；补齐全部 specs/tech、e2e 与真实 0.4.7 双向切换脱敏取证。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 应用启动按 ui-mode.json 选定界面（缺失/损坏默认 pixel）；运行时用户点击顶栏视图菜单切换项/按 CmdOrCtrl+Shift+O 或在设置窗口切换界面模式立即持久化并换窗生效；macOS 无主窗 activate 按当前模式重建主窗与控制器。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 绝不改动 android/ 与 src/preload/pixel.ts；不改动 windows/、macos/ 原生目录与打包发布工作流；不改动 config.json 格式与 DS-Bot 服务端协议；不改变设置窗口 560x320 尺寸与像素既有快捷键。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 已全部由老板 2026-12-14 拍板并经 roadmap-review 固化：默认像素、经典版=远程 WebContentsView、设置页与顶栏菜单切换并持久化、复用 persist:dsh 不重登录、严守 android/ 与 src/preload/pixel.ts 零改动。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

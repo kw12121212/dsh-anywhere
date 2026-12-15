@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-classic-shell-restore
+approach:
+  - 从 git 6806c41~1 逐一恢复 6 个主进程模块与单测、LocalState 类型与 createRemoteViewOptions()；新增 src/main/classic-shell.ts 作为经典外壳唯一编排入口，静态 import 全部恢复模块（含 settings-policy 的 shouldOpenRemoteAfterSettingsSave），对外暴露 ClassicShell 类（构造依赖注入、start/showRemote/dispose），由 src/main/index.ts 在 app whenReady 路径上静态 import 并构造一个默认不启动的实例，确保入口可达且零新增孤儿。远程 WebContentsView 由 createRemoteViewOptions() 创建：复用 SESSION_PARTITION（persist:dsh）与 SECURE_WEB_PREFERENCES，webPreferences 中绝不含 preload。
+decisions:
+  no-delta-spec:
+    decision: 本条仅恢复内部经典外壳模块并接入可装配控制器，默认启动与用户可观测行为不变，故不新增 delta-spec；load-failure、navigation-scope 与双模式切换（含更新 main-window.yaml）主 specs 统一在第 2 条 electron-mode-switcher 随用户可观测切换一并恢复并验收
+    rationale: 拆分清晰：第 1 条专注恢复经验证的底层远程外壳模块、安全隔离与可达性，第 2 条交付用户可见的开关与双界面 specs
+  dual-mode-isolation:
+    decision: 经典远程 WebContentsView 与像素办公室严格隔离：经典远程视图复用既有 SESSION_PARTITION（persist:dsh，与主进程 DsbotConnection net.request 共享认证 Cookie，保证双模式切换不重登录），绝不挂载任何 preload，受 navigation-policy 同源导航守卫、permissions 权限默认拒绝与 Navigator 代次串行化/随窗 dispose 约束；像素办公室渲染页继续运行在 app://local 默认分区并使用封闭 preload/pixel.ts，不得读取远程 Cookie、认证令牌或经典远程视图对象
+    rationale: 满足 electron-layout-security 既有 MUST（remote-content-no-preload、secure-webpreferences、remote-session-permissions-deny、serialize-navigation-effects、window-bound-controller-disposal），并落实老板「切换不重登录」拍板
+alternatives:
+  - option: 在第 1 条同时恢复旧 --dsh-pixel-office CLI 开关与 reasons.ts 本地错误页
+    reason: 旧开关已在 cutover-finish 退役且第 2 条将提供正式持久化 UI 开关；本地错误页与 load-failure/navigation-scope specs 属用户可观测行为，随第 2 条一并恢复更内聚，避免本条引入无入口的孤儿渲染代码
+risks:
+  - 恢复旧模块后若未被 main 入口引用，scripts/pixel-reachability.mts 会判孤儿导致回归失败：由 classic-shell.ts 静态引用全部恢复模块并由 index.ts 静态 import，用可达性门禁锁定
+  - t1 验证命令在文件缺失时会因 vitest 仅匹配到既有 window.test.ts 而假绿：门禁改为逐个恢复文件断言存在并用 vitest 的 JSON 输出按文件核对用例数，确保每个恢复测试文件真实跑到

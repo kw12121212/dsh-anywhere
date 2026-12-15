@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: verdict-at-utc-c487bd
+  title: verdict_at 是 UTC，测试不能用本地日期做前缀比对
+category: testing
+status: active
+created_at: '2026-12-14T17:17:05.626Z'
+updated_at: '2026-12-14T17:17:05.626Z'
+context: 验收 3 断言 not-attempted 的 verdict_at 为「今日」
+observation: state 写的是 now.UTC().Format(time.RFC3339)，测试用本地 now0.Format(2006-01-02) 做字符串前缀比对；北京时间 00:00–07:59 本地日期比 UTC 日期大一天，断言 100% 失败（副脑方案预审第二轮指出，当时正值 00:18）
+takeaway: 时间戳断言用 time.Parse(time.RFC3339) 后落在 [起点减余量, 终点加余量] 的时间窗内，不做字符串或日期前缀比对
+applies_when: 断言持久化的时间戳字段，或任何在 UTC 日界两侧可能漂移的时刻比较
+occurrences:
+  - origin: diagfix-locate-precheck
+    date: '2026-12-15'
+    evidence: tools/diagfix/locate_precheck_lifecycle_test.go（提交 5197274）；红基线日志里 verdict_at=2026-12-14T16:11:50Z 而本地已是 2026-12-15

@@ -33,18 +33,6 @@ rules:
         - src/main/window-state.ts 使用 window-state.json，与 src/main/config.ts 的 config.json 互不读写
       bad:
         - 窗口几何与 harness 地址写在同一个 JSON 对象里，保存任一状态时整体覆盖文件
-  cross-client-config-migration-readonly:
-    strength: SHOULD
-    statement: 原生客户端（macOS 及后续 Windows）的跨客户端配置迁移应只读旧客户端目录：不修改、不覆盖、不删除旧文件；仅在原生 config.json 缺失时尝试（迁移成功后原生配置已存在，不再触发；原生配置有效或损坏都跳过）；只迁移去 token 的干净 harness 地址与合法 https 诊断端点（地址取自首个有效候选目录，该目录没有合法诊断端点时可取自其余候选目录），不迁移 cookie 等凭据并引导重新认证；原生配置存在期间，用户在原生端清除的状态不得被旧文件回灌。迁移逻辑下沉纯逻辑层，并以「源目录与文件只读权限加字节不变断言」和「已有原生配置（含损坏）不触发」的测试覆盖。
-    rationale: macos-setup-settings 首次落地该行为，路线中的 windows-setup-settings 要求完全一致的迁移语义；旧客户端与原生客户端并存且共用应用标识，任何对旧目录的写入都可能破坏用户仍在使用的 Electron 版配置，或把用户已清除的诊断端点重新带回。
-    enforcement:
-      method: test
-      detail: 纯逻辑层测试把旧客户端候选目录及其文件设为只读权限后执行迁移，断言源文件字节不变、原生目录只出现干净地址与合法端点且无 cookie 文件；再分别以已有有效与已有损坏的原生配置各验证一次不触发迁移，并验证原生端点被清除后重跑迁移不回灌。
-    examples:
-      good:
-        - macos/Core 的 SetupSettingsMigrationTests：源目录只读权限下迁移后逐字节比对 config.json、diagnostics.json 与 Cookies，清除原生 diagnostics.json 后重跑迁移并断言不回灌
-      bad:
-        - 迁移时在旧客户端目录写入标记文件，或原生配置损坏时直接用旧配置覆盖
   database-cache-tolerant-open:
     strength: MUST
     statement: 以本地数据库保存的缓存类状态（如离线查看的读应答缓存）必须放在独立的数据库文件里，不与任何配置文件共用；写入经数据库事务完成；打开时把文件缺失、无法打开、结构损坏或校验失败一律当作没有缓存：关闭并删除该数据库后重建空库，回退为无缓存继续，不得阻断启动、不得把异常抛到界面，也不得影响 harness 配置、会话 cookie 等其他状态的读取。
@@ -85,11 +73,11 @@ rules:
       - 只在本版本内部使用、从不落盘的枚举；以及按 database-cache-tolerant-open 删除重建的纯缓存数据。
   local-search-folded-column:
     strength: SHOULD
-    statement: 用本地数据库做文本的大小写不敏感搜索（SQLite 的 LIKE 或等价物）时，不得依赖数据库自带的大小写折叠：SQLite 的 LIKE 只折叠 ASCII 字母。为可搜索文本另存一列折叠副本，折叠使用与区域无关的函数（Kotlin 的 lowercase()、C# 的 ToLowerInvariant()，各端语义须一致），并在截断之后进行以与正文列保持对应；LIKE 在折叠列上执行并始终带 ESCAPE 子句，查询词先经同一个折叠函数处理再转义成 LIKE 模式。
+    statement: 用本地数据库做文本的大小写不敏感搜索（SQLite 的 LIKE 或等价物）时，不得依赖数据库自带的大小写折叠：SQLite 的 LIKE 只折叠 ASCII 字母。为可搜索文本另存一列折叠副本，折叠使用与区域无关的函数（Kotlin 的 lowercase()），并在截断之后进行以与正文列保持对应；LIKE 在折叠列上执行并始终带 ESCAPE 子句，查询词先经同一个折叠函数处理再转义成 LIKE 模式。
     rationale: offline-cache-manage 的离线消息搜索在规格里写的是不区分大小写，实现时才发现 SQLite 的 LIKE 对非 ASCII 字母（Ä/ä、É/é、西里尔、希腊等）不折叠：直接对正文列 LIKE 只对英文不区分大小写，大写的非 ASCII 查询词永远搜不到。加折叠列后英文与非 ASCII 字母都能命中，中文不受影响。
     enforcement:
       method: test
-      detail: 各端消息索引的单元测试须含非 ASCII 字母大小写互换仍能命中的用例（android/core 的 MessageIndexTest：foldLowercasesAsciiAndNonAsciiInvariantly、foldedPatternMatchesFoldedTextLikeTheStoreDoes；windows/Core 的 MessageIndexTests：Fold_FoldsAsciiAndBeyond、ExtractRows_TruncatesTo4000_ThenFoldsCase）。
+      detail: Android 消息索引的单元测试须含非 ASCII 字母大小写互换仍能命中的用例（android/core 的 MessageIndexTest：foldLowercasesAsciiAndNonAsciiInvariantly、foldedPatternMatchesFoldedTextLikeTheStoreDoes）。
     examples:
       good:
         - MessageIndex.extract 先按上限截断正文再 fold，把 text 与 text_folded 两列一起写入；OfflineCache.searchMessages 用 likePattern(fold(query)) 生成模式，存储在 text_folded 上 LIKE 并带 ESCAPE。

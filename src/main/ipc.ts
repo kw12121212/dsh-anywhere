@@ -1,6 +1,8 @@
 import { APP_SCHEME, APP_HOST } from './app-protocol'
+import { isUiMode } from './ui-mode'
+import type { UiMode } from './ui-mode'
 import { IPC_CHANNELS } from './view-state'
-import type { SaveResult } from './view-state'
+import type { LocalState, SaveResult } from './view-state'
 
 export const PACKAGED_ORIGIN = `${APP_SCHEME}://${APP_HOST}`
 
@@ -55,10 +57,18 @@ const MAX_URL_ARGUMENT_LENGTH = 8192
 
 export interface LocalPageIpcDeps {
   allowedOrigins: readonly string[]
+  // 经典模式本地壳状态与动作。
+  getState(): LocalState
+  retry(): Promise<void> | void
+  openSettings(): void
+  completeSetup(raw: string): SaveResult
   // getSettingsURL 返回当前已保存的干净地址；未配置或配置无效时为空字符串。
   getSettingsURL(): string
   // saveSettings 校验并保存地址；成功后设置窗口由其页面自行 window.close() 关闭。
   saveSettings(raw: string): SaveResult
+  // getUiMode / setUiMode 读取并切换 Electron 界面模式（pixel / classic）。
+  getUiMode(): UiMode
+  setUiMode(mode: UiMode): SaveResult | Promise<SaveResult>
   // getDiagEndpoint 返回已配置的诊断上报端点；未配置或配置无效为空字符串（diagnostics-reporting）。
   getDiagEndpoint(): string
   // saveDiagEndpoint 校验（仅 https）并原子保存诊断端点，成功后触发一轮补报。
@@ -85,7 +95,33 @@ export function registerLocalPageIpc(ipc: IpcRegistrar, deps: LocalPageIpcDeps):
     }
     return raw
   }
+  const guardModeArg = (event: IpcEvent, args: unknown[]): UiMode => {
+    if (!isTrustedSender(event, deps.allowedOrigins) || args.length !== 1) {
+      throw new Error('拒绝来自非本地页面或参数无效的请求')
+    }
+    const raw = args[0]
+    if (!isUiMode(raw)) {
+      throw new Error('拒绝来自非本地页面或参数无效的请求')
+    }
+    return raw
+  }
 
+  ipc.handle(IPC_CHANNELS.getState, (event, ...args) => {
+    guardNoArgs(event, args)
+    return deps.getState()
+  })
+  ipc.handle(IPC_CHANNELS.retry, (event, ...args) => {
+    guardNoArgs(event, args)
+    return deps.retry()
+  })
+  ipc.handle(IPC_CHANNELS.openSettings, (event, ...args) => {
+    guardNoArgs(event, args)
+    deps.openSettings()
+  })
+  ipc.handle(IPC_CHANNELS.completeSetup, (event, ...args) => {
+    const raw = guardUrlArg(event, args)
+    return deps.completeSetup(raw)
+  })
   ipc.handle(IPC_CHANNELS.getSettingsURL, (event, ...args) => {
     guardNoArgs(event, args)
     return deps.getSettingsURL()
@@ -93,6 +129,14 @@ export function registerLocalPageIpc(ipc: IpcRegistrar, deps: LocalPageIpcDeps):
   ipc.handle(IPC_CHANNELS.saveSettings, (event, ...args) => {
     const raw = guardUrlArg(event, args)
     return deps.saveSettings(raw)
+  })
+  ipc.handle(IPC_CHANNELS.getUiMode, (event, ...args) => {
+    guardNoArgs(event, args)
+    return deps.getUiMode()
+  })
+  ipc.handle(IPC_CHANNELS.setUiMode, (event, ...args) => {
+    const mode = guardModeArg(event, args)
+    return deps.setUiMode(mode)
   })
   ipc.handle(IPC_CHANNELS.diagGetEndpoint, (event, ...args) => {
     guardNoArgs(event, args)

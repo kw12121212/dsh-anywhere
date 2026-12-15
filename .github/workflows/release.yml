@@ -59,15 +59,14 @@ jobs:
           VERSION="${TAG#v}"
           ls -l dist/
           # 各平台安装包必须齐全且文件名内嵌 tag 版本号；缺失即失败，防止 dev 版产物被发布。
-          # Windows 自 windows-release-switch 起为原生 Inno Setup 安装程序（同文件名约定）；
-          # macOS 为原生 dmg/zip；Electron 仅 Linux。
+          # 只发 Electron 双模式桌面（经典版与像素办公室）的 dsh-office_ 五件；
+          # 原生 Windows 与 macOS 客户端已退役（desktop-native-retire）；任一缺失即失败。
           for f in \
-            "dsh-anywhere_${VERSION}_windows_amd64_installer.exe" \
-            "dsh-anywhere_${VERSION}_windows_amd64_installer.exe.sha256" \
-            "dsh-anywhere_${VERSION}_macos_universal.dmg" \
-            "dsh-anywhere_${VERSION}_macos_universal.zip" \
             "dsh-office_${VERSION}_linux_amd64.AppImage" \
-            "dsh-office_${VERSION}_linux_amd64.deb"; do
+            "dsh-office_${VERSION}_linux_amd64.deb" \
+            "dsh-office_${VERSION}_windows_amd64_setup.exe" \
+            "dsh-office_${VERSION}_macos_universal.dmg" \
+            "dsh-office_${VERSION}_macos_universal.zip"; do
             if [ ! -f "dist/$f" ]; then
               echo "missing release artifact: dist/$f" >&2
               exit 1
@@ -80,6 +79,9 @@ jobs:
           cat > release-notes.md <<'EOF'
           下载对应平台的安装包，校验文件见 SHA256SUMS（shasum -a 256 --check SHA256SUMS）。
 
+          本 Release 只提供 Electron 双模式桌面（经典版与像素办公室）的三平台安装包 dsh-office_；
+          旧原生 Windows 与 macOS 客户端已退役，不再随 Release 提供安装包。
+
           安装包未做代码签名与公证，首次启动的系统警告属预期：
 
           ## macOS（Gatekeeper）
@@ -87,10 +89,9 @@ jobs:
           在「应用程序」中对 DSH Anywhere 右键，选择「打开」，在弹窗中确认「打开」；
           或双击启动一次后到「系统设置 → 隐私与安全性」底部点「仍要打开」。
 
-          ## Windows（SmartScreen，原生安装程序）
+          ## Windows（SmartScreen）
 
           SmartScreen 提示「Windows 已保护你的电脑」时，点「更多信息」，再点「仍要运行」。
-          安装时如检测到旧版 Electron 版 DSH Anywhere，请先卸载旧版再继续安装。
           EOF
       - name: Create draft release with all assets
         env:

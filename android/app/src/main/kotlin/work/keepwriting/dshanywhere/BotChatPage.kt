@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import work.keepwriting.core.AvatarShapes
 import work.keepwriting.core.ChatRender
+import work.keepwriting.core.MessageCollapse
 import work.keepwriting.core.TeamHome
 import work.keepwriting.dshanywhere.ui.theme.AppColors
 
@@ -99,6 +100,7 @@ fun BotChatPage(
     OutboxEffects(listState, controller.sendScrollSignal, controller.sentSignal, jump)
     val dockAnswered = remember(botId) { androidx.compose.runtime.mutableStateListOf<String>() }
     var input by remember(botId) { mutableStateOf("") }
+    var collapseState by remember(botId) { mutableStateOf(MessageCollapse.CollapseState()) }
     var showPartsDialog by remember(botId) { mutableStateOf(false) }
     // 0.4.7 分段链：state.bots[].parts 只列旧分段，去掉当前会话后再加当前段（末项为当前段，下标即 chat cursor.part）
     val partChain = remember(parts, entrySessionId) { work.keepwriting.core.BotParts.partChain(parts, entrySessionId) }
@@ -307,6 +309,8 @@ fun BotChatPage(
                                     onLongPress = { mediaUi.menuFor = item },
                                     onCopyBlock = { clipboard.setText(AnnotatedString(it)) },
                                     onOpenLink = onOpenLink,
+                                    expanded = collapseState.isExpanded(row.key.toString()),
+                                    onToggleCollapse = { collapseState = collapseState.toggle(row.key.toString()) },
                                 )
                                 is ChatRender.Item.PresentedFile -> PresentedFileRow(
                                     item = item,
@@ -763,9 +767,12 @@ internal fun MessageBubble(
     onLongPress: () -> Unit,
     onCopyBlock: (String) -> Unit,
     onOpenLink: (String, Boolean) -> Unit,
+    expanded: Boolean = true,
+    onToggleCollapse: (() -> Unit)? = null,
 ) {
     val flat = LocalTeamPrefs.current.flat
     val colors = AppColors()
+    val collapseEval = remember(markdown) { MessageCollapse.evaluate(markdown) }
     val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
     val topPad = if (chained) 2.dp else 6.dp
     val bubbleShape = when {
@@ -809,7 +816,14 @@ internal fun MessageBubble(
                     fromUser -> Modifier.padding(start = 44.dp)
                     else -> Modifier.padding(end = 16.dp)
                 }
-                ).combinedClickable(onClick = {}, onLongClick = { if (!LinkLongPress.recent()) onLongPress() }),
+                ).combinedClickable(
+                    onClick = {
+                        if (!expanded && onToggleCollapse != null && collapseEval.collapsible) {
+                            onToggleCollapse()
+                        }
+                    },
+                    onLongClick = { if (!LinkLongPress.recent()) onLongPress() },
+                ),
         ) {
             Column(
                 modifier = if (flat) {
@@ -821,7 +835,23 @@ internal fun MessageBubble(
                 if (flat && fromUser && !chained) {
                     Text(tr("你", "You"), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                 }
-                MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+                if (onToggleCollapse != null) {
+                    CollapsibleMessageBody(
+                        markdown = markdown,
+                        expanded = expanded,
+                        onToggle = onToggleCollapse,
+                        onCopyBlock = onCopyBlock,
+                        onOpenLink = onOpenLink,
+                        collapse = collapseEval,
+                        buttonColor = if (fromUser && !flat) {
+                            MaterialTheme.colorScheme.onPrimaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                    )
+                } else {
+                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+                }
             }
         }
         if (viaText != null) {

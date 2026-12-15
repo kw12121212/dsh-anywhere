@@ -30,7 +30,7 @@ type ReconcileAction struct {
 
 // appPathPrefixes 是正向 app 路径要求（终审阻塞 1）：③级命中提交必须触及至少一个。
 // 正向要求天然排除 .strict-spec-driven/、tools/、docs/、*.md 与升版提交。
-var appPathPrefixes = []string{"android/", "macos/", "windows/", "src/"}
+var appPathPrefixes = []string{"android/", "src/"}
 
 // reconcileState 对账：遍历 state 分支记录做末端提交三级解析，判定已合入并写回
 // state；同时输出已放弃分支集合（refs 不在且三级均未判出已合入，含 branch_tip 为空、
@@ -137,7 +137,7 @@ func tipHasNewEvidence(repo, tip string, rec *BranchRecord, created time.Time) b
 // 的提交——时间下界用提交时间 %ct（晚于 rec.CreatedAt；rebase 只会把提交时间往后推、
 // 方向安全，作者时间可被改早不采用）、按 --reverse --topo-order 拓扑序取最早一条
 // （不按时间戳排：时间戳并列或乱序时拓扑序的「最早」语义仍确定）、正向 app 路径要求
-// （diff-tree -m --first-parent 列文件须触及 android/macos/windows/src 之一）、
+// （diff-tree -m --first-parent 列文件须触及 android/src 之一）、
 // 排除 revert 提交、不设裸短号兜底（防归档/文档提交误配）。
 func findLogCommit(repo, issueID string, created time.Time) (string, time.Time, string, bool) {
 	if len(issueID) < 8 || created.IsZero() {

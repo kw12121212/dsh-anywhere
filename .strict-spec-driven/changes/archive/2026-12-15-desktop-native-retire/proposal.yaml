@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: desktop-native-retire
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 退役旧 Windows 与 macOS 原生桌面端：删除 windows/ 与 macos/ 两套原生工程及六个原生打包发布脚本与其测试；工作流只保留 Electron 三平台 job 与五件产物；发版步骤机去掉 sync-windows 与 sync-macos；回归命令与 AGENTS.md 去掉 swift test 与 dotnet test；经 strict delta 退役原生客户端的规格与技术标准、经 scene-edit --delete 逐个删除 27 个原生场景，并把 app-identity 与 android-dsbot 两处规格漂移按老板拍板一并处置；全仓无残留引用；修正 release-tag-guard rationale 的既有漂移。
+  why:
+    - 这是里程碑 electron-unified-desktop 的最后一步（老板 2026-12-14 拍板：三平台 Electron 双模式桌面稳定交付后彻底清除旧原生桌面，回到单一架构）。双架构并存带来两套工程、两份安装包、两段同步与两条回归链的维护负担；前置变更 electron-cross-platform-packaging 已归档，三平台 Electron 构建经 GitHub Actions 验证通过后才能删除原生端，否则三平台发版断档。
+scope:
+  in:
+    - 删除 windows/（157 个受跟踪文件）与 macos/（165 个）两个目录；删除 scripts 下 windows-installer、windows-package、windows-release、macos-package、macos-release、macos-l10n-check 六个脚本及其测试；package.json 去掉 dist:mac 与 dist:win-installer。
+    - package.yml 删除 package-windows-installer 与 package-macos-native 两个 job 及并行期注释；release.yml 的校验清单由九文件改为 Electron 五件，发布说明去掉原生安装包相关段落。
+    - scripts/release.mts：步骤机由十三步收为十一步（去掉 sync-windows 与 sync-macos），expectedAssets 与 verifyCross 只含 Android 与 Electron 五件，checkVersionA 不再校验 windows 与 macos（老板 2026-12-15 拍板：遗留旧键按遗留跳过，不校验也不报错），头注释与 writePlan 同步；release.test.mts 与 workflows.test.mts 同步重写相关用例，只锁 Electron 产物。
+    - config.yaml 的回归命令经 config-edit 去掉 swift test 与 dotnet test；AGENTS.md 的技术栈段落、常用命令与回归命令副本同步。
+    - 把原生源文件当基线来源读取的两处联动一并修正：scripts/dsbot-baseline-consistency.test.mts 与 tools/diagfix/versioncheck.go（及其测试）去掉 macos/Core 与 windows/Core 两个来源；tools/diagfix/report.go 的 needs_device_verification 热路径去掉 macos/App 与 windows/App。
+    - 经 strict delta 退役：specs/windows-app.yaml 的 49 条需求与 specs/macos-app.yaml 的 42 条需求全部 REMOVED；tech/windows-client.yaml 的 12 条规则与 tech/macos-client.yaml 的 14 条规则全部 REMOVED；scenes/windows 下 24 个与 scenes/macos 下 3 个共 27 个场景经 strict-spec-cli scene-edit --delete 逐个删除（归档不会自动删场景）。提及原生客户端的条目作 MODIFIED：tech 的 packaging 七条（installer-filename-scheme、workflow-structure-assertion-tests、package-version-single-source、pixel-office-release-pipeline、release-tag-guard、release-single-entry、office-release-sync）、diagnostics 的 diagnostics-endpoint-user-configured、design-tokens 的 design-tokens-single-source、state-persistence 的 local-search-folded-column、ci-regression 的 pixel-validations-in-regression，与 specs/diagnostics-reporting.yaml 的五条（endpoint-config-desktop、crash-persist-next-launch、error-state-capture、send-path-and-queue、report-content-redaction，原生 Windows 场景换成对应的 Electron 场景）、specs/pixel-office.yaml 的 pixel-office-entry-toggle。只在原生端存在时成立的条目 REMOVE：packaging 的 macos-native-artifacts、windows-native-installer、windows-self-update-and-sync，diagnostics 的 diag-sanitize-secret-fields，state-persistence 的 cross-client-config-migration-readonly。scenes/electron 的 electron-office-artifacts-release-and-update 三个步骤 MODIFIED（发布只发 Electron 五件）。按老板 2026-12-15 拍板一并经 delta 处置两处规格漂移：specs/app-identity.yaml 三条 MUST 改写为 Electron 身份（显示名称 DSH Office、包标识 work.keepwriting.dsh-office、可执行名 dsh-office、版权 © 2026 Keepwriting，四个打包身份场景按 Electron 三平台安装包元数据与 Linux 桌面条目描述），specs/android-dsbot.yaml 的 new-messages-jump 最小退役式改写（只删不增，删去原生桌面离底阈值两句与场景 macos-threshold-follows-web）。修正 tech/packaging.yaml 中 release-tag-guard rationale 的既有漂移。electron-builder.yml 的过时头注释作为 L0 另行更正，不在本条范围。
+    - 文档与注释：README.md 去掉原生安装包说明与迁移段落并提示老用户改用 dsh-office_；.gitignore 去掉 macOS 原生工程段；src/main/app-menu.ts、scripts/dist.mts、scripts/office-release.mts 的过时注释更正；实施后复查补入（t11）：tools/diagfix/RUNBOOK.md 运维核对单的四端/三端表述改为两端并删去原生客户端两行、scripts/release.test.mts 里已删 job 的夹具名改为现行矩阵 job 名、src/main/office-dist.ts 与其测试的「原生三端」措辞、README 首段的过时表述。
+    - 新增进完整回归的残留引用守卫 scripts/native-retirement.mts 与其测试（八类模式、按类白名单；android/ 与守卫测试自身放行，diagserve 白名单与带原生资产名的测试夹具只放行遗留资产名）；连带清理守卫查出的盘点漏项：scripts/pixel-tokens.mts 的源码根与扩展名清单去掉 macos、windows 与 .swift、.cs、.xaml 并把测试夹具改到 Android 路径；tools/diagfix/reconcile.go 的 appPathPrefixes 去掉 macos/ 与 windows/；.gitignore 同时去掉 Windows 原生工程段；docs/pixel-office-design.md 第 364 行对 windows/Core 与 macos/Core 的叙述更正。
+  out:
+    - 不动 android/；不改 Electron 双模式（经典版与像素游戏版）功能、electron-builder.yml 与像素办公室；不改 DS-Bot 服务端协议。
+    - 不删除已分发到自托管更新源的原生安装包文件（真实数据，任何任务都不得读写）；不卸载本机 Swift 与 .NET 工具链。
+    - lessons 与 roadmap 历史归档里对原生客户端的叙述保留为历史记录，不在本条清理。
+unchanged_behavior:
+  - Electron 三平台 dsh-office_* 打包，以及发版入口的预检、升版、完整回归、合 main、打 tag、推送、等 Release、同步、交叉校验流程不变（只少两个原生同步步骤）。
+  - Android 的构建、签名、发布与自托管同步不变；像素办公室与经典版的运行行为不变。
+roadmap:
+  milestone: electron-unified-desktop
+  planned_change: desktop-native-retire

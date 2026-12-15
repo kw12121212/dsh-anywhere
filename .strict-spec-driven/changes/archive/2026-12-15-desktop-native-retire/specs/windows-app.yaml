@@ -1,0 +1,107 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: windows-app
+operations:
+  ADDED: {}
+  MODIFIED: {}
+  REMOVED:
+    session-establish-and-persist:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    origin-scoped-transport-and-headers:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    session-expired-reauth:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    connection-error-page:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    forbidden-host-hint:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    feed-status-and-lifecycle:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    version-banner:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    first-run-setup-and-live-validation:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    in-app-settings-page:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    electron-config-readonly-migration:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-three-column-shell:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-commands-and-shortcuts:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-window-state-memory:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-single-instance:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-team-sidebar-and-read-state:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-sidebar-search-and-needs-you:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-in-app-notice-banner:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-bot-chat-render-and-stream:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-bot-chat-outbox-retry:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-bot-chat-controls-and-cache:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-attachments-upload-and-send:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-files-download-and-reader:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-pending-dock-and-cards:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-native-charts-and-sandbox-html:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-group-chat-collaboration:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-chat-status-bars:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-side-chat-and-btw:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-bot-and-group-management:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-agents-management:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-avatars-and-folders:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-bot-browser-viewer:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-im-schedules-and-usage:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-memory-management:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-models-providers-043:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-capabilities-management:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-prefs-sections-and-appearance:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-secrets-connectors-mail:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-system-about-page:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-self-update:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-design-tokens-and-team-palette:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-fluent-shell-experience:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-chat-composer-polish:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-commands-a11y-and-l10n:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-offline-viewing:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-offline-auto-reconnect:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-offline-send-queue:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-offline-media-cache:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-offline-cache-management:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。
+    windows-offline-search:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役（里程碑 electron-unified-desktop 最后一步）：windows/ 工程与其打包发布链已删除，需求不再有承载对象；桌面能力由 Electron 双模式桌面承担。

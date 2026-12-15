@@ -128,6 +128,99 @@ func TestUpdatesWhitelistAndIsolation(t *testing.T) {
 	}
 }
 
+// TestUpdatesOfficeAssetWhitelist 覆盖 Electron 三平台 dsh-office_ 五类安装包（含 .sha256 sidecar）
+// 经自托管更新源 GET/HEAD 均 200 且内容与磁盘一致；旧前缀、非五类后缀、非法版本与嵌套路径均 404；
+// 原生 dsh-anywhere_ 白名单照旧 200。
+func TestUpdatesOfficeAssetWhitelist(t *testing.T) {
+	files := map[string]string{
+		"latest.json":                                     `{"version_name":"1.18.1","version_code":11801}`,
+		"dsh-office_1.18.1_windows_amd64_setup.exe":       "OFFICE-SETUP-EXE-PAYLOAD",
+		"dsh-office_1.18.1_windows_amd64_setup.exe.sha256": strings.Repeat("d", 64) + "  ./dsh-office_1.18.1_windows_amd64_setup.exe\n",
+		"dsh-office_1.18.1_macos_universal.dmg":           "OFFICE-MACOS-DMG-PAYLOAD",
+		"dsh-office_1.18.1_macos_universal.zip":           "OFFICE-MACOS-ZIP-PAYLOAD",
+		"dsh-office_1.18.1_linux_amd64.AppImage":          "OFFICE-LINUX-APPIMAGE-PAYLOAD",
+		"dsh-office_1.18.1_linux_amd64.deb":               "OFFICE-LINUX-DEB-PAYLOAD",
+		// 磁盘上存在的反例：必须 404
+		"dsh-office_1.18.1_linux_amd64.rpm":               "rpm-must-not-serve",
+		"dsh-office_1.18.1_windows_amd64_installer.exe":   "old-suffix-must-not-serve",
+		"dsh-office_1.18.1_macos_universal.pkg":           "pkg-must-not-serve",
+		"dsh-office_x.y.z_linux_amd64.deb":               "bad-version-must-not-serve",
+		"nested/dsh-office_1.18.1_linux_amd64.deb":        "nested-office-deb",
+		// 原生产物照旧
+		"dsh-anywhere_1.18.1_windows_amd64_installer.exe":  "NATIVE-INSTALLER-PAYLOAD",
+	}
+	srv, _ := newTestUpdatesServer(t, files)
+
+	officeAllowed := []string{
+		"dsh-office_1.18.1_windows_amd64_setup.exe",
+		"dsh-office_1.18.1_windows_amd64_setup.exe.sha256",
+		"dsh-office_1.18.1_macos_universal.dmg",
+		"dsh-office_1.18.1_macos_universal.zip",
+		"dsh-office_1.18.1_linux_amd64.AppImage",
+		"dsh-office_1.18.1_linux_amd64.deb",
+		// 原生白名单仍 200
+		"dsh-anywhere_1.18.1_windows_amd64_installer.exe",
+	}
+	for _, name := range officeAllowed {
+		t.Run("GET_"+name, func(t *testing.T) {
+			resp, err := http.Get(srv.URL + "/dsh-updates/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("GET /dsh-updates/%s 应返回 200，实际 %d", name, resp.StatusCode)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if string(body) != files[name] {
+				t.Errorf("GET /dsh-updates/%s 内容不一致: got=%q want=%q", name, string(body), files[name])
+			}
+		})
+		t.Run("HEAD_"+name, func(t *testing.T) {
+			resp, err := http.Head(srv.URL + "/dsh-updates/" + name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				t.Fatalf("HEAD /dsh-updates/%s 应返回 200，实际 %d", name, resp.StatusCode)
+			}
+			body, _ := io.ReadAll(resp.Body)
+			if len(body) != 0 {
+				t.Errorf("HEAD 响应体应为空，实际 %d 字节", len(body))
+			}
+		})
+	}
+
+	blocked := []string{
+		"/dsh-updates/dsh-office_1.18.1_linux_amd64.rpm",
+		"/dsh-updates/dsh-office_1.18.1_windows_amd64_installer.exe",
+		"/dsh-updates/dsh-office_1.18.1_macos_universal.pkg",
+		"/dsh-updates/dsh-office_x.y.z_linux_amd64.deb",
+		"/dsh-updates/nested/dsh-office_1.18.1_linux_amd64.deb",
+		"/dsh-updates/dsh-office_1.18.1_linux_amd64.deb.part",
+		"/dsh-updates/dsh-office_1.18.1_linux_amd64.AppImage.exe",
+	}
+	for _, path := range blocked {
+		t.Run("404_"+path, func(t *testing.T) {
+			resp, err := http.Get(srv.URL + path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer resp.Body.Close()
+			body, _ := io.ReadAll(resp.Body)
+			if resp.StatusCode != http.StatusNotFound {
+				t.Errorf("GET %s 应返回 404，实际 %d（body=%q）", path, resp.StatusCode, string(body))
+			}
+			for _, leak := range []string{"must-not-serve", "nested-office-deb"} {
+				if strings.Contains(string(body), leak) {
+					t.Errorf("404 响应不得泄漏磁盘内容: %q", string(body))
+				}
+			}
+		})
+	}
+}
+
 // TestUpdatesRangeAndConditional 覆盖 range-partial-content-206 与 If-Modified-Since 304。
 func TestUpdatesRangeAndConditional(t *testing.T) {
 	payload := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"

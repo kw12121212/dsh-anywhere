@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED: {}
+  MODIFIED:
+    pixel-office-entry-toggle:
+      strength: MUST
+      statement: 像素办公室的入口按产品区分：Electron 桌面端（DSH Office）同时提供像素办公室与经典版双界面，默认启动进入像素办公室，用户可经独立设置窗口的界面模式开关或顶栏视图菜单（含 CmdOrCtrl+Shift+O）一键双向切换并跨重启持久化；切换复用既有 persist:dsh 会话分区不重登录，不丢失 config.json 与离线队列，像素页继续保持 app://local 与封闭 19 键 preload 隔离不退化；Android 由设置开关在像素办公室与经典界面间切换并保持会话。
+      scenarios:
+        electron-default-and-switch:
+          - GIVEN: Electron 桌面端已保存可达 harness 地址并在像素办公室在线，且存在待发离线队列或已建立会话
+          - WHEN: 用户经顶栏视图菜单或设置窗口切到经典版，随后切回像素办公室
+          - THEN: 启动默认进像素办公室；切经典免重登录进入远程网页；切回像素免重登录恢复在线，config.json 与离线队列完整保留，像素页暴露面保持 19 键不变
+        toggle-on:
+          - GIVEN: Android 客户端在线连接并显示经典界面
+          - WHEN: 用户在设置里打开像素办公室开关
+          - THEN: 主界面切换为像素办公室，连接保持，不出现重连提示或空白画面
+        toggle-off:
+          - GIVEN: Android 客户端正在显示像素办公室
+          - WHEN: 用户在设置里关闭像素办公室开关
+          - THEN: 回到经典界面，连接保持
+  REMOVED: {}

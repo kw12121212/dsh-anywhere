@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-long-message-collapse
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 在 Android APK 聊天流（私聊 BotChatPage 与群聊 RoomChatPage，像素办公室 PixelBotChatView/PixelRoomChatView 复用同一套页面同步生效）中，对超长内容消息实现默认折叠、点击展开与再点收起：字符数 > 400 或换行数 > 8 行触发默认折叠，折叠态显示前 6 行/约 240 字安全预览与「展开全文」按钮，点击完整展开并显示「收起」；适用于 Bot 与用户的长文本/Markdown（含代码块与表格），系统事件行、审批/视图卡片与流式输出中的当前回复不折叠；展开状态仅内存态（切出重进或重启恢复默认折叠）；折叠策略与状态管理下沉 android/core 纯 JVM 模块并配 JUnit 单测；补齐中英双语 i18n、>=48dp 热区与读屏无障碍标签，完成 WSL 原生 assembleDebug 与真机 427076ea 取证。
+  why:
+    - Android 手机窄屏下长消息全量铺开会占满多屏、干扰对话浏览；通过默认折叠、点击按需展开可显著提升经典与像素两套聊天的阅读清晰度，同时严格隔离桌面端零改动。
+scope:
+  in:
+    - 新增 android/core/src/main/kotlin/work/keepwriting/core/MessageCollapse.kt 与 MessageCollapseTest.kt（零 android.* 依赖，纯 JVM 策略与内存展开态）
+    - 新增 android/app/src/main/kotlin/work/keepwriting/dshanywhere/CollapsibleMessage.kt 共享可组合组件（双语文案、>=48dp 点击热区、读屏 contentDescription/stateDescription、无 Color(0x) 与 sp 字面量）
+    - 更新 BotChatPage.kt 与 RoomChatPage.kt 接入页面级 remember(botId/roomId) 内存展开态与 CollapsibleMessageBody（PixelBotChatView/PixelRoomChatView 复用同步生效；StreamingBubble 与系统行/工具卡/卡片/服务端阅读全文入口保持原行为）
+    - 新增 delta-scene（android-long-message-collapse）与 delta-spec（android-dsbot ADDED android-long-message-collapse）
+    - WSL 原生 assembleDebug 与真机 427076ea 折叠/展开/收起/流式不折叠/像素同步五图取证（合成数据零敏感信息、递归脱敏 0 命中）及完整项目回归
+  out:
+    - 绝不改动桌面端（src/、e2e/、windows/、macos/ 强制零改动）与 electron-unified-desktop 里程碑
+    - 不改动 DS-Bot 服务端协议、消息分页逻辑与 Room/SharedPreferences 离线持久化结构
+    - 不提交 APK/AAR/截图二进制产物入库
+unchanged_behavior:
+  - 短消息（<=400 字且 <=8 行）、系统事件行、工具调用卡、审批/视图交互卡片、附件条目与正在流式输出的 StreamingBubble 渲染与交互完全不变
+  - 长按气泡菜单（复制整条/选择文字）、链接点击/长按打开方式、群聊服务端 wholeFileJson 阅读全文按钮与反向滚动锚点行为不变
+  - 桌面端（src/、e2e/、windows/、macos/）与 android/core 既有全部单测行为不变
+roadmap:
+  milestone: android-chat-long-message-collapse
+  planned_change: android-long-message-collapse

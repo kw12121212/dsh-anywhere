@@ -1,5 +1,6 @@
-// 打包入口（npm run dist / dist:linux；Windows 由原生安装器 scripts/windows-installer.mts
-// 承接（windows-release-switch），macOS 由原生工程 scripts/macos-package.mts 承接）。
+// 打包入口（npm run dist / dist:linux / dist:win / dist:mac:electron）：三平台均经本入口，
+// 参数 --linux、--win、--mac 透传给 electron-builder；并行期原生入口
+// 已随 desktop-native-retire 退役，桌面端只剩 Electron 三平台。
 // 版本号单一来源（技术标准 packaging/package-version-single-source）：package.json
 // 的 version 字段。同一 VERSION 经 electron-vite 构建配置的 __APP_VERSION__ define
 // 注入关于页（两者都读同一 package.json），再经 extraMetadata.version 注入

@@ -27,9 +27,9 @@ export const CHARACTER_KEYS = ['skin', 'hair', 'status'] as const
 export const PIXEL_COLOR_PATTERN = /^#[0-9a-f]{6}$/
 /** 源码扫描用的色值字面量（大小写不敏感匹配，再与令牌集合比较）。 */
 export const SOURCE_COLOR_PATTERN = /#[0-9a-fA-F]{6}\b/g
-/** 只扫描三端源码树，且只扫描路径含 pixel 的源文件。 */
-export const PIXEL_SOURCE_ROOTS = ['android', 'macos', 'windows'] as const
-export const PIXEL_SOURCE_EXTENSIONS = ['.kt', '.kts', '.swift', '.cs', '.xaml'] as const
+/** 只扫描 Android 源码树，且只扫描路径含 pixel 的源文件（桌面端已统一为 Electron，令牌经 CSS 变量消费，不走本扫描）。 */
+export const PIXEL_SOURCE_ROOTS = ['android'] as const
+export const PIXEL_SOURCE_EXTENSIONS = ['.kt', '.kts'] as const
 export const SKIPPED_DIRS = ['node_modules', 'build', 'bin', 'obj', '.gradle', 'out', '.git'] as const
 
 function isRecord(value: unknown): value is Record<string, unknown> {

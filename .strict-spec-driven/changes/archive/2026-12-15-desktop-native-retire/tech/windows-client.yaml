@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: windows-client
+operations:
+  ADDED: {}
+  MODIFIED: {}
+  REMOVED:
+    windows-project-layout:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    pure-logic-in-windows-core:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    windows-core-tests-in-regression:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    windows-app-build-and-ci:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    windows-core-xunit-and-newline-hygiene:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    windows-app-network-and-storage-boundary:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    windows-native-vector-charts:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    windows-manage-optimistic-writes:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    windows-app-adapter-linked-source-tests:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    source-pinned-app-wiring:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    winui-widget-rules:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。
+    app-no-same-name-action-funcbool-overload:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、dotnet 工具链步骤与原生工作流 job 已删除，规则不再有约束对象。

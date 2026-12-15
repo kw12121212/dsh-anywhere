@@ -1,0 +1,19 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-scene-alive
+  milestone: android-pixel-parity
+status: planned
+summary: 对齐 Electron 游戏化一：Android 像素场景的家具、常驻动画时钟、镜头、气泡、场景可点、像素字体与外壳皮肤、音效
+details: 以 Electron 里程碑 electron-office-scene-alive 归档后的行为基线为准，逐项对齐到 Android。现状与落点：① 家具——PixelBitmapRenderer 的 drawPixelFloorScene 与 drawPixelRoomScene 已画工位桌、显示器、白板、绿植、沙发五种，按 Electron 的摆放规则补齐其余家具并统一两端的摆放（摆放规则要在两端一致，否则画面分叉）；② 动画时钟——PixelWalkController 只在有人走动时每 220 毫秒推进一拍，小人固定朝下、只在走路时上下交替 1 像素；改为页面可见时常驻低频节拍，按状态轮播 frames.json 的待机、工作、举手帧，朝向随移动方向变化，完成打勾按时消失；应用进入后台（ON_PAUSE 与 ON_STOP）时停止，系统动画时长为 0 时不启动时钟并以静态帧呈现；③ 镜头——场景现在按固定倍率绘制（总览与楼层 2 倍，房间内部 2 倍、宽屏分栏时 1 倍），补上取景居中、点房间推近、返回拉远、拖拽平移与整数倍缩放（输入模型按里程碑 intake android-input-model 的已拍板结论：点按、拖拽平移、双指缩放，不提供虚拟方向键）；④ 气泡——PixelActorState.bubbleText 存了 lastSummary 的前 36 个字符但没有地方绘制，改为按 Electron 归档后的数据口径在房间内部画说话气泡与名字标签，楼层视图不出气泡；⑤ 场景可点——房间内部现在是画布下方的白板、便签墙、目标条、成员名牌四个按钮，改为画在场景里的热区并满足 a11y-baseline（触控区不小于 48dp、带双语 contentDescription），下方的四个按钮是否保留由提案定；⑥ 像素字体与外壳皮肤——文字现在用 MaterialTheme 字体与默认组件，按里程碑 intake android-pixel-font 的已拍板结论内置与 Electron 同一款 Fusion Pixel 像素字体（只在像素界面使用，许可证文件随字体入库，字号取 12 的整数倍并按设备密度换算，APK 体积敏感时只打包 GB2312 子集，提案实测并记录 APK 体积增量）并做面板皮肤；⑦ 音效——现在只有发送成功、回答成功、出错三种（core 的 PixelSoundSynth，app 的 PixelSoundPlayer 经 AudioTrack 播放并带触感反馈），按 Electron 重做后的音效表补齐脚步、进入房间等音效，静音沿用 PhonePrefsStore.pixelSoundMuted。新增的状态文案中英双语。验收：core 侧可纯算的部分（帧序号、镜头取景等）有 JUnit 测试；真机逐项与 Electron 归档时的证据截图对照。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：热区带双语 contentDescription 且触控区不小于 48dp，房间列表与成员列表仍可完成同样的导航（a11y-baseline），减少动态效果下动画全部停止；English 模式无未本地化中文。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on:
+  - electron-office-scene-furniture
+  - electron-office-animation-clock
+  - electron-office-camera
+  - electron-office-speech-bubbles
+  - electron-office-scene-hit-targets
+  - electron-office-pixel-font
+  - electron-office-hud-skin
+  - electron-office-sound-engine

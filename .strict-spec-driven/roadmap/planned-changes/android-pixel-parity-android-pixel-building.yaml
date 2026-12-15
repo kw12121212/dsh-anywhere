@@ -1,0 +1,16 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-building
+  milestone: android-pixel-parity
+status: planned
+summary: 对齐 Electron 游戏化二：Android 的整幢大楼总览、场景占满主区域与可收起的对话窗、信息进场景、轻量昼夜
+details: 以 Electron 里程碑 electron-office-building 归档后的行为基线与它为 pixel-office 立的同一组规格 delta 为准。现状与落点：① 楼体总览——PixelOverviewView 现在是 160dp 的像素缩略图加每层一张 Material 卡片（楼层名、房间数、未读数、进入楼层按钮，房间格显示群名、成员数与待处理角标，超过 12 间横向滚动），改为整幢大楼的剖面画在 Canvas 上：分组是上下叠放的楼层，开放工位区是大堂层，每层一行房间格，有 Bot 在工作的房间窗户亮灯；房间列表保留为读屏等价入口；② 场景占满主区域与对话窗——PixelRoomView 现在是 188dp（宽屏分栏 72dp）的画布加群聊，窄屏靠「看板对象／群聊」按钮切换，宽屏（PixelRoomLayoutMode.WIDE_SPLIT）左右分栏；改为场景占满主区域、聊天是可收起的游戏式对话窗，默认展开并按房间记住收起状态，竖屏、横屏与宽屏分栏各给一套布局；③ 信息进场景——房间里的白板显示任务卡、便签墙显示待办、目标条显示阶段进度、显示器显示正在使用的工具，数据与对应面板一致；楼层视图与总览仍然不显示任务进度；④ 轻量昼夜——窗户、显示器灯光与楼外天空条按本机时段在三档预设间切换，色值只用 tokens.pixel 里 Electron 已登记的灯光色值，并同步 Android core 的 DesignTokens.kt 镜像常量（lesson tokens-pixel-core-android-core-06294d）。像素办公室与经典界面共享同一会话、控制器与 core，改动只落在视图层（shared-core-view-layer-only）。验收：core 侧可纯算的部分（楼体排布、灯光档位）有 JUnit 测试；真机在竖屏与横屏下逐项与 Electron 归档时的证据截图对照。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：对话窗的收起与展开按钮触控区不小于 48dp 并带双语 contentDescription，楼体热区与房间列表都能进入任意房间（a11y-baseline），减少动态效果下昼夜只切换不渐变；English 模式无未本地化中文。与 Android 经典界面 MUST 冲突的条目在 docs/pixel-office-must-disposition.md 标记并经原规格的 delta 登记。
+depends_on:
+  - android-pixel-scene-alive
+  - electron-office-building-overview
+  - electron-office-fullscreen-scene
+  - electron-office-inworld-info
+  - electron-office-daylight

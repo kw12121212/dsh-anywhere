@@ -28,17 +28,7 @@ android/tstunnel/.gobin/
 # 模拟器/真机验收截图等本机证据（android-build-outside-gate：设备验收在回归之外）
 android/evidence/
 
-# macOS 原生工程（macos/，SwiftPM 构建与 Xcode 本地数据不入库）
-macos/**/.build/
-macos/**/.swiftpm/
-macos/**/xcuserdata/
 .DS_Store
-
-# Windows 原生工程（windows/，.NET 构建输出、IDE 缓存与本地验收证据不入库）
-windows/**/bin/
-windows/**/obj/
-windows/**/.vs/
-windows/evidence/
 
 # Go CLI 工具（tools/<name>/）：本地构建产物不入库，正式安装走 ~/.local/bin/<name>
 tools/diagfix/diagfix

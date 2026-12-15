@@ -1,0 +1,51 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-long-message-collapse
+scene:
+  title: Android 聊天长内容消息默认折叠、点击展开与收起
+  area: android
+  actors:
+    - name: 用户
+      role: 在 Android 手机端经典或像素办公室聊天中浏览长短消息，按需展开与收起超长消息
+    - name: Android 客户端
+      role: 按核心折叠策略对超长文本/Markdown 消息默认折叠并在当前会话内存内切换展开/收起，保障窄屏可读与无障碍
+  preconditions:
+    - Android 客户端已连接远端并进入私聊或群聊页面（经典界面或像素办公室界面）
+operations:
+  ADDED:
+    exception_flows:
+      non-collapsible-items:
+        trigger: 消息为短消息（<=400 字且 <=8 行）、系统事件行、工具调用卡、审批/视图卡片，或 Bot 正在流式输出中的当前回复
+        steps:
+          render-uncollapsed:
+            action: 直接完整渲染，不触发默认折叠、不显示展开/收起按钮，避免流式输出中途布局跳动
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: android-long-message-collapse
+    main_flow:
+      default-collapse-long-messages:
+        action: 聊天流加载含超长文本或长 Markdown（含代码块、表格，字符数 > 400 或行数 > 8）的 Bot 与用户消息时，默认折叠显示前 6 行/约 240 字预览及「展开全文」按钮（>=48dp 热区、双语无障碍标签）
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: android-long-message-collapse
+      tap-expand-and-collapse:
+        action: 用户点击「展开全文」（或折叠态气泡）后立即展示完整消息内容并切换为「收起」按钮；再次点击「收起」恢复折叠态；当前会话内滚动不丢失已展开状态
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: android-long-message-collapse
+      pixel-office-chat-parity:
+        action: 用户在像素办公室进入同一私聊或群聊时，复用同一气泡组件与折叠策略，超长消息同样默认折叠并支持点击展开与收起
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: android-long-message-collapse
+          - spec_id: pixel-office
+            requirement_id: pixel-office-chat-parity
+      session-reset-memory-only:
+        action: 用户切出该聊天重新进入或重启 App 后，先前展开的长消息恢复默认折叠，不写入本地持久化存储
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: android-long-message-collapse
+  MODIFIED: {}
+  REMOVED: {}

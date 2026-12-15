@@ -1,0 +1,67 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: diagfix-locate-precheck
+approach:
+  - |
+    可定位性预检做成 triage.go 里 selectIssue 之外的独立函数 precheckLocatability(repo, clusters, triaged, st, rules, now)（返回 eligible、rejected 两个计数），由 runRound 在 selectIssue 之前调用：对每个 ClassDefect 且通过状态闸门的簇调用 locateClusterFn(repo, c)——locate.go 新增包级注入点 var locateClusterFn = locateCluster，预检、runRound 的正式定位、generateReport 的定位三处统一经它调用。返回 ≥1 条 Location 即可定位，照常进入排序；返回 0 条即在 TriageInfo 打 Unlocatable=true（json 键 unlocatable），selectIssue 的候选收集处新增「info.Unlocatable 为真即跳过」——selectIssue 签名不变，既有 20 处调用点零改动。状态闸门从 selectIssue 抽成 selectable(cs, rules, now)、冷却判定抽成 inCooldown(cs, rules, now)，两处共用同一实现。locateCluster 就是正式定位的同一函数：括号内文件名在所有含 /src/ 的仓库路径里按字典序取最小者（findRepoSource），行号须大于 0 且不超过文件总行数。repo 为空串时 precheckLocatability 直接返回 (0,0) 跳过磁盘预检（无仓库的纯配额/排序/冷却单测因此行为不变）；runRound（含 dry-run）恒传 opts.Repo。
+  - |
+    not-attempted 的写入收口：updateClusterStates 的保留分支（e.Triage.Class 为 ClassDefect 且 e.NotAttempted 且 cs.LastVerdict 为 not-attempted 且 e.Verdict 不为 suggest-merge）改为额外要求「本轮确实选中了该簇」（ReportEntry.Selected，由 generateReport 按 sel 写入）或「该簇正处于 not-attempted 的有效冷却期内」二者之一；后者由与 selectIssue 同口径的 inCooldown(cs, rules, now) 判定（VerdictAt 非空、LastStatus 非 recurring、可解析、距今小于 CooldownDays 天），为此 updateClusterStates 末尾增加 rules Rules 参数，8 处调用点机械补参（round.go 一处、cooldown_repro_test.go 六处、round_test.go 一处）。于是：第 0 天真选中且定位失败由 Selected 保留；第 1 到 6 天因冷却未选中由 inCooldown 保留且 VerdictAt 不漂移；冷却已届满（含 verdict_at 为 20 天前的脏值）或 verdict_at 为空却落选则不保留，被报告层真实结论（suggest-observe 加未选中理由）覆写。被预检剔除的簇同样不会命中保留分支。not-attempted 自此只有 round.go 定位失败分支一处生产写入。
+  - |
+    报告与出站：buildEntry 的 defect 分支首个判断 info.Unlocatable 为真时 verdict=suggest-observe、NotAttempted=true、NotAttemptedReason 为「未尝试：无可映射帧，不占名额（归一化应用帧无法映射到仓库内真实源文件，已跳过、不进入冷却）」，其后判断链不变；generateReport 对 Unlocatable 簇不再重复定位。Report 新增 NoLocatableDefect（json 键 no_locatable_defect），由 allDefectsUnlocatable(clusters, triaged, sel, st, rules, now) 计算，精确边界：sel 非空时恒为 false（被选中即证明存在通过预检的可定位候选）；sel 为空时，当日至少 1 条 defect 候选通过状态闸门进入预检（eligible 大于等于 1）且全部被预检剔除（eligible 等于 rejected）。sel 非空的守卫必须显式写出、不能靠事后重算 eligible：generateReport 运行时，选中且定位失败的簇已被 round.go 写成 not-attempted 且 verdict_at 为本轮时刻，selectable 对它变为 false、不再计入 eligible，若同时存在不可定位的兄弟簇就会误判为「全部不可定位」（架构师验收探针实证：selected 非空却标 true）。当日原本没有 defect 候选、或候选全在待审/观察中被闸门挡下时为 false，走原「无（无可流转候选或当日配额已满）」文案。为 true 时：renderReportMD 在「本轮选中」行后输出一行「今日无可定位缺陷：N 个缺陷候选均无可映射帧，未占用名额、未进入冷却」（N 为 Unlocatable 条目数），renderSummaryMD 在「本轮无流转。」后输出同一句，feishu-card「本轮流转」一节的 items 恰为这一句。全部不可定位时 selected 为空、不 bumpQuota、不 prepareWorktree；planJSON 同样带 no_locatable_defect 与每个缺陷候选行的 unlocatable，dry-run 零副作用不变。
+decisions:
+  precheck-same-function:
+    decision: 可定位性预检直接复用正式定位的 locateCluster，不另写一套轻量判定
+    rationale: 两套判定会出现「预检通过、正式定位失败」或反之的分叉，且需双倍维护；locateCluster 只读堆栈与文件行数，对个位数候选的代价可忽略（findRepoSource 的目录遍历是既有成本）
+  no-retry-loop:
+    decision: 不在一个 round 里对失败的候选连环重试，改为选择前一次性预检剔除
+    rationale: 保持「单次串行一个 issue」的既有不变式，避免引入多候选流转的状态复杂度；预检在排序前完成，被剔除者根本不参与名额竞争，等价于「不占名额」且无需循环
+  precheck-outside-selectissue:
+    decision: |
+      预检做成 runRound 调用的独立函数 precheckLocatability，结果打在 TriageInfo.Unlocatable 上；selectIssue 只新增一条「跳过 Unlocatable」的判断，签名不变；repo 为空即跳过预检
+    rationale: |
+      预审指出给 selectIssue 加 repo 参数会波及全包 21 处调用（triage_test.go 13 处、cooldown_repro_test.go 2 处等），这些无仓库单测构造的簇 StackTrace 全空，无条件磁盘预检会让它们全部返回 nil、15 条以上既有单测被打挂；独立函数加「repo 为空即跳过」让无仓库单测零改动、行为不变，而 runRound 恒传真实仓库路径，预检结果也能直接回传报告层与 dry-run
+  retain-requires-selected-or-active-cooldown:
+    decision: |
+      not-attempted 的保留条件为「本轮选中（entry.Selected）」或「处于有效冷却期（inCooldown）」二者之一；冷却判定与 selectIssue 跳过它的判据是同一个函数 inCooldown
+    rationale: |
+      预审指出只看「本轮选中」会在第 1 天把真冷却中的簇覆写成 suggest-observe，第 2 天它就不在 selectIssue 的 suggest-no-fix/not-attempted 跳过名单里被重选，7 天冷却形同虚设并直接打挂 cooldown_repro_test.go；而只看旧 state（原实现）又让 verdict_at 为 20 天前的脏值永久冷却。两个条件分别守住这两端，同一个函数保证状态层与选择层不会各算一套冷却
+  no-locatable-defect-boundary:
+    decision: |
+      Report.NoLocatableDefect 当且仅当「sel 为空，且进入预检的 defect 候选不少于 1 条并全部被预检剔除」；sel 非空恒为 false，守卫显式写在 allDefectsUnlocatable 开头
+    rationale: |
+      不写死边界就会把「今日没有 defect 候选」「候选全在待审/观察中被闸门挡下」与「有候选但全部不可定位」混为一谈，日报会对前两种情况谎称无可定位缺陷；sel 非空的显式守卫是验收探针补上的——generateReport 事后重算 eligible 时，选中且定位失败的簇已因 not-attempted 加本轮 verdict_at 被 selectable 排除，兄弟簇不可定位就会误判（探针实证 selected 非空却标 true，TestPrecheckNoLocatableFlagFalseWhenSelected 改动前红）
+  lifecycle-test-build-ignored-until-impl:
+    decision: |
+      验收 3（TestSelectedButLocateFailsStillNotAttempted）放在 locate_precheck_lifecycle_test.go，首行 build 约束 ignore，实施任务删除该行后生效；它不进改动前的红基线，牙齿由变异演练证明
+    rationale: |
+      验收 3 必须经注入点制造「预检通过、正式定位失败」的确定性时序，而注入点是实施才有的符号；放进红基线文件会让整包编译失败，把验收 1、2、0 的断言红全部变成 build failed。改动前红基线实跑已证明：带 ignore 约束时 go vet 通过、go list 的 TestGoFiles 不含该文件；它的牙齿由变异演练第 5、6 项（去掉冷却保留 / 去掉定位失败写入，必须红）证明，而非靠改动前的红
+  empty-verdict-at-not-attempted-cleared:
+    decision: |
+      verdict_at 为空且 last_verdict 为 not-attempted 的簇按「不在冷却」处理：本轮未选中即被报告层结论覆写（TestEmptyVerdictAtIsBackfilled 的断言仍成立）
+    rationale: |
+      空的 verdict_at 无法证明冷却起点，原实现把它兜底成当日，等于给一个无法核验的 not-attempted 续上 7 天冷却；新不变式是 not-attempted 只在「本轮刚被真实写入」或「可证明仍在冷却期内」时保留，其它情况一律以报告层结论为准
+  locate-fn-single-injection-point:
+    decision: |
+      locate.go 新增包级注入点 var locateClusterFn = locateCluster，预检、runRound 正式定位、generateReport 三处统一经它调用
+    rationale: |
+      验收 3 需要「同一簇第 1 次定位成功、第 2 次失败」的确定性时序；若三处调用有的走注入点有的不走，测试里报告层会渲染出与本轮事实矛盾的「已备分支」文案，state 与日报再次分叉；与既有 versionCheckReaders 同一风格
+alternatives:
+  - option: 选中后定位失败则继续尝试下一个候选
+    reason: 会让一个 round 内出现多次选中与状态写入，破坏「恰选 0 或 1」的串行不变式与配额计数语义；且失败簇仍会先被写入 not-attempted 再回退，冷却与日报口径都会变复杂
+  - option: 把不可定位的簇在排序中降权而非剔除
+    reason: 降权后若当日没有别的候选，它仍会被选中并写 not-attempted 进冷却，名额照样被占；剔除才能保证「不占名额、不进冷却」可判定
+  - option: |
+      给 selectIssue 增加 repo 参数并在候选收集处做预检（repo 为空时跳过）
+    reason: |
+      签名变更波及全包 21 处调用点；预检的 eligible/rejected 计数要回传给报告层与 dry-run 才能判定 NoLocatableDefect，selectIssue 的单个 Selection 返回值装不下，边界无处落地
+  - option: |
+      not-attempted 保留条件只看「本轮选中」（本变更第一版方案）
+    reason: |
+      第 0 天真定位失败后，第 1 到 6 天该簇因冷却被 selectIssue 跳过、entry.Selected 为假，会被覆写成 suggest-observe；第 2 天它就不在 suggest-no-fix/not-attempted 跳过名单里被重选，冷却形同虚设，并直接打挂 cooldown_repro_test.go 的多轮复现（预审第一轮阻塞项 1）
+risks:
+  - 预检对每个 defect 候选都做一次目录遍历，候选很多时变慢：现网 defect 候选个位数，且 findRepoSource 本就是每轮选中后必跑的路径；若未来候选激增再考虑缓存索引
+  - 预检与正式定位之间文件被删的残余窗口仍会写 not-attempted：这是预期保留的原语义，报告会如实写「定位失败」，由日报解释
+  - |
+    updateClusterStates 增加 rules 参数要改 8 处调用点，漏改会被 go build 与 go vet 当场拦下（编译错误而非静默错）；验收 3 走真实 runRound 并覆盖第 0 天写入、冷却期保留、届满清除三段，变异演练第 5、6、7 项分别对准这三段

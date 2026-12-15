@@ -20,6 +20,9 @@ func renderReportMD(rep *Report) string {
 	} else {
 		b.WriteString("- 本轮选中：无（无可流转候选或当日配额已满）\n")
 	}
+	if rep.NoLocatableDefect {
+		fmt.Fprintf(&b, "- %s\n", renderNoLocatableLine(rep))
+	}
 	b.WriteString("\n## 簇明细（按最近无新事件天数降权排序）\n\n")
 	for i, e := range rep.Entries {
 		fmt.Fprintf(&b, "### %d. %s\n\n", i+1, e.DiagID)
@@ -56,6 +59,8 @@ func renderReportMD(rep *Report) string {
 		}
 		b.WriteString("\n")
 	}
+	// 版本匹配检查节（diagfix-cooldown-version-check）：两端已测基线 vs 本机实际
+	b.WriteString(renderVersionMD(rep.VersionCheck))
 	// 状态对账节：零动作不渲染（reconcile-visible-in-report）；feishu-card 不动
 	if len(rep.Reconciled) > 0 {
 		b.WriteString("## 状态对账\n\n")
@@ -99,12 +104,18 @@ func renderSummaryMD(rep *Report) string {
 		fmt.Fprintf(&b, "本轮流转 issue %s（%s 级，分支 %s）。", rep.Selected.Issue, rep.Selected.Severity, rep.Selected.Branch)
 	} else {
 		b.WriteString("本轮无流转。")
+		if rep.NoLocatableDefect {
+			fmt.Fprintf(&b, "%s。", renderNoLocatableLine(rep))
+		}
 	}
 	if len(rep.PendingBranches) > 0 {
 		fmt.Fprintf(&b, "⚠ %d 条超期未批准分支待处置。", len(rep.PendingBranches))
 	}
 	if len(rep.Reconciled) > 0 {
 		fmt.Fprintf(&b, "状态对账 %d 条（已合入分支自动置已批准，簇固定观察）。", len(rep.Reconciled))
+	}
+	if line := renderVersionSummary(rep.VersionCheck); line != "" {
+		fmt.Fprintf(&b, "%s。", line)
 	}
 	b.WriteString("\n")
 	return b.String()
@@ -185,10 +196,15 @@ func renderFeishuCardJSON(rep *Report) string {
 			Items:   []string{RedactText(fmt.Sprintf("issue %s（%s 级）已备 worktree 与分支 %s，待按 RUNBOOK 修复", rep.Selected.Issue, rep.Selected.Severity, rep.Selected.Branch))},
 		})
 	} else {
+		flow := "无（无可流转候选或当日配额已满）"
+		if rep.NoLocatableDefect {
+			// 全部不可定位：「本轮流转」一节恰为固定文案（无原始诊断数据）
+			flow = renderNoLocatableLine(rep)
+		}
 		card.Sections = append(card.Sections, cardSection{
 			Type:    "text",
 			Heading: "本轮流转",
-			Items:   []string{"无（无可流转候选或当日配额已满）"},
+			Items:   []string{flow},
 		})
 	}
 	if len(fixable) > 0 {
@@ -214,6 +230,9 @@ func renderFeishuCardJSON(rep *Report) string {
 		}
 		card.Sections = append(card.Sections, cardSection{Type: "list", Heading: "候选与观察（为什么不修见条目）", Items: redacted})
 	}
+	if sec := renderVersionCardSection(rep.VersionCheck); sec != nil {
+		card.Sections = append(card.Sections, *sec)
+	}
 	if len(rep.PendingBranches) > 0 {
 		items := []string{}
 		for _, p := range rep.PendingBranches {
@@ -226,6 +245,18 @@ func renderFeishuCardJSON(rep *Report) string {
 		return "{}"
 	}
 	return string(b)
+}
+
+// renderNoLocatableLine 全部不可定位时的固定文案（diagfix-locate-precheck；报告、群摘要与
+// 飞书卡片「本轮流转」三处出口同一句）：N 为被预检剔除（Unlocatable）的条目数。
+func renderNoLocatableLine(rep *Report) string {
+	n := 0
+	for _, e := range rep.Entries {
+		if e.Triage != nil && e.Triage.Unlocatable {
+			n++
+		}
+	}
+	return fmt.Sprintf("今日无可定位缺陷：%d 个缺陷候选均无可映射帧，未占用名额、未进入冷却", n)
 }
 
 func fmtVersions(m map[string]int) string {

@@ -1,6 +1,6 @@
 {
   "name": "dsh-anywhere",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "private": true,
   "description": "接入远程 DeepSeek harness 的桌面客户端",
   "homepage": "https://github.com/kw12121212/dsh-anywhere",
@@ -20,9 +20,9 @@
     "test:e2e": "playwright test",
     "flip-fuses": "node scripts/flip-fuses.mts",
     "dist": "node scripts/dist.mts",
-    "dist:mac": "node scripts/macos-package.mts",
     "dist:linux": "node scripts/dist.mts --linux",
-    "dist:win-installer": "node scripts/windows-installer.mts",
+    "dist:win": "node scripts/dist.mts --win",
+    "dist:mac:electron": "node scripts/dist.mts --mac",
     "release": "node scripts/release.mts",
     "release:check": "node scripts/release.mts check-version"
   },

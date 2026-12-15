@@ -1,0 +1,76 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  electron-office-scene-alive:
+    title: Electron 像素版（DSH Office）游戏化一：场景活起来——家具、动画时钟、镜头、气泡、可点场景、像素字体与外壳、音效
+order: 3600
+goal: 让 Electron 像素版的场景从贴在角落的静态小地图变成一直在动、摸得着、有声音的游戏画面。只动表现层（渲染层、CSS、音频）与外壳皮肤：不改场景规格、不改场景纯逻辑的输出、不改已冻结的 golden，也不改规格 pixel-office 的任何 MUST。
+scope:
+  in:
+    - 渲染层画出已入库但从未使用的七种家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）
+    - 可见时常驻的低频动画时钟：待机、工作、举手、完成帧轮播，走路时格间平滑位移，完成打勾按时消失
+    - 镜头：楼层取景居中、点房间推近进入房间内部、返回拉远、拖拽与滚轮平移、整数倍缩放
+    - 房间内部的说话气泡与名字标签（楼层视图仍然不出气泡）
+    - 场景可点：房间、小人、白板、便签墙、目标条、成员名牌的 DOM 热区，悬停高亮与像素光标
+    - 外壳像素化：入库中文像素字体、像素图标按钮与面板皮肤、连接状态页收成状态灯、面包屑不显示原始 id
+    - 音效引擎重做：单例 AudioContext，补齐脚步与进入房间音，加界面音，静音与音量进设置页并持久化
+    - 补齐 HUD 跟随团队主题、强调色与本机外观的既有缺口（electron-office-hud-skin）
+  out:
+    - 不改 testdata/pixel-office/scene-spec.json 的规则与参数，不改 testdata/pixel-office/expected 的冻结快照，不改 src/main/scene 场景纯逻辑的输出
+    - 不改规格 pixel-office 的任何 MUST：总览仍是每层一行的房间格、聊天面板仍固定在右侧、楼层视图仍不出气泡与进度，这些留给 electron-office-building
+    - 不做玩家化身、空闲踱步、角色互动、电梯与楼梯（electron-office-avatar）
+    - 不做整幢大楼总览、昼夜与环境装饰（electron-office-building）
+    - Android 像素办公室的对应改动不在本里程碑：按 behavior-baseline-electron 另立里程碑对齐，本里程碑每条变更在 proposal 登记像素办公室能力缺口
+    - 不新增 DS-Bot 端点，不扩大像素页 preload 的封闭暴露面，不引入第二个 UI 框架或组件库
+done_criteria:
+  - 完整回归 EXIT=0，golden 测试与既有期望快照逐项一致，证明场景逻辑与快照未被改动
+  - 场景在无人走动时仍有动画：待机 2 帧、工作 4 帧、举手 2 帧全部可见，「完成」打勾在规格 doneTicks 个节拍后消失，有自动化断言与截图
+  - 房间内部能看到说话气泡；楼层视图仍然没有气泡与进度条（pixel-office-floor-display 不变）
+  - 在楼层视图里点房间能进入房间内部；在房间内部点白板、便签墙、目标条、成员名牌能打开对应面板；只用键盘能经房间列表与成员列表完成同样的导航
+  - 像素页所有可见文案使用入库的像素字体，缺字回退系统字体，English 模式无未本地化中文，设备像素比 1、1.25、1.5、2 下截图无插值模糊
+  - 脚步、进入房间、任务完成、收到提问或审批、发送失败五类音效都有（pixel-office-sound-mute 原文），静音开关在设置页且重启后保持
+  - 系统开启减少动态效果时上述动画全部停止并以静态帧呈现；窗口隐藏时不重绘、不发声
+  - 每条变更都带中英双语与无障碍验收，证据截图入库并对照现证据
+  - 切换团队主题、强调色或本机外观后 HUD、聊天面板与卡片立即跟随，像素场景配色不变（pixel-office-palette-fixed）
+  - 团队偏好 motion 为 quiet 时不启动动画时钟，画面以静态帧呈现并照常切换状态（里程碑 intake quiet-motion 已拍板）
+intake_questions:
+  - id: pixel-font-choice
+    question: 入库哪一款带中文字形的像素字体？
+    context: pixel-office-assets 里程碑的 pixel-font 决定是不入库像素字体，理由是开源像素字体没有完整中文字形；需求方 2026-12-14 要求重新检索
+    impact: 决定 electron-office-pixel-font 的许可文件、打包体积、缺字回退与字号体系，也影响气泡与 HUD 的观感
+    recommendation: 【已拍板 2026-12-14】入库缝合像素字体 Fusion Pixel 12px 比例模式：OFL-1.1 且许可证头未声明保留字体名，GB2312 覆盖 99.10%（一级汉字 100%、二级汉字 98.80%），统一表意文字 93.11%，含日文假名与完整谚文，2026.11.10 仍在更新，提供 ttf、otf 与 woff2；缺字回退系统字体。检索时的其余候选：凤凰点阵体 Vonwaon Bitmap（CC0 1.0，完整覆盖 GB2312 共 6763 个汉字，有 12px 与 16px，只覆盖 GB2312）留作备选；最像素 Zpix 不选（商业产品单个 1000 美元且禁止修改）；方舟像素字体 Ark Pixel 不选（12px 的 GB2312 一级汉字缺 114 个、二级缺 247 个，16px 已废弃）
+  - id: animation-clock-rate
+    question: 常驻动画时钟的节拍与「空闲不耗电」怎么取舍？
+    context: 设计文档 §8 与 electron-office-readonly-shell 定的是事件驱动重绘、空闲不耗电；现在节拍只在有人走动时才推进，导致非行走帧永不轮播、完成打勾卡住
+    impact: 决定 electron-office-animation-clock 的定时器策略与性能验收口径
+    recommendation: 【已拍板 2026-12-14】页面可见时常驻一个低频节拍（约 150 到 250 毫秒一拍）驱动帧轮播；没有任何可见动画需要推进时不重绘；窗口隐藏或最小化时停止；系统开启减少动态效果时不启动。把「空闲不耗电」改写为「不可见即不耗电」
+  - id: bubble-text-rendering
+    question: 气泡、名字标签这类画在场景里的文字用什么方式渲染？
+    context: 场景是调色板索引位图直写，缓冲里没有文字能力，canvas-painter 是像素页唯一接触 Canvas 2D 的模块
+    impact: 决定 electron-office-speech-bubbles 与 electron-office-building 信息进场景的实现方式与无障碍等价入口
+    recommendation: 【已拍板 2026-12-14】文字一律用 DOM 叠层：定位到小人格上方，套像素皮肤，带可读名称，使用入库的像素字体；位图缓冲只画图形
+  - id: quiet-motion
+    question: 团队偏好 motion 为 quiet（安静动效）时，常驻动画时钟要不要停？
+    context: 经典界面把 quiet 实现为不播放动画（specs/macos-app 的 quiet-motion-stops-animations、specs/windows-app 的 team-palette-and-prefs-applied）；像素规格 pixel-office-palette-fixed 只写了主题、强调色与明暗，没有写 motion
+    impact: 决定 electron-office-animation-clock 的启动条件与团队偏好 state.prefs 的读取方式
+    recommendation: 【已拍板 2026-12-14】遵守：motion 为 quiet 时与减少动态效果同口径，不启动动画时钟，状态以静态帧呈现并照常切换
+planned_changes: {}
+dependencies: []
+risks:
+  - 家具与气泡是装饰层，必须画在小人之下并遵守 layout-walkable 的「家具只作装饰、不改变可走性」；摆放规则要在 Electron 与 Android 之间一致，否则两端画面分叉
+  - 场景热区是 DOM 元素，必须可聚焦且带可读名称；把热区做成不可聚焦会让 keyboard-scene-traversal-exemption 的豁免范围被扩大
+  - 像素字体在非整数设备像素比（Windows 125% 与 150% 缩放）下会被插值模糊，需要按设备像素比换算字号
+  - 常驻动画时钟与「事件驱动重绘、空闲不耗电」的既有决定相反：electron-office-animation-clock 必须在设计文档 §8 留下新的书面口径，否则后续评审会按原决定判违规
+  - HUD 现状不跟随主题：pixel.css 没有主题变量，团队偏好与本机外观都没有作用到页面，与 pixel-office-palette-fixed 不符；electron-office-hud-skin 不补齐就会按既有 MUST 未达判违规
+  - 音效引擎现状是每次播放新建 AudioContext 且静音不持久，提醒 kind 到音效的映射只写在 sound.ts 的注释里；重做时要保证单例、隐藏时不发声，并把完整映射表登记进规格或 tech
+status: proposed
+notes:
+  - 2026-12-14 需求方在只读分析后拍板：① 聊天面板可以从固定在右侧改为可收起的游戏式对话窗（electron-office-building 落地）；② 需要玩家化身（electron-office-avatar 落地）；③ 重新检索带中文字形的像素字体并入库；④ 元层不做成就、等级、连续打卡，改为整幢大楼的形态（electron-office-building 落地）
+  - 本里程碑只动表现层的依据：七种家具瓦片、气泡底板与未读角标美术已入库但从未使用；26 帧角色动画里待机、工作、举手共 8 帧只有 3 个首帧会显示；场景 Canvas 没有任何点击、悬停、滚轮处理，enterFloor 定义后从未被调用；像素页字体是 system-ui 而不是设计决定的等宽字体
+  - 2026-12-14 需求方接受全部建议并拍板：① 入库缝合像素字体 Fusion Pixel 12px 比例模式；② 页面可见时常驻低频动画时钟，「空闲不耗电」改写为「不可见即不耗电」；③ 场景内文字一律用 DOM 叠层，位图缓冲只画图形
+  - 2026-12-14 strict-roadmap-review：8 条计划变更逐条补了无障碍与中英双语验收和处置表登记；electron-office-hud-skin 补入 HUD 跟随主题的既有缺口（pixel.css 没有主题变量）；electron-office-sound-engine 更正音效映射的登记出处并把静音持久化落到像素页本机偏好的既有做法；新增 intake quiet-motion
+  - 2026-12-14 需求方接受评审建议并拍板：团队偏好 motion 为 quiet 时不启动动画时钟，与减少动态效果同口径
+  - 2026-12-14 需求方决定建立 Android 对齐里程碑 android-pixel-parity：本里程碑每条变更在 proposal 登记的 Android 能力缺口，追加到它的 android-pixel-scene-alive 计划变更的 details
+details: 现状诊断（2026-12-14，依据代码与证据截图）：像素版是网页外壳里嵌了一小块像素地图。场景按整数倍把整层缩进视口后贴在左上角，没有镜头；节拍只在有人走动时推进，非行走帧永不轮播；工位桌等七种家具瓦片与气泡底板已入库，但 CELL_TILE 只映射墙、地板、门、走廊四种；总览是 HTML 卡片列表；像素页用系统字体、原生按钮与 1 像素边框，连接状态页常驻在窗口上方；音效只有五种短音且没有脚步与进入房间音。已退役的 Windows 原生像素版反而有整屏楼层、状态图例、点场景进房与推近镜头，改投 Electron 时只搬了场景逻辑与 golden。本里程碑按家具与动画时钟、镜头、气泡与场景热区、像素字体、外壳皮肤、音效引擎的顺序落地。

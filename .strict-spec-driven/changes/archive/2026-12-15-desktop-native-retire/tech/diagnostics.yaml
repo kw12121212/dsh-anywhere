@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: diagnostics
+operations:
+  ADDED: {}
+  MODIFIED:
+    diagnostics-endpoint-user-configured:
+      strength: MUST
+      statement: 诊断类上报端点只能来自用户在设置中的显式配置:默认未配置即完全关闭(不采集、不落盘、不发送),仅接受 https 地址,提供清除(删除配置并清空待发队列);端点与任何凭据不得硬编码;报告、本地队列与日志中携带地址的文本必须经与 HarnessUrl.redact 同源的脱敏,token 查询参数的值绝不出现。
+      rationale: 仓库公开而端点位于私有 tailnet,地址即敏感信息;报告离开设备进入常驻服务,泄漏面大于本地日志(security-secrets/no-input-echo-errors 的延伸)。
+      enforcement:
+        method: test
+  REMOVED:
+    diag-sanitize-secret-fields:
+      reason: 规则约束的是 android/core 与 macos/Core 两份脱敏实现互相同步；macOS 原生端随 desktop-native-retire 退役后只剩 Android 一份实现，同步义务不再存在，Android 侧脱敏行为继续由 diagnostics-reporting 规格的 report-content-redaction 与其测试约束

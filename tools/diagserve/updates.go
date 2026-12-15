@@ -12,12 +12,14 @@ import (
 
 const updateLatestName = "latest.json"
 
-// 三平台更新资产严格白名单：仅放行 latest.json 及 Android APK、macOS universal zip、
-// Windows installer exe 与各自 .sha256 sidecar，杜绝目录列举、路径穿越、临时文件与诊断存储泄漏。
+// 更新资产严格白名单：仅放行 latest.json、原生三件（Android APK、macOS universal zip、Windows installer exe
+// 与各自 .sha256 sidecar）与 Electron 三平台 dsh-office_ 五类安装包（含可选 .sha256），
+// 杜绝目录列举、路径穿越、临时文件与诊断存储泄漏。
 var (
 	androidUpdateAssetRe = regexp.MustCompile(`^DSH-Anywhere-\d+\.\d+\.\d+\.apk(\.sha256)?$`)
 	macosUpdateAssetRe   = regexp.MustCompile(`^dsh-anywhere_\d+\.\d+\.\d+_macos_universal\.zip(\.sha256)?$`)
 	windowsUpdateAssetRe = regexp.MustCompile(`^dsh-anywhere_\d+\.\d+\.\d+_windows_amd64_installer\.exe(\.sha256)?$`)
+	officeUpdateAssetRe  = regexp.MustCompile(`^dsh-office_\d+\.\d+\.\d+_(windows_amd64_setup\.exe|macos_universal\.(dmg|zip)|linux_amd64\.(AppImage|deb))(\.sha256)?$`)
 )
 
 // defaultUpdatesDir 返回默认更新目录 ~/.local/share/dsh-diagserve/updates（不创建目录）。
@@ -32,7 +34,7 @@ func defaultUpdatesDir() (string, error) {
 	return filepath.Join(home, ".local", "share", "dsh-diagserve", "updates"), nil
 }
 
-// isAllowedUpdateAsset 判定文件名是否命中三平台自更新严格白名单。
+// isAllowedUpdateAsset 判定文件名是否命中自更新严格白名单（原生三件 + Electron dsh-office_ 五类）。
 func isAllowedUpdateAsset(name string) bool {
 	if name == "" || strings.ContainsAny(name, `/\`) {
 		return false
@@ -42,7 +44,8 @@ func isAllowedUpdateAsset(name string) bool {
 	}
 	return androidUpdateAssetRe.MatchString(name) ||
 		macosUpdateAssetRe.MatchString(name) ||
-		windowsUpdateAssetRe.MatchString(name)
+		windowsUpdateAssetRe.MatchString(name) ||
+		officeUpdateAssetRe.MatchString(name)
 }
 
 // serveUpdates 提供 GET/HEAD /dsh-updates/<name> 只读静态分发，原生支持 Range 断点续传与 If-Modified-Since。

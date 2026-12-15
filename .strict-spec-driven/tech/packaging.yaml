@@ -9,10 +9,16 @@ standard:
 rules:
   installer-filename-scheme:
     strength: MUST
-    statement: 对外发布的安装包文件名必须形如 dsh-anywhere_<版本>_<平台>_<架构>[_installer].<扩展>（如 dsh-anywhere_0.1.0_macos_universal.dmg、dsh-anywhere_0.1.0_windows_amd64_installer.exe、dsh-anywhere_0.1.0_linux_amd64.deb）
-    rationale: 统一命名让发布页产物可读可校验，SHA256SUMS 生成与用户下载选择都不依赖各打包器互不相同的默认名
+    statement: Electron 产出的对外安装包文件名必须形如 dsh-office_<版本>_<平台>_<架构>[_<类型>].<扩展>：dsh-office_1.18.0_linux_amd64.AppImage、dsh-office_1.18.0_linux_amd64.deb、dsh-office_1.18.0_windows_amd64_setup.exe、dsh-office_1.18.0_macos_universal.dmg 与 dsh-office_1.18.0_macos_universal.zip；桌面端只有这一套安装包（原生 Windows 与 macOS 客户端已随 desktop-native-retire 退役，旧 dsh-anywhere_ 前缀只作为已分发资产的历史名字留在更新源里，新产物不得再用）。
+    rationale: 统一前缀让发布页一眼识别 Electron 双模式桌面，SHA256SUMS 与发版脚本校验都能按前缀匹配；旧前缀不再用于新产物，避免与更新源里已分发的原生资产混淆。
     enforcement:
       method: review
+      detail: 评审 package.yml 上传路径、release.yml 校验清单与 scripts/office-release.mts 产物名；scripts/workflows.test.mts 断言 electron-builder.yml、src/main/office-dist.ts 与 release.yml 三方命名一致。
+    examples:
+      good:
+        - electron-builder.yml 的 nsis.artifactName 为 dsh-office_${version}_windows_amd64_setup.exe
+      bad:
+        - 把 Electron Windows 包命名为 dsh-anywhere_<版本>_windows_amd64_setup.exe，复用已退役原生安装程序的前缀
   unsigned-install-bypass-documented:
     strength: MUST
     statement: 未签名安装包首次启动的绕过步骤（macOS Gatekeeper 与 Windows SmartScreen）必须记录在 README
@@ -43,7 +49,7 @@ rules:
     rationale: 原 internal 包 Go 断言测试随 Go 栈删除，断言能力必须先迁移为 TypeScript 再删 Go，否则上游工作流改动会让发布断链而测试全绿
     enforcement:
       method: test
-      detail: 迁移后的测试覆盖 package.yml workflow_call 前提、release.yml 四类产物齐全断言与 regression.yml 逐字包含回归命令，各含至少一条负向断言
+      detail: 迁移后的测试覆盖 package.yml workflow_call 前提、release.yml 的 Electron 五件产物齐全断言与「不含原生 job 与原生产物」的反向断言，各含至少一条负向断言
   ci-calls-electron-builder-package:
     strength: MUST
     statement: CI 打包与发布步骤只允许调用仓库封装的 npm 打包 script（内部依次执行 electron-vite build 与 electron-builder），不得在 CI 工作流中复制编译或打包命令
@@ -53,16 +59,16 @@ rules:
       detail: 评审 package.yml 与 release.yml：打包步骤只出现 npm run dist 之类入口，不出现 electron-vite/electron-builder 的直接调用与参数复制
   package-version-single-source:
     strength: MUST
-    statement: 安装包元数据、安装包文件名与应用内关于页显示的版本号必须同源于 package.json 的 version 字段：electron-vite 构建（__APP_VERSION__ define）与 electron-builder 打包（extraMetadata.version、artifactName 的 ${version}）在构建期读取同一 package.json 注入；Android APK 同样以 package.json 为唯一版本来源——versionName 构建期直接取该值，versionCode 按 MAJOR*10000+MINOR*100+PATCH 派生，读取、解析或校验失败时 Android 构建直接报错退出，Gradle 文件中不得登记第二个版本号；macOS 原生 .app 同样由 scripts/macos-package.mts 在构建期经 scripts/package-version.mts 读取同一 package.json 写入 Info.plist 的 CFBundleShortVersionString 与 CFBundleVersion（未打包的 swift run 场景以外不得硬编码发布版本）；Windows 原生工程同样由 windows/Directory.Build.props 与 scripts/windows-package.mts 在构建期读取同一 package.json 注入程序集版本（Version/AssemblyVersion/FileVersion/InformationalVersion）与产物文件名，读取或校验失败时构建直接报错退出，.csproj 中不得登记第二个版本号；版本号必须是 x.y.z 形式，任何一侧读取或校验失败时打包入口直接报错退出，不得静默回退到 dev 或 0.0.0，也不得引入第二个版本登记处。
-    rationale: 版本号只登记在 package.json 一处，npm ci、关于页、桌面安装包元数据与文件名、Release tag、Android APK、macOS 原生 .app 以及 Windows 原生 .exe 与产物包才能全部对齐；任一侧静态或回退写入都会造成版本漂移。
+    statement: 安装包元数据、安装包文件名与应用内关于页显示的版本号必须同源于 package.json 的 version 字段：electron-vite 构建（__APP_VERSION__ define）与 electron-builder 打包（extraMetadata.version、artifactName 的 ${version}）在构建期读取同一 package.json 注入；Android APK 同样以 package.json 为唯一版本来源——versionName 构建期直接取该值，versionCode 按 MAJOR*10000+MINOR*100+PATCH 派生，读取、解析或校验失败时 Android 构建直接报错退出，Gradle 文件中不得登记第二个版本号；版本号必须是 x.y.z 形式，任何一侧读取或校验失败时打包入口直接报错退出，不得静默回退到 dev 或 0.0.0，也不得引入第二个版本登记处。
+    rationale: 版本号只登记在 package.json 一处，npm ci、关于页、桌面安装包元数据与文件名、Release tag 与 Android APK 才能全部对齐；任一侧静态或回退写入都会造成版本漂移。
     enforcement:
       method: test
-      detail: 桌面侧沿用 scripts/package-version.mts 及其测试；Android 侧由 :app 的 printVersion 任务与 core 的 VersionSpecTest（回归命令内）锁定；macOS 原生侧由 scripts/macos-package.test.mts 与 macos/Core 的 VersionSpecTests（回归命令内）双重锁定；Windows 原生侧由 scripts/windows-package.test.mts 与 windows/Core 的 VersionSpecTests（回归命令内）双重锁定
+      detail: 桌面侧沿用 scripts/package-version.mts 及其测试；Android 侧由 :app 的 printVersion 任务与 core 的 VersionSpecTest（回归命令内）锁定
     examples:
       good:
-        - package.json version 为 1.10.0 时，Windows 原生 Directory.Build.props 注入 Version=1.10.0、AssemblyVersion=1.10.0.0、FileVersion=1.10.0.0，且产物归档名为 dsh-anywhere_1.10.0_windows_native_x64.zip
+        - package.json version 为 1.10.0 时，electron-builder 产出 dsh-office_1.10.0_windows_amd64_setup.exe、关于页显示 1.10.0，Android versionName 为 1.10.0 且 versionCode 为 11000
       bad:
-        - 在 windows/App/Dsh.App.csproj 或 C# 源码中硬编码版本号 1.10.0
+        - 在 electron-builder.yml 的 artifactName 里写死版本号 1.10.0，或在 build.gradle.kts 里登记第二个版本号
   version-semver-policy:
     strength: MUST
     statement: 版本采用语义化版本（MAJOR.MINOR.PATCH）并自 1.0.0 起步（v0.1.0 为 Electron 迁移前的初始预览版，不延续 0.x 线）：不兼容行为变更升 MAJOR，向后兼容的新功能升 MINOR，缺陷修复升 PATCH；版本号只随发布准备提交到 dev 分支的 package.json（用 npm version --no-git-tag-version 同步 package-lock.json），dev 合入 main 后在 main 上打 v + 版本的发布 tag。
@@ -73,7 +79,7 @@ rules:
   release-tag-guard:
     strength: MUST
     statement: Release 工作流在三平台打包开始之前必须校验触发 tag 等于 v + package.json 的 version，不一致即整个工作流失败，不得产出该 tag 下的任何安装包。
-    rationale: 单一版本来源需要发布动作与之对齐；此前版本不符只能在发布 job 的产物文件名断言处发现，三平台已打包完毕。前置校验 fail fast，与发布 job 的四产物文件名校验形成双保险。
+    rationale: 单一版本来源需要发布动作与之对齐；此前版本不符只能在发布 job 的产物文件名断言处发现，三平台已打包完毕。前置校验 fail fast，与发布 job 的 Electron 五件产物文件名校验形成双保险。
     enforcement:
       method: test
       detail: release.yml 的 verify-tag job 在 package job 之前执行，结构由 scripts/workflows.test.mts 断言锁定。
@@ -94,43 +100,36 @@ rules:
     enforcement:
       method: test
       detail: scripts/android-release.test.mts 以注入 Runner 断言五类前置失败（工作区脏、tag/HEAD 不符、Release 缺失、keystore 缺失、DSH_UPDATES_DIR 未设置或目录不存在）、资产冲突与命令序列；成功路径断言自托管三件套内容（latest.json 字段与 version_code 派生、.sha256 内容、无 .tmp 残片）与「同步先于 gh release upload」顺序（upload 命中时记录落盘状态），并覆盖 gh 上传失败时自托管已先落盘的收敛路径；latest.json 合并：预置含 windows 与 macos 子对象的清单跑 publishSelfhost 后两者逐键相等、非法 JSON 时拒绝写入且原文件字节不变；完整发布由真实 v* tag 环境验收（tag 提交、Release 已建、DSH_UPDATES_DIR 指向自托管 updates 目录）
-  macos-native-artifacts:
-    strength: MUST
-    statement: Package 与 Release 工作流的 macOS 产物为原生应用：universal dmg（hdiutil UDZO，含 Applications 符号链接）、zip 与对应 .sha256，命名 dsh-anywhere_<版本>_macos_universal.{dmg,zip,.sha256}；Electron 打包仅 Windows/Linux；对 .github/workflows 的变更须过 actionlint 且 workflows.test.mts 断言同步
-    rationale: 原生客户端覆盖管理功能后继续发布 Electron mac 包造成双版本混淆
-    enforcement:
-      method: ci
-      detail: release.yml 资产断言三件套；README 记录 Gatekeeper 与迁移步骤
-  windows-native-installer:
-    strength: MUST
-    statement: Windows 正式发布产物为 Inno Setup 打包的原生安装程序 dsh-anywhere_<版本>_windows_amd64_installer.exe（PrivilegesRequired=lowest 按用户安装到 %LOCALAPPDATA%\Programs\DSH Anywhere，含开始菜单快捷方式、独立命名的卸载项与 /VERYSILENT /NORESTART 静默参数，安装时检测 Electron 版卸载注册表项并提示卸载）并附 .sha256；electron-builder 只保留 Linux；安装器由 scripts/windows-installer.mts 在构建期读取 package.json 版本生成 .iss 并编译，CI 安装 Inno Setup 的方式由该脚本与工作流断言锁定。
-    rationale: 原生客户端功能追平后继续发布 Electron Windows 包造成双版本混淆；按用户安装免管理员且静默参数供 windows-self-update 复用。
-    enforcement:
-      method: test
-      detail: scripts/windows-installer.test.mts 断言 .iss 生成（版本注入、按用户安装、卸载检测与静默参数）与产物命名；scripts/workflows.test.mts 断言 package.yml/release.yml 的 Windows 安装器产物与 Electron 仅 Linux
-  windows-self-update-and-sync:
-    strength: MUST
-    statement: 原生 Windows 自更新与自托管发布同步遵循统一契约：本地同步脚本 scripts/windows-release.mts 强制校验工作区干净、HEAD 位于 v<package.json version> tag、GitHub Release 已存在且 DSH_UPDATES_DIR 已设置并存在后，经 gh release download 拉取 dsh-anywhere_<版本>_windows_amd64_installer.exe 与 .sha256、实算哈希复核 sidecar，先复制产物再以临时文件加改名原子合并写入 latest.json 的 windows 子对象（{ version, installer, sha256, size }，完整保留 Android 顶层字段与 macos 子对象）；客户端更新源仅接受 https，下载后必须校验 sha256 一致才允许执行静默安装。
-    rationale: 与 Android、macOS 共用同一自托管 latest.json 清单且互不破坏；先校验后落盘与客户端 sha256 强制验证构成端到端防篡改与防半发布闭环。
-    enforcement:
-      method: test
-      detail: scripts/windows-release.test.mts 以假 Runner 锁定前置校验、产物实算复核与 latest.json 保留合并；windows/Core/Dsh.Core.Tests/WindowsUpdateTests.cs 锁定清单解析、版本比较、https 校验与 sha256 判定
   release-single-entry:
     strength: MUST
-    statement: 发版只允许经固定入口 scripts/release.mts（npm run release -- <版本>）：预检（按 package.json 版本分流全新发版与同版本续跑两种模式）、升版、九段完整回归（xvfb-run -a 包 config.yaml 命令原文）、合 main（带 no-ff 并校验合并 tree 与 dev 一致）、打 tag、带显式 --yes 才推（依次单推 dev、main、tag）、等 Release 工作流成功、HEAD 在 main 时三平台自托管同步、三方交叉校验与最终报告（含执行人）由脚本按固定顺序执行，每条外部命令单独取退出码不得经管道；未带 --yes 时在任何写操作前打印摘要并退出非零；失败即停并打印所在步骤与续跑指引，重跑不得重复升版或重复打 tag；版本一致性由 npm run release:check（check-version）按版本出现点清单校验（A 层直接可读项加 B 层负向防硬编码断言），任一不一致即失败。手工 git merge、手工 git tag、单独运行三个同步脚本不属于发版流程；AGENTS.md 发布流程段只指向固定入口
+    statement: 发版只允许经固定入口 scripts/release.mts（npm run release -- <版本>）：预检（按 package.json 版本分流全新发版与同版本续跑两种模式）、升版、完整回归（xvfb-run -a 包 config.yaml 命令原文，含安装依赖、类型检查、构建、覆盖率门槛、端到端、Android core JVM 测试、diagfix 与 diagserve 的 Go 测试与像素校验，不含已退役的 swift test 与 dotnet test）、合 main（带 no-ff 并校验合并 tree 与 dev 一致）、打 tag、带显式 --yes 才推（依次单推 dev、main、tag）、等 Release 工作流成功、HEAD 在 main 时两段自托管同步（android、office）、三方交叉校验与最终报告（含执行人）由脚本按固定顺序执行，每条外部命令单独取退出码不得经管道；未带 --yes 时在任何写操作前打印摘要并退出非零；失败即停并打印所在步骤与续跑指引，重跑不得重复升版或重复打 tag；版本一致性由 npm run release:check（check-version）按版本出现点清单校验（A 层直接可读项加 B 层负向防硬编码断言），任一不一致即失败。手工 git merge、手工 git tag、单独运行两个同步脚本不属于发版流程；AGENTS.md 发布流程段只指向固定入口
     rationale: 老板 2026-12-07 要求发版走固定脚本固定流程、AI 只校验收尾；1.13.1 两起事故（管道吞退出码致 tag 打错提交并推远端、同步脚本顺序依赖）共同根因是流程无固定入口靠人与 AI 记住顺序与手工检查；--yes 手闸为 Chief 裁决的不可逆动作防线
     enforcement:
       method: test
-      detail: scripts/release.test.mts 以假 Runner 锁定步骤顺序、每步失败即停、幂等跳过、dry-run 零写命令、不带 --yes 零 git push 与零 tag 与零 merge、check-version 正反例与硬编码注入判失败、sync 调用时 HEAD 在 tag 提交与结束回到 dev；scripts/workflows.test.mts 断言 package.json 含 release 与 release:check 两个 script 且指向 scripts/release.mts、AGENTS.md 发布流程段不含手写 git merge 或 git tag 步骤
+      detail: scripts/release.test.mts 以假 Runner 锁定步骤顺序、每步失败即停、幂等跳过、dry-run 零写命令、不带 --yes 零 git push 与零 tag 与零 merge、check-version 正反例与硬编码注入判失败、sync 调用时 HEAD 在 tag 提交与结束回到 dev；scripts/workflows.test.mts 断言 package.json 含 release 与 release:check 两个 script 且指向 scripts/release.mts、AGENTS.md 发布流程段不含手写 git merge 或 git tag 步骤；office-release.test.mts 以假 Runner 锁定 office 同步的前置失败、SHA256SUMS 交叉核对与合并保留，release.test.mts 锁定 sync-office 的步骤位置与 verify-cross 的 office 条目核对
   pixel-office-release-pipeline:
     strength: MUST
-    statement: 像素办公室不新增打包或发布入口：Windows 安装程序、macOS 应用与 Android APK 只经既有打包与发布流程产出（windows-native-installer、macos-native-artifacts、android-local-release），像素资源与场景规格随各端产物打包，版本号仍只登记在仓库根 package.json
-    rationale: 里程碑 pixel-office-assets 的发布口径；像素办公室是三端既有应用里的一个界面而不是新产物，另立发布入口会与 release-single-entry 和 package-version-single-source 形成第二个版本来源
+    statement: 像素办公室不新增版本来源：像素办公室所在的 Electron 桌面安装包只经 npm 打包 script（dist:linux、dist:win、dist:mac:electron）与 electron-builder.yml 产出，并经既有发版入口的 sync-office 步骤同步（office-release-sync）；Android APK 仍只经既有打包与发布流程产出（android-local-release）；像素资源与场景规格随各端产物打包，版本号仍只登记在仓库根 package.json
+    rationale: 里程碑 pixel-office-assets 的发布口径；像素办公室是既有应用里的一个界面而不是新产物，另立发布入口会与 release-single-entry 与 package-version-single-source 形成第二个版本来源；Electron 三平台安装包经既有 npm 打包 script 与发版入口产出与同步，不另立入口
     enforcement:
       method: review
-      detail: CI 工作流只含打包与发布，由 scripts/workflows.test.mts 的既有断言守住；评审像素办公室各端第一个计划变更时核对其打包接线只把 assets/pixel/generated 与 testdata/pixel-office 带进既有产物，不改发布入口与版本来源
+      detail: CI 工作流只含打包与发布，由 scripts/workflows.test.mts 的既有断言守住；评审像素办公室各端第一个计划变更时核对其打包接线只把 assets/pixel/generated 与 testdata/pixel-office 带进既有产物，不改发布入口与版本来源；scripts/workflows.test.mts 断言 package.json 的 dist:linux、dist:win、dist:mac:electron 都指向 scripts/dist.mts
     examples:
       good:
-        - Windows 端在 csproj 里把像素产物作为 Content 项随 dotnet publish 进入既有安装程序
+        - Android 端在 Gradle 里把像素产物作为资源随既有 APK 一起打包
       bad:
         - 为像素办公室单独发布一个安装包或在产物里另写一份版本号
+  electron-three-platform-packaging:
+    strength: MUST
+    statement: Electron 三平台安装包只经 npm 打包 script 产出：dist:linux、dist:win、dist:mac:electron 都执行 scripts/dist.mts 并把平台参数透传给 electron-builder，配置只在仓库根 electron-builder.yml；CI 的 package 矩阵按 runner.os 调用对应 script，不得复制打包命令。Windows 与 macOS 的配置无法在 Linux 开发机构建：其 schema 合法性由 Linux 实包时 electron-builder 对整份配置的校验覆盖，构建通过性以 GitHub Actions 三平台 job 的真实结果为准，不得为验证而合并 main 或真实发版。
+    rationale: 三平台同一入口同一配置才能保证本机与 CI 产物同构；诚实标注验证边界可避免把配置核对当成构建通过。
+    enforcement:
+      method: test
+      detail: scripts/workflows.test.mts 断言 package.json 三个 dist script、矩阵三平台、按 runner.os 分发与上传路径；任务门以 npm run dist:linux 实包冒烟取退出码、文件名、sha256 与 deb 版本。
+  office-release-sync:
+    strength: MUST
+    statement: Electron 安装包的自托管同步只经 scripts/office-release.mts，并由发版入口的 sync-office 步骤调用：脚本强制校验工作区干净、HEAD 位于 tag 提交、GitHub Release 已存在、DSH_UPDATES_DIR 已设置并存在后，下载 Electron 五件与 SHA256SUMS，逐个实算 sha256 并与 SHA256SUMS 对应行比对，不一致或缺失即失败且不落盘（SHA256SUMS 由 release.yml 以 shasum -a 256 ./* 生成，行内文件名带 ./ 前缀，解析须剥离可选星号与 ./ 前缀后按裸文件名匹配）；先复制产物，再以临时文件加改名原子合并 latest.json 的 office-windows、office-macos、office-linux 三条目（version、file、sha256、size），其余键逐字保留；产物命名取 src/main/office-dist.ts 的 officeArtifactNames，不另写第二份。发版入口的 check-version 对 office 三条目在非严格模式下三键全无时输出 SKIP、任一存在即全部严格校验，严格模式下必须齐全。
+    rationale: 与 Android 同步脚本同构，保持先校验后落盘、防损坏包进入自托管源的既有纪律；命名单一来源避免清单与安装包脱节；过渡期语义保证尚未发过 office 产物的历史清单不把固定发版入口的预检判红。
+    enforcement:
+      method: test
+      detail: scripts/office-release.test.mts 以假 Runner 锁定四类前置失败、SHA256SUMS 缺行与资产缺失、合并保留其余键、原子写无 .tmp 残片与命令序列，并以真实 shasum -a 256 ./* 输出样例锁定解析；scripts/release.test.mts 锁定 sync-office 紧跟 sync-android 之后且在 verify-cross 之前（原生同步步骤已退役）、verify-cross 对 office 条目判缺失与哈希不符，以及 check-version 三种情形（严格缺条目 FAIL、非严格无键 SKIP、非严格半残清单 FAIL）。

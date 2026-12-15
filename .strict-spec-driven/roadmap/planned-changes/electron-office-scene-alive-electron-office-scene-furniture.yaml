@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: electron-office-scene-furniture
+  milestone: electron-office-scene-alive
+status: planned
+summary: 渲染层把已入库的工位桌、显示器、白板、便签墙、目标条、沙发、绿植七种家具瓦片画进房间与开放工位区，摆放规则确定且与 Android 对照一致，不改场景规格与 golden
+details: assets/pixel/tiles.json 已定义 desk、monitor、whiteboard、sticky-wall、goal-bar、sofa、plant 七种 16 像素瓦片并已生成进 assets/pixel/generated，但 src/renderer/pixel/draw-floor.ts 的 CELL_TILE 只映射墙、地板、门、走廊四种，家具从未绘制；Android 的 PixelBitmapRenderer.kt 已画工位桌、显示器、白板、绿植、沙发五种。本变更在 draw-floor.ts 增加家具层：画在瓦片层之上、小人层之下。起始摆放规则（提案可按截图评审调整）：工位格正上方一格放工位桌加显示器；房间内部左上放白板，右上放便签墙，右下放绿植，下方放沙发，目标条靠门侧；不遮挡门格，不改变工位格与访客位；房间内部放不下的家具按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略。约束：scene-spec 的 layout-walkable 规定家具只作装饰、不改变可走性；scale-visible-region 规定视口不参与场景计算；色值只取 tokens.pixel。摆放规则集中成一张表，评审时与 Android 现状逐项对照，差异登记为跨端对齐项。验收：更新 src/main/scene/draw-floor.render.test.ts 断言家具像素确实画出；golden 测试不变且全绿；房间与开放工位区截图入库，对照原型 testdata/pixel-office/prototype/floor-light.png。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：家具是纯装饰层，不承载信息、不新增可点元素与文案；家具不降低小人与状态图标的可辨性，状态仍以形状加颜色区分；不新增界面文案。新增需求先在 docs/pixel-office-must-disposition.md 落行（装饰家具的画面映射，处置为保留）。
+depends_on: []

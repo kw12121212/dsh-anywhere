@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-pixel-shell-case-collision
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 把 src/renderer/pixel/Shell.tsx 改名为 PixelShell.tsx（测试文件 Shell.test.tsx 随之改为 PixelShell.test.tsx）并同步 4 处 import 说明符；新增确定性扫描器 scripts/import-case-collisions.mts 与守卫测试，锁定「省略扩展名的相对 import 在区分大小写与不区分大小写的文件系统上必须解析到同一个文件」。
+  why:
+    - GitHub Actions 三平台 Package 构建（run 49335848514，dev 9f0047a）的 windows-latest 任务构建失败：main.tsx 的 import { Shell, shellControl } from './Shell' 在大小写不敏感文件系统上按 .ts 先于 .tsx 解析到同目录的 shell.ts，报 "Shell" is not exported by "src/renderer/pixel/Shell.ts"。Linux 区分大小写，所以本地构建、本地回归与 ubuntu-latest 任务全部通过而未暴露；macOS 文件系统同样不区分大小写，同因。这是只在非 Linux 平台出现的构建期缺陷，必须让本地回归能提前抓住它。
+scope:
+  in:
+    - 改名：git mv src/renderer/pixel/Shell.tsx 为 PixelShell.tsx、Shell.test.tsx 为 PixelShell.test.tsx；Shell、shellControl、ShellProps、ShellControl 等导出名与文件内容一字不改。
+    - 改 4 处 import 说明符 './Shell' 为 './PixelShell'：src/renderer/pixel/main.tsx（静态 import 1 处）与 PixelShell.test.tsx（静态 import 1 处、动态 import() 2 处）。
+    - 新增 scripts/import-case-collisions.mts（导出 findImportCaseCollisions(roots) 并带命令行入口，有歧义以 1 退出）与 scripts/import-case-collisions.test.mts（全仓 src、e2e、scripts 零歧义 + 临时夹具能抓到撞名），守卫随 npm run test:coverage 进入完整回归。
+  out:
+    - 不改 shell.ts、shell-text.ts、shell.test.ts 及其引用方；不借机改任何导出名、组件逻辑或文案。
+    - 不在 .github/workflows 增加 CI 快失败步骤，不改 package.json、文档与 roadmap 里对 Shell.tsx 的历史叙述。
+    - 既有 L1 小项（shell.ts 的 buildNeedsYou 把 userQuestions 当映射读、面包屑显示 sessionId 而非 Bot 名）不在本次顺手修；android/ 零改动。
+unchanged_behavior:
+  - 像素办公室渲染入口 main.tsx 的导出面与运行行为不变；Shell 组件的 props 与渲染结果不变，原 Shell.test.tsx 的全部用例原样迁入 PixelShell.test.tsx 并通过。
+  - 类型检查、electron-vite 构建、入口可达性扫描、未本地化中文扫描与完整回归命令的结果不变（改动前后都通过）。

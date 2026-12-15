@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: git-grep-git-grep-5f2984
+  title: git grep 只搜索已跟踪文件，含 git grep 的任务门必须在提交后跑且演练时须先暂存新文件
+category: tooling
+status: active
+created_at: '2026-12-14T17:48:17.753Z'
+updated_at: '2026-12-14T17:48:17.753Z'
+context: strict change electron-pixel-shell-case-collision 的 t2 门以 git grep -n -E 检查 src e2e scripts 下带引号的 ./Shell 说明符是否清零；架构师方案期模拟演练与实施者提交前各原样跑过一次。
+observation: 两次都十标记全绿；架构师在交付 HEAD 6c88656 上原样重跑却退出 1，停在 S2_NO_OLD_IMPORT，命中的是守卫测试 scripts/import-case-collisions.test.mts 第 26、29 行自带的 './Shell' 字面量。原因：git grep 只搜已跟踪文件，前两次运行时该测试文件尚未 git add，被静默跳过。
+takeaway: 方案期演练若未把新文件 git add，或实施者在提交前跑含 git grep 的门，未跟踪新文件会被静默跳过而假绿；演练前须暂存新文件（或改用 grep -r），最终验收证据必须在提交后的交付 HEAD 上原样重跑产出。
+applies_when: 设计或执行基于 git grep、git ls-files 的严格任务验证门禁与方案期模拟演练时。
+occurrences:
+  - origin: electron-pixel-shell-case-collision
+    date: '2026-12-14'
+    evidence: 实施者在提交后的 HEAD 上原样重跑 /tmp/scc-t2-final.out 与 /tmp/scc-t2.out 均 T2_EXIT=0，对比架构师验收在 6c88656 上的 ACC_T2_EXIT=1；修订记录见 change 的 tasks.yaml【修订记录 2026-12-15 01:10】。

@@ -368,56 +368,48 @@ func selectedIssueOf(t *testing.T, dir, date string) string {
 	return rep.Selected.Issue
 }
 
-// TestRoundCooldownNotAttempted 修复 #2 回归锁：定位失败簇记 not-attempted 且
-// 不被 suggest-observe 覆写——冷却期内重跑不再选中；全部冷却后恰选 0。
-func TestRoundCooldownNotAttempted(t *testing.T) {
+// TestRoundUnlocatableClustersNeverCooldown 预检语义回归锁（diagfix-locate-precheck；
+// 原 TestRoundCooldownNotAttempted 按新语义改写）：无可映射帧的簇在选择前被预检剔除——
+// 连续两轮均恰选 0、state 不写 not-attempted、不建分支，报告明确写「今日无可定位缺陷」。
+// 它原来锁的「真选中且定位失败 → not-attempted → 冷却」链路改由验收 3
+// （TestSelectedButLocateFailsStillNotAttempted，locate_precheck_lifecycle_test.go）端到端锁住。
+func TestRoundUnlocatableClustersNeverCooldown(t *testing.T) {
 	repo := noKtRepo(t)
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
 	pca := diagserveStub(t)
 	notifyStubHome(t, "")
 	today := time.Now().Format("2006-01-02")
 
-	// 第一轮：Room 簇（当前版本事件最多）被选中但定位失败 → not-attempted，不建分支
-	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
-		t.Fatalf("第一轮失败: %v", err)
-	}
-	st, err := loadState(filepath.Join(dir, "state.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var roomFp string
-	for fp := range st.Clusters {
-		if strings.Contains(fp, "RoomChatPageKt") {
-			roomFp = fp
+	for round := 1; round <= 2; round++ {
+		if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
+			t.Fatalf("第 %d 轮失败: %v", round, err)
 		}
-	}
-	if roomFp == "" {
-		t.Fatal("state 应含 RoomChat 簇")
-	}
-	cs := st.Clusters[roomFp]
-	if cs.LastVerdict != "not-attempted" {
-		t.Fatalf("定位失败簇应记 not-attempted，实际 %q（若为 suggest-observe 即覆写回归）", cs.LastVerdict)
-	}
-	// 未建分支
-	out, _ := runGit(repo, "branch", "--list", "fix/diag-*")
-	if strings.TrimSpace(out) != "" {
-		t.Errorf("定位失败不得建分支: %q", out)
-	}
-	// 第二轮：Room 冷却中 → 流转到 Bot 簇（代表 issue 是最新事件所在 276b4910）
-	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
-		t.Fatalf("第二轮失败: %v", err)
-	}
-	sel2 := selectedIssueOf(t, dir, today)
-	if !strings.HasPrefix(sel2, "276b4910") {
-		t.Fatalf("第二轮应流转到 Bot 簇（代表 276b4910），实际 %q", sel2)
-	}
-	// 第三轮：两簇都在冷却 → 恰选 0
-	if err := runRound(RoundOptions{Repo: repo, DiagserveBin: pca}); err != nil {
-		t.Fatalf("第三轮失败: %v", err)
-	}
-	sel3 := selectedIssueOf(t, dir, today)
-	if sel3 != "" {
-		t.Fatalf("全部冷却后应选 0，实际 %q", sel3)
+		if sel := selectedIssueOf(t, dir, today); sel != "" {
+			t.Fatalf("第 %d 轮无可定位缺陷时应恰选 0，实际 %q", round, sel)
+		}
+		st, err := loadState(filepath.Join(dir, "state.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for fp, cs := range st.Clusters {
+			if cs.LastVerdict == "not-attempted" {
+				t.Fatalf("第 %d 轮预检剔除的簇不得写 not-attempted（会进 7 天冷却）：簇 %s verdict_at=%s", round, fp, cs.VerdictAt)
+			}
+		}
+		if out, _ := runGit(repo, "branch", "--list", "fix/diag-*"); strings.TrimSpace(out) != "" {
+			t.Fatalf("第 %d 轮不得建分支: %q", round, out)
+		}
+		var rep Report
+		b, err := os.ReadFile(filepath.Join(dir, "reports", today, "report.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &rep); err != nil {
+			t.Fatalf("report.json 非法: %v", err)
+		}
+		if !rep.NoLocatableDefect {
+			t.Fatalf("第 %d 轮 report.no_locatable_defect 应为 true", round)
+		}
 	}
 }
 
@@ -982,7 +974,12 @@ func TestRoundMergedClusterRecurringAfterMerge(t *testing.T) {
 	rep := &Report{Entries: []ReportEntry{{Fingerprint: "fp", RoundStatus: "fixed-observing",
 		Verdict: "suggest-observe", Triage: &TriageInfo{Class: ClassDefect}}}}
 	c := &Cluster{Fingerprint: "fp", LastSeen: now.Add(-72 * time.Hour)}
-	updateClusterStates(st, []*Cluster{c}, rep, now.Add(24*time.Hour), nil)
+	// updateClusterStates 需要 rules（冷却判定与 selectIssue 同口径）；本段先于其后的
+	// recurring 段，rules 在那里才声明，故就地取默认规则补参，不改动后续既有行
+	{
+		rules, _ := loadRules("")
+		updateClusterStates(st, []*Cluster{c}, rep, now.Add(24*time.Hour), nil, rules)
+	}
 	if got, err := time.Parse(time.RFC3339, csPassive.FixedAt); err != nil || got.Unix() != now.Add(-24*time.Hour).Unix() {
 		t.Fatalf("被动观察轮不得刷新 FixedAt（终审阻塞 2）: %q", csPassive.FixedAt)
 	}

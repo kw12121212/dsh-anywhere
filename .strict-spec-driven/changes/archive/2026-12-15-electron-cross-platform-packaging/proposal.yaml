@@ -1,0 +1,48 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-cross-platform-packaging
+  status: proposed
+  lane: full
+summary:
+  what:
+    - Package 工作流的 Electron 打包矩阵从仅 Linux 扩为 Linux / Windows / macOS 三平台：package.json 新增 dist:win 与 dist:mac:electron 两个 npm 打包 script（都经 scripts/dist.mts 调 electron-builder），package.yml 按 runner.os 分发三条打包命令并以 dsh-office-<runner.os> 命名上传五类产物；原生 package-windows-installer 与 package-macos-native 两个 job 及其 dsh-anywhere_ 产物一字不改。
+    - release.yml 的发布前产物校验从 6 个文件扩为 9 个：原生四件（dsh-anywhere_ 的 Windows 安装程序与 .sha256、macOS dmg 与 zip）与 Electron 五件（dsh-office_ 的 Linux AppImage 与 deb、Windows setup.exe、macOS dmg 与 zip）全部齐全才生成 SHA256SUMS 并发布；发布说明同步写明两套安装包并存及各自适用对象。
+    - 新增 scripts/office-release.mts：发版后把 GitHub Release 的 Electron 五件与 SHA256SUMS 下载到临时目录，逐个实算 sha256 并与 SHA256SUMS 对应行比对（不一致即失败不落盘），先复制产物到自托管更新目录，再用 src/main/office-dist.ts 的 mergeOfficeManifest 以临时文件加改名原子合并 latest.json 的 office-windows、office-macos、office-linux 三条目（version / file / sha256 / size），其余键逐字保留。
+    - scripts/release.mts 步骤机在 sync-macos 之后插入 sync-office 步骤（已同步判定看 office 三条目版本与文件在位），expectedAssets 纳入 Electron 五件，verify-cross 对 office 三条目新增版本、文件在位与 sha256 实算核对，report 输出 office 摘要，头注释与步骤计划文案同步。
+    - diagserve 更新分发白名单放行 dsh-office_ 的五类 Electron 安装包（含可选 .sha256 后缀），新增独立测试函数 TestUpdatesOfficeAssetWhitelist 覆盖正例、旧前缀与路径穿越反例，并同步 tools/diagfix/RUNBOOK.md 的白名单描述。
+    - 同步修订技术标准与规格：tech/packaging.yaml 修改 installer-filename-scheme、macos-native-artifacts、windows-native-installer、release-single-entry、pixel-office-release-pipeline、workflow-structure-assertion-tests 六条规则，新增 electron-three-platform-packaging 与 office-release-sync 两条规则；tech/windows-client.yaml 与 tech/macos-client.yaml 的 app-build-and-ci 规则改为并行期表述；specs/updates-distribution.yaml 的分发白名单纳入 dsh-office_ 并新增清单 office 条目要求。
+    - README 与 AGENTS.md 的安装包命名表、打包入口清单与并行期说明同步更新；scripts/dist.mts 只更新头注释说明三平台均经本入口，逻辑不变。
+  why:
+    - 里程碑 electron-unified-desktop 已拍板：三平台桌面安装包统一由 Electron 产出并统一命名 dsh-office_*，旧原生桌面与 Electron 产物并行到第 4 条 desktop-native-retire 才清除。
+    - 现状只有 Linux 走 Electron 打包并命名 dsh-office_*，Windows 与 macOS 的 Release 产物、release.mts 的 expectedAssets 与 verify-cross、diagserve 白名单都只认原生 dsh-anywhere_*；运行时 office-update 读取的 office-* 清单条目从未被任何同步步骤写出，Electron 三平台自更新链路在清单与分发两侧都是断的。
+    - v1.18.0 发版时 verify-cross 曾因旧 dsh-anywhere_ 前缀误报（release-linux-prefix-fix）；命名切换若不同步到工作流、发布脚本与分发白名单，会再次产生同类误报或漏检。
+scope:
+  in:
+    - package.json 的 scripts：新增 dist:win 与 dist:mac:electron，其余 script 不动
+    - .github/workflows/package.yml 的 package job 矩阵、按 runner.os 分发的打包命令、Electron 产物上传路径与 artifact 名；.github/workflows/release.yml 的产物校验清单与发布说明文案
+    - scripts/office-release.mts 与 scripts/office-release.test.mts（新增）
+    - scripts/release.mts 的 STEP_NAMES、STEPS、alreadySynced、expectedAssets、verifyCross、checkVersionA、report、writePlan 与头注释；scripts/release.test.mts 同步
+    - scripts/workflows.test.mts：改写与三平台 Electron 并行冲突的断言并新增结构与命名一致性断言
+    - tools/diagserve/updates.go 白名单正则、tools/diagserve/updates_test.go、tools/diagfix/RUNBOOK.md 白名单描述
+    - README.md 安装包表与说明、AGENTS.md 技术栈与常用命令段、scripts/dist.mts 头注释
+    - .strict-spec-driven 下本 change 的变更制品及其归档时合入的主 specs 与 tech
+  out:
+    - 不删除、不修改 windows/ 与 macos/ 目录及其打包与同步脚本（scripts/windows-installer.mts、windows-package.mts、windows-release.mts、macos-package.mts、macos-release.mts）；原生两个 CI job 与 dsh-anywhere_ 原生产物继续进入 Release 与 latest.json，清除是第 4 条 desktop-native-retire 的职责
+    - 不修改 android/ 下任何文件（里程碑硬门禁）
+    - 不修改 src/ 运行时代码：office-dist.ts 的产物命名与 mergeOfficeManifest、office-update.ts 的更新校验正则原样复用
+    - 不修改 electron-builder.yml：五类 artifactName 自提交 76d56c6 起已是 dsh-office_ 且使用 version 占位，本条只以测试锁定它与 office-dist.ts、release.yml 三方一致
+    - 不合并 main、不打 tag、不真实发版、不触发 GitHub Actions；不在本机构建 Windows 与 macOS 安装包（Linux 无法构建 NSIS 与 universal dmg），两者的构建通过性留待下一次真实发版的三平台 job
+    - 不修改 .strict-spec-driven/config.yaml（回归命令不变，context 文案留给第 4 条随回归命令一并修订）
+unchanged_behavior:
+  - Android 的打包、签名、latest.json 顶层字段与 scripts/android-release.mts 行为不变
+  - 原生 Windows 与 macOS 客户端的自更新契约不变：latest.json 的 windows 与 macos 子对象仍由 windows-release.mts 与 macos-release.mts 写入，diagserve 继续分发 dsh-anywhere_ 的 zip、installer 与 APK
+  - 发版固定入口的预检、升版、回归、合并、打 tag、推送、等待 Release 的行为与 --yes 手闸不变：未带 --yes 不做任何写操作，任一步失败即停并给出续跑指引
+  - Linux 安装包的产物文件名、内容与调用链不变（npm run dist:linux → scripts/dist.mts → electron-builder），仍不带单独 .sha256
+  - Electron 客户端更新检查的清单校验规则不变：只接受 https 源，文件名须匹配 OFFICE_ARTIFACT_RE，sha256 须为 64 位十六进制
+  - package.json 的 version、homepage、release 与 release:check 两个 script 不变；package-lock.json 不变
+roadmap:
+  milestone: electron-unified-desktop
+  planned_change: electron-cross-platform-packaging

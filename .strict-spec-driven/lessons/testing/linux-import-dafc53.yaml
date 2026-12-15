@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: linux-import-dafc53
+  title: Linux 大小写敏感文件系统会掩盖无扩展名相对 import 的大小写撞名，须在本地回归中以大小写不敏感解析守卫常驻拦截
+category: testing
+status: active
+created_at: '2026-12-14T17:48:17.551Z'
+updated_at: '2026-12-14T17:48:17.551Z'
+context: dsh-anywhere 像素办公室渲染层（src/renderer/pixel）在 Linux 上开发并跑本地完整回归，构建产物需在 GitHub Actions 的 windows-latest 与 macos-latest 上编译打包。
+observation: GitHub Actions 三平台 Package 构建 run 49335848514 的 windows-latest 任务失败：main.tsx 的 import { Shell, shellControl } from './Shell' 在大小写不敏感文件系统上按 .ts 先于 .tsx 解析到同目录 shell.ts，报 "Shell" is not exported by "src/renderer/pixel/Shell.ts"；Linux 区分大小写，所以本地构建、本地完整回归与 ubuntu-latest 任务全部通过而未暴露，macOS 同因。
+takeaway: 同目录禁止出现仅大小写不同的 .ts 与 .tsx 同基名文件（如 shell.ts 与 Shell.tsx）；无扩展名 import 必须由本地回归里的跨大小写解析守卫 scripts/import-case-collisions.test.mts 常驻检查，并在夹具中独立证明守卫可检出撞名。
+applies_when: 在 Linux 上开发或回归 TypeScript、前端工程，且构建产物需在 Windows、macOS（大小写不敏感文件系统）编译打包时。
+occurrences:
+  - origin: electron-pixel-shell-case-collision
+    date: '2026-12-14'
+    evidence: GitHub Actions run 49335848514 的 windows-latest 失败日志；node scripts/import-case-collisions.mts src e2e scripts 在修复前退出 1 且 IMPORT_CASE_COLLISIONS=4（main.tsx 1 处、Shell.test.tsx 3 处），改名为 PixelShell.tsx 后 IMPORT_CASE_COLLISIONS=0。

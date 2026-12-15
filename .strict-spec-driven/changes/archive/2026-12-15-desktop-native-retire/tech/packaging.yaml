@@ -1,0 +1,82 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: packaging
+operations:
+  ADDED: {}
+  MODIFIED:
+    installer-filename-scheme:
+      strength: MUST
+      statement: Electron 产出的对外安装包文件名必须形如 dsh-office_<版本>_<平台>_<架构>[_<类型>].<扩展>：dsh-office_1.18.0_linux_amd64.AppImage、dsh-office_1.18.0_linux_amd64.deb、dsh-office_1.18.0_windows_amd64_setup.exe、dsh-office_1.18.0_macos_universal.dmg 与 dsh-office_1.18.0_macos_universal.zip；桌面端只有这一套安装包（原生 Windows 与 macOS 客户端已随 desktop-native-retire 退役，旧 dsh-anywhere_ 前缀只作为已分发资产的历史名字留在更新源里，新产物不得再用）。
+      rationale: 统一前缀让发布页一眼识别 Electron 双模式桌面，SHA256SUMS 与发版脚本校验都能按前缀匹配；旧前缀不再用于新产物，避免与更新源里已分发的原生资产混淆。
+      enforcement:
+        method: review
+        detail: 评审 package.yml 上传路径、release.yml 校验清单与 scripts/office-release.mts 产物名；scripts/workflows.test.mts 断言 electron-builder.yml、src/main/office-dist.ts 与 release.yml 三方命名一致。
+      examples:
+        good:
+          - electron-builder.yml 的 nsis.artifactName 为 dsh-office_${version}_windows_amd64_setup.exe
+        bad:
+          - 把 Electron Windows 包命名为 dsh-anywhere_<版本>_windows_amd64_setup.exe，复用已退役原生安装程序的前缀
+    workflow-structure-assertion-tests:
+      strength: SHOULD
+      statement: 无法直接单测的 CI/发布工作流结构，必须由 Vitest 纳管的仓库 TypeScript 测试断言锁定：关键片段正向断言，至少一条负向断言，并锁定被复用上游的关键前提（如 package.yml 的 workflow_call 触发器）
+      rationale: 原 internal 包 Go 断言测试随 Go 栈删除，断言能力必须先迁移为 TypeScript 再删 Go，否则上游工作流改动会让发布断链而测试全绿
+      enforcement:
+        method: test
+        detail: 迁移后的测试覆盖 package.yml workflow_call 前提、release.yml 的 Electron 五件产物齐全断言与「不含原生 job 与原生产物」的反向断言，各含至少一条负向断言
+    package-version-single-source:
+      strength: MUST
+      statement: 安装包元数据、安装包文件名与应用内关于页显示的版本号必须同源于 package.json 的 version 字段：electron-vite 构建（__APP_VERSION__ define）与 electron-builder 打包（extraMetadata.version、artifactName 的 ${version}）在构建期读取同一 package.json 注入；Android APK 同样以 package.json 为唯一版本来源——versionName 构建期直接取该值，versionCode 按 MAJOR*10000+MINOR*100+PATCH 派生，读取、解析或校验失败时 Android 构建直接报错退出，Gradle 文件中不得登记第二个版本号；版本号必须是 x.y.z 形式，任何一侧读取或校验失败时打包入口直接报错退出，不得静默回退到 dev 或 0.0.0，也不得引入第二个版本登记处。
+      rationale: 版本号只登记在 package.json 一处，npm ci、关于页、桌面安装包元数据与文件名、Release tag 与 Android APK 才能全部对齐；任一侧静态或回退写入都会造成版本漂移。
+      enforcement:
+        method: test
+        detail: 桌面侧沿用 scripts/package-version.mts 及其测试；Android 侧由 :app 的 printVersion 任务与 core 的 VersionSpecTest（回归命令内）锁定
+      examples:
+        good:
+          - package.json version 为 1.10.0 时，electron-builder 产出 dsh-office_1.10.0_windows_amd64_setup.exe、关于页显示 1.10.0，Android versionName 为 1.10.0 且 versionCode 为 11000
+        bad:
+          - 在 electron-builder.yml 的 artifactName 里写死版本号 1.10.0，或在 build.gradle.kts 里登记第二个版本号
+    pixel-office-release-pipeline:
+      strength: MUST
+      statement: 像素办公室不新增版本来源：像素办公室所在的 Electron 桌面安装包只经 npm 打包 script（dist:linux、dist:win、dist:mac:electron）与 electron-builder.yml 产出，并经既有发版入口的 sync-office 步骤同步（office-release-sync）；Android APK 仍只经既有打包与发布流程产出（android-local-release）；像素资源与场景规格随各端产物打包，版本号仍只登记在仓库根 package.json
+      rationale: 里程碑 pixel-office-assets 的发布口径；像素办公室是既有应用里的一个界面而不是新产物，另立发布入口会与 release-single-entry 与 package-version-single-source 形成第二个版本来源；Electron 三平台安装包经既有 npm 打包 script 与发版入口产出与同步，不另立入口
+      enforcement:
+        method: review
+        detail: CI 工作流只含打包与发布，由 scripts/workflows.test.mts 的既有断言守住；评审像素办公室各端第一个计划变更时核对其打包接线只把 assets/pixel/generated 与 testdata/pixel-office 带进既有产物，不改发布入口与版本来源；scripts/workflows.test.mts 断言 package.json 的 dist:linux、dist:win、dist:mac:electron 都指向 scripts/dist.mts
+      examples:
+        good:
+          - Android 端在 Gradle 里把像素产物作为资源随既有 APK 一起打包
+        bad:
+          - 为像素办公室单独发布一个安装包或在产物里另写一份版本号
+    release-tag-guard:
+      strength: MUST
+      statement: Release 工作流在三平台打包开始之前必须校验触发 tag 等于 v + package.json 的 version，不一致即整个工作流失败，不得产出该 tag 下的任何安装包。
+      rationale: 单一版本来源需要发布动作与之对齐；此前版本不符只能在发布 job 的产物文件名断言处发现，三平台已打包完毕。前置校验 fail fast，与发布 job 的 Electron 五件产物文件名校验形成双保险。
+      enforcement:
+        method: test
+        detail: release.yml 的 verify-tag job 在 package job 之前执行，结构由 scripts/workflows.test.mts 断言锁定。
+      examples:
+        bad:
+          - tag 为 v1.0.1 而 package.json version 仍为 1.0.0 时，Release 工作流在打包前失败。
+    release-single-entry:
+      strength: MUST
+      statement: 发版只允许经固定入口 scripts/release.mts（npm run release -- <版本>）：预检（按 package.json 版本分流全新发版与同版本续跑两种模式）、升版、完整回归（xvfb-run -a 包 config.yaml 命令原文，含安装依赖、类型检查、构建、覆盖率门槛、端到端、Android core JVM 测试、diagfix 与 diagserve 的 Go 测试与像素校验，不含已退役的 swift test 与 dotnet test）、合 main（带 no-ff 并校验合并 tree 与 dev 一致）、打 tag、带显式 --yes 才推（依次单推 dev、main、tag）、等 Release 工作流成功、HEAD 在 main 时两段自托管同步（android、office）、三方交叉校验与最终报告（含执行人）由脚本按固定顺序执行，每条外部命令单独取退出码不得经管道；未带 --yes 时在任何写操作前打印摘要并退出非零；失败即停并打印所在步骤与续跑指引，重跑不得重复升版或重复打 tag；版本一致性由 npm run release:check（check-version）按版本出现点清单校验（A 层直接可读项加 B 层负向防硬编码断言），任一不一致即失败。手工 git merge、手工 git tag、单独运行两个同步脚本不属于发版流程；AGENTS.md 发布流程段只指向固定入口
+      rationale: 老板 2026-12-07 要求发版走固定脚本固定流程、AI 只校验收尾；1.13.1 两起事故（管道吞退出码致 tag 打错提交并推远端、同步脚本顺序依赖）共同根因是流程无固定入口靠人与 AI 记住顺序与手工检查；--yes 手闸为 Chief 裁决的不可逆动作防线
+      enforcement:
+        method: test
+        detail: scripts/release.test.mts 以假 Runner 锁定步骤顺序、每步失败即停、幂等跳过、dry-run 零写命令、不带 --yes 零 git push 与零 tag 与零 merge、check-version 正反例与硬编码注入判失败、sync 调用时 HEAD 在 tag 提交与结束回到 dev；scripts/workflows.test.mts 断言 package.json 含 release 与 release:check 两个 script 且指向 scripts/release.mts、AGENTS.md 发布流程段不含手写 git merge 或 git tag 步骤；office-release.test.mts 以假 Runner 锁定 office 同步的前置失败、SHA256SUMS 交叉核对与合并保留，release.test.mts 锁定 sync-office 的步骤位置与 verify-cross 的 office 条目核对
+    office-release-sync:
+      strength: MUST
+      statement: Electron 安装包的自托管同步只经 scripts/office-release.mts，并由发版入口的 sync-office 步骤调用：脚本强制校验工作区干净、HEAD 位于 tag 提交、GitHub Release 已存在、DSH_UPDATES_DIR 已设置并存在后，下载 Electron 五件与 SHA256SUMS，逐个实算 sha256 并与 SHA256SUMS 对应行比对，不一致或缺失即失败且不落盘（SHA256SUMS 由 release.yml 以 shasum -a 256 ./* 生成，行内文件名带 ./ 前缀，解析须剥离可选星号与 ./ 前缀后按裸文件名匹配）；先复制产物，再以临时文件加改名原子合并 latest.json 的 office-windows、office-macos、office-linux 三条目（version、file、sha256、size），其余键逐字保留；产物命名取 src/main/office-dist.ts 的 officeArtifactNames，不另写第二份。发版入口的 check-version 对 office 三条目在非严格模式下三键全无时输出 SKIP、任一存在即全部严格校验，严格模式下必须齐全。
+      rationale: 与 Android 同步脚本同构，保持先校验后落盘、防损坏包进入自托管源的既有纪律；命名单一来源避免清单与安装包脱节；过渡期语义保证尚未发过 office 产物的历史清单不把固定发版入口的预检判红。
+      enforcement:
+        method: test
+        detail: scripts/office-release.test.mts 以假 Runner 锁定四类前置失败、SHA256SUMS 缺行与资产缺失、合并保留其余键、原子写无 .tmp 残片与命令序列，并以真实 shasum -a 256 ./* 输出样例锁定解析；scripts/release.test.mts 锁定 sync-office 紧跟 sync-android 之后且在 verify-cross 之前（原生同步步骤已退役）、verify-cross 对 office 条目判缺失与哈希不符，以及 check-version 三种情形（严格缺条目 FAIL、非严格无键 SKIP、非严格半残清单 FAIL）。
+  REMOVED:
+    macos-native-artifacts:
+      reason: 原生 macOS 桌面端随 desktop-native-retire 退役：macos/ 工程、其打包发布链与工作流 job 已删除；原生 dmg/zip 产物不再产出
+    windows-native-installer:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、其打包发布链与工作流 job 已删除；Inno Setup 安装程序不再产出
+    windows-self-update-and-sync:
+      reason: 原生 Windows 桌面端随 desktop-native-retire 退役：windows/ 工程、其打包发布链与工作流 job 已删除；原生自更新与同步脚本 scripts/windows-release.mts 已删除

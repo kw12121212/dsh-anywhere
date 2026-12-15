@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: release-linux-prefix-fix
+  status: proposed
+  lane: light
+summary:
+  what:
+    - L1 修复 scripts/release.mts verify-cross 的 Linux 资产前缀校验：将旧前缀 dsh-anywhere_${version}_linux_amd64.{AppImage,deb} 更新为与 electron-office-cutover 一致的 dsh-office_${version}_linux_amd64.{AppImage,deb}，同步相关单测
+  why:
+    - v1.18.0 真实发版时 GitHub Release 已正确产出 dsh-office_1.18.0_linux_amd64.{AppImage,deb}，但 scripts/release.mts 仍按旧前缀校验导致 11/12 verify-cross 误报失败
+scope:
+  in:
+    - scripts/release.mts：将 verify-cross 期望的 Linux Release 资产前缀由 dsh-anywhere_ 更新为 dsh-office_
+    - 同步更新 scripts/release.test.mts（及相关测试/断言），并实跑验证 preflight 与 verify-cross 逻辑通过（不真正发版）
+  out:
+    - 不动 main、不打新 tag、不修改 electron-builder.yml 或工作流，不涉及 ~/.local/bin/dsh-url
+unchanged_behavior:
+  - 不改变 Windows/macOS/Android 资产命名校验与发版 12 步流程

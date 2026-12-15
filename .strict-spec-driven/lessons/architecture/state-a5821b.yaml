@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: state-a5821b
+  title: 报告层边界标志不得在本轮 state 被改写后重算
+category: architecture
+status: active
+created_at: '2026-12-14T17:17:05.125Z'
+updated_at: '2026-12-14T17:17:05.125Z'
+context: diagfix 的「今日无可定位缺陷」边界 allDefectsUnlocatable 在 generateReport 里按当下 state 重算进入预检的候选数
+observation: 选中簇预检通过、正式定位失败时，round.go 已把它写成 not-attempted 加本轮 verdict_at，selectable 对它变为 false、不再计入 eligible；若另有不可定位的兄弟簇，eligible == unlocatable 成立，报告标 no_locatable_defect=true 却 selected 非空、report.md 写「今日无可定位缺陷」（架构师验收探针实证）
+takeaway: 前置决策的边界标志要么把前序结果显式传下去（sel 非空即 false），要么复用决策时的计数；不能在同一轮状态被局部改写之后重新推导
+applies_when: 同一轮流程里先决策、后改状态、再渲染报告，而报告需要复述决策时的边界
+occurrences:
+  - origin: diagfix-locate-precheck
+    date: '2026-12-15'
+    evidence: tools/diagfix/report.go allDefectsUnlocatable 的 sel 守卫（提交 e88123e）；回归测试 TestPrecheckNoLocatableFlagFalseWhenSelected（提交 fedb631，改动前红）

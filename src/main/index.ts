@@ -4,6 +4,7 @@ import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, screen, sessi
 import { ABOUT_TITLE, aboutMessage } from './app-info'
 import { buildMenuTemplate } from './app-menu'
 import { APP_HOST, APP_SCHEME, createAppProtocolHandler } from './app-protocol'
+import { ClassicShell } from './classic-shell'
 import { warmUpWebGlobals } from './web-globals'
 import { APP_VERSION } from './version'
 import { CONFIG_FILE_NAME, ensurePrivateDir, loadConfig, saveConfig } from './config'
@@ -40,13 +41,23 @@ import { readLegacyHarnessUrl } from './legacy-import'
 import { SESSION_PARTITION } from './session'
 import { SettingsWindowManager } from './settings-window'
 import { SingleInstanceActivator } from './single-instance'
-import type { SaveResult } from './view-state'
+import { DEFAULT_UI_MODE, UI_MODE_FILE_NAME, loadUiMode, saveUiMode, type UiMode } from './ui-mode'
+import { IPC_CHANNELS, type SaveResult } from './view-state'
 import { type Screen, WINDOW_STATE_FILE_NAME, loadWindowState, resolve, saveWindowState } from './window-state'
-import { createMainWindowOptions, createSettingsWindowOptions, settingsEntryURL } from './window'
+import { createMainWindowOptions, createSettingsWindowOptions, rendererEntryURL, settingsEntryURL } from './window'
 
 // 离线模拟测试通道门控：仅未打包且显式携带 --dsh-test-offline-sim 时开启。
 const pixelOfflineSimMode = pixelOfflineSimEnabled(app.isPackaged, process.argv)
 let pixelConnection: DsbotConnection | null = null
+// 经典外壳控制器：仅在 classic 模式下创建并启动；pixel 模式下保持 null。
+let classicShell: ClassicShell | null = null
+export function getClassicShell(): ClassicShell | null {
+  return classicShell
+}
+let currentUiMode: UiMode = DEFAULT_UI_MODE
+let pixelCleanup: (() => void) | null = null
+let legacyImportChecked = false
+const swappingWindows = new WeakSet<BrowserWindow>()
 let pixelMarkRead: ((chatId: string) => boolean) | null = null
 let pixelRequestFactory: RequestFactory | null = null
 let pixelOfflineStore: PixelOfflineStore | null = null
@@ -141,9 +152,68 @@ function saveFailure(err: unknown): SaveResult {
   return { ok: false, error: '保存失败：无法写入配置文件。' }
 }
 
-function createMainWindow(): void {
-  const preload = '../preload/pixel.js'
-  const extraArgs = pixelOfflineSimMode ? [PIXEL_OFFLINE_SIM_ARG] : undefined
+function importLegacyConfigOnce(): void {
+  if (legacyImportChecked) {
+    return
+  }
+  legacyImportChecked = true
+  const configPath = join(app.getPath('userData'), CONFIG_FILE_NAME)
+  // 首启旧配置只读导入：仅当当前配置 missing 时从旧目录读取合法 harnessURL，绝不复制 cookie 或改写旧目录；
+  // 已有配置 invalid 时照旧提示「已有配置无效」，绝不覆盖。
+  if (loadConfig(configPath).status === 'missing') {
+    const currentUserData = resolvePath(app.getPath('userData'))
+    const appData = app.getPath('appData')
+    const legacyDirs = [join(appData, 'DSH Anywhere'), join(appData, 'dsh-anywhere')].filter(
+      (d) => resolvePath(d) !== currentUserData
+    )
+    const imported = readLegacyHarnessUrl(legacyDirs)
+    if (imported !== null) {
+      try {
+        saveConfig(configPath, imported.harnessUrl)
+      } catch {
+        // 导入保存失败不影响后续正常进入未配置态
+      }
+    }
+  }
+}
+
+function handleReload(): void {
+  if (currentUiMode === 'classic') {
+    void classicShell?.open()
+    return
+  }
+  void pixelConnection?.start()
+}
+
+function refreshAppMenu(): void {
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      buildMenuTemplate({
+        reload: handleReload,
+        openSettings,
+        showAbout,
+        uiMode: currentUiMode,
+        switchUiMode: (mode) => {
+          switchUiMode(mode)
+        }
+      })
+    )
+  )
+}
+
+interface WindowPlacementOverride {
+  x: number
+  y: number
+  width: number
+  height: number
+  maximised: boolean
+  move: boolean
+}
+
+function createMainWindow(mode: UiMode, overridePlacement?: WindowPlacementOverride): void {
+  importLegacyConfigOnce()
+  const preload = mode === 'classic' ? '../preload/index.js' : '../preload/pixel.js'
+  const extraArgs = mode === 'pixel' && pixelOfflineSimMode ? [PIXEL_OFFLINE_SIM_ARG] : undefined
   const window = new BrowserWindow(createMainWindowOptions(join(__dirname, preload), extraArgs))
   mainWindow = window
   // 窗口标题固定为应用名，不随本地页面标题变化。
@@ -152,7 +222,7 @@ function createMainWindow(): void {
   // 窗口几何恢复（window-state 主规格）：隐藏创建后按解析结果应用尺寸、显示、位置、
   // 最大化，避免先按默认几何出现再跳动（顺序与 Go 版 Restore 一致）。
   const statePath = join(app.getPath('userData'), WINDOW_STATE_FILE_NAME)
-  const placement = resolve(loadWindowState(statePath), currentScreens())
+  const placement = overridePlacement ?? resolve(loadWindowState(statePath), currentScreens())
   window.setSize(placement.width, placement.height)
   window.show()
   if (placement.move) {
@@ -198,7 +268,129 @@ function createMainWindow(): void {
     diagRuntime?.reportRenderCrash({ type: 'main', reason: details.reason, exitCode: details.exitCode })
   })
 
-  wirePixelWindow(window)
+  if (mode === 'classic') {
+    wireClassicWindow(window)
+  } else {
+    wirePixelWindow(window)
+  }
+}
+
+// wireClassicWindow 让主窗口显示经典外壳本地页与零 preload 远程 WebContentsView（复用 persist:dsh）。
+function wireClassicWindow(window: BrowserWindow): void {
+  const local = window.webContents
+  const shellInstance = new ClassicShell({
+    host: {
+      contentSize: (): readonly [number, number] => {
+        if (!window.isDestroyed()) {
+          const [width, height] = window.getContentSize()
+          return [width, height]
+        }
+        return [0, 0]
+      },
+      addChildView: (view) => {
+        if (!window.isDestroyed()) {
+          window.contentView.addChildView(view)
+        }
+      },
+      removeChildView: (view) => {
+        if (!window.isDestroyed()) {
+          window.contentView.removeChildView(view)
+        }
+      },
+      focusLocal: () => {
+        if (!window.isDestroyed()) {
+          window.webContents.focus()
+        }
+      },
+      onResize: (fit) => {
+        if (!window.isDestroyed()) {
+          window.on('resize', fit)
+        }
+      },
+      onClosed: (dispose) => {
+        window.once('closed', dispose)
+      }
+    },
+    loadConfig: () => loadConfig(join(app.getPath('userData'), CONFIG_FILE_NAME)),
+    fromPartition: (partition) => session.fromPartition(partition),
+    openExternal: (url) => {
+      shell.openExternal(url).catch(() => console.error(`failed to open external url ${redactURL(url)}`))
+    },
+    requestFactory: (target, sessionObj) =>
+      net.request({ url: target, session: sessionObj, redirect: 'manual', useSessionCookies: false }) as never,
+    onLocalState: (state) => {
+      if (!local.isDestroyed()) {
+        local.send(IPC_CHANNELS.state, state)
+      }
+    }
+  })
+  classicShell = shellInstance
+  window.on('closed', () => {
+    shellInstance.dispose()
+    if (classicShell === shellInstance) {
+      classicShell = null
+    }
+    if (mainWindow === window) {
+      mainWindow = null
+    }
+    if (!swappingWindows.has(window)) {
+      app.quit()
+    }
+  })
+  local.loadURL(rendererEntryURL(app.isPackaged, process.env['ELECTRON_RENDERER_URL'])).catch(() => {
+    console.error('failed to load classic local page')
+  })
+  shellInstance.start()
+  void shellInstance.open()
+}
+
+// switchUiMode 原子持久化目标模式，清理旧模式资源并用 WeakSet 防误退出，同几何重建主窗口并刷新菜单。
+function switchUiMode(nextMode: UiMode): SaveResult {
+  if (nextMode === currentUiMode) {
+    return { ok: true }
+  }
+  const uiModePath = join(app.getPath('userData'), UI_MODE_FILE_NAME)
+  try {
+    saveUiMode(uiModePath, nextMode)
+  } catch (err) {
+    console.error(`failed to save ui mode: ${String(err instanceof Error ? err.message : err)}`)
+    return { ok: false, error: '保存失败：无法写入界面模式配置。' }
+  }
+
+  const prevWindow = mainWindow
+  let overridePlacement: WindowPlacementOverride | undefined
+  if (prevWindow !== null && !prevWindow.isDestroyed()) {
+    const [width, height] = prevWindow.getSize()
+    const [x, y] = prevWindow.getPosition()
+    if (width > 0 && height > 0) {
+      overridePlacement = {
+        x,
+        y,
+        width,
+        height,
+        maximised: prevWindow.isMaximized(),
+        move: process.env['XDG_SESSION_TYPE'] !== 'wayland'
+      }
+    }
+  }
+
+  if (currentUiMode === 'pixel') {
+    pixelCleanup?.()
+  } else {
+    classicShell?.dispose()
+    classicShell = null
+  }
+
+  currentUiMode = nextMode
+  if (prevWindow !== null && !prevWindow.isDestroyed()) {
+    swappingWindows.add(prevWindow)
+  }
+  createMainWindow(nextMode, overridePlacement)
+  if (prevWindow !== null && !prevWindow.isDestroyed()) {
+    prevWindow.close()
+  }
+  refreshAppMenu()
+  return { ok: true }
 }
 
 // wirePixelWindow 让主窗口显示像素办公室开发期页面：DS-Bot 请求全部由主进程经与远程视图共用的
@@ -362,7 +554,13 @@ function wirePixelWindow(window: BrowserWindow): void {
     pushTeam(state)
     return true
   }
-  window.on('closed', () => {
+  let cleaned = false
+  const cleanup = (): void => {
+    if (cleaned) {
+      return
+    }
+    cleaned = true
+    pixelOfflineSimulated = false
     connection.dispose()
     offlineStore.close()
     if (pixelConnection === connection) {
@@ -371,28 +569,20 @@ function wirePixelWindow(window: BrowserWindow): void {
       pixelOfflineStore = null
       pixelSetOfflineSimulated = null
     }
+    if (pixelCleanup === cleanup) {
+      pixelCleanup = null
+    }
+  }
+  pixelCleanup = cleanup
+  window.on('closed', () => {
+    cleanup()
     if (mainWindow === window) {
       mainWindow = null
     }
-    app.quit()
-  })
-  // 首启旧配置只读导入：仅当当前配置 missing 时从旧目录读取合法 harnessURL，绝不复制 cookie 或改写旧目录；
-  // 已有配置 invalid 时照旧提示「已有配置无效」，绝不覆盖。
-  if (loadConfig(configPath).status === 'missing') {
-    const currentUserData = resolvePath(app.getPath('userData'))
-    const appData = app.getPath('appData')
-    const legacyDirs = [join(appData, 'DSH Anywhere'), join(appData, 'dsh-anywhere')].filter(
-      (d) => resolvePath(d) !== currentUserData
-    )
-    const imported = readLegacyHarnessUrl(legacyDirs)
-    if (imported !== null) {
-      try {
-        saveConfig(configPath, imported.harnessUrl)
-      } catch {
-        // 导入保存失败不影响后续正常进入未配置态
-      }
+    if (!swappingWindows.has(window)) {
+      app.quit()
     }
-  }
+  })
   const pixelURL =
     !app.isPackaged && process.env['ELECTRON_RENDERER_URL']
       ? `${process.env['ELECTRON_RENDERER_URL'].replace(/\/+$/, '')}/pixel.html`
@@ -445,21 +635,59 @@ if (app.requestSingleInstanceLock()) {
 
     registerLocalPageIpc(ipcMain, {
       allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
+      getState: () => classicShell?.localState ?? { view: 'connecting' },
+      retry: () => {
+        if (currentUiMode === 'classic') {
+          return classicShell?.open()
+        }
+        void pixelConnection?.start()
+      },
+      openSettings,
+      completeSetup: (raw) => {
+        try {
+          saveConfig(configPath, raw)
+        } catch (err) {
+          return saveFailure(err)
+        }
+        if (currentUiMode === 'classic') {
+          classicShell?.openRemote(raw)
+        } else {
+          void pixelConnection?.adoptURL(raw, hasToken(raw))
+        }
+        return { ok: true }
+      },
       getSettingsURL: () => {
         // 与 Go 版 CurrentURL 一致：未配置或配置无效时为空字符串。
         const config = loadConfig(configPath)
         return config.status === 'ok' ? config.url : ''
       },
       saveSettings: (raw) => {
+        const previous = loadConfig(configPath)
+        let clean: string
         try {
-          saveConfig(configPath, raw)
+          clean = saveConfig(configPath, raw)
         } catch (err) {
           return saveFailure(err)
         }
-        // 保存后由主进程换取会话（带 token 时）并重新连接，无需重启即恢复在线。
-        void pixelConnection?.adoptURL(raw, hasToken(raw))
+        if (currentUiMode === 'classic') {
+          if (
+            classicShell?.shouldReloadAfterSettingsSave({
+              previous,
+              clean,
+              trimmedInput: raw.trim(),
+              mainShowsHarness: classicShell.showsHarness
+            })
+          ) {
+            classicShell.openRemote(raw)
+          }
+        } else {
+          // 保存后由主进程换取会话（带 token 时）并重新连接，无需重启即恢复在线。
+          void pixelConnection?.adoptURL(raw, hasToken(raw))
+        }
         return { ok: true }
       },
+      getUiMode: () => currentUiMode,
+      setUiMode: (mode) => switchUiMode(mode),
       getDiagEndpoint: () => {
         const load = loadDiagEndpoint(diagConfigPath)
         return load.status === 'ok' ? load.endpoint : ''
@@ -567,10 +795,15 @@ if (app.requestSingleInstanceLock()) {
     app.on('will-quit', () => {
       officeUpdateService.cleanupTempDir()
     })
-    Menu.setApplicationMenu(
-      Menu.buildFromTemplate(buildMenuTemplate({ reload: () => void pixelConnection?.start(), openSettings, showAbout }))
-    )
-    createMainWindow()
+    currentUiMode = loadUiMode(join(app.getPath('userData'), UI_MODE_FILE_NAME))
+    refreshAppMenu()
+    createMainWindow(currentUiMode)
+    app.on('activate', () => {
+      if (mainWindow === null || mainWindow.isDestroyed()) {
+        createMainWindow(currentUiMode)
+        refreshAppMenu()
+      }
+    })
   })
 } else {
   app.quit()

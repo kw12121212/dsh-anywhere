@@ -1,0 +1,75 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: packaging
+operations:
+  ADDED:
+    electron-three-platform-packaging:
+      strength: MUST
+      statement: Electron 三平台安装包只经 npm 打包 script 产出：dist:linux、dist:win、dist:mac:electron 都执行 scripts/dist.mts 并把平台参数透传给 electron-builder，配置只在仓库根 electron-builder.yml；CI 的 package 矩阵按 runner.os 调用对应 script，不得复制打包命令。Windows 与 macOS 的配置无法在 Linux 开发机构建：其 schema 合法性由 Linux 实包时 electron-builder 对整份配置的校验覆盖，构建通过性以 GitHub Actions 三平台 job 的真实结果为准，不得为验证而合并 main 或真实发版。
+      rationale: 三平台同一入口同一配置才能保证本机与 CI 产物同构；诚实标注验证边界可避免把配置核对当成构建通过。
+      enforcement:
+        method: test
+        detail: scripts/workflows.test.mts 断言 package.json 三个 dist script、矩阵三平台、按 runner.os 分发与上传路径；任务门以 npm run dist:linux 实包冒烟取退出码、文件名、sha256 与 deb 版本。
+    office-release-sync:
+      strength: MUST
+      statement: Electron 安装包的自托管同步只经 scripts/office-release.mts，并由发版入口的 sync-office 步骤调用：脚本强制校验工作区干净、HEAD 位于 tag 提交、GitHub Release 已存在、DSH_UPDATES_DIR 已设置并存在后，下载 Electron 五件与 SHA256SUMS，逐个实算 sha256 并与 SHA256SUMS 对应行比对，不一致或缺失即失败且不落盘（SHA256SUMS 由 release.yml 以 shasum -a 256 ./* 生成，行内文件名带 ./ 前缀，解析须剥离可选星号与 ./ 前缀后按裸文件名匹配）；先复制产物，再以临时文件加改名原子合并 latest.json 的 office-windows、office-macos、office-linux 三条目（version、file、sha256、size），其余键逐字保留；产物命名取 src/main/office-dist.ts 的 officeArtifactNames，不另写第二份。发版入口的 check-version 对 office 三条目在非严格模式下三键全无时输出 SKIP、任一存在即全部严格校验，严格模式下必须齐全。
+      rationale: 与 Android、Windows、macOS 同步脚本同构，保持先校验后落盘、防损坏包进入自托管源的既有纪律；命名单一来源避免清单与安装包脱节；过渡期语义保证尚未发过 office 产物的历史清单不把固定发版入口的预检判红。
+      enforcement:
+        method: test
+        detail: scripts/office-release.test.mts 以假 Runner 锁定四类前置失败、SHA256SUMS 缺行与资产缺失、合并保留其余键、原子写无 .tmp 残片与命令序列，并以真实 shasum -a 256 ./* 输出样例锁定解析；scripts/release.test.mts 锁定 sync-office 位于 sync-macos 之后、verify-cross 对 office 条目判缺失与哈希不符，以及 check-version 三种情形（严格缺条目 FAIL、非严格无键 SKIP、非严格半残清单 FAIL）。
+  MODIFIED:
+    installer-filename-scheme:
+      strength: MUST
+      statement: Electron 产出的对外安装包文件名必须形如 dsh-office_<版本>_<平台>_<架构>[_<类型>].<扩展>：dsh-office_1.18.0_linux_amd64.AppImage、dsh-office_1.18.0_linux_amd64.deb、dsh-office_1.18.0_windows_amd64_setup.exe、dsh-office_1.18.0_macos_universal.dmg 与 dsh-office_1.18.0_macos_universal.zip；并行期原生桌面安装包沿用 dsh-anywhere_<版本>_<平台>_<架构>[_installer].<扩展>（dsh-anywhere_1.18.0_windows_amd64_installer.exe、dsh-anywhere_1.18.0_macos_universal.dmg 与 .zip），直至 desktop-native-retire 清除。
+      rationale: 统一前缀让发布页一眼区分 Electron 双模式桌面与原生客户端，SHA256SUMS、发版脚本校验与 diagserve 白名单都能按前缀匹配；原生包在并行期必须保留旧名，否则已安装的原生客户端更新校验会拒绝新包。
+      enforcement:
+        method: review
+        detail: 评审 package.yml 上传路径、release.yml 校验清单与 scripts/office-release.mts 产物名；scripts/workflows.test.mts 断言 electron-builder.yml、src/main/office-dist.ts 与 release.yml 三方命名一致。
+      examples:
+        good:
+          - electron-builder.yml 的 nsis.artifactName 为 dsh-office_${version}_windows_amd64_setup.exe
+        bad:
+          - 把 Electron Windows 包命名为 dsh-anywhere_<版本>_windows_amd64_setup.exe，与原生安装程序同前缀
+    macos-native-artifacts:
+      strength: MUST
+      statement: Package 与 Release 工作流的 macOS 产物并行期含两套：原生应用 universal dmg（hdiutil UDZO，含 Applications 符号链接）、zip 与对应 .sha256，命名 dsh-anywhere_<版本>_macos_universal.{dmg,zip,.sha256}，由 package-macos-native job 产出；Electron universal dmg 与 zip，命名 dsh-office_<版本>_macos_universal.{dmg,zip}，由 package 矩阵的 macos-latest 经 npm 打包 script 产出。两者都进入 Release 与 SHA256SUMS，原生清除是 desktop-native-retire 的职责；对 .github/workflows 的变更须过 actionlint 且 workflows.test.mts 断言同步。
+      rationale: 老板拍板三平台 Electron 统一打包并与原生并行；原生客户端仍是 macOS 老用户的自更新来源，提前移除会断档。
+      enforcement:
+        method: ci
+        detail: release.yml 九文件齐全断言；package.yml 上传路径按 dsh-office_ 与 dsh-anywhere_ 前缀分别精确通配；scripts/workflows.test.mts 断言矩阵含 macos-latest 且原生 job 仍在。
+    windows-native-installer:
+      strength: MUST
+      statement: Windows 正式发布产物为 Inno Setup 打包的原生安装程序 dsh-anywhere_<版本>_windows_amd64_installer.exe（PrivilegesRequired=lowest 按用户安装到 %LOCALAPPDATA%\Programs\DSH Anywhere，含开始菜单快捷方式、独立命名的卸载项与 /VERYSILENT /NORESTART 静默参数，安装时检测 Electron 版卸载注册表项并提示卸载）并附 .sha256；并行期 electron-builder 另产出 NSIS 安装包 dsh-office_<版本>_windows_amd64_setup.exe（按用户安装、可改安装目录、不签名），与原生安装程序一并进入 Release，原生安装程序仍是原生客户端自更新所指产物直至 desktop-native-retire；安装器由 scripts/windows-installer.mts 在构建期读取 package.json 版本生成 .iss 并编译，CI 安装 Inno Setup 的方式由该脚本与工作流断言锁定。
+      rationale: 原生安装程序按用户安装免管理员且静默参数供 windows-self-update 复用；并行期两套 Windows 安装包并存是老板 2026-12-14 拍板的过渡形态，Electron 双模式桌面以 dsh-office_ 前缀区分，原生安装程序仍是原生客户端自更新所指产物直至 desktop-native-retire。
+      enforcement:
+        method: test
+        detail: scripts/windows-installer.test.mts 断言 .iss 生成（版本注入、按用户安装、卸载检测与静默参数）与产物命名；scripts/workflows.test.mts 断言 package.yml/release.yml 的 Windows 安装器产物，并断言 Electron 矩阵含 windows-latest、dsh-office_ NSIS 产物与原生安装器 job 并行保留
+    release-single-entry:
+      strength: MUST
+      statement: 发版只允许经固定入口 scripts/release.mts（npm run release -- <版本>）：预检（按 package.json 版本分流全新发版与同版本续跑两种模式）、升版、九段完整回归（xvfb-run -a 包 config.yaml 命令原文）、合 main（带 no-ff 并校验合并 tree 与 dev 一致）、打 tag、带显式 --yes 才推（依次单推 dev、main、tag）、等 Release 工作流成功、HEAD 在 main 时四段自托管同步（android、windows、macos、office）、三方交叉校验与最终报告（含执行人）由脚本按固定顺序执行，每条外部命令单独取退出码不得经管道；未带 --yes 时在任何写操作前打印摘要并退出非零；失败即停并打印所在步骤与续跑指引，重跑不得重复升版或重复打 tag；版本一致性由 npm run release:check（check-version）按版本出现点清单校验（A 层直接可读项加 B 层负向防硬编码断言），任一不一致即失败。手工 git merge、手工 git tag、单独运行四个同步脚本不属于发版流程；AGENTS.md 发布流程段只指向固定入口
+      rationale: 老板 2026-12-07 要求发版走固定脚本固定流程、AI 只校验收尾；1.13.1 两起事故（管道吞退出码致 tag 打错提交并推远端、同步脚本顺序依赖）共同根因是流程无固定入口靠人与 AI 记住顺序与手工检查；--yes 手闸为 Chief 裁决的不可逆动作防线
+      enforcement:
+        method: test
+        detail: scripts/release.test.mts 以假 Runner 锁定步骤顺序、每步失败即停、幂等跳过、dry-run 零写命令、不带 --yes 零 git push 与零 tag 与零 merge、check-version 正反例与硬编码注入判失败、sync 调用时 HEAD 在 tag 提交与结束回到 dev；scripts/workflows.test.mts 断言 package.json 含 release 与 release:check 两个 script 且指向 scripts/release.mts、AGENTS.md 发布流程段不含手写 git merge 或 git tag 步骤；office-release.test.mts 以假 Runner 锁定 office 同步的前置失败、SHA256SUMS 交叉核对与合并保留，release.test.mts 锁定 sync-office 的步骤位置与 verify-cross 的 office 条目核对
+    pixel-office-release-pipeline:
+      strength: MUST
+      statement: 像素办公室不新增版本来源：像素办公室所在的 Electron 桌面安装包只经 npm 打包 script（dist:linux、dist:win、dist:mac:electron）与 electron-builder.yml 产出，并经既有发版入口的 sync-office 步骤同步（office-release-sync）；原生 Windows 安装程序、macOS 应用与 Android APK 在并行期仍只经既有打包与发布流程产出（windows-native-installer、macos-native-artifacts、android-local-release）；像素资源与场景规格随各端产物打包，版本号仍只登记在仓库根 package.json
+      rationale: 里程碑 pixel-office-assets 的发布口径；像素办公室是三端既有应用里的一个界面而不是新产物，另立发布入口会与 release-single-entry 和 package-version-single-source 形成第二个版本来源；并行期 Electron 三平台安装包经既有 npm 打包 script 与发版入口产出与同步，不另立入口
+      enforcement:
+        method: review
+        detail: CI 工作流只含打包与发布，由 scripts/workflows.test.mts 的既有断言守住；评审像素办公室各端第一个计划变更时核对其打包接线只把 assets/pixel/generated 与 testdata/pixel-office 带进既有产物，不改发布入口与版本来源；scripts/workflows.test.mts 断言 package.json 的 dist:linux、dist:win、dist:mac:electron 都指向 scripts/dist.mts
+      examples:
+        good:
+          - Windows 端在 csproj 里把像素产物作为 Content 项随 dotnet publish 进入既有安装程序
+        bad:
+          - 为像素办公室单独发布一个安装包或在产物里另写一份版本号
+    workflow-structure-assertion-tests:
+      strength: SHOULD
+      statement: 无法直接单测的 CI/发布工作流结构，必须由 Vitest 纳管的仓库 TypeScript 测试断言锁定：关键片段正向断言，至少一条负向断言，并锁定被复用上游的关键前提（如 package.yml 的 workflow_call 触发器）
+      rationale: 原 internal 包 Go 断言测试随 Go 栈删除，断言能力必须先迁移为 TypeScript 再删 Go，否则上游工作流改动会让发布断链而测试全绿
+      enforcement:
+        method: test
+        detail: 迁移后的测试覆盖 package.yml workflow_call 前提、release.yml 原生四件与 Electron 五件共九个产物齐全断言与 regression.yml 逐字包含回归命令，各含至少一条负向断言
+  REMOVED: {}

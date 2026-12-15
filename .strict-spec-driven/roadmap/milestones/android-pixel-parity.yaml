@@ -1,0 +1,60 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  android-pixel-parity:
+    title: Android 像素办公室对齐 Electron 游戏化并补齐场景逻辑与 golden
+order: 3900
+goal: 让 Android 像素办公室以 Electron 像素版为行为基线（behavior-baseline-electron）：先补齐既有缺口——android/core 只对齐了 10 份冻结快照中的 2 份，没有按场景规格构建与推进场景；再按 Electron 三个游戏化里程碑归档后的行为，依次对齐场景（家具、动画时钟、镜头、气泡、场景可点、像素字体与外壳皮肤、音效）、整幢大楼（楼体总览、全屏场景与对话窗、信息进场景、昼夜）与玩家化身（化身、踱步、角色互动、电梯与环境角色）。两端共用同一份场景规格、同一份 golden 与同一组规格 delta，Android 不另立口径。
+scope:
+  in:
+    - 补齐既有缺口：android/core 按 testdata/pixel-office/scene-spec.json 实现场景构建与推进，测试断言全部 10 份冻结快照
+    - 对齐 Electron 游戏化一：家具、可见时常驻的动画时钟、镜头、房间内气泡与名字标签、场景可点、像素字体与外壳皮肤、音效与静音
+    - 对齐 Electron 游戏化二：整幢大楼总览、场景占满主区域与可收起的对话窗、信息进场景、轻量昼夜
+    - 对齐 Electron 游戏化三：玩家化身、空闲踱步、角色互动、电梯与环境角色
+    - 规格沿用 Electron 为 pixel-office 立的同一组 delta；与 Android 经典界面 MUST 冲突的条目在 docs/pixel-office-must-disposition.md 标记并写明像素办公室采用的基线行为
+  out:
+    - 不为 Android 另立规格口径，不改 testdata/pixel-office 的冻结快照迁就实现
+    - 不复制业务逻辑：像素办公室与经典界面共享同一会话、控制器与 core，差异只在视图层（shared-core-view-layer-only）
+    - 不做 Electron 没有的功能，不新增 DS-Bot 端点，不改 Electron 像素版
+    - ':app 构建与真机验收不进完整回归命令，也不上 GitHub Actions（android-client 的 android-build-outside-gate）'
+done_criteria:
+  - android/gradlew -p android/core test 通过，testdata/pixel-office/expected 的快照（现为 10 份）全部被断言且与 Electron 一致
+  - 真机上家具、动画、镜头、气泡、场景可点、像素字体与外壳皮肤、楼体总览、对话窗、信息进场景、化身与踱步逐项与 Electron 归档时的证据截图对照，行为一致
+  - 中英双语与无障碍走查通过：可点元素触控区不小于 48dp，仅图标元素带双语 contentDescription，状态有形状差异与朗读名，房间列表与成员列表保留为读屏等价入口（a11y-baseline）
+  - 系统关闭动画时长（减少动态效果）时动画全部停止并以静态帧呈现；应用进入后台时不重绘、不发声
+  - Electron 三个游戏化里程碑每条变更登记的 Android 能力缺口，都在本里程碑对应的计划变更里补齐或在处置表显式处置
+  - 完整回归 EXIT=0
+intake_questions:
+  - id: baseline-precondition
+    question: 本里程碑什么时候开工，对齐细节什么时候定稿？
+    context: behavior-baseline-electron 规定 Android 以 Electron 像素版为行为基线；Electron 的三个游戏化里程碑尚未开工，归档前的行为、规格 delta 与证据截图都还会变。补齐场景逻辑与 golden 的缺口以已冻结的规格和快照为准，不依赖它们
+    impact: 决定四条计划变更的先后与依赖，以及每条对齐变更的细节何时对照基线定稿
+    recommendation: 【已拍板 2026-12-14】建立本里程碑，Electron 三个游戏化里程碑归档是对齐工作的前置条件。安排：android-pixel-scene-golden-parity 不依赖 Electron，随时可做；三条对齐变更各自依赖 Electron 对应的计划变更，在提案里对照归档后的行为基线、规格 delta 与证据截图定稿；Electron 每条变更归档时把它登记的 Android 能力缺口追加到本里程碑对应计划变更的 details
+  - id: android-pixel-font
+    question: Android 像素界面是否也内置像素字体？
+    context: Electron 已拍板入库缝合像素字体 Fusion Pixel 12px 比例模式（OFL-1.1）；Android 像素界面的文字现在用 MaterialTheme 的字体，内置字体要随 APK 打包，小字号在低密度屏上的清晰度取决于设备密度
+    impact: 决定 APK 体积增量、Android 像素界面的字号体系，以及两端观感是否一致
+    recommendation: 【已拍板 2026-12-15】同样内置以保持两端观感一致，只在像素界面使用，字号取 12 的整数倍并按设备密度换算；APK 体积敏感时只打包 GB2312 子集；许可文件随字体入库
+  - id: android-input-model
+    question: 触屏上化身怎么操控，镜头怎么跟？
+    context: Electron 已拍板点击寻路为主、方向键与 WASD 为辅，镜头柔跟；Android 没有键盘与鼠标，像素场景现在按固定倍率绘制（总览与楼层 2 倍，房间内部 2 倍、宽屏分栏时 1 倍），不能拖拽平移或双指缩放；可点元素的触控区要不小于 48dp（a11y-baseline）
+    impact: 决定玩家化身与镜头在 Android 上的输入模型，以及场景热区与拖拽平移之间的手势优先级
+    recommendation: 【已拍板 2026-12-15】点按可走格后化身沿路径走过去，拖拽平移、双指缩放镜头，不提供虚拟方向键；房间列表与成员列表保留为读屏等价入口，化身不是完成任何任务的必经路径
+planned_changes: {}
+dependencies: []
+risks:
+  - 基线未定稿就开工会返工：三条对齐变更各自依赖 Electron 对应的计划变更，提案时以归档后的行为基线、规格 delta 与证据截图为准
+  - 手机屏幕小：场景占满主区域与对话窗在竖屏下空间不足，竖屏、横屏与宽屏分栏（PixelRoomLayoutMode 的 COMPACT_STACK 与 WIDE_SPLIT）要各给一套布局
+  - 触屏上化身的点按、拖拽平移、双指缩放与场景热区会抢手势，需要明确手势优先级
+  - 补齐场景逻辑会改变 Android 小人的位置与状态表现：现在是五分支状态映射、目标工位变化时沿最短路径换工位，没有串门、同格冲突错位与完成态；真机验收要覆盖委派、被移出群、同格冲突与完成态
+  - 像素字体随 APK 打包的体积，以及低密度屏上的清晰度
+  - tokens.pixel 的色值由 Android core 的 DesignTokens.kt 逐项镜像：Electron 新增灯光等色值后 Android 不同步，本地像素校验全绿而完整回归在 android core 才失败（lesson tokens-pixel-core-android-core-06294d）
+status: proposed
+notes:
+  - 2026-12-14 需求方决定建立本里程碑：Android 像素办公室以 Electron 像素版为行为基线，对齐三个游戏化里程碑
+  - 2026-12-14 评审发现既有缺口：android/core 的测试只断言 testdata/pixel-office/expected 的 simple-packing.json 与 shortest-path.json 两份快照，其余 8 份在 android 目录下从未被引用；core 有装箱布局、A 星寻路、简化版的家判定（PixelHomeResolver）与外观派生，但没有场景构建、按 tick 推进、串门、同格冲突错位与完成态。已归档里程碑 android-pixel-office 的 android-pixel-scene 写的是 core 实现场景模型与冲突错位规则、断言输出与 Electron 冻结的同一份期望快照一致，与现状不符；已完成的里程碑不改，补齐工作放在本里程碑第一条
+  - 本里程碑不标 deferred：第一条补齐场景逻辑与 golden 不依赖 Electron，现在就可以做；其余三条靠计划变更级依赖等 Electron 归档
+  - 2026-12-15 需求方接受评审建议并拍板：① android-pixel-font 内置同一款 Fusion Pixel 像素字体、只在像素界面使用，APK 体积敏感时只打包 GB2312 子集；② android-input-model 点按寻路、拖拽平移、双指缩放，不提供虚拟方向键
+details: 顺序与依赖：先做 android-pixel-scene-golden-parity（不依赖 Electron）；之后按 Electron 的归档顺序对齐——android-pixel-scene-alive 依赖游戏化一的全部 8 条计划变更，android-pixel-building 依赖它和游戏化二的 4 条，android-pixel-avatar 依赖补齐 golden、场景对齐和游戏化三的 4 条。每条对齐变更以 Electron 归档后的行为基线、规格 delta 与证据截图为准；Electron 每条变更的 proposal 登记的 Android 能力缺口按 dual-ui-same-change-delivery 追加到本里程碑对应的计划变更。现状（2026-12-14，依据代码）：Android 已有经典与像素两种外壳（core 的 PixelShellSwitcher）和总览、楼层、房间内部三级导航（PixelNavReducer）；PixelBitmapRenderer 画墙、地板、门、走廊和工位桌、显示器、白板、绿植、沙发五种家具；PixelWalkController 只在有人走动时每 220 毫秒推进一拍，小人固定朝下、走路时按步数上下交替 1 像素，停下后不再变化；PixelActorState.bubbleText 存了 lastSummary 的前 36 个字符但没有地方绘制；场景按固定倍率绘制，没有平移与缩放；总览是 160dp 的像素缩略图加每层一张 Material 卡片；房间内部是画布加白板、便签墙、目标条、成员名牌四个按钮；文字用 MaterialTheme 字体；音效只有发送成功、回答成功、出错三种（core 的 PixelSoundSynth），静音开关是 PhonePrefsStore.pixelSoundMuted；PixelStatusMapper 是五分支映射，七态里的暂停与完成不会产生。

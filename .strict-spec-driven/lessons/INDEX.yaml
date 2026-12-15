@@ -105,6 +105,11 @@ categories:
       status: promoted
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/go-go-build-runtime-goos-windows-b8eae6.yaml
+    state-a5821b:
+      title: 报告层边界标志不得在本轮 state 被改写后重算
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/state-a5821b.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
@@ -430,6 +435,26 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-5865cb.yaml
+    lesson-7ba159:
+      title: 红基线只证明改前红，不证明改后绿可达
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-7ba159.yaml
+    verdict-at-utc-c487bd:
+      title: verdict_at 是 UTC，测试不能用本地日期做前缀比对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/verdict-at-utc-c487bd.yaml
+    linux-import-dafc53:
+      title: Linux 大小写敏感文件系统会掩盖无扩展名相对 import 的大小写撞名，须在本地回归中以大小写不敏感解析守卫常驻拦截
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/linux-import-dafc53.yaml
+    narrative-residue-4a34fd:
+      title: 退役类变更的残留守卫只匹配工程引用模式，覆盖不到叙述类残留 narrative-residue
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/narrative-residue-4a34fd.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -656,6 +681,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/dsh-anywhere-dev-origin-dev-f1e287.yaml
+    cd-git-diff-pathspec-dc3be1:
+      title: cd 子目录后的 git diff 相对 pathspec 是永真门
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/cd-git-diff-pathspec-dc3be1.yaml
+    git-grep-git-grep-5f2984:
+      title: git grep 只搜索已跟踪文件，含 git grep 的任务门必须在提交后跑且演练时须先暂存新文件
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/git-grep-git-grep-5f2984.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
