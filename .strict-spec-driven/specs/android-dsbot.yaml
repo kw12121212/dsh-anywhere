@@ -24,16 +24,16 @@ requirements:
     scenarios: {}
   version-banner:
     strength: MUST
-    statement: 连接建立时读取远端 DS-Bot 与 dsh 版本（update-check 的 value.current 与 value.dsh.current）并与已测基准（DS-Bot 0.4.7 与同期实测的 dsh 0.2.2-rc.3）比对：不一致时显示版本提示条说明远端版本与基准不一致、部分功能可能不可用，提供不再提示本次的关闭；一致或读不到版本（UNKNOWN）时不按版本提示（能力握手协商不出共同 api 版本时另按 capability-handshake 提示）；版本不一致时既有聊天功能仍尽力可用。
+    statement: 连接建立时读取远端 DS-Bot 与 dsh 版本（update-check 的 value.current 与 value.dsh.current）并与已测基准（DS-Bot 0.4.12 与同期实测的 dsh 0.3.0-rc.1）比对：不一致时显示版本提示条说明远端版本与基准不一致、部分功能可能不可用，提供不再提示本次的关闭；一致或读不到版本（UNKNOWN）时不按版本提示（能力握手协商不出共同 api 版本时另按 capability-handshake 提示）；版本不一致时既有聊天功能仍尽力可用。
     scenarios:
       baseline-no-banner:
-        - GIVEN: 远端 DS-Bot 为 0.4.7 且 dsh 为 0.2.2-rc.3
+        - GIVEN: 远端 DS-Bot 为 0.4.12 且 dsh 为 0.3.0-rc.1
         - WHEN: 连接建立完成
         - THEN: 不显示版本提示条
       previous-baseline-banner:
-        - GIVEN: 远端 DS-Bot 为 0.4.3（旧基准）或 0.3.10
+        - GIVEN: 远端 DS-Bot 为 0.4.7（上一基准）、0.4.3（旧基准）或 0.3.10
         - WHEN: 连接建立完成后进入私聊并发送消息、打开模型与服务商页
-        - THEN: 显示版本提示条；私聊、群聊、卡片、附件与模型服务商保存仍照常可用（0.4.3 的转后台与排队功能按字段存在照常，0.3.10 服务商保存按旧端点）
+        - THEN: 显示版本提示条并带远端版本；私聊、群聊、卡片、附件与模型服务商保存仍照常可用（0.4.7 与 0.4.3 的转后台与排队功能按字段存在照常，0.3.10 服务商保存按旧端点）
       mismatch-shows-banner:
         - GIVEN: 远端 DS-Bot 版本为 0.4.0
         - WHEN: 连接建立完成
