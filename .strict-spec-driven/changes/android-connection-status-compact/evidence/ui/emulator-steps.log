@@ -1,0 +1,24 @@
+android-connection-status-compact T8 模拟器 UI 验收（2026-12-15 19:05–19:21 +08，铁匠；进行中）
+环境：Windows 侧 emulator.exe -avd api31 -no-window -read-only -no-snapshot（API 31 / x86_64 模拟器，与原机 arm64 渲染有差异），
+  adb 一律 -s emulator-5554；真机 427076ea 同时连在 adb 上，全程未对它发任何命令。只读启动，共享 AVD 不落盘。
+harness：WSL 侧 node scripts/mock-dsh-server.mjs --port 13181 --outbox（数据全合成；默认 update-check 回 9.9.9 → 版本不一致），
+  App 地址 http://10.0.2.2:13181/?token=emu-token-1。
+APK：before.apk = a0ea77d 构建（sha256 9d9d2df2…），after.apk = 实现提交构建（sha256 fcf8d130…），after 以 install -r 覆盖（保留数据）。
+
+a) 改前（before/）
+  01-online-version-banner-{light,dark}：内容区顶部整行「Remote DS-Bot 9.9.9 / dsh 9.9.9 differs…」+「Dismiss for now」。
+  02-offline-bar-{light,dark}：停掉 mock 后离线查看，顶部占屏离线提示条（标题、Connection timed out · 地址、检查提示、Change address / Retry），顶栏 Offline 胶囊不可点。
+b) 改后（after/）
+  01-online-version-marker-{light,dark}：在线、版本不一致：无整行提示条，顶栏只多一个警告图标（desc「Remote version differs from the tested baseline. Tap for details」）。
+  05-details-online-version-{light,dark}：点标记打开连接详情：Status: Connected、Address: http://10.0.2.2:13181/（在线也显示干净地址，无 token）、版本说明、Dismiss for now、Change address / Close / Retry。
+  06-version-dismissed-no-marker-light：点 Dismiss for now 后对话框版本说明消失，关闭后顶栏标记消失（uiautomator 计数 0）。
+  07/08/09-overflow-{team,botchat,roomchat}-light：团队页 OverflowMenu、私聊 BotChatOverflowMenu、群聊 RoomChatOverflowMenu 都有「Connection details」，各自点开均为同一对话框（Status: Connected + Address）。
+  02-offline-pill-no-bar-{light,dark}：关 wifi+data 离线：内容区顶部无离线提示条（列表首项 y=423 与在线一致），顶栏 Offline 胶囊，desc「Connection: Offline. Tap to retry, long-press for connection details」。
+  04-details-offline-{light,dark}：长按胶囊：Status: Offline、Address、原因 Connection refused、检查提示、Change address / Close / Retry。
+  10-offline-queued-badge-light：离线在研究主管私聊发 queued-badge-check：行显示「Queued. It sends automatically once back online」，胶囊带数字徽标 1；详情里显示「1 message queued…」。
+  11-change-address-settings-light：详情「Change address」关闭对话框并进设置页，回显 http://10.0.2.2:13181/。
+  12-online-flushed-no-pill-light：开 data（19:19:29.369）→ 3.1s 内胶囊消失（logcat 11:19:29.265 eth0 可用 → 11:19:29.285 Connected），mock /mock/sends = {"queued-badge-check":1}（补发恰一次）。
+  03-pill-tap-connecting-light：网络在、harness 不可达（停 mock）时点按胶囊（19:20:23.772）：0.6s 截图胶囊为「Connecting」（desc Connection: Connecting），
+    探测约 18s 超时后回到 Offline（19:20:45 复查）。
+  发现（未通过项）：完全无网络时点按胶囊（19:21:03.579），重试确实触发（logcat 退避从 8019ms 重置为 1500ms），但 screenrecord 逐帧取胶囊色点，
+    29 帧全为离线红点、从未出现「Connecting」——无网络时探测瞬间失败，refreshing 为真的时长不足一帧，点按没有任何可见反馈。

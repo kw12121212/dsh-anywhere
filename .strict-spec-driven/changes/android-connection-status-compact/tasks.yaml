@@ -33,7 +33,7 @@ sections:
   Verification:
     mutation-drill:
       text: 变异演练（在 worktree 已提交状态上做，每项改完跑 npx vitest run scripts/android-connection-ui.test.mts 看红，再用 git checkout -- 或删除临时文件复原；最后原样跑本任务存储命令证明复原）：m1 新建空 OfflineNoticeBar.kt（android/app/src/main/kotlin/work/keepwriting/dshanywhere/）→ 第一条断言（OfflineNoticeBar.kt 不存在）变红，删掉后复原；m2 把 ShellTopBar.kt 里 StatusPill 调用点的 onRetry = { connection.retry() } 改成 onRetry = {} 或删掉该参数 → 第二条断言（调用块含 connection.retry()）变红；m3 删掉 NativeShell.kt 中 ShellTopBar(...) 或 PixelOfficeScreen(...) 调用块里的 onOpenConnectionDetails = ...（任一处）→ 第四条断言（两处调用块各自含 onOpenConnectionDetails）变红；m4 在 NativeShell.kt 加回 version_banner_mismatch 字样 → 第三条断言变红；m5 删掉 PixelOfficeScreen.kt 的 version_mismatch_marker_desc 用法或去掉其 versionBannerDismissed 门控 → 第三条断言变红；m6 删掉任一溢出菜单（OverflowMenu/BotChatOverflowMenu/RoomChatOverflowMenu）里的 connection_details_open 或 onOpenConnectionDetails → 第二条断言变红。每项贴改后行、红行与退出码；复原后本任务命令须退出 0（5 passed (5)）。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-connection-ui.test.mts
     emulator-ui-verification:
       text: |-
