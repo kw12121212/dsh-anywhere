@@ -75,12 +75,14 @@ describe('config.yaml 完整回归口径', () => {
     expect(regressionCommand()).toContain('android/gradlew -p android/core test')
   })
 
-  it('回归命令尾部包含 macOS Core Swift 测试段（tech/macos-client 的 macos-core-tests-in-regression）', () => {
-    expect(regressionCommand()).toContain('swift test --package-path macos/Core')
+  it('回归命令不含 macOS Core Swift 测试段（原生桌面已退役，desktop-native-retire）', () => {
+    // 旧原生 macOS 客户端已退役：swift 工具链不得回流到完整回归命令。
+    expect(regressionCommand()).not.toContain('swift')
   })
 
-  it('回归命令尾部包含 Windows Core .NET 测试段（tech/windows-client 的 windows-core-tests-in-regression）', () => {
-    expect(regressionCommand()).toContain('dotnet test windows/Core')
+  it('回归命令不含 Windows Core .NET 测试段（原生桌面已退役，desktop-native-retire）', () => {
+    // 旧原生 Windows 客户端已退役：dotnet 工具链不得回流到完整回归命令。
+    expect(regressionCommand()).not.toContain('dotnet')
   })
 
   it('android/gradlew 在 git 索引中可执行（100755），回归命令末段可直接运行', () => {
