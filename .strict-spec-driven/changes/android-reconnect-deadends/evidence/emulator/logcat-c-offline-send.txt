@@ -1,0 +1,13 @@
+--------- beginning of main
+12-15 08:36:46.167 I/DshReconnect( 2876): event=nudge source=send
+12-15 08:36:46.173 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=798 rebuilt=false foreground=true
+12-15 08:36:46.974 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=1996 rebuilt=false foreground=true
+12-15 08:36:48.973 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=4481 rebuilt=false foreground=true
+12-15 08:36:53.457 I/DshReconnect( 2876): event=step result=RetryScheduled delayMs=9648 rebuilt=false foreground=true
+12-15 08:37:01.365 I/DshReconnect( 2876): event=network available=true networkId=112 ifname=eth0
+12-15 08:37:01.366 I/DshReconnect( 2876): event=network available=true networkId=112 ifname=eth0
+12-15 08:37:01.375 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:37:01.500 I/DshReconnect( 2876): event=network available=true networkId=112 ifname=eth0
+12-15 08:37:01.545 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-15 08:37:20.784 I/DshReconnect( 2876): event=nudge source=send
+12-15 08:37:20.814 I/DshReconnect( 2876): event=step result=Connected delayMs=0 rebuilt=false foreground=true
