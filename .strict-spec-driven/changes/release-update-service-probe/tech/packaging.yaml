@@ -14,7 +14,7 @@ operations:
         detail: scripts/release.test.mts 以注入的假 curl 锁定：正常服务通过；旧二进制（dsh-office_ 返回 404、清单无 office 条目）失败并打印重建安装指引；curl 非零退出（拒绝或超时）失败；Content-Length 为 0 失败；清单版本不符失败；DSH_UPDATES_URL=off 输出 SKIP 且不计失败；未设变量时请求打到 http://127.0.0.1:18791；-h 含 DSH_UPDATES_URL。交付 HEAD 另对真实服务冒烟：127.0.0.1:18791 通过、关闭端口失败、off 跳过。
       examples:
         good:
-          - verify-cross 输出「OK 更新服务探测：latest.json 1.19.0，office 五件与 APK HEAD 200」后进入 report。
+          - verify-cross 输出一行「OK   更新服务探测」（一次 GET 清单的 version_name 与三个 office 条目版本一致，五件 Electron 安装包与 Android APK 的 HEAD 均 200 且带 Content-Length）后进入 report。
         bad:
           - 更新服务仍是旧二进制时 verify-cross 判 FAIL 并打印「重建安装并 restart」，发版停下，修复后续跑 npm run release -- 1.19.0 --yes。
   MODIFIED:
