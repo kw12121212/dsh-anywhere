@@ -23,10 +23,10 @@ scope:
     - src/renderer/pixel/pixel.css：用 --px-* 变量替换硬编码颜色（:root 保留 deepseek 深色回退值）；新增像素九宫格边框覆盖层、像素滚动条、focus-visible 焦点框、聊天面板皮肤与 forced-colors 回退；保持字号规则与 .pixel-overview__cell 盒模型
     - src/renderer/pixel/main.tsx：按 team.prefs、localStorage 的 dsh.pixel.appearance 与 matchMedia prefers-color-scheme 计算并应用主题，监听系统外观、storage 与设置页外观变更事件；在线时只渲染 Shell（含状态灯），非在线保留 StatusPanel 在 Shell 上方
     - src/renderer/pixel/StatusPanel.tsx、PixelShell.tsx、SettingsPrefsTab.tsx、i18n.ts、PixelIcon.tsx：新增 StatusLamp 紧凑状态灯、在线版本提示条、像素图标按钮与 SVG 图标、面包屑通用名称回退、外观变更事件与新双语文案
-    - 测试与证据：更新 StatusPanel/PixelShell/main 组件测试与 pixel-office.spec 中在线 team-counts 等与新布局冲突的断言；新增 e2e/pixel-hud-skin.spec.ts 覆盖状态灯与离线展开、主题/强调色/本机外观切换且场景像素不变、图标按钮可读名称与快捷键、面包屑回退、像素边框与高对比度、English 模式，并入库 6 张截图证据
     - 登记 Android 能力缺口：Android 像素办公室暂无 HUD 主题变量跟随、在线状态灯、像素图标按钮与九宫格皮肤对应能力，由里程碑 android-pixel-parity 对齐；本变更不改 android/
     - 'src/renderer/pixel/hud-theme.test.ts（新增，零 node: 导入）与 src/main/pixel-hud-tokens.test.ts（新增，node:fs 读 testdata/design/tokens.json）：锁定常量与 tokens.json 一致、解析与回退、全主题全模式适用表面对比度不低于 4.5、CSS 变量写入与边框 URI、pixel.css 主题化与皮肤静态断言'
     - 文档：docs/pixel-office-design.md 补 HUD 皮肤口径与修订 7；docs/pixel-office-must-disposition.md 的 windows-design-tokens-and-team-palette 行 Electron 列登记实际承接变更 electron-office-hud-skin 且处置保留，并在「## pixel-office 新增需求登记」表末尾追加 pixel-office-hud-skin 登记行（Android 缺口由里程碑 android-pixel-parity 对齐）
+    - 测试与证据：更新 StatusPanel/PixelShell/main 组件测试与 pixel-office.spec 中在线 team-counts 等与新布局冲突的断言；新增 e2e/pixel-hud-skin.spec.ts 覆盖状态灯与离线展开、主题/强调色/本机外观切换且场景像素不变、图标按钮可读名称与快捷键、面包屑回退、像素边框与高对比度、English 模式，并入库 6 张截图证据；对既有 e2e/pixel-chat-rich.spec.ts 的 ②③④⑪ 做点击前显式滚动准备的最小修正（不改断言、测试名与产品代码）
   out:
     - 不改 android/、src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、scripts、testdata/pixel-office、src/main/scene、testdata/design/tokens.json、assets/pixel/generated 与 assets/pixel/fonts；不新增 npm 依赖
     - 不改规格 pixel-office 既有任何 MUST 原文（只 ADDED 新需求 pixel-office-hud-skin）；不改场景纯逻辑、golden 与 Canvas 绘制配色；不改聊天、审批、面板的数据逻辑与既有文案键语义
@@ -35,7 +35,7 @@ unchanged_behavior:
   - '字体与字号规则保持：pixel.css 的 @font-face、字体栈、font-synthesis: none 与全部 font-size 仍引用 var(--pixel-font-unit)，pixel-font 的 15 条单测与 e2e 字体用例保持通过'
   - 像素场景配色固定：Canvas 绘制只读像素图集与场景色板，主题切换前后场景像素不变；buildScene 输入输出、golden 与 testdata 不变
   - 快捷键映射、导航、镜头、动画时钟、未读、搜索、需要你、离线与审批行为不变；原有 data-testid 与操作回调保持；English 模式无未本地化中文，i18n 扫描与可达性扫描通过
-  - 既有测试在只改与新规格冲突的布局断言（在线不再显示完整状态面板及其计数）外保持通过；高对比度与减少动态效果规则不退化
+  - 既有测试在只改与新规格冲突的布局断言（在线不再显示完整状态面板及其计数）与 e2e/pixel-chat-rich.spec.ts 点击前滚动准备外保持通过；高对比度与减少动态效果规则不退化
 roadmap:
   milestone: electron-office-scene-alive
   planned_change: electron-office-hud-skin

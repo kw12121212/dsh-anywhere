@@ -40,6 +40,9 @@ decisions:
   contrast-surface-matrix:
     decision: '对比度单测的适用表面矩阵：text 与 muted 在 bg/panel/card 上 >=4.5，userText 在 user 上 >=4.5，语义前景 ok/warn/danger/info/link 在 bg、card 与各自 container 上 >=4.5，accentInk（在纯黑 #000000 与纯白 #ffffff 中取高）在 accent 上 >=4.5；link 浅色前景 #2563EB 不直接裸放于 panel（bubble），需用 linkContainer 底色。'
     rationale: 'tokens.json 实算 link.light.fg #2563EB 在 4 套浅色主题 bubble（#eeeeee/#ebe7dc/#e5ebf5/#efe8db）上为 4.18–4.45 低于 4.5，而在 bg/card/link.container 上均 >=4.75；写实矩阵避免测试按不存在的组合必败，同时锁定真实可读表面。'
+  e2e-scroll-stabilization:
+    decision: 对 e2e/pixel-chat-rich.spec.ts ②③④⑪ 四条用例，在点击消息列表内的目标按钮前显式 scrollIntoViewIfNeeded 并等待一帧，再执行原有点击与断言；不改任何断言、测试名、fixture、配置、超时与产品代码。
+    rationale: t5 后在线状态面板收起使页面可用滚动余量变小，Playwright 自动滚动量（约 486px）小于视口高（588px）时在 xvfb 软件渲染下触发小滚动后首个鼠标事件丢失（DOM el.click() 立即生效与基线 3bb8ac9 该 spec 14 条全过证明是测试环境时序而非产品回归）；显式滚动准备只改测试准备步骤，保留原有验收意图，ChatPanel 自身滚动可用性补全记为后续缺陷。
 alternatives:
   - option: 在渲染层直接 import testdata/design/tokens.json。
     reason: src/renderer/tsconfig.json 未开 resolveJsonModule 且 testdata 不在 vite publicDir；强行配置会把测试夹具打进渲染包并改 tsconfig。改用强类型常量并加主进程锁 tokens.json 的测试。
