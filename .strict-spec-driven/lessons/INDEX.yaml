@@ -226,6 +226,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/action-func-bool-lambda-func-bool-6a5b8f.yaml
+    effect-c53d9c:
+      title: 暂停与恢复类页面级监听要绑在组件挂载级，不能只绑在按条件创建资源的 effect 里
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/effect-c53d9c.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -470,6 +475,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/since-live-toctou-18fcd3.yaml
+    must-given-2ff983:
+      title: 写「不重绘」类 MUST 的组件用例时，GIVEN 要同时覆盖「未显示区域有状态推进」（走动、计时态），不能只覆盖「未显示区域有多帧动画」
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/must-given-2ff983.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

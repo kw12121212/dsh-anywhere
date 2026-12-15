@@ -154,6 +154,10 @@ areas:
       title: Electron 三平台安装包发布、清单同步与自更新分发
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-office-artifacts-release-and-update.yaml
+    electron-pixel-animation-clock:
+      title: 像素办公室场景的动画时钟：状态帧轮播、格间平滑位移与完成打勾消退
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-animation-clock.yaml
   release:
     release-new-version:
       title: 发布新版本

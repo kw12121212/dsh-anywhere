@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: effect-c53d9c
+  title: 暂停与恢复类页面级监听要绑在组件挂载级，不能只绑在按条件创建资源的 effect 里
+category: coding
+status: active
+created_at: '2026-12-15T11:26:15.377Z'
+updated_at: '2026-12-15T11:26:15.377Z'
+context: 像素办公室动画时钟（electron-office-animation-clock）：时钟与重绘调度器需要在页面隐藏时暂停、恢复可见时续跑；调度器只在楼层视图（画布已挂载）创建。
+observation: visibilitychange 监听原先绑在「有画布时创建调度器」的 effect 里，该 effect 在缩略总览下提前返回、既不建调度器也不绑监听。总览下页面隐藏再恢复后，时钟里到期的拍因不可见不续排，又没有任何 resume 调用，场景 tick 就此停摆，之后进入楼层视图动画与完成态也不再动；楼层视图下的同款用例是绿的，缺陷由验收在镜像里补了一条「总览下隐藏再恢复」用例才复现（改前红：expected 3 to be greater than 3）。
+takeaway: 页面级生命周期事件（visibilitychange、焦点、网络等）的监听与分发要绑在组件挂载级、覆盖资源的整个存在周期（含资源尚未创建的时间段），资源经可空的 ref 按需取用；不要只在按条件创建某资源的 effect 里绑监听，否则资源不存在时事件无人处理。
+applies_when: 组件里有随条件创建与销毁的资源（定时器、调度器、订阅）需要响应页面级事件来暂停或恢复时。
+occurrences:
+  - origin: electron-office-animation-clock
+    date: '2026-12-15'
+    evidence: '提交 b1c0d3e（fix(pixel-office): pause/resume the animation clock on page visibility regardless of the view）；src/renderer/pixel/PixelShell.test.tsx 用例「总览下隐藏再恢复…」；改前红日志 expected 3 to be greater than 3'

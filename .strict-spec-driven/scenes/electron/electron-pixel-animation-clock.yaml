@@ -1,0 +1,60 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: electron-pixel-animation-clock
+  title: 像素办公室场景的动画时钟：状态帧轮播、格间平滑位移与完成打勾消退
+area: electron
+status: draft
+actors:
+  - name: 用户
+    role: 观看楼层视图与房间内部的像素场景
+  - name: Bot
+    role: 按团队数据走动、切换待机、工作、举手与完成状态
+preconditions:
+  - 像素办公室在线并显示楼层视图或房间内部
+  - 窗口可见，系统未开启减少动态效果，团队偏好 motion 不为 quiet
+main_flow:
+  open-floor:
+    action: 用户进入楼层视图，场景画面出现，小人各处于自己的状态
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-animation-clock
+  watch-animations:
+    action: 用户停留观察，待机、工作、举手的小人逐拍轮播状态动画
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-animation-clock
+  bot-walks:
+    action: 某 Bot 被委派到别的群，小人在格间平滑走向目标房间，每个节拍对齐格坐标后继续
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-data-driven-walk
+  done-fades:
+    action: 委派完成，小人头顶出现完成打勾，在 doneTicks 个节拍后消失
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-animation-clock
+  hide-window:
+    action: 用户隐藏或最小化窗口，时钟停止、不重绘；恢复可见后补画一帧并继续
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-animation-clock
+exception_flows:
+  reduced-or-quiet:
+    trigger: 系统开启减少动态效果，或团队偏好 motion 为 quiet
+    steps:
+      static-frames:
+        action: 状态动画恒为首帧，走动的小人直接出现在目标位置、不逐格移动；走动与完成态照常按节拍推进并结束
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-a11y-minimal
+  hidden-while-walking:
+    trigger: 有 Bot 正在走动时窗口被隐藏或最小化
+    steps:
+      stop-then-resume:
+        action: 时钟停止、排队中的帧作废；恢复可见后从当前场景补画一帧并继续走动
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-animation-clock
