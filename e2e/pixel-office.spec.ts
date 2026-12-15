@@ -633,4 +633,133 @@ test.describe('像素办公室主窗口入口', () => {
     })
     expect(still).toBe(0)
   })
+
+  // —— 镜头（electron-office-camera t4）——
+  // 夹具：在 TEAM 基础上给 sec-a 再加两间同层空房间（与 room-1 同排，roomId 保持码点序）；sec-a 没有开放区
+  //（bot-bob 在 open-floor），整层 24×9 格（384×144 源像素）：1280×720 下楼层适配 3 倍、房间 4 倍；2560×1440 下楼层 6 倍。
+  const CAMERA_TEAM = {
+    ...TEAM,
+    rooms: [
+      { id: 'room-0', name: '空房甲', members: [], admin: '', mode: 'admin', sectionId: 'sec-a' },
+      ...TEAM.rooms.slice(0, 1),
+      { id: 'room-1b', name: '空房乙', members: [], admin: '', mode: 'admin', sectionId: 'sec-a' },
+      ...TEAM.rooms.slice(1)
+    ]
+  }
+  const CAMERA_SIZES = [
+    { width: 1280, height: 720, tag: '1280x720' },
+    { width: 2560, height: 1440, tag: '2560x1440' }
+  ]
+  interface CanvasBox {
+    width: number
+    height: number
+    minX: number
+    minY: number
+    maxX: number
+    maxY: number
+    bboxW: number
+    bboxH: number
+  }
+  /** 窗口内容区尺寸：用 setContentSize（不含菜单栏的尺寸），等到页面 innerWidth/innerHeight 达到目标再稳定一帧。 */
+  async function resizeWindow(page: Page, size: { width: number; height: number }): Promise<void> {
+    await app?.evaluate(({ BrowserWindow }, s) => {
+      BrowserWindow.getAllWindows()[0]?.setContentSize(s.width, s.height)
+    }, size)
+    await expect.poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { timeout: 5000 }).toEqual([size.width, size.height])
+    await page.waitForTimeout(150)
+  }
+  /** floor-canvas 里非背景像素（背景约 r=6、g=7、b=15）的包围盒与画布物理尺寸。 */
+  async function canvasBox(page: Page): Promise<CanvasBox> {
+    return page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+      const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+      const { width, height } = canvas
+      const data = ctx.getImageData(0, 0, width, height).data
+      let minX = width
+      let minY = height
+      let maxX = -1
+      let maxY = -1
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4
+          const off = Math.abs(data[i] - 6) + Math.abs(data[i + 1] - 7) + Math.abs(data[i + 2] - 15)
+          if (off > 12) {
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          }
+        }
+      }
+      return { width, height, minX, minY, maxX, maxY, bboxW: maxX - minX + 1, bboxH: maxY - minY + 1 }
+    })
+  }
+  /** 证据截图：只在设了 DSH_CAMERA_EVIDENCE_AFTER 时写 floor-canvas 元素图。 */
+  async function cameraShot(page: Page, name: string): Promise<void> {
+    const dir = process.env.DSH_CAMERA_EVIDENCE_AFTER
+    if (dir === undefined || dir === '') return
+    await page.getByTestId('floor-canvas').screenshot({ path: join(dir, `${name}.png`) })
+  }
+  /** 进入「平台组」（房间内部）并等画布稳定。 */
+  async function enterPlatformRoom(page: Page): Promise<void> {
+    await page.locator('[data-testid="room-cell"]', { hasText: '平台组' }).click()
+    await expect(page.getByTestId('floor-canvas')).toBeVisible()
+    await page.waitForTimeout(400)
+  }
+  const coverage = (box: CanvasBox): number => Math.max(box.bboxW / box.width, box.bboxH / box.height)
+
+  test('镜头 ① 楼层居中与房间推近：1280×720 与 2560×1440 下房间内部占满主区域的受限轴并推近，楼层整层水平居中且上下留白', async () => {
+    const page = await shellOnline(CAMERA_TEAM)
+    for (const size of CAMERA_SIZES) {
+      await resizeWindow(page, size)
+      await enterPlatformRoom(page) // 总览首次进入房间：直接切到房间取景
+      const room = await canvasBox(page)
+      await cameraShot(page, `camera-${size.tag}-room`)
+      await page.getByTestId('crumb-floor').click()
+      await page.waitForTimeout(400) // 房间 → 楼层的过渡约 250 毫秒
+      const floor = await canvasBox(page)
+      await cameraShot(page, `camera-${size.tag}-floor`)
+      console.log(
+        `${size.tag} canvas ${room.width}x${room.height} | room bbox ${room.bboxW}x${room.bboxH} cover=${coverage(room).toFixed(3)} v=${(room.bboxH / room.height).toFixed(3)}` +
+          ` | floor bbox ${floor.bboxW}x${floor.bboxH} dx=${((floor.minX + floor.maxX) / 2 - floor.width / 2).toFixed(1)} minY=${floor.minY} maxY=${floor.maxY} v=${(floor.bboxH / floor.height).toFixed(3)}`
+      )
+      // 房间内部占满主区域的受限轴：均匀整数倍缩放只保证受限轴满屏，不断言整幅包围盒的中心
+      expect(coverage(room), `${size.tag} 房间内部受限轴覆盖率`).toBeGreaterThanOrEqual(0.8)
+      // 推近：进入房间后画布垂直非背景占比严格高于楼层视图
+      expect(room.bboxH / room.height, `${size.tag} 房间内部垂直占比应高于楼层视图`).toBeGreaterThan(floor.bboxH / floor.height)
+      // 楼层整层居中：X 轴包围盒中心偏差不超过 2 物理像素；Y 轴只断言上下均有底色留白
+      expect(Math.abs((floor.minX + floor.maxX) / 2 - floor.width / 2), `${size.tag} 楼层水平居中`).toBeLessThanOrEqual(2)
+      expect(floor.minY, `${size.tag} 楼层上方留白`).toBeGreaterThan(0)
+      expect(floor.maxY, `${size.tag} 楼层下方留白`).toBeLessThan(floor.height - 1)
+      await page.getByTestId('crumb-overview').click()
+      await expect(page.getByTestId('overview')).toBeVisible()
+    }
+  })
+
+  test('镜头 ② 减少动态效果：进入房间直接切到目标取景——受限轴覆盖率不低于 0.8，稳定后相隔两帧画布相同', async () => {
+    const page = await shellOnline(CAMERA_TEAM)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    for (const size of CAMERA_SIZES) {
+      await resizeWindow(page, size)
+      await enterPlatformRoom(page)
+      const room = await canvasBox(page)
+      console.log(`${size.tag} (reduced) canvas ${room.width}x${room.height} | room bbox ${room.bboxW}x${room.bboxH} cover=${coverage(room).toFixed(3)}`)
+      expect(coverage(room), `${size.tag} 减少动态效果下房间内部受限轴覆盖率`).toBeGreaterThanOrEqual(0.8)
+      // 稳定后相隔两帧（数拍）比对：画面相同，没有过渡在播
+      const still = await page.evaluate(async () => {
+        const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+        const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+        const grab = (): Uint32Array => new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0))
+        const a = grab()
+        await new Promise((r) => setTimeout(r, 450))
+        const b = grab()
+        let diff = 0
+        for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff++
+        return diff
+      })
+      expect(still, `${size.tag} 减少动态效果下稳定后画面不再变化`).toBe(0)
+      await page.getByTestId('crumb-overview').click()
+      await expect(page.getByTestId('overview')).toBeVisible()
+    }
+  })
 })
