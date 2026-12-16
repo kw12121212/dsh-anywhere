@@ -178,6 +178,10 @@ areas:
       title: 像素场景可点热区：楼层进房、小人开聊天或卡片、四类对象与键盘悬停高亮
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-pixel-scene-hit-targets.yaml
+    electron-pixel-sound-engine:
+      title: 像素办公室音效引擎：单例 AudioContext、八类事件与提醒映射、设置页静音音量持久化
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-sound-engine.yaml
   release:
     release-new-version:
       title: 发布新版本

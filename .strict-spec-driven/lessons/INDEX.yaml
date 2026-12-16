@@ -505,6 +505,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-3950e1.yaml
+    lesson-01b4cf:
+      title: 同一设置有两个入口时，验收要测另一个入口开着时的交错操作
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-01b4cf.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
