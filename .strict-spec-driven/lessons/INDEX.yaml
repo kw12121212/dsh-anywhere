@@ -257,6 +257,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/details-196539.yaml
+    tmp-dnr-scene-archive-l3-title-txt-72c03c:
+      title: 规格里的位置措辞要与 design 闭式公式和效果图并排核对，不凭「镇中心」这类名字顺手写位置
+      status: obsolete
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/tmp-dnr-scene-archive-l3-title-txt-72c03c.yaml
+    design-fe4b23:
+      title: 规格里的位置措辞要与 design 闭式公式和效果图并排核对，不凭「镇中心」这类名字顺手写位置
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/design-fe4b23.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -525,6 +535,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-8c14cf.yaml
+    tmp-dnr-scene-archive-l1-title-txt-5db301:
+      title: 布局或缩放口径变更会推翻既有 e2e 里写死的几何代理，方案阶段要先实算
+      status: obsolete
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tmp-dnr-scene-archive-l1-title-txt-5db301.yaml
+    e2e-d6b8c5:
+      title: 布局或缩放口径变更会推翻既有 e2e 里写死的几何代理，方案阶段要先实算
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-d6b8c5.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -761,6 +781,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/git-grep-git-grep-5f2984.yaml
+    tmp-dnr-scene-archive-l2-title-txt-32511e:
+      title: 门里写死的文档修订号会被并行变更占用：方案阶段取现场最新号顺延，实施前再复核
+      status: obsolete
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/tmp-dnr-scene-archive-l2-title-txt-32511e.yaml
+    lesson-cb36dd:
+      title: 门里写死的文档修订号会被并行变更占用：方案阶段取现场最新号顺延，实施前再复核
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-cb36dd.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: design-fe4b23
+  title: 规格里的位置措辞要与 design 闭式公式和效果图并排核对，不凭「镇中心」这类名字顺手写位置
+category: documentation
+status: active
+created_at: '2026-12-16T15:00:56.681Z'
+updated_at: '2026-12-16T15:00:56.681Z'
+context: pixel-town-scene-spec 的 MUST pixel-office-floor-semantics 描述镇中心广场在小镇里的位置。
+observation: MUST 写广场「位于小镇中央」，design 的闭式公式把广场放在 x=0（最西端）、只以主路行为中轴上下居中，实现与老板签字的 16 张效果图也是广场在最西端。方案预审与实现评审都没把这句与公式逐字对上，直到归档前才由评审的非阻塞提醒发现，经 modify 改准（b853db6）后才归档；否则并入主 spec 后 Android 对齐会按字面误读。
+takeaway: 写或改带方位、位置的规格措辞时，把它和 design 公式、效果图并排读一遍：公式里的坐标、效果图里的位置与文字三者一致才定稿；评审时把这类句子列入逐字核对项。
+applies_when: 规格、场景或文档用自然语言描述某个对象的位置、方向或朝向，而 design 里另有闭式公式或已签字的效果图时。
+occurrences:
+  - origin: pixel-town-scene-spec
+    date: '2026-12-16'
+    evidence: 实现评审报告 /tmp/dnr-review-town-scene-spec-impl/report.md 非阻塞第 2 条；modify 提交 b853db6（delta-spec statement 与 docs/pixel-office-design.md §5.1）。

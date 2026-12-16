@@ -115,3 +115,10 @@ rules:
         - Electron 像素版的 TS 场景逻辑读出 layout-door 的 wall 取值后断言等于 bottom，规格改成 side 时布局直接抛错
       bad:
         - 寻路实现只做了规格平局打破方式中的一种，读到别的取值时不报错、照样按自己的方式算
+  scene-golden-sensitivity-tests:
+    strength: SHOULD
+    statement: 冻结的期望快照集必须配敏感性用例：每类快照比对（编码布局、编码场景、冻结快照列表）至少有一条用例在改动被冻结的行为或规格参数后断言快照不再相等，证明比对能失败；重冻快照时同步补上覆盖本次改动维度的敏感性用例。
+    rationale: 完整 golden 集由参考实现产出并冻结（scene-reference-impl-electron），只断言「输出等于快照」会空转——实现产出什么就冻什么。pixel-town-scene-spec 重冻 10 份快照时，以改规格参数的敏感性用例（街道间隔行数、同侧建筑间隔、门朝向取值）证明冻结值确由规格参数决定。
+    enforcement:
+      method: test
+      detail: golden.test.ts（Vitest，计入完整回归）为每类快照保留至少一条敏感性用例；评审重冻快照的变更时，核对本次新增或改动的维度有对应的敏感性用例。

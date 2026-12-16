@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-cb36dd
+  title: 门里写死的文档修订号会被并行变更占用：方案阶段取现场最新号顺延，实施前再复核
+category: tooling
+status: active
+created_at: '2026-12-16T15:00:56.477Z'
+updated_at: '2026-12-16T15:00:56.477Z'
+context: pixel-town-scene-spec 的 t4 门用 grep 断言设计文档出现「修订 12 | … pixel-town-scene-spec」的修订行。
+observation: 方案写于 pixel-town-mockup-review 归档之前；实施时 mockup-review 已占了修订 12。任务文本与门命令写死 12，按现场只能写修订 13，门在首个 grep 子句退出 1 且零输出，要等架构师 modify 把文本与命令改成 13 才能过。
+takeaway: 门里尽量不断言具体修订号（断言「存在含本变更名的修订行」即可）；必须写号时，方案阶段读现场最新修订号顺延，并在实施前、合入并行变更之后再复核一次，号变了就先走 modify 改门，不写错号也不改别人已占的行。
+applies_when: 任务命令或文档要写入带序号的版本标识（修订号、里程碑序号、编号段），而同一份文档可能被并行或先后归档的变更同时追加时。
+occurrences:
+  - origin: pixel-town-scene-spec
+    date: '2026-12-16'
+    evidence: /tmp/dnr-scene/t4-run.out（修订 12 的 grep 退出 1、零输出，HEAD a3499eb）；modify 1af01a6 把 t4 文本与命令改为修订 13（982B / c2be1750dcde0202）。

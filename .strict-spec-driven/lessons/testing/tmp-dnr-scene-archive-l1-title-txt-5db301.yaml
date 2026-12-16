@@ -1,0 +1,21 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: tmp-dnr-scene-archive-l1-title-txt-5db301
+  title: 布局或缩放口径变更会推翻既有 e2e 里写死的几何代理，方案阶段要先实算
+category: testing
+status: obsolete
+created_at: '2026-12-16T14:59:36.104Z'
+updated_at: '2026-12-16T15:00:55.582Z'
+context: 把像素场景从「一栋楼、每层一行装箱」改为一张小镇地图（变更 pixel-town-scene-spec）。
+observation: 两条既有 e2e 拿旧楼层的几何当代理：镜头① 用「房间视图垂直非背景占比高于楼层视图」当推近，家具① 写死 3 倍、一格 48 像素与「两间房同排分上下两组」。小镇又高又窄、楼层视图按高度适配，平台组又是贴着镇底边的南侧建筑：2560×1440 下楼层占比 0.984 高于房间 0.963，默认视口下楼层层只有 1 倍、两间房上下交替，两条断言反过来失败。两份文件都不在白名单，只能停下回报，经架构师 modify 授权后才按实际倍数与上下两栋建筑折算（提交 d8bb7e8）。
+takeaway: 改布局、取景或显示倍数的变更，方案阶段就先把依赖像素计数、格坐标或画面占比的既有 e2e 跑一遍，把写死的倍数、占比、同排等几何代理列成风险，预定「保持验收意图、按实际倍数折算」的适配，并把相关 e2e 文件放进白名单。
+applies_when: 变更会改变像素场景的布局、取景或显示倍数，且仓内已有依赖像素计数、格坐标或画面占比的 e2e 时。
+occurrences:
+  - origin: '@/tmp/dnr-scene/archive/l1-origin.txt'
+    date: '2026-12-16'
+    evidence: '@/tmp/dnr-scene/archive/l1-evidence.txt'
+obsoleted_reason: 创建时误把「@文件」路径当成文本写入（lesson-create 不支持 @文件 取值），标题与首次 occurrences 均为路径字符串，条目无效；同一经验已另建正确条目。
+obsoleted_at: '2026-12-16T15:00:55.582Z'

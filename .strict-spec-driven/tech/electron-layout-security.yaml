@@ -109,3 +109,10 @@ rules:
     rationale: 保证桌面端回到 Electron 单一架构并恢复经典远程外壳后，既有 remote-content-no-preload、secure-webpreferences、remote-session-permissions-deny、serialize-navigation-effects、window-bound-controller-disposal 等 MUST 零退化，并落实老板「切换不重登录」拍板
     enforcement:
       method: test
+  e2e-geometry-from-actual-scale:
+    strength: SHOULD
+    statement: 像素场景的 Playwright e2e 里，依赖显示倍数的断言（家具色等像素计数阈值、格坐标、同排或占比等布局关系）不得写死倍数或布局位置常量：像素阈值随格边长的平方折算，坐标与缩放由场景热区矩形（data-testid=scene-hit-target 的内联宽高与 transform）或镜头换算成每源像素边长后再比较；布局口径变更时保持原验收意图，只把失效的几何代理换成这类直接度量。
+    rationale: 布局从逐层装箱改为小镇地图后，两条既有 e2e 被几何推翻而需要授权返工：镜头① 用「房间视图垂直非背景占比高于楼层视图」当推近，家具① 写死 3 倍与「两间房同排」。楼层视图是整张又高又窄的地图、按高度适配，显示倍数与建筑相对位置都随布局变化，写死的几何代理把布局口径耦合进了验收意图。
+    enforcement:
+      method: review
+      detail: 评审像素场景 e2e 的 diff：新增或修改的断言里出现写死的像素阈值、倍数或格坐标常量时要求改为折算；后续布局变更（pixel-town-tileset、pixel-town-map）的完整回归里既有像素 e2e 应保持全绿。
