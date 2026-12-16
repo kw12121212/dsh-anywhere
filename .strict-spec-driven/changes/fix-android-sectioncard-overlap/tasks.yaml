@@ -7,20 +7,20 @@ sections:
   Implementation:
     red-baseline-sectioncard-test:
       text: 红基线（不改生产代码前必须先红）：新增 scripts/android-sectioncard-column.test.mts 结构回归测试——断言 android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/components/SettingsUi.kt 的 SectionCard 函数在 Surface 内容里用 Column(...) 承载 content()（即直接子项都在 Column 内、纵向堆叠），并含负向断言（若只有裸 content() 则失败）。在未改生产代码时实跑 npx vitest run scripts/android-sectioncard-column.test.mts 必须退出 1、Test Files 1 failed；贴红灯输出。本任务不修改任何生产源码。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-sectioncard-column.test.mts
     fix-sectioncard-column:
       text: 按 design 实施最小修复：在 SettingsUi.kt 的 SectionCard 里，Surface content 改为 Column(modifier = Modifier.fillMaxWidth()) { content() }（保留原有 fit 语义：Surface 仍是 fillMaxWidth().padding(horizontal=12.dp, vertical=4.dp)，shape/color 不变；不改其它页面调用点与 SectionCard 签名）。实跑 npx vitest run scripts/android-sectioncard-column.test.mts 必须退出 0、1 passed；并跑 npm run typecheck 确认前端无影响（不改 TS）。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-sectioncard-column.test.mts
   Testing:
     sectioncard-test-green:
       text: 定向绿门：npx vitest run scripts/android-sectioncard-column.test.mts 必须退出 0，1 file / 1 passed（或按实际断言数），并贴 Test Files/Tests 行与退出码。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-sectioncard-column.test.mts
     app-build:
       text: Android :app 编译门：在 worktree 内按既有环境（unset ANDROID_SDK_ROOT；JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem；ANDROID_HOME=$HOME/Android/Sdk）实跑 android/gradlew -p android assembleDebug，必须 BUILD SUCCESSFUL 退出 0（产出 debug APK 供真机验证）。贴退出码与产物路径大小；若构建因缺 SDK/keystore 环境失败，立即停手回报缺项，不跳过。
-      status: pending
+      status: complete
       command: (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
   Verification:
     mutation-drill:
