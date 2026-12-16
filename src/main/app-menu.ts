@@ -43,7 +43,7 @@ function editMenu(): MenuItemConstructorOptions {
 // buildMenuTemplate 生成应用菜单。“重新加载”重新探测并打开已保存地址，不使用 Chromium 的 reload 角色；
 // “文件”提供设置与退出、“帮助”提供关于（macOS 不再由 Electron 打包，darwin 分支已删除）。
 export function buildMenuTemplate(actions: MenuActions): MenuItemConstructorOptions[] {
-  const currentMode: UiMode = actions.uiMode ?? 'pixel'
+  const currentMode: UiMode = actions.uiMode ?? 'classic'
   const switchTo = (mode: UiMode): void => {
     actions.switchUiMode?.(mode)
   }

@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import type { FakeTeam } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 // 像素外壳皮肤（electron-office-hud-skin）：在线状态灯与非在线展开、主题/强调色/本机外观跟随且像素场景不变、
 // 顶栏像素图标按钮与面包屑通用名称回退、九宫格像素皮肤与高对比度回退、English 无未本地化中文。
@@ -66,6 +67,7 @@ interface LaunchOptions {
 /** 按语言启动 Electron（独立临时 userData），返回像素页；configUrl 存在时先写配置再启动。 */
 async function launchPixel(lang: Lang, options: LaunchOptions = {}): Promise<Session> {
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-hud-ud-'))
+  seedPixelMode(userDataDir)
   if (options.configUrl !== undefined) writeFileSync(join(userDataDir, 'config.json'), JSON.stringify({ harnessURL: options.configUrl }))
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
@@ -443,4 +445,3 @@ test.describe('像素外壳皮肤', () => {
     }
   })
 })
-

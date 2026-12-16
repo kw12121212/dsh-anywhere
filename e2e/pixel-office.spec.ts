@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 // 像素办公室开发期入口（electron-layout-security：pixel-dev-entry-gated、dsbot-requests-main-process-only、
 // dsbot-ipc-generated-whitelist、pixel-renderer-preload-separate）。每个测试使用独立的临时 userData。
@@ -15,6 +16,7 @@ let app: ElectronApplication | null = null
 
 test.beforeEach(() => {
   userDataDir = mkdtempSync(join(tmpdir(), 'dsh-anywhere-e2e-'))
+  seedPixelMode(userDataDir)
   fake = new FakeDsh()
   return fake.start()
 })
@@ -70,7 +72,7 @@ async function pixelPage(): Promise<Page> {
 const status = (page: Page) => page.getByTestId('connection-status')
 
 test.describe('像素办公室主窗口入口', () => {
-  test('无任何开发期参数时主窗口直接加载像素办公室且挂像素 preload', async () => {
+  test('显式像素模式下无任何开发期参数时主窗口加载像素办公室且挂像素 preload', async () => {
     const launched = await launch([])
     const pixel = await findPage((url) => url === PIXEL_URL)
     await expect(status(pixel)).toHaveAttribute('data-status', 'unconfigured')

@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: desktop-default-classic
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 把 Electron 桌面端（Windows、macOS、Linux 同一入口）的默认界面模式从像素办公室改为经典版：无 ui-mode.json、文件不可读、非 JSON 或字段非法时一律回退 classic；用户经设置窗口或顶栏视图菜单（含 CmdOrCtrl+Shift+O）在像素办公室与经典版之间切换并持久化到 ui-mode.json 的能力保留。只改默认值，不改用户显式选择：已持久化 pixel 的用户启动仍进像素办公室，显式 classic 仍经典。
+  why:
+    - 老板 2026-12-16 在维护群指示：「desktop 所有版本默认为经典版，设置里仍然可以切换」。当前 src/main/ui-mode.ts 的 DEFAULT_UI_MODE 为 pixel，loadUiMode 在文件缺失/不可读/非 JSON/非法字段时全部回退 pixel；app-menu.ts:46 在调用方未给 uiMode 时回退 pixel，renderer settings.ts:73,83 初始与读取失败也回退 pixel；主规范 main-window/start-harness-when-configured、pixel-office/pixel-office-entry-toggle、pixel-office-first-run-and-legacy-import、first-run-setup 两个需求与场景 electron-dual-mode-switch 都把「默认像素办公室」写成 MUST；大量 e2e 也依赖无 ui-mode.json 时默认进入像素页。新默认使所有桌面版本首次启动与无有效偏好时进入经典版，设置里的切换与持久化不变。
+scope:
+  in:
+    - src/main/ui-mode.ts：DEFAULT_UI_MODE 改为 classic，loadUiMode 缺失/不可读/非 JSON/非法字段/未知值各分支统一回退 DEFAULT_UI_MODE（classic）并更新注释；不写默认文件、不做旧用户迁移（旧版仅用户切换时才写 ui-mode.json，文件缺失即采用新默认 classic）
+    - src/main/app-menu.ts:46 未传 uiMode 时回退 classic；src/renderer/src/settings.ts 初始 currentMode 与 getUiMode 失败 catch 回退均改为 classic；src/main/classic-shell.ts 与 AGENTS.md 中「默认 pixel/主窗口无条件加载像素办公室」等过期注释/文档表述同步更新
+    - 主规范 delta-spec：main-window/start-harness-when-configured（默认 classic，场景改 classic-main-default 并保留/补 pixel-main-persisted）、pixel-office/pixel-office-entry-toggle（Electron 默认 classic，补显式 pixel 选择保留场景）、pixel-office/pixel-office-first-run-and-legacy-import（入口默认 classic 且不再需要开发期参数）、first-run-setup/setup-when-unconfigured 与 setup-when-config-invalid（未配置/配置无效提示按默认经典界面）
+    - 场景 delta-scene：electron-dual-mode-switch 的 default-pixel-start 步骤改为经典默认、corrupt-ui-mode-file 的 fallback-to-pixel 步骤改为回退经典；相关步骤文案与覆盖引用保持一致
+    - '测试与验证：单测红基线（ui-mode.test.ts、app-menu.test.ts 改默认 classic 断言并保留显式 pixel 选择；新增 scripts/ui-mode-defaults.test.mts 锁定隐含默认点）；e2e/mode-switcher.spec.ts 测试 1 改默认经典/损坏/非法回退 classic 并补默认经典下未配置提示与设置切像素、显式 pixel 保持；所有依赖默认像素页的既有 e2e 在启动前显式写入 ui-mode.json {mode: pixel}；smoke 默认启动断言改为经典；变异演练、定向 e2e、完整回归 evidence-run 与 strict verify'
+  out:
+    - 不改 Android 客户端默认界面或切换逻辑（老板原话限 desktop；Android 仍是设置开关且保持会话）
+    - 不改用户已显式选择 pixel 的持久化偏好、不把用户显式 pixel 文件改写、不自动回写或迁移 ui-mode.json、不改设置窗口的切换即时生效/原子落盘/失败回滚语义、不改视图菜单项与快捷键
+    - 不改像素办公室功能、经典远程外壳的导航/权限/会话隔离/persist:dsh 复用、首启旧配置只读导入语义、旧配置/离线队列保留、更新源与发布流程；不改其它平台原生实现
+    - 不新增依赖、不改构建/打包脚本、不改 main console 日志与 IPC 通道白名单；不为旧用户新增强制迁移或「首次运行已选像素」标记
+unchanged_behavior:
+  - Electron 三平台（Windows、macOS、Linux）共用同一默认入口：无 ui-mode.json/不可读/非 JSON/非法字段均安全回退 classic，启动不改写 config.json 或 ui-mode.json；显式持久化 pixel 的用户仍直接进入像素办公室，显式 classic 仍经典
+  - 设置窗口与视图菜单（像素办公室/经典版单选、切换经典/像素模式 CmdOrCtrl+Shift+O）的双向切换与 ui-mode.json 原子持久化、写入失败保持原模式及主窗口不变、重启保持选择均不变
+  - 经典模式远程 WebContentsView 无 preload、同源/persist:dsh 会话复用免重登录、异源外开与非 http(s) 忽略；像素页 app://local 与封闭 19 键 preload 隔离、主进程代发请求零 cookie/零 token 边界；会话、config.json 与离线队列跨切换保留
+  - 首启旧 dsh-anywhere 配置只读导入仅合法 harnessURL、不复制 Cookies/Partitions、旧目录哈希不变；未配置与已有配置无效的提示/打开设置入口与不静默覆盖语义不变（按新默认显示在经典界面）
+  - Android 行为、诊断上报、更新源与发布流程、完整回归命令与门槛不变

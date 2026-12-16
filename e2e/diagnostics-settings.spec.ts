@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { seedPixelMode } from './pixel-mode'
 
 // 设置窗口「诊断上报」条目（diagnostics-reporting 规格）：默认未配置、非法地址不可保存、
 // 合法地址保存后持久化、清除回到未配置。每个测试使用独立的临时 userData
@@ -36,6 +37,7 @@ function launchEnv(): Record<string, string> {
 }
 
 async function launch(): Promise<Page> {
+  seedPixelMode(userDataDir)
   const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir } })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app }) => app.getPath('userData')))).toBe(realpathSync(userDataDir))

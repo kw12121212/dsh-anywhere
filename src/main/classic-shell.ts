@@ -1,7 +1,7 @@
 // 经典外壳控制器：Electron 双模式（经典远程外壳 + 像素办公室）中「经典远程 WebContentsView」的唯一编排入口。
 // 本模块是 remote-view / navigator / navigation-policy / permissions / settings-policy / probe 全部恢复模块的静态引用点
 // （electron-layout-security/dual-mode-classic-pixel-isolation）。
-// 默认启动模式仍为 pixel：实例被构造但未 start() 前不创建任何远程视图、不发起任何探测或加载。
+// 默认启动模式为 classic（用户显式选择 pixel 时按像素办公室启动）：实例被构造但未 start() 前不创建任何远程视图、不发起任何探测或加载。
 import { WebContentsView } from 'electron'
 import type { Session } from 'electron'
 import type { ConfigLoad } from './config'
@@ -39,7 +39,7 @@ export interface ClassicShellDeps {
   openExternal(url: string): void
   // 探测请求工厂：单测注入假的 RequestFactory；运行时由装配处注入 Electron net.request 工厂。
   requestFactory?: (target: string, sessionObj: Session) => ProbeRequest
-  // 本地状态通报：经典模式下由本地页面渲染；本条默认 pixel 模式下仅记录，不触达像素页。
+  // 本地状态通报：经典模式下由本地页面渲染；像素模式下仅记录，不触达像素页。
   onLocalState?(state: LocalState): void
 }
 
@@ -90,7 +90,7 @@ export class ClassicShell {
   }
 
   // start 把控制器接到宿主窗口：安装权限策略、创建（但不加载）远程视图、挂导航守卫，并监听窗口关闭以随窗释放。
-  // 默认模式 pixel 下不会被调用；第 2 条 electron-mode-switcher 在用户切到经典模式时调用。
+  // 像素模式下不会被调用；用户切到经典模式时由模式切换逻辑调用。
   start(): void {
     if (this.disposed || this.started) {
       return

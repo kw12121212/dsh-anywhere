@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import type { FakeTeam } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 // 房间内部的名字标签与说话气泡（electron-office-speech-bubbles，规格 pixel-office-speech-bubbles）：真实 Electron 里核对
 // 房间内部每个小人一个名字标签、speaking 的小人头顶有气泡且文本按 said → work.bots.said → botTails.preview → 空白底板取值；
@@ -85,6 +86,7 @@ interface Session {
 /** 启动 Electron（独立临时 userData）；reduceMotion 缺省为 true（画面稳定），normal 动效用例传 false。 */
 async function launchPixel(options: { lang?: 'zh' | 'en'; reduceMotion?: boolean } = {}): Promise<Session> {
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-bubble-ud-'))
+  seedPixelMode(userDataDir)
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== 'ELECTRON_RENDERER_URL') env[key] = value

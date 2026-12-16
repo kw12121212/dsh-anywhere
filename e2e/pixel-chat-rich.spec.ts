@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 const PIXEL_URL = 'app://local/pixel.html'
 
@@ -112,6 +113,7 @@ async function openPixelChat(options: {
     env.LC_ALL = options.langEnv
   }
 
+  seedPixelMode(userDataDir)
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`],
     env: { ...env, XDG_CONFIG_HOME: userDataDir }
@@ -355,6 +357,7 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && k !== 'ELECTRON_RENDERER_URL') env[k] = v
   }
+  seedPixelMode(userDataDir)
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...env, XDG_CONFIG_HOME: userDataDir } })
   try {
     const findWin = async (match: (url: string) => boolean): Promise<Page> => {

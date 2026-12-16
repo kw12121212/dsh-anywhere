@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 const EVIDENCE_DIR = join(__dirname, '..', '.strict-spec-driven', 'evidence', 'electron-office-about-ui')
 const sha256 = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
@@ -83,6 +84,7 @@ async function launchOffice(
   env['LANG'] = lang
   env['LC_ALL'] = lang
 
+  seedPixelMode(userDataDir)
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, '--dsh-test-update-http'],
     env
