@@ -182,3 +182,27 @@ rules:
         - 清单登记 outfit.from 为 role，脚本按 role 关键词匹配，并在清单改成别的来源时报违例
       bad:
         - 脚本写死按 role 匹配，清单把来源改成 name 后原型图仍按 role 渲染
+  pixel-prototype-legend-keys-exclusive:
+    strength: SHOULD
+    statement: 原型样例的 legend 是「字符 → 瓦片 id」的单一用途表：同一张字符地图里一个字符只能承担一种含义。给样例新增瓦片或对象时必须逐键显式列出并与既有键互斥，不得按瓦片名首字母推导取键；含功能分区（建筑格、道路格等）的样例须由测试断言这些关键格逐一映射到预期瓦片，只断言「某字符在地图里出现过」不算覆盖。
+    rationale: pixel-town-mockup-review 的四季样例按首字母给树冠取键 S/W，覆盖了招牌与外墙的映射，四格房子的外墙与招牌被画成树；返工时春夏首字母又同为 s，春季草地被夏季覆盖。两次旧断言（只查季节字符出现过）都是绿的，补了「建筑格逐一映射到建筑瓦片、建筑格字符不得是季节草地/树冠」的断言后才先红后绿。
+    enforcement:
+      method: test
+      detail: scripts/pixel-prototype.test.mts 的四季样例用例：四格 12 个建筑格逐一等于 town-roof/town-wall/town-sign/town-window-dark/town-door，建筑格字符不得映射到 town-grass-*/town-leaves-*，8 片季节变体齐全。样例校验器无法判断作者意图，所以由样例测试而不是 checkSample 承担。
+    examples:
+      good:
+        - 四季样例树冠键显式取 F/T/A/N、草地键取 s/g/a/w；屋顶 R、外墙 W、招牌 S、暗窗 X、门 D 在四格都映射到同一组建筑瓦片。
+      bad:
+        - 图例写 S → town-leaves-spring、W → town-leaves-winter，而建筑行用 WSXW，于是招牌与外墙格被画成树；用例只断言 legend 含 town-grass-spring 且字符 s 在地图里出现。
+  pixel-tile-ground-paired:
+    strength: SHOULD
+    statement: 叠放在地面瓦片上的对象瓦片（如四季树冠叠在草地上）的底色与四角必须等于同一地面瓦片的主色与四角，保证拼接后不露边框；地面瓦片改主色时必须在同一变更里列出并同步全部以它为底的对象瓦片，并由测试按瓦片定义与生成图集两层逐对断言，改了定义没重新生成同样判红。
+    rationale: 秋季草地主色从槽位 2 改成 3 之后，树冠 town-leaves-autumn 的底色仍是 2，秋季格四棵树周围各出现一圈浅色方框；当时的像素探针只核了修复点（草地与土路），没有沿对象边缘与邻格比较，所以到实现评审第 2 轮看图才发现。春夏冬三季树冠底色与同季草地一致，说明问题不是画法而是改色时漏同步配对瓦片。
+    enforcement:
+      method: test
+      detail: scripts/pixel-prototype.test.mts 的 seasonLeavesEdgeMatchesGrass：对春夏秋冬逐季断言 town-leaves-<season> 的底色（字符地图众数）与四角等于 town-grass-<season> 的主色与四角，分别读 assets/pixel/tiles.json 定义与 assets/pixel/generated 的 frames.json 加 atlas.bin 调色板索引；定义已修而图集未重生成、或只改四角不改底色，都被变异验证确认会红。
+    examples:
+      good:
+        - 四季树冠 town-leaves-spring/summer/autumn/winter 的底色分别是 w/x/3/4，与 town-grass-* 的主色一致；秋季草地改主色时同一提交把树冠底色由 2 改 3。
+      bad:
+        - town-grass-autumn 主色改为 3，而 town-leaves-autumn 底色仍为 2（#c2a878），秋季格每棵树周围一圈浅色方框。

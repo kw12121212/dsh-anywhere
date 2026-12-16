@@ -520,6 +520,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-a5a69a.yaml
+    lesson-8c14cf:
+      title: 字符地图样例的图例键按首字母推导会撞键，只查「字符出现过」的断言拦不住
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-8c14cf.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -817,3 +822,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/lesson-65d461.yaml
+    lesson-c064c3:
+      title: 改了地面瓦片主色后，叠在它上面的对象瓦片底色不同步，图上会露出一圈方框
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lesson-c064c3.yaml
