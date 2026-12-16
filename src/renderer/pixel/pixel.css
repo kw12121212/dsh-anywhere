@@ -369,6 +369,8 @@ button {
 
 .pixel-speech-bubble {
   position: absolute;
+  /* 层叠（bubble-occlusion-fix）：气泡在下、名字标签在上，同在 .pixel-floor__overlays 内；后绘制的小人气泡不再盖住别人的名字标签 */
+  z-index: 1;
   box-sizing: border-box;
   height: 24px;
   min-width: 24px;
@@ -433,6 +435,7 @@ button {
 
 .pixel-name-tag {
   position: absolute;
+  z-index: 2;
   transform: translate(-50%, 0);
   background: var(--px-card);
   color: var(--px-text);

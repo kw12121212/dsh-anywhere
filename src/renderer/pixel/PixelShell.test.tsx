@@ -1942,12 +1942,12 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     expect(tag.getAttribute('role')).toBe('note')
     expect([tag.style.left, tag.style.top, tag.style.maxWidth]).toEqual(['576px', '360px', '96px'])
     expect([tagOf(host, 'bot-bob').style.left, tagOf(host, 'bot-bob').style.top]).toEqual(['704px', '360px'])
-    // 气泡锚在状态图标上方 (56, −18) → (576, 96)，above 放置，最大宽度取 160 上限
+    // 气泡锚在状态图标上方 (56, −18) → (576, 96)，above 放置；Bob 是同排邻座（中心距 32 源像素 × 4 = 128）→ 最大宽度 128 − 2 = 126
     const bubble = bubbleOf(host, 'bot-alice')
     expect(bubble.getAttribute('class')).toBe('pixel-speech-bubble')
     expect(bubble.getAttribute('role')).toBe('note')
     expect(bubble.dataset.side).toBe('above')
-    expect([bubble.style.left, bubble.style.top, bubble.style.maxWidth]).toEqual(['576px', '96px', '160px'])
+    expect([bubble.style.left, bubble.style.top, bubble.style.maxWidth]).toEqual(['576px', '96px', '126px'])
     // 气泡底边（锚点）在状态图标顶 (−16 → 104) 上方 2×4 = 8 CSS 像素
     expect(parseFloat(bubble.style.top)).toBe(104 - 8)
     // 没有文本：空白底板，元素仍在

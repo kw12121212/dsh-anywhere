@@ -7,6 +7,7 @@ import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
 import { fitFrame, roomFraming } from './camera'
 import {
   ABOVE_MIN_TOP_CSS,
+  NAME_TAG_HEIGHT_CSS,
   STATUS_ICON_PX,
   bubbleKey,
   computeSceneBubbles,
@@ -104,8 +105,8 @@ describe('scene-bubbles > 选入与排除', () => {
     })
     // bob 的工位 (5,2)：中心 x = 88 → 176
     expect(of(list, 'name-tag', 'bob').anchor).toEqual({ left: 176, top: 224 })
-    // 气泡在状态图标上方：(56, 0 − 16 − 2) → top = (−18 + 64)×2 = 92；宽度取 160 上限
-    expect(of(list, 'bubble', 'alice')).toMatchObject({ name: 'Alice', text: '', textSource: 'none', placement: 'above', anchor: { left: 112, top: 92 }, maxWidth: 160 })
+    // 气泡在状态图标上方：(56, 0 − 16 − 2) → top = (−18 + 64)×2 = 92；bob 是同排邻座（中心距 32 源像素 × 2 = 64）→ 宽度上限 64 − 2 = 62
+    expect(of(list, 'bubble', 'alice')).toMatchObject({ name: 'Alice', text: '', textSource: 'none', placement: 'above', anchor: { left: 112, top: 92 }, maxWidth: 62 })
     expect(list.some((o) => o.kind === 'bubble' && o.botId === 'bob')).toBe(false)
   })
 
@@ -188,6 +189,56 @@ describe('scene-bubbles > 镜头与走动', () => {
     expect(sceneBubblesSignature(a)).toBe(sceneBubblesSignature(run({ stepProgress: 1 })))
     expect(sceneBubblesSignature(run({ work: { bots: { alice: { said: '你好' } } } }))).not.toBe(sceneBubblesSignature(a))
     expect(kindsOf(a)).toEqual(['name-tag:alice', 'bubble:alice'])
+  })
+})
+
+describe('scene-bubbles > 防遮挡', () => {
+  // 高房间：内部 (2,1) 5×12，上下两个位置相隔 5 行（80 源像素，同真实房间的工位行距）
+  const TALL: RoomBox = { roomId: 'room-a', x: 1, y: 0, width: 7, height: 14, interior: { x: 2, y: 1, width: 5, height: 12 }, door: { x: 4, y: 13 }, seats: [] }
+  const tall = (over: Partial<SceneBubbleInput> = {}): SceneBubbleInput =>
+    base({ layout: { floorId: 'sec-a', width: 16, height: 15, rooms: [TALL] } as unknown as FloorLayout, ...over })
+
+  it('同排两邻座的 above 气泡 maxWidth 被中心距 − 2 限制且两盒不重叠；没有同排邻居或邻居在别排时不计邻座上限', () => {
+    const both = computeSceneBubbles(base({ scene: scene([alice({ speaking: true }), bob({ speaking: true })]) }))
+    const a = of(both, 'bubble', 'alice')
+    const b = of(both, 'bubble', 'bob')
+    // 中心距 32 源像素 × 2 = 64 CSS 像素 → 上限 62；两人都是 above，宽度不再取 160
+    expect(a).toMatchObject({ placement: 'above', anchor: { left: 112 }, maxWidth: 62 })
+    expect(b).toMatchObject({ placement: 'above', anchor: { left: 176 }, maxWidth: 62 })
+    // 两盒各以锚点为中心：[81, 143] 与 [145, 207]，中间留 2 CSS 像素
+    expect(b.anchor.left - b.maxWidth / 2 - (a.anchor.left + a.maxWidth / 2)).toBe(2)
+    // 没有同排邻居：仍取 160 上限
+    expect(of(computeSceneBubbles(base({ scene: scene([alice({ speaking: true })]) })), 'bubble', 'alice').maxWidth).toBe(160)
+    // 邻居在上一排（原点 y 相差 16 源像素）不算同排：alice 的宽度不受它限制，它也不因 alice 变窄
+    const rows = computeSceneBubbles(base({ scene: scene([alice({ speaking: true }), carol({ speaking: true })]) }))
+    expect(of(rows, 'bubble', 'alice').maxWidth).toBe(160)
+    expect(of(rows, 'bubble', 'carol').maxWidth).toBe(160)
+  })
+
+  it('above 气泡与上一排小人的名字标签盒相交时上移到底边 = 标签顶 − 2；上移后越出视口顶时退到侧贴', () => {
+    const upper = bot('upper', 3, 2) // 不发言，只有名字标签：帧原点 y = 0、脚底 y = 48
+    const speaker = bot('alice', 3, 7, { speaking: true }) // 同一列下方 5 行：帧原点 y = 80
+    // 1 倍镜头（k = 1）：未避让时气泡盒 [38, 62] 压进标签盒 [48, 64]
+    const list = computeSceneBubbles(tall({ scene: scene([upper, speaker], { upper: 'Upper', alice: 'Alice' }), camera: { x: 0, y: 0, scale: 1 } }))
+    const bubble = of(list, 'bubble', 'alice')
+    const upperTag = of(list, 'name-tag', 'upper')
+    expect(upperTag.anchor).toEqual({ left: 56, top: 48 })
+    expect(bubble.placement).toBe('above')
+    expect(bubble.anchor).toEqual({ left: 56, top: 46 })
+    // 底边 = 标签顶 − 2、盒底在标签顶之上、盒顶离视口顶不小于 2
+    expect(bubble.anchor.top).toBe(upperTag.anchor.top - 2)
+    expect(bubble.anchor.top).toBeLessThan(upperTag.anchor.top)
+    expect(bubble.anchor.top - 24).toBeGreaterThanOrEqual(2)
+    // 标签盒与气泡盒不再相交
+    expect(bubble.anchor.top).toBeLessThanOrEqual(upperTag.anchor.top)
+    expect(bubble.anchor.top - 24).toBeLessThan(upperTag.anchor.top + NAME_TAG_HEIGHT_CSS)
+    // 没有上一排的人：气泡停在状态图标上方 2 源像素
+    expect(of(computeSceneBubbles(tall({ scene: scene([speaker]), camera: { x: 0, y: 0, scale: 1 } })), 'bubble', 'alice').anchor).toEqual({ left: 56, top: 62 })
+    // 镜头上移 30：标签盒 [18, 34]、气泡盒 [8, 32] 相交，上移到 16 后盒顶 −8 越出视口顶 → 走原侧贴逻辑（右 732 > 左 44）
+    const pushed = of(computeSceneBubbles(tall({ scene: scene([upper, speaker]), camera: { x: 0, y: 30, scale: 1 } })), 'bubble', 'alice')
+    expect(pushed).toEqual({ kind: 'bubble', botId: 'alice', name: 'Bot', text: '', textSource: 'none', placement: 'right', anchor: { left: 66, top: 42 }, maxWidth: 160 })
+    // 同一镜头下没有上一排的人：仍是 above
+    expect(of(computeSceneBubbles(tall({ scene: scene([speaker]), camera: { x: 0, y: 30, scale: 1 } })), 'bubble', 'alice').anchor).toEqual({ left: 56, top: 32 })
   })
 })
 

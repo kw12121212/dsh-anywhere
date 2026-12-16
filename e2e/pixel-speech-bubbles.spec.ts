@@ -210,6 +210,8 @@ interface Geometry {
   /** 源像素到 CSS 像素的倍数：身体框宽 16 源像素。 */
   k: number
   side: Side
+  /** 气泡当帧写出的 style.maxWidth（CSS 像素）：纯逻辑按它、而不是实际宽度，判断与别的名字标签盒是否相交。 */
+  maxWidth: number
 }
 
 /** 某小人的气泡 / 名字标签 / 身体框热区的包围盒与气泡放置侧（三者由同一帧写出，都稳定后即一致）。 */
@@ -219,7 +221,8 @@ async function geometryOf(page: Page, botId: string): Promise<Geometry> {
   const bubbleBox = await stableBox(page, bubble(page, botId), botId, 2.01)
   const side = (await bubble(page, botId).getAttribute('data-side')) as Side | null
   if (side !== 'above' && side !== 'right' && side !== 'left') throw new Error(`unexpected data-side ${String(side)}`)
-  return { bubble: bubbleBox, tag: tagBox, hit, k: hit.width / 16, side }
+  const maxWidth = await bubble(page, botId).evaluate((el) => parseFloat((el as HTMLElement).style.maxWidth))
+  return { bubble: bubbleBox, tag: tagBox, hit, k: hit.width / 16, side, maxWidth }
 }
 
 /** 不发言的小人只有名字标签：名字标签与身体框热区的包围盒。 */
@@ -244,17 +247,22 @@ function expectTagAligned(g: { tag: Box; hit: Box }): void {
 /**
  * 按放置侧核对气泡相对小人的位置：
  * above = 底边在状态图标顶上方 2 源像素（容许 2 CSS 像素跳动）、不压角色、与小人同中心线；
+ *   为避让其他小人的名字标签盒（纯逻辑保守按标签中心两侧各 48 CSS 像素、高 16）上移时，底边停在原位置相交的标签里最高那个的顶边上方 2 CSS 像素；
  * right / left = 整只气泡在状态图标带（中心两侧各 8 源像素）外侧，不低于身体框底。
  * 身体框被视口裁剪时推不出头顶位置，above 只核中心线。
  */
-function expectPlaced(g: Geometry): void {
+function expectPlaced(g: Geometry, otherTags: readonly Box[] = []): void {
   const cx = g.hit.x + g.hit.width / 2
   if (g.side === 'above') {
     expect(Math.abs(g.bubble.x + g.bubble.width / 2 - cx)).toBeLessThanOrEqual(2)
     if (clippedBody(g.hit)) return
     const bubbleBottom = g.bubble.y + g.bubble.height
     const iconTop = g.hit.y - 21 * g.k // 身体框顶在帧顶下方 5 源像素，状态图标 16 源像素高：图标顶 = 身体框顶 − (5 + 16) 源像素
-    expect(Math.abs(bubbleBottom - (iconTop - 2 * g.k))).toBeLessThanOrEqual(2.5)
+    const gapBottom = iconTop - 2 * g.k
+    const bubbleCx = g.bubble.x + g.bubble.width / 2
+    // 未上移时气泡盒是 [gapBottom − 24, gapBottom]：只把与它相交的标签算作遮挡
+    const blocking = otherTags.filter((t) => Math.abs(t.x + t.width / 2 - bubbleCx) < 48 + g.maxWidth / 2 && t.y < gapBottom && t.y + 16 > gapBottom - 24)
+    expect(Math.abs(bubbleBottom - Math.min(gapBottom, ...blocking.map((t) => t.y - 2)))).toBeLessThanOrEqual(2.5)
     expect(bubbleBottom).toBeLessThan(g.hit.y) // 不压在角色身体上
     return
   }
@@ -265,6 +273,44 @@ function expectPlaced(g: Geometry): void {
 
 function inside(inner: Box, outer: Box): boolean {
   return inner.x >= outer.x - 0.5 && inner.y >= outer.y - 0.5 && inner.x + inner.width <= outer.x + outer.width + 0.5 && inner.y + inner.height <= outer.y + outer.height + 0.5
+}
+
+/**
+ * 遮挡断言：叠层默认 pointer-events:none，elementFromPoint 会跳过它们，所以先把叠层容器与其下元素临时设为 auto（测完还原），
+ * 再对每个名字标签与气泡的包围盒中心点取最上层元素，必须是它自己或自身后代：名字标签整体压在气泡之上，
+ * 气泡不进入其他小人的名字标签盒、同排气泡不互盖。
+ */
+async function expectNoOcclusion(page: Page): Promise<void> {
+  const result = await page.evaluate(() => {
+    const root = document.querySelector<HTMLElement>('[data-testid="floor-overlays"]')
+    if (root === null) return { error: 'no floor-overlays', hits: [] }
+    const els = Array.from(root.querySelectorAll<HTMLElement>('[data-testid="name-tag"], [data-testid="speech-bubble"]'))
+    const touched = [root, ...els]
+    const saved = touched.map((el) => el.style.pointerEvents)
+    for (const el of touched) el.style.pointerEvents = 'auto'
+    const hits: Array<{ key: string; self: boolean; top: string }> = []
+    try {
+      for (const el of els) {
+        const r = el.getBoundingClientRect()
+        const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+        hits.push({
+          key: `${String(el.getAttribute('data-testid'))}:${String(el.getAttribute('data-bot-id'))}@${Math.round(r.x + r.width / 2)},${Math.round(r.y + r.height / 2)}`,
+          self: top !== null && (top === el || el.contains(top)),
+          top: top === null ? 'none' : `${String(top.getAttribute('data-testid') ?? top.className)}:${String(top.getAttribute('data-bot-id') ?? '')}`
+        })
+      }
+    } finally {
+      touched.forEach((el, i) => {
+        el.style.pointerEvents = saved[i] ?? ''
+      })
+    }
+    return { error: null as string | null, hits }
+  })
+  expect(result.error).toBeNull()
+  expect(result.hits.filter((h) => h.key.startsWith('name-tag:'))).toHaveLength(5)
+  expect(result.hits.filter((h) => h.key.startsWith('speech-bubble:'))).toHaveLength(4)
+  const covered = result.hits.filter((h) => !h.self)
+  expect(covered, covered.map((h) => `${h.key} 被 ${h.top} 盖住`).join('\n')).toEqual([])
 }
 
 async function storageText(page: Page): Promise<string> {
@@ -322,16 +368,25 @@ test.describe('房间内部的名字标签与说话气泡', () => {
       }
       // Erin 的 botTails.preview 不该出气泡：不发言就没有气泡
       await expect(page.getByTestId('floor-overlays')).not.toContainText('不该出现的预览')
+      // 遮挡：每个名字标签与气泡的中心点，最上层元素都是它自己（先于几何断言：未修实现上这条先红）
+      await expectNoOcclusion(page)
       // 几何：气泡在状态图标上方（不压角色、不遮图标），名字标签在脚下，气泡 / 名字标签 / 小人同一条中心线
-      // 刚进房时镜头取景是房间包围盒：工位上的小人上方放得下，气泡都是 above
+      // 刚进房时镜头取景是房间包围盒：工位上的小人上方放得下，气泡都是 above；
+      // 1 倍视图行距只有 80 源像素，第二排气泡原本会压到上一排名字标签：按避让口径上移到标签顶上方 2 CSS 像素
+      const geometries = new Map<string, Geometry>()
       for (const id of MEMBERS) {
         if (id === 'bot-erin') continue
         const g = await geometryOf(page, id)
         expect(g.side).toBe('above')
-        expectPlaced(g)
+        geometries.set(id, g)
+      }
+      const erinTag = (await tagGeometryOf(page, 'bot-erin')).tag
+      for (const [id, g] of geometries) {
+        const otherTags = [...[...geometries].filter(([other]) => other !== id)].map(([, other]) => other.tag).concat(erinTag)
+        expectPlaced(g, otherTags)
         expectTagAligned(g)
       }
-      expectTagAligned(await tagGeometryOf(page, 'bot-erin'))
+      expectTagAligned({ tag: erinTag, hit: await boxOf(hitOf(page, 'bot-erin')) })
       // quiet：叠层静止
       await expect(overlays(page)).toHaveAttribute('data-motion', 'static')
       await shot(page, 'speech-bubbles-room.png')

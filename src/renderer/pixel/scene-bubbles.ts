@@ -6,6 +6,7 @@
 
 import type { FloorLayout, Rect, RoomBox } from '../../main/scene/layout'
 import type { Scene } from '../../main/scene/scene'
+import type { SceneBot } from '../../main/scene/scene'
 import { codepointCompare } from '../../main/scene/spec'
 import type { CameraFrame } from './camera'
 import { spriteWorldOrigin } from './draw-floor'
@@ -84,6 +85,12 @@ const SIDE_HEAD_OFFSET_SRC = 8
 export const NAME_TAG_MAX_WIDTH = 96
 export const BUBBLE_MAX_WIDTH = 160
 export const OVERLAY_MIN_WIDTH = 24
+/** 名字标签盒高（CSS 像素，与 pixel.css 的 .pixel-name-tag 一致）：above 气泡避让其他小人的名字标签盒时用。 */
+export const NAME_TAG_HEIGHT_CSS = 16
+/** 防遮挡留的间隙（CSS 像素）：above 气泡与同排邻座、与被避让的名字标签盒之间。 */
+const NEIGHBOR_GAP_CSS = 2
+/** 同排判定：其他选入房间小人的精灵世界原点 y 与当前相差小于该值（源像素）。 */
+const SAME_ROW_EPS_SRC = 0.5
 /** 气泡锚点到视口顶的最小距离：固定高 24 + 顶边边距 2；小于它说明上方放不下。 */
 export const ABOVE_MIN_TOP_CSS = BUBBLE_HEIGHT_CSS + VIEW_MARGIN_CSS
 /** 贴头部一侧时锚点的钳制范围：半高 12 + 跳动 2。 */
@@ -142,14 +149,37 @@ function resolveBubbleText(botId: string, roomId: string, work: unknown, botTail
   return { text: '', source: 'none' }
 }
 
-/** 气泡的放置：默认状态图标上方；上方放不下（气泡框顶边越过视口顶边距）时贴头部一侧，取可用宽度较大的一侧（相同取右），锚点钳在视口内。 */
-function placeBubble(centerX: number, originY: number, camera: CameraFrame, k: number, view: BubbleView): { placement: BubblePlacement; anchor: BubbleAnchor; maxWidth: number } {
+/** 同排邻座：其他选入房间小人的精灵中心线与世界原点 y（源像素）。 */
+interface BubbleNeighbor {
+  readonly centerX: number
+  readonly originY: number
+}
+
+interface PlacedBubble {
+  readonly placement: BubblePlacement
+  readonly anchor: BubbleAnchor
+  readonly maxWidth: number
+}
+
+/**
+ * 气泡的放置：默认状态图标上方；上方放不下（气泡框顶边越过视口顶边距）时贴头部一侧，取可用宽度较大的一侧（相同取右），锚点钳在视口内。
+ * 防遮挡（design 决策 bubble-occlusion-and-stacking）：
+ * - above 的 maxWidth 在视口可用宽度之外，再对同排邻座（原点 y 相差 < 0.5 源像素）的中心距取 min，上限 = 中心距 − 2，同排气泡不互盖；
+ * - above 气泡盒（锚点左右各 maxWidth/2、锚点上方的 24）若与其他小人的名字标签盒（标签中心两侧各 48、标签顶起高 16 CSS 像素）相交，
+ *   锚点上移到最高相交标签顶上方 2 CSS 像素，直到不进入任何名字标签盒；上移后气泡顶越出视口顶边距时改走原侧贴逻辑。
+ * others 与 tagAnchors 都不含自己；侧贴与名字标签的宽度口径不变。
+ */
+function placeBubble(
+  centerX: number,
+  originY: number,
+  camera: CameraFrame,
+  k: number,
+  view: BubbleView,
+  others: readonly BubbleNeighbor[],
+  tagAnchors: readonly BubbleAnchor[]
+): PlacedBubble {
   const css = (worldX: number, worldY: number): BubbleAnchor => ({ left: (worldX - camera.x) * k, top: (worldY - camera.y) * k })
   const fit = (available: number): number => Math.min(BUBBLE_MAX_WIDTH, Math.max(OVERLAY_MIN_WIDTH, available))
-  const above = css(centerX, originY - STATUS_ICON_PX - ICON_GAP_SRC)
-  if (above.top >= ABOVE_MIN_TOP_CSS) {
-    return { placement: 'above', anchor: above, maxWidth: fit(2 * Math.min(above.left - VIEW_MARGIN_CSS, view.cssW - VIEW_MARGIN_CSS - above.left)) }
-  }
   const lo = SIDE_HALF_CSS
   const hi = Math.max(lo, view.cssH - SIDE_HALF_CSS)
   const top = Math.min(hi, Math.max(lo, (originY - SIDE_HEAD_OFFSET_SRC - camera.y) * k))
@@ -158,7 +188,25 @@ function placeBubble(centerX: number, originY: number, camera: CameraFrame, k: n
   const rightAvailable = view.cssW - VIEW_MARGIN_CSS - right.left
   const leftAvailable = left.left - VIEW_MARGIN_CSS
   const useRight = rightAvailable >= leftAvailable
-  return { placement: useRight ? 'right' : 'left', anchor: useRight ? right : left, maxWidth: fit(useRight ? rightAvailable : leftAvailable) }
+  const beside = (): PlacedBubble => ({ placement: useRight ? 'right' : 'left', anchor: useRight ? right : left, maxWidth: fit(useRight ? rightAvailable : leftAvailable) })
+  const above = css(centerX, originY - STATUS_ICON_PX - ICON_GAP_SRC)
+  if (above.top < ABOVE_MIN_TOP_CSS) return beside()
+  const viewAvailable = 2 * Math.min(above.left - VIEW_MARGIN_CSS, view.cssW - VIEW_MARGIN_CSS - above.left)
+  const neighborCaps = others
+    .filter((other) => Math.abs(other.originY - originY) < SAME_ROW_EPS_SRC)
+    .map((other) => Math.max(0, Math.abs(other.centerX - centerX) * k - NEIGHBOR_GAP_CSS))
+  const maxWidth = fit(Math.min(viewAvailable, ...neighborCaps))
+  // 每让开一个标签，锚点至少上移 2 CSS 像素，且不会再碰到同一个标签：最多让开 tagAnchors.length 次
+  let anchorTop = above.top
+  for (let guard = 0; guard <= tagAnchors.length; guard++) {
+    const hit = tagAnchors.filter(
+      (tag) => Math.abs(tag.left - above.left) < maxWidth / 2 + NAME_TAG_MAX_WIDTH / 2 && tag.top < anchorTop && tag.top + NAME_TAG_HEIGHT_CSS > anchorTop - BUBBLE_HEIGHT_CSS
+    )
+    if (hit.length === 0) break
+    anchorTop = Math.min(...hit.map((tag) => tag.top)) - NEIGHBOR_GAP_CSS
+  }
+  if (anchorTop - BUBBLE_HEIGHT_CSS < VIEW_MARGIN_CSS) return beside()
+  return { placement: 'above', anchor: { left: above.left, top: anchorTop }, maxWidth }
 }
 
 /**
@@ -176,6 +224,7 @@ export function computeSceneBubbles(input: SceneBubbleInput): SceneBubbleOverlay
   const frame = input.frame ?? DEFAULT_FRAME
   const k = camera.scale / (view.dpr > 0 ? view.dpr : 1)
   const factOf = scene.model?.factOf
+  const seated: Array<{ bot: SceneBot; name: string; centerX: number; originY: number; tag: SceneBubbleOverlay }> = []
   const out: SceneBubbleOverlay[] = []
   for (const bot of scene.bots ?? []) {
     if (bot.floorId !== layout.floorId || bot.cell === null || !inBox(bot.cell, interior)) continue
@@ -191,7 +240,12 @@ export function computeSceneBubbles(input: SceneBubbleInput): SceneBubbleOverlay
     const rosterName = typeof factOf?.get === 'function' ? nonEmptyText(factOf.get(bot.botId)?.name) : null
     const name = rosterName ?? (typeof input.fallbackName === 'string' ? input.fallbackName : '')
     const centerX = origin.x + frame.width / 2
-    out.push({
+    seated.push({
+      bot,
+      name,
+      centerX,
+      originY: origin.y,
+      tag: {
       kind: 'name-tag',
       botId: bot.botId,
       name,
@@ -200,10 +254,24 @@ export function computeSceneBubbles(input: SceneBubbleInput): SceneBubbleOverlay
       placement: null,
       anchor: { left: (centerX - camera.x) * k, top: (origin.y + frame.height - camera.y) * k },
       maxWidth: NAME_TAG_MAX_WIDTH
+      }
     })
+  }
+  // 先定下房间里每个人的名字标签，再放气泡：气泡要让开的是其他小人的名字标签盒与同排邻座
+  for (const seat of seated) {
+    const { bot } = seat
+    out.push(seat.tag)
     if (!flag(bot.speaking)) continue
     const { text, source } = resolveBubbleText(bot.botId, room.roomId, input.work, input.botTails)
-    out.push({ kind: 'bubble', botId: bot.botId, name, text, textSource: source, ...placeBubble(centerX, origin.y, camera, k, view) })
+    const others = seated.filter((other) => other.bot.botId !== bot.botId)
+    out.push({
+      kind: 'bubble',
+      botId: bot.botId,
+      name: seat.name,
+      text,
+      textSource: source,
+      ...placeBubble(seat.centerX, seat.originY, camera, k, view, others, others.map((other) => other.tag.anchor))
+    })
   }
   return out.sort(
     (a, b) => codepointCompare(a.botId, b.botId) || (a.kind === b.kind ? 0 : a.kind === 'name-tag' ? -1 : 1)
