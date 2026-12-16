@@ -1,0 +1,211 @@
+{
+  "allowedThemeColors": [
+    "accent",
+    "bg",
+    "bubble",
+    "card",
+    "text",
+    "user"
+  ],
+  "background": "outline.ink",
+  "blocks": [
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 32,
+      "x": 8,
+      "y": 8
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 32,
+      "x": 408,
+      "y": 8
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 32,
+      "x": 8,
+      "y": 232
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 32,
+      "x": 408,
+      "y": 232
+    }
+  ],
+  "bubbles": [],
+  "canvas": {
+    "height": 448,
+    "width": 768
+  },
+  "characters": [
+    {
+      "botId": "bot-spring",
+      "capabilities": [],
+      "color": "green",
+      "frame": "walk-right-0",
+      "mainBot": false,
+      "role": "设计师",
+      "x": 280,
+      "y": 143
+    },
+    {
+      "botId": "bot-summer",
+      "capabilities": [],
+      "color": "cyan",
+      "frame": "walk-right-2",
+      "mainBot": false,
+      "role": "设计师",
+      "x": 680,
+      "y": 143
+    },
+    {
+      "botId": "bot-autumn",
+      "capabilities": [],
+      "color": "orange",
+      "frame": "walk-left-1",
+      "mainBot": false,
+      "role": "设计师",
+      "x": 280,
+      "y": 367
+    },
+    {
+      "botId": "bot-winter",
+      "capabilities": [],
+      "color": "blue",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "设计师",
+      "x": 680,
+      "y": 367
+    }
+  ],
+  "icons": [
+    {
+      "state": "working",
+      "x": 272,
+      "y": 80
+    },
+    {
+      "state": "done",
+      "x": 672,
+      "y": 80
+    },
+    {
+      "state": "waiting",
+      "x": 272,
+      "y": 304
+    },
+    {
+      "state": "paused",
+      "x": 672,
+      "y": 304
+    }
+  ],
+  "id": "town-seasons",
+  "legend": {
+    "=": "town-path",
+    "A": "town-leaves-autumn",
+    "D": "town-door",
+    "R": "town-roof",
+    "S": "town-leaves-spring",
+    "W": "town-leaves-winter",
+    "X": "town-window-dark",
+    "a": "town-grass-autumn",
+    "g": "town-grass-summer",
+    "s": "town-grass-spring",
+    "t": "town-leaves-summer",
+    "w": "town-grass-winter"
+  },
+  "legendIcons": [
+    {
+      "state": "working",
+      "x": 8,
+      "y": 416
+    },
+    {
+      "state": "waiting",
+      "x": 32,
+      "y": 416
+    },
+    {
+      "state": "paused",
+      "x": 56,
+      "y": 416
+    },
+    {
+      "state": "error",
+      "x": 80,
+      "y": 416
+    },
+    {
+      "state": "idle",
+      "x": 104,
+      "y": 416
+    },
+    {
+      "state": "offline",
+      "x": 128,
+      "y": 416
+    },
+    {
+      "state": "done",
+      "x": 152,
+      "y": 416
+    }
+  ],
+  "origin": "手工摆放：同一角落（一栋 3 排建筑、门前小路、横向土路、四棵树、一个在路上行走的村民）在四格中坐标完全相同，左上春、右上夏、左下秋、右下冬，只把草地与树冠换成 town-grass-*/town-leaves-* 的季节变体；建筑瓦片不随季节变化。每格左上角强调色小条为季节标签的示意块。",
+  "rows": [
+    "sssssssssssssssssssssss  ggggggggggggggggggggggg",
+    "sssssssssssssssssssssss  ggggggggggggggggggggggg",
+    "sssRRRRsssssssSssssssss  gggRRRRgggggggtgggggggg",
+    "sssWSXWsssSssssssssssss  gggWSXWgggtgggggggggggg",
+    "sssWDWWsssssSssssssssss  gggWDWWgggggtgggggggggg",
+    "ssss=ssssssssssssssssss  gggg=gggggggggggggggggg",
+    "ssss=ssssssSsssssssssss  gggg=ggggggtggggggggggg",
+    "ssss=ssssssssssssssssss  gggg=gggggggggggggggggg",
+    "=======================  =======================",
+    "sssssssssssssssssssssss  ggggggggggggggggggggggg",
+    "sssssssssssssssssssssss  ggggggggggggggggggggggg",
+    "sssssssssssssssssssssss  ggggggggggggggggggggggg",
+    "                                                ",
+    "                                                ",
+    "aaaaaaaaaaaaaaaaaaaaaaa  wwwwwwwwwwwwwwwwwwwwwww",
+    "aaaaaaaaaaaaaaaaaaaaaaa  wwwwwwwwwwwwwwwwwwwwwww",
+    "aaaRRRRaaaaaaaAaaaaaaaa  wwwRRRRwwwwwwwWwwwwwwww",
+    "aaaWSXWaaaAaaaaaaaaaaaa  wwwWSXWwwwWwwwwwwwwwwww",
+    "aaaWDWWaaaaaAaaaaaaaaaa  wwwWDWWwwwwwWwwwwwwwwww",
+    "aaaa=aaaaaaaaaaaaaaaaaa  wwww=wwwwwwwwwwwwwwwwww",
+    "aaaa=aaaaaaAaaaaaaaaaaa  wwww=wwwwwwWwwwwwwwwwww",
+    "aaaa=aaaaaaaaaaaaaaaaaa  wwww=wwwwwwwwwwwwwwwwww",
+    "=======================  =======================",
+    "aaaaaaaaaaaaaaaaaaaaaaa  wwwwwwwwwwwwwwwwwwwwwww",
+    "aaaaaaaaaaaaaaaaaaaaaaa  wwwwwwwwwwwwwwwwwwwwwww",
+    "aaaaaaaaaaaaaaaaaaaaaaa  wwwwwwwwwwwwwwwwwwwwwww",
+    "                                                ",
+    "                                                "
+  ],
+  "scale": 2,
+  "schema": "dsh-anywhere/pixel-prototype-sample/v1",
+  "theme": {
+    "id": "deepseek",
+    "variants": [
+      "dark",
+      "light"
+    ]
+  },
+  "title": "同一角落 · 春夏秋冬",
+  "unoccludableTiles": [
+    "town-leaves-spring",
+    "town-leaves-summer",
+    "town-leaves-autumn",
+    "town-leaves-winter",
+    "town-door"
+  ],
+  "voidChar": " "
+}

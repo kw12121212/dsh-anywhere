@@ -30,7 +30,19 @@ import {
 import type { Appearance, FrameSpec, LayoutSlot, Rgba } from './pixel-atlas.mts'
 
 export const PROTOTYPE_DIR = join('testdata', 'pixel-office', 'prototype')
-export const SAMPLE_FILES = ['floor-sample.json', 'room-sample.json'] as const
+export const SAMPLE_FILES = [
+  'floor-sample.json',
+  'room-sample.json',
+  // pixel-town-mockup-review 的小镇效果图样例：只供需求方评审，不读场景规格的布局规则。
+  'town-day-sample.json',
+  'town-dusk-sample.json',
+  'town-night-sample.json',
+  'town-seasons-sample.json',
+  'building-dialog-open-sample.json',
+  'building-dialog-closed-sample.json',
+  'building-narrow-1024-sample.json',
+  'concept-later-sample.json',
+] as const
 export const FRAMES_FILE = join('assets', 'pixel', 'generated', 'frames.json')
 export const BITMAP_FILE = join('assets', 'pixel', 'generated', 'atlas.bin')
 export const TOKENS_FILE = join('testdata', 'design', 'tokens.json')

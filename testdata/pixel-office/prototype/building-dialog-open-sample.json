@@ -1,0 +1,531 @@
+{
+  "allowedThemeColors": [
+    "accent",
+    "bg",
+    "bubble",
+    "card",
+    "text",
+    "user"
+  ],
+  "background": "outline.ink",
+  "blocks": [
+    {
+      "height": 16,
+      "themeColor": "bg",
+      "width": 768,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 56,
+      "x": 8,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 40,
+      "x": 72,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 56,
+      "x": 704,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 40,
+      "x": 400,
+      "y": 24
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 40,
+      "x": 448,
+      "y": 24
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 40,
+      "x": 496,
+      "y": 24
+    },
+    {
+      "height": 72,
+      "themeColor": "card",
+      "width": 160,
+      "x": 592,
+      "y": 64
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 96,
+      "x": 600,
+      "y": 72
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 120,
+      "x": 600,
+      "y": 88
+    },
+    {
+      "height": 72,
+      "themeColor": "card",
+      "width": 160,
+      "x": 592,
+      "y": 152
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 72,
+      "x": 600,
+      "y": 160
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 128,
+      "x": 600,
+      "y": 176
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 160,
+      "x": 592,
+      "y": 240
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 104,
+      "x": 592,
+      "y": 240
+    },
+    {
+      "height": 144,
+      "themeColor": "bg",
+      "width": 736,
+      "x": 16,
+      "y": 320
+    },
+    {
+      "height": 32,
+      "themeColor": "accent",
+      "width": 32,
+      "x": 24,
+      "y": 328
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 96,
+      "x": 64,
+      "y": 328
+    },
+    {
+      "height": 16,
+      "themeColor": "bubble",
+      "width": 400,
+      "x": 64,
+      "y": 344
+    },
+    {
+      "height": 16,
+      "themeColor": "bubble",
+      "width": 328,
+      "x": 64,
+      "y": 368
+    },
+    {
+      "height": 16,
+      "themeColor": "user",
+      "width": 240,
+      "x": 496,
+      "y": 392
+    },
+    {
+      "height": 16,
+      "themeColor": "card",
+      "width": 704,
+      "x": 24,
+      "y": 440
+    }
+  ],
+  "bubbles": [],
+  "canvas": {
+    "height": 480,
+    "width": 768
+  },
+  "characters": [
+    {
+      "botId": "bot-r1",
+      "capabilities": [
+        "code"
+      ],
+      "color": "blue",
+      "frame": "work-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 88,
+      "y": 143
+    },
+    {
+      "botId": "bot-r2",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "orange",
+      "frame": "raise-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 184,
+      "y": 143
+    },
+    {
+      "botId": "bot-r3",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "green",
+      "frame": "done-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 280,
+      "y": 143
+    },
+    {
+      "botId": "bot-r4",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "violet",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 376,
+      "y": 143
+    },
+    {
+      "botId": "bot-r5",
+      "capabilities": [
+        "code"
+      ],
+      "color": "cyan",
+      "frame": "work-2",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 472,
+      "y": 143
+    },
+    {
+      "botId": "bot-r6",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "red",
+      "frame": "error-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 568,
+      "y": 143
+    },
+    {
+      "botId": "bot-s1",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "yellow",
+      "frame": "idle-1",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 88,
+      "y": 239
+    },
+    {
+      "botId": "bot-s2",
+      "capabilities": [
+        "code"
+      ],
+      "color": "magenta",
+      "frame": "work-1",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 184,
+      "y": 239
+    },
+    {
+      "botId": "bot-s3",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "blue",
+      "frame": "done-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 280,
+      "y": 239
+    },
+    {
+      "botId": "bot-s4",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "gray",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 376,
+      "y": 239
+    },
+    {
+      "botId": "bot-s5",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "orange",
+      "frame": "raise-1",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 472,
+      "y": 239
+    },
+    {
+      "botId": "bot-s6",
+      "capabilities": [
+        "code"
+      ],
+      "color": "green",
+      "frame": "work-3",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 568,
+      "y": 239
+    },
+    {
+      "botId": "bot-t1",
+      "capabilities": [
+        "code"
+      ],
+      "color": "cyan",
+      "frame": "work-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 88,
+      "y": 335
+    },
+    {
+      "botId": "bot-t2",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "violet",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 184,
+      "y": 335
+    },
+    {
+      "botId": "bot-t3",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "blue",
+      "frame": "raise-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 280,
+      "y": 335
+    }
+  ],
+  "icons": [
+    {
+      "state": "working",
+      "x": 80,
+      "y": 80
+    },
+    {
+      "state": "waiting",
+      "x": 176,
+      "y": 80
+    },
+    {
+      "state": "done",
+      "x": 272,
+      "y": 80
+    },
+    {
+      "state": "idle",
+      "x": 368,
+      "y": 80
+    },
+    {
+      "state": "working",
+      "x": 464,
+      "y": 80
+    },
+    {
+      "state": "error",
+      "x": 560,
+      "y": 80
+    },
+    {
+      "state": "paused",
+      "x": 80,
+      "y": 176
+    },
+    {
+      "state": "working",
+      "x": 176,
+      "y": 176
+    },
+    {
+      "state": "done",
+      "x": 272,
+      "y": 176
+    },
+    {
+      "state": "offline",
+      "x": 368,
+      "y": 176
+    },
+    {
+      "state": "waiting",
+      "x": 464,
+      "y": 176
+    },
+    {
+      "state": "working",
+      "x": 560,
+      "y": 176
+    },
+    {
+      "state": "working",
+      "x": 80,
+      "y": 272
+    },
+    {
+      "state": "idle",
+      "x": 176,
+      "y": 272
+    },
+    {
+      "state": "waiting",
+      "x": 272,
+      "y": 272
+    }
+  ],
+  "id": "building-dialog-open",
+  "legend": {
+    "#": "wall",
+    ".": "floor",
+    "D": "door",
+    "G": "goal-bar",
+    "S": "sticky-wall",
+    "W": "whiteboard",
+    "d": "desk",
+    "f": "sofa",
+    "m": "monitor",
+    "p": "plant"
+  },
+  "legendIcons": [
+    {
+      "state": "working",
+      "x": 8,
+      "y": 448
+    },
+    {
+      "state": "waiting",
+      "x": 32,
+      "y": 448
+    },
+    {
+      "state": "paused",
+      "x": 56,
+      "y": 448
+    },
+    {
+      "state": "error",
+      "x": 80,
+      "y": 448
+    },
+    {
+      "state": "idle",
+      "x": 104,
+      "y": 448
+    },
+    {
+      "state": "offline",
+      "x": 128,
+      "y": 448
+    },
+    {
+      "state": "done",
+      "x": 152,
+      "y": 448
+    }
+  ],
+  "origin": "手工摆放：建筑内部占满主区域（外墙一圈、门在底边），上墙挂白板、便签墙与目标条，三排工位各 6 个 Agent 带状态图标，右下角立式白板与目标条。展开态：底部对话框（村民头像位 + 消息 + 输入条）与右侧任务卡 / 便签待办 / 目标条进度三块示意块，对话框盖住第三排工位与右下立式白板/目标条，用来评审遮挡；显示器工具用顶部小条示意块表达。全部示意块为主题令牌色。",
+  "rows": [
+    "                                                ",
+    "                                                ",
+    "                                                ",
+    " ############################################## ",
+    " #p#WW###SS###GG#############################p# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #...dm....dm....dm....dm....dm....dm.........# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #...dm....dm....dm....dm....dm....dm.........# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #...dm....dm....dm.....................WW..GG# ",
+    " #............................................# ",
+    " #............................................# ",
+    " #......ff....................................# ",
+    " ######################DD###################### ",
+    "                                                ",
+    "                                                ",
+    "                                                ",
+    "                                                "
+  ],
+  "scale": 2,
+  "schema": "dsh-anywhere/pixel-prototype-sample/v1",
+  "theme": {
+    "id": "deepseek",
+    "variants": [
+      "dark",
+      "light"
+    ]
+  },
+  "title": "建筑内部 · 对话框展开",
+  "unoccludableTiles": [
+    "desk",
+    "monitor",
+    "whiteboard",
+    "goal-bar"
+  ],
+  "voidChar": " "
+}

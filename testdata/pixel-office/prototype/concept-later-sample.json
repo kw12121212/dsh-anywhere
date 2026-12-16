@@ -1,0 +1,252 @@
+{
+  "allowedThemeColors": [
+    "accent",
+    "bg",
+    "bubble",
+    "card",
+    "text",
+    "user"
+  ],
+  "background": "outline.ink",
+  "blocks": [
+    {
+      "height": 16,
+      "themeColor": "bg",
+      "width": 768,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 56,
+      "x": 8,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 40,
+      "x": 72,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 56,
+      "x": 704,
+      "y": 4
+    },
+    {
+      "height": 24,
+      "themeColor": "card",
+      "width": 24,
+      "x": 160,
+      "y": 80
+    },
+    {
+      "height": 4,
+      "themeColor": "accent",
+      "width": 8,
+      "x": 480,
+      "y": 240
+    },
+    {
+      "height": 12,
+      "themeColor": "accent",
+      "width": 8,
+      "x": 512,
+      "y": 232
+    },
+    {
+      "height": 20,
+      "themeColor": "accent",
+      "width": 8,
+      "x": 544,
+      "y": 224
+    },
+    {
+      "height": 28,
+      "themeColor": "accent",
+      "width": 8,
+      "x": 576,
+      "y": 216
+    },
+    {
+      "height": 96,
+      "themeColor": "card",
+      "width": 240,
+      "x": 520,
+      "y": 24
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 64,
+      "x": 528,
+      "y": 32
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 200,
+      "x": 528,
+      "y": 48
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 176,
+      "x": 528,
+      "y": 64
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 208,
+      "x": 528,
+      "y": 80
+    }
+  ],
+  "bubbles": [],
+  "canvas": {
+    "height": 416,
+    "width": 768
+  },
+  "characters": [
+    {
+      "botId": "bot-main",
+      "capabilities": [
+        "doc"
+      ],
+      "color": "deepseek",
+      "frame": "walk-right-2",
+      "mainBot": true,
+      "role": "主助手",
+      "x": 360,
+      "y": 207
+    },
+    {
+      "botId": "bot-farmer",
+      "capabilities": [
+        "ops"
+      ],
+      "color": "orange",
+      "frame": "walk-left-1",
+      "mainBot": false,
+      "role": "运维工程师",
+      "x": 136,
+      "y": 175
+    }
+  ],
+  "icons": [
+    {
+      "state": "working",
+      "x": 352,
+      "y": 144
+    },
+    {
+      "state": "waiting",
+      "x": 128,
+      "y": 112
+    }
+  ],
+  "id": "concept-later",
+  "legend": {
+    "!": "town-alert",
+    "=": "town-path",
+    "D": "town-door",
+    "L": "town-window-lit",
+    "P": "town-plaza",
+    "R": "town-roof",
+    "S": "town-sign",
+    "W": "town-wall",
+    "X": "town-window-dark",
+    "d": "desk",
+    "g": "town-grass",
+    "m": "monitor",
+    "t": "town-tree"
+  },
+  "legendIcons": [
+    {
+      "state": "working",
+      "x": 8,
+      "y": 384
+    },
+    {
+      "state": "waiting",
+      "x": 32,
+      "y": 384
+    },
+    {
+      "state": "paused",
+      "x": 56,
+      "y": 384
+    },
+    {
+      "state": "error",
+      "x": 80,
+      "y": 384
+    },
+    {
+      "state": "idle",
+      "x": 104,
+      "y": 384
+    },
+    {
+      "state": "offline",
+      "x": 128,
+      "y": 384
+    },
+    {
+      "state": "done",
+      "x": 152,
+      "y": 384
+    }
+  ],
+  "origin": "手工摆放：概念草图（示意）。主 Bot 化身（walk 姿态）走在横向主路上；左侧广场放两格招牌作公告栏，旁边方块作日历牌；右下农田用土路瓦片铺地，四根由矮到高的强调色方块示意作物四个生长阶段；右上卡片作日报浮层，内有三条文本行示意块；瓦片之外的一切（日历牌、作物阶段、日报浮层）均为主题令牌色示意块，不是最终画面。",
+  "rows": [
+    "gggggggggggggggggggggggggggggggggggggggggggggggg",
+    "gggggggggggggggggggggggggggggggggggggggggggggggg",
+    "ggtgggggggggggggggggggggggggggggggggggggggggtggg",
+    "ggggggggggggggggtgggggggggggggggggRRRRgggggggggg",
+    "ggggggggggggggggggggggggggggggggggWSXWgggggggggg",
+    "ggggPPPPSSPPPPPgggggggggggggggggggWDWWgggggggggg",
+    "ggggPPPPPPPPPPPggtggggggggggggggggg=gggggggggggg",
+    "ggggPPPPPPPPPPPgggggggggggggggggggg=gggggggggggg",
+    "ggggPPPPPPPPPPPgggggggggggggggggggg=gggggggggggg",
+    "ggggPPPPPPPPPPPgggggggggggggggggggg=gggggggggggg",
+    "ggggggggggggggggggggggggggggggggggg=gggggggggggg",
+    "gggggggggg======================================",
+    "gggggggggg======================================",
+    "gggggggggggggggggggggggggggggggggggggggggggggggg",
+    "gggggggggggggggggggggggggggggggggggggggggggggggg",
+    "gggtgggggggggggggggggggggggggg============gggggg",
+    "gggggggggggggggggggggggggggggg============gggggg",
+    "gggggtgggggggggggggggggggggggg============gggggg",
+    "gggggggggggggggggggggggggggggg============gggggg",
+    "gggggggggggggggggggggggggggggg============gggggg",
+    "gggggggggggggggggggggggggggggg============gggggg",
+    "gggggggggggggggggggggggggggggggggggggggggggggggg",
+    "gggggggggggggggggggggggggggggggggggggggggggggggg",
+    "gggggggggggggggggggggggggggggggggggggggggggggggg",
+    "                                                ",
+    "                                                "
+  ],
+  "scale": 2,
+  "schema": "dsh-anywhere/pixel-prototype-sample/v1",
+  "theme": {
+    "id": "deepseek",
+    "variants": [
+      "dark",
+      "light"
+    ]
+  },
+  "title": "后续里程碑概念草图",
+  "unoccludableTiles": [
+    "town-tree",
+    "town-sign",
+    "town-door"
+  ],
+  "voidChar": " "
+}
