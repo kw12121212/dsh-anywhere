@@ -1,0 +1,5 @@
+# 改后验证前 2026-12-16 12:00:47
+versionCode=12000 minSdk=26 targetSdk=36
+versionName=1.20.0
+firstInstallTime=2026-12-03 16:45:04
+lastUpdateTime=2026-12-16 11:35:48

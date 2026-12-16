@@ -1,0 +1,20 @@
+12:02:19.761 [postfix] 初始：(无胶囊=在线) mock请求=20
+12:02:23.003 keyevent 26 关屏
+12:02:25.006 mWakefulness=Asleep
+12:02:25.286 移除 adb reverse（harness 不可达） list=[]
+12:02:36.043 KEYCODE_WAKEUP（本机无锁屏，唤醒即回 App）
+12:02:37.047 mWakefulness=Awake | mResumedActivity: ActivityRecord{d67aedd u0 work.keepwriting.dshanywhere/.MainActivity t426}
+12:02:39.551 724 154   desc:连接状态：离线。点按重试，长按查看连接详情
+saved r31-postfix-after-wake-offline.png
+12:02:40.403 恢复 adb reverse（harness 可达）list=[(reverse) tcp:13089 tcp:13089] mock请求基数=20；不点任何控件
+12:02:46.301 +5.9s (无胶囊=在线) mock请求增量=7
+saved r32-postfix-auto-online.png
+12:02:47.056 自动恢复=1
+12:02:48.061 --- DshReconnect ---
+12-16 12:02:37.832 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=2392 rebuilt=false foreground=true
+12-16 12:02:40.242 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=3966 rebuilt=false foreground=true
+12-16 12:02:44.235 I/DshReconnect(23383): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+--- mock 恢复可达后首个请求 ---
+mock dsh server on http://127.0.0.1:13089/ (status=200)
+cross-origin resource server on http://127.0.0.1:13090/
+2026-12-16T04:02:43.610Z GET / <- 127.0.0.1

@@ -1,0 +1,6 @@
+# 装修复包 3662790 debug（sha256 f233ab4d6f9e4c07…）后 2026-12-16 12:01:04
+versionCode=12000 minSdk=26 targetSdk=36
+versionName=1.20.0
+firstInstallTime=2026-12-03 16:45:04
+lastUpdateTime=2026-12-16 12:01:04
+pkgFlags=[ DEBUGGABLE HAS_CODE ALLOW_CLEAR_USER_DATA ]
