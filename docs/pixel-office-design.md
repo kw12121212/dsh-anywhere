@@ -261,6 +261,7 @@
   - **目标条** → 群目标与阶段（`goal.title` / `stages` / `current`）
   - **成员名牌 / 小人** → 成员列表与各自状态
 - 房间内小人显示说话气泡（`work.bots[].said` / `botTails.preview`），文本只在内存流转。
+  - 名字标签与说话气泡的实现口径（变更 `electron-office-speech-bubbles`）：只在真实房间内部以 DOM 叠层显示名字标签与说话气泡，楼层视图、缩略总览与 Bot 私聊视图不显示气泡与名字标签（楼层只保留状态图标，任务进度仍只在房间内）。房间内每个小人（cell 落在房间内部，不含 Agent）显示名字标签，名字取名册、缺失用双语通用名称、不显示原始 id；speaking 为真的小人头部上方显示说话气泡（默认在状态图标上方且不遮状态图标，顶部空间不足时贴在头部一侧且留在房间视口内），文本优先级为当前房间发言轮次条目 said → `work.bots[].said` → `botTails.preview` → 空白气泡底板。气泡与名字标签按镜头坐标与精灵世界位置定位、随镜头平移缩放与小人位移更新；气泡套既有 HUD 像素皮肤（`--px-frame` / `--px-*`）与入库像素字体正文档，不新增色值资产。DOM 元素 `role=note`、带经 I18n 的双语可读名称（`speechBubbleAria` 与 `botEntry`），读屏读出发言者与内容；气泡文本是数据不是界面文案，English 无未本地化中文。叠层 `pointer-events: none`，不拦截热区 / 拖拽 / 滚轮，不增 tabIndex；文本只在内存流转，不写日志、不落盘、不写 localStorage、不发往网络。系统减少动态效果或团队 motion 为 quiet 时停止气泡跳动、小人按静态帧呈现而场景 tick 照常推进。
 - 私聊与房间共用同一套像素聊天组件。
 
 ### 5.4 小人状态机
@@ -270,7 +271,7 @@
 | 空闲 | 无 work 条目 | 待机（呼吸 / 眨眼），偶尔踱步 |
 | 行走 | 目标房间变化 | 4 方向行走帧，沿寻路路径 |
 | 工作中 | `work.bots[botId]` 存在或 `delegations` active | 敲键盘；房间内带气泡 |
-| 群内发言 | `work.rooms[roomId][].speaking` | 气泡 + 轻微跳动 |
+| 群内发言 | `work.rooms[roomId][].speaking` | 气泡 + 轻微跳动（quiet / 减少动态效果时静止） |
 | 等你处理 | `inbox` / `userQuestions` / `approvals` / `secretRequests` / `learning` / `browserHolds` / `views` | 举手 + 问号图标 |
 | 暂停 | `work.paused[]` / `rooms[].idlePaused` | 暂停牌 |
 | 异常 | `bots[].blocked` / `failures` / `sessionMissing` | 头顶「!」，掉线置灰 |
@@ -536,3 +537,4 @@
 | 修订 8 | 2026-12-16 | 变更 electron-office-scene-furniture：像素场景新增装饰家具层，房间与开放工位区绘制七种已入库家具瓦片，摆放规则集中成表并确定省略顺序，工位桌在座位正下方、显示器在桌右侧一格（对齐原型），不改场景规格、场景纯逻辑与 golden |
 | 修订 9 | 2026-12-16 | 变更 electron-office-scene-hit-targets：像素场景叠透明可聚焦热区，楼层视图点房间进房、房间内点小人开聊天或待处理卡、点白板/便签墙/目标条/成员名牌开对应面板或成员页签；悬停高亮框与像素指针；键盘空间顺序与焦点框；不改场景逻辑与既有 MUST |
 | 修订 10 | 2026-12-16 | 变更 electron-office-sound-engine：单例 AudioContext 与八类 8-bit 音效事件、提醒 kind 到音效的完整映射表、设置页偏好页签静音与音量持久化到 localStorage（全局本机设置、顶栏按钮保留同步）、隐藏或静音不发声、界面点击与悬停音、发送失败音；音效全部代码合成、不留音频文件、不改 Android |
+| 修订 11 | 2026-12-16 | 变更 electron-office-speech-bubbles：房间内部以 DOM 叠层显示小人名字标签与说话气泡，文本按 said/work.bots.said/botTails.preview/空白底板优先级，气泡与名字随镜头与小人位移更新，像素皮肤与像素字体、双语可读名称与隐私只在内存，楼层/总览/私聊不出气泡，叠层不拦截指针；不改场景纯逻辑与既有 MUST |
