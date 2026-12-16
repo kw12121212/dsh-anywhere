@@ -1398,6 +1398,11 @@ export interface SettingsStrings {
   localHeading: string
   appearanceLabel: string
   languageLabel: string
+  // Sound controls (electron-office-sound-engine)
+  soundHeading: string
+  soundMutedLabel: string
+  soundVolumeLabel: string
+  soundVolumeValue: (volume: number) => string
   aboutHeading: string
   aboutCurrentVersion: string
   aboutLatestVersion: string
@@ -1546,6 +1551,10 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     localHeading: '本机外观与语言',
     appearanceLabel: '外观',
     languageLabel: '界面语言',
+    soundHeading: '音效',
+    soundMutedLabel: '静音',
+    soundVolumeLabel: '音量',
+    soundVolumeValue: (volume: number) => `音量 ${volume}%`,
     aboutHeading: '关于 DS Bot',
     aboutCurrentVersion: '当前版本',
     aboutLatestVersion: '最新版本',
@@ -1691,6 +1700,10 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     localHeading: 'Local Appearance & Language',
     appearanceLabel: 'Appearance',
     languageLabel: 'Language',
+    soundHeading: 'Sound',
+    soundMutedLabel: 'Mute sounds',
+    soundVolumeLabel: 'Volume',
+    soundVolumeValue: (volume: number) => `Volume ${volume}%`,
     aboutHeading: 'About DS Bot',
     aboutCurrentVersion: 'Current Version',
     aboutLatestVersion: 'Latest Version',

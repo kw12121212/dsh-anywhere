@@ -1,7 +1,8 @@
 // 系统设置「偏好与关于」页签（electron-office-settings-ui）：
 // 消费 settings-prefs.ts 全部导出：团队偏好（diff patch + 范围预校验）、分组（楼层）管理、
 // 本机外观与语言（只读宿主下仍可用）、关于 DS Bot（走 update-check 应答比对版本，不读 state.version）与诊断日志。
-import { useEffect, useState } from 'preact/hooks'
+// 本机音效静音与音量（electron-office-sound-engine）：同为只读宿主下仍可调的本机偏好，改动即时保存并派发 dsh-pixel-sound。
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type { PixelCallResult } from '../../main/pixel-channels'
 import type { PixelTeamPayload } from './env'
 import { formatManageError, SETTINGS_STRINGS } from './i18n'
@@ -10,14 +11,17 @@ import {
   KNOWN_THEMES,
   loadLocalAppearance,
   loadLocalLanguage,
+  loadLocalSoundPrefs,
   requireSystemConfirm,
   resolveThemeId,
   saveLocalAppearance,
   saveLocalLanguage,
+  saveLocalSoundPrefs,
   validateBackgroundAfterSec,
   validateMemoryLimit,
   type LocalAppearance,
   type LocalLanguage,
+  type LocalSoundPrefs,
   type StorageAdapter,
   type TeamPrefsSnapshot
 } from './settings-prefs'
@@ -88,6 +92,10 @@ export function SettingsPrefsTab({
   const [sectionName, setSectionName] = useState('')
   const [appearance, setAppearance] = useState<LocalAppearance>(() => loadLocalAppearance(storage))
   const [localLang, setLocalLang] = useState<LocalLanguage>(() => loadLocalLanguage(storage))
+  const [sound, setSound] = useState<LocalSoundPrefs>(() => loadLocalSoundPrefs(storage))
+  // 最新音效偏好：两次改动落在同一拍（还没重渲染）时，后一次也要在前一次的基础上合并，不能拿旧状态覆盖
+  const soundRef = useRef(sound)
+  soundRef.current = sound
   const [updateInfo, setUpdateInfo] = useState<UpdateCheckInfo | null>(null)
   const [diagSummary, setDiagSummary] = useState<string>('')
   const [errorText, setErrorText] = useState<string | null>(null)
@@ -160,6 +168,15 @@ export function SettingsPrefsTab({
     setLocalLang(next)
     saveLocalLanguage(storage, next)
     onLanguageChange?.(next)
+  }
+
+  // 音效是全局本机偏好：不调远端 set-prefs；同页设置面板里改了不会触发 storage 事件，显式派发让外壳的播放器即时同步。
+  const handleSoundChange = (patch: Partial<LocalSoundPrefs>): void => {
+    const next: LocalSoundPrefs = { ...soundRef.current, ...patch }
+    soundRef.current = next
+    setSound(next)
+    saveLocalSoundPrefs(storage, next)
+    if (typeof window !== 'undefined') window.dispatchEvent(new Event('dsh-pixel-sound'))
   }
 
   const handleRefreshDiagnostics = async (): Promise<void> => {
@@ -348,8 +365,38 @@ export function SettingsPrefsTab({
             >
               <option value="system">system</option>
               <option value="zh-CN">zh-CN</option>
-              <option value="en">en</option>
-            </select>
+            <option value="en">en</option>
+          </select>
+        </label>
+      </div>
+    </section>
+
+      {/* 音效：静音与音量是本机偏好，只读宿主下仍可调整（electron-office-sound-engine） */}
+      <section data-testid="settings-sound-section">
+        <h3>{t.soundHeading}</h3>
+        <div class="pixel-manage-panel__form">
+          <label>
+            <input
+              type="checkbox"
+              checked={sound.muted}
+              onChange={(e) => handleSoundChange({ muted: (e.target as HTMLInputElement).checked })}
+              data-testid="prefs-sound-mute-checkbox"
+            />
+            {t.soundMutedLabel}
+          </label>
+          <label>
+            {t.soundVolumeLabel}
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={10}
+              value={sound.volume}
+              aria-label={t.soundVolumeLabel}
+              onInput={(e) => handleSoundChange({ volume: Number((e.target as HTMLInputElement).value) })}
+              data-testid="prefs-sound-volume-range"
+            />
+            <span data-testid="prefs-sound-volume-value">{t.soundVolumeValue(sound.volume)}</span>
           </label>
         </div>
       </section>

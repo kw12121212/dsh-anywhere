@@ -13,6 +13,10 @@ import {
   saveLocalLanguage,
   validateBackgroundAfterSec,
   validateMemoryLimit,
+  DEFAULT_SOUND_MUTED,
+  DEFAULT_SOUND_VOLUME,
+  loadLocalSoundPrefs,
+  saveLocalSoundPrefs,
   type StorageAdapter
 } from './settings-prefs'
 
@@ -82,5 +86,48 @@ describe('settings-prefs', () => {
   it('不可逆操作强制二次确认', () => {
     expect(requireSystemConfirm(false)).toEqual({ ok: false, reason: 'confirm-required' })
     expect(requireSystemConfirm(true)).toEqual({ ok: true })
+  })
+
+  // 本机音效偏好（electron-office-sound-engine）
+  it('本机音效偏好：缺失时静音为关、音量为 70；保存后按 1/0 与整数写回并能读回', () => {
+    const s = memStorage()
+    expect(DEFAULT_SOUND_MUTED).toBe(false)
+    expect(DEFAULT_SOUND_VOLUME).toBe(70)
+    expect(loadLocalSoundPrefs(s)).toEqual({ muted: false, volume: 70 })
+    saveLocalSoundPrefs(s, { muted: true, volume: 30 })
+    expect(s.getItem('dsh.pixel.sound.muted')).toBe('1')
+    expect(s.getItem('dsh.pixel.sound.volume')).toBe('30')
+    expect(loadLocalSoundPrefs(s)).toEqual({ muted: true, volume: 30 })
+    saveLocalSoundPrefs(s, { muted: false, volume: 100 })
+    expect(s.getItem('dsh.pixel.sound.muted')).toBe('0')
+    expect(loadLocalSoundPrefs(s)).toEqual({ muted: false, volume: 100 })
+    // 保存时也收成 0–100 的整数
+    saveLocalSoundPrefs(s, { muted: false, volume: 33.6 })
+    expect(s.getItem('dsh.pixel.sound.volume')).toBe('34')
+  })
+
+  it('本机音效偏好：静音只认 1，音量缺失或非法回退 70、越界钳制到 0–100', () => {
+    const s = memStorage()
+    s.setItem('dsh.pixel.sound.muted', 'yes')
+    s.setItem('dsh.pixel.sound.volume', 'abc')
+    expect(loadLocalSoundPrefs(s)).toEqual({ muted: false, volume: 70 })
+    for (const raw of ['', '  ', '12.7', '1e2', '70%']) {
+      s.setItem('dsh.pixel.sound.volume', raw)
+      expect(loadLocalSoundPrefs(s).volume, JSON.stringify(raw)).toBe(70)
+    }
+    s.setItem('dsh.pixel.sound.volume', '150')
+    expect(loadLocalSoundPrefs(s).volume).toBe(100)
+    s.setItem('dsh.pixel.sound.volume', '-5')
+    expect(loadLocalSoundPrefs(s).volume).toBe(0)
+    s.setItem('dsh.pixel.sound.volume', ' 30 ')
+    expect(loadLocalSoundPrefs(s).volume).toBe(30)
+    s.setItem('dsh.pixel.sound.muted', '1')
+    expect(loadLocalSoundPrefs(s).muted).toBe(true)
+  })
+
+  it('音效偏好不进团队 set-prefs 补丁', () => {
+    const cur = { theme: 'paper' }
+    expect(buildPrefsPatch(cur, { ...cur, muted: true, volume: 10 } as never)).toBeNull()
+    expect(buildPrefsPatch(cur, { ...cur, theme: 'mono', muted: true, volume: 10 } as never)).toEqual({ theme: 'mono' })
   })
 })

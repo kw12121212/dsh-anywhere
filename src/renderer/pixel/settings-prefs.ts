@@ -4,8 +4,11 @@
  * - 未知主题回退默认 deepseek
  * - 记忆上限 1000..200000 整数校验、命令转后台 0..600s 整数校验
  * - 本机外观（system|light|dark）与语言（system|zh-CN|en）私有存储持久化
+ * - 本机音效静音与音量持久化（全局本机设置、不按主机隔离，不进团队 set-prefs）
  * - 分组删除、远端更新安装与诊断清空二次确认
  */
+
+import { clampSoundVolume } from './sound'
 
 export const KNOWN_THEMES = new Set(['deepseek', 'mono', 'paper', 'moonlight', 'fei'])
 export const MEMORY_LIMIT_MIN = 1000
@@ -110,6 +113,35 @@ export function loadLocalLanguage(storage: StorageAdapter): LocalLanguage {
 
 export function saveLocalLanguage(storage: StorageAdapter, value: LocalLanguage): void {
   storage.setItem(LANGUAGE_KEY, value)
+}
+
+/** 本机音效偏好（electron-office-sound-engine，规格 pixel-office-sound-engine）：静音是全局本机设置、不按主机隔离。 */
+export const DEFAULT_SOUND_MUTED = false
+export const DEFAULT_SOUND_VOLUME = 70
+export const LOCAL_SOUND_MUTED_KEY = 'dsh.pixel.sound.muted'
+export const LOCAL_SOUND_VOLUME_KEY = 'dsh.pixel.sound.volume'
+
+export interface LocalSoundPrefs {
+  muted: boolean
+  volume: number
+}
+
+const INTEGER_RE = /^-?\d+$/
+
+/** 静音只认 '1'（其余值回退关）；音量须是整数字符串并钳制到 0–100，缺失或非法回退默认 70。 */
+export function loadLocalSoundPrefs(storage: StorageAdapter): LocalSoundPrefs {
+  const mutedRaw = storage.getItem(LOCAL_SOUND_MUTED_KEY)
+  const volumeRaw = storage.getItem(LOCAL_SOUND_VOLUME_KEY)
+  const text = volumeRaw === null ? '' : volumeRaw.trim()
+  return {
+    muted: mutedRaw === '1',
+    volume: clampSoundVolume(INTEGER_RE.test(text) ? Number(text) : Number.NaN)
+  }
+}
+
+export function saveLocalSoundPrefs(storage: StorageAdapter, prefs: LocalSoundPrefs): void {
+  storage.setItem(LOCAL_SOUND_MUTED_KEY, prefs.muted ? '1' : '0')
+  storage.setItem(LOCAL_SOUND_VOLUME_KEY, String(clampSoundVolume(prefs.volume)))
 }
 
 /** 不可逆操作（section-delete / update-install / dsh-update-install / diagnostics-clear）二次确认。 */
