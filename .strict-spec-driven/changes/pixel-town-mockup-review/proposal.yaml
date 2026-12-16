@@ -10,7 +10,7 @@ summary:
   what:
     - 草稿户外瓦片与色值：在 assets/pixel/tiles.json 新增 19 个只供效果图使用的草稿瓦片（town-grass、town-path、town-plaza、town-tree、town-roof、town-wall、town-door、town-window-dark、town-window-lit、town-sign、town-alert、town-grass-spring、town-grass-summer、town-grass-autumn、town-grass-winter、town-leaves-spring、town-leaves-summer、town-leaves-autumn、town-leaves-winter），在 assets/pixel/palette.json 增加引用新色值的槽位，在 testdata/design/tokens.json 的 pixel.scene 新增 grass 与 roof 两组三阶材质色（控制在 32 色余量内），同步 scripts/pixel-tokens.mts 的 MATERIALS/SCENE_KEYS 与 scripts/pixel-atlas.mts 的 EXPECTED_TILE_COUNT/REQUIRED_TILE_IDS，经 node scripts/pixel-atlas.mts --write 重生成 assets/pixel/generated 产物，并同步 android/core 的 DesignTokens.kt 镜像常量与 DesignTokensTest；渲染层不引用草稿瓦片。
     - 效果图样例与 PNG：在 testdata/pixel-office/prototype/ 新增 8 份样例（town-day、town-dusk、town-night、town-seasons、building-dialog-open、building-dialog-closed、building-narrow-1024、concept-later），每份按 dark/light 两个主题变体输出 PNG（共 16 张：<样例 id>-<变体>.png）：town-day/dusk/night 为同一小镇全景三档昼夜（广场开放工位区含 Agent 小人、两个分组街区共 5 栋建筑、一栋亮「!」、一栋窗户亮灯、村民只带状态图标不显示进度）；town-seasons 为同一角落春夏秋冬四格；building-dialog-open/closed 为建筑内部占满主区域、带村民头像位的对话框与白板任务卡/便签墙待办/目标条进度/显示器工具示意块；building-narrow-1024 为 1024 宽窗口建筑内部与浮层；concept-later 为后续里程碑概念草图（化身走在道路上、广场公告栏与日历牌、农场一角作物生长阶段、日报浮层，未入库部分用主题令牌色示意块）。按 intake town-layout 手工摆放坐标，经现有 scripts/pixel-prototype.mts 合成；更新 SAMPLE_FILES 与 scripts/pixel-prototype.test.mts。
-    - 评审记录与闸门：在 docs/pixel-office-design.md 新增「效果图评审记录」小节与修订 13，逐张列出 16 张图与评审要点（整体风格与色调、广场与街区建筑排布、招牌中英文可读性、「!」与亮窗辨识度形状加颜色、「对话框对白板与目标条的遮挡、1024 窄窗、三档昼夜与四季、深浅主题下 HUD 示意块协调），初版结论全部为「待需求方评审」；效果图评审任务保持 pending，老板逐张签字前不得 archive/推送/开工后续计划；老板给出通过后补记「通过 + 日期」并记录带日期的里程碑 note，有修改意见则在本变更内改图重出再送审。
+    - 评审记录与闸门：在 docs/pixel-office-design.md 新增「效果图评审记录」小节与修订 12，逐张列出 16 张图与评审要点（整体风格与色调、广场与街区建筑排布、招牌中英文可读性、「!」与亮窗辨识度形状加颜色、「对话框对白板与目标条的遮挡、1024 窄窗、三档昼夜与四季、深浅主题下 HUD 示意块协调），初版结论全部为「待需求方评审」；效果图评审任务保持 pending，老板逐张签字前不得 archive/推送/开工后续计划；老板给出通过后补记「通过 + 日期」并记录带日期的里程碑 note，有修改意见则在本变更内改图重出再送审。
   why:
     - 像素小镇改造会在 pixel-town-scene-spec 重冻 10 份 golden、pixel-town-tileset 新增大量正式瓦片；如果画面方向在实现后才被否，返工覆盖场景规格、图集、渲染与 Android 对齐。最新 roadmap 在 electron-office-building 最前面插入唯一一次人工效果图评审闸门 pixel-town-mockup-review（需求方 2026-12-16 决定），用于在场景逻辑与正式瓦片定稿前用草稿瓦片与原型合成器让老板逐张确认小镇形态、配色、昼夜四季、对话框与窄窗效果，并把后续里程碑概念草图一并确认。
 scope:
@@ -19,12 +19,13 @@ scope:
     - testdata/design/tokens.json 的 pixel.scene 新增 grass、roof 两组三阶色值（遵守 SCENE_COLOR_LIMIT 32，先在余量内）；scripts/pixel-tokens.mts 与 scripts/pixel-atlas.mts 校验常量同步；assets/pixel/generated/atlas.bin、atlas.png、frames.json 经 --write 重生成。
     - android/core 的 DesignTokens.kt 镜像常量与 DesignTokensTest.kt 校验同步（只同步色值镜像，android/app 不改）。
     - testdata/pixel-office/prototype 的 8 份样例（8 个 sample JSON）与 16 张 dark/light PNG（town-day/dusk/night、town-seasons、building-dialog-open/closed、building-narrow-1024、concept-later）；scripts/pixel-prototype.mts 的 SAMPLE_FILES 与 scripts/pixel-prototype.test.mts 同步；样例与脚本不读取 scene-spec 布局规则。
-    - docs/pixel-office-design.md 新增「效果图评审记录」小节、修订 13 与 16 张图的逐张评审要点/结论表（初版「待需求方评审」）；评审通过后补记通过结论与日期及里程碑 note。
     - Test/验证：node scripts/pixel-tokens.mts、node scripts/pixel-atlas.mts、node scripts/pixel-prototype.mts、scripts/*.test.mts、android/gradlew -p android/core test、完整回归命令（497 字节）与范围/红线/守卫门。
+    - docs/pixel-office-design.md 新增「效果图评审记录」小节、修订 12 与 16 张图的逐张评审要点/结论表（初版「待需求方评审」）；评审通过后补记通过结论与日期及里程碑 note。
+    - src/main/scene/tokens.ts 同步解析新增的 grass/roof 两个材质（其余 src/main/scene 文件与 scene-spec/golden/fixtures 零改动）；scripts/pixel-tokens.test.mts、scripts/pixel-atlas.test.mts、src/main/scene/tokens.test.ts、src/main/scene/atlas.test.ts 同步新材质/新槽位/新瓦片常量，palette 新槽位追加在末尾不改变既有槽位字符与索引。
   out:
-    - 不改 testdata/pixel-office/scene-spec.json、fixtures、fixtures-manifest.json、expected golden（留给 pixel-town-scene-spec）；不改 src/main/scene 与 src/renderer（草稿瓦片不被渲染层引用、不改界面、不新增界面文案与 MUST）。
     - 不做完整小镇实景渲染、DOM 街区与建筑列表、真实瓦片定稿、对话框快捷键/交互实现、建筑内部信息实现、昼夜与四季运行时逻辑、玩家化身/村民踱步/公告栏/日历/农场/成长；不做 Android 界面实现，只同步 DesignTokens 色值镜像。
     - 不改 src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、assets/pixel/fonts、assets/pixel/fonts.json、assets/pixel/character.json、assets/pixel/icons.json、android/app；不新增 DS-Bot 端点、不改依赖、不碰 main/tag/发版。
+    - 不改 testdata/pixel-office/scene-spec.json、fixtures、fixtures-manifest.json、expected golden（留给 pixel-town-scene-spec）；不改 src/main/scene（仅允许 tokens.ts 同步新材质解析）与 src/renderer（草稿瓦片不被渲染层引用、不改界面、不新增界面文案与 MUST）。
 unchanged_behavior:
   - 既有 11 种瓦片与既有原型样例/PNG、既有导出产物格式与帧清单结构保持；草稿瓦片不进入渲染层或既有界面；既有像素令牌校验、图集校验、原型校验、i18n/可达性扫描与完整回归保持通过。
   - 既有 pixel-office 规格与 Android 行为不变；DesignTokens 既有常量值不变，只新增 grass/roof 镜像与对应测试断言；android/core 其余测试与 android/app 不改；公开文档只追加评审记录与修订行，不改既有章节与修订。
