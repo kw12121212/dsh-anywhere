@@ -1,6 +1,6 @@
 {
   "schema": "dsh-pixel-atlas/v1",
-  "definitionVersion": "sha256:5ebc9d4d747380bd1fba009ecb41e252991c929d65a941e7e6b9a6c131e4411f",
+  "definitionVersion": "sha256:f37cb6855debb83009d121742731549997a9592842ebb94ad00d4fe697aadfd3",
   "canvas": {
     "width": 128,
     "height": 120
@@ -2539,8 +2539,8 @@
     }
   },
   "checksums": {
-    "atlas.bin": "sha256:8ccb8d79825b74d4a96885d2dff7069213927c0e9df562cca4e406a9305f5070",
-    "atlas.png": "sha256:fe93bde5fb54ebedadbbec55c3196b62d4b5bac27f4047a714be0787704da209"
+    "atlas.bin": "sha256:2fd32e0ca56a13e3245a7a57c1bf8bb0d5e98b49601d59a04dbe4475bef73655",
+    "atlas.png": "sha256:c33b0640a5415098f4ea5b7e29ca95c065eb85aa0748351734cdf2d1ec722f73"
   },
   "checksumBasis": {
     "atlas.bin": "file-bytes",

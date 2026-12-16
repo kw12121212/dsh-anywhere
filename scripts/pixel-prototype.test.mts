@@ -173,8 +173,15 @@ describe('小镇效果图样例（pixel-town-mockup-review）', () => {
     expect(day.rows[alertRows[0]! + 1]!.includes('RRRR')).toBe(true)
   })
 
-  it('四季样例四格坐标相同，每格用自己的草地与树冠季节变体', () => {
+  it('四季样例四格坐标相同，每格用自己的草地与树冠季节变体，建筑格始终映射到建筑瓦片', () => {
     const sample = loadSample('town-seasons-sample.json')
+    const tileOf = (col: number, row: number): string => sample.legend[sample.rows[row]![col]!] ?? ''
+    const legendTiles = Object.values(sample.legend)
+    // 四季草地与树冠 8 片变体齐全。
+    for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+      expect(legendTiles, season).toContain(`town-grass-${season}`)
+      expect(legendTiles, season).toContain(`town-leaves-${season}`)
+    }
     for (const season of ['spring', 'summer', 'autumn', 'winter']) {
       const grassChar = Object.entries(sample.legend).find(([, tile]) => tile === `town-grass-${season}`)?.[0]
       const leavesChar = Object.entries(sample.legend).find(([, tile]) => tile === `town-leaves-${season}`)?.[0]
@@ -187,6 +194,26 @@ describe('小镇效果图样例（pixel-town-mockup-review）', () => {
     expect(sample.canvas).toEqual({ width: 48 * 16, height: 28 * 16 })
     expect(sample.rows[12]).toBe(' '.repeat(48))
     expect(sample.rows[13]).toBe(' '.repeat(48))
+    // 建筑瓦片不随季节变：四格里的屋顶、外墙、招牌、暗窗、门都映射到同一个建筑瓦片。
+    const seasonalTiles = new Set(legendTiles.filter((tile) => tile.startsWith('town-grass-') || tile.startsWith('town-leaves-')))
+    const building = [
+      ['town-roof', [[3, 2], [4, 2], [5, 2], [6, 2]]],
+      ['town-wall', [[3, 3], [6, 3], [3, 4], [5, 4], [6, 4]]],
+      ['town-sign', [[4, 3]]],
+      ['town-window-dark', [[5, 3]]],
+      ['town-door', [[4, 4]]],
+    ] as const
+    for (const [c0, r0] of [[0, 0], [25, 0], [0, 14], [25, 14]]) {
+      for (const [tile, cells] of building) {
+        for (const [dx, dy] of cells) {
+          expect(tileOf(c0 + dx, r0 + dy), `${tile} @(${c0 + dx},${r0 + dy})`).toBe(tile)
+        }
+      }
+      // 建筑格用到的字符不得同时是某个季节草地/树冠的键：树冠键与建筑键冲突时房子会被画成树。
+      for (const [dx, dy] of [[3, 2], [4, 2], [5, 2], [6, 2], [3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [4, 4], [5, 4], [6, 4]]) {
+        expect(seasonalTiles.has(tileOf(c0 + dx, r0 + dy)), `建筑格 (${c0 + dx},${r0 + dy}) 不得是季节草地/树冠`).toBe(false)
+      }
+    }
   })
 
   it('对话框展开与收起是同一间建筑：展开盖住第三排工位、门与立式白板，收起后全部露出', () => {
