@@ -28,6 +28,8 @@ function validTokens(): Record<string, unknown> {
         door: { light: '#7fa3b5', base: '#5b8296', dark: '#3e5f71' },
         corridor: { light: '#bcbfc6', base: '#9a9ea7', dark: '#767a84' },
         furniture: { light: '#c98f6b', base: '#a66b48', dark: '#7b4c32' },
+        grass: { light: '#a8d45e', base: '#74b23e', dark: '#4e8a2c' },
+        roof: { light: '#d9805c', base: '#b65a3b', dark: '#85402a' },
         outline: { ink: '#26262e' }
       },
       character: {
@@ -82,6 +84,21 @@ describe('validatePixelTokens', () => {
     expect(validatePixelTokens(tokens)).toEqual([])
   })
 
+  it('仓库根 pixel.scene 含 grass 与 roof 两组三阶，场景色板去重后为 22 色、仍在 32 色上限内', () => {
+    const tokens = JSON.parse(readFileSync(join(repoRoot, 'testdata', 'design', 'tokens.json'), 'utf8'))
+    const scene = tokens.pixel.scene as Record<string, Record<string, string>>
+    expect(Object.keys(scene.grass!).sort()).toEqual(['base', 'dark', 'light'])
+    expect(Object.keys(scene.roof!).sort()).toEqual(['base', 'dark', 'light'])
+    const distinct = new Set(collectSceneColors(tokens.pixel))
+    expect(distinct.size).toBe(22)
+    expect(distinct.size).toBeLessThanOrEqual(SCENE_COLOR_LIMIT)
+    // 新增两组色值不得与既有场景色重复，否则白占去重预算。
+    const withoutNew = collectSceneColors({ ...tokens.pixel, scene: { ...scene, grass: undefined, roof: undefined } })
+    expect(withoutNew).toHaveLength(16)
+    expect(new Set(withoutNew).size).toBe(16)
+    expect(withoutNew.some((color) => [...Object.values(scene.grass!), ...Object.values(scene.roof!)].includes(color))).toBe(false)
+  })
+
   it('结构完整且同源时无违例', () => {
     expect(validatePixelTokens(validTokens())).toEqual([])
   })
@@ -106,6 +123,16 @@ describe('validatePixelTokens', () => {
       delete t.pixel.scene.floor.dark
     })
     expect(validatePixelTokens(missingShade)).toContain('pixel.scene.floor.dark 缺失或不是字符串')
+
+    const missingGrass = tokensWith((t) => {
+      delete t.pixel.scene.grass
+    })
+    expect(validatePixelTokens(missingGrass)).toContain('pixel.scene.grass 缺失或不是对象')
+
+    const missingRoofShade = tokensWith((t) => {
+      delete t.pixel.scene.roof.dark
+    })
+    expect(validatePixelTokens(missingRoofShade)).toContain('pixel.scene.roof.dark 缺失或不是字符串')
 
     const missingOutline = tokensWith((t) => {
       delete t.pixel.scene.outline

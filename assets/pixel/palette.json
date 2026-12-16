@@ -35,6 +35,12 @@
     { "char": "s", "name": "skinShade", "reserved": "skin.shade" },
     { "char": "t", "name": "main", "reserved": "main.base" },
     { "char": "u", "name": "mainShade", "reserved": "main.shade" },
-    { "char": "v", "name": "mainLight", "reserved": "main.light" }
+    { "char": "v", "name": "mainLight", "reserved": "main.light" },
+    { "char": "w", "name": "grass.light", "token": "pixel.scene.grass.light" },
+    { "char": "x", "name": "grass.base", "token": "pixel.scene.grass.base" },
+    { "char": "y", "name": "grass.dark", "token": "pixel.scene.grass.dark" },
+    { "char": "z", "name": "roof.light", "token": "pixel.scene.roof.light" },
+    { "char": "A", "name": "roof.base", "token": "pixel.scene.roof.base" },
+    { "char": "B", "name": "roof.dark", "token": "pixel.scene.roof.dark" }
   ]
 }

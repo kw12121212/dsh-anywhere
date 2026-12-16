@@ -158,6 +158,8 @@ class DesignTokensTest {
         assertEquals(PixelTokens.DOOR, ramp(scene.obj("door")))
         assertEquals(PixelTokens.CORRIDOR, ramp(scene.obj("corridor")))
         assertEquals(PixelTokens.FURNITURE, ramp(scene.obj("furniture")))
+        assertEquals(PixelTokens.GRASS, ramp(scene.obj("grass")))
+        assertEquals(PixelTokens.ROOF, ramp(scene.obj("roof")))
         assertEquals(PixelTokens.OUTLINE_INK, scene.obj("outline").str("ink"))
 
         val character = pixel.obj("character")
@@ -185,5 +187,7 @@ class DesignTokensTest {
         }
         collect(scene)
         assertTrue(colors.distinct().size <= PixelTokens.SCENE_COLOR_LIMIT)
+        // pixel-town-mockup-review 新增 grass/roof 两组后场景色板去重为 22 色，余量留给正式小镇瓦片。
+        assertEquals(22, colors.distinct().size)
     }
 }

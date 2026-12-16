@@ -311,6 +311,538 @@
       ],
       "width": 16,
       "height": 16
+    },
+    {
+      "id": "town-grass",
+      "name": "草地",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "xxxxxxxxxxxxxxxx",
+        "xxxwxxxxxxxxxxxx",
+        "xxxxxxxwxxxxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "xyxxxxxxxxxxyxxx",
+        "xxxxxxxxxxxxxxxx",
+        "xxxxxxxwxxxxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "wxxxxxxxxxxxxxxx",
+        "xxxxyxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "xxxxxxxxwxxxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "xxyxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxyxx",
+        "xxxxxxxxxxxxxxxx"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-path",
+      "name": "土路",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "2222222222222222",
+        "2221222222223222",
+        "2222222222222222",
+        "2222223222222222",
+        "2222222222212222",
+        "3222222222222222",
+        "2222222222222222",
+        "2222122222222222",
+        "2222222222232222",
+        "2222222222222222",
+        "2212222222222222",
+        "2222222222222222",
+        "2222222222222222",
+        "2223222222222222",
+        "2222222222221222",
+        "2222222222222222"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-plaza",
+      "name": "广场地砖",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "cccccccccccccccc",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "cccccccccccccccc",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb",
+        "abbbbbbbabbbbbbb"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-tree",
+      "name": "树",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "xxxxxxggggxxxxxx",
+        "xxxwggwwwxggxxxx",
+        "xxxxgwwxxxxgxxxx",
+        "xxxgwwxxxxxxgxxx",
+        "xyxgwxxxxxxxgxxx",
+        "xxxgxxxxxxxxgxxx",
+        "xxxgxxxxxxxygxxx",
+        "xxxgxxxxxxyygxxx",
+        "wxxxgxxxxyygxxxx",
+        "xxxxggxxyyggxxxx",
+        "xxxxxxggggxxxxxx",
+        "xxxxxxgefgxxxxxx",
+        "xxxxxxgefgxxxxxx",
+        "xxyxxxgefgxxxxxx",
+        "xxxxxxgefgxxxyxx",
+        "xxxxxxgefgxxxxxx"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-roof",
+      "name": "屋顶",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "zzzzzzzBzzzzzzzB",
+        "AAAAAAABAAAAAAAB",
+        "AAAAAAABAAAAAAAB",
+        "BBBBBBBBBBBBBBBB",
+        "zzzBzzzzzzzBzzzz",
+        "AAABAAAAAAABAAAA",
+        "AAABAAAAAAABAAAA",
+        "BBBBBBBBBBBBBBBB",
+        "zzzzzzzBzzzzzzzB",
+        "AAAAAAABAAAAAAAB",
+        "AAAAAAABAAAAAAAB",
+        "BBBBBBBBBBBBBBBB",
+        "zzzBzzzzzzzBzzzz",
+        "AAABAAAAAAABAAAA",
+        "AAABAAAAAAABAAAA",
+        "BBBBBBBBBBBBBBBB"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-wall",
+      "name": "外墙",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "4444444444444444",
+        "5555555555555555",
+        "5545555555555555",
+        "5555555555555555",
+        "5555555555554555",
+        "5555555555555555",
+        "5555555555555555",
+        "5555554555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "5545555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555455555",
+        "5555555555555555",
+        "6666666666666666"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-door",
+      "name": "建筑门",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "5555gggggggg5555",
+        "5555g788899g5555",
+        "5555g788899g5555",
+        "5555g788899g5555",
+        "5555g788899g5555",
+        "5555g788899g5555",
+        "5555g788899g5555",
+        "5555g788j99g5555",
+        "5555g788899g5555",
+        "5555g788899g5555",
+        "5555g788899g5555",
+        "5555g788899g5555",
+        "5555g999999g5555"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-window-dark",
+      "name": "暗窗",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "5555555555555555",
+        "5555555555555555",
+        "5555gggggggg5555",
+        "5555gffffffg5555",
+        "5555gfccccfg5555",
+        "5555gfccccfg5555",
+        "5555gfbcccfg5555",
+        "5555gffffffg5555",
+        "5555gfccccfg5555",
+        "5555gfcbccfg5555",
+        "5555gfccccfg5555",
+        "5555gffffffg5555",
+        "5555gggggggg5555",
+        "5555666666665555",
+        "5555555555555555",
+        "5555555555555555"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-window-lit",
+      "name": "亮窗",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "5555555555555555",
+        "5555555555555555",
+        "5555gggggggg5555",
+        "5555gffffffg5555",
+        "5555gfjjjjfg5555",
+        "5555gfjjjjfg5555",
+        "5555gfjjjjfg5555",
+        "5555gffffffg5555",
+        "5555gfmmmmfg5555",
+        "5555gfmmmmfg5555",
+        "5555gfmmmmfg5555",
+        "5555gffffffg5555",
+        "5555gggggggg5555",
+        "5555666666665555",
+        "5555555555555555",
+        "5555555555555555"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-sign",
+      "name": "招牌",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "5555555555555555",
+        "55gggggggggggg55",
+        "55gddddddddddg55",
+        "55gdgggdggggdg55",
+        "55gddddddddddg55",
+        "55gdgggggddddg55",
+        "55geeeeeeeeeeg55",
+        "55gggggggggggg55",
+        "5555555555555555",
+        "5555555555555555",
+        "5555666666665555",
+        "5555555555555555",
+        "5555555555555555"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-alert",
+      "name": "提醒标记",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "xxxxxxggggxxxxxx",
+        "xxxwxgnnnngxxxxx",
+        "xxxxxgnnnngxxxxx",
+        "xxxxxgnnnngxxxxx",
+        "xyxxxgnnnngxyxxx",
+        "xxxxxgnnnngxxxxx",
+        "xxxxxgnnnngxxxxx",
+        "xxxxxgnnnngxxxxx",
+        "wxxxxgnnnngxxxxx",
+        "xxxxyxggggxxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "xxxxxxggggxxxxxx",
+        "xxxxxgnnnngxxxxx",
+        "xxyxxgnnnngxxxxx",
+        "xxxxxxggggxxxyxx",
+        "xxxxxxxxxxxxxxxx"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-grass-spring",
+      "name": "春季草地",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "wwwwwwwwwwwwwwww",
+        "wwwwwwwxwwwwwwww",
+        "w4wwwwwwwwwwwwww",
+        "wwwwwwwwwwwxwwww",
+        "wwwxwwwwwwwwww4w",
+        "wwwwwwwwwwwwwwww",
+        "wwxwwwwwwwwwwwww",
+        "wwwwwwww4wwwwwww",
+        "wwwwwwwwwwwwwxww",
+        "wwwwwwwwwwwwwwww",
+        "w4wwwwwwwwwwwwww",
+        "wwwwwwwxwwwwwwww",
+        "wwwwwwwwwwwwwwww",
+        "wwwxwwwwwwwwwwww",
+        "wwwwwwww4wwwwwxw",
+        "wwwwwwwwwwwwwwww"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-grass-summer",
+      "name": "夏季草地",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "xxxxxxxxxxxxxxxx",
+        "xxyxxxxxxxxxxxxx",
+        "xxxxxxxxwxxxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "xxxxxxxyxxxxxxxx",
+        "xyxxxxxxxxxxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "xxxwxxxxxxxxxxxx",
+        "xxxxxxxxxyxxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "xxxxxxwxxxxxxxxx",
+        "xxxxxxxxxxyxxxxx",
+        "xxxxxxxxxxxxxxxx",
+        "wxxxxxxxxxxxxxxx",
+        "xxxxxxyxxxxxxxxx",
+        "xxxxxxxxxxxxxxxx"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-grass-autumn",
+      "name": "秋季草地",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "2222222222222222",
+        "2223222222222222",
+        "222222222222d222",
+        "2222222222222222",
+        "2e22222223222222",
+        "2222222222222222",
+        "2222222222222222",
+        "2222d22222222222",
+        "3222222222222222",
+        "222222222e222222",
+        "2222222222222222",
+        "2232222222222d22",
+        "2222222222222222",
+        "2222222322222222",
+        "2222222222222222",
+        "2222222223222222"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-grass-winter",
+      "name": "冬季草地",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "4444444444444444",
+        "4444445444444444",
+        "444444444444y444",
+        "4445444444444444",
+        "4444444444444444",
+        "4444444544444444",
+        "4y44444444444444",
+        "4444444444445444",
+        "4444444444444444",
+        "4445444444444444",
+        "4444444444444444",
+        "44444444y4444444",
+        "4444444444444444",
+        "5444444444444444",
+        "4444444544444444",
+        "4444444444444444"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-leaves-spring",
+      "name": "春季树冠",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "wwwwwwggggwwwwww",
+        "wwwwgg444wggwwww",
+        "w4wwg44wwwwgwwww",
+        "wwwg44wwwwwwgwww",
+        "wwwg4wwwwwwwgw4w",
+        "wwwgwwwwwwwwgwww",
+        "wwxgwwwwwwwxgwww",
+        "wwwgwwwwwwxxgwww",
+        "wwwwgwwwwxxgwxww",
+        "wwwwggwwxxggwwww",
+        "w4wwwwggggwwwwww",
+        "wwwwwwgefgwwwwww",
+        "wwwwwwgefgwwwwww",
+        "wwwxwwgefgwwwwww",
+        "wwwwwwgefgwwwwxw",
+        "wwwwwwgefgwwwwww"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-leaves-summer",
+      "name": "夏季树冠",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "xxxxxxggggxxxxxx",
+        "xxyxggwwwxggxxxx",
+        "xxxxgwwxxxxgxxxx",
+        "xxxgwwxxxxxxgxxx",
+        "xxxgwxxxxxxxgxxx",
+        "xyxgxxxxxxxxgxxx",
+        "xxxgxxxxxxxygxxx",
+        "xxxgxxxxxxyygxxx",
+        "xxxxgxxxxyygxxxx",
+        "xxxxggxxyyggxxxx",
+        "xxxxxxggggxxxxxx",
+        "xxxxxxgefgyxxxxx",
+        "xxxxxxgefgxxxxxx",
+        "wxxxxxgefgxxxxxx",
+        "xxxxxxgefgxxxxxx",
+        "xxxxxxgefgxxxxxx"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-leaves-autumn",
+      "name": "秋季树冠",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "222222gggg222222",
+        "2223ggjjjdgg2222",
+        "2222gjjddddgd222",
+        "222gjjddddddg222",
+        "2e2gjdddddddg222",
+        "222gddddddddg222",
+        "222gdddddddeg222",
+        "222gddddddeeg222",
+        "3222gddddeeg2222",
+        "2222ggddeegg2222",
+        "222222gggg222222",
+        "223222gefg222d22",
+        "222222gefg222222",
+        "222222gefg222222",
+        "222222gefg222222",
+        "222222gefg222222"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-leaves-winter",
+      "name": "冬季树冠",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "444444gggg444444",
+        "4444gg4445gg4444",
+        "4444g445555gy444",
+        "444g44555555g444",
+        "444g45555555g444",
+        "444g55555555g444",
+        "4y4g55555556g444",
+        "444g55555566g444",
+        "4444g555566g4444",
+        "4445gg5566gg4444",
+        "444444gggg444444",
+        "444444gefg444444",
+        "444444gefg444444",
+        "544444gefg444444",
+        "444444gefg444444",
+        "444444gefg444444"
+      ],
+      "width": 16,
+      "height": 16
     }
   ]
 }

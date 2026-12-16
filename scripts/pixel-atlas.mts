@@ -24,12 +24,37 @@ export const ICON_SIZE = 16
 export const BADGE_SIZE = 8
 export const BUBBLE_HEIGHT = 16
 export const EXPECTED_FRAME_COUNT = 26
-export const EXPECTED_TILE_COUNT = 11
+/** 11 个正式瓦片 + pixel-town-mockup-review 的 19 个草稿小镇瓦片（只供原型效果图，渲染层不引用）。 */
+export const EXPECTED_TILE_COUNT = 30
 export const EXPECTED_STATUS_ICON_COUNT = 7
 /** 设计要求的 7 个状态：状态图标与状态到动作的映射都必须覆盖全部。 */
 export const STATUS_STATES = ['idle', 'working', 'waiting', 'paused', 'error', 'offline', 'done'] as const
-/** 设计要求的 11 个瓦片标识：数量对不代表集合对。 */
-export const REQUIRED_TILE_IDS = ['floor', 'wall', 'door', 'corridor', 'desk', 'monitor', 'whiteboard', 'sticky-wall', 'goal-bar', 'sofa', 'plant'] as const
+/** 设计要求的 11 个正式瓦片标识：数量对不代表集合对。 */
+export const INTERIOR_TILE_IDS = ['floor', 'wall', 'door', 'corridor', 'desk', 'monitor', 'whiteboard', 'sticky-wall', 'goal-bar', 'sofa', 'plant'] as const
+/** 草稿小镇瓦片（pixel-town-mockup-review）：户外 11 片 + 四季草地与树冠 8 片，只供原型效果图。 */
+export const DRAFT_TOWN_TILE_IDS = [
+  'town-grass',
+  'town-path',
+  'town-plaza',
+  'town-tree',
+  'town-roof',
+  'town-wall',
+  'town-door',
+  'town-window-dark',
+  'town-window-lit',
+  'town-sign',
+  'town-alert',
+  'town-grass-spring',
+  'town-grass-summer',
+  'town-grass-autumn',
+  'town-grass-winter',
+  'town-leaves-spring',
+  'town-leaves-summer',
+  'town-leaves-autumn',
+  'town-leaves-winter',
+] as const
+/** 设计要求的全部瓦片标识：数量对不代表集合对。 */
+export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...DRAFT_TOWN_TILE_IDS] as const
 /** 违规列表的展示上限：超出时补一条「另有 N 处同类违例未列出」，不静默截断。 */
 const VIOLATION_DISPLAY_LIMIT = 20
 

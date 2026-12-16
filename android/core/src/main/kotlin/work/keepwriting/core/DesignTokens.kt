@@ -195,6 +195,9 @@ object PixelTokens {
     val DOOR = Ramp("#7fa3b5", "#5b8296", "#3e5f71")
     val CORRIDOR = Ramp("#8f98a8", "#6f7889", "#535b6a")
     val FURNITURE = Ramp("#c98f6b", "#a66b48", "#7b4c32")
+    /** 小镇草稿瓦片的草地与屋顶色（pixel-town-mockup-review）；Android 界面暂不引用。 */
+    val GRASS = Ramp("#a8d45e", "#74b23e", "#4e8a2c")
+    val ROOF = Ramp("#d9805c", "#b65a3b", "#85402a")
     const val OUTLINE_INK = "#26262e"
 
     val SKIN = SkinTones("#f1c9a5", "#b8825a")

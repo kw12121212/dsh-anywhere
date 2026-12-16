@@ -24,6 +24,9 @@ export interface PixelTokens {
     readonly door: SceneMaterialTokens
     readonly corridor: SceneMaterialTokens
     readonly furniture: SceneMaterialTokens
+    /** 小镇草稿瓦片的草地与屋顶色（pixel-town-mockup-review）；渲染层暂不引用。 */
+    readonly grass: SceneMaterialTokens
+    readonly roof: SceneMaterialTokens
     readonly outline: { readonly ink: HexColor }
   }
   readonly character: {
@@ -105,6 +108,8 @@ export function parsePixelTokens(raw: unknown): PixelTokens {
       door: material(scene.door, 'pixel.scene.door'),
       corridor: material(scene.corridor, 'pixel.scene.corridor'),
       furniture: material(scene.furniture, 'pixel.scene.furniture'),
+      grass: material(scene.grass, 'pixel.scene.grass'),
+      roof: material(scene.roof, 'pixel.scene.roof'),
       outline: { ink: hex(group(scene.outline, 'pixel.scene.outline'), 'ink', 'pixel.scene.outline') }
     },
     character: {
