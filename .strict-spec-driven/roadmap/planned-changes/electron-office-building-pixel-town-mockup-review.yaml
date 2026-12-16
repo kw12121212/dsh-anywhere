@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-mockup-review
+  milestone: electron-office-building
+status: planned
+summary: 效果图评审闸门：在场景规格重冻 golden 与瓦片定稿之前，用草稿瓦片经原型合成器出一组小镇效果图（全景昼夜与四季、建筑内部对话框展开与收起、1024 窄窗、后续里程碑概念草图），需求方逐张评审签字后里程碑其余变更才开工
+details: 目的：小镇改造会重冻全部 10 份 golden 并大量新增瓦片，画面方向一旦在实现后才被否，返工覆盖场景规格、图集、渲染与 Android 对齐。本变更把人工评审前移到任何场景逻辑与正式瓦片落地之前，是整条像素小镇路线唯一的效果图评审闸门（2026-12-16 需求方决定只在本里程碑做一次）。现状：scripts/pixel-prototype.mts 只做贴图合成，按手工摆放的样例（testdata/pixel-office/prototype/*-sample.json，SAMPLE_FILES 现为 floor 与 room 两份）把入库图集合成为静态 PNG，每张按主题变体输出 <样例 id>-<变体>.png，颜色只允许帧清单调色板、ramps 与样例声明的主题令牌色；它不实现布局与寻路，因此效果图可以在场景规格修订之前摆出。做法：① 草稿瓦片：在 assets/pixel/ 新增出效果图所需的最少户外瓦片草稿（草地、土路、广场地砖、树、建筑屋顶、墙、门、窗户暗与亮、招牌底板、「!」标记）及四季草地与树叶变体草稿，经 node scripts/pixel-atlas.mts --write 生成入库产物；新色值进 testdata/design/tokens.json 的 pixel 段并同步 android/core 的 DesignTokens.kt 镜像，用量遵守 intake palette-cap（先在 32 色余量内）。② 效果图样例：新增 town-day、town-dusk、town-night（同一小镇全景三档昼夜：广场开放工位区含 Agent 小人、两个分组街区共 5 栋建筑，一栋亮「!」、一栋窗户亮灯，村民只带状态图标、不显示进度）、town-seasons（同一角落春夏秋冬四格）、building-dialog-open 与 building-dialog-closed（建筑内部占满主区域，对话框带村民头像位，白板任务卡、便签墙待办、目标条进度与显示器工具用示意块表达）、building-narrow-1024（1024 宽窗口下的建筑内部与浮层）、concept-later（后续里程碑概念草图：化身走在道路上、广场公告栏与日历牌、农场一角的作物生长阶段、日报浮层，未有瓦片的部分用主题令牌色示意块并在评审记录里标注为示意）；摆放坐标按 intake town-layout 的拍板结论手工给出；SAMPLE_FILES 与 scripts/pixel-prototype.test.mts 同步，node scripts/pixel-prototype.mts --write 生成并入库全部 PNG。③ 评审：把每张图、评审要点与结论写进 docs/pixel-office-design.md 新增的「效果图评审记录」小节；评审要点：整体风格与色调、广场与街区建筑排布、招牌中英文可读性、「!」与亮窗的辨识度（形状加颜色，不只靠颜色）、对话框对白板与目标条的遮挡、1024 窄窗、三档昼夜与四季、深浅主题下 HUD 示意块的协调。需求方逐张给出通过或修改意见；修改意见在本变更内改图并重新提交评审，直到全部通过；评审若改变布局或配色结论，经 roadmap-generate 更新本里程碑对应 intake 的推荐与 notes，再进入 pixel-town-scene-spec。评审结论以带日期的里程碑 note 记录，实现者不得代替需求方签字，tasks 的评审任务在拿到需求方答复前保持未完成。不做：不改 testdata/pixel-office/scene-spec.json 与 golden，不改渲染层与界面，不新增 MUST；草稿瓦片只供效果图使用，渲染层不引用。验收：node scripts/pixel-atlas.mts、node scripts/pixel-tokens.mts、node scripts/pixel-prototype.mts 通过；android/gradlew -p android/core test 通过（色值镜像）；评审记录里每张图都有需求方「通过」结论与日期；完整回归 EXIT=0。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：不新增界面文案；招牌与浮层示意的中英文长度在评审要点中一并检查。Android：只同步色值镜像，不涉及界面，proposal 无需登记能力缺口。
+depends_on: []

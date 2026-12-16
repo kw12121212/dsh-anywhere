@@ -53,4 +53,5 @@ notes:
   - 2026-12-16 需求方拍板农场映射为「任务即作物」：任务卡的状态决定作物形态，群目标为果树，玩家不能催熟
   - 2026-12-16 需求方「全部接受」本里程碑全部待拍板 intake 的推荐方案
   - 2026-12-16 strict-roadmap-review：作物模型落到 src/renderer/pixel/farm-crops.ts，夹具校验并入 scripts/pixel-scene.mts；已收获标记的淘汰规则写成确定的 30 天
+  - 2026-12-16 需求方决定效果图评审只在 electron-office-building 做一次（pixel-town-mockup-review）：本里程碑的画面方向以该评审通过的概念草图（concept-later）为准，不再单设评审；实现明显偏离概念草图时先回到需求方确认
 details: 农场的循环：Bot 接到任务即播种，工作推进作物长大，等你验收时结穗并在头顶出「?」（与公告栏的委托呼应），完成后成熟，玩家走过去收获放进出货箱，第二天的小镇日报（pixel-town-growth）结算昨日收成。实施顺序：pixel-town-crop-model（纯逻辑与夹具）→ pixel-town-farm-map（地图、瓦片、渲染与等价入口）→ pixel-town-harvest（收获、出货箱与本机标记）。作物与任务的对应只读 rooms[].tasks 与 rooms[].goal，这两个字段已在 scene-read-fields 登记。

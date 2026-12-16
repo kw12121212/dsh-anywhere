@@ -59,4 +59,5 @@ notes:
   - 2026-12-16 需求方拍板成长系统为「本机推算」：经验、产出与解锁全部从真实历史确定性推算，换机或重装可重算，不能刷；推翻 2026-12-14「不做元层」的结论，仍不做连续打卡与排行榜
   - 2026-12-16 需求方「全部接受」本里程碑全部待拍板 intake 的推荐方案
   - 2026-12-16 strict-roadmap-review：核实 usage 在像素页白名单且 rows 含全部历史，账本改在渲染侧推算并存 localStorage，避免新增 IPC 与改动封闭 19 键 preload；往来日口径写明；账本新增跨端夹具；去掉与「只会少不会多」冲突的「保留已解锁装饰」做法；日报回看只含可重算的两栏
+  - 2026-12-16 需求方决定效果图评审只在 electron-office-building 做一次（pixel-town-mockup-review）：本里程碑的画面方向以该评审通过的概念草图（concept-later）为准，不再单设评审；实现明显偏离概念草图时先回到需求方确认
 details: 成长循环：Bot 完成任务 → 农场收成 → 账本记入 → 村民心数与全镇累计增长 → 解锁工位装饰与小镇发展项目 → 次日日报回顾。实施顺序：pixel-town-ledger（账本与来源）→ pixel-town-friendship（好感度）与 pixel-town-development（小镇发展）可并行 → pixel-town-daily-news（信箱与日报，汇总前三者）。账本在渲染侧推算，usage 经已在白名单的 pixel:call 读取，本机缓存存像素页 localStorage（沿用 PixelShell 的本机偏好做法），不新增 IPC 通道、不改 preload 的封闭 19 键；作物与账本的跨端夹具都并入 scripts/pixel-scene.mts，完整回归命令不变。
