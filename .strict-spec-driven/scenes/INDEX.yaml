@@ -174,6 +174,10 @@ areas:
       title: 像素场景家具层：七种装饰家具瓦片按确定性规则绘制
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-pixel-scene-furniture.yaml
+    electron-pixel-scene-hit-targets:
+      title: 像素场景可点热区：楼层进房、小人开聊天或卡片、四类对象与键盘悬停高亮
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-scene-hit-targets.yaml
   release:
     release-new-version:
       title: 发布新版本

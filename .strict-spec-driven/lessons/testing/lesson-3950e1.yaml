@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-3950e1
+  title: 一次性聚焦请求要写明何时过期，并测目标后到与组件卸载重挂两条路径
+category: testing
+status: active
+created_at: '2026-12-16T01:37:44.689Z'
+updated_at: '2026-12-16T01:37:44.689Z'
+context: 像素场景可点热区（electron-office-scene-hit-targets）：点小人热区后请求审批停靠区把焦点落到该 Bot 的首张待处理卡。
+observation: 首版只在找到卡时才在组件实例内记「已处理」：请求的 Bot 当时没有卡，用户在聊天输入框打字时卡才到达；或停靠区随房间对象面板卸载再挂载。两种情况下请求都没过期，焦点被拽回卡片。单测只测了「同一请求不重复抢」，两条路径都没测，实现评审判为阻塞。
+takeaway: 写「挂载后聚焦某元素」这类一次性请求契约时，写明请求何时过期：挂载后首次处理即消费，无论找没找到目标，并由持有请求的父组件清空。单测必须覆盖目标后到与组件卸载重挂两条路径，并断言回调对每个请求恰调用一次。
+applies_when: 设计或评审「一次性请求」类的前端契约（挂载后聚焦、滚动、打开面板等动作），或看到「同一请求只处理一次」只靠组件实例内的标记判重时。
+occurrences:
+  - origin: electron-office-scene-hit-targets
+    date: '2026-12-16'
+    evidence: 2026-12-16 实现评审第 1 轮探针：请求时无卡的 Bot 来卡后焦点从提问卡跳到它的审批卡，停靠区卸载重挂后焦点再次被抢。返工提交 29be416；ApprovalDock.test.tsx 新增「请求时目标 Bot 没有待处理卡」「请求找到卡并聚焦、消费后焦点移开」两条用例，换回旧实现即变红。

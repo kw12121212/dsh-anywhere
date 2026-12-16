@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-scene-hit-targets
   milestone: electron-office-scene-alive
-status: planned
+status: complete
 summary: 场景可点：在 Canvas 上叠可聚焦的透明 DOM 热区，点房间进房、点小人开聊天或待处理卡、点白板等开对应面板，悬停高亮与像素光标，修复楼层视图进不了房间
 details: 现状：Shell.tsx 的 canvas 没有任何点击、悬停、滚轮处理，enterFloor 定义后从未被调用，楼层视图只能从房间按返回到达且里面没法进任何房间；进房间只能靠总览列表、搜索与「需要你」等 DOM 列表；规格 pixel-office-room-objects 的原文是「房间内的像素场景提供白板、便签墙、目标条与成员名牌四类可点对象」，现实现是侧栏按钮条。本变更按镜头坐标在场景上叠一层透明 DOM 热区并随镜头与场景每帧重算位置：楼层视图里每个房间一个热区（进入房间内部）；房间内部里每个小人一个热区（打开聊天，有待处理项时打开对应卡片，对应设计文档 §6.3 点小人头顶的问号或角标弹卡片），白板、便签墙、目标条、成员名牌各一个热区（打开与现有按钮相同的面板）；悬停时在位图缓冲里给对应房间或小人画高亮框，光标切到像素指针。约束：热区可 Tab 聚焦、带可读名称与可见焦点框；总览房间列表与房间内成员列表保留，keyboard-scene-traversal-exemption 的豁免范围不扩大；拖动小人仍不改变位置（pixel-office-data-driven-walk 的 no-manual-move 场景）。验收：e2e 点热区进入房间与打开四类面板；只用键盘完成同样的导航；拖动小人后场景快照不变。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：热区的可读名称与悬停提示全部经 I18n，English 模式无未本地化中文，焦点框可见；热区数量多时 Tab 顺序按楼层、房间、小人的空间顺序稳定。新增需求先在 docs/pixel-office-must-disposition.md 落行（场景可点对象的等价入口）。
 depends_on:

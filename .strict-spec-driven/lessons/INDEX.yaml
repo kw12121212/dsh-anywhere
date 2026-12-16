@@ -500,6 +500,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-9b1ca6.yaml
+    lesson-3950e1:
+      title: 一次性聚焦请求要写明何时过期，并测目标后到与组件卸载重挂两条路径
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-3950e1.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
