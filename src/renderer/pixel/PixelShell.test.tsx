@@ -1384,6 +1384,47 @@ describe('Shell > 场景可点热区', () => {
     expect(crumbRoom(host)).toContain('平台组')
   })
 
+  it('进别的街区的建筑：热区与重绘按当前街区的那份布局副本过滤（副本只差 floorId 标签），楼里的小人照常可点', async () => {
+    // 小镇布局每个楼层键各贴一份只差 floorId 的副本；曾经误拿第一份（研发街区）去算运营街区建筑里的热区，小人被按 floorId 全过滤掉
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        layouts: new Map([
+          ['sec-a', { floorId: 'sec-a', width: 16, height: 9, rooms: [ROOM] }],
+          ['sec-b', { floorId: 'sec-b', width: 16, height: 9, rooms: [{ ...ROOM, roomId: 'room-2' }] }]
+        ]),
+        bots: [
+          {
+            botId: 'bot-bob',
+            floorId: 'sec-b',
+            cell: { x: 3, y: 2 },
+            facing: 'down',
+            status: 'idle',
+            moving: false,
+            speaking: false,
+            targetCell: null,
+            waitTicks: 0,
+            doneSeen: new Map<string, number>(),
+            homeRoomId: null,
+            currentRoomId: null,
+            memberRoomIds: []
+          }
+        ],
+        agents: []
+      }) as unknown as Scene
+    const host = mount({ team: quietTeam })
+    await flush()
+    const cell = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="room-cell"]')].find((b) => b.textContent?.includes('客服组')) as HTMLButtonElement
+    cell.click()
+    await flush()
+    await wait(60)
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('客服组')
+    expect(keys(host)).toContain('bot:bot-bob')
+    expect(lastDraw().floorId).toBe('sec-b')
+  })
+
   it('聚焦请求只消费一次（迟到的卡不抢焦点）：点没有待处理项的小人热区，请求当场被消费清空；之后它的待处理卡才到达，聊天输入框里的焦点不被拽走', async () => {
     useHitScene({ width: 16, height: 9 })
     stageSize(1280, 720)
@@ -1672,22 +1713,61 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     roleButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
     expect(events()).toEqual(['click'])
     // 悬停：进入面包屑按钮响一次；它的子树与再次进入不重播
+    // 【适配理由】真实的指针移动是 pointerover 之后紧跟同坐标的 pointermove（悬停音只认这种），用例按真实事件序列派发
+    let spot = 100
+    const hover = (el: Element | null): void => {
+      if (el === null) return
+      spot += 1
+      const init = { clientX: spot, clientY: 10, bubbles: true }
+      el.dispatchEvent(new MouseEvent('pointerover', init))
+      el.dispatchEvent(new MouseEvent('pointermove', init))
+    }
     soundLog.notes.length = 0
-    crumb.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    hover(crumb)
     expect(events()).toEqual(['hover'])
-    crumb.firstElementChild?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
-    crumb.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    hover(crumb.firstElementChild)
+    hover(crumb)
     expect(events()).toEqual(['hover'])
     // 换一个控件响；在它的图标子元素上移动不重播
-    mute.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    hover(mute)
     expect(events()).toEqual(['hover', 'hover'])
-    mute.firstElementChild?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    hover(mute.firstElementChild)
     expect(events()).toEqual(['hover', 'hover'])
     // 移到非交互区清空记录：之后回到同一控件才算新的一次进入
-    byId(host, 'overview').dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    hover(byId(host, 'overview'))
     expect(events()).toEqual(['hover', 'hover'])
-    mute.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    hover(mute)
     expect(events()).toEqual(['hover', 'hover', 'hover'])
+  })
+
+  it('悬停音只认真正的移动：版面在静止的指针下方变化时浏览器只补发同坐标的 pointerover（小镇全景首帧后建筑热区出现在指针下、列表重排），不响；真实移动是 pointerover 之后紧跟同坐标的 pointermove，才响', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const shell = host.querySelector('.pixel-shell') as HTMLElement
+    const mute = byId(host, 'sound-mute-btn')
+    const search = byId(host, 'open-search')
+    const at = (el: HTMLElement, type: string, x: number, y: number): void => {
+      el.dispatchEvent(new MouseEvent(type, { clientX: x, clientY: y, bubbles: true }))
+    }
+    soundLog.notes.length = 0
+    // 指针停在画布上，全景首帧后建筑热区出现在它下方：浏览器补发 pointerover（坐标不变、没有 pointermove）——不是悬停
+    at(shell, 'pointermove', 500, 279)
+    at(mute, 'pointerover', 500, 279)
+    expect(events()).toEqual([])
+    // 真的移过去：pointerover 之后紧跟同坐标的 pointermove → 响一次
+    at(mute, 'pointerover', 20, 20)
+    at(mute, 'pointermove', 20, 20)
+    expect(events()).toEqual(['hover'])
+    // 在同一按钮内再移动、再次进入：不重播
+    at(mute.firstElementChild as HTMLElement, 'pointerover', 25, 25)
+    at(mute, 'pointermove', 25, 25)
+    expect(events()).toEqual(['hover'])
+    // 指针又静止，版面变化补发的 pointerover 落到搜索按钮上：不响；真的移过去才响
+    at(search, 'pointerover', 25, 25)
+    expect(events()).toEqual(['hover'])
+    at(search, 'pointerover', 600, 20)
+    at(search, 'pointermove', 600, 20)
+    expect(events()).toEqual(['hover', 'hover'])
   })
 
   it('聊天发送失败播 error：ChatPanel 经 onSendFailure 通知外壳；失败后的手动重试成功不再响', async () => {

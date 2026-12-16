@@ -17,10 +17,10 @@ const BACKGROUND = { r: 6, g: 7, b: 15 }
 /** 平台组与客服组在小镇里的包围盒。 */
 const ROOM1 = { x: 6, y: 0, width: 7, height: 8 }
 const ROOM2 = { x: 14, y: 0, width: 7, height: 8 }
-/** 小甲的家：平台组工位 (8,2)；被委派后的第一拍 (9,2)；终点：客服组内部最上一行第一个访客位 (15,1)。 */
+/** 小甲的家：平台组工位 (8,2)；出门：沿门列 (9,7) 下到主路；全景探针观察段在主路上、到客服组门下之前（小甲进门后被屋顶盖住）。 */
 const HOME = { x: 8, y: 2 }
 const FIRST_STEP = { x: 9, y: 2 }
-const GOAL = { x: 15, y: 1 }
+const LAST_ROAD_CELL = { x: 14, y: 8 }
 
 const TOWN_TEAM = {
   bots: [
@@ -103,13 +103,12 @@ async function shellOnline(team: unknown): Promise<Page> {
   return page
 }
 
-/** 总览里点某个群的房间格进入建筑内部，再点面包屑「楼层」回到它所在街区的楼层视图；等镜头过渡（约 250 毫秒）结束。 */
-async function enterFloorOf(page: Page, roomName: string): Promise<void> {
-  await page.locator('[data-testid="room-cell"]', { hasText: roomName }).click()
-  await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
-  await page.getByTestId('crumb-floor').click()
-  await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'floor')
-  await expect(page.getByTestId('floor-canvas')).toBeVisible()
+/** 回到小镇全景（在建筑内部时点面包屑「小镇」），等镜头过渡（约 250 毫秒）结束。
+ *  【适配理由：pixel-town-map 取消楼层视图】原先「点房间格进建筑、再点楼层面包屑回到所在街区的楼层视图」，现在直接看共享的小镇全景。 */
+async function showTown(page: Page): Promise<void> {
+  if ((await page.getByTestId('floor-view').count()) > 0) await page.getByTestId('crumb-overview').click()
+  await expect(page.getByTestId('overview')).toBeVisible()
+  await expect(page.getByTestId('town-canvas')).toBeVisible()
   await page.waitForTimeout(600)
 }
 
@@ -152,7 +151,7 @@ function mapper(r1: CssRect, dpr: number): { k: number; toWorldX: (px: number) =
 async function canvasPixel(page: Page, cssX: number, cssY: number): Promise<{ r: number; g: number; b: number; a: number } | null> {
   return page.evaluate(
     ([x, y]) => {
-      const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+      const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
       const ratio = window.devicePixelRatio || 1
       const px = Math.floor(x * ratio)
       const py = Math.floor(y * ratio)
@@ -170,7 +169,7 @@ const isBackground = (p: { r: number; g: number; b: number; a: number } | null):
 /** 两次抓帧之间画布发生变化的最小包围盒（画布物理像素）；没有变化时 count 为 0。 */
 async function diffAfter(page: Page, waitMs: number): Promise<{ count: number; minX: number; minY: number; maxX: number; maxY: number }> {
   return page.evaluate(async (ms) => {
-    const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
     const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
     const grab = (): Uint32Array => new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0))
     const a = grab()
@@ -203,13 +202,17 @@ interface Cell {
 }
 
 /**
- * 走动探针：记下当前画面为基线（这张楼层视图上此刻没有小人），之后每帧与基线做差——差集就是走动小人的「帧加头顶图标」，
- * 由它的水平中心与底边解出所在格，按顺序记下出现过的格（同一格只记一次）。返回已记录的格与最后一帧距今的毫秒数。
+ * 走动探针：记下当前画面为基线，之后每帧与基线做差——差集就是走动小人的「帧加头顶图标」，由它的水平中心与底边解出所在格，
+ * 按顺序记下出现过的格（同一格只记一次）。
+ * 【适配理由：楼层视图取消，探针改看小镇全景】全景是一张全镇地图，别处还会有别的变化（广场里坐着的小丙、有人工作时建筑的亮窗），
+ * 所以只在「观察窗口」里做差：主路行上一段（世界源像素矩形），并遮掉建筑窗行那一带（世界 y 在 maskY0..maskY1 之间的行）——
+ * 小人走在主路行（y 等于 8）上时脚底在 144、帧占 96..144、头顶图标在 80..96：观察窗口从 96 起、遮掉窗行（96..112），
+ *   只看身体下半与脚底（112..144）——头顶图标比身体宽，只看到图标会把格解错；由脚底与身体中心解格不受影响。
  */
-async function startWalkProbe(page: Page, r1: CssRect, dpr: number): Promise<void> {
+async function startWalkProbe(page: Page, r1: CssRect, dpr: number, region: { x0: number; y0: number; x1: number; y1: number }, maskY0: number, maskY1: number): Promise<void> {
   await page.evaluate(
-    ([rect, ratio, roomX, roomCells]) => {
-      const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+    ([rect, ratio, roomX, roomCells, win, my0, my1]) => {
+      const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
       const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
       const w = canvas.width
       const h = canvas.height
@@ -220,10 +223,19 @@ async function startWalkProbe(page: Page, r1: CssRect, dpr: number): Promise<voi
       const k = rect.width / (roomCells * 16)
       const toWorldX = (px: number): number => roomX * 16 + (px / ratio - rect.x) / k
       const toWorldY = (px: number): number => (px / ratio - rect.y) / k
+      // 观察窗口与遮罩行（画布物理像素，预先取整）
+      const pxOfX = (wx: number): number => Math.round((rect.x + (wx - roomX * 16) * k) * ratio)
+      const pxOfY = (wy: number): number => Math.round((rect.y + wy * k) * ratio)
+      const x0 = Math.max(0, pxOfX(win.x0))
+      const x1 = Math.min(w, pxOfX(win.x1))
+      const y0 = Math.max(0, pxOfY(win.y0))
+      const y1 = Math.min(h, pxOfY(win.y1))
+      const m0 = pxOfY(my0)
+      const m1 = pxOfY(my1)
       const tick = (): void => {
         if (state.stop) return
         state.frames += 1
-        const current = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement | null
+        const current = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement | null
         if (current === null || current.width !== w || current.height !== h) {
           requestAnimationFrame(tick)
           return
@@ -233,9 +245,10 @@ async function startWalkProbe(page: Page, r1: CssRect, dpr: number): Promise<voi
         let minY = h
         let maxX = -1
         let maxY = -1
-        for (let y = 0; y < h; y += 1) {
+        for (let y = y0; y < y1; y += 1) {
+          if (y >= m0 && y < m1) continue // 建筑窗行那一带：亮窗的变化不算走动
           const row = y * w
-          for (let x = 0; x < w; x += 1) {
+          for (let x = x0; x < x1; x += 1) {
             if (data[row + x] !== base[row + x]) {
               if (x < minX) minX = x
               if (x > maxX) maxX = x
@@ -255,7 +268,7 @@ async function startWalkProbe(page: Page, r1: CssRect, dpr: number): Promise<voi
       }
       requestAnimationFrame(tick)
     },
-    [r1, dpr, ROOM1.x, ROOM1.width] as const
+    [r1, dpr, ROOM1.x, ROOM1.width, region, maskY0, maskY1] as const
   )
 }
 
@@ -268,19 +281,22 @@ const walkState = (page: Page, goal: Cell): Promise<{ cells: Cell[]; sinceGoal: 
   }, goal)
 
 test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
-  test('楼层视图画出广场、沿主路向右排开的两个街区的建筑与小人头顶的状态图标；总览的房间列表仍可用键盘进入建筑', async () => {
+  // 【适配理由：pixel-town-map 取消楼层视图，共享的小镇地图改为默认的小镇全景】
+  test('小镇全景画出广场、沿主路向右排开的两个街区的建筑与招牌；有人工作时建筑亮窗（室内的小人被屋顶盖住、不画）；列表仍可用键盘进入建筑', async () => {
     const page = await shellOnline(TOWN_TEAM)
-    // DOM 房间列表：两个群各一格；聚焦「客服组」按 Enter 进入建筑内部（键盘可达）
+    await expect(page.getByTestId('town-canvas')).toBeVisible()
+    // DOM 建筑列表：两个群各一格；聚焦「客服组」按 Enter 进入建筑内部（键盘可达）
     await expect(page.getByTestId('room-cell')).toHaveCount(2)
     await page.locator('[data-testid="room-cell"]', { hasText: '客服组' }).focus()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
     await expect(page.getByTestId('crumb-room')).toContainText('客服组')
-    // 回到研发街区的楼层视图：共享的小镇地图上，两个街区的建筑都有热区
-    await page.getByTestId('crumb-overview').click()
-    await enterFloorOf(page, '平台组')
+    // 回到小镇全景：共享的小镇地图上，两个街区的建筑都有热区与招牌
+    await showTown(page)
     const roomIds = await page.locator('[data-testid="scene-hit-target"][data-hit-kind="room"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-target-id')).sort())
     expect(roomIds).toEqual(['room-1', 'room-2'])
+    await expect(page.locator('[data-testid="town-sign"]')).toHaveCount(2)
+    await expect(page.locator('[data-testid="town-sign"][data-room-id="room-1"]')).toContainText('平台组')
     const r1 = (await hitRect(page, 'room', 'room-1')) as CssRect
     const r2 = (await hitRect(page, 'room', 'room-2')) as CssRect
     const dpr = await page.evaluate(() => window.devicePixelRatio || 1)
@@ -295,8 +311,8 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     expect(isBackground(await canvasPixel(page, plazaX, plazaY)), '广场中心应有画面').toBe(false)
     const [roadX, roadY] = cssOf(13.5, 8.5)
     expect(isBackground(await canvasPixel(page, roadX, roadY)), '两个街区之间的主路应有画面').toBe(false)
-    // 小人头顶的状态图标：小甲坐在平台组工位 (8,2)，帧顶在 y 等于 0，图标画在帧顶上方 16 源像素（y 等于 −16 到 0）。
-    // 减少动态效果下画面静止，把小甲改成工作中后只有图标变化——变化区域整体在小人帧顶上方、小甲这一列里。
+    // 全景里街上的小人才画：小丙坐在广场的开放工位上；小甲在平台组工位 (8,2) 上，被屋顶盖住——他在建筑里的活动迹象由亮窗表达。
+    // 有人工作的建筑亮窗：把小甲改成工作中后只有窗行变化——变化区域落在平台组包围盒的窗行（立面行 y=7 的上一行 y=6，门列 9 及其 ±2 列）里
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.waitForTimeout(400)
     expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)
@@ -315,34 +331,31 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     const bottom = m.toWorldY(change.maxY + 1)
     const left = m.toWorldX(change.minX)
     const right = m.toWorldX(change.maxX + 1)
-    expect(top, '变化区域（状态图标）在小人帧顶上方').toBeGreaterThanOrEqual(-16 - 1)
-    expect(top).toBeLessThan(-4)
-    expect(bottom, '变化区域不越过小人帧顶').toBeLessThanOrEqual(1)
-    expect(left, '变化区域在小甲这一列里').toBeGreaterThanOrEqual(HOME.x * 16 - 8 - 1)
-    expect(right).toBeLessThanOrEqual(HOME.x * 16 - 8 + 32 + 1)
+    expect(top, '变化区域（亮起的窗）在窗行里').toBeGreaterThanOrEqual(6 * 16 - 1)
+    expect(bottom, '变化区域（亮起的窗）在窗行里').toBeLessThanOrEqual(7 * 16 + 1)
+    expect(left, '变化区域在门列及其左侧的窗').toBeGreaterThanOrEqual((9 - 2) * 16 - 1)
+    expect(right, '变化区域在门列及其右侧的窗').toBeLessThanOrEqual((9 + 2 + 1) * 16 + 1)
   })
 
-  test('跨街区委派：小人沿主路逐格走到另一街区的建筑，第一拍不出现在目标建筑里、相邻两拍只差一格；到达后可进入建筑并返回', async () => {
+  test('跨街区委派：小人沿主路逐格走到另一街区的建筑，出门第一格落在主路上、相邻两拍只差一格；到达后可进入建筑并返回小镇全景', async () => {
     const page = await shellOnline(TOWN_TEAM)
-    // 委派前：小甲坐在研发街区平台组的工位上
+    // 委派前：小甲坐在研发街区平台组的工位上（建筑内部看得到）
     await page.locator('[data-testid="room-cell"]', { hasText: '平台组' }).click()
     await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
     await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="bot"][data-target-id="bot-a"]')).toBeVisible()
-    // 到运营街区的楼层视图观察：这张共享小镇地图上此刻没有任何小人（客服组没有成员，小甲与小丙都不属于运营街区）
-    await page.getByTestId('crumb-overview').click()
-    await enterFloorOf(page, '客服组')
+    // 回到小镇全景观察走动：全景只画街上的小人，建筑里的小人被屋顶盖住；探针只看主路行上、平台组门列到客服组门下之间的一段
+    await showTown(page)
     const r1 = (await hitRect(page, 'room', 'room-1')) as CssRect
     const dpr = await page.evaluate(() => window.devicePixelRatio || 1)
-    const m = mapper(r1, dpr)
-    await startWalkProbe(page, r1, dpr)
+    await startWalkProbe(page, r1, dpr, { x0: FIRST_STEP.x * 16 - 8, y0: 8 * 16 - 32, x1: (LAST_ROAD_CELL.x + 1) * 16, y1: 9 * 16 }, 6 * 16, 7 * 16)
     // 小甲收到指向另一街区「客服组」的委派：floorId 在开始走动的这一拍就指向运营街区，位置从当前格沿道路接续
     fake.setLive(work({ activeRooms: ['room-2'], delegations: { 'room-2': [{ botId: 'bot-a', id: 'delegation-cross-block', status: 'running', startedAt: 300 }] } }))
-    // 路程二十多拍、每拍 150 毫秒；等它停在终点格（终点首次出现后再观察 1500 毫秒，确认之后不再有新的格）
+    // 路程二十多拍、每拍 150 毫秒；等它走过观察段（段尾格首次出现后再观察 3500 毫秒：确认之后街上不再有新的格，也等他走进客服组）
     await expect
       .poll(
         async () => {
-          const { cells, sinceGoal } = await walkState(page, GOAL)
-          return cells.length >= 20 && sinceGoal > 1500
+          const { cells, sinceGoal } = await walkState(page, LAST_ROAD_CELL)
+          return cells.length >= 6 && sinceGoal > 3500 // 再等他从观察段尽头走进客服组（约 10 拍）
         },
         { timeout: 20000 }
       )
@@ -352,10 +365,12 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
       state.stop = true
       return { cells: state.cells.map((c) => ({ x: c.x, y: c.y })) }
     })
+    // 出门那一拍的小人从门格 (9,7) 往主路插值：脚底还在 7 行里的采样格记成 (9,7)，只保留主路行上的格
+    const walked = cells.filter((cell) => cell.x !== FIRST_STEP.x || cell.y !== 7)
     // 节拍边界上有一帧按上一拍已完成的进度画在新格、随后回到旧格重新插值（走动渲染的既有行为，一帧约 16 毫秒），
     // 采样到的格序列里表现为「单个采样回到上一格」；只剔除恰等于上上格的单个采样，其余原样保留——真瞬移仍会暴露。
     const path: Cell[] = []
-    for (const cell of cells) {
+    for (const cell of walked) {
       const last = path[path.length - 1]
       if (last !== undefined && last.x === cell.x && last.y === cell.y) continue
       const before = path[path.length - 2]
@@ -365,37 +380,27 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     console.log(`跨街区委派 采样格 ${cells.length} 个，逐拍路径 ${path.length} 格: ${path.map((c) => `(${c.x},${c.y})`).join(' ')}`)
     cells.length = 0
     cells.push(...path)
-    // 第一拍：从家门口的相邻格出发，还在研发街区，没有直接出现在目标建筑里
-    expect(cells[0]).toEqual(FIRST_STEP)
+    // 出门：从平台组的门 (9,7) 下来，第一个可见的格就是门列上的主路格（脚底落到 8 行底边）
+    expect(cells[0]).toEqual({ x: FIRST_STEP.x, y: 8 })
     // 相邻两拍只差一格（四邻接），不瞬移
     for (let index = 1; index < cells.length; index += 1) {
       const step = cells[index - 1]!
       const next = cells[index]!
       expect(Math.abs(step.x - next.x) + Math.abs(step.y - next.y), `${index}: (${step.x},${step.y}) → (${next.x},${next.y})`).toBe(1)
     }
-    // 沿道路走、不穿墙：出门后在平台组的门列，经主路行向东，再走客服组的门列；进了客服组的门之后都在建筑内部
-    const insideTarget = (cell: Cell): boolean => cell.x >= ROOM2.x && cell.x < ROOM2.x + ROOM2.width && cell.y >= ROOM2.y && cell.y < ROOM2.y + ROOM2.height
-    for (const cell of cells) {
-      const onDoorColumn = cell.x === 9 && cell.y >= FIRST_STEP.y && cell.y <= 8
-      const onMainRoad = cell.y === 8 && cell.x >= 9 && cell.x <= 17
-      const inTargetColumn = cell.x === 17 && cell.y >= 1 && cell.y <= 8
-      expect(onDoorColumn || onMainRoad || inTargetColumn || insideTarget(cell), `(${cell.x},${cell.y}) 在道路上或客服组建筑内`).toBe(true)
+    // 沿道路走、不穿墙：出门后经主路行向东；观察段里每一格都在主路行（y 等于 8）上、平台组门列与客服组门下之间
+    for (const cell of cells.slice(1)) {
+      expect(cell.y, `(${cell.x},${cell.y}) 在主路行上`).toBe(8)
+      expect(cell.x, `(${cell.x},${cell.y}) 在主路上`).toBeGreaterThanOrEqual(FIRST_STEP.x)
+      expect(cell.x, `(${cell.x},${cell.y}) 在主路上`).toBeLessThanOrEqual(LAST_ROAD_CELL.x)
     }
-    // 第一拍不在客服组建筑里；落进客服组建筑的第一格是它的门 (17,7)，之后每一拍都在建筑里
-    expect(insideTarget(cells[0]!), '首拍不在目标建筑里').toBe(false)
-    const firstInside = cells.findIndex(insideTarget)
-    expect(firstInside, '应进入客服组建筑').toBeGreaterThan(0)
-    expect(cells[firstInside]).toEqual({ x: 17, y: 7 })
-    for (const cell of cells.slice(firstInside)) expect(insideTarget(cell), `(${cell.x},${cell.y}) 进门后应在建筑里`).toBe(true)
-    // 最后停进客服组建筑的访客位
-    expect(cells[cells.length - 1]).toEqual(GOAL)
-    // 到达后：从楼层视图点客服组的建筑进入内部，小甲在里面；面包屑能回到楼层与总览
+    // 走到观察段的尽头：客服组门下；进门后在建筑里、被屋顶盖住（不再出现在街上的格序列里）
+    expect(cells[cells.length - 1]).toEqual(LAST_ROAD_CELL)
+    // 到达后：从全景点客服组的建筑进入内部，小甲在里面；面包屑能回到小镇全景
     await page.locator('[data-testid="scene-hit-target"][data-hit-kind="room"][data-target-id="room-2"]').click()
     await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
     await expect(page.getByTestId('crumb-room')).toContainText('客服组')
     await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="bot"][data-target-id="bot-a"]')).toBeVisible()
-    await page.getByTestId('crumb-floor').click()
-    await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'floor')
     await page.getByTestId('crumb-overview').click()
     await expect(page.getByTestId('overview')).toBeVisible()
   })

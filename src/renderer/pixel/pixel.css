@@ -278,20 +278,35 @@ button {
   text-decoration: underline;
 }
 
-/* 小镇全景（pixel-town-map）：主容器是纵向弹性列——画布 stage 与建筑内部共用同一个常驻节点，占满剩余高度并有明确最小高度
-   （不塌缩）；DOM 街区与建筑列表在画布下方，随主容器滚动，不被画布与招牌叠层遮挡。 */
+/* 小镇全景（pixel-town-map）：主容器是纵向弹性列——画布 stage 与建筑内部共用同一个常驻节点，吃掉剩余高度并有明确最小高度
+   （不塌缩；窗口很矮时也不少于 6rem，镜头仍可平移）；DOM 街区与建筑列表在画布下方：标题与街区跳转固定，建筑列表区自身纵向滚动
+   （小窗口下列表不被窗口底边截掉），不被画布与招牌叠层遮挡。 */
 .pixel-overview {
   flex: 1;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  overflow: auto;
+  overflow: hidden;
   padding: 1rem;
 }
 
 .pixel-overview > .pixel-floor__stage {
-  flex: 1 0 18rem;
-  min-height: 18rem;
+  flex: 1 1 45%;
+  min-height: 6rem;
+}
+
+/* 列表区：空间不够时由它收缩（画布保住 45% 的基准高度），建筑列表在区内滚动；空间富余时多出来的全给画布。 */
+.pixel-overview__list {
+  flex: 0 999 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.pixel-overview__blocks {
+  flex: 0 1 auto;
+  min-height: 3rem;
+  overflow-y: auto;
 }
 
 .pixel-overview__jump {

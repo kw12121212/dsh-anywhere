@@ -7,7 +7,7 @@ import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import type { FakeTeam } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
 
-// 像素场景家具层（electron-office-scene-furniture）：楼层视图、房间内部与开放工位区的画布确实画出家具瓦片
+// 像素场景家具层（electron-office-scene-furniture）：小镇全景（原楼层视图，pixel-town-map）、房间内部与开放工位区的画布确实画出家具瓦片
 //（testdata/design/tokens.json 的 pixel.scene.furniture 三色在画布像素里出现；图集里只有工位桌、显示器、沙发、绿植用这组色），
 // 家具是纯位图装饰层，不新增可点元素与界面文案。工位桌在座位正下方一格、显示器在桌右侧一格：角色帧 32×48 只向上伸出，
 // 有人坐着时桌与显示器完整可见——两个夹具的成员都坐在自己的座位上，不靠离座腾出工位。
@@ -140,10 +140,10 @@ interface CanvasStats {
   furniturePixels: { x: number; y: number }[]
 }
 
-/** 读 floor-canvas 的位图里家具色像素。位图直写关闭插值，颜色按精确相等匹配。 */
+/** 读场景画布（小镇全景 town-canvas / 建筑内部 floor-canvas）的位图里家具色像素。位图直写关闭插值，颜色按精确相等匹配。 */
 async function canvasStats(page: Page): Promise<CanvasStats> {
   return page.evaluate((colours) => {
-    const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
     const { width, height } = canvas
     const data = ctx.getImageData(0, 0, width, height).data
@@ -192,11 +192,107 @@ function groupByRowGap(pixels: readonly { x: number; y: number }[], gap: number)
   return groups
 }
 
+/** 小镇全景里某栋建筑包围盒（按它的建筑热区矩形，物理像素）内的场景外底色（约 r=6、g=7、b=15）像素数，以及矩形的宽高。 */
+async function hitBoxPainted(page: Page, id: string): Promise<{ w: number; h: number; background: number }> {
+  return page.evaluate((i) => {
+    const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="room"][data-target-id="${i}"]`) as HTMLElement | null
+    if (el === null) return { w: 0, h: 0, background: -1 }
+    const match = /translate\(([-0-9.]+)px,\s*([-0-9.]+)px\)/.exec(el.style.transform)
+    const ratio = window.devicePixelRatio || 1
+    const left = Math.ceil(Number(match?.[1] ?? 0) * ratio)
+    const top = Math.ceil(Number(match?.[2] ?? 0) * ratio)
+    const right = Math.floor((Number(match?.[1] ?? 0) + (Number.parseFloat(el.style.width) || 0)) * ratio)
+    const bottom = Math.floor((Number(match?.[2] ?? 0) + (Number.parseFloat(el.style.height) || 0)) * ratio)
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+    const w = Math.max(0, Math.min(right, canvas.width) - Math.max(0, left))
+    const h = Math.max(0, Math.min(bottom, canvas.height) - Math.max(0, top))
+    if (w === 0 || h === 0) return { w: 0, h: 0, background: -1 }
+    const data = ctx.getImageData(Math.max(0, left), Math.max(0, top), w, h).data
+    let background = 0
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] !== 0 && Math.abs(data[i] - 6) + Math.abs(data[i + 1] - 7) + Math.abs(data[i + 2] - 15) <= 12) background++
+    }
+    return { w, h, background }
+  }, id)
+}
+
+/** 小镇全景的缩放倍数（每源像素的物理像素数）：在画布中心 Ctrl+滚轮放大一步，非底色像素的包围盒按 (s+1)/s 变大——
+ *   s = 包围盒 ÷ 增量（取放大后没被视口裁到的那条轴）；量完缩回一步。 */
+async function townScale(page: Page): Promise<number> {
+  const box = (): Promise<{ width: number; height: number; bboxW: number; bboxH: number }> =>
+    page.evaluate(() => {
+      const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
+      const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+      const { width, height } = canvas
+      const data = ctx.getImageData(0, 0, width, height).data
+      let minX = width
+      let minY = height
+      let maxX = -1
+      let maxY = -1
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const i = (y * width + x) * 4
+          if (data[i + 3] !== 0 && Math.abs(data[i] - 6) + Math.abs(data[i + 1] - 7) + Math.abs(data[i + 2] - 15) > 12) {
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          }
+        }
+      }
+      return { width, height, bboxW: maxX - minX + 1, bboxH: maxY - minY + 1 }
+    })
+  const before = await box()
+  const rect = (await page.getByTestId('town-canvas').boundingBox()) as { x: number; y: number; width: number; height: number }
+  await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
+  const wheel = async (deltaY: number): Promise<void> => {
+    await page.keyboard.down('Control')
+    await page.mouse.wheel(0, deltaY)
+    await page.keyboard.up('Control')
+    await page.waitForTimeout(300)
+  }
+  await wheel(-100)
+  const after = await box()
+  await wheel(100)
+  const solve = (b: number, a: number, limit: number): number | null => (a - b > 0 && a < limit - 1 ? b / (a - b) : null)
+  const scale = solve(before.bboxW, after.bboxW, before.width) ?? solve(before.bboxH, after.bboxH, before.height)
+  console.log(`townScale: bbox ${before.bboxW}x${before.bboxH} → ${after.bboxW}x${after.bboxH} @ canvas ${before.width}x${before.height} ⇒ ${scale}`)
+  expect(scale, '放大一步后包围盒的增量应能换算出整数倍数').not.toBeNull()
+  expect(Number.isInteger(scale as number), `缩放倍数应为整数，得到 ${String(scale)}`).toBe(true)
+  return scale as number
+}
+
+/** 建筑包围盒里屋顶区（立面行与窗行之外的全部格）左右两半的颜色集合：左三格与右三格（中间隔一列）。
+ *   热区矩形是 CSS 像素换算来的：四周各让 1 物理像素保证取在包围盒内。 */
+async function roofColours(page: Page, id: string): Promise<{ left: string[]; right: string[] }> {
+  return page.evaluate((i) => {
+    const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="room"][data-target-id="${i}"]`) as HTMLElement | null
+    const match = el === null ? null : /translate\(([-0-9.]+)px,\s*([-0-9.]+)px\)/.exec(el.style.transform)
+    if (el === null || match === null) return { left: [], right: [] }
+    const ratio = window.devicePixelRatio || 1
+    const left = Math.round(Number(match[1]!) * ratio) + 1
+    const top = Math.round(Number(match[2]!) * ratio) + 1
+    const cell = Math.round(((Number.parseFloat(el.style.width) || 0) * ratio) / 7)
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+    const colours = (x: number, y: number, w: number, h: number): string[] => {
+      if (w <= 0 || h <= 0) return []
+      const data = ctx.getImageData(x, y, w, h).data
+      const set = new Set<string>()
+      for (let k = 0; k < data.length; k += 4) if (data[k + 3] !== 0) set.add(`${data[k]},${data[k + 1]},${data[k + 2]}`)
+      return [...set].sort()
+    }
+    // 屋顶区：立面的上两行（窗行、立面行）之外；屋顶至少占 4 行
+    return { left: colours(left, top, cell * 3 - 2, cell * 6 - 2), right: colours(left + cell * 4, top, cell * 3 - 2, cell * 6 - 2) }
+  }, id)
+}
+
 const describeGroups = (groups: readonly PixelGroup[]): string => groups.map((g) => `${g.count}@y${g.minY}-${g.maxY},x${g.minX}-${g.maxX}`).join(' | ')
 
 /** 等镜头过渡结束、画面静止（减少动态效果与 quiet 下不播过渡，仍等一会儿让位图落定）。 */
 async function settle(page: Page): Promise<void> {
-  await expect(page.getByTestId('floor-canvas')).toBeVisible()
+  await expect(page.locator('[data-testid="town-canvas"], [data-testid="floor-canvas"]').first()).toBeVisible()
   await page.waitForTimeout(500)
 }
 
@@ -205,11 +301,10 @@ async function shot(page: Page, name: string): Promise<void> {
 }
 
 // 1000×588 默认视口下房间内部与纯开放区都按 3 倍显示（镜头取景：不超过视口的最大整数倍），一格 48 物理像素；家具色的像素阈值都按这个倍数标定。
-// 像素小镇地图（pixel-town-scene-spec）下楼层视图是整张小镇：同分组的两间房沿街道上下交替排布、地图又高又窄，默认视口下按更小的倍数显示，
-// 所以家具 ① 的楼层视图部分按平台组建筑热区的实宽折算格边长，阈值随格边长的平方折算（见该用例）。
+// 小镇全景是整张小镇：地图又高又窄，默认视口下按较小的倍数显示，所以家具 ② 按「地面铺满整张布局」的包围盒反推缩放倍数，阈值随格边长的平方折算（见该用例）。
 const CELL_PX = 48
 
-/** 场景热区的内联宽度换算成物理像素：楼层视图里平台组的建筑热区宽 = 它的格数 × 16 × 缩放，用来折算当前显示倍数。 */
+/** 场景热区的内联宽度换算成物理像素：小镇全景里平台组的建筑热区宽 = 它的格数 × 16 × 缩放，用来折算当前显示倍数。 */
 async function hitWidthPx(page: Page, kind: string, id: string): Promise<number> {
   return page.evaluate(
     ([k, i]) => {
@@ -222,14 +317,14 @@ async function hitWidthPx(page: Page, kind: string, id: string): Promise<number>
 }
 
 test.describe('像素场景家具层', () => {
-  test('家具 ① 房间内部与楼层视图的画布出现家具瓦片的颜色；家具不新增可点元素与文案', async () => {
+  test('家具 ① 房间内部的画布出现家具瓦片的颜色；小镇全景下建筑包围盒不画室内家具、建筑外观铺满包围盒；家具不新增可点元素与文案', async () => {
     const fake = new FakeDsh()
     await fake.start()
     try {
       const session = await onlineSession(fake, ROOM_TEAM)
       const { page } = session
       try {
-        // 房间内部：总览点「平台组」进入
+        // 房间内部：小镇全景点「平台组」进入
         await page.locator('[data-testid="room-cell"]').first().click()
         await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
         await settle(page)
@@ -244,40 +339,26 @@ test.describe('像素场景家具层', () => {
         for (const group of roomGroups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(CELL_PX)
         expect(roomGroups[0]?.count ?? 0, '座位正下方一行的工位桌与显示器').toBeGreaterThanOrEqual(2000)
         await shot(page, 'furniture-room.png')
-        // 楼层视图：面包屑回该层
-        await page.getByTestId('crumb-floor').click()
-        await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'floor')
+        // 小镇全景：面包屑「小镇」回到全景。【适配理由：pixel-town-map 取消楼层视图，原先「楼层视图里室内家具不少于 4400 像素」的断言
+        //   在全景下不再成立——全景不画建筑包围盒内的室内家具，建筑外观（屋顶、窗、门、墙）盖住整块包围盒；室内家具只在本用例上半段的房间内部验证】
+        await page.getByTestId('crumb-overview').click()
+        await expect(page.getByTestId('overview')).toBeVisible()
+        await expect(page.getByTestId('town-canvas')).toBeVisible()
         await settle(page)
-        const floor = await canvasStats(page)
-        // 格边长（物理像素）= 平台组建筑热区实宽 ÷ 7 格；像素阈值按（格边长 ÷ 48）² 折算
-        const floorCell = (await hitWidthPx(page, 'room', 'room-1')) / 7
-        expect(floorCell, '楼层视图里平台组的建筑热区应存在').toBeGreaterThan(0)
-        const scale = floorCell / CELL_PX
-        const scaled = (count: number): number => Math.round(count * scale * scale)
-        const groups = groupByRowGap(floor.furniturePixels, Math.ceil(floorCell))
-        console.log(
-          `家具 ① 楼层视图: canvas ${floor.width}x${floor.height} cell=${floorCell.toFixed(1)} scale=${scale.toFixed(3)} furniture=${floor.furniture} (>= ${scaled(4400)}) groups=${describeGroups(groups)}`
-        )
+        const town = await canvasStats(page)
+        const painted = await hitBoxPainted(page, 'room-1')
+        const roof = await roofColours(page, 'room-1')
+        console.log(`家具 ① 小镇全景: canvas ${town.width}x${town.height} furniture-colour=${town.furniture} | 平台组包围盒 ${painted.w}x${painted.h}px 场景外底色像素=${painted.background} | 屋顶区左半 ${roof.left.length} 种 / 右半 ${roof.right.length} 种颜色`)
         await shot(page, 'furniture-floor.png')
-        // 家具色只落在家具所在的格行里，按建筑各占自己的行，每组不超过一格高（相邻的家具格行之间隔着没有家具色的格行）。
-        // 像素小镇地图（pixel-town-scene-spec）下 sec-a 的两间房沿街道上下交替排布（平台组在北侧、客服组在南侧），不再同排：
-        // 有成员的平台组有两组——座位正下方一行（工位桌与显示器）与底行（沙发、绿植）；没有成员的客服组只有底行一组，共三组、自上而下。
-        // 3 倍下：平台组两对桌椅 2088 个家具色像素，每间房的沙发与绿植 1314 个（两间共 2628）；总量不少于 4400、「桌那一行」不少于 2000、
-        // 每间房的底行不少于 1200，都要求有人坐着时两对桌椅完整露出（没有桌椅只剩两间底行，缺一整对只有 3672）；底行从沙发到绿植横跨建筑内部
-        expect(floor.furniture).toBeGreaterThanOrEqual(scaled(4400))
-        // 行组数按建筑计：有成员的建筑有桌行与底行两组，没有成员的只有底行一组
-        const expectedGroups = (ROOM_TEAM as unknown as { rooms: { members: unknown[] }[] }).rooms.reduce((count, room) => count + (room.members.length > 0 ? 2 : 1), 0)
-        expect(groups).toHaveLength(expectedGroups)
-        for (const group of groups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(Math.ceil(floorCell))
-        expect(groups[0]?.count ?? 0, '座位正下方一行的工位桌与显示器').toBeGreaterThanOrEqual(scaled(2000))
-        const bottoms = groups.slice(1)
-        for (const [index, bottom] of bottoms.entries()) {
-          expect(bottom.count, `第 ${index + 1} 间房的沙发与绿植`).toBeGreaterThanOrEqual(scaled(1200))
-          expect(bottom.maxX - bottom.minX, '从沙发到绿植横跨建筑内部').toBeGreaterThanOrEqual(3 * floorCell)
-        }
-        expect((bottoms[0] as PixelGroup).maxY, '两间房上下排布：下一间的底行在上一间之下').toBeLessThan((bottoms[1] as PixelGroup).minY)
+        // 建筑外观铺满平台组的整个包围盒：包围盒里没有一个场景外底色像素
+        expect(painted.w, '小镇全景里平台组的建筑热区应存在且有宽度').toBeGreaterThan(0)
+        expect(painted.background, '建筑外观铺满包围盒').toBe(0)
+        // 包围盒里不画室内家具（也不画室内的小人、地板与墙）：屋顶区是同一片屋顶瓦片的平铺，左右两半的颜色集合相同
+        //（家具色不再按颜色数断言——建筑外观自身的门窗墙瓦片与家具共用调色板里的颜色，按颜色数会在全景下误判）
+        expect(roof.left.length, '屋顶区应有颜色').toBeGreaterThan(0)
+        expect(roof.right, '屋顶区右半与左半是同一片瓦片').toEqual(roof.left)
         // 家具是纯位图装饰层：画布没有子元素，页面没有家具相关的文案
-        expect(await page.getByTestId('floor-canvas').evaluate((el) => el.children.length)).toBe(0)
+        expect(await page.getByTestId('town-canvas').evaluate((el) => el.children.length)).toBe(0)
         const text = await page.locator('body').innerText()
         for (const word of ['家具', '工位桌', '显示器', '便签墙', '目标条', '沙发', '绿植']) expect(text, word).not.toContain(word)
       } finally {
@@ -288,38 +369,43 @@ test.describe('像素场景家具层', () => {
     }
   })
 
-  test('家具 ② 开放工位区：经搜索进入后回到整层视图，座位正下方画出工位桌与显示器，有人坐着也完整可见（出现家具色）', async () => {
+  test('家具 ② 开放工位区：经搜索进入后回到小镇全景，广场里座位正下方画出工位桌与显示器，有人坐着也完整可见（出现家具色）', async () => {
     const fake = new FakeDsh()
     await fake.start()
     try {
       const session = await onlineSession(fake, OPEN_TEAM)
       const { page } = session
       try {
-        // 开放工位区：经搜索进入开放区 Bot，再点面包屑楼层回到只有开放区的整层视图
+        // 开放工位区：经搜索进入开放区 Bot 的私聊（画面仍是小镇全景），回到小镇全景看广场里的开放工位家具
         await page.getByTestId('open-search').click()
         await page.getByTestId('search-input').fill('Carol')
         await page.getByTestId('search-hit').first().click()
         await expect(page.getByTestId('search-panel')).toHaveCount(0)
         await expect(page.getByTestId('floor-view')).toBeVisible()
-        await page.getByTestId('crumb-floor').click()
-        await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'floor')
+        await page.getByTestId('crumb-overview').click()
+        await expect(page.getByTestId('overview')).toBeVisible()
+        await expect(page.getByTestId('town-canvas')).toBeVisible()
         await settle(page)
+        // 【适配理由】整层视图取消：广场是小镇的一部分，全景按整镇取景，倍数随窗口变化——按地面包围盒反推倍数，阈值随格边长的平方折算
+        const townZoom = await townScale(page)
+        const cell = CELL_PX * (townZoom / 3)
+        const scaled = (count: number): number => Math.round(count * (cell / CELL_PX) ** 2)
         const open = await canvasStats(page)
-        const groups = groupByRowGap(open.furniturePixels, 2 * CELL_PX)
-        console.log(`家具 ② 开放工位区: canvas ${open.width}x${open.height} furniture=${open.furniture} groups=${describeGroups(groups)}`)
+        const groups = groupByRowGap(open.furniturePixels, 2 * cell)
+        console.log(`家具 ② 开放工位区: canvas ${open.width}x${open.height} scale=${townZoom} furniture=${open.furniture} (>= ${scaled(3000)}) groups=${describeGroups(groups)}`)
         await shot(page, 'furniture-open-area.png')
         // 座位正下方的工位桌与显示器：三个座位按两列排成两排（相隔 5 格），家具色只落在两排座位正下方的两行格子里；
         // 沙发与绿植也是家具色，若被画进开放区会落在底部那行格子里多出一组
         // 三个人都坐着：3 倍下一对桌椅 1044 个家具色像素，第一排两对 2088、第二排一对 1044；
         // 阈值要求三对桌椅都基本完整露出（旧摆放把桌放在座位正上方时，被角色帧盖住后每对只剩约 30 个）
-        expect(open.furniture).toBeGreaterThanOrEqual(3000)
+        expect(open.furniture).toBeGreaterThanOrEqual(scaled(3000))
         expect(groups).toHaveLength(2)
-        for (const group of groups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(CELL_PX)
+        for (const group of groups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(Math.ceil(cell))
         // 第一排两列工位：横向跨到桌与显示器四格，家具色不少于两对桌椅；第二排只有一个座位
         const first = groups[0] as PixelGroup
-        expect(first.maxX - first.minX, '第一排有两列工位').toBeGreaterThanOrEqual(2 * CELL_PX)
-        expect(first.count, '第一排两对桌椅完整可见').toBeGreaterThanOrEqual(2000)
-        expect(groups[1]?.count ?? 0, '第二排一对桌椅完整可见').toBeGreaterThanOrEqual(1000)
+        expect(first.maxX - first.minX, '第一排有两列工位').toBeGreaterThanOrEqual(2 * cell - 1)
+        expect(first.count, '第一排两对桌椅完整可见').toBeGreaterThanOrEqual(scaled(2000))
+        expect(groups[1]?.count ?? 0, '第二排一对桌椅完整可见').toBeGreaterThanOrEqual(scaled(1000))
       } finally {
         await session.close()
       }

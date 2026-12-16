@@ -219,18 +219,32 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // 界面点击与悬停音（规格 pixel-office-sound-engine）：在根节点委托到交互控件，控件自身的处理器先执行再冒泡到根，
   // 所以点静音按钮时已经是静音态、这次点击不响；点房间格 / 热区先播进入音，再冒播点击音，两者可叠加。
   const lastHoverRef = useRef<HTMLElement | null>(null)
+  // 悬停只认真正的移动：真实的指针移动里，边界事件（pointerover）之后必有同坐标的 pointermove，所以 pointerover 先挂起、
+  // 同坐标的 pointermove 到了才响。指针静止时版面在它下方变化（全景首帧后建筑热区出现在指针下、列表重排），浏览器只会补发
+  // pointerover 而没有 pointermove——那不是悬停，不响。
+  const pendingHoverRef = useRef<{ control: HTMLElement; x: number; y: number } | null>(null)
   const onShellClick = (event: Event): void => {
     if (interactiveControlOf(event.target) !== null) soundRef.current.play('click')
   }
   const onShellPointerOver = (event: Event): void => {
+    const pointer = event as PointerEvent
     const control = interactiveControlOf(event.target)
-    // 移到非交互区清空记录；同一控件（含其子树）内移动或再次进入不重播
+    // 移到非交互区清空记录
     if (control === null) {
       lastHoverRef.current = null
+      pendingHoverRef.current = null
       return
     }
-    if (control === lastHoverRef.current) return
-    lastHoverRef.current = control
+    pendingHoverRef.current = { control, x: pointer.clientX, y: pointer.clientY }
+  }
+  const onShellPointerMove = (event: Event): void => {
+    const pointer = event as PointerEvent
+    const pending = pendingHoverRef.current
+    pendingHoverRef.current = null
+    // 同一控件（含其子树）内移动或再次进入不重播
+    if (pending === null || pending.x !== pointer.clientX || pending.y !== pointer.clientY) return
+    if (pending.control === lastHoverRef.current) return
+    lastHoverRef.current = pending.control
     soundRef.current.play('hover')
   }
   const [offlineQuery, setOfflineQuery] = useState('')
@@ -330,8 +344,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const roomFloorId = nav.level === 'room' ? (nav.floorId ?? (roomBox === undefined ? undefined : scene.model.roomById.get(roomBox.roomId)?.floorId)) : undefined
   const townVisibleRef = useRef(townVisible)
   townVisibleRef.current = townVisible
+  // 重绘用的布局：小镇全景用任意一份副本（全镇一张地图）；建筑内部要用当前街区的那一份——热区与走动重绘按 floorId 过滤小人，
+  // 副本只差 floorId 标签，拿别的街区的副本会把这栋楼里的小人全过滤掉（进别的街区的建筑时里面空无一人）
+  const shownLayout = roomFloorId === undefined ? townLayout : ((scene.layouts.get(roomFloorId) ?? townLayout) as FloorLayout | undefined)
   const townLayoutRef = useRef(townLayout)
-  townLayoutRef.current = townLayout
+  townLayoutRef.current = shownLayout
   // 每拍要用的参数经 ref 读取，时钟回调只建一次
   const beatOptsRef = useRef({ doneTicks, frameCountOf: (_status: string, _facing: string): number => 0 })
   beatOptsRef.current = {
@@ -1131,7 +1148,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   }
 
   return (
-    <div class="pixel-shell" onClick={onShellClick} onPointerOver={onShellPointerOver}>
+    <div class="pixel-shell" onClick={onShellClick} onPointerOver={onShellPointerOver} onPointerMove={onShellPointerMove}>
       <header class="pixel-shell__bar">
         <nav class="pixel-shell__crumbs" aria-label={s.breadcrumb}>
           <button type="button" class="pixel-shell__crumb" aria-current={nav.level === 'overview' ? 'page' : undefined} onClick={() => setNav(initialNav())} data-testid="crumb-overview">
@@ -1422,45 +1439,48 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     ))}
                 </select>
               </div>
-              {/* DOM 街区与建筑列表（keyboard-scene-traversal-exemption 的等价入口）：唯一数据源是 town.ts 的视图模型 */}
-              {town.blocks
-                .filter((block) => block.buildings.length > 0)
-                .map((block) => {
-                  const blockName = block.name ?? s.blockFallback
-                  const scrolls = blockScrolls(block.buildings.length)
-                  return (
-                    <section class="pixel-overview__floor" key={block.blockId} data-floor={block.blockId} data-scrolls={scrolls ? 'true' : 'false'}>
-                      <h2>{blockName}</h2>
-                      <ul class="pixel-overview__rooms" aria-label={s.blockListLabel(blockName)} data-scrolls={scrolls ? 'true' : 'false'}>
-                        {block.buildings.map((building) => {
-                          const name = building.name ?? s.roomFallback
-                          return (
-                            <li key={building.roomId}>
-                              <button
-                                type="button"
-                                class="pixel-overview__cell"
-                                data-pending={building.pending ? 'true' : 'false'}
-                                data-working={building.working ? 'true' : 'false'}
-                                aria-label={s.joinLabels([s.roomEntry(name, building.memberCount), building.working ? s.workingBadge : '', building.pending ? s.pendingBadge : ''])}
-                                onClick={() => enterRoom(building.roomId, building.floorId)}
-                                data-testid="room-cell"
-                              >
-                                <span class="pixel-overview__cell-name">{name}</span>
-                                <span class="pixel-overview__cell-members">{s.members(building.memberCount)}</span>
-                                {building.working && <span class="pixel-overview__work">{s.workingBadge}</span>}
-                                {building.pending && (
-                                  <span class="pixel-overview__badge" role="img" aria-label={s.pendingBadge}>
-                                    {s.pendingBadge}
-                                  </span>
-                                )}
-                              </button>
-                            </li>
-                          )
-                        })}
-                      </ul>
-                    </section>
-                  )
-                })}
+              {/* DOM 街区与建筑列表（keyboard-scene-traversal-exemption 的等价入口）：唯一数据源是 town.ts 的视图模型；
+                  没有建筑的分组不单列；列表区自身纵向滚动，始终留在窗口内 */}
+              <div class="pixel-overview__blocks">
+                {town.blocks
+                  .filter((block) => block.buildings.length > 0)
+                  .map((block) => {
+                    const blockName = block.name ?? s.blockFallback
+                    const scrolls = blockScrolls(block.buildings.length)
+                    return (
+                      <section class="pixel-overview__floor" key={block.blockId} data-floor={block.blockId} data-scrolls={scrolls ? 'true' : 'false'}>
+                        <h2>{blockName}</h2>
+                        <ul class="pixel-overview__rooms" aria-label={s.blockListLabel(blockName)} data-scrolls={scrolls ? 'true' : 'false'}>
+                          {block.buildings.map((building) => {
+                            const name = building.name ?? s.roomFallback
+                            return (
+                              <li key={building.roomId}>
+                                <button
+                                  type="button"
+                                  class="pixel-overview__cell"
+                                  data-pending={building.pending ? 'true' : 'false'}
+                                  data-working={building.working ? 'true' : 'false'}
+                                  aria-label={s.joinLabels([s.roomEntry(name, building.memberCount), building.working ? s.workingBadge : '', building.pending ? s.pendingBadge : ''])}
+                                  onClick={() => enterRoom(building.roomId, building.floorId)}
+                                  data-testid="room-cell"
+                                >
+                                  <span class="pixel-overview__cell-name">{name}</span>
+                                  <span class="pixel-overview__cell-members">{s.members(building.memberCount)}</span>
+                                  {building.working && <span class="pixel-overview__work">{s.workingBadge}</span>}
+                                  {building.pending && (
+                                    <span class="pixel-overview__badge" role="img" aria-label={s.pendingBadge}>
+                                      {s.pendingBadge}
+                                    </span>
+                                  )}
+                                </button>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </section>
+                    )
+                  })}
+              </div>
             </section>
           )}
           {nav.level === 'room' && nav.roomId !== null && (
