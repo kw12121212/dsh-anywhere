@@ -56,7 +56,7 @@ sections:
         ⑤ 再原样跑 t4 final-regression 门（2469B/fdc0150eb02c76ec，497 字节完整回归 + 六门；跑前确认无并发测试进程；遇既有偶发单跑确认后整套重跑并如实记录），通过后标记 complete 提交状态。
         不改 docs/roadmap、不 archive、不 push、不碰 dev/main/tag、不改白名单外文件与红线。
         实跑证据（基点 e260e01）：本命令改前退出 1、零输出（首个失败子句 grep seasonLeavesEdgeMatchesGrass 在 pixel-prototype.test.mts 0 处）；命令 653 字节、sha16 b0e83b4adcf2191e、零分号、bash -n 0。修后输出 M7_ATLAS_OK、M7_PROTOTYPE_OK、M7_TESTS_PASS。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-mockup-review && mkdir -p /tmp/dnr-mock && grep -qF 'seasonLeavesEdgeMatchesGrass' scripts/pixel-prototype.test.mts && node scripts/pixel-atlas.mts > /tmp/dnr-mock/t7-atlas.log 2>&1 && echo M7_ATLAS_OK && node scripts/pixel-prototype.mts > /tmp/dnr-mock/t7-prototype.log 2>&1 && echo M7_PROTOTYPE_OK && npx vitest run scripts/pixel-prototype.test.mts scripts/pixel-atlas.test.mts > /tmp/dnr-mock/t7-tests.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-mock/t7-tests.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-mock/t7-tests.log)" = 0 && echo M7_TESTS_PASS
   Verification:
     final-regression-and-gates:
