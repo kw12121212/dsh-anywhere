@@ -8,10 +8,10 @@ change:
   lane: full
 summary:
   what:
-    - 定稿小镇户外瓦片与图集：在 pixel-town-mockup-review 已入库且需求方 2026-12-16 全部通过的 19 片草稿瓦片基础上，保持既有 tiled id 与像素不变并把它们提升为定稿瓦片，新增 20 片定稿小镇瓦片：两种杂草纹理 town-grass-weeds-a/b、土路弯/丁字/十字 town-path-bend/t/cross（现有 town-path 为土路东西直）、石板路四向 town-slab-straight/bend/t/cross、围栏 town-fence、第二种树 town-tree-b、灌木 town-bush、水面与岸边 town-water/town-shore、路灯 town-lamp、第二屋顶色 town-roof-alt 及第二种树四季变体 town-tree-b-spring/summer/autumn/winter；共 50 片瓦片（11 室内 + 39 小镇）。在 tokens.json pixel.scene 新增 roofAlt 三阶色（场景色板 22→25，上限 32）并在 palette.json 末尾追加 3 个 roofAlt 槽位（字符 C/D/E，既有槽位不变）；scripts/pixel-tokens.mts 的 MATERIALS 加入 roofAlt，scripts/pixel-atlas.mts 的 EXPECTED_TILE_COUNT=50、最终小镇瓦片常量/REQUIRED_TILE_IDS 列出 39 片，node scripts/pixel-atlas.mts --write 重生成 generated 产物；src/main/scene/tokens.ts 同步解析 roofAlt，android/core DesignTokens.kt/DesignTokensTest.kt 同步镜像；pixel-tokens.test.mts、pixel-atlas.test.mts、src/main/scene tokens/atlas 测试同步。
     - 屋顶确定性取色与道路朝向口径：屋顶按建筑序号在 tokens 登记的 roof/roofAlt 两色中确定性取色——全小镇建筑按街区顺序（scene-spec layout-block-order，含未归组房间首街区）与街区内 roomId 码点升序编号，序号从 0 起，偶数用 town-roof（roof 色阶）、奇数用 town-roof-alt（roofAlt 色阶）；本变更只入库两种屋顶瓦片与令牌并在设计文档写死规则，实际渲染由后续 pixel-town-map 引用。道路瓦片采用规范朝向：直为东西向、弯连接北与东、丁字连接北东南西中的北东西三向、十字四向连通；后续渲染可按需 90° 倍数旋转绘制。
     - 评审效果图零偏离与验证：19 片草稿瓦片保持 id 与像素不变、直接提升为定稿，8 份已评审样例与 16 张已通过 PNG 不改动，定稿后用 node scripts/pixel-prototype.mts 重跑校验确认既有 floor/room 4 张与 town 16 张全部逐像素不变（git diff 无 prototype 目录变化）；docs/pixel-office-design.md 新增「定稿小镇户外瓦片」小节（目录、roofAlt 与屋顶取色规则、规范朝向、草稿提升与效果图零偏离）并追加修订 14。
     - 登记 Android 能力缺口/范围：本变更按计划只同步色值镜像（android/core DesignTokens.kt 与 DesignTokensTest.kt），不改 android 界面与场景实现；已知过渡缺口与既有两条 android 旧测试继续按 Chief 2026-12-16 裁定 B 记在 pixel-office-must-disposition.md，由 android-pixel-parity 的 android-pixel-scene-golden-parity 补齐；本变更不新增 MUST、不改 theme 或渲染层。
+    - 定稿小镇户外瓦片与图集：在 pixel-town-mockup-review 已入库且需求方 2026-12-16 全部通过的 19 片草稿瓦片基础上，保持既有 tiled id 与像素不变并把它们提升为定稿瓦片，新增 20 片定稿小镇瓦片：两种杂草纹理 town-grass-weeds-a/b、土路弯/丁字/十字 town-path-bend/t/cross（现有 town-path 为土路东西直）、石板路四向 town-slab-straight/bend/t/cross、围栏 town-fence、第二种树 town-tree-b、灌木 town-bush、水面与岸边 town-water/town-shore、路灯 town-lamp、第二屋顶色 town-roof-alt 及第二种树四季变体 town-tree-b-spring/summer/autumn/winter；共 50 片瓦片（11 室内 + 39 小镇）。在 tokens.json pixel.scene 新增 roofAlt 三阶色（场景色板 22→25，上限 32）并在 palette.json 末尾追加 3 个 roofAlt 槽位（字符 C/D/E，既有槽位不变）；scripts/pixel-tokens.mts 的 MATERIALS 加入 roofAlt，scripts/pixel-atlas.mts 的 EXPECTED_TILE_COUNT=50、最终小镇瓦片常量/REQUIRED_TILE_IDS 列出 39 片，node scripts/pixel-atlas.mts --write 重生成 generated 产物；src/main/scene/tokens.ts 同步解析 roofAlt，android/core DesignTokens.kt/DesignTokensTest.kt 同步镜像（t1 只跑 DesignTokensTest 镜像测试，全量 android/core 由 t3 按裁定 B 核验）；pixel-tokens.test.mts、pixel-atlas.test.mts、src/main/scene tokens/atlas 测试同步。
   why:
     - pixel-town-mockup-review 已用草稿瓦片产出效果图并由需求方 2026-12-16 全部确认，但定稿小镇需要完整户外瓦片目录（草地纹理、两种道路四向、围栏、两种树、灌木、水面岸边、路灯、多屋顶色与树变体位）经 assets/pixel 与图集流水线入库并校验，后续 pixel-town-map 与 electron-office-daylight 才能按最终瓦片渲染和取色。
     - 计划变更 pixel-town-tileset 要求在评审通过的草稿基础上定稿并补齐瓦片、色值进 tokens.pixel 且同步 Android 镜像、评审过的小镇效果图改用定稿瓦片重新生成且不偏离评审通过的效果图；本变更把这些资产、校验常量、文档与镜像一次落地，为像素小镇全景渲染与昼夜四季提供唯一瓦片来源。
@@ -19,9 +19,9 @@ scope:
   in:
     - assets/pixel/tiles.json 新增 20 片定稿小镇瓦片（id 清单见 summary）；assets/pixel/palette.json 末尾追加 roofAlt 槽位；assets/pixel/generated 由 node scripts/pixel-atlas.mts --write 重生成。
     - testdata/design/tokens.json pixel.scene 新增 roofAlt 三阶色（场景色板 22→25，≤32）；scripts/pixel-tokens.mts 与 scripts/pixel-atlas.mts 校验常量/最终瓦片清单同步；scripts/pixel-tokens.test.mts 与 scripts/pixel-atlas.test.mts 同步。
-    - src/main/scene/tokens.ts 同步解析 roofAlt（scene 目录仅此一个文件改动）；android/core DesignTokens.kt 与 DesignTokensTest.kt 同步新色值镜像与断言；android/core test 保持通过（色值镜像）。
     - docs/pixel-office-design.md 新增「定稿小镇户外瓦片」小节（瓦片目录、roofAlt 与屋顶按建筑序号取色规则、规范道路朝向、草稿提升与已评审效果图零偏离）并追加修订 14。
     - 测试与门：pixel-tokens.ts/pixel-atlas.ts/场景 tokens/atlas 测试通过；node scripts/pixel-prototype.mts 校验通过且 testdata/pixel-office/prototype 相对 dev 零改动；完整回归命令（497 字节）按 Chief 裁定 B 仅允许 android/core 两份读共享夹具旧测试失败、其余步骤 EXIT=0；守卫/范围/红线/树干净门。
+    - src/main/scene/tokens.ts 同步解析 roofAlt（scene 目录仅此一个文件改动）；android/core DesignTokens.kt 与 DesignTokensTest.kt 同步新色值镜像与断言；t1 单跑 DesignTokensTest 镜像测试通过；android/core 全量由 t3 按 Chief 裁定 B 核验（仅两份旧测试失败）。
   out:
     - 不做完整小镇全景渲染、DOM 街区/建筑列表、场景热区/导航、对话框、建筑内部信息、昼夜与四季运行时逻辑（后续 pixel-town-map / fullscreen-scene / inworld-info / daylight）；不改 src/renderer 与 src/main/scene 其它文件、不改 scene-spec/golden/fixtures。
     - 不改变已评审通过的 19 片草稿瓦片 id/像素与 16 张已通过效果图 PNG（零偏离，如需偏离须回需求方重新评审并另走变更）；不新增界面文案与 MUST、不新增场景 delta、不改 tech 标准。
