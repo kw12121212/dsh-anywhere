@@ -37,9 +37,24 @@ describe('SectionCard 多子项纵向堆叠（fix-android-sectioncard-overlap）
     const src = read(settingsUi)
     const body = sectionCardSource(src)
     expect(body, 'SectionCard 必须保留 Surface 容器').toContain('Surface(')
-    expect(body, 'SectionCard 的 content 必须由 Column 承载，多个直接子项才能纵向堆叠').toMatch(
-      /Column\s*\([^)]*\)\s*\{\s*content\(\)\s*\}/,
-    )
+    const col = body.search(/Column\s*\(/)
+    expect(col, 'SectionCard 的 content 必须由 Column 承载，多个直接子项才能纵向堆叠').toBeGreaterThanOrEqual(0)
+    // 按括号配对找到 Column(...) 的右括号（参数里允许 Modifier.fillMaxWidth() 这类嵌套括号），
+    // 再断言其后紧跟的 lambda 块直接承载 content()。
+    let depth = 0
+    let close = -1
+    for (let i = body.indexOf('(', col); i < body.length; i++) {
+      if (body[i] === '(') depth += 1
+      else if (body[i] === ')') {
+        depth -= 1
+        if (depth === 0) {
+          close = i
+          break
+        }
+      }
+    }
+    expect(close, 'unterminated Column(...)').toBeGreaterThan(0)
+    expect(body.slice(close + 1), 'Column 的 lambda 必须直接承载 content()').toMatch(/^\s*\{\s*content\(\)\s*\}/)
   })
 
   it('SectionCard 不得把 content() 直接放在 Surface 的 content lambda 里（Box 会叠放子项）', () => {
