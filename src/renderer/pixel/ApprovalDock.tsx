@@ -31,6 +31,13 @@ export interface ApprovalDockProps {
   botNames?: ReadonlyMap<string, string>
   /** 会话 id → Bot 名（两类提问卡按会话归属显示）。 */
   sessionNames?: ReadonlyMap<string, string>
+  /** 会话 id → Bot id：两类提问卡据此写出 data-bot-id（electron-office-scene-hit-targets 的待处理卡聚焦契约）。 */
+  sessionBots?: ReadonlyMap<string, string>
+  /**
+   * 聚焦请求：点击场景里的小人热区时请求把焦点落到该 Bot 在停靠区里的首张待处理卡（design 决策 approval-dock-focus-contract）。
+   * 每次请求换一个新的 seq；该 Bot 没有待处理卡时不聚焦任何别的卡。
+   */
+  focusRequest?: { readonly botId: string; readonly seq: number } | null
   onSoundEvent?: (event: 'done' | 'error') => void
   onOpenSettings?: (tab: 'models' | 'integrations', section?: 'connectors') => void
 }
@@ -58,9 +65,24 @@ export function ApprovalDock({
   target = null,
   botNames,
   sessionNames,
+  sessionBots,
+  focusRequest = null,
   onSoundEvent,
   onOpenSettings
 }: ApprovalDockProps): preact.JSX.Element | null {
+  const rootRef = useRef<HTMLElement | null>(null)
+  // 待处理卡聚焦契约（electron-office-scene-hit-targets）：请求聚焦某 Bot 时，把焦点落到该 Bot 在停靠区里的首张卡
+  //（卡片带 tabIndex={-1} 可聚焦、data-bot-id 标明归属），不碰其他 Bot 的卡；同一个请求只处理一次，卡片稍后才到时补聚焦。
+  const handledFocusRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (focusRequest === null || handledFocusRef.current === focusRequest.seq) return
+    const root = rootRef.current
+    if (root === null) return
+    const card = [...root.querySelectorAll<HTMLElement>('article.pixel-approval-card[data-bot-id]')].find((el) => el.dataset.botId === focusRequest.botId)
+    if (card === undefined) return // 该 Bot 没有待处理卡：不聚焦其他 Bot 的卡
+    handledFocusRef.current = focusRequest.seq
+    card.focus()
+  }, [focusRequest, model])
   const s = APPROVAL_STRINGS[lang]
   const st = SETTINGS_STRINGS[lang]
   const [secretDrafts, setSecretDrafts] = useState<Record<string, string>>({})
@@ -155,7 +177,7 @@ export function ApprovalDock({
   const roomId = target !== null && target.kind === 'room' ? target.id : null
 
   return (
-    <section class="pixel-approval-dock" data-testid="approval-dock">
+    <section class="pixel-approval-dock" data-testid="approval-dock" ref={rootRef}>
       {readOnly && (
         <p class="pixel-approval-dock__readonly" data-testid="approval-readonly-hint">
           {s.readOnlyHint}
@@ -182,7 +204,7 @@ export function ApprovalDock({
             [g.id]: { ...(prev[g.id] ?? {}), [questionId]: toggleSelection(prev[g.id]?.[questionId] ?? [], label, multiSelect) }
           }))
         return (
-          <article key={g.id} class="pixel-approval-card" data-testid={`question-group-${g.id}`} data-mode={g.mode} data-expired={g.expired ? 'true' : 'false'}>
+          <article key={g.id} class="pixel-approval-card" data-testid={`question-group-${g.id}`} data-mode={g.mode} data-expired={g.expired ? 'true' : 'false'} data-bot-id={sessionBots?.get(g.sessionId)} tabIndex={-1}>
             <strong>{g.kind === 'plan-review' ? s.planReview : s.questionTitle}</strong>
             <Who name={sessionNames?.get(g.sessionId) ?? null} testid={`question-who-${g.id}`} />
             {g.questions.map((q) => (
@@ -267,7 +289,7 @@ export function ApprovalDock({
         const toggle = (label: string): void =>
           setAskSelected((prev) => ({ ...prev, [cardKey]: toggleSelection(prev[cardKey] ?? [], label, q.multiSelect) }))
         return (
-          <article key={`ask-${cardKey}`} class="pixel-approval-card" data-testid={`ask-question-${q.id}`} data-mode={q.multiSelect ? 'multi' : 'single'}>
+          <article key={`ask-${cardKey}`} class="pixel-approval-card" data-testid={`ask-question-${q.id}`} data-mode={q.multiSelect ? 'multi' : 'single'} data-bot-id={sessionBots?.get(q.sessionId)} tabIndex={-1}>
             <Who name={sessionNames?.get(q.sessionId) ?? null} testid={`ask-question-who-${q.id}`} />
             <p>{q.question}</p>
             {q.detail !== null && <p>{q.detail}</p>}
@@ -332,7 +354,7 @@ export function ApprovalDock({
       })}
 
       {model.approvals.map((item) => (
-        <article key={item.id} class="pixel-approval-card" data-testid={`approval-${item.id}`} data-answerable={item.answerable ? 'true' : 'false'}>
+        <article key={item.id} class="pixel-approval-card" data-testid={`approval-${item.id}`} data-answerable={item.answerable ? 'true' : 'false'} data-bot-id={item.botId} tabIndex={-1}>
           <strong>{item.tool}</strong>
           {item.taskTitle !== null && <span class="pixel-approval-card__task">{item.taskTitle}</span>}
           <Who name={botName(item.botId)} testid={`approval-who-${item.id}`} />
@@ -365,7 +387,7 @@ export function ApprovalDock({
         const needsValue = sec.kind === 'fill'
         const check = needsValue ? checkSecretDraft(sec.delivery, draft) : 'ok'
         return (
-          <article key={sec.id} class="pixel-approval-card" data-testid={`secret-${sec.id}`} data-kind={sec.kind} data-delivery={sec.delivery}>
+          <article key={sec.id} class="pixel-approval-card" data-testid={`secret-${sec.id}`} data-kind={sec.kind} data-delivery={sec.delivery} data-bot-id={sec.botId} tabIndex={-1}>
             <strong>{sec.name}</strong>
             <Who name={botName(sec.botId)} testid={`secret-who-${sec.id}`} />
             <p>{sec.purpose}</p>
@@ -426,7 +448,7 @@ export function ApprovalDock({
       })}
 
       {controlVisible && control !== null && (
-        <article class="pixel-approval-card" data-testid="control-actions-card">
+        <article class="pixel-approval-card" data-testid="control-actions-card" data-bot-id={target !== null && target.kind === 'bot' ? target.id : undefined} tabIndex={-1}>
           <strong>{s.controlTitle}</strong>
           {control.roomWorking && roomId !== null && (
             <button type="button" disabled={disabled} data-testid="control-stop-room" onClick={() => void invoke('stop-room-work', { roomId }, s.stopRoom)}>
@@ -466,7 +488,7 @@ export function ApprovalDock({
       )}
 
       {control?.pausedWorks.map((pw) => (
-        <article key={pw.id} class="pixel-approval-card" data-testid={`paused-work-${pw.id}`}>
+        <article key={pw.id} class="pixel-approval-card" data-testid={`paused-work-${pw.id}`} data-bot-id={pw.toBotId ?? pw.fromBotId} tabIndex={-1}>
           <strong>{pw.label}</strong>
           <div>
             <button type="button" disabled={disabled} data-testid={`control-resume-work-${pw.id}`} onClick={() => void invoke('resume-work', { id: pw.id }, pw.label)}>
@@ -480,7 +502,7 @@ export function ApprovalDock({
       ))}
 
       {model.computerAsks.map((ask) => (
-        <article key={ask.id} class="pixel-approval-card" data-testid={`computer-ask-${ask.id}`}>
+        <article key={ask.id} class="pixel-approval-card" data-testid={`computer-ask-${ask.id}`} data-bot-id={ask.botId} tabIndex={-1}>
           <strong>{s.computerAsk(ask.appName)}</strong>
           <Who name={botName(ask.botId)} testid={`computer-who-${ask.id}`} />
           <div>
@@ -504,7 +526,7 @@ export function ApprovalDock({
       ))}
 
       {model.computerActive.map((active) => (
-        <article key={active.botId} class="pixel-approval-card" data-testid={`computer-active-${active.botId}`}>
+        <article key={active.botId} class="pixel-approval-card" data-testid={`computer-active-${active.botId}`} data-bot-id={active.botId} tabIndex={-1}>
           <strong>{s.computerOperating(active.app)}</strong>
           <Who name={botName(active.botId)} testid={`computer-active-who-${active.botId}`} />
           <button type="button" disabled={disabled} data-testid={`computer-stop-${active.botId}`} onClick={() => void invoke('computer-stop', { botId: active.botId }, `${s.stopComputer}: ${botName(active.botId) ?? active.botId}`)}>
@@ -514,7 +536,7 @@ export function ApprovalDock({
       ))}
 
       {model.modelRecoveries.map((item) => (
-        <article key={item.key} class="pixel-approval-card" data-testid={`recovery-${item.key}`} data-kind={item.kind}>
+        <article key={item.key} class="pixel-approval-card" data-testid={`recovery-${item.key}`} data-kind={item.kind} data-bot-id={item.botId} tabIndex={-1}>
           <strong>{item.kind === 'blocked' ? s.modelBlocked(item.code ?? '') : item.kind === 'overflow' ? s.contextOverflow : s.sessionMissing}</strong>
           <Who name={botName(item.botId)} testid={`recovery-who-${item.key}`} />
           {item.message !== null && <p>{item.message}</p>}
@@ -542,7 +564,7 @@ export function ApprovalDock({
       ))}
 
       {model.connectorRequests.map((con) => (
-        <article key={con.requestId} class="pixel-approval-card" data-testid={`connector-${con.requestId}`}>
+        <article key={con.requestId} class="pixel-approval-card" data-testid={`connector-${con.requestId}`} data-bot-id={con.botId} tabIndex={-1}>
           <strong>{con.name}</strong>
           <Who name={botName(con.botId)} testid={`connector-who-${con.requestId}`} />
           <p>{con.purpose}</p>
@@ -558,7 +580,7 @@ export function ApprovalDock({
       ))}
 
       {model.learningApprovals.map((lr) => (
-        <article key={`${lr.botId}-${lr.id}`} class="pixel-approval-card" data-testid={`learning-${lr.id}`} data-kind={lr.kind}>
+        <article key={`${lr.botId}-${lr.id}`} class="pixel-approval-card" data-testid={`learning-${lr.id}`} data-kind={lr.kind} data-bot-id={lr.botId} tabIndex={-1}>
           <strong>{lr.kind === 'skill' ? s.learningSkill : s.learningAgents}</strong>
           <Who name={botName(lr.botId)} testid={`learning-who-${lr.id}`} />
           <p>{lr.title}</p>
@@ -575,7 +597,7 @@ export function ApprovalDock({
       ))}
 
       {model.mailConfirms.map((ml) => (
-        <article key={ml.requestId} class="pixel-approval-card" data-testid={`mail-${ml.requestId}`} data-pending={ml.pending ? 'true' : 'false'}>
+        <article key={ml.requestId} class="pixel-approval-card" data-testid={`mail-${ml.requestId}`} data-pending={ml.pending ? 'true' : 'false'} data-bot-id={ml.botId} tabIndex={-1}>
           <strong>{ml.subject}</strong>
           <Who name={botName(ml.botId)} testid={`mail-who-${ml.requestId}`} />
           <p>{ml.to}</p>

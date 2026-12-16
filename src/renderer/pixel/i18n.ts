@@ -51,6 +51,11 @@ export interface ShellStrings {
   chatFallback: string
   /** 顶栏「需要你」图标按钮的可读名称（有待处理项时带数量）。 */
   needsYouButton: (n: number | null) => string
+  /** 场景可点热区里四类对象的可读名称（electron-office-scene-hit-targets）；房间与 Bot 的可读名称复用 roomEntry 与 botEntry。 */
+  hitWhiteboard: string
+  hitStickyWall: string
+  hitGoalBar: string
+  hitNameplate: string
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
@@ -107,7 +112,11 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     floorFallback: '楼层',
     roomFallback: '房间',
     chatFallback: 'Bot',
-    needsYouButton: (n) => (n === null || n === 0 ? '需要你' : `需要你（${n}）`)
+    needsYouButton: (n) => (n === null || n === 0 ? '需要你' : `需要你（${n}）`),
+    hitWhiteboard: '白板',
+    hitStickyWall: '便签墙',
+    hitGoalBar: '目标条',
+    hitNameplate: '成员名牌'
   },
   en: {
     appName: 'DSH Office',
@@ -162,7 +171,11 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     floorFallback: 'Floor',
     roomFallback: 'Room',
     chatFallback: 'Bot',
-    needsYouButton: (n) => (n === null || n === 0 ? 'Needs you' : `Needs you (${n})`)
+    needsYouButton: (n) => (n === null || n === 0 ? 'Needs you' : `Needs you (${n})`),
+    hitWhiteboard: 'Whiteboard',
+    hitStickyWall: 'Sticky wall',
+    hitGoalBar: 'Goal bar',
+    hitNameplate: 'Member nameplate'
   }
 }
 

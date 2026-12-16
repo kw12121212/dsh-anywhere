@@ -1037,3 +1037,289 @@ describe('Shell > 镜头', () => {
     expect(new Set(views().map((v) => `${v.scale}:${v.scrollX}:${v.scrollY}`))).toEqual(new Set(['1:260:-40'])) // 取景纹丝不动
   })
 })
+
+// ── 场景可点热区（electron-office-scene-hit-targets t2）──────────────────────────
+// 楼层视图的房间热区、房间内部的小人与四类对象热区：位置按镜头帧换算、可聚焦、带可读名称，动作与既有入口同一套；
+// 悬停把高亮目标传给 drawFloor；从热区起手拖拽只平移镜头，短按才触发点击。stage 尺寸经 getBoundingClientRect 桩给定。
+describe('Shell > 场景可点热区', () => {
+  type Bot = Partial<SceneBot> & { botId: string }
+  // 标准单人房（simple-packing 的 session-room-a）：包围盒 (1,0) 7×8、内部 (2,1) 5×6、门 (4,7)、工位 (3,2)
+  const ROOM = { roomId: 'room-1', x: 1, y: 0, width: 7, height: 8, interior: { x: 2, y: 1, width: 5, height: 6 }, door: { x: 4, y: 7 }, seats: [{ botId: 'bot-alice', x: 3, y: 2 }] }
+  const quietTeam = { ...team, prefs: { motion: 'quiet' } }
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
+  const lastDraw = (): DrawFloorInput => draws()[draws().length - 1] as DrawFloorInput
+  const lastView = (): Viewport => draws()[draws().length - 1]?.view as Viewport
+  const hitButtons = (host: HTMLElement): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="scene-hit-target"]')]
+  const hitOf = (host: HTMLElement, kind: string, id?: string): HTMLButtonElement => {
+    const found = hitButtons(host).find((b) => b.dataset.hitKind === kind && (id === undefined || b.dataset.targetId === id))
+    if (found === undefined) throw new Error(`missing hit ${kind}:${id ?? ''}`)
+    return found
+  }
+  const keys = (host: HTMLElement): string[] => hitButtons(host).map((b) => `${b.dataset.hitKind}:${b.dataset.targetId}`)
+  /** 热区按钮的位置与尺寸（重绘回调写进 style 的 transform 与宽高）。 */
+  const box = (el: HTMLElement): { left: number; top: number; width: number; height: number } => {
+    const m = /^translate\(([-\d.]+)px, ([-\d.]+)px\)$/.exec(el.style.transform)
+    return { left: Number(m?.[1]), top: Number(m?.[2]), width: parseFloat(el.style.width), height: parseFloat(el.style.height) }
+  }
+  function stageSize(width: number, height: number): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+  }
+  /** 楼层替身：一间标准单人房；Alice 坐在自己的工位 (3,2)，Bob 站在房间包围盒之外的 (12,2)。 */
+  function useHitScene(floor: { width: number; height: number }): void {
+    const bots: Bot[] = [
+      { botId: 'bot-alice', cell: { x: 3, y: 2 } },
+      { botId: 'bot-bob', cell: { x: 12, y: 2 } }
+    ]
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        layouts: new Map([['sec-a', { floorId: 'sec-a', ...floor, rooms: [ROOM] }]]),
+        bots: bots.map(({ botId, ...rest }) => ({
+          botId,
+          floorId: 'sec-a',
+          cell: { x: 1, y: 1 },
+          facing: 'down',
+          status: 'idle',
+          moving: false,
+          speaking: false,
+          targetCell: null,
+          waitTicks: 0,
+          doneSeen: new Map<string, number>(),
+          homeRoomId: null,
+          currentRoomId: null,
+          memberRoomIds: [],
+          ...rest
+        })),
+        agents: []
+      }) as unknown as Scene
+  }
+  function pointer(el: Element, type: string, clientX: number, clientY: number): void {
+    el.dispatchEvent(new MouseEvent(type, { clientX, clientY, button: 0, bubbles: true, cancelable: true }))
+  }
+  async function openRoomView(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+  }
+  async function floorView(host: HTMLElement): Promise<void> {
+    await openRoomView(host)
+    ;(host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+  }
+  const level = (host: HTMLElement): string | null => host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level') ?? null
+  const crumbRoom = (host: HTMLElement): string | null | undefined => host.querySelector('[data-testid="crumb-room"]')?.textContent
+  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+  const snapshot = (draw: DrawFloorInput): string => JSON.stringify([...draw.scene.bots, ...draw.scene.agents].map((who) => ['botId' in who ? who.botId : '', who.cell]))
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('楼层视图：每个房间一个可聚焦的原生按钮热区，带可读名称并按镜头定位；点击进入房间内部', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await floorView(host)
+    // 整层 16×9 格 = 256×144 源像素，在 1280×720 下按 5 倍铺满；房间 (1,0) 7×8 格 → (80,0) 560×640
+    const hits = hitButtons(host)
+    expect(hits).toHaveLength(1)
+    const hit = hits[0] as HTMLButtonElement
+    expect(hit.tagName).toBe('BUTTON')
+    expect(hit.getAttribute('type')).toBe('button')
+    expect(hit.dataset.hitKind).toBe('room')
+    expect(hit.dataset.targetId).toBe('room-1')
+    expect(hit.className).toBe('pixel-hit-target')
+    expect(hit.getAttribute('aria-label')).toBe('平台组，1 名成员')
+    expect(box(hit)).toEqual({ left: 80, top: 0, width: 560, height: 640 })
+    // 键盘可聚焦；激活与点击是同一个动作
+    hit.focus()
+    expect(document.activeElement).toBe(hit)
+    hit.click()
+    await flush()
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('平台组')
+    // 缩略总览没有热区
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(hitButtons(host)).toHaveLength(0)
+  })
+
+  it('房间内部：小人热区只占座位列宽（不遮挡白板、目标条、便签墙），打开该 Bot 的聊天；先关掉房间对象面板，再把焦点落到它的首张待处理卡', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    // 两个 Bot 各有一张待处理的工具审批卡
+    const host = mount({ team: { ...quietTeam, work: { ...quietTeam.work, approvals: [...quietTeam.work.approvals, { id: 'ap-2', roomId: 'room-2', botId: 'bot-bob', tool: 'shell' }] } } })
+    await openRoomView(host)
+    // 房间取景 4 倍：身体框 (48,5) 16×38 源像素 → (544,188) 64×152；顶行对象在 y=232
+    expect(keys(host)).toEqual(['bot:bot-alice', 'whiteboard:whiteboard', 'goal-bar:goal-bar', 'sticky-wall:sticky-wall', 'member-nameplate:member-nameplate'])
+    const hit = hitOf(host, 'bot', 'bot-alice')
+    expect(hit.getAttribute('aria-label')).toBe('Alice（Bot）')
+    expect(box(hit)).toEqual({ left: 544, top: 188, width: 64, height: 152 })
+    const body = box(hit)
+    for (const [kind, left] of [['whiteboard', 480], ['goal-bar', 608], ['sticky-wall', 736]] as const) {
+      const other = box(hitOf(host, kind))
+      expect(other, kind).toEqual({ left, top: 232, width: 64, height: 64 })
+      expect(other.left + other.width <= body.left || other.left >= body.left + body.width, `${kind} 与小人热区零水平重叠`).toBe(true)
+    }
+    // 房间包围盒之外的 Bob 没有热区
+    expect(hitButtons(host).some((b) => b.dataset.targetId === 'bot-bob')).toBe(false)
+    // 先打开房间对象面板：此时停靠区与聊天面板没有挂载
+    ;(host.querySelector('[data-testid="open-board"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-objects-panel"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="approval-dock"]')).toBeNull()
+    hit.click()
+    await flush()
+    // 面板已关，停靠区与聊天面板挂载，进了 Alice 的聊天
+    expect(host.querySelector('[data-testid="room-objects-panel"]')).toBeNull()
+    expect(host.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('Alice')
+    // 焦点落在 Alice 的首张待处理卡（工具审批 ap-1），不落在 Bob 的审批卡 ap-2
+    const focused = document.activeElement as HTMLElement
+    expect(focused.dataset.testid).toBe('approval-ap-1')
+    expect(focused.dataset.botId).toBe('bot-alice')
+    const bobs = host.querySelector<HTMLElement>('article.pixel-approval-card[data-bot-id="bot-bob"]')
+    expect(bobs?.dataset.testid).toBe('approval-ap-2')
+    expect(focused).not.toBe(bobs)
+  })
+
+  it('四类对象热区打开与侧栏按钮相同的面板：白板→看板、便签墙→待办、目标条→目标、成员名牌→成员页签；侧栏按钮与成员列表仍在', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    hitOf(host, 'whiteboard').click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
+    hitOf(host, 'sticky-wall').click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-todos-view"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="room-board-view"]')).toBeNull()
+    hitOf(host, 'goal-bar').click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-goal-view"]')).not.toBeNull()
+    hitOf(host, 'member-nameplate').click()
+    await flush()
+    const members = host.querySelector('[data-testid="room-members-view"]')
+    expect(members).not.toBeNull()
+    expect(members?.textContent).toContain('Alice')
+    // 与侧栏按钮同一套状态：面板页签高亮在「成员」；既有侧栏按钮、页签与成员列表都还在
+    expect(host.querySelector('[data-testid="tab-members"]')?.getAttribute('aria-selected')).toBe('true')
+    for (const testid of ['open-board', 'open-todos', 'open-goal', 'tab-board', 'tab-todos', 'tab-goal', 'tab-members']) expect(host.querySelector(`[data-testid="${testid}"]`), testid).not.toBeNull()
+    expect(host.querySelector('.pixel-floor__members')?.textContent).toContain('Alice')
+    ;(host.querySelector('[data-testid="open-board"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
+    // English：四类对象的可读名称是英文
+    render(<Shell lang="en" platform="linux" team={quietTeam} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(hitOf(host, 'whiteboard').getAttribute('aria-label')).toBe('Whiteboard')
+    expect(hitOf(host, 'sticky-wall').getAttribute('aria-label')).toBe('Sticky wall')
+    expect(hitOf(host, 'goal-bar').getAttribute('aria-label')).toBe('Goal bar')
+    expect(hitOf(host, 'member-nameplate').getAttribute('aria-label')).toBe('Member nameplate')
+    for (const hit of hitButtons(host)) expect(hit.getAttribute('aria-label')).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('悬停房间或小人热区时把高亮目标传给 drawFloor，移开后清除；四类对象热区不高亮', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await floorView(host)
+    vi.mocked(drawFloor).mockClear()
+    const room = hitOf(host, 'room')
+    room.dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+    room.dispatchEvent(new MouseEvent('pointerleave'))
+    await wait(60)
+    expect(lastDraw().highlight ?? null).toBeNull()
+    room.click()
+    await flush()
+    await wait(60)
+    vi.mocked(drawFloor).mockClear()
+    const bot = hitOf(host, 'bot', 'bot-alice')
+    bot.dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'bot', id: 'bot-alice' })
+    bot.dispatchEvent(new MouseEvent('pointerleave'))
+    hitOf(host, 'whiteboard').dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight ?? null).toBeNull()
+  })
+
+  it('拖拽与短按：视口外的房间没有热区；从热区起手位移超过阈值才平移镜头、不触发热区点击、不改小人位置，按钮不重建且焦点不丢；短按后 click 照常触发', async () => {
+    useHitScene({ width: 100, height: 40 }) // 1600×640 源像素：X 可平移
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await floorView(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -40 })
+    // 房间（源像素 x 16–128）完全在视口（x ≥ 160）左侧之外：没有热区
+    expect(hitButtons(host)).toHaveLength(0)
+    const canvas = canvasOf(host)
+    pointer(canvas, 'pointerdown', 300, 300)
+    pointer(canvas, 'pointermove', 900, 300)
+    pointer(canvas, 'pointerup', 900, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    const hit = hitOf(host, 'room')
+    expect(box(hit)).toEqual({ left: 16, top: 40, width: 112, height: 128 })
+    hit.focus()
+    const before = snapshot(lastDraw())
+    // 从热区起手：5 CSS px 以内的移动既不平移也不算拖拽
+    pointer(hit, 'pointerdown', 600, 300)
+    pointer(hit, 'pointermove', 597, 301)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    // 越过阈值：只平移镜头（内容左移 100）
+    pointer(hit, 'pointermove', 500, 300)
+    pointer(hit, 'pointerup', 500, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(100)
+    expect(level(host)).toBe('floor')
+    expect(snapshot(lastDraw())).toBe(before) // 拖动小人（热区）不改变位置与场景快照
+    // 拖拽之后落到按钮上的 click 被拦下：不导航
+    hit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flush()
+    expect(level(host)).toBe('floor')
+    // 热区按钮没有被重建、焦点还在；位置跟随镜头并裁到视口左边
+    expect(hitOf(host, 'room')).toBe(hit)
+    expect(document.activeElement).toBe(hit)
+    expect(box(hit)).toEqual({ left: 0, top: 40, width: 28, height: 128 })
+    // 热区上的滚轮与 Ctrl+滚轮同样操作镜头：滚轮向左把内容右移回 120（钳在左边界），房间完整回到视口，热区跟着变宽
+    const hitWheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean; clientX?: number; clientY?: number }): void => {
+      const event = new WheelEvent('wheel', { deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0, bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'ctrlKey', { value: init.ctrlKey ?? false })
+      Object.defineProperty(event, 'clientX', { value: init.clientX ?? 600 })
+      Object.defineProperty(event, 'clientY', { value: init.clientY ?? 300 })
+      hit.dispatchEvent(event)
+    }
+    hitWheel({ deltaX: -120 })
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    expect(hitOf(host, 'room')).toBe(hit)
+    expect(box(hit)).toEqual({ left: 16, top: 40, width: 112, height: 128 })
+    // 以房间中心为锚点放大一步到 2 倍：锚点下的世界点 (72,64) 不动，相机落到 (36,12)；房间世界 x 16–128、y 0–128
+    // 换算后左上角越出视口，热区裁成 (0,0) 184×232，按钮仍是同一个、焦点还在
+    hitWheel({ deltaY: -100, ctrlKey: true, clientX: 72, clientY: 104 })
+    await wait(60)
+    expect(lastView().scale).toBe(2)
+    expect(hitOf(host, 'room')).toBe(hit)
+    expect(document.activeElement).toBe(hit)
+    expect(box(hit)).toEqual({ left: 0, top: 0, width: 184, height: 232 })
+    // 回到适配倍数后短按（不超过阈值）释放，click 照常触发：进入房间
+    hitWheel({ deltaY: 100, ctrlKey: true })
+    await wait(60)
+    expect(lastView().scale).toBe(1)
+    pointer(hit, 'pointerdown', 600, 300)
+    pointer(hit, 'pointermove', 603, 301)
+    pointer(hit, 'pointerup', 603, 301)
+    hit.click()
+    await flush()
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('平台组')
+  })
+})

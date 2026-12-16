@@ -2,16 +2,17 @@
 // blit 部分用最小合成图集验证直写规则；draw-floor 用真实图集与 scene-core 的真实夹具，
 // 断言画面里确实画出了瓦片与小人（不是空缓冲），并锁定可见区域裁剪与整数倍放大。
 // 家具层（electron-office-scene-furniture）：用真实图集逐像素核对七种家具瓦片、层级、门格、开放工位区、省略顺序、缺瓦片容错，以及有人坐着时座位正下方的工位桌与右侧显示器不被角色帧遮挡。
+// 悬停高亮（electron-office-scene-hit-targets）：高亮框只出现在目标矩形边缘的两圈像素上，框内外其余像素与不高亮时逐字节相同。
 // 放在 node 侧（src/main/scene）：它经 testkit 读真实文件；被测对象是 src/renderer/pixel 的纯逻辑，
 // 渲染层自身保持无 node 依赖。
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { type Atlas, readImageIndices, resolveRgba, tileImage } from './atlas'
-import { encodeLayout, isWalkable, openAreaSeat, type Rect, type RoomBox } from './layout'
+import { encodeLayout, isWalkable, openAreaSeat, type FloorLayout, type Rect, type RoomBox } from './layout'
 import { buildScene, parsePreviousScene, type Scene } from './scene'
 import { envelopeValue, fixturePath, loadAtlas, loadSceneSpec } from './testkit'
 import { blitRect, chooseScale, createBuffer } from '../../renderer/pixel/blit'
-import { type DrawFloorInput, drawFloor, firstFrame, frameCountOf, placeOpenAreaFurniture, placeRoomFurniture, resolvePart } from '../../renderer/pixel/draw-floor'
+import { type DrawFloorInput, drawFloor, firstFrame, frameCountOf, type Highlight, placeOpenAreaFurniture, placeRoomFurniture, resolvePart, SPRITE_BODY } from '../../renderer/pixel/draw-floor'
 
 const OPAQUE = { r: 10, g: 20, b: 30, a: 255 }
 const RED = { r: 255, g: 0, b: 0, a: 255 }
@@ -617,3 +618,149 @@ describe('draw-floor > 家具层：七种家具瓦片画在瓦片层之上、小
 function inRectCell(x: number, y: number, rect: Rect): boolean {
   return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
 }
+
+/** 两幅画面里不同的像素坐标（按行优先顺序）。 */
+function diffPixels(a: Buffer, b: Buffer): [number, number][] {
+  expect(a.width).toBe(b.width)
+  expect(a.height).toBe(b.height)
+  const out: [number, number][] = []
+  for (let y = 0; y < a.height; y++) {
+    for (let x = 0; x < a.width; x++) {
+      const o = (y * a.width + x) * 4
+      if (a.data[o] !== b.data[o] || a.data[o + 1] !== b.data[o + 1] || a.data[o + 2] !== b.data[o + 2] || a.data[o + 3] !== b.data[o + 3]) out.push([x, y])
+    }
+  }
+  return out
+}
+/** 高亮框的两圈像素坐标（矩形之内）：外圈厚 s、内圈厚 s（s = view.scale，1 源像素）。 */
+function highlightRing(x0: number, y0: number, w: number, h: number, s: number): { outer: [number, number][]; inner: [number, number][] } {
+  const band = (bx: number, by: number, bw: number, bh: number, t: number): [number, number][] => {
+    const out: [number, number][] = []
+    for (let y = by; y < by + bh; y++) {
+      for (let x = bx; x < bx + bw; x++) {
+        const dx = Math.min(x - bx, bx + bw - 1 - x)
+        const dy = Math.min(y - by, by + bh - 1 - y)
+        if (dx < t || dy < t) out.push([x, y])
+      }
+    }
+    return out
+  }
+  return { outer: band(x0, y0, w, h, s), inner: band(x0 + s, y0 + s, w - 2 * s, h - 2 * s, s) }
+}
+
+describe('draw-floor > 悬停高亮：目标房间包围盒或小人身体框的边缘画 2 源像素高亮框（electron-office-scene-hit-targets）', () => {
+  const atlas = loadAtlas()
+  const spec = loadSceneSpec()
+  const scene = buildScene(spec, atlas, envelopeValue(fixturePath('simple-packing', 'state')), envelopeValue(fixturePath('simple-packing', 'live')), null, 0)
+  const layout = [...scene.layouts.values()][0] as FloorLayout
+  const floorId = layout.floorId
+  const paint = (highlight?: Highlight | null, scale = 1): Buffer =>
+    drawFloor({ scene, floorId, atlas, view: { width: layout.width * TILE * scale, height: layout.height * TILE * scale, scrollX: 0, scrollY: 0, scale }, background: CLEAR, highlight })
+  /** 调色板里不透明色中最亮 / 最暗的一个（按 r+g+b，并列取下标小者），与 draw-floor 的取色规则同一口径。 */
+  const extreme = (which: 'bright' | 'dark'): { r: number; g: number; b: number; a: number } => {
+    let best = null as (typeof atlas.palette)[number] | null
+    for (const entry of atlas.palette) {
+      if (entry.rgba.a === 0) continue
+      if (best === null) {
+        best = entry
+        continue
+      }
+      const sum = entry.rgba.r + entry.rgba.g + entry.rgba.b
+      const bestSum = best.rgba.r + best.rgba.g + best.rgba.b
+      if (which === 'bright' ? sum > bestSum : sum < bestSum) best = entry
+    }
+    return (best as (typeof atlas.palette)[number]).rgba
+  }
+  const dark = extreme('dark')
+  const bright = extreme('bright')
+  /** 断言高亮框：外圈全是最暗色、内圈全是最亮色，框内其余像素与不高亮时相同，框外没有任何像素变化，且确实有相当一部分像素变了。 */
+  const expectHighlightFrame = (plain: Buffer, lit: Buffer, x0: number, y0: number, w: number, h: number, s: number): void => {
+    const { outer, inner } = highlightRing(x0, y0, w, h, s)
+    const ring = new Set([...outer, ...inner].map(([x, y]) => `${x},${y}`))
+    for (const [x, y] of outer) expect(pixel(lit, x, y), `外圈 (${x},${y})`).toEqual(dark)
+    for (const [x, y] of inner) expect(pixel(lit, x, y), `内圈 (${x},${y})`).toEqual(bright)
+    const changed = diffPixels(plain, lit)
+    const changedInside = changed.filter(([x, y]) => ring.has(`${x},${y}`))
+    expect(changedInside).toHaveLength(changed.length) // 框外没有像素变化
+    // 墙面与白板本身就用最亮色，落在这种像素上的内圈不变；其余至少一半的框像素确实变了（高亮可见）
+    expect(changed.length).toBeGreaterThanOrEqual(Math.floor(ring.size / 2))
+    // 框内（两圈以内）的画面不变
+    if (w > 4 * s && h > 4 * s) expect(pixel(lit, x0 + 2 * s, y0 + 2 * s)).toEqual(pixel(plain, x0 + 2 * s, y0 + 2 * s))
+  }
+
+  it('高亮房间：只有包围盒边缘的两圈像素变化（外圈最暗色、内圈最亮色，各 1 源像素），框内其余像素与不高亮时逐字节相同', () => {
+    const plain = paint()
+    expect(dark).not.toEqual(bright)
+    const room = layout.rooms[0] as { roomId: string; x: number; y: number; width: number; height: number }
+    const lit = paint({ kind: 'room', id: room.roomId })
+    expectHighlightFrame(plain, lit, room.x * TILE, room.y * TILE, room.width * TILE, room.height * TILE, 1)
+    // 逐像素抽查：四条边与四个角
+    const x0 = room.x * TILE
+    const y0 = room.y * TILE
+    const w = room.width * TILE
+    const h = room.height * TILE
+    for (const [x, y] of [
+      [x0, y0],
+      [x0 + 3, y0],
+      [x0, y0 + 3],
+      [x0 + w - 1, y0 + h - 1],
+      [x0 + w - 4, y0 + h - 1]
+    ] as const) {
+      expect(pixel(lit, x, y), `外圈 (${x},${y})`).toEqual(dark)
+    }
+    for (const [x, y] of [
+      [x0 + 1, y0 + 1],
+      [x0 + 3, y0 + 1],
+      [x0 + 1, y0 + 3],
+      [x0 + w - 2, y0 + h - 2]
+    ] as const) {
+      expect(pixel(lit, x, y), `内圈 (${x},${y})`).toEqual(bright)
+    }
+    for (const [x, y] of [[x0 + 2, y0 + 2], [x0 + 3, y0 + 2], [x0 + 2, y0 + 3], [x0 + w - 3, y0 + h - 3]] as const) {
+      expect(pixel(lit, x, y)).toEqual(pixel(plain, x, y))
+    }
+  })
+
+  it('高亮小人：框画在小人身体框（座位列宽 16 × 高 38 源像素，顶在座位格上方 27 源像素）的边缘，Bot 与 Agent 同一规则', () => {
+    const plain = paint()
+    const seat = (layout.rooms[0] as RoomBox).seats[0] as { botId: string; x: number; y: number }
+    const lit = paint({ kind: 'bot', id: seat.botId })
+    const x0 = seat.x * TILE
+    const y0 = (seat.y + 1) * TILE - 48 + SPRITE_BODY.y
+    const w = SPRITE_BODY.width
+    const h = SPRITE_BODY.height
+    expectHighlightFrame(plain, lit, x0, y0, w, h, 1)
+    expect(pixel(lit, x0, y0)).toEqual(dark)
+    expect(pixel(lit, x0 + w - 1, y0 + h - 1)).toEqual(dark)
+    expect(pixel(lit, x0 + 1, y0 + 1)).toEqual(bright)
+    expect(pixel(lit, x0 + w - 2, y0 + h - 2)).toEqual(bright)
+    // Agent 小人同规则：agent-sprite 夹具的开放区里的 Agent
+    const openScene = buildScene(spec, atlas, envelopeValue(fixturePath('agent-sprite', 'state')), envelopeValue(fixturePath('agent-sprite', 'live')), null, 0)
+    const openLayout = [...openScene.layouts.values()].find((l) => l.floorId === openScene.agents[0]?.floorId) as typeof layout
+    const agentView = { width: openLayout.width * TILE, height: openLayout.height * TILE, scrollX: 0, scrollY: 0, scale: 1 }
+    const agentId = openScene.agents[0]?.agentId as string
+    const agentCell = openScene.agents[0]?.cell as { x: number; y: number }
+    const plainOpen = drawFloor({ scene: openScene, floorId: openLayout.floorId, atlas, view: agentView, background: CLEAR })
+    const litOpen = drawFloor({ scene: openScene, floorId: openLayout.floorId, atlas, view: agentView, background: CLEAR, highlight: { kind: 'bot', id: agentId } })
+    expectHighlightFrame(plainOpen, litOpen, agentCell.x * TILE, (agentCell.y + 1) * TILE - 48 + SPRITE_BODY.y, w, h, 1)
+  })
+
+  it('高亮消失后画面复原：不传 highlight、传 null 或目标不在当前楼层时，缓冲与不传 highlight 逐字节相同；3 倍下每圈粗 3 物理像素', () => {
+    const plain = paint()
+    expect(diffPixels(paint(), plain)).toHaveLength(0)
+    expect(diffPixels(paint(null), plain)).toHaveLength(0)
+    expect(diffPixels(paint({ kind: 'room', id: 'no-such-room' }), plain)).toHaveLength(0)
+    expect(diffPixels(paint({ kind: 'bot', id: 'no-such-bot' }), plain)).toHaveLength(0)
+    const room = layout.rooms[0] as { roomId: string; x: number; y: number; width: number; height: number }
+    const big = paint(null, 3)
+    const bigLit = paint({ kind: 'room', id: room.roomId }, 3)
+    const x0 = room.x * TILE * 3
+    const y0 = room.y * TILE * 3
+    expectHighlightFrame(big, bigLit, x0, y0, room.width * TILE * 3, room.height * TILE * 3, 3)
+    expect(pixel(bigLit, x0, y0)).toEqual(dark)
+    expect(pixel(bigLit, x0 + 2, y0 + 2)).toEqual(dark) // 1 源像素 = 3 物理像素
+    expect(pixel(bigLit, x0 + 3, y0 + 3)).toEqual(bright)
+    expect(pixel(bigLit, x0 + 5, y0 + 5)).toEqual(bright)
+    expect(pixel(bigLit, x0 + 6, y0 + 6)).toEqual(pixel(big, x0 + 6, y0 + 6))
+  })
+})

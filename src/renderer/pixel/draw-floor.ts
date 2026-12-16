@@ -168,6 +168,54 @@ export interface DrawFloorInput {
   prevScene?: Scene | null
   /** 当前拍的进度 0 到 1：0 落在上一格、1 对齐当前格；只在有 Bot 走动时由调用方按 requestAnimationFrame 推进。 */
   stepProgress?: number
+  /** 悬停高亮（electron-office-scene-hit-targets）：给目标房间包围盒或小人身体框在最上层画高亮框；缺省不画。 */
+  highlight?: Highlight | null
+}
+
+/** 悬停高亮目标：房间包围盒（kind=room，id=roomId）或小人身体框（kind=bot，id=botId / agentId）。 */
+export interface Highlight {
+  readonly kind: 'room' | 'bot'
+  readonly id: string
+}
+
+/** 一格的边长（源像素）：图集瓦片为 16 像素，热区几何与镜头取景同一口径。 */
+export const TILE_PX = 16
+
+/**
+ * 小人帧（32×48）里不透明身体所占的矩形（帧内源像素，半开区间）：小人热区与悬停高亮框共用（design 决策 bot-hotspot-body-rect）。
+ * 横向宽 16 源像素、对齐座位列宽；纵向避开头顶与脚底的全透明行。
+ */
+export const SPRITE_BODY = { x: 8, y: 5, width: 16, height: 38 } as const
+
+function worldOrigin(cellX: number, cellY: number, frame: { readonly width: number; readonly height: number }): { x: number; y: number } {
+  return {
+    x: cellX * TILE_PX + ((TILE_PX - frame.width) / 2 | 0),
+    y: (cellY + 1) * TILE_PX - frame.height
+  }
+}
+
+/**
+ * 小人帧在世界源像素坐标（未缩放、不含镜头偏移）里的左上角，落点规则与小人层一致：
+ * 静态态（减少动态效果或 quiet）下走动中的小人直接取目标格，否则按节拍进度在上一格与当前格之间插值。
+ * 供场景热区几何复用（electron-office-scene-hit-targets）；不在当前楼层或没有格时为 null。
+ */
+export function spriteWorldOrigin(
+  who: { readonly id: string; readonly floorId: string; readonly cell: { readonly x: number; readonly y: number } | null; readonly moving: boolean; readonly targetCell: { readonly x: number; readonly y: number } | null },
+  previous: Scene | null,
+  staticFrames: boolean,
+  progress: number,
+  frame: { readonly width: number; readonly height: number }
+): { x: number; y: number } | null {
+  if (who.cell === null) return null
+  if (!who.moving) return worldOrigin(who.cell.x, who.cell.y, frame)
+  if (staticFrames) {
+    const at = who.targetCell ?? who.cell
+    return worldOrigin(at.x, at.y, frame)
+  }
+  const base = worldOrigin(who.cell.x, who.cell.y, frame)
+  const prev = previous === null ? null : (previous.bots.find((p) => p.botId === who.id) ?? null)
+  const offset = stepOffset(prev, { floorId: who.floorId, cell: who.cell }, progress, TILE_PX)
+  return { x: base.x + offset.x, y: base.y + offset.y }
 }
 
 export function drawFloor(input: DrawFloorInput): PixelBuffer {
@@ -267,7 +315,102 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
   // 画家序按落点（脚底基线）：走动插值与静态态画到目标格时，落点可能不在当前格
   sprites.sort((a, b) => a.y - b.y || a.x - b.x)
   for (const s of sprites) s.draw()
+
+  // 4. 悬停高亮（electron-office-scene-hit-targets）：最上层给目标房间包围盒或小人身体框画 2 源像素高亮框。
+  //    外侧 1 像素取调色板最暗色、内侧 1 像素取最亮色：墙面与白板本身就用最亮色，单色框落在墙上看不见。
+  //    没有 highlight（或目标不在当前楼层）时一笔不画，缓冲与不传 highlight 逐字节一致。
+  if (input.highlight !== undefined && input.highlight !== null) {
+    const rect = highlightRect(input.highlight, scene, layout, prevScene, staticFrames, stepProgress, cell, frameW, frameH, ox, oy)
+    if (rect !== null) paintHighlight(buffer, atlas, rect, view)
+  }
   return buffer
+}
+
+/** 高亮框在缓冲里的矩形（物理像素）：房间取包围盒，小人取当前落点的身体框；目标不在当前楼层时为 null。 */
+function highlightRect(
+  highlight: Highlight,
+  scene: Scene,
+  layout: FloorLayout,
+  prevScene: Scene | null,
+  staticFrames: boolean,
+  progress: number,
+  cell: number,
+  frameW: number,
+  frameH: number,
+  ox: number,
+  oy: number
+): { x: number; y: number; width: number; height: number } | null {
+  if (highlight.kind === 'room') {
+    const room = layout.rooms.find((box) => box.roomId === highlight.id)
+    return room === undefined ? null : { x: ox + room.x * cell, y: oy + room.y * cell, width: room.width * cell, height: room.height * cell }
+  }
+  const scale = Math.round(cell / TILE_PX)
+  const body = (origin: { x: number; y: number }): { x: number; y: number; width: number; height: number } => ({
+    x: origin.x + SPRITE_BODY.x * scale,
+    y: origin.y + SPRITE_BODY.y * scale,
+    width: SPRITE_BODY.width * scale,
+    height: SPRITE_BODY.height * scale
+  })
+  const bot = scene.bots.find((b) => b.botId === highlight.id)
+  if (bot !== undefined) {
+    if (bot.floorId !== layout.floorId || bot.cell === null) return null
+    return body(botOrigin(bot, prevScene, staticFrames, progress, cell, frameW, frameH, ox, oy))
+  }
+  const agent = scene.agents.find((a) => a.agentId === highlight.id)
+  if (agent === undefined || agent.floorId !== layout.floorId || agent.cell === null) return null
+  return body(spriteOrigin(agent.cell.x, agent.cell.y, cell, frameW, frameH, ox, oy))
+}
+
+/** 调色板里最亮或最暗的不透明色（按 r+g+b 之和，并列取下标小者）：高亮框颜色只取 atlas 调色板，不新增色值。 */
+function paletteExtreme(atlas: Atlas, which: 'bright' | 'dark'): Rgba {
+  let best = -1
+  let bestSum = which === 'bright' ? -1 : Number.MAX_SAFE_INTEGER
+  atlas.palette.forEach((entry, index) => {
+    const { r, g, b, a } = entry.rgba
+    if (a === 0) return
+    const sum = r + g + b
+    if (which === 'bright' ? sum > bestSum : sum < bestSum) {
+      best = index
+      bestSum = sum
+    }
+  })
+  return atlas.palette[best === -1 ? 0 : best].rgba
+}
+
+/** 在缓冲里填一个矩形（裁剪到缓冲范围，越界部分静默丢弃）。 */
+function fillRectClipped(buffer: PixelBuffer, x: number, y: number, width: number, height: number, colour: Rgba): void {
+  const x0 = Math.max(0, Math.round(x))
+  const y0 = Math.max(0, Math.round(y))
+  const x1 = Math.min(buffer.width, Math.round(x + width))
+  const y1 = Math.min(buffer.height, Math.round(y + height))
+  for (let py = y0; py < y1; py++) {
+    for (let px = x0; px < x1; px++) {
+      const o = (py * buffer.width + px) * 4
+      buffer.data[o] = colour.r
+      buffer.data[o + 1] = colour.g
+      buffer.data[o + 2] = colour.b
+      buffer.data[o + 3] = 255
+    }
+  }
+}
+
+/** 画 2 源像素高亮框：外侧一圈最暗色、内侧一圈最亮色，两圈都落在目标矩形之内。 */
+function paintHighlight(buffer: PixelBuffer, atlas: Atlas, rect: { x: number; y: number; width: number; height: number }, view: Viewport): void {
+  const s = view.scale
+  if (rect.width < 4 * s || rect.height < 4 * s) return
+  const dark = paletteExtreme(atlas, 'dark')
+  const bright = paletteExtreme(atlas, 'bright')
+  const { x, y, width: w, height: h } = rect
+  // 外圈（最暗）
+  fillRectClipped(buffer, x, y, w, s, dark)
+  fillRectClipped(buffer, x, y + h - s, w, s, dark)
+  fillRectClipped(buffer, x, y + s, s, h - 2 * s, dark)
+  fillRectClipped(buffer, x + w - s, y + s, s, h - 2 * s, dark)
+  // 内圈（最亮）
+  fillRectClipped(buffer, x + s, y + s, w - 2 * s, s, bright)
+  fillRectClipped(buffer, x + s, y + h - 2 * s, w - 2 * s, s, bright)
+  fillRectClipped(buffer, x + s, y + 2 * s, s, h - 4 * s, bright)
+  fillRectClipped(buffer, x + w - 2 * s, y + 2 * s, s, h - 4 * s, bright)
 }
 
 /**

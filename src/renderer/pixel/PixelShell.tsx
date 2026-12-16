@@ -27,7 +27,8 @@ import { StatusLamp } from './StatusPanel'
 import { statusView } from './status'
 import { createSurface, paint } from './canvas-painter'
 import { BEAT_MS, createAnimationClock, hasVisibleAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
-import { drawFloor, frameCountOf } from './draw-floor'
+import { drawFloor, frameCountOf, type Highlight } from './draw-floor'
+import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitAction, type HitTarget } from './scene-hit-targets'
 import {
   MAX_SCALE,
   clampFrame,
@@ -277,8 +278,25 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const cameraTargetRef = useRef<{ key: string; rect: FramingRect; floorId: string } | null>(null)
   const lastRectRef = useRef<{ floorId: string; rect: FramingRect } | null>(null)
   const transitionRef = useRef<{ raf: number; from: FramingRect; to: FramingRect; startedAt: number } | null>(null)
-  const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null)
+  /** 一次按下：只记录起点与 pointerId；位移超过拖拽阈值才标记为拖拽并捕获指针（electron-office-scene-hit-targets）。 */
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; dragging: boolean } | null>(null)
+  /** 拖拽之后的那次 click 不触发热区导航（没有指针捕获的宿主里它仍会落到按钮上）。 */
+  const suppressClickRef = useRef(false)
   const pinchAccRef = useRef(0)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const hitsRef = useRef<HTMLDivElement | null>(null)
+  // 场景可点热区（electron-office-scene-hit-targets）：热区集合只在变化时进 state 重建按钮；镜头每帧只改按钮的位置样式，
+  // 按钮 key 取「类别:id」，镜头平移缩放与悬停都不重建已聚焦的按钮。
+  const [hitList, setHitList] = useState<readonly HitTarget[]>([])
+  const hitSigRef = useRef('')
+  const hitLatestRef = useRef<readonly HitTarget[]>([])
+  // 悬停的房间或小人：传给 drawFloor 在位图缓冲里画高亮框
+  const [hover, setHover] = useState<Highlight | null>(null)
+  const hoverRef = useRef<Highlight | null>(null)
+  hoverRef.current = hover
+  // 待处理卡聚焦请求：点小人热区时发出，ApprovalDock 把焦点落到该 Bot 的首张待处理卡
+  const [dockFocus, setDockFocus] = useState<{ botId: string; seq: number } | null>(null)
+  const dockFocusSeq = useRef(0)
   /** 上次按视口算出的适配倍数（进入新目标、过渡结束、重新取景时更新）：视口尺寸变化时据此区分「用户放大过」与「停在适配倍数」。 */
   const fitScaleRef = useRef<number | null>(null)
   /** 量取视口：stage 的 CSS 尺寸与物理像素尺寸（与 canvas-painter 同口径，非整数 DPR 不出现小数宽高）。 */
@@ -381,17 +399,24 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0) return
     cancelTransition() // 过渡中用户操作：停在操作后的帧
-    dragRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
-    try {
-      canvasRef.current?.setPointerCapture(event.pointerId)
-    } catch {
-      // 宿主不支持指针捕获时仍可拖拽
-    }
+    // 只记录起点与 pointerId，按下时不捕获指针：短按释放后子按钮（场景热区）的 click 才能照常触发
+    suppressClickRef.current = false
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, dragging: false }
   }
   const onPointerMove = (event: PointerEvent): void => {
     const drag = dragRef.current
     const frame = cameraRef.current
     if (drag === null || frame === null || drag.pointerId !== event.pointerId) return
+    if (!drag.dragging) {
+      // 位移超过拖拽阈值才算拖拽：此刻才捕获指针，之后的 pointermove / pointerup 都落到 stage（拖动小人不改变位置，只平移镜头）
+      if (!isDragPast(drag.startX, drag.startY, event.clientX, event.clientY)) return
+      drag.dragging = true
+      try {
+        stageRef.current?.setPointerCapture(event.pointerId)
+      } catch {
+        // 宿主不支持指针捕获时仍可拖拽
+      }
+    }
     event.preventDefault()
     const { bounds, viewW, viewH, minScale, dpr } = cameraRuler()
     const dxPx = (event.clientX - drag.lastX) * dpr
@@ -405,11 +430,25 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const drag = dragRef.current
     if (drag === null || drag.pointerId !== event.pointerId) return
     dragRef.current = null
+    if (!drag.dragging) return // 短按：没有捕获过指针，子按钮的 click 照常触发
+    suppressClickRef.current = true // 拖拽之后的 click 不触发热区导航
     try {
-      canvasRef.current?.releasePointerCapture(event.pointerId)
+      stageRef.current?.releasePointerCapture(event.pointerId)
     } catch {
       // 宿主不支持指针捕获时忽略
     }
+  }
+  /** 还没越过拖拽阈值时指针离开了 stage（此时没有捕获）：放弃这次按下，等下一次。 */
+  const onPointerLeave = (event: PointerEvent): void => {
+    const drag = dragRef.current
+    if (drag !== null && !drag.dragging && drag.pointerId === event.pointerId) dragRef.current = null
+  }
+  /** 拖拽之后的那次 click 在捕获阶段拦下：没有指针捕获的宿主里它仍会落到热区按钮上。 */
+  const onClickCapture = (event: MouseEvent): void => {
+    if (!suppressClickRef.current) return
+    suppressClickRef.current = false
+    event.preventDefault()
+    event.stopPropagation()
   }
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault() // passive:false：画布上的滚轮只操作镜头，不滚动页面
@@ -443,25 +482,62 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     fitScaleRef.current = null
   }, [nav.level])
   useEffect(() => () => cancelTransition(), [])
-  // 画布交互只绑在 floor-canvas 上（拖拽平移、滚轮平移、Ctrl/Meta + 滚轮缩放）；卸载或离开视图（画布卸载）时移除。
-  // 镜头只改画布像素：不移动或重建面包屑、状态灯与可聚焦热区，键盘焦点留在原元素；不新增按钮、文案或快捷键。
+  // 画布交互绑在 stage 上（拖拽平移、滚轮平移、Ctrl/Meta + 滚轮缩放）：场景热区按钮是 stage 的子元素，在按钮上起手同样生效；
+  // 卸载或离开视图（画布卸载）时移除。
+  // 镜头只改画布像素：不移动或重建面包屑、状态灯与场景热区，键盘焦点留在原元素。
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (canvas === null) return
-    canvas.addEventListener('pointerdown', onPointerDown)
-    canvas.addEventListener('pointermove', onPointerMove)
-    canvas.addEventListener('pointerup', onPointerUp)
-    canvas.addEventListener('pointercancel', onPointerUp)
-    canvas.addEventListener('wheel', onWheel, { passive: false })
+    const stage = stageRef.current
+    if (stage === null) return
+    stage.addEventListener('pointerdown', onPointerDown)
+    stage.addEventListener('pointermove', onPointerMove)
+    stage.addEventListener('pointerup', onPointerUp)
+    stage.addEventListener('pointercancel', onPointerUp)
+    stage.addEventListener('pointerleave', onPointerLeave)
+    stage.addEventListener('wheel', onWheel, { passive: false })
+    stage.addEventListener('click', onClickCapture, true)
     return () => {
-      canvas.removeEventListener('pointerdown', onPointerDown)
-      canvas.removeEventListener('pointermove', onPointerMove)
-      canvas.removeEventListener('pointerup', onPointerUp)
-      canvas.removeEventListener('pointercancel', onPointerUp)
-      canvas.removeEventListener('wheel', onWheel)
+      stage.removeEventListener('pointerdown', onPointerDown)
+      stage.removeEventListener('pointermove', onPointerMove)
+      stage.removeEventListener('pointerup', onPointerUp)
+      stage.removeEventListener('pointercancel', onPointerUp)
+      stage.removeEventListener('pointerleave', onPointerLeave)
+      stage.removeEventListener('wheel', onWheel)
+      stage.removeEventListener('click', onClickCapture, true)
       dragRef.current = null
+      suppressClickRef.current = false
     }
   }, [canvasTick])
+  /** 把最新算出的热区矩形写到已挂载的按钮上：只改 transform 与宽高，不重建按钮，已聚焦的按钮不丢焦点。 */
+  const positionHits = (targets: readonly HitTarget[]): void => {
+    const layer = hitsRef.current
+    if (layer === null) return
+    const latest = new Map(targets.map((target) => [hitTargetKey(target), target]))
+    for (const button of layer.querySelectorAll<HTMLElement>('button[data-hit-kind]')) {
+      const target = latest.get(`${button.dataset.hitKind}:${button.dataset.targetId}`)
+      if (target === undefined) continue
+      button.style.transform = `translate(${target.rect.x}px, ${target.rect.y}px)`
+      button.style.width = `${target.rect.width}px`
+      button.style.height = `${target.rect.height}px`
+    }
+  }
+  /** 每帧同步热区：集合变了（签名不同）才重建按钮，否则只更新位置。 */
+  const syncHits = (targets: readonly HitTarget[]): void => {
+    hitLatestRef.current = targets
+    const signature = hitTargetsSignature(targets)
+    if (signature !== hitSigRef.current) {
+      hitSigRef.current = signature
+      setHitList(targets)
+    }
+    positionHits(targets)
+  }
+  // 悬停目标变化 → 补画一帧（高亮框画在位图缓冲里）
+  useEffect(() => {
+    schedulerRef.current?.request()
+  }, [hover])
+  // 每次提交后给新挂载的热区按钮对位（之后每帧由重绘回调直接改位置样式）
+  useEffect(() => {
+    positionHits(hitLatestRef.current)
+  })
   // 视口尺寸变化（窗口 resize、房间内部的聊天面板出现或消失让 stage 变宽变窄）：空闲态按新视口重算适配并重新居中或钳制，
   // 过渡中只重绘（下一帧按新尺寸取景，不取消过渡）。ResizeObserver 观察 stage，窗口 resize 兜底；卸载时清理。
   useEffect(() => {
@@ -608,6 +684,29 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     return map
   }, [team])
+  // 会话 id → Bot id：ApprovalDock 据此给两类提问卡写 data-bot-id（点小人热区时按 Bot 聚焦待处理卡）
+  const sessionBots = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const bot of (team?.bots as { id: string; sessionId?: unknown; parts?: unknown }[] | undefined) ?? []) {
+      if (typeof bot.sessionId === 'string' && bot.sessionId !== '') map.set(bot.sessionId, bot.id)
+      if (Array.isArray(bot.parts)) {
+        for (const part of bot.parts) {
+          if (typeof part === 'string' && part !== '') map.set(part, bot.id)
+        }
+      }
+    }
+    return map
+  }, [team])
+  // 房间名与成员数：楼层视图房间热区的可读名称
+  const roomFacts = useMemo(() => {
+    const names = new Map<string, string>()
+    const counts = new Map<string, number>()
+    for (const room of (team?.rooms as { id: string; name?: unknown; members?: unknown }[] | undefined) ?? []) {
+      names.set(room.id, typeof room.name === 'string' ? room.name : '')
+      counts.set(room.id, Array.isArray(room.members) ? room.members.length : 0)
+    }
+    return { names, counts }
+  }, [team])
   const readOnly = Boolean((team as { readOnly?: boolean } | null)?.readOnly)
   // state.browser 字段缺失时不显示浏览器入口不报错；为 true/false 时显示（false 时面板内提示未启用且不轮询）
   const hasBrowserField = team !== null && typeof (team as { browser?: unknown }).browser === 'boolean'
@@ -731,6 +830,21 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       if (cameraRef.current === null) cameraRef.current = settleFrame(target.rect)
       const { cssW, cssH, dpr, viewW, viewH } = measureView(canvas.parentElement)
       const view = frameViewport(cameraRef.current, viewW, viewH)
+      // 场景可点热区：每帧按当前镜头帧、场景与视口重算，与画布上的画面对齐
+      syncHits(
+        computeHitTargets({
+          level: navRef.current.level,
+          roomId: navRef.current.roomId,
+          layout,
+          scene: current,
+          camera: cameraRef.current,
+          view: { cssW, cssH, dpr },
+          prevScene: prevSceneRef.current,
+          staticFrames: staticRef.current,
+          stepProgress: stepRef.current,
+          frame: atlas.characterFrame
+        })
+      )
       const buffer = drawFloor({
         scene: current,
         floorId,
@@ -741,7 +855,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         quiet: quietRef.current,
         animPhase: animPhaseRef.current,
         prevScene: prevSceneRef.current,
-        stepProgress: stepRef.current
+        stepProgress: stepRef.current,
+        highlight: hoverRef.current
       })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
     })
@@ -761,6 +876,39 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     setNav(navOpen(withFloor, 'room', roomId))
     // 本地未读标记：仅写本地状态文件，不触发远端端点调用，失败静默忽略以免阻塞浏览
     void window.dshPixel?.markRead?.(roomId)?.catch(() => {})
+  }
+  /** 场景热区的动作：与总览房间格、成员列表、侧栏按钮走同一套导航与面板状态（electron-office-scene-hit-targets）。 */
+  const activateHit = (action: HitAction): void => {
+    if (action.type === 'enter-room') {
+      enterRoom(action.roomId, action.floorId)
+      return
+    }
+    if (action.type === 'open-bot') {
+      // 先关掉房间对象面板让 ApprovalDock 与 ChatPanel 挂载，再请求把焦点落到该 Bot 的首张待处理卡
+      setRoomObjectTab(null)
+      dockFocusSeq.current += 1
+      setDockFocus({ botId: action.botId, seq: dockFocusSeq.current })
+      enterRoom(action.botId, nav.floorId)
+      return
+    }
+    setRoomObjectTab(action.tab)
+  }
+  /** 悬停时要在位图缓冲里画高亮框的目标：只有房间与小人，四类对象热区不高亮。 */
+  const hoverTargetOf = (hit: HitTarget): Highlight | null => (hit.kind === 'room' || hit.kind === 'bot' ? { kind: hit.kind, id: hit.id } : null)
+  /** 热区的可读名称：房间与 Bot 复用总览、成员列表的叫法（缺名用通用名称，绝不回退到原始 id），四类对象用各自的双语名称。 */
+  const hitLabel = (hit: HitTarget): string => {
+    if (hit.kind === 'room') {
+      const name = roomFacts.names.get(hit.id)
+      return s.roomEntry(name === undefined || name === '' ? s.roomFallback : name, roomFacts.counts.get(hit.id) ?? 0)
+    }
+    if (hit.kind === 'bot') {
+      const name = botNames.get(hit.id) ?? sessionNames.get(hit.id)
+      return s.botEntry(name === undefined || name === '' ? s.chatFallback : name)
+    }
+    if (hit.kind === 'whiteboard') return s.hitWhiteboard
+    if (hit.kind === 'sticky-wall') return s.hitStickyWall
+    if (hit.kind === 'goal-bar') return s.hitGoalBar
+    return s.hitNameplate
   }
 
   return (
@@ -990,7 +1138,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
 
       {nav.level !== 'overview' && (
         <main class="pixel-floor" data-testid="floor-view" data-level={nav.level}>
-          <div class="pixel-floor__stage">
+          <div class="pixel-floor__stage" ref={stageRef}>
             <canvas
               ref={canvasCallback}
               class="pixel-floor__canvas"
@@ -999,6 +1147,23 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               data-testid="floor-canvas"
               style={{ touchAction: 'none' }}
             />
+            {/* 场景可点热区：透明原生按钮叠在画布上方，位置由重绘回调按镜头帧写入；悬停房间或小人时在位图缓冲里画高亮框 */}
+            <div class="pixel-floor__hits" ref={hitsRef}>
+              {hitList.map((hit) => (
+                <button
+                  key={hitTargetKey(hit)}
+                  type="button"
+                  class="pixel-hit-target"
+                  data-testid="scene-hit-target"
+                  data-hit-kind={hit.kind}
+                  data-target-id={hit.id}
+                  aria-label={hitLabel(hit)}
+                  onClick={() => activateHit(hit.action)}
+                  onPointerEnter={hoverTargetOf(hit) === null ? undefined : () => setHover(hoverTargetOf(hit))}
+                  onPointerLeave={() => setHover(null)}
+                />
+              ))}
+            </div>
           </div>
           {nav.level === 'room' && nav.roomId !== null && (
             <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(roomCrumb)}>
@@ -1044,6 +1209,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     target={chatTarget}
                     botNames={botNames}
                     sessionNames={sessionNames}
+                    sessionBots={sessionBots}
+                    focusRequest={dockFocus}
                     onSoundEvent={(event) => {
                       soundRef.current.play(event)
                     }}
