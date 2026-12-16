@@ -36,4 +36,4 @@ risks:
   - 既有 e2e 大量通过 crumb-floor 进入楼层视图（pixel-office、pixel-scene-furniture、pixel-scene-hit-targets、pixel-sound-engine、pixel-speech-bubbles、pixel-town-scene-spec 等）；删除 floor 级会同时弄红这些用例，需要逐一最小适配且不得削弱断言意图，完整回归必须覆盖所有 e2e。
   - 小镇全景在总览带画布后，视线/性能与动画时钟仍需正确门控（窗口隐藏、减少动态效果、无可见动画不重绘），否则可能每拍重绘或残留旧 transition；街道/招牌/热区位置依赖镜头换算，需 e2e 断言对齐。
   - 屋顶色、亮窗、! 与列表徽标需从 scene/live 只读派生，若误读成员归属或状态优先级会产生与状态图标/总览不一致的迹象；沿用 pendingByRoom 与 currentRoomId+working 避免分叉，并用单测与 e2e 锁定。
-  - 规格改动涉及 9 条 pixel-office MUST（含相机、热区、无障碍、气泡、家具、动画的术语与画布行为），漏改任一会在评审时被判规格漂移；按 design 决策逐条 MODIFIED delta 并在处置表落行、验收时核对 main spec 与原场景引用。
+  - 规格改动涉及 10 条 pixel-office MUST（three-level-navigation、overview-display、floor-display、camera、scene-hit-targets、a11y-minimal、speech-bubbles、scene-furniture、animation-clock、hud-skin，含术语与画布/面包屑行为），漏改任一会在评审时被判规格漂移；按 design 决策逐条 MODIFIED delta 并在处置表同步既有行、验收时核对 main spec 与原场景引用。

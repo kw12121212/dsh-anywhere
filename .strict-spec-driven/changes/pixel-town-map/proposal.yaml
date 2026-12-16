@@ -20,7 +20,7 @@ scope:
     - 新增纯渲染/视图模型模块：draw-town.ts（小镇全景位图：草地、土路、广场、建筑屋顶/外墙/门/窗/屋顶色按建筑序号奇偶取色、广场开放工位家具、小人状态图标、建筑上方「!」、建筑热区高亮；不画进度/气泡）与 town.ts（街区/建筑列表视图模型、街区取景矩形、招牌锚点、工作与等待状态派生），并配单元测试。
     - PixelShell 与小镇导航接线：overview 改为小镇全景 Canvas + DOM 建筑列表 + 街区跳转 + 招牌叠层；移除 floor 层级与 crumb-floor，面包屑改为「小镇 › 建筑名」并可返回；镜头在 town/room 间复用整数倍缩放、拖拽与滚轮平移（返回小镇保留画布并拉远，街道跳转/进入建筑播过渡，减少动态效果/quiet 时直接切）；工作窗口亮灯与「!」的绘制与列表徽标、双语可读名称。
     - 热区与等价入口：computeHitTargets 在 overview（小镇全景）为每栋建筑生成原生按钮热区并可进入对应建筑，房间内部的 Bot/Agent 与四类对象热区保持；DOM 街区与建筑列表、room-cell 按钮、成员/侧栏入口保留；i18n 增加小镇、街区跳转、工作中、等待处理等双语文案，English 模式无未本地化中文。
-    - 测试与文档：新增 e2e/pixel-town-map.spec.ts（两分组加开放工位区全景与招牌/列表、超过 12 栋的街区无分页、键盘进入任意建筑、读屏名称、English 文案、街区跳转、减少动态效果、待处理「!」/工作亮灯迹象）并适配既有受导航变化影响的 e2e（保留断言意图）；更新 docs/pixel-office-design.md §5.2/§6/§12 与修订记录、docs/pixel-office-must-disposition.md 新增行；同步 MODIFIED delta 修订 pixel-office 相关 MUST。
+    - 测试与文档：新增 e2e/pixel-town-map.spec.ts（两分组加开放工位区全景与招牌/列表、超过 12 栋的街区无分页、键盘进入任意建筑、读屏名称、English 文案、街区跳转、减少动态效果、待处理「!」/工作亮灯迹象）并适配既有受导航变化影响的 e2e（保留断言意图）；更新 docs/pixel-office-design.md §5.1/§5.2/§5.3/§6.1/§8/§9/§12 与修订 15（2026-12-17）、同步 docs/pixel-office-must-disposition.md 中受两级导航影响的既有行（不虚构新 id、不新增 MUST）；同步 10 条 MODIFIED delta 修订 pixel-office 相关 MUST。
   out:
     - 不做建筑内部信息画进场景（白板/便签墙/目标条/显示器显示任务数据，属 electron-office-inworld-info）、不做可收起带头像对话框（electron-office-fullscreen-scene）、不做昼夜与四季运行时切换（electron-office-daylight）；不做玩家化身、农场、小镇成长等后续里程碑。
     - 不改场景规格/布局/golden/fixtures、不改瓦片与令牌资产、不改 android/、src/preload/pixel.ts、主进程、聊天发送与待处理作答能力、状态判定与七态优先级、家判定与 A 星寻路算法；不新增 DS-Bot 端点或写调用。
