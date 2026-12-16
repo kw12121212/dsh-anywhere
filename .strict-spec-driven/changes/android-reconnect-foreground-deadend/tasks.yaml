@@ -7,24 +7,24 @@ sections:
   Implementation:
     red-baseline-foreground-tests:
       text: '红基线测试（实施前必须先红）：新增 scripts/android-reconnect-foreground.test.mts（3 条结构断言：onForeground 在 executor/reconnectWorker 之前同步调用 reconnectCoordinator.setForeground(true)，reconnectWorker 内调 reconnectCoordinator.onRetryTick() 且方法体不含 reconnectCoordinator.onForeground() 与 reconnectCoordinator.setForeground(false)；onBackground 同步调用 setForeground(false) 且方法体不再含 reconnectCoordinator.onBackground()；NetworkReconnectCoordinator 含 fun setForeground(foreground: Boolean) 且 onForeground/onBackground 复用该入口）与 android/core/src/test/kotlin/work/keepwriting/core/ReconnectForegroundTest.kt（3 条行为测试：后台 onRetryTick 返回 DeferredInBackground 且不探活、setForeground(true) 后 onRetryTick 探活、setForeground(true) 重置 attempt、setForeground(false) 停止探活）。改动前原样实跑：npx vitest run scripts/android-reconnect-foreground.test.mts → 退出 1，Test Files 1 failed (1)，Tests 3 failed (3)（红侧实跑 2026-12-16 11:30 与修订后复跑均如此）；android/gradlew -p android/core test --tests work.keepwriting.core.ReconnectForegroundTest → 退出 1，编译报 Unresolved reference setForeground（BUILD FAILED）。本任务不修改任何生产代码。'
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-reconnect-foreground.test.mts
     core-sync-foreground:
       text: '按 design 在 android/core/src/main/kotlin/work/keepwriting/core/NetworkReconnectCoordinator.kt 增加同步前台入口：新增 fun setForeground(foreground: Boolean)（synchronized(stateLock) 内设置 inForeground；foreground 为 true 时 attempt = 0；不做 I/O、不探活、不刷新网卡）；onBackground() 改为调用 setForeground(false)；onForeground() 在 ioLock 内先调用 setForeground(true) 再取 currentNetworkLocked()、maybeRefreshFacts、probeAndHandle（不再自行重复重置 inForeground/attempt，语义等价且锁序不变）；不改探活/重建/事件合并逻辑。实跑 core 测试：android/gradlew -p android/core test（unset ANDROID_SDK_ROOT，JDK 21.0.12）必须退出 0、BUILD SUCCESSFUL，ReconnectForegroundTest 3 条通过且现有 core 测试全绿；存储命令必须退出 0。'
-      status: pending
+      status: complete
       command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
     native-shell-sync-foreground:
       text: 按 design 修 android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt 的前后台编排：①onForeground() 在 `inForeground = true` 之后、`offlineRetryGeneration.incrementAndGet()`/`executor.execute` 之前同步调用 `reconnectCoordinator.setForeground(true)`（不能放进任何异步任务）；executor 任务内仍先 machine.onForeground()，随后 reconnectWorker.execute 的守卫为 `if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute`，任务体改为 `val result = reconnectCoordinator.onRetryTick()` 后跟 `handleReconnectStep(generation, result)`；onForeground 方法体内不得出现 `reconnectCoordinator.onForeground()`，也不得出现 `reconnectCoordinator.setForeground(false)`（不做任何事后回正）；②onBackground() 在 `inForeground = false` 之后同步调用 `reconnectCoordinator.setForeground(false)`，`executor.execute { ... }` 内只保留 `machine.onBackground()`，移除 `reconnectCoordinator.onBackground()`；不改 retry()/nudgeReconnect()/dispatchNetworkEvent()/handleReconnectStep() 的具体逻辑与 UI；前台标志全 App 唯一写者是主线程的 onForeground/onBackground。存储命令 assembleDebug 改动前实跑退出 0（既有 app 可构建），改后必须退出 0；顺带跑结构测试应为 3 passed (3)。
-      status: pending
+      status: complete
       command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
   Testing:
     structural-test-green:
       text: 结构断言绿门：npx vitest run scripts/android-reconnect-foreground.test.mts 必须退出 0，Test Files 1 passed (1)，Tests 3 passed (3)；改动前实跑退出 1（3 failed，见 red-baseline-foreground-tests）。贴 Test Files/Tests 行与退出码。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-reconnect-foreground.test.mts
     core-foreground-tests-green:
       text: 核心行为绿门：unset ANDROID_SDK_ROOT 并使用 JDK 21.0.12 后跑 android/gradlew -p android/core test --tests 'work.keepwriting.core.ReconnectForegroundTest'，必须退出 0、BUILD SUCCESSFUL，ReconnectForegroundTest 3 条全部通过（改动前因 Unresolved reference setForeground 编译失败退出 1）。贴退出码与测试报告计数。
-      status: pending
+      status: complete
       command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.ReconnectForegroundTest'
   Verification:
     mutation-drill:

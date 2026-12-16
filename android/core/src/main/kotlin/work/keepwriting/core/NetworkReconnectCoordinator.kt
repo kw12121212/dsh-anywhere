@@ -129,10 +129,19 @@ class NetworkReconnectCoordinator(
         delay
     }
 
-    fun onBackground() {
+    /**
+     * 同步更新前台标志（生命周期状态，不是探测结果）：只在 stateLock 内改内存，不做任何 I/O、
+     * 不探活、不刷新网卡，主线程可在生命周期回调里直接调用；置 true 时从退避起点重新计数。
+     */
+    fun setForeground(foreground: Boolean) {
         synchronized(stateLock) {
-            inForeground = false
+            inForeground = foreground
+            if (foreground) attempt = 0
         }
+    }
+
+    fun onBackground() {
+        setForeground(false)
     }
 
     /**
@@ -144,11 +153,8 @@ class NetworkReconnectCoordinator(
      * 刷新网卡快照（若适用）并立即触发一次快速探活；不因缓存的无网络标记早退。
      */
     fun onForeground(): StepResult = synchronized(ioLock) {
-        val netToRefresh = synchronized(stateLock) {
-            inForeground = true
-            attempt = 0
-            currentNetworkLocked()
-        }
+        setForeground(true)
+        val netToRefresh = synchronized(stateLock) { currentNetworkLocked() }
         maybeRefreshFacts(netToRefresh)
         probeAndHandle()
     }
