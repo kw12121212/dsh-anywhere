@@ -50,7 +50,7 @@ sections:
            - 新增至少 2 条单测：send 返回失败与 steer 返回失败（经重试/发送）时调用 onSendFailure；成功发送与离线入队成功不调用。
         不越白名单、不碰红线（同 t2）。不改 e2e 与 docs。
         实跑证据（改前基点 afe1cbd）：本命令改前退出 1、零输出（首个失败子句 grep -qF 'onSendFailure' 在 ChatPanel.tsx 0 处）；命令 1034 字节、sha16 01b9f406920cfeac、零分号、bash -n 0。修后输出 S3_SEND_FAILURE、S3_SHELL_PREFS、S3_TEST_COUNTS、S3_TESTS_PASS、S3_TYPECHECK_EXIT=0。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-sound-engine && mkdir -p /tmp/dnr-sound && grep -qF 'onSendFailure' src/renderer/pixel/ChatPanel.tsx && grep -qF 'onSendFailure' src/renderer/pixel/PixelShell.tsx && echo S3_SEND_FAILURE && grep -qF 'dsh-pixel-sound' src/renderer/pixel/PixelShell.tsx && echo S3_SHELL_PREFS && test "$(grep -cE '^[[:space:]]+it\(' src/renderer/pixel/PixelShell.test.tsx)" -ge 56 && test "$(grep -cE '^[[:space:]]+it\(' src/renderer/pixel/ChatPanel.test.tsx)" -ge 16 && echo S3_TEST_COUNTS && npx vitest run src/renderer/pixel/sound.test.ts src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/settings-prefs.test.ts src/renderer/pixel/SettingsPanel.test.tsx > /tmp/dnr-sound/t3-tests.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-sound/t3-tests.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-sound/t3-tests.log)" = 0 && echo S3_TESTS_PASS && npm run typecheck > /tmp/dnr-sound/t3-typecheck.log 2>&1 && echo S3_TYPECHECK_EXIT=0
   Testing:
     sound-engine-e2e-and-evidence:
