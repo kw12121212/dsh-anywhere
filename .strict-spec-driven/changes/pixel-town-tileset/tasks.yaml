@@ -58,5 +58,5 @@ sections:
         返工：修正 §7.4 屋顶取色规则末句的错误推论（铁匠实现评审 B1）。
         docs/pixel-office-design.md §7.4「屋顶色与确定性取色规则」一段的「……编号只取决于布局与 `roomId`，不取决于成员、状态或会话；同一条街相邻的两栋建筑因此必为不同屋顶色。」中，把分号后的「同一条街相邻的两栋建筑因此必为不同屋顶色。」整句替换为「隔街相对的两栋编号相差 1，必为不同屋顶色；同一侧并排的两栋编号相差 2、奇偶相同，故同色——即每个街区北侧一色、南侧一色，哪一侧用 `town-roof` 取决于此前各街区建筑总数的奇偶（首街区第 0 栋在北侧，故首街区北侧为 `town-roof`、南侧为 `town-roof-alt`）。」。取色规则本身、design、tasks 的既有条目、§7.4 其它文字与修订 14 行均不改；除该句外不改任何文件（包含 prototype 与图集）。改完只暂存 docs/pixel-office-design.md 提交。
         验证命令（实跑自 HEAD 33a66c0）：本命令改前退出 1（旧句仍在、新句不存在）；改后输出 T4_ROOF_RULE_WORDING_OK，证明相对 HEAD 只有 docs/pixel-office-design.md 一个文件、该文件增 1 行删 1 行（numstat 1 1，按行数计、不受正文首字符影响）、旧句 0 处、新句三处关键短语齐全。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-tileset && test "$(git diff --name-only HEAD | wc -l)" = 1 && test "$(git diff --name-only HEAD -- docs/pixel-office-design.md | wc -l)" = 1 && test "$(git diff --numstat HEAD -- docs/pixel-office-design.md | cut -f1,2 | tr '\t' ' ')" = '1 1' && test "$(grep -cF '同一条街相邻的两栋建筑因此必为不同屋顶色' docs/pixel-office-design.md)" = 0 && grep -qF '隔街相对的两栋编号相差 1，必为不同屋顶色' docs/pixel-office-design.md && grep -qF '同一侧并排的两栋编号相差 2、奇偶相同，故同色——即每个街区北侧一色、南侧一色' docs/pixel-office-design.md && grep -qF '取决于此前各街区建筑总数的奇偶' docs/pixel-office-design.md && echo T4_ROOF_RULE_WORDING_OK
