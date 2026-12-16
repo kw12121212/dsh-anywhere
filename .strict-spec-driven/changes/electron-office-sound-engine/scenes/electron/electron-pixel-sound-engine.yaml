@@ -24,7 +24,7 @@ operations:
             action: 所有事件都不发声且不调用发声宿主，视觉提示照常；恢复可见或解除静音且音量大于 0 后恢复发声
             covered_by:
               - spec_id: pixel-office
-                requirement_id: pixel-office-sound-mute
+                requirement_id: pixel-office-sound-engine
       unmapped-or-inert-target:
         trigger: 收到未登记的提醒 kind，或点击/悬停落在禁用控件与非交互区域
         steps:
@@ -32,7 +32,7 @@ operations:
             action: 不发声也不报错，界面与提醒视觉提示照常
             covered_by:
               - spec_id: pixel-office
-                requirement_id: pixel-office-sound-mute
+                requirement_id: pixel-office-sound-engine
       send-failure:
         trigger: 用户发送消息时 send 或 steer 返回失败，或失败消息手动重试失败
         steps:
@@ -40,7 +40,7 @@ operations:
             action: 播放发送失败（error）音效，同时保留未发送/重试入口与失败横幅、绝不自动重发；离线入队成功不播失败音
             covered_by:
               - spec_id: pixel-office
-                requirement_id: pixel-office-sound-mute
+                requirement_id: pixel-office-sound-engine
               - spec_id: pixel-office
                 requirement_id: pixel-office-send-failure
     main_flow:
@@ -48,23 +48,23 @@ operations:
         action: 用户在设置页偏好页签看到音效区块的静音复选框与 0–100 步进 10 的音量滑块（双语可读名称、可键盘操作）；改动即时保存到本机 localStorage 并派发 dsh-pixel-sound 事件，顶栏静音快捷按钮状态同步
         covered_by:
           - spec_id: pixel-office
-            requirement_id: pixel-office-sound-mute
+            requirement_id: pixel-office-sound-engine
       play-mapped-events:
         action: 触发脚步（当前显示楼层小人或 Agent 的格位移，同拍多人合并为一次，两次最小间隔 120ms）、进入房间、界面点击或悬停、任务完成、收到提问或审批、发送失败以及提醒 kind 时，按登记映射播放对应 8-bit 方波音序；五类必需事件与界面点击/悬停音序可区分，全部在同一页面唯一的 AudioContext 上复用输出
         covered_by:
           - spec_id: pixel-office
-            requirement_id: pixel-office-sound-mute
+            requirement_id: pixel-office-sound-engine
       visual-cues-and-controls:
         action: 每个音效同时保留或伴随视觉提示（提醒横幅、状态图标、按钮状态、未发送/重试与错误横幅），静音与音量控件带经 I18n 的双语可读名称与可见焦点框，English 模式无未本地化中文
         covered_by:
           - spec_id: pixel-office
-            requirement_id: pixel-office-sound-mute
+            requirement_id: pixel-office-sound-engine
           - spec_id: pixel-office
             requirement_id: pixel-office-a11y-minimal
       persist-sound-prefs:
         action: 本机音效偏好持久化在 localStorage 键 dsh.pixel.sound.muted 与 dsh.pixel.sound.volume（静音默认 false、音量默认 70）；重启后设置页与顶栏按钮保持上次的静音与音量，按新音量发声
         covered_by:
           - spec_id: pixel-office
-            requirement_id: pixel-office-sound-mute
+            requirement_id: pixel-office-sound-engine
   MODIFIED: {}
   REMOVED: {}

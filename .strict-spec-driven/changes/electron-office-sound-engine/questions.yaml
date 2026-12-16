@@ -36,7 +36,7 @@ resolved:
   - id: requirement-interpretation
     question: 关键口径怎么理解？
     context: 统一静音/音量的持久化位置与范围、顶栏按钮关系、隐藏不发声与映射表登记出处。
-    answer: roadmap 计划变更与里程碑风险原文：静音与音量放进设置页的偏好页签，并沿用像素页本机偏好的既有做法持久化（localStorage，见 SettingsPrefsTab 的 StorageAdapter），静音是本机全局设置、不按主机隔离，顶栏保留静音快捷按钮；窗口隐藏或静音时不发声；把五类事件与提醒 kind 的完整映射表登记进规格或 tech（本变更登记为像素办公室音效需求 MODIFIED 的 statement 与设计文档 §9）；每个音效都同时有视觉提示，声音不是唯一线索；静音与音量控件文案经 I18n，English 模式无未本地化中文。
+    answer: roadmap 计划变更与里程碑风险原文：静音与音量放进设置页的偏好页签，并沿用像素页本机偏好的既有做法持久化（localStorage，见 SettingsPrefsTab 的 StorageAdapter），静音是本机全局设置、不按主机隔离，顶栏保留静音快捷按钮；窗口隐藏或静音时不发声；把五类事件与提醒 kind 的完整映射表登记进规格或 tech（本变更登记为新增需求 pixel-office-sound-engine 的 ADDED statement 与设计文档 §9；既有 pixel-office-sound-mute 原文零改动并在处置表新增一行）；每个音效都同时有视觉提示，声音不是唯一线索；静音与音量控件文案经 I18n，English 模式无未本地化中文。
     status: resolved
     kind: requirement
     answered_by: roadmap
