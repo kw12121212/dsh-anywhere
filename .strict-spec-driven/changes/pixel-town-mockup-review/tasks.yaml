@@ -44,7 +44,7 @@ sections:
         ④ 重新 `node scripts/pixel-prototype.mts --write` 重出 16 张（重点 town-seasons-dark/light.png；其它图应逐字节不变，若变须核对原因）；入库两张新 PNG 与新 generated；重跑 t2 门与 t1 门确认仍绿（t1 门 1501B/3e16c8b4f7f363f2、t2 门 1130B/9c49a5f4e80922bd）。
         不改 docs/roadmap/YAML 业务内容，不改白名单外文件与红线。
         实跑证据（基点 8d58dce）：本命令改前退出 1、零输出（首个失败子句 grep '"town-wall"' 在 town-seasons-sample.json 0 处）；命令 751 字节、sha16 0bcb291255d90353、零分号、bash -n 0。修后输出 M6_ATLAS_OK、M6_SEASONS_PROTOTYPE_OK、M6_TESTS_PASS。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-mockup-review && mkdir -p /tmp/dnr-mock && grep -qF '"town-wall"' testdata/pixel-office/prototype/town-seasons-sample.json && grep -qF '"town-sign"' testdata/pixel-office/prototype/town-seasons-sample.json && node scripts/pixel-atlas.mts > /tmp/dnr-mock/t6-atlas.log 2>&1 && echo M6_ATLAS_OK && node scripts/pixel-prototype.mts > /tmp/dnr-mock/t6-prototype.log 2>&1 && echo M6_SEASONS_PROTOTYPE_OK && npx vitest run scripts/pixel-prototype.test.mts scripts/pixel-atlas.test.mts > /tmp/dnr-mock/t6-tests.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-mock/t6-tests.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-mock/t6-tests.log)" = 0 && echo M6_TESTS_PASS
   Verification:
     final-regression-and-gates:
