@@ -31,19 +31,20 @@ vi.mock('./draw-floor', async (importOriginal) => {
   return { ...actual, drawFloor: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }
 })
 
-// 音效宿主换成可观测的假宿主（happy-dom 没有 AudioContext）：记录每次实际发声的音序。
-const soundLog = vi.hoisted(() => ({ notes: [] as unknown[] }))
+// 音效宿主换成可观测的假宿主（happy-dom 没有 AudioContext）：记录每次实际发声的音序；hidden 可切到「窗口隐藏」。
+const soundLog = vi.hoisted(() => ({ notes: [] as unknown[], hidden: false }))
 vi.mock('./sound', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sound')>()
   return {
     ...actual,
-    browserSoundHost: () => ({ isHidden: () => false, playNotes: (notes: unknown) => void soundLog.notes.push(notes) })
+    browserSoundHost: () => ({ isHidden: () => soundLog.hidden, playNotes: (notes: unknown) => void soundLog.notes.push(notes) })
   }
 })
 
 import './i18n' // 文案表加载时注入双语名称
 import { paint } from './canvas-painter'
 import { drawFloor, type DrawFloorInput, type Viewport } from './draw-floor'
+import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
 import { Shell } from './PixelShell'
 
@@ -95,6 +96,14 @@ afterEach(() => {
   for (const host of hosts) render(null, host)
   hosts.length = 0
   sceneStub.impl = null
+  // 音效静音与音量存在本机 localStorage：点过顶栏静音按钮的用例不能把静音态带给后面的挂载
+  try {
+    localStorage.removeItem('dsh.pixel.sound.muted')
+    localStorage.removeItem('dsh.pixel.sound.volume')
+  } catch {
+    // 没有 localStorage 的环境按默认值启动
+  }
+  soundLog.hidden = false
   document.body.innerHTML = ''
 })
 
@@ -1433,5 +1442,294 @@ describe('Shell > 场景可点热区', () => {
     // 小人热区仍在集合里（不是靠集合变化清掉的），高亮框照样不再画
     expect(keys(host)).toContain('bot:bot-alice')
     expect(lastDraw().highlight ?? null).toBeNull()
+  })
+})
+
+// 音效引擎接线（electron-office-sound-engine，规格 pixel-office-sound-engine）：脚步、进入房间、界面点击 / 悬停、发送失败与本机偏好同步
+describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
+  type Pos = { floorId: string; cell: { x: number; y: number } | null }
+  const quietTeam = { ...team, prefs: { motion: 'quiet' } }
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  /** 假宿主实际收到的音序换算成事件名（播放器传的就是 SOUND_PATTERNS 里的同一份音序）。 */
+  const events = (): string[] => soundLog.notes.map((notes) => (Object.entries(SOUND_PATTERNS).find(([, pattern]) => pattern === notes) ?? ['?'])[0])
+  const level = (host: HTMLElement): string | null => host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level') ?? null
+  const crumbRoom = (host: HTMLElement): string | null | undefined => host.querySelector('[data-testid="crumb-room"]')?.textContent
+  const byId = (host: HTMLElement, testid: string): HTMLElement => {
+    const el = host.querySelector(`[data-testid="${testid}"]`)
+    if (el === null) throw new Error(`missing ${testid}`)
+    return el as HTMLElement
+  }
+  /** 场景替身：小人位置取自 where（键 bot:<id> / agent:<id>），不走动、不推进场景 tick。 */
+  function useStepScene(where: Record<string, Pos>): { bump: () => Promise<void> } {
+    let seq = 0
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        layouts: new Map([['sec-a', { floorId: 'sec-a', width: 16, height: 9, rooms: [] }]]),
+        bots: Object.entries(where)
+          .filter(([key]) => key.startsWith('bot:'))
+          .map(([key, pos]) => ({
+            botId: key.slice(4),
+            floorId: pos.floorId,
+            cell: pos.cell,
+            facing: 'down',
+            status: 'idle',
+            moving: false,
+            speaking: false,
+            targetCell: null,
+            waitTicks: 0,
+            doneSeen: new Map<string, number>(),
+            homeRoomId: null,
+            currentRoomId: null,
+            memberRoomIds: []
+          })),
+        agents: Object.entries(where)
+          .filter(([key]) => key.startsWith('agent:'))
+          .map(([key, pos]) => ({ agentId: key.slice(6), floorId: pos.floorId, cell: pos.cell, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 0 }))
+      }) as unknown as Scene
+    return {
+      // 场景只在输入变化时重建：换一份 team 快照触发一次重建（等价于数据更新或场景 tick 推进后来了一份新场景）
+      bump: async () => {
+        seq += 1
+        render(<Shell lang="zh" platform="linux" team={{ ...quietTeam, revision: team.revision + seq }} online={true} atlas={atlas} spec={spec} />, hosts[0] as HTMLElement)
+        await flush()
+      }
+    }
+  }
+
+  it('脚步：同拍双人位移只播一次 step，间隔不足 120 毫秒的再位移不播、间隔够后恢复；首次快照、总览、非当前楼层、跨层传送与空位都不响', async () => {
+    const where: Record<string, Pos> = {
+      'bot:bot-alice': { floorId: 'sec-a', cell: { x: 3, y: 2 } },
+      'bot:bot-bob': { floorId: 'sec-a', cell: { x: 8, y: 2 } },
+      'bot:bot-carol': { floorId: 'sec-b', cell: { x: 2, y: 2 } }
+    }
+    const { bump } = useStepScene(where)
+    const host = mount({ team: quietTeam })
+    await flush()
+    soundLog.notes.length = 0
+    // 首次快照只记基线；总览期间照常同步快照、不响
+    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 4, y: 2 } }
+    await bump()
+    expect(events()).toEqual([])
+    // 进楼层视图：总览期间累计的位移不会被当成新一步
+    byId(host, 'room-cell').click()
+    await flush()
+    byId(host, 'crumb-floor').click()
+    await flush()
+    expect(level(host)).toBe('floor')
+    expect(events()).not.toContain('step')
+    soundLog.notes.length = 0
+    // 同一拍两个人各走一格：合并为一次脚步
+    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 5, y: 2 } }
+    where['bot:bot-bob'] = { floorId: 'sec-a', cell: { x: 9, y: 2 } }
+    await bump()
+    expect(events()).toEqual(['step'])
+    // 紧接着再走一步（间隔不足 120 毫秒）：不播，也不刷新间隔基线
+    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 6, y: 2 } }
+    await bump()
+    expect(events()).toEqual(['step'])
+    // 别的楼层上的小人在动：不响
+    where['bot:bot-carol'] = { floorId: 'sec-b', cell: { x: 3, y: 2 } }
+    await bump()
+    expect(events()).toEqual(['step'])
+    // 距第一次脚步已超过 120 毫秒：恢复
+    await wait(200)
+    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 7, y: 2 } }
+    await bump()
+    expect(events()).toEqual(['step', 'step'])
+    // 跨层传送、走进空位、从空位出现都不算一步
+    where['bot:bot-alice'] = { floorId: 'sec-b', cell: { x: 1, y: 1 } }
+    await bump()
+    where['bot:bot-bob'] = { floorId: 'sec-a', cell: null }
+    await bump()
+    where['bot:bot-bob'] = { floorId: 'sec-a', cell: { x: 1, y: 1 } }
+    await bump()
+    expect(events()).toEqual(['step', 'step'])
+  })
+
+  it('进入房间：切到新的房间级目标播 enter、随后冒泡播 click；返回楼层 / 总览与在同一目标里重复进入都不响 enter', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    soundLog.notes.length = 0
+    byId(host, 'room-cell').click()
+    await flush()
+    expect(level(host)).toBe('room')
+    expect(events()).toEqual(['enter', 'click'])
+    // 在同一目标里重复进入（搜索命中当前房间再点一次）：不响 enter，只有点击音
+    soundLog.notes.length = 0
+    byId(host, 'open-search').click()
+    await flush()
+    expect(events()).toEqual(['click'])
+    const input = byId(host, 'search-input') as HTMLInputElement
+    input.value = '平台'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    soundLog.notes.length = 0
+    byId(host, 'search-hit').click()
+    await flush()
+    expect(crumbRoom(host)).toContain('平台组')
+    expect(events()).toEqual(['click'])
+    // 换一个房间级目标（成员列表进 Alice 的私聊）：响 enter
+    soundLog.notes.length = 0
+    ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
+    await flush()
+    expect(crumbRoom(host)).toContain('Alice')
+    expect(events()).toEqual(['enter', 'click'])
+    // 返回楼层、回总览：不响 enter
+    soundLog.notes.length = 0
+    byId(host, 'crumb-floor').click()
+    await flush()
+    byId(host, 'crumb-overview').click()
+    await flush()
+    expect(level(host)).toBeNull()
+    expect(events()).toEqual(['click', 'click'])
+  })
+
+  it('界面点击与悬停：点交互控件播 click，禁用控件与非交互区不响；指针进入不同控件播 hover，同一控件内移动或再次进入不重播，移到非交互区后才重播', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const shell = host.querySelector('.pixel-shell') as HTMLElement
+    const crumb = byId(host, 'crumb-overview')
+    const mute = byId(host, 'sound-mute-btn')
+    // 点击：按钮响；根节点与非交互区不响
+    soundLog.notes.length = 0
+    byId(host, 'open-search').click()
+    await flush()
+    expect(events()).toEqual(['click'])
+    soundLog.notes.length = 0
+    shell.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    byId(host, 'overview').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(events()).toEqual([])
+    // 禁用控件（原生 disabled 与 aria-disabled）不响；同形的可用控件响
+    const disabledBtn = document.createElement('button')
+    disabledBtn.disabled = true
+    disabledBtn.textContent = 'x'
+    const ariaDisabled = document.createElement('div')
+    ariaDisabled.setAttribute('role', 'button')
+    ariaDisabled.setAttribute('aria-disabled', 'true')
+    const roleButton = document.createElement('div')
+    roleButton.setAttribute('role', 'button')
+    shell.append(disabledBtn, ariaDisabled, roleButton)
+    disabledBtn.click()
+    ariaDisabled.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(events()).toEqual([])
+    roleButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(events()).toEqual(['click'])
+    // 悬停：进入面包屑按钮响一次；它的子树与再次进入不重播
+    soundLog.notes.length = 0
+    crumb.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover'])
+    crumb.firstElementChild?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    crumb.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover'])
+    // 换一个控件响；在它的图标子元素上移动不重播
+    mute.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover', 'hover'])
+    mute.firstElementChild?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover', 'hover'])
+    // 移到非交互区清空记录：之后回到同一控件才算新的一次进入
+    byId(host, 'overview').dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover', 'hover'])
+    mute.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover', 'hover', 'hover'])
+  })
+
+  it('聊天发送失败播 error：ChatPanel 经 onSendFailure 通知外壳；失败后的手动重试成功不再响', async () => {
+    let fail = true
+    const calls: string[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: async (endpoint: string) => {
+        calls.push(endpoint)
+        if (endpoint === 'send') return fail ? { ok: false, reason: 'unavailable', error: 'net' } : { ok: true, value: {} }
+        if (endpoint === 'room-chat') return { ok: true, value: { roomId: 'room-1', items: [], cursor: null } }
+        return { ok: true, value: {} }
+      }
+    }
+    const host = mount({ team: quietTeam })
+    await flush()
+    byId(host, 'room-cell').click()
+    await flush()
+    soundLog.notes.length = 0
+    const input = byId(host, 'chat-input') as HTMLInputElement
+    input.value = 'hello'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    byId(host, 'chat-send-btn').click()
+    await flush()
+    // 点击音先响（冒泡），发送失败的错误音随后（send 返回失败）
+    expect(events()).toEqual(['click', 'error'])
+    expect(calls.filter((c) => c === 'send')).toHaveLength(1)
+    expect(host.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+    fail = false
+    soundLog.notes.length = 0
+    byId(host, 'chat-retry-btn').click()
+    await flush()
+    expect(events()).toEqual(['click'])
+    expect(host.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('音效偏好双向同步：顶栏静音按钮写本机存储；设置页事件与 storage 事件同步按钮与播放器；静音或窗口隐藏时不发声，新挂载按存储值启动', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const { shellControl } = await import('./PixelShell')
+    const push = (seq: number): void => shellControl()?.pushNotice({ seq, time: seq, botId: 'bot-alice', name: 'Alice', kind: 'message', text: `消息 ${seq}` })
+    const muteBtn = byId(host, 'sound-mute-btn')
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+    // 顶栏静音：写回本机偏好（静音 + 当前音量），当次点击不响，之后的事件都不发声
+    soundLog.notes.length = 0
+    muteBtn.click()
+    await flush()
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('1')
+    expect(localStorage.getItem('dsh.pixel.sound.volume')).toBe('70')
+    expect(events()).toEqual([])
+    push(1)
+    await flush()
+    expect(events()).toEqual([])
+    // 设置页取消静音、把音量调到 50 并派发 dsh-pixel-sound：按钮同步为未按下，声音恢复
+    localStorage.setItem('dsh.pixel.sound.muted', '0')
+    localStorage.setItem('dsh.pixel.sound.volume', '50')
+    window.dispatchEvent(new Event('dsh-pixel-sound'))
+    await flush()
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+    push(2)
+    await flush()
+    expect(events()).toEqual(['notice'])
+    // 跨窗口的 storage 事件：音量调到 0 后不发声（宿主一次都不被调用）
+    localStorage.setItem('dsh.pixel.sound.volume', '0')
+    window.dispatchEvent(new Event('storage'))
+    await flush()
+    push(3)
+    await flush()
+    expect(events()).toEqual(['notice'])
+    localStorage.setItem('dsh.pixel.sound.volume', '50')
+    window.dispatchEvent(new Event('storage'))
+    await flush()
+    // 窗口隐藏时不发声，恢复可见后恢复
+    soundLog.hidden = true
+    push(4)
+    await flush()
+    expect(events()).toEqual(['notice'])
+    soundLog.hidden = false
+    push(5)
+    await flush()
+    expect(events()).toEqual(['notice', 'notice'])
+    // 新挂载按存储值启动：存的是静音时按钮为按下态；再点一下取消静音并写回，冒泡的点击照常发声
+    render(null, host)
+    localStorage.setItem('dsh.pixel.sound.muted', '1')
+    const again = mount({ team: quietTeam })
+    await flush()
+    const againBtn = byId(again, 'sound-mute-btn')
+    expect(againBtn.getAttribute('aria-pressed')).toBe('true')
+    soundLog.notes.length = 0
+    againBtn.click()
+    await flush()
+    expect(againBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
+    expect(events()).toEqual(['click'])
   })
 })

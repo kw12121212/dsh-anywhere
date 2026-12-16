@@ -22,6 +22,8 @@ import { SettingsPanel, type SettingsTab } from './SettingsPanel'
 import { PixelIcon } from './PixelIcon'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
+import { DEFAULT_SOUND_MUTED, DEFAULT_SOUND_VOLUME, loadLocalSoundPrefs, saveLocalSoundPrefs, type LocalSoundPrefs } from './settings-prefs'
+import type { Cell } from '../../main/scene/layout'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
 import { StatusLamp } from './StatusPanel'
 import { statusView } from './status'
@@ -135,6 +137,46 @@ type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manag
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
+/** 本机音效偏好（规格 pixel-office-sound-engine）：读不了 localStorage（被禁用、隐私模式）时回退默认，绝不抛出。 */
+function readLocalSoundPrefs(): LocalSoundPrefs {
+  try {
+    return loadLocalSoundPrefs(window.localStorage)
+  } catch {
+    return { muted: DEFAULT_SOUND_MUTED, volume: DEFAULT_SOUND_VOLUME }
+  }
+}
+
+/** 顶栏静音按钮把静音与当前音量写回本机偏好：存不了只影响重启后的保持，不影响本次会话。 */
+function writeLocalSoundPrefs(prefs: LocalSoundPrefs): void {
+  try {
+    saveLocalSoundPrefs(window.localStorage, prefs)
+  } catch {
+    // 存不了不阻断：本次会话内静音与音量已生效
+  }
+}
+
+/** 界面点击 / 悬停音只认这些交互控件（规格 pixel-office-sound-engine）；落在非交互区域不响。 */
+const INTERACTIVE_CONTROL_SELECTOR = 'button, [role="button"], a[href], input[type="checkbox"], input[type="radio"], input[type="range"], select, summary'
+
+/** 禁用控件（自身或所在 fieldset 带 disabled，或 aria-disabled="true"）不发声。 */
+function isDisabledControl(control: HTMLElement): boolean {
+  if (control.getAttribute('aria-disabled') === 'true') return true
+  for (let node: HTMLElement | null = control; node !== null; node = node.parentElement) {
+    if ('disabled' in node && (node as HTMLButtonElement).disabled === true) return true
+  }
+  return false
+}
+
+/** 事件目标所在的交互控件（自身或祖先）；不在交互控件上、或控件被禁用时返回 null。 */
+function interactiveControlOf(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element)) return null
+  const control = target.closest<HTMLElement>(INTERACTIVE_CONTROL_SELECTOR)
+  return control === null || isDisabledControl(control) ? null : control
+}
+
+/** 两次脚步的最小间隔（毫秒，单调时钟）：同屏多人走动不至于连成一片。 */
+const STEP_MIN_INTERVAL_MS = 120
+
 export function Shell({ lang: propLang, platform, team, online, snapshot, atlas, spec }: ShellProps): preact.JSX.Element {
   const [langOverride, setLangOverride] = useState<Lang | null>(null)
   const lang: Lang = langOverride ?? propLang
@@ -146,8 +188,44 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const [roomObjectTab, setRoomObjectTab] = useState<RoomObjectTab | null>(null)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<PixelNotice[]>([])
-  const [soundMuted, setSoundMuted] = useState(false)
-  const soundRef = useRef(createSoundPlayer(browserSoundHost(), false))
+  // 音效引擎（规格 pixel-office-sound-engine）：静音与音量从本机偏好读入，播放器按同一份初值构造
+  const [initialSound] = useState(readLocalSoundPrefs)
+  const [soundMuted, setSoundMuted] = useState(initialSound.muted)
+  const [soundVolume, setSoundVolume] = useState(initialSound.volume)
+  const soundRef = useRef(createSoundPlayer(browserSoundHost(), initialSound.muted, initialSound.volume))
+  // 设置页改了音效偏好会派发 dsh-pixel-sound，别的窗口改了会来 storage 事件：都重新读本机偏好并同步到状态与播放器。
+  useEffect(() => {
+    const sync = (): void => {
+      const prefs = readLocalSoundPrefs()
+      setSoundMuted(prefs.muted)
+      setSoundVolume(prefs.volume)
+      soundRef.current.setMuted(prefs.muted)
+      soundRef.current.setVolume(prefs.volume)
+    }
+    window.addEventListener('dsh-pixel-sound', sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener('dsh-pixel-sound', sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
+  // 界面点击与悬停音（规格 pixel-office-sound-engine）：在根节点委托到交互控件，控件自身的处理器先执行再冒泡到根，
+  // 所以点静音按钮时已经是静音态、这次点击不响；点房间格 / 热区先播进入音，再冒播点击音，两者可叠加。
+  const lastHoverRef = useRef<HTMLElement | null>(null)
+  const onShellClick = (event: Event): void => {
+    if (interactiveControlOf(event.target) !== null) soundRef.current.play('click')
+  }
+  const onShellPointerOver = (event: Event): void => {
+    const control = interactiveControlOf(event.target)
+    // 移到非交互区清空记录；同一控件（含其子树）内移动或再次进入不重播
+    if (control === null) {
+      lastHoverRef.current = null
+      return
+    }
+    if (control === lastHoverRef.current) return
+    lastHoverRef.current = control
+    soundRef.current.play('hover')
+  }
   const [offlineQuery, setOfflineQuery] = useState('')
   const [offlineQueue, setOfflineQueue] = useState<readonly PixelQueuedSend[]>([])
   const [offlineHits, setOfflineHits] = useState<readonly PixelSearchHit[]>([])
@@ -588,6 +666,39 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   useEffect(() => {
     shownFloorRef.current = nav.level === 'overview' ? undefined : (nav.floorId ?? overview[0]?.floorId)
   })
+  // 脚步音（规格 pixel-office-sound-engine）：对比场景里每个 Bot / Agent 的 {floorId, cell} 快照。首次只记基线不响；
+  // 只看当前显示楼层——总览期间仍持续把快照同步到最新场景（只不响），回楼层不会把累计位移当成新一步；
+  // 同一拍多人位移合并为一次 step，两次脚步最小间隔 120 毫秒（单调时钟；被限频拦下时不播也不刷新间隔基线）；
+  // 跨层或进出空位（cell 为空）不算一步。
+  const stepPositionsRef = useRef(new Map<string, { floorId: string; cell: Cell | null }>())
+  const lastStepAtRef = useRef(Number.NEGATIVE_INFINITY)
+  useEffect(() => {
+    const next = new Map<string, { floorId: string; cell: Cell | null }>()
+    let stepped = false
+    const track = (key: string, floorId: string, cell: Cell | null): void => {
+      const before = stepPositionsRef.current.get(key)
+      next.set(key, { floorId, cell })
+      if (
+        before !== undefined &&
+        before.floorId === floorId &&
+        before.cell !== null &&
+        cell !== null &&
+        (before.cell.x !== cell.x || before.cell.y !== cell.y) &&
+        nav.level !== 'overview' &&
+        floorId === shownFloorRef.current
+      ) {
+        stepped = true
+      }
+    }
+    for (const bot of scene.bots) track(`bot:${bot.botId}`, bot.floorId, bot.cell)
+    for (const agent of scene.agents) track(`agent:${agent.agentId}`, agent.floorId, agent.cell)
+    stepPositionsRef.current = next
+    if (!stepped) return
+    const now = performance.now()
+    if (now - lastStepAtRef.current < STEP_MIN_INTERVAL_MS) return
+    lastStepAtRef.current = now
+    soundRef.current.play('step')
+  }, [scene, nav.level])
   const needsYou = useMemo(() => buildNeedsYou(team, live), [team, live])
   const index = useMemo(() => buildSearchIndex(team), [team])
   const unread = useMemo(() => deriveUnread(team, readChats), [team, readChats])
@@ -644,7 +755,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
 
   // 审批/写操作停靠区：全部卡片按 tech/dsbot-api 登记的 state 键解码（live 键已并入顶层的团队快照）
   const dock = useMemo(() => buildDockModel(team ?? {}), [team])
-  // 「审批待处理」音效：待处理项比上一份快照多时响一次（首次加载不响）
+  // 「审批待处理」音效（规格 pixel-office-sound-engine 映射表：收到提问或审批 → approval）：待处理项比上一份快照多时响一次（首次加载不响）
   const prevPendingRef = useRef<number | null>(null)
   useEffect(() => {
     const prev = prevPendingRef.current
@@ -760,7 +871,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     return () => window.removeEventListener('keydown', onKey)
   }, [mod, hasBrowserField])
 
-  // 对外控制句柄（入口用它把主进程推送的提醒转进来）；「消息到达」等提醒按 kind 触发对应音效
+  // 对外控制句柄（入口用它把主进程推送的提醒转进来）；「消息到达」等提醒按 kind 触发对应音效（映射表见规格 pixel-office-sound-engine）
   useEffect(() => {
     control = {
       openSearch: () => setPanel('search'),
@@ -882,6 +993,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   }
   const enterRoom = (roomId: string, floorId: string | null): void => {
     const withFloor: NavState = { ...nav, floorId: floorId ?? nav.floorId }
+    // 进入房间音（规格 pixel-office-sound-engine）：导航确实切到另一个房间级目标（房间或 Bot 私聊）才响；已在同一目标里重复进入不响
+    if (nav.level !== 'room' || nav.roomId !== roomId || nav.floorId !== withFloor.floorId) soundRef.current.play('enter')
     setNav(navOpen(withFloor, 'room', roomId))
     // 本地未读标记：仅写本地状态文件，不触发远端端点调用，失败静默忽略以免阻塞浏览
     void window.dshPixel?.markRead?.(roomId)?.catch(() => {})
@@ -923,7 +1036,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   }
 
   return (
-    <div class="pixel-shell">
+    <div class="pixel-shell" onClick={onShellClick} onPointerOver={onShellPointerOver}>
       <header class="pixel-shell__bar">
         <nav class="pixel-shell__crumbs" aria-label={s.breadcrumb}>
           <button type="button" class="pixel-shell__crumb" aria-current={nav.level === 'overview' ? 'page' : undefined} onClick={() => setNav(initialNav())} data-testid="crumb-overview">
@@ -969,6 +1082,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               const next = !soundMuted
               setSoundMuted(next)
               soundRef.current.setMuted(next)
+              // 与设置页双向一致：写同一份本机偏好（静音 + 当前音量）
+              writeLocalSoundPrefs({ muted: next, volume: soundVolume })
             }}
           >
             <PixelIcon name="sound" />
@@ -1245,6 +1360,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     busy={canSteerWhenBusy(team, nav.roomId)}
                     online={online}
                     feedTick={feedTick}
+                    onSendFailure={() => soundRef.current.play('error')}
                     botModel={(currentBot as { model?: string } | undefined)?.model ?? ''}
                     botEffort={(currentBot as { effort?: string } | undefined)?.effort ?? ''}
                     models={((team?.models ?? []) as { ref: string; name?: string }[])}
