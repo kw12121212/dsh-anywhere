@@ -643,8 +643,9 @@ test.describe('像素办公室主窗口入口', () => {
   })
 
   // —— 镜头（electron-office-camera t4）——
-  // 夹具：在 TEAM 基础上给 sec-a 再加两间同层空房间（与 room-1 同排，roomId 保持码点序）；sec-a 没有开放区
-  //（bot-bob 在 open-floor），整层 24×9 格（384×144 源像素）：1280×720 下楼层适配 3 倍、房间 4 倍；2560×1440 下楼层 6 倍。
+  // 夹具：在 TEAM 基础上给 sec-a 再加两间空房间（roomId 保持码点序）；sec-a 没有开放区（bot-bob 在 open-floor）。
+  // 像素小镇地图（pixel-town-scene-spec）下这四间房排成 29×17 格的小镇（464×272 源像素）：平台组是槽位 1 的南侧建筑、贴着小镇底边；
+  // 1280×720 下楼层适配 2 倍、房间 4 倍；2560×1440 下楼层 5 倍、房间 8 倍。
   const CAMERA_TEAM = {
     ...TEAM,
     rooms: [
@@ -715,6 +716,18 @@ test.describe('像素办公室主窗口入口', () => {
     await page.waitForTimeout(400)
   }
   const coverage = (box: CanvasBox): number => Math.max(box.bboxW / box.width, box.bboxH / box.height)
+  /** 当前视图里某个场景热区的「每源像素边长」（CSS 像素）：热区的内联宽度 ÷ 它在世界源像素里的宽度（热区没被视口裁剪时成立）。 */
+  async function hitPxPerSource(page: Page, kind: string, id: string, sourceWidth: number): Promise<number> {
+    const width = await page.evaluate(
+      ([k, i]) => {
+        const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="${k}"][data-target-id="${i}"]`) as HTMLElement | null
+        return el === null ? 0 : Number.parseFloat(el.style.width) || 0
+      },
+      [kind, id] as const
+    )
+    expect(width, `${kind}:${id} 热区应存在且有宽度`).toBeGreaterThan(0)
+    return width / sourceWidth
+  }
 
   test('镜头 ① 楼层居中与房间推近：1280×720 与 2560×1440 下房间内部占满主区域的受限轴并推近，楼层整层水平居中且上下留白', async () => {
     const page = await shellOnline(CAMERA_TEAM)
@@ -722,19 +735,26 @@ test.describe('像素办公室主窗口入口', () => {
       await resizeWindow(page, size)
       await enterPlatformRoom(page) // 总览首次进入房间：直接切到房间取景
       const room = await canvasBox(page)
+      // 房间内部的每源像素边长：bot-alice 的身体热区宽 16 源像素
+      const roomPx = await hitPxPerSource(page, 'bot', 'bot-alice', 16)
       await cameraShot(page, `camera-${size.tag}-room`)
       await page.getByTestId('crumb-floor').click()
       await page.waitForTimeout(400) // 房间 → 楼层的过渡约 250 毫秒
       const floor = await canvasBox(page)
+      // 楼层视图的每源像素边长：平台组建筑热区宽 7 格 × 16 源像素
+      const floorPx = await hitPxPerSource(page, 'room', 'room-1', 7 * 16)
       await cameraShot(page, `camera-${size.tag}-floor`)
       console.log(
         `${size.tag} canvas ${room.width}x${room.height} | room bbox ${room.bboxW}x${room.bboxH} cover=${coverage(room).toFixed(3)} v=${(room.bboxH / room.height).toFixed(3)}` +
-          ` | floor bbox ${floor.bboxW}x${floor.bboxH} dx=${((floor.minX + floor.maxX) / 2 - floor.width / 2).toFixed(1)} minY=${floor.minY} maxY=${floor.maxY} v=${(floor.bboxH / floor.height).toFixed(3)}`
+          ` | floor bbox ${floor.bboxW}x${floor.bboxH} dx=${((floor.minX + floor.maxX) / 2 - floor.width / 2).toFixed(1)} minY=${floor.minY} maxY=${floor.maxY} v=${(floor.bboxH / floor.height).toFixed(3)}` +
+          ` | px/源像素 room=${roomPx.toFixed(2)} floor=${floorPx.toFixed(2)}`
       )
       // 房间内部占满主区域的受限轴：均匀整数倍缩放只保证受限轴满屏，不断言整幅包围盒的中心
       expect(coverage(room), `${size.tag} 房间内部受限轴覆盖率`).toBeGreaterThanOrEqual(0.8)
-      // 推近：进入房间后画布垂直非背景占比严格高于楼层视图
-      expect(room.bboxH / room.height, `${size.tag} 房间内部垂直占比应高于楼层视图`).toBeGreaterThan(floor.bboxH / floor.height)
+      // 推近：进入房间后每个源像素的边长严格大于楼层视图（直接比较缩放倍数）。
+      // 像素小镇地图（pixel-town-scene-spec）下楼层视图是整张又高又窄的小镇、按高度适配、垂直方向几乎占满，平台组又是贴着小镇底边的南侧建筑，
+      // 原先「房间内部垂直非背景占比更高」的代理不再成立（2560×1440 下楼层 0.984、房间 0.963），改为用两边热区的实宽直接换算缩放倍数。
+      expect(roomPx, `${size.tag} 房间内部每源像素边长应大于楼层视图（推近）`).toBeGreaterThan(floorPx)
       // 楼层整层居中：X 轴包围盒中心偏差不超过 2 物理像素；Y 轴只断言上下均有底色留白
       expect(Math.abs((floor.minX + floor.maxX) / 2 - floor.width / 2), `${size.tag} 楼层水平居中`).toBeLessThanOrEqual(2)
       expect(floor.minY, `${size.tag} 楼层上方留白`).toBeGreaterThan(0)

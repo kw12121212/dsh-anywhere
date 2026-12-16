@@ -204,8 +204,22 @@ async function shot(page: Page, name: string): Promise<void> {
   if (EVIDENCE !== undefined && EVIDENCE !== '') await page.screenshot({ path: join(EVIDENCE, name) })
 }
 
-// 1000×588 默认视口下楼层与纯开放区都按 3 倍显示（镜头取景：不超过视口的最大整数倍），一格 48 物理像素。
+// 1000×588 默认视口下房间内部与纯开放区都按 3 倍显示（镜头取景：不超过视口的最大整数倍），一格 48 物理像素；家具色的像素阈值都按这个倍数标定。
+// 像素小镇地图（pixel-town-scene-spec）下楼层视图是整张小镇：同分组的两间房沿街道上下交替排布、地图又高又窄，默认视口下按更小的倍数显示，
+// 所以家具 ① 的楼层视图部分按平台组建筑热区的实宽折算格边长，阈值随格边长的平方折算（见该用例）。
 const CELL_PX = 48
+
+/** 场景热区的内联宽度换算成物理像素：楼层视图里平台组的建筑热区宽 = 它的格数 × 16 × 缩放，用来折算当前显示倍数。 */
+async function hitWidthPx(page: Page, kind: string, id: string): Promise<number> {
+  return page.evaluate(
+    ([k, i]) => {
+      const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="${k}"][data-target-id="${i}"]`) as HTMLElement | null
+      const width = el === null ? 0 : Number.parseFloat(el.style.width) || 0
+      return width * (window.devicePixelRatio || 1)
+    },
+    [kind, id] as const
+  )
+}
 
 test.describe('像素场景家具层', () => {
   test('家具 ① 房间内部与楼层视图的画布出现家具瓦片的颜色；家具不新增可点元素与文案', async () => {
@@ -235,19 +249,33 @@ test.describe('像素场景家具层', () => {
         await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'floor')
         await settle(page)
         const floor = await canvasStats(page)
-        const groups = groupByRowGap(floor.furniturePixels, 2 * CELL_PX)
-        console.log(`家具 ① 楼层视图: canvas ${floor.width}x${floor.height} furniture=${floor.furniture} groups=${describeGroups(groups)}`)
+        // 格边长（物理像素）= 平台组建筑热区实宽 ÷ 7 格；像素阈值按（格边长 ÷ 48）² 折算
+        const floorCell = (await hitWidthPx(page, 'room', 'room-1')) / 7
+        expect(floorCell, '楼层视图里平台组的建筑热区应存在').toBeGreaterThan(0)
+        const scale = floorCell / CELL_PX
+        const scaled = (count: number): number => Math.round(count * scale * scale)
+        const groups = groupByRowGap(floor.furniturePixels, Math.ceil(floorCell))
+        console.log(
+          `家具 ① 楼层视图: canvas ${floor.width}x${floor.height} cell=${floorCell.toFixed(1)} scale=${scale.toFixed(3)} furniture=${floor.furniture} (>= ${scaled(4400)}) groups=${describeGroups(groups)}`
+        )
         await shot(page, 'furniture-floor.png')
-        // 家具色只落在两行格子里——两间房同排，座位正下方一行（工位桌与显示器）与底行（沙发、绿植）各在同一行：
-        // 中间两行格子没有家具色，所以恰好分成上下两组，各组不超过一格高；底行从左边房间的沙发到右边房间的绿植
-        // 两间房的沙发与绿植共 2628 个家具色像素，平台组两对桌椅 2088 个：总量不少于 4400、「桌那一行」不少于 2000，
-        // 都要求有人坐着时两对桌椅完整露出（没有桌椅只有 2628，缺一整对只有 3672）
-        expect(floor.furniture).toBeGreaterThanOrEqual(4400)
-        expect(groups).toHaveLength(2)
-        for (const group of groups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(CELL_PX)
-        expect(groups[0]?.count ?? 0, '座位正下方一行的工位桌与显示器').toBeGreaterThanOrEqual(2000)
-        const bottom = groups[1] as PixelGroup
-        expect(bottom.maxX - bottom.minX, '从左边房间的沙发到右边房间的绿植').toBeGreaterThanOrEqual(8 * CELL_PX)
+        // 家具色只落在家具所在的格行里，按建筑各占自己的行，每组不超过一格高（相邻的家具格行之间隔着没有家具色的格行）。
+        // 像素小镇地图（pixel-town-scene-spec）下 sec-a 的两间房沿街道上下交替排布（平台组在北侧、客服组在南侧），不再同排：
+        // 有成员的平台组有两组——座位正下方一行（工位桌与显示器）与底行（沙发、绿植）；没有成员的客服组只有底行一组，共三组、自上而下。
+        // 3 倍下：平台组两对桌椅 2088 个家具色像素，每间房的沙发与绿植 1314 个（两间共 2628）；总量不少于 4400、「桌那一行」不少于 2000、
+        // 每间房的底行不少于 1200，都要求有人坐着时两对桌椅完整露出（没有桌椅只剩两间底行，缺一整对只有 3672）；底行从沙发到绿植横跨建筑内部
+        expect(floor.furniture).toBeGreaterThanOrEqual(scaled(4400))
+        // 行组数按建筑计：有成员的建筑有桌行与底行两组，没有成员的只有底行一组
+        const expectedGroups = (ROOM_TEAM as unknown as { rooms: { members: unknown[] }[] }).rooms.reduce((count, room) => count + (room.members.length > 0 ? 2 : 1), 0)
+        expect(groups).toHaveLength(expectedGroups)
+        for (const group of groups) expect(group.maxY - group.minY + 1, '一组家具不超过一格高').toBeLessThanOrEqual(Math.ceil(floorCell))
+        expect(groups[0]?.count ?? 0, '座位正下方一行的工位桌与显示器').toBeGreaterThanOrEqual(scaled(2000))
+        const bottoms = groups.slice(1)
+        for (const [index, bottom] of bottoms.entries()) {
+          expect(bottom.count, `第 ${index + 1} 间房的沙发与绿植`).toBeGreaterThanOrEqual(scaled(1200))
+          expect(bottom.maxX - bottom.minX, '从沙发到绿植横跨建筑内部').toBeGreaterThanOrEqual(3 * floorCell)
+        }
+        expect((bottoms[0] as PixelGroup).maxY, '两间房上下排布：下一间的底行在上一间之下').toBeLessThan((bottoms[1] as PixelGroup).minY)
         // 家具是纯位图装饰层：画布没有子元素，页面没有家具相关的文案
         expect(await page.getByTestId('floor-canvas').evaluate((el) => el.children.length)).toBe(0)
         const text = await page.locator('body').innerText()
