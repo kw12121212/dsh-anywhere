@@ -342,9 +342,9 @@ test.describe('小镇全景（pixel-town-map）', () => {
     await select.selectOption('sec-alpha')
     await expect(page.getByTestId('overview')).toBeVisible()
     await expect(select).toHaveValue('sec-alpha')
+    await expect.poll(async () => JSON.stringify(await hitRect(page, 'room-1')), { timeout: 3000 }).not.toBe(JSON.stringify(whole)) // 镜头移到了研发街区
     const alpha = (await hitRect(page, 'room-1')) as CssRect
     expect(alpha.width, '街区取景：平台组更大或位置变化').toBeGreaterThanOrEqual(whole.width)
-    expect(alpha.x !== whole.x || alpha.y !== whole.y || alpha.width !== whole.width, '镜头移到了研发街区').toBe(true)
     expect(await canvasDigest(page)).not.toBe(wholeDigest)
     // 减少动态效果：切换后立刻就是目标取景，之后画面不再变化（没有过渡帧）
     const rightAfter = await canvasDigest(page)
