@@ -43,13 +43,13 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | 需求 id | 标题 | 承接变更 | 说明 |
 |---|---|---|---|
 | `pixel-office-animation-clock` | 常驻低频动画时钟：状态帧轮播、格间平滑位移与完成打勾消退 | `electron-office-animation-clock` | 页面可见期间以 150 毫秒一拍的常驻动画时钟驱动状态帧轮播、格间平滑位移与完成打勾消退；没有任何可见动画需要推进时不重绘，窗口隐藏即停。Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
-| `pixel-office-camera` | 镜头取景：楼层居中、进入房间推近、返回拉远、拖拽与滚轮平移、整数倍缩放 | `electron-office-camera` | 镜头是渲染层表现、不改场景计算；Android 像素办公室暂无对应镜头能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-camera` | 镜头取景：小镇全景整镇 / 广场 / 街区居中、进入建筑推近、返回拉远、拖拽与滚轮平移、整数倍缩放 | `electron-office-camera` | 镜头是渲染层表现、不改场景计算；Android 像素办公室暂无对应镜头能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-pixel-font` | 像素页入库像素字体与按设备像素比换算的 12 设备像素整数倍字号 | `electron-office-pixel-font` | 字体为 Fusion Pixel 12px 比例模式 zh_hans，字号为 12 设备像素整数倍且按设备像素比换算 CSS 字号、缺字回退系统字体、OFL-1.1 许可证随包；本变更替代 pixel-office-assets 里 pixel-font「不入库像素字体」的决定；Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
-| `pixel-office-hud-skin` | 像素外壳主题跟随、状态灯、像素图标按钮、九宫格皮肤与面包屑通用名称回退 | `electron-office-hud-skin` | HUD、聊天面板、卡片与对话框跟随团队主题、强调色与本机外观，在线连接状态收成顶栏像素状态灯，顶栏改像素图标按钮，面板卡片套像素九宫格边框与像素滚动条，面包屑缺名显示通用名称；Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-hud-skin` | 像素外壳主题跟随、状态灯、像素图标按钮、九宫格皮肤与面包屑通用名称回退 | `electron-office-hud-skin` | HUD、聊天面板、卡片与对话框跟随团队主题、强调色与本机外观，在线连接状态收成顶栏像素状态灯，顶栏改像素图标按钮，面板卡片套像素九宫格边框与像素滚动条，面包屑与列表缺名显示通用名称（小镇全景 / 街区 / 房间）；Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-scene-furniture` | 装饰家具的画面映射：七种家具瓦片按确定性摆放规则画在瓦片层之上、小人层之下 | `electron-office-scene-furniture` | 装饰家具为纯装饰层，不承载信息、不新增可点元素与文案，处置为保留；房间与开放工位区绘制工位桌、显示器、白板、便签墙、目标条、沙发、绿植，不改场景规格、可走性与 golden；Android 像素办公室当前只画五种家具且摆放有差异：工位桌与显示器在 seat.y-1 同格叠放，Electron 改为座位正下方一格画工位桌、桌右侧一格画显示器（对齐原型），缺口由里程碑 `android-pixel-parity` 对齐 |
-| `pixel-office-scene-hit-targets` | 场景可点对象的等价入口：透明可聚焦热区、悬停高亮与键盘空间顺序 | `electron-office-scene-hit-targets` | 场景可点热区为既有总览/成员列表与侧栏按钮的等价入口，处置为保留；热区可 Tab 聚焦、带 I18n 双语可读名称与可见焦点框，不扩大 keyboard-scene-traversal-exemption 豁免；Android 像素办公室暂无对应可聚焦热区与键盘遍历能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-scene-hit-targets` | 场景可点对象的等价入口：透明可聚焦热区、悬停高亮与键盘空间顺序 | `electron-office-scene-hit-targets` | 场景可点热区（小镇全景里每栋建筑一个、建筑内部里小人与四类对象各一个）为既有建筑列表/成员列表与侧栏按钮的等价入口，处置为保留；热区可 Tab 聚焦、带 I18n 双语可读名称与可见焦点框，不扩大 keyboard-scene-traversal-exemption 豁免；Android 像素办公室暂无对应可聚焦热区与键盘遍历能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-sound-engine` | 音效引擎：单例 AudioContext、八类事件与提醒映射、设置页静音与音量持久化 | `electron-office-sound-engine` | 处置为保留；脚步、进入房间、任务完成、收到提问或审批、发送失败五类必需音效与界面点击/悬停音全部代码合成 8-bit、单例复用，静音与音量（0–100 默认 70）放设置页偏好页签并用本机 localStorage 持久化（静音全局、不按主机隔离、顶栏按钮保留同步），静音、音量 0 或窗口隐藏不发声，每个音效有视觉提示且文案经 I18n；Android 像素办公室暂无对等音效引擎与设置页静音/音量持久化能力，缺口由里程碑 `android-pixel-parity` 对齐 |
-| `pixel-office-speech-bubbles` | 房间内部 DOM 名字标签与说话气泡：文本优先级、可读名称与隐私 | `electron-office-speech-bubbles` | 处置为保留；房间内部以 DOM 叠层显示名字标签与说话气泡，文本优先级与空白底板、像素皮肤与像素字体、双语可读名称，文本只在内存流转；楼层/总览/私聊不出气泡、不拦截指针；Android 像素办公室暂无对等房间内 DOM 气泡与名字标签能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-speech-bubbles` | 房间内部 DOM 名字标签与说话气泡：文本优先级、可读名称与隐私 | `electron-office-speech-bubbles` | 处置为保留；房间内部以 DOM 叠层显示名字标签与说话气泡，文本优先级与空白底板、像素皮肤与像素字体、双语可读名称，文本只在内存流转；小镇全景/私聊不出气泡、不拦截指针；Android 像素办公室暂无对等房间内 DOM 气泡与名字标签能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 
 ## windows-app
 
@@ -65,11 +65,11 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | `first-run-setup-and-live-validation` | 首次设置页实时校验并原子保存干净地址 | 保留 | 既有规格：沿用 Electron 的 first-run-setup 与 harness-url-config；electron-office-cutover 起从旧配置只读导入 harness URL | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
 | `in-app-settings-page` | 应用内设置页展示地址/状态/关于并免重启生效 | 保留 | 本地自建：设置窗口沿用 Electron 的 settings-window，DS-Bot 设置分节由 electron-office-settings-prefs 自建 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
 | `electron-config-readonly-migration` | 只读扫描迁移 Electron 配置并进入重新认证 | 保留 | 不适用：本条是 Windows 原生读取 Electron 旧配置；DSH Office 自身的旧配置只读导入由 electron-office-cutover 承接 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-three-column-shell` | Mica 三栏外壳：侧栏/聊天区/详情面板与顶部状态条 | 等价替代 | 等价替代：三级导航与房间内右侧聊天面板（electron-office-readonly-shell、electron-office-chat-core） | 等价入口：像素办公室三级导航（缩略总览→楼层→房间）+ 房间内右侧固定聊天面板 + 顶部状态条与版本提示条（§1 房间布局、§6.1）（§6.1 三级导航替换经典三栏；顶部状态条/版本条常驻保留） |
+| `windows-three-column-shell` | Mica 三栏外壳：侧栏/聊天区/详情面板与顶部状态条 | 等价替代 | 等价替代：两级导航（小镇全景→建筑内部）与房间内右侧聊天面板（electron-office-readonly-shell、electron-office-chat-core） | 等价入口：像素办公室两级导航（小镇全景→建筑内部）+ 房间内右侧固定聊天面板 + 顶部状态条与版本提示条（§1 房间布局、§6.1）（§6.1 两级导航替换经典三栏；顶部状态条/版本条常驻保留） |
 | `windows-commands-and-shortcuts` | F5/Ctrl+R 重新加载、Ctrl+, 设置与关于对话框等命令 | 等价替代 | 等价替代：快捷键等价入口与映射表；electron-office-readonly-shell | 等价入口：既有命令与快捷键经映射表在像素办公室下给出等价入口，快捷键、工具提示与一览保持可用（§6.5）（§6.5：命令到像素办公室入口的映射表在 spec 定稿） |
 | `windows-window-state-memory` | 窗口位置尺寸与侧栏/详情状态原子保存恢复 | 保留 | 既有规格：沿用 Electron 的 window-state | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
 | `windows-single-instance` | 单实例运行，二次启动重定向并激活已有窗口 | 保留 | 既有规格：沿用 Electron 的 single-instance | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `windows-team-sidebar-and-read-state` | 侧栏按分组渲染条目与本机未读已读按主机持久化 | 等价替代 | 等价替代：缩略总览、房间列表与成员列表，未读已读按主机隔离持久化；electron-office-readonly-shell | 等价入口：缩略总览/房间列表/成员列表承载条目信息与等待角标；未读已读沿用 read-state.json 按 harness 主机隔离持久化（§6.5）（§3.1 对齐条目；§6.5 未读已读等价入口） |
+| `windows-team-sidebar-and-read-state` | 侧栏按分组渲染条目与本机未读已读按主机持久化 | 等价替代 | 等价替代：小镇全景的街区与建筑列表、房间列表与成员列表，未读已读按主机隔离持久化；electron-office-readonly-shell | 等价入口：小镇全景的街区与建筑列表/房间列表/成员列表承载条目信息与等待角标；未读已读沿用 read-state.json 按 harness 主机隔离持久化（§6.5）（§3.1 对齐条目；§6.5 未读已读等价入口） |
 | `windows-sidebar-search-and-needs-you` | Ctrl+K 搜索筛选与「需要你」汇总入口跳转 | 等价替代 | 等价替代：像素办公室搜索与「需要你」汇总；electron-office-readonly-shell，离线消息搜索由 electron-office-offline 承接 | 等价入口：像素办公室搜索（Ctrl+K 聚焦，按名称/预览摘要/角色筛选房间与 Bot）与「需要你」汇总入口（Ctrl+1，按类型分节列出并可跳转）（§6.5）（§6.5 外壳能力等价；§3.1 对齐条目） |
 | `windows-in-app-notice-banner` | 白名单提醒顶部横幅可跳转、开关持久化 | 等价替代 | 等价替代：顶部提醒横幅；electron-office-readonly-shell | 等价入口：像素办公室顶部等价提醒横幅：开关与持久化沿用既有偏好，可跳转对应聊天（§6.5）（§6.5：应用内提醒横幅保留等价入口） |
 | `windows-bot-chat-render-and-stream` | Markdown 原生渲染、流式追加与回到最新 | 保留 | 对等实现：像素聊天面板；electron-office-chat-core（流式与回到最新）、electron-office-chat-rich（Markdown 富渲染） | 保留：§1 聊天 v1 全量对等；§6.2 像素聊天组件承载 |
@@ -121,11 +121,11 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | `first-run-setup-and-live-validation` | 首次设置界面实时校验并原子保存干净地址 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
 | `macos-settings-window` | 标准设置窗口草稿编辑、保存语义与关于入口 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
 | `electron-config-migration` | Electron 配置只读迁移与重新认证引导 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `macos-shell-three-column` | 系统工具栏三栏外壳、副标题状态与检查器开合 | 等价替代 | 等价入口：像素办公室三级导航 + 房间内右侧聊天面板；标题栏/工具栏/版本横幅等系统外壳保留（§6.1、§6.5）（§6.1 三级导航替换经典三栏；系统工具栏外壳保留） |
+| `macos-shell-three-column` | 系统工具栏三栏外壳、副标题状态与检查器开合 | 等价替代 | 等价入口：像素办公室两级导航（小镇全景→建筑内部）+ 房间内右侧聊天面板；标题栏/工具栏/版本横幅等系统外壳保留（§6.1、§6.5）（§6.1 两级导航替换经典三栏；系统工具栏外壳保留） |
 | `macos-app-menus-and-shortcuts` | 中文菜单与 ⌘K/⌃⌘↑↓/⌘R/⌥⌘I 等快捷键 | 等价替代 | 等价入口：既有菜单与快捷键（⌘K 搜索、⌃⌘↑/↓ 切换聊天等）在像素办公室下保留等价入口，命令映射表随 spec 定稿（§3.1、§6.5）（§3.1 macos-app-menus-and-shortcuts 对齐行；§6.5 各端以自己经典界面为外壳基线） |
 | `macos-window-state-memory` | 主窗口位置尺寸与侧栏/检查器状态保存恢复 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
 | `macos-single-window-lifecycle` | 单主窗口生命周期与独立辅助窗口 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
-| `macos-team-sidebar-shell` | 团队侧栏：主 Bot 名片、分组、搜索框与条目交互 | 等价替代 | 等价入口：缩略总览/楼层/房间导航承载条目、未读与「等你处理」提示；搜索（⌘K）与列表操作经等价入口（§6.5）；未读已读以打开聊天为条件（Windows 基线）（§3.1 macos-team-sidebar-shell 对齐行；§6.5 外壳等价；其中「需要你」基线差异另见 android needs-you-summary 的 conflict 登记） |
+| `macos-team-sidebar-shell` | 团队侧栏：主 Bot 名片、分组、搜索框与条目交互 | 等价替代 | 等价入口：小镇全景/建筑内部两级导航承载条目、未读与「等你处理」提示；搜索（⌘K）与列表操作经等价入口（§6.5）；未读已读以打开聊天为条件（Windows 基线）（§3.1 macos-team-sidebar-shell 对齐行；§6.5 外壳等价；其中「需要你」基线差异另见 android needs-you-summary 的 conflict 登记） |
 | `macos-notice-banner-window` | 主窗口顶部约 8 秒提醒横幅与开关持久化 | 等价替代 | 等价入口：像素办公室顶部等价提醒横幅：开关位于设置窗口、默认开启并跨启动保持（§6.5）（§6.5：应用内提醒横幅保留等价入口） |
 | `macos-bot-chat-shell` | 私聊界面：名片、状态行、消息列表、贴底与加载更早 | 等价替代 | 等价替代的范围只有视觉常量：像素风聊天面板不复用气泡圆角、字号与列宽，以像素面板皮肤提供等价的信息层级；历史加载、贴底跟随、时间分隔、发送箱与输入行为全部保留 |
 | `macos-cards-dock-shell` | 私聊停靠区按平台无关需求渲染各卡与沙箱隔离 | 保留 | 保留：§3.1 macos-cards-dock-shell 对齐：图表降级、沙箱 HTML 卡禁网隔离、密钥不回显全部保留 |
@@ -160,11 +160,11 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 
 | 需求 | 内容 | 处置 | 说明 |
 |---|---|---|---|
-| `native-nav-skeleton` | 原生导航骨架：团队页进私聊/群聊与系统返回 | 等价替代 | 等价入口：像素办公室三级导航（缩略总览→楼层→房间）+ 每级面包屑/返回，系统返回逐级后退（§6.1）（§6.1 三级导航；不加载任何远程网页的约束继续成立） |
+| `native-nav-skeleton` | 原生导航骨架：团队页进私聊/群聊与系统返回 | 等价替代 | 等价入口：像素办公室两级导航（小镇全景→建筑内部）+ 每级面包屑/返回，系统返回逐级后退（§6.1）（§6.1 两级导航；不加载任何远程网页的约束继续成立） |
 | `connection-status-bar` | 顶部连接状态条与 feed 轮换不闪断 | 保留 | 保留：§6.5/§4.2：共享 feed 订阅；状态条在像素办公室保留 |
 | `version-banner` | 版本提示条与基准比对、尽力可用 | 保留 | 保留：§3.1 version-baseline-and-degrade 对齐（§3.2 例外2 处理方式） |
 | `native-error-page` | 本地连接错误页分类说明与重试 | 保留 | 保留：§6.4/§10：错误页复用既有行为 |
-| `team-page-list` | 团队列表：分组排序、头像、预览、长按菜单与滑动 | 等价替代 | 等价入口：缩略总览/楼层/房间 + 成员列表承载列表信息（群名、成员数、等待角标、状态图标，§6.1/§5.2）；置顶/标记已读/移分组等列表操作经等价入口（§6.1 列表形态等价；§6.5 外壳等价入口） |
+| `team-page-list` | 团队列表：分组排序、头像、预览、长按菜单与滑动 | 等价替代 | 等价入口：小镇全景的街区与建筑列表/建筑内部 + 成员列表承载列表信息（群名、成员数、等待角标、状态图标，§6.1/§5.2）；置顶/标记已读/移分组等列表操作经等价入口（§6.1 列表形态等价；§6.5 外壳等价入口） |
 | `team-search` | 团队列表搜索框即时过滤 | 等价替代 | 等价入口：像素办公室搜索等价入口（§6.5：按名称、预览摘要与角色筛选房间与 Bot）（§6.5 搜索等价入口） |
 | `needs-you-summary` | 待办行内提示，不再提供独立「需要你」汇总页 | 冲突 | 冲突：本条写明不再提供独立汇总页，与对等基线（Windows 原生经典版与 Electron 像素版均提供「需要你」汇总入口）不一致；像素办公室按该基线提供汇总入口与汇总页，条目位置的行内提示由等待处理角标承载。落点：本变更 android-dsbot 的 MODIFIED delta |
 | `bot-chat-render` | 消息渲染：Markdown/链接/复制/工具折叠/图片/分页 | 保留 | 保留：§6.2 v1 全量对等（含 0.4.7 failed 事件行 HTTP/请求 id 附加） |
@@ -193,7 +193,7 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | `phone-appearance` | 外观跟随系统/浅色/深色三选一即时生效 | 显式豁免 | 豁免范围（例外③，场景色板不随明暗）：像素场景配色不随外观切换变化，其余界面照常即时变化。落点：本变更 android-dsbot 的 MODIFIED delta |
 | `phone-language` | 语言跟随系统/中文/English 即时切换 | 保留 | 保留：§1/§11：中英双语从 M1 起走 I18n |
 | `team-read-state` | 按 harness 主机隔离的本机已读规则 | 保留 | 保留：§3.1 平台无关已读规则保留；像素办公室以打开聊天为已读条件（§6.5） |
-| `team-preview-priority` | 条目第二行预览优先级与清洗规则 | 保留 | 保留：预览优先级与清洗规则保留；缩略总览的像素格子按需求方决定只显示群名、成员数与等待处理角标，预览的承载位置由平台里程碑定稿，不得缺失 |
+| `team-preview-priority` | 条目第二行预览优先级与清洗规则 | 保留 | 保留：预览优先级与清洗规则保留；小镇全景的建筑列表按钮按需求方决定只显示群名、成员数、有人工作徽标与等待处理角标，预览的承载位置由平台里程碑定稿，不得缺失 |
 | `delivered-file-share` | 交付大文件分块下载、版本校验与打开 | 保留 | 保留：§6.2：文件 512KiB 分块下载 |
 | `image-gallery` | 全屏图片查看器、预览加载与保存 | 保留 | 保留：§6.2：聊天内缩略图、点击弹出大图 |
 | `read-full-text` | 长消息「阅读全文」可复制与截断提示 | 保留 | 保留：§6.2：长消息阅读全文（file-text） |
@@ -206,7 +206,7 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | `dsh-agent` | DSH Agent 条目、聊天、会话管理与分叉 | 等价替代 | 等价入口：DSH Agent 条目与聊天由像素办公室的等价入口与像素聊天组件承载，会话管理表单复用经典界面。设计文档与路线图未单列 Agent，按需求方「全量对等、漏项不作豁免」的规则登记为保留能力 |
 | `memory-panel` | 记忆分组查看、编辑、提问与历史恢复 | 等价替代 | 等价入口：经命令映射表与房间、楼层、成员列表的等价入口进入，页面与表单复用经典界面 |
 | `team-prefs` | 团队偏好编辑与 App 按团队偏好显示配色 | 显式豁免 | 豁免范围（例外③，场景色板不随明暗）：像素场景配色固定，不取团队主题与强调色；HUD、聊天面板与卡片照常按团队偏好显示。落点：本变更 android-dsbot 的 MODIFIED delta |
-| `team-sections` | 分组显示/折叠/管理排序与条目移到分组 | 等价替代 | 等价入口：分组=楼层（§1 房间语义）：楼层视图承载分组归属与折叠；分组管理与移到分组复用既有管理界面经等价入口（§6.5）（§1 分组=楼层；§6.5） |
+| `team-sections` | 分组显示/折叠/管理排序与条目移到分组 | 等价替代 | 等价入口：分组=街区（§1 房间语义）：小镇全景的街区与建筑列表承载分组归属与折叠；分组管理与移到分组复用既有管理界面经等价入口（§6.5）（§1 分组=楼层；§6.5） |
 | `bot-browser` | Bot 浏览器页快照轮询、缩放与接管/交还/停止 | 等价替代 | 等价入口：像素办公室浏览器交接卡（交还 done/skip，§6.3）+ 既有浏览器页经等价入口打开，交接卡「接管」直达保留（§6.3 浏览器交接；浏览器页复用） |
 | `team-capabilities` | 能力库列表、批准、编辑、删除与状态合成 | 等价替代 | 等价入口：经命令映射表与房间、楼层、成员列表的等价入口进入，页面与表单复用经典界面 |
 | `bot-capabilities` | Bot 能力三段挂载（常驻/按需/关闭） | 等价替代 | 等价入口：经命令映射表与房间、楼层、成员列表的等价入口进入，页面与表单复用经典界面 |
