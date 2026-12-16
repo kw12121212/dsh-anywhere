@@ -1,0 +1,33 @@
+android-reconnect-foreground-deadend T7 模拟器锁屏复现与修复验证（2026-12-16 11:53–12:00 +08，铁匠）
+环境：Windows 侧 emulator.exe -avd api31 -no-window -no-audio -no-boot-anim -read-only -no-snapshot（API 31 x86_64，只读，不落盘）；
+  adb 一律 -s emulator-5554；真机 427076ea 同时连在 adb 上，本任务全程未对它发命令。
+harness：WSL 侧 node scripts/mock-dsh-server.mjs --port 13191（数据全合成；13192 被 mock 自带的跨域资源服务占用）；
+  仓库外临时 TCP 转发 fwd.mjs：127.0.0.1:13195 → 13191。停掉转发 = harness 不可达，mock 进程与内存会话不受影响；重启转发 = 恢复可达。
+  App 地址经「连接详情 → Change address」设为 http://10.0.2.2:13195/?token=emu-token-1（合成 token；模拟器基础镜像原地址 127.0.0.1:13089 为只读镜像内旧值，不落盘）。
+  与任务原文的偏差：任务写「停掉/重启 mock」，这里改为停/启前置转发，避免 mock 重启使内存会话失效、需要重新登录；对 App 而言同样是「连接被拒绝 → 恢复可达」。
+APK：
+  改前 = DSH-Anywhere-1.20.0.apk（release，sha256 96533e651d9275a1…）。用它代替从 ce61aec 现编：`git diff --stat 4437450 ce61aec -- android/` 输出为空，
+    即 v1.20.0（main 4437450）与基点 ce61aec 的 android/ 完全相同（任务允许「现有产物」）。
+  改后 = 修复提交 3662790 的 assembleDebug 产物（sha256 f233ab4d6f9e4c07…），install -r 覆盖（同签名，数据保留）。两包 versionName 均为 1.20.0（package.json 未升版）。
+步骤（run.sh，改前/改后完全相同）：在线 → keyevent 26 关屏 → 2s 后 dumpsys 确认进后台 → 停转发 → 8s → KEYCODE_WAKEUP + keyevent 82 解锁 →
+  轮询顶栏胶囊直到「离线」→ 启转发（恢复可达）→ 每 4s 读胶囊与转发新连接数（同时发 KEYCODE_SHIFT_LEFT，屏幕超时本就是 2147483647，仅防御）→ 最长约 77s。
+  后台确认（副脑提示）：两轮关屏后均为 mWakefulness=Asleep、MainActivity mResumed=false mStopped=true（已过 ON_PAUSE/ON_STOP）；
+  解锁后 mWakefulness=Awake、mResumedActivity=work.keepwriting.dshanywhere/.MainActivity（已回前台）。
+时钟：模拟器时钟比 WSL 主机慢约 0.68s（12:00 实测 emu 03:59:43.686 / host 03:59:44.363 UTC），logcat 为模拟器时钟、run.out 为主机时钟。
+
+① 改前（before/，1.20.0 release）——复现停摆
+  11:56:25.797 关屏；11:56:28.175 停转发；11:56:36.907 唤醒解锁。
+  11:56:40–51 胶囊「正在连接」；11:56:51.911(emu) DshReconnect：event=step result=DeferredInBackground delayMs=0 rebuilt=false foreground=true —— 整轮唯一一条 step。
+  11:56:55.765 胶囊「离线」；11:56:56.515 恢复可达。
+  +6.4s … +76.7s 共 12 次采样：一直「离线」，转发新连接增量始终 0，DshReconnect 无新行（不自动重连）。
+  11:58:19.830 点状态胶囊 → 11:58:23.195 在线（胶囊消失），转发新连接 +6（点一下才连上）。
+  截图：01-online / 02-offline-after-unlock / 03-after-wait（等 77s 仍离线）/ 04-after-pill-tap（点后在线）。
+② 改后（after/，3662790 debug）——不点任何控件自动恢复
+  11:58:58.832 关屏；11:59:01.206 停转发；11:59:09.920 唤醒解锁。
+  11:59:13–24 胶囊「正在连接」；11:59:26.943(emu) event=step result=RetryScheduled delayMs=2209 rebuilt=false foreground=true（首探失败后协调器仍视为前台，正常续排退避）。
+  11:59:28.533 胶囊「离线」；11:59:29.277 恢复可达。
+  11:59:29.165(emu ≈ host 11:59:29.84) event=step result=Connected，与转发首个新连接 03:59:29.829Z 对上：恢复可达后约 0.6s 自动连上。
+  11:59:35.656 第一次采样（+6.4s）即在线（胶囊消失），转发新连接 +9。全程未点任何控件，远小于 35s 门槛；整轮无 DeferredInBackground。
+  截图：01-online / 02-offline-after-unlock / 03-after-wait（自动在线）。
+脱敏：两份 logcat 中 token、http(s):// 均 0 命中；截图只含 mock 合成数据。
+收尾：停转发、停 mock、停模拟器（只读启动，镜像无改动）。

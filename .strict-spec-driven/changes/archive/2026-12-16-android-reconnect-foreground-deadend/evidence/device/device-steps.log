@@ -1,0 +1,34 @@
+android-reconnect-foreground-deadend T8 Redmi 真机锁屏复现与修复验证（2026-12-16，铁匠）
+设备：只对 adb -s 427076ea（Redmi Note 5，Android 9，MIUI）发命令；本机无锁屏，KEYCODE_WAKEUP 即回 App 前台（keyevent 82 在 MIUI 打开最近任务，不用）。
+  屏幕 60s 自动熄灭：等待期间只发 KEYCODE_SHIFT_LEFT 保持亮屏，不点任何控件、不改系统设置。
+harness：仓库外临时 mock 副本（scripts/mock-dsh-*.mjs 复制到 /tmp，mock-dsh-server.mjs 按 mock-temp-copy.diff 改成任何请求视为已登录，
+  因手机保存的是 http://127.0.0.1:13089/、无 mock token；数据全合成），node mock-dsh-server.mjs --port 13089 --outbox；
+  adb -s 427076ea reverse tcp:13089 tcp:13089 接入。harness 不可达 = adb reverse --remove；恢复可达 = 重新 adb reverse。手机保存的地址与隧道配置未改。
+  为看到顶栏状态胶囊，测试期间把「像素办公室」切到经典界面，两阶段测完均已切回开启（after/r35-pixel-restored.png）。
+
+① 改前（before/，1.20.0 release sha256 96533e651d9275a1…，11:35–11:45）——详见 before/steps.log
+  第一轮作废（keyevent 82 打开最近任务）；第二轮 11:39:42.934 唯一一条 DeferredInBackground，恢复可达后亮屏 49s mock 0 请求（未及点胶囊即熄屏）。
+  第三轮（主证据）：11:42:11.080 关屏 → 11:42:13.939 移除 reverse → 11:42:26.026 唤醒 →
+    11:42:28.481 event=step result=DeferredInBackground delayMs=0 rebuilt=false foreground=true（整轮唯一 step）→ 11:42:31.233 胶囊「离线」→
+    11:42:32.019 恢复 reverse → +4s…+74s 一直「离线」、mock 请求增量 0、无新 step（r22）→ 11:44:04.667 点胶囊 → +0.66s mock 首个请求 → 11:44:10.618 在线（r23）。
+  对照：不断网直接唤醒 11:41:29.376 event=step result=Connected。
+  before/redmi-logcat-dshreconnect.txt 末行 11:46:35.892 又一条 DeferredInBackground foreground=true：发生在改前收尾之后（reverse 已移除），不是测试步骤，同一停摆形态。
+  更正：改前回报称 logcat 已停，实际 WSL interop 下 adb.exe 子进程未退出，一直写到 12:04 才被发现并 kill；
+    该文件因此混入改后进程（PID 23383）的行，已按 PID 拆分：改前文件只留 PID 20347（1.20.0）的行，PID 23383 的行移到 after/redmi-logcat-dshreconnect-postfix-continuous.txt。
+② 改后（after/，修复提交 3662790 的 debug 包 sha256 f233ab4d6f9e4c07…，install -r 覆盖，12:01–12:04）
+  装前：versionName 1.20.0 / versionCode 12000 / firstInstallTime 2026-12-03 16:45:04 / lastUpdateTime 2026-12-16 11:35:48（10-phone-before-postfix.txt）
+  装后：同 versionName/versionCode，firstInstallTime 不变，lastUpdateTime 12:01:04，pkgFlags 含 DEBUGGABLE（11-phone-fix-installed.txt）
+  改后第 1 轮（run-postfix.out）：12:02:23.003 关屏（Asleep）→ 12:02:25.286 移除 reverse → 12:02:36.043 唤醒（Awake，MainActivity resumed）→
+    12:02:37.832 RetryScheduled delayMs=2392 foreground=true → 12:02:39.551 胶囊「离线」（r31）→ 12:02:40.242 RetryScheduled delayMs=3966 →
+    12:02:40.403 恢复 reverse → mock 首个请求 12:02:43.610 → 12:02:44.235 event=step result=Connected → 12:02:46.301 采样（+5.9s）在线（r32）。
+    恢复可达到 Connected 约 3.8s，未点任何控件。
+  改后第 2 轮（run-postfix-round2.out，关屏期间断开约 16s）：12:03:07.348 关屏 → 12:03:09.616 移除 reverse → 12:03:25.421 唤醒 →
+    12:03:26.999 RetryScheduled 1677 → 12:03:28.706 RetryScheduled 3940 → 12:03:31.375 胶囊「离线」（r33）→ 12:03:32.233 恢复 reverse →
+    12:03:32.671 RetryScheduled 6411（恢复瞬间这次探测仍失败）→ mock 首个请求 12:03:38.488 → 12:03:38.961 采样（+6.7s）在线（r34）→ 12:03:39.116 Connected。
+    恢复可达到在线约 6.7–6.9s，未点任何控件。
+  两轮都在 ≤35s 门槛内，且回前台后协调器一直按退避续排（RetryScheduled 1.2s→2.4s→4s→6.4s 递增），整段无 DeferredInBackground。
+  收尾时（12:04:27–33，reverse 已移除、mock 已停、App 在像素界面前台）continuous 文件里仍见 RetryScheduled 续排，说明前台离线循环没有停摆。
+收尾：12:04 移除 adb reverse（--list 为空）、停 mock、kill 遗留 logcat；装回 1.20.0 release（install -r，Success）：
+  versionName 1.20.0 / versionCode 12000 / firstInstallTime 2026-12-03 16:45:04（不变=数据保留）/ lastUpdateTime 12:04:35，pkgFlags 无 DEBUGGABLE（12-phone-after-postfix.txt）。
+脱敏：logcat、run 输出、手机信息中 token 0 命中；http(s):// 只出现 mock 启动行的 127.0.0.1 本机地址；截图只含 mock 合成数据（已逐张看过主证据图）。
+  仓外原件目录：/home/wx766/Code/dsh-anywhere-diag/evidence-logs/2026-12-16-android-reconnect-foreground-redmi/（拆分前的混合 logcat 备份 /tmp/redmi-logcat-dshreconnect.full.bak）。

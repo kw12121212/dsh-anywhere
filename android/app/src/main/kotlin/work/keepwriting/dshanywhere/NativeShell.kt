@@ -1256,13 +1256,18 @@ class NativeShellConnection(private val graph: AppGraph) :
 
     fun onForeground() {
         inForeground = true
+        // 协调器前台标志只由主线程生命周期回调同步写入（单一写者），且必须先于任何代际/异步任务：
+        // 否则回前台首探失败递增代际后，下方 worker 被跳过、协调器仍当自己在后台，
+        // 定时重试全部返回 DeferredInBackground，自动重连停摆（android-reconnect-foreground-deadend）
+        reconnectCoordinator.setForeground(true)
         val generation = offlineRetryGeneration.incrementAndGet()
         executor.execute {
             machine.onForeground()
-            // 无论进后台前是 ONLINE 还是 OFFLINE，回前台均刷新网卡快照并立即探活（android-network-reconnect）
+            // 无论进后台前是 ONLINE 还是 OFFLINE，回前台均刷新网卡快照并立即探活（android-network-reconnect）；
+            // 走 onRetryTick：原子读前台标志，期间已退后台即 DeferredInBackground（零 I/O、不改写标志）
             reconnectWorker.execute {
-                if (stopped || offlineRetryGeneration.get() != generation) return@execute
-                val result = reconnectCoordinator.onForeground()
+                if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute
+                val result = reconnectCoordinator.onRetryTick()
                 handleReconnectStep(generation, result)
             }
         }
@@ -1270,11 +1275,11 @@ class NativeShellConnection(private val graph: AppGraph) :
 
     fun onBackground() {
         inForeground = false // 兜底轮询随之停止（tick 检查）
+        reconnectCoordinator.setForeground(false) // 同步清除，避免迟到的异步任务盖掉之后回前台的恢复
         feedGeneration.incrementAndGet() // 代际作废：feed 线程靠谓词+读超时自然退出
         offlineRetryGeneration.incrementAndGet() // 未到点的不可达自动重连作废：后台不发重连请求
         executor.execute {
             machine.onBackground()
-            reconnectCoordinator.onBackground()
         }
     }
 

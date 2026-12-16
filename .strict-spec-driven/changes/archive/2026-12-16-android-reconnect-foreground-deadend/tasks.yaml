@@ -1,0 +1,49 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-reconnect-foreground-deadend
+sections:
+  Implementation:
+    red-baseline-foreground-tests:
+      text: '红基线测试（实施前必须先红）：新增 scripts/android-reconnect-foreground.test.mts（3 条结构断言：onForeground 在 executor/reconnectWorker 之前同步调用 reconnectCoordinator.setForeground(true)，reconnectWorker 内调 reconnectCoordinator.onRetryTick() 且方法体不含 reconnectCoordinator.onForeground() 与 reconnectCoordinator.setForeground(false)；onBackground 同步调用 setForeground(false) 且方法体不再含 reconnectCoordinator.onBackground()；NetworkReconnectCoordinator 含 fun setForeground(foreground: Boolean) 且 onForeground/onBackground 复用该入口）与 android/core/src/test/kotlin/work/keepwriting/core/ReconnectForegroundTest.kt（3 条行为测试：后台 onRetryTick 返回 DeferredInBackground 且不探活、setForeground(true) 后 onRetryTick 探活、setForeground(true) 重置 attempt、setForeground(false) 停止探活）。改动前原样实跑：npx vitest run scripts/android-reconnect-foreground.test.mts → 退出 1，Test Files 1 failed (1)，Tests 3 failed (3)（红侧实跑 2026-12-16 11:30 与修订后复跑均如此）；android/gradlew -p android/core test --tests work.keepwriting.core.ReconnectForegroundTest → 退出 1，编译报 Unresolved reference setForeground（BUILD FAILED）。本任务不修改任何生产代码。'
+      status: complete
+      command: npx vitest run scripts/android-reconnect-foreground.test.mts
+    core-sync-foreground:
+      text: '按 design 在 android/core/src/main/kotlin/work/keepwriting/core/NetworkReconnectCoordinator.kt 增加同步前台入口：新增 fun setForeground(foreground: Boolean)（synchronized(stateLock) 内设置 inForeground；foreground 为 true 时 attempt = 0；不做 I/O、不探活、不刷新网卡）；onBackground() 改为调用 setForeground(false)；onForeground() 在 ioLock 内先调用 setForeground(true) 再取 currentNetworkLocked()、maybeRefreshFacts、probeAndHandle（不再自行重复重置 inForeground/attempt，语义等价且锁序不变）；不改探活/重建/事件合并逻辑。实跑 core 测试：android/gradlew -p android/core test（unset ANDROID_SDK_ROOT，JDK 21.0.12）必须退出 0、BUILD SUCCESSFUL，ReconnectForegroundTest 3 条通过且现有 core 测试全绿；存储命令必须退出 0。'
+      status: complete
+      command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
+    native-shell-sync-foreground:
+      text: 按 design 修 android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt 的前后台编排：①onForeground() 在 `inForeground = true` 之后、`offlineRetryGeneration.incrementAndGet()`/`executor.execute` 之前同步调用 `reconnectCoordinator.setForeground(true)`（不能放进任何异步任务）；executor 任务内仍先 machine.onForeground()，随后 reconnectWorker.execute 的守卫为 `if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute`，任务体改为 `val result = reconnectCoordinator.onRetryTick()` 后跟 `handleReconnectStep(generation, result)`；onForeground 方法体内不得出现 `reconnectCoordinator.onForeground()`，也不得出现 `reconnectCoordinator.setForeground(false)`（不做任何事后回正）；②onBackground() 在 `inForeground = false` 之后同步调用 `reconnectCoordinator.setForeground(false)`，`executor.execute { ... }` 内只保留 `machine.onBackground()`，移除 `reconnectCoordinator.onBackground()`；不改 retry()/nudgeReconnect()/dispatchNetworkEvent()/handleReconnectStep() 的具体逻辑与 UI；前台标志全 App 唯一写者是主线程的 onForeground/onBackground。存储命令 assembleDebug 改动前实跑退出 0（既有 app 可构建），改后必须退出 0；顺带跑结构测试应为 3 passed (3)。
+      status: complete
+      command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+  Testing:
+    structural-test-green:
+      text: 结构断言绿门：npx vitest run scripts/android-reconnect-foreground.test.mts 必须退出 0，Test Files 1 passed (1)，Tests 3 passed (3)；改动前实跑退出 1（3 failed，见 red-baseline-foreground-tests）。贴 Test Files/Tests 行与退出码。
+      status: complete
+      command: npx vitest run scripts/android-reconnect-foreground.test.mts
+    core-foreground-tests-green:
+      text: 核心行为绿门：unset ANDROID_SDK_ROOT 并使用 JDK 21.0.12 后跑 android/gradlew -p android/core test --tests 'work.keepwriting.core.ReconnectForegroundTest'，必须退出 0、BUILD SUCCESSFUL，ReconnectForegroundTest 3 条全部通过（改动前因 Unresolved reference setForeground 编译失败退出 1）。贴退出码与测试报告计数。
+      status: complete
+      command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.ReconnectForegroundTest'
+  Verification:
+    mutation-drill:
+      text: 变异演练（在已提交的修复态上做，逐项改完跑对应测试看红，用 git checkout -- / 复原后跑原样测试须绿，并确认 porcelain 0）：m1 把 NativeShell.onForeground 里的 `reconnectCoordinator.setForeground(true)` 移入 reconnectWorker 的 `if (... != generation) return@execute` 之后（或删除）→ 结构测试第 1 条变红、退出 1；m2 把 onForeground worker 里的 `reconnectCoordinator.onRetryTick()` 改回 `reconnectCoordinator.onForeground()`（或在 worker 末尾加回 `if (!inForeground) reconnectCoordinator.setForeground(false)`）→ 结构测试第 1 条的负向断言变红、退出 1；m3 把 onBackground 里的 `reconnectCoordinator.setForeground(false)` 移入 executor.execute 块内（或删掉）→ 结构测试第 2 条变红；m4 在 NetworkReconnectCoordinator 把 `setForeground` 方法体改成空（不写 inForeground）→ core ReconnectForegroundTest 失败、退出 1；m5 在 setForeground 中去掉 `if (foreground) attempt = 0`（或改为不重置）→ setForegroundTrueResetsBackoffAttempt 失败；m6 在 onRetryTick 中删掉/绕过 `if (!foreground) return StepResult.DeferredInBackground` → backgroundFlagDefersTickAndSynchronousForegroundRestoresProbing 或 setForegroundFalseStopsAutomaticProbeUntilForegroundTrue 失败。逐项贴改后行、红断言/退出码；复原后 npx vitest run scripts/android-reconnect-foreground.test.mts 必须退出 0（3 passed）。
+      status: complete
+      command: npx vitest run scripts/android-reconnect-foreground.test.mts
+    emulator-lock-resume-evidence:
+      text: API 31 模拟器复现与修复验证（Windows 侧 emulator.exe，AVD api31，只读启动 -read-only -no-window -no-snapshot，仅对 emulator-5554 发 adb 命令；不碰 Redmi（427076ea）或其他设备/共享 AVD 写入）：①改前复现：从基点 ce61aec 构建 debug APK（在 /tmp 临时 worktree 或现有产物，不要污染 worktree），安装到只读模拟器，用 mock harness（scripts/mock-dsh-server.mjs，地址 http://10.0.2.2:端口/?token=emu-token）连上并确认在线；关屏（adb -s emulator-5554 shell input keyevent 26），屏幕关闭后停掉 mock，等 3-5 秒后解锁（keyevent 26 后 keyevent 82/滑动解锁）→ 观察 UI 先「正在连接」再变「离线」；重启 mock（恢复可达），等 ≥35 秒应仍停在离线（不自动重连），logcat -s DshReconnect 可见 event=step result=DeferredInBackground（delayMs=0 rebuilt=false foreground=true）且再无自动探测；再点顶栏状态胶囊，应能重新连上（证明“点一下才可以”）。②改后验证：用修复后 HEAD 构建 APK 重复同样步骤（关屏→停 mock→等 3-5 秒→解锁→重启 mock），不点任何控件，应在 ≤35 秒内自动回到在线（记录 DshReconnect 日志从解锁/恢复可达起的 RetryScheduled→Connected 时间与序列）。证据落 .strict-spec-driven/changes/android-reconnect-foreground-deadend/evidence/emulator/：emulator-steps.log（命令、时序、观察）、改前/改后截图或 UI dump、DshReconnect logcat（脱敏，不含 token/真实地址）；mock 使用合成 token emu-token。若模拟器不可用或无法复现，如实记录原因与已尝试步骤，不伪造证据。副脑提示：-no-window 模拟器下 input keyevent 26 有时不触发 Activity ON_PAUSE，需先用 dumpsys activity 确认已进后台/ON_PAUSE（必要时用 KEYCODE_HOME 切后台再切回并如实记录），否则不把未进后台当成缺陷结论。
+      status: complete
+      command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+    redmi-lock-resume-evidence:
+      text: Redmi 真机锁屏复现验证（老板 2026-12-16 批准在连着的真机上测试）：只对 `adb -s 427076ea`（Redmi Note 5，Android 9）发命令，不碰模拟器/其它设备，不改 worktree 业务代码。①改前复现（1.20.0 release）：Install ~/.local/share/dsh-diagserve/updates/DSH-Anywhere-1.20.0.apk（sha256 96533e651d9275a1ea9b861afdb97e2e9181998e997cbb1ea9e965d6f044be44，同签名 -r 保留数据）；在开发机起 mock harness（scripts/mock-dsh-server.mjs，必要时 /tmp 副本接受任意 token/会话）并用 `adb -s 427076ea reverse tcp:13089 tcp:13089` 对接手机保存的 127.0.0.1:13089（不改手机配置）；App 在线→关屏（keyevent 26）→关屏期间停 mock/断 reverse 5-15 秒→解锁，观察「正在连接」→「离线」；恢复 mock/reverse 后不点控件等 ≥35 秒，应为仍离线且 logcat -s DshReconnect 出现 DeferredInBackground、无自动重试续排；点状态胶囊能恢复在线。②改后验证：用修复后 HEAD 构建 debug APK（android/gradlew -p android assembleDebug，unset ANDROID_SDK_ROOT，JDK 21.0.12），`adb -s 427076ea install -r` 同签名覆盖（数据保留），重复同样关屏→停 mock→解锁→恢复 mock，不点任何控件，应在 ≤35 秒内自动回到在线，logcat DshReconnect 可见 RetryScheduled 循环后 Connected（不再停在 DeferredInBackground）。证据（steps.log、脱敏 DshReconnect logcat、截图/UI dump 关键帧）写进 .strict-spec-driven/changes/android-reconnect-foreground-deadend/evidence/device/；截图如含真实个人信息须筛选/脱敏后再入库，脱敏前副本放仓外 /home/wx766/Code/dsh-anywhere-diag/evidence-logs/2026-12-16-android-reconnect-foreground-redmi/。收尾：移除 adb reverse、停 mock/代理，手机装回 release 版（1.20.0 或修复发布版）并复核 versionName/versionCode 与 firstInstallTime 数据保留。若改前未按预期复现或改后仍停摆：停手如实记录现场与日志回报，不伪造。
+      status: complete
+      command: unset ANDROID_SDK_ROOT && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk && android/gradlew -p android assembleDebug
+    regression-evidence:
+      text: 完整回归逐字执行并留证：在 worktree 以前台形态跑 `strict-spec-cli evidence-run android-reconnect-foreground-deadend`（作为后台任务运行，不要加 --background，不要包外层 xvfb-run；config.yaml 回归命令已含 xvfb-run -a npm run test:e2e）；必须退出 0，原样 JSON 为 passed:true、exitStatus:0、treeChangedDuringRun:false，并贴 vitest 的 Test Files/Tests 与 % Lines 行、Android core BUILD SUCCESSFUL 行、diagfix/diagserve ok 行与指纹。
+      status: complete
+      command: strict-spec-cli evidence-run android-reconnect-foreground-deadend
+    strict-verify:
+      text: strict-spec-cli verify android-reconnect-foreground-deadend，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON 与退出码。
+      status: complete
+      command: (set -o pipefail; strict-spec-cli verify android-reconnect-foreground-deadend | grep -q '"valid":true')

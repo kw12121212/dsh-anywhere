@@ -125,6 +125,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/roadmap-open-question-188e95.yaml
+    android-fb4210:
+      title: Android 生命周期状态标志不能挂在受代际校验的异步探测任务里更新
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/android-fb4210.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义

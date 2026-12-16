@@ -1,0 +1,3 @@
+--------- beginning of main
+12-16 03:59:26.943 I/DshReconnect( 6053): event=step result=RetryScheduled delayMs=2209 rebuilt=false foreground=true
+12-16 03:59:29.165 I/DshReconnect( 6053): event=step result=Connected delayMs=0 rebuilt=false foreground=true
