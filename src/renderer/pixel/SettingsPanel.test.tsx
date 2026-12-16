@@ -311,6 +311,100 @@ describe('SettingsPanel', () => {
     }
   })
 
+  // 顶栏静音按钮与偏好页音效区块是同一本机偏好的两个入口（规格 pixel-office-sound-mute：顶栏按钮与设置页静音状态同步）
+  it('偏好页音效区块跨入口同步：面板开着时外部（模拟顶栏）写 storage 并派发 dsh-pixel-sound，复选框与音量显示同步；随后只调音量不会把静音冲掉', async () => {
+    const store = new Map<string, string>()
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) }
+    const call = vi.fn(async (_endpoint: string, _payload: Record<string, unknown>): Promise<PixelCallResult> => ({ ok: true, value: null }))
+    const root = mount(<SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />)
+    await flush()
+    const mute = byId(root, 'prefs-sound-mute-checkbox') as HTMLInputElement
+    const range = byId(root, 'prefs-sound-volume-range') as HTMLInputElement
+    expect(mute.checked).toBe(false)
+    expect(range.value).toBe('70')
+    // 外部入口（顶栏静音按钮的做法）：写存储后派发 dsh-pixel-sound，面板不重挂
+    store.set('dsh.pixel.sound.muted', '1')
+    store.set('dsh.pixel.sound.volume', '50')
+    window.dispatchEvent(new Event('dsh-pixel-sound'))
+    await flush()
+    expect(mute.checked).toBe(true)
+    expect(range.value).toBe('50')
+    expect(byId(root, 'prefs-sound-volume-value').textContent).toBe('音量 50%')
+    // 面板里只调音量：以存储里的最新偏好合并，静音保持
+    range.value = '40'
+    range.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(store.get('dsh.pixel.sound.muted')).toBe('1')
+    expect(store.get('dsh.pixel.sound.volume')).toBe('40')
+    expect(mute.checked).toBe(true)
+    expect(byId(root, 'prefs-sound-volume-value').textContent).toBe('音量 40%')
+    // 卸载时移除两个监听
+    const removeSpy = vi.spyOn(window, 'removeEventListener')
+    try {
+      render(null, root)
+      root.remove()
+      host = null
+      await flush()
+      expect(removeSpy.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['dsh-pixel-sound', 'storage']))
+    } finally {
+      removeSpy.mockRestore()
+    }
+  })
+
+  it('偏好页音效区块监听 storage 事件：别的窗口改了静音 / 音量，复选框与音量显示同步，只读不写回也不派发', async () => {
+    const store = new Map<string, string>()
+    const writes: string[] = []
+    const storage = {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        writes.push(`${k}=${v}`)
+        store.set(k, v)
+      }
+    }
+    const call = vi.fn(async (_endpoint: string, _payload: Record<string, unknown>): Promise<PixelCallResult> => ({ ok: true, value: null }))
+    const root = mount(<SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />)
+    await flush()
+    const mute = byId(root, 'prefs-sound-mute-checkbox') as HTMLInputElement
+    const range = byId(root, 'prefs-sound-volume-range') as HTMLInputElement
+    const dispatched: string[] = []
+    const listener = (event: Event): void => {
+      dispatched.push(event.type)
+    }
+    window.addEventListener('dsh-pixel-sound', listener)
+    try {
+      store.set('dsh.pixel.sound.muted', '1')
+      store.set('dsh.pixel.sound.volume', '20')
+      window.dispatchEvent(new Event('storage'))
+      await flush()
+      expect(mute.checked).toBe(true)
+      expect(range.value).toBe('20')
+      expect(byId(root, 'prefs-sound-volume-value').textContent).toBe('音量 20%')
+      expect(writes).toEqual([])
+      expect(dispatched).toEqual([])
+    } finally {
+      window.removeEventListener('dsh-pixel-sound', listener)
+    }
+  })
+
+  it('偏好页音效区块提交前重读存储：存储已被外部改成静音但面板没收到事件，随后在面板里只调音量，静音不被冲掉且复选框随之同步', async () => {
+    const store = new Map<string, string>()
+    const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) }
+    const call = vi.fn(async (_endpoint: string, _payload: Record<string, unknown>): Promise<PixelCallResult> => ({ ok: true, value: null }))
+    const root = mount(<SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />)
+    await flush()
+    const mute = byId(root, 'prefs-sound-mute-checkbox') as HTMLInputElement
+    expect(mute.checked).toBe(false)
+    // 存储被外部改成静音，但事件没有送达（面板 state 仍是未静音）
+    store.set('dsh.pixel.sound.muted', '1')
+    const range = byId(root, 'prefs-sound-volume-range') as HTMLInputElement
+    range.value = '60'
+    range.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(store.get('dsh.pixel.sound.muted')).toBe('1')
+    expect(store.get('dsh.pixel.sound.volume')).toBe('60')
+    expect(mute.checked).toBe(true)
+  })
+
   it('日程缺失 sessionId 时不回退 bots[0] 且禁用暂停/删除按钮；canPause=false 时隐藏暂停按钮（electron-l1-polish-and-stability）', async () => {
     const calls: Array<{ endpoint: string; payload: Record<string, unknown> }> = []
     const call = async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {

@@ -8,7 +8,7 @@ import type { FakeTeam } from './fake-dsh'
 
 // 音效引擎（electron-office-sound-engine，规格 pixel-office-sound-engine）：真实 Electron 里把 window.AudioContext 换成计数替身，
 // 核对同一页面只构造一次 AudioContext、脚步 / 进入房间 / 任务完成 / 收到提问或审批 / 发送失败与界面点击 / 悬停各有可区分的音序、
-// 静音或音量 0 不产生新振荡器、设置页偏好页签的静音与音量重启后保持，English 模式音效控件无中文。
+// 静音或音量 0 不产生新振荡器、设置面板开着时点顶栏静音再回面板调音量静音保持、设置页偏好页签的静音与音量重启后保持，English 模式音效控件无中文。
 // Electron 启动时首屏已加载：每次 launchPixel（含重启那次）拿到 page 后先 addInitScript 注入替身，紧接着 reload 让替身在任何发声之前就位。
 // 沿用 pixel-scene-hit-targets 的启动方式与 FakeDsh：每个 test 独立临时 userData 与 FakeDsh，证据图仅在 DSH_SOUND_EVIDENCE_AFTER 设置时落盘。
 test.setTimeout(180_000)
@@ -224,8 +224,6 @@ test.describe('音效引擎', () => {
     const session = await onlineSession(fake, QUIET_TEAM)
     try {
       const page = session.page
-      // 上线后的构造次数留作对照：单例的断言在全部事件之后（仍恰为 1）
-      const contextsBefore = await contexts(page)
       await clearNotes(page)
       // 界面悬停：进入「搜索」按钮响一次 hover；在同一按钮内再移动不重播；换到「需要你」按钮再响一次
       const search = page.getByTestId('open-search')
@@ -288,7 +286,6 @@ test.describe('音效引擎', () => {
       await expect.poll(async () => (await events(page)).includes('done')).toBe(true)
       // 同一页面经历了全部事件：AudioContext 仍只构造过一次，每个音符都是方波
       expect(await contexts(page)).toBe(1)
-      expect(await contexts(page)).toBeGreaterThanOrEqual(contextsBefore)
       for (const note of await notes(page)) {
         expect(note.type).toBe('square')
         expect(note.gain).toBeCloseTo(0.028, 6) // 默认音量 70：0.04 × 70 / 100
@@ -299,7 +296,7 @@ test.describe('音效引擎', () => {
     }
   })
 
-  test('静音与音量 ② 偏好页签的静音复选框与音量滑块可键盘操作；静音或音量 0 时不产生新振荡器，顶栏静音按钮同步，取消静音后按新音量恢复', async () => {
+  test('静音与音量 ② 偏好页签的静音复选框与音量滑块可键盘操作；静音或音量 0 时不产生新振荡器，顶栏静音按钮同步，取消静音后按新音量恢复；设置面板开着时点顶栏静音，复选框同步且回面板调音量静音保持', async () => {
     const fake = new FakeDsh()
     await fake.start()
     const session = await onlineSession(fake, TEAM)
@@ -338,6 +335,31 @@ test.describe('音效引擎', () => {
       await expect.poll(async () => (await notes(page)).length).toBeGreaterThan(0)
       const clickNote = (await notes(page)).find((note) => note.freq === 880)
       expect(clickNote?.gain).toBeCloseTo(0.016, 6)
+      // 两个入口同窗共存（规格 pixel-office-sound-mute：顶栏按钮与设置页静音状态同步）：面板开着在偏好页签时直接点顶栏静音，
+      // 面板复选框随即勾选、顶栏按下态、存储为静音；鼠标移到顶栏那一下的悬停音发生在静音之前
+      await openSoundPrefs(page)
+      await page.getByTestId('sound-mute-btn').click()
+      await expect(page.getByTestId('sound-mute-btn')).toHaveAttribute('aria-pressed', 'true')
+      await expect(mute).toBeChecked()
+      expect(await page.evaluate(() => localStorage.getItem('dsh.pixel.sound.muted'))).toBe('1')
+      // 回面板把音量调低一格：静音保持（存储、顶栏、复选框三处一致），期间不产生新振荡器
+      await clearNotes(page)
+      await range.focus()
+      await page.keyboard.press('ArrowLeft')
+      await expect(range).toHaveValue('30')
+      await expect(page.getByTestId('prefs-sound-volume-value')).toHaveText('音量 30%')
+      await expect(page.getByTestId('sound-mute-btn')).toHaveAttribute('aria-pressed', 'true')
+      await expect(mute).toBeChecked()
+      expect(await page.evaluate(() => localStorage.getItem('dsh.pixel.sound.muted'))).toBe('1')
+      await page.waitForTimeout(250)
+      expect(await notes(page)).toHaveLength(0)
+      // 再点顶栏取消静音：复选框同步为未勾选，这次点击的冒泡点击音按音量 30 响起（增益 0.012）
+      await page.getByTestId('sound-mute-btn').click()
+      await expect(page.getByTestId('sound-mute-btn')).toHaveAttribute('aria-pressed', 'false')
+      await expect(mute).not.toBeChecked()
+      await expect.poll(async () => (await notes(page)).length).toBeGreaterThan(0)
+      expect((await notes(page)).find((note) => note.freq === 880)?.gain).toBeCloseTo(0.012, 6)
+      await page.getByTestId('settings-panel-close').click()
       // 音量调到 0：同样不产生新振荡器
       await openSoundPrefs(page)
       await range.focus()

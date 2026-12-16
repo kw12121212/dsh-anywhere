@@ -146,12 +146,14 @@ function readLocalSoundPrefs(): LocalSoundPrefs {
   }
 }
 
-/** 顶栏静音按钮把静音与当前音量写回本机偏好：存不了只影响重启后的保持，不影响本次会话。 */
-function writeLocalSoundPrefs(prefs: LocalSoundPrefs): void {
+/** 顶栏静音按钮把静音与当前音量写回本机偏好：存不了只影响重启后的保持，不影响本次会话。返回是否写成功。 */
+function writeLocalSoundPrefs(prefs: LocalSoundPrefs): boolean {
   try {
     saveLocalSoundPrefs(window.localStorage, prefs)
+    return true
   } catch {
-    // 存不了不阻断：本次会话内静音与音量已生效
+    // 存不了不阻断：本次会话内静音与音量已生效（存储没变，也就不必通知别的入口）
+    return false
   }
 }
 
@@ -1082,8 +1084,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               const next = !soundMuted
               setSoundMuted(next)
               soundRef.current.setMuted(next)
-              // 与设置页双向一致：写同一份本机偏好（静音 + 当前音量）
-              writeLocalSoundPrefs({ muted: next, volume: soundVolume })
+              // 与设置页双向一致（规格 pixel-office-sound-mute：顶栏按钮与设置页静音状态同步）：写同一份本机偏好（静音 + 当前音量），
+              // 写成后派发事件，让正开着的设置面板立刻重读；存不了则不派发——外壳自己也监听这个事件，存储没变时重读会把本次静音回滚。
+              if (!writeLocalSoundPrefs({ muted: next, volume: soundVolume })) return
+              window.dispatchEvent(new Event('dsh-pixel-sound'))
             }}
           >
             <PixelIcon name="sound" />

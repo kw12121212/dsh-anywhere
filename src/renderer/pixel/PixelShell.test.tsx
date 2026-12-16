@@ -1732,4 +1732,98 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
     expect(events()).toEqual(['click'])
   })
+
+  // 顶栏静音按钮与设置面板偏好页签是同一本机偏好的两个入口（规格 pixel-office-sound-mute：顶栏按钮与设置页静音状态同步）
+  it('顶栏静音按钮跨入口通知：点击后既写本机存储又派发一次 dsh-pixel-sound，监听者在事件里读到的已是最新静音值；取消静音同样通知', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const muteBtn = byId(host, 'sound-mute-btn')
+    const seen: Array<string | null> = []
+    const listener = (): void => {
+      seen.push(localStorage.getItem('dsh.pixel.sound.muted'))
+    }
+    window.addEventListener('dsh-pixel-sound', listener)
+    try {
+      muteBtn.click()
+      await flush()
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+      expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('1')
+      expect(seen).toEqual(['1'])
+      muteBtn.click()
+      await flush()
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+      expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
+      expect(seen).toEqual(['1', '0'])
+    } finally {
+      window.removeEventListener('dsh-pixel-sound', listener)
+    }
+  })
+
+  it('设置面板开着时点顶栏静音：偏好页签的静音复选框同步为已勾选，随后在面板里只调音量静音保持；在面板里取消静音，顶栏同步恢复', async () => {
+    // 面板的默认 call 走 window.dshPixel：给个不做事的替身，免得未处理的拒绝打断用例
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: async () => ({ ok: true, value: null }) }
+    const host = mount({ team: quietTeam })
+    await flush()
+    byId(host, 'open-settings').click()
+    await flush()
+    byId(host, 'settings-tab-prefs').click()
+    await flush()
+    const mute = byId(host, 'prefs-sound-mute-checkbox') as HTMLInputElement
+    const range = byId(host, 'prefs-sound-volume-range') as HTMLInputElement
+    const muteBtn = byId(host, 'sound-mute-btn')
+    expect(mute.checked).toBe(false)
+    // 面板开着直接点顶栏静音：这次点击不响，之后也不响
+    soundLog.notes.length = 0
+    muteBtn.click()
+    await flush()
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(mute.checked).toBe(true)
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('1')
+    // 面板里把音量调到 60：静音不被面板的旧状态冲掉，三处一致
+    range.value = '60'
+    range.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('1')
+    expect(localStorage.getItem('dsh.pixel.sound.volume')).toBe('60')
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(mute.checked).toBe(true)
+    expect(soundLog.notes).toEqual([])
+    // 面板里取消静音：顶栏按钮同步恢复
+    mute.checked = false
+    mute.dispatchEvent(new Event('change', { bubbles: true }))
+    await flush()
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('存储不可用时点顶栏静音：本次会话内静音照常生效、不被自己的同步事件回滚，也不派发；存储恢复后再点照常写回并通知', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const muteBtn = byId(host, 'sound-mute-btn')
+    const spy = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    })
+    const seen: string[] = []
+    const listener = (event: Event): void => {
+      seen.push(event.type)
+    }
+    window.addEventListener('dsh-pixel-sound', listener)
+    try {
+      muteBtn.click()
+      await flush()
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+      expect(seen).toEqual([])
+      // 存储恢复：会话里已是静音，再点一下取消静音，照常写回并通知一次
+      spy.mockRestore()
+      muteBtn.click()
+      await flush()
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+      expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
+      expect(seen).toEqual(['dsh-pixel-sound'])
+    } finally {
+      spy.mockRestore()
+      window.removeEventListener('dsh-pixel-sound', listener)
+    }
+  })
 })
