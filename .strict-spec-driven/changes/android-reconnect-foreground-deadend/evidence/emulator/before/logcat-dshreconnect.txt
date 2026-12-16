@@ -1,0 +1,8 @@
+--------- beginning of main
+12-16 03:56:51.911 I/DshReconnect( 3160): event=step result=DeferredInBackground delayMs=0 rebuilt=false foreground=true
+12-16 03:58:45.022 I/DshReconnect( 6053): event=network available=true networkId=100 ifname=eth0
+12-16 03:58:45.023 I/DshReconnect( 6053): event=network available=true networkId=100 ifname=eth0
+12-16 03:58:45.035 I/DshReconnect( 6053): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-16 03:58:45.254 I/DshReconnect( 6053): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-16 03:59:26.943 I/DshReconnect( 6053): event=step result=RetryScheduled delayMs=2209 rebuilt=false foreground=true
+12-16 03:59:29.165 I/DshReconnect( 6053): event=step result=Connected delayMs=0 rebuilt=false foreground=true

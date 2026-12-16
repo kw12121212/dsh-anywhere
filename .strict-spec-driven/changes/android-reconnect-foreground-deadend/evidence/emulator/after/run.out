@@ -1,0 +1,22 @@
+11:58:56.003 [after] screen_off_timeout=2147483647 version=versionName=1.20.0
+11:58:56.196 初始：(无胶囊=在线)
+saved 01-online.png
+11:58:58.832 keyevent 26 关屏
+11:59:00.836 mWakefulness=Asleep |  | lifecycle: mResumed=false mStopped=true mFinished=false
+11:59:01.206 fwd down
+11:59:09.920 唤醒+keyevent 82 解锁
+11:59:10.923 mWakefulness=Awake | mResumedActivity: ActivityRecord{722dc79 u0 work.keepwriting.dshanywhere/.MainActivity t230}
+11:59:13.391 583 147   desc:连接状态：正在连接。点按重试，长按查看连接详情
+11:59:17.195 583 147   desc:连接状态：正在连接。点按重试，长按查看连接详情
+11:59:21.009 583 147   desc:连接状态：正在连接。点按重试，长按查看连接详情
+11:59:24.795 583 147   desc:连接状态：正在连接。点按重试，长按查看连接详情
+11:59:28.533 739 147   desc:连接状态：离线。点按重试，长按查看连接详情
+saved 02-offline-after-unlock.png
+11:59:29.277 fwd up pid=403904
+11:59:29.284 恢复可达，fwd conn 基数=47
+11:59:35.656 +6.4s (无胶囊=在线) conn增量=9
+saved 03-after-wait.png
+11:59:35.942 自动恢复=1
+11:59:35.944 --- DshReconnect ---
+12-16 03:59:26.943 I/DshReconnect( 6053): event=step result=RetryScheduled delayMs=2209 rebuilt=false foreground=true
+12-16 03:59:29.165 I/DshReconnect( 6053): event=step result=Connected delayMs=0 rebuilt=false foreground=true
