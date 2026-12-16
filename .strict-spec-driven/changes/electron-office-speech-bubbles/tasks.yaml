@@ -58,7 +58,7 @@ sections:
         ③ 证据截图：仅在 DSH_BUBBLE_EVIDENCE_AFTER 设置时写 2 张 PNG 到该变量目录（变更目录 evidence/after/）：speech-bubbles-room.png（房间内部说话气泡与名字标签）与 speech-bubbles-floor.png（楼层视图无气泡无名字标签）；未设置不落盘；证据图与提交逐字节一致（t5 前重跑 t4 若重写需 cmp 核对）。
         ④ 只新增 e2e/pixel-speech-bubbles.spec.ts、2 张证据 PNG，必要时最小改 e2e/fake-dsh.ts；其他文件越界改动由后续 t5 范围门拦截；不改既有 e2e 验收意图。
         门命令先跑后再交付：改前在基点 ce61aec 实跑退出 1、零输出（首个失败子句 test -f e2e/pixel-speech-bubbles.spec.ts 不存在）；命令 910 字节、sha16 e2d75a206284d769、零分号、bash -n 0。修后输出 B4_E2E_CASES_AT_LEAST_4、B4_BUILD_EXIT=0、B4_E2E_PASS、B4_EVIDENCE_SHOTS。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-speech-bubbles && mkdir -p /tmp/dnr-bubble && D=.strict-spec-driven/changes/electron-office-speech-bubbles/evidence/after && mkdir -p "$D" && test -f e2e/pixel-speech-bubbles.spec.ts && test "$(grep -cE '^[[:space:]]+test\(' e2e/pixel-speech-bubbles.spec.ts)" -ge 4 && echo B4_E2E_CASES_AT_LEAST_4 && npm run build > /tmp/dnr-bubble/b4-build.log 2>&1 && echo B4_BUILD_EXIT=0 && DSH_BUBBLE_EVIDENCE_AFTER="$PWD/$D" xvfb-run -a npx playwright test e2e/pixel-speech-bubbles.spec.ts > /tmp/dnr-bubble/b4-e2e.log 2>&1 && grep -qE '^ +[1-9][0-9]* passed' /tmp/dnr-bubble/b4-e2e.log && test "$(grep -cE '^ +[0-9]+ (failed|flaky)' /tmp/dnr-bubble/b4-e2e.log)" = 0 && echo B4_E2E_PASS && test -s "$D/speech-bubbles-room.png" && test -s "$D/speech-bubbles-floor.png" && test "$(find "$D" -maxdepth 1 -name 'speech-*.png' | wc -l)" = 2 && echo B4_EVIDENCE_SHOTS
   Verification:
     final-regression-and-gates:
