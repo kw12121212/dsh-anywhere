@@ -65,7 +65,7 @@ sections:
         ③ 证据截图：仅在 DSH_SOUND_EVIDENCE_AFTER 设置时写 2 张 PNG 到该变量目录（变更目录 evidence/after/）：sound-settings-prefs.png（设置页偏好页签的音效区块：静音与音量控件）、sound-topbar-muted.png（顶栏静音快捷按钮按下态与同步后的界面）；未设置不落盘。
         ④ 只新增 e2e/pixel-sound-engine.spec.ts、2 张证据 PNG，必要时最小改 e2e/fake-dsh.ts（新增默认 false 的发送失败开关，不改既有端点默认形态）；其他文件越界改动由后续 t5 范围门拦截；不改既有 e2e 验收意图（如需适配请在交付回报说明）。
         门命令先跑后再交付：改前在基点 afe1cbd 实跑退出 1、零输出（首个失败子句 test -f e2e/pixel-sound-engine.spec.ts 不存在）；命令 898 字节、sha16 37086ce0c502c3e7、零分号、bash -n 0。修后输出 S4_E2E_CASES_AT_LEAST_3、S4_BUILD_EXIT=0、S4_E2E_PASS、S4_EVIDENCE_SHOTS。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-sound-engine && mkdir -p /tmp/dnr-sound && D=.strict-spec-driven/changes/electron-office-sound-engine/evidence/after && mkdir -p "$D" && test -f e2e/pixel-sound-engine.spec.ts && test "$(grep -cE '^[[:space:]]+test\(' e2e/pixel-sound-engine.spec.ts)" -ge 3 && echo S4_E2E_CASES_AT_LEAST_3 && npm run build > /tmp/dnr-sound/t4-build.log 2>&1 && echo S4_BUILD_EXIT=0 && DSH_SOUND_EVIDENCE_AFTER="$PWD/$D" xvfb-run -a npx playwright test e2e/pixel-sound-engine.spec.ts > /tmp/dnr-sound/t4-e2e.log 2>&1 && grep -qE '^ +[1-9][0-9]* passed' /tmp/dnr-sound/t4-e2e.log && test "$(grep -cE '^ +[0-9]+ (failed|flaky)' /tmp/dnr-sound/t4-e2e.log)" = 0 && echo S4_E2E_PASS && test -s "$D/sound-settings-prefs.png" && test -s "$D/sound-topbar-muted.png" && test "$(find "$D" -maxdepth 1 -name 'sound-*.png' | wc -l)" = 2 && echo S4_EVIDENCE_SHOTS
   Verification:
     final-regression-and-gates:
