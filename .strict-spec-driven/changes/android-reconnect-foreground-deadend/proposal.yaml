@@ -8,14 +8,14 @@ change:
   lane: light
 summary:
   what:
-    - 修复安卓锁屏/退后台后回前台的自动重连停摆：NativeShell.onForeground 同步恢复 NetworkReconnectCoordinator 的前台标志（新增 setForeground(foreground) 轻量入口，置 true 时归零退避 attempt），NativeShell.onBackground 同步清除该标志；异步重连探测任务只保留代际结果校验，不再跳过前台标志恢复。
+    - 修复安卓锁屏/退后台后回前台的自动重连停摆：NativeShell.onForeground 在主线程同步恢复 NetworkReconnectCoordinator 的前台标志（新增 setForeground(foreground) 轻量入口，置 true 时归零退避 attempt），onBackground 同步清除该标志；回前台 worker 的探测改走 onRetryTick()（原子读前台标志、退后台即 DeferredInBackground、不写标志），不再调 coordinator.onForeground() 或事后 setForeground(false)。
   why:
     - 老板 2026-12-16 11:18 报障：「仍然出现离线没有自动重连的情况，需要我手动点一下才可以」；补充复现：「发生在关闭屏幕，过一段时间之后解锁，就是正在连接，然后就离线，问题是网络很正常」。根因（v1.20.0 = main 4437450，android/ 自 main 到当前 dev 无差异）在 NativeShell.kt:1257-1269：onForeground 先捕获 offlineRetryGeneration 的 generation，再在 executor 上调 machine.onForeground()；解锁回到前台后它同步走 probeAndGate()（先显示连接中），首探失败会调 enterOffline() 与 scheduleOfflineRetry()（NativeShell.kt:1926-1932）把 offlineRetryGeneration 递增，于是紧随其后的 reconnectWorker 任务在 NativeShell.kt:1264 的 `offlineRetryGeneration.get() != generation` 处直接返回，唯一会恢复 reconnectCoordinator.inForeground=true 的 coordinator.onForeground()（1265）被跳过；而 onBackground 早已把协调器前台标志置 false（1277）。之后所有自动探测都走 onRetryTick()（NetworkReconnectCoordinator.kt:183-188），因协调器仍认为自己在后台而返回 DeferredInBackground，handleReconnectStep（NativeShell.kt:1973）对其不做任何续排；dispatchNetworkEvent 的合并探测（1115）也返回同样结果，定时器不再续排，界面停在离线。手动点状态胶囊走 retry()（1232-1241）里的 evaluateTunnelGate { machine.beginConnect() }→probeAndGate()，不依赖协调器前台标志，所以点一下就能连上。这违反主规范 android-dsbot 的 offline-auto-reconnect（"处于前台时重试循环不因未收到网络变化通知或收到旧网络的断开通知而停摆"、"回到前台时立即重试一次"）以及技术标准 android-client 的 reconnect-liveness-invariants（"前台处于离线状态时自动重连循环不得停摆"）。
 scope:
   in:
     - 'android/core NetworkReconnectCoordinator：新增 setForeground(foreground: Boolean)（仅状态锁内更新 inForeground，置 true 时 attempt=0，无 I/O），onForeground/onBackground 复用该入口，保持后台零探测与探活/重建仍在 reconnect-worker 串行的既有语义'
-    - android/app NativeShell：onForeground 在提交任何异步任务前同步 reconnectCoordinator.setForeground(true)；onBackground 同步 setForeground(false) 并移除 executor 任务里对协调器的 onBackground（避免迟到任务覆盖回前台恢复）；worker 探测块补 !inForeground 守卫与探测后的前台标志回正
-    - 红基线/回归测试：scripts/android-reconnect-foreground.test.mts 结构断言 3 条（锁 onForeground/onBackground 同步标志与协调器入口）、android/core ReconnectForegroundTest.kt 行为测试 3 条（后台 DeferredInBackground、同步 setForeground(true) 恢复探活并归零 attempt、setForeground(false) 停探测）、变异演练、API 31 模拟器锁屏复现证据（可做则做）与完整回归
+    - android/app NativeShell：onForeground 在提交任何异步任务前同步 reconnectCoordinator.setForeground(true)（前台标志唯一写者是主线程的 onForeground/onBackground）；onBackground 同步 setForeground(false) 并移除 executor 任务里对协调器的 onBackground（避免迟到任务覆盖回前台恢复）；回前台 worker 探测改调 reconnectCoordinator.onRetryTick() 并保留 !inForeground 与代际守卫，取消 coordinator.onForeground() 调用与事后 setForeground(false) 回正（消除跨线程写-写竞态）
+    - 红基线/回归测试：scripts/android-reconnect-foreground.test.mts 结构断言 3 条（锁 onForeground/onBackground 同步标志、worker 改走 onRetryTick 且不反写前台标志、协调器入口）、android/core ReconnectForegroundTest.kt 行为测试 3 条（后台 DeferredInBackground、同步 setForeground(true) 恢复探活并归零 attempt、setForeground(false) 停探测）、变异演练、API 31 模拟器锁屏复现证据、Redmi 427076ea 真机改前/改后锁屏复现证据（老板已批准在连着的真机上测试）与完整回归
   out:
     - 不改连接状态 UI/文案/交互（状态胶囊、详情对话框、离线提示）与离线发送队列/补发逻辑；不改隧道重建算法与冷却/超时；不改网络回调合并与前后台“后台零探测”语义本身；不改其它平台（Electron 桌面端）与 android/core 其它逻辑
     - 不修改 offline-auto-reconnect / reconnect-liveness-invariants 的主规范或技术标准文本（本次是恢复既有 MUST，属 light 修复，无 delta-spec/delta-scene/delta-tech）
