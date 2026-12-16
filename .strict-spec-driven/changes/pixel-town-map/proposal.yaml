@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-town-map
+  status: proposed
+summary:
+  what:
+    - 小镇全景与两级导航：像素办公室的默认视图改为一张可平移、整数倍缩放与街区跳转的像素小镇全景（Canvas 画草地、道路、广场与建筑外观），点击建筑或经 DOM 街区与建筑列表进入建筑内部；取消原楼层层级，面包屑改为「小镇 › 建筑名」，从建筑内部可返回小镇全景。
+    - 建筑活动迹象与招牌：小镇全景上每栋建筑以 DOM 叠层招牌显示群名与成员数；有 Bot 在该建筑内处于工作状态时窗户画亮态（town-window-lit，否则暗窗）；有等待处理项（提问、审批、卡片或收件箱条目，判定沿用 pixel-office-overview-display 的既有口径）时建筑上方显示「!」图标；全景不显示任务进度、说话气泡与名字标签；村民小人与 DSH Agent 在全景照常显示且只带状态图标。
+    - 键盘与读屏等价入口：DOM 街区与建筑列表保留为真实列表（每个街区一节，自动换行/列出全部建筑不分页），每栋建筑是一个原生按钮，列出街区名、建筑名、成员数、是否有人工作与是否等待处理；可 Tab 聚焦并按 Enter 进入任意建筑；建筑热区仍是原生按钮并带经 I18n 的双语可读名称；街区跳转用 DOM 选择控件，选中后镜头移到该街区；减少动态效果或 quiet 时镜头跳转与返回不播过渡。
+    - 范围与规格同步：只改渲染层像素办公室（新增 draw-town/town 纯模块与 shell/camera/hit-targets/i18n/css 接线）、相关 e2e 与设计文档；不改 src/main/scene 场景逻辑、golden/fixtures、瓦片/令牌/原型资产、android/、src/preload/pixel.ts 与主进程；同步修订 pixel-office 主规格相关 MUST 与 docs/pixel-office-must-disposition.md 的处置行（新增 pixel-office-town-map 行）。
+  why:
+    - 里程碑 electron-office-building 的路线图计划变更 pixel-town-map 要求小镇取代原大楼总览：场景规格 pixel-town-scene-spec 已把小镇布局与 golden 定稿，pixel-town-tileset 已把 50 片定稿小镇瓦片与 roofAlt 入库，但渲染层仍按旧的楼层视图与 DOM 房间格总览显示，尚未呈现小镇全景、街道、建筑外观与活动迹象。
+    - 需求方 2026-12-16 已拍板两级导航（小镇全景→建筑内部、面包屑「小镇 › 建筑名」）、活动迹象（有 Bot 工作亮窗、有等待处理亮「!」、不显示进度、村民只带状态图标）以及效果图评审通过，需要把方案落进渲染层、等价 DOM 入口、测试与规格文档，作为后续对话框/建筑内部信息/昼夜四季的基础。
+scope:
+  in:
+    - 新增纯渲染/视图模型模块：draw-town.ts（小镇全景位图：草地、土路、广场、建筑屋顶/外墙/门/窗/屋顶色按建筑序号奇偶取色、广场开放工位家具、小人状态图标、建筑上方「!」、建筑热区高亮；不画进度/气泡）与 town.ts（街区/建筑列表视图模型、街区取景矩形、招牌锚点、工作与等待状态派生），并配单元测试。
+    - PixelShell 与小镇导航接线：overview 改为小镇全景 Canvas + DOM 建筑列表 + 街区跳转 + 招牌叠层；移除 floor 层级与 crumb-floor，面包屑改为「小镇 › 建筑名」并可返回；镜头在 town/room 间复用整数倍缩放、拖拽与滚轮平移（返回小镇保留画布并拉远，街道跳转/进入建筑播过渡，减少动态效果/quiet 时直接切）；工作窗口亮灯与「!」的绘制与列表徽标、双语可读名称。
+    - 热区与等价入口：computeHitTargets 在 overview（小镇全景）为每栋建筑生成原生按钮热区并可进入对应建筑，房间内部的 Bot/Agent 与四类对象热区保持；DOM 街区与建筑列表、room-cell 按钮、成员/侧栏入口保留；i18n 增加小镇、街区跳转、工作中、等待处理等双语文案，English 模式无未本地化中文。
+    - 测试与文档：新增 e2e/pixel-town-map.spec.ts（两分组加开放工位区全景与招牌/列表、超过 12 栋的街区无分页、键盘进入任意建筑、读屏名称、English 文案、街区跳转、减少动态效果、待处理「!」/工作亮灯迹象）并适配既有受导航变化影响的 e2e（保留断言意图）；更新 docs/pixel-office-design.md §5.2/§6/§12 与修订记录、docs/pixel-office-must-disposition.md 新增行；同步 MODIFIED delta 修订 pixel-office 相关 MUST。
+  out:
+    - 不做建筑内部信息画进场景（白板/便签墙/目标条/显示器显示任务数据，属 electron-office-inworld-info）、不做可收起带头像对话框（electron-office-fullscreen-scene）、不做昼夜与四季运行时切换（electron-office-daylight）；不做玩家化身、农场、小镇成长等后续里程碑。
+    - 不改场景规格/布局/golden/fixtures、不改瓦片与令牌资产、不改 android/、src/preload/pixel.ts、主进程、聊天发送与待处理作答能力、状态判定与七态优先级、家判定与 A 星寻路算法；不新增 DS-Bot 端点或写调用。
+unchanged_behavior:
+  - 场景逻辑（buildScene/layoutTown/寻路/状态/家判定）、golden 与 fixtures、瓦片与调色板与图集生成产物、scene-spec.json 与 prototype 全部资产零改动；android/、src/preload/pixel.ts、package-lock.json、tools/、.github/workflows 零改动。
+  - 既有建筑内部视图（房间取景、Bot/Agent 与四类对象热区、家具、聊天/审批/面板、气泡与名字标签）、搜索/需要你/未读/快捷键、HUD 离线与状态灯、音效、i18n 扫描与可达性扫描行为保持；既有 DOM 列表的 room-cell、pixel-overview__cell、像素字体与主题皮肤样式可被复用。
+roadmap:
+  milestone: electron-office-building
+  planned_change: pixel-town-map

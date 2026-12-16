@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-town-map
+open: []
+resolved:
+  - id: requirement-problem
+    question: 小镇全景渲染变更要解决什么现状问题、达到什么结果？
+    context: 明确从原大楼总览/楼层视图到小镇全景与两级导航的差距与目标：pixel-town-scene-spec 与 pixel-town-tileset 已定稿，渲染层需要按小镇布局与定稿瓦片画出全景并保留等价入口。
+    answer: roadmap 计划变更 pixel-town-map details 原文：取代已删除的 electron-office-building-overview。现状 Shell.tsx 的总览是按楼层分节的按钮列表（pixel-overview__cell），楼层视图与房间内部由 draw-floor.ts 与 camera.ts 绘制并取景，scene-hit-targets.ts 在 Canvas 上叠透明 DOM 热区。本变更把「总览 + 楼层视图」合并为一张小镇全景：按 pixel-town-scene-spec 的布局画草地、道路、广场与建筑外观；村民小人照常在全景里显示并只带状态图标；建筑招牌是 DOM 叠层，显示群名与成员数；活动迹象按 overview-activity-lights 的拍板结论；镜头沿用 electron-office-camera 的整数倍缩放、拖拽与滚轮平移，新增街区跳转；点建筑热区推近进入建筑内部，面包屑「小镇 › 建筑名」；DOM 街区与建筑列表保留为真实列表；规格落点见 details；新增需求先在 docs/pixel-office-must-disposition.md 落行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后要交付哪些可观察结果、怎么验收？
+    context: 锁定小镇全景、活动迹象、键盘/读屏等价入口、街区跳转与测试验收。
+    answer: roadmap 计划变更 details 原文：小镇全景按 pixel-town-scene-spec 的布局画草地、道路、广场与建筑外观；村民小人在全景里显示并只带状态图标；建筑招牌是 DOM 叠层，显示群名与成员数；有 Bot 工作时窗户取亮态，有等待处理项时建筑上方亮「!」图标，不画进度条；镜头沿用整数倍缩放、拖拽与滚轮平移并新增街区跳转（DOM 下拉或列表）；点建筑热区推近进入建筑内部；DOM 街区与建筑列表保留为真实列表（列出街区名、建筑名、成员数、是否有人工作与是否等待处理）。验收：e2e 用两个分组加开放工位区的夹具截图小镇全景；超过 12 栋建筑的街区夹具断言支路扩展且无分页；键盘走查进入任意建筑；读屏名称断言；单测断言全景缓冲里没有进度像素；无障碍与中英双语验收（a11y-i18n-accepted-per-change）：街区名与建筑名是数据，「!」与亮灯都有列表里的文字说明，图例与面包屑文案经 I18n，English 模式无未本地化中文；减少动态效果时镜头跳转不播过渡；新增需求先在 docs/pixel-office-must-disposition.md 落行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发本变更、范围边界如何界定？
+    context: 明确本变更在 scene-spec、tileset、camera 已归档后实施，取代原大楼总览，后续对话框/建筑内部信息/昼夜四季不在本变更。
+    answer: roadmap 计划变更 depends_on：pixel-town-scene-spec、pixel-town-tileset、electron-office-camera（均已归档 complete）；里程碑 electron-office-building 的 intake navigation-levels、overview-activity-lights、town-layout 已由需求方 2026-12-16 拍板，pixel-town-mockup-review 全部效果图已通过。本变更取代原大楼总览（electron-office-building-overview 已删除），规格落点为 pixel-office-three-level-navigation 的两级导航 MODIFIED delta、pixel-office-overview-display 与 pixel-office-floor-display 的 MODIFIED delta，以及直接受导航/画布/热区变更影响的 MUST；对话框、建筑内部信息、昼夜四季与后续里程碑另立变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定不改场景逻辑/golden/资产/Android/主进程/preload，不做后续里程碑，不改聊天与待处理能力。
+    answer: roadmap 计划变更 out 与 details 原文：不做对话框（electron-office-fullscreen-scene）、不做建筑内部信息进场景（electron-office-inworld-info）、不做昼夜与四季（electron-office-daylight），不做玩家化身/农场/成长；不改聊天与待处理作答能力、不新增 DS-Bot 端点或写调用；不改状态判定与七态优先级、家判定与只按数据走动；场景逻辑、golden、fixtures、瓦片与令牌资产、android/、src/preload/pixel.ts、主进程与 package-lock 保持零改动；既有房间内部视图（取景、家具、小人与对象热区、气泡与名字标签）与 HUD/搜索/需要你/未读/快捷键/音效行为不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一两级导航、活动迹象、DOM 等价入口、建筑与街区命名、镜头与减少动态效果的口径。
+    answer: roadmap 计划变更 details 与里程碑 intake：①导航两级——小镇全景→建筑内部，街区不是独立层级，经镜头平移与 DOM 街区跳转列表到达，面包屑为「小镇 › 建筑名」；②活动迹象——有 Bot 在该建筑工作则窗户取亮态，有等待处理项（提问、审批、卡片或收件箱条目，判定沿用 pixel-office-overview-display）则建筑上方亮「!」，不画进度条，村民小人在全景照常显示并只带状态图标；③建筑招牌为 DOM 叠层显示群名与成员数，DOM 街区与建筑列表是 keyboard-scene-traversal-exemption 的等价入口且不扩大豁免；④街区按 state.sections 顺序从广场沿主路向右排开、超过 12 栋向下延长支路、不分页不随机（pixel-town-scene-spec 已定），屋顶取色按 pixel-town-tileset 定稿规则；⑤镜头在城镇与建筑内部复用整数倍缩放/拖拽/滚轮平移，街区跳转与进入/返回播过渡，减少动态效果或 quiet 时直接切；⑥街区名与建筑名是数据，界面文案经 I18n 双语。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
