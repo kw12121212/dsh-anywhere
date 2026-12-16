@@ -21,7 +21,7 @@ scope:
     - testdata/pixel-office/prototype 的 8 份样例（8 个 sample JSON）与 16 张 dark/light PNG（town-day/dusk/night、town-seasons、building-dialog-open/closed、building-narrow-1024、concept-later）；scripts/pixel-prototype.mts 的 SAMPLE_FILES 与 scripts/pixel-prototype.test.mts 同步；样例与脚本不读取 scene-spec 布局规则。
     - Test/验证：node scripts/pixel-tokens.mts、node scripts/pixel-atlas.mts、node scripts/pixel-prototype.mts、scripts/*.test.mts、android/gradlew -p android/core test、完整回归命令（497 字节）与范围/红线/守卫门。
     - docs/pixel-office-design.md 新增「效果图评审记录」小节、修订 12 与 16 张图的逐张评审要点/结论表（初版「待需求方评审」）；评审通过后补记通过结论与日期及里程碑 note。
-    - src/main/scene/tokens.ts 同步解析新增的 grass/roof 两个材质（其余 src/main/scene 文件与 scene-spec/golden/fixtures 零改动）；scripts/pixel-tokens.test.mts、scripts/pixel-atlas.test.mts、src/main/scene/tokens.test.ts、src/main/scene/atlas.test.ts 同步新材质/新槽位/新瓦片常量，palette 新槽位追加在末尾不改变既有槽位字符与索引。
+    - src/main/scene/tokens.ts 同步解析新增的 grass/roof 两个材质（其余 src/main/scene 文件与 scene-spec/golden/fixtures 零改动）；scripts/pixel-tokens.test.mts、scripts/pixel-atlas.test.mts、src/main/scene/tokens.test.ts（动态断言，无需改动）、src/main/scene/atlas.test.ts 同步新材质/新槽位/新瓦片常量，palette 新槽位追加在末尾不改变既有槽位字符与索引。
   out:
     - 不做完整小镇实景渲染、DOM 街区与建筑列表、真实瓦片定稿、对话框快捷键/交互实现、建筑内部信息实现、昼夜与四季运行时逻辑、玩家化身/村民踱步/公告栏/日历/农场/成长；不做 Android 界面实现，只同步 DesignTokens 色值镜像。
     - 不改 src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、assets/pixel/fonts、assets/pixel/fonts.json、assets/pixel/character.json、assets/pixel/icons.json、android/app；不新增 DS-Bot 端点、不改依赖、不碰 main/tag/发版。
