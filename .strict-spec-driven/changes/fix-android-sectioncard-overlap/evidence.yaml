@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: fix-android-sectioncard-overlap
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  exit_status: 0
+  started_at: '2026-12-16T09:46:58.962Z'
+  finished_at: '2026-12-16T09:51:24.819Z'
+  log_path: .strict-spec-driven/.runtime/evidence/fix-android-sectioncard-overlap.log
+  fingerprint:
+    method: git-worktree
+    digest: sha256:c2046a055bc046fcfb178a1522dd3fcf82b6eaa2e6852c1f0ef71078fca67e19
+    excludes:
+      - .strict-spec-driven/
+      - ARCHITECTURE.md
+      - DESIGN.md

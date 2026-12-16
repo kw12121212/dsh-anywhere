@@ -37,9 +37,9 @@ sections:
       command: (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
     regression-evidence:
       text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run fix-android-sectioncard-overlap（作为后台任务运行，不要加 --background，不要包外层 xvfb-run；config.yaml 回归命令已含 xvfb-run -a npm run test:e2e）；必须退出 0，原样 JSON passed:true、exitStatus:0、treeChangedDuringRun:false，并贴 vitest 的 Test Files/Tests 与 % Lines 行、e2e passed 数、Android core test 与 diagfix/diagserve/pixel 校验结果与指纹。
-      status: pending
+      status: complete
       command: strict-spec-cli evidence-run fix-android-sectioncard-overlap
     strict-verify:
       text: strict-spec-cli verify fix-android-sectioncard-overlap，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON 与退出码。
-      status: pending
+      status: complete
       command: (set -o pipefail; strict-spec-cli verify fix-android-sectioncard-overlap | grep -q '"valid":true')
