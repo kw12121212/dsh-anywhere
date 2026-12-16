@@ -62,12 +62,12 @@ intake_questions:
     question: 公告栏放哪些内容，和「需要你」怎么分工？
     context: pixel-office-shell-parity 已有「需要你」汇总入口（显示待处理总数并可跳转）；pixel-office-pending-parity 列出全部待处理种类
     impact: 决定 pixel-town-bulletin-board 是新增数据口径还是复用既有选择器
-    recommendation: 【待拍板】公告栏只是「需要你」在小镇里的实体入口：同一选择器、同一计数与排序，每条委托显示村民头像位、种类图标与一句摘要；不新增数据口径，HUD 入口保留
+    recommendation: 【已拍板 2026-12-16】公告栏只是「需要你」在小镇里的实体入口：同一选择器、同一计数与排序，每条委托显示村民头像位、种类图标与一句摘要；不新增数据口径，HUD 入口保留
   - id: calendar-source
     question: 小镇日历的数据从哪里来？
     context: 定时任务读视图为 schedules 端点（{available, canPause, tasks[{id, title, kind, scheduledAt, botId?, roomId?, status}]}），像素页已有 scheduler.ts 读取；它不在场景只读字段清单里
     impact: 决定日历是否需要 tech delta、是否影响场景输出
-    recommendation: 【待拍板】日历是 HUD 浮层，沿用 scheduler.ts 的读取与降级，不进场景只读字段、不影响场景输出；日程只显示标题与时间，prompt 不显示也不写日志
+    recommendation: 【已拍板 2026-12-16】日历是 HUD 浮层，沿用 scheduler.ts 的读取与降级，不进场景只读字段、不影响场景输出；日程只显示标题与时间，prompt 不显示也不写日志
 planned_changes: {}
 dependencies:
   - electron-office-building
@@ -85,4 +85,5 @@ notes:
   - 2026-12-14 需求方接受评审建议并拍板：「被 @ 时转身」首版不做，转身触发只用发言与新委派
   - 2026-12-14 需求方决定建立 Android 对齐里程碑 android-pixel-parity：本里程碑每条变更在 proposal 登记的 Android 能力缺口，追加到它的 android-pixel-avatar 计划变更的 details
   - 2026-12-16 需求方决定按星露谷式小镇重新设计：本里程碑由「玩家化身与角色自主行为」改写为「玩家与村民」，电梯与楼梯随大楼一起取消（跨街区沿道路走，见 pixel-town-scene-spec），新增公告栏与小镇日历
+  - 2026-12-16 需求方「全部接受」本里程碑全部待拍板 intake 的推荐方案
 details: 顺序：先玩家化身（只动渲染层，golden 不变）与公告栏、日历（HUD 与场景叠层，golden 不变），再村民空闲踱步（重冻），然后村民互动与环境生物（各自重冻）。化身状态放在渲染层的独立状态里，不进 Scene 与 encodeScene（intake avatar-state 已拍板）。每条改变场景输出的变更都新增覆盖它的规则夹具并更新 testdata/pixel-office 的来源清单；Android core 的对齐方式在每条提案里写明：同变更交付，或登记能力缺口并追加到 android-pixel-avatar。

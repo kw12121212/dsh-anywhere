@@ -42,32 +42,32 @@ intake_questions:
     question: 对话框默认展开还是收起，带不带头像？
     context: pixel-office-room-layout 规定房间默认显示聊天消息、聊天面板固定在右侧；2026-12-14 已拍板改为可收起的对话窗、默认展开、按房间记住收起状态
     impact: 决定 electron-office-fullscreen-scene 修订 MUST 的措辞与 e2e 断言
-    recommendation: 【已拍板 2026-12-14，2026-12-16 补头像待确认】默认展开、按建筑记住收起状态；对话框标题区显示当前聊天对象的村民头像，头像来源沿用聊天界面既有的 Bot 头像读取，不进场景只读字段
+    recommendation: 【已拍板 2026-12-14，2026-12-16 补头像已拍板】默认展开、按建筑记住收起状态；对话框标题区显示当前聊天对象的村民头像，头像来源沿用聊天界面既有的 Bot 头像读取，不进场景只读字段
   - id: daylight-scope
     question: 昼夜与四季做到什么程度？
     context: scene-palette-theme-independent 规定场景色值只取 tokens.pixel 且不随主题切换；2026-12-14 已拍板只做轻量昼夜、不做天气
     impact: 决定 electron-office-daylight 的范围、pixel-office-palette-fixed 的 delta 与色板用量
-    recommendation: 【2026-12-14 拍板轻量昼夜；2026-12-16 随小镇方向扩为昼夜加四季，待确认】昼夜按本机小时分白天、傍晚、夜晚三档，只影响窗户、路灯与天空色调叠加层；四季按本机日期月份（3–5 春、6–8 夏、9–11 秋、12–2 冬）切换草地、树叶与地面瓦片变体，冬季为静态积雪；不做动态天气，不调暗小人与状态图标
+    recommendation: 【2026-12-14 拍板轻量昼夜；2026-12-16 已拍板随小镇方向扩为昼夜加四季】昼夜按本机小时分白天、傍晚、夜晚三档，只影响窗户、路灯与天空色调叠加层；四季按本机日期月份（3–5 春、6–8 夏、9–11 秋、12–2 冬）切换草地、树叶与地面瓦片变体，冬季为静态积雪；不做动态天气，不调暗小人与状态图标
   - id: town-layout
     question: 小镇怎么排布？
     context: model-floors-from-sections 规定楼层按 state.sections 顺序、开放工位区恒在最后；scale-overview-scroll-threshold 规定单层超过 12 间横向滚动不分页
     impact: 决定 pixel-town-scene-spec 的布局规则参数与重冻后的 golden
-    recommendation: 【待拍板】镇中心广场居中放开放工位区（含 Agent 小人工位）；分组街区按 state.sections 顺序从广场沿主路向右依次排开，街区内建筑按 rooms 顺序沿街道上下两侧交替排列，每侧最多 6 栋，超过 12 栋的街区向下延长一条支路，不分页、不随机
+    recommendation: 【已拍板 2026-12-16】镇中心广场居中放开放工位区（含 Agent 小人工位）；分组街区按 state.sections 顺序从广场沿主路向右依次排开，街区内建筑按 rooms 顺序沿街道上下两侧交替排列，每侧最多 6 栋，超过 12 栋的街区向下延长一条支路，不分页、不随机
   - id: bot-home
     question: 村民的家怎么表现？
     context: 场景规格的家判定（home-resolution 快照）把家定为所在群的工位或开放工位区工位，Bot 被移出群时走回家
     impact: 决定是否改家判定规则与 golden 范围
-    recommendation: 【待拍板】维持现有家判定不改，家仍是工位；个人小屋留给 pixel-town-growth 作为好感度解锁的纯装饰，不进场景逻辑
+    recommendation: 【已拍板 2026-12-16】维持现有家判定不改，家仍是工位；个人小屋留给 pixel-town-growth 作为好感度解锁的纯装饰，不进场景逻辑
   - id: navigation-levels
     question: 小镇的导航分几级？
     context: pixel-office-three-level-navigation 规定总览、楼层、房间三级且每级有面包屑与返回
     impact: 决定导航 MUST 的修订措辞、面包屑与 e2e 断言
-    recommendation: 【待拍板】改为两级：小镇全景→建筑内部；街区不是独立层级，经镜头平移与 DOM 街区跳转列表到达；面包屑为「小镇 › 建筑名」
+    recommendation: 【已拍板 2026-12-16】改为两级：小镇全景→建筑内部；街区不是独立层级，经镜头平移与 DOM 街区跳转列表到达；面包屑为「小镇 › 建筑名」
   - id: palette-cap
     question: 色板上限要不要提？
     context: scripts/pixel-tokens.mts 的 SCENE_COLOR_LIMIT 为 32，只约束 pixel.scene，现用 16 色；小镇与四季需要新增草地、水面、屋顶等色值
     impact: 决定 pixel-town-tileset 与 electron-office-daylight 能否在现有上限内完成
-    recommendation: 【待拍板】先在余量内设计（小镇基础约 8 色、四季变体约 8 色）；确实超出时把上限提到 48，经 tech delta 登记并同步 android/core 的 DesignTokens.kt 镜像
+    recommendation: 【已拍板 2026-12-16】先在余量内设计（小镇基础约 8 色、四季变体约 8 色）；确实超出时把上限提到 48，经 tech delta 登记并同步 android/core 的 DesignTokens.kt 镜像
 planned_changes: {}
 dependencies:
   - electron-office-scene-alive
@@ -86,4 +86,5 @@ notes:
   - 2026-12-14 需求方决定建立 Android 对齐里程碑 android-pixel-parity：本里程碑每条变更在 proposal 登记的 Android 能力缺口，追加到它的 android-pixel-building 计划变更的 details
   - 2026-12-16 需求方决定按游戏视角重新设计像素版：方向为星露谷式小镇生活，Bot 的真实工作数据作为游戏内容驱动；世界结构以小镇地图取代大楼，农场以任务为作物，成长数据在本机从真实历史推算，先做 Electron 再对齐 Android。本里程碑由「整幢大楼」改写为「小镇地图」，原 electron-office-building-overview 删除，由 pixel-town-map 取代
   - 2026-12-16 本决定推翻 2026-12-14「不做成就、等级、连续打卡、经验值等元层」的结论：成长改在 pixel-town-growth 以本机推算的好感度与小镇发展呈现；仍不做连续打卡、排行榜与任何惩罚机制
+  - 2026-12-16 需求方「全部接受」本里程碑全部待拍板 intake 的推荐方案
 details: 小镇形态：一张俯视的像素小镇。镇中心是广场，开放工位区的 Bot 与 DSH Agent 在广场的露天工位上；每个分组是一个街区，街区名取分组名；每个群是街区里的一栋建筑，招牌显示群名与成员数，建筑内部就是现有的房间内部场景（工位、白板、便签墙、目标条、家具不变）。道路连接广场与各街区，Bot 被委派或换群时沿道路走到目标建筑。导航两级：小镇全景（镜头平移、整数倍缩放、街区跳转）与建筑内部（推近取景，沿用 electron-office-camera）。全景上只显示活动迹象（窗户亮灯、「!」）与村民状态图标，不显示进度；进度只在建筑内部。实施顺序：pixel-town-scene-spec（场景规格与 golden）→ pixel-town-tileset（瓦片）→ pixel-town-map（全景渲染与等价入口）→ electron-office-fullscreen-scene（对话框）→ electron-office-inworld-info（建筑内部信息）→ electron-office-daylight（昼夜与四季）。

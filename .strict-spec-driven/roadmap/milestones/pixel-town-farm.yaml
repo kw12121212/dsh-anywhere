@@ -28,17 +28,17 @@ intake_questions:
     question: 农场放在哪里，作物怎么分区？
     context: 星露谷的农场是独立地图；把农场塞进小镇场景布局会改动 scene-spec 与 golden，作物也不是场景里的角色
     impact: 决定农场是否影响场景规格与 golden，以及导航结构
-    recommendation: 【待拍板】农场是小镇东侧道路尽头的独立地图，不进 scene-spec 与 golden；导航为「小镇 › 农场」，从小镇全景的路牌或 DOM 入口进入；农场按群分垄，垄的顺序同建筑顺序，垄头立该群的小木牌，私聊任务（不带 roomId）种在农舍旁的菜园
+    recommendation: 【已拍板 2026-12-16】农场是小镇东侧道路尽头的独立地图，不进 scene-spec 与 golden；导航为「小镇 › 农场」，从小镇全景的路牌或 DOM 入口进入；农场按群分垄，垄的顺序同建筑顺序，垄头立该群的小木牌，私聊任务（不带 roomId）种在农舍旁的菜园
   - id: crop-stage-rule
     question: 作物的生长阶段按什么决定？
     context: 'rooms[].tasks 的条目为 {id, botId, goal, status: active、review、blocked、done、cancelled, startedAt, updatedAt, progress, result?}；model-scene-purity 不约束渲染层，但两端要一致'
     impact: 决定 pixel-town-crop-model 的映射规则与 Android 对齐夹具
-    recommendation: 【待拍板】active 按 startedAt 到本机当前时间的时长分三档（不足 1 小时幼苗、1 到 6 小时抽枝、6 小时以上大株）；review 结穗并头顶「?」；blocked 发黄并头顶水滴；done 成熟可收获；cancelled 枯萎并在 24 小时后消失；作物种类由 task id 的 FNV-1a 哈希在 6 种作物中确定性选取；果树阶段取 goal 的 current 占 stages 的比例分四档，goal 完成时满树结果
+    recommendation: 【已拍板 2026-12-16】active 按 startedAt 到本机当前时间的时长分三档（不足 1 小时幼苗、1 到 6 小时抽枝、6 小时以上大株）；review 结穗并头顶「?」；blocked 发黄并头顶水滴；done 成熟可收获；cancelled 枯萎并在 24 小时后消失；作物种类由 task id 的 FNV-1a 哈希在 6 种作物中确定性选取；果树阶段取 goal 的 current 占 stages 的比例分四档，goal 完成时满树结果
   - id: harvest-semantics
     question: 收获是什么意思，没收获会怎样？
     context: 需求方 2026-12-16 拍板成长数据本机从真实历史推算、不能刷；收获若决定产出，就变成可操控的数值
     impact: 决定收获交互是否影响 pixel-town-growth 的账本
-    recommendation: 【待拍板】收获只是表现：化身走到成熟作物旁或点作物热区收获，播放动画并把它放进出货箱，已收获的 task id 按主机记在本机；未收获的成熟作物在完成 3 天后自动进出货箱；产出与成长只按完成的任务推算，收不收获都不影响数值
+    recommendation: 【已拍板 2026-12-16】收获只是表现：化身走到成熟作物旁或点作物热区收获，播放动画并把它放进出货箱，已收获的 task id 按主机记在本机；未收获的成熟作物在完成 3 天后自动进出货箱；产出与成长只按完成的任务推算，收不收获都不影响数值
 planned_changes: {}
 dependencies:
   - electron-office-building
@@ -51,4 +51,5 @@ risks:
 status: proposed
 notes:
   - 2026-12-16 需求方拍板农场映射为「任务即作物」：任务卡的状态决定作物形态，群目标为果树，玩家不能催熟
+  - 2026-12-16 需求方「全部接受」本里程碑全部待拍板 intake 的推荐方案
 details: 农场的循环：Bot 接到任务即播种，工作推进作物长大，等你验收时结穗并在头顶出「?」（与公告栏的委托呼应），完成后成熟，玩家走过去收获放进出货箱，第二天的小镇日报（pixel-town-growth）结算昨日收成。实施顺序：pixel-town-crop-model（纯逻辑与夹具）→ pixel-town-farm-map（地图、瓦片、渲染与等价入口）→ pixel-town-harvest（收获、出货箱与本机标记）。作物与任务的对应只读 rooms[].tasks 与 rooms[].goal，这两个字段已在 scene-read-fields 登记。
