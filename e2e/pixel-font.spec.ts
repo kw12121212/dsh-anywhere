@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import sharp from 'sharp'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 // 像素页入库字体（electron-office-pixel-font）：字体加载、四档设备像素比与中英双语清晰、缺字回退与对比度、设备像素比变化重算。
 // 每个 test 用独立临时 userData 与 FakeDsh；在线会话按既有 shellOnline 同一路径经设置窗口换取（不写带 token 的 config.json，
@@ -76,6 +77,7 @@ async function openOnline(fake: FakeDsh, lang: Lang, dpr: number): Promise<Sessi
   env['XDG_CONFIG_HOME'] = userDataDir
   env['LANG'] = LANG_ENV[lang]
   env['LC_ALL'] = LANG_ENV[lang]
+  seedPixelMode(userDataDir)
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, `--force-device-scale-factor=${dpr}`, '--disable-lcd-text'],
     env

@@ -70,7 +70,7 @@ export function startUiModeBlock(): void {
   const classicRadio = element('ui-mode-classic') as HTMLInputElement
   const errorText = element('ui-mode-error')
 
-  let currentMode: UiMode = 'pixel'
+  let currentMode: UiMode = 'classic'
   const syncRadios = (mode: UiMode): void => {
     currentMode = mode
     pixelRadio.checked = mode === 'pixel'
@@ -80,7 +80,7 @@ export function startUiModeBlock(): void {
   void window.dsh
     .getUiMode()
     .then((mode) => syncRadios(mode))
-    .catch(() => syncRadios('pixel'))
+    .catch(() => syncRadios('classic'))
 
   const onChange = async (target: UiMode): Promise<void> => {
     if (target === currentMode) {

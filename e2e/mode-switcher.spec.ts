@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 function cleanEnv(xdgDir: string): Record<string, string> {
   const env: Record<string, string> = {}
@@ -101,20 +102,42 @@ async function openSettingsViaMenu(app: ElectronApplication): Promise<Page> {
 }
 
 test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
-  test('1. 默认无 ui-mode.json 进像素模式；ui-mode.json 损坏安全回退 pixel 且不改 config.json', async () => {
+  test('1. 无 ui-mode.json 默认经典页 app://local/index.html，未创建 ui-mode.json；损坏/非法 ui-mode.json 同样回退经典且不改 config.json', async () => {
     const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-ems-1-'))
     const xdgDir = mkdtempSync(join(tmpdir(), 'dsh-ems-xdg-1-'))
     let app: ElectronApplication | null = null
     try {
+      // 无配置文件、无 ui-mode.json：默认经典页显示未配置提示，并可经菜单打开设置窗口
       app = await launchApp(userDataDir, xdgDir)
       const page = await app.firstWindow()
       await page.waitForLoadState('domcontentloaded')
-      expect(page.url()).toBe('app://local/pixel.html')
+      expect(page.url()).toBe('app://local/index.html')
+      await expect(page.locator('#unconfigured')).toBeVisible({ timeout: 10_000 })
       expect(existsSync(join(userDataDir, 'ui-mode.json'))).toBe(false)
+
+      // 默认经典下经设置切到像素：ui-mode.json 落盘 pixel、重启保持像素、再切回经典
+      const settings = await openSettingsViaMenu(app)
+      await expect(settings.locator('#ui-mode-block')).toBeVisible()
+      await expect(settings.locator('#ui-mode-classic')).toBeChecked()
+      await settings.locator('#ui-mode-pixel').check()
+      const pixelPage = await waitForWindowByUrl(app, (u) => u === 'app://local/pixel.html')
+      await pixelPage.waitForLoadState('domcontentloaded')
+      expect(JSON.parse(readFileSync(join(userDataDir, 'ui-mode.json'), 'utf8'))).toEqual({ mode: 'pixel' })
       await app.close()
       app = null
 
-      // 写入损坏的 ui-mode.json 与合法 config.json，重启必须安全回退 pixel 且不改 config.json
+      app = await launchApp(userDataDir, xdgDir)
+      const pixelAfterRestart = await app.firstWindow()
+      await pixelAfterRestart.waitForLoadState('domcontentloaded')
+      expect(pixelAfterRestart.url()).toBe('app://local/pixel.html')
+      await clickMenuItem(app, '视图', '经典版')
+      const classicPage = await waitForWindowByUrl(app, (u) => u === 'app://local/index.html')
+      await classicPage.waitForLoadState('domcontentloaded')
+      expect(JSON.parse(readFileSync(join(userDataDir, 'ui-mode.json'), 'utf8'))).toEqual({ mode: 'classic' })
+      await app.close()
+      app = null
+
+      // 写入损坏的 ui-mode.json 与合法 config.json，重启必须安全回退经典且不改 config.json
       const configPath = join(userDataDir, 'config.json')
       const configBody = JSON.stringify({ harnessURL: 'https://dsh.example.test/' }, null, 2) + '\n'
       writeFileSync(configPath, configBody)
@@ -123,7 +146,17 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       app = await launchApp(userDataDir, xdgDir)
       const page2 = await app.firstWindow()
       await page2.waitForLoadState('domcontentloaded')
-      expect(page2.url()).toBe('app://local/pixel.html')
+      expect(page2.url()).toBe('app://local/index.html')
+      expect(readFileSync(configPath, 'utf8')).toBe(configBody)
+      await app.close()
+      app = null
+
+      // 非法 mode 字段同样回退经典且不改 config.json
+      writeFileSync(join(userDataDir, 'ui-mode.json'), JSON.stringify({ mode: 'unknown' }))
+      app = await launchApp(userDataDir, xdgDir)
+      const page3 = await app.firstWindow()
+      await page3.waitForLoadState('domcontentloaded')
+      expect(page3.url()).toBe('app://local/index.html')
       expect(readFileSync(configPath, 'utf8')).toBe(configBody)
     } finally {
       if (app) await app.close()
@@ -139,6 +172,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
     const xdgDir = mkdtempSync(join(tmpdir(), 'dsh-ems-xdg-2-'))
     let app: ElectronApplication | null = null
     try {
+      seedPixelMode(userDataDir)
       app = await launchApp(userDataDir, xdgDir, ['--dsh-test-offline-sim'])
       const pixelPage = await app.firstWindow()
       await pixelPage.waitForLoadState('domcontentloaded')
@@ -297,6 +331,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
     const xdgDir = mkdtempSync(join(tmpdir(), 'dsh-ems-xdg-4-'))
     let app: ElectronApplication | null = null
     try {
+      seedPixelMode(userDataDir)
       app = await launchApp(userDataDir, xdgDir, ['--dsh-test-offline-sim'])
       const pixelPage = await app.firstWindow()
       await pixelPage.waitForLoadState('domcontentloaded')

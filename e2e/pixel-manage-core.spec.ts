@@ -9,6 +9,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 const PIXEL_URL = 'app://local/pixel.html'
 
@@ -54,6 +55,7 @@ async function openManageSession(
   options: { langEnv?: string; readOnly?: boolean; capabilities?: string[] } = {}
 ): Promise<ManageSession> {
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-manage-core-e2e-'))
+  seedPixelMode(userDataDir)
   const fake = new FakeDsh()
   await fake.start()
   if (options.capabilities !== undefined) {

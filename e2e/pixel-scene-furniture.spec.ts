@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import type { FakeTeam } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 // 像素场景家具层（electron-office-scene-furniture）：楼层视图、房间内部与开放工位区的画布确实画出家具瓦片
 //（testdata/design/tokens.json 的 pixel.scene.furniture 三色在画布像素里出现；图集里只有工位桌、显示器、沙发、绿植用这组色），
@@ -77,6 +78,7 @@ interface Session {
 /** 启动 Electron（独立临时 userData，中文），返回像素页。 */
 async function launchPixel(): Promise<Session> {
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-furniture-ud-'))
+  seedPixelMode(userDataDir)
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== 'ELECTRON_RENDERER_URL') env[key] = value

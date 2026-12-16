@@ -33,11 +33,12 @@ test.afterAll(async () => {
   }
 })
 
-test('无旗标启动直接显示像素办公室 app://local/pixel.html，并使用临时 userData', async () => {
+test('无旗标启动默认显示经典页 app://local/index.html 且不创建 ui-mode.json，并使用临时 userData', async () => {
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
 
-  expect(page.url()).toBe('app://local/pixel.html')
+  expect(page.url()).toBe('app://local/index.html')
+  expect(existsSync(join(userDataDir, 'ui-mode.json'))).toBe(false)
   const actualUserData = await app.evaluate(({ app: electronApp }) => electronApp.getPath('userData'))
   expect(actualUserData).toBe(userDataDir)
 })

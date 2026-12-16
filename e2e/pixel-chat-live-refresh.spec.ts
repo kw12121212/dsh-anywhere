@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
+import { seedPixelMode } from './pixel-mode'
 
 const PIXEL_URL = 'app://local/pixel.html'
 const TOKEN = 'live-refresh-test-token'
@@ -144,6 +145,7 @@ test('打开 ChatPanel 后收到 feed revision 推送，无需离开再重进聊
   await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', () => resolve()))
   const port = (server.address() as { port: number }).port
   writeFileSync(join(userDataDir, 'config.json'), JSON.stringify({ harnessURL: `http://127.0.0.1:${port}/?token=${TOKEN}` }))
+  seedPixelMode(userDataDir)
 
   const launched = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`],

@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 const OFFLINE_SIM_ARG = '--dsh-test-offline-sim'
 const PIXEL_URL = 'app://local/pixel.html'
@@ -171,6 +172,7 @@ async function openOpsSession(options: { langEnv?: string; readOnly?: boolean; t
   }
 
   env.XDG_CONFIG_HOME = userDataDir
+  seedPixelMode(userDataDir)
   const app = await electron.launch({ args: ['.', OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env })
   const mainStd: string[] = []
   const proc = app.process()
