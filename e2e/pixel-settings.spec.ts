@@ -12,6 +12,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 const PIXEL_URL = 'app://local/pixel.html'
 
@@ -116,6 +117,7 @@ async function openSettingsSession(options: { readOnly?: boolean; withRecoveryAn
   } as unknown as Parameters<FakeDsh['setTeam']>[0])
 
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-e2e-settings-'))
+  seedPixelMode(userDataDir)
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(process.env)) {
     if (v !== undefined && k !== 'ELECTRON_RENDERER_URL') env[k] = v

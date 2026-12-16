@@ -26,6 +26,8 @@ export interface ShellStrings {
   memberListLabel: (room: string) => string
   floorViewLabel: (floor: string) => string
   botEntry: (name: string) => string
+  /** 房间内部说话气泡的可读名称（electron-office-speech-bubbles）：读出发言者与内容；空白气泡说明正在发言。 */
+  speechBubbleAria: (name: string, text: string) => string
   roomEntry: (name: string, members: number) => string
   statusName: string
   unread: (n: number) => string
@@ -90,6 +92,7 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     memberListLabel: (room) => `${room} 的成员列表`,
     floorViewLabel: (floor) => `${floor} 楼层视图`,
     botEntry: (name) => `${name}（Bot）`,
+    speechBubbleAria: (name, text) => (text === '' ? `${name} 正在发言` : `${name} 说：${text}`),
     roomEntry: (name, members) => `${name}，${members} 名成员`,
     statusName: '状态',
     unread: (n) => `${n} 条未读`,
@@ -149,6 +152,7 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     memberListLabel: (room) => `Members of ${room}`,
     floorViewLabel: (floor) => `${floor} floor view`,
     botEntry: (name) => `${name} (bot)`,
+    speechBubbleAria: (name, text) => (text === '' ? `${name} is speaking` : `${name}: ${text}`),
     roomEntry: (name, members) => `${name}, ${members} members`,
     statusName: 'Status',
     unread: (n) => `${n} unread`,

@@ -30,6 +30,7 @@ import { statusView } from './status'
 import { createSurface, paint } from './canvas-painter'
 import { BEAT_MS, createAnimationClock, hasVisibleAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
 import { drawFloor, frameCountOf, type Highlight } from './draw-floor'
+import { bubbleKey, computeSceneBubbles, sceneBubblesSignature, type SceneBubbleOverlay } from './scene-bubbles'
 import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitAction, type HitTarget } from './scene-hit-targets'
 import {
   MAX_SCALE,
@@ -370,6 +371,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const [hitList, setHitList] = useState<readonly HitTarget[]>([])
   const hitSigRef = useRef('')
   const hitLatestRef = useRef<readonly HitTarget[]>([])
+  // 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：叠层内容（类别、Bot、名字、文本）只在变化时进 state 重建元素，
+  // 镜头与走动每帧只改位置样式；key 取「类别:botId」。气泡文本来自团队数据的 work / botTails，绘制回调经 ref 读最新一份。
+  const overlaysRef = useRef<HTMLDivElement | null>(null)
+  const [overlayList, setOverlayList] = useState<readonly SceneBubbleOverlay[]>([])
+  const overlaySigRef = useRef('')
+  const overlayLatestRef = useRef<readonly SceneBubbleOverlay[]>([])
+  const bubbleDataRef = useRef<{ work: unknown; botTails: unknown }>({ work: undefined, botTails: undefined })
+  bubbleDataRef.current = { work: team?.work, botTails: team?.botTails }
+  const fallbackNameRef = useRef(s.chatFallback)
+  fallbackNameRef.current = s.chatFallback
   // 悬停的房间或小人：传给 drawFloor 在位图缓冲里画高亮框
   const [hover, setHover] = useState<Highlight | null>(null)
   const hoverRef = useRef<Highlight | null>(null)
@@ -605,6 +616,31 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       button.style.height = `${target.rect.height}px`
     }
   }
+  /** 把最新算出的叠层锚点写到已挂载的气泡与名字标签上：只改 left / top / maxWidth 与 data-side，不重建元素。
+   *  绝不写内联 transform：元素相对锚点的平移与跳动都由 CSS 的 transform 负责，内联写会被动画级联盖掉。 */
+  const positionBubbles = (overlays: readonly SceneBubbleOverlay[]): void => {
+    const layer = overlaysRef.current
+    if (layer === null) return
+    const latest = new Map(overlays.map((overlay) => [bubbleKey(overlay), overlay]))
+    for (const el of layer.querySelectorAll<HTMLElement>('[data-overlay-kind]')) {
+      const overlay = latest.get(`${el.dataset.overlayKind}:${el.dataset.botId}`)
+      if (overlay === undefined) continue
+      el.style.left = `${overlay.anchor.left}px`
+      el.style.top = `${overlay.anchor.top}px`
+      el.style.maxWidth = `${overlay.maxWidth}px`
+      if (overlay.kind === 'bubble') el.dataset.side = overlay.placement ?? 'above'
+    }
+  }
+  /** 每帧同步叠层：内容签名变了才重建元素，否则只更新位置。 */
+  const syncBubbles = (overlays: readonly SceneBubbleOverlay[]): void => {
+    overlayLatestRef.current = overlays
+    const signature = sceneBubblesSignature(overlays)
+    if (signature !== overlaySigRef.current) {
+      overlaySigRef.current = signature
+      setOverlayList(overlays)
+    }
+    positionBubbles(overlays)
+  }
   /** 每帧同步热区：集合变了（签名不同）才重建按钮，否则只更新位置。 */
   const syncHits = (targets: readonly HitTarget[]): void => {
     hitLatestRef.current = targets
@@ -627,6 +663,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   useEffect(() => {
     positionHits(hitLatestRef.current)
   })
+  // 同理给新挂载的气泡与名字标签对位
+  useEffect(() => {
+    positionBubbles(overlayLatestRef.current)
+  })
+  // 气泡文本来自团队数据：团队更新或进出房间时请求一帧重算叠层。只依赖 team 与房间导航，不依赖 scene——
+  // scene 的重绘另有 staticSignature 门控，楼层 quiet 静态态不该因为叠层而每拍重绘。
+  useEffect(() => {
+    if (nav.level !== 'room') return
+    schedulerRef.current?.request()
+  }, [team, nav.level, nav.roomId])
   // 视口尺寸变化（窗口 resize、房间内部的聊天面板出现或消失让 stage 变宽变窄）：空闲态按新视口重算适配并重新居中或钳制，
   // 过渡中只重绘（下一帧按新尺寸取景，不取消过渡）。ResizeObserver 观察 stage，窗口 resize 兜底；卸载时清理。
   useEffect(() => {
@@ -967,6 +1013,24 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           frame: atlas.characterFrame
         })
       )
+      // 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：同一帧、同一镜头口径；楼层视图返回空集，叠层随之清空
+      syncBubbles(
+        computeSceneBubbles({
+          level: navRef.current.level,
+          roomId: navRef.current.roomId,
+          layout,
+          scene: current,
+          camera: cameraRef.current,
+          view: { cssW, cssH, dpr },
+          prevScene: prevSceneRef.current,
+          staticFrames: staticRef.current,
+          stepProgress: stepRef.current,
+          frame: atlas.characterFrame,
+          work: bubbleDataRef.current.work,
+          botTails: bubbleDataRef.current.botTails,
+          fallbackName: fallbackNameRef.current
+        })
+      )
       const buffer = drawFloor({
         scene: current,
         floorId,
@@ -1293,6 +1357,39 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                   onPointerLeave={() => setHover(null)}
                 />
               ))}
+            </div>
+            {/* 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：DOM 叠层，每帧由重绘回调按镜头帧写 left / top / maxWidth；
+                平移与跳动由 CSS 按 data-side 完成（不写内联 transform）。不接收指针事件，不进 Tab 顺序；气泡文本是数据，只进 DOM 文本与可读名称 */}
+            <div class="pixel-floor__overlays" ref={overlaysRef} data-motion={staticFrames ? 'static' : 'normal'} data-testid="floor-overlays">
+              {overlayList.map((overlay) =>
+                overlay.kind === 'bubble' ? (
+                  <div
+                    key={bubbleKey(overlay)}
+                    class="pixel-speech-bubble"
+                    role="note"
+                    data-testid="speech-bubble"
+                    data-bot-id={overlay.botId}
+                    data-overlay-kind="bubble"
+                    data-text-source={overlay.textSource}
+                    data-side={overlay.placement ?? 'above'}
+                    aria-label={s.speechBubbleAria(overlay.name, overlay.text)}
+                  >
+                    {overlay.text}
+                  </div>
+                ) : (
+                  <div
+                    key={bubbleKey(overlay)}
+                    class="pixel-name-tag"
+                    role="note"
+                    data-testid="name-tag"
+                    data-bot-id={overlay.botId}
+                    data-overlay-kind="name-tag"
+                    aria-label={s.botEntry(overlay.name)}
+                  >
+                    {overlay.name}
+                  </div>
+                )
+              )}
             </div>
           </div>
           {nav.level === 'room' && nav.roomId !== null && (

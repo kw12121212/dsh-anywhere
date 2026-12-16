@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: desktop-default-classic
+open: []
+resolved:
+  - id: requirement-problem
+    question: 桌面端默认界面模式要解决什么现状问题？
+    context: 明确默认行为与改动动机：老板要求桌面端所有版本默认进入经典版，设置切换保留。
+    answer: 老板 2026-12-16 14:09 在维护群原话（Chief 派单转述）：「desktop 所有版本默认为经典版，设置里仍然可以切换」。当前 Electron 桌面端默认（无 ui-mode.json 或文件无效）进入像素办公室，需要改为默认经典版。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 改完后桌面端启动与切换应得到什么结果、验收怎么判？
+    context: 给出可判定的默认行为、平台范围与显式选择保留口径。
+    answer: 老板原话「desktop 所有版本默认为经典版，设置里仍然可以切换」；Chief 派单原文：「所有桌面版本（Win/macOS/Linux）新装与无 ui-mode.json（含文件损坏/非法回退）默认进经典界面；设置里的切换保留并继续持久化。范围只限桌面端 Electron，不含 Android」「已明确把模式选成 pixel 的用户保持其选择（只改默认，不改用户显式选择）」。验收：缺文件/损坏/非法值→启动进经典；设置切到像素能切换并持久化、重启保持；切回经典；三平台同一入口；显式 pixel 用户不受影响；启动不加载像素页面、不破坏既有安全约束。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 什么时候进入经典默认、什么时候按用户选择启动？
+    context: 明确默认触发条件与显式持久化优先规则。
+    answer: Chief 派单原文：新装与无 ui-mode.json（含文件不可读/损坏/非 JSON/非法字段回退）默认进经典界面。用户启动 Electron 桌面端且没有有效持久化模式文件时触发默认经典；本机已有 ui-mode.json 显式 pixel 或 classic 时按文件进入对应界面；用户在设置窗口/视图菜单切换时写 ui-mode.json 并立即切换，跨重启保持。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定范围、显式选择、切换语义与既有安全/功能不变。
+    answer: Chief 派单原文：范围只限桌面端 Electron，不含 Android；已明确把模式选成 pixel 的用户保持其选择；设置里的切换保留并继续持久化；启动不加载像素页面/不产生多余远程探测等既有安全约束不破。不改 Android 默认与开关；不改像素办公室功能、经典远程外壳隔离与 persist:dsh 会话复用、config.json 与离线队列保留、旧配置只读导入语义、设置/菜单切换与快捷键、构建/发布流程；不做无必要的旧用户自动迁移。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 关键口径怎么理解（旧用户无文件、损坏文件、显式 pixel、默认单一来源）？
+    context: 统一旧用户未选过模式、文件损坏/非法、显式 pixel 与实现单一来源的取舍。
+    answer: 由老板原话与 Chief 派单推导并落在方案：所有桌面版本共用同一默认 classic；无 ui-mode.json、不可读、非 JSON 或字段非法一律安全回退 classic 且不改写 config.json/ui-mode.json；现行实现仅在用户切换时写 ui-mode.json，从未选过模式的旧用户本就没有该文件，升级后按新默认 classic 启动（不视为用户显式选择，不做迁移或补写）；已显式写过 pixel 的用户文件与选择原样保留；设置/菜单双向切换、持久化与快捷键不变；默认值以 DEFAULT_UI_MODE=classic 为单一来源，菜单和设置页的缺省/失败回退同步为 classic。
+    status: resolved
+    kind: requirement
+    answered_by: human

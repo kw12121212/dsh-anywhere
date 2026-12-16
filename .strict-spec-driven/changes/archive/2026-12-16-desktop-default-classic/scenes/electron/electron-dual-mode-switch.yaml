@@ -1,0 +1,36 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: electron-dual-mode-switch
+operations:
+  ADDED: {}
+  MODIFIED:
+    main_flow:
+      default-pixel-start:
+        action: 新安装或无有效界面模式文件（含文件不可读、损坏或非法值）时启动应用，主窗口默认进入经典版，经经典外壳探测并打开已保存 harness 的远程视图（复用 persist:dsh）
+        covered_by:
+          - spec_id: main-window
+            requirement_id: start-harness-when-configured
+          - spec_id: pixel-office
+            requirement_id: pixel-office-entry-toggle
+      switch-to-classic-via-menu-or-settings:
+        action: 用户在顶栏视图菜单点击经典版或像素办公室、按 CmdOrCtrl+Shift+O，或在设置窗口选择目标界面模式，偏好原子写入 ui-mode.json，主窗口切至目标界面并复用 persist:dsh 会话免重登录（默认经典版下选择像素办公室同样立即生效）
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-entry-toggle
+          - spec_id: main-window
+            requirement_id: view-menu-mode-switch
+          - spec_id: settings-window
+            requirement_id: settings-ui-mode-switch
+          - spec_id: session-auth
+            requirement_id: session-survives-restart
+    exception_flows:
+      corrupt-ui-mode-file:
+        steps:
+          fallback-to-pixel:
+            action: 启动时安全回退默认经典版界面，不崩溃且不改动 config.json
+            covered_by:
+              - spec_id: main-window
+                requirement_id: start-harness-when-configured
+  REMOVED: {}

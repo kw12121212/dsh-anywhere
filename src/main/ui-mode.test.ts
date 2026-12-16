@@ -22,10 +22,10 @@ afterEach(() => {
 })
 
 describe('ui-mode persistence', () => {
-  it('returns pixel by default when ui-mode.json is missing', () => {
+  it('returns classic by default when ui-mode.json is missing', () => {
     const dir = makeTempDir()
     expect(loadUiMode(join(dir, UI_MODE_FILE_NAME))).toBe(DEFAULT_UI_MODE)
-    expect(DEFAULT_UI_MODE).toBe('pixel')
+    expect(DEFAULT_UI_MODE).toBe('classic')
   })
 
   it('saves and loads both classic and pixel modes', () => {
@@ -55,15 +55,15 @@ describe('ui-mode persistence', () => {
     }
   })
 
-  it('falls back to pixel when file is corrupted, non-JSON, or has invalid mode', () => {
+  it('falls back to classic when file is corrupted, non-JSON, or has invalid mode', () => {
     const dir = makeTempDir()
     const file = join(dir, UI_MODE_FILE_NAME)
     writeFileSync(file, '{not-json')
-    expect(loadUiMode(file)).toBe('pixel')
+    expect(loadUiMode(file)).toBe('classic')
     writeFileSync(file, JSON.stringify({ mode: 'unknown' }))
-    expect(loadUiMode(file)).toBe('pixel')
+    expect(loadUiMode(file)).toBe('classic')
     writeFileSync(file, JSON.stringify(null))
-    expect(loadUiMode(file)).toBe('pixel')
+    expect(loadUiMode(file)).toBe('classic')
     expect(isUiMode('pixel')).toBe(true)
     expect(isUiMode('classic')).toBe(true)
     expect(isUiMode('other')).toBe(false)

@@ -8,12 +8,12 @@ spec:
 requirements:
   pixel-office-entry-toggle:
     strength: MUST
-    statement: 像素办公室的入口按产品区分：Electron 桌面端（DSH Office）同时提供像素办公室与经典版双界面，默认启动进入像素办公室，用户可经独立设置窗口的界面模式开关或顶栏视图菜单（含 CmdOrCtrl+Shift+O）一键双向切换并跨重启持久化；切换复用既有 persist:dsh 会话分区不重登录，不丢失 config.json 与离线队列，像素页继续保持 app://local 与封闭 19 键 preload 隔离不退化；Android 由设置开关在像素办公室与经典界面间切换并保持会话。
+    statement: 像素办公室的入口按产品区分：Electron 桌面端（DSH Office）同时提供像素办公室与经典版双界面，默认启动进入经典版（Windows、macOS、Linux 一致），用户可经独立设置窗口的界面模式开关或顶栏视图菜单（含 CmdOrCtrl+Shift+O）一键双向切换并跨重启持久化；已显式持久化 pixel 的用户启动仍进入像素办公室；切换复用既有 persist:dsh 会话分区不重登录，不丢失 config.json 与离线队列，像素页继续保持 app://local 与封闭 19 键 preload 隔离不退化；Android 由设置开关在像素办公室与经典界面间切换并保持会话。
     scenarios:
       electron-default-and-switch:
-        - GIVEN: Electron 桌面端已保存可达 harness 地址并在像素办公室在线，且存在待发离线队列或已建立会话
-        - WHEN: 用户经顶栏视图菜单或设置窗口切到经典版，随后切回像素办公室
-        - THEN: 启动默认进像素办公室；切经典免重登录进入远程网页；切回像素免重登录恢复在线，config.json 与离线队列完整保留，像素页暴露面保持 19 键不变
+        - GIVEN: Electron 桌面端已保存可达 harness 地址且无 ui-mode.json（默认经典），并存在待发离线队列或已建立会话
+        - WHEN: 用户启动应用后经顶栏视图菜单或设置窗口切到像素办公室，随后切回经典版
+        - THEN: 启动默认进经典版；切到像素办公室免重登录进入封闭 19 键 preload 的像素页并恢复在线；切回经典版免重登录进入远程网页；config.json 与离线队列完整保留，像素页暴露面保持 19 键不变
       toggle-on:
         - GIVEN: Android 客户端在线连接并显示经典界面
         - WHEN: 用户在设置里打开像素办公室开关
@@ -22,6 +22,10 @@ requirements:
         - GIVEN: Android 客户端正在显示像素办公室
         - WHEN: 用户在设置里关闭像素办公室开关
         - THEN: 回到经典界面，连接保持
+      explicit-pixel-choice-preserved:
+        - GIVEN: 本机已持久化 ui-mode.json 为 pixel
+        - WHEN: 用户启动 Electron 应用
+        - THEN: 直接进入像素办公室，不被新默认改回经典版，ui-mode.json 保持不变
   pixel-office-three-level-navigation:
     strength: MUST
     statement: 像素办公室的导航分三级：整栋楼缩略总览、楼层视图、房间内部。每一级都有面包屑与返回入口，在房间内部可以返回楼层与总览；楼层视图内可滚动。
@@ -240,12 +244,12 @@ requirements:
         - THEN: 分别打开群待办、群目标与阶段、成员列表与各自状态
   pixel-office-first-run-and-legacy-import:
     strength: MUST
-    statement: Electron 像素版无条件作为主窗口入口（无需 --dsh-pixel-office 参数）：首启配置缺失时先只读探测旧 dsh-anywhere 目录并仅导入合法 harnessURL（绝不复制 cookie、会话或其他状态）；若仍未配置则主窗口显示未配置提示并提供打开本地设置窗口入口。
+    statement: Electron 桌面端无需 --dsh-pixel-office 等开发期参数即可进入界面模式（默认经典版，用户可在设置窗口或视图菜单切到像素办公室）：首启配置缺失时先只读探测旧 dsh-anywhere 目录并仅导入合法 harnessURL（绝不复制 cookie、会话或其他状态）；若仍未配置则主窗口显示未配置提示并提供打开本地设置窗口入口。
     scenarios:
       first-run-and-legacy-import:
-        - GIVEN: 首次启动 Electron 像素版，新 userData 无配置但旧 dsh-anywhere 目录存在合法 harnessURL 与 Cookies/Partitions
+        - GIVEN: 首次启动 Electron 桌面端，新 userData 无配置且无 ui-mode.json，但旧 dsh-anywhere 目录存在合法 harnessURL 与 Cookies/Partitions
         - WHEN: 不带开发期参数启动应用
-        - THEN: 主窗口直接进入像素办公室、只读导入合法 URL 并连接，且新 userData 不含旧 Cookies/Partitions、persist:dsh 无旧 cookie、旧目录前后哈希不变
+        - THEN: 主窗口默认进入经典版并只读导入合法 URL 打开远程页面（用户随后切到像素办公室也使用该导入配置），且新 userData 不含旧 Cookies/Partitions、persist:dsh 无旧 cookie、旧目录前后哈希不变
   pixel-office-auth-expired-and-reauth:
     strength: MUST
     statement: Electron 像素版主进程连接遇到会话失效（401 / auth-expired）时，像素办公室状态条显示「会话失效」，附运行 dsh-url 重新获取地址的说明，并提供打开本地设置窗口的入口；提示与日志中绝不含 token；用户在设置窗口保存新的带 token 地址后，主进程立即换取新会话并恢复像素办公室在线，无需重启应用。
@@ -462,3 +466,27 @@ requirements:
         - GIVEN: 像素办公室在中文与 English 两种语言下
         - WHEN: 触发任一音效或使用静音与音量控件
         - THEN: 每个音效同时有视觉提示（提醒横幅、状态图标或按钮状态）使声音不是唯一线索；静音与音量控件可用键盘操作、带经 I18n 的双语可读名称与可见焦点框，English 模式无未本地化中文
+  pixel-office-speech-bubbles:
+    strength: MUST
+    statement: 像素办公室在房间内部以 DOM 叠层显示房间内每个小人的名字标签与说话小人的说话气泡：只有进入真实房间内部时显示，楼层视图、缩略总览与 Bot 私聊视图不显示气泡与名字标签，楼层视图仍只保留状态图标且任务进度仍只在房间内部可见；房间内每个小人（cell 落在当前房间内部的小人，不含 Agent）显示名字标签，名字取名册、缺失用双语通用名称而不显示原始 id；说话小人（speaking 为真）在头部上方显示说话气泡（默认位于小人的状态图标上方且不遮挡状态图标；顶部空间不足时贴在头部一侧、仍保持在房间视口内可见），文本按优先级取当前房间发言轮次的 said、缺失取 work.bots[].said、再缺失取 botTails.preview、都没有时显示空白气泡底板；气泡与名字标签按镜头坐标与精灵世界位置定位并随镜头平移缩放与小人位移实时更新，叠层内名字标签压在气泡之上、同排气泡与上一排名字标签互不遮挡，每个名字标签与气泡的中心点保持可见；气泡与名字标签是带可读名称的 DOM 元素（role=note 或等价语义），读屏能读出发言者与内容，界面文案经 I18n 双语、English 模式无未本地化中文，气泡文本是数据不是界面文案；叠层不拦截指针事件且不改变既有热区/键盘顺序；气泡文本只在内存中进入 DOM 与可读名称，不写日志、不落盘、不写 localStorage 或发往网络；系统减少动态效果或团队 motion 为 quiet 时气泡跳动停止、小人按静态帧呈现而场景 tick 照常推进。
+    scenarios:
+      room-speech-bubbles:
+        - GIVEN: 用户进入一个真实房间内部，房间内至少有一名 speaking 为真的小人（有 said 或 botTails.preview 或都缺失）
+        - WHEN: 房间内部像素场景显示出小人
+        - THEN: 发言小人在头部上方（默认状态图标上方且不遮状态图标；顶部空间不足时贴在头部一侧且留在视口内）显示 DOM 说话气泡，文本按配置优先级取 said 或 preview，都缺失时显示空白气泡底板；非发言小人不出气泡
+      room-name-tags:
+        - GIVEN: 房间内部有若干小人
+        - WHEN: 用户查看房间内部场景
+        - THEN: 每个房间内小人显示 DOM 名字标签，名字取名册、缺失用双语通用名称且不显示原始 id；气泡与名字标签带可读名称，读屏能读出发言者与内容；English 模式无未本地化中文；名字标签不被气泡盖住（每个名字标签的中心点可见）
+      no-bubbles-outside-room:
+        - GIVEN: 同一发言团队在房间内有 speaking 小人
+        - WHEN: 用户查看楼层视图、缩略总览或 Bot 私聊视图
+        - THEN: 不显示说话气泡与名字标签，楼层只保留状态图标；任务进度仍只在房间内部可见
+      bubble-follows-camera-and-motion:
+        - GIVEN: 房间内部有说话小人与正在位移的小人
+        - WHEN: 用户平移或缩放镜头、或场景节拍推进小人位移
+        - THEN: 气泡与名字标签按镜头坐标与精灵世界位置随之更新并保持在房间视口内可见、不遮挡状态图标；系统减少动态效果或团队 motion 为 quiet 时气泡不跳动、小人以静态帧呈现而场景 tick 照常推进；叠层内名字标签压在气泡之上，每个名字标签与气泡的中心点不被其他叠层遮挡
+      bubble-privacy-and-controls:
+        - GIVEN: 房间内部显示说话气泡与名字标签
+        - WHEN: 用户点击/悬停/拖拽/滚轮或键盘浏览，以及数据变化刷新气泡文本
+        - THEN: 叠层不拦截指针事件，既有场景热区、镜头与键盘顺序不变；气泡文本只在内存 DOM 与可读名称中使用，不写日志、不落盘、不写 localStorage 或网络

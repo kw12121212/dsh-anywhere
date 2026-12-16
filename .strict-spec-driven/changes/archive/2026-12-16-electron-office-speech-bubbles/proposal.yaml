@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-speech-bubbles
+  status: proposed
+summary:
+  what:
+    - 新增纯逻辑 src/renderer/pixel/scene-bubbles.ts：按镜头帧、视口 CSS/DPR、楼层布局、当前场景与团队气泡数据（work.rooms、work.bots、botTails、名册）计算房间内部 DOM 叠层；仅 nav.level==='room' 且 roomId 对应真实房间包围盒时生效，楼层视图、缩略总览与 Bot 私聊视图返回空集；对 cell 落在当前房间 interior 矩形内的每个 scene.bots 小人生成名字标签（名取 SceneModel 名册，缺名用 Shell 传入的双语通用名称，绝不回退原始 id），对其中 bot.speaking===true 的小人生成说话气泡：文本优先级为当前房间轮次条目 work.rooms[roomId] 中该 Bot 且 speaking 成立的 said → work.bots[botId].said → botTails[botId].preview → 空字符串（空白气泡底板），trim 后忽略空白；锚点 = 精灵世界原点（复用 spriteWorldOrigin，含走动插值与减少动态效果/quiet 静态落点）经镜头换算为相对 .pixel-floor__stage 的 CSS 像素，气泡锚点横向对齐身体列中心、纵向贴不透明身体顶，名字标签锚点横向对齐身体列中心、纵向贴脚下；随镜头平移缩放与小人位移每帧重算，输出按 botId 码点序稳定。
+    - DOM 叠层与像素皮肤：PixelShell.tsx 在 .pixel-floor__stage 内、画布与热区之上加 `.pixel-floor__overlays` 层（pointer-events:none，不拦截点击/悬停/拖拽/滚轮，不改变既有点击热区与键盘顺序），渲染 `data-testid="speech-bubble"` 的说话气泡（role=note，aria-label 经 I18n speechBubbleAria(name,text)：有文本含发言者与内容、空白气泡说明该 Bot 正在发言，data-bot-id、data-text-source）与 `data-testid="name-tag"` 的名字标签（可见名字 + aria-label 复用既有 botEntry 双语）；气泡与名字标签使用入库像素字体正文档，气泡套既有 HUD 像素皮肤（--px-frame 九宫格 + --px-bubble/--px-text），不新增色值/资产；正常动效下气泡轻微上下跳动，系统减少动态效果或团队 motion=quiet 时 data-motion="static" 关闭跳动；每帧只更新位置样式，集合/文本签名变化才重建元素并保持稳定 key；文本只用于内存 DOM 文本与可读名称，不写 localStorage、日志、网络或磁盘。
+    - i18n 与样式：i18n.ts 的 ShellStrings 与 SHELL_STRINGS(zh/en) 新增 speechBubbleAria 双语可读名称；pixel.css 新增 .pixel-floor__overlays、.pixel-speech-bubble、.pixel-name-tag 样式与两步跳动动画，只引用 var(--px-*) 不写色值字面量（pixel-hud-tokens 静态审计通过）；不新增可聚焦元素、不新增热区、不改键盘顺序。
+    - 测试与证据：scene-bubbles.test.ts（≥8 it）覆盖房间名字标签与发言气泡、楼层/总览/私聊空集、文本优先级与空白底板、坐标平移缩放与 DPR、走动插值/静态落点、跨层/房间外/Agent 排除、排序与畸形数据降级；PixelShell.test.tsx 59→≥64 覆盖房间显示/非房间视图不显示/DOM 角色与双语 aria/文本源/减少动态或 quiet 静止/隐私不落存储；新增 e2e/pixel-speech-bubbles.spec.ts（≥3 test）以 FakeDsh 设置 speaking+said 与 botTails.preview 断言房间内气泡与名字标签真实可见、文本优先级与空白底板、楼层/总览无气泡、叠层下仍可点击热区/拖拽、English 模式 aria 无中文、localStorage 无说话文本；DSH_BUBBLE_EVIDENCE_AFTER 设置时写 speech-bubbles-room.png（房间内说话气泡与名字标签）与 speech-bubbles-floor.png（楼层视图无气泡无名字标签）两张证据图；docs/pixel-office-design.md §5.3 与修订 11 更新、docs/pixel-office-must-disposition.md 登记 pixel-office-speech-bubbles 行。
+    - 登记 Android 能力缺口：Android 像素办公室暂无同等的房间内 DOM 说话气泡与名字标签能力，缺口由里程碑 android-pixel-parity 对齐；本变更不改 android/。
+  why:
+    - 规格与设计文档已要求房间内小人显示说话气泡（work.bots[].said / botTails.preview，文本只在内存流转）且房间内显示成员表现，数据已在渲染页（SceneBot.speaking、team 的 work/botTails），气泡底板素材也已入库；但现状 Electron 渲染层没有任何说话气泡或名字标签显示。里程碑 intake bubble-text-rendering 拍板场景文字一律用 DOM 叠层 + 入库像素字体、位图缓冲只画图形。本变更补齐房间内部气泡与名字标签、双语可读名称与隐私口径，并新增规格需求与处置表登记。
+scope:
+  in:
+    - src/renderer/pixel/scene-bubbles.ts（新增）与 scene-bubbles.test.ts（新增）：纯逻辑（零 node/DOM 依赖），按镜头帧/视口 DPR/布局/场景/气泡数据计算房间内名字标签与说话气泡描述（botId、可见名、气泡文本与来源、CSS 锚点），仅真实房间内部生效，文本优先级与空白底板、名册缺失回退通用名称、排序稳定。
+    - src/renderer/pixel/PixelShell.tsx 与 PixelShell.test.tsx：在舞台内叠 .pixel-floor__overlays，渲染 data-testid=speech-bubble 的 role=note 气泡（aria-label 走 speechBubbleAria，气泡文本为数据）与 data-testid=name-tag 的名字标签（aria-label 复用 botEntry）；在绘制回调每帧按镜头/场景重算并更新位置，集合/文本变化才重建，稳定 key；data-motion 在 reducedMotion 或 quiet 时为 static；不拦截指针事件、不新增可聚焦元素；新测试覆盖房间显示/非房间不显示/文本优先级与空白/双语 aria/静止动效/隐私不落存储。
+    - src/renderer/pixel/pixel.css：.pixel-floor__overlays（position:absolute; inset:0; pointer-events:none; overflow:hidden）、.pixel-speech-bubble 与 .pixel-name-tag 的像素皮肤与排版（只引用 var(--px-*) 与既有 --px-frame 九宫格，不新增色值/资产）、气泡轻微两步跳动动画与 data-motion=static 关闭。
+    - 'src/renderer/pixel/i18n.ts：ShellStrings 增 speechBubbleAria(name, text) 双语函数（zh: 有文本 `${name} 说：${text}` / 空 `${name} 正在发言`；en: `name: text` / `name is speaking`）。'
+    - e2e/pixel-speech-bubbles.spec.ts（新增）与证据：使用现有 FakeDsh/启动流程设置 speaking+said、botTails.preview 与空白说话者，断言气泡与名字标签的可见文本/角色/双语 aria、文本优先级、楼层/总览无气泡、叠层仍可点热区与拖拽、localStorage 不含说话文本；DSH_BUBBLE_EVIDENCE_AFTER 设置时写 speech-bubbles-room.png 与 speech-bubbles-floor.png；必要时仅在 e2e/fake-dsh.ts 做最小配合（默认不影响既有用例）。
+    - 文档：docs/pixel-office-design.md §5.3 补房间内说话气泡与名字标签口径（DOM 叠层、文本优先级、像素皮肤与像素字体、隐私只在内存、分层视图不出气泡、减少动态效果停止跳动、不拦截指针）与修订记录追加修订 11；docs/pixel-office-must-disposition.md「pixel-office 新增需求登记」表追加 pixel-office-speech-bubbles 行（含保留、electron-office-speech-bubbles、android-pixel-parity 缺口）。
+  out:
+    - 不改 android/、src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、scripts、testdata/pixel-office、testdata/design/tokens.json、assets/pixel/generated、assets/pixel/fonts、assets/pixel/fonts.json、src/main/scene（场景规格、场景纯逻辑与 golden/期望快照零改动）；不新增 npm 依赖、不引入第二 UI 框架、不新增或改动像素资产与色值。
+    - 不改规格 pixel-office 既有任何 MUST 原文（只 ADDED 新需求 pixel-office-speech-bubbles）；不改场景逻辑、布局/可走性/工位与访客位、镜头数学、动画时钟、家具层、场景热区、音效引擎、主题/HUD 皮肤、聊天与审批的数据逻辑与端点；不新增 DS-Bot 端点、不扩大 preload 暴露面；不碰 main、tag 与发版。
+unchanged_behavior:
+  - 楼层视图仍不显示说话气泡与名字标签：楼层只保留既有状态图标（形状+颜色）与可点房间/小人热区；缩略总览不显示进度与气泡；Bot 私聊视图不显示房间内气泡与名字标签；任务进度仍只在房间内部可见。
+  - 既有场景规格、场景纯逻辑输出、golden 与期望快照不变；既有热区点击/悬停/拖拽/滚轮/键盘 Tab 顺序与焦点保持不受叠加层影响；动画时钟、镜头、家具、音效、主题、聊天与审批、离线存储行为不变；English 模式无未本地化中文，i18n 扫描与可达性扫描通过。
+roadmap:
+  milestone: electron-office-scene-alive
+  planned_change: electron-office-speech-bubbles

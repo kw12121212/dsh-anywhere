@@ -136,6 +136,16 @@ describe('buildMenuTemplate', () => {
     expect(classicView.find((i) => i.label === CLASSIC_MODE_LABEL)?.checked).toBe(true)
   })
 
+  it('未提供 uiMode 时菜单默认按经典版勾选，切换键指向像素办公室', () => {
+    const switched: UiMode[] = []
+    const template = buildMenuTemplate({ ...ACTIONS, switchUiMode: (m) => switched.push(m) })
+    const view = template.find((item) => item.label === '视图')?.submenu as MenuItemConstructorOptions[]
+    expect(view.find((i) => i.label === PIXEL_MODE_LABEL)?.checked).toBe(false)
+    expect(view.find((i) => i.label === CLASSIC_MODE_LABEL)?.checked).toBe(true)
+    ;(view.find((i) => i.label === TOGGLE_UI_MODE_LABEL)?.click as () => void)()
+    expect(switched).toEqual(['pixel'])
+  })
+
   it('视图菜单提供 CmdOrCtrl+Shift+O 一键切换经典/像素模式', () => {
     const switched: UiMode[] = []
     const fromPixel = buildMenuTemplate({ ...ACTIONS, uiMode: 'pixel', switchUiMode: (m) => switched.push(m) })

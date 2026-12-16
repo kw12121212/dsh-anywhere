@@ -1,0 +1,49 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: desktop-default-classic
+sections:
+  Implementation:
+    red-baseline-default-classic:
+      text: 红基线测试（未改生产代码前必须先红）：同步更新 src/main/ui-mode.test.ts（无 ui-mode.json 默认 classic、DEFAULT_UI_MODE 为 classic；文件损坏/非 JSON/null/非法 mode 回退 classic；显式 pixel/classic 保存读取保留）、src/main/app-menu.test.ts（新增未传 uiMode 时菜单按经典版勾选、切换键指向 pixel）并新增 scripts/ui-mode-defaults.test.mts（结构断言 DEFAULT_UI_MODE = classic、app-menu 回退 classic、settings.ts 初始与 catch 回退 classic、ui-mode 注释不再写回退 pixel、AGENTS.md/classic-shell 注释不再声称默认像素/无条件加载像素办公室）。改动前原样实跑：npx vitest run src/main/ui-mode.test.ts src/main/app-menu.test.ts scripts/ui-mode-defaults.test.mts → 退出 1，Test Files 3 failed (3)，Tests 6 failed | 13 passed (19)（ui-mode 2 条默认断言失败、app-menu 默认勾选失败、scripts 3 条全部失败）。本任务不修改任何生产源码。
+      status: complete
+      command: npx vitest run src/main/ui-mode.test.ts src/main/app-menu.test.ts scripts/ui-mode-defaults.test.mts
+    source-default-classic:
+      text: 按 design 实施默认经典：①src/main/ui-mode.ts：DEFAULT_UI_MODE 改为 classic，loadUiMode 各回退分支继续统一返回 DEFAULT_UI_MODE（缺失/不可读/非 JSON/非对象/null/非法 mode），注释改为「回退 classic」，loadUiMode 不写文件、不迁移不改写 ui-mode.json；saveUiMode/切换接口不变。②src/main/app-menu.ts:46 改为 actions.uiMode ?? 'classic'。③src/renderer/src/settings.ts:73 初始 currentMode 改为 classic、:83 catch 改为 syncRadios('classic')。④src/main/classic-shell.ts 过期注释（默认启动模式仍为 pixel、默认 pixel 模式下仅记录、默认模式 pixel 下不会被调用）改为默认 classic/按模式说明；AGENTS.md 中「主窗口无条件加载像素办公室（pixel.html）」改为默认经典版、可按界面模式切换像素办公室的准确描述；grep 清理其余「默认 pixel/回退 pixel/无条件加载像素」过期表述。⑤src/main/index.ts 继续以 DEFAULT_UI_MODE/loadUiMode 决定启动模式，无需另加平台分支。实跑定向测试 npx vitest run src/main/ui-mode.test.ts src/main/app-menu.test.ts scripts/ui-mode-defaults.test.mts 必须退出 0、3 文件全过；npm run typecheck 必须退出 0。
+      status: complete
+      command: npx vitest run src/main/ui-mode.test.ts src/main/app-menu.test.ts scripts/ui-mode-defaults.test.mts
+    e2e-default-classic-and-pixel-fixtures:
+      text: 按 design 更新 e2e：①新增（或复用）小 helper 在需要像素模式的用例启动前写 userDataDir/ui-mode.json 为 {"mode":"pixel"}；给所有原先依赖无文件默认进像素页的 e2e 显式种子像素模式：desktop-experience、diagnostics-settings、main-window、setup-settings、pixel-about-update、pixel-chat-live-refresh、pixel-chat-ops、pixel-chat-rich、pixel-font、pixel-hud-skin、pixel-manage-core、pixel-manage-tools、pixel-office、pixel-scene-furniture、pixel-scene-hit-targets、pixel-settings、pixel-sound-engine、pixel-speech-bubbles（含多 userData/重启分支；不要用环境变量或改产品默认来迁就测试）。②e2e/mode-switcher.spec.ts 测试 1 改为「无 ui-mode.json 默认经典页 app://local/index.html，未创建 ui-mode.json；损坏/非法 ui-mode.json 同样回退经典且不改 config.json」，并验证默认经典未配置提示与打开设置入口（可顺带在默认经典下经设置切到像素、ui-mode.json 落盘 pixel、重启保持像素、再切回经典）；测试 2/4 启动前显式写 pixel 文件（保留它们对像素→经典、离线队列、19 键的覆盖），测试 3/5 保持显式 classic。③e2e/smoke.spec.ts 首个默认启动断言改为经典页 app://local/index.html 且不创建 ui-mode.json；其余冒烟若依赖像素页则显式种子像素，同时保留对本地页面安全/CSP 的断言。④更新用例标题/注释里「默认进像素办公室」「无开发期参数时直接加载像素办公室」等过期表述，pixel-office.spec.ts 首个用例标题须保留「无任何开发期参数」字样（如改为「显式像素模式下无任何开发期参数时主窗口加载像素办公室且挂像素 preload」）。改动后先 npm run build 再实跑 xvfb-run -a npx playwright test e2e/mode-switcher.spec.ts e2e/smoke.spec.ts（out/ 由本任务构建，全新 worktree 无现成产物）必须退出 0；全量 e2e 留 regression-evidence 验证。
+      status: complete
+      command: npm run build && xvfb-run -a npx playwright test e2e/mode-switcher.spec.ts e2e/smoke.spec.ts
+    stabilize-schedule-test-wait:
+      text: 回归门暴露一条与本 change 无关的既有测试时序脆弱：src/renderer/pixel/SettingsPanel.test.tsx 用例「日程缺失 sessionId 时不回退 bots[0] 且禁用暂停/删除按钮；canPause=false 时隐藏暂停按钮」用固定 flush(25ms) 等待 SettingsIntegrationsTab 的 useEffect 异步加载 schedules，在默认并发+v8 coverage 下会抢跑报 missing testid schedule-pause-sc-no-sess（单跑通过；本 change 未改该组件/测试）。仅做最小测试稳定化：在该用例内改为有界等待 `schedule-row-sc-no-sess` 出现（如 5ms 轮询、上限 ≤2000ms 的 waitFor/poll 助手），不改生产组件、不改全局 flush、不动其它用例与断言；不得顺带修改产品默认或 e2e。完成标准：npm run test:coverage 必须退出 0（贴 Test Files/Tests 行与退出码）；本任务记录为 scope 外测试稳定性修复，实施评审时单列。
+      status: complete
+      command: npm run test:coverage
+  Testing:
+    unit-default-classic-green:
+      text: 定向单测绿门：npx vitest run src/main/ui-mode.test.ts src/main/app-menu.test.ts scripts/ui-mode-defaults.test.mts 必须退出 0，Test Files 3 passed (3)，Tests 19 passed (19)（或以上，实际以修复后稳定计数为准）；改动前实跑 3 failed/6 failed | 13 passed (19) 见 red-baseline-default-classic。贴 Test Files/Tests 行与退出码。
+      status: complete
+      command: npx vitest run src/main/ui-mode.test.ts src/main/app-menu.test.ts scripts/ui-mode-defaults.test.mts
+    typecheck-and-build:
+      text: 类型检查与构建门：npm run typecheck 必须退出 0；npm run build 必须退出 0（三份 tsconfig 与 electron-vite 构建通过，渲染设置页与主进程/菜单改动不引入类型错误）。贴退出码与构建摘要。
+      status: complete
+      command: npm run typecheck && npm run build
+  Verification:
+    mutation-drill:
+      text: 变异演练（在修复提交上逐项做，改完跑对应测试看红，用 git checkout -- 复原后原样测试须绿并确认 porcelain 0）：m1 把 src/main/ui-mode.ts 的 DEFAULT_UI_MODE 改回 'pixel' → npx vitest run src/main/ui-mode.test.ts src/main/app-menu.test.ts scripts/ui-mode-defaults.test.mts 中 ui-mode 默认/回退断言与结构测试第 1 条变红、退出 1；m2 把 src/main/app-menu.ts 的 actions.uiMode ?? 'classic' 改回 'pixel' → app-menu 默认勾选测试与结构测试第 2 条变红；m3 把 src/renderer/src/settings.ts 的初始 currentMode 或 catch 回退任一处改回 'pixel' → 结构测试第 2 条变红；m4 把 src/main/ui-mode.ts 的 loadUiMode 损坏条支或非法值分支写死返回 'pixel'（绕过 DEFAULT_UI_MODE）→ ui-mode 的损坏/非法回退测试变红；m5 删掉 e2e/pixel-office.spec.ts 启动前的 ui-mode.json 像素种子（或等价 helper 调用）→ 该像素用例在默认经典下失败（xvfb-run -a npx playwright test e2e/pixel-office.spec.ts --grep "无任何开发期参数" 退出 1），复原后同 grep（--grep "无任何开发期参数"）必须 1 passed 且退出 0 确认非零匹配；每项贴改后行、红断言/退出码；复原后定向 vitest 必须退出 0（3 files passed）并确认 porcelain 0。
+      status: complete
+      command: npx vitest run src/main/ui-mode.test.ts src/main/app-menu.test.ts scripts/ui-mode-defaults.test.mts
+    e2e-default-classic:
+      text: 定向 e2e 绿门：用工作树依赖在 Xvfb 下跑 xvfb-run -a npx playwright test e2e/mode-switcher.spec.ts e2e/smoke.spec.ts（或按实际命令）必须退出 0，全部用例通过；覆盖默认经典（无文件/损坏/非法回退 classic、未配置/无效提示）、设置/菜单切换与重启保持、显式 pixel 保留、经典与像素 19 键安全等。贴 playwright 汇总与退出码。
+      status: complete
+      command: xvfb-run -a npx playwright test e2e/mode-switcher.spec.ts e2e/smoke.spec.ts
+    regression-evidence:
+      text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run desktop-default-classic（作为后台任务运行，不要加 --background，不要包外层 xvfb-run；config.yaml 回归命令已含 xvfb-run -a npm run test:e2e）；必须退出 0，原样 JSON passed:true、exitStatus:0、treeChangedDuringRun:false，并贴 vitest 的 Test Files/Tests 与 % Lines 行、e2e passed 数、Android core/diagfix/diagserve/pixel 校验结果与指纹；全量 e2e 含所有更新过的像素模式种子用例。
+      status: complete
+      command: strict-spec-cli evidence-run desktop-default-classic
+    strict-verify:
+      text: strict-spec-cli verify desktop-default-classic，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON 与退出码。
+      status: complete
+      command: (set -o pipefail; strict-spec-cli verify desktop-default-classic | grep -q '"valid":true')

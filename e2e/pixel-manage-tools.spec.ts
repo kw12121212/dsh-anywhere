@@ -13,6 +13,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 const PIXEL_URL = 'app://local/pixel.html'
 
@@ -61,6 +62,7 @@ async function openToolsSession(
   options: { langEnv?: string; readOnly?: boolean; browser?: boolean; browserHolds?: Record<string, unknown> } = {}
 ): Promise<ToolsSession> {
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-manage-tools-e2e-'))
+  seedPixelMode(userDataDir)
   const fake = new FakeDsh()
   await fake.start()
   const team: Record<string, unknown> = {

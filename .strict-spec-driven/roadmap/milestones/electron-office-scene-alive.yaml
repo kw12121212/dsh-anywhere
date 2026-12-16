@@ -65,7 +65,7 @@ risks:
   - 常驻动画时钟与「事件驱动重绘、空闲不耗电」的既有决定相反：electron-office-animation-clock 必须在设计文档 §8 留下新的书面口径，否则后续评审会按原决定判违规
   - HUD 现状不跟随主题：pixel.css 没有主题变量，团队偏好与本机外观都没有作用到页面，与 pixel-office-palette-fixed 不符；electron-office-hud-skin 不补齐就会按既有 MUST 未达判违规
   - 音效引擎现状是每次播放新建 AudioContext 且静音不持久，提醒 kind 到音效的映射只写在 sound.ts 的注释里；重做时要保证单例、隐藏时不发声，并把完整映射表登记进规格或 tech
-status: proposed
+status: complete
 notes:
   - 2026-12-14 需求方在只读分析后拍板：① 聊天面板可以从固定在右侧改为可收起的游戏式对话窗（electron-office-building 落地）；② 需要玩家化身（electron-office-avatar 落地）；③ 重新检索带中文字形的像素字体并入库；④ 元层不做成就、等级、连续打卡，改为整幢大楼的形态（electron-office-building 落地）
   - 本里程碑只动表现层的依据：七种家具瓦片、气泡底板与未读角标美术已入库但从未使用；26 帧角色动画里待机、工作、举手共 8 帧只有 3 个首帧会显示；场景 Canvas 没有任何点击、悬停、滚轮处理，enterFloor 定义后从未被调用；像素页字体是 system-ui 而不是设计决定的等宽字体

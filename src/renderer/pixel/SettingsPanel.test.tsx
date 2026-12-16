@@ -426,7 +426,14 @@ describe('SettingsPanel', () => {
     const root = mount(
       <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="integrations" onClose={() => {}} call={call} />
     )
-    await flush()
+    // 有界等待异步 schedules 加载完成：默认并发 + v8 覆盖率下固定 flush(25ms) 会抢跑。
+    const deadline = Date.now() + 2000
+    while (root.querySelector('[data-testid="schedule-row-sc-no-sess"]') === null) {
+      if (Date.now() >= deadline) {
+        throw new Error('timed out waiting for schedule-row-sc-no-sess')
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
     expect((byId(root, 'schedule-pause-sc-no-sess') as HTMLButtonElement).disabled).toBe(true)
     expect((byId(root, 'schedule-delete-sc-no-sess') as HTMLButtonElement).disabled).toBe(true)
     expect(root.querySelector('[data-testid="schedule-pause-sc-no-pause"]')).toBeNull()

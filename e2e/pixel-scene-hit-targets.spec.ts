@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import type { FakeTeam } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 // 像素场景可点热区（electron-office-scene-hit-targets）：楼层视图与房间内部的画布上方叠着透明、可聚焦的原生按钮热区。
 // 真实 Chromium/Electron 里核对：点房间热区进房、点小人热区开聊天并聚焦它的待处理卡、四类对象热区打开与侧栏按钮相同的面板；
@@ -53,6 +54,7 @@ interface Session {
 /** 启动 Electron（独立临时 userData，按语言设 locale），返回像素页。 */
 async function launchPixel(lang: 'zh' | 'en' = 'zh'): Promise<Session> {
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-hit-ud-'))
+  seedPixelMode(userDataDir)
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== 'ELECTRON_RENDERER_URL') env[key] = value

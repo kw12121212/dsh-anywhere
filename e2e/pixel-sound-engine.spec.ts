@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import type { FakeTeam } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 // 音效引擎（electron-office-sound-engine，规格 pixel-office-sound-engine）：真实 Electron 里把 window.AudioContext 换成计数替身，
 // 核对同一页面只构造一次 AudioContext、脚步 / 进入房间 / 任务完成 / 收到提问或审批 / 发送失败与界面点击 / 悬停各有可区分的音序、
@@ -136,6 +137,7 @@ interface Session {
 async function launchPixel(options: { lang?: 'zh' | 'en'; userDataDir?: string } = {}): Promise<Session> {
   const ownsDir = options.userDataDir === undefined
   const userDataDir = options.userDataDir ?? mkdtempSync(join(tmpdir(), 'dsh-sound-ud-'))
+  seedPixelMode(userDataDir)
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== 'ELECTRON_RENDERER_URL') env[key] = value

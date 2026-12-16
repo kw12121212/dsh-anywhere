@@ -182,6 +182,10 @@ areas:
       title: 像素办公室音效引擎：单例 AudioContext、八类事件与提醒映射、设置页静音音量持久化
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-pixel-sound-engine.yaml
+    electron-pixel-speech-bubbles:
+      title: 像素办公室房间内说话气泡与名字标签：DOM 叠层、文本优先级、可读名称与隐私
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-speech-bubbles.yaml
   release:
     release-new-version:
       title: 发布新版本

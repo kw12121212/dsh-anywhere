@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { seedPixelMode } from './pixel-mode'
 
 // 每个测试使用独立的临时 userData（技术标准 e2e-isolated-user-data），不读写真实配置目录。
 let userDataDir: string
@@ -45,6 +46,7 @@ function readState(): string {
 
 // 与主窗口 spec 相同的启动方式：去掉开发服务器地址，加载 app:// 构建产物。
 async function launch(): Promise<Page> {
+  seedPixelMode(userDataDir)
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && key !== 'ELECTRON_RENDERER_URL') {
