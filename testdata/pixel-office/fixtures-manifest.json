@@ -129,14 +129,17 @@
     },
     {
       "coversRules": [
-        "layout-room-size",
-        "layout-room-order",
-        "layout-row-packing",
-        "layout-row-height",
+        "layout-block-order",
+        "layout-block-street",
+        "layout-block-streets",
         "layout-door",
-        "layout-corridor",
+        "layout-grid-coordinates",
+        "layout-plaza-and-roads",
+        "layout-room-order",
+        "layout-room-size",
         "layout-seat-assignment",
-        "layout-floor-bounds"
+        "layout-town-bounds",
+        "layout-walkable"
       ],
       "files": {
         "live": "testdata/pixel-office/fixtures/simple-packing/live.json",
@@ -187,36 +190,44 @@
       "kind": "rule",
       "knownGaps": [],
       "origin": "source-verified",
-      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记（{[roomId]:[{id,botId,status,startedAt,finishedAt?,resultSeq?}]}）合成；state 与上一场景以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板；上一场景把 session-bot-b 的 waitTicks 预置为 maxWaitTicks 减 1，使单个 tick 就能触发 conflict-sidestep",
+      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记（{[roomId]:[{id,botId,status,startedAt,finishedAt?,resultSeq?}]}）合成；state 与上一场景以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板；上一场景把 session-bot-a 与 session-bot-b 预置在 session-room-1 门内侧相邻的两格 (8,6) 与 (10,6)（下一步同抢门前的 (9,6)），并把 session-bot-b 的 waitTicks 预置为 maxWaitTicks 减 1，使单个 tick 就能触发 conflict-sidestep",
       "tick": 1,
       "versionShape": "DS-Bot 0.4.7（合成变体）"
     },
     {
       "coversRules": [
-        "visiting-delegation",
+        "layout-door",
         "layout-visitor-seats",
-        "pathfinding-cross-floor"
+        "layout-walkable",
+        "pathfinding-astar",
+        "pathfinding-cross-block",
+        "visiting-delegation"
       ],
       "files": {
-        "live": "testdata/pixel-office/fixtures/cross-floor-delegation/live.json",
-        "previousScene": "testdata/pixel-office/fixtures/cross-floor-delegation/previous-scene.json",
-        "state": "testdata/pixel-office/fixtures/cross-floor-delegation/state.json"
+        "live": "testdata/pixel-office/fixtures/cross-block-delegation/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/cross-block-delegation/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/cross-block-delegation/state.json"
       },
-      "id": "rule-cross-floor-delegation",
+      "id": "rule-cross-block-delegation",
       "kind": "rule",
       "knownGaps": [],
       "origin": "source-verified",
-      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记合成；state 以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板并补 sectionId",
+      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记合成；state 以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板并补 sectionId；上一场景三个小人都坐在各自街区的工位上，本场景 session-bot-a 收到指向另一街区 sec-beta 的 session-room-2 的委派，在共享的小镇地图上从当前格沿道路逐 tick 走过去（pathfinding-cross-block：floorId 当 tick 指向目标街区，不跳入口格）",
       "tick": 1,
       "versionShape": "DS-Bot 0.4.7（合成变体）"
     },
     {
       "coversRules": [
-        "layout-row-packing",
-        "layout-row-height",
-        "layout-floor-bounds",
-        "scale-overview-scroll-threshold",
-        "scale-no-pagination"
+        "layout-block-order",
+        "layout-block-street",
+        "layout-block-streets",
+        "layout-door",
+        "layout-plaza-and-roads",
+        "layout-room-order",
+        "layout-room-size",
+        "layout-town-bounds",
+        "scale-no-pagination",
+        "scale-overview-scroll-threshold"
       ],
       "files": {
         "live": "testdata/pixel-office/fixtures/over-12-rooms/live.json",
@@ -226,7 +237,7 @@
       "kind": "rule",
       "knownGaps": [],
       "origin": "synthetic",
-      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；13 间房覆盖 rowWidth 换行与超过 overviewScrollThreshold 的规模分支",
+      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；13 间房覆盖同一条街道 12 栋（按 roomId 码点序槽位偶数在北侧、奇数在南侧，每侧 6 栋）、第 13 栋落到第二条街道（街区左侧支路列从主路行铺到第二条街道行）的分支，以及超过 overviewScrollThreshold 的规模分支",
       "tick": 0,
       "versionShape": "DS-Bot 0.3.10（合成变体）"
     },

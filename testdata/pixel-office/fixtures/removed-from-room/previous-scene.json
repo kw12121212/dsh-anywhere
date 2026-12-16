@@ -3,7 +3,7 @@
     {
       "botId": "session-bot-a",
       "cell": {
-        "x": 3,
+        "x": 8,
         "y": 2
       },
       "currentRoomId": "session-room-1",
@@ -24,8 +24,8 @@
     {
       "botId": "session-bot-b",
       "cell": {
-        "x": 13,
-        "y": 2
+        "x": 10,
+        "y": 11
       },
       "currentRoomId": "session-room-2",
       "doneSeen": {},

@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { type Atlas, readImageIndices, resolveRgba, tileImage } from './atlas'
-import { encodeLayout, isWalkable, openAreaSeat, type FloorLayout, type Rect, type RoomBox } from './layout'
+import { CELL_VOID, encodeLayout, isWalkable, openAreaSeat, type FloorLayout, type Rect, type RoomBox } from './layout'
 import { buildScene, parsePreviousScene, type Scene } from './scene'
 import { envelopeValue, fixturePath, loadAtlas, loadSceneSpec } from './testkit'
 import { blitRect, chooseScale, createBuffer } from '../../renderer/pixel/blit'
@@ -80,14 +80,18 @@ describe('draw-floor > 用真实图集画楼层', () => {
   const spec = loadSceneSpec()
   const scene = buildScene(spec, atlas, envelopeValue(fixturePath('simple-packing', 'state')), envelopeValue(fixturePath('simple-packing', 'live')), null, 0)
 
-  it('画面不是空的：墙、地板与走廊瓦片都画进了缓冲', () => {
+  it('画面不是空的：外墙、内部、门、道路与广场瓦片都画进了缓冲，小镇范围外保持底色', () => {
     const layout = scene.layouts.get('sec-alpha') ?? [...scene.layouts.values()][0]
     const floorId = layout.floorId
     const cell = 16
     const buf = drawFloor({ scene, floorId, atlas, view: { width: layout.width * cell, height: layout.height * cell, scrollX: 0, scrollY: 0, scale: 1 }, background: CLEAR })
-    // 缓冲里不全是底色：瓦片层确实画上了
+    // 小镇地图（simple-packing：广场 5×6、两栋 7×8 的建筑、主路行 8 格共 150 格）上每个非范围外的格都画满 16×16，
+    // 范围外的 71 格保持底色；小人、状态图标与家具都叠在已画的格里，不改变非底色像素数。
     const drawn = countNonBackground(buf, CLEAR)
-    expect(drawn).toBeGreaterThan(buf.width * buf.height * 0.8)
+    const paintedCells = layout.cells.reduce((total, kind) => total + (kind === CELL_VOID ? 0 : 1), 0)
+    expect(paintedCells).toBe(150)
+    expect(layout.width * layout.height).toBe(221)
+    expect(drawn).toBe(paintedCells * cell * cell)
     // 墙、地板、走廊各自取到的瓦片颜色在画面里存在（不是整片单色）
     const colors = new Set<string>()
     for (let i = 0; i < buf.data.length; i += 4) {
@@ -179,9 +183,9 @@ describe('draw-floor > 动画时钟：按动画相位取帧与格间位移（ele
     expect(diff(draw({ animPhase: 1, reducedMotion: true }), quiet1)).toBe(0)
   })
 
-  /** 跨层委派夹具在带上一场景时 Bot 逐格走：取一个走动中、上一拍格与当前格不同的小人。 */
+  /** 跨街区委派夹具在带上一场景时 Bot 沿道路逐格走：取一个走动中、上一拍格与当前格不同的小人。 */
   function walkingScene() {
-    const fixture = 'cross-floor-delegation'
+    const fixture = 'cross-block-delegation'
     const previous = parsePreviousScene(JSON.parse(readFileSync(fixturePath(fixture, 'previous-scene'), 'utf8')))
     const state = envelopeValue(fixturePath(fixture, 'state'))
     const live = envelopeValue(fixturePath(fixture, 'live'))

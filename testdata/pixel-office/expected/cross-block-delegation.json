@@ -1,15 +1,18 @@
 {
   "coversRules": [
-    "visiting-delegation",
+    "layout-door",
     "layout-visitor-seats",
-    "pathfinding-cross-floor"
+    "layout-walkable",
+    "pathfinding-astar",
+    "pathfinding-cross-block",
+    "visiting-delegation"
   ],
-  "derivation": "由 electron-office-walk TS 参考实现冻结：session-bot-a 收到跨层委派去往 sec-beta 的 session-room-2，按 pathfinding-cross-floor 同 tick 切入 sec-beta 入口格 (0,0)，moving 为真。",
-  "id": "cross-floor-delegation",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：session-bot-a 住在 sec-alpha 的 session-room-1（北侧建筑，工位 (8,2)），收到指向另一街区 sec-beta 的 session-room-2 的委派，目标访客位是该建筑内部最上一行的 (15,1)。按 pathfinding-cross-block 不跳入口格：在共享的小镇地图上从 (8,2) 寻路，第一 tick 只向右走到相邻格 (9,2)（之后经底墙门格 (9,7) 下到主路行 y 等于 8、沿主路向右到 x 等于 17、再经门格 (17,7) 进入建筑），floorId 在开始走动的本 tick 即为 sec-beta，moving 为真、状态为 working；session-bot-b 与 session-bot-c 留在 session-room-2 的工位 (16,2) 与 (18,2)。",
+  "id": "cross-block-delegation",
   "inputs": [
-    "testdata/pixel-office/fixtures/cross-floor-delegation/live.json",
-    "testdata/pixel-office/fixtures/cross-floor-delegation/previous-scene.json",
-    "testdata/pixel-office/fixtures/cross-floor-delegation/state.json"
+    "testdata/pixel-office/fixtures/cross-block-delegation/live.json",
+    "testdata/pixel-office/fixtures/cross-block-delegation/previous-scene.json",
+    "testdata/pixel-office/fixtures/cross-block-delegation/state.json"
   ],
   "result": {
     "agents": [],
@@ -17,12 +20,12 @@
       {
         "botId": "session-bot-a",
         "cell": {
-          "x": 0,
-          "y": 0
+          "x": 9,
+          "y": 2
         },
         "currentRoomId": "session-room-2",
         "doneSeen": {},
-        "facing": "down",
+        "facing": "right",
         "floorId": "sec-beta",
         "homeRoomId": "session-room-1",
         "memberRoomIds": [
@@ -32,7 +35,7 @@
         "speaking": false,
         "status": "working",
         "targetCell": {
-          "x": 2,
+          "x": 15,
           "y": 1
         },
         "waitTicks": 0
@@ -40,7 +43,7 @@
       {
         "botId": "session-bot-b",
         "cell": {
-          "x": 3,
+          "x": 16,
           "y": 2
         },
         "currentRoomId": "session-room-2",
@@ -55,7 +58,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 3,
+          "x": 16,
           "y": 2
         },
         "waitTicks": 0
@@ -63,7 +66,7 @@
       {
         "botId": "session-bot-c",
         "cell": {
-          "x": 5,
+          "x": 18,
           "y": 2
         },
         "currentRoomId": "session-room-2",
@@ -78,7 +81,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 5,
+          "x": 18,
           "y": 2
         },
         "waitTicks": 0

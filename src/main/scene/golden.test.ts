@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { encodeLayout, layoutTown, readLayoutRules } from './layout'
 import { buildSceneModel } from './model'
 import { buildScene, encodeScene, parsePreviousScene } from './scene'
-import { codepointCompare, parseSceneSpec } from './spec'
+import { codepointCompare, parseSceneSpec, SceneSpecError, type SceneSpec } from './spec'
 import { envelopeValue, fixturePath, loadAtlas, loadExpected, loadSceneSpec, manifestEntry, repoRoot } from './testkit'
 
 const spec = loadSceneSpec()
@@ -71,7 +71,7 @@ describe('golden：家的判定（model-home-resolution）', () => {
   })
 })
 
-describe('golden：简单装箱（layout 分区）', () => {
+describe('golden：小镇布局（layout 分区，simple-packing 夹具）', () => {
   const expected = loadExpected('simple-packing')
   const { state, live } = inputs('simple-packing')
   const scene = buildScene(spec, atlas, state, live, null, 0)
@@ -125,11 +125,36 @@ describe('golden：简单装箱（layout 分区）', () => {
   })
 })
 
-describe('golden：完整冻结场景快照集（electron-office-walk）', () => {
+type SpecCopy = { partitions: { layout: { rules: { id: string; params: Record<string, unknown> }[] } } }
+
+/** 改一份规格副本里的一个布局参数，再按副本重新解析；用来证明快照确实读自规格。 */
+function specWithLayoutParam(ruleId: string, param: string, value: unknown): SceneSpec {
+  const copy = JSON.parse(readFileSync(`${repoRoot}testdata/pixel-office/scene-spec.json`, 'utf8')) as SpecCopy
+  const rule = copy.partitions.layout.rules.find((item) => item.id === ruleId)
+  if (rule === undefined) throw new Error(`场景规格里没有规则 ${ruleId}`)
+  rule.params[param] = value
+  return parseSceneSpec(JSON.stringify(copy))
+}
+
+function frozenScene(id: string, specOverride: SceneSpec = spec) {
+  const entry = manifestEntry(`rule-${id}`)
+  const state = envelopeValue(entry.files.state!)
+  const live = entry.files.live ? envelopeValue(entry.files.live) : null
+  const prev = entry.files.previousScene ? parsePreviousScene(JSON.parse(readFileSync(`${repoRoot}${entry.files.previousScene}`, 'utf8'))) : null
+  return buildScene(specOverride, atlas, state, live, prev, entry.tick)
+}
+
+describe('golden：完整冻结场景快照集（electron-office-walk 冻结，pixel-town-scene-spec 按小镇布局重冻）', () => {
+  // 每份快照由参考实现 buildScene + encodeScene 产出（键按码点升序，比较前规范化）：
+  // - removed-from-room：被移出群的小人从南侧建筑工位沿路走回家的第一 tick；
+  // - same-cell-conflict：两个委派去同一栋建筑的小人下一格相同，后结算者单个 tick 内触发错位；
+  // - cross-block-delegation：跨街区委派的第一 tick，只走到相邻格、floorId 指向目标街区，不跳入口格；
+  // - over-12-rooms：13 栋建筑覆盖同一条街道 12 栋与第二条街道、支路；
+  // - main-bot-outfit / degrade-missing-fields / agent-sprite：外观派生、降级与 Agent 小人，坐标随小镇布局重冻。
   const frozenFixtures = [
     { id: 'removed-from-room', manifestId: 'rule-removed-from-room' },
     { id: 'same-cell-conflict', manifestId: 'rule-same-cell-conflict' },
-    { id: 'cross-floor-delegation', manifestId: 'rule-cross-floor-delegation' },
+    { id: 'cross-block-delegation', manifestId: 'rule-cross-block-delegation' },
     { id: 'over-12-rooms', manifestId: 'rule-over-12-rooms' },
     { id: 'main-bot-outfit', manifestId: 'rule-main-bot-outfit' },
     { id: 'degrade-missing-fields', manifestId: 'rule-degrade-missing-fields' },
@@ -138,15 +163,39 @@ describe('golden：完整冻结场景快照集（electron-office-walk）', () =>
 
   for (const { id, manifestId } of frozenFixtures) {
     it(`${id} 输出与冻结快照 expected/${id}.json 规范化后逐项一致`, () => {
-      const entry = manifestEntry(manifestId)
       const expected = loadExpected(id)
-      const state = envelopeValue(entry.files.state!)
-      const live = entry.files.live ? envelopeValue(entry.files.live) : null
-      const prev = entry.files.previousScene
-        ? parsePreviousScene(JSON.parse(readFileSync(`${repoRoot}${entry.files.previousScene}`, 'utf8')))
-        : null
-      const scene = buildScene(spec, atlas, state, live, prev, entry.tick)
+      // manifestEntry 在来源清单里查不到 manifestId 时直接抛错：每份快照的输入都已登记。
+      const scene = frozenScene(id)
       expect(normalize(encodeScene(scene))).toEqual(normalize(expected.result))
     })
   }
+
+  type FrozenBot = { botId: string; cell: { x: number; y: number } | null }
+
+  it('敏感性：街间隔行数 layout-block-streets.streetGapRows 由 1 改 0 后第二条街道上移一行，只有第 13 栋里的小人离开冻结格', () => {
+    const frozen = normalize(loadExpected('over-12-rooms').result) as { bots: FrozenBot[] }
+    const changed = normalize(encodeScene(frozenScene('over-12-rooms', specWithLayoutParam('layout-block-streets', 'streetGapRows', 0)))) as { bots: FrozenBot[] }
+    expect(changed).not.toEqual(frozen)
+    const moved = changed.bots.filter((bot, index) => JSON.stringify(bot.cell) !== JSON.stringify(frozen.bots[index]!.cell)).map((bot) => bot.botId)
+    expect(moved).toEqual(['session-bot-13'])
+    const frozenBot = frozen.bots.find((bot) => bot.botId === 'session-bot-13')!.cell!
+    const changedBot = changed.bots.find((bot) => bot.botId === 'session-bot-13')!.cell!
+    expect(changedBot).toEqual({ x: frozenBot.x, y: frozenBot.y - 1 })
+  })
+
+  it('敏感性：同侧建筑间隔 layout-block-street.gapWidth 由 1 改 2 后下一个街区整体右移，跨街区快照不再相等', () => {
+    const frozen = normalize(loadExpected('cross-block-delegation').result)
+    const changed = normalize(encodeScene(frozenScene('cross-block-delegation', specWithLayoutParam('layout-block-street', 'gapWidth', 2)))) as { bots: FrozenBot[] }
+    expect(changed).not.toEqual(frozen)
+    // sec-alpha 只有 x 等于 6 的一栋建筑，间距不影响它；sec-beta 的建筑从 x 等于 14 右移到 15。
+    const cellOf = (bots: FrozenBot[], botId: string): string => JSON.stringify(bots.find((bot) => bot.botId === botId)!.cell)
+    expect(cellOf(changed.bots, 'session-bot-a')).toBe(cellOf((frozen as { bots: FrozenBot[] }).bots, 'session-bot-a'))
+    const beta = changed.bots.find((bot) => bot.botId === 'session-bot-b')!.cell!
+    const frozenBeta = (frozen as { bots: FrozenBot[] }).bots.find((bot) => bot.botId === 'session-bot-b')!.cell!
+    expect(beta).toEqual({ x: frozenBeta.x + 1, y: frozenBeta.y })
+  })
+
+  it('敏感性：门朝向 layout-door.wall 改成实现不支持的取值时读布局规则即抛错，不静默沿用旧朝向', () => {
+    expect(() => readLayoutRules(specWithLayoutParam('layout-door', 'wall', 'bottom-only'))).toThrow(SceneSpecError)
+  })
 })

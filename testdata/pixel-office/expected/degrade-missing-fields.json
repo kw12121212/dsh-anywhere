@@ -5,7 +5,7 @@
     "degrade-missing-field",
     "degrade-member-fallback"
   ],
-  "derivation": "由 electron-office-walk TS 参考实现冻结：缺失 sections/mainBotIds/name/color/live 子字段时的降级首帧场景快照。",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：缺失 sections/mainBotIds/name/color/live 子字段时的降级首帧场景快照；唯一房间归入首个街区（未归组房间组成的街区），小人在工位 (8,2) 与 (10,2)。",
   "id": "degrade-missing-fields",
   "inputs": [
     "testdata/pixel-office/fixtures/degrade-missing-fields/live.json",
@@ -17,7 +17,7 @@
       {
         "botId": "session-bot-a",
         "cell": {
-          "x": 3,
+          "x": 8,
           "y": 2
         },
         "currentRoomId": "session-room-1",
@@ -32,7 +32,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 3,
+          "x": 8,
           "y": 2
         },
         "waitTicks": 0
@@ -40,7 +40,7 @@
       {
         "botId": "session-bot-b",
         "cell": {
-          "x": 5,
+          "x": 10,
           "y": 2
         },
         "currentRoomId": "session-room-1",
@@ -55,7 +55,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 5,
+          "x": 10,
           "y": 2
         },
         "waitTicks": 0

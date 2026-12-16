@@ -10,7 +10,7 @@
     "states-agent",
     "states-scene-agent-shape"
   ],
-  "derivation": "由 electron-office-walk TS 参考实现冻结：3 个开放区 Bot 加 1 个工作中 DSH Agent 的首帧场景快照，覆盖 layout-agent-seat、model-agent-sprite 与 states-agent。",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：3 个开放区 Bot 加 1 个工作中 DSH Agent 的首帧场景快照，覆盖 layout-agent-seat、model-agent-sprite 与 states-agent；小镇里只有镇中心广场（5 列 11 行），没有建筑与道路。",
   "id": "agent-sprite",
   "inputs": [
     "testdata/pixel-office/fixtures/agent-sprite/live.json",

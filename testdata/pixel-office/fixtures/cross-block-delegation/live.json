@@ -3,7 +3,7 @@
   "value": {
     "activity": {},
     "learning": {},
-    "liveKey": "pixel-office-cross-floor-delegation:4",
+    "liveKey": "pixel-office-cross-block-delegation:4",
     "revision": 4,
     "unchanged": false,
     "work": {
@@ -16,7 +16,7 @@
         "session-room-2": [
           {
             "botId": "session-bot-a",
-            "id": "delegation-cross-floor",
+            "id": "delegation-cross-block",
             "startedAt": 300,
             "status": "running"
           }

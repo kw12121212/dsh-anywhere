@@ -3,7 +3,7 @@
     "model-main-bot",
     "model-appearance-from-atlas"
   ],
-  "derivation": "由 electron-office-walk TS 参考实现冻结：双主 Bot 场景首帧快照，覆盖 state.mainBotIds 命中与外观派生。",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：双主 Bot 场景首帧快照，覆盖 state.mainBotIds 命中与外观派生；小人落在各自建筑（sec-alpha 北侧）的工位上。",
   "id": "main-bot-outfit",
   "inputs": [
     "testdata/pixel-office/fixtures/main-bot-outfit/live.json",
@@ -15,7 +15,7 @@
       {
         "botId": "session-bot-main-1",
         "cell": {
-          "x": 3,
+          "x": 8,
           "y": 2
         },
         "currentRoomId": "session-room-1",
@@ -30,7 +30,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 3,
+          "x": 8,
           "y": 2
         },
         "waitTicks": 0
@@ -38,7 +38,7 @@
       {
         "botId": "session-bot-main-2",
         "cell": {
-          "x": 5,
+          "x": 10,
           "y": 2
         },
         "currentRoomId": "session-room-1",
@@ -53,7 +53,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 5,
+          "x": 10,
           "y": 2
         },
         "waitTicks": 0
@@ -61,7 +61,7 @@
       {
         "botId": "session-bot-plain",
         "cell": {
-          "x": 3,
+          "x": 8,
           "y": 7
         },
         "currentRoomId": "session-room-1",
@@ -76,7 +76,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 3,
+          "x": 8,
           "y": 7
         },
         "waitTicks": 0
