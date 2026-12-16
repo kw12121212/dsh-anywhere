@@ -48,7 +48,7 @@ sections:
            - e2e/pixel-scene-furniture.spec.ts「家具 ①」的写死 CELL_PX=48、3 倍与「两间房同排」假设按小镇布局实际倍数与上下两栋建筑动态折算（CELL_PX 按当前缩放/布局算、家具组数与阈值按实测布局与瓦片色块推导），保留「房间与楼层视图出现家具瓦片色、有人坐着时桌椅完整露出、家具纯装饰无子元素与无家具文案」的验收意图；不改该文件其它用例。
            - 这两份既有 e2e 的修改与新增 e2e/pixel-town-scene-spec.spec.ts、必要时的 e2e/fake-dsh.ts 一并暂存提交；t5 白名单已放行这两份文件。
         实跑证据（2026-12-16 修订号改 13 后在当前 a3499eb 上）：本命令退出 1，先输出 S4_DOCS_TOWN，随后红于 e2e「镜头 ①」垂直占比断言（其余子句与 29/30 条 e2e 过）；命令 982 字节、sha16 c2be1750dcde0202、零分号、bash -n 0。修后输出 S4_DOCS_TOWN、S4_E2E_FILE、S4_TYPECHECK_EXIT=0、S4_BUILD_EXIT=0、S4_E2E_PASS。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-scene-spec && mkdir -p /tmp/dnr-town && grep -qF '小镇' docs/pixel-office-design.md && grep -qF '街区' docs/pixel-office-design.md && grep -qE '^\| 修订 13 \|.*pixel-town-scene-spec' docs/pixel-office-design.md && echo S4_DOCS_TOWN && test -f e2e/pixel-town-scene-spec.spec.ts && test "$(grep -cE '^[[:space:]]+test\(' e2e/pixel-town-scene-spec.spec.ts)" -ge 1 && echo S4_E2E_FILE && npm run typecheck > /tmp/dnr-town/t4-typecheck.log 2>&1 && echo S4_TYPECHECK_EXIT=0 && npm run build > /tmp/dnr-town/t4-build.log 2>&1 && echo S4_BUILD_EXIT=0 && xvfb-run -a npx playwright test e2e/pixel-office.spec.ts e2e/pixel-scene-hit-targets.spec.ts e2e/pixel-speech-bubbles.spec.ts e2e/pixel-town-scene-spec.spec.ts > /tmp/dnr-town/t4-e2e.log 2>&1 && grep -qE '^ +[1-9][0-9]* passed' /tmp/dnr-town/t4-e2e.log && test "$(grep -cE '^ +[0-9]+ (failed|flaky)' /tmp/dnr-town/t4-e2e.log)" = 0 && echo S4_E2E_PASS
   Verification:
     final-regression-and-gates:
