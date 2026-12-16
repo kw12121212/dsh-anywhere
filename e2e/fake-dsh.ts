@@ -78,6 +78,8 @@ export class FakeDsh {
   ]
   private memoryAskFail = false
   private memoryPinNoMatchOnce = false
+  // 发送失败开关（electron-office-sound-engine e2e 用）：默认 false，既有用例的 send 应答形态不变。
+  private sendFail = false
   private providerModelsSaveMode: 'ok' | 'unknown' | 'refused' = 'ok'
   private schedulesList: { id: string; sessionId: string; title: string; prompt: string; paused: boolean; canPause?: boolean }[] = [
     { id: 'sc-1', sessionId: 'sess-1', title: 'Daily Digest', prompt: 'Summarize', paused: false, canPause: true }
@@ -92,6 +94,10 @@ export class FakeDsh {
 
   setMemoryAskFail(fail: boolean): void {
     this.memoryAskFail = fail
+  }
+
+  setSendFail(fail: boolean): void {
+    this.sendFail = fail
   }
 
   setMemoryPinNoMatchOnce(enable: boolean): void {
@@ -424,6 +430,7 @@ export class FakeDsh {
       return { ok: true, value: { id: 'file-staged-1' } }
     }
     if (endpoint === 'send') {
+      if (this.sendFail) return { ok: false, error: { code: 'bot/unavailable', message: 'Send failed (fake switch)', details: {} } }
       const p = (payload ?? {}) as { sessionId?: unknown; roomId?: unknown }
       if (typeof p.sessionId !== 'string' || p.sessionId.length === 0 || p.roomId !== undefined) {
         return { ok: false, error: { code: 'bot/invalid', message: 'Nothing to send', details: {} } }
