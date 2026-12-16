@@ -31,6 +31,8 @@ import {
   resolveDimensions,
   upscaleRgba,
   validate,
+  type Manifest,
+  type ManifestImage,
   type PrototypeSample,
 } from './pixel-prototype.mts'
 
@@ -130,6 +132,71 @@ function covers(sample: PrototypeSample, rect: { x: number; y: number; width: nu
   })
 }
 
+type TileDefinition = { id: string; rows: string[] }
+
+type SeasonEdge = { grassMain: string; grassReference: boolean; leavesDefinition: string; leavesAtlas: string }
+
+/** 字符地图里出现最多的字符（并列时取码点序在前的），即瓦片的底色/主色。 */
+function dominantChar(map: string): string {
+  const counts = new Map<string, number>()
+  for (const ch of map) counts.set(ch, (counts.get(ch) ?? 0) + 1)
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]![0]
+}
+
+function cornerChars(rows: string[]): string[] {
+  const first = rows[0]!
+  const last = rows[rows.length - 1]!
+  return [first[0]!, first[first.length - 1]!, last[0]!, last[last.length - 1]!]
+}
+
+function tileImage(manifest: Manifest, id: string): ManifestImage {
+  const tile = manifest.tiles.find((entry) => entry.id === id)
+  const image = tile === undefined ? undefined : manifest.images[tile.image]
+  if (image === undefined) throw new Error(`帧清单里没有瓦片 ${id}`)
+  return image
+}
+
+/** 图集里一张瓦片图像的四角与底色，以调色板索引表示。 */
+function atlasEdgeIndices(bitmap: Uint8Array, canvasWidth: number, image: ManifestImage): { corners: number[]; ground: number } {
+  const at = (x: number, y: number): number => bitmap[(image.y + y) * canvasWidth + (image.x + x)]!
+  const right = image.width - 1
+  const bottom = image.height - 1
+  const corners = [[0, 0], [right, 0], [0, bottom], [right, bottom]].map(([x, y]) => at(x!, y!))
+  const counts = new Map<number, number>()
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) counts.set(at(x, y), (counts.get(at(x, y)) ?? 0) + 1)
+  }
+  const ground = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0]
+  return { corners, ground }
+}
+
+/**
+ * seasonLeavesEdgeMatchesGrass：某一季树冠瓦片的底色与四角必须等于同季草地瓦片的主色与四角，
+ * 否则树周围会露出一圈与草地不同色的方框。分两层核对，任何一层不符都红：
+ * - 定义层：assets/pixel/tiles.json 的字符地图，底色取出现最多的字符；
+ * - 图集层：生成产物 frames.json + atlas.bin 里的调色板索引，改了定义却没重新 --write 同样会红。
+ * 草地自身的主色、四角在定义与图集里必须一致，否则参照不成立（grassReference）。
+ */
+function seasonLeavesEdgeMatchesGrass(season: string, manifest: Manifest, bitmap: Uint8Array): SeasonEdge {
+  const definitions = JSON.parse(readFileSync(join(repoRoot, 'assets', 'pixel', 'tiles.json'), 'utf8')) as { tiles: TileDefinition[] }
+  const grass = definitions.tiles.find((tile) => tile.id === `town-grass-${season}`)?.rows
+  const leaves = definitions.tiles.find((tile) => tile.id === `town-leaves-${season}`)?.rows
+  if (grass === undefined || leaves === undefined) throw new Error(`tiles.json 缺少 ${season} 的草地或树冠瓦片`)
+  const paletteChar = (index: number): string => manifest.palette.find((entry) => entry.index === index)?.char ?? `?${index}`
+  const grassAtlas = atlasEdgeIndices(bitmap, manifest.canvas.width, tileImage(manifest, `town-grass-${season}`))
+  const leavesAtlas = atlasEdgeIndices(bitmap, manifest.canvas.width, tileImage(manifest, `town-leaves-${season}`))
+  const grassMain = dominantChar(grass.join(''))
+  // 四角不全等于底色时返回一段描述，保证不会碰巧等于草地主色。
+  const edge = (main: string, corners: string[]): string => (corners.every((ch) => ch === main) ? main : `底色 ${main} 四角 ${corners.join('')}`)
+  return {
+    grassMain,
+    grassReference:
+      cornerChars(grass).every((ch) => ch === grassMain) && grassAtlas.corners.every((index) => paletteChar(index) === grassMain) && paletteChar(grassAtlas.ground) === grassMain,
+    leavesDefinition: edge(dominantChar(leaves.join('')), cornerChars(leaves)),
+    leavesAtlas: edge(paletteChar(leavesAtlas.ground), leavesAtlas.corners.map(paletteChar)),
+  }
+}
+
 describe('小镇效果图样例（pixel-town-mockup-review）', () => {
   const manifest = loadManifest(repoRoot)
   const bitmap = loadBitmap(repoRoot)
@@ -210,12 +277,21 @@ describe('小镇效果图样例（pixel-town-mockup-review）', () => {
         }
       }
       // 建筑格用到的字符不得同时是某个季节草地/树冠的键：树冠键与建筑键冲突时房子会被画成树。
-      for (const [dx, dy] of [[3, 2], [4, 2], [5, 2], [6, 2], [3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [4, 4], [5, 4], [6, 4]]) {
-        expect(seasonalTiles.has(tileOf(c0 + dx, r0 + dy)), `建筑格 (${c0 + dx},${r0 + dy}) 不得是季节草地/树冠`).toBe(false)
-      }
+       for (const [dx, dy] of [[3, 2], [4, 2], [5, 2], [6, 2], [3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [4, 4], [5, 4], [6, 4]]) {
+         expect(seasonalTiles.has(tileOf(c0 + dx, r0 + dy)), `建筑格 (${c0 + dx},${r0 + dy}) 不得是季节草地/树冠`).toBe(false)
+       }
+     }
+   })
+ 
+  it('seasonLeavesEdgeMatchesGrass：四季树冠瓦片的底色与四角等于同季草地瓦片的主色与四角（定义与生成图集两层核对）', () => {
+    for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+      const edge = seasonLeavesEdgeMatchesGrass(season, manifest, bitmap)
+      expect(edge.grassReference, `${season} 草地主色与四角在定义与图集里一致`).toBe(true)
+      expect(edge.leavesDefinition, `${season} 树冠定义：底色/四角应为草地主色 ${edge.grassMain}`).toBe(edge.grassMain)
+      expect(edge.leavesAtlas, `${season} 树冠图集：底色/四角应为草地主色 ${edge.grassMain}`).toBe(edge.grassMain)
     }
   })
-
+  
   it('对话框展开与收起是同一间建筑：展开盖住第三排工位、门与立式白板，收起后全部露出', () => {
     const open = loadSample('building-dialog-open-sample.json')
     const closed = loadSample('building-dialog-closed-sample.json')
