@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: desktop-default-classic
+approach:
+  - 把桌面端 Electron 的默认界面模式统一改为 classic 并清理所有隐含默认点：src/main/ui-mode.ts 的 DEFAULT_UI_MODE 改为 classic，loadUiMode 的文件缺失/不可读/非 JSON/非法字段回退统一走 DEFAULT_UI_MODE（classic），不写默认文件、不做旧用户迁移；src/main/app-menu.ts 未传 uiMode 时回退 classic；src/renderer/src/settings.ts 初始 currentMode 与 getUiMode 读取失败 catch 回退 classic；src/main/index.ts 经 DEFAULT_UI_MODE/loadUiMode 自动采用 classic，显式 pixel 文件仍进像素办公室。同步更新过期注释/文档（classic-shell.ts、AGENTS.md），更新主规范 main-window / pixel-office / first-run-setup 的 delta-spec 与场景 electron-dual-mode-switch 的 delta-scene；单测与结构断言先改成经典默认红基线，e2e 中依赖像素页的用例显式写 ui-mode.json 像素（不再依赖默认），默认行为由 mode-switcher/smoke 断言经典；变异演练、定向 e2e、完整回归与 verify 验收。
+decisions:
+  default-ui-mode-classic:
+    decision: 'src/main/ui-mode.ts：`DEFAULT_UI_MODE: UiMode = ''classic''`；loadUiMode 的文件不可读、非 JSON、非对象/null、mode 非像素/经典枚举值均返回 DEFAULT_UI_MODE（classic）。saveUiMode 与切换接口不变；loadUiMode 不创建也不改写 ui-mode.json。'
+    rationale: 老板要求「desktop 所有版本默认为经典版，设置里仍然可以切换」；默认值是全部回退路径的单一来源，改常量即可同时覆盖文件缺失与损坏/非法回退，且保持显式 pixel/classic 文件优先。
+  implicit-defaults-aligned:
+    decision: '同步所有隐含默认点：`src/main/app-menu.ts` 的 `actions.uiMode ?? ''classic''`；`src/renderer/src/settings.ts` 的初始 `let currentMode: UiMode = ''classic''` 与 `.catch(() => syncRadios(''classic''))`；`src/main/index.ts` 继续以 `DEFAULT_UI_MODE` 初始化 `currentUiMode` 并由 `loadUiMode` 赋值；更新 `src/main/ui-mode.ts`、`src/main/classic-shell.ts` 中「回退/默认 pixel」注释与 `AGENTS.md` 的「主窗口无条件加载像素办公室」表述。'
+    rationale: 只改常量会让菜单未传 uiMode 或设置页读取失败时仍回退 pixel，与启动默认不一致；同步清理隐含点并更新文档，确保三平台同一入口与界面文案一致。
+  no-forced-migration:
+    decision: 不改写旧用户 userData：loadUiMode 不创建 ui-mode.json、不迁移不补写；旧版仅在用户显式切换模式时调用 saveUiMode 写文件，因此从未选过模式的旧用户升级后无文件，会采用新默认 classic；已显式持久化 pixel 的用户文件原样保留，启动仍进像素办公室；显式 classic 仍是 classic。
+    rationale: 只改默认不改用户显式选择：没有文件不等于用户选过像素，制造一份 pixel 文件等于替用户做选择且会阻止新默认对老安装生效；显式 pixel 文件是用户选择，保持不动。取舍与影响在 proposal/risks 明示。
+  specs-and-scene-updated:
+    decision: delta-spec 修改 4 个主规范文件共 5 条需求：main-window/start-harness-when-configured（默认 classic，场景 classic-main-default、classic-main-persisted、pixel-main-persisted）、pixel-office/pixel-office-entry-toggle（Electron 默认 classic 并补 explicit-pixel-choice-preserved 场景）、pixel-office/pixel-office-first-run-and-legacy-import（入口为默认 classic 且无需开发期参数，场景按 classic 启动与旧配置导入）、first-run-setup/setup-when-unconfigured 与 setup-when-config-invalid（未配置/配置无效提示按默认经典界面）；delta-scene 修改 electron-dual-mode-switch 的 default-pixel-start、switch-to-classic-via-menu-or-settings 与 fallback-to-pixel 三步文案（步 id 作为稳定地址保留，action 改述默认经典与双向切换及回退经典）。
+    rationale: 默认模式是主规范与场景的 MUST 表述，必须随行为更新并保持完整场景集合；显式保留 pixel、旧配置导入、首启提示等相邻条款同步对齐，避免规范与实现漂移。
+  e2e-explicit-pixel-fixtures:
+    decision: '默认改为 classic 后，所有断言像素办公室页/像素 preload/像素壳功能且原先依赖无 ui-mode.json 启动的 e2e 用例必须在启动前显式写入 userDataDir/ui-mode.json `{ "mode": "pixel" }`（可在 e2e 增加小 helper），覆盖 at least：desktop-experience、diagnostics-settings、main-window、setup-settings、pixel-about-update、pixel-chat-live-refresh、pixel-chat-ops、pixel-chat-rich、pixel-font、pixel-hud-skin、pixel-manage-core、pixel-manage-tools、pixel-office、pixel-scene-furniture、pixel-scene-hit-targets、pixel-settings、pixel-sound-engine、pixel-speech-bubbles；e2e/mode-switcher.spec.ts 测试 1 改为断言无 ui-mode.json/损坏/非法→经典页（app://local/index.html，且未创建文件、config 不变），补默认经典未配置提示与从默认经典经设置切到像素/重启保持/切回经典，测试 2/4 需要在启动前显式写 pixel 文件；e2e/smoke.spec.ts 首个默认启动断言改为经典页（app://local/index.html），其余依赖像素页的冒烟断言按需显式种子。'
+    rationale: 只改产品默认不应靠旧 e2e 顺手全部改成经典（那会失去对像素办公室的覆盖）；显式写像素模式让每个用例声明自己的前置条件，默认行为由专门用例覆盖，二者都得到验证。
+  verification-plan:
+    decision: 红基线：改 ui-mode.test.ts/app-menu.test.ts 期望 classic 默认并新增 scripts/ui-mode-defaults.test.mts 锁定隐含默认点与文档，未改生产代码前 3 文件 6 failed/13 passed 退出 1；实现后转绿；变异演练：m1 DEFAULT_UI_MODE 回 pixel、m2 app-menu 回退回 pixel、m3 settings 初始/catch 回退回 pixel、m4 loadUiMode 损坏分支写死 pixel，均须打红对应断言；另做定向 e2e mode-switcher/smoke 与完整 evidence-run（14 段命令含全量 e2e）及 strict verify。
+    rationale: 默认值与回退点分散在主进程、菜单、渲染设置页与文档，单测/结构断言锁住语义与隐含点，变异证明有牙；e2e 覆盖面广且旧用例默认假设被改动，必须跑定向与全量回归。
+alternatives:
+  - option: 只把 DEFAULT_UI_MODE 改成 classic，其余回退点、注释和 e2e 不动
+    reason: 菜单缺省 uiMode 与设置页读取失败 catch 仍回退 pixel，启动与设置/菜单初始勾选会不一致；大量依赖默认像素页的 e2e 也会假失败，且注释/文档继续宣称默认像素。
+  - option: 在升级时替旧用户写入 ui-mode.json pixel（或保留旧用户默认 pixel 仅新装经典）
+    reason: 文件缺失不等于用户显式选过 pixel；按老板「desktop 所有版本默认为经典版」旧安装也应采用新默认，写文件是制造未发生过的选择且违背「只改默认」；保留老用户默认 pixel 又无法满足所有版本默认经典。
+  - option: 修改 e2e 中依赖像素页的用例全部改为断言经典页，不显式种子像素
+    reason: 会丢失对像素办公室页面、19 键 preload 与像素壳功能的自动化覆盖，像素模式只在少数用例里被间接覆盖，回归风险更大。
+risks:
+  - 大量既有像素 e2e 依赖默认进入像素页；漏改一个启动入口就会在默认经典下失败，需要完整 e2e 回归验证所有像素与经典用例。
+  - 从未切换过界面模式的旧用户升级后首次启动会从像素进入经典（这是「所有版本默认经典」的直接结果，需要在发布说明/心理预期上告知老板）。
+  - 本地完整 e2e 只跑 Linux；Windows/macOS 同用 Electron 同一代码路径，由共享逻辑与单元/e2e 覆盖，但三平台实际打包行为仍需既有发布验证兜底。
+  - 结构测试基于源码文本断言默认值与注释，格式变化可能误报；变异演练锁住可打红并保持改动最小。

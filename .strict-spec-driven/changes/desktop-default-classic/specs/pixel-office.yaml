@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED: {}
+  MODIFIED:
+    pixel-office-entry-toggle:
+      strength: MUST
+      statement: 像素办公室的入口按产品区分：Electron 桌面端（DSH Office）同时提供像素办公室与经典版双界面，默认启动进入经典版（Windows、macOS、Linux 一致），用户可经独立设置窗口的界面模式开关或顶栏视图菜单（含 CmdOrCtrl+Shift+O）一键双向切换并跨重启持久化；已显式持久化 pixel 的用户启动仍进入像素办公室；切换复用既有 persist:dsh 会话分区不重登录，不丢失 config.json 与离线队列，像素页继续保持 app://local 与封闭 19 键 preload 隔离不退化；Android 由设置开关在像素办公室与经典界面间切换并保持会话。
+      scenarios:
+        electron-default-and-switch:
+          - GIVEN: Electron 桌面端已保存可达 harness 地址且无 ui-mode.json（默认经典），并存在待发离线队列或已建立会话
+          - WHEN: 用户启动应用后经顶栏视图菜单或设置窗口切到像素办公室，随后切回经典版
+          - THEN: 启动默认进经典版；切到像素办公室免重登录进入封闭 19 键 preload 的像素页并恢复在线；切回经典版免重登录进入远程网页；config.json 与离线队列完整保留，像素页暴露面保持 19 键不变
+        toggle-on:
+          - GIVEN: Android 客户端在线连接并显示经典界面
+          - WHEN: 用户在设置里打开像素办公室开关
+          - THEN: 主界面切换为像素办公室，连接保持，不出现重连提示或空白画面
+        toggle-off:
+          - GIVEN: Android 客户端正在显示像素办公室
+          - WHEN: 用户在设置里关闭像素办公室开关
+          - THEN: 回到经典界面，连接保持
+        explicit-pixel-choice-preserved:
+          - GIVEN: 本机已持久化 ui-mode.json 为 pixel
+          - WHEN: 用户启动 Electron 应用
+          - THEN: 直接进入像素办公室，不被新默认改回经典版，ui-mode.json 保持不变
+    pixel-office-first-run-and-legacy-import:
+      strength: MUST
+      statement: Electron 桌面端无需 --dsh-pixel-office 等开发期参数即可进入界面模式（默认经典版，用户可在设置窗口或视图菜单切到像素办公室）：首启配置缺失时先只读探测旧 dsh-anywhere 目录并仅导入合法 harnessURL（绝不复制 cookie、会话或其他状态）；若仍未配置则主窗口显示未配置提示并提供打开本地设置窗口入口。
+      scenarios:
+        first-run-and-legacy-import:
+          - GIVEN: 首次启动 Electron 桌面端，新 userData 无配置且无 ui-mode.json，但旧 dsh-anywhere 目录存在合法 harnessURL 与 Cookies/Partitions
+          - WHEN: 不带开发期参数启动应用
+          - THEN: 主窗口默认进入经典版并只读导入合法 URL 打开远程页面（用户随后切到像素办公室也使用该导入配置），且新 userData 不含旧 Cookies/Partitions、persist:dsh 无旧 cookie、旧目录前后哈希不变
+  REMOVED: {}
