@@ -88,8 +88,16 @@ function inBox(cell: { readonly x: number; readonly y: number }, room: { readonl
 }
 
 /**
+ * 建筑所属的楼层（街区 / 开放区）。共享小镇布局（pixel-town-scene-spec）下每个楼层键都画出小镇的全部建筑，
+ * 所以在某个街区的楼层视图里点另一街区的建筑，要带着那栋建筑自己的楼层 id 进去，楼里的小人才显示得出来。
+ */
+function roomFloorId(scene: Scene, layout: FloorLayout, roomId: string): string {
+  return scene.model.roomById.get(roomId)?.floorId ?? layout.floorId
+}
+
+/**
  * 算出当前画面上的全部热区，按空间顺序（y 升序、x 升序、id 码点序）排列。
- * 楼层视图（含房间目标不在当前楼层的房间包围盒里、画面等同整层的情况）每个房间一个热区；
+ * 楼层视图（含房间目标不在当前楼层的房间包围盒里、画面等同整层的情况）每个房间一个热区，进入时带房间自己的楼层 id；
  * 房间内部为房间包围盒内的每个 Bot 与 Agent 小人各一个身体框热区，外加白板、便签墙、目标条、成员名牌四个对象热区。
  * 坐标换算：left = (worldX − camera.x) × scale / dpr，宽高 = 世界尺寸 × scale / dpr；
  * 与视口没有交集的目标不生成，跨视口边界的裁剪到视口。
@@ -107,7 +115,7 @@ export function computeHitTargets(input: HitInput): HitTarget[] {
         kind: 'room',
         id: box.roomId,
         rect: { x: box.x * TILE_PX, y: box.y * TILE_PX, width: box.width * TILE_PX, height: box.height * TILE_PX },
-        action: { type: 'enter-room', roomId: box.roomId, floorId: layout.floorId }
+        action: { type: 'enter-room', roomId: box.roomId, floorId: roomFloorId(scene, layout, box.roomId) }
       })
     }
   } else {

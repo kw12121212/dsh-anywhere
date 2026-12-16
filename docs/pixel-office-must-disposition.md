@@ -257,3 +257,14 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | `offline-media-cache` | 媒体应答按源缓存离线可用 | 保留 | 保留：§10：复用既有媒体缓存 |
 | `offline-cache-management` | 设置页离线缓存占用显示与确认清除 | 保留 | 保留：两套界面共享的实现（会话、网络、启动、窗口或设置页），像素办公室不改变它，并保留进入它的入口 |
 | `offline-search` | 搜索框本地消息索引搜索 | 保留 | 保留：像素办公室的搜索同样在本地消息索引里查找消息，在线与离线一致 |
+
+## pixel-town-scene-spec：Android 能力缺口与已知过渡缺口（2026-12-16）
+
+本变更把像素场景由「一栋楼、每层一行装箱」改为一张小镇地图（pixel-office-floor-semantics、pixel-office-data-driven-walk 的修订口径），并按 Chief 2026-12-16 裁定 B 保持 `android/` 与 `src/preload/pixel.ts` 零改动。以下各行只登记缺口与补齐去向，不改上文的既有处置。
+
+| 项 | 范围 | 缺口说明 | 补齐 |
+|---|---|---|---|
+| Android 能力缺口：小镇布局与寻路 | `android/core` 的场景纯逻辑（布局分区、可走图、A*、冲突占用） | Android 端仍是旧的逐层装箱实现，没有实现小镇布局规则（镇中心广场、按分组排开的街区、沿街道上下交替的建筑与门朝街、超过 12 栋的支路）、跨街区沿道路逐格走动与全镇一张占用表；过渡期内 Electron 与 Android 对同一份 `scene-spec.json` 的场景输出不一致 | 由里程碑 android-pixel-parity 的变更 android-pixel-scene-golden-parity 按重冻后的共享夹具补齐实现与测试 |
+| 已知过渡缺口 ① | android/core `PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields` | 该测试直接读共享夹具 `testdata/pixel-office/expected/simple-packing.json` 逐字段比对，并写死旧的逐层装箱可走格；golden 按小镇布局重冻（simple-packing 为 13×17 的小镇）后必红 | android-pixel-scene-golden-parity 补齐；在此之前完整回归只允许这一份失败 |
+| 已知过渡缺口 ② | android/core `PixelSceneTest.astarMatchesFrozenShortestPathGolden` | 该测试直接读 `testdata/pixel-office/expected/shortest-path.json`，并写死旧可走网格与路径 23 个点；golden 重冻后最短路径为 (8,11)→(8,2)、11 步（12 个点），必红 | android-pixel-scene-golden-parity 补齐；在此之前完整回归只允许这一份失败 |
+| 过渡期的楼层视图口径（Electron） | `src/renderer/pixel/**`（design 决策 renderer-minimal-town-adaptation） | `floorId` 保留为街区 / 开放区标识：从总览进入某个分组看到的都是同一张共享小镇地图（画面含全部街区的建筑与道路），但只画属于该分组的小人，开放工位区视图只画广场的小人；在某个街区的楼层视图里点别的街区的建筑，带着那栋建筑自己的楼层进入。完整的小镇全景外观不在本变更范围 | 后续变更 pixel-town-tileset / pixel-town-map |

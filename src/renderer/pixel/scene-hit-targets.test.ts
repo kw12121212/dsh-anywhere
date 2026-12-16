@@ -44,7 +44,14 @@ const bot = (botId: string, x: number, y: number, rest: BotRest = {}): SceneBot 
     ...rest
   }) as SceneBot
 const agent = (agentId: string, x: number, y: number): SceneAgentSprite => ({ agentId, floorId: 'sec-a', cell: { x, y }, facing: 'down', moving: false, status: 'idle' }) as SceneAgentSprite
-const scene = (bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = []): Scene => ({ bots, agents } as unknown as Scene)
+// 场景桩带 model.roomById：楼层视图的房间热区按房间自己的楼层 id 进入（共享小镇布局下画面里有全部街区的建筑）。
+const ROOM_FLOORS: Record<string, string> = { 'room-a': 'sec-a', 'room-b': 'sec-a' }
+const scene = (bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = [], roomFloors: Record<string, string> = ROOM_FLOORS): Scene =>
+  ({
+    bots,
+    agents,
+    model: { roomById: new Map(Object.entries(roomFloors).map(([roomId, floorId]) => [roomId, { floorId }])) }
+  } as unknown as Scene)
 const view = (cssW = 800, cssH = 500, dpr = 1): HitInput['view'] => ({ cssW, cssH, dpr })
 const base = (over: Partial<HitInput> = {}): HitInput => ({ level: 'floor', roomId: null, layout, scene: scene([]), camera: { x: 0, y: 0, scale: 3 }, view: view(), frame: FRAME, ...over })
 const inRoom = (bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = [], over: Partial<HitInput> = {}): HitTarget[] =>
@@ -71,6 +78,16 @@ describe('scene-hit-targets > 楼层视图的房间热区', () => {
     // DPR 2：CSS 像素是物理像素的一半
     const [hidpi] = computeHitTargets(base({ camera: { x: 0, y: 0, scale: 4 }, view: view(800, 500, 2) }))
     expect(hidpi.rect).toEqual({ x: 32, y: 0, width: 224, height: 256 })
+  })
+
+  it('共享小镇布局：画面里有全部街区的建筑，点别的街区的建筑时带着那栋建筑自己的楼层 id 进入（pixel-town-scene-spec）', () => {
+    // 房间 b 属于 sec-b；当前楼层视图是 sec-a（layout.floorId），热区位置照常按小镇坐标换算。
+    const [, b] = computeHitTargets(base({ scene: scene([], [], { 'room-a': 'sec-a', 'room-b': 'sec-b' }) }))
+    expect(b.action).toEqual({ type: 'enter-room', roomId: 'room-b', floorId: 'sec-b' })
+    expect(b.rect).toEqual({ x: 432, y: 0, width: 336, height: 384 })
+    // 模型里查不到的房间（楼层替身）退回当前楼层 id，不抛错。
+    const [orphan] = computeHitTargets(base({ scene: scene([], [], {}) }))
+    expect(orphan.action).toEqual({ type: 'enter-room', roomId: 'room-a', floorId: 'sec-a' })
   })
 
   it('视口裁剪与过渡帧重算：完全在视口外的目标不生成，跨边界的裁剪到视口；镜头过渡中每一帧按当帧取景重算位置', () => {
