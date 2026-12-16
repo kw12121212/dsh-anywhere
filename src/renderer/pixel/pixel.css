@@ -355,6 +355,96 @@ button {
   pointer-events: none;
 }
 
+/* 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：画布与热区之上的 DOM 叠层。层与其中元素都不接收指针事件
+   （拖拽、滚轮与热区照常），也不进 Tab 顺序；定位由重绘回调每帧写 left / top / maxWidth，平移与跳动只经 CSS 的 transform：
+   基础 transform 按 data-side 把元素相对锚点移位，keyframes 在同一基础 transform 上做 2 CSS 像素的两步跳动，
+   所以绝不在内联写 transform（动画级联会盖掉它）。颜色只引用主题变量，字号用入库像素字体的单位；单行省略防超长文本铺满房间。 */
+.pixel-floor__overlays {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.pixel-speech-bubble {
+  position: absolute;
+  box-sizing: border-box;
+  height: 24px;
+  min-width: 24px;
+  line-height: 16px;
+  padding: 1px 4px;
+  border: 3px solid transparent;
+  border-image: var(--px-frame) 3 / 3px / 0 stretch;
+  background: var(--px-bubble);
+  color: var(--px-text);
+  font-size: var(--pixel-font-unit);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: translate(-50%, -100%);
+  animation: pixel-speech-bubble-above 0.8s steps(2, end) infinite;
+}
+
+.pixel-speech-bubble[data-side="right"] {
+  transform: translate(0, -50%);
+  animation-name: pixel-speech-bubble-right;
+}
+
+.pixel-speech-bubble[data-side="left"] {
+  transform: translate(-100%, -50%);
+  animation-name: pixel-speech-bubble-left;
+}
+
+@keyframes pixel-speech-bubble-above {
+  0%,
+  100% {
+    transform: translate(-50%, -100%);
+  }
+  50% {
+    transform: translate(-50%, calc(-100% - 2px));
+  }
+}
+
+@keyframes pixel-speech-bubble-right {
+  0%,
+  100% {
+    transform: translate(0, -50%);
+  }
+  50% {
+    transform: translate(0, calc(-50% - 2px));
+  }
+}
+
+@keyframes pixel-speech-bubble-left {
+  0%,
+  100% {
+    transform: translate(-100%, -50%);
+  }
+  50% {
+    transform: translate(-100%, calc(-50% - 2px));
+  }
+}
+
+/* 减少动态效果或团队 motion 为 quiet：气泡不跳动（容器 data-motion=static） */
+[data-motion="static"] .pixel-speech-bubble {
+  animation: none;
+}
+
+.pixel-name-tag {
+  position: absolute;
+  transform: translate(-50%, 0);
+  background: var(--px-card);
+  color: var(--px-text);
+  border: 1px solid var(--px-border);
+  font-size: var(--pixel-font-unit);
+  line-height: 14px;
+  padding: 0 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pixel-hit-target {
   position: absolute;
   left: 0;
@@ -810,6 +900,19 @@ a {
     background: Canvas;
     color: CanvasText;
     border-color: CanvasText;
+  }
+
+  /* 房间内部的说话气泡与名字标签：回退系统色；气泡去掉九宫格边框图 */
+  .pixel-speech-bubble,
+  .pixel-name-tag {
+    forced-color-adjust: auto;
+    background: Canvas;
+    color: CanvasText;
+    border-color: CanvasText;
+  }
+
+  .pixel-speech-bubble {
+    border-image: none;
   }
 
   .pixel-panel::before,

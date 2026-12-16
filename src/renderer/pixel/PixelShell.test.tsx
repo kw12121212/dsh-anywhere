@@ -1827,3 +1827,291 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     }
   })
 })
+
+// 房间内部的名字标签与说话气泡（electron-office-speech-bubbles t3，规格 pixel-office-speech-bubbles）：DOM 叠层的渲染、文本优先级、
+// 可读名称、动效开关与定位方式；叠层不拦截既有热区，气泡文本不进存储。几何细节由 scene-bubbles.test.ts 覆盖。
+describe('Shell > 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）', () => {
+  type Bot = Partial<SceneBot> & { botId: string }
+  // 标准双人房：包围盒 (1,0) 7×8、内部 (2,1) 5×6、门 (4,7)、工位 (3,2) 与 (5,2)
+  const ROOM = {
+    roomId: 'room-1',
+    x: 1,
+    y: 0,
+    width: 7,
+    height: 8,
+    interior: { x: 2, y: 1, width: 5, height: 6 },
+    door: { x: 4, y: 7 },
+    seats: [
+      { botId: 'bot-alice', x: 3, y: 2 },
+      { botId: 'bot-bob', x: 5, y: 2 }
+    ]
+  }
+  const quietTeam = { ...team, prefs: { motion: 'quiet' } }
+  const normalTeam = { ...team, prefs: { motion: 'normal' } }
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const bubbles = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('[data-testid="speech-bubble"]')]
+  const tags = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('[data-testid="name-tag"]')]
+  const bubbleOf = (host: HTMLElement, botId: string): HTMLElement => {
+    const found = bubbles(host).find((el) => el.dataset.botId === botId)
+    if (found === undefined) throw new Error(`missing speech-bubble of ${botId}`)
+    return found
+  }
+  const tagOf = (host: HTMLElement, botId: string): HTMLElement => {
+    const found = tags(host).find((el) => el.dataset.botId === botId)
+    if (found === undefined) throw new Error(`missing name-tag of ${botId}`)
+    return found
+  }
+  const overlayLayer = (host: HTMLElement): HTMLElement => host.querySelector('[data-testid="floor-overlays"]') as HTMLElement
+  const level = (host: HTMLElement): string | null => host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level') ?? null
+  const crumbRoom = (host: HTMLElement): string | null | undefined => host.querySelector('[data-testid="crumb-room"]')?.textContent
+  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+  const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
+  const lastView = (): Viewport => draws()[draws().length - 1]?.view as Viewport
+  const hitKeys = (host: HTMLElement): string[] =>
+    [...host.querySelectorAll<HTMLElement>('[data-testid="scene-hit-target"]')].map((b) => `${b.dataset.hitKind}:${b.dataset.targetId}`)
+  function stageSize(width: number, height: number): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+  }
+  /** happy-dom 的 WheelEvent 不带入 ctrlKey / clientX，这里显式定义。 */
+  function wheel(canvas: HTMLCanvasElement, init: { deltaY?: number; ctrlKey?: boolean; clientX?: number; clientY?: number }): void {
+    const event = new WheelEvent('wheel', { deltaX: 0, deltaY: init.deltaY ?? 0, bubbles: true, cancelable: true })
+    Object.defineProperty(event, 'ctrlKey', { value: init.ctrlKey ?? false })
+    Object.defineProperty(event, 'clientX', { value: init.clientX ?? 640 })
+    Object.defineProperty(event, 'clientY', { value: init.clientY ?? 360 })
+    canvas.dispatchEvent(event)
+  }
+  /** 场景替身：Alice、Bob 坐在房间里，Carol 站在房间包围盒之外；speaking 取自参数，名册名字取自 names（缺省无名册）。 */
+  function useBubbleScene(speaking: Record<string, boolean> = {}, names: Record<string, string> = {}): void {
+    const bots: Bot[] = [
+      { botId: 'bot-alice', cell: { x: 3, y: 2 }, speaking: speaking['bot-alice'] === true },
+      { botId: 'bot-bob', cell: { x: 5, y: 2 }, speaking: speaking['bot-bob'] === true },
+      { botId: 'bot-carol', cell: { x: 12, y: 2 }, speaking: true }
+    ]
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        model: { ...scene.model, factOf: new Map(Object.entries(names).map(([id, name]) => [id, { name }])) },
+        layouts: new Map([['sec-a', { floorId: 'sec-a', width: 16, height: 9, rooms: [ROOM] }]]),
+        bots: bots.map(({ botId, ...rest }) => ({
+          botId,
+          floorId: 'sec-a',
+          cell: { x: 1, y: 1 },
+          facing: 'down',
+          status: 'idle',
+          moving: false,
+          speaking: false,
+          targetCell: null,
+          waitTicks: 0,
+          doneSeen: new Map<string, number>(),
+          homeRoomId: null,
+          currentRoomId: null,
+          memberRoomIds: [],
+          ...rest
+        })),
+        agents: []
+      }) as unknown as Scene
+  }
+  async function openRoomView(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+  }
+  async function rerender(host: HTMLElement, nextTeam: Record<string, unknown>, lang: 'zh' | 'en' = 'zh'): Promise<void> {
+    render(<Shell lang={lang} platform="linux" team={nextTeam as never} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    await wait(60)
+  }
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('房间内部：每个房间内小人一个名字标签，只有 speaking 为真的小人出气泡；位置按镜头帧写 left / top / maxWidth，气泡在状态图标上方', async () => {
+    useBubbleScene({ 'bot-alice': true }, { 'bot-alice': 'Alice', 'bot-bob': 'Bob' })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    expect(level(host)).toBe('room')
+    // 房间外的 Carol 没有任何叠层；非发言的 Bob 只有名字标签
+    expect(bubbles(host).map((el) => el.dataset.botId)).toEqual(['bot-alice'])
+    expect(tags(host).map((el) => el.dataset.botId)).toEqual(['bot-alice', 'bot-bob'])
+    // 房间取景 4 倍、镜头 (−88, −42)：Alice 工位 (3,2) 的帧中心 x = 56、脚底 y = 48 → 名字标签 (576, 360)
+    const tag = tagOf(host, 'bot-alice')
+    expect(tag.textContent).toBe('Alice')
+    expect(tag.getAttribute('aria-label')).toBe('Alice（Bot）')
+    expect(tag.getAttribute('role')).toBe('note')
+    expect([tag.style.left, tag.style.top, tag.style.maxWidth]).toEqual(['576px', '360px', '96px'])
+    expect([tagOf(host, 'bot-bob').style.left, tagOf(host, 'bot-bob').style.top]).toEqual(['704px', '360px'])
+    // 气泡锚在状态图标上方 (56, −18) → (576, 96)，above 放置，最大宽度取 160 上限
+    const bubble = bubbleOf(host, 'bot-alice')
+    expect(bubble.getAttribute('class')).toBe('pixel-speech-bubble')
+    expect(bubble.getAttribute('role')).toBe('note')
+    expect(bubble.dataset.side).toBe('above')
+    expect([bubble.style.left, bubble.style.top, bubble.style.maxWidth]).toEqual(['576px', '96px', '160px'])
+    // 气泡底边（锚点）在状态图标顶 (−16 → 104) 上方 2×4 = 8 CSS 像素
+    expect(parseFloat(bubble.style.top)).toBe(104 - 8)
+    // 没有文本：空白底板，元素仍在
+    expect(bubble.textContent).toBe('')
+    expect(bubble.dataset.textSource).toBe('none')
+  })
+
+  it('楼层视图、缩略总览与 Bot 私聊视图不显示任何气泡与名字标签', async () => {
+    useBubbleScene({ 'bot-alice': true, 'bot-bob': true })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    expect(bubbles(host)).toHaveLength(2)
+    expect(tags(host)).toHaveLength(2)
+    ;(host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+    expect(level(host)).toBe('floor')
+    expect(bubbles(host)).toHaveLength(0)
+    expect(tags(host)).toHaveLength(0)
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="floor-overlays"]')).toBeNull()
+    // Bot 私聊：从成员列表进 Alice 的聊天，房间视图容器还在，但不出叠层
+    await openRoomView(host)
+    expect(bubbles(host)).toHaveLength(2)
+    ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('Alice')
+    expect(bubbles(host)).toHaveLength(0)
+    expect(tags(host)).toHaveLength(0)
+  })
+
+  it('文本优先级与空白底板：房间发言 said → work.bots.said → botTails.preview → 空白；quiet 房间内团队更新后文本随之刷新', async () => {
+    useBubbleScene({ 'bot-alice': true })
+    stageSize(1280, 720)
+    const workWith = (work: Record<string, unknown>): Record<string, unknown> => ({ ...quietTeam, work })
+    const host = mount({ team: workWith({ approvals: [], rooms: { 'room-1': [{ botId: 'bot-alice', speaking: true, said: '房间说' }] }, bots: { 'bot-alice': { said: 'Bot 说' } } }) })
+    await openRoomView(host)
+    expect([bubbleOf(host, 'bot-alice').textContent, bubbleOf(host, 'bot-alice').dataset.textSource]).toEqual(['房间说', 'room-said'])
+    await rerender(host, workWith({ approvals: [], bots: { 'bot-alice': { said: 'Bot 说' } } }))
+    expect([bubbleOf(host, 'bot-alice').textContent, bubbleOf(host, 'bot-alice').dataset.textSource]).toEqual(['Bot 说', 'bot-said'])
+    await rerender(host, { ...quietTeam, work: { approvals: [] }, botTails: { 'bot-alice': { preview: '预览' } } })
+    expect([bubbleOf(host, 'bot-alice').textContent, bubbleOf(host, 'bot-alice').dataset.textSource]).toEqual(['预览', 'preview'])
+    // 都缺失：空白底板，元素与可读名称都在
+    await rerender(host, workWith({ approvals: [] }))
+    expect(bubbleOf(host, 'bot-alice').textContent).toBe('')
+    expect(bubbleOf(host, 'bot-alice').dataset.textSource).toBe('none')
+    // 不再 speaking：气泡消失，名字标签保留
+    useBubbleScene({}, {})
+    await rerender(host, workWith({ approvals: [] }))
+    expect(bubbles(host)).toHaveLength(0)
+    expect(tags(host).map((el) => el.dataset.botId).sort()).toEqual(['bot-alice', 'bot-bob'])
+  })
+
+  it('可读名称双语：气泡读出发言者与内容（空白气泡说明正在发言），English 无中文；名字缺失用通用名称，不回退原始 id', async () => {
+    useBubbleScene({ 'bot-alice': true })
+    stageSize(1280, 720)
+    const said = { approvals: [], bots: { 'bot-alice': { said: '你好' } } }
+    const zh = mount({ team: { ...quietTeam, work: said } })
+    await openRoomView(zh)
+    expect(bubbleOf(zh, 'bot-alice').getAttribute('aria-label')).toBe('Bot 说：你好')
+    expect(tagOf(zh, 'bot-alice').textContent).toBe('Bot')
+    expect(tagOf(zh, 'bot-alice').getAttribute('aria-label')).toBe('Bot（Bot）')
+    for (const el of [...bubbles(zh), ...tags(zh)]) expect(el.textContent).not.toContain('bot-alice')
+    render(null, zh)
+    zh.remove()
+    hosts.pop()
+    // English：有文本 `${name}: ${text}`，空白 `${name} is speaking`；叠层里的可读名称与可见文字无中文
+    const en = mount({ team: { ...quietTeam, work: said }, lang: 'en' })
+    await openRoomView(en)
+    expect(bubbleOf(en, 'bot-alice').getAttribute('aria-label')).toBe('Bot: 你好')
+    expect(tagOf(en, 'bot-alice').getAttribute('aria-label')).toBe('Bot (bot)')
+    await rerender(en, { ...quietTeam, work: { approvals: [] } }, 'en')
+    expect(bubbleOf(en, 'bot-alice').getAttribute('aria-label')).toBe('Bot is speaking')
+    const layer = overlayLayer(en)
+    for (const el of [...layer.querySelectorAll('[aria-label]')]) {
+      // 气泡文本是数据不翻译：只查界面文案部分（去掉数据文本后的可读名称）
+      const label = el.getAttribute('aria-label') ?? ''
+      expect(label.replace('你好', '')).not.toMatch(/[\u4e00-\u9fff]/)
+    }
+    for (const el of tags(en)) expect(el.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('data-motion：团队 motion 为 quiet 或系统减少动态效果时叠层为 static，正常动效时为 normal', async () => {
+    useBubbleScene({ 'bot-alice': true })
+    stageSize(1280, 720)
+    const quiet = mount({ team: quietTeam })
+    await openRoomView(quiet)
+    expect(overlayLayer(quiet).dataset.motion).toBe('static')
+    render(null, quiet)
+    quiet.remove()
+    hosts.pop()
+    // 正常动效
+    const normal = mount({ team: normalTeam })
+    await openRoomView(normal)
+    expect(overlayLayer(normal).dataset.motion).toBe('normal')
+    expect(bubbleOf(normal, 'bot-alice')).toBeTruthy()
+    // 系统减少动态效果：即便团队 motion 正常也静止
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: () => {}, removeEventListener: () => {} } as never)
+    const reduced = mount({ team: normalTeam })
+    await openRoomView(reduced)
+    expect(overlayLayer(reduced).dataset.motion).toBe('static')
+  })
+
+  it('位置同步只写 style.left / top / maxWidth 与 data-side，不写内联 transform；镜头缩放后气泡与名字标签随镜头更新且仍同一条中心线', async () => {
+    useBubbleScene({ 'bot-alice': true })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    const bubble = bubbleOf(host, 'bot-alice')
+    const tag = tagOf(host, 'bot-alice')
+    for (const el of [bubble, tag]) {
+      expect(el.style.transform).toBe('')
+      expect(el.getAttribute('style') ?? '').not.toContain('transform')
+      expect(el.style.length).toBe(3)
+    }
+    // 中心锚点 Ctrl+滚轮放大一步：镜头倍数变化，气泡与名字标签的 left / top 按新镜头帧重算
+    const before = lastView()
+    wheel(canvasOf(host), { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 })
+    await wait(60)
+    const after = lastView()
+    expect(after.scale).not.toBe(before.scale)
+    const k = after.scale
+    // Viewport 的 scrollX / scrollY 是镜头坐标 × 倍数的物理像素（取整）：CSS left = worldX × k − scrollX
+    // Alice 工位 (3,2)：帧中心 x = 56、脚底 y = 48、状态图标上方锚点 y = −18
+    expect(Math.abs(parseFloat(tag.style.left) - (56 * k - after.scrollX))).toBeLessThanOrEqual(1)
+    expect(Math.abs(parseFloat(tag.style.top) - (48 * k - after.scrollY))).toBeLessThanOrEqual(1)
+    expect(parseFloat(bubble.style.left)).toBeCloseTo(parseFloat(tag.style.left), 6)
+    expect(Math.abs(parseFloat(bubble.style.top) - (-18 * k - after.scrollY))).toBeLessThanOrEqual(1)
+    expect(bubble.style.transform).toBe('')
+    expect(bubble.dataset.side).toBe('above')
+    expect(bubble.style.length).toBe(3)
+  })
+
+  it('叠层不拦截交互也不改既有热区：热区数量与顺序不变、小人热区仍可点；气泡文本不进 localStorage / sessionStorage，叠层不进 Tab 顺序', async () => {
+    useBubbleScene({ 'bot-alice': true })
+    stageSize(1280, 720)
+    const secret = '只在内存的发言内容-7f3a'
+    const host = mount({ team: { ...quietTeam, work: { approvals: [], rooms: { 'room-1': [{ botId: 'bot-alice', speaking: true, said: secret }] } } } })
+    await openRoomView(host)
+    // 热区与没有叠层时相同：Alice、Bob 各一个身体框热区，加四类对象热区，空间顺序不变
+    expect(hitKeys(host)).toEqual(['bot:bot-alice', 'bot:bot-bob', 'whiteboard:whiteboard', 'goal-bar:goal-bar', 'sticky-wall:sticky-wall', 'member-nameplate:member-nameplate'])
+    const layer = overlayLayer(host)
+    expect([...layer.querySelectorAll('button, a, input, [tabindex]')]).toEqual([])
+    expect(bubbleOf(host, 'bot-alice').textContent).toBe(secret)
+    // 叠层存在时点小人热区照常进 Alice 的聊天
+    const hit = host.querySelector<HTMLElement>('[data-testid="scene-hit-target"][data-target-id="bot-alice"]') as HTMLElement
+    expect(hit.tagName).toBe('BUTTON')
+    hit.click()
+    await flush()
+    await wait(60)
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('Alice')
+    // 气泡文本只在内存 DOM 与可读名称里：两种存储的任何键值都不含它
+    for (const storage of [localStorage, sessionStorage]) {
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i) ?? ''
+        expect(`${key}=${storage.getItem(key) ?? ''}`).not.toContain(secret)
+      }
+    }
+  })
+})
