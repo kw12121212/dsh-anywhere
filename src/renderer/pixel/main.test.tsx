@@ -120,7 +120,8 @@ describe('像素页入口', () => {
       // 在线：完整状态面板不显示（无面板根节点、无「DSH Office 连接状态」标题、无计数），状态灯与版本提示条在外壳顶栏
       expect(document.querySelector('.pixel-status')).toBeNull()
       expect(document.body.textContent).not.toContain('DSH Office 连接状态')
-      expect([...document.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['整栋楼'])
+      // 页面标题是小镇全景（pixel-town-map：缩略总览与楼层视图收为两级导航，标题由「整栋楼」改为「小镇全景」）
+      expect([...document.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['小镇全景'])
       expect(document.querySelector('[data-testid="team-counts"]')).toBeNull()
       expect(document.querySelector('[data-testid="connection-status"]')?.getAttribute('role')).toBe('status')
       expect(document.querySelector('[data-testid="version-hint"]')?.textContent).toContain('0.4.3')
