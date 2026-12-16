@@ -160,6 +160,13 @@ class DesignTokensTest {
         assertEquals(PixelTokens.FURNITURE, ramp(scene.obj("furniture")))
         assertEquals(PixelTokens.GRASS, ramp(scene.obj("grass")))
         assertEquals(PixelTokens.ROOF, ramp(scene.obj("roof")))
+        // roofAlt 逐项锁定：light / base / dark 与常量一一相等，且不多不少只有这三阶。
+        val roofAlt = scene.obj("roofAlt")
+        assertEquals(PixelTokens.ROOF_ALT, ramp(roofAlt))
+        assertEquals(PixelTokens.ROOF_ALT.light, roofAlt.str("light"))
+        assertEquals(PixelTokens.ROOF_ALT.base, roofAlt.str("base"))
+        assertEquals(PixelTokens.ROOF_ALT.dark, roofAlt.str("dark"))
+        assertEquals(setOf("light", "base", "dark"), roofAlt.members.keys)
         assertEquals(PixelTokens.OUTLINE_INK, scene.obj("outline").str("ink"))
 
         val character = pixel.obj("character")
@@ -187,7 +194,7 @@ class DesignTokensTest {
         }
         collect(scene)
         assertTrue(colors.distinct().size <= PixelTokens.SCENE_COLOR_LIMIT)
-        // pixel-town-mockup-review 新增 grass/roof 两组后场景色板去重为 22 色，余量留给正式小镇瓦片。
-        assertEquals(22, colors.distinct().size)
+        // pixel-town-mockup-review 新增 grass/roof、pixel-town-tileset 新增 roofAlt 后场景色板去重为 25 色，余量 7 色。
+        assertEquals(25, colors.distinct().size)
     }
 }

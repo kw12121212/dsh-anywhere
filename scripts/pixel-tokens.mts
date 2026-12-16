@@ -12,10 +12,11 @@ import { fileURLToPath } from 'node:url'
 export const SCENE_COLOR_LIMIT = 32
 
 /**
- * 七种材质各自必须具备的三阶：室内五种，加 pixel-town-mockup-review 为小镇效果图新增的
- * grass（草地）与 roof（屋顶）；两组只供草稿瓦片使用，渲染层暂不引用。
+ * 八种材质各自必须具备的三阶：室内五种，加 pixel-town-mockup-review 为小镇效果图新增的
+ * grass（草地）与 roof（屋顶），以及 pixel-town-tileset 定稿的第二屋顶色 roofAlt（蓝灰屋顶）；
+ * 三组供小镇瓦片使用，渲染层暂不引用。
  */
-export const MATERIALS = ['floor', 'wall', 'door', 'corridor', 'furniture', 'grass', 'roof'] as const
+export const MATERIALS = ['floor', 'wall', 'door', 'corridor', 'furniture', 'grass', 'roof', 'roofAlt'] as const
 export const MATERIAL_SHADES = ['light', 'base', 'dark'] as const
 export const SKIN_SHADES = ['light', 'dark'] as const
 export const HAIR_SHADES = ['dark', 'mid', 'light'] as const

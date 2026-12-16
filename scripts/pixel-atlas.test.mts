@@ -5,13 +5,13 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
 import {
-  DRAFT_TOWN_TILE_IDS,
   DEFINITION_FILES,
   EXPECTED_FRAME_COUNT,
   EXPECTED_STATUS_ICON_COUNT,
   EXPECTED_TILE_COUNT,
   REQUIRED_TILE_IDS,
   STATUS_STATES,
+  TOWN_TILE_IDS,
   buildRamps,
   checkDerivation,
   checkManifestPartIds,
@@ -105,17 +105,18 @@ describe('resolvePalette', () => {
   const palette = resolvePalette(defs.slots, tokens, ramps)
 
   it('0 号槽位固定为透明，其余槽位解析自 tokens.pixel 或 ramps', () => {
-    // 32 个既有槽位 + grass/roof 两组三阶（追加在末尾，既有槽位的字符与索引不变）。
-    expect(palette).toHaveLength(38)
+    // 32 个既有槽位 + grass/roof/roofAlt 三组三阶（追加在末尾，既有槽位的字符与索引不变）。
+    expect(palette).toHaveLength(41)
     expect(palette[0]).toMatchObject({ index: 0, name: 'transparent', rgba: [0, 0, 0, 0] })
     expect(palette.find((entry) => entry.name === 'floor.light')?.rgba).toEqual([216, 195, 154, 255])
     expect(palette.find((entry) => entry.name === 'status.paused')?.rgba).toEqual([122, 92, 196, 255])
     expect(palette.find((entry) => entry.name === 'status.offline')?.rgba).toEqual([74, 79, 88, 255])
     expect(palette.find((entry) => entry.name === 'grass.base')?.rgba).toEqual([116, 178, 62, 255])
     expect(palette.find((entry) => entry.name === 'roof.base')?.rgba).toEqual([182, 90, 59, 255])
+    expect(palette.find((entry) => entry.name === 'roofAlt.base')?.rgba).toEqual([107, 135, 189, 255])
   })
 
-  it('既有 32 个槽位的字符与索引不变，草稿瓦片的新槽位只追加在末尾', () => {
+  it('既有 38 个槽位的字符与索引不变，小镇瓦片的新槽位只追加在末尾', () => {
     const legacyNames = [
       'transparent', 'floor.light', 'floor.base', 'floor.dark', 'wall.light', 'wall.base', 'wall.dark',
       'door.light', 'door.base', 'door.dark', 'corridor.light', 'corridor.base', 'corridor.dark',
@@ -128,9 +129,14 @@ describe('resolvePalette', () => {
     expect(legacyChars).toHaveLength(32)
     expect(palette.slice(0, 32).map((entry) => entry.name)).toEqual(legacyNames)
     expect(palette.slice(0, 32).map((entry) => entry.char)).toEqual(legacyChars)
-    expect(palette.slice(32).map((entry) => entry.name)).toEqual(['grass.light', 'grass.base', 'grass.dark', 'roof.light', 'roof.base', 'roof.dark'])
-    expect(palette.slice(32).map((entry) => entry.char)).toEqual(['w', 'x', 'y', 'z', 'A', 'B'])
     expect(palette.slice(0, 32).map((entry) => entry.index)).toEqual(Array.from({ length: 32 }, (_, index) => index))
+    // 调色板现为 38 + 3 = 41 槽：mockup-review 的 6 槽在前（字符 w..B），pixel-town-tileset 的 roofAlt 三槽在后（C/D/E）。
+    expect(palette.slice(0, 38).map((entry) => entry.index)).toEqual(Array.from({ length: 38 }, (_, index) => index))
+    expect(palette.slice(32).map((entry) => entry.name)).toEqual([
+      'grass.light', 'grass.base', 'grass.dark', 'roof.light', 'roof.base', 'roof.dark',
+      'roofAlt.light', 'roofAlt.base', 'roofAlt.dark',
+    ])
+    expect(palette.slice(32).map((entry) => entry.char)).toEqual(['w', 'x', 'y', 'z', 'A', 'B', 'C', 'D', 'E'])
   })
 
   it('保留槽位带 reserved 标记并取 ramps 默认项', () => {
@@ -165,18 +171,38 @@ describe('loadDefinitions', () => {
   it('仓库根定义满足数量与尺寸约定', () => {
     const defs = loadDefinitions(repoRoot)
     expect(defs.tiles).toHaveLength(EXPECTED_TILE_COUNT)
-    // 草稿小镇瓦片恰好 19 片、全部以 town- 开头、与常量逐项相等且都是瓦片尺寸；它们只供原型效果图。
-    expect(DRAFT_TOWN_TILE_IDS).toHaveLength(19)
-    expect([...DRAFT_TOWN_TILE_IDS].every((id) => id.startsWith('town-'))).toBe(true)
-    expect(defs.tiles.filter((tile) => tile.id.startsWith('town-')).map((tile) => tile.id)).toEqual([...DRAFT_TOWN_TILE_IDS])
+    // 定稿小镇瓦片恰好 39 片、全部以 town- 开头、与常量逐项相等且都是瓦片尺寸。
+    expect(TOWN_TILE_IDS).toHaveLength(39)
+    expect([...TOWN_TILE_IDS].every((id) => id.startsWith('town-'))).toBe(true)
+    expect(defs.tiles.filter((tile) => tile.id.startsWith('town-')).map((tile) => tile.id)).toEqual([...TOWN_TILE_IDS])
+    // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；后 20 片是 pixel-town-tileset 按任务清单补齐的。
+    expect(TOWN_TILE_IDS.slice(0, 19)).toEqual([
+      'town-grass', 'town-path', 'town-plaza', 'town-tree', 'town-roof', 'town-wall', 'town-door',
+      'town-window-dark', 'town-window-lit', 'town-sign', 'town-alert',
+      'town-grass-spring', 'town-grass-summer', 'town-grass-autumn', 'town-grass-winter',
+      'town-leaves-spring', 'town-leaves-summer', 'town-leaves-autumn', 'town-leaves-winter',
+    ])
+    expect(TOWN_TILE_IDS.slice(19)).toEqual([
+      'town-grass-weeds-a', 'town-grass-weeds-b', 'town-path-bend', 'town-path-t', 'town-path-cross',
+      'town-slab-straight', 'town-slab-bend', 'town-slab-t', 'town-slab-cross', 'town-fence', 'town-tree-b',
+      'town-bush', 'town-water', 'town-shore', 'town-lamp', 'town-roof-alt',
+      'town-tree-b-spring', 'town-tree-b-summer', 'town-tree-b-autumn', 'town-tree-b-winter',
+    ])
     for (const tile of defs.tiles.filter((item) => item.id.startsWith('town-'))) {
       const image = defs.images.find((item) => item.id === tile.image)
       expect(image, tile.id).toMatchObject({ width: 16, height: 16 })
     }
-    // 草稿瓦片不得引用保留槽位（肤色与主色按外观替换，画在场景瓦片上会跟着小人变色）。
+    // 小镇瓦片不得引用保留槽位（肤色与主色按外观替换，画在场景瓦片上会跟着小人变色）。
     for (const tile of defs.tiles.filter((item) => item.id.startsWith('town-'))) {
       const image = defs.images.find((item) => item.id === tile.image)!
       for (const row of image.rows) expect(row, tile.id).not.toMatch(/[rstuv]/)
+    }
+    // 土路弯/丁字/十字路面占满整格：四边都是路面，才能与整格的 town-path 无缝相接。
+    for (const tile of defs.tiles.filter((item) => /^town-path-(bend|t|cross)$/.test(item.id))) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image.rows[0], tile.id).not.toMatch(/[xwyz]/)
+      expect(image.rows[15], tile.id).not.toMatch(/[xwyz]/)
+      for (const row of image.rows) expect(`${row[0]}${row[15]}`, tile.id).not.toMatch(/[xwyz]/)
     }
     expect(defs.statusIcons).toHaveLength(EXPECTED_STATUS_ICON_COUNT)
     expect(defs.character.frames).toHaveLength(EXPECTED_FRAME_COUNT)

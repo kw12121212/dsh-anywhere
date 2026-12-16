@@ -24,15 +24,22 @@ export const ICON_SIZE = 16
 export const BADGE_SIZE = 8
 export const BUBBLE_HEIGHT = 16
 export const EXPECTED_FRAME_COUNT = 26
-/** 11 个正式瓦片 + pixel-town-mockup-review 的 19 个草稿小镇瓦片（只供原型效果图，渲染层不引用）。 */
-export const EXPECTED_TILE_COUNT = 30
+/**
+ * 定稿瓦片共 50 片：11 个室内瓦片 + 39 个小镇瓦片（pixel-town-mockup-review 的 19 片草稿瓦片保持 id 与像素不变
+ * 提升为定稿，pixel-town-tileset 补齐 20 片）；小镇瓦片只供原型效果图与后续 pixel-town-map 渲染，当前渲染层不引用。
+ */
+export const EXPECTED_TILE_COUNT = 50
 export const EXPECTED_STATUS_ICON_COUNT = 7
 /** 设计要求的 7 个状态：状态图标与状态到动作的映射都必须覆盖全部。 */
 export const STATUS_STATES = ['idle', 'working', 'waiting', 'paused', 'error', 'offline', 'done'] as const
 /** 设计要求的 11 个正式瓦片标识：数量对不代表集合对。 */
 export const INTERIOR_TILE_IDS = ['floor', 'wall', 'door', 'corridor', 'desk', 'monitor', 'whiteboard', 'sticky-wall', 'goal-bar', 'sofa', 'plant'] as const
-/** 草稿小镇瓦片（pixel-town-mockup-review）：户外 11 片 + 四季草地与树冠 8 片，只供原型效果图。 */
-export const DRAFT_TOWN_TILE_IDS = [
+/**
+ * 定稿小镇瓦片 39 片：pixel-town-mockup-review 的 19 片草稿（户外 11 片 + 四季草地与树冠 8 片）保持 id 与像素不变，
+ * 加 pixel-town-tileset 新增的 20 片（杂草草地 2、土路弯/丁字/十字、石板路直/弯/丁字/十字、围栏、松树、灌木、
+ * 水面、岸边、路灯、蓝灰屋顶、松树四季 4 片）。
+ */
+export const TOWN_TILE_IDS = [
   'town-grass',
   'town-path',
   'town-plaza',
@@ -52,9 +59,29 @@ export const DRAFT_TOWN_TILE_IDS = [
   'town-leaves-summer',
   'town-leaves-autumn',
   'town-leaves-winter',
+  'town-grass-weeds-a',
+  'town-grass-weeds-b',
+  'town-path-bend',
+  'town-path-t',
+  'town-path-cross',
+  'town-slab-straight',
+  'town-slab-bend',
+  'town-slab-t',
+  'town-slab-cross',
+  'town-fence',
+  'town-tree-b',
+  'town-bush',
+  'town-water',
+  'town-shore',
+  'town-lamp',
+  'town-roof-alt',
+  'town-tree-b-spring',
+  'town-tree-b-summer',
+  'town-tree-b-autumn',
+  'town-tree-b-winter',
 ] as const
 /** 设计要求的全部瓦片标识：数量对不代表集合对。 */
-export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...DRAFT_TOWN_TILE_IDS] as const
+export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS] as const
 /** 违规列表的展示上限：超出时补一条「另有 N 处同类违例未列出」，不静默截断。 */
 const VIOLATION_DISPLAY_LIMIT = 20
 

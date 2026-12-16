@@ -41,6 +41,9 @@
     { "char": "y", "name": "grass.dark", "token": "pixel.scene.grass.dark" },
     { "char": "z", "name": "roof.light", "token": "pixel.scene.roof.light" },
     { "char": "A", "name": "roof.base", "token": "pixel.scene.roof.base" },
-    { "char": "B", "name": "roof.dark", "token": "pixel.scene.roof.dark" }
+    { "char": "B", "name": "roof.dark", "token": "pixel.scene.roof.dark" },
+    { "char": "C", "name": "roofAlt.light", "token": "pixel.scene.roofAlt.light" },
+    { "char": "D", "name": "roofAlt.base", "token": "pixel.scene.roofAlt.base" },
+    { "char": "E", "name": "roofAlt.dark", "token": "pixel.scene.roofAlt.dark" }
   ]
 }

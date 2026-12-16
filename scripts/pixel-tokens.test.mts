@@ -30,6 +30,7 @@ function validTokens(): Record<string, unknown> {
         furniture: { light: '#c98f6b', base: '#a66b48', dark: '#7b4c32' },
         grass: { light: '#a8d45e', base: '#74b23e', dark: '#4e8a2c' },
         roof: { light: '#d9805c', base: '#b65a3b', dark: '#85402a' },
+        roofAlt: { light: '#9fb6dd', base: '#6b87bd', dark: '#4a6297' },
         outline: { ink: '#26262e' }
       },
       character: {
@@ -84,19 +85,23 @@ describe('validatePixelTokens', () => {
     expect(validatePixelTokens(tokens)).toEqual([])
   })
 
-  it('仓库根 pixel.scene 含 grass 与 roof 两组三阶，场景色板去重后为 22 色、仍在 32 色上限内', () => {
+  it('仓库根 pixel.scene 含 grass、roof 与 roofAlt 三组三阶，场景色板去重后为 25 色、仍在 32 色上限内', () => {
     const tokens = JSON.parse(readFileSync(join(repoRoot, 'testdata', 'design', 'tokens.json'), 'utf8'))
     const scene = tokens.pixel.scene as Record<string, Record<string, string>>
     expect(Object.keys(scene.grass!).sort()).toEqual(['base', 'dark', 'light'])
     expect(Object.keys(scene.roof!).sort()).toEqual(['base', 'dark', 'light'])
+    expect(Object.keys(scene.roofAlt!).sort()).toEqual(['base', 'dark', 'light'])
     const distinct = new Set(collectSceneColors(tokens.pixel))
-    expect(distinct.size).toBe(22)
+    expect(distinct.size).toBe(25)
     expect(distinct.size).toBeLessThanOrEqual(SCENE_COLOR_LIMIT)
-    // 新增两组色值不得与既有场景色重复，否则白占去重预算。
-    const withoutNew = collectSceneColors({ ...tokens.pixel, scene: { ...scene, grass: undefined, roof: undefined } })
+    // 新增三组色值不得与既有场景色重复，否则白占去重预算。
+    const withoutNew = collectSceneColors({ ...tokens.pixel, scene: { ...scene, grass: undefined, roof: undefined, roofAlt: undefined } })
     expect(withoutNew).toHaveLength(16)
     expect(new Set(withoutNew).size).toBe(16)
-    expect(withoutNew.some((color) => [...Object.values(scene.grass!), ...Object.values(scene.roof!)].includes(color))).toBe(false)
+    const added = [...Object.values(scene.grass!), ...Object.values(scene.roof!), ...Object.values(scene.roofAlt!)]
+    expect(added).toHaveLength(9)
+    expect(new Set(added).size).toBe(9)
+    expect(withoutNew.some((color) => added.includes(color))).toBe(false)
   })
 
   it('结构完整且同源时无违例', () => {
@@ -133,6 +138,16 @@ describe('validatePixelTokens', () => {
       delete t.pixel.scene.roof.dark
     })
     expect(validatePixelTokens(missingRoofShade)).toContain('pixel.scene.roof.dark 缺失或不是字符串')
+
+    const missingRoofAlt = tokensWith((t) => {
+      delete t.pixel.scene.roofAlt
+    })
+    expect(validatePixelTokens(missingRoofAlt)).toContain('pixel.scene.roofAlt 缺失或不是对象')
+
+    const missingRoofAltShade = tokensWith((t) => {
+      delete t.pixel.scene.roofAlt.dark
+    })
+    expect(validatePixelTokens(missingRoofAltShade)).toContain('pixel.scene.roofAlt.dark 缺失或不是字符串')
 
     const missingOutline = tokensWith((t) => {
       delete t.pixel.scene.outline
