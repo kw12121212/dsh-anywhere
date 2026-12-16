@@ -1322,4 +1322,116 @@ describe('Shell > 场景可点热区', () => {
     expect(level(host)).toBe('room')
     expect(crumbRoom(host)).toContain('平台组')
   })
+
+  it('聚焦请求只消费一次（迟到的卡不抢焦点）：点没有待处理项的小人热区，请求当场被消费清空；之后它的待处理卡才到达，聊天输入框里的焦点不被拽走', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    // 起初 Alice 没有任何待处理项（去掉她唯一的审批 ap-1）
+    const noWork = { ...quietTeam, work: { ...quietTeam.work, approvals: [] } }
+    const host = mount({ team: noWork })
+    await openRoomView(host)
+    hitOf(host, 'bot', 'bot-alice').click()
+    await flush()
+    expect(crumbRoom(host)).toContain('Alice')
+    // 没有卡：停靠区不渲染，焦点不落到任何卡
+    expect(host.querySelector('[data-testid="approval-dock"]')).toBeNull()
+    const input = host.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+    input.focus()
+    expect(document.activeElement).toBe(input)
+    // 迟到的卡：Alice 的工具审批 ap-1 到达（停靠区随之渲染）；焦点留在用户正在打字的输入框
+    render(<Shell lang="zh" platform="linux" team={quietTeam} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(host.querySelector('[data-testid="approval-ap-1"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="chat-input"]')).toBe(input)
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('聚焦请求只消费一次（停靠区重挂不抢焦点）：点有待处理项的小人热区后焦点落到它的首张卡；焦点移开后停靠区卸载再重新挂载，不再跳回卡片', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    hitOf(host, 'bot', 'bot-alice').click()
+    await flush()
+    expect((document.activeElement as HTMLElement).dataset.testid).toBe('approval-ap-1')
+    const input = host.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+    input.focus()
+    expect(document.activeElement).toBe(input)
+    // 停靠区卸载（回总览）再重新挂载（从总览再进平台组，不经小人热区、不发新请求）：ap-1 仍在，但焦点不再被它抢走
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="approval-dock"]')).toBeNull()
+    const cell = host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement
+    cell.focus()
+    expect(document.activeElement).toBe(cell)
+    cell.click()
+    await flush()
+    expect(host.querySelector('[data-testid="approval-ap-1"]')).not.toBeNull()
+    const focusedCard = [...host.querySelectorAll('article.pixel-approval-card')].find((card) => card === document.activeElement)
+    expect(focusedCard).toBeUndefined()
+  })
+
+  it('悬停加固（热区集合变化）：悬停的房间热区因镜头平移离开视口、或因点击导航进入房间而从热区集合里消失时，悬停被清空，之后的绘制不再带它的高亮框', async () => {
+    useHitScene({ width: 100, height: 40 }) // 1600×640 源像素：X 可平移
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await floorView(host)
+    const canvas = canvasOf(host)
+    // 房间起初在视口左侧之外；向右拖 600 把镜头钳回左边界，房间热区出现
+    pointer(canvas, 'pointerdown', 300, 300)
+    pointer(canvas, 'pointermove', 900, 300)
+    pointer(canvas, 'pointerup', 900, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    vi.mocked(drawFloor).mockClear()
+    hitOf(host, 'room').dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+    // 向左拖 160 把房间推出视口（指针没有离开热区、也没有 pointerleave）：热区消失，悬停随之清空
+    pointer(canvas, 'pointerdown', 600, 300)
+    pointer(canvas, 'pointermove', 440, 300)
+    pointer(canvas, 'pointerup', 440, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(160)
+    expect(hitButtons(host)).toHaveLength(0)
+    expect(lastDraw().highlight ?? null).toBeNull()
+    // 拖回左边让房间回到视口，再次悬停后点击它进房：导航让房间热区从集合里消失，悬停同样被清空
+    pointer(canvas, 'pointerdown', 300, 300)
+    pointer(canvas, 'pointermove', 540, 300)
+    pointer(canvas, 'pointerup', 540, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    const room = hitOf(host, 'room')
+    room.dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+    // 上一步拖拽后的 click 会被拦下：先在房间热区上短按（位移为 0）再点击
+    pointer(room, 'pointerdown', 72, 104)
+    pointer(room, 'pointerup', 72, 104)
+    room.click()
+    await flush()
+    await wait(60)
+    expect(level(host)).toBe('room')
+    expect(keys(host)).not.toContain('room:room-1')
+    expect(lastDraw().highlight ?? null).toBeNull()
+  })
+
+  it('悬停加固（热区动作）：悬停小人时激活另一个热区也清空悬停——即使该小人的热区仍在集合里，面板打开后的绘制不再残留高亮框', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    vi.mocked(drawFloor).mockClear()
+    hitOf(host, 'bot', 'bot-alice').dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'bot', id: 'bot-alice' })
+    // 指针没有离开小人热区（没有 pointerleave）：激活白板热区打开看板
+    hitOf(host, 'whiteboard').click()
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
+    // 小人热区仍在集合里（不是靠集合变化清掉的），高亮框照样不再画
+    expect(keys(host)).toContain('bot:bot-alice')
+    expect(lastDraw().highlight ?? null).toBeNull()
+  })
 })

@@ -36,8 +36,12 @@ export interface ApprovalDockProps {
   /**
    * 聚焦请求：点击场景里的小人热区时请求把焦点落到该 Bot 在停靠区里的首张待处理卡（design 决策 approval-dock-focus-contract）。
    * 每次请求换一个新的 seq；该 Bot 没有待处理卡时不聚焦任何别的卡。
+   * 请求只在停靠区挂载后首次看到它的那次 effect 里消费一次（找没找到卡都算消费），消费后立即回调 onFocusHandled(seq)，
+   * 由 PixelShell 清空 dockFocus；卡片后到不补聚焦，停靠区卸载重挂时请求已不在、不再生效。
    */
   focusRequest?: { readonly botId: string; readonly seq: number } | null
+  /** 聚焦请求已被消费（恰一次/请求）：PixelShell 据此按 seq 清空 dockFocus，过期语义靠它而不是停靠区实例内的标记。 */
+  onFocusHandled?: (seq: number) => void
   onSoundEvent?: (event: 'done' | 'error') => void
   onOpenSettings?: (tab: 'models' | 'integrations', section?: 'connectors') => void
 }
@@ -57,6 +61,14 @@ function approvalDoneLabel(item: { readonly tool: string; readonly reason: strin
   return item.reason === '' ? item.tool : `${item.tool} · ${item.reason}`
 }
 
+/**
+ * 目标 Bot 在文档顺序里的首张待处理卡（聚焦候选）。管控卡（control-actions-card）与电脑操作中（computer-active-*）
+ * 是运行状态/控制卡：保留 data-bot-id 表明归属，但带 data-focus-role="status"，不参与聚焦（design 决策 approval-dock-focus-contract）。
+ */
+function firstPendingCardOf(root: HTMLElement, botId: string): HTMLElement | undefined {
+  return [...root.querySelectorAll<HTMLElement>('article.pixel-approval-card[data-bot-id]')].find((el) => el.dataset.botId === botId && el.dataset.focusRole !== 'status')
+}
+
 export function ApprovalDock({
   lang,
   readOnly,
@@ -67,21 +79,26 @@ export function ApprovalDock({
   sessionNames,
   sessionBots,
   focusRequest = null,
+  onFocusHandled,
   onSoundEvent,
   onOpenSettings
 }: ApprovalDockProps): preact.JSX.Element | null {
   const rootRef = useRef<HTMLElement | null>(null)
-  // 待处理卡聚焦契约（electron-office-scene-hit-targets）：请求聚焦某 Bot 时，把焦点落到该 Bot 在停靠区里的首张卡
-  //（卡片带 tabIndex={-1} 可聚焦、data-bot-id 标明归属），不碰其他 Bot 的卡；同一个请求只处理一次，卡片稍后才到时补聚焦。
+  // 待处理卡聚焦契约（electron-office-scene-hit-targets）：聚焦请求只在挂载后首次看到它的那次 effect 里消费一次——
+  // 找到目标 Bot 的首张待处理卡（tabIndex={-1} 可聚焦、data-bot-id 标明归属）就聚焦，找不到（该 Bot 没有待处理卡，
+  // 或停靠区此刻没有卡可渲染）也不等后到的卡、不碰其他 Bot 的卡；消费后立即经 onFocusHandled(seq) 通知 PixelShell 清空请求。
+  // 实例内的已处理标记只兜住「父组件没有清空」时的同一次请求：停靠区卸载重挂后实例状态会丢，过期靠父组件清空。
   const handledFocusRef = useRef<number | null>(null)
+  // 回调经 ref 取最新值：聚焦 effect 只跟请求与卡片模型走，不因父组件换了回调函数而重跑
+  const onFocusHandledRef = useRef(onFocusHandled)
+  onFocusHandledRef.current = onFocusHandled
   useEffect(() => {
     if (focusRequest === null || handledFocusRef.current === focusRequest.seq) return
-    const root = rootRef.current
-    if (root === null) return
-    const card = [...root.querySelectorAll<HTMLElement>('article.pixel-approval-card[data-bot-id]')].find((el) => el.dataset.botId === focusRequest.botId)
-    if (card === undefined) return // 该 Bot 没有待处理卡：不聚焦其他 Bot 的卡
     handledFocusRef.current = focusRequest.seq
-    card.focus()
+    const root = rootRef.current
+    const card = root === null ? undefined : firstPendingCardOf(root, focusRequest.botId)
+    if (card !== undefined) card.focus()
+    onFocusHandledRef.current?.(focusRequest.seq)
   }, [focusRequest, model])
   const s = APPROVAL_STRINGS[lang]
   const st = SETTINGS_STRINGS[lang]
@@ -448,7 +465,7 @@ export function ApprovalDock({
       })}
 
       {controlVisible && control !== null && (
-        <article class="pixel-approval-card" data-testid="control-actions-card" data-bot-id={target !== null && target.kind === 'bot' ? target.id : undefined} tabIndex={-1}>
+        <article class="pixel-approval-card" data-testid="control-actions-card" data-focus-role="status" data-bot-id={target !== null && target.kind === 'bot' ? target.id : undefined} tabIndex={-1}>
           <strong>{s.controlTitle}</strong>
           {control.roomWorking && roomId !== null && (
             <button type="button" disabled={disabled} data-testid="control-stop-room" onClick={() => void invoke('stop-room-work', { roomId }, s.stopRoom)}>
@@ -526,7 +543,7 @@ export function ApprovalDock({
       ))}
 
       {model.computerActive.map((active) => (
-        <article key={active.botId} class="pixel-approval-card" data-testid={`computer-active-${active.botId}`} data-bot-id={active.botId} tabIndex={-1}>
+        <article key={active.botId} class="pixel-approval-card" data-testid={`computer-active-${active.botId}`} data-focus-role="status" data-bot-id={active.botId} tabIndex={-1}>
           <strong>{s.computerOperating(active.app)}</strong>
           <Who name={botName(active.botId)} testid={`computer-active-who-${active.botId}`} />
           <button type="button" disabled={disabled} data-testid={`computer-stop-${active.botId}`} onClick={() => void invoke('computer-stop', { botId: active.botId }, `${s.stopComputer}: ${botName(active.botId) ?? active.botId}`)}>

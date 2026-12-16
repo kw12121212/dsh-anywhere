@@ -2,7 +2,7 @@
 // 三级导航 + Canvas 楼层 + 会话内的聊天面板与审批/写操作停靠区 + HUD（搜索、需要你、静音、离线与缓存）。
 // 导航、总览、搜索、需要你、未读全部由 shell.ts 的纯函数派生；停靠区卡片由 approvals.ts 按 tech 登记的数据源解码，
 // 写调用只经 ApprovalDock / ChatPanel 发出。离线时状态条与面包屑同时提示（不在像素场景内画水印）。
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import type { Atlas } from '../../main/scene/atlas'
 import { buildScene, type Scene } from '../../main/scene/scene'
@@ -294,9 +294,14 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const [hover, setHover] = useState<Highlight | null>(null)
   const hoverRef = useRef<Highlight | null>(null)
   hoverRef.current = hover
-  // 待处理卡聚焦请求：点小人热区时发出，ApprovalDock 把焦点落到该 Bot 的首张待处理卡
+  // 待处理卡聚焦请求：点小人热区时发出，ApprovalDock 把焦点落到该 Bot 的首张待处理卡。
+  // 请求只消费一次：停靠区消费后经 onFocusHandled 回传 seq，这里按 seq 清空；请求不长期保留，
+  // 否则卡片晚到或停靠区卸载重挂（开关房间对象面板、切走再回来）时会再把焦点抢过去。
   const [dockFocus, setDockFocus] = useState<{ botId: string; seq: number } | null>(null)
   const dockFocusSeq = useRef(0)
+  const handleFocusHandled = useCallback((seq: number): void => {
+    setDockFocus((prev) => (prev !== null && prev.seq === seq ? null : prev))
+  }, [])
   /** 上次按视口算出的适配倍数（进入新目标、过渡结束、重新取景时更新）：视口尺寸变化时据此区分「用户放大过」与「停在适配倍数」。 */
   const fitScaleRef = useRef<number | null>(null)
   /** 量取视口：stage 的 CSS 尺寸与物理像素尺寸（与 canvas-painter 同口径，非整数 DPR 不出现小数宽高）。 */
@@ -524,6 +529,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const syncHits = (targets: readonly HitTarget[]): void => {
     hitLatestRef.current = targets
     const signature = hitTargetsSignature(targets)
+    // 悬停目标已不在热区集合里（被视口裁剪、导航或镜头移动后消失）：按钮卸载不会派发 pointerleave，
+    // 这里主动清空悬停，位图缓冲不再画它的高亮框。
+    const hovered = hoverRef.current
+    if (hovered !== null && !targets.some((target) => hitTargetKey(target) === hitTargetKey(hovered))) setHover(null)
     if (signature !== hitSigRef.current) {
       hitSigRef.current = signature
       setHitList(targets)
@@ -879,6 +888,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   }
   /** 场景热区的动作：与总览房间格、成员列表、侧栏按钮走同一套导航与面板状态（electron-office-scene-hit-targets）。 */
   const activateHit = (action: HitAction): void => {
+    // 执行热区动作即结束这次悬停：目标可能被导航或面板替换，指针不动也不会再有 pointerleave
+    setHover(null)
     if (action.type === 'enter-room') {
       enterRoom(action.roomId, action.floorId)
       return
@@ -1211,6 +1222,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     sessionNames={sessionNames}
                     sessionBots={sessionBots}
                     focusRequest={dockFocus}
+                    onFocusHandled={handleFocusHandled}
                     onSoundEvent={(event) => {
                       soundRef.current.play(event)
                     }}
