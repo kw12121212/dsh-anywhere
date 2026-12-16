@@ -30,18 +30,6 @@ operations:
           - GIVEN: 团队没有 DSH Agent
           - WHEN: 用户查看镇中心广场
           - THEN: 广场里只有 Bot 小人，没有 Agent 小人，也没有为它预留的空工位
-        delegation-walk:
-          - GIVEN: 某小人位于它的家
-          - WHEN: 该 Bot 出现指向另一街区里另一群的有效委派
-          - THEN: 小人沿小镇道路逐格走到该群建筑的工位并停下，过程中不瞬移
-        removed-from-room:
-          - GIVEN: 某小人位于某个房间
-          - WHEN: 该 Bot 被移出该群
-          - THEN: 小人沿道路走回它的家
-        no-manual-move:
-          - GIVEN: 用户在小镇地图或建筑内部视图
-          - WHEN: 用户拖动某个小人
-          - THEN: 小人的位置不因此改变
     pixel-office-data-driven-walk:
       strength: MUST
       statement: 小人只按数据走动：Bot 被委派到别的群、工作目标房间变化或群成员变化时，小人沿小镇地图的可通行路径走到目标房间（建筑或广场格）；跨街区移动在同一张小镇地图上沿主路、街区街道与支路用确定性四邻接 A 星逐 tick 逐格走过去，不做跨层瞬移、不直接跳到入口格；被移出群时走回它的家；目标不可达或目标格不可走时停在原格等待并在下一 tick 重试。像素办公室不提供拖拽或手动移动小人的操作。

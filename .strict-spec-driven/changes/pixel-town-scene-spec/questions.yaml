@@ -40,3 +40,10 @@ resolved:
     status: resolved
     kind: requirement
     answered_by: roadmap
+  - id: android-shared-fixture-exemption
+    question: 改 scene-spec 与重冻 golden 后 android/core 两份读共享夹具的既有测试必红，而本变更不改 android/，怎么处理？
+    context: 完整回归包含 android/gradlew -p android/core test；PixelSceneLayoutTest 直接按旧行装箱断言 expected/simple-packing.json，PixelSceneTest 按旧路径 23 步硬断言 expected/shortest-path.json。若坚持 android/ 零改动，完整回归与红线数学互斥。
+    answer: Chief 2026-12-16 裁定 B：保留 android/ 与 src/preload/pixel.ts 零改动；t5 仍跑 config.yaml 完整回归命令，其中允许 android/core 仅上述两份读取共享夹具的既有测试失败（android/core 其余测试仍须通过），降级为已知过渡缺口记录，任何其它失败照常 FAIL，其余步骤（typecheck/build/vitest/e2e/Go/pixel 校验）必须 EXIT=0；缺口登记到 android-pixel-parity 的 android-pixel-scene-golden-parity，后续 Electron 变更沿用同一豁免直到 parity 里程碑。
+    status: resolved
+    kind: technical
+    answered_by: human
