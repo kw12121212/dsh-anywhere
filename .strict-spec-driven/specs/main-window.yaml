@@ -8,16 +8,20 @@ spec:
 requirements:
   start-harness-when-configured:
     strength: MUST
-    statement: Electron 桌面端默认界面模式为像素办公室（无 ui-mode.json 或内容非法时回退 pixel）；启动时及 macOS 无主窗 activate 时按持久化界面模式创建主窗口：pixel 模式加载像素办公室并由主进程经 persist:dsh 连接 harness；classic 模式加载经典本地壳并经经典外壳控制器探测后打开共享 persist:dsh 的无 preload 远程 WebContentsView。
+    statement: Electron 桌面端默认界面模式为经典版（无 ui-mode.json、文件不可读、内容非 JSON 或字段非法时安全回退 classic）；启动时及 macOS 无主窗 activate 时按持久化界面模式创建主窗口：classic 模式加载经典本地壳并经经典外壳控制器探测后打开共享 persist:dsh 的无 preload 远程 WebContentsView；pixel 模式加载像素办公室并由主进程经 persist:dsh 连接 harness；显式持久化 pixel 的用户仍进入像素办公室。
     scenarios:
-      pixel-main-default:
-        - GIVEN: 本机无 ui-mode.json（或 ui-mode.json 内容损坏）且已保存合法 harness 地址
-        - WHEN: 用户启动 Electron 应用
-        - THEN: 主窗口默认显示像素办公室并由主进程建立连接，不修改 config.json
       classic-main-persisted:
         - GIVEN: 本机已持久化界面模式为 classic 且已保存合法 harness 地址
         - WHEN: 用户启动 Electron 应用
         - THEN: 主窗口以经典外壳打开远程 harness 视图且复用 persist:dsh 会话
+      classic-main-default:
+        - GIVEN: 本机无 ui-mode.json（或 ui-mode.json 不可读/内容损坏/字段非法）且已保存合法 harness 地址
+        - WHEN: 用户启动 Electron 应用
+        - THEN: 主窗口默认以经典本地壳打开并经经典外壳控制器探测打开远程 harness 视图（复用 persist:dsh、无 preload），不修改 config.json 或 ui-mode.json
+      pixel-main-persisted:
+        - GIVEN: 本机已持久化界面模式为 pixel 且已保存合法 harness 地址
+        - WHEN: 用户启动 Electron 应用
+        - THEN: 主窗口以像素办公室打开并由主进程经 persist:dsh 建立连接
   reload-menu:
     strength: MUST
     statement: 视图菜单的「重新加载」（CmdOrCtrl+R）按当前活跃界面模式分发：像素模式下触发主进程连接重试，经典模式下触发经典外壳控制器重新探测并打开已保存 harness 地址，均不使用 Chromium 默认 reload。
