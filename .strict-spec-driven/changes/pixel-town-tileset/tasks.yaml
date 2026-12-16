@@ -24,7 +24,7 @@ sections:
         ② 不改 testdata/pixel-office/prototype 任何样例或 PNG；跑 node scripts/pixel-prototype.mts 校验通过，并用 `git diff --exit-code "$(git merge-base HEAD dev)" -- testdata/pixel-office/prototype` 证明相对 dev 零改动（16 张已通过小镇图 + 既有 floor/room 图零偏离）。
         ③ 不改其它白名单外文件。
         实跑证据（基点 75e50b1）：本命令改前退出 1、零输出（首个失败子句 grep -qF '定稿小镇户外瓦片' docs/pixel-office-design.md 0 处）；命令 654 字节、sha16 87c1b9402c5f9697、零分号、bash -n 0。修后输出 T2_DOCS_TILESET、T2_PROTOTYPE_OK、T2_APPROVED_IMAGES_INTACT。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-tileset && mkdir -p /tmp/dnr-tile && grep -qF '定稿小镇户外瓦片' docs/pixel-office-design.md && grep -qF 'roofAlt' docs/pixel-office-design.md && grep -qF 'town-slab-cross' docs/pixel-office-design.md && grep -qE '^\| 修订 14 \|.*pixel-town-tileset' docs/pixel-office-design.md && echo T2_DOCS_TILESET && node scripts/pixel-prototype.mts > /tmp/dnr-tile/t2-prototype.log 2>&1 && echo T2_PROTOTYPE_OK && git diff --exit-code "$(git merge-base HEAD dev)" -- testdata/pixel-office/prototype > /tmp/dnr-tile/t2-prototype-diff.out 2>&1 && echo T2_APPROVED_IMAGES_INTACT
   Verification:
     final-regression-and-gates:
