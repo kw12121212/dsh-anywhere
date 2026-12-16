@@ -43,7 +43,7 @@ sections:
         ① docs/pixel-office-design.md：改写 §5.1（层级/小镇全景）、§5.2（楼层视图→小镇全景：Canvas 草地/道路/广场/建筑外观、统一 3/4 俯视屋顶在上/窗行/门立面在下、屋顶奇偶取色、活动亮窗与「!」、无进度/气泡）、§5.3（房间内部口径保持并衔接小镇）、§6.1 导航（两级导航：小镇全景→建筑内部，面包屑「小镇 › 建筑名」，街区跳转含整镇/广场/街区，移除楼层级）、§8 渲染（小镇全景画布与镜头）、§9 音效（总览不响改为小镇全景全镇播 step 音）、§12 工程落点（新增 town.ts/draw-town.ts、PixelShell/shell/camera/scene-hit-targets/i18n/css 接线与测试落点），补充 DOM 街区与建筑列表等价入口、建筑热区、活动迹象与减少动态效果口径；在文末修订记录追加一行「| 修订 15 | 2026-12-17 | 变更 pixel-town-map：... |」（当前最新为修订 14，顺接 15；含字面「修订 15」与「pixel-town-map」），既有 §17 效果图记录与其它章节不改。
         ② docs/pixel-office-must-disposition.md：只同步受两级导航/活动迹象/等价入口影响的既有行措辞（如 windows-three-column-shell 的等价入口说明、windows-team-sidebar-and-read-state 等提及总览/楼层/三级导航的行，改写为小镇全景、两级导航与 DOM 街区与建筑列表等价入口，不改处置结论）；不新增虚构需求 id（不得出现 pixel-office-town-map 行）、不新增 MUST，处置表「pixel-office 新增需求登记」区保持与主规格一致。不改任何规格文件与代码。
         实跑证据（基点 04272db）：本命令改前退出 1、零输出（修订 15 与小镇 › 等标记缺失）；命令 576 字节、sha16 6a1144d9eb8b5806、零分号、bash -n 0。改后输出 T4_TOWN_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-map && grep -qF '小镇全景' docs/pixel-office-design.md && grep -qF '小镇 ›' docs/pixel-office-design.md && grep -qE '^\| 修订 15 \| 2026-12-17 \|.*pixel-town-map' docs/pixel-office-design.md && grep -qF '两级导航' docs/pixel-office-design.md && grep -qF '街区与建筑列表' docs/pixel-office-design.md && grep -qF '小镇全景' docs/pixel-office-must-disposition.md && test "$(grep -cF 'pixel-office-town-map' docs/pixel-office-must-disposition.md)" = 0 && echo T4_TOWN_DOCS_OK
     final-regression-and-gates:
       text: |-
