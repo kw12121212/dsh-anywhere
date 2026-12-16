@@ -5,8 +5,28 @@ import { provideShellText } from './shell-text'
 export interface ShellStrings {
   appName: string
   openDesks: string
+  /** 小镇全景（两级导航：小镇全景 → 建筑内部）的页面标题；面包屑首项、画布可读名称另有专键。 */
   overviewTitle: string
-  floorTitle: (name: string) => string
+  /** 面包屑首项「小镇」。 */
+  townCrumb: string
+  /** 小镇全景画布的可读名称。 */
+  townViewLabel: string
+  /** 建筑内部画布的可读名称。 */
+  roomViewLabel: (room: string) => string
+  /** 街区跳转控件的可读名称与三个选项文案（整镇、广场、某街区的建筑数）。 */
+  blockJump: string
+  townWhole: string
+  plazaLabel: string
+  blockEntry: (name: string, count: number) => string
+  /** 街区在 DOM 列表里的标题与建筑列表的可读名称；街区缺名时的通用名称。 */
+  blockFallback: string
+  blockListLabel: (block: string) => string
+  /** 小镇全景里「有人工作」的列表徽标，与等待处理徽标并列。 */
+  workingBadge: string
+  /** 面包屑「小镇 › 建筑名」里的分隔符，只作视觉呈现（aria-hidden）。 */
+  crumbSeparator: string
+  /** 把可读名称的几段拼成一句：中文用全角逗号，English 用逗号加空格（界面代码不硬编码标点）。 */
+  joinLabels: (parts: readonly string[]) => string
   roomTitle: (name: string) => string
   back: string
   breadcrumb: string
@@ -24,7 +44,6 @@ export interface ShellStrings {
   chatPlaceholderBody: string
   roomListLabel: (floor: string) => string
   memberListLabel: (room: string) => string
-  floorViewLabel: (floor: string) => string
   botEntry: (name: string) => string
   /** 房间内部说话气泡的可读名称（electron-office-speech-bubbles）：读出发言者与内容；空白气泡说明正在发言。 */
   speechBubbleAria: (name: string, text: string) => string
@@ -47,8 +66,7 @@ export interface ShellStrings {
   offlineCleared: string
   shortcutSearch: string
   shortcutNeedsYou: string
-  /** 面包屑缺名时的通用名称（楼层 / 房间 / Bot），绝不回退到原始 id。 */
-  floorFallback: string
+  /** 面包屑缺名时的通用名称（房间 / Bot），绝不回退到原始 id。 */
   roomFallback: string
   chatFallback: string
   /** 顶栏「需要你」图标按钮的可读名称（有待处理项时带数量）。 */
@@ -64,8 +82,19 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
   zh: {
     appName: 'DSH Office',
     openDesks: '开放工位区',
-    overviewTitle: '整栋楼',
-    floorTitle: (name) => `${name} 楼层`,
+    overviewTitle: '小镇全景',
+    townCrumb: '小镇',
+    townViewLabel: '小镇全景',
+    roomViewLabel: (room) => `${room} 建筑内部`,
+    blockJump: '街区跳转',
+    townWhole: '整镇',
+    plazaLabel: '广场',
+    blockEntry: (name, count) => `${name}，${count} 栋建筑`,
+    blockFallback: '街区',
+    blockListLabel: (block) => `${block} 的建筑列表`,
+    workingBadge: '有人工作',
+    crumbSeparator: '›',
+    joinLabels: (parts) => parts.filter((part) => part !== '').join('，'),
     roomTitle: (name) => `${name} 房间`,
     back: '返回',
     breadcrumb: '面包屑',
@@ -90,7 +119,6 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     chatPlaceholderBody: '聊天面板由后续变更承接，本阶段只预留位置。',
     roomListLabel: (floor) => `${floor} 的房间列表`,
     memberListLabel: (room) => `${room} 的成员列表`,
-    floorViewLabel: (floor) => `${floor} 楼层视图`,
     botEntry: (name) => `${name}（Bot）`,
     speechBubbleAria: (name, text) => (text === '' ? `${name} 正在发言` : `${name} 说：${text}`),
     roomEntry: (name, members) => `${name}，${members} 名成员`,
@@ -112,7 +140,6 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineCleared: '缓存已清除，离线队列不受影响',
     shortcutSearch: 'Ctrl/Cmd+K 搜索',
     shortcutNeedsYou: 'Ctrl/Cmd+1 需要你',
-    floorFallback: '楼层',
     roomFallback: '房间',
     chatFallback: 'Bot',
     needsYouButton: (n) => (n === null || n === 0 ? '需要你' : `需要你（${n}）`),
@@ -124,8 +151,19 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
   en: {
     appName: 'DSH Office',
     openDesks: 'Open desks',
-    overviewTitle: 'Building',
-    floorTitle: (name) => `${name} floor`,
+    overviewTitle: 'Town',
+    townCrumb: 'Town',
+    townViewLabel: 'Town panorama',
+    roomViewLabel: (room) => `${room} interior`,
+    blockJump: 'Jump to a block',
+    townWhole: 'Whole town',
+    plazaLabel: 'Plaza',
+    blockEntry: (name, count) => `${name}, ${count} ${count === 1 ? 'building' : 'buildings'}`,
+    blockFallback: 'Block',
+    blockListLabel: (block) => `Buildings in ${block}`,
+    workingBadge: 'Working',
+    crumbSeparator: '›',
+    joinLabels: (parts) => parts.filter((part) => part !== '').join(', '),
     roomTitle: (name) => `${name} room`,
     back: 'Back',
     breadcrumb: 'Breadcrumb',
@@ -150,7 +188,6 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     chatPlaceholderBody: 'The chat panel arrives in a later change; this stage only reserves the space.',
     roomListLabel: (floor) => `Rooms on ${floor}`,
     memberListLabel: (room) => `Members of ${room}`,
-    floorViewLabel: (floor) => `${floor} floor view`,
     botEntry: (name) => `${name} (bot)`,
     speechBubbleAria: (name, text) => (text === '' ? `${name} is speaking` : `${name}: ${text}`),
     roomEntry: (name, members) => `${name}, ${members} members`,
@@ -172,7 +209,6 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineCleared: 'Cache cleared; the offline queue is untouched',
     shortcutSearch: 'Ctrl/Cmd+K search',
     shortcutNeedsYou: 'Ctrl/Cmd+1 needs you',
-    floorFallback: 'Floor',
     roomFallback: 'Room',
     chatFallback: 'Bot',
     needsYouButton: (n) => (n === null || n === 0 ? 'Needs you' : `Needs you (${n})`),

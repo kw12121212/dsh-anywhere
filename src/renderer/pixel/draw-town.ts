@@ -83,8 +83,8 @@ function inRect(x: number, y: number, rect: { readonly x: number; readonly y: nu
   return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
 }
 
-/** 小人当前格是否落在某栋建筑的包围盒内：在建筑里的小人被屋顶盖住，全景不画（活动迹象由亮窗表达）。 */
-function indoors(layout: FloorLayout, cell: Cell): boolean {
+/** 小人当前格是否落在某栋建筑的包围盒内：在建筑里的小人被屋顶盖住，全景不画（活动迹象由亮窗表达）；动画时钟据此判断它是否可见。 */
+export function isIndoors(layout: FloorLayout, cell: Cell): boolean {
   return layout.rooms.some((room) => inRect(cell.x, cell.y, room))
 }
 
@@ -171,7 +171,7 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
     })
   }
   const addSprite = (cell: Cell | null, origin: { x: number; y: number }, appearance: Appearance, facing: string, status: string, moving: boolean): void => {
-    if (cell === null || indoors(layout, cell)) return
+    if (cell === null || isIndoors(layout, cell)) return
     if (origin.x >= view.width || origin.y >= view.height || origin.x + frameW <= 0 || origin.y + frameH <= 0) return
     layer.push({
       base: origin.y + frameH,

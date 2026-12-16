@@ -48,7 +48,8 @@ export interface BubbleView {
 }
 
 export interface SceneBubbleInput {
-  readonly level: 'overview' | 'floor' | 'room'
+  /** 两级导航：只有 room 级输出叠层；小镇全景返回空集。 */
+  readonly level: 'overview' | 'room'
   readonly roomId: string | null
   readonly layout: FloorLayout | undefined
   readonly scene: Scene

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FloorLayout, RoomBox } from '../../main/scene/layout'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
-import { fitFrame, floorFraming, roomFraming, transitionFrame } from './camera'
+import { fitFrame, roomFraming, townFraming, transitionFrame } from './camera'
 import { SPRITE_BODY } from './draw-floor'
 import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitInput, type HitTarget } from './scene-hit-targets'
 
@@ -53,7 +53,7 @@ const scene = (bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = 
     model: { roomById: new Map(Object.entries(roomFloors).map(([roomId, floorId]) => [roomId, { floorId }])) }
   } as unknown as Scene)
 const view = (cssW = 800, cssH = 500, dpr = 1): HitInput['view'] => ({ cssW, cssH, dpr })
-const base = (over: Partial<HitInput> = {}): HitInput => ({ level: 'floor', roomId: null, layout, scene: scene([]), camera: { x: 0, y: 0, scale: 3 }, view: view(), frame: FRAME, ...over })
+const base = (over: Partial<HitInput> = {}): HitInput => ({ level: 'overview', roomId: null, layout, scene: scene([]), camera: { x: 0, y: 0, scale: 3 }, view: view(), frame: FRAME, ...over })
 const inRoom = (bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = [], over: Partial<HitInput> = {}): HitTarget[] =>
   computeHitTargets(base({ level: 'room', roomId: 'room-a', camera: { x: 0, y: 0, scale: 1 }, scene: scene(bots, agents), ...over }))
 const byKey = (targets: readonly HitTarget[], kind: string, id?: string): HitTarget => {
@@ -62,8 +62,8 @@ const byKey = (targets: readonly HitTarget[], kind: string, id?: string): HitTar
   return found
 }
 
-describe('scene-hit-targets > 楼层视图的房间热区', () => {
-  it('每个房间一个热区：坐标按镜头帧换算，平移随 camera 反向移动、缩放按整数倍放大、DPR 2 时除以 2', () => {
+describe('scene-hit-targets > 小镇全景的建筑热区', () => {
+  it('每栋建筑一个热区：坐标按镜头帧换算，平移随 camera 反向移动、缩放按整数倍放大、DPR 2 时除以 2', () => {
     const [a, b] = computeHitTargets(base())
     expect(a).toMatchObject({ kind: 'room', id: 'room-a', action: { type: 'enter-room', roomId: 'room-a', floorId: 'sec-a' } })
     // 房间 a：(1,0) 7×8 格 = (16,0) 112×128 源像素；3 倍、DPR 1
@@ -95,14 +95,14 @@ describe('scene-hit-targets > 楼层视图的房间热区', () => {
     const clipped = computeHitTargets(base({ camera: { x: 150, y: 0, scale: 3 } }))
     expect(clipped.map((t) => t.id)).toEqual(['room-b'])
     expect(clipped[0]?.rect).toEqual({ x: 0, y: 0, width: 318, height: 384 })
-    // 缩略总览没有热区；楼层布局未知时没有热区
-    expect(computeHitTargets(base({ level: 'overview' }))).toEqual([])
+    // 小镇全景就是建筑热区（两级导航下没有「无热区的缩略总览」）；小镇布局未知时没有热区
+    expect(computeHitTargets(base({ level: 'overview' })).map((t) => hitTargetKey(t))).toEqual(['room:room-a', 'room:room-b'])
     expect(computeHitTargets(base({ layout: undefined }))).toEqual([])
-    // 过渡：整层 → 房间 a，首末帧分别等于两个目标各自的取景，中间帧的位置与首末都不同（每帧重算）
+    // 过渡：小镇全景（整镇）→ 建筑内部 a，首末帧分别等于两个目标各自的取景，中间帧的位置与首末都不同（每帧重算）
     const [w, h] = [2400, 1500]
-    const start = fitFrame(floorFraming(layout), w, h)
+    const start = fitFrame(townFraming(layout), w, h)
     const end = fitFrame(roomFraming(ROOM_A), w, h)
-    const mid = transitionFrame(floorFraming(layout), roomFraming(ROOM_A), 0.5, w, h)
+    const mid = transitionFrame(townFraming(layout), roomFraming(ROOM_A), 0.5, w, h)
     const roomA = (camera: HitInput['camera']): HitTarget => byKey(computeHitTargets(base({ camera, view: view(800, 500) })), 'room', 'room-a')
     const xs = [start, mid, end].map((camera) => roomA(camera).rect.x)
     expect(xs[0]).not.toBe(xs[1])
@@ -184,7 +184,7 @@ describe('scene-hit-targets > 房间内部的小人与对象热区', () => {
     // 减少动态效果 / quiet：走动中的小人直接画在目标格
     const fromOld = [bot('walker', 3, 2, { moving: true, targetCell: { x: 4, y: 2 } })]
     expect(byKey(inRoom(fromOld, [], { prevScene: prev, stepProgress: 0.2, staticFrames: true }), 'bot', 'walker').rect.x).toBe(64)
-    // 房间目标不在当前楼层的房间包围盒里（Bot 私聊视图，画面等同整层）：只有房间热区，没有小人与对象热区
+    // 房间目标不在布局的房间包围盒里（Bot 私聊视图，画面仍是小镇全景）：只有建筑热区，没有小人与对象热区
     expect(computeHitTargets(base({ level: 'room', roomId: 'bot-1', scene: scene([bot('bot-1', 3, 2)]) })).map((t) => t.kind)).toEqual(['room', 'room'])
   })
 })

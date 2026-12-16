@@ -3,7 +3,7 @@
 // 不依赖 DOM 与真实定时器：定时器、时间与可见性全部经注入的假环境控制。
 import { describe, expect, it } from 'vitest'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
-import { BEAT_MS, createAnimationClock, frameIndexFor, hasVisibleAnimation, needsSceneTick, stepOffset } from './animation-clock'
+import { BEAT_MS, createAnimationClock, frameIndexFor, hasVisibleAnimation, hasVisibleTownAnimation, needsSceneTick, stepOffset } from './animation-clock'
 
 /** 假环境：定时器按到期时间排队，advance 推进虚拟时间并触发到期的拍；可见性可切换。 */
 function fakeEnv(visible = true) {
@@ -234,5 +234,23 @@ describe('hasVisibleAnimation > 画面里是否有可见动画需要推进', () 
     expect(hasVisibleAnimation(scene([bot({ status: 'error' })], [agent({ moving: true })]), 'f1', frameCountOf)).toBe(true)
     // Agent 在未显示楼层不计入
     expect(hasVisibleAnimation(scene([bot({ status: 'error' })], [agent({ floorId: 'f9', status: 'working' })]), 'f1', frameCountOf)).toBe(false)
+  })
+})
+
+describe('hasVisibleTownAnimation > 小镇全景里是否有可见动画（pixel-town-map）', () => {
+  it('全镇可见、不按 floorId 过滤：别的街区的小人走动或多帧状态都算；画在全景里的小人由 drawn 判定（在建筑里的不计）；画布未挂载为零', () => {
+    // 别的街区（f9）的工作中小人：在全景里照常轮播
+    expect(hasVisibleTownAnimation(scene([bot({ floorId: 'f9', status: 'working' })]), frameCountOf)).toBe(true)
+    expect(hasVisibleTownAnimation(scene([], [agent({ floorId: 'f9', moving: true })]), frameCountOf)).toBe(true)
+    expect(hasVisibleTownAnimation(scene([bot({ floorId: 'f9', status: 'waiting' })]), frameCountOf)).toBe(true)
+    // 只有单帧状态且无人走动：没有可见动画
+    expect(hasVisibleTownAnimation(scene([bot({ status: 'error' }), bot({ botId: 'b2', floorId: 'f9', status: 'done' })]), frameCountOf)).toBe(false)
+    // 在建筑里的小人（屋顶之下不画）不计入：drawn 按格判定，画在全景里的才算
+    const onStreet = (who: { readonly cell: { readonly x: number; readonly y: number } | null }): boolean => who.cell !== null && who.cell.x >= 9
+    expect(hasVisibleTownAnimation(scene([bot({ status: 'working', cell: { x: 2, y: 1 } })]), frameCountOf, onStreet)).toBe(false)
+    expect(hasVisibleTownAnimation(scene([bot({ status: 'working', cell: { x: 2, y: 1 } })]), frameCountOf)).toBe(true)
+    expect(hasVisibleTownAnimation(scene([bot({ moving: true, cell: { x: 9, y: 1 } })]), frameCountOf, onStreet)).toBe(true)
+    // 画布未挂载
+    expect(hasVisibleTownAnimation(scene([bot({ moving: true })]), frameCountOf, undefined, false)).toBe(false)
   })
 })

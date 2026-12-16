@@ -1,9 +1,12 @@
 // 镜头（纯逻辑、不依赖 DOM，风格同 scheduler.ts 与 animation-clock.ts）：取景目标矩形（世界源像素）、整数倍缩放的适配与居中、
-// 平移与缩放的钳制、过渡的目标矩形插值，以及相机帧到 drawFloor Viewport 的换算。定时器、绘制与事件都留在渲染层（PixelShell.tsx）。
-// 规格依据：pixel-office-camera（楼层整层按整数倍缩放并居中；进入房间推近到房间包围盒并在上方留出状态图标与小人的高度；
-// 整数倍缩放钳制在适配倍数到 16 倍之间；内容小于视口时居中；过渡只插值目标矩形，不插值倍数）。
+// 平移与缩放的钳制、过渡的目标矩形插值，以及相机帧到绘制 Viewport 的换算。定时器、绘制与事件都留在渲染层（PixelShell.tsx）。
+// 小镇全景的三个取景目标（整镇 townFraming、广场 plazaFraming、街区 blockFraming）的几何在 town.ts，这里原样转出，镜头只认矩形。
+// 规格依据：pixel-office-camera（小镇全景把整张小镇按整数倍缩放并居中、顶部留一行给建筑上方的「!」；进入建筑推近到该建筑包围盒
+// 并在上方留出状态图标与小人的高度；街区跳转把镜头移到该街区取景；整数倍缩放钳制在适配倍数到 16 倍之间；内容小于视口时居中；
+// 过渡只插值目标矩形，不插值倍数）。
 
 import type { Viewport } from './draw-floor'
+export { blockFraming, plazaFraming, townFraming } from './town'
 
 /** 一格的边长（源像素）。 */
 const CELL_PX = 16
@@ -35,7 +38,7 @@ export interface CameraFrame {
 /** 缩放上界：适配倍数与用户缩放都不超过它。 */
 export const MAX_SCALE = 16
 
-/** 楼层取景目标：整层（一格 16 源像素），左上角在原点。 */
+/** 整层取景目标（一格 16 源像素，左上角在原点）：不带顶部「!」余量的旧整层口径，只给单测与对照用；小镇全景用 townFraming。 */
 export function floorFraming(layout: { width: number; height: number }): FramingRect {
   return { x: 0, y: 0, width: layout.width * CELL_PX, height: layout.height * CELL_PX }
 }

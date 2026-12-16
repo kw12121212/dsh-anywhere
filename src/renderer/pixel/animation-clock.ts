@@ -144,3 +144,28 @@ export function hasVisibleAnimation(
   }
   return false
 }
+
+/**
+ * 小镇全景里是否有可见动画：全镇所有小人都画在同一张小镇地图上（不按 floorId 过滤），所以有任何一个画在全景里的小人在走动、
+ * 或处于多帧状态动画就返回 true。drawn 由调用方给出「这个小人是否画在全景里」（在建筑里的小人在屋顶之下，不画，不计入）；
+ * 画布未挂载时同样没有可见动画。
+ */
+export function hasVisibleTownAnimation(
+  scene: Scene,
+  frameCountOf: (status: string, facing: string) => number,
+  drawn: (who: { readonly cell: { readonly x: number; readonly y: number } | null }) => boolean = () => true,
+  viewMounted = true
+): boolean {
+  if (!viewMounted) return false
+  for (const bot of scene.bots) {
+    if (!drawn(bot)) continue
+    if (bot.moving) return true
+    if (frameCountOf(bot.status, bot.facing) > 1) return true
+  }
+  for (const agent of scene.agents) {
+    if (!drawn(agent)) continue
+    if (agent.moving) return true
+    if (frameCountOf(agent.status, agent.facing) > 1) return true
+  }
+  return false
+}

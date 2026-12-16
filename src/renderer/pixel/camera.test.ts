@@ -1,8 +1,11 @@
 // 镜头的纯逻辑测试（electron-office-camera t2）：楼层与房间的取景矩形、整数倍适配与封顶、居中、平移与缩放的钳制、
 // 缩放锚点守恒、Viewport 换算的负 scroll、过渡插值的首末与中间。纯函数，不依赖 DOM 与定时器。
 import { describe, expect, it } from 'vitest'
+import type { FloorLayout } from '../../main/scene/layout'
+import type { Scene } from '../../main/scene/scene'
 import {
   MAX_SCALE,
+  blockFraming,
   clampFrame,
   fitFrame,
   fitScale,
@@ -10,9 +13,12 @@ import {
   frameViewport,
   interpolateFraming,
   panBy,
+  plazaFraming,
   roomFraming,
+  townFraming,
   transitionFrame,
-  zoomBy
+  zoomBy,
+  type FramingRect
 } from './camera'
 
 /** 20×12 格的楼层（源像素 320×192）。 */
@@ -157,5 +163,71 @@ describe('camera', () => {
     expect(middle.scale).toBe(4) // 插值矩形 200×152：floor(1280/200)=6、floor(720/152)=4
     expect(middle.scale).toBeGreaterThan(first.scale)
     expect(middle.scale).toBeLessThan(last.scale)
+  })
+})
+
+// 小镇全景的三个取景目标（pixel-town-map）：几何在 town.ts，镜头经 camera 原样取用——整镇居中（顶部留一行给「!」）、
+// 广场 / 街区取景向四周各扩 1 格、街区之间与返回整镇的过渡插值。
+describe('camera > 小镇全景的取景目标', () => {
+  /** 20×12 格的小镇：广场开放区 (2,5) 4×3；街区 sec-a 两栋建筑 (10,1) 7×8 与 (9,6) 7×6。 */
+  const layout = {
+    floorId: 'sec-a',
+    width: 20,
+    height: 12,
+    openArea: { x: 2, y: 5, width: 4, height: 3 },
+    rooms: [
+      { roomId: 'room-a1', x: 10, y: 1, width: 7, height: 8 },
+      { roomId: 'room-a2', x: 9, y: 6, width: 7, height: 6 }
+    ]
+  } as unknown as FloorLayout
+  const scene = {
+    model: { roomById: new Map([
+      ['room-a1', { floorId: 'sec-a' }],
+      ['room-a2', { floorId: 'sec-a' }]
+    ]) }
+  } as unknown as Scene
+  const [w, h] = [1280, 720]
+
+  it('townFraming：整镇换算源像素并在顶部多留一行；1280×720 下按 3 倍居中，Viewport 的 scrollX/scrollY 为负的居中值', () => {
+    const town = townFraming(layout)
+    expect(town).toEqual({ x: 0, y: -16, width: 320, height: 208 })
+    const frame = fitFrame(town, w, h)
+    expect(frame.scale).toBe(3) // min(floor(1280/320), floor(720/208)) = 3
+    const view = frameViewport(frame, w, h)
+    expect(view).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
+  })
+
+  it('plazaFraming：广场开放区向四周各扩 1 格；blockFraming：街区建筑包围盒的并集向四周各扩 1 格，没有建筑或未知街区返回 null', () => {
+    expect(plazaFraming(layout)).toEqual({ x: 16, y: 64, width: 96, height: 80 })
+    // 并集 x 9..17、y 1..12（8×11 格）→ 再扩 1 格：x 8、y 0、10×13 格
+    expect(blockFraming(layout, scene, 'sec-a')).toEqual({ x: 128, y: 0, width: 160, height: 208 })
+    expect(blockFraming(layout, scene, 'sec-empty')).toBeNull()
+    expect(blockFraming(layout, scene, 'plaza')).toBeNull()
+    expect(blockFraming(layout, scene, 'no-such-block')).toBeNull()
+    // 广场取景放大得多：96×80 在 1280×720 下 9 倍（封顶 16）
+    expect(fitScale(plazaFraming(layout), w, h)).toBe(9)
+    expect(fitScale(blockFraming(layout, scene, 'sec-a') as FramingRect, w, h)).toBe(3)
+  })
+
+  it('街区跳转与返回拉远：广场 → 整镇、广场 → 街区都只插值目标矩形，首末帧等于各自取景，中间帧仍取整数倍并介于两者之间', () => {
+    const town = townFraming(layout)
+    const plaza = plazaFraming(layout)
+    const block = blockFraming(layout, scene, 'sec-a') as FramingRect
+    const far = fitFrame(town, w, h)
+    const near = fitFrame(plaza, w, h)
+    expect(near.scale).toBe(9)
+    expect(transitionFrame(plaza, town, 0, w, h).scale).toBe(near.scale)
+    expect(transitionFrame(plaza, town, 1, w, h).scale).toBe(far.scale)
+    const middle = transitionFrame(plaza, town, 0.5, w, h)
+    expect(middle.scale).toBe(5) // 插值矩形 208×144：min(6, 5)
+    expect(middle.scale).toBeGreaterThan(far.scale)
+    expect(middle.scale).toBeLessThan(near.scale)
+    // 返回后拉远回整镇：末帧就是整镇的居中取景
+    expect(transitionFrame(plaza, town, 1, w, h).x).toBeCloseTo(far.x, 9)
+    expect(transitionFrame(plaza, town, 1, w, h).y).toBeCloseTo(far.y, 9)
+    // 街区取景 3 倍、与整镇同倍数：过渡中只平移，倍数不乱跳
+    const toBlock = transitionFrame(plaza, block, 0.5, w, h)
+    expect(Number.isInteger(toBlock.scale)).toBe(true)
+    expect(transitionFrame(plaza, block, 1, w, h).scale).toBe(3)
   })
 })

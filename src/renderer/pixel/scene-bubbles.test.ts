@@ -113,7 +113,7 @@ describe('scene-bubbles > 选入与排除', () => {
   it('楼层视图、缩略总览、Bot 私聊视图与没有布局时都是空集', () => {
     const inRoom = base({ scene: scene([alice({ speaking: true })]) })
     expect(computeSceneBubbles(inRoom)).toHaveLength(2)
-    expect(computeSceneBubbles({ ...inRoom, level: 'floor' })).toEqual([])
+    expect(computeSceneBubbles({ ...inRoom, level: 'overview' })).toEqual([])
     expect(computeSceneBubbles({ ...inRoom, level: 'overview' })).toEqual([])
     // Bot 私聊：roomId 是 Bot id，不在布局的房间列表里
     expect(computeSceneBubbles({ ...inRoom, roomId: 'alice' })).toEqual([])

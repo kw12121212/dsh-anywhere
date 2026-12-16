@@ -1,33 +1,22 @@
 // 像素办公室只读骨架的视图模型（纯逻辑，不依赖 DOM 与 Preact）：
-// 导航状态机、缩略总览房间格、「需要你」分节、搜索索引、未读派生、整数倍缩放与可见区域。
+// 两级导航状态机、「需要你」分节、搜索索引、未读派生、整数倍缩放与可见区域。
+// 小镇全景的 DOM 街区与建筑列表视图模型在 town.ts（buildTownBlocks），这里只提供它要用的等待处理房间集合。
 // 输入是主进程推送的团队数据快照（scene-read-fields 的只读字段）；本模块不发起任何请求、不含任何写调用。
 
 import { shellText } from './shell-text'
 
-export type Level = 'overview' | 'floor' | 'room'
+/** 导航两级（pixel-office-three-level-navigation）：小镇全景与建筑内部；街区不是独立层级，只是全景里的一个取景目标。 */
+export type Level = 'overview' | 'room'
 
 export interface NavState {
   level: Level
+  /** 建筑内部：该建筑所在的街区（楼层键），供场景查询；从成员列表等入口进入时沿用当前值。 */
   floorId: string | null
   roomId: string | null
-  /** 面包屑：从总览到当前层级依次经过的层级 id（不含总览）。 */
+  /** 小镇全景里的取景街区：null 为整镇，'plaza' 为广场，其余为街区（楼层）id。 */
+  blockId: string | null
+  /** 面包屑：从小镇全景到当前层级依次经过的层级 id（不含小镇全景）。 */
   trail: { level: Level; id: string }[]
-}
-
-export interface RoomCell {
-  roomId: string
-  name: string
-  memberCount: number
-  /** 该房间有等待用户处理的项（提问、审批、卡片或收件箱条目）时为真。 */
-  pending: boolean
-}
-
-export interface FloorRow {
-  floorId: string
-  name: string
-  rooms: RoomCell[]
-  /** 单层房间数超过 12：该行横向滚动，不分页。 */
-  scrolls: boolean
 }
 
 export interface PendingItem {
@@ -56,34 +45,32 @@ export interface UnreadView {
   total: number
 }
 
-// —— 导航 ——
+// —— 导航（两级）——
 
-export const initialNav = (): NavState => ({ level: 'overview', floorId: null, roomId: null, trail: [] })
+/** 小镇全景（默认视图）：整镇取景。 */
+export const initialNav = (): NavState => ({ level: 'overview', floorId: null, roomId: null, blockId: null, trail: [] })
 
+/** 前进一级：overview 回到小镇全景（整镇取景）；room 进入建筑内部（楼层键由调用方先给到 state.floorId）。 */
 export function navOpen(state: NavState, level: Level, id: string): NavState {
   if (level === 'overview') {
     return initialNav()
   }
-  if (level === 'floor') {
-    return { level: 'floor', floorId: id, roomId: null, trail: [{ level: 'floor', id }] }
-  }
-  // room：保留当前楼层（从总览直接进房间时楼层未知，由调用方先给楼层）
   return {
+    ...state,
     level: 'room',
-    floorId: state.floorId,
     roomId: id,
-    trail: [...state.trail, { level: 'room', id }]
+    trail: [{ level: 'room', id }],
   }
 }
 
+/** 返回：建筑内部经面包屑回到小镇全景（取景复位为整镇）；已在小镇全景时原样返回。 */
 export function navBack(state: NavState): NavState {
-  if (state.level === 'room') {
-    return { level: 'floor', floorId: state.floorId, roomId: null, trail: state.trail.slice(0, 1) }
-  }
-  if (state.level === 'floor') {
-    return initialNav()
-  }
-  return state
+  return state.level === 'room' ? initialNav() : state
+}
+
+/** 街区跳转：仍在小镇全景内，只把取景换成整镇（null）、广场（'plaza'）或某个街区；面包屑仍为「小镇」。 */
+export function jumpToBlock(_state: NavState, blockId: string | null): NavState {
+  return { ...initialNav(), blockId }
 }
 
 // —— 团队数据的最小读取（缺失一律不显示、不报错）——
@@ -112,8 +99,8 @@ function readTeam(state: unknown): Team {
 // pendingRoomIds：有等待用户处理项的房间。来源按 scene-read-fields：live.work.approvals（含 roomId）、
 // state.userQuestions（0.4.3+ 数组形态与旧 Record 形态）与 state.questions（Bot ask_user 映射，并存不互斥）、
 // live.inbox（含 roomId）、state.views（会话 id）。
-// 本阶段只做「是否有」的布尔派生，具体条目的分节归 buildNeedsYou。
-function pendingByRoom(state: unknown, live: Record<string, unknown> | null): Set<string> {
+// 这里只做「是否有」的派生（小镇全景的等待处理建筑与 DOM 列表徽标共用这一份判定），具体条目的分节归 buildNeedsYou。
+export function pendingRoomIds(state: unknown, live: Record<string, unknown> | null): Set<string> {
   const out = new Set<string>()
   const merged = mergedView(state, live)
   const work = merged['work']
@@ -224,56 +211,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-// —— 缩略总览 ——
+// —— 小镇全景的 DOM 街区与建筑列表 ——
 
+/** 单街区超过 12 栋：该行横向滚动，不分页（pixel-office-overview-display 的 large-floor）。 */
 export const SCROLL_THRESHOLD = 12
-/** 开放工位区的楼层 id（model-floors-from-sections 的 openFloorId 登记值）。 */
-export const OPEN_FLOOR_ID = 'open-floor'
 
-export function buildOverview(state: unknown, live: Record<string, unknown> | null, lang: 'zh' | 'en' = 'zh'): FloorRow[] {
-  const team = readTeam(state)
-  const pending = pendingByRoom(state, live)
-  // 未归组的房间归入开放工位区：用楼层 id 作键，未归组用 OPEN_FLOOR_ID
-  const inSection = new Map<string, Team['rooms']>()
-  for (const room of team.rooms) {
-    const sid = room.sectionId ?? OPEN_FLOOR_ID
-    const list = inSection.get(sid) ?? []
-    list.push(room)
-    inSection.set(sid, list)
-  }
-  const rows: FloorRow[] = team.sections.map((sec) => {
-    const rooms = inSection.get(sec.id) ?? []
-    inSection.delete(sec.id)
-    return {
-      floorId: sec.id,
-      name: sec.name ?? sec.id,
-      rooms: rooms.map((r) => ({
-        roomId: r.id,
-        name: r.name ?? r.id,
-        memberCount: Array.isArray(r.members) ? r.members.length : 0,
-        pending: pending.has(r.id)
-      })),
-      scrolls: rooms.length > SCROLL_THRESHOLD
-    }
-  })
-  // 未归组与不属于任何群的 Bot 所在的一层：「开放工位区」
-  // 未归组与不属于任何群的 Bot 所在的一层：「开放工位区」。该层在模型里恒存在
-  //（需求方 2026-12-12 代定：模型层少一个条件分支，显示与否交给视图层判断）
-  const openRooms = [...inSection.values()].flat()
-  {
-    rows.push({
-      floorId: OPEN_FLOOR_ID,
-      name: shellText().open[lang],
-      rooms: openRooms.map((r) => ({
-        roomId: r.id,
-        name: r.name ?? r.id,
-        memberCount: Array.isArray(r.members) ? r.members.length : 0,
-        pending: pending.has(r.id)
-      })),
-      scrolls: openRooms.length > SCROLL_THRESHOLD
-    })
-  }
-  return rows
+/** 某街区在 DOM 列表里是否横向滚动：建筑数超过阈值才滚动，但列表始终列出全部建筑。 */
+export function blockScrolls(buildingCount: number): boolean {
+  return buildingCount > SCROLL_THRESHOLD
 }
 
 // —— 「需要你」汇总（只展示与跳转，不含任何写调用）——

@@ -278,10 +278,71 @@ button {
   text-decoration: underline;
 }
 
+/* 小镇全景（pixel-town-map）：主容器是纵向弹性列——画布 stage 与建筑内部共用同一个常驻节点，占满剩余高度并有明确最小高度
+   （不塌缩）；DOM 街区与建筑列表在画布下方，随主容器滚动，不被画布与招牌叠层遮挡。 */
 .pixel-overview {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   overflow: auto;
   padding: 1rem;
+}
+
+.pixel-overview > .pixel-floor__stage {
+  flex: 1 0 18rem;
+  min-height: 18rem;
+}
+
+.pixel-overview__jump {
+  margin: 0 0 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font: inherit;
+}
+
+.pixel-overview__jump select {
+  font: inherit;
+  color: inherit;
+  background: var(--px-card);
+  border: 1px solid var(--px-border);
+  padding: 0.2rem 0.4rem;
+}
+
+/* 建筑招牌（DOM 叠层）：每栋建筑一块，显示群名与成员数；层与招牌都不接收指针事件、不进 Tab 顺序，
+   只作视觉呈现（读屏信息由 DOM 列表承载）。位置由重绘回调每帧写 left / top，招牌相对锚点居中上对齐经 CSS transform 完成。 */
+.pixel-town-signs {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pixel-town-sign {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  box-sizing: border-box;
+  max-width: 14rem;
+  padding: 0.1rem 0.3rem;
+  background: var(--px-card);
+  border: 1px solid var(--px-border);
+  color: var(--px-text);
+  font-size: calc(var(--pixel-font-unit) * 1);
+  line-height: 1.25;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.pixel-town-sign__name,
+.pixel-town-sign__count {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pixel-town-sign__count {
+  color: var(--px-muted);
 }
 
 .pixel-overview__floor {
@@ -327,6 +388,26 @@ button {
 
 .pixel-overview__badge::before {
   content: '◆ ';
+}
+
+/* 有人工作徽标（小镇全景）：列表按钮内静态流里的一行文字徽标，不占绝对定位，不与等待处理角标重叠；
+    形状（齿轮符号）加颜色双重区分，不只靠颜色。 */
+.pixel-overview__work {
+  align-self: flex-start;
+  padding: 0 0.3rem;
+  font-size: calc(var(--pixel-font-unit) * 1);
+  background: var(--px-ok-container);
+  color: var(--px-ok);
+  border: 1px solid var(--px-ok);
+}
+
+.pixel-overview__work::before {
+  content: '⚙ ';
+}
+
+/* 面包屑分隔符「小镇 › 建筑名」：独立元素、对读屏隐藏，不改两段面包屑的可读名称。 */
+.pixel-shell__crumb-sep {
+  padding: 0.2rem 0;
 }
 
 .pixel-floor {

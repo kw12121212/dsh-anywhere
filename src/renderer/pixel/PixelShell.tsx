@@ -1,6 +1,7 @@
-// 像素办公室外壳（electron-office-readonly-shell → electron-office-chat-ops-wiring）：
-// 三级导航 + Canvas 楼层 + 会话内的聊天面板与审批/写操作停靠区 + HUD（搜索、需要你、静音、离线与缓存）。
-// 导航、总览、搜索、需要你、未读全部由 shell.ts 的纯函数派生；停靠区卡片由 approvals.ts 按 tech 登记的数据源解码，
+// 像素办公室外壳（electron-office-readonly-shell → electron-office-chat-ops-wiring → pixel-town-map）：
+// 两级导航（小镇全景 → 建筑内部）+ 常驻 Canvas + 会话内的聊天面板与审批/写操作停靠区 + HUD（搜索、需要你、静音、离线与缓存）。
+// 导航、搜索、需要你、未读由 shell.ts 的纯函数派生，小镇全景的 DOM 街区与建筑列表只读 town.ts 的视图模型；
+// 停靠区卡片由 approvals.ts 按 tech 登记的数据源解码，
 // 写调用只经 ApprovalDock / ChatPanel 发出。离线时状态条与面包屑同时提示（不在像素场景内画水印）。
 import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
@@ -23,13 +24,14 @@ import { PixelIcon } from './PixelIcon'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
 import { DEFAULT_SOUND_MUTED, DEFAULT_SOUND_VOLUME, loadLocalSoundPrefs, saveLocalSoundPrefs, type LocalSoundPrefs } from './settings-prefs'
-import type { Cell } from '../../main/scene/layout'
+import type { Cell, FloorLayout } from '../../main/scene/layout'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
 import { StatusLamp } from './StatusPanel'
 import { statusView } from './status'
 import { createSurface, paint } from './canvas-painter'
-import { BEAT_MS, createAnimationClock, hasVisibleAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
+import { BEAT_MS, createAnimationClock, hasVisibleAnimation, hasVisibleTownAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
 import { drawFloor, frameCountOf, type Highlight } from './draw-floor'
+import { drawTown, isIndoors } from './draw-town'
 import { bubbleKey, computeSceneBubbles, sceneBubblesSignature, type SceneBubbleOverlay } from './scene-bubbles'
 import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitAction, type HitTarget } from './scene-hit-targets'
 import {
@@ -37,7 +39,6 @@ import {
   clampFrame,
   fitFrame,
   fitScale,
-  floorFraming,
   frameViewport,
   panBy,
   roomFraming,
@@ -48,18 +49,21 @@ import {
 } from './camera'
 import { browserEnv, createScheduler, type RepaintScheduler } from './scheduler'
 import {
+  blockScrolls,
   buildNeedsYou,
-  buildOverview,
   buildSearchIndex,
   deriveUnread,
   initialNav,
+  jumpToBlock,
   navBack,
   navOpen,
+  pendingRoomIds,
   search,
   shortcutFor,
   type Level,
   type NavState
 } from './shell'
+import { blockFraming, buildTownBlocks, plazaFraming, townFraming, workingRoomIds } from './town'
 import type { Lang } from './status'
 
 export interface ShellProps {
@@ -89,6 +93,11 @@ export function shellControl(): ShellControl | null {
   return control
 }
 
+/** 布局里的建筑包围盒；测试与旧数据的布局替身可以没有 rooms（取景与热区按没有建筑处理，不抛错）。 */
+function roomsOf(layout: Pick<FloorLayout, 'rooms'> | undefined): readonly { readonly roomId: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] {
+  return layout?.rooms ?? []
+}
+
 /** 系统是否开启减少动态效果（mount 时读一次，之后由 matchMedia 的 change 事件驱动）。 */
 function readReducedMotion(): boolean {
   return typeof window !== 'undefined' && (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false)
@@ -108,16 +117,11 @@ function browserClockEnv(): AnimationClockEnv {
 const CAMERA_TRANSITION_MS = 250
 /** Ctrl/Meta + 滚轮缩放的步进阈值（deltaY 像素）：鼠标滚轮一格约 100，触控板捏合的零碎增量累计到一步再动。 */
 const WHEEL_ZOOM_STEP_DELTA = 40
+/** 场景外的底色（视口大于小镇或建筑时露出的部分）。 */
+const SCENE_BACKGROUND = { r: 6, g: 7, b: 15, a: 255 } as const
 
 // 顶栏图标按钮的紧凑布局（electron-office-hud-skin）：本任务不改 pixel.css，布局用内联样式，颜色走全局按钮规则的主题变量。
 const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.3rem 0.5rem', lineHeight: '1' }
-
-/** 镜头取景用到的楼层布局字段；房间包围盒可选（楼层替身可以没有 rooms，取景退化为整层）。 */
-interface CameraLayout {
-  readonly width: number
-  readonly height: number
-  readonly rooms?: readonly { readonly roomId: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[]
-}
 
 /**
  * 静态态（减少动态效果或 quiet）下画面的签名：小人画在哪格、什么状态。这一态下场景 tick 照常推进，
@@ -317,6 +321,17 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   navRef.current = nav
   // 当前显示的楼层（缩略总览为 undefined）：可见动画只看这一层上的小人与 Agent
   const shownFloorRef = useRef<string | undefined>(undefined)
+  // 小镇布局（每个楼层键各贴一份只差标签的同一张地图，取任意一份）与当前画面：小镇全景，或建筑内部的目标不是布局里的建筑（如 Bot 私聊）时仍是小镇全景
+  const townLayout = scene.layouts.values().next().value as FloorLayout | undefined
+  const roomBox = nav.level === 'room' && nav.roomId !== null ? roomsOf(townLayout).find((box) => box.roomId === nav.roomId) : undefined
+  /** 当前画面是否是小镇全景（画 drawTown）。 */
+  const townVisible = roomBox === undefined
+  /** 建筑内部显示的楼层（街区键）：导航带进来的，缺失时取建筑自己的街区。 */
+  const roomFloorId = nav.level === 'room' ? (nav.floorId ?? (roomBox === undefined ? undefined : scene.model.roomById.get(roomBox.roomId)?.floorId)) : undefined
+  const townVisibleRef = useRef(townVisible)
+  townVisibleRef.current = townVisible
+  const townLayoutRef = useRef(townLayout)
+  townLayoutRef.current = townLayout
   // 每拍要用的参数经 ref 读取，时钟回调只建一次
   const beatOptsRef = useRef({ doneTicks, frameCountOf: (_status: string, _facing: string): number => 0 })
   beatOptsRef.current = {
@@ -337,10 +352,15 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         beatAtRef.current = performance.now()
         setSceneTick((t) => t + 1)
       }
-      // ② 再判断画面里是否有可见动画：只看当前显示楼层，且画布已挂载（楼层视图或房间内部）才推进动画相位
+      // ② 再判断画面里是否有可见动画：画布常驻挂载；小镇全景看全镇画在画面里的小人（不按 floorId 过滤，在建筑里的小人在屋顶之下不计），
+      //    建筑内部只看当前楼层
       const floorId = shownFloorRef.current
-      const mounted = canvasRef.current !== null && navRef.current.level !== 'overview'
-      if (!staticRef.current && floorId !== undefined && hasVisibleAnimation(current, floorId, beatOptsRef.current.frameCountOf, mounted)) {
+      const mounted = canvasRef.current !== null
+      const layout = townLayoutRef.current
+      const visible = townVisibleRef.current
+        ? layout !== undefined && hasVisibleTownAnimation(current, beatOptsRef.current.frameCountOf, (who) => who.cell === null || !isIndoors(layout, who.cell), mounted)
+        : floorId !== undefined && hasVisibleAnimation(current, floorId, beatOptsRef.current.frameCountOf, mounted)
+      if (!staticRef.current && visible) {
         setAnimPhase((p) => p + 1)
       }
     })
@@ -353,11 +373,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   }, [])
 
   // ── 镜头（pixel-office-camera）─────────────────────────────────────────────
-  // 相机帧、当前目标与过渡进度都放 ref：数据刷新（总览重算、场景 tick）不重置用户的平移与缩放，只有导航目标改变
-  //（目标 key 按值比较：视图层次、floorId、命中房间的 roomId）才重新取景；过渡只插值目标矩形，每帧取整数倍。
+  // 相机帧、当前目标与过渡进度都放 ref：数据刷新（街区列表重算、场景 tick）不重置用户的平移与缩放，只有导航目标改变
+  //（目标 key 按值比较：视图层次、取景街区、命中房间的 roomId）才重新取景；过渡只插值目标矩形，每帧取整数倍。
   const cameraRef = useRef<CameraFrame | null>(null)
-  const cameraTargetRef = useRef<{ key: string; rect: FramingRect; floorId: string } | null>(null)
-  const lastRectRef = useRef<{ floorId: string; rect: FramingRect } | null>(null)
+  const cameraTargetRef = useRef<{ key: string; rect: FramingRect } | null>(null)
+  const lastRectRef = useRef<FramingRect | null>(null)
   const transitionRef = useRef<{ raf: number; from: FramingRect; to: FramingRect; startedAt: number } | null>(null)
   /** 一次按下：只记录起点与 pointerId；位移超过拖拽阈值才标记为拖拽并捕获指针（electron-office-scene-hit-targets）。 */
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; dragging: boolean } | null>(null)
@@ -374,6 +394,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：叠层内容（类别、Bot、名字、文本）只在变化时进 state 重建元素，
   // 镜头与走动每帧只改位置样式；key 取「类别:botId」。气泡文本来自团队数据的 work / botTails，绘制回调经 ref 读最新一份。
   const overlaysRef = useRef<HTMLDivElement | null>(null)
+  // 建筑招牌（pixel-town-map）：DOM 叠层，内容来自小镇列表视图模型，每帧按镜头写 left / top
+  const signsRef = useRef<HTMLDivElement | null>(null)
   const [overlayList, setOverlayList] = useState<readonly SceneBubbleOverlay[]>([])
   const overlaySigRef = useRef('')
   const overlayLatestRef = useRef<readonly SceneBubbleOverlay[]>([])
@@ -403,11 +425,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const dpr = window.devicePixelRatio || 1
     return { cssW, cssH, dpr, viewW: Math.max(1, Math.floor(cssW * dpr)), viewH: Math.max(1, Math.floor(cssH * dpr)) }
   }
-  /** 当前导航目标的取景矩形：房间内部且 roomId 命中当前楼层的房间包围盒时推近到房间，否则整层（未知房间不抛错）。 */
-  const cameraTarget = (state: NavState, floorId: string, layout: CameraLayout): { key: string; rect: FramingRect } => {
-    const room = state.level === 'room' && state.roomId !== null ? layout.rooms?.find((r) => r.roomId === state.roomId) : undefined
-    const rect = room === undefined ? floorFraming(layout) : roomFraming(room)
-    return { key: `${state.level}|${floorId}|${room === undefined ? '' : room.roomId}`, rect }
+  /** 当前导航目标的取景矩形：建筑内部推近到该建筑包围盒（目标不是布局里的建筑、例如 Bot 私聊时画面仍是小镇全景，取整镇）；
+   *  小镇全景按取景街区取广场 / 街区（街区没有建筑时退回整镇），否则整镇（顶部留一行给建筑上方的「!」）。 */
+  const cameraTarget = (state: NavState, current: Scene, layout: FloorLayout): { key: string; rect: FramingRect } => {
+    if (state.level === 'room' && state.roomId !== null) {
+      const room = roomsOf(layout).find((r) => r.roomId === state.roomId)
+      return room === undefined ? { key: 'town', rect: townFraming(layout) } : { key: `room|${room.roomId}`, rect: roomFraming(room) }
+    }
+    if (state.blockId === 'plaza') return { key: 'town|plaza', rect: plazaFraming(layout) }
+    if (state.blockId !== null) return { key: `town|${state.blockId}`, rect: blockFraming(layout, current, state.blockId) ?? townFraming(layout) }
+    return { key: 'town', rect: townFraming(layout) }
   }
   /** 目标取景的最终帧：按当前视口适配、居中并钳在目标边界内。 */
   const settleFrame = (rect: FramingRect): CameraFrame => {
@@ -454,20 +481,21 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     run.raf = requestAnimationFrame(tick)
   }
-  /** 导航目标改变时重新取景：首次进入与跨楼层直接切到目标；同层的两个目标之间播一次过渡（减少动态效果或 quiet 直接切）。 */
-  const retargetCamera = (state: NavState, floorId: string, layout: CameraLayout): void => {
-    const target = cameraTarget(state, floorId, layout)
+  /** 导航目标改变时重新取景：首次进入直接切到目标；之后两个目标之间播一次过渡（减少动态效果或 quiet 直接切）。
+   *  小镇全景与建筑内部共用同一张常驻画布，从全景进建筑、从建筑回全景、街区跳转都照常过渡（不设跨层守卫）。 */
+  const retargetCamera = (state: NavState, current: Scene, layout: FloorLayout): void => {
+    const target = cameraTarget(state, current, layout)
     const previous = cameraTargetRef.current
-    cameraTargetRef.current = { ...target, floorId }
+    cameraTargetRef.current = target
     if (previous !== null && previous.key === target.key) return // 数据刷新或同目标重建调度器：相机帧保持
     cancelTransition()
     const last = lastRectRef.current
-    if (last === null || last.floorId !== floorId || staticRef.current) {
+    if (last === null || staticRef.current) {
       cameraRef.current = settleFrame(target.rect)
     } else {
-      startTransition(last.rect, target.rect)
+      startTransition(last, target.rect)
     }
-    lastRectRef.current = { floorId, rect: target.rect }
+    lastRectRef.current = target.rect
   }
   /** 空闲态视口尺寸变化：按新视口重算适配倍数并重新居中或钳制。用户没有放大过（当前倍数不高于上次按视口算出的适配倍数，
   *  含 Ctrl 滚轮缩回适配倍数）时跟到新视口的适配倍数——窗口放大时升、缩小时降；用户放大过时保留用户的倍数（不低于新适配倍数）
@@ -568,15 +596,6 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     schedulerRef.current?.request()
   }
-  // 回到缩略总览：画布关闭，清掉同层旧矩形、当前目标与在途过渡；下次进入没有可播的过渡，直接切到目标取景
-  useEffect(() => {
-    if (nav.level !== 'overview') return
-    cancelTransition()
-    cameraRef.current = null
-    cameraTargetRef.current = null
-    lastRectRef.current = null
-    fitScaleRef.current = null
-  }, [nav.level])
   useEffect(() => () => cancelTransition(), [])
   // 画布交互绑在 stage 上（拖拽平移、滚轮平移、Ctrl/Meta + 滚轮缩放）：场景热区按钮是 stage 的子元素，在按钮上起手同样生效；
   // 卸载或离开视图（画布卸载）时移除。
@@ -631,6 +650,20 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       if (overlay.kind === 'bubble') el.dataset.side = overlay.placement ?? 'above'
     }
   }
+  /** 把建筑招牌写到已挂载的元素上：招牌横跨包围盒居中、底边贴窗行顶边（不盖住亮窗，也不盖住屋顶上方的「!」）；只改 left / top。 */
+  const positionSigns = (): void => {
+    const layer = signsRef.current
+    const frame = cameraRef.current
+    const layout = townLayoutRef.current
+    if (layer === null || frame === null || layout === undefined) return
+    const k = frame.scale / (window.devicePixelRatio || 1)
+    for (const el of layer.querySelectorAll<HTMLElement>('[data-room-id]')) {
+      const room = layout.rooms.find((r) => r.roomId === el.dataset.roomId)
+      if (room === undefined) continue
+      el.style.left = `${((room.x + room.width / 2) * 16 - frame.x) * k}px`
+      el.style.top = `${((room.y + room.height - 2) * 16 - frame.y) * k}px`
+    }
+  }
   /** 每帧同步叠层：内容签名变了才重建元素，否则只更新位置。 */
   const syncBubbles = (overlays: readonly SceneBubbleOverlay[]): void => {
     overlayLatestRef.current = overlays
@@ -666,6 +699,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // 同理给新挂载的气泡与名字标签对位
   useEffect(() => {
     positionBubbles(overlayLatestRef.current)
+  })
+  // 新挂载的建筑招牌对位（之后每帧由重绘回调直接改位置样式）
+  useEffect(() => {
+    positionSigns()
   })
   // 气泡文本来自团队数据：团队更新或进出房间时请求一帧重算叠层。只依赖 team 与房间导航，不依赖 scene——
   // scene 的重绘另有 staticSignature 门控，楼层 quiet 静态态不该因为叠层而每拍重绘。
@@ -709,31 +746,39 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     return () => document.removeEventListener('visibilitychange', onVisibility)
   }, [])
   const readChats = useMemo(() => new Set(team?.readChats ?? []), [team])
-  const overview = useMemo(() => buildOverview(team, live, lang), [team, live, lang])
-  // 当前显示的楼层随导航与总览数据同步到 ref（时钟回调与重绘回调经 ref 读取，不进 effect 依赖）
+  // 小镇全景的活动迹象与 DOM 街区与建筑列表：等待处理沿用 shell.ts 的等待判定，有人工作由场景派生；
+  // 列表只读 town.ts 的视图模型（唯一数据源），亮窗、「!」与徽标用同一份集合
+  const pendingRooms = useMemo(() => pendingRoomIds(team, live), [team, live])
+  const workingRooms = useMemo(() => workingRoomIds(scene), [scene])
+  const town = useMemo(() => buildTownBlocks(scene, pendingRooms, workingRooms), [scene, pendingRooms, workingRooms])
+  const pendingRoomsRef = useRef(pendingRooms)
+  pendingRoomsRef.current = pendingRooms
+  const workingRoomsRef = useRef(workingRooms)
+  workingRoomsRef.current = workingRooms
+  // 当前显示的楼层随导航同步到 ref（时钟回调与重绘回调经 ref 读取，不进 effect 依赖）：小镇全景为 undefined
   useEffect(() => {
-    shownFloorRef.current = nav.level === 'overview' ? undefined : (nav.floorId ?? overview[0]?.floorId)
+    shownFloorRef.current = townVisible ? undefined : roomFloorId
   })
   // 脚步音（规格 pixel-office-sound-engine）：对比场景里每个 Bot / Agent 的 {floorId, cell} 快照。首次只记基线不响；
-  // 只看当前显示楼层——总览期间仍持续把快照同步到最新场景（只不响），回楼层不会把累计位移当成新一步；
+  // 小镇全景以全镇为可见范围（不按 floorId 过滤，跨街区出发的首拍照算一步），建筑内部只看当前楼层；
   // 同一拍多人位移合并为一次 step，两次脚步最小间隔 120 毫秒（单调时钟；被限频拦下时不播也不刷新间隔基线）；
-  // 跨层或进出空位（cell 为空）不算一步。
+  // 建筑内部里跨层或进出空位（cell 为空）不算一步。
   const stepPositionsRef = useRef(new Map<string, { floorId: string; cell: Cell | null }>())
   const lastStepAtRef = useRef(Number.NEGATIVE_INFINITY)
   useEffect(() => {
     const next = new Map<string, { floorId: string; cell: Cell | null }>()
     let stepped = false
+    const wholeTown = townVisibleRef.current
     const track = (key: string, floorId: string, cell: Cell | null): void => {
       const before = stepPositionsRef.current.get(key)
       next.set(key, { floorId, cell })
       if (
         before !== undefined &&
-        before.floorId === floorId &&
+        (wholeTown || before.floorId === floorId) &&
         before.cell !== null &&
         cell !== null &&
         (before.cell.x !== cell.x || before.cell.y !== cell.y) &&
-        nav.level !== 'overview' &&
-        floorId === shownFloorRef.current
+        (wholeTown || floorId === shownFloorRef.current)
       ) {
         stepped = true
       }
@@ -746,7 +791,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (now - lastStepAtRef.current < STEP_MIN_INTERVAL_MS) return
     lastStepAtRef.current = now
     soundRef.current.play('step')
-  }, [scene, nav.level])
+  }, [scene])
   const needsYou = useMemo(() => buildNeedsYou(team, live), [team, live])
   const index = useMemo(() => buildSearchIndex(team), [team])
   const unread = useMemo(() => deriveUnread(team, readChats), [team, readChats])
@@ -779,10 +824,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // 走动的 Bot 在一拍之内按 requestAnimationFrame 的进度插值重绘；没有 Bot 走动时不产生逐帧请求
   const walking =
     !staticFrames &&
-    nav.level !== 'overview' &&
     canvasTick > 0 &&
-    shownFloorRef.current !== undefined &&
-    scene.bots.some((b) => b.moving && b.floorId === shownFloorRef.current && b.cell !== null)
+    (townVisible
+      ? scene.bots.some((b) => b.moving && b.cell !== null && (townLayout === undefined || !isIndoors(townLayout, b.cell)))
+      : roomFloorId !== undefined && scene.bots.some((b) => b.moving && b.floorId === roomFloorId && b.cell !== null))
   useEffect(() => {
     if (!walking) {
       stepRef.current = 1
@@ -813,7 +858,6 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
 
   // 面包屑通用名称回退（breadcrumb-generic-fallback）：楼层、房间与 Bot 缺名或名为空串时显示通用名称，绝不回退到 nav 里的原始 id。
   const named = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
-  const floorName = (floorId: string): string => named(overview.find((r) => r.floorId === floorId)?.name) ?? s.floorFallback
   const currentRoom = nav.roomId === null ? null : (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === nav.roomId)
   const currentBot = nav.roomId === null ? null : (team?.bots as { id: string; name?: string; sessionId?: string; parts?: string[] }[] | undefined)?.find((b) => b.id === nav.roomId)
   const hasRoom = currentRoom !== undefined && currentRoom !== null
@@ -974,77 +1018,65 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       .catch(() => {})
   }, [offlineQuery, panel])
 
-  // Canvas 重绘：楼层视图与房间内部。调度器只在导航、图集、总览数据或画布挂载变化时重建；场景、上一拍场景、
+  // Canvas 重绘：小镇全景与建筑内部共用同一个常驻画布与同一段回调。调度器只在导航、图集或画布挂载变化时重建；场景、上一拍场景、
   // 动画相位、节拍进度、减少动态效果/quiet 与相机帧都经 ref 读取（它们每拍都在变，不进依赖），由各自的 effect 请求帧。
-  // 取景由 camera.ts 负责：楼层整层居中、房间内部推近到房间包围盒，CameraFrame 经 frameViewport 换算成 drawFloor 的 Viewport。
+  // 取景由 camera.ts / town.ts 负责：小镇全景按取景街区取整镇 / 广场 / 街区，建筑内部推近到该建筑包围盒；目标不是布局里的建筑
+  //（如 Bot 私聊）时画面仍是小镇全景。CameraFrame 经 frameViewport 换算成 drawTown / drawFloor 的 Viewport。
   useEffect(() => {
     const canvas = canvasRef.current
-    if (canvas === null || nav.level === 'overview') return // canvas 尚未挂载：挂载后 canvasTick 变化会重跑
-    const floorId = nav.floorId ?? overview[0]?.floorId
-    if (floorId === undefined) return
+    if (canvas === null) return // canvas 尚未挂载：挂载后 canvasTick 变化会重跑
     const scheduler = createScheduler(browserEnv(), () => {
       const current = sceneRef.current
-      if (current === null) return
-      const layout = current.layouts.get(floorId)
-      if (layout === undefined) return
-      // 镜头：导航目标改变（或首次拿到楼层布局）时重新取景；目标没变（数据刷新、场景 tick）时保持用户的平移与缩放
-      const target = cameraTarget(navRef.current, floorId, layout)
+      const layout = townLayoutRef.current
+      if (current === null || layout === undefined) return
+      const state = navRef.current
+      const room = state.level === 'room' && state.roomId !== null ? roomsOf(layout).find((box) => box.roomId === state.roomId) : undefined
+      // 镜头：导航目标改变（或首次拿到小镇布局）时重新取景；目标没变（数据刷新、场景 tick）时保持用户的平移与缩放
+      const target = cameraTarget(state, current, layout)
       if (cameraTargetRef.current?.key === target.key) {
         cameraTargetRef.current.rect = target.rect // 布局随数据变化时只刷新尺标与下次过渡的起点，相机帧不动
-        if (lastRectRef.current !== null) lastRectRef.current.rect = target.rect
+        if (lastRectRef.current !== null) lastRectRef.current = target.rect
       } else {
-        retargetCamera(navRef.current, floorId, layout)
+        retargetCamera(state, current, layout)
       }
       if (cameraRef.current === null) cameraRef.current = settleFrame(target.rect)
       const { cssW, cssH, dpr, viewW, viewH } = measureView(canvas.parentElement)
       const view = frameViewport(cameraRef.current, viewW, viewH)
-      // 场景可点热区：每帧按当前镜头帧、场景与视口重算，与画布上的画面对齐
-      syncHits(
-        computeHitTargets({
-          level: navRef.current.level,
-          roomId: navRef.current.roomId,
-          layout,
-          scene: current,
-          camera: cameraRef.current,
-          view: { cssW, cssH, dpr },
-          prevScene: prevSceneRef.current,
-          staticFrames: staticRef.current,
-          stepProgress: stepRef.current,
-          frame: atlas.characterFrame
-        })
-      )
-      // 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：同一帧、同一镜头口径；楼层视图返回空集，叠层随之清空
+      // 小镇全景（导航在全景，或建筑内部的目标不是布局里的建筑）：每栋建筑一个热区；建筑内部：小人与四类对象热区
+      const level = room === undefined ? 'overview' : 'room'
+      const common = { roomId: state.roomId, layout, scene: current, camera: cameraRef.current, view: { cssW, cssH, dpr } }
+      const motion = { prevScene: prevSceneRef.current, staticFrames: staticRef.current, stepProgress: stepRef.current, frame: atlas.characterFrame }
+      syncHits(computeHitTargets({ ...common, ...motion, level }))
+      // 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：同一帧、同一镜头口径；小镇全景返回空集，叠层随之清空
       syncBubbles(
         computeSceneBubbles({
-          level: navRef.current.level,
-          roomId: navRef.current.roomId,
-          layout,
-          scene: current,
-          camera: cameraRef.current,
-          view: { cssW, cssH, dpr },
-          prevScene: prevSceneRef.current,
-          staticFrames: staticRef.current,
-          stepProgress: stepRef.current,
-          frame: atlas.characterFrame,
+          ...common,
+          ...motion,
+          level,
           work: bubbleDataRef.current.work,
           botTails: bubbleDataRef.current.botTails,
           fallbackName: fallbackNameRef.current
         })
       )
-      const buffer = drawFloor({
+      const paintArgs = {
         scene: current,
-        floorId,
         atlas,
         view,
-        background: { r: 6, g: 7, b: 15, a: 255 },
+        background: SCENE_BACKGROUND,
         reducedMotion: reducedRef.current,
         quiet: quietRef.current,
         animPhase: animPhaseRef.current,
         prevScene: prevSceneRef.current,
         stepProgress: stepRef.current,
         highlight: hoverRef.current
-      })
+      }
+      const buffer =
+        room === undefined
+          ? drawTown({ ...paintArgs, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current })
+          : drawFloor({ ...paintArgs, floorId: state.floorId ?? current.model.roomById.get(room.roomId)?.floorId ?? layout.floorId })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
+      // 建筑招牌跟随镜头（只改位置）
+      if (room === undefined) positionSigns()
     })
     schedulerRef.current = scheduler
     scheduler.request()
@@ -1052,11 +1084,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       scheduler.dispose()
       schedulerRef.current = null
     }
-  }, [nav, atlas, overview, canvasTick])
+  }, [nav, atlas, canvasTick])
 
-  const enterFloor = (floorId: string): void => {
-    setNav(navOpen(nav, 'floor', floorId))
-  }
   const enterRoom = (roomId: string, floorId: string | null): void => {
     const withFloor: NavState = { ...nav, floorId: floorId ?? nav.floorId }
     // 进入房间音（规格 pixel-office-sound-engine）：导航确实切到另一个房间级目标（房间或 Bot 私聊）才响；已在同一目标里重复进入不响
@@ -1106,12 +1135,13 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       <header class="pixel-shell__bar">
         <nav class="pixel-shell__crumbs" aria-label={s.breadcrumb}>
           <button type="button" class="pixel-shell__crumb" aria-current={nav.level === 'overview' ? 'page' : undefined} onClick={() => setNav(initialNav())} data-testid="crumb-overview">
-            {s.appName}
+            {s.townCrumb}
           </button>
-          {nav.level !== 'overview' && (
-            <button type="button" class="pixel-shell__crumb" aria-current={nav.level === 'floor' ? 'page' : undefined} onClick={() => setNav(navBack(nav))} data-testid="crumb-floor">
-              {floorName(nav.floorId ?? '')}
-            </button>
+          {/* 两级导航：建筑内部显示「小镇 › 建筑名」，分隔符是独立的视觉元素，对读屏隐藏 */}
+          {nav.level === 'room' && (
+            <span class="pixel-shell__crumb-sep" aria-hidden="true" data-testid="crumb-sep">
+              {s.crumbSeparator}
+            </span>
           )}
           {nav.level === 'room' && (
             <span class="pixel-shell__crumb" aria-current="page" data-testid="crumb-room">
@@ -1293,52 +1323,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         </div>
       )}
 
-      {nav.level === 'overview' && (
-        <main class="pixel-overview" data-testid="overview">
-          <h1>{s.overviewTitle}</h1>
-          {overview.map((row) => (
-            <section class="pixel-overview__floor" key={row.floorId} data-floor={row.floorId} data-scrolls={row.scrolls ? 'true' : 'false'}>
-              <h2>{row.name}</h2>
-              <ul class="pixel-overview__rooms" aria-label={s.roomListLabel(row.name)} data-scrolls={row.scrolls ? 'true' : 'false'}>
-                {row.rooms.map((cell) => {
-                  const roomId = cell.roomId
-                  const floorOfRoom = ((team?.rooms as { id: string; sectionId?: string }[] | undefined)?.find((r) => r.id === roomId)?.sectionId ?? null) as string | null
-                  return (
-                    <li key={cell.roomId}>
-                      <button
-                        type="button"
-                        class="pixel-overview__cell"
-                        data-pending={cell.pending ? 'true' : 'false'}
-                        aria-label={s.roomEntry(cell.name, cell.memberCount) + (cell.pending ? `，${s.pendingBadge}` : '')}
-                        onClick={() => enterRoom(roomId, floorOfRoom)}
-                        data-testid="room-cell"
-                      >
-                        <span class="pixel-overview__cell-name">{cell.name}</span>
-                        <span class="pixel-overview__cell-members">{s.members(cell.memberCount)}</span>
-                        {cell.pending && (
-                          <span class="pixel-overview__badge" role="img" aria-label={s.pendingBadge}>
-                            {s.pendingBadge}
-                          </span>
-                        )}
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          ))}
-        </main>
-      )}
-
-      {nav.level !== 'overview' && (
-        <main class="pixel-floor" data-testid="floor-view" data-level={nav.level}>
+      {/* 同一个 <main> 与同一个常驻画布：小镇全景（class pixel-overview / data-testid overview，画布 town-canvas）与建筑内部
+          （class pixel-floor / data-testid floor-view / data-level room，画布 floor-canvas）之间只换属性与侧栏，不卸载画布，镜头 ref 不丢 */}
+      <main class={nav.level === 'overview' ? 'pixel-overview' : 'pixel-floor'} data-testid={nav.level === 'overview' ? 'overview' : 'floor-view'} data-level={nav.level}>
           <div class="pixel-floor__stage" ref={stageRef}>
             <canvas
               ref={canvasCallback}
               class="pixel-floor__canvas"
               role="img"
-              aria-label={s.floorViewLabel(floorName(nav.floorId ?? ''))}
-              data-testid="floor-canvas"
+              aria-label={townVisible ? s.townViewLabel : s.roomViewLabel(roomCrumb)}
+              data-testid={nav.level === 'overview' ? 'town-canvas' : 'floor-canvas'}
               style={{ touchAction: 'none' }}
             />
             {/* 场景可点热区：透明原生按钮叠在画布上方，位置由重绘回调按镜头帧写入；悬停房间或小人时在位图缓冲里画高亮框 */}
@@ -1358,6 +1352,17 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                 />
               ))}
             </div>
+            {/* 建筑招牌（pixel-town-map）：每栋建筑一块，显示群名与成员数；只作视觉呈现，不接收指针事件、不进 Tab 顺序，读屏信息由下方 DOM 列表承载 */}
+            {nav.level === 'overview' && (
+              <div class="pixel-town-signs" ref={signsRef} aria-hidden="true" data-testid="town-signs">
+                {town.blocks.flatMap((block) => block.buildings).map((building) => (
+                  <div key={building.roomId} class="pixel-town-sign" data-testid="town-sign" data-room-id={building.roomId}>
+                    <span class="pixel-town-sign__name">{building.name ?? s.roomFallback}</span>
+                    <span class="pixel-town-sign__count">{s.members(building.memberCount)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
             {/* 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：DOM 叠层，每帧由重绘回调按镜头帧写 left / top / maxWidth；
                 平移与跳动由 CSS 按 data-side 完成（不写内联 transform）。不接收指针事件，不进 Tab 顺序；气泡文本是数据，只进 DOM 文本与可读名称 */}
             <div class="pixel-floor__overlays" ref={overlaysRef} data-motion={staticFrames ? 'static' : 'normal'} data-testid="floor-overlays">
@@ -1392,6 +1397,72 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               )}
             </div>
           </div>
+          {nav.level === 'overview' && (
+            <section class="pixel-overview__list" data-testid="block-list">
+              <h1>{s.overviewTitle}</h1>
+              {/* 街区跳转：整镇 / 广场 / 各街区；选中只移镜头，仍在小镇全景内 */}
+              <div class="pixel-overview__jump">
+                <select
+                  data-testid="block-jump"
+                  aria-label={s.blockJump}
+                  value={nav.blockId ?? ''}
+                  onChange={(e) => {
+                    const value = (e.currentTarget as HTMLSelectElement).value
+                    setNav(jumpToBlock(navRef.current, value === '' ? null : value))
+                  }}
+                >
+                  <option value="">{s.townWhole}</option>
+                  <option value="plaza">{s.plazaLabel}</option>
+                  {town.blocks
+                    .filter((block) => block.buildings.length > 0)
+                    .map((block) => (
+                      <option key={block.blockId} value={block.blockId}>
+                        {s.blockEntry(block.name ?? s.blockFallback, block.buildings.length)}
+                      </option>
+                    ))}
+                </select>
+              </div>
+              {/* DOM 街区与建筑列表（keyboard-scene-traversal-exemption 的等价入口）：唯一数据源是 town.ts 的视图模型 */}
+              {town.blocks
+                .filter((block) => block.buildings.length > 0)
+                .map((block) => {
+                  const blockName = block.name ?? s.blockFallback
+                  const scrolls = blockScrolls(block.buildings.length)
+                  return (
+                    <section class="pixel-overview__floor" key={block.blockId} data-floor={block.blockId} data-scrolls={scrolls ? 'true' : 'false'}>
+                      <h2>{blockName}</h2>
+                      <ul class="pixel-overview__rooms" aria-label={s.blockListLabel(blockName)} data-scrolls={scrolls ? 'true' : 'false'}>
+                        {block.buildings.map((building) => {
+                          const name = building.name ?? s.roomFallback
+                          return (
+                            <li key={building.roomId}>
+                              <button
+                                type="button"
+                                class="pixel-overview__cell"
+                                data-pending={building.pending ? 'true' : 'false'}
+                                data-working={building.working ? 'true' : 'false'}
+                                aria-label={s.joinLabels([s.roomEntry(name, building.memberCount), building.working ? s.workingBadge : '', building.pending ? s.pendingBadge : ''])}
+                                onClick={() => enterRoom(building.roomId, building.floorId)}
+                                data-testid="room-cell"
+                              >
+                                <span class="pixel-overview__cell-name">{name}</span>
+                                <span class="pixel-overview__cell-members">{s.members(building.memberCount)}</span>
+                                {building.working && <span class="pixel-overview__work">{s.workingBadge}</span>}
+                                {building.pending && (
+                                  <span class="pixel-overview__badge" role="img" aria-label={s.pendingBadge}>
+                                    {s.pendingBadge}
+                                  </span>
+                                )}
+                              </button>
+                            </li>
+                          )
+                        })}
+                      </ul>
+                    </section>
+                  )
+                })}
+            </section>
+          )}
           {nav.level === 'room' && nav.roomId !== null && (
             <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(roomCrumb)}>
               {currentRoom !== undefined && (
@@ -1515,8 +1586,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               </ul>
             </aside>
           )}
-        </main>
-      )}
+      </main>
 
       {panel === 'manage-bots' && (
         <ManageBotsPanel

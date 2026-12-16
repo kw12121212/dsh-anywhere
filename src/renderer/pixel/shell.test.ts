@@ -3,14 +3,16 @@
 // 以合成 id 做最小变体；断言的是纯函数输出，不渲染 DOM。
 import { describe, expect, it } from 'vitest'
 import {
+  blockScrolls,
   buildNeedsYou,
-  buildOverview,
   buildSearchIndex,
   deriveUnread,
   initialNav,
+  jumpToBlock,
   integerScale,
   navBack,
   navOpen,
+  pendingRoomIds,
   search,
   shortcutFor,
   statusShape,
@@ -41,66 +43,49 @@ function team(): Record<string, unknown> {
   }
 }
 
-describe('navigation > 三级导航状态机', () => {
-  it('总览→楼层→房间前进，面包屑逐级返回到原视图', () => {
+describe('navigation > 两级导航状态机', () => {
+  it('小镇全景 → 建筑内部前进，面包屑「小镇」返回小镇全景（整镇取景）；不设楼层视图层级', () => {
     const s0 = initialNav()
-    expect(s0.level).toBe('overview')
-    const s1 = navOpen(s0, 'floor', 'sec-a')
-    expect(s1.level).toBe('floor')
+    expect(s0).toEqual({ level: 'overview', floorId: null, roomId: null, blockId: null, trail: [] })
+    // 从全景直接进建筑时楼层（街区键）由调用方先给
+    const withFloor = { ...s0, floorId: 'sec-a' }
+    const s1 = navOpen(withFloor, 'room', 'room-2')
+    expect(s1.level).toBe('room')
+    expect(s1.roomId).toBe('room-2')
     expect(s1.floorId).toBe('sec-a')
-    const s2 = navOpen(s1, 'room', 'room-2')
-    expect(s2.level).toBe('room')
-    expect(s2.roomId).toBe('room-2')
-    expect(s2.floorId).toBe('sec-a')
-    // 返回：房间→楼层（仍是 sec-a）→总览
-    const b1 = navBack(s2)
-    expect(b1.level).toBe('floor')
-    expect(b1.floorId).toBe('sec-a')
-    const b0 = navBack(b1)
-    expect(b0.level).toBe('overview')
-    // 总览再返回不越界
-    expect(navBack(b0).level).toBe('overview')
+    expect(s1.trail).toEqual([{ level: 'room', id: 'room-2' }])
+    // 返回：回到小镇全景，取景复位为整镇
+    expect(navBack(s1)).toEqual(initialNav())
+    // 全景再返回不越界
+    expect(navBack(initialNav())).toEqual(initialNav())
+    // 在小镇全景里前进到 overview 也是整镇
+    expect(navOpen(s1, 'overview', '')).toEqual(initialNav())
+  })
+
+  it('街区跳转只换取景、仍在小镇全景内：null 整镇、plaza 广场、其余为街区 id', () => {
+    const inRoom = navOpen({ ...initialNav(), floorId: 'sec-a' }, 'room', 'room-1')
+    expect(jumpToBlock(inRoom, 'sec-b')).toEqual({ ...initialNav(), blockId: 'sec-b' })
+    expect(jumpToBlock(inRoom, 'plaza')).toEqual({ ...initialNav(), blockId: 'plaza' })
+    expect(jumpToBlock(inRoom, null)).toEqual(initialNav())
+    expect(jumpToBlock(initialNav(), 'sec-b').level).toBe('overview')
   })
 })
 
-describe('overview > 房间格显示群名与成员数', () => {
-  it('有等待处理项的房间才亮角标，总览不显示任务进度与状态点', () => {
+describe('overview > 等待处理的房间集合（小镇全景的「!」与列表徽标共用）', () => {
+  it('有等待处理项的房间才进集合；列表视图模型（town.ts 的 buildTownBlocks）据它标 pending', () => {
     const live = { work: { approvals: [{ id: 'ap-1', roomId: 'room-1' }] } }
-    const rows = buildOverview(team(), live)
-    // 三个分组行：研发、运营，以及「开放工位区」——bot-bob 不属于任何分组，
-    // 该层在模型里恒存在（需求方 2026-12-12 代定口径），显示与否交给视图层
-    expect(rows.map((r) => r.name)).toEqual(['研发', '运营', '开放工位区'])
-    const rd = rows[0]
-    const cell = rd.rooms.find((r) => r.roomId === 'room-2')
-    expect(cell?.name).toBe('发布组')
-    expect(cell?.memberCount).toBe(2)
-    // 只有 room-1 有审批 → 只有它亮角标
-    expect(rd.rooms.find((r) => r.roomId === 'room-1')?.pending).toBe(true)
-    expect(cell?.pending).toBe(false)
-    // 房间格只有这四个字段：没有任务进度与状态点
-    expect(Object.keys(cell ?? {}).sort()).toEqual(['memberCount', 'name', 'pending', 'roomId'])
+    expect([...pendingRoomIds(team(), live)]).toEqual(['room-1'])
+    expect(pendingRoomIds(team(), null).size).toBe(0)
+    // 坏数据不报错：缺 live、approvals 不是数组
+    expect(pendingRoomIds({}, { work: { approvals: 'x' } }).size).toBe(0)
   })
 })
 
-describe('overview > 单层 13 个房间时该层标记为横向滚动且不分页', () => {
-  it('12 个时不标记，13 个时标记且房间数仍为 13（不分页）', () => {
-    const mk = (n: number): Record<string, unknown> => ({
-      bots: [{ id: 'bot-x', name: 'X', sectionId: 'sec', sessionId: 's' }],
-      sections: [{ id: 'sec', name: '大层', collapsed: false }],
-      rooms: Array.from({ length: n }, (_, i) => ({
-        id: `room-${i}`,
-        name: `群 ${i}`,
-        members: ['bot-x'],
-        admin: 'bot-x',
-        mode: 'admin',
-        sectionId: 'sec'
-      })),
-      agents: []
-    })
-    expect(buildOverview(mk(12), null)[0].scrolls).toBe(false)
-    const big = buildOverview(mk(13), null)[0]
-    expect(big.scrolls).toBe(true)
-    expect(big.rooms).toHaveLength(13)
+describe('overview > 单街区 13 栋时该行横向滚动且不分页', () => {
+  it('12 栋时不标记，13 栋时标记（列表始终列出全部建筑，不分页）', () => {
+    expect(blockScrolls(12)).toBe(false)
+    expect(blockScrolls(13)).toBe(true)
+    expect(blockScrolls(0)).toBe(false)
   })
 })
 
@@ -154,10 +139,8 @@ describe('needsyou > 待处理总数与按类型分节', () => {
     ])
     expect(qSection?.items[0]).toMatchObject({ chatId: 'room-1', chatKind: 'room', title: 'Alice' })
     expect(qSection?.items[1]).toMatchObject({ chatId: 'bot-bob', chatKind: 'bot', title: 'Bob' })
-    // buildOverview 也同步点亮 Alice 所在房间的 pending
-    const overview = buildOverview(state, null)
-    const room1 = overview.flatMap((f) => f.rooms).find((r) => r.roomId === 'room-1')
-    expect(room1?.pending).toBe(true)
+    // 小镇全景的等待处理集合同样点亮 Alice 所在的房间（「!」与列表徽标共用这一份判定）
+    expect([...pendingRoomIds(state, null)]).toEqual(['room-1'])
   })
 })
 

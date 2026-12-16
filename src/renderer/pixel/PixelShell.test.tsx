@@ -19,16 +19,43 @@ const scene = {
 }
 
 // buildScene 桩：默认返回固定场景；动画时钟用例经 sceneStub.impl 按（上一场景, tick）返回不同场景（状态机替身）。
+// 小镇全景的 DOM 街区与建筑列表与导航只读场景模型（model.floors / rooms），所以替身场景没带模型时，
+// 按组件收到的团队快照补一份等价的模型（分组按 sections 顺序、开放工位区恒在最后；房间归分组，未归组归开放工位区）。
 const sceneStub = vi.hoisted(() => ({ impl: null as null | ((previous: unknown, tick: number) => unknown) }))
+function modelOf(team: unknown): Record<string, unknown> {
+  const t = (team ?? {}) as { sections?: { id: string; name?: string }[]; rooms?: { id: string; name?: string; members?: string[]; sectionId?: string | null }[] }
+  const sections = t.sections ?? []
+  const known = new Set(sections.map((sec) => sec.id))
+  const floors = [...sections.map((sec, index) => ({ floorId: sec.id, index, name: sec.name ? sec.name : null })), { floorId: 'open-floor', index: sections.length, name: '开放工位区' }]
+  const rooms = (t.rooms ?? []).map((room) => ({
+    roomId: room.id,
+    floorId: room.sectionId !== null && room.sectionId !== undefined && known.has(room.sectionId) ? room.sectionId : 'open-floor',
+    name: room.name ? room.name : null,
+    members: room.members ?? [],
+    idlePaused: false
+  }))
+  return { ...scene.model, floors, rooms, roomById: new Map(rooms.map((room) => [room.roomId, room])) }
+}
 vi.mock('../../main/scene/scene', () => ({
-  buildScene: (_spec: unknown, _atlas: unknown, _team: unknown, _live: unknown, previous: unknown, tick: number) =>
-    sceneStub.impl === null ? scene : sceneStub.impl(previous, tick)
+  buildScene: (_spec: unknown, _atlas: unknown, team: unknown, _live: unknown, previous: unknown, tick: number) => {
+    const out = (sceneStub.impl === null ? scene : sceneStub.impl(previous, tick)) as { model?: { rooms?: unknown[] } }
+    const model = out.model ?? scene.model
+    if ((model.rooms?.length ?? 0) !== 0) return out
+    const base = modelOf(team)
+    return { ...out, model: { ...base, ...model, rooms: base.rooms, floors: base.floors, roomById: base.roomById } }
+  }
 }))
 vi.mock('./canvas-painter', () => ({ createSurface: () => ({ ctx: {}, canvas: {} }), paint: vi.fn() }))
-// drawFloor 换成记录入参的桩：组件测试只验接线（相位、quiet、上一拍场景、节拍进度），真实绘制由 node 侧渲染测试覆盖
+// drawFloor（建筑内部）与 drawTown（小镇全景）换成同一个记录入参的桩（按调用顺序记在同一处）：
+// 组件测试只验接线（相位、quiet、上一拍场景、节拍进度、取景），真实绘制由 node 侧渲染测试覆盖
+const drawCalls = vi.hoisted(() => vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })))
 vi.mock('./draw-floor', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./draw-floor')>()
-  return { ...actual, drawFloor: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }
+  return { ...actual, drawFloor: drawCalls }
+})
+vi.mock('./draw-town', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./draw-town')>()
+  return { ...actual, drawTown: drawCalls }
 })
 
 // 音效宿主换成可观测的假宿主（happy-dom 没有 AudioContext）：记录每次实际发声的音序；hidden 可切到「窗口隐藏」。
@@ -107,33 +134,48 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('Shell > 三级导航', () => {
-  it('总览→房间→返回楼层→返回总览，面包屑逐级可见', async () => {
+describe('Shell > 两级导航', () => {
+  it('小镇全景 → 建筑内部 → 面包屑「小镇」返回小镇全景，面包屑为「小镇 › 建筑名」', async () => {
     const host = mount()
     await flush()
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="crumb-overview"]')?.textContent).toBe('小镇')
+    expect(host.querySelector('[data-testid="crumb-overview"]')?.getAttribute('aria-current')).toBe('page')
     ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
     await flush()
     expect(host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level')).toBe('room')
+    expect(host.querySelector('[data-testid="overview"]')).toBeNull()
+    expect(host.querySelector('[data-testid="crumb-sep"]')?.textContent).toBe('›')
+    expect(host.querySelector('[data-testid="crumb-sep"]')?.getAttribute('aria-hidden')).toBe('true')
     expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toContain('平台组')
+    expect(host.querySelector('[data-testid="crumb-floor"]')).toBeNull()
     expect(host.querySelector('[data-testid="chat-placeholder"]')).not.toBeNull()
-    ;(host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement).click()
-    await flush()
-    expect(host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level')).toBe('floor')
     ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
     await flush()
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="floor-view"]')).toBeNull()
+    expect(host.querySelector('[data-testid="crumb-sep"]')).toBeNull()
   })
 })
 
 describe('Shell > 总览房间列表', () => {
-  it('每层一个带可读名称的 ul，房间是 button；开放工位区恒存在', async () => {
+  it('每个街区一个带可读名称的 ul，建筑是 button；没有建筑的分组不单列（广场不是街区）', async () => {
     const host = mount()
     await flush()
     const lists = host.querySelectorAll('.pixel-overview__rooms')
-    expect(lists.length).toBe(3) // 研发、运营、开放工位区
+    expect(lists.length).toBe(2) // 研发、运营；开放工位区没有建筑
     for (const ul of lists) expect(ul.getAttribute('aria-label')).toBeTruthy()
+    expect([...host.querySelectorAll('.pixel-overview__floor h2')].map((h) => h.textContent)).toEqual(['研发', '运营'])
+    expect(host.querySelector('.pixel-overview h1')?.textContent).toBe('小镇全景')
     expect(host.querySelectorAll('[data-testid="room-cell"]').length).toBe(2)
+    // 招牌叠层：每栋建筑一块，带房间 id，显示群名与成员数，对读屏隐藏
+    const signs = [...host.querySelectorAll<HTMLElement>('[data-testid="town-sign"]')]
+    expect(signs.map((el) => el.dataset.roomId)).toEqual(['room-1', 'room-2'])
+    expect(signs[0]?.textContent).toContain('平台组')
+    expect(signs[0]?.parentElement?.getAttribute('aria-hidden')).toBe('true')
+    // 街区跳转：整镇、广场与各街区
+    const options = [...host.querySelectorAll<HTMLOptionElement>('[data-testid="block-jump"] option')].map((o) => o.textContent)
+    expect(options).toEqual(['整镇', '广场', '研发，1 栋建筑', '运营，1 栋建筑'])
   })
 
   it('有等待处理项的房间亮角标并写进可读名称', async () => {
@@ -225,7 +267,7 @@ describe('Shell > 提醒横幅与 English', () => {
   it('English 模式下界面文案为英文', async () => {
     const host = mount({ lang: 'en' })
     await flush()
-    // 夹具的群名与分组名是中文数据（服务端给的），不属于界面文案：只断言顶栏、标题与楼层标题里的界面文案
+    // 夹具的群名与分组名是中文数据（服务端给的），不属于界面文案：只断言顶栏与页面标题里的界面文案
     const openFloor = [...host.querySelectorAll('.pixel-overview__floor')].find((f) => f.querySelector('h2')?.textContent === '研发')?.nextElementSibling
     // 顶栏操作按钮已改为像素图标按钮：可读名称在各按钮的 aria-label 上，连同顶栏文本一起锁定
     const bar = host.querySelector('.pixel-shell__bar')
@@ -235,9 +277,10 @@ describe('Shell > 提醒横幅与 English', () => {
     expect(chrome).toContain('Needs you')
     expect(barLabels).toContain('Search')
     expect(barLabels).toContain('Settings')
-    // 开放工位区恒存在，且在 English 模式下用英文名
-    const floors = [...host.querySelectorAll('.pixel-overview__floor h2')].map((h) => h.textContent)
-    expect(floors).toContain('Open desks')
+    // 街区标题是分组名（数据），界面文案部分（标题、街区跳转的可读名称与选项前缀）无中文
+    expect(host.querySelector('.pixel-overview h1')?.textContent).toBe('Town')
+    expect(host.querySelector('[data-testid="block-jump"]')?.getAttribute('aria-label')).toBe('Jump to a block')
+    expect(host.querySelector('[data-testid="crumb-overview"]')?.textContent).toBe('Town')
     void openFloor
   })
 
@@ -308,7 +351,7 @@ describe('Shell > 提醒横幅与 English', () => {
     expect(bare.querySelector('[data-testid="version-hint"]')).toBeNull()
   })
 
-  it('面包屑缺名显示通用名称：缺名楼层「楼层」、缺名房间「房间」、缺名 Bot「Bot」，绝不出现原始 id', async () => {
+  it('面包屑与列表缺名显示通用名称：缺名分组「街区」、缺名房间「房间」、缺名 Bot「Bot」，绝不出现原始 id', async () => {
     const nameless = {
       ...team,
       sections: [{ id: 'sec-x', name: '', collapsed: false }],
@@ -322,9 +365,11 @@ describe('Shell > 提醒横幅与 English', () => {
     }
     const host = mount({ team: nameless })
     await flush()
+    // 列表：缺名的分组显示「街区」、缺名的房间显示「房间」
+    expect(host.querySelector('.pixel-overview__floor h2')?.textContent).toBe('街区')
+    expect(host.querySelector('[data-testid="room-cell"] .pixel-overview__cell-name')?.textContent).toBe('房间')
     ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
     await flush()
-    expect(host.querySelector('[data-testid="crumb-floor"]')?.textContent).toBe('楼层')
     expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('房间')
     expect(host.querySelector('[data-testid="chat-placeholder"]')?.getAttribute('aria-label')).toBe('房间 的聊天面板')
     // 从成员列表进入缺名 Bot 的聊天：面包屑显示通用名称「Bot」
@@ -520,7 +565,8 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
 // paint 的调用次数就是真正画出的帧数。时钟与取帧的纯逻辑由 animation-clock.test.ts 锁定，这里只验接线。
 describe('Shell > 动画时钟', () => {
   type Bot = Partial<SceneBot> & { botId: string }
-  const floor = { floorId: 'sec-a', width: 20, height: 12 }
+  // 替身布局带一间房（room-1）：点房间格进入的是真正的建筑内部（画面走 drawFloor）
+  const floor = { floorId: 'sec-a', width: 20, height: 12, rooms: [{ roomId: 'room-1', x: 0, y: 0, width: 5, height: 5, interior: { x: 1, y: 1, width: 3, height: 3 }, door: { x: 2, y: 4 }, seats: [] }] }
   function clockScene(bots: Bot[], agents: Partial<SceneAgentSprite>[] = [], tick = 0): Scene {
     return {
       ...scene,
@@ -557,7 +603,7 @@ describe('Shell > 动画时钟', () => {
   const paints = (): number => vi.mocked(paint).mock.calls.length
   const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
-  async function enterFloor(host: HTMLElement): Promise<void> {
+  async function enterRoom(host: HTMLElement): Promise<void> {
     ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
     await flush()
     expect(host.querySelector('[data-testid="floor-canvas"]')).not.toBeNull()
@@ -579,10 +625,10 @@ describe('Shell > 动画时钟', () => {
     return { push: (matches) => listeners.forEach((cb) => cb({ matches })) }
   }
 
-  it('帧轮播：楼层视图里有多帧状态的 Bot 时，动画相位随节拍加一并逐拍重绘；场景 tick 不推进', async () => {
+  it('帧轮播：建筑内部里有多帧状态的 Bot 时，动画相位随节拍加一并逐拍重绘；场景 tick 不推进', async () => {
     const m = machine(() => clockScene([{ botId: 'w', status: 'working' }]))
     const host = mount()
-    await enterFloor(host)
+    await enterRoom(host)
     vi.mocked(paint).mockClear()
     vi.mocked(drawFloor).mockClear()
     await wait(520) // 至少 3 拍
@@ -594,10 +640,10 @@ describe('Shell > 动画时钟', () => {
     expect(draws().every((d) => d.quiet === false && d.reducedMotion === false)).toBe(true)
   })
 
-  it('不再请求帧：画面里没有可见动画（只有单帧状态且无人走动；多帧状态的小人在未显示楼层）时不推进相位、不请求重绘', async () => {
+  it('不再请求帧：画面里没有可见动画（只有单帧状态且无人走动；多帧状态的小人在别的街区）时不推进相位、不请求重绘', async () => {
     const m = machine(() => clockScene([{ botId: 'e', status: 'error' }, { botId: 'w', status: 'working', floorId: 'sec-b' }]))
     const host = mount()
-    await enterFloor(host)
+    await enterRoom(host)
     const before = paints()
     expect(before).toBeGreaterThanOrEqual(1)
     await wait(500)
@@ -609,7 +655,7 @@ describe('Shell > 动画时钟', () => {
   it('不再请求帧：窗口隐藏后时钟停止、不请求重绘；恢复可见补一拍并补画一帧', async () => {
     const m = machine(() => clockScene([{ botId: 'w', status: 'working' }]))
     const host = mount()
-    await enterFloor(host)
+    await enterRoom(host)
     await wait(320)
     expect(paints()).toBeGreaterThanOrEqual(2)
     setVisibility('hidden')
@@ -623,12 +669,12 @@ describe('Shell > 动画时钟', () => {
     expect(m.calls.length).toBeGreaterThanOrEqual(1)
   })
 
-  it('总览下隐藏再恢复：缩略总览没有调度器时窗口隐藏让时钟停摆、恢复可见后续跑（场景 tick 继续推进）', async () => {
+  it('小镇全景下隐藏再恢复：窗口隐藏让时钟停摆、恢复可见后续跑（场景 tick 继续推进）', async () => {
     // 验收发现的缺陷：visibilitychange 原先只绑在「有画布时创建调度器」的 effect 里，总览下无人 pause/resume；
     // 隐藏期间到期的拍因不可见不续排，恢复后也没有 resume，时钟就此停摆。走动中的 Bot 让场景 tick 每拍都该推进。
     const m = machine((tick) => clockScene([{ botId: 'walk', moving: true, cell: { x: 1 + Math.min(tick, 8), y: 2 }, targetCell: { x: 9, y: 2 } }], [], tick))
-    const host = mount() // 默认在缩略总览：画布未挂载、调度器未创建
-    expect(host.querySelector('[data-testid="floor-canvas"]')).toBeNull()
+    const host = mount() // 默认在小镇全景：画布常驻挂载
+    expect(host.querySelector('[data-testid="town-canvas"]')).not.toBeNull()
     await wait(320)
     expect(m.calls.length).toBeGreaterThanOrEqual(2) // 时钟在走：场景 tick 已推进
     setVisibility('hidden')
@@ -643,7 +689,7 @@ describe('Shell > 动画时钟', () => {
 
   it('完成打勾：无人走动但有 done 委派时场景 tick 仍每拍加一并传上一场景，完成态满 doneTicks 后停止推进', async () => {
     const m = machine((tick) => clockScene([{ botId: 'd', status: tick < 4 ? 'done' : 'idle', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }], [], tick))
-    mount() // 缩略总览下场景 tick 照常推进：走动与完成态不因没人看而冻结
+    mount() // 小镇全景下场景 tick 照常推进：走动与完成态不因没人看而冻结
     await wait(800)
     const ticks = m.calls.map((c) => c.tick)
     expect(ticks).toEqual([0, 1, 2, 3, 4])
@@ -664,7 +710,7 @@ describe('Shell > 动画时钟', () => {
       )
     )
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
-    await enterFloor(host)
+    await enterRoom(host)
     vi.mocked(paint).mockClear()
     vi.mocked(drawFloor).mockClear()
     await wait(520)
@@ -683,7 +729,7 @@ describe('Shell > 动画时钟', () => {
     const mq = motionQuery(false)
     machine(() => clockScene([{ botId: 'w', status: 'working' }]))
     const host = mount()
-    await enterFloor(host)
+    await enterRoom(host)
     await wait(320)
     expect(Math.max(...draws().map((d) => d.animPhase ?? 0))).toBeGreaterThanOrEqual(1)
     const before = draws().length
@@ -700,7 +746,7 @@ describe('Shell > 动画时钟', () => {
   it('格间：有 Bot 走动时按 requestAnimationFrame 的进度逐帧重绘，stepProgress 介于 0 与 1 之间，新节拍对齐格坐标并带上一拍场景', async () => {
     machine((tick) => clockScene([{ botId: 'walk', moving: true, cell: { x: 1 + tick, y: 2 }, targetCell: { x: 9, y: 2 } }], [], tick))
     const host = mount()
-    await enterFloor(host)
+    await enterRoom(host)
     vi.mocked(drawFloor).mockClear()
     await wait(520)
     const seen = draws()
@@ -713,8 +759,9 @@ describe('Shell > 动画时钟', () => {
 })
 
 // ── 镜头接线（electron-office-camera t3）────────────────────────────────────────
-// 用 drawFloor 桩记录的 view 断言取景：stage 的尺寸经 getBoundingClientRect 桩给定（happy-dom 里恒为 0），DPR 取 window.devicePixelRatio。
-// 缩略总览点房间格进入的是房间内部（首次进入直接切到目标取景），再点楼层面包屑回到楼层视图。
+// 用绘制桩（drawFloor / drawTown 共用一个记录器）记录的 view 断言取景：stage 的尺寸经 getBoundingClientRect 桩给定（happy-dom 里恒为 0），
+// DPR 取 window.devicePixelRatio。小镇全景点建筑（房间格）进入的是建筑内部（首次进入直接切到目标取景），再点面包屑「小镇」回到小镇全景。
+// 小镇全景取景 = 整张布局换算源像素并在顶部多留一行（y 从 −16 起、高多 16）给建筑上方的「!」。
 describe('Shell > 镜头', () => {
   type Bot = Partial<SceneBot> & { botId: string }
   const ROOM = { roomId: 'room-1', x: 2, y: 1, width: 5, height: 5 }
@@ -729,8 +776,8 @@ describe('Shell > 镜头', () => {
     right: (view.scrollX + view.width) / view.scale,
     bottom: (view.scrollY + view.height) / view.scale
   })
-  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
-  /** 楼层替身：20×12 格（320×192 源像素）配一间房；大楼层 100×40 格（1600×640）在 1280×720 下放得下高、放不下宽，可沿 X 平移。 */
+  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('canvas') as HTMLCanvasElement
+  /** 布局替身：20×12 格（320×192 源像素）配一间房；大楼层 100×40 格（1600×640）在 1280×720 下放得下高、放不下宽，可沿 X 平移。 */
   function useCameraScene(floor: { width: number; height: number; rooms?: unknown[] }, botsByTick: (tick: number) => Bot[] = () => []): void {
     sceneStub.impl = (_previous, tick) =>
       ({
@@ -778,10 +825,13 @@ describe('Shell > 镜头', () => {
     await wait(60)
     expect(canvasOf(host)).not.toBeNull()
   }
-  async function backToFloor(host: HTMLElement): Promise<void> {
-    ;(host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement).click()
+  /** 面包屑「小镇」：从建筑内部回到小镇全景（整镇取景）。 */
+  async function backToTown(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="town-canvas"]')).not.toBeNull()
   }
   function pointer(canvas: HTMLCanvasElement, type: string, clientX: number, clientY: number): void {
     canvas.dispatchEvent(new MouseEvent(type, { clientX, clientY, button: 0, bubbles: true, cancelable: true }))
@@ -799,13 +849,13 @@ describe('Shell > 镜头', () => {
     Object.defineProperty(window, 'devicePixelRatio', { value: 1, configurable: true })
   })
 
-  it('取景：楼层视图整层按整数倍缩放并居中（scrollX/scrollY 为负的居中值，物理宽高与画布一致）', async () => {
+  it('取景：小镇全景整镇按整数倍缩放并居中（顶部留一行给「!」，scrollX/scrollY 为负的居中值，物理宽高与画布一致）', async () => {
     useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    await backToFloor(host)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 }) // 320×192 源像素 ×3 = 960×576，两侧各留 160/72
+    await backToTown(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 }) // 整镇 320×208 源像素（含顶部一行）×3 = 960×624，两侧各留 160/48，再上移一行 16×3
   })
 
   it('推近：进入房间时镜头推近到房间包围盒并向上留 32 源像素（房间取景居中，倍数高于整层）', async () => {
@@ -817,38 +867,38 @@ describe('Shell > 镜头', () => {
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -208, scrollY: -120 })
   })
 
-  it('拉远：从房间返回楼层时镜头拉远回整层取景', async () => {
+  it('拉远：从建筑内部返回小镇全景时镜头拉远回整镇取景', async () => {
     useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
     expect(lastView().scale).toBe(6)
-    await backToFloor(host)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+    await backToTown(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
   })
 
-  it('推近：roomId 不在当前楼层的房间包围盒里时退化为整层取景，不抛错（楼层替身没有 rooms 也不报错）', async () => {
+  it('推近：roomId 不在布局的房间包围盒里时（Bot 私聊）画面仍是小镇全景、取整镇取景，不抛错（布局替身没有 rooms 也不报错）', async () => {
     useCameraScene({ width: 20, height: 12 })
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 }) // 目标不是布局里的建筑：画面仍是小镇全景（整镇取景）
   })
 
-  it('平移：拖拽与滚轮平移改变 scrollX/scrollY 并被钳制在楼层边界内；镜头不移动面包屑，键盘焦点留在原元素', async () => {
+  it('平移：拖拽与滚轮平移改变 scrollX/scrollY 并被钳制在小镇边界内；镜头不移动面包屑，键盘焦点留在原元素', async () => {
     useCameraScene({ width: 100, height: 40, rooms: [ROOM] }) // 1600×640 源像素：X 可平移，Y 放得下
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    await backToFloor(host)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -40 })
-    const crumb = host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement
+    await backToTown(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -48 })
+    const crumb = host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement
     crumb.focus()
     const canvas = canvasOf(host)
     pointer(canvas, 'pointerdown', 500, 300)
     pointer(canvas, 'pointermove', 400, 300) // 内容左移 100 物理像素
     await wait(60)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 260, scrollY: -40 })
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 260, scrollY: -48 })
     pointer(canvas, 'pointermove', 0, 300) // 再左移 400：钳在楼层右边界（1600 − 1280）
     pointer(canvas, 'pointerup', 0, 300)
     await wait(60)
@@ -858,13 +908,13 @@ describe('Shell > 镜头', () => {
     expect(lastView().scrollX).toBe(200)
     wheel(canvas, { deltaY: 300 }) // 短轴放得下：保持居中
     await wait(60)
-    expect(lastView().scrollY).toBe(-40)
+    expect(lastView().scrollY).toBe(-48)
     pointer(canvas, 'pointerdown', 300, 300)
     pointer(canvas, 'pointermove', 900, 300) // 向右拖 600：钳在左边界 0
     pointer(canvas, 'pointerup', 900, 300)
     await wait(60)
     expect(lastView().scrollX).toBe(0)
-    expect(host.querySelector('[data-testid="crumb-floor"]')).toBe(crumb) // 面包屑没有被重建
+    expect(host.querySelector('[data-testid="crumb-overview"]')).toBe(crumb) // 面包屑没有被重建
     expect(document.activeElement).toBe(crumb) // 焦点留在原元素
   })
 
@@ -873,17 +923,17 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    await backToFloor(host)
+    await backToTown(host)
     const canvas = canvasOf(host)
     wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 }) // 中心锚点放大一步：2 倍
     await wait(60)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 2, scrollX: 960, scrollY: 280 })
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 2, scrollX: 960, scrollY: 264 })
     wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 })
     await wait(60)
     const zoomed = lastView()
     expect(zoomed.scale).toBe(3)
     expect(zoomed.scrollX / zoomed.scale + 640 / zoomed.scale).toBeCloseTo(800, 5) // 锚点下的世界点 x = 160 + 640
-    expect(zoomed.scrollY / zoomed.scale + 360 / zoomed.scale).toBeCloseTo(320, 5)
+    expect(zoomed.scrollY / zoomed.scale + 360 / zoomed.scale).toBeCloseTo(312, 5)
     for (let i = 0; i < 3; i++) wheel(canvas, { deltaY: 100, ctrlKey: true })
     await wait(60)
     expect(lastView().scale).toBe(1) // 缩回适配倍数后不再变小
@@ -913,12 +963,12 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    await backToFloor(host)
+    await backToTown(host)
     expect(lastView().scale).toBe(3)
     stageSize(1920, 1080)
     window.dispatchEvent(new Event('resize'))
     await wait(60)
-    expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 5, scrollX: -160, scrollY: -60 })
+    expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 5, scrollX: -160, scrollY: -100 })
   })
 
   it('缩小窗口：房间视图下把 stage 从 1280×720 缩到 640×360，倍数降到新适配倍数并按新视口居中，房间与上方留白不被裁', async () => {
@@ -939,23 +989,23 @@ describe('Shell > 镜头', () => {
     expect(world.bottom).toBeGreaterThanOrEqual(96) // 房间底缘
   })
 
-  it('缩小窗口：楼层视图下把 stage 从 1280×720 缩到 640×360，倍数降到新适配倍数且整层仍居中（不停在旧倍数被裁）', async () => {
+  it('缩小窗口：小镇全景下把 stage 从 1280×720 缩到 640×360，倍数降到新适配倍数且整镇仍居中（不停在旧倍数被裁）', async () => {
     useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    await backToFloor(host)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+    await backToTown(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
     stageSize(640, 360)
     window.dispatchEvent(new Event('resize'))
     await wait(60)
-    // 整层 320×192 源像素：新适配倍数 min(2, 1) = 1，居中后两侧各留 160、上下各留 84
-    expect(lastView()).toEqual({ width: 640, height: 360, scale: 1, scrollX: -160, scrollY: -84 })
+    // 整镇 320×208 源像素（y 从 −16 起）：新适配倍数 min(2, 1) = 1，居中后两侧各留 160、上下各留 76
+    expect(lastView()).toEqual({ width: 640, height: 360, scale: 1, scrollX: -160, scrollY: -92 })
     const world = worldOf(lastView())
-    expect(world.left).toBe(-160) // 视口左缘在世界 x = −160：整层（0..320）左侧留白 160、右侧留白 480 − 320 = 160
-    expect(world.top).toBe(-84) // 整层（0..192）上方留白 84、下方留白 276 − 192 = 84
+    expect(world.left).toBe(-160) // 视口左缘在世界 x = −160：整镇（0..320）左侧留白 160、右侧留白 480 − 320 = 160
+    expect(world.top).toBe(-92) // 整镇（−16..192）上方留白 76、下方留白 268 − 192 = 76
     expect(world.right).toBe(480)
-    expect(world.bottom).toBe(276)
+    expect(world.bottom).toBe(268)
   })
 
   it('缩小窗口：用户放大过再缩小窗口时保留用户倍数并重新钳制（不回落到新适配倍数）', async () => {
@@ -963,7 +1013,7 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    await backToFloor(host)
+    await backToTown(host)
     const canvas = canvasOf(host)
     wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 })
     wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 }) // 中心锚点放大两步：3 倍
@@ -989,7 +1039,7 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    await backToFloor(host)
+    await backToTown(host)
     await wait(320)
     expect(new Set(views().map((v) => v.scale))).toEqual(new Set([6, 3])) // 只出现两个目标取景的整数倍
   })
@@ -1003,25 +1053,25 @@ describe('Shell > 镜头', () => {
     mq.push(true)
     await flush()
     vi.mocked(drawFloor).mockClear()
-    await backToFloor(host)
+    await backToTown(host)
     await wait(320)
     expect(new Set(views().map((v) => v.scale))).toEqual(new Set([3]))
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
   })
 
-  it('推近：正常态下同层两个目标之间播一次过渡（约 250 毫秒，中间帧仍取整数倍），结束后停在最终取景', async () => {
+  it('推近：建筑内部与小镇全景之间播一次过渡（约 250 毫秒，中间帧仍取整数倍），结束后停在最终取景', async () => {
     useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
     stageSize(1280, 720)
     const host = mount()
     await openRoom(host)
     vi.mocked(drawFloor).mockClear()
-    await backToFloor(host) // 房间 → 楼层：同层，播一次过渡
+    await backToTown(host) // 建筑内部 → 小镇全景：同一张常驻画布，播一次过渡
     await wait(120)
     const middle = views()
     expect(middle.some((v) => v.scale !== 6 && v.scale !== 3)).toBe(true) // 插值矩形的整数倍（4 或 5）
     expect(middle.every((v) => Number.isInteger(v.scale))).toBe(true)
     await wait(260)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -72 })
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
   })
 
   it('推近：数据更新与场景 tick 推进不重播过渡、不重置相机（用户平移后的取景保持）', async () => {
@@ -1029,9 +1079,9 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount()
     await openRoom(host)
-    await backToFloor(host)
+    await backToTown(host)
     await wait(320) // 过渡结束
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -40 })
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -48 })
     const canvas = canvasOf(host)
     pointer(canvas, 'pointerdown', 500, 300)
     pointer(canvas, 'pointermove', 400, 300)
@@ -1043,12 +1093,12 @@ describe('Shell > 镜头', () => {
     render(<Shell lang="zh" platform="linux" team={{ ...team, revision: team.revision + 1 }} online={true} atlas={atlas} spec={spec} />, host)
     await wait(500)
     expect(views().length).toBeGreaterThanOrEqual(2) // 确有重绘
-    expect(new Set(views().map((v) => `${v.scale}:${v.scrollX}:${v.scrollY}`))).toEqual(new Set(['1:260:-40'])) // 取景纹丝不动
+    expect(new Set(views().map((v) => `${v.scale}:${v.scrollX}:${v.scrollY}`))).toEqual(new Set(['1:260:-48'])) // 取景纹丝不动
   })
 })
 
 // ── 场景可点热区（electron-office-scene-hit-targets t2）──────────────────────────
-// 楼层视图的房间热区、房间内部的小人与四类对象热区：位置按镜头帧换算、可聚焦、带可读名称，动作与既有入口同一套；
+// 小镇全景的建筑热区、建筑内部的小人与四类对象热区：位置按镜头帧换算、可聚焦、带可读名称，动作与既有入口同一套；
 // 悬停把高亮目标传给 drawFloor；从热区起手拖拽只平移镜头，短按才触发点击。stage 尺寸经 getBoundingClientRect 桩给定。
 describe('Shell > 场景可点热区', () => {
   type Bot = Partial<SceneBot> & { botId: string }
@@ -1112,26 +1162,27 @@ describe('Shell > 场景可点热区', () => {
     await flush()
     await wait(60)
   }
+  /** 小镇全景：默认视图（挂载后就是），不用先进建筑。 */
   async function floorView(host: HTMLElement): Promise<void> {
-    await openRoomView(host)
-    ;(host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
   }
-  const level = (host: HTMLElement): string | null => host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level') ?? null
+  /** 当前层级：主容器的 data-level（overview = 小镇全景，room = 建筑内部）。 */
+  const level = (host: HTMLElement): string | null => host.querySelector('main')?.getAttribute('data-level') ?? null
   const crumbRoom = (host: HTMLElement): string | null | undefined => host.querySelector('[data-testid="crumb-room"]')?.textContent
-  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('canvas') as HTMLCanvasElement
   const snapshot = (draw: DrawFloorInput): string => JSON.stringify([...draw.scene.bots, ...draw.scene.agents].map((who) => ['botId' in who ? who.botId : '', who.cell]))
   afterEach(() => {
     vi.restoreAllMocks()
   })
 
-  it('楼层视图：每个房间一个可聚焦的原生按钮热区，带可读名称并按镜头定位；点击进入房间内部', async () => {
+  it('小镇全景：每栋建筑一个可聚焦的原生按钮热区，带可读名称并按镜头定位；点击进入建筑内部', async () => {
     useHitScene({ width: 16, height: 9 })
     stageSize(1280, 720)
     const host = mount({ team: quietTeam })
     await floorView(host)
-    // 整层 16×9 格 = 256×144 源像素，在 1280×720 下按 5 倍铺满；房间 (1,0) 7×8 格 → (80,0) 560×640
+    // 整镇 16×9 格 = 256×160 源像素（含顶部「!」余量一行），在 1280×720 下按 4 倍居中：镜头 (−32, −26)；房间 (1,0) 7×8 格 → (192,104) 448×512
     const hits = hitButtons(host)
     expect(hits).toHaveLength(1)
     const hit = hits[0] as HTMLButtonElement
@@ -1141,7 +1192,7 @@ describe('Shell > 场景可点热区', () => {
     expect(hit.dataset.targetId).toBe('room-1')
     expect(hit.className).toBe('pixel-hit-target')
     expect(hit.getAttribute('aria-label')).toBe('平台组，1 名成员')
-    expect(box(hit)).toEqual({ left: 80, top: 0, width: 560, height: 640 })
+    expect(box(hit)).toEqual({ left: 192, top: 104, width: 448, height: 512 })
     // 键盘可聚焦；激活与点击是同一个动作
     hit.focus()
     expect(document.activeElement).toBe(hit)
@@ -1149,11 +1200,12 @@ describe('Shell > 场景可点热区', () => {
     await flush()
     expect(level(host)).toBe('room')
     expect(crumbRoom(host)).toContain('平台组')
-    // 缩略总览没有热区
+    // 回到小镇全景：画布保持显示，建筑热区随之回来
     ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
     await flush()
-    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
-    expect(hitButtons(host)).toHaveLength(0)
+    expect(level(host)).toBe('overview')
+    expect(host.querySelector('[data-testid="town-canvas"]')).not.toBeNull()
+    expect(hitButtons(host)).toHaveLength(1)
   })
 
   it('房间内部：小人热区只占座位列宽（不遮挡白板、目标条、便签墙），打开该 Bot 的聊天；先关掉房间对象面板，再把焦点落到它的首张待处理卡', async () => {
@@ -1265,7 +1317,7 @@ describe('Shell > 场景可点热区', () => {
     stageSize(1280, 720)
     const host = mount({ team: quietTeam })
     await floorView(host)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -40 })
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -48 })
     // 房间（源像素 x 16–128）完全在视口（x ≥ 160）左侧之外：没有热区
     expect(hitButtons(host)).toHaveLength(0)
     const canvas = canvasOf(host)
@@ -1275,7 +1327,7 @@ describe('Shell > 场景可点热区', () => {
     await wait(60)
     expect(lastView().scrollX).toBe(0)
     const hit = hitOf(host, 'room')
-    expect(box(hit)).toEqual({ left: 16, top: 40, width: 112, height: 128 })
+    expect(box(hit)).toEqual({ left: 16, top: 48, width: 112, height: 128 })
     hit.focus()
     const before = snapshot(lastDraw())
     // 从热区起手：5 CSS px 以内的移动既不平移也不算拖拽
@@ -1288,16 +1340,16 @@ describe('Shell > 场景可点热区', () => {
     pointer(hit, 'pointerup', 500, 300)
     await wait(60)
     expect(lastView().scrollX).toBe(100)
-    expect(level(host)).toBe('floor')
+    expect(level(host)).toBe('overview')
     expect(snapshot(lastDraw())).toBe(before) // 拖动小人（热区）不改变位置与场景快照
     // 拖拽之后落到按钮上的 click 被拦下：不导航
     hit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
     await flush()
-    expect(level(host)).toBe('floor')
+    expect(level(host)).toBe('overview')
     // 热区按钮没有被重建、焦点还在；位置跟随镜头并裁到视口左边
     expect(hitOf(host, 'room')).toBe(hit)
     expect(document.activeElement).toBe(hit)
-    expect(box(hit)).toEqual({ left: 0, top: 40, width: 28, height: 128 })
+    expect(box(hit)).toEqual({ left: 0, top: 48, width: 28, height: 128 })
     // 热区上的滚轮与 Ctrl+滚轮同样操作镜头：滚轮向左把内容右移回 120（钳在左边界），房间完整回到视口，热区跟着变宽
     const hitWheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean; clientX?: number; clientY?: number }): void => {
       const event = new WheelEvent('wheel', { deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0, bubbles: true, cancelable: true })
@@ -1310,15 +1362,15 @@ describe('Shell > 场景可点热区', () => {
     await wait(60)
     expect(lastView().scrollX).toBe(0)
     expect(hitOf(host, 'room')).toBe(hit)
-    expect(box(hit)).toEqual({ left: 16, top: 40, width: 112, height: 128 })
-    // 以房间中心为锚点放大一步到 2 倍：锚点下的世界点 (72,64) 不动，相机落到 (36,12)；房间世界 x 16–128、y 0–128
-    // 换算后左上角越出视口，热区裁成 (0,0) 184×232，按钮仍是同一个、焦点还在
+    expect(box(hit)).toEqual({ left: 16, top: 48, width: 112, height: 128 })
+    // 以房间中心为锚点放大一步到 2 倍：锚点下的世界点 (72,56) 不动，相机落到 (36,4)；房间世界 x 16–128、y 0–128
+    // 换算后左上角越出视口，热区裁成 (0,0) 184×248，按钮仍是同一个、焦点还在
     hitWheel({ deltaY: -100, ctrlKey: true, clientX: 72, clientY: 104 })
     await wait(60)
     expect(lastView().scale).toBe(2)
     expect(hitOf(host, 'room')).toBe(hit)
     expect(document.activeElement).toBe(hit)
-    expect(box(hit)).toEqual({ left: 0, top: 0, width: 184, height: 232 })
+    expect(box(hit)).toEqual({ left: 0, top: 0, width: 184, height: 248 })
     // 回到适配倍数后短按（不超过阈值）释放，click 照常触发：进入房间
     hitWheel({ deltaY: 100, ctrlKey: true })
     await wait(60)
@@ -1452,7 +1504,7 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
   const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
   /** 假宿主实际收到的音序换算成事件名（播放器传的就是 SOUND_PATTERNS 里的同一份音序）。 */
   const events = (): string[] => soundLog.notes.map((notes) => (Object.entries(SOUND_PATTERNS).find(([, pattern]) => pattern === notes) ?? ['?'])[0])
-  const level = (host: HTMLElement): string | null => host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level') ?? null
+  const level = (host: HTMLElement): string | null => host.querySelector('main')?.getAttribute('data-level') ?? null
   const crumbRoom = (host: HTMLElement): string | null | undefined => host.querySelector('[data-testid="crumb-room"]')?.textContent
   const byId = (host: HTMLElement, testid: string): HTMLElement => {
     const el = host.querySelector(`[data-testid="${testid}"]`)
@@ -1466,7 +1518,8 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
       ({
         ...scene,
         tick,
-        layouts: new Map([['sec-a', { floorId: 'sec-a', width: 16, height: 9, rooms: [] }]]),
+        // 布局带一间房（平台组 room-1）：点房间格进入的是真正的建筑内部（脚步只看当前楼层）
+        layouts: new Map([['sec-a', { floorId: 'sec-a', width: 16, height: 9, rooms: [{ roomId: 'room-1', x: 1, y: 0, width: 7, height: 8, interior: { x: 2, y: 1, width: 5, height: 6 }, door: { x: 4, y: 7 }, seats: [] }] }]]),
         bots: Object.entries(where)
           .filter(([key]) => key.startsWith('bot:'))
           .map(([key, pos]) => ({
@@ -1498,7 +1551,7 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     }
   }
 
-  it('脚步：同拍双人位移只播一次 step，间隔不足 120 毫秒的再位移不播、间隔够后恢复；首次快照、总览、非当前楼层、跨层传送与空位都不响', async () => {
+  it('脚步：同拍双人位移只播一次 step，间隔不足 120 毫秒的再位移不播、间隔够后恢复；首次快照、空位都不响；小镇全景里全镇可见（别的街区、跨街区出发的首拍都算一步），建筑内部只看当前楼层', async () => {
     const where: Record<string, Pos> = {
       'bot:bot-alice': { floorId: 'sec-a', cell: { x: 3, y: 2 } },
       'bot:bot-bob': { floorId: 'sec-a', cell: { x: 8, y: 2 } },
@@ -1508,17 +1561,11 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     const host = mount({ team: quietTeam })
     await flush()
     soundLog.notes.length = 0
-    // 首次快照只记基线；总览期间照常同步快照、不响
+    // 首次快照只记基线
     where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 4, y: 2 } }
     await bump()
-    expect(events()).toEqual([])
-    // 进楼层视图：总览期间累计的位移不会被当成新一步
-    byId(host, 'room-cell').click()
-    await flush()
-    byId(host, 'crumb-floor').click()
-    await flush()
-    expect(level(host)).toBe('floor')
-    expect(events()).not.toContain('step')
+    expect(events()).toEqual(['step']) // 小镇全景：全镇可见，走一格就是一步
+    await wait(200) // 两次脚步最小间隔 120 毫秒：等间隔够后再走
     soundLog.notes.length = 0
     // 同一拍两个人各走一格：合并为一次脚步
     where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 5, y: 2 } }
@@ -1529,26 +1576,34 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 6, y: 2 } }
     await bump()
     expect(events()).toEqual(['step'])
-    // 别的楼层上的小人在动：不响
+    // 距上一次脚步已超过 120 毫秒：恢复；别的街区的小人走动也算一步
+    await wait(200)
     where['bot:bot-carol'] = { floorId: 'sec-b', cell: { x: 3, y: 2 } }
     await bump()
-    expect(events()).toEqual(['step'])
-    // 距第一次脚步已超过 120 毫秒：恢复
-    await wait(200)
-    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 7, y: 2 } }
-    await bump()
     expect(events()).toEqual(['step', 'step'])
-    // 跨层传送、走进空位、从空位出现都不算一步
-    where['bot:bot-alice'] = { floorId: 'sec-b', cell: { x: 1, y: 1 } }
+    // 跨街区出发的首拍：位置只挪一格、floorId 已指向目标街区，仍是一步
+    await wait(200)
+    where['bot:bot-alice'] = { floorId: 'sec-b', cell: { x: 7, y: 2 } }
     await bump()
+    expect(events()).toEqual(['step', 'step', 'step'])
+    // 走进空位、从空位出现都不算一步
     where['bot:bot-bob'] = { floorId: 'sec-a', cell: null }
     await bump()
     where['bot:bot-bob'] = { floorId: 'sec-a', cell: { x: 1, y: 1 } }
     await bump()
-    expect(events()).toEqual(['step', 'step'])
+    expect(events()).toEqual(['step', 'step', 'step'])
+    // 建筑内部只看当前楼层：进了研发街区的平台组后，运营街区（sec-b）的小人走动不响
+    byId(host, 'room-cell').click()
+    await flush()
+    expect(level(host)).toBe('room')
+    soundLog.notes.length = 0
+    await wait(200)
+    where['bot:bot-carol'] = { floorId: 'sec-b', cell: { x: 4, y: 2 } }
+    await bump()
+    expect(events()).toEqual([])
   })
 
-  it('进入房间：切到新的房间级目标播 enter、随后冒泡播 click；返回楼层 / 总览与在同一目标里重复进入都不响 enter', async () => {
+  it('进入房间：切到新的房间级目标播 enter、随后冒泡播 click；返回小镇全景与在同一目标里重复进入都不响 enter', async () => {
     const host = mount({ team: quietTeam })
     await flush()
     soundLog.notes.length = 0
@@ -1576,14 +1631,12 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     await flush()
     expect(crumbRoom(host)).toContain('Alice')
     expect(events()).toEqual(['enter', 'click'])
-    // 返回楼层、回总览：不响 enter
+    // 回小镇全景：不响 enter
     soundLog.notes.length = 0
-    byId(host, 'crumb-floor').click()
-    await flush()
     byId(host, 'crumb-overview').click()
     await flush()
-    expect(level(host)).toBeNull()
-    expect(events()).toEqual(['click', 'click'])
+    expect(level(host)).toBe('overview')
+    expect(events()).toEqual(['click'])
   })
 
   it('界面点击与悬停：点交互控件播 click，禁用控件与非交互区不响；指针进入不同控件播 hover，同一控件内移动或再次进入不重播，移到非交互区后才重播', async () => {
@@ -1862,9 +1915,9 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     return found
   }
   const overlayLayer = (host: HTMLElement): HTMLElement => host.querySelector('[data-testid="floor-overlays"]') as HTMLElement
-  const level = (host: HTMLElement): string | null => host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level') ?? null
+  const level = (host: HTMLElement): string | null => host.querySelector('main')?.getAttribute('data-level') ?? null
   const crumbRoom = (host: HTMLElement): string | null | undefined => host.querySelector('[data-testid="crumb-room"]')?.textContent
-  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('canvas') as HTMLCanvasElement
   const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
   const lastView = (): Viewport => draws()[draws().length - 1]?.view as Viewport
   const hitKeys = (host: HTMLElement): string[] =>
@@ -1955,24 +2008,22 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     expect(bubble.dataset.textSource).toBe('none')
   })
 
-  it('楼层视图、缩略总览与 Bot 私聊视图不显示任何气泡与名字标签', async () => {
+  it('小镇全景与 Bot 私聊视图不显示任何气泡与名字标签', async () => {
     useBubbleScene({ 'bot-alice': true, 'bot-bob': true })
     stageSize(1280, 720)
     const host = mount({ team: quietTeam })
     await openRoomView(host)
     expect(bubbles(host)).toHaveLength(2)
     expect(tags(host)).toHaveLength(2)
-    ;(host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement).click()
-    await flush()
-    await wait(60)
-    expect(level(host)).toBe('floor')
-    expect(bubbles(host)).toHaveLength(0)
-    expect(tags(host)).toHaveLength(0)
+    // 面包屑「小镇」回到小镇全景：叠层层常驻但为空
     ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    expect(level(host)).toBe('overview')
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
-    expect(host.querySelector('[data-testid="floor-overlays"]')).toBeNull()
+    expect(bubbles(host)).toHaveLength(0)
+    expect(tags(host)).toHaveLength(0)
+    expect(overlayLayer(host).children.length).toBe(0)
     // Bot 私聊：从成员列表进 Alice 的聊天，房间视图容器还在，但不出叠层
     await openRoomView(host)
     expect(bubbles(host)).toHaveLength(2)
