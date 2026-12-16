@@ -10,7 +10,8 @@ summary:
     - 小镇全景与两级导航：像素办公室的默认视图改为一张可平移、整数倍缩放与街区跳转的像素小镇全景（Canvas 画草地、道路、广场与建筑外观），点击建筑或经 DOM 街区与建筑列表进入建筑内部；取消原楼层层级，面包屑改为「小镇 › 建筑名」，从建筑内部可返回小镇全景。
     - 建筑活动迹象与招牌：小镇全景上每栋建筑以 DOM 叠层招牌显示群名与成员数；有 Bot 在该建筑内处于工作状态时窗户画亮态（town-window-lit，否则暗窗）；有等待处理项（提问、审批、卡片或收件箱条目，判定沿用 pixel-office-overview-display 的既有口径）时建筑上方显示「!」图标；全景不显示任务进度、说话气泡与名字标签；村民小人与 DSH Agent 在全景照常显示且只带状态图标。
     - 键盘与读屏等价入口：DOM 街区与建筑列表保留为真实列表（每个街区一节，自动换行/列出全部建筑不分页），每栋建筑是一个原生按钮，列出街区名、建筑名、成员数、是否有人工作与是否等待处理；可 Tab 聚焦并按 Enter 进入任意建筑；建筑热区仍是原生按钮并带经 I18n 的双语可读名称；街区跳转用 DOM 选择控件，选中后镜头移到该街区；减少动态效果或 quiet 时镜头跳转与返回不播过渡。
-    - 范围与规格同步：只改渲染层像素办公室（新增 draw-town/town 纯模块与 shell/camera/hit-targets/i18n/css 接线）、相关 e2e 与设计文档；不改 src/main/scene 场景逻辑、golden/fixtures、瓦片/令牌/原型资产、android/、src/preload/pixel.ts 与主进程；同步修订 pixel-office 主规格相关 MUST 与 docs/pixel-office-must-disposition.md 的处置行（新增 pixel-office-town-map 行）。
+    - 范围与规格同步：只改渲染层像素办公室（新增 draw-town/town 纯模块与 shell/camera/hit-targets/i18n/css 接线）、相关 e2e 与设计文档；不改 src/main/scene 场景逻辑、golden/fixtures、瓦片/令牌/原型资产、android/、src/preload/pixel.ts 与主进程；同步修订 pixel-office 主规格相关 MUST（含 three-level-navigation、overview-display、floor-display、camera、scene-hit-targets、a11y-minimal、speech-bubbles、scene-furniture、animation-clock、hud-skin）与 docs/pixel-office-must-disposition.md 中受两级导航影响的既有处置行（不虚构新需求 id、不新增 MUST）。
+    - Android 能力缺口登记：本变更只实现 Electron 渲染层的小镇全景、两级导航、DOM 街区与建筑列表等价入口、建筑招牌与活动迹象；Android 像素办公室仍无对应的小镇全景、两级导航、街区跳转与 DOM 等价入口能力，缺口归里程碑 android-pixel-parity 的 android-pixel-building 计划变更对齐（本变更不改 android/ 任何文件）。
   why:
     - 里程碑 electron-office-building 的路线图计划变更 pixel-town-map 要求小镇取代原大楼总览：场景规格 pixel-town-scene-spec 已把小镇布局与 golden 定稿，pixel-town-tileset 已把 50 片定稿小镇瓦片与 roofAlt 入库，但渲染层仍按旧的楼层视图与 DOM 房间格总览显示，尚未呈现小镇全景、街道、建筑外观与活动迹象。
     - 需求方 2026-12-16 已拍板两级导航（小镇全景→建筑内部、面包屑「小镇 › 建筑名」）、活动迹象（有 Bot 工作亮窗、有等待处理亮「!」、不显示进度、村民只带状态图标）以及效果图评审通过，需要把方案落进渲染层、等价 DOM 入口、测试与规格文档，作为后续对话框/建筑内部信息/昼夜四季的基础。
