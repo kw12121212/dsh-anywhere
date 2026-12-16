@@ -33,7 +33,7 @@ sections:
         ② 文末修订记录表追加「| 修订 12 | 2026-12-16 | 变更 pixel-town-mockup-review：... |」，必须原样包含字面「修订 12」与「pixel-town-mockup-review」；既有章节与修订行不改。
         ③ 本任务只建记录与「待需求方评审」状态；评审签字由后续 human-review-gate 任务在拿到需求方答复后更新，不得代签。
         实跑证据（基点 b437d6b）：本命令改前退出 1、零输出（首个失败子句 grep -qF '效果图评审记录' 为 0 处）；命令 645 字节、sha16 733d9b92a5fd3c85、零分号、bash -n 0。修后输出 M3_REVIEW_RECORD_PENDING。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-mockup-review && mkdir -p /tmp/dnr-mock && grep -qF '效果图评审记录' docs/pixel-office-design.md && grep -qF '评审要点' docs/pixel-office-design.md && grep -qF '待需求方评审' docs/pixel-office-design.md && grep -qE '^\| 修订 12 \|.*pixel-town-mockup-review' docs/pixel-office-design.md && test "$(grep -cE '^\| (town-day|town-dusk|town-night|town-seasons|building-dialog-open|building-dialog-closed|building-narrow-1024|concept-later)-(dark|light)\.png \| 待需求方评审 \|' docs/pixel-office-design.md)" = 16 && echo M3_REVIEW_RECORD_PENDING
   Verification:
     final-regression-and-gates:
