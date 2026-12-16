@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-map
+  milestone: electron-office-building
+status: planned
+summary: 小镇全景：以 Canvas 画出整张小镇（广场、街区、道路、建筑），镜头平移缩放与街区跳转，建筑招牌显示群名与成员数、有等待处理时亮「!」、有 Bot 工作时窗户亮灯，点建筑进入建筑内部；DOM 街区与建筑列表保留为键盘与读屏等价入口；取代原大楼总览
+details: 取代已删除的 electron-office-building-overview。现状：Shell.tsx 的总览是按楼层分节的按钮列表（pixel-overview__cell），楼层视图与房间内部由 draw-floor.ts 与 camera.ts 绘制并取景，scene-hit-targets.ts 在 Canvas 上叠透明 DOM 热区。本变更把「总览 + 楼层视图」合并为一张小镇全景：按 pixel-town-scene-spec 的布局画草地、道路、广场与建筑外观；村民小人照常在全景里显示并只带状态图标（pixel-office-floor-display 的「只显示状态图标、不显示进度条与气泡」不变）；建筑招牌是 DOM 叠层，显示群名与成员数；活动迹象按里程碑 intake overview-activity-lights 的拍板结论：有 Bot 工作时窗户取亮态，有等待处理项（提问、审批、卡片或收件箱条目，判定沿用 pixel-office-overview-display）时建筑上方亮「!」图标；镜头沿用 electron-office-camera 的整数倍缩放、拖拽与滚轮平移，新增街区跳转（DOM 下拉或列表，选中后镜头移到该街区）；点建筑热区推近进入建筑内部，面包屑按 intake navigation-levels 的拍板结论（推荐「小镇 › 建筑名」）；DOM 街区与建筑列表保留为真实列表（keyboard-scene-traversal-exemption 的等价入口），列出街区名、建筑名、成员数、是否有人工作与是否等待处理。规格落点：pixel-office-overview-display 与 pixel-office-floor-display 的 MODIFIED delta（全景以小镇呈现，放行窗户亮灯与「!」两个迹象，不显示进度）；处置表登记；设计文档 §6 改写。验收：e2e 用两个分组加开放工位区的夹具截图小镇全景；超过 12 栋建筑的街区夹具断言支路扩展且无分页；键盘走查进入任意建筑；读屏名称断言；单测断言全景缓冲里没有进度像素。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：街区名与建筑名是数据，「!」与亮灯都有列表里的文字说明，图例与面包屑文案经 I18n，English 模式无未本地化中文；减少动态效果时镜头跳转不播过渡。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on:
+  - pixel-town-scene-spec
+  - pixel-town-tileset
+  - electron-office-camera

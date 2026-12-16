@@ -6,6 +6,7 @@ planned_change:
   id: electron-office-idle-stroll
   milestone: electron-office-avatar
 status: planned
-summary: 空闲踱步：落实 scene-spec 的 states-idle，空闲 Bot 按确定性规则在所在房间内偶尔走几步，任何非空闲状态一出现就回工位；修订场景规格并重冻完整 golden
-details: scene-spec 的 states-idle 写明 behavior 为 idle-occasionally-stroll（空闲小人在原地待机，偶尔踱步，踱步不改变当前所在房间与目标），而 scene.ts 的到达判定让小人到达目标格后不再移动，踱步从未实现。本变更在 scene-spec.json 的 states 或 visiting 分区新增规则并给出唯一参数，实现进 src/main/scene；参数按里程碑 intake stroll-rule 的已拍板结论：每 40 个 tick 为一段（约 6 秒），由 botId 与段序号的 FNV-1a 哈希决定是否起步与方向，只在所在房间的内部可走格里走一到三步，方向展开顺序与回位规则由提案写成唯一参数；随机性只能来自确定性的哈希（FNV-1a 已在 appearance.ts），不读墙钟；踱步不改变 currentRoomId、homeRoomId 与 targetCell，不进走廊、不占他人工位与访客位、不与其他小人同格（并入 conflict-processing-order 的结算顺序）；states-priority 不变，非空闲状态成立时下一 tick 走回工位；减少动态效果时踱步只影响表现层（states-reduced-motion）。按 scene-reference-impl-electron：修订规格，由参考实现产出新快照，更新 testdata/pixel-office/expected 与来源清单，新增覆盖踱步的规则夹具；Android core 对齐或登记缺口。验收：node scripts/pixel-scene.mts 通过；golden 全绿；敏感性测试（改间隔或哈希输入即失败）。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：踱步只影响表现，不新增可聚焦元素与文案；减少动态效果下小人直接出现在踱步后的格上。
-depends_on: []
+summary: 村民空闲踱步：落实 scene-spec 的 states-idle，空闲 Bot 按确定性规则在所在建筑内部或广场工位附近偶尔走几步，任何非空闲状态一出现就回工位；修订场景规格并重冻完整 golden
+details: scene-spec 的 states-idle 写明 behavior 为 idle-occasionally-stroll（空闲小人在原地待机，偶尔踱步，踱步不改变当前所在房间与目标），而 scene.ts 的到达判定让小人到达目标格后不再移动，踱步从未实现。本变更以 pixel-town-scene-spec 修订后的小镇布局为基础，在 scene-spec.json 的 states 或 visiting 分区新增规则并给出唯一参数，实现进 src/main/scene；参数按里程碑 intake stroll-rule 的已拍板结论：每 40 个 tick 为一段（约 6 秒），由 botId 与段序号的 FNV-1a 哈希决定是否起步与方向，只在所在建筑内部（或开放工位区所在广场的工位周边）的可走格里走一到三步，方向展开顺序与回位规则由提案写成唯一参数；随机性只能来自确定性的哈希（FNV-1a 已在 appearance.ts），不读墙钟；踱步不改变 currentRoomId、homeRoomId 与 targetCell，不上道路、不占他人工位与访客位、不与其他小人同格（并入 conflict-processing-order 的结算顺序）；states-priority 不变，非空闲状态成立时下一 tick 走回工位；减少动态效果时踱步只影响表现层（states-reduced-motion）。按 scene-reference-impl-electron：修订规格，由参考实现产出新快照，更新 testdata/pixel-office/expected 与来源清单，新增覆盖踱步的规则夹具；Android core 对齐或登记缺口。验收：node scripts/pixel-scene.mts 通过；golden 全绿；敏感性测试（改间隔或哈希输入即失败）。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：踱步只影响表现，不新增可聚焦元素与文案；减少动态效果下小人直接出现在踱步后的格上。
+depends_on:
+  - pixel-town-scene-spec
