@@ -48,6 +48,7 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | `pixel-office-hud-skin` | 像素外壳主题跟随、状态灯、像素图标按钮、九宫格皮肤与面包屑通用名称回退 | `electron-office-hud-skin` | HUD、聊天面板、卡片与对话框跟随团队主题、强调色与本机外观，在线连接状态收成顶栏像素状态灯，顶栏改像素图标按钮，面板卡片套像素九宫格边框与像素滚动条，面包屑缺名显示通用名称；Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-scene-furniture` | 装饰家具的画面映射：七种家具瓦片按确定性摆放规则画在瓦片层之上、小人层之下 | `electron-office-scene-furniture` | 装饰家具为纯装饰层，不承载信息、不新增可点元素与文案，处置为保留；房间与开放工位区绘制工位桌、显示器、白板、便签墙、目标条、沙发、绿植，不改场景规格、可走性与 golden；Android 像素办公室当前只画五种家具且摆放有差异：工位桌与显示器在 seat.y-1 同格叠放，Electron 改为座位正下方一格画工位桌、桌右侧一格画显示器（对齐原型），缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-scene-hit-targets` | 场景可点对象的等价入口：透明可聚焦热区、悬停高亮与键盘空间顺序 | `electron-office-scene-hit-targets` | 场景可点热区为既有总览/成员列表与侧栏按钮的等价入口，处置为保留；热区可 Tab 聚焦、带 I18n 双语可读名称与可见焦点框，不扩大 keyboard-scene-traversal-exemption 豁免；Android 像素办公室暂无对应可聚焦热区与键盘遍历能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-sound-engine` | 音效引擎：单例 AudioContext、八类事件与提醒映射、设置页静音与音量持久化 | `electron-office-sound-engine` | 处置为保留；脚步、进入房间、任务完成、收到提问或审批、发送失败五类必需音效与界面点击/悬停音全部代码合成 8-bit、单例复用，静音与音量（0–100 默认 70）放设置页偏好页签并用本机 localStorage 持久化（静音全局、不按主机隔离、顶栏按钮保留同步），静音、音量 0 或窗口隐藏不发声，每个音效有视觉提示且文案经 I18n；Android 像素办公室暂无对等音效引擎与设置页静音/音量持久化能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 
 ## windows-app
 
