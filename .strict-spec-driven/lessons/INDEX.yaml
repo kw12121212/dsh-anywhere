@@ -267,6 +267,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/design-fe4b23.yaml
+    lesson-c9a975:
+      title: 由编号或取模规则推写文档结论前，用跨分组边界的最小反例验算
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/lesson-c9a975.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -791,6 +796,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/lesson-cb36dd.yaml
+    git-diff-n-numstat-ef8e55:
+      title: 用 git diff 写「恰改 N 行」门：按 numstat 计数并与固定基点比
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/git-diff-n-numstat-ef8e55.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

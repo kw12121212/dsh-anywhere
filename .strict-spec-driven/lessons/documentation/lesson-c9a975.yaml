@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-c9a975
+  title: 由编号或取模规则推写文档结论前，用跨分组边界的最小反例验算
+category: documentation
+status: active
+created_at: '2026-12-16T16:44:07.812Z'
+updated_at: '2026-12-16T16:44:07.812Z'
+context: pixel-town-tileset 的文档任务 town-tileset-docs：屋顶取色规则是「全小镇建筑按街区顺序、街区内按 roomId 码点升序从 0 连续编号，偶数 town-roof、奇数 town-roof-alt」，我在 docs/pixel-office-design.md §7.4 顺手写了它的推论。
+observation: 写成「同一条街相邻的两栋建筑因此必为不同屋顶色」。自测时只看了首个街区（第 0 栋在北侧）就下了结论；实际同侧并排的两栋编号差 2（同色）、隔街相对的差 1（不同色），哪一侧用 town-roof 取决于此前各街区建筑总数的奇偶。实现评审 B1 用「街区 A 3 栋、街区 B 4 栋」的反例打回，返工经加任务、修门命令、改句、标记共 4 个提交才闭环。
+takeaway: 文档或规格里由确定性规则推导出的「必为/必不」结论，先取会跨分组边界的最小反例（这里是一个栋数为奇数的街区）把编号与结果逐项列出来验算；结论只在特定条件下成立时把条件写进句子，不写「必为」。
+applies_when: 在文档、规格或任务文本里，由编号、取模、排序、配对一类确定性规则推出结论，而编号或分组会跨过上一组的边界（街区、分段、页、批次）时。
+occurrences:
+  - origin: pixel-town-tileset
+    date: '2026-12-16'
+    evidence: 铁匠实现评审 /tmp/dnr-review-town-tileset-impl/report.md（B1 与反例「街区 A 3 栋、B 4 栋」）；返工提交 21af445 把该句改成带条件表述（隔街相差 1、同侧相差 2、哪侧用 town-roof 取决于此前街区建筑总数的奇偶）。
