@@ -52,7 +52,7 @@ sections:
         ① 把 town-leaves-autumn 的边角/底色字符 2 改为 3（其余树冠图案不变），使四季树冠底色与同季草地底色一致；只改这一片草稿瓦片，不改令牌、不扩范围。
         ② scripts/pixel-prototype.test.mts 新增断言（用例名/函数名必须含字面 seasonLeavesEdgeMatchesGrass），对春、夏、秋、冬逐季断言 town-leaves-<season> 的底色/边角字符等于 town-grass-<season> 主色/角字符（从 assets/pixel/tiles.json 定义读取或经像素合成验证）；在未修的 e260e01 上先跑该测试确认先红并留日志。
         ③ `node scripts/pixel-atlas.mts --write` 与 `node scripts/pixel-prototype.mts --write` 重出 assets/pixel/generated 与 PNG；预期仅 town-seasons-dark/light.png 与 generated 变化，其余 14 张新图与 floor/room 4 张既有原型图逐字节不变（若变须核对并说明原因）。
-        ④ 原样跑新任务门（653B/0bcb? 见命令，sha16 b0e83b4adcf2191e；输出 M7_ATLAS_OK、M7_PROTOTYPE_OK、M7_TESTS_PASS）、重跑 t6 门（751B/0bcb291255d90353）、t2 门（1130B/9c49a5f4e80922bd）、t1 门（1501B/3e16c8b4f7f363f2）确认全绿；只暂存相关文件提交实现、严格 apply 标记 t7 完成并提交状态。
+        ④ 原样跑新任务门（653 字节 / sha16 b0e83b4adcf2191e；输出 M7_ATLAS_OK、M7_PROTOTYPE_OK、M7_TESTS_PASS）、重跑 t6 门（751B/0bcb291255d90353）、t2 门（1130B/9c49a5f4e80922bd）、t1 门（1501B/3e16c8b4f7f363f2）确认全绿；只暂存相关文件提交实现、严格 apply 标记 t7 完成并提交状态。
         ⑤ 再原样跑 t4 final-regression 门（2469B/fdc0150eb02c76ec，497 字节完整回归 + 六门；跑前确认无并发测试进程；遇既有偶发单跑确认后整套重跑并如实记录），通过后标记 complete 提交状态。
         不改 docs/roadmap、不 archive、不 push、不碰 dev/main/tag、不改白名单外文件与红线。
         实跑证据（基点 e260e01）：本命令改前退出 1、零输出（首个失败子句 grep seasonLeavesEdgeMatchesGrass 在 pixel-prototype.test.mts 0 处）；命令 653 字节、sha16 b0e83b4adcf2191e、零分号、bash -n 0。修后输出 M7_ATLAS_OK、M7_PROTOTYPE_OK、M7_TESTS_PASS。
