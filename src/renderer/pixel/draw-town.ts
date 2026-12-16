@@ -1,0 +1,358 @@
+/**
+ * 小镇全景绘制（纯逻辑）：把 scene-core 的 Scene 与小镇布局画成一张全镇位图（PixelBuffer）。
+ * 不依赖 DOM、Canvas 与 Electron API；调用方把结果 putImageData。
+ *
+ * 场景逻辑（哪里是道路、建筑在哪、小人在哪、什么状态）全部来自 scene-core——本模块只做呈现：
+ * 格种类 → 地面瓦片、建筑包围盒 → 3/4 俯视外观（屋顶在上、窗行在中、门/墙立面在下）、帧叠层 → 位图直写、
+ * 整数倍放大、可见区域裁剪。画面映射是渲染层决定，集中在本文件，不改场景规格、布局与 golden。
+ * 既有 draw-floor.ts 的行为不动：这里复用它导出的取帧与家具摆放函数，小人帧与高亮框的直写在本文件另有一份。
+ *
+ * 规格依据：pixel-office-overview-display（小镇全景、有人工作亮窗、等待处理亮「!」、不显示进度/气泡/名字标签）、
+ * pixel-office-floor-display（小人头顶只显示状态图标）、pixel-office-scene-furniture（广场开放工位家具，建筑包围盒内不画室内家具）。
+ */
+
+import { type Atlas, type AtlasImage, readImageIndices, tileImage, type CharacterFrame } from '../../main/scene/atlas'
+import { type Appearance, paletteFor } from '../../main/scene/appearance'
+import { type Cell, CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type FloorLayout, type RoomBox } from '../../main/scene/layout'
+import { type Scene, type SceneBot } from '../../main/scene/scene'
+import { frameIndexFor } from './animation-clock'
+import { blitRect, createBuffer, type PixelBuffer, type Rgba } from './blit'
+import { firstFrame, frameCountOf, placeOpenAreaFurniture, resolvePart, selectFrame, type Highlight, TILE_PX, type Viewport } from './draw-floor'
+import { buildingIndexMap, townAlertCell } from './town'
+
+export interface DrawTownInput {
+  scene: Scene
+  atlas: Atlas
+  view: Viewport
+  /** 场景外的底色（视口大于小镇时露出的部分，以及顶部留给「!」的那一行）。 */
+  background: Rgba
+  /** 系统开启 prefers-reduced-motion：不播放帧轮播与格间位移，走动中的小人直接画在目标格。 */
+  reducedMotion?: boolean
+  /** 团队偏好 motion 为 quiet：与减少动态效果同口径。 */
+  quiet?: boolean
+  /** 动画相位（动画时钟的拍数）。 */
+  animPhase?: number
+  /** 上一拍的场景：走动中的小人从上一格插值到当前格；首帧（null）不插值。 */
+  prevScene?: Scene | null
+  /** 当前拍的进度 0 到 1：0 落在上一格、1 对齐当前格。 */
+  stepProgress?: number
+  /** 有等待用户处理项的建筑：包围盒顶行正上方画 town-alert。 */
+  pendingRoomIds?: ReadonlySet<string>
+  /** 有人工作的建筑：窗行画亮窗。 */
+  workingRoomIds?: ReadonlySet<string>
+  /** 悬停高亮：目标为建筑（房间）时在包围盒画与 drawFloor 同风格的高亮框；其余不画。 */
+  highlight?: Highlight | null
+}
+
+const EMPTY_SET: ReadonlySet<string> = new Set<string>()
+
+/**
+ * 地面瓦片（渲染层唯一一处地面映射）：道路（主路、街道、支路）画 town-path，广场开放区画 town-plaza，
+ * 其余格（含包围盒内的墙、内部与门，随后被建筑外观盖住）画草地，并按确定性哈希 (x*7+y*13) 取杂草变体。
+ */
+export function townGroundTile(x: number, y: number, kind: number): string {
+  if (kind === CELL_CORRIDOR) return 'town-path'
+  if (kind === CELL_OPEN_FLOOR) return 'town-plaza'
+  const hash = (x * 7 + y * 13) % 7
+  return hash === 0 ? 'town-grass-weeds-a' : hash === 1 ? 'town-grass-weeds-b' : 'town-grass'
+}
+
+/** 屋顶瓦片：编号偶数 town-roof、奇数 town-roof-alt（pixel-town-tileset 的确定性取色规则）。 */
+export function townRoofTile(index: number): string {
+  return index % 2 === 0 ? 'town-roof' : 'town-roof-alt'
+}
+
+/**
+ * 建筑包围盒内一格的外观瓦片（与已评审效果图同一副 3/4 俯视，南侧与北侧建筑同向、不按 door.y 翻转）：
+ * 最下方一行是立面行（门列取 room.door.x 画 town-door，其余 town-wall），其上紧邻一行是窗行
+ *（门列与门列 ±2 的有效列画窗，有人工作用 town-window-lit、否则 town-window-dark，其余 town-wall），其余格画屋顶。
+ * 包围盒之外返回 null。
+ */
+export function townBuildingTile(room: RoomBox, x: number, y: number, roof: string, lit: boolean): string | null {
+  if (x < room.x || x >= room.x + room.width || y < room.y || y >= room.y + room.height) return null
+  const facade = room.y + room.height - 1
+  if (y === facade) return x === room.door.x ? 'town-door' : 'town-wall'
+  if (y === facade - 1) {
+    const offset = Math.abs(x - room.door.x)
+    return offset === 0 || offset === 2 ? (lit ? 'town-window-lit' : 'town-window-dark') : 'town-wall'
+  }
+  return roof
+}
+
+function inRect(x: number, y: number, rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): boolean {
+  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+}
+
+/** 小人当前格是否落在某栋建筑的包围盒内：在建筑里的小人被屋顶盖住，全景不画（活动迹象由亮窗表达）。 */
+function indoors(layout: FloorLayout, cell: Cell): boolean {
+  return layout.rooms.some((room) => inRect(cell.x, cell.y, room))
+}
+
+export function drawTown(input: DrawTownInput): PixelBuffer {
+  const { scene, atlas, view, background } = input
+  // 减少动态效果或 quiet：恒取首帧，不做格间位移
+  const staticFrames = input.reducedMotion === true || input.quiet === true
+  const animPhase = input.animPhase ?? 0
+  const stepProgress = input.stepProgress ?? 1
+  const prevScene = input.prevScene ?? null
+  const pending = input.pendingRoomIds ?? EMPTY_SET
+  const working = input.workingRoomIds ?? EMPTY_SET
+  const buffer = createBuffer(view.width, view.height, background)
+  // 一张小镇布局：每个楼层键各贴一份只差 floorId 标签的副本（town-single-map-layout），取任意一份即可
+  const layout = scene.layouts.values().next().value as FloorLayout | undefined
+  if (layout === undefined) return buffer
+  const floorTile = tileImage(atlas, 'floor')
+  const cell = (floorTile === null ? 16 : floorTile.width) * view.scale
+  const ox = -view.scrollX
+  const oy = -view.scrollY
+  const tilePalette = atlas.palette.map((p) => p.rgba)
+  const paintTile = (image: AtlasImage, gx: number, gy: number): void => {
+    blitRect(buffer, {
+      source: readImageIndices(atlas, image),
+      sourceWidth: image.width,
+      sourceHeight: image.height,
+      sourceX: 0,
+      sourceY: 0,
+      width: image.width,
+      height: image.height,
+      destX: ox + gx * cell,
+      destY: oy + gy * cell,
+      scale: view.scale,
+      palette: tilePalette
+    })
+  }
+  const paintTileAt = (tileId: string, gx: number, gy: number): void => {
+    const image = tileImage(atlas, tileId)
+    // 图集缺该瓦片时跳过这一格，不报错，其余照常
+    if (image !== null) paintTile(image, gx, gy)
+  }
+  const onScreen = (gx: number, gy: number): boolean => {
+    const px = ox + gx * cell
+    const py = oy + gy * cell
+    return px < view.width && py < view.height && px + cell > 0 && py + cell > 0
+  }
+
+  // 1. 地面层：整张小镇铺草地 / 道路 / 广场，整格落在视口外的跳过
+  for (let gy = 0; gy < layout.height; gy++) {
+    for (let gx = 0; gx < layout.width; gx++) {
+      if (!onScreen(gx, gy)) continue
+      paintTileAt(townGroundTile(gx, gy, cellKind(layout, gx, gy)), gx, gy)
+    }
+  }
+
+  // 2. 广场开放工位的家具（electron-office-scene-furniture）：每个开放区座位正下方一格工位桌、桌右侧一格显示器；
+  //    建筑包围盒内不画室内家具（随后的建筑外观盖住整块包围盒）。摆放只读布局，视口只用来跳过视口外的项。
+  for (const item of placeOpenAreaFurniture(layout)) {
+    if (!onScreen(item.x, item.y)) continue
+    for (const tileId of item.tiles) paintTileAt(tileId, item.x, item.y)
+  }
+
+  // 3. 建筑外观与室外小人按画家序同层绘制：以下沿（建筑包围盒底边、小人脚底）的源像素 y 升序，同 y 按 x 升序——
+  //    脚落在建筑里的小人不画（在屋顶之下）；街上的小人画在它上方那排建筑之前（3/4 俯视：靠下的在前面）。
+  const roofOf = buildingIndexMap(layout, scene)
+  const frameW = atlas.characterFrame.width * view.scale
+  const frameH = atlas.characterFrame.height * view.scale
+  const layer: { base: number; x: number; draw: () => void }[] = []
+  for (const room of layout.rooms) {
+    const roof = townRoofTile(roofOf.get(room.roomId) ?? 0)
+    const lit = working.has(room.roomId)
+    layer.push({
+      base: (room.y + room.height) * cell + oy,
+      x: room.x * cell + ox,
+      draw: () => {
+        for (let gy = room.y; gy < room.y + room.height; gy++) {
+          for (let gx = room.x; gx < room.x + room.width; gx++) {
+            if (!onScreen(gx, gy)) continue
+            const tileId = townBuildingTile(room, gx, gy, roof, lit)
+            if (tileId !== null) paintTileAt(tileId, gx, gy)
+          }
+        }
+      }
+    })
+  }
+  const addSprite = (cell: Cell | null, origin: { x: number; y: number }, appearance: Appearance, facing: string, status: string, moving: boolean): void => {
+    if (cell === null || indoors(layout, cell)) return
+    if (origin.x >= view.width || origin.y >= view.height || origin.x + frameW <= 0 || origin.y + frameH <= 0) return
+    layer.push({
+      base: origin.y + frameH,
+      x: origin.x,
+      draw: () => paintSprite(buffer, atlas, origin, frameW, appearance, facing, status, moving, animPhase, staticFrames, view.scale)
+    })
+  }
+  for (const bot of scene.bots) {
+    addSprite(bot.cell, townBotOrigin(bot, prevScene, staticFrames, stepProgress, cell, frameW, frameH, ox, oy), scene.appearanceOf(bot.botId), bot.facing, bot.status, bot.moving)
+  }
+  for (const agent of scene.agents) {
+    if (agent.cell === null) continue
+    // Agent 小人不走动插值，但与 Bot 用同一套取帧规则
+    addSprite(agent.cell, spriteOrigin(agent.cell.x, agent.cell.y, cell, frameW, frameH, ox, oy), scene.agentAppearanceOf(agent.agentId), agent.facing, agent.status, agent.moving)
+  }
+  layer.sort((a, b) => a.base - b.base || a.x - b.x)
+  for (const item of layer) item.draw()
+
+  // 4. 等待处理的建筑：包围盒顶行正上方一行、门列画 town-alert（最上层，不被建筑与小人盖住）
+  for (const room of layout.rooms) {
+    if (!pending.has(room.roomId)) continue
+    const alert = townAlertCell(room)
+    if (onScreen(alert.x, alert.y)) paintTileAt('town-alert', alert.x, alert.y)
+  }
+
+  // 5. 悬停高亮：目标为建筑时在包围盒画 2 源像素高亮框（与 drawFloor 同风格）；没有 highlight 或目标不是建筑时一笔不画。
+  if (input.highlight !== undefined && input.highlight !== null && input.highlight.kind === 'room') {
+    const room = layout.rooms.find((box) => box.roomId === input.highlight?.id)
+    if (room !== undefined) {
+      paintHighlight(buffer, atlas, { x: ox + room.x * cell, y: oy + room.y * cell, width: room.width * cell, height: room.height * cell }, view)
+    }
+  }
+  return buffer
+}
+
+/**
+ * Bot 的落点（与 drawFloor 同一规则）：走动中且不处于静态态时加格间偏移。全景是一张小镇地图，跨街区出发的首拍
+ * floorId 已指向目标街区而位置还差一格，所以这里的插值不比较 floorId（相邻世界格之间照常插值）。
+ */
+function townBotOrigin(bot: SceneBot, prevScene: Scene | null, staticFrames: boolean, progress: number, cell: number, frameW: number, frameH: number, ox: number, oy: number): { x: number; y: number } {
+  if (bot.cell === null || !bot.moving) {
+    return bot.cell === null ? { x: 0, y: 0 } : spriteOrigin(bot.cell.x, bot.cell.y, cell, frameW, frameH, ox, oy)
+  }
+  if (staticFrames) {
+    const at = bot.targetCell ?? bot.cell
+    return spriteOrigin(at.x, at.y, cell, frameW, frameH, ox, oy)
+  }
+  const base = spriteOrigin(bot.cell.x, bot.cell.y, cell, frameW, frameH, ox, oy)
+  const prev = prevScene === null ? null : (prevScene.bots.find((p) => p.botId === bot.botId) ?? null)
+  const offset = townStepOffset(prev?.cell ?? null, bot.cell, progress, cell)
+  return { x: base.x + offset.x, y: base.y + offset.y }
+}
+
+/** 上一格到当前格的整数像素偏移（加在当前格的落点上）：progress 为 0 时落在上一格，为 1 时对齐当前格；像素风格下取整。 */
+function townStepOffset(from: Cell | null, to: Cell, progress: number, cellPx: number): { x: number; y: number } {
+  if (from === null || cellPx <= 0) return { x: 0, y: 0 }
+  const p = Math.min(1, Math.max(0, progress))
+  if (p >= 1) return { x: 0, y: 0 }
+  const remain = 1 - p
+  return {
+    x: Math.round((from.x - to.x) * remain * cellPx),
+    y: Math.round((from.y - to.y) * remain * cellPx)
+  }
+}
+
+/** 小人落点：工位格底边中点对齐角色帧的脚底——帧比一格高，脚站在工位上、身体向上伸出。 */
+function spriteOrigin(cellX: number, cellY: number, cell: number, frameW: number, frameH: number, ox: number, oy: number): { x: number; y: number } {
+  return {
+    x: ox + cellX * cell + ((cell - frameW) / 2 | 0),
+    y: oy + (cellY + 1) * cell - frameH
+  }
+}
+
+/** 画一个小人帧（与 drawFloor.drawSprite 同一套取帧、叠层与状态图标规则）：取帧按状态动画与动画相位，状态图标画在头顶正上方。 */
+function paintSprite(
+  buffer: PixelBuffer,
+  atlas: Atlas,
+  origin: { x: number; y: number },
+  frameW: number,
+  appearance: Appearance,
+  facing: string,
+  status: string,
+  moving: boolean,
+  animPhase: number,
+  staticFrames: boolean,
+  scale: number
+): void {
+  const anim = moving && !staticFrames ? 'walk' : (atlas.derivation.stateAnims[status] ?? 'idle')
+  const frameIndex = frameIndexFor(animPhase, frameCountOf(atlas, anim, facing), staticFrames)
+  const frame: CharacterFrame | null =
+    selectFrame(atlas, anim, facing, frameIndex) ??
+    firstFrame(atlas, 'idle', facing) ??
+    firstFrame(atlas, 'idle', 'down')
+  if (frame === null) return
+  const palette = paletteFor(atlas, appearance, null)
+  const slots = atlas.layouts.get(frame.layout) ?? []
+  for (const slot of slots) {
+    const partId = resolvePart(slot, frame.resolvedDir, appearance)
+    if (partId === null) continue
+    const image: AtlasImage | undefined = atlas.images.get(partId)
+    if (image === undefined) continue
+    blitRect(buffer, {
+      source: readImageIndices(atlas, image),
+      sourceWidth: image.width,
+      sourceHeight: image.height,
+      sourceX: 0,
+      sourceY: 0,
+      width: image.width,
+      height: image.height,
+      destX: origin.x + slot.dx * scale,
+      destY: origin.y + (slot.dy + frame.bob) * scale,
+      scale,
+      palette
+    })
+  }
+  // 状态图标：形状与颜色都来自帧清单（不只靠颜色），画在小人头顶正上方
+  const icon = atlas.statusIcons.find((i) => i.state === status)
+  if (icon === undefined) return
+  const image = atlas.images.get(icon.image)
+  if (image === undefined) return
+  blitRect(buffer, {
+    source: readImageIndices(atlas, image),
+    sourceWidth: image.width,
+    sourceHeight: image.height,
+    sourceX: 0,
+    sourceY: 0,
+    width: image.width,
+    height: image.height,
+    destX: origin.x + ((frameW - image.width * scale) / 2 | 0),
+    destY: origin.y - image.height * scale,
+    scale,
+    palette: atlas.palette.map((p) => p.rgba)
+  })
+}
+
+/** 调色板里最亮或最暗的不透明色（按 r+g+b 之和，并列取下标小者）：高亮框颜色只取 atlas 调色板，不新增色值。 */
+function paletteExtreme(atlas: Atlas, which: 'bright' | 'dark'): Rgba {
+  let best = -1
+  let bestSum = which === 'bright' ? -1 : Number.MAX_SAFE_INTEGER
+  atlas.palette.forEach((entry, index) => {
+    const { r, g, b, a } = entry.rgba
+    if (a === 0) return
+    const sum = r + g + b
+    if (which === 'bright' ? sum > bestSum : sum < bestSum) {
+      best = index
+      bestSum = sum
+    }
+  })
+  return atlas.palette[best === -1 ? 0 : best]?.rgba ?? { r: 0, g: 0, b: 0, a: 255 }
+}
+
+/** 在缓冲里填一个矩形（裁剪到缓冲范围，越界部分静默丢弃）。 */
+function fillRectClipped(buffer: PixelBuffer, x: number, y: number, width: number, height: number, colour: Rgba): void {
+  const x0 = Math.max(0, Math.round(x))
+  const y0 = Math.max(0, Math.round(y))
+  const x1 = Math.min(buffer.width, Math.round(x + width))
+  const y1 = Math.min(buffer.height, Math.round(y + height))
+  for (let py = y0; py < y1; py++) {
+    for (let px = x0; px < x1; px++) {
+      const o = (py * buffer.width + px) * 4
+      buffer.data[o] = colour.r
+      buffer.data[o + 1] = colour.g
+      buffer.data[o + 2] = colour.b
+      buffer.data[o + 3] = 255
+    }
+  }
+}
+
+/** 画 2 源像素高亮框（与 drawFloor 同风格）：外侧一圈最暗色、内侧一圈最亮色，两圈都落在目标矩形之内。 */
+function paintHighlight(buffer: PixelBuffer, atlas: Atlas, rect: { x: number; y: number; width: number; height: number }, view: Viewport): void {
+  const s = view.scale
+  if (rect.width < 4 * s || rect.height < 4 * s) return
+  const dark = paletteExtreme(atlas, 'dark')
+  const bright = paletteExtreme(atlas, 'bright')
+  const { x, y, width: w, height: h } = rect
+  fillRectClipped(buffer, x, y, w, s, dark)
+  fillRectClipped(buffer, x, y + h - s, w, s, dark)
+  fillRectClipped(buffer, x, y + s, s, h - 2 * s, dark)
+  fillRectClipped(buffer, x + w - s, y + s, s, h - 2 * s, dark)
+  fillRectClipped(buffer, x + s, y + s, w - 2 * s, s, bright)
+  fillRectClipped(buffer, x + s, y + h - 2 * s, w - 2 * s, s, bright)
+  fillRectClipped(buffer, x + s, y + 2 * s, s, h - 4 * s, bright)
+  fillRectClipped(buffer, x + w - 2 * s, y + 2 * s, s, h - 4 * s, bright)
+}
