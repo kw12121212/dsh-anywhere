@@ -71,7 +71,9 @@ fun SectionCard(
         color = MaterialTheme.colorScheme.surfaceContainer,
         shape = MaterialTheme.shapes.medium,
         modifier = modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-    ) { content() }
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) { content() }
+    }
 }
 
 
