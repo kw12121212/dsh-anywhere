@@ -34,9 +34,9 @@
         {
           "id": "conflict-occupancy-scope",
           "params": {
-            "scope": "per-floor"
+            "scope": "town"
           },
-          "statement": "占用表按楼层分别维护；不同楼层的小人互不构成同格冲突"
+          "statement": "占用表全镇只有一张：同一张小镇地图上全部街区与广场的小人与 Agent 共用同一张占用表，floorId 不同（街区或开放区标识）的小人与 Agent 在同一格同样互斥，不存在按楼层分开的占用表"
         }
       ]
     },
@@ -157,49 +157,56 @@
           "statement": "房间按 roomId 的码点字典序升序处理；装箱、换行与工位分配都按这个顺序推进，不依赖 rooms 数组的原始顺序"
         },
         {
-          "id": "layout-row-packing",
+          "id": "layout-block-order",
           "params": {
-            "corridorWidth": 1,
-            "leftCorridorX": 0,
-            "rowWidth": 48
+            "emptyBlock": "no-width",
+            "order": "section-array-order",
+            "roomOrder": "room-id-codepoint-asc"
           },
-          "statement": "房间按 layout-room-order 依次放入当前行，行内已用宽度 used 初始为 0；放入房间 j 前若 used 大于 0 且 leftCorridorX 加 1 加 used 加 corridorWidth 加 bw(j) 大于 rowWidth，则另起一行且 used 归零；房间 j 的包围盒左边界 x 等于 leftCorridorX 加 1 加 used，used 随后加上 bw(j) 加 corridorWidth"
+          "statement": "街区序列按以下顺序确定：先取未归组的房间（floorId 等于开放工位区标识 openFloorId 的房间），有这样的房间时它们组成首个街区（b 等于 0）；随后按 state.sections 数组顺序逐个取分组（order 为 section-array-order），分组内的全部房间组成一个街区；没有房间的分组不占宽度、不产生街道（emptyBlock 为 no-width），直接跳过；非空街区按先后次序编号 b，从 0 起；街区内房间的处理顺序取 layout-room-order（roomOrder 为 room-id-codepoint-asc）"
         },
         {
-          "id": "layout-row-height",
+          "id": "layout-block-street",
           "params": {
-            "align": "top"
+            "gapWidth": 1,
+            "maxPerSide": 6,
+            "maxPerStreet": 12,
+            "sideOrder": "north-south"
           },
-          "statement": "行高 rowHeight 等于该行所有房间 bh 的最大值；行内每个房间的包围盒高度一律取 rowHeight，顶部对齐，房间内部高度等于 rowHeight 减 2 乘 wallThickness，工位行按 layout-seat-assignment 排在内部顶部，多出的内部行留作空地板"
+          "statement": "街区内的建筑沿水平街道上下两侧交替排列：街区内的房间按 roomId 码点字典序升序编号 j（从 0 起），所在街道序号 g 等于 floor(j / maxPerStreet)，槽位 slot 等于 j mod maxPerStreet；slot 为偶数的建筑在北侧、奇数的在南侧（sideOrder 为 north-south），每条街道每侧最多 maxPerSide 栋；同一条街道同一侧的建筑按 j 升序自左向右依次排开，相邻建筑之间留 gapWidth 列，建筑左边界 x 等于该街区左边界 blockLeft 加上同街同侧中 j 更小的各建筑（bw 加 gapWidth）之和；建筑包围盒宽高取 layout-room-size 的 bw 与 bh，不拉伸；北侧建筑的底边行是街道行的上一行（包围盒顶边 y 等于 streetY 减 bh），南侧建筑的顶边行是街道行的下一行（包围盒顶边 y 等于 streetY 加 1）；每条街道两侧各自的宽度等于该侧最右建筑右边界减 blockLeft 加 1（末尾不额外加 gapWidth），该侧没有建筑时为 0；街区宽度 blockWidth 等于该街区各街道两侧宽度中的最大值，街区右边界 blockRight 等于 blockLeft 加 blockWidth 减 1"
         },
         {
-          "id": "layout-row-top",
+          "id": "layout-block-streets",
           "params": {
-            "firstRowTop": 0
+            "branchRoadWidth": 1,
+            "streetGapRows": 1,
+            "streetWidth": 1
           },
-          "statement": "第 r 行的顶边 y 等于前 r-1 行的 rowHeight 与 corridorWidth 之和的累加，第 0 行顶边为 firstRowTop"
+          "statement": "街区第一条街道（g 等于 0）的街道行 y 记为 streetY_0，等于主路行 mainRoadY，与主路行合并；第 g 加 1 条街道的街道行 y 等于 streetY_g 加 maxSouthHeight_g 加 streetGapRows 加 1 再加 maxNorthHeight_{g+1}，其中 maxSouthHeight_g 是第 g 条街道南侧建筑 bh 的最大值（没有南侧建筑时为 0），maxNorthHeight_{g+1} 是第 g 加 1 条街道北侧建筑 bh 的最大值（没有北侧建筑时为 0）；相邻两条街道之间隔着 streetGapRows 行街间隔行，街间隔行上除支路列以外都不可走；街道行宽 streetWidth 行，行上从街区左边界 blockLeft 到右边界 blockRight 的格全是道路格；每个街区左侧紧邻的 branchRoadWidth 列是该街区的竖向支路，x 等于 blockLeft 减 1，从主路行 mainRoadY 起连续铺到该街区最后一条街道行，列上的格全是道路格"
+        },
+        {
+          "id": "layout-plaza-and-roads",
+          "params": {
+            "mainRoadRow": "plaza-middle-row",
+            "mainRoadWidth": 1,
+            "plazaGapWidth": 1
+          },
+          "statement": "主路是一条水平道路：主路行 y（记为 mainRoadY）等于广场顶边 openAreaY 加 floor((ih 减 1) / 2)，ih 是广场的内部高，即主路以广场的中轴行穿过广场、广场相对主路上下居中（mainRoadRow 为 plaza-middle-row）；主路宽 mainRoadWidth 行；广场右边界与首个街区之间留 plazaGapWidth 列（x 等于 openAreaX 加 iw，iw 是广场的内部宽），这一列就是首个街区的支路，因此首个街区（b 等于 0）的左边界 blockLeft_0 等于 openAreaX 加 iw 加 plazaGapWidth；其余街区（b 大于 0）的左边界 blockLeft_b 等于前一街区的右边界 blockRight_{b-1} 加 1 加 gapWidth，其左侧紧邻的一列是该街区的支路；主路行上从 x 等于 openAreaX 加 iw 到小镇最右列 townRight 减 1 的格全是道路格，townRight 是小镇宽度；主路把广场与全部街区的第一条街道连成一条直线"
         },
         {
           "id": "layout-door",
           "params": {
-            "wall": "bottom"
+            "wall": "street-facing"
           },
-          "statement": "门开在房间底边外墙上，格坐标为（包围盒左边界加 wallThickness 加 floor((iw 减 1) / 2)，包围盒顶边加 rowHeight 减 1）；每间房恰好一个门"
-        },
-        {
-          "id": "layout-corridor",
-          "params": {
-            "corridorWidth": 1
-          },
-          "statement": "走廊格由三部分组成且全部可走：左走廊列（x 等于 leftCorridorX，y 覆盖整个楼层高度）、行内相邻房间之间宽 corridorWidth 的列（y 覆盖该行的行高）、每行下方的走廊行（y 等于该行顶边加 rowHeight，x 从 leftCorridorX 到该行最右房间包围盒的右边界）"
+          "statement": "每栋建筑的门开在朝向所在街道的一侧外墙正中，恰好一个门（wall 为 street-facing）：门格 x 等于包围盒左边界加 wallThickness 加 floor((iw 减 1) / 2)，iw 是内部宽；北侧建筑（在街道行上方）的门在底边外墙，y 等于包围盒顶边加 bh 减 1；南侧建筑（在街道行下方）的门在顶边外墙，y 等于包围盒顶边"
         },
         {
           "id": "layout-walkable",
           "params": {
             "furniture": "decorative",
-            "walkable": "room-interior,door,corridor,open-area"
+            "walkable": "room-interior,door,road,open-area"
           },
-          "statement": "可走格是房间内部格、门格、走廊格与开放工位区的开放区格；房间外墙与楼层范围外的格不可走；家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）只作装饰，不改变可走性"
+          "statement": "可走格是建筑内部格、门格、道路格（主路行、街道行与支路列）与广场开放区格；建筑外墙、街间隔行上除支路列以外的格与小镇范围外的格不可走；家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）只作装饰，不改变可走性"
         },
         {
           "id": "layout-seat-assignment",
@@ -215,24 +222,23 @@
             "openAreaY": 0,
             "wallThickness": 0
           },
-          "statement": "开放工位区楼层没有房间；其成员是不属于任何房间的 Bot，按 layout-seat-assignment 的同一套座位规则排布在一个无外墙的开放区里，开放区左上角为（openAreaX，openAreaY），宽高按 layout-room-size 的 iw 与 ih 计算，开放区内全部格可走"
+          "statement": "开放工位区是镇中心广场：广场是一个没有外墙的开放区（wallThickness 为 0），永远存在——不属于任何房间的 Bot 数加 Agent 数为 0 时也按 layout-room-size 以成员数 0 计算宽高占位；广场的成员是不属于任何房间的 Bot，按 layout-seat-assignment 的同一套座位规则排布；广场相对坐标的左上角为（openAreaX，openAreaY），宽高按 layout-room-size 的 iw 与 ih 以成员数 m 取开放区 Bot 数加 Agent 数计算；主路行是广场的中轴行（layout-plaza-and-roads），广场内全部格可走；广场与全部街区、道路共用同一张小镇地图，整体按 layout-town-bounds 归一化"
         },
         {
-          "id": "layout-floor-bounds",
+          "id": "layout-town-bounds",
           "params": {
-            "heightFormula": "sum(rowHeight+corridorWidth)",
-            "widthFormula": "maxRowRight+1"
+            "origin": "normalize-min-to-zero"
           },
-          "statement": "楼层宽等于各行最右房间包围盒右边界加 1 的最大值，楼层高等于各行 rowHeight 加 corridorWidth 之和；楼层范围外的格一律不可走"
+          "statement": "全部建筑、广场、主路行、街道行与支路列的相对坐标算完后整体平移归一化（origin 为 normalize-min-to-zero）：取全部对象中最小的 x 与最小的 y，把所有坐标减去它们，使最小的 x 与 y 都等于 0，归一化后原点在小镇左上角；小镇宽度等于全部对象右边界（x 加宽度）的最大值，小镇高度等于全部对象下边界（y 加高度）的最大值；小镇范围外的格不可走"
         },
         {
           "id": "layout-visitor-seats",
           "params": {
             "capacity": "interior-width",
             "order": "bot-id-codepoint-asc",
-            "overflow": "queue-below-door"
+            "overflow": "queue-outside-door-along-street"
           },
-          "statement": "访客是不属于目标房间但本 tick 目标房间为该房间的 Bot；访客位是房间内部最上一行（内部 y 最小的一行），访客按 botId 码点字典序升序依次占用 x 等于内部左边界加序号的格，访客位不占用成员工位格；访客数超过内部宽时，超出部分按 botId 码点字典序升序在走廊行上从门格正下方格开始按 x 递增依次排队等待"
+          "statement": "访客是不属于目标房间但本 tick 目标房间为该房间的 Bot；访客位是建筑内部最上一行（内部 y 最小的一行），访客按 botId 码点字典序升序依次占用 x 等于内部左边界加序号的格，访客位不占用成员工位格；访客数超过内部宽时，超出部分按 botId 码点字典序升序在街道行上沿街排队等待（overflow 为 queue-outside-door-along-street）：第 k 个超出者（k 从 0 起）的格是门外朝向街道的那一格向右数 k 格——北侧建筑是门格正下方一格、南侧建筑是门格正上方一格（y 都等于街道行），x 等于门格 x 加 k；该格不可走时不给格"
         },
         {
           "id": "layout-agent-seat",
@@ -410,12 +416,13 @@
           "statement": "目标格不可走或从起点不可达时本次寻路失败，小人停在原格等待并在下一 tick 重试；不抛错、不改目标"
         },
         {
-          "id": "pathfinding-cross-floor",
+          "id": "pathfinding-cross-block",
           "params": {
-            "entranceX": 0,
-            "entranceY": 0
+            "floorSwitch": "target-block",
+            "movement": "town-map-step",
+            "teleport": "none"
           },
-          "statement": "跨层移动不做网格寻路：同一 tick 内把 floorId 改为目标楼层、cell 设为该楼层的入口格（entranceX，entranceY），随后按 A 星逐 tick 走向目标工位；原楼层从该 tick 起不再包含该小人"
+          "statement": "跨街区移动在同一张小镇地图上寻路：全部街区与广场共用同一张小镇地图坐标（每个楼层标识对应同一张小镇布局）；上一 tick 的 floorId 与目标街区不同时，不瞬移、不跳到任何入口格（teleport 为 none），而是从当前位置用既有 A 星寻路到目标格，每 tick 最多移动一格并遵守 conflict-occupied-cell、conflict-sidestep 的等待与错位规则（movement 为 town-map-step）；跨街区移动开始的那一 tick 就把 floorId 置为目标街区（floorSwitch 为 target-block），而 cell 从当前格接续逐格前进，原街区从该 tick 起不再包含该小人；目标不可达时按 pathfinding-goal-unreachable 停在原格等待并在下一 tick 重试"
         },
         {
           "id": "pathfinding-parent-update",
