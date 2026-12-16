@@ -24,7 +24,7 @@ sections:
         ③ scripts/pixel-prototype.mts 的 SAMPLE_FILES 追加 8 份样例文件名，scripts/pixel-prototype.test.mts 同步（既有测试与新增约束通过）；node scripts/pixel-prototype.mts --write 生成并入库 16 张 PNG（<id>-dark.png 与 <id>-light.png，共 16 张）；node scripts/pixel-prototype.mts 校验通过。
         ④ 不改 scene-spec/golden/渲染层；不改 pixel-prototype.mts 读取 scene-spec 的禁令（脚本不得读 scene-spec）。
         实跑证据（基点 b437d6b）：本命令改前退出 1、零输出（首个失败子句为 8 份样例文件计数不为 8）；命令 1130 字节、sha16 9c49a5f4e80922bd、零分号、bash -n 0。修后输出 M2_PROTOTYPE_OK、M2_TESTS_PASS。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-mockup-review && mkdir -p /tmp/dnr-mock && test "$(find testdata/pixel-office/prototype -maxdepth 1 -name '*-sample.json' | grep -cE '/(town-day|town-dusk|town-night|town-seasons|building-dialog-open|building-dialog-closed|building-narrow-1024|concept-later)-sample\.json$')" = 8 && test "$(find testdata/pixel-office/prototype -maxdepth 1 -name '*.png' | grep -cE '/(town-day|town-dusk|town-night|town-seasons|building-dialog-open|building-dialog-closed|building-narrow-1024|concept-later)-(dark|light)\.png$')" = 16 && grep -qF 'town-day-sample.json' scripts/pixel-prototype.mts && grep -qF 'concept-later-sample.json' scripts/pixel-prototype.mts && node scripts/pixel-prototype.mts > /tmp/dnr-mock/t2-prototype.log 2>&1 && echo M2_PROTOTYPE_OK && npx vitest run scripts/pixel-prototype.test.mts scripts/pixel-atlas.test.mts scripts/pixel-tokens.test.mts > /tmp/dnr-mock/t2-tests.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-mock/t2-tests.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-mock/t2-tests.log)" = 0 && echo M2_TESTS_PASS
     review-record-doc:
       text: |-
