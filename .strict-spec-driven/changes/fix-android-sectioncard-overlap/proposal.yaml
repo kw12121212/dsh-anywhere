@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-sectioncard-overlap
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 Android 经典界面共享分组容器 SectionCard 在直接包含多个子项时子项叠压：在 SectionCard 的 Material3 Surface content 内加 Column(Modifier.fillMaxWidth()) 承载 content，使同一分组的多个任务/条目纵向排列。另新增 scripts/android-sectioncard-column.test.mts 结构回归测试锁定「SectionCard 必须用 Column 承载 content」（修复前红、修复后绿，并做去掉 Column 的变异）；在 Redmi 427076ea 上验证日程页从复现的叠压恢复到逐条显示，测完装回原 1.20.0 release 并核对 API 31 模拟器。
+  why:
+    - 老板 2026-12-16 17:05 维护群报障（附手机截图）：「这是 apk 的定时任务页，要修复」——截图里定时任务页卡片内文字互相叠压、不同任务内容串进同一张卡、多组删除/暂停按钮重叠。已在 Redmi 427076ea（versionName 1.20.0，versionCode 12000）用经典界面 + mock（/tmp/spg-mock/mock-dsh-server.mjs --manage，5 条默认任务）复现：每组含 ≥2 个任务时卡片内容全部叠在同一位置（证据 /home/wx766/Code/dsh-anywhere-diag/evidence-logs/2026-12-16-schedule-page-garble/before-redmi-schedules-garbled.png），只有 1 个任务的分组正常。根因是共享组件 SectionCard（SettingsUi.kt:66）的 Surface content 为 Box（Material3 Surface 内部用 BoxKt，多子项叠放同一左上角原点），而 SchedulePages.kt:174 直接把 for (t in g.tasks) 放进 SectionCard；全仓同因调用点还有 SecretsPage.kt:184、ImPages.kt:83、ModelProviderPages.kt:134、ConnectorPages.kt:235（SettingsOverviewPage.kt:709、SettingsScreen.kt:360/551 原本包了 Column 不受影响）。该缺陷违反主规范 android-dsbot scheduled-tasks（每项显示名称/时间规则/下次运行/点按展开等），代码自 android-settings-polish 起存在，v1.20.0 到 v1.22.0 的 SchedulePages.kt 与 SettingsUi.kt 均未变。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/components/SettingsUi.kt：SectionCard 的 Surface content 内包一层 Column(Modifier.fillMaxWidth()) { content() }（单点根因修复；覆盖 SchedulePages/SecretsPage/ImPages/ModelProviderPages/ConnectorPages 五个多子项调用点，并防止后续同因）
+    - 新增 scripts/android-sectioncard-column.test.mts 结构回归测试（断言 SectionCard 用 Column 承载 content，含正负向断言），红基线在改生产代码前确认失败，变异（移除 Column）再次失败
+    - 真机验证：Redmi 427076ea 装修复后 debug 包（android/gradlew -p android assembleDebug），mock --manage 下经典界面进入日程页截图确认每个任务纵向独立显示；测完装回 1.20.0 release（versionCode 12000、firstInstallTime 保持）；API 31 模拟器做同页对照（可用则执行，不可用如实记录）
+    - 完整回归（config.yaml 的 project_regression.command，含 npm run test:coverage、android core test 等）与 strict verify
+  out:
+    - 不改日程页任务条目字段/交互/样式与刷新逻辑，不改新建/暂停/恢复/删除行为
+    - 不改 Electron 桌面端、像素办公室、Android 其他页面与 core 逻辑；不改 mock 脚本、CI 或回归命令
+    - 不修改任何主规范/技术标准文本（本修复只恢复既有 MUST，light lane，无 delta-spec/delta-tech）
+    - 不顺手重构其它正常调用点、不调整主题/令牌/组件层级
+unchanged_behavior:
+  - 经典界面日程页及密钥/IM/模型服务商/连接器页各分组卡片背景、圆角、边距与单任务时的显示一致；暂停/恢复/删除/新建/每分钟刷新行为不变
+  - SectionCard 对外签名与其它 3 个原本自带 Column 的调用点（SettingsOverviewPage:709、SettingsScreen:360/551）布局不变
+  - Electron 桌面端、Android 其它页、core 逻辑与完整回归命令不变
+  - 主规范 android-dsbot scheduled-tasks 等既有 MUST 文本不变；修复后仍遵守既有标准

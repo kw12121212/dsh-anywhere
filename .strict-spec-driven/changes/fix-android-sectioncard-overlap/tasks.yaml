@@ -1,0 +1,45 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-sectioncard-overlap
+sections:
+  Implementation:
+    red-baseline-sectioncard-test:
+      text: 红基线（不改生产代码前必须先红）：新增 scripts/android-sectioncard-column.test.mts 结构回归测试——断言 android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/components/SettingsUi.kt 的 SectionCard 函数在 Surface 内容里用 Column(...) 承载 content()（即直接子项都在 Column 内、纵向堆叠），并含负向断言（若只有裸 content() 则失败）。在未改生产代码时实跑 npx vitest run scripts/android-sectioncard-column.test.mts 必须退出 1、Test Files 1 failed；贴红灯输出。本任务不修改任何生产源码。
+      status: pending
+      command: npx vitest run scripts/android-sectioncard-column.test.mts
+    fix-sectioncard-column:
+      text: 按 design 实施最小修复：在 SettingsUi.kt 的 SectionCard 里，Surface content 改为 Column(modifier = Modifier.fillMaxWidth()) { content() }（保留原有 fit 语义：Surface 仍是 fillMaxWidth().padding(horizontal=12.dp, vertical=4.dp)，shape/color 不变；不改其它页面调用点与 SectionCard 签名）。实跑 npx vitest run scripts/android-sectioncard-column.test.mts 必须退出 0、1 passed；并跑 npm run typecheck 确认前端无影响（不改 TS）。
+      status: pending
+      command: npx vitest run scripts/android-sectioncard-column.test.mts
+  Testing:
+    sectioncard-test-green:
+      text: 定向绿门：npx vitest run scripts/android-sectioncard-column.test.mts 必须退出 0，1 file / 1 passed（或按实际断言数），并贴 Test Files/Tests 行与退出码。
+      status: pending
+      command: npx vitest run scripts/android-sectioncard-column.test.mts
+    app-build:
+      text: Android :app 编译门：在 worktree 内按既有环境（unset ANDROID_SDK_ROOT；JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem；ANDROID_HOME=$HOME/Android/Sdk）实跑 android/gradlew -p android assembleDebug，必须 BUILD SUCCESSFUL 退出 0（产出 debug APK 供真机验证）。贴退出码与产物路径大小；若构建因缺 SDK/keystore 环境失败，立即停手回报缺项，不跳过。
+      status: pending
+      command: (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
+  Verification:
+    mutation-drill:
+      text: 变异演练（在修复提交上实做，复原后必须全绿）：m1 把 SectionCard 里新增的 Column(Modifier.fillMaxWidth()) { content() } 改回裸 content() → npx vitest run scripts/android-sectioncard-column.test.mts 必须退出 1（1 failed），复原后必须退出 0（1 passed）；m2 若存在仅把 Column 换成 Box 的等价写法同样要红（可选，贴结果）。每次复原后确认 git status --porcelain 0。贴改后行、失败输出/退出码与复原输出。
+      status: pending
+      command: npx vitest run scripts/android-sectioncard-column.test.mts
+    device-redmi-verify:
+      text: Redmi 427076ea 真机对照（只碰该设备，已获老板批准）：mock 用 /tmp/spg-mock 临时副本（scripts/mock-dsh-server.mjs 打「任意会话」补丁，--port 13089 --manage，已起后台任务 bash-22fd757255f14221），adb -s 427076ea reverse tcp:13089 tcp:13089；默认设置保留已保存地址 http://127.0.0.1:13089/。A) 修复前复现已由架构师完成并存证：/home/wx766/Code/dsh-anywhere-diag/evidence-logs/2026-12-16-schedule-page-garble/before-redmi-schedules-garbled.png（同组 ≥2 任务叠压，1 任务正常）。B) 装修复 debug 包（adb -s 427076ea install -r <debug apk>），在经典界面「概览 → 定时任务」打开日程页，用 uiautomator dump + 截图（adb -s 427076ea exec-out screencap -p > 文件）确认：研究主管/运维值班等同组 2 条任务各自独立成行、标题/时间/下次运行/prompt/暂停或删除按钮不再叠压，群聊单任务组仍正常；存证到 /home/wx766/Code/dsh-anywhere-diag/evidence-logs/2026-12-16-schedule-page-garble/after-redmi-*。C) 测完装回 1.20.0 release（约 100MB，可从 GitHub Release v1.20.0 下载 DSH-Anywhere-1.20.0.apk，用 gh release download 或 curl），确认 versionName=1.20.0/versionCode=12000、firstInstallTime=2026-12-03 16:45:04 不变、pkgFlags 含 ALLOW_CLEAR_USER_DATA 且不含 DEBUGGABLE；停掉 mock 与 adb reverse，把手机像素办公室/界面设置恢复到测前状态，不留临时改动的用户设置。贴每步命令退出码、关键 dump/截图摘要与最终版本状态。
+      status: pending
+      command: (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
+    emulator-check:
+      text: API 31 模拟器同页对照（如可用）：启动 Windows 侧 AVD api31（或已运行则直接连接），安装同一修复调试包与 mock 数据（可用相同 mock 或本地已有），在经典界面进入日程页截图确认多任务分组逐条显示（不叠压），并记录「API 31 / x86_64 与原机 arm64 不同，逻辑验证有效、渲染路径有差异」口径；若本机无可用模拟器或无法启动，记录实际原因与已尝试命令命令退出码，不伪造结果。
+      status: pending
+      command: (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
+    regression-evidence:
+      text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run fix-android-sectioncard-overlap（作为后台任务运行，不要加 --background，不要包外层 xvfb-run；config.yaml 回归命令已含 xvfb-run -a npm run test:e2e）；必须退出 0，原样 JSON passed:true、exitStatus:0、treeChangedDuringRun:false，并贴 vitest 的 Test Files/Tests 与 % Lines 行、e2e passed 数、Android core test 与 diagfix/diagserve/pixel 校验结果与指纹。
+      status: pending
+      command: strict-spec-cli evidence-run fix-android-sectioncard-overlap
+    strict-verify:
+      text: strict-spec-cli verify fix-android-sectioncard-overlap，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON 与退出码。
+      status: pending
+      command: (set -o pipefail; strict-spec-cli verify fix-android-sectioncard-overlap | grep -q '"valid":true')
