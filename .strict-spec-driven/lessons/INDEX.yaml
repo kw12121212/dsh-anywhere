@@ -515,6 +515,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-01b4cf.yaml
+    e2e-a5a69a:
+      title: 同一容器里的多个叠层元素各自坐标全对也会互相遮挡：e2e 要加中心点命中自身的断言，夹具要用拥挤布局
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-a5a69a.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

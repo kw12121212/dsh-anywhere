@@ -1,0 +1,86 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: electron-pixel-speech-bubbles
+  title: 像素办公室房间内说话气泡与名字标签：DOM 叠层、文本优先级、可读名称与隐私
+area: electron
+status: draft
+actors:
+  - name: 用户
+    role: 进入房间内部查看小人的说话气泡与名字标签，用指针/键盘继续使用热区、镜头与聊天面板
+  - name: 像素外壳与渲染层
+    role: 按镜头坐标与场景数据在 DOM 叠层生成气泡与名字标签，保持像素字体/皮肤与既有交互不被拦截
+preconditions:
+  - Electron 像素版在线或离线快照已加载，场景与房间布局可用，团队数据含 work 与 botTails
+  - 当前语言为中文或 English，系统减少动态效果与团队 motion 偏好可读取
+main_flow:
+  enter-room-show-bubbles-and-names:
+    action: 用户从总览或楼层进入真实房间内部，场景为房间内每个小人显示 DOM 名字标签，为 speaking 为真的小人头顶显示说话气泡（气泡按镜头坐标定位并随小人位移）
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-speech-bubbles
+  resolve-bubble-text-and-blank:
+    action: 气泡文本按优先级取当前房间发言条目的 said、缺失取 work.bots[].said、再缺失取 botTails.preview，都没有时显示空白气泡底板；名字取名册、缺失用双语通用名称
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-speech-bubbles
+  follow-camera-and-motion:
+    action: 镜头平移缩放或小人走动/节拍推进时气泡与名字标签按新镜头帧和精灵世界位置更新；正常动效下气泡轻微跳动，减少动态效果或 quiet 时停止跳动并静态呈现
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-speech-bubbles
+      - spec_id: pixel-office
+        requirement_id: pixel-office-a11y-minimal
+  readable-names-and-i18n:
+    action: 气泡与名字标签是带可读名称的 DOM 元素，aria 读出说话者与内容或正在发言，界面文案经 I18n；气泡文本是数据不翻译，English 模式无未本地化中文
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-speech-bubbles
+      - spec_id: pixel-office
+        requirement_id: pixel-office-a11y-minimal
+  non-blocking-and-private:
+    action: 叠层 pointer-events:none 不拦截既有热区/拖拽/滚轮且不增加 tabIndex；气泡文本只在内存 DOM 与可读名称中使用，不写日志/文件/localStorage/网络
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-speech-bubbles
+exception_flows:
+  no-text-blank-bubble:
+    trigger: speaking 为真但 said 与 botTails.preview 都缺失或为空白
+    steps:
+      show-blank-plate:
+        action: 仍显示空白气泡底板并可用读屏说明该 Bot 正在发言，不抛错不显示占位文案
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-speech-bubbles
+  motion-reduced-or-quiet:
+    trigger: 系统开启减少动态效果或团队 motion 为 quiet
+    steps:
+      stop-bounce:
+        action: 气泡不跳动（data-motion=static），小人按静态帧呈现，名字标签与气泡静态显示且场景 tick 照常推进
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-speech-bubbles
+          - spec_id: pixel-office
+            requirement_id: pixel-office-a11y-minimal
+  outside-room:
+    trigger: 用户在缩略总览、楼层视图或 Bot 私聊视图
+    steps:
+      no-bubbles-no-names:
+        action: 不显示说话气泡与名字标签，楼层只保留状态图标与既有热区，任务进度仍只在房间内部可见
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-speech-bubbles
+          - spec_id: pixel-office
+            requirement_id: pixel-office-floor-display
+  missing-or-malformed-bubble-data:
+    trigger: work.rooms/work.bots/botTails/名字字段缺失或畸形
+    steps:
+      degrade-gracefully:
+        action: 按缺失降级：缺文本出空白气泡或不出气泡、缺名用双语通用名称，绝不抛错或显示原始 id
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-speech-bubbles
+          - spec_id: pixel-office
+            requirement_id: pixel-office-degrade

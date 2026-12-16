@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-speech-bubbles
   milestone: electron-office-scene-alive
-status: planned
+status: complete
 summary: 房间内部显示说话气泡与名字标签：小人发言时头顶出气泡，数据取自已下发的 speaking、said 与 botTails.preview；楼层视图仍然不出气泡
 details: 规格依据：pixel-office-floor-display 只禁止楼层视图出气泡，设计文档 §5.3 要求房间内小人显示说话气泡。数据已在渲染页：teamPayload 白名单外发 work（work.rooms 条目带 speaking 与 said，work.bots 带 said）与 botTails（preview），SceneBot.speaking 已由 scene.ts 产出；气泡底板九宫格（bubble.left、bubble.middle、bubble.right）已登记在 frames.json，scripts/pixel-prototype.mts 已有拼装逻辑可参照。本变更在房间内部取景下：speaking 为真的当前房间成员头顶出气泡，文字取 said，缺失时取 botTails.preview，都缺失只出空白气泡底板；气泡按镜头坐标定位并随小人位移；房间内每个小人显示名字标签；文本只在内存流转，不写日志、不落盘（沿用预览字段的隐私口径）；楼层视图与总览不出气泡、不出进度。文字渲染方式按里程碑 intake bubble-text-rendering 的结论。验收：单测断言楼层视图无气泡、房间内部发言者有气泡；e2e 用夹具触发 speaking 后截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：气泡与名字标签是带可读名称的 DOM 元素，读屏能读出发言者与内容；气泡文本是数据不是界面文案，界面文案（如发言标签）经 I18n，English 模式无未本地化中文。新增需求先在 docs/pixel-office-must-disposition.md 落行。
 depends_on:
