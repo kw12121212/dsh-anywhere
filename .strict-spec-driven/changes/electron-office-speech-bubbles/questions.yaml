@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-speech-bubbles
+open: []
+resolved:
+  - id: requirement-problem
+    question: 房间内说话气泡与名字标签要解决什么现状缺口？
+    context: 明确现状缺口与范围边界：房间内部显示气泡/名字、楼层不出气泡。
+    answer: roadmap 计划变更 details 原文：规格依据：pixel-office-floor-display 只禁止楼层视图出气泡，设计文档 §5.3 要求房间内小人显示说话气泡。数据已在渲染页：teamPayload 白名单外发 work（work.rooms 条目带 speaking 与 said，work.bots 带 said）与 botTails（preview），SceneBot.speaking 已由 scene.ts 产出；气泡底板九宫格（bubble.left、bubble.middle、bubble.right）已登记在 frames.json，scripts/pixel-prototype.mts 已有拼装逻辑可参照。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后房间内应看到什么、验收怎么判？
+    context: 给出可判定的气泡文本来源、显示范围、a11y/i18n 与验收口径。
+    answer: roadmap 计划变更 details 原文：本变更在房间内部取景下：speaking 为真的当前房间成员头顶出气泡，文字取 said，缺失时取 botTails.preview，都缺失只出空白气泡底板；气泡按镜头坐标定位并随小人位移；房间内每个小人显示名字标签；文本只在内存流转，不写日志、不落盘（沿用预览字段的隐私口径）；楼层视图与总览不出气泡、不出进度。文字渲染方式按里程碑 intake bubble-text-rendering 的结论。验收：单测断言楼层视图无气泡、房间内部发言者有气泡；e2e 用夹具触发 speaking 后截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：气泡与名字标签是带可读名称的 DOM 元素，读屏能读出发言者与内容；气泡文本是数据不是界面文案，界面文案（如发言标签）经 I18n，English 模式无未本地化中文。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候显示或隐藏气泡与名字标签？
+    context: 明确触发条件：房间内部、speaking、镜头与位移、楼层/总览。
+    answer: roadmap 计划变更 details 原文：在房间内部取景下：speaking 为真的当前房间成员头顶出气泡；气泡按镜头坐标定位并随小人位移；房间内每个小人显示名字标签；楼层视图与总览不出气泡、不出进度。里程碑 intake bubble-text-rendering：文字一律用 DOM 叠层：定位到小人格上方，套像素皮肤，带可读名称，使用入库的像素字体；位图缓冲只画图形。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定不做项与不能变的既有行为：楼层不出气泡、不改场景逻辑/golden、不改 Android、不落盘。
+    answer: roadmap 计划变更与里程碑约束原文：不改 testdata/pixel-office/scene-spec.json 的规则与参数，不改 testdata/pixel-office/expected 的冻结快照，不改 src/main/scene 场景纯逻辑的输出；不改规格 pixel-office 的任何 MUST（本变更新增需求，不改既有原文）；不做 Android 像素办公室对应改动，本里程碑每条变更登记能力缺口；不新增 DS-Bot 端点，不扩大 preload 暴露面；文本只在内存流转，不写日志、不落盘；不碰 main、tag 与发布。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一文字渲染方式、文本优先级、隐私与可读名称口径。
+    answer: roadmap 计划变更 details 与里程碑 intake 原文：文字一律用 DOM 叠层：定位到小人格上方，套像素皮肤，带可读名称，使用入库的像素字体；位图缓冲只画图形。文字取 said，缺失时取 botTails.preview，都缺失只出空白气泡底板；文本只在内存流转，不写日志、不落盘；气泡与名字标签是带可读名称的 DOM 元素，读屏能读出发言者与内容；气泡文本是数据不是界面文案，界面文案（如发言标签）经 I18n，English 模式无未本地化中文；楼层视图与总览不出气泡、不出进度。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
