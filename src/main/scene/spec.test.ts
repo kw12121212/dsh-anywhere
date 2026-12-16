@@ -72,7 +72,7 @@ describe('parseSceneSpec（scene-spec-single-source）', () => {
     const arrayForm = copy()
     ruleOf(arrayForm, 'model', 'model-tick').params.listParam = ['b', 'a', '', 3, ' a ']
     expect(parseSceneSpec(JSON.stringify(arrayForm)).list('model', 'model-tick', 'listParam')).toEqual(['b', 'a', 'a'])
-    expect(spec.rule('layout', 'layout-door').statement).toContain('门开在房间底边外墙上')
+    expect(spec.rule('layout', 'layout-door').statement).toContain('门开在朝向所在街道的一侧外墙正中')
   })
 
   it('参数缺失或类型不符、规则不存在时报错', () => {
@@ -92,9 +92,9 @@ describe('parseSceneSpec（scene-spec-single-source）', () => {
 
   it('assertSupported：取值相等通过，不等时抛错并点名两侧取值', () => {
     const spec = loadSceneSpec()
-    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'bottom')).not.toThrow()
-    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'top')).toThrow('bottom')
-    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'top')).toThrow('top')
+    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'street-facing')).not.toThrow()
+    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'bottom')).toThrow('street-facing')
+    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'bottom')).toThrow('bottom')
   })
 })
 

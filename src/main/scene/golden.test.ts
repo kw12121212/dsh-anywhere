@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { encodeLayout, layoutFloor, readLayoutRules } from './layout'
+import { encodeLayout, layoutTown, readLayoutRules } from './layout'
 import { buildSceneModel } from './model'
 import { buildScene, encodeScene, parsePreviousScene } from './scene'
 import { codepointCompare, parseSceneSpec } from './spec'
@@ -103,24 +103,24 @@ describe('golden：简单装箱（layout 分区）', () => {
     for (const ruleId of expected.coversRules) expect(registered.has(ruleId), ruleId).toBe(true)
   })
 
-  it('布局参数读自规格而不是写死：把 rowWidth 改成 16 后第二间房换到下一行（scene-spec-single-source）', () => {
+  it('布局参数读自规格而不是写死：把广场与首个街区之间的道路列数改成 2 后整列建筑右移一格（scene-spec-single-source）', () => {
     const copy = JSON.parse(readFileSync(`${repoRoot}testdata/pixel-office/scene-spec.json`, 'utf8')) as {
       partitions: { layout: { rules: { id: string; params: Record<string, unknown> }[] } }
     }
-    const packing = copy.partitions.layout.rules.find((rule) => rule.id === 'layout-row-packing')
-    packing!.params.rowWidth = 16
-    const narrower = readLayoutRules(parseSceneSpec(JSON.stringify(copy)))
+    const roads = copy.partitions.layout.rules.find((rule) => rule.id === 'layout-plaza-and-roads')
+    roads!.params.plazaGapWidth = 2
+    const wider = readLayoutRules(parseSceneSpec(JSON.stringify(copy)))
     const model = buildSceneModel(parseSceneSpec(JSON.stringify(copy)), state)
-    const rooms = model.rooms.filter((room) => room.floorId === 'sec-alpha')
-    const boxes = (rules: ReturnType<typeof readLayoutRules>): { roomId: string; y: number }[] =>
-      layoutFloor(rules, 'sec-alpha', rooms, 0).rooms.map((box) => ({ roomId: box.roomId, y: box.y }))
+    const boxes = (rules: ReturnType<typeof readLayoutRules>): { roomId: string; x: number; y: number }[] =>
+      layoutTown(rules, 'sec-alpha', model.floors.map((floor) => floor.floorId), model.rooms, model.openFloorId, model.openMembers.length + model.agents.length)
+        .rooms.map((box) => ({ roomId: box.roomId, x: box.x, y: box.y }))
     expect(boxes(readLayoutRules(spec))).toEqual([
-      { roomId: 'session-room-a', y: 0 },
-      { roomId: 'session-room-b', y: 0 }
+      { roomId: 'session-room-a', x: 6, y: 0 },
+      { roomId: 'session-room-b', x: 6, y: 9 }
     ])
-    expect(boxes(narrower)).toEqual([
-      { roomId: 'session-room-a', y: 0 },
-      { roomId: 'session-room-b', y: 9 }
+    expect(boxes(wider)).toEqual([
+      { roomId: 'session-room-a', x: 7, y: 0 },
+      { roomId: 'session-room-b', x: 7, y: 9 }
     ])
   })
 })
