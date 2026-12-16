@@ -40,9 +40,9 @@ intake_questions:
     recommendation: 【沿用 2026-12-14 拍板并按小镇改写】有 Bot 工作时该建筑窗户亮灯；有等待处理项时建筑上方亮「!」（形状加颜色加可读名称）；不画进度条；村民小人在全景里照常显示并只带状态图标
   - id: chat-dialog-default
     question: 对话框默认展开还是收起，带不带头像？
-    context: pixel-office-room-layout 规定房间默认显示聊天消息、聊天面板固定在右侧；2026-12-14 已拍板改为可收起的对话窗、默认展开、按房间记住收起状态
+    context: pixel-office-room-layout 规定房间默认显示聊天消息、聊天面板固定在右侧；2026-12-14 已拍板改为可收起的对话窗、默认展开、按房间记住收起状态；像素聊天界面现在不显示头像，Bot 头像只在 ManageBotsPanel 读取（state.bots[].avatar 与 avatar 端点）
     impact: 决定 electron-office-fullscreen-scene 修订 MUST 的措辞与 e2e 断言
-    recommendation: 【已拍板 2026-12-14，2026-12-16 补头像已拍板】默认展开、按建筑记住收起状态；对话框标题区显示当前聊天对象的村民头像，头像来源沿用聊天界面既有的 Bot 头像读取，不进场景只读字段
+    recommendation: 【已拍板 2026-12-14，2026-12-16 补头像已拍板】默认展开、按建筑记住收起状态；对话框标题区显示当前聊天对象的村民头像，来源与 ManageBotsPanel 同源（state.bots[].avatar，imageRef 经 avatar 端点取图），无自定义头像时用像素小人头部帧，不进场景只读字段
   - id: daylight-scope
     question: 昼夜与四季做到什么程度？
     context: scene-palette-theme-independent 规定场景色值只取 tokens.pixel 且不随主题切换；2026-12-14 已拍板只做轻量昼夜、不做天气
@@ -87,4 +87,5 @@ notes:
   - 2026-12-16 需求方决定按游戏视角重新设计像素版：方向为星露谷式小镇生活，Bot 的真实工作数据作为游戏内容驱动；世界结构以小镇地图取代大楼，农场以任务为作物，成长数据在本机从真实历史推算，先做 Electron 再对齐 Android。本里程碑由「整幢大楼」改写为「小镇地图」，原 electron-office-building-overview 删除，由 pixel-town-map 取代
   - 2026-12-16 本决定推翻 2026-12-14「不做成就、等级、连续打卡、经验值等元层」的结论：成长改在 pixel-town-growth 以本机推算的好感度与小镇发展呈现；仍不做连续打卡、排行榜与任何惩罚机制
   - 2026-12-16 需求方「全部接受」本里程碑全部待拍板 intake 的推荐方案
+  - 2026-12-16 strict-roadmap-review：核实像素聊天界面不显示头像，更正对话框头像来源；导航级数 delta 移到 pixel-town-map 与实现同变更；pixel-town-scene-spec 的过渡渲染写成确定做法；四季变体瓦片归属 electron-office-daylight
 details: 小镇形态：一张俯视的像素小镇。镇中心是广场，开放工位区的 Bot 与 DSH Agent 在广场的露天工位上；每个分组是一个街区，街区名取分组名；每个群是街区里的一栋建筑，招牌显示群名与成员数，建筑内部就是现有的房间内部场景（工位、白板、便签墙、目标条、家具不变）。道路连接广场与各街区，Bot 被委派或换群时沿道路走到目标建筑。导航两级：小镇全景（镜头平移、整数倍缩放、街区跳转）与建筑内部（推近取景，沿用 electron-office-camera）。全景上只显示活动迹象（窗户亮灯、「!」）与村民状态图标，不显示进度；进度只在建筑内部。实施顺序：pixel-town-scene-spec（场景规格与 golden）→ pixel-town-tileset（瓦片）→ pixel-town-map（全景渲染与等价入口）→ electron-office-fullscreen-scene（对话框）→ electron-office-inworld-info（建筑内部信息）→ electron-office-daylight（昼夜与四季）。

@@ -7,7 +7,8 @@ planned_change:
   milestone: electron-office-avatar
 status: planned
 summary: 环境生物：猫、狗、鸟、蝴蝶在小镇道路、广场与草地上按确定性路线活动，新母版帧与瓦片经图集流水线入库；纯装饰，不参与 Bot 的家判定、串门与冲突结算
-details: 原计划的电梯与楼梯随大楼一起取消：跨街区移动已在 pixel-town-scene-spec 改为沿道路寻路。本变更只做环境生物：记录在场景的新数组里（做法同 agents：独立数组、不参与家的确定、串门与冲突），每只生物按生物 id 与 tick 的确定性 FNV-1a 哈希在道路、广场与草地的可走格上走固定巡游路线或原地停留（猫在广场长椅附近打盹、鸟在树旁起落、蝴蝶只在春夏出现由渲染层按季节决定显隐，季节不进场景逻辑），不进入建筑内部、不与村民同格（让行规则写成唯一参数）；数量与种类由小镇规模确定性派生（例如每个街区一只），不读随机数与墙钟；新母版帧与瓦片经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验，色值与 pixel-town-tileset、electron-office-daylight 合计在色板上限内。重冻 golden；Android core 对齐或登记缺口。验收：golden 全绿；图集校验通过；截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：环境生物是纯装饰，不进 DOM、不新增可聚焦元素与文案；减少动态效果时静止。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+details: 原计划的电梯与楼梯随大楼一起取消：跨街区移动已在 pixel-town-scene-spec 改为沿道路寻路。本变更只做环境生物：记录在场景的新数组里（做法同 agents：独立数组、不参与家的确定、串门与冲突），每只生物按生物 id 与 tick 的确定性 FNV-1a 哈希在道路、广场与草地的可走格上走固定巡游路线或原地停留（猫在广场长椅附近打盹、鸟在树旁起落、蝴蝶只在春夏出现，由渲染层按 electron-office-daylight 的季节档位决定显隐，季节不进场景逻辑），不进入建筑内部、不与村民同格（让行规则写成唯一参数）；数量与种类由小镇规模确定性派生（例如每个街区一只），不读随机数与墙钟；新母版帧与瓦片经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验，色值与 pixel-town-tileset、electron-office-daylight 合计在色板上限内。重冻 golden；Android core 对齐或登记缺口。验收：golden 全绿；图集校验通过；截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：环境生物是纯装饰，不进 DOM、不新增可聚焦元素与文案；减少动态效果时静止。新增需求先在 docs/pixel-office-must-disposition.md 落行。
 depends_on:
   - electron-office-idle-stroll
   - pixel-town-tileset
+  - electron-office-daylight
