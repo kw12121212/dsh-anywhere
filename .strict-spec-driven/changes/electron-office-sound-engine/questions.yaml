@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-sound-engine
+open: []
+resolved:
+  - id: requirement-problem
+    question: 这次音效引擎重做要解决什么实际问题？
+    context: 决定范围是否覆盖现状缺口（缺音、非单例、不可持久化的静音）而不擅自扩大到新的音频能力。
+    answer: roadmap 计划变更 details 原文：现状：sound.ts 只有 notice、done、approval、error、click 五种短音，click 没有触发点；规格 pixel-office-sound-mute 的 MUST 是「为脚步、进入房间、任务完成、收到提问或审批、发送失败提供音效；设置页提供静音开关」，脚步与进入房间两音缺失；静音开关在顶栏且只是 Shell 的 useState，不持久；browserSoundHost 每次播放都新建 AudioContext 且不关闭。electron-office-polish 计划的是「事件到音效的映射在 spec 登记、设置页静音开关持久化」，现状是提醒 kind 到音效的映射只写在 sound.ts 的注释里。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后用户与验收应看到什么可判定结果？
+    context: 给出可判定的验收口径：单例与静音/隐藏不发声、五类事件各有音效、设置页静音重启后保持、双语与视觉提示。
+    answer: roadmap 计划变更 details 原文：本变更：一个页面生命周期内只建一个 AudioContext 并复用；新增脚步（小人格位移时触发，同屏多人时合并限频）、进入房间、界面点击与悬停音，全部仍是代码合成 8-bit、不入库音频文件；静音与音量放进设置页的偏好页签，并沿用像素页本机偏好的既有做法持久化（localStorage，见 SettingsPrefsTab 的 StorageAdapter），静音是本机全局设置、不按主机隔离，顶栏保留静音快捷按钮；窗口隐藏或静音时不发声；把五类事件与提醒 kind 的完整映射表登记进规格或 tech。验收：单测断言单例、静音与隐藏时不发声；e2e 注入替身宿主计数，断言五类事件各有音效被触发，设置页静音在重启后保持。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：每个音效都同时有视觉提示（提醒横幅、状态图标或按钮状态），声音不是唯一线索；静音与音量控件的文案经 I18n，English 模式无未本地化中文。里程碑 done_criteria：脚步、进入房间、任务完成、收到提问或审批、发送失败五类音效都有（pixel-office-sound-mute 原文），静音开关在设置页且重启后保持；窗口隐藏时不重绘、不发声。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发这些音效与设置持久化？
+    context: 明确触发条件与边界：脚步/进入房间/界面点击与悬停/提醒 kind/发送失败，以及设置页修改与重启读取。
+    answer: roadmap 计划变更 details 原文：一个页面生命周期内只建一个 AudioContext 并复用；新增脚步（小人格位移时触发，同屏多人时合并限频）、进入房间、界面点击与悬停音；静音与音量放进设置页的偏好页签，沿用 SettingsPrefsTab 的 StorageAdapter 持久化（localStorage）；静音是本机全局设置、不按主机隔离，顶栏保留静音快捷按钮；窗口隐藏或静音时不发声；把五类事件与提醒 kind 的完整映射表登记进规格或 tech。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定红线与不做项：不入库音频文件、不改 Android、不改场景规格与 golden、不新增端点、不碰 main/tag。
+    answer: roadmap 计划变更与里程碑约束原文：全部仍是代码合成 8-bit、不入库音频文件；Android 像素办公室的对应改动不在本里程碑：按 behavior-baseline-electron 另立里程碑对齐，本里程碑每条变更在 proposal 登记像素办公室能力缺口；不改场景规格、不改场景纯逻辑的输出、不改已冻结的 golden；不新增 DS-Bot 端点，不扩大 preload 暴露面，不引入第二个 UI 框架或组件库；不改 android/ 与 src/preload/pixel.ts；不碰 main、tag 与发布。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一静音/音量的持久化位置与范围、顶栏按钮关系、隐藏不发声与映射表登记出处。
+    answer: roadmap 计划变更与里程碑风险原文：静音与音量放进设置页的偏好页签，并沿用像素页本机偏好的既有做法持久化（localStorage，见 SettingsPrefsTab 的 StorageAdapter），静音是本机全局设置、不按主机隔离，顶栏保留静音快捷按钮；窗口隐藏或静音时不发声；把五类事件与提醒 kind 的完整映射表登记进规格或 tech（本变更登记为像素办公室音效需求 MODIFIED 的 statement 与设计文档 §9）；每个音效都同时有视觉提示，声音不是唯一线索；静音与音量控件文案经 I18n，English 模式无未本地化中文。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

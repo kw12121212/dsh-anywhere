@@ -1,0 +1,54 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-sound-engine
+approach:
+  - 单例音效引擎与音量：src/renderer/pixel/sound.ts 的 SoundEvent 扩为八类 step/enter/hover/click/notice/done/approval/error；既有 notice/done/approval/error/click 的 SOUND_PATTERNS 频率与时长原样保留，新增 step（短促低频脚步）、enter（上行进入房间）与 hover（高频轻悬停）三段确定性方波音序，仍全部代码合成、不入库音频文件。createSoundPlayer(host, initialMuted=false, initialVolume=70) 提供 isMuted/setMuted/getVolume/setVolume/play；音量取整数 0–100（钳制），play 在 muted、host.isHidden() 或 volume<=0 时返回 false 且不调用 host；否则调用 host.playNotes(notes, volume) 并返回 true。browserSoundHost 在闭包里懒创建并缓存唯一 AudioContext 复用（构造失败或无 AudioContext 时静默降级不抛），isHidden 读 document.visibilityState==='hidden'，每个音符的 gain = 0.04 × volume/100、osc.type='square'。
+  - 本机音效偏好与设置页控件：settings-prefs.ts 新增 DEFAULT_SOUND_MUTED=false、DEFAULT_SOUND_VOLUME=70、LOCAL_SOUND_MUTED_KEY='dsh.pixel.sound.muted'、LOCAL_SOUND_VOLUME_KEY='dsh.pixel.sound.volume' 与 loadLocalSoundPrefs(storage)/saveLocalSoundPrefs(storage, prefs)：静音存 '1'/'0'（其他值回退 false），音量解析整数并钳制到 0–100（缺失/非法回退 70）；不进入 buildPrefsPatch 的团队偏好键。SettingsPrefsTab.tsx 在偏好页新增音效区块（标题 soundHeading）：静音复选框（data-testid="prefs-sound-mute-checkbox"，文案 soundMutedLabel）与音量滑块（data-testid="prefs-sound-volume-range"，min 0 max 100 step 10，aria-label soundVolumeLabel，旁边显示当前百分比），控件不被 readOnly 禁用（本机偏好），改动即刻经 StorageAdapter 保存并派发 new Event('dsh-pixel-sound')；i18n.ts 的 SettingsStrings 双语补 soundHeading/soundMutedLabel/soundVolumeLabel/soundVolumeValue。
+  - Shell 同步与事件触发：PixelShell.tsx 初始化从 window.localStorage（try/catch 回退默认）读 loadLocalSoundPrefs，创建 createSoundPlayer(browserSoundHost(), muted, volume)；effect 监听 window 上 dsh-pixel-sound 与 storage 事件重新读取偏好并同步播放器与 state，卸载时移除；顶栏静音按钮保留图标/位置/aria-pressed/双语名称，点击时切换并把 muted 与当前 volume 写回 localStorage、同步 state 与播放器（与设置页双向一致）。脚步：用 effect 对比 scene 中每个 bot/agent 的 id → {floorId, cell} 快照（首次只记基线不响），仅在 nav.level !== 'overview' 且目标属于当前显示楼层时，收集 cell 发生变化的小人；只要存在位移就尝试播一次 step（多人同拍合并为一），用单调时钟 lastStepAtRef 限频最小间隔 120ms（上一次触发不更新/不播时仍不响）。进入房间：enterRoom 实际把导航切到 room 级且目标（roomId 或 floorId）与当前不同时播一次 enter，进入同一目标重复点击、返回楼层/总览不响；Bot 私聊同走 enterRoom 亦触发。界面点击与悬停：在 Shell 根节点 .pixel-shell 委托 onClick 与 onPointerOver，交互控件选择器为 button、[role="button"]、a[href]、input[type="checkbox"]、input[type="radio"]、input[type="range"]、select、summary，忽略 disabled；click 播 click，pointerover 仅当命中的可交互元素与上次 hover 记录不同时播 hover（子树内移动与同一控件重复进入不重播，移到非交互区清空记录）。
+  - '发送失败与提醒事件接线：ChatPanel.tsx 新增可选 prop onSendFailure?: () => void；在 dispatchSend 的失败分支（无 dshPixel.call、steer !ok、send !ok）与经其复用的重试失败路径调用，离线入队成功与正常发送不调用；Shell 在 ChatPanel 处传 onSendFailure={() => soundRef.current.play(''error'')}；既有失败横幅、未发送/重试入口、不自动重发与离线队列行为不变。提醒仍由 shellControl().pushNotice 经 soundEventForNotice(kind) 映射（message/group→notice，question/view/approval/secret/connector/handoff/learning/mail/computer/goal/paused→approval，done→done，blocked/alert→error，未登记不响）并播放，待处理项数增加仍播 approval，ApprovalDock 写操作成功/失败仍经 onSoundEvent 播 done/error。'
+  - 测试、e2e 替身与证据：sound.test.ts 断言唯一 AudioContext（构造一次、多次事件复用）、音量增益与静音/音量 0/隐藏不发声、八类事件音序和提醒映射；settings-prefs.test.ts 与 SettingsPanel.test.tsx 断言本地音效偏好读写/非法值回退/控件与 dsh-pixel-sound 派发；PixelShell.test.tsx 断言脚步合并与 120ms 限频、首次快照不响、总览/非当前楼层不响、进入房间触发与返回/重复不响、界面 click/hover 委托、ChatPanel 发送失败触发 error、设置事件与顶栏静音双向同步、静音/隐藏不发声；ChatPanel.test.tsx 断言 send/steer/重试失败调用 onSendFailure 而离线入队与成功不调用；e2e/pixel-sound-engine.spec.ts（≥3 test）以 addInitScript 注入替身 AudioContext 记录构造次数与振荡器（type/freq/gain/start/stop），断言单例只构造一次、五类事件（脚步、进入房间、任务完成、收到提问或审批、发送失败）与界面点击/悬停各有对应可区分音序、静音或音量 0 不发声、设置页静音与音量重启后保持且 English 无未本地化中文；必要时在 e2e/fake-dsh.ts 加最小发送失败开关（默认 false）；2 张证据 PNG sound-settings-prefs.png（偏好页音效控件）与 sound-topbar-muted.png（顶栏静音按钮按下态）仅在 DSH_SOUND_EVIDENCE_AFTER 设置时写入 evidence/after/；docs/pixel-office-design.md §9 写完整映射表/单例/持久化口径并追加修订 10。
+decisions:
+  single-audio-context-and-volume:
+    decision: 同一页面生命周期只创建一个 AudioContext 并复用；browserSoundHost 闭包懒建并缓存，所有音效仍方波代码合成（gain=0.04×volume/100），无 AudioContext 时静默降级。
+    rationale: 计划与里程碑明确要求单例 AudioContext；每次播放新建上下文且不关闭会泄漏资源并违反单例验收，闭包缓存最小且不改 preload。
+  event-mapping-registered-in-spec:
+    decision: SoundEvent 扩为 step/enter/hover/click/notice/done/approval/error，既有五种音序不变，新增 step/enter/hover 用互不相同的确定性音序；事件与提醒 kind 的完整映射表登记进规格 MODIFIED 的 pixel-office-sound-mute statement 与 docs/pixel-office-design.md §9，不另立 delta tech（映射是行为契约，登记进规格正文即可被引用与验收）。
+    rationale: 里程碑要求把完整映射表登记进规格或 tech；修改既有 pixel-office-sound-mute 使行为与验收同源，避免再出现只写在源码注释里的映射。
+  local-sound-prefs-storage:
+    decision: 静音（布尔，默认 false）与音量（整数 0–100，默认 70）作为本机全局偏好保存在 localStorage（键 dsh.pixel.sound.muted、dsh.pixel.sound.volume），经 settings-prefs.ts 的 StorageAdapter 读写；静音不按主机隔离，不进入团队 set-prefs 补丁。SettingsPrefsTab 偏好页新增音效区块，改动即时保存并派发 dsh-pixel-sound 事件；Shell 初始化读取并监听该事件与跨窗口 storage 事件同步播放器与状态；顶栏静音快捷按钮保留并写同一存储。
+    rationale: 计划要求沿用像素页本机偏好的既有做法（SettingsPrefsTab 的 StorageAdapter + localStorage）并明确静音为全局、不按主机隔离；沿用 dsh-pixel-appearance 的事件通知模式，让设置页与顶栏按钮即时同步且重启保持。
+  shell-event-triggers:
+    decision: 脚步由 Shell 对比 scene 中 bot/agent 的 {floorId, cell} 快照触发：首次只记基线；仅当前非总览且显示楼层内的小人 cell 变化时，同一拍多人位移合并为一次 step，任意两次之间最小间隔 120ms（单调时钟），不播不更新限频基线；进入房间在 enterRoom 改变为新的 room 级目标（roomId 或 floorId 变化）时播 enter（Bot 私聊亦同），返回楼层/总览与重复进入同一目标不响。
+    rationale: 脚步与进入房间是规格 MUST 但现状缺失；按场景可观测的 cell 变化与 nav 目标变化触发贴近既有纯逻辑、不引入新场景字段；每拍最多一次加 120ms 间隔满足同屏多人合并限频且不干扰 150ms 场景节拍。
+  chat-send-failure-sound:
+    decision: 界面点击与悬停用 Shell 根节点事件委托到交互控件（未禁用 button、[role=button]、a[href]、checkbox/radio/range/select/summary），click 播 click，pointerover 进入不同控件才播 hover（同一控件子树内移动与重复进入不重播）；发送失败由 ChatPanel 新增可选 onSendFailure 在 send/steer/重试失败分支回调，Shell 播 error；离线入队成功与正常发送不回调。
+    rationale: 计划要求加界面点击与悬停音且点击不得只接在个别按钮；根节点委托覆盖全部既有与后续控件而不改每个控件。规格 send-failure-sound 要求消息发送失败播错误音，ChatPanel 是唯一发送失败点；可选回调不破坏既有单测与组件契约。
+  e2e-stub-and-evidence:
+    decision: 新增 e2e/pixel-sound-engine.spec.ts（≥3 test），用 page.addInitScript 注入替身 AudioContext 记录构造次数、振荡器频率/增益/起止时间到 window 探针（不改 preload 与 src/preload/pixel.ts），覆盖单例、五类事件与界面点击/悬停音序、静音与音量 0 不发声、设置页静音与音量重启后保持（同一 userData 重启）与 English 无中文；若需制造发送失败，仅在 e2e/fake-dsh.ts 加默认 false 的 setSendFail 开关；DSH_SOUND_EVIDENCE_AFTER 设置时写 2 张证据 PNG（sound-settings-prefs.png、sound-topbar-muted.png）到 evidence/after/。
+    rationale: 计划验收要求 e2e 注入替身宿主计数、断言五类事件各有音效与设置页静音重启后保持；preload 暴露面红线禁止为此改 src/preload/pixel.ts，addInitScript 在页面注入全局 AudioContext 是既有 e2e 可用手段且只影响测试。
+  a11y-i18n-and-android-gap:
+    decision: 无障碍与中英双语按 a11y-i18n-accepted-per-change 验收：每个音效同时保留或伴随视觉提示（提醒横幅、状态图标、按钮 aria-pressed/焦点框或未发送/重试与错误横幅），声音不是唯一线索；静音与音量控件用原生可键盘操作控件、带经 I18n 的双语可读名称与可见焦点框，English 模式无未本地化中文；i18n 新增文案进 SETTINGS_STRINGS。Android 像素办公室暂无对等 8-bit 音效引擎与设置页静音/音量持久化能力，缺口由里程碑 android-pixel-parity 对齐，本变更不改 android/。
+    rationale: 里程碑要求每条变更带无障碍与中英双语验收并登记 Android 缺口；静音/音量控件是用户可操作界面必须可读可键盘，音效不能成为唯一线索。
+  no-delta-tech:
+    decision: 不新增或修改 tech 标准（无 delta tech）：本变更按既有 pixel-scene、pixel-endpoints、electron-layout-security、frontend-dependencies、pixel-office-exceptions（a11y-i18n-accepted-per-change）与 state-persistence 合规实现；五类事件与提醒 kind 映射表登记在规格 MODIFIED 的 pixel-office-sound-mute 与设计文档 §9。
+    rationale: 映射表需要登记在规格或 tech 二者之一，按里程碑措辞选择规格正文即可验收且不必维护重复 standard；本变更不引入新的工程规则类别。
+alternatives:
+  - option: 把音效改成入库音频文件用 <audio>/Audio 元素播放
+    reason: 计划明确全部仍是代码合成 8-bit、不入库音频文件；入库音频会增包体并违背既有设计 §9 与里程碑约束。
+  - option: 每次播放新建 AudioContext 或播放后 close 掉
+    reason: 计划要求页面生命周期内单例复用；每次新建既违约又泄漏资源，close 也不能解决重复构造计数验收。
+  - option: 把静音与音量存进团队 set-prefs / 后端状态
+    reason: 计划明确静音是本机全局设置、不按主机隔离，沿用本机偏好 localStorage；走远端会让只读宿主无法调整并跨主机串扰。
+  - option: 把界面点击音接在少数几个按钮上或直接用全局 pointerdown
+    reason: 会遗漏既有/后续控件并给非交互区域发声；根节点委托到交互控件选择器覆盖完整且可测。
+  - option: 发送失败复用既有 ApprovalDock 的 error 接线而不动 ChatPanel
+    reason: ApprovalDock 的 error 只覆盖审批/写操作失败，聊天 send/steer 失败路径在 ChatPanel，规格 send-failure-sound 必须由真实发送失败触发 error。
+risks:
+  - 根节点委托的 click/hover 若选择器过宽或未过滤 disabled，会给非交互区域/禁用控件发声或造成重复 hover；限定交互控件选择器与 disabled 过滤，pointerover 按命中元素与上次记录比较，单测覆盖点击、悬停不同控件与 disabled 不响。
+  - 脚步若在每个场景更新或每个 bot 位移时各播一次，会因多人/数据刷新造成连响；用 cell 变化快照 + 同拍合并 + 120ms 最小间隔并用首次快照防启动即响，单测覆盖双人同拍、两次间隔不足与总览/非当前楼层不响。
+  - 静音/音量若只存设置页或只存 Shell 内存，顶栏按钮与设置页会不同步或重启丢失；统一经 settings-prefs.ts 的 localStorage 键与 dsh-pixel-sound 事件，Shell 初始化读取并监听，e2e 重启验证。
+  - browserSoundHost 单例 AudioContext 在无 AudioContext 或构造抛错环境若未降级会阻断事件处理或测试；懒创建包 try/catch、无构造器静默返回，单测与 e2e 注入替身验证构造恰一次。
+  - 新增音效若只靠声音而缺视觉提示，或静音/音量文案硬编码中文，会违反无障碍与双语验收；保留既有提醒横幅/状态图标/按钮状态与失败横幅并给控件加双语 I18n 可读名称与原生键盘控件，English 扫描与 e2e 断言无中文。
+  - e2e 注入替身 AudioContext 若污染既有用例或 fake-dsh 开关默认行为改变，会破坏回归；新 e2e 独立 spec 内 addInitScript 注入、fake-dsh 的发送失败开关默认 false 且只影响显式开启用例，完整回归全量 e2e 必须通过。

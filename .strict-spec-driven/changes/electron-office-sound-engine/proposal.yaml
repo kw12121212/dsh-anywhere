@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-sound-engine
+  status: proposed
+summary:
+  what:
+    - 重做 src/renderer/pixel/sound.ts 为单例 Web Audio 8-bit 音效引擎：同一页面生命周期内只创建一个 AudioContext 并复用；事件表从现有五种扩为八类——脚步、进入房间、界面点击、界面悬停、消息到达 notice、任务完成 done、收到提问或审批 approval、发送失败 error，全部方波代码合成、不入库任何音频文件；播放器支持静音与 0–100 音量（默认 70，增益 0.04×volume/100），静音、音量为 0 或窗口隐藏时返回 false 且不调用宿主发声。把事件与提醒 kind 的完整映射表登记进规格像素办公室音效需求（MODIFIED）与设计文档 §9。
+    - 把静音与音量放进设置页「偏好与关于」页签的偏好页：SettingsPrefsTab 增加音效区块（静音复选框、0–100 步进 10 的音量滑块与当前值、双语可读名称与键盘可达），用 settings-prefs.ts 的 StorageAdapter 本机持久化（localStorage 键 dsh.pixel.sound.muted 与 dsh.pixel.sound.volume；静音是本机全局设置、不按主机隔离），改动即时保存并派发 dsh-pixel-sound 事件；Shell 初始化读取、监听该事件与跨窗口 storage 变化，同步播放器与状态；顶栏保留静音快捷按钮，点击也写 localStorage，与设置页双向同步。
+    - Shell 接入事件触发：脚步在小人/Agent 的 (floorId, cell) 位移时触发，只看当前显示楼层且非总览，同一拍多人位移合并为一次、两次脚步最小间隔 120ms；进入房间在 enterRoom 使导航进入房间内部（room 级且目标或楼层变化）时触发，返回楼层/总览不响；在 .pixel-shell 根节点委托界面点击与悬停到可交互控件（未禁用的 button、role=button、a[href]、checkbox/radio/range/select/summary），悬停同一控件进入只响一次；ChatPanel 新增可选 onSendFailure，在发送/插话/重试失败分支通知 Shell 播放 error（发送失败音），保留既有失败横幅、未发送/重试与离线队列行为。
+    - 测试与证据：sound.test.ts 补单例 AudioContext（构造一次）、音量/静音/隐藏不发声与音量传递、八类事件与映射表；settings-prefs.test.ts 与 SettingsPanel.test.tsx 补本机音效偏好读写/非法值回退、设置页控件与 dsh-pixel-sound 派发；PixelShell.test.tsx 补脚步合并与限频、进入房间、界面点击/悬停、发送失败音、设置与顶栏静音双向同步、隐藏/静音不发声；ChatPanel.test.tsx 补发送失败回调；新增 e2e/pixel-sound-engine.spec.ts（≥3 条）用 addInitScript 注入替身 AudioContext 记录构造次数与音序，断言单例、五类事件（脚步/进入房间/任务完成/收到提问或审批/发送失败）与界面点击/悬停各有音效、静音或音量为 0 不发声、设置页静音与音量重启后保持；2 张证据 PNG sound-settings-prefs.png、sound-topbar-muted.png 仅在 DSH_SOUND_EVIDENCE_AFTER 设置时写入 evidence/after/；docs/pixel-office-design.md §9 与修订 10 更新。
+    - 登记 Android 能力缺口：Android 像素办公室暂无同等的 8-bit 音效引擎（含脚步、进入房间、界面点击/悬停）与设置页静音/音量持久化能力，缺口由里程碑 android-pixel-parity 对齐；本变更不改 android/。
+  why:
+    - 现状 sound.ts 只有 notice、done、approval、error、click 五种短音，click 没有触发点；规格 pixel-office-sound-mute 的 MUST 要求脚步、进入房间、任务完成、收到提问或审批、发送失败五类音效，脚步与进入房间两音缺失，发送失败没有接入聊天发送失败路径；静音开关只在顶栏且只是 Shell 的 useState，重启即恢复不持久；没有音量调节；browserSoundHost 每次播放都新建 AudioContext 且不关闭，不是页面级单例；提醒 kind 到音效事件的映射只写在 sound.ts 注释里，未登记进规格或 tech。本变更补齐规格与里程碑要求，把映射表登记进规格并把静音与音量持久化到设置页本机偏好。
+scope:
+  in:
+    - src/renderer/pixel/sound.ts 与 sound.test.ts：八类事件与确定性方波音序（既有 notice/done/approval/error/click 音序不变，新增 step/enter/hover）；SoundPlayer 支持静音与 0–100 音量、静音/音量 0/隐藏时不发声；browserSoundHost 以闭包包住懒创建的唯一 AudioContext 并复用，增益 0.04×volume/100，无 AudioContext 时静默降级。
+    - src/renderer/pixel/settings-prefs.ts 与 settings-prefs.test.ts：本机音效偏好读写（键 dsh.pixel.sound.muted、dsh.pixel.sound.volume，非法/缺失回退默认 静音 false、音量 70，音量整数 0–100 钳制），不进入团队 set-prefs 补丁、不按主机隔离。
+    - src/renderer/pixel/SettingsPrefsTab.tsx、SettingsPanel.test.tsx（及必要时新建 SettingsPrefsTab.test.tsx）与 src/renderer/pixel/i18n.ts：偏好页签新增音效区块，含静音复选框（data-testid=prefs-sound-mute-checkbox）、音量滑块（data-testid=prefs-sound-volume-range，min 0 max 100 step 10，显示当前值）与双语可读名称；变更即时经 StorageAdapter 保存并派发 dsh-pixel-sound 事件；只读宿主下本机音效偏好仍可调整。
+    - src/renderer/pixel/PixelShell.tsx 与 PixelShell.test.tsx：初始化读取本机音效偏好并构造播放器；监听 dsh-pixel-sound 与 storage 同步状态与播放器；顶栏静音按钮保留并写 localStorage、与设置页双向同步；脚步触发（当前显示楼层小人/Agent 的 cell 位移，同拍多人合并为一次，最小间隔 120ms，首次快照不响，总览不响）；enterRoom 进入新的 room 级目标时播 enter，返回楼层/总览不响；在 .pixel-shell 根节点委托单击（click）与悬停（hover）交互控件；把 onSendFailure 接为 error 音效。
+    - src/renderer/pixel/ChatPanel.tsx 与 ChatPanel.test.tsx：新增可选 onSendFailure 回调，在 send/steer 返回失败与重试失败（dispatchSend 共用）时调用；离线入队成功与正常发送不调用；不改变既有失败横幅、未发送/重试与离线队列行为。
+    - e2e/pixel-sound-engine.spec.ts（新增）与证据：addInitScript 注入替身 AudioContext 记录构造次数、振荡器频率/增益与时间；覆盖单例只构造一次、五类事件（脚步、进入房间、任务完成、收到提问或审批、发送失败）与界面点击/悬停各有对应音序、静音或音量 0 不发声、设置页静音与音量重启后保持；必要时只在 e2e/fake-dsh.ts 加最小发送失败开关（默认 false 不影响既有用例）；DSH_SOUND_EVIDENCE_AFTER 设置时写入 sound-settings-prefs.png、sound-topbar-muted.png 两张证据图。
+    - 文档：docs/pixel-office-design.md §9 音效段改写并补完整事件/提醒 kind 映射表、单例 AudioContext 与音量/静音持久化、隐藏/静音不发声、视觉提示与 I18n 口径；修订记录追加修订 10。
+  out:
+    - 不改 android/、src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、scripts、testdata/pixel-office、testdata/design/tokens.json、assets/pixel/generated、assets/pixel/fonts、assets/pixel/fonts.json；不改 src/main/scene（场景规格、场景纯逻辑、期望快照与 golden 零改动）；不新增 npm 依赖、不引入第二 UI 框架、不入库任何音频文件。
+    - 不改规格 pixel-office 既有其他 MUST 原文（只 MODIFIED pixel-office-sound-mute）；不改场景逻辑、布局/可走性/工位与访客位、镜头数学、动画时钟、家具层、场景热区、主题/HUD 皮肤、聊天与审批的数据逻辑与端点；不新增 DS-Bot 端点、不扩大 preload 暴露面；不碰 main、tag 与发版。
+unchanged_behavior:
+  - 既有五种短音 notice/done/approval/error/click 的音序（频率与时长）与提醒 kind 到事件映射保留；静音或窗口隐藏时绝不发声；既有顶栏静音按钮的位置、图标、aria-pressed 与双语可读名称保留。
+  - 发送失败既有视觉行为不变：输入框立即清空、本地行显示未发送并可重试、绝不自动重发、手动重试只发一次、离线查看时排队为待发送并在联网后发送一次；失败横幅与离线队列行为不变。
+  - 聊天/审批/管理面板、离线存储与搜索、主题与 HUD、镜头、动画时钟、家具层、场景热区、像素字体等既有行为不变；场景规格、场景纯逻辑与 golden 输出零改动；English 模式无未本地化中文，既有单测、e2e、i18n 扫描与可达性扫描通过。
+roadmap:
+  milestone: electron-office-scene-alive
+  planned_change: electron-office-sound-engine
