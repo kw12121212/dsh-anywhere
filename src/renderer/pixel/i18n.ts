@@ -45,6 +45,17 @@ export interface ShellStrings {
   offlineCleared: string
   shortcutSearch: string
   shortcutNeedsYou: string
+  /** 面包屑缺名时的通用名称（楼层 / 房间 / Bot），绝不回退到原始 id。 */
+  floorFallback: string
+  roomFallback: string
+  chatFallback: string
+  /** 顶栏「需要你」图标按钮的可读名称（有待处理项时带数量）。 */
+  needsYouButton: (n: number | null) => string
+  /** 场景可点热区里四类对象的可读名称（electron-office-scene-hit-targets）；房间与 Bot 的可读名称复用 roomEntry 与 botEntry。 */
+  hitWhiteboard: string
+  hitStickyWall: string
+  hitGoalBar: string
+  hitNameplate: string
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
@@ -97,7 +108,15 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineClear: '清除缓存',
     offlineCleared: '缓存已清除，离线队列不受影响',
     shortcutSearch: 'Ctrl/Cmd+K 搜索',
-    shortcutNeedsYou: 'Ctrl/Cmd+1 需要你'
+    shortcutNeedsYou: 'Ctrl/Cmd+1 需要你',
+    floorFallback: '楼层',
+    roomFallback: '房间',
+    chatFallback: 'Bot',
+    needsYouButton: (n) => (n === null || n === 0 ? '需要你' : `需要你（${n}）`),
+    hitWhiteboard: '白板',
+    hitStickyWall: '便签墙',
+    hitGoalBar: '目标条',
+    hitNameplate: '成员名牌'
   },
   en: {
     appName: 'DSH Office',
@@ -148,7 +167,15 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineClear: 'Clear cache',
     offlineCleared: 'Cache cleared; the offline queue is untouched',
     shortcutSearch: 'Ctrl/Cmd+K search',
-    shortcutNeedsYou: 'Ctrl/Cmd+1 needs you'
+    shortcutNeedsYou: 'Ctrl/Cmd+1 needs you',
+    floorFallback: 'Floor',
+    roomFallback: 'Room',
+    chatFallback: 'Bot',
+    needsYouButton: (n) => (n === null || n === 0 ? 'Needs you' : `Needs you (${n})`),
+    hitWhiteboard: 'Whiteboard',
+    hitStickyWall: 'Sticky wall',
+    hitGoalBar: 'Goal bar',
+    hitNameplate: 'Member nameplate'
   }
 }
 
@@ -1371,6 +1398,11 @@ export interface SettingsStrings {
   localHeading: string
   appearanceLabel: string
   languageLabel: string
+  // Sound controls (electron-office-sound-engine)
+  soundHeading: string
+  soundMutedLabel: string
+  soundVolumeLabel: string
+  soundVolumeValue: (volume: number) => string
   aboutHeading: string
   aboutCurrentVersion: string
   aboutLatestVersion: string
@@ -1519,6 +1551,10 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     localHeading: '本机外观与语言',
     appearanceLabel: '外观',
     languageLabel: '界面语言',
+    soundHeading: '音效',
+    soundMutedLabel: '静音',
+    soundVolumeLabel: '音量',
+    soundVolumeValue: (volume: number) => `音量 ${volume}%`,
     aboutHeading: '关于 DS Bot',
     aboutCurrentVersion: '当前版本',
     aboutLatestVersion: '最新版本',
@@ -1664,6 +1700,10 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     localHeading: 'Local Appearance & Language',
     appearanceLabel: 'Appearance',
     languageLabel: 'Language',
+    soundHeading: 'Sound',
+    soundMutedLabel: 'Mute sounds',
+    soundVolumeLabel: 'Volume',
+    soundVolumeValue: (volume: number) => `Volume ${volume}%`,
     aboutHeading: 'About DS Bot',
     aboutCurrentVersion: 'Current Version',
     aboutLatestVersion: 'Latest Version',

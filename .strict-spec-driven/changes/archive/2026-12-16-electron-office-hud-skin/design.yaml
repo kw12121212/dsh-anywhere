@@ -1,0 +1,62 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-hud-skin
+approach:
+  - '主题令牌与换算（theme.ts）：新增纯逻辑 src/renderer/pixel/hud-theme.ts（不依赖 DOM 与 node 模块），把 testdata/design/tokens.json 的 themes（deepseek、mono、paper、moonlight、fei）、semantic、accents 以强类型常量内嵌，并由 src/main/pixel-hud-tokens.test.ts 读 tokens.json 逐项锁定一致；resolveHudTheme 输入 team.prefs（theme、accent、themes）、本机外观（system|light|dark）与系统深色布尔，输出 themeId、mode 与调色板：已知主题取对应 light/dark 7 色，my-* 自定义主题从 prefs.themes 取合法的 light/dark 色值（缺键或非法回退 deepseek），未知主题回退 deepseek；accent 优先取 #rrggbb（也接受 tokens 的 accent 名），否则用主题默认；accentInk 在纯黑 #000000 与纯白 #ffffff 中取与 accent 对比度更高者；派生 muted（文本 70% 与底 30% 混合）与 border（文本 25% 与卡片 75% 混合），并从 semantic 取 ok/warn/danger/info/link 的 fg 与 container（语义前景在 bg、card 与各自 container 上校验 >=4.5，link 浅色前景不裸放于 panel/bubble）；applyHudTheme 把 --px-bg、--px-panel、--px-card、--px-bubble、--px-text、--px-muted、--px-border、--px-accent、--px-accent-ink、--px-ok/warn/danger/info/link 及容器色写进 documentElement.style，同时写 data-pixel-theme、data-pixel-mode 与 color-scheme，并生成 9x9 像素九宫格边框 SVG 数据 URI 写到 --px-frame。'
+  - '样式（pixel.css）：:root 保留 deepseek 深色色值的 --px-* 回退变量（首帧与 JS 未应用时的兜底），pixel.css 其余位置的全部颜色改为 var(--px-*)；像素场景 Canvas 仍由 draw-floor 与像素图集固定色板绘制，不受 CSS 变量影响。九宫格边框不改变盒模型：对 .pixel-panel、.pixel-manage-panel、.pixel-approval-card、.pixel-chat、.pixel-overview__cell、.pixel-shell__banner 添加 position:relative 与 ::before 覆盖层（inset:-2px、border:3px solid transparent、border-image: var(--px-frame) 3 / 3px / 0 stretch、image-rendering:pixelated、pointer-events:none），原有 1px border 宽度保留、颜色改为透明或主题色，从而文字起点与既有四档 DPR 清晰度断言不变；新增全局方形像素滚动条（::-webkit-scrollbar 轨道与滑块用主题色、无圆角）、focus-visible 2px 实线 accent 焦点框；聊天面板补容器/列表/输入区/btw 卡的皮肤规则（背景、边框、文字用变量），面板/卡片/输入控件/按钮均随主题。forced-colors: active 下把上述容器背景/文字/边框回退系统 Canvas/CanvasText、禁用 ::before 边框图像，像素场景保持原色。 保留 pixel-font-assets.test.ts 精确断言的 `input, select, textarea { font: inherit; }` 行，表单配色另起独立规则块；链接色若落在 bubble 表面的面板、聊天或卡片上须套 linkContainer 底色。'
+  - '运行期接线：main.tsx 在 App 中把 team?.prefs、localStorage 的 dsh.pixel.appearance（默认 system）与 matchMedia(''(prefers-color-scheme: dark)'') 合并为 resolveHudTheme 输入，useEffect 中调用 applyHudTheme；监听 prefers-color-scheme 的 change、window storage 事件与设置页派发的 dsh-pixel-appearance 事件，卸载时移除监听；team 推送变化（主题/强调色改变）时重新计算。SettingsPrefsTab 在保存本机外观后沿用既有 localStorage 持久化并派发 dsh-pixel-appearance 事件。App 仅在 snapshot.status 不为 online 时在 Shell 上方渲染完整 StatusPanel；online 时只渲染 Shell 并在 Shell 顶栏 actions 一角渲染 StatusLamp（connection-status/data-status/role=status/aria-label 与形状符号），把在线时的版本提示与旧远端提示作为紧凑提示条（version-hint/legacy-hint）保留；非在线状态保持完整 StatusPanel 的标题、计数、说明、dsh-url 说明与操作按钮不变。'
+  - 图标按钮与面包屑：新增 PixelIcon.tsx，用内联 8x8 或 12x12 SVG rect 像素图案（shape-rendering=crispEdges、aria-hidden=true、currentColor）为搜索、需要你、Bot 与群、Agent、记忆、浏览器、设置、离线与缓存、静音提供图标；顶栏按钮改为图标按钮，保留既有 data-testid、点击回调与 title 快捷键提示，aria-label 用 i18n 名称（需要你带数量），静音保留 aria-pressed，快捷键映射不变。PixelShell 中 floorName、房间与 Bot 名称缺失或为空时改用 SHELL_STRINGS 的通用名称（楼层/房间/Bot，中英双语），不再显示 nav.roomId 或 nav.floorId 原始 id；新文案一律进 i18n.ts 的 zh/en 两段。
+  - 测试与证据：渲染层 hud-theme.test.ts（零 node 导入）覆盖内置与自定义主题解析、未知/非法回退、accent hex/名/缺省与 accentInk、system/light/dark、全主题全模式适用表面的文字/弱化/语义/accent 对比度 >=4.5（text/muted on bg/panel/card、userText on user、语义前景 on bg/card/container、accentInk on accent）、applyHudTheme 写入变量与 frame URI；src/main/pixel-hud-tokens.test.ts 锁 tokens.json 一致并静态检查 pixel.css 颜色仅在 :root 回退块、含边框/滚动条/focus-visible/forced-colors/chat 规则与变量定义；组件测试覆盖 StatusLamp、在线只渲染状态灯、非在线保留 StatusPanel、图标按钮可读名称/title/像素 SVG、面包屑通用名称回退、设置页外观事件；e2e/pixel-hud-skin.spec.ts 覆盖在线状态灯与 auth-expired 等展开态、切换团队主题/强调色/本机外观后 HUD/聊天/卡片颜色随动而 Canvas 像素不变、图标按钮可读名称与快捷键、面包屑回退、九宫格边框与高对比度、English 无中文；在 DSH_HUD_EVIDENCE_AFTER 指定目录落 6 张截图（hud-overview-dark.png、hud-overview-light.png、hud-overview-paper.png、hud-chat-dark.png、hud-manage-panel-light.png、hud-status-auth-expired.png）并与归档证据对照；更新 pixel-office.spec 中在线 team-counts 断言为状态灯/总览新事实；完整回归跑 i18n 扫描、可达性扫描与既有全部测试。
+decisions:
+  theme-tokens-embedded-locked:
+    decision: 在 hud-theme.ts 内嵌 tokens.json 的 5 套主题、semantic 与 accents 强类型常量，由 src/main/pixel-hud-tokens.test.ts 用 node:fs 读取 testdata/design/tokens.json 逐项断言一致；渲染层测试保持零 node 依赖。
+    rationale: 渲染层 tsconfig types 为 [] 且不能直接依赖 testdata 文件；用内嵌常量 + 主进程侧锁定测试与既有 pixel-font 资产测试同模式，既保持渲染层无 node 依赖，又让 tokens.json 漂移立即变红。不改 src/main/scene 红线。
+  theme-resolution-fallback:
+    decision: 'resolveHudTheme 按内置主题 → prefs.themes 中 my-* 合法自定义主题 → 回退 deepseek 解析；accent 支持 #rrggbb 与 accents 名，缺省或非法用主题默认色；accentInk 在纯黑 #000000 与纯白 #ffffff 中取与 accent 对比度更高者；muted 与 border 由文本与底/卡色按固定比例混合派生。'
+    rationale: 'DS-Bot 0.4.3 契约允许 my-* 主题最多 32 个并带 light/dark 7 色，同时 accent 为 #rrggbb；对缺键、非法色与未知主题回退 deepseek 可避免 HUD 无样式或对比度不足；派生色让边框与弱化文字在任意主题都保持可读，并由对比度单测按 contrast-surface-matrix 锁定 >=4.5；accentInk 候选改用纯黑/纯白使 fei.light 的 accent 对比度达到 4.68（#070707/#fcfcfc 仅 4.49/4.38）。'
+  appearance-precedence-and-events:
+    decision: 本机外观 dsh.pixel.appearance 只决定明暗：system 跟随 matchMedia prefers-color-scheme，light/dark 强制对应模式；主题色来自团队偏好 theme 与 accent。main.tsx 监听 prefers-color-scheme change、storage 与设置页派发的 dsh-pixel-appearance 事件并重算；设置页保存后立即派发事件。
+    rationale: 既有设置页把本机外观存 localStorage（key 与三值已有测试锁定），不能新增存储；系统外观变化、跨窗口 storage 与同页设置面板事件覆盖所有切换路径，纯函数可单测 systemDark 映射。
+  css-vars-only-in-root:
+    decision: 'pixel.css 的 :root 定义一套 deepseek 深色回退变量，其余规则全部通过 var(--px-*) 取色，禁止在其它位置写色值字面量；由静态测试扫描断言；保留 pixel.css 既有字面 `input, select, textarea { font: inherit; }`（pixel-font-assets.test.ts 精确断言），表单控件主题色/边框另起独立规则块；像素场景 Canvas 不读 CSS 变量。'
+    rationale: 保证主题切换只改变量即可让所有面板跟随，避免遗漏硬编码色；:root 回退值让 JS 挂载前首帧不白屏；Canvas 由 draw-floor 与固定像素色板绘制，天然不受影响，满足 pixel-office-palette-fixed。
+  frame-overlay-keeps-layout:
+    decision: 九宫格边框用主题色 9x9 SVG 数据 URI（--px-frame）通过 ::before 覆盖层 inset:-2px 绘制，保留元素原 1px border 宽度与内边距，不改盒模型与文字起点；滚动条用 ::-webkit-scrollbar 方形主题色规则；forced-colors 禁用边框图像并回退系统色。
+    rationale: pixel-font 已验证 .pixel-overview__cell 文字起点必须落在整数设备像素（x=16+1+12 才在 DPR 1/1.25/1.5/2 全 2 色）；若改边框宽度会破坏该断言。覆盖层让视觉边框为像素九宫格而布局不变；forced-colors 回退满足高对比度可读。
+  online-status-lamp-layout:
+    decision: 'App 在 snapshot.status 非 online 时于 Shell 上方渲染完整 StatusPanel；online 时不渲染 StatusPanel，改由 Shell 顶栏 actions 内的 StatusLamp 呈现（保留 data-testid=connection-status、data-status=online、role=status 与 aria-label 状态名: 标签），在线版本提示与旧远端提示用紧凑提示条保留；非在线沿用原 StatusPanel 与按钮顺序。'
+    rationale: 计划变更要求在线上收成顶栏一角的像素状态灯、非在线才展开说明与操作；保留 connection-status 测试钩子与可读名称，既有连接/重连 e2e 与读屏等价入口不退化；非在线保留 StatusPanel 在 DOM 首位，未配置页首个按钮仍是打开设置。
+  icon-buttons-pixel-svg:
+    decision: 新增内联 SVG 像素图标组件 PixelIcon；顶栏各操作按钮改为图标按钮，保留 data-testid、onClick、title 快捷键提示与静音 aria-pressed，aria-label 使用 i18n 双语名称（需要你含数量）；不改变 shortcutFor 与快捷键处理。
+    rationale: 计划变更要求文字按钮改像素图标按钮且保留可读名称与快捷键提示、映射表不变；内联 SVG 不引入新资产或依赖，shape-rendering=crispEdges 保持像素风，aria-hidden 避免读屏重复朗读。
+  breadcrumb-generic-fallback:
+    decision: 爬 floorName、currentRoom、currentBot 的名称缺失或空串时，改用 SHELL_STRINGS 的通用名称（楼层、房间、Bot 的中英双语），绝不回退到 nav.roomId 或 nav.floorId 原始 id。
+    rationale: 计划变更明确面包屑缺失名称时显示通用名称而不是原始 id；与 degrade-member-fallback 的降级口径一致，避免把 session-/group 内部 id 暴露给用户。
+  no-delta-tech:
+    decision: 不新增或修改 tech 标准（不带 delta tech）：本变更只新增行为需求 pixel-office-hud-skin 与场景 electron-pixel-hud-skin，更新设计文档与处置表登记，主题令牌常量由单测锁定 tokens.json。
+    rationale: 本变更不改变工程标准：design-tokens 的 pixel 段唯一来源与 pixel-office-exceptions 的 scene-palette-theme-independent 既有规则已覆盖；只合规的执行口径放规格与设计文档，不改既有 MUST 原文。
+  contrast-surface-matrix:
+    decision: '对比度单测的适用表面矩阵：text 与 muted 在 bg/panel/card 上 >=4.5，userText 在 user 上 >=4.5，语义前景 ok/warn/danger/info/link 在 bg、card 与各自 container 上 >=4.5，accentInk（在纯黑 #000000 与纯白 #ffffff 中取高）在 accent 上 >=4.5；link 浅色前景 #2563EB 不直接裸放于 panel（bubble），需用 linkContainer 底色。'
+    rationale: 'tokens.json 实算 link.light.fg #2563EB 在 4 套浅色主题 bubble（#eeeeee/#ebe7dc/#e5ebf5/#efe8db）上为 4.18–4.45 低于 4.5，而在 bg/card/link.container 上均 >=4.75；写实矩阵避免测试按不存在的组合必败，同时锁定真实可读表面。'
+  e2e-scroll-stabilization:
+    decision: 对 e2e/pixel-chat-rich.spec.ts ②③④⑪ 四条用例，在点击消息列表内的目标按钮前显式 scrollIntoViewIfNeeded 并等待一帧，再执行原有点击与断言；不改任何断言、测试名、fixture、配置、超时与产品代码。
+    rationale: t5 后在线状态面板收起使页面可用滚动余量变小，Playwright 自动滚动量（约 486px）小于视口高（588px）时在 xvfb 软件渲染下触发小滚动后首个鼠标事件丢失（DOM el.click() 立即生效与基线 3bb8ac9 该 spec 14 条全过证明是测试环境时序而非产品回归）；显式滚动准备只改测试准备步骤，保留原有验收意图，ChatPanel 自身滚动可用性补全记为后续缺陷。
+alternatives:
+  - option: 在渲染层直接 import testdata/design/tokens.json。
+    reason: src/renderer/tsconfig.json 未开 resolveJsonModule 且 testdata 不在 vite publicDir；强行配置会把测试夹具打进渲染包并改 tsconfig。改用强类型常量并加主进程锁 tokens.json 的测试。
+  - option: CSS 只保留一套深色，不接主题与外观。
+    reason: 违背 pixel-office-palette-fixed 与计划变更验收；HUD 恒为深色，团队主题、accent 与本机外观全部无效。
+  - option: 把状态面板在线时用 CSS 隐藏而不改渲染结构。
+    reason: 隐藏的计数、说明与操作仍在 DOM 占用可访问树且仍渲染；改为条件渲染，非在线才挂完整 StatusPanel，在线只挂状态灯。
+  - option: 为支持主题修改 .pixel-overview__cell 等卡片的 border 宽度套九宫格边框。
+    reason: 会改变文字起点 x 并破坏已验收的四档 DPR 两色清晰度断言（cell 需 1px 边框 + 12px 横向内边距）；改用不改变盒模型的 ::before 覆盖层。
+  - option: 把像素图标做成新的 PNG 图集资产。
+    reason: 需要修改像素定义/图集流水线并增加资产；内联 SVG rect 像素图标无新资产、可按 currentColor 随主题着色。
+risks:
+  - 卡片边框覆盖层 ::before 在某些父级 overflow 或 z-index 下可能被裁切或遮住内容；用 pointer-events:none、z-index 控制并在组件与 e2e 中核对面板/卡片/对话框外观，确保文字不被覆盖。
+  - 主题色、accent 与派生 muted/border 在 5 套主题明暗两套下的对比度需全部 >=4.5；如某个 tokens 组合不满足，按设计调整派生比例或在 design 记录并不得放宽测试，须停下报架构师。
+  - 现有 e2e 中 pixel-office.spec 在线断言 team-counts 可见等与新布局冲突；任务中显式更新为状态灯/总览事实，其余既有测试在完整回归中必须保持通过（含 pixel-font 四档两色、camera、动画时钟）。
+  - 系统高对比度 forced-colors 下 border-image 与主题变量行为需以 Chromium 实测确认（Canvas/CanvasText 回退与 ::before 边框图像禁用），e2e 以 emulateMedia forcedColors active 断言，若环境不支持该仿真则改为静态 CSS 与 computed 规则断言并报架构师。
+  - 本地外观切换在同页设置面板内不会触发 storage 事件，需显式派发 dsh-pixel-appearance 事件并监听；如遗漏则设置页切外观后 HUD 不立即变化，e2e 必须从真实设置页下拉切换验证。

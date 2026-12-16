@@ -18,7 +18,7 @@ import {
   type Rgba
 } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
-import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, cellKind } from '../../main/scene/layout'
+import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, cellKind, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
 import { type Scene, type SceneBot } from '../../main/scene/scene'
 import { frameIndexFor, stepOffset } from './animation-clock'
 import { blitRect, createBuffer, type PixelBuffer } from './blit'
@@ -34,6 +34,110 @@ const CELL_TILE: Record<number, string | null> = {
   [CELL_CORRIDOR]: 'corridor',
   [CELL_OPEN_FLOOR]: 'floor',
   0: null
+}
+
+/**
+ * 家具摆放表（electron-office-scene-furniture，design 决策 furniture-placement-table、furniture-open-area、
+ * screenshot-reviewed-desk-placement）。
+ * 数组顺序即保留优先级（从高到低）：逐项把候选目标格分配给家具，越出房间内部、压到门格或已被更高优先级家具占用的项省略，
+ * 所以放不下时按 白板 → 显示器与工位桌 → 便签墙 → 目标条 → 沙发 → 绿植 的顺序省略。
+ * 工位桌与显示器是一对：工位桌在工位格正下方一格 (seat.x, seat.y+1)，显示器在桌右侧一格 (seat.x+1, seat.y+1)（对齐原型 #.dmdm#；
+ * 角色帧 32×48 只向上伸出工位格上方两格，桌这一行不被坐着的小人遮挡）。一对的两格共用一次占位检查，任一格不可用则整对省略、不占格。
+ * 家具是纯装饰层：只读已产出的布局，不改场景、工位格、访客位与可走性，摆放计算不读视口。
+ */
+interface FurnitureTarget {
+  readonly x: number
+  readonly y: number
+  /** 画在该格的瓦片 id。 */
+  readonly tile: string
+}
+
+interface FurnitureRule {
+  readonly id: string
+  /** 候选目标：每一项是不可分割的一组（单件家具一格，工位桌与显示器两格），整组都可用才落定。 */
+  readonly targets: (room: RoomBox) => readonly (readonly FurnitureTarget[])[]
+}
+
+const at = (x: number, y: number, tile: string): FurnitureTarget => ({ x, y, tile })
+
+/** 一个座位的工位桌与显示器：工位桌在座位正下方一格、显示器在桌右侧一格（房间工位与开放区座位共用）。 */
+function seatDeskPair(seat: { readonly x: number; readonly y: number }): readonly FurnitureTarget[] {
+  return [at(seat.x, seat.y + 1, 'desk'), at(seat.x + 1, seat.y + 1, 'monitor')]
+}
+
+const ROOM_FURNITURE_RULES: readonly FurnitureRule[] = [
+  // 绿植：房间内部右下
+  { id: 'plant', targets: (room) => [[at(room.interior.x + room.interior.width - 1, room.interior.y + room.interior.height - 1, 'plant')]] },
+  // 沙发：房间内部左下
+  { id: 'sofa', targets: (room) => [[at(room.interior.x, room.interior.y + room.interior.height - 1, 'sofa')]] },
+  // 目标条：门同列的内部顶行
+  { id: 'goal-bar', targets: (room) => [[at(room.door.x, room.interior.y, 'goal-bar')]] },
+  // 便签墙：房间内部右上
+  { id: 'sticky-wall', targets: (room) => [[at(room.interior.x + room.interior.width - 1, room.interior.y, 'sticky-wall')]] },
+  // 工位桌与显示器：每个工位格正下方一格工位桌、桌右侧一格显示器
+  { id: 'seat-desk', targets: (room) => room.seats.map(seatDeskPair) },
+  // 白板：房间内部左上
+  { id: 'whiteboard', targets: (room) => [[at(room.interior.x, room.interior.y, 'whiteboard')]] }
+]
+
+/** 一件落定的家具：目标格与画在该格的瓦片 id（一件一格一块瓦片）。 */
+export interface PlacedFurniture {
+  readonly id: string
+  readonly x: number
+  readonly y: number
+  readonly tiles: readonly string[]
+}
+
+function inRect(x: number, y: number, rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number }): boolean {
+  return x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+}
+
+/**
+ * 按保留优先级逐组分配格子：一组内的每一格都须通过 free 检查且未被占用才整组落定（先判定后渲染），
+ * 落定时逐格放置并标记占用；任一格不通过则整组省略、一格也不占。
+ */
+function allocate(
+  groupsByPriority: readonly { readonly id: string; readonly groups: readonly (readonly FurnitureTarget[])[] }[],
+  free: (target: FurnitureTarget) => boolean
+): PlacedFurniture[] {
+  const occupied = new Set<string>()
+  const placed: PlacedFurniture[] = []
+  for (const { id, groups } of groupsByPriority) {
+    for (const group of groups) {
+      if (!group.every((target) => free(target) && !occupied.has(`${target.x},${target.y}`))) continue
+      for (const { x, y, tile } of group) {
+        occupied.add(`${x},${y}`)
+        placed.push({ id, x, y, tiles: [tile] })
+      }
+    }
+  }
+  return placed
+}
+
+/** 按 ROOM_FURNITURE_RULES 分配一间房的家具：目标格须在房间内部且不是门格，已被更高优先级家具占用的省略。 */
+export function placeRoomFurniture(room: RoomBox): PlacedFurniture[] {
+  const free = (target: FurnitureTarget): boolean =>
+    inRect(target.x, target.y, room.interior) && !(target.x === room.door.x && target.y === room.door.y)
+  return allocate(
+    ROOM_FURNITURE_RULES.map((rule) => ({ id: rule.id, groups: rule.targets(room) })),
+    free
+  )
+}
+
+/**
+ * 开放工位区的家具：每个开放区座位正下方一格工位桌、桌右侧一格显示器（与房间工位同一对规则），
+ * 两格都须落在开放区内且未被占用，否则整对跳过；不画房间专属家具。
+ */
+export function placeOpenAreaFurniture(layout: FloorLayout): PlacedFurniture[] {
+  const area = layout.openArea
+  if (area === null) return []
+  const groups: (readonly FurnitureTarget[])[] = []
+  for (let index = 0; index < layout.openSeatCount; index++) {
+    const seat = openAreaSeat(layout, index)
+    if (seat === null) continue
+    groups.push(seatDeskPair(seat))
+  }
+  return allocate([{ id: 'open-seat-desk', groups }], (target) => inRect(target.x, target.y, area))
 }
 
 export interface Viewport {
@@ -64,6 +168,54 @@ export interface DrawFloorInput {
   prevScene?: Scene | null
   /** 当前拍的进度 0 到 1：0 落在上一格、1 对齐当前格；只在有 Bot 走动时由调用方按 requestAnimationFrame 推进。 */
   stepProgress?: number
+  /** 悬停高亮（electron-office-scene-hit-targets）：给目标房间包围盒或小人身体框在最上层画高亮框；缺省不画。 */
+  highlight?: Highlight | null
+}
+
+/** 悬停高亮目标：房间包围盒（kind=room，id=roomId）或小人身体框（kind=bot，id=botId / agentId）。 */
+export interface Highlight {
+  readonly kind: 'room' | 'bot'
+  readonly id: string
+}
+
+/** 一格的边长（源像素）：图集瓦片为 16 像素，热区几何与镜头取景同一口径。 */
+export const TILE_PX = 16
+
+/**
+ * 小人帧（32×48）里不透明身体所占的矩形（帧内源像素，半开区间）：小人热区与悬停高亮框共用（design 决策 bot-hotspot-body-rect）。
+ * 横向宽 16 源像素、对齐座位列宽；纵向避开头顶与脚底的全透明行。
+ */
+export const SPRITE_BODY = { x: 8, y: 5, width: 16, height: 38 } as const
+
+function worldOrigin(cellX: number, cellY: number, frame: { readonly width: number; readonly height: number }): { x: number; y: number } {
+  return {
+    x: cellX * TILE_PX + ((TILE_PX - frame.width) / 2 | 0),
+    y: (cellY + 1) * TILE_PX - frame.height
+  }
+}
+
+/**
+ * 小人帧在世界源像素坐标（未缩放、不含镜头偏移）里的左上角，落点规则与小人层一致：
+ * 静态态（减少动态效果或 quiet）下走动中的小人直接取目标格，否则按节拍进度在上一格与当前格之间插值。
+ * 供场景热区几何复用（electron-office-scene-hit-targets）；不在当前楼层或没有格时为 null。
+ */
+export function spriteWorldOrigin(
+  who: { readonly id: string; readonly floorId: string; readonly cell: { readonly x: number; readonly y: number } | null; readonly moving: boolean; readonly targetCell: { readonly x: number; readonly y: number } | null },
+  previous: Scene | null,
+  staticFrames: boolean,
+  progress: number,
+  frame: { readonly width: number; readonly height: number }
+): { x: number; y: number } | null {
+  if (who.cell === null) return null
+  if (!who.moving) return worldOrigin(who.cell.x, who.cell.y, frame)
+  if (staticFrames) {
+    const at = who.targetCell ?? who.cell
+    return worldOrigin(at.x, at.y, frame)
+  }
+  const base = worldOrigin(who.cell.x, who.cell.y, frame)
+  const prev = previous === null ? null : (previous.bots.find((p) => p.botId === who.id) ?? null)
+  const offset = stepOffset(prev, { floorId: who.floorId, cell: who.cell }, progress, TILE_PX)
+  return { x: base.x + offset.x, y: base.y + offset.y }
 }
 
 export function drawFloor(input: DrawFloorInput): PixelBuffer {
@@ -84,6 +236,22 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
   const ox = -view.scrollX
   const oy = -view.scrollY
   const tilePalette = atlas.palette.map((p) => p.rgba)
+  // 把一块瓦片图像画到楼层格 (gx, gy)：家具层与瓦片层共用
+  const paintTile = (image: AtlasImage, gx: number, gy: number): void => {
+    blitRect(buffer, {
+      source: readImageIndices(atlas, image),
+      sourceWidth: image.width,
+      sourceHeight: image.height,
+      sourceX: 0,
+      sourceY: 0,
+      width: image.width,
+      height: image.height,
+      destX: ox + gx * cell,
+      destY: oy + gy * cell,
+      scale: view.scale,
+      palette: tilePalette
+    })
+  }
 
   // 1. 瓦片层：整行整列落在视口外的跳过
   for (let gy = 0; gy < layout.height; gy++) {
@@ -96,23 +264,28 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
       if (tileId === null || tileId === undefined) continue
       const image = tileImage(atlas, tileId)
       if (image === null) continue
-      blitRect(buffer, {
-        source: readImageIndices(atlas, image),
-        sourceWidth: image.width,
-        sourceHeight: image.height,
-        sourceX: 0,
-        sourceY: 0,
-        width: image.width,
-        height: image.height,
-        destX: px,
-        destY: py,
-        scale: view.scale,
-        palette: tilePalette
-      })
+      paintTile(image, gx, gy)
     }
   }
 
-  // 2. 小人层：格 y 升序（画家序：下方的盖住上方的），同 y 按 x 升序
+  // 2. 家具层：瓦片之上、小人之下（electron-office-scene-furniture）。摆放只读布局；
+  //    视口只用来跳过整格落在视口外的项（blitRect 自身也会裁剪），摆放计算不读视口。
+  const furniture: PlacedFurniture[] = []
+  for (const room of layout.rooms) furniture.push(...placeRoomFurniture(room))
+  furniture.push(...placeOpenAreaFurniture(layout))
+  for (const item of furniture) {
+    const px = ox + item.x * cell
+    const py = oy + item.y * cell
+    if (px >= view.width || py >= view.height || px + cell <= 0 || py + cell <= 0) continue
+    for (const tileId of item.tiles) {
+      const image = tileImage(atlas, tileId)
+      // 图集缺该瓦片时跳过这一件，不报错，其余家具照常
+      if (image === null) continue
+      paintTile(image, item.x, item.y)
+    }
+  }
+
+  // 3. 小人层：格 y 升序（画家序：下方的盖住上方的），同 y 按 x 升序
   const frameW = atlas.characterFrame.width * view.scale
   const frameH = atlas.characterFrame.height * view.scale
   const sprites: { y: number; x: number; draw: () => void }[] = []
@@ -142,7 +315,102 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
   // 画家序按落点（脚底基线）：走动插值与静态态画到目标格时，落点可能不在当前格
   sprites.sort((a, b) => a.y - b.y || a.x - b.x)
   for (const s of sprites) s.draw()
+
+  // 4. 悬停高亮（electron-office-scene-hit-targets）：最上层给目标房间包围盒或小人身体框画 2 源像素高亮框。
+  //    外侧 1 像素取调色板最暗色、内侧 1 像素取最亮色：墙面与白板本身就用最亮色，单色框落在墙上看不见。
+  //    没有 highlight（或目标不在当前楼层）时一笔不画，缓冲与不传 highlight 逐字节一致。
+  if (input.highlight !== undefined && input.highlight !== null) {
+    const rect = highlightRect(input.highlight, scene, layout, prevScene, staticFrames, stepProgress, cell, frameW, frameH, ox, oy)
+    if (rect !== null) paintHighlight(buffer, atlas, rect, view)
+  }
   return buffer
+}
+
+/** 高亮框在缓冲里的矩形（物理像素）：房间取包围盒，小人取当前落点的身体框；目标不在当前楼层时为 null。 */
+function highlightRect(
+  highlight: Highlight,
+  scene: Scene,
+  layout: FloorLayout,
+  prevScene: Scene | null,
+  staticFrames: boolean,
+  progress: number,
+  cell: number,
+  frameW: number,
+  frameH: number,
+  ox: number,
+  oy: number
+): { x: number; y: number; width: number; height: number } | null {
+  if (highlight.kind === 'room') {
+    const room = layout.rooms.find((box) => box.roomId === highlight.id)
+    return room === undefined ? null : { x: ox + room.x * cell, y: oy + room.y * cell, width: room.width * cell, height: room.height * cell }
+  }
+  const scale = Math.round(cell / TILE_PX)
+  const body = (origin: { x: number; y: number }): { x: number; y: number; width: number; height: number } => ({
+    x: origin.x + SPRITE_BODY.x * scale,
+    y: origin.y + SPRITE_BODY.y * scale,
+    width: SPRITE_BODY.width * scale,
+    height: SPRITE_BODY.height * scale
+  })
+  const bot = scene.bots.find((b) => b.botId === highlight.id)
+  if (bot !== undefined) {
+    if (bot.floorId !== layout.floorId || bot.cell === null) return null
+    return body(botOrigin(bot, prevScene, staticFrames, progress, cell, frameW, frameH, ox, oy))
+  }
+  const agent = scene.agents.find((a) => a.agentId === highlight.id)
+  if (agent === undefined || agent.floorId !== layout.floorId || agent.cell === null) return null
+  return body(spriteOrigin(agent.cell.x, agent.cell.y, cell, frameW, frameH, ox, oy))
+}
+
+/** 调色板里最亮或最暗的不透明色（按 r+g+b 之和，并列取下标小者）：高亮框颜色只取 atlas 调色板，不新增色值。 */
+function paletteExtreme(atlas: Atlas, which: 'bright' | 'dark'): Rgba {
+  let best = -1
+  let bestSum = which === 'bright' ? -1 : Number.MAX_SAFE_INTEGER
+  atlas.palette.forEach((entry, index) => {
+    const { r, g, b, a } = entry.rgba
+    if (a === 0) return
+    const sum = r + g + b
+    if (which === 'bright' ? sum > bestSum : sum < bestSum) {
+      best = index
+      bestSum = sum
+    }
+  })
+  return atlas.palette[best === -1 ? 0 : best].rgba
+}
+
+/** 在缓冲里填一个矩形（裁剪到缓冲范围，越界部分静默丢弃）。 */
+function fillRectClipped(buffer: PixelBuffer, x: number, y: number, width: number, height: number, colour: Rgba): void {
+  const x0 = Math.max(0, Math.round(x))
+  const y0 = Math.max(0, Math.round(y))
+  const x1 = Math.min(buffer.width, Math.round(x + width))
+  const y1 = Math.min(buffer.height, Math.round(y + height))
+  for (let py = y0; py < y1; py++) {
+    for (let px = x0; px < x1; px++) {
+      const o = (py * buffer.width + px) * 4
+      buffer.data[o] = colour.r
+      buffer.data[o + 1] = colour.g
+      buffer.data[o + 2] = colour.b
+      buffer.data[o + 3] = 255
+    }
+  }
+}
+
+/** 画 2 源像素高亮框：外侧一圈最暗色、内侧一圈最亮色，两圈都落在目标矩形之内。 */
+function paintHighlight(buffer: PixelBuffer, atlas: Atlas, rect: { x: number; y: number; width: number; height: number }, view: Viewport): void {
+  const s = view.scale
+  if (rect.width < 4 * s || rect.height < 4 * s) return
+  const dark = paletteExtreme(atlas, 'dark')
+  const bright = paletteExtreme(atlas, 'bright')
+  const { x, y, width: w, height: h } = rect
+  // 外圈（最暗）
+  fillRectClipped(buffer, x, y, w, s, dark)
+  fillRectClipped(buffer, x, y + h - s, w, s, dark)
+  fillRectClipped(buffer, x, y + s, s, h - 2 * s, dark)
+  fillRectClipped(buffer, x + w - s, y + s, s, h - 2 * s, dark)
+  // 内圈（最亮）
+  fillRectClipped(buffer, x + s, y + s, w - 2 * s, s, bright)
+  fillRectClipped(buffer, x + s, y + h - 2 * s, w - 2 * s, s, bright)
+  fillRectClipped(buffer, x + s, y + 2 * s, s, h - 4 * s, bright)
+  fillRectClipped(buffer, x + w - 2 * s, y + 2 * s, s, h - 4 * s, bright)
 }
 
 /**

@@ -1,0 +1,11 @@
+--------- beginning of main
+--------- beginning of crash
+--------- beginning of system
+12-16 12:03:26.999 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=1677 rebuilt=false foreground=true
+12-16 12:03:28.706 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=3940 rebuilt=false foreground=true
+12-16 12:03:32.671 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=6411 rebuilt=false foreground=true
+12-16 12:03:39.116 I/DshReconnect(23383): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+12-16 12:04:25.802 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=1829 rebuilt=false foreground=true
+12-16 12:04:27.637 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=3761 rebuilt=false foreground=true
+12-16 12:04:31.404 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=7243 rebuilt=false foreground=true
+12-16 12:04:33.945 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=1208 rebuilt=false foreground=true

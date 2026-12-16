@@ -2,7 +2,8 @@
 // 三级导航 + Canvas 楼层 + 会话内的聊天面板与审批/写操作停靠区 + HUD（搜索、需要你、静音、离线与缓存）。
 // 导航、总览、搜索、需要你、未读全部由 shell.ts 的纯函数派生；停靠区卡片由 approvals.ts 按 tech 登记的数据源解码，
 // 写调用只经 ApprovalDock / ChatPanel 发出。离线时状态条与面包屑同时提示（不在像素场景内画水印）。
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import type { Atlas } from '../../main/scene/atlas'
 import { buildScene, type Scene } from '../../main/scene/scene'
 import type { SceneSpec } from '../../main/scene/spec'
@@ -18,12 +19,18 @@ import { ManageBotsPanel } from './ManageBotsPanel'
 import { ManageBrowserPanel } from './ManageBrowserPanel'
 import { ManageMemoryPanel } from './ManageMemoryPanel'
 import { SettingsPanel, type SettingsTab } from './SettingsPanel'
+import { PixelIcon } from './PixelIcon'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
+import { DEFAULT_SOUND_MUTED, DEFAULT_SOUND_VOLUME, loadLocalSoundPrefs, saveLocalSoundPrefs, type LocalSoundPrefs } from './settings-prefs'
+import type { Cell } from '../../main/scene/layout'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
+import { StatusLamp } from './StatusPanel'
+import { statusView } from './status'
 import { createSurface, paint } from './canvas-painter'
 import { BEAT_MS, createAnimationClock, hasVisibleAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
-import { drawFloor, frameCountOf } from './draw-floor'
+import { drawFloor, frameCountOf, type Highlight } from './draw-floor'
+import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitAction, type HitTarget } from './scene-hit-targets'
 import {
   MAX_SCALE,
   clampFrame,
@@ -59,6 +66,8 @@ export interface ShellProps {
   platform: string
   team: PixelTeamPayload | null
   online: boolean
+  /** 在线连接快照：传入后顶栏渲染状态灯与紧凑提示条；缺省（既有组件测试直接挂 Shell）时不渲染。 */
+  snapshot?: ConnectionSnapshot
   atlas: Atlas
   spec: SceneSpec
 }
@@ -99,6 +108,9 @@ const CAMERA_TRANSITION_MS = 250
 /** Ctrl/Meta + 滚轮缩放的步进阈值（deltaY 像素）：鼠标滚轮一格约 100，触控板捏合的零碎增量累计到一步再动。 */
 const WHEEL_ZOOM_STEP_DELTA = 40
 
+// 顶栏图标按钮的紧凑布局（electron-office-hud-skin）：本任务不改 pixel.css，布局用内联样式，颜色走全局按钮规则的主题变量。
+const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.3rem 0.5rem', lineHeight: '1' }
+
 /** 镜头取景用到的楼层布局字段；房间包围盒可选（楼层替身可以没有 rooms，取景退化为整层）。 */
 interface CameraLayout {
   readonly width: number
@@ -125,7 +137,49 @@ type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manag
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
-export function Shell({ lang: propLang, platform, team, online, atlas, spec }: ShellProps): preact.JSX.Element {
+/** 本机音效偏好（规格 pixel-office-sound-engine）：读不了 localStorage（被禁用、隐私模式）时回退默认，绝不抛出。 */
+function readLocalSoundPrefs(): LocalSoundPrefs {
+  try {
+    return loadLocalSoundPrefs(window.localStorage)
+  } catch {
+    return { muted: DEFAULT_SOUND_MUTED, volume: DEFAULT_SOUND_VOLUME }
+  }
+}
+
+/** 顶栏静音按钮把静音与当前音量写回本机偏好：存不了只影响重启后的保持，不影响本次会话。返回是否写成功。 */
+function writeLocalSoundPrefs(prefs: LocalSoundPrefs): boolean {
+  try {
+    saveLocalSoundPrefs(window.localStorage, prefs)
+    return true
+  } catch {
+    // 存不了不阻断：本次会话内静音与音量已生效（存储没变，也就不必通知别的入口）
+    return false
+  }
+}
+
+/** 界面点击 / 悬停音只认这些交互控件（规格 pixel-office-sound-engine）；落在非交互区域不响。 */
+const INTERACTIVE_CONTROL_SELECTOR = 'button, [role="button"], a[href], input[type="checkbox"], input[type="radio"], input[type="range"], select, summary'
+
+/** 禁用控件（自身或所在 fieldset 带 disabled，或 aria-disabled="true"）不发声。 */
+function isDisabledControl(control: HTMLElement): boolean {
+  if (control.getAttribute('aria-disabled') === 'true') return true
+  for (let node: HTMLElement | null = control; node !== null; node = node.parentElement) {
+    if ('disabled' in node && (node as HTMLButtonElement).disabled === true) return true
+  }
+  return false
+}
+
+/** 事件目标所在的交互控件（自身或祖先）；不在交互控件上、或控件被禁用时返回 null。 */
+function interactiveControlOf(target: EventTarget | null): HTMLElement | null {
+  if (!(target instanceof Element)) return null
+  const control = target.closest<HTMLElement>(INTERACTIVE_CONTROL_SELECTOR)
+  return control === null || isDisabledControl(control) ? null : control
+}
+
+/** 两次脚步的最小间隔（毫秒，单调时钟）：同屏多人走动不至于连成一片。 */
+const STEP_MIN_INTERVAL_MS = 120
+
+export function Shell({ lang: propLang, platform, team, online, snapshot, atlas, spec }: ShellProps): preact.JSX.Element {
   const [langOverride, setLangOverride] = useState<Lang | null>(null)
   const lang: Lang = langOverride ?? propLang
   const s = SHELL_STRINGS[lang]
@@ -136,8 +190,44 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   const [roomObjectTab, setRoomObjectTab] = useState<RoomObjectTab | null>(null)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<PixelNotice[]>([])
-  const [soundMuted, setSoundMuted] = useState(false)
-  const soundRef = useRef(createSoundPlayer(browserSoundHost(), false))
+  // 音效引擎（规格 pixel-office-sound-engine）：静音与音量从本机偏好读入，播放器按同一份初值构造
+  const [initialSound] = useState(readLocalSoundPrefs)
+  const [soundMuted, setSoundMuted] = useState(initialSound.muted)
+  const [soundVolume, setSoundVolume] = useState(initialSound.volume)
+  const soundRef = useRef(createSoundPlayer(browserSoundHost(), initialSound.muted, initialSound.volume))
+  // 设置页改了音效偏好会派发 dsh-pixel-sound，别的窗口改了会来 storage 事件：都重新读本机偏好并同步到状态与播放器。
+  useEffect(() => {
+    const sync = (): void => {
+      const prefs = readLocalSoundPrefs()
+      setSoundMuted(prefs.muted)
+      setSoundVolume(prefs.volume)
+      soundRef.current.setMuted(prefs.muted)
+      soundRef.current.setVolume(prefs.volume)
+    }
+    window.addEventListener('dsh-pixel-sound', sync)
+    window.addEventListener('storage', sync)
+    return () => {
+      window.removeEventListener('dsh-pixel-sound', sync)
+      window.removeEventListener('storage', sync)
+    }
+  }, [])
+  // 界面点击与悬停音（规格 pixel-office-sound-engine）：在根节点委托到交互控件，控件自身的处理器先执行再冒泡到根，
+  // 所以点静音按钮时已经是静音态、这次点击不响；点房间格 / 热区先播进入音，再冒播点击音，两者可叠加。
+  const lastHoverRef = useRef<HTMLElement | null>(null)
+  const onShellClick = (event: Event): void => {
+    if (interactiveControlOf(event.target) !== null) soundRef.current.play('click')
+  }
+  const onShellPointerOver = (event: Event): void => {
+    const control = interactiveControlOf(event.target)
+    // 移到非交互区清空记录；同一控件（含其子树）内移动或再次进入不重播
+    if (control === null) {
+      lastHoverRef.current = null
+      return
+    }
+    if (control === lastHoverRef.current) return
+    lastHoverRef.current = control
+    soundRef.current.play('hover')
+  }
   const [offlineQuery, setOfflineQuery] = useState('')
   const [offlineQueue, setOfflineQueue] = useState<readonly PixelQueuedSend[]>([])
   const [offlineHits, setOfflineHits] = useState<readonly PixelSearchHit[]>([])
@@ -268,8 +358,30 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   const cameraTargetRef = useRef<{ key: string; rect: FramingRect; floorId: string } | null>(null)
   const lastRectRef = useRef<{ floorId: string; rect: FramingRect } | null>(null)
   const transitionRef = useRef<{ raf: number; from: FramingRect; to: FramingRect; startedAt: number } | null>(null)
-  const dragRef = useRef<{ pointerId: number; lastX: number; lastY: number } | null>(null)
+  /** 一次按下：只记录起点与 pointerId；位移超过拖拽阈值才标记为拖拽并捕获指针（electron-office-scene-hit-targets）。 */
+  const dragRef = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; dragging: boolean } | null>(null)
+  /** 拖拽之后的那次 click 不触发热区导航（没有指针捕获的宿主里它仍会落到按钮上）。 */
+  const suppressClickRef = useRef(false)
   const pinchAccRef = useRef(0)
+  const stageRef = useRef<HTMLDivElement | null>(null)
+  const hitsRef = useRef<HTMLDivElement | null>(null)
+  // 场景可点热区（electron-office-scene-hit-targets）：热区集合只在变化时进 state 重建按钮；镜头每帧只改按钮的位置样式，
+  // 按钮 key 取「类别:id」，镜头平移缩放与悬停都不重建已聚焦的按钮。
+  const [hitList, setHitList] = useState<readonly HitTarget[]>([])
+  const hitSigRef = useRef('')
+  const hitLatestRef = useRef<readonly HitTarget[]>([])
+  // 悬停的房间或小人：传给 drawFloor 在位图缓冲里画高亮框
+  const [hover, setHover] = useState<Highlight | null>(null)
+  const hoverRef = useRef<Highlight | null>(null)
+  hoverRef.current = hover
+  // 待处理卡聚焦请求：点小人热区时发出，ApprovalDock 把焦点落到该 Bot 的首张待处理卡。
+  // 请求只消费一次：停靠区消费后经 onFocusHandled 回传 seq，这里按 seq 清空；请求不长期保留，
+  // 否则卡片晚到或停靠区卸载重挂（开关房间对象面板、切走再回来）时会再把焦点抢过去。
+  const [dockFocus, setDockFocus] = useState<{ botId: string; seq: number } | null>(null)
+  const dockFocusSeq = useRef(0)
+  const handleFocusHandled = useCallback((seq: number): void => {
+    setDockFocus((prev) => (prev !== null && prev.seq === seq ? null : prev))
+  }, [])
   /** 上次按视口算出的适配倍数（进入新目标、过渡结束、重新取景时更新）：视口尺寸变化时据此区分「用户放大过」与「停在适配倍数」。 */
   const fitScaleRef = useRef<number | null>(null)
   /** 量取视口：stage 的 CSS 尺寸与物理像素尺寸（与 canvas-painter 同口径，非整数 DPR 不出现小数宽高）。 */
@@ -372,17 +484,24 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   const onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0) return
     cancelTransition() // 过渡中用户操作：停在操作后的帧
-    dragRef.current = { pointerId: event.pointerId, lastX: event.clientX, lastY: event.clientY }
-    try {
-      canvasRef.current?.setPointerCapture(event.pointerId)
-    } catch {
-      // 宿主不支持指针捕获时仍可拖拽
-    }
+    // 只记录起点与 pointerId，按下时不捕获指针：短按释放后子按钮（场景热区）的 click 才能照常触发
+    suppressClickRef.current = false
+    dragRef.current = { pointerId: event.pointerId, startX: event.clientX, startY: event.clientY, lastX: event.clientX, lastY: event.clientY, dragging: false }
   }
   const onPointerMove = (event: PointerEvent): void => {
     const drag = dragRef.current
     const frame = cameraRef.current
     if (drag === null || frame === null || drag.pointerId !== event.pointerId) return
+    if (!drag.dragging) {
+      // 位移超过拖拽阈值才算拖拽：此刻才捕获指针，之后的 pointermove / pointerup 都落到 stage（拖动小人不改变位置，只平移镜头）
+      if (!isDragPast(drag.startX, drag.startY, event.clientX, event.clientY)) return
+      drag.dragging = true
+      try {
+        stageRef.current?.setPointerCapture(event.pointerId)
+      } catch {
+        // 宿主不支持指针捕获时仍可拖拽
+      }
+    }
     event.preventDefault()
     const { bounds, viewW, viewH, minScale, dpr } = cameraRuler()
     const dxPx = (event.clientX - drag.lastX) * dpr
@@ -396,11 +515,25 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
     const drag = dragRef.current
     if (drag === null || drag.pointerId !== event.pointerId) return
     dragRef.current = null
+    if (!drag.dragging) return // 短按：没有捕获过指针，子按钮的 click 照常触发
+    suppressClickRef.current = true // 拖拽之后的 click 不触发热区导航
     try {
-      canvasRef.current?.releasePointerCapture(event.pointerId)
+      stageRef.current?.releasePointerCapture(event.pointerId)
     } catch {
       // 宿主不支持指针捕获时忽略
     }
+  }
+  /** 还没越过拖拽阈值时指针离开了 stage（此时没有捕获）：放弃这次按下，等下一次。 */
+  const onPointerLeave = (event: PointerEvent): void => {
+    const drag = dragRef.current
+    if (drag !== null && !drag.dragging && drag.pointerId === event.pointerId) dragRef.current = null
+  }
+  /** 拖拽之后的那次 click 在捕获阶段拦下：没有指针捕获的宿主里它仍会落到热区按钮上。 */
+  const onClickCapture = (event: MouseEvent): void => {
+    if (!suppressClickRef.current) return
+    suppressClickRef.current = false
+    event.preventDefault()
+    event.stopPropagation()
   }
   const onWheel = (event: WheelEvent): void => {
     event.preventDefault() // passive:false：画布上的滚轮只操作镜头，不滚动页面
@@ -434,25 +567,66 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
     fitScaleRef.current = null
   }, [nav.level])
   useEffect(() => () => cancelTransition(), [])
-  // 画布交互只绑在 floor-canvas 上（拖拽平移、滚轮平移、Ctrl/Meta + 滚轮缩放）；卸载或离开视图（画布卸载）时移除。
-  // 镜头只改画布像素：不移动或重建面包屑、状态灯与可聚焦热区，键盘焦点留在原元素；不新增按钮、文案或快捷键。
+  // 画布交互绑在 stage 上（拖拽平移、滚轮平移、Ctrl/Meta + 滚轮缩放）：场景热区按钮是 stage 的子元素，在按钮上起手同样生效；
+  // 卸载或离开视图（画布卸载）时移除。
+  // 镜头只改画布像素：不移动或重建面包屑、状态灯与场景热区，键盘焦点留在原元素。
   useEffect(() => {
-    const canvas = canvasRef.current
-    if (canvas === null) return
-    canvas.addEventListener('pointerdown', onPointerDown)
-    canvas.addEventListener('pointermove', onPointerMove)
-    canvas.addEventListener('pointerup', onPointerUp)
-    canvas.addEventListener('pointercancel', onPointerUp)
-    canvas.addEventListener('wheel', onWheel, { passive: false })
+    const stage = stageRef.current
+    if (stage === null) return
+    stage.addEventListener('pointerdown', onPointerDown)
+    stage.addEventListener('pointermove', onPointerMove)
+    stage.addEventListener('pointerup', onPointerUp)
+    stage.addEventListener('pointercancel', onPointerUp)
+    stage.addEventListener('pointerleave', onPointerLeave)
+    stage.addEventListener('wheel', onWheel, { passive: false })
+    stage.addEventListener('click', onClickCapture, true)
     return () => {
-      canvas.removeEventListener('pointerdown', onPointerDown)
-      canvas.removeEventListener('pointermove', onPointerMove)
-      canvas.removeEventListener('pointerup', onPointerUp)
-      canvas.removeEventListener('pointercancel', onPointerUp)
-      canvas.removeEventListener('wheel', onWheel)
+      stage.removeEventListener('pointerdown', onPointerDown)
+      stage.removeEventListener('pointermove', onPointerMove)
+      stage.removeEventListener('pointerup', onPointerUp)
+      stage.removeEventListener('pointercancel', onPointerUp)
+      stage.removeEventListener('pointerleave', onPointerLeave)
+      stage.removeEventListener('wheel', onWheel)
+      stage.removeEventListener('click', onClickCapture, true)
       dragRef.current = null
+      suppressClickRef.current = false
     }
   }, [canvasTick])
+  /** 把最新算出的热区矩形写到已挂载的按钮上：只改 transform 与宽高，不重建按钮，已聚焦的按钮不丢焦点。 */
+  const positionHits = (targets: readonly HitTarget[]): void => {
+    const layer = hitsRef.current
+    if (layer === null) return
+    const latest = new Map(targets.map((target) => [hitTargetKey(target), target]))
+    for (const button of layer.querySelectorAll<HTMLElement>('button[data-hit-kind]')) {
+      const target = latest.get(`${button.dataset.hitKind}:${button.dataset.targetId}`)
+      if (target === undefined) continue
+      button.style.transform = `translate(${target.rect.x}px, ${target.rect.y}px)`
+      button.style.width = `${target.rect.width}px`
+      button.style.height = `${target.rect.height}px`
+    }
+  }
+  /** 每帧同步热区：集合变了（签名不同）才重建按钮，否则只更新位置。 */
+  const syncHits = (targets: readonly HitTarget[]): void => {
+    hitLatestRef.current = targets
+    const signature = hitTargetsSignature(targets)
+    // 悬停目标已不在热区集合里（被视口裁剪、导航或镜头移动后消失）：按钮卸载不会派发 pointerleave，
+    // 这里主动清空悬停，位图缓冲不再画它的高亮框。
+    const hovered = hoverRef.current
+    if (hovered !== null && !targets.some((target) => hitTargetKey(target) === hitTargetKey(hovered))) setHover(null)
+    if (signature !== hitSigRef.current) {
+      hitSigRef.current = signature
+      setHitList(targets)
+    }
+    positionHits(targets)
+  }
+  // 悬停目标变化 → 补画一帧（高亮框画在位图缓冲里）
+  useEffect(() => {
+    schedulerRef.current?.request()
+  }, [hover])
+  // 每次提交后给新挂载的热区按钮对位（之后每帧由重绘回调直接改位置样式）
+  useEffect(() => {
+    positionHits(hitLatestRef.current)
+  })
   // 视口尺寸变化（窗口 resize、房间内部的聊天面板出现或消失让 stage 变宽变窄）：空闲态按新视口重算适配并重新居中或钳制，
   // 过渡中只重绘（下一帧按新尺寸取景，不取消过渡）。ResizeObserver 观察 stage，窗口 resize 兜底；卸载时清理。
   useEffect(() => {
@@ -494,6 +668,39 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   useEffect(() => {
     shownFloorRef.current = nav.level === 'overview' ? undefined : (nav.floorId ?? overview[0]?.floorId)
   })
+  // 脚步音（规格 pixel-office-sound-engine）：对比场景里每个 Bot / Agent 的 {floorId, cell} 快照。首次只记基线不响；
+  // 只看当前显示楼层——总览期间仍持续把快照同步到最新场景（只不响），回楼层不会把累计位移当成新一步；
+  // 同一拍多人位移合并为一次 step，两次脚步最小间隔 120 毫秒（单调时钟；被限频拦下时不播也不刷新间隔基线）；
+  // 跨层或进出空位（cell 为空）不算一步。
+  const stepPositionsRef = useRef(new Map<string, { floorId: string; cell: Cell | null }>())
+  const lastStepAtRef = useRef(Number.NEGATIVE_INFINITY)
+  useEffect(() => {
+    const next = new Map<string, { floorId: string; cell: Cell | null }>()
+    let stepped = false
+    const track = (key: string, floorId: string, cell: Cell | null): void => {
+      const before = stepPositionsRef.current.get(key)
+      next.set(key, { floorId, cell })
+      if (
+        before !== undefined &&
+        before.floorId === floorId &&
+        before.cell !== null &&
+        cell !== null &&
+        (before.cell.x !== cell.x || before.cell.y !== cell.y) &&
+        nav.level !== 'overview' &&
+        floorId === shownFloorRef.current
+      ) {
+        stepped = true
+      }
+    }
+    for (const bot of scene.bots) track(`bot:${bot.botId}`, bot.floorId, bot.cell)
+    for (const agent of scene.agents) track(`agent:${agent.agentId}`, agent.floorId, agent.cell)
+    stepPositionsRef.current = next
+    if (!stepped) return
+    const now = performance.now()
+    if (now - lastStepAtRef.current < STEP_MIN_INTERVAL_MS) return
+    lastStepAtRef.current = now
+    soundRef.current.play('step')
+  }, [scene, nav.level])
   const needsYou = useMemo(() => buildNeedsYou(team, live), [team, live])
   const index = useMemo(() => buildSearchIndex(team), [team])
   const unread = useMemo(() => deriveUnread(team, readChats), [team, readChats])
@@ -550,7 +757,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
 
   // 审批/写操作停靠区：全部卡片按 tech/dsbot-api 登记的 state 键解码（live 键已并入顶层的团队快照）
   const dock = useMemo(() => buildDockModel(team ?? {}), [team])
-  // 「审批待处理」音效：待处理项比上一份快照多时响一次（首次加载不响）
+  // 「审批待处理」音效（规格 pixel-office-sound-engine 映射表：收到提问或审批 → approval）：待处理项比上一份快照多时响一次（首次加载不响）
   const prevPendingRef = useRef<number | null>(null)
   useEffect(() => {
     const prev = prevPendingRef.current
@@ -558,9 +765,19 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
     if (prev !== null && dock.pendingCount > prev) soundRef.current.play('approval')
   }, [dock.pendingCount])
 
-  const floorName = (floorId: string): string => overview.find((r) => r.floorId === floorId)?.name ?? floorId
+  // 面包屑通用名称回退（breadcrumb-generic-fallback）：楼层、房间与 Bot 缺名或名为空串时显示通用名称，绝不回退到 nav 里的原始 id。
+  const named = (value: unknown): string | null => (typeof value === 'string' && value !== '' ? value : null)
+  const floorName = (floorId: string): string => named(overview.find((r) => r.floorId === floorId)?.name) ?? s.floorFallback
   const currentRoom = nav.roomId === null ? null : (team?.rooms as { id: string; name?: string }[] | undefined)?.find((r) => r.id === nav.roomId)
   const currentBot = nav.roomId === null ? null : (team?.bots as { id: string; name?: string; sessionId?: string; parts?: string[] }[] | undefined)?.find((b) => b.id === nav.roomId)
+  const hasRoom = currentRoom !== undefined && currentRoom !== null
+  const hasBot = currentBot !== undefined && currentBot !== null
+  const roomName = hasRoom ? named(currentRoom.name) : null
+  const botName = hasBot ? named(currentBot.name) : null
+  const roomCrumb: string =
+    roomName ?? (hasRoom ? s.roomFallback : (botName ?? (hasBot ? s.chatFallback : s.roomFallback)))
+  // 在线时的紧凑状态（online-status-lamp-layout）：顶栏状态灯与顶栏下方的版本/旧远端提示条，文案取 statusView。
+  const statusLite = online && snapshot !== undefined ? statusView(snapshot, lang) : null
   const chatTarget: ChatTarget | null =
     nav.level === 'room' && nav.roomId !== null ? (currentRoom !== undefined ? { kind: 'room', id: nav.roomId } : { kind: 'bot', id: nav.roomId }) : null
   const targetKey = chatTarget === null ? '' : `${chatTarget.kind}:${chatTarget.id}`
@@ -588,6 +805,29 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
       }
     }
     return map
+  }, [team])
+  // 会话 id → Bot id：ApprovalDock 据此给两类提问卡写 data-bot-id（点小人热区时按 Bot 聚焦待处理卡）
+  const sessionBots = useMemo(() => {
+    const map = new Map<string, string>()
+    for (const bot of (team?.bots as { id: string; sessionId?: unknown; parts?: unknown }[] | undefined) ?? []) {
+      if (typeof bot.sessionId === 'string' && bot.sessionId !== '') map.set(bot.sessionId, bot.id)
+      if (Array.isArray(bot.parts)) {
+        for (const part of bot.parts) {
+          if (typeof part === 'string' && part !== '') map.set(part, bot.id)
+        }
+      }
+    }
+    return map
+  }, [team])
+  // 房间名与成员数：楼层视图房间热区的可读名称
+  const roomFacts = useMemo(() => {
+    const names = new Map<string, string>()
+    const counts = new Map<string, number>()
+    for (const room of (team?.rooms as { id: string; name?: unknown; members?: unknown }[] | undefined) ?? []) {
+      names.set(room.id, typeof room.name === 'string' ? room.name : '')
+      counts.set(room.id, Array.isArray(room.members) ? room.members.length : 0)
+    }
+    return { names, counts }
   }, [team])
   const readOnly = Boolean((team as { readOnly?: boolean } | null)?.readOnly)
   // state.browser 字段缺失时不显示浏览器入口不报错；为 true/false 时显示（false 时面板内提示未启用且不轮询）
@@ -633,7 +873,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
     return () => window.removeEventListener('keydown', onKey)
   }, [mod, hasBrowserField])
 
-  // 对外控制句柄（入口用它把主进程推送的提醒转进来）；「消息到达」等提醒按 kind 触发对应音效
+  // 对外控制句柄（入口用它把主进程推送的提醒转进来）；「消息到达」等提醒按 kind 触发对应音效（映射表见规格 pixel-office-sound-engine）
   useEffect(() => {
     control = {
       openSearch: () => setPanel('search'),
@@ -712,6 +952,21 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
       if (cameraRef.current === null) cameraRef.current = settleFrame(target.rect)
       const { cssW, cssH, dpr, viewW, viewH } = measureView(canvas.parentElement)
       const view = frameViewport(cameraRef.current, viewW, viewH)
+      // 场景可点热区：每帧按当前镜头帧、场景与视口重算，与画布上的画面对齐
+      syncHits(
+        computeHitTargets({
+          level: navRef.current.level,
+          roomId: navRef.current.roomId,
+          layout,
+          scene: current,
+          camera: cameraRef.current,
+          view: { cssW, cssH, dpr },
+          prevScene: prevSceneRef.current,
+          staticFrames: staticRef.current,
+          stepProgress: stepRef.current,
+          frame: atlas.characterFrame
+        })
+      )
       const buffer = drawFloor({
         scene: current,
         floorId,
@@ -722,7 +977,8 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
         quiet: quietRef.current,
         animPhase: animPhaseRef.current,
         prevScene: prevSceneRef.current,
-        stepProgress: stepRef.current
+        stepProgress: stepRef.current,
+        highlight: hoverRef.current
       })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
     })
@@ -739,13 +995,50 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
   }
   const enterRoom = (roomId: string, floorId: string | null): void => {
     const withFloor: NavState = { ...nav, floorId: floorId ?? nav.floorId }
+    // 进入房间音（规格 pixel-office-sound-engine）：导航确实切到另一个房间级目标（房间或 Bot 私聊）才响；已在同一目标里重复进入不响
+    if (nav.level !== 'room' || nav.roomId !== roomId || nav.floorId !== withFloor.floorId) soundRef.current.play('enter')
     setNav(navOpen(withFloor, 'room', roomId))
     // 本地未读标记：仅写本地状态文件，不触发远端端点调用，失败静默忽略以免阻塞浏览
     void window.dshPixel?.markRead?.(roomId)?.catch(() => {})
   }
+  /** 场景热区的动作：与总览房间格、成员列表、侧栏按钮走同一套导航与面板状态（electron-office-scene-hit-targets）。 */
+  const activateHit = (action: HitAction): void => {
+    // 执行热区动作即结束这次悬停：目标可能被导航或面板替换，指针不动也不会再有 pointerleave
+    setHover(null)
+    if (action.type === 'enter-room') {
+      enterRoom(action.roomId, action.floorId)
+      return
+    }
+    if (action.type === 'open-bot') {
+      // 先关掉房间对象面板让 ApprovalDock 与 ChatPanel 挂载，再请求把焦点落到该 Bot 的首张待处理卡
+      setRoomObjectTab(null)
+      dockFocusSeq.current += 1
+      setDockFocus({ botId: action.botId, seq: dockFocusSeq.current })
+      enterRoom(action.botId, nav.floorId)
+      return
+    }
+    setRoomObjectTab(action.tab)
+  }
+  /** 悬停时要在位图缓冲里画高亮框的目标：只有房间与小人，四类对象热区不高亮。 */
+  const hoverTargetOf = (hit: HitTarget): Highlight | null => (hit.kind === 'room' || hit.kind === 'bot' ? { kind: hit.kind, id: hit.id } : null)
+  /** 热区的可读名称：房间与 Bot 复用总览、成员列表的叫法（缺名用通用名称，绝不回退到原始 id），四类对象用各自的双语名称。 */
+  const hitLabel = (hit: HitTarget): string => {
+    if (hit.kind === 'room') {
+      const name = roomFacts.names.get(hit.id)
+      return s.roomEntry(name === undefined || name === '' ? s.roomFallback : name, roomFacts.counts.get(hit.id) ?? 0)
+    }
+    if (hit.kind === 'bot') {
+      const name = botNames.get(hit.id) ?? sessionNames.get(hit.id)
+      return s.botEntry(name === undefined || name === '' ? s.chatFallback : name)
+    }
+    if (hit.kind === 'whiteboard') return s.hitWhiteboard
+    if (hit.kind === 'sticky-wall') return s.hitStickyWall
+    if (hit.kind === 'goal-bar') return s.hitGoalBar
+    return s.hitNameplate
+  }
 
   return (
-    <div class="pixel-shell">
+    <div class="pixel-shell" onClick={onShellClick} onPointerOver={onShellPointerOver}>
       <header class="pixel-shell__bar">
         <nav class="pixel-shell__crumbs" aria-label={s.breadcrumb}>
           <button type="button" class="pixel-shell__crumb" aria-current={nav.level === 'overview' ? 'page' : undefined} onClick={() => setNav(initialNav())} data-testid="crumb-overview">
@@ -758,7 +1051,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
           )}
           {nav.level === 'room' && (
             <span class="pixel-shell__crumb" aria-current="page" data-testid="crumb-room">
-              {currentRoom?.name ?? currentBot?.name ?? nav.roomId}
+              {roomCrumb}
             </span>
           )}
           {!online && (
@@ -779,57 +1072,138 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
               {s.offline}
             </span>
           )}
+          {statusLite !== null && snapshot !== undefined && <StatusLamp snapshot={snapshot} lang={lang} />}
           <button
             type="button"
+            class="pixel-icon-btn"
             data-testid="sound-mute-btn"
             aria-pressed={soundMuted}
             aria-label={soundMuted ? APPROVAL_STRINGS[lang].unmuteSound : APPROVAL_STRINGS[lang].muteSound}
+            style={ICON_BUTTON_STYLE}
             onClick={() => {
               const next = !soundMuted
               setSoundMuted(next)
               soundRef.current.setMuted(next)
+              // 与设置页双向一致（规格 pixel-office-sound-mute：顶栏按钮与设置页静音状态同步）：写同一份本机偏好（静音 + 当前音量），
+              // 写成后派发事件，让正开着的设置面板立刻重读；存不了则不派发——外壳自己也监听这个事件，存储没变时重读会把本次静音回滚。
+              if (!writeLocalSoundPrefs({ muted: next, volume: soundVolume })) return
+              window.dispatchEvent(new Event('dsh-pixel-sound'))
             }}
           >
-            {soundMuted ? APPROVAL_STRINGS[lang].unmuteSound : APPROVAL_STRINGS[lang].muteSound}
+            <PixelIcon name="sound" />
           </button>
-          <button type="button" onClick={() => setPanel('manage-bots')} data-testid="open-manage-bots" title={shortcutFor(platform, 'shift+b')}>
-            {MANAGE_STRINGS[lang].openManageBots}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('manage-bots')}
+            data-testid="open-manage-bots"
+            aria-label={MANAGE_STRINGS[lang].openManageBots}
+            title={shortcutFor(platform, 'shift+b')}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="bots" />
           </button>
-          <button type="button" onClick={() => setPanel('manage-agents')} data-testid="open-manage-agents" title={shortcutFor(platform, 'shift+a')}>
-            {MANAGE_STRINGS[lang].openManageAgents}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('manage-agents')}
+            data-testid="open-manage-agents"
+            aria-label={MANAGE_STRINGS[lang].openManageAgents}
+            title={shortcutFor(platform, 'shift+a')}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="agents" />
           </button>
-          <button type="button" onClick={() => setPanel('manage-memory')} data-testid="open-manage-memory" title={shortcutFor(platform, 'shift+m')}>
-            {TOOLS_STRINGS[lang].openMemory}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('manage-memory')}
+            data-testid="open-manage-memory"
+            aria-label={TOOLS_STRINGS[lang].openMemory}
+            title={shortcutFor(platform, 'shift+m')}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="memory" />
           </button>
           {hasBrowserField && (
-            <button type="button" onClick={() => setPanel('manage-browser')} data-testid="open-manage-browser" title={shortcutFor(platform, 'shift+j')}>
-              {TOOLS_STRINGS[lang].openBrowser}
+            <button
+              type="button"
+              class="pixel-icon-btn"
+              onClick={() => setPanel('manage-browser')}
+              data-testid="open-manage-browser"
+              aria-label={TOOLS_STRINGS[lang].openBrowser}
+              title={shortcutFor(platform, 'shift+j')}
+              style={ICON_BUTTON_STYLE}
+            >
+              <PixelIcon name="browser" />
             </button>
           )}
           <button
             type="button"
+            class="pixel-icon-btn"
             onClick={() => {
               setSettingsTab('models')
               setSettingsIntSection(undefined)
               setPanel('settings')
             }}
             data-testid="open-settings"
+            aria-label={SETTINGS_STRINGS[lang].openSettings}
             title={shortcutFor(platform, 'shift+s')}
+            style={ICON_BUTTON_STYLE}
           >
-            {SETTINGS_STRINGS[lang].openSettings}
+            <PixelIcon name="settings" />
           </button>
-          <button type="button" onClick={() => setPanel('offline')} data-testid="open-offline" title={s.offlinePanelTitle}>
-            {s.offlinePanelTitle}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('offline')}
+            data-testid="open-offline"
+            aria-label={s.offlinePanelTitle}
+            title={s.offlinePanelTitle}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="offline" />
           </button>
-          <button type="button" onClick={() => setPanel('search')} data-testid="open-search" title={s.shortcutSearch}>
-            {s.searchTitle}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('search')}
+            data-testid="open-search"
+            aria-label={s.searchTitle}
+            title={s.shortcutSearch}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="search" />
           </button>
-          <button type="button" onClick={() => setPanel('needsyou')} data-testid="open-needsyou" title={s.shortcutNeedsYou}>
-            {s.needsYouTitle}
-            {needsYou.total > 0 && ` (${needsYou.total})`}
+          <button
+            type="button"
+            class="pixel-icon-btn"
+            onClick={() => setPanel('needsyou')}
+            data-testid="open-needsyou"
+            aria-label={s.needsYouButton(needsYou.total)}
+            title={s.shortcutNeedsYou}
+            style={ICON_BUTTON_STYLE}
+          >
+            <PixelIcon name="needsyou" />
+            {needsYou.total > 0 && (
+              <span class="pixel-icon-btn__badge" aria-hidden="true">
+                {needsYou.total}
+              </span>
+            )}
           </button>
         </div>
       </header>
+
+      {statusLite !== null && statusLite.versionHint !== null && (
+        <div class="pixel-shell__version-hint" role="note" data-testid="version-hint">
+          {statusLite.versionHint}
+        </div>
+      )}
+      {statusLite !== null && statusLite.legacy !== null && (
+        <div class="pixel-shell__legacy-hint" role="note" data-testid="legacy-hint">
+          {statusLite.legacy}
+        </div>
+      )}
 
       {notices.length > 0 && (
         <div class="pixel-shell__banners" role="status" aria-live="polite" data-testid="notice-banners">
@@ -894,7 +1268,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
 
       {nav.level !== 'overview' && (
         <main class="pixel-floor" data-testid="floor-view" data-level={nav.level}>
-          <div class="pixel-floor__stage">
+          <div class="pixel-floor__stage" ref={stageRef}>
             <canvas
               ref={canvasCallback}
               class="pixel-floor__canvas"
@@ -903,9 +1277,26 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
               data-testid="floor-canvas"
               style={{ touchAction: 'none' }}
             />
+            {/* 场景可点热区：透明原生按钮叠在画布上方，位置由重绘回调按镜头帧写入；悬停房间或小人时在位图缓冲里画高亮框 */}
+            <div class="pixel-floor__hits" ref={hitsRef}>
+              {hitList.map((hit) => (
+                <button
+                  key={hitTargetKey(hit)}
+                  type="button"
+                  class="pixel-hit-target"
+                  data-testid="scene-hit-target"
+                  data-hit-kind={hit.kind}
+                  data-target-id={hit.id}
+                  aria-label={hitLabel(hit)}
+                  onClick={() => activateHit(hit.action)}
+                  onPointerEnter={hoverTargetOf(hit) === null ? undefined : () => setHover(hoverTargetOf(hit))}
+                  onPointerLeave={() => setHover(null)}
+                />
+              ))}
+            </div>
           </div>
           {nav.level === 'room' && nav.roomId !== null && (
-            <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(currentRoom?.name ?? currentBot?.name ?? '')}>
+            <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(roomCrumb)}>
               {currentRoom !== undefined && (
                 <div class="pixel-floor__objects-bar" data-testid="room-objects-bar">
                   <button type="button" onClick={() => setRoomObjectTab('board')} data-testid="open-board">
@@ -948,6 +1339,9 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
                     target={chatTarget}
                     botNames={botNames}
                     sessionNames={sessionNames}
+                    sessionBots={sessionBots}
+                    focusRequest={dockFocus}
+                    onFocusHandled={handleFocusHandled}
                     onSoundEvent={(event) => {
                       soundRef.current.play(event)
                     }}
@@ -962,7 +1356,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
                     mode={currentRoom !== undefined ? 'room' : 'chat'}
                     targetId={nav.roomId}
                     sessionId={currentBot?.sessionId}
-                    title={currentRoom?.name ?? currentBot?.name ?? nav.roomId}
+                    title={roomCrumb}
                     readOnly={readOnly}
                     roster={roster}
                     parts={currentBot?.parts ?? []}
@@ -970,6 +1364,7 @@ export function Shell({ lang: propLang, platform, team, online, atlas, spec }: S
                     busy={canSteerWhenBusy(team, nav.roomId)}
                     online={online}
                     feedTick={feedTick}
+                    onSendFailure={() => soundRef.current.play('error')}
                     botModel={(currentBot as { model?: string } | undefined)?.model ?? ''}
                     botEffort={(currentBot as { effort?: string } | undefined)?.effort ?? ''}
                     models={((team?.models ?? []) as { ref: string; name?: string }[])}

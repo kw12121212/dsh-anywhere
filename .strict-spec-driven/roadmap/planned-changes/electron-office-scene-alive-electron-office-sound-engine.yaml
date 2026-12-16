@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-sound-engine
   milestone: electron-office-scene-alive
-status: planned
+status: complete
 summary: 音效引擎重做：单例 AudioContext，补齐规格要求的脚步与进入房间音，加界面点击音，静音与音量进设置页并持久化，隐藏时不发声
 details: 现状：sound.ts 只有 notice、done、approval、error、click 五种短音，click 没有触发点；规格 pixel-office-sound-mute 的 MUST 是「为脚步、进入房间、任务完成、收到提问或审批、发送失败提供音效；设置页提供静音开关」，脚步与进入房间两音缺失；静音开关在顶栏且只是 Shell 的 useState，不持久；browserSoundHost 每次播放都新建 AudioContext 且不关闭。electron-office-polish 计划的是「事件到音效的映射在 spec 登记、设置页静音开关持久化」，现状是提醒 kind 到音效的映射只写在 sound.ts 的注释里（称 electron-office-chat-ops-wiring 的四类事件）。本变更：一个页面生命周期内只建一个 AudioContext 并复用；新增脚步（小人格位移时触发，同屏多人时合并限频）、进入房间、界面点击与悬停音，全部仍是代码合成 8-bit、不入库音频文件；静音与音量放进设置页的偏好页签，并沿用像素页本机偏好的既有做法持久化（localStorage，见 SettingsPrefsTab 的 StorageAdapter），静音是本机全局设置、不按主机隔离，顶栏保留静音快捷按钮；窗口隐藏或静音时不发声；把五类事件与提醒 kind 的完整映射表登记进规格或 tech。验收：单测断言单例、静音与隐藏时不发声；e2e 注入替身宿主计数，断言五类事件各有音效被触发，设置页静音在重启后保持。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：每个音效都同时有视觉提示（提醒横幅、状态图标或按钮状态），声音不是唯一线索；静音与音量控件的文案经 I18n，English 模式无未本地化中文。
 depends_on: []

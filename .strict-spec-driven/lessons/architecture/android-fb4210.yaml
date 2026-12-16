@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: android-fb4210
+  title: Android 生命周期状态标志不能挂在受代际校验的异步探测任务里更新
+category: architecture
+status: active
+created_at: '2026-12-16T04:21:52.052Z'
+updated_at: '2026-12-16T04:21:52.052Z'
+context: android-reconnect-foreground-deadend：老板报障 v1.20.0 关屏解锁后正在连接→离线、不自动重连、点状态胶囊才连上
+observation: onForeground 在 executor 调 machine.onForeground() 首探失败经 scheduleOfflineRetry 递增 offlineRetryGeneration 后，随后 reconnectWorker 用旧 generation 比较跳过 coordinator.onForeground()，协调器 inForeground 停在 onBackground 写入的 false，后续 onRetryTick 全部返回 DeferredInBackground 不再续排；worker 若改调 coordinator.onForeground() 并事后按 !inForeground 回正 setForeground(false)，还会有后台漏探与反写前台的写-写竞态
+takeaway: Android 生命周期状态标志（如重连协调器的 inForeground）不得挂在受代际校验或可跳过的异步探测任务里更新，也不应由 worker 线程做事后回正反写；须由主线程在生命周期回调里同步单点写入轻量内存状态入口（仅持微秒级 stateLock、零 I/O，置 true 时重置 attempt），worker 探测只做原子只读判断（onRetryTick）
+applies_when: 实现或修改 Android 生命周期相关的前后台状态标志、自动重连/定时探测与跨线程任务编排时
+occurrences:
+  - origin: android-reconnect-foreground-deadend
+    date: '2026-12-16'
+    evidence: 2026-12-16 v1.20.0 模拟器与 Redmi 427076ea 改前复现解锁后唯一 DeferredInBackground、恢复可达等 70–77s 仍离线、点胶囊才连；修复后（3662790）不点控件模拟器约 0.6s、Redmi 两轮 3.8s/6.9s 自动 Connected，无 DeferredInBackground；回归 evidence 指纹 sha256:436bf16f86a4b63075b24ff05c8f6c4bea42390436fcffc6a1972a8880135793

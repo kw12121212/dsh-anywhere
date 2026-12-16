@@ -1,0 +1,44 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-scene-hit-targets
+open: []
+resolved:
+  - id: requirement-problem
+    question: 为什么需要场景可点热区？现状有什么缺口？
+    context: 决定本变更动机与范围；回答取自 roadmap 计划变更 details 原文。
+    answer: roadmap 计划变更 details 原文：现状：Shell.tsx 的 canvas 没有任何点击、悬停、滚轮处理，enterFloor 定义后从未被调用，楼层视图只能从房间按返回到达且里面没法进任何房间；进房间只能靠总览列表、搜索与「需要你」等 DOM 列表；规格 pixel-office-room-objects 的原文是「房间内的像素场景提供白板、便签墙、目标条与成员名牌四类可点对象」，现实现是侧栏按钮条。本变更按镜头坐标在场景上叠一层透明 DOM 热区并随镜头与场景每帧重算位置。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 场景热区完成后应呈现哪些可观察结果与验收？
+    context: 决定验收条目与证据；回答取自 roadmap 计划变更 details 原文。
+    answer: roadmap 计划变更 details 原文：楼层视图里每个房间一个热区（进入房间内部）；房间内部里每个小人一个热区（打开聊天，有待处理项时打开对应卡片，对应设计文档 §6.3 点小人头顶的问号或角标弹卡片），白板、便签墙、目标条、成员名牌各一个热区（打开与现有按钮相同的面板）；悬停时在位图缓冲里给对应房间或小人画高亮框，光标切到像素指针。验收：e2e 点热区进入房间与打开四类面板；只用键盘完成同样的导航；拖动小人后场景快照不变。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：热区的可读名称与悬停提示全部经 I18n，English 模式无未本地化中文，焦点框可见；热区数量多时 Tab 顺序按楼层、房间、小人的空间顺序稳定。新增需求先在 docs/pixel-office-must-disposition.md 落行（场景可点对象的等价入口）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 这些热区在什么条件与交互下生效？
+    context: 决定状态分支与交互矩阵；回答取自 roadmap 计划变更 details 原文。
+    answer: roadmap 计划变更 details 原文：本变更按镜头坐标在场景上叠一层透明 DOM 热区并随镜头与场景每帧重算位置：楼层视图里每个房间一个热区（进入房间内部）；房间内部里每个小人一个热区（打开聊天，有待处理项时打开对应卡片），白板、便签墙、目标条、成员名牌各一个热区（打开与现有按钮相同的面板）；悬停时在位图缓冲里给对应房间或小人画高亮框，光标切到像素指针。约束：热区可 Tab 聚焦、带可读名称与可见焦点框；总览房间列表与房间内成员列表保留，keyboard-scene-traversal-exemption 的豁免范围不扩大；拖动小人仍不改变位置（pixel-office-data-driven-walk 的 no-manual-move 场景）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本变更明确不做什么？
+    context: 决定范围边界与红线；回答取自 roadmap 计划变更 details、里程碑 scope out 与团队红线。
+    answer: roadmap 计划变更 details 原文：本变更按镜头坐标在场景上叠一层透明 DOM 热区；约束：热区可 Tab 聚焦、带可读名称与可见焦点框；总览房间列表与房间内成员列表保留，keyboard-scene-traversal-exemption 的豁免范围不扩大；拖动小人仍不改变位置（pixel-office-data-driven-walk 的 no-manual-move 场景）。里程碑约束：本变更不改场景规格、场景纯逻辑输出与已冻结 golden，不改规格 pixel-office 的既有 MUST 原文；不做 Android 像素办公室对应改动（另立里程碑对齐）；不改 android/ 与 src/preload/pixel.ts；不新增 DS-Bot 端点，不扩大 preload 暴露面，不引入第二个 UI 框架或组件库；不碰 main、tag 与发布。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 场景热区、悬停高亮与键盘可达应如何落地？
+    context: 决定实现口径与验收判定；回答按 roadmap 计划变更 details 原文。
+    answer: |-
+      roadmap 计划变更 details 原文：现状：Shell.tsx 的 canvas 没有任何点击、悬停、滚轮处理，enterFloor 定义后从未被调用，楼层视图只能从房间按返回到达且里面没法进任何房间；进房间只能靠总览列表、搜索与「需要你」等 DOM 列表；规格 pixel-office-room-objects 的原文是「房间内的像素场景提供白板、便签墙、目标条与成员名牌四类可点对象」，现实现是侧栏按钮条。本变更按镜头坐标在场景上叠一层透明 DOM 热区并随镜头与场景每帧重算位置。
+      roadmap 计划变更 details 原文：楼层视图里每个房间一个热区（进入房间内部）；房间内部里每个小人一个热区（打开聊天，有待处理项时打开对应卡片，对应设计文档 §6.3 点小人头顶的问号或角标弹卡片），白板、便签墙、目标条、成员名牌各一个热区（打开与现有按钮相同的面板）；悬停时在位图缓冲里给对应房间或小人画高亮框，光标切到像素指针。验收：e2e 点热区进入房间与打开四类面板；只用键盘完成同样的导航；拖动小人后场景快照不变。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：热区的可读名称与悬停提示全部经 I18n，English 模式无未本地化中文，焦点框可见；热区数量多时 Tab 顺序按楼层、房间、小人的空间顺序稳定。新增需求先在 docs/pixel-office-must-disposition.md 落行（场景可点对象的等价入口）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

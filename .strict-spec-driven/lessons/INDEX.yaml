@@ -125,6 +125,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/roadmap-open-question-188e95.yaml
+    android-fb4210:
+      title: Android 生命周期状态标志不能挂在受代际校验的异步探测任务里更新
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/android-fb4210.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
@@ -495,6 +500,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/given-925099.yaml
+    lesson-9b1ca6:
+      title: 测试标题声称的每条行为都要有对应断言
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-9b1ca6.yaml
+    lesson-3950e1:
+      title: 一次性聚焦请求要写明何时过期，并测目标后到与组件卸载重挂两条路径
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-3950e1.yaml
+    lesson-01b4cf:
+      title: 同一设置有两个入口时，验收要测另一个入口开着时的交错操作
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-01b4cf.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -787,3 +807,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/winui-11ea7c.yaml
+    lesson-65d461:
+      title: 相对位置的摆放规则，提案阶段就要拿角色帧尺寸与原型几何实算遮挡
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lesson-65d461.yaml

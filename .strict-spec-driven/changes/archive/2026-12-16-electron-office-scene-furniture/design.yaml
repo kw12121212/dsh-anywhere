@@ -1,0 +1,51 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-scene-furniture
+approach:
+  - 家具层插入点与数据来源：在 src/renderer/pixel/draw-floor.ts 的瓦片层之后、小人层之前新增家具层绘制；只从 FloorLayout 的 rooms（interior、door、seats）与 openArea/openSeatCount 计算位置，用 tileImage(atlas, id) 读取已入库的 tile.desk、tile.monitor、tile.whiteboard、tile.sticky-wall、tile.goal-bar、tile.sofa、tile.plant 七种瓦片并以 blitRect 与 atlas 调色板绘制；不新增资产、不读 DOM/Canvas、不改场景纯逻辑。
+  - 集中摆放表与省略优先级（经截图评审对齐原型与 tech pixel-prototype-unoccluded-furniture）：房间家具目标格全部由 interior（ix, iy, iw, ih）、door 与 seat 坐标推出：绿植在内部右下（ix+iw-1, iy+ih-1），沙发在内部左下（ix, iy+ih-1），目标条在门格同列的内部顶行（door.x, iy），便签墙在内部右上（ix+iw-1, iy），每个工位 (seat.x, seat.y) 的工位桌在正下方一格（seat.x, seat.y+1）、显示器在桌右侧一格（seat.x+1, seat.y+1），白板在内部左上（ix, iy）。工位桌与显示器作为一对（「显示器与工位桌」）共享一次占用检查：两格都必须在房间内部、都不是门格且未被更高优先级家具占用，任一不满足则整对省略；通过时分别放置并标记两格占用。按保留优先级从高到低（绿植、沙发、目标条、便签墙、各工位桌与显示器、白板）分配格子，因此放不下时的省略顺序恰为白板、显示器与工位桌、便签墙、目标条、沙发、绿植；门格不参与内部候选格；标准规格参数（内部宽 5、两列工位步长 2、内部高 5*seatRows+1）下全部家具目标格互不冲突，且工位桌与显示器不被角色帧遮挡。
+  - 开放工位区与视口：开放工位区只为每个 openAreaSeat(i) 在正下方一格（seat.x, seat.y+1）画工位桌、桌右侧一格（seat.x+1, seat.y+1）画显示器，两格都须落在 openArea 内且未被占用，否则整对跳过；不画房间专属的白板/便签墙/目标条/沙发/绿植；渲染可跳过视口外目标格或交给 blitRect 裁剪，摆放计算不读取视口（scale-visible-region）；绘制严格在小人层之前，颜色只取 atlas 调色板（tokens.pixel 家具色）。
+  - 测试与证据：更新 src/main/scene/draw-floor.render.test.ts 渲染测试（七种家具像素对真实图集/夹具确实画出、在瓦片层上且小人层下、有人坐着的工位桌与显示器不被角色帧遮挡、门格不被覆盖、开放工位区工位桌与显示器、小房间按省略顺序省略、缺家具瓦片不报错、可走性与布局未被修改，it 计数 ≥20）；更新 e2e/pixel-scene-furniture.spec.ts 至少 2 条测试覆盖楼层、房间内部与开放工位区家具可见性（不再依赖让 Bot 离座露桌椅），并在 DSH_FURNITURE_EVIDENCE_AFTER 设置时写入 furniture-floor.png、furniture-room.png、furniture-open-area.png；截图对照原型 testdata/pixel-office/prototype/floor-light.png。
+  - 与 Android 逐项对照：PixelBitmapRenderer.kt 现状画 desk、monitor、whiteboard、plant、sofa 五种（白板左上、绿植右上、沙发左下且内部高≥4、工位桌与显示器在 seat.y-1 同格叠放，开放区同规则）；Electron 按原型把工位桌改到座位正下方 (seat.x, seat.y+1)、显示器改到桌右侧一格 (seat.x+1, seat.y+1)，并新增 sticky-wall（右上）与 goal-bar（门列顶行）、绿植改右下、沙发固定左下、增加省略优先级与缺瓦片容错；差异登记为跨端对齐项，由里程碑 android-pixel-parity 对齐，本变更不改 android/。文档与处置表：docs/pixel-office-design.md 补家具层口径与修订 8，docs/pixel-office-must-disposition.md 登记表追加 pixel-office-scene-furniture 行并注明 Android 差异。
+decisions:
+  furniture-layer-order:
+    decision: 家具层画在瓦片层之后、小人层之前；家具不盖住小人帧与头顶状态图标，同时工位桌在座位正下方、显示器在桌右侧一格而不会被角色帧遮挡；颜色只取 atlas 调色板（tokens.pixel 家具色），不新建资产或依赖。
+    rationale: 家具是纯装饰表现层，位于小人之下满足可辨性（状态以形状加颜色区分）；桌子移到座位正下方与显示器右侧后补齐原型与 tech pixel-prototype-unoccluded-furniture 的「工位桌/显示器不被小人帧遮挡」要求；复用已生成瓦片与既有 blitRect 管线不改场景逻辑与资产红线。
+  furniture-placement-table:
+    decision: 摆放规则集中为 draw-floor.ts 内一张表：房间候选为绿植 (ix+iw-1, iy+ih-1)、沙发 (ix, iy+ih-1)、目标条 (door.x, iy)、便签墙 (ix+iw-1, iy)、每个工位的一对目标格——工位桌 (seat.x, seat.y+1) 与显示器 (seat.x+1, seat.y+1)、白板 (ix, iy)；按绿植→沙发→目标条→便签墙→各工位桌与显示器→白板的保留优先级分配格子；工位桌与显示器作为一对共享一次检查，两格都须在房间内部、都不是门格且未被更高优先级家具占用，否则整对省略（即放不下时按白板→显示器与工位桌→便签墙→目标条→沙发→绿植顺序省略）；门格不在内部候选格内。
+    rationale: '把坐标规则集中一处便于与 Android 逐项对照；固定优先级让极小/异常布局的省略结果确定可测；工位桌/显示器改到座位正下方与右侧既对齐原型 #.dmdm# 排布（桌下一行、显示器右一格）又保证标准房内被坐时完整可见。'
+  furniture-open-area:
+    decision: 开放工位区每个 openAreaSeat(i) 在正下方一格（seat.x, seat.y+1）画工位桌、桌右侧一格（seat.x+1, seat.y+1）画显示器；两格都须落在 openArea 内且未被占用，否则整对跳过；开放区不画房间专属家具。
+    rationale: 与房间工位同一套摆法，对齐原型并避免角色帧遮挡；openArea 无门无内部边界，只套用同一工位桌规则保持简单确定。
+  android-alignment-registry:
+    decision: 以 design 决策中的对照表登记 Electron 与 Android 现状差异（Electron 工位桌在座位正下方、显示器在桌右侧一格、对齐原型；新增便签墙与目标条、绿植改右下、沙发固定左下、增加省略优先级与缺瓦片容错；Android 仍在 seat.y-1 同格叠放），proposal 登记 Android 能力缺口由里程碑 android-pixel-parity 对齐；本变更不改 android/。
+    rationale: android/ 是硬红线且本里程碑不做 Android 对应改动；显式登记差异避免两端画面分叉被忽略，评审时可逐项追踪。
+  scene-logic-untouched:
+    decision: 不改 testdata/pixel-office/scene-spec.json、scene-core（buildScene/layout/pathfinding/states）、golden 快照与除 draw-floor.render.test.ts 外的 src/main/scene 文件；家具绘制只读已产出的 FloorLayout 与 Scene。
+    rationale: 里程碑红线要求不改场景规格、场景纯逻辑输出与已冻结 golden；家具是渲染层映射（layout-walkable 明确 furniture 为 decorative），参考实现与快照必须保持逐字段一致。
+  furniture-a11y-no-copy:
+    decision: 家具为纯装饰层，不新增可点对象、热区、DOM 元素或界面文案，不承载信息；状态仍以形状加颜色区分，小人/状态图标绘制在家具之上；中英双语与无障碍扫描照旧通过。
+    rationale: 计划变更明确要求无障碍与中英双语逐变更验收且家具不新增文案；纯位图装饰层天然不改变 DOM/可读名称与 i18n 扫描。
+  no-delta-tech:
+    decision: 不新增或修改 tech 标准（不带 delta tech）：既有 pixel-scene 的 scene-spec-single-source 与 scene-reference-impl-electron、design-tokens 的像素色板唯一来源与 pixel-prototype-unoccluded-furniture 已覆盖本变更；家具摆放规则放规格需求与设计文档并按单测锁定。
+    rationale: 本变更不新增工程标准，只补渲染层家具映射；把易变摆放规则写进 tech 会与规格/设计重复且需额外维护。
+  screenshot-reviewed-desk-placement:
+    decision: 按 roadmap 计划变更 details 的「起始摆放规则（提案可按截图评审调整）」授权，实现评审发现工位正上方桌椅被角色帧遮挡后，将摆放调整为与原型及 tech pixel-prototype-unoccluded-furniture 一致：工位桌在工位格正下方一格 (seat.x, seat.y+1)、显示器在桌右侧一格 (seat.x+1, seat.y+1)，并同步规格需求、场景、设计文档、渲染测试与 e2e 证据；省略优先级不变。
+    rationale: '实现评审探针实测原摆放有人坐着时桌椅 198 像素仅露 35–53（18–27%），原型 floor-sample.json 第 5 行 #.dmdm# 显示桌在座位正下方、显示器在右一格且 unoccludableTiles=[desk,monitor]，原型 origin 也写明行步长 5 要放下图标 1 格、小人帧 3 格与工位桌 1 格；tech pixel-prototype-unoccluded-furniture 是 MUST，roadmap 授权按截图评审调整起始摆放规则。'
+alternatives:
+  - option: 把家具写进 scene-spec 或 Scene 输出（让场景纯逻辑产出家具坐标）
+    reason: 违反里程碑红线：不改场景规格、场景纯逻辑输出与已冻结 golden；家具是纯装饰，属于渲染层画面映射（layout-walkable 已声明 furniture 为 decorative）。
+  - option: 在 PixelShell.tsx 用 DOM/HTML 叠加家具元素
+    reason: 会新增 DOM 元素、可点/可访问树节点与潜在文案，并把家具从位图直写管线拆出；像素场景是 Canvas 位图，家具应与瓦片同层管线。
+  - option: 照搬 Android 现状只画 desk、monitor、whiteboard、plant、sofa 五种
+    reason: 会让已入库的 sticky-wall 与 goal-bar 瓦片继续闲置，不满足七种家具全部画出的计划要求，也未给便签墙与目标条可点对象提供视觉底座。
+  - option: 新增家具瓦片或修改像素定义/图集生成
+    reason: 七种家具瓦片已定义并生成进 assets/pixel/generated；改资产流水线触碰资产红线与校验脚本，不必要。
+risks:
+  - Electron 新摆放规则与 Android 现状（缺便签墙与目标条、绿植位置与沙发条件不同）产生跨端画面差异；已在 design 记录逐项差异并由 android-pixel-parity 对齐，不能在本变更顺手改 android/。
+  - 极小或异常房间内部下目标格可能越界、与其它家具或门格冲突；摆放表必须限制在房间内部并排除门格，配合成布局单测覆盖省略顺序，避免把越界像素画到墙或走廊。
+  - 新增家具像素可能影响既有渲染测试或 e2e 对画布颜色的断言；既有 draw-floor 测试只断言颜色数>4 等正向性质、golden 不含位图绘制，theme 切换像素不变断言因家具确定性绘制仍成立，最终以完整回归复核。
+  - 按单元格循环绘制家具在大楼层可能有额外开销；家具只随房间/开放区数量线性增长且复用现有 blitRect 裁剪，可按目标格与视口相交跳过，不影响缩放与性能约定。
+  - 经截图评审把工位桌移到座位正下方、显示器移到桌右侧后，标准房内有人坐着时工位桌与显示器不再被角色帧遮挡（渲染测试断言全部家具色像素可见）；家具层仍位于小人层之下，首排小人与其他层叠加时可能压住目标条或便签墙的很小边缘（原型同样现状，影响很小），截图对照原型确认。

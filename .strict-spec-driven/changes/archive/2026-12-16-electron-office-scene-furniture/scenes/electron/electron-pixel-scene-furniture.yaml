@@ -1,0 +1,60 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: electron-pixel-scene-furniture
+scene:
+  title: 像素场景家具层：七种装饰家具瓦片按确定性规则绘制
+  area: electron
+  actors:
+    - name: 用户
+      role: 在楼层视图、房间内部与开放工位区查看像素场景与家具
+    - name: 像素渲染层
+      role: 按布局与集中摆放表把七种装饰家具瓦片画在瓦片层之上、小人层之下
+  preconditions:
+    - Electron 像素版完成像素资产加载，atlas 包含 desk、monitor、whiteboard、sticky-wall、goal-bar、sofa、plant 七种家具瓦片
+    - 场景纯逻辑已产出 FloorLayout，包含房间内部、门、工位格、开放工位区与布局格
+operations:
+  ADDED:
+    exception_flows:
+      missing-furniture-tile:
+        trigger: 图集缺少某家具瓦片或其图像无法解析
+        steps:
+          skip-missing:
+            action: 跳过该家具瓦片不报错，其余家具、瓦片与小人照常绘制
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-scene-furniture
+      small-room:
+        trigger: 房间内部空间不足以容纳全部家具或工位格不在内部
+        steps:
+          omit-in-order:
+            action: 按省略顺序省略放不下的家具，所画家具均不越出房间内部且不覆盖门格
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-scene-furniture
+    main_flow:
+      draw-open-area-desks:
+        action: 开放工位区的每个工位格正下方一格画工位桌、桌右侧一格画显示器，工位桌与显示器完整可见不被角色帧遮挡
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-furniture
+      draw-room-furniture:
+        action: 房间内部按规则画白板、便签墙、目标条、沙发、绿植与各工位正下方一格的工位桌和桌右侧一格的显示器（有人坐着仍完整可见、不被角色帧遮挡），目标格不越出房间内部且不覆盖门格
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-furniture
+      draw-actors-over-furniture:
+        action: 在小人层绘制小人与头顶状态图标覆盖于家具之上，状态以形状加颜色区分而仍可辨；工位桌与显示器摆在座位正下方与右侧而不被角色帧遮挡
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-furniture
+          - spec_id: pixel-office
+            requirement_id: pixel-office-a11y-minimal
+      omit-furniture-in-small-room:
+        action: 房间内部放不下全部家具时按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略放不下的家具
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-scene-furniture
+  MODIFIED: {}
+  REMOVED: {}

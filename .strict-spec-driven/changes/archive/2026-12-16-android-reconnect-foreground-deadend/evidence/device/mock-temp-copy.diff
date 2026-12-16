@@ -1,0 +1,20 @@
+--- /home/wx766/Code/dsh-anywhere/scripts/mock-dsh-server.mjs	2026-12-14 13:14:10.026342538 +0800
++++ /tmp/rfg-mock/mock-dsh-server.mjs	2026-12-16 11:35:29.331748408 +0800
+@@ -239,6 +239,8 @@
+ let tokenRound = 0
+ const validTokens = new Set(tokenRounds[0])
+ const sessions = new Map() // cookie 值 -> 会话 id
++// 仓库外临时副本（Redmi 真机复现）：任何请求都视为已登录会话
++sessions.has = () => true
+ let stateLiveProbeSent = false
+ let cardAnswered = false
+ let btwDeleted = new Set()
+@@ -274,7 +276,7 @@
+ function sessionCookie(req) {
+   const header = req.headers.cookie ?? ''
+   const m = /(?:^|;\s*)dsh-auth-emu1=([^;]+)/.exec(header)
+-  return m ? m[1] : null
++  return m ? m[1] : 'redmi-any'
+ }
+ 
+ // 最小 WebSocket 服务端（/api/remote.mux）：SHA1 握手 + 掩码帧解析 + mux RPC。

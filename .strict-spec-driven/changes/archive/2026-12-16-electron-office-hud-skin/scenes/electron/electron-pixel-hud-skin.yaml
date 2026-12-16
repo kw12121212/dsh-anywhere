@@ -1,0 +1,64 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: electron-pixel-hud-skin
+scene:
+  title: 像素办公室外壳像素化：主题跟随、状态灯、图标按钮、九宫格皮肤与面包屑回退
+  area: electron
+  actors:
+    - name: 用户
+      role: 在像素办公室查看 HUD、聊天面板、卡片与状态并切换主题、外观或使用键盘与读屏操作
+    - name: 像素页
+      role: 解析主题与外观、渲染状态灯与图标按钮并应用像素皮肤
+  preconditions:
+    - Electron 像素版启动并进入像素办公室像素页，团队偏好与本地外观可用
+operations:
+  ADDED:
+    exception_flows:
+      high-contrast:
+        trigger: '系统开启高对比度模式（forced-colors: active）'
+        steps:
+          fallback:
+            action: HUD 与面板背景、文字与边框回退系统色，像素边框图像关闭，像素场景保持原配色
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-hud-skin
+              - spec_id: pixel-office
+                requirement_id: pixel-office-palette-fixed
+      invalid-theme:
+        trigger: 团队主题未知、my-* 自定义主题定义缺失或色值非法、accent 非法
+        steps:
+          fallback-deepseek:
+            action: 主题回退内置 deepseek、accent 回退该主题默认色，页面仍按当前明暗正常渲染不报错
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-hud-skin
+    main_flow:
+      apply-theme:
+        action: 像素页把团队偏好 theme 与 accent、本机外观与系统明暗解析为主题色与深浅语义色并写入 CSS 变量，HUD、聊天面板、卡片与对话框跟随而像素场景配色不变
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-hud-skin
+      render-status-lamp:
+        action: 在线时完整状态面板收起，顶栏一角显示带可读名称的像素状态灯；存在版本提示或旧远端提示时以紧凑提示条保留
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-hud-skin
+      icon-buttons:
+        action: 顶栏操作以带 aria-label 与快捷键 title 的像素图标按钮呈现，testid 与快捷键映射不变
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-hud-skin
+      pixel-skin:
+        action: 面板、卡片、对话框与聊天面板套像素九宫格边框与像素滚动条，焦点框可见且不改变盒模型与文字起点
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-hud-skin
+      breadcrumb-fallback:
+        action: 面包屑遇到缺失名称的楼层、房间或 Bot 时显示中英通用名称而不是原始 id
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-hud-skin
+  MODIFIED: {}
+  REMOVED: {}

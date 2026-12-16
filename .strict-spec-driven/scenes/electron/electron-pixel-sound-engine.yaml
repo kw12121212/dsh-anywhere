@@ -1,0 +1,67 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: electron-pixel-sound-engine
+  title: 像素办公室音效引擎：单例 AudioContext、八类事件与提醒映射、设置页静音音量持久化
+area: electron
+status: draft
+actors:
+  - name: 用户
+    role: 触发场景与界面事件、在设置页或顶栏调整静音与音量，并依赖视觉提示理解状态
+  - name: 像素外壳与音效层
+    role: 按登记映射在唯一 AudioContext 上合成 8-bit 音序，持久化本机音效偏好并在隐藏/静音时保持静默
+preconditions:
+  - Electron 像素版页面已加载，团队快照、场景与提醒订阅可用，浏览器 AudioContext 可用或可静默降级
+  - 当前语言为中文或 English，设置页偏好页签与顶栏静音快捷按钮可打开
+main_flow:
+  adjust-sound-prefs:
+    action: 用户在设置页偏好页签看到音效区块的静音复选框与 0–100 步进 10 的音量滑块（双语可读名称、可键盘操作）；改动即时保存到本机 localStorage 并派发 dsh-pixel-sound 事件，顶栏静音快捷按钮状态同步
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-sound-engine
+  play-mapped-events:
+    action: 触发脚步（当前显示楼层小人或 Agent 的格位移，同拍多人合并为一次，两次最小间隔 120ms）、进入房间、界面点击或悬停、任务完成、收到提问或审批、发送失败以及提醒 kind 时，按登记映射播放对应 8-bit 方波音序；五类必需事件与界面点击/悬停音序可区分，全部在同一页面唯一的 AudioContext 上复用输出
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-sound-engine
+  visual-cues-and-controls:
+    action: 每个音效同时保留或伴随视觉提示（提醒横幅、状态图标、按钮状态、未发送/重试与错误横幅），静音与音量控件带经 I18n 的双语可读名称与可见焦点框，English 模式无未本地化中文
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-sound-engine
+      - spec_id: pixel-office
+        requirement_id: pixel-office-a11y-minimal
+  persist-sound-prefs:
+    action: 本机音效偏好持久化在 localStorage 键 dsh.pixel.sound.muted 与 dsh.pixel.sound.volume（静音默认 false、音量默认 70）；重启后设置页与顶栏按钮保持上次的静音与音量，按新音量发声
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-sound-engine
+exception_flows:
+  muted-hidden-or-zero-volume:
+    trigger: 静音已开启、音量为 0 或窗口隐藏（document.visibilityState 为 hidden）
+    steps:
+      suppress-sound:
+        action: 所有事件都不发声且不调用发声宿主，视觉提示照常；恢复可见或解除静音且音量大于 0 后恢复发声
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-sound-engine
+  unmapped-or-inert-target:
+    trigger: 收到未登记的提醒 kind，或点击/悬停落在禁用控件与非交互区域
+    steps:
+      stay-silent:
+        action: 不发声也不报错，界面与提醒视觉提示照常
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-sound-engine
+  send-failure:
+    trigger: 用户发送消息时 send 或 steer 返回失败，或失败消息手动重试失败
+    steps:
+      play-send-failure:
+        action: 播放发送失败（error）音效，同时保留未发送/重试入口与失败横幅、绝不自动重发；离线入队成功不播失败音
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-sound-engine
+          - spec_id: pixel-office
+            requirement_id: pixel-office-send-failure

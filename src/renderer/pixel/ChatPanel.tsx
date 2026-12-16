@@ -94,6 +94,11 @@ export interface ChatPanelProps {
   imageLimits?: ImageLimits | null
   busy?: boolean
   online?: boolean
+  /**
+   * 发送失败通知（electron-office-sound-engine，规格 send-failure-sound）：send / steer 被拒或没有通道时回调（重试走同一路径），
+   * 外壳据此播放发送失败音；离线入队成功与正常发送不回调，既有失败横幅、未发送 / 重试与离线队列行为不变。
+   */
+  onSendFailure?: () => void
   /** 随主进程 feed 推送的 team 更新递增，驱动打开的 ChatPanel 实时刷新。 */
   feedTick?: number
   sideSessions?: readonly SideChatSession[]
@@ -123,6 +128,7 @@ export function ChatPanel({
   imageLimits = null,
   busy = false,
   online = true,
+  onSendFailure,
   feedTick = 0,
   sideSessions = [],
   views = [],
@@ -373,6 +379,7 @@ export function ChatPanel({
     const call = window.dshPixel?.call
     if (!call) {
       setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, 'offline') : e)))
+      onSendFailure?.()
       return
     }
     if (busy) {
@@ -383,6 +390,7 @@ export function ChatPanel({
       } else {
         setErrorBanner(errorForReason(res.reason))
         setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, res.reason ?? 'error') : e)))
+        onSendFailure?.()
       }
       return
     }
@@ -406,6 +414,7 @@ export function ChatPanel({
     } else {
       // 失败原因只存结构化 reason（与 steer 分支一致），不存主进程的固定哨兵文本
       setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, res.reason) : e)))
+      onSendFailure?.()
     }
   }
 

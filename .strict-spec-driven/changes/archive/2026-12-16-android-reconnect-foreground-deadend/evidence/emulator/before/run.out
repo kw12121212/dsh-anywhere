@@ -1,0 +1,36 @@
+（以下为 run.sh before 的终端原样输出；tee 先于目录创建打开失败，故由终端输出原样保存）
+11:56:22.739 [before] screen_off_timeout=2147483647 version=versionName=1.20.0
+11:56:23.139 初始：(无胶囊=在线)
+saved 01-online.png
+11:56:25.797 keyevent 26 关屏
+11:56:27.801 mWakefulness=Asleep |  | lifecycle: mResumed=false mStopped=true mFinished=false
+11:56:28.175 fwd down
+11:56:36.907 唤醒+keyevent 82 解锁
+11:56:37.911 mWakefulness=Awake | mResumedActivity: ActivityRecord{3266629 u0 work.keepwriting.dshanywhere/.MainActivity t229}
+11:56:40.460 583 147   desc:连接状态：正在连接。点按重试，长按查看连接详情
+11:56:44.267 583 147   desc:连接状态：正在连接。点按重试，长按查看连接详情
+11:56:48.204 583 147   desc:连接状态：正在连接。点按重试，长按查看连接详情
+11:56:51.995 583 147   desc:连接状态：正在连接。点按重试，长按查看连接详情
+11:56:55.765 739 147   desc:连接状态：离线。点按重试，长按查看连接详情
+saved 02-offline-after-unlock.png
+11:56:56.515 fwd up pid=398197
+11:56:56.522 恢复可达，fwd conn 基数=21
+11:57:02.935 +6.4s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:57:09.373 +12.8s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:57:15.769 +19.2s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:57:22.181 +25.7s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:57:28.556 +32.0s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:57:35.033 +38.5s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:57:41.390 +44.9s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:57:47.787 +51.3s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:57:54.149 +57.6s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:58:00.490 +64.0s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:58:06.875 +70.3s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+11:58:13.236 +76.7s 739 147   desc:连接状态：离线。点按重试，长按查看连接详情 conn增量=0
+saved 03-after-wait.png
+11:58:13.510 自动恢复=0
+11:58:13.511 --- DshReconnect ---
+12-16 03:56:51.911 I/DshReconnect( 3160): event=step result=DeferredInBackground delayMs=0 rebuilt=false foreground=true
+11:58:19.830 点状态胶囊
+11:58:23.195 (无胶囊=在线) conn增量=6
+12-16 03:56:51.911 I/DshReconnect( 3160): event=step result=DeferredInBackground delayMs=0 rebuilt=false foreground=true

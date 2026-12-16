@@ -350,3 +350,115 @@ requirements:
         - GIVEN: 仓库包含入库字体与 OFL-1.1 许可证资产并完成构建
         - WHEN: 运行单测、构建与 Linux 打包
         - THEN: 字体文件存在且 sha256 与 assets/pixel/fonts.json 登记一致，OFL.txt 与上游许可文本存在并出现在 out/renderer/pixel/fonts 与安装包内
+  pixel-office-hud-skin:
+    strength: MUST
+    statement: 像素办公室的 HUD、聊天面板、卡片、对话框、表单与列表跟随团队偏好的主题（内置主题与 my-* 自定义主题）、强调色以及本机外观的明暗，像素场景配色固定不变；系统高对比度下 HUD 与面板回退系统色；连接状态在线时收成顶栏一角的像素状态灯，未配置、连接中、重连中、会话失效、请求被拒时才展开说明与操作，并保留版本提示与 dsh-url 重新认证说明；顶栏操作为像素图标按钮，保留可读名称与快捷键提示且快捷键映射不变；面板、卡片与对话框套像素九宫格边框与像素滚动条；面包屑缺失名称时显示通用名称而不是原始 id；HUD 与面板语义色在其适用表面（背景、卡片与语义容器）上对比度不低于 4.5 比 1，链接浅色前景不直接裸放于气泡底板，English 模式可见文案无未本地化中文，所有文字仍是 DOM 文本且可读名称不受影响。
+    scenarios:
+      theme-accent-appearance-follow:
+        - GIVEN: 像素办公室在线并显示 HUD、聊天面板与卡片，团队偏好与本地外观已保存
+        - WHEN: 团队偏好 theme 或 accent 更新，或本机外观在 system、light、dark 间切换
+        - THEN: HUD、聊天面板、卡片与对话框的背景、文字、边框与强调色随主题、强调色与明暗更新，accent 上文字使用对比度不低于 4.5 的 accentInk，像素场景 Canvas 的像素配色不变
+      high-contrast-fallback:
+        - GIVEN: 系统开启高对比度模式
+        - WHEN: 用户打开像素办公室
+        - THEN: HUD 与面板背景与文字回退为系统 Canvas 与 CanvasText、像素边框图像关闭以保证可读，像素场景保持原配色
+      online-status-lamp:
+        - GIVEN: 像素办公室在线且可能带版本提示或旧远端提示
+        - WHEN: 页面显示在线总览或聊天
+        - THEN: '完整连接状态面板不显示，顶栏一角显示像素状态灯（形状符号加可读名称 连接状态: 在线，保留 data-testid connection-status 与 data-status online），版本提示与旧远端提示以紧凑提示条保留'
+      offline-status-expanded:
+        - GIVEN: 像素办公室处于未配置、连接中、重连中、会话失效或请求被拒状态
+        - WHEN: 页面显示该状态
+        - THEN: 展开完整状态说明与操作按钮：未配置提示打开设置；会话失效显示会话失效、运行 dsh-url 的说明与打开设置入口且不含 token；请求被拒提供重试与打开设置；连接中与重连中显示对应说明与重试入口
+      icon-buttons-shortcuts:
+        - GIVEN: 像素办公室 HUD 顶栏显示操作按钮
+        - WHEN: 用户用鼠标、键盘或读屏操作顶栏
+        - THEN: 每个操作是像素图标按钮（内联像素 SVG 对读屏隐藏），带可读名称 aria-label、快捷键提示 title 与原有 data-testid；需要你入口含待处理数量，静音保留 aria-pressed；全部快捷键与映射表不变
+      pixel-frame-and-scrollbar:
+        - GIVEN: 像素页显示面板、卡片、对话框或聊天面板，或有可滚动列表
+        - WHEN: 页面渲染并应用主题
+        - THEN: 这些容器套用主题色的像素九宫格边框覆盖层且不改变盒模型与文字起点，滚动条为方形像素皮肤，键盘焦点框在像素边框下可见；像素字体四档清晰的既有结果不变
+      breadcrumb-generic-fallback:
+        - GIVEN: 导航到缺少名称或名称为空串的楼层、房间或 Bot
+        - WHEN: 面包屑渲染当前路径
+        - THEN: 缺失名称为显示通用名称（楼层、房间或 Bot 的双语通用名），不显示 session- 或 group 之类的原始 id
+      hud-a11y-l10n:
+        - GIVEN: 像素办公室在中文与 English 两种语言下显示 HUD、面板与卡片
+        - WHEN: 用户用键盘与读屏浏览或运行未本地化中文扫描
+        - THEN: 所有文字仍是 DOM 文本，仅图标按钮与状态都有经 I18n 的双语可读名称，English 模式可见文案无未本地化中文且拉丁字形完整，代表性 HUD 与面板语义色在其适用表面上对比度不低于 4.5 比 1
+  pixel-office-scene-furniture:
+    strength: MUST
+    statement: 像素办公室在楼层与房间内部的像素场景中把已入库的七种装饰家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）画在瓦片层之上、小人层之下：每个工位格正下方一格画工位桌、桌右侧一格画显示器（开放工位区同规则），工位桌与显示器不被角色帧遮挡；房间内部左上画白板、右上画便签墙、右下画绿植、下方画沙发、目标条靠门侧；房间内部放不下的家具按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略；家具不遮挡门格、不改变工位格、访客位、可走性与场景逻辑输出及 golden，颜色只取 tokens.pixel 家具色；家具不承载信息、不新增可点元素与界面文案，不降低小人与状态图标的可辨性，English 模式无未本地化中文。
+    scenarios:
+      furniture-drawn-in-room-and-open-area:
+        - GIVEN: 楼层有带成员的房间，或有开放工位区的楼层
+        - WHEN: 像素办公室渲染楼层视图或房间内部
+        - THEN: 房间内部可见白板、便签墙、绿植、沙发、目标条与各工位正下方一格的工位桌和桌右侧一格的显示器，开放工位区可见各开放工位正下方一格的工位桌和桌右侧一格的显示器；有人坐着的工位，工位桌与显示器仍完整可见、不被角色帧遮挡；七种家具瓦片像素来自 tokens.pixel 家具色
+      furniture-decoration-layer:
+        - GIVEN: 场景里家具、小人与头顶状态图标位于同一画面
+        - WHEN: 场景绘制完成
+        - THEN: 家具画在瓦片层之上、小人层之下，不覆盖门格，不改变工位格、访客位与可走性；小人与状态图标仍清晰可辨（状态以形状加颜色区分），工位桌与显示器不被角色帧遮挡
+      small-room-omission-order:
+        - GIVEN: 房间内部放不下全部家具
+        - WHEN: 渲染该房间
+        - THEN: 放不下的家具按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略，其余家具保持规则位置且不越出房间内部、不覆盖门格
+      layout-and-golden-unchanged:
+        - GIVEN: 运行场景逻辑与 golden 测试
+        - WHEN: 比较绘制家具前后的场景输出与冻结快照
+        - THEN: 场景规格、buildScene 输出、可走性、工位格、访客位及 golden/expected 快照不变，golden 测试与既有场景单测保持通过
+      furniture-i18n-and-a11y:
+        - GIVEN: 像素办公室在中文与 English 两种语言下显示楼层、房间与开放工位区场景
+        - WHEN: 用户浏览场景并运行未本地化中文扫描
+        - THEN: 家具不新增可点元素与界面文案，English 模式无未本地化中文，既有可读名称、状态形状与无障碍行为不变
+  pixel-office-scene-hit-targets:
+    strength: MUST
+    statement: 像素办公室在楼层视图与房间内部的像素场景上叠一层随镜头与场景实时对齐的透明 DOM 热区：楼层视图每个房间一个热区，点击或键盘激活进入该房间内部；房间内部每个小人一个热区（限定在小人身体列宽内，不遮挡白板、目标条、便签墙的热区），打开该 Bot 聊天并在其有待处理项时打开对应卡片；白板、便签墙、目标条、成员名牌各一个热区，分别打开与既有侧栏按钮相同的看板、待办、目标面板与既有成员页签（展示成员名与各自状态）；热区是 native button，可 Tab 聚焦、带经 I18n 的双语可读名称与可见焦点框，Tab 顺序按楼层、房间、小人的空间顺序稳定；悬停房间或小人时在位图缓冲画高亮框、光标切为像素指针；拖动小人或场景超过阈值不触发热区导航且不改变小人位置，镜头平移与缩放照常可用；既有总览房间列表、房间内成员列表与侧栏按钮保留，keyboard-scene-traversal-exemption 豁免范围不扩大，English 模式无未本地化中文。
+    scenarios:
+      floor-room-hotspots:
+        - GIVEN: 用户在楼层视图查看像素场景
+        - WHEN: 用户点击或用键盘激活某个房间热区
+        - THEN: 进入该房间内部，随后可经面包屑返回楼层；总览房间列表仍保留且可键盘遍历
+      room-actor-and-object-hotspots:
+        - GIVEN: 用户在房间内部，场景里显示小人、白板、便签墙、目标条与成员名牌
+        - WHEN: 用户点击或用键盘激活小人热区，或分别激活四类对象热区
+        - THEN: 点小人先关闭房间对象面板再打开该 Bot 聊天、有待处理项时打开并聚焦对应卡片（不误开其他 Bot 的卡片）；点白板、便签墙、目标条分别打开与现有按钮相同的看板/待办/目标面板，点成员名牌打开既有房间对象面板的成员页签（显示成员名与状态）；既有侧栏按钮与成员列表仍在
+      hover-highlight-and-pixel-cursor:
+        - GIVEN: 楼层视图或房间内部的像素场景显示热区
+        - WHEN: 鼠标悬停在房间或小人热区上随后移开
+        - THEN: 悬停时位图缓冲给对应房间或小人画出高亮框且光标为像素指针，移开后高亮消失；场景数据与镜头取景不变
+      keyboard-a11y-i18n-tab-order:
+        - GIVEN: 像素办公室在中文与 English 两种语言下显示带热区的楼层与房间场景
+        - WHEN: 用户只用键盘 Tab 与 Enter 浏览和激活热区
+        - THEN: 每个热区可 Tab 聚焦、有经 I18n 的双语可读名称与可见焦点框，Tab 顺序按楼层、房间、小人的空间顺序稳定，English 模式无未本地化中文，不新增豁免
+      drag-no-manual-move:
+        - GIVEN: 楼层视图或房间内部存在可拖拽的画布与小人热区
+        - WHEN: 用户从画布或小人热区起手拖拽超过阈值、用滚轮或 Ctrl/Meta+滚轮平移缩放场景
+        - THEN: 不触发热区点击导航，小人位置与场景快照不变（no-manual-move），镜头平移与缩放照常生效
+  pixel-office-sound-engine:
+    strength: MUST
+    statement: 像素办公室为脚步、进入房间、任务完成、收到提问或审批、发送失败提供音效，并为界面点击与悬停提供音效；事件与提醒 kind 到音效的映射固定如下——脚步→step、进入房间→enter、界面点击→click、界面悬停→hover、发送失败→error；提醒 kind：消息到达（message/group）→notice、待你决定（question/view/approval/secret/connector/handoff/learning/mail/computer/goal/paused）→approval、完成（done）→done、异常（blocked/alert）→error，未登记的 kind 不发声；设置页偏好页签提供静音开关与音量调节（0–100，默认 70）并持久化，静音是本机全局设置不按主机隔离，顶栏保留静音快捷按钮且与设置页同步；静音、音量为 0 或窗口隐藏时所有事件都不发声。同一页面生命周期内只创建一个 AudioContext 并复用；音效全部由代码合成 8-bit，不存任何音频文件。
+    scenarios:
+      mute-toggle:
+        - GIVEN: 用户经设置页偏好页签或顶栏静音快捷按钮打开像素办公室静音
+        - WHEN: 发生上述任一事件或界面点击/悬停
+        - THEN: 没有声音且发声宿主不被调用，顶栏按钮与设置页静音状态同步（aria-pressed 与可读名称随语言切换）
+      send-failure-sound:
+        - GIVEN: 像素办公室静音未开启、音量为正且窗口可见
+        - WHEN: 一条消息发送失败（send 或 steer 返回失败，或失败消息重试失败）
+        - THEN: 播放发送失败音效，同时保留既有失败横幅、未发送与重试入口等视觉提示；离线入队成功不播失败音
+      event-mapping-table:
+        - GIVEN: 像素办公室未静音、音量大于 0 且窗口可见
+        - WHEN: 分别触发脚步、进入房间、界面点击、界面悬停、任务完成、收到提问或审批、发送失败与各 kind 的提醒
+        - THEN: 每次播放与前方 statement 映射表一致的确定性音序（五类必需事件与界面点击/悬停可区分），未登记的提醒 kind 与落在非交互区域或禁用控件的界面操作不发声
+      settings-sound-persistence:
+        - GIVEN: 用户在设置页偏好页签调整静音开关或音量
+        - WHEN: 关闭并重启应用后再次打开设置页
+        - THEN: 静音与音量保持上次选择，顶栏静音按钮状态一致，未静音时按新音量发声；静音为全局本机设置不随主机切换复位
+      hidden-silent:
+        - GIVEN: 像素办公室未静音且音量大于 0
+        - WHEN: 窗口隐藏（document.visibilityState 为 hidden）期间触发任一事件
+        - THEN: 不发声且不调用发声宿主；恢复可见后恢复发声
+      visual-cue-and-i18n:
+        - GIVEN: 像素办公室在中文与 English 两种语言下
+        - WHEN: 触发任一音效或使用静音与音量控件
+        - THEN: 每个音效同时有视觉提示（提醒横幅、状态图标或按钮状态）使声音不是唯一线索；静音与音量控件可用键盘操作、带经 I18n 的双语可读名称与可见焦点框，English 模式无未本地化中文

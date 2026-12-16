@@ -51,4 +51,90 @@ describe('像素页入口', () => {
     expect(typeof module.App).toBe('function')
     expect(document.body.innerHTML).toBe('')
   })
+
+  it('在线快照：不再渲染完整状态面板，外壳顶栏出现状态灯（data-status=online）与版本提示条，仍能点顶栏按钮；推送非在线后完整面板回到外壳上方（electron-office-hud-skin）', async () => {
+    document.body.innerHTML = '<div id="pixel-root"></div>'
+    // 像素资产与场景换成桩（与 PixelShell.test 同款）：本用例只验入口的在线/非在线分支，不验真实绘制
+    const scene = {
+      tick: 0,
+      model: { floors: [], rooms: [], botFacts: [], agents: [], openMembers: [], openFloorId: 'open-floor', homeOf: new Map(), roomById: new Map(), membership: new Map(), sessions: new Map(), factOf: new Map() },
+      layoutRules: {},
+      layouts: new Map(),
+      bots: [],
+      agents: [],
+      appearanceOf: () => ({ hair: 'a', skin: 'light', body: 'narrow', outfit: 'default', prop: null }),
+      agentAppearanceOf: () => ({ hair: 'a', skin: 'light', body: 'narrow', outfit: 'default', prop: null })
+    }
+    const frame = (anim: string, index: number): Record<string, unknown> => ({ id: `${anim}-down-${index}`, anim, dir: 'down', index, layout: 'down', flip: false, showProp: false, bob: 0, resolvedDir: 'down' })
+    const atlas = {
+      derivation: { stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' } },
+      frames: [frame('idle', 0), frame('idle', 1), frame('work', 0), frame('work', 1), frame('work', 2), frame('work', 3), frame('raise', 0), frame('raise', 1), frame('walk', 0), frame('walk', 1), frame('error', 0), frame('done', 0)]
+    }
+    const mocked = ['./canvas-painter', './sound', './draw-floor', '../../main/scene/scene', '../../main/scene/atlas', '../../main/scene/spec']
+    vi.doMock('../../main/scene/scene', () => ({ buildScene: () => scene }))
+    vi.doMock('./canvas-painter', () => ({ createSurface: () => ({ ctx: {}, canvas: {} }), paint: vi.fn() }))
+    vi.doMock('./sound', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('./sound')>()
+      return { ...actual, browserSoundHost: () => ({ isHidden: () => false, playNotes: vi.fn() }) }
+    })
+    vi.doMock('./draw-floor', async (importOriginal) => {
+      const actual = await importOriginal<typeof import('./draw-floor')>()
+      return { ...actual, drawFloor: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }
+    })
+    vi.doMock('../../main/scene/atlas', () => ({ parseAtlas: () => atlas }))
+    vi.doMock('../../main/scene/spec', () => ({ parseSceneSpec: () => ({ int: () => 4 }) }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) =>
+        url.endsWith('frames.json')
+          ? { json: async () => ({}) }
+          : url.endsWith('scene-spec.json')
+            ? { text: async () => '' }
+            : { arrayBuffer: async () => new ArrayBuffer(0) }
+      )
+    )
+    // 快照监听器：收集全部订阅者，推送时逐个通知（与主进程向订阅者推送一致，不依赖注册顺序）
+    const listeners: Array<(s: ConnectionSnapshot) => void> = []
+    const live: ConnectionSnapshot = {
+      ...online,
+      status: 'online',
+      versionHint: { dsBot: '0.4.3', dsh: '0.2.2-rc.3' },
+      counts: { bots: 2, rooms: 1, sections: 1, agents: 0 }
+    }
+    const api = {
+      call: vi.fn(),
+      getSnapshot: vi.fn(() => Promise.resolve(live)),
+      onSnapshot: vi.fn((listener: (s: ConnectionSnapshot) => void) => {
+        listeners.push(listener)
+      }),
+      retry: vi.fn(() => Promise.resolve()),
+      openSettings: vi.fn(() => Promise.resolve()),
+      onTeam: vi.fn(() => ({ close: vi.fn() })),
+      onNotices: vi.fn(() => ({ close: vi.fn() }))
+    }
+    Object.assign(window, { dshPixel: api })
+    try {
+      Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
+      await import('./main')
+      await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('online'))
+      // 在线：完整状态面板不显示（无面板根节点、无「DSH Office 连接状态」标题、无计数），状态灯与版本提示条在外壳顶栏
+      expect(document.querySelector('.pixel-status')).toBeNull()
+      expect(document.body.textContent).not.toContain('DSH Office 连接状态')
+      expect([...document.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['整栋楼'])
+      expect(document.querySelector('[data-testid="team-counts"]')).toBeNull()
+      expect(document.querySelector('[data-testid="connection-status"]')?.getAttribute('role')).toBe('status')
+      expect(document.querySelector('[data-testid="version-hint"]')?.textContent).toContain('0.4.3')
+      // 顶栏按钮仍可点
+      ;(document.querySelector('[data-testid="open-search"]') as HTMLButtonElement | null)?.click()
+      await vi.waitFor(() => expect(document.querySelector('[data-testid="search-input"]')).not.toBeNull())
+      // 推送非在线：完整面板回到外壳上方，状态钩子随之切换
+      expect(listeners.length).toBeGreaterThan(0)
+      for (const listener of [...listeners]) listener({ ...live, status: 'reconnecting', versionHint: null })
+      await vi.waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('reconnecting'))
+      expect(document.querySelector('.pixel-status h1')?.textContent).toContain('DSH Office')
+    } finally {
+      vi.unstubAllGlobals()
+      for (const path of mocked) vi.doUnmock(path)
+    }
+  })
 })

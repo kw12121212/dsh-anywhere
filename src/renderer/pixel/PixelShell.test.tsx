@@ -31,19 +31,20 @@ vi.mock('./draw-floor', async (importOriginal) => {
   return { ...actual, drawFloor: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }
 })
 
-// 音效宿主换成可观测的假宿主（happy-dom 没有 AudioContext）：记录每次实际发声的音序。
-const soundLog = vi.hoisted(() => ({ notes: [] as unknown[] }))
+// 音效宿主换成可观测的假宿主（happy-dom 没有 AudioContext）：记录每次实际发声的音序；hidden 可切到「窗口隐藏」。
+const soundLog = vi.hoisted(() => ({ notes: [] as unknown[], hidden: false }))
 vi.mock('./sound', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./sound')>()
   return {
     ...actual,
-    browserSoundHost: () => ({ isHidden: () => false, playNotes: (notes: unknown) => void soundLog.notes.push(notes) })
+    browserSoundHost: () => ({ isHidden: () => soundLog.hidden, playNotes: (notes: unknown) => void soundLog.notes.push(notes) })
   }
 })
 
 import './i18n' // 文案表加载时注入双语名称
 import { paint } from './canvas-painter'
 import { drawFloor, type DrawFloorInput, type Viewport } from './draw-floor'
+import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
 import { Shell } from './PixelShell'
 
@@ -95,6 +96,14 @@ afterEach(() => {
   for (const host of hosts) render(null, host)
   hosts.length = 0
   sceneStub.impl = null
+  // 音效静音与音量存在本机 localStorage：点过顶栏静音按钮的用例不能把静音态带给后面的挂载
+  try {
+    localStorage.removeItem('dsh.pixel.sound.muted')
+    localStorage.removeItem('dsh.pixel.sound.volume')
+  } catch {
+    // 没有 localStorage 的环境按默认值启动
+  }
+  soundLog.hidden = false
   document.body.innerHTML = ''
 })
 
@@ -218,13 +227,118 @@ describe('Shell > 提醒横幅与 English', () => {
     await flush()
     // 夹具的群名与分组名是中文数据（服务端给的），不属于界面文案：只断言顶栏、标题与楼层标题里的界面文案
     const openFloor = [...host.querySelectorAll('.pixel-overview__floor')].find((f) => f.querySelector('h2')?.textContent === '研发')?.nextElementSibling
-    const chrome = [host.querySelector('.pixel-shell__bar')?.textContent, host.querySelector('.pixel-overview h1')?.textContent].join('\n')
+    // 顶栏操作按钮已改为像素图标按钮：可读名称在各按钮的 aria-label 上，连同顶栏文本一起锁定
+    const bar = host.querySelector('.pixel-shell__bar')
+    const barLabels = [...(bar?.querySelectorAll('button[aria-label]') ?? [])].map((b) => b.getAttribute('aria-label') ?? '')
+    const chrome = [bar?.textContent, ...barLabels, host.querySelector('.pixel-overview h1')?.textContent].join('\n')
     expect(chrome).not.toMatch(/[\u4e00-\u9fff]/)
     expect(chrome).toContain('Needs you')
+    expect(barLabels).toContain('Search')
+    expect(barLabels).toContain('Settings')
     // 开放工位区恒存在，且在 English 模式下用英文名
     const floors = [...host.querySelectorAll('.pixel-overview__floor h2')].map((h) => h.textContent)
     expect(floors).toContain('Open desks')
     void openFloor
+  })
+
+  it('顶栏操作按钮是像素图标按钮：各有双语 aria-label 与快捷键 title，图标 svg 对读屏隐藏、按钮无可读文字', async () => {
+    const host = mount()
+    await flush()
+    // title 保留原快捷键提示：Linux 平台 shortcutFor 给出小写组合键，搜索与需要你用文案表原文（含 K 与 1）
+    const expectations: Array<[string, string, string]> = [
+      ['sound-mute-btn', '静音', ''],
+      ['open-manage-bots', 'Bot 与群', 'shift+b'],
+      ['open-manage-agents', 'Agent 管理', 'shift+a'],
+      ['open-manage-memory', '记忆管理', 'shift+m'],
+      ['open-settings', '系统设置', 'shift+s'],
+      ['open-offline', '离线与缓存', '离线与缓存'],
+      ['open-search', '搜索', 'K'],
+      ['open-needsyou', '需要你（2）', '1']
+    ]
+    for (const [testid, label, titlePart] of expectations) {
+      const button = host.querySelector(`[data-testid="${testid}"]`) as HTMLButtonElement
+      expect(button, testid).not.toBeNull()
+      expect(button.classList.contains('pixel-icon-btn'), testid).toBe(true)
+      expect(button.getAttribute('aria-label'), testid).toBe(label)
+      if (titlePart !== '') expect(button.getAttribute('title'), testid).toContain(titlePart)
+      const svg = button.querySelector('svg')
+      expect(svg?.getAttribute('aria-hidden'), testid).toBe('true')
+      expect(svg?.getAttribute('shape-rendering'), testid).toBe('crispEdges')
+    }
+    // 图标按钮的可见文字全部消失，只剩「需要你」的数量角标（对读屏隐藏）
+    expect((host.querySelector('[data-testid="open-search"]') as HTMLElement).textContent?.trim()).toBe('')
+    const badge = host.querySelector('[data-testid="open-needsyou"] .pixel-icon-btn__badge')
+    expect(badge?.getAttribute('aria-hidden')).toBe('true')
+    expect(badge?.textContent).toBe('2')
+    // 浏览器按钮只在团队数据声明 browser 字段时出现
+    expect(host.querySelector('[data-testid="open-manage-browser"]')).toBeNull()
+    // 静音：图标不变，aria-pressed 与 aria-label 切换
+    const muted = host.querySelector('[data-testid="sound-mute-btn"]') as HTMLButtonElement
+    expect(muted.getAttribute('aria-pressed')).toBe('false')
+    muted.click()
+    await flush()
+    expect(muted.getAttribute('aria-pressed')).toBe('true')
+    expect(muted.getAttribute('aria-label')).toBe('取消静音')
+  })
+
+  it('传入在线快照时顶栏渲染状态灯与紧凑提示条；不传快照（既有挂法）时不渲染', async () => {
+    const snapshot = {
+      status: 'online',
+      capabilityMode: 'legacy',
+      versionHint: { dsBot: '0.4.3', dsh: '0.2.2' },
+      counts: { bots: 2, rooms: 2, sections: 2, agents: 0 },
+      revision: 1,
+      lastEventAt: null
+    } as never
+    const host = mount({ snapshot })
+    await flush()
+    const lamp = host.querySelector('.pixel-shell__bar [data-testid="connection-status"]')
+    expect(lamp?.getAttribute('data-status')).toBe('online')
+    expect(lamp?.getAttribute('role')).toBe('status')
+    expect(lamp?.getAttribute('aria-label')).toBe('连接状态: 在线')
+    expect(host.querySelector('[data-testid="version-hint"]')?.textContent).toContain('0.4.3')
+    expect(host.querySelector('[data-testid="legacy-hint"]')).not.toBeNull()
+    // 在线时完整状态面板的标题与计数不进入外壳
+    expect(host.querySelector('.pixel-status')).toBeNull()
+    expect(host.querySelector('[data-testid="team-counts"]')).toBeNull()
+
+    const bare = mount()
+    await flush()
+    expect(bare.querySelector('[data-testid="connection-status"]')).toBeNull()
+    expect(bare.querySelector('[data-testid="version-hint"]')).toBeNull()
+  })
+
+  it('面包屑缺名显示通用名称：缺名楼层「楼层」、缺名房间「房间」、缺名 Bot「Bot」，绝不出现原始 id', async () => {
+    const nameless = {
+      ...team,
+      sections: [{ id: 'sec-x', name: '', collapsed: false }],
+      rooms: [{ id: 'room-raw-id', name: '', members: ['session-raw-bot-id'], admin: 'session-raw-bot-id', mode: 'admin', sectionId: 'sec-x' }],
+      bots: [
+        { id: 'bot-alice', name: 'Alice', sectionId: null, sessionId: 's-a', role: '', capabilities: [] },
+        { id: 'session-raw-bot-id', name: '', sectionId: null, sessionId: 's-c', role: '', capabilities: [] }
+      ],
+      work: {},
+      userQuestions: {}
+    }
+    const host = mount({ team: nameless })
+    await flush()
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="crumb-floor"]')?.textContent).toBe('楼层')
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('房间')
+    expect(host.querySelector('[data-testid="chat-placeholder"]')?.getAttribute('aria-label')).toBe('房间 的聊天面板')
+    // 从成员列表进入缺名 Bot 的聊天：面包屑显示通用名称「Bot」
+    ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('Bot')
+    const crumbs = host.querySelector('.pixel-shell__crumbs')?.textContent ?? ''
+    expect(crumbs).not.toMatch(/room-raw-id|session-raw-bot-id|sec-x/)
+    // 有名数据照常显示名称（既有行为不退化）
+    const named = mount()
+    await flush()
+    ;(named.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(named.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('平台组')
   })
 })
 
@@ -930,5 +1044,786 @@ describe('Shell > 镜头', () => {
     await wait(500)
     expect(views().length).toBeGreaterThanOrEqual(2) // 确有重绘
     expect(new Set(views().map((v) => `${v.scale}:${v.scrollX}:${v.scrollY}`))).toEqual(new Set(['1:260:-40'])) // 取景纹丝不动
+  })
+})
+
+// ── 场景可点热区（electron-office-scene-hit-targets t2）──────────────────────────
+// 楼层视图的房间热区、房间内部的小人与四类对象热区：位置按镜头帧换算、可聚焦、带可读名称，动作与既有入口同一套；
+// 悬停把高亮目标传给 drawFloor；从热区起手拖拽只平移镜头，短按才触发点击。stage 尺寸经 getBoundingClientRect 桩给定。
+describe('Shell > 场景可点热区', () => {
+  type Bot = Partial<SceneBot> & { botId: string }
+  // 标准单人房（simple-packing 的 session-room-a）：包围盒 (1,0) 7×8、内部 (2,1) 5×6、门 (4,7)、工位 (3,2)
+  const ROOM = { roomId: 'room-1', x: 1, y: 0, width: 7, height: 8, interior: { x: 2, y: 1, width: 5, height: 6 }, door: { x: 4, y: 7 }, seats: [{ botId: 'bot-alice', x: 3, y: 2 }] }
+  const quietTeam = { ...team, prefs: { motion: 'quiet' } }
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
+  const lastDraw = (): DrawFloorInput => draws()[draws().length - 1] as DrawFloorInput
+  const lastView = (): Viewport => draws()[draws().length - 1]?.view as Viewport
+  const hitButtons = (host: HTMLElement): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="scene-hit-target"]')]
+  const hitOf = (host: HTMLElement, kind: string, id?: string): HTMLButtonElement => {
+    const found = hitButtons(host).find((b) => b.dataset.hitKind === kind && (id === undefined || b.dataset.targetId === id))
+    if (found === undefined) throw new Error(`missing hit ${kind}:${id ?? ''}`)
+    return found
+  }
+  const keys = (host: HTMLElement): string[] => hitButtons(host).map((b) => `${b.dataset.hitKind}:${b.dataset.targetId}`)
+  /** 热区按钮的位置与尺寸（重绘回调写进 style 的 transform 与宽高）。 */
+  const box = (el: HTMLElement): { left: number; top: number; width: number; height: number } => {
+    const m = /^translate\(([-\d.]+)px, ([-\d.]+)px\)$/.exec(el.style.transform)
+    return { left: Number(m?.[1]), top: Number(m?.[2]), width: parseFloat(el.style.width), height: parseFloat(el.style.height) }
+  }
+  function stageSize(width: number, height: number): void {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+  }
+  /** 楼层替身：一间标准单人房；Alice 坐在自己的工位 (3,2)，Bob 站在房间包围盒之外的 (12,2)。 */
+  function useHitScene(floor: { width: number; height: number }): void {
+    const bots: Bot[] = [
+      { botId: 'bot-alice', cell: { x: 3, y: 2 } },
+      { botId: 'bot-bob', cell: { x: 12, y: 2 } }
+    ]
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        layouts: new Map([['sec-a', { floorId: 'sec-a', ...floor, rooms: [ROOM] }]]),
+        bots: bots.map(({ botId, ...rest }) => ({
+          botId,
+          floorId: 'sec-a',
+          cell: { x: 1, y: 1 },
+          facing: 'down',
+          status: 'idle',
+          moving: false,
+          speaking: false,
+          targetCell: null,
+          waitTicks: 0,
+          doneSeen: new Map<string, number>(),
+          homeRoomId: null,
+          currentRoomId: null,
+          memberRoomIds: [],
+          ...rest
+        })),
+        agents: []
+      }) as unknown as Scene
+  }
+  function pointer(el: Element, type: string, clientX: number, clientY: number): void {
+    el.dispatchEvent(new MouseEvent(type, { clientX, clientY, button: 0, bubbles: true, cancelable: true }))
+  }
+  async function openRoomView(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+  }
+  async function floorView(host: HTMLElement): Promise<void> {
+    await openRoomView(host)
+    ;(host.querySelector('[data-testid="crumb-floor"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+  }
+  const level = (host: HTMLElement): string | null => host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level') ?? null
+  const crumbRoom = (host: HTMLElement): string | null | undefined => host.querySelector('[data-testid="crumb-room"]')?.textContent
+  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+  const snapshot = (draw: DrawFloorInput): string => JSON.stringify([...draw.scene.bots, ...draw.scene.agents].map((who) => ['botId' in who ? who.botId : '', who.cell]))
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('楼层视图：每个房间一个可聚焦的原生按钮热区，带可读名称并按镜头定位；点击进入房间内部', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await floorView(host)
+    // 整层 16×9 格 = 256×144 源像素，在 1280×720 下按 5 倍铺满；房间 (1,0) 7×8 格 → (80,0) 560×640
+    const hits = hitButtons(host)
+    expect(hits).toHaveLength(1)
+    const hit = hits[0] as HTMLButtonElement
+    expect(hit.tagName).toBe('BUTTON')
+    expect(hit.getAttribute('type')).toBe('button')
+    expect(hit.dataset.hitKind).toBe('room')
+    expect(hit.dataset.targetId).toBe('room-1')
+    expect(hit.className).toBe('pixel-hit-target')
+    expect(hit.getAttribute('aria-label')).toBe('平台组，1 名成员')
+    expect(box(hit)).toEqual({ left: 80, top: 0, width: 560, height: 640 })
+    // 键盘可聚焦；激活与点击是同一个动作
+    hit.focus()
+    expect(document.activeElement).toBe(hit)
+    hit.click()
+    await flush()
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('平台组')
+    // 缩略总览没有热区
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(hitButtons(host)).toHaveLength(0)
+  })
+
+  it('房间内部：小人热区只占座位列宽（不遮挡白板、目标条、便签墙），打开该 Bot 的聊天；先关掉房间对象面板，再把焦点落到它的首张待处理卡', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    // 两个 Bot 各有一张待处理的工具审批卡
+    const host = mount({ team: { ...quietTeam, work: { ...quietTeam.work, approvals: [...quietTeam.work.approvals, { id: 'ap-2', roomId: 'room-2', botId: 'bot-bob', tool: 'shell' }] } } })
+    await openRoomView(host)
+    // 房间取景 4 倍：身体框 (48,5) 16×38 源像素 → (544,188) 64×152；顶行对象在 y=232
+    expect(keys(host)).toEqual(['bot:bot-alice', 'whiteboard:whiteboard', 'goal-bar:goal-bar', 'sticky-wall:sticky-wall', 'member-nameplate:member-nameplate'])
+    const hit = hitOf(host, 'bot', 'bot-alice')
+    expect(hit.getAttribute('aria-label')).toBe('Alice（Bot）')
+    expect(box(hit)).toEqual({ left: 544, top: 188, width: 64, height: 152 })
+    const body = box(hit)
+    for (const [kind, left] of [['whiteboard', 480], ['goal-bar', 608], ['sticky-wall', 736]] as const) {
+      const other = box(hitOf(host, kind))
+      expect(other, kind).toEqual({ left, top: 232, width: 64, height: 64 })
+      expect(other.left + other.width <= body.left || other.left >= body.left + body.width, `${kind} 与小人热区零水平重叠`).toBe(true)
+    }
+    // 房间包围盒之外的 Bob 没有热区
+    expect(hitButtons(host).some((b) => b.dataset.targetId === 'bot-bob')).toBe(false)
+    // 先打开房间对象面板：此时停靠区与聊天面板没有挂载
+    ;(host.querySelector('[data-testid="open-board"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-objects-panel"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="approval-dock"]')).toBeNull()
+    hit.click()
+    await flush()
+    // 面板已关，停靠区与聊天面板挂载，进了 Alice 的聊天
+    expect(host.querySelector('[data-testid="room-objects-panel"]')).toBeNull()
+    expect(host.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('Alice')
+    // 焦点落在 Alice 的首张待处理卡（工具审批 ap-1），不落在 Bob 的审批卡 ap-2
+    const focused = document.activeElement as HTMLElement
+    expect(focused.dataset.testid).toBe('approval-ap-1')
+    expect(focused.dataset.botId).toBe('bot-alice')
+    const bobs = host.querySelector<HTMLElement>('article.pixel-approval-card[data-bot-id="bot-bob"]')
+    expect(bobs?.dataset.testid).toBe('approval-ap-2')
+    expect(focused).not.toBe(bobs)
+  })
+
+  it('四类对象热区打开与侧栏按钮相同的面板：白板→看板、便签墙→待办、目标条→目标、成员名牌→成员页签；侧栏按钮与成员列表仍在', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    hitOf(host, 'whiteboard').click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
+    hitOf(host, 'sticky-wall').click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-todos-view"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="room-board-view"]')).toBeNull()
+    hitOf(host, 'goal-bar').click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-goal-view"]')).not.toBeNull()
+    hitOf(host, 'member-nameplate').click()
+    await flush()
+    const members = host.querySelector('[data-testid="room-members-view"]')
+    expect(members).not.toBeNull()
+    expect(members?.textContent).toContain('Alice')
+    // 与侧栏按钮同一套状态：面板页签高亮在「成员」；既有侧栏按钮、页签与成员列表都还在
+    expect(host.querySelector('[data-testid="tab-members"]')?.getAttribute('aria-selected')).toBe('true')
+    for (const testid of ['open-board', 'open-todos', 'open-goal', 'tab-board', 'tab-todos', 'tab-goal', 'tab-members']) expect(host.querySelector(`[data-testid="${testid}"]`), testid).not.toBeNull()
+    expect(host.querySelector('.pixel-floor__members')?.textContent).toContain('Alice')
+    ;(host.querySelector('[data-testid="open-board"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
+    // English：四类对象的可读名称是英文
+    render(<Shell lang="en" platform="linux" team={quietTeam} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(hitOf(host, 'whiteboard').getAttribute('aria-label')).toBe('Whiteboard')
+    expect(hitOf(host, 'sticky-wall').getAttribute('aria-label')).toBe('Sticky wall')
+    expect(hitOf(host, 'goal-bar').getAttribute('aria-label')).toBe('Goal bar')
+    expect(hitOf(host, 'member-nameplate').getAttribute('aria-label')).toBe('Member nameplate')
+    for (const hit of hitButtons(host)) expect(hit.getAttribute('aria-label')).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('悬停房间或小人热区时把高亮目标传给 drawFloor，移开后清除；四类对象热区不高亮', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await floorView(host)
+    vi.mocked(drawFloor).mockClear()
+    const room = hitOf(host, 'room')
+    room.dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+    room.dispatchEvent(new MouseEvent('pointerleave'))
+    await wait(60)
+    expect(lastDraw().highlight ?? null).toBeNull()
+    room.click()
+    await flush()
+    await wait(60)
+    vi.mocked(drawFloor).mockClear()
+    const bot = hitOf(host, 'bot', 'bot-alice')
+    bot.dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'bot', id: 'bot-alice' })
+    bot.dispatchEvent(new MouseEvent('pointerleave'))
+    hitOf(host, 'whiteboard').dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight ?? null).toBeNull()
+  })
+
+  it('拖拽与短按：视口外的房间没有热区；从热区起手位移超过阈值才平移镜头、不触发热区点击、不改小人位置，按钮不重建且焦点不丢；短按后 click 照常触发', async () => {
+    useHitScene({ width: 100, height: 40 }) // 1600×640 源像素：X 可平移
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await floorView(host)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -40 })
+    // 房间（源像素 x 16–128）完全在视口（x ≥ 160）左侧之外：没有热区
+    expect(hitButtons(host)).toHaveLength(0)
+    const canvas = canvasOf(host)
+    pointer(canvas, 'pointerdown', 300, 300)
+    pointer(canvas, 'pointermove', 900, 300)
+    pointer(canvas, 'pointerup', 900, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    const hit = hitOf(host, 'room')
+    expect(box(hit)).toEqual({ left: 16, top: 40, width: 112, height: 128 })
+    hit.focus()
+    const before = snapshot(lastDraw())
+    // 从热区起手：5 CSS px 以内的移动既不平移也不算拖拽
+    pointer(hit, 'pointerdown', 600, 300)
+    pointer(hit, 'pointermove', 597, 301)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    // 越过阈值：只平移镜头（内容左移 100）
+    pointer(hit, 'pointermove', 500, 300)
+    pointer(hit, 'pointerup', 500, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(100)
+    expect(level(host)).toBe('floor')
+    expect(snapshot(lastDraw())).toBe(before) // 拖动小人（热区）不改变位置与场景快照
+    // 拖拽之后落到按钮上的 click 被拦下：不导航
+    hit.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+    await flush()
+    expect(level(host)).toBe('floor')
+    // 热区按钮没有被重建、焦点还在；位置跟随镜头并裁到视口左边
+    expect(hitOf(host, 'room')).toBe(hit)
+    expect(document.activeElement).toBe(hit)
+    expect(box(hit)).toEqual({ left: 0, top: 40, width: 28, height: 128 })
+    // 热区上的滚轮与 Ctrl+滚轮同样操作镜头：滚轮向左把内容右移回 120（钳在左边界），房间完整回到视口，热区跟着变宽
+    const hitWheel = (init: { deltaX?: number; deltaY?: number; ctrlKey?: boolean; clientX?: number; clientY?: number }): void => {
+      const event = new WheelEvent('wheel', { deltaX: init.deltaX ?? 0, deltaY: init.deltaY ?? 0, bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'ctrlKey', { value: init.ctrlKey ?? false })
+      Object.defineProperty(event, 'clientX', { value: init.clientX ?? 600 })
+      Object.defineProperty(event, 'clientY', { value: init.clientY ?? 300 })
+      hit.dispatchEvent(event)
+    }
+    hitWheel({ deltaX: -120 })
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    expect(hitOf(host, 'room')).toBe(hit)
+    expect(box(hit)).toEqual({ left: 16, top: 40, width: 112, height: 128 })
+    // 以房间中心为锚点放大一步到 2 倍：锚点下的世界点 (72,64) 不动，相机落到 (36,12)；房间世界 x 16–128、y 0–128
+    // 换算后左上角越出视口，热区裁成 (0,0) 184×232，按钮仍是同一个、焦点还在
+    hitWheel({ deltaY: -100, ctrlKey: true, clientX: 72, clientY: 104 })
+    await wait(60)
+    expect(lastView().scale).toBe(2)
+    expect(hitOf(host, 'room')).toBe(hit)
+    expect(document.activeElement).toBe(hit)
+    expect(box(hit)).toEqual({ left: 0, top: 0, width: 184, height: 232 })
+    // 回到适配倍数后短按（不超过阈值）释放，click 照常触发：进入房间
+    hitWheel({ deltaY: 100, ctrlKey: true })
+    await wait(60)
+    expect(lastView().scale).toBe(1)
+    pointer(hit, 'pointerdown', 600, 300)
+    pointer(hit, 'pointermove', 603, 301)
+    pointer(hit, 'pointerup', 603, 301)
+    hit.click()
+    await flush()
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('平台组')
+  })
+
+  it('聚焦请求只消费一次（迟到的卡不抢焦点）：点没有待处理项的小人热区，请求当场被消费清空；之后它的待处理卡才到达，聊天输入框里的焦点不被拽走', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    // 起初 Alice 没有任何待处理项（去掉她唯一的审批 ap-1）
+    const noWork = { ...quietTeam, work: { ...quietTeam.work, approvals: [] } }
+    const host = mount({ team: noWork })
+    await openRoomView(host)
+    hitOf(host, 'bot', 'bot-alice').click()
+    await flush()
+    expect(crumbRoom(host)).toContain('Alice')
+    // 没有卡：停靠区不渲染，焦点不落到任何卡
+    expect(host.querySelector('[data-testid="approval-dock"]')).toBeNull()
+    const input = host.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+    input.focus()
+    expect(document.activeElement).toBe(input)
+    // 迟到的卡：Alice 的工具审批 ap-1 到达（停靠区随之渲染）；焦点留在用户正在打字的输入框
+    render(<Shell lang="zh" platform="linux" team={quietTeam} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(host.querySelector('[data-testid="approval-ap-1"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="chat-input"]')).toBe(input)
+    expect(document.activeElement).toBe(input)
+  })
+
+  it('聚焦请求只消费一次（停靠区重挂不抢焦点）：点有待处理项的小人热区后焦点落到它的首张卡；焦点移开后停靠区卸载再重新挂载，不再跳回卡片', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    hitOf(host, 'bot', 'bot-alice').click()
+    await flush()
+    expect((document.activeElement as HTMLElement).dataset.testid).toBe('approval-ap-1')
+    const input = host.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+    input.focus()
+    expect(document.activeElement).toBe(input)
+    // 停靠区卸载（回总览）再重新挂载（从总览再进平台组，不经小人热区、不发新请求）：ap-1 仍在，但焦点不再被它抢走
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="approval-dock"]')).toBeNull()
+    const cell = host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement
+    cell.focus()
+    expect(document.activeElement).toBe(cell)
+    cell.click()
+    await flush()
+    expect(host.querySelector('[data-testid="approval-ap-1"]')).not.toBeNull()
+    const focusedCard = [...host.querySelectorAll('article.pixel-approval-card')].find((card) => card === document.activeElement)
+    expect(focusedCard).toBeUndefined()
+  })
+
+  it('悬停加固（热区集合变化）：悬停的房间热区因镜头平移离开视口、或因点击导航进入房间而从热区集合里消失时，悬停被清空，之后的绘制不再带它的高亮框', async () => {
+    useHitScene({ width: 100, height: 40 }) // 1600×640 源像素：X 可平移
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await floorView(host)
+    const canvas = canvasOf(host)
+    // 房间起初在视口左侧之外；向右拖 600 把镜头钳回左边界，房间热区出现
+    pointer(canvas, 'pointerdown', 300, 300)
+    pointer(canvas, 'pointermove', 900, 300)
+    pointer(canvas, 'pointerup', 900, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    vi.mocked(drawFloor).mockClear()
+    hitOf(host, 'room').dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+    // 向左拖 160 把房间推出视口（指针没有离开热区、也没有 pointerleave）：热区消失，悬停随之清空
+    pointer(canvas, 'pointerdown', 600, 300)
+    pointer(canvas, 'pointermove', 440, 300)
+    pointer(canvas, 'pointerup', 440, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(160)
+    expect(hitButtons(host)).toHaveLength(0)
+    expect(lastDraw().highlight ?? null).toBeNull()
+    // 拖回左边让房间回到视口，再次悬停后点击它进房：导航让房间热区从集合里消失，悬停同样被清空
+    pointer(canvas, 'pointerdown', 300, 300)
+    pointer(canvas, 'pointermove', 540, 300)
+    pointer(canvas, 'pointerup', 540, 300)
+    await wait(60)
+    expect(lastView().scrollX).toBe(0)
+    const room = hitOf(host, 'room')
+    room.dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+    // 上一步拖拽后的 click 会被拦下：先在房间热区上短按（位移为 0）再点击
+    pointer(room, 'pointerdown', 72, 104)
+    pointer(room, 'pointerup', 72, 104)
+    room.click()
+    await flush()
+    await wait(60)
+    expect(level(host)).toBe('room')
+    expect(keys(host)).not.toContain('room:room-1')
+    expect(lastDraw().highlight ?? null).toBeNull()
+  })
+
+  it('悬停加固（热区动作）：悬停小人时激活另一个热区也清空悬停——即使该小人的热区仍在集合里，面板打开后的绘制不再残留高亮框', async () => {
+    useHitScene({ width: 16, height: 9 })
+    stageSize(1280, 720)
+    const host = mount({ team: quietTeam })
+    await openRoomView(host)
+    vi.mocked(drawFloor).mockClear()
+    hitOf(host, 'bot', 'bot-alice').dispatchEvent(new MouseEvent('pointerenter'))
+    await wait(60)
+    expect(lastDraw().highlight).toEqual({ kind: 'bot', id: 'bot-alice' })
+    // 指针没有离开小人热区（没有 pointerleave）：激活白板热区打开看板
+    hitOf(host, 'whiteboard').click()
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
+    // 小人热区仍在集合里（不是靠集合变化清掉的），高亮框照样不再画
+    expect(keys(host)).toContain('bot:bot-alice')
+    expect(lastDraw().highlight ?? null).toBeNull()
+  })
+})
+
+// 音效引擎接线（electron-office-sound-engine，规格 pixel-office-sound-engine）：脚步、进入房间、界面点击 / 悬停、发送失败与本机偏好同步
+describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
+  type Pos = { floorId: string; cell: { x: number; y: number } | null }
+  const quietTeam = { ...team, prefs: { motion: 'quiet' } }
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  /** 假宿主实际收到的音序换算成事件名（播放器传的就是 SOUND_PATTERNS 里的同一份音序）。 */
+  const events = (): string[] => soundLog.notes.map((notes) => (Object.entries(SOUND_PATTERNS).find(([, pattern]) => pattern === notes) ?? ['?'])[0])
+  const level = (host: HTMLElement): string | null => host.querySelector('[data-testid="floor-view"]')?.getAttribute('data-level') ?? null
+  const crumbRoom = (host: HTMLElement): string | null | undefined => host.querySelector('[data-testid="crumb-room"]')?.textContent
+  const byId = (host: HTMLElement, testid: string): HTMLElement => {
+    const el = host.querySelector(`[data-testid="${testid}"]`)
+    if (el === null) throw new Error(`missing ${testid}`)
+    return el as HTMLElement
+  }
+  /** 场景替身：小人位置取自 where（键 bot:<id> / agent:<id>），不走动、不推进场景 tick。 */
+  function useStepScene(where: Record<string, Pos>): { bump: () => Promise<void> } {
+    let seq = 0
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        layouts: new Map([['sec-a', { floorId: 'sec-a', width: 16, height: 9, rooms: [] }]]),
+        bots: Object.entries(where)
+          .filter(([key]) => key.startsWith('bot:'))
+          .map(([key, pos]) => ({
+            botId: key.slice(4),
+            floorId: pos.floorId,
+            cell: pos.cell,
+            facing: 'down',
+            status: 'idle',
+            moving: false,
+            speaking: false,
+            targetCell: null,
+            waitTicks: 0,
+            doneSeen: new Map<string, number>(),
+            homeRoomId: null,
+            currentRoomId: null,
+            memberRoomIds: []
+          })),
+        agents: Object.entries(where)
+          .filter(([key]) => key.startsWith('agent:'))
+          .map(([key, pos]) => ({ agentId: key.slice(6), floorId: pos.floorId, cell: pos.cell, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 0 }))
+      }) as unknown as Scene
+    return {
+      // 场景只在输入变化时重建：换一份 team 快照触发一次重建（等价于数据更新或场景 tick 推进后来了一份新场景）
+      bump: async () => {
+        seq += 1
+        render(<Shell lang="zh" platform="linux" team={{ ...quietTeam, revision: team.revision + seq }} online={true} atlas={atlas} spec={spec} />, hosts[0] as HTMLElement)
+        await flush()
+      }
+    }
+  }
+
+  it('脚步：同拍双人位移只播一次 step，间隔不足 120 毫秒的再位移不播、间隔够后恢复；首次快照、总览、非当前楼层、跨层传送与空位都不响', async () => {
+    const where: Record<string, Pos> = {
+      'bot:bot-alice': { floorId: 'sec-a', cell: { x: 3, y: 2 } },
+      'bot:bot-bob': { floorId: 'sec-a', cell: { x: 8, y: 2 } },
+      'bot:bot-carol': { floorId: 'sec-b', cell: { x: 2, y: 2 } }
+    }
+    const { bump } = useStepScene(where)
+    const host = mount({ team: quietTeam })
+    await flush()
+    soundLog.notes.length = 0
+    // 首次快照只记基线；总览期间照常同步快照、不响
+    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 4, y: 2 } }
+    await bump()
+    expect(events()).toEqual([])
+    // 进楼层视图：总览期间累计的位移不会被当成新一步
+    byId(host, 'room-cell').click()
+    await flush()
+    byId(host, 'crumb-floor').click()
+    await flush()
+    expect(level(host)).toBe('floor')
+    expect(events()).not.toContain('step')
+    soundLog.notes.length = 0
+    // 同一拍两个人各走一格：合并为一次脚步
+    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 5, y: 2 } }
+    where['bot:bot-bob'] = { floorId: 'sec-a', cell: { x: 9, y: 2 } }
+    await bump()
+    expect(events()).toEqual(['step'])
+    // 紧接着再走一步（间隔不足 120 毫秒）：不播，也不刷新间隔基线
+    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 6, y: 2 } }
+    await bump()
+    expect(events()).toEqual(['step'])
+    // 别的楼层上的小人在动：不响
+    where['bot:bot-carol'] = { floorId: 'sec-b', cell: { x: 3, y: 2 } }
+    await bump()
+    expect(events()).toEqual(['step'])
+    // 距第一次脚步已超过 120 毫秒：恢复
+    await wait(200)
+    where['bot:bot-alice'] = { floorId: 'sec-a', cell: { x: 7, y: 2 } }
+    await bump()
+    expect(events()).toEqual(['step', 'step'])
+    // 跨层传送、走进空位、从空位出现都不算一步
+    where['bot:bot-alice'] = { floorId: 'sec-b', cell: { x: 1, y: 1 } }
+    await bump()
+    where['bot:bot-bob'] = { floorId: 'sec-a', cell: null }
+    await bump()
+    where['bot:bot-bob'] = { floorId: 'sec-a', cell: { x: 1, y: 1 } }
+    await bump()
+    expect(events()).toEqual(['step', 'step'])
+  })
+
+  it('进入房间：切到新的房间级目标播 enter、随后冒泡播 click；返回楼层 / 总览与在同一目标里重复进入都不响 enter', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    soundLog.notes.length = 0
+    byId(host, 'room-cell').click()
+    await flush()
+    expect(level(host)).toBe('room')
+    expect(events()).toEqual(['enter', 'click'])
+    // 在同一目标里重复进入（搜索命中当前房间再点一次）：不响 enter，只有点击音
+    soundLog.notes.length = 0
+    byId(host, 'open-search').click()
+    await flush()
+    expect(events()).toEqual(['click'])
+    const input = byId(host, 'search-input') as HTMLInputElement
+    input.value = '平台'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    soundLog.notes.length = 0
+    byId(host, 'search-hit').click()
+    await flush()
+    expect(crumbRoom(host)).toContain('平台组')
+    expect(events()).toEqual(['click'])
+    // 换一个房间级目标（成员列表进 Alice 的私聊）：响 enter
+    soundLog.notes.length = 0
+    ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
+    await flush()
+    expect(crumbRoom(host)).toContain('Alice')
+    expect(events()).toEqual(['enter', 'click'])
+    // 返回楼层、回总览：不响 enter
+    soundLog.notes.length = 0
+    byId(host, 'crumb-floor').click()
+    await flush()
+    byId(host, 'crumb-overview').click()
+    await flush()
+    expect(level(host)).toBeNull()
+    expect(events()).toEqual(['click', 'click'])
+  })
+
+  it('界面点击与悬停：点交互控件播 click，禁用控件与非交互区不响；指针进入不同控件播 hover，同一控件内移动或再次进入不重播，移到非交互区后才重播', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const shell = host.querySelector('.pixel-shell') as HTMLElement
+    const crumb = byId(host, 'crumb-overview')
+    const mute = byId(host, 'sound-mute-btn')
+    // 点击：按钮响；根节点与非交互区不响
+    soundLog.notes.length = 0
+    byId(host, 'open-search').click()
+    await flush()
+    expect(events()).toEqual(['click'])
+    soundLog.notes.length = 0
+    shell.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    byId(host, 'overview').dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(events()).toEqual([])
+    // 禁用控件（原生 disabled 与 aria-disabled）不响；同形的可用控件响
+    const disabledBtn = document.createElement('button')
+    disabledBtn.disabled = true
+    disabledBtn.textContent = 'x'
+    const ariaDisabled = document.createElement('div')
+    ariaDisabled.setAttribute('role', 'button')
+    ariaDisabled.setAttribute('aria-disabled', 'true')
+    const roleButton = document.createElement('div')
+    roleButton.setAttribute('role', 'button')
+    shell.append(disabledBtn, ariaDisabled, roleButton)
+    disabledBtn.click()
+    ariaDisabled.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    await flush()
+    expect(events()).toEqual([])
+    roleButton.dispatchEvent(new MouseEvent('click', { bubbles: true }))
+    expect(events()).toEqual(['click'])
+    // 悬停：进入面包屑按钮响一次；它的子树与再次进入不重播
+    soundLog.notes.length = 0
+    crumb.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover'])
+    crumb.firstElementChild?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    crumb.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover'])
+    // 换一个控件响；在它的图标子元素上移动不重播
+    mute.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover', 'hover'])
+    mute.firstElementChild?.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover', 'hover'])
+    // 移到非交互区清空记录：之后回到同一控件才算新的一次进入
+    byId(host, 'overview').dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover', 'hover'])
+    mute.dispatchEvent(new MouseEvent('pointerover', { bubbles: true }))
+    expect(events()).toEqual(['hover', 'hover', 'hover'])
+  })
+
+  it('聊天发送失败播 error：ChatPanel 经 onSendFailure 通知外壳；失败后的手动重试成功不再响', async () => {
+    let fail = true
+    const calls: string[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: async (endpoint: string) => {
+        calls.push(endpoint)
+        if (endpoint === 'send') return fail ? { ok: false, reason: 'unavailable', error: 'net' } : { ok: true, value: {} }
+        if (endpoint === 'room-chat') return { ok: true, value: { roomId: 'room-1', items: [], cursor: null } }
+        return { ok: true, value: {} }
+      }
+    }
+    const host = mount({ team: quietTeam })
+    await flush()
+    byId(host, 'room-cell').click()
+    await flush()
+    soundLog.notes.length = 0
+    const input = byId(host, 'chat-input') as HTMLInputElement
+    input.value = 'hello'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    byId(host, 'chat-send-btn').click()
+    await flush()
+    // 点击音先响（冒泡），发送失败的错误音随后（send 返回失败）
+    expect(events()).toEqual(['click', 'error'])
+    expect(calls.filter((c) => c === 'send')).toHaveLength(1)
+    expect(host.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+    fail = false
+    soundLog.notes.length = 0
+    byId(host, 'chat-retry-btn').click()
+    await flush()
+    expect(events()).toEqual(['click'])
+    expect(host.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('音效偏好双向同步：顶栏静音按钮写本机存储；设置页事件与 storage 事件同步按钮与播放器；静音或窗口隐藏时不发声，新挂载按存储值启动', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const { shellControl } = await import('./PixelShell')
+    const push = (seq: number): void => shellControl()?.pushNotice({ seq, time: seq, botId: 'bot-alice', name: 'Alice', kind: 'message', text: `消息 ${seq}` })
+    const muteBtn = byId(host, 'sound-mute-btn')
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+    // 顶栏静音：写回本机偏好（静音 + 当前音量），当次点击不响，之后的事件都不发声
+    soundLog.notes.length = 0
+    muteBtn.click()
+    await flush()
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('1')
+    expect(localStorage.getItem('dsh.pixel.sound.volume')).toBe('70')
+    expect(events()).toEqual([])
+    push(1)
+    await flush()
+    expect(events()).toEqual([])
+    // 设置页取消静音、把音量调到 50 并派发 dsh-pixel-sound：按钮同步为未按下，声音恢复
+    localStorage.setItem('dsh.pixel.sound.muted', '0')
+    localStorage.setItem('dsh.pixel.sound.volume', '50')
+    window.dispatchEvent(new Event('dsh-pixel-sound'))
+    await flush()
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+    push(2)
+    await flush()
+    expect(events()).toEqual(['notice'])
+    // 跨窗口的 storage 事件：音量调到 0 后不发声（宿主一次都不被调用）
+    localStorage.setItem('dsh.pixel.sound.volume', '0')
+    window.dispatchEvent(new Event('storage'))
+    await flush()
+    push(3)
+    await flush()
+    expect(events()).toEqual(['notice'])
+    localStorage.setItem('dsh.pixel.sound.volume', '50')
+    window.dispatchEvent(new Event('storage'))
+    await flush()
+    // 窗口隐藏时不发声，恢复可见后恢复
+    soundLog.hidden = true
+    push(4)
+    await flush()
+    expect(events()).toEqual(['notice'])
+    soundLog.hidden = false
+    push(5)
+    await flush()
+    expect(events()).toEqual(['notice', 'notice'])
+    // 新挂载按存储值启动：存的是静音时按钮为按下态；再点一下取消静音并写回，冒泡的点击照常发声
+    render(null, host)
+    localStorage.setItem('dsh.pixel.sound.muted', '1')
+    const again = mount({ team: quietTeam })
+    await flush()
+    const againBtn = byId(again, 'sound-mute-btn')
+    expect(againBtn.getAttribute('aria-pressed')).toBe('true')
+    soundLog.notes.length = 0
+    againBtn.click()
+    await flush()
+    expect(againBtn.getAttribute('aria-pressed')).toBe('false')
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
+    expect(events()).toEqual(['click'])
+  })
+
+  // 顶栏静音按钮与设置面板偏好页签是同一本机偏好的两个入口（规格 pixel-office-sound-mute：顶栏按钮与设置页静音状态同步）
+  it('顶栏静音按钮跨入口通知：点击后既写本机存储又派发一次 dsh-pixel-sound，监听者在事件里读到的已是最新静音值；取消静音同样通知', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const muteBtn = byId(host, 'sound-mute-btn')
+    const seen: Array<string | null> = []
+    const listener = (): void => {
+      seen.push(localStorage.getItem('dsh.pixel.sound.muted'))
+    }
+    window.addEventListener('dsh-pixel-sound', listener)
+    try {
+      muteBtn.click()
+      await flush()
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+      expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('1')
+      expect(seen).toEqual(['1'])
+      muteBtn.click()
+      await flush()
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+      expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
+      expect(seen).toEqual(['1', '0'])
+    } finally {
+      window.removeEventListener('dsh-pixel-sound', listener)
+    }
+  })
+
+  it('设置面板开着时点顶栏静音：偏好页签的静音复选框同步为已勾选，随后在面板里只调音量静音保持；在面板里取消静音，顶栏同步恢复', async () => {
+    // 面板的默认 call 走 window.dshPixel：给个不做事的替身，免得未处理的拒绝打断用例
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: async () => ({ ok: true, value: null }) }
+    const host = mount({ team: quietTeam })
+    await flush()
+    byId(host, 'open-settings').click()
+    await flush()
+    byId(host, 'settings-tab-prefs').click()
+    await flush()
+    const mute = byId(host, 'prefs-sound-mute-checkbox') as HTMLInputElement
+    const range = byId(host, 'prefs-sound-volume-range') as HTMLInputElement
+    const muteBtn = byId(host, 'sound-mute-btn')
+    expect(mute.checked).toBe(false)
+    // 面板开着直接点顶栏静音：这次点击不响，之后也不响
+    soundLog.notes.length = 0
+    muteBtn.click()
+    await flush()
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(mute.checked).toBe(true)
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('1')
+    // 面板里把音量调到 60：静音不被面板的旧状态冲掉，三处一致
+    range.value = '60'
+    range.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('1')
+    expect(localStorage.getItem('dsh.pixel.sound.volume')).toBe('60')
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+    expect(mute.checked).toBe(true)
+    expect(soundLog.notes).toEqual([])
+    // 面板里取消静音：顶栏按钮同步恢复
+    mute.checked = false
+    mute.dispatchEvent(new Event('change', { bubbles: true }))
+    await flush()
+    expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
+    expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('存储不可用时点顶栏静音：本次会话内静音照常生效、不被自己的同步事件回滚，也不派发；存储恢复后再点照常写回并通知', async () => {
+    const host = mount({ team: quietTeam })
+    await flush()
+    const muteBtn = byId(host, 'sound-mute-btn')
+    const spy = vi.spyOn(window, 'localStorage', 'get').mockImplementation(() => {
+      throw new DOMException('The operation is insecure.', 'SecurityError')
+    })
+    const seen: string[] = []
+    const listener = (event: Event): void => {
+      seen.push(event.type)
+    }
+    window.addEventListener('dsh-pixel-sound', listener)
+    try {
+      muteBtn.click()
+      await flush()
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('true')
+      expect(seen).toEqual([])
+      // 存储恢复：会话里已是静音，再点一下取消静音，照常写回并通知一次
+      spy.mockRestore()
+      muteBtn.click()
+      await flush()
+      expect(muteBtn.getAttribute('aria-pressed')).toBe('false')
+      expect(localStorage.getItem('dsh.pixel.sound.muted')).toBe('0')
+      expect(seen).toEqual(['dsh-pixel-sound'])
+    } finally {
+      spy.mockRestore()
+      window.removeEventListener('dsh-pixel-sound', listener)
+    }
   })
 })

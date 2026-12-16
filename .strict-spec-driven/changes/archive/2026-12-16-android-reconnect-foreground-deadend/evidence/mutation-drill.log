@@ -1,0 +1,82 @@
+# mutation-drill（HEAD 3662790 修复态；2026-12-16T11:53:21+08:00）
+# 脚本：mutation-drill.sh（python 精确替换 → 跑对应测试 → git checkout -- 复原）
+== m1 setForeground(true) 移入 worker 的代际守卫之后
+  diff:
+    -        reconnectCoordinator.setForeground(true)
+    +                reconnectCoordinator.setForeground(true)
+  vitest exit=1
+       × onForeground 在提交异步任务前同步恢复协调器前台标志，worker 探测改走 onRetryTick 且不反写前台标志 5ms
+  ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+   Test Files  1 failed (1)
+        Tests  1 failed | 2 passed (3)
+  AssertionError: setForeground(true) 必须在 executor.execute 之前同步执行: expected 700 to be less than 321
+  restored porcelain=0
+== m2a worker onRetryTick() 改回 coordinator.onForeground()
+  diff:
+    -                val result = reconnectCoordinator.onRetryTick()
+    +                val result = reconnectCoordinator.onForeground()
+  vitest exit=1
+       × onForeground 在提交异步任务前同步恢复协调器前台标志，worker 探测改走 onRetryTick 且不反写前台标志 11ms
+  ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+   Test Files  1 failed (1)
+        Tests  1 failed | 2 passed (3)
+  AssertionError: 回前台 worker 探测必须走 onRetryTick(): expected '    fun onForeground() {\n        inF…' to contain 'reconnectCoordinator.onRetryTick()'
+  restored porcelain=0
+== m2b worker 末尾加回事后 setForeground(false) 回正
+  diff:
+    +                if (!inForeground) reconnectCoordinator.setForeground(false)
+  vitest exit=1
+       × onForeground 在提交异步任务前同步恢复协调器前台标志，worker 探测改走 onRetryTick 且不反写前台标志 10ms
+  ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+   Test Files  1 failed (1)
+        Tests  1 failed | 2 passed (3)
+  AssertionError: 回前台不得事后 setForeground(false) 回正（会反写回前台标志）: expected '    fun onForeground() {\n        inF…' not to contain 'reconnectCoordinator.setForeground(fa…'
+  restored porcelain=0
+== m3 onBackground 的 setForeground(false) 移入 executor 块
+  diff:
+    -        reconnectCoordinator.setForeground(false) // 同步清除，避免迟到的异步任务盖掉之后回前台的恢复
+    +            reconnectCoordinator.setForeground(false)
+  vitest exit=1
+       × onBackground 同步清除协调器前台标志，不再把清除只放在 executor 任务里（避免迟到任务盖掉回前台的恢复） 4ms
+  ⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+   Test Files  1 failed (1)
+        Tests  1 failed | 2 passed (3)
+  AssertionError: setForeground(false) 必须在 executor.execute 之前同步执行: expected 292 to be less than 226
+  restored porcelain=0
+== m4 setForeground 方法体置空（不写 inForeground）
+  diff:
+    -        synchronized(stateLock) {
+    -            inForeground = foreground
+    -            if (foreground) attempt = 0
+    -        }
+  core test exit=1
+  ReconnectForegroundTest > setForegroundTrueResetsBackoffAttempt() FAILED
+  ReconnectForegroundTest > backgroundFlagDefersTickAndSynchronousForegroundRestoresProbing() FAILED
+  ReconnectForegroundTest > setForegroundFalseStopsAutomaticProbeUntilForegroundTrue() FAILED
+  3 tests completed, 3 failed
+  BUILD FAILED in 3s
+  restored porcelain=0
+== m5 setForeground 去掉 attempt=0
+  diff:
+    -            if (foreground) attempt = 0
+  core test exit=1
+  ReconnectForegroundTest > setForegroundTrueResetsBackoffAttempt() FAILED
+  3 tests completed, 1 failed
+  BUILD FAILED in 2s
+  restored porcelain=0
+== m6 onRetryTick 绕过 DeferredInBackground
+  diff:
+    -        if (!foreground) return StepResult.DeferredInBackground
+  core test exit=1
+  ReconnectForegroundTest > backgroundFlagDefersTickAndSynchronousForegroundRestoresProbing() FAILED
+  ReconnectForegroundTest > setForegroundFalseStopsAutomaticProbeUntilForegroundTrue() FAILED
+  3 tests completed, 2 failed
+  BUILD FAILED in 2s
+  restored porcelain=0
+== 复原后原样跑
+  vitest exit=0
+   Test Files  1 passed (1)
+        Tests  3 passed (3)
+  core test exit=0
+  BUILD SUCCESSFUL in 2s
+HEAD=3662790 porcelain=0

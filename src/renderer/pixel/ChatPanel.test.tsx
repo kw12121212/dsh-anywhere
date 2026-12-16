@@ -532,3 +532,92 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
     expect(document.body.textContent).toContain('1 new')
   })
 })
+
+// 发送失败通知（electron-office-sound-engine，规格 send-failure-sound）：send / steer 被拒或没有通道时回调，离线入队成功与正常发送不回调
+describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () => {
+  const q = (testid: string): HTMLElement => {
+    const el = document.body.querySelector(`[data-testid="${testid}"]`)
+    if (el === null) throw new Error(`missing ${testid}`)
+    return el as HTMLElement
+  }
+  async function typeAndSend(text: string): Promise<void> {
+    const input = q('chat-input') as HTMLInputElement
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(q('chat-send-btn') as HTMLButtonElement).click()
+    await flush()
+  }
+
+  it('send 返回失败与失败后的手动重试再失败都通知 onSendFailure；重试成功不再通知，未发送 / 重试入口照常保留', async () => {
+    let fail = true
+    const calls: string[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: async (endpoint: string) => {
+        calls.push(endpoint)
+        if (endpoint === 'room-chat') return { ok: true, value: { roomId: 'r1', items: [], cursor: null } }
+        if (endpoint === 'send') return fail ? { ok: false, reason: 'unavailable', error: 'net' } : { ok: true, value: {} }
+        return { ok: true, value: {} }
+      }
+    }
+    const onSendFailure = vi.fn()
+    render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={new Map()} onSendFailure={onSendFailure} />, document.body)
+    await flush()
+    await typeAndSend('hello')
+    expect(onSendFailure).toHaveBeenCalledTimes(1)
+    expect(calls.filter((c) => c === 'send')).toHaveLength(1)
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+    // 重试仍失败：再通知一次（重试与首发走同一条分发路径）
+    ;(q('chat-retry-btn') as HTMLButtonElement).click()
+    await flush()
+    expect(onSendFailure).toHaveBeenCalledTimes(2)
+    expect(calls.filter((c) => c === 'send')).toHaveLength(2)
+    // 重试成功：不通知，未发送行随之消失
+    fail = false
+    ;(q('chat-retry-btn') as HTMLButtonElement).click()
+    await flush()
+    expect(onSendFailure).toHaveBeenCalledTimes(2)
+    expect(calls.filter((c) => c === 'send')).toHaveLength(3)
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+  })
+
+  it('忙碌时 steer 被拒通知 onSendFailure 且保留失败横幅；steer 成功与离线入队成功不通知；没有通道时通知', async () => {
+    let fail = true
+    const calls: string[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: async (endpoint: string) => {
+        calls.push(endpoint)
+        if (endpoint === 'chat') return { ok: true, value: { sessionId: 'b1', items: [], cursor: null } }
+        if (endpoint === 'steer') return fail ? { ok: false, reason: 'busy', error: 'busy' } : { ok: true, value: {} }
+        return { ok: true, value: {} }
+      },
+      offlineEnqueue: async () => ({ ok: true, value: true })
+    }
+    const onSendFailure = vi.fn()
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} busy={true} onSendFailure={onSendFailure} />, document.body)
+    await flush()
+    await typeAndSend('steer me')
+    expect(calls.filter((c) => c === 'steer')).toHaveLength(1)
+    expect(onSendFailure).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')).not.toBeNull()
+    // steer 成功：不通知
+    fail = false
+    await typeAndSend('again')
+    expect(onSendFailure).toHaveBeenCalledTimes(1)
+    // 离线：入队成功不通知，本地行显示待发送
+    render(null, document.body)
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} onSendFailure={onSendFailure} />, document.body)
+    await flush()
+    await typeAndSend('offline')
+    expect(onSendFailure).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')?.className).toContain('queued')
+    // 没有通道（window.dshPixel 不存在）：本地行标未发送并通知
+    delete (window as { dshPixel?: unknown }).dshPixel
+    render(null, document.body)
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} onSendFailure={onSendFailure} />, document.body)
+    await flush()
+    await typeAndSend('no channel')
+    expect(onSendFailure).toHaveBeenCalledTimes(2)
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+  })
+})

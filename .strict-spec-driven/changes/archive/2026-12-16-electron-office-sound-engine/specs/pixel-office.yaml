@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-sound-engine:
+      strength: MUST
+      statement: 像素办公室为脚步、进入房间、任务完成、收到提问或审批、发送失败提供音效，并为界面点击与悬停提供音效；事件与提醒 kind 到音效的映射固定如下——脚步→step、进入房间→enter、界面点击→click、界面悬停→hover、发送失败→error；提醒 kind：消息到达（message/group）→notice、待你决定（question/view/approval/secret/connector/handoff/learning/mail/computer/goal/paused）→approval、完成（done）→done、异常（blocked/alert）→error，未登记的 kind 不发声；设置页偏好页签提供静音开关与音量调节（0–100，默认 70）并持久化，静音是本机全局设置不按主机隔离，顶栏保留静音快捷按钮且与设置页同步；静音、音量为 0 或窗口隐藏时所有事件都不发声。同一页面生命周期内只创建一个 AudioContext 并复用；音效全部由代码合成 8-bit，不存任何音频文件。
+      scenarios:
+        mute-toggle:
+          - GIVEN: 用户经设置页偏好页签或顶栏静音快捷按钮打开像素办公室静音
+          - WHEN: 发生上述任一事件或界面点击/悬停
+          - THEN: 没有声音且发声宿主不被调用，顶栏按钮与设置页静音状态同步（aria-pressed 与可读名称随语言切换）
+        send-failure-sound:
+          - GIVEN: 像素办公室静音未开启、音量为正且窗口可见
+          - WHEN: 一条消息发送失败（send 或 steer 返回失败，或失败消息重试失败）
+          - THEN: 播放发送失败音效，同时保留既有失败横幅、未发送与重试入口等视觉提示；离线入队成功不播失败音
+        event-mapping-table:
+          - GIVEN: 像素办公室未静音、音量大于 0 且窗口可见
+          - WHEN: 分别触发脚步、进入房间、界面点击、界面悬停、任务完成、收到提问或审批、发送失败与各 kind 的提醒
+          - THEN: 每次播放与前方 statement 映射表一致的确定性音序（五类必需事件与界面点击/悬停可区分），未登记的提醒 kind 与落在非交互区域或禁用控件的界面操作不发声
+        settings-sound-persistence:
+          - GIVEN: 用户在设置页偏好页签调整静音开关或音量
+          - WHEN: 关闭并重启应用后再次打开设置页
+          - THEN: 静音与音量保持上次选择，顶栏静音按钮状态一致，未静音时按新音量发声；静音为全局本机设置不随主机切换复位
+        hidden-silent:
+          - GIVEN: 像素办公室未静音且音量大于 0
+          - WHEN: 窗口隐藏（document.visibilityState 为 hidden）期间触发任一事件
+          - THEN: 不发声且不调用发声宿主；恢复可见后恢复发声
+        visual-cue-and-i18n:
+          - GIVEN: 像素办公室在中文与 English 两种语言下
+          - WHEN: 触发任一音效或使用静音与音量控件
+          - THEN: 每个音效同时有视觉提示（提醒横幅、状态图标或按钮状态）使声音不是唯一线索；静音与音量控件可用键盘操作、带经 I18n 的双语可读名称与可见焦点框，English 模式无未本地化中文
+  MODIFIED: {}
+  REMOVED: {}

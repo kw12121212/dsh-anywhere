@@ -14,8 +14,34 @@
   font-family: 'Fusion Pixel 12px Prop zh-Hans', system-ui, -apple-system, 'Segoe UI', sans-serif;
   /* 字体只有 Regular 一个字重：禁止合成粗体，避免像素字形被涂抹；粗体位置的双线边框等线索保留。 */
   font-synthesis: none;
-  color: #e6e6e6;
-  background-color: #06070f;
+  /* HUD 主题变量（electron-office-hud-skin）：这里是 deepseek 深色的回退值（与 hud-theme.ts 的 resolveHudTheme 结果一致），
+     只作 JS 挂载前首帧的兜底；main.tsx 挂载后按团队主题、强调色与本机外观整组改写。全文件其余位置只许引用 var(--px-*)，
+     不写色值字面量（由 src/main/pixel-hud-tokens.test.ts 静态审计）。像素场景 Canvas 不读这些变量，配色固定。 */
+  --px-bg: #141414;
+  --px-panel: #262626;
+  --px-card: #1f1f1f;
+  --px-bubble: #262626;
+  --px-text: #f2f2f2;
+  --px-user: #f2f2f2;
+  --px-user-text: #141414;
+  --px-accent: #5b7bff;
+  --px-accent-ink: #000000;
+  --px-muted: #afafaf;
+  --px-border: #545454;
+  --px-ok: #4ade80;
+  --px-warn: #fbbf24;
+  --px-danger: #f87171;
+  --px-info: #60a5fa;
+  --px-link: #7ca2ff;
+  --px-ok-container: #143522;
+  --px-warn-container: #3a280c;
+  --px-danger-container: #3b1518;
+  --px-info-container: #162a4a;
+  --px-link-container: #192647;
+  /* 9×9 像素九宫格边框（3×3 切片）：由 hud-theme.ts 的 hudFrameDataUri(边框色) 生成，随 --px-border 一起改写。 */
+  --px-frame: url("data:image/svg+xml,%3Csvg%20xmlns%3D'http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg'%20width%3D'9'%20height%3D'9'%20viewBox%3D'0%200%209%209'%20shape-rendering%3D'crispEdges'%3E%3Cg%20fill%3D'%23545454'%3E%3Crect%20x%3D'1'%20y%3D'0'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'1'%20y%3D'8'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'2'%20y%3D'0'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'2'%20y%3D'8'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'3'%20y%3D'0'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'3'%20y%3D'8'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'4'%20y%3D'0'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'4'%20y%3D'8'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'5'%20y%3D'0'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'5'%20y%3D'8'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'6'%20y%3D'0'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'6'%20y%3D'8'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'7'%20y%3D'0'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'7'%20y%3D'8'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'0'%20y%3D'1'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'8'%20y%3D'1'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'0'%20y%3D'2'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'8'%20y%3D'2'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'0'%20y%3D'3'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'8'%20y%3D'3'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'0'%20y%3D'4'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'8'%20y%3D'4'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'0'%20y%3D'5'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'8'%20y%3D'5'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'0'%20y%3D'6'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'8'%20y%3D'6'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'0'%20y%3D'7'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'8'%20y%3D'7'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'1'%20y%3D'1'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'7'%20y%3D'1'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'1'%20y%3D'7'%20width%3D'1'%20height%3D'1'%2F%3E%3Crect%20x%3D'7'%20y%3D'7'%20width%3D'1'%20height%3D'1'%2F%3E%3C%2Fg%3E%3C%2Fsvg%3E");
+  color: var(--px-text);
+  background-color: var(--px-bg);
 }
 
 body {
@@ -52,6 +78,32 @@ textarea {
   font: inherit;
 }
 
+/* 像素表单控件与按钮的主题色（electron-office-hud-skin）：独立于上面的字体继承规则块。
+   复选框与单选框保持原生外观；面板、聊天与管理面板里的 input/select/textarea/button 都经这里跟随主题。 */
+input:not([type='checkbox']):not([type='radio']),
+select,
+textarea {
+  background-color: var(--px-card);
+  color: var(--px-text);
+  border: 1px solid var(--px-border);
+}
+
+button {
+  background-color: var(--px-card);
+  color: var(--px-text);
+  border: 1px solid var(--px-border);
+}
+
+button:hover,
+button[aria-pressed='true'] {
+  border-color: var(--px-accent);
+}
+
+::placeholder {
+  color: var(--px-muted);
+  opacity: 1;
+}
+
 .pixel-status {
   width: min(34rem, 92vw);
   margin: 12vh auto 0;
@@ -75,25 +127,25 @@ textarea {
 }
 
 .pixel-status__state[data-tone='ok'] {
-  color: #7bd88f;
+  color: var(--px-ok);
 }
 
 .pixel-status__state[data-tone='busy'] {
-  color: #f2c86b;
+  color: var(--px-warn);
 }
 
 .pixel-status__state[data-tone='bad'] {
-  color: #ff8a80;
+  color: var(--px-danger);
 }
 
 .pixel-status__detail,
 .pixel-status__hint {
-  color: #b8b8c0;
+  color: var(--px-muted);
   line-height: 1.6;
 }
 
 .pixel-status__hint {
-  border-left: 3px solid #f2c86b;
+  border-left: 3px solid var(--px-warn);
   padding-left: 0.6rem;
 }
 
@@ -117,6 +169,34 @@ button {
   padding: 0.4rem 1rem;
 }
 
+/* —— 像素九宫格边框（electron-office-hud-skin，frame-overlay-keeps-layout）——
+   面板、卡片、横幅与聊天面板套主题色九宫格：由 ::before 覆盖层在元素外 2px 处用 border-image 绘制，
+   元素本体的 border-width、padding 与盒模型一律不改（.pixel-overview__cell 保持 1px 边框与 12px 横向内边距，
+   保住 pixel-font 的四档 DPR 两色清晰断言）。覆盖层不接收指针事件，切片中心透明不遮挡内容。 */
+.pixel-panel,
+.pixel-manage-panel,
+.pixel-approval-card,
+.pixel-chat,
+.pixel-overview__cell,
+.pixel-shell__banner {
+  position: relative;
+}
+
+.pixel-panel::before,
+.pixel-manage-panel::before,
+.pixel-approval-card::before,
+.pixel-chat::before,
+.pixel-overview__cell::before,
+.pixel-shell__banner::before {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  border: 3px solid transparent;
+  border-image: var(--px-frame) 3 / 3px / 0 stretch;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
+
 /* —— 只读骨架（electron-office-readonly-shell）—— */
 /* HUD 与面板跟随主题；场景色板固定在 Canvas 位图里，不随明暗切换（pixel-office-palette-fixed）。 */
 .pixel-shell {
@@ -130,7 +210,7 @@ button {
   align-items: center;
   gap: 1rem;
   padding: 0.4rem 0.8rem;
-  border-bottom: 1px solid #2a2d3a;
+  border-bottom: 1px solid var(--px-border);
 }
 
 .pixel-shell__crumbs {
@@ -180,8 +260,8 @@ button {
   align-items: baseline;
   text-align: left;
   padding: 0.3rem 0.6rem;
-  background: #15182a;
-  border: 1px solid #3a3d4a;
+  background: var(--px-card);
+  border: 1px solid var(--px-border);
   color: inherit;
   cursor: pointer;
   font: inherit;
@@ -225,8 +305,8 @@ button {
   gap: 0.2rem;
   min-width: 9rem;
   padding: 0.6rem 0.75rem;
-  background: #15182a;
-  border: 1px solid #3a3d4a;
+  background: var(--px-card);
+  border: 1px solid var(--px-border);
   color: inherit;
   cursor: pointer;
   font: inherit;
@@ -240,9 +320,9 @@ button {
   right: -0.3rem;
   padding: 0 0.3rem;
   font-size: calc(var(--pixel-font-unit) * 1);
-  background: #b45309;
-  color: #fff;
-  border: 1px solid #fbbf24;
+  background: var(--px-warn-container);
+  color: var(--px-warn);
+  border: 1px solid var(--px-warn);
 }
 
 .pixel-overview__badge::before {
@@ -266,10 +346,32 @@ button {
   image-rendering: pixelated;
 }
 
+/* 场景可点热区（electron-office-scene-hit-targets）：叠在画布上方的透明原生按钮。层本身不接收指针事件（画布照常拖拽、滚轮），
+   按钮各自接收；取消通用按钮的底色、边框与内边距，聚焦沿用全局 2px 强调色 focus-visible 焦点框。
+   像素指针是内联 SVG（命名色），宿主不支持自定义光标时回退 pointer；不引入外部资源与颜色字面量。 */
+.pixel-floor__hits {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pixel-hit-target {
+  position: absolute;
+  left: 0;
+  top: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border: 0;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='M2 1v12l3.2-3.2 2.1 4.6 2.6-1.2-2.1-4.4h4.6z' fill='white' stroke='black' stroke-width='1'/%3E%3C/svg%3E") 1 1, pointer;
+}
+
 .pixel-floor__side {
   width: 22rem;
   padding: 0.8rem;
-  border-left: 1px solid #2a2d3a;
+  border-left: 1px solid var(--px-border);
 }
 
 .pixel-floor__members {
@@ -286,8 +388,8 @@ button {
   max-height: 70vh;
   overflow: auto;
   padding: 0.8rem;
-  background: #10121f;
-  border: 1px solid #3a3d4a;
+  background: var(--px-panel);
+  border: 1px solid var(--px-border);
 }
 
 .pixel-panel__list {
@@ -306,7 +408,7 @@ button {
 
 /* 面板条目的补充说明（如离线搜索命中的来源会话） */
 .pixel-panel__hint {
-  color: #b8b8c0;
+  color: var(--px-muted);
   font-size: calc(var(--pixel-font-unit) * 1);
 }
 
@@ -320,8 +422,8 @@ button {
 
 .pixel-approval-card {
   padding: 0.5rem 0.6rem;
-  background: #15182a;
-  border: 1px solid #3a3d4a;
+  background: var(--px-card);
+  border: 1px solid var(--px-border);
 }
 
 .pixel-approval-card p {
@@ -331,19 +433,19 @@ button {
 .pixel-approval-card__who {
   display: block;
   font-size: calc(var(--pixel-font-unit) * 1);
-  color: #b8b8c0;
+  color: var(--px-muted);
 }
 
 .pixel-approval-card__task {
   margin-left: 0.4rem;
   font-size: calc(var(--pixel-font-unit) * 1);
-  color: #b8b8c0;
+  color: var(--px-muted);
 }
 
 .pixel-approval-card__question {
   margin: 0.3rem 0;
   padding: 0.3rem 0.5rem;
-  border: 1px solid #2a2d3a;
+  border: 1px solid var(--px-border);
 }
 
 .pixel-approval-card__options {
@@ -354,7 +456,7 @@ button {
 
 /* 已选选项：边框加粗体双重区分，不只靠颜色。 */
 .pixel-approval-card__options button[aria-pressed='true'] {
-  border-color: #7bd88f;
+  border-color: var(--px-ok);
   border-style: double;
   border-width: 3px;
   font-weight: 700;
@@ -367,18 +469,18 @@ button {
 }
 
 .pixel-approval-dock__error {
-  color: #ff8a80;
+  color: var(--px-danger);
 }
 
 .pixel-approval-dock__notice {
-  color: #f2c86b;
+  color: var(--px-warn);
 }
 
 .pixel-approval-dock__done {
   margin: 0;
   padding-left: 1.2rem;
   font-size: calc(var(--pixel-font-unit) * 1);
-  color: #7bd88f;
+  color: var(--px-ok);
 }
 
 /* 面包屑里的离线提示：与状态条同时出现，虚线边框加文字双重区分。 */
@@ -386,6 +488,81 @@ button {
   cursor: default;
   font-size: calc(var(--pixel-font-unit) * 1);
   border: 1px dashed currentColor;
+}
+
+/* —— 聊天面板皮肤（electron-office-hud-skin）：容器、头部、列表、输入区、btw 卡与抽屉用主题变量，
+   随团队主题、强调色与本机外观切换；用户气泡用 --px-user / --px-user-text，弱化信息用 --px-muted，
+   各表面对比度由 hud-theme 单测按 contrast-surface-matrix 锁定 >= 4.5。 —— */
+.pixel-chat {
+  background-color: var(--px-card);
+  color: var(--px-text);
+}
+
+.pixel-chat__header {
+  border-bottom: 1px solid var(--px-border);
+  color: var(--px-text);
+}
+
+.pixel-chat__list {
+  background-color: var(--px-bg);
+}
+
+.pixel-chat__row {
+  padding: 0.3rem 0.5rem;
+  background-color: var(--px-card);
+  color: var(--px-text);
+}
+
+/* 用户自己的消息：气泡底与文字取主题的 user / userText 一对色。 */
+.pixel-chat__row--user {
+  background-color: var(--px-user);
+  color: var(--px-user-text);
+}
+
+.pixel-chat__row--user .pixel-chat__author,
+.pixel-chat__row--user .pixel-chat__meta {
+  color: inherit;
+}
+
+.pixel-chat__author,
+.pixel-chat__meta,
+.pixel-chat__earliest,
+.pixel-chat__empty {
+  color: var(--px-muted);
+}
+
+.pixel-chat__composer,
+.pixel-chat__btw,
+.pixel-chat__drawer,
+.pixel-chat__jump,
+.pixel-chat__history-bar,
+.pixel-chat__download-status {
+  border: 1px solid var(--px-border);
+  background-color: var(--px-card);
+  color: var(--px-text);
+}
+
+.pixel-chat__mention {
+  color: var(--px-info);
+  background-color: var(--px-info-container);
+}
+
+.pixel-chat__error {
+  border: 1px solid var(--px-danger);
+  background-color: var(--px-danger-container);
+  color: var(--px-danger);
+}
+
+/* 链接色只许落在 bg、card 或 link-container 底上：面板与聊天（bubble/card 表面）里的链接套 link-container 底色。 */
+a {
+  color: var(--px-link);
+}
+
+.pixel-panel a,
+.pixel-manage-panel a,
+.pixel-chat a,
+.pixel-chat__btw a {
+  background-color: var(--px-link-container);
 }
 
 /* —— Bot/群与 Agent 管理面板（electron-office-manage-core-ui）：居中置顶对话框，盖住场景与停靠区；
@@ -400,8 +577,8 @@ button {
   width: min(46rem, 94vw);
   max-height: calc(100vh - 4rem);
   padding: 0.8rem;
-  background: #10121f;
-  border: 1px solid #3a3d4a;
+  background: var(--px-panel);
+  border: 1px solid var(--px-border);
 }
 
 /* 只有内容区可收缩滚动，头部、提示、确认框与页签保持完整 */
@@ -472,7 +649,7 @@ button {
   justify-content: space-between;
   gap: 0.4rem;
   padding: 0.3rem 0.4rem;
-  border: 1px solid #2a2d3a;
+  border: 1px solid var(--px-border);
 }
 
 .pixel-manage-panel__item-actions {
@@ -483,7 +660,7 @@ button {
 
 .pixel-manage-panel__item-sub {
   margin-left: 0.5rem;
-  color: #b8b8c0;
+  color: var(--px-muted);
   font-size: calc(var(--pixel-font-unit) * 1);
 }
 
@@ -492,7 +669,7 @@ button {
   gap: 0.4rem;
   margin: 0.4rem 0;
   padding: 0.6rem;
-  border: 1px solid #3a3d4a;
+  border: 1px solid var(--px-border);
 }
 
 .pixel-manage-panel__form label,
@@ -526,19 +703,19 @@ button {
 .pixel-manage-panel__confirm {
   margin: 0.4rem 0;
   padding: 0.6rem;
-  border: 2px solid #f2c86b;
+  border: 2px solid var(--px-warn);
 }
 
 .pixel-manage-panel__error {
-  color: #ff8a80;
+  color: var(--px-danger);
 }
 
 .pixel-manage-panel__info {
-  color: #7bd88f;
+  color: var(--px-ok);
 }
 
 .pixel-manage-panel__readonly {
-  color: #f2c86b;
+  color: var(--px-warn);
 }
 
 .pixel-manage-panel__avatars {
@@ -556,7 +733,7 @@ button {
   align-items: center;
   gap: 0.5rem;
   padding: 0.3rem;
-  border: 1px solid #2a2d3a;
+  border: 1px solid var(--px-border);
 }
 
 .pixel-manage-panel__avatars img,
@@ -570,7 +747,7 @@ button {
 .pixel-manage-panel__dsh-chat {
   margin-top: 0.5rem;
   padding: 0.5rem;
-  border: 1px solid #2a2d3a;
+  border: 1px solid var(--px-border);
 }
 
 .pixel-manage-panel__dsh-chat ul {
@@ -581,18 +758,82 @@ button {
   list-style: none;
 }
 
-/* 系统高对比度：HUD 与面板回退系统色，像素场景保持原配色（pixel-office-palette-fixed）。 */
+/* 方形像素滚动条：轨道与滑块用主题变量，无圆角、像素块感。 */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--px-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--px-border);
+  border: 2px solid var(--px-bg);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--px-muted);
+}
+
+::-webkit-scrollbar-corner {
+  background: var(--px-bg);
+}
+
+/* 键盘焦点：2px 实线强调色轮廓加 2px 偏移，在像素九宫格边框下仍可见。 */
+:focus-visible {
+  outline: 2px solid var(--px-accent);
+  outline-offset: 2px;
+}
+
+/* 系统高对比度：HUD、面板、卡片与聊天回退系统色，九宫格覆盖层禁用，像素场景保持原配色（pixel-office-palette-fixed）。 */
 @media (forced-colors: active) {
   .pixel-shell__bar,
   .pixel-shell__banner,
   .pixel-overview__cell,
   .pixel-panel,
   .pixel-manage-panel,
-  .pixel-floor__side {
+  .pixel-approval-card,
+  .pixel-chat,
+  .pixel-chat__row,
+  .pixel-chat__composer,
+  .pixel-chat__btw,
+  .pixel-chat__drawer,
+  .pixel-floor__side,
+  .pixel-manage-panel__items > li,
+  .pixel-manage-panel__form,
+  .pixel-manage-panel__confirm,
+  .pixel-manage-panel__avatars > li,
+  .pixel-manage-panel__dsh-chat {
     forced-color-adjust: auto;
     background: Canvas;
     color: CanvasText;
     border-color: CanvasText;
+  }
+
+  .pixel-panel::before,
+  .pixel-manage-panel::before,
+  .pixel-approval-card::before,
+  .pixel-chat::before,
+  .pixel-overview__cell::before,
+  .pixel-shell__banner::before {
+    border-image: none;
+    border-color: transparent;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: Canvas;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: CanvasText;
+    border-color: Canvas;
+  }
+
+  :focus-visible {
+    outline-color: Highlight;
   }
 }
 

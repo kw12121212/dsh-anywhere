@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-scene-furniture
+open: []
+resolved:
+  - id: requirement-problem
+    question: 为什么需要绘制场景家具？现状有什么缺口？
+    context: 决定本变更动机与范围；回答取自 roadmap 计划变更 details 原文。
+    answer: roadmap 计划变更 details 原文：assets/pixel/tiles.json 已定义 desk、monitor、whiteboard、sticky-wall、goal-bar、sofa、plant 七种 16 像素瓦片并已生成进 assets/pixel/generated，但 src/renderer/pixel/draw-floor.ts 的 CELL_TILE 只映射墙、地板、门、走廊四种，家具从未绘制；Android 的 PixelBitmapRenderer.kt 已画工位桌、显示器、白板、绿植、沙发五种。本变更在 draw-floor.ts 增加家具层：画在瓦片层之上、小人层之下。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 家具层完成后应呈现哪些可观察结果与验收？
+    context: 决定验收条目与证据；回答取自 roadmap 计划变更 details 原文。
+    answer: roadmap 计划变更 details 原文：起始摆放规则（提案可按截图评审调整）：工位格正上方一格放工位桌加显示器；房间内部左上放白板，右上放便签墙，右下放绿植，下方放沙发，目标条靠门侧；不遮挡门格，不改变工位格与访客位；房间内部放不下的家具按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略。约束：scene-spec 的 layout-walkable 规定家具只作装饰、不改变可走性；scale-visible-region 规定视口不参与场景计算；色值只取 tokens.pixel。摆放规则集中成一张表，评审时与 Android 现状逐项对照，差异登记为跨端对齐项。验收：更新 src/main/scene/draw-floor.render.test.ts 断言家具像素确实画出；golden 测试不变且全绿；房间与开放工位区截图入库，对照原型 testdata/pixel-office/prototype/floor-light.png。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：家具是纯装饰层，不承载信息、不新增可点元素与文案；家具不降低小人与状态图标的可辨性，状态仍以形状加颜色区分；不新增界面文案。新增需求先在 docs/pixel-office-must-disposition.md 落行（装饰家具的画面映射，处置为保留）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 这些家具在什么条件与场景下绘制？
+    context: 决定生效条件与状态分支；回答取自 roadmap 计划变更 details 原文。
+    answer: roadmap 计划变更 details 原文：本变更在 draw-floor.ts 增加家具层：画在瓦片层之上、小人层之下。起始摆放规则（提案可按截图评审调整）：工位格正上方一格放工位桌加显示器；房间内部左上放白板，右上放便签墙，右下放绿植，下方放沙发，目标条靠门侧；不遮挡门格，不改变工位格与访客位；房间内部放不下的家具按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略。约束：scene-spec 的 layout-walkable 规定家具只作装饰、不改变可走性；scale-visible-region 规定视口不参与场景计算；色值只取 tokens.pixel。摆放规则集中成一张表，评审时与 Android 现状逐项对照，差异登记为跨端对齐项。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 本变更明确不做什么？
+    context: 决定范围边界与红线；回答取自 roadmap 计划变更 details、里程碑 scope out 与团队红线。
+    answer: roadmap 计划变更 details 与里程碑约束：本变更不改场景规格与 golden，不改场景纯逻辑的输出，不改规格 pixel-office 的既有 MUST 原文；不改 android/，不做 Android 像素办公室对应改动（按 behavior-baseline-electron 另立里程碑对齐）；不改 src/preload/pixel.ts、testdata/design/tokens.json、像素场景色板与已入库资产；不新增可点元素与界面文案，不改变可走性、工位格与访客位；不新增 DS-Bot 端点，不引入第二个 UI 框架或组件库；不碰 main、tag 与发布。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 七种家具瓦片如何绘制与摆放，与 Android 现状如何对照？
+    context: 决定实现口径与验收判定；回答按 roadmap 计划变更 details 原文。
+    answer: roadmap 计划变更 details 原文：本变更在 draw-floor.ts 增加家具层：画在瓦片层之上、小人层之下。起始摆放规则（提案可按截图评审调整）：工位格正上方一格放工位桌加显示器；房间内部左上放白板，右上放便签墙，右下放绿植，下方放沙发，目标条靠门侧；不遮挡门格，不改变工位格与访客位；房间内部放不下的家具按白板、显示器与工位桌、便签墙、目标条、沙发、绿植的顺序省略。约束：scene-spec 的 layout-walkable 规定家具只作装饰、不改变可走性；scale-visible-region 规定视口不参与场景计算；色值只取 tokens.pixel。摆放规则集中成一张表，评审时与 Android 现状逐项对照，差异登记为跨端对齐项。验收：更新 src/main/scene/draw-floor.render.test.ts 断言家具像素确实画出；golden 测试不变且全绿；房间与开放工位区截图入库，对照原型 testdata/pixel-office/prototype/floor-light.png。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：家具是纯装饰层，不承载信息、不新增可点元素与文案；家具不降低小人与状态图标的可辨性，状态仍以形状加颜色区分；不新增界面文案。新增需求先在 docs/pixel-office-must-disposition.md 落行（装饰家具的画面映射，处置为保留）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

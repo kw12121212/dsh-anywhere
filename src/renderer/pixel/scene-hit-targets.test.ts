@@ -1,0 +1,188 @@
+// 场景可点热区几何的纯逻辑测试（electron-office-scene-hit-targets t2）：
+// 坐标换算（平移、缩放、DPR）、房间内小人身体框与四类对象热区及空间顺序、标准双人房五者零水平重叠、视口裁剪与过渡帧重算、拖拽阈值。
+import { describe, expect, it } from 'vitest'
+import type { FloorLayout, RoomBox } from '../../main/scene/layout'
+import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
+import { fitFrame, floorFraming, roomFraming, transitionFrame } from './camera'
+import { SPRITE_BODY } from './draw-floor'
+import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitInput, type HitTarget } from './scene-hit-targets'
+
+// 标准双人房（simple-packing 的 session-room-a）：包围盒 (1,0) 7×8、内部 (2,1) 5×6、门 (4,7)、工位 (3,2) 与 (5,2)
+const ROOM_A: RoomBox = {
+  roomId: 'room-a',
+  x: 1,
+  y: 0,
+  width: 7,
+  height: 8,
+  interior: { x: 2, y: 1, width: 5, height: 6 },
+  door: { x: 4, y: 7 },
+  seats: [
+    { botId: 'bot-1', x: 3, y: 2 },
+    { botId: 'bot-2', x: 5, y: 2 }
+  ]
+}
+const ROOM_B: RoomBox = { roomId: 'room-b', x: 9, y: 0, width: 7, height: 8, interior: { x: 10, y: 1, width: 5, height: 6 }, door: { x: 12, y: 7 }, seats: [{ botId: 'bot-3', x: 11, y: 2 }] }
+const layout = { floorId: 'sec-a', width: 16, height: 9, rooms: [ROOM_A, ROOM_B] } as unknown as FloorLayout
+const FRAME = { width: 32, height: 48 }
+
+type BotRest = Partial<Pick<SceneBot, 'floorId' | 'moving' | 'targetCell' | 'status'>>
+const bot = (botId: string, x: number, y: number, rest: BotRest = {}): SceneBot =>
+  ({
+    botId,
+    floorId: 'sec-a',
+    cell: { x, y },
+    facing: 'down',
+    status: 'idle',
+    moving: false,
+    speaking: false,
+    targetCell: null,
+    waitTicks: 0,
+    doneSeen: new Map<string, number>(),
+    homeRoomId: null,
+    currentRoomId: null,
+    memberRoomIds: [],
+    ...rest
+  }) as SceneBot
+const agent = (agentId: string, x: number, y: number): SceneAgentSprite => ({ agentId, floorId: 'sec-a', cell: { x, y }, facing: 'down', moving: false, status: 'idle' }) as SceneAgentSprite
+const scene = (bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = []): Scene => ({ bots, agents } as unknown as Scene)
+const view = (cssW = 800, cssH = 500, dpr = 1): HitInput['view'] => ({ cssW, cssH, dpr })
+const base = (over: Partial<HitInput> = {}): HitInput => ({ level: 'floor', roomId: null, layout, scene: scene([]), camera: { x: 0, y: 0, scale: 3 }, view: view(), frame: FRAME, ...over })
+const inRoom = (bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = [], over: Partial<HitInput> = {}): HitTarget[] =>
+  computeHitTargets(base({ level: 'room', roomId: 'room-a', camera: { x: 0, y: 0, scale: 1 }, scene: scene(bots, agents), ...over }))
+const byKey = (targets: readonly HitTarget[], kind: string, id?: string): HitTarget => {
+  const found = targets.find((t) => t.kind === kind && (id === undefined || t.id === id))
+  if (found === undefined) throw new Error(`missing ${kind}:${id ?? ''}`)
+  return found
+}
+
+describe('scene-hit-targets > 楼层视图的房间热区', () => {
+  it('每个房间一个热区：坐标按镜头帧换算，平移随 camera 反向移动、缩放按整数倍放大、DPR 2 时除以 2', () => {
+    const [a, b] = computeHitTargets(base())
+    expect(a).toMatchObject({ kind: 'room', id: 'room-a', action: { type: 'enter-room', roomId: 'room-a', floorId: 'sec-a' } })
+    // 房间 a：(1,0) 7×8 格 = (16,0) 112×128 源像素；3 倍、DPR 1
+    expect(a.rect).toEqual({ x: 48, y: 0, width: 336, height: 384 })
+    expect(b.rect).toEqual({ x: 432, y: 0, width: 336, height: 384 })
+    // 平移：camera 移到 (16, 8) 源像素，内容左移 48、上移 24 CSS px
+    const [panned] = computeHitTargets(base({ camera: { x: 16, y: 8, scale: 3 } }))
+    expect(panned.rect).toEqual({ x: 0, y: 0, width: 336, height: 360 })
+    // 缩放：6 倍下高 768 超出视口 500，裁剪到视口
+    const [zoomed] = computeHitTargets(base({ camera: { x: 0, y: 0, scale: 6 } }))
+    expect(zoomed.rect).toEqual({ x: 96, y: 0, width: 672, height: 500 })
+    // DPR 2：CSS 像素是物理像素的一半
+    const [hidpi] = computeHitTargets(base({ camera: { x: 0, y: 0, scale: 4 }, view: view(800, 500, 2) }))
+    expect(hidpi.rect).toEqual({ x: 32, y: 0, width: 224, height: 256 })
+  })
+
+  it('视口裁剪与过渡帧重算：完全在视口外的目标不生成，跨边界的裁剪到视口；镜头过渡中每一帧按当帧取景重算位置', () => {
+    // camera.x = 150：房间 a（源像素 x 16–128）完全在视口左侧之外，不生成；房间 b（144–256）跨左边界，裁成 106 源像素宽
+    const clipped = computeHitTargets(base({ camera: { x: 150, y: 0, scale: 3 } }))
+    expect(clipped.map((t) => t.id)).toEqual(['room-b'])
+    expect(clipped[0]?.rect).toEqual({ x: 0, y: 0, width: 318, height: 384 })
+    // 缩略总览没有热区；楼层布局未知时没有热区
+    expect(computeHitTargets(base({ level: 'overview' }))).toEqual([])
+    expect(computeHitTargets(base({ layout: undefined }))).toEqual([])
+    // 过渡：整层 → 房间 a，首末帧分别等于两个目标各自的取景，中间帧的位置与首末都不同（每帧重算）
+    const [w, h] = [2400, 1500]
+    const start = fitFrame(floorFraming(layout), w, h)
+    const end = fitFrame(roomFraming(ROOM_A), w, h)
+    const mid = transitionFrame(floorFraming(layout), roomFraming(ROOM_A), 0.5, w, h)
+    const roomA = (camera: HitInput['camera']): HitTarget => byKey(computeHitTargets(base({ camera, view: view(800, 500) })), 'room', 'room-a')
+    const xs = [start, mid, end].map((camera) => roomA(camera).rect.x)
+    expect(xs[0]).not.toBe(xs[1])
+    expect(xs[1]).not.toBe(xs[2])
+    expect(new Set(xs).size).toBe(3)
+  })
+})
+
+describe('scene-hit-targets > 房间内部的小人与对象热区', () => {
+  it('房间包围盒内的每个 Bot 与 Agent 小人一个身体框热区，白板、便签墙、目标条、成员名牌各一个，按空间顺序（y、x、id）输出', () => {
+    const targets = inRoom(
+      [bot('bot-1', 3, 2), bot('bot-2', 5, 2), bot('bot-3', 11, 2), bot('other-floor', 13, 4, { floorId: 'sec-b' })],
+      [agent('agent-dsh', 2, 1)]
+    )
+    // 房间 b 的 bot-3 与别的楼层的 Bot 不在房间 a 里：不生成
+    expect(targets.map((t) => hitTargetKey(t))).toEqual([
+      'bot:agent-dsh',
+      'bot:bot-1',
+      'bot:bot-2',
+      'whiteboard:whiteboard',
+      'goal-bar:goal-bar',
+      'sticky-wall:sticky-wall',
+      'member-nameplate:member-nameplate'
+    ])
+    // 小人身体框：帧左上角 (cellX×16−8, (cellY+1)×16−48) 加身体偏移；坐在 (3,2) 的 bot-1 = (48,5) 16×38
+    expect(byKey(targets, 'bot', 'bot-1').rect).toEqual({ x: 48, y: 5, width: 16, height: 38 })
+    expect(byKey(targets, 'bot', 'bot-2').rect).toEqual({ x: 80, y: 5, width: 16, height: 38 })
+    expect(byKey(targets, 'bot', 'bot-1').action).toEqual({ type: 'open-bot', botId: 'bot-1' })
+    // 站在内部顶行 (2,1) 的 Agent：身体框顶在 y=−11，裁到视口顶边后高 27
+    expect(byKey(targets, 'bot', 'agent-dsh').rect).toEqual({ x: 32, y: 0, width: 16, height: 27 })
+    // 四类对象与家具层同一位置：白板左上 (2,1)、目标条门列顶行 (4,1)、便签墙右上 (6,1)、成员名牌在底行中央 (4,6)
+    expect(byKey(targets, 'whiteboard').rect).toEqual({ x: 32, y: 16, width: 16, height: 16 })
+    expect(byKey(targets, 'goal-bar').rect).toEqual({ x: 64, y: 16, width: 16, height: 16 })
+    expect(byKey(targets, 'sticky-wall').rect).toEqual({ x: 96, y: 16, width: 16, height: 16 })
+    expect(byKey(targets, 'member-nameplate').rect).toEqual({ x: 64, y: 96, width: 16, height: 16 })
+    expect(byKey(targets, 'whiteboard').action).toEqual({ type: 'room-object', tab: 'board' })
+    expect(byKey(targets, 'sticky-wall').action).toEqual({ type: 'room-object', tab: 'todos' })
+    expect(byKey(targets, 'goal-bar').action).toEqual({ type: 'room-object', tab: 'goal' })
+    expect(byKey(targets, 'member-nameplate').action).toEqual({ type: 'room-object', tab: 'members' })
+  })
+
+  it('标准双人房：whiteboard / bot0 / goal-bar / bot1 / sticky-wall 五者零水平重叠——小人热区只占座位列宽 16 源像素，goal-bar 落在两个小人之间', () => {
+    for (const [scale, dpr] of [
+      [1, 1],
+      [3, 1],
+      [4, 2],
+      [6, 2]
+    ] as const) {
+      const k = scale / dpr
+      const targets = inRoom([bot('bot-0', 3, 2), bot('bot-1', 5, 2)], [], { camera: { x: 0, y: 0, scale }, view: view(2000, 2000, dpr) })
+      const strip = targets.filter((t) => t.kind !== 'member-nameplate').sort((a, b) => a.rect.x - b.rect.x)
+      expect(strip.map((t) => hitTargetKey(t)), `×${scale}/dpr${dpr}`).toEqual(['whiteboard:whiteboard', 'bot:bot-0', 'goal-bar:goal-bar', 'bot:bot-1', 'sticky-wall:sticky-wall'])
+      // 横向：白板 ix、bot0 ix+1、目标条 ix+2（门列）、bot1 ix+3、便签墙 ix+4，各占一格
+      expect(byKey(targets, 'whiteboard').rect.x).toBe(2 * 16 * k)
+      expect(byKey(targets, 'bot', 'bot-0').rect.x).toBe(3 * 16 * k)
+      expect(byKey(targets, 'goal-bar').rect.x).toBe(4 * 16 * k)
+      expect(byKey(targets, 'bot', 'bot-1').rect.x).toBe(5 * 16 * k)
+      expect(byKey(targets, 'sticky-wall').rect.x).toBe(6 * 16 * k)
+      for (const target of strip) expect(target.rect.width).toBe(16 * k)
+      for (let i = 1; i < strip.length; i++) {
+        const prev = strip[i - 1] as HitTarget
+        const next = strip[i] as HitTarget
+        expect(next.rect.x, `${hitTargetKey(prev)} 与 ${hitTargetKey(next)} 零水平重叠`).toBeGreaterThanOrEqual(prev.rect.x + prev.rect.width)
+      }
+      // 纵向：身体框高 38 源像素，顶在座位格上方 27 源像素
+      expect(byKey(targets, 'bot', 'bot-0').rect.height).toBe(SPRITE_BODY.height * k)
+      expect(byKey(targets, 'bot', 'bot-0').rect.y).toBe((2 * 16 - 32 + SPRITE_BODY.y) * k)
+    }
+  })
+
+  it('走动中的小人热区跟随小人层落点：按节拍进度在上一格与当前格之间插值，静态态直接取目标格', () => {
+    const moving = [bot('walker', 4, 2, { moving: true, targetCell: { x: 4, y: 2 } })]
+    const prev = scene([bot('walker', 3, 2)])
+    // 当前格 (4,2)：不插值时身体框左边在 4×16 = 64
+    expect(byKey(inRoom(moving), 'bot', 'walker').rect.x).toBe(64)
+    // 进度 0.5：从上一格 (3,2) 向当前格走了一半，身体框左移 8 源像素
+    expect(byKey(inRoom(moving, [], { prevScene: prev, stepProgress: 0.5 }), 'bot', 'walker').rect.x).toBe(56)
+    expect(byKey(inRoom(moving, [], { prevScene: prev, stepProgress: 1 }), 'bot', 'walker').rect.x).toBe(64)
+    // 减少动态效果 / quiet：走动中的小人直接画在目标格
+    const fromOld = [bot('walker', 3, 2, { moving: true, targetCell: { x: 4, y: 2 } })]
+    expect(byKey(inRoom(fromOld, [], { prevScene: prev, stepProgress: 0.2, staticFrames: true }), 'bot', 'walker').rect.x).toBe(64)
+    // 房间目标不在当前楼层的房间包围盒里（Bot 私聊视图，画面等同整层）：只有房间热区，没有小人与对象热区
+    expect(computeHitTargets(base({ level: 'room', roomId: 'bot-1', scene: scene([bot('bot-1', 3, 2)]) })).map((t) => t.kind)).toEqual(['room', 'room'])
+  })
+})
+
+describe('scene-hit-targets > 拖拽阈值与稳定标识', () => {
+  it('位移不超过 5 CSS px 不算拖拽，超过才算；热区键取「类别:id」，签名按顺序拼接', () => {
+    expect(isDragPast(100, 100, 104, 103)).toBe(false) // 5
+    expect(isDragPast(100, 100, 103, 104)).toBe(false) // 5
+    expect(isDragPast(100, 100, 100, 105)).toBe(false)
+    expect(isDragPast(100, 100, 100, 106)).toBe(true)
+    expect(isDragPast(100, 100, 105, 104)).toBe(true) // ≈5.1
+    expect(isDragPast(0, 0, 8, 0, 10)).toBe(false) // 自定义阈值
+    expect(hitTargetKey({ kind: 'bot', id: 'bot-1' })).toBe('bot:bot-1')
+    const targets = computeHitTargets(base())
+    expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b')
+    expect(hitTargetsSignature([])).toBe('')
+  })
+})

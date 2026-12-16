@@ -1,0 +1,62 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-scene-hit-targets
+approach:
+  - 热区几何纯逻辑与会话：新增 src/renderer/pixel/scene-hit-targets.ts（零 node/DOM 依赖）：输入 nav.level、floorId、layout、scene、camera（CameraFrame）、view {cssW,cssH,dpr、viewW,viewH}、team/room 数据，输出 CSS 像素相对 stage 的矩形列表（x,y,width,height）与类型（room/bot/whiteboard/sticky-wall/goal-bar/member-nameplate）、id、可读名称参数与空间顺序；坐标换算 world 源像素→物理像素→CSS 像素（left=(worldX-camera.x)*camera.scale/dpr，top 同理，宽高=世界尺寸*camera.scale/dpr）；小人热区用精灵不透明身体框：横向世界区间 [origin.x+8, origin.x+24)（宽 16 源像素，对齐座位列宽），纵向 [origin.y+5, origin.y+43)；只在裁剪到 stage 视口内的目标生成或定位热点，随相机帧/场景/导航/尺寸变化重算；同步热区时按紧凑签名去重、按钮 key 用 `${kind}:${id}` 稳定以免重建已聚焦按钮。
+  - 热区集合与动作：楼层视图每个房间一个热区（覆盖房间包围盒，点击 enterRoom(roomId, floorId) 进入房间内部，直接修复楼层视图进不了房间）；房间内部每个可见小人（Bot 与 Agent）一个热区（按身体框定位，点击先 setRoomObjectTab(null) 保证 ApprovalDock/ChatPanel 挂载，再打开该 Bot 聊天，有待处理项时聚焦该 Bot 在 ApprovalDock 的首张待处理卡，不误开其他 Bot 卡）；白板（左上）、便签墙（右上）、目标条（门列顶行）、成员名牌（房间内部底行中央或等价固定展示位）各一个透明热区，分别触发与现有侧栏按钮相同的 setRoomObjectTab('board'|'todos'|'goal') 与 setRoomObjectTab('members') 打开 RoomObjectsPanel 的成员页签（data-testid="room-members-view"，展示成员名与各自状态）；保留既有 .pixel-floor__members 成员列表与侧栏按钮。
+  - 叠层与事件协调：在 .pixel-floor__stage 内加 `.pixel-floor__hits` 覆盖层与透明 `<button type="button" class="pixel-hit-target" data-testid="scene-hit-target" data-hit-kind data-target-id aria-label=...>`，position:absolute、background:transparent、border:0；相机 pointerdown/pointermove/pointerup/pointercancel/wheel 处理绑定/委托到 stage（或等价协调机制）使热区与画布上都能拖拽平移、滚轮平移、Ctrl/Meta+滚轮缩放。pointerdown 只记录起点 clientX/clientY 与 pointerId，不得在 pointerdown 立即 setPointerCapture；仅在 pointermove 位移超过拖拽阈值（约 5 CSS px）后才 setPointerCapture 并标记为拖拽（拖拽中可另在 window 监听 pointermove/pointerup 兜底），短按释放不捕获指针以保证子 `<button>` 正常触发 click（Chromium 不把 pointerup 重定向到 stage），释放位移超过阈值时不触发热区点击/导航；拖动小人不改变小人位置与场景快照（no-manual-move）；悬停 pointerenter/leave 更新 highlightedTarget 传给 drawFloor，光标用像素指针 cursor。
+  - 键盘无障碍、空间顺序与验收：热点全部 native button、可 Tab 聚焦、带经 I18n 的双语可读名称（房间名+成员数、Bot 名、白板/便签墙/目标条/成员名牌），Tab 顺序按楼层→房间→小人的空间顺序稳定（同层按 y 升序、x 升序、id 码点序；房间内小人按落点 y/x，四类对象按位置 y/x）；不新增豁免，总览房间列表与成员列表仍可键盘遍历；e2e 覆盖点击热区进房间/开四类面板（成员名牌打开 room-members-view）、仅键盘 Tab+Enter 导航与焦点框可见、悬停高亮与像素指针、拖拽小人场景快照不变（默认适配倍数下画布像素不变）、English 无未本地化中文；2 张证据图 hit-floor-hover.png、hit-room-objects.png 在 DSH_HIT_EVIDENCE_AFTER 设置时入库；Android 缺口归 android-pixel-parity，本变更不改 android/。
+  - '悬停高亮、像素指针与焦点保持：drawFloor 增加可选 highlight?: {kind: room|bot; id:string}；在瓦片/家具/小人/状态图标绘制之后，于位图缓冲最上层给目标房间包围盒或目标小人身体框（与小人热区同一矩形，裁剪到缓冲范围）画 2 源像素高亮框，2 源像素拆成外圈 1 像素最暗色、内圈 1 像素最亮色，两色均取 atlas 调色板已有色（最亮色 wall.light 同时用于墙面，单色亮框在墙上会隐身；不新增硬编码色/tokens/资产）；无 highlight 时缓冲与现有行为逐字节一致；pixel.css 给 .pixel-hit-target 按悬停/焦点显示 cursor: url("data:image/svg+xml,...") 0 0, pointer（像素箭头，无外部资源；SVG 颜色用 `%23RRGGBB` 编码或命名色，确保 :root 外不出现 #hex 或 rgba?()，满足 pixel-hud-tokens.test.ts 静态审计），聚焦时沿用全局 2px accent focus-visible 焦点框；i18n.ts 按需补双语可读名称与提示。'
+decisions:
+  hotspot-geometry-pure:
+    decision: 热区坐标由纯逻辑 scene-hit-targets.ts 按 CameraFrame+view（cssW/cssH/dpr）+FloorLayout+Scene 换算为相对 stage 的 CSS 像素矩形；随镜头、场景、导航与视口尺寸变化重算，视口外目标不生成或裁剪到视口；纯逻辑可直接单测覆盖平移/缩放/过渡/多 DPR。
+    rationale: 镜头是唯一相机真相，热区必须与画布逐帧对齐；纯函数便于用坐标公式断言，不引入 DOM 依赖。
+  hotspot-set-and-actions:
+    decision: 楼层视图每个房间一个热区进入房间；房间内部每个可见小人一个热区（按身体框定位）：点击先 setRoomObjectTab(null) 确保 ApprovalDock/ChatPanel 挂载，再打开该 Bot 聊天并在有待处理项时聚焦其对应卡片；白板/便签墙/目标条/成员名牌各一个热区，分别触发与现有侧栏按钮相同的 setRoomObjectTab('board'|'todos'|'goal') 与 setRoomObjectTab('members') 打开 RoomObjectsPanel 成员页签（room-members-view，展示成员名与状态）；保留既有 .pixel-floor__members、侧栏按钮与总览/成员列表。
+    rationale: 落实 roadmap 计划的场景可点范围并修复楼层视图无法进房；复用既有四页签面板与列表避免新造面板、保留键盘等价入口。
+  overlay-and-drag-threshold:
+    decision: 在 .pixel-floor__stage 叠透明可聚焦 native button 热区层；相机 pointer/wheel 处理由 stage 统一接收或等价协调，使热区与画布上都能平移/缩放；pointerdown 只记录起点坐标与 pointerId，不得立即 setPointerCapture；仅在 pointermove 位移超过拖拽阈值（约 5 CSS px）后才 setPointerCapture 并标记拖拽，短按释放不捕获指针以保证子 button 正常触发 click；拖动小人不改变位置与场景快照。
+    rationale: 热区必须可点击、可聚焦且不破坏既有相机拖拽/缩放；Chromium 中 pointerdown 立即捕获指针会把 pointerup 重定向到 stage、吞掉子按钮 click（happy-dom 测不出、Electron e2e 必败），延后捕获加拖拽阈值把「拖场景」与「点热区」分开并满足 no-manual-move。
+  hover-highlight-in-buffer:
+    decision: 'drawFloor 可选 highlight 参数在缓冲最上层给悬停房间或小人画 2 源像素高亮框（小人用与热区相同的身体框并裁剪到缓冲）；2 源像素拆成外圈 1 像素最暗色、内圈 1 像素最亮色，两色均取 atlas 调色板已有色（最亮色 wall.light 也用于墙面，单色亮框落在墙上会隐身），不新增硬编码色/资产；无 highlight 时缓冲逐字节不变；热区 CSS 光标为内联像素箭头 data URI（回退 pointer），SVG 颜色用 %23 编码或命名色，:root 外不出现 #hex 或 rgba?()。 热区集合变化后若悬停目标的键已不在最新集合中，或用户执行热区动作，立即清空悬停状态，避免目标移走或导航后残留高亮。'
+    rationale: 计划要求悬停时在位图缓冲画高亮框并切像素指针；缓冲层绘制与场景渲染同管线且可逐像素测试；单色亮框与墙面同色会隐身，外暗内亮双色保证可见且仍只用图集调色板；pixel-hud-tokens.test.ts 静态审计 CSS 色值，%23 编码避免门禁失败。 悬停状态只在按钮 pointerleave 清空时，目标被视口裁剪/导航卸载后会残留到下一次指针移动；syncHits 与 activateHit 主动清空可兜底。
+  keyboard-a11y-i18n-order:
+    decision: 热区是 native button，可 Tab 聚焦、带双语 I18n aria-label/title、可见焦点框；DOM/Tab 顺序按楼层→房间→小人的空间顺序稳定（y/x/id 码点序）；热区同步按紧凑签名去重、按钮 key 用 `${kind}:${id}` 稳定，镜头平移缩放或悬停时只更新位置样式、不重建已聚焦按钮；不扩大 keyboard-scene-traversal-exemption 豁免范围，既有房间/成员列表与其他可点对象继续无障碍。
+    rationale: tech keyboard-scene-traversal-exemption 明确豁免不含场景内其余可点对象；可聚焦热区补齐键盘等价且空间顺序稳定便于键盘用户预测；稳定 key 与去重同步避免相机每帧更新丢焦点（pixel-office-camera 焦点不丢要求）。
+  android-gap-and-scope:
+    decision: 登记 Android 像素办公室暂无同等可聚焦场景热区、悬停高亮与键盘空间顺序遍历能力，缺口由里程碑 android-pixel-parity 对齐；本变更不改 android/、src/preload/pixel.ts、场景规格/纯逻辑/golden 与既有 pixel-office MUST 原文（只 ADDED 新需求）。
+    rationale: 里程碑要求每条变更登记 Android 能力缺口且红线禁止改 android/ 与场景逻辑；本变更只动渲染层/UI 与测试文档。
+  no-delta-tech:
+    decision: 不新增或修改 tech 标准（不带 delta tech）：既有 pixel-scene、pixel-assets、design-tokens 与 pixel-office-exceptions 的 keyboard-scene-traversal-exemption 已覆盖约束，本变更按既有标准合规实现并把可点口径放规格需求与设计文档。
+    rationale: 本变更不新增工程标准，只补场景可点与悬停/键盘行为；把易变坐标/动作规则写进 tech 会重复且难维护。
+  bot-hotspot-body-rect:
+    decision: 小人热区（及悬停高亮框）取精灵不透明身体框：横向世界区间 [origin.x+8, origin.x+24) 宽 16 源像素、对齐座位列宽（spriteOrigin 的 origin.x = ox + cellX*16 - 8；idle-down-0 实算不透明 bbox x=[8,24]），纵向 [origin.y+5, origin.y+43) 高 38 源像素（bbox y=[5,42]）；标准双人房 whiteboard(ix,iy)/bot0(ix+1,iy+1)/goal-bar(ix+2,iy)/bot1(ix+3,iy+1)/sticky-wall(ix+4,iy) 五者零水平重叠。
+    rationale: 32×48 整帧宽 32 源像素，两个小人热区会 100% 覆盖目标条并各盖住一半白板与便签墙，e2e 点对象热区被指针拦截；按 lesson-65d461 提案期实算身体几何即可提前避免。
+  approval-dock-focus-contract:
+    decision: 点击有待处理项的小人热区先 setRoomObjectTab(null) 确保 ApprovalDock 与 ChatPanel 挂载；ApprovalDock 给各待处理 `<article class="pixel-approval-card">` 补 data-bot-id（提问卡经 sessionId 反查 botId）与 tabIndex={-1}，并通过可选聚焦请求 prop 与 onFocusHandled 回调聚焦目标 Bot 的首张待处理卡：请求只在停靠区挂载后的首次聚焦 effect 消费一次（无论是否找到卡都算已消费；之后卡片晚到不补聚焦，停靠区卸载重挂也不再重复生效），消费后立即调用 onFocusHandled(seq) 通知 PixelShell 清空 dockFocus；不得误开其他 Bot 卡片；聚焦候选只认待处理类卡片，排除 control-actions-card 与 computer-active-* 等运行状态/控制卡。ApprovalDock.test.tsx 与 PixelShell.test.tsx 补迟到卡不抢、重挂载不抢、运行状态卡不聚焦、清空请求与悬停清空断言。
+    rationale: 原实现只在找到卡时置组件实例内的已处理标记，卡片晚到或停靠区卸载重挂会再次抢走焦点（点无待处理 Bot 后打字被新审批拽走、关面板再开又跳回旧卡）；把过期语义改为挂载首次 effect 即消费并由父组件清空请求，同时只认待处理卡，才能保证「有待处理项时才聚焦」且不干扰输入。
+alternatives:
+  - option: 用 canvas 自绘的全部命中检测 + 不给 DOM 热区，靠 canvas click 坐标判断
+    reason: 会失去可聚焦、可读名称与 Tab 键盘遍历，违背计划要求与 keyboard-scene-traversal-exemption 的「其余可点对象不在豁免」；热区可访问性无法满足。
+  - option: 把每个房间/小人/对象做成不可聚焦的 div 或纯装饰 span
+    reason: 键盘用户无法遍历场景，无障碍验收不通过；native button 提供 Enter/Space 与焦点框。
+  - option: 只加房间与小人热区，不给白板/便签墙/目标条/成员名牌热区
+    reason: 计划明确要求四类对象各一个热区并打开对应面板，否则像素场景对对象的可点性仍不完整。
+  - option: 为热区高亮新增 tokens.json 色值或新像素资产
+    reason: 色板唯一来源为 tokens.pixel 且本变更不改资产/tokens；高亮应复用 atlas 调色板已有亮色。
+  - option: 成员名牌热区聚焦既有 <ul class="pixel-floor__members"> 列表
+    reason: 该 ul 无 tabIndex 调用 focus 无效且不显示成员状态；RoomObjectsPanel 已有 members 页签（room-members-view）展示成员名与状态，应直接打开该页签。
+  - option: 小人热区按 32×48 整帧或整格生成
+    reason: 整帧横向 32 源像素跨两格，双人房两小人热区会 100% 盖住目标条并各盖一半白板/便签墙，e2e 点击对象被指针拦截；按不透明身体框 16 源像素锁定才零水平重叠。
+risks:
+  - 热区坐标随镜头过渡/DPR/视口尺寸变化可能滞后一帧导致点击偏移；以纯逻辑坐标换算 + 随相机帧/场景/导航/尺寸变化重算并在 e2e 跨 DPR/缩放/平移核对热区中心对准目标。
+  - 悬停高亮写入位图缓冲可能影响既有「主题切换时画布像素不变」或截图断言；高亮由悬停状态驱动、默认无 highlight 时缓冲与现状逐字节一致，仅在悬停时重绘并取消悬停后复原。
+  - 透明热区层或 pointer capture 可能拦截画布的拖拽/滚轮/点击，破坏既有镜头平移缩放与拖动小人不变位，或让子按钮 click 不触发；采用 stage 统一事件协调、pointerdown 只记起点、位移超过约 5 CSS px 才 setPointerCapture，并要求完整回归中既有 camera/office e2e 与点击热区 e2e 都通过。
+  - 标准双人房中小人热区若按整帧或整格生成会覆盖白板/目标条/便签墙热区导致点选被拦截；锁定身体框横向 [origin.x+8, origin.x+24) 宽 16 源像素并单测断言五者零水平重叠，e2e 分别点小人/四类对象验证可达。
+  - 点击有待处理项的小人时 ApprovalDock 可能因 roomObjectTab 非空未挂载且卡片无 data-bot-id/tabIndex 而无法聚焦；点击小人先清空 setRoomObjectTab(null)、卡片加 data-bot-id 与 tabIndex=-1 并经可选聚焦 prop 聚焦目标 Bot 首张卡，单测与 e2e 核对焦点落在目标卡片且不误开其他 Bot 卡。
+  - 成员名牌热区若聚焦既有 <ul class="pixel-floor__members">，该列表无 tabIndex 无法获焦且不显示状态；改走既有 RoomObjectsPanel 的 members 页签（room-members-view），e2e 断言页签含成员名与状态。
+  - '像素指针 data URI 若含 #hex 或 rgb( 会触发 pixel-hud-tokens.test.ts 静态色值审计失败；SVG 颜色用 %23 编码或 white/black 命名色，并把 pixel-hud-tokens.test.ts 纳入 t2 门。'
+  - 新增可聚焦热区若顺序、可读名称或 key 不稳定会影响键盘与读屏体验或丢焦点；统一按空间顺序排序、全部走 I18n、同步按紧凑签名去重并用稳定 key `${kind}:${id}`，English 模式与 i18n 扫描锁定无未本地化中文。
+  - 聚焦请求若不在消费后清空，卡片晚到或停靠区重新挂载会再次抢走焦点（点无待处理 Bot 后在聊天框输入被新审批拽走、关面板再开跳回旧卡）；改为挂载首次 effect 即消费一次、由 PixelShell 清空 dockFocus、聚焦只认待处理类卡，并用单测覆盖迟到卡与重挂路径。

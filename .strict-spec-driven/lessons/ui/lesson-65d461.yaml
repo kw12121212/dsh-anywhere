@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-65d461
+  title: 相对位置的摆放规则，提案阶段就要拿角色帧尺寸与原型几何实算遮挡
+category: ui
+status: active
+created_at: '2026-12-15T20:05:41.855Z'
+updated_at: '2026-12-15T20:05:41.855Z'
+context: 为像素办公室家具层（变更 electron-office-scene-furniture）设计工位桌与显示器的摆放规则，规则以「工位格正上方一格」这类相对位置表达，并声明家具可见。
+observation: 角色帧 32×48 竖着占工位格及其上方两格，摆在 seat.y-1 的工位桌与显示器被坐着的小人盖住，198 个像素只露出 35–53 个；design 风险第 1 条已预见会被遮挡，但方案预审没有实算出来，拖到实现评审才由探针发现，返工走 modify 并重跑证据与完整回归。
+takeaway: 用「正上方」「靠门侧」这类相对位置写摆放规则时，提案阶段就要拿角色帧、气泡、图标的实际尺寸和原型样例的格坐标把遮挡实算一遍，或写成两两求交的断言，把结论写进方案，而不是留到截图评审或实现验收。
+applies_when: 为固定帧尺寸的小人场景写或改任何以相对位置表达的摆放规则（家具、图标、气泡、贴片），且方案里声明「可见」「不被遮挡」时。
+occurrences:
+  - origin: electron-office-scene-furniture
+    date: '2026-12-16'
+    evidence: 铁匠首轮实现评审报告 /tmp/dnr-review-scene-furniture-impl/report.md；返工提交 cbe896c（draw-floor.ts 的 seatDeskPair 改为 seat.y+1 与 seat.x+1）；渲染测试「有人坐着的工位」与变异验证（改回 seat.y-1 时 5 failed）。

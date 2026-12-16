@@ -1,11 +1,36 @@
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import { statusView } from './status'
-import type { Action, Lang } from './status'
+import type { Action, Lang, Tone } from './status'
 
 export interface StatusPanelProps {
   snapshot: ConnectionSnapshot
   lang: Lang
   onAction(action: Action): void
+}
+
+export interface StatusLampProps {
+  snapshot: ConnectionSnapshot
+  lang: Lang
+}
+
+// 顶栏状态灯的紧凑布局与语义色（electron-office-hud-skin）：布局用内联样式（本任务不改 pixel.css），
+// 颜色经主题变量取语义色；状态同时有形状符号与短标签，不只靠颜色。
+const LAMP_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.1rem 0.4rem', border: '1px solid currentColor', lineHeight: '1.2', whiteSpace: 'nowrap' }
+const LAMP_TONE_COLOR: Record<Tone, string> = { ok: 'var(--px-ok)', busy: 'var(--px-warn)', bad: 'var(--px-danger)' }
+
+// 顶栏状态灯（design 决策 online-status-lamp-layout）：在线时收进外壳顶栏的紧凑状态指示。
+// 保留 connection-status 测试钩子、data-status 与 role=status；可读名称走 aria-label（状态名: 标签），形状符号对读屏隐藏。
+export function StatusLamp({ snapshot, lang }: StatusLampProps) {
+  const view = statusView(snapshot, lang)
+  const name = `${view.statusName}: ${view.label}`
+  return (
+    <span class="pixel-status-lamp" role="status" data-testid="connection-status" data-status={snapshot.status} data-tone={view.tone} aria-label={name} title={name} style={{ ...LAMP_STYLE, color: LAMP_TONE_COLOR[view.tone] }}>
+      <span class="pixel-status-lamp__shape" aria-hidden="true">
+        {view.icon}
+      </span>
+      <span class="pixel-status-lamp__label">{view.label}</span>
+    </span>
+  )
 }
 
 // 像素办公室开发期入口的连接状态面板：状态带形状符号与文字标签，符号对读屏隐藏、由文字给出可读名称。

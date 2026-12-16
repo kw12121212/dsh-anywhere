@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-reconnect-foreground-deadend
+approach:
+  - 把“当前是否前台”从异步探测任务里拆出来：android/core 的 NetworkReconnectCoordinator 新增 setForeground(foreground) 轻量入口（stateLock 内只改 inForeground，置 true 时 attempt=0；不探活、不刷新网卡、无 I/O），onForeground()/onBackground() 复用入口；android/app 的 NativeShell 中，前台标志只由主线程的 onForeground/onBackground 同步写入 setForeground(true/false)，onBackground 把原来 executor 任务里的 coordinator.onBackground() 移除；回前台 worker 的探测改调 onRetryTick()（在 ioLock→stateLock 内原子读取 inForeground，退后台即返回 DeferredInBackground、零 I/O、绝不写标志），保留代际校验丢弃过期结果；不再在 worker 调 coordinator.onForeground()，也不做事后 setForeground(false) 回正，满足“前台标志单一写者”不变式。handleReconnectStep 在 RetryScheduled 时仍仅在 NativeShell.inForeground 为真才续排定时，保持后台零探测。新增结构测试锁定这些调用位置与负向约束，core 行为测试覆盖 setForeground 语义，变异演练与模拟器/Redmi 真机锁屏复现佐证。
+decisions:
+  coordinator-sync-foreground-api:
+    decision: 'NetworkReconnectCoordinator 新增 `fun setForeground(foreground: Boolean)`：synchronized(stateLock) 内设置 inForeground，foreground 为 true 时把 attempt 置 0（与现 onForeground 的重置语义一致，让恢复后的首次保底退避不沿用旧的大退避）；不做任何 I/O、探活与刷新网卡。`onBackground()` 改为 `setForeground(false)`，`onForeground()` 在实现内先 `setForeground(true)` 再做 maybeRefreshFacts + probeAndHandle，锁序仍为 ioLock → stateLock。'
+    rationale: 前台标志是生命周期状态，不是某次探测的结果；它必须能被主线程同步、无条件写入，才能在代际检查跳过 worker 任务时仍然正确。该写入只碰 stateLock（微秒级），不会阻塞主线程；把阻塞 I/O 留在 reconnect-worker 上的不变式不被破坏，且为“回前台重置退避”提供统一的测试入口。
+  shell-sync-foreground-in-lifecycle:
+    decision: NativeShell.onForeground 在 `inForeground = true` 之后、`offlineRetryGeneration.incrementAndGet()` 与 `executor.execute` 之前同步调用 `reconnectCoordinator.setForeground(true)`（不放进 executor/reconnectWorker 任务）；reconnectWorker 任务守卫为 `if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute`，随后 `val result = reconnectCoordinator.onRetryTick()` 并 `handleReconnectStep(generation, result)`；onForeground 方法体内不调用 `reconnectCoordinator.onForeground()`、不调用 `reconnectCoordinator.setForeground(false)`（无事后回正）。NativeShell.onBackground 在 `inForeground = false` 后同步调用 `reconnectCoordinator.setForeground(false)`，`executor.execute { machine.onBackground() }` 里不再调用 `reconnectCoordinator.onBackground()`。
+    rationale: onRetryTick() 在 ioLock 内于 stateLock 下原子读取 inForeground：若期间已退后台直接返回 DeferredInBackground（零 I/O、零重建、不写标志）；仍在前台则 maybeRefreshFacts + probeAndHandle，与 onForeground() 等价。前台标志形成单一写者不变式（只有主线程 onForeground/onBackground 写 setForeground），消除 worker 与主线程的写-写竞态（后台漏探/漏重建、以及事后 setForeground(false) 反写回前台标志重现停摆）；无论 machine.onForeground 首探失败还是解锁网络事件递增代际，前台标志都已为 true，定时退避循环不再被 DeferredInBackground 吞掉。
+  generation-only-invalidates-probe-results:
+    decision: offlineRetryGeneration 继续用于作废未到点的退避定时与丢弃过期探测结果（probeOffline/handleReconnectStep/dispatchNetworkEvent/nudge/retry 的现状不变），但不再作为恢复协调器前台标志的前置条件；前台标志仅由同步 setForeground 与 onBackground 写入。
+    rationale: 代际是为了防止旧探测结果或旧定时器覆盖新状态，不是生命周期状态本身；把两者解耦后，根因路径（代际递增导致唯一恢复前台标志的任务被跳过）不再存在，同时保留事件合并/定时作废的现有并发防护。
+  tests-structural-plus-core:
+    decision: '红基线提交两个测试文件：scripts/android-reconnect-foreground.test.mts（结构切片断言 3 条：onForeground 在 executor/reconnectWorker 之前同步 setForeground(true)，worker 调 reconnectCoordinator.onRetryTick() 且方法体不含 reconnectCoordinator.onForeground() 与 reconnectCoordinator.setForeground(false)；onBackground 同步 setForeground(false) 且方法体不再含 reconnectCoordinator.onBackground()；协调器含 setForeground(foreground: Boolean) 且 onForeground/onBackground 复用它）；android/core/src/test/kotlin/work/keepwriting/core/ReconnectForegroundTest.kt（行为测试 3 条：onBackground 后 onRetryTick 返回 DeferredInBackground 且不探活、setForeground(true) 后 onRetryTick 正常探活、setForeground(true) 归零 attempt 并重置退避、setForeground(false) 停止探活）。变异 m1–m6 覆盖：把 setForeground(true) 移入 worker/删除、把 worker 探测改回 coordinator.onForeground()/加回事后 setForeground(false)、把 setForeground(false) 移回 executor/删掉、setForeground 置空、setForeground(true) 不重置 attempt、onRetryTick 忽略 inForeground。'
+    rationale: Android :app 没有 Compose/单元测试环境（项目既有先例 android-connection-ui.test.mts 用端侧结构断言），结构断言锁定端侧调用顺序与“无事后回正”的负向约束防止回归；core 行为测试覆盖新增 API 的实际语义与后台零探测不变式；变异证明断言有牙；结合完整回归与模拟器/真机复现兜底。
+  no-delta-spec-light-lane:
+    decision: 不改主规范与技术标准正文，也不写 delta-spec/delta-scene/delta-tech：offline-auto-reconnect 与 reconnect-liveness-invariants 已经要求“前台重试循环不得停摆”“回到前台立即重试一次”，本次只是恢复它们；按 propose 的 change-lane 规则取 light lane。
+    rationale: 这是恢复既有 MUST 的修复，不是需求变更；避免用新规范漂移主规范、避免伪造需求答案。修复相关证据落在 proposal/design/tasks 与测试/回归证据中。
+alternatives:
+  - option: 不加 core API，只在 NativeShell 里把 reconnectCoordinator.onForeground() 从代际判断里拆出来并用 NativeShell.inForeground 守卫
+    reason: 仍需用 inForeground 与 worker 的异步执行互相回查；锁屏→解锁与在途探测交错时迟到的回调可能把已退后台的标志翻回 true，或使退避重置时机不确定（scheduleOfflineRetry 已按旧 attempt 排定定时），无法得到单一、可测的前台状态入口。
+  - option: 保留 onBackground 中 executor 任务的 reconnectCoordinator.onBackground，仅在 onForeground 里提前 setForeground(true)
+    reason: 快速锁屏再解锁时，排在前面的后台 executor 任务会在同步 setForeground(true) 之后执行，把协调器前台标志又清成 false，根因以竞态形式复现。
+  - option: 修改 NetworkReconnectCoordinator.onRetryTick 忽略 inForeground（永不返回 DeferredInBackground）
+    reason: 违背 offline-auto-reconnect “后台期间不发重连请求”与 reconnect-liveness-invariants 的后台零探测不变量，会让后台持续耗电/探活并破坏既有测试期望。
+  - option: 在 reconnectWorker 里调 coordinator.onForeground()，返回后按 !inForeground 调 setForeground(false) 回正
+    reason: 副脑预审指出有写-写竞态：worker 通过入口检查后若主线程已 onBackground，coordinator.onForeground() 会把后台标志翻回 true 并在后台探活/重建；worker 探测结束读 !inForeground 后若主线恰好 onForeground，事后的 setForeground(false) 会把刚回前台的标志反写回 false，重现原停摆。改走 onRetryTick 的原子读标志可完全避免。
+risks:
+  - core 新增 public 方法并调整 onForeground 内部调用顺序，需确认现有 core 测试（NetworkReconnectSimulationTest/ReconnectLivenessTest 等）与完整回归全部通过
+  - 锁屏/解锁首探失败本身（隧道在 Doze 后短暂不可用或网络就绪延迟）仍会导致“正在连接→离线”的短暂显示；本 change 只保证之后自动退避探测继续并在可达时自动恢复，不承诺解锁瞬间零闪动或立即成功
+  - 结构测试基于源码文本切片，若后续重构方法签名/格式可能误报；保持签名与关键字并在变异演练中验证可打红
+  - API 31 模拟器复现依赖 Windows 模拟器与 mock harness，存在时间/环境不确定性；若不成功须如实记录并用结构/core 行为测试、变异与完整回归兜底

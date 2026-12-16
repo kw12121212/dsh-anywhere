@@ -1,0 +1,22 @@
+12:03:03.777 [postfix round2] 初始：(无胶囊=在线) mock请求=31
+12:03:07.348 keyevent 26 关屏
+12:03:09.351 mWakefulness=Asleep
+12:03:09.616 移除 adb reverse（harness 不可达） list=[]
+12:03:25.421 KEYCODE_WAKEUP（本机无锁屏，唤醒即回 App）
+12:03:26.424 mWakefulness=Awake | mResumedActivity: ActivityRecord{d67aedd u0 work.keepwriting.dshanywhere/.MainActivity t426}
+cat: /sdcard/ui.xml: No such file or directory
+12:03:31.375 724 154   desc:连接状态：离线。点按重试，长按查看连接详情
+saved r33-postfix-round2-after-wake-offline.png
+12:03:32.233 恢复 adb reverse（harness 可达）list=[(reverse) tcp:13089 tcp:13089] mock请求基数=31；不点任何控件
+12:03:38.961 +6.7s (无胶囊=在线) mock请求增量=7
+saved r34-postfix-round2-auto-online.png
+12:03:39.717 自动恢复=1
+12:03:40.722 --- DshReconnect ---
+12-16 12:03:26.999 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=1677 rebuilt=false foreground=true
+12-16 12:03:28.706 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=3940 rebuilt=false foreground=true
+12-16 12:03:32.671 I/DshReconnect(23383): event=step result=RetryScheduled delayMs=6411 rebuilt=false foreground=true
+12-16 12:03:39.116 I/DshReconnect(23383): event=step result=Connected delayMs=0 rebuilt=false foreground=true
+--- mock 恢复可达后首个请求 ---
+2026-12-16T04:03:38.488Z GET / <- 127.0.0.1
+2026-12-16T04:03:38.514Z GET / <- 127.0.0.1
+2026-12-16T04:03:38.532Z GET / <- 127.0.0.1
