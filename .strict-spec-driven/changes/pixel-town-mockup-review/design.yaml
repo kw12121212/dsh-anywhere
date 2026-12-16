@@ -1,0 +1,40 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-town-mockup-review
+approach:
+  - 草稿瓦片与色值：在 assets/pixel/tiles.json 追加 19 个 16×16 瓦片（town-grass、town-path、town-plaza、town-tree、town-roof、town-wall、town-door、town-window-dark、town-window-lit、town-sign、town-alert 与 town-grass/leaves-spring/summer/autumn/winter 八个四季变体），每行 16 个字符合既有 palette 槽位；在 palette.json 增加草稿瓦片用到的槽位并只引用既有令牌或新增令牌；在 testdata/design/tokens.json 的 pixel.scene 新增 grass 与 roof 两组 light/base/dark 材质色（新色值控制在 SCENE_COLOR_LIMIT=32 内），scripts/pixel-tokens.mts 的 MATERIALS 加入 grass/roof、SCENE_KEYS 随之更新，scripts/pixel-atlas.mts 的 EXPECTED_TILE_COUNT 改为 30 且 REQUIRED_TILE_IDS 加入 19 个新 id；node scripts/pixel-atlas.mts --write 重生成 assets/pixel/generated（atlas.bin/atlas.png/frames.json）；android/core 只改 DesignTokens.kt 增加 GRASS/ROOF 三个色值镜像常量与 DesignTokensTest.kt 逐项断言新 ramp 及色板上限，android/gradlew -p android/core test 通过；草稿瓦片只供原型合成，渲染层零引用。
+  - 效果图样例与 PNG（复用现有原型合成器）：testdata/pixel-office/prototype/ 新增 8 份样例文件（town-day-sample.json、town-dusk-sample.json、town-night-sample.json、town-seasons-sample.json、building-dialog-open-sample.json、building-dialog-closed-sample.json、building-narrow-1024-sample.json、concept-later-sample.json），每份 theme.variants 为 ["dark","light"]，按手工 legend/rows 摆出图像，canvas 与 scale 满足输出尺寸；town-day/dusk/night 用同一套小镇全景布局（广场开放工位区含 Agent 小人、两个分组街区共 5 栋建筑、一栋建筑上方「!」、一栋窗户亮灯、村民只带状态图标无进度条，昼夜通过瓦片/主题色示意），town-seasons 为同一角落春夏秋冬四格，building-dialog-open/closed 为建筑内部占满主区域、对话框带村民头像位与白板/便签墙/目标条/显示器示意块，building-narrow-1024 画布宽度乘 scale = 1024 表达 1024 窄窗，concept-later 用示意块标注化身、公告栏与日历牌、农场作物阶段与日报浮层；scripts/pixel-prototype.mts 的 SAMPLE_FILES 追加 8 份、scripts/pixel-prototype.test.mts 同步并保持所有校验通过；node scripts/pixel-prototype.mts --write 写入 16 张 <id>-<variant>.png 并入库。
+  - 评审记录与人工闸门：docs/pixel-office-design.md 新增「效果图评审记录」小节，包含评审要点（整体风格与色调、广场与街区建筑排布、招牌中英文可读性、「!」与亮窗辨识度形状加颜色、对话框对白板与目标条遮挡、1024 窄窗、三档昼夜与四季、深浅主题下 HUD 示意块协调）与 16 行评审表（| 图片 | 结论 | 日期 | 说明 |），每行图片名称为 <id>-<variant>.png、初版结论为「待需求方评审」、日期为「—」、说明列注明示意块与评审要点；文末修订记录追加修订 13（含 pixel-town-mockup-review）。评审任务保持 pending 直到老板逐张给出通过/修改意见；全部通过后把 16 行结论改为「通过」+ 日期、写入带日期的里程碑 note，再完成评审任务并 archive；修改意见在本变更内改图重出后重送审。
+decisions:
+  draft-tiles-tokens-scope:
+    decision: 草稿瓦片固定 19 个 id（town-grass、town-path、town-plaza、town-tree、town-roof、town-wall、town-door、town-window-dark、town-window-lit、town-sign、town-alert、town-grass-spring/summer/autumn/winter、town-leaves-spring/summer/autumn/winter）；tokens pixel.scene 新增 grass/roof 两组 light/base/dark；scripts/pixel-tokens.mts MATERIALS 加入 grass、roof，SCENE_KEYS 自动含 outline；scripts/pixel-atlas.mts EXPECTED_TILE_COUNT=30、REQUIRED_TILE_IDS 追加 19 个新 id；palette 新槽位只引用已有或新增令牌；assets/pixel/generated 由 --write 重生成；android/core 仅改 DesignTokens.kt 与 DesignTokensTest.kt 同步镜像；草稿瓦片不被 src/renderer 引用。
+    rationale: 计划明确草稿瓦片只供效果图使用、渲染层不引用，并给出瓦片种类与色板预算（先在 32 色余量内）；固定 id 清单与校验常量让原型样例、色板校验与 Android 镜像可机检一致，且把改动限制在资产/令牌/原型/文档与两个 Android 镜像文件。
+  mockup-samples-spec:
+    decision: 新增 8 份样例与 16 张 PNG（每份 variants [dark,light]，输出 <id>-<variant>.png）：town-day/dusk/night、town-seasons、building-dialog-open/closed、building-narrow-1024、concept-later；town 全景按 intake town-layout 手工摆放（广场居中放开放工位区含 Agent、两个分组街区共 5 栋建筑、一栋「!」、一栋亮窗、村民只带状态图标无进度）；building-dialog-open/closed 表对话框展开/收起时内容不同（收起后建筑内部占满）；building-narrow-1024 输出宽 1024；concept-later 用主题令牌色示意块表示化身/公告栏/日历牌/农场作物阶段/日报，并在评审记录说明列标注示意；SAMPLE_FILES 追加 8 份，pixel-prototype.test 同步，样例不读 scene-spec 布局规则；输出仅取帧清单调色板/ramps/主题令牌色。
+    rationale: 计划逐项列出需要出的图与评审意图；现有原型合成器已支持 legend/rows/characters/icons/blocks 与主题变体，扩样例即可在场景规格修订前产出效果图；固定 16 张文件清单让评审表与门禁可逐张核对。
+  review-record-and-gate:
+    decision: docs/pixel-office-design.md 新增「效果图评审记录」小节与修订 13；评审表列为 图片|结论|日期|说明，16 行对应 16 张 PNG，初版结论统一「待需求方评审」、日期「—」、说明列标出示意块；人工评审任务 human-review-gate 位于 Verification 且在 final-regression-and-gates 之后，命令检查 16 行均为「通过」+ YYYY-MM-DD；评审未签字前保持 pending、不得 archive/推送/开工后续计划；全部通过后补日期并通过里程碑 note（roadmap CLI/记录）记录结论，修改意见在本变更内改图重出再送审。
+    rationale: 计划明确实现者不得代替需求方签字、tasks 的评审任务在拿到需求方答复前保持未完成、验收要求每张图有需求方通过结论与日期；把评审做成 pending 的显式任务并停在安全点，可保证先给老板看效果图再决定是否归档，避免伪造签字或提前推送未通过评审的资产。
+  no-delta-spec:
+    decision: 本变更不新增或修改 main spec MUST、不新增或修改场景（delta-spec 与 delta-scene 均不生成），只改资产/令牌/原型/文档与 Android 色值镜像；理由记录为 no-delta-spec 与无场景决策（纯资产与评审闸门，无用户可观察行为改变，不新增界面文案）。
+    rationale: 计划明确不新增 MUST、不改渲染层与界面、草稿瓦片渲染层不引用；规格与场景保持不动，避免把评审闸门的临时示意固化成规格要求。
+  android-mirror-and-redline:
+    decision: 只允许修改 android/core/src/main/kotlin/work/keepwriting/core/DesignTokens.kt 与 android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest.kt 同步 pixel.scene 新色值镜像；android/app、android/core 其余文件与所有其它红线（src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、scene-spec/golden/fixtures、src/main/scene、src/renderer、字体与 character/icons 等）零改动；完整回归原样跑 497 字节命令且 android/core test 必须通过（两条镜像已同步，不引入已知缺口）。
+    rationale: 计划要求色值镜像同步且 android/core test 通过，同时 Android 界面不在本变更范围；把 android/ 例外限定为两个镜像文件，既满足回归门禁又不扩大 Android 改动面。
+alternatives:
+  - option: 把草稿瓦片同时接进渲染层直接做小镇实景
+    reason: 计划明确本变更是效果图评审闸门，不改渲染层与界面、不新增 MUST；草稿瓦片只供效果图使用，接入渲染层会把未评审的画面方向写进生产代码并扩大返工面。
+  - option: 直接复用正式像素办公室原型图或只出一张全景图
+    reason: 计划明确要求三档昼夜与四季、对话框展开/收起、1024 窄窗与后续里程碑概念草图，且需求方要逐张评审；少图无法暴露对话框遮挡、窄窗与四季等关键取舍。
+  - option: 先归档推 dev 再等老板评审
+    reason: 计划验收要求评审记录里每张图有需求方通过结论与日期、评审任务在答复前保持未完成，实现者不得代签；先归档会把未通过闸门的资产落到 dev 并打破闸门约束，Chief 2026-12-16 也已确认以计划原文为准、签字前不 archive 不推 dev。
+  - option: 新增草稿瓦片色值不更新校验脚本与 Android 镜像
+    reason: scripts/pixel-tokens.mts 的 SCENE_KEYS/MATERIALS 与 pixel-atlas 的瓦片数会拒绝新键/新瓦片，DesignTokensTest 锁镜像一致、完整回归含 android/core test；不同步会让 dev 回归红。
+risks:
+  - 新色值若不同步 DesignTokens.kt/DesignTokensTest 或超过 pixel.scene 32 色上限，pixel-tokens.mts 与 android/core test 会红；grass/roof 只增 6 色（16→22），并用像素校验与 android/core test 作为门。
+  - 草稿瓦片新增会改变 EXPECTED_TILE_COUNT/REQUIRED_TILE_IDS，既有 atlas 测试与预览若未同步会失败；t1 门同时跑 pixel-tokens/pixel-atlas/Android 测试，t2 跑原型与三份 scripts 测试。
+  - 16 张 PNG 体积与仓库存量可能较大；按既有原型输出尺寸与 scale 控制、全部 PNG 入库并纳入 git，t5 完整回归与 git 状态门确认树干净。
+  - 评审任务若被提前标完成或实现者代签会违反闸门；把 human-review-gate 设为 pending 且门命令要求 16 行通过+日期，评审未签字前运维停在干净安全点、不 archive 不推送。
+  - concept-later 与对话框/窄窗中的未入库元素只能用主题令牌色示意块，若评审误当作最终画面会误导；在评审记录说明列与评审要点中明确标注示意，并请老板按示意评审方向。
