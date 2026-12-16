@@ -51,7 +51,7 @@ sections:
            - ApprovalDock.test.tsx 新增至少 2 条 it（it 计数从 16 增至 ≥18）：a) 请求时目标 Bot 没有卡，焦点留在原卡；之后该 Bot 新卡到达不抢焦点，且 onFocusHandled 对每个请求恰调用一次；b) 请求找到卡并聚焦消费后焦点移开，停靠区卸载再重新挂载同一 focusRequest 不再次抢焦点；同时断言只有 control-actions-card / computer-active 等运行状态卡的 Bot 不被聚焦。
            - PixelShell.test.tsx 新增至少 2 条 it（it 计数从 47 增至 ≥49）：a) 点热区发出的聚焦请求经 onFocusHandled 被消费清空，之后卡片晚到/重挂不抢焦点；b) 悬停目标因热区集合变化（移出视口或导航）消失时 hover 被清空，activateHit 也清 hover，画布不再残留高亮。
         门命令先跑后再交付：改前在 HEAD 82083d6 实跑退出 1、零输出（首个失败子句 grep onFocusHandled 在 ApprovalDock.tsx 0 处）；命令 951 字节、sha16 f9eab75b95e1425d、零分号、bash -n 0。修后输出 H5_FOCUS_HANDLED、H5_TEST_COUNTS、H5_TESTS_PASS、H5_TYPECHECK_EXIT=0。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-scene-hit-targets && mkdir -p /tmp/dnr-hit && grep -qF 'onFocusHandled' src/renderer/pixel/ApprovalDock.tsx && grep -qF 'onFocusHandled' src/renderer/pixel/PixelShell.tsx && echo H5_FOCUS_HANDLED && test "$(grep -cE '^[[:space:]]+it\(' src/renderer/pixel/ApprovalDock.test.tsx)" -ge 18 && test "$(grep -cE '^[[:space:]]+it\(' src/renderer/pixel/PixelShell.test.tsx)" -ge 49 && echo H5_TEST_COUNTS && npx vitest run src/renderer/pixel/scene-hit-targets.test.ts src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ApprovalDock.test.tsx src/main/scene/draw-floor.render.test.ts src/main/pixel-hud-tokens.test.ts > /tmp/dnr-hit/t5-tests.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-hit/t5-tests.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-hit/t5-tests.log)" = 0 && echo H5_TESTS_PASS && npm run typecheck > /tmp/dnr-hit/t5-typecheck.log 2>&1 && echo H5_TYPECHECK_EXIT=0
   Testing:
     scene-hit-targets-e2e-and-evidence:
