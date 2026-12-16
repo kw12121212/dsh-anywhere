@@ -69,5 +69,5 @@ sections:
       text: |-
         人工效果图评审闸门（design 决策 review-record-and-gate）：把 docs/pixel-office-design.md 的 16 张效果图与评审要点交需求方逐张评审，记录每张图的通过或修改意见与日期；全部通过前本任务保持 pending，不得 archive、不得推送 dev、不得开工 pixel-town-scene-spec 及后续计划变更。老板给出通过后：把 16 行评审记录更新为「通过」+ 实际日期（YYYY-MM-DD，保持 `| <png文件名> | 通过 | <日期> |` 前缀）并按计划写入带日期的评审结论里程碑 note（若评审改变布局或配色结论，经 roadmap-generate 更新 electron-office-building 对应 intake 推荐与 notes 后再继续）；有修改意见则在本变更内改图/更新记录并重新提交评审，直到全部通过。本任务不得由实现者或架构师代签，命令只有在拿到需求方通过答复并更新记录且工作树干净后才通过；评审期间如有修改意见导致改图，须在本变更内改图/更新记录→重新送审→并在最终签字后重跑 final-regression-and-gates（t4）完整回归与树干净门，再完成本任务并 archive。
         实跑证据（基点 b437d6b）：本命令改前退出 1、零输出（首个失败子句为 16 行通过记录计数不为 16）；命令 460 字节、sha16 989005e8cdc1a30e、零分号、bash -n 0。通过后输出 M4_REVIEW_SIGNED_OFF、M4_CLEAN_TREE_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-mockup-review && mkdir -p /tmp/dnr-mock && test "$(grep -cE '^\| (town-day|town-dusk|town-night|town-seasons|building-dialog-open|building-dialog-closed|building-narrow-1024|concept-later)-(dark|light)\.png \| 通过 \| 20[0-9]{2}-[0-9]{2}-[0-9]{2} \|' docs/pixel-office-design.md)" = 16 && echo M4_REVIEW_SIGNED_OFF && test -z "$(git status --porcelain)" && echo M4_CLEAN_TREE_OK
