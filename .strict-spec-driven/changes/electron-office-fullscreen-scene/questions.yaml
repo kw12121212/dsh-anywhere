@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-fullscreen-scene
+open: []
+resolved:
+  - id: requirement-problem
+    question: 建筑内部全屏场景与可收起对话框要解决什么现状问题？
+    context: 明确现有侧栏固定 22rem 与场景占满主区域目标的差距。
+    answer: roadmap 计划变更 details 原文：现状 pixel.css 的 .pixel-floor__side 固定 22rem 宽并排在场景右侧，审批停靠区、房间对象面板与成员列表都塞在这个侧栏里；规格 pixel-office-room-layout 的 MUST 是「房间内部以像素场景占主区域，聊天面板固定在右侧；房间默认显示聊天消息，白板、便签墙、目标条与成员名牌对应的面板只在点击后出现」。本变更：建筑内部场景铺满主区域；聊天改为浮在场景右侧的对话框（像素边框），标题区显示当前聊天对象的村民头像与名字（群聊显示建筑招牌；头像与 ManageBotsPanel 同源）；顶栏按钮与一个未占用快捷键一键收起展开，默认展开、按建筑记住收起状态（localStorage）；审批卡、房间对象面板、搜索与需要你改为居中或贴边浮层，场景仍可见；成员列表与房间对象入口保留在对话框标签栏里；聊天能力与待处理作答全部不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 锁定对话框/头像/收起/浮层/快捷键/无障碍/窄窗验收。
+    answer: roadmap 计划变更 details 原文：规格落点 pixel-office-room-layout 的 MODIFIED delta（聊天面板改为可收起的对话框）；pixel-office-shell-parity 的既有快捷键映射不变，新增的收起展开快捷键经 ADD delta 登记且不与现有快捷键及菜单加速键冲突（含 specs/main-window 视图菜单的经典与像素模式切换 CmdOrCtrl+Shift+O）；处置表登记；同步改写设计文档 §5.3 与 §6 并记修订。验收：e2e 断言对话框默认展开并显示头像、收起后场景占满、切换建筑后恢复该建筑的收起状态；既有聊天 e2e 全绿；1024 宽窄窗口布局截图；无障碍与中英双语验收（a11y-i18n-accepted-per-change）：对话框是带可读名称的区域，头像带可读名称，收起后焦点回到收起按钮、展开后焦点落在消息区，浮层打开时焦点进入并在关闭后回到触发它的元素；新增文案经 I18n，English 无未本地化中文。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界？
+    context: 依赖 camera 与 pixel-town-map 已归档；聊天/待处理能力沿用。
+    answer: roadmap 计划变更 depends_on electron-office-camera、pixel-town-map（均已归档）。在建筑内部（room 级含 Bot 私聊）显示可收起对话框与浮层；小镇全景布局不动；不改聊天/审批/待处理语义、场景逻辑/布局/寻路/热区/镜头/昼夜四季；不涉及后续 inworld-info/daylight 之后的里程碑。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定不改聊天能力、场景逻辑、热区镜头、管理面板、Android。
+    answer: roadmap 计划变更：pixel-office-chat-parity 的聊天能力与 pixel-office-pending-parity 的待处理作答全部不变；审批写调用/只读宿主/离线提示/状态判定/只按数据走动不变；场景逻辑/golden/布局/寻路/热区/镜头/导航/昼夜四季/令牌资产不改；不改主进程/preload/Android/搜索需要你管理既有功能；不新增 DS-Bot 端点（头像走白名单 avatar 端点与只读 state 字段）；不改既有快捷键；不新增玩家化身/农场等。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一头像来源、收起记忆、快捷键选择与浮层/焦点口径。
+    answer: roadmap 计划变更 details 与里程碑 intake chat-dialog-default：群聊显示建筑招牌；头像来源与 ManageBotsPanel 同源（state.bots[].avatar 的 image 或 imageRef 经已白名单 avatar 端点取图；Bot 无自定义头像或字段缺失时显示该村民像素小人头部帧；头像只用于对话框，不进场景只读字段）；收起状态默认展开、按建筑记忆在 localStorage；新增快捷键选未占用的 Ctrl/Cmd+Shift+D（与既有像素快捷键及菜单 CmdOrCtrl+R/Shift+O/, 无冲突）；审批卡、房间对象面板、搜索、需要你为居中或贴边浮层且场景仍可见；对话框与头像带可读名称，收起后焦点回收起按钮、展开后焦点落消息区，浮层关闭回触发元素；新增文案经 I18n 双语。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

@@ -1,0 +1,36 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-fullscreen-scene
+approach:
+  - 渲染层像素办公室改造建筑内部布局与对话框：PixelShell 在 room 级（建筑内部与 Bot 私聊）让场景 stage 铺满主区域，原 .pixel-floor__side 固定 22rem 侧栏移除；新增浮在 stage 右侧的可收起游戏式聊天对话框（外层标题栏含头像、名称/建筑招牌、收起按钮；内部保留 ChatPanel 全部能力与既有 testid），默认展开并按目标 id 用 localStorage 记忆收起状态；新增 Ctrl/Cmd+Shift+D 快捷键与顶栏对话气泡图标按钮切换收起/展开（不与现有快捷键/菜单冲突），做焦点管理与可读名称；ApprovalDock 与 RoomObjectsPanel 改为场景上方居中/贴边浮层，成员列表与房间对象页签入口保留在对话框页签栏，搜索/需要你保持浮层；新增纯逻辑模块 chat-dialog.ts（目标/头像来源解析/收起偏好读写/焦点规则）与头像展示（image/imageRef 经白名单 avatar 端点，缺失回退像素小人头部帧或建筑招牌）；同步 MODIFIED pixel-office-room-layout、ADDED pixel-office-chat-dialog-toggle、设计文档 §5.3/§6 与修订 17、处置表新行与受影响行；新增 e2e/pixel-fullscreen-scene.spec.ts 与最小适配既有 e2e。
+decisions:
+  fullscreen-layout-and-dialog:
+    decision: 全屏舞台与对话框布局：room 级（建筑内部与 Bot 私聊，含 currentRoom undefined 的 bot 目标）继续复用同一个常驻 canvas 与 <main class="pixel-floor" data-testid="floor-view" data-level="room">，stage 宽度铺满主区域（删除 .pixel-floor__side 固定 22rem 侧栏及其在文档流中的占位）；聊天对话框以浮层形式固定在 stage 右侧（position:absolute/fixed 相对 .pixel-floor 或 .pixel-floor__stage，宽 clamp(18rem, 28vw, 22rem) 且窄窗不超过约 46vw，max-height 占舞台高度并内部滚动），不挤压 stage 尺寸（收起前后场景画布宽高不变、场景占满主区域）；保留 ChatPanel 组件与全部既有 testid（chat-list、chat-input 等）和发送/流式/附件/侧聊能力；外层新增对话框容器 data-testid="chat-dialog"（role="dialog" 或 region，aria-label 经 I18n 为当前聊天对象名），标题栏含头像、名称/建筑招牌与收起按钮 data-testid="chat-dialog-toggle"（仅 room 级显示，aria-expanded、aria-label 与 title 含快捷键提示）；成员列表与房间对象入口在对话框页签栏（页签：成员、白板、待办、目标；切换不卸载 ChatPanel），收起时只保留一个贴边的小展开把手（data-testid="chat-dialog-handle"，带可读名称），场景仍完全可见；1024 宽窄窗无横向溢出。
+    rationale: 计划要求建筑内部场景铺满主区域、聊天改为浮在场景右侧的可收起对话框、成员列表与房间对象入口保留在对话框标签栏；保留 ChatPanel 与现有 testid 让聊天能力与既有聊天 e2e 改动最小；窄窗约束保证 1024 截图可用。
+  dialog-state-shortcut-focus:
+    decision: '收起状态、快捷键与焦点：新增纯逻辑模块 src/renderer/pixel/chat-dialog.ts：导出 DialogTarget（room 或 bot）、快捷键常量/匹配（Ctrl/Cmd+Shift+D，macOS 用 metaKey，其余 ctrlKey，且与既有 K、1、Shift+B/A/M/J/S 与菜单 CmdOrCtrl+R/Shift+O/, 不冲突）、收起偏好读写（localStorage key `dsh.pixel.chat.dialog.collapsed`，值为 JSON 对象 { [targetId]: true }；读写解析失败/存储不可用一律静默回退为展开，不抛错，只记收起 true 不记展开以减少存储）、isCollapsed(prefs,targetId)；PixelShell 在 room 级进入时读取该 targetId 状态，默认展开；顶栏新增对话气泡图标按钮（data-testid 同 chat-dialog-toggle 或独立 toggle 按钮统一动作，仅 room 级可见）与全局 keydown 监听 Ctrl/Cmd+Shift+D（e.preventDefault；输入框聚焦时也生效但不破坏文本输入，Escape 仍关面板）；切换收起时写 localStorage；收起后焦点移到收起按钮/展开把手，展开后焦点落到消息区（chat-list 容器 tabIndex=-1 并 focus）；对话框容器与头像带可读名称；新增文案经 I18n zh/en，English 无未本地化中文。'
+    rationale: 计划要求顶栏按钮与一个未占用快捷键一键收起展开、默认展开、按建筑记住收起状态（localStorage 既有本机偏好做法）、收起后焦点回按钮展开后入消息区；纯函数聚集快捷键/偏好/目标规则便于单测，localStorage 失败静默保障离线/受限环境。
+  dialog-avatar-and-title:
+    decision: '头像与标题：新增纯逻辑/展示辅助 src/renderer/pixel/chat-dialog.ts（或 dialog-avatar.ts）的 resolveAvatarSource(kind, raw)：Bot 私聊取 state.bots[].avatar（image 字符串优先直接用作 img src；否则 imageRef 非空时标记需调 window.dshPixel.call(''avatar'',{botId}) 取返回 value.image，失败/空回退；同时支持 room.avatar 同源逻辑用于群聊头像）；缺失 avatar 或自定义头像不可用时：Bot 回退该村民像素小人的头部帧（用 atlas character 帧与 botAppearance/palette 画到小画布或等价 DOM 像素图，不调写端点），群聊回退建筑招牌样式（显示 room 名与成员数，或用 town-sign/town-roof 像素图标）；群聊标题显示建筑招牌（room 名 + 成员数），Bot 私聊显示 Bot 名；头像只用于对话框展示，不写回/不改 scene 只读字段、scene-core/golden/场景绘制不变；头像元素带可读名称（role=img/aria-label 经 I18n，例如「<名称> 的头像」）；image/imageRef 请求只在进入对应对话框时触发、失败静默回退，不写日志/落盘敏感 data URL；头像图片按像素风 image-rendering: pixelated 展示，尺寸约 2–3 个像素单位格（如 32–48px）。'
+    rationale: 计划要求标题区显示聊天对象村民头像与名字、群聊显示建筑招牌、头像来源与 ManageBotsPanel 同源（image/imageRef + 白名单 avatar 端点）且缺失显示像素小人头部帧；头像只用于对话框避免污染场景只读契约；无新增外部依赖。
+  overlays-and-tabs:
+    decision: 浮层化与页签：ApprovalDock 与 RoomObjectsPanel 从原侧栏迁为场景上方居中或贴边浮层（绝对/固定定位在 .pixel-floor 或 shell 内，最大宽约 28–32rem、max-height 70vh 内部滚动，带既有像素皮肤；打开时场景在其周围仍可见，不挤压 stage 尺寸；保留既有 data-testid 与全部卡片/页签能力）；搜索与需要你沿用现有 .pixel-panel 浮层（置于场景上方、可被 Escape 关闭）；成员列表与房间对象入口改为对话框页签（data-testid 保留 member-list/成员按钮与 open-board/open-todos/open-goal 等，成员按钮原行为进入对应 Bot/群聊天）；浮层打开时焦点进入首个可聚焦元素，关闭（点击关闭或 Escape）后焦点回到触发元素（若触发元素已卸载/收起到不可见则回到 chat-dialog-toggle 或对话框消息区）；点击小人热区仍需先关房间对象面板再挂载打开对应卡片（既有 dockFocus 行为保留）。
+    rationale: 计划要求审批卡、房间对象面板、搜索与需要你都为居中或贴边浮层且打开时场景仍可见，成员列表与房间对象入口留在对话框标签栏；保留既有面板组件与写调用边界，只改容器定位与焦点管理，避免触碰聊天/审批语义。
+  tests-docs-and-deltas:
+    decision: 测试与文档：新增 chat-dialog.test.ts 覆盖目标判定、快捷键匹配与冲突检查（K/1/Shift+B/A/M/J/S 与 CmdOrCtrl+R/Shift+O/, 不命中）、localStorage 读写/损坏 JSON/不可用静默、默认展开与按 id 记忆；PixelShell.test.tsx 补对话框默认展开、收起/展开快捷键与按钮、焦点回收发、切建筑记忆、头像 fallback、Escape 关浮层与焦点回触发、折叠不卸载聊天能力；新增 e2e/pixel-fullscreen-scene.spec.ts：默认展开且标题显示头像与名（自定义头像 image 与无头像 fallback 两场景）、顶栏按钮或快捷键收起后场景画布占满、进入另一建筑恢复展开、返回/重启恢复收起（localStorage）、审批/房间对象/搜索/需要你浮层打开时场景仍可见且焦点进入/返回、成员与对象页签、1024 宽窄窗截图（存 /tmp/dnr-fs/narrow-1024.png，不写仓库）、English 无未本地化中文；最小适配既有依赖侧栏布局/宽度的像素 e2e（pixel-chat-*、pixel-hud-skin、pixel-speech-bubbles、pixel-office 等，保留原断言意图）；docs/pixel-office-design.md §5.3/§6 改写、新增说明并追加修订 17（2026-12-17）；docs/pixel-office-must-disposition.md 新增 pixel-office-chat-dialog-toggle 行（真实 ADDED MUST）并同步提到固定右侧聊天/房间布局的既有行；MODIFIED delta pixel-office-room-layout 与 ADDED delta pixel-office-chat-dialog-toggle。
+    rationale: 计划落点明确 room-layout MODIFIED、新快捷键经 ADD delta 登记、处置表登记与文档 §5.3/§6 修订；e2e 覆盖计划验收全部条目与无障碍/i18n；对既有 e2e 只做保留意图的布局适配，不改聊天能力。
+  scope-and-redlines:
+    decision: 范围与红线：只改 src/renderer/pixel/**（PixelShell.tsx、ChatPanel.tsx 如需、pixel.css、chat-dialog.ts、i18n.ts、相关单测）、e2e/pixel-*.spec.ts、两份 docs 与本变更目录；不改 src/main/scene、assets/pixel、testdata/pixel-office、scripts、android/、src/preload/pixel.ts、主进程、package-lock、tools、.github/workflows；不改既有快捷键映射表与菜单加速键；头像仅走白名单 avatar 端点与只读 state/live 字段（不新增端点、不新增写调用）；proposal 登记 Android 能力缺口（android-pixel-parity / android-pixel-building）。
+    rationale: 计划 details 规定不改聊天/待处理能力、场景逻辑与只读字段、头像来源仅用既有白名单；把改动锁在渲染层像素目录、e2e 与文档，避免越界到主进程、Android 与资产。
+alternatives:
+  - option: 把聊天侧栏改成可折叠但保留在文档流里（折叠/展开改变主区域宽度），不采用浮层对话框
+    reason: 计划要求建筑内部场景铺满主区域、聊天变为浮在场景右侧的对话框、场景占满不随侧栏伸缩；文档流折叠仍会使场景宽度随展开状态变化，且与「收起后场景占满」的 e2e 验收不符。
+  - option: 不改 ChatPanel 内部，另写一套简化的聊天 UI 只保留输入框与消息列表
+    reason: 计划要求聊天能力与既有 e2e 全绿（流式、Markdown、附件、发送箱、停止/恢复、侧聊等），另写简化 UI 会破坏 pixel-office-chat-parity 并造成大量重复实现。
+risks:
+  - 既有聊天/审批/语音气泡/主题 e2e 与单测大量依赖 .pixel-floor__side 固定侧栏、chat-placeholder、面板位置或宽度；迁移到浮层对话框需逐一最小适配并保留断言意图，完整回归必须全量 e2e 覆盖。
+  - 浮层定位与窄窗 1024 若缺少约束会遮挡场景或横向溢出；对话框收起/展开若错误卸载 ChatPanel 会丢失输入草稿与流式渲染状态；成员/对象页签切换不得卸载 ChatPanel。
+  - 头像经 avatar 端点取 imageRef 时若在界面切换后异步返回可能显示到错误目标上（竞态）；需按当前 targetId 校验、失败静默回退像素头部帧，不记敏感 data URL、不改场景数据。
+  - 新增 Ctrl/Cmd+Shift+D 若与输入法/键盘布局或 macOS Cmd 键处理不当可能触发浏览器行为或冲突；需纯函数匹配并真实验证不命中既有 K/1/Shift+B/A/M/J/S 与菜单 CmdOrCtrl+R/Shift+O/,，且在 room 级才生效。

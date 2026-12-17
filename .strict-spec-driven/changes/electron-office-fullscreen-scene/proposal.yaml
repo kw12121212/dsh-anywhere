@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-fullscreen-scene
+  status: proposed
+summary:
+  what:
+    - 建筑内部全屏场景与游戏式聊天对话框：房间/建筑内部像素场景铺满主区域，原固定 22rem 右侧栏取消；聊天改为浮在场景右侧的可收起游戏式对话框（像素九宫格边框），默认展开，标题区显示当前聊天对象头像与名字（群聊显示建筑招牌与成员数；Bot 私聊显示 Bot 名与头像，头像取 state.bots[].avatar 的 image 或 imageRef 经白名单 avatar 端点取图，缺失/无自定义头像时显示该村民像素小人头部帧；群聊头像取 state.rooms[].avatar 同源逻辑或缺失时用建筑招牌/屋顶像素图标；头像只用于对话框，不进场景只读字段）。
+    - 收起展开与状态记忆：顶栏新增对话气泡图标按钮（仅建筑内部建筑级显示）与新增快捷键 Ctrl/Cmd+Shift+D（与既有像素快捷键 K/1/Shift+B/A/M/J/S 与菜单 CmdOrCtrl+R/Shift+O/, 均不冲突）一键收起/展开；收起状态按建筑（roomId/target id）记在 localStorage（既有像素本机偏好写法，读写失败静默），默认展开，切换建筑/重启后保持；收起后场景完全占满主区域。
+    - 浮层与入口重排：审批卡（ApprovalDock）、房间对象面板（白板/待办/目标/成员页签）改为居中或贴边浮层，打开时场景仍可见（不挤占场景宽度）；搜索与需要你保持浮层并统一叠在场景上方；成员列表与房间对象入口保留在对话框的页签栏（成员页签/对象页签），关闭浮层后回到对话框；聊天/待处理作答能力与既有热区、镜头、导航不变。
+    - 无障碍与文档规格：对话框为带可读名称区域（role=dialog/region + aria-label），头像带可读名称，收起按钮 aria-expanded 与标题提示；收起后焦点回到收起按钮，展开后焦点落到消息区，浮层打开时焦点进入、关闭/Escape 后回到触发元素（若触发元素已卸载则回对话框按钮）；所有新增文案经 I18n zh/en、English 无未本地化中文；MODIFIED delta 修订 pixel-office-room-layout，ADDED delta 新增 pixel-office-chat-dialog-toggle（快捷键与对话框/头像/焦点/记忆），处置表登记；docs §5.3/§6 改写并追加修订 17（2026-12-17）。
+    - Android 能力缺口登记：本变更只实现 Electron 渲染层的建筑内部全屏场景、可收起聊天对话框、头像与浮层交互；Android 像素办公室没有对应可收起对话框/头像/浮层布局能力（仍为固定聊天布局），缺口归里程碑 android-pixel-parity 的 android-pixel-building 计划变更对齐。
+  why:
+    - 里程碑 electron-office-building 计划变更 electron-office-fullscreen-scene 要求场景占满主区域并把聊天做成可收起带头像的游戏式对话框：当前 pixel.css 的 .pixel-floor__side 固定 22rem 占住右侧，审批/房间对象/成员列表都塞在侧栏，与「场景占满主区域」的设计目标及 1024 窄窗体验不符；pixel-town-map/tileset/daylight 已把全景与建筑内部渲染定稿，本变更完成建筑内部布局与浮层交互收口。
+scope:
+  in:
+    - 渲染层布局与对话框：PixelShell 建筑内部（room 级含 Bot 私聊）主区域 stage 铺满宽度；聊天改为浮在 stage 右侧的对话框容器（保留 ChatPanel 全部能力与现有 data-testid），标题栏显示头像、名称/建筑招牌、收起按钮；Dialog 默认展开、收起按 building/target id 存 localStorage；成员列表与房间对象入口放在对话框页签栏（成员/白板/待办/目标）。
+    - 浮层化：ApprovalDock、RoomObjectsPanel 从侧栏迁到场景上方居中/贴边浮层（带 role=dialog 与可读名称、Escape/关闭回焦）；搜索/需要你面板保持浮层；1024 宽窄窗下对话框/浮层不遮挡关键场景且无横向溢出；不改聊天/审批/写操作语义。
+    - 头像与快捷键：新增头像解析纯模块（bot/room avatar image 直接用、imageRef 调 window.dshPixel.call('avatar',{botId|roomId}) 取 image，失败/缺失回退像素小人头部帧或建筑招牌）；新增 Ctrl/Cmd+Shift+D 快捷键与顶栏 dialogue 图标按钮收起/展开（无冲突），焦点管理与可读名称，i18n 新增 zh/en 文案，新增纯逻辑单测。
+    - 测试与文档：新增 dialog-state/avatar 单测与 PixelShell.test 覆盖；新增 e2e/pixel-fullscreen-scene.spec.ts（默认展开带头像、收起场景占满、快捷键、切建筑与重启持久、审批/房间对象/搜索/需要你浮层、焦点、1024 窄窗截图、English 无中文）；适配既有依赖侧栏布局/选择器的像素 e2e（保留断言意图）；docs/pixel-office-design.md §5.3/§6 改写与修订 17、docs/pixel-office-must-disposition.md 新增 pixel-office-chat-dialog-toggle 行并同步受影响行；delta-spec 更新。
+  out:
+    - 不改聊天发送/接收/流式/Markdown/附件/发送箱/停止恢复等能力与待处理作答语义（pixel-office-chat-parity/pending-parity 不变）、不改审批写调用与只读宿主；不改场景逻辑/golden/布局/寻路/热区/镜头/导航/昼夜四季/瓦片令牌；不改建筑内部之外的小镇全景布局；不改 Android/preload/main process/搜索/需要你/管理面板的既有功能；不做玩家化身、农场、成长等后续里程碑。
+    - 不新增 DS-Bot 端点或写调用（头像只走白名单 avatar 端点与只读 state 字段）；不把头像进场景只读字段或场景绘制；不改快捷键映射表中既有项（只新增收起展开一项并登记）；不新增帖子/心情/表情等聊天能力；不碰 main/tag、不发版。
+unchanged_behavior:
+  - 既有聊天能力与全部 data-testid（chat-list、chat-input、发送、流式、附件、侧聊、历史等）保持；审批/写操作/只读宿主/离线提示/降级/状态判定/七态优先级/只按数据走动不变；场景逻辑/golden/布局/热区/镜头/导航/昼夜四季/图集令牌零改动；Android 与 src/preload/pixel.ts、主进程零改动。
+  - 既有快捷键 Ctrl/Cmd+K、Ctrl/Cmd+1、Ctrl/Cmd+Shift+B/A/M/J/S 与菜单 CmdOrCtrl+R/Shift+O/, 不变；搜索/需要你/管理/设置面板功能不变；聊天与审批 e2e 原有断言意图保留；主规格其它 MUST、tech 标准与场景文件不改；English 模式既有文案与可读名称不回退。
+roadmap:
+  milestone: electron-office-building
+  planned_change: electron-office-fullscreen-scene

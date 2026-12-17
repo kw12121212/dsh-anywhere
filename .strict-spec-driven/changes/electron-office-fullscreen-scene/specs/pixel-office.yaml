@@ -1,0 +1,57 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-chat-dialog-toggle:
+      strength: MUST
+      statement: 建筑内部的聊天对话框默认展开，可经顶栏对话气泡图标按钮与新增快捷键 Ctrl/Cmd+Shift+D 一键收起与展开（不与既有像素快捷键 Ctrl/Cmd+K、Ctrl/Cmd+1、Ctrl/Cmd+Shift+B/A/M/J/S 及菜单加速键 CmdOrCtrl+R、CmdOrCtrl+Shift+O、CmdOrCtrl+, 冲突）；收起状态按建筑记在 localStorage 并在切换建筑、重载后保持，存储不可用或损坏时静默回退为展开；对话框标题区显示当前聊天对象头像与名字（群聊显示建筑招牌，头像取 state.bots[].avatar / state.rooms[].avatar 的 image 或经白名单 avatar 端点取 imageRef 图，缺失或失败时回退该村民像素小人头部帧或建筑招牌，头像只用于对话框、不进场景只读字段）；对话框是带可读名称的区域，头像带可读名称，收起后焦点回到收起按钮/把手，展开后焦点落在消息区，新增文案经 I18n 双语、English 模式无未本地化中文。
+      scenarios:
+        shortcut-toggle:
+          - GIVEN: 用户在建筑内部且聊天对话框展开
+          - WHEN: 用户按 Ctrl/Cmd+Shift+D 或点顶栏对话气泡按钮
+          - THEN: 对话框收起或展开，场景随之恢复/让出空间，快捷键不与既有像素快捷键及菜单加速键冲突
+        per-building-memory:
+          - GIVEN: 用户在建筑 A 把对话框收起
+          - WHEN: 进入建筑 B、返回建筑 A，或重载页面后回到 A
+          - THEN: A 保持收起、B 默认展开；localStorage 损坏/不可用时不抛错、按展开处理
+        avatar-and-title:
+          - GIVEN: 群聊或 Bot 私聊对象有自定义头像（image 或 imageRef）或没有头像
+          - WHEN: 打开该聊天对话框
+          - THEN: 标题显示头像与名字/建筑招牌；有自定义头像显示该头像，无头像或取图失败显示像素小人头部帧/建筑招牌；头像不进场景只读字段或场景绘制
+        focus-and-a11y:
+          - GIVEN: 对话框展开或收起、浮层打开或关闭
+          - WHEN: 用户只用键盘或读屏操作
+          - THEN: 对话框与头像有经 I18n 的双语可读名称，收起后焦点回到收起按钮/把手、展开后焦点落在消息区，浮层打开时焦点进入、关闭后回到触发元素，English 模式无未本地化中文
+  MODIFIED:
+    pixel-office-room-layout:
+      strength: MUST
+      statement: 房间内部以像素场景铺满主区域，聊天以浮在场景右侧的可收起游戏式对话框呈现（像素边框，默认展开，标题区显示当前聊天对象的头像与名字，群聊显示建筑招牌）；对话框不挤压场景宽度，收起后场景完全占满；房间默认显示聊天消息，白板、便签墙、目标条与成员名牌对应的面板只在点击后以居中或贴边浮层出现、打开时场景仍可见；成员列表与房间对象入口保留在对话框页签栏。
+      scenarios:
+        default-chat:
+          - GIVEN: 用户刚进入房间内部
+          - WHEN: 尚未点击任何可点对象
+          - THEN: 场景占满主区域，右侧浮着默认展开的聊天对话框并看到聊天消息，看不到看板、待办、目标或成员面板
+        click-object:
+          - GIVEN: 用户在房间内部
+          - WHEN: 用户点击白板/便签墙/目标条/成员名牌或对话框页签
+          - THEN: 对应看板/待办/目标/成员面板以浮层在场景上方出现，关闭后收起且场景仍可见
+        dialog-default-and-collapse:
+          - GIVEN: 用户进入建筑内部，聊天对话框默认展开
+          - WHEN: 用户经顶栏按钮或快捷键收起对话框
+          - THEN: 对话框收起为贴边把手，场景占满主区域；再次展开恢复完整对话框与原有聊天内容
+        dialog-per-building:
+          - GIVEN: 用户在建筑 A 收起对话框
+          - WHEN: 进入建筑 B 后返回 A，或重启/重载页面后回到 A
+          - THEN: A 保持收起状态、B 保持展开，状态按建筑记在 localStorage
+        overlays-keep-scene:
+          - GIVEN: 用户在建筑内部打开审批卡、房间对象面板、搜索或需要你
+          - WHEN: 浮层打开
+          - THEN: 浮层居中或贴边叠在场景上方，场景在周围仍可见且不被挤压缩小，关闭后焦点回到触发元素
+        dialog-tabs-members-objects:
+          - GIVEN: 用户在建筑内部且对话框展开
+          - WHEN: 用户切换对话框页签栏的成员、白板、待办、目标入口
+          - THEN: 成员列表与房间对象面板在对话框/浮层中可达，聊天面板不因页签切换丢失草稿与状态
+  REMOVED: {}

@@ -1,0 +1,73 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-fullscreen-scene
+sections:
+  Implementation:
+    chat-dialog-logic-and-avatar:
+      text: |-
+        建筑内部聊天对话框纯逻辑与头像解析（design 决策 dialog-state-shortcut-focus、dialog-avatar-and-title）。
+        ① 新增 src/renderer/pixel/chat-dialog.ts（文件内注释或常量含字面 `Ctrl/Cmd+Shift+D` 与 `dsh.pixel.chat.dialog.collapsed`；纯逻辑，不依赖 DOM 写操作与 React；读 localStorage 时用 try/catch 静默）：导出 DialogTarget（{kind:'room'|'bot'; id:string}）与 dialogTargetFor(nav, room?)；快捷键常量/匹配 isDialogShortcut(eventLike, platform)（Ctrl/Cmd+Shift+D：macOS metaKey、其余 ctrlKey，shiftKey 为真且无 altKey；不匹配 K/1/Shift+B/A/M/J/S 与菜单 CmdOrCtrl+R/Shift+O/,）；收起偏好 readChatDialogPrefs() / writeChatDialogPrefs(prefs) / isChatDialogCollapsed(prefs,targetId)（localStorage key `dsh.pixel.chat.dialog.collapsed`，值为 JSON `{ [targetId]: true }`，仅记录收起 true；JSON 损坏/存储抛错回退空对象且不抛错）；头像解析 resolveAvatarSource(kind, raw)：对 bot 取 state.bots[].avatar.image（非空字符串直接用）或 avatar.imageRef（标记需调 avatar 端点取图），对 room 取 room.avatar 同源；缺失/非法返回 fallback 标记（bot=像素头部帧、room=建筑招牌）；图像响应校验 helper 等。
+        ② 新增 src/renderer/pixel/chat-dialog.test.ts 覆盖：dialogTargetFor 房间与 Bot 私聊；isDialogShortcut 正例（darwin metaKey 与非 darwin ctrlKey）及与既有快捷键/菜单加速键不冲突（K/1/B/A/M/J/S 带 shift 组合与 R/Shift+O/, 均不命中）；prefs 读写默认展开、按 targetId 记忆、损坏 JSON/undefined/存储异常静默；resolveAvatarSource 的 image/imageRef/缺字段/非法值（空串、非字符串、null）与 room/bot 分支；不写场景数据。
+        ③ 不改 scene-core/golden/资产/其它生产模块（PixelShell 接线在下一任务）；跑 npx vitest run src/renderer/pixel/chat-dialog.test.ts 与 npm run typecheck 通过。
+        实跑证据（基点 852d7bf）：本命令改前退出 1、零输出（缺 chat-dialog.ts）；命令 770 字节、sha16 7e03cacfecad7cd0、零分号、bash -n 0。改后输出 T1_CHAT_DIALOG_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && mkdir -p /tmp/dnr-fs && test -f src/renderer/pixel/chat-dialog.ts && test -f src/renderer/pixel/chat-dialog.test.ts && grep -qF 'Ctrl/Cmd+Shift+D' src/renderer/pixel/chat-dialog.ts && grep -qF 'dsh.pixel.chat.dialog.collapsed' src/renderer/pixel/chat-dialog.ts && grep -qF 'resolveAvatar' src/renderer/pixel/chat-dialog.ts && grep -qF 'isDialogShortcut' src/renderer/pixel/chat-dialog.ts && npx vitest run src/renderer/pixel/chat-dialog.test.ts > /tmp/dnr-fs/t1-vitest.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-fs/t1-vitest.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-fs/t1-vitest.log)" = 0 && npm run typecheck > /tmp/dnr-fs/t1-tsc.log 2>&1 && echo T1_CHAT_DIALOG_OK
+    fullscreen-dialog-and-overlays:
+      text: |-
+        建筑内部全屏场景、可收起聊天对话框、头像与浮层（design 决策 fullscreen-layout-and-dialog、dialog-state-shortcut-focus、dialog-avatar-and-title、overlays-and-tabs）。
+        ① src/renderer/pixel/PixelShell.tsx：room 级（含 Bot 私聊）保留同一 `<main class="pixel-floor" data-testid="floor-view" data-level="room">` 与常驻画布 stage 铺满主区域，删除 .pixel-floor__side 固定 22rem 侧栏；聊天改为浮在 stage 右侧的对话框容器 data-testid="chat-dialog"（像素边框，role=dialog/region 且 aria-label 经 I18n 为当前聊天对象名），标题栏含头像、名称/建筑招牌（群聊显示 room 名 + 成员数）、收起按钮 data-testid="chat-dialog-toggle"（aria-expanded、aria-label/title 含快捷键提示）；ChatPanel 保留全部既有能力与 testid，仅承载于对话框内；收起时不卸载 ChatPanel（隐藏内容或移出可视区保留状态/草稿/流式），显示贴边把手 data-testid="chat-dialog-handle"（带可读名称可点击展开）；对话框页签栏提供成员列表与房间对象入口（保留既有成员按钮/open-board/open-todos/open-goal 等 testid，切换页签不卸载 ChatPanel）；顶栏新增对话气泡图标按钮（room 级可见，data-testid 与对话框收起按钮统一动作的可读名称/快捷键 title），监听 Ctrl/Cmd+Shift+D 调用 isDialogShortcut 切换收起/展开（room 级生效，e.preventDefault）；进入 room/切换目标时按 chat-dialog.ts 读取该 targetId 收起状态（默认展开），切换时写入 localStorage；收起后焦点移到收起按钮/展开把手，展开后焦点落到消息区容器（chat-list 带 tabIndex=-1 并 focus）；成员/对象入口与页签焦点行为保持可读。
+        ② 头像展示：按 resolveAvatarSource 取图；image 直接展示（img 像素风 image-rendering: pixelated，约 32–48px，带经 I18n 的可读名称如「<名称> 的头像」）；imageRef 时经 window.dshPixel.call('avatar',{botId|roomId}) 取 value.image，竞态按当前 targetId 校验、失败/空静默回退；Bot 无头像回退像素小人头部帧（用 atlas 角色帧与 appearance 画到小画布或等价像素图，不调写端点），群聊回退建筑招牌样式（room 名 + 成员数/像素屋顶或招牌图标）；头像数据只进对话框 DOM，不进场景只读字段、场景绘制、日志/落盘。
+        ③ 浮层：ApprovalDock 与 RoomObjectsPanel 从侧栏迁为场景上方居中/贴边浮层（新增 css 类 `.pixel-floating-panel` 与 `.pixel-chat-dialog`，保留像素九宫格边框皮肤与既有 data-testid/能力；绝对/固定定位在 .pixel-floor 或 shell 内、max-height 70vh 内部滚动、不挤压 stage 宽度，打开时场景在其周围仍可见）；搜索/需要你沿用 .pixel-panel 浮层；浮层打开时焦点进入首个可聚焦元素，关闭（按钮/Escape）后焦点回到触发元素（已卸载/不可见则回 chat-dialog-toggle 或消息区）；点击小人热区仍先关房间对象面板再打开对应卡片（dockFocus 不变）。
+        ④ src/renderer/pixel/pixel.css：新增/调整 `.pixel-chat-dialog`（右侧浮层、宽 clamp(18rem,28vw,22rem)、窄窗 ≤46vw、max-height、内部滚动）、`.pixel-chat-dialog__header`、`.pixel-chat-dialog__tabs`、`.pixel-chat-dialog__handle`、`.pixel-floating-panel`（居中/贴边浮层）与收起/展开样式；移除或不再使用 `.pixel-floor__side` 的固定宽度占位；遵守 pixel-hud-tokens.test.ts 审计（:root 外零颜色字面量、字号用 var(--pixel-font-unit)），1024 宽无横向溢出；保留折叠/展开时的 ChatPanel DOM 状态不丢。
+        ⑤ src/renderer/pixel/i18n.ts 新增 zh/en 键（chatDialogAria、chatDialogToggle、chatDialogExpand、chatDialogCollapse、chatDialogShortcutHint、chatDialogMembersTab、chatDialogObjectsTab、avatarAria(name)、roomSignAria 等）并在 SHELL_STRINGS 提供双语，English 无未本地化中文；PixelShell.test.tsx 补：默认展开带头像/标题、收起与展开（按钮与 Ctrl/Cmd+Shift+D）、焦点回收起按钮/展开落消息区、切建筑记忆 localStorage、头像 imageRef call 成功/失败回退、Escape 关浮层回焦、页签切换不卸载 ChatPanel；同步修订依赖侧栏的既有单测。跑 t2 门（chat-dialog/PixelShell/pixel-hud-tokens 单测 + typecheck + i18n 扫描）。
+        实跑证据（基点 852d7bf）：本命令改前退出 1、零输出（缺 chat-dialog 接线标记）；命令 1075 字节、sha16 e675b9826e3a2da8、零分号、bash -n 0。改后输出 T2_FULLSCREEN_UI_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && mkdir -p /tmp/dnr-fs && grep -qF 'data-testid="chat-dialog"' src/renderer/pixel/PixelShell.tsx && grep -qF 'chat-dialog-toggle' src/renderer/pixel/PixelShell.tsx && grep -qF 'chat-dialog-handle' src/renderer/pixel/PixelShell.tsx && grep -qF 'isDialogShortcut' src/renderer/pixel/PixelShell.tsx && test "$(grep -cF 'pixel-floor__side' src/renderer/pixel/PixelShell.tsx)" = 0 && grep -qF 'pixel-chat-dialog' src/renderer/pixel/pixel.css && grep -qF 'pixel-floating-panel' src/renderer/pixel/pixel.css && grep -qF 'chatDialog' src/renderer/pixel/i18n.ts && npx vitest run src/renderer/pixel/chat-dialog.test.ts src/renderer/pixel/PixelShell.test.tsx src/main/pixel-hud-tokens.test.ts > /tmp/dnr-fs/t2-vitest.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-fs/t2-vitest.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-fs/t2-vitest.log)" = 0 && npm run typecheck > /tmp/dnr-fs/t2-tsc.log 2>&1 && node scripts/pixel-i18n-scan.mts > /tmp/dnr-fs/t2-i18n.log 2>&1 && echo T2_FULLSCREEN_UI_OK
+  Testing:
+    fullscreen-e2e-and-adaptation:
+      text: |-
+        全屏建筑内部与对话框 e2e 及既有 e2e 适配（design 决策 tests-docs-and-deltas；保留断言意图）。
+        ① 新增 e2e/pixel-fullscreen-scene.spec.ts：进入建筑内部断言 data-testid chat-dialog 默认展开、标题含头像（带可读名称）与名称/建筑招牌；Bot 自定义头像 image 与无头像回退像素头部帧/群聊建筑招牌两种场景；点击顶栏按钮或按 Ctrl/Cmd+Shift+D 收起后对话把手可见、场景画布占满主区域（stage/main 宽度不被侧栏挤压）、展开恢复原聊天内容与状态；进入建筑 B 默认展开、返回建筑 A 或重载后恢复 A 收起状态（localStorage dsh.pixel.chat.dialog.collapsed）；审批卡、房间对象面板、搜索、需要你作为浮层打开时场景仍可见、Escape/关闭后焦点回触发元素；对话框页签栏成员与白板/待办/目标入口可用且不丢聊天；焦点契约（收起后回收起按钮、展开后落消息区）；English 界面无未本地化中文；1024 宽窄窗布局截图存 /tmp/dnr-fs/narrow-1024.png（不写仓库，用例/代码含字面 narrow-1024）。
+        ② 适配依赖侧栏/固定聊天位置的既有像素 e2e（至少 pixel-chat-ops、pixel-chat-live-refresh、pixel-chat-rich、pixel-hud-skin、pixel-speech-bubbles、pixel-office、pixel-font），保留原断言意图，仅改因侧栏改浮层导致的布局/选择器/宽度假设；写明适配理由；聊天/审批/发音气泡能力不得削弱断言。
+        ③ 门跑 npm run build + 上述 8 个 e2e 文件全过；其余像素 e2e 由 t5 全量回归覆盖。
+        实跑证据（基点 852d7bf）：本命令改前退出 1、零输出（pixel-fullscreen-scene.spec.ts 不存在）；命令 829 字节、sha16 0a9e49b06224761c、零分号、bash -n 0。改后输出 T3_FULLSCREEN_E2E_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && mkdir -p /tmp/dnr-fs && test -f e2e/pixel-fullscreen-scene.spec.ts && grep -qF 'chat-dialog-toggle' e2e/pixel-fullscreen-scene.spec.ts && grep -qF 'chat-dialog' e2e/pixel-fullscreen-scene.spec.ts && grep -qF 'narrow-1024' e2e/pixel-fullscreen-scene.spec.ts && npm run build > /tmp/dnr-fs/t3-build.log 2>&1 && xvfb-run -a npx playwright test e2e/pixel-fullscreen-scene.spec.ts e2e/pixel-chat-ops.spec.ts e2e/pixel-chat-live-refresh.spec.ts e2e/pixel-chat-rich.spec.ts e2e/pixel-hud-skin.spec.ts e2e/pixel-speech-bubbles.spec.ts e2e/pixel-office.spec.ts e2e/pixel-font.spec.ts > /tmp/dnr-fs/t3-e2e.log 2>&1 && grep -qE '[0-9]+ passed' /tmp/dnr-fs/t3-e2e.log && test "$(grep -cE '[0-9]+ failed' /tmp/dnr-fs/t3-e2e.log)" = 0 && echo T3_FULLSCREEN_E2E_OK
+  Verification:
+    fullscreen-docs-and-disposition:
+      text: |-
+        设计文档、处置表与规格同步（design 决策 tests-docs-and-deltas、scope-and-redlines）。
+        ① docs/pixel-office-design.md：改写 §5.3（房间内部：场景占满主区域、可收起游戏式聊天对话框带头像/建筑招牌、默认展开按建筑记忆、成员与房间对象入口在对话框页签栏、浮层口径）与 §6（交互：新增 Ctrl/Cmd+Shift+D 收起展开快捷键与顶栏按钮、审批/房间对象/搜索/需要你浮层与焦点行为），补 1024 窄窗布局与无障碍/i18n 说明；文末修订记录追加「| 修订 17 | 2026-12-17 | 变更 electron-office-fullscreen-scene：... |」（含字面「修订 17」「Ctrl/Cmd+Shift+D」「可收起」与「electron-office-fullscreen-scene」），既有 §17 与其它章节不改。
+        ② docs/pixel-office-must-disposition.md：在「pixel-office 新增需求登记」区新增 `pixel-office-chat-dialog-toggle` 行（标题、承接变更 electron-office-fullscreen-scene、说明含快捷键 Ctrl/Cmd+Shift+D 与既有快捷键/菜单无冲突、头像来源与场景只读边界、Android 缺口归 android-pixel-parity/android-pixel-building）；同步提到固定右侧聊天/房间布局或侧栏的既有行措辞（如实写对话框可收起与浮层，不改处置结论、不虚构其它 id）。
+        ③ 不改任何规格文件与代码（规格 delta 由架构师已写入）。
+        实跑证据（基点 852d7bf）：本命令改前退出 1、零输出（缺「修订 17」等标记）；命令 460 字节、sha16 bc57d1bf691f8269、零分号、bash -n 0。改后输出 T4_FULLSCREEN_DOCS_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && grep -qF '可收起' docs/pixel-office-design.md && grep -qF 'Ctrl/Cmd+Shift+D' docs/pixel-office-design.md && grep -qF '修订 17' docs/pixel-office-design.md && grep -qE '^\| 修订 17 \| 2026-12-17 \|.*electron-office-fullscreen-scene' docs/pixel-office-design.md && grep -qF 'pixel-office-chat-dialog-toggle' docs/pixel-office-must-disposition.md && echo T4_FULLSCREEN_DOCS_OK
+    final-regression-and-gates:
+      text: |-
+        在最终 HEAD 上原样跑 config.yaml 登记的完整回归命令（497 字节，sha16 d5ed5f2bfb94c397；由 config.yaml 读出后直接 bash -c 执行，含 xvfb-run -a npm run test:e2e），按 Chief 2026-12-16 裁定 B 对 android/core 已知过渡缺口例外：把 android/gradlew -p android/core test 包成 (… || true)，清理 JUnit XML 后断言失败集合恰为 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields() 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden()（带 JUnit 5 尾部 () 的完整名匹配；android/core 其余测试必须通过、总数>0），完整回归整体退出 0（typecheck/build/vitest/e2e/Go/像素校验全 EXIT=0）；再过守卫 NATIVE_REFERENCES=0、范围门外 0（白名单：src/renderer/pixel/**、e2e/pixel-*.spec.ts、docs/pixel-office-design.md、docs/pixel-office-must-disposition.md、本变更目录）、红线（相对 dev merge-base）：src/main/scene、android/、assets/pixel、scripts、testdata/pixel-office、package-lock.json、tools/diagserve、.github/workflows、src/preload/pixel.ts 零改动，src/renderer 除 pixel/ 外零改动，无未跟踪文件；树干净。回归关键数字写进交付回报。
+        实跑证据（基点 852d7bf）：本命令在最终 HEAD 执行，改前红不要求；命令 2470 字节、sha16 0e59af29436333b3、零分号、bash -n 0。修后输出 T5_REGRESSION_EXIT=0、T5_ANDROID_ONLY_KNOWN_GAP、T5_GUARD_ZERO、T5_SCOPE_OK、T5_REDLINE_ZERO、T5_CLEAN_TREE_OK。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && mkdir -p /tmp/dnr-fs && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-fs/t5-base-cmd.txt && test "$(wc -c < /tmp/dnr-fs/t5-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-fs/t5-base-cmd.txt && node -e "
+        const fs=require('fs')
+        let s=fs.readFileSync('/tmp/dnr-fs/t5-base-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/dnr-fs/t5-run.txt',s)
+        " && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-fs/t5-run.txt)" > /tmp/dnr-fs/t5-regression.log 2>&1 && echo T5_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        sys.exit(0 if total>0 and set(fails)==expected else 1)
+        " && echo T5_ANDROID_ONLY_KNOWN_GAP && node scripts/native-retirement.mts > /tmp/dnr-fs/t5-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-fs/t5-guard.out && echo T5_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/.*|e2e/pixel-.*\.spec\.ts|docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/electron-office-fullscreen-scene/.*)$' | wc -l)" = 0 && echo T5_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main/scene android assets/pixel scripts testdata/pixel-office package-lock.json tools/diagserve .github/workflows src/preload/pixel.ts | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/renderer | grep -vE '^src/renderer/pixel/' | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T5_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T5_CLEAN_TREE_OK
