@@ -1262,7 +1262,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     // 本地未读标记：仅写本地状态文件，不触发远端端点调用，失败静默忽略以免阻塞浏览
     void window.dshPixel?.markRead?.(roomId)?.catch(() => {})
   }
-  /** 主动打开聊天（点小人热区、搜索结果、需要你条目、提醒横幅、成员名、房间对象面板里的成员）：强制展开该目标的对话框并清除其收起记忆，
+  /** 主动打开聊天（点小人热区、搜索结果、需要你条目、提醒横幅、成员名、房间对象面板里的成员、管理面板的「进入聊天」）：强制展开该目标的
  *  页签回到聊天；从列表 / 建筑热区 / 面包屑的正常进入仍走 enterRoom、按记忆恢复收起状态。 */
   const openChatTarget = (targetId: string, floorId: string | null): void => {
     setDialogPrefs((prev) => updateDialogPrefs(withoutChatDialogCollapsed(prev, targetId)))
@@ -1953,7 +1953,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           readOnly={readOnly}
           onClose={() => setPanel('none')}
           onNavigateTarget={(_kind, id) => {
-            enterRoom(id, nav.floorId)
+            // 管理面板里的「进入聊天」是主动打开：强制展开并清除该目标的收起记忆（与搜索 / 需要你等入口一致）
+            openChatTarget(id, nav.floorId)
             setPanel('none')
           }}
         />

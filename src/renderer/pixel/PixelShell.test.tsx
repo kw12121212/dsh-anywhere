@@ -2498,6 +2498,14 @@ describe('Shell > 全屏场景与聊天对话框（electron-office-fullscreen-sc
     ;(host.querySelectorAll('.pixel-floor__members button')[index] as HTMLButtonElement).click()
     await flush()
   }
+  /** 从对话框「成员」页签按名字点成员进私聊（单测夹具里管理入口按钮也在成员列表容器内，不能按下标取）。 */
+  async function openBotChatNamed(host: HTMLElement, name: string): Promise<void> {
+    await openMembersTab(host)
+    const button = [...host.querySelectorAll<HTMLButtonElement>('.pixel-floor__members button')].find((b) => (b.textContent ?? '').includes(name))
+    expect(button, `成员列表里有 ${name}`).toBeDefined()
+    button!.click()
+    await flush()
+  }
   function key(key: string, init: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean } = {}): void {
     window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
   }
@@ -2858,4 +2866,105 @@ describe('Shell > 全屏场景与聊天对话框（electron-office-fullscreen-sc
     expect(byId(host, 'room-objects-panel')).toBeNull()
     expect(document.activeElement).toBe(byId(host, 'chat-dialog-handle'))
   })
+  it('同值头像：团队数据每次推送都是新对象——头像值不变时不重取 avatar 端点、图片一直显示（应答迟到期间 img 也不消失）、坏图的失败状态不被重置；头像值变了才重取', async () => {
+    const prev = window.dshPixel
+    const pending = new Map<string, (value: unknown) => void>()
+    // 桩拦下全部端点：ChatPanel 的 room-chat / chat 也经它发出，所以只数 avatar 调用（avatarCalls）
+    const call = vi.fn((_endpoint: string, payload: { botId?: string }) => new Promise<unknown>((resolve) => { if (_endpoint === 'avatar' && payload.botId !== undefined) pending.set(String(payload.botId), resolve) }))
+    const avatarCalls = (): unknown[][] => call.mock.calls.filter((c) => c[0] === 'avatar')
+    window.dshPixel = { call } as unknown as typeof window.dshPixel
+    const BROKEN = 'data:image/png;base64,AAAA'
+    try {
+      // Alice 用 imageRef（经端点取图），Bob 用一张解不出图的 data:image（加载失败回退）
+      const withAvatars = (revision: number, aliceRef = 'ref-alice') => ({
+        ...team,
+        revision,
+        rooms: [{ ...team.rooms[0], members: ['bot-alice', 'bot-bob'] }, ...team.rooms.slice(1)],
+        bots: [{ ...team.bots[0], avatar: { imageRef: aliceRef } }, { ...team.bots[1], avatar: { image: BROKEN } }]
+      })
+      const push = async (next: ReturnType<typeof withAvatars>): Promise<void> => {
+        render(<Shell lang="zh" platform="linux" team={next} online={true} atlas={atlas} spec={spec} />, host)
+        await flush()
+      }
+      const host = mount({ team: withAvatars(1) })
+      await openRoom(host)
+      await openBotChat(host)
+      expect(avatarCalls()).toHaveLength(1)
+      expect(avatarCalls()).toContainEqual(['avatar', { botId: 'bot-alice' }])
+      // 同值新对象连推 3 次、应答还没回来：端点不被重复调用，也没有闪回像素头
+      for (const revision of [2, 3, 4]) await push(withAvatars(revision))
+      expect(avatarCalls()).toHaveLength(1)
+      pending.get('bot-alice')?.({ ok: true, value: { image: PNG } })
+      await flush()
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')?.getAttribute('src')).toBe(PNG)
+      // 图片显示后再推送同值新对象：图片一直在、不重取
+      await push(withAvatars(5))
+      expect(avatarCalls()).toHaveLength(1)
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')?.getAttribute('src')).toBe(PNG)
+      expect(host.querySelector('canvas.pixel-chat-dialog__avatar')).toBeNull()
+      // 头像值变了（另一个 imageRef）才重取
+      await push(withAvatars(6, 'ref-alice-2'))
+      expect(avatarCalls()).toHaveLength(2)
+      expect(avatarCalls().at(-1)).toEqual(['avatar', { botId: 'bot-alice' }])
+      // 坏图：加载失败回退像素头部帧后，同值新对象重渲染不重置失败状态——不会再次出现 img，也不会反复加载
+      ;(byId(host, 'crumb-overview') as HTMLButtonElement).click()
+      await flush()
+      await openRoom(host)
+      await openBotChatNamed(host, 'Bob')
+      const bad = host.querySelector('img.pixel-chat-dialog__avatar')
+      expect(bad?.getAttribute('src')).toBe(BROKEN)
+      bad?.dispatchEvent(new Event('error'))
+      await flush()
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')).toBeNull()
+      expect(host.querySelector('canvas.pixel-chat-dialog__avatar')?.getAttribute('aria-label')).toBe('Bob 的头像')
+      for (const revision of [7, 8]) await push(withAvatars(revision))
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')).toBeNull()
+      expect(host.querySelector('canvas.pixel-chat-dialog__avatar')?.getAttribute('aria-label')).toBe('Bob 的头像')
+      expect(avatarCalls()).toHaveLength(2)
+    } finally {
+      window.dshPixel = prev
+    }
+  })
+
+  it('迟到：先切到 Bob，再让 Alice 的 imageRef 应答迟到返回——不覆盖 Bob 的头像、不多发请求', async () => {
+    const prev = window.dshPixel
+    const pending = new Map<string, (value: unknown) => void>()
+    // 桩拦下全部端点：ChatPanel 的 room-chat / chat 也经它发出，所以只数 avatar 调用（avatarCalls）
+    const call = vi.fn((_endpoint: string, payload: { botId?: string }) => new Promise<unknown>((resolve) => { if (_endpoint === 'avatar' && payload.botId !== undefined) pending.set(String(payload.botId), resolve) }))
+    const avatarCalls = (): unknown[][] => call.mock.calls.filter((c) => c[0] === 'avatar')
+    window.dshPixel = { call } as unknown as typeof window.dshPixel
+    try {
+      const PNG_BOB = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8z8DwDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='
+      const teamLate = { ...team, rooms: [{ ...team.rooms[0], members: ['bot-alice', 'bot-bob'] }, ...team.rooms.slice(1)], bots: [{ ...team.bots[0], avatar: { imageRef: 'ref-alice' } }, { ...team.bots[1], avatar: { imageRef: 'ref-bob' } }] }
+      const host = mount({ team: teamLate })
+      await openRoom(host)
+      await openBotChat(host)
+      expect(avatarCalls()).toHaveLength(1)
+      // Alice 的应答还没回来就直接切到 Bob：在 Alice 的私聊里经搜索打开 Bob（不经过小镇全景，DialogAvatar 不卸载，
+      // 迟到的应答真的会落到同一个组件实例上）
+      ;(byId(host, 'open-search') as HTMLButtonElement).click()
+      await flush()
+      const search = byId(host, 'search-input') as HTMLInputElement
+      search.value = 'Bob'
+      search.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+      ;(byId(host, 'search-hit') as HTMLButtonElement).click()
+      await flush()
+      expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('Bob')
+      expect(avatarCalls()).toHaveLength(2)
+      expect(avatarCalls().at(-1)).toEqual(['avatar', { botId: 'bot-bob' }])
+      pending.get('bot-bob')?.({ ok: true, value: { image: PNG_BOB } })
+      await flush()
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')?.getAttribute('src')).toBe(PNG_BOB)
+      // Alice 的迟到应答这时才到：丢弃，不写进 Bob 的头像
+      pending.get('bot-alice')?.({ ok: true, value: { image: PNG } })
+      await flush()
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')?.getAttribute('src')).toBe(PNG_BOB)
+      expect(host.querySelector('.pixel-chat-dialog__title')?.textContent).toBe('Bob')
+      expect(avatarCalls()).toHaveLength(2)
+    } finally {
+      window.dshPixel = prev
+    }
+  })
+
 })

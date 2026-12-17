@@ -11,6 +11,7 @@ import {
   type DialogStorage,
   DIALOG_SHORTCUT_LABEL,
   HEAD_CROP_SIZE,
+  avatarKeyOf,
   clearChatDialogCollapsed,
   composeCharacterIndices,
   cropHeadPixels,
@@ -323,5 +324,18 @@ describe('像素小人头部裁剪', () => {
     const edge = cropHeadPixels(image, { x: 3, y: 2, width: 2, height: 2 })
     expect([edge.width, edge.height]).toEqual([2, 2])
     expect(Array.from(edge.pixels)).toEqual([12, 0, 0, 0])
+  })
+})
+
+describe('avatarKeyOf：头像稳定 key（铁匠实现评审 B1）', () => {
+  it('按头像值派生：同值的不同对象 key 相同，目标或头像值变了 key 才变', () => {
+    const alice = { kind: 'bot', id: 'bot-alice' } as const
+    const bob = { kind: 'bot', id: 'bot-bob' } as const
+    expect(avatarKeyOf(alice, resolveAvatarSource('bot', { imageRef: 'r1' }))).toBe(avatarKeyOf(alice, resolveAvatarSource('bot', { imageRef: 'r1' })))
+    expect(avatarKeyOf(alice, resolveAvatarSource('bot', { image: 'data:image/png;base64,AA' }))).toBe('bot:bot-alice|image:data:image/png;base64,AA')
+    expect(avatarKeyOf(alice, resolveAvatarSource('bot', { imageRef: 'r1' }))).toBe('bot:bot-alice|ref:r1')
+    expect(avatarKeyOf(alice, resolveAvatarSource('bot', { imageRef: 'r2' }))).not.toBe(avatarKeyOf(alice, resolveAvatarSource('bot', { imageRef: 'r1' })))
+    expect(avatarKeyOf(bob, resolveAvatarSource('bot', { imageRef: 'r1' }))).not.toBe(avatarKeyOf(alice, resolveAvatarSource('bot', { imageRef: 'r1' })))
+    expect(avatarKeyOf({ kind: 'room', id: 'room-1' }, resolveAvatarSource('room', null))).toBe('room:room-1|fallback')
   })
 })

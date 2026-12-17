@@ -6,7 +6,7 @@ import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
 import type { Atlas } from '../../main/scene/atlas'
 import { firstFrame } from './draw-floor'
-import { composeCharacterIndices, cropHeadPixels, headCropRect, imageFromAvatarResponse, resolveAvatarSource, type DialogTarget } from './chat-dialog'
+import { avatarKeyOf, composeCharacterIndices, cropHeadPixels, headCropRect, imageFromAvatarResponse, resolveAvatarSource, type DialogTarget } from './chat-dialog'
 import { SHELL_STRINGS } from './i18n'
 import { PixelIcon } from './PixelIcon'
 import type { Lang } from './status'
@@ -30,16 +30,19 @@ export const AVATAR_PX = 32
 
 export function DialogAvatar({ lang, target, name, memberCount, avatarRaw, appearance, atlas }: DialogAvatarProps): preact.JSX.Element {
   const s = SHELL_STRINGS[lang]
-  const source = useMemo(() => resolveAvatarSource(target.kind, avatarRaw), [target.kind, target.id, avatarRaw])
-  const [refImage, setRefImage] = useState<string | null>(null)
-  const [failed, setFailed] = useState(false)
+  // 按值派生稳定 key（铁匠实现评审 B1）：团队数据每次推送都是新对象，头像值不变时 key 不变——下面的 memo、effect 与失败状态都不重置
+  const rawSource = resolveAvatarSource(target.kind, avatarRaw)
+  const avatarKey = avatarKeyOf(target, rawSource)
+  const source = useMemo(() => rawSource, [avatarKey])
+  // imageRef 取回的图与「加载失败」都绑定当时的 key：头像值没变就一直沿用，值变了自然失效，不需要在渲染期 setState 清空
+  const [refState, setRefState] = useState<{ key: string; image: string | null } | null>(null)
+  const [failedKey, setFailedKey] = useState<string | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
 
-  // imageRef：经白名单 avatar 端点取图（Bot 用 botId、群聊用 roomId）；按当前目标校验竞态（切走后迟到的应答丢弃），
+  // imageRef：经白名单 avatar 端点取图（Bot 用 botId、群聊用 roomId）；只在 key 变化时请求一次，切走后迟到的应答丢弃
+  //（清理函数置 cancelled，应答也只写回自己那个 key：Alice 的迟到应答不会覆盖 Bob 的头像）；
   // 失败、超时或应答里的图不是 data:image/ 一律静默回退。
   useEffect(() => {
-    setRefImage(null)
-    setFailed(false)
     if (source.kind !== 'ref') return
     const payload = source.by === 'botId' ? { botId: target.id } : { roomId: target.id }
     let cancelled = false
@@ -48,16 +51,18 @@ export function DialogAvatar({ lang, target, name, memberCount, avatarRaw, appea
     call('avatar', payload)
       .then((res) => {
         if (cancelled) return
-        setRefImage(res?.ok ? imageFromAvatarResponse(res.value) : null)
+        setRefState({ key: avatarKey, image: res?.ok ? imageFromAvatarResponse(res.value) : null })
       })
       .catch(() => {
-        if (!cancelled) setRefImage(null)
+        if (!cancelled) setRefState({ key: avatarKey, image: null })
       })
     return () => {
       cancelled = true
     }
-  }, [source, target.id])
+  }, [avatarKey, source, target.id])
 
+  const failed = failedKey === avatarKey
+  const refImage = refState !== null && refState.key === avatarKey ? refState.image : null
   const image = failed ? null : source.kind === 'image' ? source.image : source.kind === 'ref' ? refImage : null
   const showHeadFrame = image === null && target.kind === 'bot'
 
@@ -89,7 +94,7 @@ export function DialogAvatar({ lang, target, name, memberCount, avatarRaw, appea
   }, [showHeadFrame, target.id, atlas, appearance])
 
   if (image !== null) {
-    return <img class="pixel-chat-dialog__avatar" src={image} alt={s.avatarAria(name)} width={AVATAR_PX} height={AVATAR_PX} onError={() => setFailed(true)} />
+    return <img class="pixel-chat-dialog__avatar" src={image} alt={s.avatarAria(name)} width={AVATAR_PX} height={AVATAR_PX} onError={() => setFailedKey(avatarKey)} />
   }
   if (target.kind === 'bot') {
     return <canvas ref={canvasRef} class="pixel-chat-dialog__avatar" width={AVATAR_PX} height={AVATAR_PX} role="img" aria-label={s.avatarAria(name)} />

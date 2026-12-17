@@ -196,6 +196,15 @@ export function resolveAvatarSource(kind: DialogKind, raw: unknown): AvatarSourc
 }
 
 /** avatar 端点应答 value 里的图像：{ image } 中的 data:image/ 字符串；缺失或非法一律 null（调用方静默回退）。 */
+/** 头像的稳定 key（electron-office-fullscreen-scene，铁匠实现评审 B1）：按头像的「值」而不是对象引用派生——团队数据每次经 IPC
+ *  推送都是新对象，同值头像不该重取；目标或头像值变了 key 才变。DialogAvatar 的 memo / effect / 失败状态都依赖它。 */
+export function avatarKeyOf(target: DialogTarget, source: AvatarSource): string {
+  const prefix = `${target.kind}:${target.id}`
+  if (source.kind === 'image') return `${prefix}|image:${source.image}`
+  if (source.kind === 'ref') return `${prefix}|ref:${source.ref}`
+  return `${prefix}|fallback`
+}
+
 export function imageFromAvatarResponse(value: unknown): string | null {
   if (typeof value !== 'object' || value === null) return null
   const image = (value as { image?: unknown }).image

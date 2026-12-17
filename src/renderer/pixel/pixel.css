@@ -579,6 +579,14 @@ button {
   flex-direction: column;
   align-items: flex-end;
   gap: 0.5rem;
+  /* 列是全高的窄带（收起后约等于把手宽）：自身不拦截指针，免得挡住下面画布的点击与拖拽；可见子元素各自接回指针 */
+  pointer-events: none;
+}
+
+.pixel-chat-dialog__dock,
+.pixel-chat-dialog__frame,
+.pixel-chat-dialog__handle {
+  pointer-events: auto;
 }
 
 /* 列顶的审批浮层承载（架构师裁定 A）：没有卡时不占位；有卡时限高并在内部滚动，把余下高度留给对话框 */
@@ -682,7 +690,6 @@ button {
 }
 
 .pixel-chat-dialog__tabs {
-  flex-wrap: wrap;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
