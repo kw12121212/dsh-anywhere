@@ -14,7 +14,7 @@ sections:
         ④ android/core 的 DesignTokens.kt 的 PixelTokens 新增 DAYLIGHT_DUSK / DAYLIGHT_NIGHT / DAYLIGHT_LAMP 常量；DesignTokensTest.kt 逐项断言与 tokens.json 相等、键恰三个、场景色板去重为 28；仅改这两个 android 文件。
         ⑤ 跑 node scripts/pixel-tokens.mts、scripts/pixel-tokens.test.mts 与 src/main/scene/tokens.test.ts、android/gradlew -p android/core test --tests work.keepwriting.core.DesignTokensTest 全过。（渲染层 DAYLIGHT_COLORS 常量与 node 锁定测试在 t2。）
         实跑证据（基点 3eaa250）：本命令改前退出 1、零输出（tokens.json 缺 daylight）；命令 978 字节、sha16 b45ac24a2bc137d4、零分号、bash -n 0。改后输出 T1_DAYLIGHT_TOKENS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-daylight && mkdir -p /tmp/dnr-day && grep -qF '"daylight"' testdata/design/tokens.json && grep -qF 'DAYLIGHT_KEYS' scripts/pixel-tokens.mts && grep -qF 'daylight' src/main/scene/tokens.ts && grep -qF 'DAYLIGHT_DUSK' android/core/src/main/kotlin/work/keepwriting/core/DesignTokens.kt && grep -qF 'DAYLIGHT_DUSK' android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest.kt && node scripts/pixel-tokens.mts > /tmp/dnr-day/t1-tokens.log 2>&1 && npx vitest run scripts/pixel-tokens.test.mts src/main/scene/tokens.test.ts > /tmp/dnr-day/t1-vitest.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-day/t1-vitest.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-day/t1-vitest.log)" = 0 && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests work.keepwriting.core.DesignTokensTest) > /tmp/dnr-day/t1-android.log 2>&1 && echo T1_DAYLIGHT_TOKENS_OK
     daylight-logic-and-town-rendering:
       text: |-
