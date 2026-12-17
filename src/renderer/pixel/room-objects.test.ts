@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { decodeRoomGoal, decodeRoomProgress, decodeRoomTasks, decodeRoomTodos } from './room-objects'
+import { decodeRoomGoal, decodeRoomProgress, decodeRoomTasks, decodeRoomTodos, stageStateOf } from './room-objects'
 
 describe('房间对象纯逻辑（electron-office-room-objects）', () => {
   it('待办排序：未完成在前、再按 createdAt 升序，畸形条目跳过', () => {
@@ -32,5 +32,32 @@ describe('房间对象纯逻辑（electron-office-room-objects）', () => {
 
     const progress = decodeRoomProgress([{ callId: 'c1', speaking: ['b1'], replies: [{}, {}] }])
     expect(progress).toEqual([{ callId: 'c1', speaking: ['b1'], replyCount: 2 }])
+  })
+
+  it('群目标增量扩展（electron-office-inworld-info）：保留 current 与阶段 id，并给出归一化的阶段状态而 status 原文不变', () => {
+    const goal = decodeRoomGoal({
+      title: 'Ship v2',
+      status: 'active',
+      current: 's2',
+      stages: [
+        { id: 's1', title: 'Design', status: 'done' },
+        { id: 's2', title: 'Build', status: 'active' },
+        { title: 'Verify', status: 'in-review' }
+      ]
+    })
+    expect(goal?.current).toBe('s2')
+    // status 原文照旧（完整面板按它显示），state 是归一化结果
+    expect(goal?.stages.map((stage) => [stage.id, stage.title, stage.status, stage.state])).toEqual([
+      ['s1', 'Design', 'done', 'done'],
+      ['s2', 'Build', 'active', 'active'],
+      [null, 'Verify', 'in-review', 'pending']
+    ])
+    expect(stageStateOf('passed')).toBe('done')
+    expect(stageStateOf('paused')).toBe('pending')
+    // 缺 current 与阶段 id 时为 null，阶段缺省仍为 pending
+    const bare = decodeRoomGoal({ title: 'x', stages: [{ title: 'Only' }] })
+    expect(bare?.current).toBeNull()
+    expect(bare?.stages[0]?.id).toBeNull()
+    expect(bare?.stages[0]?.state).toBe('pending')
   })
 })

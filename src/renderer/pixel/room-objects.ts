@@ -31,15 +31,25 @@ export interface RoomTaskBoard {
   readonly history: readonly RoomTask[]
 }
 
+/** 阶段的归一化状态：passed / done 计已完成、active 为当前、其余待开始。 */
+export type RoomGoalStageState = 'pending' | 'active' | 'done'
+
 export interface RoomGoalStage {
   readonly title: string
+  /** 上游阶段状态原文：完整面板照原样显示。 */
   readonly status: string
+  /** 阶段 id（stages[].id），缺失为 null；群目标的 current 优先按它匹配。 */
+  readonly id: string | null
+  /** status 的归一化结果（不改变 status 的原值）。 */
+  readonly state: RoomGoalStageState
 }
 
 export interface RoomGoal {
   readonly title: string
   readonly status: string
   readonly stages: readonly RoomGoalStage[]
+  /** 当前阶段（goal.current）：阶段 id 或阶段标题的原文，缺失为 null。 */
+  readonly current: string | null
 }
 
 export interface RoomProgressRound {
@@ -129,9 +139,18 @@ export function decodeRoomGoal(raw: unknown): RoomGoal | null {
   for (const item of Array.isArray(obj.stages) ? obj.stages : []) {
     const s = asObj(item)
     const stTitle = asStr(s?.title)
-    if (stTitle !== null) stages.push({ title: stTitle, status: asStr(s?.status) ?? 'pending' })
+    if (stTitle !== null) {
+      const status = asStr(s?.status) ?? 'pending'
+      stages.push({ title: stTitle, status, id: asStr(s?.id), state: stageStateOf(status) })
+    }
   }
-  return { title, status: asStr(obj.status) ?? 'active', stages }
+  return { title, status: asStr(obj.status) ?? 'active', stages, current: asStr(obj.current) }
+}
+
+/** 阶段状态归一化（electron-office-inworld-info）：passed / done → done，active → active，其余 → pending。 */
+export function stageStateOf(status: string): RoomGoalStageState {
+  if (status === 'passed' || status === 'done') return 'done'
+  return status === 'active' ? 'active' : 'pending'
 }
 
 export function decodeRoomProgress(raw: unknown): readonly RoomProgressRound[] {
