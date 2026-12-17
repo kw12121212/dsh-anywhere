@@ -816,6 +816,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/git-diff-n-numstat-ef8e55.yaml
+    must-b1d3e8:
+      title: 改受本地校验 MUST 约束的既有文件前，先在基点跑一次校验：既有文件可能从未通过
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/must-b1d3e8.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
