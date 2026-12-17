@@ -11,6 +11,38 @@
   ],
   "result": {
     "agents": [],
+    "ambient": [
+      {
+        "cell": {
+          "x": 5,
+          "y": 13
+        },
+        "facing": "down",
+        "id": "ambient-block-0-dog",
+        "moving": false,
+        "species": "dog"
+      },
+      {
+        "cell": {
+          "x": 8,
+          "y": 14
+        },
+        "facing": "down",
+        "id": "ambient-plaza-bird",
+        "moving": false,
+        "species": "bird"
+      },
+      {
+        "cell": {
+          "x": 2,
+          "y": 16
+        },
+        "facing": "down",
+        "id": "ambient-plaza-cat",
+        "moving": false,
+        "species": "cat"
+      }
+    ],
     "bots": [
       {
         "botId": "session-bot-main-1",

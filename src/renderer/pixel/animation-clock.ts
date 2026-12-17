@@ -78,6 +78,8 @@ export function createAnimationClock(env: AnimationClockEnv, onBeat: () => void)
  * 场景 tick 是否需要加一：有 Bot 在走动，或场景里存在处于空闲状态（idle）的 Bot，或某 Bot 的 doneSeen 里存在
  * 「当前 tick 减首次观察 tick 小于 doneTicks」的委派（完成态未满）。空闲 Bot 让 tick 持续推进，以便按场景规格
  * states-idle-stroll 踱步（electron-office-idle-stroll）；Agent 不踱步，只有 Agent 时不推进。
+ * 场景里有巡游类环境生物（species 为 dog 或 butterfly）时同样推进，生物才能按步长巡游（pixel-office-ambient-actors）：
+ * 按物种是否存在判定，与 cell 是否为 null 无关，被挤走的生物下一 tick 才能回到锚点。
  * 减少动态效果与 quiet 下条件不变（场景规格 states-reduced-motion 的 affectsScene=false）。
  */
 export function needsSceneTick(scene: Scene, doneTicks: number): boolean {
@@ -86,6 +88,9 @@ export function needsSceneTick(scene: Scene, doneTicks: number): boolean {
     for (const firstSeen of bot.doneSeen.values()) {
       if (scene.tick - firstSeen < doneTicks) return true
     }
+  }
+  for (const creature of scene.ambient) {
+    if (creature.species === 'dog' || creature.species === 'butterfly') return true
   }
   return false
 }

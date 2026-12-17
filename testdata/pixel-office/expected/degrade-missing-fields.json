@@ -13,6 +13,28 @@
   ],
   "result": {
     "agents": [],
+    "ambient": [
+      {
+        "cell": {
+          "x": 10,
+          "y": 9
+        },
+        "facing": "down",
+        "id": "ambient-plaza-bird",
+        "moving": false,
+        "species": "bird"
+      },
+      {
+        "cell": {
+          "x": 2,
+          "y": 11
+        },
+        "facing": "down",
+        "id": "ambient-plaza-cat",
+        "moving": false,
+        "species": "cat"
+      }
+    ],
     "bots": [
       {
         "botId": "session-bot-a",

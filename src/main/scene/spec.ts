@@ -9,6 +9,7 @@
 import { asArray, asObject, nonEmptyString } from './json'
 
 export const SCENE_SPEC_PARTITION_NAMES = [
+  'ambient',
   'conflict',
   'degrade',
   'layout',

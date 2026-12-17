@@ -72,6 +72,7 @@ function scene(bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = 
     tick,
     bots,
     agents,
+    ambient: [],
     layouts: new Map(),
     appearanceOf: () => {
       throw new Error('not used')
@@ -176,6 +177,16 @@ describe('needsSceneTick > 场景 tick 的推进条件', () => {
     expect(needsSceneTick(scene([], [agent()]), 4)).toBe(false)
     expect(needsSceneTick(scene([], [agent({ moving: true })]), 4)).toBe(false)
     expect(needsSceneTick(scene([]), 4)).toBe(false)
+  })
+
+  it('巡游类环境生物让场景 tick 持续推进：有狗或蝴蝶时为真（哪怕它的 cell 为 null），只有猫、鸟或没有环境生物时不推进（pixel-office-ambient-actors）', () => {
+    const creature = (species: Scene['ambient'][number]['species'], cell: { x: number; y: number } | null = { x: 0, y: 0 }) => ({ id: `ambient-${species}`, species, cell, facing: 'down', moving: false })
+    const withAmbient = (ambient: ReturnType<typeof creature>[]): Scene => ({ ...scene([bot({ status: 'working' })]), ambient })
+    expect(needsSceneTick(withAmbient([creature('dog')]), 4)).toBe(true)
+    expect(needsSceneTick(withAmbient([creature('butterfly', null)]), 4)).toBe(true)
+    // 按物种是否存在判定，与 cell 是否为 null 无关：被挤走的生物下一 tick 才能回到锚点
+    expect(needsSceneTick(withAmbient([creature('cat'), creature('bird')]), 4)).toBe(false)
+    expect(needsSceneTick(withAmbient([]), 4)).toBe(false)
   })
 })
 

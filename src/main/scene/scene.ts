@@ -11,6 +11,7 @@
 
 import { type Appearance, agentAppearance, botAppearance } from './appearance'
 import type { Atlas } from './atlas'
+import { ambientBlocks, deriveAmbient, readAmbientRules, stepAmbient, type SceneAmbient } from './ambient'
 import { isStrollAllowedOpenCell, isStrollAllowedRoomCell, readIdleStrollRules, strollPlan } from './idle-stroll'
 import { asArray, asBoolean, asInteger, asObject, nonEmptyString } from './json'
 import { CELL_FLOOR, CELL_OPEN_FLOOR, type Cell, cellKind, type FloorLayout, type LayoutRules, isWalkable, layoutTown, openAreaSeat, readLayoutRules, seatOf, visitorCell } from './layout'
@@ -57,6 +58,8 @@ export interface SceneAgentSprite {
 export interface PreviousSceneSnapshot {
   readonly tick: number
   readonly bots: readonly SceneBot[]
+  /** 上一场景的环境生物（pixel-office-ambient-actors）；旧夹具没有 ambient 时缺省，生物落在各自锚点。 */
+  readonly ambient?: readonly SceneAmbient[]
 }
 
 export interface Scene {
@@ -69,6 +72,8 @@ export interface Scene {
   readonly bots: readonly SceneBot[]
   /** 按 agentId 码点字典序升序。 */
   readonly agents: readonly SceneAgentSprite[]
+  /** 环境生物（纯装饰），按 id 码点升序；cell 为 null 表示本 tick 不显示（pixel-office-ambient-actors）。 */
+  readonly ambient: readonly SceneAmbient[]
   /** 该 Bot 在本场景的外观。 */
   appearanceOf(botId: string): Appearance
   /** 该 Agent 小人在本场景的外观。 */
@@ -139,7 +144,15 @@ export function parsePreviousScene(raw: unknown): PreviousSceneSnapshot | null {
       memberRoomIds
     })
   }
-  return { tick, bots }
+  const ambient: SceneAmbient[] = []
+  for (const item of asArray(root.ambient) ?? []) {
+    const obj = asObject(item)
+    const id = nonEmptyString(obj?.id)
+    const species = nonEmptyString(obj?.species)
+    if (obj === null || id === null || species === null) continue
+    ambient.push({ id, species: species as SceneAmbient['species'], cell: parseCell(obj.cell), facing: nonEmptyString(obj.facing) ?? 'down', moving: asBoolean(obj.moving) ?? false })
+  }
+  return { tick, bots, ambient }
 }
 
 /** 把单个场景编码为可序列化、键序按码点字典序的纯 JSON 对象（用于 golden 快照冻结与断言）。 */
@@ -153,6 +166,13 @@ export function encodeScene(scene: Scene): Record<string, unknown> {
       floorId: agent.floorId,
       moving: agent.moving,
       status: agent.status
+    })),
+    ambient: scene.ambient.map((creature) => ({
+      cell: cell(creature.cell),
+      facing: creature.facing,
+      id: creature.id,
+      moving: creature.moving,
+      species: creature.species
     })),
     bots: scene.bots.map((bot) => {
       const doneEntries = [...bot.doneSeen.entries()].sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0))
@@ -214,6 +234,9 @@ export function buildScene(
   const layouts = new Map<string, FloorLayout>(
     model.floors.map((floor) => [floor.floorId, floor.floorId === town.floorId ? town : { ...town, floorId: floor.floorId }])
   )
+  // 环境生物（pixel-office-ambient-actors）：由小镇规模派生，在 Bot 与 Agent 结算之后按 id 码点升序结算，不进入占用表。
+  const ambientRules = readAmbientRules(spec)
+  const ambientCreatures = deriveAmbient(ambientRules, town, ambientBlocks(model.floors.map((floor) => floor.floorId), model.rooms, openFloorId))
 
   const roomIds = new Set(model.rooms.map((room) => room.roomId))
   const previousBots = new Map((previous?.bots ?? []).map((bot) => [bot.botId, bot]))
@@ -338,7 +361,9 @@ export function buildScene(
         memberRoomIds: goal.memberRoomIds
       }
     })
-    return makeScene(tick, model, rules, layouts, bots, agents, atlas)
+    // 没有上一场景：环境生物落在各自锚点不动。
+    const ambient = stepAmbient(ambientRules, town, ambientCreatures, undefined, tick, tick, [])
+    return makeScene(tick, model, rules, layouts, bots, agents, ambient, atlas)
   }
 
   // 结算前先评估每个 Bot 本 tick 的状态：踱步资格要看是否空闲（evaluate 是纯函数，与原先在组装时调用结果一致）。
@@ -528,8 +553,9 @@ export function buildScene(
       memberRoomIds: goal.memberRoomIds
     }
   })
-
-  return makeScene(tick, model, rules, layouts, bots, agents, atlas)
+  // 环境生物在 Bot 与 Agent 结算之后结算：村民本 tick 的结算格由它们让行，生物从不进入占用表。
+  const ambient = stepAmbient(ambientRules, town, ambientCreatures, previous.ambient, previous.tick, tick, [...bots, ...agents].map((item) => item.cell).filter((cell): cell is Cell => cell !== null))
+  return makeScene(tick, model, rules, layouts, bots, agents, ambient, atlas)
 }
 
 function makeScene(
@@ -539,6 +565,7 @@ function makeScene(
   layouts: ReadonlyMap<string, FloorLayout>,
   bots: readonly SceneBot[],
   agents: readonly SceneAgentSprite[],
+  ambient: readonly SceneAmbient[],
   atlas: Atlas
 ): Scene {
   const facts = model.factOf
@@ -549,6 +576,7 @@ function makeScene(
     layouts,
     bots,
     agents,
+    ambient,
     appearanceOf(botId) {
       const fact = facts.get(botId)
       return botAppearance(atlas, botId, fact?.role ?? null, fact?.capabilities ?? [], fact?.isMainBot ?? false)

@@ -25,11 +25,15 @@ export const FRAMES_FILE = join('assets', 'pixel', 'generated', 'frames.json')
 export const BITMAP_FILE = join('assets', 'pixel', 'generated', 'atlas.bin')
 
 /** 规格必须齐备的九个分区，缺一或多一都算违例。 */
-export const PARTITIONS = ['conflict', 'degrade', 'layout', 'model', 'pathfinding', 'scale', 'serialization', 'states', 'visiting'] as const
+export const PARTITIONS = ['ambient', 'conflict', 'degrade', 'layout', 'model', 'pathfinding', 'scale', 'serialization', 'states', 'visiting'] as const
 /** 设计要求的 7 个状态：优先级表与状态判定规则都必须逐个覆盖。 */
 export const STATUS_STATES = ['idle', 'working', 'waiting', 'paused', 'error', 'offline', 'done'] as const
 /** 不得留实现自定的规则：缺任何一条，三端就会产出同样合法但不同的结果。 */
 export const REQUIRED_RULE_IDS = [
+  'ambient-spawn',
+  'ambient-anchors',
+  'ambient-behavior',
+  'ambient-collision',
   'model-scene-purity',
   'model-tick',
   'model-home-resolution',
@@ -86,6 +90,54 @@ export const REQUIRED_RULE_PARAMS: Readonly<Record<string, Readonly<Record<strin
   'pathfinding-cross-block': { movement: 'town-map-step', floorSwitch: 'target-block', teleport: 'none' },
   'visiting-delegation': { pick: 'startedAt-max', terminalStatuses: 'done,failed,stopped', tieBreak: 'room-id-codepoint-asc' },
   'visiting-priority': { priority: 'delegation,work-room-change,joined-room,removed-from-room' },
+  'ambient-spawn': {
+    array: "ambient",
+    arrayOrder: "codepoint-asc",
+    blockScope: "blocks-with-rooms",
+    blockSpeciesCycle: "dog,butterfly",
+    plazaCreatures: "cat,bird"
+  },
+  'ambient-anchors': {
+    alertCell: "room.x+floor((room.width-1)/2),room.y-1",
+    benchCells: "openArea.x+1,openArea.bottom;openArea.x+width-2,openArea.bottom",
+    birdAnchor: "nearest-tree-to-plaza-centre-tie-y-x-else-plaza-centre",
+    blockAnchor: "corridorColumns[i].x,corridorRows[0].y",
+    butterflyAnchor: "nearest-meadow-to-block-anchor-tie-y-x-else-none",
+    catAnchor: "bench0-right-if-inside-open-area-else-plaza-centre",
+    lampCells: "corridor-rows-both-sides-first-meadow-not-alert-not-tree",
+    lampColumnStride: 6,
+    treeCells: "town-cell-void-and-(x*treeHashX+y*treeHashY)%treeHashModulus==0-not-alert",
+    treeHashModulus: 17,
+    treeHashX: 13,
+    treeHashY: 29
+  },
+  'ambient-behavior': {
+    birdRadius: 2,
+    birdTerrain: "meadow",
+    butterflyRadius: 4,
+    butterflyTerrain: "meadow",
+    catRadius: 2,
+    catTerrain: "open-floor",
+    directionOrder: "up,right,down,left",
+    dogRadius: 6,
+    dogTerrain: "corridor,open-floor,meadow",
+    encoding: "utf8",
+    facingDefault: "down",
+    hash: "fnv1a32",
+    hashInput: "ambientId:stepIndex",
+    patrol: "dog,butterfly",
+    stationary: "cat,bird",
+    stepIntervalTicks: 20
+  },
+  'ambient-collision': {
+    order: "ambient-id-codepoint-asc",
+    previousMissing: "place-at-anchor-no-move",
+    relocateFallback: "cell-null-then-return-to-anchor-if-free",
+    relocateOrder: "up,right,down,left",
+    relocateSearch: "allowed-cells-by-manhattan-then-y-then-x-asc",
+    sameTickGuard: "prev.tick<tick-else-copy-prev",
+    yield: "stay-if-target-occupied-by-bot-agent-ambient-bench-tree-lamp-or-out-of-terrain"
+  },
   'conflict-processing-order': { order: 'bot-id-codepoint-asc' },
   'conflict-occupied-cell': { waitIncrement: 1 },
   'conflict-occupancy-scope': { scope: 'town' },

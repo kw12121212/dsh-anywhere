@@ -30,6 +30,28 @@
         "status": "working"
       }
     ],
+    "ambient": [
+      {
+        "cell": {
+          "x": 2,
+          "y": 5
+        },
+        "facing": "down",
+        "id": "ambient-plaza-bird",
+        "moving": false,
+        "species": "bird"
+      },
+      {
+        "cell": {
+          "x": 2,
+          "y": 10
+        },
+        "facing": "down",
+        "id": "ambient-plaza-cat",
+        "moving": false,
+        "species": "cat"
+      }
+    ],
     "bots": [
       {
         "botId": "session-bot-a",

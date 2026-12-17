@@ -1,5 +1,73 @@
 {
   "partitions": {
+    "ambient": {
+      "rules": [
+        {
+          "id": "ambient-spawn",
+          "params": {
+            "array": "ambient",
+            "arrayOrder": "codepoint-asc",
+            "blockScope": "blocks-with-rooms",
+            "blockSpeciesCycle": "dog,butterfly",
+            "plazaCreatures": "cat,bird"
+          },
+          "statement": "环境生物记录在场景的 ambient 数组（字段 id、species、cell、facing、moving，按 id 码点升序；cell 可为 null 表示本 tick 不显示）：广场固定派生 plazaCreatures 各一只（id 为 ambient-plaza- 加物种名），每个含房间的街区（不含开放区，按楼层顺序）按 blockSpeciesCycle 循环各派生一只（id 为 ambient-block- 加街区序号- 加物种名）；重复构建同一 state、live 与 tick 输出逐项相同，不读随机数与墙钟"
+        },
+        {
+          "id": "ambient-anchors",
+          "params": {
+            "alertCell": "room.x+floor((room.width-1)/2),room.y-1",
+            "benchCells": "openArea.x+1,openArea.bottom;openArea.x+width-2,openArea.bottom",
+            "birdAnchor": "nearest-tree-to-plaza-centre-tie-y-x-else-plaza-centre",
+            "blockAnchor": "corridorColumns[i].x,corridorRows[0].y",
+            "butterflyAnchor": "nearest-meadow-to-block-anchor-tie-y-x-else-none",
+            "catAnchor": "bench0-right-if-inside-open-area-else-plaza-centre",
+            "lampCells": "corridor-rows-both-sides-first-meadow-not-alert-not-tree",
+            "lampColumnStride": 6,
+            "treeCells": "town-cell-void-and-(x*treeHashX+y*treeHashY)%treeHashModulus==0-not-alert",
+            "treeHashModulus": 17,
+            "treeHashX": 13,
+            "treeHashY": 29
+          },
+          "statement": "长椅格是广场开放区底行的 (openArea.x+1, 底行) 与 (openArea.x+width-2, 底行) 两处；猫的锚点是第一张长椅右侧一格，该格在广场开放区内才合法，否则取广场中心；鸟的锚点是距广场中心曼哈顿距离最近的树格（平局取 y 小者、再取 x 小者），没有树时取广场中心；第 i 个街区的锚点是其左侧支路列 corridorColumns[i] 与主路行 corridorRows[0] 的交点；蝴蝶的锚点是距街区锚点最近的草地格（平局取 y 小者、再取 x 小者），没有草地时不派生；树格是镇内草地（CELL_VOID）里满足 (x 乘 treeHashX 加 y 乘 treeHashY) 对 treeHashModulus 取模为 0、且不是任何建筑上方感叹号格（房间包围盒顶行正中一格，x 为 room.x 加 floor((room.width-1) 除以 2)、y 为 room.y 减 1）的格；路灯格沿每条道路行两侧紧邻的一行、从 xFrom 起每 lampColumnStride 列为一段，每段取第一块不是感叹号格、不是树格且未被先前路灯占用的草地；场景逻辑只读这些参数计算，渲染层的树格与路灯格实现须与之一致"
+        },
+        {
+          "id": "ambient-behavior",
+          "params": {
+            "birdRadius": 2,
+            "birdTerrain": "meadow",
+            "butterflyRadius": 4,
+            "butterflyTerrain": "meadow",
+            "catRadius": 2,
+            "catTerrain": "open-floor",
+            "directionOrder": "up,right,down,left",
+            "dogRadius": 6,
+            "dogTerrain": "corridor,open-floor,meadow",
+            "encoding": "utf8",
+            "facingDefault": "down",
+            "hash": "fnv1a32",
+            "hashInput": "ambientId:stepIndex",
+            "patrol": "dog,butterfly",
+            "stationary": "cat,bird",
+            "stepIntervalTicks": 20
+          },
+          "statement": "猫与鸟原地停留（moving 恒为假）；狗在道路、广场开放区与草地巡游、蝴蝶在草地巡游：各物种的允许地形与半径以各自锚点为中心（猫广场开放区半径 2、鸟草地半径 2、狗半径 6、蝴蝶半径 4），允许格是地形允许且距锚点曼哈顿距离不超过半径的格；巡游类每 stepIntervalTicks 步进一次，步序号是 tick 除以 stepIntervalTicks 的整数商，按 hashInput 把生物 id 与步序号用中间的分隔符拼起来（先后顺序照参数写法）、按 encoding 编码后计算 hash（FNV-1a 32 位），对 directionOrder 的表长取模得到方向；步进成功时 moving 为真、facing 取该方向，否则留在原格 moving 为假；没有上一拍的生物 facing 取 facingDefault"
+        },
+        {
+          "id": "ambient-collision",
+          "params": {
+            "order": "ambient-id-codepoint-asc",
+            "previousMissing": "place-at-anchor-no-move",
+            "relocateFallback": "cell-null-then-return-to-anchor-if-free",
+            "relocateOrder": "up,right,down,left",
+            "relocateSearch": "allowed-cells-by-manhattan-then-y-then-x-asc",
+            "sameTickGuard": "prev.tick<tick-else-copy-prev",
+            "yield": "stay-if-target-occupied-by-bot-agent-ambient-bench-tree-lamp-or-out-of-terrain"
+          },
+          "statement": "环境生物按 id 码点升序结算，在全部 Bot 与 Agent 结算完成之后进行，不进入 Bot 的占用表、不阻塞 Bot；没有上一场景或上一场景没有该生物时落在各自锚点不动；上一场景 tick 不小于本 tick 时原样沿用上一拍的 cell、facing 与 moving；巡游的目标格若被任一 Bot 或 Agent 本 tick 的结算格、其他生物本 tick 已结算的格、尚未结算生物上一拍所在的格、长椅格、树格或路灯格占用，或超出允许地形与半径，则留在原格；Bot 与 Agent 结算后若某生物当前格被占用，它立即按 relocateOrder 找第一个合法的相邻格挪过去（不受步长与同 tick 守卫限制，猫与鸟同样适用），四邻都不可用时按距当前格曼哈顿距离升序、再 y 升序、再 x 升序在允许格内找第一个合法格，全无则本 tick 的 cell 置 null；cell 为 null 的生物下一 tick 若锚点未被任何 Bot、Agent 或其他生物占用就回到锚点（回锚点只看锚点有没有被占，不套用树格与长椅排除，因为鸟的锚点本身就是树格），否则仍为 null；因此任何 tick 任何环境生物都不与任何 Bot 或 Agent 同格"
+        }
+      ]
+    },
     "conflict": {
       "rules": [
         {
