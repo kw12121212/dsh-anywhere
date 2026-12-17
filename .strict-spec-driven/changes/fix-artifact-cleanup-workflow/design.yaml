@@ -1,0 +1,14 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-artifact-cleanup-workflow
+approach:
+  - 修改 workflow 两处 gh api 路径为 repos/${GH_REPO}/actions/artifacts；加一轮无删除进展报错退出防死循环；新增 scripts/artifact-cleanup-workflow.test.mts 用 workflow 真实 run 块 + mock gh 做正反行为测试（裸路径 404 复现、正确路径只删旧未过期、删除失败非零退出）。
+decisions:
+  workflow-api-path:
+    decision: '列表 GET 与 DELETE 均用 repos/${GH_REPO}/actions/artifacts[/id]；保留 actions: write 与 cron 17 19 * * *。'
+    rationale: gh api 的路径相对 api.github.com 而非当前仓库，GH_REPO 不会自动补 repos 前缀；日志已证权限正常、404 来自路径。
+alternatives: []
+risks:
+  - GitHub schedule 实际触发时间受队列延迟影响，改后仍需下次 schedule 或手动 workflow_dispatch 实跑验证。

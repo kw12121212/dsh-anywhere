@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-artifact-cleanup-workflow
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '修复 .github/workflows/artifact-cleanup.yml 定时清理工作流：把列表与删除调用从裸 API 路径 actions/artifacts 改为仓库作用域 repos/${GH_REPO}/actions/artifacts（列表与 DELETE 两处），并加防呆：若一轮扫描发现待删 id 却一个也没删成，输出错误并以非零退出终止，避免删除持续失败时 page=1 死循环；tokens/权限与 cron 表达式不变（日志已证 GITHUB_TOKEN 权限 Actions: write，失败根因为 API 路径 404；实际运行时间漂移为 GitHub schedule 排队延迟，非 cron 配置错误）。新增 scripts/artifact-cleanup-workflow.test.mts 以从 workflow 提取真实 run 脚本并用假 gh 桩做行为测试（裸路径 404 必现、正确路径下只删 72h 前的未过期制品、删除失败时非零终止不死循环）。'
+  why:
+    - 'GitHub Actions「Artifact cleanup」连续多天 schedule run 失败（最新 49945899520）：步骤 Delete artifacts older than 72h 在 gh api "actions/artifacts?per_page=100&page=1" 报 gh: Not Found (HTTP 404) 退出 1，旧制品持续堆积；仓库级 actions: write 权限正常，根因是 gh api 路径缺少 repos/<owner>/<repo>/ 前缀。'
+scope:
+  in:
+    - .github/workflows/artifact-cleanup.yml：列表与删除两处 gh api 路径加 repos/${GH_REPO}/ 前缀；一轮无删除进展时非零退出防死循环；新增 scripts/artifact-cleanup-workflow.test.mts 行为测试（mock gh 模拟路径校验/列表分页/删除与删除失败）。
+  out:
+    - '不改 GITHUB_TOKEN 权限（已核实 actions: write）、不改 cron（时间漂移为 schedule 排队）、不改 package.yml 或其它工作流、不发版、不碰 main/tag、不改主规格与技术标准（恢复既有行为，light lane 无 delta）。'
+unchanged_behavior:
+  - 已有 packages 产物流水线、workflow_dispatch 手动触发、72 小时阈值与只删未过期制品的口径、git 分支策略与其它工作流一律不变。

@@ -1,0 +1,20 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-artifact-cleanup-workflow
+sections:
+  Implementation:
+    fix-artifact-cleanup:
+      text: |-
+        修复 artifact-cleanup workflow（L1 light lane，无 delta）：① .github/workflows/artifact-cleanup.yml 列表 gh api 改为 "repos/${GH_REPO}/actions/artifacts?per_page=100&page=${page}"、DELETE 改为 "repos/${GH_REPO}/actions/artifacts/${id}"；在 while 循环内记录本轮删除数（before=$deleted），for 后若 deleted == before 且本轮 ids 非空，则 echo 错误并 exit 1（删除持续失败不再 page=1 死循环，仍保留 gh api -X DELETE ... && deleted=$((deleted+1)) || true 对单个删除失败的容错但一轮零进展即失败）；保留 permissions actions: write、cron 17 19 * * *、72h cutoff、只删未过期口径与最终 deleted 输出。② 新增 scripts/artifact-cleanup-workflow.test.mts（Vitest 行为测试）：从 workflow 读取真实 run 脚本块到临时脚本，用临时 PATH 中的假 gh 桩模拟 API——裸路径 `actions/artifacts` 返回 404 退出 1（复现原故障）、仓库路径 `repos/kw12121212/dsh-anywhere/actions/artifacts` 为列表返回固定 JSON（含 1 个 72h 前未过期制品 id 101 与 1 个新制品 999；删除 101 后再次列表只剩 999）、DELETE 仅接受仓库路径并记录调用；断言正确路径脚本退出 0、只删除 101、最终输出 deleted 1；断言假 DELETE 永远失败时脚本非零退出且不死循环；断言 workflow 含两处 repos/${GH_REPO}/actions/artifacts 且不含裸 "actions/artifacts 调用。③ 不改其它文件与工作流、不改权限/cron/主规格/tech。
+        实跑证据（基点 3a5617d）：本命令改前退出 1、零输出（缺测试文件与正确路径）；命令 655 字节、sha16 f685755593d16827、零分号、bash -n 0。改后输出 T1_ARTIFACT_CLEANUP_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-artifact-cleanup-workflow && mkdir -p /tmp/dnr-clean && test -f scripts/artifact-cleanup-workflow.test.mts && test "$(grep -cF 'repos/${GH_REPO}/actions/artifacts' .github/workflows/artifact-cleanup.yml)" = 2 && test "$(grep -cE '"actions/artifacts' .github/workflows/artifact-cleanup.yml)" = 0 && npm ci > /tmp/dnr-clean/t1-npm.log 2>&1 && npx vitest run scripts/artifact-cleanup-workflow.test.mts > /tmp/dnr-clean/t1-vitest.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-clean/t1-vitest.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-clean/t1-vitest.log)" = 0 && echo T1_ARTIFACT_CLEANUP_OK
+  Verification:
+    verify-and-scope:
+      text: |-
+        L1 收尾验证与证据：在最终 HEAD 跑 scripts/artifact-cleanup-workflow.test.mts 全过（含裸路径 404 复现与修复后删除行为、删除失败防死循环）、native-retirement 守卫 NATIVE_REFERENCES=0、改动范围仅 .github/workflows/artifact-cleanup.yml、scripts/artifact-cleanup-workflow.test.mts 与本变更目录、树干净。因 L1 低风险且 workflow 无本地镜像/构建产物，不跑全量回归；由架构师在合入 dev 后按 Chief 规则如常安排 dev 完整回归（若时间允许）；此外将 workflow 改动说明与本地桩证据回报给架构师，真实 GitHub schedule 运行结果在下次 schedule（或手动 workflow_dispatch）后观察（不手动触发写操作）。
+        实跑证据（基点 3a5617d）：本命令在最终 HEAD 执行；命令 791 字节、sha16 7a556369c84c5d6c、零分号、bash -n 0。改后输出 T2_ARTIFACT_CLEANUP_SCOPE_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-artifact-cleanup-workflow && mkdir -p /tmp/dnr-clean && npx vitest run scripts/artifact-cleanup-workflow.test.mts > /tmp/dnr-clean/t2-vitest.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-clean/t2-vitest.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-clean/t2-vitest.log)" = 0 && node scripts/native-retirement.mts > /tmp/dnr-clean/t2-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-clean/t2-guard.out && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(\.github/workflows/artifact-cleanup\.yml|scripts/artifact-cleanup-workflow\.test\.mts|\.strict-spec-driven/changes/fix-artifact-cleanup-workflow/.*)$' | wc -l)" = 0 && test -z "$(git status --porcelain)" && echo T2_ARTIFACT_CLEANUP_SCOPE_OK
