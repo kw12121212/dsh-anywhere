@@ -12,7 +12,7 @@ summary:
     - 数据与降级：只读已登记字段 rooms[].tasks、rooms[].todos、rooms[].goal（title/status/stages/current）、live.work.rooms 条目的 tool 与 live.work.bots[botId].tool；字段缺失、为空集合或畸形时不显示对应面板、不报错；任务目标、待办正文、群目标与阶段标题、工具名只进内存与 DOM 文本，不写日志、诊断上报或本地存储；只读展示，编辑仍走点击热区打开的既有完整面板与写端点，写端点不变。
     - 小镇全景与规格：小镇全景（含广场开放工位区）不画任何进度像素或信息面板；新增需求 pixel-office-inworld-info（ADDED MUST，含四类面板、降级、只读、无障碍与中英双语场景），MODIFIED pixel-office-scene-furniture 解除「家具不承载信息、不新增界面文案」与场景内只读信息层的冲突；处置表 docs/pixel-office-must-disposition.md 新增 pixel-office-inworld-info 行并同步 scene-furniture 行；docs/pixel-office-design.md §5.3、§5.2 与修订记录（修订 18）同步。
     - 无障碍与中英双语：状态不只靠颜色表达——任务状态有形状与状态文字标签，待办勾选有形状与完成/未完成文字，阶段进度有分段、已完成/总数与阶段状态文字；面板与条目带经 I18n 的双语可读名称；English 模式无未本地化中文，任务目标、待办正文、群目标标题、阶段标题与工具名是数据不翻译；减少动态效果或团队 motion 为 quiet 时信息照常显示且无动画。
-    - Android 能力缺口登记：本变更只实现 Electron 像素版建筑内部场景内只读信息面板；Android 像素办公室暂无对应能力，缺口由里程碑 android-pixel-parity 的 android-pixel-building 计划变更对齐。
+    - Android 能力缺口登记：本变更只实现 Electron 像素版建筑内部场景内只读信息面板；Android 像素办公室暂无对应能力，缺口登记在里程碑 android-pixel-parity 的 android-pixel-building 计划变更 details ③（建筑内部信息进场景，白板/便签墙/目标条/显示器内容与对应面板一致、小镇全景不显示进度），本变更不改 Android 代码、不追加 roadmap 改动；归档时核对 roadmap 登记仍在。
   why:
     - 里程碑 electron-office-building 计划变更 electron-office-inworld-info 要求建筑内部的白板、便签墙、目标条与显示器直接显示真实进度；现状里它们只是七种装饰家具瓦片中的一块，房间里的任务、待办、群目标与当前工具只有点击打开面板后才看得到。
     - 小镇全景不显示进度已由 pixel-town-map 与 electron-office-daylight 定稿，本变更把进度收进建筑内部画面，形成「全景只看活动迹象、进建筑才看进度」的完整信息层级；这也是 electron-office-building 里程碑的最后一条计划变更。
@@ -22,7 +22,7 @@ scope:
     - 位图与叠层：draw-floor.ts 新增可选信息面板绘制层（瓦片与家具之上、小人之下），用图集既有调色板槽位画面板底、边框、任务状态形状、待办勾选框、阶段进度分段与工具标记，不改瓦片、布局、场景逻辑、可走性、工位格与 golden；drawTown 不接收信息层参数；PixelShell.tsx 在既有重绘回调里同步 DOM 文字叠层（pointer-events none、无按钮/输入/tabindex、不进 Tab 顺序），随镜头与小人位移更新；pixel.css 用既有 --px-* 与 --pixel-font-unit 做像素皮肤。
     - 数据源与隐私：只读 rooms[].tasks、rooms[].todos、rooms[].goal、live.work.rooms 条目 tool 与 live.work.bots[botId].tool；任务与待办正文等文本只进内存与 DOM 文本，不写日志/诊断/localStorage；不新增 DS-Bot 端点或写调用。
     - 无障碍与中英双语：i18n.ts 新增面板名称、任务/阶段状态标签、待办完成/未完成、溢出计数、工具说明与条目可读名称的 zh/en 字符串；状态以形状加文字表达；任务/待办/目标/阶段标题/工具名作为数据不翻译；English 模式无未本地化中文。
-    - 测试与文档：新增 inworld-info.test.ts、扩展 draw-floor.render.test.ts 与 PixelShell.test.tsx、新增 e2e/pixel-inworld-info.spec.ts；docs/pixel-office-design.md 与 docs/pixel-office-must-disposition.md 同步；delta spec 更新 pixel-office-scene-furniture 并新增 pixel-office-inworld-info。
+    - 测试与文档：新增 inworld-info.test.ts、inworld-info.render.test.ts（置于 src/renderer/pixel/，与 draw-town.test.ts 同处，不触碰红线 src/main/scene）并扩展 PixelShell.test.tsx、新增 e2e/pixel-inworld-info.spec.ts；docs/pixel-office-design.md 与 docs/pixel-office-must-disposition.md 同步；delta spec 更新 pixel-office-scene-furniture 并新增 pixel-office-inworld-info。
   out:
     - 不改小镇全景绘制、布局、寻路、场景规格、golden、镜头、热区、导航、昼夜四季、瓦片/令牌/资产、对话框与审批交互、聊天与待处理能力、管理/设置/搜索/需要你；不改写端点与只读宿主行为；不做玩家化身、农场、成长等后续里程碑；不改 Android、src/preload/pixel.ts、src/main、assets/pixel、scripts、testdata/pixel-office、tools、package-lock 与工作流。
     - 不把任务/待办/目标/工具写进场景只读字段或新增端点；不做场景内编辑交互（写操作仍只在点击对象打开的完整面板中）；不改变既有快捷键；信息层加静态画面不加动画或过渡；不加新瓦片、图集、调色板或设计令牌。

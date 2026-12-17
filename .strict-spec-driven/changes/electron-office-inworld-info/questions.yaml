@@ -29,14 +29,14 @@ resolved:
   - id: requirement-non-goals
     question: 哪些不做、哪些既有行为不能变？
     context: 锁定只读、不改写端点、不改场景与全景、不碰 Android。
-    answer: roadmap 计划变更：只读展示，编辑仍走点击打开的完整面板（room-todo、task-note 等写端点不变）；小镇全景不显示任何进度；字段缺失时不显示不报错；待办正文与任务目标等文本不写日志；不新增端点或写调用。既有场景规格/golden/布局/工位/可走性/家具摆放、热区与悬停、镜头、对话与审批、聊天天与待处理、管理/设置/搜索/需要你不变；不做农场作物实现（只共用 rooms[].tasks 口径）；不改 Android、src/preload/pixel.ts、src/main 与资产/令牌。
+    answer: roadmap 计划变更：只读展示，编辑仍走点击打开的完整面板（room-todo、task-note 等写端点不变）；小镇全景不显示任何进度；字段缺失时不显示不报错；待办正文与任务目标等文本不写日志；不新增端点或写调用。既有场景规格/golden/布局/工位/可走性/家具摆放、热区与悬停、镜头、对话框与审批、聊天与待处理、管理/设置/搜索/需要你不变；不做农场作物实现（只共用 rooms[].tasks 口径）；不改 Android、src/preload/pixel.ts、src/main 与资产/令牌。
     status: resolved
     kind: requirement
     answered_by: roadmap
   - id: requirement-interpretation
     question: 关键口径怎么理解？
-    context: 统一面板内容上限排序、阶段进度、工具来源、面板几何与叠层口径。
-    answer: 按 roadmap 计划变更 details 与设计决策：白板显示开放任务卡（按 startedAt 升序最多 3 条，目标+经 I18n 的状态标签，溢出显示 +N），便签墙显示待办（未完成在前再按 createdAt 升序最多 4 条，勾选形状+完成/未完成文字，溢出 +N）；目标条显示 goal.title（数据）与阶段进度（passed/done 计已完成、active 为当前、其余待开始，current 优先匹配阶段，显示已完成/总数与当前阶段标题及阶段状态文字）；显示器显示该座位成员在 work.rooms[roomId] 首个非空 tool、缺失回退 work.bots[botId].tool，仅该工位显示器已落定且工具非空时显示；字段缺失/空集合/畸形不显示对应面板且不报错。图形画进位图缓冲，文字只走 DOM 叠层（带可读名称、pointer-events none、无交互元素/不进 Tab 顺序）；面板图形画在瓦片与家具之上、小人之下；drawTown 不接收信息层参数，小镇全景缓冲无进度像素，叠层在 overview 为空。
+    context: 统一面板内容上限排序、阶段进度、工具来源、面板几何、防遮挡与叠层口径。
+    answer: 按 roadmap 计划变更 details 与设计决策：白板显示开放任务卡（按 startedAt 升序最多 3 条，目标+经 I18n 的状态标签，溢出 +N），便签墙显示待办（未完成在前再按 createdAt 升序最多 4 条，勾选形状+完成/未完成文字，溢出 +N）；目标条显示 goal.title（数据）与阶段进度（passed/done 计已完成、active 为当前、其余待开始，current 优先匹配阶段，显示已完成/总数与当前阶段标题及阶段状态文字）；显示器显示该座位成员在 work.rooms[roomId] 首个非空 tool、缺失回退 work.bots[botId].tool，仅工具非空且该工位显示器已落定时显示；白板/便签墙/目标条也只在对应家具瓦片已摆放时显示；字段缺失/空集合/畸形不显示对应面板且不报错。面板横向各 16 源像素（与家具同列），白板/便签墙/目标条高 32 源像素占内部顶两行、显示器面板 16×12 源像素位于显示器下一行，不覆盖工位桌/显示器/其它家具；DOM 文字层位于气泡与名字标签之下，且用纯函数对可见小人身体框与状态图标框避让（相交时该面板只保留图形不显示文字）；文字单行省略、超过条数上限显示 +N，镜头 CSS 倍数 <3 时每面板只显示摘要单行；图形画在瓦片与家具之上、小人之下（色槽常量 INWORLD_PALETTE_SLOTS 定义在 inworld-info.ts，drawTown 不接收信息层参数）。
     status: resolved
     kind: requirement
     answered_by: roadmap
