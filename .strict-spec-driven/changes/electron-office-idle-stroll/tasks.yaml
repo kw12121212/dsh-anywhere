@@ -34,7 +34,7 @@ sections:
       text: |-
         核对并适配渲染层既有 e2e：跑门内 8 个 spec（pixel-town-scene-spec、pixel-town-map、pixel-scene-hit-targets、pixel-scene-furniture、pixel-fullscreen-scene、pixel-inworld-info、pixel-speech-bubbles、pixel-office）+ `npm run build`。若空闲踱步/时钟推进使既有断言受时间影响，只加行不删断言、逐处写【适配理由】，优先冻结时钟或缩短采样窗口保持原验收意图；不得改产品行为迁就测试。若无需适配则保持原样并写明。
         门命令：实跑证据（基点 8539d6a）：本命令改前退出 1、零输出（缺文件/标记）；命令 686 字节、sha16 b037785b10f90115、零分号、bash -n 0。改后输出 T4_IDLE_STROLL_E2E_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar && mkdir -p /tmp/dnr-idle && grep -qF 'states-idle-stroll' testdata/pixel-office/scene-spec.json && npm run build > /tmp/dnr-idle/t4-build.log 2>&1 && xvfb-run -a npx playwright test e2e/pixel-town-scene-spec.spec.ts e2e/pixel-town-map.spec.ts e2e/pixel-scene-hit-targets.spec.ts e2e/pixel-scene-furniture.spec.ts e2e/pixel-fullscreen-scene.spec.ts e2e/pixel-inworld-info.spec.ts e2e/pixel-speech-bubbles.spec.ts e2e/pixel-office.spec.ts > /tmp/dnr-idle/t4-e2e.log 2>&1 && grep -qE '[0-9]+ passed' /tmp/dnr-idle/t4-e2e.log && test "$(grep -cE '[0-9]+ failed' /tmp/dnr-idle/t4-e2e.log)" = 0 && echo T4_IDLE_STROLL_E2E_OK
   Verification:
     final-regression-and-gates:
