@@ -11,6 +11,16 @@ import type { PixelBuffer, Rgba } from './blit'
 import { placeOpenAreaFurniture, placeRoomFurniture, TILE_PX } from './draw-floor'
 import { drawTown } from './draw-town'
 import { buildingIndexMap, townAlertCell, workingRoomIds } from './town'
+import {
+  DAYLIGHT_COLORS,
+  type DayPhase,
+  hexToRgba,
+  LAMP_GLOW_CENTER_ALPHA,
+  LAMP_GLOW_RING_ALPHA,
+  type Season,
+  townLampCells,
+  townTreeCells
+} from './daylight'
 
 const { atlas, spec } = await loadTownFixture()
 const palette = atlas.palette.map((p) => p.rgba)
@@ -453,5 +463,340 @@ describe('draw-town > 高亮与放大', () => {
     const hash = (grass.x * 7 + grass.y * 13) % 7
     tileAt(sliver, hash === 0 ? 'town-grass-weeds-a' : hash === 1 ? 'town-grass-weeds-b' : 'town-grass', grass.x, grass.y, 2, PAD - grass.x * TILE_PX * 2)
     expect(same(pixelAt(sliver, 0, 0), BACKGROUND)).toBe(true) // 第 −1 行始终是底色
+  })
+})
+
+// —— 昼夜与四季（electron-office-daylight）——
+
+const PHASES: DayPhase[] = ['day', 'dusk', 'night']
+const SEASON_LIST: Season[] = ['spring', 'summer', 'autumn', 'winter']
+const DAY_SCENE = makeScene(TWO_BLOCKS)
+const DAY_LAYOUT = layoutOf(DAY_SCENE)
+/** 装饰格与路灯四周一圈的光晕格：这些格的地面会被树 / 灯 / 光晕改写，不参与「纯地面」比对。 */
+const GROUND_BLOCKED = new Set<string>()
+/** 路灯光晕环（含灯格）：傍晚 / 夜晚环内先画的树也会被染暖，不参与「单纯预混合」比对。 */
+const LAMP_RING = new Set<string>()
+for (const at of [...townTreeCells(DAY_LAYOUT), ...townLampCells(DAY_LAYOUT)]) {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) GROUND_BLOCKED.add(`${at.x + dx},${at.y + dy}`)
+}
+for (const at of townLampCells(DAY_LAYOUT)) {
+  for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) LAMP_RING.add(`${at.x + dx},${at.y + dy}`)
+}
+const LIT_TREES = townTreeCells(DAY_LAYOUT).filter((at) => LAMP_RING.has(`${at.x},${at.y}`))
+const DARK_TREES = townTreeCells(DAY_LAYOUT).filter((at) => !LAMP_RING.has(`${at.x},${at.y}`))
+const renderAt = (scene: Scene, phase: DayPhase, season: Season, extra: Partial<Parameters<typeof drawTown>[0]> = {}): PixelBuffer =>
+  render(scene, { ...extra, daylight: { phase, season } })
+
+/** 与实现无关的地面规则：道路 / 广场不分季节；草地按季节取瓦片，春 / 夏保留杂草哈希 0 / 1。 */
+function expectedGround(gx: number, gy: number, season: Season): string {
+  const kind = cellKind(DAY_LAYOUT, gx, gy)
+  if (kind === CELL_CORRIDOR) return 'town-path'
+  if (kind === CELL_OPEN_FLOOR) return 'town-plaza'
+  const hash = (gx * 7 + gy * 13) % 7
+  const weeds = season === 'spring' || season === 'summer'
+  if (weeds && hash === 0) return 'town-grass-weeds-a'
+  if (weeds && hash === 1) return 'town-grass-weeds-b'
+  return `town-grass-${season}`
+}
+/** 小镇范围内、不在建筑包围盒里的非装饰格（地面直接可见）。 */
+function openGroundCells(): Cell[] {
+  const out: Cell[] = []
+  for (let gy = 0; gy < DAY_LAYOUT.height; gy++) {
+    for (let gx = 0; gx < DAY_LAYOUT.width; gx++) {
+      if (GROUND_BLOCKED.has(`${gx},${gy}`)) continue
+      if (DAY_LAYOUT.rooms.some((r) => gx >= r.x && gx < r.x + r.width && gy >= r.y && gy < r.y + r.height)) continue
+      out.push({ x: gx, y: gy })
+    }
+  }
+  return out
+}
+/** 独立的预混合：原色按 (1 − alpha) 与叠加色按 alpha 线性混合后取整（不用实现的 mixRgba）。 */
+function premix(base: Rgba, tint: Rgba, alpha: number): Rgba {
+  return {
+    r: Math.round(base.r * (1 - alpha) + tint.r * alpha),
+    g: Math.round(base.g * (1 - alpha) + tint.g * alpha),
+    b: Math.round(base.b * (1 - alpha) + tint.b * alpha),
+    a: base.a
+  }
+}
+/** 某瓦片在该格上与「原色预混合」不相符的像素数（只比对该瓦片的不透明像素）。 */
+function mixedMismatches(buffer: PixelBuffer, tileId: string, gx: number, gy: number, tint: Rgba, alpha: number): number {
+  const image = tileImage(atlas, tileId)
+  if (image === null) throw new Error(`图集没有瓦片 ${tileId}`)
+  const indices = readImageIndices(atlas, image)
+  let count = 0
+  for (let ty = 0; ty < image.height; ty++) {
+    for (let tx = 0; tx < image.width; tx++) {
+      const want = palette[indices[ty * image.width + tx] as number] as Rgba
+      if (want.a === 0) continue
+      if (!same(pixelAt(buffer, PAD + gx * TILE_PX + tx, PAD + gy * TILE_PX + ty), premix(want, tint, alpha))) count++
+    }
+  }
+  return count
+}
+const isGroundSlot = (index: number): boolean => (atlas.palette[index]?.name ?? '').startsWith('grass.')
+
+/**
+ * 路灯格逐像素核对（独立重算）：路灯瓦片自带的草地底色让位给该格的季节地面（有叠加时地面已预混合），
+ * 灯柱与灯头用原调色板（不预混合）；有光晕时整格再与 daylight.lamp 按本格透明度混合。
+ */
+function lampCellMismatches(buffer: PixelBuffer, gx: number, gy: number, season: Season, tint: Rgba | null, alpha: number, glow: boolean): number {
+  const lamp = tileImage(atlas, 'town-lamp')
+  const ground = tileImage(atlas, expectedGround(gx, gy, season))
+  if (lamp === null || ground === null) throw new Error('图集缺路灯或地面瓦片')
+  const lampIdx = readImageIndices(atlas, lamp)
+  const groundIdx = readImageIndices(atlas, ground)
+  const lampTint = hexToRgba(DAYLIGHT_COLORS.lamp)
+  let count = 0
+  for (let ty = 0; ty < lamp.height; ty++) {
+    for (let tx = 0; tx < lamp.width; tx++) {
+      const i = ty * lamp.width + tx
+      const slot = lampIdx[i] as number
+      const lampColor = palette[slot] as Rgba
+      const groundColor = palette[groundIdx[i] as number] as Rgba
+      const isGround = isGroundSlot(slot) || lampColor.a === 0
+      let want = isGround ? groundColor : lampColor
+      if (tint !== null && isGround) want = premix(want, tint, alpha)
+      if (glow) want = premix(want, lampTint, LAMP_GLOW_CENTER_ALPHA)
+      if (!same(pixelAt(buffer, PAD + gx * TILE_PX + tx, PAD + gy * TILE_PX + ty), want)) count++
+    }
+  }
+  return count
+}
+
+describe('draw-town > 昼夜与四季', () => {
+  it('不传 daylight（或传 null / undefined）逐像素保持既有基线', () => {
+    const base = render(DAY_SCENE)
+    expect(bytesEqual(base, render(DAY_SCENE, { daylight: null }))).toBe(true)
+    expect(bytesEqual(base, render(DAY_SCENE, { daylight: undefined }))).toBe(true)
+  })
+
+  it('白天按季节铺草地：冬季全用 town-grass-winter，春 / 夏保留杂草哈希，秋季全用季节草地；道路与广场不分季节', () => {
+    const cells = openGroundCells()
+    expect(cells.length).toBeGreaterThan(100)
+    for (const season of SEASON_LIST) {
+      const buffer = renderAt(DAY_SCENE, 'day', season)
+      for (const cell of cells) tileAt(buffer, expectedGround(cell.x, cell.y, season), cell.x, cell.y)
+    }
+    const winter = renderAt(DAY_SCENE, 'day', 'winter')
+    const kindOf = (cell: Cell): number => cellKind(DAY_LAYOUT, cell.x, cell.y)
+    const grassCells = cells.filter((cell) => kindOf(cell) !== CELL_CORRIDOR && kindOf(cell) !== CELL_OPEN_FLOOR)
+    expect(grassCells.length).toBeGreaterThan(50)
+    for (const cell of grassCells) expect(mismatches(winter, 'town-grass-winter', cell.x, cell.y), `winter @${cell.x},${cell.y}`).toBe(0)
+    // 不传 daylight 时这些格仍是既有基线的 town-grass（哈希 0 / 1 为杂草）
+    const base = render(DAY_SCENE)
+    const sample = grassCells[0] as Cell
+    expect(mismatches(base, 'town-grass-winter', sample.x, sample.y)).toBeGreaterThan(0)
+  })
+
+  it('装饰树画当季 town-tree-b-<season>；白天不混合，逐像素等于瓦片原色', () => {
+    const trees = townTreeCells(DAY_LAYOUT)
+    expect(trees.length).toBeGreaterThan(0)
+    expect(LIT_TREES.map((at) => `${at.x},${at.y}`)).toEqual(['13,10'])
+    for (const season of SEASON_LIST) {
+      const buffer = renderAt(DAY_SCENE, 'day', season)
+      for (const at of trees) tileAt(buffer, `town-tree-b-${season}`, at.x, at.y)
+    }
+  })
+
+  it('daylight-lamp 路灯：白天灯柱灯头为原调色板、瓦片自带的草地底让位给季节地面；夜晚整格叠 lamp 光晕', () => {
+    const lamps = townLampCells(DAY_LAYOUT)
+    expect(lamps.length).toBeGreaterThan(0)
+    for (const season of SEASON_LIST) {
+      const day = renderAt(DAY_SCENE, 'day', season)
+      for (const at of lamps) {
+        expect(lampCellMismatches(day, at.x, at.y, season, null, 0, false), `day ${season} lamp @${at.x},${at.y}`).toBe(0)
+        // 草地底没有残留路灯瓦片自带的默认草色：把整格当 town-lamp 比对必然不相符
+        expect(mismatches(day, 'town-lamp', at.x, at.y)).toBeGreaterThan(0)
+      }
+    }
+    const nightTint = hexToRgba(DAYLIGHT_COLORS.night)
+    const night = renderAt(DAY_SCENE, 'night', 'winter')
+    for (const at of lamps) {
+      expect(lampCellMismatches(night, at.x, at.y, 'winter', nightTint, 0.52, true), `night lamp @${at.x},${at.y}`).toBe(0)
+      // 不叠光晕就不相符：光晕确实把整格染暖了
+      expect(lampCellMismatches(night, at.x, at.y, 'winter', nightTint, 0.52, false)).toBeGreaterThan(0)
+    }
+  })
+
+  it('路灯光晕：四周一圈按 ringAlpha 染暖，叠在地面之上、随后被建筑盖住', () => {
+    const lamp = { x: 5, y: 7 }
+    expect(townLampCells(DAY_LAYOUT).some((at) => at.x === lamp.x && at.y === lamp.y)).toBe(true)
+    const night = renderAt(DAY_SCENE, 'night', 'summer')
+    const tint = hexToRgba(DAYLIGHT_COLORS.night)
+    const lampTint = hexToRgba(DAYLIGHT_COLORS.lamp)
+    // 环上的广场格 (4,7) 只属于这一盏灯：广场先按夜晚预混合，再按 ringAlpha 与 lamp 混合
+    //（正下方的主路格 (5,8) 同时在南侧那盏灯的环里，会被染两次，不用它核对）
+    expect(mixedMismatches(night, 'town-plaza', 4, 7, tint, 0.52)).toBeGreaterThan(0)
+    const plaza = tileImage(atlas, 'town-plaza')
+    if (plaza === null) throw new Error('图集没有 town-plaza')
+    const plazaIdx = readImageIndices(atlas, plaza)
+    let ringChecked = 0
+    for (let ty = 0; ty < plaza.height; ty++) {
+      for (let tx = 0; tx < plaza.width; tx++) {
+        const want = premix(premix(palette[plazaIdx[ty * plaza.width + tx] as number] as Rgba, tint, 0.52), lampTint, LAMP_GLOW_RING_ALPHA)
+        if (same(pixelAt(night, PAD + 4 * TILE_PX + tx, PAD + 7 * TILE_PX + ty), want)) ringChecked++
+      }
+    }
+    expect(ringChecked).toBe(256)
+    // 环上的建筑格 (6,7) 是 room-a1 的立面：被后画的建筑整体盖住，不带光晕
+    const room = byId(DAY_SCENE, 'room-a1')
+    expect(room.y + room.height - 1).toBe(7)
+    expect(mixedMismatches(night, 'town-wall', 6, 7, tint, 0.52)).toBe(0)
+    // 离路灯远的草地不受光晕影响：仍是单纯的夜晚预混合
+    const far = openGroundCells().find((cell) => cellKind(DAY_LAYOUT, cell.x, cell.y) !== CELL_CORRIDOR && cellKind(DAY_LAYOUT, cell.x, cell.y) !== CELL_OPEN_FLOOR) as Cell
+    expect(mixedMismatches(night, expectedGround(far.x, far.y, 'summer'), far.x, far.y, tint, 0.52)).toBe(0)
+  })
+
+  it('傍晚 / 夜晚：地面、树、建筑与广场家具按 daylight 色预混合（像素来自 tokens），12 组合两两不同、与白天差异可见', () => {
+    const cells = openGroundCells()
+    const trees = townTreeCells(DAY_LAYOUT)
+    const room = byId(DAY_SCENE, 'room-a1')
+    const openScene = makeScene({ ...TWO_BLOCKS, open: ['bot-o1'] })
+    const furniture = placeOpenAreaFurniture(layoutOf(openScene))
+    expect(furniture.length).toBeGreaterThan(0)
+    const combos = new Map<string, PixelBuffer>()
+    for (const phase of PHASES) {
+      for (const season of SEASON_LIST) combos.set(`${phase}-${season}`, renderAt(DAY_SCENE, phase, season))
+    }
+    const keys = [...combos.keys()]
+    expect(keys).toHaveLength(12)
+    for (let i = 0; i < keys.length; i++) {
+      for (let j = i + 1; j < keys.length; j++) {
+        expect(bytesEqual(combos.get(keys[i] as string) as PixelBuffer, combos.get(keys[j] as string) as PixelBuffer), `${keys[i]} vs ${keys[j]}`).toBe(false)
+      }
+    }
+    expect(diffCount(combos.get('day-spring') as PixelBuffer, combos.get('night-spring') as PixelBuffer)).toBeGreaterThan(2000)
+    expect(diffCount(combos.get('day-spring') as PixelBuffer, combos.get('dusk-spring') as PixelBuffer)).toBeGreaterThan(2000)
+    // 布局外与第 −1 行始终是底色：场景外底色不参与叠加
+    for (const buffer of combos.values()) {
+      expect(same(pixelAt(buffer, 0, 0), BACKGROUND)).toBe(true)
+      expect(same(pixelAt(buffer, PAD, PAD - TILE_PX), BACKGROUND)).toBe(true)
+      expect(same(pixelAt(buffer, buffer.width - 1, buffer.height - 1), BACKGROUND)).toBe(true)
+    }
+    for (const [phase, alpha] of [['dusk', 0.28], ['night', 0.52]] as const) {
+      const tint = hexToRgba(phase === 'dusk' ? DAYLIGHT_COLORS.dusk : DAYLIGHT_COLORS.night)
+      for (const season of SEASON_LIST) {
+        const buffer = combos.get(`${phase}-${season}`) as PixelBuffer
+        for (const cell of cells) {
+          expect(mixedMismatches(buffer, expectedGround(cell.x, cell.y, season), cell.x, cell.y, tint, alpha), `${phase} ${season} @${cell.x},${cell.y}`).toBe(0)
+        }
+        // 光晕环外的树只做预混合；(13,10) 在路灯 (13,9) 的环里，预混合之后还会被光晕染暖，单独核对
+        expect(DARK_TREES.length).toBeGreaterThan(0)
+        for (const at of DARK_TREES) expect(mixedMismatches(buffer, `town-tree-b-${season}`, at.x, at.y, tint, alpha)).toBe(0)
+        const litTree = LIT_TREES[0] as Cell
+        const treeTile = tileImage(atlas, `town-tree-b-${season}`)
+        if (treeTile === null) throw new Error(`图集没有瓦片 town-tree-b-${season}`)
+        const treeIdx = readImageIndices(atlas, treeTile)
+        const lampTint = hexToRgba(DAYLIGHT_COLORS.lamp)
+        let litMatched = 0
+        for (let ty = 0; ty < treeTile.height; ty++) {
+          for (let tx = 0; tx < treeTile.width; tx++) {
+            const base = palette[treeIdx[ty * treeTile.width + tx] as number] as Rgba
+            const want = premix(premix(base, tint, alpha), lampTint, LAMP_GLOW_RING_ALPHA)
+            if (same(pixelAt(buffer, PAD + litTree.x * TILE_PX + tx, PAD + litTree.y * TILE_PX + ty), want)) litMatched++
+          }
+        }
+        expect(litMatched, `${phase} ${season} lit tree`).toBe(256)
+      }
+      // 建筑（屋顶、门、暗窗）与广场工位家具同样预混合
+      const buffer = combos.get(`${phase}-spring`) as PixelBuffer
+      expect(mixedMismatches(buffer, 'town-roof', room.x, room.y, tint, alpha)).toBe(0)
+      expect(mixedMismatches(buffer, 'town-door', room.door.x, room.y + room.height - 1, tint, alpha)).toBe(0)
+      const open = renderAt(openScene, phase, 'spring')
+      for (const item of furniture) {
+        for (const tileId of item.tiles) expect(mixedMismatches(open, tileId, item.x, item.y, tint, alpha), `${tileId} @${item.x},${item.y}`).toBe(0)
+      }
+    }
+  })
+
+  it('有人工作的亮窗是灯光：夜晚仍逐像素等于原调色板的 town-window-lit（保持窗框、不用 lamp 色替代），暗窗随建筑预混合', () => {
+    const working = makeScene(TWO_BLOCKS, { work: { bots: { 'bot-a1b': {} } } })
+    const room = byId(working, 'room-a1')
+    const windows = room.y + room.height - 2
+    const lit = { workingRoomIds: workingRoomIds(working) }
+    const day = renderAt(working, 'day', 'autumn', lit)
+    for (const dx of [-2, 0, 2]) tileAt(day, 'town-window-lit', room.door.x + dx, windows)
+    const night = renderAt(working, 'night', 'autumn', lit)
+    for (const dx of [-2, 0, 2]) {
+      const cell: Rect = { x: PAD + (room.door.x + dx) * TILE_PX, y: PAD + windows * TILE_PX, width: TILE_PX, height: TILE_PX }
+      // 与白天同一格逐像素一致：亮窗没被压暗、也没被换成 lamp 色
+      expect(diffCount(day, night, cell), `lit window @${room.door.x + dx}`).toBe(0)
+      tileAt(night, 'town-window-lit', room.door.x + dx, windows)
+    }
+    const other = byId(working, 'room-a2')
+    expect(mixedMismatches(night, 'town-window-dark', other.door.x, other.y + other.height - 2, hexToRgba(DAYLIGHT_COLORS.night), 0.52)).toBe(0)
+  })
+
+  it('town-alert「!」在夜晚与白天逐像素一致（原调色板、最后画，不被预混合压暗）', () => {
+    const pending = { pendingRoomIds: new Set(['room-a2', 'room-b2']) }
+    const day = renderAt(DAY_SCENE, 'day', 'winter', pending)
+    const night = renderAt(DAY_SCENE, 'night', 'winter', pending)
+    for (const id of ['room-a2', 'room-b2']) {
+      const alert = townAlertCell(byId(DAY_SCENE, id))
+      const cell: Rect = { x: PAD + alert.x * TILE_PX, y: PAD + alert.y * TILE_PX, width: TILE_PX, height: TILE_PX }
+      tileAt(night, 'town-alert', alert.x, alert.y)
+      expect(diffCount(day, night, cell), `alert @${id}`).toBe(0)
+    }
+    // 没有等待处理时夜晚不画「!」
+    const quiet = renderAt(DAY_SCENE, 'night', 'winter')
+    const alert = townAlertCell(byId(DAY_SCENE, 'room-a2'))
+    expect(mismatches(quiet, 'town-alert', alert.x, alert.y)).toBeGreaterThan(0)
+  })
+
+  it('小人与头顶状态图标不因叠加层变暗或染色：傍晚 / 夜晚画面里小人的每个像素都与白天相同', () => {
+    const road = DAY_LAYOUT.corridorRows[0]
+    if (road === undefined) throw new Error('布局里没有道路')
+    const cellA: Cell = { x: road.xFrom + 1, y: road.y }
+    const cellB: Cell = { x: road.xTo - 1, y: road.y }
+    const moved = relocate(DAY_SCENE, { 'bot-a1a': { cell: cellA, floorId: 'sec-a' }, 'bot-b1a': { cell: cellB, floorId: 'sec-b' } })
+    const gone = relocate(DAY_SCENE, { 'bot-a1a': { cell: null, floorId: 'sec-a' }, 'bot-b1a': { cell: null, floorId: 'sec-b' } })
+    const dayWith = renderAt(moved, 'day', 'summer')
+    const dayWithout = renderAt(gone, 'day', 'summer')
+    for (const [phase, color, alpha] of [['dusk', DAYLIGHT_COLORS.dusk, 0.28], ['night', DAYLIGHT_COLORS.night, 0.52]] as const) {
+      const darkWith = renderAt(moved, phase, 'summer')
+      let spritePixels = 0
+      let kept = 0
+      for (let y = 0; y < dayWith.height; y++) {
+        for (let x = 0; x < dayWith.width; x++) {
+          if (same(pixelAt(dayWith, x, y), pixelAt(dayWithout, x, y))) continue
+          spritePixels++
+          if (same(pixelAt(dayWith, x, y), pixelAt(darkWith, x, y))) kept++
+        }
+      }
+      expect(spritePixels, phase).toBeGreaterThan(80)
+      expect(kept, `${phase} 把小人或状态图标染色了`).toBe(spritePixels)
+      // 小人脚下的道路确实被压暗了（叠加层只作用于场景）：取一格不在路灯光晕环里的主路格核对
+      const under = renderAt(gone, phase, 'summer')
+      const clearRoad = { x: road.xFrom + 4, y: road.y }
+      expect(GROUND_BLOCKED.has(`${clearRoad.x},${clearRoad.y}`)).toBe(false)
+      expect(mixedMismatches(under, 'town-path', clearRoad.x, clearRoad.y, hexToRgba(color), alpha)).toBe(0)
+    }
+  })
+
+  it('传 daylight 只是呈现：不改场景对象；静态态（减少动态效果）夜晚里小人与状态图标同样保持原色', () => {
+    const before = JSON.stringify(DAY_SCENE)
+    const road = DAY_LAYOUT.corridorRows[0]
+    if (road === undefined) throw new Error('布局里没有道路')
+    const target: Cell = { x: road.xFrom + 2, y: road.y }
+    const moving = relocate(DAY_SCENE, { 'bot-a1a': { cell: target, floorId: 'sec-a', moving: true, target } })
+    const still = relocate(DAY_SCENE, { 'bot-a1a': { cell: null, floorId: 'sec-a' } })
+    const reducedDay = renderAt(moving, 'day', 'spring', { reducedMotion: true })
+    const reducedNight = renderAt(moving, 'night', 'spring', { reducedMotion: true })
+    const stillDay = renderAt(still, 'day', 'spring', { reducedMotion: true })
+    expect(JSON.stringify(DAY_SCENE)).toBe(before)
+    // 白天「有小人 / 无小人」的差异像素就是小人加状态图标；夜晚静态态里这些像素必须原色保留
+    let mask = 0
+    let kept = 0
+    for (let y = 0; y < reducedDay.height; y++) {
+      for (let x = 0; x < reducedDay.width; x++) {
+        const dayPixel = pixelAt(reducedDay, x, y)
+        if (same(dayPixel, pixelAt(stillDay, x, y))) continue
+        mask++
+        if (same(dayPixel, pixelAt(reducedNight, x, y))) kept++
+      }
+    }
+    expect(mask).toBeGreaterThan(80)
+    expect(kept).toBe(mask)
   })
 })

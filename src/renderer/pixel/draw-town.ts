@@ -6,9 +6,13 @@
  * 格种类 → 地面瓦片、建筑包围盒 → 3/4 俯视外观（屋顶在上、窗行在中、门/墙立面在下）、帧叠层 → 位图直写、
  * 整数倍放大、可见区域裁剪。画面映射是渲染层决定，集中在本文件，不改场景规格、布局与 golden。
  * 既有 draw-floor.ts 的行为不动：这里复用它导出的取帧与家具摆放函数，小人帧与高亮框的直写在本文件另有一份。
+ * 昼夜与四季（electron-office-daylight）：传入 daylight 时地面换季节草地、种装饰树与路灯，傍晚 / 夜晚把非灯光场景瓦片
+ *（地面、广场家具、建筑）的调色板与 daylight 色预混合——不另盖一层、不改画家序；亮窗、路灯的灯柱与灯头、「!」、
+ * 悬停高亮、小人与状态图标始终用原调色板，不被压暗或染色（路灯瓦片自带的草地底色让位给季节地面）。不传 daylight 时逐像素保持既有基线。
  *
  * 规格依据：pixel-office-overview-display（小镇全景、有人工作亮窗、等待处理亮「!」、不显示进度/气泡/名字标签）、
- * pixel-office-floor-display（小人头顶只显示状态图标）、pixel-office-scene-furniture（广场开放工位家具，建筑包围盒内不画室内家具）。
+ * pixel-office-floor-display（小人头顶只显示状态图标）、pixel-office-scene-furniture（广场开放工位家具，建筑包围盒内不画室内家具）、
+ * pixel-office-palette-fixed（灯光与季节只是氛围，不随主题、不调暗小人与状态图标）。
  */
 
 import { type Atlas, type AtlasImage, readImageIndices, tileImage, type CharacterFrame } from '../../main/scene/atlas'
@@ -17,6 +21,20 @@ import { type Cell, CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type FloorLayout, 
 import { type Scene, type SceneBot } from '../../main/scene/scene'
 import { frameIndexFor } from './animation-clock'
 import { blitRect, createBuffer, type PixelBuffer, type Rgba } from './blit'
+import {
+  DAYLIGHT_COLORS,
+  type DaylightState,
+  daylightOverlay,
+  hexToRgba,
+  type LampGlow,
+  lampGlow,
+  mixPalette,
+  type Season,
+  seasonGroundTile,
+  seasonTreeTile,
+  townLampCells,
+  townTreeCells
+} from './daylight'
 import { firstFrame, frameCountOf, placeOpenAreaFurniture, resolvePart, selectFrame, type Highlight, TILE_PX, type Viewport } from './draw-floor'
 import { buildingIndexMap, townAlertCell } from './town'
 
@@ -42,18 +60,27 @@ export interface DrawTownInput {
   workingRoomIds?: ReadonlySet<string>
   /** 悬停高亮：目标为建筑（房间）时在包围盒画与 drawFloor 同风格的高亮框；其余不画。 */
   highlight?: Highlight | null
+  /**
+   * 昼夜与季节（electron-office-daylight）：传了才换季节地面、种装饰树与路灯、按时段预混合场景瓦片；
+   * 不传（或 null）保持既有基线，逐像素不变。建筑内部的 drawFloor 不传。
+   */
+  daylight?: DaylightState | null
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set<string>()
+/** 路灯瓦片自带底色所用的色槽前缀（grass.light / base / dark）：对路灯置透明，让季节地面透出来。 */
+const LAMP_GROUND_SLOT_PREFIX = 'grass.'
 
 /**
  * 地面瓦片（渲染层唯一一处地面映射）：道路（主路、街道、支路）画 town-path，广场开放区画 town-plaza，
- * 其余格（含包围盒内的墙、内部与门，随后被建筑外观盖住）画草地，并按确定性哈希 (x*7+y*13) 取杂草变体。
+ * 其余格（含包围盒内的墙、内部与门，随后被建筑外观盖住）画草地，并按确定性哈希 (x*7+y*13) 取杂草变体；
+ * 给了季节时草地改走季节瓦片（seasonGroundTile），道路与广场不分季节。
  */
-export function townGroundTile(x: number, y: number, kind: number): string {
+export function townGroundTile(x: number, y: number, kind: number, season?: Season): string {
   if (kind === CELL_CORRIDOR) return 'town-path'
   if (kind === CELL_OPEN_FLOOR) return 'town-plaza'
   const hash = (x * 7 + y * 13) % 7
+  if (season !== undefined) return seasonGroundTile(season, hash)
   return hash === 0 ? 'town-grass-weeds-a' : hash === 1 ? 'town-grass-weeds-b' : 'town-grass'
 }
 
@@ -97,6 +124,7 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   const prevScene = input.prevScene ?? null
   const pending = input.pendingRoomIds ?? EMPTY_SET
   const working = input.workingRoomIds ?? EMPTY_SET
+  const daylight = input.daylight ?? null
   const buffer = createBuffer(view.width, view.height, background)
   // 一张小镇布局：每个楼层键各贴一份只差 floorId 标签的副本（town-single-map-layout），取任意一份即可
   const layout = scene.layouts.values().next().value as FloorLayout | undefined
@@ -106,7 +134,15 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   const ox = -view.scrollX
   const oy = -view.scrollY
   const tilePalette = atlas.palette.map((p) => p.rgba)
-  const paintTile = (image: AtlasImage, gx: number, gy: number): void => {
+  // 傍晚 / 夜晚：非灯光场景瓦片用与 daylight 色预混合的调色板（白天与不传 daylight 时就是原调色板）；场景外底色不参与
+  const overlay = daylight === null ? null : daylightOverlay(daylight.phase)
+  const scenePalette = overlay === null ? tilePalette : mixPalette(tilePalette, overlay.color, overlay.alpha)
+  // 路灯调色板：town-lamp 是自带草地底色的全不透明瓦片，底色（grass 三阶）置透明，让已铺的季节 / 预混合草地透出来；
+  // 灯柱与灯头保持原调色板，傍晚 / 夜晚不被压暗（架构师 2026-12-17 裁定）。
+  const lampPalette = tilePalette.map((rgba, index) =>
+    (atlas.palette[index]?.name ?? '').startsWith(LAMP_GROUND_SLOT_PREFIX) ? { r: rgba.r, g: rgba.g, b: rgba.b, a: 0 } : rgba
+  )
+  const paintTile = (image: AtlasImage, gx: number, gy: number, palette: readonly Rgba[]): void => {
     blitRect(buffer, {
       source: readImageIndices(atlas, image),
       sourceWidth: image.width,
@@ -118,13 +154,13 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
       destX: ox + gx * cell,
       destY: oy + gy * cell,
       scale: view.scale,
-      palette: tilePalette
+      palette
     })
   }
-  const paintTileAt = (tileId: string, gx: number, gy: number): void => {
+  const paintTileAt = (tileId: string, gx: number, gy: number, palette: readonly Rgba[] = tilePalette): void => {
     const image = tileImage(atlas, tileId)
     // 图集缺该瓦片时跳过这一格，不报错，其余照常
-    if (image !== null) paintTile(image, gx, gy)
+    if (image !== null) paintTile(image, gx, gy, palette)
   }
   const onScreen = (gx: number, gy: number): boolean => {
     const px = ox + gx * cell
@@ -132,11 +168,27 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
     return px < view.width && py < view.height && px + cell > 0 && py + cell > 0
   }
 
-  // 1. 地面层：整张小镇铺草地 / 道路 / 广场，整格落在视口外的跳过
+  // 1. 地面层：整张小镇铺草地 / 道路 / 广场（有季节时草地换季节瓦片），整格落在视口外的跳过
   for (let gy = 0; gy < layout.height; gy++) {
     for (let gx = 0; gx < layout.width; gx++) {
       if (!onScreen(gx, gy)) continue
-      paintTileAt(townGroundTile(gx, gy, cellKind(layout, gx, gy)), gx, gy)
+      paintTileAt(townGroundTile(gx, gy, cellKind(layout, gx, gy), daylight?.season), gx, gy, scenePalette)
+    }
+  }
+
+  // 1b. 季节装饰（只装饰，不改布局 / 可走 / 热区 / 寻路；灯格跳树格）：装饰树随地面一起预混合；路灯只把灯柱与灯头
+  //     用原调色板画在季节地面之上，傍晚 / 夜晚在路灯格与四周一圈叠 daylight.lamp 暖色光晕
+  //    （只落在小镇范围内的地面之上，随后被建筑与小人盖住）。
+  if (daylight !== null) {
+    const treeTile = seasonTreeTile(daylight.season)
+    for (const at of townTreeCells(layout)) {
+      if (onScreen(at.x, at.y)) paintTileAt(treeTile, at.x, at.y, scenePalette)
+    }
+    const glow = lampGlow(daylight.phase, hexToRgba(DAYLIGHT_COLORS.lamp))
+    for (const at of townLampCells(layout)) {
+      if (!onScreen(at.x, at.y)) continue
+      paintTileAt('town-lamp', at.x, at.y, lampPalette)
+      if (glow !== null) paintLampGlow(buffer, layout, at, glow, ox, oy, cell)
     }
   }
 
@@ -144,7 +196,7 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   //    建筑包围盒内不画室内家具（随后的建筑外观盖住整块包围盒）。摆放只读布局，视口只用来跳过视口外的项。
   for (const item of placeOpenAreaFurniture(layout)) {
     if (!onScreen(item.x, item.y)) continue
-    for (const tileId of item.tiles) paintTileAt(tileId, item.x, item.y)
+    for (const tileId of item.tiles) paintTileAt(tileId, item.x, item.y, scenePalette)
   }
 
   // 3. 建筑外观与室外小人按画家序同层绘制：以下沿（建筑包围盒底边、小人脚底）的源像素 y 升序，同 y 按 x 升序——
@@ -164,7 +216,8 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
           for (let gx = room.x; gx < room.x + room.width; gx++) {
             if (!onScreen(gx, gy)) continue
             const tileId = townBuildingTile(room, gx, gy, roof, lit)
-            if (tileId !== null) paintTileAt(tileId, gx, gy)
+            // 有人工作的亮窗是灯光：保持窗框与原色，不参与预混合，也不用 lamp 色替代
+            if (tileId !== null) paintTileAt(tileId, gx, gy, tileId === 'town-window-lit' ? tilePalette : scenePalette)
           }
         }
       }
@@ -190,14 +243,15 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   layer.sort((a, b) => a.base - b.base || a.x - b.x)
   for (const item of layer) item.draw()
 
-  // 4. 等待处理的建筑：包围盒顶行正上方一行、门列画 town-alert（最上层，不被建筑与小人盖住）
+  // 4. 等待处理的建筑：包围盒顶行正上方一行、门列画 town-alert（原调色板；最上层，不被建筑与小人盖住）
   for (const room of layout.rooms) {
     if (!pending.has(room.roomId)) continue
     const alert = townAlertCell(room)
     if (onScreen(alert.x, alert.y)) paintTileAt('town-alert', alert.x, alert.y)
   }
 
-  // 5. 悬停高亮：目标为建筑时在包围盒画 2 源像素高亮框（与 drawFloor 同风格）；没有 highlight 或目标不是建筑时一笔不画。
+  // 5. 悬停高亮：目标为建筑时在包围盒画 2 源像素高亮框（与 drawFloor 同风格，颜色只取原调色板极值）；
+  //    没有 highlight 或目标不是建筑时一笔不画。
   if (input.highlight !== undefined && input.highlight !== null && input.highlight.kind === 'room') {
     const room = layout.rooms.find((box) => box.roomId === input.highlight?.id)
     if (room !== undefined) {
@@ -205,6 +259,38 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
     }
   }
   return buffer
+}
+
+/**
+ * 路灯光晕（傍晚 / 夜晚）：路灯格本格按 centerAlpha、四周一圈 8 格按 ringAlpha，把 daylight.lamp 暖色叠在已画的地面之上；
+ * 只落在小镇范围内（不染场景外底色），在建筑与小人之前画，所以随后被它们盖住。
+ */
+function paintLampGlow(buffer: PixelBuffer, layout: { readonly width: number; readonly height: number }, at: Cell, glow: LampGlow, ox: number, oy: number, cellPx: number): void {
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const gx = at.x + dx
+      const gy = at.y + dy
+      if (gx < 0 || gy < 0 || gx >= layout.width || gy >= layout.height) continue
+      const alpha = dx === 0 && dy === 0 ? glow.centerAlpha : glow.ringAlpha
+      const x0 = Math.max(0, ox + gx * cellPx)
+      const y0 = Math.max(0, oy + gy * cellPx)
+      const x1 = Math.min(buffer.width, ox + (gx + 1) * cellPx)
+      const y1 = Math.min(buffer.height, oy + (gy + 1) * cellPx)
+      for (let py = y0; py < y1; py++) {
+        for (let px = x0; px < x1; px++) tintPixel(buffer, px, py, glow.color, alpha)
+      }
+    }
+  }
+}
+
+/** 把一个颜色按透明度叠到缓冲里的一个不透明像素上（source-over 后取整）。 */
+function tintPixel(buffer: PixelBuffer, x: number, y: number, color: Rgba, alpha: number): void {
+  const o = (y * buffer.width + x) * 4
+  const keep = 1 - alpha
+  buffer.data[o] = Math.round(buffer.data[o] * keep + color.r * alpha)
+  buffer.data[o + 1] = Math.round(buffer.data[o + 1] * keep + color.g * alpha)
+  buffer.data[o + 2] = Math.round(buffer.data[o + 2] * keep + color.b * alpha)
+  buffer.data[o + 3] = 255
 }
 
 /**
