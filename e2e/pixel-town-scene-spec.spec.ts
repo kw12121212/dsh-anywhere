@@ -261,6 +261,13 @@ async function startWalkProbe(page: Page, r1: CssRect, dpr: number, region: { x0
           }
         }
         if (maxX >= 0) {
+          // 小人快走出观察窗右缘时，窗里只剩帧左侧的一两列，脚底已经不在窗内：由包络底边解出的行会偏上，
+          // 把 (14,8) 之后的残条误解成相邻行（偶发的幻影 (14,6)）。包络宽度小于 4 源像素的帧不做采样：
+          // 这一格此前已由包络完整的帧记下，窄条只出现在人正出窗（或刚入窗、随后包络变宽）的时候。
+          if (toWorldX(maxX + 1) - toWorldX(minX) < 4) {
+            requestAnimationFrame(tick)
+            return
+          }
           const centreX = (toWorldX(minX) + toWorldX(maxX + 1)) / 2
           const bottom = toWorldY(maxY + 1)
           const cell = { x: Math.floor(centreX / 16), y: Math.round(bottom / 16) - 1 }
