@@ -50,7 +50,7 @@ sections:
       text: |-
         在最终 HEAD 上原样跑 config.yaml 登记的完整回归命令（497 字节，sha16 d5ed5f2bfb94c397；由 config.yaml 读出后直接 bash -c 执行，含 xvfb-run -a npm run test:e2e），按 Chief 2026-12-16 裁定 B 对 android/core 已知过渡缺口例外：把 android/gradlew -p android/core test 包成 (… || true)，清理 JUnit XML 后断言失败集合恰为 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields() 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden()（带 JUnit 5 尾部 () 的完整名匹配；android/core 其余测试必须通过、总数>0），完整回归整体退出 0（typecheck/build/vitest/e2e/Go/像素校验全 EXIT=0）；再过守卫 NATIVE_REFERENCES=0、范围门外 0（白名单：src/renderer/pixel/**、e2e/pixel-*.spec.ts、docs/pixel-office-design.md、docs/pixel-office-must-disposition.md、本变更目录）、红线（相对 dev merge-base）：src/main/scene、android/、assets/pixel、scripts、testdata/pixel-office、package-lock.json、tools/diagserve、.github/workflows、src/preload/pixel.ts 零改动，src/renderer 除 pixel/ 外零改动，无未跟踪文件；树干净。回归关键数字写进交付回报。
         实跑证据（基点 852d7bf）：本命令在最终 HEAD 执行，改前红不要求；命令 2470 字节、sha16 0e59af29436333b3、零分号、bash -n 0。修后输出 T5_REGRESSION_EXIT=0、T5_ANDROID_ONLY_KNOWN_GAP、T5_GUARD_ZERO、T5_SCOPE_OK、T5_REDLINE_ZERO、T5_CLEAN_TREE_OK。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && mkdir -p /tmp/dnr-fs && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-fs/t5-base-cmd.txt && test "$(wc -c < /tmp/dnr-fs/t5-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-fs/t5-base-cmd.txt && node -e "
         const fs=require('fs')
