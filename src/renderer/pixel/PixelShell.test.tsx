@@ -703,15 +703,29 @@ describe('Shell > 动画时钟', () => {
     expect(m.calls.length).toBeGreaterThan(hiddenEnd) // 恢复可见：时钟续跑
   })
 
-  it('完成打勾：无人走动但有 done 委派时场景 tick 仍每拍加一并传上一场景，完成态满 doneTicks 后停止推进', async () => {
-    const m = machine((tick) => clockScene([{ botId: 'd', status: tick < 4 ? 'done' : 'idle', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }], [], tick))
+  it('完成打勾：无人走动但有 done 委派时场景 tick 仍每拍加一并传上一场景，完成态满且没有空闲小人时停止推进', async () => {
+    // 【适配理由：electron-office-idle-stroll 起只要场景里有 idle 的 Bot，场景 tick 就持续推进（空闲踱步）；本条验证的是「打勾期间照常推进、
+    //   打勾结束且没有空闲小人时停止」，所以替身小人在完成态满后转成 offline（非空闲）而不是 idle，断言原样保留；转回 idle 的情形见下一条】
+    const m = machine((tick) => clockScene([{ botId: 'd', status: tick < 4 ? 'done' : 'offline', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }], [], tick))
     mount() // 小镇全景下场景 tick 照常推进：走动与完成态不因没人看而冻结
     await wait(800)
     const ticks = m.calls.map((c) => c.tick)
     expect(ticks).toEqual([0, 1, 2, 3, 4])
     expect(m.calls.slice(1).every((c) => (c.previous as { tick: number } | null)?.tick !== undefined)).toBe(true) // 推进时传上一场景
     await wait(350)
-    expect(m.calls).toHaveLength(5) // 完成态已满、无人走动：不再推进
+    expect(m.calls).toHaveLength(5) // 完成态已满、没有空闲小人：不再推进
+  })
+
+  it('完成态满后小人转回空闲：场景 tick 继续每拍加一并传上一场景（空闲踱步需要持续推进，electron-office-idle-stroll）', async () => {
+    // 替身小人与上一条相同，只是完成态满后回到 idle（states-done：打勾 doneTicks 拍后回空闲）
+    const m = machine((tick) => clockScene([{ botId: 'd', status: tick < 4 ? 'done' : 'idle', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }], [], tick))
+    mount()
+    await wait(1100)
+    const ticks = m.calls.map((c) => c.tick)
+    expect(ticks.slice(0, 5)).toEqual([0, 1, 2, 3, 4]) // 打勾期间照常推进
+    expect(ticks.length).toBeGreaterThanOrEqual(7) // 打勾结束后（tick 4 起为 idle）仍按拍继续推进
+    expect(ticks).toEqual(ticks.map((_, index) => index)) // 每拍加一、不跳拍
+    expect(m.calls.slice(1).every((c) => (c.previous as { tick: number } | null)?.tick !== undefined)).toBe(true) // 推进时传上一场景
   })
 
   it('恒为首帧：motion 为 quiet 时动画相位不推进、恒取首帧，走动中的小人直接画在目标格，场景 tick 照常推进（完成态仍会结束）', async () => {
