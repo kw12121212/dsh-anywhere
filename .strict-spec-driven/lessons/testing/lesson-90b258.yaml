@@ -8,7 +8,7 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-17T04:58:27.128Z'
-updated_at: '2026-12-17T04:58:27.128Z'
+updated_at: '2026-12-17T13:34:48.377Z'
 context: electron-office-daylight 的 t3 门与 t5 完整回归跑 Electron e2e 时，e2e/pixel-town-scene-spec.spec.ts「跨街区委派」用例偶发失败；该用例不在本变更的改动范围内。
 observation: 5 轮 3 过 2 败，挂法相同：采样序列多出一格 (14,6)。抓到的现场是差异框 14,6 x 238.0..240.0 y 112.0..113.0——观察窗右缘 2 像素宽、1 行高的切片：小人走到 (15,8) 时只有最左两列落在观察窗内，且只有遮罩行下第一行有像素，按底边公式解出 (14,6)。实现评审做 A/B：基点 3eaa250 单跑该用例 10 次挂 4 次，HEAD 12af3c6 6 次挂 1 次，挂法一致，确认是 dev 既有问题而非本变更引入。
 takeaway: 用「当前帧与基线做差」的差异包围盒反推小人格位的探针，要排除贴着观察窗边缘的极窄差异（宽度小于 4 源像素），或把观察窗边缘收进 8 源像素再解格。e2e 偶发失败先在基点与 HEAD 各多轮重跑做 A/B 定性，不以单轮通过当瞬态，也不以单轮失败归咎当前变更。
@@ -17,3 +17,6 @@ occurrences:
   - origin: electron-office-daylight
     date: '2026-12-17'
     evidence: e2e/pixel-town-scene-spec.spec.ts「跨街区委派」；现场日志 /tmp/dnr-daylight-impl/walk-debug-3.log；实现评审 A/B 报告 /tmp/dnr-review-daylight-impl/report.md（基点 10 次挂 4、HEAD 6 次挂 1）
+  - origin: electron-office-fullscreen-scene
+    date: '2026-12-17'
+    evidence: t7 stabilize-walk-probe-edge-sampling 提交 a0448dc（e2e/pixel-town-scene-spec.spec.ts：包络宽度小于 4 源像素的帧不采样，原断言未动）；采样日志 /tmp/dnr-fs/t7-debug-e2e.log（出窗段宽度 4 时底边 139 解出 y=8，宽度 2 时底边 113 解出 (14,6)）；门内 3 次 + 门外 9 次单跑全绿

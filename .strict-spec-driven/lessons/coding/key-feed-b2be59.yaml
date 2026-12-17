@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: key-feed-b2be59
+  title: 像素办公室渲染层按目标拉取的资源要按值派生稳定 key，不能把 feed 推送的对象当记忆化依赖
+category: coding
+status: active
+created_at: '2026-12-17T13:34:48.788Z'
+updated_at: '2026-12-17T13:34:48.788Z'
+context: electron-office-fullscreen-scene 的聊天对话框标题头像（DialogAvatar）：按当前聊天目标经 avatar 端点取图并显示。
+observation: 实现评审发现阻塞项 B1：memo 与 effect 依赖的是 feed 每帧重建的目标对象。团队数据每次推送都是新对象而头像值未变，头像却被清空重取（端点重复调用）、等待期闪回像素头、坏图的失败状态被重置；另有迟到应答覆盖已切换目标头像的竞态。探针实测：按对象引用时同值推送端点调 2 次且图片消失，改为按值 key 后调 1 次且图片持续显示。
+takeaway: 渲染层组件按当前目标拉取资源时，memo、effect 与失败状态一律绑定由目标 id 与资源值派生的稳定 key（如 avatarKeyOf：kind:id|image:<dataURL>），不绑定 feed 推送的对象引用；应答只写回发起时的 key 并在清理函数里取消，迟到应答按 key 忽略。单测要覆盖同值新对象不重取、不闪回、不重置失败，以及不卸载组件直接切换目标时迟到应答不覆盖（经会卸载组件的路径测不出竞态）。
+applies_when: 像素办公室（或任何由 feed 推送整份新对象的渲染层）新增或修改按当前目标（Bot、群等）拉取并缓存头像、状态等异步资源的组件，且其 memo、effect 或缓存以目标对象、数组等每次推送都会重建的引用为依赖时。
+occurrences:
+  - origin: electron-office-fullscreen-scene
+    date: '2026-12-17'
+    evidence: 返工提交 cb3543d（src/renderer/pixel/chat-dialog.ts 的 avatarKeyOf、DialogAvatar.tsx）；单测 PixelShell.test.tsx 的「同值头像」「迟到」用例与变异验证；铁匠第 2 轮评审报告 /tmp/dnr-review-fullscreen/impl/r2/report.md（探针端点 1 次且图片持续显示；变异 9 组抓住 7 组）

@@ -246,6 +246,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/effect-c53d9c.yaml
+    key-feed-b2be59:
+      title: 像素办公室渲染层按目标拉取的资源要按值派生稳定 key，不能把 feed 推送的对象当记忆化依赖
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/key-feed-b2be59.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -563,7 +568,7 @@ categories:
     lesson-90b258:
       title: 按「与基线做差」解格的走动探针：小人只有一两列落在观察窗边缘时会被解到相邻行
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/lesson-90b258.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
@@ -880,7 +885,7 @@ categories:
     lesson-65d461:
       title: 相对位置的摆放规则，提案阶段就要拿角色帧尺寸与原型几何实算遮挡
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/ui/lesson-65d461.yaml
     lesson-c064c3:
       title: 改了地面瓦片主色后，叠在它上面的对象瓦片底色不同步，图上会露出一圈方框
