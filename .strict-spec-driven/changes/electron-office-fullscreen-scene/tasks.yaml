@@ -86,7 +86,7 @@ sections:
     stabilize-walk-probe-edge-sampling:
       text: |-
         修复既有 `e2e/pixel-town-scene-spec.spec.ts` 走动探针边缘采样偶发（test-only，不扩产品范围）：观察到的主角在观察窗右缘只落 1–2 源像素列时，帧差包围盒被左移误解到相邻行（如 (14,8) 后的幻影 (14,6)，`相邻两拍差 2` 偶发失败；daylight 评审基点 A/B 10 次挂 4 次为本既有 flake）。按铁匠建议在 startWalkProbe 的 tick 中忽略宽度小于 4 源像素的差异（比较 toWorldX(maxX+1)-toWorldX(minX) 或等价物理像素阈值，写注释含字面「小于 4 源像素」），或收窄观察窗避免半列入窗；保留「出门第一格 (9,8)、相邻两拍只差一格、每格在主路行 y=8 与 [9,14] 范围、终点进入客服组」原断言意图，不改产品代码、不改其它用例。
-        门命令：文件含字面「小于 4 源像素」，连续 3 次单跑 e2e/pixel-town-scene-spec.spec.ts 全绿（不改生产代码，可直接用当前 out 构建）。
-        实跑证据（基点 d019d40）：本命令改前退出 1、零输出（缺标记）；命令 440 字节、sha16 7f718d35fcce7e67、零分号、bash -n 0。改后输出 T7_WALK_PROBE_STABLE_OK。
+        门命令：文件含字面「小于 4 源像素」，连续 3 次单跑 e2e/pixel-town-scene-spec.spec.ts 各 2 passed（不改生产代码，可直接用当前 out 构建）。
+        实跑证据（基点 d019d40）：本命令改前退出 1、零输出（缺标记）；命令 640 字节、sha16 440aefadd9bd9808、零分号、bash -n 0。改后输出 T7_WALK_PROBE_STABLE_OK。
       status: pending
-      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && mkdir -p /tmp/dnr-fs && grep -qF '小于 4 源像素' e2e/pixel-town-scene-spec.spec.ts && for i in 1 2 3; do xvfb-run -a npx playwright test e2e/pixel-town-scene-spec.spec.ts >> /tmp/dnr-fs/t7-e2e.log 2>&1 || exit 1; done && grep -qF '3 passed' /tmp/dnr-fs/t7-e2e.log && test "$(grep -cF '3 passed' /tmp/dnr-fs/t7-e2e.log)" = 1 && echo T7_WALK_PROBE_STABLE_OK
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && mkdir -p /tmp/dnr-fs && grep -qF '小于 4 源像素' e2e/pixel-town-scene-spec.spec.ts && xvfb-run -a npx playwright test e2e/pixel-town-scene-spec.spec.ts > /tmp/dnr-fs/t7-e2e1.log 2>&1 && xvfb-run -a npx playwright test e2e/pixel-town-scene-spec.spec.ts > /tmp/dnr-fs/t7-e2e2.log 2>&1 && xvfb-run -a npx playwright test e2e/pixel-town-scene-spec.spec.ts > /tmp/dnr-fs/t7-e2e3.log 2>&1 && grep -qF '2 passed' /tmp/dnr-fs/t7-e2e1.log && grep -qF '2 passed' /tmp/dnr-fs/t7-e2e2.log && grep -qF '2 passed' /tmp/dnr-fs/t7-e2e3.log && echo T7_WALK_PROBE_STABLE_OK
