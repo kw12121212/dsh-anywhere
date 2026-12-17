@@ -34,7 +34,7 @@ sections:
         ② 适配依赖侧栏/固定聊天位置的既有像素 e2e（pixel-chat-ops、pixel-chat-live-refresh、pixel-chat-rich、pixel-hud-skin、pixel-speech-bubbles、pixel-office、pixel-font、pixel-town-map、pixel-scene-hit-targets、pixel-scene-furniture、pixel-town-scene-spec 共 11 个既有文件），保留原断言意图，仅改因侧栏改浮层导致的布局/选择器/宽度假设；写明适配理由；聊天/审批/发音气泡能力不得削弱断言。
         ③ 门跑 npm run build + 新增 spec 与上述 11 个既有 e2e（共 12 文件）全过；其余像素 e2e 由 t5 全量回归覆盖。
         实跑证据（基点 852d7bf）：本命令改前退出 1、零输出（pixel-fullscreen-scene.spec.ts 不存在）；命令 960 字节、sha16 6369ffd26fcdd763、零分号、bash -n 0。改后输出 T3_FULLSCREEN_E2E_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && mkdir -p /tmp/dnr-fs && test -f e2e/pixel-fullscreen-scene.spec.ts && grep -qF 'chat-dialog-toggle' e2e/pixel-fullscreen-scene.spec.ts && grep -qF 'chat-dialog' e2e/pixel-fullscreen-scene.spec.ts && grep -qF 'narrow-1024' e2e/pixel-fullscreen-scene.spec.ts && npm run build > /tmp/dnr-fs/t3-build.log 2>&1 && xvfb-run -a npx playwright test e2e/pixel-fullscreen-scene.spec.ts e2e/pixel-chat-ops.spec.ts e2e/pixel-chat-live-refresh.spec.ts e2e/pixel-chat-rich.spec.ts e2e/pixel-hud-skin.spec.ts e2e/pixel-speech-bubbles.spec.ts e2e/pixel-office.spec.ts e2e/pixel-font.spec.ts e2e/pixel-town-map.spec.ts e2e/pixel-scene-hit-targets.spec.ts e2e/pixel-scene-furniture.spec.ts e2e/pixel-town-scene-spec.spec.ts > /tmp/dnr-fs/t3-e2e.log 2>&1 && grep -qE '[0-9]+ passed' /tmp/dnr-fs/t3-e2e.log && test "$(grep -cE '[0-9]+ failed' /tmp/dnr-fs/t3-e2e.log)" = 0 && echo T3_FULLSCREEN_E2E_OK
   Verification:
     fullscreen-docs-and-disposition:
