@@ -565,25 +565,57 @@ button {
 /* —— 建筑内部全屏场景、可收起聊天对话框与浮层（electron-office-fullscreen-scene）——
    stage 铺满主区域；聊天对话框以浮层贴在 stage 右侧（不占文档流、不挤压 stage 尺寸，镜头取景为它让出右侧宽度），
    宽度随窗口收窄且不超过 46vw（1024 宽不横向溢出），收起后只剩贴边把手、场景完全可见；
-   审批停靠区与房间对象面板是场景上方的浮层，打开时场景在周围仍可见。颜色只用主题变量。 */
+   右侧浮动列自上而下是审批浮层（有待处理卡即显示、与对话框同列同宽）、聊天对话框、收起后的贴边把手；
+   房间对象面板是场景上方的居中浮层，打开时场景在周围仍可见。颜色只用主题变量。 */
 .pixel-chat-dialog {
   position: absolute;
   top: 0.5rem;
   right: 0.5rem;
   bottom: 0.5rem;
-  width: clamp(18rem, 28vw, 22rem);
+  width: auto;
   max-width: 46vw;
   z-index: 3;
   display: flex;
   flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+/* 列顶的审批浮层承载（架构师裁定 A）：没有卡时不占位；有卡时限高并在内部滚动，把余下高度留给对话框 */
+.pixel-chat-dialog__dock {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  min-height: 0;
+  width: clamp(18rem, 28vw, 22rem);
+  max-width: 46vw;
+}
+
+.pixel-chat-dialog__dock:empty {
+  display: none;
+}
+
+.pixel-chat-dialog .pixel-floating-panel--dock {
+  /* 宽度按边框盒算：与对话框同列同宽，右侧不超出窗口（内边距与边框不再叠加到宽度之外） */
+  box-sizing: border-box;
+  position: relative;
+  top: auto;
+  left: auto;
+  z-index: auto;
+  width: 100%;
+  max-height: min(16rem, 42vh);
 }
 
 .pixel-chat-dialog__frame {
+  box-sizing: border-box;
   position: relative;
   flex: 1 1 auto;
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+  width: clamp(18rem, 28vw, 22rem);
+  max-width: 46vw;
   padding: 0.6rem;
   background: var(--px-panel);
   border: 1px solid var(--px-border);
@@ -593,7 +625,8 @@ button {
   display: none;
 }
 
-.pixel-chat-dialog__frame::before {
+.pixel-chat-dialog__frame::before,
+.pixel-floating-panel::before {
   content: '';
   position: absolute;
   inset: -2px;
@@ -601,6 +634,11 @@ button {
   border-image: var(--px-frame) 3 / 3px / 0 stretch;
   image-rendering: pixelated;
   pointer-events: none;
+}
+
+/* 对话框里的聊天面板不再自画九宫格边框：对话框框架本身就是像素九宫格，也免得边框向四周外扩 2px 在内容区撑出横向滚动 */
+.pixel-chat-dialog .pixel-chat::before {
+  content: none;
 }
 
 .pixel-chat-dialog__header {
@@ -644,6 +682,7 @@ button {
 }
 
 .pixel-chat-dialog__tabs {
+  flex-wrap: wrap;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -679,9 +718,8 @@ button {
 
 /* 收起后的贴边展开把手 */
 .pixel-chat-dialog__handle {
-  position: absolute;
-  top: 0;
-  right: 0;
+  flex: 0 0 auto;
+  margin-top: auto;
 }
 
 .pixel-floor__members {
@@ -691,7 +729,7 @@ button {
   overflow: auto;
 }
 
-/* 场景上方的浮层：审批停靠区贴左、房间对象面板居中；限宽限高并在内部滚动，不挤压 stage 尺寸 */
+/* 场景上方的浮层外壳：审批停靠区（停在右侧浮动列顶，定位见 .pixel-chat-dialog）与房间对象面板（居中）；限宽限高并在内部滚动，不挤压 stage 尺寸 */
 .pixel-floating-panel {
   position: absolute;
   z-index: 4;
@@ -706,6 +744,11 @@ button {
 .pixel-floating-panel--dock {
   top: 1rem;
   left: 1rem;
+}
+
+/* 审批停靠区停在右侧浮动列顶（定位见 .pixel-chat-dialog），外壳的左右定位在列内不起作用 */
+.pixel-chat-dialog .pixel-chat-dialog__dock > .pixel-floating-panel {
+  padding: 0.6rem;
 }
 
 .pixel-floating-panel--center {
@@ -1166,6 +1209,7 @@ a {
   .pixel-approval-card::before,
   .pixel-chat::before,
   .pixel-chat-dialog__frame::before,
+  .pixel-floating-panel::before,
   .pixel-overview__cell::before,
   .pixel-shell__banner::before {
     border-image: none;

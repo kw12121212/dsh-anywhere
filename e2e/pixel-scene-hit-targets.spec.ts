@@ -217,6 +217,11 @@ test.describe('像素场景可点热区', () => {
         await expect(page.getByTestId('room-members-view')).toContainText('Bob')
         // 既有入口仍在：侧栏三按钮与房间内成员列表
         for (const testid of ['open-board', 'open-todos', 'open-goal']) await expect(page.getByTestId(testid)).toBeVisible()
+        // 【适配理由：electron-office-fullscreen-scene 起房间对象面板是场景上方的居中浮层，关掉它再操作对话框；
+        //  成员列表在聊天对话框的「成员」页签里，先切页签再断言；入口与成员名单仍在的意图不变】
+        await page.keyboard.press('Escape')
+        await expect(page.getByTestId('room-objects-panel')).toBeHidden()
+        await page.getByTestId('chat-dialog-tab-members').click()
         await expect(page.locator('.pixel-floor__members')).toContainText('Alice')
       } finally {
         await session.close()

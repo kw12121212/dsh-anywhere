@@ -138,12 +138,12 @@ afterEach(() => {
 
 /**
  * stage 的 CSS 尺寸桩（left/top 为 0；happy-dom 里量出来恒为 0）。聊天对话框的宽度按 pixel.css 的 clamp(18rem, 28vw, 22rem) 给定——
- * 镜头为展开的对话框让出「对话框宽 + 16px」（electron-office-fullscreen-scene）；其余元素沿用 stage 尺寸（既有夹具口径）。
+ * 镜头为右侧浮动列让出「列宽 + 16px」（electron-office-fullscreen-scene；列里有展开的对话框或停在列顶的审批浮层时都让位）；其余元素沿用 stage 尺寸（既有夹具口径）。
  */
 function stubStageSize(width: number, height: number): void {
   const dialogWidth = Math.min(352, Math.max(288, 0.28 * width))
   vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    const w = this.classList.contains('pixel-chat-dialog__frame') ? dialogWidth : width
+    const w = this.classList.contains('pixel-chat-dialog') ? dialogWidth : width
     return { width: w, height, top: 0, left: 0, right: w, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
   })
 }
@@ -1113,10 +1113,10 @@ describe('Shell > 镜头', () => {
     expect(views().length).toBeGreaterThanOrEqual(2) // 确有重绘
     expect(new Set(views().map((v) => `${v.scale}:${v.scrollX}:${v.scrollY}`))).toEqual(new Set(['1:260:-48'])) // 取景纹丝不动
   })
-  it('对话框让位（electron-office-fullscreen-scene）：默认展开时房间在对话框左侧可用区居中；收起后镜头回到整块主区域取景（播一次过渡、画布不变）；再展开重新让位', async () => {
+  it('对话框让位（electron-office-fullscreen-scene）：默认展开时房间在右侧浮动列左侧的可用区居中；收起后列里只剩把手，镜头回到整块主区域取景（播一次过渡、画布不变）；再展开重新让位；有待处理审批时收起后列仍让位', async () => {
     useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
     stageSize(1280, 720)
-    const host = mount()
+    const host = mount({ team: { ...team, work: { approvals: [] }, userQuestions: {} } }) // 没有待处理卡：收起后列里只剩把手
     await openRoom(host)
     await wait(320)
     // 展开：对话框 352 + 间距 16 = 让出右侧 368px，房间在左侧 912px 可用区按 6 倍居中（两侧各留 216）
@@ -1141,6 +1141,16 @@ describe('Shell > 镜头', () => {
     await wait(320)
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
     expect(views().slice(before).some((view) => view.scrollX !== -24)).toBe(false)
+    // 有待处理审批（架构师裁定 A）：收起后审批浮层停在列顶，列仍让位——镜头不回整块，热区与气泡不会被它盖住
+    const withDock = mount()
+    await openRoom(withDock)
+    await wait(320)
+    expect(withDock.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
+    ;(withDock.querySelector('[data-testid="chat-dialog-toggle"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(320)
+    expect(withDock.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
   })
 })
 
@@ -2757,13 +2767,16 @@ describe('Shell > 全屏场景与聊天对话框（electron-office-fullscreen-sc
     expect(localStorage.getItem(PREFS)).toBeNull()
   })
 
-  it('审批浮层：有待处理卡时始终贴左显示，在对话框之外，不随对话框收起而隐藏；无待处理时不渲染空壳', async () => {
+  it('审批浮层（架构师裁定 A）：有待处理卡时停在右侧浮动列顶、对话框上方（同列同宽），在对话框之外，不随对话框收起而隐藏；无待处理时不渲染空壳', async () => {
     const host = mount()
     await openRoom(host) // 平台组有 Alice 的工具审批 ap-1
     const dock = byId(host, 'approval-dock')
     expect(dock).not.toBeNull()
     expect(dock?.classList.contains('pixel-floating-panel')).toBe(true)
     expect(dock?.classList.contains('pixel-floating-panel--dock')).toBe(true)
+    // 在右侧浮动列里（外层 chat-placeholder）、对话框（chat-dialog）之外：列顶的审批浮层承载区
+    expect(dock?.closest('[data-testid="chat-placeholder"]')).not.toBeNull()
+    expect(dock?.parentElement?.classList.contains('pixel-chat-dialog__dock')).toBe(true)
     expect(dock?.closest('[data-testid="chat-dialog"]')).toBeNull()
     expect(byId(host, 'approval-ap-1')).not.toBeNull()
     ;(byId(host, 'chat-dialog-toggle') as HTMLButtonElement).click()

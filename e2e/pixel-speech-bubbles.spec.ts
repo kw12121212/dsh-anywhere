@@ -419,6 +419,8 @@ test.describe('房间内部的名字标签与说话气泡', () => {
       // Bot 私聊：从成员列表进 Alice 的聊天，仍是房间级视图但不出叠层
       await enterRoom(page)
       await expect(page.getByTestId('speech-bubble')).toHaveCount(4)
+      // 【适配理由：electron-office-fullscreen-scene 起成员列表在聊天对话框的「成员」页签里，先切页签再点成员名；进入私聊的意图不变】
+      await page.getByTestId('chat-dialog-tab-members').click()
       await page.locator('.pixel-floor__members button').first().click()
       await expect(page.getByTestId('crumb-room')).toContainText('Alice')
       await expect(page.getByTestId('speech-bubble')).toHaveCount(0)

@@ -131,6 +131,8 @@ test.describe('electron-office-manage-core-ui', () => {
 
       // 成员列表入口
       await s.page.getByTestId('room-cell').first().click()
+      // 【适配理由：electron-office-fullscreen-scene 起成员列表及其管理入口在聊天对话框的「成员」页签里，先切页签；入口仍在的意图不变】
+      await s.page.getByTestId('chat-dialog-tab-members').click()
       await s.page.getByTestId('member-manage-bots').click()
       await expect(s.page.getByTestId('manage-bots-panel')).toBeVisible()
       await s.page.getByTestId('manage-bots-close').click()
@@ -195,6 +197,8 @@ test.describe('electron-office-manage-core-ui', () => {
     const s = await openManageSession()
     try {
       await s.page.getByTestId('room-cell').first().click()
+      // 【适配理由：electron-office-fullscreen-scene 起成员列表在聊天对话框的「成员」页签里，先切页签再点成员名】
+      await s.page.getByTestId('chat-dialog-tab-members').click()
       await s.page.locator('.pixel-floor__members button').first().click()
       await expect(s.page.getByTestId('chat-cmdbar-model')).toBeVisible()
       const stateCountBeforeWrite = s.payloadsOf('state').length

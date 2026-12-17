@@ -374,6 +374,8 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
     await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online')
     // 进入群再点成员进入私聊
     await page.getByTestId('room-cell').first().click()
+    // 【适配理由：electron-office-fullscreen-scene 起成员列表在聊天对话框的「成员」页签里，先切页签再点成员名；进入私聊的意图不变】
+    await page.getByTestId('chat-dialog-tab-members').click()
     await page.locator('.pixel-floor__members button').first().click()
     // 私聊按 sessionId 正确渲染 show_view
     await expect(page.locator('[data-view-type="metric"]')).toContainText('99')

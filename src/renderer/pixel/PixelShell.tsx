@@ -3,7 +3,7 @@
 // 导航、搜索、需要你、未读由 shell.ts 的纯函数派生，小镇全景的 DOM 街区与建筑列表只读 town.ts 的视图模型；
 // 停靠区卡片由 approvals.ts 按 tech 登记的数据源解码，
 // 写调用只经 ApprovalDock / ChatPanel 发出。离线时状态条与面包屑同时提示（不在像素场景内画水印）。
-import { useCallback, useEffect, useMemo, useRef, useState } from 'preact/hooks'
+import { useCallback, useEffect, useMemo, useRef, useState, useLayoutEffect } from 'preact/hooks'
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import type { Atlas } from '../../main/scene/atlas'
 import { buildScene, type Scene } from '../../main/scene/scene'
@@ -259,6 +259,14 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   /** 对话框页签：聊天（默认；ChatPanel 始终挂载）或成员（在对话框体内显示成员列表与管理入口）。 */
   const [dialogTab, setDialogTab] = useState<'chat' | 'members'>('chat')
   const dialogFrameRef = useRef<HTMLDivElement | null>(null)
+  /** 右侧浮动列（外层 chat-placeholder）与列顶的审批浮层承载（架构师裁定 A：审批浮层停在对话框上方、与对话框同列同宽）。 */
+  const dialogColumnRef = useRef<HTMLElement | null>(null)
+  const dockWrapRef = useRef<HTMLDivElement | null>(null)
+  /** 审批浮层此刻是否有卡可渲染：每次渲染后按承载区的子元素数更新，镜头目标 key 与让位宽度都看它。 */
+  const dockShownRef = useRef(false)
+  useLayoutEffect(() => {
+    dockShownRef.current = (dockWrapRef.current?.childElementCount ?? 0) > 0
+  })
   const dialogToggleRef = useRef<HTMLButtonElement | null>(null)
   const dialogHandleRef = useRef<HTMLButtonElement | null>(null)
   /** 当前对话框目标与收起状态（每次渲染刷新）：镜头目标 key 与让位宽度在回调里读它。 */
@@ -544,13 +552,17 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const cssW = Math.max(64, Math.floor(box?.width ?? 640))
     const cssH = Math.max(64, Math.floor(box?.height ?? 480))
     const dpr = window.devicePixelRatio || 1
-    return { cssW, cssH, dpr, viewW: Math.max(1, Math.floor(cssW * dpr)), viewH: Math.max(1, Math.floor(cssH * dpr)), inset: Math.round(dialogInsetCss(cssW) * dpr) }
+    return { cssW, cssH, dpr, viewW: Math.max(1, Math.floor(cssW * dpr)), viewH: Math.max(1, Math.floor(cssH * dpr)), inset: Math.round(dialogInsetCss() * dpr) }
   }
-  /** 对话框让出的右侧宽度（CSS 像素）：room 级且对话框展开时取「对话框实测宽（量不到回退 22rem）+ 间距」，并给房间留出最小可视宽；其余为 0。 */
-  const dialogInsetCss = (stageCssW: number): number => {
-    if (dialogTargetRef.current === null || dialogCollapsedRef.current) return 0
+  /** 右侧浮动列让出的宽度（CSS 像素）：room 级且列里有可见内容（对话框展开，或收起后审批浮层仍有卡停在列顶）时取
+   *  「列实测宽（量不到回退 22rem）+ 间距」，并给房间留出最小可视宽；列里只剩把手或不在 room 级时为 0。 */
+  const dialogInsetCss = (): number => {
+    if (dialogTargetRef.current === null) return 0
     const frame = dialogFrameRef.current
-    const measured = frame === null || frame.hidden ? 0 : frame.getBoundingClientRect().width
+    const dockShown = (dockWrapRef.current?.childElementCount ?? 0) > 0
+    if ((frame === null || frame.hidden) && !dockShown) return 0
+    const stageCssW = Math.max(64, Math.floor(stageRef.current?.getBoundingClientRect().width ?? 640))
+    const measured = dialogColumnRef.current?.getBoundingClientRect().width ?? 0
     const dialogW = measured > 0 ? measured : DIALOG_FALLBACK_CSS
     return Math.max(0, stageCssW - Math.max(MIN_ROOM_VIEW_CSS, stageCssW - dialogW - DIALOG_GAP_CSS))
   }
@@ -558,7 +570,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
    *  小镇全景按取景街区取广场 / 街区（街区没有建筑时退回整镇），否则整镇（顶部留一行给建筑上方的「!」）。 */
   const cameraTarget = (state: NavState, current: Scene, layout: FloorLayout): { key: string; rect: FramingRect } => {
     // room 级把对话框展开状态并进目标 key：收起/展开即导航目标改变、重新取景（播过渡，减少动态效果或 quiet 直接切）；数据更新 key 不变、不重播
-    const dialog = state.level === 'room' && state.roomId !== null ? (dialogCollapsedRef.current ? '|dialog-collapsed' : '|dialog-open') : ''
+    const dialog = state.level === 'room' && state.roomId !== null ? (dialogCollapsedRef.current ? (dockShownRef.current ? '|dialog-collapsed|dock' : '|dialog-collapsed') : '|dialog-open') : ''
     if (state.level === 'room' && state.roomId !== null) {
       const room = roomsOf(layout).find((r) => r.roomId === state.roomId)
       return room === undefined ? { key: `town${dialog}`, rect: townFraming(layout) } : { key: `room|${room.roomId}${dialog}`, rect: roomFraming(room) }
@@ -1766,32 +1778,35 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                   />
                 </div>
               )}
-              {/* 审批与写操作浮层：当前目标有待处理卡即贴左显示，不随聊天对话框收起而隐藏；无待处理时停靠区自己不渲染空壳 */}
-              <ApprovalDock
-                lang={lang}
-                readOnly={readOnly}
-                model={dock}
-                control={controlModel}
-                target={chatTarget}
-                botNames={botNames}
-                sessionNames={sessionNames}
-                sessionBots={sessionBots}
-                focusRequest={dockFocus}
-                onFocusHandled={handleFocusHandled}
-                onSoundEvent={(event) => {
-                  soundRef.current.play(event)
-                }}
-                onOpenSettings={(tab, section) => {
-                  setSettingsTab(tab)
-                  setSettingsIntSection(section)
-                  setPanel('settings')
-                }}
-                containerClass="pixel-floating-panel pixel-floating-panel--dock"
-              />
               {/* 聊天对话框（electron-office-fullscreen-scene）：浮在 stage 右侧、不占文档流、不挤压 stage 尺寸。外层 chat-placeholder 可见且带可读名称
                   （兼容既有断言），内层 chat-dialog 是带可读名称的区域：标题栏（头像、名称或建筑招牌与成员数、收起按钮）、页签栏、聊天承载区。
                   收起时内层整块隐藏但不卸载——ChatPanel 的草稿与流式状态都保留——只剩贴边把手；成员页签在对话框体内切换显示成员列表与管理入口。 */}
-              <aside class="pixel-chat-dialog" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(roomCrumb)} data-collapsed={dialogCollapsed ? 'true' : 'false'}>
+              <aside class="pixel-chat-dialog" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(roomCrumb)} data-collapsed={dialogCollapsed ? 'true' : 'false'} ref={dialogColumnRef}>
+                {/* 审批与写操作浮层（架构师裁定 A）：停在右侧浮动列顶、对话框上方，与对话框同列同宽；当前目标有待处理卡即显示，
+                    不随聊天对话框收起而隐藏；无待处理时停靠区自己不渲染空壳（承载区为空即不占位）。镜头已为整列让位，房间热区与说话气泡不会被它盖住。 */}
+                <div class="pixel-chat-dialog__dock" ref={dockWrapRef}>
+                  <ApprovalDock
+                    lang={lang}
+                    readOnly={readOnly}
+                    model={dock}
+                    control={controlModel}
+                    target={chatTarget}
+                    botNames={botNames}
+                    sessionNames={sessionNames}
+                    sessionBots={sessionBots}
+                    focusRequest={dockFocus}
+                    onFocusHandled={handleFocusHandled}
+                    onSoundEvent={(event) => {
+                      soundRef.current.play(event)
+                    }}
+                    onOpenSettings={(tab, section) => {
+                      setSettingsTab(tab)
+                      setSettingsIntSection(section)
+                      setPanel('settings')
+                    }}
+                    containerClass="pixel-floating-panel pixel-floating-panel--dock"
+                  />
+                </div>
                 <div class="pixel-chat-dialog__frame" data-testid="chat-dialog" role="region" aria-label={s.chatDialogAria(roomCrumb)} hidden={dialogCollapsed} ref={dialogFrameRef}>
                   <header class="pixel-chat-dialog__header">
                     <DialogAvatar
