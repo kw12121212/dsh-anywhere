@@ -12,12 +12,19 @@ import { seedPixelMode } from './pixel-mode'
 // 夹具沿像素小镇场景规格（pixel-town-scene-spec）的小镇：平台组在研发街区（北侧建筑 (6,0) 7×8、门 (9,7)，小甲是它的成员），
 // 客服组在运营街区（北侧建筑 (14,0) 7×8、门 (17,7)，小乙是它的成员），小丙不属于任何群、坐在广场。
 // 「有人工作」给小甲、「等待处理」给小乙：同一小人同时有工作和审批时按状态优先级是 waiting、不算 working，所以两件事分给两个人。
+// 「全景不显示进度」在带真实进度的夹具（PROGRESS_TEAM：平台组有一条 67% 的任务与群目标、阶段）上验证，并进屋反证同一份数据在建筑内部看得到。
+// 镜头过渡：过渡约 250 毫秒、每帧按整数倍取整，所以热区矩形在一跳里只会取几个离散值——用按时间采样的矩形序列看「过渡几次、何时稳定」。
 const PIXEL_URL = 'app://local/pixel.html'
 /** 画布的场景外底色（与既有用例同一口径）。 */
 const BACKGROUND = { r: 6, g: 7, b: 15 }
 /** 平台组与客服组在小镇里的包围盒（格）。 */
 const ROOM1 = { x: 6, y: 0, width: 7, height: 8 }
 const ROOM2 = { x: 14, y: 0, width: 7, height: 8 }
+/** 过渡用例的两档窗口：1280×720 下画布矮、街区取景放不大（跳转是纯平移）；2560×1440 下逐级放大（整数倍 4→5→6）。 */
+const TRANSITION_SIZES = [
+  { width: 1280, height: 720, tag: '1280x720' },
+  { width: 2560, height: 1440, tag: '2560x1440' }
+]
 /** 场景画布：小镇全景是 town-canvas，建筑内部是 floor-canvas（同一个常驻节点换 testid）。 */
 const SCENE_CANVAS = '[data-testid="town-canvas"], [data-testid="floor-canvas"]'
 
@@ -43,6 +50,23 @@ const BIG_TEAM = {
   ...TOWN_TEAM,
   sections: [{ id: 'sec-alpha', name: '研发', collapsed: false }],
   rooms: Array.from({ length: 13 }, (_, k) => ({ id: `room-${String(k).padStart(2, '0')}`, name: `第 ${k + 1} 组`, members: [], admin: '', mode: 'admin', sectionId: 'sec-alpha' }))
+}
+
+/** 平台组的真实进度：任务看板里一条进行中的任务（67%）与群目标、阶段。数据形状取 room-objects.ts 的解码口径（rooms[].goal / rooms[].tasks）。
+ *  目标面板显示群目标与阶段，看板显示「任务目标 · 状态 (进度)」——两处文字都只在建筑内部出现。 */
+const PROGRESS_GOAL_TITLE = '上线小镇全景'
+const PROGRESS_TASK_GOAL = '小镇全景端到端验收'
+const PROGRESS_TEAM = {
+  ...TOWN_TEAM,
+  rooms: TOWN_TEAM.rooms.map((room) =>
+    room.id === 'room-1'
+      ? {
+          ...room,
+          goal: { title: PROGRESS_GOAL_TITLE, status: 'active', stages: [{ title: '画完屋顶', status: 'done' }, { title: '镜头过渡', status: 'active' }] },
+          tasks: { 'task-1': { id: 'task-1', botId: 'bot-a', goal: PROGRESS_TASK_GOAL, status: 'active', startedAt: 1, progress: '67%' } }
+        }
+      : room
+  )
 }
 
 /** English 夹具：分组、群与 Bot 名全英文，界面文案断言才不被中文数据干扰。 */
@@ -153,11 +177,12 @@ interface CssRect {
   height: number
 }
 
-/** 建筑热区的 CSS 像素矩形（位置由重绘回调写成内联 transform，宽高是内联 width / height）；不在时返回 null。 */
-async function hitRect(page: Page, id: string): Promise<CssRect | null> {
+/** 场景热区的 CSS 像素矩形（位置由重绘回调写成内联 transform，宽高是内联 width / height）；默认是小镇全景里的建筑热区，
+ *  建筑内部可指定 kind（如 bot、goal-bar）；不在时返回 null。 */
+async function hitRect(page: Page, id: string, kind = 'room'): Promise<CssRect | null> {
   return page.evaluate(
-    (i) => {
-      const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="room"][data-target-id="${i}"]`) as HTMLElement | null
+    ([k, i]) => {
+      const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="${k}"][data-target-id="${i}"]`) as HTMLElement | null
       if (el === null) return null
       const match = /translate\(([-0-9.]+)px,\s*([-0-9.]+)px\)/.exec(el.style.transform)
       return {
@@ -167,8 +192,23 @@ async function hitRect(page: Page, id: string): Promise<CssRect | null> {
         height: Number.parseFloat(el.style.height) || 0
       }
     },
-    id
+    [kind, id] as const
   )
+}
+
+const rectKey = (r: CssRect | null): string => JSON.stringify(r)
+
+/** 自调用起按固定间隔采样某个热区矩形直到时长用尽（t 为自起测的毫秒数）：镜头有没有过渡、过渡几次、何时稳定，都从这串样本看。 */
+async function sampleRect(page: Page, id: string, kind: string, everyMs: number, forMs: number): Promise<{ t: number; rect: CssRect | null }[]> {
+  const samples: { t: number; rect: CssRect | null }[] = []
+  const startedAt = Date.now()
+  for (;;) {
+    const t = Date.now() - startedAt
+    if (t > forMs) break
+    samples.push({ t, rect: await hitRect(page, id, kind) })
+    await page.waitForTimeout(Math.max(0, t + everyMs - (Date.now() - startedAt)))
+  }
+  return samples
 }
 
 /** 画布像素 ↔ 小镇源像素的换算：以平台组热区为基准得到「每源像素多少 CSS 像素」。 */
@@ -216,8 +256,8 @@ function canvasDigest(page: Page): Promise<string> {
 }
 
 test.describe('小镇全景（pixel-town-map）', () => {
-  test('全景：画布常驻；DOM 街区与建筑列表、招牌与可读名称；有人工作亮窗、等待处理亮角标与「!」；没有进度与叠层', async () => {
-    const page = await shellOnline(TOWN_TEAM)
+  test('全景：画布常驻；DOM 街区与建筑列表、招牌与可读名称；有人工作亮窗、等待处理亮角标与「!」；有进度的群在全景看不到进度与叠层、进屋才看得到', async () => {
+    const page = await shellOnline(PROGRESS_TEAM)
     // 面包屑只有「小镇」、当前页；列表两个街区各一个带可读名称的 ul，建筑按钮显示群名与成员数；开放工位区没有建筑、不单列
     await expect(page.getByTestId('crumb-overview')).toHaveText('小镇')
     await expect(page.getByTestId('crumb-overview')).toHaveAttribute('aria-current', 'page')
@@ -273,10 +313,28 @@ test.describe('小镇全景（pixel-town-map）', () => {
       .poll(async () => isBackground(await canvasPixel(page, alertOfRoom2[0], alertOfRoom2[1])), { timeout: 4000 })
       .toBe(false)
     expect(isBackground(await canvasPixel(page, alertOfRoom1[0], alertOfRoom1[1])), '平台组没有等待处理项：上方仍是底色').toBe(true)
-    // 不显示进度与叠层：叠层层为空，招牌与列表里没有百分比，画布没有子元素
+    // 不显示进度与叠层——夹具里平台组带着真实进度（任务 67%、群目标与阶段）：叠层层为空，整页文字里没有百分比、任务目标与群目标文案，
+    // 画布没有子元素（画布是位图、承载不了文字；进度只会以叠层 DOM 或面板出现）
     await expect(page.getByTestId('floor-overlays')).toBeEmpty()
-    expect(await page.locator('.pixel-shell').innerText()).not.toContain('%')
+    const overviewText = await page.locator('.pixel-shell').innerText()
+    for (const hidden of ['%', PROGRESS_TASK_GOAL, PROGRESS_GOAL_TITLE, '画完屋顶']) expect(overviewText, `小镇全景不显示进度：${hidden}`).not.toContain(hidden)
     expect(await page.getByTestId('town-canvas').evaluate((el) => el.children.length)).toBe(0)
+    // 断言有牙的反证：同一份数据进了平台组内部就看得到——目标条热区打开的目标面板显示群目标与阶段，侧栏看板显示任务与进度 67%
+    await page.locator('[data-testid="room-cell"]', { hasText: '平台组' }).click()
+    await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
+    await page.locator('[data-testid="scene-hit-target"][data-hit-kind="goal-bar"]').click()
+    await expect(page.getByTestId('room-goal-view')).toContainText(PROGRESS_GOAL_TITLE)
+    await expect(page.getByTestId('room-goal-view')).toContainText('画完屋顶')
+    await page.getByTestId('open-board').click()
+    await expect(page.getByTestId('room-board-view')).toContainText(PROGRESS_TASK_GOAL)
+    await expect(page.getByTestId('room-board-view')).toContainText('67%')
+    // 回到小镇全景：面板随建筑内部一起收起，全景里又看不到进度
+    await page.getByTestId('crumb-overview').click()
+    await expect(page.getByTestId('overview')).toBeVisible()
+    await expect(page.getByTestId('room-board-view')).toHaveCount(0)
+    await expect(page.getByTestId('floor-overlays')).toBeEmpty()
+    const backText = await page.locator('.pixel-shell').innerText()
+    for (const hidden of ['%', PROGRESS_TASK_GOAL, PROGRESS_GOAL_TITLE]) expect(backText, `回到全景后不显示进度：${hidden}`).not.toContain(hidden)
   })
 
   test('两级导航：列表里 Tab 到建筑按 Enter 进入，面包屑「小镇 › 建筑名」；建筑热区可点进建筑内部；面包屑「小镇」回到全景', async () => {
@@ -359,6 +417,78 @@ test.describe('小镇全景（pixel-town-map）', () => {
     await select.selectOption('')
     await expect(select).toHaveValue('')
     await expect.poll(async () => JSON.stringify(await hitRect(page, 'room-1'))).toBe(JSON.stringify(whole))
+  })
+
+  test('过渡次数：正常动效下街区跳转只过渡一次、数据更新不重播；减少动态效果下进入与返回无过渡', async () => {
+    const page = await shellOnline(TOWN_TEAM)
+    const select = page.getByTestId('block-jump')
+    let town: CssRect | null = null
+    let renameSeq = 0
+    // 正常动效，两档窗口各跳一次：过渡约 250 毫秒，从原取景起步、到达街区取景后不再变，之后再推数据更新镜头也不动
+    for (const size of TRANSITION_SIZES) {
+      await resizeWindow(page, size)
+      await page.waitForTimeout(500) // 窗口变化后的重新取景落定
+      const whole = (await hitRect(page, 'room-1')) as CssRect
+      await page.waitForTimeout(150)
+      expect(await hitRect(page, 'room-1'), `${size.tag} 起测前镜头已稳定在整镇取景`).toEqual(whole)
+      town = whole
+      await select.selectOption('sec-alpha')
+      const jump = await sampleRect(page, 'room-1', 'room', 25, 900)
+      const keys = jump.map((s) => rectKey(s.rect))
+      const wholeKey = rectKey(whole)
+      const finalRect = jump.at(-1)?.rect ?? null
+      const finalKey = rectKey(finalRect)
+      console.log(
+        `${size.tag} jump samples=${keys.length} distinct=${new Set(keys).size} t=${jump
+          .map((s) => `${s.t}:${s.rect === null ? 'null' : `${s.rect.x},${s.rect.y},${s.rect.width}x${s.rect.height}`}`)
+          .join(' ')}`
+      )
+      expect(jump.at(-1)?.t ?? 0, `${size.tag} 采样窗口确实覆盖到 900 毫秒`).toBeGreaterThan(850)
+      expect(finalKey, `${size.tag} 街区跳转后镜头移到了街区取景`).not.toBe(wholeKey)
+      expect(keys[0], `${size.tag} 过渡从原取景起步，不是直接切`).toBe(wholeKey)
+      const firstMove = keys.findIndex((k) => k !== wholeKey)
+      expect(firstMove, `${size.tag} 采样窗口内看到镜头开始移动`).toBeGreaterThan(0)
+      // 只过渡一次：有放大时倍数只升不降（热区宽度单调不减）；到达目标取景后到窗口结束都不再变
+      const widths = jump.slice(firstMove).map((s) => s.rect?.width ?? 0)
+      for (let i = 1; i < widths.length; i++) expect(widths[i], `${size.tag} t=${jump[firstMove + i]?.t} 镜头宽度回落：只过渡一次、一路推近`).toBeGreaterThanOrEqual(widths[i - 1] ?? 0)
+      const settled = keys.indexOf(finalKey)
+      expect(jump[settled]?.t ?? 0, `${size.tag} 过渡约 250 毫秒：450 毫秒内到达目标取景`).toBeLessThan(450)
+      for (const s of jump.slice(settled)) expect(s.rect, `${size.tag} 到达街区取景后 t=${s.t} 镜头不再变`).toEqual(finalRect)
+      // 数据更新不重播过渡：镜头稳定后推一次数据更新，从推数据那一刻起采样，镜头矩形一动不动。
+      // 更新用「客服组改名」：同高的一行文字、列表高度与画布尺寸都不变，新名字到了页面就是到货信号。
+      //（「有人工作」徽标会让列表长高、画布变矮，那触发的是视口重适配而不是过渡，不混进这条断言。）
+      const stable = (await hitRect(page, 'room-1')) as CssRect
+      renameSeq += 1
+      const renamed = `客服改${renameSeq}组`
+      const update = sampleRect(page, 'room-1', 'room', 25, 1000)
+      fake.setTeam({ ...TOWN_TEAM, rooms: TOWN_TEAM.rooms.map((room) => (room.id === 'room-2' ? { ...room, name: renamed } : room)) })
+      await expect(page.locator('[data-testid="room-cell"]', { hasText: renamed })).toBeVisible()
+      const arrivedAt = Date.now()
+      const samples = await update
+      expect(arrivedAt, `${size.tag} 新名字在采样窗口结束前至少 300 毫秒到达`).toBeLessThan(Date.now() - 300)
+      for (const s of samples) expect(s.rect, `${size.tag} 数据更新后 t=${s.t} 镜头不动`).toEqual(stable)
+      await select.selectOption('') // 回整镇，下一档（及下面的减少动态效果）从整镇取景起测
+      await page.waitForTimeout(500)
+    }
+    const tag = TRANSITION_SIZES.at(-1)?.tag ?? ''
+    // 减少动态效果：整镇取景与起测时一致（跳转的直接切换由上一条用例覆盖，这里取进出建筑的基准）
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.waitForTimeout(400)
+    expect(await hitRect(page, 'room-1'), `${tag} 减少动态效果下整镇取景与进入前的基准一致`).toEqual(town)
+    // 进入：点列表里的「平台组」。点击后立即（小人热区一出现）取景就已是建筑内部的目标取景，600 毫秒内矩形与位图都不再变
+    await page.locator('[data-testid="room-cell"]', { hasText: '平台组' }).click()
+    await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
+    await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="bot"][data-target-id="bot-a"]')).toBeVisible()
+    const enterDigest = await canvasDigest(page)
+    const enter = await sampleRect(page, 'bot-a', 'bot', 25, 600)
+    expect(new Set(enter.map((s) => rectKey(s.rect))).size, `${tag} 进入建筑没有过渡帧：小人热区矩形从头到尾不变`).toBe(1)
+    expect(await canvasDigest(page), `${tag} 进入建筑 600 毫秒后位图与刚进入时相同`).toBe(enterDigest)
+    // 返回：点面包屑「小镇」。点击后立即回到进入前的整镇取景，之后不变
+    await page.getByTestId('crumb-overview').click()
+    await expect(page.getByTestId('overview')).toBeVisible()
+    await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="room"][data-target-id="room-1"]')).toBeVisible()
+    const back = await sampleRect(page, 'room-1', 'room', 25, 600)
+    for (const s of back) expect(s.rect, `${tag} 返回小镇全景后 t=${s.t} 直接回到整镇取景且不再变`).toEqual(town)
   })
 
   test('English：界面文案无未本地化中文（标题、面包屑、街区跳转、徽标与热区的可读名称）', async () => {
