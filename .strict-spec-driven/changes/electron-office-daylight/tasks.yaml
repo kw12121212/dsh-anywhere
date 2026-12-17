@@ -47,7 +47,7 @@ sections:
         ② docs/pixel-office-must-disposition.md：同步提及像素场景色板固定/不随明暗的既有行说明，写明场景配色仍不随主题、团队偏好与明暗变化，但按本机时钟使用 tokens.pixel 的 daylight 灯光叠加层与四季瓦片变体（MODIFIED delta pixel-office-palette-fixed）；不新增虚构需求 id、不改处置结论。
         ③ 不改任何规格文件与代码。
         实跑证据（基点 3eaa250）：本命令改前退出 1、零输出（缺「昼夜与四季」「修订 16」等标记）；命令 417 字节、sha16 9a6b88c2c494196f、零分号、bash -n 0。改后输出 T4_DAYLIGHT_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-daylight && grep -qF '昼夜与四季' docs/pixel-office-design.md && grep -qF 'daylight' docs/pixel-office-design.md && grep -qF '修订 16' docs/pixel-office-design.md && grep -qE '^\| 修订 16 \| 2026-12-17 \|.*electron-office-daylight' docs/pixel-office-design.md && grep -qF 'daylight' docs/pixel-office-must-disposition.md && echo T4_DAYLIGHT_DOCS_OK
     final-regression-and-gates:
       text: |-
