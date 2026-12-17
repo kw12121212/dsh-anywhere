@@ -44,7 +44,7 @@ sections:
         ② docs/pixel-office-must-disposition.md：在「pixel-office 新增需求登记」区新增 `pixel-office-chat-dialog-toggle` 行（标题、承接变更 electron-office-fullscreen-scene、说明含快捷键 Ctrl/Cmd+Shift+D 与既有快捷键/菜单无冲突、头像来源与场景只读边界、Android 缺口归 android-pixel-parity/android-pixel-building）；同步提到固定右侧聊天/房间布局或侧栏的既有行措辞（如实写对话框可收起与浮层，不改处置结论、不虚构其它 id）。
         ③ 不改任何规格文件与代码（规格 delta 由架构师已写入）。
         实跑证据（基点 852d7bf）：本命令改前退出 1、零输出（缺「修订 17」等标记）；命令 460 字节、sha16 bc57d1bf691f8269、零分号、bash -n 0。改后输出 T4_FULLSCREEN_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-fullscreen-scene && grep -qF '可收起' docs/pixel-office-design.md && grep -qF 'Ctrl/Cmd+Shift+D' docs/pixel-office-design.md && grep -qF '修订 17' docs/pixel-office-design.md && grep -qE '^\| 修订 17 \| 2026-12-17 \|.*electron-office-fullscreen-scene' docs/pixel-office-design.md && grep -qF 'pixel-office-chat-dialog-toggle' docs/pixel-office-must-disposition.md && echo T4_FULLSCREEN_DOCS_OK
     final-regression-and-gates:
       text: |-
