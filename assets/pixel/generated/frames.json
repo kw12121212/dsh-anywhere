@@ -1,9 +1,9 @@
 {
   "schema": "dsh-pixel-atlas/v1",
-  "definitionVersion": "sha256:b6e1ee4815404a40e1320022f30fe1f17d0113a2caddff0ba0b19fe3b53d3db6",
+  "definitionVersion": "sha256:6f35327fa973d674b27f40bf37b35067727c3b98d8a53a4857f2dfa66e97135a",
   "canvas": {
     "width": 128,
-    "height": 158
+    "height": 174
   },
   "palette": [
     {
@@ -464,13 +464,109 @@
     }
   ],
   "images": {
+    "ambient.bird.0": {
+      "kind": "ambient",
+      "x": 0,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "offset": 0,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      }
+    },
+    "ambient.bird.1": {
+      "kind": "ambient",
+      "x": 16,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "offset": 16,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      }
+    },
+    "ambient.butterfly.0": {
+      "kind": "ambient",
+      "x": 32,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "offset": 32,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      }
+    },
+    "ambient.butterfly.1": {
+      "kind": "ambient",
+      "x": 48,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "offset": 48,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      }
+    },
+    "ambient.cat.0": {
+      "kind": "ambient",
+      "x": 64,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "offset": 64,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      }
+    },
+    "ambient.cat.1": {
+      "kind": "ambient",
+      "x": 80,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "offset": 80,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      }
+    },
+    "ambient.dog.0": {
+      "kind": "ambient",
+      "x": 96,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "offset": 96,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      }
+    },
+    "ambient.dog.1": {
+      "kind": "ambient",
+      "x": 112,
+      "y": 0,
+      "width": 16,
+      "height": 16,
+      "offset": 112,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      }
+    },
     "bubble.left": {
       "kind": "bubble",
       "x": 0,
-      "y": 0,
+      "y": 16,
       "width": 8,
       "height": 16,
-      "offset": 0,
+      "offset": 2048,
       "anchor": {
         "x": 0,
         "y": 0
@@ -479,10 +575,10 @@
     "bubble.middle": {
       "kind": "bubble",
       "x": 8,
-      "y": 0,
+      "y": 16,
       "width": 8,
       "height": 16,
-      "offset": 8,
+      "offset": 2056,
       "anchor": {
         "x": 0,
         "y": 0
@@ -491,10 +587,10 @@
     "bubble.right": {
       "kind": "bubble",
       "x": 16,
-      "y": 0,
+      "y": 16,
       "width": 8,
       "height": 16,
-      "offset": 16,
+      "offset": 2064,
       "anchor": {
         "x": 0,
         "y": 0
@@ -503,10 +599,10 @@
     "icon.done": {
       "kind": "icon",
       "x": 24,
-      "y": 0,
+      "y": 16,
       "width": 16,
       "height": 16,
-      "offset": 24,
+      "offset": 2072,
       "anchor": {
         "x": 0,
         "y": 0
@@ -515,10 +611,10 @@
     "icon.error": {
       "kind": "icon",
       "x": 40,
-      "y": 0,
+      "y": 16,
       "width": 16,
       "height": 16,
-      "offset": 40,
+      "offset": 2088,
       "anchor": {
         "x": 0,
         "y": 0
@@ -527,10 +623,10 @@
     "icon.idle": {
       "kind": "icon",
       "x": 56,
-      "y": 0,
+      "y": 16,
       "width": 16,
       "height": 16,
-      "offset": 56,
+      "offset": 2104,
       "anchor": {
         "x": 0,
         "y": 0
@@ -539,10 +635,10 @@
     "icon.offline": {
       "kind": "icon",
       "x": 72,
-      "y": 0,
+      "y": 16,
       "width": 16,
       "height": 16,
-      "offset": 72,
+      "offset": 2120,
       "anchor": {
         "x": 0,
         "y": 0
@@ -551,10 +647,10 @@
     "icon.paused": {
       "kind": "icon",
       "x": 88,
-      "y": 0,
+      "y": 16,
       "width": 16,
       "height": 16,
-      "offset": 88,
+      "offset": 2136,
       "anchor": {
         "x": 0,
         "y": 0
@@ -563,10 +659,10 @@
     "icon.waiting": {
       "kind": "icon",
       "x": 104,
-      "y": 0,
+      "y": 16,
       "width": 16,
       "height": 16,
-      "offset": 104,
+      "offset": 2152,
       "anchor": {
         "x": 0,
         "y": 0
@@ -574,102 +670,6 @@
     },
     "icon.working": {
       "kind": "icon",
-      "x": 0,
-      "y": 16,
-      "width": 16,
-      "height": 16,
-      "offset": 2048,
-      "anchor": {
-        "x": 0,
-        "y": 0
-      }
-    },
-    "tile.corridor": {
-      "kind": "tile",
-      "x": 16,
-      "y": 16,
-      "width": 16,
-      "height": 16,
-      "offset": 2064,
-      "anchor": {
-        "x": 0,
-        "y": 0
-      }
-    },
-    "tile.desk": {
-      "kind": "tile",
-      "x": 32,
-      "y": 16,
-      "width": 16,
-      "height": 16,
-      "offset": 2080,
-      "anchor": {
-        "x": 0,
-        "y": 0
-      }
-    },
-    "tile.door": {
-      "kind": "tile",
-      "x": 48,
-      "y": 16,
-      "width": 16,
-      "height": 16,
-      "offset": 2096,
-      "anchor": {
-        "x": 0,
-        "y": 0
-      }
-    },
-    "tile.floor": {
-      "kind": "tile",
-      "x": 64,
-      "y": 16,
-      "width": 16,
-      "height": 16,
-      "offset": 2112,
-      "anchor": {
-        "x": 0,
-        "y": 0
-      }
-    },
-    "tile.goal-bar": {
-      "kind": "tile",
-      "x": 80,
-      "y": 16,
-      "width": 16,
-      "height": 16,
-      "offset": 2128,
-      "anchor": {
-        "x": 0,
-        "y": 0
-      }
-    },
-    "tile.monitor": {
-      "kind": "tile",
-      "x": 96,
-      "y": 16,
-      "width": 16,
-      "height": 16,
-      "offset": 2144,
-      "anchor": {
-        "x": 0,
-        "y": 0
-      }
-    },
-    "tile.plant": {
-      "kind": "tile",
-      "x": 112,
-      "y": 16,
-      "width": 16,
-      "height": 16,
-      "offset": 2160,
-      "anchor": {
-        "x": 0,
-        "y": 0
-      }
-    },
-    "tile.sofa": {
-      "kind": "tile",
       "x": 0,
       "y": 32,
       "width": 16,
@@ -680,7 +680,7 @@
         "y": 0
       }
     },
-    "tile.sticky-wall": {
+    "tile.corridor": {
       "kind": "tile",
       "x": 16,
       "y": 32,
@@ -692,7 +692,7 @@
         "y": 0
       }
     },
-    "tile.town-alert": {
+    "tile.desk": {
       "kind": "tile",
       "x": 32,
       "y": 32,
@@ -704,7 +704,7 @@
         "y": 0
       }
     },
-    "tile.town-bush": {
+    "tile.door": {
       "kind": "tile",
       "x": 48,
       "y": 32,
@@ -716,7 +716,7 @@
         "y": 0
       }
     },
-    "tile.town-door": {
+    "tile.floor": {
       "kind": "tile",
       "x": 64,
       "y": 32,
@@ -728,7 +728,7 @@
         "y": 0
       }
     },
-    "tile.town-fence": {
+    "tile.goal-bar": {
       "kind": "tile",
       "x": 80,
       "y": 32,
@@ -740,7 +740,7 @@
         "y": 0
       }
     },
-    "tile.town-grass": {
+    "tile.monitor": {
       "kind": "tile",
       "x": 96,
       "y": 32,
@@ -752,7 +752,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-autumn": {
+    "tile.plant": {
       "kind": "tile",
       "x": 112,
       "y": 32,
@@ -764,7 +764,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-spring": {
+    "tile.sofa": {
       "kind": "tile",
       "x": 0,
       "y": 48,
@@ -776,7 +776,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-summer": {
+    "tile.sticky-wall": {
       "kind": "tile",
       "x": 16,
       "y": 48,
@@ -788,7 +788,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-weeds-a": {
+    "tile.town-alert": {
       "kind": "tile",
       "x": 32,
       "y": 48,
@@ -800,7 +800,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-weeds-b": {
+    "tile.town-bench": {
       "kind": "tile",
       "x": 48,
       "y": 48,
@@ -812,7 +812,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-winter": {
+    "tile.town-bush": {
       "kind": "tile",
       "x": 64,
       "y": 48,
@@ -824,7 +824,7 @@
         "y": 0
       }
     },
-    "tile.town-lamp": {
+    "tile.town-door": {
       "kind": "tile",
       "x": 80,
       "y": 48,
@@ -836,7 +836,7 @@
         "y": 0
       }
     },
-    "tile.town-leaves-autumn": {
+    "tile.town-fence": {
       "kind": "tile",
       "x": 96,
       "y": 48,
@@ -848,7 +848,7 @@
         "y": 0
       }
     },
-    "tile.town-leaves-spring": {
+    "tile.town-grass": {
       "kind": "tile",
       "x": 112,
       "y": 48,
@@ -860,7 +860,7 @@
         "y": 0
       }
     },
-    "tile.town-leaves-summer": {
+    "tile.town-grass-autumn": {
       "kind": "tile",
       "x": 0,
       "y": 64,
@@ -872,7 +872,7 @@
         "y": 0
       }
     },
-    "tile.town-leaves-winter": {
+    "tile.town-grass-spring": {
       "kind": "tile",
       "x": 16,
       "y": 64,
@@ -884,7 +884,7 @@
         "y": 0
       }
     },
-    "tile.town-path": {
+    "tile.town-grass-summer": {
       "kind": "tile",
       "x": 32,
       "y": 64,
@@ -896,7 +896,7 @@
         "y": 0
       }
     },
-    "tile.town-path-bend": {
+    "tile.town-grass-weeds-a": {
       "kind": "tile",
       "x": 48,
       "y": 64,
@@ -908,7 +908,7 @@
         "y": 0
       }
     },
-    "tile.town-path-cross": {
+    "tile.town-grass-weeds-b": {
       "kind": "tile",
       "x": 64,
       "y": 64,
@@ -920,7 +920,7 @@
         "y": 0
       }
     },
-    "tile.town-path-t": {
+    "tile.town-grass-winter": {
       "kind": "tile",
       "x": 80,
       "y": 64,
@@ -932,7 +932,7 @@
         "y": 0
       }
     },
-    "tile.town-plaza": {
+    "tile.town-lamp": {
       "kind": "tile",
       "x": 96,
       "y": 64,
@@ -944,7 +944,7 @@
         "y": 0
       }
     },
-    "tile.town-roof": {
+    "tile.town-leaves-autumn": {
       "kind": "tile",
       "x": 112,
       "y": 64,
@@ -956,7 +956,7 @@
         "y": 0
       }
     },
-    "tile.town-roof-alt": {
+    "tile.town-leaves-spring": {
       "kind": "tile",
       "x": 0,
       "y": 80,
@@ -968,7 +968,7 @@
         "y": 0
       }
     },
-    "tile.town-shore": {
+    "tile.town-leaves-summer": {
       "kind": "tile",
       "x": 16,
       "y": 80,
@@ -980,7 +980,7 @@
         "y": 0
       }
     },
-    "tile.town-sign": {
+    "tile.town-leaves-winter": {
       "kind": "tile",
       "x": 32,
       "y": 80,
@@ -992,7 +992,7 @@
         "y": 0
       }
     },
-    "tile.town-slab-bend": {
+    "tile.town-path": {
       "kind": "tile",
       "x": 48,
       "y": 80,
@@ -1004,7 +1004,7 @@
         "y": 0
       }
     },
-    "tile.town-slab-cross": {
+    "tile.town-path-bend": {
       "kind": "tile",
       "x": 64,
       "y": 80,
@@ -1016,7 +1016,7 @@
         "y": 0
       }
     },
-    "tile.town-slab-straight": {
+    "tile.town-path-cross": {
       "kind": "tile",
       "x": 80,
       "y": 80,
@@ -1028,7 +1028,7 @@
         "y": 0
       }
     },
-    "tile.town-slab-t": {
+    "tile.town-path-t": {
       "kind": "tile",
       "x": 96,
       "y": 80,
@@ -1040,7 +1040,7 @@
         "y": 0
       }
     },
-    "tile.town-tree": {
+    "tile.town-plaza": {
       "kind": "tile",
       "x": 112,
       "y": 80,
@@ -1052,7 +1052,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b": {
+    "tile.town-roof": {
       "kind": "tile",
       "x": 0,
       "y": 96,
@@ -1064,7 +1064,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b-autumn": {
+    "tile.town-roof-alt": {
       "kind": "tile",
       "x": 16,
       "y": 96,
@@ -1076,7 +1076,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b-spring": {
+    "tile.town-shore": {
       "kind": "tile",
       "x": 32,
       "y": 96,
@@ -1088,7 +1088,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b-summer": {
+    "tile.town-sign": {
       "kind": "tile",
       "x": 48,
       "y": 96,
@@ -1100,7 +1100,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b-winter": {
+    "tile.town-slab-bend": {
       "kind": "tile",
       "x": 64,
       "y": 96,
@@ -1112,7 +1112,7 @@
         "y": 0
       }
     },
-    "tile.town-wall": {
+    "tile.town-slab-cross": {
       "kind": "tile",
       "x": 80,
       "y": 96,
@@ -1124,7 +1124,7 @@
         "y": 0
       }
     },
-    "tile.town-water": {
+    "tile.town-slab-straight": {
       "kind": "tile",
       "x": 96,
       "y": 96,
@@ -1136,7 +1136,7 @@
         "y": 0
       }
     },
-    "tile.town-window-dark": {
+    "tile.town-slab-t": {
       "kind": "tile",
       "x": 112,
       "y": 96,
@@ -1148,7 +1148,7 @@
         "y": 0
       }
     },
-    "tile.town-window-lit": {
+    "tile.town-tree": {
       "kind": "tile",
       "x": 0,
       "y": 112,
@@ -1160,7 +1160,7 @@
         "y": 0
       }
     },
-    "tile.wall": {
+    "tile.town-tree-b": {
       "kind": "tile",
       "x": 16,
       "y": 112,
@@ -1172,7 +1172,7 @@
         "y": 0
       }
     },
-    "tile.whiteboard": {
+    "tile.town-tree-b-autumn": {
       "kind": "tile",
       "x": 32,
       "y": 112,
@@ -1184,13 +1184,121 @@
         "y": 0
       }
     },
-    "part.head.down": {
-      "kind": "part",
+    "tile.town-tree-b-spring": {
+      "kind": "tile",
       "x": 48,
       "y": 112,
+      "width": 16,
+      "height": 16,
+      "offset": 14384,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-tree-b-summer": {
+      "kind": "tile",
+      "x": 64,
+      "y": 112,
+      "width": 16,
+      "height": 16,
+      "offset": 14400,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-tree-b-winter": {
+      "kind": "tile",
+      "x": 80,
+      "y": 112,
+      "width": 16,
+      "height": 16,
+      "offset": 14416,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-wall": {
+      "kind": "tile",
+      "x": 96,
+      "y": 112,
+      "width": 16,
+      "height": 16,
+      "offset": 14432,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-water": {
+      "kind": "tile",
+      "x": 112,
+      "y": 112,
+      "width": 16,
+      "height": 16,
+      "offset": 14448,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-window-dark": {
+      "kind": "tile",
+      "x": 0,
+      "y": 128,
+      "width": 16,
+      "height": 16,
+      "offset": 16384,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-window-lit": {
+      "kind": "tile",
+      "x": 16,
+      "y": 128,
+      "width": 16,
+      "height": 16,
+      "offset": 16400,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.wall": {
+      "kind": "tile",
+      "x": 32,
+      "y": 128,
+      "width": 16,
+      "height": 16,
+      "offset": 16416,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.whiteboard": {
+      "kind": "tile",
+      "x": 48,
+      "y": 128,
+      "width": 16,
+      "height": 16,
+      "offset": 16432,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "part.head.down": {
+      "kind": "part",
+      "x": 64,
+      "y": 128,
       "width": 14,
       "height": 14,
-      "offset": 14384,
+      "offset": 16448,
       "anchor": {
         "x": 7,
         "y": 13
@@ -1198,11 +1306,11 @@
     },
     "part.head.left": {
       "kind": "part",
-      "x": 62,
-      "y": 112,
+      "x": 78,
+      "y": 128,
       "width": 14,
       "height": 14,
-      "offset": 14398,
+      "offset": 16462,
       "anchor": {
         "x": 7,
         "y": 13
@@ -1210,11 +1318,11 @@
     },
     "part.head.up": {
       "kind": "part",
-      "x": 76,
-      "y": 112,
+      "x": 92,
+      "y": 128,
       "width": 14,
       "height": 14,
-      "offset": 14412,
+      "offset": 16476,
       "anchor": {
         "x": 7,
         "y": 13
@@ -1222,11 +1330,11 @@
     },
     "part.leg.down": {
       "kind": "part",
-      "x": 90,
-      "y": 112,
+      "x": 106,
+      "y": 128,
       "width": 5,
       "height": 14,
-      "offset": 14426,
+      "offset": 16490,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1234,11 +1342,11 @@
     },
     "part.leg.left": {
       "kind": "part",
-      "x": 95,
-      "y": 112,
+      "x": 111,
+      "y": 128,
       "width": 5,
       "height": 14,
-      "offset": 14431,
+      "offset": 16495,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1246,11 +1354,11 @@
     },
     "part.leg.up": {
       "kind": "part",
-      "x": 100,
-      "y": 112,
+      "x": 116,
+      "y": 128,
       "width": 5,
       "height": 14,
-      "offset": 14436,
+      "offset": 16500,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1258,11 +1366,11 @@
     },
     "part.arm.down": {
       "kind": "part",
-      "x": 105,
-      "y": 112,
+      "x": 121,
+      "y": 128,
       "width": 4,
       "height": 12,
-      "offset": 14441,
+      "offset": 16505,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1270,11 +1378,11 @@
     },
     "part.arm.left": {
       "kind": "part",
-      "x": 109,
-      "y": 112,
+      "x": 0,
+      "y": 144,
       "width": 4,
       "height": 12,
-      "offset": 14445,
+      "offset": 18432,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1282,11 +1390,11 @@
     },
     "part.arm.up": {
       "kind": "part",
-      "x": 113,
-      "y": 112,
+      "x": 4,
+      "y": 144,
       "width": 4,
       "height": 12,
-      "offset": 14449,
+      "offset": 18436,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1294,11 +1402,11 @@
     },
     "part.main.down": {
       "kind": "part",
-      "x": 0,
-      "y": 128,
+      "x": 8,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16384,
+      "offset": 18440,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1306,11 +1414,11 @@
     },
     "part.main.left": {
       "kind": "part",
-      "x": 12,
-      "y": 128,
+      "x": 20,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16396,
+      "offset": 18452,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1318,11 +1426,11 @@
     },
     "part.main.up": {
       "kind": "part",
-      "x": 24,
-      "y": 128,
+      "x": 32,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16408,
+      "offset": 18464,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1330,11 +1438,11 @@
     },
     "part.torso.down.narrow": {
       "kind": "part",
-      "x": 36,
-      "y": 128,
+      "x": 44,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16420,
+      "offset": 18476,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1342,11 +1450,11 @@
     },
     "part.torso.down.wide": {
       "kind": "part",
-      "x": 48,
-      "y": 128,
+      "x": 56,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16432,
+      "offset": 18488,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1354,11 +1462,11 @@
     },
     "part.torso.left.narrow": {
       "kind": "part",
-      "x": 60,
-      "y": 128,
+      "x": 68,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16444,
+      "offset": 18500,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1366,11 +1474,11 @@
     },
     "part.torso.left.wide": {
       "kind": "part",
-      "x": 72,
-      "y": 128,
+      "x": 80,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16456,
+      "offset": 18512,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1378,11 +1486,11 @@
     },
     "part.torso.up.narrow": {
       "kind": "part",
-      "x": 84,
-      "y": 128,
+      "x": 92,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16468,
+      "offset": 18524,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1390,11 +1498,11 @@
     },
     "part.torso.up.wide": {
       "kind": "part",
-      "x": 96,
-      "y": 128,
+      "x": 104,
+      "y": 144,
       "width": 12,
       "height": 12,
-      "offset": 16480,
+      "offset": 18536,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1402,11 +1510,11 @@
     },
     "part.vest.down": {
       "kind": "part",
-      "x": 108,
-      "y": 128,
+      "x": 116,
+      "y": 144,
       "width": 12,
       "height": 10,
-      "offset": 16492,
+      "offset": 18548,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1415,10 +1523,10 @@
     "part.vest.left": {
       "kind": "part",
       "x": 0,
-      "y": 140,
+      "y": 156,
       "width": 12,
       "height": 10,
-      "offset": 17920,
+      "offset": 19968,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1427,10 +1535,10 @@
     "part.vest.up": {
       "kind": "part",
       "x": 12,
-      "y": 140,
+      "y": 156,
       "width": 12,
       "height": 10,
-      "offset": 17932,
+      "offset": 19980,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1439,10 +1547,10 @@
     "badge.unread": {
       "kind": "badge",
       "x": 24,
-      "y": 140,
+      "y": 156,
       "width": 8,
       "height": 8,
-      "offset": 17944,
+      "offset": 19992,
       "anchor": {
         "x": 0,
         "y": 0
@@ -1451,10 +1559,10 @@
     "part.hair.down.a": {
       "kind": "part",
       "x": 32,
-      "y": 140,
+      "y": 156,
       "width": 16,
       "height": 8,
-      "offset": 17952,
+      "offset": 20000,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1463,10 +1571,10 @@
     "part.hair.down.b": {
       "kind": "part",
       "x": 48,
-      "y": 140,
+      "y": 156,
       "width": 16,
       "height": 8,
-      "offset": 17968,
+      "offset": 20016,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1475,10 +1583,10 @@
     "part.hair.down.c": {
       "kind": "part",
       "x": 64,
-      "y": 140,
+      "y": 156,
       "width": 16,
       "height": 8,
-      "offset": 17984,
+      "offset": 20032,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1487,10 +1595,10 @@
     "part.hair.left.a": {
       "kind": "part",
       "x": 80,
-      "y": 140,
+      "y": 156,
       "width": 16,
       "height": 8,
-      "offset": 18000,
+      "offset": 20048,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1499,10 +1607,10 @@
     "part.hair.left.b": {
       "kind": "part",
       "x": 96,
-      "y": 140,
+      "y": 156,
       "width": 16,
       "height": 8,
-      "offset": 18016,
+      "offset": 20064,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1511,10 +1619,10 @@
     "part.hair.left.c": {
       "kind": "part",
       "x": 112,
-      "y": 140,
+      "y": 156,
       "width": 16,
       "height": 8,
-      "offset": 18032,
+      "offset": 20080,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1523,10 +1631,10 @@
     "part.hair.up.a": {
       "kind": "part",
       "x": 0,
-      "y": 150,
+      "y": 166,
       "width": 16,
       "height": 8,
-      "offset": 19200,
+      "offset": 21248,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1535,10 +1643,10 @@
     "part.hair.up.b": {
       "kind": "part",
       "x": 16,
-      "y": 150,
+      "y": 166,
       "width": 16,
       "height": 8,
-      "offset": 19216,
+      "offset": 21264,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1547,10 +1655,10 @@
     "part.hair.up.c": {
       "kind": "part",
       "x": 32,
-      "y": 150,
+      "y": 166,
       "width": 16,
       "height": 8,
-      "offset": 19232,
+      "offset": 21280,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1559,10 +1667,10 @@
     "part.prop.book": {
       "kind": "part",
       "x": 48,
-      "y": 150,
+      "y": 166,
       "width": 8,
       "height": 8,
-      "offset": 19248,
+      "offset": 21296,
       "anchor": {
         "x": 4,
         "y": 4
@@ -1571,10 +1679,10 @@
     "part.prop.clipboard": {
       "kind": "part",
       "x": 56,
-      "y": 150,
+      "y": 166,
       "width": 8,
       "height": 8,
-      "offset": 19256,
+      "offset": 21304,
       "anchor": {
         "x": 4,
         "y": 4
@@ -1583,10 +1691,10 @@
     "part.prop.keyboard": {
       "kind": "part",
       "x": 64,
-      "y": 150,
+      "y": 166,
       "width": 8,
       "height": 8,
-      "offset": 19264,
+      "offset": 21312,
       "anchor": {
         "x": 4,
         "y": 4
@@ -1595,10 +1703,10 @@
     "part.prop.wrench": {
       "kind": "part",
       "x": 72,
-      "y": 150,
+      "y": 166,
       "width": 8,
       "height": 8,
-      "offset": 19272,
+      "offset": 21320,
       "anchor": {
         "x": 4,
         "y": 4
@@ -1607,10 +1715,10 @@
     "part.hat.down": {
       "kind": "part",
       "x": 80,
-      "y": 150,
+      "y": 166,
       "width": 14,
       "height": 6,
-      "offset": 19280,
+      "offset": 21328,
       "anchor": {
         "x": 7,
         "y": 5
@@ -1619,10 +1727,10 @@
     "part.hat.left": {
       "kind": "part",
       "x": 94,
-      "y": 150,
+      "y": 166,
       "width": 14,
       "height": 6,
-      "offset": 19294,
+      "offset": 21342,
       "anchor": {
         "x": 7,
         "y": 5
@@ -1631,10 +1739,10 @@
     "part.hat.up": {
       "kind": "part",
       "x": 108,
-      "y": 150,
+      "y": 166,
       "width": 14,
       "height": 6,
-      "offset": 19308,
+      "offset": 21356,
       "anchor": {
         "x": 7,
         "y": 5
@@ -1891,6 +1999,69 @@
       "id": "town-tree-b-winter",
       "name": "冬季松树",
       "image": "tile.town-tree-b-winter"
+    },
+    {
+      "id": "town-bench",
+      "name": "长椅",
+      "image": "tile.town-bench"
+    }
+  ],
+  "ambient": [
+    {
+      "id": "cat",
+      "name": "猫",
+      "width": 16,
+      "height": 16,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      },
+      "frames": [
+        "ambient.cat.0",
+        "ambient.cat.1"
+      ]
+    },
+    {
+      "id": "dog",
+      "name": "狗",
+      "width": 16,
+      "height": 16,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      },
+      "frames": [
+        "ambient.dog.0",
+        "ambient.dog.1"
+      ]
+    },
+    {
+      "id": "bird",
+      "name": "鸟",
+      "width": 16,
+      "height": 16,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      },
+      "frames": [
+        "ambient.bird.0",
+        "ambient.bird.1"
+      ]
+    },
+    {
+      "id": "butterfly",
+      "name": "蝴蝶",
+      "width": 16,
+      "height": 16,
+      "anchor": {
+        "x": 8,
+        "y": 15
+      },
+      "frames": [
+        "ambient.butterfly.0",
+        "ambient.butterfly.1"
+      ]
     }
   ],
   "statusIcons": [
@@ -2912,8 +3083,8 @@
     }
   },
   "checksums": {
-    "atlas.bin": "sha256:849078941ea0e2b0b485f0562e62ee4d2d98649e77c146fad16ad836dcb88f2f",
-    "atlas.png": "sha256:cd53ebd3f6b8c69be073895953565b6204fbe4c6a8d46e39e464bc90f845cc9b"
+    "atlas.bin": "sha256:e528be65202fd0b9cb46539d2fdc94b58273d1d23b14aac4415341bb7bb92524",
+    "atlas.png": "sha256:ea7bea421a02e5533ce77049743ccf54937ddc9b0b8f3a5013487cc2ba89ef12"
   },
   "checksumBasis": {
     "atlas.bin": "file-bytes",

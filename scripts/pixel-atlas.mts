@@ -24,11 +24,16 @@ export const ICON_SIZE = 16
 export const BADGE_SIZE = 8
 export const BUBBLE_HEIGHT = 16
 export const EXPECTED_FRAME_COUNT = 26
+/** 环境生物母版帧的边长（像素）。 */
+export const AMBIENT_SIZE = 16
 /**
  * 定稿瓦片共 50 片：11 个室内瓦片 + 39 个小镇瓦片（pixel-town-mockup-review 的 19 片草稿瓦片保持 id 与像素不变
  * 提升为定稿，pixel-town-tileset 补齐 20 片）；小镇瓦片只供原型效果图与后续 pixel-town-map 渲染，当前渲染层不引用。
  */
-export const EXPECTED_TILE_COUNT = 50
+export const EXPECTED_TILE_COUNT = 51
+/** 环境生物母版（pixel-office-ambient-actors）：四个物种、各两帧 16x16。 */
+export const EXPECTED_AMBIENT_SPECIES = ['cat', 'dog', 'bird', 'butterfly'] as const
+export const EXPECTED_AMBIENT_FRAMES_PER_SPECIES = 2
 export const EXPECTED_STATUS_ICON_COUNT = 7
 /** 设计要求的 7 个状态：状态图标与状态到动作的映射都必须覆盖全部。 */
 export const STATUS_STATES = ['idle', 'working', 'waiting', 'paused', 'error', 'offline', 'done'] as const
@@ -79,13 +84,14 @@ export const TOWN_TILE_IDS = [
   'town-tree-b-summer',
   'town-tree-b-autumn',
   'town-tree-b-winter',
+  'town-bench',
 ] as const
 /** 设计要求的全部瓦片标识：数量对不代表集合对。 */
 export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS] as const
 /** 违规列表的展示上限：超出时补一条「另有 N 处同类违例未列出」，不静默截断。 */
 const VIOLATION_DISPLAY_LIMIT = 20
 
-export const DEFINITION_FILES = ['palette.json', 'tiles.json', 'character.json', 'icons.json'] as const
+export const DEFINITION_FILES = ['palette.json', 'tiles.json', 'character.json', 'icons.json', 'ambient.json'] as const
 export const GENERATED_FILES = ['atlas.png', 'atlas.bin', 'frames.json'] as const
 export const GENERATED_DIR = join('assets', 'pixel', 'generated')
 
@@ -110,7 +116,7 @@ export interface PaletteEntry {
 
 export interface ImageSpec {
   id: string
-  kind: 'tile' | 'part' | 'icon' | 'badge' | 'bubble'
+  kind: 'tile' | 'part' | 'icon' | 'badge' | 'bubble' | 'ambient'
   width: number
   height: number
   rows: string[]
@@ -331,6 +337,8 @@ export interface Definitions {
     frameAnchor?: { x: number; y: number }
   }
   tiles: { id: string; name: string; image: string }[]
+  /** 环境生物帧表：每个物种的母版尺寸、站立基点与两帧图像的 id（按帧序）。 */
+  ambient: { id: string; name: string; width: number; height: number; anchor: { x: number; y: number }; frames: string[] }[]
   statusIcons: { id: string; name: string; state: string; colorSlot: string; image: string }[]
   badges: { id: string; name: string; colorSlot: string; image: string }[]
   bubble: { name: string; height: number; segments: { id: string; image: string }[] }
@@ -357,6 +365,7 @@ export function loadDefinitions(repoRoot: string): Definitions {
   const tilesDef = parseDef('tiles.json')
   const characterDef = parseDef('character.json')
   const iconsDef = parseDef('icons.json')
+  const ambientDef = parseDef('ambient.json')
 
   if (!isRecord(paletteDef) || !Array.isArray(paletteDef.slots)) fail('palette.json 缺少 slots 数组')
   const slots = paletteDef.slots as PaletteSlot[]
@@ -384,6 +393,21 @@ export function loadDefinitions(repoRoot: string): Definitions {
   if (!isRecord(characterDef) || !Array.isArray(characterDef.parts)) fail('character.json 缺少 parts 数组')
   for (const part of characterDef.parts as Record<string, unknown>[]) {
     images.push(imageFrom(`part.${part.id}`, 'part', part, definedChars, errors))
+  }
+
+  const ambient: Definitions['ambient'] = []
+  if (!isRecord(ambientDef) || !isRecord(ambientDef.frame) || !Array.isArray(ambientDef.species)) fail('ambient.json 缺少 frame 或 species 数组')
+  const ambientFrame = ambientDef.frame as { width?: unknown; height?: unknown; anchor?: unknown }
+  const ambientAnchor = isRecord(ambientFrame.anchor) ? { x: Number(ambientFrame.anchor.x), y: Number(ambientFrame.anchor.y) } : { x: 0, y: 0 }
+  for (const species of ambientDef.species as Record<string, unknown>[]) {
+    const frames: string[] = []
+    for (const [index, frame] of (species.frames as Record<string, unknown>[]).entries()) {
+      const image = imageFrom(`ambient.${String(species.id)}.${index}`, 'ambient', { ...frame, width: frame.width ?? ambientFrame.width, height: frame.height ?? ambientFrame.height, anchor: ambientAnchor }, definedChars, errors)
+      if (image.width !== AMBIENT_SIZE || image.height !== AMBIENT_SIZE) errors.push(`${image.id} 必须是 ${AMBIENT_SIZE}x${AMBIENT_SIZE}`)
+      images.push(image)
+      frames.push(image.id)
+    }
+    ambient.push({ id: String(species.id), name: String(species.name ?? species.id), width: AMBIENT_SIZE, height: AMBIENT_SIZE, anchor: ambientAnchor, frames })
   }
 
   const statusIcons: Definitions['statusIcons'] = []
@@ -442,6 +466,7 @@ export function loadDefinitions(repoRoot: string): Definitions {
       frameAnchor,
     },
     tiles,
+    ambient,
     statusIcons,
     badges,
     bubble,
@@ -584,6 +609,7 @@ export async function compile(repoRoot: string): Promise<Compiled> {
       ]),
     ),
     tiles: defs.tiles,
+    ambient: defs.ambient,
     statusIcons: defs.statusIcons,
     badges: defs.badges,
     bubblePlate: defs.bubble,
@@ -885,6 +911,10 @@ export async function validate(repoRoot: string): Promise<string[]> {
   }
   for (const id of tileIds) {
     if (!REQUIRED_TILE_IDS.includes(id as (typeof REQUIRED_TILE_IDS)[number])) violations.push(`出现设计未要求的瓦片 ${id}`)
+  }
+  if (defs.ambient.map((item) => item.id).join(',') !== EXPECTED_AMBIENT_SPECIES.join(',')) violations.push(`环境生物物种是 ${defs.ambient.map((item) => item.id).join(',')}，应为 ${EXPECTED_AMBIENT_SPECIES.join(',')}`)
+  for (const species of defs.ambient) {
+    if (species.frames.length !== EXPECTED_AMBIENT_FRAMES_PER_SPECIES) violations.push(`环境生物 ${species.id} 的帧数是 ${species.frames.length}，应为 ${EXPECTED_AMBIENT_FRAMES_PER_SPECIES}`)
   }
   if (defs.statusIcons.length !== EXPECTED_STATUS_ICON_COUNT) violations.push(`状态图标数是 ${defs.statusIcons.length}，应为 ${EXPECTED_STATUS_ICON_COUNT}`)
   if (defs.character.frames.length !== EXPECTED_FRAME_COUNT) violations.push(`姿态帧数是 ${defs.character.frames.length}，应为 ${EXPECTED_FRAME_COUNT}`)

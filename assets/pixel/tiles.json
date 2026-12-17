@@ -1403,6 +1403,32 @@
       ],
       "width": 16,
       "height": 16
+    },
+    {
+      "id": "town-bench",
+      "name": "长椅",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "00gggggggggggg00",
+        "0gnnnnnnnnnnnng0",
+        "0gnnnnnnnnnnnng0",
+        "0goooooooooooog0",
+        "gmmmmmmmmmmmmmmg",
+        "gnnnnnnnnnnnnnng",
+        "gnnnnnnnnnnnnnng",
+        "gnnnnnnnnnnnnnng",
+        "goooooooooooooog",
+        "0googgggggggoog0",
+        "0goog000000goog0",
+        "0goog000000goog0",
+        "0goog000000goog0",
+        "00gg00000000gg00",
+        "0000000000000000"
+      ]
     }
   ]
 }

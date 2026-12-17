@@ -6,6 +6,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
 import {
   DEFINITION_FILES,
+  EXPECTED_AMBIENT_FRAMES_PER_SPECIES,
+  EXPECTED_AMBIENT_SPECIES,
   EXPECTED_FRAME_COUNT,
   EXPECTED_STATUS_ICON_COUNT,
   EXPECTED_TILE_COUNT,
@@ -171,8 +173,20 @@ describe('loadDefinitions', () => {
   it('仓库根定义满足数量与尺寸约定', () => {
     const defs = loadDefinitions(repoRoot)
     expect(defs.tiles).toHaveLength(EXPECTED_TILE_COUNT)
-    // 定稿小镇瓦片恰好 39 片、全部以 town- 开头、与常量逐项相等且都是瓦片尺寸。
-    expect(TOWN_TILE_IDS).toHaveLength(39)
+    // 环境生物（pixel-office-ambient-actors）：四个物种各两帧 16x16，帧图像都在图集里，且不使用 status 色与小人的保留槽位
+    expect(defs.ambient.map((item) => item.id)).toEqual([...EXPECTED_AMBIENT_SPECIES])
+    for (const species of defs.ambient) {
+      expect(species.frames).toHaveLength(EXPECTED_AMBIENT_FRAMES_PER_SPECIES)
+      expect(species).toMatchObject({ width: 16, height: 16 })
+      for (const imageId of species.frames) {
+        const image = defs.images.find((item) => item.id === imageId)!
+        expect(image.kind).toBe('ambient')
+        expect(image.rows.join('')).not.toMatch(/[k-q]/)
+      }
+    }
+    expect(defs.tiles.some((tile) => tile.id === 'town-bench')).toBe(true)
+    // 小镇瓦片恰好 40 片（定稿 39 片，加 electron-office-ambient-actors 的长椅 town-bench）、全部以 town- 开头、与常量逐项相等且都是瓦片尺寸。
+    expect(TOWN_TILE_IDS).toHaveLength(40)
     expect([...TOWN_TILE_IDS].every((id) => id.startsWith('town-'))).toBe(true)
     expect(defs.tiles.filter((tile) => tile.id.startsWith('town-')).map((tile) => tile.id)).toEqual([...TOWN_TILE_IDS])
     // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；后 20 片是 pixel-town-tileset 按任务清单补齐的。
@@ -187,6 +201,7 @@ describe('loadDefinitions', () => {
       'town-slab-straight', 'town-slab-bend', 'town-slab-t', 'town-slab-cross', 'town-fence', 'town-tree-b',
       'town-bush', 'town-water', 'town-shore', 'town-lamp', 'town-roof-alt',
       'town-tree-b-spring', 'town-tree-b-summer', 'town-tree-b-autumn', 'town-tree-b-winter',
+      'town-bench',
     ])
     for (const tile of defs.tiles.filter((item) => item.id.startsWith('town-'))) {
       const image = defs.images.find((item) => item.id === tile.image)
