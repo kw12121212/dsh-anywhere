@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-ambient-actors
+open: []
+resolved:
+  - id: requirement-problem
+    question: 环境生物要解决什么现状问题？
+    context: 明确小镇街道只有 Bot 与家具装饰，没有猫狗鸟蝶等纯装饰生物。
+    answer: roadmap 计划变更 details 原文：本变更只做环境生物：记录在场景的新数组里（做法同 agents：独立数组、不参与家的确定、串门与冲突），每只生物按生物 id 与 tick 的确定性 FNV-1a 哈希在道路、广场与草地的可走格上走固定巡游路线或原地停留（猫在广场长椅附近打盹、鸟在树旁起落、蝴蝶只在春夏出现，由渲染层按 electron-office-daylight 的季节档位决定显隐，季节不进场景逻辑），不进入建筑内部、不与村民同格（让行规则写成唯一参数）；数量与种类由小镇规模确定性派生（例如每个街区一只），不读随机数与墙钟；新母版帧与瓦片经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验，色值与 pixel-town-tileset、electron-office-daylight 合计在色板上限内。重冻 golden；Android core 对齐或登记缺口。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 锁定场景数组、golden 重冻、图集校验、截图与无障碍/双语验收。
+    answer: roadmap 计划变更 details 原文：验收：golden 全绿；图集校验通过；截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：环境生物是纯装饰，不进 DOM、不新增可聚焦元素与文案；减少动态效果时静止。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 确认依赖已归档、只在 town 场景数组与小镇全景渲染；不进房间、不参与 Bot 结算。
+    answer: roadmap 计划变更 depends_on electron-office-idle-stroll、pixel-town-tileset、electron-office-daylight（均已归档）。只在场景 new ambient 数组与 drawTown 小镇全景渲染出现；Bot 的房间/家判定/串门/冲突/占用不感知环境生物；环境生物不进建筑内部与房间取景；季节只影响蝴蝶在渲染层的显隐。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定纯装饰、不改 Bot 逻辑/不改令牌资产上限/不碰 Android 与后续里程碑。
+    answer: roadmap 计划变更与里程碑 out：不把环境生物或本地行为写入 DS-Bot、不新增端点；不改状态判定、Bot 家/串门/冲突/寻路/占用规则；不新增设计令牌或超出场景色板上限；不改 Android（缺口在 android-pixel-parity 的 android-pixel-avatar details ④ 已登记）；不做玩家化身、村民互动、公告栏、日历；不读墙钟与随机数；不新增 DOM/可聚焦元素/界面文案；不改既有图集图像/瓦片像素与 id。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一 ambient 分区规则、种群/锚点/地形/巡游/让行、动画时钟、图集与渲染口径。
+    answer: 按 roadmap 计划变更与设计决策：scene-spec 新增 ambient 分区 4 规则：ambient-spawn（array=ambient、arrayOrder=codepoint-asc、plazaCreatures=cat,bird、blockSpeciesCycle=dog,butterfly、blockScope=blocks-with-rooms；广场固定 ambient-plaza-cat 与 ambient-plaza-bird；每个含房间街区按街区顺序循环 dog/butterfly，id=ambient-block-<blockId>-<species>；不读随机数）、ambient-anchors（benchCells=openArea.x+1,openArea.bottom;openArea.x+width-2,openArea.bottom（宽度不足时只取首格）；catAnchor=bench0 右一格若在广场内且不是长椅否则广场中心；treeCells=镇内 CELL_VOID 且 (x*13+y*29)%17==0 且非建筑上方「!」格；birdAnchor=距广场中心曼哈顿最近的树格（tie y,x），无树时广场中心；blockAnchor=block i 在最大街道列 corridorColumns[i].x 与主路行 corridorRows[0].y 的交点；butterflyAnchor=距 blockAnchor 最近的草格（同 tie），无草格不生成该蝴蝶）、ambient-behavior（stationary=cat,bird；patrol=dog,butterfly；dog terrain=corridor,open-floor,meadow radius=6；butterfly terrain=meadow radius=4；stepIntervalTicks=20；hash=fnv1a32；encoding=utf8；hashInput=ambientId:stepIndex；directionOrder=up,right,down,left；facingDefault=down）、ambient-collision（yield=stay-if-target-occupied-by-bot-agent-ambient-bench-or-out-of-terrain；previousMissing=place-at-anchor-no-move；sameTickGuard=prev.tick<tick-else-copy-prev；order=ambient-id-codepoint-asc；生物不阻塞 Bot）。Scene 加 ambient 数组（字段 id,species,cell,facing,moving；按 id 码点升序），encodeScene/parsePreviousScene 同步；猫/鸟 stationary moving=false；狗/蝴蝶每 20 tick 一步，h=fnv1a32(id+":"+floor(tick/20))，方向=order[h%4]，目标格须允许地形+半径内+非长椅+无任何 Bot/Agent/其他生物（让行留在原格），prev.tick< tick 才走、同 tick 重建原样沿用上一拍。MODIFIED pixel-office-animation-clock：场景存在巡游类环境生物（dog/butterfly）时 needsSceneTick 为 true；减少动态效果/quiet 仅渲染静态帧、场景照常。资产：assets/pixel/ambient.json（四类各 2 帧 16×16）、tiles.json town-bench、scripts/pixel-atlas.mts 与测试、生成产物；只用既有 palette 槽位不新增 tokens；draw-town.ts 画长椅与生物（蝴蝶秋冬隐藏，daylight 缺省按春），不进入房间、不新增 DOM/热区/文案。golden 重冻全部受影响场景快照并新增 rule-ambient-actors 夹具与敏感性；文档 §5.2/修订 20、处置表新增 pixel-office-ambient-actors 行；Android 缺口已在 android-pixel-avatar details ④ 登记。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

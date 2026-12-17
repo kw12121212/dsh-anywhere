@@ -1,0 +1,51 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-ambient-actors
+approach:
+  - 场景规格与参考实现：testdata/pixel-office/scene-spec.json 新增 ambient 分区（ambient-spawn、ambient-anchors、ambient-behavior、ambient-collision），参数全部为整数或字符串并按语句写死唯一算法；参数用支持取值相等断言、不支持抛 SceneSpecError。新增纯逻辑 src/main/scene/ambient.ts：readAmbientRules 读取并校验参数；benchCells、treeCells、catAnchor、birdAnchor、blockAnchor、butterflyAnchor 等纯几何；deriveAmbient 计算按 id 码点升序的初始生物列表与锚点；stepAmbient 给定 prev/state 结果/tick 输出本 tick 的 ambient 数组（猫鸟 stationary moving=false；狗/蝴蝶每 20 tick 一步，仅 prev.tick<tick 时于 tick%20==0 取 h=fnv1a32(id+':'+stepIndex)、方向=order[h%4]、目标格在允许地形与半径内且非长椅且不等于任一 Bot/Agent/其他生物本 tick 结算格则移入并设 facing=方向/moving=true，否则留在原格 moving=false；prev.tick>=tick 同 tick 重建原样沿用上一拍；无上一场景或无 prev.ambient 时落锚点不动）。scene.ts 在 Bot/Agent 结算完成后调用 stepAmbient，Scene 增加 ambient 字段并由 encodeScene 输出，parsePreviousScene 解析 ambient 并放入 PreviousSceneSnapshot。环境生物不进入占用表、不影响 Bot 与 Agent 的任何字段。
+  - 动画时钟：src/renderer/pixel/animation-clock.ts 的 needsSceneTick 增加「场景存在巡游类环境生物（species 为 dog 或 butterfly）」条件返回 true，使没有走动/完成态/idle Bot 的团队里环境生物仍能按 tick 巡游；隐藏仍停、无可见动画不重绘、减少动态效果/quiet 只停表现不变；更新 animation-clock.test.ts 用例（有游走生物推进/无环境生物且无 Bot 不推进/暂停隐藏）。delta MODIFIED pixel-office-animation-clock 保留原 7 场景并补环境生物场景。
+  - 新母版帧与瓦片：assets/pixel 新增 ambient.json（kind=ambient，frame 16×16，cat/dog/bird/butterfly 各 2 帧，只引用 palette.json 既有槽位，不新增令牌/色值/Android 镜像）；assets/pixel/tiles.json 新增 town-bench（16×16，既有槽位）；scripts/pixel-atlas.mts 的 DEFINITION_FILES 加 ambient.json，解析/校验/打包 ambient 图像并在 frames.json 输出 ambient 帧表（species→frames/width/height/anchor）与 images 条目，EXPECTED_TILE_COUNT 50→51，保持既有图像/瓦片像素与 id 不变；同步 scripts/pixel-atlas.test.mts；用生成脚本更新 atlas.bin/atlas.png/frames.json 并校验。scripts/pixel-scene.mts 的 PARTITIONS 加 ambient，REQUIRED_RULE_IDS/REQUIRED_RULE_PARAMS 校验新规则的唯一参数。
+  - '渲染层：draw-town.ts 用与场景共用的纯函数长椅格画 town-bench 瓦片（画在地面层、建筑与村民之下，位于广场底行两处；与 ambient 锚点同一来源）；在小镇全景画环境生物：按 scene.ambient 每条在 cell 处画 16×16 母版帧（画在建筑与村民之下，不进建筑内部，不遮挡 Bot/Agent 与状态图标；蝴蝶在 daylight.season 为 autumn/winter 时隐藏、daylight 缺省按春，其他物种常显）；frame 取 staticFrames（减少动态效果或 quiet）? 0 : animPhase%2；位置始终按当前 cell 绘制不做格间插值（减少动态效果时静止）；不改 drawFloor/房间渲染、不增加 DOM/热区/可聚焦元素/文案。draw-town.test.ts 增加板凳与生物像素、蝴蝶秋冬隐藏、安静静态帧、与场景长椅/锚点一致的测试。'
+  - golden、夹具、e2e 与文档：重冻全部受新 ambient 数组/长椅/锚点影响的冻结场景快照（并说明受影响原因）；新增 rule-ambient-actors 夹具（覆盖广场猫鸟、至少一个街区狗/蝴蝶、让行/地形边界之一）与 expected/ambient-actors.json，登记 fixtures-manifest；golden.test.ts 加新快照与敏感性（stepIntervalTicks 20→21、hashInput 分隔符、directionOrder 顺序、blockSpeciesCycle 变体改变快照）；新增 src/main/scene/ambient.test.ts 并扩展 animation-clock/draw-town 测试；新增 e2e/pixel-ambient-actors.spec.ts（小镇全景画布有长椅/生物像素、蝴蝶在秋冬隐藏、房间内部不画环境生物、既有热区与交互不变、减少动态效果静态帧、截图），若既有 e2e 因新增像素需适配只加行不删断言并写【适配理由】；docs/pixel-office-design.md §5.2 与修订 20；docs/pixel-office-must-disposition.md 新增 pixel-office-ambient-actors 行；Android 缺口说明在 proposal（android-pixel-avatar details ④ 已列），不改 Android/roadmap。
+decisions:
+  ambient-scene-shape:
+    decision: Scene 新增与 agents 平级的 ambient 数组（字段 id、species、cell、facing、moving，按 id 码点升序），encodeScene/parsePreviousScene 同步；不参与 Bot 家/串门/寻路/冲突/占用；无上一场景或无 prev.ambient 时落锚点不动。
+    rationale: roadmap details 明确「记录在场景的新数组里（做法同 agents：独立数组、不参与家的确定、串门与冲突）」；独立数组让 Bot 逻辑完全无感知，旧夹具缺 ambient 时也能初始化锚点。
+  ambient-spawn-anchors:
+    decision: 广场固定 ambient-plaza-cat（长椅旁）与 ambient-plaza-bird（最近树旁）；每个含房间街区按街区顺序循环 dog/butterfly 各一只，id=ambient-block-<blockId>-<species>；长椅格=广场底行 x+1 与 x+width-2；猫=bench0 右一格若合法否则广场中心；树格=镇内 CELL_VOID 且 (x*13+y*29)%17==0 且非建筑「!」格；鸟=距广场中心曼哈顿最近树格（tie y,x）否则广场中心；街道锚点=corridorColumns[i].x 与 corridorRows[0].y 交点；蝴蝶=距街道锚点最近草格（tie y,x）否则不生成。
+    rationale: 按 roadmap「数量与种类由小镇规模确定性派生（例如每个街区一只）、不读随机数与墙钟」落成唯一确定性规则；长椅/树格与既有 daylight 树哈希一致便于渲染共用；锚点纯几何可单测与 golden 冻结。
+  ambient-movement:
+    decision: 猫/鸟 stationary（moving=false、facing=down）；狗 terrain=corridor,open-floor,meadow radius=6、蝴蝶 terrain=meadow radius=4；每 20 tick 一步，stepIndex=floor(tick/20)，h=fnv1a32(id+':'+stepIndex)，方向=directionOrder[h%4]，仅 prev.tick<tick 时推进，同 tick 重建原样沿用上一拍 cell/facing/moving；首帧/无 prev.ambient 落锚点；虫蝶不进入建筑内部/门格/工位。
+    rationale: roadmap「按生物 id 与 tick 的确定性 FNV-1a 哈希在道路、广场与草地的可走格上走固定巡游路线或原地停留」「不进入建筑内部」；同 tick 守卫与 idle-stroll 一致避免数据推送多走；蝴蝶只在草地、狗在道路/广场/草地符合地面语义。
+  ambient-yield:
+    decision: 生物让行：目标格若是任一 Bot 或 Agent 本 tick 结算后的格、其他生物本 tick 已结算格、长椅格或超出允许地形/半径，则本步留在原格（moving=false）；生物不进入 Bot 占用表、不阻塞 Bot、不参与 Bot 冲突结算；按 ambient id 码点升序依次结算。
+    rationale: roadmap 明确「不与村民同格（让行规则写成唯一参数）」「不参与 Bot 的家判定、串门与冲突结算」；让行单向由生物承担，保持 Bot 行为零变化。
+  ambient-assets:
+    decision: assets/pixel/ambient.json（四类各 2 帧 16×16）与 tiles.json town-bench（16×16）入库；scripts/pixel-atlas.mts 解析打包并输出 frames.json ambient 帧表与 images 条目；EXPECTED_TILE_COUNT 50→51；只用既有 palette 槽位，不新增 tokens 或 Android DesignTokens 镜像；既有图像/瓦片像素与 id 不变。
+    rationale: roadmap 要求「新母版帧与瓦片经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验，色值与 pixel-town-tileset、electron-office-daylight 合计在色板上限内」；场景色板 28/32 不新增色值，避免跨端镜像与上限风险。
+  ambient-renderer:
+    decision: draw-town.ts 用与场景共用的纯函数长椅格画 town-bench；按 scene.ambient 画 16×16 母版帧于当前 cell（不做插值），画在建筑与村民之下、不进建筑内部；蝴蝶在 daylight.season=autumn/winter 时隐藏（daylight 缺省按春），其余常显；减少动态效果或 quiet 时 frame 恒为 0；不新增 DOM/热区/可聚焦元素/文案，不改 drawFloor 与房间视图。
+    rationale: roadmap「蝴蝶只在春夏出现，由渲染层按 electron-office-daylight 的季节档位决定显隐，季节不进场景逻辑」「纯装饰，不进 DOM、不新增可聚焦元素与文案；减少动态效果时静止」；共用纯函数避免长椅/锚点两端分叉。
+  ambient-animation-clock:
+    decision: MODIFIED pixel-office-animation-clock：needsSceneTick 在场景存在 species 为 dog 或 butterfly 的环境生物时返回 true（无 Bot 走动/完成态/idle 时仍按节拍推进 tick）；否则沿用原条件；隐藏仍停、无可见动画不重绘、减少动态效果/quiet 只停表现。
+    rationale: 环境生物位置由 tick 决定，若时钟不推进则没有 Bot 活动时狗/蝴蝶永远不动；与 idle-stroll 的 D1/A 口径一致，规格 MODIFIED 后实施。
+  ambient-docs-and-android:
+    decision: docs/pixel-office-design.md §5.2 与修订 20（2026-12-18）；docs/pixel-office-must-disposition.md 新增 pixel-office-ambient-actors 行；Android 缺口已在 android-pixel-parity 的 android-pixel-avatar details ④ 环境生物登记，本变更不改 Android/roadmap。
+    rationale: 计划要求新增需求先在处置表落行；里程碑 out 明确 Android 另立里程碑并在 proposal 登记缺口；a11y-i18n 无新增 DOM/文案。
+alternatives:
+  - option: 把环境生物放渲染层随机生成，不进 Scene 与 golden
+    reason: 会违反 roadmap「记录在场景的新数组里…重冻 golden」与 model-scene-purity 确定性要求，两端/测试不可复现。
+  - option: 让环境生物占用 Bot 冲突表或 Bot 为其让行
+    reason: 会改变既有 Bot 走动、冲突与 golden 语义，且 roadmap 明确环境生物不参与 Bot 结算；单向让行更保守。
+  - option: 新增设计令牌/色值给生物与长椅
+    reason: 场景色板 28/32 余量虽够但需同步 Android DesignTokens 镜像与令牌测试，扩大跨端范围；既有槽位足以画四生物与长椅。
+  - option: 蝴蝶季节显隐写入场景或 golden
+    reason: 会把本机时钟/季节带入场景纯函数与 golden，违反 model-scene-purity 与「季节不进场景逻辑」；只在渲染层按 daylight 档位隐藏。
+risks:
+  - 新增 ambient 数组与长椅/锚点改变全部场景快照，7 份既有冻结快照都需重冻并逐份说明差异来源（ambient 数组加入、长椅/锚点不影响 Bot）；golden 测试含创造性字段断言需同步更新。
+  - 图集新增 ambient 定义与 town-bench 改变 atlas.bin/atlas.png 打包布局；须更新 pixel-atlas 校验与测试，并确认既有图像/瓦片 id、像素与 prototype 校验不漂移。
+  - 环境生物像素出现在小镇全景可能影响既有 e2e 的像素/截图断言（pixel-town-map/daylight/town-scene-spec 等）；若需适配只加行不删断言并写【适配理由】。
+  - 长椅格与树格是场景与渲染层双实现来源，可能分叉；用共享纯函数（src/main/scene/ambient.ts 导出）与单测断言渲染层摆设与规格一致。
+  - needsSceneTick 因巡游生物常真会使有街区的团队在全景持续 150ms 重建场景；与 idle-stroll D1/A 同口径（已有空闲 Bot 时本就推进），隐藏窗口仍停，性能风险接受并记录。
