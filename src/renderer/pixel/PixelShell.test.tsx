@@ -73,7 +73,7 @@ import { paint } from './canvas-painter'
 import { drawFloor, type DrawFloorInput, type Viewport } from './draw-floor'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
-import { Shell } from './PixelShell'
+import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell } from './PixelShell'
 
 const team = {
   revision: 7,
@@ -2244,5 +2244,171 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
         expect(`${key}=${storage.getItem(key) ?? ''}`).not.toContain(secret)
       }
     }
+  })
+})
+
+// —— 昼夜与四季（electron-office-daylight）：可注入时钟的档位状态、按分钟节流、隐藏不读钟、静态态切档重绘 ——
+describe('Shell > 昼夜与四季', () => {
+  /** 本地时间 → epoch 毫秒（与被测页面同一时区）。 */
+  const localMs = (year: number, month: number, day: number, hour: number, minute = 0, second = 0): number =>
+    new Date(year, month - 1, day, hour, minute, second).getTime()
+  const SPRING_DAY = localMs(2026, 4, 15, 12, 0, 10)
+  const DAYLIGHT = (input: Record<string, unknown>): { phase: string; season: string } | undefined =>
+    input.daylight as { phase: string; season: string } | undefined
+  /** drawTown 的入参（与 drawFloor 共用同一个记录桩：drawFloor 带 floorId，drawTown 不带）。 */
+  const drawInputs = (): Record<string, unknown>[] =>
+    (vi.mocked(drawFloor).mock.calls as unknown as Array<[Record<string, unknown>]>).map((call) => call[0])
+  const townInputs = (): Record<string, unknown>[] => drawInputs().filter((input) => !('floorId' in input))
+  const floorInputs = (): Record<string, unknown>[] => drawInputs().filter((input) => 'floorId' in input)
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  /** 带一间房（room-1）的替身布局：全景画 drawTown，点房间格进建筑内部画 drawFloor。 */
+  function townScene(): void {
+    const floor = { floorId: 'sec-a', width: 20, height: 12, rooms: [{ roomId: 'room-1', x: 0, y: 0, width: 5, height: 5, interior: { x: 1, y: 1, width: 3, height: 3 }, door: { x: 2, y: 4 }, seats: [] }] }
+    sceneStub.impl = () => ({ ...scene, layouts: new Map([['sec-a', floor]]) }) as unknown as Scene
+  }
+  function setVisibility(state: 'hidden' | 'visible'): void {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => state })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }
+  function reducedMotion(initial: boolean): void {
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: initial, addEventListener: () => {}, removeEventListener: () => {} } as never)
+  }
+
+  it('daylightStateAt：本地小时定档（6–17 白天、18–20 傍晚、21–5 夜晚）、本地月份定季（3–5 春、6–8 夏、9–11 秋、12–2 冬）', () => {
+    expect(daylightStateAt(localMs(2026, 4, 15, 12))).toEqual({ phase: 'day', season: 'spring' })
+    expect(daylightStateAt(localMs(2026, 4, 15, 17, 59, 59))).toEqual({ phase: 'day', season: 'spring' })
+    expect(daylightStateAt(localMs(2026, 4, 15, 18))).toEqual({ phase: 'dusk', season: 'spring' })
+    expect(daylightStateAt(localMs(2026, 7, 15, 19))).toEqual({ phase: 'dusk', season: 'summer' })
+    expect(daylightStateAt(localMs(2026, 7, 15, 21))).toEqual({ phase: 'night', season: 'summer' })
+    expect(daylightStateAt(localMs(2026, 10, 15, 23))).toEqual({ phase: 'night', season: 'autumn' })
+    expect(daylightStateAt(localMs(2026, 5, 31, 5, 59, 59))).toEqual({ phase: 'night', season: 'spring' })
+    expect(daylightStateAt(localMs(2026, 5, 31, 6))).toEqual({ phase: 'day', season: 'spring' })
+    expect(daylightStateAt(localMs(2026, 6, 1, 6))).toEqual({ phase: 'day', season: 'summer' })
+    expect(daylightStateAt(localMs(2026, 9, 1, 0))).toEqual({ phase: 'night', season: 'autumn' })
+    expect(daylightStateAt(localMs(2026, 12, 1, 12))).toEqual({ phase: 'day', season: 'winter' })
+    expect(daylightStateAt(localMs(2026, 1, 15, 3))).toEqual({ phase: 'night', season: 'winter' })
+    expect(DAYLIGHT_MINUTE_MS).toBe(60_000)
+  })
+
+  it('分钟节流器：同一分钟内多次拍只重算一次；跨分钟但档位与季节不变不回报变化；跨进另一档或另一季才回报新状态', () => {
+    const clock = { ms: SPRING_DAY }
+    const recompute = vi.fn((ms: number) => daylightStateAt(ms))
+    const tracker = createDaylightTracker(() => clock.ms, { phase: 'day', season: 'spring' }, recompute)
+    // 首拍对齐当前分钟：重算一次，结果不变
+    expect(tracker.tick()).toBeNull()
+    expect(recompute).toHaveBeenCalledTimes(1)
+    clock.ms = SPRING_DAY + 49_000 // 12:00:59，同一分钟
+    expect(tracker.tick()).toBeNull()
+    expect(recompute).toHaveBeenCalledTimes(1)
+    clock.ms = SPRING_DAY + 50_000 // 12:01:00，跨分钟仍是春白天：重算但不回报
+    expect(tracker.tick()).toBeNull()
+    expect(recompute).toHaveBeenCalledTimes(2)
+    expect(tracker.tick()).toBeNull()
+    expect(recompute).toHaveBeenCalledTimes(2)
+    // 跨到傍晚：回报一次，之后同一分钟不再重算
+    clock.ms = localMs(2026, 4, 15, 18, 0, 1)
+    expect(tracker.tick()).toEqual({ phase: 'dusk', season: 'spring' })
+    expect(recompute).toHaveBeenCalledTimes(3)
+    clock.ms = localMs(2026, 4, 15, 18, 0, 40)
+    expect(tracker.tick()).toBeNull()
+    expect(recompute).toHaveBeenCalledTimes(3)
+    // 换季（5 月 31 日 23:59 → 6 月 1 日 00:00：夜晚 → 夜晚、春 → 夏）
+    clock.ms = localMs(2026, 5, 31, 23, 59, 30)
+    expect(tracker.tick()).toEqual({ phase: 'night', season: 'spring' })
+    clock.ms = localMs(2026, 6, 1, 0, 0, 5)
+    expect(tracker.tick()).toEqual({ phase: 'night', season: 'summer' })
+    expect(recompute).toHaveBeenCalledTimes(5)
+  })
+
+  it('小镇全景把当前档位与季节经 ref 传给 drawTown；同一分钟内多拍不因时钟重画，跨分钟档位不变也不重画', async () => {
+    townScene()
+    const clock = { ms: SPRING_DAY }
+    mount({ now: () => clock.ms })
+    await flush()
+    await wait(350) // 至少 2 拍
+    expect(townInputs().length).toBeGreaterThan(0)
+    expect(townInputs().every((input) => DAYLIGHT(input)?.phase === 'day' && DAYLIGHT(input)?.season === 'spring')).toBe(true)
+    expect(floorInputs()).toHaveLength(0) // 全景不画建筑内部
+    const draws = townInputs().length
+    clock.ms = SPRING_DAY + 20_000 // 同一分钟
+    await wait(500)
+    expect(townInputs()).toHaveLength(draws)
+    clock.ms = localMs(2026, 4, 15, 12, 1, 5) // 跨分钟，仍是春白天
+    await wait(500)
+    expect(townInputs()).toHaveLength(draws)
+  })
+
+  it('跨进傍晚：分钟跨越后的下一拍更新档位并补画一帧，drawTown 收到 dusk；之后不再因时钟重画', async () => {
+    townScene()
+    const clock = { ms: localMs(2026, 4, 15, 17, 59, 50) }
+    mount({ now: () => clock.ms })
+    await flush()
+    await wait(350)
+    const before = townInputs().length
+    expect(before).toBeGreaterThan(0)
+    expect(townInputs().every((input) => DAYLIGHT(input)?.phase === 'day')).toBe(true)
+    clock.ms = localMs(2026, 4, 15, 18, 0, 3) // 跨过 18:00：白天 → 傍晚
+    await wait(450) // 至少 2 拍 + 一帧
+    const after = townInputs()
+    expect(after.length).toBeGreaterThan(before)
+    expect(after.slice(before).every((input) => DAYLIGHT(input)?.phase === 'dusk' && DAYLIGHT(input)?.season === 'spring')).toBe(true)
+    const settled = after.length
+    await wait(500)
+    expect(townInputs()).toHaveLength(settled)
+  })
+
+  it('窗口隐藏：动画时钟停摆、不读钟也不重画；恢复可见后第一拍按当前时间切档', async () => {
+    townScene()
+    const clock = { ms: SPRING_DAY }
+    const now = vi.fn(() => clock.ms)
+    mount({ now })
+    await flush()
+    await wait(350)
+    expect(now.mock.calls.length).toBeGreaterThan(0)
+    setVisibility('hidden')
+    await wait(200) // 让已排队的至多一拍落定
+    const hiddenReads = now.mock.calls.length
+    const hiddenDraws = townInputs().length
+    clock.ms = localMs(2026, 4, 15, 23, 0, 0) // 隐藏期间进入夜晚
+    await wait(500)
+    expect(now.mock.calls.length).toBe(hiddenReads) // 隐藏不读钟
+    expect(townInputs()).toHaveLength(hiddenDraws) // 隐藏不重画
+    setVisibility('visible')
+    await wait(450)
+    expect(now.mock.calls.length).toBeGreaterThan(hiddenReads)
+    expect(townInputs().slice(hiddenDraws).some((input) => DAYLIGHT(input)?.phase === 'night')).toBe(true)
+  })
+
+  it('减少动态效果（静态态）：场景没变也按新档位直接重画一帧，不播过渡', async () => {
+    reducedMotion(true)
+    townScene()
+    const clock = { ms: SPRING_DAY }
+    mount({ now: () => clock.ms })
+    await flush()
+    await wait(350)
+    const before = townInputs().length
+    expect(before).toBeGreaterThan(0)
+    expect(townInputs().every((input) => input.reducedMotion === true)).toBe(true)
+    clock.ms = localMs(2026, 4, 15, 19, 0, 0) // 傍晚
+    await wait(450)
+    const after = townInputs()
+    expect(after.length).toBeGreaterThan(before)
+    expect(after.slice(before).every((input) => DAYLIGHT(input)?.phase === 'dusk' && input.reducedMotion === true)).toBe(true)
+    const settled = after.length
+    await wait(400)
+    expect(townInputs()).toHaveLength(settled)
+  })
+
+  it('建筑内部的 drawFloor 不传 daylight（室内配色不随昼夜变化）；回到全景仍带当前档位', async () => {
+    townScene()
+    mount({ now: () => localMs(2026, 1, 15, 23, 0, 0) }) // 冬夜
+    await flush()
+    await wait(350)
+    expect(townInputs().some((input) => DAYLIGHT(input)?.phase === 'night' && DAYLIGHT(input)?.season === 'winter')).toBe(true)
+    ;(document.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(200)
+    expect(floorInputs().length).toBeGreaterThan(0)
+    expect(floorInputs().every((input) => input.daylight === undefined)).toBe(true)
   })
 })

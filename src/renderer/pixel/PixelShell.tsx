@@ -31,6 +31,7 @@ import { statusView } from './status'
 import { createSurface, paint } from './canvas-painter'
 import { BEAT_MS, createAnimationClock, hasVisibleAnimation, hasVisibleTownAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
 import { drawFloor, frameCountOf, type Highlight } from './draw-floor'
+import { type DaylightState, phaseAtHour, seasonAtMonth } from './daylight'
 import { drawTown, isIndoors } from './draw-town'
 import { bubbleKey, computeSceneBubbles, sceneBubblesSignature, type SceneBubbleOverlay } from './scene-bubbles'
 import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitAction, type HitTarget } from './scene-hit-targets'
@@ -75,6 +76,8 @@ export interface ShellProps {
   snapshot?: ConnectionSnapshot
   atlas: Atlas
   spec: SceneSpec
+  /** 昼夜与四季的时钟（毫秒时间戳），缺省 Date.now；测试注入固定时间，场景逻辑与 golden 都不读它。 */
+  now?: () => number
 }
 
 export interface ShellControl {
@@ -138,6 +141,43 @@ function staticSignature(scene: Scene): string {
   ].join('|')
 }
 
+/** 一分钟的毫秒数：昼夜档位按分钟桶节流。 */
+export const DAYLIGHT_MINUTE_MS = 60_000
+
+/**
+ * 昼夜与四季的时钟折算（electron-office-daylight）：注入时钟的毫秒时间戳 → 本地小时与月份 → 档位与季节（规则在 daylight.ts）。
+ * 只在渲染层用；场景逻辑、布局、寻路与 golden 都不读时钟。
+ */
+export function daylightStateAt(nowMs: number): DaylightState {
+  const date = new Date(nowMs)
+  return { phase: phaseAtHour(date.getHours()), season: seasonAtMonth(date.getMonth() + 1) }
+}
+
+/**
+ * 昼夜档位的分钟节流器：动画时钟每拍调用 tick 读一次注入时钟，同一分钟（floor(now/60000)）最多重算一次；
+ * 重算结果与当前档位 / 季节不同才返回新状态（调用方据此更新 state），否则返回 null。
+ */
+export function createDaylightTracker(
+  now: () => number,
+  current: DaylightState,
+  recompute: (nowMs: number) => DaylightState = daylightStateAt
+): { tick(): DaylightState | null } {
+  let state = current
+  let minute: number | null = null
+  return {
+    tick(): DaylightState | null {
+      const nowMs = now()
+      const bucket = Math.floor(nowMs / DAYLIGHT_MINUTE_MS)
+      if (bucket === minute) return null
+      minute = bucket
+      const next = recompute(nowMs)
+      if (next.phase === state.phase && next.season === state.season) return null
+      state = next
+      return next
+    }
+  }
+}
+
 type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
@@ -184,7 +224,7 @@ function interactiveControlOf(target: EventTarget | null): HTMLElement | null {
 /** 两次脚步的最小间隔（毫秒，单调时钟）：同屏多人走动不至于连成一片。 */
 const STEP_MIN_INTERVAL_MS = 120
 
-export function Shell({ lang: propLang, platform, team, online, snapshot, atlas, spec }: ShellProps): preact.JSX.Element {
+export function Shell({ lang: propLang, platform, team, online, snapshot, atlas, spec, now: nowProp }: ShellProps): preact.JSX.Element {
   const [langOverride, setLangOverride] = useState<Lang | null>(null)
   const lang: Lang = langOverride ?? propLang
   const s = SHELL_STRINGS[lang]
@@ -359,6 +399,21 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
   }
   const clockRef = useRef<AnimationClock | null>(null)
+  // ── 昼夜与四季（electron-office-daylight）──────────────────────────────
+  // 时钟可注入（默认 Date.now）：动画时钟每拍读一次，同一分钟最多重算一次档位与季节，变了才更新 state 并请求一帧。
+  // 页面隐藏时动画时钟停摆，不读钟也不重绘；恢复可见后的第一拍按当前时间刷新。档位只是呈现，不进场景逻辑与 golden。
+  const daylightNowRef = useRef(nowProp ?? (() => Date.now()))
+  const [daylight, setDaylight] = useState<DaylightState>(() => daylightStateAt(daylightNowRef.current()))
+  const daylightRef = useRef(daylight)
+  daylightRef.current = daylight
+  const daylightTickRef = useRef<(() => void) | null>(null)
+  if (daylightTickRef.current === null) {
+    const tracker = createDaylightTracker(daylightNowRef.current, daylight)
+    daylightTickRef.current = () => {
+      const next = tracker.tick()
+      if (next !== null) setDaylight(next)
+    }
+  }
   if (clockRef.current === null) {
     clockRef.current = createAnimationClock(browserClockEnv(), () => {
       const current = sceneRef.current
@@ -380,6 +435,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       if (!staticRef.current && visible) {
         setAnimPhase((p) => p + 1)
       }
+      // ③ 昼夜与四季：每拍读注入时钟，同一分钟最多重算一次；档位或季节变化才更新 state
+      daylightTickRef.current?.()
     })
   }
   useEffect(() => {
@@ -832,6 +889,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   useEffect(() => {
     schedulerRef.current?.request()
   }, [animPhase])
+  // 昼夜档位或季节变化 → 请求一帧（经 ref 传给 drawTown）：静态态（减少动态效果 / quiet）下场景没变也要切档重绘，
+  // 直接切、不播过渡；建筑内部的 drawFloor 不传 daylight，不受影响。
+  useEffect(() => {
+    schedulerRef.current?.request()
+  }, [daylight.phase, daylight.season])
   // 减少动态效果或 quiet 的取值变化：即时生效——重置画面签名并补画一帧（静态态下按首帧重画）
   useEffect(() => {
     staticSigRef.current = ''
@@ -1089,7 +1151,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       }
       const buffer =
         room === undefined
-          ? drawTown({ ...paintArgs, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current })
+          ? drawTown({ ...paintArgs, daylight: daylightRef.current, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current })
           : drawFloor({ ...paintArgs, floorId: state.floorId ?? current.model.roomById.get(room.roomId)?.floorId ?? layout.floorId })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
       // 建筑招牌跟随镜头（只改位置）

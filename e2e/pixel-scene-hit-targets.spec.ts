@@ -6,6 +6,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import type { FakeTeam } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
+import { installPixelDaylightClock } from './pixel-daylight-clock'
 
 // 像素场景可点热区（electron-office-scene-hit-targets）：小镇全景（原楼层视图，pixel-town-map 两级导航）与房间内部的画布上方叠着透明、可聚焦的原生按钮热区。
 // 真实 Chromium/Electron 里核对：点房间热区进房、点小人热区开聊天并聚焦它的待处理卡、四类对象热区打开与侧栏按钮相同的面板；
@@ -79,6 +80,8 @@ async function launchPixel(lang: 'zh' | 'en' = 'zh'): Promise<Session> {
       return page !== undefined
     })
     .toBe(true)
+  // 昼夜与四季（electron-office-daylight）：像素断言前把页面时钟冻结到春季白天并 reload
+  await installPixelDaylightClock(page!)
   return { app, page: page!, close }
 }
 

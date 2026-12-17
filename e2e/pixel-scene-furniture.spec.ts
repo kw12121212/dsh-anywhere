@@ -6,6 +6,7 @@ import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import type { FakeTeam } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
+import { installPixelDaylightClock } from './pixel-daylight-clock'
 
 // 像素场景家具层（electron-office-scene-furniture）：小镇全景（原楼层视图，pixel-town-map）、房间内部与开放工位区的画布确实画出家具瓦片
 //（testdata/design/tokens.json 的 pixel.scene.furniture 三色在画布像素里出现；图集里只有工位桌、显示器、沙发、绿植用这组色），
@@ -102,6 +103,8 @@ async function launchPixel(): Promise<Session> {
       return page !== undefined
     })
     .toBe(true)
+  // 昼夜与四季（electron-office-daylight）：像素断言前把页面时钟冻结到春季白天并 reload
+  await installPixelDaylightClock(page!)
   return { app, page: page!, close }
 }
 
@@ -140,9 +143,12 @@ interface CanvasStats {
   furniturePixels: { x: number; y: number }[]
 }
 
-/** 读场景画布（小镇全景 town-canvas / 建筑内部 floor-canvas）的位图里家具色像素。位图直写关闭插值，颜色按精确相等匹配。 */
-async function canvasStats(page: Page): Promise<CanvasStats> {
-  return page.evaluate((colours) => {
+/**
+ * 读场景画布（小镇全景 town-canvas / 建筑内部 floor-canvas）的位图里家具色像素。位图直写关闭插值，颜色按精确相等匹配。
+ * 给了 clip（画布物理像素矩形）时只统计落在矩形内的像素：家具 ② 用它把统计范围收窄到广场开放区。
+ */
+async function canvasStats(page: Page, clip?: { x: number; y: number; width: number; height: number }): Promise<CanvasStats> {
+  return page.evaluate(({ colours, clip }) => {
     const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
     const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
     const { width, height } = canvas
@@ -151,12 +157,13 @@ async function canvasStats(page: Page): Promise<CanvasStats> {
     const furniturePixels: { x: number; y: number }[] = []
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
+        if (clip !== null && (x < clip.x || y < clip.y || x >= clip.x + clip.width || y >= clip.y + clip.height)) continue
         const i = (y * width + x) * 4
         if (data[i + 3] !== 0 && isFurniture(i)) furniturePixels.push({ x, y })
       }
     }
     return { width, height, furniture: furniturePixels.length, furniturePixels }
-  }, FURNITURE)
+  }, { colours: FURNITURE, clip: clip ?? null })
 }
 
 interface PixelGroup {
@@ -219,30 +226,34 @@ async function hitBoxPainted(page: Page, id: string): Promise<{ w: number; h: nu
 
 /** 小镇全景的缩放倍数（每源像素的物理像素数）：在画布中心 Ctrl+滚轮放大一步，非底色像素的包围盒按 (s+1)/s 变大——
  *   s = 包围盒 ÷ 增量（取放大后没被视口裁到的那条轴）；量完缩回一步。 */
-async function townScale(page: Page): Promise<number> {
-  const box = (): Promise<{ width: number; height: number; bboxW: number; bboxH: number }> =>
-    page.evaluate(() => {
-      const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
-      const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
-      const { width, height } = canvas
-      const data = ctx.getImageData(0, 0, width, height).data
-      let minX = width
-      let minY = height
-      let maxX = -1
-      let maxY = -1
-      for (let y = 0; y < height; y++) {
-        for (let x = 0; x < width; x++) {
-          const i = (y * width + x) * 4
-          if (data[i + 3] !== 0 && Math.abs(data[i] - 6) + Math.abs(data[i + 1] - 7) + Math.abs(data[i + 2] - 15) > 12) {
-            if (x < minX) minX = x
-            if (x > maxX) maxX = x
-            if (y < minY) minY = y
-            if (y > maxY) maxY = y
-          }
+/** 小镇全景画布里「非场景外底色」像素的包围盒（画布物理像素）：地面铺满整张布局，所以它就是布局在世界里的落点。 */
+function townGroundBox(page: Page): Promise<{ width: number; height: number; minX: number; minY: number; maxX: number; maxY: number; bboxW: number; bboxH: number }> {
+  return page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
+    const { width, height } = canvas
+    const data = ctx.getImageData(0, 0, width, height).data
+    let minX = width
+    let minY = height
+    let maxX = -1
+    let maxY = -1
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const i = (y * width + x) * 4
+        if (data[i + 3] !== 0 && Math.abs(data[i] - 6) + Math.abs(data[i + 1] - 7) + Math.abs(data[i + 2] - 15) > 12) {
+          if (x < minX) minX = x
+          if (x > maxX) maxX = x
+          if (y < minY) minY = y
+          if (y > maxY) maxY = y
         }
       }
-      return { width, height, bboxW: maxX - minX + 1, bboxH: maxY - minY + 1 }
-    })
+    }
+    return { width, height, minX, minY, maxX, maxY, bboxW: maxX - minX + 1, bboxH: maxY - minY + 1 }
+  })
+}
+
+async function townScale(page: Page): Promise<number> {
+  const box = (): Promise<{ width: number; height: number; bboxW: number; bboxH: number }> => townGroundBox(page)
   const before = await box()
   const rect = (await page.getByTestId('town-canvas').boundingBox()) as { x: number; y: number; width: number; height: number }
   await page.mouse.move(rect.x + rect.width / 2, rect.y + rect.height / 2)
@@ -390,9 +401,16 @@ test.describe('像素场景家具层', () => {
         const townZoom = await townScale(page)
         const cell = CELL_PX * (townZoom / 3)
         const scaled = (count: number): number => Math.round(count * (cell / CELL_PX) ** 2)
-        const open = await canvasStats(page)
+        // 【适配理由：electron-office-daylight】全景新增确定性装饰树（town-tree-b-* 的树干用家具色），整幅画布数家具色会被镇外空地上的树带偏。
+        //   家具 ② 只断言广场开放区的工位家具：统计范围收窄到开放区包围盒。开放区的世界坐标从广场像素反推——夹具 ② 没有分组与房间，
+        //   布局就是广场开放区本身（没有道路与镇外空地，也就没有装饰树），所以画布里「非场景外底色」像素的包围盒正是开放区；
+        //   不从 src/main/scene 导入布局计算，免得 e2e 与场景模块多出一条依赖边。房间内部家具（家具 ①）的断言不变。
+        const plaza = await townGroundBox(page)
+        const open = await canvasStats(page, { x: plaza.minX, y: plaza.minY, width: plaza.bboxW, height: plaza.bboxH })
         const groups = groupByRowGap(open.furniturePixels, 2 * cell)
-        console.log(`家具 ② 开放工位区: canvas ${open.width}x${open.height} scale=${townZoom} furniture=${open.furniture} (>= ${scaled(3000)}) groups=${describeGroups(groups)}`)
+        console.log(`家具 ② 开放工位区: canvas ${open.width}x${open.height} scale=${townZoom} 开放区包围盒 ${plaza.minX},${plaza.minY} ${plaza.bboxW}x${plaza.bboxH} furniture=${open.furniture} (>= ${scaled(3000)}) groups=${describeGroups(groups)}`)
+        expect(plaza.bboxW, '开放区包围盒在画布内且不小于一格').toBeGreaterThanOrEqual(cell)
+        expect(plaza.bboxH).toBeGreaterThanOrEqual(cell)
         await shot(page, 'furniture-open-area.png')
         // 座位正下方的工位桌与显示器：三个座位按两列排成两排（相隔 5 格），家具色只落在两排座位正下方的两行格子里；
         // 沙发与绿植也是家具色，若被画进开放区会落在底部那行格子里多出一组

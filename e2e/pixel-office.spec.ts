@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
+import { installPixelDaylightClock } from './pixel-daylight-clock'
 
 // 像素办公室开发期入口（electron-layout-security：pixel-dev-entry-gated、dsbot-requests-main-process-only、
 // dsbot-ipc-generated-whitelist、pixel-renderer-preload-separate）。每个测试使用独立的临时 userData。
@@ -66,7 +67,10 @@ async function findPage(match: (url: string) => boolean): Promise<Page> {
 
 async function pixelPage(): Promise<Page> {
   await launch([])
-  return findPage((url) => url === PIXEL_URL)
+  const page = await findPage((url) => url === PIXEL_URL)
+  // 昼夜与四季（electron-office-daylight）：像素断言前把页面时钟冻结到春季白天并 reload
+  await installPixelDaylightClock(page)
+  return page
 }
 
 const status = (page: Page) => page.getByTestId('connection-status')

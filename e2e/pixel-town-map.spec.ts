@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
+import { installPixelDaylightClock } from './pixel-daylight-clock'
 import { seedPixelMode } from './pixel-mode'
 
 // 小镇全景（pixel-town-map，规格 pixel-office-overview-display / pixel-office-three-level-navigation 的两级导航改写）：
@@ -145,6 +146,8 @@ async function shellOnline(team: unknown, lang: 'zh' | 'en' = 'zh'): Promise<Pag
   app = launched
   expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
   const page = await findPage((url) => url === PIXEL_URL)
+  // 昼夜与四季（electron-office-daylight）：全景按本机时钟取档，像素断言前把页面时钟冻结到春季白天并 reload
+  await installPixelDaylightClock(page)
   page.on('pageerror', (error) => console.log(`PAGEERROR ${error.message}`))
   page.on('console', (message) => {
     if (message.type() === 'error') console.log(`CONSOLE_ERROR ${message.text()}`)

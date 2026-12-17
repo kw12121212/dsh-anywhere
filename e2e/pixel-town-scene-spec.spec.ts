@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
+import { installPixelDaylightClock } from './pixel-daylight-clock'
 
 // 像素小镇场景规格（pixel-town-scene-spec）：小镇取代大楼——镇中心广场是开放工位区，分组是街区，群是建筑，跨街区沿道路逐 tick 走、不瞬移
 //（MUST pixel-office-floor-semantics、pixel-office-data-driven-walk）。
@@ -93,6 +94,8 @@ async function shellOnline(team: unknown): Promise<Page> {
   app = launched
   expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
   const page = await findPage((url) => url === PIXEL_URL)
+  // 昼夜与四季（electron-office-daylight）：像素断言前把页面时钟冻结到春季白天并 reload
+  await installPixelDaylightClock(page)
   await page.locator('button').first().click()
   const settings = await findPage((url) => url.includes('view=settings'))
   await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
