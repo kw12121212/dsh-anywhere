@@ -8,7 +8,7 @@ operations:
   MODIFIED:
     pixel-office-data-driven-walk:
       strength: MUST
-      statement: 小人只按数据与场景规格的确定性规则走动：Bot 被委派到别的群、工作目标房间变化或群成员变化时，小人沿小镇地图的可通行路径走到目标房间（建筑或广场格）；跨街区移动在同一张小镇地图上沿主路、街区街道与支路用确定性四邻接 A 星逐 tick 逐格走过去，不做跨层瞬移、不直接跳到入口格；被移出群时走回它的家；目标不可达或目标格不可走时停在原格等待并在下一 tick 重试。空闲（状态 idle、currentRoomId/homeRoomId/targetCell/memberRoomIds 与上一场景一致，且上一拍在目标工位或上一拍在允许踱步格且 moving=false、waitTicks=0）的 Bot 另按 scene-spec 的 states-idle-stroll 规则踱步：每 40 tick 为一段，段序号=floor(tick/40)，由 botId 与段序号拼成的字符串做 UTF-8 FNV-1a 32 位哈希决定是否起步、方向与步数（h 偶数才起步、方向按 hash 位段取方向表一项、步数 1 到 3 步）；仅在所在建筑内部的可走格（排除该房间全部工位、访客位与按规格参数推出的已摆放家具格）或开放广场工位周边半径内的可走格（排除全部开放工位、Agent 工位与按规格参数推出的已摆放家具格）中沿方向逐 tick 直行一格（每 tick 最多一格；仅上一场景 tick 小于本 tick 时推进，资格成立但同 tick 重建时原样沿用上一拍 cell/facing/moving/waitTicks，不转寻路也不被拉回工位），不进入门格与道路格，不与任何小人或 Agent 同格（结算顺序固定为静止者与新出现 Bot 先占格并记录上一拍位置，再踱步者，再寻路者；踱步者不进入其他 Bot 上一拍站位，下一格被占则本 tick 不动且不增加等待计数、不触发错位），踱步时 moving=false（正常模式每 150ms 跳一格、不播走路动画，减少动态效果或 quiet 下同样直接显示当前格）；走完 1 到 3 步后留在原地等下一段；不改 currentRoomId、homeRoomId、targetCell、memberRoomIds 与状态优先级；任何非空闲状态成立时下一 tick 由既有寻路走回工位或访客位；空闲 Bot 走回家或进群途中经过门格/道路/允许格时不被踱步截停，最终停在工位；踱步不读墙钟与随机数，不新增可聚焦元素或界面文案。像素办公室不提供拖拽或手动移动小人的操作。
+      statement: 小人只按数据与场景规格的确定性规则走动：Bot 被委派到别的群、工作目标房间变化或群成员变化时，小人沿小镇地图的可通行路径走到目标房间（建筑或广场格）；跨街区移动在同一张小镇地图上沿主路、街区街道与支路用确定性四邻接 A 星逐 tick 逐格走过去，不做跨层瞬移、不直接跳到入口格；被移出群时走回它的家；目标不可达或目标格不可走时停在原格等待并在下一 tick 重试。空闲（状态 idle、currentRoomId/homeRoomId/targetCell/memberRoomIds 与上一场景一致，且上一拍在目标工位或上一拍在允许踱步格且 moving=false、waitTicks=0）的 Bot 另按 scene-spec 的 states-idle-stroll 规则踱步：每 40 tick 为一段，段序号=floor(tick/40)，由 botId 与段序号拼成的字符串做 UTF-8 FNV-1a 32 位哈希决定是否起步、方向与步数（h 偶数才起步、方向按 hash 位段取方向表一项、步数 1 到 3 步）；仅在所在建筑内部的可走格（排除该房间全部工位、访客位与按规格参数推出的已摆放家具格）或开放广场工位周边半径内的可走格（排除全部开放工位、Agent 工位与按规格参数推出的已摆放家具格）中沿方向逐 tick 直行一格（每 tick 最多一格；仅上一场景 tick 小于本 tick 时推进，资格成立但同 tick 重建时原样沿用上一拍 cell/facing/moving/waitTicks，不转寻路也不被拉回工位），不进入门格与道路格，不与任何小人或 Agent 同格（结算顺序固定为静止者、新出现 Bot 与 Agent 先占格并记录上一拍位置，再踱步者，再寻路者；踱步者不进入其他 Bot 上一拍站位，下一格被占则本 tick 不动且不增加等待计数、不触发错位），踱步时 moving=false（正常模式每 150ms 跳一格、不播走路动画，减少动态效果或 quiet 下同样直接显示当前格）；走完 1 到 3 步后留在原地等下一段；不改 currentRoomId、homeRoomId、targetCell、memberRoomIds 与状态优先级；任何非空闲状态成立时下一 tick 由既有寻路走回工位或访客位；空闲 Bot 走回家或进群途中经过门格/道路/允许格时不被踱步截停，最终停在工位；踱步不读墙钟与随机数，不新增可聚焦元素或界面文案。像素办公室不提供拖拽或手动移动小人的操作。
       scenarios:
         delegation-walk:
           - GIVEN: 某小人位于它的家
@@ -41,7 +41,7 @@ operations:
         reduced-motion-stroll-presentation:
           - GIVEN: 系统开启减少动态效果或团队 motion 为 quiet
           - WHEN: 空闲 Bot 按规则踱步
-          - THEN: 场景状态与输出照常按规则变化，仅表现层不播放行走动画与插值，小人直接呈现在踱步后的格上；不新增可聚焦元素与界面文案
+          - THEN: 场景状态与输出照常按规则变化，表现层和正常模式一样直接显示在踱步后的格上（踱步时 moving=false，不播走路帧与插值）；不新增可聚焦元素与界面文案
         idle-stroll-skips-furniture:
           - GIVEN: 某空闲 Bot 的踱步方向下一格是已摆放的工位桌、显示器、白板、便签墙、目标条、沙发、绿植，或广场的工位桌与显示器
           - WHEN: 该 tick 结算踱步

@@ -35,8 +35,8 @@ decisions:
     decision: 踱步资格：prev 存在、当前状态 idle、目标未变，且上一拍在目标工位，或上一拍在允许格且 moving===false 且 waitTicks===0；否则走既有寻路，空闲 Bot 走回家/进门不被截停并最终停在工位（R2-B1）。
     rationale: 修 B1 漏洞：只在工位或已稳定停下的允许格踱步；走回家途中（moving=true、waitTicks>0、在道路/门格）不被当成踱步者。
   idle-stroll-moving-false:
-    decision: R2-B3 选 A（Chief 裁定/老板接受）：踱步移动时 moving=false、facing=方向、waitTicks=0；正常模式每 150ms 跳一格、不播走路动画，减少动态效果/quiet 下也直接显示当前格；不扩 draw-floor/draw-town/scene-hit-targets/PixelShell 白名单；若后续要播走路动画另开 L1 做 B。
-    rationale: 现有静态画法对 moving 小人在 targetCell 绘制，踱步 targetCell 保持工位会闪回；moving=false 只改场景逻辑且让资格判断更精确；代价（无走路动画）已获 Chief/老板接受。
+    decision: R2-B3 选 A（Chief 裁定/老板接受）：踱步移动时 moving=false、facing=方向、waitTicks=0；正常模式每 150ms 跳一格、不播走路动画，减少动态效果/quiet 下也直接显示当前格；同步修改 scene-spec states-moving 说明（踱步每走一格 moving=false、姿态用状态姿态、朝向取踱步方向），不扩 draw-floor/draw-town/scene-hit-targets/PixelShell 白名单；若后续要播走路动画另开 L1 做 B。
+    rationale: 现有静态画法对 moving 小人在 targetCell 绘制，踱步 targetCell 保持工位会闪回；moving=false 只改场景逻辑且让资格判断更精确，并与 states-moving 原文一致；代价（无走路动画）已获 Chief/老板接受。
 alternatives:
   - option: 只在空闲时一次性瞬移一到三格
     reason: 更简单，但违反 states-moving「一个 tick 内每个小人最多移动一格」与走动逐格规范，观感瞬移。
