@@ -35,7 +35,7 @@ sections:
       text: |-
         最终回归与范围/红线门：确认本变更新增/修改文件均在白名单（`src/renderer/pixel/**`、`e2e/pixel-*.spec.ts`、docs 两文件、`.strict-spec-driven/changes/electron-office-inworld-info/**`），红线目录 `src/main/scene`、`android/`、`assets/pixel/`、`scripts/`、`testdata/pixel-office/`、`tools/diagserve`、`.github/workflows`、`src/preload/pixel.ts`、`package-lock.json` 与其它 `src/renderer` 路径零改动、无未跟踪文件；按 `config.yaml` 的 project_regression.command 原样（Android 段用 `|| true` 后解析 JUnit 断言总数 950 且失败恰为两份既有旧测试 `PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()` 与 `PixelSceneTest.astarMatchesFrozenShortestPathGolden()`）跑完整回归（npm ci、typecheck、build、覆盖率、全量 e2e、Android core、Go、像素校验），守卫 NATIVE_REFERENCES=0，工作树干净。完成后只暂存本变更路径提交、apply 标记 t5、verify/ready 确认 ready true，未 archive/未 push。
         门命令：实跑证据（基点 4ae9888）：本命令改前退出 1、零输出（缺文件/标记）；命令 2678 字节、sha16 83d3d28618ee8a0e、零分号、bash -n 0。改后输出 T5_REGRESSION_EXIT=0。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-inworld-info && mkdir -p /tmp/dnr-inworld && test -f src/renderer/pixel/inworld-info.ts && test -f e2e/pixel-inworld-info.spec.ts && grep -qF 'pixel-office-inworld-info' docs/pixel-office-must-disposition.md && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-inworld/t5-base-cmd.txt && test "$(wc -c < /tmp/dnr-inworld/t5-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-inworld/t5-base-cmd.txt && node -e "
         const fs=require('fs')
