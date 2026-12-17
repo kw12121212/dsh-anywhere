@@ -89,7 +89,8 @@ export function needsSceneTick(scene: Scene, doneTicks: number): boolean {
       if (scene.tick - firstSeen < doneTicks) return true
     }
   }
-  for (const creature of scene.ambient) {
+  // 单测里的替身场景按最小字段手拼、可能没有 ambient：缺省按没有环境生物处理。
+  for (const creature of scene.ambient ?? []) {
     if (creature.species === 'dog' || creature.species === 'butterfly') return true
   }
   return false
