@@ -31,6 +31,7 @@ function validTokens(): Record<string, unknown> {
         grass: { light: '#a8d45e', base: '#74b23e', dark: '#4e8a2c' },
         roof: { light: '#d9805c', base: '#b65a3b', dark: '#85402a' },
         roofAlt: { light: '#9fb6dd', base: '#6b87bd', dark: '#4a6297' },
+        daylight: { dusk: '#4a4e73', night: '#141833', lamp: '#f2c66d' },
         outline: { ink: '#26262e' }
       },
       character: {
@@ -85,23 +86,32 @@ describe('validatePixelTokens', () => {
     expect(validatePixelTokens(tokens)).toEqual([])
   })
 
-  it('仓库根 pixel.scene 含 grass、roof 与 roofAlt 三组三阶，场景色板去重后为 25 色、仍在 32 色上限内', () => {
+  it('仓库根 pixel.scene 含 grass、roof、roofAlt 三组三阶与 daylight 三色，场景色板去重后为 28 色、仍在 32 色上限内', () => {
     const tokens = JSON.parse(readFileSync(join(repoRoot, 'testdata', 'design', 'tokens.json'), 'utf8'))
     const scene = tokens.pixel.scene as Record<string, Record<string, string>>
     expect(Object.keys(scene.grass!).sort()).toEqual(['base', 'dark', 'light'])
     expect(Object.keys(scene.roof!).sort()).toEqual(['base', 'dark', 'light'])
     expect(Object.keys(scene.roofAlt!).sort()).toEqual(['base', 'dark', 'light'])
+    expect(Object.keys(scene.daylight!).sort()).toEqual(['dusk', 'lamp', 'night'])
     const distinct = new Set(collectSceneColors(tokens.pixel))
-    expect(distinct.size).toBe(25)
+    expect(distinct.size).toBe(28)
     expect(distinct.size).toBeLessThanOrEqual(SCENE_COLOR_LIMIT)
     // 新增三组色值不得与既有场景色重复，否则白占去重预算。
-    const withoutNew = collectSceneColors({ ...tokens.pixel, scene: { ...scene, grass: undefined, roof: undefined, roofAlt: undefined } })
-    expect(withoutNew).toHaveLength(16)
-    expect(new Set(withoutNew).size).toBe(16)
+    const legacy = collectSceneColors({
+      ...tokens.pixel,
+      scene: { ...scene, grass: undefined, roof: undefined, roofAlt: undefined, daylight: undefined }
+    })
+    expect(legacy).toHaveLength(16)
+    expect(new Set(legacy).size).toBe(16)
     const added = [...Object.values(scene.grass!), ...Object.values(scene.roof!), ...Object.values(scene.roofAlt!)]
     expect(added).toHaveLength(9)
     expect(new Set(added).size).toBe(9)
-    expect(withoutNew.some((color) => added.includes(color))).toBe(false)
+    expect(legacy.some((color) => added.includes(color))).toBe(false)
+    // electron-office-daylight 新增的灯光三色同样不得与既有 25 色重复。
+    const daylight = Object.values(scene.daylight!)
+    expect(daylight).toEqual(['#4a4e73', '#141833', '#f2c66d'])
+    expect(new Set(daylight).size).toBe(3)
+    expect([...legacy, ...added].some((color) => daylight.includes(color))).toBe(false)
   })
 
   it('结构完整且同源时无违例', () => {
@@ -154,6 +164,16 @@ describe('validatePixelTokens', () => {
     })
     expect(validatePixelTokens(missingOutline)).toContain('pixel.scene.outline 缺失或不是对象')
 
+    const missingDaylight = tokensWith((t) => {
+      delete t.pixel.scene.daylight
+    })
+    expect(validatePixelTokens(missingDaylight)).toContain('pixel.scene.daylight 缺失或不是对象')
+
+    const missingLamp = tokensWith((t) => {
+      delete t.pixel.scene.daylight.lamp
+    })
+    expect(validatePixelTokens(missingLamp)).toContain('pixel.scene.daylight.lamp 缺失或不是字符串')
+
     const missingCharacter = tokensWith((t) => {
       delete t.pixel.character
     })
@@ -182,6 +202,11 @@ describe('validatePixelTokens', () => {
       })
       expect(validatePixelTokens(tokens)).toContain(`pixel 段 scene 与 character 的色值必须是小写 #rrggbb：${bad}`)
     }
+
+    const upperDaylight = tokensWith((t) => {
+      t.pixel.scene.daylight.dusk = '#4a4e73'.toUpperCase()
+    })
+    expect(validatePixelTokens(upperDaylight)).toContain('pixel 段 scene 与 character 的色值必须是小写 #rrggbb：#4A4E73')
   })
 
   it('场景色板去重后超过上限即报违例', () => {
@@ -226,6 +251,11 @@ describe('validatePixelTokens', () => {
       t.pixel.scene.floor.night = '#000000'
     })
     expect(validatePixelTokens(shadeExtra)).toContain(`pixel.scene.floor 出现未知键：night${suffix}`)
+
+    const daylightExtra = tokensWith((t) => {
+      t.pixel.scene.daylight.noon = '#ffffff'
+    })
+    expect(validatePixelTokens(daylightExtra)).toContain(`pixel.scene.daylight 出现未知键：noon${suffix}`)
 
     const characterExtra = tokensWith((t) => {
       t.pixel.character.outfit = { light: '#111111' }
@@ -287,6 +317,7 @@ describe('像素源码硬编码色值扫描', () => {
 
     const allowed = allowedSourceColors(validTokens())
     expect(allowed.has('#d8c39a')).toBe(true)
+    expect(allowed.has('#4a4e73')).toBe(true)
     const violations = validatePixelSources(repo, allowed)
     expect(violations).toEqual(['android/app/src/main/kotlin/pixel/PixelScene.kt:2 出现令牌外的硬编码色值 #123456'])
   })

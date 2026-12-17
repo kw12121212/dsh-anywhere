@@ -200,6 +200,10 @@ object PixelTokens {
     val ROOF = Ramp("#d9805c", "#b65a3b", "#85402a")
     /** 第二屋顶色 roofAlt（pixel-town-tileset）：与 ROOF 供小镇建筑按序号偶奇确定性取色；Android 界面暂不引用。 */
     val ROOF_ALT = Ramp("#9fb6dd", "#6b87bd", "#4a6297")
+    /** 昼夜灯光三色（electron-office-daylight）：傍晚叠加色、夜晚叠加色与路灯暖色；Android 界面暂不引用。 */
+    const val DAYLIGHT_DUSK = "#4a4e73"
+    const val DAYLIGHT_NIGHT = "#141833"
+    const val DAYLIGHT_LAMP = "#f2c66d"
     const val OUTLINE_INK = "#26262e"
 
     val SKIN = SkinTones("#f1c9a5", "#b8825a")
