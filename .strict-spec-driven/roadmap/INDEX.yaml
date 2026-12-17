@@ -10,7 +10,7 @@ milestones:
   electron-office-building:
     title: 像素小镇一：小镇地图——小镇取代大楼、全屏场景与对话框、建筑内部信息、昼夜与四季
     path: roadmap/milestones/electron-office-building.yaml
-    status: proposed
+    status: complete
   electron-office-avatar:
     title: 像素小镇二：玩家与村民——化身、村民踱步与互动、公告栏求助、小镇日历、环境生物
     path: roadmap/milestones/electron-office-avatar.yaml

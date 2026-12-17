@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: electron-office-inworld-info
   milestone: electron-office-building
-status: planned
+status: complete
 summary: 信息画进建筑内部：白板显示任务卡、便签墙显示待办、目标条显示阶段进度、显示器显示 Bot 正在使用的工具；小镇全景仍然不显示进度
 details: 数据都在已下发的字段里：rooms[].tasks、rooms[].todos、rooms[].goal（title、status、stages、current）、work.bots[botId].tool 与 work.rooms 条目的 tool。本变更在建筑内部取景下，把白板、便签墙、目标条与显示器从单块瓦片扩成带内容的小面板：任务卡的目标与状态、待办的勾选状态、阶段进度条、正在使用的工具名；图形画进位图缓冲，文字用带可读名称的 DOM 叠层（里程碑 electron-office-scene-alive 的 intake bubble-text-rendering 已拍板）；只读展示，编辑仍走点击打开的完整面板（room-todo、task-note 等写端点不变）；小镇全景不显示任何进度（pixel-town-map 修订后的 pixel-office-overview-display 与 pixel-office-floor-display）；字段缺失时不显示不报错（degrade-missing-field 与 degrade-lazy-fields）；待办正文与任务目标等文本不写日志（degrade-no-text-in-logs）。与农场的分工：任务在建筑内部白板上是卡片，在 pixel-town-farm 的农场里是作物，两处读同一份 rooms[].tasks，不各存一份。验收：单测断言小镇全景缓冲里没有进度像素；e2e 用夹具断言建筑内部四类对象显示的数据与面板一致。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：状态不只靠颜色表达（任务状态、待办勾选与阶段都有形状或文字）；任务状态与阶段名这类界面文案经 I18n，English 模式无未本地化中文；任务与待办正文是数据。新增需求先在 docs/pixel-office-must-disposition.md 落行。
 depends_on:

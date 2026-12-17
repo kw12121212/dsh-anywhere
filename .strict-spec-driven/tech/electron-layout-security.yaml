@@ -116,3 +116,17 @@ rules:
     enforcement:
       method: review
       detail: 评审像素场景 e2e 的 diff：新增或修改的断言里出现写死的像素阈值、倍数或格坐标常量时要求改为折算；后续布局变更（pixel-town-tileset、pixel-town-map）的完整回归里既有像素 e2e 应保持全绿。
+  renderer-tests-share-layer-tsconfig:
+    strength: SHOULD
+    statement: '与渲染层源码同目录的单元测试按渲染层的 tsconfig 编译，该配置只带 DOM lib、不带 Node 类型：测试不得静态导入 node: 模块或 src/main/scene/testkit，也不得使用全局 Buffer；需要读仓库内真实资源（图集、规格、令牌 JSON）时沿用 src/renderer/pixel/draw-town.test.ts 的写法——以字符串说明符动态 import() 加 new URL(相对路径, import.meta.url) 定位文件，字节比较手写循环，不用 Buffer 的比较方法。'
+    rationale: electron-office-inworld-info 的渲染单测 inworld-info.render.test.ts 首版用了全局 Buffer，门内 npm run typecheck 对渲染层 tsconfig 报 4 个 TS2552（找不到名称 Buffer）；draw-town.test.ts 早已用动态 import 写法满足同一约束。约定未成文时，每个读真实资源的新测试都要重新踩一次。
+    enforcement:
+      method: ci
+      detail: 渲染层 tsconfig 不含 Node 类型是刻意的：渲染层代码运行在浏览器环境。测试读文件是测试专属需求，用非字面量的动态 import 让类型检查不去解析 node:fs 的类型；给产品代码加 ts-ignore 或放宽渲染层 tsconfig 都会放松对产品代码的约束，不可取。
+    examples:
+      good:
+        - const fs = await import("node:fs" as string); const bytes = fs.readFileSync(new URL("../../../assets/pixel/generated/atlas.bin", import.meta.url)); for (let i = 0; i < a.length; i++) expect(b[i]).toBe(a[i])
+      bad:
+        - import { readFileSync } from "node:fs"；import { loadAtlas } from "../../main/scene/testkit"；expect(actual.equals(expected))（全局 Buffer 的方法）
+    exceptions:
+      - 确需 Node 运行时或 testkit 的测试放到带 Node 类型的层（如 src/main/scene/ 下的测试），不得为了测试放宽渲染层 tsconfig。
