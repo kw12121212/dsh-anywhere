@@ -28,7 +28,7 @@ jobs:
           page=1
           while :; do
             # 只列未过期的；已过期的由 GitHub 自动回收，不必重复删除。
-            json=$(gh api "actions/artifacts?per_page=100&page=${page}")
+            json=$(gh api "repos/${GH_REPO}/actions/artifacts?per_page=100&page=${page}")
             ids=$(printf '%s' "$json" | jq -r --argjson cutoff "$cutoff" \
               '.artifacts[] | select(.expired == false) | select((.created_at | fromdateiso8601) < $cutoff) | .id')
             if [ -z "$ids" ]; then
@@ -38,9 +38,18 @@ jobs:
               page=$((page + 1))
               continue
             fi
+            before=$deleted
             for id in $ids; do
-              gh api -X DELETE "actions/artifacts/${id}" && deleted=$((deleted + 1)) || true
+              # 单个删除失败不中断本轮（一轮零进展才失败）；不用 A && B || true 的写法（shellcheck SC2015）。
+              if gh api -X DELETE "repos/${GH_REPO}/actions/artifacts/${id}"; then
+                deleted=$((deleted + 1))
+              fi
             done
+            # 一轮零进展（这一页要删的全部失败）即报错退出，不再回到第一页反复重试同一批制品。
+            if [ "$deleted" -eq "$before" ]; then
+              echo "artifact cleanup: page ${page} listed artifacts to delete but none were deleted" >&2
+              exit 1
+            fi
             # 删除后列表缩短，回到第一页重新扫描。
             page=1
           done
