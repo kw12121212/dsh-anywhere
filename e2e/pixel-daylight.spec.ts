@@ -166,17 +166,23 @@ function hitRect(page: Page, kind: string, id: string): Promise<Rect> {
   )
 }
 
-/** 读一帧小镇画布：非透明像素的 FNV-1a 指纹与非底色像素的平均亮度。 */
-function frameStats(page: Page): Promise<FrameStats> {
-  return page.evaluate((background) => {
+/** 读一帧小镇画布：非透明像素的 FNV-1a 指纹与非底色像素的平均亮度；skip（画布物理像素）里的像素不参与。 */
+function frameStats(page: Page, skip: Rect | null = null): Promise<FrameStats> {
+  return page.evaluate(({ background, skip }) => {
     const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
     const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
     const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    const width = canvas.width
     let hash = 0x811c9dc5
     let sum = 0
     let ground = 0
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] === 0) continue
+      if (skip !== null) {
+        const x = (i >> 2) % width
+        const y = Math.floor((i >> 2) / width)
+        if (x >= skip.x && x < skip.x + skip.width && y >= skip.y && y < skip.y + skip.height) continue
+      }
       hash = Math.imul(hash ^ data[i], 0x01000193)
       hash = Math.imul(hash ^ data[i + 1], 0x01000193)
       hash = Math.imul(hash ^ data[i + 2], 0x01000193)
@@ -185,7 +191,35 @@ function frameStats(page: Page): Promise<FrameStats> {
       sum += (data[i] + data[i + 1] + data[i + 2]) / 3
     }
     return { fingerprint: hash >>> 0, meanBrightness: ground === 0 ? 0 : sum / ground }
-  }, BACKGROUND)
+  }, { background: BACKGROUND, skip })
+}
+
+/** 广场上空闲小丙踱步可达的范围（画布物理像素）：小镇全景没有小人热区，而 status.idle 原色没有任何瓦片使用，
+ *  全画布只有小丙头顶的空闲图标在用——取这些像素的包围盒，上让 4 格、下让 6 格、左右各让 4 格
+ *  （踱步离工位至多 2 格，小人连同头顶图标约 3 格高）。 */
+async function strollBox(page: Page): Promise<Rect> {
+  const icon = await page.evaluate((idleIcon) => {
+    const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    let minX = canvas.width
+    let minY = canvas.height
+    let maxX = -1
+    let maxY = -1
+    for (let i = 0; i < data.length; i += 4) {
+      if (data[i + 3] === 0 || data[i] !== idleIcon.r || data[i + 1] !== idleIcon.g || data[i + 2] !== idleIcon.b) continue
+      const x = (i >> 2) % canvas.width
+      const y = Math.floor((i >> 2) / canvas.width)
+      if (x < minX) minX = x
+      if (y < minY) minY = y
+      if (x > maxX) maxX = x
+      if (y > maxY) maxY = y
+    }
+    if (maxX < 0) throw new Error('画布里没有空闲状态图标，找不到小丙')
+    return { x: minX, y: minY, width: maxX - minX + 1, height: maxY - minY + 1 }
+  }, COLOURS.idleIcon)
+  const cell = (await hitRect(page, 'room', 'room-1')).height / 8
+  return { x: icon.x - 4 * cell, y: icon.y - 4 * cell, width: icon.width + 8 * cell, height: icon.height + 10 * cell }
 }
 
 /** 读画布上一块区域（画布物理像素，取整）：指纹、非底色像素数、亮窗窗格与空闲状态图标原色的像素数。 */
@@ -253,14 +287,17 @@ test('phase-season：同一页面拨到 12 个固定时刻，画布指纹两两�
   const road: Rect = { x: room.x, y: room.y + room.height, width: room.width, height: cell }
   const grass: Rect = { x: room.x, y: room.y + room.height + cell, width: room.width, height: cell }
   expect(cell).toBeGreaterThan(0)
+  // 【适配理由：electron-office-idle-stroll 起广场上的空闲小丙会踱步，画布指纹与逐帧录制跳过它踱步可达的那一小块；
+  //   本条要验证的是画面只随档位与季节变化、切换没有过渡帧，小丙与它的图标另由 idleIcon 像素数断言，断言原样保留】
+  const stroll = await strollBox(page)
   const seen = new Map<string, FrameStats & { windows: ZoneStats; road: ZoneStats; grass: ZoneStats; idleIcon: number }>()
   for (const moment of MOMENTS) {
-    const before = await frameStats(page)
+    const before = await frameStats(page, stroll)
     // 第一个时刻就是冻结时刻（春白天）：拨钟不改变档位，画面应当一帧都不变
     const switches = moment.name !== 'phase-season-day-spring'
     // 逐帧记录切换过程中的画面指纹：只允许出现「之前」与「之后」两种稳定画面，没有过渡（crossfade）帧
     const recording = page.evaluate(
-      (ms: number) =>
+      ({ ms, skip }: { ms: number; skip: Rect | null }) =>
         new Promise<number[]>((resolve) => {
           const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
           const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
@@ -269,21 +306,28 @@ test('phase-season：同一页面拨到 12 个固定时刻，画布指纹两两�
           const tick = (): void => {
             const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
             let hash = 0x811c9dc5
-            for (let i = 0; i < data.length; i += 160) hash = Math.imul(hash ^ data[i], 0x01000193)
+            for (let i = 0; i < data.length; i += 160) {
+              if (skip !== null) {
+                const x = (i >> 2) % canvas.width
+                const y = Math.floor((i >> 2) / canvas.width)
+                if (x >= skip.x && x < skip.x + skip.width && y >= skip.y && y < skip.y + skip.height) continue
+              }
+              hash = Math.imul(hash ^ data[i], 0x01000193)
+            }
             frames.add(hash >>> 0)
             if (performance.now() - startedAt < ms) requestAnimationFrame(tick)
             else resolve([...frames])
           }
           requestAnimationFrame(tick)
         }),
-      900
+      { ms: 900, skip: stroll }
     )
     await setPixelClock(page, moment.iso)
     expect(Math.abs((await pixelClockNow(page)) - localEpochMs(moment.iso))).toBeLessThan(60_000)
     const frames = await recording
     // 拨钟后一拍（150 毫秒）内重绘；等画面落定再取样
     await page.waitForTimeout(450)
-    const after = await frameStats(page)
+    const after = await frameStats(page, stroll)
     if (switches) {
       expect(after.fingerprint, `${moment.name} 切换后画面应变化`).not.toBe(before.fingerprint)
       expect(frames.length, `${moment.name} 切换过程中只应有前后两种画面（实际 ${frames.length} 种）`).toBeLessThanOrEqual(2)
@@ -293,7 +337,7 @@ test('phase-season：同一页面拨到 12 个固定时刻，画布指纹两两�
     }
     // 落定后再等几拍：画面不再变化（没有过渡或渐变在继续）
     await page.waitForTimeout(400)
-    expect((await frameStats(page)).fingerprint, `${moment.name} 落定后画面稳定`).toBe(after.fingerprint)
+    expect((await frameStats(page, stroll)).fingerprint, `${moment.name} 落定后画面稳定`).toBe(after.fingerprint)
     const windows = await zoneStats(page, litWindows)
     expect(windows.litPane, `${moment.name} 取样区域里有亮窗`).toBeGreaterThan(0)
     const roadZone = await zoneStats(page, [road])
