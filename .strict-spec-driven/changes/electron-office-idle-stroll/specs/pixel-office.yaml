@@ -8,7 +8,7 @@ operations:
   MODIFIED:
     pixel-office-data-driven-walk:
       strength: MUST
-      statement: 小人只按数据与场景规格的确定性规则走动：Bot 被委派到别的群、工作目标房间变化或群成员变化时，小人沿小镇地图的可通行路径走到目标房间（建筑或广场格）；跨街区移动在同一张小镇地图上沿主路、街区街道与支路用确定性四邻接 A 星逐 tick 逐格走过去，不做跨层瞬移、不直接跳到入口格；被移出群时走回它的家；目标不可达或目标格不可走时停在原格等待并在下一 tick 重试。空闲（状态 idle 且 currentRoomId、homeRoomId、targetCell、memberRoomIds 与上一场景一致）的 Bot 另按 scene-spec 的 states-idle-stroll 规则踱步：每 40 tick 为一段，段序号为 floor(tick/40)，由 botId 与段序号拼成的字符串做 FNV-1a 32 位哈希决定该段是否起步与方向、步数（1 到 3 步）；仅在所在建筑内部的可走格（排除该房间全部工位与访客位）或开放广场工位周边半径内的可走格（排除全部开放工位与 Agent 工位）中沿方向逐 tick 直行一格，不进入门格与道路格，不与任何小人或 Agent 同格（按 botId 码点升序并入全镇占用表，下一格被占则本 tick 不动且不增加等待计数、不触发错位），不改 currentRoomId、homeRoomId、targetCell、memberRoomIds 与状态优先级；任何非空闲状态成立时下一 tick 由既有寻路走回工位或访客位；踱步不读墙钟与随机数，不新增可聚焦元素或界面文案，减少动态效果或团队 motion 为 quiet 只影响表现层。像素办公室不提供拖拽或手动移动小人的操作。
+      statement: 小人只按数据与场景规格的确定性规则走动：Bot 被委派到别的群、工作目标房间变化或群成员变化时，小人沿小镇地图的可通行路径走到目标房间（建筑或广场格）；跨街区移动在同一张小镇地图上沿主路、街区街道与支路用确定性四邻接 A 星逐 tick 逐格走过去，不做跨层瞬移、不直接跳到入口格；被移出群时走回它的家；目标不可达或目标格不可走时停在原格等待并在下一 tick 重试。空闲（状态 idle 且 currentRoomId、homeRoomId、targetCell、memberRoomIds 与上一场景一致，且上一 tick 位置是目标工位或允许踱步格）的 Bot 另按 scene-spec 的 states-idle-stroll 规则踱步：每 40 tick 为一段，段序号为 floor(tick/40)，由 botId 与段序号拼成的字符串做 UTF-8 FNV-1a 32 位哈希决定该段是否起步、方向与步数（h 为偶数才起步、方向按 hash 位段取方向表一项、步数 1 到 3 步）；仅在所在建筑内部的可走格（排除该房间全部工位、访客位与已摆放家具格）或开放广场工位周边半径内的可走格（排除全部开放工位、Agent 工位与已摆放家具格）中沿方向逐 tick 直行一格（每 tick 最多一格；仅上一场景 tick 小于本 tick 时推进，同 tick 重建不重复走），不进入门格与道路格，不与任何小人或 Agent 同格（结算顺序固定为静止者与 Agent 先占格，再踱步者，再寻路者；踱步者不进入其他 Bot 上一 tick 站位，下一格被占则本 tick 不动且不增加等待计数、不触发错位），走完 1 到 3 步后留在原地等下一段；不改 currentRoomId、homeRoomId、targetCell、memberRoomIds 与状态优先级；任何非空闲状态成立时下一 tick 由既有寻路走回工位或访客位；踱步不读墙钟与随机数，不新增可聚焦元素或界面文案，减少动态效果或团队 motion 为 quiet 只影响表现层。像素办公室不提供拖拽或手动移动小人的操作。
       scenarios:
         delegation-walk:
           - GIVEN: 某小人位于它的家
@@ -25,11 +25,11 @@ operations:
         idle-stroll-in-room:
           - GIVEN: 某空闲 Bot 位于建筑内部的工位格，上一场景已存在且目标未变，某段首 tick 的 botId+段序号哈希为偶数
           - WHEN: 逐 tick 推进场景
-          - THEN: 该 Bot 在该房间内部的可走格（不含全部工位与访客位）沿哈希决定的方向逐 tick 直行，总步数 1 到 3 步（遇不可走或被占即停）；currentRoomId、homeRoomId、targetCell、memberRoomIds 与状态保持 idle 不变
+          - THEN: 该 Bot 在该房间内部的可走格（不含全部工位、访客位与已摆放家具格）沿哈希决定的方向逐 tick 直行，每 tick 最多一格，总步数 1 到 3 步（遇不可走或被占即停），走完留在原地等下一段；currentRoomId、homeRoomId、targetCell、memberRoomIds 与状态保持 idle 不变；上一场景 tick 不小于本 tick 时本 tick 不走
         idle-stroll-open-plaza:
           - GIVEN: 某空闲 Bot 属于开放工位区（广场）且目标未变，某段首 tick 的 hash 为偶数
           - WHEN: 逐 tick 推进场景
-          - THEN: 该 Bot 在开放广场内距自己工位曼哈顿距离不超过半径的可走格中逐 tick 直行 1 到 3 步，不进入道路、不占任何开放工位或 Agent 工位，也不与其他小人同格
+          - THEN: 该 Bot 在开放广场内距自己工位曼哈顿距离不超过半径的可走格中逐 tick 直行 1 到 3 步，不进入道路、不占任何开放工位、Agent 工位或已摆放家具格，也不与其他小人同格；走完留在原地等下一段
         non-idle-returns-to-seat:
           - GIVEN: 某空闲 Bot 已踱步离开工位到房间内另一可走格
           - WHEN: 该 Bot 出现工作、等待、暂停、异常、掉线或完成等任一非空闲状态
@@ -42,4 +42,40 @@ operations:
           - GIVEN: 系统开启减少动态效果或团队 motion 为 quiet
           - WHEN: 空闲 Bot 按规则踱步
           - THEN: 场景状态与输出照常按规则变化，仅表现层不播放行走动画与插值，小人直接呈现在踱步后的格上；不新增可聚焦元素与界面文案
+        idle-stroll-skips-furniture:
+          - GIVEN: 某空闲 Bot 的踱步方向下一格是已摆放的工位桌、显示器、白板、便签墙、目标条、沙发、绿植，或广场的工位桌与显示器
+          - WHEN: 该 tick 结算踱步
+          - THEN: 该 Bot 不进入该家具格（视为不可走），留在原格，waitTicks 不增加且不触发错位
+    pixel-office-animation-clock:
+      strength: MUST
+      statement: 像素办公室的场景画面在页面可见期间由常驻低频动画时钟驱动：待机、工作、举手的状态动画按帧清单登记的帧数逐拍轮播，走路的小人在格间按节拍进度平滑位移、每个节拍到达时对齐格坐标；完成打勾在场景规格 states-done 的 doneTicks 个节拍后消失；只要场景里存在处于空闲状态（idle）的 Bot，即使当前没有走动或完成态，场景 tick 仍按节拍持续推进以支持空闲踱步（pixel-office-data-driven-walk 的 states-idle-stroll），直到没有空闲 Bot；没有任何可见动画需要推进时不重绘，窗口隐藏或最小化时停止并作废排队中的帧，恢复可见后补画一帧。系统开启减少动态效果或团队偏好 motion 为 quiet 时不播放帧轮播与格间位移，状态以首帧静态呈现，走动中的小人直接出现在目标位置，走动、完成态与空闲踱步的 tick 照常按节拍推进并结束，仅表现层不播放动画。
+      scenarios:
+        frames-rotate-while-visible:
+          - GIVEN: 页面可见，小镇全景或建筑内部里有处于待机、工作或举手状态的 Bot，系统未开启减少动态效果且团队偏好 motion 不为 quiet
+          - WHEN: 用户停留观察数拍
+          - THEN: 各小人的状态动画逐拍轮播：待机 2 帧、工作 4 帧、举手 2 帧，按帧清单登记的帧数循环
+        done-check-fades:
+          - GIVEN: 某 Bot 的委派刚变为完成，此时没有 Bot 在走动
+          - WHEN: 经过场景规格 states-done 的 doneTicks 个节拍
+          - THEN: 该小人头顶的完成打勾消失，状态落到后续判定
+        smooth-step:
+          - GIVEN: 某 Bot 正在走向目标房间
+          - WHEN: 节拍推进
+          - THEN: 小人在上一格与当前格之间连续移动，每个节拍到达时对齐格坐标
+        hidden-stops-clock:
+          - GIVEN: 动画时钟正在运行
+          - WHEN: 窗口被隐藏或最小化
+          - THEN: 时钟停止、排队中的帧作废、不发生重绘；恢复可见后补画一帧并继续
+        reduced-motion-or-quiet-static:
+          - GIVEN: 系统开启减少动态效果，或团队偏好 motion 为 quiet
+          - WHEN: 有 Bot 在走动，也有委派完成
+          - THEN: 状态动画恒为首帧，走动的小人直接出现在目标位置、不逐格移动；委派完成后完成打勾仍在 doneTicks 个节拍后消失
+        no-animation-no-repaint:
+          - GIVEN: 页面可见，画面里没有走动的 Bot，也没有多帧的状态动画
+          - WHEN: 时间经过
+          - THEN: 不请求重绘
+        idle-stroll-keeps-tick:
+          - GIVEN: 页面可见，场景里的 Bot 全部处于空闲状态，没有 Bot 走动，也没有完成态未满
+          - WHEN: 时间经过若干节拍
+          - THEN: 场景 tick 仍按节拍持续推进（空闲 Bot 可按 states-idle-stroll 踱步）；只有存在可见动画或场景变化需要时才重绘，没有可见动画时不请求重绘；窗口隐藏时仍停止并作废排队中的帧；减少动态效果或 quiet 下 tick 照常推进但只呈现静态帧
   REMOVED: {}

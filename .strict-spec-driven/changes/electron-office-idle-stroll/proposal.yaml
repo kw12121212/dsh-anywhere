@@ -8,25 +8,25 @@ change:
   lane: full
 summary:
   what:
-    - 空闲踱步规则落场景规格：在 testdata/pixel-office/scene-spec.json 的 states 分区新增规则 `states-idle-stroll`（params：intervalTicks=40、minSteps=1、maxSteps=3、directionOrder="up,right,down,left"、hash="fnv1a32"、hashEncoding="utf8"、hashInput="botId:segmentIndex"、startParity="even"、directionShift=1、stepsShift=3、openAreaRadius=2），states-idle 引用该规则；statement 写明每 40 tick 一段，段序号=floor(tick/intervalTicks)，仅段首 tick（tick%intervalTicks=0）且上一场景存在、当前状态 idle、目标未变时按 h=fnv1a32(botId+":"+segment) 起步（h 偶数）、方向 directionOrder[(h>>>directionShift)%4]、步数 minSteps+(h>>>stepsShift)%(maxSteps-minSteps+1)，每 tick 最多走一格、沿方向直行，遇不可走/被占即停；不读墙钟与随机数。
-    - 场景逻辑进 src/main/scene：新增纯逻辑 idle-stroll.ts（读规则参数并校验支持取值，不支持的取值抛 SceneSpecError）并接入 scene.ts；空闲且目标未变（currentRoomId/targetCell/homeRoomId/memberRoomIds 与上一场景一致）的 Bot 走踱步，其余（非空闲或目标变化）走既有寻路回工位/访客位；踱步允许格：建筑内部 CELL_FLOOR 排除本房间全部工位与访客位，开放广场 CELL_OPEN_FLOOR 排除全部开放工位/Agent 工位且距自己工位曼哈顿距离 ≤openAreaRadius，不进门与道路；与全部 Bot/Agent 共用一张占用表、按 conflict-processing-order 的 botId 升序结算，下一格被占则本 tick 不动（不增 waitTicks、不触发错位）；踱步不改 currentRoomId/homeRoomId/targetCell/memberRoomIds 与 states-priority 七态；任何非空闲状态下一 tick 由既有寻路走回工位；Agent 不踱步；减少动态效果/quiet 只影响表现，场景状态不变。
-    - golden 重冻与规则夹具：按参考实现重冻全部受影响冻结场景快照（expected 下受影响项），新增规则夹具 `rule-idle-stroll`（state/live/previousScene 输入、tick、derivation 与 expected/idle-stroll.json）并登记到 fixtures-manifest；scripts/pixel-scene.mts 追加新规则 params 校验与夹具校验；golden.test.ts 增加 idle-stroll 快照与敏感性用例（intervalTicks 40→41 快照改变；directionShift/stepsShift 或 hashInput 分隔符变体使踱步结果改变），states/walk/idle-stroll 单测覆盖起步方向与步数、非空闲回位、占位/工位/访客位/道路/广场半径限制、Agent 不踱步、targetCell/currentRoomId/homeRoomId/memberRoomIds 不变、reduced-motion 场景输出不变。
-    - 文档与 Android 缺口：docs/pixel-office-design.md §5.4 空闲行与 §5.5 路径/冲突口径、修订记录追加修订 19（2026-12-18，electron-office-idle-stroll）；不改处置表新增行（仅 MODIFIED 既有 pixel-office-data-driven-walk）；Android core 的踱步与重冻快照对齐已在里程碑 android-pixel-parity 的 android-pixel-avatar details ② 登记，本变更不改 Android/roadmap，归档时核对。
+    - 空闲踱步规则落场景规格（D2 维持 50%、D4 留原地）：scene-spec.json states 分区新增 `states-idle-stroll`（intervalTicks=40、minSteps=1、maxSteps=3、directionOrder="up,right,down,left"、hash="fnv1a32"、hashEncoding="utf8"、hashInput="botId:segmentIndex"、startParity="even"、directionShift=1、stepsShift=3、openAreaRadius=2），states-idle 引用它；无状态确定性规则：segment=floor(tick/intervalTicks)，h=fnv1a32(botId+":"+segment)，tick%intervalTicks 的 offset<步数时按 h 决定起步（偶数）、方向与步数并每 tick 最多直行一格；仅上一场景 tick < 本 tick 才动（同 tick 重建不重复走）；走完后留在原地等下一段，非空闲下一 tick 回工位；不读墙钟与随机数。
+    - 场景逻辑与动画时钟（D1 选 A 扩范围）：新增 src/main/scene/idle-stroll.ts 并接入 scene.ts，踱步允许格排除房间全部工位、访客位与已摆放家具格（placeRoomFurniture）与广场全部开放/Agent 工位、广场家具格（placeOpenAreaFurniture）且距自己工位曼哈顿距离≤openAreaRadius（D3），不进门与道路；固定三遍结算顺序（B3）：静止者与 Agent 先占格 → 踱步者（仅当上一 tick 位于目标工位或允许踱步格、且不进入其他 Bot 上一 tick 站位，否则走既有寻路）→ 寻路者；踱步者按 botId 升序结算、被占则本 tick 不动且不增 waitTicks 不触发错位；踱步不改 currentRoomId/homeRoomId/targetCell/memberRoomIds 与 states-priority；Agent 不踱步；同时修改 src/renderer/pixel/animation-clock.ts 的 needsSceneTick：存在空闲 Bot 时场景 tick 继续按节拍推进以支持踱步（全员空闲也推进），并 MODIFIED pixel-office-animation-clock 规格；减少动态效果/quiet 只影响表现。
+    - golden 重冻与规则夹具：按参考实现重冻全部受影响冻结场景快照（差异只来自空闲踱步并逐份核对说明），新增规则夹具 `rule-idle-stroll`（覆盖 1–3 步与家具格/座位/访客位/道路限制等）与 expected/idle-stroll.json 并登记 fixtures-manifest；scripts/pixel-scene.mts 校验新规则与夹具；golden.test.ts 新快照与敏感性（intervalTicks 40→41、directionShift/stepsShift、hashInput 分隔符变体改变快照）；states/walk/idle-stroll/animation-clock 单测覆盖规则、三遍结算、回位、家具格排除、同 tick 重建不走与 idle 持续推进。
+    - 文档与 Android 缺口：docs/pixel-office-design.md §5.4/§5.5/§8（动画时钟）与修订 19 同步；处置表不新增行（MODIFIED 既有 pixel-office-data-driven-walk 与 pixel-office-animation-clock）；Android core 的踱步、动画时钟与重冻快照对齐已在 android-pixel-parity 的 android-pixel-avatar details ② 登记，Android 按同一 UTF-8 FNV-1a 32 位与 hashInput 字符串实现；本变更不改 Android/roadmap，归档核对。
   why:
     - 里程碑 electron-office-avatar 计划变更 electron-office-idle-stroll 要求落实 scene-spec 的 states-idle（idle-occasionally-stroll）：现状 scene.ts 到达目标格后不再移动，踱步从未实现，空闲小人永远坐着。
     - 按 intake stroll-rule 已拍板结论（40 tick 段、botId+段序号 FNV-1a 哈希、1–3 步、只在所在建筑/广场工位周边、不上道路、不占座位、非空闲下一 tick 回工位）把规则写成唯一确定的场景规格参数并由参考实现产出、重冻 golden；Android 对齐归后续里程碑。
 scope:
   in:
-    - 场景规格：scene-spec.json states 分区新增 states-idle-stroll 规则与 states-idle 引用；scripts/pixel-scene.mts 校验新增规则的必填参数与取值类型。
-    - 参考实现：src/main/scene/idle-stroll.ts（规则读取、允许格与单步判断纯函数）与 scene.ts 集成；不改 states-priority、家判定、委托/串门触发、寻路/冲突规则参数与 Agent 行为；不改场景 bot 字段形状（13 项）。
-    - golden 与夹具：重冻受影响 expected 快照，新增 rule-idle-stroll 夹具与 expected/idle-stroll.json，登记 fixtures-manifest；golden.test.ts/states.test.ts/walk.test.ts 与新增 idle-stroll.test.ts 覆盖规则算法、边界、占用、回位与敏感性。
-    - e2e 与回归：若空闲踱步影响既有 e2e（如 pixel-town-scene-spec、pixel-town-map、pixel-scene-hit-targets、pixel-scene-furniture），只加行不删断言并逐处写【适配理由】；完整回归通过，android/core 仅豁免两份既有旧测试（PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()、PixelSceneTest.astarMatchesFrozenShortestPathGolden()）。
-    - 文档：docs/pixel-office-design.md §5.4/§5.5 与修订 19。
+    - 场景规格：scene-spec.json states 新增 states-idle-stroll 与 states-idle 引用；scripts/pixel-scene.mts 校验新规则必填参数与取值类型。
+    - 参考实现与时钟：src/main/scene/idle-stroll.ts 与 scene.ts 集成（三遍结算、家具格/座位/访客位/道路/广场半径排除、同 tick 重建不动、非空闲回位、Agent 不踱步、13 字段不变）；src/renderer/pixel/animation-clock.ts 的 needsSceneTick 在存在空闲 Bot 时返回 true（全员空闲持续推进），animation-clock.test.ts 更新。
+    - golden 与夹具：重冻受影响 expected 快照，新增 rule-idle-stroll 夹具与 expected/idle-stroll.json，登记 fixtures-manifest；golden/states/walk/idle-stroll/animation-clock 测试覆盖规则、边界、占用、回位、敏感性。
+    - e2e 与回归：若空闲踱步影响既有 e2e（pixel-town-scene-spec、pixel-town-map、pixel-scene-hit-targets、pixel-scene-furniture、pixel-fullscreen-scene、pixel-inworld-info、pixel-speech-bubbles、pixel-office）只加行不删断言并逐处写【适配理由】；完整回归通过，android/core 仅豁免两份既有旧测试。
+    - 文档：docs/pixel-office-design.md §5.4/§5.5/§8 与修订 19。
   out:
-    - 不改状态判定与七态优先级（states-priority）、家判定、委托/工作房间/成员变化触发、寻路参数、冲突错位规则参数、布局与道路；不改 Agent 行为与外观；不改渲染层新功能（不新增可聚焦元素/界面文案/热区/镜头/对话框/信息面板）；不改 Android/、src/preload/pixel.ts、assets/pixel、tokens、package-lock、tools、workflows；不做玩家化身、村民互动、公告栏、日历、环境生物等后续变更；不新增 DS-Bot 端点或写调用；不读墙钟与随机数。
     - 不改变 states-scene-bot-shape 的 13 个字段（踱步不新增场景记录字段；位置只经 cell/facing/moving 表现）。
+    - 不改状态判定与七态优先级（states-priority）、家判定、委托/工作房间/成员变化触发、寻路参数、冲突错位规则参数、布局与道路；不改 Agent 行为与外观；不改渲染层新功能（不新增可聚焦元素/界面文案/热区/镜头/对话框/信息面板），仅允许 animation-clock.ts 与 animation-clock.test.ts 两文件；不改 Android/、src/preload/pixel.ts、assets/pixel、tokens、package-lock、tools、workflows；不做玩家化身、村民互动、公告栏、日历、环境生物等后续变更；不新增 DS-Bot 端点或写调用；不读墙钟与随机数。
 unchanged_behavior:
-  - 非空闲状态与委派/群成员变化时的走动、到达停止、同格等待与错位、跨街区路径与占用表行为不变；Agent 不走动、不踱步；首帧直接落位不走动；场景是 state/live/previousScene/tick 的纯函数，确定性不变。
+  - 非空闲状态与委派/群成员变化时的走动、到达停止、同格等待与错位、跨街区路径与占用表行为不变；Agent 不走动、不踱步；首帧直接落位不走动；场景是 state/live/previousScene/tick 的纯函数，确定性不变；同 tick 重复重建场景不产生额外位移。
   - 既有 UI 场景外观、热区、镜头、信息面板、气泡、无新增文案与可聚焦元素；English 模式无未本地化中文；android/ 与 src/preload/pixel.ts 零改动；main/tag 不动、不发版。
 roadmap:
   milestone: electron-office-avatar
