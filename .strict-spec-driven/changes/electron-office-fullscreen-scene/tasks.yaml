@@ -76,7 +76,7 @@ sections:
       text: |-
         铁匠实现评审 B1 返工 + 文档口径对齐（electron-office-fullscreen-scene）。
         ① DialogAvatar 头像重复请求与竞态修复（B1）：当前 useMemo/useEffect 依赖 avatarRaw 对象引用，团队数据每次 IPC 推送都是新对象，导致同值头像清空重取并闪回像素头、坏图状态重置。改为按头像值派生稳定 key（kind + image/ref 字符串，例如 `bot:<id>|image:<dataURL>` 或 `bot:<id>|ref:<imageRef>`）作为 memo/effect 依赖：同值新对象重渲染不重取头像、不隐藏 img、不重置失败状态；切换 target 时取消/忽略迟到应答（按 targetId + key 校验，Alice 迟到应答不得覆盖 Bob）；保留 imageRef 经 avatar 端点取值与 data:image/onError 回退。
-        ② 补单测（可加在 PixelShell.test.tsx 或专门测试，需含字面「同值头像」）：同值新对象重渲染 avatar 端点只调用 1 次、图片一直显示（可延迟响应期间检查 img 仍在）；先切 Bob 再让 Alice 的迟到应答返回不覆盖 Bob；坏图失败状态在同值新对象重渲染时不被重置。
+        ② 补单测到 `src/renderer/pixel/PixelShell.test.tsx`（门命令直接 grep 该文件，用例标题/代码须含字面「同值头像」与「迟到」）：同值新对象重渲染 avatar 端点只调用 1 次、图片一直显示（可延迟响应期间检查 img 仍在）；先切 Bob 再让 Alice 的迟到应答返回不覆盖 Bob；坏图失败状态在同值新对象重渲染时不被重置。
         ③ docs/pixel-office-design.md 两处（约 L272/L350）把审批浮层显示条件改为「存在待处理审批/提问卡时（沿用既有全团队待处理模型）」，与 delta room-layout overlays-keep-scene 及实现一致。
         ④ 非阻塞顺手项：收起后右侧全高窄列 `.pixel-chat-dialog` 容器设 `pointer-events:none`、其可见子元素（把手/对话框/审批浮层）设回 `pointer-events:auto`，避免挡住画布点击（确保现有 e2e 不回归）；去掉 `.pixel-chat-dialog__tabs` 重复的 flex-wrap；管理面板「进入聊天」入口（PixelShell 对应 open-chat 调用）也走 openChatTarget 强制展开并清该目标收起记忆（与主动打开一致，无需新增规格场景，delta 已有「等」）。
         ⑤ 只改 src/renderer/pixel/** 与 docs/pixel-office-design.md（在本变更白名单内）；不改场景/资产/android/preload/主进程/规格 YAML。跑门：build + e2e/pixel-fullscreen-scene.spec.ts + e2e/pixel-chat-rich.spec.ts + vitest PixelShell/chat-dialog/camera/pixel-hud-tokens + typecheck + i18n 扫描；随后我在最终 HEAD 重跑完整回归。
