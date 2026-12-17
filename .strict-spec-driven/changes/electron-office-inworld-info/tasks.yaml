@@ -21,7 +21,7 @@ sections:
       text: |-
         同步文档与处置表：`docs/pixel-office-design.md` §5.3 增补建筑内部场景内只读信息面板（白板任务卡、便签墙待办、目标条阶段进度、显示器工具名；图形进位图缓冲、文字 DOM 叠层、只读不拦截、缺失字段降级、状态形状+文字、a11y/I18n、文本隐私、小镇全景不显示进度），§5.2 家具段更新解除「纯装饰层…不新增可点元素与界面文案」冲突并指向 §5.3 的 pixel-office-inworld-info；修订记录追加 `| 修订 18 | 2026-12-17 | 变更 electron-office-inworld-info：…`。`docs/pixel-office-must-disposition.md`「pixel-office 新增需求登记」新增 `pixel-office-inworld-info` 行（标题、承接变更 electron-office-inworld-info、说明四类对象/只读/全景不显示/Android 缺口由 android-pixel-parity 的 android-pixel-building 对齐），同步 `pixel-office-scene-furniture` 行去掉「纯装饰层，不承载信息、不新增可点元素与文案」冲突表述并指向 pixel-office-inworld-info。不改其它既有行与历史记录。
         门命令：实跑证据（基点 4ae9888）：本命令改前退出 1、零输出（缺文件/标记）；命令 629 字节、sha16 5fc75fcfd4ed912d、零分号、bash -n 0。改后输出 T4_INWORLD_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-inworld-info && grep -qF 'pixel-office-inworld-info' docs/pixel-office-design.md && grep -qF '修订 18' docs/pixel-office-design.md && grep -qE '^\| 修订 18 \| 2026-12-17 \|.*electron-office-inworld-info' docs/pixel-office-design.md && grep -qF '| `pixel-office-inworld-info` |' docs/pixel-office-must-disposition.md && test "$(grep -cF '纯装饰层，不承载信息、不新增可点元素与文案' docs/pixel-office-must-disposition.md)" = 0 && test "$(grep -cF '不新增可点元素与界面文案' docs/pixel-office-design.md)" = 0 && echo T4_INWORLD_DOCS_OK
   Testing:
     inworld-e2e-and-adaptation:
