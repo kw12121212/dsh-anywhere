@@ -737,9 +737,9 @@ test.describe('像素办公室主窗口入口', () => {
 
   // 【适配理由：楼层视图取消——「楼层整层居中」改为「小镇全景整镇居中」；全景取景在小镇上方多留一行给「!」，
   //   整镇取景 =（布局行数 + 1）× 16 源像素，画面内容（地面）的中心因此比视口中心低半行（8 源像素 × 倍数）。
-  //   垂直方向按规格 pixel-office-camera（floor-centered）分两种情况断言：取景放得下视口 → 严格不裁切且只低半行；
-  //   放不下（内容大于视口，规格允许在小镇边界内滚动）→ 默认取景仍居中（上下被裁掉的量相等）。缩放倍数的比较方式不变】
-  test('镜头 ① 小镇全景居中与房间推近：1280×720 与 2560×1440 下房间内部占满主区域的受限轴并推近，小镇全景整镇水平居中、垂直居中于顶部保留一行之下，放得下时不裁切且内容只低半行', async () => {
+  //   垂直方向两档统一断言「可见取景完整包含顶部保留行与整张小镇」：由热区反推每源像素边长，按已知布局宽高核对地面包围盒，
+  //   再核对保留行完整在画面内、取景上下居中与只低半行。缩放倍数的比较方式不变】
+  test('镜头 ① 小镇全景居中与房间推近：1280×720 与 2560×1440 下房间内部占满主区域的受限轴并推近，小镇全景整镇水平居中、取景完整包含顶部保留行与整张小镇、内容只低半行', async () => {
     const page = await shellOnline(CAMERA_TEAM)
     for (const size of CAMERA_SIZES) {
       await resizeWindow(page, size)
@@ -768,25 +768,18 @@ test.describe('像素办公室主窗口入口', () => {
       expect(roomPx, `${size.tag} 房间内部每源像素边长应大于小镇全景（推近）`).toBeGreaterThan(floorPx)
       // 整镇水平居中：X 轴包围盒中心偏差不超过 2 物理像素
       expect(Math.abs((floor.minX + floor.maxX) / 2 - floor.width / 2), `${size.tag} 小镇全景水平居中`).toBeLessThanOrEqual(2)
-      // 垂直：整镇取景（含顶部留给「!」的一行）=（行数 + 1）× 16 源像素 × 倍数。两档窗口实跑：
-      //   1280×720 全景画布 1248×283、取景 288 → 放不下（上下各裁 2.5 源像素；内容大于视口，可在小镇边界内滚动）；
-      //   2560×1440 全景画布 2528×975、取景 864 → 放得下（minY=103 / maxY=918，上下余量 103 / 56 物理像素）。
+      // 垂直：整镇取景（含顶部留给「!」的一行）=（行数 + 1）× 16 源像素 × 倍数。两档窗口统一断言「可见取景完整包含顶部保留行与整张小镇」：
+      //   地面包围盒的高、宽恰等于布局的 17 行 × 16、29 列 × 16 源像素（任何一边被裁都会变小）；首个非背景行不高于保留行的下沿
+      //   （minY ≥ 16 × 倍数：顶部那一行完整在画面内）；取景上下居中（留白均分，±1 物理像素）；内容中心比视口中心低半行
+      //   （顶部留给「!」的一行 = 16 源像素，居中后上下各差 8 源像素）。不用「贴边即绿」的 maxY < height - 1，
+      //   也不用对扫描下标恒真的 minY ≥ 0。实跑：1280×720 全景画布 1248×315、倍数 1、取景 288；2560×1440 全景画布 2528×1030、倍数 3、取景 864。
       const framingH = (CAMERA_TOWN.rows + 1) * 16 * floorPx
-      expect(floor.bboxW, `${size.tag} 小镇全景宽度不被裁切`).toBe(CAMERA_TOWN.columns * 16 * floorPx)
-      // 居中：首个非背景行 = 顶部保留行（16 源像素 × 倍数）+ 上下留白的一半（留白为负即上下各裁同样多）
-      expect(Math.abs(floor.minY - (16 * floorPx + (floor.height - framingH) / 2)), `${size.tag} 小镇全景垂直居中于顶部保留一行之下`).toBeLessThanOrEqual(1)
-      if (framingH + 2 <= floor.height) {
-        // 放得下：画面内容（地面）不裁切——非背景像素不贴画布上下边（minY > 0、maxY < height - 1；原先的「minY ≥ 0」「maxY < height」
-        //   对扫描出的下标恒真，已去掉），高度完整，且内容中心比视口中心低半行（顶部留给「!」的一行，居中后上下各差 8 源像素）
-        expect(floor.minY, `${size.tag} 小镇全景上方不裁切`).toBeGreaterThan(0)
-        expect(floor.maxY, `${size.tag} 小镇全景下方不裁切`).toBeLessThan(floor.height - 1)
-        expect(floor.bboxH, `${size.tag} 小镇全景高度完整`).toBe(CAMERA_TOWN.rows * 16 * floorPx)
-        expect(Math.abs((floor.minY + floor.maxY) / 2 - (floor.height / 2 + 8 * floorPx)), `${size.tag} 小镇全景内容只低半行`).toBeLessThanOrEqual(2)
-      } else {
-        // 放不下（内容大于视口，规格允许在小镇边界内滚动）：地面一直铺到画布底边，顶部留给「!」的那一行仍露出一半以上
-        expect(floor.maxY, `${size.tag} 小镇全景铺到画布底边`).toBe(floor.height - 1)
-        expect(floor.minY, `${size.tag} 顶部保留行露出一半以上`).toBeGreaterThan(8 * floorPx)
-      }
+      expect(floorPx, `${size.tag} 小镇全景倍数是整数`).toBe(Math.round(floorPx))
+      expect(floor.bboxW, `${size.tag} 小镇全景整张宽度在画面内`).toBe(CAMERA_TOWN.columns * 16 * floorPx)
+      expect(floor.bboxH, `${size.tag} 小镇全景整张高度在画面内（上下不裁切）`).toBe(CAMERA_TOWN.rows * 16 * floorPx)
+      expect(floor.minY, `${size.tag} 顶部保留行完整在画面内`).toBeGreaterThanOrEqual(16 * floorPx)
+      expect(Math.abs(floor.minY - (16 * floorPx + (floor.height - framingH) / 2)), `${size.tag} 小镇全景取景上下居中`).toBeLessThanOrEqual(1)
+      expect(Math.abs((floor.minY + floor.maxY) / 2 - (floor.height / 2 + 8 * floorPx)), `${size.tag} 小镇全景内容只低半行`).toBeLessThanOrEqual(2)
     }
   })
 

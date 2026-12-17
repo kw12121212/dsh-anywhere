@@ -241,6 +241,14 @@ const isBackground = (p: { r: number; g: number; b: number; a: number } | null):
   p === null || (p.a === 255 && Math.abs(p.r - BACKGROUND.r) + Math.abs(p.g - BACKGROUND.g) + Math.abs(p.b - BACKGROUND.b) <= 12)
 const sameColour = (a: { r: number; g: number; b: number } | null, b: { r: number; g: number; b: number } | null): boolean => a === null ? b === null : b !== null && a.r === b.r && a.g === b.g && a.b === b.b
 
+/** 场景画布的 CSS 尺寸（客户端宽高）。 */
+function canvasSize(page: Page): Promise<number[]> {
+  return page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    return [canvas.clientWidth, canvas.clientHeight]
+  })
+}
+
 /** 场景画布位图的指纹（逐字节散列）。 */
 function canvasDigest(page: Page): Promise<string> {
   return page.evaluate(() => {
@@ -423,8 +431,7 @@ test.describe('小镇全景（pixel-town-map）', () => {
     const page = await shellOnline(TOWN_TEAM)
     const select = page.getByTestId('block-jump')
     let town: CssRect | null = null
-    let renameSeq = 0
-    // 正常动效，两档窗口各跳一次：过渡约 250 毫秒，从原取景起步、到达街区取景后不再变，之后再推数据更新镜头也不动
+    // 正常动效，两档窗口各跳一次：过渡约 250 毫秒，从原取景起步、到达街区取景后不再变；之后有人开始工作（徽标出现）镜头不动、画布尺寸不变
     for (const size of TRANSITION_SIZES) {
       await resizeWindow(page, size)
       await page.waitForTimeout(500) // 窗口变化后的重新取景落定
@@ -454,19 +461,20 @@ test.describe('小镇全景（pixel-town-map）', () => {
       const settled = keys.indexOf(finalKey)
       expect(jump[settled]?.t ?? 0, `${size.tag} 过渡约 250 毫秒：450 毫秒内到达目标取景`).toBeLessThan(450)
       for (const s of jump.slice(settled)) expect(s.rect, `${size.tag} 到达街区取景后 t=${s.t} 镜头不再变`).toEqual(finalRect)
-      // 数据更新不重播过渡：镜头稳定后推一次数据更新，从推数据那一刻起采样，镜头矩形一动不动。
-      // 更新用「客服组改名」：同高的一行文字、列表高度与画布尺寸都不变，新名字到了页面就是到货信号。
-      //（「有人工作」徽标会让列表长高、画布变矮，那触发的是视口重适配而不是过渡，不混进这条断言。）
+      // 数据更新不重播过渡、也不改画布高度：镜头稳定后让一个 Bot 开始工作（列表多一枚「有人工作」徽标），从推数据那一刻起采样，
+      // 镜头矩形一动不动；徽标前后画布的 CSS 尺寸相同（列表区高度只由窗口决定、不随徽标增减变化——
+      // 否则 ResizeObserver 的空闲重适配会改倍数）。每档窗口各亮一枚新徽标（1280×720 小甲、2560×1440 再加小乙），到货以徽标数为准。
       const stable = (await hitRect(page, 'room-1')) as CssRect
-      renameSeq += 1
-      const renamed = `客服改${renameSeq}组`
+      const canvasBefore = await canvasSize(page)
+      const firstSize = size === TRANSITION_SIZES[0]
       const update = sampleRect(page, 'room-1', 'room', 25, 1000)
-      fake.setTeam({ ...TOWN_TEAM, rooms: TOWN_TEAM.rooms.map((room) => (room.id === 'room-2' ? { ...room, name: renamed } : room)) })
-      await expect(page.locator('[data-testid="room-cell"]', { hasText: renamed })).toBeVisible()
+      fake.setLive(work({ bots: firstSize ? { 'bot-a': {} } : { 'bot-a': {}, 'bot-b': {} } }))
+      await expect(page.locator('.pixel-overview__work')).toHaveCount(firstSize ? 1 : 2)
       const arrivedAt = Date.now()
       const samples = await update
-      expect(arrivedAt, `${size.tag} 新名字在采样窗口结束前至少 300 毫秒到达`).toBeLessThan(Date.now() - 300)
+      expect(arrivedAt, `${size.tag} 徽标在采样窗口结束前至少 300 毫秒到达`).toBeLessThan(Date.now() - 300)
       for (const s of samples) expect(s.rect, `${size.tag} 数据更新后 t=${s.t} 镜头不动`).toEqual(stable)
+      expect(await canvasSize(page), `${size.tag} 徽标出现后画布尺寸不变`).toEqual(canvasBefore)
       await select.selectOption('') // 回整镇，下一档（及下面的减少动态效果）从整镇取景起测
       await page.waitForTimeout(500)
     }
