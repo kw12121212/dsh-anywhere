@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-daylight
+open: []
+resolved:
+  - id: requirement-problem
+    question: 昼夜与四季变更要解决什么现状问题、达到什么结果？
+    context: 明确现有小镇全景未读时钟/季节，需补令牌、渲染与外壳接线。
+    answer: roadmap 计划变更 electron-office-daylight details 原文：约束 scene-palette-theme-independent 规定场景色值只取 testdata/design/tokens.json 的 pixel 段且不随主题切换；本变更把昼夜与四季定义为不随明暗主题与团队主题变化的第三类来源，即本机时钟：昼夜只按小时分三档（白天、傍晚、夜晚），灯光以叠加层画在瓦片层之上、小人层之下，只影响窗户、路灯与天空色调；四季按本机日期的月份分档（范围按里程碑 intake daylight-scope 的拍板结论），切换 pixel-town-tileset 预留的草地、树叶与地面变体位；不做雨雪飘落等动态天气；时段与季节在渲染层按页面可见时的动画时钟每分钟最多重算一次，不进场景逻辑与 golden；新增色值进 tokens.pixel 并同步镜像常量，用量按 intake palette-cap；系统开启减少动态效果时直接切档不播过渡。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 锁定令牌/镜像、渲染、时钟、测试与截图验收。
+    answer: roadmap 计划变更 details 原文：春、夏、秋、冬四套变体瓦片（冬季为静态积雪）经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验（注：pixel-town-tileset 已提前入库四季草地/树变体，本变更直接引用并校验，不重复新增资产）；新增色值进 tokens.pixel 并同步 android/core DesignTokens.kt 镜像常量；规格落点 pixel-office-palette-fixed 的 MODIFIED delta，处置表登记。验收：单测注入时钟断言三档与四季取色都来自 tokens、场景输出不受时钟影响；三档乘四季的截图；无障碍与中英双语验收（a11y-i18n-accepted-per-change）：灯光与季节只是氛围，不承载任何状态信息，状态图标与 HUD 可辨性不随档位变化；不新增界面文案。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界？
+    context: 依赖 pixel-town-map/tileset 已归档，本变更在渲染层按本机时钟触发。
+    answer: roadmap 计划变更 depends_on：pixel-town-map、pixel-town-tileset（均已归档 complete）。时段与季节在渲染层按页面可见时的动画时钟每分钟最多重算一次，不进场景逻辑与 golden（model-scene-purity 不读墙钟）；只影响小镇全景户外渲染，不改建筑内部配色、场景逻辑、导航、聊天与待处理能力；后续像素农场、成长、Android 对等另立变更。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定不做动态天气、不调暗人物、不改场景逻辑与资产。
+    answer: roadmap 计划变更与里程碑 daylight-scope 拍板：不做雨雪飘落等动态天气，不调暗小人与状态图标；不改场景逻辑、golden、寻路、家判定、状态优先级；不改既有 50 片瓦片/图集/prototype；不改主题与强调色跟随的 HUD/面板（像素场景仍不随明暗主题切换）；不改聊天/审批/热区/导航；不新增界面文案与 DS-Bot 端点。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一三档时段/四季月份、灯光范围、减少动态效果与时钟口径。
+    answer: roadmap 计划变更与里程碑 intake daylight-scope：昼夜三档只按本机小时（白天/傍晚/夜晚；具体小时边界由方案定并在设计文档写明），灯光以叠加层画在瓦片层之上、小人层之下，只影响窗户、路灯与天空色调，不调暗小人与状态图标；四季按本机日期月份（3–5 春、6–8 夏、9–11 秋、12–2 冬）切换草地、树叶与地面瓦片变体，冬季静态积雪；色值只取 tokens.pixel，daylight 新色在 32 色上限内（25→28）；时段与季节不进场景逻辑与 golden；减少动态效果或 quiet 时直接切档不播过渡；无新增文案。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

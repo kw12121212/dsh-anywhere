@@ -1,0 +1,74 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: electron-office-daylight
+sections:
+  Implementation:
+    daylight-tokens-and-mirror:
+      text: |-
+        昼夜与四季的令牌与双端镜像（design 决策 daylight-tokens-and-mirror）。
+        ① testdata/design/tokens.json 的 pixel.scene 新增 daylight 对象：dusk=#4a4e73、night=#141833、lamp=#f2c66d（三个互不重复、与既有 25 色不重复的小写 #rrggbb；场景色板去重 25→28，≤32）。不改 palette.json/tiles.json/assets/pixel/generated。
+        ② scripts/pixel-tokens.mts：新增 DAYLIGHT_KEYS=['dusk','night','lamp']，SCENE_KEYS 含 'daylight'，validatePixelTokens 对 pixel.scene.daylight 逐项 requireShades（缺失/多余键/非小写报错），保留 32 色上限与源码色值扫描；scripts/pixel-tokens.test.mts 同步：场景色去重 28、daylight 缺键/多键/非小写/超上限违例断言，既有断言不删弱。
+        ③ src/main/scene/tokens.ts 解析 pixel.scene.daylight 三色（scene 目录仅此一个文件改动），src/main/scene/tokens.test.ts 动态断言覆盖（若需补显式 daylight 断言可加在现有测试内）。
+        ④ android/core 的 DesignTokens.kt 的 PixelTokens 新增 DAYLIGHT_DUSK / DAYLIGHT_NIGHT / DAYLIGHT_LAMP 常量；DesignTokensTest.kt 逐项断言与 tokens.json 相等、键恰三个、场景色板去重为 28；仅改这两个 android 文件。
+        ⑤ 跑 node scripts/pixel-tokens.mts、scripts/pixel-tokens.test.mts 与 src/main/scene/tokens.test.ts、android/gradlew -p android/core test --tests work.keepwriting.core.DesignTokensTest 全过。
+        实跑证据（基点 3eaa250）：本命令改前退出 1、零输出（tokens.json 缺 daylight）；命令 978 字节、sha16 b45ac24a2bc137d4、零分号、bash -n 0。改后输出 T1_DAYLIGHT_TOKENS_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-daylight && mkdir -p /tmp/dnr-day && grep -qF '"daylight"' testdata/design/tokens.json && grep -qF 'DAYLIGHT_KEYS' scripts/pixel-tokens.mts && grep -qF 'daylight' src/main/scene/tokens.ts && grep -qF 'DAYLIGHT_DUSK' android/core/src/main/kotlin/work/keepwriting/core/DesignTokens.kt && grep -qF 'DAYLIGHT_DUSK' android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest.kt && node scripts/pixel-tokens.mts > /tmp/dnr-day/t1-tokens.log 2>&1 && npx vitest run scripts/pixel-tokens.test.mts src/main/scene/tokens.test.ts > /tmp/dnr-day/t1-vitest.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-day/t1-vitest.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-day/t1-vitest.log)" = 0 && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests work.keepwriting.core.DesignTokensTest) > /tmp/dnr-day/t1-android.log 2>&1 && echo T1_DAYLIGHT_TOKENS_OK
+    daylight-logic-and-town-rendering:
+      text: |-
+        昼夜与四季的纯逻辑与小镇全景渲染（design 决策 daylight-clock-and-buckets、daylight-rendering）。
+        ① 新增 src/renderer/pixel/daylight.ts（纯逻辑，不依赖 DOM/Canvas/Electron，不直接调用 Date）：导出 DayPhase='day'|'dusk'|'night'、Season='spring'|'summer'|'autumn'|'winter'；phaseAtHour(hour)（本机小时 0–23：6–17 day、18–20 dusk、21–5 night，越界按模 24 归一）；seasonAtMonth(month)（1–12：3–5 spring、6–8 summer、9–11 autumn、12–2 winter）；seasonGroundTile(season, hash)（按季节选 town-grass-spring/summer/autumn/winter；春/夏 hash 0/1 可用既有 town-grass-weeds-a/b，秋/冬全部用季节草地）；seasonTreeTile(season)=town-tree-b-<season>；daylightOverlay(phase, daylightColors) 返回 day null、dusk/night 的 token 颜色与固定透明度（dusk 约 0.28、night 约 0.52）；lampGlow(phase, lampColor) 返回 dusk/night 灯光色/透明度（day null）；确定性树的格位函数（非可走/非建筑/非道路/非广场草地格且 hash (x*13+y*29)%17===0）与确定性路灯格位函数（沿主路与街道行两侧草地每 6 列取第一块非建筑/非道路/非广场格，day 也画灯柱，dusk/night 画光晕）。
+        ② src/renderer/pixel/draw-town.ts：DrawTownInput 增加可选 daylight?: { phase: DayPhase; season: Season }（缺省 day+spring 保持既有调用兼容）；地面草地按 seasonGroundTile；在草地格画季节装饰树 town-tree-b-<season> 与 town-lamp 灯柱（只作装饰，不改布局/可走/热区/寻路）；在瓦片层、建筑、路灯与广场家具画完后、所有小人与 Agent/状态图标之前，按 daylightOverlay 整缓冲叠加 dusk/night 色调（固定透明度）；叠加层之后按 workingRoomIds 重绘亮窗（town-window-lit 或 daylight.lamp 亮色）并在 dusk/night 画路灯暖色光晕（daylight.lamp）；小人与 Agent、状态图标画在叠加层之后、颜色不因叠加层变暗；建筑内部 drawFloor 不变、不传 daylight；不画动态天气、进度、气泡、新文案、新热区。draw-town.test.ts 用字面 `daylight-lamp` 标记路灯亮色断言，并覆盖：注入 12 组合（3 档×4 季）的草地/树/叠加层像素来自 tokens 且互异、冬季用 town-grass-winter、day 无叠加、dusk/night 叠加层在小人之前（小人/状态图标像素不变）、场景逻辑输出与既有 golden 不读时钟；daylight.test.ts 覆盖小时/月份穷举与边界 6/18/21/0–5 与 3/6/9/12、越界、地面/树/灯位次确定性。
+        ③ 不改 scene-core 逻辑、不改既有 draw-floor 行为；除 daylight.ts/daylight.test.ts/draw-town.ts/draw-town.test.ts 外不改其它生产代码（PixelShell 接线在下一任务）；跑 npm run typecheck 与 pixel-i18n-scan 通过。
+        实跑证据（基点 3eaa250）：本命令改前退出 1、零输出（缺 daylight.ts 文件）；命令 1117 字节、sha16 a3f5dc9ea053528e、零分号、bash -n 0。改后输出 T2_DAYLIGHT_RENDERER_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-daylight && mkdir -p /tmp/dnr-day && test -f src/renderer/pixel/daylight.ts && test -f src/renderer/pixel/daylight.test.ts && grep -qF 'export function phaseAtHour' src/renderer/pixel/daylight.ts && grep -qF 'export function seasonAtMonth' src/renderer/pixel/daylight.ts && grep -qF 'seasonGroundTile' src/renderer/pixel/daylight.ts && grep -qF 'seasonTreeTile' src/renderer/pixel/daylight.ts && grep -qF 'daylightOverlay' src/renderer/pixel/daylight.ts && grep -qF 'daylight' src/renderer/pixel/draw-town.ts && grep -qF 'town-grass-winter' src/renderer/pixel/draw-town.test.ts && grep -qF 'daylight-lamp' src/renderer/pixel/draw-town.test.ts && npx vitest run src/renderer/pixel/daylight.test.ts src/renderer/pixel/draw-town.test.ts > /tmp/dnr-day/t2-vitest.log 2>&1 && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-day/t2-vitest.log && test "$(grep -cE '^ +Tests .*failed' /tmp/dnr-day/t2-vitest.log)" = 0 && npm run typecheck > /tmp/dnr-day/t2-tsc.log 2>&1 && node scripts/pixel-i18n-scan.mts > /tmp/dnr-day/t2-i18n.log 2>&1 && echo T2_DAYLIGHT_RENDERER_OK
+  Testing:
+    daylight-shell-clock-and-e2e:
+      text: |-
+        外壳时钟接线与三档×四季 e2e（design 决策 daylight-clock-and-buckets、e2e-daylight-determinism）。
+        ① src/renderer/pixel/PixelShell.tsx：新增可注入时钟的 daylight 状态（默认 now=Date.now）；在页面可见的动画时钟拍（或定时器）中读取当前时间并折算 hour/month，用 floor(now/60000) 做「同一分钟最多重算一次」节流；phase/season 变化时更新 state 并请求重绘；页面隐藏时不读时钟、不重绘，恢复可见按当前时间刷新；系统开启减少动态效果或团队 motion 为 quiet 时切档即时生效、不播任何过渡/crossfade；overview 的 drawTown 传入 { phase, season } 与 tokens 的 daylight 颜色；room 的 drawFloor 不传（建筑内部保持固定配色）；不新增文案/热区/按钮/设置，PixelShell.test.tsx 补时钟节流/分类测试（可注入 now 或等价纯函数）。
+        ② 新增 e2e/pixel-daylight-clock.ts：导出 freezePixelDaylightClock(page, epochMs) 或等价页面时钟注入 helper，用 page.evaluate 覆写页面 Date.now（或等价方式）到给定本地时间戳并返回；所有依赖画布像素/截图的既有像素 e2e（至少 pixel-office、pixel-scene-furniture、pixel-scene-hit-targets、pixel-speech-bubbles、pixel-sound-engine、pixel-town-map、pixel-town-scene-spec、pixel-chat-ops、pixel-manage-* 等实际会读渲染像素/受夜晚叠加影响的 pixel-*.spec.ts）在创建页面后、断言前调用固定白天春季时刻（如本地 2026-06-15T12:00:00 的 epoch），确保任何真实时刻运行结果一致；不改断言意图。
+        ③ 新增 e2e/pixel-daylight.spec.ts：用同一时钟注入分别设置 12 个固定时刻（白天/傍晚/夜晚 × 春 4 月/夏 7 月/秋 10 月/冬 1 月，取本地正午/19 点/23 点等），等待重绘后断言小镇画布指纹两两不同、day/dusk/night 区分可见、状态图标与亮窗可辨（可对画布核心区域取样）、冻结画布无过渡；把 12 张 town-canvas 截图存 /tmp/dnr-day/phase-season-<phase>-<season>.png（不写仓库），并用字面 phase-season 标记用例。
+        ④ 门跑 build + e2e/pixel-daylight.spec.ts + pixel-town-map + pixel-town-scene-spec + pixel-scene-furniture + pixel-office 全过（其余 pixel e2e 由 t5 全量回归覆盖）；不改白名单外文件。
+        实跑证据（基点 3eaa250）：本命令改前退出 1、零输出（缺 pixel-daylight.spec.ts）；命令 894 字节、sha16 5b41ea5de16014ed、零分号、bash -n 0。改后输出 T3_DAYLIGHT_E2E_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-daylight && mkdir -p /tmp/dnr-day && test -f e2e/pixel-daylight.spec.ts && test -f e2e/pixel-daylight-clock.ts && grep -qF 'daylight' src/renderer/pixel/PixelShell.tsx && grep -qF 'freezePixelDaylightClock' e2e/pixel-daylight.spec.ts && grep -qF 'phase-season' e2e/pixel-daylight.spec.ts && grep -qF 'freezePixelDaylightClock' e2e/pixel-town-map.spec.ts && grep -qF 'freezePixelDaylightClock' e2e/pixel-town-scene-spec.spec.ts && npm run build > /tmp/dnr-day/t3-build.log 2>&1 && xvfb-run -a npx playwright test e2e/pixel-daylight.spec.ts e2e/pixel-town-map.spec.ts e2e/pixel-town-scene-spec.spec.ts e2e/pixel-scene-furniture.spec.ts e2e/pixel-office.spec.ts > /tmp/dnr-day/t3-e2e.log 2>&1 && grep -qE '[0-9]+ passed' /tmp/dnr-day/t3-e2e.log && test "$(grep -cE '[0-9]+ failed' /tmp/dnr-day/t3-e2e.log)" = 0 && echo T3_DAYLIGHT_E2E_OK
+  Verification:
+    daylight-docs-and-disposition:
+      text: |-
+        设计文档、处置表与规格同步（design 决策 daylight-tests-and-specs、daylight-scope-and-delta）。
+        ① docs/pixel-office-design.md：新增 §7.5「昼夜与四季」小节（时段 6–17 白天/18–20 傍晚/21–5 夜晚、四季月份 3–5/6–8/9–11/12–2、daylight{dusk,night,lamp} 三色与 25→28 色、固定透明度叠加层在瓦片与建筑之后/小人之前、亮窗与路灯叠加后重绘、季节草地与 town-tree-b-* 变体、确定性装饰树与路灯、建筑内部不配色变化、时钟在渲染层按动画时钟每分钟最多重算一次且不进场景/golden、减少动态效果直接切档）；在 §5.2 与 §8 补相应口径；文末修订记录追加「| 修订 16 | 2026-12-17 | 变更 electron-office-daylight：... |」（当前最新为修订 15，顺接 16；含字面「修订 16」与「electron-office-daylight」），既有 §17 与其它章节不改。
+        ② docs/pixel-office-must-disposition.md：同步提及像素场景色板固定/不随明暗的既有行说明，写明场景配色仍不随主题、团队偏好与明暗变化，但按本机时钟使用 tokens.pixel 的 daylight 灯光叠加层与四季瓦片变体（MODIFIED delta pixel-office-palette-fixed）；不新增虚构需求 id、不改处置结论。
+        ③ 不改任何规格文件与代码。
+        实跑证据（基点 3eaa250）：本命令改前退出 1、零输出（缺「昼夜与四季」「修订 16」等标记）；命令 417 字节、sha16 9a6b88c2c494196f、零分号、bash -n 0。改后输出 T4_DAYLIGHT_DOCS_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-daylight && grep -qF '昼夜与四季' docs/pixel-office-design.md && grep -qF 'daylight' docs/pixel-office-design.md && grep -qF '修订 16' docs/pixel-office-design.md && grep -qE '^\| 修订 16 \| 2026-12-17 \|.*electron-office-daylight' docs/pixel-office-design.md && grep -qF 'daylight' docs/pixel-office-must-disposition.md && echo T4_DAYLIGHT_DOCS_OK
+    final-regression-and-gates:
+      text: |-
+        在最终 HEAD 上原样跑 config.yaml 登记的完整回归命令（497 字节，sha16 d5ed5f2bfb94c397；由 config.yaml 读出后直接 bash -c 执行，含 xvfb-run -a npm run test:e2e），按 Chief 2026-12-16 裁定 B 对 android/core 已知过渡缺口例外：把 android/gradlew -p android/core test 包成 (… || true)，清理 JUnit XML 后断言失败集合恰为 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields() 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden()（带 JUnit 5 尾部 () 的完整名匹配；android/core 其余测试必须通过、总数>0），完整回归整体退出 0（typecheck/build/vitest/e2e/Go/像素校验全 EXIT=0）；再过守卫 NATIVE_REFERENCES=0、范围门外 0（白名单：testdata/design/tokens.json、scripts/pixel-tokens.mts、scripts/pixel-tokens.test.mts、src/main/scene/tokens.ts、android/core DesignTokens.kt 与 DesignTokensTest.kt、src/renderer/pixel/**、e2e/pixel-*.spec.ts、e2e/pixel-daylight-clock.ts、docs/pixel-office-design.md、docs/pixel-office-must-disposition.md、本变更目录）、红线（相对 dev merge-base）：src/main/scene 只允许 tokens.ts、android/ 只允许两镜像文件、src/renderer 只允许 pixel/ 下、assets/pixel、testdata/pixel-office、package-lock.json、tools/diagserve、.github/workflows、src/preload/pixel.ts 零改动，无未跟踪文件；树干净。回归关键数字写进交付回报。
+        实跑证据（基点 3eaa250）：本命令在最终 HEAD 执行，改前红不要求；命令 3093 字节、sha16 376bbcb2c42fed23、零分号、bash -n 0。修后输出 T5_REGRESSION_EXIT=0、T5_ANDROID_ONLY_KNOWN_GAP、T5_GUARD_ZERO、T5_SCOPE_OK、T5_REDLINE_ZERO、T5_CLEAN_TREE_OK。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-daylight && mkdir -p /tmp/dnr-day && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-day/t5-base-cmd.txt && test "$(wc -c < /tmp/dnr-day/t5-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-day/t5-base-cmd.txt && node -e "
+        const fs=require('fs')
+        let s=fs.readFileSync('/tmp/dnr-day/t5-base-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/dnr-day/t5-run.txt',s)
+        " && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-day/t5-run.txt)" > /tmp/dnr-day/t5-regression.log 2>&1 && echo T5_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        sys.exit(0 if total>0 and set(fails)==expected else 1)
+        " && echo T5_ANDROID_ONLY_KNOWN_GAP && node scripts/native-retirement.mts > /tmp/dnr-day/t5-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-day/t5-guard.out && echo T5_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(testdata/design/tokens\.json|scripts/pixel-tokens\.mts|scripts/pixel-tokens\.test\.mts|src/main/scene/tokens\.ts|android/core/src/main/kotlin/work/keepwriting/core/DesignTokens\.kt|android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest\.kt|src/renderer/pixel/.*|e2e/pixel-.*\.spec\.ts|e2e/pixel-daylight-clock\.ts|docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/electron-office-daylight/.*)$' | wc -l)" = 0 && echo T5_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main/scene | grep -vE '^src/main/scene/tokens\.ts$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android/ | grep -vE '^(android/core/src/main/kotlin/work/keepwriting/core/DesignTokens\.kt|android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest\.kt)$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- assets/pixel testdata/pixel-office package-lock.json tools/diagserve .github/workflows src/preload/pixel.ts | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/renderer | grep -vE '^src/renderer/pixel/' | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T5_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T5_CLEAN_TREE_OK
