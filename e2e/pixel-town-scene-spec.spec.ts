@@ -323,10 +323,14 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     expect(isBackground(await canvasPixel(page, roadX, roadY)), '两个街区之间的主路应有画面').toBe(false)
     // 全景里街上的小人才画：小丙坐在广场的开放工位上；小甲在平台组工位 (8,2) 上，被屋顶盖住——他在建筑里的活动迹象由亮窗表达。
     // 有人工作的建筑亮窗：把小甲改成工作中后只有窗行变化——变化区域落在平台组包围盒的窗行（立面行 y=7 的上一行 y=6，门列 9 及其 ±2 列）里
+    // 【适配理由：electron-office-idle-stroll 起空闲小人会踱步，广场上的小丙在全景可见；本条验证的是减少动态效果下没有可见动画时不重绘，
+    //   让小丙处于工作中（不空闲）即可保住「静止画面」的前提，断言原样保留】
+    fake.setLive(work({ bots: { 'bot-free': {} } }))
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.waitForTimeout(400)
     expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)
-    fake.setLive(work({ bots: { 'bot-a': {} } }))
+    // 【适配理由：同上，下发给小甲的工作状态同时带上小丙，免得小丙回到空闲后在下一帧踱步、混进「只有窗行变化」的比对】
+    fake.setLive(work({ bots: { 'bot-a': {}, 'bot-free': {} } }))
     let change = { count: 0, minX: 0, minY: 0, maxX: 0, maxY: 0 }
     await expect
       .poll(

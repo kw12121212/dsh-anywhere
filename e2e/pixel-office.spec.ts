@@ -789,6 +789,9 @@ test.describe('像素办公室主窗口入口', () => {
 
   test('镜头 ② 减少动态效果：进入房间直接切到目标取景——受限轴覆盖率不低于 0.8，稳定后相隔两帧画布相同', async () => {
     const page = await shellOnline(CAMERA_TEAM)
+    // 【适配理由：electron-office-idle-stroll 起空闲小人会踱步；本条验证的是减少动态效果下镜头不播过渡、稳定后画面不变，
+    //   房间里唯一的小人 Alice 处于工作中（不空闲）即可保住「稳定后画面不变」的前提，断言原样保留】
+    fake.setLive({ work: { bots: { 'bot-alice': {} } } })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     for (const size of CAMERA_SIZES) {
       await resizeWindow(page, size)
