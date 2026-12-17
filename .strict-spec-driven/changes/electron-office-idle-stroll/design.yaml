@@ -26,8 +26,8 @@ decisions:
     decision: 重冻全部受影响的冻结场景快照并新增 rule-idle-stroll 夹具与 expected/idle-stroll.json；golden.test.ts 新增快照与敏感性（intervalTicks 40→41、directionShift/stepsShift、hashInput 分隔符变体使快照改变）；pixel-scene 校验新规则与夹具。
     rationale: 遵守 tech pixel-scene 的 scene-spec-single-source、scene-reference-impl-electron、scene-golden-sensitivity-tests。
   idle-stroll-renderer-and-android:
-    decision: 除 animation-clock.ts/animation-clock.test.ts 外不改其他渲染层文件、不新增可聚焦元素或文案；踱步 moving=false，减少动态效果/quiet 只影响表现；Android core 与重冻快照对齐登记为 android-pixel-avatar details ② 缺口（按相同 UTF-8 FNV-1a 32 位与 hashInput 字符串实现），本变更不改 Android/roadmap；后续 L1 候选：同 tick 重建时寻路中 Bot 多走一步（既有）、寻路穿家具格观感（既有）。
-    rationale: 里程碑 out 明确 Android 实现另立里程碑并登记缺口；a11y-i18n 验收无新增文案与元素；改动限于场景/规格/夹具/文档与已批准的 animation-clock。
+    decision: 除 animation-clock.ts/animation-clock.test.ts 与既有测试适配 PixelShell.test.tsx（仅替换依赖旧「完成态满后 tick 停止推进」语义的用例并补完成态转 idle 继续推进入）外不改其他渲染层文件、不新增可聚焦元素或文案；踱步 moving=false，减少动态效果/quiet 只影响表现；Android core 与重冻快照对齐登记为 android-pixel-avatar details ② 缺口（按相同 UTF-8 FNV-1a 32 位与 hashInput 字符串实现），本变更不改 Android/roadmap；后续 L1 候选：同 tick 重建时寻路中 Bot 多走一步（既有）、寻路穿家具格观感（既有）。
+    rationale: 像素办公室新规格明确存在 idle Bot 时场景 tick 继续推进，既有 PixelShell.test.tsx 用例断言旧语义必然失效；只放行该测试文件做意图保留的适配，不改产品代码与其它渲染文件，符合规格变更的测试同步。
   idle-stroll-animation-clock:
     decision: 修改 src/renderer/pixel/animation-clock.ts 的 needsSceneTick：任意 scene.bots 的 status==='idle' 时返回 true，使全员空闲时场景 tick 仍按 150ms 节拍推进以便踱步（D1/A）；窗口隐藏仍停、无可见动画仍不重绘、减少动态效果/quiet 仅停表现；animation-clock.test.ts 新增用例名含「全员空闲」；MODIFIED pixel-office-animation-clock。
     rationale: 老板 D1 选 A；只扩 animation-clock.ts/animation-clock.test.ts 两文件；规格先经 delta 修订再实现。

@@ -18,13 +18,13 @@ summary:
 scope:
   in:
     - golden 与夹具：重冻受影响 expected 快照，新增 rule-idle-stroll 夹具与 expected/idle-stroll.json，登记 fixtures-manifest；golden/states/walk/idle-stroll/animation-clock 测试覆盖规则、边界、占用、回位、敏感性。
-    - e2e 与回归：若空闲踱步影响既有 e2e（pixel-town-scene-spec、pixel-town-map、pixel-scene-hit-targets、pixel-scene-furniture、pixel-fullscreen-scene、pixel-inworld-info、pixel-speech-bubbles、pixel-office）只加行不删断言并逐处写【适配理由】；完整回归通过，android/core 仅豁免两份既有旧测试。
     - 文档：docs/pixel-office-design.md §5.4/§5.5/§8 与修订 19。
     - 参考实现与时钟：src/main/scene/idle-stroll.ts 与 scene.ts 三遍结算（含 B1 资格、B2 同 tick 守卫、B3-A moving=false、家具格规格参数与一致性测试、13 字段不变、非空闲回位、Agent 不踱步）；src/renderer/pixel/animation-clock.ts needsSceneTick 在存在 idle Bot 时返回 true，animation-clock.test.ts 更新（新增用例名含「全员空闲」）。
     - 场景规格：scene-spec.json states 新增 states-idle-stroll 与 states-idle 引用；同步修改 states-moving 说明（空闲踱步每走一格 moving=false、姿态用状态姿态、朝向取踱步方向、不播走路帧）；scripts/pixel-scene.mts 校验新规则必填参数与取值类型。
+    - e2e 与回归：若空闲踱步影响既有 e2e（pixel-town-scene-spec、pixel-town-map、pixel-scene-hit-targets、pixel-scene-furniture、pixel-fullscreen-scene、pixel-inworld-info、pixel-speech-bubbles、pixel-office），只加行不删断言并逐处写【适配理由】；允许适配既有单测 src/renderer/pixel/PixelShell.test.tsx 中依赖「完成态满后 tick 停止推进」旧时钟语义的用例（改为非空闲替身保持无 idle 不推进原意，并补完成态转 idle 继续推进入），不改其它渲染层产品代码；完整回归通过，android/core 仅豁免两份既有旧测试。
   out:
     - 不改变 states-scene-bot-shape 的 13 个字段（踱步不新增场景记录字段；位置只经 cell/facing/moving 表现）。
-    - 不改状态判定与七态优先级（states-priority）、家判定、委托/工作房间/成员变化触发、寻路参数、冲突错位规则参数、布局与道路；不改 Agent 行为与外观；不改渲染层新功能（不新增可聚焦元素/界面文案/热区/镜头/对话框/信息面板），仅允许 animation-clock.ts 与 animation-clock.test.ts 两文件；不改 Android/、src/preload/pixel.ts、assets/pixel、tokens、package-lock、tools、workflows；不做玩家化身、村民互动、公告栏、日历、环境生物等后续变更；不新增 DS-Bot 端点或写调用；不读墙钟与随机数。
+    - 不改状态判定与七态优先级（states-priority）、家判定、委托/工作房间/成员变化触发、寻路参数、冲突错位规则参数、布局与道路；不改 Agent 行为与外观；不改渲染层新功能（不新增可聚焦元素/界面文案/热区/镜头/对话框/信息面板），渲染层仅允许 animation-clock.ts、animation-clock.test.ts 与既有测试适配 PixelShell.test.tsx；不改 Android/、src/preload/pixel.ts、assets/pixel、tokens、package-lock、tools、workflows；不做玩家化身、村民互动、公告栏、日历、环境生物等后续变更；不新增 DS-Bot 端点或写调用；不读墙钟与随机数。
 unchanged_behavior:
   - 既有 UI 场景外观、热区、镜头、信息面板、气泡、无新增文案与可聚焦元素；English 模式无未本地化中文；android/ 与 src/preload/pixel.ts 零改动；main/tag 不动、不发版。
   - 非空闲状态与委派/群成员变化时的走动、到达停止、同格等待与错位、跨街区路径与占用表行为不变；空闲 Bot 走回家/进门不被踱步截停并最终停在工位；Agent 不走动、不踱步；首帧直接落位不走动；场景是 state/live/previousScene/tick 的纯函数，确定性不变；同 tick 重复重建不产生额外位移、不把踱步者拉回工位。
