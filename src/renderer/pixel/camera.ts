@@ -4,6 +4,8 @@
 // 规格依据：pixel-office-camera（小镇全景把整张小镇按整数倍缩放并居中、顶部留一行给建筑上方的「!」；进入建筑推近到该建筑包围盒
 // 并在上方留出状态图标与小人的高度；街区跳转把镜头移到该街区取景；整数倍缩放钳制在适配倍数到 16 倍之间；内容小于视口时居中；
 // 过渡只插值目标矩形，不插值倍数）。
+// 对话框让位（electron-office-fullscreen-scene，规格 dialog-inset-room-framing）：建筑内部聊天对话框展开时，取景按
+// 「视口宽度 − 右侧 inset」的可用宽度适配、在左侧可用区居中并钳制；画布仍是全宽，inset 为 0 时所有结果与原来逐值相同。
 
 import type { Viewport } from './draw-floor'
 export { blockFraming, plazaFraming, townFraming } from './town'
@@ -51,18 +53,28 @@ export function roomFraming(room: { x: number; y: number; width: number; height:
 }
 
 /** 把矩形适配进视口的整数倍：受限于较紧的一轴，最小 1，封顶 MAX_SCALE；任一边不是有限正数时回 1。 */
-export function fitScale(rect: FramingRect, viewW: number, viewH: number): number {
-  const valid = [rect.width, rect.height, viewW, viewH].every((v) => Number.isFinite(v) && v > 0)
+export function fitScale(rect: FramingRect, viewW: number, viewH: number, insetRight = 0): number {
+  const availW = availableWidth(viewW, insetRight)
+  const valid = [rect.width, rect.height, availW, viewH].every((v) => Number.isFinite(v) && v > 0)
   if (!valid) return 1
-  const fit = Math.min(Math.floor(viewW / rect.width), Math.floor(viewH / rect.height))
+  const fit = Math.min(Math.floor(availW / rect.width), Math.floor(viewH / rect.height))
   return Math.min(MAX_SCALE, Math.max(1, fit))
 }
 
-/** 把矩形按适配倍数居中：x、y 是视口左上角的世界坐标，内容小于视口时为负的居中值。 */
-export function fitFrame(rect: FramingRect, viewW: number, viewH: number): CameraFrame {
-  const scale = fitScale(rect, viewW, viewH)
+/**
+ * 取景的可用宽度：视口宽度减去右侧 inset（对话框展开时让出的宽度，至少 1）；inset 不是正数时就是视口宽度。
+ * 调用方负责保证可用宽度不低于房间最小可视宽（按 CSS 像素量对话框后折算）。
+ */
+export function availableWidth(viewW: number, insetRight = 0): number {
+  if (!Number.isFinite(insetRight) || insetRight <= 0) return viewW
+  return Math.max(1, viewW - insetRight)
+}
+
+/** 把矩形按适配倍数居中：x、y 是视口左上角的世界坐标，内容小于视口时为负的居中值；水平方向在左侧可用区（视口减右侧 inset）内居中。 */
+export function fitFrame(rect: FramingRect, viewW: number, viewH: number, insetRight = 0): CameraFrame {
+  const scale = fitScale(rect, viewW, viewH, insetRight)
   return {
-    x: rect.x - (viewW / scale - rect.width) / 2,
+    x: rect.x - (availableWidth(viewW, insetRight) / scale - rect.width) / 2,
     y: rect.y - (viewH / scale - rect.height) / 2,
     scale
   }
@@ -77,12 +89,12 @@ function clampAxis(value: number, start: number, size: number, viewSize: number)
 
 /**
  * 把相机帧钳成合法取景：倍数取整并钳在 [minScale, MAX_SCALE]；可视世界尺寸 = 视口物理尺寸 / 倍数；
- * 目标边界在某轴上不大于可视尺寸时该轴居中，否则视口左上角钳在边界内。
+ * 目标边界在某轴上不大于可视尺寸时该轴居中（水平方向在左侧可用区内），否则视口左上角钳在边界内。
  */
-export function clampFrame(frame: CameraFrame, bounds: FramingRect, viewW: number, viewH: number, minScale: number): CameraFrame {
+export function clampFrame(frame: CameraFrame, bounds: FramingRect, viewW: number, viewH: number, minScale: number, insetRight = 0): CameraFrame {
   const scale = Math.min(MAX_SCALE, Math.max(minScale, Math.round(frame.scale)))
   return {
-    x: clampAxis(frame.x, bounds.x, bounds.width, viewW / scale),
+    x: clampAxis(frame.x, bounds.x, bounds.width, availableWidth(viewW, insetRight) / scale),
     y: clampAxis(frame.y, bounds.y, bounds.height, viewH / scale),
     scale
   }
@@ -91,6 +103,7 @@ export function clampFrame(frame: CameraFrame, bounds: FramingRect, viewW: numbe
 /**
  * 按整数步缩放：新倍数 = 当前倍数取整后加 step，钳在 [minScale, MAX_SCALE]；锚点（视口物理像素，缺省视口中心）下的
  * 世界点保持不动。倍数没有变化（已被上下限挡住）时只返回钳制后的原帧。
+ * insetRight 为对话框让出的右侧宽度，只用于钳制。
  */
 export function zoomBy(
   frame: CameraFrame,
@@ -100,17 +113,19 @@ export function zoomBy(
   minScale: number,
   step: number,
   anchorX: number = viewW / 2,
-  anchorY: number = viewH / 2
+  anchorY: number = viewH / 2,
+  insetRight = 0
 ): CameraFrame {
   const next = Math.min(MAX_SCALE, Math.max(minScale, Math.round(frame.scale) + step))
-  if (next === frame.scale) return clampFrame(frame, bounds, viewW, viewH, minScale)
+  if (next === frame.scale) return clampFrame(frame, bounds, viewW, viewH, minScale, insetRight)
   const worldX = frame.x + anchorX / frame.scale
   const worldY = frame.y + anchorY / frame.scale
-  return clampFrame({ x: worldX - anchorX / next, y: worldY - anchorY / next, scale: next }, bounds, viewW, viewH, minScale)
+  return clampFrame({ x: worldX - anchorX / next, y: worldY - anchorY / next, scale: next }, bounds, viewW, viewH, minScale, insetRight)
 }
 
 /**
  * 平移：dxPx、dyPx 是让画面内容在屏幕上向右、向下移动的物理像素量（相机反向移动 dxPx/scale、dyPx/scale），再钳在边界内。
+ * insetRight 为对话框让出的右侧宽度，只用于钳制。
  */
 export function panBy(
   frame: CameraFrame,
@@ -119,9 +134,10 @@ export function panBy(
   viewH: number,
   minScale: number,
   dxPx: number,
-  dyPx: number
+  dyPx: number,
+  insetRight = 0
 ): CameraFrame {
-  return clampFrame({ x: frame.x - dxPx / frame.scale, y: frame.y - dyPx / frame.scale, scale: frame.scale }, bounds, viewW, viewH, minScale)
+  return clampFrame({ x: frame.x - dxPx / frame.scale, y: frame.y - dyPx / frame.scale, scale: frame.scale }, bounds, viewW, viewH, minScale, insetRight)
 }
 
 /** 相机帧换算成 drawFloor 的 Viewport：scrollX、scrollY 为负表示内容由居中向右、向下偏移。 */
@@ -143,6 +159,6 @@ export function interpolateFraming(from: FramingRect, to: FramingRect, progress:
 }
 
 /** 过渡中的一帧：把插值矩形按整数倍适配并居中。首帧与末帧分别等于两个目标各自的取景。 */
-export function transitionFrame(from: FramingRect, to: FramingRect, progress: number, viewW: number, viewH: number): CameraFrame {
-  return fitFrame(interpolateFraming(from, to, progress), viewW, viewH)
+export function transitionFrame(from: FramingRect, to: FramingRect, progress: number, viewW: number, viewH: number, insetRight = 0): CameraFrame {
+  return fitFrame(interpolateFraming(from, to, progress), viewW, viewH, insetRight)
 }

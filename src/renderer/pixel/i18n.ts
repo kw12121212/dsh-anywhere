@@ -42,6 +42,18 @@ export interface ShellStrings {
   pendingKind: Record<string, string>
   chatPlaceholder: (name: string) => string
   chatPlaceholderBody: string
+  /** 聊天对话框（electron-office-fullscreen-scene）：可读名称、收起/展开与快捷键提示、页签、头像与建筑招牌。 */
+  chatDialogAria: (name: string) => string
+  chatDialogToggle: string
+  chatDialogCollapse: string
+  chatDialogExpand: string
+  chatDialogShortcutHint: string
+  chatDialogTabsLabel: string
+  chatDialogChatTab: string
+  chatDialogMembersTab: string
+  chatDialogObjectsTab: string
+  avatarAria: (name: string) => string
+  roomSignAria: (room: string, members: number) => string
   roomListLabel: (floor: string) => string
   memberListLabel: (room: string) => string
   botEntry: (name: string) => string
@@ -117,6 +129,17 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     },
     chatPlaceholder: (name) => `${name} 的聊天面板`,
     chatPlaceholderBody: '聊天面板由后续变更承接，本阶段只预留位置。',
+    chatDialogAria: (name) => `${name} 的聊天对话框`,
+    chatDialogToggle: '收起或展开聊天对话框',
+    chatDialogCollapse: '收起聊天对话框',
+    chatDialogExpand: '展开聊天对话框',
+    chatDialogShortcutHint: '快捷键 Ctrl/Cmd+Shift+D',
+    chatDialogTabsLabel: '聊天对话框页签',
+    chatDialogChatTab: '聊天',
+    chatDialogMembersTab: '成员',
+    chatDialogObjectsTab: '房间对象',
+    avatarAria: (name) => `${name} 的头像`,
+    roomSignAria: (room, members) => `${room} 的建筑招牌，${members} 名成员`,
     roomListLabel: (floor) => `${floor} 的房间列表`,
     memberListLabel: (room) => `${room} 的成员列表`,
     botEntry: (name) => `${name}（Bot）`,
@@ -186,6 +209,17 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     },
     chatPlaceholder: (name) => `${name} chat panel`,
     chatPlaceholderBody: 'The chat panel arrives in a later change; this stage only reserves the space.',
+    chatDialogAria: (name) => `${name} chat dialog`,
+    chatDialogToggle: 'Collapse or expand the chat dialog',
+    chatDialogCollapse: 'Collapse the chat dialog',
+    chatDialogExpand: 'Expand the chat dialog',
+    chatDialogShortcutHint: 'Shortcut: Ctrl/Cmd+Shift+D',
+    chatDialogTabsLabel: 'Chat dialog tabs',
+    chatDialogChatTab: 'Chat',
+    chatDialogMembersTab: 'Members',
+    chatDialogObjectsTab: 'Room objects',
+    avatarAria: (name) => `${name} avatar`,
+    roomSignAria: (room, members) => `${room} building sign, ${members} members`,
     roomListLabel: (floor) => `Rooms on ${floor}`,
     memberListLabel: (room) => `Members of ${room}`,
     botEntry: (name) => `${name} (bot)`,

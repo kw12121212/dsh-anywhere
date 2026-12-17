@@ -23,6 +23,8 @@ import {
   readChatDialogPrefs,
   resolveAvatarSource,
   setChatDialogCollapsed,
+  withChatDialogCollapsed,
+  withoutChatDialogCollapsed,
   writeChatDialogPrefs
 } from './chat-dialog'
 
@@ -159,6 +161,17 @@ describe('收起偏好（localStorage）', () => {
     const again = clearChatDialogCollapsed('a', store)
     expect(store.writes).toBe(writes)
     expect(isChatDialogCollapsed(again, 'b')).toBe(true)
+  })
+
+  it('纯函数 withChatDialogCollapsed / withoutChatDialogCollapsed：不改入参，状态没变时返回原表', () => {
+    const base: ChatDialogPrefs = { a: true, b: true }
+    const expanded = withChatDialogCollapsed(base, 'a', false)
+    expect(expanded).toEqual({ b: true })
+    expect(base).toEqual({ a: true, b: true })
+    expect(withChatDialogCollapsed(base, 'a', true)).toBe(base)
+    expect(withoutChatDialogCollapsed(base, 'zzz')).toBe(base)
+    expect(withoutChatDialogCollapsed(base, 'b')).toEqual({ a: true })
+    expect(withChatDialogCollapsed(base, 'c', true)).toEqual({ a: true, b: true, c: true })
   })
 
   it('损坏 JSON、undefined、非对象、取值不是 true：一律回退默认展开且不抛错', () => {

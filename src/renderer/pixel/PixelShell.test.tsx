@@ -3,7 +3,7 @@
 // Shell 依赖 scene-core 已解析的 Atlas 与 SceneSpec：这里用 vi.mock 替换 buildScene，
 // 使组件测试不需要真实图集（渲染层保持无 node 依赖；真实图集的绘制由 node 侧的
 // draw-floor.render.test 与 e2e 覆盖）。
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
 
@@ -73,7 +73,7 @@ import { paint } from './canvas-painter'
 import { drawFloor, type DrawFloorInput, type Viewport } from './draw-floor'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
-import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell } from './PixelShell'
+import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl } from './PixelShell'
 
 const team = {
   revision: 7,
@@ -127,12 +127,26 @@ afterEach(() => {
   try {
     localStorage.removeItem('dsh.pixel.sound.muted')
     localStorage.removeItem('dsh.pixel.sound.volume')
+    // 聊天对话框的收起偏好也按 targetId 记在 localStorage：不能把收起态带给后面的挂载
+    localStorage.removeItem('dsh.pixel.chat.dialog.collapsed')
   } catch {
     // 没有 localStorage 的环境按默认值启动
   }
   soundLog.hidden = false
   document.body.innerHTML = ''
 })
+
+/**
+ * stage 的 CSS 尺寸桩（left/top 为 0；happy-dom 里量出来恒为 0）。聊天对话框的宽度按 pixel.css 的 clamp(18rem, 28vw, 22rem) 给定——
+ * 镜头为展开的对话框让出「对话框宽 + 16px」（electron-office-fullscreen-scene）；其余元素沿用 stage 尺寸（既有夹具口径）。
+ */
+function stubStageSize(width: number, height: number): void {
+  const dialogWidth = Math.min(352, Math.max(288, 0.28 * width))
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+    const w = this.classList.contains('pixel-chat-dialog__frame') ? dialogWidth : width
+    return { width: w, height, top: 0, left: 0, right: w, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
+  })
+}
 
 describe('Shell > 两级导航', () => {
   it('小镇全景 → 建筑内部 → 面包屑「小镇」返回小镇全景，面包屑为「小镇 › 建筑名」', async () => {
@@ -372,7 +386,9 @@ describe('Shell > 提醒横幅与 English', () => {
     await flush()
     expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('房间')
     expect(host.querySelector('[data-testid="chat-placeholder"]')?.getAttribute('aria-label')).toBe('房间 的聊天面板')
-    // 从成员列表进入缺名 Bot 的聊天：面包屑显示通用名称「Bot」
+    // 从成员列表进入缺名 Bot 的聊天：面包屑显示通用名称「Bot」（成员列表在对话框的「成员」页签里）
+    ;(host.querySelector('[data-testid="chat-dialog-tab-members"]') as HTMLButtonElement).click()
+    await flush()
     ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
     await flush()
     expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('Bot')
@@ -805,7 +821,7 @@ describe('Shell > 镜头', () => {
   }
   /** stage 的 CSS 尺寸（left/top 为 0）。 */
   function stageSize(width: number, height: number): void {
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+    stubStageSize(width, height)
   }
   /** 系统减少动态效果的设置替身：可推送 change 事件。 */
   function motionQuery(initial = false): { push(matches: boolean): void } {
@@ -863,8 +879,9 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    // 房间 (2,1,5,5)：取景 x=32、y=−16、80×112 源像素；适配倍数 min(16, 6) = 6
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -208, scrollY: -120 })
+    // 房间 (2,1,5,5)：取景 x=32、y=−16、80×112 源像素；适配倍数 min(16, 6) = 6。
+    // 对话框默认展开、让出右侧 368px（对话框 352 + 间距 16）：在左侧 912px 可用区居中，两侧各留 216（electron-office-fullscreen-scene）
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
   })
 
   it('拉远：从建筑内部返回小镇全景时镜头拉远回整镇取景', async () => {
@@ -882,7 +899,8 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 }) // 目标不是布局里的建筑：画面仍是小镇全景（整镇取景）
+    // 目标不是布局里的建筑：画面仍是小镇全景（整镇取景）；room 级的对话框让出右侧 368px，整镇在左侧 912px 可用区按 2 倍居中
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 2, scrollX: -136, scrollY: -184 })
   })
 
   it('平移：拖拽与滚轮平移改变 scrollX/scrollY 并被钳制在小镇边界内；镜头不移动面包屑，键盘焦点留在原元素', async () => {
@@ -976,12 +994,12 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
     await openRoom(host)
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -208, scrollY: -120 })
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 }) // 对话框让出右侧 368px，房间在左侧 912px 居中
     stageSize(640, 360)
     window.dispatchEvent(new Event('resize'))
     await wait(60)
-    // 没有放大过（6 = 旧适配倍数）：跟到新视口的适配倍数 min(8, 3) = 3，居中后 scrollX = −104、scrollY = −60
-    expect(lastView()).toEqual({ width: 640, height: 360, scale: 3, scrollX: -104, scrollY: -60 })
+    // 没有放大过（6 = 旧适配倍数）：跟到新视口的适配倍数 min(4, 3) = 3；窄窗下对话框 288px、让位 304px，在左侧 336px 可用区居中后 scrollX = 48、scrollY = −60
+    expect(lastView()).toEqual({ width: 640, height: 360, scale: 3, scrollX: 48, scrollY: -60 })
     const world = worldOf(lastView())
     expect(world.left).toBeLessThanOrEqual(32) // 房间左缘
     expect(world.right).toBeGreaterThanOrEqual(112) // 房间右缘
@@ -1095,6 +1113,35 @@ describe('Shell > 镜头', () => {
     expect(views().length).toBeGreaterThanOrEqual(2) // 确有重绘
     expect(new Set(views().map((v) => `${v.scale}:${v.scrollX}:${v.scrollY}`))).toEqual(new Set(['1:260:-48'])) // 取景纹丝不动
   })
+  it('对话框让位（electron-office-fullscreen-scene）：默认展开时房间在对话框左侧可用区居中；收起后镜头回到整块主区域取景（播一次过渡、画布不变）；再展开重新让位', async () => {
+    useCameraScene({ width: 20, height: 12, rooms: [ROOM] })
+    stageSize(1280, 720)
+    const host = mount()
+    await openRoom(host)
+    await wait(320)
+    // 展开：对话框 352 + 间距 16 = 让出右侧 368px，房间在左侧 912px 可用区按 6 倍居中（两侧各留 216）
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
+    const canvas = canvasOf(host)
+    ;(host.querySelector('[data-testid="chat-dialog-toggle"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(320)
+    // 收起：inset 为 0，房间回到整块 1280px 居中（两侧各留 400）；画布仍是同一个元素、物理尺寸不变
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -208, scrollY: -120 })
+    expect(canvasOf(host)).toBe(canvas)
+    const between = views().filter((view) => view.scrollX !== -24 && view.scrollX !== -208 && view.scrollX > -208 && view.scrollX < -24)
+    expect(between.length).toBeGreaterThan(0) // 收起是导航目标改变：播了一次过渡，中间帧介于两个取景之间
+    ;(host.querySelector('[data-testid="chat-dialog-handle"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(320)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
+    // 数据更新（换一份团队快照）不重播：同一导航目标与展开状态下取景保持
+    const before = views().length
+    render(<Shell lang="zh" platform="linux" team={{ ...team, revision: team.revision + 1 }} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    await wait(320)
+    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
+    expect(views().slice(before).some((view) => view.scrollX !== -24)).toBe(false)
+  })
 })
 
 // ── 场景可点热区（electron-office-scene-hit-targets t2）──────────────────────────
@@ -1122,7 +1169,7 @@ describe('Shell > 场景可点热区', () => {
     return { left: Number(m?.[1]), top: Number(m?.[2]), width: parseFloat(el.style.width), height: parseFloat(el.style.height) }
   }
   function stageSize(width: number, height: number): void {
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+    stubStageSize(width, height)
   }
   /** 楼层替身：一间标准单人房；Alice 坐在自己的工位 (3,2)，Bob 站在房间包围盒之外的 (12,2)。 */
   function useHitScene(floor: { width: number; height: number }): void {
@@ -1214,27 +1261,28 @@ describe('Shell > 场景可点热区', () => {
     // 两个 Bot 各有一张待处理的工具审批卡
     const host = mount({ team: { ...quietTeam, work: { ...quietTeam.work, approvals: [...quietTeam.work.approvals, { id: 'ap-2', roomId: 'room-2', botId: 'bot-bob', tool: 'shell' }] } } })
     await openRoomView(host)
-    // 房间取景 4 倍：身体框 (48,5) 16×38 源像素 → (544,188) 64×152；顶行对象在 y=232
+    // 房间取景 4 倍：身体框 (48,5) 16×38 源像素 → (544,188) 64×152；顶行对象在 y=232。
+    // 对话框默认展开、让出右侧 368px：镜头在左侧 912px 可用区重新居中，比整块居中左移 184px → (360,188)，顶行对象 y 不变
     expect(keys(host)).toEqual(['bot:bot-alice', 'whiteboard:whiteboard', 'goal-bar:goal-bar', 'sticky-wall:sticky-wall', 'member-nameplate:member-nameplate'])
     const hit = hitOf(host, 'bot', 'bot-alice')
     expect(hit.getAttribute('aria-label')).toBe('Alice（Bot）')
-    expect(box(hit)).toEqual({ left: 544, top: 188, width: 64, height: 152 })
+    expect(box(hit)).toEqual({ left: 360, top: 188, width: 64, height: 152 })
     const body = box(hit)
-    for (const [kind, left] of [['whiteboard', 480], ['goal-bar', 608], ['sticky-wall', 736]] as const) {
+    for (const [kind, left] of [['whiteboard', 296], ['goal-bar', 424], ['sticky-wall', 552]] as const) {
       const other = box(hitOf(host, kind))
       expect(other, kind).toEqual({ left, top: 232, width: 64, height: 64 })
       expect(other.left + other.width <= body.left || other.left >= body.left + body.width, `${kind} 与小人热区零水平重叠`).toBe(true)
     }
     // 房间包围盒之外的 Bob 没有热区
     expect(hitButtons(host).some((b) => b.dataset.targetId === 'bot-bob')).toBe(false)
-    // 先打开房间对象面板：此时停靠区与聊天面板没有挂载
+    // 先打开房间对象面板：它是场景上方的浮层，审批停靠区与聊天对话框照常挂着（electron-office-fullscreen-scene）
     ;(host.querySelector('[data-testid="open-board"]') as HTMLButtonElement).click()
     await flush()
-    expect(host.querySelector('[data-testid="room-objects-panel"]')).not.toBeNull()
-    expect(host.querySelector('[data-testid="approval-dock"]')).toBeNull()
+    expect(host.querySelector('[data-testid="room-objects-panel"]')?.closest('.pixel-floating-panel')).not.toBeNull()
+    expect(host.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
     hit.click()
     await flush()
-    // 面板已关，停靠区与聊天面板挂载，进了 Alice 的聊天
+    // 面板已关，进了 Alice 的聊天；审批浮层仍在
     expect(host.querySelector('[data-testid="room-objects-panel"]')).toBeNull()
     expect(host.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
     expect(level(host)).toBe('room')
@@ -1268,10 +1316,15 @@ describe('Shell > 场景可点热区', () => {
     const members = host.querySelector('[data-testid="room-members-view"]')
     expect(members).not.toBeNull()
     expect(members?.textContent).toContain('Alice')
-    // 与侧栏按钮同一套状态：面板页签高亮在「成员」；既有侧栏按钮、页签与成员列表都还在
+    // 与对话框页签栏的入口同一套状态：面板页签高亮在「成员」；既有入口按钮与页签都还在
     expect(host.querySelector('[data-testid="tab-members"]')?.getAttribute('aria-selected')).toBe('true')
     for (const testid of ['open-board', 'open-todos', 'open-goal', 'tab-board', 'tab-todos', 'tab-goal', 'tab-members']) expect(host.querySelector(`[data-testid="${testid}"]`), testid).not.toBeNull()
+    // 对话框自己的「成员」页签在对话框体内显示成员列表（electron-office-fullscreen-scene）；随后切回聊天页签
+    ;(host.querySelector('[data-testid="chat-dialog-tab-members"]') as HTMLButtonElement).click()
+    await flush()
     expect(host.querySelector('.pixel-floor__members')?.textContent).toContain('Alice')
+    ;(host.querySelector('[data-testid="chat-dialog-tab-chat"]') as HTMLButtonElement).click()
+    await flush()
     ;(host.querySelector('[data-testid="open-board"]') as HTMLButtonElement).click()
     await flush()
     expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
@@ -1666,7 +1719,9 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     await flush()
     expect(crumbRoom(host)).toContain('平台组')
     expect(events()).toEqual(['click'])
-    // 换一个房间级目标（成员列表进 Alice 的私聊）：响 enter
+    // 换一个房间级目标（成员列表进 Alice 的私聊）：响 enter。成员列表在对话框的「成员」页签里：先切页签，切页签的那次 click 不计入
+    ;(host.querySelector('[data-testid="chat-dialog-tab-members"]') as HTMLButtonElement).click()
+    await flush()
     soundLog.notes.length = 0
     ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
     await flush()
@@ -2003,7 +2058,7 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
   const hitKeys = (host: HTMLElement): string[] =>
     [...host.querySelectorAll<HTMLElement>('[data-testid="scene-hit-target"]')].map((b) => `${b.dataset.hitKind}:${b.dataset.targetId}`)
   function stageSize(width: number, height: number): void {
-    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockReturnValue({ width, height, top: 0, left: 0, right: width, bottom: height, x: 0, y: 0, toJSON: () => ({}) } as DOMRect)
+    stubStageSize(width, height)
   }
   /** happy-dom 的 WheelEvent 不带入 ctrlKey / clientX，这里显式定义。 */
   function wheel(canvas: HTMLCanvasElement, init: { deltaY?: number; ctrlKey?: boolean; clientX?: number; clientY?: number }): void {
@@ -2068,19 +2123,19 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     // 房间外的 Carol 没有任何叠层；非发言的 Bob 只有名字标签
     expect(bubbles(host).map((el) => el.dataset.botId)).toEqual(['bot-alice'])
     expect(tags(host).map((el) => el.dataset.botId)).toEqual(['bot-alice', 'bot-bob'])
-    // 房间取景 4 倍、镜头 (−88, −42)：Alice 工位 (3,2) 的帧中心 x = 56、脚底 y = 48 → 名字标签 (576, 360)
+    // 房间取景 4 倍、镜头 (−134, −42)（对话框让出右侧 368px 后左移 46 源像素）：Alice 工位 (3,2) 的帧中心 x = 56、脚底 y = 48 → 名字标签 (392, 360)
     const tag = tagOf(host, 'bot-alice')
     expect(tag.textContent).toBe('Alice')
     expect(tag.getAttribute('aria-label')).toBe('Alice（Bot）')
     expect(tag.getAttribute('role')).toBe('note')
-    expect([tag.style.left, tag.style.top, tag.style.maxWidth]).toEqual(['576px', '360px', '96px'])
-    expect([tagOf(host, 'bot-bob').style.left, tagOf(host, 'bot-bob').style.top]).toEqual(['704px', '360px'])
-    // 气泡锚在状态图标上方 (56, −18) → (576, 96)，above 放置；Bob 是同排邻座（中心距 32 源像素 × 4 = 128）→ 最大宽度 128 − 2 = 126
+    expect([tag.style.left, tag.style.top, tag.style.maxWidth]).toEqual(['392px', '360px', '96px'])
+    expect([tagOf(host, 'bot-bob').style.left, tagOf(host, 'bot-bob').style.top]).toEqual(['520px', '360px'])
+    // 气泡锚在状态图标上方 (56, −18) → (392, 96)，above 放置；Bob 是同排邻座（中心距 32 源像素 × 4 = 128）→ 最大宽度 128 − 2 = 126
     const bubble = bubbleOf(host, 'bot-alice')
     expect(bubble.getAttribute('class')).toBe('pixel-speech-bubble')
     expect(bubble.getAttribute('role')).toBe('note')
     expect(bubble.dataset.side).toBe('above')
-    expect([bubble.style.left, bubble.style.top, bubble.style.maxWidth]).toEqual(['576px', '96px', '126px'])
+    expect([bubble.style.left, bubble.style.top, bubble.style.maxWidth]).toEqual(['392px', '96px', '126px'])
     // 气泡底边（锚点）在状态图标顶 (−16 → 104) 上方 2×4 = 8 CSS 像素
     expect(parseFloat(bubble.style.top)).toBe(104 - 8)
     // 没有文本：空白底板，元素仍在
@@ -2104,9 +2159,11 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     expect(bubbles(host)).toHaveLength(0)
     expect(tags(host)).toHaveLength(0)
     expect(overlayLayer(host).children.length).toBe(0)
-    // Bot 私聊：从成员列表进 Alice 的聊天，房间视图容器还在，但不出叠层
+    // Bot 私聊：从成员列表进 Alice 的聊天，房间视图容器还在，但不出叠层（成员列表在对话框的「成员」页签里）
     await openRoomView(host)
     expect(bubbles(host)).toHaveLength(2)
+    ;(host.querySelector('[data-testid="chat-dialog-tab-members"]') as HTMLButtonElement).click()
+    await flush()
     ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
     await flush()
     await wait(60)
@@ -2410,5 +2467,382 @@ describe('Shell > 昼夜与四季', () => {
     await wait(200)
     expect(floorInputs().length).toBeGreaterThan(0)
     expect(floorInputs().every((input) => input.daylight === undefined)).toBe(true)
+  })
+})
+
+describe('Shell > 全屏场景与聊天对话框（electron-office-fullscreen-scene）', () => {
+  const PREFS = 'dsh.pixel.chat.dialog.collapsed'
+  const PNG = 'data:image/png;base64,iVBORw0KGgo='
+  const byId = (host: HTMLElement, testid: string): HTMLElement | null => host.querySelector(`[data-testid="${testid}"]`)
+  const dialogHidden = (host: HTMLElement): boolean | undefined => byId(host, 'chat-dialog')?.hasAttribute('hidden')
+  async function openRoom(host: HTMLElement, index = 0): Promise<void> {
+    ;(host.querySelectorAll('[data-testid="room-cell"]')[index] as HTMLButtonElement).click()
+    await flush()
+  }
+  async function openMembersTab(host: HTMLElement): Promise<void> {
+    ;(byId(host, 'chat-dialog-tab-members') as HTMLButtonElement).click()
+    await flush()
+  }
+  async function openBotChat(host: HTMLElement, index = 0): Promise<void> {
+    await openMembersTab(host)
+    ;(host.querySelectorAll('.pixel-floor__members button')[index] as HTMLButtonElement).click()
+    await flush()
+  }
+  function key(key: string, init: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean; altKey?: boolean } = {}): void {
+    window.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init }))
+  }
+  beforeEach(() => {
+    try {
+      localStorage.removeItem(PREFS)
+    } catch {
+      // 没有 localStorage 的环境按默认展开
+    }
+  })
+
+  it('默认展开：场景铺满主区域（没有固定侧栏），对话框是带可读名称的区域，标题带头像与名称；群聊显示建筑招牌与成员数、Bot 私聊显示 Bot 名与像素头部帧；顶栏有对话气泡按钮', async () => {
+    const host = mount()
+    await flush()
+    // 小镇全景：没有对话框，也没有顶栏的对话气泡按钮
+    expect(byId(host, 'chat-placeholder')).toBeNull()
+    expect(byId(host, 'chat-dialog-top-toggle')).toBeNull()
+    await openRoom(host)
+    expect(host.querySelector('.pixel-floor__side')).toBeNull()
+    expect(host.querySelector('main > .pixel-floor__side, main > aside:not(.pixel-chat-dialog)')).toBeNull()
+    const placeholder = byId(host, 'chat-placeholder')
+    expect(placeholder?.getAttribute('data-collapsed')).toBe('false')
+    expect(placeholder?.getAttribute('aria-label')).toBe('平台组 的聊天面板')
+    const dialog = byId(host, 'chat-dialog')
+    expect(dialog?.getAttribute('role')).toBe('region')
+    expect(dialog?.getAttribute('aria-label')).toBe('平台组 的聊天对话框')
+    expect(dialog?.hasAttribute('hidden')).toBe(false)
+    expect(host.querySelector('.pixel-chat-dialog__title')?.textContent).toBe('平台组 · 1 名成员')
+    const sign = host.querySelector('.pixel-chat-dialog__sign')
+    expect(sign?.getAttribute('role')).toBe('img')
+    expect(sign?.getAttribute('aria-label')).toBe('平台组 的建筑招牌，1 名成员')
+    const toggle = byId(host, 'chat-dialog-toggle')
+    expect(toggle?.getAttribute('aria-expanded')).toBe('true')
+    expect(toggle?.getAttribute('aria-label')).toBe('收起聊天对话框')
+    expect(toggle?.getAttribute('title')).toBe('快捷键 Ctrl/Cmd+Shift+D')
+    const top = byId(host, 'chat-dialog-top-toggle')
+    expect(top?.getAttribute('aria-expanded')).toBe('true')
+    expect(top?.getAttribute('aria-label')).toBe('收起或展开聊天对话框')
+    expect(top?.getAttribute('title')).toBe('快捷键 Ctrl/Cmd+Shift+D')
+    expect(top?.classList.contains('pixel-icon-btn')).toBe(true)
+    expect(byId(host, 'chat-dialog-handle')).toBeNull()
+    // 聊天消息照常在对话框里；页签栏保留房间对象入口
+    expect(host.querySelector('[data-testid="chat-dialog"] [data-testid="chat-list"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="chat-dialog"] [data-testid="pixel-chat"]')?.getAttribute('data-mode')).toBe('room')
+    for (const testid of ['chat-dialog-tab-chat', 'chat-dialog-tab-members', 'open-board', 'open-todos', 'open-goal']) expect(byId(host, testid), testid).not.toBeNull()
+    // Bot 私聊：标题是 Bot 名，头像回退像素小人头部帧（32×32 画布，带可读名称）
+    await openBotChat(host)
+    expect(host.querySelector('.pixel-chat-dialog__title')?.textContent).toBe('Alice')
+    const avatar = host.querySelector('canvas.pixel-chat-dialog__avatar')
+    expect(avatar?.getAttribute('width')).toBe('32')
+    expect(avatar?.getAttribute('height')).toBe('32')
+    expect(avatar?.getAttribute('aria-label')).toBe('Alice 的头像')
+    expect(host.querySelector('[data-testid="pixel-chat"]')?.getAttribute('data-mode')).toBe('chat')
+    // English：对话框与头像的可读名称是英文（建筑名是数据，保留原名）
+    render(<Shell lang="en" platform="linux" team={team} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(byId(host, 'chat-dialog')?.getAttribute('aria-label')).toBe('Alice chat dialog')
+    expect(host.querySelector('canvas.pixel-chat-dialog__avatar')?.getAttribute('aria-label')).toBe('Alice avatar')
+    expect(byId(host, 'chat-dialog-toggle')?.getAttribute('aria-label')).toBe('Collapse the chat dialog')
+    expect(byId(host, 'chat-dialog-top-toggle')?.getAttribute('aria-label')).toBe('Collapse or expand the chat dialog')
+    expect(byId(host, 'chat-dialog-tab-members')?.textContent).toBe('Members')
+  })
+
+  it('收起与展开：按钮、顶栏气泡按钮与 Ctrl/Cmd+Shift+D 都切换；收起后把手可见、焦点在把手、ChatPanel 不卸载并按 targetId 写 localStorage；展开后焦点落消息区', async () => {
+    const host = mount()
+    await openRoom(host)
+    const input = byId(host, 'chat-input')
+    expect(input).not.toBeNull()
+    ;(byId(host, 'chat-dialog-toggle') as HTMLButtonElement).click()
+    await flush()
+    expect(dialogHidden(host)).toBe(true)
+    expect(byId(host, 'chat-placeholder')?.getAttribute('data-collapsed')).toBe('true')
+    const handle = byId(host, 'chat-dialog-handle')
+    expect(handle?.getAttribute('aria-label')).toBe('展开聊天对话框')
+    expect(handle?.getAttribute('title')).toBe('快捷键 Ctrl/Cmd+Shift+D')
+    expect(document.activeElement).toBe(handle)
+    expect(byId(host, 'chat-input')).toBe(input) // ChatPanel 没有卸载
+    expect(localStorage.getItem(PREFS)).toBe('{"room-1":true}')
+    expect(byId(host, 'chat-dialog-toggle')?.getAttribute('aria-expanded')).toBe('false')
+    expect(byId(host, 'chat-dialog-top-toggle')?.getAttribute('aria-expanded')).toBe('false')
+    ;(handle as HTMLButtonElement).click()
+    await flush()
+    expect(dialogHidden(host)).toBe(false)
+    expect(byId(host, 'chat-dialog-handle')).toBeNull()
+    expect((document.activeElement as HTMLElement).dataset.testid).toBe('chat-list')
+    expect(localStorage.getItem(PREFS)).toBeNull()
+    // 快捷键（非 macOS 用 ctrlKey）：输入框聚焦时同样切换
+    ;(input as HTMLInputElement).focus()
+    key('D', { ctrlKey: true, shiftKey: true })
+    await flush()
+    expect(dialogHidden(host)).toBe(true)
+    expect(localStorage.getItem(PREFS)).toBe('{"room-1":true}')
+    key('D', { ctrlKey: true, shiftKey: true })
+    await flush()
+    expect(dialogHidden(host)).toBe(false)
+    // 修饰键或键位不对不切换：没有 shift、换成 metaKey、按住重复、带 altKey
+    key('d', { ctrlKey: true })
+    key('D', { metaKey: true, shiftKey: true })
+    key('D', { ctrlKey: true, shiftKey: true, altKey: true })
+    await flush()
+    expect(dialogHidden(host)).toBe(false)
+    // 顶栏气泡按钮：同一动作
+    ;(byId(host, 'chat-dialog-top-toggle') as HTMLButtonElement).click()
+    await flush()
+    expect(dialogHidden(host)).toBe(true)
+    // macOS 用 metaKey
+    render(<Shell lang="zh" platform="darwin" team={team} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    key('D', { metaKey: true, shiftKey: true })
+    await flush()
+    expect(dialogHidden(host)).toBe(false)
+    key('D', { ctrlKey: true, shiftKey: true })
+    await flush()
+    expect(dialogHidden(host)).toBe(false)
+    // 小镇全景下快捷键不生效、也不写偏好
+    ;(byId(host, 'crumb-overview') as HTMLButtonElement).click()
+    await flush()
+    key('D', { ctrlKey: true, shiftKey: true })
+    await flush()
+    expect(byId(host, 'chat-placeholder')).toBeNull()
+    expect(localStorage.getItem(PREFS)).toBeNull()
+  })
+
+  it('按建筑记忆：A 收起后经列表进 B 默认展开，回到 A 保持收起；localStorage 按 targetId 记录，损坏的记录按展开处理', async () => {
+    const host = mount()
+    await openRoom(host)
+    ;(byId(host, 'chat-dialog-toggle') as HTMLButtonElement).click()
+    await flush()
+    expect(dialogHidden(host)).toBe(true)
+    ;(byId(host, 'crumb-overview') as HTMLButtonElement).click()
+    await flush()
+    await openRoom(host, 1)
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('客服组')
+    expect(dialogHidden(host)).toBe(false)
+    ;(byId(host, 'crumb-overview') as HTMLButtonElement).click()
+    await flush()
+    await openRoom(host, 0)
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('平台组')
+    expect(dialogHidden(host)).toBe(true)
+    expect(localStorage.getItem(PREFS)).toBe('{"room-1":true}')
+    // 损坏的记录：重新挂载后按展开处理，不抛错
+    localStorage.setItem(PREFS, '{not json')
+    render(null, host)
+    render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    await openRoom(host, 0)
+    expect(dialogHidden(host)).toBe(false)
+  })
+
+  it('头像：data:image 自定义头像直接显示；imageRef 经白名单 avatar 端点取图（Bot 用 botId、群聊用 roomId），失败、非法或加载失败都回退；头像只进对话框 DOM', async () => {
+    const prev = window.dshPixel
+    const call = vi.fn(async (_endpoint: string, payload: Record<string, unknown>) =>
+      payload.botId === 'bot-alice' ? { ok: true, value: { image: PNG } } : payload.roomId === 'room-2' ? { ok: true, value: { image: 'https://example.com/a.png' } } : { ok: false, value: null }
+    )
+    window.dshPixel = { call } as unknown as typeof window.dshPixel
+    try {
+      const withAvatars = {
+        ...team,
+        bots: [
+          { ...team.bots[0], avatar: { imageRef: 'ref-alice' } },
+          { ...team.bots[1], avatar: { imageRef: 'ref-bob' } }
+        ],
+        rooms: [{ ...team.rooms[0] }, { ...team.rooms[1], avatar: { imageRef: 'ref-room-2' } }]
+      }
+      const host = mount({ team: withAvatars })
+      // 先挂载时在全景：不调 avatar 端点（没有对话框）
+      expect(call).not.toHaveBeenCalled()
+      await openRoom(host)
+      await openBotChat(host)
+      await flush()
+      expect(call).toHaveBeenCalledWith('avatar', { botId: 'bot-alice' })
+      const img = host.querySelector('img.pixel-chat-dialog__avatar')
+      expect(img?.getAttribute('src')).toBe(PNG)
+      expect(img?.getAttribute('alt')).toBe('Alice 的头像')
+      // 加载失败（onError）回退像素头部帧
+      img?.dispatchEvent(new Event('error'))
+      await flush()
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')).toBeNull()
+      expect(host.querySelector('canvas.pixel-chat-dialog__avatar')?.getAttribute('aria-label')).toBe('Alice 的头像')
+      // 端点失败（ok 为 false）：Bob 回退像素头部帧
+      ;(byId(host, 'crumb-overview') as HTMLButtonElement).click()
+      await flush()
+      await openRoom(host, 1)
+      await openBotChat(host)
+      expect(call).toHaveBeenCalledWith('avatar', { botId: 'bot-bob' })
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')).toBeNull()
+      expect(host.querySelector('canvas.pixel-chat-dialog__avatar')?.getAttribute('aria-label')).toBe('Bob 的头像')
+      // 群聊 imageRef：端点回来的不是 data:image/ → 回退建筑招牌
+      ;(byId(host, 'crumb-overview') as HTMLButtonElement).click()
+      await flush()
+      await openRoom(host, 1)
+      await flush()
+      expect(call).toHaveBeenCalledWith('avatar', { roomId: 'room-2' })
+      expect(host.querySelector('img.pixel-chat-dialog__avatar')).toBeNull()
+      expect(host.querySelector('.pixel-chat-dialog__sign')?.getAttribute('aria-label')).toBe('客服组 的建筑招牌，1 名成员')
+      // data:image 的 image 直接显示，不调端点
+      const direct = mount({ team: { ...team, rooms: [{ ...team.rooms[0], avatar: { image: PNG } }] } })
+      await openRoom(direct, 0)
+      expect(direct.querySelector('img.pixel-chat-dialog__avatar')?.getAttribute('src')).toBe(PNG)
+      expect(direct.querySelector('img.pixel-chat-dialog__avatar')?.getAttribute('alt')).toBe('平台组 的头像')
+      // 头像不进场景只读字段：场景绘制入参里没有头像数据
+      const sceneDraws = vi.mocked(drawFloor).mock.calls.map((c) => c[0].scene)
+      expect(JSON.stringify(sceneDraws)).not.toContain('data:image/')
+    } finally {
+      window.dshPixel = prev
+    }
+  })
+
+  it('主动打开聊天强制展开并清除收起记忆：收起过某目标后，经搜索结果、需要你条目、提醒横幅、成员名打开它都是展开的；经列表进入仍保持收起', async () => {
+    const host = mount()
+    await openRoom(host)
+    ;(byId(host, 'chat-dialog-toggle') as HTMLButtonElement).click()
+    await flush()
+    expect(localStorage.getItem(PREFS)).toBe('{"room-1":true}')
+    const backToTown = async (): Promise<void> => {
+      ;(byId(host, 'crumb-overview') as HTMLButtonElement).click()
+      await flush()
+    }
+    // 搜索结果
+    ;(byId(host, 'open-search') as HTMLButtonElement).click()
+    await flush()
+    const search = byId(host, 'search-input') as HTMLInputElement
+    search.value = '平台'
+    search.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(byId(host, 'search-hit') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('平台组')
+    expect(dialogHidden(host)).toBe(false)
+    expect(localStorage.getItem(PREFS)).toBeNull()
+    // 需要你条目（Alice 的工具审批 ap-1 属于平台组）
+    await backToTown()
+    await openRoom(host)
+    ;(byId(host, 'chat-dialog-toggle') as HTMLButtonElement).click()
+    await flush()
+    await backToTown()
+    ;(byId(host, 'open-needsyou') as HTMLButtonElement).click()
+    await flush()
+    // 需要你的第一节是 Bob 的提问（跳客服组）：这里选审批那一节（Alice 的工具审批属于平台组）
+    ;(host.querySelector('[data-testid="needsyou-panel"] [data-kind="approval"] [data-testid="needsyou-item"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('平台组')
+    expect(dialogHidden(host)).toBe(false)
+    expect(localStorage.getItem(PREFS)).toBeNull()
+    // 提醒横幅（上一步已在平台组）：先收起对话框，回小镇全景后点横幅打开
+    ;(byId(host, 'chat-dialog-toggle') as HTMLButtonElement).click()
+    await flush()
+    await backToTown()
+    shellControl()?.pushNotice({ seq: 91, time: 0, botId: 'bot-alice', name: 'Alice', kind: 'message', roomId: 'room-1', text: 'hello' })
+    await flush()
+    ;(host.querySelector('[data-testid="notice-banner"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toBe('平台组')
+    expect(dialogHidden(host)).toBe(false)
+    expect(localStorage.getItem(PREFS)).toBeNull()
+    // 成员名：先收起 Alice 的私聊，回平台组后从成员页签点 Alice → Alice 的聊天是展开的
+    await openBotChat(host)
+    ;(byId(host, 'chat-dialog-toggle') as HTMLButtonElement).click()
+    await flush()
+    expect(localStorage.getItem(PREFS)).toBe('{"bot-alice":true}')
+    await backToTown()
+    await openRoom(host)
+    expect(dialogHidden(host)).toBe(false)
+    await openBotChat(host)
+    expect(host.querySelector('.pixel-chat-dialog__title')?.textContent).toBe('Alice')
+    expect(dialogHidden(host)).toBe(false)
+    expect(localStorage.getItem(PREFS)).toBeNull()
+  })
+
+  it('审批浮层：有待处理卡时始终贴左显示，在对话框之外，不随对话框收起而隐藏；无待处理时不渲染空壳', async () => {
+    const host = mount()
+    await openRoom(host) // 平台组有 Alice 的工具审批 ap-1
+    const dock = byId(host, 'approval-dock')
+    expect(dock).not.toBeNull()
+    expect(dock?.classList.contains('pixel-floating-panel')).toBe(true)
+    expect(dock?.classList.contains('pixel-floating-panel--dock')).toBe(true)
+    expect(dock?.closest('[data-testid="chat-dialog"]')).toBeNull()
+    expect(byId(host, 'approval-ap-1')).not.toBeNull()
+    ;(byId(host, 'chat-dialog-toggle') as HTMLButtonElement).click()
+    await flush()
+    expect(dialogHidden(host)).toBe(true)
+    expect(byId(host, 'approval-dock')).not.toBeNull()
+    expect(byId(host, 'approval-dock')?.closest('[hidden]')).toBeNull()
+    expect(byId(host, 'approval-ap-1')).not.toBeNull()
+    // 没有待处理项：不渲染空壳
+    const quiet = mount({ team: { ...team, work: { approvals: [] }, userQuestions: {} } })
+    await openRoom(quiet)
+    expect(byId(quiet, 'approval-dock')).toBeNull()
+  })
+
+  it('成员页签：在对话框体内切换显示成员列表与管理入口；ChatPanel 始终挂载（只是隐藏），输入草稿不丢；对象入口打开居中浮层', async () => {
+    const host = mount()
+    await openRoom(host)
+    const input = byId(host, 'chat-input') as HTMLInputElement
+    input.value = 'draft message'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(host.querySelector('.pixel-floor__members')).toBeNull()
+    await openMembersTab(host)
+    expect(byId(host, 'chat-dialog-tab-members')?.getAttribute('aria-selected')).toBe('true')
+    expect(byId(host, 'chat-dialog-tab-chat')?.getAttribute('aria-selected')).toBe('false')
+    const members = host.querySelector('.pixel-floor__members')
+    expect(members?.textContent).toContain('Alice')
+    expect(members?.getAttribute('aria-label')).toBe('平台组 的成员列表')
+    for (const testid of ['member-manage-bots', 'member-manage-agents', 'member-manage-memory']) expect(byId(host, testid), testid).not.toBeNull()
+    expect(host.querySelector('.pixel-chat-dialog__chat')?.hasAttribute('hidden')).toBe(true)
+    expect(byId(host, 'chat-input')).toBe(input)
+    expect(input.value).toBe('draft message')
+    ;(byId(host, 'chat-dialog-tab-chat') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('.pixel-chat-dialog__chat')?.hasAttribute('hidden')).toBe(false)
+    expect(host.querySelector('.pixel-floor__members')).toBeNull()
+    expect(byId(host, 'chat-input')).toBe(input)
+    expect(input.value).toBe('draft message')
+    // 对象入口：房间对象面板是场景上方的居中浮层，聊天与审批都还在
+    ;(byId(host, 'open-todos') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-objects-panel"]')?.closest('.pixel-floating-panel--center')).not.toBeNull()
+    expect(byId(host, 'chat-input')).toBe(input)
+    expect(byId(host, 'approval-dock')).not.toBeNull()
+  })
+
+  it('焦点契约：浮层打开时焦点进入，Escape 或关闭按钮后回到触发元素；触发元素在收起的对话框里时回贴边把手', async () => {
+    const host = mount()
+    await flush()
+    const search = byId(host, 'open-search') as HTMLButtonElement
+    search.focus()
+    search.click()
+    await flush()
+    expect(byId(host, 'search-panel')).not.toBeNull()
+    expect(document.activeElement).toBe(byId(host, 'search-input'))
+    key('Escape')
+    await flush()
+    expect(byId(host, 'search-panel')).toBeNull()
+    expect(document.activeElement).toBe(search)
+    await openRoom(host)
+    const board = byId(host, 'open-board') as HTMLButtonElement
+    board.focus()
+    board.click()
+    await flush()
+    expect(byId(host, 'room-objects-panel')).not.toBeNull()
+    expect((document.activeElement as HTMLElement).dataset.testid).toBe('tab-board')
+    key('Escape')
+    await flush()
+    expect(byId(host, 'room-objects-panel')).toBeNull()
+    expect(document.activeElement).toBe(board)
+    // 面板开着时收起对话框：触发元素（收起的对话框里的入口）不可见 → 关面板后回贴边把手
+    board.click()
+    await flush()
+    key('D', { ctrlKey: true, shiftKey: true })
+    await flush()
+    expect(dialogHidden(host)).toBe(true)
+    ;(byId(host, 'room-objects-close') as HTMLButtonElement).click()
+    await flush()
+    expect(byId(host, 'room-objects-panel')).toBeNull()
+    expect(document.activeElement).toBe(byId(host, 'chat-dialog-handle'))
   })
 })

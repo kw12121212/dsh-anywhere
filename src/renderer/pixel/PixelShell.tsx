@@ -48,6 +48,18 @@ import {
   type CameraFrame,
   type FramingRect
 } from './camera'
+import {
+  dialogTargetFor,
+  isChatDialogCollapsed,
+  isDialogShortcut,
+  readChatDialogPrefs,
+  withChatDialogCollapsed,
+  withoutChatDialogCollapsed,
+  writeChatDialogPrefs,
+  type ChatDialogPrefs,
+  type DialogTarget
+} from './chat-dialog'
+import { DialogAvatar } from './DialogAvatar'
 import { browserEnv, createScheduler, type RepaintScheduler } from './scheduler'
 import {
   blockScrolls,
@@ -122,6 +134,14 @@ const CAMERA_TRANSITION_MS = 250
 const WHEEL_ZOOM_STEP_DELTA = 40
 /** 场景外的底色（视口大于小镇或建筑时露出的部分）。 */
 const SCENE_BACKGROUND = { r: 6, g: 7, b: 15, a: 255 } as const
+/** 聊天对话框让位（electron-office-fullscreen-scene，规格 dialog-inset-room-framing）：对话框展开时镜头取景让出「对话框实测宽 + 间距」的右侧宽度（CSS 像素）。 */
+const DIALOG_GAP_CSS = 16
+/** 对话框宽度量不到（尚未布局、宿主没有布局引擎）时的回退值：22rem。 */
+const DIALOG_FALLBACK_CSS = 352
+/** 让位后房间的最小可视宽（CSS 像素）：窗口再窄也不把取景挤没。 */
+const MIN_ROOM_VIEW_CSS = 240
+/** 浮层打开时聚焦的首个可聚焦元素。 */
+const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 // 顶栏图标按钮的紧凑布局（electron-office-hud-skin）：本任务不改 pixel.css，布局用内联样式，颜色走全局按钮规则的主题变量。
 const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.3rem 0.5rem', lineHeight: '1' }
@@ -233,6 +253,31 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('models')
   const [settingsIntSection, setSettingsIntSection] = useState<'im' | 'schedules' | 'usage' | 'secrets' | 'connectors' | 'mail' | undefined>(undefined)
   const [roomObjectTab, setRoomObjectTab] = useState<RoomObjectTab | null>(null)
+  // ── 聊天对话框（electron-office-fullscreen-scene）──
+  // 收起偏好按 targetId（建筑或 Bot 私聊）记在 localStorage：挂载时读一次，之后切换只改内存里的同一份并写回；损坏或不可用即默认展开。
+  const [dialogPrefs, setDialogPrefs] = useState<ChatDialogPrefs>(() => readChatDialogPrefs())
+  /** 对话框页签：聊天（默认；ChatPanel 始终挂载）或成员（在对话框体内显示成员列表与管理入口）。 */
+  const [dialogTab, setDialogTab] = useState<'chat' | 'members'>('chat')
+  const dialogFrameRef = useRef<HTMLDivElement | null>(null)
+  const dialogToggleRef = useRef<HTMLButtonElement | null>(null)
+  const dialogHandleRef = useRef<HTMLButtonElement | null>(null)
+  /** 当前对话框目标与收起状态（每次渲染刷新）：镜头目标 key 与让位宽度在回调里读它。 */
+  const dialogTargetRef = useRef<DialogTarget | null>(null)
+  const dialogCollapsedRef = useRef(false)
+  // 浮层的焦点契约：打开时记下触发元素并聚焦首个可聚焦元素，关闭后回到触发元素（已卸载或不可见则回对话框按钮或消息区）
+  const objectsPanelRef = useRef<HTMLDivElement | null>(null)
+  const objectsTriggerRef = useRef<HTMLElement | null>(null)
+  const prevObjectsTabRef = useRef<RoomObjectTab | null>(roomObjectTab)
+  const roomObjectTabRef = useRef<RoomObjectTab | null>(roomObjectTab)
+  roomObjectTabRef.current = roomObjectTab
+  /** 点小人热区时先关房间对象面板：这次关闭不回焦触发元素（随后的待处理卡聚焦由 ApprovalDock 负责）。 */
+  const skipObjectsRestoreRef = useRef(false)
+  const panelRef = useRef<Panel>(panel)
+  panelRef.current = panel
+  const panelTriggerRef = useRef<HTMLElement | null>(null)
+  const prevPanelRef = useRef<Panel>(panel)
+  const shellRef = useRef<HTMLDivElement | null>(null)
+  const prevDialogRef = useRef<{ collapsed: boolean; targetId: string | null } | null>(null)
   const [query, setQuery] = useState('')
   const [notices, setNotices] = useState<PixelNotice[]>([])
   // 音效引擎（规格 pixel-office-sound-engine）：静音与音量从本机偏好读入，播放器按同一份初值构造
@@ -452,7 +497,9 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const cameraRef = useRef<CameraFrame | null>(null)
   const cameraTargetRef = useRef<{ key: string; rect: FramingRect } | null>(null)
   const lastRectRef = useRef<FramingRect | null>(null)
-  const transitionRef = useRef<{ raf: number; from: FramingRect; to: FramingRect; startedAt: number } | null>(null)
+  /** 当前相机帧按哪个右侧 inset 取景（物理像素）：对话框收起 / 展开时过渡从一个 inset 插值到另一个，而不是瞬间跳变。 */
+  const cameraInsetRef = useRef(0)
+  const transitionRef = useRef<{ raf: number; from: FramingRect; to: FramingRect; fromInset: number; toInset: number; startedAt: number } | null>(null)
   /** 一次按下：只记录起点与 pointerId；位移超过拖拽阈值才标记为拖拽并捕获指针（electron-office-scene-hit-targets）。 */
   const dragRef = useRef<{ pointerId: number; startX: number; startY: number; lastX: number; lastY: number; dragging: boolean } | null>(null)
   /** 拖拽之后的那次 click 不触发热区导航（没有指针捕获的宿主里它仍会落到按钮上）。 */
@@ -492,19 +539,29 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   /** 上次按视口算出的适配倍数（进入新目标、过渡结束、重新取景时更新）：视口尺寸变化时据此区分「用户放大过」与「停在适配倍数」。 */
   const fitScaleRef = useRef<number | null>(null)
   /** 量取视口：stage 的 CSS 尺寸与物理像素尺寸（与 canvas-painter 同口径，非整数 DPR 不出现小数宽高）。 */
-  const measureView = (stage: Element | null = canvasRef.current?.parentElement ?? null): { cssW: number; cssH: number; dpr: number; viewW: number; viewH: number } => {
+  const measureView = (stage: Element | null = canvasRef.current?.parentElement ?? null): { cssW: number; cssH: number; dpr: number; viewW: number; viewH: number; inset: number } => {
     const box = stage?.getBoundingClientRect()
     const cssW = Math.max(64, Math.floor(box?.width ?? 640))
     const cssH = Math.max(64, Math.floor(box?.height ?? 480))
     const dpr = window.devicePixelRatio || 1
-    return { cssW, cssH, dpr, viewW: Math.max(1, Math.floor(cssW * dpr)), viewH: Math.max(1, Math.floor(cssH * dpr)) }
+    return { cssW, cssH, dpr, viewW: Math.max(1, Math.floor(cssW * dpr)), viewH: Math.max(1, Math.floor(cssH * dpr)), inset: Math.round(dialogInsetCss(cssW) * dpr) }
+  }
+  /** 对话框让出的右侧宽度（CSS 像素）：room 级且对话框展开时取「对话框实测宽（量不到回退 22rem）+ 间距」，并给房间留出最小可视宽；其余为 0。 */
+  const dialogInsetCss = (stageCssW: number): number => {
+    if (dialogTargetRef.current === null || dialogCollapsedRef.current) return 0
+    const frame = dialogFrameRef.current
+    const measured = frame === null || frame.hidden ? 0 : frame.getBoundingClientRect().width
+    const dialogW = measured > 0 ? measured : DIALOG_FALLBACK_CSS
+    return Math.max(0, stageCssW - Math.max(MIN_ROOM_VIEW_CSS, stageCssW - dialogW - DIALOG_GAP_CSS))
   }
   /** 当前导航目标的取景矩形：建筑内部推近到该建筑包围盒（目标不是布局里的建筑、例如 Bot 私聊时画面仍是小镇全景，取整镇）；
    *  小镇全景按取景街区取广场 / 街区（街区没有建筑时退回整镇），否则整镇（顶部留一行给建筑上方的「!」）。 */
   const cameraTarget = (state: NavState, current: Scene, layout: FloorLayout): { key: string; rect: FramingRect } => {
+    // room 级把对话框展开状态并进目标 key：收起/展开即导航目标改变、重新取景（播过渡，减少动态效果或 quiet 直接切）；数据更新 key 不变、不重播
+    const dialog = state.level === 'room' && state.roomId !== null ? (dialogCollapsedRef.current ? '|dialog-collapsed' : '|dialog-open') : ''
     if (state.level === 'room' && state.roomId !== null) {
       const room = roomsOf(layout).find((r) => r.roomId === state.roomId)
-      return room === undefined ? { key: 'town', rect: townFraming(layout) } : { key: `room|${room.roomId}`, rect: roomFraming(room) }
+      return room === undefined ? { key: `town${dialog}`, rect: townFraming(layout) } : { key: `room|${room.roomId}${dialog}`, rect: roomFraming(room) }
     }
     if (state.blockId === 'plaza') return { key: 'town|plaza', rect: plazaFraming(layout) }
     if (state.blockId !== null) return { key: `town|${state.blockId}`, rect: blockFraming(layout, current, state.blockId) ?? townFraming(layout) }
@@ -512,10 +569,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   }
   /** 目标取景的最终帧：按当前视口适配、居中并钳在目标边界内。 */
   const settleFrame = (rect: FramingRect): CameraFrame => {
-    const { viewW, viewH } = measureView()
-    const fit = fitScale(rect, viewW, viewH)
+    const { viewW, viewH, inset } = measureView()
+    const fit = fitScale(rect, viewW, viewH, inset)
     fitScaleRef.current = fit
-    return clampFrame(fitFrame(rect, viewW, viewH), rect, viewW, viewH, fit)
+    cameraInsetRef.current = inset
+    return clampFrame(fitFrame(rect, viewW, viewH, inset), rect, viewW, viewH, fit, inset)
   }
   const cancelTransition = (): void => {
     const t = transitionRef.current
@@ -533,8 +591,9 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   /** 播一次过渡：约 250 毫秒缓动插值目标矩形，每帧按插值矩形取整数倍并居中；视口尺寸每帧重量，过渡中 resize 不取消。 */
   const startTransition = (from: FramingRect, to: FramingRect): void => {
     const size = measureView()
-    cameraRef.current = transitionFrame(from, to, 0, size.viewW, size.viewH)
-    const run = { raf: 0, from, to, startedAt: performance.now() }
+    // 对话框收起 / 展开时目标矩形不变、只有让位宽度变：inset 与矩形沿同一条缓动曲线一起插值，取景平滑地来回移动
+    const run = { raf: 0, from, to, fromInset: cameraInsetRef.current, toInset: size.inset, startedAt: performance.now() }
+    cameraRef.current = transitionFrame(from, to, 0, size.viewW, size.viewH, run.fromInset)
     transitionRef.current = run
     const tick = (now: number): void => {
       const t = transitionRef.current
@@ -542,13 +601,15 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const linear = Math.min(1, Math.max(0, (now - t.startedAt) / CAMERA_TRANSITION_MS))
       const eased = linear < 0.5 ? 4 * linear * linear * linear : 1 - Math.pow(-2 * linear + 2, 3) / 2
       const view = measureView()
+      const inset = Math.round(t.fromInset + (t.toInset - t.fromInset) * eased)
       if (linear >= 1) {
         transitionRef.current = null
-        const fit = fitScale(t.to, view.viewW, view.viewH)
+        const fit = fitScale(t.to, view.viewW, view.viewH, view.inset)
         fitScaleRef.current = fit
-        cameraRef.current = clampFrame(fitFrame(t.to, view.viewW, view.viewH), t.to, view.viewW, view.viewH, fit)
+        cameraInsetRef.current = view.inset
+        cameraRef.current = clampFrame(fitFrame(t.to, view.viewW, view.viewH, view.inset), t.to, view.viewW, view.viewH, fit, view.inset)
       } else {
-        cameraRef.current = transitionFrame(t.from, t.to, eased, view.viewW, view.viewH)
+        cameraRef.current = transitionFrame(t.from, t.to, eased, view.viewW, view.viewH, inset)
         t.raf = requestAnimationFrame(tick)
       }
       schedulerRef.current?.request()
@@ -578,21 +639,23 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const target = cameraTargetRef.current
     const frame = cameraRef.current
     if (target === null || frame === null) return
-    const { viewW, viewH } = measureView()
-    const fit = fitScale(target.rect, viewW, viewH)
+    const { viewW, viewH, inset } = measureView()
+    const fit = fitScale(target.rect, viewW, viewH, inset)
     const zoomedByUser = frame.scale > (fitScaleRef.current ?? frame.scale)
     fitScaleRef.current = fit
+    cameraInsetRef.current = inset
     if (!zoomedByUser) {
-      cameraRef.current = clampFrame(fitFrame(target.rect, viewW, viewH), target.rect, viewW, viewH, fit)
+      cameraRef.current = clampFrame(fitFrame(target.rect, viewW, viewH, inset), target.rect, viewW, viewH, fit, inset)
       return
     }
-    cameraRef.current = clampFrame({ x: frame.x, y: frame.y, scale: Math.max(fit, frame.scale) }, target.rect, viewW, viewH, fit)
+    cameraRef.current = clampFrame({ x: frame.x, y: frame.y, scale: Math.max(fit, frame.scale) }, target.rect, viewW, viewH, fit, inset)
   }
   /** 平移与缩放的尺标：按当前视图目标取（楼层=整层、房间=房间包围盒），倍数范围 [适配倍数, MAX_SCALE]。 */
-  const cameraRuler = (): { bounds: FramingRect; viewW: number; viewH: number; minScale: number; dpr: number } => {
-    const { viewW, viewH, dpr } = measureView()
+  const cameraRuler = (): { bounds: FramingRect; viewW: number; viewH: number; minScale: number; dpr: number; inset: number } => {
+    const { viewW, viewH, dpr, inset } = measureView()
     const bounds = cameraTargetRef.current?.rect ?? { x: 0, y: 0, width: 16, height: 16 }
-    return { bounds, viewW, viewH, minScale: fitScale(bounds, viewW, viewH), dpr }
+    cameraInsetRef.current = inset
+    return { bounds, viewW, viewH, minScale: fitScale(bounds, viewW, viewH, inset), dpr, inset }
   }
   const onPointerDown = (event: PointerEvent): void => {
     if (event.button !== 0) return
@@ -616,12 +679,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       }
     }
     event.preventDefault()
-    const { bounds, viewW, viewH, minScale, dpr } = cameraRuler()
+    const { bounds, viewW, viewH, minScale, dpr, inset } = cameraRuler()
     const dxPx = (event.clientX - drag.lastX) * dpr
     const dyPx = (event.clientY - drag.lastY) * dpr
     drag.lastX = event.clientX
     drag.lastY = event.clientY
-    cameraRef.current = panBy(frame, bounds, viewW, viewH, minScale, dxPx, dyPx)
+    cameraRef.current = panBy(frame, bounds, viewW, viewH, minScale, dxPx, dyPx, inset)
     schedulerRef.current?.request()
   }
   const onPointerUp = (event: PointerEvent): void => {
@@ -652,7 +715,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     event.preventDefault() // passive:false：画布上的滚轮只操作镜头，不滚动页面
     const frame = cameraRef.current
     if (frame === null) return
-    const { bounds, viewW, viewH, minScale, dpr } = cameraRuler()
+    const { bounds, viewW, viewH, minScale, dpr, inset } = cameraRuler()
     cancelTransition() // 过渡中用户操作：停在操作后的帧
     if (event.ctrlKey || event.metaKey) {
       // Ctrl/Meta + 滚轮（含触控板捏合）：整数倍步进 ±1，指针下的世界点不动；捏合的零碎增量累计到一步再动
@@ -663,10 +726,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const box = canvasRef.current?.getBoundingClientRect()
       const anchorX = (event.clientX - (box?.left ?? 0)) * dpr
       const anchorY = (event.clientY - (box?.top ?? 0)) * dpr
-      cameraRef.current = zoomBy(frame, bounds, viewW, viewH, minScale, step, anchorX, anchorY)
+      cameraRef.current = zoomBy(frame, bounds, viewW, viewH, minScale, step, anchorX, anchorY, inset)
     } else {
       // 普通滚轮平移：滚轮向下（deltaY > 0）时内容向上走，与拖拽方向相反
-      cameraRef.current = panBy(frame, bounds, viewW, viewH, minScale, -event.deltaX * dpr, -event.deltaY * dpr)
+      cameraRef.current = panBy(frame, bounds, viewW, viewH, minScale, -event.deltaX * dpr, -event.deltaY * dpr, inset)
     }
     schedulerRef.current?.request()
   }
@@ -950,6 +1013,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const chatTarget: ChatTarget | null =
     nav.level === 'room' && nav.roomId !== null ? (currentRoom !== undefined ? { kind: 'room', id: nav.roomId } : { kind: 'bot', id: nav.roomId }) : null
   const targetKey = chatTarget === null ? '' : `${chatTarget.kind}:${chatTarget.id}`
+  // 聊天对话框的目标与收起状态（electron-office-fullscreen-scene）：目标与 ChatPanel / ApprovalDock 同一口径，状态按 targetId 读偏好（默认展开）
+  const dialogTarget = dialogTargetFor(nav, currentRoom)
+  dialogTargetRef.current = dialogTarget
+  const dialogCollapsed = dialogTarget !== null && isChatDialogCollapsed(dialogPrefs, dialogTarget.id)
+  dialogCollapsedRef.current = dialogCollapsed
   // 停止/暂停按钮的门控：仅在当前 Bot/群确有 running/waiting 工作或 paused 项时显示
   //（targetKey 把目标的种类与 id 压成一个稳定依赖）
   const controlModel = useMemo(() => (chatTarget === null ? null : buildControlModel(team ?? {}, chatTarget)), [team, targetKey])
@@ -1009,6 +1077,13 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const mod = platform === 'darwin' ? 'metaKey' : 'ctrlKey'
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      // 收起/展开聊天对话框（electron-office-fullscreen-scene）：Ctrl/Cmd+Shift+D，只在 room 级生效；输入框聚焦时同样切换
+      const dialogTargetId = navRef.current.roomId
+      if (isDialogShortcut(e, platform) && navRef.current.level === 'room' && dialogTargetId !== null) {
+        e.preventDefault()
+        setDialogPrefs((prev) => updateDialogPrefs(withChatDialogCollapsed(prev, dialogTargetId, !isChatDialogCollapsed(prev, dialogTargetId))))
+        return
+      }
       if (e.key === 'k' && e[mod] && !e.shiftKey) {
         e.preventDefault()
         setPanel('search')
@@ -1035,12 +1110,14 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         setSettingsIntSection(undefined)
         setPanel('settings')
       } else if (e.key === 'Escape') {
-        setPanel('none')
+        // 先关最上层的浮层（搜索 / 需要你 / 管理 / 设置面板），其次是房间对象面板；关闭后焦点回到触发元素
+        if (panelRef.current !== 'none') setPanel('none')
+        else if (roomObjectTabRef.current !== null) setRoomObjectTab(null)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [mod, hasBrowserField])
+  }, [mod, hasBrowserField, platform])
 
   // 对外控制句柄（入口用它把主进程推送的提醒转进来）；「消息到达」等提醒按 kind 触发对应音效（映射表见规格 pixel-office-sound-engine）
   useEffect(() => {
@@ -1173,6 +1250,13 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     // 本地未读标记：仅写本地状态文件，不触发远端端点调用，失败静默忽略以免阻塞浏览
     void window.dshPixel?.markRead?.(roomId)?.catch(() => {})
   }
+  /** 主动打开聊天（点小人热区、搜索结果、需要你条目、提醒横幅、成员名、房间对象面板里的成员）：强制展开该目标的对话框并清除其收起记忆，
+ *  页签回到聊天；从列表 / 建筑热区 / 面包屑的正常进入仍走 enterRoom、按记忆恢复收起状态。 */
+  const openChatTarget = (targetId: string, floorId: string | null): void => {
+    setDialogPrefs((prev) => updateDialogPrefs(withoutChatDialogCollapsed(prev, targetId)))
+    setDialogTab('chat')
+    enterRoom(targetId, floorId)
+  }
   /** 场景热区的动作：与总览房间格、成员列表、侧栏按钮走同一套导航与面板状态（electron-office-scene-hit-targets）。 */
   const activateHit = (action: HitAction): void => {
     // 执行热区动作即结束这次悬停：目标可能被导航或面板替换，指针不动也不会再有 pointerleave
@@ -1183,10 +1267,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     if (action.type === 'open-bot') {
       // 先关掉房间对象面板让 ApprovalDock 与 ChatPanel 挂载，再请求把焦点落到该 Bot 的首张待处理卡
+      skipObjectsRestoreRef.current = roomObjectTabRef.current !== null
       setRoomObjectTab(null)
       dockFocusSeq.current += 1
       setDockFocus({ botId: action.botId, seq: dockFocusSeq.current })
-      enterRoom(action.botId, nav.floorId)
+      openChatTarget(action.botId, nav.floorId)
       return
     }
     setRoomObjectTab(action.tab)
@@ -1209,8 +1294,103 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     return s.hitNameplate
   }
 
+  // ── 聊天对话框的动作与焦点（electron-office-fullscreen-scene，规格 focus-and-a11y）──
+  /** 写回偏好并返回同一份：内存里的表与 localStorage 始终一致（存储不可用时只在本次会话生效）。 */
+  const updateDialogPrefs = (next: ChatDialogPrefs): ChatDialogPrefs => {
+    writeChatDialogPrefs(next)
+    return next
+  }
+  const setDialogCollapsed = (collapsed: boolean): void => {
+    const target = dialogTargetRef.current
+    if (target === null) return
+    setDialogPrefs((prev) => updateDialogPrefs(withChatDialogCollapsed(prev, target.id, collapsed)))
+  }
+  const toggleDialog = (): void => setDialogCollapsed(!dialogCollapsedRef.current)
+  /** 展开后的焦点落点：消息区容器（chat-list，tabIndex=-1）。 */
+  const focusMessageArea = (): void => {
+    dialogFrameRef.current?.querySelector<HTMLElement>('[data-testid="chat-list"]')?.focus()
+  }
+  /** 焦点回落的兜底：对话框收起按钮 → 消息区 → 贴边把手（收起时前两者不可见）。都不存在时不动。 */
+  const focusDialogFallback = (): void => {
+    const toggle = dialogToggleRef.current
+    if (toggle !== null && toggle.closest('[hidden]') === null) {
+      toggle.focus()
+      return
+    }
+    const list = dialogFrameRef.current?.querySelector<HTMLElement>('[data-testid="chat-list"]') ?? null
+    if (list !== null && list.closest('[hidden]') === null) {
+      list.focus()
+      return
+    }
+    dialogHandleRef.current?.focus()
+  }
+  /** 关闭浮层后回到触发元素：已卸载、禁用或不可见（例如在收起的对话框里）则回对话框按钮或消息区。 */
+  const restoreFocus = (trigger: HTMLElement | null): void => {
+    if (trigger !== null && trigger.isConnected && !trigger.hasAttribute('disabled') && trigger.closest('[hidden]') === null) {
+      trigger.focus()
+      return
+    }
+    focusDialogFallback()
+  }
+  // 对话框标题与头像的数据：群聊显示建筑名与成员数、头像取 state.rooms[].avatar；Bot 私聊显示 Bot 名、头像取 state.bots[].avatar。
+  // 头像只进对话框 DOM，不写场景只读字段、不进场景绘制。
+  const dialogMemberCount = hasRoom && nav.roomId !== null ? (roomFacts.counts.get(nav.roomId) ?? 0) : 0
+  const dialogTitle = hasRoom ? `${roomCrumb} · ${s.members(dialogMemberCount)}` : roomCrumb
+  const dialogAvatarRaw: unknown = hasBot && currentBot ? (currentBot as { avatar?: unknown }).avatar : hasRoom && currentRoom ? (currentRoom as { avatar?: unknown }).avatar : null
+  const dialogAppearance = hasBot && currentBot ? (scene.appearanceOf(currentBot.id) ?? null) : null
+  // 对话框收起 / 展开：下一帧重绘回调看到含展开状态的相机目标 key 即重新取景
+  useEffect(() => {
+    schedulerRef.current?.request()
+  }, [dialogCollapsed])
+  // 收起 / 展开后的焦点：收起移到贴边把手，展开落到消息区；切换目标带来的状态变化不抢焦点
+  useEffect(() => {
+    const targetId = dialogTarget?.id ?? null
+    const prev = prevDialogRef.current
+    prevDialogRef.current = { collapsed: dialogCollapsed, targetId }
+    if (prev === null || prev.targetId !== targetId || prev.collapsed === dialogCollapsed) return
+    if (dialogCollapsed) dialogHandleRef.current?.focus()
+    else focusMessageArea()
+  }, [dialogCollapsed, dialogTarget?.id])
+  // 房间对象浮层：打开时记下触发元素并聚焦首个可聚焦元素；关闭后回到触发元素（点小人热区导致的关闭除外，焦点交给待处理卡）
+  useEffect(() => {
+    const prev = prevObjectsTabRef.current
+    prevObjectsTabRef.current = roomObjectTab
+    if (roomObjectTab !== null) {
+      if (prev !== null) return // 面板开着切页签：焦点留在用户点的那一页
+      objectsTriggerRef.current = document.activeElement as HTMLElement | null
+      objectsPanelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+      return
+    }
+    if (prev === null) return
+    const trigger = objectsTriggerRef.current
+    objectsTriggerRef.current = null
+    if (skipObjectsRestoreRef.current) {
+      skipObjectsRestoreRef.current = false
+      return
+    }
+    restoreFocus(trigger)
+  }, [roomObjectTab])
+  // 搜索 / 需要你 / 离线 / 管理 / 设置浮层：关闭后回到打开它的触发元素
+  useEffect(() => {
+    const prev = prevPanelRef.current
+    prevPanelRef.current = panel
+    if (panel !== 'none') {
+      if (prev === 'none') {
+        panelTriggerRef.current = document.activeElement as HTMLElement | null
+        // 搜索 / 需要你 / 离线浮层（.pixel-panel）自己不管焦点：打开时焦点进入首个可聚焦元素（管理 / 设置面板各有自己的焦点处理）
+        const overlay = shellRef.current?.querySelector<HTMLElement>('.pixel-panel') ?? null
+        overlay?.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+      }
+      return
+    }
+    if (prev === 'none') return
+    const trigger = panelTriggerRef.current
+    panelTriggerRef.current = null
+    restoreFocus(trigger)
+  }, [panel])
+
   return (
-    <div class="pixel-shell" onClick={onShellClick} onPointerOver={onShellPointerOver} onPointerMove={onShellPointerMove}>
+    <div class="pixel-shell" ref={shellRef} onClick={onShellClick} onPointerOver={onShellPointerOver} onPointerMove={onShellPointerMove}>
       <header class="pixel-shell__bar">
         <nav class="pixel-shell__crumbs" aria-label={s.breadcrumb}>
           <button type="button" class="pixel-shell__crumb" aria-current={nav.level === 'overview' ? 'page' : undefined} onClick={() => setNav(initialNav())} data-testid="crumb-overview">
@@ -1337,6 +1517,21 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           >
             <PixelIcon name="offline" />
           </button>
+          {dialogTarget !== null && (
+            // 对话气泡按钮（electron-office-fullscreen-scene）：room 级显示，与对话框收起按钮是同一动作；可读名称与快捷键提示
+            <button
+              type="button"
+              class="pixel-icon-btn"
+              onClick={toggleDialog}
+              data-testid="chat-dialog-top-toggle"
+              aria-expanded={!dialogCollapsed}
+              aria-label={s.chatDialogToggle}
+              title={s.chatDialogShortcutHint}
+              style={ICON_BUTTON_STYLE}
+            >
+              <PixelIcon name="dialog" />
+            </button>
+          )}
           <button
             type="button"
             class="pixel-icon-btn"
@@ -1389,7 +1584,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               onClick={() => {
                 const roomId = n.roomId
                 const floor = roomId === undefined ? null : ((team?.rooms as { id: string; sectionId?: string }[] | undefined)?.find((r) => r.id === roomId)?.sectionId ?? null)
-                enterRoom(roomId ?? n.botId, floor)
+                openChatTarget(roomId ?? n.botId, floor)
                 setPanel('none')
               }}
             >
@@ -1546,129 +1741,194 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
             </section>
           )}
           {nav.level === 'room' && nav.roomId !== null && (
-            <aside class="pixel-floor__side" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(roomCrumb)}>
-              {currentRoom !== undefined && (
-                <div class="pixel-floor__objects-bar" data-testid="room-objects-bar">
-                  <button type="button" onClick={() => setRoomObjectTab('board')} data-testid="open-board">
-                    {ROOM_OBJECTS_STRINGS[lang].boardTab}
-                  </button>
-                  <button type="button" onClick={() => setRoomObjectTab('todos')} data-testid="open-todos">
-                    {ROOM_OBJECTS_STRINGS[lang].todosTab}
-                  </button>
-                  <button type="button" onClick={() => setRoomObjectTab('goal')} data-testid="open-goal">
-                    {ROOM_OBJECTS_STRINGS[lang].goalTab}
-                  </button>
+            <>
+              {/* 房间对象面板（白板 / 待办 / 目标 / 成员页签）：场景上方的居中浮层（electron-office-fullscreen-scene），打开时场景在周围仍可见、不挤压 stage；
+                  关闭后焦点回到触发元素 */}
+              {currentRoom !== undefined && roomObjectTab !== null && (
+                <div class="pixel-floating-panel pixel-floating-panel--center" ref={objectsPanelRef}>
+                  <RoomObjectsPanel
+                    lang={lang}
+                    roomId={nav.roomId}
+                    roomRaw={currentRoom as Record<string, unknown>}
+                    members={((currentRoom as { members?: string[] }).members ?? []).map((botId) => {
+                      const bot = (team?.bots as { id: string; name?: string }[] | undefined)?.find((b) => b.id === botId)
+                      const sb = scene.bots.find((b) => b.botId === botId)
+                      return { id: botId, name: bot?.name ?? botId, status: sb?.status ?? 'idle' }
+                    })}
+                    readOnly={readOnly}
+                    activeTab={roomObjectTab}
+                    onSelectTab={setRoomObjectTab}
+                    onClose={() => setRoomObjectTab(null)}
+                    onOpenBot={(botId) => {
+                      setRoomObjectTab(null)
+                      openChatTarget(botId, nav.floorId)
+                    }}
+                  />
                 </div>
               )}
-              {currentRoom !== undefined && roomObjectTab !== null ? (
-                <RoomObjectsPanel
-                  lang={lang}
-                  roomId={nav.roomId}
-                  roomRaw={currentRoom as Record<string, unknown>}
-                  members={((currentRoom as { members?: string[] }).members ?? []).map((botId) => {
-                    const bot = (team?.bots as { id: string; name?: string }[] | undefined)?.find((b) => b.id === botId)
-                    const sb = scene.bots.find((b) => b.botId === botId)
-                    return { id: botId, name: bot?.name ?? botId, status: sb?.status ?? 'idle' }
-                  })}
-                  readOnly={readOnly}
-                  activeTab={roomObjectTab}
-                  onSelectTab={setRoomObjectTab}
-                  onClose={() => setRoomObjectTab(null)}
-                  onOpenBot={(botId) => {
-                    setRoomObjectTab(null)
-                    enterRoom(botId, nav.floorId)
-                  }}
-                />
-              ) : (
-                <>
-                  <ApprovalDock
-                    lang={lang}
-                    readOnly={readOnly}
-                    model={dock}
-                    control={controlModel}
-                    target={chatTarget}
-                    botNames={botNames}
-                    sessionNames={sessionNames}
-                    sessionBots={sessionBots}
-                    focusRequest={dockFocus}
-                    onFocusHandled={handleFocusHandled}
-                    onSoundEvent={(event) => {
-                      soundRef.current.play(event)
-                    }}
-                    onOpenSettings={(tab, section) => {
-                      setSettingsTab(tab)
-                      setSettingsIntSection(section)
-                      setPanel('settings')
-                    }}
-                  />
-                  <ChatPanel
-                    lang={lang}
-                    mode={currentRoom !== undefined ? 'room' : 'chat'}
-                    targetId={nav.roomId}
-                    sessionId={currentBot?.sessionId}
-                    title={roomCrumb}
-                    readOnly={readOnly}
-                    roster={roster}
-                    parts={currentBot?.parts ?? []}
-                    imageLimits={decodeImageLimits(team)}
-                    busy={canSteerWhenBusy(team, nav.roomId)}
-                    online={online}
-                    feedTick={feedTick}
-                    onSendFailure={() => soundRef.current.play('error')}
-                    botModel={(currentBot as { model?: string } | undefined)?.model ?? ''}
-                    botEffort={(currentBot as { effort?: string } | undefined)?.effort ?? ''}
-                    models={((team?.models ?? []) as { ref: string; name?: string }[])}
-                    sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, currentBot?.sessionId ?? nav.roomId)}
-                    views={(() => {
-                      const rawViews = (team as { views?: Record<string, unknown> } | null)?.views
-                      const sessionKey = currentBot?.sessionId ?? currentBot?.parts?.[0] ?? nav.roomId
-                      const entry = rawViews?.[sessionKey] ?? rawViews?.[nav.roomId]
-                      if (!entry || typeof entry !== 'object') return []
-                      const list = Array.isArray(entry) ? entry : [entry]
-                      return list
-                        .filter((v): v is { id?: string; title?: string; view: unknown } => typeof v === 'object' && v !== null && 'view' in v)
-                        .map((v, idx) => ({ id: v.id ?? `${sessionKey}-v-${idx}`, title: v.title, view: v.view }))
-                    })()}
-                  />
-                </>
-              )}
-              <ul class="pixel-floor__members" aria-label={s.memberListLabel(currentRoom?.name ?? '')}>
-                {((team?.rooms as { id: string; members?: string[] }[] | undefined)?.find((r) => r.id === nav.roomId)?.members ?? []).map((botId) => {
-                  const bot = (team?.bots as { id: string; name?: string }[] | undefined)?.find((b) => b.id === botId)
-                  return (
-                    <li key={botId}>
-                      <button type="button" onClick={() => enterRoom(botId, nav.floorId)} aria-label={s.botEntry(bot?.name ?? botId)}>
-                        {bot?.name ?? botId}
-                      </button>
-                    </li>
-                  )
-                })}
-                <li>
-                  <button type="button" onClick={() => setPanel('manage-bots')} data-testid="member-manage-bots">
-                    {MANAGE_STRINGS[lang].openManageBots}
-                  </button>
-                </li>
-                <li>
-                  <button type="button" onClick={() => setPanel('manage-agents')} data-testid="member-manage-agents">
-                    {MANAGE_STRINGS[lang].openManageAgents}
-                  </button>
-                </li>
-                <li>
-                  <button type="button" onClick={() => setPanel('manage-memory')} data-testid="member-manage-memory">
-                    {TOOLS_STRINGS[lang].openMemory}
-                  </button>
-                </li>
-                {hasBrowserField && (
-                  <li>
-                    <button type="button" onClick={() => setPanel('manage-browser')} data-testid="member-manage-browser">
-                      {TOOLS_STRINGS[lang].openBrowser}
+              {/* 审批与写操作浮层：当前目标有待处理卡即贴左显示，不随聊天对话框收起而隐藏；无待处理时停靠区自己不渲染空壳 */}
+              <ApprovalDock
+                lang={lang}
+                readOnly={readOnly}
+                model={dock}
+                control={controlModel}
+                target={chatTarget}
+                botNames={botNames}
+                sessionNames={sessionNames}
+                sessionBots={sessionBots}
+                focusRequest={dockFocus}
+                onFocusHandled={handleFocusHandled}
+                onSoundEvent={(event) => {
+                  soundRef.current.play(event)
+                }}
+                onOpenSettings={(tab, section) => {
+                  setSettingsTab(tab)
+                  setSettingsIntSection(section)
+                  setPanel('settings')
+                }}
+                containerClass="pixel-floating-panel pixel-floating-panel--dock"
+              />
+              {/* 聊天对话框（electron-office-fullscreen-scene）：浮在 stage 右侧、不占文档流、不挤压 stage 尺寸。外层 chat-placeholder 可见且带可读名称
+                  （兼容既有断言），内层 chat-dialog 是带可读名称的区域：标题栏（头像、名称或建筑招牌与成员数、收起按钮）、页签栏、聊天承载区。
+                  收起时内层整块隐藏但不卸载——ChatPanel 的草稿与流式状态都保留——只剩贴边把手；成员页签在对话框体内切换显示成员列表与管理入口。 */}
+              <aside class="pixel-chat-dialog" data-testid="chat-placeholder" aria-label={s.chatPlaceholder(roomCrumb)} data-collapsed={dialogCollapsed ? 'true' : 'false'}>
+                <div class="pixel-chat-dialog__frame" data-testid="chat-dialog" role="region" aria-label={s.chatDialogAria(roomCrumb)} hidden={dialogCollapsed} ref={dialogFrameRef}>
+                  <header class="pixel-chat-dialog__header">
+                    <DialogAvatar
+                      lang={lang}
+                      target={dialogTarget ?? { kind: 'bot', id: nav.roomId ?? '' }}
+                      name={roomCrumb}
+                      memberCount={dialogMemberCount}
+                      avatarRaw={dialogAvatarRaw}
+                      appearance={dialogAppearance}
+                      atlas={atlas}
+                    />
+                    <h2 class="pixel-chat-dialog__title">{dialogTitle}</h2>
+                    <button
+                      type="button"
+                      class="pixel-chat-dialog__toggle"
+                      data-testid="chat-dialog-toggle"
+                      aria-expanded={!dialogCollapsed}
+                      aria-label={s.chatDialogCollapse}
+                      title={s.chatDialogShortcutHint}
+                      onClick={() => setDialogCollapsed(true)}
+                      ref={dialogToggleRef}
+                    >
+                      »
                     </button>
-                  </li>
+                  </header>
+                  <div class="pixel-chat-dialog__tabs" data-testid="room-objects-bar">
+                    <div role="tablist" aria-label={s.chatDialogTabsLabel}>
+                      <button type="button" role="tab" aria-selected={dialogTab === 'chat'} data-testid="chat-dialog-tab-chat" onClick={() => setDialogTab('chat')}>
+                        {s.chatDialogChatTab}
+                      </button>
+                      <button type="button" role="tab" aria-selected={dialogTab === 'members'} data-testid="chat-dialog-tab-members" onClick={() => setDialogTab('members')}>
+                        {s.chatDialogMembersTab}
+                      </button>
+                    </div>
+                    {currentRoom !== undefined && (
+                      <div role="group" aria-label={s.chatDialogObjectsTab}>
+                        <button type="button" onClick={() => setRoomObjectTab('board')} data-testid="open-board">
+                          {ROOM_OBJECTS_STRINGS[lang].boardTab}
+                        </button>
+                        <button type="button" onClick={() => setRoomObjectTab('todos')} data-testid="open-todos">
+                          {ROOM_OBJECTS_STRINGS[lang].todosTab}
+                        </button>
+                        <button type="button" onClick={() => setRoomObjectTab('goal')} data-testid="open-goal">
+                          {ROOM_OBJECTS_STRINGS[lang].goalTab}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <div class="pixel-chat-dialog__content">
+                    {/* ChatPanel 始终挂载：切到成员页签只是隐藏，草稿与流式状态不丢 */}
+                    <div class="pixel-chat-dialog__chat" hidden={dialogTab !== 'chat'}>
+                      <ChatPanel
+                        lang={lang}
+                        mode={currentRoom !== undefined ? 'room' : 'chat'}
+                        targetId={nav.roomId}
+                        sessionId={currentBot?.sessionId}
+                        title={roomCrumb}
+                        readOnly={readOnly}
+                        roster={roster}
+                        parts={currentBot?.parts ?? []}
+                        imageLimits={decodeImageLimits(team)}
+                        busy={canSteerWhenBusy(team, nav.roomId)}
+                        online={online}
+                        feedTick={feedTick}
+                        onSendFailure={() => soundRef.current.play('error')}
+                        botModel={(currentBot as { model?: string } | undefined)?.model ?? ''}
+                        botEffort={(currentBot as { effort?: string } | undefined)?.effort ?? ''}
+                        models={((team?.models ?? []) as { ref: string; name?: string }[])}
+                        sideSessions={decodeSideChats((team as { sideChats?: unknown } | null)?.sideChats, currentBot?.sessionId ?? nav.roomId)}
+                        views={(() => {
+                          const rawViews = (team as { views?: Record<string, unknown> } | null)?.views
+                          const sessionKey = currentBot?.sessionId ?? currentBot?.parts?.[0] ?? nav.roomId
+                          const entry = rawViews?.[sessionKey] ?? rawViews?.[nav.roomId]
+                          if (!entry || typeof entry !== 'object') return []
+                          const list = Array.isArray(entry) ? entry : [entry]
+                          return list
+                            .filter((v): v is { id?: string; title?: string; view: unknown } => typeof v === 'object' && v !== null && 'view' in v)
+                            .map((v, idx) => ({ id: v.id ?? `${sessionKey}-v-${idx}`, title: v.title, view: v.view }))
+                        })()}
+                      />
+                    </div>
+                    {dialogTab === 'members' && (
+                      <ul class="pixel-floor__members" aria-label={s.memberListLabel(currentRoom?.name ?? '')}>
+                        {((team?.rooms as { id: string; members?: string[] }[] | undefined)?.find((r) => r.id === nav.roomId)?.members ?? []).map((botId) => {
+                          const bot = (team?.bots as { id: string; name?: string }[] | undefined)?.find((b) => b.id === botId)
+                          return (
+                            <li key={botId}>
+                              <button type="button" onClick={() => openChatTarget(botId, nav.floorId)} aria-label={s.botEntry(bot?.name ?? botId)}>
+                                {bot?.name ?? botId}
+                              </button>
+                            </li>
+                          )
+                        })}
+                        <li>
+                          <button type="button" onClick={() => setPanel('manage-bots')} data-testid="member-manage-bots">
+                            {MANAGE_STRINGS[lang].openManageBots}
+                          </button>
+                        </li>
+                        <li>
+                          <button type="button" onClick={() => setPanel('manage-agents')} data-testid="member-manage-agents">
+                            {MANAGE_STRINGS[lang].openManageAgents}
+                          </button>
+                        </li>
+                        <li>
+                          <button type="button" onClick={() => setPanel('manage-memory')} data-testid="member-manage-memory">
+                            {TOOLS_STRINGS[lang].openMemory}
+                          </button>
+                        </li>
+                        {hasBrowserField && (
+                          <li>
+                            <button type="button" onClick={() => setPanel('manage-browser')} data-testid="member-manage-browser">
+                              {TOOLS_STRINGS[lang].openBrowser}
+                            </button>
+                          </li>
+                        )}
+                      </ul>
+                    )}
+                  </div>
+                </div>
+                {dialogCollapsed && (
+                  // 收起后的贴边把手：可读名称、可点击展开
+                  <button
+                    type="button"
+                    class="pixel-chat-dialog__handle"
+                    data-testid="chat-dialog-handle"
+                    aria-label={s.chatDialogExpand}
+                    title={s.chatDialogShortcutHint}
+                    onClick={() => setDialogCollapsed(false)}
+                    ref={dialogHandleRef}
+                  >
+                    «
+                  </button>
                 )}
-              </ul>
-            </aside>
+              </aside>
+            </>
           )}
-      </main>
+        </main>
 
       {panel === 'manage-bots' && (
         <ManageBotsPanel
@@ -1750,8 +2010,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                   type="button"
                   data-testid="search-hit"
                   onClick={() => {
-                    if (h.kind === 'room') enterRoom(h.id, h.floorId)
-                    else enterRoom(h.id, h.floorId)
+                    // 搜索结果打开的是该目标的聊天：强制展开对话框并清除收起记忆
+                    openChatTarget(h.id, h.floorId)
                     setPanel('none')
                     setQuery('')
                   }}
@@ -1780,7 +2040,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                       data-testid="needsyou-item"
                       onClick={() => {
                         // 只展示 + 跳转：跳到对应聊天，面板先占位；不含任何写操作与作答
-                        enterRoom(item.chatId, null)
+                        openChatTarget(item.chatId, null)
                         setPanel('none')
                       }}
                     >
@@ -1834,10 +2094,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                   <button
                     type="button"
                     data-testid="offline-hit"
-                    onClick={() => {
-                      enterRoom(hit.chatId, null)
-                      setPanel('none')
-                    }}
+                  onClick={() => {
+                    openChatTarget(hit.chatId, null)
+                    setPanel('none')
+                  }}
                   >
                     {hit.text}
                     <span class="pixel-panel__hint"> · {chatTitle(hit.chatId)}</span>

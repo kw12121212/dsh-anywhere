@@ -5,6 +5,7 @@ import type { FloorLayout } from '../../main/scene/layout'
 import type { Scene } from '../../main/scene/scene'
 import {
   MAX_SCALE,
+  availableWidth,
   blockFraming,
   clampFrame,
   fitFrame,
@@ -229,5 +230,62 @@ describe('camera > 小镇全景的取景目标', () => {
     const toBlock = transitionFrame(plaza, block, 0.5, w, h)
     expect(Number.isInteger(toBlock.scale)).toBe(true)
     expect(transitionFrame(plaza, block, 1, w, h).scale).toBe(3)
+  })
+
+  it('对话框让位（inset）：inset 为 0 时 fitScale / fitFrame / clampFrame / panBy / zoomBy / transitionFrame 与原结果逐值相同', () => {
+    const viewW = 1280
+    const viewH = 720
+    for (const rect of [floor, room, wide]) {
+      expect(fitScale(rect, viewW, viewH, 0)).toBe(fitScale(rect, viewW, viewH))
+      expect(fitFrame(rect, viewW, viewH, 0)).toEqual(fitFrame(rect, viewW, viewH))
+      const frame = fitFrame(rect, viewW, viewH)
+      const fit = fitScale(rect, viewW, viewH)
+      expect(clampFrame(frame, rect, viewW, viewH, fit, 0)).toEqual(clampFrame(frame, rect, viewW, viewH, fit))
+      expect(panBy(frame, rect, viewW, viewH, fit, 30, -20, 0)).toEqual(panBy(frame, rect, viewW, viewH, fit, 30, -20))
+      expect(zoomBy(frame, rect, viewW, viewH, fit, 1, viewW / 2, viewH / 2, 0)).toEqual(zoomBy(frame, rect, viewW, viewH, fit, 1, viewW / 2, viewH / 2))
+      expect(transitionFrame(floor, rect, 0.5, viewW, viewH, 0)).toEqual(transitionFrame(floor, rect, 0.5, viewW, viewH))
+    }
+    expect(availableWidth(viewW, 0)).toBe(viewW)
+    expect(availableWidth(viewW, -4)).toBe(viewW)
+    expect(availableWidth(viewW, Number.NaN)).toBe(viewW)
+  })
+
+  it('对话框让位（inset）：可用宽度 = 视口宽度 − inset，适配倍数受可用宽度限制，建筑在左侧可用区居中且右缘不越过可用区', () => {
+    expect(availableWidth(1280, 368)).toBe(912)
+    expect(availableWidth(100, 400)).toBe(1)
+    // 房间取景 80×112：1280 宽下受高度限制 6 倍；可用宽 272（inset 1008）时降到 3 倍
+    expect(fitScale(room, 1280, 720)).toBe(6)
+    expect(fitScale(room, 1280, 720, 368)).toBe(6)
+    expect(fitScale(room, 1280, 720, 1008)).toBe(3)
+    // 居中在左侧可用区：内容中心 = 可用区中心，右缘不超过可用宽度；竖直方向不受 inset 影响
+    const inset = 368
+    const avail = 1280 - inset
+    const frame = fitFrame(room, 1280, 720, inset)
+    const contentW = room.width * frame.scale
+    expect(frame.x).toBeCloseTo(room.x - (avail / frame.scale - room.width) / 2, 9)
+    expect(frame.y).toBe(fitFrame(room, 1280, 720).y)
+    const left = (room.x - frame.x) * frame.scale
+    expect(left).toBeCloseTo((avail - contentW) / 2, 9)
+    expect(left + contentW).toBeLessThanOrEqual(avail)
+  })
+
+  it('对话框让位（inset）：内容宽于可用区时视口左上角钳在边界内、不进入右侧让位区；panBy / zoomBy / 过渡末帧同样带 inset', () => {
+    const bounds = wide
+    const inset = 368
+    const avail = 1280 - inset
+    // 4 倍下可视世界宽 = 可用宽 / 4；视口左上角钳在 [边界左缘, 边界左缘 + 边界宽 − 可视世界宽]
+    const clamped = clampFrame({ x: 5000, y: 0, scale: 4 }, bounds, 1280, 720, 1, inset)
+    expect(clamped.x).toBe(-1000 + 4000 - avail / 4)
+    expect(clampFrame({ x: -5000, y: 0, scale: 4 }, bounds, 1280, 720, 1, inset).x).toBe(-1000)
+    // 不带 inset 时右缘可以到整个视口宽度
+    expect(clampFrame({ x: 5000, y: 0, scale: 4 }, bounds, 1280, 720, 1).x).toBe(-1000 + 4000 - 1280 / 4)
+    // 平移到最右后仍停在让位区左缘
+    expect(panBy({ x: -1000, y: -1000, scale: 4 }, bounds, 1280, 720, 1, -99999, 0, inset).x).toBe(-1000 + 4000 - avail / 4)
+    // 缩放：指针下的世界点保持不动（锚点在 640,360），再按可用宽钳制
+    const zoomed = zoomBy({ x: -1000, y: -1000, scale: 4 }, bounds, 1280, 720, 1, 2, 640, 360, inset)
+    expect(zoomed.x).toBeCloseTo(-840 - 640 / 6, 9)
+    expect(zoomed.y).toBeCloseTo(-910 - 360 / 6, 9)
+    // 过渡末帧等于带 inset 的取景
+    expect(transitionFrame(floor, room, 1, 1280, 720, inset)).toEqual(fitFrame(room, 1280, 720, inset))
   })
 })

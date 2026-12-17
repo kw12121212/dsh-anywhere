@@ -2,7 +2,7 @@
 // 内联 SVG 像素块，shape-rendering=crispEdges 保持像素风，fill=currentColor 随主题着色，不引入新资产或依赖。
 // 图标对读屏与焦点隐藏：可读名称由所在按钮的 aria-label 给出，图标本身不承载语义。
 
-export type PixelIconName = 'search' | 'needsyou' | 'bots' | 'agents' | 'memory' | 'browser' | 'settings' | 'offline' | 'sound'
+export type PixelIconName = 'search' | 'needsyou' | 'bots' | 'agents' | 'memory' | 'browser' | 'settings' | 'offline' | 'sound' | 'dialog' | 'house'
 
 /** 8 行 × 8 列的像素图案：# 为填充，. 为空。 */
 const PATTERNS: Record<PixelIconName, readonly string[]> = {
@@ -23,10 +23,14 @@ const PATTERNS: Record<PixelIconName, readonly string[]> = {
   // 下载到托盘（离线与缓存）
   offline: ['...##...', '..####..', '.######.', '...##...', '...##...', '.#.##.#.', '.######.', '........'],
   // 喇叭（声音）
-  sound: ['...#....', '..##....', '.###....', '#####...', '#####...', '.###....', '..##....', '...#....']
+  sound: ['...#....', '..##....', '.###....', '#####...', '#####...', '.###....', '..##....', '...#....'],
+  // 对话气泡（聊天对话框，electron-office-fullscreen-scene）
+  dialog: ['.######.', '#......#', '#......#', '#......#', '.######.', '..##....', '.#......', '........'],
+  // 房顶与墙（建筑招牌，electron-office-fullscreen-scene）
+  house: ['...##...', '..####..', '.######.', '########', '.##..##.', '.##..##.', '.##..##.', '........']
 }
 
-export const PIXEL_ICON_NAMES: readonly PixelIconName[] = ['search', 'needsyou', 'bots', 'agents', 'memory', 'browser', 'settings', 'offline', 'sound']
+export const PIXEL_ICON_NAMES: readonly PixelIconName[] = ['search', 'needsyou', 'bots', 'agents', 'memory', 'browser', 'settings', 'offline', 'sound', 'dialog', 'house']
 
 export interface PixelIconProps {
   name: PixelIconName

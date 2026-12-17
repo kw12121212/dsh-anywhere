@@ -103,21 +103,38 @@ export function isChatDialogCollapsed(prefs: ChatDialogPrefs, targetId: string):
   return Object.hasOwn(prefs, targetId) && prefs[targetId] === true
 }
 
+/**
+ * 在偏好表里记录某目标的收起 / 展开（不改入参）：展开即移除该条目；状态没变时返回原表。
+ * 调用方拿返回的表更新自己的状态并经 writeChatDialogPrefs 写回（外壳把表放在 state 里、与 localStorage 保持一致）。
+ */
+export function withChatDialogCollapsed(prefs: ChatDialogPrefs, targetId: string, collapsed: boolean): ChatDialogPrefs {
+  if (isChatDialogCollapsed(prefs, targetId) === collapsed) return prefs
+  const next: Record<string, true> = emptyPrefs()
+  for (const [key, value] of Object.entries(prefs)) if (value === true) next[key] = true
+  if (collapsed) next[targetId] = true
+  else delete next[targetId]
+  return next
+}
+
+/** 从偏好表里移除某目标的收起记录（不改入参）：主动打开聊天时写回展开用；没有记录时返回原表。 */
+export function withoutChatDialogCollapsed(prefs: ChatDialogPrefs, targetId: string): ChatDialogPrefs {
+  return withChatDialogCollapsed(prefs, targetId, false)
+}
+
 /** 记录某目标的收起/展开并写回：展开即移除该条目；状态没变时不写存储。返回写回后的偏好。 */
 export function setChatDialogCollapsed(targetId: string, collapsed: boolean, storage?: DialogStorage | null): ChatDialogPrefs {
   const current = readChatDialogPrefs(storage)
-  if (isChatDialogCollapsed(current, targetId) === collapsed) return current
-  const next: Record<string, true> = emptyPrefs()
-  for (const [key, value] of Object.entries(current)) if (value === true) next[key] = true
-  if (collapsed) next[targetId] = true
-  else delete next[targetId]
-  writeChatDialogPrefs(next, storage)
+  const next = withChatDialogCollapsed(current, targetId, collapsed)
+  if (next !== current) writeChatDialogPrefs(next, storage)
   return next
 }
 
 /** 主动打开聊天：清除该目标的收起记录并写回展开（没有记录时不写存储）。返回写回后的偏好。 */
 export function clearChatDialogCollapsed(targetId: string, storage?: DialogStorage | null): ChatDialogPrefs {
-  return setChatDialogCollapsed(targetId, false, storage)
+  const current = readChatDialogPrefs(storage)
+  const next = withoutChatDialogCollapsed(current, targetId)
+  if (next !== current) writeChatDialogPrefs(next, storage)
+  return next
 }
 
 // ---------- 快捷键 ----------
