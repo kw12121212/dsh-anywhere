@@ -758,8 +758,11 @@ button {
   transform: translate(-50%, -50%);
 }
 
+/* 搜索 / 需要你 / 离线面板与管理 / 设置面板（.pixel-manage-panel）是模态层：层级高于场景浮层（4）与右侧对话框列（3），
+   全屏场景后对话框列铺满右侧全高，不抬层级会压住这些面板的关闭按钮与卡片 */
 .pixel-panel {
   position: fixed;
+  z-index: 6;
   top: 3rem;
   right: 1rem;
   width: min(28rem, 90vw);
@@ -947,6 +950,7 @@ a {
    头部、提示与页签固定，仅内容区滚动 —— */
 .pixel-manage-panel {
   position: fixed;
+  z-index: 6;
   top: 3rem;
   left: 50%;
   transform: translateX(-50%);
