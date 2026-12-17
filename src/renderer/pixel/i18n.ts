@@ -529,6 +529,74 @@ export const ROOM_OBJECTS_STRINGS: Record<'zh' | 'en', RoomObjectsStrings> = {
   }
 }
 
+/**
+ * 建筑内部只读信息面板（electron-office-inworld-info，规格 pixel-office-inworld-info）的可读名称与状态文字。
+ * 任务目标、待办正文、群目标与阶段标题、工具名是数据，不经这里翻译；任务状态标签复用 ROOM_OBJECTS_STRINGS.taskStatus。
+ */
+export interface InworldStrings {
+  /** 四类面板的可读名称（role=group 的 aria-label）。 */
+  panelAria: Record<'whiteboard' | 'sticky-wall' | 'goal-bar' | 'monitor', string>
+  /** 任务卡条目的可读名称：任务目标与状态标签。 */
+  taskAria: (goal: string, statusLabel: string) => string
+  /** 待办条目的可读名称：待办正文与完成 / 未完成。 */
+  todoAria: (text: string, stateLabel: string) => string
+  todoDone: string
+  todoOpen: string
+  /** 溢出数量的可读文本。 */
+  moreTasks: (count: number) => string
+  moreTodos: (count: number) => string
+  /** 群目标标题的可读名称。 */
+  goalTitle: (title: string) => string
+  /** 目标条进度文字的可读名称：已完成阶段数 / 总阶段数。 */
+  goalProgress: (done: number, total: number) => string
+  /** 当前阶段的可读名称：阶段标题与阶段状态。 */
+  goalCurrent: (title: string, stateLabel: string) => string
+  stageState: Record<'pending' | 'active' | 'done', string>
+  /** 显示器工具条目的可读名称。 */
+  toolAria: (tool: string) => string
+  /** 缩放较小时每个面板的摘要单行。 */
+  summaryTasks: (count: number) => string
+  summaryTodos: (open: number, total: number) => string
+  summaryGoal: (done: number, total: number) => string
+}
+
+export const INWORLD_STRINGS: Record<'zh' | 'en', InworldStrings> = {
+  zh: {
+    panelAria: { 'whiteboard': '白板任务', 'sticky-wall': '便签墙待办', 'goal-bar': '目标条进度', monitor: '显示器工具' },
+    taskAria: (goal, statusLabel) => `任务：${goal}（${statusLabel}）`,
+    todoAria: (text, stateLabel) => `待办：${text}（${stateLabel}）`,
+    todoDone: '已完成',
+    todoOpen: '未完成',
+    moreTasks: (count) => `还有 ${count} 项任务`,
+    moreTodos: (count) => `还有 ${count} 项待办`,
+    goalTitle: (title) => `群目标：${title}`,
+    goalProgress: (done, total) => `已完成 ${done}/${total} 个阶段`,
+    goalCurrent: (title, stateLabel) => `当前阶段：${title}（${stateLabel}）`,
+    stageState: { pending: '待开始', active: '进行中', done: '已完成' },
+    toolAria: (tool) => `正在使用的工具：${tool}`,
+    summaryTasks: (count) => `${count} 项任务`,
+    summaryTodos: (open, total) => `${open}/${total} 项未完成`,
+    summaryGoal: (done, total) => `${done}/${total}`
+  },
+  en: {
+    panelAria: { 'whiteboard': 'Whiteboard tasks', 'sticky-wall': 'Sticky notes', 'goal-bar': 'Goal progress', monitor: 'Monitor tool' },
+    taskAria: (goal, statusLabel) => `Task: ${goal} (${statusLabel})`,
+    todoAria: (text, stateLabel) => `To-do: ${text} (${stateLabel})`,
+    todoDone: 'Done',
+    todoOpen: 'Open',
+    moreTasks: (count) => `${count} more tasks`,
+    moreTodos: (count) => `${count} more to-dos`,
+    goalTitle: (title) => `Group goal: ${title}`,
+    goalProgress: (done, total) => `${done} of ${total} stages done`,
+    goalCurrent: (title, stateLabel) => `Current stage: ${title} (${stateLabel})`,
+    stageState: { pending: 'Pending', active: 'Active', done: 'Done' },
+    toolAria: (tool) => `Tool in use: ${tool}`,
+    summaryTasks: (count) => `${count} tasks`,
+    summaryTodos: (open, total) => `${open}/${total} open`,
+    summaryGoal: (done, total) => `${done}/${total}`
+  }
+}
+
 export interface SideChatStrings {
   title: string
   openBtn: string

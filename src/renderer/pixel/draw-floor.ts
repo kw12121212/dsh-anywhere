@@ -20,6 +20,7 @@ import {
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
 import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, cellKind, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
 import { type Scene, type SceneBot } from '../../main/scene/scene'
+import { INWORLD_PALETTE_SLOTS, type InworldDrawLayer } from './inworld-info'
 import { frameIndexFor, stepOffset } from './animation-clock'
 import { blitRect, createBuffer, type PixelBuffer } from './blit'
 
@@ -170,6 +171,11 @@ export interface DrawFloorInput {
   stepProgress?: number
   /** 悬停高亮（electron-office-scene-hit-targets）：给目标房间包围盒或小人身体框在最上层画高亮框；缺省不画。 */
   highlight?: Highlight | null
+  /**
+   * 建筑内部场景内只读信息面板的图形层（electron-office-inworld-info）：面板底、边框、状态形状、勾选框、进度分段与工具标记，
+   * 画在家具层之上、小人层之下；缺省（或 null）时一笔不画，缓冲与不传时逐字节一致。
+   */
+  inworld?: InworldDrawLayer | null
 }
 
 /** 悬停高亮目标：房间包围盒（kind=room，id=roomId）或小人身体框（kind=bot，id=botId / agentId）。 */
@@ -285,6 +291,10 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
     }
   }
 
+  // 2b. 信息面板图形层（electron-office-inworld-info）：家具之上、小人之下。色块的世界源像素矩形由纯逻辑 inworld-info.ts 给出，
+  //     这里只按 INWORLD_PALETTE_SLOTS 解析图集调色板槽位填色；不传 inworld 时一笔不画。
+  if (input.inworld !== undefined && input.inworld !== null) paintInworld(buffer, atlas, input.inworld, view, ox, oy)
+
   // 3. 小人层：格 y 升序（画家序：下方的盖住上方的），同 y 按 x 升序
   const frameW = atlas.characterFrame.width * view.scale
   const frameH = atlas.characterFrame.height * view.scale
@@ -391,6 +401,16 @@ function fillRectClipped(buffer: PixelBuffer, x: number, y: number, width: numbe
       buffer.data[o + 2] = colour.b
       buffer.data[o + 3] = 255
     }
+  }
+}
+
+/** 画信息面板图形层：逐块把世界源像素矩形按整数倍放大后填调色板槽位的颜色；图集缺该槽位时跳过这一块，不报错，其余照常。 */
+function paintInworld(buffer: PixelBuffer, atlas: Atlas, layer: InworldDrawLayer, view: Viewport, ox: number, oy: number): void {
+  const scale = view.scale
+  for (const mark of layer.marks) {
+    const entry = atlas.paletteByName.get(INWORLD_PALETTE_SLOTS[mark.slot])
+    if (entry === undefined) continue
+    fillRectClipped(buffer, ox + mark.rect.x * scale, oy + mark.rect.y * scale, mark.rect.width * scale, mark.rect.height * scale, entry.rgba)
   }
 }
 

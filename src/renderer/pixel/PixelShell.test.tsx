@@ -2968,3 +2968,269 @@ describe('Shell > 全屏场景与聊天对话框（electron-office-fullscreen-sc
   })
 
 })
+
+// 建筑内部场景内的只读信息面板（electron-office-inworld-info t2，规格 pixel-office-inworld-info）：DOM 文字叠层的渲染、条目与数据属性、
+// 与气泡层的先后、定位方式、无交互元素、English 文案、缺失字段降级、缩放摘要与避让。面板几何与位图图形由 inworld-info.test 与
+// inworld-info.render.test 覆盖；这里只验接线。
+describe('Shell > 建筑内部场景内的只读信息面板（electron-office-inworld-info）', () => {
+  type Bot = Partial<SceneBot> & { botId: string }
+  // 标准双人房：包围盒 (1,0) 7×8、内部 (2,1) 5×6、门 (4,7)、工位 (3,2) 与 (5,2)
+  const ROOM = {
+    roomId: 'room-1',
+    x: 1,
+    y: 0,
+    width: 7,
+    height: 8,
+    interior: { x: 2, y: 1, width: 5, height: 6 },
+    door: { x: 4, y: 7 },
+    seats: [
+      { botId: 'bot-alice', x: 3, y: 2 },
+      { botId: 'bot-bob', x: 5, y: 2 }
+    ]
+  }
+  const quietTeam = { ...team, prefs: { motion: 'quiet' } }
+  const infoRoom = {
+    ...team.rooms[0],
+    members: ['bot-alice', 'bot-bob'],
+    tasks: {
+      t1: { id: 't1', botId: 'bot-alice', goal: 'Write docs', status: 'active', startedAt: 1 },
+      t2: { id: 't2', botId: 'bot-bob', goal: 'Review PR', status: 'review', startedAt: 2 },
+      t3: { id: 't3', botId: 'bot-alice', goal: 'Fix build', status: 'blocked', startedAt: 3 },
+      t4: { id: 't4', botId: 'bot-bob', goal: 'Ship release', status: 'active', startedAt: 4 }
+    },
+    todos: [
+      { id: 'd1', text: 'done item', done: true, createdAt: 1 },
+      { id: 'o1', text: 'open item', done: false, createdAt: 2 }
+    ],
+    goal: { title: 'Ship', status: 'active', current: 's2', stages: [{ id: 's1', title: 'Design', status: 'done' }, { id: 's2', title: 'Build', status: 'active' }] }
+  }
+  const infoTeam = {
+    ...quietTeam,
+    rooms: [infoRoom, team.rooms[1]],
+    // bot-alice 在房间条目里是 cargo、work.bots 里是 bash：房间条目优先；bot-bob 只在 work.bots 有 git：回退取得
+    work: { ...team.work, rooms: { 'room-1': [{ botId: 'bot-alice', tool: 'cargo' }] }, bots: { 'bot-alice': { tool: 'bash' }, 'bot-bob': { tool: 'git' } } }
+  }
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  /** 场景替身：Alice、Bob 坐在房间里，extra 是站到别处的小人（如访客）。 */
+  function useInworldScene(extra: Bot[] = []): void {
+    const bots: Bot[] = [{ botId: 'bot-alice', cell: { x: 3, y: 2 } }, { botId: 'bot-bob', cell: { x: 5, y: 2 } }, ...extra]
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        layouts: new Map([['sec-a', { floorId: 'sec-a', width: 16, height: 9, rooms: [ROOM] }]]),
+        bots: bots.map(({ botId, ...rest }) => ({
+          botId,
+          floorId: 'sec-a',
+          cell: { x: 1, y: 1 },
+          facing: 'down',
+          status: 'idle',
+          moving: false,
+          speaking: false,
+          targetCell: null,
+          waitTicks: 0,
+          doneSeen: new Map<string, number>(),
+          homeRoomId: null,
+          currentRoomId: null,
+          memberRoomIds: [],
+          ...rest
+        })),
+        agents: []
+      }) as unknown as Scene
+  }
+  const layerOf = (host: HTMLElement): HTMLElement => host.querySelector('[data-testid="inworld-layer"]') as HTMLElement
+  const panelsOf = (host: HTMLElement): HTMLElement[] => [...host.querySelectorAll<HTMLElement>('[data-panel-id]')]
+  const panelOf = (host: HTMLElement, testid: string, botId?: string): HTMLElement => {
+    const found = [...host.querySelectorAll<HTMLElement>(`[data-testid="${testid}"]`)].find((el) => botId === undefined || el.dataset.botId === botId)
+    if (found === undefined) throw new Error(`missing ${testid}${botId === undefined ? '' : ` of ${botId}`}`)
+    return found
+  }
+  const rowsOf = (el: HTMLElement): HTMLElement[] => [...el.querySelectorAll<HTMLElement>(':scope > .pixel-inworld__row')]
+  const draws = (): DrawFloorInput[] => vi.mocked(drawFloor).mock.calls.map((c) => c[0])
+  async function openRoomView(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+  }
+  async function rerender(host: HTMLElement, nextTeam: Record<string, unknown>, lang: 'zh' | 'en'): Promise<void> {
+    render(<Shell lang={lang} platform="linux" team={nextTeam as never} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    await wait(60)
+  }
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('房间内部：四类面板带可读名称、条目 testid 与数据属性；文本是数据加状态文字；工具取房间条目、缺失回退 work.bots', async () => {
+    useInworldScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: infoTeam })
+    await openRoomView(host)
+    expect(host.querySelector('main')?.getAttribute('data-level')).toBe('room')
+    const layer = layerOf(host)
+    expect(layer.getAttribute('class')).toBe('pixel-inworld')
+    expect(panelsOf(host).map((el) => [el.dataset.testid, el.dataset.panelId])).toEqual([
+      ['inworld-whiteboard', 'whiteboard'],
+      ['inworld-sticky-wall', 'sticky-wall'],
+      ['inworld-goal-bar', 'goal-bar'],
+      ['inworld-monitor', 'monitor:bot-alice'],
+      ['inworld-monitor', 'monitor:bot-bob']
+    ])
+    // 白板：3 条任务卡（startedAt 升序）与溢出 +1；状态文字与数据拼在一行，可读名称经 I18n
+    const whiteboard = panelOf(host, 'inworld-whiteboard')
+    expect(whiteboard.getAttribute('role')).toBe('group')
+    expect(whiteboard.getAttribute('aria-label')).toBe('白板任务')
+    expect([whiteboard.dataset.count, whiteboard.dataset.overflow, whiteboard.dataset.compact, whiteboard.dataset.textVisible]).toEqual(['3', '1', 'false', 'true'])
+    const cards = [...whiteboard.querySelectorAll<HTMLElement>('[data-testid="inworld-task-card"]')]
+    expect(cards.map((el) => [el.dataset.status, el.textContent])).toEqual([
+      ['active', 'Write docs · 进行中'],
+      ['review', 'Review PR · 待复核'],
+      ['blocked', 'Fix build · 受阻']
+    ])
+    expect(cards[0]?.getAttribute('role')).toBe('note')
+    expect(cards[0]?.getAttribute('aria-label')).toBe('任务：Write docs（进行中）')
+    const overflow = whiteboard.querySelector<HTMLElement>('[data-testid="inworld-task-overflow"]')
+    expect([overflow?.dataset.overflow, overflow?.textContent, overflow?.getAttribute('aria-label')]).toEqual(['1', '+1', '还有 1 项任务'])
+    // 便签墙：未完成在前；勾选状态同时以形状（位图）与文字表达
+    const sticky = panelOf(host, 'inworld-sticky-wall')
+    expect([...sticky.querySelectorAll<HTMLElement>('[data-testid="inworld-todo"]')].map((el) => [el.dataset.done, el.textContent])).toEqual([
+      ['false', 'open item · 未完成'],
+      ['true', 'done item · 已完成']
+    ])
+    // 目标条：标题 + 已完成/总数 + 当前阶段
+    const goalBar = panelOf(host, 'inworld-goal-bar')
+    expect([goalBar.querySelector<HTMLElement>('[data-testid="inworld-goal-title"]')?.textContent]).toEqual(['Ship'])
+    const progress = goalBar.querySelector<HTMLElement>('[data-testid="inworld-goal-progress"]')
+    expect([progress?.dataset.done, progress?.dataset.total, progress?.dataset.current, progress?.textContent]).toEqual(['1', '2', '1', '1/2 · Build'])
+    // 显示器：bot-alice 取房间条目的 cargo（不是 work.bots 的 bash），bot-bob 回退取得 git
+    const alice = panelOf(host, 'inworld-monitor', 'bot-alice')
+    expect([alice.dataset.tool, rowsOf(alice).map((el) => el.textContent), rowsOf(alice)[0]?.getAttribute('aria-label')]).toEqual(['cargo', ['cargo'], '正在使用的工具：cargo'])
+    expect(rowsOf(panelOf(host, 'inworld-monitor', 'bot-bob')).map((el) => [el.dataset.tool, el.textContent])).toEqual([['git', 'git']])
+    // 面板把图形层交给 drawFloor（位图里画面板底与形状）
+    const last = draws()[draws().length - 1]
+    expect(last?.inworld?.marks.length ?? 0).toBeGreaterThan(0)
+  })
+
+  it('叠层排在气泡与名字标签之下（DOM 顺序在 floor-overlays 之前）；位置按镜头帧写 left / top / width / height', async () => {
+    useInworldScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: infoTeam })
+    await openRoomView(host)
+    const layer = layerOf(host)
+    const overlays = host.querySelector('[data-testid="floor-overlays"]') as HTMLElement
+    expect(layer.compareDocumentPosition(overlays) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    // 热区按钮层也在信息层之后：热区照常可点
+    const hits = host.querySelector('.pixel-floor__hits') as HTMLElement
+    expect(layer.compareDocumentPosition(hits) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+    // 房间取景 4 倍、镜头 (−42, −42)：对话框列让出右侧 368px 后，房间包围盒 (16,0) 112×128 源像素在 912 宽的可用区居中
+    // （左边距 232 CSS 像素 → camera.x = 16 − 232/4）。白板 (32,16) 16×32 源像素 → (296, 232) 64×128
+    const whiteboard = panelOf(host, 'inworld-whiteboard')
+    expect([whiteboard.style.left, whiteboard.style.top, whiteboard.style.width, whiteboard.style.height]).toEqual(['296px', '232px', '64px', '128px'])
+    const goalBar = panelOf(host, 'inworld-goal-bar')
+    expect([goalBar.style.left, goalBar.style.width]).toEqual(['424px', '64px'])
+    // 显示器面板在显示器正下方一格行内：(4,3) 显示器 → 面板 (64,64) 16×12 → (424, 424) 64×48
+    const monitor = panelOf(host, 'inworld-monitor', 'bot-alice')
+    expect([monitor.style.left, monitor.style.top, monitor.style.width, monitor.style.height]).toEqual(['424px', '424px', '64px', '48px'])
+    // 行按比例排在面板内：白板 3 条任务 + 溢出行 → 4 行，各占面板文字区（30 源像素）的 1/4，从形状右侧 9 源像素处起
+    const rows = rowsOf(whiteboard)
+    expect(rows).toHaveLength(4)
+    expect(rows[0]?.style.height).toBe(`${(7.5 / 32) * 100}%`)
+    expect(rows[0]?.style.left).toBe(`${(9 / 16) * 100}%`)
+    expect(rows[1]?.style.top).toBe(`${(1 + 7.5) / 32 * 100}%`)
+  })
+
+  it('叠层没有按钮、输入、链接或可聚焦元素，不进 Tab 顺序；既有白板 / 便签墙 / 目标条 / 小人热区照常可点', async () => {
+    useInworldScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: infoTeam })
+    await openRoomView(host)
+    const layer = layerOf(host)
+    expect(layer.querySelectorAll('button, a, input, select, textarea, [tabindex]')).toHaveLength(0)
+    expect(panelsOf(host).every((el) => el.getAttribute('class') === 'pixel-inworld__panel')).toBe(true)
+    const hitKinds = [...host.querySelectorAll<HTMLElement>('[data-testid="scene-hit-target"]')].map((b) => `${b.dataset.hitKind}:${b.dataset.targetId}`)
+    expect(hitKinds).toEqual(expect.arrayContaining(['whiteboard:whiteboard', 'sticky-wall:sticky-wall', 'goal-bar:goal-bar', 'bot:bot-alice', 'bot:bot-bob']))
+    // 点白板热区仍打开任务看板（既有完整面板）
+    ;(host.querySelector('[data-testid="scene-hit-target"][data-hit-kind="whiteboard"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="room-objects-panel"]')).not.toBeNull()
+  })
+
+  it('English：面板可读名称与状态文字是英文，数据原样；切换语言后文字按新语言重建', async () => {
+    useInworldScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: infoTeam, lang: 'en' })
+    await openRoomView(host)
+    expect(panelOf(host, 'inworld-whiteboard').getAttribute('aria-label')).toBe('Whiteboard tasks')
+    expect([...panelOf(host, 'inworld-whiteboard').querySelectorAll<HTMLElement>('[data-testid="inworld-task-card"]')].map((el) => el.textContent)).toEqual([
+      'Write docs · Active',
+      'Review PR · Review',
+      'Fix build · Blocked'
+    ])
+    expect(panelOf(host, 'inworld-sticky-wall').querySelector<HTMLElement>('[data-testid="inworld-todo"]')?.textContent).toBe('open item · Open')
+    expect(panelOf(host, 'inworld-goal-bar').querySelector<HTMLElement>('[data-testid="inworld-goal-progress"]')?.textContent).toBe('1/2 · Build')
+    expect(panelOf(host, 'inworld-monitor', 'bot-alice').getAttribute('aria-label')).toBe('Monitor tool')
+    expect(rowsOf(panelOf(host, 'inworld-monitor', 'bot-alice'))[0]?.getAttribute('aria-label')).toBe('Tool in use: cargo')
+    // 切回中文：数据签名没变，文字仍要按新语言重建
+    await rerender(host, infoTeam, 'zh')
+    expect(panelOf(host, 'inworld-whiteboard').getAttribute('aria-label')).toBe('白板任务')
+    expect(panelOf(host, 'inworld-whiteboard').querySelector<HTMLElement>('[data-testid="inworld-task-card"]')?.textContent).toBe('Write docs · 进行中')
+  })
+
+  it('字段缺失或为空不渲染对应面板，不影响其它面板；小镇全景不渲染任何面板', async () => {
+    useInworldScene()
+    stubStageSize(1280, 720)
+    const bare = { ...quietTeam, rooms: [{ ...team.rooms[0], members: ['bot-alice', 'bot-bob'] }, team.rooms[1]], work: {} }
+    const host = mount({ team: bare })
+    // 小镇全景：层常驻但没有面板
+    expect(panelsOf(host)).toHaveLength(0)
+    await openRoomView(host)
+    expect(panelsOf(host)).toHaveLength(0)
+    // 只有群目标：只出目标条
+    await rerender(host, { ...bare, rooms: [{ ...bare.rooms[0], goal: infoRoom.goal }, team.rooms[1]] }, 'zh')
+    expect(panelsOf(host).map((el) => el.dataset.testid)).toEqual(['inworld-goal-bar'])
+    // 空集合不画空态面板；任务目标为空的任务不显示
+    await rerender(host, { ...bare, rooms: [{ ...bare.rooms[0], tasks: { t1: { id: 't1', goal: '   ', status: 'active', startedAt: 1 } }, todos: [] }, team.rooms[1]] }, 'zh')
+    expect(panelsOf(host)).toHaveLength(0)
+  })
+
+  it('镜头缩放较小：每面板只显示一行摘要（data-compact="true"），数据属性仍在', async () => {
+    useInworldScene()
+    stubStageSize(520, 300)
+    const host = mount({ team: infoTeam })
+    await openRoomView(host)
+    const whiteboard = panelOf(host, 'inworld-whiteboard')
+    expect(whiteboard.dataset.compact).toBe('true')
+    expect(panelsOf(host).every((el) => el.dataset.compact === 'true' && rowsOf(el).length === 1)).toBe(true)
+    expect(rowsOf(whiteboard)[0]?.textContent).toBe('4 项任务')
+    expect([whiteboard.dataset.count, whiteboard.dataset.overflow]).toEqual(['3', '1'])
+    expect(rowsOf(panelOf(host, 'inworld-goal-bar'))[0]?.textContent).toBe('1/2')
+    expect(rowsOf(panelOf(host, 'inworld-monitor', 'bot-alice'))[0]?.textContent).toBe('cargo')
+  })
+
+  it('小人站进面板列（访客坐在白板格）时该面板只留位图图形、不渲染文字；其它面板照常', async () => {
+    useInworldScene([{ botId: 'bot-v', cell: { x: 2, y: 1 } }])
+    stubStageSize(1280, 720)
+    const host = mount({ team: infoTeam })
+    await openRoomView(host)
+    const whiteboard = panelOf(host, 'inworld-whiteboard')
+    expect([whiteboard.dataset.textVisible, rowsOf(whiteboard).length]).toEqual(['false', 0])
+    // 面板元素仍在，位图里的面板图形照常交给 drawFloor
+    expect(draws()[draws().length - 1]?.inworld?.marks.some((mark) => mark.slot === 'panel' || mark.slot === 'monitorPanel')).toBe(true)
+    expect(panelOf(host, 'inworld-sticky-wall').dataset.textVisible).toBe('true')
+    expect(rowsOf(panelOf(host, 'inworld-sticky-wall'))).toHaveLength(2)
+    expect(panelOf(host, 'inworld-goal-bar').dataset.textVisible).toBe('true')
+  })
+
+  it('任务、待办、目标与工具文本只进 DOM：不写入本机存储', async () => {
+    useInworldScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: infoTeam })
+    await openRoomView(host)
+    expect(rowsOf(panelOf(host, 'inworld-whiteboard')).length).toBe(4)
+    const dataTexts = ['Write docs', 'open item', 'Ship', 'cargo', 'Design']
+    for (const store of [window.localStorage, window.sessionStorage]) {
+      const dump = JSON.stringify(Object.keys(store).map((key) => [key, store.getItem(key)]))
+      for (const text of dataTexts) expect(dump.includes(text)).toBe(false)
+    }
+  })
+})

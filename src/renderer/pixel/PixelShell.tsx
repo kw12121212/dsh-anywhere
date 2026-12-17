@@ -14,7 +14,7 @@ import { buildControlModel, buildDockModel } from './approvals'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
 import { canSteerWhenBusy, decodeImageLimits } from './chat-interaction'
-import { APPROVAL_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SETTINGS_STRINGS, SHELL_STRINGS, TOOLS_STRINGS } from './i18n'
+import { APPROVAL_STRINGS, INWORLD_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SETTINGS_STRINGS, SHELL_STRINGS, TOOLS_STRINGS, type InworldStrings } from './i18n'
 import { ManageAgentsPanel } from './ManageAgentsPanel'
 import { ManageBotsPanel } from './ManageBotsPanel'
 import { ManageBrowserPanel } from './ManageBrowserPanel'
@@ -35,6 +35,7 @@ import { type DaylightState, phaseAtHour, seasonAtMonth } from './daylight'
 import { drawTown, isIndoors } from './draw-town'
 import { bubbleKey, computeSceneBubbles, sceneBubblesSignature, type SceneBubbleOverlay } from './scene-bubbles'
 import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitAction, type HitTarget } from './scene-hit-targets'
+import { computeInworldPanels, INWORLD_BORDER, inworldPanelsSignature, toInworldDrawLayer, type InworldPanel, type InworldRow } from './inworld-info'
 import {
   MAX_SCALE,
   clampFrame,
@@ -111,6 +112,114 @@ export function shellControl(): ShellControl | null {
 /** 布局里的建筑包围盒；测试与旧数据的布局替身可以没有 rooms（取景与热区按没有建筑处理，不抛错）。 */
 function roomsOf(layout: Pick<FloorLayout, 'rooms'> | undefined): readonly { readonly roomId: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] {
   return layout?.rooms ?? []
+}
+
+/** 信息面板里的一行文字：testid、数据属性、双语可读名称与显示文本，以及它在面板内的行位（世界源像素，相对面板左上角）。 */
+interface InworldRowView {
+  readonly testid: string
+  readonly data: Readonly<Record<string, string>>
+  readonly aria: string
+  readonly text: string
+  readonly row: InworldRow
+}
+
+/** 四类面板的 testid（e2e 与单测按它定位；显示器面板可以有多个，按 data-bot-id 区分）。 */
+const INWORLD_PANEL_TESTID: Record<InworldPanel['kind'], string> = {
+  'whiteboard': 'inworld-whiteboard',
+  'sticky-wall': 'inworld-sticky-wall',
+  'goal-bar': 'inworld-goal-bar',
+  monitor: 'inworld-monitor'
+}
+
+/**
+ * 信息面板的文字行（electron-office-inworld-info）：任务卡、待办、目标条进度与显示器工具；缩放较小时每面板只有一行摘要。
+ * 显示文本与可读名称都是「数据 + 经 I18n 的状态文字」，数据本身不翻译；文本只进 DOM。
+ */
+function inworldRowViews(panel: InworldPanel, t: InworldStrings, taskStatus: Readonly<Record<string, string>>): InworldRowView[] {
+  const statusLabel = (status: string): string => taskStatus[status] ?? status
+  const out: InworldRowView[] = []
+  const push = (row: InworldRow | undefined, view: Omit<InworldRowView, 'row'>): void => {
+    if (row !== undefined) out.push({ ...view, row })
+  }
+  if (panel.kind === 'whiteboard') {
+    if (panel.compact) {
+      const count = panel.tasks.length + panel.overflow
+      push(panel.rows[0], { testid: 'inworld-task-card', data: { 'data-count': String(count) }, aria: t.summaryTasks(count), text: t.summaryTasks(count) })
+      return out
+    }
+    panel.tasks.forEach((task, index) =>
+      push(panel.rows[index], { testid: 'inworld-task-card', data: { 'data-status': task.status }, aria: t.taskAria(task.goal, statusLabel(task.status)), text: `${task.goal} · ${statusLabel(task.status)}` })
+    )
+    if (panel.overflow > 0) push(panel.rows[panel.tasks.length], { testid: 'inworld-task-overflow', data: { 'data-overflow': String(panel.overflow) }, aria: t.moreTasks(panel.overflow), text: `+${panel.overflow}` })
+    return out
+  }
+  if (panel.kind === 'sticky-wall') {
+    const open = panel.todos.filter((todo) => !todo.done).length
+    if (panel.compact) {
+      push(panel.rows[0], { testid: 'inworld-todo', data: { 'data-open': String(open), 'data-total': String(panel.todos.length) }, aria: t.summaryTodos(open, panel.todos.length), text: t.summaryTodos(open, panel.todos.length) })
+      return out
+    }
+    panel.todos.forEach((todo, index) =>
+      push(panel.rows[index], { testid: 'inworld-todo', data: { 'data-done': todo.done ? 'true' : 'false' }, aria: t.todoAria(todo.text, todo.done ? t.todoDone : t.todoOpen), text: `${todo.text} · ${todo.done ? t.todoDone : t.todoOpen}` })
+    )
+    if (panel.overflow > 0) push(panel.rows[panel.todos.length], { testid: 'inworld-todo-overflow', data: { 'data-overflow': String(panel.overflow) }, aria: t.moreTodos(panel.overflow), text: `+${panel.overflow}` })
+    return out
+  }
+  if (panel.kind === 'goal-bar') {
+    const goal = panel.goal
+    const progressData = { 'data-done': String(goal.done), 'data-total': String(goal.total), 'data-current': goal.currentIndex === null ? '' : String(goal.currentIndex) }
+    if (panel.compact) {
+      push(panel.rows[0], { testid: 'inworld-goal-progress', data: progressData, aria: `${t.goalTitle(goal.title)}，${t.goalProgress(goal.done, goal.total)}`, text: t.summaryGoal(goal.done, goal.total) })
+      return out
+    }
+    const stateLabel = goal.currentState === null ? '' : t.stageState[goal.currentState]
+    const progressAria = `${t.goalProgress(goal.done, goal.total)}${goal.currentTitle === null ? '' : `，${t.goalCurrent(goal.currentTitle, stateLabel)}`}`
+    push(panel.rows[0], { testid: 'inworld-goal-title', data: {}, aria: t.goalTitle(goal.title), text: goal.title })
+    push(panel.rows[1], { testid: 'inworld-goal-progress', data: progressData, aria: progressAria, text: `${t.summaryGoal(goal.done, goal.total)}${goal.currentTitle === null ? '' : ` · ${goal.currentTitle}`}` })
+    return out
+  }
+  push(panel.rows[0], { testid: 'inworld-tool', data: { 'data-bot-id': panel.botId, 'data-tool': panel.tool }, aria: t.toolAria(panel.tool), text: panel.tool })
+  return out
+}
+
+/** 信息面板自身的 data 属性：显示器带 Bot 与工具名，其余带条数与溢出，目标条带阶段进度。 */
+function inworldPanelData(panel: InworldPanel): Readonly<Record<string, string>> {
+  if (panel.kind === 'monitor') return { 'data-bot-id': panel.botId, 'data-tool': panel.tool }
+  if (panel.kind === 'goal-bar') return { 'data-done': String(panel.goal.done), 'data-total': String(panel.goal.total), 'data-current': panel.goal.currentIndex === null ? '' : String(panel.goal.currentIndex) }
+  const count = panel.kind === 'whiteboard' ? panel.tasks.length : panel.todos.length
+  return { 'data-count': String(count), 'data-overflow': String(panel.overflow) }
+}
+
+/** 一块信息面板的 DOM：role=group 带双语可读名称；与小人相交（textVisible 为 false）时只留位图图形、不渲染文字。 */
+function InworldPanelView({ panel, strings, taskStatus }: { panel: InworldPanel; strings: InworldStrings; taskStatus: Readonly<Record<string, string>> }): preact.JSX.Element {
+  const pct = (part: number, whole: number): string => `${(part / whole) * 100}%`
+  return (
+    <div
+      class="pixel-inworld__panel"
+      role="group"
+      aria-label={strings.panelAria[panel.labelKey]}
+      data-testid={INWORLD_PANEL_TESTID[panel.kind]}
+      data-panel-id={panel.id}
+      data-compact={panel.compact ? 'true' : 'false'}
+      data-text-visible={panel.textVisible ? 'true' : 'false'}
+      {...inworldPanelData(panel)}
+    >
+      {panel.textVisible &&
+        inworldRowViews(panel, strings, taskStatus).map((row, index) => (
+          <span
+            key={`${row.testid}-${index}`}
+            class="pixel-inworld__row"
+            role="note"
+            aria-label={row.aria}
+            data-testid={row.testid}
+            {...row.data}
+            style={{ top: pct(row.row.top, panel.rect.height), height: pct(row.row.height, panel.rect.height), left: pct(row.row.inset, panel.rect.width), width: pct(panel.rect.width - row.row.inset - INWORLD_BORDER, panel.rect.width) }}
+          >
+            {row.text}
+          </span>
+        ))}
+    </div>
+  )
 }
 
 /** 系统是否开启减少动态效果（mount 时读一次，之后由 matchMedia 的 change 事件驱动）。 */
@@ -530,6 +639,13 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const overlayLatestRef = useRef<readonly SceneBubbleOverlay[]>([])
   const bubbleDataRef = useRef<{ work: unknown; botTails: unknown }>({ work: undefined, botTails: undefined })
   bubbleDataRef.current = { work: team?.work, botTails: team?.botTails }
+  // 建筑内部场景内的只读信息面板文字（electron-office-inworld-info）：与气泡同一套「内容签名重建、每帧只改位置」的写法
+  const inworldRef = useRef<HTMLDivElement | null>(null)
+  const [inworldList, setInworldList] = useState<readonly InworldPanel[]>([])
+  const inworldSigRef = useRef('')
+  const inworldLatestRef = useRef<readonly InworldPanel[]>([])
+  // 面板数据来自团队数据里当前房间的条目与 work：绘制回调经 ref 读最新一份（当前房间要到导航与团队数据都定下后才取得到，见下方 currentRoom）
+  const inworldDataRef = useRef<{ roomRaw: unknown; work: unknown }>({ roomRaw: undefined, work: undefined })
   const fallbackNameRef = useRef(s.chatFallback)
   fallbackNameRef.current = s.chatFallback
   // 悬停的房间或小人：传给 drawFloor 在位图缓冲里画高亮框
@@ -837,6 +953,30 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     positionHits(targets)
   }
+  /** 把最新算出的信息面板锚点写到已挂载的面板上：只改 left / top / width / height，不重建元素（行按比例排在面板内）。 */
+  const positionInworld = (panels: readonly InworldPanel[]): void => {
+    const layer = inworldRef.current
+    if (layer === null) return
+    const latest = new Map(panels.map((panel) => [panel.id, panel]))
+    for (const el of layer.querySelectorAll<HTMLElement>('[data-panel-id]')) {
+      const panel = latest.get(el.dataset.panelId ?? '')
+      if (panel === undefined) continue
+      el.style.left = `${panel.anchor.left}px`
+      el.style.top = `${panel.anchor.top}px`
+      el.style.width = `${panel.anchor.width}px`
+      el.style.height = `${panel.anchor.height}px`
+    }
+  }
+  /** 每帧同步信息面板：内容签名变了才重建文字，否则只更新位置。 */
+  const syncInworld = (panels: readonly InworldPanel[]): void => {
+    inworldLatestRef.current = panels
+    const signature = inworldPanelsSignature(panels)
+    if (signature !== inworldSigRef.current) {
+      inworldSigRef.current = signature
+      setInworldList(panels)
+    }
+    positionInworld(panels)
+  }
   // 悬停目标变化 → 补画一帧（高亮框画在位图缓冲里）
   useEffect(() => {
     schedulerRef.current?.request()
@@ -849,6 +989,15 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   useEffect(() => {
     positionBubbles(overlayLatestRef.current)
   })
+  // 同理给新挂载的信息面板对位
+  useEffect(() => {
+    positionInworld(inworldLatestRef.current)
+  })
+  // 语言切换：可读名称与状态文字随之变化，而面板数据签名不变——清空签名并请求一帧，让文字按新语言重建
+  useEffect(() => {
+    inworldSigRef.current = ''
+    schedulerRef.current?.request()
+  }, [lang])
   // 新挂载的建筑招牌对位（之后每帧由重绘回调直接改位置样式）
   useEffect(() => {
     positionSigns()
@@ -1018,6 +1167,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const hasBot = currentBot !== undefined && currentBot !== null
   const roomName = hasRoom ? named(currentRoom.name) : null
   const botName = hasBot ? named(currentBot.name) : null
+  inworldDataRef.current = { roomRaw: currentRoom ?? undefined, work: team?.work }
   const roomCrumb: string =
     roomName ?? (hasRoom ? s.roomFallback : (botName ?? (hasBot ? s.chatFallback : s.roomFallback)))
   // 在线时的紧凑状态（online-status-lamp-layout）：顶栏状态灯与顶栏下方的版本/旧远端提示条，文案取 statusView。
@@ -1226,6 +1376,9 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           fallbackName: fallbackNameRef.current
         })
       )
+      // 建筑内部场景内的只读信息面板（electron-office-inworld-info）：图形层交给 drawFloor，文字层同步到 DOM；小镇全景与 Bot 私聊返回空集
+      const inworldPanels = computeInworldPanels({ ...common, ...motion, level, roomRaw: inworldDataRef.current.roomRaw, work: inworldDataRef.current.work })
+      syncInworld(inworldPanels)
       const paintArgs = {
         scene: current,
         atlas,
@@ -1241,7 +1394,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const buffer =
         room === undefined
           ? drawTown({ ...paintArgs, daylight: daylightRef.current, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current })
-          : drawFloor({ ...paintArgs, floorId: state.floorId ?? current.model.roomById.get(room.roomId)?.floorId ?? layout.floorId })
+          : drawFloor({ ...paintArgs, floorId: state.floorId ?? current.model.roomById.get(room.roomId)?.floorId ?? layout.floorId, inworld: toInworldDrawLayer(inworldPanels) })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
       // 建筑招牌跟随镜头（只改位置）
       if (room === undefined) positionSigns()
@@ -1621,6 +1774,13 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               data-testid={nav.level === 'overview' ? 'town-canvas' : 'floor-canvas'}
               style={{ touchAction: 'none' }}
             />
+            {/* 建筑内部场景内的只读信息面板文字（electron-office-inworld-info）：面板图形画在位图缓冲里，这里只有文字，排在热区与气泡之下；
+                位置由重绘回调每帧写 left / top / width / height。不接收指针事件，不进 Tab 顺序；任务、待办、目标与工具文本是数据，只进 DOM 文本与可读名称 */}
+            <div class="pixel-inworld" ref={inworldRef} data-testid="inworld-layer">
+              {inworldList.map((panel) => (
+                <InworldPanelView key={panel.id} panel={panel} strings={INWORLD_STRINGS[lang]} taskStatus={ROOM_OBJECTS_STRINGS[lang].taskStatus} />
+              ))}
+            </div>
             {/* 场景可点热区：透明原生按钮叠在画布上方，位置由重绘回调按镜头帧写入；悬停房间或小人时在位图缓冲里画高亮框 */}
             <div class="pixel-floor__hits" ref={hitsRef}>
               {hitList.map((hit) => (

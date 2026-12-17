@@ -184,8 +184,10 @@ export interface InworldInput {
   readonly work?: unknown
 }
 
-/** 白板 / 便签墙 / 目标条面板：与各自家具同列，宽一格（16 源像素），自房间内部顶行起高 32 源像素（只占顶两行，不进入第三行的工位桌与显示器）。 */
-export const INWORLD_PANEL_WIDTH = TILE_PX
+/**
+ * 白板 / 便签墙 / 目标条面板：与各自家具同列，宽一格（draw-floor 的 TILE_PX，在函数内读取：本模块与 draw-floor 互相引用，模块顶层不读对方的值），
+ * 自房间内部顶行起高 32 源像素（只占顶两行，不进入第三行的工位桌与显示器）。
+ */
 export const INWORLD_PANEL_HEIGHT = 32
 /** 显示器面板：显示器正下方一格行内，16×12 源像素。 */
 export const INWORLD_MONITOR_PANEL_HEIGHT = 12
@@ -348,7 +350,7 @@ export function computeInworldPanels(input: InworldInput): InworldPanel[] {
     const monitor = furniture.find((item) => item.id === 'seat-desk' && item.x === seat.x + 1 && item.y === seat.y + 1 && item.tiles.includes('monitor'))
     if (monitor === undefined) continue
     // 显示器正下方一格的行内（第四行），不压显示器与工位桌
-    pending.push(monitorPanel({ x: monitor.x * TILE_PX, y: (monitor.y + 1) * TILE_PX, width: INWORLD_PANEL_WIDTH, height: INWORLD_MONITOR_PANEL_HEIGHT }, seat.botId, tool, compact))
+    pending.push(monitorPanel({ x: monitor.x * TILE_PX, y: (monitor.y + 1) * TILE_PX, width: TILE_PX, height: INWORLD_MONITOR_PANEL_HEIGHT }, seat.botId, tool, compact))
   }
   const out: InworldPanel[] = []
   for (const panel of pending) {

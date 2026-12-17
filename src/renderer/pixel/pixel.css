@@ -549,6 +549,36 @@ button {
   text-overflow: ellipsis;
 }
 
+/* 建筑内部场景内的只读信息面板文字（electron-office-inworld-info）：画布之上、热区与气泡之下的 DOM 叠层。面板图形（底、边框、任务状态形状、
+   勾选框、进度分段、工具标记）画在位图缓冲里（固定的场景色板），这里只有文字：每行自带 HUD 卡片底色，主题下的文字与固定的面板底保持对比，
+   行从位图形状右侧起排，形状与进度条露在外面。面板位置由重绘回调每帧写 left / top / width / height，行按比例排在面板内与位图形状对齐；
+   单行省略防超长文本铺满房间。层与元素都不接收指针事件，不进 Tab 顺序。颜色只引用主题变量，字号用入库像素字体的单位。 */
+.pixel-inworld {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pixel-inworld__panel {
+  position: absolute;
+}
+
+.pixel-inworld__row {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  padding: 0 1px;
+  background: var(--px-card);
+  color: var(--px-text);
+  font-size: var(--pixel-font-unit);
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .pixel-hit-target {
   position: absolute;
   left: 0;
@@ -1202,7 +1232,8 @@ a {
     border-color: CanvasText;
   }
 
-  /* 房间内部的说话气泡与名字标签：回退系统色；气泡去掉九宫格边框图 */
+  /* 场景内信息面板的文字行：回退系统色 */
+  .pixel-inworld__row,
   .pixel-speech-bubble,
   .pixel-name-tag {
     forced-color-adjust: auto;
