@@ -1,0 +1,26 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: pixel-shell-layout
+standard:
+  title: 像素办公室外壳布局（场景画布视口）
+  category: architecture
+operations:
+  ADDED:
+    scene-stage-size-data-independent:
+      strength: SHOULD
+      statement: 像素办公室场景画布所在的 stage（小镇全景与建筑内部共用的常驻画布容器）的尺寸只由窗口与固定最小高度决定，不得随数据驱动的内容变化：与它同列的列表、徽标、面板等按内容定高的区域必须封顶并在自身内部滚动，不得与 stage 按内容分摊剩余高度（镜头按视口取整数倍，视口随数据变化就会在数据更新时跳倍数）。小镇全景 stage 的最小高度须保证默认整镇取景（布局行数加顶部「!」一行，按 1 倍换算的源像素高度）在 1280×720 窗口下完整放得下。
+      rationale: pixel-town-map 初版让画布吃列表剩下的高度：1280×720 下画布仅 283px，放不下 288px（17 行加顶部一行）的整镇取景，顶部「!」保留行被裁 2.5 源像素；2560×1440 下「有人工作」徽标让列表长高 22px、画布 975→954px，ResizeObserver 的空闲重适配把街区取景倍数从 6 跳到 5——一次数据更新改了镜头，违反「数据更新不重播」的镜头口径。
+      enforcement:
+        method: test
+        detail: e2e/pixel-town-map.spec.ts「过渡次数」用例在两档窗口下断言数据更新（徽标出现）前后画布 CSS 尺寸不变、镜头热区矩形不动；e2e/pixel-office.spec.ts 镜头① 按布局 29 列 × 17 行与热区反推的倍数，断言 1280×720 与 2560×1440 下整镇与顶部保留行完整在画面内（把 pixel.css 退回返工前即转红）。
+      examples:
+        good:
+          - 'pixel.css：.pixel-overview > .pixel-floor__stage { flex: 1 1 0; min-height: 18rem }，列表区 .pixel-overview__list { flex: 1 1 0; min-height: 0; max-height: 20rem } 并在区内滚动（pixel-town-map 返工后的写法）'
+        bad:
+          - 'pixel.css：stage { flex: 1 1 45% } 配上按内容定高的列表 { flex: 0 999 auto }——徽标一出现列表长高、画布变矮、镜头倍数跳（pixel-town-map t3 的写法）'
+      exceptions:
+        - 窗口高度不足、stage 已到最小高度仍放不下取景时，按镜头条款在小镇边界内平移；建筑内部因聊天面板出现或消失引起的视口重适配不在此列（那是导航而不是数据更新）。
+  MODIFIED: {}
+  REMOVED: {}

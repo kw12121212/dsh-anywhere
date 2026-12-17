@@ -1,0 +1,22 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-9e6f66
+  title: 自绘画布的高度不能跟着数据驱动的内容走：视口一变，按视口算的镜头倍数就跳
+category: ui
+status: promoted
+created_at: '2026-12-17T02:51:21.867Z'
+updated_at: '2026-12-17T02:51:22.068Z'
+context: 'pixel-town-map t3 把全景画布设成吃列表剩下的高度（stage flex: 1 1 45%，列表按内容定高）。'
+observation: 「有人工作」徽标让列表长高 22px → 画布 975→954px → ResizeObserver 的空闲重适配把街区取景倍数从 6 跳到 5：只是一次数据更新，镜头却跳了；同一根因还让 720 高窗口的画布只有 283px、放不下 288px 的整镇取景。
+takeaway: 画布所在 stage 的高度只由窗口和固定最小高度决定；旁边会随数据变高变矮的区域封顶、在自身内部滚动，不和 stage 按内容分摊剩余高度；最小高度按默认取景（含顶部余量）换算。
+applies_when: 在自绘画布（镜头按视口算整数倍）旁边放会随数据变高变矮的列表、徽标或面板，或给画布分配高度时。
+occurrences:
+  - origin: pixel-town-map 返工 t6（架构师裁定选 B，2026-12-17）
+    date: '2026-12-17'
+    evidence: /tmp/dnr-map-impl/evidence/t6-box2-2560.log、t6-layout-probe.log；src/renderer/pixel/pixel.css；e2e/pixel-town-map.spec.ts「过渡次数」用例
+promoted_to:
+  standard: pixel-shell-layout
+  rule: scene-stage-size-data-independent

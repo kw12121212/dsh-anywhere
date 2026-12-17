@@ -272,6 +272,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/lesson-c9a975.yaml
+    delta-21d5c0:
+      title: 全景或缩略类视图要在设计与 delta 里写明每个对象的可见性与代表方式
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/delta-21d5c0.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -550,6 +555,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-d6b8c5.yaml
+    e2e-189224:
+      title: 对扫描下标写的边界断言会恒真：取景类 e2e 要用已知尺寸乘实测倍数核对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-189224.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -867,3 +877,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/lesson-c064c3.yaml
+    lesson-9e6f66:
+      title: 自绘画布的高度不能跟着数据驱动的内容走：视口一变，按视口算的镜头倍数就跳
+      status: promoted
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lesson-9e6f66.yaml
