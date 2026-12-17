@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: e2e-da6990
+  title: e2e 逐个点场景热区前先关掉上一个居中浮层，否则下一次点击被浮层拦截
+category: testing
+status: active
+created_at: '2026-12-17T16:19:11.959Z'
+updated_at: '2026-12-17T16:19:11.959Z'
+context: electron-office-inworld-info 的 e2e 在建筑内部依次点白板、便签墙、目标条热区，核对信息面板数据与完整面板一致。
+observation: 点完白板热区后任务看板浮层（pixel-floating-panel--center）保持打开，再点便签墙热区时 Playwright 报 h3 进行中 … subtree intercepts pointer events，30 秒超时。既有 pixel-scene-hit-targets 的夹具没有任务，浮层很矮，连点三个热区才没撞上；夹具数据越多浮层越高，越容易盖住旁边的热区。
+takeaway: electron-office-fullscreen-scene 起房间对象面板是场景上方的居中浮层；e2e 连续点多个场景热区时，每看完一个面板先按 Escape 关掉并断言 room-objects-panel 隐藏，再点下一个，不要依赖「上一个浮层不会盖住下一个热区」。
+applies_when: 在建筑内部视图里连续点击两个及以上场景热区（白板、便签墙、目标条、成员名牌、小人）的 e2e。
+occurrences:
+  - origin: electron-office-inworld-info
+    date: '2026-12-17'
+    evidence: 单跑 e2e/pixel-inworld-info.spec.ts 首轮 1 failed：locator.click Timeout 30000ms exceeded，h3 进行中 from div.pixel-floating-panel--center subtree intercepts pointer events；改为 Escape 关闭后 9 passed。

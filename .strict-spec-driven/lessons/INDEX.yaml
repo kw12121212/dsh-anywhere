@@ -453,7 +453,7 @@ categories:
     lesson-7da5da:
       title: 图层遮挡靠看图评审会反复打回：先写两两求交的机检断言再评审
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/lesson-7da5da.yaml
     evidence-656914:
       title: 真实屏幕像素的验收截图会带入个人信息：存入 evidence 前必须涂掉
@@ -543,7 +543,7 @@ categories:
     e2e-a5a69a:
       title: 同一容器里的多个叠层元素各自坐标全对也会互相遮挡：e2e 要加中心点命中自身的断言，夹具要用拥挤布局
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-a5a69a.yaml
     lesson-8c14cf:
       title: 字符地图样例的图例键按首字母推导会撞键，只查「字符出现过」的断言拦不住
@@ -570,6 +570,16 @@ categories:
       status: active
       occurrences: 2
       path: .strict-spec-driven/lessons/testing/lesson-90b258.yaml
+    lesson-5fe5c1:
+      title: 位图里「某调色板色零像素或新增像素」的断言先数基线：目标色常已存在于家具与精灵瓦片
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-5fe5c1.yaml
+    e2e-da6990:
+      title: e2e 逐个点场景热区前先关掉上一个居中浮层，否则下一次点击被浮层拦截
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-da6990.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -885,7 +895,7 @@ categories:
     lesson-65d461:
       title: 相对位置的摆放规则，提案阶段就要拿角色帧尺寸与原型几何实算遮挡
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/ui/lesson-65d461.yaml
     lesson-c064c3:
       title: 改了地面瓦片主色后，叠在它上面的对象瓦片底色不同步，图上会露出一圈方框

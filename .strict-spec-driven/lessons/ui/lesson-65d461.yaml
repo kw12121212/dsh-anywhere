@@ -8,7 +8,7 @@ lesson:
 category: ui
 status: active
 created_at: '2026-12-15T20:05:41.855Z'
-updated_at: '2026-12-17T13:34:48.584Z'
+updated_at: '2026-12-17T16:19:12.553Z'
 context: 为像素办公室家具层（变更 electron-office-scene-furniture）设计工位桌与显示器的摆放规则，规则以「工位格正上方一格」这类相对位置表达，并声明家具可见。
 observation: 角色帧 32×48 竖着占工位格及其上方两格，摆在 seat.y-1 的工位桌与显示器被坐着的小人盖住，198 个像素只露出 35–53 个；design 风险第 1 条已预见会被遮挡，但方案预审没有实算出来，拖到实现评审才由探针发现，返工走 modify 并重跑证据与完整回归。
 takeaway: 用「正上方」「靠门侧」这类相对位置写摆放规则时，提案阶段就要拿角色帧、气泡、图标的实际尺寸和原型样例的格坐标把遮挡实算一遍，或写成两两求交的断言，把结论写进方案，而不是留到截图评审或实现验收。
@@ -20,3 +20,6 @@ occurrences:
   - origin: electron-office-fullscreen-scene
     date: '2026-12-17'
     evidence: 审批浮层原方案贴左叠在场景上，压住房间左侧小人热区与说话气泡（t3 基线：approval-dock 子树拦截指针事件、speech-bubble 被盖住）；架构师裁定改为右侧列顶（提交 1001cf4），design 与 delta 经 /strict-spec-modify 同步为 cbcbf63
+  - origin: electron-office-inworld-info
+    date: '2026-12-17'
+    evidence: 方案预审 R1 B2：按角色帧与原型几何实算出面板文字会盖住坐着的小人与访客，方案改为按 SPRITE_BODY（16 源像素身体框）避让并与状态图标相交时只留图形；实施时显示器面板位置也因实算从显示器格改到正下方一格。

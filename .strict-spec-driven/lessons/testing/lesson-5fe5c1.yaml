@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-5fe5c1
+  title: 位图里「某调色板色零像素或新增像素」的断言先数基线：目标色常已存在于家具与精灵瓦片
+category: testing
+status: active
+created_at: '2026-12-17T16:19:11.762Z'
+updated_at: '2026-12-17T16:19:11.762Z'
+context: electron-office-inworld-info 的渲染单测要证明建筑内部缓冲里出现 status.done 进度像素、小镇全景缓冲里零 status.done 像素。
+observation: 首版对房间内部缓冲断言「不带信息层时零 status.done 像素」，实测基线就有 560 个：便签墙瓦片 96 个加绿植瓦片 464 个本就用 status.done 色；缺 status.done 槽位的用例也因此算错。诊断脚本按瓦片逐格数色才定位到来源。
+takeaway: 写读画布像素的断言前，先在基线画面里数目标色的像素并定位来源；目标色是调色板通用色时，房间内部只能断言「相对基线新增，且新增只落在目标矩形内」，「零像素」只对不含该色的画面成立（如小镇全景只画屋顶外观）。
+applies_when: 写断言画布缓冲里某个调色板颜色「为零」或「出现」的测试，且该颜色同时被瓦片、家具或精灵帧使用时。
+occurrences:
+  - origin: electron-office-inworld-info
+    date: '2026-12-17'
+    evidence: src/renderer/pixel/inworld-info.render.test.ts 的用例改为相对基线并限定面板矩形；e2e/pixel-inworld-info.spec.ts 的 countStatusDone 只扫 town-canvas；诊断结果：房间内部 status.done 基线 560 = 便签墙瓦片 96 + 绿植瓦片 464。

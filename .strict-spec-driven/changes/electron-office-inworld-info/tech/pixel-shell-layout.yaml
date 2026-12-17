@@ -1,0 +1,23 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: pixel-shell-layout
+operations:
+  ADDED:
+    scene-dom-overlays-order-and-occlusion:
+      strength: SHOULD
+      statement: 像素场景画布上新增 DOM 叠层（名字标签、说话气泡、只读信息文字等）时，新叠层容器在 DOM 中必须排在既有气泡层 floor-overlays 之前，让气泡与名字标签始终压在上层；遮挡关系不得靠看图评审：用纯逻辑把叠层元素与小人身体框、状态图标框的世界框两两求交并写成单测断言，e2e 对每个必须可见的叠层元素断言其包围盒中心点的最上层元素是自身（断言前把这些叠层临时设为 pointer-events:auto，测完还原）。
+      rationale: 三个变更各自重新发现了同一件事：electron-office-speech-bubbles 的遮挡到评审看图才打回（lesson-7da5da）；electron-office-inworld-info 的方案预审按角色帧实算出信息面板会盖住坐着的小人与访客（lesson-65d461），实现时把信息文字层排在 floor-overlays 之前，并用求交与中心点断言证明（lesson e2e-a5a69a 第二次复现）。成文后新叠层在方案阶段就有明确口径。
+      enforcement:
+        method: test
+        detail: 容器之间的层序由 DOM 顺序规定（后出现的同级元素压在先出现的之上），并由 e2e 用 compareDocumentPosition 断言；同一容器内多个必须可见的元素之间按 lesson e2e-a5a69a 显式规定层叠次序。信息文字与小人身体框或状态图标框相交时该面板只留位图图形、不显示文字（electron-office-inworld-info 的做法）。
+      examples:
+        good:
+          - div[data-testid=inworld-layer].pixel-inworld 紧挨在 div[data-testid=floor-overlays] 之前；computeInworldPanels 给每块面板返回 textVisible，单测断言访客坐进面板列时为 false；e2e 断言名字标签与气泡中心点最上层仍是自身。
+        bad:
+          - 只断言叠层元素的数量、文本与各自包围盒；或把新叠层追加在 floor-overlays 之后；或靠截图评审判断有没有互相遮挡。
+      exceptions:
+        - 必须压在气泡之上的浮层（聊天对话框、审批卡片、搜索浮层、房间对象面板）不属于场景内叠层，由各自的规格规定。
+  MODIFIED: {}
+  REMOVED: {}
