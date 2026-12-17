@@ -1,0 +1,51 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-inworld-info
+approach:
+  - 在 src/renderer/pixel 新增纯逻辑 inworld-info.ts（零 DOM/Electron 依赖，风格同 scene-bubbles.ts/scene-hit-targets.ts）：复用 room-objects.ts 的 decodeRoomTasks/decodeRoomTodos/decodeRoomGoal 解码房间结构与 work 字段，计算建筑内部四类只读信息面板的数据、世界源像素矩形与 DOM CSS 锚点；只有 room 级且 roomId 命中布局里的真实房间时产出，小镇全景与 Bot 私聊视图返回空。draw-floor.ts 只新增可选信息绘制层，在瓦片与家具之上、小人层之下把面板底、边框、任务状态形状、待办勾选框、阶段进度分段与工具标记画进位图缓冲；drawTown 不接收信息层参数。PixelShell.tsx 在既有重绘回调里按当前房间与 team.work 同步 DOM 文字叠层，复用气泡的「内容签名变化才重建、每帧只改位置样式、挂载即对位」写法；团队数据变化与进出房间请求重绘。
+  - 数据口径：白板显示开放任务卡（decodeRoomTasks 的 open，按 startedAt 升序最多 3 条，显示任务目标与经 I18n 的状态标签，溢出显示 +N）；便签墙显示待办（decodeRoomTodos 排序，未完成在前再按 createdAt 升序最多 4 条，显示勾选形状+完成/未完成文字与待办正文，溢出 +N）；目标条显示群目标标题（数据）与阶段进度（passed/done 计已完成、active 为当前、其余待开始；goal.current 优先匹配阶段 id/title，其次首个 active；显示已完成/总数、当前阶段标题与阶段状态文字）；显示器显示该座位成员的工具名（work.rooms[roomId] 中该 botId 首个非空 tool，缺失回退 work.bots[botId].tool；仅该房间 seats 成员且该工位显示器已由 placeRoomFurniture 落定且工具非空时显示）。字段缺失、空集合、畸形条目一律不显示对应面板且不抛错，空集合不画空态面板（完整空态仍由点击打开的既有面板承载）。
+  - 面板几何：白板/便签墙/目标条横向各 24 源像素、高度至少 32 源像素且随行数增加，落在房间内部顶行且横向不互相重叠（白板左对齐、目标条居中于门列、便签墙右对齐）；显示器面板 16×12 源像素锚定该显示器格；DOM 文本按同一矩形从世界源像素换算 CSS 像素并钳在舞台内。图形只取图集既有调色板槽位（面板底 floor.light/wall.light、边框 outline.ink、任务状态形状 status.working/waiting/error、勾选与进度已完成分段 status.done、未完成分段 wall.dark），不新增瓦片、图集、调色板、令牌或资产；不改变场景规格、场景纯逻辑、布局、工位格、可走性、家具摆放与 golden（遵守 tech pixel-scene 的 scene-spec-single-source 与 pixel-assets 的 pixel-clients-read-raw-only）。
+  - 文字与无障碍：文字只走 DOM 叠层，带 role=group/aria-label 与条目可读名称，经 I18n 新增中英文字符串；状态同时有形状与文字（任务状态标签、待办勾选符号+完成/未完成文字、阶段分段+已完成/总数+阶段状态文字）；任务目标、待办正文、群目标标题、阶段标题与工具名作为数据不翻译；DOM 叠层 pointer-events none、无按钮/输入/链接/tabindex、不进 Tab 顺序，既有热区、悬停高亮、气泡与名字标签照常；任务与待办等文本只在内存与 DOM 文本流转，不写日志、诊断上报或本地存储。
+  - 小镇全景：drawTown 没有信息层参数，小镇全景（含广场开放工位区）不画任何进度像素或信息面板；信息叠层在 overview/Bot 私聊为空。单元测试用带进度夹具断言小镇全景缓冲内 status.done（进度/勾选图形色）像素为 0 而房间内部缓冲出现该色面板图形；e2e 断言全景无信息面板、无进度文案、town-canvas 无进度像素。docs/pixel-office-design.md §5.3/§5.2 与修订记录（修订 18）同步，docs/pixel-office-must-disposition.md 新增 pixel-office-inworld-info 行并同步 pixel-office-scene-furniture 行。
+decisions:
+  inworld-only-in-room:
+    decision: 只有建筑内部真实房间（room 级且 roomId 命中布局房间）产出信息面板；小镇全景（含广场）与 Bot 私聊视图不产出。
+    rationale: 与 pixel-office-floor-display 的 progress-only-in-room 及 pixel-office-overview-display 的全景不显示进度一致；drawTown 不接收信息层参数从结构上排除全景画进度。
+  inworld-panel-geometry:
+    decision: 白板/便签墙/目标条各占 24 源像素宽、顶行横向互不重叠（左对齐/门列居中/右对齐），高至少 32 源像素随行数增加；显示器面板 16×12 锚定显示器格。
+    rationale: 房间内部最小宽 5 格（80 源像素），三块 24 源像素面板可按对象列分开放置且互不重叠，兼顾小房间与可读宽度；几何纯函数化便于单测与每帧对位。
+  inworld-data-and-degrade:
+    decision: 复用 room-objects 解码与排序；任务卡开放最多 3 条、待办最多 4 条并显示 +N；阶段进度按 passed/done=已完成、active=当前、其余待开始，current 优先；工具 work.rooms 条目优先回退 work.bots，仅已落定显示器且非空工具显示；字段缺失/空/畸形不显示对应面板且不抛错。
+    rationale: 与点击打开的完整面板共用同一解码口径保证数据一致；上限+溢出在有限面板内保留真实数量；缺失不显示符合 degrade-missing-field/degrade-lazy-fields 与 degrade-no-text-in-logs。
+  inworld-bitmap-dom-split:
+    decision: 面板底、边框、任务状态形状、待办勾选框、阶段进度分段与工具标记画进位图缓冲（瓦片与家具之上、小人之下）；文字与可读名称只走 DOM 叠层，pointer-events none、无交互元素、不进 Tab 顺序。
+    rationale: roadmap 计划变更已拍板图形进位图缓冲、文字用带可读名称的 DOM 叠层；画在小人之下保证小人与状态图标可辨；DOM 只有文字不拦截既有热区/拖拽/滚轮。
+  inworld-a11y-i18n:
+    decision: 状态以形状加文字表达；面板名称、任务/阶段状态、待办完成/未完成、溢出计数、工具说明与条目可读名称经 I18n zh/en；任务目标、待办正文、群目标标题、阶段标题与工具名是数据不翻译。
+    rationale: 满足 pixel-office-a11y-minimal 与 a11y-i18n-accepted-per-change：状态不只靠颜色、仅图标有可读名称、English 无未本地化中文。
+  inworld-overview-excluded:
+    decision: drawTown 不接收信息层参数；小镇全景缓冲不得含信息面板或进度像素（status.done 进度/勾选色在无完成态图标夹具中为 0），DOM 叠层在全景为空。
+    rationale: 直接落实 pixel-office-overview-display 与 pixel-office-floor-display 的全景不显示进度；单测与 e2e 双向锁定。
+  inworld-readonly-scope:
+    decision: 只读展示，不新增写端点/可点元素/快捷键/动画；编辑仍经既有热区打开完整面板与写端点；不改 scene-spec、layout、golden、镜头、热区、对话框、assets/pixel、scripts、testdata、Android 与 preload。
+    rationale: roadmap 计划变更明确只读与全景不显示进度；本变更是里程碑 electron-office-building 最后一条，避免扩大范围与跨端镜像。
+  inworld-docs-and-disposition:
+    decision: docs/pixel-office-design.md §5.3/§5.2 与修订 18 同步；docs/pixel-office-must-disposition.md 新增 pixel-office-inworld-info 行并同步 scene-furniture 行；delta spec MODIFIED scene-furniture 并 ADD pixel-office-inworld-info。
+    rationale: 处置表规则要求像素办公室新增 MUST 先落行再实现，规格增删 MUST 时同步更新表；scene-furniture 原句与只读信息层冲突必须经 MODIFIED delta 显式修订。
+alternatives:
+  - option: 只做纯 DOM 面板，不画位图图形
+    reason: 实现更快，但偏离 roadmap 已拍板的「图形画进位图缓冲，文字用 DOM 叠层」，也失去对全景缓冲无进度像素的像素级断言。
+  - option: 把进度画进小镇全景或复用全景招牌
+    reason: 与 pixel-office-overview-display/pixel-office-floor-display 的「全景不显示进度」直接冲突，并推翻 pixel-town-map 已验收的全景画面。
+  - option: 新增图集瓦片或设计令牌表达面板
+    reason: 需改 assets/pixel、tokens 与 Android DesignTokens.kt 镜像，扩大范围与色板余量风险；既有图集调色板槽位已足以画面板图形。
+  - option: 在场景内直接编辑任务/待办
+    reason: 会改动 room-todo/task-note/task-cancel 写端点交互、只读宿主与失败重试语义，超出本计划变更的只读范围。
+risks:
+  - 小房间/顶行三块面板与小人、气泡叠层可能视觉重叠：按对象列固定分区并画在小人之下，DOM 文本 pointer-events none；用单测锁几何不重叠，e2e 锁数据与既有热区可点。
+  - 既有 e2e 断言 floor-overlays 在小镇全景为空或其中无交互元素：信息叠层必须只在 room 级且无交互元素；speech-bubbles/town-map 既有夹具不含这些字段时不应出现新面板。
+  - English 模式扫描可能被中文数据干扰或漏掉新文案：e2e 用英文夹具数据，所有新增界面文案与可读名称进 I18n 中英文，任务/待办/目标/工具文本按数据保留。
+  - 带 tool 的既有房间 e2e 可能多出显示器 DOM 文本影响断言：只影响含非空 tool 的真实房间，检查既有 English/文本断言并只做必要适配（加行不删断言、写【适配理由】）。
+  - drawFloor 改动可能影响既有渲染快照/像素断言：信息绘制层仅在显式传入 inworld 时生效，缺省时缓冲与旧基线逐字节一致；场景规格/golden 不动。
