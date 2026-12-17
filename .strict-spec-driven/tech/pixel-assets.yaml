@@ -206,3 +206,17 @@ rules:
         - 四季树冠 town-leaves-spring/summer/autumn/winter 的底色分别是 w/x/3/4，与 town-grass-* 的主色一致；秋季草地改主色时同一提交把树冠底色由 2 改 3。
       bad:
         - town-grass-autumn 主色改为 3，而 town-leaves-autumn 底色仍为 2（#c2a878），秋季格每棵树周围一圈浅色方框。
+  pixel-object-tile-transparent-ground-slots:
+    strength: SHOULD
+    statement: 叠放在多种地面（四季草地、昼夜预混合地面）上的共用对象瓦片（如 town-lamp 路灯）不得靠自带的不透明底色与某一种地面配对：绘制时在调色板映射里把该瓦片的草地色槽（grass.light、grass.base、grass.dark）置透明，让已铺好的季节与昼夜地面透出来，只保留对象本体像素（灯柱、灯头）按原调色板绘制；渲染单测须锁定该透明映射，并断言四季与各昼夜档位下对象格的地面与相邻格连续。只出现在单一地面上的对象瓦片仍按 pixel-tile-ground-paired 配对底色。
+    rationale: town-lamp 是 16×16 全不透明瓦片，底色 grass.base（#74b23e，188/256 像素）只与夏季草地同色。electron-office-daylight 初版按「整片原调色板」绘制，春、秋、冬每盏灯脚下是一块夏绿方块，夜里是一块不压暗的亮绿方块——方案预审未预见，实施中 ask_back 后由架构师裁定改为透明底。这与 lesson-c064c3（树冠底色与秋季草地不同步露方框）是同一类问题的第二次出现，而 pixel-tile-ground-paired 只约束单一地面的配对。
+    enforcement:
+      method: test
+      detail: src/renderer/pixel/draw-town.test.ts「昼夜与四季」组的路灯透明底用例：把 grass 三阶改回不透明即转红（实现评审的变异测试已验证）；src/renderer/pixel/daylight.test.ts 锁定路灯格位次（跳过装饰树格）；截图验收看雪夜路灯脚下是雪地而不是绿方块。
+    examples:
+      good:
+        - src/renderer/pixel/draw-town.ts：路灯瓦片的调色板把 grass.light/base/dark 映射为透明，灯柱灯头保持原色，1 格 daylight.lamp 光晕叠在路灯格与四周一圈（electron-office-daylight 裁定 A 的写法）
+      bad:
+        - town-lamp 整片按原调色板绘制——春、秋、冬每盏灯脚下一块夏绿方块，夜里一块不压暗的亮绿方块（electron-office-daylight t2 初版）
+    exceptions:
+      - 四季树冠（town-tree-b-* 的四个当季变体）各自带当季底色，属于单一地面上的对象瓦片，按 pixel-tile-ground-paired 处理，不在此列。
