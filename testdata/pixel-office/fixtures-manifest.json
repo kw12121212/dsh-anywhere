@@ -303,6 +303,36 @@
       "originRef": "按 tech/dsbot-api 的 dsh-agent-endpoints-0310 与 sections-0310（条目归属记在 bots/rooms/agents 各自的 sectionId）以及 android/core DshAgentsTest 的 state.agents[{id,name,sessions[],createdAt}] 与 live work.agents{agentId→{since}} 形态合成：三个未归组且不属于任何群的 Bot 加一个工作中的 Agent；Agent 带指向已有分组的 sectionId（覆盖 sectionId 不参与楼层判定），另含一条缺 id 的条目与一条重复 id 的条目（覆盖跳过与只取第一条）",
       "tick": 0,
       "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "conflict-processing-order",
+        "layout-agent-seat",
+        "layout-open-floor",
+        "layout-seat-assignment",
+        "layout-visitor-seats",
+        "layout-walkable",
+        "model-home-resolution",
+        "states-idle",
+        "states-idle-stroll",
+        "states-moving",
+        "states-priority",
+        "states-scene-bot-shape"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/idle-stroll/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/idle-stroll/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/idle-stroll/state.json"
+      },
+      "id": "rule-idle-stroll",
+      "kind": "rule",
+      "knownGaps": [
+        "期望快照由 electron-office-idle-stroll 的参考实现冻结；Android 尚未对齐踱步（缺口登记在 android-pixel-parity 的 android-pixel-avatar）"
+      ],
+      "origin": "synthetic",
+      "originRef": "以 testdata/pixel-office/fixtures/same-cell-conflict 的 state 形态为模板合成（DS-Bot 0.3.10 字段形态）：一间五成员房间与一名开放工位区 Bot，live.work 为空使全员空闲；botId 的数字后缀用来选取 states-idle-stroll 哈希的奇偶、方向与步数，使 tick 1 同时出现奇数不起步、步数 1 首段不走、工位桌阻挡、走一步与连走数步几种情形；上一场景取首帧直接落位的记录",
+      "tick": 1,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
     }
   ],
   "schema": "dsh-anywhere/pixel-scene-fixtures-manifest/v1",

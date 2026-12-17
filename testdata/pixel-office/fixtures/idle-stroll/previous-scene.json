@@ -1,0 +1,165 @@
+{
+  "bots": [
+    {
+      "botId": "idle-a-up-2",
+      "cell": {
+        "x": 8,
+        "y": 2
+      },
+      "currentRoomId": "session-room-1",
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "session-room-1",
+      "memberRoomIds": [
+        "session-room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": {
+        "x": 8,
+        "y": 2
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "idle-b-stay-0",
+      "cell": {
+        "x": 10,
+        "y": 2
+      },
+      "currentRoomId": "session-room-1",
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "session-room-1",
+      "memberRoomIds": [
+        "session-room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": {
+        "x": 10,
+        "y": 2
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "idle-c-left-2",
+      "cell": {
+        "x": 8,
+        "y": 7
+      },
+      "currentRoomId": "session-room-1",
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "session-room-1",
+      "memberRoomIds": [
+        "session-room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": {
+        "x": 8,
+        "y": 7
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "idle-d-desk-5",
+      "cell": {
+        "x": 10,
+        "y": 7
+      },
+      "currentRoomId": "session-room-1",
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "session-room-1",
+      "memberRoomIds": [
+        "session-room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": {
+        "x": 10,
+        "y": 7
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "idle-e-plaza-1",
+      "cell": {
+        "x": 1,
+        "y": 17
+      },
+      "currentRoomId": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "open-floor",
+      "homeRoomId": null,
+      "memberRoomIds": [],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": {
+        "x": 1,
+        "y": 17
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "idle-f-up-27",
+      "cell": {
+        "x": 8,
+        "y": 12
+      },
+      "currentRoomId": "session-room-1",
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "session-room-1",
+      "memberRoomIds": [
+        "session-room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": {
+        "x": 8,
+        "y": 12
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "session-bot-c",
+      "cell": {
+        "x": 8,
+        "y": 21
+      },
+      "currentRoomId": "session-room-2",
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "session-room-2",
+      "memberRoomIds": [
+        "session-room-2"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": {
+        "x": 8,
+        "y": 21
+      },
+      "waitTicks": 0
+    }
+  ],
+  "schema": "dsh-anywhere/pixel-scene-previous/v1",
+  "tick": 0
+}

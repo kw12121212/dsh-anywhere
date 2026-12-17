@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "value": {
+    "activity": {},
+    "learning": {},
+    "liveKey": "pixel-office-idle-stroll:3",
+    "revision": 3,
+    "unchanged": false,
+    "work": {
+      "activeRooms": [],
+      "approvals": [],
+      "bots": {},
+      "delegations": {},
+      "paused": [],
+      "rooms": {},
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}

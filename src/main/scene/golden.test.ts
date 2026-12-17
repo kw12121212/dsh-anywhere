@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { readIdleStrollRules } from './idle-stroll'
 import { encodeLayout, layoutTown, readLayoutRules } from './layout'
 import { buildSceneModel } from './model'
 import { buildScene, encodeScene, parsePreviousScene } from './scene'
@@ -125,15 +126,20 @@ describe('golden：小镇布局（layout 分区，simple-packing 夹具）', () 
   })
 })
 
-type SpecCopy = { partitions: { layout: { rules: { id: string; params: Record<string, unknown> }[] } } }
+type RuleCopy = { id: string; params: Record<string, unknown> }
+type SpecCopy = { partitions: { layout: { rules: RuleCopy[] }; states: { rules: RuleCopy[] } } }
 
-/** 改一份规格副本里的一个布局参数，再按副本重新解析；用来证明快照确实读自规格。 */
-function specWithLayoutParam(ruleId: string, param: string, value: unknown): SceneSpec {
+/** 改一份规格副本里的一个参数（layout 或 states 分区），再按副本重新解析；用来证明快照确实读自规格。 */
+function specWithParam(partition: 'layout' | 'states', ruleId: string, param: string, value: unknown): SceneSpec {
   const copy = JSON.parse(readFileSync(`${repoRoot}testdata/pixel-office/scene-spec.json`, 'utf8')) as SpecCopy
-  const rule = copy.partitions.layout.rules.find((item) => item.id === ruleId)
+  const rule = copy.partitions[partition].rules.find((item) => item.id === ruleId)
   if (rule === undefined) throw new Error(`场景规格里没有规则 ${ruleId}`)
   rule.params[param] = value
   return parseSceneSpec(JSON.stringify(copy))
+}
+
+function specWithLayoutParam(ruleId: string, param: string, value: unknown): SceneSpec {
+  return specWithParam('layout', ruleId, param, value)
 }
 
 function frozenScene(id: string, specOverride: SceneSpec = spec) {
@@ -150,7 +156,8 @@ describe('golden：完整冻结场景快照集（electron-office-walk 冻结，p
   // - same-cell-conflict：两个委派去同一栋建筑的小人下一格相同，后结算者单个 tick 内触发错位；
   // - cross-block-delegation：跨街区委派的第一 tick，只走到相邻格、floorId 指向目标街区，不跳入口格；
   // - over-12-rooms：13 栋建筑覆盖同一条街道 12 栋与第二条街道、支路；
-  // - main-bot-outfit / degrade-missing-fields / agent-sprite：外观派生、降级与 Agent 小人，坐标随小镇布局重冻。
+  // - main-bot-outfit / degrade-missing-fields / agent-sprite：外观派生、降级与 Agent 小人，坐标随小镇布局重冻；
+  // - idle-stroll：空闲踱步的 tick 1（electron-office-idle-stroll 冻结）：奇数不起步、步数 1 首段不走、工位桌阻挡、走一步、连走与广场半径。
   const frozenFixtures = [
     { id: 'removed-from-room', manifestId: 'rule-removed-from-room' },
     { id: 'same-cell-conflict', manifestId: 'rule-same-cell-conflict' },
@@ -158,7 +165,8 @@ describe('golden：完整冻结场景快照集（electron-office-walk 冻结，p
     { id: 'over-12-rooms', manifestId: 'rule-over-12-rooms' },
     { id: 'main-bot-outfit', manifestId: 'rule-main-bot-outfit' },
     { id: 'degrade-missing-fields', manifestId: 'rule-degrade-missing-fields' },
-    { id: 'agent-sprite', manifestId: 'rule-agent-sprite' }
+    { id: 'agent-sprite', manifestId: 'rule-agent-sprite' },
+    { id: 'idle-stroll', manifestId: 'rule-idle-stroll' }
   ] as const
 
   for (const { id, manifestId } of frozenFixtures) {
@@ -197,5 +205,73 @@ describe('golden：完整冻结场景快照集（electron-office-walk 冻结，p
 
   it('敏感性：门朝向 layout-door.wall 改成实现不支持的取值时读布局规则即抛错，不静默沿用旧朝向', () => {
     expect(() => readLayoutRules(specWithLayoutParam('layout-door', 'wall', 'bottom-only'))).toThrow(SceneSpecError)
+  })
+})
+
+/** 从夹具登记的上一场景起逐 tick 推进到 until（含），返回末场景的编码；踱步是多 tick 行为，只看登记的那一 tick 不够。 */
+function strollTo(id: string, specOverride: SceneSpec, until: number): ReturnType<typeof encodeScene> {
+  const entry = manifestEntry(`rule-${id}`)
+  const state = envelopeValue(entry.files.state!)
+  const live = entry.files.live ? envelopeValue(entry.files.live) : null
+  let previous = entry.files.previousScene ? parsePreviousScene(JSON.parse(readFileSync(`${repoRoot}${entry.files.previousScene}`, 'utf8'))) : null
+  let last: ReturnType<typeof buildScene> | null = null
+  for (let tick = (previous?.tick ?? -1) + 1; tick <= until; tick++) {
+    last = buildScene(specOverride, atlas, state, live, previous, tick)
+    previous = { tick, bots: last.bots }
+  }
+  if (last === null) throw new Error(`夹具 ${id} 没有推进到 tick ${until}`)
+  return encodeScene(last)
+}
+
+describe('golden：空闲踱步（electron-office-idle-stroll，rule-idle-stroll 夹具由参考实现冻结）', () => {
+  type StrollBot = { botId: string; cell: { x: number; y: number } | null; moving: boolean; facing: string; waitTicks: number; status: string }
+  const botsOf = (scene: unknown): StrollBot[] => (normalize(scene) as { bots: StrollBot[] }).bots
+  const cellOf = (bots: StrollBot[], botId: string): string => JSON.stringify(bots.find((bot) => bot.botId === botId)!.cell)
+
+  it('冻结快照里：走一步的与连走的 moving 为假、朝向取踱步方向；奇数哈希、步数 1 首段不走、工位桌阻挡与另一房间的都留在工位；广场 Bot 在半径内走一格', () => {
+    const bots = botsOf(loadExpected('idle-stroll').result)
+    for (const [id, facing, cell] of [
+      ['idle-c-left-2', 'left', { x: 7, y: 7 }],
+      ['idle-f-up-27', 'up', { x: 8, y: 11 }],
+      ['idle-e-plaza-1', 'left', { x: 0, y: 17 }]
+    ] as const) {
+      expect(cellOf(bots, id), id).toBe(JSON.stringify(cell))
+      expect(bots.find((bot) => bot.botId === id), id).toMatchObject({ moving: false, facing, waitTicks: 0, status: 'idle' })
+    }
+    for (const [id, cell] of [
+      ['idle-a-up-2', { x: 8, y: 2 }],
+      ['idle-b-stay-0', { x: 10, y: 2 }],
+      ['idle-d-desk-5', { x: 10, y: 7 }],
+      ['session-bot-c', { x: 8, y: 21 }]
+    ] as const) {
+      expect(cellOf(bots, id), id).toBe(JSON.stringify(cell))
+    }
+  })
+
+  it('连走的 Bot 在 tick 2 再走一步、tick 3 起留在原地，到本段在 tick 39 结束都不再动；tick 40 进入新的一段后各自按新的哈希决定', () => {
+    const at2 = botsOf(strollTo('idle-stroll', spec, 2))
+    expect(cellOf(at2, 'idle-f-up-27')).toBe(JSON.stringify({ x: 8, y: 10 }))
+    for (const tick of [3, 20, 39]) {
+      for (const bot of at2) expect(cellOf(botsOf(strollTo('idle-stroll', spec, tick)), bot.botId), `${bot.botId}@${tick}`).toBe(cellOf(at2, bot.botId))
+    }
+    // idle-b-stay-0 在段 0 是奇数，到 tick 40 换了哈希后起步，离开工位
+    expect(cellOf(botsOf(strollTo('idle-stroll', spec, 40)), 'idle-b-stay-0')).not.toBe(JSON.stringify({ x: 10, y: 2 }))
+  })
+
+  it('敏感性：段长 intervalTicks 由 40 改 41 后 tick 41 落在不同的段，踱步结果不再等于按冻结规则推进的结果', () => {
+    expect(normalize(strollTo('idle-stroll', specWithParam('states', 'states-idle-stroll', 'intervalTicks', 41), 41))).not.toEqual(normalize(strollTo('idle-stroll', spec, 41)))
+  })
+
+  it('敏感性：方向位段 directionShift 由 1 改 2 后起步方向改变，tick 1 的结果不再等于冻结快照', () => {
+    const changed = normalize(encodeScene(frozenScene('idle-stroll', specWithParam('states', 'states-idle-stroll', 'directionShift', 2))))
+    expect(changed).not.toEqual(normalize(loadExpected('idle-stroll').result))
+  })
+
+  it('敏感性：步数位段 stepsShift 由 3 改 6 后连走的 Bot 步数改变，tick 2 的结果不再等于按冻结规则推进的结果', () => {
+    expect(normalize(strollTo('idle-stroll', specWithParam('states', 'states-idle-stroll', 'stepsShift', 6), 2))).not.toEqual(normalize(strollTo('idle-stroll', spec, 2)))
+  })
+
+  it('敏感性：哈希输入 hashInput 的分隔符改成实现不支持的取值时读踱步规则即抛错，不静默沿用旧输入', () => {
+    expect(() => readIdleStrollRules(specWithParam('states', 'states-idle-stroll', 'hashInput', 'segmentIndex:botId'))).toThrow(SceneSpecError)
   })
 })
