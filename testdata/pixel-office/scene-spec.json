@@ -204,9 +204,10 @@
           "id": "layout-walkable",
           "params": {
             "furniture": "decorative",
+            "stroll": "exclude-placed-furniture-cells",
             "walkable": "room-interior,door,road,open-area"
           },
-          "statement": "可走格是建筑内部格、门格、道路格（主路行、街道行与支路列）与广场开放区格；建筑外墙、街间隔行上除支路列以外的格与小镇范围外的格不可走；家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）只作装饰，不改变可走性"
+          "statement": "可走格是建筑内部格、门格、道路格（主路行、街道行与支路列）与广场开放区格；建筑外墙、街间隔行上除支路列以外的格与小镇范围外的格不可走；家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）只作装饰，不改变寻路可走性；空闲踱步的允许格另按 states-idle-stroll 排除已摆放家具格"
         },
         {
           "id": "layout-seat-assignment",
@@ -558,7 +559,28 @@
           "params": {
             "behavior": "idle-occasionally-stroll"
           },
-          "statement": "空闲：以上判定都不成立；空闲小人在原地待机，偶尔踱步，踱步不改变当前所在房间与目标"
+          "statement": "空闲：以上判定都不成立；空闲小人在原地待机，偶尔按 states-idle-stroll 踱步，踱步不改变当前所在房间与目标"
+        },
+        {
+          "id": "states-idle-stroll",
+          "params": {
+            "directionOrder": "up,right,down,left",
+            "directionShift": 1,
+            "furnitureEffect": "exclude-placed-furniture-cells-from-stroll-only",
+            "furnitureFit": "inside-room-interior-not-door;priority-first-come;already-occupied-omitted;seat-desk-pair-both-or-none",
+            "furnitureOrder": "plant,sofa,goal-bar,sticky-wall,seat-desk,whiteboard",
+            "furniturePlacement": "plant@interior.bottom-right;sofa@interior.bottom-left;goal-bar@door.x,interior.top;sticky-wall@interior.top-right;seat-desk@seat(seat.x,seat.y+1)+monitor(seat.x+1,seat.y+1);whiteboard@interior.top-left",
+            "hash": "fnv1a32",
+            "hashEncoding": "utf8",
+            "hashInput": "botId:segmentIndex",
+            "intervalTicks": 40,
+            "maxSteps": 3,
+            "minSteps": 1,
+            "openAreaRadius": 2,
+            "startParity": "even",
+            "stepsShift": 3
+          },
+          "statement": "空闲踱步是无状态的确定性规则：段序号 segment 等于 tick 除以 intervalTicks 的整数商；按 hashInput 把 botId 与段序号拼成 botId:segment，按 hashEncoding 编码后计算 hash（FNV-1a 32 位），结果 h 满足 startParity（偶数）才在本段起步；方向取 directionOrder 中第 (h 右移 directionShift 位) 对 4 取模的方向；步数取 minSteps 加 (h 右移 stepsShift 位) 对 (maxSteps 减 minSteps 加 1) 取模；仅在 tick 除以 intervalTicks 的余数小于步数的 tick 每帧最多沿该方向直行一格，走完或遇阻即留在原地等下一段。踱步资格：状态空闲，currentRoomId、homeRoomId、targetCell 与 memberRoomIds 与上一场景一致，且上一拍在目标工位，或上一拍在允许格且 moving 为假、waitTicks 为 0；上一场景 tick 不小于本 tick 时原样沿用上一拍的 cell、facing、moving 与 waitTicks，不转寻路也不被拉回工位。允许格：建筑内是目标房间内部的地板格，排除该房间全部工位、访客位所在的内部顶行与按 furnitureOrder、furniturePlacement、furnitureFit 推出的已摆放家具格；广场是开放区内距自己工位曼哈顿距离不超过 openAreaRadius 的格，排除全部开放工位（Bot 与 Agent）与广场已摆放的家具格；不进入门格与道路格，不进入其他 Bot 上一拍的站位，下一格被占则本 tick 不动、waitTicks 不增加、不触发错位。踱步时 moving 为假，不改 currentRoomId、homeRoomId、targetCell 与 memberRoomIds；非空闲状态成立时下一 tick 由寻路走回工位或访客位。结算顺序固定为静止者、新出现的小人与 Agent 先占格并记录上一拍位置，再踱步者，再寻路者；踱步不读墙钟与随机数。家具格按 furnitureOrder 的优先级依次放置：绿植在内部右下、沙发在内部左下、目标条在门同列的内部顶行、便签墙在内部右上、每个工位正下方一格工位桌与桌右侧一格显示器成对、白板在内部左上；目标格须在房间内部且不是门格，已被更高优先级家具占用的省略，工位桌与显示器两格都可用才落定；广场每个开放工位正下方一格工位桌与桌右侧一格显示器成对，两格都须在开放区内；furnitureEffect 规定家具格只从踱步允许格中排除，不改变寻路可走性"
         },
         {
           "id": "states-moving",
@@ -566,7 +588,7 @@
             "defaultFacing": "down",
             "facings": "up,right,down,left"
           },
-          "statement": "moving 表示本 tick 该小人发生了位移（沿路径前进一格、错开一格或跨层切换）；facing 取本 tick 的位移方向，不移动时保留上一场景的 facing，没有上一场景时取 defaultFacing；moving 为真时姿态用行走帧，否则用状态对应的姿态"
+          "statement": "moving 表示本 tick 该小人发生了寻路位移（沿路径前进一格、错开一格或跨层切换）；facing 取本 tick 的位移方向，不移动时保留上一场景的 facing，没有上一场景时取 defaultFacing；moving 为真时姿态用行走帧，否则用状态对应的姿态；空闲踱步（states-idle-stroll）是例外：每走一格 moving 为假、不播走路帧，姿态用状态对应的姿态，朝向取踱步方向"
         },
         {
           "id": "states-speaking",

@@ -75,13 +75,14 @@ export function createAnimationClock(env: AnimationClockEnv, onBeat: () => void)
 }
 
 /**
- * 场景 tick 是否需要加一：有 Bot 在走动，或某 Bot 的 doneSeen 里存在「当前 tick 减首次观察 tick 小于 doneTicks」
- * 的委派（完成态未满）。四种输入：有走动、完成态未满、完成态已满、两者皆无。减少动态效果与 quiet 下条件不变
- * （场景规格 states-reduced-motion 的 affectsScene=false）。
+ * 场景 tick 是否需要加一：有 Bot 在走动，或场景里存在处于空闲状态（idle）的 Bot，或某 Bot 的 doneSeen 里存在
+ * 「当前 tick 减首次观察 tick 小于 doneTicks」的委派（完成态未满）。空闲 Bot 让 tick 持续推进，以便按场景规格
+ * states-idle-stroll 踱步（electron-office-idle-stroll）；Agent 不踱步，只有 Agent 时不推进。
+ * 减少动态效果与 quiet 下条件不变（场景规格 states-reduced-motion 的 affectsScene=false）。
  */
 export function needsSceneTick(scene: Scene, doneTicks: number): boolean {
   for (const bot of scene.bots) {
-    if (bot.moving) return true
+    if (bot.moving || bot.status === 'idle') return true
     for (const firstSeen of bot.doneSeen.values()) {
       if (scene.tick - firstSeen < doneTicks) return true
     }

@@ -149,7 +149,7 @@ describe('createAnimationClock > 可见期间每 150 毫秒一拍，不可见不
 })
 
 describe('needsSceneTick > 场景 tick 的推进条件', () => {
-  it('四种输入：有走动为真、完成态未满为真、完成态已满为假、两者皆无为假', () => {
+  it('四种输入：有走动为真、完成态未满为真、完成态已满为假、非空闲且静止为假', () => {
     // 有走动（没有完成态）
     expect(needsSceneTick(scene([bot({ moving: true, targetCell: { x: 1, y: 0 } })]), 4)).toBe(true)
     // 完成态未满：当前 tick 6，首次观察 tick 3，差 3 < doneTicks 4
@@ -157,13 +157,25 @@ describe('needsSceneTick > 场景 tick 的推进条件', () => {
     // 完成态已满：差恰为 doneTicks（states-done：小于 doneTicks 才算完成）
     expect(needsSceneTick(scene([bot({ status: 'done', doneSeen: new Map([['d1', 2]]) })], [], 6), 4)).toBe(false)
     expect(needsSceneTick(scene([bot({ status: 'done', doneSeen: new Map([['d1', 1]]) })], [], 6), 4)).toBe(false)
-    // 两者皆无
-    expect(needsSceneTick(scene([bot()]), 4)).toBe(false)
+    // 两者皆无：取非空闲的静止小人（pixel-office-animation-clock 修订后，空闲小人本身就让 tick 推进，见下一条用例）
+    expect(needsSceneTick(scene([bot({ status: 'working' })]), 4)).toBe(false)
     expect(needsSceneTick(scene([]), 4)).toBe(false)
     // 多个 Bot 里任一满足即为真
     expect(needsSceneTick(scene([bot(), bot({ botId: 'b2', moving: true })]), 4)).toBe(true)
-    // 走动的 Agent 不推进场景 tick（Agent 不在状态机里）
-    expect(needsSceneTick(scene([bot()], [agent({ moving: true })]), 4)).toBe(false)
+    // 走动的 Agent 不推进场景 tick（Agent 不在状态机里，也不踱步）
+    expect(needsSceneTick(scene([bot({ status: 'working' })], [agent({ moving: true })]), 4)).toBe(false)
+  })
+
+  it('全员空闲也推进：场景里存在 idle 的 Bot 时为真（空闲踱步需要场景 tick 持续推进，electron-office-idle-stroll）；只有 Agent 或没有 Bot 时为假', () => {
+    expect(needsSceneTick(scene([bot()]), 4)).toBe(true)
+    expect(needsSceneTick(scene([bot(), bot({ botId: 'b2' })]), 4)).toBe(true)
+    // 完成态已满的 done 小人与工作中的静止小人都不触发；另有一个 idle 小人就推进
+    expect(needsSceneTick(scene([bot({ status: 'done', doneSeen: new Map([['d1', 1]]) })], [], 6), 4)).toBe(false)
+    expect(needsSceneTick(scene([bot({ status: 'working' }), bot({ botId: 'b2' })]), 4)).toBe(true)
+    // Agent 不踱步：只有 Agent（idle 或走动）或空场景都不推进
+    expect(needsSceneTick(scene([], [agent()]), 4)).toBe(false)
+    expect(needsSceneTick(scene([], [agent({ moving: true })]), 4)).toBe(false)
+    expect(needsSceneTick(scene([]), 4)).toBe(false)
   })
 })
 

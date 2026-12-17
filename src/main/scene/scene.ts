@@ -11,8 +11,9 @@
 
 import { type Appearance, agentAppearance, botAppearance } from './appearance'
 import type { Atlas } from './atlas'
+import { isStrollAllowedOpenCell, isStrollAllowedRoomCell, readIdleStrollRules, strollPlan } from './idle-stroll'
 import { asArray, asBoolean, asInteger, asObject, nonEmptyString } from './json'
-import { type Cell, type FloorLayout, type LayoutRules, isWalkable, layoutTown, openAreaSeat, readLayoutRules, seatOf, visitorCell } from './layout'
+import { CELL_FLOOR, CELL_OPEN_FLOOR, type Cell, cellKind, type FloorLayout, type LayoutRules, isWalkable, layoutTown, openAreaSeat, readLayoutRules, seatOf, visitorCell } from './layout'
 import { buildSceneModel, type Home, type SceneAgent, type SceneModel } from './model'
 import {
   cellKey,
@@ -24,7 +25,7 @@ import {
   readPathfindingRules
 } from './pathfinding'
 import { byCodepoint, type SceneSpec, sortedDistinct } from './spec'
-import { type AgentStatus, type BotStatus, StatusContext } from './states'
+import { type AgentStatus, type BotStatus, type StatusEvaluation, StatusContext } from './states'
 
 /** 场景中每个小人的记录，字段集合固定为这十三项（states-scene-bot-shape）。 */
 export interface SceneBot {
@@ -197,6 +198,7 @@ export function buildScene(
   const rules = readLayoutRules(spec)
   const pathRules = readPathfindingRules(spec)
   const conflictRules = readConflictRules(spec)
+  const strollRules = readIdleStrollRules(spec)
   const defaultFacing = spec.string('states', 'states-moving', 'defaultFacing')
   const openFloorId = model.openFloorId
   const openSeatCount = model.openMembers.length + model.agents.length
@@ -339,7 +341,13 @@ export function buildScene(
     return makeScene(tick, model, rules, layouts, bots, agents, atlas)
   }
 
-  // 逐 tick 移动与冲突错位结算（conflict-processing-order、conflict-occupied-cell、conflict-sidestep）。
+  // 结算前先评估每个 Bot 本 tick 的状态：踱步资格要看是否空闲（evaluate 是纯函数，与原先在组装时调用结果一致）。
+  const evaluatedOf = new Map<string, StatusEvaluation>()
+  for (const goal of goals) {
+    evaluatedOf.set(goal.botId, status.evaluate(goal.botId, model.sessions.get(goal.botId) ?? [], goal.targetRoomId, previousBots.get(goal.botId)?.doneSeen ?? null, tick))
+  }
+
+  // 逐 tick 结算固定分三遍（conflict-processing-order、states-idle-stroll）：① 静止者与新出现的 Bot，② 踱步者，③ 寻路者。
   // 占用表全镇只有一张（conflict-occupancy-scope 的 scope 为 town）：不同街区的小人与 Agent 在同一格同样互斥。
   const occupied = new Set<number>()
   const markOccupied = (c: Cell | null): void => {
@@ -349,6 +357,40 @@ export function buildScene(
 
   for (const agent of agents) markOccupied(agent.cell)
 
+  // 其他 Bot 上一拍的站位：踱步者不得进入，即使对方本 tick 已经离开。
+  const previousPositions: { botId: string; cell: Cell }[] = []
+  for (const bot of previous?.bots ?? []) {
+    if (bot.cell !== null) previousPositions.push({ botId: bot.botId, cell: bot.cell })
+  }
+  const isOthersPreviousCell = (botId: string, cell: Cell): boolean =>
+    previousPositions.some((item) => item.botId !== botId && item.cell.x === cell.x && item.cell.y === cell.y)
+
+  // 踱步允许格：建筑内是目标房间内部排除工位、访客位顶行与已摆放家具格；广场是开放区内距自己工位半径内、排除开放工位与广场家具格。
+  const isStrollAllowed = (goal: BotGoal, cell: Cell): boolean => {
+    if (goal.targetRoomId === null) {
+      return goal.targetCell !== null && cellKind(town, cell.x, cell.y) === CELL_OPEN_FLOOR && isStrollAllowedOpenCell(town, goal.targetCell, cell, strollRules.openAreaRadius)
+    }
+    const room = town.rooms.find((box) => box.roomId === goal.targetRoomId)
+    return room !== undefined && cellKind(town, cell.x, cell.y) === CELL_FLOOR && isStrollAllowedRoomCell(room, cell)
+  }
+
+  const sameOptionalCell = (a: Cell | null, b: Cell | null): boolean => (a === null || b === null ? a === b : a.x === b.x && a.y === b.y)
+  const sameRoomIdList = (a: readonly string[], b: readonly string[]): boolean => a.length === b.length && a.every((id, index) => id === b[index])
+  // 目标未变：currentRoomId、homeRoomId、targetCell 与 memberRoomIds 都与上一场景一致。
+  const targetUnchanged = (goal: BotGoal, prev: SceneBot): boolean =>
+    sameOptionalCell(prev.targetCell, goal.targetCell) &&
+    prev.homeRoomId === (goal.home?.roomId ?? null) &&
+    prev.currentRoomId === goal.targetRoomId &&
+    sameRoomIdList(prev.memberRoomIds, goal.memberRoomIds)
+
+  // 踱步资格（states-idle-stroll）：空闲、目标未变，且上一拍在目标工位，或上一拍在允许格且没在走、也没在等。
+  // 走回家或进门途中的空闲 Bot（在走、在等待或在道路与门格上）不满足资格，归第③遍寻路，最终停在工位。
+  const strollEligible = (goal: BotGoal, prev: SceneBot, statusNow: BotStatus): boolean => {
+    if (statusNow !== 'idle' || prev.cell === null || !targetUnchanged(goal, prev)) return false
+    if (goal.targetCell !== null && prev.cell.x === goal.targetCell.x && prev.cell.y === goal.targetCell.y) return true
+    return prev.moving === false && prev.waitTicks === 0 && isStrollAllowed(goal, prev.cell)
+  }
+
   interface ResolvedMove {
     readonly floorId: string
     readonly cell: Cell | null
@@ -357,13 +399,20 @@ export function buildScene(
     readonly waitTicks: number
   }
   const resolved = new Map<string, ResolvedMove>()
+  const strollers: { goal: BotGoal; prev: SceneBot }[] = []
   const movers: { goal: BotGoal; prev: SceneBot }[] = []
 
+  // ① 静止者与新出现的 Bot 先占格。
   for (const goal of goals) {
     const prev = previousBots.get(goal.botId)
     if (prev === undefined || prev.cell === null) {
       resolved.set(goal.botId, { floorId: goal.targetFloorId, cell: goal.targetCell, facing: defaultFacing, moving: false, waitTicks: 0 })
       markOccupied(goal.targetCell)
+      continue
+    }
+    // 踱步资格成立的小人不在这里占格：留给第②遍按踱步规则决定走还是留。
+    if (strollEligible(goal, prev, evaluatedOf.get(goal.botId)!.status)) {
+      strollers.push({ goal, prev })
       continue
     }
     const arrived = goal.targetCell !== null && prev.cell.x === goal.targetCell.x && prev.cell.y === goal.targetCell.y
@@ -374,6 +423,36 @@ export function buildScene(
       continue
     }
     movers.push({ goal, prev })
+  }
+
+  // ② 踱步者（botId 码点升序）。
+  for (const { goal, prev } of strollers) {
+    const prevCell = prev.cell as Cell
+    if (previous.tick >= tick) {
+      // 同 tick 重建（数据推送）：原样沿用上一拍的格、朝向、走动与等待计数，不转寻路、不被拉回工位。
+      resolved.set(goal.botId, { floorId: prev.floorId, cell: prevCell, facing: prev.facing, moving: prev.moving, waitTicks: prev.waitTicks })
+      markOccupied(prevCell)
+      continue
+    }
+    const stay = (): void => {
+      resolved.set(goal.botId, { floorId: prev.floorId, cell: prevCell, facing: prev.facing, moving: false, waitTicks: 0 })
+      markOccupied(prevCell)
+    }
+    const plan = strollPlan(strollRules, goal.botId, tick)
+    if (!plan.walking) {
+      stay()
+      continue
+    }
+    const delta = DIRECTION_DELTAS[plan.direction]
+    const nextCell = { x: prevCell.x + delta.x, y: prevCell.y + delta.y }
+    // 下一格须是允许格、未被占用、也不是其他 Bot 上一拍的站位；不满足则本 tick 留在原格，不增加等待计数、不触发错位。
+    if (!isStrollAllowed(goal, nextCell) || isOccupied(nextCell.x, nextCell.y) || isOthersPreviousCell(goal.botId, nextCell)) {
+      stay()
+      continue
+    }
+    // 踱步一格：floorId 保持上一拍所在街区，朝向取踱步方向，moving 为 false（不播走路帧），targetCell 保持目标工位。
+    resolved.set(goal.botId, { floorId: prev.floorId, cell: nextCell, facing: plan.direction, moving: false, waitTicks: 0 })
+    markOccupied(nextCell)
   }
 
   // movers 已按 botId 码点升序（goals 来自按 botId 升序的 model.botFacts）。
@@ -432,8 +511,7 @@ export function buildScene(
 
   const bots: SceneBot[] = goals.map((goal) => {
     const move = resolved.get(goal.botId)!
-    const prev = previousBots.get(goal.botId)
-    const evaluated = status.evaluate(goal.botId, model.sessions.get(goal.botId) ?? [], goal.targetRoomId, prev?.doneSeen ?? null, tick)
+    const evaluated = evaluatedOf.get(goal.botId)!
     return {
       botId: goal.botId,
       floorId: move.floorId,
