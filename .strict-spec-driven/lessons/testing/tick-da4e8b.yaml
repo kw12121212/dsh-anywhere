@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: tick-da4e8b
+  title: 场景 tick 推进口径一变，既有「静止」类断言就会受波及：方案阶段先找宿主文件并定白名单与处置
+category: testing
+status: active
+created_at: '2026-12-17T18:46:26.373Z'
+updated_at: '2026-12-17T18:46:26.373Z'
+context: electron-office-idle-stroll 让动画时钟在有 idle 小人时持续推进 tick（空闲踱步），场景与渲染层的既有测试里凡以「画面或 tick 不再变化」为断言的用例都面对新的前提。
+observation: 三条既有 e2e（pixel-town-scene-spec 与 pixel-office 两处「减少动态效果下画面不再变化」）因空闲小人踱步而变成依赖用例时长；全量 e2e 才跑到的 pixel-daylight「落定后画面稳定」直接变红，而门内 8 个 spec 全绿；既有单测 PixelShell.test.tsx「完成态满后停止推进」与新版规格正面冲突且文件在红线内，t5 必红，要等架构师走 /strict-spec-modify 放行后才能适配。
+takeaway: 改 tick 推进条件、动画时钟或小人自主移动行为的变更：①方案阶段 grep「不再推进」「不再变化」「静止」「稳定」类断言，把宿主文件写进白名单或在 design 写明处置；②t5 前先跑一遍全量 e2e，不只信门内清单；③「画面不再变化」类断言要么让画面里会自主移动的小人在断言期间不空闲，要么把其可达范围排除出指纹，并写【适配理由】；替身小人完成态满后若必须是 idle，就另立用例而不是改原断言。
+applies_when: 变更修改了场景 tick 的推进条件（needsSceneTick）、动画时钟节拍或小人的自主移动与状态回落行为，且仓库里有以「画面或 tick 不再变化」为前提的既有单测与 e2e
+occurrences:
+  - origin: dsh-anywhere / electron-office-idle-stroll（程序员实施；架构师 086f3f1 放行 PixelShell.test.tsx）
+    date: '2026-12-17'
+    evidence: 提交 25119bb、7db1364、f9a8177；/tmp/dnr-idle/t5-coverage-probe.log、t5-e2e-full-probe.log、t4-gate-before.log

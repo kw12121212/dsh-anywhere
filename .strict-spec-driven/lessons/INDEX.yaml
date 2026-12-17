@@ -580,6 +580,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-da6990.yaml
+    tick-da4e8b:
+      title: 场景 tick 推进口径一变，既有「静止」类断言就会受波及：方案阶段先找宿主文件并定白名单与处置
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tick-da4e8b.yaml
+    lesson-06748f:
+      title: 抑制性规则（某条件下不做某事）的用例要选「条件不成立时那件事会发生」的样本，并用去掉规则的变异验证会红
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-06748f.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
