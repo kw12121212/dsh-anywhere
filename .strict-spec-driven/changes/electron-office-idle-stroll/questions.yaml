@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-idle-stroll
+open: []
+resolved:
+  - id: requirement-problem
+    question: 空闲踱步要解决什么现状问题？
+    context: 明确 scene-spec states-idle 写了 idle-occasionally-stroll 但 scene.ts 到达后不再移动。
+    answer: roadmap 计划变更 details 原文：scene-spec 的 states-idle 写明 behavior 为 idle-occasionally-stroll（空闲小人在原地待机，偶尔踱步，踱步不改变当前所在房间与目标），而 scene.ts 的到达判定让小人到达目标格后不再移动，踱步从未实现。本变更以 pixel-town-scene-spec 修订后的小镇布局为基础，在 scene-spec.json 的 states 或 visiting 分区新增规则并给出唯一参数，实现进 src/main/scene。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 锁定规则参数、golden 重冻、敏感性测试与回归。
+    answer: roadmap 计划变更 details 原文：验收：node scripts/pixel-scene.mts 通过；golden 全绿；敏感性测试（改间隔或哈希输入即失败）。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：踱步只影响表现，不新增可聚焦元素与文案；减少动态效果下小人直接出现在踱步后的格上。规则参数按 intake stroll-rule 拍板：每 40 个 tick 为一段、botId 与段序号 FNV-1a 哈希决定是否起步与方向、所在建筑内部或广场工位周边可走格走一到三步、不上道路不占工位与访客位不同格、任何非空闲状态下一 tick 回工位、不读墙钟。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 确认只在空闲且目标未变时踱步、依赖已归档、Android 缺口在后续里程碑。
+    answer: roadmap 计划变更 depends_on pixel-town-scene-spec（已归档），依赖小镇布局（pixel-town-map/tileset 等已归档）。只在 Bot 状态 idle 且 currentRoomId/targetCell/homeRoomId/memberRoomIds 与上一场景一致时踱步；首帧、非空闲、目标变化或委派/成员变化时走既有寻路；Agent 不踱步；不新增 UI/Tab/文案；Android core 与重冻快照对齐归 android-pixel-parity 的 android-pixel-avatar details ②，本变更不改 Android/roadmap。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定不改状态判定、寻路/冲突参数、场景字段形状、渲染层与后续里程碑。
+    answer: roadmap 计划变更与里程碑 out：不改 states-priority 七态与状态判定、家判定、委托/工作房间/群成员变化触发、寻路与冲突规则参数、布局/道路；不新增可聚焦元素与文案、不改渲染层新功能；不手动拖拽或指定目标；不改 Android、assets/pixel、tokens、preload、package-lock、tools、workflows；不做玩家化身、村民互动、公告栏、日历、环境生物；不新增 DS-Bot 端点；不读墙钟与随机数；不改变 states-scene-bot-shape 的 13 个字段。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一规则算法参数、允许格、占用与回位、golden 重冻范围。
+    answer: 按 intake stroll-rule 已拍板与设计决策：scene-spec states 新增 states-idle-stroll：intervalTicks=40、minSteps=1、maxSteps=3、directionOrder=up,right,down,left、hash=fnv1a32、hashEncoding=utf8、hashInput="botId:segmentIndex"、startParity=even、directionShift=1、stepsShift=3、openAreaRadius=2；segment=floor(tick/intervalTicks)，h=fnv1a32(botId+":"+segment)，仅在 tick%intervalTicks=0 且上一场景存在、当前状态 idle、目标未变时起步（h 偶数），方向=directionOrder[(h>>>directionShift)%4]，步数=minSteps+(h>>>stepsShift)%(maxSteps-minSteps+1)，段内 offset<步数 的 tick 每 tick 尝试直行一格。允许格：建筑内部 CELL_FLOOR 排除房间全部工位与访客位（顶行），开放广场 CELL_OPEN_FLOOR 排除全部开放/Agent 工位且距自己工位曼哈顿距离≤openAreaRadius，不进门/道路；与全部 Bot/Agent 并按 conflict-processing-order 的 botId 升序共用占用表，下一格被占则不动且不增 waitTicks 不触发错位；踱步不改 currentRoomId/homeRoomId/targetCell/memberRoomIds；非空闲下一 tick 由既有寻路回工位；减少动态效果/quiet 只影响表现；golden 重冻全部受影响快照并新增 rule-idle-stroll 夹具与敏感性测试。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
