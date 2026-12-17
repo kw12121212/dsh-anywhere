@@ -14,20 +14,20 @@ decisions:
     decision: Scene 新增与 agents 平级的 ambient 数组（字段 id、species、cell、facing、moving，按 id 码点升序），encodeScene/parsePreviousScene 同步；不参与 Bot 家/串门/寻路/冲突/占用；无上一场景或无 prev.ambient 时落锚点不动。
     rationale: roadmap details 明确「记录在场景的新数组里（做法同 agents：独立数组、不参与家的确定、串门与冲突）」；独立数组让 Bot 逻辑完全无感知，旧夹具缺 ambient 时也能初始化锚点。
   ambient-spawn-anchors:
-    decision: 广场固定 ambient-plaza-cat（长椅旁）与 ambient-plaza-bird（最近树旁）；每个含房间街区按街区顺序循环 dog/butterfly 各一只，id=ambient-block-<blockId>-<species>；长椅格=广场底行 x+1 与 x+width-2；猫=bench0 右一格若合法否则广场中心；树格=镇内 CELL_VOID 且 (x*13+y*29)%17==0 且非建筑「!」格；鸟=距广场中心曼哈顿最近树格（tie y,x）否则广场中心；街道锚点=corridorColumns[i].x 与 corridorRows[0].y 交点；蝴蝶=距街道锚点最近草格（tie y,x）否则不生成。
-    rationale: 按 roadmap「数量与种类由小镇规模确定性派生（例如每个街区一只）、不读随机数与墙钟」落成唯一确定性规则；长椅/树格与既有 daylight 树哈希一致便于渲染共用；锚点纯几何可单测与 golden 冻结。
+    decision: 种群与锚点按 ambient 分区参数：广场猫/鸟 + 每含房间街区循环 dog/butterfly；长椅格、树格、路灯格、猫/鸟/街道/蝴蝶锚点公式均写进 ambient-anchors 规格参数；场景逻辑只读规格参数不引用渲染层（R1-B3），并加一致性单测比较场景 treeCells/lampCells 与渲染层 townTreeCells/townLampCells（多布局、测试可跨层 import）。
+    rationale: 满足 tech MUST scene-spec-single-source 与刚立的 SHOULD 双实现一致性测试；铁匠 R1-B3 指出「!」格与树格公式原来只在渲染层。
   ambient-movement:
     decision: 猫/鸟 stationary（moving=false、facing=down）；狗 terrain=corridor,open-floor,meadow radius=6、蝴蝶 terrain=meadow radius=4；每 20 tick 一步，stepIndex=floor(tick/20)，h=fnv1a32(id+':'+stepIndex)，方向=directionOrder[h%4]，仅 prev.tick<tick 时推进，同 tick 重建原样沿用上一拍 cell/facing/moving；首帧/无 prev.ambient 落锚点；虫蝶不进入建筑内部/门格/工位。
     rationale: roadmap「按生物 id 与 tick 的确定性 FNV-1a 哈希在道路、广场与草地的可走格上走固定巡游路线或原地停留」「不进入建筑内部」；同 tick 守卫与 idle-stroll 一致避免数据推送多走；蝴蝶只在草地、狗在道路/广场/草地符合地面语义。
   ambient-yield:
-    decision: 生物让行：目标格若是任一 Bot 或 Agent 本 tick 结算后的格、其他生物本 tick 已结算格、长椅格或超出允许地形/半径，则本步留在原格（moving=false）；生物不进入 Bot 占用表、不阻塞 Bot、不参与 Bot 冲突结算；按 ambient id 码点升序依次结算。
-    rationale: roadmap 明确「不与村民同格（让行规则写成唯一参数）」「不参与 Bot 的家判定、串门与冲突结算」；让行单向由生物承担，保持 Bot 行为零变化。
+    decision: 让行与让位（R1-B1）：常规步进目标格被 Bot/Agent 结算格、其他已结算生物、长椅格、树格、路灯格占用或超地形半径时留原格；Bot/Agent 结算后若某生物当前格被任一 Bot/Agent 占用，立即按 up,right,down,left 找第一个合法相邻格挪过去（不受步长/同 tick 守卫限制，猫鸟同样适用）；四邻不行则按曼哈顿距离、y、x 序找半径内最近合法格；全无则该 tick cell=null，下 tick 锚点合法且未占则回锚点；任何 tick 生物不与任何 Bot/Agent 同格；生物不进入 Bot 占用表、不阻塞 Bot、不参与 Bot 冲突结算。
+    rationale: 里程碑验收「不与村民同格」且铁匠探针显示 Bot 主路路径必经狗锚点；让位由生物承担、保持 Bot 行为零变化；BFS 与 cell=null 提供四个邻格都不可用时的确定降级。
   ambient-assets:
     decision: assets/pixel/ambient.json（四类各 2 帧 16×16）与 tiles.json town-bench（16×16）入库；scripts/pixel-atlas.mts 解析打包并输出 frames.json ambient 帧表与 images 条目；EXPECTED_TILE_COUNT 50→51；只用既有 palette 槽位，不新增 tokens 或 Android DesignTokens 镜像；既有图像/瓦片像素与 id 不变。
     rationale: roadmap 要求「新母版帧与瓦片经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验，色值与 pixel-town-tileset、electron-office-daylight 合计在色板上限内」；场景色板 28/32 不新增色值，避免跨端镜像与上限风险。
   ambient-renderer:
-    decision: draw-town.ts 用与场景共用的纯函数长椅格画 town-bench；按 scene.ambient 画 16×16 母版帧于当前 cell（不做插值），画在建筑与村民之下、不进建筑内部；蝴蝶在 daylight.season=autumn/winter 时隐藏（daylight 缺省按春），其余常显；减少动态效果或 quiet 时 frame 恒为 0；不新增 DOM/热区/可聚焦元素/文案，不改 drawFloor 与房间视图。
-    rationale: roadmap「蝴蝶只在春夏出现，由渲染层按 electron-office-daylight 的季节档位决定显隐，季节不进场景逻辑」「纯装饰，不进 DOM、不新增可聚焦元素与文案；减少动态效果时静止」；共用纯函数避免长椅/锚点两端分叉。
+    decision: draw-town.ts 用共享纯函数画 town-bench 与四类环境生物（当前 cell 无插值、建筑与村民之下、不进房间；蝴蝶秋冬隐藏 daylight 缺省按春；减少动态效果/quiet 帧恒 0）；PixelShell.tsx 的 staticSignature 加入环境生物 id 与 cell 使静态模式下换格也请求重绘；animation-clock.ts 的 hasVisibleTownAnimation 计入环境生物 2 帧轮换（全景有生物每拍重绘代价接受）；白名单允许 draw-town.ts/test、PixelShell.tsx/test、animation-clock.ts/test 六渲染文件，不新增 DOM/热区/文案。
+    rationale: R1-B2：静态画面签名原只含 Bot/Agent，生物换格不重绘；需要 PixelShell 白名单；R1 非阻塞 2 全景环境生物 2 帧动画需计入 hasVisibleTownAnimation；docs 与规格同步。
   ambient-animation-clock:
     decision: MODIFIED pixel-office-animation-clock：needsSceneTick 在场景存在 species 为 dog 或 butterfly 的环境生物时返回 true（无 Bot 走动/完成态/idle 时仍按节拍推进 tick）；否则沿用原条件；隐藏仍停、无可见动画不重绘、减少动态效果/quiet 只停表现。
     rationale: 环境生物位置由 tick 决定，若时钟不推进则没有 Bot 活动时狗/蝴蝶永远不动；与 idle-stroll 的 D1/A 口径一致，规格 MODIFIED 后实施。

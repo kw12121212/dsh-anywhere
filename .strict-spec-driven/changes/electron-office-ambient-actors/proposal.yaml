@@ -18,13 +18,13 @@ summary:
     - 环境生物让小镇有人气且不伪造 Bot 数据：纯装饰、确定性、不参与 Bot 家判定/串门/冲突，季节显隐只在渲染层按 daylight 档位处理，场景与 golden 可复现、Android 可后续按规格对齐。
 scope:
   in:
-    - 场景规格与参考实现：scene-spec.json ambient 分区 4 条规则与参数；src/main/scene/ambient.ts（规则读取与校验、长椅/树/锚点/允许地形、派生列表与巡游步进纯函数）接入 scene.ts 的 Scene.ambient、encodeScene、parsePreviousScene；animation-clock.ts needsSceneTick 对巡游环境生物返回 true；不改变 Bot 的走位/冲突/占用规则。
     - 新资产：assets/pixel/ambient.json 四类生物母版帧、tiles.json 的 town-bench、scripts/pixel-atlas.mts 解析/打包/校验与生成产物 atlas.bin/atlas.png/frames.json、scripts/pixel-atlas.test.mts；只用既有调色板槽位，不新增 tokens 与 Android DesignTokens 镜像；scripts/pixel-scene.mts 校验 ambient 分区与规则参数。
-    - 渲染层：draw-town.ts 画 town-bench 与四类环境生物（蝴蝶秋冬隐藏、减少动态效果静态帧），与场景共用纯函数导出长椅/锚点；不进入建筑内部；不新增 DOM/可聚焦元素/文案/热区；新增 draw-town 测试覆盖板凳/生物像素、季节蝴蝶显隐、安静静态帧、与场景锚点一致。
     - golden、单测与 e2e：重冻受影响冻结场景快照；新增 rule-ambient-actors 夹具与 expected/ambient-actors.json、fixtures-manifest；golden.test.ts 快照与敏感性；新增 src/main/scene/ambient.test.ts 与 animation-clock.test.ts 用例（种群派生、猫鸟狗蝴蝶锚点与地形、巡游步进/让行/同 tick 重建/不进入建筑/在场不重叠、needsSceneTick 对巡游生物推进）；新增 e2e/pixel-ambient-actors.spec.ts（全景画布/季节蝴蝶/房间不画/既有热区与交互不变/减少动态效果静态，截图），若既有 e2e 需适配只加行不删断言并写【适配理由】。
     - 文档与处置表：docs/pixel-office-design.md §5.2 与修订 20；docs/pixel-office-must-disposition.md 新增 pixel-office-ambient-actors 行；完整回归通过，Android 仅豁免两份既有旧测试。
+    - 场景规格与参考实现：scene-spec.json ambient 分区 4 条规则与参数（含树格与路灯格公式参数、被占让位规则）；src/main/scene/ambient.ts（规则读取与校验、长椅/树/路灯/锚点/允许地形、派生列表、常规巡游与让位 BFS 纯函数）接入 scene.ts 的 Scene.ambient、encodeScene、parsePreviousScene；animation-clock.ts needsSceneTick 对巡游环境生物返回 true、hasVisibleTownAnimation 计入环境生物母版帧动画；不改变 Bot 的走位/冲突/占用规则。
+    - 渲染层：draw-town.ts 画 town-bench 与四类环境生物（蝴蝶秋冬隐藏、减少动态效果静态帧），与场景共用纯函数导出长椅/树/路灯/锚点；PixelShell.tsx 的静态画面签名加入环境生物 id 与 cell（减少动态效果/quiet 下生物换格也重绘），PixelShell.test.tsx 补对应单测；不进入建筑内部；不新增 DOM/可聚焦元素/文案/热区；新增 draw-town 测试。
   out:
-    - 不新增或修改 DS-Bot 端点、写调用或只读字段；不改 Bot 的家判定、委托/串门触发、寻路参数、同格冲突与占用表（环境生物不阻塞 Bot，不参与 Bot 结算）；不改聊天/审批/对话框/信息面板/热区/镜头/昼夜四季逻辑（只在渲染层按已有季节档位隐藏蝴蝶）；不新增设计令牌、场景色值或 Android 镜像；不改 Android/、src/preload/pixel.ts、package-lock、tools、workflows；不做玩家化身、村民互动、公告栏、日历等后续事项；不读墙钟与随机数；不做环境生物 DOM 列表/可聚焦入口/界面文案。
+    - 不新增或修改 DS-Bot 端点、写调用或只读字段；不改 Bot 的家判定、委托/串门触发、寻路参数、同格冲突与占用表（环境生物不与任何 Bot/Agent 同格但单向让行与让位，不阻塞 Bot，不参与 Bot 结算）；不改聊天/审批/对话框/信息面板/热区/镜头/昼夜四季逻辑（只在渲染层按已有季节档位隐藏蝴蝶）；不新增设计令牌、场景色值或 Android 镜像；不改 Android/、src/preload/pixel.ts、package-lock、tools、workflows；不做玩家化身、村民互动、公告栏、日历等后续事项；不读墙钟与随机数；不做环境生物 DOM 列表/可聚焦入口/界面文案；渲染层仅允许 draw-town.ts、draw-town.test.ts、PixelShell.tsx、PixelShell.test.tsx、animation-clock.ts、animation-clock.test.ts 六文件。
 unchanged_behavior:
   - 设计令牌与调色板上限不变（仍 28/32，不新增槽位色值）；图集既有图像/瓦片 id 与像素不变、既有测试语义不变；English 无未本地化中文、无新增可聚焦元素与 DOM；android/ 与 src/preload/pixel.ts 零改动；不碰 main/tag、不发版。
   - Bot 的场景输出（bots 与 agents 的 cell/facing/status/moving/targetCell/...）与现有寻路、冲突、占用规则不变；环境生物不进 Bot 占用或冲突结算，Bot 也不为环境生物让行（仅环境生物让行村民与其它生物）；既有家具瓦片摆放、地图布局、可走格定义、小镇全景交互/信息面板/热区/镜头行为不变。
