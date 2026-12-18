@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-town-bulletin-board
+  status: proposed
+summary:
+  what:
+    - 公告栏瓦片与小镇叠层：在 `assets/pixel/tiles.json` 末尾追加 4 片 16×16 小镇瓦片（`town-bulletin-left`、`town-bulletin-right`、`town-bulletin-papers-left`、`town-bulletin-papers-right`；空白板与贴纸张两套左右半，透明底、只用既有固定调色板槽位，不引用保留槽位或状态槽位、不新增令牌或调色板槽位）；`scripts/pixel-atlas.mts` 的 `TOWN_TILE_IDS` 追加四片、`EXPECTED_TILE_COUNT` 51→55，重生成 `assets/pixel/generated/{atlas.bin,atlas.png,frames.json}`（既有瓦片图像与已评审原型 PNG 像素零漂移，图集偏移/校验和随新增图像更新），同步 `scripts/pixel-atlas.test.mts` 的目录与数量断言。新增 `src/renderer/pixel/bulletin-board.ts` 纯逻辑：公告栏位置为广场开放区顶行居中两格（`x = openArea.x + floor((openArea.width - 2) / 2)`、`y = openArea.y`），给出空白/贴纸张瓦片对、两格世界矩形与两个化身相邻交互物（动作 `open-bulletin`）。`draw-town.ts` 新增可选 `bulletinBoardPending`（缺省 false=空白板），在广场家具与长椅之后、环境生物与建筑/小人之前用场景调色板画两格公告栏瓦片（参与昼夜预混合、只画可见格），不改布局、可走性、寻路/占用、场景逻辑与 golden。
+    - 公告栏热区、化身交互与浮层：`scene-hit-targets.ts` 新增热区类别 `bulletin-board` 与动作 `open-bulletin`，小镇全景按布局追加一个两格宽公告栏热区（随镜头对齐、裁剪并进入按 y/x/key 的空间顺序，建筑内部不生成；布局缺 `openArea` 时不生成）；`PixelShell` 的 `hitLabel` 用经 I18n 的公告栏可读名称（含待处理总数），`activateHit` 打开公告栏浮层；化身在小镇全景与公告栏任一格上下左右相邻时经既有 `AvatarInteractable` 通用相邻格交互登记两项（两格各一项，提示文案 `avatarBulletin`、动作同为 `open-bulletin`；建筑内部不登记），提示为非聚焦文本与按 Enter 确认。公告栏浮层沿用 `.pixel-panel` 对话框（`data-testid="bulletin-panel"`，标题/总数/空状态/只读提示/纸条列表）：数据复用 `buildNeedsYou` 同一选择器（同一来源、过滤、计数、排序与分节顺序，`PendingItem` 仅补展示用 `botId` 字段，不新增数据口径）；每条纸条含发起村民名字、头像位（复用 `DialogAvatar`，头像缺失/失败按既有回退）、种类图标（`PixelIcon` 新增/复用种类图案）与可见种类文字、摘要（空摘要用种类文字；密钥请求摘要只显示请求名、不含值）；点纸条与点「需要你」条目共用同一跳转处理（`openChatTarget(item.chatId, null)` 后关闭面板）打开相同作答卡，不做本地乐观改写，作答后以服务端推送的 `team` 快照重算；只读宿主时仍可打开查看，但纸条/作答入口 `disabled` 并显示「此 DSH 为只读」；新增中英文案全部进 `i18n.ts`（`ShellStrings`），English 模式无未本地化中文；公告栏待处理状态纳入 `PixelShell` 静态态画面签名（`staticSignature`）并传给 `drawTown`，减少动态效果或 quiet 下仅待处理有无变化也会重绘一帧，纸片与图标只使用主题 HUD CSS 变量，不新增令牌、槽位或外部请求。
+    - 测试、文档与 Android 缺口：新增 `src/renderer/pixel/bulletin-board.test.ts` 覆盖两格位置、空白/贴纸张瓦片对、矩形与化身交互物及种类图标映射；扩展 `draw-town.test.ts`（公告栏两格画对应瓦片、`bulletinBoardPending` true 时贴纸张像素变化、默认空白板、位于家具/长椅/生物/建筑之下）、`scene-hit-targets.test.ts`（小镇全景出现两格宽公告栏热区、空间顺序、建筑内部无、缺 openArea 不生成）、`shell.test.ts`（`PendingItem.botId` 各类型取值）、`PixelShell.test.tsx`（公告栏热区可读名称含总数、打开浮层、与「需要你」同源计数/顺序/计数一致、纸条打开与需你条目相同的目标、只读宿主禁用+提示、无待处理空状态、English 无中文、化身相邻提示与 Enter 打开、静态模式待处理变化重绘一帧）、`PixelIcon.test.tsx` 与 `scripts/pixel-atlas.test.mts`；新增 `e2e/pixel-bulletin-board.spec.ts`（含提问、审批、密钥请求夹具：打开公告栏、纸条姓名/头像位/种类图标文字/摘要与顺序计数同「需要你」、密钥值哨兵不出现、逐类点纸条打开相同作答卡、作答后推服务端状态断言卡片与公告栏计数/纸条更新、化身相邻 Enter 与键盘 Tab/Enter、只读宿主禁用+「此 DSH 为只读」、English 无未本地化中文、截图存 `/tmp/dnr-bulletin-board`），受公告栏热区/瓦片影响的既有像素 e2e 只改取样或期望行并写【适配理由】；`docs/pixel-office-design.md` 新增 `### 5.2.1 公告栏求助`、§7.4 公告栏瓦片条目（定稿 55 片 = 11 室内 + 44 小镇）与修订 23（2026-12-18）；`docs/pixel-office-must-disposition.md` 新增 `pixel-office-bulletin-board` 行；Android 像素办公室暂无公告栏，缺口登记在里程碑 `android-pixel-parity` 的 `android-pixel-avatar` details ③，本变更不改 android/ 与 roadmap；完整回归通过，Android core 仍 950 恰两份既有旧失败。
+  why:
+    - 里程碑 `electron-office-avatar` 的计划变更 `pixel-town-bulletin-board` 要求把「需要你」带进小镇：现状「需要你」只存在于 HUD 浮层，小镇全景没有承载它的实体入口；公告栏在小镇广场把全部等待处理项汇成求助委托，让村民的等待与玩家作答建立位置上的联系，同时复用「需要你」同一选择器、计数、排序与作答卡，避免两处口径漂移。
+    - 该变更只做渲染层与 HUD 叠层：新公告栏瓦片与浏览器/图集流水线入库，公告栏画在广场顶行、不改变场景布局与 golden；热区与化身相邻交互复用既有机制；作答仍走既有 ApprovalDock 卡片与端点，服务端推送驱动更新、只读宿主禁用写入口，满足无障碍最小合规、中英双语与既有 Android 缺口登记口径。
+scope:
+  in:
+    - 瓦片与纯逻辑：`assets/pixel/tiles.json` 追加 `town-bulletin-left`、`town-bulletin-right`、`town-bulletin-papers-left`、`town-bulletin-papers-right`（16×16、透明底、既有固定色槽），`scripts/pixel-atlas.mts` 的 `TOWN_TILE_IDS` 与 `EXPECTED_TILE_COUNT`（51→55）同步并重生成 `assets/pixel/generated/**`，`scripts/pixel-atlas.test.mts` 同步断言；新增 `src/renderer/pixel/bulletin-board.ts` 与 `bulletin-board.test.ts`（两格位置、瓦片对、矩形、化身交互物、种类图标映射）。
+    - 全景绘制、热区与浮层：`draw-town.ts` 增加 `bulletinBoardPending` 并画空白/贴纸张公告栏（`draw-town.test.ts`）；`scene-hit-targets.ts` 增加 `bulletin-board` 热区与 `open-bulletin` 动作（`scene-hit-targets.test.ts`）；`shell.ts` 的 `PendingItem` 补展示用 `botId`；`PixelShell.tsx` 接 `bulletin` 面板、热区标签、化身相邻交互、`openPendingItem` 共用跳转、只读禁用与提示、静态画面签名纳入待处理状态；`i18n.ts` 补中英文案（`ShellStrings`）；`PixelIcon.tsx` 补 pending 种类图标并更新测试；`pixel.css` 补公告栏浮层与纸条主题样式；扩展 `shell.test.ts`、`PixelShell.test.tsx`、`PixelIcon.test.tsx`。
+    - e2e 与文档：新增 `e2e/pixel-bulletin-board.spec.ts`（含提问、审批、密钥请求夹具与截图，覆盖同源选择器/计数、纸条打开相同作答卡、推送更新、化身相邻 Enter、键盘、只读宿主、English），受影响的既有 e2e 只改取样/期望行并写【适配理由】；`docs/pixel-office-design.md` 新增 `### 5.2.1 公告栏求助`、§7.4 公告栏瓦片条目、修订 23（2026-12-18）；`docs/pixel-office-must-disposition.md` 新增 `pixel-office-bulletin-board` 行；完整回归通过，Android core 仍 950 恰两份既有旧失败。
+    - Android 缺口与范围：像素办公室公告栏暂不在 Android 对齐，缺口已在里程碑 `android-pixel-parity` 的 `android-pixel-avatar` details ③ 登记，本变更不改 `android/`、不改 roadmap。
+  out:
+    - 不新增或修改 DS-Bot 端点、`scene-read-fields` 或其它数据源；公告栏条目严格复用 `buildNeedsYou` 的同一选择器、过滤、计数、分节顺序与条目顺序，不另写查询或排序规则；不做本地乐观改写，作答后只认服务端推送的最新状态。
+    - 不改变场景逻辑、布局、可走性、寻路/冲突/占用、场景输出与 golden；公告栏只由渲染层按布局在广场顶行画瓦片并叠 DOM 热区，不进 Scene/encodeScene，不新增场景规则或规则夹具；不新增设计令牌、调色板槽位或新色值（新瓦片只用既有固定槽位，不引用保留槽位 r–v 与状态槽位 k–q）；不改既有瓦片、既有原型样例/PNG 或 Android 镜像。
+    - 不新增或修改定时任务/公告栏写入口或新建作答流程，不新增全局快捷键；只读宿主不放开写入口；不把像素场景内房间/小人改为可聚焦或扩大键盘遍历豁免（公告栏热区与纸条是原生 DOM 按钮/面板控件，沿用最小合规）；不改 `android/`、`src/preload`、package 依赖、tools、`.github/workflows`；不碰 main/tag、不发版；不做小镇日历、农场等后续事项。
+unchanged_behavior:
+  - 既有小镇布局与可走格、寻路/冲突/串门/错位规则、`states-priority` 七态判定与优先级、等待/完成状态、idle-stroll、环境生物与化身独立状态逻辑、全部既有 golden 场景快照与 Android core 950 条测试口径不变。
+  - 既有小镇全景绘制（地面、广场家具、长椅、环境生物、建筑外观、昼夜/四季预混合、悬停高亮、建筑招牌与 DOM 街区列表）、建筑内部绘制与信息面板、场景热区对建筑/小人/四类对象的既有动作与 Tab 顺序语义不变；既有「需要你」HUD 入口与面板继续可用且行为不变，公告栏只是第二个同源入口。
+  - 既有聊天对话框/审批停靠区/写端点调用与只读宿主逻辑、既有键盘快捷键（Ctrl/Cmd+K、Ctrl/Cmd+1 等）与焦点恢复语义不变；Scene 仍是 state/live/上一场景/tick 的纯函数，不读墙钟与随机数；English 模式无未本地化中文；新增文案与样式经 I18n、主题变量与既有图集验证流程。
+roadmap:
+  milestone: electron-office-avatar
+  planned_change: pixel-town-bulletin-board
