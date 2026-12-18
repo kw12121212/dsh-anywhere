@@ -409,6 +409,16 @@ export function loadDefinitions(repoRoot: string): Definitions {
     }
     ambient.push({ id: String(species.id), name: String(species.name ?? species.id), width: AMBIENT_SIZE, height: AMBIENT_SIZE, anchor: ambientAnchor, frames })
   }
+  // 环境生物母版帧（kind=ambient）不得引用小人的保留槽位（palette 的 reserved：肤色与主色按外观替换）或 status.* 状态色：
+  // 生物是纯装饰，不随小人外观变色，也不借状态色表意（pixel-office-design §7.1 与 electron-office-ambient-actors 的红线）。
+  const forbiddenForAmbient = new Set(slots.filter((slot) => slot.reserved !== undefined || String(slot.name).startsWith('status.')).map((slot) => slot.char))
+  for (const image of images) {
+    if (image.kind !== 'ambient') continue
+    for (const row of image.rows) {
+      const hit = [...row].find((ch) => forbiddenForAmbient.has(ch))
+      if (hit !== undefined) errors.push(`${image.id} 是环境生物母版帧，不得引用保留槽位或 status 槽位 ${hit}`)
+    }
+  }
 
   const statusIcons: Definitions['statusIcons'] = []
   const badges: Definitions['badges'] = []

@@ -245,6 +245,26 @@ describe('loadDefinitions', () => {
     })
     expect(() => loadDefinitions(root)).toThrow(/调色板之外的索引字符 Z/)
   })
+
+  // 实现评审 B2（electron-office-ambient-actors）：猫、鸟母版帧曾误用小人的保留槽位 r（skin.base），既有断言只查 status 色 k–q。
+  it('ambient 图像引用保留槽位（palette 的 reserved）或 status 槽位时报违例：换成肤色 r 或 status 色 k 都被抓到，仓库根的帧不引用 r–v', () => {
+    const withSkin = fixtureRepo((dir) => {
+      editJson(join(dir, 'assets', 'pixel', 'ambient.json'), (value) => {
+        value.species[0].frames[0].rows[5] = value.species[0].frames[0].rows[5].replace('i', 'r')
+      })
+    })
+    expect(() => loadDefinitions(withSkin)).toThrow(/ambient\.cat\.0 是环境生物母版帧，不得引用保留槽位或 status 槽位 r/)
+    const withStatus = fixtureRepo((dir) => {
+      editJson(join(dir, 'assets', 'pixel', 'ambient.json'), (value) => {
+        value.species[0].frames[0].rows[5] = value.species[0].frames[0].rows[5].replace('i', 'k')
+      })
+    })
+    expect(() => loadDefinitions(withStatus)).toThrow(/ambient\.cat\.0 是环境生物母版帧，不得引用保留槽位或 status 槽位 k/)
+    const defs = loadDefinitions(repoRoot)
+    for (const image of defs.images.filter((item) => item.kind === 'ambient')) {
+      for (const row of image.rows) expect(row, image.id).not.toMatch(/[k-v]/)
+    }
+  })
 })
 
 describe('packImages', () => {
