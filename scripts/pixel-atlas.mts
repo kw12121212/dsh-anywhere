@@ -31,7 +31,7 @@ export const AMBIENT_SIZE = 16
  * 提升为定稿，pixel-town-tileset 补齐 20 片）；小镇瓦片只供原型效果图与后续 pixel-town-map 渲染，当前渲染层不引用。
  */
 /** 11 片室内 + 44 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片）。 */
-export const EXPECTED_TILE_COUNT = 56
+export const EXPECTED_TILE_COUNT = 97
 /** 环境生物母版（pixel-office-ambient-actors）：四个物种、各两帧 16x16。 */
 export const EXPECTED_AMBIENT_SPECIES = ['cat', 'dog', 'bird', 'butterfly'] as const
 export const EXPECTED_AMBIENT_FRAMES_PER_SPECIES = 2
@@ -41,7 +41,8 @@ export const STATUS_STATES = ['idle', 'working', 'waiting', 'paused', 'error', '
 /** 设计要求的 11 个正式瓦片标识：数量对不代表集合对。 */
 export const INTERIOR_TILE_IDS = ['floor', 'wall', 'door', 'corridor', 'desk', 'monitor', 'whiteboard', 'sticky-wall', 'goal-bar', 'sofa', 'plant'] as const
 /**
- * 定稿小镇瓦片 39 片：pixel-town-mockup-review 的 19 片草稿（户外 11 片 + 四季草地与树冠 8 片）保持 id 与像素不变，
+ * 定稿小镇瓦片 46 片：末尾的 town-farm-sign 是 pixel-town-farm-map 的小镇农场路牌（45→46）。
+ * 此前 39 片：pixel-town-mockup-review 的 19 片草稿（户外 11 片 + 四季草地与树冠 8 片）保持 id 与像素不变，
  * 加 pixel-town-tileset 新增的 20 片（杂草草地 2、土路弯/丁字/十字、石板路直/弯/丁字/十字、围栏、松树、灌木、
  * 水面、岸边、路灯、蓝灰屋顶、松树四季 4 片）。
  */
@@ -91,9 +92,26 @@ export const TOWN_TILE_IDS = [
   'town-bulletin-papers-left',
   'town-bulletin-papers-right',
   'town-calendar-board',
+  'town-farm-sign',
+] as const
+/**
+ * 农场瓦片 40 片（pixel-town-farm-map）：6 种作物 wheat/carrot/tomato/corn/pumpkin/radish × 5 形态
+ * seedling/sprout/large/heading/mature 共 30 片，通用发黄与枯萎 2 片，果树四档 4 片，土垄、垄头木牌、农舍、出货箱 4 片。
+ * 顺序即 assets/pixel/tiles.json 的追加顺序。
+ */
+export const FARM_TILE_IDS = [
+  'farm-crop-wheat-seedling', 'farm-crop-wheat-sprout', 'farm-crop-wheat-large', 'farm-crop-wheat-heading', 'farm-crop-wheat-mature',
+  'farm-crop-carrot-seedling', 'farm-crop-carrot-sprout', 'farm-crop-carrot-large', 'farm-crop-carrot-heading', 'farm-crop-carrot-mature',
+  'farm-crop-tomato-seedling', 'farm-crop-tomato-sprout', 'farm-crop-tomato-large', 'farm-crop-tomato-heading', 'farm-crop-tomato-mature',
+  'farm-crop-corn-seedling', 'farm-crop-corn-sprout', 'farm-crop-corn-large', 'farm-crop-corn-heading', 'farm-crop-corn-mature',
+  'farm-crop-pumpkin-seedling', 'farm-crop-pumpkin-sprout', 'farm-crop-pumpkin-large', 'farm-crop-pumpkin-heading', 'farm-crop-pumpkin-mature',
+  'farm-crop-radish-seedling', 'farm-crop-radish-sprout', 'farm-crop-radish-large', 'farm-crop-radish-heading', 'farm-crop-radish-mature',
+  'farm-crop-yellowing', 'farm-crop-withered',
+  'farm-tree-sapling', 'farm-tree-leafy', 'farm-tree-blossom', 'farm-tree-fruiting',
+  'farm-soil', 'farm-sign', 'farm-house', 'farm-bin',
 ] as const
 /** 设计要求的全部瓦片标识：数量对不代表集合对。 */
-export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS] as const
+export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS] as const
 /** 违规列表的展示上限：超出时补一条「另有 N 处同类违例未列出」，不静默截断。 */
 const VIOLATION_DISPLAY_LIMIT = 20
 

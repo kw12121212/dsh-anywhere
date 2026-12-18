@@ -11,6 +11,8 @@ import {
   EXPECTED_FRAME_COUNT,
   EXPECTED_STATUS_ICON_COUNT,
   EXPECTED_TILE_COUNT,
+  FARM_TILE_IDS,
+  INTERIOR_TILE_IDS,
   REQUIRED_TILE_IDS,
   STATUS_STATES,
   TOWN_TILE_IDS,
@@ -188,10 +190,11 @@ describe('loadDefinitions', () => {
     // 【适配理由】electron-office-pixel-town-bulletin-board：小镇瓦片 40→44 片（末尾追加公告栏空白板与贴纸张左右半 4 片）、总数 51→55；
     // 既有前 40 片顺序不动。此前是定稿 39 片加 electron-office-ambient-actors 的长椅 town-bench。
     // 【适配理由】pixel-town-calendar：小镇瓦片 44→45 片（末尾追加日历牌 town-calendar-board 1 片）、总数 55→56；此前 44 片顺序不动。
-    expect(TOWN_TILE_IDS).toHaveLength(45)
+    // 【适配理由】pixel-town-farm-map：小镇瓦片 45→46 片（末尾追加农场路牌 town-farm-sign 1 片）、总数 56→97（另在末尾追加农场瓦片 40 片）；此前 45 片顺序不动。
+    expect(TOWN_TILE_IDS).toHaveLength(46)
     expect([...TOWN_TILE_IDS].every((id) => id.startsWith('town-'))).toBe(true)
     expect(defs.tiles.filter((tile) => tile.id.startsWith('town-')).map((tile) => tile.id)).toEqual([...TOWN_TILE_IDS])
-    // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；接着 21 片是 pixel-town-tileset 按任务清单补齐的与环境生物的长椅；末尾 4 片是公告栏，最后 1 片是小镇日历牌。
+    // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；接着 21 片是 pixel-town-tileset 按任务清单补齐的与环境生物的长椅；末尾 4 片是公告栏，再是小镇日历牌与农场路牌。
     expect(TOWN_TILE_IDS.slice(0, 19)).toEqual([
       'town-grass', 'town-path', 'town-plaza', 'town-tree', 'town-roof', 'town-wall', 'town-door',
       'town-window-dark', 'town-window-lit', 'town-sign', 'town-alert',
@@ -206,6 +209,7 @@ describe('loadDefinitions', () => {
       'town-bench',
       'town-bulletin-left', 'town-bulletin-right', 'town-bulletin-papers-left', 'town-bulletin-papers-right',
       'town-calendar-board',
+      'town-farm-sign',
     ])
     for (const tile of defs.tiles.filter((item) => item.id.startsWith('town-'))) {
       const image = defs.images.find((item) => item.id === tile.image)
@@ -234,6 +238,38 @@ describe('loadDefinitions', () => {
     const withSlot = (slot: string): string[] => forbiddenSlotRefs(papersImage.rows.map((row, index) => (index === paperRow ? row.replace('4', slot) : row)))
     expect(withSlot('m')).toEqual(['m'])
     expect(withSlot('r')).toEqual(['r'])
+    // 【适配理由】pixel-town-farm-map：农场瓦片 40 片与小镇农场路牌——清单、入库顺序、数量与槽位。
+    expect(FARM_TILE_IDS).toHaveLength(40)
+    expect([...FARM_TILE_IDS].every((id) => id.startsWith('farm-'))).toBe(true)
+    expect(defs.tiles.filter((tile) => tile.id.startsWith('farm-')).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS])
+    // 定稿共 97 片 = 11 室内 + 46 小镇 + 40 农场；入库顺序与设计清单一致（室内 → 小镇 → 农场）。
+    expect([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS]).toHaveLength(97)
+    expect(EXPECTED_TILE_COUNT).toBe(97)
+    // 入库顺序：既有 56 片（11 室内 + 45 小镇）不动，末尾依次是 40 片农场瓦片与小镇农场路牌。
+    expect(defs.tiles.slice(0, 56).map((tile) => tile.id)).toEqual([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS.slice(0, 45)])
+    expect(defs.tiles.slice(56).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS, 'town-farm-sign'])
+    // 农场瓦片与农场路牌：16×16，只用固定色槽——既不引用保留槽位 r–v，也不引用状态槽位 k–q。
+    const farmTiles = defs.tiles.filter((item) => item.id.startsWith('farm-') || item.id === 'town-farm-sign')
+    expect(farmTiles).toHaveLength(41)
+    for (const tile of farmTiles) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image, tile.id).toMatchObject({ width: 16, height: 16 })
+      expect(image.rows.every((row) => row.length === 16), tile.id).toBe(true)
+      expect(forbiddenSlotRefs(image.rows), tile.id).toEqual([])
+    }
+    // 透明底：除整格铺满的土垄外，农场瓦片与路牌都留有透明像素，不把整格画满。
+    for (const tile of farmTiles.filter((item) => item.id !== 'farm-soil')) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image.rows.join('').includes('0'), tile.id).toBe(true)
+    }
+    // 反例：同一检查必须抓到——把 farm-crop-wheat-mature 的一行分别改成状态色 m 与保留槽位 r
+    const wheatMature = defs.tiles.find((item) => item.id === 'farm-crop-wheat-mature')!
+    const wheatImage = defs.images.find((item) => item.id === wheatMature.image)!
+    const wheatRow = wheatImage.rows.findIndex((row) => row.includes('j'))
+    expect(wheatRow).toBeGreaterThanOrEqual(0)
+    const wheatWithSlot = (slot: string): string[] => forbiddenSlotRefs(wheatImage.rows.map((row, index) => (index === wheatRow ? row.replace('j', slot) : row)))
+    expect(wheatWithSlot('m')).toEqual(['m'])
+    expect(wheatWithSlot('r')).toEqual(['r'])
     // 土路弯/丁字/十字路面占满整格：四边都是路面，才能与整格的 town-path 无缝相接。
     for (const tile of defs.tiles.filter((item) => /^town-path-(bend|t|cross)$/.test(item.id))) {
       const image = defs.images.find((item) => item.id === tile.image)!

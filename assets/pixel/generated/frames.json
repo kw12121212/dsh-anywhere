@@ -1,9 +1,9 @@
 {
   "schema": "dsh-pixel-atlas/v1",
-  "definitionVersion": "sha256:75bff69642407f4e0f417148cba246442f69cb7926ec40a93383f46a7f6369a4",
+  "definitionVersion": "sha256:1a4cfeb23bba03ac6387eb0ea0d483692abbc4a955bc97c605d0f3d9819f4eff",
   "canvas": {
     "width": 128,
-    "height": 188
+    "height": 268
   },
   "palette": [
     {
@@ -716,7 +716,7 @@
         "y": 0
       }
     },
-    "tile.floor": {
+    "tile.farm-bin": {
       "kind": "tile",
       "x": 64,
       "y": 32,
@@ -728,7 +728,7 @@
         "y": 0
       }
     },
-    "tile.goal-bar": {
+    "tile.farm-crop-carrot-heading": {
       "kind": "tile",
       "x": 80,
       "y": 32,
@@ -740,7 +740,7 @@
         "y": 0
       }
     },
-    "tile.monitor": {
+    "tile.farm-crop-carrot-large": {
       "kind": "tile",
       "x": 96,
       "y": 32,
@@ -752,7 +752,7 @@
         "y": 0
       }
     },
-    "tile.plant": {
+    "tile.farm-crop-carrot-mature": {
       "kind": "tile",
       "x": 112,
       "y": 32,
@@ -764,7 +764,7 @@
         "y": 0
       }
     },
-    "tile.sofa": {
+    "tile.farm-crop-carrot-seedling": {
       "kind": "tile",
       "x": 0,
       "y": 48,
@@ -776,7 +776,7 @@
         "y": 0
       }
     },
-    "tile.sticky-wall": {
+    "tile.farm-crop-carrot-sprout": {
       "kind": "tile",
       "x": 16,
       "y": 48,
@@ -788,7 +788,7 @@
         "y": 0
       }
     },
-    "tile.town-alert": {
+    "tile.farm-crop-corn-heading": {
       "kind": "tile",
       "x": 32,
       "y": 48,
@@ -800,7 +800,7 @@
         "y": 0
       }
     },
-    "tile.town-bench": {
+    "tile.farm-crop-corn-large": {
       "kind": "tile",
       "x": 48,
       "y": 48,
@@ -812,7 +812,7 @@
         "y": 0
       }
     },
-    "tile.town-bulletin-left": {
+    "tile.farm-crop-corn-mature": {
       "kind": "tile",
       "x": 64,
       "y": 48,
@@ -824,7 +824,7 @@
         "y": 0
       }
     },
-    "tile.town-bulletin-papers-left": {
+    "tile.farm-crop-corn-seedling": {
       "kind": "tile",
       "x": 80,
       "y": 48,
@@ -836,7 +836,7 @@
         "y": 0
       }
     },
-    "tile.town-bulletin-papers-right": {
+    "tile.farm-crop-corn-sprout": {
       "kind": "tile",
       "x": 96,
       "y": 48,
@@ -848,7 +848,7 @@
         "y": 0
       }
     },
-    "tile.town-bulletin-right": {
+    "tile.farm-crop-pumpkin-heading": {
       "kind": "tile",
       "x": 112,
       "y": 48,
@@ -860,7 +860,7 @@
         "y": 0
       }
     },
-    "tile.town-bush": {
+    "tile.farm-crop-pumpkin-large": {
       "kind": "tile",
       "x": 0,
       "y": 64,
@@ -872,7 +872,7 @@
         "y": 0
       }
     },
-    "tile.town-calendar-board": {
+    "tile.farm-crop-pumpkin-mature": {
       "kind": "tile",
       "x": 16,
       "y": 64,
@@ -884,7 +884,7 @@
         "y": 0
       }
     },
-    "tile.town-door": {
+    "tile.farm-crop-pumpkin-seedling": {
       "kind": "tile",
       "x": 32,
       "y": 64,
@@ -896,7 +896,7 @@
         "y": 0
       }
     },
-    "tile.town-fence": {
+    "tile.farm-crop-pumpkin-sprout": {
       "kind": "tile",
       "x": 48,
       "y": 64,
@@ -908,7 +908,7 @@
         "y": 0
       }
     },
-    "tile.town-grass": {
+    "tile.farm-crop-radish-heading": {
       "kind": "tile",
       "x": 64,
       "y": 64,
@@ -920,7 +920,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-autumn": {
+    "tile.farm-crop-radish-large": {
       "kind": "tile",
       "x": 80,
       "y": 64,
@@ -932,7 +932,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-spring": {
+    "tile.farm-crop-radish-mature": {
       "kind": "tile",
       "x": 96,
       "y": 64,
@@ -944,7 +944,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-summer": {
+    "tile.farm-crop-radish-seedling": {
       "kind": "tile",
       "x": 112,
       "y": 64,
@@ -956,7 +956,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-weeds-a": {
+    "tile.farm-crop-radish-sprout": {
       "kind": "tile",
       "x": 0,
       "y": 80,
@@ -968,7 +968,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-weeds-b": {
+    "tile.farm-crop-tomato-heading": {
       "kind": "tile",
       "x": 16,
       "y": 80,
@@ -980,7 +980,7 @@
         "y": 0
       }
     },
-    "tile.town-grass-winter": {
+    "tile.farm-crop-tomato-large": {
       "kind": "tile",
       "x": 32,
       "y": 80,
@@ -992,7 +992,7 @@
         "y": 0
       }
     },
-    "tile.town-lamp": {
+    "tile.farm-crop-tomato-mature": {
       "kind": "tile",
       "x": 48,
       "y": 80,
@@ -1004,7 +1004,7 @@
         "y": 0
       }
     },
-    "tile.town-leaves-autumn": {
+    "tile.farm-crop-tomato-seedling": {
       "kind": "tile",
       "x": 64,
       "y": 80,
@@ -1016,7 +1016,7 @@
         "y": 0
       }
     },
-    "tile.town-leaves-spring": {
+    "tile.farm-crop-tomato-sprout": {
       "kind": "tile",
       "x": 80,
       "y": 80,
@@ -1028,7 +1028,7 @@
         "y": 0
       }
     },
-    "tile.town-leaves-summer": {
+    "tile.farm-crop-wheat-heading": {
       "kind": "tile",
       "x": 96,
       "y": 80,
@@ -1040,7 +1040,7 @@
         "y": 0
       }
     },
-    "tile.town-leaves-winter": {
+    "tile.farm-crop-wheat-large": {
       "kind": "tile",
       "x": 112,
       "y": 80,
@@ -1052,7 +1052,7 @@
         "y": 0
       }
     },
-    "tile.town-path": {
+    "tile.farm-crop-wheat-mature": {
       "kind": "tile",
       "x": 0,
       "y": 96,
@@ -1064,7 +1064,7 @@
         "y": 0
       }
     },
-    "tile.town-path-bend": {
+    "tile.farm-crop-wheat-seedling": {
       "kind": "tile",
       "x": 16,
       "y": 96,
@@ -1076,7 +1076,7 @@
         "y": 0
       }
     },
-    "tile.town-path-cross": {
+    "tile.farm-crop-wheat-sprout": {
       "kind": "tile",
       "x": 32,
       "y": 96,
@@ -1088,7 +1088,7 @@
         "y": 0
       }
     },
-    "tile.town-path-t": {
+    "tile.farm-crop-withered": {
       "kind": "tile",
       "x": 48,
       "y": 96,
@@ -1100,7 +1100,7 @@
         "y": 0
       }
     },
-    "tile.town-plaza": {
+    "tile.farm-crop-yellowing": {
       "kind": "tile",
       "x": 64,
       "y": 96,
@@ -1112,7 +1112,7 @@
         "y": 0
       }
     },
-    "tile.town-roof": {
+    "tile.farm-house": {
       "kind": "tile",
       "x": 80,
       "y": 96,
@@ -1124,7 +1124,7 @@
         "y": 0
       }
     },
-    "tile.town-roof-alt": {
+    "tile.farm-sign": {
       "kind": "tile",
       "x": 96,
       "y": 96,
@@ -1136,7 +1136,7 @@
         "y": 0
       }
     },
-    "tile.town-shore": {
+    "tile.farm-soil": {
       "kind": "tile",
       "x": 112,
       "y": 96,
@@ -1148,7 +1148,7 @@
         "y": 0
       }
     },
-    "tile.town-sign": {
+    "tile.farm-tree-blossom": {
       "kind": "tile",
       "x": 0,
       "y": 112,
@@ -1160,7 +1160,7 @@
         "y": 0
       }
     },
-    "tile.town-slab-bend": {
+    "tile.farm-tree-fruiting": {
       "kind": "tile",
       "x": 16,
       "y": 112,
@@ -1172,7 +1172,7 @@
         "y": 0
       }
     },
-    "tile.town-slab-cross": {
+    "tile.farm-tree-leafy": {
       "kind": "tile",
       "x": 32,
       "y": 112,
@@ -1184,7 +1184,7 @@
         "y": 0
       }
     },
-    "tile.town-slab-straight": {
+    "tile.farm-tree-sapling": {
       "kind": "tile",
       "x": 48,
       "y": 112,
@@ -1196,7 +1196,7 @@
         "y": 0
       }
     },
-    "tile.town-slab-t": {
+    "tile.floor": {
       "kind": "tile",
       "x": 64,
       "y": 112,
@@ -1208,7 +1208,7 @@
         "y": 0
       }
     },
-    "tile.town-tree": {
+    "tile.goal-bar": {
       "kind": "tile",
       "x": 80,
       "y": 112,
@@ -1220,7 +1220,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b": {
+    "tile.monitor": {
       "kind": "tile",
       "x": 96,
       "y": 112,
@@ -1232,7 +1232,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b-autumn": {
+    "tile.plant": {
       "kind": "tile",
       "x": 112,
       "y": 112,
@@ -1244,7 +1244,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b-spring": {
+    "tile.sofa": {
       "kind": "tile",
       "x": 0,
       "y": 128,
@@ -1256,7 +1256,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b-summer": {
+    "tile.sticky-wall": {
       "kind": "tile",
       "x": 16,
       "y": 128,
@@ -1268,7 +1268,7 @@
         "y": 0
       }
     },
-    "tile.town-tree-b-winter": {
+    "tile.town-alert": {
       "kind": "tile",
       "x": 32,
       "y": 128,
@@ -1280,7 +1280,7 @@
         "y": 0
       }
     },
-    "tile.town-wall": {
+    "tile.town-bench": {
       "kind": "tile",
       "x": 48,
       "y": 128,
@@ -1292,7 +1292,7 @@
         "y": 0
       }
     },
-    "tile.town-water": {
+    "tile.town-bulletin-left": {
       "kind": "tile",
       "x": 64,
       "y": 128,
@@ -1304,7 +1304,7 @@
         "y": 0
       }
     },
-    "tile.town-window-dark": {
+    "tile.town-bulletin-papers-left": {
       "kind": "tile",
       "x": 80,
       "y": 128,
@@ -1316,7 +1316,7 @@
         "y": 0
       }
     },
-    "tile.town-window-lit": {
+    "tile.town-bulletin-papers-right": {
       "kind": "tile",
       "x": 96,
       "y": 128,
@@ -1328,7 +1328,7 @@
         "y": 0
       }
     },
-    "tile.wall": {
+    "tile.town-bulletin-right": {
       "kind": "tile",
       "x": 112,
       "y": 128,
@@ -1340,7 +1340,7 @@
         "y": 0
       }
     },
-    "tile.whiteboard": {
+    "tile.town-bush": {
       "kind": "tile",
       "x": 0,
       "y": 144,
@@ -1352,13 +1352,505 @@
         "y": 0
       }
     },
-    "part.head.down": {
-      "kind": "part",
+    "tile.town-calendar-board": {
+      "kind": "tile",
       "x": 16,
       "y": 144,
+      "width": 16,
+      "height": 16,
+      "offset": 18448,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-door": {
+      "kind": "tile",
+      "x": 32,
+      "y": 144,
+      "width": 16,
+      "height": 16,
+      "offset": 18464,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-farm-sign": {
+      "kind": "tile",
+      "x": 48,
+      "y": 144,
+      "width": 16,
+      "height": 16,
+      "offset": 18480,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-fence": {
+      "kind": "tile",
+      "x": 64,
+      "y": 144,
+      "width": 16,
+      "height": 16,
+      "offset": 18496,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-grass": {
+      "kind": "tile",
+      "x": 80,
+      "y": 144,
+      "width": 16,
+      "height": 16,
+      "offset": 18512,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-grass-autumn": {
+      "kind": "tile",
+      "x": 96,
+      "y": 144,
+      "width": 16,
+      "height": 16,
+      "offset": 18528,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-grass-spring": {
+      "kind": "tile",
+      "x": 112,
+      "y": 144,
+      "width": 16,
+      "height": 16,
+      "offset": 18544,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-grass-summer": {
+      "kind": "tile",
+      "x": 0,
+      "y": 160,
+      "width": 16,
+      "height": 16,
+      "offset": 20480,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-grass-weeds-a": {
+      "kind": "tile",
+      "x": 16,
+      "y": 160,
+      "width": 16,
+      "height": 16,
+      "offset": 20496,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-grass-weeds-b": {
+      "kind": "tile",
+      "x": 32,
+      "y": 160,
+      "width": 16,
+      "height": 16,
+      "offset": 20512,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-grass-winter": {
+      "kind": "tile",
+      "x": 48,
+      "y": 160,
+      "width": 16,
+      "height": 16,
+      "offset": 20528,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-lamp": {
+      "kind": "tile",
+      "x": 64,
+      "y": 160,
+      "width": 16,
+      "height": 16,
+      "offset": 20544,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-leaves-autumn": {
+      "kind": "tile",
+      "x": 80,
+      "y": 160,
+      "width": 16,
+      "height": 16,
+      "offset": 20560,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-leaves-spring": {
+      "kind": "tile",
+      "x": 96,
+      "y": 160,
+      "width": 16,
+      "height": 16,
+      "offset": 20576,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-leaves-summer": {
+      "kind": "tile",
+      "x": 112,
+      "y": 160,
+      "width": 16,
+      "height": 16,
+      "offset": 20592,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-leaves-winter": {
+      "kind": "tile",
+      "x": 0,
+      "y": 176,
+      "width": 16,
+      "height": 16,
+      "offset": 22528,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-path": {
+      "kind": "tile",
+      "x": 16,
+      "y": 176,
+      "width": 16,
+      "height": 16,
+      "offset": 22544,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-path-bend": {
+      "kind": "tile",
+      "x": 32,
+      "y": 176,
+      "width": 16,
+      "height": 16,
+      "offset": 22560,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-path-cross": {
+      "kind": "tile",
+      "x": 48,
+      "y": 176,
+      "width": 16,
+      "height": 16,
+      "offset": 22576,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-path-t": {
+      "kind": "tile",
+      "x": 64,
+      "y": 176,
+      "width": 16,
+      "height": 16,
+      "offset": 22592,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-plaza": {
+      "kind": "tile",
+      "x": 80,
+      "y": 176,
+      "width": 16,
+      "height": 16,
+      "offset": 22608,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-roof": {
+      "kind": "tile",
+      "x": 96,
+      "y": 176,
+      "width": 16,
+      "height": 16,
+      "offset": 22624,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-roof-alt": {
+      "kind": "tile",
+      "x": 112,
+      "y": 176,
+      "width": 16,
+      "height": 16,
+      "offset": 22640,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-shore": {
+      "kind": "tile",
+      "x": 0,
+      "y": 192,
+      "width": 16,
+      "height": 16,
+      "offset": 24576,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-sign": {
+      "kind": "tile",
+      "x": 16,
+      "y": 192,
+      "width": 16,
+      "height": 16,
+      "offset": 24592,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-slab-bend": {
+      "kind": "tile",
+      "x": 32,
+      "y": 192,
+      "width": 16,
+      "height": 16,
+      "offset": 24608,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-slab-cross": {
+      "kind": "tile",
+      "x": 48,
+      "y": 192,
+      "width": 16,
+      "height": 16,
+      "offset": 24624,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-slab-straight": {
+      "kind": "tile",
+      "x": 64,
+      "y": 192,
+      "width": 16,
+      "height": 16,
+      "offset": 24640,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-slab-t": {
+      "kind": "tile",
+      "x": 80,
+      "y": 192,
+      "width": 16,
+      "height": 16,
+      "offset": 24656,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-tree": {
+      "kind": "tile",
+      "x": 96,
+      "y": 192,
+      "width": 16,
+      "height": 16,
+      "offset": 24672,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-tree-b": {
+      "kind": "tile",
+      "x": 112,
+      "y": 192,
+      "width": 16,
+      "height": 16,
+      "offset": 24688,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-tree-b-autumn": {
+      "kind": "tile",
+      "x": 0,
+      "y": 208,
+      "width": 16,
+      "height": 16,
+      "offset": 26624,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-tree-b-spring": {
+      "kind": "tile",
+      "x": 16,
+      "y": 208,
+      "width": 16,
+      "height": 16,
+      "offset": 26640,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-tree-b-summer": {
+      "kind": "tile",
+      "x": 32,
+      "y": 208,
+      "width": 16,
+      "height": 16,
+      "offset": 26656,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-tree-b-winter": {
+      "kind": "tile",
+      "x": 48,
+      "y": 208,
+      "width": 16,
+      "height": 16,
+      "offset": 26672,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-wall": {
+      "kind": "tile",
+      "x": 64,
+      "y": 208,
+      "width": 16,
+      "height": 16,
+      "offset": 26688,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-water": {
+      "kind": "tile",
+      "x": 80,
+      "y": 208,
+      "width": 16,
+      "height": 16,
+      "offset": 26704,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-window-dark": {
+      "kind": "tile",
+      "x": 96,
+      "y": 208,
+      "width": 16,
+      "height": 16,
+      "offset": 26720,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.town-window-lit": {
+      "kind": "tile",
+      "x": 112,
+      "y": 208,
+      "width": 16,
+      "height": 16,
+      "offset": 26736,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.wall": {
+      "kind": "tile",
+      "x": 0,
+      "y": 224,
+      "width": 16,
+      "height": 16,
+      "offset": 28672,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "tile.whiteboard": {
+      "kind": "tile",
+      "x": 16,
+      "y": 224,
+      "width": 16,
+      "height": 16,
+      "offset": 28688,
+      "anchor": {
+        "x": 0,
+        "y": 0
+      }
+    },
+    "part.head.down": {
+      "kind": "part",
+      "x": 32,
+      "y": 224,
       "width": 14,
       "height": 14,
-      "offset": 18448,
+      "offset": 28704,
       "anchor": {
         "x": 7,
         "y": 13
@@ -1366,11 +1858,11 @@
     },
     "part.head.left": {
       "kind": "part",
-      "x": 30,
-      "y": 144,
+      "x": 46,
+      "y": 224,
       "width": 14,
       "height": 14,
-      "offset": 18462,
+      "offset": 28718,
       "anchor": {
         "x": 7,
         "y": 13
@@ -1378,11 +1870,11 @@
     },
     "part.head.up": {
       "kind": "part",
-      "x": 44,
-      "y": 144,
+      "x": 60,
+      "y": 224,
       "width": 14,
       "height": 14,
-      "offset": 18476,
+      "offset": 28732,
       "anchor": {
         "x": 7,
         "y": 13
@@ -1390,11 +1882,11 @@
     },
     "part.leg.down": {
       "kind": "part",
-      "x": 58,
-      "y": 144,
+      "x": 74,
+      "y": 224,
       "width": 5,
       "height": 14,
-      "offset": 18490,
+      "offset": 28746,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1402,11 +1894,11 @@
     },
     "part.leg.left": {
       "kind": "part",
-      "x": 63,
-      "y": 144,
+      "x": 79,
+      "y": 224,
       "width": 5,
       "height": 14,
-      "offset": 18495,
+      "offset": 28751,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1414,11 +1906,11 @@
     },
     "part.leg.up": {
       "kind": "part",
-      "x": 68,
-      "y": 144,
+      "x": 84,
+      "y": 224,
       "width": 5,
       "height": 14,
-      "offset": 18500,
+      "offset": 28756,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1426,11 +1918,11 @@
     },
     "part.arm.down": {
       "kind": "part",
-      "x": 73,
-      "y": 144,
+      "x": 89,
+      "y": 224,
       "width": 4,
       "height": 12,
-      "offset": 18505,
+      "offset": 28761,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1438,11 +1930,11 @@
     },
     "part.arm.left": {
       "kind": "part",
-      "x": 77,
-      "y": 144,
+      "x": 93,
+      "y": 224,
       "width": 4,
       "height": 12,
-      "offset": 18509,
+      "offset": 28765,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1450,11 +1942,11 @@
     },
     "part.arm.up": {
       "kind": "part",
-      "x": 81,
-      "y": 144,
+      "x": 97,
+      "y": 224,
       "width": 4,
       "height": 12,
-      "offset": 18513,
+      "offset": 28769,
       "anchor": {
         "x": 2,
         "y": 0
@@ -1462,11 +1954,11 @@
     },
     "part.main.down": {
       "kind": "part",
-      "x": 85,
-      "y": 144,
+      "x": 101,
+      "y": 224,
       "width": 12,
       "height": 12,
-      "offset": 18517,
+      "offset": 28773,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1474,11 +1966,11 @@
     },
     "part.main.left": {
       "kind": "part",
-      "x": 97,
-      "y": 144,
+      "x": 113,
+      "y": 224,
       "width": 12,
       "height": 12,
-      "offset": 18529,
+      "offset": 28785,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1486,11 +1978,11 @@
     },
     "part.main.up": {
       "kind": "part",
-      "x": 109,
-      "y": 144,
+      "x": 0,
+      "y": 240,
       "width": 12,
       "height": 12,
-      "offset": 18541,
+      "offset": 30720,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1498,11 +1990,11 @@
     },
     "part.torso.down.narrow": {
       "kind": "part",
-      "x": 0,
-      "y": 160,
+      "x": 12,
+      "y": 240,
       "width": 12,
       "height": 12,
-      "offset": 20480,
+      "offset": 30732,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1510,11 +2002,11 @@
     },
     "part.torso.down.wide": {
       "kind": "part",
-      "x": 12,
-      "y": 160,
+      "x": 24,
+      "y": 240,
       "width": 12,
       "height": 12,
-      "offset": 20492,
+      "offset": 30744,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1522,11 +2014,11 @@
     },
     "part.torso.left.narrow": {
       "kind": "part",
-      "x": 24,
-      "y": 160,
+      "x": 36,
+      "y": 240,
       "width": 12,
       "height": 12,
-      "offset": 20504,
+      "offset": 30756,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1534,11 +2026,11 @@
     },
     "part.torso.left.wide": {
       "kind": "part",
-      "x": 36,
-      "y": 160,
+      "x": 48,
+      "y": 240,
       "width": 12,
       "height": 12,
-      "offset": 20516,
+      "offset": 30768,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1546,11 +2038,11 @@
     },
     "part.torso.up.narrow": {
       "kind": "part",
-      "x": 48,
-      "y": 160,
+      "x": 60,
+      "y": 240,
       "width": 12,
       "height": 12,
-      "offset": 20528,
+      "offset": 30780,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1558,11 +2050,11 @@
     },
     "part.torso.up.wide": {
       "kind": "part",
-      "x": 60,
-      "y": 160,
+      "x": 72,
+      "y": 240,
       "width": 12,
       "height": 12,
-      "offset": 20540,
+      "offset": 30792,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1570,11 +2062,11 @@
     },
     "part.vest.down": {
       "kind": "part",
-      "x": 72,
-      "y": 160,
+      "x": 84,
+      "y": 240,
       "width": 12,
       "height": 10,
-      "offset": 20552,
+      "offset": 30804,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1582,11 +2074,11 @@
     },
     "part.vest.left": {
       "kind": "part",
-      "x": 84,
-      "y": 160,
+      "x": 96,
+      "y": 240,
       "width": 12,
       "height": 10,
-      "offset": 20564,
+      "offset": 30816,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1594,11 +2086,11 @@
     },
     "part.vest.up": {
       "kind": "part",
-      "x": 96,
-      "y": 160,
+      "x": 108,
+      "y": 240,
       "width": 12,
       "height": 10,
-      "offset": 20576,
+      "offset": 30828,
       "anchor": {
         "x": 6,
         "y": 0
@@ -1606,11 +2098,11 @@
     },
     "badge.unread": {
       "kind": "badge",
-      "x": 108,
-      "y": 160,
+      "x": 120,
+      "y": 240,
       "width": 8,
       "height": 8,
-      "offset": 20588,
+      "offset": 30840,
       "anchor": {
         "x": 0,
         "y": 0
@@ -1619,10 +2111,10 @@
     "part.hair.down.a": {
       "kind": "part",
       "x": 0,
-      "y": 172,
+      "y": 252,
       "width": 16,
       "height": 8,
-      "offset": 22016,
+      "offset": 32256,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1631,10 +2123,10 @@
     "part.hair.down.b": {
       "kind": "part",
       "x": 16,
-      "y": 172,
+      "y": 252,
       "width": 16,
       "height": 8,
-      "offset": 22032,
+      "offset": 32272,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1643,10 +2135,10 @@
     "part.hair.down.c": {
       "kind": "part",
       "x": 32,
-      "y": 172,
+      "y": 252,
       "width": 16,
       "height": 8,
-      "offset": 22048,
+      "offset": 32288,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1655,10 +2147,10 @@
     "part.hair.left.a": {
       "kind": "part",
       "x": 48,
-      "y": 172,
+      "y": 252,
       "width": 16,
       "height": 8,
-      "offset": 22064,
+      "offset": 32304,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1667,10 +2159,10 @@
     "part.hair.left.b": {
       "kind": "part",
       "x": 64,
-      "y": 172,
+      "y": 252,
       "width": 16,
       "height": 8,
-      "offset": 22080,
+      "offset": 32320,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1679,10 +2171,10 @@
     "part.hair.left.c": {
       "kind": "part",
       "x": 80,
-      "y": 172,
+      "y": 252,
       "width": 16,
       "height": 8,
-      "offset": 22096,
+      "offset": 32336,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1691,10 +2183,10 @@
     "part.hair.up.a": {
       "kind": "part",
       "x": 96,
-      "y": 172,
+      "y": 252,
       "width": 16,
       "height": 8,
-      "offset": 22112,
+      "offset": 32352,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1703,10 +2195,10 @@
     "part.hair.up.b": {
       "kind": "part",
       "x": 112,
-      "y": 172,
+      "y": 252,
       "width": 16,
       "height": 8,
-      "offset": 22128,
+      "offset": 32368,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1715,10 +2207,10 @@
     "part.hair.up.c": {
       "kind": "part",
       "x": 0,
-      "y": 180,
+      "y": 260,
       "width": 16,
       "height": 8,
-      "offset": 23040,
+      "offset": 33280,
       "anchor": {
         "x": 8,
         "y": 7
@@ -1727,10 +2219,10 @@
     "part.prop.book": {
       "kind": "part",
       "x": 16,
-      "y": 180,
+      "y": 260,
       "width": 8,
       "height": 8,
-      "offset": 23056,
+      "offset": 33296,
       "anchor": {
         "x": 4,
         "y": 4
@@ -1739,10 +2231,10 @@
     "part.prop.clipboard": {
       "kind": "part",
       "x": 24,
-      "y": 180,
+      "y": 260,
       "width": 8,
       "height": 8,
-      "offset": 23064,
+      "offset": 33304,
       "anchor": {
         "x": 4,
         "y": 4
@@ -1751,10 +2243,10 @@
     "part.prop.keyboard": {
       "kind": "part",
       "x": 32,
-      "y": 180,
+      "y": 260,
       "width": 8,
       "height": 8,
-      "offset": 23072,
+      "offset": 33312,
       "anchor": {
         "x": 4,
         "y": 4
@@ -1763,10 +2255,10 @@
     "part.prop.wrench": {
       "kind": "part",
       "x": 40,
-      "y": 180,
+      "y": 260,
       "width": 8,
       "height": 8,
-      "offset": 23080,
+      "offset": 33320,
       "anchor": {
         "x": 4,
         "y": 4
@@ -1775,10 +2267,10 @@
     "part.hat.down": {
       "kind": "part",
       "x": 48,
-      "y": 180,
+      "y": 260,
       "width": 14,
       "height": 6,
-      "offset": 23088,
+      "offset": 33328,
       "anchor": {
         "x": 7,
         "y": 5
@@ -1787,10 +2279,10 @@
     "part.hat.left": {
       "kind": "part",
       "x": 62,
-      "y": 180,
+      "y": 260,
       "width": 14,
       "height": 6,
-      "offset": 23102,
+      "offset": 33342,
       "anchor": {
         "x": 7,
         "y": 5
@@ -1799,10 +2291,10 @@
     "part.hat.up": {
       "kind": "part",
       "x": 76,
-      "y": 180,
+      "y": 260,
       "width": 14,
       "height": 6,
-      "offset": 23116,
+      "offset": 33356,
       "anchor": {
         "x": 7,
         "y": 5
@@ -2089,6 +2581,211 @@
       "id": "town-calendar-board",
       "name": "小镇日历牌",
       "image": "tile.town-calendar-board"
+    },
+    {
+      "id": "farm-crop-wheat-seedling",
+      "name": "小麦·幼苗",
+      "image": "tile.farm-crop-wheat-seedling"
+    },
+    {
+      "id": "farm-crop-wheat-sprout",
+      "name": "小麦·抽枝",
+      "image": "tile.farm-crop-wheat-sprout"
+    },
+    {
+      "id": "farm-crop-wheat-large",
+      "name": "小麦·大株",
+      "image": "tile.farm-crop-wheat-large"
+    },
+    {
+      "id": "farm-crop-wheat-heading",
+      "name": "小麦·结穗",
+      "image": "tile.farm-crop-wheat-heading"
+    },
+    {
+      "id": "farm-crop-wheat-mature",
+      "name": "小麦·成熟",
+      "image": "tile.farm-crop-wheat-mature"
+    },
+    {
+      "id": "farm-crop-carrot-seedling",
+      "name": "胡萝卜·幼苗",
+      "image": "tile.farm-crop-carrot-seedling"
+    },
+    {
+      "id": "farm-crop-carrot-sprout",
+      "name": "胡萝卜·抽枝",
+      "image": "tile.farm-crop-carrot-sprout"
+    },
+    {
+      "id": "farm-crop-carrot-large",
+      "name": "胡萝卜·大株",
+      "image": "tile.farm-crop-carrot-large"
+    },
+    {
+      "id": "farm-crop-carrot-heading",
+      "name": "胡萝卜·结穗",
+      "image": "tile.farm-crop-carrot-heading"
+    },
+    {
+      "id": "farm-crop-carrot-mature",
+      "name": "胡萝卜·成熟",
+      "image": "tile.farm-crop-carrot-mature"
+    },
+    {
+      "id": "farm-crop-tomato-seedling",
+      "name": "番茄·幼苗",
+      "image": "tile.farm-crop-tomato-seedling"
+    },
+    {
+      "id": "farm-crop-tomato-sprout",
+      "name": "番茄·抽枝",
+      "image": "tile.farm-crop-tomato-sprout"
+    },
+    {
+      "id": "farm-crop-tomato-large",
+      "name": "番茄·大株",
+      "image": "tile.farm-crop-tomato-large"
+    },
+    {
+      "id": "farm-crop-tomato-heading",
+      "name": "番茄·结穗",
+      "image": "tile.farm-crop-tomato-heading"
+    },
+    {
+      "id": "farm-crop-tomato-mature",
+      "name": "番茄·成熟",
+      "image": "tile.farm-crop-tomato-mature"
+    },
+    {
+      "id": "farm-crop-corn-seedling",
+      "name": "玉米·幼苗",
+      "image": "tile.farm-crop-corn-seedling"
+    },
+    {
+      "id": "farm-crop-corn-sprout",
+      "name": "玉米·抽枝",
+      "image": "tile.farm-crop-corn-sprout"
+    },
+    {
+      "id": "farm-crop-corn-large",
+      "name": "玉米·大株",
+      "image": "tile.farm-crop-corn-large"
+    },
+    {
+      "id": "farm-crop-corn-heading",
+      "name": "玉米·结穗",
+      "image": "tile.farm-crop-corn-heading"
+    },
+    {
+      "id": "farm-crop-corn-mature",
+      "name": "玉米·成熟",
+      "image": "tile.farm-crop-corn-mature"
+    },
+    {
+      "id": "farm-crop-pumpkin-seedling",
+      "name": "南瓜·幼苗",
+      "image": "tile.farm-crop-pumpkin-seedling"
+    },
+    {
+      "id": "farm-crop-pumpkin-sprout",
+      "name": "南瓜·抽枝",
+      "image": "tile.farm-crop-pumpkin-sprout"
+    },
+    {
+      "id": "farm-crop-pumpkin-large",
+      "name": "南瓜·大株",
+      "image": "tile.farm-crop-pumpkin-large"
+    },
+    {
+      "id": "farm-crop-pumpkin-heading",
+      "name": "南瓜·结穗",
+      "image": "tile.farm-crop-pumpkin-heading"
+    },
+    {
+      "id": "farm-crop-pumpkin-mature",
+      "name": "南瓜·成熟",
+      "image": "tile.farm-crop-pumpkin-mature"
+    },
+    {
+      "id": "farm-crop-radish-seedling",
+      "name": "萝卜·幼苗",
+      "image": "tile.farm-crop-radish-seedling"
+    },
+    {
+      "id": "farm-crop-radish-sprout",
+      "name": "萝卜·抽枝",
+      "image": "tile.farm-crop-radish-sprout"
+    },
+    {
+      "id": "farm-crop-radish-large",
+      "name": "萝卜·大株",
+      "image": "tile.farm-crop-radish-large"
+    },
+    {
+      "id": "farm-crop-radish-heading",
+      "name": "萝卜·结穗",
+      "image": "tile.farm-crop-radish-heading"
+    },
+    {
+      "id": "farm-crop-radish-mature",
+      "name": "萝卜·成熟",
+      "image": "tile.farm-crop-radish-mature"
+    },
+    {
+      "id": "farm-crop-yellowing",
+      "name": "作物·发黄",
+      "image": "tile.farm-crop-yellowing"
+    },
+    {
+      "id": "farm-crop-withered",
+      "name": "作物·枯萎",
+      "image": "tile.farm-crop-withered"
+    },
+    {
+      "id": "farm-tree-sapling",
+      "name": "果树·幼苗",
+      "image": "tile.farm-tree-sapling"
+    },
+    {
+      "id": "farm-tree-leafy",
+      "name": "果树·长叶",
+      "image": "tile.farm-tree-leafy"
+    },
+    {
+      "id": "farm-tree-blossom",
+      "name": "果树·开花",
+      "image": "tile.farm-tree-blossom"
+    },
+    {
+      "id": "farm-tree-fruiting",
+      "name": "果树·结果",
+      "image": "tile.farm-tree-fruiting"
+    },
+    {
+      "id": "farm-soil",
+      "name": "农场土垄",
+      "image": "tile.farm-soil"
+    },
+    {
+      "id": "farm-sign",
+      "name": "垄头木牌",
+      "image": "tile.farm-sign"
+    },
+    {
+      "id": "farm-house",
+      "name": "农舍",
+      "image": "tile.farm-house"
+    },
+    {
+      "id": "farm-bin",
+      "name": "出货箱",
+      "image": "tile.farm-bin"
+    },
+    {
+      "id": "town-farm-sign",
+      "name": "农场路牌",
+      "image": "tile.town-farm-sign"
     }
   ],
   "ambient": [
@@ -3269,8 +3966,8 @@
     }
   },
   "checksums": {
-    "atlas.bin": "sha256:cb1ccaa952d04d1e9c6b37734daeefb39cdba9455f7f327804d7bcc501fd9448",
-    "atlas.png": "sha256:d665458766907384c53fa6f929be5bd21ebc5dafd0c2cb19b7cfebd61aa69f1d"
+    "atlas.bin": "sha256:77b5522d7443ee2d4c7e492a8862b9b5e14b328d100efbfe9b054606a22f6071",
+    "atlas.png": "sha256:df7bacad954d099fd74c797046dc4b5a5b01889d224c6dccc1319dbcc5f10657"
   },
   "checksumBasis": {
     "atlas.bin": "file-bytes",
