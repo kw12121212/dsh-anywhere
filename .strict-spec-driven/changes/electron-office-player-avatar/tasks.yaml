@@ -35,6 +35,17 @@ sections:
         门命令：实跑证据（基点 005fb56）：本命令改前退出 1、零输出（缺新文件/标记）；命令 374 字节、sha16 c0e4c1d3d1a574da、零分号、bash -n 0。改后输出 T5_AVATAR_DOCS_OK。
       status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-3 && mkdir -p /tmp/dnr-avatar && grep -qF '### 5.6 玩家化身' docs/pixel-office-design.md && grep -qE '^\| 修订 21 \| 2026-12-18 \|.*electron-office-player-avatar' docs/pixel-office-design.md && grep -qF '| `pixel-office-player-avatar` |' docs/pixel-office-must-disposition.md && echo T5_AVATAR_DOCS_OK
+    avatar-impl-review-fixes:
+      text: |-
+        实现评审返工（3 阻塞 + 1 非阻塞；只改 `src/renderer/pixel/PixelShell.tsx` 化身逻辑、`PixelShell.test.tsx` 与 e2e ⑤，不动规格/场景/golden）：
+        1) B1 重启恢复到建筑内：`restore()` 恢复的 cell/roomId 合法且 roomId 非 null 时用 `setNav(navOpen(..., "room", roomId))` 或等价直接切到该建筑内部取景，不走 `enterRoom`（避免进门音效与标记已读）；保存记录在当前布局不合法回退广场中心时同时调用一次 `saveAvatarState` 保存新状态。`PixelShell.test.tsx` 加两条用例，标题分别含「恢复建筑内取景」「不合法回退并保存」。更新 `e2e/pixel-player-avatar.spec.ts` 持久化 ⑤：重载后直接断言看到建筑内部画面、面包屑含「平台组」，不再先断言全景不画再手动点热区进楼。
+        2) B2 放大后走多步镜头锯齿：每步结束且还要继续走时，先把镜头跟到本步终点，再把当前镜头记为新的起点帧（`avatarStepFromRef.current = cameraRef.current` 或等价），保证下一步从本步终点继续插值；`PixelShell.test.tsx` 加标题含「放大后走多步」的用例（放大后走 3 步以上断言镜头 x 单调不回跳）。
+        3) B3 走到一半切换画面：`avatarFrame` 每帧先判断化身是否仍在当前取景（用既有 `avatarInCurrentView` 等判断）；不在当前画面时走完当前这一步就停（不再排队下一帧/不再跟随镜头），这一步结束只更新 cell/facing/roomId 并保存，不切换导航、不进入/不离开建筑；`PixelShell.test.tsx` 加标题含「中途切走画面」的用例（全景出发途中用户查看 R2，之后导航与镜头不变，化身停在下一格并保存）。
+        4) 非阻塞：`restore()` 的异步 `getAvatarState().then(...)` 回调先判断组件是否已卸载（mounted 标志/清理）再更新 state/请求重绘，修复 `PixelShell.tsx:240` 读 `document` 的偶发未处理错误。
+        完成后原样跑门（改后输出 `T_REVIEW_FIX_OK`）并重跑 t4 门（1233B/`62affe7c45b07a52`）与 t6 门（1263B/`5554cc9a54ec0409`）确认单测/e2e 通过；只暂存本变更路径提交并 apply。
+        门命令：实跑证据（基点 e98ba9c）：本命令改前退出 1、零输出（缺新测试标题）；命令 1008 字节、sha16 ebdfcefca4c1887a、零分号、bash -n 0。改后输出 T_REVIEW_FIX_OK。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-3 && mkdir -p /tmp/dnr-avatar && grep -qF '恢复建筑内取景' src/renderer/pixel/PixelShell.test.tsx && grep -qF '不合法回退并保存' src/renderer/pixel/PixelShell.test.tsx && grep -qF '放大后走多步' src/renderer/pixel/PixelShell.test.tsx && grep -qF '中途切走画面' src/renderer/pixel/PixelShell.test.tsx && npm ci > /tmp/dnr-avatar/rf-npm.log 2>&1 && npx vitest run src/renderer/pixel/avatar.test.ts src/renderer/pixel/draw-town.test.ts src/renderer/pixel/draw-floor.test.ts src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/settings-prefs.test.ts src/main/scene/draw-floor.render.test.ts > /tmp/dnr-avatar/rf-vitest.log 2>&1 && grep -qE 'Test Files +6 passed' /tmp/dnr-avatar/rf-vitest.log && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-avatar/rf-vitest.log && test "$(grep -cE 'Tests .*failed' /tmp/dnr-avatar/rf-vitest.log)" = 0 && npm run typecheck > /tmp/dnr-avatar/rf-tsc.log 2>&1 && echo T_REVIEW_FIX_OK
   Testing:
     avatar-e2e-and-adaptations:
       text: |-
@@ -50,6 +61,32 @@ sections:
       status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-3 && mkdir -p /tmp/dnr-avatar && test -f src/renderer/pixel/avatar.ts && test -f src/main/pixel-avatar.ts && test -f e2e/pixel-player-avatar.spec.ts && grep -qF '修订 21' docs/pixel-office-design.md && grep -qF 'avatarTalk' src/renderer/pixel/i18n.ts && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-avatar/t7-base-cmd.txt && test "$(wc -c < /tmp/dnr-avatar/t7-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-avatar/t7-base-cmd.txt && node -e "
+        const fs=require('fs')
+        let s=fs.readFileSync('/tmp/dnr-avatar/t7-base-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/dnr-avatar/t7-run.txt',s)
+        " && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-avatar/t7-run.txt)" > /tmp/dnr-avatar/t7-regression.log 2>&1 && echo T7_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        sys.exit(0 if total>0 and set(fails)==expected else 1)
+        " && echo T7_ANDROID_ONLY_KNOWN_GAP && node scripts/native-retirement.mts > /tmp/dnr-avatar/t7-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-avatar/t7-guard.out && echo T7_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/main/scene/(appearance|atlas)(\.test)?\.ts|src/main/pixel-[^/]+\.ts|src/main/index\.ts|src/preload/pixel\.ts|src/renderer/pixel/.*|assets/pixel/character\.json|assets/pixel/generated/.*|scripts/pixel-(atlas|prototype)(\.test)?\.mts|e2e/pixel-.*\.ts|e2e/mode-switcher\.spec\.ts|docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/electron-office-player-avatar/.*)$' | wc -l)" = 0 && echo T7_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android testdata/design package-lock.json package.json tools .github/workflows | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload | grep -vE '^src/preload/pixel\.ts$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata/pixel-office | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- scripts | grep -vE '^scripts/pixel-(atlas|prototype)(\.test)?\.mts$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/renderer | grep -vE '^src/renderer/pixel/' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(pixel-[^/]+\.ts|index\.ts|scene/(appearance|atlas)(\.test)?\.ts)$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- assets/pixel | grep -vE '^assets/pixel/(character\.json|generated/.*)$' | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T7_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T7_CLEAN_TREE_OK
+    post-review-regression:
+      text: |-
+        评审返工后的完整回归与范围/红线门：原样执行完整回归门命令（前置检查 4 条返工用例标题存在），改后输出 T7_REGRESSION_EXIT=0、T7_ANDROID_ONLY_KNOWN_GAP、T7_GUARD_ZERO、T7_SCOPE_OK、T7_REDLINE_ZERO、T7_CLEAN_TREE_OK；确认 vitest 全绿（含新增用例）、e2e 全过、Android 950 恰两份旧失败、守卫 NATIVE_REFERENCES=0、白名单内、红线零改动、树干净。本门断言树干净与无未跟踪：跑门前先只暂存本变更路径提交干净；过门后 apply 并提交状态；未 archive/未 push。
+        门命令：实跑证据（基点 e98ba9c）：本命令改前退出 1、零输出（返工用例标题缺失）；命令 3896 字节、sha16 f05c3aaf5abd2b30、零分号、bash -n 0。改后输出 T7_REGRESSION_EXIT=0。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-3 && mkdir -p /tmp/dnr-avatar && grep -qF '恢复建筑内取景' src/renderer/pixel/PixelShell.test.tsx && grep -qF '不合法回退并保存' src/renderer/pixel/PixelShell.test.tsx && grep -qF '放大后走多步' src/renderer/pixel/PixelShell.test.tsx && grep -qF '中途切走画面' src/renderer/pixel/PixelShell.test.tsx && test -f src/renderer/pixel/avatar.ts && test -f src/main/pixel-avatar.ts && test -f e2e/pixel-player-avatar.spec.ts && grep -qF '修订 21' docs/pixel-office-design.md && grep -qF 'avatarTalk' src/renderer/pixel/i18n.ts && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-avatar/t7-base-cmd.txt && test "$(wc -c < /tmp/dnr-avatar/t7-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-avatar/t7-base-cmd.txt && node -e "
         const fs=require('fs')
         let s=fs.readFileSync('/tmp/dnr-avatar/t7-base-cmd.txt','utf8')
         const target='android/gradlew -p android/core test'
