@@ -78,7 +78,7 @@ risks:
   - 无障碍：引入键盘操控后，不能让键盘用户被迫走化身才能完成任务
   - 公告栏与「需要你」是同一份数据的两个入口，计数或排序不一致会让用户困惑；必须复用同一选择器
   - 环境生物与新母版帧要经图集流水线入库，色值与 pixel-town-tileset、electron-office-daylight 合计用在色板上限内；校验脚本与夹具同步更新
-status: proposed
+status: complete
 notes:
   - 2026-12-14 需求方确认需要玩家化身。本里程碑每条变更都会改动场景输出，按 scene-reference-impl-electron，冻结后的快照只经修订场景规格的变更改动。
   - 2026-12-14 需求方接受全部建议并拍板：① 化身点击寻路为主、方向键与 WASD 为辅，镜头柔跟；② 首版固定一套专属造型、不做换装；③ 化身状态放渲染层，不进 Scene 与 encodeScene；④ 踱步每 40 个 tick 一段，由 botId 与段序号的 FNV-1a 哈希决定

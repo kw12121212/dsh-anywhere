@@ -59,3 +59,10 @@ rules:
     rationale: 既有 MUST pixel-office-readonly-host 只禁写入口并写明「查看不受影响」；把只读做成禁用纸条会与该 MUST 和同源的「需要你」条目冲突（方案预审 B2），故固化口径供后续入口沿用。
     enforcement:
       method: test
+  pixel-shell-local-zone-explicit-and-pinned-in-tests:
+    strength: SHOULD
+    statement: 像素办公室外壳按本地时区换算时间（今天、按日分组、月标记、本地时刻、下次运行文案）时，换算函数显式接收 IANA 时区参数、只经 Intl.DateTimeFormat 的 timeZone 计算，不在函数内隐式读本机时区；组件在挂载时取一次 Intl.DateTimeFormat().resolvedOptions().timeZone 下传，当前时刻经组件既有的 now 属性注入。测试这类组件行为时：用例把测试进程时区固定为一个确定的 IANA 时区（beforeAll 设 process.env.TZ、afterAll 还原原值），并先断言 resolvedOptions().timeZone 等于该值（本机时区可能恰好相同，不固定也会绿）；当前时刻与数据取在「本地已过日界而 UTC 未过」的两侧，使按本地时区与按 UTC 的结果不同，期望值直接写、不借被测实现计算；提交前把组件下传的时区改成 UTC 或另一时区做变异自证，确认对应用例会红再还原。纯函数层另以跨时区用例覆盖；像素 e2e 用启动环境 TZ 固定应用时区，期望按同一时区现算。
+    rationale: pixel-town-calendar 实现评审 B1：town-calendar.ts 的纯函数有跨时区用例，但 CalendarPanel 只要把下传的时区换成写死的 UTC，274 条相关单测与 e2e 照样全绿——既有用例的当前时刻都是正午、日程都排在前后 90 分钟内，任何时区下都是同一天。纯函数层的用例锁不住组件传了什么；实际后果是东八区 00:00–08:00 的日程落到前一天，凌晨打开日历默认选中昨天。只有组件层把时区固定、取样跨过日界才抓得住。
+    enforcement:
+      method: test
+      detail: src/renderer/pixel/PixelShell.test.tsx 的「日历本地时区：今天、月份标记与按天分组按本地时区计算」用例（TZ=Asia/Shanghai，now=2026-11-15T17:30Z，日程排在 16:30Z 与 15:30Z）：把 CalendarPanel.tsx 的 todayKey 时区或 monthDayCounts/tasksOnDay 的 zone 改成 'UTC'，或把 localZone 写死成别的时区，用例即红，还原后全绿；e2e/pixel-town-calendar.spec.ts 以 TZ=Asia/Shanghai 启动应用并按同一时区现算期望。

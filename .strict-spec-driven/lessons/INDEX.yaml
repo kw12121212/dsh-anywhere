@@ -610,6 +610,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/1-dd8423.yaml
+    lesson-dc2971:
+      title: 测「按本地时区算今天与按日分组」的组件行为：固定测试进程时区、取样跨日界，并变异组件下传的时区
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-dc2971.yaml
+    lesson-9cd38c:
+      title: 一致性或过滤断言变异不红时，先查被滤掉的无效值落在哪里：它可能落在取样范围之外
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-9cd38c.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

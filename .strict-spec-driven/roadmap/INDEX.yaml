@@ -14,7 +14,7 @@ milestones:
   electron-office-avatar:
     title: 像素小镇二：玩家与村民——化身、村民踱步与互动、公告栏求助、小镇日历、环境生物
     path: roadmap/milestones/electron-office-avatar.yaml
-    status: proposed
+    status: complete
   pixel-town-farm:
     title: 像素小镇三：农场——任务即作物、果树与收获
     path: roadmap/milestones/pixel-town-farm.yaml

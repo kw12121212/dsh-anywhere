@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: pixel-town-calendar
   milestone: electron-office-avatar
-status: planned
+status: complete
 summary: 小镇日历：广场旁的日历牌把定时任务显示为村民日程，可按天与按村民查看，点日程跳到既有定时任务面板；读取沿用像素页既有的 schedules 读视图与降级，不影响场景输出
 details: '现状：像素页的 scheduler.ts 读取 schedules 端点（{available, canPause, tasks[{id, title, prompt, kind: at、after、every、daily、weekly、cron、rrule, scheduledAt, botId?, roomId?, status}]}）并在定时任务面板展示与管理；tech/dsbot-api 规定 schedules 不门控，以应答降级（bot/not-found 显示此远端不支持，available:false 显示需在 DSH 插件页开启 Automation tasks）。本变更在镇中心广场放一块日历牌（新瓦片与 DOM 热区），打开日历浮层：月视图标出有日程的日子，日视图按时间列出当天会运行的日程（标题、时间、所属村民或建筑、启用或暂停），可按村民过滤；下次运行时间与重复规则沿用 scheduler.ts 既有的计算与文案，不另写一套时间规则；点日程跳到既有定时任务面板的对应条目，新建、暂停与删除仍在那里完成；日程的 prompt 不显示、不写日志；日历只是 HUD 浮层，按里程碑 intake calendar-source 的拍板结论不进场景只读字段、不影响场景输出与 golden。规格落点：pixel-office 新增日历入口条款或并入 shell-parity 的 ADD delta，处置表登记。验收：单测注入时钟与时区断言日历上的日程与定时任务面板一致；e2e 覆盖 available:false 与 bot/not-found 的降级。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：日历可键盘遍历，日期与日程都有可读名称；星期与月份名、降级提示经 I18n，English 模式无未本地化中文；日程标题是数据。新增需求先在 docs/pixel-office-must-disposition.md 落行。'
 depends_on:

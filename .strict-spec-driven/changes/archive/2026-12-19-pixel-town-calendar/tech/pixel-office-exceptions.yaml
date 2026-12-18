@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: pixel-office-exceptions
+operations:
+  ADDED:
+    ported-logic-locked-by-source-platform-tests:
+      strength: SHOULD
+      statement: 像素办公室的一端采用另一端已实现的纯逻辑（时间规则、文案派生、排序与分组等）时，按语义移植为本端的纯函数：不共享运行时代码，不为共用而引入跨端依赖或新依赖；把源平台测试的同一组输入输出用例逐条移植为对本端纯函数的用例（同一注入时刻、时区与夹具），并在模块注释与用例分组写明来源文件。评审以「源平台用例 → 本端用例」的逐分支对照为一致性证据。
+      rationale: pixel-town-calendar 让 Electron 像素页显示日程规则与下次运行文案：时间规则只在 Android core（Schedules.kt）有一份实现，规格要求不新写规则。两端语言不同，scene-rule-dual-implementation-consistency-test 那种跨层 import 比对用不上；同一组用例是唯一能把两份实现钉在一起的回归。后续 Android 像素办公室对齐还会大量反向移植。
+      enforcement:
+        method: test
+        detail: src/renderer/pixel/town-calendar.test.ts 的「时间规则与文案（对照 SchedulesTest，注入 now 与时区）」用例组，与 android/core/src/test/kotlin/work/keepwriting/core/SchedulesTest 用同一组注入值（2026-11-24 12:00 上海），逐分支对照 android/core/src/main/kotlin/work/keepwriting/core/Schedules.kt（at、daily、weekly、every、cron、rrule、逾期、周末、已暂停、中英文案）；实现评审做了逐分支对照（/tmp/dnr-review-calendar/impl/report.md）。
+  MODIFIED: {}
+  REMOVED: {}
