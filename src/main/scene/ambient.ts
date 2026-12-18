@@ -330,7 +330,9 @@ const directionToward = (from: Cell, to: Cell): string => (Math.abs(to.x - from.
 /**
  * 结算本 tick 的环境生物（按 id 码点升序）。previous 是上一场景的 ambient（没有上一场景或旧夹具没有 ambient 时为 undefined）。
  * villagers 是本 tick Bot 与 Agent 结算后所在的格：生物不与它们同格，但生物从不进入 Bot 的占用表、不阻塞 Bot。
- *  - 没有上一拍：落在各自锚点不动。
+ *  - 没有上一拍且没有村民：落在各自锚点不动。
+ *  - 没有上一拍但有村民（旧夹具没有 ambient 数组，或上一场景缺该生物的记录如新增街区派生出新 id）：与过期格同一路径，
+ *    先落在当前锚点再按让位规则结算——锚点被村民占用就立即让位，保证任何 tick 任何生物不与任何 Bot 或 Agent 同格。
  *  - 过期格检查（staleCell=return-to-anchor-if-not-allowed）：上一拍 cell 在当前布局下既不是允许格也不等于当前锚点
  *    （团队规模变化后小镇重排，旧格过期）→ 视同没有上一拍，落在当前锚点不动，再按让位规则结算；先于同 tick 守卫与常规步进。
  *  - 当前格被村民占用：立即让位（不受步长与同 tick 守卫限制，猫与鸟同样适用）——先按 relocateOrder 找合法相邻格，
@@ -357,7 +359,7 @@ export function stepAmbient(
     const creature = creatures[index]!
     const prev = previousOf.get(creature.id)
     const stay = (cell: Cell | null, facing: string): SceneAmbient => ({ id: creature.id, species: creature.species, cell, facing, moving: false })
-    if (prev === undefined) {
+    if (prev === undefined && villagers.length === 0) {
       settled.push(stay(creature.anchor, rules.facingDefault))
       continue
     }
@@ -374,8 +376,9 @@ export function stepAmbient(
     const legal = (cell: Cell): boolean => free(cell) && isAmbientCellAllowed(layout, rules, creature, cell, decor)
     const move = (cell: Cell, facing: string): SceneAmbient => ({ id: creature.id, species: creature.species, cell, facing, moving: true })
     // 过期格检查（ambient-collision 的 staleCell），先于让位、同 tick 守卫与常规步进：上一拍 cell 在当前布局下既不是允许格
-    // 也不等于当前锚点（团队规模变化后小镇重排，旧格过期）→ 视同没有上一拍，落在当前锚点不动，随后照常让位。
-    const stale = prev.cell !== null && !sameCell(prev.cell, creature.anchor) && !isAmbientCellAllowed(layout, rules, creature, prev.cell, decor)
+    // 也不等于当前锚点（团队规模变化后小镇重排，旧格过期），或上一场景根本没有该生物的记录 → 视同没有上一拍，
+    // 落在当前锚点不动，随后照常让位。
+    const stale = prev === undefined || (prev.cell !== null && !sameCell(prev.cell, creature.anchor) && !isAmbientCellAllowed(layout, rules, creature, prev.cell, decor))
     const current: Cell | null = stale ? creature.anchor : prev.cell
     const facing = stale ? rules.facingDefault : prev.facing
     // 让位：当前格被村民占用，立即挪走（同 tick 重建也让位）。
@@ -401,7 +404,7 @@ export function stepAmbient(
       continue
     }
     if (previousTick >= tick) {
-      settled.push({ id: creature.id, species: creature.species, cell: current, facing, moving: stale ? false : prev.moving })
+      settled.push({ id: creature.id, species: creature.species, cell: current, facing, moving: stale ? false : (prev?.moving ?? false) })
       continue
     }
     if (current === null) {

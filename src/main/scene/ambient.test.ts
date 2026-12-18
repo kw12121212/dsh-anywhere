@@ -317,3 +317,65 @@ describe('布局变化后的过期格（ambient-collision 的 staleCell）', () 
     expect(stepAmbient(rules, town, creatures, previous, 0, 1, allowed).find((item) => item.id === cat.id)!.cell).toBeNull()
   })
 })
+
+describe('缺少记录（上一场景没有该生物的记录）', () => {
+  const fixture = 'cross-block-delegation'
+  const STEP: Record<string, Cell> = { up: { x: 0, y: -1 }, right: { x: 1, y: 0 }, down: { x: 0, y: 1 }, left: { x: -1, y: 0 } }
+  const allowedCells = (town: FloorLayout, creature: AmbientCreature, decor: ReadonlySet<string>): Cell[] => {
+    const cells: Cell[] = []
+    for (let y = 0; y < town.height; y++) for (let x = 0; x < town.width; x++) if (isAmbientCellAllowed(town, rules, creature, { x, y }, decor)) cells.push({ x, y })
+    return cells
+  }
+
+  it('缺少记录：上一场景 ambient 为 [] 且村民站在各生物锚点上时，没有一只落在锚点上、都不与村民同格，落点在各自允许格内（改动前该用例必须红）', () => {
+    const { town, creatures } = townOf(fixture)
+    const decor = ambientDecor(town, rules)
+    const villagers = creatures.map((creature) => creature.anchor)
+    const settled = stepAmbient(rules, town, creatures, [], 0, 1, villagers)
+    for (const creature of creatures) {
+      const now = settled.find((item) => item.id === creature.id)!
+      expect(at(now.cell), creature.id).not.toBe(at(creature.anchor))
+      expect(villagers.map(at), creature.id).not.toContain(at(now.cell))
+      expect(now, creature.id).toMatchObject({ moving: true })
+      expect(rules.relocateOrder, creature.id).toContain(now.facing)
+      expect(manhattanOf(now.cell!, creature.anchor), creature.id).toBeLessThanOrEqual(creature.radius)
+      expect(isAmbientCellAllowed(town, rules, creature, now.cell!, decor), `${creature.id} ${at(now.cell)}`).toBe(true)
+    }
+    // 没有村民时保持原行为：全部落在锚点不动
+    expect(stepAmbient(rules, town, creatures, [], 0, 1, [])).toEqual(creatures.map((creature) => ({ id: creature.id, species: creature.species, cell: creature.anchor, facing: 'down', moving: false })))
+  })
+
+  it('缺少记录：上一场景只缺狗的记录时，狗先落锚点再让位；有记录的三只同 tick 重建原样沿用上一拍，不受影响', () => {
+    const { town, creatures } = townOf(fixture)
+    const dog = creatureOf(creatures, 'ambient-block-0-dog')
+    const decor = ambientDecor(town, rules)
+    const recorded = creatures.filter((creature) => creature.id !== dog.id).map((creature) => ({ id: creature.id, species: creature.species, cell: creature.anchor, facing: 'left', moving: true }))
+    const villagers = [dog.anchor]
+    const settled = stepAmbient(rules, town, creatures, recorded, 1, 1, villagers)
+    const moved = settled.find((item) => item.id === dog.id)!
+    expect(at(moved.cell)).not.toBe(at(dog.anchor))
+    expect(villagers.map(at)).not.toContain(at(moved.cell))
+    expect(moved.moving).toBe(true)
+    expect(isAmbientCellAllowed(town, rules, dog, moved.cell!, decor)).toBe(true)
+    expect(settled.filter((item) => item.id !== dog.id)).toEqual(recorded)
+  })
+
+  it('缺少记录：锚点被占时按 relocateOrder 找第一个合法相邻格；四邻不可用再取允许格内最近格；允许格全被占则 cell 为 null', () => {
+    const { town, creatures } = townOf(fixture)
+    const cat = creatureOf(creatures, 'ambient-plaza-cat')
+    const decor = ambientDecor(town, rules)
+    const allowed = allowedCells(town, cat, decor)
+    const neighbours = rules.relocateOrder.map((dir) => ({ x: cat.anchor.x + STEP[dir]!.x, y: cat.anchor.y + STEP[dir]!.y }))
+    // 四邻：锚点被占 → 第一个合法相邻格（up 在前，(2,10) 可用）
+    const toNeighbour = stepAmbient(rules, town, creatures, [], 0, 1, [cat.anchor]).find((item) => item.id === cat.id)!
+    expect(manhattanOf(toNeighbour.cell!, cat.anchor)).toBe(1)
+    expect(toNeighbour).toMatchObject({ moving: true, facing: 'up' })
+    // 四邻里唯一合法的 (2,10) 也被占 → 允许格内距锚点最近的格：距离 2 的候选 (2,9)、(1,10)、(3,10)、(0,11)、(4,11) 里取 y 最小 → (2,9)
+    const legalNeighbours = neighbours.filter((cell) => isAmbientCellAllowed(town, rules, cat, cell, decor))
+    expect(legalNeighbours).toEqual([{ x: 2, y: 10 }])
+    const boxed = stepAmbient(rules, town, creatures, [], 0, 1, [cat.anchor, ...legalNeighbours]).find((item) => item.id === cat.id)!
+    expect(boxed).toMatchObject({ cell: { x: 2, y: 9 }, moving: true, facing: 'up' })
+    // 允许格全被占 → cell 为 null
+    expect(stepAmbient(rules, town, creatures, [], 0, 1, allowed).find((item) => item.id === cat.id)!.cell).toBeNull()
+  })
+})
