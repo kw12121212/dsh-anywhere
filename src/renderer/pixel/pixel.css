@@ -1298,6 +1298,12 @@ a {
   outline-offset: 2px;
 }
 
+/* 白板任务行（pixel-town-farm-map）：行由脚本按 focusTaskId 定位并聚焦，不依赖 focus-visible 的键盘启发式，聚焦即有可见焦点框。 */
+.pixel-room-objects__row:focus {
+  outline: 2px solid var(--px-accent);
+  outline-offset: 2px;
+}
+
 /* 系统高对比度：HUD、面板、卡片与聊天回退系统色，九宫格覆盖层禁用，像素场景保持原配色（pixel-office-palette-fixed）。 */
 @media (forced-colors: active) {
   .pixel-shell__bar,

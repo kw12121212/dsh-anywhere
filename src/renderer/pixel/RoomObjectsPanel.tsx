@@ -1,7 +1,7 @@
 // 像素办公室房间对象面板（electron-office-room-objects）：
 // 白板任务看板（加备注、二次确认取消）、便签墙群待办（勾选明确 done 值、增删、清已完成）、
 // 目标条与群进度（room-progress）、群公告与成员状态。任务进度只在房间内可见。
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { ROOM_OBJECTS_STRINGS, STATUS_NAMES } from './i18n'
 import { decodeRoomGoal, decodeRoomProgress, decodeRoomTasks, decodeRoomTodos, type RoomProgressRound } from './room-objects'
 import type { Lang } from './status'
@@ -24,6 +24,11 @@ export interface RoomObjectsPanelProps {
   onSelectTab(tab: RoomObjectTab): void
   onClose(): void
   onOpenBot(botId: string): void
+  /**
+   * 打开白板后要定位的任务 id（pixel-town-farm-map）：进行中或历史任务行滚到可视并获得焦点。
+   * 可选；不传或找不到对应行时不动焦点，其它入口的行为不变。
+   */
+  focusTaskId?: string | null
 }
 
 export function RoomObjectsPanel({
@@ -35,7 +40,8 @@ export function RoomObjectsPanel({
   activeTab,
   onSelectTab,
   onClose,
-  onOpenBot
+  onOpenBot,
+  focusTaskId = null
 }: RoomObjectsPanelProps): preact.JSX.Element {
   const s = ROOM_OBJECTS_STRINGS[lang]
   const todos = decodeRoomTodos(roomRaw.todos)
@@ -48,6 +54,7 @@ export function RoomObjectsPanel({
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [progress, setProgress] = useState<readonly RoomProgressRound[]>([])
+  const panelRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     if (activeTab !== 'goal') return
@@ -57,6 +64,18 @@ export function RoomObjectsPanel({
       if (res.ok) setProgress(decodeRoomProgress(res.value))
     })
   }, [activeTab, roomId])
+
+  // 定位任务行：只认白板页签里带 data-task-id 的行（进行中与历史都算）；按 id 逐个比对，不把任务 id 拼进选择器。
+  const openCount = board.open.length
+  const historyCount = board.history.length
+  useEffect(() => {
+    if (activeTab !== 'board' || focusTaskId === null || focusTaskId === undefined) return
+    const rows = panelRef.current?.querySelectorAll('[data-task-id]') ?? []
+    const row = Array.from(rows).find((item) => (item as HTMLElement).dataset.taskId === focusTaskId) as HTMLElement | undefined
+    if (row === undefined) return
+    row.scrollIntoView?.({ block: 'nearest' })
+    row.focus({ preventScroll: true })
+  }, [activeTab, focusTaskId, openCount, historyCount])
 
   const callWrite = async (endpoint: string, payload: Record<string, unknown>): Promise<boolean> => {
     const call = window.dshPixel?.call
@@ -71,7 +90,7 @@ export function RoomObjectsPanel({
   }
 
   return (
-    <section class="pixel-room-objects" data-testid="room-objects-panel" aria-label={s.boardTab}>
+    <section ref={panelRef} class="pixel-room-objects" data-testid="room-objects-panel" aria-label={s.boardTab}>
       <div class="pixel-room-objects__tabs" role="tablist">
         <button type="button" role="tab" aria-selected={activeTab === 'board'} onClick={() => onSelectTab('board')} data-testid="tab-board">
           {s.boardTab}
@@ -102,7 +121,7 @@ export function RoomObjectsPanel({
           {board.open.length === 0 && <p>{s.noTasks}</p>}
           <ul>
             {board.open.map((task) => (
-              <li key={task.id} data-testid="room-task-row">
+              <li key={task.id} data-testid="room-task-row" data-task-id={task.id} tabIndex={-1} class="pixel-room-objects__row">
                 <div>
                   <strong>{task.goal}</strong> · {s.taskStatus[task.status] ?? task.status}
                   {task.progress && <span> ({task.progress})</span>}
@@ -163,7 +182,7 @@ export function RoomObjectsPanel({
               <h3>{s.historyTasks}</h3>
               <ul>
                 {board.history.map((task) => (
-                  <li key={task.id}>
+                  <li key={task.id} data-testid="room-task-history-row" data-task-id={task.id} tabIndex={-1} class="pixel-room-objects__row">
                     {task.goal} · {s.taskStatus[task.status] ?? task.status}
                   </li>
                 ))}
