@@ -20,6 +20,7 @@ import { ManageBotsPanel } from './ManageBotsPanel'
 import { ManageBrowserPanel } from './ManageBrowserPanel'
 import { ManageMemoryPanel } from './ManageMemoryPanel'
 import { SettingsPanel, type SettingsTab } from './SettingsPanel'
+import { CalendarPanel } from './CalendarPanel'
 import { PixelIcon } from './PixelIcon'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
@@ -33,6 +34,7 @@ import { BEAT_MS, createAnimationClock, hasVisibleAnimation, hasVisibleTownAnima
 import { drawFloor, frameCountOf, type AvatarDrawState, type Highlight, TILE_PX } from './draw-floor'
 import { advanceAvatar, avatarFollowFrame, avatarLayoutUsable, avatarRoomOfCell, findAdjacentInteractable, planClickMove, planKeyboardMove, restoreAvatar, sanitizeAvatarSaved, spawnAvatarCell, villagerInteractables, type AvatarDirection, type AvatarInteractable, type AvatarRuntime, type AvatarStep } from './avatar'
 import { bulletinBoardInteractables, pendingKindIcon } from './bulletin-board'
+import { calendarBoardInteractables } from './town-calendar'
 import { readPathfindingRules, type PathfindingRules } from '../../main/scene/pathfinding'
 import { avatarAppearance, type Appearance } from '../../main/scene/appearance'
 import type { AvatarSaved } from '../../main/pixel-channels'
@@ -319,7 +321,7 @@ export function createDaylightTracker(
   }
 }
 
-type Panel = 'none' | 'search' | 'needsyou' | 'bulletin' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
+type Panel = 'none' | 'search' | 'needsyou' | 'bulletin' | 'calendar' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
@@ -373,6 +375,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const [panel, setPanel] = useState<Panel>('none')
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('models')
   const [settingsIntSection, setSettingsIntSection] = useState<'im' | 'schedules' | 'usage' | 'secrets' | 'connectors' | 'mail' | undefined>(undefined)
+  /** 日历点日程跳转的目标行（schedule-row-<id>）：其它打开设置的入口一律清空，不携带残留目标。 */
+  const [settingsScheduleId, setSettingsScheduleId] = useState<string | null>(null)
   const [roomObjectTab, setRoomObjectTab] = useState<RoomObjectTab | null>(null)
   // ── 聊天对话框（electron-office-fullscreen-scene）──
   // 收起偏好按 targetId（建筑或 Bot 私聊）记在 localStorage：挂载时读一次，之后切换只改内存里的同一份并写回；损坏或不可用即默认展开。
@@ -1314,6 +1318,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         e.preventDefault()
         setSettingsTab('models')
         setSettingsIntSection(undefined)
+        setSettingsScheduleId(null)
         setPanel('settings')
       } else if (e.key === 'Escape') {
         // 先关最上层的浮层（搜索 / 需要你 / 管理 / 设置面板），其次是房间对象面板；关闭后焦点回到触发元素
@@ -1431,7 +1436,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const adjacent =
         avatarDraw === null
           ? null
-          : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }, room === undefined ? bulletinBoardInteractables(layout) : []))
+          : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }, room === undefined ? [...bulletinBoardInteractables(layout), ...calendarBoardInteractables(layout)] : []))
       syncAvatarPrompt(adjacent, avatarDraw?.cell ?? null)
       const paintArgs = {
         scene: current,
@@ -1485,6 +1490,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (action.type === 'open-bulletin') {
       // 公告栏（pixel-town-bulletin-board）：打开浮层，不改导航
       setPanel('bulletin')
+      return
+    }
+    if (action.type === 'open-calendar') {
+      // 小镇日历（pixel-town-calendar）：热区与化身相邻确认走同一入口，打开日历浮层，不改导航
+      setPanel('calendar')
       return
     }
     if (action.type === 'enter-room') {
@@ -1793,6 +1803,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (hit.kind === 'sticky-wall') return s.hitStickyWall
     if (hit.kind === 'goal-bar') return s.hitGoalBar
     if (hit.kind === 'bulletin-board') return s.bulletinBoardLabel(needsYou.total)
+    if (hit.kind === 'calendar-board') return s.calendarBoardLabel
     return s.hitNameplate
   }
 
@@ -1999,6 +2010,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
             onClick={() => {
               setSettingsTab('models')
               setSettingsIntSection(undefined)
+              setSettingsScheduleId(null)
               setPanel('settings')
             }}
             data-testid="open-settings"
@@ -2307,6 +2319,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     onOpenSettings={(tab, section) => {
                       setSettingsTab(tab)
                       setSettingsIntSection(section)
+                      setSettingsScheduleId(null)
                       setPanel('settings')
                     }}
                     containerClass="pixel-floating-panel pixel-floating-panel--dock"
@@ -2514,8 +2527,26 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           readOnly={readOnly}
           initialTab={settingsTab}
           initialIntegrationSection={settingsIntSection}
+          focusScheduleId={settingsScheduleId}
           onLanguageChange={(next) => setLangOverride(next === 'en' ? 'en' : next === 'zh-CN' ? 'zh' : null)}
           onClose={() => setPanel('none')}
+        />
+      )}
+
+      {panel === 'calendar' && (
+        // 小镇日历浮层（pixel-town-calendar）：只读查看与跳转，不含任何写操作；点日程关掉日历、打开既有设置面板的
+        // 「集成与用量 → 定时日程」分区并聚焦目标行（新建 / 暂停 / 删除仍只在设置面板完成，写控件由其只读逻辑禁用）
+        <CalendarPanel
+          lang={lang}
+          team={team}
+          now={nowProp ?? ((): number => Date.now())}
+          onClose={() => setPanel('none')}
+          onOpenSchedule={(scheduleId) => {
+            setSettingsTab('integrations')
+            setSettingsIntSection('schedules')
+            setSettingsScheduleId(scheduleId)
+            setPanel('settings')
+          }}
         />
       )}
 

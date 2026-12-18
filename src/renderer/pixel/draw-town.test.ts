@@ -16,6 +16,7 @@ import { avatarAppearance } from '../../main/scene/appearance'
 import { drawFloor } from './draw-floor'
 import { drawTown } from './draw-town'
 import { bulletinBoardCells, bulletinBoardTiles } from './bulletin-board'
+import { CALENDAR_BOARD_TILE, calendarBoardCells } from './town-calendar'
 import { buildingIndexMap, townAlertCell, workingRoomIds } from './town'
 import {
   DAYLIGHT_COLORS,
@@ -237,6 +238,12 @@ describe('draw-town > 地面与广场', () => {
           const bulletinTile = bulletinTileAt(layout, gx, gy)
           if (bulletinTile !== null) {
             tileAt(buffer, bulletinTile, gx, gy)
+            plaza++
+            continue
+          }
+          // 【适配理由：广场开放区顶行最右一格现在画着日历牌，这一格改核对日历牌瓦片】
+          if (calendarTileAt(layout, gx, gy) !== null) {
+            tileAt(buffer, CALENDAR_BOARD_TILE, gx, gy)
             plaza++
             continue
           }
@@ -548,6 +555,13 @@ const bulletinTileAt = (layout: FloorLayout, gx: number, gy: number, pending = f
   const index = bulletinBoardCells(layout).findIndex((at) => at.x === gx && at.y === gy)
   return index < 0 ? null : bulletinBoardTiles(pending)[index]!
 }
+// 【适配理由：pixel-town-calendar 起广场开放区顶行最右一格画着日历牌（单片 town-calendar-board，画在 town-plaza 之上、参与昼夜预混合），
+//   这一格不再是裸地面取样对象；另由「小镇日历」用例逐像素核对】
+const CALENDAR_CELL = calendarBoardCells(DAY_LAYOUT)[0]
+if (CALENDAR_CELL !== undefined) GROUND_BLOCKED.add(`${CALENDAR_CELL.x},${CALENDAR_CELL.y}`)
+/** 该格若画着日历牌，返回瓦片 id，否则 null。 */
+const calendarTileAt = (layout: FloorLayout, gx: number, gy: number): string | null =>
+  calendarBoardCells(layout).some((at) => at.x === gx && at.y === gy) ? CALENDAR_BOARD_TILE : null
 const renderAt = (scene: Scene, phase: DayPhase, season: Season, extra: Partial<Parameters<typeof drawTown>[0]> = {}): PixelBuffer =>
   render(scene, { ...extra, daylight: { phase, season } })
 
@@ -1069,6 +1083,9 @@ describe('draw-town > 环境生物（electron-office-ambient-actors）', () => {
               const index = bulletinBoardCells(layout).findIndex((at) => at.x === gx && at.y === gy)
               tileAt(buffer, bulletinBoardTiles(false)[index]!, gx, gy)
             }
+          } else if (calendarTileAt(layout, gx, gy) !== null) {
+            // 【适配理由：广场开放区顶行最右一格现在画着日历牌，改核对日历牌瓦片；被生物或小人占格时同地面一样跳过（它们画在日历牌之上）】
+            if (creatureShownAt(scene, gx, gy) === null && !underSprite(gx, gy)) tileAt(buffer, CALENDAR_BOARD_TILE, gx, gy)
           } else if (creatureShownAt(scene, gx, gy) === null && !furnitureKeys.has(`${gx},${gy}`) && !underSprite(gx, gy)) {
             tileAt(buffer, 'town-plaza', gx, gy)
             plaza++
@@ -1328,5 +1345,76 @@ describe('draw-town > 公告栏（pixel-town-bulletin-board）', () => {
     const zoomed = render(scene, {}, 2)
     expect(mismatches(zoomed, 'town-bulletin-left', left.x, left.y, 2)).toBe(0)
     expect(mismatches(zoomed, 'town-bulletin-right', right.x, right.y, 2)).toBe(0)
+  })
+})
+
+describe('draw-town > 小镇日历（pixel-town-calendar）', () => {
+  const scene = withoutCreatures(makeScene(TWO_BLOCKS))
+  const layout = layoutOf(scene)
+  const [board] = calendarBoardCells(layout) as [Cell]
+
+  /** 缓冲里与某片瓦片的不透明像素完全一致的 16×16 窗口个数（全幅逐位置扫描）。 */
+  const tileWindows = (buffer: PixelBuffer, tileId: string): number => {
+    const image = tileImage(atlas, tileId)!
+    const indices = readImageIndices(atlas, image)
+    let found = 0
+    for (let py = 0; py + 16 <= buffer.height; py++) {
+      for (let px = 0; px + 16 <= buffer.width; px++) {
+        let sameWindow = true
+        for (let ty = 0; ty < 16 && sameWindow; ty++) {
+          for (let tx = 0; tx < 16 && sameWindow; tx++) {
+            const want = palette[indices[ty * 16 + tx] as number] as Rgba
+            if (want.a === 0) continue
+            sameWindow = same(pixelAt(buffer, px + tx, py + ty), want)
+          }
+        }
+        if (sameWindow) found++
+      }
+    }
+    return found
+  }
+
+  it('广场开放区顶行最右一格画单片日历牌：逐像素正确、与公告栏隔着 x+3 一格；整幅全景恰好出现这一次，建筑内部画面（drawFloor）不画', () => {
+    const [bulletinLeft, bulletinRight] = bulletinBoardCells(layout)
+    // 宽 5 的广场：公告栏在 x+1、x+2，日历牌在 x+4，中间隔着 x+3 一格（那一格同时挨着公告栏右半与日历牌）
+    expect(board).toEqual({ x: bulletinRight!.x + 2, y: bulletinLeft!.y })
+    const blank = render(scene)
+    expect(mismatches(blank, CALENDAR_BOARD_TILE, board.x, board.y)).toBe(0)
+    expect(tileWindows(blank, CALENDAR_BOARD_TILE)).toBe(1)
+    // 不随数据变：没有输入能让它换瓦片，同一场景两次渲染逐像素相同
+    expect(bytesEqual(blank, render(scene))).toBe(true)
+    // 建筑内部画面不画日历牌：整层视口全幅扫描零命中
+    const floor = drawFloor({
+      scene,
+      floorId: layout.floorId,
+      atlas,
+      view: { width: layout.width * TILE_PX + 2 * PAD, height: layout.height * TILE_PX + 2 * PAD, scrollX: -PAD, scrollY: -PAD, scale: 1 },
+      background: BACKGROUND
+    })
+    expect(tileWindows(floor, CALENDAR_BOARD_TILE)).toBe(0)
+  })
+
+  it('日历牌画在广场地面上并参与昼夜预混合：傍晚 / 夜晚按场景调色板混色，与地面同一口径', () => {
+    for (const [phase, alpha] of [
+      ['dusk', 0.28],
+      ['night', 0.52]
+    ] as const) {
+      const tint = hexToRgba(phase === 'dusk' ? DAYLIGHT_COLORS.dusk : DAYLIGHT_COLORS.night)
+      const buffer = renderAt(scene, phase, 'winter')
+      expect(mixedMismatches(buffer, CALENDAR_BOARD_TILE, board.x, board.y, tint, alpha), phase).toBe(0)
+    }
+  })
+
+  it('画在环境生物与小人之下：生物站到日历牌格上时盖住它', () => {
+    const cat = scene.ambient.find((creature) => creature.species === 'cat')
+    if (cat === undefined) throw new Error('场景里没有猫')
+    const withCat = render(relocateCreatures(scene, { [cat.id]: board }))
+    expect(imageMismatches(withCat, frameOf('cat', 0), board.x, board.y)).toBe(0)
+    expect(tileWindows(withCat, CALENDAR_BOARD_TILE)).toBe(0)
+  })
+
+  it('放大两档仍对齐格子：日历牌瓦片在 2 倍视口里逐像素正确', () => {
+    const zoomed = render(scene, {}, 2)
+    expect(mismatches(zoomed, CALENDAR_BOARD_TILE, board.x, board.y, 2)).toBe(0)
   })
 })

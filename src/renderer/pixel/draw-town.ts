@@ -17,6 +17,7 @@
 
 import { benchCells } from '../../main/scene/ambient'
 import { bulletinBoardCells, bulletinBoardTiles } from './bulletin-board'
+import { calendarBoardCells } from './town-calendar'
 import { type AmbientSprite, type Atlas, type AtlasImage, readImageIndices, tileImage, type CharacterFrame } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
 import { type Cell, CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type FloorLayout, type RoomBox } from '../../main/scene/layout'
@@ -226,6 +227,13 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
     const [leftTile, rightTile] = bulletinBoardTiles(input.bulletinBoardPending === true)
     if (onScreen(bulletinLeft.x, bulletinLeft.y)) paintTileAt(leftTile, bulletinLeft.x, bulletinLeft.y, scenePalette)
     if (onScreen(bulletinRight.x, bulletinRight.y)) paintTileAt(rightTile, bulletinRight.x, bulletinRight.y, scenePalette)
+  }
+
+  // 2b''. 小镇日历牌（pixel-town-calendar）：广场开放区顶行最右一格，公告栏之后、环境生物与建筑 / 村民之前——
+  //      单片瓦片恒定、不随数据变（不进静态画面签名），与场景瓦片一样参与昼夜预混合；位置只读布局（town-calendar.ts），
+  //      缺 openArea 或宽小于 3 不画；视口外跳过；不画在建筑内部（drawFloor）。
+  for (const board of calendarBoardCells(layout)) {
+    if (onScreen(board.x, board.y)) paintTileAt('town-calendar-board', board.x, board.y, scenePalette)
   }
 
   // 2c. 环境生物（pixel-office-ambient-actors）：地面、广场家具与长椅之后，建筑与村民之前——画在建筑与村民之下，

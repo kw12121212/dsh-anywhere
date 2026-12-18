@@ -134,6 +134,28 @@ export interface ShellStrings {
   calendarOverdueAt: (time: string) => string
   calendarNextAt: (time: string) => string
   calendarFinished: string
+  /** 日历浮层（CalendarPanel）：标题、关闭、切月、月份、可读名称、筛选、空态与降级。 */
+  calendarTitle: string
+  /** 小镇全景日历牌热区的可读名称。 */
+  calendarBoardLabel: string
+  calendarClose: string
+  calendarPrevMonth: string
+  calendarNextMonth: string
+  calendarMonthLabel: (year: number, month: number) => string
+  /** 日期按钮的可读名称：含日期与日程数（0 项也写明）。 */
+  calendarDayAria: (dateLabel: string, count: number) => string
+  calendarOwnerFilterLabel: string
+  calendarAllOwners: string
+  calendarEmptyDay: string
+  calendarLoading: string
+  calendarUnsupported: string
+  calendarDisabled: string
+  calendarLoadFailed: string
+  /** 日程按钮的可读名称：时刻、标题、所属与状态。 */
+  calendarScheduleAria: (title: string, time: string, owner: string, status: string) => string
+  calendarUnassigned: string
+  /** 带 roomId 的 Bot 任务行内注明所在群聊。 */
+  calendarBotInRoom: (botName: string, roomName: string) => string
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
@@ -250,7 +272,24 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     calendarEveryMinutes: (n) => `每 ${n} 分钟`,
     calendarOverdueAt: (time) => `已逾期：${time}`,
     calendarNextAt: (time) => `下次：${time}`,
-    calendarFinished: '已结束'
+    calendarFinished: '已结束',
+    calendarTitle: '日历',
+    calendarBoardLabel: '日历牌',
+    calendarClose: '关闭',
+    calendarPrevMonth: '上个月',
+    calendarNextMonth: '下个月',
+    calendarMonthLabel: (year, month) => `${year}年${month}月`,
+    calendarDayAria: (dateLabel, count) => (count === 0 ? `${dateLabel}，没有日程` : `${dateLabel}，${count} 项日程`),
+    calendarOwnerFilterLabel: '按村民或建筑筛选',
+    calendarAllOwners: '全部',
+    calendarEmptyDay: '这一天没有日程',
+    calendarLoading: '正在读取定时日程…',
+    calendarUnsupported: '此远端不支持',
+    calendarDisabled: '需在 DSH 插件页开启 Automation tasks',
+    calendarLoadFailed: '定时日程加载失败',
+    calendarScheduleAria: (title, time, owner, status) => `${time} ${title}，${owner}，${status}`,
+    calendarUnassigned: '未归属',
+    calendarBotInRoom: (botName, roomName) => `${botName}（群聊：${roomName}）`
   },
   en: {
     appName: 'DSH Office',
@@ -365,7 +404,24 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     calendarEveryMinutes: (n) => `Every ${n} minutes`,
     calendarOverdueAt: (time) => `Overdue: ${time}`,
     calendarNextAt: (time) => `Next: ${time}`,
-    calendarFinished: 'Finished'
+    calendarFinished: 'Finished',
+    calendarTitle: 'Calendar',
+    calendarBoardLabel: 'Calendar board',
+    calendarClose: 'Close',
+    calendarPrevMonth: 'Previous month',
+    calendarNextMonth: 'Next month',
+    calendarMonthLabel: (year, month) => `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][month - 1]} ${year}`,
+    calendarDayAria: (dateLabel, count) => (count === 0 ? `${dateLabel}, no schedules` : `${dateLabel}, ${count} schedule${count === 1 ? '' : 's'}`),
+    calendarOwnerFilterLabel: 'Filter by villager or building',
+    calendarAllOwners: 'All',
+    calendarEmptyDay: 'No schedules on this day',
+    calendarLoading: 'Loading schedules…',
+    calendarUnsupported: 'Not supported by this remote',
+    calendarDisabled: 'Enable Automation tasks on the DSH plugins page',
+    calendarLoadFailed: 'Failed to load schedules',
+    calendarScheduleAria: (title, time, owner, status) => `${time} ${title}, ${owner}, ${status}`,
+    calendarUnassigned: 'Unassigned',
+    calendarBotInRoom: (botName, roomName) => `${botName} (room: ${roomName})`
   }
 }
 

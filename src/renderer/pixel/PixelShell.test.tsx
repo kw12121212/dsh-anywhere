@@ -3,13 +3,15 @@
 // Shell 依赖 scene-core 已解析的 Atlas 与 SceneSpec：这里用 vi.mock 替换 buildScene，
 // 使组件测试不需要真实图集（渲染层保持无 node 依赖；真实图集的绘制由 node 侧的
 // draw-floor.render.test 与 e2e 覆盖）。
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { render } from 'preact'
+import type { PixelCallResult } from '../../main/pixel-channels'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
 import { type Atlas, parseAtlas } from '../../main/scene/atlas'
 import { parseSceneSpec, type SceneSpec } from '../../main/scene/spec'
 import { CELL_OPEN_FLOOR, isWalkable, type Cell, type FloorLayout } from '../../main/scene/layout'
 import { bulletinBoardCells } from './bulletin-board'
+import { calendarBoardCells, calendarMonthGrid, epochOf, localClock, localDateKey, monthDayCounts } from './town-calendar'
 
 const scene = {
   tick: 0,
@@ -72,7 +74,7 @@ vi.mock('./sound', async (importOriginal) => {
   }
 })
 
-import './i18n' // 文案表加载时注入双语名称
+import { SHELL_STRINGS } from './i18n' // 文案表加载时注入双语名称
 import { paint } from './canvas-painter'
 import { drawFloor, TILE_PX, type AvatarDrawState, type DrawFloorInput, type Viewport } from './draw-floor'
 import { SOUND_PATTERNS } from './sound'
@@ -1323,6 +1325,7 @@ describe('Shell > 场景可点热区', () => {
   const snapshot = (draw: DrawFloorInput): string => JSON.stringify([...draw.scene.bots, ...draw.scene.agents].map((who) => ['botId' in who ? who.botId : '', who.cell]))
   afterEach(() => {
     vi.restoreAllMocks()
+    delete (window as { dshPixel?: unknown }).dshPixel // 日历用例换上的 call 替身不跨用例
   })
 
   it('小镇全景：每栋建筑一个可聚焦的原生按钮热区，带可读名称并按镜头定位；点击进入建筑内部', async () => {
@@ -1741,7 +1744,8 @@ describe('Shell > 场景可点热区', () => {
     const host = mount({ team: bulletinTeam() })
     await floorView(host)
     // 空间顺序：建筑在上一行，公告栏在广场顶行，排在建筑之后
-    expect(keys(host)).toEqual(['room:room-1', 'bulletin-board:bulletin-board'])
+    // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，按空间顺序排在公告栏之后】
+    expect(keys(host)).toEqual(['room:room-1', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
     const hit = hitOf(host, 'bulletin-board')
     expect(hit.tagName).toBe('BUTTON')
     expect(hit.className).toBe('pixel-hit-target')
@@ -1942,7 +1946,8 @@ describe('Shell > 场景可点热区', () => {
     expect(level(host)).toBe('room')
     expect(crumbRoom(host)).toContain('Bob')
     expect(host.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]')).not.toBeNull() // 画面仍是小镇全景
-    expect(keys(host)).toEqual(['room:room-1', 'bulletin-board:bulletin-board'])
+    // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，按空间顺序排在公告栏之后】
+    expect(keys(host)).toEqual(['room:room-1', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
     hitOf(host, 'bulletin-board').click()
     await flush()
     expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
@@ -1950,6 +1955,379 @@ describe('Shell > 场景可点热区', () => {
     await flush()
     await wait(60)
     expect(keys(host).some((key) => key.startsWith('bulletin-board:'))).toBe(false)
+  })
+
+  // ── 小镇日历（pixel-town-calendar）：只读查看 schedules、月 / 日视图、点日程跳设置目标行 ──
+  const CAL_NOW = Date.parse('2026-11-15T12:00:00.000Z') // 月中正午：任何时区下本地日期都还在 11 月，有效任务也都落在默认显示的月份
+  const CAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const CAL_SENTINEL = 'SENTINEL-CALENDAR-PROMPT-7f3a'
+  const schedule = (id: string, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    id,
+    title: `任务 ${id}`,
+    prompt: CAL_SENTINEL,
+    kind: 'daily',
+    time: '09:00:00',
+    timeZone: null,
+    weekdays: [],
+    expression: null,
+    everySeconds: null,
+    status: 'active',
+    state: 'scheduled',
+    sessionId: 'sess-x',
+    botId: null,
+    roomId: null,
+    scheduledAt: '2026-11-15T12:00:00.000Z',
+    ...extra
+  })
+  /** 与 B1 一致性用例共用的夹具：Bot 任务、群任务、同时带 botId 与 roomId 的任务、暂停、归属不在团队、已结束、日期无效。 */
+  const CAL_TASKS = [
+    schedule('s-bot', { title: '晨报', botId: 'bot-alice', scheduledAt: '2026-11-10T12:00:00.000Z' }),
+    schedule('s-both', { title: '群里的 Bot 任务', botId: 'bot-bob', roomId: 'room-2', scheduledAt: '2026-11-20T12:00:00.000Z' }),
+    schedule('s-room', { title: '群任务', roomId: 'room-2', scheduledAt: '2026-11-20T12:00:00.000Z' }),
+    schedule('s-ghost', { title: '归属不在团队', botId: 'bot-ghost', scheduledAt: '2026-11-20T12:00:00.000Z' }),
+    schedule('s-paused', { title: '暂停的', status: 'paused', state: 'paused', scheduledAt: '2026-11-25T12:00:00.000Z' }),
+    schedule('s-ended', { title: '已结束', status: 'ended', state: 'finished', scheduledAt: '2026-11-12T12:00:00.000Z' }),
+    schedule('s-invalid', { title: '日期无效', scheduledAt: 'not-a-date' })
+  ]
+  /** 按夹具手算的「日历可见」集合：status 为 active / paused 且 scheduledAt 可解析（不借实现算出来）。 */
+  const CAL_VISIBLE = ['s-bot', 's-both', 's-room', 's-ghost', 's-paused']
+  const SCHEDULES_OK = { available: true, canPause: true, tasks: CAL_TASKS }
+  const CAL_OK = async (): Promise<PixelCallResult> => ({ ok: true, value: SCHEDULES_OK })
+  /** 给 window.dshPixel 换上只记录端点的 call 替身（afterEach 统一清掉）。 */
+  function stubPixelCall(impl: (endpoint: string) => Promise<PixelCallResult>): Mock<(endpoint: string) => Promise<PixelCallResult>> {
+    const call = vi.fn<(endpoint: string) => Promise<PixelCallResult>>((endpoint) => impl(endpoint))
+    ;(window as unknown as { dshPixel?: unknown }).dshPixel = { call }
+    return call
+  }
+  const openCalendar = async (host: HTMLElement): Promise<void> => {
+    hitOf(host, 'calendar-board').click()
+    await flush()
+  }
+  const calDay = (id: string): string => localDateKey(epochOf(CAL_TASKS.find((task) => task.id === id)!.scheduledAt as string)!, CAL_ZONE)
+  const clickDay = async (host: HTMLElement, dateKey: string): Promise<void> => {
+    host.querySelector<HTMLButtonElement>(`[data-testid="calendar-day"][data-date="${dateKey}"]`)!.click()
+    await flush()
+  }
+  const listIds = (host: HTMLElement): string[] => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="calendar-schedule"]')].map((el) => el.dataset.scheduleId ?? '')
+  const markedDates = (host: HTMLElement): string[] =>
+    [...host.querySelectorAll<HTMLElement>('[data-testid="calendar-day"][data-has-schedules="true"]')].map((el) => el.dataset.date ?? '').sort()
+  const monthAfter = (year: number, month: number, delta: number): { year: number; month: number } => {
+    const first = new Date(Date.UTC(year, month - 1 + delta, 1))
+    return { year: first.getUTCFullYear(), month: first.getUTCMonth() + 1 }
+  }
+  const zh = SHELL_STRINGS.zh
+
+  it('日历热区：原生可聚焦按钮、可读名称经 I18n；点击打开日历浮层并只调用一次 schedules {}（入口不门控、不改导航）；Escape 关闭并把焦点还给热区', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const call = stubPixelCall(CAL_OK)
+    const host = mount({ team: { ...quietTeam, capabilities: { schedules: false } }, now: () => CAL_NOW })
+    await floorView(host)
+    const hit = hitOf(host, 'calendar-board')
+    expect(hit.tagName).toBe('BUTTON')
+    expect(hit.getAttribute('aria-label')).toBe('日历牌')
+    expect(hit.getAttribute('type')).toBe('button')
+    const frame = box(hit)
+    expect(frame.width).toBe(frame.height) // 单格：正方形
+    hit.focus()
+    hit.click()
+    await flush()
+    const panel = host.querySelector('[data-testid="calendar-panel"]')
+    expect(panel?.getAttribute('role')).toBe('dialog')
+    expect(panel?.getAttribute('aria-label')).toBe('日历')
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(call.mock.calls[0]).toEqual(['schedules', {}])
+    expect(level(host)).toBe('overview')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flush()
+    expect(host.querySelector('[data-testid="calendar-panel"]')).toBeNull()
+    expect(document.activeElement).toBe(hit)
+  })
+
+  it('日历视图：默认显示并选中本地今天；有日程的日子带可见标记与含日程数的可读名称；选日列出当天日程（本地时刻、标题、所属、状态、规则与下次运行文案）；按村民或建筑过滤同时作用于月标记与日列表；切月选中目标月 1 日', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    stubPixelCall(CAL_OK)
+    const host = mount({ team: quietTeam, now: () => CAL_NOW })
+    await floorView(host)
+    await openCalendar(host)
+    expect(host.querySelector('[data-testid="calendar-loading"]')).toBeNull()
+    const todayKey = localDateKey(CAL_NOW, CAL_ZONE)
+    const [year, month] = todayKey.split('-').map(Number) as [number, number]
+    expect(host.querySelector('[data-testid="calendar-month-label"]')?.textContent).toBe(zh.calendarMonthLabel(year, month))
+    expect(host.querySelector('[data-testid="calendar-day"][aria-pressed="true"]')?.getAttribute('data-date')).toBe(todayKey)
+    expect(host.querySelector('[data-testid="calendar-day-heading"]')?.textContent).toBe(zh.calendarDateLabel(month, Number(todayKey.slice(8))))
+    // 星期栏周一起始；日期按钮数 = 月网格的月内天数
+    expect([...host.querySelectorAll('.pixel-calendar__weekday')].map((el) => el.textContent)).toEqual([...zh.calendarWeekdays])
+    expect(host.querySelectorAll('[data-testid="calendar-day"]')).toHaveLength(calendarMonthGrid(year, month).filter((cell) => cell !== null).length)
+    // 月标记（独立算出的期望）：有日程的日子、每格的日程数与可读名称
+    const counts = monthDayCounts(CAL_TASKS as never, year, month, CAL_ZONE)
+    expect(markedDates(host)).toEqual(Object.keys(counts).sort())
+    for (const el of host.querySelectorAll<HTMLElement>('[data-testid="calendar-day"][data-has-schedules="true"]')) {
+      const count = counts[el.dataset.date!]!
+      expect(el.dataset.count, el.dataset.date).toBe(String(count))
+      expect(el.getAttribute('aria-label'), el.dataset.date).toBe(zh.calendarDayAria(zh.calendarDateLabel(month, Number(el.dataset.date!.slice(8))), count))
+      expect(el.querySelector('.pixel-calendar__mark'), el.dataset.date).not.toBeNull()
+    }
+    // 选日：小甲的晨报
+    await clickDay(host, calDay('s-bot'))
+    expect(listIds(host)).toEqual(['s-bot'])
+    const row = host.querySelector<HTMLButtonElement>('[data-testid="calendar-schedule"][data-schedule-id="s-bot"]')!
+    const at = Date.parse('2026-11-10T12:00:00.000Z')
+    expect(row.querySelector('.pixel-calendar__time')?.textContent).toBe(localClock(at, CAL_ZONE))
+    expect(row.querySelector('.pixel-calendar__title')?.textContent).toBe('晨报')
+    expect(row.querySelector('.pixel-calendar__owner')?.textContent).toBe('Alice')
+    expect(row.querySelector('.pixel-calendar__status')?.textContent).toBe('启用')
+    expect(row.dataset.status).toBe('active')
+    expect(row.dataset.ownerId).toBe('bot-alice')
+    expect(row.dataset.scheduleKind).toBe('daily')
+    expect(row.querySelector('[data-testid="calendar-schedule-rule"]')?.textContent).toBe('每天 09:00')
+    expect(row.querySelector('[data-testid="calendar-schedule-next"]')?.textContent).toMatch(/^下次：/)
+    expect(row.getAttribute('aria-label')).toBe(zh.calendarScheduleAria('晨报', localClock(at, CAL_ZONE), 'Alice', '启用'))
+    // 同一天三条：同一时刻按 id 码点升序（s-both、s-ghost、s-room）；Bot 带 roomId 的注明群聊；纯群任务显示群名；归属不在团队显示未归属
+    await clickDay(host, calDay('s-room'))
+    expect(listIds(host)).toEqual(['s-both', 's-ghost', 's-room'])
+    expect([...host.querySelectorAll('.pixel-calendar__owner')].map((el) => el.textContent)).toEqual(['Bob（群聊：客服组）', '未归属', '客服组'])
+    // 暂停的任务：状态文字与下次运行文案都是「已暂停」
+    await clickDay(host, calDay('s-paused'))
+    expect(listIds(host)).toEqual(['s-paused'])
+    expect(host.querySelector('[data-schedule-id="s-paused"] .pixel-calendar__status')?.textContent).toBe('已暂停')
+    expect(host.querySelector('[data-schedule-id="s-paused"] [data-testid="calendar-schedule-next"]')?.textContent).toBe('已暂停')
+    // 过滤：按村民、按建筑同时作用于月标记与日列表
+    const filter = host.querySelector<HTMLSelectElement>('[data-testid="calendar-owner-filter"]')!
+    expect([...filter.options].map((option) => option.value)).toEqual(['', 'bot-alice', 'bot-bob', 'room-1', 'room-2'])
+    for (const [ownerId, expectedMarked, expectedDay] of [
+      ['bot-alice', [calDay('s-bot')], calDay('s-bot')],
+      ['room-2', [calDay('s-room')], calDay('s-room')],
+      ['bot-bob', [calDay('s-room')], calDay('s-room')]
+    ] as const) {
+      filter.value = ownerId
+      filter.dispatchEvent(new Event('change', { bubbles: true }))
+      await flush()
+      expect(markedDates(host), ownerId).toEqual(expectedMarked)
+      await clickDay(host, expectedDay)
+      expect(listIds(host), ownerId).toEqual(ownerId === 'room-2' ? ['s-room'] : ownerId === 'bot-bob' ? ['s-both'] : ['s-bot'])
+    }
+    // 切月：下个月选中 1 日、没有日程（任务都在本月）；上个月回到本月、再上一次到上个月
+    host.querySelector<HTMLButtonElement>('[data-testid="calendar-next-month"]')!.click()
+    await flush()
+    const next = monthAfter(year, month, 1)
+    expect(host.querySelector('[data-testid="calendar-month-label"]')?.textContent).toBe(zh.calendarMonthLabel(next.year, next.month))
+    expect(host.querySelector('[data-testid="calendar-day"][aria-pressed="true"]')?.getAttribute('data-date')).toBe(`${next.year}-${String(next.month).padStart(2, '0')}-01`)
+    expect(markedDates(host)).toEqual([])
+    expect(host.querySelector('[data-testid="calendar-day-empty"]')?.textContent).toBe(zh.calendarEmptyDay)
+    const prev = (): void => host.querySelector<HTMLButtonElement>('[data-testid="calendar-prev-month"]')!.click()
+    prev()
+    await flush()
+    expect(host.querySelector('[data-testid="calendar-month-label"]')?.textContent).toBe(zh.calendarMonthLabel(year, month))
+    prev()
+    await flush()
+    const last = monthAfter(year, month, -1)
+    expect(host.querySelector('[data-testid="calendar-month-label"]')?.textContent).toBe(zh.calendarMonthLabel(last.year, last.month))
+    expect(host.querySelector('[data-testid="calendar-prev-month"]')?.getAttribute('aria-label')).toBe('上个月')
+    expect(host.querySelector('[data-testid="calendar-next-month"]')?.getAttribute('aria-label')).toBe('下个月')
+    // 日历自身不调用任何写端点
+    expect([...host.querySelectorAll('button, select, input, textarea')].some((el) => el.matches('input, textarea'))).toBe(false)
+  })
+
+  it('点日程：关掉日历、打开设置面板的「集成与用量 → 定时日程」并给目标行 data-target、加载后聚焦；其它入口打开设置不携带残留目标；目标行缺失时设置面板照常打开', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    stubPixelCall(CAL_OK)
+    const host = mount({ team: quietTeam, now: () => CAL_NOW })
+    await floorView(host)
+    await openCalendar(host)
+    await clickDay(host, calDay('s-bot'))
+    host.querySelector<HTMLButtonElement>('[data-testid="calendar-schedule"][data-schedule-id="s-bot"]')!.click()
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="calendar-panel"]')).toBeNull()
+    expect(host.querySelector('[data-testid="settings-panel"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="settings-tab-integrations"]')?.getAttribute('aria-selected')).toBe('true')
+    expect(host.querySelector('[data-testid="settings-schedules-section"]')).not.toBeNull()
+    const target = host.querySelector<HTMLLIElement>('[data-testid="schedule-row-s-bot"]')!
+    expect(target.getAttribute('data-target')).toBe('true')
+    expect(target.className).toContain('pixel-manage-panel__item--target')
+    expect(target.tabIndex).toBe(-1)
+    expect(document.activeElement).toBe(target)
+    for (const other of host.querySelectorAll<HTMLElement>('[data-testid^="schedule-row-"]')) {
+      if (other !== target) expect(other.getAttribute('data-target'), other.dataset.testid).toBeNull()
+    }
+    // 其它入口（顶栏设置 → 集成页签）：没有残留目标
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flush()
+    ;(host.querySelector('[data-testid="open-settings"]') as HTMLButtonElement).click()
+    await flush()
+    ;(host.querySelector('[data-testid="settings-tab-integrations"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(40)
+    expect(host.querySelectorAll('[data-testid^="schedule-row-"][data-target]')).toHaveLength(0)
+    // 目标行缺失：日历与设置拿到的是两份不同的应答，设置面板照常打开、不崩溃、无目标标记
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flush()
+    let served = 0
+    stubPixelCall(async () => ({ ok: true, value: { available: true, tasks: [schedule(served++ === 0 ? 's-only-calendar' : 's-other', { scheduledAt: '2026-11-10T12:00:00.000Z' })] } }))
+    await openCalendar(host)
+    await clickDay(host, calDay('s-bot'))
+    host.querySelector<HTMLButtonElement>('[data-testid="calendar-schedule"]')!.click()
+    await flush()
+    await wait(40)
+    expect(host.querySelector('[data-testid="schedule-row-s-other"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="schedule-row-s-only-calendar"]')).toBeNull()
+    expect(host.querySelectorAll('[data-target="true"]').length).toBe(0)
+  })
+
+  it('降级：available 为 false、bot/not-found、其它失败分别显示经 I18n 的提示，不显示日程、不抛错、可关闭；prompt 哨兵不出现在 DOM；除 schedules 外没有任何端点调用', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const cases: [PixelCallResult, string, string][] = [
+      [{ ok: true, value: { available: false, tasks: CAL_TASKS } }, 'calendar-degraded-disabled', '需在 DSH 插件页开启 Automation tasks'],
+      [{ ok: false, reason: 'refused', error: 'Target not found', code: 'bot/not-found' }, 'calendar-degraded-unsupported', '此远端不支持'],
+      [{ ok: false, reason: 'network', error: 'offline' }, 'calendar-error', '定时日程加载失败']
+    ]
+    for (const [result, testid, text] of cases) {
+      const call = stubPixelCall(async () => result)
+      const host = mount({ team: quietTeam, now: () => CAL_NOW })
+      await floorView(host)
+      await openCalendar(host)
+      await wait(20)
+      expect(host.querySelector(`[data-testid="${testid}"]`)?.textContent, testid).toBe(text)
+      expect(host.querySelectorAll('[data-testid="calendar-day"], [data-testid="calendar-schedule"]')).toHaveLength(0)
+      expect(host.innerHTML.includes(CAL_SENTINEL)).toBe(false)
+      expect(call.mock.calls.map((args) => args[0])).toEqual(['schedules'])
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flush()
+      expect(host.querySelector('[data-testid="calendar-panel"]')).toBeNull()
+      render(null, host)
+      hosts.splice(hosts.indexOf(host), 1)
+    }
+    // dshPixel 缺失（调用入口不存在）：显示加载失败，不抛错
+    delete (window as { dshPixel?: unknown }).dshPixel
+    const bare = mount({ team: quietTeam, now: () => CAL_NOW })
+    await floorView(bare)
+    await openCalendar(bare)
+    await wait(20)
+    expect(bare.querySelector('[data-testid="calendar-error"]')?.textContent).toBe('定时日程加载失败')
+  })
+
+  it('只读宿主：日历照常查看与点日程跳转，设置面板既有写控件禁用，全程无写端点调用', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const call = stubPixelCall(CAL_OK)
+    const host = mount({ team: { ...quietTeam, readOnly: true }, now: () => CAL_NOW })
+    await floorView(host)
+    await openCalendar(host)
+    await clickDay(host, calDay('s-bot'))
+    const row = host.querySelector<HTMLButtonElement>('[data-testid="calendar-schedule"]')!
+    expect(row.disabled).toBe(false)
+    row.click()
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="schedule-row-s-bot"][data-target="true"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="settings-readonly-banner"]')).not.toBeNull()
+    for (const testid of ['schedule-pause-s-bot', 'schedule-delete-s-bot']) expect(host.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)?.disabled, testid).toBe(true)
+    // 设置的集成页签自己会读 usage（只读）：这里断言的是没有任何写端点调用
+    expect(call.mock.calls.map((args) => args[0]).filter((endpoint) => endpoint !== 'schedules' && endpoint !== 'usage')).toEqual([])
+  })
+
+  it('日历与定时任务面板一致：同一份 schedules 应答（注入 now、本地时区）下，日历可见任务 id 集合 = 设置面板 schedule-row-* 中 active/paused 且 scheduledAt 有效的行；标题一致且每条落在其 scheduledAt 的本地日期；ended/finished 与无效排期只在设置面板可见（有意差异）', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    stubPixelCall(CAL_OK)
+    const host = mount({ team: quietTeam, now: () => CAL_NOW })
+    await floorView(host)
+    // 日历侧：逐个点开有日程的日子，收集每条日程的标题与所在日期（全部有效任务都在默认显示的月份，不漏跨月）
+    await openCalendar(host)
+    const seen = new Map<string, { title: string; date: string }>()
+    for (const date of markedDates(host)) {
+      await clickDay(host, date)
+      for (const row of host.querySelectorAll<HTMLButtonElement>('[data-testid="calendar-schedule"]')) {
+        seen.set(row.dataset.scheduleId ?? '', { title: row.querySelector('.pixel-calendar__title')?.textContent ?? '', date })
+      }
+    }
+    // 设置面板侧：全部行（含已结束与日期无效的）
+    ;(host.querySelector('[data-testid="open-settings"]') as HTMLButtonElement).click()
+    await flush()
+    ;(host.querySelector('[data-testid="settings-tab-integrations"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(40)
+    const settings = new Map<string, string>()
+    for (const row of host.querySelectorAll<HTMLElement>('[data-testid^="schedule-row-"]')) {
+      settings.set(row.dataset.testid!.slice('schedule-row-'.length), row.querySelector('.pixel-manage-panel__item-name')?.textContent ?? '')
+    }
+    expect([...settings.keys()].sort()).toEqual([...CAL_VISIBLE, 's-ended', 's-invalid'].sort())
+    expect([...seen.keys()].sort()).toEqual([...CAL_VISIBLE].sort())
+    expect(seen.has('s-ended')).toBe(false) // 有意差异：已结束的只在设置面板可见
+    expect(seen.has('s-invalid')).toBe(false) // 有意差异：排期无效的只在设置面板可见
+    for (const id of CAL_VISIBLE) {
+      expect(seen.get(id)?.title, id).toBe(settings.get(id))
+      expect(seen.get(id)?.date, id).toBe(calDay(id))
+    }
+    // 无效排期不会偷偷落到别的月份：无法解析的日期若被当成 0，会落到 1970-01-01（负时区下是 1969-12-31）。
+    // 把时钟拨到 1970 年 1 月再开日历：那个月与其前一月都不该有任何日程标记。
+    render(null, host)
+    const early = mount({ team: quietTeam, now: () => Date.UTC(1970, 0, 4) })
+    await floorView(early)
+    await openCalendar(early)
+    expect(early.querySelector('[data-testid="calendar-month-label"]')?.textContent).toBe(zh.calendarMonthLabel(1970, 1))
+    expect(markedDates(early)).toEqual([])
+    early.querySelector<HTMLButtonElement>('[data-testid="calendar-prev-month"]')!.click()
+    await flush()
+    expect(early.querySelector('[data-testid="calendar-month-label"]')?.textContent).toBe(zh.calendarMonthLabel(1969, 12))
+    expect(markedDates(early)).toEqual([])
+  })
+
+  it('English：日历热区、标题、关闭、切月、月份、星期、日期、筛选、状态、空态与日程可读名称没有未本地化中文（日程标题与村民名是数据不翻译）', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    stubPixelCall(CAL_OK)
+    const host = mount({
+      team: {
+        ...quietTeam,
+        rooms: [
+          { id: 'room-1', name: 'Platform', members: ['bot-alice'], admin: 'bot-alice', mode: 'admin', sectionId: 'sec-a' },
+          { id: 'room-2', name: 'Support', members: ['bot-bob'], admin: 'bot-bob', mode: 'admin', sectionId: 'sec-b' }
+        ]
+      },
+      lang: 'en',
+      now: () => CAL_NOW
+    })
+    await floorView(host)
+    const en = SHELL_STRINGS.en
+    const hit = hitOf(host, 'calendar-board')
+    expect(hit.getAttribute('aria-label')).toBe('Calendar board')
+    hit.click()
+    await flush()
+    const panel = host.querySelector('[data-testid="calendar-panel"]')!
+    expect(panel.getAttribute('aria-label')).toBe('Calendar')
+    expect(host.querySelector('[data-testid="calendar-close"]')?.getAttribute('aria-label')).toBe('Close')
+    expect(host.querySelector('[data-testid="calendar-prev-month"]')?.getAttribute('aria-label')).toBe('Previous month')
+    expect(host.querySelector('[data-testid="calendar-next-month"]')?.getAttribute('aria-label')).toBe('Next month')
+    const todayKey = localDateKey(CAL_NOW, CAL_ZONE)
+    const [year, month] = todayKey.split('-').map(Number) as [number, number]
+    expect(host.querySelector('[data-testid="calendar-month-label"]')?.textContent).toBe(en.calendarMonthLabel(year, month))
+    expect([...host.querySelectorAll('.pixel-calendar__weekday')].map((el) => el.textContent)).toEqual([...en.calendarWeekdays])
+    // 没有日程的日子：可读名称写明 no schedules；选中的今天没有日程 → 空态文案
+    for (const el of host.querySelectorAll<HTMLElement>('[data-testid="calendar-day"][data-has-schedules="false"]')) {
+      expect(el.getAttribute('aria-label'), el.dataset.date).toBe(en.calendarDayAria(en.calendarDateLabel(month, Number(el.dataset.date!.slice(8))), 0))
+    }
+    expect(host.querySelector('[data-testid="calendar-day-empty"]')?.textContent).toBe('No schedules on this day')
+    await clickDay(host, calDay('s-room'))
+    const rows = host.querySelectorAll<HTMLButtonElement>('[data-testid="calendar-schedule"]')
+    expect([...rows].map((row) => row.querySelector('.pixel-calendar__status')?.textContent)).toEqual(['Active', 'Active', 'Active'])
+    expect([...rows].map((row) => row.querySelector('.pixel-calendar__owner')?.textContent)).toEqual(['Bob (room: Support)', 'Unassigned', 'Support'])
+    expect(rows[0]?.querySelector('[data-testid="calendar-schedule-rule"]')?.textContent).toBe('Every day at 09:00')
+    expect(rows[0]?.querySelector('[data-testid="calendar-schedule-next"]')?.textContent).toMatch(/^Next: /)
+    expect(rows[0]?.getAttribute('aria-label')).toBe(
+      en.calendarScheduleAria('群里的 Bot 任务', localClock(Date.parse('2026-11-20T12:00:00.000Z'), CAL_ZONE), 'Bob (room: Support)', 'Active')
+    )
+    // 界面文案里没有中文：剔除数据里的日程标题与村民名后再查（文本与全部可读名称）
+    const dataNames = CAL_TASKS.map((task) => task.title as string)
+    const visibleTexts = [panel.textContent ?? '', ...[...panel.querySelectorAll('[aria-label]')].map((el) => el.getAttribute('aria-label') ?? '')]
+    for (let text of visibleTexts) {
+      for (const name of dataNames) text = text.split(name).join('')
+      expect(/[\u4e00-\u9fff]+/.exec(text)?.[0] ?? null, '日历里有未本地化中文').toBeNull()
+    }
   })
 })
 
@@ -4113,5 +4491,47 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
     expect(api.saveAvatarState).not.toHaveBeenCalled() // 化身不动
     expect(lastTownDraw().avatar?.cell).toEqual(beside)
+  })
+
+  it('小镇日历（pixel-town-calendar）：Bot 私聊仍画小镇全景时，化身在日历牌相邻格显示「查看日历」，Enter 打开日历面板、化身不动；进入真实房间不提示', async () => {
+    const openTeam = { ...team, sections: [team.sections[0]!], rooms: [team.rooms[0]!], bots: [team.bots[0]!, { ...team.bots[1]!, sectionId: null }] }
+    const { layout } = buildFor(openTeam)
+    const [board] = calendarBoardCells(layout)
+    const beside: Cell = { x: board!.x, y: board!.y + 1 } // 日历牌正下方一格：只挨着日历牌（x+3 那格同时挨着公告栏右半）
+    expect(isWalkable(layout, beside.x, beside.y)).toBe(true)
+    const call = vi.fn<(endpoint: string) => Promise<PixelCallResult>>(async () => ({ ok: true, value: { available: true, tasks: [] } }))
+    ;(api as unknown as { call?: unknown }).call = call
+    api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
+    const host = mountReal(openTeam)
+    await flush()
+    await wait(60)
+    // 经搜索打开开放区村民 Bob 的私聊：导航进入私聊，画面仍是小镇全景
+    ;(host.querySelector('[data-testid="open-search"]') as HTMLButtonElement).click()
+    await flush()
+    const input = host.querySelector('[data-testid="search-input"]') as HTMLInputElement
+    input.value = 'bob'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(host.querySelector('[data-testid="search-hit"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="overview"]')).toBeNull()
+    expect(lastTownDraw().avatar).toMatchObject({ cell: beside, roomId: null, moving: false })
+    expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('查看日历')
+    key('Enter')
+    await flush()
+    await wait(40)
+    expect(host.querySelector('[data-testid="calendar-panel"]')).not.toBeNull()
+    expect(call.mock.calls.map((args) => args[0]).filter((endpoint) => endpoint !== 'chat')).toEqual(['schedules']) // 进私聊读 chat 是只读调用
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    expect(lastTownDraw().avatar?.cell).toEqual(beside)
+    // 进入真实房间：化身在建筑内部取景里，不再登记广场上的日历牌
+    key('Escape')
+    await flush()
+    hitOf(host, 'room', 'room-1').click()
+    await flush()
+    await wait(350)
+    expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).not.toBe('查看日历')
   })
 })

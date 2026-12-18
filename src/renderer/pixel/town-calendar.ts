@@ -151,6 +151,12 @@ function localParts(ms: number, zone: string): LocalDateParts {
 
 const pad2 = (n: number): string => String(n).padStart(2, '0')
 
+/** 某时刻在给定时区的本地时刻 HH:mm（日列表用）。 */
+export function localClock(ms: number, zone: string): string {
+  const { hour, minute } = localParts(ms, zone)
+  return `${pad2(hour)}:${pad2(minute)}`
+}
+
 export interface CalendarDayCell {
   readonly day: number
   readonly dateKey: string

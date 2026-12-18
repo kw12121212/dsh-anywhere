@@ -127,9 +127,17 @@ describe('scene-hit-targets > 小镇全景的公告栏热区（pixel-town-bullet
       rect: { x: 4 * 16 * 3, y: 6 * 16 * 3, width: 32 * 3, height: 16 * 3 },
       action: { type: 'open-bulletin' }
     })
-    // 空间顺序按顶边 y 升序：两栋建筑在上一行，公告栏在广场顶行，排在建筑之后
-    expect(keysOf(targets)).toEqual(['room:room-a', 'room:room-b', 'bulletin-board:bulletin-board'])
-    expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b|bulletin-board:bulletin-board')
+    // 空间顺序按顶边 y 升序、再 x 升序：两栋建筑在上一行，广场顶行的公告栏（x=4）与日历牌（x=7）排在建筑之后
+    // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，同一空间顺序】
+    expect(keysOf(targets)).toEqual(['room:room-a', 'room:room-b', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
+    expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b|bulletin-board:bulletin-board|calendar-board:calendar-board')
+    // 日历牌（pixel-town-calendar）：广场顶行最右一格 (7,6) 的单格热区，动作 open-calendar
+    expect(targets.find((target) => target.kind === 'calendar-board')).toEqual({
+      kind: 'calendar-board',
+      id: 'calendar-board',
+      rect: { x: 7 * 16 * 3, y: 6 * 16 * 3, width: 16 * 3, height: 16 * 3 },
+      action: { type: 'open-calendar' }
+    })
   })
 
   it('随镜头换算与裁剪：跨出视口边界的裁到视口，完全在视口外的不生成；缩放按整数倍放大', () => {
@@ -150,6 +158,25 @@ describe('scene-hit-targets > 小镇全景的公告栏热区（pixel-town-bullet
     expect(computeHitTargets(base({ layout: narrow })).some((target) => target.kind === 'bulletin-board')).toBe(false)
     const privateChat = computeHitTargets(base({ level: 'room', roomId: null, layout: withPlaza }))
     expect(privateChat.find((target) => target.kind === 'bulletin-board')?.action).toEqual({ type: 'open-bulletin' })
+  })
+
+  it('日历牌热区（pixel-town-calendar）：广场顶行最右一格；缺 openArea、宽小于 3、真实房间不生成；Bot 私聊仍画全景时照常生成并随镜头裁剪', () => {
+    const ofKind = (targets: readonly HitTarget[], kind: string): HitTarget[] => targets.filter((target) => target.kind === kind)
+    // 广场 (3,6) 5×2：日历牌在 (7,6)，世界 x 112；镜头右移 100 后热区左缘 = (112 − 100) × 3 = 36，仍在 100 宽视口内
+    const clipped = computeHitTargets(base({ layout: withPlaza, camera: { x: 100, y: 0, scale: 3 }, view: view(100, 500) }))
+    expect(ofKind(clipped, 'calendar-board')).toEqual([{ kind: 'calendar-board', id: 'calendar-board', rect: { x: 36, y: 288, width: 48, height: 48 }, action: { type: 'open-calendar' } }])
+    const outside = computeHitTargets(base({ layout: withPlaza, camera: { x: 130, y: 0, scale: 3 }, view: view(100, 500) })) // 右缘 = (128 − 130) × 3 < 0
+    expect(ofKind(outside, 'calendar-board')).toEqual([])
+    expect(ofKind(computeHitTargets(base({ layout: withPlaza, camera: { x: 0, y: 0, scale: 6 }, view: view(1600, 1000) })), 'calendar-board')[0]?.rect).toEqual({ x: 672, y: 576, width: 96, height: 96 })
+    expect(ofKind(computeHitTargets(base({ level: 'room', roomId: 'room-a', camera: { x: 0, y: 0, scale: 1 }, layout: withPlaza })), 'calendar-board')).toEqual([])
+    expect(ofKind(computeHitTargets(base()), 'calendar-board')).toEqual([])
+    const twoWide = { ...layout, openArea: { x: 3, y: 6, width: 2, height: 2 } } as unknown as FloorLayout
+    expect(ofKind(computeHitTargets(base({ layout: twoWide })), 'calendar-board')).toEqual([]) // 宽 2：公告栏占满顶行两格
+    expect(ofKind(computeHitTargets(base({ layout: twoWide })), 'bulletin-board')).toHaveLength(1)
+    const threeWide = { ...layout, openArea: { x: 3, y: 6, width: 3, height: 2 } } as unknown as FloorLayout
+    expect(ofKind(computeHitTargets(base({ layout: threeWide })), 'calendar-board')[0]?.rect).toEqual({ x: 5 * 16 * 3, y: 288, width: 48, height: 48 })
+    const privateChat = computeHitTargets(base({ level: 'room', roomId: null, layout: withPlaza }))
+    expect(ofKind(privateChat, 'calendar-board')[0]?.action).toEqual({ type: 'open-calendar' })
   })
 })
 
