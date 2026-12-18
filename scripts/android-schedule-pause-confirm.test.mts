@@ -60,7 +60,9 @@ describe('定时任务暂停二次确认（android-schedule-pause-confirm）', (
     const elseBlock = braceBlock(rest, rest.indexOf('else')).inner
     expect(elseBlock, '恢复保持原路径直接发送 schedule-pause').toContain('"schedule-pause"')
     expect(elseBlock, '恢复仍调用 act 发请求').toContain('act(')
-    expect(elseBlock, '恢复调用 Requests.pause').toMatch(/Schedules\.Requests\.pause\(\s*t\s*,/)
+    expect(elseBlock, '恢复必须发 Requests.pause(t, t.status != "active") 即 active=true，不能误发暂停').toContain(
+      'Schedules.Requests.pause(t, t.status != "active")',
+    )
     expect(elseBlock, '恢复不得再弹确认').not.toContain('pausing = t')
 
     const pauseLetAt = body.indexOf('pausing?.let')
