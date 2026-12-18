@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: 1-dd8423
+  title: 由计数阈值派生的布尔表现要有恰 1 项的最小正例并用阈值变异自证
+category: testing
+status: active
+created_at: '2026-12-18T13:22:35.862Z'
+updated_at: '2026-12-18T13:22:35.862Z'
+context: pixel-town-bulletin-board 实现评审：小镇公告栏「有待处理项即贴纸张」由 needsYou.total > 0 派生，用例只覆盖 0 项与 3 项两种取样。
+observation: 把 PixelShell.tsx 的 needsYou.total > 0 改成 > 1，258 条相关单测与 e2e 全部通过（e2e 不核公告栏像素），「恰 1 项待处理」这一边界没有任何测试抓得住。
+takeaway: 凡由计数、长度等阈值比较派生的开关或画面表现（> 0、>= n），用例必须含让条件恰好成立的最小正例（恰 1 项、恰 n 个）与不成立的反例；实现时把阈值改一位（如 > 0 改 > 1）做变异自证，确认对应用例会红再还原。
+applies_when: 新写或修改任何由计数、长度、时间等阈值比较派生的布尔条件或画面表现，并为其配单测时
+occurrences:
+  - origin: pixel-town-bulletin-board
+    date: '2026-12-18'
+    evidence: 铁匠实现评审报告 /tmp/dnr-review-bulletin/impl/report.md 的 B1；返工用例「公告栏贴纸张边界：恰 1 项待处理时 drawTown 收到的 bulletinBoardPending 为 true；0 项为 false」在变异 > 0 改 > 1 时红（/tmp/dnr-bulletin/rework-mutA.log），还原后 121 条全绿

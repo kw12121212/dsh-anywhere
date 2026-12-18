@@ -47,3 +47,15 @@ rules:
         - staticSignature 的小人条目写入 floorId、status、facing 与画在哪格；e2e 发言用例在 emulateMedia reduce 后断言举手小人的帧签名由 50eda767 变为 32c7aa45
       bad:
         - 新增「同建筑发言让静止的小人转身」却只在 drawSprite 里按 facing 取帧、不改 staticSignature：减少动态效果下小人转身后画面不变，直到它下一次走动才显示新朝向
+  pixel-shell-second-entry-shares-pending-selector:
+    strength: SHOULD
+    statement: 像素办公室外壳为同一份待处理数据新增第二个入口（如小镇公告栏之于 HUD「需要你」）时，复用同一选择器（buildNeedsYou：同一来源、过滤、计数、排序与分节）与同一跳转处理函数，条目只补展示用字段（如头像位用的 botId），不另建查询或另立数据口径；并用同源用例断言两个入口的总数一致、条目（种类、跳转目标、村民）逐项一致、点条目到达同一处。
+    rationale: 方案预审发现两个入口各算一份会出现口径分叉（只读时一个入口禁用、另一个可点）；共用后作答以服务端推送为准也只需一处实现，后续同类入口不必重新定义数据口径。
+    enforcement:
+      method: test
+  pixel-shell-readonly-host-keeps-view-entries:
+    strength: SHOULD
+    statement: 只读宿主（团队数据 readOnly）下，像素外壳里只做查看与跳转的入口（HUD「需要你」条目、公告栏热区与纸条等）不因只读而禁用：照常可点并跳转到对应聊天，由既有审批停靠区的只读逻辑禁用作答卡内的写入口，新面板显示只读提示（「此 DSH 为只读」）；每个新增的查看入口配一条只读用例，断言入口未禁用、跳转成立、作答按钮禁用且全程无写端点调用。
+    rationale: 既有 MUST pixel-office-readonly-host 只禁写入口并写明「查看不受影响」；把只读做成禁用纸条会与该 MUST 和同源的「需要你」条目冲突（方案预审 B2），故固化口径供后续入口沿用。
+    enforcement:
+      method: test

@@ -605,6 +605,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-9b8f29.yaml
+    1-dd8423:
+      title: 由计数阈值派生的布尔表现要有恰 1 项的最小正例并用阈值变异自证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/1-dd8423.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
