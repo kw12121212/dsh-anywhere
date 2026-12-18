@@ -341,6 +341,7 @@ describe('checkDerivation', () => {
         prop: { from: 'capabilities', match: 'keyword-contains', rules: [{ keywords: ['code'], variant: 'keyboard' }], fallback: null },
         stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' },
         mainBot: { from: 'state.mainBotIds', match: 'id-equals', outfit: 'main', prop: 'book' },
+        avatar: { seedFrom: 'local.avatarSeed', outfit: 'main', prop: null },
       }),
     )
 
@@ -379,6 +380,25 @@ describe('checkDerivation', () => {
     const unknown = good()
     ;(unknown.mainBot as Record<string, unknown>).outfit = 'cape'
     expect(checkDerivation(unknown, variants, anims)).toEqual([expect.stringContaining('mainBot.outfit 必须是 variants.outfit 里的取值')])
+  })
+
+  // 玩家化身的固定专属造型（pixel-office-player-avatar）：字段随清单入库，校验有牙。
+  it('avatar 专属造型缺失、种子来源不是本机种子或服装未登记时报违例；仓库根清单登记 local.avatarSeed + main + null 且无违例', () => {
+    const missing = good()
+    delete missing.avatar
+    expect(checkDerivation(missing, variants, anims)).toEqual([expect.stringContaining('derivation.avatar 缺失')])
+    const foreignSeed = good()
+    ;(foreignSeed.avatar as Record<string, unknown>).seedFrom = 'state.mainBotIds'
+    expect(checkDerivation(foreignSeed, variants, anims)).toEqual([expect.stringContaining('avatar.seedFrom 必须是 local.avatarSeed')])
+    const unknownOutfit = good()
+    ;(unknownOutfit.avatar as Record<string, unknown>).outfit = 'cape'
+    expect(checkDerivation(unknownOutfit, variants, anims)).toEqual([expect.stringContaining('avatar.outfit 必须是 variants.outfit 里的取值')])
+    const unknownProp = good()
+    ;(unknownProp.avatar as Record<string, unknown>).prop = 'sword'
+    expect(checkDerivation(unknownProp, variants, anims)).toEqual([expect.stringContaining('avatar.prop 必须是 variants.prop 里的取值或 null')])
+    const defs = loadDefinitions(repoRoot)
+    expect(defs.character.derivation.avatar).toEqual({ seedFrom: 'local.avatarSeed', outfit: 'main', prop: null })
+    expect(checkDerivation(defs.character.derivation as unknown as Record<string, unknown>, variants, anims)).toEqual([])
   })
 
   it('角色规则指向未知变体时报违例', () => {

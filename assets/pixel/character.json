@@ -1622,6 +1622,11 @@
       "outfit": "main",
       "prop": "book"
     },
+    "avatar": {
+      "seedFrom": "local.avatarSeed",
+      "outfit": "main",
+      "prop": null
+    },
     "stateAnims": {
       "idle": "idle",
       "working": "work",

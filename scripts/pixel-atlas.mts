@@ -827,6 +827,22 @@ export function checkDerivation(derivation: Record<string, unknown>, variants: R
     }
   }
 
+  // 玩家化身的固定专属造型（pixel-office-player-avatar）：种子来源固定，服装与道具只取登记过的变体。
+  const avatar = derivation.avatar
+  if (!isRecord(avatar)) {
+    violations.push('derivation.avatar 缺失：玩家化身的专属造型必须随清单入库')
+  } else {
+    if (avatar.seedFrom !== 'local.avatarSeed') violations.push(`derivation.avatar.seedFrom 必须是 local.avatarSeed：${String(avatar.seedFrom)}`)
+    const outfit = avatar.outfit
+    if (typeof outfit !== 'string' || !(variants.outfit ?? []).includes(outfit)) {
+      violations.push(`derivation.avatar.outfit 必须是 variants.outfit 里的取值：${String(outfit)}`)
+    }
+    const prop = avatar.prop
+    if (prop !== null && (typeof prop !== 'string' || !(variants.prop ?? []).includes(prop))) {
+      violations.push(`derivation.avatar.prop 必须是 variants.prop 里的取值或 null：${String(prop)}`)
+    }
+  }
+
   for (const key of ['outfit', 'prop'] as const) {
     const rule = derivation[key]
     if (!isRecord(rule)) {

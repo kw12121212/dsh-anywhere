@@ -1,6 +1,6 @@
 {
   "schema": "dsh-pixel-atlas/v1",
-  "definitionVersion": "sha256:6fa43259a16a190b47b5b1783789a65cf09a7f2ae7149f112413ce6477573d30",
+  "definitionVersion": "sha256:c718568d35d43dc281778e77a384734d48afd9322956df62d5e2bbe5577c1f8d",
   "canvas": {
     "width": 128,
     "height": 174
@@ -2993,6 +2993,11 @@
         "match": "id-equals",
         "outfit": "main",
         "prop": "book"
+      },
+      "avatar": {
+        "seedFrom": "local.avatarSeed",
+        "outfit": "main",
+        "prop": null
       },
       "stateAnims": {
         "idle": "idle",

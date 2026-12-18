@@ -90,6 +90,16 @@ export function agentAppearance(atlas: Atlas, agentId: string): Appearance {
   return { ...hashed(atlas.derivation, agentId), outfit: atlas.derivation.outfit.fallback, prop: null }
 }
 
+/**
+ * 玩家化身的外观（pixel-office-player-avatar）：发型、肤色与体型以本机种子字符串为哈希输入派生，
+ * 服装与道具走帧清单登记的固定专属造型（main 服装、不持道具），不随团队数据变化。
+ */
+export function avatarAppearance(atlas: Atlas, seed: string): Appearance {
+  const derivation = atlas.derivation
+  supported(derivation.avatar.seedFrom, 'local.avatarSeed', 'character.derivation.avatar.seedFrom')
+  return { ...hashed(derivation, seed), outfit: derivation.avatar.outfit, prop: derivation.avatar.prop }
+}
+
 /** 小人服装主色对应的色阶名：bot.color 是色阶名，不在清单里（或缺失）时取 defaultMainColor。 */
 export function mainColorRampName(ramps: AtlasRamps, colorName: string | null): string {
   return colorName !== null && Object.hasOwn(ramps.mainColorRamps, colorName) ? colorName : ramps.defaultMainColor
