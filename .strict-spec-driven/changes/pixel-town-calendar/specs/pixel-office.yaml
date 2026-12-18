@@ -17,10 +17,6 @@ operations:
           - GIVEN: 小镇全景含日历牌；玩家分别点击日历热区、Tab 聚焦后按 Enter、或化身位于日历牌相邻格按 Enter；另有 Bot 私聊、真实房间与非相邻格对照
           - WHEN: 激活日历热区或化身相邻确认；平移/缩放镜头；进入 Bot 私聊与真实房间
           - THEN: 小镇全景存在一个 16×16 原生可聚焦按钮热区（kind 与 id 均为 calendar-board，动作 open-calendar），随镜头对齐、按既有裁剪与 y/x/key 空间顺序排入 Tab 顺序，aria-label 经 I18n；Bot 私聊仍画小镇全景时热区照常存在；点击/Enter 打开日历浮层；化身在日历牌上下左右相邻时显示经 I18n 的非聚焦提示并按 Enter 打开浮层；真实房间与非相邻格不提示、不生成日历热区；既有建筑/公告栏/小人/四类对象热区动作不变
-        town-calendar-panel-month-and-day:
-          - GIVEN: 团队含 botId 任务、roomId 任务、同时带 botId 与 roomId 的任务、active/paused/ended 任务与无效 scheduledAt 任务，服务端 schedules 应答可用；注入固定时刻与时区（含跨日/跨时区/跨年）
-          - WHEN: 打开日历浮层，观察默认月/选中今天、月标记、切月、选日、日列表与按村民过滤；在中文与 English 下核对可读名称
-          - THEN: 日历浮层 role=dialog、标题/关闭/切月/日期/筛选/状态/空态经 I18n；默认月与选中日为本地今天，切月选中目标月 1 日；月视图标出（过滤后）有启用或暂停日程的日子（含非颜色的可见标记与含日期与日程数的可读名称），ended/finished 与无效排期不列入且不计入标记；日视图按 scheduledAt 升序列出当天日程，显示本地 HH:mm、标题、所属村民或建筑（botId 优先于 roomId，带 roomId 的 Bot 任务注明群聊；未匹配归属显示未归属）、启用/暂停、timingText 规则文案与 nextText 下次运行文案；按村民过滤（全部 + 团队 bots/rooms）同时影响月标记与日列表；日期与日程按钮可 Tab/Enter 操作，当前选中日可辨（aria-pressed）
         town-calendar-schedules-read-and-degrade:
           - GIVEN: 打开日历浮层时 schedules 应答分别为 available:false、bot/not-found、其它失败、可用且含任务（含 prompt 哨兵字段）；并设只读宿主对照
           - WHEN: 打开日历浮层观察端点调用、降级提示、DOM 与日志
@@ -37,5 +33,9 @@ operations:
           - GIVEN: 既有全部场景夹具、场景规格与 Android core 测试、以及本变更完整回归
           - WHEN: 比较场景输出/规格/golden；完整回归（含 Android core 与守卫）并核对处置表/文档/roadmap
           - THEN: 布局、可走性、寻路/冲突/串门、SceneBot/Agent/ambient 与全部既有 expected 场景快照逐项不变（日历不进 Scene/encodeScene，不新增 scene-read-fields 或规则）；完整回归通过且 Android core 仍 950 条测试、恰两份既有旧失败，NATIVE_REFERENCES=0；docs §5.2.2/§7.4/修订 24 与处置表白名单行落地；Android 像素办公室日历缺口保持在里程碑 android-pixel-parity 的 android-pixel-avatar details ③，本变更不改 android/ 与 roadmap
+        town-calendar-panel-month-and-day:
+          - GIVEN: 团队含 botId 任务、roomId 任务、同时带 botId 与 roomId 的任务、active/paused/ended 任务与无效 scheduledAt 任务，服务端 schedules 应答可用；注入固定时刻与时区（含跨日/跨时区/跨年）
+          - WHEN: 打开日历浮层，观察默认月/选中今天、月标记、切月、选日、日列表与按村民过滤；在中文与 English 下核对可读名称
+          - THEN: 日历浮层 role=dialog、标题/关闭/切月/日期/筛选/状态/空态经 I18n；默认月与选中日为本地今天，切月选中目标月 1 日；月视图标出（过滤后）有启用或暂停日程的日子（含非颜色的可见标记与含日期与日程数的可读名称），ended/finished 与无效排期不列入且不计入标记；日视图按 scheduledAt 升序列出当天日程，显示本地 HH:mm、标题、所属村民或建筑（botId 优先于 roomId，带 roomId 的 Bot 任务注明群聊；未匹配归属显示未归属）、启用/暂停、timingText 规则文案与 nextText 下次运行文案；按村民过滤（全部 + 团队 bots/rooms）同时影响月标记与日列表；日期与日程按钮可 Tab/Enter 操作，当前选中日可辨（aria-pressed） ；同一份 schedules 应答（注入 now 与 zone）下，日历里可见的任务 id 集合正好等于设置面板 `schedule-row-*` 中 status 为 active/paused 且 scheduledAt 有效的那些行（ended/finished 与无效排期只在设置面板可见，写明为有意差异；设置面板 `active ?? !paused` 与真实 status 字段的既有差异不在本变更内修复，另记 L1），标题一致且每条落在其 scheduledAt 的本地日期。月视图只按 scheduledAt 的本地日期标记有启用/暂停日程的日子（不按重复规则展开，经 Chief 拍板选 A）。
   MODIFIED: {}
   REMOVED: {}

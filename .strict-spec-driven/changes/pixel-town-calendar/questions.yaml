@@ -3,12 +3,7 @@ schema_version: 1
 artifact_type: question_list
 schema_file: templates/strict-spec-driven/schemas/question-list.yaml
 change: pixel-town-calendar
-open:
-  - id: calendar-repeat-occurrence-model
-    question: 小镇日历的月视图对重复日程怎么标记：只标下次运行日，还是在当前显示月内把重复规则展开到每一天？
-    context: roadmap 同时要求日视图列出「当天会运行的日程」与「不另写一套时间规则」，对 daily/weekly/every 重复任务两者冲突：只按 scheduledAt（下次运行）会把每日任务一个月里只显示一次。A（架构师推荐，现方案）：只标 scheduledAt 本地日期；日视图显示规则文案（如「每天 09:00」）与下次运行文案，不新增展开规则。B：对 daily/weekly/every 在当前显示月内按规则展开，cron/rrule 仍只标下次运行日，需要新写展开规则（违反「不另写」）。请老板选 A 或 B 或给出别的口径；选定后写进 delta-spec/design/tasks 并更新 requirement-interpretation 的来源与答案。
-    status: open
-    kind: requirement
+open: []
 resolved:
   - id: requirement-problem
     question: 小镇日历要解决什么现状问题？
@@ -41,7 +36,14 @@ resolved:
   - id: requirement-interpretation
     question: 关键口径怎么理解？
     context: 日历牌位置与瓦片、热区与化身交互、月/日视图按下次运行 scheduledAt 所在本地日期（不新发明重复展开规则）、按村民过滤与归属、降级提示、点日程跳设置定时日程分区目标行聚焦、只读/双语/a11y、时钟与时区注入。
-    answer: 架构师设计口径（据 roadmap 拍板与现场）：①位置：广场开放区顶行最右一格（x=openArea.x+openArea.width-1，y=openArea.y；缺 openArea 或宽<3 无日历），单片 16×16 `town-calendar-board`，透明底、既有固定色槽，不引用 r–v/k–q；只在渲染层画，不改布局/可走性/寻路/ambient/golden，不画在 drawFloor；在广场家具/长椅/公告栏之后、环境生物与建筑/小人之前，参与昼夜预混合。②热区与化身：scene-hit-targets 新增 kind calendar-board、action open-calendar，小镇全景（room===undefined，含 Bot 私聊）生成 16×16 热区并按既有 y/x/key 空间序；建筑内部、缺 openArea 或宽<3 不生成；化身在日历牌上下左右相邻显示 I18n 提示并按 Enter 打开；不新增快捷键。③数据：打开浮层时调既有 `schedules {}`（入口不门控）；解析沿用像素页读视图（tasks 优先，其次 schedules/items/数组）；available:false 显示「需在 DSH 插件页开启 Automation tasks」，bot/not-found 显示「此远端不支持」，其它失败不崩溃；任务 prompt 不显示、不写日志；不新增写端点。④时间规则与视图：时间规则与中英文案沿用仓库既有 Schedules 规则（android/core Schedules.kt 复刻 ds-bot 0.3.10 client.js 的 timingText/nextText/everyText/clock/isOverdue/lateOnce；roadmap 提到的 scheduler.ts 是重绘调度、无日程规则，按「沿用既有计算与文案」意图理解为复用上述既有规则与文案，不新发明规则）；日历以任务 `scheduledAt`（下次运行 ISO）在本地 IANA 时区的日期为「有日程」的日子（不自行展开重复规则），只列入 status 为 active/paused 且 scheduledAt 有效的任务，ended/finished 不列入；月视图周一起始、可前后切月、标出（过滤后）有日程的日子并带可读名称；日视图按时间升序列出当天日程（本地 HH:mm、标题、所属村民或建筑（botId 优先于 roomId，带 roomId 的 Bot 任务注明群聊）、启用/暂停、timingText 与 nextText）；按村民过滤下拉含全部与团队 bots/rooms；注入 now 与 zone 可在单测断言跨日/跨时区/跨年。⑤跳转与设置：点日历日程关闭浮层并打开既有系统设置面板「集成与用量 → 定时日程」分区，携带目标 scheduleId；SettingsIntegrationsTab 目标 `schedule-row-<id>` 行有 data-target="true"、高亮并在 schedules 加载后滚动+聚焦（行 tabIndex=-1）；新建/暂停/删除仍只在设置定时日程面板；只读宿主下日历可查看与跳转、不调写端点（设置面写控件既有逻辑禁用）。⑥a11y/i18n 与文档：新增文案进 ShellStrings 双语，English 无未本地化中文（数据标题/名字不译）；原生按钮/下拉可键盘遍历，可读名称与可见焦点；docs §5.2.2/§7.4/修订 24、处置表新增行；Android 缺口已登记 android-pixel-avatar details ③，不改 Android/roadmap。
+    answer: 架构师设计口径（据 roadmap 拍板与现场）：①位置：广场开放区顶行最右一格（x=openArea.x+openArea.width-1，y=openArea.y；缺 openArea 或宽<3 无日历），单片 16×16 `town-calendar-board`，透明底、既有固定色槽，不引用 r–v/k–q；只在渲染层画，不改布局/可走性/寻路/ambient/golden，不画在 drawFloor；在广场家具/长椅/公告栏之后、环境生物与建筑/小人之前，参与昼夜预混合。②热区与化身：scene-hit-targets 新增 kind calendar-board、action open-calendar，小镇全景（room===undefined，含 Bot 私聊）生成 16×16 热区并按既有 y/x/key 空间序；建筑内部、缺 openArea 或宽<3 不生成；化身在日历牌上下左右相邻显示 I18n 提示并按 Enter 打开；不新增快捷键。③数据：打开浮层时调既有 `schedules {}`（入口不门控）；解析沿用像素页读视图（tasks 优先，其次 schedules/items/数组）；available:false 显示「需在 DSH 插件页开启 Automation tasks」，bot/not-found 显示「此远端不支持」，其它失败不崩溃；任务 prompt 不显示、不写日志；不新增写端点。④时间规则与视图：时间规则与中英文案沿用仓库既有 Schedules 规则（android/core Schedules.kt 复刻 ds-bot 0.3.10 client.js 的 timingText/nextText/everyText/clock/isOverdue/lateOnce；roadmap 提到的 scheduler.ts 是重绘调度、无日程规则，按「沿用既有计算与文案」意图理解为复用上述既有规则与文案，不新发明规则）；日历以任务 `scheduledAt`（下次运行 ISO）在本地 IANA 时区的日期为「有日程」的日子（不自行展开重复规则），只列入 status 为 active/paused 且 scheduledAt 有效的任务，ended/finished 不列入；月视图周一起始、可前后切月、标出（过滤后）有日程的日子并带可读名称；日视图按时间升序列出当天日程（本地 HH:mm、标题、所属村民或建筑（botId 优先于 roomId，带 roomId 的 Bot 任务注明群聊）、启用/暂停、timingText 与 nextText）；按村民过滤下拉含全部与团队 bots/rooms；注入 now 与 zone 可在单测断言跨日/跨时区/跨年。⑤跳转与设置：点日历日程关闭浮层并打开既有系统设置面板「集成与用量 → 定时日程」分区，携带目标 scheduleId；SettingsIntegrationsTab 目标 `schedule-row-<id>` 行有 data-target="true"、高亮并在 schedules 加载后滚动+聚焦（行 tabIndex=-1）；新建/暂停/删除仍只在设置定时日程面板；只读宿主下日历可查看与跳转、不调写端点（设置面写控件既有逻辑禁用）。⑥a11y/i18n 与文档：新增文案进 ShellStrings 双语，English 无未本地化中文（数据标题/名字不译）；原生按钮/下拉可键盘遍历，可读名称与可见焦点；docs §5.2.2/§7.4/修订 24、处置表新增行；Android 缺口已登记 android-pixel-avatar details ③，不改 Android/roadmap。 重复日程口径经 Chief 拍板选 A：只按任务 scheduledAt（下次运行）在本地时区的日期标「有日程」，日视图显示 timingText 与 nextText，不在月内按重复规则展开（不另写时间规则）；B 不采用。
     status: resolved
     kind: requirement
-    answered_by: roadmap
+    answered_by: human
+  - id: calendar-repeat-occurrence-model
+    question: 小镇日历的月视图对重复日程怎么标记：只标下次运行日，还是在当前显示月内把重复规则展开到每一天？
+    context: roadmap 同时要求日视图列出「当天会运行的日程」与「不另写一套时间规则」，对 daily/weekly/every 重复任务两者冲突：只按 scheduledAt（下次运行）会把每日任务一个月里只显示一次。A（架构师推荐，现方案）：只标 scheduledAt 本地日期；日视图显示规则文案（如「每天 09:00」）与下次运行文案，不新增展开规则。B：对 daily/weekly/every 在当前显示月内按规则展开，cron/rrule 仍只标下次运行日，需要新写展开规则（违反「不另写」）。请老板选 A 或 B 或给出别的口径；选定后写进 delta-spec/design/tasks 并更新 requirement-interpretation 的来源与答案。
+    answer: 选 A（经 Chief 拍板）：月视图只按任务 scheduledAt（下次运行）在本地时区的日期标「有日程」，日视图显示重复规则文案（timingText）与下次运行文案（nextText）；不对 daily/weekly/every 在当前显示月内展开重复规则（不新写时间规则）。B 不采用。
+    status: resolved
+    kind: requirement
+    answered_by: human
