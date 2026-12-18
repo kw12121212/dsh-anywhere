@@ -44,7 +44,7 @@ sections:
         4) 非阻塞：`restore()` 的异步 `getAvatarState().then(...)` 回调先判断组件是否已卸载（mounted 标志/清理）再更新 state/请求重绘，修复 `PixelShell.tsx:240` 读 `document` 的偶发未处理错误。
         完成后原样跑门（改后输出 `T_REVIEW_FIX_OK`）并重跑 t4 门（1233B/`62affe7c45b07a52`）与 t6 门（1263B/`5554cc9a54ec0409`）确认单测/e2e 通过；只暂存本变更路径提交并 apply。
         门命令：实跑证据（基点 e98ba9c）：本命令改前退出 1、零输出（缺新测试标题）；命令 1008 字节、sha16 ebdfcefca4c1887a、零分号、bash -n 0。改后输出 T_REVIEW_FIX_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-3 && mkdir -p /tmp/dnr-avatar && grep -qF '恢复建筑内取景' src/renderer/pixel/PixelShell.test.tsx && grep -qF '不合法回退并保存' src/renderer/pixel/PixelShell.test.tsx && grep -qF '放大后走多步' src/renderer/pixel/PixelShell.test.tsx && grep -qF '中途切走画面' src/renderer/pixel/PixelShell.test.tsx && npm ci > /tmp/dnr-avatar/rf-npm.log 2>&1 && npx vitest run src/renderer/pixel/avatar.test.ts src/renderer/pixel/draw-town.test.ts src/renderer/pixel/draw-floor.test.ts src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/settings-prefs.test.ts src/main/scene/draw-floor.render.test.ts > /tmp/dnr-avatar/rf-vitest.log 2>&1 && grep -qE 'Test Files +6 passed' /tmp/dnr-avatar/rf-vitest.log && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-avatar/rf-vitest.log && test "$(grep -cE 'Tests .*failed' /tmp/dnr-avatar/rf-vitest.log)" = 0 && npm run typecheck > /tmp/dnr-avatar/rf-tsc.log 2>&1 && echo T_REVIEW_FIX_OK
   Testing:
     avatar-e2e-and-adaptations:
