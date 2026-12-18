@@ -266,7 +266,9 @@ function staticSignature(scene: Scene): string {
   }
   return [
     ...scene.bots.map((b) => `${b.botId}:${at(b.floorId, b.status, b.moving, b.cell, b.targetCell)}`),
-    ...scene.agents.map((a) => `${a.agentId}:${at(a.floorId, a.status, a.moving, a.cell, null)}`)
+    ...scene.agents.map((a) => `${a.agentId}:${at(a.floorId, a.status, a.moving, a.cell, null)}`),
+    // 环境生物（pixel-office-ambient-actors）：静态态下只有生物换格时也要重绘；cell 为 null 的不画，不进签名
+    ...(scene.ambient ?? []).flatMap((creature) => (creature.cell === null ? [] : [`${creature.id}:${creature.cell.x},${creature.cell.y}`]))
   ].join('|')
 }
 

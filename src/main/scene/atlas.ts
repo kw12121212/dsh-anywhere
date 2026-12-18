@@ -130,12 +130,24 @@ export interface AtlasDerivation {
   readonly stateAnims: Readonly<Record<string, string>>
 }
 
+/** 环境生物母版（pixel-office-ambient-actors）：一个物种的帧尺寸、站立基点与两帧图像的 id。 */
+export interface AmbientSprite {
+  readonly id: string
+  readonly name: string
+  readonly width: number
+  readonly height: number
+  readonly anchor: Point
+  readonly frames: readonly string[]
+}
+
 export interface Atlas {
   readonly canvas: { readonly width: number; readonly height: number }
   readonly palette: readonly PaletteEntry[]
   readonly paletteByName: ReadonlyMap<string, PaletteEntry>
   readonly images: ReadonlyMap<string, AtlasImage>
   readonly tiles: readonly Tile[]
+  /** 环境生物帧表（frames.json 的 ambient），按物种 id 升序。 */
+  readonly ambient: readonly AmbientSprite[]
   readonly statusIcons: readonly StatusIcon[]
   readonly badges: readonly Badge[]
   /** 小人帧的尺寸与锚点。 */
@@ -418,6 +430,23 @@ export function parseAtlas(frames: unknown, atlasBin: Uint8Array): Atlas {
     state: text(item, 'state', `${label}.state`)
   }))
   const badges = parseList<Badge>(arrayField(root, 'badges', 'badges'), 'badges', (item, label) => colored(item, label, '角标'))
+  const ambient = parseList<AmbientSprite>(arrayField(root, 'ambient', 'ambient'), 'ambient', (item, label) => {
+    const rawFrames = item['frames']
+    if (!Array.isArray(rawFrames)) throw new AtlasError(`帧清单的环境生物 ${label} 缺少 frames 数组`)
+    const frames = rawFrames.map((frame, index) => {
+      if (typeof frame !== 'string') throw new AtlasError(`帧清单的环境生物 ${label} 第 ${index} 帧不是字符串`)
+      if (!images.has(frame)) throw new AtlasError(`帧清单的环境生物 ${label} 引用了没有登记的图像 ${frame}`)
+      return frame
+    })
+    return {
+      id: text(item, 'id', `${label}.id`),
+      name: text(item, 'name', `${label}.name`),
+      width: integer(item, 'width', `${label}.width`, 1),
+      height: integer(item, 'height', `${label}.height`, 1),
+      anchor: point(child(item, 'anchor', `${label}.anchor`), `${label}.anchor`),
+      frames
+    }
+  })
 
   const character = child(root, 'character', 'character')
   const frame = child(character, 'frame', 'character.frame')
@@ -487,6 +516,7 @@ export function parseAtlas(frames: unknown, atlasBin: Uint8Array): Atlas {
     paletteByName,
     images,
     tiles,
+    ambient,
     statusIcons,
     badges,
     characterFrame,

@@ -15,7 +15,8 @@
  * pixel-office-palette-fixed（灯光与季节只是氛围，不随主题、不调暗小人与状态图标）。
  */
 
-import { type Atlas, type AtlasImage, readImageIndices, tileImage, type CharacterFrame } from '../../main/scene/atlas'
+import { benchCells } from '../../main/scene/ambient'
+import { type AmbientSprite, type Atlas, type AtlasImage, readImageIndices, tileImage, type CharacterFrame } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
 import { type Cell, CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type FloorLayout, type RoomBox } from '../../main/scene/layout'
 import { type Scene, type SceneBot } from '../../main/scene/scene'
@@ -199,6 +200,41 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
     for (const tileId of item.tiles) paintTileAt(tileId, item.x, item.y, scenePalette)
   }
 
+  // 2b. 广场长椅（electron-office-ambient-actors）：长椅格与场景共用 ambient.ts 的 benchCells，画在地面层、建筑与村民之下，
+  //     与广场家具一样参与昼夜预混合。
+  for (const bench of benchCells(layout)) {
+    if (onScreen(bench.x, bench.y)) paintTileAt('town-bench', bench.x, bench.y, scenePalette)
+  }
+
+  // 2c. 环境生物（pixel-office-ambient-actors）：地面、广场家具与长椅之后，建筑与村民之前——画在建筑与村民之下，
+  //     不遮挡 Bot/Agent 与状态图标，也不进建筑包围盒。每条在当前格画 16x16 母版帧：站立基点与小人同一约定
+  //     （anchor 像素对齐格底边中点像素），帧正好铺满当前格、不伸进邻格；位置始终是当前格（不做格间插值）；
+  //     帧取静态帧（减少动态效果 / quiet）或 animPhase 两帧轮换；原调色板，不参与昼夜预混合（与小人口径一致）；
+  //     蝴蝶在秋冬不显示（daylight 缺省按春），其余物种常显；cell 为 null 的生物（被村民挤走且无处可让）不画。
+  for (const creature of scene.ambient) {
+    if (creature.cell === null || isIndoors(layout, creature.cell)) continue
+    if (creature.species === 'butterfly' && (daylight?.season === 'autumn' || daylight?.season === 'winter')) continue
+    const sprite = atlas.ambient.find((item) => item.id === creature.species)
+    if (sprite === undefined || sprite.frames.length === 0) continue
+    const image = atlas.images.get(sprite.frames[staticFrames ? 0 : Math.abs(Math.trunc(animPhase)) % sprite.frames.length]!)
+    if (image === undefined) continue
+    const origin = ambientOrigin(creature.cell, sprite, cell, view.scale, ox, oy)
+    if (origin.x >= view.width || origin.y >= view.height || origin.x + image.width * view.scale <= 0 || origin.y + image.height * view.scale <= 0) continue
+    blitRect(buffer, {
+      source: readImageIndices(atlas, image),
+      sourceWidth: image.width,
+      sourceHeight: image.height,
+      sourceX: 0,
+      sourceY: 0,
+      width: image.width,
+      height: image.height,
+      destX: origin.x,
+      destY: origin.y,
+      scale: view.scale,
+      palette: tilePalette
+    })
+  }
+
   // 3. 建筑外观与室外小人按画家序同层绘制：以下沿（建筑包围盒底边、小人脚底）的源像素 y 升序，同 y 按 x 升序——
   //    脚落在建筑里的小人不画（在屋顶之下）；街上的小人画在它上方那排建筑之前（3/4 俯视：靠下的在前面）。
   const roofOf = buildingIndexMap(layout, scene)
@@ -328,6 +364,17 @@ function spriteOrigin(cellX: number, cellY: number, cell: number, frameW: number
   return {
     x: ox + cellX * cell + ((cell - frameW) / 2 | 0),
     y: oy + (cellY + 1) * cell - frameH
+  }
+}
+
+/**
+ * 环境生物落点：与小人 spriteOrigin 同一约定——帧清单里的站立基点（anchor 像素）对齐格底边中点像素，
+ * 所以 16×16、anchor (8,15) 的母版帧正好铺满当前格（scale 1 时原点就是格左上角），不伸进邻格。
+ */
+export function ambientOrigin(cellAt: Cell, sprite: AmbientSprite, cellPx: number, scale: number, ox: number, oy: number): { x: number; y: number } {
+  return {
+    x: ox + cellAt.x * cellPx + (cellPx / 2 | 0) - sprite.anchor.x * scale,
+    y: oy + (cellAt.y + 1) * cellPx - (sprite.anchor.y + 1) * scale
   }
 }
 

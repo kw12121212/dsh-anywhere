@@ -755,6 +755,40 @@ describe('Shell > 动画时钟', () => {
     expect(walker?.moving).toBe(true)
   })
 
+  it('静态模式下只有环境生物换格也请求重绘一帧；cell 为 null 的生物不进画面签名、moving 变化不触发重绘（electron-office-ambient-actors）', async () => {
+    // 替身场景里只有一只巡游的狗：它让场景 tick 每拍推进（needsSceneTick），而静态态的画面签名只含生物的 id 与 cell
+    let dog: { cell: { x: number; y: number } | null; moving: boolean } = { cell: { x: 10, y: 2 }, moving: false }
+    const m = machine((tick) => {
+      const base = clockScene([], [], tick)
+      return { ...base, ambient: [{ id: 'ambient-block-0-dog', species: 'dog', cell: dog.cell, facing: 'down', moving: dog.moving }] } as unknown as Scene
+    })
+    mount({ team: { ...team, prefs: { motion: 'quiet' } } }) // 默认在小镇全景
+    await wait(450)
+    expect(m.calls.length).toBeGreaterThanOrEqual(2) // 有狗：场景 tick 在推进
+    vi.mocked(drawFloor).mockClear()
+    const before = m.calls.length
+    await wait(320) // 再过至少 2 拍：生物没换格
+    expect(m.calls.length).toBeGreaterThanOrEqual(before + 2) // 场景照常重建
+    expect(draws()).toHaveLength(0) // 画面签名没变：一帧都不画
+    dog = { cell: { x: 11, y: 2 }, moving: true } // 只有环境生物换了格
+    await wait(320)
+    const seen = draws()
+    expect(seen).toHaveLength(1) // 恰好请求重绘一帧
+    expect(seen[0]?.quiet).toBe(true)
+    expect(seen[0]?.scene.ambient.map((creature) => creature.cell)).toEqual([{ x: 11, y: 2 }])
+    expect(seen[0]?.scene.tick).toBeGreaterThan(before) // 画的是换格之后的那一拍
+    dog = { cell: { x: 11, y: 2 }, moving: false } // 只有 moving 变了、格没变：静态态画的就是当前格，签名不变
+    await wait(320)
+    expect(draws()).toHaveLength(1) // 不重绘
+    dog = { cell: null, moving: false } // 生物本拍不显示：签名变（少了这一条），补画一帧
+    await wait(320)
+    const hidden = draws()
+    expect(hidden).toHaveLength(2)
+    expect(hidden[1]?.scene.ambient.map((creature) => creature.cell)).toEqual([null])
+    await wait(320)
+    expect(draws()).toHaveLength(2) // 签名又稳定：不再重绘
+  })
+
   it('恒为首帧：系统减少动态效果的设置变化即时生效——变化后相位不再推进、重绘收到 reducedMotion', async () => {
     const mq = motionQuery(false)
     machine(() => clockScene([{ botId: 'w', status: 'working' }]))

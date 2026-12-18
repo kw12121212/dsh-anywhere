@@ -276,4 +276,25 @@ describe('hasVisibleTownAnimation > 小镇全景里是否有可见动画（pixel
     // 画布未挂载
     expect(hasVisibleTownAnimation(scene([bot({ moving: true })]), frameCountOf, undefined, false)).toBe(false)
   })
+
+  it('环境生物计入全景可见动画（pixel-office-ambient-actors）：cell 非 null 且画在全景里的生物算（两帧轮换要推进相位），cell 为 null 或不画的不算；没有 ambient 字段按没有生物', () => {
+    type Species = Scene['ambient'][number]['species']
+    const creature = (species: Species, cell: { x: number; y: number } | null = { x: 0, y: 0 }) => ({ id: `ambient-${species}`, species, cell, facing: 'down', moving: false })
+    const only = (ambient: ReturnType<typeof creature>[]): Scene => ({ ...scene([]), ambient })
+    // 画面里没有小人、只有静止的环境生物：也算有可见动画（猫摆尾、鸟拍翅同样是两帧轮换）
+    for (const species of ['cat', 'dog', 'bird', 'butterfly'] as const) {
+      expect(hasVisibleTownAnimation(only([creature(species)]), frameCountOf), species).toBe(true)
+      expect(hasVisibleTownAnimation(only([creature(species, null)]), frameCountOf), `${species} cell=null`).toBe(false) // 本拍不显示：不计入
+    }
+    // drawn 判定：画在全景里的才算（在建筑里的不计）
+    const onStreet = (who: { readonly cell: { readonly x: number; readonly y: number } | null }): boolean => who.cell !== null && who.cell.x >= 9
+    expect(hasVisibleTownAnimation(only([creature('dog', { x: 2, y: 1 })]), frameCountOf, onStreet)).toBe(false)
+    expect(hasVisibleTownAnimation(only([creature('dog', { x: 9, y: 1 })]), frameCountOf, onStreet)).toBe(true)
+    // 画布未挂载
+    expect(hasVisibleTownAnimation(only([creature('dog')]), frameCountOf, undefined, false)).toBe(false)
+    // 没有环境生物也没有小人：没有可见动画
+    expect(hasVisibleTownAnimation(scene([]), frameCountOf)).toBe(false)
+    // 单测替身按最小字段手拼、可能没有 ambient：按没有环境生物处理，不抛错
+    expect(hasVisibleTownAnimation({ ...scene([]), ambient: undefined } as unknown as Scene, frameCountOf)).toBe(false)
+  })
 })

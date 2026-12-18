@@ -6,9 +6,12 @@ import { describe, expect, it } from 'vitest'
 import { type Atlas, parseAtlas, readImageIndices, tileImage } from '../../main/scene/atlas'
 import { CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type Cell, type FloorLayout, type RoomBox } from '../../main/scene/layout'
 import { buildScene, type Scene } from '../../main/scene/scene'
+// 环境生物（electron-office-ambient-actors）：渲染层与场景逻辑共用同一组长椅 / 锚点纯函数，测试可跨层 import 做一致性核对
+import { benchCells, type SceneAmbient } from '../../main/scene/ambient'
 import { type SceneSpec, parseSceneSpec } from '../../main/scene/spec'
 import type { PixelBuffer, Rgba } from './blit'
 import { placeOpenAreaFurniture, placeRoomFurniture, TILE_PX } from './draw-floor'
+import { drawFloor } from './draw-floor'
 import { drawTown } from './draw-town'
 import { buildingIndexMap, townAlertCell, workingRoomIds } from './town'
 import {
@@ -182,11 +185,27 @@ function relocate(scene: Scene, where: Record<string, { cell: Cell | null; floor
   }) }
 }
 
+// —— 环境生物（electron-office-ambient-actors）的测试助手 ——
+/** 同一场景去掉画面内的环境生物（其余字段逐项不变）：用来核对被生物占格的地面 / 树 / 建筑规则。 */
+const withoutCreatures = (scene: Scene): Scene => ({ ...scene, ambient: scene.ambient.map((creature) => ({ ...creature, cell: null })) })
+/** 蝴蝶只在春 / 夏显示（daylight 缺省按春），其余物种常显。 */
+const shownInSeason = (species: string, season: Season): boolean => species !== 'butterfly' || season === 'spring' || season === 'summer'
+/** 该格上当季显示的环境生物（没有则 null）：生物画在地面与季节装饰之上，占了所在格。 */
+const creatureShownAt = (scene: Scene, gx: number, gy: number, season: Season = 'spring'): SceneAmbient | null =>
+  scene.ambient.find((creature) => creature.cell !== null && creature.cell.x === gx && creature.cell.y === gy && shownInSeason(creature.species, season)) ?? null
+/** 把某些环境生物挪到指定格（cell 传 null 表示本拍不显示），其余不动。 */
+function relocateCreatures(scene: Scene, where: Record<string, Cell | null>): Scene {
+  return { ...scene, ambient: scene.ambient.map((creature) => (creature.id in where ? { ...creature, cell: where[creature.id] ?? null } : creature)) }
+}
+
 describe('draw-town > 地面与广场', () => {
   it('道路画 town-path、广场开放区画 town-plaza、其余格草地并按 (x*7+y*13) 哈希取杂草变体；第 −1 行留给「!」，是底色', () => {
     const scene = makeScene(TWO_BLOCKS)
     const layout = layoutOf(scene)
     const buffer = render(scene)
+    // 【适配理由：electron-office-ambient-actors 起广场与街道上画着环境生物，画在地面之上、占了所在格；
+    //   被生物占据的格改用去掉生物的同一画面核对地面瓦片，地面规则与下面的断言原样保留】
+    const bare = render(withoutCreatures(scene))
     const boxes = layout.rooms
     let roads = 0
     let plaza = 0
@@ -197,12 +216,35 @@ describe('draw-town > 地面与广场', () => {
         if (boxes.some((r) => gx >= r.x && gx < r.x + r.width && gy >= r.y && gy < r.y + r.height)) continue
         const kind = cellKind(layout, gx, gy)
         if (kind === CELL_CORRIDOR) {
+          if (creatureShownAt(scene, gx, gy) !== null) {
+            tileAt(bare, 'town-path', gx, gy)
+            roads++
+            continue
+          }
           tileAt(buffer, 'town-path', gx, gy)
           roads++
         } else if (kind === CELL_OPEN_FLOOR) {
+          // 【适配理由：广场底行两处现在画着 town-bench（画在 town-plaza 之上），这两格改核对长椅瓦片】
+          if (benchCells(layout).some((bench) => bench.x === gx && bench.y === gy)) {
+            tileAt(buffer, 'town-bench', gx, gy)
+            plaza++
+            continue
+          }
+          if (creatureShownAt(scene, gx, gy) !== null) {
+            tileAt(bare, 'town-plaza', gx, gy)
+            plaza++
+            continue
+          }
           tileAt(buffer, 'town-plaza', gx, gy)
           plaza++
         } else {
+          if (creatureShownAt(scene, gx, gy) !== null) {
+            const bareHash = (gx * 7 + gy * 13) % 7
+            tileAt(bare, bareHash === 0 ? 'town-grass-weeds-a' : bareHash === 1 ? 'town-grass-weeds-b' : 'town-grass', gx, gy)
+            grass++
+            if (kind === 0) voidGrass++
+            continue
+          }
           // 与实现无关的独立重算：哈希 0 → 杂草 a，1 → 杂草 b，其余纯草地
           const hash = (gx * 7 + gy * 13) % 7
           tileAt(buffer, hash === 0 ? 'town-grass-weeds-a' : hash === 1 ? 'town-grass-weeds-b' : 'town-grass', gx, gy)
@@ -438,7 +480,10 @@ describe('draw-town > 高亮与放大', () => {
     const scene = makeScene(TWO_BLOCKS)
     const layout = layoutOf(scene)
     const room = byId(scene, 'room-a1')
-    const zoomed = render(scene, {}, 2)
+    // 【适配理由：electron-office-ambient-actors 起主路最左格 (road.xFrom, road.y) 是街区狗的锚点，环境生物画在道路之上；
+    //   本条核对的是瓦片逐像素放大，改用去掉环境生物的同一场景渲染，放大规则与下面的断言原样保留
+    //   （生物在 2 倍放大下的绘制另由「环境生物」用例覆盖）】
+    const zoomed = render(withoutCreatures(scene), {}, 2)
     tileAt(zoomed, 'town-roof', room.x, room.y, 2)
     tileAt(zoomed, 'town-door', room.door.x, room.y + room.height - 1, 2)
     tileAt(zoomed, 'town-window-dark', room.door.x, room.y + room.height - 2, 2)
@@ -595,7 +640,16 @@ describe('draw-town > 昼夜与四季', () => {
     expect(LIT_TREES.map((at) => `${at.x},${at.y}`)).toEqual(['13,10'])
     for (const season of SEASON_LIST) {
       const buffer = renderAt(DAY_SCENE, 'day', season)
-      for (const at of trees) tileAt(buffer, `town-tree-b-${season}`, at.x, at.y)
+      // 【适配理由：electron-office-ambient-actors 起树格上停着环境生物（鸟四季常显、蝴蝶春夏显示），画在树之上；
+      //   被当季显示的生物占据的树格改用去掉生物的同一画面核对树瓦片，其余树格与断言原样保留】
+      const bare = renderAt(withoutCreatures(DAY_SCENE), 'day', season)
+      for (const at of trees) {
+        if (creatureShownAt(DAY_SCENE, at.x, at.y, season) !== null) {
+          tileAt(bare, `town-tree-b-${season}`, at.x, at.y)
+          continue
+        }
+        tileAt(buffer, `town-tree-b-${season}`, at.x, at.y)
+      }
     }
   })
 
@@ -683,7 +737,16 @@ describe('draw-town > 昼夜与四季', () => {
         }
         // 光晕环外的树只做预混合；(13,10) 在路灯 (13,9) 的环里，预混合之后还会被光晕染暖，单独核对
         expect(DARK_TREES.length).toBeGreaterThan(0)
-        for (const at of DARK_TREES) expect(mixedMismatches(buffer, `town-tree-b-${season}`, at.x, at.y, tint, alpha)).toBe(0)
+        // 【适配理由：electron-office-ambient-actors 起光晕环外的树格上停着环境生物（鸟四季常显、蝴蝶春夏显示），画在树之上；
+        //   被当季显示的生物占据的树格改用去掉生物的同一画面核对「只做预混合」，其余树格与断言原样保留】
+        const bareMixed = renderAt(withoutCreatures(DAY_SCENE), phase, season)
+        for (const at of DARK_TREES) {
+          if (creatureShownAt(DAY_SCENE, at.x, at.y, season) !== null) {
+            expect(mixedMismatches(bareMixed, `town-tree-b-${season}`, at.x, at.y, tint, alpha), `${phase} ${season} 光晕环外的树 @${at.x},${at.y}`).toBe(0)
+            continue
+          }
+          expect(mixedMismatches(buffer, `town-tree-b-${season}`, at.x, at.y, tint, alpha)).toBe(0)
+        }
         const litTree = LIT_TREES[0] as Cell
         const treeTile = tileImage(atlas, `town-tree-b-${season}`)
         if (treeTile === null) throw new Error(`图集没有瓦片 town-tree-b-${season}`)
@@ -798,5 +861,268 @@ describe('draw-town > 昼夜与四季', () => {
     }
     expect(mask).toBeGreaterThan(80)
     expect(kept).toBe(mask)
+  })
+})
+
+// —— 环境生物（electron-office-ambient-actors）——————————————————————————————————————————————
+// 长椅与环境生物画在小镇全景：长椅在广场底行两处，生物各在自己当前的格上画 16×16 母版帧。
+// 渲染层与场景逻辑共用 ambient.ts 的同一组长椅 / 锚点纯函数；这里逐像素核对位置、帧、季节、静态帧与昼夜口径。
+
+/** 某幅母版帧在该格上与原调色板不相符的像素数（只比对不透明像素）。 */
+function imageMismatches(buffer: PixelBuffer, imageId: string, gx: number, gy: number, scale = 1): number {
+  const image = atlas.images.get(imageId)
+  if (image === undefined) throw new Error(`图集没有图像 ${imageId}`)
+  const indices = readImageIndices(atlas, image)
+  const cell = TILE_PX * scale
+  let count = 0
+  for (let ty = 0; ty < image.height; ty++) {
+    for (let tx = 0; tx < image.width; tx++) {
+      const want = palette[indices[ty * image.width + tx] as number] as Rgba
+      if (want.a === 0) continue
+      for (let dy = 0; dy < scale; dy++) {
+        for (let dx = 0; dx < scale; dx++) {
+          if (!same(pixelAt(buffer, PAD + gx * cell + tx * scale + dx, PAD + gy * cell + ty * scale + dy), want)) count++
+        }
+      }
+    }
+  }
+  return count
+}
+const spriteOf = (species: string) => {
+  const sprite = atlas.ambient.find((item) => item.id === species)
+  if (sprite === undefined) throw new Error(`帧表没有物种 ${species}`)
+  return sprite
+}
+const frameOf = (species: string, index: number): string => {
+  const frame = spriteOf(species).frames[index]
+  if (frame === undefined) throw new Error(`物种 ${species} 没有第 ${index} 帧`)
+  return frame
+}
+const creatureOf = (scene: Scene, id: string): SceneAmbient & { cell: Cell } => {
+  const creature = scene.ambient.find((item) => item.id === id)
+  if (creature === undefined || creature.cell === null) throw new Error(`场景里没有显示中的环境生物 ${id}`)
+  return { ...creature, cell: creature.cell }
+}
+const cellRect = (cell: Cell, scale = 1): Rect => ({ x: PAD + cell.x * TILE_PX * scale, y: PAD + cell.y * TILE_PX * scale, width: TILE_PX * scale, height: TILE_PX * scale })
+const pixelKeyOf = (imageId: string): string => {
+  const image = atlas.images.get(imageId)
+  if (image === undefined) throw new Error(`图集没有图像 ${imageId}`)
+  return readImageIndices(atlas, image).join(',')
+}
+/** 三个街区、每街区两栋双人房：街区循环出狗 / 蝴蝶 / 狗，再加上广场的猫与鸟。 */
+const THREE_BLOCKS: Team = {
+  sections: [{ id: 'sec-a', name: '研发' }, { id: 'sec-b', name: '运营' }, { id: 'sec-c', name: '设计' }],
+  rooms: [
+    { id: 'room-a1', sectionId: 'sec-a', members: ['bot-a1a', 'bot-a1b'] },
+    { id: 'room-a2', sectionId: 'sec-a', members: ['bot-a2a', 'bot-a2b'] },
+    { id: 'room-b1', sectionId: 'sec-b', members: ['bot-b1a', 'bot-b1b'] },
+    { id: 'room-b2', sectionId: 'sec-b', members: ['bot-b2a', 'bot-b2b'] },
+    { id: 'room-c1', sectionId: 'sec-c', members: ['bot-c1a', 'bot-c1b'] },
+    { id: 'room-c2', sectionId: 'sec-c', members: ['bot-c2a', 'bot-c2b'] }
+  ]
+}
+
+describe('draw-town > 环境生物（electron-office-ambient-actors）', () => {
+  it('长椅画在广场底行两处（都是广场开放区格上的 town-bench）；四类环境生物各在自己当前的格上，逐像素等于母版首帧的原色', () => {
+    const scene = makeScene(TWO_BLOCKS)
+    const layout = layoutOf(scene)
+    const buffer = render(scene)
+    const benches = benchCells(layout)
+    expect(benches.length).toBeGreaterThan(0)
+    for (const bench of benches) {
+      expect(cellKind(layout, bench.x, bench.y), `长椅 @${bench.x},${bench.y}`).toBe(CELL_OPEN_FLOOR)
+      tileAt(buffer, 'town-bench', bench.x, bench.y)
+    }
+    expect([...new Set(scene.ambient.map((creature) => creature.species))].sort()).toEqual(['bird', 'butterfly', 'cat', 'dog'])
+    for (const creature of scene.ambient) {
+      if (creature.cell === null) throw new Error(`${creature.id} 不在画面上`)
+      const sprite = spriteOf(creature.species)
+      expect([sprite.width, sprite.height], creature.species).toEqual([16, 16])
+      expect(sprite.frames, creature.species).toHaveLength(2)
+      expect(imageMismatches(buffer, frameOf(creature.species, 0), creature.cell.x, creature.cell.y), creature.id).toBe(0)
+    }
+  })
+
+  it('生物只改变自己所在的格：有生物与没有生物的两幅画面，差异恰是各生物的当前格（帧铺满当前格、不伸进邻格）；2 倍放大同理', () => {
+    const scene = makeScene(THREE_BLOCKS)
+    const layout = layoutOf(scene)
+    const shown = scene.ambient.filter((creature) => creature.cell !== null)
+    expect(shown.length).toBeGreaterThanOrEqual(5)
+    expect(new Set(shown.map((creature) => `${creature.cell?.x},${creature.cell?.y}`)).size).toBe(shown.length) // 各占一格
+    const bare = render(withoutCreatures(scene))
+    expect(diffCells(render(scene), bare).sort()).toEqual(shown.map((creature) => `${creature.cell?.x},${creature.cell?.y}`).sort())
+    const zoomed = render(scene, {}, 2)
+    const zoomedBare = render(withoutCreatures(scene), {}, 2)
+    const whole = diffCount(zoomed, zoomedBare)
+    expect(whole).toBeGreaterThan(0)
+    let inside = 0
+    for (const creature of shown) {
+      if (creature.cell === null) continue
+      inside += diffCount(zoomed, zoomedBare, cellRect(creature.cell, 2))
+      expect(imageMismatches(zoomed, frameOf(creature.species, 0), creature.cell.x, creature.cell.y, 2), `${creature.id} ×2`).toBe(0)
+    }
+    expect(inside).toBe(whole) // 差异全部落在各生物所在格的 32×32 物理像素里
+    expect(layout.rooms.length).toBe(6)
+  })
+
+  it('两帧轮换：animPhase 奇偶各取一帧母版（两帧像素确实不同）', () => {
+    const scene = makeScene(TWO_BLOCKS)
+    const first = render(scene, { animPhase: 0 })
+    const second = render(scene, { animPhase: 1 })
+    for (const creature of scene.ambient) {
+      if (creature.cell === null) throw new Error(`${creature.id} 不在画面上`)
+      const frame0 = frameOf(creature.species, 0)
+      const frame1 = frameOf(creature.species, 1)
+      expect(pixelKeyOf(frame0), creature.species).not.toBe(pixelKeyOf(frame1)) // 两帧母版不同，轮换才看得出来
+      expect(imageMismatches(first, frame0, creature.cell.x, creature.cell.y), creature.id).toBe(0)
+      expect(imageMismatches(second, frame1, creature.cell.x, creature.cell.y), creature.id).toBe(0)
+      expect(imageMismatches(second, frame0, creature.cell.x, creature.cell.y), creature.id).toBeGreaterThan(0)
+      expect(imageMismatches(first, frame1, creature.cell.x, creature.cell.y), creature.id).toBeGreaterThan(0)
+    }
+  })
+
+  it('蝴蝶只在春 / 夏显示：秋 / 冬不画（那一格等于没有生物的画面），不传 daylight 按春；其余物种四季常显', () => {
+    const scene = makeScene(TWO_BLOCKS)
+    const butterfly = scene.ambient.find((creature) => creature.species === 'butterfly')
+    if (butterfly === undefined || butterfly.cell === null) throw new Error('场景里没有显示中的蝴蝶')
+    for (const season of SEASON_LIST) {
+      const buffer = renderAt(scene, 'day', season)
+      const bare = renderAt(withoutCreatures(scene), 'day', season)
+      for (const creature of scene.ambient) {
+        if (creature.cell === null) throw new Error(`${creature.id} 不在画面上`)
+        const label = `${creature.species} ${season} @${creature.cell.x},${creature.cell.y}`
+        if (shownInSeason(creature.species, season)) {
+          expect(imageMismatches(buffer, frameOf(creature.species, 0), creature.cell.x, creature.cell.y), label).toBe(0)
+        } else {
+          expect(diffCount(buffer, bare, cellRect(creature.cell)), label).toBe(0)
+        }
+      }
+    }
+    // 对照：同一格在夏天确有差异——秋 / 冬为零是因为蝴蝶没画，不是像素碰巧相同
+    const butterflyRect = cellRect(butterfly.cell)
+    expect(diffCount(renderAt(scene, 'day', 'summer'), renderAt(withoutCreatures(scene), 'day', 'summer'), butterflyRect)).toBeGreaterThan(0)
+    // 不传 daylight 按春：蝴蝶照常显示
+    expect(imageMismatches(render(scene), frameOf('butterfly', 0), butterfly.cell.x, butterfly.cell.y)).toBe(0)
+  })
+
+  it('减少动态效果 / quiet：恒取首帧（animPhase=1 也画第 0 帧）；位置始终是当前格，不做格间插值', () => {
+    const scene = makeScene(TWO_BLOCKS)
+    const dog = creatureOf(scene, 'ambient-block-0-dog')
+    const frame0 = frameOf('dog', 0)
+    const frame1 = frameOf('dog', 1)
+    expect(imageMismatches(render(scene, { animPhase: 1 }), frame1, dog.cell.x, dog.cell.y)).toBe(0)
+    for (const still of [{ reducedMotion: true }, { quiet: true }]) {
+      const buffer = render(scene, { animPhase: 1, ...still })
+      const label = JSON.stringify(still)
+      expect(imageMismatches(buffer, frame0, dog.cell.x, dog.cell.y), label).toBe(0)
+      expect(imageMismatches(buffer, frame1, dog.cell.x, dog.cell.y), label).toBeGreaterThan(0)
+    }
+    // 上一拍场景里狗在别的格、本拍进度只走了一半：画面仍按当前格画，旧格没有残影
+    const ahead: Cell = { x: dog.cell.x + 1, y: dog.cell.y }
+    const moved = relocateCreatures(scene, { [dog.id]: ahead })
+    const half = drawTown({ scene: moved, atlas, view: view(layoutOf(scene)), background: BACKGROUND, prevScene: scene, stepProgress: 0.5 })
+    expect(imageMismatches(half, frame0, ahead.x, ahead.y)).toBe(0)
+    expect(diffCount(half, render(moved), cellRect(dog.cell))).toBe(0)
+  })
+
+  it('长椅与生物位置跟场景纯函数同一来源：不同布局里长椅格都画 town-bench、其余广场格仍是 town-plaza，每只生物都画在 scene.ambient 给的格上', () => {
+    for (const team of [TWO_BLOCKS, THREE_BLOCKS, { ...TWO_BLOCKS, open: ['bot-o1', 'bot-o2'] }]) {
+      const scene = makeScene(team)
+      const layout = layoutOf(scene)
+      const buffer = render(scene)
+      const label = `${team.sections.length} 街区`
+      const benchKeys = new Set(benchCells(layout).map((at) => `${at.x},${at.y}`))
+      // 广场开放工位家具（工位桌、显示器）同样画在 town-plaza 之上，由既有用例核对，这里跳过
+      const furnitureKeys = new Set(placeOpenAreaFurniture(layout).map((item) => `${item.x},${item.y}`))
+      // 广场开放工位 Bot 的小人帧（比一格高）同样盖住脚下的广场格，也跳过
+      const overlaps = (a: Rect, b: Rect): boolean => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+      const underSprite = (gx: number, gy: number): boolean => scene.bots.some((bot) => bot.cell !== null && overlaps(cellRect({ x: gx, y: gy }), spriteZone(bot.cell)))
+      expect(benchKeys.size, label).toBeGreaterThan(0)
+      let plaza = 0
+      for (let gy = 0; gy < layout.height; gy++) {
+        for (let gx = 0; gx < layout.width; gx++) {
+          if (cellKind(layout, gx, gy) !== CELL_OPEN_FLOOR) continue
+          if (benchKeys.has(`${gx},${gy}`)) {
+            tileAt(buffer, 'town-bench', gx, gy)
+          } else if (creatureShownAt(scene, gx, gy) === null && !furnitureKeys.has(`${gx},${gy}`) && !underSprite(gx, gy)) {
+            tileAt(buffer, 'town-plaza', gx, gy)
+            plaza++
+          }
+        }
+      }
+      expect(plaza, label).toBeGreaterThan(0)
+      for (const creature of scene.ambient) {
+        if (creature.cell === null) continue
+        expect(imageMismatches(buffer, frameOf(creature.species, 0), creature.cell.x, creature.cell.y), `${creature.id}（${label}）`).toBe(0)
+      }
+    }
+  })
+
+  it('规格 ambient-anchors 的落点：猫的初始格在第一张长椅右一格，鸟停在树格锚点上；渲染不自己算位置——把猫挪到广场另一格，帧跟着走、原格回到广场瓦片', () => {
+    const scene = makeScene(TWO_BLOCKS)
+    const layout = layoutOf(scene)
+    const buffer = render(scene)
+    const bench0 = benchCells(layout)[0] as Cell
+    const cat = creatureOf(scene, 'ambient-plaza-cat')
+    const bird = creatureOf(scene, 'ambient-plaza-bird')
+    expect(cat.cell).toEqual({ x: bench0.x + 1, y: bench0.y })
+    expect(townTreeCells(layout).some((at) => at.x === bird.cell.x && at.y === bird.cell.y)).toBe(true)
+    tileAt(buffer, 'town-bench', bench0.x, bench0.y)
+    expect(imageMismatches(buffer, frameOf('cat', 0), cat.cell.x, cat.cell.y)).toBe(0)
+    // 渲染只认 scene.ambient 的 cell
+    const spot = openGroundCells().find(
+      (at) => cellKind(layout, at.x, at.y) === CELL_OPEN_FLOOR && creatureShownAt(scene, at.x, at.y) === null && !benchCells(layout).some((bench) => bench.x === at.x && bench.y === at.y)
+    )
+    if (spot === undefined) throw new Error('广场上找不到空格')
+    expect(spot).not.toEqual(cat.cell)
+    const moved = render(relocateCreatures(scene, { [cat.id]: spot }))
+    expect(imageMismatches(moved, frameOf('cat', 0), spot.x, spot.y)).toBe(0)
+    tileAt(moved, 'town-plaza', cat.cell.x, cat.cell.y)
+  })
+
+  it('cell 为 null 的生物不画；cell 落在建筑包围盒里的生物也不画（在屋顶之下）：画面与它不在场时逐字节相同', () => {
+    const scene = makeScene(TWO_BLOCKS)
+    const cat = creatureOf(scene, 'ambient-plaza-cat')
+    const gone = relocateCreatures(scene, Object.fromEntries(scene.ambient.map((creature) => [creature.id, null])))
+    expect(gone.ambient.every((creature) => creature.cell === null)).toBe(true)
+    expect(bytesEqual(render(gone), render(withoutCreatures(scene)))).toBe(true)
+    const room = byId(scene, 'room-a1')
+    const indoors = relocateCreatures(scene, { [cat.id]: { x: room.x + 1, y: room.y + 1 } })
+    expect(bytesEqual(render(indoors), render(relocateCreatures(scene, { [cat.id]: null })))).toBe(true)
+  })
+
+  it('傍晚 / 夜晚：环境生物逐像素保持原色（不被叠加层压暗，与小人口径一致）；长椅与广场家具一样参与预混合', () => {
+    const scene = makeScene(TWO_BLOCKS)
+    const layout = layoutOf(scene)
+    const benches = benchCells(layout)
+    // 用例前提：长椅不在路灯光晕环里（环内的格还会被光晕染暖，不是单纯的预混合）
+    expect(benches.some((bench) => LAMP_RING.has(`${bench.x},${bench.y}`))).toBe(false)
+    for (const [phase, alpha] of [['dusk', 0.28], ['night', 0.52]] as const) {
+      const tint = hexToRgba(phase === 'dusk' ? DAYLIGHT_COLORS.dusk : DAYLIGHT_COLORS.night)
+      const dark = renderAt(scene, phase, 'summer')
+      for (const creature of scene.ambient) {
+        if (creature.cell === null) continue
+        expect(imageMismatches(dark, frameOf(creature.species, 0), creature.cell.x, creature.cell.y), `${phase} ${creature.id}`).toBe(0)
+      }
+      for (const bench of benches) {
+        const label = `${phase} 长椅 @${bench.x},${bench.y}`
+        expect(mixedMismatches(dark, 'town-bench', bench.x, bench.y, tint, alpha), label).toBe(0)
+        expect(mismatches(dark, 'town-bench', bench.x, bench.y), `${label}：原色`).toBeGreaterThan(0) // 确实被压暗了，不是没参与叠加
+      }
+    }
+  })
+
+  it('房间视图（drawFloor）不画环境生物：同一场景有没有环境生物，各楼层画面逐字节相同', () => {
+    const scene = makeScene({ ...TWO_BLOCKS, open: ['bot-o1'] })
+    const bare = withoutCreatures(scene)
+    expect(scene.ambient.length).toBeGreaterThan(0)
+    // 对照：全景下两者确实不同（去掉生物改变了场景），房间视图下必须没有差别
+    expect(bytesEqual(render(scene), render(bare))).toBe(false)
+    for (const [floorId, layout] of scene.layouts) {
+      const floorView = { width: layout.width * TILE_PX, height: layout.height * TILE_PX, scrollX: 0, scrollY: 0, scale: 1 }
+      const drawn = drawFloor({ scene, floorId, atlas, view: floorView, background: BACKGROUND })
+      const drawnBare = drawFloor({ scene: bare, floorId, atlas, view: floorView, background: BACKGROUND })
+      expect(bytesEqual(drawn, drawnBare), floorId).toBe(true)
+    }
   })
 })

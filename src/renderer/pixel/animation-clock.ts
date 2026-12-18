@@ -174,5 +174,9 @@ export function hasVisibleTownAnimation(
     if (agent.moving) return true
     if (frameCountOf(agent.status, agent.facing) > 1) return true
   }
+  // 环境生物（pixel-office-ambient-actors）两帧轮换：全景只要画着一只生物就有可见动画；cell 为 null 的不画，不计入
+  for (const creature of scene.ambient ?? []) {
+    if (creature.cell !== null && drawn(creature)) return true
+  }
   return false
 }
