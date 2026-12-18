@@ -407,6 +407,12 @@ test.describe('像素场景家具层', () => {
         //   不从 src/main/scene 导入布局计算，免得 e2e 与场景模块多出一条依赖边。房间内部家具（家具 ①）的断言不变。
         const plaza = await townGroundBox(page)
         const open = await canvasStats(page, { x: plaza.minX, y: plaza.minY, width: plaza.bboxW, height: plaza.bboxH })
+        // 【适配理由：electron-office-ambient-actors 起广场开放区底行左右各第二格画着长椅（规格 ambient-anchors 的 benchCells），
+        //   长椅与工位家具同为家具色，会被多分出一组；家具 ② 断言的是工位桌与显示器，统计分组前剔除这两格里的家具色像素，
+        //   下面的分组数、每组高度与像素数断言原样保留（家具色总数只多不少，≥ 阈值的断言不受影响）】
+        const benchRow = plaza.minY + plaza.bboxH - cell
+        const benchColumns = [plaza.minX + cell, plaza.minX + plaza.bboxW - 2 * cell]
+        open.furniturePixels = open.furniturePixels.filter((p) => !(p.y >= benchRow && p.y < benchRow + cell && benchColumns.some((bx) => p.x >= bx && p.x < bx + cell)))
         const groups = groupByRowGap(open.furniturePixels, 2 * cell)
         console.log(`家具 ② 开放工位区: canvas ${open.width}x${open.height} scale=${townZoom} 开放区包围盒 ${plaza.minX},${plaza.minY} ${plaza.bboxW}x${plaza.bboxH} furniture=${open.furniture} (>= ${scaled(3000)}) groups=${describeGroups(groups)}`)
         expect(plaza.bboxW, '开放区包围盒在画布内且不小于一格').toBeGreaterThanOrEqual(cell)

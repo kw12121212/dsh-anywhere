@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "value": {
+    "activity": {},
+    "learning": {},
+    "liveKey": "pixel-office-ambient-actors:7",
+    "revision": 7,
+    "unchanged": false,
+    "work": {
+      "activeRooms": [],
+      "approvals": [],
+      "bots": {
+        "ambient-beta-1": {},
+        "ambient-beta-2": {},
+        "idle-a-up-2": {},
+        "idle-b-stay-0": {},
+        "idle-c-left-2": {},
+        "idle-d-desk-5": {},
+        "idle-e-plaza-1": {},
+        "idle-f-up-27": {},
+        "session-bot-c": {}
+      },
+      "delegations": {},
+      "paused": [],
+      "rooms": {},
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}

@@ -361,7 +361,11 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     await showTown(page)
     const r1 = (await hitRect(page, 'room', 'room-1')) as CssRect
     const dpr = await page.evaluate(() => window.devicePixelRatio || 1)
-    await startWalkProbe(page, r1, dpr, { x0: FIRST_STEP.x * 16 - 8, y0: 8 * 16 - 32, x1: (LAST_ROAD_CELL.x + 1) * 16, y1: 9 * 16 }, 6 * 16, 7 * 16)
+    // 【适配理由：electron-office-ambient-actors 起第二街区停着一只蝴蝶（锚点是距街区锚点最近的草地格 (13,7)，第 60 拍起上移到 (13,6)），
+    //   原地两帧轮换、每拍都产生「与基准不同」的像素，正好落在观察窗的 y 等于 7 那一行里，会被并进小人的包络、把格解偏；
+    //   遮罩行从「窗行一带（y 6..7）」再往下扩到立面行（y 6..8），蝴蝶的两处停位都被遮掉。行仍由包络底边解出，
+    //   小人走在主路行时脚底在 144、不受影响；观察窗、阈值与下面的断言原样保留】
+    await startWalkProbe(page, r1, dpr, { x0: FIRST_STEP.x * 16 - 8, y0: 8 * 16 - 32, x1: (LAST_ROAD_CELL.x + 1) * 16, y1: 9 * 16 }, 6 * 16, 8 * 16)
     // 小甲收到指向另一街区「客服组」的委派：floorId 在开始走动的这一拍就指向运营街区，位置从当前格沿道路接续
     fake.setLive(work({ activeRooms: ['room-2'], delegations: { 'room-2': [{ botId: 'bot-a', id: 'delegation-cross-block', status: 'running', startedAt: 300 }] } }))
     // 路程二十多拍、每拍 150 毫秒；等它走过观察段（段尾格首次出现后再观察 3500 毫秒：确认之后街上不再有新的格，也等他走进客服组）

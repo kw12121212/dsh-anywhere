@@ -333,6 +333,43 @@
       "originRef": "以 testdata/pixel-office/fixtures/same-cell-conflict 的 state 形态为模板合成（DS-Bot 0.3.10 字段形态）：一间五成员房间与一名开放工位区 Bot，live.work 为空使全员空闲；botId 的数字后缀用来选取 states-idle-stroll 哈希的奇偶、方向与步数，使 tick 1 同时出现奇数不起步、步数 1 首段不走、工位桌阻挡、走一步与连走数步几种情形；上一场景取首帧直接落位的记录",
       "tick": 1,
       "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "ambient-anchors",
+        "ambient-behavior",
+        "ambient-collision",
+        "ambient-spawn",
+        "conflict-processing-order",
+        "layout-block-order",
+        "layout-open-floor",
+        "layout-plaza-and-roads",
+        "layout-seat-assignment",
+        "layout-visitor-seats",
+        "layout-walkable",
+        "model-floors-from-sections",
+        "model-home-resolution",
+        "model-member-attribution",
+        "model-room-floor-by-section-id",
+        "states-moving",
+        "states-priority",
+        "states-scene-bot-shape",
+        "states-working"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/ambient-actors/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/ambient-actors/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/ambient-actors/state.json"
+      },
+      "id": "rule-ambient-actors",
+      "kind": "rule",
+      "knownGaps": [
+        "期望快照由 electron-office-ambient-actors 的参考实现冻结；Android 尚未对齐环境生物与长椅（缺口登记在 android-pixel-parity 的 android-pixel-avatar）"
+      ],
+      "origin": "synthetic",
+      "originRef": "以 testdata/pixel-office/fixtures/idle-stroll 的 state 形态为模板合成（DS-Bot 0.3.10 字段形态）：sec-alpha 两间房（房间一五成员、房间二 session-bot-c）与一名开放工位区 Bot，另加 sec-beta 的房间三两名成员 ambient-beta-1、ambient-beta-2，使小镇有两个街区（狗与蝴蝶各一只）；live.work.bots 列出全部九名 Bot 使全员工作中、静止在工位，村民不干扰生物；botId 沿用 idle-stroll 以保持房间一工位 (8,2)、(10,2)、(8,7)、(10,7)、(8,12)；上一场景由参考实现从首帧推进到 tick 59 的记录（含 ambient），tick 60 同时出现狗撞路灯格与外墙、蝴蝶撞主路与外墙后各走成一步的情形；手算推导见 expected/ambient-actors.json 的 derivation",
+      "tick": 60,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
     }
   ],
   "schema": "dsh-anywhere/pixel-scene-fixtures-manifest/v1",

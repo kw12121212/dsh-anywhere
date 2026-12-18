@@ -1,0 +1,301 @@
+{
+  "coversRules": [
+    "ambient-anchors",
+    "ambient-behavior",
+    "ambient-collision",
+    "ambient-spawn",
+    "conflict-processing-order",
+    "layout-block-order",
+    "layout-open-floor",
+    "layout-plaza-and-roads",
+    "layout-seat-assignment",
+    "layout-visitor-seats",
+    "layout-walkable",
+    "model-floors-from-sections",
+    "model-home-resolution",
+    "model-member-attribution",
+    "model-room-floor-by-section-id",
+    "states-moving",
+    "states-priority",
+    "states-scene-bot-shape",
+    "states-working"
+  ],
+  "derivation": "由参考实现 buildScene + encodeScene 产出并冻结（electron-office-ambient-actors）。两个含房间的街区 sec-alpha（房间一五成员、房间二 session-bot-c）与 sec-beta（房间三两名成员）加一名开放工位区 Bot，live.work.bots 列出全部九名 Bot 使全员工作中、静止在各自工位：房间一工位按 botId 码点升序 (8,2)、(10,2)、(8,7)、(10,7)、(8,12)，房间二 (8,21)，房间三 (16,12)、(18,12)，开放工位 (1,17)，所以村民从不妨碍生物、快照里不出现让位。小镇 21×27：广场开放区 (0,16) 起 5×6，主路 y=18（x=5..20），支路列 x=5 与 x=13。ambient-spawn：广场各一只猫、鸟，每个含房间的街区按 dog,butterfly 循环各一只，得 ambient-block-0-dog、ambient-block-1-butterfly、ambient-plaza-bird、ambient-plaza-cat（id 码点升序）。ambient-anchors：长椅 (1,21)、(3,21)；猫锚点取第一张长椅右一格 (2,21)（在开放区内）；广场中心 (2,19)，最近的树格是 (1,23)（(1×13+23×29)%17=0，曼哈顿距离 5），鸟锚点 (1,23)；狗锚点是支路列 5 与主路行 18 的交点 (5,18)；蝴蝶锚点取距街区锚点 (13,18) 最近的草地 (13,17)（该格同时是路灯格；锚点本身不受长椅/树/路灯排除）。路灯格：(5,17)、(13,17)、(5,19)、(13,19)、(17,19)。ambient-behavior：每 20 tick 步进一次，方向取 fnv1a32(生物 id + \":\" + 步序号) 对 directionOrder up,right,down,left 取模。T20 步序号 1：狗哈希 4163566264（余 0，up）目标 (5,17) 是路灯格，不让进，留 (5,18)；蝴蝶哈希 2261680934（余 2，down）目标 (13,18) 是主路、不是草地，留 (13,17)。T40 步序号 2：狗哈希 4213899121（余 1，right）走进 (6,18)，moving 为真、朝向 right；蝴蝶哈希 2244903315（余 3，left）目标 (12,17) 是建筑外墙，留 (13,17)。T60 步序号 3：狗哈希 4197121502（余 2，down）目标 (6,19) 是建筑外墙，留 (6,18)、moving 为假、朝向沿用 right；蝴蝶哈希 2228125696（余 0，up）飞到 (13,16)，moving 为真、朝向 up。猫 (2,21) 与鸟 (1,23) 是静止生物，全程不动。冻结 tick 60，上一场景为参考实现从首帧推进到 tick 59 的记录（含 ambient）。",
+  "id": "ambient-actors",
+  "inputs": [
+    "testdata/pixel-office/fixtures/ambient-actors/live.json",
+    "testdata/pixel-office/fixtures/ambient-actors/previous-scene.json",
+    "testdata/pixel-office/fixtures/ambient-actors/state.json"
+  ],
+  "result": {
+    "agents": [],
+    "ambient": [
+      {
+        "cell": {
+          "x": 6,
+          "y": 18
+        },
+        "facing": "right",
+        "id": "ambient-block-0-dog",
+        "moving": false,
+        "species": "dog"
+      },
+      {
+        "cell": {
+          "x": 13,
+          "y": 16
+        },
+        "facing": "up",
+        "id": "ambient-block-1-butterfly",
+        "moving": true,
+        "species": "butterfly"
+      },
+      {
+        "cell": {
+          "x": 1,
+          "y": 23
+        },
+        "facing": "down",
+        "id": "ambient-plaza-bird",
+        "moving": false,
+        "species": "bird"
+      },
+      {
+        "cell": {
+          "x": 2,
+          "y": 21
+        },
+        "facing": "down",
+        "id": "ambient-plaza-cat",
+        "moving": false,
+        "species": "cat"
+      }
+    ],
+    "bots": [
+      {
+        "botId": "ambient-beta-1",
+        "cell": {
+          "x": 16,
+          "y": 12
+        },
+        "currentRoomId": "session-room-3",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-beta",
+        "homeRoomId": "session-room-3",
+        "memberRoomIds": [
+          "session-room-3"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 16,
+          "y": 12
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "ambient-beta-2",
+        "cell": {
+          "x": 18,
+          "y": 12
+        },
+        "currentRoomId": "session-room-3",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-beta",
+        "homeRoomId": "session-room-3",
+        "memberRoomIds": [
+          "session-room-3"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 18,
+          "y": 12
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "idle-a-up-2",
+        "cell": {
+          "x": 8,
+          "y": 2
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 8,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "idle-b-stay-0",
+        "cell": {
+          "x": 10,
+          "y": 2
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 10,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "idle-c-left-2",
+        "cell": {
+          "x": 8,
+          "y": 7
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 8,
+          "y": 7
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "idle-d-desk-5",
+        "cell": {
+          "x": 10,
+          "y": 7
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 10,
+          "y": 7
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "idle-e-plaza-1",
+        "cell": {
+          "x": 1,
+          "y": 17
+        },
+        "currentRoomId": null,
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "open-floor",
+        "homeRoomId": null,
+        "memberRoomIds": [],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 1,
+          "y": 17
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "idle-f-up-27",
+        "cell": {
+          "x": 8,
+          "y": 12
+        },
+        "currentRoomId": "session-room-1",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-1",
+        "memberRoomIds": [
+          "session-room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 8,
+          "y": 12
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "session-bot-c",
+        "cell": {
+          "x": 8,
+          "y": 21
+        },
+        "currentRoomId": "session-room-2",
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "session-room-2",
+        "memberRoomIds": [
+          "session-room-2"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 8,
+          "y": 21
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "Alpha"
+      },
+      {
+        "floorId": "sec-beta",
+        "index": 1,
+        "name": "Beta"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 2,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 60
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

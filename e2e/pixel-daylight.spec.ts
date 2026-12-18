@@ -166,9 +166,11 @@ function hitRect(page: Page, kind: string, id: string): Promise<Rect> {
   )
 }
 
-/** 读一帧小镇画布：非透明像素的 FNV-1a 指纹与非底色像素的平均亮度；skip（画布物理像素）里的像素不参与。 */
-function frameStats(page: Page, skip: Rect | null = null): Promise<FrameStats> {
+/** 读一帧小镇画布：非透明像素的 FNV-1a 指纹与非底色像素的平均亮度；skip（画布物理像素，一块或几块）里的像素不参与。 */
+function frameStats(page: Page, skip: Rect | Rect[] | null = null): Promise<FrameStats> {
   return page.evaluate(({ background, skip }) => {
+    // 【适配理由：electron-office-ambient-actors】跳过区从一块扩成几块：踱步区与巡游的狗各一块，见 patrolBox
+    const skips: Rect[] = skip === null ? [] : Array.isArray(skip) ? skip : [skip]
     const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
     const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
     const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
@@ -178,10 +180,10 @@ function frameStats(page: Page, skip: Rect | null = null): Promise<FrameStats> {
     let ground = 0
     for (let i = 0; i < data.length; i += 4) {
       if (data[i + 3] === 0) continue
-      if (skip !== null) {
+      if (skips.length > 0) {
         const x = (i >> 2) % width
         const y = Math.floor((i >> 2) / width)
-        if (x >= skip.x && x < skip.x + skip.width && y >= skip.y && y < skip.y + skip.height) continue
+        if (skips.some((box) => x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height)) continue
       }
       hash = Math.imul(hash ^ data[i], 0x01000193)
       hash = Math.imul(hash ^ data[i + 1], 0x01000193)
@@ -220,6 +222,27 @@ async function strollBox(page: Page): Promise<Rect> {
   }, COLOURS.idleIcon)
   const cell = (await hitRect(page, 'room', 'room-1')).height / 8
   return { x: icon.x - 4 * cell, y: icon.y - 4 * cell, width: icon.width + 8 * cell, height: icon.height + 10 * cell }
+}
+
+/** 街区的狗巡游可达的范围（画布物理像素）。
+ *  【适配理由：electron-office-ambient-actors】狗停在「第一个街区左侧支路列 × 主路行」——即北侧第一栋建筑包围盒左一列、底边那一行
+ *  （规格 ambient-anchors 的 blockAnchor），每 20 tick 按哈希方向走一步、半径 6（ambient-behavior 的 dogRadius）。
+ *  猫与鸟原地停留，quiet 下恒取首帧，画面不变；只有狗会换格。取以锚点为中心的 13×13 格外接矩形（比真实可达的菱形大，保守），
+ *  由平台组热区左上角（小镇格 (6,0)）换算并裁到画布内。 */
+async function patrolBox(page: Page): Promise<Rect> {
+  const room = await hitRect(page, 'room', 'room-1')
+  const cell = room.height / 8
+  const reach = 6
+  const size = (2 * reach + 1) * cell
+  const box = { x: room.x + (-1 - 6) * cell, y: room.y + (8 - reach) * cell, width: size, height: size }
+  return page.evaluate((b) => {
+    const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
+    const x = Math.max(0, Math.floor(b.x))
+    const y = Math.max(0, Math.floor(b.y))
+    const right = Math.min(canvas.width, Math.ceil(b.x + b.width))
+    const bottom = Math.min(canvas.height, Math.ceil(b.y + b.height))
+    return { x, y, width: right - x, height: bottom - y }
+  }, box)
 }
 
 /** 读画布上一块区域（画布物理像素，取整）：指纹、非底色像素数、亮窗窗格与空闲状态图标原色的像素数。 */
@@ -290,15 +313,21 @@ test('phase-season：同一页面拨到 12 个固定时刻，画布指纹两两�
   // 【适配理由：electron-office-idle-stroll 起广场上的空闲小丙会踱步，画布指纹与逐帧录制跳过它踱步可达的那一小块；
   //   本条要验证的是画面只随档位与季节变化、切换没有过渡帧，小丙与它的图标另由 idleIcon 像素数断言，断言原样保留】
   const stroll = await strollBox(page)
+  // 【适配理由：electron-office-ambient-actors 起街区里有一只巡游的狗，每 20 tick 换一次格；本条要验证的是画面只随档位与季节变化、
+  //   切换没有过渡帧，狗的位置由场景规格决定、与昼夜无关，所以画布指纹与逐帧录制一并跳过狗可达的那一块。
+  //   对照区、亮窗、小人与空闲图标的断言走各自的取样函数，不跳过任何区域，断言原样保留】
+  const patrol = await patrolBox(page)
   const seen = new Map<string, FrameStats & { windows: ZoneStats; road: ZoneStats; grass: ZoneStats; idleIcon: number }>()
   for (const moment of MOMENTS) {
-    const before = await frameStats(page, stroll)
+    const before = await frameStats(page, [stroll, patrol])
     // 第一个时刻就是冻结时刻（春白天）：拨钟不改变档位，画面应当一帧都不变
     const switches = moment.name !== 'phase-season-day-spring'
     // 逐帧记录切换过程中的画面指纹：只允许出现「之前」与「之后」两种稳定画面，没有过渡（crossfade）帧
     const recording = page.evaluate(
-      ({ ms, skip }: { ms: number; skip: Rect | null }) =>
+      // 【适配理由：electron-office-ambient-actors】skip 同 frameStats：踱步区与巡游的狗各一块
+      ({ ms, skip }: { ms: number; skip: Rect | Rect[] | null }) =>
         new Promise<number[]>((resolve) => {
+          const skips: Rect[] = skip === null ? [] : Array.isArray(skip) ? skip : [skip]
           const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement
           const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
           const frames = new Set<number>()
@@ -307,10 +336,10 @@ test('phase-season：同一页面拨到 12 个固定时刻，画布指纹两两�
             const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
             let hash = 0x811c9dc5
             for (let i = 0; i < data.length; i += 160) {
-              if (skip !== null) {
+              if (skips.length > 0) {
                 const x = (i >> 2) % canvas.width
                 const y = Math.floor((i >> 2) / canvas.width)
-                if (x >= skip.x && x < skip.x + skip.width && y >= skip.y && y < skip.y + skip.height) continue
+                if (skips.some((box) => x >= box.x && x < box.x + box.width && y >= box.y && y < box.y + box.height)) continue
               }
               hash = Math.imul(hash ^ data[i], 0x01000193)
             }
@@ -320,14 +349,14 @@ test('phase-season：同一页面拨到 12 个固定时刻，画布指纹两两�
           }
           requestAnimationFrame(tick)
         }),
-      { ms: 900, skip: stroll }
+      { ms: 900, skip: [stroll, patrol] }
     )
     await setPixelClock(page, moment.iso)
     expect(Math.abs((await pixelClockNow(page)) - localEpochMs(moment.iso))).toBeLessThan(60_000)
     const frames = await recording
     // 拨钟后一拍（150 毫秒）内重绘；等画面落定再取样
     await page.waitForTimeout(450)
-    const after = await frameStats(page, stroll)
+    const after = await frameStats(page, [stroll, patrol])
     if (switches) {
       expect(after.fingerprint, `${moment.name} 切换后画面应变化`).not.toBe(before.fingerprint)
       expect(frames.length, `${moment.name} 切换过程中只应有前后两种画面（实际 ${frames.length} 种）`).toBeLessThanOrEqual(2)
@@ -337,7 +366,7 @@ test('phase-season：同一页面拨到 12 个固定时刻，画布指纹两两�
     }
     // 落定后再等几拍：画面不再变化（没有过渡或渐变在继续）
     await page.waitForTimeout(400)
-    expect((await frameStats(page, stroll)).fingerprint, `${moment.name} 落定后画面稳定`).toBe(after.fingerprint)
+    expect((await frameStats(page, [stroll, patrol])).fingerprint, `${moment.name} 落定后画面稳定`).toBe(after.fingerprint)
     const windows = await zoneStats(page, litWindows)
     expect(windows.litPane, `${moment.name} 取样区域里有亮窗`).toBeGreaterThan(0)
     const roadZone = await zoneStats(page, [road])

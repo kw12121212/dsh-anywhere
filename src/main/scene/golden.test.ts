@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
+import { benchCells, readAmbientRules, treeCells } from './ambient'
 import { readIdleStrollRules } from './idle-stroll'
 import { encodeLayout, layoutTown, readLayoutRules } from './layout'
 import { buildSceneModel } from './model'
@@ -127,10 +128,10 @@ describe('golden：小镇布局（layout 分区，simple-packing 夹具）', () 
 })
 
 type RuleCopy = { id: string; params: Record<string, unknown> }
-type SpecCopy = { partitions: { layout: { rules: RuleCopy[] }; states: { rules: RuleCopy[] } } }
+type SpecCopy = { partitions: { ambient: { rules: RuleCopy[] }; layout: { rules: RuleCopy[] }; states: { rules: RuleCopy[] } } }
 
-/** 改一份规格副本里的一个参数（layout 或 states 分区），再按副本重新解析；用来证明快照确实读自规格。 */
-function specWithParam(partition: 'layout' | 'states', ruleId: string, param: string, value: unknown): SceneSpec {
+/** 改一份规格副本里的一个参数（layout、states 或 ambient 分区），再按副本重新解析；用来证明快照确实读自规格。 */
+function specWithParam(partition: 'layout' | 'states' | 'ambient', ruleId: string, param: string, value: unknown): SceneSpec {
   const copy = JSON.parse(readFileSync(`${repoRoot}testdata/pixel-office/scene-spec.json`, 'utf8')) as SpecCopy
   const rule = copy.partitions[partition].rules.find((item) => item.id === ruleId)
   if (rule === undefined) throw new Error(`场景规格里没有规则 ${ruleId}`)
@@ -158,6 +159,7 @@ describe('golden：完整冻结场景快照集（electron-office-walk 冻结，p
   // - over-12-rooms：13 栋建筑覆盖同一条街道 12 栋与第二条街道、支路；
   // - main-bot-outfit / degrade-missing-fields / agent-sprite：外观派生、降级与 Agent 小人，坐标随小镇布局重冻；
   // - idle-stroll：空闲踱步的 tick 1（electron-office-idle-stroll 冻结）：奇数不起步、步数 1 首段不走、工位桌阻挡、走一步、连走与广场半径。
+  // - ambient-actors：环境生物的 tick 60（electron-office-ambient-actors 冻结）：两个街区的狗与蝴蝶各自第三次步进，狗撞外墙留在 (6,18)、蝴蝶飞到 (13,16)；猫与鸟在长椅旁、树旁不动。
   const frozenFixtures = [
     { id: 'removed-from-room', manifestId: 'rule-removed-from-room' },
     { id: 'same-cell-conflict', manifestId: 'rule-same-cell-conflict' },
@@ -166,7 +168,8 @@ describe('golden：完整冻结场景快照集（electron-office-walk 冻结，p
     { id: 'main-bot-outfit', manifestId: 'rule-main-bot-outfit' },
     { id: 'degrade-missing-fields', manifestId: 'rule-degrade-missing-fields' },
     { id: 'agent-sprite', manifestId: 'rule-agent-sprite' },
-    { id: 'idle-stroll', manifestId: 'rule-idle-stroll' }
+    { id: 'idle-stroll', manifestId: 'rule-idle-stroll' },
+    { id: 'ambient-actors', manifestId: 'rule-ambient-actors' }
   ] as const
 
   for (const { id, manifestId } of frozenFixtures) {
@@ -273,5 +276,80 @@ describe('golden：空闲踱步（electron-office-idle-stroll，rule-idle-stroll
 
   it('敏感性：哈希输入 hashInput 的分隔符改成实现不支持的取值时读踱步规则即抛错，不静默沿用旧输入', () => {
     expect(() => readIdleStrollRules(specWithParam('states', 'states-idle-stroll', 'hashInput', 'segmentIndex:botId'))).toThrow(SceneSpecError)
+  })
+})
+
+/** 从首帧（没有上一场景）起逐 tick 推进到 until（含），上一场景连同环境生物一起带下去；返回末场景的编码。 */
+function simulateTo(id: string, specOverride: SceneSpec, until: number): ReturnType<typeof encodeScene> {
+  const entry = manifestEntry(`rule-${id}`)
+  const state = envelopeValue(entry.files.state!)
+  const live = entry.files.live ? envelopeValue(entry.files.live) : null
+  let previous: ReturnType<typeof parsePreviousScene> = null
+  let last: ReturnType<typeof buildScene> | null = null
+  for (let tick = 0; tick <= until; tick++) {
+    last = buildScene(specOverride, atlas, state, live, previous, tick)
+    previous = { tick, bots: last.bots, ambient: last.ambient }
+  }
+  if (last === null) throw new Error(`夹具 ${id} 没有推进到 tick ${until}`)
+  return encodeScene(last)
+}
+
+describe('golden：环境生物（electron-office-ambient-actors，rule-ambient-actors 夹具由参考实现冻结）', () => {
+  type FrozenAmbient = { id: string; species: string; cell: { x: number; y: number } | null; facing: string; moving: boolean }
+  const ambientOf = (scene: unknown): FrozenAmbient[] => (normalize(scene) as { ambient: FrozenAmbient[] }).ambient
+  const one = (scene: unknown, id: string): FrozenAmbient => ambientOf(scene).find((item) => item.id === id)!
+
+  it('冻结快照里：狗在 tick 40 走到 (6,18)、tick 60 撞外墙留在原格且朝向沿用 right；蝴蝶飞到 (13,16) 朝 up；猫在长椅旁 (2,21)、鸟在树旁 (1,23) 不动', () => {
+    const frozen = loadExpected('ambient-actors').result
+    expect(ambientOf(frozen).map((item) => item.id)).toEqual(['ambient-block-0-dog', 'ambient-block-1-butterfly', 'ambient-plaza-bird', 'ambient-plaza-cat'])
+    expect(one(frozen, 'ambient-block-0-dog')).toMatchObject({ cell: { x: 6, y: 18 }, facing: 'right', moving: false })
+    expect(one(frozen, 'ambient-block-1-butterfly')).toMatchObject({ cell: { x: 13, y: 16 }, facing: 'up', moving: true })
+    for (const [id, cell] of [
+      ['ambient-plaza-cat', { x: 2, y: 21 }],
+      ['ambient-plaza-bird', { x: 1, y: 23 }]
+    ] as const) {
+      expect(one(frozen, id), id).toMatchObject({ cell, facing: 'down', moving: false })
+    }
+  })
+
+  it('锚点与上一场景自洽：猫在第一张长椅右一格、鸟在最近的树格、狗在支路列与主路交点、蝴蝶在距街区锚点最近的草地；从首帧模拟到 tick 59 的记录就是登记的上一场景，到 tick 60 就是冻结快照', () => {
+    const scene = frozenScene('ambient-actors')
+    const town = scene.layouts.values().next().value!
+    const rules = readAmbientRules(spec)
+    const creature = (id: string) => scene.ambient.find((item) => item.id === id)!
+    expect(creature('ambient-plaza-cat')).toMatchObject({ cell: { x: 2, y: 21 } })
+    expect(benchCells(town)[0]).toEqual({ x: 1, y: 21 })
+    expect(treeCells(town, rules)).toContainEqual({ x: 1, y: 23 })
+    expect(creature('ambient-block-0-dog').cell).not.toEqual(null)
+    const entry = manifestEntry('rule-ambient-actors')
+    const recordedFile = JSON.parse(readFileSync(`${repoRoot}${entry.files.previousScene!}`, 'utf8')) as { tick: number; bots: unknown; ambient: FrozenAmbient[] }
+    expect(recordedFile.tick).toBe(59)
+    const at59 = simulateTo('ambient-actors', spec, 59) as { ambient: FrozenAmbient[]; bots: unknown }
+    expect(at59.ambient).toEqual(recordedFile.ambient)
+    expect(normalize(at59.bots)).toEqual(normalize(recordedFile.bots))
+    expect(normalize(simulateTo('ambient-actors', spec, 60))).toEqual(normalize(loadExpected('ambient-actors').result))
+  })
+
+  it('敏感性：步长 stepIntervalTicks 由 20 改 21 后 tick 60 不再是步进时刻，蝴蝶留在 (13,17)，快照不再等于冻结结果', () => {
+    const changed = normalize(encodeScene(frozenScene('ambient-actors', specWithParam('ambient', 'ambient-behavior', 'stepIntervalTicks', 21))))
+    expect(changed).not.toEqual(normalize(loadExpected('ambient-actors').result))
+    expect(one(changed, 'ambient-block-1-butterfly')).toMatchObject({ cell: { x: 13, y: 17 }, moving: false })
+    expect(one(changed, 'ambient-block-0-dog')).toMatchObject({ cell: { x: 6, y: 18 }, moving: false })
+  })
+
+  it('敏感性：哈希输入 hashInput 的分隔符由 : 改 @ 后步进方向改变，从首帧模拟到 tick 60 的结果不再等于冻结快照', () => {
+    const changed = simulateTo('ambient-actors', specWithParam('ambient', 'ambient-behavior', 'hashInput', 'ambientId@stepIndex'), 60)
+    expect(normalize(changed)).not.toEqual(normalize(loadExpected('ambient-actors').result))
+  })
+
+  it('敏感性：方向表 directionOrder 换成 down,up,left,right 后同一个哈希落到另一个方向，快照不再等于冻结结果', () => {
+    const changed = normalize(encodeScene(frozenScene('ambient-actors', specWithParam('ambient', 'ambient-behavior', 'directionOrder', 'down,up,left,right'))))
+    expect(changed).not.toEqual(normalize(loadExpected('ambient-actors').result))
+  })
+
+  it('敏感性：街区物种循环 blockSpeciesCycle 由 dog,butterfly 改 butterfly,dog 后两个街区的生物对调、id 改变，快照不再等于冻结结果', () => {
+    const changed = normalize(encodeScene(frozenScene('ambient-actors', specWithParam('ambient', 'ambient-spawn', 'blockSpeciesCycle', 'butterfly,dog')))) as { ambient: FrozenAmbient[] }
+    expect(changed).not.toEqual(normalize(loadExpected('ambient-actors').result))
+    expect(changed.ambient.map((item) => item.id)).toEqual(['ambient-block-0-butterfly', 'ambient-block-1-dog', 'ambient-plaza-bird', 'ambient-plaza-cat'])
   })
 })
