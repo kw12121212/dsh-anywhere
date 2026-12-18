@@ -62,9 +62,10 @@
             "relocateOrder": "up,right,down,left",
             "relocateSearch": "allowed-cells-by-manhattan-then-y-then-x-asc",
             "sameTickGuard": "prev.tick<tick-else-copy-prev",
+            "staleCell": "return-to-anchor-if-not-allowed",
             "yield": "stay-if-target-occupied-by-bot-agent-ambient-bench-tree-lamp-or-out-of-terrain"
           },
-          "statement": "环境生物按 id 码点升序结算，在全部 Bot 与 Agent 结算完成之后进行，不进入 Bot 的占用表、不阻塞 Bot；没有上一场景或上一场景没有该生物时落在各自锚点不动；上一场景 tick 不小于本 tick 时原样沿用上一拍的 cell、facing 与 moving；巡游的目标格若被任一 Bot 或 Agent 本 tick 的结算格、其他生物本 tick 已结算的格、尚未结算生物上一拍所在的格、长椅格、树格或路灯格占用，或超出允许地形与半径，则留在原格；Bot 与 Agent 结算后若某生物当前格被占用，它立即按 relocateOrder 找第一个合法的相邻格挪过去（不受步长与同 tick 守卫限制，猫与鸟同样适用），四邻都不可用时按距当前格曼哈顿距离升序、再 y 升序、再 x 升序在允许格内找第一个合法格，全无则本 tick 的 cell 置 null；cell 为 null 的生物下一 tick 若锚点未被任何 Bot、Agent 或其他生物占用就回到锚点（回锚点只看锚点有没有被占，不套用树格与长椅排除，因为鸟的锚点本身就是树格），否则仍为 null；因此任何 tick 任何环境生物都不与任何 Bot 或 Agent 同格"
+          "statement": "环境生物按 id 码点升序结算，在全部 Bot 与 Agent 结算完成之后进行，不进入 Bot 的占用表、不阻塞 Bot；没有上一场景或上一场景没有该生物时落在各自锚点不动；上一场景存在该生物但其上一拍 cell 在当前布局下既不是该生物的允许格（地形与半径允许且非长椅、树、路灯格）也不等于其当前锚点（团队规模变化后小镇重排导致旧格过期，staleCell=return-to-anchor-if-not-allowed）时，同样视同没有上一拍：落在当前锚点不动（facing 为 facingDefault、moving 为假），该检查先于同 tick 守卫与常规步进，随后照常按让位规则结算；上一拍 cell 仍为当前允许格或等于当前锚点时行为不变；上一场景 tick 不小于本 tick 时原样沿用上一拍的 cell、facing 与 moving；巡游的目标格若被任一 Bot 或 Agent 本 tick 的结算格、其他生物本 tick 已结算的格、尚未结算生物上一拍所在的格、长椅格、树格或路灯格占用，或超出允许地形与半径，则留在原格；Bot 与 Agent 结算后若某生物当前格被占用，它立即按 relocateOrder 找第一个合法的相邻格挪过去（不受步长与同 tick 守卫限制，猫与鸟同样适用），四邻都不可用时按距当前格曼哈顿距离升序、再 y 升序、再 x 升序在允许格内找第一个合法格，全无则本 tick 的 cell 置 null；cell 为 null 的生物下一 tick 若锚点未被任何 Bot、Agent 或其他生物占用就回到锚点（回锚点只看锚点有没有被占，不套用树格与长椅排除，因为鸟的锚点本身就是树格），否则仍为 null；因此任何 tick 任何环境生物都不与任何 Bot 或 Agent 同格"
         }
       ]
     },

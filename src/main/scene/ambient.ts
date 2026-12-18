@@ -96,6 +96,7 @@ const AMBIENT_FIXED: Readonly<Record<string, Readonly<Record<string, string>>>> 
     relocateFallback: 'cell-null-then-return-to-anchor-if-free',
     relocateSearch: 'allowed-cells-by-manhattan-then-y-then-x-asc',
     sameTickGuard: 'prev.tick<tick-else-copy-prev',
+    staleCell: 'return-to-anchor-if-not-allowed',
     yield: 'stay-if-target-occupied-by-bot-agent-ambient-bench-tree-lamp-or-out-of-terrain'
   }
 }
@@ -330,6 +331,8 @@ const directionToward = (from: Cell, to: Cell): string => (Math.abs(to.x - from.
  * 结算本 tick 的环境生物（按 id 码点升序）。previous 是上一场景的 ambient（没有上一场景或旧夹具没有 ambient 时为 undefined）。
  * villagers 是本 tick Bot 与 Agent 结算后所在的格：生物不与它们同格，但生物从不进入 Bot 的占用表、不阻塞 Bot。
  *  - 没有上一拍：落在各自锚点不动。
+ *  - 过期格检查（staleCell=return-to-anchor-if-not-allowed）：上一拍 cell 在当前布局下既不是允许格也不等于当前锚点
+ *    （团队规模变化后小镇重排，旧格过期）→ 视同没有上一拍，落在当前锚点不动，再按让位规则结算；先于同 tick 守卫与常规步进。
  *  - 当前格被村民占用：立即让位（不受步长与同 tick 守卫限制，猫与鸟同样适用）——先按 relocateOrder 找合法相邻格，
  *    再按距当前格曼哈顿距离、y、x 升序在允许格内找最近合法格，都没有则 cell 置 null。
  *  - 同 tick 重建（上一场景 tick 不小于本 tick）：原样沿用上一拍的 cell、facing、moving。
@@ -370,9 +373,13 @@ export function stepAmbient(
     const free = (cell: Cell): boolean => !villagerCells.has(key(cell)) && !heldByOthers(cell)
     const legal = (cell: Cell): boolean => free(cell) && isAmbientCellAllowed(layout, rules, creature, cell, decor)
     const move = (cell: Cell, facing: string): SceneAmbient => ({ id: creature.id, species: creature.species, cell, facing, moving: true })
+    // 过期格检查（ambient-collision 的 staleCell），先于让位、同 tick 守卫与常规步进：上一拍 cell 在当前布局下既不是允许格
+    // 也不等于当前锚点（团队规模变化后小镇重排，旧格过期）→ 视同没有上一拍，落在当前锚点不动，随后照常让位。
+    const stale = prev.cell !== null && !sameCell(prev.cell, creature.anchor) && !isAmbientCellAllowed(layout, rules, creature, prev.cell, decor)
+    const current: Cell | null = stale ? creature.anchor : prev.cell
+    const facing = stale ? rules.facingDefault : prev.facing
     // 让位：当前格被村民占用，立即挪走（同 tick 重建也让位）。
-    if (prev.cell !== null && villagerCells.has(key(prev.cell))) {
-      const current = prev.cell
+    if (current !== null && villagerCells.has(key(current))) {
       const neighbour = rules.relocateOrder.find((dir) => legal({ x: current.x + DELTAS[dir]!.x, y: current.y + DELTAS[dir]!.y }))
       if (neighbour !== undefined) {
         settled.push(move({ x: current.x + DELTAS[neighbour]!.x, y: current.y + DELTAS[neighbour]!.y }, neighbour))
@@ -390,26 +397,26 @@ export function stepAmbient(
         settled.push(move(target, directionToward(current, target)))
         continue
       }
-      settled.push(stay(null, prev.facing))
+      settled.push(stay(null, facing))
       continue
     }
     if (previousTick >= tick) {
-      settled.push({ id: creature.id, species: creature.species, cell: prev.cell, facing: prev.facing, moving: prev.moving })
+      settled.push({ id: creature.id, species: creature.species, cell: current, facing, moving: stale ? false : prev.moving })
       continue
     }
-    if (prev.cell === null) {
-      settled.push(stay(free(creature.anchor) ? creature.anchor : null, prev.facing))
+    if (current === null) {
+      settled.push(stay(free(creature.anchor) ? creature.anchor : null, facing))
       continue
     }
-    if (creature.behavior === 'patrol' && tick % rules.stepIntervalTicks === 0) {
+    if (!stale && creature.behavior === 'patrol' && tick % rules.stepIntervalTicks === 0) {
       const stepIndex = String(Math.floor(tick / rules.stepIntervalTicks))
       const hash = fnv1a32(rules.hashIdFirst ? `${creature.id}${rules.hashSeparator}${stepIndex}` : `${stepIndex}${rules.hashSeparator}${creature.id}`)
       const dir = rules.directionOrder[hash % rules.directionOrder.length]!
-      const next = { x: prev.cell.x + DELTAS[dir]!.x, y: prev.cell.y + DELTAS[dir]!.y }
-      settled.push(legal(next) ? move(next, dir) : stay(prev.cell, prev.facing))
+      const next = { x: current.x + DELTAS[dir]!.x, y: current.y + DELTAS[dir]!.y }
+      settled.push(legal(next) ? move(next, dir) : stay(current, facing))
       continue
     }
-    settled.push(stay(prev.cell, prev.facing))
+    settled.push(stay(current, facing))
   }
   return settled
 }

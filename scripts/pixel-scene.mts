@@ -136,6 +136,7 @@ export const REQUIRED_RULE_PARAMS: Readonly<Record<string, Readonly<Record<strin
     relocateOrder: "up,right,down,left",
     relocateSearch: "allowed-cells-by-manhattan-then-y-then-x-asc",
     sameTickGuard: "prev.tick<tick-else-copy-prev",
+    staleCell: "return-to-anchor-if-not-allowed",
     yield: "stay-if-target-occupied-by-bot-agent-ambient-bench-tree-lamp-or-out-of-terrain"
   },
   'conflict-processing-order': { order: 'bot-id-codepoint-asc' },
