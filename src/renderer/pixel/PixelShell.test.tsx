@@ -3,7 +3,7 @@
 // Shell 依赖 scene-core 已解析的 Atlas 与 SceneSpec：这里用 vi.mock 替换 buildScene，
 // 使组件测试不需要真实图集（渲染层保持无 node 依赖；真实图集的绘制由 node 侧的
 // draw-floor.render.test 与 e2e 覆盖）。
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import { render } from 'preact'
 import type { PixelCallResult } from '../../main/pixel-channels'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
@@ -2328,6 +2328,68 @@ describe('Shell > 场景可点热区', () => {
       for (const name of dataNames) text = text.split(name).join('')
       expect(/[\u4e00-\u9fff]+/.exec(text)?.[0] ?? null, '日历里有未本地化中文').toBeNull()
     }
+  })
+
+  // ── 实现评审返工（calendar-local-timezone-tests，评审阻塞 B1）：组件层的本地时区取值要有能失败的测试 ──
+  // 纯函数层的跨时区用例锁不住 CalendarPanel：它的时区来自 Intl.DateTimeFormat().resolvedOptions().timeZone，
+  // 只要这里被换成写死的 UTC（或别的时区），「今天」、月份标记与按天分组就整体偏移；而既有用例的当前时刻都是正午、
+  // 日程都排在前后 90 分钟内，任何时区下都是同一天，照样全绿。这里把进程时区固定为 Asia/Shanghai，
+  // 取一个本地已过午夜、UTC 还没过的时刻，让两种算法给出不同结果。
+  describe('日历本地时区（Asia/Shanghai）', () => {
+    /** 渲染层 tsconfig 不带 node 类型：经自述类型读写测试进程的环境变量（vitest 把环境交给每个测试进程）。 */
+    const procEnv = (globalThis as unknown as { process: { env: Record<string, string | undefined> } }).process.env
+    let priorTz: string | undefined
+    beforeAll(() => {
+      priorTz = procEnv['TZ']
+      procEnv['TZ'] = 'Asia/Shanghai'
+    })
+    afterAll(() => {
+      if (priorTz === undefined) delete procEnv['TZ']
+      else procEnv['TZ'] = priorTz
+    })
+
+    it('日历本地时区：今天、月份标记与按天分组按本地时区计算（Asia/Shanghai 的 01:30 已是次日：默认选中次日，00:30 的日程落在次日格、23:30 的落在当日格）', async () => {
+      usePlazaScene()
+      stageSize(1280, 720)
+      // 时区确实被固定住了：这条设置在测试进程里没生效时，后面的断言说明不了任何问题
+      expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe('Asia/Shanghai')
+      const now = Date.parse('2026-11-15T17:30:00.000Z') // 上海 2026-11-16 01:30；UTC 还是 11-15 17:30
+      // 两条日程分跨本地午夜：A 的 UTC 时刻 11-15 16:30 = 上海 11-16 00:30；B 的 UTC 时刻 11-15 15:30 = 上海 11-15 23:30
+      const schedules = async (): Promise<PixelCallResult> => ({
+        ok: true,
+        value: {
+          available: true,
+          canPause: true,
+          tasks: [
+            schedule('tz-a', { title: '次日凌晨的 A', scheduledAt: '2026-11-15T16:30:00.000Z' }),
+            schedule('tz-b', { title: '当天午夜的 B', scheduledAt: '2026-11-15T15:30:00.000Z' })
+          ]
+        }
+      })
+      stubPixelCall(schedules)
+      const host = mount({ team: quietTeam, now: () => now })
+      await floorView(host)
+      await openCalendar(host)
+      expect(host.querySelector('[data-testid="calendar-loading"]')).toBeNull()
+      const day = (dateKey: string): HTMLButtonElement | null => host.querySelector<HTMLButtonElement>(`[data-testid="calendar-day"][data-date="${dateKey}"]`)
+      const pressedDate = (): string | null | undefined => host.querySelector('[data-testid="calendar-day"][aria-pressed="true"]')?.getAttribute('data-date')
+      // 今天：上海 01:30 已是 11-16（按 UTC 算会停在 11-15）
+      expect(host.querySelector('[data-testid="calendar-month-label"]')?.textContent).toBe(zh.calendarMonthLabel(2026, 11))
+      expect(host.querySelectorAll('[data-testid="calendar-day"][aria-pressed="true"]')).toHaveLength(1)
+      expect(pressedDate()).toBe('2026-11-16')
+      // 当天列表：只有 A，时刻是本地 00:30（按 UTC 分组会把 A 归到 11-15、今天列表变空；时刻按 UTC 会显示 16:30）
+      expect(listIds(host)).toEqual(['tz-a'])
+      expect(host.querySelector('[data-testid="calendar-schedule"][data-schedule-id="tz-a"] .pixel-calendar__time')?.textContent).toBe('00:30')
+      // 月份标记：11-15 与 11-16 两格各 1 条（按 UTC 算两条都挤进 11-15）
+      expect(day('2026-11-15')?.getAttribute('data-count')).toBe('1')
+      expect(day('2026-11-16')?.getAttribute('data-count')).toBe('1')
+      expect(markedDates(host)).toEqual(['2026-11-15', '2026-11-16'])
+      // 点 11-15：只有 B，时刻 23:30
+      await clickDay(host, '2026-11-15')
+      expect(pressedDate()).toBe('2026-11-15')
+      expect(listIds(host)).toEqual(['tz-b'])
+      expect(host.querySelector('[data-testid="calendar-schedule"][data-schedule-id="tz-b"] .pixel-calendar__time')?.textContent).toBe('23:30')
+    })
   })
 })
 
