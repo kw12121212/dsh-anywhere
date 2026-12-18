@@ -126,11 +126,12 @@ test.describe('关于 DSH Office 与自更新（本地临时更新源）', () =>
       mkdirSync(EVIDENCE_DIR, { recursive: true })
     }
     try {
-      // ① 精确 19 个正式接口（无 --dsh-test-offline-sim）
+      // ① 精确 21 个正式接口（无 --dsh-test-offline-sim）
       const keys = await ctx.page.evaluate(() => Object.keys(window.dshPixel ?? {}).sort())
       expect(keys).toEqual([
         'call',
         'fetchFile',
+        'getAvatarState',
         'getSnapshot',
         'markRead',
         'officeAboutInfo',
@@ -147,7 +148,8 @@ test.describe('关于 DSH Office 与自更新（本地临时更新源）', () =>
         'onSnapshot',
         'onTeam',
         'openSettings',
-        'retry'
+        'retry',
+        'saveAvatarState'
       ])
 
       // 打开系统设置 → 第 4 页签「关于 DSH Office」

@@ -387,7 +387,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
           (k) => k !== 'offlineSetSimulated'
         ).length
       }))
-      expect(surface).toEqual({ hasDsh: false, pixelKeys: 19 })
+      expect(surface).toEqual({ hasDsh: false, pixelKeys: 21 })
 
       // config.json 未被污染且仅含 harnessURL
       expect(JSON.parse(readFileSync(join(userDataDir, 'config.json'), 'utf8'))).toEqual({ harnessURL: fake.baseURL })

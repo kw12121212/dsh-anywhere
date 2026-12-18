@@ -165,11 +165,12 @@ test.describe('像素办公室主窗口入口', () => {
     })
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
-    // 暴露面是排序后的精确数组（不用包含断言）：19 个正式接口（含 fetchFile、4 个离线通道与 6 个关于/自更新受控通道，均已登记于 electron-layout-security）；
+    // 暴露面是排序后的精确数组（不用包含断言）：21 个正式接口（含 fetchFile、4 个离线通道与 6 个关于/自更新受控通道，均已登记于 electron-layout-security）；
     // 测试专用 offlineSetSimulated 仅在显式携带 --dsh-test-offline-sim 时暴露，默认运行不得出现。
     expect(probe.keys).toEqual([
       'call',
       'fetchFile',
+      'getAvatarState',
       'getSnapshot',
       'markRead',
       'officeAboutInfo',
@@ -186,7 +187,8 @@ test.describe('像素办公室主窗口入口', () => {
       'onSnapshot',
       'onTeam',
       'openSettings',
-      'retry'
+      'retry',
+      'saveAvatarState'
     ])
     expect(probe.updateCheckOk).toBe(true)
     expect(probe.hasCapabilities).toBe(true)
