@@ -1,6 +1,6 @@
 {
   "schema": "dsh-pixel-atlas/v1",
-  "definitionVersion": "sha256:c718568d35d43dc281778e77a384734d48afd9322956df62d5e2bbe5577c1f8d",
+  "definitionVersion": "sha256:602166ed3df5e0722c8337bbddb0cbf558ee3e6c6e121d7854b5e7fb22787f64",
   "canvas": {
     "width": 128,
     "height": 174
@@ -2850,6 +2850,102 @@
           }
         },
         "resolvedDir": "down"
+      },
+      {
+        "id": "raise-up-0",
+        "anim": "raise",
+        "dir": "up",
+        "index": 0,
+        "layout": "up",
+        "flip": false,
+        "showProp": false,
+        "bob": 0,
+        "deltas": {
+          "armFront": {
+            "dy": -8
+          }
+        },
+        "resolvedDir": "up"
+      },
+      {
+        "id": "raise-up-1",
+        "anim": "raise",
+        "dir": "up",
+        "index": 1,
+        "layout": "up",
+        "flip": false,
+        "showProp": false,
+        "bob": -1,
+        "deltas": {
+          "armFront": {
+            "dy": -9
+          }
+        },
+        "resolvedDir": "up"
+      },
+      {
+        "id": "raise-left-0",
+        "anim": "raise",
+        "dir": "left",
+        "index": 0,
+        "layout": "left",
+        "flip": false,
+        "showProp": false,
+        "bob": 0,
+        "deltas": {
+          "armFront": {
+            "dy": -8
+          }
+        },
+        "resolvedDir": "left"
+      },
+      {
+        "id": "raise-left-1",
+        "anim": "raise",
+        "dir": "left",
+        "index": 1,
+        "layout": "left",
+        "flip": false,
+        "showProp": false,
+        "bob": -1,
+        "deltas": {
+          "armFront": {
+            "dy": -9
+          }
+        },
+        "resolvedDir": "left"
+      },
+      {
+        "id": "raise-right-0",
+        "anim": "raise",
+        "dir": "right",
+        "index": 0,
+        "layout": "left",
+        "flip": true,
+        "showProp": false,
+        "bob": 0,
+        "deltas": {
+          "armFront": {
+            "dy": -8
+          }
+        },
+        "resolvedDir": "left"
+      },
+      {
+        "id": "raise-right-1",
+        "anim": "raise",
+        "dir": "right",
+        "index": 1,
+        "layout": "left",
+        "flip": true,
+        "showProp": false,
+        "bob": -1,
+        "deltas": {
+          "armFront": {
+            "dy": -9
+          }
+        },
+        "resolvedDir": "left"
       },
       {
         "id": "error-0",

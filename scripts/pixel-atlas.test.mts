@@ -422,6 +422,8 @@ describe('frameSignature', () => {
   })
 
   it('仓库根 26 帧签名两两不同', () => {
+    // 【适配理由：electron-office-actor-interaction 新增 raise-up/left/right 各 2 帧共 6 帧（姿态帧 26 → 32）；
+    //   标题里的「26 帧」是历史文案，本条锁定「全部姿态帧的签名两两不同且数量等于登记值」的意图不变】
     const defs = loadDefinitions(repoRoot)
     const signatures = new Set(defs.character.frames.map((frame) => frameSignature(frame)))
     expect(signatures.size).toBe(EXPECTED_FRAME_COUNT)

@@ -10,6 +10,7 @@ import { buildScene, type Scene } from '../../main/scene/scene'
 import { benchCells, type SceneAmbient } from '../../main/scene/ambient'
 import { type SceneSpec, parseSceneSpec } from '../../main/scene/spec'
 import type { PixelBuffer, Rgba } from './blit'
+import { doneEffectFor } from './done-effect'
 import { placeOpenAreaFurniture, placeRoomFurniture, TILE_PX, type AvatarDrawState } from './draw-floor'
 import { avatarAppearance } from '../../main/scene/appearance'
 import { drawFloor } from './draw-floor'
@@ -1182,5 +1183,76 @@ describe('小镇全景的玩家化身（pixel-office-player-avatar）', () => {
     const { changed, insideFrame } = diffIn(render(scene, { avatar: { ...avatar, moving: true }, animPhase: 1 }), render(scene, { animPhase: 1 }), plaza)
     expect(changed).toBeGreaterThan(0)
     expect(insideFrame).toBe(true)
+  })
+})
+
+describe('draw-town > 村民互动（electron-office-actor-interaction）：室外完成态的打勾跳动与粒子，全景不做举手朝向覆盖', () => {
+  const base = withoutCreatures(makeScene(TWO_BLOCKS))
+  const town = layoutOf(base)
+  const doneColour = atlas.paletteByName.get('status.done')!.rgba
+  const patchBot = (scene: Scene, botId: string, patch: Partial<Scene['bots'][number]>): Scene => ({ ...scene, bots: scene.bots.map((bot) => (bot.botId === botId ? { ...bot, ...patch } : bot)) })
+  /** 主路行上的一格：室外，小人画在全景里。 */
+  const road: Cell = (() => {
+    for (let y = 0; y < town.height; y++) {
+      for (let x = 0; x < town.width; x++) {
+        if (cellKind(town, x, y) === CELL_CORRIDOR && !town.rooms.some((room) => x >= room.x && x < room.x + room.width && y >= room.y && y < room.y + room.height)) return { x, y }
+      }
+    }
+    throw new Error('布局里没有道路格')
+  })()
+  /** 把 bot-a1a 挪到主路上并改成指定状态；relocate 把目标格一并设成该格，小人静止。 */
+  const onRoad = (patch: Partial<Scene['bots'][number]> = {}): Scene => patchBot(relocate(base, { 'bot-a1a': { cell: road, floorId: 'sec-a' } }), 'bot-a1a', patch)
+  const origin = { x: PAD + road.x * TILE_PX - 8, y: PAD + (road.y + 1) * TILE_PX - 48 }
+  const doneImage = atlas.images.get(atlas.statusIcons.find((icon) => icon.state === 'done')!.image)!
+  const particleRects = (tick: number): Rect[] =>
+    doneEffectFor({ status: 'done', doneSeen: new Map([['d-1', 0]]) }, tick, 32, 48, doneImage.width, doneImage.height)!.particles.map((particle) => ({ x: origin.x + particle.x, y: origin.y + particle.y, width: 2, height: 2 }))
+  const pixelIs = (buffer: PixelBuffer, x: number, y: number, colour: Rgba): boolean => same(pixelAt(buffer, x, y), colour)
+
+  it('室外的完成态小人：正常动效下打勾图标四周有四粒 2×2 的 status.done 色粒子并随完成年龄向外散开；减少动态效果或 quiet 只画静态图标', () => {
+    const done = onRoad({ status: 'done', doneSeen: new Map([['d-1', 0]]) })
+    const still = render(done, { reducedMotion: true })
+    // 完成年龄 0：相对静态的完成态只多出四粒粒子
+    const age0 = render(done)
+    const particles0 = particleRects(0)
+    expect(diffOutsideRects(age0, still, particles0)).toBe(0)
+    for (const rect of particles0) {
+      let painted = 0
+      for (let y = rect.y; y < rect.y + 2; y++) for (let x = rect.x; x < rect.x + 2; x++) if (pixelIs(age0, x, y, doneColour)) painted++
+      expect(painted, `粒子 (${rect.x},${rect.y})`).toBe(4)
+    }
+    // 完成年龄 1：粒子离图标更远（距图标 3 加年龄乘 2 源像素），图标上跳
+    const age1 = render({ ...done, tick: 1 })
+    const particles1 = particleRects(1)
+    expect(particles1[0]!.x).toBeLessThan(particles0[0]!.x)
+    expect(particles1[3]!.x).toBeGreaterThan(particles0[3]!.x)
+    expect(diffCount(age1, still, spriteZone(road))).toBeGreaterThan(diffCount(age0, still, spriteZone(road)))
+    // 静态态：粒子所在位置与静态的空闲小人画面逐像素相同（没有画粒子），quiet 与减少动态效果同口径
+    const idleStill = render(onRoad(), { reducedMotion: true })
+    for (const rect of [...particles0, ...particles1]) expect(diffCount(still, idleStill, rect), '静态态不画粒子').toBe(0)
+    const quiet = render(done, { quiet: true })
+    expect(bytesEqual(quiet, still)).toBe(true)
+  })
+
+  /** 两幅缓冲在给定矩形之外不同的像素数。 */
+  function diffOutsideRects(a: PixelBuffer, b: PixelBuffer, rects: readonly Rect[]): number {
+    let count = 0
+    for (let y = 0; y < a.height; y++) {
+      for (let x = 0; x < a.width; x++) {
+        if (same(pixelAt(a, x, y), pixelAt(b, x, y))) continue
+        if (!rects.some((rect) => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)) count++
+      }
+    }
+    return count
+  }
+
+  it('全景不做举手朝向覆盖：室外的等你处理小人不因旁边的化身改变朝向，化身照常画进全景', () => {
+    const waiting = onRoad({ status: 'waiting', facing: 'down' })
+    const beside: Cell = { x: road.x + 3, y: road.y }
+    const avatar: AvatarDrawState = { cell: beside, prevCell: null, facing: 'down', moving: false, roomId: null, appearance: avatarAppearance(atlas, 'pixel-avatar') }
+    const withAvatar = render(waiting, { avatar })
+    const without = render(waiting)
+    expect(diffCount(withAvatar, without, spriteZone(road)), '举手小人的帧与图标带不因化身改变').toBe(0)
+    expect(diffCount(withAvatar, without, spriteZone(beside)), '化身画进了全景').toBeGreaterThan(0)
+    // 同一个小人在建筑内部画面里才会面向同房间的化身（由 draw-floor.test 覆盖）
   })
 })

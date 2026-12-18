@@ -22,6 +22,7 @@ import { type Cell, CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type FloorLayout, 
 import { type Scene, type SceneBot } from '../../main/scene/scene'
 import { frameIndexFor } from './animation-clock'
 import { blitRect, createBuffer, type PixelBuffer, type Rgba } from './blit'
+import { DONE_PARTICLE_SIZE, DONE_PARTICLE_SLOT, doneEffectFor, type DoneEffect } from './done-effect'
 import {
   DAYLIGHT_COLORS,
   type DaylightState,
@@ -264,22 +265,29 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
       }
     })
   }
-  const addSprite = (cell: Cell | null, origin: { x: number; y: number }, appearance: Appearance, facing: string, status: string, moving: boolean): void => {
+  // 完成态的室外小人在正常动效下带打勾跳动与粒子（electron-office-actor-interaction）；减少动态效果或 quiet 只画静态图标。
+  const doneIcon = atlas.statusIcons.find((i) => i.state === 'done')
+  const doneImage = doneIcon === undefined ? undefined : atlas.images.get(doneIcon.image)
+  const spriteDone = (bot: SceneBot): DoneEffect | null =>
+    staticFrames || bot.status !== 'done' || doneImage === undefined
+      ? null
+      : doneEffectFor(bot, scene.tick, atlas.characterFrame.width, atlas.characterFrame.height, doneImage.width, doneImage.height)
+  const addSprite = (cell: Cell | null, origin: { x: number; y: number }, appearance: Appearance, facing: string, status: string, moving: boolean, done: DoneEffect | null): void => {
     if (cell === null || isIndoors(layout, cell)) return
     if (origin.x >= view.width || origin.y >= view.height || origin.x + frameW <= 0 || origin.y + frameH <= 0) return
     layer.push({
       base: origin.y + frameH,
       x: origin.x,
-      draw: () => paintSprite(buffer, atlas, origin, frameW, appearance, facing, status, moving, animPhase, staticFrames, view.scale)
+      draw: () => paintSprite(buffer, atlas, origin, frameW, appearance, facing, status, moving, animPhase, staticFrames, view.scale, done)
     })
   }
   for (const bot of scene.bots) {
-    addSprite(bot.cell, townBotOrigin(bot, prevScene, staticFrames, stepProgress, cell, frameW, frameH, ox, oy), scene.appearanceOf(bot.botId), bot.facing, bot.status, bot.moving)
+    addSprite(bot.cell, townBotOrigin(bot, prevScene, staticFrames, stepProgress, cell, frameW, frameH, ox, oy), scene.appearanceOf(bot.botId), bot.facing, bot.status, bot.moving, spriteDone(bot))
   }
   for (const agent of scene.agents) {
     if (agent.cell === null) continue
     // Agent 小人不走动插值，但与 Bot 用同一套取帧规则
-    addSprite(agent.cell, spriteOrigin(agent.cell.x, agent.cell.y, cell, frameW, frameH, ox, oy), scene.agentAppearanceOf(agent.agentId), agent.facing, agent.status, agent.moving)
+    addSprite(agent.cell, spriteOrigin(agent.cell.x, agent.cell.y, cell, frameW, frameH, ox, oy), scene.agentAppearanceOf(agent.agentId), agent.facing, agent.status, agent.moving, null)
   }
   // 玩家化身（pixel-office-player-avatar）：只在室外（roomId 为 null）时画进全景，与小人混排进同一画家序；
   //    走动且非静态态时从上一格插值到目标格，减少动态效果或 quiet 取首帧并直接画在目标格；不画状态图标。
@@ -292,7 +300,7 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
       layer.push({
         base: origin.y + frameH,
         x: origin.x,
-        draw: () => paintSprite(buffer, atlas, origin, frameW, avatar.appearance, avatar.facing, null, avatar.moving, animPhase, staticFrames, view.scale)
+        draw: () => paintSprite(buffer, atlas, origin, frameW, avatar.appearance, avatar.facing, null, avatar.moving, animPhase, staticFrames, view.scale, null)
       })
     }
   }
@@ -398,7 +406,11 @@ export function ambientOrigin(cellAt: Cell, sprite: AmbientSprite, cellPx: numbe
   }
 }
 
-/** 画一个小人帧（与 drawFloor.drawSprite 同一套取帧、叠层与状态图标规则）：取帧按状态动画与动画相位，状态图标画在头顶正上方。 */
+/**
+ * 画一个小人帧（与 drawFloor.drawSprite 同一套取帧、叠层与状态图标规则）：取帧按状态动画与动画相位，状态图标画在头顶正上方。
+ * 完成动效（electron-office-actor-interaction）：正常动效下打勾图标按完成年龄上下跳动，四周画出四粒 2×2 的 status.done 色粒子；
+ * 没有完成动效时逐像素不变。
+ */
 function paintSprite(
   buffer: PixelBuffer,
   atlas: Atlas,
@@ -410,7 +422,8 @@ function paintSprite(
   moving: boolean,
   animPhase: number,
   staticFrames: boolean,
-  scale: number
+  scale: number,
+  done: DoneEffect | null
 ): void {
   // status 为 null 是玩家化身：走动取 walk、待机取 idle，且不画状态图标
   const anim = moving && !staticFrames ? 'walk' : (status === null ? 'idle' : (atlas.derivation.stateAnims[status] ?? 'idle'))
@@ -447,6 +460,7 @@ function paintSprite(
   if (icon === undefined) return
   const image = atlas.images.get(icon.image)
   if (image === undefined) return
+  const iconDy = done === null ? 0 : done.iconDy
   blitRect(buffer, {
     source: readImageIndices(atlas, image),
     sourceWidth: image.width,
@@ -456,10 +470,19 @@ function paintSprite(
     width: image.width,
     height: image.height,
     destX: origin.x + ((frameW - image.width * scale) / 2 | 0),
-    destY: origin.y - image.height * scale,
+    destY: origin.y + (-image.height + iconDy) * scale,
     scale,
     palette: atlas.palette.map((p) => p.rgba)
   })
+  if (done !== null) {
+    const colour = atlas.paletteByName.get(DONE_PARTICLE_SLOT)?.rgba
+    if (colour !== undefined) {
+      const size = DONE_PARTICLE_SIZE * scale
+      for (const particle of done.particles) {
+        fillRectClipped(buffer, origin.x + particle.x * scale, origin.y + particle.y * scale, size, size, colour)
+      }
+    }
+  }
 }
 
 /** 调色板里最亮或最暗的不透明色（按 r+g+b 之和，并列取下标小者）：高亮框颜色只取 atlas 调色板，不新增色值。 */

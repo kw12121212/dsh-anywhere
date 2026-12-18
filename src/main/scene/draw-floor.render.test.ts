@@ -768,3 +768,44 @@ describe('draw-floor > 悬停高亮：目标房间包围盒或小人身体框的
     expect(pixel(bigLit, x0 + 6, y0 + 6)).toEqual(pixel(big, x0 + 6, y0 + 6))
   })
 })
+
+describe('draw-floor > 村民互动（electron-office-actor-interaction）：完成态的打勾跳动与四粒 status.done 色粒子', () => {
+  const atlas = loadAtlas()
+  const spec = loadSceneSpec()
+  const scene = buildScene(spec, atlas, envelopeValue(fixturePath('simple-packing', 'state')), envelopeValue(fixturePath('simple-packing', 'live')), null, 0)
+  const layout = [...scene.layouts.values()][0] as FloorLayout
+  const view = { width: layout.width * TILE, height: layout.height * TILE, scrollX: 0, scrollY: 0, scale: 1 }
+  // 南侧建筑里的小人：头顶的图标与粒子都在画面内（北侧顶行的小人图标落在视口之上）
+  const doneBot = [...scene.bots].sort((a, b) => (b.cell?.y ?? 0) - (a.cell?.y ?? 0))[0]!
+  const doneAt = (tick: number): Scene => ({ ...scene, tick, bots: scene.bots.map((bot) => (bot.botId === doneBot.botId ? { ...bot, status: 'done' as const, doneSeen: new Map([['d-1', 0]]) } : bot)) })
+  const draw = (at: Scene, extra: Partial<DrawFloorInput> = {}): Buffer => drawFloor({ scene: at, floorId: layout.floorId, atlas, view, background: CLEAR, ...extra })
+  const doneColour = atlas.paletteByName.get('status.done')!.rgba
+  const doneImage = atlas.images.get(atlas.statusIcons.find((icon) => icon.state === 'done')!.image)!
+
+  it('正常动效：相对静态的完成态恰好多出 16 个 status.done 色像素（四粒 2×2）；完成年龄越大粒子离小人越远', () => {
+    const still = draw(doneAt(0), { reducedMotion: true })
+    const age0 = draw(doneAt(0))
+    const particles0 = diffPixels(age0, still)
+    expect(particles0).toHaveLength(16)
+    for (const [x, y] of particles0) expect(pixel(age0, x, y)).toEqual(doneColour)
+    const age3 = draw(doneAt(3))
+    const particles3 = diffPixels(age3, draw(doneAt(3), { reducedMotion: true }))
+    expect(particles3).toHaveLength(16)
+    for (const [x, y] of particles3) expect(pixel(age3, x, y)).toEqual(doneColour)
+    const cell = doneBot.cell!
+    const originX = cell.x * TILE - 8 + ((32 - doneImage.width) / 2 | 0) + doneImage.width / 2
+    const originY = (cell.y + 1) * TILE - 48 - doneImage.height / 2
+    const reachOf = (points: [number, number][]): number => Math.max(...points.map(([x, y]) => Math.max(Math.abs(x + 0.5 - originX), Math.abs(y + 0.5 - originY))))
+    expect(reachOf(particles3)).toBeGreaterThan(reachOf(particles0))
+    // 头顶图标与四粒粒子都画在画面内
+    expect(Math.min(...particles0.map(([, y]) => y))).toBeGreaterThanOrEqual(0)
+  })
+
+  it('减少动态效果或团队 motion 为 quiet：只画静态打勾图标，没有粒子，两种口径画面相同', () => {
+    const reduced = draw(doneAt(1), { reducedMotion: true })
+    const quiet = draw(doneAt(1), { quiet: true })
+    expect(diffPixels(reduced, quiet)).toEqual([])
+    // 正常动效相对静态的差异里有图标位移与 16 个粒子像素
+    expect(diffPixels(draw(doneAt(1)), reduced).length).toBeGreaterThan(16)
+  })
+})

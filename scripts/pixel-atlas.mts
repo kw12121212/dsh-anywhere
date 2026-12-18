@@ -23,7 +23,7 @@ export const TILE_SIZE = 16
 export const ICON_SIZE = 16
 export const BADGE_SIZE = 8
 export const BUBBLE_HEIGHT = 16
-export const EXPECTED_FRAME_COUNT = 26
+export const EXPECTED_FRAME_COUNT = 32
 /** 环境生物母版帧的边长（像素）。 */
 export const AMBIENT_SIZE = 16
 /**

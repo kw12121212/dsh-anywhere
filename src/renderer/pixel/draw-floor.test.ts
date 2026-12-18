@@ -8,7 +8,8 @@ import { type Atlas, parseAtlas } from '../../main/scene/atlas'
 import { avatarAppearance, type Appearance } from '../../main/scene/appearance'
 import { buildScene, type Scene } from '../../main/scene/scene'
 import { parseSceneSpec, type SceneSpec } from '../../main/scene/spec'
-import { TILE_PX, drawFloor, frameCountOf, type AvatarDrawState } from './draw-floor'
+import { avatarFacingOverride, TILE_PX, drawFloor, firstFrame, frameCountOf, selectFrame, type AvatarDrawState } from './draw-floor'
+import { doneEffectFor } from './done-effect'
 import type { PixelBuffer, Rgba } from './blit'
 
 /** 渲染层 tsconfig 不带 node 类型，也不引用 main 侧的夹具工具：经非字面量的动态 import 读仓库根文件。 */
@@ -133,5 +134,162 @@ describe('drawFloor 的玩家化身（pixel-office-player-avatar）', () => {
     expect(framesEqual(midway, atTo), '中间态不在目标格').toBe(false)
     // 静态态不插值：直接画在目标格
     expect(framesEqual(render({ avatar: avatar({ moving: true, prevCell: from }), stepProgress: 0.5, reducedMotion: true }), render({ avatar: avatar() }))).toBe(true)
+  })
+})
+
+describe('drawFloor 的村民互动（electron-office-actor-interaction）：举手帧、化身同房间举手朝向覆盖与完成动效', () => {
+  type Bot = Scene['bots'][number]
+  const seat = scene.bots[0]!.cell as { x: number; y: number }
+  const patchBot = (botId: string, patch: Partial<Bot>): Scene => ({ ...scene, bots: scene.bots.map((b) => (b.botId === botId ? { ...b, ...patch } : b)) })
+  interface Rect {
+    readonly x: number
+    readonly y: number
+    readonly width: number
+    readonly height: number
+  }
+  /** 小人帧原点（32×48，脚底对齐格底边）在缓冲里的坐标。 */
+  const frameOrigin = (cell: { x: number; y: number }): { x: number; y: number } => ({ x: cell.x * TILE_PX - 8 - floorView.scrollX, y: (cell.y + 1) * TILE_PX - 48 - floorView.scrollY })
+  /** 某格小人帧连同头顶 16 源像素图标带的缓冲矩形。 */
+  const zoneOf = (cell: { x: number; y: number }): Rect => ({ ...frameOrigin(cell), width: 32, height: 64 })
+  const inRect = (x: number, y: number, rect: Rect): boolean => x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height
+  /** 两幅缓冲在矩形内不同的像素数。 */
+  const rectDiff = (a: PixelBuffer, b: PixelBuffer, rect: Rect): number => {
+    let count = 0
+    for (let y = rect.y; y < rect.y + rect.height; y++) {
+      for (let x = rect.x; x < rect.x + rect.width; x++) {
+        const o = (y * a.width + x) * 4
+        if (a.data[o] !== b.data[o] || a.data[o + 1] !== b.data[o + 1] || a.data[o + 2] !== b.data[o + 2] || a.data[o + 3] !== b.data[o + 3]) count++
+      }
+    }
+    return count
+  }
+  /** 两幅缓冲在给定矩形之外不同的像素数。 */
+  const diffOutside = (a: PixelBuffer, b: PixelBuffer, rects: readonly Rect[]): number => {
+    let count = 0
+    for (let y = 0; y < a.height; y++) {
+      for (let x = 0; x < a.width; x++) {
+        const o = (y * a.width + x) * 4
+        if (a.data[o] === b.data[o] && a.data[o + 1] === b.data[o + 1] && a.data[o + 2] === b.data[o + 2] && a.data[o + 3] === b.data[o + 3]) continue
+        if (!rects.some((rect) => inRect(x, y, rect))) count++
+      }
+    }
+    return count
+  }
+
+  it('举手帧四个方向各 2 帧：朝左取 raise-left-0、raise-left-1 且不翻转，朝右取 raise-right-0、raise-right-1 且翻转，朝上、朝下各取本向帧', () => {
+    const left = [selectFrame(atlas, 'raise', 'left', 0), selectFrame(atlas, 'raise', 'left', 1)]
+    expect(left.map((frame) => frame?.id)).toEqual(['raise-left-0', 'raise-left-1'])
+    expect(left.every((frame) => frame?.flip === false && frame?.dir === 'left' && frame?.resolvedDir === 'left')).toBe(true)
+    const right = [selectFrame(atlas, 'raise', 'right', 0), selectFrame(atlas, 'raise', 'right', 1)]
+    expect(right.map((frame) => frame?.id)).toEqual(['raise-right-0', 'raise-right-1'])
+    expect(right.every((frame) => frame?.flip === true && frame?.dir === 'right' && frame?.resolvedDir === 'left')).toBe(true)
+    expect([selectFrame(atlas, 'raise', 'up', 0)?.id, selectFrame(atlas, 'raise', 'up', 1)?.id]).toEqual(['raise-up-0', 'raise-up-1'])
+    expect([selectFrame(atlas, 'raise', 'down', 0)?.id, selectFrame(atlas, 'raise', 'down', 1)?.id]).toEqual(['raise-0', 'raise-1'])
+    for (const facing of ['up', 'right', 'down', 'left']) expect(frameCountOf(atlas, 'raise', facing), facing).toBe(2)
+  })
+
+  it('朝左行走只取左帧、不混入翻转的右帧：4 帧全部不翻转；朝右 4 帧全部翻转；待机只有朝下的帧，别的朝向回退到朝下首帧', () => {
+    expect(frameCountOf(atlas, 'walk', 'left')).toBe(4)
+    const left = [0, 1, 2, 3].map((index) => selectFrame(atlas, 'walk', 'left', index))
+    expect(left.every((frame) => frame?.dir === 'left' && frame?.flip === false)).toBe(true)
+    expect(left.map((frame) => frame?.id)).toEqual(['walk-left-0', 'walk-left-1', 'walk-left-2', 'walk-left-3'])
+    expect(frameCountOf(atlas, 'walk', 'right')).toBe(4)
+    expect([0, 1, 2, 3].map((index) => selectFrame(atlas, 'walk', 'right', index)).every((frame) => frame?.dir === 'right' && frame?.flip === true)).toBe(true)
+    for (const facing of ['left', 'right', 'up']) {
+      expect(frameCountOf(atlas, 'idle', facing), facing).toBe(0)
+      expect(firstFrame(atlas, 'idle', facing), facing).toBeNull()
+    }
+    expect(firstFrame(atlas, 'idle', 'down')?.id).toBe('idle-0')
+  })
+
+  it('avatarFacingOverride：只在化身与举手的 Bot 同房间、同楼层且不同格时给出朝向，同格、不同房间、不同状态或没有化身时为 null', () => {
+    const waiting = patchBot('bot-a', { status: 'waiting' })
+    const bot = waiting.bots[0]!
+    const avatarAt = (cell: { x: number; y: number }, roomId: string | null = room.roomId): AvatarDrawState => ({ cell, prevCell: null, facing: 'down', moving: false, roomId, appearance })
+    expect(avatarFacingOverride(bot, avatarAt({ x: seat.x + 3, y: seat.y + 3 }), floorId)).toBe('right')
+    expect(avatarFacingOverride(bot, avatarAt({ x: seat.x, y: seat.y + 3 }), floorId)).toBe('down')
+    expect(avatarFacingOverride(bot, avatarAt(seat), floorId)).toBeNull()
+    expect(avatarFacingOverride(bot, avatarAt({ x: seat.x + 3, y: seat.y + 3 }, 'room-elsewhere'), floorId)).toBeNull()
+    expect(avatarFacingOverride(bot, avatarAt({ x: seat.x + 3, y: seat.y + 3 }, null), floorId)).toBeNull()
+    expect(avatarFacingOverride(bot, null, floorId)).toBeNull()
+    expect(avatarFacingOverride(bot, avatarAt({ x: seat.x + 3, y: seat.y + 3 }), 'another-floor')).toBeNull()
+    expect(avatarFacingOverride(patchBot('bot-a', { status: 'working' }).bots[0]!, avatarAt({ x: seat.x + 3, y: seat.y + 3 }), floorId)).toBeNull()
+    expect(avatarFacingOverride({ ...bot, cell: null }, avatarAt({ x: seat.x + 3, y: seat.y + 3 }), floorId)).toBeNull()
+  })
+
+  it('建筑内部里举手的 Bot 面向同房间的化身：像素与「场景 facing 朝向化身」的画面一致；不同房间或不是 waiting 时不覆盖；小镇全景不在此层', () => {
+    const waiting = patchBot('bot-a', { status: 'waiting', facing: 'down' })
+    // 化身在工位右下方 3 格：两轴绝对值相等取水平轴，举手的小人面向 right；两帧水平不重叠
+    const farCell = { x: seat.x + 3, y: seat.y + 3 }
+    const avatarNear: AvatarDrawState = { cell: farCell, prevCell: null, facing: 'down', moving: false, roomId: room.roomId, appearance }
+    const drawn = render({ scene: waiting, avatar: avatarNear })
+    const referenceRight = render({ scene: patchBot('bot-a', { status: 'waiting', facing: 'right' }) })
+    const referenceDown = render({ scene: waiting })
+    const botZone = zoneOf(seat)
+    expect(rectDiff(drawn, referenceRight, botZone), '举手小人的帧与图标带同「面向 right」的画面逐像素一致').toBe(0)
+    expect(rectDiff(drawn, referenceDown, botZone), '面向化身后与场景 facing 的画面不同').toBeGreaterThan(0)
+    expect(rectDiff(drawn, referenceRight, zoneOf(farCell)), '化身确实画进了画面').toBeGreaterThan(0)
+    // 对照：化身在别的房间、或 Bot 不是 waiting 时不覆盖
+    const elsewhere: AvatarDrawState = { ...avatarNear, roomId: 'room-elsewhere' }
+    expect(rectDiff(render({ scene: waiting, avatar: elsewhere }), referenceDown, botZone)).toBe(0)
+    const working = patchBot('bot-a', { status: 'working', facing: 'down' })
+    expect(rectDiff(render({ scene: working, avatar: avatarNear }), render({ scene: working }), botZone)).toBe(0)
+  })
+
+  it('完成动效：正常动效下打勾图标按完成年龄上下跳动、四周四粒 2×2 的 status.done 色粒子随年龄向外散开；减少动态效果或 quiet 只画静态图标', () => {
+    const doneIcon = atlas.statusIcons.find((icon) => icon.state === 'done')!
+    const doneImage = atlas.images.get(doneIcon.image)!
+    const doneColour = atlas.paletteByName.get('status.done')!.rgba
+    const doneAt = (tick: number): Scene => ({ ...patchBot('bot-a', { status: 'done', doneSeen: new Map([['d-1', 0]]) }), tick })
+    const origin = frameOrigin(seat)
+    const iconRect = (iconDy: number): Rect => ({ x: origin.x + ((32 - doneImage.width) / 2 | 0), y: origin.y - doneImage.height + iconDy, width: doneImage.width, height: doneImage.height })
+    const particleRects = (tick: number): Rect[] =>
+      doneEffectFor({ status: 'done', doneSeen: new Map([['d-1', 0]]) }, tick, 32, 48, doneImage.width, doneImage.height)!.particles.map((particle) => ({ x: origin.x + particle.x, y: origin.y + particle.y, width: 2, height: 2 }))
+    const pixelIs = (buffer: PixelBuffer, x: number, y: number, colour: Rgba): boolean => {
+      const o = (y * buffer.width + x) * 4
+      return buffer.data[o] === colour.r && buffer.data[o + 1] === colour.g && buffer.data[o + 2] === colour.b && buffer.data[o + 3] === colour.a
+    }
+    const baseline = render()
+    // 无动效的完成态（减少动态效果）：同一个 done 姿态帧，只画原位的静态打勾图标
+    const staticDone = render({ scene: doneAt(1), reducedMotion: true })
+    // 完成年龄 0：图标不偏移，相对无动效的完成态只多出四粒 2×2 的 status.done 色粒子
+    const age0 = render({ scene: doneAt(0) })
+    const particles0 = particleRects(0)
+    expect(diffOutside(age0, staticDone, particles0)).toBe(0)
+    for (const rect of particles0) {
+      expect(rectDiff(age0, staticDone, rect), '一粒粒子是 2×2 共 4 个像素').toBe(4)
+      for (let y = rect.y; y < rect.y + 2; y++) for (let x = rect.x; x < rect.x + 2; x++) expect(pixelIs(age0, x, y, doneColour), `粒子像素 (${x},${y})`).toBe(true)
+    }
+    // 完成年龄 1：图标上移 2 源像素，粒子外移到距图标 5 源像素
+    const age1 = render({ scene: doneAt(1) })
+    const particles1 = particleRects(1)
+    expect(diffOutside(age1, staticDone, [iconRect(0), iconRect(-2), ...particles1])).toBe(0)
+    for (const rect of particles1) {
+      expect(rectDiff(age1, staticDone, rect)).toBe(4)
+      for (let y = rect.y; y < rect.y + 2; y++) for (let x = rect.x; x < rect.x + 2; x++) expect(pixelIs(age1, x, y, doneColour), `粒子像素 (${x},${y})`).toBe(true)
+    }
+    // 粒子随图标一起跳动并相对图标中心向外散开（距图标 3 加年龄乘 2 源像素）：扣掉各自的图标偏移后，年龄 1 的粒子更远离中心
+    expect(particles1[0]!.x).toBeLessThan(particles0[0]!.x)
+    expect(particles1[0]!.y - -2).toBeLessThan(particles0[0]!.y - 0)
+    expect(particles1[3]!.x).toBeGreaterThan(particles0[3]!.x)
+    expect(particles1[3]!.y - -2).toBeGreaterThan(particles0[3]!.y - 0)
+    // 图标整体上移 2 源像素：上移后的图标矩形里每个像素与年龄 0 的图标对应像素相同
+    const moved = iconRect(-2)
+    const still = iconRect(0)
+    for (let y = 0; y < moved.height; y++) {
+      for (let x = 0; x < moved.width; x++) {
+        const at = ((moved.y + y) * age1.width + moved.x + x) * 4
+        const from = ((still.y + y) * age0.width + still.x + x) * 4
+        expect([age1.data[at], age1.data[at + 1], age1.data[at + 2], age1.data[at + 3]], `上移后的图标像素 (${x},${y})`).toEqual([age0.data[from], age0.data[from + 1], age0.data[from + 2], age0.data[from + 3]])
+      }
+    }
+    // 静态态（减少动态效果或 quiet）：没有跳动也没有粒子——粒子所在的位置与静态的空闲小人画面逐像素相同
+    const staticBaseline = render({ reducedMotion: true })
+    const quietDone = render({ scene: doneAt(1), quiet: true })
+    expect(quietDone.data.every((byte, index) => byte === staticDone.data[index])).toBe(true)
+    for (const rect of [...particles0, ...particles1]) expect(rectDiff(staticDone, staticBaseline, rect), '静态态不画粒子').toBe(0)
+    // 没有完成态 Bot 时输出不变：状态不是 done 的同一个小人画面与基线逐字节一致
+    const settled = render({ scene: patchBot('bot-a', { doneSeen: new Map([['d-1', 0]]) }) })
+    expect(settled.data.every((byte, index) => byte === baseline.data[index])).toBe(true)
   })
 })

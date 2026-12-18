@@ -18,11 +18,13 @@ import {
   type Rgba
 } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
+import { directionToward } from '../../main/scene/interaction'
 import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, type Cell, cellKind, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
 import { type Scene, type SceneBot } from '../../main/scene/scene'
 import { INWORLD_PALETTE_SLOTS, type InworldDrawLayer } from './inworld-info'
 import { frameIndexFor, stepOffset } from './animation-clock'
 import { blitRect, createBuffer, type PixelBuffer } from './blit'
+import { DONE_PARTICLE_SIZE, DONE_PARTICLE_SLOT, doneEffectFor, type DoneEffect } from './done-effect'
 
 /**
  * 格种类 → 瓦片 id。开放区无外墙、帧清单未登记专属地板瓦片：沿用 floor 瓦片铺地
@@ -313,19 +315,29 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
   //     这里只按 INWORLD_PALETTE_SLOTS 解析图集调色板槽位填色；不传 inworld 时一笔不画。
   if (input.inworld !== undefined && input.inworld !== null) paintInworld(buffer, atlas, input.inworld, view, ox, oy)
 
-  // 3. 小人层：格 y 升序（画家序：下方的盖住上方的），同 y 按 x 升序
+  // 3. 小人层：格 y 升序（画家序：下方的盖住上方的），同 y 按 x 升序。
+  //    举手等你处理的小人与玩家化身同房间时面向化身（表现层覆盖，不改场景）；完成态小人在正常动效下带打勾跳动与粒子。
   const frameW = atlas.characterFrame.width * view.scale
   const frameH = atlas.characterFrame.height * view.scale
+  const avatar = input.avatar ?? null
+  const doneIcon = atlas.statusIcons.find((i) => i.state === 'done')
+  const doneImage = doneIcon === undefined ? undefined : atlas.images.get(doneIcon.image)
+  const spriteDone = (bot: SceneBot): DoneEffect | null =>
+    staticFrames || bot.status !== 'done' || doneImage === undefined
+      ? null
+      : doneEffectFor(bot, scene.tick, atlas.characterFrame.width, atlas.characterFrame.height, doneImage.width, doneImage.height)
   const sprites: { y: number; x: number; draw: () => void }[] = []
   for (const bot of scene.bots) {
     if (bot.floorId !== floorId || bot.cell === null) continue
     const origin = botOrigin(bot, prevScene, staticFrames, stepProgress, cell, frameW, frameH, ox, oy)
     if (outsideViewport(origin, frameW, frameH, view)) continue
     const appearance = scene.appearanceOf(bot.botId)
+    const facing = avatarFacingOverride(bot, avatar, floorId) ?? bot.facing
+    const done = spriteDone(bot)
     sprites.push({
       y: origin.y,
       x: origin.x,
-      draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, bot.facing, bot.status, bot.moving, animPhase, staticFrames, view.scale)
+      draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, facing, bot.status, bot.moving, animPhase, staticFrames, view.scale, done)
     })
   }
   for (const agent of scene.agents) {
@@ -342,7 +354,6 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
   }
   // 玩家化身（pixel-office-player-avatar）：建筑内部只画在当前房间里的化身；室外的化身不在室内画面出现。
   //    取帧与小人相同（走动取 walk、待机取 idle），减少动态效果或 quiet 取首帧并直接画在目标格、不插值；不画状态图标。
-  const avatar = input.avatar ?? null
   if (avatar !== null && avatar.roomId !== null) {
     const base = spriteOrigin(avatar.cell.x, avatar.cell.y, cell, frameW, frameH, ox, oy)
     const stepping = avatar.moving && !staticFrames && avatar.prevCell !== null
@@ -521,22 +532,44 @@ export function resolvePart(slot: LayoutSlot, facing: string, appearance: Appear
   return part === '' || part.includes('{') ? null : part
 }
 
+/**
+ * 某动作在指定朝向可用的帧（electron-office-actor-interaction）：先取 dir 恰为该朝向的帧，
+ * 没有再退回 resolvedDir（布局朝向）等于该朝向的帧——朝左只取左帧、朝右只取翻转的右帧，同一朝向不混入翻转帧。
+ * 待机与工作动作只有朝下的帧：朝左、右、上时退回布局朝向也找不到，由调用方回退到朝下的待机首帧。
+ */
+function framesForFacing(atlas: Atlas, anim: string, facing: string): readonly CharacterFrame[] {
+  const frames = framesOfAnim(atlas, anim)
+  const exact = frames.filter((f) => f.dir === facing)
+  return exact.length > 0 ? exact : frames.filter((f) => f.resolvedDir === facing)
+}
+
 /** 取某动作在指定朝向的首帧（index 最小）：首帧形态不播放动画。 */
 export function firstFrame(atlas: Atlas, anim: string, facing: string): CharacterFrame | null {
-  const frames = framesOfAnim(atlas, anim).filter((f) => f.resolvedDir === facing || f.dir === facing)
-  return frames[0] ?? null
+  return framesForFacing(atlas, anim, facing)[0] ?? null
 }
 
 /** 按动作、朝向与帧序号选帧（帧序号由 frameIndexFor 按动画相位与帧数取模得到）。 */
 export function selectFrame(atlas: Atlas, anim: string, facing: string, index: number): CharacterFrame | null {
-  const frames = framesOfAnim(atlas, anim).filter((f) => f.resolvedDir === facing || f.dir === facing)
+  const frames = framesForFacing(atlas, anim, facing)
   if (frames.length === 0) return null
   return frames[Math.abs(index) % frames.length] ?? null
 }
 
 /** 某动作在指定朝向登记的帧数（帧清单）；没登记该朝向为 0。 */
 export function frameCountOf(atlas: Atlas, anim: string, facing: string): number {
-  return framesOfAnim(atlas, anim).filter((f) => f.resolvedDir === facing || f.dir === facing).length
+  return framesForFacing(atlas, anim, facing).length
+}
+
+/**
+ * 建筑内部里举手等你处理的小人面对同一房间的玩家化身（interaction 的表现层覆盖，不改 Scene 与格子）：
+ * 化身在室内、小人 status 为 waiting、currentRoomId 与化身的 roomId 相同且在同一楼层、两格不同时，
+ * 表现朝向取从小人格指向化身的朝向（主导轴 x 优先）；同格没有方向、不同房间、没有化身或不是 waiting 时返回 null，沿用场景 facing。
+ */
+export function avatarFacingOverride(bot: SceneBot, avatar: AvatarDrawState | null, floorId: string): string | null {
+  if (avatar === null || avatar.roomId === null || bot.status !== 'waiting') return null
+  if (bot.currentRoomId !== avatar.roomId || bot.floorId !== floorId || bot.cell === null) return null
+  if (bot.cell.x === avatar.cell.x && bot.cell.y === avatar.cell.y) return null
+  return directionToward(bot.cell, avatar.cell)
 }
 
 function drawSprite(
@@ -550,7 +583,9 @@ function drawSprite(
   moving: boolean,
   animPhase: number,
   staticFrames: boolean,
-  scale: number
+  scale: number,
+  /** 完成动效（status 为 done 的 Bot）；减少动态效果或 quiet 时传 null，只画静态图标。 */
+  done: DoneEffect | null = null
 ): void {
   // 取帧按状态动画（帧清单 stateAnims）与动画相位：走动且非静态态取 walk，其余取状态对应的动作；
   // 减少动态效果或 quiet 时恒取首帧（error、done 等单帧动作自然恒定）
@@ -583,12 +618,15 @@ function drawSprite(
       palette
     })
   }
-  // 状态图标：形状与颜色都来自帧清单（不只靠颜色），画在小人头顶正上方
+  // 状态图标：形状与颜色都来自帧清单（不只靠颜色），画在小人头顶正上方。
+  // 完成动效（electron-office-actor-interaction）：正常动效下打勾图标按完成年龄上下跳动，四周画出四粒 2×2 的 status.done 色粒子；
+  // 没有完成动效时图标落点与不传时逐像素一致。
   if (status === null) return
   const icon = atlas.statusIcons.find((i) => i.state === status)
   if (icon === undefined) return
   const image = atlas.images.get(icon.image)
   if (image === undefined) return
+  const iconDy = done === null ? 0 : done.iconDy
   blitRect(buffer, {
     source: readImageIndices(atlas, image),
     sourceWidth: image.width,
@@ -598,8 +636,17 @@ function drawSprite(
     width: image.width,
     height: image.height,
     destX: origin.x + ((frameW - image.width * scale) / 2 | 0),
-    destY: origin.y - image.height * scale,
+    destY: origin.y + (-image.height + iconDy) * scale,
     scale,
     palette: atlas.palette.map((p) => p.rgba)
   })
+  if (done !== null) {
+    const colour = atlas.paletteByName.get(DONE_PARTICLE_SLOT)?.rgba
+    if (colour !== undefined) {
+      const size = DONE_PARTICLE_SIZE * scale
+      for (const particle of done.particles) {
+        fillRectClipped(buffer, origin.x + particle.x * scale, origin.y + particle.y * scale, size, size, colour)
+      }
+    }
+  }
 }
