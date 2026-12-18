@@ -415,18 +415,21 @@ test.describe('像素场景家具层', () => {
         open.furniturePixels = open.furniturePixels.filter((p) => !(p.y >= benchRow && p.y < benchRow + cell && benchColumns.some((bx) => p.x >= bx && p.x < bx + cell)))
         // 【适配理由：pixel-town-bulletin-board 起广场开放区顶行居中两格画着公告栏（木框用家具色），在工位家具之上多分出一组；
         //   同长椅一样在分组前剔除这两格里的家具色像素。这两格在画布上的矩形取自公告栏热区（随镜头定位的内联 transform 与宽高，
-        //   按画布缓冲宽与 CSS 宽之比折算），下面的分组数、每组高度与像素数断言原样保留】
-        const board = await page.evaluate(() => {
-          const el = document.querySelector('[data-testid="scene-hit-target"][data-hit-kind="bulletin-board"]') as HTMLElement | null
+        //   按画布缓冲宽与 CSS 宽之比折算），下面的分组数、每组高度与像素数断言原样保留。
+        //   【适配理由：pixel-town-calendar 起广场顶行最右一格画着日历牌（牌身同样用家具木色），按同一办法剔除：两个广场物件热区一起取】
+        // 两个广场物件（公告栏、日历牌）的热区矩形：都应在画布上
+        const boards = await page.evaluate(() => ['bulletin-board', 'calendar-board'].map((kind) => {
+          const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="${kind}"]`) as HTMLElement | null
           const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement | null
           if (el === null || canvas === null) return null
           const m = /translate\(([-0-9.]+)px,\s*([-0-9.]+)px\)/.exec(el.style.transform)
           const ratio = canvas.getBoundingClientRect().width === 0 ? 1 : canvas.width / canvas.getBoundingClientRect().width
           return { x: (m === null ? 0 : Number.parseFloat(m[1]!)) * ratio, y: (m === null ? 0 : Number.parseFloat(m[2]!)) * ratio, width: (Number.parseFloat(el.style.width) || 0) * ratio, height: (Number.parseFloat(el.style.height) || 0) * ratio }
-        })
-        expect(board, '小镇全景里有公告栏热区').not.toBeNull()
-        const boardBox = board as { x: number; y: number; width: number; height: number }
-        open.furniturePixels = open.furniturePixels.filter((p) => !(p.x >= boardBox.x && p.x < boardBox.x + boardBox.width && p.y >= boardBox.y && p.y < boardBox.y + boardBox.height))
+        }))
+        expect(boards[0], '小镇全景里有公告栏热区').not.toBeNull()
+        expect(boards[1], '小镇全景里有日历牌热区').not.toBeNull()
+        const plazaBoxes = boards as { x: number; y: number; width: number; height: number }[]
+        open.furniturePixels = open.furniturePixels.filter((p) => !plazaBoxes.some((b) => p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height))
         const groups = groupByRowGap(open.furniturePixels, 2 * cell)
         console.log(`家具 ② 开放工位区: canvas ${open.width}x${open.height} scale=${townZoom} 开放区包围盒 ${plaza.minX},${plaza.minY} ${plaza.bboxW}x${plaza.bboxH} furniture=${open.furniture} (>= ${scaled(3000)}) groups=${describeGroups(groups)}`)
         expect(plaza.bboxW, '开放区包围盒在画布内且不小于一格').toBeGreaterThanOrEqual(cell)

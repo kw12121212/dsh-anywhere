@@ -84,6 +84,11 @@ export class FakeDsh {
   private schedulesList: { id: string; sessionId: string; title: string; prompt: string; paused: boolean; canPause?: boolean }[] = [
     { id: 'sc-1', sessionId: 'sess-1', title: 'Daily Digest', prompt: 'Summarize', paused: false, canPause: true }
   ]
+  // schedules 应答模式（pixel-town-calendar e2e）：缺省沿用上面的内置列表（既有 pixel-settings 等用例的应答形态不变）；
+  // 'tasks' 返回带完整字段的任务列表（kind / time / timeZone / weekdays / everySeconds / expression / scheduledAt / status / state / botId / roomId），
+  // 'disabled' 返回 available:false，'unsupported' 返回 code 为 bot/not-found 且 message 以 Unknown endpoint 开头的失败信封。
+  private schedulesMode: 'default' | 'tasks' | 'disabled' | 'unsupported' = 'default'
+  private schedulesTasks: Record<string, unknown>[] = []
   private memoryTidy: { scope: 'own' | 'team' | 'group'; batch: string; at: number; merged: number; moved: number; retired: number; items: unknown[] } | null = null
   private browserFrameValue: { mime: string; data: string; url: string; title: string } = {
     mime: 'image/jpeg',
@@ -110,6 +115,12 @@ export class FakeDsh {
 
   setCapabilities(caps: string[] | null): void {
     this.customCapabilities = caps
+  }
+
+  /** 切换 schedules 应答模式；'tasks' 模式带完整任务列表（prompt 原样返回，供哨兵断言）。 */
+  setSchedules(mode: 'tasks' | 'disabled' | 'unsupported' | 'default', tasks: Record<string, unknown>[] = []): void {
+    this.schedulesMode = mode
+    this.schedulesTasks = tasks
   }
 
   async start(port = 0): Promise<void> {
@@ -850,6 +861,9 @@ export class FakeDsh {
       case 'diagnostics-clear':
         return { ok: true, value: { ok: true } }
       case 'schedules':
+        if (this.schedulesMode === 'disabled') return { ok: true, value: { available: false, tasks: [] } }
+        if (this.schedulesMode === 'unsupported') return { ok: false, error: { code: 'bot/not-found', message: 'Unknown endpoint: schedules', details: {} } }
+        if (this.schedulesMode === 'tasks') return { ok: true, value: { available: true, canPause: true, tasks: this.schedulesTasks } }
         return { ok: true, value: { tasks: this.schedulesList, schedules: this.schedulesList } }
       case 'schedule-create': {
         const w = p['when'] as Record<string, unknown> | undefined
