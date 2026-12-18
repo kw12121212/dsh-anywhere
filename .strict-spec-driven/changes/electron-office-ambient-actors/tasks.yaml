@@ -47,7 +47,7 @@ sections:
       text: |-
         最终回归与范围/红线门：白名单 `src/main/scene/**`、`scripts/pixel-atlas.mts`、`scripts/pixel-atlas.test.mts`、`scripts/pixel-scene.mts`、`scripts/pixel-scene.test.mts`、`src/renderer/pixel/draw-town.ts`、`draw-town.test.ts`、`animation-clock.ts`、`animation-clock.test.ts`、`PixelShell.tsx`、`PixelShell.test.tsx`、`assets/pixel/**`、`testdata/pixel-office/**`、`e2e/pixel-*.spec.ts`、docs 两文件、变更目录；红线 android、testdata/design、src/preload、package-lock.json、tools、.github/workflows、其它 scripts、其它 src/renderer、src/main 非 scene 零改动且无未跟踪文件；按 config.yaml project_regression.command 原样（Android 段 || true 后 JUnit 950 恰两份旧测试失败）跑完整回归，守卫 NATIVE_REFERENCES=0，树干净。完成后只暂存本变更路径提交、apply、只读 verify/ready，未 archive/未 push。
         门命令：实跑证据（基点 f6cb1cc）：本命令改前退出 1、零输出（缺文件/标记）；命令 3400 字节、sha16 2edc0254f1fe9e0d、零分号、bash -n 0。改后输出 T6_REGRESSION_EXIT=0。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-next && mkdir -p /tmp/dnr-amb && grep -qF '"ambient"' testdata/pixel-office/scene-spec.json && test -f testdata/pixel-office/expected/ambient-actors.json && test -f assets/pixel/ambient.json && grep -qF '修订 20' docs/pixel-office-design.md && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-amb/t6-base-cmd.txt && test "$(wc -c < /tmp/dnr-amb/t6-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-amb/t6-base-cmd.txt && node -e "
         const fs=require('fs')
