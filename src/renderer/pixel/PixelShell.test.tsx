@@ -3412,6 +3412,10 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(team)
     await flush()
     await wait(40)
+    expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(350) // 回全景的镜头过渡落定
     // 全景：室内的化身不画在全景上；按键不动且镜头不变
     const before = lastTownDraw().view
     key('ArrowDown')
@@ -3512,10 +3516,7 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     await wait(60)
     expect(api.getAvatarState).toHaveBeenCalledTimes(1)
     expect(api.saveAvatarState).not.toHaveBeenCalled() // 中途不保存，更不会写广场中心
-    expect(lastTownDraw().avatar == null).toBe(true) // 室内的化身不画在全景上
-    hitOf(host, 'room', 'room-1').click()
-    await flush()
-    await wait(40)
+    expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
     expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
   })
 
@@ -3547,9 +3548,7 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     await flush()
     await wait(60)
     expect(api.saveAvatarState).not.toHaveBeenCalled()
-    hitOf(host, 'room', 'room-1').click()
-    await flush()
-    await wait(40)
+    expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
     expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
   })
 
@@ -3561,9 +3560,7 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(team)
     await flush()
     await wait(60)
-    hitOf(host, 'room', 'room-1').click()
-    await flush()
-    await wait(40)
+    expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
     expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
     // 新快照：只剩 R2（R1 不在布局里）
     const smaller = { ...team, sections: [team.sections[1]!], rooms: [team.rooms[1]!], bots: [team.bots[1]!] }
@@ -3636,5 +3633,127 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })
     expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
     expect(api.getAvatarState).toHaveBeenCalledTimes(1)
+  })
+  it('恢复建筑内取景：保存记录在建筑内时，首次读取后直接切到该建筑内部画面（面包屑为建筑名、化身画在保存的格上），不响进门音效、不保存', async () => {
+    const { layout } = buildFor(team)
+    const room1 = layout.rooms.find((box) => box.roomId === 'room-1')!
+    const inside: Cell = { x: room1.interior.x + 2, y: room1.interior.y + room1.interior.height - 2 }
+    api.getAvatarState.mockResolvedValue({ cell: inside, roomId: 'room-1' })
+    const notesBefore = soundLog.notes.length
+    const host = mountReal(team)
+    await flush()
+    await wait(60)
+    expect(api.getAvatarState).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="floor-canvas"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent ?? '').toContain('平台组')
+    expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1', moving: false })
+    expect(api.saveAvatarState).not.toHaveBeenCalled() // 记录合法：不保存
+    expect(api.markRead).not.toHaveBeenCalled() // 不走 enterRoom：不标记已读
+    expect(soundLog.notes.length, '不响进门音效').toBe(notesBefore)
+    // 回全景后再进 R1：化身仍在保存的格上
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(40)
+    hitOf(host, 'room', 'room-1').click()
+    await flush()
+    await wait(40)
+    expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
+  })
+
+  it('不合法回退并保存：保存记录在当前布局下不合法（格越界）时回退广场中心与小镇全景，并保存一次新状态', async () => {
+    const { layout } = buildFor(team)
+    api.getAvatarState.mockResolvedValue({ cell: { x: 999, y: 999 }, roomId: null })
+    const host = mountReal(team)
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(lastTownDraw().avatar).toMatchObject({ cell: spawn(layout), roomId: null })
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: spawn(layout), roomId: null })
+    // 对照：没有保存记录（首次运行）时不写文件
+    api.getAvatarState.mockResolvedValue(null)
+    api.saveAvatarState.mockClear()
+    drawCalls.mockClear()
+    mountReal(team)
+    await flush()
+    await wait(60)
+    expect(lastTownDraw().avatar).toMatchObject({ cell: spawn(layout), roomId: null })
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+  })
+
+  it('放大后走多步：镜头随化身平滑跟随，每一步的镜头 x 单调不回跳（不每步跳回出发时的位置）', async () => {
+    const host = mountReal(team)
+    await flush()
+    await wait(40)
+    const { layout } = buildFor(team)
+    const centre = spawn(layout)
+    // Ctrl+滚轮放大三档（每个滚轮事件一档）：整镇放不下，镜头才会随化身平移
+    const canvas = canvasOf(host)
+    const wheelStep = (): void => {
+      const event = new WheelEvent('wheel', { deltaY: -100, bubbles: true, cancelable: true })
+      Object.defineProperty(event, 'ctrlKey', { value: true })
+      Object.defineProperty(event, 'clientX', { value: 640 })
+      Object.defineProperty(event, 'clientY', { value: 360 })
+      canvas.dispatchEvent(event)
+    }
+    wheelStep()
+    wheelStep()
+    wheelStep()
+    await flush()
+    await wait(40)
+    expect(lastTownDraw().view.scale).toBeGreaterThanOrEqual(4)
+    const startView = lastTownDraw().view
+    // 沿广场往右再往下走 5 步
+    const target = { x: centre.x + 2, y: centre.y + 3 }
+    const drawnBefore = draws().length
+    clickCell(host, target)
+    await flush()
+    await wait(150 * 5 + 300)
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: target, roomId: null })
+    const xs = draws().slice(drawnBefore).filter((d) => d.avatar?.moving === true).map((d) => d.view.scrollX)
+    expect(xs.length).toBeGreaterThan(5)
+    // 镜头一路朝化身所在方向平滑移动：不能出现锯齿（往一个方向走之后又跳回出发位置再走一遍）——只允许单调
+    const backSteps = [...xs.keys()].filter((i) => i > 0 && xs[i]! > xs[i - 1]!).length
+    const forthSteps = [...xs.keys()].filter((i) => i > 0 && xs[i]! < xs[i - 1]!).length
+    expect(backSteps === 0 || forthSteps === 0, `镜头 x 锯齿：${xs.filter((_x, i) => i === 0 || xs[i] !== xs[i - 1]).join(',')}（起点 ${startView.scrollX}）`).toBe(true)
+    // 最终镜头确实跟着化身离开了出发时的位置
+    expect(xs[xs.length - 1]!).not.toBe(startView.scrollX)
+  })
+
+  it('中途切走画面：全景里走多步途中用户进入 R2，之后导航与镜头都不变，化身走完当前一步就停在下一格并保存，不进建筑、不切全景', async () => {
+    const { layout } = buildFor(team)
+    const centre = spawn(layout)
+    const host = mountReal(team)
+    await flush()
+    await wait(40)
+    const target = { x: centre.x + 2, y: centre.y + 3 }
+    clickCell(host, target)
+    await flush()
+    await wait(60) // 走到一半
+    expect(draws().some((d) => d.avatar?.moving === true)).toBe(true)
+    hitOf(host, 'room', 'room-2').click()
+    await flush()
+    await wait(350) // 房间过渡落定
+    expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+    const viewAfterNav = lastRoomDraw().view
+    await wait(600)
+    // 导航不变、镜头不变（步进循环不再跟随镜头）
+    expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="overview"]')).toBeNull()
+    expect(lastRoomDraw().view).toEqual(viewAfterNav)
+    expect(api.markRead).toHaveBeenCalledTimes(1) // 只进了 R2 这一次；化身没有再切画面
+    // 化身停在下一格（与出生格相邻）并保存一次，不在建筑里
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    const stopped = api.saveAvatarState.mock.calls[0]![0] as { cell: Cell; roomId: string | null }
+    expect(stopped.roomId).toBeNull()
+    expect(Math.abs(stopped.cell.x - centre.x) + Math.abs(stopped.cell.y - centre.y)).toBe(1)
+    // 回全景：化身就停在那格，没有继续走
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(300)
+    expect(lastTownDraw().avatar).toMatchObject({ cell: stopped.cell, roomId: null, moving: false })
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
   })
 })

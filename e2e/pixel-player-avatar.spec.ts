@@ -330,7 +330,7 @@ test.describe('玩家化身（pixel-player-avatar）', () => {
     expect(pageErrors).toEqual([])
   })
 
-  test('持久化 ⑤：进建筑后重载页面回到原位置与所在建筑（按主机隔离存本机 userData/pixel-avatar.json）', async () => {
+  test('持久化 ⑤：进建筑后重载页面回到原位置与所在建筑，并直接恢复该建筑内部取景（按主机隔离存本机 userData/pixel-avatar.json）', async () => {
     const page = await townOnline(TEAM)
     const map = await worldMap(page)
     await clickCell(page, map, { x: DOOR.x, y: 8 })
@@ -347,13 +347,17 @@ test.describe('玩家化身（pixel-player-avatar）', () => {
     await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online')
     // 重载后团队数据随下一次快照到达（替身推进 revision 推送）
     fake.setTeam(TEAM as never)
-    await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="room"]')).toHaveCount(2)
-    await expect(page.getByTestId('town-canvas')).toBeVisible()
-    expect(await savedState(page)).toEqual({ cell: { x: DOOR.x, y: DOOR.y - 1 }, roomId: 'room-1' })
-    await page.locator('[data-testid="scene-hit-target"][data-hit-kind="room"][data-target-id="room-1"]').click()
+    // 重载后直接恢复该建筑内部取景：面包屑含建筑名，化身画在保存的格上（从原格往下一格回到门格）
     await expect(page.getByTestId('floor-view')).toBeVisible()
+    await expect(page.getByTestId('crumb-room')).toContainText('平台组')
+    await expect(page.getByTestId('floor-canvas')).toBeVisible()
+    expect(await savedState(page)).toEqual({ cell: { x: DOOR.x, y: DOOR.y - 1 }, roomId: 'room-1' })
     await page.keyboard.press('KeyS')
     await waitSaved(page, DOOR, 'room-1')
+    // 走出门回到全景后，再进平台组：化身仍在门格
+    await page.keyboard.press('ArrowDown')
+    await waitSaved(page, { x: DOOR.x, y: 8 }, null)
+    await expect(page.getByTestId('overview')).toBeVisible()
     expect(pageErrors).toEqual([])
   })
 

@@ -578,6 +578,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const avatarRafRef = useRef<number | null>(null)
   const avatarAdjacentRef = useRef<AvatarInteractable | null>(null)
   const avatarPromptRef = useRef<HTMLDivElement | null>(null)
+  /** 组件是否仍挂载：首次读取本机保存的异步回调返回时组件可能已卸载（测试环境拆除后不再碰 document / state）。 */
+  const avatarMountedRef = useRef(true)
   const avatarStringsRef = useRef(s)
   avatarStringsRef.current = s
   const [avatarPrompt, setAvatarPrompt] = useState<{ id: string; label: string } | null>(null)
@@ -1562,10 +1564,33 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       }
       return
     }
+    // 化身不在当前取景里（用户中途切到别的画面）：走完当前这一步就停——不跟随镜头、不切换导航、不进出建筑，步结束时只更新所在建筑并保存
+    const visible = avatarInCurrentView(runtime)
     const before = runtime.roomId
     const advance = advanceAvatar(runtime, now, layout)
-    avatarStepRef.current = advance.progress < 1 ? { progress: advance.progress, prevCell: advance.prevCell } : { progress: 1, prevCell: null }
-    if (advance.progress < 1) followAvatarCamera(step.to, advance.progress)
+    const completed = advance.progress >= 1
+    avatarStepRef.current = completed ? { progress: 1, prevCell: null } : { progress: advance.progress, prevCell: advance.prevCell }
+    if (!visible) {
+      if (completed) {
+        runtime.path = []
+        runtime.moving = false
+        runtime.stepStartedAt = null
+        persistAvatar({ cell: runtime.cell, roomId: runtime.roomId })
+        schedulerRef.current?.request()
+        return
+      }
+      avatarRafRef.current = requestAnimationFrame(avatarFrame)
+      return
+    }
+    if (!completed) {
+      followAvatarCamera(step.to, advance.progress)
+      schedulerRef.current?.request()
+      avatarRafRef.current = requestAnimationFrame(avatarFrame)
+      return
+    }
+    // 本步走完：镜头先跟到本步终点；还要继续走时把当前镜头记为下一步的起点帧（放大后多步不会每步跳回出发时的位置）
+    followAvatarCamera(step.to, 1)
+    avatarStepFromRef.current = cameraRef.current
     if (advance.roomChanged) settleAvatarRoom(runtime, before)
     // 只在到达终点停下或进出建筑时保存位置，中途每一步不写
     if (advance.roomChanged || !runtime.moving) persistAvatar({ cell: runtime.cell, roomId: runtime.roomId })
@@ -1665,7 +1690,13 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     el.style.left = `${(((cell.x + 0.5) * TILE_PX - frame.x) * frame.scale) / dpr}px`
     el.style.top = `${((cell.y * TILE_PX - 32 - frame.y) * frame.scale) / dpr}px`
   }
-  useEffect(() => () => stopAvatarLoop(), [])
+  useEffect(
+    () => () => {
+      avatarMountedRef.current = false
+      stopAvatarLoop()
+    },
+    []
+  )
   // 就绪与恢复：首次收到团队数据（team 不为 null）后的布局才就绪——就绪前只用当前布局的广场中心，不读取恢复、不保存、不做布局回退；
   // 就绪时读一次本机保存并按当前布局校验恢复（非法或缺失回退广场中心），之后布局变化只用当前已持有的化身重新校验，
   // 非法则回广场中心与小镇全景并保存，不重读保存记录。
@@ -1679,9 +1710,19 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       }
       avatarReadyRef.current = true
       const restore = (raw: unknown): void => {
-        const target = restoreAvatar(layout, sanitizeAvatarSaved(raw))
+        if (!avatarMountedRef.current) return // 读取返回时组件已卸载：不再碰 state 与 document
+        const saved = sanitizeAvatarSaved(raw)
+        const target = restoreAvatar(layout, saved)
         avatarRuntimeRef.current = { cell: target.cell, facing: 'down', moving: false, roomId: target.roomId, path: [], stepStartedAt: null }
         avatarRestoringRef.current = false
+        if (target.roomId !== null) {
+          // 恢复在建筑内：直接切到该建筑内部取景（不走 enterRoom，不响进门音效、不标记已读）
+          const room = layout.rooms.find((box) => box.roomId === target.roomId)
+          if (room !== undefined) setNav(navOpen({ ...navRef.current, floorId: sceneRef.current?.model.roomById.get(room.roomId)?.floorId ?? null }, 'room', room.roomId))
+        } else if (saved !== null && (saved.cell.x !== target.cell.x || saved.cell.y !== target.cell.y || saved.roomId !== target.roomId)) {
+          // 记录在当前布局下不合法而回退广场中心：保存一次新状态
+          persistAvatar({ cell: target.cell, roomId: target.roomId })
+        }
         schedulerRef.current?.request()
       }
       const api = window.dshPixel
