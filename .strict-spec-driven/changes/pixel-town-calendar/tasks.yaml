@@ -21,7 +21,7 @@ sections:
       text: |-
         文档与处置表：`docs/pixel-office-design.md` 在 §5.2.1 后新增 `### 5.2.2 小镇日历` 小节，写明广场开放区顶行最右一格单片 `town-calendar-board` 瓦片（透明底、只用既有固定色槽；仅渲染层，不改布局/可走性/寻路/ambient/golden；不画在建筑内部）、16×16 可聚焦 DOM 热区与空间 Tab 顺序、化身相邻 Enter 打开 `.pixel-panel` 日历浮层、打开时读 `schedules {}` 与 available:false / bot/not-found 降级、月/日视图与按村民过滤（以 scheduledAt 本地日期标记有日程日，不展开重复规则）、时间规则与文案沿用既有 Schedules 规则、prompt 不显示不写日志、点日程关闭日历并打开既有设置面板「集成与用量 → 定时日程」分区并聚焦目标行数据、新建/暂停/删除仍在定时日程面板、只读宿主查看与跳转零写调用、i18n/English/无障碍、calendar 不改场景规格/golden/Android 且 Android 缺口已在里程碑 android-pixel-parity 的 android-pixel-avatar details ③ 登记；§7.4 追加 `**小镇日历瓦片（修订 24，变更 pixel-town-calendar）**` 条目：末尾追加 1 片 `town-calendar-board`（透明底与固定色槽、不引用 r–v/k–q）、`TOWN_TILE_IDS` 45 片、`EXPECTED_TILE_COUNT` 56、定稿共 56 片 = 11 室内 + 45 小镇、既有 55 片 id 与像素零漂移、已评审原型 PNG 零改动；文末修订记录追加 `| 修订 24 | 2026-12-18 | 变更 pixel-town-calendar：… |`。`docs/pixel-office-must-disposition.md`「pixel-office 新增需求登记」新增 `| `pixel-office-town-calendar` | … | `pixel-town-calendar` | … |` 行（处置为保留；写清日历牌瓦片/热区/化身、月日视图与过滤、既有规则文案与降级、点日程跳设置目标行、只读/双语/无障碍与 Android 缺口）。
         门命令：实跑证据（基点 25f7cbe）：本命令改前退出 1、零输出（缺新文件/标记）；命令 491 字节、sha16 96a54664fa142907、零分号、bash -n 0。改后输出 T3_CALENDAR_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-6 && mkdir -p /tmp/dnr-calendar && grep -qF '### 5.2.2 小镇日历' docs/pixel-office-design.md && grep -qF 'town-calendar-board' docs/pixel-office-design.md && grep -qF '定稿共 56 片' docs/pixel-office-design.md && grep -qE '^\| 修订 24 \| 2026-12-18 \|.*pixel-town-calendar' docs/pixel-office-design.md && grep -qF '| `pixel-office-town-calendar` |' docs/pixel-office-must-disposition.md && echo T3_CALENDAR_DOCS_OK
   Testing:
     calendar-e2e-and-adaptations:
