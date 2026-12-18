@@ -1908,6 +1908,23 @@ describe('Shell > 场景可点热区', () => {
     expect(pendingFlag()).toBe(false)
   })
 
+  it('公告栏贴纸张边界：恰 1 项待处理时 drawTown 收到的 bulletinBoardPending 为 true；0 项为 false', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    // 恰 1 项：只有一条密钥请求（没有提问与审批）
+    const single = { ...quietTeam, work: { approvals: [] }, userQuestions: {}, secretRequests: { 'bot-bob': [{ id: 'sr-1', sessionId: 's-b', name: 'API_KEY' }] } }
+    const host = mount({ team: single })
+    await floorView(host)
+    await wait(320)
+    expect(pendingFlag()).toBe(true)
+    expect(hitOf(host, 'bulletin-board').getAttribute('aria-label')).toBe('公告栏，1 项待处理')
+    // 0 项：空白板（与既有空态用例同口径）
+    render(<Shell lang="zh" platform="linux" team={pendingFree} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    await wait(320)
+    expect(pendingFlag()).toBe(false)
+  })
+
   it('Bot 私聊仍画小镇全景：公告栏热区照常存在；进入真实房间不生成', async () => {
     usePlazaScene()
     stageSize(1280, 720)
@@ -4064,5 +4081,37 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="chat-placeholder"]')).toBeNull() // 不改导航
     expect(api.saveAvatarState).not.toHaveBeenCalled()
+  })
+
+  it('Bot 私聊仍画小镇全景：化身在公告栏相邻格显示「查看公告栏」，Enter 打开公告栏面板', async () => {
+    const openTeam = { ...team, sections: [team.sections[0]!], rooms: [team.rooms[0]!], bots: [team.bots[0]!, { ...team.bots[1]!, sectionId: null }] }
+    const { layout } = buildFor(openTeam)
+    const [left] = bulletinBoardCells(layout)
+    const beside: Cell = { x: left!.x, y: left!.y + 1 } // 公告栏左半的正下方一格
+    api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
+    const host = mountReal(openTeam)
+    await flush()
+    await wait(60)
+    // 经搜索打开开放区村民 Bob 的私聊：导航进入私聊，画面仍是小镇全景
+    ;(host.querySelector('[data-testid="open-search"]') as HTMLButtonElement).click()
+    await flush()
+    const input = host.querySelector('[data-testid="search-input"]') as HTMLInputElement
+    input.value = 'bob'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(host.querySelector('[data-testid="search-hit"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toContain('Bob')
+    expect(host.querySelector('[data-testid="overview"]')).toBeNull() // 不在全景导航层级
+    expect(lastTownDraw().avatar).toMatchObject({ cell: beside, roomId: null, moving: false }) // 画面仍是小镇全景，化身还在公告栏旁
+    expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('查看公告栏')
+    key('Enter')
+    await flush()
+    await wait(40)
+    expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
+    expect(api.saveAvatarState).not.toHaveBeenCalled() // 化身不动
+    expect(lastTownDraw().avatar?.cell).toEqual(beside)
   })
 })
