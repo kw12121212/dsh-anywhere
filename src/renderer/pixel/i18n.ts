@@ -138,6 +138,33 @@ export interface ShellStrings {
   calendarTitle: string
   /** 小镇全景日历牌热区的可读名称。 */
   calendarBoardLabel: string
+  // 农场（pixel-town-farm-map）：11 个作物与果树形态 labelKey 的文案，以及农场视图、入口、路牌、面包屑、空态、列表、私聊任务卡文案
+  farmCropSeedling: string
+  farmCropSprout: string
+  farmCropLarge: string
+  farmCropHeading: string
+  farmCropMature: string
+  farmCropYellowing: string
+  farmCropWithered: string
+  farmTreeSapling: string
+  farmTreeLeafy: string
+  farmTreeBlossom: string
+  farmTreeFruiting: string
+  farmViewLabel: string
+  farmEntry: string
+  farmSignLabel: string
+  farmCrumb: string
+  farmEmpty: string
+  farmCropListLabel: string
+  farmPlotLabel: (roomName: string) => string
+  farmCropAria: (roomName: string, formLabel: string, goal: string) => string
+  farmTreeLabel: (roomName: string, treeLabel: string) => string
+  farmGardenLabel: string
+  farmPrivateCardTitle: string
+  farmOpenChat: string
+  farmPrivateUntitled: string
+  farmTimeUnknown: string
+  farmUnknownBot: string
   calendarClose: string
   calendarPrevMonth: string
   calendarNextMonth: string
@@ -275,6 +302,32 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     calendarFinished: '已结束',
     calendarTitle: '日历',
     calendarBoardLabel: '日历牌',
+    farmCropSeedling: '幼苗',
+    farmCropSprout: '抽枝',
+    farmCropLarge: '大株',
+    farmCropHeading: '结穗',
+    farmCropMature: '成熟',
+    farmCropYellowing: '发黄',
+    farmCropWithered: '枯萎',
+    farmTreeSapling: '幼苗',
+    farmTreeLeafy: '长叶',
+    farmTreeBlossom: '开花',
+    farmTreeFruiting: '结果',
+    farmViewLabel: '农场',
+    farmEntry: '进入农场',
+    farmSignLabel: '农场路牌',
+    farmCrumb: '农场',
+    farmEmpty: 'Bot 接到任务后这里会长出作物',
+    farmCropListLabel: '农场作物',
+    farmPlotLabel: (roomName) => `${roomName}的田垄`,
+    farmCropAria: (roomName, formLabel, goal) => `${roomName}的${formLabel}作物：${goal}`,
+    farmTreeLabel: (roomName, treeLabel) => `${roomName}的果树（${treeLabel}）`,
+    farmGardenLabel: '私聊菜园',
+    farmPrivateCardTitle: '私聊任务',
+    farmOpenChat: '打开私聊',
+    farmPrivateUntitled: '未命名任务',
+    farmTimeUnknown: '时间未知',
+    farmUnknownBot: '某个 Bot',
     calendarClose: '关闭',
     calendarPrevMonth: '上个月',
     calendarNextMonth: '下个月',
@@ -407,6 +460,32 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     calendarFinished: 'Finished',
     calendarTitle: 'Calendar',
     calendarBoardLabel: 'Calendar board',
+    farmCropSeedling: 'Seedling',
+    farmCropSprout: 'Sprout',
+    farmCropLarge: 'Large',
+    farmCropHeading: 'Heading',
+    farmCropMature: 'Mature',
+    farmCropYellowing: 'Yellowing',
+    farmCropWithered: 'Withered',
+    farmTreeSapling: 'Sapling',
+    farmTreeLeafy: 'Leafy',
+    farmTreeBlossom: 'Blossom',
+    farmTreeFruiting: 'Fruiting',
+    farmViewLabel: 'Farm',
+    farmEntry: 'Open farm',
+    farmSignLabel: 'Farm sign',
+    farmCrumb: 'Farm',
+    farmEmpty: 'Crops will grow here once Bots get tasks',
+    farmCropListLabel: 'Farm crops',
+    farmPlotLabel: (roomName) => `${roomName} plot`,
+    farmCropAria: (roomName, formLabel, goal) => `${roomName} ${formLabel} crop: ${goal}`,
+    farmTreeLabel: (roomName, treeLabel) => `${roomName} fruit tree (${treeLabel})`,
+    farmGardenLabel: 'Private garden',
+    farmPrivateCardTitle: 'Private task',
+    farmOpenChat: 'Open chat',
+    farmPrivateUntitled: 'Untitled task',
+    farmTimeUnknown: 'Time unknown',
+    farmUnknownBot: 'A Bot',
     calendarClose: 'Close',
     calendarPrevMonth: 'Previous month',
     calendarNextMonth: 'Next month',
