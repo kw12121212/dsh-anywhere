@@ -27,7 +27,7 @@ sections:
       text: |-
         文档与处置表：`docs/pixel-office-design.md` §5.2 增补小镇全景长椅与环境生物（猫在长椅旁、鸟在树旁、狗/蝴蝶巡游、蝴蝶只在春夏、纯装饰不进 DOM/不参与 Bot 结算、减少动态效果静态帧、只使用既有调色板槽位），文末修订记录追加 `| 修订 20 | 2026-12-18 | 变更 electron-office-ambient-actors：…`；`docs/pixel-office-must-disposition.md`「pixel-office 新增需求登记」新增 `pixel-office-ambient-actors` 行（四类生物/确定性巡游/纯装饰/蝴蝶春夏/Android 缺口由 android-pixel-parity 的 android-pixel-avatar 对齐）。；补树格/路灯格公式规格来源、让行/让位（四邻→半径 BFS→cell=null）、静态签名含生物、hasVisibleTownAnimation 计生物、四季蝴蝶隐藏与减少动态效果静态帧口径；同步补猫/鸟允许地形与半径参数（猫广场开放区半径 2、鸟草地半径 2，以各自锚点为中心）与 cell=null 生物绘制/签名/动画判定跳过的说明。
         门命令：实跑证据（基点 f6cb1cc）：本命令改前退出 1、零输出（缺文件/标记）；命令 391 字节、sha16 90d5f8ce2fdafd76、零分号、bash -n 0。改后输出 T5_AMBIENT_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-next && grep -qF 'ambient' docs/pixel-office-design.md && grep -qF '修订 20' docs/pixel-office-design.md && grep -qE '^\| 修订 20 \| 2026-12-18 \|.*electron-office-ambient-actors' docs/pixel-office-design.md && grep -qF '| `pixel-office-ambient-actors` |' docs/pixel-office-must-disposition.md && echo T5_AMBIENT_DOCS_OK
   Testing:
     ambient-fixtures-and-e2e:
