@@ -113,6 +113,46 @@ describe('scene-hit-targets > 小镇全景的建筑热区', () => {
   })
 })
 
+describe('scene-hit-targets > 小镇全景的公告栏热区（pixel-town-bulletin-board）', () => {
+  // 广场开放区 (3,6) 5×2：公告栏落在顶行居中两格 (4,6) 与 (5,6)，世界矩形 x 64..96、y 96..112（两格宽一格高）
+  const withPlaza = { ...layout, openArea: { x: 3, y: 6, width: 5, height: 2 } } as unknown as FloorLayout
+  const keysOf = (targets: readonly HitTarget[]): string[] => targets.map(hitTargetKey)
+
+  it('全景在每栋建筑之外另有一个两格宽的公告栏热区：矩形取自布局，动作 open-bulletin，按空间顺序排入 Tab 顺序', () => {
+    const targets = computeHitTargets(base({ layout: withPlaza }))
+    const board = targets.find((target) => target.kind === 'bulletin-board')
+    expect(board).toEqual({
+      kind: 'bulletin-board',
+      id: 'bulletin-board',
+      rect: { x: 4 * 16 * 3, y: 6 * 16 * 3, width: 32 * 3, height: 16 * 3 },
+      action: { type: 'open-bulletin' }
+    })
+    // 空间顺序按顶边 y 升序：两栋建筑在上一行，公告栏在广场顶行，排在建筑之后
+    expect(keysOf(targets)).toEqual(['room:room-a', 'room:room-b', 'bulletin-board:bulletin-board'])
+    expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b|bulletin-board:bulletin-board')
+  })
+
+  it('随镜头换算与裁剪：跨出视口边界的裁到视口，完全在视口外的不生成；缩放按整数倍放大', () => {
+    const clipped = computeHitTargets(base({ layout: withPlaza, camera: { x: 20, y: 0, scale: 3 }, view: view(100, 500) }))
+    const board = clipped.find((target) => target.kind === 'bulletin-board')
+    // left = (64 − 20) × 3 = 132，超出 100 宽的视口：整条不生成；把镜头再往右移让左缘进视口后才出现并被裁剪
+    expect(board).toBeUndefined()
+    const half = computeHitTargets(base({ layout: withPlaza, camera: { x: 50, y: 0, scale: 3 }, view: view(100, 500) }))
+    expect(half.find((target) => target.kind === 'bulletin-board')?.rect).toEqual({ x: (64 - 50) * 3, y: 288, width: 100 - 42, height: 48 })
+    const zoomed = computeHitTargets(base({ layout: withPlaza, camera: { x: 0, y: 0, scale: 6 }, view: view(1600, 1000) }))
+    expect(zoomed.find((target) => target.kind === 'bulletin-board')?.rect).toEqual({ x: 384, y: 576, width: 192, height: 96 })
+  })
+
+  it('建筑内部不生成；布局缺 openArea 或宽小于 2 不生成；Bot 私聊仍画小镇全景时照常生成', () => {
+    expect(computeHitTargets(base({ level: 'room', roomId: 'room-a', camera: { x: 0, y: 0, scale: 1 }, layout: withPlaza })).some((target) => target.kind === 'bulletin-board')).toBe(false)
+    expect(computeHitTargets(base()).some((target) => target.kind === 'bulletin-board')).toBe(false)
+    const narrow = { ...withPlaza, openArea: { x: 3, y: 6, width: 1, height: 2 } } as unknown as FloorLayout
+    expect(computeHitTargets(base({ layout: narrow })).some((target) => target.kind === 'bulletin-board')).toBe(false)
+    const privateChat = computeHitTargets(base({ level: 'room', roomId: null, layout: withPlaza }))
+    expect(privateChat.find((target) => target.kind === 'bulletin-board')?.action).toEqual({ type: 'open-bulletin' })
+  })
+})
+
 describe('scene-hit-targets > 房间内部的小人与对象热区', () => {
   it('房间包围盒内的每个 Bot 与 Agent 小人一个身体框热区，白板、便签墙、目标条、成员名牌各一个，按空间顺序（y、x、id）输出', () => {
     const targets = inRoom(

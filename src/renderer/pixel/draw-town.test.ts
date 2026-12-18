@@ -15,6 +15,7 @@ import { placeOpenAreaFurniture, placeRoomFurniture, TILE_PX, type AvatarDrawSta
 import { avatarAppearance } from '../../main/scene/appearance'
 import { drawFloor } from './draw-floor'
 import { drawTown } from './draw-town'
+import { bulletinBoardCells, bulletinBoardTiles } from './bulletin-board'
 import { buildingIndexMap, townAlertCell, workingRoomIds } from './town'
 import {
   DAYLIGHT_COLORS,
@@ -229,6 +230,13 @@ describe('draw-town > 地面与广场', () => {
           // 【适配理由：广场底行两处现在画着 town-bench（画在 town-plaza 之上），这两格改核对长椅瓦片】
           if (benchCells(layout).some((bench) => bench.x === gx && bench.y === gy)) {
             tileAt(buffer, 'town-bench', gx, gy)
+            plaza++
+            continue
+          }
+          // 【适配理由：广场开放区顶行居中两格现在画着公告栏空白板（不传 bulletinBoardPending 时的默认），这两格改核对公告栏瓦片】
+          const bulletinTile = bulletinTileAt(layout, gx, gy)
+          if (bulletinTile !== null) {
+            tileAt(buffer, bulletinTile, gx, gy)
             plaza++
             continue
           }
@@ -531,6 +539,15 @@ for (const at of townLampCells(DAY_LAYOUT)) {
 }
 const LIT_TREES = townTreeCells(DAY_LAYOUT).filter((at) => LAMP_RING.has(`${at.x},${at.y}`))
 const DARK_TREES = townTreeCells(DAY_LAYOUT).filter((at) => !LAMP_RING.has(`${at.x},${at.y}`))
+// 【适配理由：pixel-town-bulletin-board 起广场开放区顶行居中两格画着公告栏（画在 town-plaza 之上、参与昼夜预混合），
+//   这两格不再是裸地面取样对象，与树、路灯及其四周一样排除；公告栏两格另由「公告栏」用例逐像素核对】
+const BULLETIN_CELLS = bulletinBoardCells(DAY_LAYOUT)
+for (const at of BULLETIN_CELLS) GROUND_BLOCKED.add(`${at.x},${at.y}`)
+/** 该格若画着公告栏的左 / 右半，返回对应瓦片 id（按空白板 / 贴纸张），否则 null。 */
+const bulletinTileAt = (layout: FloorLayout, gx: number, gy: number, pending = false): string | null => {
+  const index = bulletinBoardCells(layout).findIndex((at) => at.x === gx && at.y === gy)
+  return index < 0 ? null : bulletinBoardTiles(pending)[index]!
+}
 const renderAt = (scene: Scene, phase: DayPhase, season: Season, extra: Partial<Parameters<typeof drawTown>[0]> = {}): PixelBuffer =>
   render(scene, { ...extra, daylight: { phase, season } })
 
@@ -1046,6 +1063,12 @@ describe('draw-town > 环境生物（electron-office-ambient-actors）', () => {
           if (cellKind(layout, gx, gy) !== CELL_OPEN_FLOOR) continue
           if (benchKeys.has(`${gx},${gy}`)) {
             tileAt(buffer, 'town-bench', gx, gy)
+          } else if (bulletinTileAt(layout, gx, gy) !== null) {
+            // 【适配理由：广场开放区顶行居中两格现在画着公告栏空白板，改核对公告栏瓦片；被生物或小人占格时同地面一样跳过（它们画在公告栏之上）】
+            if (creatureShownAt(scene, gx, gy) === null && !underSprite(gx, gy)) {
+              const index = bulletinBoardCells(layout).findIndex((at) => at.x === gx && at.y === gy)
+              tileAt(buffer, bulletinBoardTiles(false)[index]!, gx, gy)
+            }
           } else if (creatureShownAt(scene, gx, gy) === null && !furnitureKeys.has(`${gx},${gy}`) && !underSprite(gx, gy)) {
             tileAt(buffer, 'town-plaza', gx, gy)
             plaza++
@@ -1254,5 +1277,56 @@ describe('draw-town > 村民互动（electron-office-actor-interaction）：室�
     expect(diffCount(withAvatar, without, spriteZone(road)), '举手小人的帧与图标带不因化身改变').toBe(0)
     expect(diffCount(withAvatar, without, spriteZone(beside)), '化身画进了全景').toBeGreaterThan(0)
     // 同一个小人在建筑内部画面里才会面向同房间的化身（由 draw-floor.test 覆盖）
+  })
+})
+
+describe('draw-town > 公告栏（pixel-town-bulletin-board）', () => {
+  const scene = withoutCreatures(makeScene(TWO_BLOCKS))
+  const layout = layoutOf(scene)
+  const [left, right] = bulletinBoardCells(layout) as [Cell, Cell]
+
+  it('广场开放区顶行居中两格画公告栏：缺省与 bulletinBoardPending 为 false 是空白板、为 true 换贴纸张，其余画面逐像素不变', () => {
+    const blank = render(scene)
+    expect(mismatches(blank, 'town-bulletin-left', left.x, left.y)).toBe(0)
+    expect(mismatches(blank, 'town-bulletin-right', right.x, right.y)).toBe(0)
+    expect(bytesEqual(blank, render(scene, { bulletinBoardPending: false }))).toBe(true)
+    const papers = render(scene, { bulletinBoardPending: true })
+    expect(mismatches(papers, 'town-bulletin-papers-left', left.x, left.y)).toBe(0)
+    expect(mismatches(papers, 'town-bulletin-papers-right', right.x, right.y)).toBe(0)
+    // 换贴纸张只动这两格
+    expect(diffCells(blank, papers).sort()).toEqual([`${left.x},${left.y}`, `${right.x},${right.y}`].sort())
+  })
+
+  it('公告栏画在广场地面上并参与昼夜预混合：傍晚 / 夜晚按场景调色板混色，与地面同一口径', () => {
+    for (const [phase, alpha] of [
+      ['dusk', 0.28],
+      ['night', 0.52]
+    ] as const) {
+      const tint = hexToRgba(phase === 'dusk' ? DAYLIGHT_COLORS.dusk : DAYLIGHT_COLORS.night)
+      const buffer = renderAt(scene, phase, 'winter')
+      expect(mixedMismatches(buffer, 'town-bulletin-left', left.x, left.y, tint, alpha), phase).toBe(0)
+      expect(mixedMismatches(buffer, 'town-bulletin-right', right.x, right.y, tint, alpha), phase).toBe(0)
+    }
+  })
+
+  it('画在环境生物与小人之下：生物或小人站到公告栏格上时盖住公告栏，另一格不受影响', () => {
+    const base = render(scene)
+    const cat = scene.ambient.find((creature) => creature.species === 'cat')
+    if (cat === undefined) throw new Error('场景里没有猫')
+    const withCat = render(relocateCreatures(scene, { [cat.id]: left }))
+    expect(imageMismatches(withCat, frameOf('cat', 0), left.x, left.y)).toBe(0)
+    expect(diffCount(withCat, base, cellRect(left))).toBeGreaterThan(0)
+    expect(diffCount(withCat, base, cellRect(right))).toBe(0)
+    // 室外小人站到右半上：小人帧画在公告栏之上
+    const walker = scene.bots[0]
+    if (walker === undefined) throw new Error('场景里没有 Bot')
+    const withBot = render(relocate(scene, { [walker.botId]: { cell: right, floorId: layout.floorId } }))
+    expect(diffCount(withBot, base, cellRect(right))).toBeGreaterThan(0)
+  })
+
+  it('放大两档仍对齐格子：两格公告栏瓦片在 2 倍视口里逐像素正确', () => {
+    const zoomed = render(scene, {}, 2)
+    expect(mismatches(zoomed, 'town-bulletin-left', left.x, left.y, 2)).toBe(0)
+    expect(mismatches(zoomed, 'town-bulletin-right', right.x, right.y, 2)).toBe(0)
   })
 })

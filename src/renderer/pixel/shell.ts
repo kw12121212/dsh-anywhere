@@ -21,6 +21,8 @@ export interface NavState {
 
 export interface PendingItem {
   kind: string
+  /** 发起村民的 Bot id：只供公告栏的头像位展示（pixel-town-bulletin-board）；群会话条目或解析不到 Bot 时为 null。不改种类、计数、顺序与跳转。 */
+  botId: string | null
   /** 跳转目标：chatKind 为 room 时是群 id，为 bot 时是 Bot id。 */
   chatId: string
   chatKind: 'room' | 'bot'
@@ -239,9 +241,9 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     if (typeof sid === 'string') botOfSession.set(sid, b.id)
   }
   const sections = new Map<string, PendingItem[]>()
-  const push = (kind: string, chatId: string, chatKind: 'room' | 'bot', title: string, summary: string): void => {
+  const push = (kind: string, botId: string | null, chatId: string, chatKind: 'room' | 'bot', title: string, summary: string): void => {
     const list = sections.get(kind) ?? []
-    list.push({ kind, chatId, chatKind, title, summary })
+    list.push({ kind, botId, chatId, chatKind, title, summary })
     sections.set(kind, list)
   }
 
@@ -254,12 +256,12 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     const tool = typeof a['tool'] === 'string' ? a['tool'] : ''
     const chatId = roomId ?? (botId !== null ? roomOfBot(botId) ?? botId : null)
     if (chatId === null) continue
-    push('approval', chatId, roomId !== null || chatId !== botId ? 'room' : 'bot', botId !== null ? botName.get(botId) ?? botId : chatId, tool)
+    push('approval', botId, chatId, roomId !== null || chatId !== botId ? 'room' : 'bot', botId !== null ? botName.get(botId) ?? botId : chatId, tool)
   }
   for (const q of collectQuestionEntries(merged)) {
     const botId = botOfSession.get(q.sessionId) ?? q.sessionId
     const roomId = roomOfBot(botId)
-    push('question', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, q.text)
+    push('question', botOfSession.get(q.sessionId) ?? null, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, q.text)
   }
   const secret = merged['secretRequests']
   if (isRecord(secret)) {
@@ -269,7 +271,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
         if (!isRecord(r)) continue
         const name = typeof r['name'] === 'string' ? r['name'] : ''
         const roomId = roomOfBot(botId)
-        push('secret', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name)
+        push('secret', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name)
       }
     }
   }
@@ -281,7 +283,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
         if (!isRecord(r)) continue
         const name = typeof r['name'] === 'string' ? r['name'] : ''
         const roomId = roomOfBot(botId)
-        push('connector', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name)
+        push('connector', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name)
       }
     }
   }
@@ -291,7 +293,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
       if (!Array.isArray(list)) continue
       const roomId = roomOfBot(botId)
       for (let i = 0; i < list.length; i++) {
-        push('learning', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, String(i + 1))
+        push('learning', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, String(i + 1))
       }
     }
   }
@@ -300,7 +302,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     for (const [botId, hold] of Object.entries(browser)) {
       if (!isRecord(hold) || hold['by'] !== 'bot') continue
       const roomId = roomOfBot(botId)
-      push('browser', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, '')
+      push('browser', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, '')
     }
   }
 

@@ -6,7 +6,7 @@ import { buildScene, type Scene } from '../../main/scene/scene'
 import { type SceneSpec, parseSceneSpec } from '../../main/scene/spec'
 import { townLampCells, townTreeCells } from './daylight'
 import { placeOpenAreaFurniture } from './draw-floor'
-import { bulletinBoardCells, bulletinBoardRect, bulletinBoardTiles, pendingKindIcon } from './bulletin-board'
+import { bulletinBoardCells, bulletinBoardInteractables, bulletinBoardRect, bulletinBoardTiles, pendingKindIcon } from './bulletin-board'
 
 const { atlas, spec } = await loadFixture()
 
@@ -120,6 +120,17 @@ describe('公告栏位置（bulletin-board-plaza-placement）', () => {
 })
 
 describe('公告栏瓦片与种类图标', () => {
+  it('化身相邻交互物：两格各一项，提示 avatarBulletin、动作 open-bulletin；没有公告栏时为空数组', () => {
+    const layout = layoutOfTeam(town(0))
+    const cells = bulletinBoardCells(layout)
+    expect(bulletinBoardInteractables(layout)).toEqual([
+      { id: 'bulletin-board-left', cell: cells[0], prompt: 'avatarBulletin', action: { type: 'open-bulletin' } },
+      { id: 'bulletin-board-right', cell: cells[1], prompt: 'avatarBulletin', action: { type: 'open-bulletin' } }
+    ])
+    expect(bulletinBoardInteractables(undefined)).toEqual([])
+    expect(bulletinBoardInteractables({ openArea: { x: 1, y: 1, width: 1, height: 2 } })).toEqual([])
+  })
+
   it('无待处理项是空白板左右半，有待处理项是贴纸张左右半；四片都在图集里，两套像素不同', () => {
     expect(bulletinBoardTiles(false)).toEqual(['town-bulletin-left', 'town-bulletin-right'])
     expect(bulletinBoardTiles(true)).toEqual(['town-bulletin-papers-left', 'town-bulletin-papers-right'])

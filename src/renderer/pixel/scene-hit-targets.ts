@@ -2,16 +2,18 @@
 // 按镜头帧、视口、小镇布局与场景算出叠在画布上方的透明热区矩形（相对 .pixel-floor__stage 的 CSS 像素）并给出空间顺序，
 // 外加拖拽阈值判定；按钮的渲染、事件协调与文案留在 PixelShell.tsx。
 // 规格依据：pixel-office-scene-hit-targets（小镇全景每栋建筑一个热区；建筑内部每个小人一个热区，限定在身体列宽内，
-// 不遮挡白板、目标条、便签墙；白板、便签墙、目标条、成员名牌各一个热区；随镜头与场景实时对齐；Tab 顺序按空间顺序稳定）。
+// 不遮挡白板、目标条、便签墙；白板、便签墙、目标条、成员名牌各一个热区；随镜头与场景实时对齐；Tab 顺序按空间顺序稳定）；
+// pixel-office-bulletin-board（小镇全景另有一个两格宽的公告栏热区，按同一裁剪与空间顺序排入 Tab 顺序，建筑内部不生成）。
 
 import type { FloorLayout, RoomBox } from '../../main/scene/layout'
 import type { Scene } from '../../main/scene/scene'
 import { codepointCompare } from '../../main/scene/spec'
 import type { CameraFrame } from './camera'
 import { SPRITE_BODY, spriteWorldOrigin, TILE_PX } from './draw-floor'
+import { bulletinBoardRect } from './bulletin-board'
 
-/** 热区类别：小镇全景里的建筑（kind 为 room，进入建筑内部）；建筑内部的小人与四类对象。 */
-export type HitKind = 'room' | 'bot' | 'whiteboard' | 'sticky-wall' | 'goal-bar' | 'member-nameplate'
+/** 热区类别：小镇全景里的建筑（kind 为 room，进入建筑内部）与公告栏；建筑内部的小人与四类对象。 */
+export type HitKind = 'room' | 'bot' | 'whiteboard' | 'sticky-wall' | 'goal-bar' | 'member-nameplate' | 'bulletin-board'
 
 /** 相对 stage 左上角的 CSS 像素矩形。 */
 export interface CssRect {
@@ -26,6 +28,7 @@ export type HitAction =
   | { readonly type: 'enter-room'; readonly roomId: string; readonly floorId: string }
   | { readonly type: 'open-bot'; readonly botId: string }
   | { readonly type: 'room-object'; readonly tab: 'board' | 'todos' | 'goal' | 'members' }
+  | { readonly type: 'open-bulletin' }
 
 export interface HitTarget {
   readonly kind: HitKind
@@ -98,7 +101,8 @@ function roomFloorId(scene: Scene, layout: FloorLayout, roomId: string): string 
 
 /**
  * 算出当前画面上的全部热区，按空间顺序（y 升序、x 升序、id 码点序）排列。
- * 小镇全景（含建筑内部的目标不是布局里的建筑、画面仍是小镇全景的情况，例如 Bot 私聊）每栋建筑一个热区，进入时带建筑自己的楼层 id；
+ * 小镇全景（含建筑内部的目标不是布局里的建筑、画面仍是小镇全景的情况，例如 Bot 私聊）每栋建筑一个热区，进入时带建筑自己的楼层 id，
+ * 另有一个覆盖公告栏两格的热区（pixel-town-bulletin-board；布局缺 openArea 或宽小于 2 时不生成）；
  * 建筑内部为房间包围盒内的每个 Bot 与 Agent 小人各一个身体框热区，外加白板、便签墙、目标条、成员名牌四个对象热区。
  * 坐标换算：left = (worldX − camera.x) × scale / dpr，宽高 = 世界尺寸 × scale / dpr；
  * 与视口没有交集的目标不生成，跨视口边界的裁剪到视口。
@@ -122,6 +126,9 @@ export function computeHitTargets(input: HitInput): HitTarget[] {
         action: { type: 'enter-room', roomId: box.roomId, floorId: roomFloorId(scene, layout, box.roomId) }
       })
     }
+    // 公告栏：广场开放区顶行居中两格，一个两格宽的热区，走同一裁剪与空间排序
+    const board = bulletinBoardRect(layout)
+    if (board !== null) raw.push({ kind: 'bulletin-board', id: 'bulletin-board', rect: board, action: { type: 'open-bulletin' } })
   } else {
     for (const bot of scene.bots) {
       if (bot.floorId !== layout.floorId || bot.cell === null || !inBox(bot.cell, room)) continue

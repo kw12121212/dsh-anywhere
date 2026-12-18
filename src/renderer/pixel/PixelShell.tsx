@@ -32,6 +32,7 @@ import { createSurface, paint } from './canvas-painter'
 import { BEAT_MS, createAnimationClock, hasVisibleAnimation, hasVisibleTownAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
 import { drawFloor, frameCountOf, type AvatarDrawState, type Highlight, TILE_PX } from './draw-floor'
 import { advanceAvatar, avatarFollowFrame, avatarLayoutUsable, avatarRoomOfCell, findAdjacentInteractable, planClickMove, planKeyboardMove, restoreAvatar, sanitizeAvatarSaved, spawnAvatarCell, villagerInteractables, type AvatarDirection, type AvatarInteractable, type AvatarRuntime, type AvatarStep } from './avatar'
+import { bulletinBoardInteractables, pendingKindIcon } from './bulletin-board'
 import { readPathfindingRules, type PathfindingRules } from '../../main/scene/pathfinding'
 import { avatarAppearance, type Appearance } from '../../main/scene/appearance'
 import type { AvatarSaved } from '../../main/pixel-channels'
@@ -79,7 +80,8 @@ import {
   search,
   shortcutFor,
   type Level,
-  type NavState
+  type NavState,
+  type PendingItem
 } from './shell'
 import { blockFraming, buildTownBlocks, plazaFraming, townFraming, workingRoomIds } from './town'
 import type { Lang } from './status'
@@ -263,8 +265,9 @@ const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '
  * 静态态（减少动态效果或 quiet）下画面的签名：小人画在哪格、什么状态、朝向哪里。这一态下场景 tick 照常推进，
  * 但只有签名变化（状态切换、到达目标格、转身）时才需要重绘。
  * 朝向进签名（electron-office-actor-interaction）：同建筑有人发言、出现新委派时，静止的小人只转身，格子与状态都不变。
+ * 公告栏进签名（pixel-town-bulletin-board）：有待处理项贴纸张、否则空白板，场景其他字段不变时也要换画面。
  */
-function staticSignature(scene: Scene): string {
+function staticSignature(scene: Scene, bulletinBoardPending: boolean): string {
   const at = (floorId: string, status: string, facing: string, moving: boolean, cell: { x: number; y: number } | null, targetCell: { x: number; y: number } | null): string => {
     const c = moving ? (targetCell ?? cell) : cell
     return `${floorId}:${status}:${facing}:${c === null ? '-' : `${c.x},${c.y}`}`
@@ -273,7 +276,9 @@ function staticSignature(scene: Scene): string {
     ...scene.bots.map((b) => `${b.botId}:${at(b.floorId, b.status, b.facing, b.moving, b.cell, b.targetCell)}`),
     ...scene.agents.map((a) => `${a.agentId}:${at(a.floorId, a.status, a.facing, a.moving, a.cell, null)}`),
     // 环境生物（pixel-office-ambient-actors）：静态态下只有生物换格时也要重绘；cell 为 null 的不画，不进签名
-    ...(scene.ambient ?? []).flatMap((creature) => (creature.cell === null ? [] : [`${creature.id}:${creature.cell.x},${creature.cell.y}`]))
+    ...(scene.ambient ?? []).flatMap((creature) => (creature.cell === null ? [] : [`${creature.id}:${creature.cell.x},${creature.cell.y}`])),
+    // 公告栏（pixel-town-bulletin-board）：待处理有无变化只换公告栏瓦片，不换格也不换小人状态
+    `bulletin:${bulletinBoardPending ? 'papers' : 'blank'}`
   ].join('|')
 }
 
@@ -314,7 +319,7 @@ export function createDaylightTracker(
   }
 }
 
-type Panel = 'none' | 'search' | 'needsyou' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
+type Panel = 'none' | 'search' | 'needsyou' | 'bulletin' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
@@ -1124,6 +1129,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     soundRef.current.play('step')
   }, [scene])
   const needsYou = useMemo(() => buildNeedsYou(team, live), [team, live])
+  // 公告栏是否有待处理项（pixel-town-bulletin-board）：进静态画面签名，并经 ref 交给重绘回调里的 drawTown
+  const bulletinBoardPending = needsYou.total > 0
+  const bulletinBoardPendingRef = useRef(bulletinBoardPending)
+  bulletinBoardPendingRef.current = bulletinBoardPending
   const index = useMemo(() => buildSearchIndex(team), [team])
   const unread = useMemo(() => deriveUnread(team, readChats), [team, readChats])
   const hits = useMemo(() => search(index, query), [index, query])
@@ -1134,14 +1143,14 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const scheduler = schedulerRef.current
     if (scheduler === null) return
     if (staticRef.current) {
-      const signature = staticSignature(scene)
+      const signature = staticSignature(scene, bulletinBoardPending)
       if (signature === staticSigRef.current) return
       staticSigRef.current = signature
     } else {
       staticSigRef.current = ''
     }
     scheduler.request()
-  }, [scene])
+  }, [scene, bulletinBoardPending])
   // 动画相位变化 → 请求一帧
   useEffect(() => {
     schedulerRef.current?.request()
@@ -1418,7 +1427,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       // 相邻格有村民时在化身头顶挂「对话」提示条（文字层在 DOM，位置按镜头帧写入）
       const avatarRuntime = avatarRuntimeRef.current
       const avatarDraw = avatarRuntime !== null && avatarInCurrentView(avatarRuntime) ? avatarDrawState() : null
-      const adjacent = avatarDraw === null ? null : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }))
+      // 公告栏的化身相邻交互（pixel-town-bulletin-board）：与 drawTown / 热区同一个全景判定（room === undefined，含 Bot 私聊仍画小镇全景）才登记，进入真实房间不登记
+      const adjacent =
+        avatarDraw === null
+          ? null
+          : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }, room === undefined ? bulletinBoardInteractables(layout) : []))
       syncAvatarPrompt(adjacent, avatarDraw?.cell ?? null)
       const paintArgs = {
         scene: current,
@@ -1431,7 +1444,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         prevScene: prevSceneRef.current,
         stepProgress: stepRef.current,
         highlight: hoverRef.current,
-        avatar: avatarDraw
+        avatar: avatarDraw,
+        bulletinBoardPending: bulletinBoardPendingRef.current
       }
       const buffer =
         room === undefined
@@ -1468,6 +1482,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const activateHit = (action: HitAction): void => {
     // 执行热区动作即结束这次悬停：目标可能被导航或面板替换，指针不动也不会再有 pointerleave
     setHover(null)
+    if (action.type === 'open-bulletin') {
+      // 公告栏（pixel-town-bulletin-board）：打开浮层，不改导航
+      setPanel('bulletin')
+      return
+    }
     if (action.type === 'enter-room') {
       enterRoom(action.roomId, action.floorId)
       return
@@ -1482,6 +1501,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       return
     }
     setRoomObjectTab(action.tab)
+  }
+  /** 「需要你」条目与公告栏纸条共用的跳转（pixel-town-bulletin-board）：只展示 + 跳转，跳到对应聊天并关面板；不含任何写操作与作答。 */
+  const openPendingItem = (item: PendingItem): void => {
+    openChatTarget(item.chatId, null)
+    setPanel('none')
   }
   // ── 玩家化身的输入、步进、镜头跟随与保存（electron-office-player-avatar）──────────────────────────
   /** 化身是否画在当前取景里：小镇全景（含 Bot 私聊仍画全景的情形）要求化身在室外；建筑内部要求化身就在当前房间。 */
@@ -1767,6 +1791,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (hit.kind === 'whiteboard') return s.hitWhiteboard
     if (hit.kind === 'sticky-wall') return s.hitStickyWall
     if (hit.kind === 'goal-bar') return s.hitGoalBar
+    if (hit.kind === 'bulletin-board') return s.bulletinBoardLabel(needsYou.total)
     return s.hitNameplate
   }
 
@@ -2533,11 +2558,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     <button
                       type="button"
                       data-testid="needsyou-item"
-                      onClick={() => {
-                        // 只展示 + 跳转：跳到对应聊天，面板先占位；不含任何写操作与作答
-                        openChatTarget(item.chatId, null)
-                        setPanel('none')
-                      }}
+                      data-kind={sec.kind}
+                      data-chat-id={item.chatId}
+                      data-bot-id={item.botId ?? ''}
+                      // 只展示 + 跳转：跳到对应聊天，面板先占位；不含任何写操作与作答。
+                      // 与公告栏纸条共用 openPendingItem（pixel-town-bulletin-board），两个同源入口的行为完全一致
+                      onClick={() => openPendingItem(item)}
                     >
                       {item.title}
                       {item.summary !== '' && `：${item.summary}`}
@@ -2547,6 +2573,73 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               </ul>
             </section>
           ))}
+        </section>
+      )}
+
+      {panel === 'bulletin' && (
+        // 公告栏浮层（pixel-town-bulletin-board）：与「需要你」同一选择器、同一计数与排序（needsYou），纸条按分节顺序展平。
+        // 只读宿主只查看与跳转：纸条不禁用，作答卡内的写入口由 ApprovalDock 的只读逻辑禁用，本面板不发起任何写调用
+        <section class="pixel-panel" role="dialog" aria-label={s.bulletinTitle} data-testid="bulletin-panel">
+          <h2>{s.bulletinTitle}</h2>
+          <p data-testid="bulletin-total" data-total={needsYou.total}>
+            {s.bulletinTotal(needsYou.total)}
+          </p>
+          {needsYou.total === 0 && (
+            <p class="pixel-panel__empty" data-testid="bulletin-empty">
+              {s.bulletinEmpty}
+            </p>
+          )}
+          {readOnly && (
+            <p class="pixel-bulletin-readonly" data-testid="bulletin-readonly-hint">
+              {s.bulletinReadOnlyHint}
+            </p>
+          )}
+          <ul class="pixel-bulletin-papers">
+            {needsYou.sections.flatMap((sec) => {
+              const kindLabel = s.pendingKind[sec.kind] ?? sec.kind
+              return sec.items.map((item, i) => {
+                // 摘要为空用种类文字；密钥请求的 summary 在 buildNeedsYou 里只取请求名，不含值
+                const summary = item.summary !== '' ? item.summary : kindLabel
+                const botId = item.botId
+                const paperBot = botId === null ? undefined : (team?.bots as { id: string; avatar?: unknown }[] | undefined)?.find((b) => b.id === botId)
+                return (
+                  <li key={`${sec.kind}-${item.chatId}-${i}`} class="pixel-bulletin-papers__item">
+                    <button
+                      type="button"
+                      class="pixel-bulletin-paper"
+                      data-testid="bulletin-paper"
+                      data-kind={sec.kind}
+                      data-chat-id={item.chatId}
+                      data-bot-id={botId ?? ''}
+                      aria-label={s.bulletinPaperAria(item.title, kindLabel, summary)}
+                      onClick={() => openPendingItem(item)}
+                    >
+                      {/* 头像位对读屏隐藏：可读名称由纸条的 aria-label 给出；Bot 不在团队数据里时用通用占位 */}
+                      <span class="pixel-bulletin-paper__avatar" aria-hidden="true">
+                        {botId === null || paperBot === undefined ? (
+                          <span class="pixel-bulletin-paper__placeholder" />
+                        ) : (
+                          <DialogAvatar
+                            lang={lang}
+                            target={{ kind: 'bot', id: botId }}
+                            name={item.title}
+                            memberCount={0}
+                            avatarRaw={paperBot.avatar}
+                            appearance={scene.appearanceOf(botId) ?? null}
+                            atlas={atlas}
+                          />
+                        )}
+                      </span>
+                      <PixelIcon name={pendingKindIcon(item.kind)} />
+                      <span class="pixel-bulletin-paper__kind">{kindLabel}</span>
+                      <span class="pixel-bulletin-paper__title">{item.title}</span>
+                      <span class="pixel-bulletin-paper__summary">{summary}</span>
+                    </button>
+                  </li>
+                )
+              })
+            })}
+          </ul>
         </section>
       )}
 

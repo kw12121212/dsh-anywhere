@@ -8,7 +8,8 @@ import { render } from 'preact'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
 import { type Atlas, parseAtlas } from '../../main/scene/atlas'
 import { parseSceneSpec, type SceneSpec } from '../../main/scene/spec'
-import { isWalkable, type Cell, type FloorLayout } from '../../main/scene/layout'
+import { CELL_OPEN_FLOOR, isWalkable, type Cell, type FloorLayout } from '../../main/scene/layout'
+import { bulletinBoardCells } from './bulletin-board'
 
 const scene = {
   tick: 0,
@@ -1689,6 +1690,250 @@ describe('Shell > 场景可点热区', () => {
     expect(keys(host)).toContain('bot:bot-alice')
     expect(lastDraw().highlight ?? null).toBeNull()
   })
+
+  // ── 公告栏（pixel-town-bulletin-board）：小镇全景里「需要你」的第二个同源入口 ──
+  /** 一栋标准单人房加广场 (0,9) 5×6 的小镇：公告栏落在广场顶行居中两格 (1,9) 与 (2,9)，不与建筑、道路重叠；广场格登记为开放地板（化身恢复要读格子种类）。 */
+  const plazaLayout = (): Record<string, unknown> => {
+    const cells = new Uint8Array(16 * 16)
+    for (let y = 9; y < 15; y++) for (let x = 0; x < 5; x++) cells[y * 16 + x] = CELL_OPEN_FLOOR
+    return { floorId: 'sec-a', width: 16, height: 16, openArea: { x: 0, y: 9, width: 5, height: 6 }, rooms: [ROOM], cells }
+  }
+  function usePlazaScene(): void {
+    sceneStub.impl = (_previous, tick) =>
+      ({ ...scene, tick, layouts: new Map([['sec-a', plazaLayout()]]) }) as unknown as Scene
+  }
+  /** 团队快照：提问、工具审批与一条带值哨兵的密钥请求（与「需要你」同一数据来源）。 */
+  const bulletinTeam = (extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+    ...quietTeam,
+    work: { approvals: [{ id: 'ap-1', roomId: 'room-1', botId: 'bot-alice', tool: 'shell' }] },
+    userQuestions: { 's-b': [{ id: 'q-1', question: '继续吗？' }] },
+    secretRequests: { 'bot-bob': [{ id: 'sr-1', sessionId: 's-b', name: 'API_KEY', value: 'SENTINEL-SECRET-7f3a' }] },
+    ...extra
+  })
+  const pendingFree = { ...quietTeam, work: { approvals: [] }, userQuestions: {} }
+  const SECRET_SENTINEL = 'SENTINEL-SECRET-7f3a'
+  type Paper = { kind: string; chat: string; bot: string; label: string; text: string; el: HTMLButtonElement }
+  const papersOf = (host: HTMLElement): Paper[] =>
+    [...host.querySelectorAll<HTMLButtonElement>('[data-testid="bulletin-paper"]')].map((el) => ({
+      kind: el.dataset.kind ?? '',
+      chat: el.dataset.chatId ?? '',
+      bot: el.dataset.botId ?? '',
+      label: el.getAttribute('aria-label') ?? '',
+      text: el.textContent ?? '',
+      el
+    }))
+  const paperTriples = (host: HTMLElement): string[][] => papersOf(host).map((paper) => [paper.kind, paper.chat, paper.bot])
+  const needsYouTriples = (host: HTMLElement): string[][] =>
+    [...host.querySelectorAll<HTMLButtonElement>('[data-testid="needsyou-item"]')].map((el) => [el.dataset.kind ?? '', el.dataset.chatId ?? '', el.dataset.botId ?? ''])
+  const openBulletin = async (host: HTMLElement): Promise<void> => {
+    hitOf(host, 'bulletin-board').click()
+    await flush()
+  }
+  /** 最近一次小镇全景绘制收到的「公告栏是否有待处理项」。 */
+  const pendingFlag = (): boolean | undefined => {
+    const last = draws().filter((draw) => draw.floorId === undefined).at(-1) as { bulletinBoardPending?: boolean } | undefined
+    return last?.bulletinBoardPending
+  }
+
+  it('公告栏热区：小镇全景里一个可聚焦的原生按钮，可读名称含待处理总数；点击打开公告栏浮层，Escape 关闭并把焦点还给热区', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const host = mount({ team: bulletinTeam() })
+    await floorView(host)
+    // 空间顺序：建筑在上一行，公告栏在广场顶行，排在建筑之后
+    expect(keys(host)).toEqual(['room:room-1', 'bulletin-board:bulletin-board'])
+    const hit = hitOf(host, 'bulletin-board')
+    expect(hit.tagName).toBe('BUTTON')
+    expect(hit.className).toBe('pixel-hit-target')
+    expect(hit.getAttribute('aria-label')).toBe('公告栏，3 项待处理')
+    // 两格宽：宽是高的两倍
+    const frame = box(hit)
+    expect(frame.width).toBe(frame.height * 2)
+    hit.focus()
+    expect(document.activeElement).toBe(hit)
+    hit.click()
+    await flush()
+    const panel = host.querySelector('[data-testid="bulletin-panel"]')
+    expect(panel).not.toBeNull()
+    expect(panel?.getAttribute('role')).toBe('dialog')
+    expect(panel?.getAttribute('aria-label')).toBe('公告栏')
+    expect(host.querySelector('[data-testid="needsyou-panel"]')).toBeNull()
+    expect(level(host)).toBe('overview') // 不改导航
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flush()
+    expect(host.querySelector('[data-testid="bulletin-panel"]')).toBeNull()
+    expect(document.activeElement).toBe(hit)
+  })
+
+  it('纸条与「需要你」同源：总数一致，纸条的种类 / 跳转目标 / 村民与「需要你」条目逐项一致；每张有村民名、头像位、种类图标加可见种类文字与摘要，密钥值哨兵不出现在 DOM', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const host = mount({ team: bulletinTeam() })
+    await floorView(host)
+    await openBulletin(host)
+    expect(host.querySelector('[data-testid="bulletin-total"]')?.getAttribute('data-total')).toBe('3')
+    expect(host.querySelector('[data-testid="bulletin-total"]')?.textContent).toBe('共 3 项求助')
+    expect(host.querySelector('[data-testid="bulletin-empty"]')).toBeNull()
+    expect(host.querySelector('[data-testid="bulletin-readonly-hint"]')).toBeNull()
+    const list = papersOf(host)
+    // 分节顺序与「需要你」相同：提问、工具审批、密钥请求
+    expect(list.map((paper) => paper.kind)).toEqual(['question', 'approval', 'secret'])
+    // 跳转目标与「需要你」同一规则：村民所在群优先（Bob 属于客服组 room-2），botId 只用于头像位
+    expect(list[0]).toMatchObject({ kind: 'question', chat: 'room-2', bot: 'bot-bob' })
+    expect(list[0]?.label).toBe('Bob的提问：继续吗？')
+    expect(list[1]).toMatchObject({ kind: 'approval', chat: 'room-1', bot: 'bot-alice' })
+    expect(list[2]).toMatchObject({ kind: 'secret', chat: 'room-2', bot: 'bot-bob' })
+    expect(list[2]?.label).toBe('Bob的密钥请求：API_KEY') // 摘要只有请求名
+    for (const paper of list) {
+      // 头像位（对读屏隐藏）、种类图标（对读屏隐藏）与旁边的可见种类文字、发起村民名
+      expect(paper.el.querySelector('.pixel-bulletin-paper__avatar[aria-hidden="true"]'), paper.kind).not.toBeNull()
+      expect(paper.el.querySelector('svg.pixel-icon[aria-hidden="true"]'), paper.kind).not.toBeNull()
+      expect(paper.el.querySelector('.pixel-bulletin-paper__kind')?.textContent, paper.kind).toBe(
+        { question: '提问', approval: '工具审批', secret: '密钥请求' }[paper.kind as 'question' | 'approval' | 'secret']
+      )
+      expect(paper.text).toContain(paper.kind === 'approval' ? 'Alice' : 'Bob')
+    }
+    // 密钥值哨兵不在任何 DOM 文本、属性或可读名称里
+    expect(host.innerHTML.includes(SECRET_SENTINEL)).toBe(false)
+    // 与「需要你」面板逐项对照（同一时刻只开一个面板：先取纸条，再切到「需要你」）
+    const triples = paperTriples(host)
+    ;(host.querySelector('[data-testid="open-needsyou"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('[data-testid="needsyou-total"]')?.textContent).toBe('共 3 项待处理')
+    expect(needsYouTriples(host)).toEqual(triples)
+  })
+
+  it('点纸条与点「需要你」条目执行同一跳转：打开对应聊天占位并关面板；面板里没有输入框', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const host = mount({ team: bulletinTeam() })
+    await floorView(host)
+    await openBulletin(host)
+    const panel = host.querySelector('[data-testid="bulletin-panel"]')
+    expect(panel?.querySelector('input, textarea, select')).toBeNull()
+    papersOf(host)[0]!.el.click()
+    await flush()
+    expect(host.querySelector('[data-testid="bulletin-panel"]')).toBeNull()
+    expect(host.querySelector('[data-testid="chat-placeholder"]')).not.toBeNull()
+    expect(crumbRoom(host)).toContain('客服组') // 跳到提问所在的群会话
+    // 同一条目从「需要你」进入到达同一处
+    ;(host.querySelector('[data-testid="open-needsyou"]') as HTMLButtonElement).click()
+    await flush()
+    ;(host.querySelector('[data-testid="needsyou-item"]') as HTMLButtonElement).click()
+    await flush()
+    expect(crumbRoom(host)).toContain('客服组')
+  })
+
+  it('没有待处理项：公告栏仍可打开，显示总数 0 与空状态、没有纸条；drawTown 收到的 bulletinBoardPending 为 false', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const host = mount({ team: pendingFree })
+    await floorView(host)
+    expect(hitOf(host, 'bulletin-board').getAttribute('aria-label')).toBe('公告栏，没有待处理项')
+    await openBulletin(host)
+    expect(host.querySelector('[data-testid="bulletin-total"]')?.getAttribute('data-total')).toBe('0')
+    expect(host.querySelector('[data-testid="bulletin-empty"]')?.textContent).toBe('公告栏上没有求助纸条')
+    expect(papersOf(host)).toEqual([])
+    expect(pendingFlag()).toBe(false)
+  })
+
+  it('只读宿主：公告栏显示「此 DSH 为只读」，纸条不禁用、照常可点并跳转到对应聊天；面板里除纸条外没有任何动作控件', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const host = mount({ team: bulletinTeam({ readOnly: true }) })
+    await floorView(host)
+    await openBulletin(host)
+    expect(host.querySelector('[data-testid="bulletin-readonly-hint"]')?.textContent).toBe('此 DSH 为只读')
+    const list = papersOf(host)
+    expect(list).toHaveLength(3)
+    for (const paper of list) expect(paper.el.disabled, paper.kind).toBe(false)
+    const panel = host.querySelector('[data-testid="bulletin-panel"]')
+    expect(panel?.querySelectorAll('button, input, textarea, select')).toHaveLength(3) // 只有纸条
+    expect(panel?.querySelector('input, textarea')).toBeNull()
+    list[1]!.el.click()
+    await flush()
+    expect(host.querySelector('[data-testid="bulletin-panel"]')).toBeNull()
+    expect(host.querySelector('[data-testid="chat-placeholder"]')).not.toBeNull()
+  })
+
+  it('English：公告栏热区可读名称、标题、总数与纸条的可读名称没有未本地化中文', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const host = mount({ team: bulletinTeam(), lang: 'en' })
+    await floorView(host)
+    const hit = hitOf(host, 'bulletin-board')
+    expect(hit.getAttribute('aria-label')).toBe('Bulletin board, 3 pending items')
+    hit.click()
+    await flush()
+    expect(host.querySelector('[data-testid="bulletin-panel"]')?.getAttribute('aria-label')).toBe('Bulletin board')
+    expect(host.querySelector('[data-testid="bulletin-total"]')?.textContent).toBe('3 requests')
+    expect(papersOf(host).map((paper) => paper.label)).toEqual([
+      'Question from Bob: 继续吗？',
+      'Tool approval from Alice: shell',
+      'Secret request from Bob: API_KEY'
+    ])
+    // 团队数据里的名字与提问正文是数据不翻译：剔除后再查界面文案
+    const dataNames = ['Alice', 'Bob', 'API_KEY', '继续吗？']
+    let rest = host.querySelector('[data-testid="bulletin-panel"]')?.textContent ?? ''
+    for (const name of dataNames) rest = rest.split(name).join('')
+    expect(/[\u4e00-\u9fff]+/.exec(rest)?.[0] ?? null, '纸条里有未本地化中文').toBeNull()
+    for (const paper of papersOf(host)) {
+      let label = paper.label
+      for (const name of dataNames) label = label.split(name).join('')
+      expect(/[\u4e00-\u9fff]+/.exec(label)?.[0] ?? null, '纸条可读名称里有未本地化中文').toBeNull()
+    }
+  })
+
+  it('静态态（quiet）下只有待处理有无变化也请求重绘一帧：空白板 ↔ 贴纸张；同一状态重建不重复请求；有待处理项时 drawTown 收到 true', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const host = mount({ team: pendingFree })
+    await floorView(host)
+    await wait(400) // 初始帧画完
+    expect(pendingFlag()).toBe(false)
+    const rerender = async (next: Record<string, unknown>): Promise<void> => {
+      render(<Shell lang="zh" platform="linux" team={next} online={true} atlas={atlas} spec={spec} />, host)
+      await flush()
+      await wait(320)
+    }
+    const before = draws().length
+    await rerender(bulletinTeam()) // 无 → 有：恰好一帧
+    expect(draws().length - before).toBe(1)
+    expect(pendingFlag()).toBe(true)
+    const afterOn = draws().length
+    await rerender(bulletinTeam()) // 同一状态重建（新对象）：签名不变，不重绘
+    expect(draws().length).toBe(afterOn)
+    await rerender(pendingFree) // 有 → 无：恰好一帧
+    expect(draws().length - afterOn).toBe(1)
+    expect(pendingFlag()).toBe(false)
+  })
+
+  it('Bot 私聊仍画小镇全景：公告栏热区照常存在；进入真实房间不生成', async () => {
+    usePlazaScene()
+    stageSize(1280, 720)
+    const host = mount({ team: bulletinTeam() })
+    await floorView(host)
+    ;(host.querySelector('[data-testid="open-search"]') as HTMLButtonElement).click()
+    await flush()
+    const input = host.querySelector('[data-testid="search-input"]') as HTMLInputElement
+    input.value = 'bob'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    ;(host.querySelector('[data-testid="search-hit"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+    expect(level(host)).toBe('room')
+    expect(crumbRoom(host)).toContain('Bob')
+    expect(host.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]')).not.toBeNull() // 画面仍是小镇全景
+    expect(keys(host)).toEqual(['room:room-1', 'bulletin-board:bulletin-board'])
+    hitOf(host, 'bulletin-board').click()
+    await flush()
+    expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
+    hitOf(host, 'room', 'room-1').click()
+    await flush()
+    await wait(60)
+    expect(keys(host).some((key) => key.startsWith('bulletin-board:'))).toBe(false)
+  })
 })
 
 // 音效引擎接线（electron-office-sound-engine，规格 pixel-office-sound-engine）：脚步、进入房间、界面点击 / 悬停、发送失败与本机偏好同步
@@ -3323,6 +3568,7 @@ describe('Shell > 建筑内部场景内的只读信息面板（electron-office-i
       for (const text of dataTexts) expect(dump.includes(text)).toBe(false)
     }
   })
+
 })
 
 // ── 玩家化身（electron-office-player-avatar）────────────────────────────────────────
@@ -3369,6 +3615,15 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
       if (isWalkable(layout, cell.x, cell.y)) return cell
     }
     throw new Error('广场中心旁没有可走格')
+  }
+  /** 村民下方那格（不可走时取任意一格既可走、又不与公告栏两格相邻的邻格）。 */
+  const belowNear = (layout: FloorLayout, from: Cell): Cell => {
+    const board = bulletinBoardCells(layout)
+    const nearBoard = (cell: Cell): boolean => board.some((at) => Math.abs(at.x - cell.x) + Math.abs(at.y - cell.y) <= 1)
+    const candidates = [{ x: from.x, y: from.y + 1 }, { x: from.x - 1, y: from.y }, { x: from.x + 1, y: from.y }, { x: from.x, y: from.y - 1 }]
+    const found = candidates.find((cell) => isWalkable(layout, cell.x, cell.y) && !nearBoard(cell))
+    if (found === undefined) throw new Error('村民旁没有不与公告栏相邻的可走格')
+    return found
   }
   type Drawn = DrawFloorInput & { avatar?: AvatarDrawState | null }
   const draws = (): Drawn[] => (drawCalls.mock.calls as unknown as [Drawn][]).map((c) => c[0])
@@ -3490,7 +3745,9 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const openTeam = { ...team, sections: [team.sections[0]!], rooms: [team.rooms[0]!], bots: [team.bots[0]!, { ...team.bots[1]!, sectionId: null }] }
     const { layout, bots } = buildFor(openTeam)
     const bob = bots.find((b) => b.botId === 'bot-bob')!.cell!
-    const beside = walkableNear(layout, bob)
+    // 【适配理由：pixel-town-bulletin-board 起广场顶行居中两格是公告栏；村民右侧那格现在同时与上方的公告栏相邻，
+//   相邻交互按空间序取上面那格，提示成了「查看公告栏」。原意「站在村民旁边显示对话」不变：改取村民下方那格（不与公告栏相邻）】
+    const beside = belowNear(layout, bob)
     api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
     const host = mountReal(openTeam)
     await flush()
@@ -3786,5 +4043,26 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     await wait(300)
     expect(lastTownDraw().avatar).toMatchObject({ cell: stopped.cell, roomId: null, moving: false })
     expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+  })
+
+  it('公告栏（pixel-town-bulletin-board）：化身走到公告栏相邻格显示「查看公告栏」，Enter 打开公告栏面板、化身不动；进真实房间后不登记', async () => {
+    const openTeam = { ...team, sections: [team.sections[0]!], rooms: [team.rooms[0]!], bots: [team.bots[0]!, { ...team.bots[1]!, sectionId: null }] }
+    const { layout } = buildFor(openTeam)
+    const [left] = bulletinBoardCells(layout)
+    const beside: Cell = { x: left!.x, y: left!.y + 1 } // 公告栏左半的正下方一格
+    expect(isWalkable(layout, beside.x, beside.y)).toBe(true)
+    api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
+    const host = mountReal(openTeam)
+    await flush()
+    await wait(60)
+    const prompt = host.querySelector('[data-testid="avatar-prompt"]')
+    expect(prompt?.textContent).toBe('查看公告栏')
+    expect(prompt?.getAttribute('aria-hidden')).toBe('true')
+    key('Enter')
+    await flush()
+    await wait(40)
+    expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="chat-placeholder"]')).toBeNull() // 不改导航
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
   })
 })

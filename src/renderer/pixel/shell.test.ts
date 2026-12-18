@@ -110,11 +110,42 @@ describe('needsyou > 待处理总数与按类型分节', () => {
     expect(secret?.items[0].chatId).toBe('bot-bob')
     expect(secret?.items[0].chatKind).toBe('bot')
     // 条目只有展示与跳转所需字段：没有动作、没有参数、没有端点
+    // 【适配理由】pixel-town-bulletin-board：条目多一个只供公告栏头像位展示的 botId（解析不到时为 null），仍不含动作、参数与端点
     for (const s of ny.sections) {
       for (const item of s.items) {
-        expect(Object.keys(item).sort()).toEqual(['chatId', 'chatKind', 'kind', 'summary', 'title'])
+        expect(Object.keys(item).sort()).toEqual(['botId', 'chatId', 'chatKind', 'kind', 'summary', 'title'])
       }
     }
+  })
+
+  it('botId 只供公告栏头像位展示（pixel-town-bulletin-board）：审批取条目的 botId（没有则 null）、提问取会话解析出的 Bot id（解析不到为 null）、其余取 map 键；计数、分节与顺序不变', () => {
+    const state = {
+      ...team(),
+      secretRequests: { 'bot-bob': [{ id: 'sr-1', sessionId: 's-b', name: 'API_KEY' }] },
+      connectorRequests: { 'bot-alice': [{ id: 'cr-1', name: 'github' }] },
+      learning: { 'bot-carol': ['材料'] },
+      browserHolds: { 'bot-bob': { by: 'bot' }, 'bot-alice': { by: 'user' } }
+    }
+    const live = {
+      work: {
+        approvals: [
+          { id: 'ap-1', roomId: 'room-1', botId: 'bot-alice', tool: 'bash' },
+          { id: 'ap-2', roomId: 'room-3', tool: 'bash' }
+        ]
+      },
+      userQuestions: { 's-c': [{ id: 'q-1', question: '继续吗？' }], 's-nobody': [{ id: 'q-2', question: '再来？' }] }
+    }
+    const ny = buildNeedsYou(state, live)
+    const by = (kind: string): (string | null)[] | undefined => ny.sections.find((s) => s.kind === kind)?.items.map((i) => i.botId)
+    expect(by('approval')).toEqual(['bot-alice', null])
+    // 提问条目按会话逐条解析：解析得到 Bot 的取 Bot id，会话对不上任何 Bot 的为 null
+    expect(by('question')?.slice().sort()).toEqual(['bot-carol', null])
+    expect(by('secret')).toEqual(['bot-bob'])
+    expect(by('connector')).toEqual(['bot-alice'])
+    expect(by('learning')).toEqual(['bot-carol'])
+    expect(by('browser')).toEqual(['bot-bob']) // by 为 user 的浏览器交接不进「需要你」
+    expect(ny.total).toBe(8)
+    expect(ny.sections.map((s) => s.kind)).toEqual(['question', 'approval', 'secret', 'connector', 'learning', 'browser'])
   })
 
   it('同时解析 0.4.3+ 数组形态 userQuestions[] 与 state.questions（ask_user 映射），不互斥降级', () => {

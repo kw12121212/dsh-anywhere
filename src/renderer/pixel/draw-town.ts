@@ -16,6 +16,7 @@
  */
 
 import { benchCells } from '../../main/scene/ambient'
+import { bulletinBoardCells, bulletinBoardTiles } from './bulletin-board'
 import { type AmbientSprite, type Atlas, type AtlasImage, readImageIndices, tileImage, type CharacterFrame } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
 import { type Cell, CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type FloorLayout, type RoomBox } from '../../main/scene/layout'
@@ -72,6 +73,11 @@ export interface DrawTownInput {
    * 小镇全景只在化身处于室外（roomId 为 null）时画，在建筑里时与室内 Bot 一样不画在屋顶上。
    */
   avatar?: AvatarDrawState | null
+  /**
+   * 公告栏是否有待处理项（pixel-town-bulletin-board）：true 画贴纸张瓦片，缺省（false）画空白板。
+   * 位置只读布局（广场开放区顶行居中两格），不改格子、可走性与场景输出。
+   */
+  bulletinBoardPending?: boolean
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set<string>()
@@ -210,6 +216,16 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   //     与广场家具一样参与昼夜预混合。
   for (const bench of benchCells(layout)) {
     if (onScreen(bench.x, bench.y)) paintTileAt('town-bench', bench.x, bench.y, scenePalette)
+  }
+
+  // 2b'. 公告栏（pixel-town-bulletin-board）：广场开放区顶行居中两格，广场家具与长椅之后、环境生物与建筑 / 村民之前——
+  //      画在广场地面上并被其后的建筑与村民盖住，与场景瓦片一样参与昼夜预混合；有待处理项贴纸张、否则空白板。
+  //      位置只读布局（bulletin-board.ts），不改格子与可走性；视口外的半边跳过。
+  const [bulletinLeft, bulletinRight] = bulletinBoardCells(layout)
+  if (bulletinLeft !== undefined && bulletinRight !== undefined) {
+    const [leftTile, rightTile] = bulletinBoardTiles(input.bulletinBoardPending === true)
+    if (onScreen(bulletinLeft.x, bulletinLeft.y)) paintTileAt(leftTile, bulletinLeft.x, bulletinLeft.y, scenePalette)
+    if (onScreen(bulletinRight.x, bulletinRight.y)) paintTileAt(rightTile, bulletinRight.x, bulletinRight.y, scenePalette)
   }
 
   // 2c. 环境生物（pixel-office-ambient-actors）：地面、广场家具与长椅之后，建筑与村民之前——画在建筑与村民之下，

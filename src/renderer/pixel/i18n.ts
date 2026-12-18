@@ -90,6 +90,15 @@ export interface ShellStrings {
   hitNameplate: string
   /** 玩家化身走到村民相邻格时的非聚焦提示（pixel-office-player-avatar）。 */
   avatarTalk: string
+  /** 公告栏（pixel-town-bulletin-board）：小镇全景的热区可读名称（含待处理总数）、浮层标题 / 总数 / 空状态、纸条可读名称与只读提示。 */
+  bulletinTitle: string
+  bulletinBoardLabel: (n: number) => string
+  bulletinTotal: (n: number) => string
+  bulletinEmpty: string
+  bulletinPaperAria: (title: string, kindLabel: string, summary: string) => string
+  bulletinReadOnlyHint: string
+  /** 玩家化身走到公告栏相邻格时的非聚焦提示。 */
+  avatarBulletin: string
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
@@ -172,7 +181,14 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     hitStickyWall: '便签墙',
     hitGoalBar: '目标条',
     hitNameplate: '成员名牌',
-    avatarTalk: '对话'
+    avatarTalk: '对话',
+    bulletinTitle: '公告栏',
+    bulletinBoardLabel: (n) => (n === 0 ? '公告栏，没有待处理项' : `公告栏，${n} 项待处理`),
+    bulletinTotal: (n) => `共 ${n} 项求助`,
+    bulletinEmpty: '公告栏上没有求助纸条',
+    bulletinPaperAria: (title, kindLabel, summary) => `${title}的${kindLabel}：${summary}`,
+    bulletinReadOnlyHint: '此 DSH 为只读',
+    avatarBulletin: '查看公告栏'
   },
   en: {
     appName: 'DSH Office',
@@ -253,7 +269,14 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     hitStickyWall: 'Sticky wall',
     hitGoalBar: 'Goal bar',
     hitNameplate: 'Member nameplate',
-    avatarTalk: 'Talk'
+    avatarTalk: 'Talk',
+    bulletinTitle: 'Bulletin board',
+    bulletinBoardLabel: (n) => (n === 0 ? 'Bulletin board, no pending items' : `Bulletin board, ${n} pending item${n === 1 ? '' : 's'}`),
+    bulletinTotal: (n) => `${n} request${n === 1 ? '' : 's'}`,
+    bulletinEmpty: 'No requests on the board',
+    bulletinPaperAria: (title, kindLabel, summary) => `${kindLabel} from ${title}: ${summary}`,
+    bulletinReadOnlyHint: 'This DSH is read-only',
+    avatarBulletin: 'Bulletin board'
   }
 }
 

@@ -1,4 +1,5 @@
 import { type Cell, type FloorLayout } from '../../main/scene/layout'
+import type { AvatarInteractable } from './avatar'
 
 /** 一格的源像素边长（与 draw-floor 的 TILE_PX 相同；公告栏是两格宽的纯逻辑，不依赖绘制模块）。 */
 const TILE_PX = 16
@@ -31,6 +32,19 @@ export function bulletinBoardRect(layout: BulletinLayout): { x: number; y: numbe
   const [first] = bulletinBoardCells(layout)
   if (first === undefined) return null
   return { x: first.x * TILE_PX, y: first.y * TILE_PX, width: 2 * TILE_PX, height: TILE_PX }
+}
+
+/**
+ * 化身相邻交互物（复用 player-avatar 的通用登记表）：公告栏两格各一项，站在任一半的上下左右相邻格都出提示，
+ * 提示 avatarBulletin、动作与热区同为 open-bulletin。没有公告栏时为空数组。
+ */
+export function bulletinBoardInteractables(layout: BulletinLayout): AvatarInteractable[] {
+  return bulletinBoardCells(layout).map((cell, index): AvatarInteractable => ({
+    id: index === 0 ? 'bulletin-board-left' : 'bulletin-board-right',
+    cell,
+    prompt: 'avatarBulletin',
+    action: { type: 'open-bulletin' }
+  }))
 }
 
 /** 待处理项种类对应的像素图标名（与 i18n 的 pendingKind 同一套种类 id）。 */

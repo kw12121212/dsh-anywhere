@@ -849,6 +849,79 @@ button {
   font-size: calc(var(--pixel-font-unit) * 1);
 }
 
+/* 公告栏浮层（pixel-town-bulletin-board）：纸条按与「需要你」相同的顺序平铺，每张是头像位、种类图标加可见种类文字、
+   发起村民名与摘要；只用主题变量，不新增令牌；焦点沿用全局 2px 强调色 focus-visible 焦点框 */
+.pixel-bulletin-readonly {
+  margin: 0.4rem 0 0;
+  color: var(--px-warn);
+}
+
+.pixel-bulletin-papers {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr));
+  gap: 0.5rem;
+}
+
+.pixel-bulletin-paper {
+  display: grid;
+  grid-template-columns: 2rem auto 1fr;
+  grid-template-areas:
+    'avatar icon kind'
+    'avatar title title'
+    'avatar summary summary';
+  column-gap: 0.4rem;
+  row-gap: 0.1rem;
+  align-items: center;
+  width: 100%;
+  padding: 0.5rem;
+  text-align: left;
+  color: var(--px-text);
+  background: var(--px-card);
+  border: 1px solid var(--px-border);
+}
+
+.pixel-bulletin-paper__avatar {
+  grid-area: avatar;
+  width: 2rem;
+  height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Bot 不在团队数据里（群会话条目或已移除）时的通用占位 */
+.pixel-bulletin-paper__placeholder {
+  width: 2rem;
+  height: 2rem;
+  background: var(--px-frame);
+  border: 1px solid var(--px-border);
+}
+
+.pixel-bulletin-paper > .pixel-icon {
+  grid-area: icon;
+}
+
+.pixel-bulletin-paper__kind {
+  grid-area: kind;
+  color: var(--px-muted);
+  font-size: calc(var(--pixel-font-unit) * 1);
+}
+
+.pixel-bulletin-paper__title {
+  grid-area: title;
+}
+
+.pixel-bulletin-paper__summary {
+  grid-area: summary;
+  color: var(--px-muted);
+  font-size: calc(var(--pixel-font-unit) * 1);
+  overflow-wrap: anywhere;
+}
+
 /* —— 审批与写操作停靠区（electron-office-chat-ops-wiring）：跟随主题，不用场景色板 —— */
 .pixel-approval-dock {
   display: flex;

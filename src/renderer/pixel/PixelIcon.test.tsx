@@ -17,7 +17,12 @@ function mount(name: PixelIconName): HTMLElement {
 
 describe('PixelIcon', () => {
   it('11 个图标都渲染 8×8 crispEdges 的 svg：对读屏与焦点隐藏，由 1×1 像素块组成且用 currentColor 填充', () => {
-    expect(PIXEL_ICON_NAMES).toEqual(['search', 'needsyou', 'bots', 'agents', 'memory', 'browser', 'settings', 'offline', 'sound', 'dialog', 'house'])
+    // 【适配理由】标题里的 11 是 electron-office-hud-skin 定稿时的数量；pixel-town-bulletin-board 追加五种待处理种类图标（复用 browser）后共 16 个，
+    // 标题不改，断言按当前清单逐项核对（历史数字以本注释为准）
+    expect(PIXEL_ICON_NAMES).toEqual([
+      'search', 'needsyou', 'bots', 'agents', 'memory', 'browser', 'settings', 'offline', 'sound', 'dialog', 'house',
+      'question', 'approval', 'secret', 'connector', 'learning'
+    ])
     for (const name of PIXEL_ICON_NAMES) {
       const root = mount(name)
       const svg = root.querySelector('svg')
@@ -54,6 +59,7 @@ describe('PixelIcon', () => {
   })
 
   it('十一个图案互不相同（按 8×8 网格签名比较），不会出现重复图标', () => {
+    // 【适配理由】同上：现为 16 个图案，断言「全部互不相同」的原意不变，数量随清单
     const signatures = new Set<string>()
     for (const name of PIXEL_ICON_NAMES) {
       const svg = mount(name).querySelector('svg') as SVGSVGElement
