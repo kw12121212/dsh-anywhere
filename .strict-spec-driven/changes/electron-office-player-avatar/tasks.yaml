@@ -33,7 +33,7 @@ sections:
       text: |-
         文档与处置表：`docs/pixel-office-design.md` 新增 `### 5.6 玩家化身` 小节（外观派生与固定专属造型 main/无道具/本机种子；渲染层独立状态不进 Scene 与 encodeScene、golden 不变；点击 A* 寻路与方向键/WASD 单步、150ms 步进与格间插值、事件优先级与拖拽不移动化身；镜头柔跟规则；门格进出建筑；相邻格交互通用登记机制与确定性选择、非聚焦提示与 Enter 确认；本机按主机隔离持久化与布局变化回退；减少动态效果直达；a11y/i18n 不扩大豁免；Android 缺口登记于 android-pixel-avatar details ①），并在 §7.3 外观派生补化身 `derivation.avatar` 口径，文末修订记录追加 `| 修订 21 | 2026-12-18 | 变更 electron-office-player-avatar：…`；`docs/pixel-office-must-disposition.md`「pixel-office 新增需求登记」新增 `| `pixel-office-player-avatar` | … |` 行（固定专属造型、点击/键盘操控、相邻格交互通用机制、本机主机隔离、不进 Scene/golden、Android 缺口由 android-pixel-parity 的 android-pixel-avatar 对齐）。
         门命令：实跑证据（基点 005fb56）：本命令改前退出 1、零输出（缺新文件/标记）；命令 374 字节、sha16 c0e4c1d3d1a574da、零分号、bash -n 0。改后输出 T5_AVATAR_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-3 && mkdir -p /tmp/dnr-avatar && grep -qF '### 5.6 玩家化身' docs/pixel-office-design.md && grep -qE '^\| 修订 21 \| 2026-12-18 \|.*electron-office-player-avatar' docs/pixel-office-design.md && grep -qF '| `pixel-office-player-avatar` |' docs/pixel-office-must-disposition.md && echo T5_AVATAR_DOCS_OK
   Testing:
     avatar-e2e-and-adaptations:
