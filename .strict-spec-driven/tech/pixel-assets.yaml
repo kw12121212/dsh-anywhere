@@ -220,3 +220,15 @@ rules:
         - town-lamp 整片按原调色板绘制——春、秋、冬每盏灯脚下一块夏绿方块，夜里一块不压暗的亮绿方块（electron-office-daylight t2 初版）
     exceptions:
       - 四季树冠（town-tree-b-* 的四个当季变体）各自带当季底色，属于单一地面上的对象瓦片，按 pixel-tile-ground-paired 处理，不在此列。
+  pixel-decor-images-no-reserved-status-slots:
+    strength: MUST
+    statement: 不随小人外观替换的像素图像——小镇瓦片（town-*）与环境生物母版（kind=ambient）等纯装饰或场景图像——只引用固定的调色板槽位，不得引用小人的保留槽位（palette.json 里带 reserved 的肤色与主色槽位 r–v）或状态槽位（status.* 的 k–q）；图集流水线在 loadDefinitions 里对每张 kind=ambient 图像逐帧校验并报违例，小镇瓦片由 pixel-atlas.test 的断言锁定，两处都带会命中的反例
+    rationale: 保留槽位按小人外观（肤色与主色坡道）替换、状态槽位承载状态语义；纯装饰图像引用它们会随村民外观悄悄变色，Android 对齐时也会照这个语义处理，而默认坡道下颜色看起来正常，肉眼评审与既有校验都发现不了——electron-office-ambient-actors 的猫、鸟母版就用了 r 皮肤，直到实现评审才被抓住
+    enforcement:
+      method: test
+      detail: scripts/pixel-atlas.mts 的 loadDefinitions 对每张 kind=ambient 图像的每一行扫描 reserved 与 status.* 槽位字符并 fail（对旧帧报 10 处违例）；scripts/pixel-atlas.test.mts 的「ambient 图像引用保留槽位」用例把猫的一行换成 r、k 各一次断言抛错，并对仓库根全部 ambient 图像断言不匹配 /[k-v]/；小镇瓦片沿用同文件对 town-* 图像的 /[rstuv]/ 断言
+    examples:
+      good:
+        - ambient.json 的猫用 g/h/i/j 描边与发色三阶、鸟用 D/E/j；frames.json 的 r/s/t/u/v 只出现在小人的 part 图像里
+      bad:
+        - 母版帧写成 0000000griiirg00（r 是 skin.base）：画面按默认肤色显示、看起来没问题，但保留槽位的语义是按外观替换

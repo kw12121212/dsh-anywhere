@@ -590,6 +590,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-06748f.yaml
+    lesson-b7185a:
+      title: 带上一拍状态的场景逻辑要测「输入变了」的过渡：单一布局的单测与冻结快照查不出沿用旧格
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-b7185a.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

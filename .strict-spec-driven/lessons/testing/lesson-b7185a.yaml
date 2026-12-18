@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-b7185a
+  title: 带上一拍状态的场景逻辑要测「输入变了」的过渡：单一布局的单测与冻结快照查不出沿用旧格
+category: testing
+status: active
+created_at: '2026-12-18T02:42:14.293Z'
+updated_at: '2026-12-18T02:42:14.293Z'
+context: electron-office-ambient-actors：环境生物把上一拍的 cell/facing 带进下一拍结算；应用启动先以空团队建场景（小镇 5×6），真实团队到达后小镇变 21×12，猫、鸟沿用上一拍留在旧广场格，不在长椅旁与树旁
+observation: t1 的单测每条只用一种布局、golden 夹具的上一拍也都来自同一布局，全部通过；缺陷由新写的 e2e 在真实启动路径上才抓到。规格只定义了「没有上一拍」与同 tick 守卫，没写上一拍格在当前布局下过期怎么办；返工又补了「上一场景缺该生物记录时也要让位」
+takeaway: 凡把上一拍的格、朝向等状态带进下一拍的场景逻辑，规格里要写明「上一拍位置在当前派生布局下不再合法」时的规则（视同没有上一拍、回锚点、再按让位结算），单测至少覆盖一次布局或锚点集合在两拍之间变化的过渡（空团队→真实团队、新增街区派生新 id），而不是只测单一布局下的链式推进
+applies_when: 场景逻辑用 previousScene、prev.ambient 一类上一拍快照推进结算，且布局、锚点或允许格由会变化的输入（团队规模、房间数、街区数）派生时
+occurrences:
+  - origin: electron-office-ambient-actors（2026-12-18）：t4 e2e 发现、/strict-spec-modify 补 staleCell 口径与返工任务，铁匠两轮实现评审
+    date: '2026-12-18'
+    evidence: 提交 41e7288（staleCell=return-to-anchor-if-not-allowed）、65d5f64（缺记录让位）；e2e/pixel-ambient-actors.spec.ts ①；delta 场景 ambient-stale-cell-reanchors-on-layout-change、ambient-missing-record-yields-to-villager；src/main/scene/ambient.test.ts「布局变化」「缺少记录」两组用例
