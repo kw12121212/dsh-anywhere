@@ -39,7 +39,7 @@ sections:
       text: |-
         实现评审 B1 返工：修正 `src/main/scene/ambient.ts` 的 `stepAmbient`——当 `prev === undefined`（上一场景 ambient 为 []、旧夹具无 ambient 数组，或上一场景存在但缺少该生物记录如新增街区派生新 id）且本 tick 有村民时，不能直接落锚点不动，须与过期格同一路径：视同没有上一拍，落在当前锚点（facing=facingDefault、moving=false），随后走既有让位规则（锚点被 Bot/Agent 占用则立即按 relocateOrder→允许格内最近格→cell=null 让位），保证任何 tick 任何生物不与任何 Bot/Agent 同格；无上一场景且无村民时保持原落锚点行为。修法参考铁匠报告：`if (prev === undefined && villagers.length === 0)`、`stale = prev === undefined || (...)`、后续 `prev!.`。`src/main/scene/ambient.test.ts` 新增单测（标题含「缺少记录」字样）：上一场景 ambient 为 [] 且村民站在狗锚点时，狗不在锚点上且不与村民同格（改动前该用例必须红）；并覆盖缺某只记录、锚点被占时按四邻/BFS/null 让位。golden 快照零差异不重冻。同步 `docs/pixel-office-design.md` §5.2 环境生物段补 staleCell/上一拍缺失回锚点后让位的口径（评审非阻塞 N1，使文档含 staleCell 字样）。
         门命令：实跑证据（基点 307ca98）：本命令改前退出 1、零输出（缺「缺少记录」标记与文档 staleCell）；命令 697 字节、sha16 d84b3dabe7ac6545、零分号、bash -n 0。改后输出 T_REVIEW_B1_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-next && mkdir -p /tmp/dnr-amb && grep -qF '缺少记录' src/main/scene/ambient.test.ts && grep -qF 'staleCell' docs/pixel-office-design.md && npm ci > /tmp/dnr-amb/b1-npm.log 2>&1 && npx vitest run src/main/scene/ambient.test.ts src/main/scene/golden.test.ts > /tmp/dnr-amb/b1-vitest.log 2>&1 && grep -qE 'Test Files +2 passed' /tmp/dnr-amb/b1-vitest.log && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-amb/b1-vitest.log && test "$(grep -cE 'Tests .*failed' /tmp/dnr-amb/b1-vitest.log)" = 0 && node scripts/pixel-scene.mts > /tmp/dnr-amb/b1-scene.log 2>&1 && npm run typecheck > /tmp/dnr-amb/b1-tsc.log 2>&1 && echo T_REVIEW_B1_OK
     ambient-review-b2-sprite-slots:
       text: |-
