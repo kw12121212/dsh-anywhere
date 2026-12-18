@@ -84,7 +84,7 @@ sections:
       text: |-
         评审返工后的完整回归与范围/红线门：原样执行完整回归门命令（前置检查 4 条返工用例标题存在），改后输出 T7_REGRESSION_EXIT=0、T7_ANDROID_ONLY_KNOWN_GAP、T7_GUARD_ZERO、T7_SCOPE_OK、T7_REDLINE_ZERO、T7_CLEAN_TREE_OK；确认 vitest 全绿（含新增用例）、e2e 全过、Android 950 恰两份旧失败、守卫 NATIVE_REFERENCES=0、白名单内、红线零改动、树干净。本门断言树干净与无未跟踪：跑门前先只暂存本变更路径提交干净；过门后 apply 并提交状态；未 archive/未 push。
         门命令：实跑证据（基点 e98ba9c）：本命令改前退出 1、零输出（返工用例标题缺失）；命令 3896 字节、sha16 f05c3aaf5abd2b30、零分号、bash -n 0。改后输出 T7_REGRESSION_EXIT=0。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-3 && mkdir -p /tmp/dnr-avatar && grep -qF '恢复建筑内取景' src/renderer/pixel/PixelShell.test.tsx && grep -qF '不合法回退并保存' src/renderer/pixel/PixelShell.test.tsx && grep -qF '放大后走多步' src/renderer/pixel/PixelShell.test.tsx && grep -qF '中途切走画面' src/renderer/pixel/PixelShell.test.tsx && test -f src/renderer/pixel/avatar.ts && test -f src/main/pixel-avatar.ts && test -f e2e/pixel-player-avatar.spec.ts && grep -qF '修订 21' docs/pixel-office-design.md && grep -qF 'avatarTalk' src/renderer/pixel/i18n.ts && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-avatar/t7-base-cmd.txt && test "$(wc -c < /tmp/dnr-avatar/t7-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-avatar/t7-base-cmd.txt && node -e "
         const fs=require('fs')
