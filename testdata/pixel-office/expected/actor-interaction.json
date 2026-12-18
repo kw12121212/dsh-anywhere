@@ -1,0 +1,267 @@
+{
+  "coversRules": [
+    "conflict-processing-order",
+    "interaction-delegation-turn",
+    "interaction-facing-priority",
+    "interaction-speaking-turn",
+    "interaction-waiting-raise",
+    "layout-seat-assignment",
+    "layout-visitor-seats",
+    "layout-walkable",
+    "model-home-resolution",
+    "pathfinding-astar",
+    "states-moving",
+    "states-priority",
+    "states-scene-bot-shape",
+    "states-waiting",
+    "visiting-delegation"
+  ],
+  "derivation": "由参考实现 buildScene + encodeScene 产出并冻结（electron-office-actor-interaction）。tick 1；上一场景是同一组团队数据在还没有待处理项、没人发言、新委派 startedAt 为 100 时的首帧（由参考实现产出，bot-y-delegate-old 的 facing 预置为 left）。布局：sec-alpha 三间房——room-1 平台组三名成员（内部 5×11，北侧建筑 x 6..12、y 0..12，门在底墙 (9,12)，工位按 botId 码点升序 (8,2)、(10,2)、(8,7)）；room-2 客服组两名成员（内部 5×6，南侧建筑 y 14..21，门在顶墙 (9,14)，工位 (8,16)、(10,16)）；room-3 运营组两名成员（内部 5×6，北侧建筑 x 14..20、y 5..12，门在底墙 (17,12)，工位 (16,7)、(18,7)）；bot-visitor 没有房间、家在开放工位区，被委派到 room-2 成为访客，访客位是内部顶行第一格 (7,15)。说话转向：bot-a-speaker 在 (8,2) 发言，同建筑其他小人给出两个方向——bot-b-listener (10,2) 在右（right）、bot-c-listener (8,7) 在下（down），1 比 1 平局按 directionOrder up,right,down,left 取先者 right；两名听者面向 botId 码点最小的说话者：bot-b-listener 向左、bot-c-listener 向上。其余房间没有人发言，朝向不受影响。新委派：bot-x-delegate-new 的有效活动委派 startedAt 由上一场景的 100 变成 200，严格大于上一场景的 delegationStartedAt，本 tick 静止在工位 (16,7)（委派目标就是所在房间），转向 room-3 的门 (17,12)：dx 等于 1、dy 等于 5，竖直轴绝对值更大，面向 down；bot-y-delegate-old 的委派仍是 200，不大于上一场景的 200，不算新委派，沿用上一场景的 left。两人的 delegationStartedAt 都输出 200，bot-visitor 输出 50，其余为 null。举手格：bot-visitor、bot-waiter-a、bot-waiter-b 同时进入等你处理（state.inbox.items），目标房间都是 room-2（门 (9,14)）。候选是内部除顶行 y 等于 15、工位 (8,16) 与 (10,16)、家具格（绿植 (11,20)、沙发 (7,20)、目标条 (9,15)、便签墙 (11,15)、工位桌与显示器 (8,17)、(9,17)、(10,17)、(11,17)、白板 (7,15)）以外的格，按距门曼哈顿升序、再 y 升序、再 x 升序：距 2 的只有 (9,16)，距 3 的有 (7,16) 与 (11,16)。同房间按 botId 码点升序：bot-visitor 取 (9,16)、bot-waiter-a 取 (7,16)、bot-waiter-b 取 (11,16)，互不重叠。本 tick bot-visitor 从 (7,15) 向右走到 (8,15)（目标 (9,16)），bot-waiter-a 从 (8,16) 向左、bot-waiter-b 从 (10,16) 向右各走一步到达举手格；三人状态保持 waiting，朝向取位移方向。环境生物随布局派生，本 tick 落在各自锚点不动。",
+  "id": "actor-interaction",
+  "inputs": [
+    "testdata/pixel-office/fixtures/actor-interaction/live.json",
+    "testdata/pixel-office/fixtures/actor-interaction/previous-scene.json",
+    "testdata/pixel-office/fixtures/actor-interaction/state.json"
+  ],
+  "result": {
+    "agents": [],
+    "ambient": [
+      {
+        "cell": {
+          "x": 5,
+          "y": 13
+        },
+        "facing": "down",
+        "id": "ambient-block-0-dog",
+        "moving": false,
+        "species": "dog"
+      },
+      {
+        "cell": {
+          "x": 0,
+          "y": 17
+        },
+        "facing": "down",
+        "id": "ambient-plaza-bird",
+        "moving": false,
+        "species": "bird"
+      },
+      {
+        "cell": {
+          "x": 2,
+          "y": 16
+        },
+        "facing": "down",
+        "id": "ambient-plaza-cat",
+        "moving": false,
+        "species": "cat"
+      }
+    ],
+    "bots": [
+      {
+        "botId": "bot-a-speaker",
+        "cell": {
+          "x": 8,
+          "y": 2
+        },
+        "currentRoomId": "room-1",
+        "delegationStartedAt": null,
+        "doneSeen": {},
+        "facing": "right",
+        "floorId": "sec-alpha",
+        "homeRoomId": "room-1",
+        "memberRoomIds": [
+          "room-1"
+        ],
+        "moving": false,
+        "speaking": true,
+        "status": "working",
+        "targetCell": {
+          "x": 8,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "bot-b-listener",
+        "cell": {
+          "x": 10,
+          "y": 2
+        },
+        "currentRoomId": "room-1",
+        "delegationStartedAt": null,
+        "doneSeen": {},
+        "facing": "left",
+        "floorId": "sec-alpha",
+        "homeRoomId": "room-1",
+        "memberRoomIds": [
+          "room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 10,
+          "y": 2
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "bot-c-listener",
+        "cell": {
+          "x": 8,
+          "y": 7
+        },
+        "currentRoomId": "room-1",
+        "delegationStartedAt": null,
+        "doneSeen": {},
+        "facing": "up",
+        "floorId": "sec-alpha",
+        "homeRoomId": "room-1",
+        "memberRoomIds": [
+          "room-1"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 8,
+          "y": 7
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "bot-visitor",
+        "cell": {
+          "x": 8,
+          "y": 15
+        },
+        "currentRoomId": "room-2",
+        "delegationStartedAt": 50,
+        "doneSeen": {},
+        "facing": "right",
+        "floorId": "sec-alpha",
+        "homeRoomId": null,
+        "memberRoomIds": [],
+        "moving": true,
+        "speaking": false,
+        "status": "waiting",
+        "targetCell": {
+          "x": 9,
+          "y": 16
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "bot-waiter-a",
+        "cell": {
+          "x": 7,
+          "y": 16
+        },
+        "currentRoomId": "room-2",
+        "delegationStartedAt": null,
+        "doneSeen": {},
+        "facing": "left",
+        "floorId": "sec-alpha",
+        "homeRoomId": "room-2",
+        "memberRoomIds": [
+          "room-2"
+        ],
+        "moving": true,
+        "speaking": false,
+        "status": "waiting",
+        "targetCell": {
+          "x": 7,
+          "y": 16
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "bot-waiter-b",
+        "cell": {
+          "x": 11,
+          "y": 16
+        },
+        "currentRoomId": "room-2",
+        "delegationStartedAt": null,
+        "doneSeen": {},
+        "facing": "right",
+        "floorId": "sec-alpha",
+        "homeRoomId": "room-2",
+        "memberRoomIds": [
+          "room-2"
+        ],
+        "moving": true,
+        "speaking": false,
+        "status": "waiting",
+        "targetCell": {
+          "x": 11,
+          "y": 16
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "bot-x-delegate-new",
+        "cell": {
+          "x": 16,
+          "y": 7
+        },
+        "currentRoomId": "room-3",
+        "delegationStartedAt": 200,
+        "doneSeen": {},
+        "facing": "down",
+        "floorId": "sec-alpha",
+        "homeRoomId": "room-3",
+        "memberRoomIds": [
+          "room-3"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 16,
+          "y": 7
+        },
+        "waitTicks": 0
+      },
+      {
+        "botId": "bot-y-delegate-old",
+        "cell": {
+          "x": 18,
+          "y": 7
+        },
+        "currentRoomId": "room-3",
+        "delegationStartedAt": 200,
+        "doneSeen": {},
+        "facing": "left",
+        "floorId": "sec-alpha",
+        "homeRoomId": "room-3",
+        "memberRoomIds": [
+          "room-3"
+        ],
+        "moving": false,
+        "speaking": false,
+        "status": "working",
+        "targetCell": {
+          "x": 18,
+          "y": 7
+        },
+        "waitTicks": 0
+      }
+    ],
+    "floors": [
+      {
+        "floorId": "sec-alpha",
+        "index": 0,
+        "name": "研发"
+      },
+      {
+        "floorId": "open-floor",
+        "index": 1,
+        "name": "开放工位区"
+      }
+    ],
+    "tick": 1
+  },
+  "schema": "dsh-anywhere/pixel-scene-expected/v1"
+}

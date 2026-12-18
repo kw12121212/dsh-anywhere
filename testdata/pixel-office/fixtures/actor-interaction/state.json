@@ -1,0 +1,154 @@
+{
+  "ok": true,
+  "value": {
+    "bots": [
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "bot-a-speaker",
+        "name": "发言者",
+        "parts": [],
+        "role": "工程师",
+        "sectionId": "sec-alpha",
+        "sessionId": "s-speaker"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "bot-b-listener",
+        "name": "听者乙",
+        "parts": [],
+        "role": "工程师",
+        "sectionId": "sec-alpha",
+        "sessionId": "s-listener-b"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "bot-c-listener",
+        "name": "听者丙",
+        "parts": [],
+        "role": "工程师",
+        "sectionId": "sec-alpha",
+        "sessionId": "s-listener-c"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "bot-visitor",
+        "name": "访客",
+        "parts": [],
+        "role": "工程师",
+        "sectionId": null,
+        "sessionId": "s-visitor"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "bot-waiter-a",
+        "name": "等待甲",
+        "parts": [],
+        "role": "工程师",
+        "sectionId": "sec-alpha",
+        "sessionId": "s-waiter-a"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "bot-waiter-b",
+        "name": "等待乙",
+        "parts": [],
+        "role": "工程师",
+        "sectionId": "sec-alpha",
+        "sessionId": "s-waiter-b"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "bot-x-delegate-new",
+        "name": "新委派",
+        "parts": [],
+        "role": "工程师",
+        "sectionId": "sec-alpha",
+        "sessionId": "s-delegate-new"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "bot-y-delegate-old",
+        "name": "旧委派",
+        "parts": [],
+        "role": "工程师",
+        "sectionId": "sec-alpha",
+        "sessionId": "s-delegate-old"
+      }
+    ],
+    "inbox": {
+      "count": 3,
+      "counts": {},
+      "items": [
+        {
+          "botId": "bot-visitor"
+        },
+        {
+          "botId": "bot-waiter-a"
+        },
+        {
+          "botId": "bot-waiter-b"
+        }
+      ]
+    },
+    "mainBotId": "",
+    "mainBotIds": [],
+    "revision": 1,
+    "rooms": [
+      {
+        "admin": "bot-a-speaker",
+        "id": "room-1",
+        "members": [
+          "bot-a-speaker",
+          "bot-b-listener",
+          "bot-c-listener"
+        ],
+        "mode": "admin",
+        "name": "平台组",
+        "sectionId": "sec-alpha",
+        "seq": 1,
+        "sessionId": "room-1"
+      },
+      {
+        "admin": "bot-waiter-a",
+        "id": "room-2",
+        "members": [
+          "bot-waiter-a",
+          "bot-waiter-b"
+        ],
+        "mode": "admin",
+        "name": "客服组",
+        "sectionId": "sec-alpha",
+        "seq": 2,
+        "sessionId": "room-2"
+      },
+      {
+        "admin": "bot-x-delegate-new",
+        "id": "room-3",
+        "members": [
+          "bot-x-delegate-new",
+          "bot-y-delegate-old"
+        ],
+        "mode": "admin",
+        "name": "运营组",
+        "sectionId": "sec-alpha",
+        "seq": 3,
+        "sessionId": "room-3"
+      }
+    ],
+    "sections": [
+      {
+        "id": "sec-alpha",
+        "name": "研发"
+      }
+    ],
+    "workspaceId": "ws-actor-interaction"
+  }
+}

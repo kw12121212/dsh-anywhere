@@ -1,0 +1,228 @@
+{
+  "ambient": [
+    {
+      "cell": {
+        "x": 5,
+        "y": 13
+      },
+      "facing": "down",
+      "id": "ambient-block-0-dog",
+      "moving": false,
+      "species": "dog"
+    },
+    {
+      "cell": {
+        "x": 0,
+        "y": 17
+      },
+      "facing": "down",
+      "id": "ambient-plaza-bird",
+      "moving": false,
+      "species": "bird"
+    },
+    {
+      "cell": {
+        "x": 2,
+        "y": 16
+      },
+      "facing": "down",
+      "id": "ambient-plaza-cat",
+      "moving": false,
+      "species": "cat"
+    }
+  ],
+  "bots": [
+    {
+      "botId": "bot-a-speaker",
+      "cell": {
+        "x": 8,
+        "y": 2
+      },
+      "currentRoomId": "room-1",
+      "delegationStartedAt": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "room-1",
+      "memberRoomIds": [
+        "room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "working",
+      "targetCell": {
+        "x": 8,
+        "y": 2
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "bot-b-listener",
+      "cell": {
+        "x": 10,
+        "y": 2
+      },
+      "currentRoomId": "room-1",
+      "delegationStartedAt": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "room-1",
+      "memberRoomIds": [
+        "room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "working",
+      "targetCell": {
+        "x": 10,
+        "y": 2
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "bot-c-listener",
+      "cell": {
+        "x": 8,
+        "y": 7
+      },
+      "currentRoomId": "room-1",
+      "delegationStartedAt": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "room-1",
+      "memberRoomIds": [
+        "room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "working",
+      "targetCell": {
+        "x": 8,
+        "y": 7
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "bot-visitor",
+      "cell": {
+        "x": 7,
+        "y": 15
+      },
+      "currentRoomId": "room-2",
+      "delegationStartedAt": 50,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": null,
+      "memberRoomIds": [],
+      "moving": false,
+      "speaking": false,
+      "status": "working",
+      "targetCell": {
+        "x": 7,
+        "y": 15
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "bot-waiter-a",
+      "cell": {
+        "x": 8,
+        "y": 16
+      },
+      "currentRoomId": "room-2",
+      "delegationStartedAt": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "room-2",
+      "memberRoomIds": [
+        "room-2"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "working",
+      "targetCell": {
+        "x": 8,
+        "y": 16
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "bot-waiter-b",
+      "cell": {
+        "x": 10,
+        "y": 16
+      },
+      "currentRoomId": "room-2",
+      "delegationStartedAt": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "room-2",
+      "memberRoomIds": [
+        "room-2"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "working",
+      "targetCell": {
+        "x": 10,
+        "y": 16
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "bot-x-delegate-new",
+      "cell": {
+        "x": 16,
+        "y": 7
+      },
+      "currentRoomId": "room-3",
+      "delegationStartedAt": 100,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "room-3",
+      "memberRoomIds": [
+        "room-3"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "working",
+      "targetCell": {
+        "x": 16,
+        "y": 7
+      },
+      "waitTicks": 0
+    },
+    {
+      "botId": "bot-y-delegate-old",
+      "cell": {
+        "x": 18,
+        "y": 7
+      },
+      "currentRoomId": "room-3",
+      "delegationStartedAt": 200,
+      "doneSeen": {},
+      "facing": "left",
+      "floorId": "sec-alpha",
+      "homeRoomId": "room-3",
+      "memberRoomIds": [
+        "room-3"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "working",
+      "targetCell": {
+        "x": 18,
+        "y": 7
+      },
+      "waitTicks": 0
+    }
+  ],
+  "schema": "dsh-anywhere/pixel-scene-previous/v1",
+  "tick": 0
+}

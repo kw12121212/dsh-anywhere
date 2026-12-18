@@ -250,7 +250,10 @@ test.describe('像素场景可点热区', () => {
         await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
         await expect(page.getByTestId('crumb-room')).toHaveText('平台组')
         await settle(page)
-        // 房间内部 Tab 顺序按空间顺序：Alice、Bob（小人身体框顶在上方）→ 白板、目标条、便签墙（顶行）→ 成员名牌（底行）
+        // 房间内部 Tab 顺序按空间顺序（热区顶边 y 升序、再 x 升序）。
+        // 【适配理由】electron-office-actor-interaction：Alice 与 Bob 都在等你处理，小人走到门口内侧的举手格——
+        // Alice 取距门最近的 (9,6)，Bob 取下一个候选 (9,5)（在上一行）——不再站在工位上，于是排到顶行对象之后；
+        // 顺序规则没变，只是小人的位置变了：白板、目标条、便签墙（顶行）→ Bob、Alice（举手格）→ 成员名牌（底行）。
         await page.locator('[data-testid="crumb-overview"]').focus()
         const order: string[] = []
         for (let i = 0; i < 6; i++) {
@@ -260,13 +263,14 @@ test.describe('像素场景可点热区', () => {
           // 焦点框：2px 实线强调色轮廓
           expect(f.outline, `${f.kind}:${f.id}`).toBe('solid')
           expect(f.outlineWidth, `${f.kind}:${f.id}`).toBe('2px')
-          if (i === 0) {
-            expect(f.label).toBe('Alice（Bot）')
+          if (f.kind === 'bot') {
+            // 小人热区的可读名称随 id：Bob 在前、Alice 在后（见上方适配理由）
+            expect(f.label).toBe(f.id === 'bot-bob' ? 'Bob（Bot）' : 'Alice（Bot）')
             // 证据图：房间内部的热区与焦点框
-            await shot(page, 'hit-room-objects.png')
+            if (f.id === 'bot-bob') await shot(page, 'hit-room-objects.png')
           }
         }
-        expect(order).toEqual(['bot:bot-alice', 'bot:bot-bob', 'whiteboard:whiteboard', 'goal-bar:goal-bar', 'sticky-wall:sticky-wall', 'member-nameplate:member-nameplate'])
+        expect(order).toEqual(['whiteboard:whiteboard', 'goal-bar:goal-bar', 'sticky-wall:sticky-wall', 'bot:bot-bob', 'bot:bot-alice', 'member-nameplate:member-nameplate'])
         // 焦点此刻在成员名牌热区上：Enter 打开成员页签
         await page.keyboard.press('Enter')
         await expect(page.getByTestId('room-members-view')).toBeVisible()
@@ -289,7 +293,8 @@ test.describe('像素场景可点热区', () => {
         await expect(english.page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
         await settle(english.page)
         const labels = await english.page.locator('[data-testid="scene-hit-target"]').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? ''))
-        expect(labels).toEqual(['Alice (bot)', 'Bob (bot)', 'Whiteboard', 'Goal bar', 'Sticky wall', 'Member nameplate'])
+        // 【适配理由】同上：等你处理的小人站在举手格上，热区按空间顺序排在顶行对象之后
+        expect(labels).toEqual(['Whiteboard', 'Goal bar', 'Sticky wall', 'Bob (bot)', 'Alice (bot)', 'Member nameplate'])
       } finally {
         await english.close()
       }

@@ -800,6 +800,37 @@ describe('Shell > 动画时钟', () => {
     expect(draws()).toHaveLength(2) // 签名又稳定：不再重绘
   })
 
+  it('静态模式下小人只换了朝向（格子、状态、走动都不变）也请求重绘一帧：同建筑发言与新委派让静止的小人转身（electron-office-actor-interaction）', async () => {
+    // 替身场景里另有一个走动中的小人让场景 tick 每拍推进；静态态下它一直画在目标格，不进签名变化。
+    // 静止的小人从 tick 10 起转身：此前一帧都不画，转身那一拍恰好补画一帧，之后签名又稳定。
+    const m = machine((tick) =>
+      clockScene(
+        [
+          { botId: 'still', status: 'working', facing: tick < 10 ? 'down' : 'left' },
+          { botId: 'walk', moving: true, cell: { x: 1 + tick, y: 2 }, targetCell: { x: 2, y: 2 } }
+        ],
+        [],
+        tick
+      )
+    )
+    const host = mount({ team: { ...team, prefs: { motion: 'quiet' } } })
+    await enterRoom(host)
+    await wait(600) // 让进房间后的初始帧画完（此时约第 4 拍，还没到转身那一拍）
+    vi.mocked(drawFloor).mockClear()
+    await wait(450) // 再过 3 拍：小人格子、状态、朝向都没变
+    expect(m.calls.length).toBeGreaterThanOrEqual(5) // 有人在走：场景 tick 在推进
+    expect(draws()).toHaveLength(0) // 画面签名没变：一帧都不画
+    // 用真实节拍推进到转身那一拍（tick 10 起朝向由 down 变 left）
+    await wait(900)
+    const seen = draws()
+    expect(seen).toHaveLength(1) // 恰好请求重绘一帧
+    expect(seen[0]?.quiet).toBe(true)
+    expect(seen[0]?.scene.bots.find((b) => b.botId === 'still')?.facing).toBe('left')
+    expect(seen[0]?.scene.tick).toBeGreaterThanOrEqual(10)
+    await wait(320)
+    expect(draws()).toHaveLength(1) // 签名又稳定：不再重绘
+  })
+
   it('恒为首帧：系统减少动态效果的设置变化即时生效——变化后相位不再推进、重绘收到 reducedMotion', async () => {
     const mq = motionQuery(false)
     machine(() => clockScene([{ botId: 'w', status: 'working' }]))

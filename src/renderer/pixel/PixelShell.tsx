@@ -260,17 +260,18 @@ const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select
 const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.3rem 0.5rem', lineHeight: '1' }
 
 /**
- * 静态态（减少动态效果或 quiet）下画面的签名：小人画在哪格、什么状态。这一态下场景 tick 照常推进，
- * 但只有签名变化（状态切换、到达目标格）时才需要重绘。
+ * 静态态（减少动态效果或 quiet）下画面的签名：小人画在哪格、什么状态、朝向哪里。这一态下场景 tick 照常推进，
+ * 但只有签名变化（状态切换、到达目标格、转身）时才需要重绘。
+ * 朝向进签名（electron-office-actor-interaction）：同建筑有人发言、出现新委派时，静止的小人只转身，格子与状态都不变。
  */
 function staticSignature(scene: Scene): string {
-  const at = (floorId: string, status: string, moving: boolean, cell: { x: number; y: number } | null, targetCell: { x: number; y: number } | null): string => {
+  const at = (floorId: string, status: string, facing: string, moving: boolean, cell: { x: number; y: number } | null, targetCell: { x: number; y: number } | null): string => {
     const c = moving ? (targetCell ?? cell) : cell
-    return `${floorId}:${status}:${c === null ? '-' : `${c.x},${c.y}`}`
+    return `${floorId}:${status}:${facing}:${c === null ? '-' : `${c.x},${c.y}`}`
   }
   return [
-    ...scene.bots.map((b) => `${b.botId}:${at(b.floorId, b.status, b.moving, b.cell, b.targetCell)}`),
-    ...scene.agents.map((a) => `${a.agentId}:${at(a.floorId, a.status, a.moving, a.cell, null)}`),
+    ...scene.bots.map((b) => `${b.botId}:${at(b.floorId, b.status, b.facing, b.moving, b.cell, b.targetCell)}`),
+    ...scene.agents.map((a) => `${a.agentId}:${at(a.floorId, a.status, a.facing, a.moving, a.cell, null)}`),
     // 环境生物（pixel-office-ambient-actors）：静态态下只有生物换格时也要重绘；cell 为 null 的不画，不进签名
     ...(scene.ambient ?? []).flatMap((creature) => (creature.cell === null ? [] : [`${creature.id}:${creature.cell.x},${creature.cell.y}`]))
   ].join('|')

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { benchCells, readAmbientRules, treeCells } from './ambient'
-import { readIdleStrollRules } from './idle-stroll'
+import { readIdleStrollRules, roomFurnitureCells } from './idle-stroll'
 import { encodeLayout, layoutTown, readLayoutRules } from './layout'
 import { buildSceneModel } from './model'
 import { buildScene, encodeScene, parsePreviousScene } from './scene'
@@ -128,10 +128,10 @@ describe('golden：小镇布局（layout 分区，simple-packing 夹具）', () 
 })
 
 type RuleCopy = { id: string; params: Record<string, unknown> }
-type SpecCopy = { partitions: { ambient: { rules: RuleCopy[] }; layout: { rules: RuleCopy[] }; states: { rules: RuleCopy[] } } }
+type SpecCopy = { partitions: { ambient: { rules: RuleCopy[] }; interaction: { rules: RuleCopy[] }; layout: { rules: RuleCopy[] }; states: { rules: RuleCopy[] } } }
 
-/** 改一份规格副本里的一个参数（layout、states 或 ambient 分区），再按副本重新解析；用来证明快照确实读自规格。 */
-function specWithParam(partition: 'layout' | 'states' | 'ambient', ruleId: string, param: string, value: unknown): SceneSpec {
+/** 改一份规格副本里的一个参数（layout、states、ambient 或 interaction 分区），再按副本重新解析；用来证明快照确实读自规格。 */
+function specWithParam(partition: 'layout' | 'states' | 'ambient' | 'interaction', ruleId: string, param: string, value: unknown): SceneSpec {
   const copy = JSON.parse(readFileSync(`${repoRoot}testdata/pixel-office/scene-spec.json`, 'utf8')) as SpecCopy
   const rule = copy.partitions[partition].rules.find((item) => item.id === ruleId)
   if (rule === undefined) throw new Error(`场景规格里没有规则 ${ruleId}`)
@@ -160,6 +160,8 @@ describe('golden：完整冻结场景快照集（electron-office-walk 冻结，p
   // - main-bot-outfit / degrade-missing-fields / agent-sprite：外观派生、降级与 Agent 小人，坐标随小镇布局重冻；
   // - idle-stroll：空闲踱步的 tick 1（electron-office-idle-stroll 冻结）：奇数不起步、步数 1 首段不走、工位桌阻挡、走一步、连走与广场半径。
   // - ambient-actors：环境生物的 tick 60（electron-office-ambient-actors 冻结）：两个街区的狗与蝴蝶各自第三次步进，狗撞外墙留在 (6,18)、蝴蝶飞到 (13,16)；猫与鸟在长椅旁、树旁不动。
+  // - actor-interaction：村民互动的 tick 1（electron-office-actor-interaction 冻结）：同建筑发言的听者面向说话者、说话者平局取方向表先者，
+  //   新委派的静止小人转向目标建筑门格、旧委派沿用上一拍，三名等你处理的小人各走向不同的举手格。
   const frozenFixtures = [
     { id: 'removed-from-room', manifestId: 'rule-removed-from-room' },
     { id: 'same-cell-conflict', manifestId: 'rule-same-cell-conflict' },
@@ -169,7 +171,8 @@ describe('golden：完整冻结场景快照集（electron-office-walk 冻结，p
     { id: 'degrade-missing-fields', manifestId: 'rule-degrade-missing-fields' },
     { id: 'agent-sprite', manifestId: 'rule-agent-sprite' },
     { id: 'idle-stroll', manifestId: 'rule-idle-stroll' },
-    { id: 'ambient-actors', manifestId: 'rule-ambient-actors' }
+    { id: 'ambient-actors', manifestId: 'rule-ambient-actors' },
+    { id: 'actor-interaction', manifestId: 'rule-actor-interaction' }
   ] as const
 
   for (const { id, manifestId } of frozenFixtures) {
@@ -351,5 +354,119 @@ describe('golden：环境生物（electron-office-ambient-actors，rule-ambient-
     const changed = normalize(encodeScene(frozenScene('ambient-actors', specWithParam('ambient', 'ambient-spawn', 'blockSpeciesCycle', 'butterfly,dog')))) as { ambient: FrozenAmbient[] }
     expect(changed).not.toEqual(normalize(loadExpected('ambient-actors').result))
     expect(changed.ambient.map((item) => item.id)).toEqual(['ambient-block-0-butterfly', 'ambient-block-1-dog', 'ambient-plaza-bird', 'ambient-plaza-cat'])
+  })
+})
+
+describe('golden：村民互动（electron-office-actor-interaction，rule-actor-interaction 夹具由参考实现冻结）', () => {
+  type Bot = { botId: string; cell: { x: number; y: number } | null; facing: string; status: string; moving: boolean; targetCell: { x: number; y: number } | null; currentRoomId: string | null; delegationStartedAt: number | null }
+  const frozen = normalize(loadExpected('actor-interaction').result) as { bots: Bot[] }
+  const botOf = (bots: readonly Bot[], botId: string): Bot => {
+    const bot = bots.find((item) => item.botId === botId)
+    if (bot === undefined) throw new Error(`快照里没有 ${botId}`)
+    return bot
+  }
+  const at = (cell: { x: number; y: number }): string => `${cell.x},${cell.y}`
+  const WAITERS = ['bot-visitor', 'bot-waiter-a', 'bot-waiter-b']
+
+  it('说话转向：发言者面向其他小人中人数最多的方向（1 比 1 平局按方向表取 right），两名听者面向 botId 码点最小的说话者；别房间的小人朝向不受影响', () => {
+    expect(botOf(frozen.bots, 'bot-a-speaker')).toMatchObject({ cell: { x: 8, y: 2 }, facing: 'right', moving: false })
+    expect(botOf(frozen.bots, 'bot-b-listener')).toMatchObject({ cell: { x: 10, y: 2 }, facing: 'left', moving: false })
+    expect(botOf(frozen.bots, 'bot-c-listener')).toMatchObject({ cell: { x: 8, y: 7 }, facing: 'up', moving: false })
+    // room-3 里没有人发言，也不在等你处理：朝向只来自新委派规则或沿用上一拍
+    expect(botOf(frozen.bots, 'bot-y-delegate-old').facing).toBe('left')
+  })
+
+  it('新委派转向与 delegationStartedAt：startedAt 由 100 变 200 的静止小人面向目标建筑门格，仍是 200 的旧委派沿用上一拍', () => {
+    // room-3 的门在底墙 (17,12)：从工位 (16,7) 看过去竖直轴绝对值更大，面向 down
+    expect(botOf(frozen.bots, 'bot-x-delegate-new')).toMatchObject({ cell: { x: 16, y: 7 }, moving: false, facing: 'down', delegationStartedAt: 200, currentRoomId: 'room-3' })
+    expect(botOf(frozen.bots, 'bot-y-delegate-old')).toMatchObject({ cell: { x: 18, y: 7 }, moving: false, facing: 'left', delegationStartedAt: 200 })
+    expect(botOf(frozen.bots, 'bot-visitor').delegationStartedAt).toBe(50)
+    for (const botId of ['bot-a-speaker', 'bot-b-listener', 'bot-c-listener', 'bot-waiter-a', 'bot-waiter-b']) {
+      expect(botOf(frozen.bots, botId).delegationStartedAt, botId).toBeNull()
+    }
+  })
+
+  it('等你处理的小人各走向不同的举手格：三格互不相同，都不在访客顶行、成员工位与 roomFurnitureCells 内，状态保持 waiting', () => {
+    const scene = frozenScene('actor-interaction')
+    const room = scene.layouts.values().next().value!.rooms.find((box) => box.roomId === 'room-2')
+    if (room === undefined) throw new Error('布局里没有 room-2')
+    const targets = WAITERS.map((botId) => {
+      const bot = botOf(frozen.bots, botId)
+      expect(bot, botId).toMatchObject({ status: 'waiting', currentRoomId: 'room-2' })
+      return bot.targetCell as { x: number; y: number }
+    })
+    expect(targets.map(at)).toEqual(['9,16', '7,16', '11,16'])
+    expect(new Set(targets.map(at)).size).toBe(3)
+    const furniture = roomFurnitureCells(room).map(at)
+    expect(furniture).toContain('9,15')
+    for (const cell of targets) {
+      expect(cell.y, at(cell)).not.toBe(room.interior.y)
+      expect(room.seats.some((seat) => seat.x === cell.x && seat.y === cell.y), at(cell)).toBe(false)
+      expect(furniture, at(cell)).not.toContain(at(cell))
+    }
+    // 沿既有寻路走过去：访客还在路上（从访客位向右走了一步），另两人本 tick 走到举手格；朝向取位移方向
+    expect(botOf(frozen.bots, 'bot-visitor')).toMatchObject({ cell: { x: 8, y: 15 }, moving: true, facing: 'right' })
+    expect(botOf(frozen.bots, 'bot-waiter-a')).toMatchObject({ cell: { x: 7, y: 16 }, facing: 'left' })
+    expect(botOf(frozen.bots, 'bot-waiter-b')).toMatchObject({ cell: { x: 11, y: 16 }, facing: 'right' })
+  })
+
+  /** 从夹具登记的上一场景起逐 tick 推进到 until（含）；state 可以换一份（作答后去掉待处理项）。 */
+  function advanceTo(until: number, stateOverride?: unknown): ReturnType<typeof encodeScene> {
+    const entry = manifestEntry('rule-actor-interaction')
+    const state = stateOverride ?? envelopeValue(entry.files.state!)
+    const live = entry.files.live ? envelopeValue(entry.files.live) : null
+    let previous = parsePreviousScene(JSON.parse(readFileSync(`${repoRoot}${entry.files.previousScene}`, 'utf8')))
+    let last: ReturnType<typeof buildScene> | null = null
+    for (let tick = 1; tick <= until; tick++) {
+      last = buildScene(spec, atlas, state, live, previous, tick)
+      previous = { tick, bots: last.bots, ambient: last.ambient }
+    }
+    if (last === null) throw new Error(`夹具没有推进到 tick ${until}`)
+    return encodeScene(last)
+  }
+
+  it('多 tick：等待的小人走到举手格后停住并保持 waiting；作答后目标格回到工位或访客位并走回去', () => {
+    const settled = (normalize(advanceTo(6)) as { bots: Bot[] }).bots
+    for (const botId of WAITERS) {
+      const bot = botOf(settled, botId)
+      expect(bot, botId).toMatchObject({ status: 'waiting', moving: false, waitTicks: 0 })
+      expect(bot.cell, botId).toEqual(bot.targetCell)
+    }
+    expect(botOf(settled, 'bot-visitor').cell).toEqual({ x: 9, y: 16 })
+    // 作答：去掉 state.inbox 后三人不再等你处理，目标格回到原位并沿寻路走回
+    const answered = JSON.parse(JSON.stringify(envelopeValue(manifestEntry('rule-actor-interaction').files.state!))) as { inbox?: unknown }
+    delete answered.inbox
+    const afterOne = (normalize(advanceTo(1, answered)) as { bots: Bot[] }).bots
+    expect(botOf(afterOne, 'bot-visitor').targetCell).toEqual({ x: 7, y: 15 })
+    expect(botOf(afterOne, 'bot-waiter-a').targetCell).toEqual({ x: 8, y: 16 })
+    expect(botOf(afterOne, 'bot-waiter-b').targetCell).toEqual({ x: 10, y: 16 })
+    expect(botOf(afterOne, 'bot-waiter-a').status).not.toBe('waiting')
+    const home = (normalize(advanceTo(8, answered)) as { bots: Bot[] }).bots
+    expect(botOf(home, 'bot-visitor')).toMatchObject({ cell: { x: 7, y: 15 }, moving: false })
+    expect(botOf(home, 'bot-waiter-a')).toMatchObject({ cell: { x: 8, y: 16 }, moving: false })
+    expect(botOf(home, 'bot-waiter-b')).toMatchObject({ cell: { x: 10, y: 16 }, moving: false })
+  })
+
+  it('敏感性：说话者平局方向表 directionOrder 换成 down,up,left,right 后发言者改朝下，快照不再等于冻结结果', () => {
+    const changed = normalize(encodeScene(frozenScene('actor-interaction', specWithParam('interaction', 'interaction-speaking-turn', 'directionOrder', 'down,up,left,right')))) as { bots: Bot[] }
+    expect(changed).not.toEqual(frozen)
+    expect(botOf(changed.bots, 'bot-a-speaker').facing).toBe('down')
+    // 听者面向说话者与方向表无关：两名听者的朝向不变
+    expect(botOf(changed.bots, 'bot-b-listener').facing).toBe('left')
+    expect(botOf(changed.bots, 'bot-c-listener').facing).toBe('up')
+  })
+
+  it('敏感性：互动规则写成实现不支持的取值时构建场景即抛 SceneSpecError 并点名参数，不静默沿用', () => {
+    const cases: [string, string, unknown][] = [
+      ['interaction-waiting-raise', 'exclude', 'interior-only'],
+      ['interaction-waiting-raise', 'assignment', 'waiting-bot-id-codepoint-desc'],
+      ['interaction-facing-priority', 'priority', 'speaking,displacement,new-delegation,retain-previous'],
+      ['interaction-delegation-turn', 'newWhen', 'startedAt-not-equal-previous'],
+      ['interaction-speaking-turn', 'listenerFacing', 'away-from-speaker']
+    ]
+    for (const [ruleId, param, value] of cases) {
+      expect(() => frozenScene('actor-interaction', specWithParam('interaction', ruleId, param, value)), `${ruleId}.${param}`).toThrow(SceneSpecError)
+      expect(() => frozenScene('actor-interaction', specWithParam('interaction', ruleId, param, value)), `${ruleId}.${param}`).toThrow(param)
+    }
   })
 })
