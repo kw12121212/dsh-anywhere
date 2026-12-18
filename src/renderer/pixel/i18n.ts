@@ -88,6 +88,8 @@ export interface ShellStrings {
   hitStickyWall: string
   hitGoalBar: string
   hitNameplate: string
+  /** 玩家化身走到村民相邻格时的非聚焦提示（pixel-office-player-avatar）。 */
+  avatarTalk: string
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
@@ -169,7 +171,8 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     hitWhiteboard: '白板',
     hitStickyWall: '便签墙',
     hitGoalBar: '目标条',
-    hitNameplate: '成员名牌'
+    hitNameplate: '成员名牌',
+    avatarTalk: '对话'
   },
   en: {
     appName: 'DSH Office',
@@ -249,7 +252,8 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     hitWhiteboard: 'Whiteboard',
     hitStickyWall: 'Sticky wall',
     hitGoalBar: 'Goal bar',
-    hitNameplate: 'Member nameplate'
+    hitNameplate: 'Member nameplate',
+    avatarTalk: 'Talk'
   }
 }
 
