@@ -11,7 +11,7 @@ operations:
       rationale: 沿用 pixel-unread-host-isolated 与 atomic-tolerant-state-read 的主机隔离、独立文件与容错口径：像素渲染页拿不到 harness 地址，只有主进程能按 hostKey 隔离；化身位置是本机偏好而非团队状态，不得写入 Scene、encodeScene、DS-Bot 或日志；独立文件与原子写保证损坏或单主机非法值只回退该状态，不拖垮其他配置。
       enforcement:
         method: test
-        detail: 单测覆盖 pixel-avatar 存储缺失、读取失败、JSON 损坏、主机键不符、单条值非法/坐标越界/多余键、多主机互不可见、读改写保留其他主机键与临时文件+rename 原子写；pixel-ipc 单测覆盖 pixel:avatar-get/pixel:avatar-save 的 sender 来源校验、参数形状/多余键/越界/非整数拒绝且不触发端点调用；e2e 断言精确 21 接口与重启恢复、换主机/旧布局回退。
+        detail: 单测覆盖 pixel-avatar 存储缺失、读取失败、JSON 损坏、主机键不符、单条值非法/坐标越界/多余键、多主机互不可见、读改写保留其他主机键与临时文件+rename 原子写；pixel-ipc 单测覆盖 pixel:avatar-get/pixel:avatar-save 的 sender 来源校验、参数形状/多余键/越界/非整数拒绝且不触发端点调用；e2e 断言精确 21 接口与重启恢复、旧布局回退（多主机隔离与回退由单测覆盖）。
       examples:
         good:
           - src/main/pixel-avatar.ts 按 hostKey 读写 userData/pixel-avatar.json，缺失或损坏回退 null，渲染页只经 getAvatarState/saveAvatarState 访问

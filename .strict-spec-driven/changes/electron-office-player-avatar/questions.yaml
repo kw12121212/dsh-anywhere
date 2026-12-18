@@ -36,7 +36,7 @@ resolved:
   - id: requirement-interpretation
     question: 关键口径怎么理解？
     context: 统一 intake 已拍板结论、相邻格通用机制、本机主机隔离、镜头柔跟与减少动态效果口径；无未决产品问题。
-    answer: 按 roadmap 里程碑 intake 已拍板结论：①指令 avatar-controls：点击可走格后化身沿 A 星路径走过去（复用 findPath），方向键与 WASD 逐格移动为辅，镜头柔跟化身；键盘用户仍可只用 DOM 列表导航，化身不是必经路径。②avatar-appearance：首版固定一套专属造型（沿用主 Bot 专属造型的做法），不做换装；发型与肤色由本机偏好里的固定种子派生。③avatar-state：化身放在渲染层的独立状态里，不进 Scene 与 encodeScene，位置只存本机。④本机持久化沿用未读存储的主机隔离口径（按协议+主机+端口存主进程 userData 独立文件、原子写、缺失/损坏/主机键不符回退、页面不直接读写）。⑤相邻格交互做成通用机制：登记了交互物的对象在化身上下左右相邻时显示提示，确认等同于点击其热区；本变更当前只登记村民（Bot/Agent），后续公告栏/日历牌/作物等只需登记交互物。⑥不改变任何 Bot/Agent 的场景输出与 golden；prefers-reduced-motion/quiet 下点击直达、不播走路与互动动画。
+    answer: 按 roadmap 里程碑 intake 已拍板结论：①指令 avatar-controls：点击可走格后化身沿 A 星路径走过去（复用 findPath），方向键与 WASD 逐格移动为辅，镜头柔跟化身；键盘用户仍可只用 DOM 列表导航，化身不是必经路径。②avatar-appearance：首版固定一套专属造型（沿用主 Bot 专属造型的做法），不做换装；发型与肤色由本机偏好里的固定种子派生。③avatar-state：化身放在渲染层的独立状态里，不进 Scene 与 encodeScene，位置只存本机。④本机持久化沿用未读存储的主机隔离口径（按协议+主机+端口存主进程 userData 独立文件、原子写、缺失/损坏/主机键不符回退、页面不直接读写）。⑤相邻格交互做成通用机制：登记了交互物的对象在化身上下左右相邻时显示提示，确认等同于点击其热区；本变更当前只登记村民（Bot/Agent），后续公告栏/日历牌/作物等只需登记交互物。⑥不改变任何 Bot/Agent 的场景输出与 golden；prefers-reduced-motion/quiet 下点击直达、不播走路与互动动画。⑩R1 预审修订口径：①点击、方向键/WASD、Enter 与镜头跟随只在化身画在当前取景里时生效（小镇全景含 Bot 私聊要求室外，建筑内部要求在当前房间），否则一律忽略；②首次收到团队数据（team 不为 null）后的布局为就绪，就绪前不恢复/不保存/不做布局回退，就绪后调用一次 getAvatarState 恢复，后续布局变化只校验当前化身；只在到达终点、进出建筑使所在建筑变化或减少动态效果直达后保存，不每步写文件；③合法种子为非空且≤64 字符，缺失/非字符串/空/超长回退 pixel-avatar；④相邻交互确认执行与村民建筑内部热区相同的 open-bot 动作（小镇全景村民无热区）；⑤静态态化身换格/直达直接请求重绘一帧，不依赖 staticSignature；⑥新增 renderer/draw-floor.test.ts 覆盖化身绘制，不改既有 main/scene/draw-floor.render.test.ts。
     status: resolved
     kind: requirement
     answered_by: roadmap
