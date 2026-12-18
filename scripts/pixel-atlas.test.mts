@@ -185,11 +185,12 @@ describe('loadDefinitions', () => {
       }
     }
     expect(defs.tiles.some((tile) => tile.id === 'town-bench')).toBe(true)
-    // 小镇瓦片恰好 40 片（定稿 39 片，加 electron-office-ambient-actors 的长椅 town-bench）、全部以 town- 开头、与常量逐项相等且都是瓦片尺寸。
-    expect(TOWN_TILE_IDS).toHaveLength(40)
+    // 【适配理由】electron-office-pixel-town-bulletin-board：小镇瓦片 40→44 片（末尾追加公告栏空白板与贴纸张左右半 4 片）、总数 51→55；
+    // 既有前 40 片顺序不动。此前是定稿 39 片加 electron-office-ambient-actors 的长椅 town-bench。
+    expect(TOWN_TILE_IDS).toHaveLength(44)
     expect([...TOWN_TILE_IDS].every((id) => id.startsWith('town-'))).toBe(true)
     expect(defs.tiles.filter((tile) => tile.id.startsWith('town-')).map((tile) => tile.id)).toEqual([...TOWN_TILE_IDS])
-    // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；后 20 片是 pixel-town-tileset 按任务清单补齐的。
+    // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；接着 21 片是 pixel-town-tileset 按任务清单补齐的与环境生物的长椅；末尾 4 片是公告栏。
     expect(TOWN_TILE_IDS.slice(0, 19)).toEqual([
       'town-grass', 'town-path', 'town-plaza', 'town-tree', 'town-roof', 'town-wall', 'town-door',
       'town-window-dark', 'town-window-lit', 'town-sign', 'town-alert',
@@ -202,6 +203,7 @@ describe('loadDefinitions', () => {
       'town-bush', 'town-water', 'town-shore', 'town-lamp', 'town-roof-alt',
       'town-tree-b-spring', 'town-tree-b-summer', 'town-tree-b-autumn', 'town-tree-b-winter',
       'town-bench',
+      'town-bulletin-left', 'town-bulletin-right', 'town-bulletin-papers-left', 'town-bulletin-papers-right',
     ])
     for (const tile of defs.tiles.filter((item) => item.id.startsWith('town-'))) {
       const image = defs.images.find((item) => item.id === tile.image)
@@ -212,6 +214,24 @@ describe('loadDefinitions', () => {
       const image = defs.images.find((item) => item.id === tile.image)!
       for (const row of image.rows) expect(row, tile.id).not.toMatch(/[rstuv]/)
     }
+    // 公告栏 4 片（pixel-town-bulletin-board）既不得引用保留槽位 r–v，也不得引用状态槽位 k–q。
+    // 只对新增 4 片断言 k–q：既有 town-window-lit / town-lamp / town-alert 早已使用状态色 m / n，属既有问题，另开 tech 措辞修订，本变更不改既有瓦片。
+    const bulletinTileIds = ['town-bulletin-left', 'town-bulletin-right', 'town-bulletin-papers-left', 'town-bulletin-papers-right']
+    const forbiddenSlotRefs = (rows: readonly string[]): string[] => [...new Set(rows.join('').match(/[rstuvk-q]/g) ?? [])]
+    for (const tileId of bulletinTileIds) {
+      const tile = defs.tiles.find((item) => item.id === tileId)!
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image.rows.every((row) => row.length === 16 && /^[0456dge]+$/.test(row)), tileId).toBe(true) // 透明底，只用墙浅色 / 墙基色 / 墙暗色 / 家具木色 / 轮廓
+      expect(forbiddenSlotRefs(image.rows), tileId).toEqual([])
+    }
+    // 反例：同一检查必须抓到——把 town-bulletin-papers-left 的一行分别改成状态色 m 与保留槽位 r
+    const papersLeft = defs.tiles.find((item) => item.id === 'town-bulletin-papers-left')!
+    const papersImage = defs.images.find((item) => item.id === papersLeft.image)!
+    const paperRow = papersImage.rows.findIndex((row) => row.includes('4'))
+    expect(paperRow).toBeGreaterThanOrEqual(0)
+    const withSlot = (slot: string): string[] => forbiddenSlotRefs(papersImage.rows.map((row, index) => (index === paperRow ? row.replace('4', slot) : row)))
+    expect(withSlot('m')).toEqual(['m'])
+    expect(withSlot('r')).toEqual(['r'])
     // 土路弯/丁字/十字路面占满整格：四边都是路面，才能与整格的 town-path 无缝相接。
     for (const tile of defs.tiles.filter((item) => /^town-path-(bend|t|cross)$/.test(item.id))) {
       const image = defs.images.find((item) => item.id === tile.image)!
