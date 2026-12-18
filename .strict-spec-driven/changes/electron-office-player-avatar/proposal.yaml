@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-player-avatar
+  status: proposed
+summary:
+  what:
+    - 玩家化身与外观：渲染层新增用户自己的像素小人（玩家化身），固定一套专属造型、不做换装——服装取既有主 Bot 专属造型 main、不持道具，发型、肤色与体型由本机偏好里的固定种子（localStorage 的 dsh.pixel.avatarSeed，缺省固定字符串 pixel-avatar）经既有 FNV-1a 派生规则决定；母版帧复用 assets/pixel/character.json 已入库的行走 4 方向乘 4 帧与待机 2 帧，在 character.derivation.avatar 登记化身专属造型派生规则并经 scripts/pixel-atlas.mts 重生成 frames.json 与校验；外观不写入 Scene、不进 golden，不改调色板或令牌。
+    - 操控与移动：新增渲染层纯逻辑模块 src/renderer/pixel/avatar.ts（待机与行走状态机）；点击画布上可走格（道路、广场、建筑内部地板与门格）后化身从当前逻辑终点沿 findPath 的 A 星路径逐格走过去，方向键与 WASD 逐格移动为辅；拖动场景仍只平移镜头、不改变化身位置；化身不参与 Bot 冲突结算、不改变任何 Bot 或 Agent 的场景输出；移动时镜头柔和跟随化身所在格（未缩放的整镇全景或完整房间取景画面不动），保持在既有镜头边界与对话框让位内；prefers-reduced-motion 或 quiet 时点击直达目标格、不播走路动画，键盘逐格同样直达。
+    - 进出建筑与相邻交互：化身起点为镇中心广场中心格；化身走到建筑门格时进入该建筑内部取景，从建筑内部走到门外的街道/广场格时回到小镇全景；与当前取景下画在场景里的村民（Bot/Agent）处于上下左右相邻格时显示「对话」提示，按 Enter 确认与点击该村民热区等价（打开该 Bot 对话框，有待处理项时先打开作答卡）；相邻格交互做成通用登记机制（当前只登记村民，后续公告栏、日历牌、作物等只需登记交互物即可复用，不另写走近逻辑），不新增热区按钮或 Tab 顺序。
+    - 本机主机隔离持久化：化身位置（格坐标）与所在建筑按 harness 主机（协议+主机+端口）记在主进程 userData 下的独立文件 pixel-avatar.json，沿用未读存储的主机隔离口径（临时文件加重命名原子写；缺失、损坏、主机键不符或形态非法一律回退为未保存，不阻断启动）；主进程经两条受控 IPC 通道 pixel:avatar-get 与 pixel:avatar-save（来源与参数形状校验，不触发 DS-Bot 端点调用）提供给像素页 preload 的 getAvatarState 与 saveAvatarState；重启后恢复化身位置与所在建筑，若布局变化使旧格不再合法则回退广场中心；位置不上传、不写 DS-Bot、不进 Scene 或 encodeScene；preload 封闭接口清单 19 增至 21 并同步 delta tech。
+    - 文档、处置表与测试：docs/pixel-office-design.md 新增 §5.6 玩家化身与修订 21（2026-12-18）；docs/pixel-office-must-disposition.md 新增 pixel-office-player-avatar 行；delta specs 新增 pixel-office-player-avatar（MUST）并 MODIFIED pixel-office-a11y-minimal 补化身键盘/DOM 等价场景；delta tech MODIFIED pixel-renderer-preload-separate（19→21 接口）并新增 pixel-avatar-host-isolated；新增 avatar 纯逻辑/外观/持久化/渲染/前端集成单测与 e2e/pixel-player-avatar.spec.ts（点击与方向键走动、走近村民打开对话、进出建筑、重启回原位置、减少动态效果直达、English 文案），适配受化身像素与 preload 暴露面影响的既有 e2e（只加行或改取样输入并写【适配理由】，断言原意不变）；既有 Bot/Agent 场景输出、场景规格、testdata/pixel-office 与 golden 冻结快照零改动；Android 缺口已登记在里程碑 android-pixel-parity 的 android-pixel-avatar details ①，本变更不改 Android/roadmap。
+  why:
+    - 里程碑 electron-office-avatar 计划变更 electron-office-player-avatar 要求用户自己的像素小人住进小镇：点击寻路与方向键操控，沿道路走动、走近村民打开对话、走进建筑门进入建筑内部；位置只存本机，不改变 Bot 的场景输出。现状规格与设计里只有 Bot 小人与 Agent 小人，没有用户化身。
+    - 化身把玩家放进小镇，并为后续村民互动、公告栏、日历牌、农场作物等相邻格交互提供通用登记机制；化身状态放在渲染层独立状态里，不进 Scene 与 encodeScene，保持场景纯函数、golden 与 Android 对齐口径不变；位置按 harness 主机隔离存本机，避免换主机后串台。
+scope:
+  in:
+    - 化身外观与图集：assets/pixel/character.json 的 character.derivation 增加 avatar（固定专属造型 main、prop 为 null、seedFrom 为 local.avatarSeed）；src/main/scene/atlas.ts 解析并断言 avatar 派生；src/main/scene/appearance.ts 新增 avatarAppearance（按种子派生发型/肤色/体型、固定服装与道具）；scripts/pixel-atlas.mts 的 checkDerivation 校验 avatar 字段、scripts/pixel-atlas.test.mts 补命中反例与正常用例，node scripts/pixel-atlas.mts --write 重生成 assets/pixel/generated 产物（既有图像像素不变）。
+    - 化身纯逻辑与渲染：新增 src/renderer/pixel/avatar.ts（广场中心出生、恢复校验、点击寻路、键盘单步、150ms 步进与格间插值、门格进出建筑过渡判定、相邻格可交互物登记与确定性选择、镜头柔跟纯函数、持久化形状校验）及 avatar.test.ts；扩展 src/renderer/pixel/draw-town.ts 与 draw-floor.ts 的可选 avatar 入参并画化身（不传时缓冲逐字节不变）；PixelShell.tsx 接入化身状态/恢复与保存、点击与键盘事件优先级、门格进出建筑的导航切换、镜头柔跟、相邻提示 DOM（data-testid="avatar-prompt"，非聚焦、pointer-events none）、i18n（avatarTalk 对话/Talk）与 pixel.css 样式；更新 draw-town.test.ts、draw-floor.render.test.ts、PixelShell.test.tsx、settings-prefs.test.ts（本机种子读写）。
+    - 本机主机隔离持久化：新增 src/main/pixel-avatar.ts（sanitize/规范化、hostKey 隔离的像素化身状态存储与临时文件+rename 原子写）及 pixel-avatar.test.ts；src/main/pixel-channels.ts 加 avatarGet/avatarSave 两通道；src/main/pixel-ipc.ts 加 getAvatarState/saveAvatarState 依赖与来源/参数校验处理；src/main/index.ts 用 connection.baseUrl() 的 hostKey 读写该 store；src/preload/pixel.ts 暴露 getAvatarState/saveAvatarState 两接口；src/renderer/pixel/env.d.ts 补类型；更新 src/main/pixel-ipc.test.ts、pixel-channels.test.ts 与 preload 暴露面断言（e2e/pixel-office.spec.ts、pixel-about-update.spec.ts、mode-switcher.spec.ts 的 19→21）。
+    - 规格、文档与测试：delta spec ADD pixel-office-player-avatar（MUST）与 MODIFIED pixel-office-a11y-minimal；delta tech MODIFIED pixel-renderer-preload-separate（封闭清单 19→21 并登记两条化身状态接口只读写本机 userData 文件、不触发 DS-Bot 请求）与 ADD pixel-avatar-host-isolated（state-persistence）；docs/pixel-office-design.md 新增 §5.6 玩家化身与修订 21；docs/pixel-office-must-disposition.md 新增 pixel-office-player-avatar 行；新增 e2e/pixel-player-avatar.spec.ts 并适配受化身像素/预加载暴露面影响的既有 e2e（e2e/pixel-*.ts 与 e2e/mode-switcher.spec.ts）；完整回归通过，Android core 仅豁免两份既有旧测试。
+  out:
+    - 不把玩家化身、位置或本机行为写入 DS-Bot：不新增端点、不修改 scene-read-fields、不上传位置、不写日志或诊断上报；不改 Bot/Agent 的状态判定、家判定、串门、冲突、寻路、占用或场景输出；不修改 testdata/pixel-office/scene-spec.json、既有期望快照与 golden 冻结数据；不新增热区按钮、Tab 顺序或可聚焦元素（相邻提示为非聚焦 DOM 文本，确认经 Enter；DOM 街区/建筑/成员列表与既有热区不变，化身不是完成任何任务的必经路径）；不做换装或外观设置界面、不新增化身专属像素美术（复用既有 character.json 行走 4×4 与待机 2 帧）；不做公告栏、日历牌、作物等后续交互物本体（仅提供通用登记机制与当前村民登记）；不改 android/、src/preload/index.ts、src/preload/pixel.ts 的既有 19 个接口行为、package 依赖、tools、.github；不碰 main/tag、不发版。
+unchanged_behavior:
+  - Scene、encodeScene、golden 冻结快照与既有 Bot/Agent 场景输出/寻路/冲突规则不变；testdata/pixel-office 下场景规格、夹具与期望快照零改动；既有小镇全景/建筑内部渲染（不传 avatar 时 draw-town/draw-floor 输出逐字节不变）。
+  - 既有两级导航、面包屑、热区集合与 Tab 顺序、DOM 街区与建筑/成员列表、聊天对话框、审批卡片、镜头平移缩放与对话框让位、昼夜四季、环境生物、音效、未读存储与 readChats 行为不变；window.dshPixel 既有 19 个接口行为不变（仅新增 getAvatarState、saveAvatarState）；English 模式无未本地化中文；不新增调色板槽位与设计令牌。
+roadmap:
+  milestone: electron-office-avatar
+  planned_change: electron-office-player-avatar

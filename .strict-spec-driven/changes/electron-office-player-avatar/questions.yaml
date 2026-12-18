@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-player-avatar
+open: []
+resolved:
+  - id: requirement-problem
+    question: 玩家化身要解决什么现状问题？
+    context: 现状像素办公室只有 Bot 小人与 Agent 小人，没有用户自己的小人；规格与设计里也没有玩家化身。
+    answer: roadmap 计划变更 electron-office-player-avatar details 原文：现状规格与设计里只有 Bot 小人与 Agent 小人，没有用户化身；pixel-office-data-driven-walk 与 visiting-no-manual 禁止的是手动拖拽或指定 Bot 的目标，不涉及玩家自己的小人。用户要以自己的像素小人住进小镇：点击寻路与方向键操控，沿道路走动、走近村民打开对话、走进建筑门进入建筑内部；位置只存本机，不改变 Bot 的场景输出。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 锁定化身外观/状态/输入/交互/持久化/无障碍与 e2e 验收、golden 不变与 Android 缺口。
+    answer: roadmap 计划变更 details 原文验收：e2e 点击与方向键走动、走近村民打开对话、进出建筑、重启后回到原位置；golden 测试不变。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：化身可点击也可键盘操控，DOM 街区、建筑与成员列表保留，化身不是完成任何任务的必经路径；交互提示文案经 I18n，English 模式无未本地化中文；新增需求先在 docs/pixel-office-must-disposition.md 落行。里程碑 done_criteria：减少动态效果时化身点击直达，不播走路与互动动画；玩家能用点击或方向键在小镇道路与任意建筑内部走动，走到村民面前能打开对话，走进建筑门能进入建筑内部；化身的移动不改变任何 Bot 的场景输出。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 确认依赖已归档、只动渲染层与主进程本地偏好；化身不进 Scene/golden。
+    answer: roadmap 计划变更 depends_on electron-office-camera、electron-office-scene-hit-targets、pixel-town-map（均已归档）；里程碑 details：顺序先玩家化身（只动渲染层，golden 不变）与公告栏、日历（HUD 与场景叠层，golden 不变），再村民空闲踱步（重冻），然后村民互动与环境生物。intake avatar-state 已拍板：化身放在渲染层的独立状态里，不进 Scene 与 encodeScene，位置只存本机；只有「Bot 走到化身面前」这类互动进入场景规格（属后续 actor-interaction 变更，本变更不做）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定纯本机与渲染层、不改 Bot 逻辑/golden/场景规格/既有热区、不新增 DS-Bot 端点、不做换装与后续交互物本体、Android 不改。
+    answer: roadmap 计划变更与里程碑 out：不把玩家化身或任何本地行为写入 DS-Bot（不新增端点、不上传位置）；不手动拖拽或指定 Bot 的目标（pixel-office-data-driven-walk 与 visiting-no-manual 不变）；不改状态判定与优先级；不修改 pixel-office 场景纯逻辑与 golden；不新增热区/Tab 顺序；不做换装；不做公告栏、日历牌、作物等后续交互物本体（只提供通用相邻格登记机制）；Android 像素办公室不在本里程碑（缺口登记于 android-pixel-avatar details ①）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一 intake 已拍板结论、相邻格通用机制、本机主机隔离、镜头柔跟与减少动态效果口径；无未决产品问题。
+    answer: 按 roadmap 里程碑 intake 已拍板结论：①指令 avatar-controls：点击可走格后化身沿 A 星路径走过去（复用 findPath），方向键与 WASD 逐格移动为辅，镜头柔跟化身；键盘用户仍可只用 DOM 列表导航，化身不是必经路径。②avatar-appearance：首版固定一套专属造型（沿用主 Bot 专属造型的做法），不做换装；发型与肤色由本机偏好里的固定种子派生。③avatar-state：化身放在渲染层的独立状态里，不进 Scene 与 encodeScene，位置只存本机。④本机持久化沿用未读存储的主机隔离口径（按协议+主机+端口存主进程 userData 独立文件、原子写、缺失/损坏/主机键不符回退、页面不直接读写）。⑤相邻格交互做成通用机制：登记了交互物的对象在化身上下左右相邻时显示提示，确认等同于点击其热区；本变更当前只登记村民（Bot/Agent），后续公告栏/日历牌/作物等只需登记交互物。⑥不改变任何 Bot/Agent 的场景输出与 golden；prefers-reduced-motion/quiet 下点击直达、不播走路与互动动画。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

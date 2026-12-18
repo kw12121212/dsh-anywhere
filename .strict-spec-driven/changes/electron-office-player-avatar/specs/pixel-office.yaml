@@ -1,0 +1,73 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-player-avatar:
+      strength: MUST
+      statement: 像素办公室的渲染层为玩家提供玩家化身（用户自己的像素小人）：化身固定一套专属造型、不做换装——服装取既有主 Bot 专属造型 main、不持道具，发型、肤色与体型由本机偏好里的固定种子（localStorage 键 dsh.pixel.avatarSeed，缺省或非法值回退固定字符串 pixel-avatar）经帧清单既有 FNV-1a 派生规则决定；母版帧复用 assets/pixel/character.json 已入库的行走 4 方向乘 4 帧与待机 2 帧，在 character.derivation.avatar 登记化身专属造型派生规则（seedFrom=local.avatarSeed、outfit=main、prop=null）并经 scripts/pixel-atlas.mts 重生成与校验，不新增像素美术、调色板槽位或设计令牌。化身状态只存在于渲染层独立状态，不进 Scene 或 encodeScene、不进 golden，不改变任何 Bot 或 Agent 的状态判定、寻路、冲突、占用或场景输出；化身只沿当前布局的可走格（道路、广场开放区、建筑内部地板与门格）移动，不参与 Bot 冲突结算。起点为镇中心广场开放区中心格（openArea.x+floor((openArea.width-1)/2), openArea.y+floor((openArea.height-1)/2)）；点击画布上可走格后化身从当前逻辑终点沿 findPath 的 A 星路径逐格走过去（每步 150ms、格间插值，不可走或不可达的点击忽略），方向键与 WASD 逐格移动为辅（下一格可走才动，移动中忽略新按键）；拖动场景与滚轮/缩放仍只作用于镜头且不改变化身位置；减少动态效果或团队 motion 为 quiet 时点击有合法路径直接到达目标格、键盘直接换格，不播走路与互动动画。化身移动期间镜头在当前缩放倍数下柔和跟随化身所在格（居中目标按既有目标边界与右侧对话框让位钳制，每步按进度插值平移；未缩放的整镇全景与完整房间取景画面不变；用户手动拖拽/滚轮的空闲期保留用户取景，化身下一次移动再跟随），镜头状态不进入场景计算。化身在镇外走到建筑门格时进入该建筑内部取景（面包屑为「小镇 › 建筑名」），在建筑内部走到门外的街道/广场格时回到小镇全景；既有热区、DOM 街区/建筑/成员列表与面包屑导航保留。与当前取景下画在场景里的村民（Bot/Agent）处于上下左右相邻格时显示经 I18n 的「对话」提示（English 为 Talk），按 Enter 确认与点击该村民热区等价（打开该 Bot 的对话框，有待处理项时先打开并聚焦对应作答卡）；相邻格交互为通用登记机制（当前只登记村民，未来公告栏、日历牌、作物等只需登记带格、提示与动作的交互物即可复用），多个候选按 y 升序、x 升序、id 码点序唯一选定；提示为非聚焦 DOM 文本、pointer-events none、不进 Tab 顺序，不新增热区按钮或可聚焦元素；化身键盘操作仅在无 Ctrl/Meta/Alt 修饰、无管理/设置/房间对象等浮层、焦点不在输入框/文本域/可编辑元素/按钮/链接/页签/菜单项且不在聊天对话框内时生效，不劫持输入与既有快捷键；化身是辅助入口，不是完成任何任务的必经路径。化身的格坐标与所在建筑按 harness 主机（协议、主机与端口）隔离记在主进程 userData 下的独立文件 pixel-avatar.json（临时文件加重命名原子写；缺失、损坏、主机键不符或值非法一律视为未保存，不阻断启动；读取恢复时按当前布局校验 cell 可走且所在建筑与格一致，否则及布局变化使当前化身不合法时回退广场中心与小镇全景），页面只经两条受控 IPC 通道 pixel:avatar-get/pixel:avatar-save 读写且不触发任何 DS-Bot 请求；位置只存本机、不上传、不进日志或诊断，不新增 DS-Bot 端点或 scene-read-fields；Android 像素办公室的化身缺口登记在里程碑 android-pixel-parity 的 android-pixel-avatar details ①，本变更不改 Android 代码。
+      scenarios:
+        avatar-spawn-at-plaza:
+          - GIVEN: 本机无已保存的化身记录，页面加载且小镇布局可用
+          - WHEN: 进入像素办公室的小镇全景
+          - THEN: 化身出现在镇中心广场开放区中心格、处于待机朝向（不画状态图标）；Scene、encodeScene 与 golden 冻结快照不含化身字段，既有 Bot/Agent 的输出逐项不变
+        avatar-appearance-fixed-and-seeded:
+          - GIVEN: 本机 localStorage 未设置 dsh.pixel.avatarSeed 或存有合法/非法种子值
+          - WHEN: 解析并渲染化身的待机与行走帧
+          - THEN: 化身的服装固定为 main 且不持道具，发型/肤色/体型由种子经既有 FNV-1a 维度派生、同种子结果稳定、非法或缺失种子回退 pixel-avatar；无换装入口、不新增像素图元、调色板槽位或设计令牌
+        avatar-click-path-and-keyboard-step:
+          - GIVEN: 化身在可走格上，页面可见且未开启减少动态效果
+          - WHEN: 点击画布上的可走格、点击不可走或不可达格、拖拽场景/滚轮，以及按方向键或 WASD
+          - THEN: 点击可走格后化身从当前逻辑终点沿 findPath 的 A 星路径逐格走过去（每步 150ms、格间插值）；不可走或不可达点击被忽略；拖拽与滚轮只平移/缩放镜头、不改变化身位置；方向键与 WASD 逐格移动，下一格不可走则不动、一步移动中忽略新按键；全过程不改变任何 Bot/Agent 的场景输出
+        avatar-reduced-motion-direct:
+          - GIVEN: 系统开启减少动态效果或团队偏好 motion 为 quiet
+          - WHEN: 点击可走格或按方向键/WASD 移动化身
+          - THEN: 点击有合法路径时化身直接出现在目标格、键盘直接换格，不播走路与互动动画；格坐标、朝向与所在建筑状态仍正确并按正常规则保存/进出建筑
+        avatar-enter-and-exit-building:
+          - GIVEN: 化身在小镇全景且位于某建筑门格外侧相邻的可走格
+          - WHEN: 让化身走到该建筑门格，再在建筑内部让化身从门格走到门外的街道或广场格
+          - THEN: 到达门格时切换为该建筑内部取景（面包屑为「小镇 › 建筑名」）；走出门格到门外格时回到小镇全景；既有建筑/房间热区、DOM 列表与面包屑导航仍可用，Bot 场景输出不因化身位置改变
+        avatar-adjacent-villager-interaction:
+          - GIVEN: 当前取景内画着一名村民（Bot 或 Agent），化身与其上下左右相邻；该 Bot 可能带有等待处理项
+          - WHEN: 查看提示并按 Enter 确认，与直接点击该村民热区对照
+          - THEN: 显示经 I18n 的「对话」提示且在非相邻或同格时不显示；按 Enter 与点击该村民热区等价——打开该 Bot 的对话框，有待处理项时先打开并聚焦对应作答卡；提示为非聚焦 DOM 文本、不进 Tab 顺序，不新增热区按钮或可聚焦元素
+        avatar-generic-interactable-registry:
+          - GIVEN: 通过通用登记表额外登记一个未来交互物（如公告栏）的格、提示与动作；另有两个交互物同时与化身相邻
+          - WHEN: 化身走到该交互物相邻格并确认，或同时与两个交互物相邻
+          - THEN: 与村民共用同一查找与选中机制：提示来自该交互物登记的本地化文案，确认执行其登记的与点击热区相同的动作，无需另写走近逻辑；多个相邻候选按 y 升序、x 升序、id 码点序唯一选定
+        avatar-persistence-host-isolated-and-restore:
+          - GIVEN: 化身在小镇某格或在某建筑内移动后保存，本机可能还保留其他 harness 主机的记录；随后重启页面、切换到另一主机，或旧记录对应的格在当前布局不可走/所在建筑与格不符
+          - WHEN: 读取并按当前主机与布局恢复化身状态
+          - THEN: 仅同一主机（协议+主机+端口）的记录生效：重启后回到原位置与所在建筑（建筑内则恢复该建筑内部取景）；另一主机读不到彼此记录；缺失、读取错误、JSON 损坏、主机键不符或值非法一律回退广场中心与小镇全景；当前布局下 cell 不可走或 roomId 与格所属建筑不符（含布局变化）同样回退广场中心与小镇全景并保存新状态；位置只存本机、不上传、不写日志或诊断
+        avatar-camera-follow-and-input-guard:
+          - GIVEN: 页面可见；相机可能停在未缩放的整镇全景/完整房间、被用户手动平移或放大过，右侧对话框可能展开；或焦点位于输入框、可编辑元素、按钮/页签、浮层面板/聊天对话框内
+          - WHEN: 在移动化身期间观察镜头与按键响应
+          - THEN: 获准的移动期间镜头在当前倍数下按步进进度柔跟化身格中心并钳制在既有目标边界与对话框让位内（未缩放整镇全景/完整房间的取景不变；用户拖拽/滚轮后空闲期保留用户取景，化身下一次移动再跟随），镜头不进入场景计算；焦点在输入框/可编辑元素/可交互控件/浮层或带 Ctrl/Meta/Alt 修饰时方向键、WASD 与 Enter 不移动化身、不确认交互也不劫持输入与既有快捷键
+        avatar-a11y-and-i18n:
+          - GIVEN: 像素办公室在中文与 English 两种语言下显示化身与全部界面，含只读宿主
+          - WHEN: 用户只使用键盘或指针通过化身与既有 DOM 街区/建筑/成员列表浏览操作
+          - THEN: 化身可点击也可用方向键/WASD 操控，但 DOM 街区、建筑与成员列表及既有热区/Tab 顺序保留，化身不是完成任何任务的必经路径，不扩大像素场景键盘遍历豁免；相邻提示经 I18n（English 为 Talk，无未本地化中文），不新增设计令牌或调色板槽位
+  MODIFIED:
+    pixel-office-a11y-minimal:
+      strength: MUST
+      statement: 像素办公室的无障碍为最小合规：状态不只靠颜色表达；系统开启「减少动态效果」时停止行走、气泡跳动与镜头推近等动画，状态以静态画面呈现；仅图标的按钮与状态指示都有可读名称；English 模式下所有可见文案为英文。像素场景内的房间与小人不能通过键盘或读屏逐个遍历，这是唯一的豁免；等价入口是小镇全景的 DOM 街区与建筑列表和房间内的成员列表，两者可用键盘与读屏遍历并提供相同的查看与进入操作。HUD、聊天面板、卡片与列表不在豁免范围内。 玩家化身的键盘操控（方向键/WASD 移动与 Enter 确认相邻交互）是辅助入口：不扩大像素场景的键盘遍历豁免，DOM 街区与建筑列表与房间内成员列表仍是等价入口，化身不是完成任何任务的必经路径；焦点在输入框、可编辑元素、可交互控件或浮层内时不响应化身按键，不劫持既有键盘操作。
+      scenarios:
+        keyboard-equivalent:
+          - GIVEN: 用户只用键盘
+          - WHEN: 用户要进入某个房间
+          - THEN: 可以在小镇全景的 DOM 街区与建筑列表里选中该建筑并进入，不需要在像素场景内定位它
+        reduced-motion:
+          - GIVEN: 系统开启「减少动态效果」
+          - WHEN: 某小人因委派需要走动
+          - THEN: 小人直接出现在目标位置，不播放行走、气泡跳动或镜头推近
+        english-mode:
+          - GIVEN: 界面语言为 English
+          - WHEN: 用户浏览像素办公室的各级界面
+          - THEN: 所有可见文案为英文
+        avatar-keyboard-and-dom-equivalent:
+          - GIVEN: 用户只用键盘，且像素办公室显示玩家化身与完整的 DOM 街区/建筑/成员列表
+          - WHEN: 用户要进入房间、打开某 Bot 聊天，或选择用方向键/WASD 操控化身并用 Enter 确认相邻交互
+          - THEN: 不操控化身也可经 DOM 列表与既有热区完成进入房间、打开聊天与全部任务；化身键盘操作可用且焦点在输入框/输入域/可交互控件/浮层内时不拦截按键；不扩大键盘场景遍历豁免、不新增必经路径
+  REMOVED: {}
