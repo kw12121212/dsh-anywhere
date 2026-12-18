@@ -33,7 +33,7 @@ sections:
       command: node scripts/build-android-tstunnel.mts && (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
     regression-evidence:
       text: 完整回归门（按 Chief 2026-12-16 裁定 B 的已知过渡缺口豁免）：在提交干净的 worktree 上，按 `.strict-spec-driven/config.yaml` 的 `review_evidence.project_regression.command` 原样执行，仅将其中的 `android/gradlew -p android/core test` 段包为 `( ... || true )` 让链继续（android/core 的 `PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields` 与 `PixelSceneTest.astarMatchesFrozenShortestPathGolden` 为 pixel-town-scene-spec 登记、将在里程碑 android-pixel-parity 补齐的既有已知过渡失败，本 change 不改 android/core 与测试）；跑完后从 `android/core/build/test-results/test/*.xml` 解析 JUnit，断言失败集合恰为这两条且其余测试通过（总数 > 0，当前基线 950）；整条命令必须退出 0。不使用 `strict-spec-cli evidence-run`（其原样执行 config 命令会因这两条已知失败恒退出 1；config 未设 require_cli_evidence，T8 verify 不依赖 evidence.yaml）。贴整条命令退出码 0、vitest Test Files/Tests 与 % Lines、e2e passed、Android core 汇总（950 tests, 2 known failed）与 JUnit 断言输出、diagfix/diagserve、6 项像素校验输出；把回归日志或摘要保存到 change 的 evidence/verification/（如 t7-regression-summary.md + 日志），并在回报中说明豁免只覆盖这两条既有失败。跑前先删除未跟踪的失败 evidence.yaml（上次 evidence-run 遗留，不提交）。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-schedule-pause-confirm && mkdir -p /tmp/pause-t7 && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/pause-t7/base-cmd.txt && test "$(wc -c < /tmp/pause-t7/base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/pause-t7/base-cmd.txt && node -e "const fs=require('fs')
         let s=fs.readFileSync('/tmp/pause-t7/base-cmd.txt','utf8')
@@ -56,5 +56,5 @@ sections:
         " && echo T7_KNOWN_GAP_OK
     strict-verify:
       text: strict-spec-cli verify android-schedule-pause-confirm，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON 与退出码。
-      status: pending
+      status: complete
       command: (set -o pipefail; strict-spec-cli verify android-schedule-pause-confirm | grep -q '"valid":true')
