@@ -58,3 +58,27 @@ rules:
         - e2e/pixel-town-map.spec.ts：import { installPixelDaylightClock } from ./pixel-daylight-clock，拿到 page 后 await installPixelDaylightClock(page) 再继续原流程（electron-office-daylight 的写法）
       bad:
         - 新写一个读 sceneCanvas 像素的 spec 不装时钟，靠「运行时正好是白天」通过——同一用例 21:00 后在本地或完整回归里转红
+  pixel-e2e-waiting-through-team-inbox:
+    strength: SHOULD
+    statement: 像素 e2e 里要让小人进入等你处理（waiting），把 inbox.items 随团队数据经 FakeDsh.setTeam 下发，不得用 setLive 推 inbox：inbox 是团队数据（state）键，setLive 只替换随 state 应答下发的实时字段，推 inbox 不会改变状态判定。
+    rationale: electron-office-actor-interaction 的举手格与化身朝向用例最初用 setLive 推 inbox，小人始终不动；探针对比两条路径后确认只有团队数据路径生效。
+    enforcement:
+      method: review
+      detail: 评审像素 e2e 时核对：凡夹具要让小人 waiting，代码里是 fake.setTeam 带 inbox，而不是 fake.setLive。
+    examples:
+      good:
+        - 'fake.setTeam({ ...TEAM, inbox: { items: [{ botId: "bot-b" }] } })：下一拍小人以举手格为目标格'
+      bad:
+        - 'fake.setLive({ inbox: { items: [{ botId: "bot-b" }] } })：气泡层与实时字段更新了，场景里的小人却仍按原目标格走'
+  pixel-e2e-facing-pixels-use-four-way-frames:
+    strength: SHOULD
+    statement: 断言画布上小人朝向变化的 e2e 与渲染层像素对照，必须让被观察的小人处于四个朝向各有帧的姿态（举手 raise、行走 walk）；待机与工作只有朝下帧，朝左、朝右、朝上时取帧回退到同一幅朝下首帧，用它们断言「转身后像素变化」必然徒劳。
+    rationale: 同上一次变更：工作姿态的小人发言后朝向确实变了，但取帧回退到同一幅朝下首帧，帧签名不变，探针连续两轮才确认这是方案预审已写明的既定限制而不是缺陷。
+    enforcement:
+      method: review
+      detail: 评审像素 e2e 时核对：断言朝向像素的用例里，被观察的小人是 waiting（raise）或 moving（walk），不是 working 或 idle。
+    examples:
+      good:
+        - e2e/pixel-actor-interaction.spec.ts 发言 ①：让听者先进入等你处理站到举手格，再让同建筑的小人发言，断言举手格的帧签名变化且发言结束后保持
+      bad:
+        - 对坐在工位上工作的小人断言「发言后朝向像素变化」：朝向从 down 变为 right，取帧却回退到同一幅朝下待机首帧，断言永远不成立

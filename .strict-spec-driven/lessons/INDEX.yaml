@@ -600,6 +600,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-25ecd5.yaml
+    lesson-9b8f29:
+      title: 方案预审写明的已知限制要逐条映射到测试设计：别用画面上看不出差别的载体写像素断言
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-9b8f29.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

@@ -35,3 +35,15 @@ rules:
         - 只断言叠层元素的数量、文本与各自包围盒；或把新叠层追加在 floor-overlays 之后；或靠截图评审判断有没有互相遮挡。
     exceptions:
       - 必须压在气泡之上的浮层（聊天对话框、审批卡片、搜索浮层、房间对象面板）不属于场景内叠层，由各自的规格规定。
+  pixel-shell-static-signature-covers-visual-inputs:
+    strength: MUST
+    statement: 像素办公室外壳在减少动态效果或团队 motion 为 quiet 的静态态下只按画面签名（PixelShell 的 staticSignature）变化请求重绘。给画布上任何绘制新增或改变一个「不换格、不换状态也会改画面」的输入（小人朝向、随化身或镜头派生的表现量等）时，必须把该输入纳入 staticSignature，并配一条用例断言静态态下只变这个输入也恰好请求重绘一帧。
+    rationale: electron-office-actor-interaction 让静止的小人因同建筑发言与新委派转身：格子、状态、走动都不变，签名却只含楼层、状态与格，静态态下画面停在转身之前，直到下一次换格才纠正；golden 只看场景输出，正常动效每拍重绘又掩盖了问题，单测与 e2e 一开始都没抓到，直到用探针在减少动态效果下读画布才定位。
+    enforcement:
+      method: test
+      detail: src/renderer/pixel/PixelShell.test.tsx 的「静态模式下小人只换了朝向（格子、状态、走动都不变）也请求重绘一帧」用例：把 facing 从 staticSignature 里去掉即红（expected [] to have a length of 1）；e2e/pixel-actor-interaction.spec.ts 发言 ① 在减少动态效果下读画布签名验证同一行为。
+    examples:
+      good:
+        - staticSignature 的小人条目写入 floorId、status、facing 与画在哪格；e2e 发言用例在 emulateMedia reduce 后断言举手小人的帧签名由 50eda767 变为 32c7aa45
+      bad:
+        - 新增「同建筑发言让静止的小人转身」却只在 drawSprite 里按 facing 取帧、不改 staticSignature：减少动态效果下小人转身后画面不变，直到它下一次走动才显示新朝向

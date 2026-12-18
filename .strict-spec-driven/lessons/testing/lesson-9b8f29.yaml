@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-9b8f29
+  title: 方案预审写明的已知限制要逐条映射到测试设计：别用画面上看不出差别的载体写像素断言
+category: testing
+status: active
+created_at: '2026-12-18T11:08:08.179Z'
+updated_at: '2026-12-18T11:08:08.179Z'
+context: electron-office-actor-interaction 里为「同建筑发言让小人转身」写 e2e：方案预审第 2 轮已注明待机与工作只有朝下帧，朝左、朝右、朝上时取帧回退到朝下待机首帧（同现状）
+observation: 我仍用工作姿态的小人去断言「发言后帧签名变化」，连续两轮探针都读到签名不变，一度怀疑场景逻辑、重绘门控与像素读取；实际是朝向变了但取帧回退到同一幅朝下首帧，画面上看不出差别，正是预审写明的限制
+takeaway: 为一条行为写像素级或端到端断言前，把方案与预审结论里的每条已知限制、同现状与非阻塞提醒逐条映射到测试设计：哪些情形在载体上不可见、应换哪个可见载体（如四向帧姿态）或改为断言场景输出，先写下这层对照再动手
+applies_when: 方案或预审结论含已知限制、同现状或非阻塞提醒，实现者要为受该限制影响的行为写像素级或端到端断言
+occurrences:
+  - origin: electron-office-actor-interaction
+    date: '2026-12-18'
+    evidence: e2e/pixel-actor-interaction.spec.ts 发言 ① 改用举手小人后通过（提交 ab8ea3c）；此前两轮探针日志 /tmp/dnr-interact/probe3.log 与 probe9.log
