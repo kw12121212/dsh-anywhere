@@ -11,7 +11,7 @@
     "scale-no-pagination",
     "scale-overview-scroll-threshold"
   ],
-  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：13 间房同属 sec-alpha，每间 1 名成员（bw 等于 7，bh 等于 8），按 roomId 码点字典序得到槽位 0 到 12：前 12 栋在第 1 条街道（并为主路行 y 等于 8），槽位偶数在北侧、奇数在南侧，每侧 6 栋，同侧自左向右每栋加 bw 加 gapWidth 等于 8 列：session-room-01、03、05、07、09、11 在北侧，x 依次为 6、14、22、30、38、46，y 等于 0；session-room-02、04、06、08、10、12 在南侧，x 相同，y 等于 9；北侧建筑的门在底墙 (x 加 3,7)，南侧的在顶墙 (x 加 3,9)。第 13 栋 session-room-13 落在第 2 条街道的北侧：街道行 y 等于 8 加南侧最高 8 加街间隔行 1 加 1 加北侧最高 8 等于 26，建筑 y 等于 18，门 (9,25)；街区左侧的支路列 x 等于 5 从主路行 y 等于 8 连续铺到 y 等于 26；主路行从 x 等于 5 铺到街区右边界 52。13 名 Bot 首帧各坐工位，不分页。",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：13 间房同属 sec-alpha，每间 1 名成员（bw 等于 7，bh 等于 8），按 roomId 码点字典序得到槽位 0 到 12：前 12 栋在第 1 条街道（并为主路行 y 等于 8），槽位偶数在北侧、奇数在南侧，每侧 6 栋，同侧自左向右每栋加 bw 加 gapWidth 等于 8 列：session-room-01、03、05、07、09、11 在北侧，x 依次为 6、14、22、30、38、46，y 等于 0；session-room-02、04、06、08、10、12 在南侧，x 相同，y 等于 9；北侧建筑的门在底墙 (x 加 3,7)，南侧的在顶墙 (x 加 3,9)。第 13 栋 session-room-13 落在第 2 条街道的北侧：街道行 y 等于 8 加南侧最高 8 加街间隔行 1 加 1 加北侧最高 8 等于 26，建筑 y 等于 18，门 (9,25)；街区左侧的支路列 x 等于 5 从主路行 y 等于 8 连续铺到 y 等于 26；主路行从 x 等于 5 铺到街区右边界 52。13 名 Bot 首帧各坐工位，不分页。 electron-office-actor-interaction 由参考实现 buildScene + encodeScene 重冻：每个 Bot 新增 delegationStartedAt 字段（十三名 Bot 的 delegationStartedAt 均为 null（没有委派））；除新增字段外，格子、朝向、目标格、状态与环境生物与重冻前逐项相同（夹具里没有发言与等你处理的数据，举手格规则不触发）。",
   "id": "over-12-rooms",
   "inputs": [
     "testdata/pixel-office/fixtures/over-12-rooms/live.json",
@@ -59,6 +59,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-01",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -82,6 +83,7 @@
           "y": 11
         },
         "currentRoomId": "session-room-02",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -105,6 +107,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-03",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -128,6 +131,7 @@
           "y": 11
         },
         "currentRoomId": "session-room-04",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -151,6 +155,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-05",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -174,6 +179,7 @@
           "y": 11
         },
         "currentRoomId": "session-room-06",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -197,6 +203,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-07",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -220,6 +227,7 @@
           "y": 11
         },
         "currentRoomId": "session-room-08",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -243,6 +251,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-09",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -266,6 +275,7 @@
           "y": 11
         },
         "currentRoomId": "session-room-10",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -289,6 +299,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-11",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -312,6 +323,7 @@
           "y": 11
         },
         "currentRoomId": "session-room-12",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -335,6 +347,7 @@
           "y": 20
         },
         "currentRoomId": "session-room-13",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",

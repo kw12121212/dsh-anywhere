@@ -24,8 +24,8 @@ export const DSBOT_DIR = join('testdata', 'dsbot')
 export const FRAMES_FILE = join('assets', 'pixel', 'generated', 'frames.json')
 export const BITMAP_FILE = join('assets', 'pixel', 'generated', 'atlas.bin')
 
-/** 规格必须齐备的九个分区，缺一或多一都算违例。 */
-export const PARTITIONS = ['ambient', 'conflict', 'degrade', 'layout', 'model', 'pathfinding', 'scale', 'serialization', 'states', 'visiting'] as const
+/** 规格必须齐备的十一个分区，缺一或多一都算违例。 */
+export const PARTITIONS = ['ambient', 'conflict', 'degrade', 'interaction', 'layout', 'model', 'pathfinding', 'scale', 'serialization', 'states', 'visiting'] as const
 /** 设计要求的 7 个状态：优先级表与状态判定规则都必须逐个覆盖。 */
 export const STATUS_STATES = ['idle', 'working', 'waiting', 'paused', 'error', 'offline', 'done'] as const
 /** 不得留实现自定的规则：缺任何一条，三端就会产出同样合法但不同的结果。 */
@@ -58,6 +58,10 @@ export const REQUIRED_RULE_IDS = [
   'conflict-processing-order',
   'conflict-occupied-cell',
   'conflict-sidestep',
+  'interaction-facing-priority',
+  'interaction-speaking-turn',
+  'interaction-delegation-turn',
+  'interaction-waiting-raise',
   'states-idle-stroll',
   'states-priority',
   'states-moving',
@@ -143,6 +147,35 @@ export const REQUIRED_RULE_PARAMS: Readonly<Record<string, Readonly<Record<strin
   'conflict-occupied-cell': { waitIncrement: 1 },
   'conflict-occupancy-scope': { scope: 'town' },
   'conflict-sidestep': { maxWaitTicks: 8, sidestepOrder: 'up,right,down,left' },
+  'interaction-facing-priority': { noPrevious: 'default-facing', priority: 'displacement,speaking,new-delegation,retain-previous' },
+  'interaction-speaking-turn': {
+    directionOrder: 'up,right,down,left',
+    directionToward: 'dominant-axis-x-first',
+    listenerFacing: 'toward-speaker',
+    multipleSpeakers: 'bot-id-codepoint-asc',
+    noTarget: 'next-priority',
+    sameBuilding: 'current-room-id-and-cell-in-room',
+    speakerFacing: 'majority-of-other-bots'
+  },
+  'interaction-delegation-turn': {
+    directionToward: 'dominant-axis-x-first',
+    newWhen: 'startedAt-greater-than-previous',
+    pick: 'active-startedAt-max-tie-room-id-codepoint-asc',
+    previousField: 'SceneBot.delegationStartedAt',
+    previousMissing: 'zero',
+    source: 'live.work.delegations',
+    target: 'target-room-door',
+    terminalStatuses: 'done,failed,stopped'
+  },
+  'interaction-waiting-raise': {
+    assignment: 'waiting-bot-id-codepoint-asc',
+    exclude: 'interior-excluding-top-visitor-row-room-seats-and-placed-furniture',
+    noRoom: 'keep-normal-target',
+    order: 'manhattan-to-door-asc-then-y-asc-then-x-asc',
+    overflow: 'keep-normal-target',
+    source: 'states-waiting',
+    targetRoom: 'current-room-id'
+  },
   'states-idle-stroll': {
     intervalTicks: 40,
     minSteps: 1,

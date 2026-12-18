@@ -10,7 +10,7 @@
     "states-agent",
     "states-scene-agent-shape"
   ],
-  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：3 个开放区 Bot 加 1 个工作中 DSH Agent 的首帧场景快照，覆盖 layout-agent-seat、model-agent-sprite 与 states-agent；小镇里只有镇中心广场（5 列 11 行），没有建筑与道路。",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：3 个开放区 Bot 加 1 个工作中 DSH Agent 的首帧场景快照，覆盖 layout-agent-seat、model-agent-sprite 与 states-agent；小镇里只有镇中心广场（5 列 11 行），没有建筑与道路。 electron-office-actor-interaction 由参考实现 buildScene + encodeScene 重冻：每个 Bot 新增 delegationStartedAt 字段（三名 Bot 的 delegationStartedAt 均为 null（没有委派））；除新增字段外，格子、朝向、目标格、状态与环境生物与重冻前逐项相同（夹具里没有发言与等你处理的数据，举手格规则不触发）。",
   "id": "agent-sprite",
   "inputs": [
     "testdata/pixel-office/fixtures/agent-sprite/live.json",
@@ -60,6 +60,7 @@
           "y": 1
         },
         "currentRoomId": null,
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "open-floor",
@@ -81,6 +82,7 @@
           "y": 1
         },
         "currentRoomId": null,
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "open-floor",
@@ -102,6 +104,7 @@
           "y": 6
         },
         "currentRoomId": null,
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "open-floor",

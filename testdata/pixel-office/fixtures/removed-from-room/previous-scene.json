@@ -7,6 +7,7 @@
         "y": 2
       },
       "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",
@@ -28,6 +29,7 @@
         "y": 11
       },
       "currentRoomId": "session-room-2",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",

@@ -46,6 +46,8 @@ const bot = (botId: string, x: number, y: number, rest: BotRest = {}): SceneBot 
     speaking: false,
     targetCell: null,
     waitTicks: 0,
+    // 【适配理由：electron-office-actor-interaction 的 SceneBot 新增第 14 个字段 delegationStartedAt；替身补 null，断言不变】
+    delegationStartedAt: null,
     doneSeen: new Map<string, number>(),
     homeRoomId: null,
     currentRoomId: null,

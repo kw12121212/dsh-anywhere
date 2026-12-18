@@ -196,6 +196,58 @@
         }
       ]
     },
+    "interaction": {
+      "rules": [
+        {
+          "id": "interaction-facing-priority",
+          "params": {
+            "noPrevious": "default-facing",
+            "priority": "displacement,speaking,new-delegation,retain-previous"
+          },
+          "statement": "小人每 tick 的朝向按 priority 的顺序取第一个成立且有有效方向的结果：displacement 是本 tick 的 cell 与上一场景不同（寻路前进一格、冲突错位或空闲踱步一格），取该位移结算给出的朝向——寻路一步取上一格指向本格的方向，冲突错位取上一格指向错位格的方向，不相邻时取原下一格指向错位格的方向，仍无定义时沿用上一拍，空闲踱步取踱步方向；speaking 是同建筑有人发言，按 interaction-speaking-turn 转向；new-delegation 是本 tick 出现新委派，按 interaction-delegation-turn 转向；retain-previous 是沿用上一场景的 facing。上一场景不存在或没有该小人的记录时取 states-moving 的 defaultFacing 且不应用 speaking 与 new-delegation（noPrevious）；Agent 小人的朝向保持既有规则"
+        },
+        {
+          "id": "interaction-speaking-turn",
+          "params": {
+            "directionOrder": "up,right,down,left",
+            "directionToward": "dominant-axis-x-first",
+            "listenerFacing": "toward-speaker",
+            "multipleSpeakers": "bot-id-codepoint-asc",
+            "noTarget": "next-priority",
+            "sameBuilding": "current-room-id-and-cell-in-room",
+            "speakerFacing": "majority-of-other-bots"
+          },
+          "statement": "同建筑指小人的 currentRoomId 非 null 且它的 cell 在该房间的内部或门格（sameBuilding）。同建筑内有人 speaking 时：非说话的小人面向同建筑中 botId 码点字典序最小的说话者（listenerFacing、multipleSpeakers）；说话者面向同建筑其他小人中人数最多的方向（speakerFacing），每个其他小人给出一个方向——dx 与 dy 均非 0 时取绝对值较大的轴，两轴绝对值相等时取水平轴（directionToward），人数并列时按 directionOrder 取先出现的方向。目标与自身同格、没有其他小人或方向无定义时，该小人不按本规则转向而落到 interaction-facing-priority 的 priority 的下一项（noTarget）"
+        },
+        {
+          "id": "interaction-delegation-turn",
+          "params": {
+            "directionToward": "dominant-axis-x-first",
+            "newWhen": "startedAt-greater-than-previous",
+            "pick": "active-startedAt-max-tie-room-id-codepoint-asc",
+            "previousField": "SceneBot.delegationStartedAt",
+            "previousMissing": "zero",
+            "source": "live.work.delegations",
+            "target": "target-room-door",
+            "terminalStatuses": "done,failed,stopped"
+          },
+          "statement": "小人的 delegationStartedAt 取 source 中该 Bot 的活动委派（status 不在 terminalStatuses 内且目标房间存在于 state.rooms）中 startedAt 最大、并列时 roomId 码点字典序最小者的 startedAt（pick），startedAt 缺失按 0，没有有效活动委派为 null。本 tick 的 delegationStartedAt 严格大于上一场景该小人的同名字段（previousField）时视为出现新委派（newWhen），上一场景缺失或为 null 时按 0（previousMissing）。出现新委派且本 tick 未位移、未按说话规则转向的小人把朝向转向该委派目标房间门格的方向（target），方向按主导轴 x 优先计算（directionToward）；已站在门格或方向无定义时不转向而落到 interaction-facing-priority 的 priority 的下一项"
+        },
+        {
+          "id": "interaction-waiting-raise",
+          "params": {
+            "assignment": "waiting-bot-id-codepoint-asc",
+            "exclude": "interior-excluding-top-visitor-row-room-seats-and-placed-furniture",
+            "noRoom": "keep-normal-target",
+            "order": "manhattan-to-door-asc-then-y-asc-then-x-asc",
+            "overflow": "keep-normal-target",
+            "source": "states-waiting",
+            "targetRoom": "current-room-id"
+          },
+          "statement": "处于等你处理状态（source）的小人，目标格改为所在建筑门口内侧的举手格：候选格是该房间（targetRoom 取 currentRoomId）内部除最上一行（访客位所在行）、房间全部成员工位与按 states-idle-stroll 的 furnitureOrder、furniturePlacement、furnitureFit 推出的已摆放家具格以外的格（exclude），按到门格的曼哈顿距离升序、再 y 升序、再 x 升序排列（order）；同一房间处于等你处理状态的小人按 botId 码点字典序升序依次取第 1、2、3……个候选格（assignment）。候选不足（overflow）或没有所在房间（noRoom）的小人沿用原目标格。小人沿既有寻路走到举手格，状态保持等你处理；等你处理不再成立后目标格回到原工位或访客位并走回去。状态判定、优先级、数据来源与等待判定不变"
+        }
+      ]
+    },
     "layout": {
       "rules": [
         {
@@ -657,7 +709,7 @@
             "defaultFacing": "down",
             "facings": "up,right,down,left"
           },
-          "statement": "moving 表示本 tick 该小人发生了寻路位移（沿路径前进一格、错开一格或跨层切换）；facing 取本 tick 的位移方向，不移动时保留上一场景的 facing，没有上一场景时取 defaultFacing；moving 为真时姿态用行走帧，否则用状态对应的姿态；空闲踱步（states-idle-stroll）是例外：每走一格 moving 为假、不播走路帧，姿态用状态对应的姿态，朝向取踱步方向"
+          "statement": "moving 表示本 tick 该小人发生了寻路位移（沿路径前进一格、错开一格或跨层切换）；facing 取本 tick 的位移方向，不移动时保留上一场景的 facing，但互动朝向（同建筑有人发言、出现新委派）按 interaction-facing-priority 的 priority 先于保留上一场景 facing，没有上一场景时取 defaultFacing；moving 为真时姿态用行走帧，否则用状态对应的姿态；空闲踱步（states-idle-stroll）是例外：每走一格 moving 为假、不播走路帧，姿态用状态对应的姿态，朝向取踱步方向"
         },
         {
           "id": "states-speaking",
@@ -683,9 +735,9 @@
         {
           "id": "states-scene-bot-shape",
           "params": {
-            "fields": "botId,cell,currentRoomId,doneSeen,facing,floorId,homeRoomId,memberRoomIds,moving,speaking,status,targetCell,waitTicks"
+            "fields": "botId,cell,currentRoomId,delegationStartedAt,doneSeen,facing,floorId,homeRoomId,memberRoomIds,moving,speaking,status,targetCell,waitTicks"
           },
-          "statement": "场景中每个小人的记录字段为 botId、floorId、cell、facing、status、moving、speaking、targetCell、waitTicks、doneSeen、homeRoomId、currentRoomId 与 memberRoomIds；cell 与 targetCell 为格坐标或 null，waitTicks 为非负整数，doneSeen 为委派 id 到 tick 的映射，homeRoomId 与 currentRoomId 为房间 id 或 null，memberRoomIds 为该 Bot 所属房间 id 按码点字典序升序的数组"
+          "statement": "场景中每个小人的记录字段为 botId、floorId、cell、facing、status、moving、speaking、targetCell、waitTicks、doneSeen、homeRoomId、currentRoomId、memberRoomIds 与 delegationStartedAt；delegationStartedAt 是该 Bot 当前有效活动委派的 startedAt（整数）或 null，按 interaction-delegation-turn 计算；cell 与 targetCell 为格坐标或 null，waitTicks 为非负整数，doneSeen 为委派 id 到 tick 的映射，homeRoomId 与 currentRoomId 为房间 id 或 null，memberRoomIds 为该 Bot 所属房间 id 按码点字典序升序的数组"
         },
         {
           "id": "states-agent",

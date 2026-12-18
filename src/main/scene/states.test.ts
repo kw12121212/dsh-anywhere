@@ -68,12 +68,14 @@ describe('首帧形态（visiting-first-scene、states-scene-bot-shape）', () =
 
   it('记录字段恰为十三个，小人按 botId 码点升序', () => {
     const bot = botOf(scene)
+    // 【适配理由：electron-office-actor-interaction 的 SceneBot 新增 delegationStartedAt（states-scene-bot-shape 由 13 字段改为 14），
+    //   期望列表加该字段、字段数 13 → 14；标题里的「十三个」是历史文案，「字段集合恰等于规格登记的字段」的意图不变】
     expect(Object.keys(bot).sort(codepointCompare)).toEqual(
-      ['botId', 'cell', 'currentRoomId', 'doneSeen', 'facing', 'floorId', 'homeRoomId', 'memberRoomIds', 'moving', 'speaking', 'status', 'targetCell', 'waitTicks'].sort(
+      ['botId', 'cell', 'currentRoomId', 'delegationStartedAt', 'doneSeen', 'facing', 'floorId', 'homeRoomId', 'memberRoomIds', 'moving', 'speaking', 'status', 'targetCell', 'waitTicks'].sort(
         codepointCompare
       )
     )
-    expect(Object.keys(bot).length).toBe(13)
+    expect(Object.keys(bot).length).toBe(14)
     expect(scene.bots.map((item) => item.botId)).toEqual(['b', 'x'])
     // 名册外的成员 x 坐在 r2 的工位上：r2 在下一个街区 s2（街区左边界 x 等于 14）的北侧建筑里。
     expect(botOf(scene, 'x').cell).toEqual({ x: 16, y: 2 })

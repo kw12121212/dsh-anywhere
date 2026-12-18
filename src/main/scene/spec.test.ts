@@ -34,7 +34,9 @@ describe('parseSceneSpec（scene-spec-single-source）', () => {
     }
     // 【适配理由：electron-office-ambient-actors 新增 ambient 分区（场景规格单一来源：PARTITIONS 首项加 ambient），分区数 9 → 10；
     //   本条锁定「分区齐备、规则 id 在分区内互异且数量固定」的意图不变】
-    expect(SCENE_SPEC_PARTITION_NAMES.length).toBe(10)
+    // 【适配理由：electron-office-actor-interaction 新增 interaction 分区（村民互动朝向与举手格规则），分区数 10 → 11；
+    //   锁定的意图同上一条适配理由，不变】
+    expect(SCENE_SPEC_PARTITION_NAMES.length).toBe(11)
   })
 
   it('缺分区时报错并点名分区', () => {

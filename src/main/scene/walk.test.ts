@@ -141,6 +141,7 @@ describe('走动、串门与冲突错位（visiting / conflict / pathfinding）'
           speaking: false,
           targetCell: { x: 8, y: 2 },
           waitTicks: 0,
+          delegationStartedAt: null,
           doneSeen: new Map(),
           homeRoomId: 'room-1',
           currentRoomId: 'room-1',
@@ -156,6 +157,7 @@ describe('走动、串门与冲突错位（visiting / conflict / pathfinding）'
           speaking: false,
           targetCell: { x: 10, y: 2 },
           waitTicks: 6,
+          delegationStartedAt: null,
           doneSeen: new Map(),
           homeRoomId: 'room-1',
           currentRoomId: 'room-1',
@@ -171,6 +173,7 @@ describe('走动、串门与冲突错位（visiting / conflict / pathfinding）'
           speaking: false,
           targetCell: { x: 8, y: 11 },
           waitTicks: 0,
+          delegationStartedAt: null,
           doneSeen: new Map(),
           homeRoomId: 'room-2',
           currentRoomId: 'room-2',
@@ -279,9 +282,9 @@ describe('跨街区沿道路走（pathfinding-cross-block、conflict-occupancy-s
       {
         tick: 0,
         bots: [
-          { botId: 'bot-a', floorId: 'sec-b', cell: { x: 7, y: 0 }, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 3, doneSeen: new Map(), homeRoomId: 'room-1', currentRoomId: 'room-1', memberRoomIds: ['room-1'] },
-          { botId: 'bot-b', floorId: 'sec-b', cell: { x: 10, y: 2 }, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 0, doneSeen: new Map(), homeRoomId: 'room-1', currentRoomId: 'room-1', memberRoomIds: ['room-1'] },
-          { botId: 'bot-c', floorId: 'sec-a', cell: { x: 8, y: 11 }, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 0, doneSeen: new Map(), homeRoomId: 'room-2', currentRoomId: 'room-2', memberRoomIds: ['room-2'] }
+          { botId: 'bot-a', floorId: 'sec-b', cell: { x: 7, y: 0 }, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 3, delegationStartedAt: null, doneSeen: new Map(), homeRoomId: 'room-1', currentRoomId: 'room-1', memberRoomIds: ['room-1'] },
+          { botId: 'bot-b', floorId: 'sec-b', cell: { x: 10, y: 2 }, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 0, delegationStartedAt: null, doneSeen: new Map(), homeRoomId: 'room-1', currentRoomId: 'room-1', memberRoomIds: ['room-1'] },
+          { botId: 'bot-c', floorId: 'sec-a', cell: { x: 8, y: 11 }, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 0, delegationStartedAt: null, doneSeen: new Map(), homeRoomId: 'room-2', currentRoomId: 'room-2', memberRoomIds: ['room-2'] }
         ]
       },
       1
@@ -304,7 +307,9 @@ describe('跨街区沿道路走（pathfinding-cross-block、conflict-occupancy-s
         { id: 'bot-y', name: 'Y' }
       ]
     }
-    const base = { facing: 'down', status: 'idle' as const, moving: false, speaking: false, targetCell: null, waitTicks: 0, doneSeen: new Map<string, number>() }
+    // 【适配理由：electron-office-actor-interaction 的 SceneBot 新增第 14 个字段 delegationStartedAt（states-scene-bot-shape）；
+    //   本文件手写的上一场景替身一律补 delegationStartedAt: null（上一场景没有活动委派），各用例的断言不变】
+    const base = { facing: 'down', status: 'idle' as const, moving: false, speaking: false, targetCell: null, waitTicks: 0, delegationStartedAt: null, doneSeen: new Map<string, number>() }
     const scene = buildScene(
       spec,
       atlas,

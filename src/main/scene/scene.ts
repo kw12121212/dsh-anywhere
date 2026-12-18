@@ -7,11 +7,24 @@
  * - 后续 tick（previous !== null）：按 visiting-priority 确定目标房间与目标格，
  *   按 conflict-processing-order 依次在同一张小镇地图上做网格 A 星寻路与冲突错位结算；
  *   跨街区移动也从当前格沿道路逐 tick 走过去，floorId 在开始移动的 tick 指向目标街区（pathfinding-cross-block）。
+ * - 村民互动（interaction 分区）：等你处理的小人把目标格改为所在建筑门口内侧的举手格；
+ *   朝向按位移、同建筑发言、新委派、沿用上一拍的固定优先级计算（interaction-facing-priority）。
  */
 
 import { type Appearance, agentAppearance, botAppearance } from './appearance'
 import type { Atlas } from './atlas'
 import { ambientBlocks, deriveAmbient, readAmbientRules, stepAmbient, type SceneAmbient } from './ambient'
+import {
+  assignRaiseCells,
+  delegationStartedAtOf,
+  directionToward,
+  finalFacing,
+  hasNewDelegation,
+  inRoomBox,
+  readInteractionRules,
+  speakingFacing,
+  type FacingActor
+} from './interaction'
 import { isStrollAllowedOpenCell, isStrollAllowedRoomCell, readIdleStrollRules, strollPlan } from './idle-stroll'
 import { asArray, asBoolean, asInteger, asObject, nonEmptyString } from './json'
 import { CELL_FLOOR, CELL_OPEN_FLOOR, type Cell, cellKind, type FloorLayout, type LayoutRules, isWalkable, layoutTown, openAreaSeat, readLayoutRules, seatOf, visitorCell } from './layout'
@@ -26,9 +39,9 @@ import {
   readPathfindingRules
 } from './pathfinding'
 import { byCodepoint, type SceneSpec, sortedDistinct } from './spec'
-import { type AgentStatus, type BotStatus, type StatusEvaluation, StatusContext } from './states'
+import { type AgentStatus, type BotStatus, type Delegation, type StatusEvaluation, StatusContext } from './states'
 
-/** 场景中每个小人的记录，字段集合固定为这十三项（states-scene-bot-shape）。 */
+/** 场景中每个小人的记录，字段集合固定为这十四项（states-scene-bot-shape）。 */
 export interface SceneBot {
   readonly botId: string
   readonly floorId: string
@@ -39,6 +52,8 @@ export interface SceneBot {
   readonly speaking: boolean
   readonly targetCell: Cell | null
   readonly waitTicks: number
+  /** 该 Bot 当前有效活动委派的 startedAt，没有有效活动委派为 null（interaction-delegation-turn）。 */
+  readonly delegationStartedAt: number | null
   readonly doneSeen: ReadonlyMap<string, number>
   readonly homeRoomId: string | null
   readonly currentRoomId: string | null
@@ -138,6 +153,8 @@ export function parsePreviousScene(raw: unknown): PreviousSceneSnapshot | null {
       speaking: asBoolean(obj.speaking) ?? false,
       targetCell: parseCell(obj.targetCell),
       waitTicks: asInteger(obj.waitTicks) ?? 0,
+      // 旧夹具缺少 delegationStartedAt 时按 null 解析（新委派判定把 null 当作 0）。
+      delegationStartedAt: asInteger(obj.delegationStartedAt),
       doneSeen,
       homeRoomId: nonEmptyString(obj.homeRoomId),
       currentRoomId: nonEmptyString(obj.currentRoomId),
@@ -180,6 +197,7 @@ export function encodeScene(scene: Scene): Record<string, unknown> {
         botId: bot.botId,
         cell: cell(bot.cell),
         currentRoomId: bot.currentRoomId,
+        delegationStartedAt: bot.delegationStartedAt,
         doneSeen: Object.fromEntries(doneEntries),
         facing: bot.facing,
         floorId: bot.floorId,
@@ -219,6 +237,7 @@ export function buildScene(
   const pathRules = readPathfindingRules(spec)
   const conflictRules = readConflictRules(spec)
   const strollRules = readIdleStrollRules(spec)
+  const interactionRules = readInteractionRules(spec)
   const defaultFacing = spec.string('states', 'states-moving', 'defaultFacing')
   const openFloorId = model.openFloorId
   const openSeatCount = model.openMembers.length + model.agents.length
@@ -277,6 +296,34 @@ export function buildScene(
     targetRoomOf.set(botId, homeRoomId)
   }
 
+  // 状态评估提前到目标格计算之前：等你处理的小人要把目标格改成举手格，踱步资格也要看是否空闲。
+  // evaluate 是纯函数，与原先在组装时调用的结果一致（currentRoomId 取目标房间，首帧没有上一场景时 doneSeen 传 null）。
+  const evaluatedOf = new Map<string, StatusEvaluation>()
+  const activeOf = new Map<string, Delegation | null>()
+  for (const fact of model.botFacts) {
+    const botId = fact.botId
+    evaluatedOf.set(botId, status.evaluate(botId, model.sessions.get(botId) ?? [], targetRoomOf.get(botId) ?? null, previousBots.get(botId)?.doneSeen ?? null, tick))
+    activeOf.set(botId, status.activeDelegation(botId, roomIds))
+  }
+
+  // 等你处理的小人走到所在建筑门口内侧的举手格（interaction-waiting-raise）：同房间的等待者按 botId 码点升序
+  // （model.botFacts 的顺序）依次取候选格；候选不足或没有所在房间的沿用原目标格。
+  const boxOf = new Map(town.rooms.map((box) => [box.roomId, box] as const))
+  const raiseCellOf = new Map<string, Cell>()
+  const waitingByRoom = new Map<string, string[]>()
+  for (const fact of model.botFacts) {
+    const roomId = targetRoomOf.get(fact.botId)
+    if (roomId === null || roomId === undefined || evaluatedOf.get(fact.botId)!.status !== 'waiting') continue
+    const list = waitingByRoom.get(roomId)
+    if (list === undefined) waitingByRoom.set(roomId, [fact.botId])
+    else list.push(fact.botId)
+  }
+  for (const [roomId, botIds] of waitingByRoom) {
+    const box = boxOf.get(roomId)
+    if (box === undefined) continue
+    for (const [botId, cell] of assignRaiseCells(botIds, box)) raiseCellOf.set(botId, cell)
+  }
+
   // 访客位按 botId 码点升序依次占用（layout-visitor-seats）：访客是目标房间不含它为成员的 Bot。
   const residentsByRoom = new Map<string, string[]>()
   for (const [botId, roomId] of targetRoomOf) {
@@ -323,7 +370,11 @@ export function buildScene(
     const targetFloorId = room?.floorId ?? openFloorId
     const layout = layouts.get(targetFloorId) as FloorLayout
     let targetCell: Cell | null
-    if (targetRoomId === null) {
+    const raiseCell = raiseCellOf.get(botId)
+    if (raiseCell !== undefined) {
+      // 等你处理的小人沿既有寻路走到举手格，状态保持 waiting；等待消失后目标格自动回到工位或访客位。
+      targetCell = raiseCell
+    } else if (targetRoomId === null) {
       targetCell = openAreaSeat(layout, model.openMembers.indexOf(botId))
     } else if (room?.members.includes(botId)) {
       const seat = seatOf(layout, targetRoomId, botId)
@@ -356,6 +407,7 @@ export function buildScene(
         targetCell: goal.targetCell,
         waitTicks: 0,
         doneSeen: evaluated.doneSeen,
+        delegationStartedAt: delegationStartedAtOf(activeOf.get(goal.botId) ?? null),
         homeRoomId: goal.home?.roomId ?? null,
         currentRoomId: goal.targetRoomId,
         memberRoomIds: goal.memberRoomIds
@@ -364,12 +416,6 @@ export function buildScene(
     // 没有上一场景：环境生物落在各自锚点不动。
     const ambient = stepAmbient(ambientRules, town, ambientCreatures, undefined, tick, tick, [])
     return makeScene(tick, model, rules, layouts, bots, agents, ambient, atlas)
-  }
-
-  // 结算前先评估每个 Bot 本 tick 的状态：踱步资格要看是否空闲（evaluate 是纯函数，与原先在组装时调用结果一致）。
-  const evaluatedOf = new Map<string, StatusEvaluation>()
-  for (const goal of goals) {
-    evaluatedOf.set(goal.botId, status.evaluate(goal.botId, model.sessions.get(goal.botId) ?? [], goal.targetRoomId, previousBots.get(goal.botId)?.doneSeen ?? null, tick))
   }
 
   // 逐 tick 结算固定分三遍（conflict-processing-order、states-idle-stroll）：① 静止者与新出现的 Bot，② 踱步者，③ 寻路者。
@@ -534,20 +580,64 @@ export function buildScene(
     markOccupied(prevCell)
   }
 
+  // 同建筑（interaction-speaking-turn 的 sameBuilding）：currentRoomId 非 null 且格在该房间内部或门格。
+  const actors: FacingActor[] = []
+  for (const goal of goals) {
+    const cell = resolved.get(goal.botId)!.cell
+    if (cell !== null) actors.push({ botId: goal.botId, cell, currentRoomId: goal.targetRoomId, speaking: status.isSpeaking(goal.botId) })
+  }
+  const inBuilding = (actor: FacingActor): boolean => {
+    const box = actor.currentRoomId === null ? undefined : boxOf.get(actor.currentRoomId)
+    return box !== undefined && inRoomBox(box, actor.cell)
+  }
+  // 每个小人按说话规则得到的方向；没有目标、同格或方向无定义为 null，落到下一优先级。
+  const speakingDirectionOf = new Map<string, Direction | null>()
+  for (const actor of actors) {
+    if (!inBuilding(actor)) continue
+    const roommates = actors.filter((other) => other.botId !== actor.botId && other.currentRoomId === actor.currentRoomId && inBuilding(other))
+    speakingDirectionOf.set(actor.botId, speakingFacing(actor, roommates, interactionRules.directionOrder))
+  }
+
   const bots: SceneBot[] = goals.map((goal) => {
     const move = resolved.get(goal.botId)!
     const evaluated = evaluatedOf.get(goal.botId)!
+    const prev = previousBots.get(goal.botId)
+    const active = activeOf.get(goal.botId) ?? null
+    const delegationStartedAt = delegationStartedAtOf(active)
+    // 位移结算给出的朝向（move.facing）原样保留：寻路一步取上一格指向本格，冲突错位取上一格指向错位格，
+    // 不相邻时取原下一格指向错位格，仍无定义沿用上一拍；踱步取踱步方向。
+    let speaking: Direction | null = null
+    let delegation: Direction | null = null
+    if (prev !== undefined && sameOptionalCell(move.cell, prev.cell)) {
+      speaking = speakingDirectionOf.get(goal.botId) ?? null
+      // 新委派转向只在说话规则没有给出方向时生效：转向该委派目标房间的门格，已站在门格或方向无定义时落到下一优先级。
+      const targetBox = active === null ? undefined : boxOf.get(active.roomId)
+      if (speaking === null && targetBox !== undefined && move.cell !== null && hasNewDelegation(delegationStartedAt, prev.delegationStartedAt)) {
+        delegation = directionToward(move.cell, targetBox.door)
+      }
+    }
+    const facing = finalFacing({
+      hasPrevious: prev !== undefined,
+      cell: move.cell,
+      previousCell: prev?.cell ?? null,
+      displacementFacing: move.facing,
+      speaking,
+      delegation,
+      previousFacing: prev?.facing ?? defaultFacing,
+      defaultFacing
+    })
     return {
       botId: goal.botId,
       floorId: move.floorId,
       cell: move.cell,
-      facing: move.facing,
+      facing,
       status: evaluated.status,
       moving: move.moving,
       speaking: status.isSpeaking(goal.botId),
       targetCell: goal.targetCell,
       waitTicks: move.waitTicks,
       doneSeen: evaluated.doneSeen,
+      delegationStartedAt,
       homeRoomId: goal.home?.roomId ?? null,
       currentRoomId: goal.targetRoomId,
       memberRoomIds: goal.memberRoomIds

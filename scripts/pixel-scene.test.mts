@@ -102,6 +102,16 @@ describe('规格结构', () => {
     expect(validate(root).some((item) => item.includes('分区集合应为'))).toBe(true)
   })
 
+  it('缺 interaction 分区时报违例，违例点名必需的分区集合', () => {
+    const root = fixtureRepo((dir) => {
+      editJson(dir, SPEC_FILE, (spec) => {
+        delete spec.partitions.interaction
+      })
+    })
+    const violations = validate(root)
+    expect(violations.some((item) => item.includes('分区集合应为') && item.includes('interaction'))).toBe(true)
+  })
+
   it('分区的 rules 为空数组时报违例', () => {
     const root = fixtureRepo((dir) => {
       editJson(dir, SPEC_FILE, (spec) => {
@@ -273,6 +283,26 @@ describe('序列化约定', () => {
       })
     })
     expect(validate(root).some((item) => item.includes('conflict-sidestep 的 params.maxWaitTicks'))).toBe(true)
+  })
+
+  it('互动规则（interaction 分区）的参数被改写或清空时报违例：朝向优先级、方向表、举手格排除与分配都是锁定的唯一取值', () => {
+    const changed = fixtureRepo((dir) => {
+      editJson(dir, SPEC_FILE, (spec) => {
+        ruleOf(spec, 'interaction-facing-priority').params.priority = 'speaking,displacement,new-delegation,retain-previous'
+        ruleOf(spec, 'interaction-waiting-raise').params.exclude = 'interior-only'
+        ruleOf(spec, 'interaction-waiting-raise').params.assignment = 'waiting-bot-id-codepoint-desc'
+      })
+    })
+    const violations = validate(changed)
+    expect(violations.some((item) => item.includes('interaction-facing-priority 的 params.priority'))).toBe(true)
+    expect(violations.some((item) => item.includes('interaction-waiting-raise 的 params.exclude'))).toBe(true)
+    expect(violations.some((item) => item.includes('interaction-waiting-raise 的 params.assignment'))).toBe(true)
+    const cleared = fixtureRepo((dir) => {
+      editJson(dir, SPEC_FILE, (spec) => {
+        ruleOf(spec, 'interaction-speaking-turn').params = {}
+      })
+    })
+    expect(validate(cleared).some((item) => item.includes('interaction-speaking-turn 的 params.directionOrder'))).toBe(true)
   })
 
   it('键序不是码点升序时报违例', () => {
@@ -607,6 +637,15 @@ describe('上一场景', () => {
       })
     })
     expect(validate(root).some((item) => item.includes('缺场景小人字段 memberRoomIds'))).toBe(true)
+  })
+
+  it('缺 delegationStartedAt 字段时报违例（states-scene-bot-shape 的十四个字段逐一核对）', () => {
+    const root = fixtureRepo((dir) => {
+      editJson(dir, previousScene, (scene) => {
+        delete scene.bots[0].delegationStartedAt
+      })
+    })
+    expect(validate(root).some((item) => item.includes('缺场景小人字段 delegationStartedAt'))).toBe(true)
   })
 
   it('坐标非整数时报违例', () => {

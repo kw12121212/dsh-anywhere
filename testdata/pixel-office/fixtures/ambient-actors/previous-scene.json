@@ -49,6 +49,7 @@
         "y": 12
       },
       "currentRoomId": "session-room-3",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-beta",
@@ -72,6 +73,7 @@
         "y": 12
       },
       "currentRoomId": "session-room-3",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-beta",
@@ -95,6 +97,7 @@
         "y": 2
       },
       "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",
@@ -118,6 +121,7 @@
         "y": 2
       },
       "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",
@@ -141,6 +145,7 @@
         "y": 7
       },
       "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",
@@ -164,6 +169,7 @@
         "y": 7
       },
       "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",
@@ -187,6 +193,7 @@
         "y": 17
       },
       "currentRoomId": null,
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "open-floor",
@@ -208,6 +215,7 @@
         "y": 12
       },
       "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",
@@ -231,6 +239,7 @@
         "y": 21
       },
       "currentRoomId": "session-room-2",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",

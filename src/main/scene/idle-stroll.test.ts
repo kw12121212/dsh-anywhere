@@ -304,8 +304,10 @@ describe('踱步结算：三遍与各条规则', () => {
     expect(b.targetCell).toEqual({ x: 10, y: 2 })
     expect(b.floorId).toBe('sec-alpha')
     for (const key of ['currentRoomId', 'homeRoomId', 'memberRoomIds'] as const) expect(b[key], key).toEqual(botOf(frame, 'session-bot-b')[key])
+    // 【适配理由：electron-office-actor-interaction 的 SceneBot 新增 delegationStartedAt（states-scene-bot-shape 由 13 字段改为 14），
+    //   期望列表加该字段；标题里的「13 项」是历史文案，「踱步后字段集合不变且等于规格登记的字段」的意图不变】
     expect(Object.keys(b).sort()).toEqual(
-      ['botId', 'cell', 'currentRoomId', 'doneSeen', 'facing', 'floorId', 'homeRoomId', 'memberRoomIds', 'moving', 'speaking', 'status', 'targetCell', 'waitTicks'].sort()
+      ['botId', 'cell', 'currentRoomId', 'delegationStartedAt', 'doneSeen', 'facing', 'floorId', 'homeRoomId', 'memberRoomIds', 'moving', 'speaking', 'status', 'targetCell', 'waitTicks'].sort()
     )
     // 同一 tick 另两个 Bot 的哈希为奇数，留在工位
     expect(botOf(scene, 'session-bot-a').cell).toEqual({ x: 8, y: 2 })

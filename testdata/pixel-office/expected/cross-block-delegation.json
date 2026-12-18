@@ -7,7 +7,7 @@
     "pathfinding-cross-block",
     "visiting-delegation"
   ],
-  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：session-bot-a 住在 sec-alpha 的 session-room-1（北侧建筑，工位 (8,2)），收到指向另一街区 sec-beta 的 session-room-2 的委派，目标访客位是该建筑内部最上一行的 (15,1)。按 pathfinding-cross-block 不跳入口格：在共享的小镇地图上从 (8,2) 寻路，第一 tick 只向右走到相邻格 (9,2)（之后经底墙门格 (9,7) 下到主路行 y 等于 8、沿主路向右到 x 等于 17、再经门格 (17,7) 进入建筑），floorId 在开始走动的本 tick 即为 sec-beta，moving 为真、状态为 working；session-bot-b 与 session-bot-c 留在 session-room-2 的工位 (16,2) 与 (18,2)。",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：session-bot-a 住在 sec-alpha 的 session-room-1（北侧建筑，工位 (8,2)），收到指向另一街区 sec-beta 的 session-room-2 的委派，目标访客位是该建筑内部最上一行的 (15,1)。按 pathfinding-cross-block 不跳入口格：在共享的小镇地图上从 (8,2) 寻路，第一 tick 只向右走到相邻格 (9,2)（之后经底墙门格 (9,7) 下到主路行 y 等于 8、沿主路向右到 x 等于 17、再经门格 (17,7) 进入建筑），floorId 在开始走动的本 tick 即为 sec-beta，moving 为真、状态为 working；session-bot-b 与 session-bot-c 留在 session-room-2 的工位 (16,2) 与 (18,2)。 electron-office-actor-interaction 由参考实现 buildScene + encodeScene 重冻：每个 Bot 新增 delegationStartedAt 字段（session-bot-a 的跨街区有效活动委派 startedAt 为 300，其余为 null；session-bot-a 本 tick 在位移，朝向仍取位移方向）；除新增字段外，格子、朝向、目标格、状态与环境生物与重冻前逐项相同（夹具里没有发言与等你处理的数据，举手格规则不触发）。",
   "id": "cross-block-delegation",
   "inputs": [
     "testdata/pixel-office/fixtures/cross-block-delegation/live.json",
@@ -66,6 +66,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-2",
+        "delegationStartedAt": 300,
         "doneSeen": {},
         "facing": "right",
         "floorId": "sec-beta",
@@ -89,6 +90,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-2",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-beta",
@@ -112,6 +114,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-2",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-beta",

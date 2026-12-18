@@ -13,7 +13,7 @@
     "states-priority",
     "states-scene-bot-shape"
   ],
-  "derivation": "由参考实现 buildScene + encodeScene 产出并冻结（electron-office-idle-stroll）。tick 1 属段 0（段序号 floor(1/40)）；踱步 tick 是段内余数小于步数的 tick，余数 0 的 tick 0 是首帧（没有上一场景，全员直接落位），所以步数 1 的 Bot 首段不走、自 tick 40 的段首起每段走一步。session-room-1 有五名成员，工位按 botId 码点升序取 (8,2)、(10,2)、(8,7)、(10,7)、(8,12)，房间内部 (7,1) 起 5×16，已摆放家具格 (11,16)、(7,16)、(9,1)、(11,1)、(8,3)、(9,3)、(10,3)、(11,3)、(8,8)、(9,8)、(10,8)、(11,8)、(8,13)、(9,13)、(7,1)；idle-a-up-2 的哈希为 3590628048（偶数，起步），方向 up，步数 1：步数 1，首段不走，留在工位 {\"x\":8,\"y\":2}（它的上一格也是访客位所在的顶行，不是允许格）；idle-b-stay-0 的哈希为 1295063177（奇数，整段不起步），方向 up，步数 3：留在工位 {\"x\":10,\"y\":2}；idle-c-left-2 的哈希为 330551014（偶数，起步），方向 left，步数 3：左一格是家具之间的空地板格，走一步到 {\"x\":7,\"y\":7}，moving 为假、朝向 left（再往左是外墙，tick 2 起留在这一格）；idle-d-desk-5 的哈希为 3304526036（偶数，起步），方向 down，步数 3：下一格是工位桌，不是允许格，留在工位 {\"x\":10,\"y\":7}；idle-f-up-27 的哈希为 1596308248（偶数，起步），方向 up，步数 3：它坐在最下排工位 {\"x\":8,\"y\":12}，上方三格都是空地板，tick 1 向上走一步到 {\"x\":8,\"y\":11}，tick 2 再走一步；session-bot-c 是 session-room-2 的成员，哈希为奇数，留在工位 {\"x\":8,\"y\":21}；idle-e-plaza-1 的哈希为 615353318（偶数，起步），方向 left，步数 2：它是开放工位区的 Bot，工位 {\"x\":1,\"y\":17}，下一格在半径 2 内且不是开放工位或广场家具，走一步到 {\"x\":0,\"y\":17}。全员状态 idle（live.work 为空），没有任何寻路者。",
+  "derivation": "由参考实现 buildScene + encodeScene 产出并冻结（electron-office-idle-stroll）。tick 1 属段 0（段序号 floor(1/40)）；踱步 tick 是段内余数小于步数的 tick，余数 0 的 tick 0 是首帧（没有上一场景，全员直接落位），所以步数 1 的 Bot 首段不走、自 tick 40 的段首起每段走一步。session-room-1 有五名成员，工位按 botId 码点升序取 (8,2)、(10,2)、(8,7)、(10,7)、(8,12)，房间内部 (7,1) 起 5×16，已摆放家具格 (11,16)、(7,16)、(9,1)、(11,1)、(8,3)、(9,3)、(10,3)、(11,3)、(8,8)、(9,8)、(10,8)、(11,8)、(8,13)、(9,13)、(7,1)；idle-a-up-2 的哈希为 3590628048（偶数，起步），方向 up，步数 1：步数 1，首段不走，留在工位 {\"x\":8,\"y\":2}（它的上一格也是访客位所在的顶行，不是允许格）；idle-b-stay-0 的哈希为 1295063177（奇数，整段不起步），方向 up，步数 3：留在工位 {\"x\":10,\"y\":2}；idle-c-left-2 的哈希为 330551014（偶数，起步），方向 left，步数 3：左一格是家具之间的空地板格，走一步到 {\"x\":7,\"y\":7}，moving 为假、朝向 left（再往左是外墙，tick 2 起留在这一格）；idle-d-desk-5 的哈希为 3304526036（偶数，起步），方向 down，步数 3：下一格是工位桌，不是允许格，留在工位 {\"x\":10,\"y\":7}；idle-f-up-27 的哈希为 1596308248（偶数，起步），方向 up，步数 3：它坐在最下排工位 {\"x\":8,\"y\":12}，上方三格都是空地板，tick 1 向上走一步到 {\"x\":8,\"y\":11}，tick 2 再走一步；session-bot-c 是 session-room-2 的成员，哈希为奇数，留在工位 {\"x\":8,\"y\":21}；idle-e-plaza-1 的哈希为 615353318（偶数，起步），方向 left，步数 2：它是开放工位区的 Bot，工位 {\"x\":1,\"y\":17}，下一格在半径 2 内且不是开放工位或广场家具，走一步到 {\"x\":0,\"y\":17}。全员状态 idle（live.work 为空），没有任何寻路者。 electron-office-actor-interaction 由参考实现 buildScene + encodeScene 重冻：每个 Bot 新增 delegationStartedAt 字段（七名 Bot 的 delegationStartedAt 均为 null（没有委派））；除新增字段外，格子、朝向、目标格、状态与环境生物与重冻前逐项相同（夹具里没有发言与等你处理的数据，举手格规则不触发）。",
   "id": "idle-stroll",
   "inputs": [
     "testdata/pixel-office/fixtures/idle-stroll/live.json",
@@ -62,6 +62,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -85,6 +86,7 @@
           "y": 2
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -108,6 +110,7 @@
           "y": 7
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "left",
         "floorId": "sec-alpha",
@@ -131,6 +134,7 @@
           "y": 7
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -154,6 +158,7 @@
           "y": 17
         },
         "currentRoomId": null,
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "left",
         "floorId": "open-floor",
@@ -175,6 +180,7 @@
           "y": 11
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "up",
         "floorId": "sec-alpha",
@@ -198,6 +204,7 @@
           "y": 21
         },
         "currentRoomId": "session-room-2",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
