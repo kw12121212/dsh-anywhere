@@ -1500,7 +1500,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       openChatTarget(action.botId, nav.floorId)
       return
     }
-    setRoomObjectTab(action.tab)
+    // 【适配理由：pixel-town-calendar 起热区动作多了 open-calendar（日历浮层在 t2 接线），末行不再能靠类型收窄默认是房间对象】
+    if (action.type === 'room-object') setRoomObjectTab(action.tab)
   }
   /** 「需要你」条目与公告栏纸条共用的跳转（pixel-town-bulletin-board）：只展示 + 跳转，跳到对应聊天并关面板；不含任何写操作与作答。 */
   const openPendingItem = (item: PendingItem): void => {

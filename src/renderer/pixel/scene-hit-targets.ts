@@ -29,6 +29,7 @@ export type HitAction =
   | { readonly type: 'open-bot'; readonly botId: string }
   | { readonly type: 'room-object'; readonly tab: 'board' | 'todos' | 'goal' | 'members' }
   | { readonly type: 'open-bulletin' }
+  | { readonly type: 'open-calendar' }
 
 export interface HitTarget {
   readonly kind: HitKind

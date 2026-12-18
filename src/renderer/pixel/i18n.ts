@@ -99,6 +99,41 @@ export interface ShellStrings {
   bulletinReadOnlyHint: string
   /** 玩家化身走到公告栏相邻格时的非聚焦提示。 */
   avatarBulletin: string
+  /** 小镇日历（pixel-town-calendar）：化身相邻提示，以及移植自 Android core Schedules.kt 的日程时间规则文案（注入 now 与时区）。 */
+  avatarCalendar: string
+  /** 日程状态：启用 / 已暂停（不只靠颜色表达）。 */
+  calendarStatusActive: string
+  calendarStatusPaused: string
+  /** 周一到周日的星期名（月视图周一起始）。 */
+  calendarWeekdays: readonly string[]
+  /** 一到十二月的短月份名（中文为「1月」形态）。 */
+  calendarMonthShort: readonly string[]
+  calendarDateLabel: (month: number, day: number) => string
+  calendarDateWithYear: (year: number, month: number, day: number) => string
+  /** 月日与时刻（网页端 dayAndTime）。 */
+  calendarDayTime: (dateLabel: string, time: string) => string
+  /** 多个名字的连接（星期名等）。 */
+  calendarJoinNames: (names: readonly string[]) => string
+  /** 任务时区与本地时区不同时的时间规则后缀。 */
+  calendarZoneSuffix: (zone: string) => string
+  calendarEveryDayAt: (time: string) => string
+  calendarEveryWeekdayAt: (time: string) => string
+  calendarEveryWeekendAt: (time: string) => string
+  calendarEveryDaysAt: (names: string, time: string) => string
+  calendarOnSchedule: (expression: string) => string
+  calendarCustomSchedule: string
+  calendarOnceAt: (time: string) => string
+  calendarOnce: string
+  calendarEveryDay: string
+  calendarEveryDays: (n: number) => string
+  calendarEveryHour: string
+  calendarEveryHours: (n: number) => string
+  calendarEveryMinute: string
+  calendarEveryMinutes: (n: number) => string
+  /** 下次运行（网页端 nextText）：已逾期 / 下次 / 已结束。 */
+  calendarOverdueAt: (time: string) => string
+  calendarNextAt: (time: string) => string
+  calendarFinished: string
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
@@ -188,7 +223,34 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     bulletinEmpty: '公告栏上没有求助纸条',
     bulletinPaperAria: (title, kindLabel, summary) => `${title}的${kindLabel}：${summary}`,
     bulletinReadOnlyHint: '此 DSH 为只读',
-    avatarBulletin: '查看公告栏'
+    avatarBulletin: '查看公告栏',
+    avatarCalendar: '查看日历',
+    calendarStatusActive: '启用',
+    calendarStatusPaused: '已暂停',
+    calendarWeekdays: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+    calendarMonthShort: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+    calendarDateLabel: (month, day) => `${month}月${day}日`,
+    calendarDateWithYear: (year, month, day) => `${year}年${month}月${day}日`,
+    calendarDayTime: (dateLabel, time) => `${dateLabel} ${time}`,
+    calendarJoinNames: (names) => names.join('、'),
+    calendarZoneSuffix: (zone) => `（${zone}）`,
+    calendarEveryDayAt: (time) => `每天 ${time}`,
+    calendarEveryWeekdayAt: (time) => `每个工作日 ${time}`,
+    calendarEveryWeekendAt: (time) => `每个周末 ${time}`,
+    calendarEveryDaysAt: (names, time) => `每${names} ${time}`,
+    calendarOnSchedule: (expression) => `按计划 ${expression}`,
+    calendarCustomSchedule: '自定义计划',
+    calendarOnceAt: (time) => `一次，${time}`,
+    calendarOnce: '一次',
+    calendarEveryDay: '每天',
+    calendarEveryDays: (n) => `每 ${n} 天`,
+    calendarEveryHour: '每小时',
+    calendarEveryHours: (n) => `每 ${n} 小时`,
+    calendarEveryMinute: '每分钟',
+    calendarEveryMinutes: (n) => `每 ${n} 分钟`,
+    calendarOverdueAt: (time) => `已逾期：${time}`,
+    calendarNextAt: (time) => `下次：${time}`,
+    calendarFinished: '已结束'
   },
   en: {
     appName: 'DSH Office',
@@ -276,7 +338,34 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     bulletinEmpty: 'No requests on the board',
     bulletinPaperAria: (title, kindLabel, summary) => `${kindLabel} from ${title}: ${summary}`,
     bulletinReadOnlyHint: 'This DSH is read-only',
-    avatarBulletin: 'Bulletin board'
+    avatarBulletin: 'Bulletin board',
+    avatarCalendar: 'View calendar',
+    calendarStatusActive: 'Active',
+    calendarStatusPaused: 'Paused',
+    calendarWeekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    calendarMonthShort: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+    calendarDateLabel: (month, day) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1]} ${day}`,
+    calendarDateWithYear: (year, month, day) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1]} ${day}, ${year}`,
+    calendarDayTime: (dateLabel, time) => `${dateLabel}, ${time}`,
+    calendarJoinNames: (names) => names.join(', '),
+    calendarZoneSuffix: (zone) => ` (${zone})`,
+    calendarEveryDayAt: (time) => `Every day at ${time}`,
+    calendarEveryWeekdayAt: (time) => `Every weekday at ${time}`,
+    calendarEveryWeekendAt: (time) => `Every weekend at ${time}`,
+    calendarEveryDaysAt: (names, time) => `Every ${names} at ${time}`,
+    calendarOnSchedule: (expression) => `On the schedule ${expression}`,
+    calendarCustomSchedule: 'Custom schedule',
+    calendarOnceAt: (time) => `Once, ${time}`,
+    calendarOnce: 'Once',
+    calendarEveryDay: 'Every day',
+    calendarEveryDays: (n) => `Every ${n} days`,
+    calendarEveryHour: 'Every hour',
+    calendarEveryHours: (n) => `Every ${n} hours`,
+    calendarEveryMinute: 'Every minute',
+    calendarEveryMinutes: (n) => `Every ${n} minutes`,
+    calendarOverdueAt: (time) => `Overdue: ${time}`,
+    calendarNextAt: (time) => `Next: ${time}`,
+    calendarFinished: 'Finished'
   }
 }
 

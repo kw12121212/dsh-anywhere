@@ -31,7 +31,7 @@ export const AMBIENT_SIZE = 16
  * 提升为定稿，pixel-town-tileset 补齐 20 片）；小镇瓦片只供原型效果图与后续 pixel-town-map 渲染，当前渲染层不引用。
  */
 /** 11 片室内 + 44 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片）。 */
-export const EXPECTED_TILE_COUNT = 55
+export const EXPECTED_TILE_COUNT = 56
 /** 环境生物母版（pixel-office-ambient-actors）：四个物种、各两帧 16x16。 */
 export const EXPECTED_AMBIENT_SPECIES = ['cat', 'dog', 'bird', 'butterfly'] as const
 export const EXPECTED_AMBIENT_FRAMES_PER_SPECIES = 2
@@ -90,6 +90,7 @@ export const TOWN_TILE_IDS = [
   'town-bulletin-right',
   'town-bulletin-papers-left',
   'town-bulletin-papers-right',
+  'town-calendar-board',
 ] as const
 /** 设计要求的全部瓦片标识：数量对不代表集合对。 */
 export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS] as const
