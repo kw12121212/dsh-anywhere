@@ -32,9 +32,28 @@ sections:
       status: complete
       command: node scripts/build-android-tstunnel.mts && (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
     regression-evidence:
-      text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run android-schedule-pause-confirm（作为后台任务运行，不要加 --background，不要包外层 xvfb-run；config.yaml 回归命令已含 xvfb-run -a npm run test:e2e）；必须退出 0，原样 JSON passed:true、exitStatus:0、treeChangedDuringRun:false，并贴 vitest 的 Test Files/Tests 与 % Lines 行、e2e passed 数、Android core BUILD SUCCESSFUL 行、diagfix/diagserve ok 行、6 项像素校验结果与指纹。提交顺序：先提交实现/测试/真机证据/tasks 与 spec 归档前状态（tasks 状态最后标），再跑 evidence-run 保证 treeChangedDuringRun:false。
+      text: 完整回归门（按 Chief 2026-12-16 裁定 B 的已知过渡缺口豁免）：在提交干净的 worktree 上，按 `.strict-spec-driven/config.yaml` 的 `review_evidence.project_regression.command` 原样执行，仅将其中的 `android/gradlew -p android/core test` 段包为 `( ... || true )` 让链继续（android/core 的 `PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields` 与 `PixelSceneTest.astarMatchesFrozenShortestPathGolden` 为 pixel-town-scene-spec 登记、将在里程碑 android-pixel-parity 补齐的既有已知过渡失败，本 change 不改 android/core 与测试）；跑完后从 `android/core/build/test-results/test/*.xml` 解析 JUnit，断言失败集合恰为这两条且其余测试通过（总数 > 0，当前基线 950）；整条命令必须退出 0。不使用 `strict-spec-cli evidence-run`（其原样执行 config 命令会因这两条已知失败恒退出 1；config 未设 require_cli_evidence，T8 verify 不依赖 evidence.yaml）。贴整条命令退出码 0、vitest Test Files/Tests 与 % Lines、e2e passed、Android core 汇总（950 tests, 2 known failed）与 JUnit 断言输出、diagfix/diagserve、6 项像素校验输出；把回归日志或摘要保存到 change 的 evidence/verification/（如 t7-regression-summary.md + 日志），并在回报中说明豁免只覆盖这两条既有失败。跑前先删除未跟踪的失败 evidence.yaml（上次 evidence-run 遗留，不提交）。
       status: pending
-      command: strict-spec-cli evidence-run android-schedule-pause-confirm
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-schedule-pause-confirm && mkdir -p /tmp/pause-t7 && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/pause-t7/base-cmd.txt && test "$(wc -c < /tmp/pause-t7/base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/pause-t7/base-cmd.txt && node -e "const fs=require('fs')
+        let s=fs.readFileSync('/tmp/pause-t7/base-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/pause-t7/run.txt',s)" && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/pause-t7/run.txt)" > /tmp/pause-t7/regression.log 2>&1 && echo T7_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        assert total>0 and set(fails)==expected, (total, fails)
+        print('T7_ANDROID_JUNIT', total, sorted(fails))
+        " && echo T7_KNOWN_GAP_OK
     strict-verify:
       text: strict-spec-cli verify android-schedule-pause-confirm，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON 与退出码。
       status: pending

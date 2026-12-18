@@ -18,6 +18,9 @@ decisions:
   structural-test-and-device-evidence:
     decision: 新增 scripts/android-schedule-pause-confirm.test.mts 结构断言（暂停按钮进行中分支只设 pausing、不直接发请求；恢复分支直发；pausing?.let 的 ConfirmDialog 标题/正文/按钮含中英文案、onConfirm 发 schedule-pause + Schedules.Requests.pause(t, false)、onDismiss 清空 pausing；SchedulesPage 内 "schedule-pause" 恰 2 处）。红基线先失败、修复后通过；变异 m1–m5 打红后复原。真机 Redmi 427076ea 用 mock --manage 验证：取消无 schedule-pause 请求、确认后请求 active=false 且列表变已暂停、恢复直发且无确认框；测完装回 1.20.0 release 并核对 firstInstallTime 不变。
     rationale: Android :app 无 Compose 单测环境，沿用项目 scripts/*.test.mts 结构断言 + 真机 mock 证据的既有做法；此次只改 UI 文案与交互，不涉及 core 纯逻辑。
+  known-android-core-gap-exemption:
+    decision: 完整回归沿用 Chief 2026-12-16 裁定 B 在 pixel-town-scene-spec 登记的已知过渡豁免（docs/pixel-office-must-disposition.md「pixel-town-scene-spec：Android 能力缺口与已知过渡缺口」）：android/core 的 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden 因小镇布局重冻 golden 而既红（android/core 尚未实现小镇布局，登记由里程碑 android-pixel-parity 的 android-pixel-scene-golden-parity 补齐；本 change 不改 android/core 或测试）。因此 T7 按 config.yaml project_regression.command 原样运行，仅将 android/gradlew -p android/core test 段包为 ( ... || true ) 让链继续，并断言 JUnit XML 失败恰为上述两条、其余 Android core 测试通过且其余全部回归步骤退出 0；不使用 evidence-run（其原样执行 config 命令会因这两条已知失败恒退出 1，config 未设 require_cli_evidence），不改 android/core、golden 或 config.yaml。
+    rationale: 与该豁免设立时的处理及 pixel-town-scene-spec 后续变更的最终回归门一致（Android 段 || true + JUnit 精确断言两份既有失败）；本 change 范围仅 SchedulePages.kt 与测试，不应顺手修改 android/core 实现或放宽其它回归门，否则完整回归会被与本需求无关的既有过渡缺口阻断。
 alternatives:
   - option: 给「暂停」和「恢复」都加二次确认
     reason: 老板原话只点名暂停；恢复不是破坏性动作，确认会多一次点击；若老板后续要求成对确认再另开变更。
@@ -29,3 +32,4 @@ risks:
   - 确认框打开期间列表仍约每分钟刷新；pausing 持有打开时的 Task 快照，确认时按 sessionId/id 发送，若任务已被远端改动/删除则按既有写失败处理显示错误并 reload，取消/确认都会清空 pausing（与删除确认同模式）。
   - 真机验证需要用同签名 debug 包覆盖 1.20.0 release；测完必须装回 1.20.0 release 并核对 versionName=1.20.0/versionCode=12000/firstInstallTime 2026-12-03 16:45:04 不变、无 DEBUGGABLE，且清理 mock/reverse/常亮设置；只操作 427076ea。
   - 结构断言按源码文本匹配；实现命名/格式若偏离 design 需同步 update 测试（本方案已在任务文本给出精确函数体形态），变异演练保证断言有牙。
+  - 完整回归不是 config 原命令整条退出 0（既有已知过渡缺口使 android core 整段失败），而是按 Chief 裁定 B 用 Android 段 || true + JUnit 精确断言两份既有失败；config 未设 require_cli_evidence，verify 不要求 CLI evidence.yaml；该豁免在交付回报与评审中如实披露，且不触碰 android/core、golden 或 config.yaml。
