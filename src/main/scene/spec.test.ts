@@ -32,7 +32,9 @@ describe('parseSceneSpec（scene-spec-single-source）', () => {
       expect(new Set(ids).size, name).toBe(ids?.length)
       for (const id of ids ?? []) expect(id, name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
     }
-    expect(SCENE_SPEC_PARTITION_NAMES.length).toBe(9)
+    // 【适配理由：electron-office-ambient-actors 新增 ambient 分区（场景规格单一来源：PARTITIONS 首项加 ambient），分区数 9 → 10；
+    //   本条锁定「分区齐备、规则 id 在分区内互异且数量固定」的意图不变】
+    expect(SCENE_SPEC_PARTITION_NAMES.length).toBe(10)
   })
 
   it('缺分区时报错并点名分区', () => {
