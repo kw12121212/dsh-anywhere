@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-schedule-pause-confirm
+open: []
+resolved:
+  - id: requirement-problem
+    question: 这次要解决什么现状问题？
+    context: 明确为什么加暂停确认与当前误点风险。
+    answer: 老板 2026-12-18 21:18 在维护群原话：「手机版apk 缺少一个功能，当点击暂停的时候要跳出确认，以防误点」。现状 SchedulePages.kt:195 的暂停/恢复按钮点下直接 act 发 schedule-pause 请求，无确认框，容易误点；同文件删除已有 ConfirmDialog 二次确认。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 加完以后用户看到什么、验收怎么判？
+    context: 给出可判定的确认框行为、取消/确认结果与验证范围。
+    answer: 老板 2026-12-18 21:18 在维护群原话：「手机版apk 缺少一个功能，当点击暂停的时候要跳出确认，以防误点」。验收：点进行中任务「暂停」先弹确认框（含任务名、暂停后不再自动运行可随时恢复、暂停/取消按钮）；点取消不发 schedule-pause 请求且任务保持进行中；点确认后只发一次 schedule-pause（active=false）并显示已暂停；恢复仍不弹确认直接发（active=true）；中英双语、busy 禁用保留；真机点按 + 完整回归通过。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 什么时候应弹出确认、什么时候不弹？
+    context: 明确暂停确认的触发条件与不触发路径。
+    answer: 老板 2026-12-18 21:18 在维护群原话：「手机版apk 缺少一个功能，当点击暂停的时候要跳出确认，以防误点」。只在日程页点按进行中任务（t.status == "active" 且 canPause 为真、显示「暂停」）的「暂停」时弹出；已暂停任务的「恢复」、到点一次性任务（无暂停按钮）、删除（已有自己的二次确认）都不触发此确认；新建/展开/刷新不触发。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定范围：仅安卓定时任务页暂停确认，不改恢复、不改其它行为。
+    answer: 范围仅 Android APK 日程页暂停二次确认；不加恢复确认（老板原话只提暂停，Chief 也倾向不加）；不改删除确认、新建/展开/每分钟刷新/轮询/canPause/请求体/端点语义；不改 Android core、Electron、像素办公室、其它页面、mock 脚本与回归命令；不改 scheduled-tasks 之外的规范/技术标准；不引入新对话框组件或其它重构。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 关键口径怎么理解（仅暂停、复用 ConfirmationDialog、取消与确认语义、中英双语）？
+    context: 统一暂停范围、对话框复用、状态清理与双语口径。
+    answer: 按老板原话「点击暂停的时候」理解：只对进行中任务的「暂停」加确认；确认框复用现有 ConfirmDialog，标题含任务名（暂停「任务名」？/Pause "任务名"?），正文说明暂停后不再自动运行、可随时恢复；取消不发请求且清空 pausing，确认按钮先 onDismiss 清空 pausing 再用捕获的任务发 schedule-pause（active=false）；恢复直发不弹确认；pausing 与 deleting 状态独立；文案均走 tr() 中英双语。无待老板拍板的开放问题；若以后要恢复也确认另开变更。
+    status: resolved
+    kind: requirement
+    answered_by: human

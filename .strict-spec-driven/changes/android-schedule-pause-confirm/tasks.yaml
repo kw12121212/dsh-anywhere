@@ -1,0 +1,41 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-schedule-pause-confirm
+sections:
+  Implementation:
+    red-baseline-pause-confirm:
+      text: 红基线（未改生产代码前必须先红）：scripts/android-schedule-pause-confirm.test.mts 已由架构师在红基线提交中写好；先原样实跑 npx vitest run scripts/android-schedule-pause-confirm.test.mts 必须退出 1、Test Files 1 failed (1)、Tests 失败（来自生产代码尚未实现暂停确认，而非测试语法/正则错误），贴红灯输出。本任务不修改任何生产源码；若测试自身有语法或正则缺陷，停手回报架构师，不自行改测试。
+      status: pending
+      command: npx vitest run scripts/android-schedule-pause-confirm.test.mts
+    impl-pause-confirm:
+      text: 按 design 修改 android/app/src/main/kotlin/work/keepwriting/dshanywhere/SchedulePages.kt：①在 deleting 旁新增 `var pausing by remember { mutableStateOf<Schedules.Task?>(null) }`（与 deleting 独立）；②把暂停/恢复按钮的 onClick 改为：`if (t.status == "active") { pausing = t } else { act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, t.status != "active")) }`（进行中只记录待确认任务、不直接发请求；已暂停的恢复保持直发），按钮文案/可见性/busy 禁用不变；③在 deleting?.let 之后新增暂停确认块 `pausing?.let { t -> val taskInFlightKey = "sc:task:${t.sessionId.orEmpty()}:${t.id}"; ConfirmDialog(tr("暂停「${t.title}」？", "Pause \"${t.title}\"?"), tr("暂停后不再自动运行，可随时恢复。", "It will not run automatically until you resume it."), tr("暂停", "Pause"), onConfirm = { act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, false)) }, onDismiss = { pausing = null }) }`（ConfirmDialog 确认按钮会先调 onDismiss 再 onConfirm，onConfirm 用捕获的 t 发送）。不改 Schedules.canPause/Requests.pause、不改删除块、不改 SchedulesPage 其他逻辑。实跑 npx vitest run scripts/android-schedule-pause-confirm.test.mts 必须退出 0，并跑 npm run typecheck 退出 0。
+      status: pending
+      command: npx vitest run scripts/android-schedule-pause-confirm.test.mts
+  Testing:
+    targeted-test-green:
+      text: 定向绿门：npx vitest run scripts/android-schedule-pause-confirm.test.mts 必须退出 0，Test Files 1 passed (1)，Tests 全过（数字以实际为准）；并对照红基线提交在未改生产代码时失败、修复后通过。贴 Test Files/Tests 行与退出码。
+      status: pending
+      command: npx vitest run scripts/android-schedule-pause-confirm.test.mts
+    android-build:
+      text: Android :app 编译门：在 worktree 内先跑 node scripts/build-android-tstunnel.mts（产出不入库的 tstunnel.aar，退出 0），再按既有环境（unset ANDROID_SDK_ROOT；JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem；ANDROID_HOME=$HOME/Android/Sdk）实跑 android/gradlew -p android assembleDebug，必须 BUILD SUCCESSFUL 退出 0，产出 android/app/build/outputs/apk/debug/app-debug.apk（app 构建产物被 gitignore 忽略，不入库）。贴退出码与产物路径/大小；若缺 SDK/keystore 等环境失败，立即停手回报缺项，不跳过。
+      status: pending
+      command: node scripts/build-android-tstunnel.mts && (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
+  Verification:
+    mutation-drill:
+      text: 变异演练（在已提交修复态上逐项做，改完跑 npx vitest run scripts/android-schedule-pause-confirm.test.mts 看红，用 git checkout -- 复原后原样测试须绿并确认 porcelain 0）：m1 把按钮 onClick 的 `if (t.status == "active") { pausing = t } else {...}` 改回暂停也直接 `act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, t.status != "active"))`（无确认）→ 退出 1；m2 把暂停确认 onConfirm 里 `Schedules.Requests.pause(t, false)` 改为 `Schedules.Requests.pause(t, true)`（确认后误发恢复）→ 退出 1；m3 把暂停确认 onDismiss 改为空 `{}`（取消不清 pausing）→ 退出 1；m4 把恢复分支也改为 `pausing = t`（恢复也弹确认）→ 退出 1；m5 删除暂停确认 onConfirm 里的 act 调用（确认不发请求，保留 onDismiss/ConfirmDialog）→ 退出 1。每项贴改后行、失败输出/退出码；每次复原后同测试必须退出 0（Test Files 1 passed、Tests 全过）并确认 git status --porcelain 0。
+      status: pending
+      command: npx vitest run scripts/android-schedule-pause-confirm.test.mts
+    device-redmi-verify:
+      text: 'Redmi 427076ea 真机验证（只碰该设备，老板已授权）：worktree 内已由 android-build 产出 debug APK。①准备临时 mock 副本 /tmp/pause-mock：复制 scripts/mock-dsh-*.mjs 到 /tmp/pause-mock/ 并给 mock-dsh-server.mjs 打「任意会话」补丁（sessions.has = () => true；sessionCookie 返回 m ? m[1] : ''redmi-any''），后台常驻运行 `node /tmp/pause-mock/mock-dsh-server.mjs --port 13089 --manage > /tmp/pause-mock/server.log 2>&1`（mock 默认 5 条任务：研究主管 2 条含 active 的每日简报与 paused 的纽约收市周报，够测暂停与恢复）；`adb -s 427076ea reverse tcp:13089 tcp:13089`；`adb -s 427076ea shell svc power stayon true` 并 `input keyevent KEYCODE_WAKEUP` 保持亮屏（手机保存地址 http://127.0.0.1:13089/ 不改）。②装 debug 包：`adb -s 427076ea install -r android/app/build/outputs/apk/debug/app-debug.apk`（同签名覆盖，数据保留），拉起 App；若在像素办公室则点「返回经典界面」，经典主页面顶栏「概览」→ 概览页下滚「定时任务」→ 打开日程页。③验证与证据（截图 + uiautomator dump + mock 日志）：a) 主动点进行中任务（如每日简报）的「暂停」→ 应弹出确认框，dump 可见标题「暂停「每日简报」？」/正文「暂停后不再自动运行，可随时恢复。」/按钮「暂停」「取消」；截图/保存 dump；b) 点「取消」→ 确认框关闭，mock 日志中无 schedule-pause 记录，任务仍为进行中（仍显示「暂停」）；c) 再点「暂停」→ 点确认「暂停」→ mock 日志出现一次 schedule-pause 且 active=false，列表刷新显示已暂停并有「恢复」按钮；d) 点「恢复」→ 应不弹确认框（无对话框 dump）直接发请求，mock 日志新增一次 schedule-pause 且 active=true，列表回到进行中；核对 schedule-pause 总计 2 次（取消未产生请求）。证据（截图、dump、mock 日志关键行、步骤与结论）写入 change 的 evidence/device/ 与仓外 /home/wx766/Code/dsh-anywhere-diag/evidence-logs/2026-12-18-android-schedule-pause-confirm/；仅使用合成 mock 数据，不含真实凭据。④收尾：装回 1.20.0 release（`gh release download v1.20.0 -p DSH-Anywhere-1.20.0.apk -D /tmp/pause-release` 或等价下载，`adb -s 427076ea install -r -d <apk>`），核对 versionName=1.20.0、versionCode=12000、firstInstallTime=2026-12-03 16:45:04 未变、pkgFlags 无 DEBUGGABLE；`adb -s 427076ea reverse --remove tcp:13089`、结束 /tmp/pause-mock 的 node 进程（pgrep -f /tmp/pause-mock/mock-dsh-server.mjs，勿杀别的）、`svc power stayon false`、界面恢复为像素办公室（测前状态）。若中途未按预期弹出/取消仍发请求/确认后未变已暂停，停手如实记录现场与日志回报，不伪造。贴每步关键输出/退出码与最终设备版本状态。'
+      status: pending
+      command: node scripts/build-android-tstunnel.mts && (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
+    regression-evidence:
+      text: 完整回归逐字执行并留证：在 worktree 前台形态跑 strict-spec-cli evidence-run android-schedule-pause-confirm（作为后台任务运行，不要加 --background，不要包外层 xvfb-run；config.yaml 回归命令已含 xvfb-run -a npm run test:e2e）；必须退出 0，原样 JSON passed:true、exitStatus:0、treeChangedDuringRun:false，并贴 vitest 的 Test Files/Tests 与 % Lines 行、e2e passed 数、Android core BUILD SUCCESSFUL 行、diagfix/diagserve ok 行、6 项像素校验结果与指纹。提交顺序：先提交实现/测试/真机证据/tasks 与 spec 归档前状态（tasks 状态最后标），再跑 evidence-run 保证 treeChangedDuringRun:false。
+      status: pending
+      command: strict-spec-cli evidence-run android-schedule-pause-confirm
+    strict-verify:
+      text: strict-spec-cli verify android-schedule-pause-confirm，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON 与退出码。
+      status: pending
+      command: (set -o pipefail; strict-spec-cli verify android-schedule-pause-confirm | grep -q '"valid":true')

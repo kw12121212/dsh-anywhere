@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-schedule-pause-confirm
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 安卓定时任务页为「暂停」增加二次确认：进行中任务点按「暂停」先弹出 ConfirmDialog 确认框（标题含任务名、正文说明暂停后不再自动运行且可随时恢复、按钮为「暂停」/「取消」），取消不发送 schedule-pause 且任务保持进行中，确认后才发送 schedule-pause（active=false）并在成功后显示已暂停；已暂停任务的「恢复」保持直接发送、不弹确认。同步更新主规范 android-dsbot 的 scheduled-tasks（暂停须二次确认、恢复直发）与场景，并新增结构测试锁定暂停确认路径、真机点按验证与完整回归。
+  why:
+    - 老板 2026-12-18 21:18 在维护群提出的需求：「手机版apk 缺少一个功能，当点击暂停的时候要跳出确认，以防误点」。现状 SchedulePages.kt:195 的暂停/恢复共用一个 TextButton，点下即直接 act(..., "schedule-pause", ...) 发请求，没有确认，容易误触；同文件删除已有 deleting + ConfirmDialog 二次确认（210 行），暂停应沿用同一确认组件与交互。本次新增用户可观察交互并需同步主规范 scheduled-tasks，按 L2/full lane 走完整两道关；方案预审因副脑周额度剩余 0.4%（≤15% 红线）按额度兜底交铁匠。
+scope:
+  in:
+    - SchedulePages.kt：新增 pausing 状态（Schedules.Task?），与 deleting 独立；仅当 t.status == "active"（显示「暂停」）时点按打开 ConfirmDialog；确认后 act 发 schedule-pause（Schedules.Requests.pause(t, false)）；取消清空状态且不发请求；t.status == "paused"（显示「恢复」）保持原路径直接发送、不弹确认；请求中 busy 禁用保留；刷新/轮询/错误处理不变。
+    - 新增结构回归测试 scripts/android-schedule-pause-confirm.test.mts 锁定暂停走确认框、确认后才发 schedule-pause、取消不发、恢复直发不弹确认及中英文案，先写红基线再实现。
+    - 主规范同步：delta-spec 修改 android-dsbot 的 scheduled-tasks 需求（暂停须二次确认、恢复直发）并更新 pause-resume-delete 场景、新增 pause-cancel 场景；其余要求与场景不变。
+    - 验证：红基线→实现后绿、变异（去掉确认/取消发请求/恢复弹确认等）打红并复原；Android debug 构建；Redmi 427076ea 真机点按验证（取消不发请求、确认后 mock 收到 schedule-pause 且列表变已暂停、恢复直发）；测完装回 1.20.0 release 数据保留；完整回归 evidence-run 与 verify。
+  out:
+    - 不改删除确认、新建任务、展开/收起、每分钟刷新、错误显示、canPause 判定与 schedule-pause 请求体/端点语义；不给「恢复」加确认。
+    - 不改 Android core、Electron 桌面端、像素办公室、其它原生页面、mock 脚本、CI/回归命令。
+    - 不修改 scheduled-tasks 之外的主规范条款或技术标准文本；不引入新的对话框组件、样式或其它重构。
+unchanged_behavior:
+  - 删除仍走既有 deleting + ConfirmDialog（标题/正文/确认按钮不变）；新建、点按展开、每分钟刷新、暂停/恢复按钮可见性（canPause、到点一次性任务不可暂停）、busy 禁用、写失败显示原因并重载等行为不变。
+  - 恢复（已暂停任务点「恢复」）仍直接发送 schedule-pause active=true、不弹确认，成功后与其他端一致。
+  - Schedules.canPause、Schedules.Requests.pause、mock-dsh-schedules、Android core、Electron、像素办公室、完整回归命令与其它规范文本不变。
+  - 共享 ConfirmDialog 组件及其它调用点行为不变；新增文案均经 tr() 中英双语，不引入未翻译字符串。
