@@ -11,10 +11,10 @@ export const EXEMPT_TEST_HELPERS: readonly string[] = [
 ]
 
 /**
- * 待接线名单：尚未轮到的 14 个孤儿模块。
+ * 待接线名单：尚未轮到的 1 个孤儿模块。
  * 后续每条 change 归档时必须删掉自己接通的文件；已可达仍在名单内必报红。
  */
-export const PENDING_WIRING: readonly string[] = []
+export const PENDING_WIRING: readonly string[] = ['src/renderer/pixel/farm-crops.ts']
 
 function toPosix(p: string): string {
   return p.replace(/\\/g, '/')

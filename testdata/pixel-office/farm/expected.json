@@ -1,0 +1,596 @@
+{
+  "results": [
+    {
+      "garden": [],
+      "id": "room-statuses-and-durations",
+      "plots": [
+        {
+          "crops": [
+            {
+              "form": "withered",
+              "id": "withering",
+              "labelKey": "farmCropWithered",
+              "marker": null,
+              "species": "pumpkin",
+              "status": "cancelled",
+              "updatedAt": 1759913600001
+            },
+            {
+              "form": "large",
+              "id": "days-old",
+              "labelKey": "farmCropLarge",
+              "marker": null,
+              "species": "tomato",
+              "status": "active",
+              "updatedAt": 1759740800000
+            },
+            {
+              "form": "mature",
+              "id": "done-task",
+              "labelKey": "farmCropMature",
+              "marker": null,
+              "species": "carrot",
+              "status": "done",
+              "updatedAt": 1759996400000
+            },
+            {
+              "form": "large",
+              "id": "no-status",
+              "labelKey": "farmCropLarge",
+              "marker": null,
+              "species": "corn",
+              "status": "active",
+              "updatedAt": 1759974800000
+            },
+            {
+              "form": "large",
+              "id": "at-6h",
+              "labelKey": "farmCropLarge",
+              "marker": null,
+              "species": "radish",
+              "status": "active",
+              "updatedAt": 1759978400000
+            },
+            {
+              "form": "sprout",
+              "id": "under-6h",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "pumpkin",
+              "status": "active",
+              "updatedAt": 1759978400001
+            },
+            {
+              "form": "yellowing",
+              "id": "blocked-task",
+              "labelKey": "farmCropYellowing",
+              "marker": "water",
+              "species": "radish",
+              "status": "blocked",
+              "updatedAt": 1759985600000
+            },
+            {
+              "form": "sprout",
+              "id": "created-only",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "wheat",
+              "status": "active",
+              "updatedAt": 1759996400000
+            },
+            {
+              "form": "heading",
+              "id": "review",
+              "labelKey": "farmCropHeading",
+              "marker": "question",
+              "species": "carrot",
+              "status": "review",
+              "updatedAt": 1759992800000
+            },
+            {
+              "form": "sprout",
+              "id": "at-1h",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "wheat",
+              "status": "active",
+              "updatedAt": 1759996400000
+            },
+            {
+              "form": "seedling",
+              "id": "under-1h",
+              "labelKey": "farmCropSeedling",
+              "marker": null,
+              "species": "corn",
+              "status": "active",
+              "updatedAt": 1759996400001
+            },
+            {
+              "form": "seedling",
+              "id": "unknown",
+              "labelKey": "farmCropSeedling",
+              "marker": null,
+              "species": "carrot",
+              "status": "active",
+              "updatedAt": 1759996400001
+            },
+            {
+              "form": "seedling",
+              "id": "both",
+              "labelKey": "farmCropSeedling",
+              "marker": null,
+              "species": "pumpkin",
+              "status": "active",
+              "updatedAt": 1760000000000
+            },
+            {
+              "form": "mature",
+              "id": "key-only",
+              "labelKey": "farmCropMature",
+              "marker": null,
+              "species": "carrot",
+              "status": "done",
+              "updatedAt": 1760000000000
+            },
+            {
+              "form": "heading",
+              "id": "real-id",
+              "labelKey": "farmCropHeading",
+              "marker": "question",
+              "species": "radish",
+              "status": "review",
+              "updatedAt": 1760000000000
+            }
+          ],
+          "roomId": "room-field",
+          "tree": {
+            "complete": false,
+            "form": "fruiting",
+            "labelKey": "farmTreeFruiting"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "room-empty",
+          "tree": null
+        },
+        {
+          "crops": [],
+          "roomId": "room-no-tasks",
+          "tree": null
+        }
+      ]
+    },
+    {
+      "garden": [],
+      "id": "species-and-ordering",
+      "plots": [
+        {
+          "crops": [
+            {
+              "form": "sprout",
+              "id": "a-10",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "tomato",
+              "status": "active",
+              "updatedAt": 1759996400000
+            },
+            {
+              "form": "sprout",
+              "id": "a-2",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "corn",
+              "status": "active",
+              "updatedAt": 1759996400000
+            },
+            {
+              "form": "sprout",
+              "id": "aB",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "pumpkin",
+              "status": "active",
+              "updatedAt": 1759996400000
+            },
+            {
+              "form": "sprout",
+              "id": "ab",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "wheat",
+              "status": "active",
+              "updatedAt": 1759996400000
+            }
+          ],
+          "roomId": "room-beta",
+          "tree": null
+        },
+        {
+          "crops": [
+            {
+              "form": "large",
+              "id": "task-6",
+              "labelKey": "farmCropLarge",
+              "marker": null,
+              "species": "corn",
+              "status": "active",
+              "updatedAt": 1759964000000
+            },
+            {
+              "form": "sprout",
+              "id": "task-2",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "carrot",
+              "status": "active",
+              "updatedAt": 1759992800000
+            },
+            {
+              "form": "sprout",
+              "id": "task-0",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "radish",
+              "status": "active",
+              "updatedAt": 1759996400000
+            },
+            {
+              "form": "sprout",
+              "id": "task-3",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "tomato",
+              "status": "active",
+              "updatedAt": 1759996400000
+            },
+            {
+              "form": "seedling",
+              "id": "task-7",
+              "labelKey": "farmCropSeedling",
+              "marker": null,
+              "species": "pumpkin",
+              "status": "active",
+              "updatedAt": 1759996400001
+            },
+            {
+              "form": "mature",
+              "id": "task-1",
+              "labelKey": "farmCropMature",
+              "marker": null,
+              "species": "wheat",
+              "status": "done",
+              "updatedAt": 1760000000000
+            }
+          ],
+          "roomId": "room-alpha",
+          "tree": null
+        }
+      ]
+    },
+    {
+      "garden": [
+        {
+          "form": "large",
+          "id": "p-queued",
+          "labelKey": "farmCropLarge",
+          "marker": null,
+          "species": "corn",
+          "status": "active",
+          "updatedAt": 1759964000000
+        },
+        {
+          "form": "large",
+          "id": "p-waiting-approval",
+          "labelKey": "farmCropLarge",
+          "marker": null,
+          "species": "corn",
+          "status": "active",
+          "updatedAt": 1759971200000
+        },
+        {
+          "form": "withered",
+          "id": "p-failed",
+          "labelKey": "farmCropWithered",
+          "marker": null,
+          "species": "carrot",
+          "status": "cancelled",
+          "updatedAt": 1759996400000
+        },
+        {
+          "form": "sprout",
+          "id": "p-waiting-work",
+          "labelKey": "farmCropSprout",
+          "marker": null,
+          "species": "corn",
+          "status": "active",
+          "updatedAt": 1759989200000
+        },
+        {
+          "form": "mature",
+          "id": "p-completed",
+          "labelKey": "farmCropMature",
+          "marker": null,
+          "species": "radish",
+          "status": "done",
+          "updatedAt": 1759996400000
+        },
+        {
+          "form": "mature",
+          "id": "p-second-bot",
+          "labelKey": "farmCropMature",
+          "marker": null,
+          "species": "wheat",
+          "status": "done",
+          "updatedAt": 1759996400000
+        },
+        {
+          "form": "seedling",
+          "id": "p-running",
+          "labelKey": "farmCropSeedling",
+          "marker": null,
+          "species": "carrot",
+          "status": "active",
+          "updatedAt": 1759996400001
+        },
+        {
+          "form": "seedling",
+          "id": "p-blank-room",
+          "labelKey": "farmCropSeedling",
+          "marker": null,
+          "species": "wheat",
+          "status": "active",
+          "updatedAt": 1760000000000
+        },
+        {
+          "form": "mature",
+          "id": "p-done",
+          "labelKey": "farmCropMature",
+          "marker": null,
+          "species": "wheat",
+          "status": "done",
+          "updatedAt": 1760000000000
+        },
+        {
+          "form": "seedling",
+          "id": "p-just-queued",
+          "labelKey": "farmCropSeedling",
+          "marker": null,
+          "species": "wheat",
+          "status": "active",
+          "updatedAt": 1760000000000
+        },
+        {
+          "form": "seedling",
+          "id": "p-null-room",
+          "labelKey": "farmCropSeedling",
+          "marker": null,
+          "species": "corn",
+          "status": "active",
+          "updatedAt": 1760000000000
+        },
+        {
+          "form": "withered",
+          "id": "p-stopped",
+          "labelKey": "farmCropWithered",
+          "marker": null,
+          "species": "carrot",
+          "status": "cancelled",
+          "updatedAt": 1759913600001
+        }
+      ],
+      "id": "private-garden",
+      "plots": [
+        {
+          "crops": [
+            {
+              "form": "sprout",
+              "id": "group-running",
+              "labelKey": "farmCropSprout",
+              "marker": null,
+              "species": "tomato",
+              "status": "active",
+              "updatedAt": 1759992800000
+            }
+          ],
+          "roomId": "room-main",
+          "tree": {
+            "complete": false,
+            "form": "blossom",
+            "labelKey": "farmTreeBlossom"
+          }
+        }
+      ]
+    },
+    {
+      "garden": [],
+      "id": "goal-trees",
+      "plots": [
+        {
+          "crops": [],
+          "roomId": "goal-by-done-count",
+          "tree": {
+            "complete": false,
+            "form": "leafy",
+            "labelKey": "farmTreeLeafy"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-by-id",
+          "tree": {
+            "complete": false,
+            "form": "blossom",
+            "labelKey": "farmTreeBlossom"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-by-title",
+          "tree": {
+            "complete": false,
+            "form": "fruiting",
+            "labelKey": "farmTreeFruiting"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-all-passed",
+          "tree": {
+            "complete": true,
+            "form": "fruiting",
+            "labelKey": "farmTreeFruiting"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-drafting",
+          "tree": {
+            "complete": false,
+            "form": "sapling",
+            "labelKey": "farmTreeSapling"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-first-active",
+          "tree": {
+            "complete": false,
+            "form": "blossom",
+            "labelKey": "farmTreeBlossom"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-paused",
+          "tree": {
+            "complete": false,
+            "form": "leafy",
+            "labelKey": "farmTreeLeafy"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-ratio-0",
+          "tree": {
+            "complete": false,
+            "form": "sapling",
+            "labelKey": "farmTreeSapling"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-ratio-leafy",
+          "tree": {
+            "complete": false,
+            "form": "leafy",
+            "labelKey": "farmTreeLeafy"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-ratio-sapling",
+          "tree": {
+            "complete": false,
+            "form": "sapling",
+            "labelKey": "farmTreeSapling"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-single-active",
+          "tree": {
+            "complete": false,
+            "form": "fruiting",
+            "labelKey": "farmTreeFruiting"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-stopped",
+          "tree": {
+            "complete": false,
+            "form": "blossom",
+            "labelKey": "farmTreeBlossom"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-status-complete",
+          "tree": {
+            "complete": true,
+            "form": "fruiting",
+            "labelKey": "farmTreeFruiting"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "goal-untitled",
+          "tree": null
+        },
+        {
+          "crops": [],
+          "roomId": "goal-without-title",
+          "tree": null
+        }
+      ]
+    },
+    {
+      "garden": [
+        {
+          "form": "mature",
+          "id": "p-ok",
+          "labelKey": "farmCropMature",
+          "marker": null,
+          "species": "pumpkin",
+          "status": "done",
+          "updatedAt": 1760000000000
+        }
+      ],
+      "id": "missing-and-malformed",
+      "plots": [
+        {
+          "crops": [],
+          "roomId": "room-bad-goal",
+          "tree": null
+        },
+        {
+          "crops": [
+            {
+              "form": "seedling",
+              "id": "t",
+              "labelKey": "farmCropSeedling",
+              "marker": null,
+              "species": "corn",
+              "status": "active",
+              "updatedAt": 1760000000000
+            }
+          ],
+          "roomId": "room-bad-times",
+          "tree": null
+        },
+        {
+          "crops": [],
+          "roomId": "room-goal-empty",
+          "tree": {
+            "complete": false,
+            "form": "sapling",
+            "labelKey": "farmTreeSapling"
+          }
+        },
+        {
+          "crops": [],
+          "roomId": "room-list",
+          "tree": null
+        },
+        {
+          "crops": [],
+          "roomId": "room-ok",
+          "tree": null
+        }
+      ]
+    }
+  ],
+  "schema": "pixel-office-farm-expected/v1"
+}

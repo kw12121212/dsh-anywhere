@@ -5,6 +5,7 @@
 //   fixtures-manifest.json    夹具来源清单：类别、来源、依据、版本形态、已知缺口、所覆盖的规则 id
 //   fixtures/<规则>/          规则夹具（合成变体，真实信封形态的 state / live / previous-scene）
 //   expected/                 少量可手算的期望快照
+//   farm/                     农场作物模型的跨端对齐夹具：cases.json 输入、expected.json 期望（checkFarmFixtures）
 //
 // 约定：只断言规格与夹具的结构与一致性，不实现房间装箱、走廊生成、A 星寻路与错位推进——
 // Windows 实现才是场景逻辑的参考实现，校验脚本不得成为第四份实现。
@@ -807,6 +808,226 @@ function checkPreviousScene(repoRoot: string, relative: string, shapeFields: str
   checkIntegerNumbers(value, label, violations)
 }
 
+// ─── 农场作物夹具（pixel-office-farm-crops）────────────────────────────────────
+// 只校验结构、枚举、双向对应、必备用例、覆盖与输出白名单，不重算任务到作物的映射：
+// 参考实现在 src/renderer/pixel/farm-crops.ts，映射是否正确由 farm-crops.test.ts 逐例对比期望、
+// Android core 断言同一份期望来锁。键序与敏感键由 validate 末尾对整个目录的扫描负责。
+
+export const FARM_DIR = join(PIXEL_OFFICE_DIR, 'farm')
+export const FARM_CASES_FILE = join(FARM_DIR, 'cases.json')
+export const FARM_EXPECTED_FILE = join(FARM_DIR, 'expected.json')
+export const FARM_CASES_SCHEMA = 'pixel-office-farm-cases/v1'
+export const FARM_EXPECTED_SCHEMA = 'pixel-office-farm-expected/v1'
+/** 夹具必须包含的用例：群任务五态与时长、种类与排序、私聊菜园、果树、缺字段与畸形。 */
+export const FARM_REQUIRED_CASE_IDS = ['room-statuses-and-durations', 'species-and-ordering', 'private-garden', 'goal-trees', 'missing-and-malformed'] as const
+export const FARM_CROP_SPECIES = ['wheat', 'carrot', 'tomato', 'corn', 'pumpkin', 'radish'] as const
+export const FARM_CROP_STATUSES = ['active', 'review', 'blocked', 'done', 'cancelled'] as const
+export const FARM_CROP_MARKERS = ['question', 'water'] as const
+/** 作物形态到可读名称键的固定映射（文案由 pixel-town-farm-map 补进 I18n）。 */
+export const FARM_CROP_LABEL_KEYS: Readonly<Record<string, string>> = {
+  heading: 'farmCropHeading',
+  large: 'farmCropLarge',
+  mature: 'farmCropMature',
+  seedling: 'farmCropSeedling',
+  sprout: 'farmCropSprout',
+  withered: 'farmCropWithered',
+  yellowing: 'farmCropYellowing'
+}
+/** 果树形态到可读名称键的固定映射。 */
+export const FARM_TREE_LABEL_KEYS: Readonly<Record<string, string>> = {
+  blossom: 'farmTreeBlossom',
+  fruiting: 'farmTreeFruiting',
+  leafy: 'farmTreeLeafy',
+  sapling: 'farmTreeSapling'
+}
+/** 输出白名单：多一个键（如任务标题）或少一个键都算违例。 */
+const FARM_CASE_KEYS = ['bots', 'id', 'now', 'rooms'] as const
+const FARM_RESULT_KEYS = ['garden', 'id', 'plots'] as const
+const FARM_PLOT_KEYS = ['crops', 'roomId', 'tree'] as const
+const FARM_CROP_KEYS = ['form', 'id', 'labelKey', 'marker', 'species', 'status', 'updatedAt'] as const
+const FARM_TREE_KEYS = ['complete', 'form', 'labelKey'] as const
+
+function isNonEmptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0
+}
+
+function isOneOf(value: unknown, allowed: Readonly<Record<string, string>> | readonly string[]): value is string {
+  const list = Array.isArray(allowed) ? allowed : Object.keys(allowed)
+  return typeof value === 'string' && (list as readonly string[]).includes(value)
+}
+
+/** 键集合必须恰好等于白名单：多出与缺少都点名。 */
+function exactKeys(value: Record<string, unknown>, allowed: readonly string[], where: string, violations: string[]): void {
+  const unknown = Object.keys(value).filter((key) => !allowed.includes(key))
+  if (unknown.length > 0) violations.push(`${where} 含白名单之外的键 ${unknown.join('、')}`)
+  const missing = allowed.filter((key) => !(key in value))
+  if (missing.length > 0) violations.push(`${where} 缺少键 ${missing.join('、')}`)
+}
+
+function checkFixedLabel(value: Record<string, unknown>, table: Readonly<Record<string, string>>, where: string, violations: string[]): string | null {
+  const form = value['form']
+  if (!isOneOf(form, table)) {
+    violations.push(`${where} 的 form 必须是 ${Object.keys(table).join('、')} 之一，实际为 ${JSON.stringify(form ?? null)}`)
+    return null
+  }
+  if (value['labelKey'] !== table[form]) {
+    violations.push(`${where} 的 labelKey 必须是 ${table[form]}（与 form ${form} 固定对应），实际为 ${JSON.stringify(value['labelKey'] ?? null)}`)
+  }
+  return form
+}
+
+function checkFarmCrop(value: unknown, where: string, violations: string[], coverage: FarmCoverage): void {
+  if (!isPlainObject(value)) {
+    violations.push(`${where} 不是对象`)
+    return
+  }
+  exactKeys(value, FARM_CROP_KEYS, where, violations)
+  if (!isNonEmptyString(value['id'])) violations.push(`${where} 的 id 必须是非空字符串`)
+  if (isOneOf(value['species'], FARM_CROP_SPECIES)) coverage.species.add(value['species'])
+  else violations.push(`${where} 的 species 必须是 ${FARM_CROP_SPECIES.join('、')} 之一，实际为 ${JSON.stringify(value['species'] ?? null)}`)
+  if (isOneOf(value['status'], FARM_CROP_STATUSES)) coverage.statuses.add(value['status'])
+  else violations.push(`${where} 的 status 必须是 ${FARM_CROP_STATUSES.join('、')} 之一，实际为 ${JSON.stringify(value['status'] ?? null)}`)
+  const form = checkFixedLabel(value, FARM_CROP_LABEL_KEYS, where, violations)
+  if (form !== null) coverage.forms.add(form)
+  const marker = value['marker']
+  if (marker === null) coverage.unmarked = true
+  else if (isOneOf(marker, FARM_CROP_MARKERS)) coverage.markers.add(marker)
+  else violations.push(`${where} 的 marker 必须是 question、water 或 null，实际为 ${JSON.stringify(marker ?? null)}`)
+  if (!Number.isInteger(value['updatedAt'])) violations.push(`${where} 的 updatedAt 必须是整数，实际为 ${JSON.stringify(value['updatedAt'] ?? null)}`)
+}
+
+function checkFarmTree(value: unknown, where: string, violations: string[], coverage: FarmCoverage): void {
+  if (value === null) return
+  if (!isPlainObject(value)) {
+    violations.push(`${where} 必须是对象或 null`)
+    return
+  }
+  exactKeys(value, FARM_TREE_KEYS, where, violations)
+  const form = checkFixedLabel(value, FARM_TREE_LABEL_KEYS, where, violations)
+  if (form !== null) coverage.treeForms.add(form)
+  if (typeof value['complete'] === 'boolean') coverage.complete.add(value['complete'])
+  else violations.push(`${where} 的 complete 必须是布尔值，实际为 ${JSON.stringify(value['complete'] ?? null)}`)
+}
+
+function checkFarmPlot(value: unknown, where: string, violations: string[], coverage: FarmCoverage): void {
+  if (!isPlainObject(value)) {
+    violations.push(`${where} 不是对象`)
+    return
+  }
+  exactKeys(value, FARM_PLOT_KEYS, where, violations)
+  if (!isNonEmptyString(value['roomId'])) violations.push(`${where} 的 roomId 必须是非空字符串`)
+  checkFarmTree(value['tree'], `${where} 的 tree`, violations, coverage)
+  const crops = value['crops']
+  if (!Array.isArray(crops)) violations.push(`${where} 的 crops 必须是数组`)
+  else crops.forEach((crop, index) => checkFarmCrop(crop, `${where} 的 crops[${index}]`, violations, coverage))
+}
+
+interface FarmCoverage {
+  readonly forms: Set<string>
+  readonly treeForms: Set<string>
+  readonly species: Set<string>
+  readonly statuses: Set<string>
+  readonly markers: Set<string>
+  readonly complete: Set<boolean>
+  unmarked: boolean
+}
+
+function checkFarmCaseList(value: unknown, label: string, violations: string[]): string[] | null {
+  if (!isPlainObject(value)) {
+    violations.push(`${label} 顶层不是对象`)
+    return null
+  }
+  if (value['schema'] !== FARM_CASES_SCHEMA) violations.push(`${label} 的 schema 必须是 ${FARM_CASES_SCHEMA}，实际为 ${JSON.stringify(value['schema'] ?? null)}`)
+  const cases = value['cases']
+  if (!Array.isArray(cases)) {
+    violations.push(`${label} 的 cases 必须是数组`)
+    return null
+  }
+  const ids: string[] = []
+  cases.forEach((item, index) => {
+    const where = `${label} 的 cases[${index}]`
+    if (!isPlainObject(item)) {
+      violations.push(`${where} 不是对象`)
+      return
+    }
+    exactKeys(item, FARM_CASE_KEYS, where, violations)
+    const id = item['id']
+    if (!isNonEmptyString(id) || !KEBAB_CASE.test(id)) violations.push(`${where} 的 id 必须是 kebab-case 字符串，实际为 ${JSON.stringify(id ?? null)}`)
+    else if (ids.includes(id)) violations.push(`${label} 用例 id 重复：${id}`)
+    else ids.push(id)
+    if (!Number.isInteger(item['now'])) violations.push(`${where} 的 now 必须是整数，实际为 ${JSON.stringify(item['now'] ?? null)}`)
+  })
+  return ids
+}
+
+function checkFarmExpected(value: unknown, label: string, violations: string[]): { ids: string[]; coverage: FarmCoverage } | null {
+  const coverage: FarmCoverage = { complete: new Set(), forms: new Set(), markers: new Set(), species: new Set(), statuses: new Set(), treeForms: new Set(), unmarked: false }
+  if (!isPlainObject(value)) {
+    violations.push(`${label} 顶层不是对象`)
+    return null
+  }
+  if (value['schema'] !== FARM_EXPECTED_SCHEMA) violations.push(`${label} 的 schema 必须是 ${FARM_EXPECTED_SCHEMA}，实际为 ${JSON.stringify(value['schema'] ?? null)}`)
+  const results = value['results']
+  if (!Array.isArray(results)) {
+    violations.push(`${label} 的 results 必须是数组`)
+    return null
+  }
+  const ids: string[] = []
+  results.forEach((item, index) => {
+    const where = `${label} 的 results[${index}]`
+    if (!isPlainObject(item)) {
+      violations.push(`${where} 不是对象`)
+      return
+    }
+    exactKeys(item, FARM_RESULT_KEYS, where, violations)
+    const id = item['id']
+    if (!isNonEmptyString(id) || !KEBAB_CASE.test(id)) violations.push(`${where} 的 id 必须是 kebab-case 字符串，实际为 ${JSON.stringify(id ?? null)}`)
+    else if (ids.includes(id)) violations.push(`${label} 期望 id 重复：${id}`)
+    else ids.push(id)
+    const garden = item['garden']
+    if (!Array.isArray(garden)) violations.push(`${where} 的 garden 必须是数组`)
+    else garden.forEach((crop, cropIndex) => checkFarmCrop(crop, `${where} 的 garden[${cropIndex}]`, violations, coverage))
+    const plots = item['plots']
+    if (!Array.isArray(plots)) violations.push(`${where} 的 plots 必须是数组`)
+    else plots.forEach((plot, plotIndex) => checkFarmPlot(plot, `${where} 的 plots[${plotIndex}]`, violations, coverage))
+  })
+  return { coverage, ids }
+}
+
+/** 农场作物夹具的结构性校验：两文件存在且合法、schema、id 唯一 kebab、双向一一对应且顺序一致、必备用例、输出白名单、枚举与覆盖。 */
+export function checkFarmFixtures(repoRoot: string, violations: string[]): void {
+  const casesLabel = toPosix(FARM_CASES_FILE)
+  const expectedLabel = toPosix(FARM_EXPECTED_FILE)
+  const casesFile = readJsonFile(repoRoot, FARM_CASES_FILE, false)
+  violations.push(...casesFile.violations)
+  const expectedFile = readJsonFile(repoRoot, FARM_EXPECTED_FILE, false)
+  violations.push(...expectedFile.violations)
+  if (casesFile.value === undefined || expectedFile.value === undefined) return
+  const caseIds = checkFarmCaseList(casesFile.value, casesLabel, violations)
+  const expected = checkFarmExpected(expectedFile.value, expectedLabel, violations)
+  if (caseIds === null || expected === null) return
+  for (const id of caseIds) if (!expected.ids.includes(id)) violations.push(`${expectedLabel} 缺少用例 ${id} 的期望`)
+  for (const id of expected.ids) if (!caseIds.includes(id)) violations.push(`${expectedLabel} 有用例 ${id} 的期望，但 ${casesLabel} 里没有这个用例`)
+  if (caseIds.length === expected.ids.length && caseIds.every((id) => expected.ids.includes(id))) {
+    for (let index = 0; index < caseIds.length; index++) {
+      if (caseIds[index] !== expected.ids[index]) violations.push(`${expectedLabel} 第 ${index + 1} 项是 ${expected.ids[index]}，与 ${casesLabel} 同位置的 ${caseIds[index]} 不对应（期望与用例顺序必须一致）`)
+    }
+  }
+  for (const id of FARM_REQUIRED_CASE_IDS) if (!caseIds.includes(id)) violations.push(`${casesLabel} 缺少必备用例 ${id}`)
+  const missingForms = Object.keys(FARM_CROP_LABEL_KEYS).filter((form) => !expected.coverage.forms.has(form))
+  if (missingForms.length > 0) violations.push(`${expectedLabel} 没有覆盖作物形态 ${missingForms.join('、')}`)
+  const missingTreeForms = Object.keys(FARM_TREE_LABEL_KEYS).filter((form) => !expected.coverage.treeForms.has(form))
+  if (missingTreeForms.length > 0) violations.push(`${expectedLabel} 没有覆盖果树形态 ${missingTreeForms.join('、')}`)
+  const missingSpecies = FARM_CROP_SPECIES.filter((species) => !expected.coverage.species.has(species))
+  if (missingSpecies.length > 0) violations.push(`${expectedLabel} 没有覆盖作物种类 ${missingSpecies.join('、')}`)
+  const missingStatuses = FARM_CROP_STATUSES.filter((status) => !expected.coverage.statuses.has(status))
+  if (missingStatuses.length > 0) violations.push(`${expectedLabel} 没有覆盖任务状态 ${missingStatuses.join('、')}`)
+  const missingMarkers = FARM_CROP_MARKERS.filter((marker) => !expected.coverage.markers.has(marker))
+  if (missingMarkers.length > 0) violations.push(`${expectedLabel} 没有覆盖作物标记 ${missingMarkers.join('、')}`)
+  if (!expected.coverage.unmarked) violations.push(`${expectedLabel} 没有无标记（marker 为 null）的作物`)
+  if (expected.coverage.complete.size !== 2) violations.push(`${expectedLabel} 的 complete 必须同时出现 true 与 false`)
+}
+
 export function validate(repoRoot: string): string[] {
   const violations: string[] = []
 
@@ -822,6 +1043,7 @@ export function validate(repoRoot: string): string[] {
   violations.push(...manifestViolations)
   violations.push(...checkFixtureCoverage(entries, repoRoot))
   violations.push(...checkExpected(repoRoot, ruleIds))
+  checkFarmFixtures(repoRoot, violations)
 
   const shapeFields = rules.get('states-scene-bot-shape')?.params.fields
   for (const entry of entries) {

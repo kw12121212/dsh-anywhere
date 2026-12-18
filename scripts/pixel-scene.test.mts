@@ -6,6 +6,9 @@ import { afterEach, describe, expect, it } from 'vitest'
 import {
   BITMAP_FILE,
   EXPECTED_DIR,
+  FARM_CASES_FILE,
+  FARM_EXPECTED_FILE,
+  FARM_REQUIRED_CASE_IDS,
   FIXTURES_DIR,
   FRAMES_FILE,
   MANIFEST_FILE,
@@ -697,5 +700,136 @@ describe('违规列表', () => {
     const violations = validate(root)
     expect(violations.length).toBe(VIOLATION_DISPLAY_LIMIT + 1)
     expect(violations[violations.length - 1]).toContain('另有')
+  })
+})
+
+describe('农场作物夹具（checkFarmFixtures：只做结构校验，不重算映射）', () => {
+  const farmViolations = (root: string): string[] => validate(root).filter((item) => item.includes('/farm/'))
+  const farmResult = (value: any, id: string): any => {
+    const found = value.results.find((result: any) => result.id === id)
+    if (found === undefined) throw new Error(`期望里没有用例 ${id}`)
+    return found
+  }
+
+  it('必备用例 id 固定为五个', () => {
+    expect([...FARM_REQUIRED_CASE_IDS]).toStrictEqual(['room-statuses-and-durations', 'species-and-ordering', 'private-garden', 'goal-trees', 'missing-and-malformed'])
+  })
+
+  it('缺 cases.json 或 expected.json 时报违例并点名文件', () => {
+    const noCases = fixtureRepo((dir) => rmSync(join(dir, FARM_CASES_FILE)))
+    expect(farmViolations(noCases).some((item) => item.includes('缺少文件') && item.endsWith('/farm/cases.json'))).toBe(true)
+    const noExpected = fixtureRepo((dir) => rmSync(join(dir, FARM_EXPECTED_FILE)))
+    expect(farmViolations(noExpected).some((item) => item.includes('缺少文件') && item.endsWith('/farm/expected.json'))).toBe(true)
+  })
+
+  it('不是合法 JSON 或 schema 不符时报违例', () => {
+    const broken = fixtureRepo((dir) => writeFileSync(join(dir, FARM_CASES_FILE), '{"cases": [\n'))
+    expect(farmViolations(broken).some((item) => item.includes('farm/cases.json 不是合法 JSON'))).toBe(true)
+    const wrongSchema = fixtureRepo((dir) => editJson(dir, FARM_CASES_FILE, (value) => value.schema = 'pixel-office-farm-cases/v2'))
+    expect(farmViolations(wrongSchema).some((item) => item.includes('farm/cases.json 的 schema 必须是 pixel-office-farm-cases/v1，实际为 "pixel-office-farm-cases/v2"'))).toBe(true)
+    const wrongExpectedSchema = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => value.schema = 'pixel-office-farm-cases/v1'))
+    expect(farmViolations(wrongExpectedSchema).some((item) => item.includes('farm/expected.json 的 schema 必须是 pixel-office-farm-expected/v1'))).toBe(true)
+  })
+
+  it('用例 id 重复时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, FARM_CASES_FILE, (value) => value.cases[1].id = value.cases[0].id))
+    expect(farmViolations(root).some((item) => item.includes('用例 id 重复：room-statuses-and-durations'))).toBe(true)
+  })
+
+  it('期望缺少对应用例、或多出没有用例的期望时都报违例（双向一一对应）', () => {
+    const missing = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => value.results.splice(3, 1)))
+    expect(farmViolations(missing).some((item) => item.includes('缺少用例 goal-trees 的期望'))).toBe(true)
+    const extra = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => value.results[0].id = 'no-such-case'))
+    expect(farmViolations(extra).some((item) => item.includes('有用例 no-such-case 的期望，但 testdata/pixel-office/farm/cases.json 里没有这个用例'))).toBe(true)
+    expect(farmViolations(extra).some((item) => item.includes('缺少用例 room-statuses-and-durations 的期望'))).toBe(true)
+  })
+
+  it('期望与用例顺序不一致时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => [value.results[0], value.results[1]] = [value.results[1], value.results[0]]))
+    expect(farmViolations(root).some((item) => item.includes('第 1 项是 species-and-ordering') && item.includes('顺序必须一致'))).toBe(true)
+  })
+
+  it('缺少必备用例时报违例', () => {
+    const root = fixtureRepo((dir) => {
+      editJson(dir, FARM_CASES_FILE, (value) => value.cases.splice(3, 1))
+      editJson(dir, FARM_EXPECTED_FILE, (value) => value.results.splice(3, 1))
+    })
+    expect(farmViolations(root).some((item) => item === 'testdata/pixel-office/farm/cases.json 缺少必备用例 goal-trees')).toBe(true)
+  })
+
+  it('species、form 与 marker 不在固定枚举内时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => {
+      const crop = farmResult(value, 'room-statuses-and-durations').plots[0].crops[0]
+      crop.species = 'rice'
+      crop.form = 'huge'
+      crop.marker = 'alert'
+    }))
+    const violations = farmViolations(root)
+    expect(violations.some((item) => item.includes('species 必须是 wheat、carrot、tomato、corn、pumpkin、radish 之一，实际为 "rice"'))).toBe(true)
+    expect(violations.some((item) => item.includes('form 必须是 heading、large、mature、seedling、sprout、withered、yellowing 之一，实际为 "huge"'))).toBe(true)
+    expect(violations.some((item) => item.includes('marker 必须是 question、water 或 null，实际为 "alert"'))).toBe(true)
+  })
+
+  it('labelKey 与 form 不固定对应时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => {
+      const crop = farmResult(value, 'room-statuses-and-durations').plots[0].crops[0]
+      crop.labelKey = 'farmCropMature'
+      farmResult(value, 'goal-trees').plots[0].tree.labelKey = 'farmCropMature'
+    }))
+    const violations = farmViolations(root)
+    expect(violations.some((item) => item.includes('labelKey 必须是 farmCropWithered（与 form withered 固定对应），实际为 "farmCropMature"'))).toBe(true)
+    expect(violations.some((item) => item.includes('labelKey 必须是 farmTreeLeafy（与 form leafy 固定对应），实际为 "farmCropMature"'))).toBe(true)
+  })
+
+  it('输出含白名单之外的键、updatedAt 不是整数、complete 不是布尔时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => {
+      const crop = farmResult(value, 'room-statuses-and-durations').plots[0].crops[0]
+      crop.title = 'task text'
+      crop.updatedAt = 1.5
+      farmResult(value, 'goal-trees').plots[0].tree.complete = 'yes'
+      delete farmResult(value, 'private-garden').garden
+    }))
+    const violations = farmViolations(root)
+    expect(violations.some((item) => item.includes('含白名单之外的键 title'))).toBe(true)
+    expect(violations.some((item) => item.includes('updatedAt 必须是整数，实际为 1.5'))).toBe(true)
+    expect(violations.some((item) => item.includes('complete 必须是布尔值，实际为 "yes"'))).toBe(true)
+    expect(violations.some((item) => item.includes('缺少键 garden'))).toBe(true)
+  })
+
+  it('垄的 roomId 与作物的 id 不是非空字符串时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => {
+      farmResult(value, 'private-garden').plots[0].roomId = ''
+      farmResult(value, 'private-garden').garden[0].id = 7
+    }))
+    const violations = farmViolations(root)
+    expect(violations.some((item) => item.includes('roomId 必须是非空字符串'))).toBe(true)
+    expect(violations.some((item) => item.includes('id 必须是非空字符串'))).toBe(true)
+  })
+
+  it('期望不再覆盖全部作物形态、果树形态、种类、状态与标记时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => {
+      // 把等你验收与受阻的两株都改成成熟：结穗、发黄、问号与水滴从此不再出现
+      for (const plot of farmResult(value, 'room-statuses-and-durations').plots) {
+        for (const crop of plot.crops) {
+          if (crop.status === 'review' || crop.status === 'blocked') Object.assign(crop, { form: 'mature', labelKey: 'farmCropMature', marker: null, status: 'done' })
+        }
+      }
+    }))
+    const violations = farmViolations(root)
+    expect(violations.some((item) => item.includes('没有覆盖作物形态 heading、yellowing'))).toBe(true)
+    expect(violations.some((item) => item.includes('没有覆盖任务状态 review、blocked'))).toBe(true)
+    expect(violations.some((item) => item.includes('没有覆盖作物标记 question、water'))).toBe(true)
+  })
+
+  it('期望里 complete 只有 true 或只有 false 时报违例', () => {
+    const onlyTrue = fixtureRepo((dir) => editJson(dir, FARM_EXPECTED_FILE, (value) => {
+      for (const result of value.results) for (const plot of result.plots) if (plot.tree !== null) plot.tree.complete = true
+    }))
+    expect(farmViolations(onlyTrue).some((item) => item.includes('complete 必须同时出现 true 与 false'))).toBe(true)
+  })
+
+  it('键序不是码点升序时报违例（与其他夹具同一约定）', () => {
+    const root = fixtureRepo((dir) => writeFileSync(join(dir, FARM_CASES_FILE), '{"schema":"pixel-office-farm-cases/v1","cases":[]}\n'))
+    expect(validate(root).some((item) => item.includes('testdata/pixel-office/farm/cases.json (根) 的键序不是码点升序：schema、cases'))).toBe(true)
   })
 })

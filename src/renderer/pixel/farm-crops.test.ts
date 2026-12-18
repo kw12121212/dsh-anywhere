@@ -1,6 +1,6 @@
-// 农场作物模型（pixel-office-farm-crops）参考实现的单元测试：内联断言覆盖全部映射边界。
-// 跨端对齐夹具（testdata/pixel-office/farm/）的逐例对比在夹具入库后追加到本文件。
-import { afterEach, describe, expect, it, vi } from 'vitest'
+// 农场作物模型（pixel-office-farm-crops）参考实现的单元测试：内联断言覆盖全部映射边界；
+// 末尾读取跨端对齐夹具（testdata/pixel-office/farm/）逐例对比期望。
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
   CROP_LABEL_KEYS,
   CROP_SPECIES,
@@ -17,6 +17,7 @@ import {
   type CropStatus,
   type FarmCrop,
   type FarmCrops,
+  type FarmCropsInput,
   type FarmTree,
   type TreeForm
 } from './farm-crops'
@@ -605,5 +606,70 @@ describe('隐私、可读名称键与纯度', () => {
     for (const tree of allTrees(farm)) expect(tree.labelKey).toBe(TREE_LABEL_KEYS[tree.form])
     const statusOf: CropStatus[] = allCrops(farm).map((crop) => crop.status)
     for (const status of ['active', 'review', 'blocked', 'done', 'cancelled']) expect(statusOf).toContain(status)
+  })
+})
+
+describe('跨端对齐夹具（testdata/pixel-office/farm：Android core 后续断言同一份期望）', () => {
+  const root = new URL('../../../', import.meta.url)
+  const readText = async (name: string): Promise<string> => {
+    const fs = (await import('node:fs' as string)) as { readFileSync(path: URL): Uint8Array }
+    return new TextDecoder().decode(fs.readFileSync(new URL(`testdata/pixel-office/farm/${name}`, root)))
+  }
+  const FARM_CASE_IDS = ['room-statuses-and-durations', 'species-and-ordering', 'private-garden', 'goal-trees', 'missing-and-malformed']
+  let casesText = ''
+  let expectedText = ''
+  const caseOf = (id: string): Record<string, unknown> => {
+    const found = (JSON.parse(casesText) as { cases: Array<Record<string, unknown> & { id: string }> }).cases.find((item) => item.id === id)
+    if (found === undefined) throw new Error(`夹具里没有用例 ${id}`)
+    return found
+  }
+  const expectedOf = (id: string): { garden: unknown; plots: unknown } => {
+    const found = (JSON.parse(expectedText) as { results: Array<{ garden: unknown; id: string; plots: unknown }> }).results.find((item) => item.id === id)
+    if (found === undefined) throw new Error(`期望里没有用例 ${id}`)
+    return { garden: found.garden, plots: found.plots }
+  }
+  beforeAll(async () => {
+    casesText = await readText('cases.json')
+    expectedText = await readText('expected.json')
+  })
+
+  it('两份文件的 schema、必备用例与顺序：cases 与 results 的 id 逐项相同', () => {
+    expect((JSON.parse(casesText) as { schema: string }).schema).toBe('pixel-office-farm-cases/v1')
+    expect((JSON.parse(expectedText) as { schema: string }).schema).toBe('pixel-office-farm-expected/v1')
+    const caseIds = (JSON.parse(casesText) as { cases: Array<{ id: string }> }).cases.map((item) => item.id)
+    const resultIds = (JSON.parse(expectedText) as { results: Array<{ id: string }> }).results.map((item) => item.id)
+    expect(caseIds).toStrictEqual(FARM_CASE_IDS)
+    expect(resultIds).toStrictEqual(caseIds)
+  })
+
+  it.each(FARM_CASE_IDS)('参考实现对用例 %s 的输出深度等于期望', (id) => {
+    const output = buildFarmCrops(caseOf(id) as unknown as FarmCropsInput)
+    expect(output).toStrictEqual(expectedOf(id))
+  })
+
+  it('期望覆盖 7 种作物形态、4 种果树形态、6 种种类、5 种状态与问号 / 水滴标记，complete 两值都有', () => {
+    const farm = buildFarmCrops(caseOf('room-statuses-and-durations') as unknown as FarmCropsInput)
+    expect(new Set(allCrops(farm).map((crop) => crop.form))).toEqual(new Set(['seedling', 'sprout', 'large', 'heading', 'mature', 'yellowing', 'withered']))
+    expect(new Set(allCrops(farm).map((crop) => crop.status))).toEqual(new Set(['active', 'review', 'blocked', 'done', 'cancelled']))
+    expect(new Set(allCrops(farm).map((crop) => crop.marker)).has(null)).toBe(true)
+    const trees = buildFarmCrops(caseOf('goal-trees') as unknown as FarmCropsInput)
+    expect(new Set(allTrees(trees).map((tree) => tree.form))).toEqual(new Set(['sapling', 'leafy', 'blossom', 'fruiting']))
+    expect(new Set(allTrees(trees).map((tree) => tree.complete))).toEqual(new Set([true, false]))
+    const species = buildFarmCrops(caseOf('species-and-ordering') as unknown as FarmCropsInput)
+    expect(new Set(allCrops(species).map((crop) => crop.species))).toEqual(new Set(CROP_SPECIES))
+  })
+
+  it('夹具输入带哨兵正文；期望文本与参考实现的序列化输出都不含哨兵', () => {
+    expect(casesText).toContain(SENTINEL)
+    expect(expectedText).not.toContain(SENTINEL)
+    for (const id of FARM_CASE_IDS) expect(JSON.stringify(buildFarmCrops(caseOf(id) as unknown as FarmCropsInput)), id).not.toContain(SENTINEL)
+  })
+
+  it('私聊菜园夹具确有两类回退：缺 startedAt 有 createdAt（大株）与两者都缺（幼苗）', () => {
+    const garden = buildFarmCrops(caseOf('private-garden') as unknown as FarmCropsInput).garden
+    expect(garden.find((crop) => crop.id === 'p-queued')).toMatchObject({ form: 'large', updatedAt: NOW - 10 * HOUR })
+    expect(garden.find((crop) => crop.id === 'p-just-queued')).toMatchObject({ form: 'seedling', updatedAt: NOW })
+    // 带 roomId 的群任务没有进菜园
+    expect(garden.map((crop) => crop.id)).not.toContain('p-group')
   })
 })
