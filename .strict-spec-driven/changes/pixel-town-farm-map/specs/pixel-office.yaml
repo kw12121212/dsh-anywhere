@@ -1,0 +1,41 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-farm-map:
+      strength: MUST
+      statement: 像素办公室新增独立的农场视图（不进 scene-spec、`Scene`/`encodeScene`，不改布局/可走性/寻路/既有 golden）：新增 40 片农场瓦片（`farm-crop-{species}-{form}`：6 种作物 wheat/carrot/tomato/corn/pumpkin/radish × 5 形态 seedling/sprout/large/heading/mature；通用 `farm-crop-yellowing`/`farm-crop-withered`；4 档果树 `farm-tree-sapling/leafy/blossom/fruiting`；`farm-soil`、`farm-sign`、`farm-house`、`farm-bin`）与 `town-farm-sign`，全部 16×16、透明底、只用既有固定非保留非状态色槽，不新增令牌或色值；图集 `TOWN_TILE_IDS` 46、`FARM_TILE_IDS` 40、总数 97，既有 56 片与原型 PNG 零漂移。小镇全景东侧主路行最东格（`corridorRows[0]` 的 `{x:xTo,y}`；无该行/越界不生成）画 `town-farm-sign` 并叠 `farm-sign` 原生可聚焦热区（kind/id `farm-sign`、动作 `open-farm`，按既有裁剪与 y/x/key 排序）；DOM 列表始终提供 `open-farm` 入口；进入后主区域显示农场画布与 DOM，面包屑为「小镇 › 农场」（可点「小镇」返回全景），既有房间/搜索/热区导航不受影响。农场布局是渲染侧确定性规则：每群一垄，垄序同 pixel-town-scene-spec 的建筑顺序（`layout.rooms` 顺序，未知额外房间按输入顺序追加），垄头 `farm-sign`、作物连续排列、有果树时在垄末；农舍、出货箱与私聊菜园位置固定；垄长随作物数延伸、地图宽度增长，超出视口时相机可拖拽/滚轮平移（整数倍适配 1..16、`panBy`/`zoomBy`/`clampFrame` 口径），减少动态效果或 quiet 直接切镜头无过渡；作物与果树数据来自已入库的 `buildFarmCrops`，页面可见时随动画时钟每分钟最多重算一次；农场画布与小镇一样复用 daylight/季节草预混合；review 头顶「?」与 blocked 水滴沿用状态图标形状加颜色做法。农场 DOM 提供键盘与读屏等价入口 `farm-crop-list`：按垄显示群名与果树形态，列出全部作物按钮（可读名称与可见文字含群名、作物形态/状态经 I18n、任务目标数据，任务目标从 rooms[].tasks 取、私聊菜园从 bots[].tasks[] 取），另有私聊菜园分组与空农场说明（Bot 接到任务后这里会长出作物）；每株作物叠随镜头对齐、按既有空间顺序排序的可聚焦 DOM 热区；点击群垄作物热区/按钮打开与建筑内部白板相同的 `RoomObjectsPanel`（`board` 页签、只读展示、只读宿主禁用写控件、备注与取消走既有端点），点击私聊菜园作物打开对应 Bot 的私聊（既有私聊任务无群白板面板，用对应 Bot 聊天作等价详情入口）；作物形态不只靠颜色（形状不同并带可读名称）。新增文案全部进 `ShellStrings` 双语（含 pixel-town-crop-model 留下的 11 个 labelKey：farmCropSeedling、farmCropSprout、farmCropLarge、farmCropHeading、farmCropMature、farmCropYellowing、farmCropWithered 与 farmTreeSapling、farmTreeLeafy、farmTreeBlossom、farmTreeFruiting，及农场视图/入口/路牌/面包屑/空态/列表/可读名称/果树/菜园等），English 模式无未本地化中文（群名、任务目标等数据不翻译）；`pixel.css` 只用主题变量与可见焦点样式。接线后从 `scripts/pixel-reachability.mts` 的 `PENDING_WIRING` 删除 `src/renderer/pixel/farm-crops.ts`（同步注释个数），入口可达性扫描通过且无 stalePending/未登记孤儿。本变更不改场景规格、Scene/encodeScene、golden、既有 testdata/pixel-office 夹具与 Android（Android 农场地图缺口在里程碑 android-pixel-parity 的 android-pixel-farm-growth 登记），不改 tokens/palette/Android DesignTokens.kt；docs §5.8、§7.4 修订 26（97 片 = 11 室内 + 46 小镇 + 40 农场）与处置表 pixel-office-farm-map 行落地；完整回归通过且守卫 NATIVE_REFERENCES=0。
+      scenarios:
+        farm-map-entry-and-navigation:
+          - GIVEN: 小镇全景含既有建筑/公告栏/日历牌与布局走廊行；用户分别点击东侧路牌热区、键盘 Tab 聚焦路牌热区按 Enter、或点 DOM open-farm 按钮；再点面包屑「小镇」返回
+          - WHEN: 进入农场与返回小镇全景，观察面包屑、热区、DOM 与既有导航
+          - THEN: 小镇全景东侧主路行最东格画 town-farm-sign（无该行时不画不生成热区），并存在 farm-sign 热区（kind/id farm-sign、action open-farm）按既有裁剪与 y/x/key 空间顺序排入 Tab；open-farm DOM 按钮始终存在；进入后主区域显示农场画布与 DOM、面包屑为「小镇 › 农场」（crumb-farm 当前、crumb-overview 小镇可点回全景）；既有建筑/公告栏/日历牌/小人/房间热区与导航动作不变
+        farm-map-plots-layout-and-order:
+          - GIVEN: 布局含多栋建筑（含跨街区）与空 tasks 的房间；农场作物含多群与长垄、一个空农场对照
+          - WHEN: 进入农场观察画布与 DOM 分组、垄序、果树位置、地图宽度与相机平移
+          - THEN: plots/垄序与 pixel-town-scene-spec 建筑顺序（layout.rooms 顺序，未知额外房间输入顺序追加）一致（单测断言）；每群一垄：垄头 farm-sign、作物连续格、有果树则垄末 farm-tree-*，空 tasks 群仍保留空垄；农舍/出货箱/私聊菜园固定位置；垄长与地图宽度随作物数增长、超出视口可平移/缩放（整数倍 1..16）；空农场画固定景物并显示说明「Bot 接到任务后这里会长出作物」；不改变 scene/golden
+        farm-map-crop-forms-tiles-and-daylight:
+          - GIVEN: 农场含六种作物各五形态、通用发黄/枯萎、四档果树（含 complete false/true）、review 与 blocked 标记、私聊菜园作物与白昼/夜晚/四季对照
+          - WHEN: 渲染农场画布并检查瓦片与 DOM 可读名称，切换 daylight/减少动态效果
+          - THEN: 作物按 form 选 farm-crop-{species}-{form}（yellowing/withered 用通用片，果树按 tree.form 取四档），六种作物×五形态与通用两片全部可画且 ID 正确；review 头顶「?」、blocked 水滴按状态图标形状加颜色做法；形态不只靠颜色（瓦片形状与 form labelKey 可读名称并存）；农场瓦片与 town-grass/季节草参与 daylight 预混合、季节草按既有规则选择；减少动态效果或 quiet 直接切镜头无过渡；不画在小镇/房间视图
+        farm-map-dom-list-hotspots-and-task-panel:
+          - GIVEN: 农场含多群作物（≥5 种状态）、果树与私聊菜园作物；另有只读宿主与空农场对照；输入任务 goal/title/progress/result 含数据文本
+          - WHEN: 仅用键盘走查 DOM 作物列表；点击/Enter 群垄作物热区与按钮、私聊菜园作物；观察面板与端点调用
+          - THEN: DOM farm-crop-list 按垄显示群名与果树文字并列出全部作物按钮（可读名称与可见文字含群名、form/状态经 I18n、任务目标数据），farm-garden 列私聊作物 title，空农场显示 farm-empty；键盘可到达任意作物（原生 button）；每株作物有随镜头对齐的 DOM 热区；点群垄作物打开与建筑内部白板相同的 RoomObjectsPanel board 页签（只读展示；只读宿主写控件禁用；备注/取消仍走既有端点、农场自身不发起写调用）；点私聊菜园作物打开对应 Bot 私聊；任务正文只作为 DOM 数据、不写日志/诊断
+        farm-map-a11y-i18n-and-english:
+          - GIVEN: 中文与 English 两种语言、键盘用户与读屏、正常与减少动态效果、只读宿主
+          - WHEN: 切换 English 与中文检查农场/入口/路牌/面包屑/列表/空态/11 个 labelKey 可读名称与可见文字；键盘遍历农场与返回小镇
+          - THEN: 新增农场文案与 11 个 labelKey（7 作物形态 + 4 果树形态）全部经 ShellStrings 双语，English 模式无未本地化中文（群名、任务目标等数据不翻译）；所有可聚焦元素有可读名称与可见焦点样式，形态状态不只靠颜色；面包屑/入口/列表/热区可仅用键盘操作；pixel.css 只用主题变量；不改既有快捷键且不扩大场景键盘遍历豁免
+        farm-map-tiles-and-atlas-validation:
+          - GIVEN: assets/pixel/tiles.json、scripts/pixel-atlas.mts 与 pixel-atlas.test.mts、generated 三件套与既有原型 PNG
+          - WHEN: 运行 node scripts/pixel-tokens.mts、node scripts/pixel-atlas.mts、node scripts/pixel-prototype.mts 与 vitest 相关测试；对新瓦片做槽位反例
+          - THEN: 新增 40 片 farm-* 与 town-farm-sign 均 16×16、透明底、只用既有固定非保留非状态色槽（不出现 [rstuvk-q]），带 m/r 反例能命中；TOWN_TILE_IDS 46、FARM_TILE_IDS 40、EXPECTED_TILE_COUNT 97（11 室内+46 小镇+40 农场），既有 56 片瓦片像素与原型 PNG 零漂移；tokens/palette/DesignTokens.kt 未改，场景色板仍 ≤32；校验脚本通过
+        farm-map-reachability-and-no-scene-change:
+          - GIVEN: 完整回归入口、既有场景规格/golden、既有 testdata/pixel-office 夹具与 Android core
+          - WHEN: 运行 node scripts/pixel-reachability.mts、pixel-reachability.test.mts 与完整回归；比较场景输出与规格/golden；核对文档/处置表/roadmap
+          - THEN: PixelShell 接入农场与 farm-map 后，scripts/pixel-reachability.mts 的 PENDING_WIRING 不再含 src/renderer/pixel/farm-crops.ts（同步注释），扫描通过（入口可达性扫描通过、无 stalePending/未登记孤儿）；场景规格、Scene/encodeScene 与既有 golden 快照零差异；既有 testdata/pixel-office 夹具与 Android core 测试口径不变，本变更不改 android/ 与 roadmap；docs §5.8/§7.4 修订 26/处置表行落地；完整回归 EXIT=0 且 NATIVE_REFERENCES=0
+  MODIFIED: {}
+  REMOVED: {}
