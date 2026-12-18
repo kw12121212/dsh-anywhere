@@ -3,6 +3,7 @@ import type { ApiResult } from './dsbot/api'
 import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import type { IpcEvent } from './ipc'
+import type { AvatarSaved } from './pixel-channels'
 import { PIXEL_CHANNELS, registerPixelIpc, validCall } from './pixel-ipc'
 
 const mainFrame = (url: string): IpcEvent => ({ senderFrame: { url, parent: null } })
@@ -20,7 +21,7 @@ const SNAPSHOT: ConnectionSnapshot = {
 function setup(answer: ApiResult = { ok: true, value: { revision: 1 } }) {
   const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
   const known = new Set(['r1', 'b1'])
-  const calls = { call: [] as [string, unknown][], retries: 0, settings: 0, marked: [] as string[] }
+  const calls = { call: [] as [string, unknown][], retries: 0, settings: 0, marked: [] as string[], avatarSaved: [] as unknown[], avatarState: null as AvatarSaved | null }
   registerPixelIpc(
     { handle: (channel, listener) => handlers.set(channel, listener) },
     {
@@ -37,6 +38,12 @@ function setup(answer: ApiResult = { ok: true, value: { revision: 1 } }) {
           return false
         }
         calls.marked.push(chatId)
+        return true
+      },
+      getAvatarState: () => calls.avatarState,
+      saveAvatarState: (state) => {
+        calls.avatarSaved.push(state)
+        calls.avatarState = state
         return true
       }
     }
@@ -359,6 +366,8 @@ describe('registerPixelIpc', () => {
   it('默认仅注册全部正式像素通道（不含测试专用 offlineSetSimulated）', () => {
     expect([...setup().handlers.keys()].sort()).toEqual(
       [
+        PIXEL_CHANNELS.avatarGet,
+        PIXEL_CHANNELS.avatarSave,
         PIXEL_CHANNELS.call,
         PIXEL_CHANNELS.fetchFile,
         PIXEL_CHANNELS.getSnapshot,
@@ -447,6 +456,28 @@ describe('registerPixelIpc', () => {
     expect(() => invoke(PIXEL_CHANNELS.markRead, local, 'r1', 'extra')).toThrow()
     expect(() => invoke(PIXEL_CHANNELS.markRead, mainFrame('https://dsh.example.test/'), 'r1')).toThrow()
     expect(calls.marked).toEqual(['r1', 'r1'])
+    expect(calls.call).toHaveLength(0)
+  })
+
+  it('avatarGet 0 参返回当前主机的保存值（没有为 null）；avatarSave 恰 1 参且严格形状，多余键、越界、非整数与非本地来源一律拒绝且不触发端点调用', () => {
+    const { calls, invoke } = setup()
+    expect(invoke(PIXEL_CHANNELS.avatarGet, local)).toBeNull()
+    expect(invoke(PIXEL_CHANNELS.avatarSave, local, { cell: { x: 9, y: 7 }, roomId: 'session-room-1' })).toBe(true)
+    expect(calls.avatarSaved).toEqual([{ cell: { x: 9, y: 7 }, roomId: 'session-room-1' }])
+    expect(invoke(PIXEL_CHANNELS.avatarGet, local), '读回最近一次保存的状态').toEqual({ cell: { x: 9, y: 7 }, roomId: 'session-room-1' })
+    expect(invoke(PIXEL_CHANNELS.avatarSave, local, { cell: { x: 0, y: 10000 }, roomId: null })).toBe(true)
+    for (const bad of [
+      null, 'x', {}, { cell: { x: 1, y: 2 } }, { cell: { x: 1, y: 2 }, roomId: null, extra: 1 }, { cell: { x: 1, y: 2 }, roomId: '' },
+      { cell: { x: 1.5, y: 2 }, roomId: null }, { cell: { x: -1, y: 2 }, roomId: null }, { cell: { x: 1, y: 10001 }, roomId: null }
+    ]) {
+      expect(() => invoke(PIXEL_CHANNELS.avatarSave, local, bad), JSON.stringify(bad)).toThrow()
+    }
+    expect(() => invoke(PIXEL_CHANNELS.avatarSave, local)).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.avatarSave, local, { cell: { x: 1, y: 2 }, roomId: null }, 'extra')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.avatarGet, local, 'unexpected')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.avatarGet, mainFrame('https://dsh.example.test/'))).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.avatarSave, mainFrame('https://dsh.example.test/'), { cell: { x: 1, y: 2 }, roomId: null })).toThrow()
+    expect(calls.avatarSaved).toHaveLength(2)
     expect(calls.call).toHaveLength(0)
   })
 

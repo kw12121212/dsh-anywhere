@@ -3,6 +3,7 @@ import type { ConnectionSnapshot } from '../main/dsbot/connection'
 import { IPC_WHITELIST } from '../main/dsbot/ipc-whitelist.generated'
 import { PIXEL_CHANNELS, PIXEL_OFFLINE_SIM_ARG } from '../main/pixel-channels'
 import type {
+  AvatarSaved,
   OfficeAboutInfo,
   OfficeCheckUpdateResult,
   OfficeDownloadUpdateResult,
@@ -59,6 +60,9 @@ const pixelApi: Record<string, unknown> = {
   onTeam: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.team),
   onNotices: readonlySubscription<Record<string, unknown>>(PIXEL_CHANNELS.notices),
   markRead: (chatId: string): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.markRead, chatId),
+  // 玩家化身状态（pixel-office-player-avatar）：只读写本机文件，不触发端点调用；参数形状由主进程校验。
+  getAvatarState: (): Promise<AvatarSaved | null> => ipcRenderer.invoke(PIXEL_CHANNELS.avatarGet),
+  saveAvatarState: (state: AvatarSaved): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.avatarSave, state),
   fetchFile: (filePath: string): Promise<PixelFileResult> => ipcRenderer.invoke(PIXEL_CHANNELS.fetchFile, filePath),
   offlineEnqueue: (item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): Promise<boolean> =>
     ipcRenderer.invoke(PIXEL_CHANNELS.offlineEnqueue, item),

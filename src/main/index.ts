@@ -36,6 +36,8 @@ import { fetchHarnessFile } from './pixel-file'
 import { registerPixelIpc } from './pixel-ipc'
 import { chatMessagesOf, openOfflineStore, type PixelOfflineStore, type QueuedSendItem } from './pixel-offline'
 import { createUnreadStore, hostKey, knownChatIds, noticePayload, teamPayload } from './pixel-readonly'
+import { createAvatarStore } from './pixel-avatar'
+import type { AvatarSaved } from './pixel-channels'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
 import { readLegacyHarnessUrl } from './legacy-import'
 import { SESSION_PARTITION } from './session'
@@ -59,6 +61,9 @@ let pixelCleanup: (() => void) | null = null
 let legacyImportChecked = false
 const swappingWindows = new WeakSet<BrowserWindow>()
 let pixelMarkRead: ((chatId: string) => boolean) | null = null
+// 玩家化身状态（pixel-office-player-avatar）：按 harness 主机键读写本机 userData/pixel-avatar.json，不触发任何 DS-Bot 请求。
+let pixelAvatarGet: (() => AvatarSaved | null) | null = null
+let pixelAvatarSave: ((state: AvatarSaved) => boolean) | null = null
 let pixelRequestFactory: RequestFactory | null = null
 let pixelOfflineStore: PixelOfflineStore | null = null
 let pixelOfflineSimulated = false
@@ -464,6 +469,15 @@ function wirePixelWindow(window: BrowserWindow): void {
   // 未读已读按 harness 主机隔离（state-persistence 的 pixel-unread-host-isolated）：
   // 读写只在主进程一处，页面经只读订阅拿到派生结果，经 markRead(chatId) 标记本地已读（参数经主进程校验）。
   const unread = createUnreadStore(app.getPath('userData'))
+  const avatarStore = createAvatarStore(app.getPath('userData'))
+  pixelAvatarGet = () => {
+    const key = hostKey(connection.baseUrl())
+    return key === null ? null : avatarStore.read(key)
+  }
+  pixelAvatarSave = (state) => {
+    const key = hostKey(connection.baseUrl())
+    return key !== null && avatarStore.save(key, state)
+  }
   const pushTeam = (state: unknown): void => {
     if (!local.isDestroyed()) {
       const key = hostKey(connection.baseUrl())
@@ -566,6 +580,8 @@ function wirePixelWindow(window: BrowserWindow): void {
     if (pixelConnection === connection) {
       pixelConnection = null
       pixelMarkRead = null
+      pixelAvatarGet = null
+      pixelAvatarSave = null
       pixelOfflineStore = null
       pixelSetOfflineSimulated = null
     }
@@ -713,6 +729,8 @@ if (app.requestSingleInstanceLock()) {
         retry: () => void pixelConnection?.start(),
         openSettings,
         markRead: (chatId) => pixelMarkRead?.(chatId) ?? false,
+        getAvatarState: () => pixelAvatarGet?.() ?? null,
+        saveAvatarState: (state) => pixelAvatarSave?.(state) ?? false,
         fetchFile: async (filePath) => {
           const baseUrl = pixelConnection?.baseUrl()
           if (!baseUrl || !pixelRequestFactory) {

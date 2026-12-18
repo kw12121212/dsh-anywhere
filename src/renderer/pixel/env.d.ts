@@ -1,5 +1,6 @@
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import type {
+  AvatarSaved,
   OfficeAboutInfo,
   OfficeCheckUpdateResult,
   OfficeDownloadUpdateResult,
@@ -70,6 +71,9 @@ declare global {
       onTeam(listener: (payload: PixelTeamPayload) => void): PixelSubscription
       onNotices(listener: (notice: PixelNotice) => void): PixelSubscription
       markRead(chatId: string): Promise<void>
+      /** 玩家化身状态（pixel-office-player-avatar）：只读写本机 userData/pixel-avatar.json，不触发 DS-Bot 请求。 */
+      getAvatarState?(): Promise<AvatarSaved | null>
+      saveAvatarState?(state: AvatarSaved): Promise<boolean>
       fetchFile?(filePath: string): Promise<PixelFileResult>
       offlineEnqueue?(item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): Promise<boolean>
       offlineListQueue?(): Promise<PixelQueuedSend[]>

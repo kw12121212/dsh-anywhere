@@ -8,6 +8,7 @@ import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import { isTrustedSender } from './ipc'
 import { PIXEL_CHANNELS } from './pixel-channels'
 import type { PixelCallResult, PixelFileResult } from './pixel-channels'
+import { validAvatarState, type AvatarSaved } from './pixel-avatar'
 import { isAllowedApiFilePath } from './pixel-file'
 import type { IpcEvent, IpcRegistrar } from './ipc'
 
@@ -22,6 +23,9 @@ export interface PixelIpcDeps {
   retry(): void
   openSettings(): void
   markRead?(chatId: string): boolean
+  /** 玩家化身状态（pixel-office-player-avatar）：只读写本机文件，不触发 DS-Bot 调用。 */
+  getAvatarState?(): AvatarSaved | null
+  saveAvatarState?(state: AvatarSaved): boolean
   fetchFile?(filePath: string): Promise<PixelFileResult>
   offlineEnqueue?(item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): boolean
   offlineListQueue?(): unknown[]
@@ -481,6 +485,19 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
     if (typeof chatId !== 'string' || chatId === '' || !(deps.markRead?.(chatId) ?? false)) {
       throw new Error(REJECTED)
     }
+  })
+  // 玩家化身：0 参读当前主机的保存值（没有为 null）；保存恰 1 参且严格形状，非法/多余键/越界一律拒绝，两条都不触发端点调用。
+  ipc.handle(PIXEL_CHANNELS.avatarGet, (event, ...args): AvatarSaved | null => {
+    guard(event, args, 0)
+    return deps.getAvatarState?.() ?? null
+  })
+  ipc.handle(PIXEL_CHANNELS.avatarSave, (event, ...args): boolean => {
+    guard(event, args, 1)
+    const [state] = args
+    if (!validAvatarState(state) || !(deps.saveAvatarState?.(state) ?? false)) {
+      throw new Error(REJECTED)
+    }
+    return true
   })
   ipc.handle(PIXEL_CHANNELS.fetchFile, async (event, ...args): Promise<PixelFileResult> => {
     guard(event, args, 1)

@@ -28,6 +28,9 @@ export const PIXEL_CHANNELS = {
   notices: 'pixel:notices',
   // 本地未读标记（delta-tech：仅写本地状态文件、不触发端点调用、参数经主进程校验）
   markRead: 'pixel:mark-read',
+  // 玩家化身状态（pixel-office-player-avatar：只读写本机 userData/pixel-avatar.json、按主机隔离、严格参数校验、不触发端点调用）
+  avatarGet: 'pixel:avatar-get',
+  avatarSave: 'pixel:avatar-save',
   // 主进程 GET /api/file 取字节通道（cookie 仅留主进程）
   fetchFile: 'pixel:fetch-file',
   offlineEnqueue: 'pixel:offline-enqueue',
@@ -50,6 +53,12 @@ export interface OfficeAboutInfo {
   platform: 'win32' | 'darwin' | 'linux'
   updateSource: string | null
   diagEndpoint: string
+}
+
+/** 玩家化身的保存值：格与所在建筑（室外为 null）。 */
+export interface AvatarSaved {
+  cell: { x: number; y: number }
+  roomId: string | null
 }
 
 export type OfficeUpdateSourceResult =
