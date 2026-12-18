@@ -3519,6 +3519,40 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
   })
 
+  it('首次读取尚未返回时布局就变化：不把空团队布局的广场中心当合法位置重校验、不保存；读取返回后按记录恢复', async () => {
+    const { layout } = buildFor(team)
+    const room1 = layout.rooms.find((box) => box.roomId === 'room-1')!
+    const inside: Cell = { x: room1.interior.x + 2, y: room1.interior.y + room1.interior.height - 2 }
+    let resolveRead: (value: unknown) => void = () => {}
+    api.getAvatarState.mockImplementation(() => new Promise<unknown>((resolve) => (resolveRead = resolve)))
+    useRealScene(null)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    hosts.push(host)
+    render(<Shell lang="zh" platform="linux" team={null} online={true} atlas={realAtlas} spec={realSpec} />, host)
+    await flush()
+    await wait(40)
+    // 真实团队到达：读取挂起（未返回），此时布局已经变成带建筑的真实布局
+    useRealScene(team)
+    render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={realAtlas} spec={realSpec} />, host)
+    await flush()
+    // 读取返回前布局再变一次（例如在线快照到达重建场景）：不得重校验、不得保存广场中心
+    useRealScene({ ...team, revision: 8 })
+    render(<Shell lang="zh" platform="linux" team={{ ...team, revision: 8 }} online={true} atlas={realAtlas} spec={realSpec} />, host)
+    await flush()
+    await wait(40)
+    expect(api.getAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    resolveRead({ cell: inside, roomId: 'room-1' })
+    await flush()
+    await wait(60)
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    hitOf(host, 'room', 'room-1').click()
+    await flush()
+    await wait(40)
+    expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
+  })
+
   it('布局变化回退：已恢复在建筑内，换成没有这栋建筑的团队快照后回广场中心与小镇全景并保存一次，不重读保存记录', async () => {
     const { layout } = buildFor(team)
     const room1 = layout.rooms.find((box) => box.roomId === 'room-1')!

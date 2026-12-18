@@ -569,6 +569,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const avatarRuntimeRef = useRef<AvatarRuntime | null>(null)
   /** 收到过团队数据并恢复过：之后的布局变化只重校验，不再读本机保存。 */
   const avatarReadyRef = useRef(false)
+  /** 首次读取本机保存尚未返回：此时运行态可能还是空团队布局的广场中心，布局再变也不重校验、不保存、不响应输入。 */
+  const avatarRestoringRef = useRef(false)
   const avatarPathRulesRef = useRef<PathfindingRules | null>(null)
   /** 正在走的一步的进度与起点（绘制插值用）。 */
   const avatarStepRef = useRef<{ progress: number; prevCell: Cell | null }>({ progress: 1, prevCell: null })
@@ -1597,7 +1599,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const runtime = avatarRuntimeRef.current
     const layout = townLayoutRef.current
     const frame = cameraRef.current
-    if (runtime === null || !avatarLayoutUsable(layout) || frame === null || !avatarInCurrentView(runtime)) return
+    if (runtime === null || avatarRestoringRef.current || !avatarLayoutUsable(layout) || frame === null || !avatarInCurrentView(runtime)) return
     const rules = avatarPathRules()
     if (rules === null) return
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
@@ -1631,7 +1633,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (panelRef.current !== 'none' || roomObjectTabRef.current !== null || avatarKeyBlocked(e.target)) return false
     const runtime = avatarRuntimeRef.current
     const layout = townLayoutRef.current
-    if (runtime === null || !avatarLayoutUsable(layout) || !avatarInCurrentView(runtime)) return false
+    if (runtime === null || avatarRestoringRef.current || !avatarLayoutUsable(layout) || !avatarInCurrentView(runtime)) return false
     e.preventDefault()
     if (confirm) {
       const adjacent = avatarAdjacentRef.current
@@ -1679,6 +1681,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const restore = (raw: unknown): void => {
         const target = restoreAvatar(layout, sanitizeAvatarSaved(raw))
         avatarRuntimeRef.current = { cell: target.cell, facing: 'down', moving: false, roomId: target.roomId, path: [], stepStartedAt: null }
+        avatarRestoringRef.current = false
         schedulerRef.current?.request()
       }
       const api = window.dshPixel
@@ -1686,11 +1689,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         restore(null)
         return
       }
-      api.getAvatarState().then((raw) => restore(raw), () => restore(null))
+      // 读取返回前运行态可能还是空团队布局的广场中心：这段时间布局再变也不做回退（否则会把广场中心当合法位置保存）
+      avatarRestoringRef.current = true
+      api.getAvatarState().then(
+        (raw) => restore(raw),
+        () => restore(null)
+      )
       return
     }
     const runtime = avatarRuntimeRef.current
-    if (runtime === null || runtime.moving) return
+    if (runtime === null || runtime.moving || avatarRestoringRef.current) return
     const revalidated = restoreAvatar(layout, { cell: runtime.cell, roomId: runtime.roomId })
     if (revalidated.roomId === runtime.roomId && revalidated.cell.x === runtime.cell.x && revalidated.cell.y === runtime.cell.y) return
     runtime.cell = revalidated.cell
