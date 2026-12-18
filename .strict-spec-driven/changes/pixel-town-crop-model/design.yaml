@@ -1,0 +1,55 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-town-crop-model
+approach:
+  - '纯逻辑模块：新增 `src/renderer/pixel/farm-crops.ts`（不依赖 DOM/node/Electron；不进 `src/main/scene` 与 `encodeScene`、不影响 golden；后续农场页面可见时随动画时钟每分钟最多重算一次调用）。导出 `buildFarmCrops(input: FarmCropsInput): FarmCrops`（`FarmCropsInput = { rooms?: unknown; bots?: unknown; now: number }`）、`CROP_SPECIES`（`[''wheat'',''carrot'',''tomato'',''corn'',''pumpkin'',''radish'']` 固定顺序）、类型 `FarmCrop`/`FarmPlot`/`FarmTree`/`FarmCrops`/`CropSpecies`/`CropForm`/`CropStatus`/`TreeForm`/`CropMarker`，以及 labelKey 映射常量。模块不读 `Date.now`、`Math.random`、网络、console；`now` 非有限数按 0；对缺失或畸形输入一律按空降级返回而不抛错。'
+  - 群任务映射：解码 `rooms` 数组（保持输入顺序，跳过非对象或缺非空字符串 id 的项）为 plot（含 `roomId`、`crops`、`tree`）；`room.tasks` 为对象映射时遍历条目：非对象条目跳过，id = 非空 `obj.id` 否则 map key；`status` 只认 `active/review/blocked/done/cancelled`（未知跳过）；`startedAt`/`updatedAt` 非有限数按 0。`active` 年龄 = `now - startedAt`，`<3600000`→`seedling`、`<21600000`→`sprout`、其余→`large`；`review`→`heading` 且 `marker:'question'`；`blocked`→`yellowing` 且 `marker:'water'`；`done`→`mature` 且 `marker:null`；`cancelled`→`withered` 且 `now >= updatedAt + 86400000` 时从结果中消失（相等即消失）。每株作物输出 `{ id, species, status, form, marker, labelKey }`，不读取/不输出 goal 等正文。
+  - 私聊菜园、种类哈希与排序：`bots[].tasks[]` 按 `bots` 输入顺序收集，只取 `roomId` 缺失或非字符串/空串的条目（带非空 `roomId` 属于群、不进菜园）；`status` 映射 `running/waiting_work/waiting_approval`→`active`（同三档时长）、`completed`→`done`、`failed/stopped/interrupted/cancelled`→`cancelled`（`updatedAt+24h` 消失）、其余跳过；id 缺失跳过。作物种类 `species = CROP_SPECIES[fnv1a32(id) % 6]`，`fnv1a32` 复用 `src/main/scene/appearance.ts` 既有实现（导入），不另写哈希。`plots` 内 `crops` 与 `garden` 都按 `startedAt` 升序、再按 id 码点升序（用 `<`/`>` 比较，ids 为 ASCII/码点序）。`garden` 为全团队私聊作物的单数组，按同一规则排序。
+  - 果树四档与 I18n 键：`room.goal` 非对象或无 `title`/`objective` 非空串→`tree:null`；stages 仅保留有非空 title 的项（`status` 缺省 `pending`；`passed`/`done`→`done`、`active`→`active`、其余 `pending`；`id` 非空串或 null）。`goal.status` 字符串缺省 `active`；`total=stages.length`、`doneCount` 为 `done` 个数；`complete = goal.status === 'complete' || (total > 0 && doneCount === total)`；`current` 解析顺序为匹配 `stage.id`、匹配 `stage.title`、首个 `state==='active'`；`complete` 或 ratio 达满→`fruiting`；否则 `total===0` → ratio 0；否则若解析到下标 i → `ratio = (i + 1)/total`，否则 `ratio = doneCount/total`；四档阈值 `ratio < 0.25`→`sapling`、`<0.5`→`leafy`、`<0.75`→`blossom`、`>=0.75`→`fruiting`。`tree` 输出 `{ form, labelKey }`。固定键：crop form→`farmCropSeedling`/`farmCropSprout`/`farmCropLarge`/`farmCropHeading`/`farmCropMature`/`farmCropYellowing`/`farmCropWithered`；tree form→`farmTreeSapling`/`farmTreeLeafy`/`farmTreeBlossom`/`farmTreeFruiting`。模块只输出键名（不硬编码可见文案），后续页面经 I18n 映射。
+  - 对齐夹具、校验与文档：新增 `testdata/pixel-office/farm/cases.json`（`schema:'pixel-office-farm-cases/v1'`，`cases:[{id,now,rooms,bots}]`，必备用例 id 为 `room-statuses-and-durations`、`species-and-ordering`、`private-garden`、`goal-trees`、`missing-and-malformed`）与 `expected.json`（`schema:'pixel-office-farm-expected/v1'`，`results:[{id,plots,garden}]` 与 cases 一一对应且顺序一致）；期望覆盖 7 种作物 form、4 种果树 form、6 种 species、五种 status、question/water 标记、时长与 24 小时边界、私聊 roomId 过滤、缺字段/畸形与排序。`src/renderer/pixel/farm-crops.test.ts` 覆盖全部映射边界、labelKey 集合、隐私（输入 goal/title/result 哨兵不出现在输出、JSON 与日志）与敏感性（硬编码断言，改阈值或哈希即失败），并读取两份夹具逐例断言 `buildFarmCrops(case)` 深度等于期望。`scripts/pixel-scene.mts` 新增导出 `FARM_DIR`、`FARM_CASES_FILE`、`FARM_EXPECTED_FILE`、`FARM_REQUIRED_CASE_IDS` 与 `checkFarmFixtures`（validate 内调用）：校验两文件存在/合法 JSON/schema、用例 id 唯一 kebab、cases↔results 双向一一对应、必备用例齐全、结果只允许白名单键、字段枚举（species/form/status/marker/tree form/labelKey）、now 为整数、每 case 无重复 crop id 且覆盖 7 form+4 tree form+6 species+5 status+question/water、garden 与 plots 的 roomId 串非空；不重算映射（避免第四份实现），参考实现相等由 farm-crops.test.ts 断言。`scripts/pixel-scene.test.mts` 增加 farm 校验正反例；`docs/pixel-office-design.md` 在 §5.6 后新增 `### 5.7 农场作物模型`、文末修订记录加 `| 修订 25 | 2026-12-19 | 变更 pixel-town-crop-model：… |`；`docs/pixel-office-must-disposition.md` 新增 `| `pixel-office-farm-crops` | … |` 行；Android 缺口在 `android-pixel-farm-growth` 登记不改 android/roadmap。
+decisions:
+  farm-crop-model-pure-renderer:
+    decision: 农场作物模型落在渲染层纯逻辑模块 `src/renderer/pixel/farm-crops.ts`，导出 `buildFarmCrops({rooms,bots,now})`、`CROP_SPECIES`、输出类型与 labelKey 映射；不依赖 DOM/node/Electron，不进 `src/main/scene` 与 `encodeScene`，不改场景规格/golden；对缺字段与畸形输入按空降级不抛错，时间只取注入的 `now`（非有限按 0），不读 Date.now/Math.random/网络/console。渲染层后续在页面可见时随动画时钟每分钟最多重算一次调用它。
+    rationale: 计划变更明确模块在渲染侧、不进场景与 golden；纯函数注入时钟可跨端对齐与单测；不读随机数保证确定性；缺字段按 degrade-missing-field 规则不显示不报错。
+  farm-room-task-mapping:
+    decision: 群任务取 `rooms[].tasks` 映射条目，按 rooms 输入顺序每群一垄：条目非对象跳过、id 取非空 obj.id 否则 map key、status 只认五态（未知跳过）、startedAt/updatedAt 非有限按 0；active 按 now-startedAt <1h/1-6h/>=6h 分 seedling/sprout/large；review→heading+marker question；blocked→yellowing+marker water；done→mature+marker null；cancelled→withered 且 now>=updatedAt+24h 消失；同垄 crops 按 startedAt 升序再 id 码点升序。
+    rationale: 里程碑 intake crop-stage-rule 已拍板五态与时长分档、cancelled 24 小时后消失；按 startedAt 升序再 id 码点升序与计划 details 的排序口径一致；未知/缺字段跳过保证畸形数据不崩溃。
+  farm-private-garden-mapping:
+    decision: 私聊任务取 `bots[].tasks[]` 中 roomId 缺失/非字符串/空串的条目（带非空 roomId 属于群、不进菜园），按 bots 输入顺序收集后放农舍旁菜园 garden：running/waiting_work/waiting_approval→active（按 startedAt 同三档时长）、completed→done、failed/stopped/interrupted/cancelled→cancelled（updatedAt+24h 消失），其它状态/缺 id 跳过；garden 与垄内同样按 startedAt 升序再 id 码点升序。
+    rationale: 规划 details 要求夹具覆盖私聊任务与 farm-location 已拍板「私聊任务（不带 roomId）种在农舍旁菜园」；tech dsbot-api 131 行既有 ChatBars 口径即私聊只取 bots[].tasks[] 中不带 roomId 的任务、group 任务属于群；具体映射、输入扩为 {rooms,bots,now} 与顺序已报 Chief 确认（answer 记录）。
+  farm-species-forms-and-markers:
+    decision: 作物种类固定表 `[wheat,carrot,tomato,corn,pumpkin,radish]`，由 `fnv1a32(taskId) % 6` 选取（复用 `src/main/scene/appearance.ts` 的 `fnv1a32`，不另写哈希）；作物输出 `{id,species,status,form,marker,labelKey}`，status 归一化五态，form ∈ seedling/sprout/large/heading/mature/yellowing/withered，marker ∈ question/water/null，labelKey 固定映射 form→farmCropSeedling/farmCropSprout/farmCropLarge/farmCropHeading/farmCropMature/farmCropYellowing/farmCropWithered；模块不硬编码可见文案、不输出任务正文。
+    rationale: 里程碑 crop-stage-rule 已拍板种类由 task id 的 FNV-1a 哈希在 6 种作物中确定性选取、review 头顶「?」、blocked 头顶水滴；计划 details 要求复用 appearance.ts 既有 FNV-1a 并给作物状态的可读名称键（经 I18n）；后续 farm-map 的 6 种作物×5 形态加发黄/枯萎瓦片可直接按 form 取图。
+  farm-goal-tree-tiers:
+    decision: 群目标 `rooms[].goal` 映射为果树：非对象或无 title/objective 非空串→null；stages 只保留有非空 title 的项（status 缺省 pending、passed/done→done、active→active、其余 pending、id 非空串或 null）；goal.status 缺省 active；complete = goal.status==="complete" 或 (total>0 且 doneCount===total)；current 解析顺序为匹配 stage.id、匹配 stage.title、首个 active；complete 或 ratio 达满→fruiting；否则 total===0→ratio 0；否则解析到下标 i→ratio=(i+1)/total，否则 ratio=doneCount/total；四档 ratio<0.25 sapling、<0.5 leafy、<0.75 blossom、>=0.75 fruiting；tree 输出 {form,labelKey}，labelKey 为 farmTreeSapling/farmTreeLeafy/farmTreeBlossom/farmTreeFruiting。
+    rationale: 里程碑 crop-stage-rule：果树阶段取 goal 的 current 占 stages 的比例分四档、goal 完成时满树结果；current 解析沿用既有 inworld-info goalProgressOf 的口径（id 优先、标题其次、首个 active），保持同一份群目标在两处呈现一致；四档与固定键让后续 4 档果树瓦片与跨端夹具可直接对齐。
+  farm-label-keys-and-privacy:
+    decision: 模块只输出可读名称键 labelKey（7 个作物 form 键与 4 个果树 form 键），不硬编码可见文案，后续 UI 经 I18n 映射；任务 goal、title、progress、result、备注等正文不进入模块输出、不写日志/诊断；夹具输入含哨兵正文，期望输出与序列化结果与日志不得含哨兵。
+    rationale: a11y-i18n-accepted-per-change 要求状态经 I18n 且 English 无未本地化中文；degrade-no-text-in-logs 与里程碑 risks 要求任务目标/进度/结果为敏感文本不得进日志与诊断；纯数据键是跨端对齐夹具不依赖语言的最小约定。
+  farm-fixtures-and-pixel-scene-validation:
+    decision: farm 夹具存 `testdata/pixel-office/farm/cases.json`（schema pixel-office-farm-cases/v1，cases[{id,now,rooms,bots}]，必备用例 id：room-statuses-and-durations、species-and-ordering、private-garden、goal-trees、missing-and-malformed）与 `expected.json`（schema pixel-office-farm-expected/v1，results[{id,plots,garden}] 一一对应），覆盖七种作物 form、四种果树 form、六种 species、五种 status、question/water 标记、时长与 24h 边界、私聊 roomId 过滤、缺字段/畸形与排序；`farm-crops.test.ts` 逐例断言参考实现等于期望并做硬编码敏感性断言；`scripts/pixel-scene.mts` 新增导出 `FARM_DIR`/`FARM_CASES_FILE`/`FARM_EXPECTED_FILE`/`FARM_REQUIRED_CASE_IDS`/`checkFarmFixtures` 并由 validate 调用，只做结构/枚举/对应/覆盖/隐私白名单校验不重算映射；`scripts/pixel-scene.test.mts` 增正反例；不改 config.yaml 回归命令。
+    rationale: 计划 details 要求夹具放 testdata/pixel-office/farm/、node 侧并入 scripts/pixel-scene.mts 断言、Android core 在 android-pixel-farm-growth 断言同一份期望；pixel-scene.mts 的既有约定「校验脚本不得成为第四份实现」故只做结构断言，映射正确性由参考实现测试逐例对比期望+Android 端断言同一期望锁住；结构校验与必备用例防止夹具漏覆盖或期望偷塞正文。
+  no-delta-scene:
+    decision: 本变更不新增/修改 `scenes/` 下单独场景，不改 scene-spec 分区与规则；行为由 pixel-office-farm-crops 需求与场景覆盖，既有小镇/农场流程未被改写。
+    rationale: strict-spec-propose 允许场景为可选制品；本变更没有新的状态机系统流程，用户可观察的数据映射流程（任务状态/时长/私聊/目标→作物与果树、夹具对齐）已完整写成 delta spec 场景与测试。
+  android-gap-registration:
+    decision: Android 像素办公室的农场作物模型缺口登记在里程碑 android-pixel-parity 的 android-pixel-farm-growth（已说明在 android/core 实现同规则映射并断言 testdata/pixel-office/farm/ 同一份夹具与期望）；本变更不改 android/、不改 roadmap、不新增 Android 镜像；Android 仅继续跑既有 core 测试。
+    rationale: electron-office-avatar 与农场里程碑口径规定 Android 对齐另立里程碑并在每条变更写明落点；本变更不改 Android，夹具与期望入库即为 android-pixel-farm-growth 的跨端契约。
+alternatives:
+  - option: 把作物映射写进 src/main/scene 并随 Scene 输出与 golden 冻结
+    reason: 作物是农场视图的 HUD 展示，不是小镇场景里的小人/环境生物；写进 Scene 会改动 scene-spec 分区、encodeScene、golden 与 Android 同步范围，与计划「不进 src/main/scene 与 encodeScene，不影响 golden」冲突；改为渲染层独立纯逻辑模块。
+  - option: 按重复规则展开或按任务进度百分比决定作物阶段
+    reason: intake crop-stage-rule 已拍板 active 只按 startedAt 到本机当前时间的时长分三档（1h/6h），三档与进度无关；进度百分比在任务里是自由文本且会引入未拍板规则；按拍板时长档位实现并在夹具里锁边界。
+  - option: 作物模型只吃 rooms、不接 bots[].tasks[]，菜园保持空
+    reason: intake farm-location 与计划 details 要求私聊任务（不带 roomId）种在农舍旁菜园且夹具覆盖私聊任务；若不接 bots[].tasks[] 菜园永远空，验收冲突；经 Chief 确认改为输入 {rooms,bots,now} 并定义私聊状态映射与顺序。
+  - option: 在 scripts/pixel-scene.mts 里导入 TS 模块重算期望（成为另一份实现）
+    reason: pixel-scene.mts 文件头约定校验脚本不得成为第四份实现，且 Node 无法解析仓内无后缀 TS 导入链；改为 pixel-scene.mts 做结构/枚举/对应/覆盖/隐私断言，farm-crops.test.ts 逐例对比参考实现与期望，Android core 后续断言同一份期望，两端互锁。
+risks:
+  - 时长/24 小时边界与私聊状态映射易出现差一错误（1h、6h、24h、future startedAt、缺 startedAt/updatedAt 按 0），跨日或时区不参与（now 为 epoch 毫秒）；夹具与单测必须逐个硬编码断言边界值，并用改阈值敏感测试自证。
+  - 果树 current 解析与 ratio 口径若不统一（id/标题/首个 active/完成百分比/边界 0.25,0.5,0.75）会让跨端期望漂移；需按 decision 写死并用缺 current、仅 title 匹配、全部 passed、selected complete 等夹具锁住。
+  - 私聊任务 roomId 判定若用真值判断而非非空字符串，或把带 roomId 的群任务误收进菜园，会导致重复作物；需负例夹具（带 roomId 被排除）与多 bot 顺序/同 startedAt 按 id 排序用例。
+  - 隐私泄漏：任务 goal/title/progress/result 或 fixture 哨兵若进入输出、错误信息或日志会违反 degrade-no-text-in-logs；模块不读取正文字段、输出白名单键、期望/测试用哨兵并断言序列化与日志不含哨兵。
+  - pixel-scene.mts 新校验若过严会误伤既有夹具或使临时测试根目录失败；若过松则漏掉期望缺例或非法枚举；需在临时克隆与 scripts/pixel-scene.test.mts 中覆盖正反例，且不改既有校验行为与回归命令。
+  - 跨端夹具契约不稳：Android 后续需读同一份 cases.json/expected.json，若现在字段名、枚举、排序或 schema 不冻结，android-pixel-farm-growth 返工；需把 schema、键名、枚举与必备用例 id 在 design 与 pixel-scene 校验里写死。

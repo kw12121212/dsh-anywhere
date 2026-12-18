@@ -1,0 +1,45 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-farm-crops:
+      strength: MUST
+      statement: 像素办公室渲染层提供农场作物纯逻辑模型 `src/renderer/pixel/farm-crops.ts`（不进 `src/main/scene` / `encodeScene`，不影响场景规格与 golden）：输入 `{ rooms, bots, now }`（只读既有 state 字段，不改端点；缺字段与畸形按空降级不抛错，`now` 非有限按 0，不读 Date.now/Math.random/网络/console），输出每群一垄的作物与果树以及农舍旁菜园的私聊作物。群任务取 `rooms[].tasks` 映射条目，按 `rooms` 输入顺序每群一垄（跳过无有效 id 的项）：条目非对象跳过，id 取非空 `obj.id` 否则 map key，`status` 只认五态（未知跳过），`startedAt`/`updatedAt` 非有限按 0；`active` 按 `now - startedAt` 不足 1 小时为 `seedling`、1 到不足 6 小时为 `sprout`、6 小时及以上为 `large`；`review` 为 `heading` 且 `marker='question'`；`blocked` 为 `yellowing` 且 `marker='water'`；`done` 为 `mature` 且 `marker=null`；`cancelled` 为 `withered` 且 `now >= updatedAt + 24h` 时消失。私聊任务取 `bots[].tasks[]` 中 `roomId` 缺失/非字符串/空串的条目（带非空 `roomId` 的不进菜园）：`running`/`waiting_work`/`waiting_approval`→`active`（同三档时长），`completed`→`done`，`failed`/`stopped`/`interrupted`/`cancelled`→`cancelled`（`updatedAt+24h` 消失），其它状态或缺失 id 跳过；菜园与垄内作物都按 `startedAt` 升序、再按 id 码点升序排序。每株作物输出 `{ id, species, status, form, marker, labelKey }`：`species = CROP_SPECIES[fnv1a32(id) % 6]`，`CROP_SPECIES` 为固定表 `[wheat,carrot,tomato,corn,pumpkin,radish]`；`status` 为归一化五态，`form` 为 seedling/sprout/large/heading/mature/yellowing/withered，`marker` 为 question/water/null，`labelKey` 固定映射 form→farmCropSeedling/farmCropSprout/farmCropLarge/farmCropHeading/farmCropMature/farmCropYellowing/farmCropWithered。群目标 `rooms[].goal` 映射为果树：非对象或无 title/objective 非空串→null；stages 只保留有非空 title 的项（status 缺省 pending；passed/done→done、active→active、其余 pending；id 非空串或 null），goal.status 缺省 active；complete = goal.status==='complete' 或 total>0 且 doneCount===total；current 解析按匹配 stage.id、匹配 stage.title、首个 active；complete 或 ratio 达满→fruiting，否则 total===0→ratio 0，否则解析到下标 i→ratio=(i+1)/total，否则 ratio=doneCount/total；四档 ratio<0.25 sapling、<0.5 leafy、<0.75 blossom、>=0.75 fruiting；tree 输出 {form,labelKey}，labelKey 固定 farmTreeSapling/farmTreeLeafy/farmTreeBlossom/farmTreeFruiting。模块只输出可读名称键（后续 UI 经 I18n 映射），任务 goal/title/progress/result/备注等正文不进入输出、不写日志与诊断；后端无新增端点与写入口。跨端对齐：`testdata/pixel-office/farm/cases.json`（schema pixel-office-farm-cases/v1，cases[{id,now,rooms,bots}]，必备用例 id 为 room-statuses-and-durations、species-and-ordering、private-garden、goal-trees、missing-and-malformed）与 `expected.json`（schema pixel-office-farm-expected/v1，results[{id,plots,garden}] 一一对应）冻结注入 now 的输入与期望，覆盖 7 种作物 form、4 种果树 form、6 种 species、五种 status、question/water 标记、时长与 24 小时边界、私聊 roomId 过滤、缺字段/畸形与排序；`src/renderer/pixel/farm-crops.test.ts` 断言参考实现逐例等同于期望并做敏感性测试（改分档/阈值/哈希输入即失败）；`scripts/pixel-scene.mts` 由 validate 调用 `checkFarmFixtures` 校验两文件结构、枚举、对应、必备用例与覆盖与输出白名单（不重算映射），不改 config.yaml 回归命令。本变更不改场景规格、Scene/encodeScene、golden、现有 testdata/pixel-office 其他夹具、Android 或 roadmap；Android 作物模型在里程碑 android-pixel-parity 的 android-pixel-farm-growth 断言同一份期望。
+      scenarios:
+        farm-crop-status-forms:
+          - GIVEN: 房间含 active（不足 1h、1h 边界、6h 前一刻、6h 边界与更久）、review、blocked、done、cancelled（24h 前一刻与 24h 边界）、未知状态与缺 id/畸形条目，注入固定 now
+          - WHEN: 调用 buildFarmCrops 检查该垄作物列表
+          - THEN: active 三档依次为 seedling/sprout/large 且 marker null；review 为 heading+question；blocked 为 yellowing+water；done 为 mature+null；cancelled 在未满 24h 为 withered、满 24h 消失；未知状态/畸形/缺 id 跳过且不抛错；status 归一化五态、labelKey 与 form 固定对应；不读 startedAt 之外字段、任务 goal 等正文不进输出
+        farm-crop-species-and-order:
+          - GIVEN: 多间房按输入顺序排列，同一垄内任务 id 覆盖 6 种作物且各有相同 startedAt 与不同 startedAt 的交错组合
+          - WHEN: 调用 buildFarmCrops 检查 plots 顺序、species、排序
+          - THEN: plots 按输入 rooms 顺序且每群一垄（空 tasks 也保留空 crops、无有效 id 的 room 项跳过）；species = CROP_SPECIES[fnv1a32(id)%6] 与固定表 [wheat,carrot,tomato,corn,pumpkin,radish] 一致且覆盖 6 种；同一垄 crops 按 startedAt 升序、再按 id 码点升序；改哈希输入/种类表或排序比较的敏感性测试会失败
+        farm-private-garden:
+          - GIVEN: bots[].tasks[] 含 running/waiting_work/waiting_approval（各时长档）、completed、failed/stopped/interrupted/cancelled（含 24h 边界）、带 roomId 的群任务、未知状态、缺 id 与畸形条目；并设 bots 缺失/非数组对照
+          - WHEN: 调用 buildFarmCrops 检查 garden 与 plots
+          - THEN: 不带/空 roomId 的私聊任务进入 garden 并按约定状态映射（三种进行态为 active 三档、completed 为 done、failed/stopped/interrupted/cancelled 为 cancelled 且 updatedAt+24h 消失），带非空 roomId 的条目被排除；garden 按 startedAt 升序、再按 id 码点升序；未知/缺 id/畸形跳过；bots 缺失或畸形时 garden 为空且不抛错；输入 title 等正文不进输出
+        farm-goal-tree-tiers:
+          - GIVEN: 多间房 goal 分别覆盖 current 匹配 stage.id、仅匹配 title、无 current 取首个 active、全 passed 但 status active、status complete、四档 ratio 边界（0、0.25、0.5、0.75）与缺 goal/title/畸形 stages
+          - WHEN: 调用 buildFarmCrops 检查每 plot 的 tree
+          - THEN: 缺 goal/无 title 的 tree 为 null；stages 仅保留有 title 的项；complete（status complete 或全部 done）与 ratio>=0.75 为 fruiting，其余按 <0.25 sapling、<0.5 leafy、<0.75 blossom 分档；tree 输出 {form,labelKey} 且 labelKey 对应 farmTreeSapling/farmTreeLeafy/farmTreeBlossom/farmTreeFruiting；goal 标题等正文不进输出
+        farm-crop-missing-and-malformed:
+          - GIVEN: rooms/bots 缺失或为 null/非数组/数组含 null 与缺 id 项；tasks 为数组或 null；goal 为 null/数组；now 为非有限数等对照
+          - WHEN: 调用 buildFarmCrops 不抛错并检查输出
+          - THEN: 缺失与畸形输入一律按空降级：无有效 rooms 时 plots 为空数组、无有效 bots 时 garden 为空数组、无有效 goal 时 tree 为 null、无效条目跳过；now 非有限按 0；函数纯确定性、无异常、不写日志且不读网络/墙钟/随机数
+        farm-crops-cross-platform-fixtures:
+          - GIVEN: 仓库含 testdata/pixel-office/farm/cases.json 与 expected.json，注入固定 now；另设临时副本删改文件/枚举/必备用例做反例
+          - WHEN: 运行 farm-crops.test.ts、node scripts/pixel-scene.mts 与 scripts/pixel-scene.test.mts；比对参考实现输出与期望
+          - THEN: 两文件通过 schema 校验，cases 与 expected results 一一对应且含全部必备用例 id；覆盖 7 种作物 form、4 种果树 form、6 种 species、五种 status、question/water 标记与私聊过滤；参考实现对每例输出深度等于期望；期望只含白名单字段且不含输入正文/哨兵；敏感性变异（改分档、24h 阈值、哈希输入）会使测试失败；合规副本通过、缺文件/重复 id/失配/非法枚举/缺覆盖会被 pixel-scene 判违例
+        farm-crops-privacy-and-i18n:
+          - GIVEN: 输入夹具与单测任务的 goal/title/progress/result/备注含哨兵正文；输出经 JSON.stringify 序列化并 spy console
+          - WHEN: 调用 buildFarmCrops 与运行测试，检查输出对象、序列化文本与日志
+          - THEN: 输出对象仅含约定白名单字段（id/species/status/form/marker/labelKey、plot 的 roomId/crops/tree、tree 的 form/labelKey），不含任何 goal/title/progress/result/备注正文；哨兵不出现在输出、序列化文本、日志或诊断；每株作物与果树都带固定 labelKey 供后续 I18n 映射；纯逻辑不硬编码可见文案
+        no-scene-or-android-change:
+          - GIVEN: 仓库既有场景规格、golden 快照、testdata/pixel-office 其余夹具、Android core 与完整回归
+          - WHEN: 运行完整回归并比较场景输出与规格/golden；核对文档/处置表/roadmap
+          - THEN: 场景规格、Scene/encodeScene 与全部既有 golden 场景快照零差异；既有 testdata/pixel-office 夹具与 pixel-scene 既有校验语义不变；Android core 仍通过既有测试且本变更不改 android/ 与 roadmap；docs §5.7/修订 25 与处置表 pixel-office-farm-crops 行落地；完整回归 EXIT=0 且守卫 NATIVE_REFERENCES=0；Android 缺口保持在 android-pixel-farm-growth 的登记
+  MODIFIED: {}
+  REMOVED: {}
