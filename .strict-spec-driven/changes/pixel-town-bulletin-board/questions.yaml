@@ -22,7 +22,7 @@ resolved:
   - id: requirement-trigger
     question: 什么时候触发、范围边界与依赖？
     context: 依赖 pixel-town-map 已归档；公告栏由等待处理项数据存在与否驱动空白/贴纸张，玩家点击/键盘/化身相邻确认打开；只读宿主仍可查看但禁用作答入口。
-    answer: 'roadmap planned change depends_on: pixel-town-map（已归档）。pile 范围：小镇全景广场公告栏在无待处理项时空板、有任意等待处理项时贴纸张（数据来自既有团队快照的 buildNeedsYou 同一选择器，不新增数据源）；点击/键盘激活公告栏热区或化身在小镇全景与公告栏相邻格按 Enter 打开公告栏浮层；每条委托一张纸条，点纸条打开与「需要你」完全相同的作答卡。只读宿主按 pixel-office-readonly-host 在公告栏作答入口禁用并提示「此 DSH 为只读」；密钥请求摘要只显示请求名不含值（pixel-office-pending-parity）；作答后以服务端推送最新状态为准、不做本地乐观改写。'
+    answer: 'roadmap planned change depends_on: pixel-town-map（已归档）。pile 范围：小镇全景广场公告栏在无待处理项时空板、有任意等待处理项时贴纸张（数据来自既有团队快照的 buildNeedsYou 同一选择器，不新增数据源）；点击/键盘激活公告栏热区或化身在小镇全景与公告栏相邻格按 Enter 打开公告栏浮层；每条委托一张纸条，点纸条打开与「需要你」完全相同的作答卡。只读宿主按 pixel-office-readonly-host 显示「此 DSH 为只读」，公告栏纸条照常跳转查看，作答卡写入口由既有只读逻辑禁用；密钥请求摘要只显示请求名不含值（pixel-office-pending-parity）；作答后以服务端推送最新状态为准、不做本地乐观改写。'
     status: resolved
     kind: requirement
     answered_by: roadmap
@@ -36,7 +36,7 @@ resolved:
   - id: requirement-interpretation
     question: 关键口径怎么理解？
     context: 公告栏位置/瓦片状态、热区与化身交互、浮层卡片与需要你完全同源、只读/双语/无障碍与静态重绘。
-    answer: 架构师设计口径（据 roadmap 拍板与现场）：①位置：广场开放区顶行居中两格（x=openArea.x+floor((openArea.width-2)/2)，y=openArea.y），空白板与贴纸张两套 16×16 瓦片（新 4 片 town-bulletin-left/right、town-bulletin-papers-left/right，透明底、只用既有固定调色板槽位，不含 r–v 与 k–q；不改布局、可走性、寻路、ambient 与 golden；有任意待处理项则贴纸张，由 PixelShell 以 needsYou.total>0 传给 drawTown；daylight 预混合与其他非灯光瓦片一致）。②热区：scene-hit-targets 新增 kind bulletin-board、action open-bulletin，小镇全景每布局一个两格宽热区，按既有裁剪与 y/x/key 空间序；热区可读名称经 I18n 含待处理总数；建筑内部不生成。③化身：复用 AvatarInteractable，公告栏两格各登记一个相邻交互物（prompt avatarBulletin、action open-bulletin），仅小镇全景登记，提示非聚焦 DOM 文本、Enter 确认与点击热区同一动作。④浮层：复用 .pixel-panel 对话框（标题、总数、空状态、只读提示、纸条列表）；数据直接使用既有 needsYou（buildNeedsYou 同一对象/分节顺序），PendingItem 仅增展示用 botId；纸条按 sections 顺序展开，含发起村民名、头像位（复用 DialogAvatar 回退）、种类图标+可见种类文字、摘要（空摘要用种类文字；密钥请求摘要只显示 name）；点纸条与点「需要你」条目共用 openChatTarget(item.chatId,null)+setPanel('none')，不做本地乐观改写；只读宿主显示「此 DSH 为只读」并禁用纸条按钮。⑤静态与无障碍：将 bulletinBoardPending 纳入 staticSignature，减少动态效果/quiet 下仅待处理有无变化也重绘一帧；新增文案进 ShellStrings 双语；热区/纸条可 Tab/Enter 并有可读名称，不扩大场景内键盘遍历豁免；无新增端点/日志/诊断。⑥文档与 Android：docs §5.2.1/§7.4/修订 23、处置表新增行；Android 缺口已登记 android-pixel-avatar details ③，不改 Android/roadmap。
+    answer: 架构师设计口径（据 roadmap 拍板与现场）：①位置：广场开放区顶行居中两格（x=openArea.x+floor((openArea.width-2)/2)，y=openArea.y），空白板与贴纸张两套 16×16 瓦片（新 4 片 town-bulletin-left/right、town-bulletin-papers-left/right，透明底、只用既有固定调色板槽位，不含 r–v 与 k–q；不改布局、可走性、寻路、ambient 与 golden；有任意待处理项则贴纸张，由 PixelShell 以 needsYou.total>0 传给 drawTown；daylight 预混合与其他非灯光瓦片一致）。②热区：scene-hit-targets 新增 kind bulletin-board、action open-bulletin，小镇全景每布局一个两格宽热区，按既有裁剪与 y/x/key 空间序；热区可读名称经 I18n 含待处理总数；建筑内部不生成。③化身：复用 AvatarInteractable，公告栏两格各登记一个相邻交互物（prompt avatarBulletin、action open-bulletin），仅在绘制回调与 drawTown/热区相同的全景判定 `room === undefined` 时登记（含 Bot 私聊仍画小镇全景）；进入真实房间不登记，提示非聚焦 DOM 文本、Enter 确认与点击热区同一动作。④浮层：复用 .pixel-panel 对话框（标题、总数、空状态、只读提示、纸条列表）；数据直接使用既有 needsYou（buildNeedsYou 同一对象/分节顺序），PendingItem 仅增展示用 botId；纸条按 sections 顺序展开，含发起村民名、头像位（复用 DialogAvatar 回退）、种类图标+可见种类文字、摘要（空摘要用种类文字；密钥请求摘要只显示 name）；点纸条与点「需要你」条目共用 openChatTarget(item.chatId,null)+setPanel('none')，不做本地乐观改写；只读宿主显示「此 DSH 为只读」，纸条照常点击跳转（与「需要你」一致），作答卡写入口由既有 ApprovalDock 只读逻辑禁用、全程不调用写端点。⑤静态与无障碍：将 bulletinBoardPending 纳入 staticSignature，减少动态效果/quiet 下仅待处理有无变化也重绘一帧；新增文案进 ShellStrings 双语；热区/纸条可 Tab/Enter 并有可读名称，不扩大场景内键盘遍历豁免；无新增端点/日志/诊断。⑥文档与 Android：docs §5.2.1/§7.4/修订 23、处置表新增行；Android 缺口已登记 android-pixel-avatar details ③，不改 Android/roadmap。
     status: resolved
     kind: requirement
     answered_by: roadmap
