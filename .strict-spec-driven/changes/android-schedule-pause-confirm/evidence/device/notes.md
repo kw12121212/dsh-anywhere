@@ -1,7 +1,7 @@
 # 2026-12-18 定时任务「暂停」二次确认真机验证（码农）
 
 设备：Redmi Note 5 `427076ea`（Android 9 / API 28，1080x2160）。
-安装包：`fix/android-schedule-pause-confirm` worktree 的 `assembleDebug` 产物（versionName 1.22.0 / versionCode 12200 / DEBUGGABLE；同 release keystore 签名，数据保留，firstInstallTime 仍 2026-12-03 16:45:04）。
+安装包：`feat/android-schedule-pause-confirm` worktree 的 `assembleDebug` 产物（versionName 1.22.0 / versionCode 12200 / DEBUGGABLE；同 release keystore 签名，数据保留，firstInstallTime 仍 2026-12-03 16:45:04）。
 mock：`/tmp/pause-mock/mock-dsh-server.mjs --port 13089 --manage`（从 `scripts/mock-dsh-*.mjs` 复制并打「任意会话」补丁：`sessions.has=()=>true`、`sessionCookie` 缺省 `'redmi-any'`），`adb -s 427076ea reverse tcp:13089 tcp:13089`；仅合成 mock 数据。
 路径：像素办公室 →「返回经典界面」→ 经典主页面顶栏「概览」→ 下滚「团队 → 定时任务」→ 日程页。
 
