@@ -52,6 +52,7 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | `pixel-office-sound-engine` | 音效引擎：单例 AudioContext、八类事件与提醒映射、设置页静音与音量持久化 | `electron-office-sound-engine` | 处置为保留；脚步、进入房间、任务完成、收到提问或审批、发送失败五类必需音效与界面点击/悬停音全部代码合成 8-bit、单例复用，静音与音量（0–100 默认 70）放设置页偏好页签并用本机 localStorage 持久化（静音全局、不按主机隔离、顶栏按钮保留同步），静音、音量 0 或窗口隐藏不发声，每个音效有视觉提示且文案经 I18n；Android 像素办公室暂无对等音效引擎与设置页静音/音量持久化能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-speech-bubbles` | 房间内部 DOM 名字标签与说话气泡：文本优先级、可读名称与隐私 | `electron-office-speech-bubbles` | 处置为保留；房间内部以 DOM 叠层显示名字标签与说话气泡，文本优先级与空白底板、像素皮肤与像素字体、双语可读名称，文本只在内存流转；小镇全景/私聊不出气泡、不拦截指针；Android 像素办公室暂无对等房间内 DOM 气泡与名字标签能力，缺口由里程碑 `android-pixel-parity` 对齐 |
 | `pixel-office-chat-dialog-toggle` | 聊天对话框：场景铺满主区域、可收起对话框、按 targetId 记忆、快捷键与主动打开强制展开、标题头像与回退 | `electron-office-fullscreen-scene` | 处置为保留；建筑内部没有固定聊天侧栏，聊天是浮在右侧的可收起对话框，收起状态按 targetId 记 localStorage 且默认展开，Ctrl/Cmd+Shift+D / 顶栏气泡按钮 / 对话框收起按钮切换，主动打开聊天强制展开并清除收起记忆，待处理审批浮层停在右侧列顶不随收起隐藏，头像 data:image 直接显示、imageRef 经 avatar 端点取图、失败回退像素小人头部帧；Android 像素办公室暂无对应能力，缺口由里程碑 `android-pixel-parity` 对齐 |
+| `pixel-office-ambient-actors` | 小镇全景长椅与环境生物：四类生物、确定性巡游、让行让位、纯装饰 | `electron-office-ambient-actors` | 处置为保留；广场开放区底行画长椅，广场有猫与鸟、每个含房间的街区按「狗、蝴蝶」循环各一只，锚点 / 允许地形与半径（猫广场开放区半径 2、鸟草地半径 2，以各自锚点为中心）/ 每 20 tick 一步的哈希方向 / 让行与让位全部写进场景规格 ambient 分区，由场景纯逻辑在 Bot 与 Agent 结算后结算；生物是纯装饰，不进 DOM、不生成热区、不进占用表、不参与 Bot 结算；画在建筑与村民之下，原色不随昼夜变化，蝴蝶只在春夏显示，减少动态效果或 quiet 取静态首帧，静态画面签名含生物（只有生物换格也重绘一帧）；长椅与生物帧只用既有调色板槽位，不新增令牌；Android 像素办公室暂无环境生物与长椅，缺口由里程碑 `android-pixel-parity` 的 `android-pixel-avatar` 对齐 |
 
 ## windows-app
 
