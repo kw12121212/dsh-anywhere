@@ -7,7 +7,7 @@ operations:
   ADDED:
     pixel-office-ambient-actors:
       strength: MUST
-      statement: 像素办公室的小镇场景包含纯装饰环境生物（猫、狗、鸟、蝴蝶），记录在场景独立的 ambient 数组（字段 id、species、cell、facing、moving，按 id 码点升序；cell 可为 null，表示本 tick 不显示）：种群由小镇规模确定性派生——广场固定一只猫（在长椅旁打盹、原地停留）与一只鸟（在最近装饰树旁、原地停留），每个含房间的街区按街区顺序在 dog、butterfly 间循环各一只；有巡游行为的狗在所在街区街道锚点半径 6 内的道路、广场与草地格巡游，蝴蝶在街区最近草地锚点半径 4 的草地格巡游；猫与鸟虽原地停留，其允许地形与半径同样由规格参数界定（猫：广场开放区、半径 2；鸟：草地、半径 2；各物种半径均以各自锚点为中心，允许格=地形允许且距锚点曼哈顿距离不超过半径、且非长椅/树/路灯格）；每 20 tick 一步，步进方向由 fnv1a32(生物 id+":"+floor(tick/20)) 取方向表一项决定（步进时 moving=true、facing=方向，否则停原格）；仅上一场景 tick 小于本 tick 时推进，同 tick 重建原样沿用上一拍 cell/facing/moving；无上一场景或无 prev.ambient 时落在各自锚点不动；上一场景存在该生物但其上一拍 cell 在当前布局下既不是该生物的允许格（地形与半径允许且非长椅/树/路灯格）也不等于其当前锚点（布局变化导致旧格过期，ambient-collision 参数 staleCell=return-to-anchor-if-not-allowed）时，同样视同没有上一拍、落在当前锚点不动（facing=facingDefault、moving=false），随后按既有让位规则结算；该过期检查先于同 tick 守卫与常规步进，上一拍 cell 仍为当前允许格或等于当前锚点时行为不变；不进入建筑内部、门格与工位，不踩长椅格；生物让行与让位：常规步进时目标格若被任一 Bot/Agent（本 tick 结算后）、其他生物本 tick 已结算的格子或尚未结算生物上一拍所在的格子、长椅格、树格、路灯格占用或超出允许地形与半径，则留在原格；另外 Bot/Agent 结算完成后若某只生物当前所在格被任一 Bot/Agent 占用，则该生物立即按方向表 up,right,down,left 找第一个合法的相邻格（地形与半径允许、非长椅/树/路灯、无任何 Bot/Agent、无其他生物本 tick 已结算的格子或尚未结算生物上一拍所在的格子）挪过去（不受 20 tick 步长与同 tick 守卫限制，猫与鸟同样适用）；四邻格都不可用时按距当前格曼哈顿距离升序、再 y 升序、x 升序在允许格（地形与锚点半径）内找第一个合法格挪过去；半径内全无合法格时该生物本 tick 的 cell 置为 null（不显示且不与村民同格），下一 tick 若锚点格合法且未被占则回到锚点，否则仍为 null；因此任何 tick 任何环境生物都不与任何 Bot 或 Agent 同格。树格由场景规格参数推出：镇内 CELL_VOID 且 (x*13+y*29)%17==0、不在任一 room.y-1 的「!」格（x=room.x+floor((room.width-1)/2), y=room.y-1）；路灯格按参数：遍历 corridorRows、每行 side=-1 后 +1、y=row.y+side、x0=row.xFrom..row.xTo 步长 6，段内 x=x0..min(x0+5,row.xTo) 取第一个镇内草地且非「!」、非树格、未被先前路灯占用的格；场景逻辑只读这些规格参数计算，渲染层与场景共用/一致性单测锁定 treeCells 与 townTreeCells、lampCells 与 townLampCells 相同。生物不进入 Bot 占用表、不阻塞 Bot、不参与 Bot 家判定/串门/寻路与冲突结算；不读墙钟与随机数。猫/狗/鸟/蝴蝶各用入库的 16×16 母版帧，广场画长椅瓦片；小镇全景渲染环境生物（画在建筑与村民之下、不进建筑内部），蝴蝶只在春夏显示（渲染层按既有季节档位隐藏，季节不进场景逻辑），减少动态效果或 quiet 时 frame 恒为 0 不播动画而位置照常按 tick；环境生物纯装饰，不进 DOM、不新增可聚焦元素/热区/Tab 顺序/界面文案，English 模式无未本地化中文；新母版帧与长椅瓦片经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验，只使用既有调色板槽位，不新增设计令牌/色值；golden 按新数组重冻并新增规则夹具。
+      statement: 像素办公室的小镇场景包含纯装饰环境生物（猫、狗、鸟、蝴蝶），记录在场景独立的 ambient 数组（字段 id、species、cell、facing、moving，按 id 码点升序；cell 可为 null，表示本 tick 不显示）：种群由小镇规模确定性派生——广场固定一只猫（在长椅旁打盹、原地停留）与一只鸟（在最近装饰树旁、原地停留），每个含房间的街区按街区顺序在 dog、butterfly 间循环各一只；有巡游行为的狗在所在街区街道锚点半径 6 内的道路、广场与草地格巡游，蝴蝶在街区最近草地锚点半径 4 的草地格巡游；猫与鸟虽原地停留，其允许地形与半径同样由规格参数界定（猫：广场开放区、半径 2；鸟：草地、半径 2；各物种半径均以各自锚点为中心，允许格=地形允许且距锚点曼哈顿距离不超过半径、且非长椅/树/路灯格）；每 20 tick 一步，步进方向由 fnv1a32(生物 id+":"+floor(tick/20)) 取方向表一项决定（步进时 moving=true、facing=方向，否则停原格）；仅上一场景 tick 小于本 tick 时推进，同 tick 重建原样沿用上一拍 cell/facing/moving；无上一场景、无 prev.ambient、上一场景 ambient 缺少该生物记录或其上一拍 cell 在当前布局下既不是该生物的允许格（地形与半径允许且非长椅/树/路灯格）也不等于其当前锚点（布局变化导致旧格过期，ambient-collision 参数 staleCell=return-to-anchor-if-not-allowed）时，均视同没有上一拍：落在当前锚点不动（facing=facingDefault、moving=false），随后按既有让位规则结算（锚点被任一 Bot/Agent 占用时立即让位）；上述检查先于同 tick 守卫与常规步进，上一拍 cell 仍为当前允许格或等于当前锚点时行为不变；不进入建筑内部、门格与工位，不踩长椅格；生物让行与让位：常规步进时目标格若被任一 Bot/Agent（本 tick 结算后）、其他生物本 tick 已结算的格子或尚未结算生物上一拍所在的格子、长椅格、树格、路灯格占用或超出允许地形与半径，则留在原格；另外 Bot/Agent 结算完成后若某只生物当前所在格被任一 Bot/Agent 占用，则该生物立即按方向表 up,right,down,left 找第一个合法的相邻格（地形与半径允许、非长椅/树/路灯、无任何 Bot/Agent、无其他生物本 tick 已结算的格子或尚未结算生物上一拍所在的格子）挪过去（不受 20 tick 步长与同 tick 守卫限制，猫与鸟同样适用）；四邻格都不可用时按距当前格曼哈顿距离升序、再 y 升序、x 升序在允许格（地形与锚点半径）内找第一个合法格挪过去；半径内全无合法格时该生物本 tick 的 cell 置为 null（不显示且不与村民同格），下一 tick 若锚点格合法且未被占则回到锚点，否则仍为 null；因此任何 tick 任何环境生物都不与任何 Bot 或 Agent 同格。树格由场景规格参数推出：镇内 CELL_VOID 且 (x*13+y*29)%17==0、不在任一 room.y-1 的「!」格（x=room.x+floor((room.width-1)/2), y=room.y-1）；路灯格按参数：遍历 corridorRows、每行 side=-1 后 +1、y=row.y+side、x0=row.xFrom..row.xTo 步长 6，段内 x=x0..min(x0+5,row.xTo) 取第一个镇内草地且非「!」、非树格、未被先前路灯占用的格；场景逻辑只读这些规格参数计算，渲染层与场景共用/一致性单测锁定 treeCells 与 townTreeCells、lampCells 与 townLampCells 相同。生物不进入 Bot 占用表、不阻塞 Bot、不参与 Bot 家判定/串门/寻路与冲突结算；不读墙钟与随机数。猫/狗/鸟/蝴蝶各用入库的 16×16 母版帧，广场画长椅瓦片；小镇全景渲染环境生物（画在建筑与村民之下、不进建筑内部），蝴蝶只在春夏显示（渲染层按既有季节档位隐藏，季节不进场景逻辑），减少动态效果或 quiet 时 frame 恒为 0 不播动画而位置照常按 tick；环境生物纯装饰，不进 DOM、不新增可聚焦元素/热区/Tab 顺序/界面文案，English 模式无未本地化中文；新母版帧与长椅瓦片经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验，只使用既有调色板槽位且不引用状态色（status.*）或保留槽位（reserved），不新增设计令牌/色值；golden 按新数组重冻并新增规则夹具。
       scenarios:
         ambient-spawn-and-array:
           - GIVEN: 团队有广场与至少一个含房间的街区
@@ -32,7 +32,7 @@ operations:
         ambient-assets-and-android:
           - GIVEN: 运行图集与场景规格校验及渲染单测
           - WHEN: 校验新母版帧、长椅瓦片与 Android 缺口
-          - THEN: ambient.json 四类母版帧与 town-bench 经 scripts/pixel-atlas.mts 打包进 atlas.bin/frames.json 并校验、场景色板不新增槽位色值；未实现环境生物对齐的 Android 像素办公室缺口登记在 android-pixel-avatar details ④，不改 Android 代码
+          - THEN: ambient.json 四类母版帧与 town-bench 经 scripts/pixel-atlas.mts 打包进 atlas.bin/frames.json 并校验、场景色板不新增槽位色值；未实现环境生物对齐的 Android 像素办公室缺口登记在 android-pixel-avatar details ④，不改 Android 代码；ambient 图像引用保留槽位（reserved）或状态槽位（status.*）时 pixel-atlas 校验报违例（pixel-atlas 测试含命中反例）
         ambient-relocates-when-villager-enters:
           - GIVEN: 某环境生物（含猫或鸟）所在格在本 tick Bot/Agent 结算后被某个 Bot 或 Agent 占用
           - WHEN: 本 tick 结算环境生物
@@ -45,6 +45,10 @@ operations:
           - GIVEN: 同一 id 的环境生物上一拍 cell 在当前布局下不再是其允许格且不等于其当前锚点（如团队从空团队变为含街区的团队、广场与小镇变大导致猫/鸟旧格过期）
           - WHEN: 本 tick 结算该生物（上一场景 tick 小于本 tick 或同 tick 重建）
           - THEN: 该生物视同没有上一拍、落在当前布局的锚点（cell=锚点、facing=facingDefault、moving=false），不沿用旧格也不按旧格走步；锚点被 Bot/Agent 占用时按既有让位规则立即让位；上一拍 cell 仍在当前允许格或等于当前锚点时保持原行为不变
+        ambient-missing-record-yields-to-villager:
+          - GIVEN: 上一场景没有 ambient 数组、或 ambient 为 []、或缺少某只生物的记录（如运行中新增含房间街区派生新生物 id），且本 tick 有 Bot 或 Agent 站在该生物的锚点上
+          - WHEN: 结算该生物
+          - THEN: 该生物视同没有上一拍落在当前锚点后立即按既有让位规则让位（不在被占的锚点上、不与任何 Bot/Agent 同格）；锚点无占用时留在锚点不动
   MODIFIED:
     pixel-office-animation-clock:
       strength: MUST
