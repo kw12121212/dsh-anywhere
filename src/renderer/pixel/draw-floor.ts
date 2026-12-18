@@ -18,7 +18,7 @@ import {
   type Rgba
 } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
-import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, cellKind, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
+import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, type Cell, cellKind, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
 import { type Scene, type SceneBot } from '../../main/scene/scene'
 import { INWORLD_PALETTE_SLOTS, type InworldDrawLayer } from './inworld-info'
 import { frameIndexFor, stepOffset } from './animation-clock'
@@ -176,6 +176,24 @@ export interface DrawFloorInput {
    * 画在家具层之上、小人层之下；缺省（或 null）时一笔不画，缓冲与不传时逐字节一致。
    */
   inworld?: InworldDrawLayer | null
+  /**
+   * 玩家化身的绘制态（pixel-office-player-avatar）：不传或 null 时一笔不画、缓冲与既有逐字节一致；
+   * 建筑内部只画在室内的化身（roomId 非 null），由调用方保证传入的就是当前房间里的化身。
+   */
+  avatar?: AvatarDrawState | null
+}
+
+/**
+ * 玩家化身的绘制态：cell 是当前格（移动中为本步的目标格），prevCell 是正在走的步的起点格（不在走时为 null）；
+ * moving 且非静态态时从 prevCell 插值到 cell。与小人共用取帧、叠层与画家序，不画状态图标。
+ */
+export interface AvatarDrawState {
+  readonly cell: Cell
+  readonly prevCell: Cell | null
+  readonly facing: string
+  readonly moving: boolean
+  readonly roomId: string | null
+  readonly appearance: Appearance
 }
 
 /** 悬停高亮目标：房间包围盒（kind=room，id=roomId）或小人身体框（kind=bot，id=botId / agentId）。 */
@@ -321,6 +339,22 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
       // Agent 小人不走动插值，但与 Bot 用同一套取帧规则
       draw: () => drawSprite(buffer, atlas, origin, frameW, appearance, agent.facing, agent.status, agent.moving, animPhase, staticFrames, view.scale)
     })
+  }
+  // 玩家化身（pixel-office-player-avatar）：建筑内部只画在当前房间里的化身；室外的化身不在室内画面出现。
+  //    取帧与小人相同（走动取 walk、待机取 idle），减少动态效果或 quiet 取首帧并直接画在目标格、不插值；不画状态图标。
+  const avatar = input.avatar ?? null
+  if (avatar !== null && avatar.roomId !== null) {
+    const base = spriteOrigin(avatar.cell.x, avatar.cell.y, cell, frameW, frameH, ox, oy)
+    const stepping = avatar.moving && !staticFrames && avatar.prevCell !== null
+    const offset = stepping ? stepOffset({ floorId, cell: avatar.prevCell }, { floorId, cell: avatar.cell }, stepProgress, cell) : { x: 0, y: 0 }
+    const origin = { x: base.x + offset.x, y: base.y + offset.y }
+    if (!outsideViewport(origin, frameW, frameH, view)) {
+      sprites.push({
+        y: origin.y,
+        x: origin.x,
+        draw: () => drawSprite(buffer, atlas, origin, frameW, avatar.appearance, avatar.facing, null, avatar.moving, animPhase, staticFrames, view.scale)
+      })
+    }
   }
   // 画家序按落点（脚底基线）：走动插值与静态态画到目标格时，落点可能不在当前格
   sprites.sort((a, b) => a.y - b.y || a.x - b.x)
@@ -512,7 +546,7 @@ function drawSprite(
   frameW: number,
   appearance: Appearance,
   facing: string,
-  status: string,
+  status: string | null,
   moving: boolean,
   animPhase: number,
   staticFrames: boolean,
@@ -520,7 +554,8 @@ function drawSprite(
 ): void {
   // 取帧按状态动画（帧清单 stateAnims）与动画相位：走动且非静态态取 walk，其余取状态对应的动作；
   // 减少动态效果或 quiet 时恒取首帧（error、done 等单帧动作自然恒定）
-  const anim = moving && !staticFrames ? 'walk' : (atlas.derivation.stateAnims[status] ?? 'idle')
+  // status 为 null 是玩家化身：走动取 walk、待机取 idle，且不画状态图标
+  const anim = moving && !staticFrames ? 'walk' : (status === null ? 'idle' : (atlas.derivation.stateAnims[status] ?? 'idle'))
   const frameIndex = frameIndexFor(animPhase, frameCountOf(atlas, anim, facing), staticFrames)
   const frame =
     selectFrame(atlas, anim, facing, frameIndex) ??
@@ -549,6 +584,7 @@ function drawSprite(
     })
   }
   // 状态图标：形状与颜色都来自帧清单（不只靠颜色），画在小人头顶正上方
+  if (status === null) return
   const icon = atlas.statusIcons.find((i) => i.state === status)
   if (icon === undefined) return
   const image = atlas.images.get(icon.image)

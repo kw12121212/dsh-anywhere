@@ -36,7 +36,7 @@ import {
   townLampCells,
   townTreeCells
 } from './daylight'
-import { firstFrame, frameCountOf, placeOpenAreaFurniture, resolvePart, selectFrame, type Highlight, TILE_PX, type Viewport } from './draw-floor'
+import { firstFrame, frameCountOf, placeOpenAreaFurniture, resolvePart, selectFrame, type AvatarDrawState, type Highlight, TILE_PX, type Viewport } from './draw-floor'
 import { buildingIndexMap, townAlertCell } from './town'
 
 export interface DrawTownInput {
@@ -66,6 +66,11 @@ export interface DrawTownInput {
    * 不传（或 null）保持既有基线，逐像素不变。建筑内部的 drawFloor 不传。
    */
   daylight?: DaylightState | null
+  /**
+   * 玩家化身的绘制态（pixel-office-player-avatar）：不传或 null 时一笔不画、缓冲与既有逐字节一致；
+   * 小镇全景只在化身处于室外（roomId 为 null）时画，在建筑里时与室内 Bot 一样不画在屋顶上。
+   */
+  avatar?: AvatarDrawState | null
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set<string>()
@@ -276,6 +281,21 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
     // Agent 小人不走动插值，但与 Bot 用同一套取帧规则
     addSprite(agent.cell, spriteOrigin(agent.cell.x, agent.cell.y, cell, frameW, frameH, ox, oy), scene.agentAppearanceOf(agent.agentId), agent.facing, agent.status, agent.moving)
   }
+  // 玩家化身（pixel-office-player-avatar）：只在室外（roomId 为 null）时画进全景，与小人混排进同一画家序；
+  //    走动且非静态态时从上一格插值到目标格，减少动态效果或 quiet 取首帧并直接画在目标格；不画状态图标。
+  const avatar = input.avatar ?? null
+  if (avatar !== null && avatar.roomId === null) {
+    const base = spriteOrigin(avatar.cell.x, avatar.cell.y, cell, frameW, frameH, ox, oy)
+    const offset = avatar.moving && !staticFrames && avatar.prevCell !== null ? townStepOffset(avatar.prevCell, avatar.cell, stepProgress, cell) : { x: 0, y: 0 }
+    const origin = { x: base.x + offset.x, y: base.y + offset.y }
+    if (!(origin.x >= view.width || origin.y >= view.height || origin.x + frameW <= 0 || origin.y + frameH <= 0)) {
+      layer.push({
+        base: origin.y + frameH,
+        x: origin.x,
+        draw: () => paintSprite(buffer, atlas, origin, frameW, avatar.appearance, avatar.facing, null, avatar.moving, animPhase, staticFrames, view.scale)
+      })
+    }
+  }
   layer.sort((a, b) => a.base - b.base || a.x - b.x)
   for (const item of layer) item.draw()
 
@@ -386,13 +406,14 @@ function paintSprite(
   frameW: number,
   appearance: Appearance,
   facing: string,
-  status: string,
+  status: string | null,
   moving: boolean,
   animPhase: number,
   staticFrames: boolean,
   scale: number
 ): void {
-  const anim = moving && !staticFrames ? 'walk' : (atlas.derivation.stateAnims[status] ?? 'idle')
+  // status 为 null 是玩家化身：走动取 walk、待机取 idle，且不画状态图标
+  const anim = moving && !staticFrames ? 'walk' : (status === null ? 'idle' : (atlas.derivation.stateAnims[status] ?? 'idle'))
   const frameIndex = frameIndexFor(animPhase, frameCountOf(atlas, anim, facing), staticFrames)
   const frame: CharacterFrame | null =
     selectFrame(atlas, anim, facing, frameIndex) ??
@@ -421,6 +442,7 @@ function paintSprite(
     })
   }
   // 状态图标：形状与颜色都来自帧清单（不只靠颜色），画在小人头顶正上方
+  if (status === null) return
   const icon = atlas.statusIcons.find((i) => i.state === status)
   if (icon === undefined) return
   const image = atlas.images.get(icon.image)

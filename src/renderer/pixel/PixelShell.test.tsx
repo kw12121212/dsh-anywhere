@@ -3,9 +3,12 @@
 // Shell 依赖 scene-core 已解析的 Atlas 与 SceneSpec：这里用 vi.mock 替换 buildScene，
 // 使组件测试不需要真实图集（渲染层保持无 node 依赖；真实图集的绘制由 node 侧的
 // draw-floor.render.test 与 e2e 覆盖）。
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from 'preact'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
+import { type Atlas, parseAtlas } from '../../main/scene/atlas'
+import { parseSceneSpec, type SceneSpec } from '../../main/scene/spec'
+import { isWalkable, type Cell, type FloorLayout } from '../../main/scene/layout'
 
 const scene = {
   tick: 0,
@@ -70,7 +73,7 @@ vi.mock('./sound', async (importOriginal) => {
 
 import './i18n' // 文案表加载时注入双语名称
 import { paint } from './canvas-painter'
-import { drawFloor, type DrawFloorInput, type Viewport } from './draw-floor'
+import { drawFloor, TILE_PX, type AvatarDrawState, type DrawFloorInput, type Viewport } from './draw-floor'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
 import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl } from './PixelShell'
@@ -98,8 +101,16 @@ const team = {
 
 // 图集只给帧清单的最小替身：状态到动作的映射，以及各动作在 down 朝向登记的帧数（idle 2、work 4、raise 2、walk 2、error/done 1）
 const frame = (anim: string, index: number): Record<string, unknown> => ({ id: `${anim}-down-${index}`, anim, dir: 'down', index, layout: 'down', flip: false, showProp: false, bob: 0, resolvedDir: 'down' })
+// 【适配理由】玩家化身的外观由帧清单登记的 avatar / hash / dimensions 派生（electron-office-player-avatar），外壳挂载时会算一次；
+// 既有图集替身只有 stateAnims 与帧清单，这里按真实帧清单的形态补一份最小的派生登记，既有断言不变。
+const dimension = (offset: number, variants: string[]): Record<string, unknown> => ({ reduce: 'modulo', bits: 4, offset, variants })
 const atlas = {
-  derivation: { stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' } },
+  derivation: {
+    stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' },
+    hash: { algorithm: 'fnv1a32', encoding: 'utf8', offsetUnit: 'bit' },
+    dimensions: { hair: dimension(0, ['a', 'b']), skin: dimension(4, ['light', 'tan']), body: dimension(8, ['narrow', 'wide']) },
+    avatar: { seedFrom: 'local.avatarSeed', outfit: 'default', prop: null }
+  },
   frames: [frame('idle', 0), frame('idle', 1), frame('work', 0), frame('work', 1), frame('work', 2), frame('work', 3), frame('raise', 0), frame('raise', 1), frame('walk', 0), frame('walk', 1), frame('error', 0), frame('done', 0)]
 } as never
 const spec = { int: () => 4 } as never // doneTicks 取自场景规格 states-done
@@ -3280,5 +3291,316 @@ describe('Shell > 建筑内部场景内的只读信息面板（electron-office-i
       const dump = JSON.stringify(Object.keys(store).map((key) => [key, store.getItem(key)]))
       for (const text of dataTexts) expect(dump.includes(text)).toBe(false)
     }
+  })
+})
+
+// ── 玩家化身（electron-office-player-avatar）────────────────────────────────────────
+// 用仓库根的真实图集与场景规格建真实场景（布局带广场、房间包围盒与门格），drawTown / drawFloor 仍是记录入参的桩：
+// 经绘制入参里的 avatar 断言化身画在哪、有没有画；经 window.dshPixel 替身断言读取与保存；点击 / 拖拽 / 按键走真实的 DOM 事件。
+describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  let realSpec: SceneSpec
+  let realAtlas: Atlas
+  let realBuild: typeof import('../../main/scene/scene').buildScene
+  beforeAll(async () => {
+    // happy-dom 下 import.meta.url 不是 file 协议：按 vitest 的工作目录（仓库根）读真实文件
+    const fs = (await import('node:fs' as string)) as { readFileSync(path: string): Uint8Array }
+    const text = (path: string): string => new TextDecoder().decode(fs.readFileSync(path))
+    realSpec = parseSceneSpec(text('testdata/pixel-office/scene-spec.json'))
+    realAtlas = parseAtlas(JSON.parse(text('assets/pixel/generated/frames.json')) as unknown, fs.readFileSync('assets/pixel/generated/atlas.bin'))
+    realBuild = (await vi.importActual<typeof import('../../main/scene/scene')>('../../main/scene/scene')).buildScene
+  })
+  const api = { getAvatarState: vi.fn<() => Promise<unknown>>(), saveAvatarState: vi.fn<(state: unknown) => Promise<boolean>>(), markRead: vi.fn<(chatId: string) => Promise<void>>() }
+  beforeEach(() => {
+    api.getAvatarState.mockReset().mockResolvedValue(null)
+    api.saveAvatarState.mockReset().mockResolvedValue(true)
+    api.markRead.mockReset().mockResolvedValue()
+    window.dshPixel = api as unknown as typeof window.dshPixel
+    stubStageSize(1280, 720)
+    drawCalls.mockClear()
+  })
+  afterEach(() => {
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+  /** 用真实场景管线替身建场景（团队快照 → 带广场 / 建筑 / 门格的布局）。 */
+  const useRealScene = (payload: unknown): void => {
+    sceneStub.impl = (previous, tick) => realBuild(realSpec, realAtlas, payload, null, previous as never, tick)
+  }
+  const buildFor = (payload: unknown): { layout: FloorLayout; bots: { botId: string; cell: Cell | null }[] } => {
+    const built = realBuild(realSpec, realAtlas, payload, null, null, 0)
+    const layout = built.layouts.values().next().value as FloorLayout
+    return { layout, bots: built.bots.map((b) => ({ botId: b.botId, cell: b.cell })) }
+  }
+  const spawn = (layout: FloorLayout): Cell => ({ x: layout.openArea.x + Math.floor((layout.openArea.width - 1) / 2), y: layout.openArea.y + Math.floor((layout.openArea.height - 1) / 2) })
+  /** 广场中心旁第一个可走的格（点击 / 按键的目标）。 */
+  const walkableNear = (layout: FloorLayout, from: Cell): Cell => {
+    for (const cell of [{ x: from.x + 1, y: from.y }, { x: from.x - 1, y: from.y }, { x: from.x, y: from.y + 1 }, { x: from.x, y: from.y - 1 }]) {
+      if (isWalkable(layout, cell.x, cell.y)) return cell
+    }
+    throw new Error('广场中心旁没有可走格')
+  }
+  type Drawn = DrawFloorInput & { avatar?: AvatarDrawState | null }
+  const draws = (): Drawn[] => (drawCalls.mock.calls as unknown as [Drawn][]).map((c) => c[0])
+  const lastDraw = (): Drawn => draws()[draws().length - 1]!
+  const lastTownDraw = (): Drawn => draws().filter((d) => d.floorId === undefined).at(-1)!
+  const lastRoomDraw = (): Drawn => draws().filter((d) => d.floorId !== undefined).at(-1)!
+  const canvasOf = (host: HTMLElement): HTMLCanvasElement => host.querySelector('canvas') as HTMLCanvasElement
+  /** 世界格中心换算成画布上的 CSS 坐标（按最近一次绘制的视口：scrollX = frame.x × scale）。 */
+  const clientOf = (cell: Cell): { x: number; y: number } => {
+    const view = lastDraw().view
+    const dpr = window.devicePixelRatio || 1
+    return { x: ((cell.x + 0.5) * TILE_PX * view.scale - view.scrollX) / dpr, y: ((cell.y + 0.5) * TILE_PX * view.scale - view.scrollY) / dpr }
+  }
+  const clickCell = (host: HTMLElement, cell: Cell): void => {
+    const { x, y } = clientOf(cell)
+    canvasOf(host).dispatchEvent(new MouseEvent('click', { clientX: x, clientY: y, bubbles: true, cancelable: true }))
+  }
+  const key = (code: string, target: EventTarget = window): void => {
+    target.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true }))
+  }
+  const hitOf = (host: HTMLElement, kind: string, id: string): HTMLButtonElement =>
+    host.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="${kind}"][data-target-id="${id}"]`) as HTMLButtonElement
+  const mountReal = (payload: unknown, extra: Record<string, unknown> = {}): HTMLElement => {
+    useRealScene(payload)
+    return mount({ team: payload, atlas: realAtlas, spec: realSpec, ...extra })
+  }
+
+  it('事件优先级：建筑热区优先（点击进入建筑内部、化身不动）；拖拽之后的 click 不触发化身穿行；画布短按才移动化身并保存', async () => {
+    const host = mountReal(team)
+    await flush()
+    await wait(40)
+    const { layout } = buildFor(team)
+    const centre = spawn(layout)
+    expect(api.getAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.getAvatarState.mock.calls[0]).toEqual([]) // 0 参
+    expect(lastTownDraw().avatar?.cell).toEqual(centre)
+    // 热区优先：点建筑热区进入建筑内部，化身不动、不保存
+    hitOf(host, 'room', 'room-1').click()
+    await flush()
+    await wait(40)
+    expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(40)
+    // 拖拽：越过阈值后释放，随后的 click 在捕获阶段被拦下，化身不动、不保存
+    const canvas = canvasOf(host)
+    const from = clientOf(centre)
+    canvas.dispatchEvent(new MouseEvent('pointerdown', { clientX: from.x, clientY: from.y, button: 0, bubbles: true, cancelable: true }))
+    canvas.dispatchEvent(new MouseEvent('pointermove', { clientX: from.x + 40, clientY: from.y, button: 0, bubbles: true, cancelable: true }))
+    canvas.dispatchEvent(new MouseEvent('pointerup', { clientX: from.x + 40, clientY: from.y, button: 0, bubbles: true, cancelable: true }))
+    clickCell(host, walkableNear(layout, centre))
+    await flush()
+    await wait(250)
+    expect(lastTownDraw().avatar?.cell).toEqual(centre)
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    // 画布短按：移到相邻可走格，走完保存一次 { cell, roomId }
+    const target = walkableNear(layout, centre)
+    clickCell(host, target)
+    await flush()
+    await wait(300)
+    expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false, roomId: null })
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: target, roomId: null })
+  })
+
+  it('化身在 R1、用户看 R2：点击画布与按方向键都不动、不保存、导航不变；化身在室内而用户看小镇全景时按键不动且镜头不变', async () => {
+    const { layout } = buildFor(team)
+    const room1 = layout.rooms.find((box) => box.roomId === 'room-1')!
+    const inside: Cell = { x: room1.interior.x + 2, y: room1.interior.y + room1.interior.height - 2 }
+    api.getAvatarState.mockResolvedValue({ cell: inside, roomId: 'room-1' })
+    const host = mountReal(team)
+    await flush()
+    await wait(40)
+    // 全景：室内的化身不画在全景上；按键不动且镜头不变
+    const before = lastTownDraw().view
+    key('ArrowDown')
+    key('KeyW')
+    await flush()
+    await wait(250)
+    const still = lastTownDraw()
+    expect(still.avatar == null).toBe(true) // 室内的化身不画在全景上
+    expect(still.view).toEqual(before)
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    // 进入 R2：化身在 R1，看 R2 时点击与按键都不动、不保存、导航不变
+    hitOf(host, 'room', 'room-2').click()
+    await flush()
+    await wait(40)
+    expect(lastRoomDraw().avatar == null).toBe(true) // 化身在 R1，看 R2 时不画
+    clickCell(host, { x: room1.door.x, y: room1.door.y })
+    key('ArrowDown')
+    await flush()
+    await wait(250)
+    expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="chat-placeholder"]')?.getAttribute('aria-label') ?? '').toContain('客服组')
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    // 回全景再进入 R1：化身仍在保存的格上（刚才在 R2 时的点击与按键都没动它）
+    ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(40)
+    hitOf(host, 'room', 'room-1').click()
+    await flush()
+    await wait(40)
+    expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1', moving: false })
+    // 在 R1 里按键：化身在当前取景里，照常走一格
+    key('ArrowDown')
+    await flush()
+    await wait(300)
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    expect(lastRoomDraw().avatar?.moving).toBe(false)
+  })
+
+  it('提示与 Enter：站在开放区村民旁边时显示「对话」，Enter 打开该村民的聊天，化身不动', async () => {
+    const openTeam = { ...team, sections: [team.sections[0]!], rooms: [team.rooms[0]!], bots: [team.bots[0]!, { ...team.bots[1]!, sectionId: null }] }
+    const { layout, bots } = buildFor(openTeam)
+    const bob = bots.find((b) => b.botId === 'bot-bob')!.cell!
+    const beside = walkableNear(layout, bob)
+    api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
+    const host = mountReal(openTeam)
+    await flush()
+    await wait(60)
+    const prompt = host.querySelector('[data-testid="avatar-prompt"]')
+    expect(prompt?.textContent).toBe('对话')
+    expect(prompt?.getAttribute('aria-hidden')).toBe('true')
+    expect((prompt as HTMLElement | null)?.style.left ?? '').not.toBe('')
+    key('Enter')
+    await flush()
+    await wait(40)
+    expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="chat-placeholder"]')).not.toBeNull()
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+  })
+
+  it('静态态（motion 为 quiet）换格：点击可走格后化身直接出现在目标格并保存一次，没有中间格', async () => {
+    const quiet = { ...team, prefs: { motion: 'quiet' } }
+    const host = mountReal(quiet)
+    await flush()
+    await wait(40)
+    const { layout } = buildFor(quiet)
+    const centre = spawn(layout)
+    const target = walkableNear(layout, centre)
+    const drawnBefore = draws().length
+    clickCell(host, target)
+    await flush()
+    await wait(40)
+    const seen = draws().slice(drawnBefore).map((d) => d.avatar?.cell)
+    expect(seen.length).toBeGreaterThan(0)
+    expect(seen.every((cell) => cell !== undefined && cell.x === target.x && cell.y === target.y)).toBe(true)
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: target, roomId: null })
+  })
+
+  it('先空团队后真实团队：就绪前只用广场中心、不读不存；真实团队到来后读一次并恢复建筑内的记录，中途不写广场中心', async () => {
+    useRealScene(null)
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    hosts.push(host)
+    render(<Shell lang="zh" platform="linux" team={null} online={true} atlas={realAtlas} spec={realSpec} />, host)
+    await flush()
+    await wait(40)
+    const { layout } = buildFor(team)
+    expect(lastTownDraw().avatar?.cell).toEqual(spawn(buildFor(null).layout)) // 就绪前：当前（空团队）布局的广场中心
+    expect(api.getAvatarState).not.toHaveBeenCalled()
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    const room1 = layout.rooms.find((box) => box.roomId === 'room-1')!
+    const inside: Cell = { x: room1.interior.x + 2, y: room1.interior.y + room1.interior.height - 2 }
+    api.getAvatarState.mockResolvedValue({ cell: inside, roomId: 'room-1' })
+    useRealScene(team)
+    render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={realAtlas} spec={realSpec} />, host)
+    await flush()
+    await wait(60)
+    expect(api.getAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.saveAvatarState).not.toHaveBeenCalled() // 中途不保存，更不会写广场中心
+    expect(lastTownDraw().avatar == null).toBe(true) // 室内的化身不画在全景上
+    hitOf(host, 'room', 'room-1').click()
+    await flush()
+    await wait(40)
+    expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
+  })
+
+  it('布局变化回退：已恢复在建筑内，换成没有这栋建筑的团队快照后回广场中心与小镇全景并保存一次，不重读保存记录', async () => {
+    const { layout } = buildFor(team)
+    const room1 = layout.rooms.find((box) => box.roomId === 'room-1')!
+    const inside: Cell = { x: room1.interior.x + 2, y: room1.interior.y + room1.interior.height - 2 }
+    api.getAvatarState.mockResolvedValue({ cell: inside, roomId: 'room-1' })
+    const host = mountReal(team)
+    await flush()
+    await wait(60)
+    hitOf(host, 'room', 'room-1').click()
+    await flush()
+    await wait(40)
+    expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
+    // 新快照：只剩 R2（R1 不在布局里）
+    const smaller = { ...team, sections: [team.sections[1]!], rooms: [team.rooms[1]!], bots: [team.bots[1]!] }
+    useRealScene(smaller)
+    render(<Shell lang="zh" platform="linux" team={smaller} online={true} atlas={realAtlas} spec={realSpec} />, host)
+    await flush()
+    await wait(60)
+    const next = buildFor(smaller).layout
+    expect(api.getAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: spawn(next), roomId: null })
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+    expect(lastTownDraw().avatar).toMatchObject({ cell: spawn(next), roomId: null })
+  })
+
+  it('焦点在输入框或按钮上时不响应方向键；焦点不在这些控件上才走；面板打开时不响应', async () => {
+    const host = mountReal(team)
+    await flush()
+    await wait(40)
+    const { layout } = buildFor(team)
+    const centre = spawn(layout)
+    const input = document.createElement('input')
+    host.appendChild(input)
+    key('ArrowDown', input)
+    await flush()
+    await wait(250)
+    expect(lastTownDraw().avatar?.cell).toEqual(centre)
+    key('ArrowDown', hitOf(host, 'room', 'room-1'))
+    await flush()
+    await wait(250)
+    expect(lastTownDraw().avatar?.cell).toEqual(centre)
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    // 带修饰键的按键归快捷键，不是化身
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'ArrowDown', key: 'ArrowDown', ctrlKey: true, bubbles: true, cancelable: true }))
+    await flush()
+    await wait(250)
+    expect(lastTownDraw().avatar?.cell).toEqual(centre)
+    // 焦点不在控件上：走一格
+    const down = { x: centre.x, y: centre.y + 1 }
+    if (isWalkable(layout, down.x, down.y)) {
+      key('ArrowDown')
+      await flush()
+      await wait(300)
+      expect(lastTownDraw().avatar?.cell).toEqual(down)
+      expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    }
+  })
+
+  it('inbox / save IPC：getAvatarState 恰在首次收到团队数据时调用一次；saveAvatarState 只在到达终点时写一次（中途每一步不写）', async () => {
+    const host = mountReal(team)
+    await flush()
+    await wait(40)
+    const { layout } = buildFor(team)
+    const centre = spawn(layout)
+    // 往广场里走远一点：沿可走格找 4 格以外的目标
+    let target: Cell | null = null
+    for (let dx = 1; dx < layout.openArea.width; dx++) {
+      const cell = { x: centre.x + dx, y: centre.y }
+      if (isWalkable(layout, cell.x, cell.y)) target = cell
+      else break
+    }
+    expect(target).not.toBeNull()
+    expect(target!.x - centre.x).toBeGreaterThanOrEqual(2)
+    clickCell(host, target!)
+    await flush()
+    await wait(60) // 走到一半：已有中间格的绘制，但还没保存
+    expect(draws().some((d) => d.avatar?.moving === true)).toBe(true)
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    await wait(150 * (target!.x - centre.x) + 200)
+    expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })
+    expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
+    expect(api.getAvatarState).toHaveBeenCalledTimes(1)
   })
 })

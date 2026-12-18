@@ -64,6 +64,11 @@ const isCoord = (value: unknown): value is number => typeof value === 'number' &
 const isPlainObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 /** 出生点：广场开放区中心格。 */
+/** 布局带广场与房间包围盒时才能承载化身：缺这两项的（半成品布局、只给镜头用的布局替身）不画化身、不响应输入。 */
+export function avatarLayoutUsable(layout: FloorLayout | undefined): layout is FloorLayout {
+  return layout !== undefined && layout.openArea !== undefined && Array.isArray(layout.rooms)
+}
+
 export function spawnAvatarCell(layout: FloorLayout): Cell {
   const area = layout.openArea
   return { x: area.x + Math.floor((area.width - 1) / 2), y: area.y + Math.floor((area.height - 1) / 2) }

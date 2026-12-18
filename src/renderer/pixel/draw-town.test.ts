@@ -10,7 +10,8 @@ import { buildScene, type Scene } from '../../main/scene/scene'
 import { benchCells, type SceneAmbient } from '../../main/scene/ambient'
 import { type SceneSpec, parseSceneSpec } from '../../main/scene/spec'
 import type { PixelBuffer, Rgba } from './blit'
-import { placeOpenAreaFurniture, placeRoomFurniture, TILE_PX } from './draw-floor'
+import { placeOpenAreaFurniture, placeRoomFurniture, TILE_PX, type AvatarDrawState } from './draw-floor'
+import { avatarAppearance } from '../../main/scene/appearance'
 import { drawFloor } from './draw-floor'
 import { drawTown } from './draw-town'
 import { buildingIndexMap, townAlertCell, workingRoomIds } from './town'
@@ -1124,5 +1125,62 @@ describe('draw-town > 环境生物（electron-office-ambient-actors）', () => {
       const drawnBare = drawFloor({ scene: bare, floorId, atlas, view: floorView, background: BACKGROUND })
       expect(bytesEqual(drawn, drawnBare), floorId).toBe(true)
     }
+  })
+})
+
+// —— 玩家化身（pixel-office-player-avatar）——
+
+describe('小镇全景的玩家化身（pixel-office-player-avatar）', () => {
+  const appearance = avatarAppearance(atlas, 'pixel-avatar')
+  const scene = makeScene(TWO_BLOCKS)
+  const layout = layoutOf(scene)
+  const plaza = { x: layout.openArea.x + 1, y: layout.openArea.y + 1 }
+  const avatar: AvatarDrawState = { cell: plaza, prevCell: null, facing: 'down', moving: false, roomId: null, appearance }
+  /** 缓冲里与 baseline 不同的像素数，以及是否都落在某格的小人帧矩形里（视口四周有 PAD 留白）。 */
+  const diffIn = (drawn: PixelBuffer, baseline: PixelBuffer, cell: Cell): { changed: number; insideFrame: boolean } => {
+    const x0 = PAD + cell.x * TILE_PX - 8
+    const y0 = PAD + (cell.y + 1) * TILE_PX - 48
+    let changed = 0
+    let insideFrame = true
+    for (let y = 0; y < drawn.height; y++) {
+      for (let x = 0; x < drawn.width; x++) {
+        const o = (y * drawn.width + x) * 4
+        if (drawn.data[o] === baseline.data[o] && drawn.data[o + 1] === baseline.data[o + 1] && drawn.data[o + 2] === baseline.data[o + 2]) continue
+        changed += 1
+        if (x < x0 || x >= x0 + 32 || y < y0 || y >= y0 + 48) insideFrame = false
+      }
+    }
+    return { changed, insideFrame }
+  }
+
+  it('不传或传 null 时输出逐字节不变；传入室外化身时像素只在该格的小人帧矩形里变化；在建筑里的化身不画在全景上', () => {
+    const baseline = render(scene)
+    expect(bytesEqual(render(scene, { avatar: null }), baseline)).toBe(true)
+    const { changed, insideFrame } = diffIn(render(scene, { avatar }), baseline, plaza)
+    expect(changed).toBeGreaterThan(40)
+    expect(insideFrame, '化身像素不伸进别的格').toBe(true)
+    const room = layout.rooms[0]!
+    const indoors: AvatarDrawState = { ...avatar, cell: { x: room.interior.x, y: room.interior.y }, roomId: room.roomId }
+    expect(bytesEqual(render(scene, { avatar: indoors }), baseline), '在建筑里的化身不画在屋顶上').toBe(true)
+  })
+
+  it('走动取 walk 帧（迈步帧随动画相位变化），减少动态效果或 quiet 取首帧并直接画在目标格、不插值；不画状态图标', () => {
+    const idle = render(scene, { avatar })
+    const walking = render(scene, { avatar: { ...avatar, moving: true } })
+    expect(bytesEqual(walking, idle), 'walk 第 0 帧是站立姿势').toBe(true)
+    // animPhase 同时驱动小人与环境生物的帧轮换：比对时基线取同一相位
+    const stepping = diffIn(render(scene, { avatar: { ...avatar, moving: true }, animPhase: 1 }), render(scene, { animPhase: 1 }), plaza)
+    expect(stepping.changed, 'walk 第 1 帧是迈步帧，与待机首帧不同').toBeGreaterThan(0)
+    expect(stepping.insideFrame).toBe(true)
+    expect(bytesEqual(render(scene, { avatar: { ...avatar, moving: true }, reducedMotion: true }), idle)).toBe(true)
+    expect(bytesEqual(render(scene, { avatar: { ...avatar, moving: true }, quiet: true }), idle)).toBe(true)
+    // 移动中从上一格插值到目标格：进度 0 落在上一格、1 对齐目标格
+    const from = { x: plaza.x, y: plaza.y - 1 }
+    expect(bytesEqual(render(scene, { avatar: { ...avatar, moving: true, prevCell: from }, stepProgress: 0 }), render(scene, { avatar: { ...avatar, cell: from, moving: true } }))).toBe(true)
+    expect(bytesEqual(render(scene, { avatar: { ...avatar, moving: true, prevCell: from }, stepProgress: 1 }), walking)).toBe(true)
+    // 不画状态图标：同一相位下差异全在小人帧矩形里（状态图标画在帧上方的上一行，矩形之外）
+    const { changed, insideFrame } = diffIn(render(scene, { avatar: { ...avatar, moving: true }, animPhase: 1 }), render(scene, { animPhase: 1 }), plaza)
+    expect(changed).toBeGreaterThan(0)
+    expect(insideFrame).toBe(true)
   })
 })

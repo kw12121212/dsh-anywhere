@@ -468,6 +468,25 @@ button {
   z-index: 1;
 }
 
+/* 玩家化身的交互提示（electron-office-player-avatar）：化身站在村民旁边时贴在化身头顶上方，Enter 确认对话。
+   不接收指针事件、不进 Tab 顺序；位置由重绘回调每帧写 left / top，平移只经 CSS 的 transform；配色与说话气泡同一套主题变量；不播动画。 */
+.pixel-avatar-prompt {
+  position: absolute;
+  z-index: 2;
+  box-sizing: border-box;
+  height: 24px;
+  line-height: 16px;
+  padding: 1px 4px;
+  border: 3px solid transparent;
+  border-image: var(--px-frame) 3 / 3px / 0 stretch;
+  background: var(--px-bubble);
+  color: var(--px-text);
+  font-size: var(--pixel-font-unit);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+}
+
 .pixel-speech-bubble {
   position: absolute;
   /* 层叠（bubble-occlusion-fix）：气泡在下、名字标签在上，同在 .pixel-floor__overlays 内；后绘制的小人气泡不再盖住别人的名字标签 */

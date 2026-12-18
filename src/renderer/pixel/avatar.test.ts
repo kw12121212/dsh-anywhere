@@ -11,6 +11,7 @@ import type { SceneSpec } from '../../main/scene/spec'
 import { parseSceneSpec } from '../../main/scene/spec'
 import {
   AVATAR_EXTRA_INTERACTABLES,
+  avatarLayoutUsable,
   BEAT_MS,
   advanceAvatar,
   avatarFollowFrame,
@@ -285,5 +286,15 @@ describe('相邻格交互', () => {
     expect(nextToBulletin.action).toEqual({ type: 'room-object', tab: 'board' })
     expect(findAdjacentInteractable({ x: 1, y: 18 }, combined)!.id).toBe('idle-e-plaza-1')
     expect(villagerInteractables(strollScene, undefined, { level: 'overview', roomId: null })).toEqual([])
+  })
+})
+
+describe('承载化身的布局', () => {
+  it('带广场与房间包围盒的布局才承载化身：缺 openArea / rooms 的半成品布局或布局替身不承载', () => {
+    const layout = town().layout
+    expect(avatarLayoutUsable(layout)).toBe(true)
+    expect(avatarLayoutUsable(undefined)).toBe(false)
+    expect(avatarLayoutUsable({ ...layout, openArea: undefined } as unknown as FloorLayout)).toBe(false)
+    expect(avatarLayoutUsable({ ...layout, rooms: undefined } as unknown as FloorLayout)).toBe(false)
   })
 })

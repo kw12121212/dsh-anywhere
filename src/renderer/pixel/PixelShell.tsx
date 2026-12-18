@@ -23,14 +23,18 @@ import { SettingsPanel, type SettingsTab } from './SettingsPanel'
 import { PixelIcon } from './PixelIcon'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
-import { DEFAULT_SOUND_MUTED, DEFAULT_SOUND_VOLUME, loadLocalSoundPrefs, saveLocalSoundPrefs, type LocalSoundPrefs } from './settings-prefs'
+import { DEFAULT_AVATAR_SEED, DEFAULT_SOUND_MUTED, DEFAULT_SOUND_VOLUME, loadLocalAvatarSeed, loadLocalSoundPrefs, saveLocalSoundPrefs, type LocalSoundPrefs } from './settings-prefs'
 import type { Cell, FloorLayout } from '../../main/scene/layout'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
 import { StatusLamp } from './StatusPanel'
 import { statusView } from './status'
 import { createSurface, paint } from './canvas-painter'
 import { BEAT_MS, createAnimationClock, hasVisibleAnimation, hasVisibleTownAnimation, needsSceneTick, type AnimationClock, type AnimationClockEnv } from './animation-clock'
-import { drawFloor, frameCountOf, type Highlight } from './draw-floor'
+import { drawFloor, frameCountOf, type AvatarDrawState, type Highlight, TILE_PX } from './draw-floor'
+import { advanceAvatar, avatarFollowFrame, avatarLayoutUsable, avatarRoomOfCell, findAdjacentInteractable, planClickMove, planKeyboardMove, restoreAvatar, sanitizeAvatarSaved, spawnAvatarCell, villagerInteractables, type AvatarDirection, type AvatarInteractable, type AvatarRuntime, type AvatarStep } from './avatar'
+import { readPathfindingRules, type PathfindingRules } from '../../main/scene/pathfinding'
+import { avatarAppearance, type Appearance } from '../../main/scene/appearance'
+import type { AvatarSaved } from '../../main/pixel-channels'
 import { type DaylightState, phaseAtHour, seasonAtMonth } from './daylight'
 import { drawTown, isIndoors } from './draw-town'
 import { bubbleKey, computeSceneBubbles, sceneBubblesSignature, type SceneBubbleOverlay } from './scene-bubbles'
@@ -553,6 +557,28 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const shownLayout = roomFloorId === undefined ? townLayout : ((scene.layouts.get(roomFloorId) ?? townLayout) as FloorLayout | undefined)
   const townLayoutRef = useRef(townLayout)
   townLayoutRef.current = shownLayout
+  // ── 玩家化身的渲染层状态（electron-office-player-avatar）────────────────
+  // 化身不进 Scene / encodeScene（golden 不变），运行态放在 ref 里：外观由本机种子派生（只存本机 localStorage，不上传）。
+  const avatarLook = useMemo<Appearance>(() => {
+    try {
+      return avatarAppearance(atlas, loadLocalAvatarSeed(window.localStorage))
+    } catch {
+      return avatarAppearance(atlas, DEFAULT_AVATAR_SEED)
+    }
+  }, [atlas])
+  const avatarRuntimeRef = useRef<AvatarRuntime | null>(null)
+  /** 收到过团队数据并恢复过：之后的布局变化只重校验，不再读本机保存。 */
+  const avatarReadyRef = useRef(false)
+  const avatarPathRulesRef = useRef<PathfindingRules | null>(null)
+  /** 正在走的一步的进度与起点（绘制插值用）。 */
+  const avatarStepRef = useRef<{ progress: number; prevCell: Cell | null }>({ progress: 1, prevCell: null })
+  const avatarStepFromRef = useRef<CameraFrame | null>(null)
+  const avatarRafRef = useRef<number | null>(null)
+  const avatarAdjacentRef = useRef<AvatarInteractable | null>(null)
+  const avatarPromptRef = useRef<HTMLDivElement | null>(null)
+  const avatarStringsRef = useRef(s)
+  avatarStringsRef.current = s
+  const [avatarPrompt, setAvatarPrompt] = useState<{ id: string; label: string } | null>(null)
   // 每拍要用的参数经 ref 读取，时钟回调只建一次
   const beatOptsRef = useRef({ doneTicks, frameCountOf: (_status: string, _facing: string): number => 0 })
   beatOptsRef.current = {
@@ -1248,6 +1274,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         setDialogPrefs((prev) => updateDialogPrefs(withChatDialogCollapsed(prev, dialogTargetId, !isChatDialogCollapsed(prev, dialogTargetId))))
         return
       }
+      // 玩家化身：方向键 / WASD 走一格、Enter 与相邻村民对话；只在化身画在当前取景里、且没有面板打开、焦点不在输入框 / 按钮上时生效
+      if (onAvatarKey(e)) return
       if (e.key === 'k' && e[mod] && !e.shiftKey) {
         e.preventDefault()
         setPanel('search')
@@ -1381,6 +1409,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       // 建筑内部场景内的只读信息面板（electron-office-inworld-info）：图形层交给 drawFloor，文字层同步到 DOM；小镇全景与 Bot 私聊返回空集
       const inworldPanels = computeInworldPanels({ ...common, ...motion, level, roomRaw: inworldDataRef.current.roomRaw, work: inworldDataRef.current.work })
       syncInworld(inworldPanels)
+      // 玩家化身：只在化身画在当前取景里时传绘制态（全景只画室外的化身，建筑内部只画当前房间里的化身），否则不传、一笔不画；
+      // 相邻格有村民时在化身头顶挂「对话」提示条（文字层在 DOM，位置按镜头帧写入）
+      const avatarRuntime = avatarRuntimeRef.current
+      const avatarDraw = avatarRuntime !== null && avatarInCurrentView(avatarRuntime) ? avatarDrawState() : null
+      const adjacent = avatarDraw === null ? null : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }))
+      syncAvatarPrompt(adjacent, avatarDraw?.cell ?? null)
       const paintArgs = {
         scene: current,
         atlas,
@@ -1391,7 +1425,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         animPhase: animPhaseRef.current,
         prevScene: prevSceneRef.current,
         stepProgress: stepRef.current,
-        highlight: hoverRef.current
+        highlight: hoverRef.current,
+        avatar: avatarDraw
       }
       const buffer =
         room === undefined
@@ -1443,6 +1478,230 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     setRoomObjectTab(action.tab)
   }
+  // ── 玩家化身的输入、步进、镜头跟随与保存（electron-office-player-avatar）──────────────────────────
+  /** 化身是否画在当前取景里：小镇全景（含 Bot 私聊仍画全景的情形）要求化身在室外；建筑内部要求化身就在当前房间。 */
+  const avatarInCurrentView = (runtime: AvatarRuntime): boolean => {
+    const state = navRef.current
+    const layout = townLayoutRef.current
+    if (!avatarLayoutUsable(layout)) return false
+    const room = state.level === 'room' && state.roomId !== null ? layout.rooms.find((box) => box.roomId === state.roomId) : undefined
+    return room === undefined ? runtime.roomId === null : runtime.roomId === room.roomId
+  }
+  /** 传给 drawTown / drawFloor 的绘制态：移动中为本步目标格（从起点格插值、朝向取本步方向），否则为当前格。 */
+  const avatarDrawState = (): AvatarDrawState | null => {
+    const runtime = avatarRuntimeRef.current
+    if (runtime === null) return null
+    const step = runtime.moving ? runtime.path[0] : undefined
+    return {
+      cell: step?.to ?? runtime.cell,
+      prevCell: step?.from ?? null,
+      facing: step?.direction ?? runtime.facing,
+      moving: runtime.moving,
+      roomId: runtime.roomId,
+      appearance: avatarLook
+    }
+  }
+  /** 只写本机 userData/pixel-avatar.json（按主机隔离，形状由主进程校验）；失败静默，不弹提示、不打断浏览。 */
+  const persistAvatar = (state: AvatarSaved): void => {
+    void window.dshPixel?.saveAvatarState?.(state)?.catch(() => {})
+  }
+  /** 路径规则惰性读取：首次点击 / 按键时才解析场景规格（既有用法不带化身时零开销）。 */
+  const avatarPathRules = (): PathfindingRules | null => {
+    if (avatarPathRulesRef.current === null) {
+      try {
+        avatarPathRulesRef.current = readPathfindingRules(spec)
+      } catch {
+        return null
+      }
+    }
+    return avatarPathRulesRef.current
+  }
+  /** 完成一步或直达后所在建筑变了：进了某栋建筑的门格就进入建筑内部，走出建筑就回小镇全景；都清空剩余路径。 */
+  const settleAvatarRoom = (runtime: AvatarRuntime, previousRoomId: string | null): boolean => {
+    if (runtime.roomId === previousRoomId) return false
+    runtime.path = []
+    runtime.moving = false
+    runtime.stepStartedAt = null
+    const layout = townLayoutRef.current
+    if (runtime.roomId !== null && layout !== undefined) {
+      const room = layout.rooms.find((box) => box.roomId === runtime.roomId)
+      if (room !== undefined && room.door.x === runtime.cell.x && room.door.y === runtime.cell.y) {
+        enterRoom(room.roomId, sceneRef.current?.model.roomById.get(room.roomId)?.floorId ?? null)
+      }
+    } else if (runtime.roomId === null) {
+      setNav(initialNav())
+    }
+    return true
+  }
+  /** 镜头柔跟：一步之内按进度从本步起点的帧向「化身格居中」的目标帧线性插值后钳制（适配倍数不变；相机过渡中不抢镜头）。 */
+  const followAvatarCamera = (cell: Cell, progress: number): void => {
+    const from = avatarStepFromRef.current
+    const target = cameraTargetRef.current
+    if (from === null || target === null || transitionRef.current !== null) return
+    const { viewW, viewH, inset } = measureView()
+    const minScale = fitScaleRef.current ?? fitScale(target.rect, viewW, viewH, inset)
+    cameraRef.current = avatarFollowFrame(from, { x: cell.x * TILE_PX + TILE_PX / 2, y: cell.y * TILE_PX + TILE_PX / 2 }, target.rect, viewW, viewH, minScale, inset, progress)
+  }
+  const stopAvatarLoop = (): void => {
+    if (avatarRafRef.current === null) return
+    cancelAnimationFrame(avatarRafRef.current)
+    avatarRafRef.current = null
+  }
+  /** 正常模式的步进循环：rAF 推进当前步、更新插值进度、镜头柔跟；走完一步处理进出建筑并保存位置，路径走完停止。 */
+  const avatarFrame = (now: number): void => {
+    avatarRafRef.current = null
+    const runtime = avatarRuntimeRef.current
+    const layout = townLayoutRef.current
+    const step = runtime === null ? undefined : runtime.path[0]
+    if (runtime === null || !avatarLayoutUsable(layout) || step === undefined) {
+      if (runtime !== null && runtime.moving) {
+        runtime.moving = false
+        runtime.stepStartedAt = null
+      }
+      return
+    }
+    const before = runtime.roomId
+    const advance = advanceAvatar(runtime, now, layout)
+    avatarStepRef.current = advance.progress < 1 ? { progress: advance.progress, prevCell: advance.prevCell } : { progress: 1, prevCell: null }
+    if (advance.progress < 1) followAvatarCamera(step.to, advance.progress)
+    if (advance.roomChanged) settleAvatarRoom(runtime, before)
+    // 只在到达终点停下或进出建筑时保存位置，中途每一步不写
+    if (advance.roomChanged || !runtime.moving) persistAvatar({ cell: runtime.cell, roomId: runtime.roomId })
+    schedulerRef.current?.request()
+    if (runtime.moving) avatarRafRef.current = requestAnimationFrame(avatarFrame)
+  }
+  const startAvatarSteps = (runtime: AvatarRuntime): void => {
+    if (runtime.path.length === 0 || runtime.moving) return
+    runtime.moving = true
+    runtime.stepStartedAt = performance.now()
+    avatarStepFromRef.current = cameraRef.current
+    avatarStepRef.current = { progress: 0, prevCell: runtime.path[0]!.from }
+    schedulerRef.current?.request()
+    if (avatarRafRef.current === null) avatarRafRef.current = requestAnimationFrame(avatarFrame)
+  }
+  /** 减少动态效果 / quiet：不播格间位移与走路帧，直接置为路径终点格（朝向取最后一段，进出建筑照常处理）、保存并直接重绘一帧。 */
+  const jumpAvatar = (runtime: AvatarRuntime, layout: FloorLayout, path: readonly AvatarStep[]): void => {
+    const last = path[path.length - 1]!
+    const before = runtime.roomId
+    runtime.cell = last.to
+    runtime.facing = last.direction
+    runtime.roomId = avatarRoomOfCell(layout, last.to)
+    settleAvatarRoom(runtime, before)
+    avatarStepRef.current = { progress: 1, prevCell: null }
+    persistAvatar({ cell: runtime.cell, roomId: runtime.roomId })
+    schedulerRef.current?.request()
+  }
+  /** 画布短按（拖拽之后的 click 在捕获阶段已拦下；热区 / 叠层是画布的兄弟节点，点它们不会落到这里）：反投影到格调 planClickMove；
+   *  不可走、化身不在当前取景都忽略——不移动化身、不切导航、不动镜头。 */
+  const onCanvasClick = (event: MouseEvent): void => {
+    const runtime = avatarRuntimeRef.current
+    const layout = townLayoutRef.current
+    const frame = cameraRef.current
+    if (runtime === null || !avatarLayoutUsable(layout) || frame === null || !avatarInCurrentView(runtime)) return
+    const rules = avatarPathRules()
+    if (rules === null) return
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    const { viewW, viewH, dpr } = measureView()
+    const view = frameViewport(frame, viewW, viewH)
+    const cellPx = TILE_PX * view.scale
+    const target = {
+      x: Math.floor((view.scrollX + (event.clientX - box.left) * dpr) / cellPx),
+      y: Math.floor((view.scrollY + (event.clientY - box.top) * dpr) / cellPx)
+    }
+    const path = planClickMove(rules, layout, runtime, target)
+    if (path === null) return
+    runtime.path = path
+    if (staticRef.current) {
+      jumpAvatar(runtime, layout, path)
+      return
+    }
+    startAvatarSteps(runtime)
+  }
+  const AVATAR_KEY_DIRECTIONS: Record<string, AvatarDirection> = { ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right' }
+  /** 焦点是否落在会自己吃按键的控件或浮层里（输入框、按钮、链接、可编辑区、对话框与面板）。 */
+  const avatarKeyBlocked = (target: EventTarget | null): boolean =>
+    target instanceof Element &&
+    target.closest('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="tab"], [role="menuitem"], .pixel-chat-dialog, .pixel-panel, .pixel-floor__overlays') !== null
+  /** 返回是否已由化身处理（处理了就不再走其他快捷键）。 */
+  const onAvatarKey = (e: KeyboardEvent): boolean => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return false
+    const direction = AVATAR_KEY_DIRECTIONS[e.code]
+    const confirm = e.code === 'Enter' || e.code === 'NumpadEnter'
+    if (direction === undefined && !confirm) return false
+    if (panelRef.current !== 'none' || roomObjectTabRef.current !== null || avatarKeyBlocked(e.target)) return false
+    const runtime = avatarRuntimeRef.current
+    const layout = townLayoutRef.current
+    if (runtime === null || !avatarLayoutUsable(layout) || !avatarInCurrentView(runtime)) return false
+    e.preventDefault()
+    if (confirm) {
+      const adjacent = avatarAdjacentRef.current
+      if (adjacent !== null) activateHit(adjacent.action)
+      return true
+    }
+    const path = planKeyboardMove(layout, runtime, direction)
+    if (path === null) return true // 不可走：不动
+    runtime.path = path
+    if (staticRef.current) jumpAvatar(runtime, layout, path)
+    else startAvatarSteps(runtime)
+    return true
+  }
+  /** 提示条状态：相邻交互物变了才重渲染；位置每帧按镜头帧写进 DOM（提示条在化身头顶上方，CSS 像素）。 */
+  const syncAvatarPrompt = (adjacent: AvatarInteractable | null, cell: Cell | null): void => {
+    avatarAdjacentRef.current = adjacent
+    const entry = adjacent === null ? undefined : avatarStringsRef.current[adjacent.prompt]
+    const label = typeof entry === 'string' ? entry : null
+    if (adjacent === null || label === null) {
+      setAvatarPrompt((prev) => (prev === null ? prev : null))
+      return
+    }
+    setAvatarPrompt((prev) => (prev !== null && prev.id === adjacent.id && prev.label === label ? prev : { id: adjacent.id, label }))
+    // 位置：元素挂载后由后续重绘写入（首帧元素还没挂上时跳过）
+    const el = avatarPromptRef.current
+    const frame = cameraRef.current
+    if (cell === null || el === null || frame === null) return
+    const { dpr } = measureView()
+    el.style.left = `${(((cell.x + 0.5) * TILE_PX - frame.x) * frame.scale) / dpr}px`
+    el.style.top = `${((cell.y * TILE_PX - 32 - frame.y) * frame.scale) / dpr}px`
+  }
+  useEffect(() => () => stopAvatarLoop(), [])
+  // 就绪与恢复：首次收到团队数据（team 不为 null）后的布局才就绪——就绪前只用当前布局的广场中心，不读取恢复、不保存、不做布局回退；
+  // 就绪时读一次本机保存并按当前布局校验恢复（非法或缺失回退广场中心），之后布局变化只用当前已持有的化身重新校验，
+  // 非法则回广场中心与小镇全景并保存，不重读保存记录。
+  useEffect(() => {
+    const layout = townLayout
+    if (!avatarLayoutUsable(layout)) return
+    if (!avatarReadyRef.current) {
+      if (team === null) {
+        avatarRuntimeRef.current = { cell: spawnAvatarCell(layout), facing: 'down', moving: false, roomId: null, path: [], stepStartedAt: null }
+        return
+      }
+      avatarReadyRef.current = true
+      const restore = (raw: unknown): void => {
+        const target = restoreAvatar(layout, sanitizeAvatarSaved(raw))
+        avatarRuntimeRef.current = { cell: target.cell, facing: 'down', moving: false, roomId: target.roomId, path: [], stepStartedAt: null }
+        schedulerRef.current?.request()
+      }
+      const api = window.dshPixel
+      if (api?.getAvatarState === undefined) {
+        restore(null)
+        return
+      }
+      api.getAvatarState().then((raw) => restore(raw), () => restore(null))
+      return
+    }
+    const runtime = avatarRuntimeRef.current
+    if (runtime === null || runtime.moving) return
+    const revalidated = restoreAvatar(layout, { cell: runtime.cell, roomId: runtime.roomId })
+    if (revalidated.roomId === runtime.roomId && revalidated.cell.x === runtime.cell.x && revalidated.cell.y === runtime.cell.y) return
+    runtime.cell = revalidated.cell
+    runtime.roomId = revalidated.roomId
+    runtime.path = []
+    runtime.moving = false
+    runtime.stepStartedAt = null
+    if (navRef.current.level !== 'overview') setNav(initialNav())
+    persistAvatar({ cell: runtime.cell, roomId: runtime.roomId })
+    schedulerRef.current?.request()
+  }, [townLayout, team])
   /** 悬停时要在位图缓冲里画高亮框的目标：只有房间与小人，四类对象热区不高亮。 */
   const hoverTargetOf = (hit: HitTarget): Highlight | null => (hit.kind === 'room' || hit.kind === 'bot' ? { kind: hit.kind, id: hit.id } : null)
   /** 热区的可读名称：房间与 Bot 复用总览、成员列表的叫法（缺名用通用名称，绝不回退到原始 id），四类对象用各自的双语名称。 */
@@ -1775,7 +2034,15 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               aria-label={townVisible ? s.townViewLabel : s.roomViewLabel(roomCrumb)}
               data-testid={nav.level === 'overview' ? 'town-canvas' : 'floor-canvas'}
               style={{ touchAction: 'none' }}
+              onClick={onCanvasClick}
             />
+            {/* 玩家化身的交互提示（electron-office-player-avatar）：站在村民旁边时显示「对话」，Enter 确认；不接收指针事件、不进 Tab 顺序，
+                位置由重绘回调按镜头帧写入（拖拽后的 click 在捕获阶段已被拦下，不会触发化身穿行） */}
+            {avatarPrompt !== null && (
+              <div class="pixel-avatar-prompt" data-testid="avatar-prompt" ref={avatarPromptRef} aria-hidden="true">
+                {avatarPrompt.label}
+              </div>
+            )}
             {/* 建筑内部场景内的只读信息面板文字（electron-office-inworld-info）：面板图形画在位图缓冲里，这里只有文字，排在热区与气泡之下；
                 位置由重绘回调每帧写 left / top / width / height。不接收指针事件，不进 Tab 顺序；任务、待办、目标与工具文本是数据，只进 DOM 文本与可读名称 */}
             <div class="pixel-inworld" ref={inworldRef} data-testid="inworld-layer">
