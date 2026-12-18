@@ -380,7 +380,9 @@ test.describe('玩家化身（pixel-player-avatar）', () => {
   test('不变 ⑦：Scene / golden 不变——全景只有两栋建筑的热区（化身不新增热区、不进 Tab 顺序），街区与建筑列表照旧', async () => {
     const page = await townOnline(TEAM)
     const hits = page.locator('[data-testid="scene-hit-target"]')
-    await expect(hits).toHaveCount(2)
+    // 【适配理由：pixel-town-bulletin-board 起全景多一个公告栏热区；本条断言的是「化身不新增热区」——热区只有两栋建筑加公告栏，没有化身类别】
+    await expect(hits).toHaveCount(3)
+    expect(await hits.evaluateAll((els) => els.map((el) => el.getAttribute('data-hit-kind') ?? '').sort())).toEqual(['bulletin-board', 'room', 'room'])
     await expect(page.locator('[data-testid="avatar-prompt"]')).toHaveCount(0)
     // 化身站在广场中心时不与任何村民相邻（开放区小人在自己的工位上）
     await expect(page.locator('[data-testid="room-cell"]')).toHaveCount(2)

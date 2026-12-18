@@ -358,6 +358,9 @@ test.describe('小镇全景（pixel-town-map）', () => {
     await page.keyboard.press('Tab')
     await expect(page.locator('[data-testid="scene-hit-target"][data-target-id="room-2"]')).toBeFocused()
     await page.keyboard.press('Tab')
+    // 【适配理由：pixel-town-bulletin-board 起广场顶行的公告栏也是一个热区，按空间顺序排在两栋建筑之后、街区跳转之前；多按一次 Tab 经过它】
+    await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="bulletin-board"]')).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(page.getByTestId('block-jump')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.locator('[data-testid="room-cell"]', { hasText: '平台组' })).toBeFocused()
