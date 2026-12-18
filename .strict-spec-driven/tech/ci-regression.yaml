@@ -82,3 +82,10 @@ rules:
         - e2e/pixel-actor-interaction.spec.ts 发言 ①：让听者先进入等你处理站到举手格，再让同建筑的小人发言，断言举手格的帧签名变化且发言结束后保持
       bad:
         - 对坐在工位上工作的小人断言「发言后朝向像素变化」：朝向从 down 变为 right，取帧却回退到同一幅朝下待机首帧，断言永远不成立
+  pixel-pending-wiring-registered:
+    strength: SHOULD
+    statement: 像素办公室新增暂不接入任何入口的渲染层纯逻辑模块（例如只由后续变更接线的模型文件）时，把它的仓库相对路径登记进 scripts/pixel-reachability.mts 的 PENDING_WIRING，并把该文件注释里的待接线个数同步成数组长度；这条登记由接入它的那个变更删除，不提前删，也不在接入后遗留。
+    rationale: pixel-town-crop-model 方案预审 R1 的阻塞 B1：farm-crops.ts 只由后续变更 pixel-town-farm-map 接线，方案初稿没有登记，入口可达性扫描会把它判成未登记的孤儿模块而使完整回归失败。此前名单从 14 个清空时注释没有同步，测试标题里也残留旧个数，说明这条登记惯例既没有写进标准也没有检查兜底。
+    enforcement:
+      method: test
+      detail: 完整回归命令末尾的 node scripts/pixel-reachability.mts：入口不可达且未登记的模块、已可达却仍留在 PENDING_WIRING 的模块（stalePending）、名单里登记但不存在的文件，三者任一出现即扫描失败；注释里的个数没有自动检查，由评审目视核对与数组长度一致。

@@ -568,7 +568,7 @@ categories:
     lesson-90b258:
       title: 按「与基线做差」解格的走动探针：小人只有一两列落在观察窗边缘时会被解到相邻行
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/testing/lesson-90b258.yaml
     lesson-5fe5c1:
       title: 位图里「某调色板色零像素或新增像素」的断言先数基线：目标色常已存在于家具与精灵瓦片
