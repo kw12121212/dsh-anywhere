@@ -1,0 +1,6 @@
+52:  manage: schedules  ok
+57:  manage: schedules  ok
+65:  manage: schedules  ok
+67:  manage: schedule-pause sessionId,id,active ok
+72:  manage: schedule-pause sessionId,id,active ok
+79:  manage: schedules  ok
