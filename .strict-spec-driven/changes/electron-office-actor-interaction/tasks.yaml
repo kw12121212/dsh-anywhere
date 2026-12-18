@@ -21,7 +21,7 @@ sections:
       text: |-
         文档与处置表：`docs/pixel-office-design.md` §5.4 新增 `### 5.4.1 村民互动与朝向` 小节（朝向优先级 displacement > speaking > new-delegation > 沿用上一拍、首帧 defaultFacing；同建筑说话规则与多数方向/平局方向表/最小 botId 听者目标；新委派 delegationStartedAt 字段与 14 字段 shape、目标建筑门格转向；等待举手格候选（排除访客顶行、成员工位与已摆放家具格）与分配算法、走到举手 raise、等待消失回工位；渲染层化身同房间举手朝向覆盖与完成态打勾跳动+四粒 status.done 粒子、减少动态效果/quiet 静态；不新增文案/DOM/令牌；Android 缺口登记 details ②），§7.1 动作集注明举手帧 4 方向×2 帧（朝左/朝右取对应朝向帧不翻闪），文末修订记录追加 `| 修订 22 | 2026-12-18 | 变更 electron-office-actor-interaction：… |`；`docs/pixel-office-must-disposition.md`「pixel-office 新增需求登记」新增 `| `pixel-office-actor-interaction` | … |` 行。
         门命令：实跑证据（基点 e308f4d）：本命令改前退出 1、零输出（缺新文件/标记）；命令 394 字节、sha16 c5b9c11dcea7b96e、零分号、bash -n 0。改后输出 T3_ACTOR_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-avatar-4 && mkdir -p /tmp/dnr-interact && grep -qF '### 5.4.1 村民互动与朝向' docs/pixel-office-design.md && grep -qE '^\| 修订 22 \| 2026-12-18 \|.*electron-office-actor-interaction' docs/pixel-office-design.md && grep -qF '| `pixel-office-actor-interaction` |' docs/pixel-office-must-disposition.md && echo T3_ACTOR_DOCS_OK
   Testing:
     actor-interaction-fixture-and-e2e:
