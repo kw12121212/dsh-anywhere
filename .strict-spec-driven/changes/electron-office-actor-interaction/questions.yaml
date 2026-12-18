@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-actor-interaction
+open: []
+resolved:
+  - id: requirement-problem
+    question: 村民互动要解决什么现状问题？
+    context: 现状 SceneBot 有 facing/speaking，但 not moving 保留上一拍 facing，同建筑的人不互相面对；等你处理的 Bot 只原地举手，没有新委派转向与完成打勾动效。
+    answer: roadmap planned change electron-office-actor-interaction details：SceneBot 已有 facing 与 speaking 两个记录字段，states-moving 规定不移动时保留上一场景的 facing，所以小人到达后永远朝向最后一步行走的方向，同建筑的人不会互相面对。需要：建筑内有人 speaking 时同建筑其他小人下一 tick 面向说话者、说话者面向建筑内大多数人；Bot 出现 startedAt 晚于上一场景的新委派时转向目标建筑的门；出现新的等你处理项时走到所在建筑门口内侧举手格并切到 raise 姿态，作答后回工位；完成态播放打勾动效并冒出像素粒子（表现层）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 锁定场景规格新规则、重冻 golden、e2e 触发发言/委派/提问截图、a11y/i18n 与处置表。
+    answer: roadmap planned change details 验收：golden 全绿；e2e 用夹具触发发言、委派与提问后截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：姿态只是辅助，等你处理仍以状态图标的形状加颜色与可读名称表达；不新增界面文案。新增需求先在 docs/pixel-office-must-disposition.md 落行。里程碑 done_criteria：有等待处理项的村民走到建筑门口内侧举手，作答后回工位，场景输出与化身位置无关。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 确认依赖已满足；只在场景逻辑与渲染层表现变化，化身不进 Scene；不读取未登记字段。
+    answer: roadmap planned change depends_on electron-office-idle-stroll、electron-office-player-avatar（均已归档）。触发数据只用 scene-read-fields 已登记字段：speaking（live.work.rooms[].speaking）、委派（live.work.delegations，含 startedAt/status）、等待（states-waiting 既有判定）与角色/布局；「被 @ 时转身」首版不做（里程碑 intake mention-reaction 已拍板）。化身按 intake avatar-state 不进 Scene 与 encodeScene，场景输出与化身位置无关；只有渲染层在化身同房间时覆盖举手 Bot 的表现朝向。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 不新增数据源/状态/文案/DOM/资产色值，不改 Android，不改状态优先级与既有寻路/串门/冲突。
+    answer: roadmap 里程碑 out 与计划变更边界：不改状态判定与优先级（states-priority 七态不变）；不读未登记字段、不做「被 @ 时转身」；不新增界面文案/DOM 元素/可聚焦元素/Tab 顺序；不新增设计令牌、调色板槽位或美术资产（完成粒子用既有 status.done 槽位，举手复用既有图层与新增 4 方向动作帧）；不把化身写入 Scene/golden；不改 Android（缺口登记 android-pixel-avatar details ②）；不做公告栏/日历/农场等后续事项；不改手动拖拽口径与寻路/冲突/串门语义。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一朝向优先级、同建筑/说话者多数方向/新委派检测字段、等待举手格分配、渲染表现覆盖与完成粒子、golden 重冻与 Android 缺口。
+    answer: 架构师设计口径（据 roadmap 拍板与现场代码）：①朝向优先级 displacement（本 tick cell 变化取位移方向）> speaking > new-delegation > 沿用上一拍；首帧/无记录取 defaultFacing 且不应用互动规则；Agent 朝向不变。②同建筑指 currentRoomId 非 null 且 cell 在该房间内部或门格；多名说话者时非说话者面向 botId 码点最小者；说话者面向同建筑其他 Bot 按主导轴（绝对值大者，相等取 x 优先）计数的多数方向，平局按 up,right,down,left；无目标继续下一优先级。③新委派用 SceneBot 新派生字段 delegationStartedAt（活动且目标房间有效的委派按 startedAt 最大、并列 roomId 码点最小；无则 null）判断 current > previous（null 按 0），静止 Bot 转向目标房间门格方向。④等待举手目标格：房间内部格排除访客位顶行与成员工位格，按距门格曼哈顿升序、y、x 排序；同房间等待 Bot 按 botId 升序取第 k 个；不足或无房间沿用原目标格；等待消失后回原工位/访客位。⑤渲染层仅在建筑内部且化身与举手 Bot 同房间不同格时，把 waiting Bot 表现朝向改向化身（同主导轴规则；不改格子/场景）；新增 raise 四方向帧。⑥完成态粒子：正常动效按 doneSeen/tick 完成年龄画图标跳动+四粒 2×2 像素粒子（既有 status.done 槽位），staticFrames 只画静态图标。⑦重冻全部既有 expected 与 5 份 previous-scene 夹具补 delegationStartedAt，新增 rule-actor-interaction 夹具与敏感性；Android 缺口细节②登记，不改 Android。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

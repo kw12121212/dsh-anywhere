@@ -1,0 +1,93 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-actor-interaction:
+      strength: MUST
+      statement: 像素办公室的村民（Bot）按场景规格新增的 interaction 分区规则产生确定的朝向与举手行为，朝向与位置变化进入 Scene 与 encodeScene 输出：不读墙钟、随机数或 tech/pixel-endpoints 的 scene-read-fields 之外字段；「被 @ 时转身」首版不做。每 tick 朝向按固定优先级取第一个成立且有有效方向的结果：① 本 tick 小人 cell 与上一场景不同（寻路位移、冲突错位或空闲踱步移动了一格）时取从上一格指向本格的朝向；② 否则同建筑有人 speaking 时按说话规则转向；③ 否则本 tick 出现新委派时转向目标建筑的门；④ 否则沿用上一场景 facing；上一场景不存在或无该小人记录时取 states-moving 的 defaultFacing 且不应用说话/新委派朝向；Agent 小人的朝向保持既有规则。同建筑指 currentRoomId 非 null 且小人 cell 在该房间内部或门格；有 speaking 小人时，非说话小人面向同建筑 botId 码点最小的说话者，说话者面向同建筑其他小人中人数最多的方向（dx、dy 均非 0 时取绝对值较大的轴，两轴绝对值相等取水平轴 x 优先；平局按方向表 up,right,down,left 取先者）；无其他小人或方向无定义时继续下一优先级。SceneBot 新增派生字段 delegationStartedAt（number|null）：取该 Bot 所有活动委派（status 不在 visiting-delegation 的 terminalStatuses 内且目标房间有效）中 startedAt 最大、并列取 roomId 码点最小者的 startedAt，没有有效活动委派为 null（startedAt 缺失按 0）；当本 tick 该值严格大于上一场景该 Bot 的 delegationStartedAt（上一场景缺失或 null 按 0）时视为出现新委派，静止且不受说话规则支配的 Bot 把朝向转向该委派目标建筑门格的方向（已在门格或方向无定义时继续下一优先级）。处于 states-waiting「等你处理」状态的 Bot，其目标格改为所在建筑门口内侧的举手格：候选格为该房间内部格中排除访客位所在最上一行与房间全部成员工位格后的格，按距门格曼哈顿距离升序、再 y 升序、x 升序排列，同房间等待处理的 Bot 按 botId 码点升序依次取第 k 个候选格；候选不足或没有所在房间时沿用原目标格；Bot 沿既有寻路走到该举手格（到达前照常行走、目标格输出为举手格）并以状态映射的 raise 姿态表示举手，等待处理消失（states-waiting 判定不再成立）后目标格回到原工位或访客位并走回去；不改变状态判定、优先级、数据来源与等待判定，不新增等待字段。渲染层在建筑内部且化身与举手 Bot 在同一房间时，只把 status 为 waiting 的 Bot 的表现朝向覆盖为朝向化身的方向（同一主导轴 x 优先方向规则；同格或无方向时保持场景 facing），不改变格子、场景输出与快照；其他状态、不同房间与小镇全景不覆盖。完成态（status 为 done）在正常动效下按 doneSeen 与 tick 计算完成年龄，播放打勾状态图标的上下跳动并在其四周散出四粒 2×2 像素粒子（只用既有调色板槽位 status.done，无新增资产、色值或令牌），场景 tick 在 doneTicks 个节拍后照常回落后续状态；系统开启减少动态效果或团队 motion 为 quiet 时只画静态勾图标、不跳动也不冒粒子。场景规格 interaction 分区的参数写死唯一取值并由实现做支持取值断言，不支持的取值抛 SceneSpecError；states-moving 与 states-scene-bot-shape 同步修订（SceneBot 字段集合为十四项）；全部既有冻结场景快照重冻并新增规则夹具 rule-actor-interaction 与期望快照，golden 全绿。姿态只是辅助，等你处理仍以状态图标的形状加颜色与可读名称表达；不新增界面文案、DOM 元素、可聚焦元素或 Tab 顺序，English 模式无未本地化中文；Android 像素办公室的对应能力缺口登记在里程碑 android-pixel-parity 的 android-pixel-avatar details ②，本变更不改 Android 代码。
+      scenarios:
+        speaking-turn:
+          - GIVEN: 同一房间内两名以上 Bot 均在室内且本 tick 未移动，其中至少一名 speaking；另房间/广场/Agent 存在
+          - WHEN: 结算该 tick
+          - THEN: 非说话 Bot 面向同建筑 botId 码点最小的说话者；说话者面向同建筑其他小人按主导轴 x 优先方向计数的多数方向（平局按 up,right,down,left 取先者）；无其他小人时说话者不按说话规则转向而落到下一优先级；其他房间、广场与 Agent 不受影响
+        facing-priority-and-delegation-turn:
+          - GIVEN: 某 Bot 上一场景 delegationStartedAt 为 100 且静止在工位，本 tick 出现 startedAt=200 的有效活动委派（目标房间门格与自身格不同）；另有本 tick 移动一格的 Bot、无新委派 Bot、首帧/上一场景无记录 Bot 与 Agent
+          - WHEN: 结算该 tick 并按更新后的规格校验规则取值
+          - THEN: 朝向按移动格变 > speaking > 新委派 > 沿用上一场景的优先级取第一个成立结果；新委派 Bot 面向目标建筑门格方向（主导轴 x 优先），未超过上一场景 startedAt 的旧委派不触发转向；首帧/无记录取 defaultFacing 且不应用说话/新委派朝向；SceneBot.delegationStartedAt 输出当前选中有效活动委派的 startedAt（无则 null）；Agent 朝向不变
+        waiting-raise-walk-and-return:
+          - GIVEN: 同一房间两名 Bot 同时进入 states-waiting（另有一名访客等待），上一场景都在工位/访客位；随后等待处理仍存在并最终被作答消除
+          - WHEN: 连续结算若干 tick
+          - THEN: 两 Bot 目标格改为本房间排除访客位最上一行与全部成员工位格后距门格最近的候选格，按 botId 码点升序各取不同格、互不重叠且不与访客位或工位冲突；沿既有寻路走到举手格，状态 waiting、按状态映射显示 raise 姿态；等待判定消失后目标格回到原工位/访客位并沿寻路走回去；无所在房间或候选不足时沿用原目标格
+        waiting-raise-avatar-facing-presentation:
+          - GIVEN: 建筑内部某 Bot status 为 waiting 且场景 facing 为任意方向，化身在同一房间另一格（另设同格、不同房间与小镇全景对照）
+          - WHEN: 渲染该房间内部场景与小镇全景
+          - THEN: 仅当化身与举手 Bot 在同一房间且格子不同时，该 Bot 的表现朝向覆盖为朝向化身的方向（主导轴 x 优先）；同格、无方向、不同房间、无化身与小镇全景不覆盖；被覆盖 Bot 的格子、Scene facing 与 golden 快照不变，其他状态 Bot 不覆盖
+        done-check-effect-and-reduced-motion:
+          - GIVEN: 某 Bot 出现 done 状态且进入 doneTicks 完成窗口
+          - WHEN: 连续按节拍渲染正常动效与减少动态效果/quiet 两种状态，并与无 done Bot 的同一场景对照
+          - THEN: 正常动效下打勾状态图标按完成年龄上下跳动并在其四周画出四粒 2×2 像素粒子（既有 status.done 槽位；位置随年龄向外散开），场景 tick 在 doneTicks 后回落后续状态；减少动态效果或 quiet 下只画静态勾图标、不跳动不冒粒子，tick 照常推进；无 done Bot 或未接入动效参数时既有渲染输出逐字节不变；不新增资产、色值或令牌
+        scene-spec-interaction-rules:
+          - GIVEN: 场景规格新增 interaction 分区 4 条规则与更新后的 states-moving、states-scene-bot-shape
+          - WHEN: 运行场景规格校验、支持取值断言与确定性检查
+          - THEN: interaction-facing-priority、interaction-speaking-turn、interaction-delegation-turn、interaction-waiting-raise 的参数唯一并与语句算法一致；实现不支持的取值抛 SceneSpecError 不静默沿用；states-scene-bot-shape 字段为十四项且含 delegationStartedAt；同一 state/live/上一场景/tick 重复构建输出逐项相同、不读墙钟随机数与未登记字段
+        golden-refreeze-and-fixture:
+          - GIVEN: 9 份既有冻结场景快照与新增 rule-actor-interaction 夹具（覆盖发言、新/旧委派、多个等待 Bot 走举手格与回工位）
+          - WHEN: 重冻全部快照并运行 golden.test 与敏感性用例
+          - THEN: 既有 9 份 expected 由参考实现重冻入库并记录差异来源（新增 delegationStartedAt、朝向与举手目标格变化），5 份既有 previous-scene 夹具补字段；新夹具 expected/actor-interaction.json 冻结并与 manifests 登记一致；敏感性地改方向表或其他规则参数后快照不再相等、不支持取值抛错；全部 golden 全绿
+        a11y-i18n-and-android-gap:
+          - GIVEN: 中文与 English 两种语言、只读宿主下查看举手等待与完成动效
+          - WHEN: 检查界面文案、DOM、可读名称与 Android 缺口登记
+          - THEN: 姿态只是辅助，等你处理仍以状态图标的形状加颜色与可读名称表达；不新增界面文案、DOM 元素、可聚焦元素、热区或 Tab 顺序，English 模式无未本地化中文；Android 像素办公室对齐缺口登记在里程碑 android-pixel-parity 的 android-pixel-avatar details ②，本变更不改 Android 代码
+  MODIFIED:
+    pixel-office-data-driven-walk:
+      strength: MUST
+      statement: 小人只按数据与场景规格的确定性规则走动：Bot 被委派到别的群、工作目标房间变化或群成员变化时，小人沿小镇地图的可通行路径走到目标房间（建筑或广场格）；跨街区移动在同一张小镇地图上沿主路、街区街道与支路用确定性四邻接 A 星逐 tick 逐格走过去，不做跨层瞬移、不直接跳到入口格；被移出群时走回它的家；目标不可达或目标格不可走时停在原格等待并在下一 tick 重试。空闲（状态 idle、currentRoomId/homeRoomId/targetCell/memberRoomIds 与上一场景一致，且上一拍在目标工位或上一拍在允许踱步格且 moving=false、waitTicks=0）的 Bot 另按 scene-spec 的 states-idle-stroll 规则踱步：每 40 tick 为一段，段序号=floor(tick/40)，由 botId 与段序号拼成的字符串做 UTF-8 FNV-1a 32 位哈希决定是否起步、方向与步数（h 偶数才起步、方向按 hash 位段取方向表一项、步数 1 到 3 步）；仅在所在建筑内部的可走格（排除该房间全部工位、访客位与按规格参数推出的已摆放家具格）或开放广场工位周边半径内的可走格（排除全部开放工位、Agent 工位与按规格参数推出的已摆放家具格）中沿方向逐 tick 直行一格（每 tick 最多一格；仅上一场景 tick 小于本 tick 时推进，资格成立但同 tick 重建时原样沿用上一拍 cell/facing/moving/waitTicks，不转寻路也不被拉回工位），不进入门格与道路格，不与任何小人或 Agent 同格（结算顺序固定为静止者、新出现 Bot 与 Agent 先占格并记录上一拍位置，再踱步者，再寻路者；踱步者不进入其他 Bot 上一拍站位，下一格被占则本 tick 不动且不增加等待计数、不触发错位），踱步时 moving=false（正常模式每 150ms 跳一格、不播走路动画，减少动态效果或 quiet 下同样直接显示当前格）；走完 1 到 3 步后留在原地等下一段；不改 currentRoomId、homeRoomId、targetCell、memberRoomIds 与状态优先级；任何非空闲状态成立时下一 tick 由既有寻路走回工位或访客位；空闲 Bot 走回家或进群途中经过门格/道路/允许格时不被踱步截停，最终停在工位；踱步不读墙钟与随机数，不新增可聚焦元素或界面文案。像素办公室不提供拖拽或手动移动小人的操作。 处于 states-waiting 的 Bot 按 interaction-waiting-raise 把目标格改为所在建筑门口内侧的举手格，沿既有寻路走到该格举手，等待处理消失后目标位回到工位或访客位并走回去；该移动不改变状态判定、优先级与既有寻路/冲突/串门语义。
+      scenarios:
+        delegation-walk:
+          - GIVEN: 某小人位于它的家
+          - WHEN: 该 Bot 出现指向另一街区里另一群的有效委派
+          - THEN: 小人沿小镇道路逐格走到该群建筑的工位并停下，过程中不瞬移
+        removed-from-room:
+          - GIVEN: 某小人位于某个房间
+          - WHEN: 该 Bot 被移出该群
+          - THEN: 小人沿道路走回它的家
+        no-manual-move:
+          - GIVEN: 用户在小镇地图或建筑内部视图
+          - WHEN: 用户拖动某个小人
+          - THEN: 小人的位置不因此改变
+        idle-stroll-in-room:
+          - GIVEN: 某空闲 Bot 位于建筑内部的工位格，上一场景已存在且目标未变，某段首 tick 的 botId+段序号哈希为偶数
+          - WHEN: 逐 tick 推进场景
+          - THEN: 该 Bot 在该房间内部的可走格（不含全部工位、访客位与已摆放家具格）沿哈希决定的方向逐 tick 直行，每 tick 最多一格，总步数 1 到 3 步（遇不可走或被占即停），踱步时 moving=false，走完留在原地等下一段；currentRoomId、homeRoomId、targetCell、memberRoomIds 与状态保持 idle 不变；上一场景 tick 不小于本 tick 时原样沿用上一拍 cell/facing/moving/waitTicks，不转寻路也不被拉回工位
+        idle-stroll-open-plaza:
+          - GIVEN: 某空闲 Bot 属于开放工位区（广场）且目标未变，某段首 tick 的 hash 为偶数
+          - WHEN: 逐 tick 推进场景
+          - THEN: 该 Bot 在开放广场内距自己工位曼哈顿距离不超过半径的可走格中逐 tick 直行 1 到 3 步，不进入道路、不占任何开放工位、Agent 工位或已摆放家具格，也不与其他小人同格；踱步时 moving=false，走完留在原地等下一段
+        non-idle-returns-to-seat:
+          - GIVEN: 某空闲 Bot 已踱步离开工位到房间内另一可走格
+          - WHEN: 该 Bot 出现工作、等待、暂停、异常、掉线或完成等任一非空闲状态
+          - THEN: 下一 tick 起该 Bot 由既有寻路沿可通行路径走回它的工位（或访客位）并停下，踱步剩余步数作废
+        idle-stroll-occupancy-and-boundaries:
+          - GIVEN: 某空闲 Bot 的踱步下一格是工位、访客位、门格、道路格或已被先结算的 Bot 或 Agent 占用
+          - WHEN: 该 tick 结算踱步
+          - THEN: 该 Bot 本 tick 留在原格、不移动到该格，waitTicks 不增加且不触发错位；Agent 不参与踱步
+        reduced-motion-stroll-presentation:
+          - GIVEN: 系统开启减少动态效果或团队 motion 为 quiet
+          - WHEN: 空闲 Bot 按规则踱步
+          - THEN: 场景状态与输出照常按规则变化，表现层和正常模式一样直接显示在踱步后的格上（踱步时 moving=false，不播走路帧与插值）；不新增可聚焦元素与界面文案
+        idle-stroll-skips-furniture:
+          - GIVEN: 某空闲 Bot 的踱步方向下一格是已摆放的工位桌、显示器、白板、便签墙、目标条、沙发、绿植，或广场的工位桌与显示器
+          - WHEN: 该 tick 结算踱步
+          - THEN: 该 Bot 不进入该家具格（视为不可走），留在原格，waitTicks 不增加且不触发错位
+        idle-stroll-return-home-not-intercepted:
+          - GIVEN: 某空闲 Bot 被加入新群或走回家，途中经过门格、道路格与建筑内部允许踱步格，上一拍仍在移动（moving=true 或 waitTicks>0 或在道路上）
+          - WHEN: 逐 tick 推进场景
+          - THEN: 该 Bot 不满足踱步资格，继续由既有寻路走回目标工位并最终停在工位，不在门口或允许踱步格被截停；只有停在工位后才可在后续段起步踱步
+        idle-stroll-same-tick-rebuild:
+          - GIVEN: 空闲 Bot 已在允许踱步格，上一场景 tick 等于本 tick（同 tick 数据推送重建场景）
+          - WHEN: 以同一 tick 重建场景
+          - THEN: 该 Bot 原样沿用上一拍的 cell、facing、moving（false）与 waitTicks，不移动、不被寻路拉回工位，也不改变 targetCell/currentRoomId
+  REMOVED: {}
