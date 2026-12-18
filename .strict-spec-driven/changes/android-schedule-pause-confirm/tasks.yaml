@@ -7,20 +7,20 @@ sections:
   Implementation:
     red-baseline-pause-confirm:
       text: 红基线（未改生产代码前必须先红）：scripts/android-schedule-pause-confirm.test.mts 已由架构师在红基线提交中写好；先原样实跑 npx vitest run scripts/android-schedule-pause-confirm.test.mts 必须退出 1、Test Files 1 failed (1)、Tests 失败（来自生产代码尚未实现暂停确认，而非测试语法/正则错误），贴红灯输出。本任务不修改任何生产源码；若测试自身有语法或正则缺陷，停手回报架构师，不自行改测试。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-schedule-pause-confirm.test.mts
     impl-pause-confirm:
       text: 按 design 修改 android/app/src/main/kotlin/work/keepwriting/dshanywhere/SchedulePages.kt：①在 deleting 旁新增 `var pausing by remember { mutableStateOf<Schedules.Task?>(null) }`（与 deleting 独立）；②把暂停/恢复按钮的 onClick 改为：`if (t.status == "active") { pausing = t } else { act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, t.status != "active")) }`（进行中只记录待确认任务、不直接发请求；已暂停的恢复保持直发），按钮文案/可见性/busy 禁用不变；③在 deleting?.let 之后新增暂停确认块 `pausing?.let { t -> val taskInFlightKey = "sc:task:${t.sessionId.orEmpty()}:${t.id}"; ConfirmDialog(tr("暂停「${t.title}」？", "Pause \"${t.title}\"?"), tr("暂停后不再自动运行，可随时恢复。", "It will not run automatically until you resume it."), tr("暂停", "Pause"), onConfirm = { act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, false)) }, onDismiss = { pausing = null }) }`（ConfirmDialog 确认按钮会先调 onDismiss 再 onConfirm，onConfirm 用捕获的 t 发送）。不改 Schedules.canPause/Requests.pause、不改删除块、不改 SchedulesPage 其他逻辑。实跑 npx vitest run scripts/android-schedule-pause-confirm.test.mts 必须退出 0，并跑 npm run typecheck 退出 0。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-schedule-pause-confirm.test.mts
   Testing:
     targeted-test-green:
       text: 定向绿门：npx vitest run scripts/android-schedule-pause-confirm.test.mts 必须退出 0，Test Files 1 passed (1)，Tests 全过（数字以实际为准）；并对照红基线提交在未改生产代码时失败、修复后通过。贴 Test Files/Tests 行与退出码。
-      status: pending
+      status: complete
       command: npx vitest run scripts/android-schedule-pause-confirm.test.mts
     android-build:
       text: Android :app 编译门：在 worktree 内先跑 node scripts/build-android-tstunnel.mts（产出不入库的 tstunnel.aar，退出 0），再按既有环境（unset ANDROID_SDK_ROOT；JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem；ANDROID_HOME=$HOME/Android/Sdk）实跑 android/gradlew -p android assembleDebug，必须 BUILD SUCCESSFUL 退出 0，产出 android/app/build/outputs/apk/debug/app-debug.apk（app 构建产物被 gitignore 忽略，不入库）。贴退出码与产物路径/大小；若缺 SDK/keystore 等环境失败，立即停手回报缺项，不跳过。
-      status: pending
+      status: complete
       command: node scripts/build-android-tstunnel.mts && (unset ANDROID_SDK_ROOT; export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk; android/gradlew -p android assembleDebug)
   Verification:
     mutation-drill:
