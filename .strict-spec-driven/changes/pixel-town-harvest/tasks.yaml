@@ -7,7 +7,7 @@ sections:
   Implementation:
     harvest-core-and-layout:
       text: 农场收获纯逻辑与走道布局（t1）：按 delta-spec/design 实现 `src/renderer/pixel/farm-harvest.ts` 纯逻辑（注入 now、无 DOM/node/Electron、不读 Date.now/随机/网络、无中文与任务正文）：`farmWalkable`/`farmSpawnCell`（出生格 (1,2)）、`farmHarvestView`（可收获与隐藏判定：done 且未被本机标记且 now<updatedAt+3*86400000 可收获；本机标记或 now>=updatedAt+3*86400000 自动入箱则隐藏；非 done 无收获入口；30 天保留/淘汰辅助）、`farmBinCounts`（按注入 now 的本地日历日今天/昨天统计 done 作物 species，固定顺序 CROP_SPECIES，仅 count>0）、`farmAdjacentInteractables`（成熟可收获作物与 bin 格，按 y/x/id 码点序）及常量边界；更新 `src/renderer/pixel/farm-map.ts` 使群垄每条占两行（垄后一行可通行草地走道，最后一条后也留；空田在全部垄与走道后；`height` 相应增长、`width` 只随最长垄），保持垄序/固定景物/树/菜园/97 片瓦片与现有其它接口语义；更新 `farm-map.test.ts` 几何期望（写【适配理由】说明走道行距）并新增 `farm-harvest.test.ts` 覆盖边界（3 天恰满/前 1 毫秒、30 天恰满/前 1 毫秒、时区本地日今天/昨天/跨月、今天/昨天按种类计数、空日、隐藏/可收获、相邻候选排序、可通行/阻挡与出生格、不读任务正文/无中文字面量）；不改 `farm-crops.ts`、scene-spec/golden、testdata 与 assets。门命令：vitest 2 文件全过 + typecheck。 门/验证命令指纹：510 字节、sha16 68e091be26f89051。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
