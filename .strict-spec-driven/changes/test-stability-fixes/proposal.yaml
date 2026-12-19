@@ -17,7 +17,8 @@ scope:
   in:
     - 测试稳定性修复：逐项在 dev `5f89ff6` 收集改前可复现/可红证据；`pixel-chat-live-refresh` 查清首连超时→不可达→重连退避的根因并在根因处最小修复，`ChatPanel newBadge` 查清与实时消息到达/底部判定/计时相关的竞态并在根因处修复，`pixel-town-map` 过渡次数采样窗口查清时序或采样口径并修稳，`ApprovalDock` 计时敏感/焦点契约用例查清同步/时序根因并修稳，`pixel-about-update` 把标题「19 键」更正为与断言一致的「21 键」。
     - 验证：每个 flaky 项修后单文件（或目标用例）至少 5 次连续通过并留下日志；`pixel-about-update` 目标用例实跑通过；最后跑完整回归（config.yaml 命令不变，Android 段口径照旧）并核对范围白名单/红线，留档证据。
+    - t1 修复连带暴露的既有测试缺陷：`e2e/pixel-office.spec.ts` 的「English 模式下骨架的可见文案无中文」把团队数据的中文块名（研发/运营）误当界面文案——不改产品 i18n 与数据名，改为分开断言英文模板 `Buildings in {block}` 与数据名，顶栏与标题仍断言无中文，其余断言（Town、Needs you）保留。
   out:
     - 不放宽、删除或 skip 既有断言，不用固定 sleep 或单纯加大超时阈值掩盖竞态，不降低覆盖率；不改产品行为、接口、DSH 端点；不改 `pixel-town-farm-map` 变更与其 worktree；不做 `pixel-town-harvest`/成长功能；不改 android、testdata、package*、tools、.github/workflows、`src/preload`、scripts、assets、docs、roadmap；不碰 main/tag，不 archive、不 push。
 unchanged_behavior:
-  - 既有测试对用户行为的断言语义与覆盖不变（仅 `e2e/pixel-about-update.spec.ts` 标题按断言更正为 21 键）；连接成功/失败/重连退避的既有规格行为与超时语义不变；`pixel-town-farm-map` worktree `dsh-anywhere-pixel-town-farm-2`/分支 `feat/pixel-town-farm-2` 不被触碰；主仓 dev `5f89ff6`、main `f274d85`、tag `v1.22.0` 不变。
+  - 既有测试对用户行为的断言语义与覆盖不变（仅 `e2e/pixel-about-update.spec.ts` 标题按断言更正为 21 键；`e2e/pixel-office.spec.ts` 的 English 无中文断言按产品口径区分界面模板与中文团队数据，产品 i18n 行为不变）；连接成功/失败/重连退避的既有规格行为与超时语义不变；`pixel-town-farm-map` worktree `dsh-anywhere-pixel-town-farm-2`/分支 `feat/pixel-town-farm-2` 不被触碰；主仓 dev `5f89ff6`、main `f274d85`、tag `v1.22.0` 不变。

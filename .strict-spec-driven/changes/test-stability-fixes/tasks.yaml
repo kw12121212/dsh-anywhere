@@ -93,9 +93,30 @@ sections:
         grep -qE '[0-9]+ passed' /tmp/ts-fix/t5-about.log
         test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t5-about.log)" = 0
         echo T5_ABOUT_TITLE_OK
+    fix-office-english-data-names:
+      text: t1 修复连带暴露的既有测试缺陷：`e2e/pixel-office.spec.ts` 的「English 模式下骨架的可见文案无中文」用例原本把列表可读名称整串当界面文案；t1 让团队数据在页面就绪时即到达后，`blockListLabel(block)` 模板带出中文团队数据块名（研发/运营）导致断言失败。核实用例注释本就要求只断言界面文案、团队数据不译：保留顶栏/标题无中文与 Town/Needs you 断言，把列表可读名称改为断言英文模板 `^Buildings in `（以及数据块名原样显示/不出现中文模板「的建筑列表」），不改产品 `i18n.ts` 与数据；目标用例连续 3 次 + 整文件 1 次通过。改后按 t6 重跑完整回归。 门/验证命令指纹：952 字节、sha16 c16c4abbd73f2738。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
+        mkdir -p /tmp/ts-fix
+        npm run build > /tmp/ts-fix/t5b-build.log 2>&1
+        xvfb-run -a npx playwright test e2e/pixel-office.spec.ts -g 'English 模式下骨架的可见文案无中文' > /tmp/ts-fix/t5b-target-1.log 2>&1
+        grep -qE '[0-9]+ passed' /tmp/ts-fix/t5b-target-1.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t5b-target-1.log)" = 0
+        for i in 2 3
+        do
+          xvfb-run -a npx playwright test e2e/pixel-office.spec.ts -g 'English 模式下骨架的可见文案无中文' > /tmp/ts-fix/t5b-target-$i.log 2>&1
+          grep -qE '[0-9]+ passed' /tmp/ts-fix/t5b-target-$i.log
+          test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t5b-target-$i.log)" = 0
+        done
+        xvfb-run -a npx playwright test e2e/pixel-office.spec.ts > /tmp/ts-fix/t5b-office-full.log 2>&1
+        grep -qE '[0-9]+ passed' /tmp/ts-fix/t5b-office-full.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t5b-office-full.log)" = 0
+        echo T5B_OFFICE_ENGLISH_OK
   Verification:
     final-regression-and-gates:
-      text: 最终验证与完整回归：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T6_REGRESSION_EXIT=0`、`T6_ANDROID_ONLY_KNOWN_GAP`、`T6_GUARD_ZERO`、`T6_SCOPE_OK`、`T6_REDLINE_ZERO`、`T6_CLEAN_TREE_OK`；范围白名单：3 个 e2e spec、`src/renderer/pixel/**`、`src/main/dsbot/**`、`src/main/index.ts`、本变更目录；红线：android、testdata、package*、tools、.github/workflows、src/preload、scripts、docs、assets、src/main 其它文件、e2e 其它文件零改动；无未跟踪、树干净。过门后 apply 本任务并提交状态，未 archive/未 push。 门/验证命令指纹：3121 字节、sha16 bd171172e89a68fb。
+      text: 最终验证与完整回归：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T6_REGRESSION_EXIT=0`、`T6_ANDROID_ONLY_KNOWN_GAP`、`T6_GUARD_ZERO`、`T6_SCOPE_OK`、`T6_REDLINE_ZERO`、`T6_CLEAN_TREE_OK`；范围白名单：4 个 e2e spec、`src/renderer/pixel/**`、`src/main/dsbot/**`、`src/main/index.ts`、本变更目录；红线：android、testdata、package*、tools、.github/workflows、src/preload、scripts、docs、assets、src/main 其它文件、e2e 其它文件零改动；无未跟踪、树干净。过门后 apply 本任务并提交状态，未 archive/未 push。 门/验证命令指纹：3135 字节、sha16 2fc65259397fa76f。
       status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1 && mkdir -p /tmp/ts-fix && test -f e2e/pixel-chat-live-refresh.spec.ts && test -f e2e/pixel-town-map.spec.ts && test -f e2e/pixel-about-update.spec.ts && test -f src/renderer/pixel/ChatPanel.test.tsx && test -f src/renderer/pixel/ApprovalDock.test.tsx && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/ts-fix/t6-base-cmd.txt && test "$(wc -c < /tmp/ts-fix/t6-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/ts-fix/t6-base-cmd.txt && node -e "
@@ -117,4 +138,4 @@ sections:
                     fails.append(tc.get('classname','')+'.'+tc.get('name',''))
         expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
         sys.exit(0 if total>0 and set(fails)==expected else 1)
-        " && echo T6_ANDROID_ONLY_KNOWN_GAP && node scripts/native-retirement.mts > /tmp/ts-fix/t6-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/ts-fix/t6-guard.out && echo T6_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(e2e/pixel-(chat-live-refresh|town-map|about-update)\.spec\.ts|src/renderer/pixel/.*|src/main/dsbot/.*|src/main/index\.ts|\.strict-spec-driven/changes/test-stability-fixes/.*)$' | wc -l)" = 0 && echo T6_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android testdata package-lock.json package.json tools .github/workflows | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- scripts | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- docs | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- assets | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(dsbot/.*|index\.ts)$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- e2e | grep -vE '^e2e/pixel-(chat-live-refresh|town-map|about-update)\.spec\.ts$' | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T6_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T6_CLEAN_TREE_OK
+        " && echo T6_ANDROID_ONLY_KNOWN_GAP && node scripts/native-retirement.mts > /tmp/ts-fix/t6-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/ts-fix/t6-guard.out && echo T6_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(e2e/pixel-(chat-live-refresh|town-map|about-update|office)\.spec\.ts|src/renderer/pixel/.*|src/main/dsbot/.*|src/main/index\.ts|\.strict-spec-driven/changes/test-stability-fixes/.*)$' | wc -l)" = 0 && echo T6_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android testdata package-lock.json package.json tools .github/workflows | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- scripts | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- docs | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- assets | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(dsbot/.*|index\.ts)$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- e2e | grep -vE '^e2e/pixel-(chat-live-refresh|town-map|about-update|office)\.spec\.ts$' | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T6_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T6_CLEAN_TREE_OK
