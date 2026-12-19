@@ -24,6 +24,7 @@ import { CalendarPanel } from './CalendarPanel'
 import { PixelIcon } from './PixelIcon'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
+import { buildUsagePayload } from './settings-integrations'
 import { DEFAULT_AVATAR_SEED, DEFAULT_SOUND_MUTED, DEFAULT_SOUND_VOLUME, loadLocalAvatarSeed, loadLocalSoundPrefs, saveLocalSoundPrefs, type LocalSoundPrefs } from './settings-prefs'
 import type { Cell, FloorLayout } from '../../main/scene/layout'
 import { RoomObjectsPanel, type RoomObjectTab } from './RoomObjectsPanel'
@@ -90,6 +91,7 @@ import {
   type PendingItem
 } from './shell'
 import { blockFraming, buildTownBlocks, plazaFraming, townFraming, workingRoomIds } from './town'
+import { computeTownLedger, isValidHostId, readTownLedgerCache, roomTaskList, writeTownLedgerCache } from './town-ledger'
 import type { Lang } from './status'
 
 export interface ShellProps {
@@ -568,6 +570,46 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     prevTeamRef.current = team
   }, [team])
+
+  // ── 本机成长账本（pixel-town-ledger）────────────────────────────────────
+  // 无界面旁路：在线且快照带主机标识时，把 rooms[].tasks 的 done 任务与既有只读端点 usage 的交互日合并进当前主机的
+  // localStorage 缓存。usage 只在换主机或恢复在线时读一次（请求只含 timeZone），团队变化只重算；旧应答按主机与
+  // 取消标记丢弃。存储不可用、usage 失败或畸形都静默降级为只记完成任务，不碰渲染与交互、不调用写端点。
+  const ledgerHostIdRaw = snapshot?.hostId
+  const ledgerHostId = online && isValidHostId(ledgerHostIdRaw) ? ledgerHostIdRaw : null
+  const ledgerTasks = useMemo(() => roomTaskList(team?.rooms), [team])
+  const [ledgerUsage, setLedgerUsage] = useState<{ hostId: string; usage: unknown } | null>(null)
+  useEffect(() => {
+    if (ledgerHostId === null) return
+    let cancelled = false
+    try {
+      const pending = window.dshPixel?.call?.('usage', buildUsagePayload())
+      if (pending === undefined) return
+      void pending
+        .then((res) => (res.ok ? res.value : null), () => null)
+        .then((usage) => {
+          if (!cancelled) setLedgerUsage({ hostId: ledgerHostId, usage })
+        })
+        .catch(() => {})
+    } catch {
+      // 账本只是旁路统计：读取失败不打扰页面
+    }
+    return () => {
+      cancelled = true
+    }
+  }, [ledgerHostId])
+  useEffect(() => {
+    if (ledgerHostId === null) return
+    try {
+      const storage = window.localStorage
+      const cache = readTownLedgerCache(storage, ledgerHostId)
+      const usage = ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId ? ledgerUsage.usage : null
+      const { cache: next } = computeTownLedger({ tasks: ledgerTasks, usage, cache, timeZone: buildUsagePayload().timeZone })
+      writeTownLedgerCache(storage, ledgerHostId, next)
+    } catch {
+      // 账本只是旁路统计：存储不可用或数据畸形都不打扰页面
+    }
+  }, [ledgerHostId, ledgerTasks, ledgerUsage])
 
   useEffect(() => {
     let alive = true

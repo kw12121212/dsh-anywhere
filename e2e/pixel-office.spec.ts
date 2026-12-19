@@ -301,6 +301,10 @@ test.describe('像素办公室主窗口入口', () => {
     await settings.locator('#save').click()
     await expect(status(page)).toHaveAttribute('data-status', 'online')
     await expect(page.getByTestId('overview')).toBeVisible()
+    // 【适配理由：pixel-town-ledger 让像素页在线后自动经既有只读端点 usage 记一笔成长账本（每次恢复在线只读一次）；
+    // 下方「基线后零新增」与「新增仅房间只读」两处断言以 online 后的请求数为基线，这里先等这一次只读 usage 落进基线，
+    // 断言本身不变、写端点边界不弱化】
+    await expect.poll(() => fake.apiRequests.filter((r) => r.endpoint === 'usage').length).toBeGreaterThan(0)
     return page
   }
 

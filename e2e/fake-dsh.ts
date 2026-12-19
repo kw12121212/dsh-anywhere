@@ -89,6 +89,11 @@ export class FakeDsh {
   // 'disabled' 返回 available:false，'unsupported' 返回 code 为 bot/not-found 且 message 以 Unknown endpoint 开头的失败信封。
   private schedulesMode: 'default' | 'tasks' | 'disabled' | 'unsupported' = 'default'
   private schedulesTasks: Record<string, unknown>[] = []
+  // usage 应答模式（pixel-town-ledger e2e）：缺省沿用下面的内置成功应答（既有 pixel-settings 等用例的应答形态不变）；
+  // 'custom' 返回 setUsage 注入的值（多 owner / 多天 rows，供账本交互日断言），'fail' 返回 ok:false 的失败信封，
+  // 'not-found' 返回 code 为 bot/not-found 的失败信封，'malformed' 返回 ok:true 但 value 不是对象。
+  private usageMode: 'default' | 'custom' | 'fail' | 'not-found' | 'malformed' = 'default'
+  private usageValue: unknown = null
   private memoryTidy: { scope: 'own' | 'team' | 'group'; batch: string; at: number; merged: number; moved: number; retired: number; items: unknown[] } | null = null
   private browserFrameValue: { mime: string; data: string; url: string; title: string } = {
     mime: 'image/jpeg',
@@ -121,6 +126,12 @@ export class FakeDsh {
   setSchedules(mode: 'tasks' | 'disabled' | 'unsupported' | 'default', tasks: Record<string, unknown>[] = []): void {
     this.schedulesMode = mode
     this.schedulesTasks = tasks
+  }
+
+  /** 切换 usage 应答模式；'custom' 模式按注入值原样应答。 */
+  setUsage(mode: 'default' | 'custom' | 'fail' | 'not-found' | 'malformed', value: unknown = null): void {
+    this.usageMode = mode
+    this.usageValue = value
   }
 
   async start(port = 0): Promise<void> {
@@ -892,6 +903,10 @@ export class FakeDsh {
         this.schedulesList = this.schedulesList.filter((s) => s.id !== p['id'])
         return { ok: true, value: { ok: true } }
       case 'usage':
+        if (this.usageMode === 'custom') return { ok: true, value: this.usageValue }
+        if (this.usageMode === 'fail') return refused('usage unavailable')
+        if (this.usageMode === 'not-found') return notFound('Unknown endpoint usage')
+        if (this.usageMode === 'malformed') return { ok: true, value: 'not-an-object' }
         return {
           ok: true,
           value: {

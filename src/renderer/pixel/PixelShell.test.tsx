@@ -91,6 +91,7 @@ import { CROP_SPECIES, type CropSpecies } from './farm-crops'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
 import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl } from './PixelShell'
+import { LEDGER_STORAGE_PREFIX, localDayKey, TOWN_LEDGER_VERSION } from './town-ledger'
 
 const team = {
   revision: 7,
@@ -5196,5 +5197,209 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     expect(items[0]?.querySelector('.pixel-farm__crop-status')?.textContent).toBe('Review')
     expect(items[0]?.querySelector('.pixel-farm__crop-goal')?.textContent).toBe('补验收测试')
     expect(q(host, 'farm-empty')).toBeNull()
+  })
+})
+
+describe('Shell > 本机成长账本（pixel-town-ledger）', () => {
+  const HOST_A = 'a'.repeat(64)
+  const HOST_B = 'b'.repeat(64)
+  const KEY_A = LEDGER_STORAGE_PREFIX + HOST_A
+  const KEY_B = LEDGER_STORAGE_PREFIX + HOST_B
+  const SENTINEL = 'SENTINEL-LEDGER-BODY-7d2a'
+  const DONE_AT = Date.UTC(2026, 10, 24, 2)
+  const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  const DONE_DAY = localDayKey(DONE_AT, ZONE)
+  const USAGE = {
+    owners: [{ key: 'bot-alice', kind: 'bot', id: 'bot-alice', name: 'Alice' }],
+    models: [{ key: 'deepseek/chat', provider: 'deepseek', model: 'chat', name: 'DeepSeek Chat', providerName: 'DeepSeek' }],
+    kinds: ['chat'],
+    rows: [
+      ['2026-11-20 10', 0, 0, 0, 10, 0, 0, 5, 2],
+      ['2026-11-21 10', 0, 0, 0, 10, 0, 0, 5, 2],
+      ['2026-11-22 10', 0, 0, 0, 10, 0, 0, 5, 2]
+    ],
+    now: '2026-11-24 13',
+    scanning: false
+  }
+  /** room-1 带一条 done 与一条 active 任务，正文类字段全是哨兵：账本只能记 id / 计数 / 日期。 */
+  const ledgerTeam = () => ({
+    ...team,
+    rooms: [
+      {
+        ...team.rooms[0],
+        tasks: {
+          't-done': { id: 't-done', status: 'done', updatedAt: DONE_AT, botId: 'bot-alice', goal: SENTINEL, summary: SENTINEL, result: SENTINEL },
+          't-active': { id: 't-active', status: 'active', updatedAt: DONE_AT, botId: 'bot-alice', goal: SENTINEL }
+        }
+      },
+      team.rooms[1]
+    ]
+  })
+  const snapshotWith = (hostId?: string): unknown => ({
+    status: 'online',
+    capabilityMode: 'legacy',
+    versionHint: null,
+    counts: { bots: 2, rooms: 2, sections: 2, agents: 0 },
+    revision: 1,
+    lastEventAt: null,
+    ...(hostId === undefined ? {} : { hostId })
+  })
+  type Call = (endpoint: string, payload: Record<string, unknown>) => Promise<PixelCallResult>
+  /** 给 window.dshPixel 换上只记录 (endpoint, payload) 的 call 替身；usage 之外一律 ok 空应答。 */
+  function stubCall(usage: () => Promise<PixelCallResult>): Mock<Call> {
+    const call = vi.fn<Call>((endpoint) => (endpoint === 'usage' ? usage() : Promise.resolve({ ok: true, value: null })))
+    ;(window as unknown as { dshPixel?: unknown }).dshPixel = { call }
+    return call
+  }
+  const readCache = (key: string): Record<string, unknown> | null => {
+    const raw = localStorage.getItem(key)
+    return raw === null ? null : (JSON.parse(raw) as Record<string, unknown>)
+  }
+  const ledgerKeys = (): string[] => {
+    const out: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key !== null && key.startsWith(LEDGER_STORAGE_PREFIX)) out.push(key)
+    }
+    return out.sort()
+  }
+  afterEach(() => {
+    for (const key of ledgerKeys()) localStorage.removeItem(key)
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('在线且快照带主机标识时经 usage 读交互日并写当前主机缓存：payload 仅 timeZone、键含 hostId、内容无正文哨兵、无新增 DOM / 文案', async () => {
+    const call = stubCall(async () => ({ ok: true, value: USAGE }))
+    const host = mount({ team: ledgerTeam(), snapshot: snapshotWith(HOST_A) })
+    await expect.poll(() => readCache(KEY_A)).not.toBeNull()
+    await flush()
+    // 只读 usage：请求只带本机时区，不带 botId / 地址 / 凭据
+    expect(call.mock.calls.map((c) => c[0])).toEqual(['usage'])
+    const payload = call.mock.calls[0]?.[1] as Record<string, unknown>
+    expect(Object.keys(payload).sort()).toEqual(['timeZone'])
+    expect(payload['timeZone']).toBe(ZONE)
+    // 键：前缀 + 不透明主机标识，恰一个，不含任何地址明文
+    expect(ledgerKeys()).toEqual([KEY_A])
+    expect(KEY_A).not.toMatch(/https?:|\//)
+    // 缓存：版本 1、只记 done 的 id 与本地日、计数与交互日正确
+    const cache = readCache(KEY_A) as { version: number; tasks: Record<string, { date: string }>; ledger: { totalCompleted: number; byDay: Record<string, number>; byBot: Record<string, { completed: number; interactionDays: number }> } }
+    expect(cache.version).toBe(TOWN_LEDGER_VERSION)
+    expect(Object.keys(cache.tasks)).toEqual(['t-done'])
+    expect(cache.tasks['t-done']?.date).toBe(DONE_DAY)
+    expect(cache.ledger.totalCompleted).toBe(1)
+    expect(cache.ledger.byDay).toEqual({ [DONE_DAY]: 1 })
+    expect(cache.ledger.byBot).toEqual({ 'bot-alice': { completed: 1, interactionDays: 3 } })
+    // 内容不含正文类字段与哨兵
+    const text = localStorage.getItem(KEY_A) as string
+    for (const forbidden of [SENTINEL, 'goal', 'summary', 'result', 'title', 'notes', 'http']) expect(text).not.toContain(forbidden)
+    // 无界面：没有新增 DOM 元素或文案
+    expect(host.querySelector('[data-testid*="ledger"]')).toBeNull()
+    expect(host.querySelector('[class*="ledger"]')).toBeNull()
+    expect(host.textContent).not.toMatch(/账本|ledger/i)
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+  })
+
+  it('usage 失败、拒绝或畸形都静默降级：仍写入只完成任务缓存，interactionDays 为 0，页面不崩', async () => {
+    const outcomes: Array<() => Promise<PixelCallResult>> = [
+      async () => ({ ok: false, reason: 'server-error', error: 'boom' }),
+      async () => {
+        throw new Error('ipc down')
+      },
+      async () => ({ ok: true, value: 'not-an-object' }),
+      async () => ({ ok: true, value: { rows: 'nope' } })
+    ]
+    for (const outcome of outcomes) {
+      localStorage.removeItem(KEY_A)
+      stubCall(outcome)
+      const host = mount({ team: ledgerTeam(), snapshot: snapshotWith(HOST_A) })
+      await expect.poll(() => readCache(KEY_A)?.['ledger']).not.toBeNull()
+      await flush()
+      const cache = readCache(KEY_A) as { ledger: { totalCompleted: number; byBot: Record<string, { completed: number; interactionDays: number }> } }
+      expect(cache.ledger.totalCompleted).toBe(1)
+      expect(cache.ledger.byBot).toEqual({ 'bot-alice': { completed: 1, interactionDays: 0 } })
+      expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+      render(null, host)
+      for (let i = hosts.length - 1; i >= 0; i--) if (hosts[i] === host) hosts.splice(i, 1)
+    }
+  })
+
+  it('主机隔离：换主机写不同键、互不串账；离线或快照无主机标识时不读 usage、不写缓存', async () => {
+    const call = stubCall(async () => ({ ok: true, value: USAGE }))
+    // 快照无 hostId：不读、不写
+    const bare = mount({ team: ledgerTeam(), snapshot: snapshotWith() })
+    await flush()
+    expect(call).not.toHaveBeenCalled()
+    expect(ledgerKeys()).toEqual([])
+    render(null, bare)
+    // 离线即便带 hostId 也不读、不写
+    const offline = mount({ team: ledgerTeam(), online: false, snapshot: snapshotWith(HOST_A) })
+    await flush()
+    expect(call).not.toHaveBeenCalled()
+    expect(ledgerKeys()).toEqual([])
+    render(null, offline)
+    // 主机 A
+    mount({ team: ledgerTeam(), snapshot: snapshotWith(HOST_A) })
+    await expect.poll(() => readCache(KEY_A)).not.toBeNull()
+    await flush()
+    expect(ledgerKeys()).toEqual([KEY_A])
+    // 主机 B：另一个键，A 的缓存原样保留
+    mount({ team: ledgerTeam(), snapshot: snapshotWith(HOST_B) })
+    await expect.poll(() => readCache(KEY_B)).not.toBeNull()
+    await flush()
+    expect(ledgerKeys()).toEqual([KEY_A, KEY_B])
+    expect(call.mock.calls.map((c) => c[0])).toEqual(['usage', 'usage'])
+    expect(readCache(KEY_A)?.['ledger']).toEqual(readCache(KEY_B)?.['ledger'])
+    // B 的缓存只在 B 的键下：去掉 A 后 B 不受影响
+    localStorage.removeItem(KEY_A)
+    expect(readCache(KEY_B)).not.toBeNull()
+  })
+
+  it('旧主机的迟到应答按主机与取消标记丢弃：换主机后 A 的 usage 晚到也不写进 B', async () => {
+    let resolveA: (value: PixelCallResult) => void = () => {}
+    let calls = 0
+    const call = vi.fn<Call>((endpoint) => {
+      if (endpoint !== 'usage') return Promise.resolve({ ok: true, value: null })
+      calls += 1
+      if (calls === 1) return new Promise<PixelCallResult>((resolve) => {
+        resolveA = resolve
+      })
+      // B 自己的 usage 只交互 1 天：与 A 的（3 天）可区分
+      return Promise.resolve({ ok: true, value: { ...USAGE, rows: USAGE.rows.slice(0, 1) } })
+    })
+    ;(window as unknown as { dshPixel?: unknown }).dshPixel = { call }
+    // 主机 A：usage 悬而不决，先按只完成任务落账
+    const first = mount({ team: ledgerTeam(), snapshot: snapshotWith(HOST_A) })
+    await expect.poll(() => readCache(KEY_A)?.['ledger']).not.toBeNull()
+    expect(call).toHaveBeenCalledTimes(1)
+    // 切到主机 B（卸载 A = 旧 effect 清理，A 的取消标记置位）
+    render(null, first)
+    mount({ team: ledgerTeam(), snapshot: snapshotWith(HOST_B) })
+    await expect.poll(() => (readCache(KEY_B) as { ledger?: { byBot?: Record<string, { interactionDays: number }> } } | null)?.['ledger']?.['byBot']?.['bot-alice']?.interactionDays).toBe(1)
+    expect(call).toHaveBeenCalledTimes(2)
+    const bBefore = localStorage.getItem(KEY_B)
+    const aBefore = localStorage.getItem(KEY_A)
+    expect(aBefore).toContain('"interactionDays":0')
+    // A 的 usage 现在才到：A 已被取消标记挡住、B 按主机不认 A 的应答，两边缓存都不变
+    resolveA({ ok: true, value: USAGE })
+    await flush()
+    await flush()
+    expect(localStorage.getItem(KEY_B)).toBe(bBefore)
+    expect(localStorage.getItem(KEY_A)).toBe(aBefore)
+  })
+
+  it('存储抛错不崩：localStorage 不可用时账本静默，页面照常渲染', async () => {
+    stubCall(async () => ({ ok: true, value: USAGE }))
+    const spy = vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    try {
+      const host = mount({ team: ledgerTeam(), snapshot: snapshotWith(HOST_A) })
+      await flush()
+      await flush()
+      expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+      expect(ledgerKeys()).toEqual([])
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
