@@ -386,16 +386,23 @@ test.describe('像素办公室主窗口入口', () => {
     await expect(status(page)).toHaveAttribute('data-status', 'online')
     await expect(status(page)).toHaveAttribute('data-status', 'online')
     await expect(page.getByTestId('overview')).toBeVisible()
-    // 夹具里的团队数据本身是中文（群名「平台组」等），只断言界面文案：标题、操作与列表的可读名称
+    // 夹具里的团队数据本身是中文（群名「平台组」等），只断言界面文案：标题、操作，以及列表可读名称的模板
     // 【适配理由：开放工位区不再单列为一个楼层，English 下改为断言页面标题「Town」】
+    // 【适配理由：按块分组列表的可读名称由模板拼上团队数据的块名（研发/运营），块名是数据不译；
+    //  列表不再并入「整串无中文」，改为只断言英文模板（且不是中文模板）；团队数据在页面就绪时即到达】
     const chrome = await page.evaluate(() => {
       const bar = document.querySelector('.pixel-shell__bar')?.textContent ?? ''
-      const lists = [...document.querySelectorAll('.pixel-overview__rooms')].map((ul) => ul.getAttribute('aria-label') ?? '')
       const heading = document.querySelector('.pixel-overview h1')?.textContent ?? ''
-      return [bar, ...lists, heading].join('\n')
+      return [bar, heading].join('\n')
     })
     expect(chrome).not.toMatch(/[\u4e00-\u9fff]/)
     expect(chrome).toContain('Town')
+    await expect(page.locator('.pixel-overview__rooms').first()).toBeVisible()
+    const listLabels = await page.locator('.pixel-overview__rooms').evaluateAll((uls) => uls.map((ul) => ul.getAttribute('aria-label') ?? ''))
+    for (const label of listLabels) {
+      expect(label).toMatch(/^Buildings in /)
+      expect(label).not.toContain('的建筑列表')
+    }
     await page.getByTestId('open-needsyou').click()
     await expect(page.getByTestId('needsyou-panel')).toBeVisible()
     expect(await page.getByTestId('needsyou-panel').locator('h2').textContent()).toBe('Needs you')
