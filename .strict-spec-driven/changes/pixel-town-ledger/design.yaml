@@ -33,6 +33,9 @@ decisions:
   ledger-docs-and-tech-route:
     decision: delta-spec ADD `pixel-office-town-growth`（MUST，5 个场景）；delta-tech 仅 ADD `pixel-endpoints/pixel-usage-readonly-source`（MUST）；实现阶段只改 `docs/pixel-office-design.md` 新增 §5.9 与修订 28、`docs/pixel-office-must-disposition.md` 新增 `pixel-office-town-growth` 行，不直接改 live spec/tech/roadmap 文件；Android 缺口保留在 `android-pixel-parity` 的 `android-pixel-farm-growth`。
     rationale: 成长数据行为属用户可观察需求，落 `pixel-office` 便于后续友好度/发展/日报 MODIFIED 同一成长条款；新数据来源 `usage` 必须经 `pixel-endpoints` 登记（`scene-contract-single-source`）；`hostId` 只是既有 `ConnectionSnapshot` 内新增的不透明字段，preload 23 键、IPC 通道与既有 `electron-layout-security` 接口清单不变，无需额外 tech delta；`state-persistence` 规则面向应用配置目录文件存储，本缓存按既有 localStorage 偏好口径并在需求中约束。
+  host-id-pure-module:
+    decision: 连接层只可依赖纯逻辑：新增 `src/main/host-id.ts`（`hostKey` + 纯 JS SHA-256 `sha256Hex`/`hostId`，不 import 任何 node 内置模块，仅用标准 URL/TextEncoder）；`pixel-readonly.ts` 从 `./host-id` 复用并转出 `hostKey`、保留 `export function hostId` 包装；`connection.ts` 只从 `../host-id` 导入 `hostId` 填充快照。
+    rationale: '渲染层 `types: []` 的 tsconfig 经 `import type { ConnectionSnapshot }` 把 `connection.ts` 纳入类型检查，而 connection 此前只依赖纯逻辑文件；任何对带 `node:fs`/`node:crypto` 的 `pixel-readonly.ts` 的 import 都会把 node 类型错误带进渲染层 tsc。把 hostKey/纯 JS SHA-256 拆到无 node 依赖的纯模块后，连接层保持纯逻辑、不碰 index/preload/channels/ipc 与渲染层，同时维持既有 pixel-readonly 导出与 hostId 契约。'
 alternatives:
   - option: 在主进程 userData 存账本并新增 IPC 读写
     reason: 旧 planned change summary 的「主进程/userData」写法；里程碑 2026-12-16 strict-roadmap-review 已改为渲染侧 localStorage 以避免新增 IPC 与改动 preload，再加通道会扩大封闭暴露面且与既定细节冲突。

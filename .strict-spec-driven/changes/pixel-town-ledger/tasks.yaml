@@ -27,18 +27,21 @@ sections:
         grep -qF '"schema": "pixel-office-ledger-expected/v1"' testdata/pixel-office/ledger/expected.json
         echo T1_LEDGER_CORE_OK
     host-id-snapshot:
-      text: '主机不透明 hostId 与快照字段（t2）：在 `src/main/pixel-readonly.ts` 导出 `hostId(base: string | null | undefined): string | null`（对 `hostKey(base)` 的规范主机键取 SHA-256 小写十六进制；非 http/https、非法或空 base 返回 null）；在 `src/main/dsbot/connection.ts` 的 `ConnectionSnapshot` 增可选 `hostId?: string`，`DsbotConnection.snapshot()` 在 `this.base` 有效时带 `hostId: hostId(this.base)`，未配置/非法 base 不含该字段；`getSnapshot` 与 `onSnapshot` 沿用既有连接控制通道自动携带；快照 JSON 不含 host/URL 明文、token 或 cookie。不改 `src/preload/pixel.ts`、`pixel-channels.ts`、`pixel-ipc.ts`、`index.ts`、IPC 白名单或 preload 23 键。更新 `src/main/pixel-readonly.test.ts` 与 `src/main/dsbot/connection.test.ts`：hostKey 规范化（默认端口/路径/大小写）后的 SHA-256 稳定值、不同主机不同、非法返回 null；snapshot 在已配置主机带 hostId、改 base 后变化、未配置时不带、JSON 串不含主机名/URL/token。门命令：两单测 all passed + typecheck + 源码断言 + 相对 dev 禁止改动 preload/channels/ipc/index 为 0。 门/验证命令指纹：752 字节、sha16 073fcaa15284cf80。'
+      text: '主机不透明 hostId、纯逻辑 host-id 模块与快照字段（t2）：新增纯逻辑 `src/main/host-id.ts`（不 import 任何 node 内置模块，可用标准 URL/TextEncoder）：把 `hostKey(base)` 从 `pixel-readonly.ts` 迁入并导出（保持既有逻辑：只接受 http/https 绝对地址的协议//主机[:端口]，默认端口由 URL 规范化，非法/空返回 null），并实现纯 JS SHA-256 `sha256Hex(text)` 与 `hostId(base)`（对规范 hostKey 取 SHA-256 小写十六进制；非法/空返回 null）；`src/main/pixel-readonly.ts` 从 `./host-id` 复用并转出 `hostKey`，保留 `export function hostId(base)` 包装委托，既有 import 不破；`src/main/dsbot/connection.ts` 改为只从 `../host-id` 导入 `hostId`（不得对 pixel-readonly 有任何 import，含 import type），在 `ConnectionSnapshot` 增可选 `hostId?: string`，`DsbotConnection.snapshot()` 在 `this.base` 有效时带 `hostId: hostId(this.base)`，未配置/非法 base 不含该字段；`getSnapshot` 与 `onSnapshot` 沿用既有连接控制通道自动携带；快照 JSON 不含 host/URL 明文、token 或 cookie。不改 `src/preload/pixel.ts`、`pixel-channels.ts`、`pixel-ipc.ts`、`index.ts`、IPC 白名单或 preload 23 键。更新 `src/main/pixel-readonly.test.ts` 与 `src/main/dsbot/connection.test.ts`：`sha256Hex` 对已知向量（空串、abc、长消息）与 node:crypto 结果一致、`hostId` 对规范化 hostKey 的 SHA-256 与 node:crypto 一致且稳定、默认端口/路径/大小写规范化后一致、不同主机不同、非法返回 null；snapshot 在已配置主机带 hostId、改 base 后用另一新连接验证 hostId 变化、未配置时不带、JSON 串不含主机名/URL/token。门命令：纯模块存在且含 sha256Hex、pixel-readonly 保留 export function hostId、connection 从 ../host-id 导入、两单测 all passed + 三份 typecheck 均通过 + 禁改 preload/channels/ipc/index 相对 dev 为 0。 门/验证命令指纹：879 字节、sha16 b26be76df5ff0fb3。'
       status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
         mkdir -p /tmp/ledger-fix
+        test -f src/main/host-id.ts
+        grep -qF 'sha256Hex' src/main/host-id.ts
+        grep -qF 'export function hostId' src/main/pixel-readonly.ts
+        grep -qF "from '../host-id'" src/main/dsbot/connection.ts
         npx vitest run src/main/pixel-readonly.test.ts src/main/dsbot/connection.test.ts > /tmp/ledger-fix/t2-vitest.log 2>&1
         grep -qE 'Test Files +2 passed' /tmp/ledger-fix/t2-vitest.log
         grep -qE '^ +Tests +[0-9]+ passed' /tmp/ledger-fix/t2-vitest.log
         test "$(grep -cE 'Tests .*failed' /tmp/ledger-fix/t2-vitest.log)" = 0
         npm run typecheck > /tmp/ledger-fix/t2-tsc.log 2>&1
-        grep -qF 'export function hostId' src/main/pixel-readonly.ts
         grep -qF 'hostId' src/main/dsbot/connection.ts
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload src/main/pixel-channels.ts src/main/pixel-ipc.ts src/main/index.ts | wc -l)" = 0
         echo T2_HOST_ID_SNAPSHOT_OK
@@ -80,13 +83,14 @@ sections:
         echo T4_LEDGER_DOCS_OK
   Verification:
     final-regression-and-gates:
-      text: 最终回归与范围/红线门（t5）：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T5_REGRESSION_EXIT=0`、`T5_ANDROID_ONLY_KNOWN_GAP`、`T5_GUARD_ZERO`、`T5_SCOPE_OK`、`T5_REDLINE_ZERO`、`T5_CLEAN_TREE_OK`；范围白名单：`src/renderer/pixel/{town-ledger(.test)?.ts,PixelShell(.test)?.tsx}`、`src/main/{pixel-readonly(.test)?.ts,dsbot/connection(.test)?.ts}`、`e2e/{pixel-town-ledger.spec.ts,fake-dsh.ts,pixel-office.spec.ts}`、`testdata/pixel-office/ledger/{cases,expected}.json`、`scripts/pixel-scene(.test)?.mts`、docs 两文件、本变更目录；红线：android、package*、tools、.github/workflows、assets、`src/preload`、`src/main/pixel-channels.ts`、`src/main/pixel-ipc.ts`、`src/main/index.ts`、src/main 其它文件、src/renderer 其它文件、e2e 其它文件、scripts 其它文件、testdata 其它文件、docs 其它文件、live specs/tech/roadmap/lessons 零改动；无未跟踪、树干净。过门后 apply 并提交状态；未 archive/未 push。 门/验证命令指纹：4074 字节、sha16 95ee9fe26dc1a9e0。
+      text: 最终回归与范围/红线门（t5）：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T5_REGRESSION_EXIT=0`、`T5_ANDROID_ONLY_KNOWN_GAP`、`T5_GUARD_ZERO`、`T5_SCOPE_OK`、`T5_REDLINE_ZERO`、`T5_CLEAN_TREE_OK`；范围白名单：`src/renderer/pixel/{town-ledger(.test)?.ts,PixelShell(.test)?.tsx}`、`src/main/{host-id.ts,pixel-readonly(.test)?.ts,dsbot/connection(.test)?.ts}`、`e2e/{pixel-town-ledger.spec.ts,fake-dsh.ts,pixel-office.spec.ts}`、`testdata/pixel-office/ledger/{cases,expected}.json`、`scripts/pixel-scene(.test)?.mts`、docs 两文件、本变更目录；红线：android、package*、tools、.github/workflows、assets、`src/preload`、`src/main/pixel-channels.ts`、`src/main/pixel-ipc.ts`、`src/main/index.ts`、src/main 其它文件、src/renderer 其它文件、e2e 其它文件、scripts 其它文件、testdata 其它文件、docs 其它文件、live specs/tech/roadmap/lessons 零改动；无未跟踪、树干净。过门后 apply 并提交状态；未 archive/未 push。 门/验证命令指纹：4118 字节、sha16 7a707923c072afbf。
       status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
         mkdir -p /tmp/ledger-fix
         test -f src/renderer/pixel/town-ledger.ts
+        test -f src/main/host-id.ts
         test -f src/renderer/pixel/town-ledger.test.ts
         test -f testdata/pixel-office/ledger/cases.json
         test -f testdata/pixel-office/ledger/expected.json
@@ -124,10 +128,10 @@ sections:
         node scripts/native-retirement.mts > /tmp/ledger-fix/t5-guard.out 2>&1
         grep -qxF 'NATIVE_REFERENCES=0' /tmp/ledger-fix/t5-guard.out
         echo T5_GUARD_ZERO
-        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/(town-ledger(\.test)?|PixelShell(\.test)?)\.tsx?|src/main/(pixel-readonly(\.test)?|dsbot/connection(\.test)?)\.ts|e2e/(pixel-town-ledger\.spec\.ts|fake-dsh\.ts|pixel-office\.spec\.ts)|testdata/pixel-office/ledger/(cases|expected)\.json|scripts/pixel-scene(\.test)?\.mts|docs/pixel-office-(design|must-disposition)\.md|\.strict-spec-driven/changes/pixel-town-ledger/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/(town-ledger(\.test)?|PixelShell(\.test)?)\.tsx?|src/main/(host-id|pixel-readonly(\.test)?|dsbot/connection(\.test)?)\.ts|e2e/(pixel-town-ledger\.spec\.ts|fake-dsh\.ts|pixel-office\.spec\.ts)|testdata/pixel-office/ledger/(cases|expected)\.json|scripts/pixel-scene(\.test)?\.mts|docs/pixel-office-(design|must-disposition)\.md|\.strict-spec-driven/changes/pixel-town-ledger/.*)$' | wc -l)" = 0
         echo T5_SCOPE_OK
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android package-lock.json package.json tools .github/workflows assets src/preload src/main/pixel-channels.ts src/main/pixel-ipc.ts src/main/index.ts | wc -l)" = 0
-        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(pixel-readonly(\.test)?|dsbot/connection(\.test)?)\.ts$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(host-id|pixel-readonly(\.test)?|dsbot/connection(\.test)?)\.ts$' | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/renderer | grep -vE '^src/renderer/pixel/(town-ledger(\.test)?\.ts|PixelShell(\.test)?\.tsx)$' | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- e2e | grep -vE '^e2e/(pixel-town-ledger\.spec\.ts|fake-dsh\.ts|pixel-office\.spec\.ts)$' | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- scripts | grep -vE '^scripts/pixel-scene(\.test)?\.mts$' | wc -l)" = 0
