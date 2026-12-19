@@ -1,0 +1,161 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-town-harvest
+sections:
+  Implementation:
+    harvest-core-and-layout:
+      text: 农场收获纯逻辑与走道布局（t1）：按 delta-spec/design 实现 `src/renderer/pixel/farm-harvest.ts` 纯逻辑（注入 now、无 DOM/node/Electron、不读 Date.now/随机/网络、无中文与任务正文）：`farmWalkable`/`farmSpawnCell`（出生格 (1,2)）、`farmHarvestView`（可收获与隐藏判定：done 且未被本机标记且 now<updatedAt+3*86400000 可收获；本机标记或 now>=updatedAt+3*86400000 自动入箱则隐藏；非 done 无收获入口；30 天保留/淘汰辅助）、`farmBinCounts`（按注入 now 的本地日历日今天/昨天统计 done 作物 species，固定顺序 CROP_SPECIES，仅 count>0）、`farmAdjacentInteractables`（成熟可收获作物与 bin 格，按 y/x/id 码点序）及常量边界；更新 `src/renderer/pixel/farm-map.ts` 使群垄每条占两行（垄后一行可通行草地走道，最后一条后也留；空田在全部垄与走道后；`height` 相应增长、`width` 只随最长垄），保持垄序/固定景物/树/菜园/97 片瓦片与现有其它接口语义；更新 `farm-map.test.ts` 几何期望（写【适配理由】说明走道行距）并新增 `farm-harvest.test.ts` 覆盖边界（3 天恰满/前 1 毫秒、30 天恰满/前 1 毫秒、时区本地日今天/昨天/跨月、今天/昨天按种类计数、空日、隐藏/可收获、相邻候选排序、可通行/阻挡与出生格、不读任务正文/无中文字面量）；不改 `farm-crops.ts`、scene-spec/golden、testdata 与 assets。门命令：vitest 2 文件全过 + typecheck。 门/验证命令指纹：510 字节、sha16 68e091be26f89051。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
+        mkdir -p /tmp/hv-fix
+        npm ci > /tmp/hv-fix/t1-npm.log 2>&1
+        npx vitest run src/renderer/pixel/farm-map.test.ts src/renderer/pixel/farm-harvest.test.ts > /tmp/hv-fix/t1-vitest.log 2>&1
+        grep -qE 'Test Files +2 passed' /tmp/hv-fix/t1-vitest.log
+        grep -qE '^ +Tests +[0-9]+ passed' /tmp/hv-fix/t1-vitest.log
+        test "$(grep -cE 'Tests .*failed' /tmp/hv-fix/t1-vitest.log)" = 0
+        npm run typecheck > /tmp/hv-fix/t1-tsc.log 2>&1
+        echo T1_HARVEST_CORE_OK
+    harvest-store-and-preload:
+      text: 主进程 host 隔离已收获存储、两条本地 IPC 与 preload 23 键（t2）：新增 `src/main/pixel-harvest.ts`（纯逻辑+fs 注入+Node 实现）与 `pixel-harvest.test.ts`：`userData/pixel-harvest.json` 形状 `{hostKey:{taskId:updatedAt}}`，只存非空≤512 字符 id 与非负有限整数 updatedAt（无任务标题/目标/正文/元数据/cookie/令牌），hostKey（协议//主机:端口）隔离、读改写保留其它主机、0600 临时文件+rename 原子写、缺失/读取失败/JSON 损坏/主机键或值非法按空回退不影响其它主机不阻断启动；读取与标记用注入 now 淘汰 `now-updatedAt>=30*86400000` 记录；`pixel-channels.ts` 新增 `pixel:harvest-get`/`pixel:harvest-mark`；`pixel-ipc.ts` 增可选 deps 与两个 handler（先 guard 来源/参数，再校验 mark 参数恰两键 {id,updatedAt}，非法固定哨兵拒绝）；`src/main/index.ts` 在 wirePixelWindow 用 connection.baseUrl() 的 hostKey 接线并 cleanup 清空（不改连接状态机/端点/离线队列）；`src/preload/pixel.ts` 暴露 `getHarvested()`/`markHarvested({id,updatedAt})`，`env.d.ts` 更新类型；同步 e2e `pixel-about-update.spec.ts` 标题与精确键数组为 23 键（加入 getHarvested、markHarvested，排序正确）；补 `pixel-ipc.test.ts`/`pixel-channels.test.ts` 相关测试（guard/参数/委托调用/非法拒绝且不触发任何 DS-Bot 调用）；确保 delta-tech 与实现一致（不改主标准文件）。门命令：vitest 3 文件全过 + typecheck + grep 23 键/新接口/通道/文件名。 门/验证命令指纹：927 字节、sha16 cfc845ee791f298d。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
+        mkdir -p /tmp/hv-fix
+        npx vitest run src/main/pixel-harvest.test.ts src/main/pixel-ipc.test.ts src/main/pixel-channels.test.ts > /tmp/hv-fix/t2-vitest.log 2>&1
+        grep -qE 'Test Files +3 passed' /tmp/hv-fix/t2-vitest.log
+        grep -qE '^ +Tests +[0-9]+ passed' /tmp/hv-fix/t2-vitest.log
+        test "$(grep -cE 'Tests .*failed' /tmp/hv-fix/t2-vitest.log)" = 0
+        npm run typecheck > /tmp/hv-fix/t2-tsc.log 2>&1
+        grep -qF '23 键精确暴露面' e2e/pixel-about-update.spec.ts
+        grep -qF "'getHarvested'" e2e/pixel-about-update.spec.ts
+        grep -qF "'markHarvested'" e2e/pixel-about-update.spec.ts
+        grep -qF 'getHarvested' src/preload/pixel.ts
+        grep -qF 'markHarvested' src/preload/pixel.ts
+        grep -qF 'pixel-harvest.json' src/main/pixel-harvest.ts
+        grep -qF 'pixel:harvest-get' src/main/pixel-channels.ts
+        grep -qF 'pixel:harvest-mark' src/main/pixel-channels.ts
+        echo T2_HARVEST_STORE_OK
+    harvest-render-avatar-and-bin:
+      text: 农场化身、收获/出货箱 UI、动画与音效（t3）：`draw-farm.ts` 支持可选 avatar（复用 atlas 玩家化身 idle/walk 帧与 Appearance、原调色板不被昼夜压暗，画在作物之上/原格定位）与隐藏 task id 集合（已收获/自动入箱作物不画、土垄与几何保留），更新 `draw-farm.test.ts`；`scene-hit-targets.ts` 农场热区增 `farm-harvest`（可收获作物右下角子热区，id `harvest/<anchor.id>`、action `{type:'farm-harvest',taskId}`）与 `farm-bin`（bin 格，action `{type:'open-farm-bin'}`），过滤隐藏作物，沿用裁剪与 y/x/key 排序，更新 `scene-hit-targets.test.ts`；`sound.ts` 增 `SoundEvent 'harvest'` 与 `SOUND_PATTERNS.harvest`（固定 3 音、与既有 8 事件可区分），更新 `sound.test.ts`（9 事件集合/音序/静音/隐藏）；`i18n.ts` 增 6 种作物名与 harvest/bin 提示/按钮/可读名称/今日昨日/空态/计数行中英文并使用；`pixel.css` 主题变量与可见焦点（收获/出货箱/面板/动画/提示）；`PixelShell.tsx` 按 design 实现：农场化身状态（进入 (1,2) 朝下；方向键/WASD 在可通行格逐格移动、焦点/面板阻塞、不保存不读写 pixel-avatar.json、不动小镇化身）、非聚焦相邻提示（成熟作物/出货箱，Enter 收获/开面板）、加载 `getHarvested` 与乐观 `markHarvested`、收获动作/隐藏/自动入箱、`farm-harvest-hit`/`farm-harvest-btn` 与 `data-harvestable`/「可收获」、`farm-bin-hit`/`farm-bin-button`/`farm-bin-panel`（今天/昨天按种类计数、`data-species`/`data-count`、空态、无金额、Escape 焦点归还）、正常动态效果 DOM `farm-harvest-effect`/`farm-bin-cue` 约 450ms 与减少动态效果/quiet 跳过、`soundRef.play(harvest)`（遵守静音等）、`readOnly` 仍可收获但不调用任何 DS-Bot 写端点、旧 `farm-map-view-isolation` 隔离测试按新 MODIFIED 规范更新（写【适配理由】）；更新 `PixelShell.test.tsx` 并新增全面用例（化身/提示/Enter/点击/动画/音效/本机 API/自动入箱/清除标记恢复/出货箱计数与无金额/English/键盘与焦点/只读宿主/既有 e2e/DOM 适配理由）；不改 `farm-crops`/`RoomObjectsPanel`/功能逻辑。门命令：8 个测试文件全过 + typecheck + build + reachability + i18n 扫描。 门/验证命令指纹：1118 字节、sha16 3ff13a2a864b785a。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
+        mkdir -p /tmp/hv-fix
+        npm run typecheck > /tmp/hv-fix/t3-tsc.log 2>&1
+        npm run build > /tmp/hv-fix/t3-build.log 2>&1
+        npx vitest run src/renderer/pixel/farm-map.test.ts src/renderer/pixel/farm-harvest.test.ts src/renderer/pixel/draw-farm.test.ts src/renderer/pixel/draw-town.test.ts src/renderer/pixel/scene-hit-targets.test.ts src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/sound.test.ts src/renderer/pixel/RoomObjectsPanel.test.tsx > /tmp/hv-fix/t3-vitest.log 2>&1
+        grep -qE 'Test Files +8 passed' /tmp/hv-fix/t3-vitest.log
+        grep -qE '^ +Tests +[0-9]+ passed' /tmp/hv-fix/t3-vitest.log
+        test "$(grep -cE 'Tests .*failed' /tmp/hv-fix/t3-vitest.log)" = 0
+        node scripts/pixel-reachability.mts > /tmp/hv-fix/t3-reach.log 2>&1
+        grep -qF '入口可达性扫描通过' /tmp/hv-fix/t3-reach.log
+        node scripts/pixel-i18n-scan.mts > /tmp/hv-fix/t3-i18n.log 2>&1
+        grep -qF 'farm-harvest-hit' src/renderer/pixel/PixelShell.tsx
+        grep -qF 'farm-bin-panel' src/renderer/pixel/PixelShell.tsx
+        grep -qF 'harvest' src/renderer/pixel/sound.ts
+        echo T3_HARVEST_UI_OK
+    harvest-docs-and-tech:
+      text: 文档与处置表（t4）：`docs/pixel-office-design.md` 更新 §5.8 农场地图：走道行距布局、农场独立化身与可通行格/出生格、收获按钮/相邻提示/Enter/点击、本机已收获标记（`pixel-harvest.json`、`pixel-harvest-get`/`pixel-harvest-mark`、只存 id+updatedAt、30 天淘汰、3 天自动入箱）、收获动画/出货箱新增物提示与减少动态效果、出货箱面板今日/昨日按种类计数与不显示金额（计数例外）、harvest 音效与静音/隐藏、清除标记恢复语义、只读宿主、23 键 preload 与 delta-tech、无新瓦片/令牌/Android；§9 音效表新增 `harvest` 事件行并把事件数从八类更新为九类；文末修订记录加 `| 修订 27 | 2026-12-19 | 变更 pixel-town-harvest：… |`；§7.4 保持 97 片无新瓦片；`docs/pixel-office-must-disposition.md` 更新 `pixel-office-farm-map` 行（或紧随其后的明确扩展行）登记收获/出货箱/本机标记/计数例外/`pixel-town-harvest` 与 Android 缺口 `android-pixel-farm-growth`；不改其它文档、roadmap、android。门命令：grep 文档锚点（farm-harvest-hit、farm-harvest-btn、farm-bin-panel、pixel-harvest.json、pixel-harvest-get、pixel-harvest-mark、harvest、修订 27 行正则、定稿共 97 片、处置表含 pixel-town-harvest/android-pixel-farm-growth）。 门/验证命令指纹：791 字节、sha16 eb8309be351b3bce。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
+        mkdir -p /tmp/hv-fix
+        grep -qF 'farm-harvest-hit' docs/pixel-office-design.md
+        grep -qF 'farm-harvest-btn' docs/pixel-office-design.md
+        grep -qF 'farm-bin-panel' docs/pixel-office-design.md
+        grep -qF 'pixel-harvest.json' docs/pixel-office-design.md
+        grep -qF 'pixel:harvest-get' docs/pixel-office-design.md
+        grep -qF 'pixel:harvest-mark' docs/pixel-office-design.md
+        grep -qF 'harvest' docs/pixel-office-design.md
+        grep -qE '^\| 修订 27 \| 2026-12-19 \|.*pixel-town-harvest' docs/pixel-office-design.md
+        grep -qF '定稿共 97 片' docs/pixel-office-design.md
+        grep -qF 'pixel-town-harvest' docs/pixel-office-must-disposition.md
+        grep -qF 'android-pixel-farm-growth' docs/pixel-office-must-disposition.md
+        echo T4_HARVEST_DOCS_OK
+  Testing:
+    harvest-e2e-and-adaptations:
+      text: 收获 e2e 与既有 e2e 适配（t5）：新增 `e2e/pixel-farm-harvest.spec.ts`（沿用 fake-dsh + seedPixelMode + `installPixelDaylightClock` 冻结时钟/时区，截图目录 `/tmp/dnr-harvest`，含 `farm-harvest.png`、`farm-harvest-bin.png`、`farm-harvest-english.png`）：①进入农场，检查农场化身在 (1,2)、方向键/WASD 在可通行格移动/阻挡、相邻成熟作物显示提示，Enter 收获并观察作物隐藏/DOM 更新/收获动画（普通动态）与 `harvest` 音效（可检查 sound 事件或至少无 pageerror/audio 不崩），减少动态效果/quiet 直接消失无动画覆盖；②点击 `farm-harvest-hit` 与 `farm-harvest-btn` 收获、非 done 无收获入口、点击作物格其余区域仍打开任务面板/私聊卡；③打开 `farm-bin-panel`（`farm-bin-hit`/`farm-bin-button`/相邻 Enter），断言今天/昨天按种类计数、空态、无金额/货币符号、Escape 焦点回触发控件，清除本机标记（关闭应用后删 `userData/pixel-harvest.json` 或主机条目再重启）后未自动入箱作物恢复成熟而 bin 计数不变；④自动入箱：fixture 含 updatedAt 4 天前的 done 作物，进入农场即隐藏且不可收获；⑤重启同一 userData 后已收获作物保持隐藏/不出现在 DOM/热区；⑥只读宿主（`readOnly:true`）可收获，fake apiRequests 不含任何写端点/离线队列请求、`markHarvested` 走本地；⑦English 下收获/出货箱/提示无未本地化中文（群名/任务目标/标题数据不译）；⑧键盘 Tab 能到收获按钮/出货箱按钮并操作；截图。按【适配理由】适配受影响既有 e2e（至少 `e2e/pixel-farm-map.spec.ts`（走道行距/截图/新增收获按钮与化身/键盘顺序/既有隔离断言变化）与 `e2e/pixel-about-update.spec.ts`（23 键标题/键数组））；门命令 grep 新 spec 锚点 + build + 跑新 spec 与 farm-map/about-update/pixel-office 4 个 spec 全过。 门/验证命令指纹：891 字节、sha16 84f7679809d60972。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
+        mkdir -p /tmp/hv-fix
+        test -f e2e/pixel-farm-harvest.spec.ts
+        grep -qF 'farm-harvest-hit' e2e/pixel-farm-harvest.spec.ts
+        grep -qF 'farm-harvest-btn' e2e/pixel-farm-harvest.spec.ts
+        grep -qF 'farm-bin-panel' e2e/pixel-farm-harvest.spec.ts
+        grep -qF 'farm-bin-today' e2e/pixel-farm-harvest.spec.ts
+        grep -qF 'pixel-harvest.json' e2e/pixel-farm-harvest.spec.ts
+        grep -qF '/tmp/dnr-harvest' e2e/pixel-farm-harvest.spec.ts
+        grep -qF 'screenshot' e2e/pixel-farm-harvest.spec.ts
+        npm run build > /tmp/hv-fix/t5-build.log 2>&1
+        xvfb-run -a npx playwright test e2e/pixel-farm-harvest.spec.ts e2e/pixel-farm-map.spec.ts e2e/pixel-about-update.spec.ts e2e/pixel-office.spec.ts > /tmp/hv-fix/t5-e2e.log 2>&1
+        grep -qE '[0-9]+ passed' /tmp/hv-fix/t5-e2e.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/hv-fix/t5-e2e.log)" = 0
+        echo T5_HARVEST_E2E_OK
+  Verification:
+    final-regression-and-gates:
+      text: 最终回归与范围/红线门（t6）：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T6_REGRESSION_EXIT=0`、`T6_ANDROID_ONLY_KNOWN_GAP`、`T6_GUARD_ZERO`、`T6_SCOPE_OK`、`T6_REDLINE_ZERO`、`T6_CLEAN_TREE_OK`；范围白名单：`src/renderer/pixel/**`、`src/main/{index.ts,pixel-ipc(.test)?.ts,pixel-channels(.test)?.ts,pixel-harvest(.test)?.ts}`、`src/preload/pixel.ts`、`e2e/pixel-*.spec.ts`、docs 两文件、本变更目录；红线：android、testdata、package*、tools、.github/workflows、scripts、assets、其它 preload、src/main 其它文件、src/renderer 非 pixel、e2e 其它文件、其它 docs 全部零改动；无未跟踪、树干净。过门后 apply 并提交状态；未 archive/未 push。 门/验证命令指纹：3530 字节、sha16 dd77f8f66c85f150。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
+        mkdir -p /tmp/hv-fix
+        test -f src/renderer/pixel/farm-harvest.ts
+        test -f src/main/pixel-harvest.ts
+        test -f e2e/pixel-farm-harvest.spec.ts
+        grep -qF 'farm-harvest-hit' docs/pixel-office-design.md
+        grep -qF 'pixel-town-harvest' docs/pixel-office-must-disposition.md
+        grep -qF 'getHarvested' src/preload/pixel.ts
+        grep -qF 'getHarvested' e2e/pixel-about-update.spec.ts
+        node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/hv-fix/t6-base-cmd.txt
+        test "$(wc -c < /tmp/hv-fix/t6-base-cmd.txt)" = 497
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/hv-fix/t6-base-cmd.txt
+        node -e "
+        const fs=require('fs')
+        let s=fs.readFileSync('/tmp/hv-fix/t6-base-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/hv-fix/t6-run.txt',s)
+        "
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/hv-fix/t6-run.txt)" > /tmp/hv-fix/t6-regression.log 2>&1
+        echo T6_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]; total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        sys.exit(0 if total>0 and set(fails)==expected else 1)
+        "
+        echo T6_ANDROID_ONLY_KNOWN_GAP
+        node scripts/native-retirement.mts > /tmp/hv-fix/t6-guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/hv-fix/t6-guard.out
+        echo T6_GUARD_ZERO
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/.*|src/main/(index\.ts|pixel-ipc(\.test)?\.ts|pixel-channels(\.test)?\.ts|pixel-harvest(\.test)?\.ts)|src/preload/pixel\.ts|e2e/pixel-.*\.spec\.ts|docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/pixel-town-harvest/.*)$' | wc -l)" = 0
+        echo T6_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android testdata package-lock.json package.json tools .github/workflows | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload | grep -vE '^src/preload/pixel\.ts$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- scripts | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- assets | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- docs | grep -vE '^docs/pixel-office-(design|must-disposition)\.md$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- e2e | grep -vE '^e2e/pixel-.*\.spec\.ts$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/renderer | grep -vE '^src/renderer/pixel/' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(index\.ts|pixel-ipc(\.test)?\.ts|pixel-channels(\.test)?\.ts|pixel-harvest(\.test)?\.ts)$' | wc -l)" = 0
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo T6_REDLINE_ZERO
+        test -z "$(git status --porcelain)"
+        echo T6_CLEAN_TREE_OK
