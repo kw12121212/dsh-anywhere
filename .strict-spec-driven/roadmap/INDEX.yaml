@@ -18,7 +18,7 @@ milestones:
   pixel-town-farm:
     title: 像素小镇三：农场——任务即作物、果树与收获
     path: roadmap/milestones/pixel-town-farm.yaml
-    status: proposed
+    status: complete
   pixel-town-growth:
     title: 像素小镇四：成长——本机账本、村民好感度、小镇发展、信箱与日报
     path: roadmap/milestones/pixel-town-growth.yaml

@@ -630,6 +630,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-8cf028.yaml
+    preload-e2e-1052fd:
+      title: 扩 preload 封闭清单先全仓搜键数断言：漏掉范围外 e2e 会让完整回归确定性失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/preload-e2e-1052fd.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
