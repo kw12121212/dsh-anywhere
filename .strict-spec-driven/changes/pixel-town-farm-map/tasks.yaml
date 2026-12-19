@@ -25,7 +25,7 @@ sections:
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-farm-2 && mkdir -p /tmp/dnr-farm-map && grep -qF '### 5.8 农场地图' docs/pixel-office-design.md && grep -qF 'farm-crop-wheat-seedling' docs/pixel-office-design.md && grep -qF 'town-farm-sign' docs/pixel-office-design.md && grep -qF '定稿共 97 片' docs/pixel-office-design.md && grep -qF 'townBlockOrder' docs/pixel-office-design.md && grep -qF 'focusTaskId' docs/pixel-office-design.md && grep -qF '私聊任务卡' docs/pixel-office-design.md && grep -qF '农场不显示计数' docs/pixel-office-design.md && grep -qE '^\| 修订 26 \| 2026-12-19 \|.*pixel-town-farm-map' docs/pixel-office-design.md && grep -qF '| `pixel-office-farm-map` |' docs/pixel-office-must-disposition.md && echo T3_FARM_MAP_DOCS_OK
     fix-initial-team-snapshot-race:
       text: 修复合并最新 dev 后暴露的初始团队快照竞态：页面 `src/renderer/pixel/main.tsx` 的 effect 先 `api.getSnapshot()` 再同步注册 `api.onTeam(setTeam)`，主进程只在 `did-finish-load` 推一次团队快照；PixelShell 首渲染重时 `pixel:team` 在 `onTeam` 注册前到达被丢弃（farm 分支 English 用例 8 次 2 败、累计 12 次 4 败，dev 基线 8/8 过）。修法：`src/main/pixel-ipc.ts` 的 `getSnapshot` 处理器在返回前调用可选回调 `onGetSnapshot?.()`（新增可选 dep，不改既有调用方行为），`src/main/index.ts` 的 `registerPixelIpc` 传入回调，经既有 `wirePixelWindow` 的 `pushTeam(connection.team())` 补推当前团队快照（仅 `PIXEL_CHANNELS.team`，不触发离线队列、不改 preload/连接状态机/API 白名单/端点）；`src/main/pixel-ipc.test.ts` 增确定性单测（getSnapshot 调用触发回调且既有调用方/越权校验不变）。改前证据：farm 分支 English 目标用例 8 次 2 败（累计 12 次 4 败）；改后门命令要求 pixel-ipc 单测通过 + English 目标用例连续 10 次 + pixel-office 整文件通过。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-farm-2
