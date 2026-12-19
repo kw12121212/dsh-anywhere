@@ -36,6 +36,8 @@ export interface PixelIpcDeps {
   onStale?(): void
   /** 管理写端点或 models {} 调用成功后的回调：由主进程静默补一次带 since/models 的 state，渲染层不自发 state。 */
   onWriteSuccess?(endpoint: string, value: unknown): void
+  /** 页面取连接快照后的回调：装配处用它补推一次当前团队快照（团队订阅只推不拉，页面注册监听前的推送会被丢弃）。 */
+  onGetSnapshot?(): void
 }
 
 // 参数值只允许 JSON 原始值或原始值数组，常规端点序列化后不超过 4096 字节；
@@ -469,7 +471,9 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
   })
   ipc.handle(PIXEL_CHANNELS.getSnapshot, (event, ...args) => {
     guard(event, args, 0)
-    return deps.getSnapshot()
+    const snapshot = deps.getSnapshot()
+    deps.onGetSnapshot?.()
+    return snapshot
   })
   ipc.handle(PIXEL_CHANNELS.retry, (event, ...args) => {
     guard(event, args, 0)

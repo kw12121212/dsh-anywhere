@@ -61,6 +61,8 @@ let pixelCleanup: (() => void) | null = null
 let legacyImportChecked = false
 const swappingWindows = new WeakSet<BrowserWindow>()
 let pixelMarkRead: ((chatId: string) => boolean) | null = null
+// 页面取连接快照时的团队补推钩子（fix-initial-team-snapshot-race）：由 wirePixelWindow 赋值、cleanup 清空，IPC 装配处经 onGetSnapshot 调用。
+let pixelTeamPush: (() => void) | null = null
 // 玩家化身状态（pixel-office-player-avatar）：按 harness 主机键读写本机 userData/pixel-avatar.json，不触发任何 DS-Bot 请求。
 let pixelAvatarGet: (() => AvatarSaved | null) | null = null
 let pixelAvatarSave: ((state: AvatarSaved) => boolean) | null = null
@@ -568,6 +570,14 @@ function wirePixelWindow(window: BrowserWindow): void {
     pushTeam(state)
     return true
   }
+  // 页面取连接快照时补推一次当前团队快照：团队订阅只推不拉，页面在被动 effect 里注册 onTeam，与 did-finish-load 的
+  // 补推赛跑时会丢数据；effect 先调 getSnapshot() 再注册 onTeam（同一同步块），主进程处理该请求时监听必已注册。
+  pixelTeamPush = () => {
+    const team = connection.team()
+    if (team !== null) {
+      pushTeam(team)
+    }
+  }
   let cleaned = false
   const cleanup = (): void => {
     if (cleaned) {
@@ -580,6 +590,7 @@ function wirePixelWindow(window: BrowserWindow): void {
     if (pixelConnection === connection) {
       pixelConnection = null
       pixelMarkRead = null
+      pixelTeamPush = null
       pixelAvatarGet = null
       pixelAvatarSave = null
       pixelOfflineStore = null
@@ -741,6 +752,7 @@ if (app.requestSingleInstanceLock()) {
         retry: () => void pixelConnection?.start(),
         openSettings,
         markRead: (chatId) => pixelMarkRead?.(chatId) ?? false,
+        onGetSnapshot: () => pixelTeamPush?.(),
         getAvatarState: () => pixelAvatarGet?.() ?? null,
         saveAvatarState: (state) => pixelAvatarSave?.(state) ?? false,
         fetchFile: async (filePath) => {

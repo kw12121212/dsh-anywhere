@@ -498,6 +498,48 @@ describe('registerPixelIpc', () => {
   })
 })
 
+describe('getSnapshot 的 onGetSnapshot 回调（fix-initial-team-snapshot-race）', () => {
+  // 团队订阅只推不拉：页面 effect 先 getSnapshot() 再注册 onTeam，主进程借这次请求补推团队快照，时序确定。
+  function setupWithSnapshotHook(onGetSnapshot?: () => void) {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      {
+        allowedOrigins: ['app://local'],
+        call: () => Promise.resolve({ ok: true, value: {} }),
+        getSnapshot: () => SNAPSHOT,
+        retry: () => {},
+        openSettings: () => {},
+        onGetSnapshot
+      }
+    )
+    return (channel: string, event: IpcEvent, ...args: unknown[]): unknown => {
+      const handler = handlers.get(channel)
+      if (handler === undefined) {
+        throw new Error(`no handler ${channel}`)
+      }
+      return handler(event, ...args)
+    }
+  }
+  it('合法本地请求返回快照并触发回调恰一次', () => {
+    const onGetSnapshot = vi.fn()
+    const invoke = setupWithSnapshotHook(onGetSnapshot)
+    expect(invoke(PIXEL_CHANNELS.getSnapshot, local)).toEqual(SNAPSHOT)
+    expect(onGetSnapshot).toHaveBeenCalledTimes(1)
+  })
+  it('未提供回调时既有调用方行为不变', () => {
+    const invoke = setupWithSnapshotHook()
+    expect(invoke(PIXEL_CHANNELS.getSnapshot, local)).toEqual(SNAPSHOT)
+  })
+  it('非本地来源与参数个数不符被 guard 拒绝时不触发回调', () => {
+    const onGetSnapshot = vi.fn()
+    const invoke = setupWithSnapshotHook(onGetSnapshot)
+    expect(() => invoke(PIXEL_CHANNELS.getSnapshot, mainFrame('https://dsh.example.test/'))).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.getSnapshot, mainFrame('app://local/pixel.html'), 'extra')).toThrow()
+    expect(onGetSnapshot).not.toHaveBeenCalled()
+  })
+})
+
 describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
   it('models 仅放行空负载 {}，带 route/provider/baseURL/api/key 任一键被拒', () => {
     expect(validCall('models', {})).toBe(true)
