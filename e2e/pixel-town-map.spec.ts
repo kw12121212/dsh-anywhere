@@ -362,6 +362,9 @@ test.describe('小镇全景（pixel-town-map）', () => {
     await page.keyboard.press('Tab')
     await expect(page.locator('[data-testid="scene-hit-target"][data-target-id="room-2"]')).toBeFocused()
     await page.keyboard.press('Tab')
+    // 【适配理由：pixel-town-development 起广场顶行最左一格的社区告示牌也是一个热区，按空间顺序（x 最小）排在两栋建筑之后、公告栏之前；多按一次 Tab 经过它】
+    await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="project-board"]')).toBeFocused()
+    await page.keyboard.press('Tab')
     // 【适配理由：pixel-town-bulletin-board 起广场顶行的公告栏也是一个热区，按空间顺序排在两栋建筑之后、街区跳转之前；多按一次 Tab 经过它】
     await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="bulletin-board"]')).toBeFocused()
     await page.keyboard.press('Tab')
