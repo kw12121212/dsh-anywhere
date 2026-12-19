@@ -43,7 +43,7 @@ sections:
         echo T2_CHATPANEL_STABLE_OK
     fix-townmap-transition:
       text: 修复 `e2e/pixel-town-map.spec.ts › 过渡次数` 采样窗口偶发：先复现/定位根因（镜头过渡计时、采样间隔/窗口覆盖前后条件、测试启动时序等），在不弱化过渡语义断言的前提下修稳（必要时最小调整应用过渡或采样算法，使其在慢环境也确定）。改后整文件 1 次 + `-g '过渡次数'` 连续 5 次通过；若修改应用代码需重 build。保留改前/改后日志与根因说明。 门/验证命令指纹：666 字节、sha16 40cc256ea02a5442。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
