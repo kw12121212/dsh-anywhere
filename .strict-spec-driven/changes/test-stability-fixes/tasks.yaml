@@ -61,7 +61,7 @@ sections:
         echo T3_TOWNMAP_STABLE_OK
     fix-approvaldock-timing:
       text: 修复 `ApprovalDock.test.tsx` 计时敏感/焦点契约偶发：先复现或写确定性失败探针定位根因（计时器、focus 请求消费时序、组件/测试同步等），修根因或改测试为确定性（如显式推进/等待条件），不删/放宽焦点契约断言。改后 `src/renderer/pixel/ApprovalDock.test.tsx` 连续 5 次全过；保留根因说明与日志。 门/验证命令指纹：448 字节、sha16 162494fdfda20794。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
