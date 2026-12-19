@@ -5,6 +5,7 @@ import { classifyResponse } from './api'
 import type { ApiResult, FailureReason } from './api'
 import { DsbotConnection } from './connection'
 import type { ConnectionDeps, ConnectionSnapshot, FeedCallbacks } from './connection'
+import { hostId } from '../host-id'
 
 const fixtureText = (name: string): string => readFileSync(join(__dirname, '../../../testdata/dsbot', name), 'utf8')
 const fixture = (name: string): ApiResult => classifyResponse(200, undefined, fixtureText(name))
@@ -512,6 +513,44 @@ describe('DsbotConnection.call 与初始快照', () => {
       revision: null,
       lastEventAt: null
     })
+  })
+
+  it('快照带不透明 hostId（pixel-town-ledger）：已配置主机时为主机哈希且随主机不同，未配置或非法 base 时不带；JSON 不含主机名 / URL / token / cookie', async () => {
+    const remote = new FakeRemote()
+    const connection = new DsbotConnection(remote.deps)
+    await connection.start()
+    // 连接中的快照就已带 hostId（只要 base 有效）
+    expect(connection.snapshot().hostId).toBe(hostId('https://dsh.example.test/'))
+    expect(connection.snapshot().hostId).toMatch(/^[0-9a-f]{64}$/)
+    // 推送给渲染层的快照同样携带
+    expect(remote.last.hostId).toBe(hostId('https://dsh.example.test/'))
+    // 另一主机的连接：hostId 随主机不同而不同
+    const otherRemote = new FakeRemote()
+    otherRemote.base = 'https://other.example.test:8443/'
+    const otherConnection = await online(otherRemote)
+    expect(otherConnection.snapshot().hostId).toBe(hostId('https://other.example.test:8443/'))
+    expect(otherConnection.snapshot().hostId).not.toBe(connection.snapshot().hostId)
+    otherConnection.dispose()
+    // 快照 JSON 不含主机名、协议、端口、token 或 cookie 明文
+    const text = JSON.stringify(connection.snapshot())
+    expect(text).toContain('"hostId"')
+    for (const marker of ['example.test', 'https', '8443', 'token', 'cookie', 'dsh-auth']) expect(text).not.toContain(marker)
+    // 未配置：新连接的快照不含 hostId 字段
+    const unconfigured = new FakeRemote()
+    unconfigured.base = null
+    const bareConnection = new DsbotConnection(unconfigured.deps)
+    await bareConnection.start()
+    expect('hostId' in bareConnection.snapshot()).toBe(false)
+    expect(JSON.stringify(bareConnection.snapshot())).not.toContain('hostId')
+    // 非法 base 同样不带
+    const invalid = new FakeRemote()
+    invalid.base = 'not a url'
+    const invalidConnection = new DsbotConnection(invalid.deps)
+    await invalidConnection.start()
+    expect('hostId' in invalidConnection.snapshot()).toBe(false)
+    bareConnection.dispose()
+    invalidConnection.dispose()
+    connection.dispose()
   })
 
   it('onError 按真实 FailureReason 上报：5xx 为 server-error、401 为 auth-expired、feed 断开为 network', async () => {
