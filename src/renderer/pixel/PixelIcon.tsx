@@ -19,6 +19,7 @@ export type PixelIconName =
   | 'secret'
   | 'connector'
   | 'learning'
+  | 'heart'
 
 /** 8 行 × 8 列的像素图案：# 为填充，. 为空。 */
 const PATTERNS: Record<PixelIconName, readonly string[]> = {
@@ -53,7 +54,9 @@ const PATTERNS: Record<PixelIconName, readonly string[]> = {
   // 双脚插头与线（待处理种类：连接器请求）
   connector: ['#...#...', '#...#...', '.###....', '.###....', '..#.....', '..#.....', '..#.....', '........'],
   // 摊开的书（待处理种类：学习审批）
-  learning: ['........', '.##..##.', '#..##..#', '#..##..#', '#..##..#', '#.####.#', '########', '........']
+  learning: ['........', '.##..##.', '#..##..#', '#..##..#', '#..##..#', '#.####.#', '########', '........'],
+  // 像素心（pixel-town-friendship：村民好感度心数）
+  heart: ['.##..##.', '########', '########', '########', '.######.', '..####..', '...##...', '........']
 }
 
 export const PIXEL_ICON_NAMES: readonly PixelIconName[] = [
@@ -72,7 +75,8 @@ export const PIXEL_ICON_NAMES: readonly PixelIconName[] = [
   'approval',
   'secret',
   'connector',
-  'learning'
+  'learning',
+  'heart'
 ]
 
 export interface PixelIconProps {

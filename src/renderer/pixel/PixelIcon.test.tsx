@@ -18,10 +18,10 @@ function mount(name: PixelIconName): HTMLElement {
 describe('PixelIcon', () => {
   it('11 个图标都渲染 8×8 crispEdges 的 svg：对读屏与焦点隐藏，由 1×1 像素块组成且用 currentColor 填充', () => {
     // 【适配理由】标题里的 11 是 electron-office-hud-skin 定稿时的数量；pixel-town-bulletin-board 追加五种待处理种类图标（复用 browser）后共 16 个，
-    // 标题不改，断言按当前清单逐项核对（历史数字以本注释为准）
+    // 标题不改，断言按当前清单逐项核对（历史数字以本注释为准）；pixel-town-friendship 追加像素心 heart 后共 17 个
     expect(PIXEL_ICON_NAMES).toEqual([
       'search', 'needsyou', 'bots', 'agents', 'memory', 'browser', 'settings', 'offline', 'sound', 'dialog', 'house',
-      'question', 'approval', 'secret', 'connector', 'learning'
+      'question', 'approval', 'secret', 'connector', 'learning', 'heart'
     ])
     for (const name of PIXEL_ICON_NAMES) {
       const root = mount(name)

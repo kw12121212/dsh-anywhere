@@ -30,8 +30,8 @@ export const AMBIENT_SIZE = 16
  * 定稿瓦片共 50 片：11 个室内瓦片 + 39 个小镇瓦片（pixel-town-mockup-review 的 19 片草稿瓦片保持 id 与像素不变
  * 提升为定稿，pixel-town-tileset 补齐 20 片）；小镇瓦片只供原型效果图与后续 pixel-town-map 渲染，当前渲染层不引用。
  */
-/** 11 片室内 + 53 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片与 pixel-town-development 的小镇发展 7 片）。 */
-export const EXPECTED_TILE_COUNT = 104
+/** 11 片室内 + 53 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片与 pixel-town-development 的小镇发展 7 片）+ 40 片农场 + 5 片好感装饰（pixel-town-friendship）。 */
+export const EXPECTED_TILE_COUNT = 109
 /** 环境生物母版（pixel-office-ambient-actors）：四个物种、各两帧 16x16。 */
 export const EXPECTED_AMBIENT_SPECIES = ['cat', 'dog', 'bird', 'butterfly'] as const
 export const EXPECTED_AMBIENT_FRAMES_PER_SPECIES = 2
@@ -120,7 +120,18 @@ export const FARM_TILE_IDS = [
   'farm-soil', 'farm-sign', 'farm-house', 'farm-bin',
 ] as const
 /** 设计要求的全部瓦片标识：数量对不代表集合对。 */
-export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS] as const
+/**
+ * 好感装饰瓦片（pixel-town-friendship）：村民工位旁按心数解锁的纯装饰 5 片，透明底、只用既有固定槽位。
+ * 2 心 friend-plant 盆栽、4 心 friend-frame 相框、6 心 friend-lamp 台灯、8 心 friend-trophy 奖杯、10 心 friend-rug 地毯。
+ */
+export const FRIENDSHIP_TILE_IDS = [
+  'friend-plant',
+  'friend-frame',
+  'friend-lamp',
+  'friend-trophy',
+  'friend-rug'
+] as const
+export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS, ...FRIENDSHIP_TILE_IDS] as const
 /** 违规列表的展示上限：超出时补一条「另有 N 处同类违例未列出」，不静默截断。 */
 const VIOLATION_DISPLAY_LIMIT = 20
 
