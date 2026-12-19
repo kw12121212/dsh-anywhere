@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: pixel-town-development
   milestone: pixel-town-growth
-status: planned
+status: complete
 summary: 小镇发展：入库的项目表按全镇累计完成任务数依次解锁纯装饰（喷泉、石板路、路灯、花坛、招牌、镇口拱门），只换瓦片不改布局；广场告示显示已完成项目与下一个项目的进度
 details: 项目表按里程碑 intake town-projects 的拍板结论入库为数据文件（建议 assets/pixel/town-projects.json：项目 id、门槛、要替换的瓦片键与位置规则、双语名称键），由校验脚本检查门槛严格递增、瓦片键存在于图集、新增项目只追加；解锁状态只由账本的全镇累计完成任务数推算，不另存；解锁表现是在小镇全景把对应位置的瓦片换成升级版（喷泉修好、主路铺石板、路灯点亮等），不改 pixel-town-scene-spec 的布局与可走格，不进 scene 与 golden；首次解锁时在小镇全景播一次像素烟花（已庆祝的项目 id 按主机存 localStorage，清除后只会重播一次烟花，不影响解锁状态；减少动态效果时不播），并由 pixel-town-daily-news 在次日日报的小镇新闻栏列出。广场新增一块社区告示（热区），点开显示已完成项目与下一个项目的进度条（当前累计与门槛）。新瓦片经图集流水线入库并在色板上限内。规格落点：成长条款的 MODIFIED delta 补小镇发展，处置表登记，设计文档新增小节。验收：单测断言门槛解锁与项目表校验（门槛不递增或瓦片键缺失即失败）；e2e 用不同累计数的夹具截图小镇全景。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：告示可键盘打开并带可读名称，进度有文字；项目名经 I18n，English 模式无未本地化中文。新增需求先在 docs/pixel-office-must-disposition.md 落行。
 depends_on:
