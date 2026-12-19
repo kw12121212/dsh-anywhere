@@ -30,8 +30,8 @@ export const AMBIENT_SIZE = 16
  * 定稿瓦片共 50 片：11 个室内瓦片 + 39 个小镇瓦片（pixel-town-mockup-review 的 19 片草稿瓦片保持 id 与像素不变
  * 提升为定稿，pixel-town-tileset 补齐 20 片）；小镇瓦片只供原型效果图与后续 pixel-town-map 渲染，当前渲染层不引用。
  */
-/** 11 片室内 + 44 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片）。 */
-export const EXPECTED_TILE_COUNT = 97
+/** 11 片室内 + 53 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片与 pixel-town-development 的小镇发展 7 片）。 */
+export const EXPECTED_TILE_COUNT = 104
 /** 环境生物母版（pixel-office-ambient-actors）：四个物种、各两帧 16x16。 */
 export const EXPECTED_AMBIENT_SPECIES = ['cat', 'dog', 'bird', 'butterfly'] as const
 export const EXPECTED_AMBIENT_FRAMES_PER_SPECIES = 2
@@ -41,8 +41,10 @@ export const STATUS_STATES = ['idle', 'working', 'waiting', 'paused', 'error', '
 /** 设计要求的 11 个正式瓦片标识：数量对不代表集合对。 */
 export const INTERIOR_TILE_IDS = ['floor', 'wall', 'door', 'corridor', 'desk', 'monitor', 'whiteboard', 'sticky-wall', 'goal-bar', 'sofa', 'plant'] as const
 /**
- * 定稿小镇瓦片 46 片：末尾的 town-farm-sign 是 pixel-town-farm-map 的小镇农场路牌（45→46）。
- * 此前 39 片：pixel-town-mockup-review 的 19 片草稿（户外 11 片 + 四季草地与树冠 8 片）保持 id 与像素不变，
+ * 定稿小镇瓦片 53 片：末尾 7 片是 pixel-town-development 的小镇发展瓦片（46→53，全部透明底、只用固定槽位）：
+ * town-fountain 喷泉、town-lamp-lit 点亮路灯、town-flowerbed 花坛、town-sign-gold 金色招牌、town-arch-left / town-arch-right 镇口拱门、
+ * town-project-board 社区告示牌；此前 46 片：pixel-town-farm-map 的小镇农场路牌 town-farm-sign（45→46）。
+ * 再此前 39 片：pixel-town-mockup-review 的 19 片草稿（户外 11 片 + 四季草地与树冠 8 片）保持 id 与像素不变，
  * 加 pixel-town-tileset 新增的 20 片（杂草草地 2、土路弯/丁字/十字、石板路直/弯/丁字/十字、围栏、松树、灌木、
  * 水面、岸边、路灯、蓝灰屋顶、松树四季 4 片）。
  */
@@ -93,6 +95,13 @@ export const TOWN_TILE_IDS = [
   'town-bulletin-papers-right',
   'town-calendar-board',
   'town-farm-sign',
+  'town-fountain',
+  'town-lamp-lit',
+  'town-flowerbed',
+  'town-sign-gold',
+  'town-arch-left',
+  'town-arch-right',
+  'town-project-board',
 ] as const
 /**
  * 农场瓦片 40 片（pixel-town-farm-map）：6 种作物 wheat/carrot/tomato/corn/pumpkin/radish × 5 形态

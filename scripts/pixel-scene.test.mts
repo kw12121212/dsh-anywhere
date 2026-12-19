@@ -23,6 +23,10 @@ import {
   REQUIRED_RULE_IDS,
   SPEC_FILE,
   STATUS_STATES,
+  TOWN_PROJECTS_FILE,
+  TOWN_PROJECTS_SCHEMA,
+  TOWN_PROJECT_BASELINE,
+  TOWN_PROJECT_PLACEMENTS,
   VIOLATION_DISPLAY_LIMIT,
   codepointCompare,
   findKeyOrderIssues,
@@ -1005,5 +1009,80 @@ describe('成长账本夹具（checkLedgerFixtures：只做结构校验，不重
     expect(ledgerViolations(wrong).some((item) => item.includes('的 models 必须是数组'))).toBe(true)
     // 正例：真实夹具的 usage 对象都带 models 数组
     expect(validate(repoRoot).filter((item) => item.includes('models 必须是数组'))).toEqual([])
+  })
+})
+
+describe('小镇发展项目表（checkTownProjects：结构、门槛严格递增、基准六项锁定与瓦片存在性）', () => {
+  const projectsViolations = (root: string): string[] => validate(root).filter((item) => item.includes('town-projects.json'))
+  /** 把真实项目表复制进 fixtureRepo，再按 mutate 改写（键序仍由 readJsonFile 检查）。 */
+  const withProjects = (mutate?: (value: any) => void): string =>
+    fixtureRepo((root) => {
+      cpSync(join(repoRoot, TOWN_PROJECTS_FILE), join(root, TOWN_PROJECTS_FILE))
+      if (mutate) editJson(root, TOWN_PROJECTS_FILE, mutate)
+    })
+  const project = (value: any, id: string): any => {
+    const found = value.projects.find((item: any) => item.id === id)
+    if (found === undefined) throw new Error(`项目表里没有 ${id}`)
+    return found
+  }
+
+  it('真实项目表通过：schema 固定，基准六项 id / threshold / nameKey / placement / tiles 与常量一致且瓦片都在图集里', () => {
+    expect(projectsViolations(repoRoot)).toEqual([])
+    const doc = JSON.parse(readFileSync(join(repoRoot, TOWN_PROJECTS_FILE), 'utf8'))
+    expect(doc.schema).toBe(TOWN_PROJECTS_SCHEMA)
+    expect(Object.keys(doc)).toEqual(['projects', 'schema'])
+    expect(doc.projects.map((item: any) => item.id)).toEqual(TOWN_PROJECT_BASELINE.map((item) => item.id))
+    for (const [index, base] of TOWN_PROJECT_BASELINE.entries()) {
+      expect(doc.projects[index]).toEqual({ id: base.id, nameKey: base.nameKey, placement: base.placement, threshold: base.threshold, tiles: [...base.tiles] })
+    }
+    expect(TOWN_PROJECT_BASELINE.map((item) => item.threshold)).toEqual([10, 30, 60, 100, 150, 250])
+    expect([...TOWN_PROJECT_PLACEMENTS]).toEqual(TOWN_PROJECT_BASELINE.map((item) => item.placement))
+  })
+
+  it('副本原样复制也通过；缺文件、JSON 损坏、schema 错、顶层多键都判违例', () => {
+    expect(projectsViolations(withProjects())).toEqual([])
+    const missing = fixtureRepo()
+    expect(projectsViolations(missing).some((item) => item.includes('缺少文件 assets/pixel/town-projects.json'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (value.schema = 'other/v1'))).some((item) => item.includes('schema 必须是'))).toBe(true)
+    const extraKey = projectsViolations(withProjects((value) => (value.extra = 1)))
+    expect(extraKey.some((item) => item.includes('顶层必须恰含'))).toBe(true)
+    const broken = fixtureRepo((root) => writeFileSync(join(root, TOWN_PROJECTS_FILE), '{bad json'))
+    expect(projectsViolations(broken).some((item) => item.includes('不是合法 JSON'))).toBe(true)
+  })
+
+  it('门槛不递增、非正整数门槛、改基准门槛、基准顺序被改、基准 placement / tiles 被改都判违例', () => {
+    expect(projectsViolations(withProjects((value) => (project(value, 'slabs').threshold = 10))).some((item) => item.includes('必须严格大于前一项'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'slabs').threshold = 30.5))).some((item) => item.includes('必须是正整数'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'fountain').threshold = 5))).some((item) => item.includes('基准项目 fountain 门槛必须保持 10'))).toBe(true)
+    const swapped = withProjects((value) => {
+      const [first, second] = [value.projects[0], value.projects[1]]
+      value.projects[0] = second
+      value.projects[1] = first
+    })
+    expect(projectsViolations(swapped).some((item) => item.includes('第 1 项必须是基准项目 fountain'))).toBe(true)
+    expect(projectsViolations(swapped).some((item) => item.includes('第 2 项必须是基准项目 slabs'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'signs').placement = 'plaza-bottom-corners'))).some((item) => item.includes('基准项目 signs 的 placement 必须保持'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'arch').tiles = ['town-arch-left']))).some((item) => item.includes('基准项目 arch 的 tiles 必须保持'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'lamps').nameKey = 'townProjectChanged'))).some((item) => item.includes('基准项目 lamps 的 nameKey 必须保持'))).toBe(true)
+  })
+
+  it('缺瓦片、tiles 为空或片数不符、重复 id / nameKey / placement、非法 placement、缺键、非 kebab-case 都判违例；末尾追加复用 placement 也被拒', () => {
+    expect(projectsViolations(withProjects((value) => (project(value, 'fountain').tiles = ['town-nope']))).some((item) => item.includes('必须是图集里存在的瓦片 id'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'fountain').tiles = []))).some((item) => item.includes('tiles 必须是非空数组'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'arch').tiles = ['town-arch-left', 'town-arch-right', 'town-fountain']))).some((item) => item.includes('必须恰 2 片'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'slabs').tiles = ['town-slab-straight', 'town-slab-bend']))).some((item) => item.includes('必须恰 1 片'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'slabs').id = 'fountain'))).some((item) => item.includes('id 重复'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'slabs').nameKey = 'townProjectFountain'))).some((item) => item.includes('nameKey 重复'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'slabs').placement = 'plaza-bottom-center'))).some((item) => item.includes('placement 重复'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'slabs').placement = 'nowhere'))).some((item) => item.includes('placement 必须是'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => delete project(value, 'lamps').nameKey)).some((item) => item.includes('必须恰含'))).toBe(true)
+    expect(projectsViolations(withProjects((value) => (project(value, 'lamps').id = 'Lamps'))).some((item) => item.includes('kebab-case'))).toBe(true)
+    // 末尾追加：门槛继续递增可通过门槛检查，但六个位置规则已被基准占满，复用任一 placement 都判重复
+    const appended = withProjects((value) => {
+      value.projects.push({ id: 'extra', nameKey: 'townProjectExtra', placement: 'plaza-bottom-center', threshold: 300, tiles: ['town-fountain'] })
+    })
+    expect(projectsViolations(appended).some((item) => item.includes('placement 重复'))).toBe(true)
+    expect(projectsViolations(appended).some((item) => item.includes('必须严格大于前一项'))).toBe(false)
+    expect(projectsViolations(appended).some((item) => item.includes('基准项目'))).toBe(false)
   })
 })

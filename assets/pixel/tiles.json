@@ -2707,6 +2707,202 @@
       ],
       "width": 16,
       "height": 16
+    },
+    {
+      "id": "town-fountain",
+      "name": "广场喷泉",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0gggggggggggggg0",
+        "0gaaaaaaaaaaaag0",
+        "0ab8888888888ba0",
+        "0a877888888778a0",
+        "0a888778877888a0",
+        "0a888777777888a0",
+        "0a888877778888a0",
+        "0a888877778888a0",
+        "0a888888888888a0",
+        "0a877888888778a0",
+        "0ab8888888888ba0",
+        "0gccccccccccccg0",
+        "0gggggggggggggg0",
+        "0000000000000000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-lamp-lit",
+      "name": "点亮路灯",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0000000gg0000000",
+        "00000gggggg00000",
+        "00000g4777g00000",
+        "00000g7777g00000",
+        "00000gggggg00000",
+        "000000gbcg000000",
+        "000000gbcg000000",
+        "000000gbcg000000",
+        "000000gbcg000000",
+        "000000gbcg000000",
+        "000000gbcg000000",
+        "000000gbcg000000",
+        "00000gccccg00000",
+        "00000gggggg00000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-flowerbed",
+      "name": "广场花坛",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0gggggggggggggg0",
+        "0gw9wjw9wjw9wyg0",
+        "0g9w9w9w9w9w9wg0",
+        "0gwjw9wjw9wjwyg0",
+        "0g333333333333g0",
+        "0g333333333333g0",
+        "0geeeeeeeeeeeeg0",
+        "0gffffffffffffg0",
+        "0gggggggggggggg0",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-sign-gold",
+      "name": "金色招牌",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "00gggggggggggg00",
+        "00gjjjjjjjjjjg00",
+        "00gjgggjggggjg00",
+        "00gjjjjjjjjjjg00",
+        "00gjgggggjjjjg00",
+        "00giiiiiiiiiig00",
+        "00gggggggggggg00",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-arch-left",
+      "name": "镇口拱门（左）",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "0ggggggggggggggg",
+        "0gbbbbbbbbbbbbbb",
+        "0gbbbbbbbbbbbbbb",
+        "0gcccccccccccccc",
+        "0gccbbbbbbbbbbbb",
+        "0gccbbbbbbbbbbbb",
+        "0gcbccccbbbbbbbb",
+        "0gcbccccccbbbbbb",
+        "0gcbccccccccbbbb",
+        "0gcbccccccccccbb",
+        "0gcbcccccccccccc",
+        "0gcbcccccccccccc",
+        "0gcbcccccccccccc",
+        "0gcbcccccccccccc",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-arch-right",
+      "name": "镇口拱门（右）",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "ggggggggggggggg0",
+        "bbbbbbbbbbbbbbg0",
+        "bbbbbbbbbbbbbbg0",
+        "ccccccccccccccg0",
+        "bbbbbbbbbbbbccg0",
+        "bbbbbbbbbbbbccg0",
+        "bbbbbbbbccccbcg0",
+        "bbbbbbccccccbcg0",
+        "bbbbccccccccbcg0",
+        "bbccccccccccbcg0",
+        "ccccccccccccbcg0",
+        "ccccccccccccbcg0",
+        "ccccccccccccbcg0",
+        "ccccccccccccbcg0",
+        "0000000000000000"
+      ],
+      "width": 16,
+      "height": 16
+    },
+    {
+      "id": "town-project-board",
+      "name": "社区告示牌",
+      "anchor": {
+        "x": 0,
+        "y": 0
+      },
+      "rows": [
+        "0000000000000000",
+        "000gggggggggg000",
+        "000gddddddddg000",
+        "000g44444444g000",
+        "000g4jjjjjj4g000",
+        "000g44444444g000",
+        "000g46666664g000",
+        "000g44444444g000",
+        "000g46666664g000",
+        "000gggggggggg000",
+        "000000gdg0000000",
+        "000000gdg0000000",
+        "000000gdg0000000",
+        "000000gdg0000000",
+        "000000gdg0000000",
+        "ggggg00000000000"
+      ],
+      "width": 16,
+      "height": 16
     }
   ]
 }

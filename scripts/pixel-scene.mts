@@ -7,6 +7,7 @@
 //   expected/                 少量可手算的期望快照
 //   farm/                     农场作物模型的跨端对齐夹具：cases.json 输入、expected.json 期望（checkFarmFixtures）
 //   ledger/                   本机成长账本的跨端对齐夹具：cases.json 输入、expected.json 期望（checkLedgerFixtures）
+// 另校验 assets/pixel/town-projects.json（小镇发展项目表：结构、门槛严格递增、基准六项锁定、瓦片存在于图集，checkTownProjects）
 //
 // 约定：只断言规格与夹具的结构与一致性，不实现房间装箱、走廊生成、A 星寻路与错位推进——
 // Windows 实现才是场景逻辑的参考实现，校验脚本不得成为第四份实现。
@@ -1324,6 +1325,123 @@ export function checkLedgerFixtures(repoRoot: string, violations: string[]): voi
   if (!coverage.botInteractionZero) violations.push(`${expectedLabel} 没有往来天数为 0 的 Bot`)
 }
 
+// —— 小镇发展项目表（pixel-town-development） ——
+
+export const TOWN_PROJECTS_FILE = join('assets', 'pixel', 'town-projects.json')
+export const TOWN_PROJECTS_SCHEMA = 'pixel-office-town-projects/v1'
+/** 受支持的位置规则（与渲染层 town-development.ts 的 TownProjectPlacement 一致）。 */
+export const TOWN_PROJECT_PLACEMENTS = ['plaza-bottom-center', 'main-road-row', 'lamp-cells', 'plaza-bottom-corners', 'building-sign-rows', 'main-road-entry'] as const
+/**
+ * 基准六项（里程碑拍板）：id 顺序、threshold、nameKey、placement 与 tiles 锁定；新增项目只允许末尾追加且门槛继续严格递增，
+ * placement 受支持且唯一，main-road-entry 恰 2 片瓦片、其余恰 1 片。
+ */
+export const TOWN_PROJECT_BASELINE: readonly { readonly id: string; readonly threshold: number; readonly nameKey: string; readonly placement: string; readonly tiles: readonly string[] }[] = [
+  { id: 'fountain', threshold: 10, nameKey: 'townProjectFountain', placement: 'plaza-bottom-center', tiles: ['town-fountain'] },
+  { id: 'slabs', threshold: 30, nameKey: 'townProjectSlabs', placement: 'main-road-row', tiles: ['town-slab-straight'] },
+  { id: 'lamps', threshold: 60, nameKey: 'townProjectLamps', placement: 'lamp-cells', tiles: ['town-lamp-lit'] },
+  { id: 'flowerbeds', threshold: 100, nameKey: 'townProjectFlowerbeds', placement: 'plaza-bottom-corners', tiles: ['town-flowerbed'] },
+  { id: 'signs', threshold: 150, nameKey: 'townProjectSigns', placement: 'building-sign-rows', tiles: ['town-sign-gold'] },
+  { id: 'arch', threshold: 250, nameKey: 'townProjectArch', placement: 'main-road-entry', tiles: ['town-arch-left', 'town-arch-right'] }
+]
+const TOWN_PROJECT_KEYS = ['id', 'nameKey', 'placement', 'threshold', 'tiles']
+const TOWN_PROJECT_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/
+
+/** 图集里存在的瓦片 id：优先 frames.json 的 tiles[].id（fixtureRepo 只复制 generated/），tiles.json 作为回退。 */
+function atlasTileIds(repoRoot: string): Set<string> {
+  const out = new Set<string>()
+  const frames = readJsonFile(repoRoot, FRAMES_FILE, false).value
+  const frameTiles = isPlainObject(frames) ? frames['tiles'] : undefined
+  if (Array.isArray(frameTiles)) {
+    for (const entry of frameTiles) if (isPlainObject(entry) && typeof entry['id'] === 'string') out.add(entry['id'])
+  }
+  if (out.size === 0) {
+    const tiles = readJsonFile(repoRoot, join('assets', 'pixel', 'tiles.json'), false).value
+    const list = isPlainObject(tiles) ? tiles['tiles'] : undefined
+    if (Array.isArray(list)) {
+      for (const entry of list) if (isPlainObject(entry) && typeof entry['id'] === 'string') out.add(entry['id'])
+    }
+  }
+  return out
+}
+
+/**
+ * 校验小镇发展项目表：文件存在、JSON 合法、键序码点升序、schema 固定、顶层恰含 schema 与 projects、projects 非空；
+ * 每项恰含 id / nameKey / placement / threshold / tiles，id 为 kebab-case 且唯一、nameKey 非空且唯一、threshold 为正整数且严格递增、
+ * placement 受支持且唯一、tiles 非空且每片存在于图集（main-road-entry 恰 2 片、其余恰 1 片）；前六项与基准常量逐项一致。
+ */
+export function checkTownProjects(repoRoot: string, violations: string[]): void {
+  const label = toPosix(TOWN_PROJECTS_FILE)
+  const file = readJsonFile(repoRoot, TOWN_PROJECTS_FILE)
+  violations.push(...file.violations)
+  const value = file.value
+  if (value === undefined) return
+  if (!isPlainObject(value)) {
+    violations.push(`${label} 必须是对象，实际为 ${JSON.stringify(value)}`)
+    return
+  }
+  const topKeys = Object.keys(value)
+  if (topKeys.length !== 2 || !topKeys.includes('schema') || !topKeys.includes('projects')) violations.push(`${label} 顶层必须恰含 schema 与 projects，实际为 ${JSON.stringify(topKeys)}`)
+  if (value['schema'] !== TOWN_PROJECTS_SCHEMA) violations.push(`${label} 的 schema 必须是 ${TOWN_PROJECTS_SCHEMA}，实际为 ${JSON.stringify(value['schema'] ?? null)}`)
+  const projects = value['projects']
+  if (!Array.isArray(projects) || projects.length === 0) {
+    violations.push(`${label} 的 projects 必须是非空数组，实际为 ${JSON.stringify(projects)}`)
+    return
+  }
+  const tileIds = atlasTileIds(repoRoot)
+  const seenIds = new Set<string>()
+  const seenNameKeys = new Set<string>()
+  const seenPlacements = new Set<string>()
+  let previousThreshold = 0
+  projects.forEach((raw, index) => {
+    const at = `${label} 的 projects[${index}]`
+    if (!isPlainObject(raw)) {
+      violations.push(`${at} 不是对象，实际为 ${JSON.stringify(raw)}`)
+      return
+    }
+    const keys = Object.keys(raw)
+    if (keys.length !== TOWN_PROJECT_KEYS.length || TOWN_PROJECT_KEYS.some((key) => !keys.includes(key))) violations.push(`${at} 必须恰含 ${TOWN_PROJECT_KEYS.join(' / ')}，实际为 ${JSON.stringify(keys)}`)
+    const id = raw['id']
+    const nameKey = raw['nameKey']
+    const placement = raw['placement']
+    const threshold = raw['threshold']
+    const tiles = raw['tiles']
+    if (typeof id !== 'string' || !TOWN_PROJECT_ID.test(id)) violations.push(`${at} 的 id 必须是 kebab-case 字符串，实际为 ${JSON.stringify(id ?? null)}`)
+    else if (seenIds.has(id)) violations.push(`${at} 的 id 重复：${id}`)
+    else seenIds.add(id)
+    if (!isNonEmptyString(nameKey)) violations.push(`${at} 的 nameKey 必须是非空字符串，实际为 ${JSON.stringify(nameKey ?? null)}`)
+    else if (seenNameKeys.has(nameKey)) violations.push(`${at} 的 nameKey 重复：${nameKey}`)
+    else seenNameKeys.add(nameKey)
+    if (typeof placement !== 'string' || !(TOWN_PROJECT_PLACEMENTS as readonly string[]).includes(placement)) violations.push(`${at} 的 placement 必须是 ${TOWN_PROJECT_PLACEMENTS.join('、')} 之一，实际为 ${JSON.stringify(placement ?? null)}`)
+    else if (seenPlacements.has(placement)) violations.push(`${at} 的 placement 重复：${placement}（每个位置规则只能有一个项目）`)
+    else seenPlacements.add(placement)
+    if (typeof threshold !== 'number' || !Number.isInteger(threshold) || threshold <= 0) violations.push(`${at} 的 threshold 必须是正整数，实际为 ${JSON.stringify(threshold ?? null)}`)
+    else if (threshold <= previousThreshold) violations.push(`${at} 的 threshold ${threshold} 必须严格大于前一项的 ${previousThreshold}`)
+    else previousThreshold = threshold
+    if (!Array.isArray(tiles) || tiles.length === 0) {
+      violations.push(`${at} 的 tiles 必须是非空数组，实际为 ${JSON.stringify(tiles)}`)
+    } else {
+      const expectedCount = placement === 'main-road-entry' ? 2 : 1
+      if (tiles.length !== expectedCount) violations.push(`${at} 在 placement ${JSON.stringify(placement ?? null)} 下 tiles 必须恰 ${expectedCount} 片，实际 ${tiles.length} 片`)
+      tiles.forEach((tile, tileIndex) => {
+        if (typeof tile !== 'string' || !tileIds.has(tile)) violations.push(`${at} 的 tiles[${tileIndex}] 必须是图集里存在的瓦片 id，实际为 ${JSON.stringify(tile ?? null)}`)
+      })
+    }
+  })
+  // 基准六项锁定：顺序、门槛、nameKey、placement 与 tiles 逐项一致；新增只允许在其后追加。
+  for (const [index, base] of TOWN_PROJECT_BASELINE.entries()) {
+    const actual = projects[index]
+    if (!isPlainObject(actual)) {
+      violations.push(`${label} 的第 ${index + 1} 项必须是基准项目 ${base.id}（基准顺序不可改）`)
+      continue
+    }
+    if (actual['id'] !== base.id) violations.push(`${label} 的第 ${index + 1} 项必须是基准项目 ${base.id}，实际为 ${JSON.stringify(actual['id'] ?? null)}（基准顺序不可改）`)
+    if (actual['threshold'] !== base.threshold) violations.push(`${label} 的基准项目 ${base.id} 门槛必须保持 ${base.threshold}，实际为 ${JSON.stringify(actual['threshold'] ?? null)}`)
+    if (actual['nameKey'] !== base.nameKey) violations.push(`${label} 的基准项目 ${base.id} 的 nameKey 必须保持 ${base.nameKey}，实际为 ${JSON.stringify(actual['nameKey'] ?? null)}`)
+    if (actual['placement'] !== base.placement) violations.push(`${label} 的基准项目 ${base.id} 的 placement 必须保持 ${base.placement}，实际为 ${JSON.stringify(actual['placement'] ?? null)}`)
+    if (JSON.stringify(actual['tiles']) !== JSON.stringify(base.tiles)) violations.push(`${label} 的基准项目 ${base.id} 的 tiles 必须保持 ${JSON.stringify(base.tiles)}，实际为 ${JSON.stringify(actual['tiles'] ?? null)}`)
+  }
+}
+
 export function validate(repoRoot: string): string[] {
   const violations: string[] = []
 
@@ -1341,6 +1459,7 @@ export function validate(repoRoot: string): string[] {
   violations.push(...checkExpected(repoRoot, ruleIds))
   checkFarmFixtures(repoRoot, violations)
   checkLedgerFixtures(repoRoot, violations)
+  checkTownProjects(repoRoot, violations)
 
   const shapeFields = rules.get('states-scene-bot-shape')?.params.fields
   for (const entry of entries) {

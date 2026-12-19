@@ -191,7 +191,8 @@ describe('loadDefinitions', () => {
     // 既有前 40 片顺序不动。此前是定稿 39 片加 electron-office-ambient-actors 的长椅 town-bench。
     // 【适配理由】pixel-town-calendar：小镇瓦片 44→45 片（末尾追加日历牌 town-calendar-board 1 片）、总数 55→56；此前 44 片顺序不动。
     // 【适配理由】pixel-town-farm-map：小镇瓦片 45→46 片（末尾追加农场路牌 town-farm-sign 1 片）、总数 56→97（另在末尾追加农场瓦片 40 片）；此前 45 片顺序不动。
-    expect(TOWN_TILE_IDS).toHaveLength(46)
+    // 【适配理由】pixel-town-development：小镇瓦片 46→53 片（末尾追加小镇发展 7 片：喷泉 / 点亮路灯 / 花坛 / 金色招牌 / 拱门左右 / 社区告示牌）、总数 97→104；此前 46 片与 40 片农场顺序不动。
+    expect(TOWN_TILE_IDS).toHaveLength(53)
     expect([...TOWN_TILE_IDS].every((id) => id.startsWith('town-'))).toBe(true)
     expect(defs.tiles.filter((tile) => tile.id.startsWith('town-')).map((tile) => tile.id)).toEqual([...TOWN_TILE_IDS])
     // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；接着 21 片是 pixel-town-tileset 按任务清单补齐的与环境生物的长椅；末尾 4 片是公告栏，再是小镇日历牌与农场路牌。
@@ -210,6 +211,7 @@ describe('loadDefinitions', () => {
       'town-bulletin-left', 'town-bulletin-right', 'town-bulletin-papers-left', 'town-bulletin-papers-right',
       'town-calendar-board',
       'town-farm-sign',
+      'town-fountain', 'town-lamp-lit', 'town-flowerbed', 'town-sign-gold', 'town-arch-left', 'town-arch-right', 'town-project-board',
     ])
     for (const tile of defs.tiles.filter((item) => item.id.startsWith('town-'))) {
       const image = defs.images.find((item) => item.id === tile.image)
@@ -242,12 +244,34 @@ describe('loadDefinitions', () => {
     expect(FARM_TILE_IDS).toHaveLength(40)
     expect([...FARM_TILE_IDS].every((id) => id.startsWith('farm-'))).toBe(true)
     expect(defs.tiles.filter((tile) => tile.id.startsWith('farm-')).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS])
-    // 定稿共 97 片 = 11 室内 + 46 小镇 + 40 农场；入库顺序与设计清单一致（室内 → 小镇 → 农场）。
-    expect([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS]).toHaveLength(97)
-    expect(EXPECTED_TILE_COUNT).toBe(97)
-    // 入库顺序：既有 56 片（11 室内 + 45 小镇）不动，末尾依次是 40 片农场瓦片与小镇农场路牌。
+    // 定稿共 104 片 = 11 室内 + 53 小镇 + 40 农场；入库顺序与设计清单一致（室内 → 小镇 → 农场 → 小镇后续追加）。
+    expect([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS]).toHaveLength(104)
+    expect(EXPECTED_TILE_COUNT).toBe(104)
+    // 入库顺序：既有 56 片（11 室内 + 45 小镇）不动，末尾依次是 40 片农场瓦片、小镇农场路牌与 pixel-town-development 的 7 片小镇发展瓦片。
     expect(defs.tiles.slice(0, 56).map((tile) => tile.id)).toEqual([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS.slice(0, 45)])
-    expect(defs.tiles.slice(56).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS, 'town-farm-sign'])
+    expect(defs.tiles.slice(56).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS, ...TOWN_TILE_IDS.slice(45)])
+    // 【适配理由】pixel-town-development：小镇发展 7 片（喷泉 / 点亮路灯 / 花坛 / 金色招牌 / 拱门左右 / 社区告示牌）——
+    // 16×16、全部透明底（含 0 槽）、只用固定槽位：既不引用保留槽位 r–v，也不引用状态槽位 k–q；拱门右半是左半的逐行镜像。
+    const developmentTileIds = ['town-fountain', 'town-lamp-lit', 'town-flowerbed', 'town-sign-gold', 'town-arch-left', 'town-arch-right', 'town-project-board']
+    const developmentTiles = developmentTileIds.map((tileId) => defs.tiles.find((item) => item.id === tileId)!)
+    expect(developmentTiles.every((tile) => tile !== undefined)).toBe(true)
+    for (const tile of developmentTiles) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image, tile.id).toMatchObject({ width: 16, height: 16 })
+      expect(image.rows.every((row) => row.length === 16), tile.id).toBe(true)
+      expect(image.rows.join('').includes('0'), tile.id).toBe(true)
+      expect(forbiddenSlotRefs(image.rows), tile.id).toEqual([])
+    }
+    const archLeft = defs.images.find((item) => item.id === 'tile.town-arch-left')!
+    const archRight = defs.images.find((item) => item.id === 'tile.town-arch-right')!
+    expect(archRight.rows).toEqual(archLeft.rows.map((row) => [...row].reverse().join('')))
+    // 反例：同一检查必须抓到——把 town-fountain 的一行分别改成状态色 m 与保留槽位 r
+    const fountain = defs.images.find((item) => item.id === 'tile.town-fountain')!
+    const fountainRow = fountain.rows.findIndex((row) => row.includes('7'))
+    expect(fountainRow).toBeGreaterThanOrEqual(0)
+    const fountainWithSlot = (slot: string): string[] => forbiddenSlotRefs(fountain.rows.map((row, index) => (index === fountainRow ? row.replace('7', slot) : row)))
+    expect(fountainWithSlot('m')).toEqual(['m'])
+    expect(fountainWithSlot('r')).toEqual(['r'])
     // 农场瓦片与农场路牌：16×16，只用固定色槽——既不引用保留槽位 r–v，也不引用状态槽位 k–q。
     const farmTiles = defs.tiles.filter((item) => item.id.startsWith('farm-') || item.id === 'town-farm-sign')
     expect(farmTiles).toHaveLength(41)
