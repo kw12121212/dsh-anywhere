@@ -27,7 +27,7 @@ sections:
       text: |-
         文档与处置表（实现）：docs/pixel-office-design.md 在 §5.9 后新增 ### 5.10 小镇发展与社区告示，写明项目表 assets/pixel/town-projects.json 与基准六项门槛、六条位置规则与冲突省略、社区告示位置/热区/化身相邻/浮层内容与进度、只读宿主、烟花与按主机已庆祝键 dsh.pixel.townCelebrated.<hostId>/清除重播一次/减少动态效果不播、静态签名、不改布局/Scene/golden/Android 缺口留 android-pixel-parity；§7.4 追加 7 片新瓦片条目（town-fountain、town-lamp-lit、town-flowerbed、town-sign-gold、town-arch-left、town-arch-right、town-project-board；透明底、只用既有固定槽位、不含 r–v 与 k–q；TOWN_TILE_IDS 53 片、EXPECTED_TILE_COUNT 104、定稿共 104 片 = 11 室内 + 53 小镇 + 40 农场；既有 97 片 id/像素与已评审原型 PNG 零漂移）；文末修订记录追加 | 修订 29 | 2026-12-20 | 变更 pixel-town-development：… | 行。docs/pixel-office-must-disposition.md 新增行 | `pixel-office-town-growth`（小镇发展扩展） | … | `pixel-town-development` | … |，写明处置为保留、项目表/瓦片/告示热区与浮层/烟花与已庆祝键/只读与双语无障碍、Android 缺口留在里程碑 android-pixel-parity 的 android-pixel-farm-growth。不改其它文档与 roadmap。
         门命令：实跑证据（基点 e032688e）：本命令改前退出 1、零输出（缺新文件/标记/前置条件）；命令 662 字节、sha16 e790c2d92804ddd7、零分号、bash -n 0。改后输出 T4_TOWN_DEVELOPMENT_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-2 && mkdir -p /tmp/dnr-town-growth && grep -qF '### 5.10 小镇发展与社区告示' docs/pixel-office-design.md && grep -qF 'town-project-board' docs/pixel-office-design.md && grep -qF 'town-fountain' docs/pixel-office-design.md && grep -qF '定稿共 104 片' docs/pixel-office-design.md && grep -qE '^\| 修订 29 \| 2026-12-20 \|.*pixel-town-development' docs/pixel-office-design.md && grep -qF 'pixel-office-town-growth`（小镇发展扩展）' docs/pixel-office-must-disposition.md && grep -qF 'pixel-town-development' docs/pixel-office-must-disposition.md && echo T4_TOWN_DEVELOPMENT_DOCS_OK
   Testing:
     town-development-e2e-and-adaptations:
