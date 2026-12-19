@@ -131,6 +131,12 @@ async function townOnline(team: Record<string, unknown>, lang: 'zh' | 'en' = 'zh
   await settle(page)
   return page
 }
+/** 关掉当前应用实例（同一 userData 下一次 launch 之前）。 */
+async function closeApp(): Promise<void> {
+  const current = app
+  app = null
+  if (current !== null) await current.close()
+}
 /** 同一 userData 再次启动（配置已保存）：到在线并停在小镇全景。 */
 async function relaunchOnline(lang: 'zh' | 'en' = 'zh'): Promise<Page> {
   await launch(lang)
@@ -353,8 +359,7 @@ test('烟花只播一次 ③：同一 userData 重启不再出现；清除已庆
   await waitTotal(page, 30)
   await expect(fireworks(page)).toHaveCount(0, { timeout: 5_000 })
   const ledgerBefore = await page.evaluate((key) => localStorage.getItem(key), ledgerKey())
-  await app.close()
-  app = null
+  await closeApp()
   // 重启：累计 30 已庆祝，不播（观察者从页面一出现就挂着）
   const secondRun = await relaunchWatchingFireworks()
   const second = secondRun.page
@@ -364,8 +369,7 @@ test('烟花只播一次 ③：同一 userData 重启不再出现；清除已庆
   await escapeToHit(second)
   // 清除已庆祝键后重启：同一累计数重播一次（fountain,slabs）并消失；账本缓存与面板状态不变
   expect(await clearCelebrated(second)).toBe(1)
-  await app.close()
-  app = null
+  await closeApp()
   const thirdRun = await relaunchWatchingFireworks()
   const third = thirdRun.page
   await waitTotal(third, 30)
@@ -379,8 +383,7 @@ test('烟花只播一次 ③：同一 userData 重启不再出现；清除已庆
   const celebrated = await celebratedStorage(third)
   expect((JSON.parse(Object.values(celebrated)[0] ?? '{}') as { projects: string[] }).projects).toEqual(['fountain', 'slabs'])
   // 再次重启：不播
-  await app.close()
-  app = null
+  await closeApp()
   const fourthRun = await relaunchWatchingFireworks()
   const fourth = fourthRun.page
   await waitTotal(fourth, 30)
