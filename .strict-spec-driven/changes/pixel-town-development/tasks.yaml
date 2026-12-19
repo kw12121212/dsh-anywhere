@@ -33,7 +33,7 @@ sections:
       text: |-
         实现评审返工（文档与测试，不改生产代码）：①docs/pixel-office-must-disposition.md：把误放在「## pixel-town-scene-spec：Android 能力缺口与已知过渡缺口」表里的 `pixel-office-town-growth`（小镇发展扩展）行移除，按 `## pixel-office 新增需求登记` 表的四列（需求 | 说明 | 承接 | 处置）重写在既有 `pixel-office-town-growth` 账本行之后，内容覆盖项目表六项门槛、六条位置规则与冲突省略、社区告示热区与浮层进度、首解锁烟花与按主机已庆祝键、只读与中英双语、不改布局/Scene/golden 与 Android 缺口；Android 能力缺口表保持原样。②docs/pixel-office-design.md §7.4 小镇发展瓦片条目：将入库顺序改为「室内 11 → 小镇 45 → 农场 40 → town-farm-sign → 7 片新瓦片」（实际 tiles.json 顺序，town-farm-sign 后追加 7 片）；§5.10 修正两处措辞：『只接受非负整数，否则按 0』→『非有限或负数按 0、小数向下取整』，『项目瓦片与社区告示牌进入 1a 地面项目层』→『项目地面瓦片进入 1a 地面项目层』（社区告示牌在农场路牌之后画，保留后句说明）。③src/renderer/pixel/PixelShell.test.tsx：新增一条「社区告示牌化身相邻」用例——控制化身走到广场顶行最左社区告示格上下左右相邻格时，`avatar-prompt` 显示「查看社区告示」（English 下为 Community board），按 Enter 打开 projects-panel；移开/不相邻时不提示；不新增生产代码断言之外的改动。只改 docs 两文件与 PixelShell.test.tsx。
         门命令：实跑证据（基点 6bcf2e8b）：本命令改前退出 1、零输出（缺新文件/标记/前置条件）；命令 1392 字节、sha16 6d5fd281381f0fab、零分号、bash -n 0。改后输出 T_FIX_TOWN_DEVELOPMENT_DOCS_AND_AVATAR_OK。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-2 && mkdir -p /tmp/dnr-town-growth && python3 -c "
         s=open('docs/pixel-office-must-disposition.md',encoding='utf-8').read()
