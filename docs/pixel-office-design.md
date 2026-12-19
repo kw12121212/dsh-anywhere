@@ -422,6 +422,18 @@
 - **文案与无障碍**：6 种作物名与收获 / 出货箱 / 提示 / 今日 / 昨日 / 空态 / 计数行中英双语经 ShellStrings，English 无未本地化中文（群名、任务目标、任务标题等数据不译）；收获与出货箱按钮 / 面板可仅用键盘到达与操作并有可见焦点；不新增全局快捷键、不扩大场景键盘遍历豁免。
 - **不变项**：无新瓦片 / 色槽 / 令牌 / 原型 PNG（§7.4 仍定稿共 97 片），不改 `farm-crops.ts`、`RoomObjectsPanel`、scene-spec / `encodeScene` / golden、testdata 夹具与 Android；Android 缺口仍在里程碑 `android-pixel-parity` 的 `android-pixel-farm-growth`。
 
+### 5.9 本机成长账本
+
+本小节随变更 `pixel-town-ledger` 新增（规格 `pixel-office-town-growth` 的 ADD 条款；delta-tech 同步 `pixel-endpoints` 的 `pixel-usage-readonly-source`）。
+
+- **纯逻辑与来源**：账本是渲染层纯逻辑 `src/renderer/pixel/town-ledger.ts`（`computeTownLedger`，注入 now 与时区，无 UI / 文案 / 日志 / 诊断）。来源两路：① `rooms[].tasks` 里 status 为 done 的任务按 id 去重，`updatedAt` 按注入时区折算成本地日；② usage 经既有只读 `pixel:call`（端点 `usage`，请求只带 `{timeZone}`）取每 Bot 的往来日——只计 owner.kind=bot 且 id 非空、kinds 为 chat/group、calls 为正整数的小时，按 hour 前 10 位日期计日并去重；usage 失败、bot/not-found 或畸形传 null 降级为只按完成任务计（交互日 0）。
+- **本机缓存与合并**：按主机缓存已见的完成条目，合并时同 id 以缓存记住的为准，所以远端清理（任务被删或改状态）后仍计入，总数只增不减；删除缓存后重算只会少不会多。输出 `totalCompleted` / `byBot{completed, interactionDays}` / `byDay` 与公式版本 1；缓存版本不符或损坏整体重算（不做局部修复）。
+- **主机隔离**：localStorage 键 `dsh.pixel.townLedger.<hostId>`，hostId 是主进程对 hostKey（协议//主机[:端口]）取的 SHA-256 小写十六进制（`src/main/host-id.ts` 纯逻辑；`ConnectionSnapshot.hostId` 可选字段随既有 `getSnapshot` / `onSnapshot` 携带），不含 URL / 主机 / 端口明文；默认端口、路径与大小写经 hostKey 规范化后同一主机稳定、不同主机不同。preload 仍恰 23 接口、无新 IPC。
+- **缓存内容**：只存 id / botId / roomId / 本地日、版本与计数，不存任务正文（goal / summary / result / title / notes）、cookie 或令牌；键序码点升序，序列化结果未变不重写；存储不可用静默。
+- **接线时机**：`PixelShell` 无界面 effect——在线且快照带 hostId 时读一次 usage（每次 hostId 变化或恢复在线重读；团队变化只重算不重读；旧应答按 hostId 与取消标记丢弃），不调用写端点、不写离线 sqlite、不改既有渲染与交互；无界面无文案。
+- **夹具**：跨端对齐夹具 `testdata/pixel-office/ledger/cases.json` 与 `expected.json`（键序码点升序）由 `scripts/pixel-scene.mts` 的 `checkLedgerFixtures` 做结构校验、参考实现逐例对比。
+- **不变项**：不改场景规格 / `encodeScene` / golden / Android；Android 缺口登记在里程碑 `android-pixel-parity` 的 `android-pixel-farm-growth`。
+
 
 ## 6. 交互
 
@@ -774,3 +786,4 @@
 | 修订 25 | 2026-12-19 | 变更 pixel-town-crop-model：农场作物模型（§5.7）——渲染层纯逻辑 `src/renderer/pixel/farm-crops.ts` 把群任务五态按时长（不足 1 小时 / 1–6 小时 / 6 小时及以上）、群目标阶段比例与私聊任务映射为作物与果树：有效开始时间 startedAt→createdAt→now 回退、cancelled 24 小时后消失、种类由 id 的 FNV-1a 在固定表里选取、果树四档与独立 complete、排序按有效开始时间再按 id；新增跨端对齐夹具 `testdata/pixel-office/farm/cases.json` 与 `expected.json`（键序码点升序）与 `scripts/pixel-scene.mts` 的 `checkFarmFixtures` 结构校验，模块登记进 `PENDING_WIRING` 待 `pixel-town-farm-map` 接线时删除；不改场景规格 / `encodeScene` / golden / Android |
 | 修订 26 | 2026-12-19 | 变更 pixel-town-farm-map：农场地图（§5.8、§7.4）——渲染侧独立农场视图：`farm-map.ts` 确定性布局与按建筑顺序（`townBlockOrder` 街区顺序 + 街区内 roomId 码点升序）的垄序、`draw-farm.ts` 按图集瓦片绘制并在缓冲里用内联 8×8 点阵画 review 问号 / blocked 水滴标记（取既有 `status.waiting` / `status.error` 色槽，不新增图标与色槽）、`PixelShell` 独立 `farmView`（不渲染小镇画布与热区、化身不在取景里、面包屑「小镇 › 农场」、镜头复用 camera.ts）、小镇主路行最东格的 `town-farm-sign` 路牌热区与 `open-farm` 入口、农场 DOM 列表 / 私聊菜园 / 空农场 / 垄头群名标签 / 作物热区且不显示计数与百分比、群垄作物打开既有任务面板并经 `focusTaskId` 聚焦任务行、只读私聊任务卡（原始时间、占位不回退 now、Esc 焦点回触发作物）、中英双语文案；追加 40 片农场瓦片与 1 片路牌，定稿共 97 片，既有 56 片零漂移；不进 scene-spec / golden，不改 Android 与 `DesignTokens.kt` |
 | 修订 27 | 2026-12-19 | 变更 pixel-town-harvest：收获与出货箱（§5.8.1、§9）——群垄每垄占两行留可通行走道、农场独立化身（出生 (1,2) 朝下、方向键 / WASD 逐格移动、相邻提示与 Enter）、可收获 / 自动入箱（3 天）隐藏（土垄保留）与本机已收获标记（`userData/pixel-harvest.json` 按 hostKey 隔离、只存 id 与 updatedAt、30 天淘汰、`pixel:harvest-get` / `pixel:harvest-mark`、preload 封闭清单 21→23 并经 delta-tech 同步 `electron-layout-security` 与 `state-persistence`）、画布收获子热区 `farm-harvest-hit` 与列表 `farm-harvest-btn`、出货箱面板 `farm-bin-panel` 今天 / 昨天按种类计数且不显示金额（农场无计数条款的唯一例外）、收获动画 `farm-harvest-effect` 与出货箱提示 `farm-bin-cue`（减少动态效果直接消失）、`harvest` 音效事件（九类）、清除标记恢复、只读宿主可收获且零远端调用；无新瓦片 / 令牌 / Android，§7.4 仍定稿共 97 片 |
+| 修订 28 | 2026-12-20 | 变更 pixel-town-ledger：本机成长账本（§5.9）——渲染层纯逻辑 `src/renderer/pixel/town-ledger.ts` 把 `rooms[].tasks` 的 done 任务（按 id 去重、updatedAt 按注入时区折算本地日）与既有只读 `usage` 端点的每 Bot 往来日（owner.kind=bot、kinds 为 chat/group、calls 为正整数的小时按日期去重）合并为 totalCompleted / byBot(completed, interactionDays) / byDay，公式版本 1，缓存版本不符或损坏整体重算；本机按主机缓存已见完成条目（localStorage 键 `dsh.pixel.townLedger.<hostId>`，hostId 为 hostKey 的 SHA-256、不含 URL 明文；同 id 以缓存为准，远端清理后仍计入），主进程 `src/main/host-id.ts` 纯逻辑 + `ConnectionSnapshot.hostId` 可选字段，preload 仍恰 23 接口无新 IPC；usage 失败 / 畸形降级只按完成任务计；缓存只存 id / botId / roomId / 日期 / 版本 / 计数，不存正文 / cookie / 令牌；`PixelShell` 无界面接线；新增夹具 `testdata/pixel-office/ledger/{cases,expected}.json` 与 `scripts/pixel-scene.mts` 的 `checkLedgerFixtures`；不改场景规格 / golden / Android，Android 缺口留在 `android-pixel-farm-growth` |
