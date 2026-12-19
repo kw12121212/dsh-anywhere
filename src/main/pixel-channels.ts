@@ -31,6 +31,9 @@ export const PIXEL_CHANNELS = {
   // 玩家化身状态（pixel-office-player-avatar：只读写本机 userData/pixel-avatar.json、按主机隔离、严格参数校验、不触发端点调用）
   avatarGet: 'pixel:avatar-get',
   avatarSave: 'pixel:avatar-save',
+  // 已收获标记（pixel-town-harvest：只读写本机 userData/pixel-harvest.json、按主机隔离、严格参数校验、不触发端点调用）
+  harvestGet: 'pixel:harvest-get',
+  harvestMark: 'pixel:harvest-mark',
   // 主进程 GET /api/file 取字节通道（cookie 仅留主进程）
   fetchFile: 'pixel:fetch-file',
   offlineEnqueue: 'pixel:offline-enqueue',
@@ -59,6 +62,12 @@ export interface OfficeAboutInfo {
 export interface AvatarSaved {
   cell: { x: number; y: number }
   roomId: string | null
+}
+
+/** 已收获标记（pixel-town-harvest）：task id 与其有效更新时间（epoch 毫秒），不含任何任务正文。 */
+export interface HarvestMark {
+  id: string
+  updatedAt: number
 }
 
 export type OfficeUpdateSourceResult =

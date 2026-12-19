@@ -37,7 +37,8 @@ import { registerPixelIpc } from './pixel-ipc'
 import { chatMessagesOf, openOfflineStore, type PixelOfflineStore, type QueuedSendItem } from './pixel-offline'
 import { createUnreadStore, hostKey, knownChatIds, noticePayload, teamPayload } from './pixel-readonly'
 import { createAvatarStore } from './pixel-avatar'
-import type { AvatarSaved } from './pixel-channels'
+import { createHarvestStore } from './pixel-harvest'
+import type { AvatarSaved, HarvestMark } from './pixel-channels'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
 import { readLegacyHarnessUrl } from './legacy-import'
 import { SESSION_PARTITION } from './session'
@@ -66,6 +67,9 @@ let pixelTeamPush: (() => void) | null = null
 // 玩家化身状态（pixel-office-player-avatar）：按 harness 主机键读写本机 userData/pixel-avatar.json，不触发任何 DS-Bot 请求。
 let pixelAvatarGet: (() => AvatarSaved | null) | null = null
 let pixelAvatarSave: ((state: AvatarSaved) => boolean) | null = null
+// 已收获标记（pixel-town-harvest）：按 harness 主机键读写本机 userData/pixel-harvest.json，不触发任何 DS-Bot 请求、不写日志。
+let pixelHarvestGet: (() => string[]) | null = null
+let pixelHarvestMark: ((mark: HarvestMark) => boolean) | null = null
 let pixelRequestFactory: RequestFactory | null = null
 let pixelOfflineStore: PixelOfflineStore | null = null
 let pixelOfflineSimulated = false
@@ -472,6 +476,7 @@ function wirePixelWindow(window: BrowserWindow): void {
   // 读写只在主进程一处，页面经只读订阅拿到派生结果，经 markRead(chatId) 标记本地已读（参数经主进程校验）。
   const unread = createUnreadStore(app.getPath('userData'))
   const avatarStore = createAvatarStore(app.getPath('userData'))
+  const harvestStore = createHarvestStore(app.getPath('userData'))
   pixelAvatarGet = () => {
     const key = hostKey(connection.baseUrl())
     return key === null ? null : avatarStore.read(key)
@@ -479,6 +484,14 @@ function wirePixelWindow(window: BrowserWindow): void {
   pixelAvatarSave = (state) => {
     const key = hostKey(connection.baseUrl())
     return key !== null && avatarStore.save(key, state)
+  }
+  pixelHarvestGet = () => {
+    const key = hostKey(connection.baseUrl())
+    return key === null ? [] : harvestStore.list(key, Date.now())
+  }
+  pixelHarvestMark = (mark) => {
+    const key = hostKey(connection.baseUrl())
+    return key !== null && harvestStore.mark(key, mark, Date.now())
   }
   const pushTeam = (state: unknown): void => {
     if (!local.isDestroyed()) {
@@ -593,6 +606,8 @@ function wirePixelWindow(window: BrowserWindow): void {
       pixelTeamPush = null
       pixelAvatarGet = null
       pixelAvatarSave = null
+      pixelHarvestGet = null
+      pixelHarvestMark = null
       pixelOfflineStore = null
       pixelSetOfflineSimulated = null
     }
@@ -755,6 +770,8 @@ if (app.requestSingleInstanceLock()) {
         onGetSnapshot: () => pixelTeamPush?.(),
         getAvatarState: () => pixelAvatarGet?.() ?? null,
         saveAvatarState: (state) => pixelAvatarSave?.(state) ?? false,
+        getHarvested: () => pixelHarvestGet?.() ?? [],
+        markHarvested: (mark) => pixelHarvestMark?.(mark) ?? false,
         fetchFile: async (filePath) => {
           const baseUrl = pixelConnection?.baseUrl()
           if (!baseUrl || !pixelRequestFactory) {
