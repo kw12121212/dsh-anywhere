@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-town-development
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 项目表与图集：新增 assets/pixel/town-projects.json（schema pixel-office-town-projects/v1，基准六项 fountain 10、slabs 30、lamps 60、flowerbeds 100、signs 150、arch 250，每项含 id/threshold/nameKey/placement/tiles，后续新增只允许末尾追加且门槛严格递增），经 src/renderer/public/pixel/town-projects.json 同源加载；assets/pixel/tiles.json 末尾追加 7 片 16×16 小镇瓦片（town-fountain、town-lamp-lit、town-flowerbed、town-sign-gold、town-arch-left、town-arch-right、town-project-board），TOWN_TILE_IDS 46→53、EXPECTED_TILE_COUNT 97→104（11 室内 + 53 小镇 + 40 农场），用 scripts/pixel-atlas.mts --write 重生成图集三件套，既有 97 片 id/像素与原型 PNG 零漂移；scripts/pixel-scene.mts 新增 checkTownProjects 校验项目表（schema、字段、门槛严格递增、id/nameKey/placement 唯一、瓦片 id 存在于图集、基准六项顺序与门槛不变、只追加），scripts/pixel-scene.test.mts 补正反用例。
+    - 渲染层纯逻辑 src/renderer/pixel/town-development.ts（纯函数，无 DOM/node/Electron/墙钟/随机/日志/可见中文）：parseTownProjects 严格解析项目表（畸形或缺失返回空数组）；按账本 totalCompleted 推算已解锁项目（threshold ≤ totalCompleted）、下一个项目与进度，不另存解锁状态；resolveProjectTiles 按布局给出项目瓦片：广场底行中央 town-fountain、主路行 corridorRows[0] 全部道路格 town-slab-straight、既有路灯格 town-lamp-lit、广场底行左右角 town-flowerbed、每栋建筑门列正上方屋顶行 town-sign-gold、主路行最西端连续两格 town-arch-left/town-arch-right（缺布局、空间不足或与既有物件冲突时省略）；社区告示位于广场顶行最左一格（不与公告栏两格或日历牌重叠时）；已庆祝项目 id 按主机隔离存 localStorage 键 dsh.pixel.townCelebrated.<hostId>（{version:1, projects:[...]}，只存 id，缺失/损坏/版本不符按空，存储抛错静默），newlyUnlockedProjects 判定新解锁，清除该键后同一累计数只重播一次烟花且不影响解锁状态。
+    - 渲染与交互：draw-town.ts 在小镇全景应用项目瓦片替换与 town-project-board 社区告示牌（不改布局、可走格、寻路/占用、ambient、Scene/encodeScene、场景规格与 golden；项目装饰参与昼夜预混合，路灯保持原调色板与光晕；静态态画面签名包含已解锁项目集合）；scene-hit-targets.ts 新增 project-board 热区与 open-projects 动作（沿用既有裁剪与 y/x/key 排序）；PixelShell 接线账本 totalCompleted（按 hostId 归属，不串主机）、项目表加载（缺失/畸形按空）、社区告示浮层 projects-panel（总数、已完成项目列表与门槛、下一个项目进度条与文字、空态/全部完成、关闭且 Escape 可关、焦点进入与回焦、只读宿主零写调用）、化身相邻提示与 Enter、首次解锁时的小镇全景像素烟花覆盖层 town-fireworks（正常动效约 1.2 秒后移除，aria-hidden、不拦截指针，减少动态效果或 quiet 不播）；新增文案全部进 ShellStrings 中英双语，English 无未本地化中文；不新增 preload/IPC/端点/写调用。
+    - 测试与文档：新增/扩展单测（town-development、draw-town、scene-hit-targets、PixelShell、main、pixel-atlas、pixel-scene）与 e2e e2e/pixel-town-development.spec.ts（告示热区点击/键盘/浮层进度；按累计数 0/10/30/60/100/150/250 推送任务并截图小镇全景；烟花首次播放、重启不重播、清除已庆祝键后只重播一次；减少动态效果不播；只读宿主零写调用；English 无未本地化中文）；受影响既有单测与 e2e 断言只按【适配理由】调整取样/计数，不弱化原意；docs/pixel-office-design.md 新增 §5.10 小镇发展与社区告示、§7.4 新瓦片条目与修订 29；docs/pixel-office-must-disposition.md 新增 pixel-office-town-growth（小镇发展扩展）行；delta-spec MODIFIED pixel-office-town-growth 补小镇发展条款与场景；不改 Android/roadmap，缺口留在 android-pixel-parity。
+  why:
+    - 里程碑 pixel-town-growth 的第二条 planned change（pixel-town-development，依赖 pixel-town-ledger 与 pixel-town-map 已归档）：把账本的全镇累计完成任务数变成看得见的小镇成长——按门槛依次解锁纯装饰瓦片，广场社区告示展示已完成项目与下一个项目进度；成长只做正反馈、只读本机账本、不另存解锁状态、不进场景/寻路/golden，不新增端点或写入口。
+    - 项目表入库为数据文件并由校验脚本锁定门槛、顺序、只追加与瓦片存在性，渲染层用纯函数按布局推位置；新瓦片走既有图集流水线并沿用固定色板，使实现可测试、跨端可在 android-pixel-parity 对齐。
+scope:
+  in:
+    - assets/pixel/town-projects.json、src/renderer/public/pixel/town-projects.json（软链）与 assets/pixel/tiles.json 的 7 片新瓦片、assets/pixel/generated/{atlas.bin,atlas.png,frames.json} 重生成；scripts/pixel-atlas.mts、scripts/pixel-atlas.test.mts 目录/数量/槽位断言；scripts/pixel-scene.mts、scripts/pixel-scene.test.mts 项目表校验与正反测试。
+    - src/renderer/pixel/town-development.ts 与 town-development.test.ts；draw-town.ts/draw-town.test.ts、scene-hit-targets.ts/scene-hit-targets.test.ts、PixelShell.tsx/PixelShell.test.tsx、main.tsx/main.test.tsx、i18n.ts、pixel.css 与必要的新面板组件（TownProjectsPanel.tsx）；上述文件的单测。
+    - e2e/pixel-town-development.spec.ts 与受影响既有 e2e 的最小【适配理由】调整；docs/pixel-office-design.md、docs/pixel-office-must-disposition.md；变更目录内的 delta-spec（MODIFIED pixel-office-town-growth）。
+  out:
+    - 不做好感度、信箱与日报（后续 planned changes）；不新增或修改 DS-Bot 端点、不调用写端点、不上传、不写日志/诊断、不进离线 sqlite；不改 preload（仍恰 23 接口）、不新增 IPC 或主进程处理。
+    - 不改场景规格、Scene/encodeScene、golden、布局、可走格、寻路/占用、ambient、既有 97 片瓦片像素、原型 PNG、调色板/令牌、Android、roadmap、package 配置与 testdata/pixel-office 夹具；不解锁/持久化项目状态（解锁只由账本推导，删除账本缓存可回退）；不做货币、商店、可换功能或改变 Bot 行为。
+unchanged_behavior:
+  - 既有小镇绘制（地面、建筑、小人与化身、环境生物、公告栏、日历牌、农场路牌、昼夜四季、高亮）在不启用新项目时像素不变；唯一预期增量是新增的静态社区告示牌瓦片，受影响既有取样按【适配理由】调整；布局、可走性、寻路、ambient、Scene/encodeScene 与任何 golden 零差异。
+  - 既有连接快照、preload 恰 23 接口、IPC 白名单与端点请求形态、账本计算/缓存键/版本与 town-ledger.ts 行为不变；只新增已庆祝项目本机键，不读写其它本机偏好。
+  - 农场、收获、出货箱、日历、公告栏、聊天、管理、设置面板与既有 localStorage 偏好语义不变；不新增全局快捷键、不使场景内房间/小人可聚焦、不扩大键盘遍历豁免；只读宿主下既有写控件禁用逻辑不变。
+  - Android core 仍 950 条测试且恰两份既有旧失败、NATIVE_REFERENCES=0；不改 android/、testdata/pixel-office 与 testdata/design。
+roadmap:
+  milestone: pixel-town-growth
+  planned_change: pixel-town-development
