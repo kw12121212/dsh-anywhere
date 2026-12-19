@@ -407,7 +407,7 @@
 - **群任务面板**：点群垄上的作物（热区或列表按钮）打开既有的 `RoomObjectsPanel`——对应 roomId、`board` 页签、只读展示（只读宿主的写控件禁用，备注 / 取消走既有端点），并经可选的 `focusTaskId` 把该任务行 `scrollIntoView` 并聚焦；进行中与历史两类任务行都带 `data-task-id` 与 `tabIndex={-1}`，找不到该行时退回原有行为，不传 `focusTaskId` 时面板行为不变。
 - **只读私聊任务卡**：点私聊菜园的作物热区或 `farm-garden` 行打开小浮层 `farm-private-task-card`，只显示任务标题、归一化状态（active / done / cancelled 经 I18n）、开始时间（原始有限的 `startedAt`，否则 `createdAt`）与更新时间（原始有限的 `updatedAt`）——缺失显示占位、不回退 `now`，按本地时区格式化——与所属 Bot 的可读名（按所在 `bots[]` 条目反查，同 task id 出现在多个 Bot 时取输入顺序第一个）。带「打开私聊」（`farm-private-card-open-chat`，走既有 `openChatTarget` 并关闭浮层与农场）与关闭按钮；不显示 summary / error / result 与正文，不写日志，不调用任何写端点；缺字段给双语占位（未命名任务 / 时间未知 / 某个 Bot），不显示原始 id、不伪造 `now`。打开时焦点进卡内可聚焦控件，Escape 关闭后焦点回到触发的作物。
 - **可达性**：`farm-crops.ts`、`farm-map.ts` 与 `draw-farm.ts` 都由 `PixelShell` 引用，`scripts/pixel-reachability.mts` 的 `PENDING_WIRING` 名单随之清空（已可达仍留在名单会被扫描报红）。
-- **边界**：不做收获与入箱（后续 `pixel-town-harvest`），不新增端点与写入口，不改场景规格 / `encodeScene` / golden、瓦片色槽、`DesignTokens.kt` 与 Android；Android 像素办公室尚无农场视图，缺口待里程碑 `android-pixel-parity` 登记。
+- **边界**：不做收获与入箱（后续 `pixel-town-harvest`），不新增端点与写入口，不改场景规格 / `encodeScene` / golden、瓦片色槽、`DesignTokens.kt` 与 Android；Android 像素办公室尚无农场视图，缺口登记在里程碑 `android-pixel-parity` 的 `android-pixel-farm-growth`（本变更不改 Android 与 roadmap）。
 
 ## 6. 交互
 
