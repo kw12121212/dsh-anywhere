@@ -68,7 +68,7 @@ sections:
         echo T3_LEDGER_RUNTIME_OK
     ledger-docs-and-disposition:
       text: 设计文档与处置表（t4）：在 `docs/pixel-office-design.md` 的 §5.8.1 之后、§6 之前新增 `### 5.9 本机成长账本` 小节（说明账本纯逻辑在 `src/renderer/pixel/town-ledger.ts`；来源为 `rooms[].tasks` 的 done 任务按 id 去重、本机按主机缓存已见完成条目、远端清理后仍计入、usage 经既有只读 `pixel:call` 且失败/畸形降级只按完成任务计；输出 totalCompleted/byBot(completed,interactionDays)/byDay 与公式版本 1；版本不符或缓存损坏整体重算；删除缓存重算只会少不会多；localStorage 键 `dsh.pixel.townLedger.<hostId>`，hostId 为 hostKey 的 SHA-256 不含 URL 明文，preload 仍恰 23 接口无新 IPC；缓存只存 id/botId/roomId/计数/日期与版本，不存任务正文/cookie/令牌；无界面无文案；Android 缺口登记在 android-pixel-parity 的 android-pixel-farm-growth），并在文末修订记录表追加 `修订 28` 行；在 `docs/pixel-office-must-disposition.md` 的「pixel-office 新增需求登记」表新增 `pixel-office-town-growth` 行（承接变更 `pixel-town-ledger`，说明同上要点并指向 §5.9，Android 缺口留在 `android-pixel-farm-growth`）。不直接修改 `.strict-spec-driven/specs`、`.strict-spec-driven/tech`、`.strict-spec-driven/roadmap`（delta 制品在变更目录中，由归档合并）。门命令：docs 锚点断言 + 相对 dev 的 live specs/tech/roadmap 与其它 docs 零改动。 门/验证命令指纹：703 字节、sha16 4359e3bb000ff7e5。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
