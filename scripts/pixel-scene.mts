@@ -6,6 +6,7 @@
 //   fixtures/<规则>/          规则夹具（合成变体，真实信封形态的 state / live / previous-scene）
 //   expected/                 少量可手算的期望快照
 //   farm/                     农场作物模型的跨端对齐夹具：cases.json 输入、expected.json 期望（checkFarmFixtures）
+//   ledger/                   本机成长账本的跨端对齐夹具：cases.json 输入、expected.json 期望（checkLedgerFixtures）
 //
 // 约定：只断言规格与夹具的结构与一致性，不实现房间装箱、走廊生成、A 星寻路与错位推进——
 // Windows 实现才是场景逻辑的参考实现，校验脚本不得成为第四份实现。
@@ -1028,6 +1029,298 @@ export function checkFarmFixtures(repoRoot: string, violations: string[]): void 
   if (expected.coverage.complete.size !== 2) violations.push(`${expectedLabel} 的 complete 必须同时出现 true 与 false`)
 }
 
+
+// —— 成长账本夹具（pixel-town-ledger） ——
+// ledger/                    本机成长账本的跨端对齐夹具：cases.json 输入（归一化 tasks / usage / timeZone / cache）、expected.json 期望（checkLedgerFixtures）
+// 只校验结构、枚举、双向对应、必备用例与覆盖，不重算账本：参考实现在 src/renderer/pixel/town-ledger.ts，
+// 账本是否正确由 town-ledger.test.ts 逐例对比期望、Android core 后续断言同一份期望来锁。键序与敏感键由 validate 末尾对整个目录的扫描负责。
+
+export const LEDGER_DIR = join(PIXEL_OFFICE_DIR, 'ledger')
+export const LEDGER_CASES_FILE = join(LEDGER_DIR, 'cases.json')
+export const LEDGER_EXPECTED_FILE = join(LEDGER_DIR, 'expected.json')
+export const LEDGER_CASES_SCHEMA = 'pixel-office-ledger-cases/v1'
+export const LEDGER_EXPECTED_SCHEMA = 'pixel-office-ledger-expected/v1'
+/** 夹具必须包含的用例（顺序与 tasks 文本一致）：done 去重与时区、缓存保留已清理任务、旧版本重算、损坏缓存重算、usage 往来日与非法行、usage 缺失降级。 */
+export const LEDGER_REQUIRED_CASE_IDS = [
+  'done-dedupe-and-timezone',
+  'cache-preserves-cleaned-tasks',
+  'stale-version-recompute',
+  'corrupt-cache-recompute',
+  'usage-days-and-invalid-rows',
+  'usage-missing-degrade'
+] as const
+/** 与 farm-crops 同一张群任务状态表。 */
+export const LEDGER_TASK_STATUSES = ['active', 'review', 'blocked', 'done', 'cancelled'] as const
+/** 允许出现在归一化任务项上的任务正文哨兵键（只用于断言它们不进输出）；其它键一律算违例。 */
+export const LEDGER_SENTINEL_KEYS = ['goal', 'notes', 'result', 'summary', 'title'] as const
+export const LEDGER_OWNER_KINDS = ['agent', 'bot', 'other', 'room'] as const
+/** 输出白名单：多一个键或少一个键都算违例。 */
+const LEDGER_CASE_KEYS = ['cache', 'id', 'tasks', 'timeZone', 'usage'] as const
+const LEDGER_TASK_REQUIRED_KEYS = ['id', 'roomId', 'status', 'updatedAt'] as const
+const LEDGER_TASK_OPTIONAL_KEYS = ['botId', ...LEDGER_SENTINEL_KEYS] as const
+const LEDGER_RESULT_KEYS = ['byBot', 'byDay', 'id', 'totalCompleted'] as const
+const LEDGER_BOT_KEYS = ['completed', 'interactionDays'] as const
+const LEDGER_DAY_KEY = /^\d{4}-\d{2}-\d{2}$/
+
+interface LedgerCoverage {
+  readonly statuses: Set<string>
+  readonly ownerKinds: Set<string>
+  readonly chatOrGroup: Set<string>
+  cacheNull: boolean
+  cacheObject: boolean
+  cacheVersions: Set<unknown>
+  usageNull: boolean
+  usageObject: boolean
+  noBotId: boolean
+  sentinel: boolean
+  updatedAtInvalid: boolean
+  botCompleted: boolean
+  botInteractionPositive: boolean
+  botInteractionZero: boolean
+}
+
+function newLedgerCoverage(): LedgerCoverage {
+  return {
+    statuses: new Set(),
+    ownerKinds: new Set(),
+    chatOrGroup: new Set(),
+    cacheNull: false,
+    cacheObject: false,
+    cacheVersions: new Set(),
+    usageNull: false,
+    usageObject: false,
+    noBotId: false,
+    sentinel: false,
+    updatedAtInvalid: false,
+    botCompleted: false,
+    botInteractionPositive: false,
+    botInteractionZero: false
+  }
+}
+
+function checkLedgerTask(value: unknown, where: string, violations: string[], coverage: LedgerCoverage): void {
+  if (!isPlainObject(value)) {
+    violations.push(`${where} 不是对象`)
+    return
+  }
+  const allowed: readonly string[] = [...LEDGER_TASK_REQUIRED_KEYS, ...LEDGER_TASK_OPTIONAL_KEYS]
+  const unknown = Object.keys(value).filter((key) => !allowed.includes(key))
+  if (unknown.length > 0) violations.push(`${where} 含白名单之外的键 ${unknown.join('、')}`)
+  const missing = LEDGER_TASK_REQUIRED_KEYS.filter((key) => !(key in value))
+  if (missing.length > 0) {
+    violations.push(`${where} 缺少键 ${missing.join('、')}`)
+    return
+  }
+  if (typeof value['id'] !== 'string') violations.push(`${where} 的 id 必须是字符串（空串表示应被跳过的非法 id），实际为 ${JSON.stringify(value['id'])}`)
+  if (typeof value['roomId'] !== 'string') violations.push(`${where} 的 roomId 必须是字符串（空串表示应被跳过的非法 roomId），实际为 ${JSON.stringify(value['roomId'])}`)
+  if (isOneOf(value['status'], LEDGER_TASK_STATUSES)) coverage.statuses.add(value['status'])
+  else violations.push(`${where} 的 status 必须是 ${LEDGER_TASK_STATUSES.join('、')} 之一，实际为 ${JSON.stringify(value['status'] ?? null)}`)
+  const updatedAt = value['updatedAt']
+  if (Number.isInteger(updatedAt)) {
+    // 合法的完成时间
+  } else if (updatedAt === null || typeof updatedAt === 'string') coverage.updatedAtInvalid = true
+  else violations.push(`${where} 的 updatedAt 必须是整数、null 或字符串（非法用例），实际为 ${JSON.stringify(updatedAt)}`)
+  if ('botId' in value) {
+    if (!isNonEmptyString(value['botId'])) violations.push(`${where} 的 botId 若存在必须是非空字符串，实际为 ${JSON.stringify(value['botId'])}`)
+  } else coverage.noBotId = true
+  for (const key of LEDGER_SENTINEL_KEYS) {
+    if (!(key in value)) continue
+    if (!isNonEmptyString(value[key])) violations.push(`${where} 的哨兵 ${key} 必须是非空字符串`)
+    else coverage.sentinel = true
+  }
+}
+
+function checkLedgerUsage(value: unknown, where: string, violations: string[], coverage: LedgerCoverage): void {
+  if (value === null) {
+    coverage.usageNull = true
+    return
+  }
+  if (!isPlainObject(value)) {
+    violations.push(`${where} 必须是完整的 usage 应答 value 对象或 null，实际为 ${JSON.stringify(value)}`)
+    return
+  }
+  coverage.usageObject = true
+  const owners = value['owners']
+  const kinds = value['kinds']
+  const rows = value['rows']
+  if (!Array.isArray(owners)) violations.push(`${where} 的 owners 必须是数组`)
+  else
+    owners.forEach((owner, index) => {
+      const at = `${where} 的 owners[${index}]`
+      if (!isPlainObject(owner)) {
+        violations.push(`${at} 不是对象`)
+        return
+      }
+      if (isOneOf(owner['kind'], LEDGER_OWNER_KINDS)) coverage.ownerKinds.add(owner['kind'])
+      else violations.push(`${at} 的 kind 必须是 ${LEDGER_OWNER_KINDS.join('、')} 之一，实际为 ${JSON.stringify(owner['kind'] ?? null)}`)
+      if (typeof owner['id'] !== 'string') violations.push(`${at} 的 id 必须是字符串（空串表示无 id 的 owner），实际为 ${JSON.stringify(owner['id'])}`)
+    })
+  if (!Array.isArray(kinds)) violations.push(`${where} 的 kinds 必须是数组`)
+  else
+    kinds.forEach((kind, index) => {
+      if (!isNonEmptyString(kind)) violations.push(`${where} 的 kinds[${index}] 必须是非空字符串（上游 kind 为开放枚举），实际为 ${JSON.stringify(kind ?? null)}`)
+      else if (kind === 'chat' || kind === 'group') coverage.chatOrGroup.add(kind)
+    })
+  if (!Array.isArray(rows)) violations.push(`${where} 的 rows 必须是数组`)
+  else
+    rows.forEach((row, index) => {
+      if (!Array.isArray(row)) violations.push(`${where} 的 rows[${index}] 必须是数组（非法行用长度或内容表达）`)
+      else if (row.length >= 9 && typeof row[0] !== 'string') violations.push(`${where} 的 rows[${index}] 的小时键必须是字符串`)
+    })
+}
+
+/** 输入缓存只做弱校验：损坏缓存是必备用例，形状错误由 town-ledger.test.ts 负责断言被整体丢弃。 */
+function checkLedgerCache(value: unknown, where: string, violations: string[], coverage: LedgerCoverage): void {
+  if (value === null) {
+    coverage.cacheNull = true
+    return
+  }
+  if (!isPlainObject(value)) {
+    violations.push(`${where} 必须是缓存对象或 null，实际为 ${JSON.stringify(value)}`)
+    return
+  }
+  coverage.cacheObject = true
+  coverage.cacheVersions.add(value['version'])
+  if (!('tasks' in value) || !('ledger' in value)) violations.push(`${where} 缺少 tasks 或 ledger`)
+}
+
+function checkLedgerCaseList(value: unknown, label: string, violations: string[], coverage: LedgerCoverage): string[] | null {
+  if (!isPlainObject(value)) {
+    violations.push(`${label} 顶层不是对象`)
+    return null
+  }
+  if (value['schema'] !== LEDGER_CASES_SCHEMA) violations.push(`${label} 的 schema 必须是 ${LEDGER_CASES_SCHEMA}，实际为 ${JSON.stringify(value['schema'] ?? null)}`)
+  const cases = value['cases']
+  if (!Array.isArray(cases)) {
+    violations.push(`${label} 的 cases 必须是数组`)
+    return null
+  }
+  const ids: string[] = []
+  cases.forEach((item, index) => {
+    const where = `${label} 的 cases[${index}]`
+    if (!isPlainObject(item)) {
+      violations.push(`${where} 不是对象`)
+      return
+    }
+    exactKeys(item, LEDGER_CASE_KEYS, where, violations)
+    const id = item['id']
+    if (!isNonEmptyString(id) || !KEBAB_CASE.test(id)) violations.push(`${where} 的 id 必须是 kebab-case 字符串，实际为 ${JSON.stringify(id ?? null)}`)
+    else if (ids.includes(id)) violations.push(`${label} 用例 id 重复：${id}`)
+    else ids.push(id)
+    if (!isNonEmptyString(item['timeZone'])) violations.push(`${where} 的 timeZone 必须是非空 IANA 时区字符串`)
+    const tasks = item['tasks']
+    if (!Array.isArray(tasks)) violations.push(`${where} 的 tasks 必须是数组`)
+    else tasks.forEach((task, taskIndex) => checkLedgerTask(task, `${where} 的 tasks[${taskIndex}]`, violations, coverage))
+    checkLedgerUsage(item['usage'], `${where} 的 usage`, violations, coverage)
+    checkLedgerCache(item['cache'], `${where} 的 cache`, violations, coverage)
+  })
+  if (ids.length > 1 && ids.some((id, index) => index > 0 && codepointCompare(ids[index - 1]!, id) >= 0)) {
+    violations.push(`${label} 的用例 id 必须按码点升序排列：${ids.join('、')}`)
+  }
+  return ids
+}
+
+function checkLedgerExpected(value: unknown, label: string, violations: string[], coverage: LedgerCoverage): string[] | null {
+  if (!isPlainObject(value)) {
+    violations.push(`${label} 顶层不是对象`)
+    return null
+  }
+  if (value['schema'] !== LEDGER_EXPECTED_SCHEMA) violations.push(`${label} 的 schema 必须是 ${LEDGER_EXPECTED_SCHEMA}，实际为 ${JSON.stringify(value['schema'] ?? null)}`)
+  const results = value['results']
+  if (!Array.isArray(results)) {
+    violations.push(`${label} 的 results 必须是数组`)
+    return null
+  }
+  const ids: string[] = []
+  results.forEach((item, index) => {
+    const where = `${label} 的 results[${index}]`
+    if (!isPlainObject(item)) {
+      violations.push(`${where} 不是对象`)
+      return
+    }
+    exactKeys(item, LEDGER_RESULT_KEYS, where, violations)
+    const id = item['id']
+    if (!isNonEmptyString(id) || !KEBAB_CASE.test(id)) violations.push(`${where} 的 id 必须是 kebab-case 字符串，实际为 ${JSON.stringify(id ?? null)}`)
+    else if (ids.includes(id)) violations.push(`${label} 期望 id 重复：${id}`)
+    else ids.push(id)
+    if (!Number.isInteger(item['totalCompleted']) || (item['totalCompleted'] as number) < 0) violations.push(`${where} 的 totalCompleted 必须是非负整数，实际为 ${JSON.stringify(item['totalCompleted'] ?? null)}`)
+    const byBot = item['byBot']
+    if (!isPlainObject(byBot)) violations.push(`${where} 的 byBot 必须是对象`)
+    else {
+      const botIds = Object.keys(byBot)
+      if (botIds.some((botId, botIndex) => botIndex > 0 && codepointCompare(botIds[botIndex - 1]!, botId) >= 0)) violations.push(`${where} 的 byBot 键必须按码点升序：${botIds.join('、')}`)
+      for (const botId of botIds) {
+        if (!isNonEmptyString(botId)) violations.push(`${where} 的 byBot 键必须是非空字符串，实际为 ${JSON.stringify(botId)}`)
+        const bot = byBot[botId]
+        if (!isPlainObject(bot)) {
+          violations.push(`${where} 的 byBot["${botId}"] 不是对象`)
+          continue
+        }
+        exactKeys(bot, LEDGER_BOT_KEYS, `${where} 的 byBot["${botId}"]`, violations)
+        for (const key of LEDGER_BOT_KEYS) {
+          const count = bot[key]
+          if (!Number.isInteger(count) || (count as number) < 0) violations.push(`${where} 的 byBot["${botId}"].${key} 必须是非负整数，实际为 ${JSON.stringify(count ?? null)}`)
+        }
+        if ((bot['completed'] as number) > 0) coverage.botCompleted = true
+        if ((bot['interactionDays'] as number) > 0) coverage.botInteractionPositive = true
+        else coverage.botInteractionZero = true
+      }
+    }
+    const byDay = item['byDay']
+    if (!isPlainObject(byDay)) violations.push(`${where} 的 byDay 必须是对象`)
+    else {
+      const days = Object.keys(byDay)
+      if (days.some((day, dayIndex) => dayIndex > 0 && codepointCompare(days[dayIndex - 1]!, day) >= 0)) violations.push(`${where} 的 byDay 键必须按码点升序：${days.join('、')}`)
+      for (const day of days) {
+        if (!LEDGER_DAY_KEY.test(day)) violations.push(`${where} 的 byDay 键必须是 YYYY-MM-DD，实际为 ${JSON.stringify(day)}`)
+        const count = byDay[day]
+        if (!Number.isInteger(count) || (count as number) <= 0) violations.push(`${where} 的 byDay["${day}"] 必须是正整数，实际为 ${JSON.stringify(count ?? null)}`)
+      }
+    }
+  })
+  return ids
+}
+
+/** 成长账本夹具的结构性校验：两文件存在且合法、schema、id 唯一 kebab 且码点升序、双向一一对应且顺序一致、必备用例、输入输出形状、枚举与覆盖。 */
+export function checkLedgerFixtures(repoRoot: string, violations: string[]): void {
+  const casesLabel = toPosix(LEDGER_CASES_FILE)
+  const expectedLabel = toPosix(LEDGER_EXPECTED_FILE)
+  const casesFile = readJsonFile(repoRoot, LEDGER_CASES_FILE, false)
+  violations.push(...casesFile.violations)
+  const expectedFile = readJsonFile(repoRoot, LEDGER_EXPECTED_FILE, false)
+  violations.push(...expectedFile.violations)
+  if (casesFile.value === undefined || expectedFile.value === undefined) return
+  const coverage = newLedgerCoverage()
+  const caseIds = checkLedgerCaseList(casesFile.value, casesLabel, violations, coverage)
+  const expectedIds = checkLedgerExpected(expectedFile.value, expectedLabel, violations, coverage)
+  if (caseIds === null || expectedIds === null) return
+  for (const id of caseIds) if (!expectedIds.includes(id)) violations.push(`${expectedLabel} 缺少用例 ${id} 的期望`)
+  for (const id of expectedIds) if (!caseIds.includes(id)) violations.push(`${expectedLabel} 有用例 ${id} 的期望，但 ${casesLabel} 里没有这个用例`)
+  if (caseIds.length === expectedIds.length && caseIds.every((id) => expectedIds.includes(id))) {
+    for (let index = 0; index < caseIds.length; index++) {
+      if (caseIds[index] !== expectedIds[index]) violations.push(`${expectedLabel} 第 ${index + 1} 项是 ${expectedIds[index]}，与 ${casesLabel} 同位置的 ${caseIds[index]} 不对应（期望与用例顺序必须一致）`)
+    }
+  }
+  for (const id of LEDGER_REQUIRED_CASE_IDS) if (!caseIds.includes(id)) violations.push(`${casesLabel} 缺少必备用例 ${id}`)
+  const missingStatuses = LEDGER_TASK_STATUSES.filter((status) => !coverage.statuses.has(status))
+  if (missingStatuses.length > 0) violations.push(`${casesLabel} 没有覆盖任务状态 ${missingStatuses.join('、')}`)
+  const missingOwnerKinds = LEDGER_OWNER_KINDS.filter((kind) => !coverage.ownerKinds.has(kind))
+  if (missingOwnerKinds.length > 0) violations.push(`${casesLabel} 的 usage 没有覆盖 owner 类型 ${missingOwnerKinds.join('、')}`)
+  for (const kind of ['chat', 'group']) if (!coverage.chatOrGroup.has(kind)) violations.push(`${casesLabel} 的 usage kinds 没有覆盖 ${kind}`)
+  if (!coverage.usageNull) violations.push(`${casesLabel} 没有用例 usage 为 null（缺失降级）`)
+  if (!coverage.usageObject) violations.push(`${casesLabel} 没有用例带完整 usage 应答`)
+  if (!coverage.cacheNull) violations.push(`${casesLabel} 没有用例 cache 为 null`)
+  if (!coverage.cacheObject) violations.push(`${casesLabel} 没有用例带输入缓存`)
+  if (!coverage.cacheVersions.has(1)) violations.push(`${casesLabel} 的输入缓存没有 version=1 的合法缓存`)
+  if ([...coverage.cacheVersions].every((version) => version === 1)) violations.push(`${casesLabel} 的输入缓存没有旧版本号（版本失效用例）`)
+  if (!coverage.noBotId) violations.push(`${casesLabel} 没有缺 botId 的任务`)
+  if (!coverage.sentinel) violations.push(`${casesLabel} 没有任务正文哨兵字段`)
+  if (!coverage.updatedAtInvalid) violations.push(`${casesLabel} 没有非法 updatedAt 的任务`)
+  if (!coverage.botCompleted) violations.push(`${expectedLabel} 没有完成数 > 0 的 Bot`)
+  if (!coverage.botInteractionPositive) violations.push(`${expectedLabel} 没有往来天数 > 0 的 Bot`)
+  if (!coverage.botInteractionZero) violations.push(`${expectedLabel} 没有往来天数为 0 的 Bot`)
+}
+
 export function validate(repoRoot: string): string[] {
   const violations: string[] = []
 
@@ -1044,6 +1337,7 @@ export function validate(repoRoot: string): string[] {
   violations.push(...checkFixtureCoverage(entries, repoRoot))
   violations.push(...checkExpected(repoRoot, ruleIds))
   checkFarmFixtures(repoRoot, violations)
+  checkLedgerFixtures(repoRoot, violations)
 
   const shapeFields = rules.get('states-scene-bot-shape')?.params.fields
   for (const entry of entries) {

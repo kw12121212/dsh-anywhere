@@ -1,0 +1,466 @@
+{
+  "cases": [
+    {
+      "cache": {
+        "ledger": {
+          "byBot": {
+            "bot-bob": {
+              "completed": 1,
+              "interactionDays": 0
+            }
+          },
+          "byDay": {
+            "2026-03-20": 1
+          },
+          "totalCompleted": 1
+        },
+        "tasks": {
+          "t-gone": {
+            "botId": "bot-bob",
+            "date": "2026-03-20",
+            "roomId": "room-2"
+          }
+        },
+        "version": 1
+      },
+      "id": "cache-preserves-cleaned-tasks",
+      "tasks": [
+        {
+          "botId": "bot-alice",
+          "goal": "SENTINEL-LEDGER-BODY-7d2a",
+          "id": "t-keep",
+          "roomId": "room-1",
+          "status": "done",
+          "updatedAt": 1775008800000
+        }
+      ],
+      "timeZone": "Asia/Shanghai",
+      "usage": null
+    },
+    {
+      "cache": {
+        "ledger": {
+          "byBot": {
+            "bot-bob": {
+              "completed": 1,
+              "interactionDays": 0
+            }
+          },
+          "byDay": {
+            "2026-03-20": 1
+          },
+          "totalCompleted": 1
+        },
+        "tasks": {
+          "t-broken": {
+            "botId": "bot-bob",
+            "roomId": "room-2"
+          }
+        },
+        "version": 1
+      },
+      "id": "corrupt-cache-recompute",
+      "tasks": [
+        {
+          "botId": "bot-alice",
+          "id": "t-a",
+          "roomId": "room-1",
+          "status": "done",
+          "updatedAt": 1775095200000
+        }
+      ],
+      "timeZone": "Asia/Shanghai",
+      "usage": null
+    },
+    {
+      "cache": null,
+      "id": "done-dedupe-and-timezone",
+      "tasks": [
+        {
+          "botId": "bot-alice",
+          "goal": "SENTINEL-LEDGER-BODY-7d2a",
+          "id": "t-dup",
+          "roomId": "room-1",
+          "status": "done",
+          "summary": "SENTINEL-LEDGER-BODY-7d2a",
+          "updatedAt": 1775181600000
+        },
+        {
+          "botId": "bot-bob",
+          "id": "t-dup",
+          "roomId": "room-2",
+          "status": "done",
+          "updatedAt": 1775268000000
+        },
+        {
+          "id": "t-nobot",
+          "roomId": "room-1",
+          "status": "done",
+          "updatedAt": 1774976400000
+        },
+        {
+          "botId": "bot-alice",
+          "id": "t-bad-time",
+          "roomId": "room-1",
+          "status": "done",
+          "updatedAt": null
+        },
+        {
+          "botId": "bot-alice",
+          "id": "t-bad-time-2",
+          "roomId": "room-1",
+          "status": "done",
+          "updatedAt": "yesterday"
+        },
+        {
+          "botId": "bot-alice",
+          "id": "t-active",
+          "roomId": "room-1",
+          "status": "active",
+          "updatedAt": 1775181600000
+        },
+        {
+          "botId": "bot-alice",
+          "id": "t-review",
+          "roomId": "room-1",
+          "status": "review",
+          "updatedAt": 1775181600000
+        },
+        {
+          "botId": "bot-bob",
+          "id": "t-blocked",
+          "roomId": "room-2",
+          "status": "blocked",
+          "updatedAt": 1775181600000
+        },
+        {
+          "botId": "bot-bob",
+          "id": "t-cancelled",
+          "roomId": "room-2",
+          "status": "cancelled",
+          "updatedAt": 1775181600000
+        },
+        {
+          "botId": "bot-bob",
+          "id": "",
+          "roomId": "room-2",
+          "status": "done",
+          "updatedAt": 1775181600000
+        },
+        {
+          "botId": "bot-bob",
+          "id": "t-no-room",
+          "roomId": "",
+          "status": "done",
+          "updatedAt": 1775181600000
+        }
+      ],
+      "timeZone": "Asia/Shanghai",
+      "usage": null
+    },
+    {
+      "cache": {
+        "ledger": {
+          "byBot": {
+            "bot-alice": {
+              "completed": 1,
+              "interactionDays": 0
+            }
+          },
+          "byDay": {
+            "2026-01-01": 1
+          },
+          "totalCompleted": 1
+        },
+        "tasks": {
+          "t-old": {
+            "botId": "bot-alice",
+            "date": "2026-01-01",
+            "roomId": "room-1"
+          }
+        },
+        "version": 0
+      },
+      "id": "stale-version-recompute",
+      "tasks": [
+        {
+          "botId": "bot-alice",
+          "id": "t-new",
+          "roomId": "room-1",
+          "status": "done",
+          "updatedAt": 1775354400000
+        }
+      ],
+      "timeZone": "Asia/Shanghai",
+      "usage": null
+    },
+    {
+      "cache": null,
+      "id": "usage-days-and-invalid-rows",
+      "tasks": [
+        {
+          "botId": "bot-alice",
+          "id": "t-1",
+          "roomId": "room-1",
+          "status": "done",
+          "updatedAt": 1775440800000
+        }
+      ],
+      "timeZone": "Asia/Shanghai",
+      "usage": {
+        "kinds": [
+          "chat",
+          "group",
+          "other"
+        ],
+        "models": [
+          {
+            "key": "p/m",
+            "model": "m",
+            "name": "M",
+            "provider": "p"
+          }
+        ],
+        "now": "2026-04-15 13",
+        "owners": [
+          {
+            "id": "bot-alice",
+            "key": "bot-alice",
+            "kind": "bot",
+            "name": "SENTINEL-LEDGER-OWNER-NAME"
+          },
+          {
+            "id": "room-1",
+            "key": "room-1",
+            "kind": "room",
+            "name": "R"
+          },
+          {
+            "id": "agent-1",
+            "key": "agent-1",
+            "kind": "agent",
+            "name": "A"
+          },
+          {
+            "id": "",
+            "key": "x",
+            "kind": "bot",
+            "name": "NoId"
+          },
+          {
+            "id": "sys",
+            "key": "sys",
+            "kind": "other",
+            "name": "O"
+          }
+        ],
+        "rows": [
+          [
+            "2026-04-06 10",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            2
+          ],
+          [
+            "2026-04-06 11",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            1
+          ],
+          [
+            "2026-04-07 09",
+            0,
+            0,
+            1,
+            1,
+            0,
+            0,
+            1,
+            3
+          ],
+          [
+            "2026-04-07 10",
+            0,
+            0,
+            2,
+            1,
+            0,
+            0,
+            1,
+            3
+          ],
+          [
+            "2026-04-07 11",
+            1,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            3
+          ],
+          [
+            "2026-04-07 12",
+            2,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            3
+          ],
+          [
+            "2026-04-07 13",
+            3,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            3
+          ],
+          [
+            "2026-04-07 13",
+            4,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            3
+          ],
+          [
+            "2026-04-07 14",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            0
+          ],
+          [
+            "2026-04-07 15",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            -1
+          ],
+          [
+            "2026-04-07 16",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            1.5
+          ],
+          [
+            "2026-04-07 17",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            "4"
+          ],
+          [
+            "2026-04-07 18",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1
+          ],
+          [
+            "2026-04-07 19",
+            99,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            1
+          ],
+          [
+            "2026-04-07 20",
+            0,
+            0,
+            -1,
+            1,
+            0,
+            0,
+            1,
+            1
+          ],
+          [
+            "2026/04/07 21",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            1
+          ],
+          [
+            "2026-04-08 08",
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            1,
+            1
+          ]
+        ],
+        "scanning": false
+      }
+    },
+    {
+      "cache": null,
+      "id": "usage-missing-degrade",
+      "tasks": [
+        {
+          "botId": "bot-alice",
+          "id": "t-x",
+          "result": "SENTINEL-LEDGER-BODY-7d2a",
+          "roomId": "room-1",
+          "status": "done",
+          "updatedAt": 1775700000000
+        }
+      ],
+      "timeZone": "Asia/Shanghai",
+      "usage": null
+    }
+  ],
+  "schema": "pixel-office-ledger-cases/v1"
+}

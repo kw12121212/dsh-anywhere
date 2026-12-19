@@ -11,6 +11,12 @@ import {
   FARM_REQUIRED_CASE_IDS,
   FIXTURES_DIR,
   FRAMES_FILE,
+  LEDGER_CASES_FILE,
+  LEDGER_CASES_SCHEMA,
+  LEDGER_EXPECTED_FILE,
+  LEDGER_EXPECTED_SCHEMA,
+  LEDGER_REQUIRED_CASE_IDS,
+  LEDGER_SENTINEL_KEYS,
   MANIFEST_FILE,
   PARTITIONS,
   PIXEL_OFFICE_DIR,
@@ -831,5 +837,156 @@ describe('农场作物夹具（checkFarmFixtures：只做结构校验，不重�
   it('键序不是码点升序时报违例（与其他夹具同一约定）', () => {
     const root = fixtureRepo((dir) => writeFileSync(join(dir, FARM_CASES_FILE), '{"schema":"pixel-office-farm-cases/v1","cases":[]}\n'))
     expect(validate(root).some((item) => item.includes('testdata/pixel-office/farm/cases.json (根) 的键序不是码点升序：schema、cases'))).toBe(true)
+  })
+})
+
+describe('成长账本夹具（checkLedgerFixtures：只做结构校验，不重算账本）', () => {
+  const ledgerViolations = (root: string): string[] => validate(root).filter((item) => item.includes('/ledger/'))
+  const ledgerResult = (value: any, id: string): any => {
+    const found = value.results.find((result: any) => result.id === id)
+    if (found === undefined) throw new Error(`期望里没有用例 ${id}`)
+    return found
+  }
+  const ledgerCase = (value: any, id: string): any => {
+    const found = value.cases.find((item: any) => item.id === id)
+    if (found === undefined) throw new Error(`用例里没有 ${id}`)
+    return found
+  }
+
+  it('必备用例 id 固定为六个（顺序与任务文本一致）', () => {
+    expect([...LEDGER_REQUIRED_CASE_IDS]).toStrictEqual(['done-dedupe-and-timezone', 'cache-preserves-cleaned-tasks', 'stale-version-recompute', 'corrupt-cache-recompute', 'usage-days-and-invalid-rows', 'usage-missing-degrade'])
+    expect(LEDGER_CASES_SCHEMA).toBe('pixel-office-ledger-cases/v1')
+    expect(LEDGER_EXPECTED_SCHEMA).toBe('pixel-office-ledger-expected/v1')
+  })
+
+  it('缺 cases.json 或 expected.json 时报违例并点名文件', () => {
+    const noCases = fixtureRepo((dir) => rmSync(join(dir, LEDGER_CASES_FILE)))
+    expect(ledgerViolations(noCases).some((item) => item.includes('缺少文件') && item.endsWith('/ledger/cases.json'))).toBe(true)
+    const noExpected = fixtureRepo((dir) => rmSync(join(dir, LEDGER_EXPECTED_FILE)))
+    expect(ledgerViolations(noExpected).some((item) => item.includes('缺少文件') && item.endsWith('/ledger/expected.json'))).toBe(true)
+  })
+
+  it('不是合法 JSON 或 schema 不符时报违例', () => {
+    const broken = fixtureRepo((dir) => writeFileSync(join(dir, LEDGER_CASES_FILE), '{"cases": [\n'))
+    expect(ledgerViolations(broken).some((item) => item.includes('ledger/cases.json 不是合法 JSON'))).toBe(true)
+    const wrongSchema = fixtureRepo((dir) => editJson(dir, LEDGER_CASES_FILE, (value) => (value.schema = 'pixel-office-ledger-cases/v2')))
+    expect(ledgerViolations(wrongSchema).some((item) => item.includes('ledger/cases.json 的 schema 必须是 pixel-office-ledger-cases/v1，实际为 "pixel-office-ledger-cases/v2"'))).toBe(true)
+    const wrongExpectedSchema = fixtureRepo((dir) => editJson(dir, LEDGER_EXPECTED_FILE, (value) => (value.schema = 'pixel-office-farm-expected/v1')))
+    expect(ledgerViolations(wrongExpectedSchema).some((item) => item.includes('ledger/expected.json 的 schema 必须是 pixel-office-ledger-expected/v1'))).toBe(true)
+  })
+
+  it('用例 id 重复时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, LEDGER_CASES_FILE, (value) => (value.cases[1].id = value.cases[0].id)))
+    expect(ledgerViolations(root).some((item) => item.includes('用例 id 重复：cache-preserves-cleaned-tasks'))).toBe(true)
+  })
+
+  it('期望缺少对应用例、或多出没有用例的期望时都报违例（双向一一对应）', () => {
+    const missing = fixtureRepo((dir) => editJson(dir, LEDGER_EXPECTED_FILE, (value) => value.results.splice(3, 1)))
+    expect(ledgerViolations(missing).some((item) => item.includes('缺少用例 stale-version-recompute 的期望'))).toBe(true)
+    const extra = fixtureRepo((dir) => editJson(dir, LEDGER_EXPECTED_FILE, (value) => (value.results[0].id = 'no-such-case')))
+    expect(ledgerViolations(extra).some((item) => item.includes('有用例 no-such-case 的期望，但 testdata/pixel-office/ledger/cases.json 里没有这个用例'))).toBe(true)
+    expect(ledgerViolations(extra).some((item) => item.includes('缺少用例 cache-preserves-cleaned-tasks 的期望'))).toBe(true)
+  })
+
+  it('期望与用例顺序不一致、或用例 id 不是码点升序时报违例', () => {
+    const swapped = fixtureRepo((dir) => editJson(dir, LEDGER_EXPECTED_FILE, (value) => [value.results[1], value.results[2]] = [value.results[2], value.results[1]]))
+    expect(ledgerViolations(swapped).some((item) => item.includes('第 2 项是 done-dedupe-and-timezone') && item.includes('顺序必须一致'))).toBe(true)
+    const unsorted = fixtureRepo((dir) => editJson(dir, LEDGER_CASES_FILE, (value) => [value.cases[2], value.cases[3]] = [value.cases[3], value.cases[2]]))
+    expect(ledgerViolations(unsorted).some((item) => item.includes('用例 id 必须按码点升序排列'))).toBe(true)
+  })
+
+  it('缺少必备用例时报违例', () => {
+    const root = fixtureRepo((dir) => {
+      editJson(dir, LEDGER_CASES_FILE, (value) => value.cases.splice(5, 1))
+      editJson(dir, LEDGER_EXPECTED_FILE, (value) => value.results.splice(5, 1))
+    })
+    expect(ledgerViolations(root).some((item) => item === 'testdata/pixel-office/ledger/cases.json 缺少必备用例 usage-missing-degrade')).toBe(true)
+  })
+
+  it('任务项含白名单之外的键、status 不在枚举、updatedAt 为小数、botId 为空串时都报违例', () => {
+    const root = fixtureRepo((dir) =>
+      editJson(dir, LEDGER_CASES_FILE, (value) => {
+        const task = ledgerCase(value, 'done-dedupe-and-timezone').tasks[0]
+        task.body = 'x'
+        task.status = 'finished'
+        task.updatedAt = 1.5
+        task.botId = ''
+      })
+    )
+    const items = ledgerViolations(root)
+    expect(items.some((item) => item.includes('含白名单之外的键 body'))).toBe(true)
+    expect(items.some((item) => item.includes('status 必须是 active、review、blocked、done、cancelled 之一，实际为 "finished"'))).toBe(true)
+    expect(items.some((item) => item.includes('updatedAt 必须是整数、null 或字符串（非法用例），实际为 1.5'))).toBe(true)
+    expect(items.some((item) => item.includes('botId 若存在必须是非空字符串，实际为 ""'))).toBe(true)
+  })
+
+  it('任务项缺少 id / roomId / status / updatedAt 任一键时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, LEDGER_CASES_FILE, (value) => delete ledgerCase(value, 'corrupt-cache-recompute').tasks[0].roomId))
+    expect(ledgerViolations(root).some((item) => item.includes('缺少键 roomId'))).toBe(true)
+  })
+
+  it('期望形状错（日期键非法、计数为 0 或负数、多键、totalCompleted 非整数、byBot 键序）时报违例', () => {
+    const root = fixtureRepo((dir) =>
+      editJson(dir, LEDGER_EXPECTED_FILE, (value) => {
+        const result = ledgerResult(value, 'done-dedupe-and-timezone')
+        result.byDay = { '2026/04/03': 1, '2026-04-04': 0 }
+        result.byBot = { 'bot-zeta': { completed: 1, interactionDays: -1 }, 'bot-alpha': { completed: 1, interactionDays: 0, extra: 1 } }
+        result.totalCompleted = '2'
+      })
+    )
+    const items = ledgerViolations(root)
+    expect(items.some((item) => item.includes('byDay 键必须是 YYYY-MM-DD，实际为 "2026/04/03"'))).toBe(true)
+    expect(items.some((item) => item.includes('byDay["2026-04-04"] 必须是正整数，实际为 0'))).toBe(true)
+    expect(items.some((item) => item.includes('byBot["bot-zeta"].interactionDays 必须是非负整数，实际为 -1'))).toBe(true)
+    expect(items.some((item) => item.includes('byBot["bot-alpha"] 含白名单之外的键 extra'))).toBe(true)
+    expect(items.some((item) => item.includes('totalCompleted 必须是非负整数，实际为 "2"'))).toBe(true)
+    expect(items.some((item) => item.includes('byBot 键必须按码点升序：bot-zeta、bot-alpha'))).toBe(true)
+  })
+
+  it('期望不再覆盖完成数 > 0、往来天数 > 0 与往来天数为 0 时报违例', () => {
+    const root = fixtureRepo((dir) =>
+      editJson(dir, LEDGER_EXPECTED_FILE, (value) => {
+        for (const result of value.results) for (const bot of Object.values(result.byBot) as any[]) bot.interactionDays = 0
+      })
+    )
+    expect(ledgerViolations(root).some((item) => item.includes('没有往来天数 > 0 的 Bot'))).toBe(true)
+  })
+
+  it('用例不再覆盖完整 usage、合法缓存、旧版本缓存、缺 botId、哨兵与非法 updatedAt 时报违例', () => {
+    const root = fixtureRepo((dir) =>
+      editJson(dir, LEDGER_CASES_FILE, (value) => {
+        for (const item of value.cases) item.usage = null
+        ledgerCase(value, 'stale-version-recompute').cache.version = 1
+        const dedupe = ledgerCase(value, 'done-dedupe-and-timezone')
+        dedupe.tasks[2] = Object.fromEntries(Object.entries({ ...dedupe.tasks[2], botId: 'bot-alice' }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+        for (const item of value.cases) for (const task of item.tasks) for (const key of LEDGER_SENTINEL_KEYS) delete task[key]
+        dedupe.tasks[3].updatedAt = 1775181600000
+        dedupe.tasks[4].updatedAt = 1775181600000
+      })
+    )
+    const items = ledgerViolations(root)
+    expect(items.some((item) => item.includes('没有覆盖 owner 类型 agent、bot、other、room'))).toBe(true)
+    expect(items.some((item) => item.includes('没有用例带完整 usage 应答'))).toBe(true)
+    expect(items.some((item) => item.includes('的输入缓存没有旧版本号（版本失效用例）'))).toBe(true)
+    expect(items.some((item) => item.includes('没有缺 botId 的任务'))).toBe(true)
+    expect(items.some((item) => item.includes('没有任务正文哨兵字段'))).toBe(true)
+    expect(items.some((item) => item.includes('没有非法 updatedAt 的任务'))).toBe(true)
+  })
+
+  it('全部用例 cache 为 null 时报违例', () => {
+    const root = fixtureRepo((dir) => editJson(dir, LEDGER_CASES_FILE, (value) => {
+      for (const item of value.cases) item.cache = null
+    }))
+    const items = ledgerViolations(root)
+    expect(items.some((item) => item.includes('没有用例带输入缓存'))).toBe(true)
+    expect(items.some((item) => item.includes('没有 version=1 的合法缓存'))).toBe(true)
+  })
+
+  it('键序不是码点升序时报违例（与其他夹具同一约定）', () => {
+    const root = fixtureRepo((dir) => editJson(dir, LEDGER_EXPECTED_FILE, (value) => {
+      const first = value.results[0]
+      value.results[0] = { totalCompleted: first.totalCompleted, byBot: first.byBot, byDay: first.byDay, id: first.id }
+    }))
+    expect(ledgerViolations(root).some((item) => item.includes('键序不是码点升序'))).toBe(true)
   })
 })
