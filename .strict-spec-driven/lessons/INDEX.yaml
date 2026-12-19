@@ -130,6 +130,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/android-fb4210.yaml
+    effect-d7be7d:
+      title: 只推不拉的订阅只在页面就绪事件补推不够：页面被动 effect 注册监听可能晚于推送，应以主动请求为确定性锚点
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/effect-d7be7d.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
