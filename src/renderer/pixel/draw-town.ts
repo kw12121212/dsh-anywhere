@@ -42,6 +42,7 @@ import {
 import { firstFrame, frameCountOf, placeOpenAreaFurniture, resolvePart, selectFrame, type AvatarDrawState, type Highlight, TILE_PX, type Viewport } from './draw-floor'
 import { buildingIndexMap, townAlertCell } from './town'
 import { farmSignCell } from './farm-map'
+import { projectBoardCell, resolveProjectTiles, type TownProject } from './town-development'
 
 export interface DrawTownInput {
   scene: Scene
@@ -80,6 +81,12 @@ export interface DrawTownInput {
    * 位置只读布局（广场开放区顶行居中两格），不改格子、可走性与场景输出。
    */
   bulletinBoardPending?: boolean
+  /**
+   * 小镇发展（pixel-town-development）：项目表与账本累计数。缺省（或空表）不画任何项目瓦片，只有静态的社区告示牌
+   * town-project-board 仍按布局绘制；已解锁项目按 town-development.ts 的位置规则替换瓦片（不改布局 / 格子 / golden）。
+   */
+  projects?: readonly TownProject[]
+  totalCompleted?: number
 }
 
 const EMPTY_SET: ReadonlySet<string> = new Set<string>()
@@ -191,6 +198,15 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
     }
   }
 
+  // 1a. 小镇发展的地面类项目瓦片（pixel-town-development）：地面层之后、季节装饰之前——按项目表顺序叠画，同格后者覆盖前者
+  //     （拱门盖在石板之上），与地面一起参与昼夜预混合；路灯（lamp-cells）留给 1b 沿既有灯格画，招牌（building-sign-rows）留给建筑层。
+  //     缺项目表或累计数为 0 时一笔不画。位置只读布局（town-development.ts 的 resolveProjectTiles），视口外的格跳过。
+  const projectTiles = input.projects === undefined || input.projects.length === 0 ? [] : resolveProjectTiles(input.projects, layout, input.totalCompleted)
+  for (const item of projectTiles) {
+    if (item.placement === 'lamp-cells' || item.placement === 'building-sign-rows') continue
+    if (onScreen(item.x, item.y)) paintTileAt(item.tile, item.x, item.y, scenePalette)
+  }
+
   // 1b. 季节装饰（只装饰，不改布局 / 可走 / 热区 / 寻路；灯格跳树格）：装饰树随地面一起预混合；路灯只把灯柱与灯头
   //     用原调色板画在季节地面之上，傍晚 / 夜晚在路灯格与四周一圈叠 daylight.lamp 暖色光晕
   //    （只落在小镇范围内的地面之上，随后被建筑与小人盖住）。
@@ -200,9 +216,11 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
       if (onScreen(at.x, at.y)) paintTileAt(treeTile, at.x, at.y, scenePalette)
     }
     const glow = lampGlow(daylight.phase, hexToRgba(DAYLIGHT_COLORS.lamp))
+    // 点亮路灯（pixel-town-development）：lamps 项目解锁后灯格换 town-lamp-lit，灯位与数量不变，仍用 lampPalette（原调色板、光晕保留）
+    const lampLitTile = projectTiles.find((item) => item.placement === 'lamp-cells')?.tile ?? 'town-lamp'
     for (const at of townLampCells(layout)) {
       if (!onScreen(at.x, at.y)) continue
-      paintTileAt('town-lamp', at.x, at.y, lampPalette)
+      paintTileAt(lampLitTile, at.x, at.y, lampPalette)
       if (glow !== null) paintLampGlow(buffer, layout, at, glow, ox, oy, cell)
     }
   }
@@ -242,6 +260,12 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   const farmSign = farmSignCell(layout)
   if (farmSign !== null && onScreen(farmSign.x, farmSign.y)) paintTileAt('town-farm-sign', farmSign.x, farmSign.y, scenePalette)
 
+  // 2b''''. 社区告示牌（pixel-town-development）：广场开放区顶行最左一格，农场路牌之后、环境生物之前——单片静态瓦片 town-project-board，
+  //         不随数据变，与场景瓦片一样参与昼夜预混合；位置只读布局（town-development.ts 的 projectBoardCell），缺 openArea 或与公告栏 /
+  //         日历牌重叠时不画；视口外跳过；不画在建筑内部（drawFloor）。
+  const projectBoard = projectBoardCell(layout)
+  if (projectBoard !== null && onScreen(projectBoard.x, projectBoard.y)) paintTileAt('town-project-board', projectBoard.x, projectBoard.y, scenePalette)
+
   // 2c. 环境生物（pixel-office-ambient-actors）：地面、广场家具与长椅之后，建筑与村民之前——画在建筑与村民之下，
   //     不遮挡 Bot/Agent 与状态图标，也不进建筑包围盒。每条在当前格画 16x16 母版帧：站立基点与小人同一约定
   //     （anchor 像素对齐格底边中点像素），帧正好铺满当前格、不伸进邻格；位置始终是当前格（不做格间插值）；
@@ -274,6 +298,8 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   // 3. 建筑外观与室外小人按画家序同层绘制：以下沿（建筑包围盒底边、小人脚底）的源像素 y 升序，同 y 按 x 升序——
   //    脚落在建筑里的小人不画（在屋顶之下）；街上的小人画在它上方那排建筑之前（3/4 俯视：靠下的在前面）。
   const roofOf = buildingIndexMap(layout, scene)
+  // 招牌升级（pixel-town-development）：signs 项目解锁后，每栋建筑门列正上方的屋顶行在屋顶之上叠画 town-sign-gold（透明底，露出屋顶）
+  const goldSign = projectTiles.find((item) => item.placement === 'building-sign-rows')
   const frameW = atlas.characterFrame.width * view.scale
   const frameH = atlas.characterFrame.height * view.scale
   const layer: { base: number; x: number; draw: () => void }[] = []
@@ -290,6 +316,7 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
             const tileId = townBuildingTile(room, gx, gy, roof, lit)
             // 有人工作的亮窗是灯光：保持窗框与原色，不参与预混合，也不用 lamp 色替代
             if (tileId !== null) paintTileAt(tileId, gx, gy, tileId === 'town-window-lit' ? tilePalette : scenePalette)
+            if (goldSign !== undefined && gx === room.door.x && gy === room.y + room.height - 3) paintTileAt(goldSign.tile, gx, gy, scenePalette)
           }
         }
       }

@@ -17,6 +17,7 @@ import { farmSignCell, type FarmLayout } from './farm-map'
 import type { CameraFrame } from './camera'
 import { SPRITE_BODY, spriteWorldOrigin, TILE_PX } from './draw-floor'
 import { bulletinBoardRect } from './bulletin-board'
+import { projectBoardInteractables } from './town-development'
 import { calendarBoardRect } from './town-calendar'
 
 /** 热区类别：小镇全景里的建筑（kind 为 room，进入建筑内部）、公告栏、日历牌与农场路牌；建筑内部的小人与四类对象；农场里的作物。 */
@@ -30,6 +31,8 @@ export type HitKind =
   | 'bulletin-board'
   | 'calendar-board'
   | 'farm-sign'
+  /** 社区告示牌（pixel-town-development）：广场顶行最左格，动作 open-projects。 */
+  | 'project-board'
   | 'farm-crop'
   | 'farm-harvest'
   | 'farm-bin'
@@ -165,6 +168,9 @@ export function computeHitTargets(input: HitInput): HitTarget[] {
     // 农场路牌（pixel-town-farm-map）：小镇全景东侧主路行最东格的单格热区，同一裁剪与空间排序；没有走廊行或该格越界时不生成
     const sign = farmSignCellOf(layout)
     if (sign !== null) raw.push({ kind: 'farm-sign', id: 'farm-sign', rect: cellRect(sign.x, sign.y), action: { type: 'open-farm' } })
+    // 社区告示牌（pixel-town-development）：广场开放区顶行最左一格的单格热区，与化身交互物同格同动作（town-development.ts 的
+    // projectBoardInteractables），同一裁剪与空间排序；缺 openArea 或与公告栏 / 日历牌重叠时不生成
+    for (const item of projectBoardInteractables(layout)) raw.push({ kind: 'project-board', id: item.id, rect: cellRect(item.cell.x, item.cell.y), action: item.action })
   } else {
     for (const bot of scene.bots) {
       if (bot.floorId !== layout.floorId || bot.cell === null || !inBox(bot.cell, room)) continue

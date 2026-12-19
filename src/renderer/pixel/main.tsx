@@ -10,6 +10,7 @@ import { Shell, shellControl } from './PixelShell'
 import { applyPixelFontScale } from './font-scale'
 import { applyHudTheme, resolveHudTheme } from './hud-theme'
 import type { HudThemeInput } from './hud-theme'
+import { parseTownProjects, type TownProject } from './town-development'
 import { loadLocalAppearance } from './settings-prefs'
 // 文案表在加载时把双语名称注入纯视图模型（shell.ts 经 shell-text 读取）
 import './i18n'
@@ -29,6 +30,8 @@ const INITIAL: ConnectionSnapshot = {
 export interface ShellAssets {
   atlas: Atlas
   spec: SceneSpec
+  /** 小镇发展项目表（pixel-town-development）：缺失、解析失败或畸形时为空数组，不阻断 Shell 挂载。 */
+  projects: readonly TownProject[]
 }
 
 // 像素资产：经 vite publicDir 拷进 out/renderer/pixel（软链指向 assets/pixel/generated 与
@@ -36,12 +39,17 @@ export interface ShellAssets {
 // 解析在此处（入口）完成：Shell 只接收已解析对象，不在渲染路径上做 I/O。
 export async function loadShellAssets(fetcher: typeof fetch = fetch): Promise<ShellAssets | null> {
   try {
-    const [frames, spec, bin] = await Promise.all([
+    // 项目表只是成长装饰的数据源：它缺失或畸形只降级为空项目表，不让整页退回连接面板（其余三者缺一仍整体降级）
+    const [frames, spec, bin, projects] = await Promise.all([
       fetcher('./pixel/frames.json').then((r) => r.json() as Promise<unknown>),
       fetcher('./pixel/scene-spec.json').then((r) => r.text()),
-      fetcher('./pixel/atlas.bin').then((r) => r.arrayBuffer())
+      fetcher('./pixel/atlas.bin').then((r) => r.arrayBuffer()),
+      fetcher('./pixel/town-projects.json')
+        .then((r) => r.json() as Promise<unknown>)
+        .then(parseTownProjects)
+        .catch((): readonly TownProject[] => [])
     ])
-    return { atlas: parseAtlas(frames, new Uint8Array(bin)), spec: parseSceneSpec(spec) }
+    return { atlas: parseAtlas(frames, new Uint8Array(bin)), spec: parseSceneSpec(spec), projects }
   } catch {
     return null // 资产缺失或损坏时只显示连接状态面板，不报错（degrade-missing-field）
   }
@@ -138,7 +146,7 @@ export function App() {
   return (
     <div>
       {showStatusPanel && <StatusPanel snapshot={snapshot} lang={lang} onAction={onAction} />}
-      {assets !== null && <Shell lang={lang} platform={platform} team={team} online={online} snapshot={snapshot} atlas={assets.atlas} spec={assets.spec} />}
+      {assets !== null && <Shell lang={lang} platform={platform} team={team} online={online} snapshot={snapshot} atlas={assets.atlas} spec={assets.spec} projects={assets.projects} />}
     </div>
   )
 }

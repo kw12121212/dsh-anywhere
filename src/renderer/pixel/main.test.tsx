@@ -45,6 +45,36 @@ describe('像素页入口', () => {
     expect(api.retry).toHaveBeenCalled()
   })
 
+  it('loadShellAssets 并行加载项目表 ./pixel/town-projects.json：合法表解析为项目；缺失、畸形或请求失败时降级为空项目表，不阻断其余资产（pixel-town-development）', async () => {
+    vi.doMock('../../main/scene/atlas', () => ({ parseAtlas: () => ({ mockedAtlas: true }) }))
+    vi.doMock('../../main/scene/spec', () => ({ parseSceneSpec: () => ({ mockedSpec: true }) }))
+    const { loadShellAssets } = await import('./main')
+    const table = { schema: 'pixel-office-town-projects/v1', projects: [{ id: 'fountain', nameKey: 'townProjectFountain', placement: 'plaza-bottom-center', threshold: 10, tiles: ['town-fountain'] }] }
+    const fetcherFor = (mode: 'ok' | 'malformed' | 'missing' | 'reject') =>
+      vi.fn(async (url: string) => {
+        if (url.endsWith('frames.json')) return { json: async () => ({}) }
+        if (url.endsWith('scene-spec.json')) return { text: async () => '' }
+        if (url.endsWith('atlas.bin')) return { arrayBuffer: async () => new ArrayBuffer(0) }
+        if (url.endsWith('town-projects.json')) {
+          if (mode === 'reject') throw new Error('network down')
+          if (mode === 'missing') return { json: async () => Promise.reject(new Error('404')) }
+          if (mode === 'malformed') return { json: async () => ({ schema: 'other/v1', projects: [] }) }
+          return { json: async () => table }
+        }
+        throw new Error(`unexpected url ${url}`)
+      })
+    const ok = fetcherFor('ok')
+    const assets = await loadShellAssets(ok as unknown as typeof fetch)
+    expect(assets).not.toBeNull()
+    expect(assets?.projects.map((project) => project.id)).toEqual(['fountain'])
+    expect(ok.mock.calls.map((call) => call[0]).sort()).toEqual(['./pixel/atlas.bin', './pixel/frames.json', './pixel/scene-spec.json', './pixel/town-projects.json'])
+    for (const mode of ['malformed', 'missing', 'reject'] as const) {
+      const degraded = await loadShellAssets(fetcherFor(mode) as unknown as typeof fetch)
+      expect(degraded, mode).not.toBeNull()
+      expect(degraded?.projects, mode).toEqual([])
+    }
+  })
+
   it('没有挂载点时不渲染', async () => {
     Object.assign(window, { dshPixel: { onSnapshot: vi.fn(), getSnapshot: vi.fn(), onTeam: vi.fn(() => ({ close: vi.fn() })), onNotices: vi.fn(() => ({ close: vi.fn() })) } })
     const module = await import('./main')

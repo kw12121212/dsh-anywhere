@@ -252,9 +252,12 @@ describe('resolveProjectTiles：按布局给出已解锁项目的瓦片，冲突
     const at250ByKey = byKey(at250)
     expect(at250ByKey[key({ x: road.xFrom, y: road.y })]).toMatchObject({ tile: 'town-arch-left', projectId: 'arch', placement: 'main-road-entry' })
     expect(at250ByKey[key({ x: road.xFrom + 1, y: road.y })]).toMatchObject({ tile: 'town-arch-right', projectId: 'arch' })
-    // 拱门盖住同格石板：同一格只剩一条记录，且是拱门
-    expect(at250.filter((tile) => tile.y === road.y && tile.x === road.xFrom)).toHaveLength(1)
-    expect(new Set(at250.map((tile) => key(tile))).size).toBe(at250.length)
+    // 拱门叠在同格石板之上：同一格有两条记录，按表顺序石板在前、拱门在后（画时后者盖住前者，透明处露出石板）
+    const sameCell = at250.filter((tile) => tile.y === road.y && tile.x === road.xFrom)
+    expect(sameCell.map((tile) => tile.projectId)).toEqual(['slabs', 'arch'])
+    // 表顺序：每个项目的记录连续出现，顺序与项目表一致
+    const order = at250.map((tile) => tile.projectId).filter((id, index, all) => all[index - 1] !== id)
+    expect(order).toEqual(['fountain', 'slabs', 'lamps', 'flowerbeds', 'signs', 'arch'])
     // 不与农场路牌重叠
     const sign = farmSignCell(layout)
     if (sign !== null) expect(at250ByKey[key(sign)]?.placement).not.toBe('main-road-entry')

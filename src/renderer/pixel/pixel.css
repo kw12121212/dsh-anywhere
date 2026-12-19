@@ -1653,6 +1653,118 @@ a {
   max-width: 30rem;
 }
 
+/* 社区告示浮层（pixel-town-development）：沿用像素面板外壳；进度条是原生 progressbar 角色，填充宽度由组件内联给定、配色只用主题变量 */
+.pixel-projects {
+  max-width: 24rem;
+}
+
+.pixel-projects :focus-visible {
+  outline: 2px solid var(--px-accent);
+  outline-offset: 1px;
+}
+
+.pixel-projects__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.pixel-projects__header h2,
+.pixel-projects h3 {
+  margin: 0;
+}
+
+.pixel-projects h3 {
+  margin-top: 0.5rem;
+  font-size: var(--pixel-font-unit);
+}
+
+.pixel-projects__close {
+  background: var(--px-card);
+  color: var(--px-text);
+  border: 1px solid var(--px-border);
+  width: 1.8rem;
+  height: 1.8rem;
+  cursor: pointer;
+}
+
+.pixel-projects__total {
+  margin: 0.4rem 0;
+  color: var(--px-text);
+}
+
+.pixel-projects__completed ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pixel-projects__empty,
+.pixel-projects__all-done {
+  margin: 0.2rem 0;
+  color: var(--px-muted);
+}
+
+.pixel-projects__bar {
+  position: relative;
+  height: 0.9rem;
+  border: 1px solid var(--px-border);
+  background: var(--px-card);
+}
+
+.pixel-projects__bar-fill {
+  height: 100%;
+  background: var(--px-accent);
+}
+
+.pixel-projects__progress-text {
+  margin: 0.2rem 0;
+  font-size: var(--pixel-font-unit);
+}
+
+/* 小镇全景像素烟花（pixel-town-development）：铺满舞台、不接收指针事件、aria-hidden，只含像素方块装饰（主题变量与每块的固定偏移）；
+   正常动效下约 1.2 秒播完由组件移除；减少动态效果或 quiet 下组件不渲染（这里再兜底关掉动画） */
+.pixel-fireworks {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+}
+
+.pixel-fireworks i {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  background: var(--px-accent);
+  animation: pixel-firework 1.2s ease-out forwards;
+}
+
+.pixel-fireworks i:nth-child(3n) {
+  background: var(--px-ok);
+}
+
+.pixel-fireworks i:nth-child(3n + 1) {
+  background: var(--px-warn);
+}
+
+@keyframes pixel-firework {
+  from {
+    opacity: 1;
+    transform: translate(0, 0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--fw-dx, 0px), var(--fw-dy, -24px)) scale(0.4);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-fireworks i {
+    animation: none;
+  }
+}
+
 .pixel-calendar :focus-visible {
   outline: 2px solid var(--px-accent);
   outline-offset: 1px;

@@ -8,6 +8,7 @@ import { SPRITE_BODY } from './draw-floor'
 import { computeFarmHitTargets, computeHitTargets, FARM_HARVEST_HIT_PX, farmCropAnchors, hitTargetKey, hitTargetsSignature, isDragPast, type HitInput, type HitTarget } from './scene-hit-targets'
 import { buildFarmLayout, orderedFarmPlots } from './farm-map'
 import type { FarmCrop, FarmCrops } from './farm-crops'
+import { projectBoardInteractables } from './town-development'
 
 // 标准双人房（simple-packing 的 session-room-a）：包围盒 (1,0) 7×8、内部 (2,1) 5×6、门 (4,7)、工位 (3,2) 与 (5,2)
 const ROOM_A: RoomBox = {
@@ -129,10 +130,11 @@ describe('scene-hit-targets > 小镇全景的公告栏热区（pixel-town-bullet
       rect: { x: 4 * 16 * 3, y: 6 * 16 * 3, width: 32 * 3, height: 16 * 3 },
       action: { type: 'open-bulletin' }
     })
-    // 空间顺序按顶边 y 升序、再 x 升序：两栋建筑在上一行，广场顶行的公告栏（x=4）与日历牌（x=7）排在建筑之后
+    // 空间顺序按顶边 y 升序、再 x 升序：两栋建筑在上一行，广场顶行的社区告示牌（x=3）、公告栏（x=4）与日历牌（x=7）排在建筑之后
     // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，同一空间顺序】
-    expect(keysOf(targets)).toEqual(['room:room-a', 'room:room-b', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
-    expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b|bulletin-board:bulletin-board|calendar-board:calendar-board')
+    // 【适配理由：pixel-town-development 起广场顶行最左一格多一个社区告示牌热区（x 最小，排在公告栏之前），同一空间顺序】
+    expect(keysOf(targets)).toEqual(['room:room-a', 'room:room-b', 'project-board:project-board', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
+    expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b|project-board:project-board|bulletin-board:bulletin-board|calendar-board:calendar-board')
     // 日历牌（pixel-town-calendar）：广场顶行最右一格 (7,6) 的单格热区，动作 open-calendar
     expect(targets.find((target) => target.kind === 'calendar-board')).toEqual({
       kind: 'calendar-board',
@@ -140,6 +142,28 @@ describe('scene-hit-targets > 小镇全景的公告栏热区（pixel-town-bullet
       rect: { x: 7 * 16 * 3, y: 6 * 16 * 3, width: 16 * 3, height: 16 * 3 },
       action: { type: 'open-calendar' }
     })
+  })
+
+  it('社区告示牌热区（pixel-town-development）：广场顶行最左一格，动作 open-projects，与化身交互物同格同动作；随镜头裁剪与放大；缺 openArea、被公告栏 / 日历牌占住、真实房间不生成；Bot 私聊仍画全景时照常生成', () => {
+    const ofKind = (targets: readonly HitTarget[], kind: string): HitTarget[] => targets.filter((target) => target.kind === kind)
+    // 广场 (3,6) 5×2：社区告示牌在最左一格 (3,6)，世界 x 48..64
+    expect(ofKind(computeHitTargets(base({ layout: withPlaza })), 'project-board')).toEqual([
+      { kind: 'project-board', id: 'project-board', rect: { x: 3 * 16 * 3, y: 6 * 16 * 3, width: 16 * 3, height: 16 * 3 }, action: { type: 'open-projects' } }
+    ])
+    // 与化身相邻交互物同格同动作（同一真相源）
+    expect(projectBoardInteractables(withPlaza)).toEqual([{ id: 'project-board', cell: { x: 3, y: 6 }, prompt: 'avatarProjects', action: { type: 'open-projects' } }])
+    // 镜头右移 20：左缘 (48 − 20) × 3 = 84，右缘 132 超出 100 宽视口 → 裁到宽 16；再右移到 70 → 完全在视口外不生成；6 倍放大
+    expect(ofKind(computeHitTargets(base({ layout: withPlaza, camera: { x: 20, y: 0, scale: 3 }, view: view(100, 500) })), 'project-board')[0]?.rect).toEqual({ x: 84, y: 288, width: 100 - 84, height: 48 })
+    expect(ofKind(computeHitTargets(base({ layout: withPlaza, camera: { x: 70, y: 0, scale: 3 }, view: view(100, 500) })), 'project-board')).toEqual([])
+    expect(ofKind(computeHitTargets(base({ layout: withPlaza, camera: { x: 0, y: 0, scale: 6 }, view: view(1600, 1000) })), 'project-board')[0]?.rect).toEqual({ x: 288, y: 576, width: 96, height: 96 })
+    // 真实房间 / 缺 openArea / 被公告栏（宽 2）或日历牌（宽 3）占住时不生成；Bot 私聊仍画全景时照常生成
+    expect(ofKind(computeHitTargets(base({ level: 'room', roomId: 'room-a', camera: { x: 0, y: 0, scale: 1 }, layout: withPlaza })), 'project-board')).toEqual([])
+    expect(ofKind(computeHitTargets(base()), 'project-board')).toEqual([])
+    for (const width of [2, 3]) {
+      const taken = { ...withPlaza, openArea: { x: 3, y: 6, width, height: 2 } } as unknown as FloorLayout
+      expect(ofKind(computeHitTargets(base({ layout: taken })), 'project-board'), `width ${width}`).toEqual([])
+    }
+    expect(ofKind(computeHitTargets(base({ level: 'room', roomId: null, layout: withPlaza })), 'project-board')[0]?.action).toEqual({ type: 'open-projects' })
   })
 
   it('随镜头换算与裁剪：跨出视口边界的裁到视口，完全在视口外的不生成；缩放按整数倍放大', () => {

@@ -108,6 +108,19 @@ export interface ShellStrings {
   townProjectFlowerbeds: string
   townProjectSigns: string
   townProjectArch: string
+  /** 社区告示牌热区的可读名称（pixel-town-development）。 */
+  projectBoardLabel: string
+  /** 社区告示浮层（TownProjectsPanel）：标题、关闭、累计数、已完成标题与门槛、空态、下一个项目、进度可读名与文字、全完成。 */
+  projectsTitle: string
+  projectsClose: string
+  projectsTotal: (total: number) => string
+  projectsCompletedHeading: string
+  projectsThreshold: (threshold: number) => string
+  projectsEmpty: string
+  projectsNextHeading: string
+  projectsProgressAria: (name: string) => string
+  projectsProgressText: (current: number, threshold: number) => string
+  projectsAllDone: string
   /** 小镇日历（pixel-town-calendar）：化身相邻提示，以及移植自 Android core Schedules.kt 的日程时间规则文案（注入 now 与时区）。 */
   avatarCalendar: string
   /** 日程状态：启用 / 已暂停（不只靠颜色表达）。 */
@@ -316,6 +329,17 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     townProjectFlowerbeds: '广场花坛',
     townProjectSigns: '金色招牌',
     townProjectArch: '镇口拱门',
+    projectBoardLabel: '社区告示',
+    projectsTitle: '社区告示',
+    projectsClose: '关闭',
+    projectsTotal: (total) => `全镇累计完成任务 ${total} 个`,
+    projectsCompletedHeading: '已完成的项目',
+    projectsThreshold: (threshold) => `门槛 ${threshold}`,
+    projectsEmpty: '还没有完成的项目',
+    projectsNextHeading: '下一个项目',
+    projectsProgressAria: (name) => `${name} 的进度`,
+    projectsProgressText: (current, threshold) => `${current} / ${threshold}`,
+    projectsAllDone: '所有项目已完成',
     avatarCalendar: '查看日历',
     calendarStatusActive: '启用',
     calendarStatusPaused: '已暂停',
@@ -501,6 +525,17 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     townProjectFlowerbeds: 'Plaza flowerbeds',
     townProjectSigns: 'Golden signs',
     townProjectArch: 'Town gate arch',
+    projectBoardLabel: 'Community board',
+    projectsTitle: 'Community board',
+    projectsClose: 'Close',
+    projectsTotal: (total) => `${total} tasks completed in town`,
+    projectsCompletedHeading: 'Completed projects',
+    projectsThreshold: (threshold) => `Threshold ${threshold}`,
+    projectsEmpty: 'No projects completed yet',
+    projectsNextHeading: 'Next project',
+    projectsProgressAria: (name) => `Progress of ${name}`,
+    projectsProgressText: (current, threshold) => `${current} / ${threshold}`,
+    projectsAllDone: 'All projects completed',
     avatarCalendar: 'View calendar',
     calendarStatusActive: 'Active',
     calendarStatusPaused: 'Paused',

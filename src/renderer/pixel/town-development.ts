@@ -159,15 +159,16 @@ function mainRoadCells(layout: Pick<FloorLayout, 'corridorRows' | 'cells' | 'wid
 }
 
 /**
- * Resolve the tiles every unlocked project paints, in table order: a later project overwrites an earlier one on the
- * same cell (the gate arch sits on top of the paved road). Positions are read off the layout only; any cell that is
- * out of bounds or already taken by a bulletin / calendar / community board, a bench, an open seat or a fountain is skipped.
+ * Resolve the tiles every unlocked project paints, in table order: a later project is painted on top of an earlier one
+ * on the same cell (the gate arch sits on top of the paved road, its transparent pixels show the slabs). Positions are
+ * read off the layout only; any cell that is out of bounds or already taken by a bulletin / calendar / community board,
+ * a bench, an open seat or a fountain is skipped.
  */
 export function resolveProjectTiles(projects: readonly TownProject[], layout: FloorLayout | null | undefined, totalCompleted: unknown): ResolvedProjectTile[] {
   if (layout === undefined || layout === null) return []
-  const placed = new Map<string, ResolvedProjectTile>()
+  const placed: ResolvedProjectTile[] = []
   const put = (cell: Cell, tile: string, projectId: string, placement: TownProjectPlacement): void => {
-    placed.set(cellKey(cell), { x: cell.x, y: cell.y, tile, projectId, placement })
+    placed.push({ x: cell.x, y: cell.y, tile, projectId, placement })
   }
   const unlocked = unlockedProjects(projects, totalCompleted)
   const area = layout.openArea
@@ -234,7 +235,7 @@ export function resolveProjectTiles(projects: readonly TownProject[], layout: Fl
       }
     }
   }
-  return [...placed.values()].sort((a, b) => a.y - b.y || a.x - b.x || codepointCompare(a.tile, b.tile))
+  return placed
 }
 
 /** The community board cell: the top-left cell of the plaza, unless the bulletin board or calendar board already uses it. */

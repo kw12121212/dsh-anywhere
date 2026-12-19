@@ -19,6 +19,8 @@ import { bulletinBoardCells, bulletinBoardTiles } from './bulletin-board'
 import { CALENDAR_BOARD_TILE, calendarBoardCells } from './town-calendar'
 import { buildingIndexMap, townAlertCell, workingRoomIds } from './town'
 import { farmSignCell } from './farm-map'
+import { townBuildingTile, townRoofTile } from './draw-town'
+import { parseTownProjects, projectBoardCell, resolveProjectTiles, type TownProject } from './town-development'
 import {
   DAYLIGHT_COLORS,
   type DayPhase,
@@ -30,8 +32,10 @@ import {
   townTreeCells
 } from './daylight'
 
-const { atlas, spec } = await loadTownFixture()
+const { atlas, spec, projectsTable } = await loadTownFixture()
 const palette = atlas.palette.map((p) => p.rgba)
+/** 真实项目表（assets/pixel/town-projects.json）解析出的基准六项（pixel-town-development）。 */
+const PROJECTS: readonly TownProject[] = parseTownProjects(projectsTable)
 const BACKGROUND: Rgba = { r: 6, g: 7, b: 15, a: 255 }
 /** 视口四周留白（物理像素）：世界格 (gx, gy) 落在缓冲 (PAD + gx×16, PAD + gy×16)，顶行「!」所在的第 −1 行也在缓冲内。 */
 const PAD = 32
@@ -40,13 +44,14 @@ const PAD = 32
  * 仓库根的真实图集与场景规格（测试在 node 里跑）。渲染层 tsconfig 不带 node 类型，也不 import main 侧的 testkit，
  * 所以经非字面量的动态 import 读文件：类型上只当它是「读出字节的函数」。
  */
-async function loadTownFixture(): Promise<{ atlas: Atlas; spec: SceneSpec }> {
+async function loadTownFixture(): Promise<{ atlas: Atlas; spec: SceneSpec; projectsTable: unknown }> {
   const fs = (await import('node:fs' as string)) as { readFileSync(path: URL): Uint8Array }
   const root = new URL('../../../', import.meta.url)
   const text = (path: string): string => new TextDecoder().decode(fs.readFileSync(new URL(path, root)))
   return {
     atlas: parseAtlas(JSON.parse(text('assets/pixel/generated/frames.json')) as unknown, fs.readFileSync(new URL('assets/pixel/generated/atlas.bin', root))),
-    spec: parseSceneSpec(text('testdata/pixel-office/scene-spec.json'))
+    spec: parseSceneSpec(text('testdata/pixel-office/scene-spec.json')),
+    projectsTable: JSON.parse(text('assets/pixel/town-projects.json')) as unknown
   }
 }
 interface Team {
@@ -251,6 +256,13 @@ describe('draw-town > 地面与广场', () => {
           // 【适配理由：广场开放区顶行最右一格现在画着日历牌，这一格改核对日历牌瓦片】
           if (calendarTileAt(layout, gx, gy) !== null) {
             tileAt(buffer, CALENDAR_BOARD_TILE, gx, gy)
+            plaza++
+            continue
+          }
+          // 【适配理由：pixel-town-development 起广场开放区顶行最左一格画着静态的社区告示牌（单片 town-project-board，画在 town-plaza 之上），
+          //   这一格改核对告示牌瓦片（只比对其不透明像素，透明处仍是 town-plaza）；地面规则不变】
+          if (isProjectBoardCell(layout, gx, gy)) {
+            tileAt(buffer, 'town-project-board', gx, gy)
             plaza++
             continue
           }
@@ -566,6 +578,15 @@ const bulletinTileAt = (layout: FloorLayout, gx: number, gy: number, pending = f
 //   这一格不再是裸地面取样对象；另由「小镇日历」用例逐像素核对】
 const CALENDAR_CELL = calendarBoardCells(DAY_LAYOUT)[0]
 if (CALENDAR_CELL !== undefined) GROUND_BLOCKED.add(`${CALENDAR_CELL.x},${CALENDAR_CELL.y}`)
+// 【适配理由：pixel-town-development 起广场开放区顶行最左一格画着静态的社区告示牌（单片 town-project-board，画在 town-plaza 之上、参与昼夜预混合），
+//   这一格不再是裸地面取样对象，与公告栏、日历牌一样排除；另由「地面与广场」用例与「小镇发展」用例逐像素核对】
+const PROJECT_BOARD_CELL = projectBoardCell(DAY_LAYOUT)
+if (PROJECT_BOARD_CELL !== null) GROUND_BLOCKED.add(`${PROJECT_BOARD_CELL.x},${PROJECT_BOARD_CELL.y}`)
+/** 该格是否画着社区告示牌（位置只读布局：广场开放区顶行最左一格）。 */
+const isProjectBoardCell = (layout: FloorLayout, gx: number, gy: number): boolean => {
+  const at = projectBoardCell(layout)
+  return at !== null && at.x === gx && at.y === gy
+}
 /** 该格若画着日历牌，返回瓦片 id，否则 null。 */
 const calendarTileAt = (layout: FloorLayout, gx: number, gy: number): string | null =>
   calendarBoardCells(layout).some((at) => at.x === gx && at.y === gy) ? CALENDAR_BOARD_TILE : null
@@ -634,8 +655,8 @@ const isGroundSlot = (index: number): boolean => (atlas.palette[index]?.name ?? 
  * 路灯格逐像素核对（独立重算）：路灯瓦片自带的草地底色让位给该格的季节地面（有叠加时地面已预混合），
  * 灯柱与灯头用原调色板（不预混合）；有光晕时整格再与 daylight.lamp 按本格透明度混合。
  */
-function lampCellMismatches(buffer: PixelBuffer, gx: number, gy: number, season: Season, tint: Rgba | null, alpha: number, glow: boolean): number {
-  const lamp = tileImage(atlas, 'town-lamp')
+function lampCellMismatches(buffer: PixelBuffer, gx: number, gy: number, season: Season, tint: Rgba | null, alpha: number, glow: boolean, tileId: 'town-lamp' | 'town-lamp-lit' = 'town-lamp'): number {
+  const lamp = tileImage(atlas, tileId)
   const ground = tileImage(atlas, expectedGround(gx, gy, season))
   if (lamp === null || ground === null) throw new Error('图集缺路灯或地面瓦片')
   const lampIdx = readImageIndices(atlas, lamp)
@@ -1102,6 +1123,9 @@ describe('draw-town > 环境生物（electron-office-ambient-actors）', () => {
           } else if (calendarTileAt(layout, gx, gy) !== null) {
             // 【适配理由：广场开放区顶行最右一格现在画着日历牌，改核对日历牌瓦片；被生物或小人占格时同地面一样跳过（它们画在日历牌之上）】
             if (creatureShownAt(scene, gx, gy) === null && !underSprite(gx, gy)) tileAt(buffer, CALENDAR_BOARD_TILE, gx, gy)
+          } else if (isProjectBoardCell(layout, gx, gy)) {
+            // 【适配理由：pixel-town-development 起广场开放区顶行最左一格画着静态的社区告示牌，改核对告示牌瓦片；被生物或小人占格时同样跳过】
+            if (creatureShownAt(scene, gx, gy) === null && !underSprite(gx, gy)) tileAt(buffer, 'town-project-board', gx, gy)
           } else if (creatureShownAt(scene, gx, gy) === null && !furnitureKeys.has(`${gx},${gy}`) && !underSprite(gx, gy)) {
             tileAt(buffer, 'town-plaza', gx, gy)
             plaza++
@@ -1450,5 +1474,157 @@ describe('draw-town > 农场路牌（pixel-town-farm-map）', () => {
     expect(mismatches(night, 'town-farm-sign', at.x, at.y)).toBeGreaterThan(0)
     const zoomed = render(DAY_SCENE, {}, 2)
     expect(mismatches(zoomed, 'town-farm-sign', at.x, at.y, 2)).toBe(0)
+  })
+})
+
+describe('draw-town > 小镇发展（pixel-town-development）', () => {
+  // 环境生物会在草地 / 广场 / 道路上游走并盖住所在格；这里用去掉生物的同一场景核对项目瓦片（与地面取样用例同一惯例）
+  const scene = withoutCreatures(makeScene(TWO_BLOCKS))
+  const layout = layoutOf(scene)
+  const area = layout.openArea
+  const bottom = area.y + area.height - 1
+  const road = layout.corridorRows[0] as { xFrom: number; xTo: number; y: number }
+  const groundTiles = (total: number) => resolveProjectTiles(PROJECTS, layout, total).filter((item) => item.placement !== 'lamp-cells' && item.placement !== 'building-sign-rows')
+  const cellKey = (cell: { x: number; y: number }): string => `${cell.x},${cell.y}`
+  const farmSign = farmSignCell(layout)
+  /** 叠画时下层瓦片在上层瓦片透明处的像素必须全部相符（上层不透明处盖住了下层，不比对）。 */
+  const underMismatches = (buffer: PixelBuffer, coverTileId: string, underTileId: string, gx: number, gy: number): number => {
+    const cover = tileImage(atlas, coverTileId)
+    const under = tileImage(atlas, underTileId)
+    if (cover === null || under === null) throw new Error('图集缺瓦片')
+    const coverIdx = readImageIndices(atlas, cover)
+    const underIdx = readImageIndices(atlas, under)
+    let count = 0
+    for (let i = 0; i < coverIdx.length; i += 1) {
+      if ((palette[coverIdx[i] as number] as Rgba).a !== 0) continue
+      const tx = i % cover.width
+      const ty = Math.floor(i / cover.width)
+      if (!same(pixelAt(buffer, PAD + gx * TILE_PX + tx, PAD + gy * TILE_PX + ty), palette[underIdx[i] as number] as Rgba)) count += 1
+    }
+    return count
+  }
+
+  it('不传 projects、空项目表与累计数 0 三者逐字节相同：只有静态社区告示牌落在广场顶行最左格（逐像素为 town-project-board，透明处仍是 town-plaza）', () => {
+    const base = render(scene)
+    expect(bytesEqual(base, render(scene, { projects: [] }))).toBe(true)
+    expect(bytesEqual(base, render(scene, { projects: PROJECTS, totalCompleted: 0 }))).toBe(true)
+    expect(bytesEqual(base, render(scene, { projects: PROJECTS, totalCompleted: -5 }))).toBe(true)
+    const board = projectBoardCell(layout)
+    expect(board).toEqual({ x: area.x, y: area.y })
+    tileAt(base, 'town-project-board', board!.x, board!.y)
+    // 告示牌透明处露出广场：该格 town-plaza 在告示牌透明处的像素全部相符
+    expect(underMismatches(base, 'town-project-board', 'town-plaza', board!.x, board!.y)).toBe(0)
+    expect(mismatches(base, 'town-project-board', area.x + 1, area.y)).toBeGreaterThan(0)
+  })
+
+  it('累计数 10 / 30 / 100 / 250：喷泉、石板、花坛、拱门按位置规则落在对应格，且每一档只改变新增项目的格', () => {
+    const at0 = render(scene, { projects: PROJECTS, totalCompleted: 0 })
+    const at10 = render(scene, { projects: PROJECTS, totalCompleted: 10 })
+    for (const item of groundTiles(10)) tileAt(at10, item.tile, item.x, item.y)
+    const fountain = { x: area.x + Math.floor((area.width - 1) / 2), y: bottom }
+    expect(groundTiles(10).map((item) => cellKey(item))).toEqual([cellKey(fountain)])
+    expect(diffCells(at0, at10)).toEqual([cellKey(fountain)])
+    const at30 = render(scene, { projects: PROJECTS, totalCompleted: 30 })
+    // 主路行最东格叠着农场路牌（画在石板之上）：该格改核对路牌，其余地面类项目瓦片逐像素核对
+    const checkGround = (buffer: PixelBuffer, items: readonly { x: number; y: number; tile: string }[]): void => {
+      // 同格叠画（如拱门盖石板）时只核对最上面那一片；被盖住的下层另由 underMismatches 在透明处核对
+      const lastAt = new Map<string, number>()
+      items.forEach((item, index) => lastAt.set(`${item.x},${item.y}`, index))
+      items.forEach((item, index) => {
+        if (lastAt.get(`${item.x},${item.y}`) !== index) return
+        if (farmSign !== null && farmSign.x === item.x && farmSign.y === item.y) tileAt(buffer, 'town-farm-sign', item.x, item.y)
+        else tileAt(buffer, item.tile, item.x, item.y)
+      })
+    }
+    checkGround(at30, groundTiles(30))
+    const slabs = groundTiles(30).filter((item) => item.placement === 'main-road-row')
+    expect(slabs.length).toBeGreaterThan(2)
+    expect(slabs.every((item) => item.tile === 'town-slab-straight' && item.y === road.y)).toBe(true)
+    expect(slabs.some((item) => farmSign !== null && farmSign.x === item.x && farmSign.y === item.y)).toBe(true)
+    // 石板盖住了原本的道路：石板不透明像素全部相符，而该格不再是完整的 town-path
+    expect(mismatches(at30, 'town-slab-straight', slabs[0]!.x, slabs[0]!.y)).toBe(0)
+    expect(mismatches(at30, 'town-path', slabs[0]!.x, slabs[0]!.y)).toBeGreaterThan(0)
+    const at100 = render(scene, { projects: PROJECTS, totalCompleted: 100 })
+    checkGround(at100, groundTiles(100))
+    tileAt(at100, 'town-flowerbed', area.x, bottom)
+    tileAt(at100, 'town-flowerbed', area.x + area.width - 1, bottom)
+    const at250 = render(scene, { projects: PROJECTS, totalCompleted: 250 })
+    checkGround(at250, groundTiles(250))
+    tileAt(at250, 'town-arch-left', road.xFrom, road.y)
+    tileAt(at250, 'town-arch-right', road.xFrom + 1, road.y)
+    // 拱门盖在同格石板之上：拱门不透明像素相符，透明处露出的仍是石板（石板在拱门透明处的像素全部相符）
+    expect(underMismatches(at250, 'town-arch-left', 'town-slab-straight', road.xFrom, road.y)).toBe(0)
+    expect(underMismatches(at250, 'town-arch-right', 'town-slab-straight', road.xFrom + 1, road.y)).toBe(0)
+    // 30 档同格只有石板：拱门的像素在该档不相符（证明拱门是 250 档新画的）
+    expect(mismatches(at30, 'town-arch-left', road.xFrom, road.y)).toBeGreaterThan(0)
+  })
+
+  it('累计数 60：傍晚的路灯格换 town-lamp-lit，灯位数量不变、灯柱灯头保持原调色板、光晕仍在；未解锁时同格仍是 town-lamp', () => {
+    const lamps = townLampCells(layout)
+    expect(lamps.length).toBeGreaterThan(0)
+    const duskLit = renderAt(scene, 'dusk', 'spring', { projects: PROJECTS, totalCompleted: 60 })
+    // 对照取 59 档（已解锁喷泉与石板、未解锁路灯）：两幅只差路灯项目
+    const duskBase = renderAt(scene, 'dusk', 'spring', { projects: PROJECTS, totalCompleted: 59 })
+    const duskTint = hexToRgba(DAYLIGHT_COLORS.dusk)
+    for (const lamp of lamps) {
+      // 傍晚：灯柱与灯头保持原调色板，整格再叠光晕（与既有路灯同一口径：premix 原色 + lamp 色 × 中心透明度）
+      expect(lampCellMismatches(duskLit, lamp.x, lamp.y, 'spring', duskTint, 0.28, true, 'town-lamp-lit'), `lamp-lit @${cellKey(lamp)}`).toBe(0)
+      expect(lampCellMismatches(duskBase, lamp.x, lamp.y, 'spring', duskTint, 0.28, true, 'town-lamp'), `lamp @${cellKey(lamp)}`).toBe(0)
+    }
+    // 两幅只在路灯格不同（灯头 m → 7 / 4），光晕环（灯格四周）保持一致：灯格外一圈逐像素相同
+    const changed = new Set(diffCells(duskBase, duskLit))
+    for (const lamp of lamps) expect(changed.has(cellKey(lamp))).toBe(true)
+    expect(changed.size).toBe(lamps.length)
+    for (const lamp of lamps) {
+      for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1]] as const) {
+        const ringX = PAD + (lamp.x + dx) * TILE_PX + 8
+        const ringY = PAD + (lamp.y + dy) * TILE_PX + 8
+        expect(same(pixelAt(duskBase, ringX, ringY), pixelAt(duskLit, ringX, ringY)), `glow ring ${cellKey(lamp)}+${dx},${dy}`).toBe(true)
+      }
+    }
+    // 白天没有光晕：白天 60 档灯格仍逐像素为 town-lamp-lit
+    for (const lamp of lamps) tileAt(renderAt(scene, 'day', 'spring', { projects: PROJECTS, totalCompleted: 60 }), 'town-lamp-lit', lamp.x, lamp.y)
+  })
+
+  it('累计数 150：每栋建筑门列正上方的屋顶行在屋顶之上叠 town-sign-gold（透明处露出屋顶），其余建筑格不变；不传 daylight 的无灯基线也画', () => {
+    const at150 = render(scene, { projects: PROJECTS, totalCompleted: 150 })
+    const at100 = render(scene, { projects: PROJECTS, totalCompleted: 100 })
+    const changed = new Set(diffCells(at100, at150))
+    const expected = new Set<string>()
+    for (const room of layout.rooms) {
+      const y = room.y + room.height - 3
+      expected.add(cellKey({ x: room.door.x, y }))
+      tileAt(at150, 'town-sign-gold', room.door.x, y)
+      const roof = townRoofTile(buildingIndexMap(layout, scene).get(room.roomId) ?? 0)
+      // sign-gold 透明处露出屋顶：屋顶瓦片在 sign-gold 透明处的像素全部相符
+      expect(underMismatches(at150, 'town-sign-gold', townBuildingTile(room, room.door.x, y, roof, false) ?? roof, room.door.x, y)).toBe(0)
+    }
+    expect([...changed].sort()).toEqual([...expected].sort())
+  })
+
+  it('昼夜预混合：项目瓦片与告示牌和地面一起按 daylight 色预混合（傍晚 / 夜晚像素等于预混合后的瓦片）', () => {
+    const at250 = render(scene, { projects: PROJECTS, totalCompleted: 250 })
+    for (const [phase, alpha] of [['dusk', 0.28], ['night', 0.52]] as const) {
+      const tint = hexToRgba(phase === 'dusk' ? DAYLIGHT_COLORS.dusk : DAYLIGHT_COLORS.night)
+      const buffer = renderAt(scene, phase, 'spring', { projects: PROJECTS, totalCompleted: 250 })
+      const board = projectBoardCell(layout)!
+      expect(mixedMismatches(buffer, 'town-project-board', board.x, board.y, tint, alpha)).toBe(0)
+      // 落在路灯光晕环内的格在预混合之后还会被光晕染暖（与环内树格同一惯例），这里只核对环外的项目瓦片
+      const outsideRing = groundTiles(250).filter((item) => !LAMP_RING.has(cellKey(item)) && !(farmSign !== null && farmSign.x === item.x && farmSign.y === item.y))
+      expect(outsideRing.length).toBeGreaterThan(0)
+      for (const item of outsideRing) expect(mixedMismatches(buffer, item.tile, item.x, item.y, tint, alpha), `${item.tile}@${cellKey(item)}`).toBe(0)
+      // 与白天相比这些格确实不同
+      expect(diffCells(at250, buffer).length).toBeGreaterThan(0)
+    }
+  })
+
+  it('建筑内部（drawFloor）不画任何项目瓦片与告示牌：传不传 projects 各楼层画面逐字节相同', () => {
+    for (const [floorId, floorLayout] of scene.layouts) {
+      const floorView = { width: floorLayout.width * TILE_PX, height: floorLayout.height * TILE_PX, scrollX: 0, scrollY: 0, scale: 1 }
+      const base = drawFloor({ scene, floorId, atlas, view: floorView, background: BACKGROUND })
+      // drawFloor 的输入类型没有 projects；这里证明它忽略该字段——用类型断言传入再多也不影响画面
+      const withProjects = drawFloor({ scene, floorId, atlas, view: floorView, background: BACKGROUND, projects: PROJECTS, totalCompleted: 250 } as unknown as Parameters<typeof drawFloor>[0])
+      expect(bytesEqual(base, withProjects), floorId).toBe(true)
+    }
   })
 })

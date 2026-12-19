@@ -90,8 +90,17 @@ import { fnv1a32 } from '../../main/scene/appearance'
 import { CROP_SPECIES, type CropSpecies } from './farm-crops'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
-import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl } from './PixelShell'
+import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl, staticSignature } from './PixelShell'
 import { LEDGER_STORAGE_PREFIX, localDayKey, TOWN_LEDGER_VERSION } from './town-ledger'
+import { CELEBRATED_STORAGE_PREFIX, parseTownProjects, type TownProject } from './town-development'
+/** 真实项目表（pixel-town-development）：渲染层测试不带 node 类型，经非字面量的动态 import 读文件。 */
+const TOWN_PROJECTS_TABLE: unknown = await (async () => {
+  // happy-dom 下 import.meta.url 不是 file://，按 vitest 的工作目录（仓库根）定位
+  const fs = (await import('node:fs' as string)) as { readFileSync(path: string): Uint8Array }
+  const path = (await import('node:path' as string)) as { join(...parts: string[]): string }
+  const cwd = (globalThis as unknown as { process: { cwd(): string } }).process.cwd()
+  return JSON.parse(new TextDecoder().decode(fs.readFileSync(path.join(cwd, 'assets/pixel/town-projects.json')))) as unknown
+})()
 
 const team = {
   revision: 7,
@@ -1757,7 +1766,8 @@ describe('Shell > 场景可点热区', () => {
     await floorView(host)
     // 空间顺序：建筑在上一行，公告栏在广场顶行，排在建筑之后
     // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，按空间顺序排在公告栏之后】
-    expect(keys(host)).toEqual(['room:room-1', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
+    // 【适配理由：pixel-town-development 起广场顶行最左一格多一个社区告示牌热区，按空间顺序（x 最小）排在公告栏之前】
+    expect(keys(host)).toEqual(['room:room-1', 'project-board:project-board', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
     const hit = hitOf(host, 'bulletin-board')
     expect(hit.tagName).toBe('BUTTON')
     expect(hit.className).toBe('pixel-hit-target')
@@ -1959,7 +1969,8 @@ describe('Shell > 场景可点热区', () => {
     expect(crumbRoom(host)).toContain('Bob')
     expect(host.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]')).not.toBeNull() // 画面仍是小镇全景
     // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，按空间顺序排在公告栏之后】
-    expect(keys(host)).toEqual(['room:room-1', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
+    // 【适配理由：pixel-town-development 起广场顶行最左一格多一个社区告示牌热区，按空间顺序排在公告栏之前】
+    expect(keys(host)).toEqual(['room:room-1', 'project-board:project-board', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
     hitOf(host, 'bulletin-board').click()
     await flush()
     expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
@@ -5433,5 +5444,359 @@ describe('Shell > 本机成长账本（pixel-town-ledger）', () => {
     expect(ledgerReads()).toBeGreaterThan(readsAfterSettle)
     expect(call).toHaveBeenCalledTimes(1)
     getSpy.mockRestore()
+  })
+})
+
+describe('Shell > 小镇发展（pixel-town-development）', () => {
+  const PROJECTS: readonly TownProject[] = parseTownProjects(TOWN_PROJECTS_TABLE)
+  const HOST_A = 'c'.repeat(64)
+  const HOST_B = 'd'.repeat(64)
+  const LEDGER_KEY_A = `${LEDGER_STORAGE_PREFIX}${HOST_A}`
+  const CELEBRATED_KEY_A = `${CELEBRATED_STORAGE_PREFIX}${HOST_A}`
+  const CELEBRATED_KEY_B = `${CELEBRATED_STORAGE_PREFIX}${HOST_B}`
+  const DONE_AT = Date.UTC(2026, 10, 24, 2)
+  /** room-1 带 count 个 done 任务（账本累计数 = count）；readOnly 为只读宿主。 */
+  const doneTeam = (count: number, readOnly = false): Record<string, unknown> => ({
+    ...team,
+    ...(readOnly ? { readOnly: true } : {}),
+    rooms: [
+      {
+        ...team.rooms[0],
+        tasks: Object.fromEntries(
+          Array.from({ length: count }, (_, index) => {
+            const id = `t-${String(index).padStart(3, '0')}`
+            return [id, { id, status: 'done', updatedAt: DONE_AT, botId: 'bot-alice' }]
+          })
+        )
+      },
+      team.rooms[1]
+    ]
+  })
+  const snapshotOf = (hostId: string): unknown => ({ status: 'online', capabilityMode: 'legacy', versionHint: null, counts: { bots: 2, rooms: 2, sections: 2, agents: 0 }, revision: 1, lastEventAt: null, hostId })
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const hitButtons = (host: HTMLElement): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="scene-hit-target"]')]
+  const hitOf = (host: HTMLElement, kind: string): HTMLButtonElement => {
+    const found = hitButtons(host).find((b) => b.dataset.hitKind === kind)
+    if (found === undefined) throw new Error(`missing hit ${kind}`)
+    return found
+  }
+  const keys = (host: HTMLElement): string[] => hitButtons(host).map((b) => `${b.dataset.hitKind}:${b.dataset.targetId}`)
+  const q = (host: HTMLElement, testid: string): HTMLElement | null => host.querySelector(`[data-testid="${testid}"]`)
+  const text = (host: HTMLElement, testid: string): string | null => q(host, testid)?.textContent ?? null
+  async function townView(host: HTMLElement): Promise<void> {
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+  }
+  /** 等账本累计数落定：社区告示浮层的总数文案出现给定数字。 */
+  async function boardTotal(host: HTMLElement, expected: number): Promise<void> {
+    hitOf(host, 'project-board').click()
+    await flush()
+    await expect.poll(() => text(host, 'projects-total')).toContain(String(expected))
+  }
+  const celebrated = (key: string): string[] | null => {
+    const raw = localStorage.getItem(key)
+    return raw === null ? null : (JSON.parse(raw) as { projects: string[] }).projects
+  }
+  /** 捕获烟花的 1200ms 清除定时器（其它定时器照常），测试里手动触发到期。 */
+  function captureFireworkTimers(): { fire(): void; pending(): number } {
+    const original = window.setTimeout.bind(window)
+    const timers: Array<() => void> = []
+    vi.spyOn(window, 'setTimeout').mockImplementation(((fn: () => void, ms?: number) => {
+      if (ms === 1200) {
+        timers.push(fn)
+        return 9999
+      }
+      return original(fn, ms)
+    }) as never)
+    return { fire: () => timers.splice(0).forEach((fn) => fn()), pending: () => timers.length }
+  }
+  const motionQuery = (reduced: boolean): { mockRestore(): void } =>
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: reduced, addEventListener: () => {}, removeEventListener: () => {} } as never)
+  const fireworkIds = (host: HTMLElement): string[] => [...host.querySelectorAll<HTMLElement>('[data-testid="town-fireworks"]')].map((el) => el.dataset.projectIds ?? '')
+
+  /** 一栋标准单人房加广场 (0,9) 5×6 的小镇替身（与「场景可点热区」同一布局）：社区告示牌落在广场顶行最左格 (0,9)。 */
+  const ROOM = { roomId: 'room-1', x: 1, y: 0, width: 7, height: 8, interior: { x: 2, y: 1, width: 5, height: 6 }, door: { x: 4, y: 7 }, seats: [{ botId: 'bot-alice', x: 3, y: 2 }] }
+  const plazaLayout = (): Record<string, unknown> => {
+    const cells = new Uint8Array(16 * 16)
+    for (let y = 9; y < 15; y++) for (let x = 0; x < 5; x++) cells[y * 16 + x] = CELL_OPEN_FLOOR
+    return { floorId: 'sec-a', width: 16, height: 16, openArea: { x: 0, y: 9, width: 5, height: 6 }, rooms: [ROOM], cells }
+  }
+  const usePlazaScene = (): void => {
+    sceneStub.impl = (_previous, tick) => ({ ...scene, tick, layouts: new Map([['sec-a', plazaLayout()]]) }) as unknown as Scene
+  }
+  afterEach(() => {
+    for (const key of [LEDGER_KEY_A, CELEBRATED_KEY_A, CELEBRATED_KEY_B]) localStorage.removeItem(key)
+    delete (window as { dshPixel?: unknown }).dshPixel
+    vi.restoreAllMocks() // 还原本组的 setTimeout / matchMedia / Storage spy，不带给后面的用例
+  })
+
+  it('社区告示牌热区：小镇全景有 kind / id project-board 的原生按钮，可读名称经 I18n，按空间顺序排在公告栏之前；点击打开 role=dialog 的 projects-panel，Escape 关闭并把焦点还给热区；建筑内部不生成', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(host)
+    const hit = hitOf(host, 'project-board')
+    expect(hit.tagName).toBe('BUTTON')
+    expect(hit.className).toBe('pixel-hit-target')
+    expect(hit.getAttribute('aria-label')).toBe('社区告示')
+    expect(keys(host).indexOf('project-board:project-board')).toBe(keys(host).indexOf('bulletin-board:bulletin-board') - 1)
+    // 挂载即累计 10：首次解锁 fountain 的烟花覆盖层在场（aria-hidden，不影响焦点与面板）
+    expect(q(host, 'town-fireworks')?.getAttribute('aria-hidden')).toBe('true')
+    hit.focus()
+    hit.click()
+    await flush()
+    const panel = q(host, 'projects-panel')
+    expect(panel?.getAttribute('role')).toBe('dialog')
+    expect(panel?.getAttribute('aria-label')).toBe('社区告示')
+    expect(host.querySelector('main')?.getAttribute('data-level')).toBe('overview')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flush()
+    expect(q(host, 'projects-panel')).toBeNull()
+    expect(document.activeElement).toBe(hit)
+    // 建筑内部：进房间后不再有 project-board 热区
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('main')?.getAttribute('data-level')).toBe('room')
+    expect(hitButtons(host).some((b) => b.dataset.hitKind === 'project-board')).toBe(false)
+  })
+
+  it('浮层内容：累计数 10 显示总数、已完成项目（名称与门槛）、下一个项目 slabs 的 progressbar（aria 值与可见文字）；250 显示全完成；项目表为空只显示空态', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(host)
+    await boardTotal(host, 10)
+    expect(text(host, 'projects-total')).toBe('全镇累计完成任务 10 个')
+    expect([...host.querySelectorAll<HTMLElement>('[data-testid="projects-completed-item"]')].map((el) => [el.dataset.projectId, el.textContent])).toEqual([['fountain', '广场喷泉 · 门槛 10']])
+    expect(q(host, 'projects-empty')).toBeNull()
+    expect(q(host, 'projects-next')?.dataset.projectId).toBe('slabs')
+    const bar = q(host, 'projects-progress')
+    expect(bar?.getAttribute('role')).toBe('progressbar')
+    expect(bar?.getAttribute('aria-label')).toBe('主路石板 的进度')
+    expect(bar?.getAttribute('aria-valuemin')).toBe('0')
+    expect(bar?.getAttribute('aria-valuemax')).toBe('30')
+    expect(bar?.getAttribute('aria-valuenow')).toBe('10')
+    expect(text(host, 'projects-progress-text')).toBe('10 / 30')
+    expect((bar?.firstElementChild as HTMLElement).style.width).toBe('33%')
+    expect(q(host, 'projects-all-done')).toBeNull()
+    // 推送到 250：全部完成
+    const rerender = document.createElement('div')
+    document.body.appendChild(rerender)
+    hosts.push(rerender)
+    render(<Shell lang="zh" platform="linux" team={doneTeam(250) as never} online={true} atlas={atlas} spec={spec} snapshot={snapshotOf(HOST_A) as never} projects={PROJECTS} />, rerender)
+    await townView(rerender)
+    hitOf(rerender, 'project-board').click()
+    await flush()
+    await expect.poll(() => text(rerender, 'projects-total')).toContain('250')
+    await expect.poll(() => q(rerender, 'projects-all-done')).not.toBeNull()
+    expect(q(rerender, 'projects-next')).toBeNull()
+    expect(rerender.querySelectorAll('[data-testid="projects-completed-item"]')).toHaveLength(6)
+    // 空项目表：只有空态，没有全完成
+    const empty = mount({ team: doneTeam(0), snapshot: snapshotOf(HOST_A), projects: [] })
+    await townView(empty)
+    hitOf(empty, 'project-board').click()
+    await flush()
+    expect(q(empty, 'projects-empty')).not.toBeNull()
+    expect(q(empty, 'projects-all-done')).toBeNull()
+    expect(q(empty, 'projects-next')).toBeNull()
+  })
+
+  it('烟花首次解锁：跨过 10 时渲染 town-fireworks（aria-hidden、data-project-ids=fountain、无焦点元素、在 floor-overlays 之前），约 1.2 秒后移除；团队推送未跨门槛不重复，再跨门槛播新的', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const timers = captureFireworkTimers()
+    const host = mount({ team: doneTeam(9), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(host)
+    await boardTotal(host, 9)
+    expect(q(host, 'town-fireworks')).toBeNull()
+    expect(celebrated(CELEBRATED_KEY_A)).toBeNull()
+    // 团队推送：9 → 10 跨门槛
+    render(<Shell lang="zh" platform="linux" team={doneTeam(10) as never} online={true} atlas={atlas} spec={spec} snapshot={snapshotOf(HOST_A) as never} projects={PROJECTS} />, host)
+    await expect.poll(() => fireworkIds(host)).toEqual(['fountain'])
+    const fw = q(host, 'town-fireworks')
+    expect(fw?.getAttribute('aria-hidden')).toBe('true')
+    expect(fw?.className).toBe('pixel-fireworks')
+    expect(fw?.querySelectorAll('i').length).toBe(12)
+    expect(fw?.querySelector('button, a, input, [tabindex]')).toBeNull()
+    expect(fw).not.toBeNull()
+    expect((fw as Node).compareDocumentPosition(q(host, 'floor-overlays') as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+    expect(timers.pending()).toBe(1)
+    // 同一累计数的团队推送（新对象）不重复播、不重复写
+    render(<Shell lang="zh" platform="linux" team={doneTeam(10) as never} online={true} atlas={atlas} spec={spec} snapshot={snapshotOf(HOST_A) as never} projects={PROJECTS} />, host)
+    await flush()
+    expect(timers.pending()).toBe(1)
+    timers.fire()
+    await flush()
+    expect(q(host, 'town-fireworks')).toBeNull()
+    expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+    // 再跨门槛：播 slabs
+    render(<Shell lang="zh" platform="linux" team={doneTeam(30) as never} online={true} atlas={atlas} spec={spec} snapshot={snapshotOf(HOST_A) as never} projects={PROJECTS} />, host)
+    await expect.poll(() => fireworkIds(host)).toEqual(['slabs'])
+    expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain', 'slabs'])
+    timers.fire()
+    await flush()
+  })
+
+  it('重启不重播、清除已庆祝键后同一累计数只重播一次且解锁状态与账本缓存不变、再次重启不播', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const timers = captureFireworkTimers()
+    const first = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(first)
+    await expect.poll(() => fireworkIds(first)).toEqual(['fountain'])
+    timers.fire()
+    await flush()
+    const ledgerBefore = localStorage.getItem(LEDGER_KEY_A)
+    // 重启（卸载后同 localStorage 重挂载）：不播
+    render(null, first)
+    const second = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(second)
+    await wait(80)
+    expect(q(second, 'town-fireworks')).toBeNull()
+    expect(timers.pending()).toBe(0)
+    expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+    // 清除已庆祝键：同一累计数重播一次（fountain），账本缓存不变、面板仍显示 fountain 已完成
+    render(null, second)
+    localStorage.removeItem(CELEBRATED_KEY_A)
+    const third = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(third)
+    await expect.poll(() => fireworkIds(third)).toEqual(['fountain'])
+    expect(localStorage.getItem(LEDGER_KEY_A)).toBe(ledgerBefore)
+    timers.fire()
+    await flush()
+    render(null, third)
+    const fourth = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(fourth)
+    await wait(80)
+    expect(q(fourth, 'town-fireworks')).toBeNull()
+    expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+  })
+
+  it('减少动态效果或 quiet：不渲染 town-fireworks 但仍写已庆祝集合（之后不补播）；面板照常解锁', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const reducedMotion = motionQuery(true)
+    const reduced = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(reduced)
+    await boardTotal(reduced, 10)
+    await wait(60)
+    expect(q(reduced, 'town-fireworks')).toBeNull()
+    expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+    expect(text(reduced, 'projects-total')).toBe('全镇累计完成任务 10 个')
+    expect(q(reduced, 'projects-completed-item')?.dataset.projectId).toBe('fountain')
+    reducedMotion.mockRestore()
+    // quiet（团队偏好 motion: quiet）：同样只标记不播
+    const quietTeam = { ...doneTeam(10), prefs: { motion: 'quiet' } }
+    const quiet = mount({ team: quietTeam, snapshot: snapshotOf(HOST_B), projects: PROJECTS })
+    await townView(quiet)
+    await boardTotal(quiet, 10)
+    await wait(60)
+    expect(q(quiet, 'town-fireworks')).toBeNull()
+    expect(celebrated(CELEBRATED_KEY_B)).toEqual(['fountain'])
+  })
+
+  it('两个 hostId 互不影响：A 已庆祝后切到 B 仍首次播，B 的键独立；切回 A 不播', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const timers = captureFireworkTimers()
+    const a = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(a)
+    await expect.poll(() => fireworkIds(a)).toEqual(['fountain'])
+    timers.fire()
+    await flush()
+    render(null, a)
+    const b = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_B), projects: PROJECTS })
+    await townView(b)
+    await expect.poll(() => fireworkIds(b)).toEqual(['fountain'])
+    expect(celebrated(CELEBRATED_KEY_B)).toEqual(['fountain'])
+    expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+    timers.fire()
+    await flush()
+    render(null, b)
+    const back = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(back)
+    await wait(80)
+    expect(q(back, 'town-fireworks')).toBeNull()
+  })
+
+  it('存储抛错静默：localStorage 不可用时页面照常、面板可用，烟花只播一次（内存集合防重复）', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const timers = captureFireworkTimers()
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+    try {
+      const host = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+      await townView(host)
+      await expect.poll(() => fireworkIds(host)).toEqual(['fountain'])
+      timers.fire()
+      await flush()
+      // 同一累计数再渲染：不再播
+      render(<Shell lang="zh" platform="linux" team={doneTeam(10) as never} online={true} atlas={atlas} spec={spec} snapshot={snapshotOf(HOST_A) as never} projects={PROJECTS} />, host)
+      await flush()
+      expect(q(host, 'town-fireworks')).toBeNull()
+      expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+      hitOf(host, 'project-board').click()
+      await flush()
+      expect(q(host, 'projects-panel')).not.toBeNull()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('只读宿主：面板照常打开且显示解锁，全程没有任何写端点调用；English 模式面板与热区可读名称为英文、可见文本无 CJK', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const call = vi.fn(async () => ({ ok: true, value: null }))
+    ;(window as unknown as { dshPixel?: unknown }).dshPixel = { call }
+    const readOnly = mount({ team: doneTeam(30, true), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(readOnly)
+    await boardTotal(readOnly, 30)
+    expect(readOnly.querySelectorAll('[data-testid="projects-completed-item"]')).toHaveLength(2)
+    expect(call.mock.calls.map((c) => (c as unknown as [string])[0]).filter((e) => e !== 'usage')).toEqual([])
+    // English
+    const en = mount({ lang: 'en', team: doneTeam(10), snapshot: snapshotOf(HOST_B), projects: PROJECTS })
+    await townView(en)
+    expect(hitOf(en, 'project-board').getAttribute('aria-label')).toBe('Community board')
+    hitOf(en, 'project-board').click()
+    await flush()
+    await expect.poll(() => text(en, 'projects-total')).toContain('10')
+    const cjk = /[\u3400-\u9fff\uf900-\ufaff]/
+    const panel = q(en, 'projects-panel')
+    expect(panel?.getAttribute('aria-label')).toBe('Community board')
+    expect(text(en, 'projects-total')).toBe('10 tasks completed in town')
+    expect(en.querySelector<HTMLElement>('[data-testid="projects-completed-item"]')?.textContent).toBe('Plaza fountain · Threshold 10')
+    expect(q(en, 'projects-progress')?.getAttribute('aria-label')).toBe('Progress of Paved main road')
+    for (const el of [panel, hitOf(en, 'project-board'), ...en.querySelectorAll('[data-testid="projects-close"]')]) {
+      expect(el?.textContent ?? '', 'CJK').not.toMatch(cjk)
+      expect(el?.getAttribute('aria-label') ?? '', 'CJK aria').not.toMatch(cjk)
+    }
+  })
+
+  it('已解锁项目集合进静态态画面签名（unlockedKey 变化即签名变化，公告栏与项目各自独立成段）；静态态下累计数跨门槛后的那一帧把 projects / totalCompleted 传给 drawTown', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const sceneNow = { ...scene, tick: 3 }
+    const base = staticSignature(sceneNow as unknown as Scene, true, '')
+    expect(staticSignature(sceneNow as unknown as Scene, true, '')).toBe(base) // 确定性
+    expect(staticSignature(sceneNow as unknown as Scene, true, 'fountain')).not.toBe(base)
+    expect(staticSignature(sceneNow as unknown as Scene, true, 'fountain')).toContain('projects:fountain')
+    expect(staticSignature(sceneNow as unknown as Scene, false, '')).not.toBe(base) // 公告栏仍进签名
+    expect(staticSignature(sceneNow as unknown as Scene, true, 'fountain|slabs')).not.toBe(staticSignature(sceneNow as unknown as Scene, true, 'fountain'))
+    const host = mount({ team: { ...doneTeam(9), prefs: { motion: 'quiet' } }, snapshot: snapshotOf(HOST_A), projects: PROJECTS })
+    await townView(host)
+    await wait(200)
+    vi.mocked(drawCalls).mockClear()
+    // 9 → 10 跨门槛：静态态请求重绘，画出喷泉；那一帧收到完整项目表与账本累计数
+    render(<Shell lang="zh" platform="linux" team={{ ...doneTeam(10), prefs: { motion: 'quiet' } } as never} online={true} atlas={atlas} spec={spec} snapshot={snapshotOf(HOST_A) as never} projects={PROJECTS} />, host)
+    await expect.poll(() => drawCalls.mock.calls.length).toBeGreaterThanOrEqual(1)
+    await wait(150)
+    const frames = drawCalls.mock.calls.map((call) => (call as unknown as [{ projects?: readonly TownProject[]; totalCompleted?: number }])[0])
+    expect(frames[frames.length - 1]?.projects).toBe(PROJECTS)
+    expect(frames[frames.length - 1]?.totalCompleted).toBe(10)
+    expect(frames.every((frame) => frame.projects === PROJECTS)).toBe(true)
   })
 })

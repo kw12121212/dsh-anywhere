@@ -91,7 +91,9 @@ import {
   type PendingItem
 } from './shell'
 import { blockFraming, buildTownBlocks, plazaFraming, townFraming, workingRoomIds } from './town'
-import { computeTownLedger, isValidHostId, readTownLedgerCache, roomTaskList, writeTownLedgerCache, type RoomTaskEntry } from './town-ledger'
+import { computeTownLedger, isValidHostId, readTownLedgerCache, roomTaskList, writeTownLedgerCache, type RoomTaskEntry, type TownLedger } from './town-ledger'
+import { newlyUnlockedProjects, projectBoardInteractables, readTownCelebrated, unlockedProjects, writeTownCelebrated, type TownProject } from './town-development'
+import { TownProjectsPanel } from './TownProjectsPanel'
 import type { Lang } from './status'
 
 export interface ShellProps {
@@ -105,7 +107,17 @@ export interface ShellProps {
   spec: SceneSpec
   /** 昼夜与四季的时钟（毫秒时间戳），缺省 Date.now；测试注入固定时间，场景逻辑与 golden 都不读它。 */
   now?: () => number
+  /** 小镇发展项目表（pixel-town-development）：缺省空表（既有组件测试直接挂 Shell 不传）。 */
+  projects?: readonly TownProject[]
 }
+
+const EMPTY_PROJECTS: readonly TownProject[] = []
+/** 烟花的像素方块（pixel-town-development）：固定 12 块，按角度均匀散开——确定性，不用随机；偏移经 CSS 变量交给动画。 */
+const FIREWORK_SPARKS: readonly { readonly left: number; readonly top: number; readonly dx: number; readonly dy: number }[] = Array.from({ length: 12 }, (_, index) => {
+  const angle = (index / 12) * Math.PI * 2
+  const radius = 28 + (index % 3) * 10
+  return { left: 50 + Math.cos(angle) * 6, top: 44 + Math.sin(angle) * 4, dx: Math.round(Math.cos(angle) * radius), dy: Math.round(Math.sin(angle) * radius - 18) }
+})
 
 export interface ShellControl {
   openSearch(): void
@@ -275,7 +287,8 @@ const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '
  * 朝向进签名（electron-office-actor-interaction）：同建筑有人发言、出现新委派时，静止的小人只转身，格子与状态都不变。
  * 公告栏进签名（pixel-town-bulletin-board）：有待处理项贴纸张、否则空白板，场景其他字段不变时也要换画面。
  */
-function staticSignature(scene: Scene, bulletinBoardPending: boolean): string {
+/** 静态态画面签名：只读场景里会改画面的输入（小人、生物、公告栏、已解锁项目）；导出仅供单测核对门控口径。 */
+export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unlockedKey: string): string {
   const at = (floorId: string, status: string, facing: string, moving: boolean, cell: { x: number; y: number } | null, targetCell: { x: number; y: number } | null): string => {
     const c = moving ? (targetCell ?? cell) : cell
     return `${floorId}:${status}:${facing}:${c === null ? '-' : `${c.x},${c.y}`}`
@@ -286,7 +299,9 @@ function staticSignature(scene: Scene, bulletinBoardPending: boolean): string {
     // 环境生物（pixel-office-ambient-actors）：静态态下只有生物换格时也要重绘；cell 为 null 的不画，不进签名
     ...(scene.ambient ?? []).flatMap((creature) => (creature.cell === null ? [] : [`${creature.id}:${creature.cell.x},${creature.cell.y}`])),
     // 公告栏（pixel-town-bulletin-board）：待处理有无变化只换公告栏瓦片，不换格也不换小人状态
-    `bulletin:${bulletinBoardPending ? 'papers' : 'blank'}`
+    `bulletin:${bulletinBoardPending ? 'papers' : 'blank'}`,
+    // 小镇发展（pixel-town-development）：已解锁项目集合变化只换项目瓦片，不换格也不换小人状态（烟花动画是 DOM 覆盖层，不进签名）
+    `projects:${unlockedKey}`
   ].join('|')
 }
 
@@ -327,7 +342,7 @@ export function createDaylightTracker(
   }
 }
 
-type Panel = 'none' | 'search' | 'needsyou' | 'bulletin' | 'calendar' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
+type Panel = 'none' | 'search' | 'needsyou' | 'bulletin' | 'calendar' | 'projects' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
 
 // ── 农场视图（pixel-town-farm-map）：模块级纯函数 ──────────────────────────────
 type UnknownRecord = Record<string, unknown>
@@ -461,7 +476,7 @@ function interactiveControlOf(target: EventTarget | null): HTMLElement | null {
 /** 两次脚步的最小间隔（毫秒，单调时钟）：同屏多人走动不至于连成一片。 */
 const STEP_MIN_INTERVAL_MS = 120
 
-export function Shell({ lang: propLang, platform, team, online, snapshot, atlas, spec, now: nowProp }: ShellProps): preact.JSX.Element {
+export function Shell({ lang: propLang, platform, team, online, snapshot, atlas, spec, now: nowProp, projects: projectsProp }: ShellProps): preact.JSX.Element {
   const [langOverride, setLangOverride] = useState<Lang | null>(null)
   const lang: Lang = langOverride ?? propLang
   const s = SHELL_STRINGS[lang]
@@ -587,6 +602,9 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const ledgerTasksSignature = ledgerTasksSignatureOf(ledgerTasks)
   const ledgerTasksRef = useRef(ledgerTasks)
   ledgerTasksRef.current = ledgerTasks
+  // 小镇发展（pixel-town-development）：账本结果按 hostId 归属保存快照——只有快照的主机与当前主机一致时才取 totalCompleted，
+  // 切换主机或离线时为 0，不串账；不改账本的计算时机、usage 读取次数、缓存写入与静默降级。
+  const [ledgerState, setLedgerState] = useState<{ hostId: string; ledger: TownLedger } | null>(null)
   const [ledgerUsage, setLedgerUsage] = useState<{ hostId: string; usage: unknown } | null>(null)
   useEffect(() => {
     if (ledgerHostId === null) return
@@ -615,10 +633,20 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const usage = ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId ? ledgerUsage.usage : null
       const { cache: next } = computeTownLedger({ tasks: ledgerTasksRef.current, usage, cache, timeZone: buildUsagePayload().timeZone })
       writeTownLedgerCache(storage, ledgerHostId, next)
+      setLedgerState({ hostId: ledgerHostId, ledger: next.ledger })
     } catch {
       // 账本只是旁路统计：存储不可用或数据畸形都不打扰页面
     }
   }, [ledgerHostId, ledgerTasksSignature, ledgerUsage])
+  // 解锁只由账本累计数推导（threshold ≤ totalCompleted），不另存解锁状态；项目表缺省为空。
+  const projects = projectsProp ?? EMPTY_PROJECTS
+  const ledgerTotal = ledgerState !== null && ledgerState.hostId === ledgerHostId ? ledgerState.ledger.totalCompleted : 0
+  const unlocked = unlockedProjects(projects, ledgerTotal)
+  const unlockedKey = unlocked.map((project) => project.id).join('|')
+  const projectsRef = useRef(projects)
+  projectsRef.current = projects
+  const ledgerTotalRef = useRef(ledgerTotal)
+  ledgerTotalRef.current = ledgerTotal
 
   useEffect(() => {
     let alive = true
@@ -1433,14 +1461,59 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const scheduler = schedulerRef.current
     if (scheduler === null) return
     if (staticRef.current) {
-      const signature = staticSignature(scene, bulletinBoardPending)
+      const signature = staticSignature(scene, bulletinBoardPending, unlockedKey)
       if (signature === staticSigRef.current) return
       staticSigRef.current = signature
     } else {
       staticSigRef.current = ''
     }
     scheduler.request()
-  }, [scene, bulletinBoardPending])
+    // 累计数跨门槛时已解锁集合变化：静态态也要请求一帧重绘画出项目瓦片（unlockedKey 进签名）
+  }, [scene, bulletinBoardPending, unlockedKey])
+  // 小镇发展烟花与已庆祝集合（pixel-town-development）：已庆祝项目 id 按主机存 localStorage；首次解锁时先标记再播——
+  // 只有正常动效且当前为小镇全景（不在农场）才渲染约 1.2 秒的 town-fireworks 覆盖层；减少动态效果 / quiet 或不在小镇全景只标记不播、不补播。
+  // 依赖只含主机与已解锁集合：团队推送、重渲染、存储写入都不重跑；主机变化时从存储载入该主机的集合并丢弃旧主机的。
+  const [fireworks, setFireworks] = useState<{ seq: number; ids: readonly string[] } | null>(null)
+  const celebratedRef = useRef<{ hostId: string; ids: Set<string> } | null>(null)
+  const fireworksSeqRef = useRef(0)
+  const fireworksTimerRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (ledgerHostId === null) {
+      celebratedRef.current = null
+      return
+    }
+    if (celebratedRef.current === null || celebratedRef.current.hostId !== ledgerHostId) {
+      let stored: string[] = []
+      try {
+        stored = readTownCelebrated(window.localStorage, ledgerHostId)
+      } catch {
+        stored = []
+      }
+      celebratedRef.current = { hostId: ledgerHostId, ids: new Set(stored) }
+    }
+    const celebrated = celebratedRef.current
+    const fresh = newlyUnlockedProjects(projectsRef.current, ledgerTotalRef.current, [...celebrated.ids])
+    if (fresh.length === 0) return
+    const ids = fresh.map((project) => project.id)
+    celebrated.ids = new Set([...celebrated.ids, ...ids])
+    try {
+      writeTownCelebrated(window.localStorage, ledgerHostId, [...celebrated.ids])
+    } catch {
+      // 存储失败仍留在内存集合里，避免同一解锁重复播
+    }
+    if (!townVisibleRef.current || farmViewRef.current || reducedRef.current || quietRef.current) return
+    fireworksSeqRef.current += 1
+    setFireworks({ seq: fireworksSeqRef.current, ids })
+    if (fireworksTimerRef.current !== null) clearTimeout(fireworksTimerRef.current)
+    fireworksTimerRef.current = window.setTimeout(() => setFireworks(null), 1200)
+  }, [ledgerHostId, unlockedKey])
+  useEffect(
+    () => () => {
+      if (fireworksTimerRef.current !== null) clearTimeout(fireworksTimerRef.current)
+    },
+    []
+  )
+
   // 动画相位变化 → 请求一帧
   useEffect(() => {
     schedulerRef.current?.request()
@@ -1785,7 +1858,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const adjacent =
         avatarDraw === null
           ? null
-          : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }, room === undefined ? [...bulletinBoardInteractables(layout), ...calendarBoardInteractables(layout)] : []))
+          : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }, room === undefined ? [...bulletinBoardInteractables(layout), ...calendarBoardInteractables(layout), ...projectBoardInteractables(layout)] : []))
       syncAvatarPrompt(adjacent, avatarDraw?.cell ?? null)
       const paintArgs = {
         scene: current,
@@ -1803,7 +1876,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       }
       const buffer =
         room === undefined
-          ? drawTown({ ...paintArgs, daylight: daylightRef.current, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current })
+          ? drawTown({ ...paintArgs, daylight: daylightRef.current, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current, projects: projectsRef.current, totalCompleted: ledgerTotalRef.current })
           : drawFloor({ ...paintArgs, floorId: state.floorId ?? current.model.roomById.get(room.roomId)?.floorId ?? layout.floorId, inworld: toInworldDrawLayer(inworldPanels) })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
       // 建筑招牌跟随镜头（只改位置）
@@ -1956,6 +2029,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (action.type === 'open-bulletin') {
       // 公告栏（pixel-town-bulletin-board）：打开浮层，不改导航
       setPanel('bulletin')
+      return
+    }
+    if (action.type === 'open-projects') {
+      setPanel('projects')
       return
     }
     if (action.type === 'open-calendar') {
@@ -2298,6 +2375,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (hit.kind === 'goal-bar') return s.hitGoalBar
     if (hit.kind === 'bulletin-board') return s.bulletinBoardLabel(needsYou.total)
     if (hit.kind === 'calendar-board') return s.calendarBoardLabel
+    if (hit.kind === 'project-board') return s.projectBoardLabel
     if (hit.kind === 'farm-sign') return s.farmSignLabel
     if (hit.kind === 'farm-crop') {
       const anchor = farmAnchorMap.get(hit.id)
@@ -2776,6 +2854,15 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
             )}
             {/* 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：DOM 叠层，每帧由重绘回调按镜头帧写 left / top / maxWidth；
                 平移与跳动由 CSS 按 data-side 完成（不写内联 transform）。不接收指针事件，不进 Tab 顺序；气泡文本是数据，只进 DOM 文本与可读名称 */}
+            {/* 小镇发展烟花（pixel-town-development）：首次解锁项目时的小镇全景像素方块覆盖层，排在气泡叠层之前；aria-hidden、不接收指针事件、
+                无焦点元素，约 1.2 秒后由组件移除；减少动态效果 / quiet 或不在小镇全景时不渲染 */}
+            {!farmView && townVisible && fireworks !== null && (
+              <div class="pixel-fireworks" data-testid="town-fireworks" data-project-ids={fireworks.ids.join(',')} aria-hidden="true">
+                {FIREWORK_SPARKS.map((spark, index) => (
+                  <i key={`${fireworks.seq}-${index}`} style={`left:${spark.left}%;top:${spark.top}%;--fw-dx:${spark.dx}px;--fw-dy:${spark.dy}px`} />
+                ))}
+              </div>
+            )}
             <div class="pixel-floor__overlays" ref={overlaysRef} data-motion={staticFrames ? 'static' : 'normal'} data-testid="floor-overlays">
               {overlayList.map((overlay) =>
                 overlay.kind === 'bubble' ? (
@@ -3385,6 +3472,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
             setPanel('settings')
           }}
         />
+      )}
+
+      {panel === 'projects' && (
+        // 社区告示浮层（pixel-town-development）：只读展示账本累计数、已完成项目与下一个项目进度；不调用端点、不写存储，只读宿主照常查看
+        <TownProjectsPanel lang={lang} projects={projects} totalCompleted={ledgerTotal} onClose={() => setPanel('none')} />
       )}
 
       {panel === 'search' && (
