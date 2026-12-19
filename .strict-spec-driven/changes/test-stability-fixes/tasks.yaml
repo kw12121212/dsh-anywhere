@@ -77,7 +77,7 @@ sections:
   Testing:
     fix-about-update-title:
       text: 更正 `e2e/pixel-about-update.spec.ts` 过时用例标题：把标题中的「19 键精确暴露面」改为与断言一致的「21 键精确暴露面」（不改断言、不改其它测试内容）。改后 grep 标题并实跑该目标用例通过。 门/验证命令指纹：572 字节、sha16 93bde1e6971d3f2f。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
