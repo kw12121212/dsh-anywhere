@@ -92,7 +92,7 @@ import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
 import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl, staticSignature } from './PixelShell'
 import { LEDGER_STORAGE_PREFIX, localDayKey, TOWN_LEDGER_VERSION } from './town-ledger'
-import { CELEBRATED_STORAGE_PREFIX, parseTownProjects, type TownProject } from './town-development'
+import { CELEBRATED_STORAGE_PREFIX, parseTownProjects, projectBoardCell, type TownProject } from './town-development'
 /** 真实项目表（pixel-town-development）：渲染层测试不带 node 类型，经非字面量的动态 import 读文件。 */
 const TOWN_PROJECTS_TABLE: unknown = await (async () => {
   // happy-dom 下 import.meta.url 不是 file://，按 vitest 的工作目录（仓库根）定位
@@ -4544,6 +4544,43 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="chat-placeholder"]')).toBeNull() // 不改导航
     expect(api.saveAvatarState).not.toHaveBeenCalled()
+  })
+
+  it('社区告示牌（pixel-town-development）化身相邻：化身走到广场顶行最左社区告示格的相邻格显示「查看社区告示」（English 下为 Community board），Enter 打开 projects-panel、化身不动；不相邻时不提示', async () => {
+    const { layout } = buildFor(team)
+    const board = projectBoardCell(layout)
+    expect(board).toEqual({ x: layout.openArea.x, y: layout.openArea.y }) // 广场顶行最左一格
+    const beside: Cell = { x: board!.x, y: board!.y + 1 } // 告示牌正下方一格（与公告栏不相邻：公告栏在 (x+1, y) 与 (x+2, y)）
+    expect(isWalkable(layout, beside.x, beside.y)).toBe(true)
+    const projects = parseTownProjects(TOWN_PROJECTS_TABLE)
+    api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
+    const host = mountReal(team, { projects })
+    await flush()
+    await wait(60)
+    const prompt = host.querySelector('[data-testid="avatar-prompt"]')
+    expect(prompt?.textContent).toBe('查看社区告示')
+    expect(prompt?.getAttribute('aria-hidden')).toBe('true')
+    key('Enter')
+    await flush()
+    await wait(40)
+    expect(host.querySelector('[data-testid="projects-panel"]')).not.toBeNull()
+    expect(host.querySelector('[data-testid="chat-placeholder"]')).toBeNull() // 不改导航
+    expect(api.saveAvatarState).not.toHaveBeenCalled() // 化身不动
+    render(null, host)
+    // English：提示文案为 Community board
+    api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
+    const en = mountReal(team, { lang: 'en', projects })
+    await flush()
+    await wait(60)
+    expect(en.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('Community board')
+    render(null, en)
+    // 不相邻（广场中心出生格）：不提示
+    api.getAvatarState.mockResolvedValue({ cell: spawn(layout), roomId: null })
+    const far = mountReal(team, { projects })
+    await flush()
+    await wait(60)
+    expect(far.querySelector('[data-testid="avatar-prompt"]')).toBeNull()
+    expect(far.querySelector('[data-testid="projects-panel"]')).toBeNull()
   })
 
   it('Bot 私聊仍画小镇全景：化身在公告栏相邻格显示「查看公告栏」，Enter 打开公告栏面板', async () => {
