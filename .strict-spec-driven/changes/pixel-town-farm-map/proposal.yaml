@@ -18,6 +18,7 @@ scope:
   in:
     - 瓦片与图集：`assets/pixel/tiles.json` 追加 40 片 `farm-*` 与 1 片 `town-farm-sign`（16×16、透明底、既有固定非保留非状态色槽），`scripts/pixel-atlas.mts` 增 `FARM_TILE_IDS` 并更新 `TOWN_TILE_IDS`/`REQUIRED_TILE_IDS`/`EXPECTED_TILE_COUNT`（56→97），重生成 atlas 三件套，更新 `scripts/pixel-atlas.test.mts`；不改 tokens/palette/DesignTokens.kt/原型 PNG。
     - 农场纯逻辑与绘制：新增 `src/renderer/pixel/farm-map.ts`（`farmSignCell`、按 `townBlockOrder`+roomId 码点序的 `orderedFarmPlots`、`buildFarmLayout`/`farmFraming` 几何）与 `src/renderer/pixel/draw-farm.ts`（瓦片绘制、昼夜/季节预混合、状态标记）及单测；新增 `PixelShell` 独立农场视图（入口路牌瓦片+热区+DOM 按钮、面包屑「小镇 › 农场」、农场内小镇画布/热区/化身输入与提示条隔离、相机平移/缩放/减少动态效果、垄头群名标签 `farm-plot-sign`、无计数等数值、DOM 作物列表、作物热区、白板任务面板复用并 `focusTaskId` 定位、只读私聊任务卡与「打开私聊」、空农场、I18n 11 个 labelKey 与新文案、CSS），并从 `scripts/pixel-reachability.mts` 的 `PENDING_WIRING` 删除 `farm-crops.ts`。
+    - 合并最新 dev（test-stability-fixes）后 t5 回归暴露的初始团队数据竞态：页面 effect 先发 `getSnapshot()` 再同步注册 `onTeam`，而主进程只在 `did-finish-load` 推一次团队快照，PixelShell 首渲染变重时推送可先于 `onTeam` 注册到达而丢失；通过 `/strict-spec-modify` 增补主进程修复——`src/main/pixel-ipc.ts` 的 `getSnapshot` 处理器支持可选回调、`src/main/index.ts` 在页面请求快照时经既有 `pushTeam`/`PIXEL_CHANNELS.team` 补推当前团队快照（不改 preload、连接状态机、IPC 白名单或端点），`src/main/pixel-ipc.test.ts` 补确定性单测，`e2e/pixel-office.spec.ts` English 目标用例连续多次通过并重跑完整回归。
   out:
     - 不新增或修改任何 DS-Bot 端点、`scene-read-fields` 或数据源；农场只读既有 `rooms[].tasks`、`rooms[].goal`、`bots[].tasks[]` 与 `buildFarmCrops` 输出；不把任务 goal/title/progress/result/备注等正文写入日志、诊断或上报；私聊任务卡不显示 summary/error/result 正文；不新增写入口（白板任务面板的备注/取消仍走既有 RoomObjectsPanel 端点，只读宿主禁用；私聊任务卡无写按钮/写调用）。
     - 不改场景逻辑、场景规格、布局、可走性、寻路/冲突/占用、环境生物/化身/公告栏/日历/既有小镇与房间绘制、场景输出与既有 golden；农场地图布局是渲染侧确定性规则，不进 scene-spec/encodeScene；不改既有瓦片、既有原型 PNG、tokens/palette 或 Android `DesignTokens.kt`（不新增色值）；不改既有 testdata/pixel-office 场景夹具。
@@ -26,6 +27,7 @@ unchanged_behavior:
   - 既有小镇全景绘制（地面、广场家具、长椅、公告栏、日历牌、环境生物、建筑外观、昼夜/四季预混合、悬停高亮、建筑招牌与 DOM 街区列表）、建筑内部绘制与信息面板、热区既有动作与 Tab 语义（只新增东侧农场路牌热区与 DOM 入口）与既有相机取景/裁剪/排序逻辑不变；既有 `pixel-town-crop-model` 模型、夹具与期望不变。
   - 既有场景规格、Scene/encodeScene、全部既有 golden 场景快照与 Android core 既有测试口径不变；既有 `room-objects.ts` 白板/便签墙/目标条面板（农场复用它）与只读禁用逻辑不变，`RoomObjectsPanel` 仅在传入可选 `focusTaskId` 时定位并聚焦对应任务行、不传时行为不变；既有 `docs/pixel-office-design.md`/处置表已有条目与 Android 模块不变。
   - 既有聊天/审批/化身/公告栏/日历/搜索/设置等入口与快捷键、焦点恢复语义不变；返回小镇后化身位置/朝向与既有点击移动行为不变；English 模式下既有文案保持不泄漏中文，群名与任务目标等数据不翻译；既有主题变量样式与像素字体不变；新增文案与样式只用主题变量并支持可见焦点。
+  - 既有 preload 暴露面、IPC 白名单、连接状态机与 DS-Bot 端点不变；`did-finish-load` 既有补推保留，新增的 `getSnapshot` 回调只补推当前团队快照（经既有 `PIXEL_CHANNELS.team`/`pushTeam`），不触发离线队列补发、不写日志/诊断。
 roadmap:
   milestone: pixel-town-farm
   planned_change: pixel-town-farm-map
