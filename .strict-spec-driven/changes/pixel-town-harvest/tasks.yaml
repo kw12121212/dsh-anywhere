@@ -102,7 +102,7 @@ sections:
         echo T5_HARVEST_E2E_OK
     adapt-mode-switcher-preload-key-count:
       text: '既有 e2e `mode-switcher` 的 preload 键数适配（t5b）：本变更按方案将 preload 封闭清单由 21 扩至 23 键（新增 `getHarvested`/`markHarvested`），`e2e/mode-switcher.spec.ts:390` 的 `expect(surface).toEqual({ hasDsh: false, pixelKeys: 21 })` 因此确定性过时（实测 received `pixelKeys: 23`；全仓仅此一处 `pixelKeys` 断言）。只把该断言 `pixelKeys: 21` 改为 `pixelKeys: 23`，并把该用例标题「19 键不变」与紧邻注释「精确 19 键」同步为「23 键」，写【适配理由】说明 preload 封闭清单 21→23；不改其它断言、不触碰任何产品代码、其它 e2e 或文档。门命令：grep 断言 23 且无 21 + build + `xvfb-run -a npx playwright test e2e/mode-switcher.spec.ts` 5 passed/0 failed。 门/验证命令指纹：581 字节、sha16 f03ca6891eeae278。'
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
