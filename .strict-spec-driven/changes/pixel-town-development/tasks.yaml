@@ -29,6 +29,21 @@ sections:
         门命令：实跑证据（基点 e032688e）：本命令改前退出 1、零输出（缺新文件/标记/前置条件）；命令 662 字节、sha16 e790c2d92804ddd7、零分号、bash -n 0。改后输出 T4_TOWN_DEVELOPMENT_DOCS_OK。
       status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-2 && mkdir -p /tmp/dnr-town-growth && grep -qF '### 5.10 小镇发展与社区告示' docs/pixel-office-design.md && grep -qF 'town-project-board' docs/pixel-office-design.md && grep -qF 'town-fountain' docs/pixel-office-design.md && grep -qF '定稿共 104 片' docs/pixel-office-design.md && grep -qE '^\| 修订 29 \| 2026-12-20 \|.*pixel-town-development' docs/pixel-office-design.md && grep -qF 'pixel-office-town-growth`（小镇发展扩展）' docs/pixel-office-must-disposition.md && grep -qF 'pixel-town-development' docs/pixel-office-must-disposition.md && echo T4_TOWN_DEVELOPMENT_DOCS_OK
+    fix-docs-disposition-and-avatar-test:
+      text: |-
+        实现评审返工（文档与测试，不改生产代码）：①docs/pixel-office-must-disposition.md：把误放在「## pixel-town-scene-spec：Android 能力缺口与已知过渡缺口」表里的 `pixel-office-town-growth`（小镇发展扩展）行移除，按 `## pixel-office 新增需求登记` 表的四列（需求 | 说明 | 承接 | 处置）重写在既有 `pixel-office-town-growth` 账本行之后，内容覆盖项目表六项门槛、六条位置规则与冲突省略、社区告示热区与浮层进度、首解锁烟花与按主机已庆祝键、只读与中英双语、不改布局/Scene/golden 与 Android 缺口；Android 能力缺口表保持原样。②docs/pixel-office-design.md §7.4 小镇发展瓦片条目：将入库顺序改为「室内 11 → 小镇 45 → 农场 40 → town-farm-sign → 7 片新瓦片」（实际 tiles.json 顺序，town-farm-sign 后追加 7 片）；§5.10 修正两处措辞：『只接受非负整数，否则按 0』→『非有限或负数按 0、小数向下取整』，『项目瓦片与社区告示牌进入 1a 地面项目层』→『项目地面瓦片进入 1a 地面项目层』（社区告示牌在农场路牌之后画，保留后句说明）。③src/renderer/pixel/PixelShell.test.tsx：新增一条「社区告示牌化身相邻」用例——控制化身走到广场顶行最左社区告示格上下左右相邻格时，`avatar-prompt` 显示「查看社区告示」（English 下为 Community board），按 Enter 打开 projects-panel；移开/不相邻时不提示；不新增生产代码断言之外的改动。只改 docs 两文件与 PixelShell.test.tsx。
+        门命令：实跑证据（基点 6bcf2e8b）：本命令改前退出 1、零输出（缺新文件/标记/前置条件）；命令 1392 字节、sha16 6d5fd281381f0fab、零分号、bash -n 0。改后输出 T_FIX_TOWN_DEVELOPMENT_DOCS_AND_AVATAR_OK。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-2 && mkdir -p /tmp/dnr-town-growth && python3 -c "
+        s=open('docs/pixel-office-must-disposition.md',encoding='utf-8').read()
+        a=s.find('## pixel-office 新增需求登记')
+        b=s.find('## windows-app')
+        k=s.find('（小镇发展扩展）')
+        assert 0 <= a < k < b, (a,k,b)
+        assert 'pixel-office-town-growth' in s[k-80:k], s[k-80:k]
+        assert s.find('（小镇发展扩展）', k+1) == -1
+        " && grep -qF '室内 11 → 小镇 45 → 农场 40 → town-farm-sign → 7 片新瓦片' docs/pixel-office-design.md && grep -qF '非有限或负数按 0、向下取整' docs/pixel-office-design.md && grep -qF '项目地面瓦片进入 1a 地面项目层' docs/pixel-office-design.md && grep -qF '化身相邻' src/renderer/pixel/PixelShell.test.tsx && grep -qF '查看社区告示' src/renderer/pixel/PixelShell.test.tsx && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-town-growth/rework-vitest.log 2>&1 && grep -qE 'Test Files +1 passed' /tmp/dnr-town-growth/rework-vitest.log && grep -qE '^ +Tests +[0-9]+ passed' /tmp/dnr-town-growth/rework-vitest.log && test "$(grep -cE 'Tests .*failed' /tmp/dnr-town-growth/rework-vitest.log)" = 0 && node scripts/pixel-i18n-scan.mts > /tmp/dnr-town-growth/rework-i18n.log 2>&1 && npm run typecheck > /tmp/dnr-town-growth/rework-tsc.log 2>&1 && echo T_FIX_TOWN_DEVELOPMENT_DOCS_AND_AVATAR_OK
   Testing:
     town-development-e2e-and-adaptations:
       text: |-
@@ -41,7 +56,7 @@ sections:
       text: |-
         最终回归与范围/红线门（验证）：前置检查 town-development.ts、TownProjectsPanel.tsx、assets/pixel/town-projects.json、tiles.json 的 town-project-board、e2e/pixel-town-development.spec.ts、docs 修订 29 与 projects-panel；按 .strict-spec-driven/config.yaml 的 project_regression.command 原样读出（497 字节，校验 xvfb-run -a npm run test:e2e 存在），把 android 段替换为 (… || true) 后跑完整回归：vitest + 覆盖门槛 + build + 全量 e2e + Android core（950 条恰两份既有旧失败 PixelSceneLayoutTest.simplePacking… 与 PixelSceneTest.astar…）+ Go 两模块 + 像素令牌/图集/场景/原型/i18n 扫描/入口可达性；守卫 NATIVE_REFERENCES=0；范围白名单：src/renderer/pixel/**、src/renderer/public/pixel/town-projects.json、scripts/pixel-(atlas|scene)(.test)?.mts、assets/pixel/(tiles.json|town-projects.json|generated/**)、e2e/(pixel-*.spec.ts|fake-dsh.ts)、docs 两文件、变更目录；红线：android、testdata/design、package*.json、tools、.github/workflows、src/preload、src/main、src/renderer 非 pixel（除 public 软链）、scripts 其它、assets/pixel 其它、testdata/pixel-office 全部零改动；无未跟踪文件、树干净。本门要求跑门前先提交干净树，过门后再 apply 并提交状态；未 archive/未 push。
         门命令：实跑证据（基点 e032688e）：本命令改前退出 1、零输出（缺新文件/标记/前置条件）；命令 3556 字节、sha16 3af8db8b937c2788、零分号、bash -n 0。改后输出 T6_REGRESSION_EXIT=0。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-2 && mkdir -p /tmp/dnr-town-growth && test -f src/renderer/pixel/town-development.ts && test -f src/renderer/pixel/TownProjectsPanel.tsx && test -f assets/pixel/town-projects.json && grep -qF 'town-project-board' assets/pixel/tiles.json && test -f e2e/pixel-town-development.spec.ts && grep -qF '修订 29' docs/pixel-office-design.md && grep -qF 'projects-panel' src/renderer/pixel/TownProjectsPanel.tsx && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-town-growth/t6-base-cmd.txt && test "$(wc -c < /tmp/dnr-town-growth/t6-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-town-growth/t6-base-cmd.txt && node -e "
         const fs=require('fs')
