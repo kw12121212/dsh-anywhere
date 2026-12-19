@@ -62,7 +62,7 @@ sections:
         echo T3_HARVEST_UI_OK
     harvest-docs-and-tech:
       text: 文档与处置表（t4）：`docs/pixel-office-design.md` 更新 §5.8 农场地图：走道行距布局、农场独立化身与可通行格/出生格、收获按钮/相邻提示/Enter/点击、本机已收获标记（`pixel-harvest.json`、`pixel-harvest-get`/`pixel-harvest-mark`、只存 id+updatedAt、30 天淘汰、3 天自动入箱）、收获动画/出货箱新增物提示与减少动态效果、出货箱面板今日/昨日按种类计数与不显示金额（计数例外）、harvest 音效与静音/隐藏、清除标记恢复语义、只读宿主、23 键 preload 与 delta-tech、无新瓦片/令牌/Android；§9 音效表新增 `harvest` 事件行并把事件数从八类更新为九类；文末修订记录加 `| 修订 27 | 2026-12-19 | 变更 pixel-town-harvest：… |`；§7.4 保持 97 片无新瓦片；`docs/pixel-office-must-disposition.md` 更新 `pixel-office-farm-map` 行（或紧随其后的明确扩展行）登记收获/出货箱/本机标记/计数例外/`pixel-town-harvest` 与 Android 缺口 `android-pixel-farm-growth`；不改其它文档、roadmap、android。门命令：grep 文档锚点（farm-harvest-hit、farm-harvest-btn、farm-bin-panel、pixel-harvest.json、pixel-harvest-get、pixel-harvest-mark、harvest、修订 27 行正则、定稿共 97 片、处置表含 pixel-town-harvest/android-pixel-farm-growth）。 门/验证命令指纹：791 字节、sha16 eb8309be351b3bce。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
