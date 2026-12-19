@@ -1,0 +1,140 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-town-ledger
+sections:
+  Implementation:
+    ledger-core-and-fixtures:
+      text: '本机账本纯逻辑、夹具与结构校验（t1）：新增 `src/renderer/pixel/town-ledger.ts`（纯函数加 localStorage 适配，不依赖 DOM/node/Electron，不读 Date.now/Math.random/网络，不写日志，不出现中文文案与任务正文字段）：导出 `TOWN_LEDGER_VERSION=1`、`LEDGER_STORAGE_PREFIX=''dsh.pixel.townLedger.''`、`roomTaskList(rooms)`（从 `rooms[].tasks` 映射只提取 id/botId/roomId/status/updatedAt 五字段，id 取 task.id 否则 map key，roomId 取房间 id）、`computeTownLedger({tasks,usage,cache,timeZone})`（done 按 id 去重；缓存优先，单次输入重复 id 按 (id,roomId,botId,date) 码点序确定性取一；有限 updatedAt 按注入 IANA 时区折算本地 YYYY-MM-DD，缺失/非法跳过；缺 botId 计入 totalCompleted/byDay 不入 byBot；非 done 不计；usage 只计 owners[ownerIdx].kind=bot 且 id 非空、kinds[kindIdx] 为 chat/group、row 长度≥9、hour 匹配 YYYY-MM-DD HH、calls 正整数的小时，按 hour 前 10 位日期计入该 Bot 往来日并去重，非法行跳过；usage 为 null/非对象/owners/kinds/rows 非数组按缺失、interactionDays 记 0；输出 `{totalCompleted, byBot: {botId:{completed,interactionDays}} 只列非零项, byDay: {YYYY-MM-DD:count} 只列>0项}`，键按码点序；缓存 `{version,tasks:{id:{botId,roomId,date}},ledger}`，版本不符或缓存形状/任一条目非法整体丢弃重算；`ledgerStorageKey(hostId)` 返回 `dsh.pixel.townLedger.<hostId>`；`readTownLedgerCache(storage,hostId)`/`writeTownLedgerCache(storage,hostId,cache)` 对缺失/损坏/抛错静默）；只存 id、计数、日期与版本，不存任务正文/cookie/令牌；非法时区回退 UTC。新增 `src/renderer/pixel/town-ledger.test.ts`：覆盖去重/时区跨月/缺 botId/非法 updatedAt/非 done、usage 行校验与同日去重/降级、缓存保留已清理条目、删除缓存重算不多于原结果、版本不符与损坏缓存整体重算、同输入两次结果相同、主机 A/B 隔离键不含 URL/host、localStorage 只含允许字段无任务正文哨兵、存储抛错静默、源码扫描不出现 Date.now/Math.random/console/日志/网络/中文字面量与任务正文关键字；并逐例比对夹具。新增 `testdata/pixel-office/ledger/cases.json`（schema `pixel-office-ledger-cases/v1`，必备用例 id 固定为 done-dedupe-and-timezone、cache-preserves-cleaned-tasks、stale-version-recompute、corrupt-cache-recompute、usage-days-and-invalid-rows、usage-missing-degrade；每例含 id/tasks/usage/timeZone/cache）与 `expected.json`（schema `pixel-office-ledger-expected/v1`，results 含 id/totalCompleted/byBot/byDay，与 cases 一一对应同序、键码点序），用例含任务正文哨兵但不进输出；`scripts/pixel-scene.mts` 增 `checkLedgerFixtures` 做 schema/必备用例/双向对应/顺序/输出形状/数字与日期枚举/键序校验（只结构校验不重算）并在 `validate()` 调用，`scripts/pixel-scene.test.mts` 覆盖其正反例（缺文件/坏 JSON/错 schema/重复 id/缺期望/多期望/顺序错/缺必备用例/形状错）；不改其它文件。门命令：两测试文件 all passed + pixel-scene 校验通过 + typecheck + fixture schema 断言。 门/验证命令指纹：1005 字节、sha16 de59a4d28b3bb020。'
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
+        mkdir -p /tmp/ledger-fix
+        test -f src/renderer/pixel/town-ledger.ts
+        test -f src/renderer/pixel/town-ledger.test.ts
+        test -f testdata/pixel-office/ledger/cases.json
+        test -f testdata/pixel-office/ledger/expected.json
+        npx vitest run src/renderer/pixel/town-ledger.test.ts scripts/pixel-scene.test.mts > /tmp/ledger-fix/t1-vitest.log 2>&1
+        grep -qE 'Test Files +2 passed' /tmp/ledger-fix/t1-vitest.log
+        grep -qE '^ +Tests +[0-9]+ passed' /tmp/ledger-fix/t1-vitest.log
+        test "$(grep -cE 'Tests .*failed' /tmp/ledger-fix/t1-vitest.log)" = 0
+        node scripts/pixel-scene.mts > /tmp/ledger-fix/t1-scene.log 2>&1
+        grep -qxF '场景规格与夹具校验通过' /tmp/ledger-fix/t1-scene.log
+        npm run typecheck > /tmp/ledger-fix/t1-tsc.log 2>&1
+        grep -qF '"schema": "pixel-office-ledger-cases/v1"' testdata/pixel-office/ledger/cases.json
+        grep -qF '"schema": "pixel-office-ledger-expected/v1"' testdata/pixel-office/ledger/expected.json
+        echo T1_LEDGER_CORE_OK
+    host-id-snapshot:
+      text: '主机不透明 hostId 与快照字段（t2）：在 `src/main/pixel-readonly.ts` 导出 `hostId(base: string | null | undefined): string | null`（对 `hostKey(base)` 的规范主机键取 SHA-256 小写十六进制；非 http/https、非法或空 base 返回 null）；在 `src/main/dsbot/connection.ts` 的 `ConnectionSnapshot` 增可选 `hostId?: string`，`DsbotConnection.snapshot()` 在 `this.base` 有效时带 `hostId: hostId(this.base)`，未配置/非法 base 不含该字段；`getSnapshot` 与 `onSnapshot` 沿用既有连接控制通道自动携带；快照 JSON 不含 host/URL 明文、token 或 cookie。不改 `src/preload/pixel.ts`、`pixel-channels.ts`、`pixel-ipc.ts`、`index.ts`、IPC 白名单或 preload 23 键。更新 `src/main/pixel-readonly.test.ts` 与 `src/main/dsbot/connection.test.ts`：hostKey 规范化（默认端口/路径/大小写）后的 SHA-256 稳定值、不同主机不同、非法返回 null；snapshot 在已配置主机带 hostId、改 base 后变化、未配置时不带、JSON 串不含主机名/URL/token。门命令：两单测 all passed + typecheck + 源码断言 + 相对 dev 禁止改动 preload/channels/ipc/index 为 0。 门/验证命令指纹：752 字节、sha16 073fcaa15284cf80。'
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
+        mkdir -p /tmp/ledger-fix
+        npx vitest run src/main/pixel-readonly.test.ts src/main/dsbot/connection.test.ts > /tmp/ledger-fix/t2-vitest.log 2>&1
+        grep -qE 'Test Files +2 passed' /tmp/ledger-fix/t2-vitest.log
+        grep -qE '^ +Tests +[0-9]+ passed' /tmp/ledger-fix/t2-vitest.log
+        test "$(grep -cE 'Tests .*failed' /tmp/ledger-fix/t2-vitest.log)" = 0
+        npm run typecheck > /tmp/ledger-fix/t2-tsc.log 2>&1
+        grep -qF 'export function hostId' src/main/pixel-readonly.ts
+        grep -qF 'hostId' src/main/dsbot/connection.ts
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload src/main/pixel-channels.ts src/main/pixel-ipc.ts src/main/index.ts | wc -l)" = 0
+        echo T2_HOST_ID_SNAPSHOT_OK
+    ledger-runtime-and-e2e:
+      text: 像素壳无界面运行时接线与 e2e（t3）：在 `src/renderer/pixel/PixelShell.tsx` 增加账本 effect（无 UI/文案/DOM/i18n/日志/诊断）：从 `snapshot?.hostId` 取非空主机标识；在线且 hostId 存在时经既有 `window.dshPixel.call('usage', buildUsagePayload())` 读取 usage（请求只含 timeZone；每次 hostId 变化或恢复在线重读；旧异步应答按 hostId 与取消标记丢弃）；在 hostId 非空、团队数据可用且由 `roomTaskList(team.rooms)` 提取的任务签名或 usage 结果变化时调用 `computeTownLedger` 合并缓存并写入当前主机 localStorage（序列化结果未变不重写）；usage 失败、bot/not-found 或畸形传 null 仍写入只完成任务账本；所有异常静默捕获，不调用写端点，不写离线 sqlite，不改既有渲染/交互。更新 `src/renderer/pixel/PixelShell.test.tsx` 增加集成用例（usage 正常与失败、payload 仅 timeZone、hostId 隔离/切换不串账、localStorage 键与内容无正文哨兵、存储抛错不崩、无新增 DOM/文案）；`e2e/fake-dsh.ts` 增加 usage 应答模式开关（默认保持既有成功应答，可设失败/bot-not-found/畸形）；新增 `e2e/pixel-town-ledger.spec.ts` 恰 3 个用例：① 正常 usage（TZ=Asia/Shanghai、团队含 done/active 与 goal/summary/result 正文哨兵）页面自动写缓存：快照 hostId 为 64 位十六进制且快照 JSON 不含 host/token/cookie，localStorage 恰有键 `dsh.pixel.townLedger.<hostId>`（不含 URL/host 明文），缓存含 version=1、tasks 里 done id、ledger.totalCompleted/byDay/byBot.completed/interactionDays 正确，缓存文本不含任务正文哨兵，usage 请求 payload 仅 timeZone，无新增可见文案/DOM 元素（无 data-testid 含 ledger、无新增文案），preload 仍恰 23 键；② usage 降级（失败/错误模式）下账本仍写入完成任务缓存、interactionDays 为 0、无 pageerror、零写端点与零离线队列动作；③ 同一 userData 重启且远端已清理该 done 任务后，缓存与账本仍保留该已完成条目（totalCompleted 不减），宿主时区仍为 Asia/Shanghai。既有 `e2e/pixel-office.spec.ts` 若因自动只读 usage 请求打乱两处「基线后零新增/新增仅房间只读」请求断言，只在必要时等待账本 usage 完成或按【适配理由】计入只读 usage（不得弱化写端点与既有断言）；不改其它既有 e2e。门命令：PixelShell+town-ledger 单测 all passed + typecheck + build + 新 spec 3 passed/0 failed + pixel-office spec 全过/0 failed + 相对 dev 禁止改动 preload/channels/ipc/index 为 0。 门/验证命令指纹：1175 字节、sha16 5391af38270f0543。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
+        mkdir -p /tmp/ledger-fix
+        npx vitest run src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/town-ledger.test.ts > /tmp/ledger-fix/t3-vitest.log 2>&1
+        grep -qE 'Test Files +2 passed' /tmp/ledger-fix/t3-vitest.log
+        grep -qE '^ +Tests +[0-9]+ passed' /tmp/ledger-fix/t3-vitest.log
+        test "$(grep -cE 'Tests .*failed' /tmp/ledger-fix/t3-vitest.log)" = 0
+        npm run typecheck > /tmp/ledger-fix/t3-tsc.log 2>&1
+        npm run build > /tmp/ledger-fix/t3-build.log 2>&1
+        xvfb-run -a npx playwright test e2e/pixel-town-ledger.spec.ts > /tmp/ledger-fix/t3-e2e-ledger.log 2>&1
+        grep -qE '^ +3 passed' /tmp/ledger-fix/t3-e2e-ledger.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/ledger-fix/t3-e2e-ledger.log)" = 0
+        xvfb-run -a npx playwright test e2e/pixel-office.spec.ts > /tmp/ledger-fix/t3-e2e-office.log 2>&1
+        grep -qE '^ +[1-9][0-9]* passed' /tmp/ledger-fix/t3-e2e-office.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/ledger-fix/t3-e2e-office.log)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload src/main/pixel-channels.ts src/main/pixel-ipc.ts src/main/index.ts | wc -l)" = 0
+        echo T3_LEDGER_RUNTIME_OK
+    ledger-docs-and-disposition:
+      text: 设计文档与处置表（t4）：在 `docs/pixel-office-design.md` 的 §5.8.1 之后、§6 之前新增 `### 5.9 本机成长账本` 小节（说明账本纯逻辑在 `src/renderer/pixel/town-ledger.ts`；来源为 `rooms[].tasks` 的 done 任务按 id 去重、本机按主机缓存已见完成条目、远端清理后仍计入、usage 经既有只读 `pixel:call` 且失败/畸形降级只按完成任务计；输出 totalCompleted/byBot(completed,interactionDays)/byDay 与公式版本 1；版本不符或缓存损坏整体重算；删除缓存重算只会少不会多；localStorage 键 `dsh.pixel.townLedger.<hostId>`，hostId 为 hostKey 的 SHA-256 不含 URL 明文，preload 仍恰 23 接口无新 IPC；缓存只存 id/botId/roomId/计数/日期与版本，不存任务正文/cookie/令牌；无界面无文案；Android 缺口登记在 android-pixel-parity 的 android-pixel-farm-growth），并在文末修订记录表追加 `修订 28` 行；在 `docs/pixel-office-must-disposition.md` 的「pixel-office 新增需求登记」表新增 `pixel-office-town-growth` 行（承接变更 `pixel-town-ledger`，说明同上要点并指向 §5.9，Android 缺口留在 `android-pixel-farm-growth`）。不直接修改 `.strict-spec-driven/specs`、`.strict-spec-driven/tech`、`.strict-spec-driven/roadmap`（delta 制品在变更目录中，由归档合并）。门命令：docs 锚点断言 + 相对 dev 的 live specs/tech/roadmap 与其它 docs 零改动。 门/验证命令指纹：703 字节、sha16 4359e3bb000ff7e5。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
+        mkdir -p /tmp/ledger-fix
+        grep -qF '### 5.9' docs/pixel-office-design.md
+        grep -qF 'town-ledger' docs/pixel-office-design.md
+        grep -qF '修订 28' docs/pixel-office-design.md
+        grep -qF 'pixel-office-town-growth' docs/pixel-office-must-disposition.md
+        grep -qF 'pixel-town-ledger' docs/pixel-office-must-disposition.md
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- .strict-spec-driven/specs .strict-spec-driven/tech .strict-spec-driven/roadmap | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- docs | grep -vE '^docs/pixel-office-(design|must-disposition)\.md$' | wc -l)" = 0
+        echo T4_LEDGER_DOCS_OK
+  Verification:
+    final-regression-and-gates:
+      text: 最终回归与范围/红线门（t5）：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T5_REGRESSION_EXIT=0`、`T5_ANDROID_ONLY_KNOWN_GAP`、`T5_GUARD_ZERO`、`T5_SCOPE_OK`、`T5_REDLINE_ZERO`、`T5_CLEAN_TREE_OK`；范围白名单：`src/renderer/pixel/{town-ledger(.test)?.ts,PixelShell(.test)?.tsx}`、`src/main/{pixel-readonly(.test)?.ts,dsbot/connection(.test)?.ts}`、`e2e/{pixel-town-ledger.spec.ts,fake-dsh.ts,pixel-office.spec.ts}`、`testdata/pixel-office/ledger/{cases,expected}.json`、`scripts/pixel-scene(.test)?.mts`、docs 两文件、本变更目录；红线：android、package*、tools、.github/workflows、assets、`src/preload`、`src/main/pixel-channels.ts`、`src/main/pixel-ipc.ts`、`src/main/index.ts`、src/main 其它文件、src/renderer 其它文件、e2e 其它文件、scripts 其它文件、testdata 其它文件、docs 其它文件、live specs/tech/roadmap/lessons 零改动；无未跟踪、树干净。过门后 apply 并提交状态；未 archive/未 push。 门/验证命令指纹：4074 字节、sha16 95ee9fe26dc1a9e0。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
+        mkdir -p /tmp/ledger-fix
+        test -f src/renderer/pixel/town-ledger.ts
+        test -f src/renderer/pixel/town-ledger.test.ts
+        test -f testdata/pixel-office/ledger/cases.json
+        test -f testdata/pixel-office/ledger/expected.json
+        grep -qF 'pixel-office-town-growth' docs/pixel-office-design.md
+        grep -qF 'pixel-office-town-growth' docs/pixel-office-must-disposition.md
+        grep -qF 'hostId' src/main/dsbot/connection.ts
+        grep -qF 'hostId' src/renderer/pixel/town-ledger.ts
+        node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/ledger-fix/t5-base-cmd.txt
+        test "$(wc -c < /tmp/ledger-fix/t5-base-cmd.txt)" = 497
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/ledger-fix/t5-base-cmd.txt
+        node -e "
+        const fs=require('fs')
+        let s=fs.readFileSync('/tmp/ledger-fix/t5-base-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/ledger-fix/t5-run.txt',s)
+        "
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/ledger-fix/t5-run.txt)" > /tmp/ledger-fix/t5-regression.log 2>&1
+        echo T5_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]; total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        sys.exit(0 if total>0 and set(fails)==expected else 1)
+        "
+        echo T5_ANDROID_ONLY_KNOWN_GAP
+        node scripts/native-retirement.mts > /tmp/ledger-fix/t5-guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/ledger-fix/t5-guard.out
+        echo T5_GUARD_ZERO
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/(town-ledger(\.test)?|PixelShell(\.test)?)\.tsx?|src/main/(pixel-readonly(\.test)?|dsbot/connection(\.test)?)\.ts|e2e/(pixel-town-ledger\.spec\.ts|fake-dsh\.ts|pixel-office\.spec\.ts)|testdata/pixel-office/ledger/(cases|expected)\.json|scripts/pixel-scene(\.test)?\.mts|docs/pixel-office-(design|must-disposition)\.md|\.strict-spec-driven/changes/pixel-town-ledger/.*)$' | wc -l)" = 0
+        echo T5_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android package-lock.json package.json tools .github/workflows assets src/preload src/main/pixel-channels.ts src/main/pixel-ipc.ts src/main/index.ts | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(pixel-readonly(\.test)?|dsbot/connection(\.test)?)\.ts$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/renderer | grep -vE '^src/renderer/pixel/(town-ledger(\.test)?\.ts|PixelShell(\.test)?\.tsx)$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- e2e | grep -vE '^e2e/(pixel-town-ledger\.spec\.ts|fake-dsh\.ts|pixel-office\.spec\.ts)$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- scripts | grep -vE '^scripts/pixel-scene(\.test)?\.mts$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata | grep -vE '^testdata/pixel-office/ledger/(cases|expected)\.json$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- docs | grep -vE '^docs/pixel-office-(design|must-disposition)\.md$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- .strict-spec-driven/specs .strict-spec-driven/tech .strict-spec-driven/roadmap .strict-spec-driven/lessons | wc -l)" = 0
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo T5_REDLINE_ZERO
+        test -z "$(git status --porcelain)"
+        echo T5_CLEAN_TREE_OK

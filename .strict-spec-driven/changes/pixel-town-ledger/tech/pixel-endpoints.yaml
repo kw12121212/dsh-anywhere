@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: pixel-endpoints
+operations:
+  ADDED:
+    pixel-usage-readonly-source:
+      strength: MUST
+      statement: 像素办公室的成长账本以既有只读端点 `usage` 作为协作往来来源：像素页经 preload 允许的白名单调用 `pixel:call` 调用 `usage`，不新增 IPC 通道或 preload 接口、不改变 23 键封闭清单；请求体只含 `timeZone`（本机 IANA 时区，按 `buildUsagePayload` 截断 64；与设置页用量相同，不携带其它字段）；应答按 `dsbot-api` 的 `usage-endpoints` 解码（owners/kinds/rows；元组不足 9 项或 hour/owner/kind 下标非法跳过该行，calls 非非负整数按 0 计），只把 owner.kind 为 bot 且 id 非空、kind 为 chat 或 group、calls > 0 的小时按 hour 的日期部分计为对应 Bot 的「往来日」并去重；usage 失败、bot/not-found 或应答畸形时该来源视为缺失，账本仍只按完成任务推算且不报错；不调用写端点、不写日志/诊断/上传，不缓存 owners 的 name/models 或任何聊天正文。
+      rationale: usage 已在像素页 IPC 白名单与 `tech/dsbot-api` 的 `usage-endpoints` 登记；里程碑 `pixel-town-growth` 的 2026-12-16 需求方拍板与 roadmap-review 明确把 usage 登记为像素页只读来源供成长账本推算协作往来，并采用渲染侧推算以不新增 IPC/preload 接口；其解码/降级口径与 `usage-endpoints`、`on-demand-page-degrade` 对齐，避免各端各写一套；只读来源不进入写端点或离线队列，符合数据最小化。
+      enforcement:
+        method: test
+        detail: 单测（src/renderer/pixel/town-ledger.test.ts）覆盖 owner.kind=bot 且 id 非空、kind 为 chat/group、calls>0、hour 日期去重、calls=0/非法/不足 9 项/非法下标跳过、usage 失败/null/畸形降级只按完成任务计；新增 e2e（e2e/pixel-town-ledger.spec.ts）断言 usage 请求 payload 仅含 timeZone、usage 失败时账本仍写入 localStorage、零写端点调用与零 pageerror；src/main/pixel-ipc.test.ts 与 preload 23 键断言保持通过；源码扫描与评审确认无 console/日志/诊断调用。
+      examples:
+        good:
+          - src/renderer/pixel/town-ledger.ts 解析 usage 应答时逐行校验 owners/kinds/rows 与 hour，只把 bot 的 chat/group 且 calls>0 的日期计入往来日，失败时只按完成任务计；请求经既有 pixel:call 且只带 {timeZone}。
+        bad:
+          - 给像素页新增专用 usage IPC 或 preload 接口、在渲染页另起 fetch、把 owners.name 或聊天正文缓存进 localStorage，或把 usage 失败当成整页错误。
+  MODIFIED: {}
+  REMOVED: {}
