@@ -28,7 +28,7 @@ sections:
         echo T1_LIVE_REFRESH_STABLE_OK
     fix-chatpanel-newbadge:
       text: 修复 `ChatPanel.test.tsx › newBadge` 偶发：先在基线复现/定位根因（实时新消息到达、滚动到底部判定与 React/状态时序等），按根因修测试同步方式或最小产品竞态（若确为产品缺陷）；不得用固定 sleep/放宽断言遮盖。改后 `src/renderer/pixel/ChatPanel.test.tsx` 连续 5 次全数通过，留改前根因说明与日志。 门/验证命令指纹：426 字节、sha16 d34482bb74f5f7b4。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
