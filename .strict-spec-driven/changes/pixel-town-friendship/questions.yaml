@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-town-friendship
+open: []
+resolved:
+  - id: requirement-problem
+    question: 村民好感度要解决什么现状问题？
+    context: pixel-town-growth 的账本已能从完成任务与 usage 往来日推算每位 Bot 的协作历史，但小镇里还没有把这份协作变成可见的村民心数与工位旁装饰。
+    answer: roadmap pixel-town-growth/planned-change pixel-town-friendship：按已拍板 intake friendship-formula 为每个村民计算 0 到 10 颗心（该 Bot 完成的任务每个 2 点，与你有对话往来的每一天 1 点，每 10 点一颗心、封顶 10 颗，不衰减不扣减），只读账本快照、不另存状态；心数显示在成员名牌打开的成员面板（村民名片）与 Bot 私聊对话框标题区，并按档位解锁该 Bot 工位旁纯装饰（2 心绿植、4 心相框、6 心台灯、8 心奖杯、10 心专属地毯）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要把心数公式、成员名片/对话框标题显示、工位旁装饰瓦片与位置规则落成纯逻辑、组件、瓦片、文档与 e2e。
+    answer: roadmap 验收：单测用账本夹具断言心数与装饰档位（点值/心数/封顶/不衰减）；成员名牌点开的成员面板与 Bot 私聊对话框标题区显示心数（像素心形图标加 n/10 文字并带可读名称），村民名片新增「一起完成的任务」与「来往天数」两行；工位旁按心数画对应装饰瓦片（绿植/相框/台灯/奖杯/地毯），装饰是渲染层叠加、不进 scene/golden、不占可走格，Bot 被委派到其他建筑时装饰留在家的工位旁；Agent 不参与；新瓦片经图集流水线入库并在色板上限内；e2e 截图带不同心数的村民工位与对话框标题区；无障碍与中英双语验收：心数同时有图标与文字并带可读名称、装饰纯视觉不新增可聚焦元素、新增文案经 I18n、English 无未本地化中文；处置表与设计文档登记。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 心数何时计算与更新、读取什么数据、与既有账本/成员面板/对话框/场景渲染的关系以及依赖是否满足。
+    answer: 'roadmap depends_on: pixel-town-ledger 与 electron-office-fullscreen-scene（均已归档）。触发：像素页在线且收到主进程快照 hostId 后账本重算/更新 totalCompleted 与 byBot，渲染层由账本 byBot 派生每位 Bot 的 completed、interactionDays、points 与 hearts 并立即更新成员面板、Bot 私聊标题区与工位装饰；不另存任何好感度状态、不新增 IPC/preload/端点或写调用。装饰只在渲染层按布局与固定家工位叠加：房间内画在 RoomBox.seats 对应 Bot 的工位旁，无房间的开放区 Bot 画在广场 openAreaSeat 旁；Bot 被委派到其他建筑时仍留在家的工位旁；不改布局、可走格、寻路/占用、家具、Scene/encodeScene、golden 与场景规格。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确不做负反馈/衰减/排行榜、不改变 Bot 行为、不新增存储/端点，也不破坏既有面板/对话框/场景/瓦片/Android。
+    answer: roadmap out 与里程碑边界：不做连续打卡、好感衰减、扣减、排行榜、惩罚或任何负反馈；不新增货币/商店/可兑换功能，心数不改变 Bot 行为、成员状态、家具摆放与场景逻辑；不新增或修改 DS-Bot 端点、不写日志/诊断/上传/离线 sqlite；不改 preload 23 接口、不新增 IPC/主进程处理；不改场景规格、Scene/encodeScene、golden、布局、可走格、寻路、ambient、既有 104 片瓦片像素、原型 PNG、调色板/令牌、Android、roadmap、package 配置与 testdata/pixel-office 夹具；Agent 小人不参与好感度（不展示、不装饰）；不新增全局快捷键或使场景内房间/小人可聚焦；既有成员面板按钮/onOpenBot/页签、对话框标题 h2 与既有行为不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定公式唯一参数、装饰档位与叠加位置、成员名片/标题区的内容与无障碍、静态签名与测试口径。
+    answer: '架构师设计口径：① 唯一参数：每完成任务 2 点（FRIENDSHIP_POINTS_PER_TASK=2）、每个有往来的日子 1 点（FRIENDSHIP_POINTS_PER_INTERACTION_DAY=1）、每 10 点一颗心（FRIENDSHIP_POINTS_PER_HEART=10）、上限 10 颗（FRIENDSHIP_MAX_HEARTS=10）；points=completed×2+interactionDays；hearts=min(10, floor(points/10))，completed/interactionDays 取账本 byBot 的非负整数、缺失/非法按 0；不衰减、不扣减、不另存；Agent 不参与。② 装饰档位：2 心 friend-plant（绿植，偏移 seat.x, seat.y+2）、4 心 friend-frame（相框，seat.x+1, seat.y+2）、6 心 friend-lamp（台灯，seat.x, seat.y+3）、8 心 friend-trophy（奖杯，seat.x+1, seat.y+3）、10 心 friend-rug（地毯，seat.x, seat.y）；达到某档即累计显示该档及以下全部装饰；所有偏移坐标须落在房间内部（RoomBox.seats）或广场开放区（openAreaSeat/openMembers）；房间装饰由 drawFloor 在家具层之后、信息面板与小人之前绘制，开放区装饰由 drawTown 在小镇全景绘制并参与昼夜预混合；无 friendship 输入时逐字节保持既有基线；不改变格子、可走性、家具摆放、Scene/encodeScene、golden 与场景规格；Bot 被委派到其他建筑/另一 floor 时仍按 home RoomBox.seats 与 model.openMembers 绘制，不跟随 bot.cell/floorId。③ 显示：成员名牌打开的 RoomObjectsPanel 成员页签中每位成员渲染村民名片（data-testid member-card，data-bot-id/data-hearts；保留原「名字 · 状态」按钮与 onOpenBot，不让新增心数成为可聚焦控件），含像素心形图标+可见「n/10」与经 I18n 的 aria-label（如“好感度：4/10 颗心”/“Affection: 4/10 hearts”）、两行「一起完成的任务：N」与「来往天数：N」以及「数值来自本机推算」说明；Bot 私聊对话框标题区（chat-dialog header，dialogTarget.kind===''bot''）在 h2 旁同款心数（data-testid chat-hearts），群聊标题不显示单个村民心数；成员面板与标题区随账本更新、按 hostId 归属不串主机；TownProjectsPanel 增 growthLocalNote「数值来自本机推算」；新增文案全部进 ShellStrings zh/en（friendshipHeartsAria、friendshipHeartsText、friendshipCompleted、friendshipInteractionDays、growthLocalNote），English 无 CJK；PixelIcon 增加 8×8 heart 图案（PIXEL_ICON_NAMES 与互异断言同步），图标 aria-hidden、文字可见。④ 瓦片：assets/pixel/tiles.json 末尾追加 5 片 16×16透明底 friend-* 瓦片，只用既有固定槽位（不引用保留 r–v 与状态 k–q），新增 FRIENDSHIP_TILE_IDS 5 片并纳入 REQUIRED_TILE_IDS，EXPECTED_TILE_COUNT 104→109（11 室内 + 53 小镇 + 40 农场 + 5 好感装饰），重生成图集三件套，既有 104 片与原型 PNG 零漂移。⑤ 静态签名：PixelShell 从账本快照派生 friendshipStates/heartsByBot（缺省零值、按 hostId 归属），传给 drawTown/drawFloor.projects? 的 friendship 参数；staticSignature 增 friendshipKey（全部 Bot 心数按 botId 码点序拼 botId:hearts），重绘 effect 依赖补 friendshipKey，静态态心数变化请求一帧重绘。⑥ 测试：town-friendship.test.ts 读 ledger expected.json 并覆盖所有心数/档位边界与封顶；draw-floor/draw-town 测试装饰位置与无输入基线、Bot 委派不在家仍在工位旁；RoomObjectsPanel/PixelShell 测试成员名片两行与心数可读名称、Bot 私聊标题心数、群聊无单人心数、English 无 CJK、只读零写、账本更新/主机切换、静态签名；e2e/pixel-town-friendship.spec.ts 用 FakeDsh 让不同 Bot 达不同心数，截图成员面板、房间工位装饰与 Bot 私聊标题区并断言档位/无新可聚焦装饰/零写/English 无 CJK。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
