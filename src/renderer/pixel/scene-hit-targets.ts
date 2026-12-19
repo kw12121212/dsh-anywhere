@@ -56,6 +56,8 @@ export type HitAction =
   | { readonly type: 'farm-harvest'; readonly taskId: string }
   /** 出货箱（pixel-town-harvest）：农场出货箱格的热区与 DOM 按钮，打开出货箱面板。 */
   | { readonly type: 'open-farm-bin' }
+  /** 社区告示牌（pixel-town-development）：广场顶行最左格的热区与化身相邻交互，打开小镇发展浮层。 */
+  | { readonly type: 'open-projects' }
 
 export interface HitTarget {
   readonly kind: HitKind

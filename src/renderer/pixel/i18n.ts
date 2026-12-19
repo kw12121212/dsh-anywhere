@@ -100,6 +100,14 @@ export interface ShellStrings {
   bulletinReadOnlyHint: string
   /** 玩家化身走到公告栏相邻格时的非聚焦提示。 */
   avatarBulletin: string
+  // 小镇发展（pixel-town-development）：社区告示牌热区与化身提示、六个项目名（项目表 nameKey）
+  avatarProjects: string
+  townProjectFountain: string
+  townProjectSlabs: string
+  townProjectLamps: string
+  townProjectFlowerbeds: string
+  townProjectSigns: string
+  townProjectArch: string
   /** 小镇日历（pixel-town-calendar）：化身相邻提示，以及移植自 Android core Schedules.kt 的日程时间规则文案（注入 now 与时区）。 */
   avatarCalendar: string
   /** 日程状态：启用 / 已暂停（不只靠颜色表达）。 */
@@ -301,6 +309,13 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     bulletinPaperAria: (title, kindLabel, summary) => `${title}的${kindLabel}：${summary}`,
     bulletinReadOnlyHint: '此 DSH 为只读',
     avatarBulletin: '查看公告栏',
+    avatarProjects: '查看社区告示',
+    townProjectFountain: '广场喷泉',
+    townProjectSlabs: '主路石板',
+    townProjectLamps: '点亮路灯',
+    townProjectFlowerbeds: '广场花坛',
+    townProjectSigns: '金色招牌',
+    townProjectArch: '镇口拱门',
     avatarCalendar: '查看日历',
     calendarStatusActive: '启用',
     calendarStatusPaused: '已暂停',
@@ -479,6 +494,13 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     bulletinPaperAria: (title, kindLabel, summary) => `${kindLabel} from ${title}: ${summary}`,
     bulletinReadOnlyHint: 'This DSH is read-only',
     avatarBulletin: 'Bulletin board',
+    avatarProjects: 'Community board',
+    townProjectFountain: 'Plaza fountain',
+    townProjectSlabs: 'Paved main road',
+    townProjectLamps: 'Lit street lamps',
+    townProjectFlowerbeds: 'Plaza flowerbeds',
+    townProjectSigns: 'Golden signs',
+    townProjectArch: 'Town gate arch',
     avatarCalendar: 'View calendar',
     calendarStatusActive: 'Active',
     calendarStatusPaused: 'Paused',
