@@ -1,6 +1,7 @@
 // 像素办公室只读骨架的中英双语文案（pixel-office-a11y-minimal：English 模式无未本地化中文）。
 // 所有可见文案只从这里取；键与文案一一对应，未本地化中文扫描据此判定。
 import { provideShellText } from './shell-text'
+import type { CropSpecies } from './farm-crops'
 
 export interface ShellStrings {
   appName: string
@@ -171,6 +172,27 @@ export interface ShellStrings {
   farmTimeUpdated: string
   farmOwnerBot: string
   farmCloseCard: string
+  // —— 收获与出货箱（pixel-town-harvest）——
+  /** 6 种作物名（键按 CROP_SPECIES）。 */
+  farmSpecies: Record<CropSpecies, string>
+  /** 可收获状态的文字（不只靠颜色）。 */
+  farmHarvestable: string
+  /** 农场化身相邻成熟作物 / 出货箱时的头顶提示（非聚焦、不进 Tab）。 */
+  farmHarvestPrompt: string
+  farmBinPrompt: string
+  /** 收获按钮的可读名称：含群名（菜园为菜园名）与作物种类。 */
+  farmHarvestAria: (roomName: string, species: string) => string
+  /** 正常动态效果下收获时的 DOM 动画文字（aria-hidden）；出货箱新增物提示。 */
+  farmHarvestEffect: string
+  farmBinCue: string
+  farmBinButton: string
+  farmBinTitle: string
+  farmBinToday: string
+  farmBinYesterday: string
+  /** 出货箱面板的一行：种类名与计数（farm-map 无计数条款的唯一例外）。 */
+  farmBinRow: (species: string, count: number) => string
+  farmBinEmpty: string
+  farmBinClose: string
   calendarClose: string
   calendarPrevMonth: string
   calendarNextMonth: string
@@ -339,6 +361,21 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     farmTimeUpdated: '更新时间',
     farmOwnerBot: '所属 Bot',
     farmCloseCard: '关闭任务卡',
+    // —— 收获与出货箱（pixel-town-harvest）——
+    farmSpecies: { wheat: '小麦', carrot: '胡萝卜', tomato: '番茄', corn: '玉米', pumpkin: '南瓜', radish: '萝卜' },
+    farmHarvestable: '可收获',
+    farmHarvestPrompt: '收获',
+    farmBinPrompt: '看出货箱',
+    farmHarvestAria: (roomName, species) => `收获 ${roomName} 的${species}`,
+    farmHarvestEffect: '收获！',
+    farmBinCue: '已放进出货箱',
+    farmBinButton: '出货箱',
+    farmBinTitle: '出货箱',
+    farmBinToday: '今天',
+    farmBinYesterday: '昨天',
+    farmBinRow: (species, count) => `${species} × ${count}`,
+    farmBinEmpty: '还没有入箱的作物',
+    farmBinClose: '关闭出货箱',
     calendarClose: '关闭',
     calendarPrevMonth: '上个月',
     calendarNextMonth: '下个月',
@@ -502,6 +539,21 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     farmTimeUpdated: 'Updated',
     farmOwnerBot: 'Bot',
     farmCloseCard: 'Close task card',
+    // —— Harvest and shipping bin (pixel-town-harvest) ——
+    farmSpecies: { wheat: 'wheat', carrot: 'carrot', tomato: 'tomato', corn: 'corn', pumpkin: 'pumpkin', radish: 'radish' },
+    farmHarvestable: 'Harvestable',
+    farmHarvestPrompt: 'Harvest',
+    farmBinPrompt: 'Open bin',
+    farmHarvestAria: (roomName, species) => `Harvest ${species} for ${roomName}`,
+    farmHarvestEffect: 'Harvested!',
+    farmBinCue: 'Added to the bin',
+    farmBinButton: 'Bin',
+    farmBinTitle: 'Shipping bin',
+    farmBinToday: 'Today',
+    farmBinYesterday: 'Yesterday',
+    farmBinRow: (species, count) => `${species} × ${count}`,
+    farmBinEmpty: 'Nothing in the bin yet',
+    farmBinClose: 'Close bin',
     calendarClose: 'Close',
     calendarPrevMonth: 'Previous month',
     calendarNextMonth: 'Next month',

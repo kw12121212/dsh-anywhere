@@ -192,8 +192,9 @@ describe('单例 AudioContext、音量与八类事件（electron-office-sound-en
     ])
   })
 
-  it('八类事件音序齐全：既有五种（notice/done/approval/error/click）频率与时长不变，新增脚步/进入房间/悬停互不相同', () => {
-    expect(Object.keys(SOUND_PATTERNS).sort()).toEqual(['approval', 'click', 'done', 'enter', 'error', 'hover', 'notice', 'step'])
+  // 【适配理由：pixel-town-harvest 新增 harvest（农场收获）事件——固定 3 音、与既有 8 事件可区分；既有 8 类音序原样不变】
+  it('九类事件音序齐全：既有五种（notice/done/approval/error/click）频率与时长不变，脚步/进入房间/悬停/收获互不相同', () => {
+    expect(Object.keys(SOUND_PATTERNS).sort()).toEqual(['approval', 'click', 'done', 'enter', 'error', 'harvest', 'hover', 'notice', 'step'])
     // 既有五种音序（electron-office-polish）原样保留
     expect(SOUND_PATTERNS.notice).toEqual([
       { freq: 523, durationMs: 60 },
@@ -213,6 +214,14 @@ describe('单例 AudioContext、音量与八类事件（electron-office-sound-en
       { freq: 185, durationMs: 120 }
     ])
     expect(SOUND_PATTERNS.click).toEqual([{ freq: 880, durationMs: 25 }])
+    // 收获（pixel-town-harvest）：固定 3 音，频率与时长都不与其它事件相同
+    expect(SOUND_PATTERNS.harvest).toEqual([
+      { freq: 659, durationMs: 55 },
+      { freq: 880, durationMs: 55 },
+      { freq: 1175, durationMs: 100 }
+    ])
+    expect(SOUND_PATTERNS.harvest).not.toEqual(SOUND_PATTERNS.done)
+    expect(JSON.stringify(SOUND_PATTERNS.harvest)).not.toBe(JSON.stringify(SOUND_PATTERNS.enter))
     // 新增三段：短促低频脚步、上行进入房间、高频轻悬停
     expect(SOUND_PATTERNS.step).toEqual([{ freq: 160, durationMs: 40 }])
     expect(SOUND_PATTERNS.enter).toEqual([

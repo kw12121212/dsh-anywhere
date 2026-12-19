@@ -4,7 +4,7 @@ import { CELL_WALL, type RoomBox } from '../../main/scene/layout'
 import { blitRect, createBuffer, type PixelBuffer, type Rgba } from './blit'
 import { daylightOverlay, mixRgba, type DaylightState } from './daylight'
 import type { Viewport } from './draw-floor'
-import { drawFarm, FARM_MARKER_PX, FARM_MARKER_SLOTS } from './draw-farm'
+import { drawFarm, FARM_MARKER_PX, FARM_MARKER_SLOTS, type FarmAvatarDraw } from './draw-farm'
 import { townGroundTile } from './draw-town'
 import {
   CROP_SPECIES,
@@ -18,7 +18,8 @@ import {
   type FarmTree,
   type TreeForm
 } from './farm-crops'
-import { FARM_EMPTY_FIELD_LENGTH, FARM_FIRST_PLOT_ROW, FARM_GARDEN_ROW } from './farm-map'
+import { FARM_EMPTY_FIELD_LENGTH, FARM_FIRST_PLOT_ROW, FARM_GARDEN_ROW, FARM_PLOT_STRIDE } from './farm-map'
+import { avatarAppearance } from '../../main/scene/appearance'
 
 /** 仓库根的真实图集（测试在 node 里跑）：渲染层 tsconfig 不带 node 类型，经非字面量的动态 import 读文件。 */
 interface Fs {
@@ -57,11 +58,15 @@ interface Opts {
   view?: Partial<Viewport>
   daylight?: DaylightState | null
   rooms?: readonly RoomBox[]
+  /** 隐藏的 task id（pixel-town-harvest）。 */
+  hidden?: ReadonlySet<string>
+  /** 农场化身（pixel-town-harvest）。 */
+  avatar?: FarmAvatarDraw | null
 }
 /** 默认：1 倍、不滚动、640×320 视口（世界格 (gx,gy) 的缓冲起点就是 (gx·16, gy·16)）。 */
 function render(farm: FarmCrops, opts: Opts = {}): PixelBuffer {
   const rooms = opts.rooms ?? [roomBox('r')]
-  return drawFarm({ layout: { rooms }, farm, order: rooms.map((box) => box.roomId), atlas, view: { ...FULL, ...opts.view }, background: BG, daylight: opts.daylight ?? null })
+  return drawFarm({ layout: { rooms }, farm, order: rooms.map((box) => box.roomId), atlas, view: { ...FULL, ...opts.view }, background: BG, daylight: opts.daylight ?? null, hidden: opts.hidden, avatar: opts.avatar ?? null })
 }
 function grass(gx: number, gy: number, season?: DaylightState['season']): string {
   return townGroundTile(gx, gy, CELL_WALL, season)
@@ -154,7 +159,8 @@ describe('draw-farm：农场画布绘制（真实图集）', () => {
   it('四档果树画在垄末，取 farm-tree-{form}；作物在它前面连续排列', () => {
     const buffer = render({ plots: TREE_FORMS.map((form, i) => plot(`r-${i}`, [crop(`c-${i}`)], tree(form))), garden: [] })
     TREE_FORMS.forEach((form, i) => {
-      const gy = FARM_FIRST_PLOT_ROW + i
+      // 【适配理由：pixel-town-harvest 每条垄占两行（垄行 + 走道），第 i 垄的行号是 FARM_FIRST_PLOT_ROW + i × FARM_PLOT_STRIDE】
+      const gy = FARM_FIRST_PLOT_ROW + i * FARM_PLOT_STRIDE
       expectCell(buffer, 0, gy, [grass(0, gy), 'farm-sign'])
       expectCell(buffer, 1, gy, [grass(1, gy), 'farm-soil', 'farm-crop-wheat-seedling'])
       expectCell(buffer, 2, gy, [grass(2, gy), 'farm-soil', `farm-tree-${form}`])
@@ -261,7 +267,9 @@ describe('draw-farm：农场画布绘制（真实图集）', () => {
     const idle = render({ plots: [plot('r', [])], garden: [] })
     expectCell(idle, 0, FARM_FIRST_PLOT_ROW, [grass(0, 3), 'farm-sign'])
     expectCell(idle, 1, FARM_FIRST_PLOT_ROW, [grass(1, 3)])
-    for (let i = 0; i < FARM_EMPTY_FIELD_LENGTH; i++) expectCell(idle, i, FARM_FIRST_PLOT_ROW + 1, [grass(i, 4), 'farm-soil'])
+    // 【适配理由：pixel-town-harvest 空垄之后留一行走道，空田在垄与走道之后（第 5 行）】
+    expectCell(idle, 0, FARM_FIRST_PLOT_ROW + 1, [grass(0, 4)])
+    for (let i = 0; i < FARM_EMPTY_FIELD_LENGTH; i++) expectCell(idle, i, FARM_FIRST_PLOT_ROW + FARM_PLOT_STRIDE, [grass(i, 5), 'farm-soil'])
   })
 
   it('裁剪与缩放：滚动后的落点、越界部分被裁、农场之外是底色；3 倍放大时标记是 3×3 块；零尺寸视口不抛错', () => {
@@ -284,5 +292,56 @@ describe('draw-farm：农场画布绘制（真实图集）', () => {
     expect(px(big, 60, 120)).not.toBe(waiting)
     expect(px(big, 75, 120)).not.toBe(waiting)
     expect(render(farm, { view: { width: 0, height: 0, scrollX: 0, scrollY: 0, scale: 1 } }).data.length).toBe(0)
+  })
+
+  it('隐藏的作物（pixel-town-harvest）：hidden 里的 task id 不画作物与标记，土垄与几何保留；其它作物与果树照画', () => {
+    const farm = {
+      plots: [plot('r', [crop('a'), crop('b', 'wheat', 'mature', 'done'), crop('c', 'carrot', 'heading', 'review', 'question')], tree('leafy'))],
+      garden: [crop('g', 'pumpkin', 'mature', 'done')]
+    }
+    const hidden = render(farm, { hidden: new Set(['b', 'g']) })
+    // 隐藏格只剩草 + 土垄（与没有作物时完全一样）
+    expectCell(hidden, 2, FARM_FIRST_PLOT_ROW, [grass(2, FARM_FIRST_PLOT_ROW), 'farm-soil'])
+    expectCell(hidden, 0, FARM_GARDEN_ROW, [grass(0, FARM_GARDEN_ROW), 'farm-soil'])
+    // 未隐藏的作物与果树照画
+    expectCell(hidden, 1, FARM_FIRST_PLOT_ROW, [grass(1, FARM_FIRST_PLOT_ROW), 'farm-soil', 'farm-crop-wheat-seedling'])
+    expectCell(hidden, 3, FARM_FIRST_PLOT_ROW, [grass(3, FARM_FIRST_PLOT_ROW), 'farm-soil', 'farm-crop-carrot-heading'])
+    expectCell(hidden, 4, FARM_FIRST_PLOT_ROW, [grass(4, FARM_FIRST_PLOT_ROW), 'farm-soil', 'farm-tree-leafy'])
+    // 对照：完整渲染里那两格有作物
+    const full = render(farm)
+    expectCell(full, 2, FARM_FIRST_PLOT_ROW, [grass(2, FARM_FIRST_PLOT_ROW), 'farm-soil', 'farm-crop-wheat-mature'])
+    expect(full.data).not.toEqual(hidden.data)
+  })
+
+  it('农场化身（pixel-town-harvest）：画在作物之上的所在格，复用小镇化身的母版帧与原调色板——傍晚不被压暗；不传时一笔不画', () => {
+    const farm = { plots: [plot('r', [crop('a')])], garden: [] }
+    const appearance = avatarAppearance(atlas, 'pixel-avatar')
+    const avatar: FarmAvatarDraw = { cell: { x: 1, y: 2 }, facing: 'down', moving: false, appearance }
+    const plain = render(farm)
+    const drawn = render(farm, { avatar })
+    expect(drawn.data).not.toEqual(plain.data)
+    expect(render(farm, { avatar: null }).data).toEqual(plain.data)
+    // 差异只落在化身帧覆盖的矩形里：帧 32×48，底边对齐格 (1,2) 的底边、水平居中 → x ∈ [8, 40)、y ∈ [0, 48)
+    const frame = atlas.characterFrame
+    const x0 = 1 * S + ((S - frame.width) / 2 | 0)
+    const y0 = 3 * S - frame.height
+    const changed: { x: number; y: number; c: string }[] = []
+    for (let y = 0; y < drawn.height; y++) {
+      for (let x = 0; x < drawn.width; x++) {
+        const a = px(drawn, x, y)
+        const b = px(plain, x, y)
+        if (a !== b) {
+          expect(x >= x0 && x < x0 + frame.width && y >= y0 && y < y0 + frame.height, `像素 (${x},${y}) 在化身帧矩形外`).toBe(true)
+          changed.push({ x, y, c: a })
+        }
+      }
+    }
+    expect(changed.length).toBeGreaterThan(0)
+    // 傍晚：场景瓦片预混合压暗，化身像素保持原色（与白天逐像素相同）
+    const dusk = { phase: 'dusk', season: 'spring' } as DaylightState
+    const duskDrawn = render(farm, { avatar, daylight: dusk })
+    for (const { x, y, c } of changed) expect(px(duskDrawn, x, y), `化身像素 (${x},${y})`).toBe(c)
+    // 而同一帧里的草地在傍晚确实变了
+    expect(px(duskDrawn, 0, 2 * S)).not.toBe(px(plain, 0, 2 * S))
   })
 })

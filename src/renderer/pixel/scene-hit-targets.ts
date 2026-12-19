@@ -12,6 +12,7 @@ import type { FloorLayout, RoomBox } from '../../main/scene/layout'
 import type { Scene } from '../../main/scene/scene'
 import { codepointCompare } from '../../main/scene/spec'
 import type { FarmCrops, FarmCrop, FarmPlot } from './farm-crops'
+import { farmCropEntries } from './farm-harvest'
 import { farmSignCell, type FarmLayout } from './farm-map'
 import type { CameraFrame } from './camera'
 import { SPRITE_BODY, spriteWorldOrigin, TILE_PX } from './draw-floor'
@@ -30,6 +31,8 @@ export type HitKind =
   | 'calendar-board'
   | 'farm-sign'
   | 'farm-crop'
+  | 'farm-harvest'
+  | 'farm-bin'
 
 /** 相对 stage 左上角的 CSS 像素矩形。 */
 export interface CssRect {
@@ -49,6 +52,10 @@ export type HitAction =
   | { readonly type: 'open-farm' }
   /** 农场作物（pixel-town-farm-map）：roomId 为 null 是私聊菜园的作物，否则是某群垄上的任务。 */
   | { readonly type: 'farm-task'; readonly taskId: string; readonly roomId: string | null }
+  /** 收获按钮（pixel-town-harvest）：可收获成熟作物热区右下角的子热区与 DOM 列表的收获按钮。 */
+  | { readonly type: 'farm-harvest'; readonly taskId: string }
+  /** 出货箱（pixel-town-harvest）：农场出货箱格的热区与 DOM 按钮，打开出货箱面板。 */
+  | { readonly type: 'open-farm-bin' }
 
 export interface HitTarget {
   readonly kind: HitKind
@@ -210,7 +217,14 @@ export interface FarmHitInput {
   readonly farm: FarmCrops
   readonly camera: CameraFrame
   readonly view: HitView
+  /** 可收获的 task id（pixel-town-harvest）：这些作物额外得到右下角的收获子热区。 */
+  readonly harvestable?: ReadonlySet<string>
+  /** 隐藏的 task id（本机已标记或已自动入箱）：不生成作物热区与收获子热区。 */
+  readonly hidden?: ReadonlySet<string>
 }
+
+/** 收获子热区的边长（世界源像素）：作物格右下角 8×8，不覆盖作物格其余区域（仍是打开任务面板 / 私聊卡的热区）。 */
+export const FARM_HARVEST_HIT_PX = 8
 
 /** 农场里一株作物在热区与 DOM 里的身份：id 在全部作物热区里唯一（同 task id 出现在多个 Bot 的私聊任务里时不撞）。 */
 export interface FarmCropAnchor {
@@ -226,20 +240,12 @@ export interface FarmCropAnchor {
  * 作物按 orderedFarmPlots 的同一顺序对位（第 i 垄的第 j 格是第 i 群的第 j 株）。
  */
 export function farmCropAnchors(farmLayout: FarmLayout, plots: readonly FarmPlot[], farm: FarmCrops): FarmCropAnchor[] {
-  const out: FarmCropAnchor[] = []
-  farm.garden.forEach((crop, index) => {
-    const at = farmLayout.garden.crops[index]
-    if (at !== undefined) out.push({ crop, roomId: null, world: at, id: `garden/${index}/${crop.id}` })
+  // 与 farm-harvest.ts 的 farmCropEntries 同一对位（菜园先、各垄按 orderedFarmPlots 同序）；这里只多带热区 / DOM 用的稳定 id
+  let gardenIndex = 0
+  return farmCropEntries(farmLayout, plots, farm).map((entry) => {
+    const id = entry.roomId === null ? `garden/${gardenIndex++}/${entry.crop.id}` : `plot/${entry.roomId}/${entry.crop.id}`
+    return { crop: entry.crop, roomId: entry.roomId, world: entry.cell, id }
   })
-  farmLayout.plots.forEach((row, index) => {
-    const plot = plots[index]
-    if (plot === undefined) return
-    plot.crops.forEach((crop, cropIndex) => {
-      const at = row.crops[cropIndex]
-      if (at !== undefined) out.push({ crop, roomId: plot.roomId, world: at, id: `plot/${plot.roomId}/${crop.id}` })
-    })
-  })
-  return out
 }
 
 /**
@@ -247,14 +253,33 @@ export function farmCropAnchors(farmLayout: FarmLayout, plots: readonly FarmPlot
  * 坐标换算、视口裁剪与空间顺序和 computeHitTargets 同一口径。
  */
 export function computeFarmHitTargets(input: FarmHitInput): HitTarget[] {
-  const raw: HitTarget[] = farmCropAnchors(input.farmLayout, input.plots, input.farm).map((anchor) => ({
-    kind: 'farm-crop',
-    id: anchor.id,
-    rect: cellRect(anchor.world.x, anchor.world.y),
-    action: { type: 'farm-task', taskId: anchor.crop.id, roomId: anchor.roomId }
-  }))
+  const harvestable = input.harvestable ?? EMPTY_IDS
+  const hidden = input.hidden ?? EMPTY_IDS
+  const raw: HitTarget[] = []
+  for (const anchor of farmCropAnchors(input.farmLayout, input.plots, input.farm)) {
+    if (hidden.has(anchor.crop.id)) continue
+    raw.push({ kind: 'farm-crop', id: anchor.id, rect: cellRect(anchor.world.x, anchor.world.y), action: { type: 'farm-task', taskId: anchor.crop.id, roomId: anchor.roomId } })
+    if (harvestable.has(anchor.crop.id)) {
+      // 收获子热区：作物格右下角 8×8 源像素，id `harvest/<anchor.id>`，走同一裁剪与 y/x/key 排序
+      raw.push({
+        kind: 'farm-harvest',
+        id: `harvest/${anchor.id}`,
+        rect: {
+          x: (anchor.world.x + 1) * TILE_PX - FARM_HARVEST_HIT_PX,
+          y: (anchor.world.y + 1) * TILE_PX - FARM_HARVEST_HIT_PX,
+          width: FARM_HARVEST_HIT_PX,
+          height: FARM_HARVEST_HIT_PX
+        },
+        action: { type: 'farm-harvest', taskId: anchor.crop.id }
+      })
+    }
+  }
+  // 出货箱格（pixel-town-harvest）：打开出货箱面板；农舍等其它固定景物没有热区
+  raw.push({ kind: 'farm-bin', id: 'farm-bin', rect: cellRect(input.farmLayout.bin.x, input.farmLayout.bin.y), action: { type: 'open-farm-bin' } })
   return clipAndSort(raw, input.camera, input.view)
 }
+
+const EMPTY_IDS: ReadonlySet<string> = new Set()
 
 /** 小人身体框在世界源像素里的矩形：帧左上角加身体偏移，走动中跟随小人层的落点规则。 */
 function bodyWorldRect(

@@ -550,6 +550,108 @@ button {
   outline-offset: 2px;
 }
 
+/* 收获按钮与出货箱按钮（pixel-town-harvest）：列表里每株可收获作物行内一个独立原生按钮，文字「可收获」/ Harvestable 不只靠颜色；
+   画布上的收获子热区与出货箱热区是场景叠层里的原生按钮（沿用热区按钮样式），这里只定列表里的两个按钮与面板关闭按钮。
+   按钮不能嵌套：一行（li）里作物按钮与收获按钮并列 */
+.pixel-farm__crop-row {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem;
+}
+
+/* 收获动画 / 出货箱提示的容器：铺满舞台、不接收指针事件，子元素按镜头帧定位 */
+.pixel-farm__effects {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.pixel-farm__harvest,
+.pixel-farm__bin-button,
+.pixel-farm-bin__close {
+  font: inherit;
+  color: inherit;
+  background: var(--px-card);
+  border: 1px solid var(--px-border);
+  padding: 0.1rem 0.5rem;
+  cursor: pointer;
+}
+
+.pixel-farm__crop[data-harvestable="true"] {
+  border-color: var(--px-ok);
+}
+
+.pixel-farm__harvest:focus-visible,
+.pixel-farm__bin-button:focus-visible,
+.pixel-farm-bin__close:focus-visible {
+  outline: 2px solid var(--px-accent);
+  outline-offset: 2px;
+}
+
+/* 出货箱面板：场景上方的居中浮层（定位与尺寸沿用 .pixel-floating-panel），今天 / 昨天两组按种类计数——
+   这是 farm-map 无计数条款的唯一例外；不显示金额、货币或其它数值 */
+.pixel-farm-bin {
+  top: 50%;
+  left: 50%;
+  width: min(22rem, 60vw);
+  transform: translate(-50%, -50%);
+}
+
+.pixel-farm-bin h3 {
+  margin: 0.4rem 0 0.2rem;
+  font-size: var(--pixel-font-unit);
+  color: var(--px-text);
+}
+
+.pixel-farm-bin ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pixel-farm-bin__empty {
+  margin: 0.2rem 0;
+  color: var(--px-muted);
+}
+
+/* 收获动画与出货箱新增物提示（正常动态效果）：aria-hidden、不接收指针事件、配色与提示条同一套主题变量；约 450ms 播完由组件移除；
+   减少动态效果或 quiet 下组件不渲染它们（这里再兜底关掉动画） */
+.pixel-farm-harvest-effect,
+.pixel-farm-bin-cue {
+  position: absolute;
+  z-index: 3;
+  box-sizing: border-box;
+  padding: 1px 6px;
+  border: 3px solid transparent;
+  border-image: var(--px-frame) 3 / 3px / 0 stretch;
+  background: var(--px-bubble);
+  color: var(--px-text);
+  font-size: var(--pixel-font-unit);
+  white-space: nowrap;
+  pointer-events: none;
+  transform: translate(-50%, -100%);
+  animation: pixel-farm-effect 450ms ease-out forwards;
+}
+
+@keyframes pixel-farm-effect {
+  from {
+    opacity: 1;
+    margin-top: 0;
+  }
+  to {
+    opacity: 0;
+    margin-top: -16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pixel-farm-harvest-effect,
+  .pixel-farm-bin-cue {
+    animation: none;
+  }
+}
+
 /* 只读私聊任务卡：场景上方的居中浮层（定位与尺寸沿用 .pixel-floating-panel，这里只定落点与内部版式） */
 .pixel-farm-card {
   top: 50%;

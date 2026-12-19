@@ -418,7 +418,8 @@ function townStepOffset(from: Cell | null, to: Cell, progress: number, cellPx: n
 }
 
 /** 小人落点：工位格底边中点对齐角色帧的脚底——帧比一格高，脚站在工位上、身体向上伸出。 */
-function spriteOrigin(cellX: number, cellY: number, cell: number, frameW: number, frameH: number, ox: number, oy: number): { x: number; y: number } {
+/** 小人 / 化身帧的落点（像素画布内）：帧清单的站立基点对齐格底边中点；农场化身（draw-farm）与小镇同一约定。 */
+export function spriteOrigin(cellX: number, cellY: number, cell: number, frameW: number, frameH: number, ox: number, oy: number): { x: number; y: number } {
   return {
     x: ox + cellX * cell + ((cell - frameW) / 2 | 0),
     y: oy + (cellY + 1) * cell - frameH
@@ -441,7 +442,8 @@ export function ambientOrigin(cellAt: Cell, sprite: AmbientSprite, cellPx: numbe
  * 完成动效（electron-office-actor-interaction）：正常动效下打勾图标按完成年龄上下跳动，四周画出四粒 2×2 的 status.done 色粒子；
  * 没有完成动效时逐像素不变。
  */
-function paintSprite(
+/** 画一个小人 / 化身帧（status 为 null 是玩家化身：走动取 walk、待机取 idle、不画状态图标）；农场化身复用同一画法与原调色板。 */
+export function paintSprite(
   buffer: PixelBuffer,
   atlas: Atlas,
   origin: { x: number; y: number },

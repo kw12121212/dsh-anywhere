@@ -87,7 +87,7 @@ import { drawFloor, TILE_PX, type AvatarDrawState, type DrawFloorInput, type Vie
 import { drawFarm, type DrawFarmInput } from './draw-farm'
 import { BEAT_MS } from './animation-clock'
 import { fnv1a32 } from '../../main/scene/appearance'
-import { CROP_SPECIES } from './farm-crops'
+import { CROP_SPECIES, type CropSpecies } from './farm-crops'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
 import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl } from './PixelShell'
@@ -4631,13 +4631,20 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
   const api = {
     getAvatarState: vi.fn<() => Promise<unknown>>(),
     saveAvatarState: vi.fn<(state: unknown) => Promise<boolean>>(),
-    markRead: vi.fn<(chatId: string) => Promise<void>>()
+    markRead: vi.fn<(chatId: string) => Promise<void>>(),
+    /** 收获标记（pixel-town-harvest）：本机 IPC 的替身。 */
+    getHarvested: vi.fn<() => Promise<string[]>>(),
+    markHarvested: vi.fn<(mark: unknown) => Promise<boolean>>()
   }
   beforeEach(() => {
     api.getAvatarState.mockReset().mockResolvedValue(null)
     api.saveAvatarState.mockReset().mockResolvedValue(true)
     api.markRead.mockReset().mockResolvedValue()
+    api.getHarvested.mockReset().mockResolvedValue([])
+    api.markHarvested.mockReset().mockResolvedValue(true)
     window.dshPixel = api as unknown as typeof window.dshPixel
+    // 本组默认正常动态效果：前面分组对 matchMedia 的桩可能泄漏，这里显式桩成不减少动态效果（用例内需要时再覆盖）
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: false, addEventListener: () => {}, removeEventListener: () => {} } as never)
     stubStageSize(1280, 720)
     drawCalls.mockClear()
     farmDraws.mockClear()
@@ -4682,6 +4689,12 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     await flush()
     await wait(40)
   }
+  /** 带属性筛选的点击（testid + 额外属性）。 */
+  const clickSel = async (host: HTMLElement, selector: string): Promise<void> => {
+    ;(host.querySelector(selector) as HTMLElement).click()
+    await flush()
+    await wait(40)
+  }
   const key = (code: string): void => {
     window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true }))
   }
@@ -4704,7 +4717,7 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     const p = (n: number): string => String(n).padStart(2, '0')
     return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
   }
-  const speciesOf = (id: string): string => CROP_SPECIES[fnv1a32(id) % CROP_SPECIES.length]
+  const speciesOf = (id: string): CropSpecies => CROP_SPECIES[fnv1a32(id) % CROP_SPECIES.length]
 
   it('总览列表始终有「进入农场」；进入后主区域只渲染农场（画布、热区、侧栏），面包屑为「小镇 › 农场」，点「小镇」回全景', async () => {
     const host = mountFarm(farmTeam())
@@ -4893,11 +4906,13 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     expect(api.markRead).toHaveBeenCalledWith('bot-alice')
   })
 
-  it('进入农场后不处理化身方向键 / WASD / Enter：不移动、不保存位置、不打开相邻交互物、不显示化身提示条；回小镇后化身格与朝向不变', async () => {
+  // 【适配理由：pixel-town-harvest 农场启用了独立化身——方向键 / WASD 在可通行格逐格移动、Enter 收获相邻成熟作物（私聊菜园 p-2 恰在出生格上方且 done）；
+  //  仍然不保存、不读写 pixel-avatar.json、不动小镇化身；原「不处理按键」断言按 MODIFIED 规范改为「处理按键但只动农场化身」】
+  it('农场化身独立于小镇化身：出生 (1,2) 朝下，方向键 / WASD 在可通行格逐格移动（不可通行不动），Enter 收获相邻成熟作物并走本机标记；不保存、不读写 pixel-avatar.json；回小镇后小镇化身格与朝向不变', async () => {
     const host = mountFarm(farmTeam())
     await flush()
     await wait(40)
-    // 先证明按键在小镇里有效：按一次方向键走一步并保存位置
+    // 先在小镇里走一步并保存位置，作为回小镇后的对照
     key('ArrowRight')
     await flush()
     await wait(500)
@@ -4906,24 +4921,241 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     expect(before).not.toBeNull()
     await click(host, 'open-farm')
     const savedBeforeFarm = api.saveAvatarState.mock.calls.length
+    const getBeforeFarm = api.getAvatarState.mock.calls.length
+    // 出生：农场化身在 (1,2) 朝下，上方 (1,1) 是菜园里成熟的 p-2 → 头顶提示「收获」
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 1, y: 2 })
+    expect(lastFarm()?.avatar?.facing).toBe('down')
+    expect(q(host, 'avatar-prompt')?.textContent).toBe(zh.farmHarvestPrompt)
     key('ArrowRight')
-    key('KeyW')
-    key('KeyA')
-    key('Enter')
-    const canvas = host.querySelector('canvas') as HTMLCanvasElement
-    canvas.dispatchEvent(new MouseEvent('click', { clientX: 200, clientY: 200, button: 0, bubbles: true, cancelable: true }))
     await flush()
-    await wait(200)
-    expect(api.saveAvatarState.mock.calls.length).toBe(savedBeforeFarm)
-    expect(host.querySelector('.pixel-panel')).toBeNull()
+    await wait(40)
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 2, y: 2 })
+    expect(lastFarm()?.avatar?.facing).toBe('right')
     expect(q(host, 'avatar-prompt')).toBeNull()
-    expect(lastFarm()).toBeDefined()
+    // WASD（e.code 形态）：左回 (1,2)；上方是菜园土垄不可通行，只转向不移动
+    key('KeyA')
+    await flush()
+    await wait(40)
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 1, y: 2 })
+    key('KeyW')
+    await flush()
+    await wait(40)
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 1, y: 2 })
+    expect(lastFarm()?.avatar?.facing).toBe('up')
+    // Enter：收获相邻的 p-2（updatedAt 回退为有效开始时间 = T0）
+    soundLog.notes.length = 0
+    key('Enter')
+    await flush()
+    await wait(40)
+    expect(api.markHarvested).toHaveBeenCalledTimes(1)
+    expect(api.markHarvested.mock.calls[0]?.[0]).toEqual({ id: 'p-2', updatedAt: T0 })
+    expect(host.querySelector('[data-testid="farm-garden-item"][data-task-id="p-2"]')).toBeNull()
+    expect(soundLog.notes).toEqual([SOUND_PATTERNS.harvest])
+    expect(lastFarm()?.hidden).toEqual(new Set(['p-2']))
+    // 不保存、不再读化身状态、不开面板；回小镇后小镇化身格与朝向不变
+    expect(api.saveAvatarState.mock.calls.length).toBe(savedBeforeFarm)
+    expect(api.getAvatarState.mock.calls.length).toBe(getBeforeFarm)
+    expect(host.querySelector('.pixel-panel')).toBeNull()
     await click(host, 'crumb-overview')
     await wait(60)
     const after = lastTownAvatar()
     expect(after?.cell).toEqual(before?.cell)
     expect(after?.facing).toEqual(before?.facing)
     expect(api.saveAvatarState.mock.calls.length).toBe(savedBeforeFarm)
+  })
+
+  /** 带今天 / 昨天 / 4 天前 done 作物与一个 review 作物的团队：room-1 三株，room-2 一株 review；菜园 p-1 进行中。 */
+  const harvestTeam = (): Record<string, unknown> => ({
+    ...team,
+    rooms: [
+      {
+        ...(team.rooms[0] as Record<string, unknown>),
+        tasks: {
+          't-today': { id: 't-today', status: 'done', startedAt: fixed(-3 * HOUR), updatedAt: fixed(-HOUR), goal: '今天完成' },
+          't-yesterday': { id: 't-yesterday', status: 'done', startedAt: fixed(-30 * HOUR), updatedAt: fixed(-26 * HOUR), goal: '昨天完成' },
+          't-old': { id: 't-old', status: 'done', startedAt: fixed(-5 * 24 * HOUR), updatedAt: fixed(-4 * 24 * HOUR), goal: '四天前完成' }
+        }
+      },
+      { ...(team.rooms[1] as Record<string, unknown>), tasks: { 't-review': { id: 't-review', status: 'review', startedAt: fixed(-HOUR) } } }
+    ],
+    bots: [{ ...(team.bots[0] as Record<string, unknown>), tasks: [{ id: 'p-1', title: '整理周报', status: 'running', startedAt: fixed(-30 * 60_000), updatedAt: fixed(-5 * 60_000) }] }]
+  })
+  const DAY = 24 * HOUR
+  expect(DAY).toBe(86_400_000)
+
+  it('收获入口：可收获的成熟作物有收获按钮与「可收获」文字（不只靠颜色），非 done 没有收获入口，4 天前的 done 作物进入即隐藏且不出热区；收获按钮可读名称含群名与种类', async () => {
+    const host = mountFarm(harvestTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(60)
+    expect(all(host, 'farm-crop-item').map((el) => el.getAttribute('data-task-id')).sort()).toEqual(['t-review', 't-today', 't-yesterday'])
+    expect(all(host, 'farm-harvest-btn').map((b) => b.getAttribute('data-task-id')).sort()).toEqual(['t-today', 't-yesterday'])
+    expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')?.getAttribute('data-harvestable')).toBe('true')
+    expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-review"]')?.getAttribute('data-harvestable')).toBe('false')
+    expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')?.textContent).toContain(zh.farmHarvestable)
+    expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-review"]')?.textContent).not.toContain(zh.farmHarvestable)
+    expect(host.querySelector('[data-testid="farm-harvest-btn"][data-task-id="t-today"]')?.getAttribute('aria-label')).toBe(zh.farmHarvestAria('平台组', zh.farmSpecies[speciesOf('t-today')]))
+    // 画布：可收获作物有收获子热区（右下角 8×8）；自动入箱的 t-old 没有作物热区也没有收获热区；出货箱有热区
+    expect(all(host, 'farm-harvest-hit').map((b) => b.getAttribute('data-target-id')).sort()).toEqual(['harvest/plot/room-1/t-today', 'harvest/plot/room-1/t-yesterday'])
+    expect(host.querySelector('[data-testid="farm-crop-hit"][data-task-id="t-old"]')).toBeNull()
+    expect(q(host, 'farm-bin-hit')).not.toBeNull()
+    expect(q(host, 'farm-bin-button')?.textContent).toBe(zh.farmBinButton)
+    // 点作物格的其余区域（作物热区 / 列表作物行）仍打开任务面板：收获是独立入口
+    await clickSel(host, '[data-testid="farm-crop-item"][data-task-id="t-today"]')
+    expect(q(host, 'farm-private-task-card')).toBeNull()
+    expect(host.querySelector('.pixel-floating-panel')).not.toBeNull()
+    key('Escape')
+    await flush()
+  })
+
+  it('点收获按钮或画布收获子热区：只调本机 markHarvested({id,updatedAt})、立即从列表与热区隐藏、播 harvest 音效；正常动态效果播收获动画与出货箱提示约 450ms 后移除；减少动态效果直接消失', async () => {
+    const host = mountFarm(harvestTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(60)
+    soundLog.notes.length = 0
+    await clickSel(host, '[data-testid="farm-harvest-btn"][data-task-id="t-today"]')
+    expect(api.markHarvested).toHaveBeenCalledTimes(1)
+    expect(api.markHarvested.mock.calls[0]?.[0]).toEqual({ id: 't-today', updatedAt: fixed(-HOUR) })
+    expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')).toBeNull()
+    expect(host.querySelector('[data-testid="farm-harvest-btn"][data-task-id="t-today"]')).toBeNull()
+    // 点按钮本身还有一声界面 click（既有全局 onClick），收获音效恰播一次
+    expect(soundLog.notes.filter((notes) => notes === SOUND_PATTERNS.harvest)).toHaveLength(1)
+    expect(soundLog.notes.length).toBeLessThanOrEqual(2)
+    expect(q(host, 'farm-harvest-effect')?.textContent).toBe(zh.farmHarvestEffect)
+    expect(q(host, 'farm-bin-cue')?.textContent).toBe(zh.farmBinCue)
+    expect(q(host, 'farm-effects')?.getAttribute('aria-hidden')).toBe('true')
+    await wait(600)
+    expect(q(host, 'farm-harvest-effect')).toBeNull()
+    expect(q(host, 'farm-bin-cue')).toBeNull()
+    // 画布子热区收获另一株
+    await click(host, 'farm-harvest-hit')
+    expect(api.markHarvested).toHaveBeenCalledTimes(2)
+    expect(api.markHarvested.mock.calls[1]?.[0]).toEqual({ id: 't-yesterday', updatedAt: fixed(-26 * HOUR) })
+    expect(all(host, 'farm-harvest-btn')).toEqual([])
+    expect(all(host, 'farm-harvest-hit')).toEqual([])
+    expect(lastFarm()?.hidden).toEqual(new Set(['t-today', 't-yesterday', 't-old']))
+    // 减少动态效果：收获直接消失，不渲染动画覆盖层
+    const mm = vi.spyOn(window, 'matchMedia').mockReturnValue({ matches: true, addEventListener: () => {}, removeEventListener: () => {} } as never)
+    api.getHarvested.mockResolvedValue([])
+    api.markHarvested.mockClear()
+    const still = mountFarm(harvestTeam())
+    await flush()
+    await click(still, 'open-farm')
+    await wait(60)
+    await clickSel(still, '[data-testid="farm-harvest-btn"][data-task-id="t-today"]')
+    expect(api.markHarvested).toHaveBeenCalledTimes(1)
+    expect(api.markHarvested.mock.calls[0]?.[0]).toEqual({ id: 't-today', updatedAt: fixed(-HOUR) })
+    expect(still.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')).toBeNull()
+    expect(q(still, 'farm-harvest-effect')).toBeNull()
+    expect(q(still, 'farm-bin-cue')).toBeNull()
+    mm.mockRestore()
+  })
+
+  it('本机已收获标记：getHarvested 返回的 id 进入即隐藏且不可收获；标记失败只影响下次启动前的会话（本次仍隐藏）；只读宿主可收获且零远端调用', async () => {
+    api.getHarvested.mockResolvedValue(['t-yesterday'])
+    api.markHarvested.mockRejectedValue(new Error('EIO'))
+    const host = mountFarm({ ...harvestTeam(), readOnly: true })
+    await flush()
+    await click(host, 'open-farm')
+    await wait(60)
+    expect(api.getHarvested).toHaveBeenCalledTimes(1)
+    expect(api.getHarvested.mock.calls[0]).toEqual([])
+    expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).toBeNull()
+    expect(all(host, 'farm-harvest-btn').map((b) => b.getAttribute('data-task-id'))).toEqual(['t-today'])
+    await click(host, 'farm-harvest-btn')
+    expect(api.markHarvested).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')).toBeNull()
+    expect(lastFarm()?.hidden).toEqual(new Set(['t-today', 't-yesterday', 't-old']))
+  })
+
+  it('出货箱面板：按钮 / 画布热区 / 化身相邻 Enter 都能打开；今天与昨天按固定种类顺序计数（data-species / data-count），空日空态，不显示金额；Escape 关闭焦点回触发按钮；计数不看本机标记', async () => {
+    const host = mountFarm(harvestTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(60)
+    const binBtn = q<HTMLButtonElement>(host, 'farm-bin-button')
+    binBtn.focus()
+    await click(host, 'farm-bin-button')
+    const panel = q(host, 'farm-bin-panel')
+    expect(panel).not.toBeNull()
+    expect(panel?.getAttribute('role')).toBe('dialog')
+    expect(panel?.getAttribute('aria-label')).toBe(zh.farmBinTitle)
+    expect(q(host, 'farm-bin-today')?.textContent).toBe(zh.farmBinToday)
+    expect(q(host, 'farm-bin-yesterday')?.textContent).toBe(zh.farmBinYesterday)
+    const rows = (testid: string): string[][] => [...(q(host, testid)?.querySelectorAll<HTMLElement>('[data-testid="farm-bin-row"]') ?? [])].map((row) => [row.dataset.species ?? '', row.dataset.count ?? '', row.textContent ?? ''])
+    const sToday = speciesOf('t-today')
+    const sYesterday = speciesOf('t-yesterday')
+    expect(rows('farm-bin-today-list')).toEqual([[sToday, '1', zh.farmBinRow(zh.farmSpecies[sToday], 1)]])
+    expect(rows('farm-bin-yesterday-list')).toEqual([[sYesterday, '1', zh.farmBinRow(zh.farmSpecies[sYesterday], 1)]])
+    // 不显示金额 / 货币 / 小数：面板文字只有种类名、计数与分组标题
+    expect(panel?.textContent).not.toMatch(/[¥$€£]|\d+\.\d+/)
+    // 焦点进面板；Escape 关闭后回到触发按钮
+    expect(document.activeElement).toBe(q(host, 'farm-bin-close'))
+    key('Escape')
+    await flush()
+    expect(q(host, 'farm-bin-panel')).toBeNull()
+    expect(document.activeElement).toBe(binBtn)
+    // 画布热区打开；面板开着时方向键不动农场化身；Escape 回热区
+    const hit = q<HTMLButtonElement>(host, 'farm-bin-hit')
+    hit.focus()
+    await click(host, 'farm-bin-hit')
+    expect(q(host, 'farm-bin-panel')).not.toBeNull()
+    const cellBefore = lastFarm()?.avatar?.cell
+    key('ArrowRight')
+    await flush()
+    await wait(40)
+    expect(lastFarm()?.avatar?.cell).toEqual(cellBefore)
+    key('Escape')
+    await flush()
+    expect(q(host, 'farm-bin-panel')).toBeNull()
+    expect(document.activeElement).toBe(hit)
+    // 空日空态：没有今天 / 昨天 done 作物时两组都显示空态
+    const quiet = mountFarm(team)
+    await flush()
+    await click(quiet, 'open-farm')
+    await wait(60)
+    await click(quiet, 'farm-bin-button')
+    expect(q(quiet, 'farm-bin-today-empty')?.textContent).toBe(zh.farmBinEmpty)
+    expect(q(quiet, 'farm-bin-yesterday-empty')?.textContent).toBe(zh.farmBinEmpty)
+    // 本机标记不改变计数：收获一株后重开面板，今天仍是 1
+    await click(host, 'farm-bin-button')
+    await click(host, 'farm-bin-close')
+    await click(host, 'farm-harvest-btn')
+    await click(host, 'farm-bin-button')
+    expect(rows('farm-bin-today-list')).toEqual([[sToday, '1', zh.farmBinRow(zh.farmSpecies[sToday], 1)]])
+  })
+
+  it('English：收获与出货箱文案是英文（可收获 / 收获 / 看出货箱 / 出货箱 / 今天 / 昨天 / 空态 / 计数行），数据名称原样', async () => {
+    const host = mountFarm(harvestTeam(), { lang: 'en' })
+    await flush()
+    await click(host, 'open-farm')
+    await wait(60)
+    expect(q(host, 'farm-bin-button')?.textContent).toBe(en.farmBinButton)
+    expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')?.textContent).toContain(en.farmHarvestable)
+    const btn = host.querySelector('[data-testid="farm-harvest-btn"][data-task-id="t-today"]')
+    expect(btn?.textContent).toBe(en.farmHarvestable)
+    expect(btn?.getAttribute('aria-label')).toBe(en.farmHarvestAria('平台组', en.farmSpecies[speciesOf('t-today')]))
+    // 相邻提示：走到成熟作物下方走道的化身头顶显示 Harvest
+    await click(host, 'farm-bin-button')
+    expect(q(host, 'farm-bin-panel')?.getAttribute('aria-label')).toBe(en.farmBinTitle)
+    expect(q(host, 'farm-bin-today')?.textContent).toBe(en.farmBinToday)
+    expect(q(host, 'farm-bin-yesterday')?.textContent).toBe(en.farmBinYesterday)
+    expect(q(host, 'farm-bin-close')?.textContent).toBe(en.farmBinClose)
+    expect(q(host, 'farm-bin-row')?.textContent).toBe(en.farmBinRow(en.farmSpecies[speciesOf('t-today')], 1))
+    key('Escape')
+    await flush()
+    await click(host, 'farm-harvest-btn')
+    expect(q(host, 'farm-harvest-effect')?.textContent).toBe(en.farmHarvestEffect)
+    expect(q(host, 'farm-bin-cue')?.textContent).toBe(en.farmBinCue)
+    // 收获相关文案在 English 下没有未本地化中文
+    for (const testid of ['farm-bin-button', 'farm-harvest-effect', 'farm-bin-cue', 'farm-crop-list', 'farm-garden']) {
+      const el = q(host, testid)
+      // 群名、任务目标是数据（中文），只检查收获 / 出货箱相关文字：列表里的「可收获」文字与按钮
+      if (testid === 'farm-crop-list' || testid === 'farm-garden') {
+        for (const node of el?.querySelectorAll('.pixel-farm__crop-harvestable, .pixel-farm__harvest') ?? []) expect(node.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+      } else expect(el?.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+    }
   })
 
   it('作物模型页面可见时最多每分钟重算一次：同一分钟内团队数据变化不立即反映，过一分钟后随动画时钟补算', async () => {

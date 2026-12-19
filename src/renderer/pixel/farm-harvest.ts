@@ -29,22 +29,26 @@ export const FARM_STEP: Readonly<Record<FarmFacing, Cell>> = {
   left: { x: -1, y: 0 },
   right: { x: 1, y: 0 }
 }
-/** 键盘方向键 / WASD（大小写不敏感）到朝向的映射；其它键返回 null。 */
+/** 键盘方向键 / WASD（大小写不敏感；也接受 e.code 形态的 KeyW/A/S/D）到朝向的映射；其它键返回 null。 */
 export function farmFacingForKey(key: string): FarmFacing | null {
   switch (key) {
     case 'ArrowDown':
+    case 'KeyS':
     case 's':
     case 'S':
       return 'down'
     case 'ArrowUp':
+    case 'KeyW':
     case 'w':
     case 'W':
       return 'up'
     case 'ArrowLeft':
+    case 'KeyA':
     case 'a':
     case 'A':
       return 'left'
     case 'ArrowRight':
+    case 'KeyD':
     case 'd':
     case 'D':
       return 'right'

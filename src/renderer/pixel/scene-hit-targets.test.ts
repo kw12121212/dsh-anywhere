@@ -5,7 +5,7 @@ import type { FloorLayout, RoomBox } from '../../main/scene/layout'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
 import { fitFrame, roomFraming, townFraming, transitionFrame } from './camera'
 import { SPRITE_BODY } from './draw-floor'
-import { computeFarmHitTargets, computeHitTargets, farmCropAnchors, hitTargetKey, hitTargetsSignature, isDragPast, type HitInput, type HitTarget } from './scene-hit-targets'
+import { computeFarmHitTargets, computeHitTargets, FARM_HARVEST_HIT_PX, farmCropAnchors, hitTargetKey, hitTargetsSignature, isDragPast, type HitInput, type HitTarget } from './scene-hit-targets'
 import { buildFarmLayout, orderedFarmPlots } from './farm-map'
 import type { FarmCrop, FarmCrops } from './farm-crops'
 
@@ -308,7 +308,9 @@ describe('scene-hit-targets > 农场路牌与农场作物（pixel-town-farm-map�
       ['plot/room-a/t-2', 'room-a', { x: 2, y: 3 }]
     ])
     const targets = computeFarmHitTargets({ farmLayout, plots, farm, camera: { x: 0, y: 0, scale: 3 }, view: view(200, 500) })
+    // 【适配理由：pixel-town-harvest 农场热区多了出货箱格（farm-bin，bin 固定在 (2,0)，按 y/x 排在最前）；未传 harvestable 时没有收获子热区】
     expect(targets.map((target) => [hitTargetKey(target), target.rect, target.action])).toEqual([
+      ['farm-bin:farm-bin', { x: 96, y: 0, width: 48, height: 48 }, { type: 'open-farm-bin' }],
       ['farm-crop:garden/0/p-1', { x: 0, y: 48, width: 48, height: 48 }, { type: 'farm-task', taskId: 'p-1', roomId: null }],
       ['farm-crop:garden/1/p-1', { x: 48, y: 48, width: 48, height: 48 }, { type: 'farm-task', taskId: 'p-1', roomId: null }],
       ['farm-crop:garden/2/p-3', { x: 96, y: 48, width: 48, height: 48 }, { type: 'farm-task', taskId: 'p-3', roomId: null }],
@@ -320,6 +322,7 @@ describe('scene-hit-targets > 农场路牌与农场作物（pixel-town-farm-map�
     // 整格落在视口外的作物不生成热区
     const narrow = computeFarmHitTargets({ farmLayout, plots, farm, camera: { x: 0, y: 0, scale: 3 }, view: view(140, 500) })
     expect(narrow.map((target) => [hitTargetKey(target), target.rect.width])).toEqual([
+      ['farm-bin:farm-bin', 44],
       ['farm-crop:garden/0/p-1', 48],
       ['farm-crop:garden/1/p-1', 48],
       ['farm-crop:garden/2/p-3', 44],
@@ -327,6 +330,27 @@ describe('scene-hit-targets > 农场路牌与农场作物（pixel-town-farm-map�
       ['farm-crop:plot/room-a/t-2', 44]
     ])
     const short = computeFarmHitTargets({ farmLayout, plots, farm, camera: { x: 0, y: 0, scale: 3 }, view: view(800, 100) })
-    expect(short.map(hitTargetKey)).toEqual(['farm-crop:garden/0/p-1', 'farm-crop:garden/1/p-1', 'farm-crop:garden/2/p-3', 'farm-crop:garden/3/p-4'])
+    // 出货箱在 (2,0)，与菜园行（第 1 行）一起落在 100 高的视口里；第 3 行起的群垄不在
+    expect(short.map(hitTargetKey)).toEqual(['farm-bin:farm-bin', 'farm-crop:garden/0/p-1', 'farm-crop:garden/1/p-1', 'farm-crop:garden/2/p-3', 'farm-crop:garden/3/p-4'])
+  })
+  it('收获子热区（pixel-town-harvest）：可收获的成熟作物在右下角多一个 8×8 源像素的 farm-harvest 子热区（id harvest/<anchor.id>、动作 farm-harvest），作物格本身仍是打开任务面板的热区；隐藏的作物（本机已标记 / 自动入箱）不生成任何热区', () => {
+    const crop = (id: string): FarmCrop => ({ id, species: 'wheat', status: 'done', form: 'mature', marker: null, labelKey: 'farmCropMature', updatedAt: 0 })
+    const farm: FarmCrops = { plots: [{ roomId: 'room-a', crops: [crop('t-1'), crop('t-2'), crop('t-3')], tree: null }], garden: [crop('p-1')] }
+    const order = ['room-a']
+    const farmLayout = buildFarmLayout(layout, farm, order)
+    const plots = orderedFarmPlots(layout, farm, order)
+    const camera = { x: 0, y: 0, scale: 1 }
+    const targets = computeFarmHitTargets({ farmLayout, plots, farm, camera, view: view(800, 500), harvestable: new Set(['t-1', 'p-1']), hidden: new Set(['t-3']) })
+    expect(targets.map((target) => [hitTargetKey(target), target.rect, target.action])).toEqual([
+      ['farm-bin:farm-bin', { x: 32, y: 0, width: 16, height: 16 }, { type: 'open-farm-bin' }],
+      ['farm-crop:garden/0/p-1', { x: 0, y: 16, width: 16, height: 16 }, { type: 'farm-task', taskId: 'p-1', roomId: null }],
+      // 收获子热区：作物格右下角 8×8（16 − 8 = 8 起）；空间顺序按裁剪后矩形的 y / x / key，所以它排在所在格之后、下一行作物之前或之后视 y 而定
+      ['farm-harvest:harvest/garden/0/p-1', { x: 8, y: 24, width: 8, height: 8 }, { type: 'farm-harvest', taskId: 'p-1' }],
+      ['farm-crop:plot/room-a/t-1', { x: 16, y: 48, width: 16, height: 16 }, { type: 'farm-task', taskId: 't-1', roomId: 'room-a' }],
+      // t-2 不可收获：只有作物热区；t-3 隐藏：没有任何热区
+      ['farm-crop:plot/room-a/t-2', { x: 32, y: 48, width: 16, height: 16 }, { type: 'farm-task', taskId: 't-2', roomId: 'room-a' }],
+      ['farm-harvest:harvest/plot/room-a/t-1', { x: 24, y: 56, width: 8, height: 8 }, { type: 'farm-harvest', taskId: 't-1' }]
+    ])
+    expect(FARM_HARVEST_HIT_PX).toBe(8)
   })
 })

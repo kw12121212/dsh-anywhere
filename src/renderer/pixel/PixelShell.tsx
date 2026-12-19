@@ -44,6 +44,7 @@ import { bubbleKey, computeSceneBubbles, sceneBubblesSignature, type SceneBubble
 import { computeFarmHitTargets, computeHitTargets, farmCropAnchors, hitTargetKey, hitTargetsSignature, isDragPast, type FarmCropAnchor, type HitAction, type HitTarget } from './scene-hit-targets'
 import { computeInworldPanels, INWORLD_BORDER, inworldPanelsSignature, toInworldDrawLayer, type InworldPanel, type InworldRow } from './inworld-info'
 import { buildFarmCrops, type FarmCrop, type FarmCrops, type FarmPlot } from './farm-crops'
+import { cropHarvestState, farmAdjacentInteractables, farmBinCounts, farmCropEntries, farmFacingForKey, farmHarvestView, farmStep, FARM_SPAWN, FARM_SPAWN_FACING, type FarmBinCounts, type FarmFacing, type FarmHarvestView, type FarmInteractable } from './farm-harvest'
 import { buildFarmLayout, farmBuildingOrder, farmFramingPx, orderedFarmPlots, type FarmLayout, type FarmPlotRow } from './farm-map'
 import { drawFarm } from './draw-farm'
 import {
@@ -793,6 +794,33 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   )
   const farmAnchorMap = useMemo(() => new Map(farmAnchors.map((anchor) => [anchor.id, anchor])), [farmAnchors])
   const farmGoals = useMemo(() => farmGoalMap(team), [team])
+  // ── 收获与出货箱（pixel-town-harvest）────────────────────────────────────────
+  /** 农场化身：独立于小镇化身的运行态，每次进入农场从固定走道格 (1,2) 朝下出发；不持久化、不读写 pixel-avatar.json、不动小镇化身。 */
+  const farmAvatarRef = useRef<{ cell: Cell; facing: FarmFacing }>({ cell: FARM_SPAWN, facing: FARM_SPAWN_FACING })
+  /** 本机已收获的 task id：进入农场时经 getHarvested 读一次（按主机隔离），收获时乐观加入；markHarvested 失败只影响下次启动前。 */
+  const [farmHarvested, setFarmHarvested] = useState<ReadonlySet<string>>(() => new Set())
+  const farmHarvestedRef = useRef(farmHarvested)
+  farmHarvestedRef.current = farmHarvested
+  /** 收获视图（可收获 / 隐藏集合）：随作物模型、本机标记与分钟 tick 重算；时间取注入时钟。 */
+  const farmHarvest = useMemo<FarmHarvestView | null>(
+    () => (farmCrops === null ? null : farmHarvestView(farmCrops, farmHarvested, daylightNowRef.current())),
+    [farmCrops, farmHarvested, farmVisTick]
+  )
+  const farmHarvestRef = useRef(farmHarvest)
+  farmHarvestRef.current = farmHarvest
+  /** 出货箱计数：今天 / 昨天按种类，只由任务数据推导、不看本机标记；随作物模型与分钟 tick 重算。 */
+  const farmBin = useMemo<FarmBinCounts | null>(() => (farmCrops === null ? null : farmBinCounts(farmCrops, daylightNowRef.current())), [farmCrops, farmVisTick])
+  /** 出货箱面板：开着时焦点在面板内，Escape 关闭并把焦点回到触发控件。 */
+  const [farmBinOpen, setFarmBinOpen] = useState(false)
+  const farmBinOpenRef = useRef(farmBinOpen)
+  farmBinOpenRef.current = farmBinOpen
+  const farmBinTriggerRef = useRef<HTMLElement | null>(null)
+  const farmBinRef = useRef<HTMLDivElement | null>(null)
+  /** 正常动态效果下的收获动画（作物格）与出货箱新增物提示（出货箱格）：约 450ms 后移除；减少动态效果 / quiet 不渲染。 */
+  const FARM_EFFECT_MS = 450
+  const [farmEffects, setFarmEffects] = useState<readonly { seq: number; x: number; y: number; kind: 'harvest' | 'bin' }[]>([])
+  const farmEffectSeqRef = useRef(0)
+  const farmEffectTimerRef = useRef<number | null>(null)
   farmTickRef.current = () => {
     if (!farmViewRef.current || document.hidden || farmComputedAtRef.current === null) return
     if (daylightNowRef.current() - farmComputedAtRef.current < DAYLIGHT_MINUTE_MS) return
@@ -1530,11 +1558,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       } else if (e.key === 'Escape') {
         // 先关最上层的浮层（搜索 / 需要你 / 管理 / 设置面板），其次是房间对象面板；关闭后焦点回到触发元素
         // 农场里（pixel-town-farm-map）最优先关只读私聊任务卡（焦点回触发作物）；任何一步都不离开农场
-        if (farmViewRef.current && farmPrivateTaskIdRef.current !== null) {
-          setFarmPrivateTaskId(null)
-          return
-        }
-        if (panelRef.current !== 'none') setPanel('none')
+      if (farmViewRef.current && farmPrivateTaskIdRef.current !== null) {
+        setFarmPrivateTaskId(null)
+        return
+      }
+      // 其次关出货箱面板（pixel-town-harvest）：焦点回到触发控件；再次关房间对象面板；都不开时留在农场不离开
+      if (farmViewRef.current && farmBinOpenRef.current) {
+        closeFarmBin()
+        return
+      }
+      if (panelRef.current !== 'none') setPanel('none')
         else if (roomObjectTabRef.current !== null) setRoomObjectTab(null)
       }
     }
@@ -1632,15 +1665,44 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         const farm = farmCropsRef.current
         const geom = farmLayoutRef.current
         if (farm !== null && geom !== null) {
-          syncHits(computeFarmHitTargets({ farmLayout: geom, plots: farmPlotsRef.current, farm, camera: cameraRef.current, view: { cssW, cssH, dpr } }))
+          // 收获（pixel-town-harvest）：隐藏的作物不出热区也不画，可收获的作物多一个右下角收获子热区；农场化身画在作物之上
+          const harvest = farmHarvestRef.current ?? farmHarvestView(farm, farmHarvestedRef.current, daylightNowRef.current())
+          syncHits(
+            computeFarmHitTargets({
+              farmLayout: geom,
+              plots: farmPlotsRef.current,
+              farm,
+              camera: cameraRef.current,
+              view: { cssW, cssH, dpr },
+              harvestable: harvest.harvestable,
+              hidden: harvest.hidden
+            })
+          )
+          const avatar = farmAvatarRef.current
           paint(
             createSurface(canvas, cssW, cssH, dpr),
-            drawFarm({ layout: layout ?? FARM_BASE_LAYOUT, farm, order: farmOrderRef.current, atlas, view, background: SCENE_BACKGROUND, daylight: daylightRef.current })
+            drawFarm({
+              layout: layout ?? FARM_BASE_LAYOUT,
+              farm,
+              order: farmOrderRef.current,
+              atlas,
+              view,
+              background: SCENE_BACKGROUND,
+              daylight: daylightRef.current,
+              hidden: harvest.hidden,
+              avatar: { cell: avatar.cell, facing: avatar.facing, moving: false, appearance: avatarLook },
+              animPhase: animPhaseRef.current,
+              staticFrames: staticRef.current
+            })
           )
+          // 农场化身相邻提示（pixel-town-harvest）：成熟作物「收获」/ 出货箱「看出货箱」，Enter 执行（与小镇化身同一提示条与确认语义）
+          const first = farmAdjacentInteractables(geom, farmPlotsRef.current, farm, farmHarvestedRef.current, daylightNowRef.current(), avatar.cell)[0]
+          syncAvatarPrompt(first === undefined ? null : farmPromptOf(first), avatar.cell)
+        } else {
+          syncAvatarPrompt(null, null)
         }
         syncBubbles([])
         syncInworld([])
-        syncAvatarPrompt(null, null)
         positionFarmSigns()
         return
       }
@@ -1704,21 +1766,86 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
   }, [nav, atlas, canvasTick, farmView, farmCrops])
 
-  /** 进入农场（路牌热区、键盘激活或总览列表的入口按钮）：不改导航，回到小镇时仍在原来的取景。 */
+  /** 读一次本机已收获标记（与主进程的 30 天淘汰同一口径）：合并进当前集合，失败静默。 */
+  const loadFarmHarvested = (): void => {
+    const api = window.dshPixel
+    if (api?.getHarvested === undefined) return
+    api
+      .getHarvested()
+      .then((ids) => {
+        if (!Array.isArray(ids)) return
+        setFarmHarvested((prev) => new Set([...prev, ...ids.filter((id): id is string => typeof id === 'string')]))
+      })
+      .catch(() => {})
+  }
+  /** 进入农场（路牌热区、键盘激活或总览列表的入口按钮）：不改导航，回到小镇时仍在原来的取景；
+   *  农场化身每次从 (1,2) 朝下出发，并读一次本机已收获标记。 */
   const enterFarm = (): void => {
+    farmAvatarRef.current = { cell: FARM_SPAWN, facing: FARM_SPAWN_FACING }
     setFarmView(true)
+    loadFarmHarvested()
   }
   /** 离开农场回到小镇：私聊任务卡、群任务面板与聚焦请求一并收起（面板开着离开时不抢焦点）。 */
   const exitFarm = (): void => {
     setFarmPrivateTaskId(null)
     setFarmPanelRoomId(null)
     setFarmFocusTaskId(null)
+    setFarmBinOpen(false)
+    setFarmEffects([])
     if (roomObjectTabRef.current !== null) {
       skipObjectsRestoreRef.current = true
       setRoomObjectTab(null)
     }
     setFarmView(false)
   }
+  /** 收获一株可收获的成熟作物（pixel-town-harvest）：立即隐藏（土垄与几何保留）、乐观写本机标记、播 harvest 音效；
+   *  正常动态效果下在作物格播收获动画、在出货箱格播新增物提示（约 450ms），减少动态效果 / quiet 直接消失；
+   *  不调用任何 DS-Bot 端点或离线队列，只读宿主同样可用。 */
+  const doFarmHarvest = (taskId: string): void => {
+    const farm = farmCropsRef.current
+    const geom = farmLayoutRef.current
+    if (farm === null || geom === null) return
+    const entry = farmCropEntries(geom, farmPlotsRef.current, farm).find((item) => item.crop.id === taskId)
+    if (entry === undefined || cropHarvestState(entry.crop, farmHarvestedRef.current, daylightNowRef.current()) !== 'harvestable') return
+    setFarmHarvested((prev) => new Set([...prev, taskId]))
+    void window.dshPixel?.markHarvested?.({ id: taskId, updatedAt: entry.crop.updatedAt })?.catch(() => {})
+    soundRef.current.play('harvest')
+    if (!staticRef.current) {
+      const seq = farmEffectSeqRef.current + 1
+      farmEffectSeqRef.current = seq + 1
+      setFarmEffects([
+        { seq, x: entry.cell.x, y: entry.cell.y, kind: 'harvest' },
+        { seq: seq + 1, x: geom.bin.x, y: geom.bin.y, kind: 'bin' }
+      ])
+      if (farmEffectTimerRef.current !== null) window.clearTimeout(farmEffectTimerRef.current)
+      farmEffectTimerRef.current = window.setTimeout(() => {
+        farmEffectTimerRef.current = null
+        setFarmEffects([])
+      }, FARM_EFFECT_MS)
+    }
+    schedulerRef.current?.request()
+  }
+  /** 打开出货箱面板（热区、DOM 按钮或化身相邻 Enter）：记下触发控件供关闭后回焦。 */
+  const openFarmBin = (trigger: HTMLElement | null): void => {
+    farmBinTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null)
+    setFarmBinOpen(true)
+  }
+  const closeFarmBin = (): void => {
+    setFarmBinOpen(false)
+    const trigger = farmBinTriggerRef.current
+    farmBinTriggerRef.current = null
+    if (trigger !== null && trigger.isConnected) trigger.focus()
+  }
+  // 出货箱面板打开时焦点进入面板内的关闭按钮（键盘与读屏可达）
+  useEffect(() => {
+    if (farmBinOpen) farmBinRef.current?.querySelector<HTMLElement>('[data-testid="farm-bin-close"]')?.focus()
+  }, [farmBinOpen])
+  useEffect(
+    () => () => {
+      if (farmEffectTimerRef.current !== null) window.clearTimeout(farmEffectTimerRef.current)
+    },
+    []
+  )
   /** 点群垄上的作物（热区或列表按钮）：打开该群任务面板的 board 页签并聚焦到这一行。 */
   const openFarmBoard = (roomId: string, taskId: string, trigger: HTMLElement | null): void => {
     // 触发元素在这里同步记下：面板打开后 RoomObjectsPanel 会把焦点落到任务行，
@@ -1763,6 +1890,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       // 农场作物：群垄上的打开该群任务面板的 board 页签并聚焦到那一行；私聊菜园的打开只读私聊任务卡
       if (action.roomId === null) openFarmPrivateCard(action.taskId, trigger)
       else openFarmBoard(action.roomId, action.taskId, trigger)
+      return
+    }
+    if (action.type === 'farm-harvest') {
+      // 收获按钮（pixel-town-harvest）：作物热区右下角的子热区与列表按钮都走这里，只触发本机收获
+      doFarmHarvest(action.taskId)
+      return
+    }
+    if (action.type === 'open-farm-bin') {
+      // 出货箱（pixel-town-harvest）：热区、DOM 按钮与化身相邻 Enter 都打开出货箱面板
+      openFarmBin(trigger)
       return
     }
     if (action.type === 'open-bulletin') {
@@ -1966,9 +2103,34 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const avatarKeyBlocked = (target: EventTarget | null): boolean =>
     target instanceof Element &&
     target.closest('input, textarea, select, button, a, [contenteditable]:not([contenteditable="false"]), [role="button"], [role="tab"], [role="menuitem"], .pixel-chat-dialog, .pixel-panel, .pixel-floor__overlays') !== null
-  /** 返回是否已由化身处理（处理了就不再走其他快捷键）。 */
+  /** 农场相邻候选 → 化身提示条条目（prompt 键与动作）：收获与看出货箱各一个，Enter 走 activateHit。 */
+  const farmPromptOf = (item: FarmInteractable): AvatarInteractable =>
+    item.kind === 'bin'
+      ? { id: 'farm-bin', cell: item.cell, prompt: 'farmBinPrompt', action: { type: 'open-farm-bin' } }
+      : { id: `farm-harvest:${item.taskId}`, cell: item.cell, prompt: 'farmHarvestPrompt', action: { type: 'farm-harvest', taskId: item.taskId } }
+  /** 农场化身按键（pixel-town-harvest）：方向键 / WASD 在可通行格走一格（不可通行不动），Enter 执行相邻候选（收获 / 看出货箱）；
+   *  面板、私聊卡、出货箱面板开着或焦点落在控件里时不响应。 */
+  const onFarmAvatarKey = (e: KeyboardEvent): boolean => {
+    const facing = farmFacingForKey(e.key)
+    const confirm = e.code === 'Enter' || e.code === 'NumpadEnter'
+    if (facing === null && !confirm) return false
+    if (panelRef.current !== 'none' || roomObjectTabRef.current !== null || farmBinOpenRef.current || farmPrivateTaskIdRef.current !== null || avatarKeyBlocked(e.target)) return false
+    const geom = farmLayoutRef.current
+    if (geom === null || farmCropsRef.current === null) return false
+    e.preventDefault()
+    if (confirm) {
+      const adjacent = avatarAdjacentRef.current
+      if (adjacent !== null) activateHit(adjacent.action)
+      return true
+    }
+    if (facing === null) return false
+    farmAvatarRef.current = { cell: farmStep(geom, farmAvatarRef.current.cell, facing), facing }
+    schedulerRef.current?.request()
+    return true
+  }
   const onAvatarKey = (e: KeyboardEvent): boolean => {
     if (e.ctrlKey || e.metaKey || e.altKey) return false
+    if (farmViewRef.current) return onFarmAvatarKey(e)
     const direction = AVATAR_KEY_DIRECTIONS[e.code]
     const confirm = e.code === 'Enter' || e.code === 'NumpadEnter'
     if (direction === undefined && !confirm) return false
@@ -2094,6 +2256,13 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         ? s.farmCropAria(s.farmGardenLabel, farmStatusLabel(anchor.crop.status), farmGoalText(anchor))
         : s.farmCropAria(farmRoomName(anchor.roomId), farmCropFormLabel(anchor.crop), farmGoalText(anchor))
     }
+    if (hit.kind === 'farm-harvest') {
+      // 收获子热区（pixel-town-harvest）：与列表里的收获按钮同一可读名称（群名 / 菜园名 + 作物种类）
+      const anchor = farmAnchorMap.get(hit.id.replace(/^harvest\//, ''))
+      if (anchor === undefined) return s.roomFallback
+      return s.farmHarvestAria(anchor.roomId === null ? s.farmGardenLabel : farmRoomName(anchor.roomId), s.farmSpecies[anchor.crop.species])
+    }
+    if (hit.kind === 'farm-bin') return s.farmBinButton
     return s.hitNameplate
   }
 
@@ -2121,6 +2290,19 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const farmGarden = farmAnchors.filter((anchor) => anchor.roomId === null)
   /** 空农场：没有任何作物、果树与私聊任务——显示「Bot 接到任务后这里会长出作物」。 */
   const farmEmpty = farmCrops !== null && farmCrops.garden.length === 0 && farmCrops.plots.every((plot) => plot.crops.length === 0 && plot.tree === null)
+  /** 收获视图的集合（pixel-town-harvest）：隐藏的作物不出现在列表里；可收获的作物多一个收获按钮与「可收获」文字。 */
+  const EMPTY_ID_SET: ReadonlySet<string> = new Set()
+  const farmHiddenIds = farmHarvest?.hidden ?? EMPTY_ID_SET
+  const farmHarvestableIds = farmHarvest?.harvestable ?? EMPTY_ID_SET
+  const farmCropVisible = (taskId: string): boolean => !farmHiddenIds.has(taskId)
+  const farmCropHarvestable = (taskId: string): boolean => farmHarvestableIds.has(taskId)
+  /** 农场格 → 舞台 CSS 像素（与垄头标签同一投影）：收获动画 / 出货箱提示的落点。 */
+  const farmCellStage = (gx: number, gy: number): { left: string; top: string } | undefined => {
+    const frame = cameraRef.current
+    if (frame === null) return undefined
+    const k = frame.scale / (window.devicePixelRatio || 1)
+    return { left: `${((gx + 0.5) * TILE_PX - frame.x) * k}px`, top: `${((gy + 0.5) * TILE_PX - frame.y) * k}px` }
+  }
   /** 群任务面板所在的房间条目（团队数据原样，面板自己解码）。 */
   const farmRoomRaw =
     farmPanelRoomId === null ? undefined : (team?.rooms as { id: string }[] | undefined)?.find((room) => room.id === farmPanelRoomId)
@@ -2466,7 +2648,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
             />
             {/* 玩家化身的交互提示（electron-office-player-avatar）：站在村民旁边时显示「对话」，Enter 确认；不接收指针事件、不进 Tab 顺序，
                 位置由重绘回调按镜头帧写入（拖拽后的 click 在捕获阶段已被拦下，不会触发化身穿行） */}
-            {avatarPrompt !== null && !farmView && (
+            {avatarPrompt !== null && (
               <div class="pixel-avatar-prompt" data-testid="avatar-prompt" ref={avatarPromptRef} aria-hidden="true">
                 {avatarPrompt.label}
               </div>
@@ -2485,7 +2667,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                   key={hitTargetKey(hit)}
                   type="button"
                   class="pixel-hit-target"
-                  data-testid={hit.kind === 'farm-crop' ? 'farm-crop-hit' : 'scene-hit-target'}
+                  data-testid={hit.kind === 'farm-crop' ? 'farm-crop-hit' : hit.kind === 'farm-harvest' ? 'farm-harvest-hit' : hit.kind === 'farm-bin' ? 'farm-bin-hit' : 'scene-hit-target'}
                   data-hit-kind={hit.kind}
                   data-target-id={hit.id}
                   data-task-id={hit.kind === 'farm-crop' ? farmAnchorMap.get(hit.id)?.crop.id : undefined}
@@ -2520,6 +2702,25 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     {farmRoomName(row.roomId)}
                   </div>
                 ))}
+              </div>
+            )}
+            {/* 收获动画与出货箱新增物提示（pixel-town-harvest，正常动态效果）：aria-hidden、不接收指针事件、不进 Tab；
+                落点按镜头帧在渲染时算一次（收获后镜头不动），约 450ms 后由组件移除；减少动态效果 / quiet 不渲染 */}
+            {farmView && farmEffects.length > 0 && (
+              <div class="pixel-farm__effects" aria-hidden="true" data-testid="farm-effects">
+                {farmEffects.map((fx) => {
+                  const pos = farmCellStage(fx.x, fx.y)
+                  return (
+                    <div
+                      key={fx.seq}
+                      class={fx.kind === 'harvest' ? 'pixel-farm-harvest-effect' : 'pixel-farm-bin-cue'}
+                      data-testid={fx.kind === 'harvest' ? 'farm-harvest-effect' : 'farm-bin-cue'}
+                      style={pos}
+                    >
+                      {fx.kind === 'harvest' ? s.farmHarvestEffect : s.farmBinCue}
+                    </div>
+                  )
+                })}
               </div>
             )}
             {/* 房间内部的名字标签与说话气泡（electron-office-speech-bubbles）：DOM 叠层，每帧由重绘回调按镜头帧写 left / top / maxWidth；
@@ -2637,6 +2838,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                   农场画布与农场自身 DOM 不显示任务计数、完成率 / 百分比、数量或产出等数值指标（目标等数据文本按原样显示） */}
               <section class="pixel-farm__list" data-testid="farm-crop-list" aria-label={s.farmCropListLabel}>
                 <h1>{s.farmViewLabel}</h1>
+                {/* 出货箱（pixel-town-harvest）：DOM 入口，与画布 farm-bin 热区、化身相邻 Enter 打开同一面板 */}
+                <button type="button" class="pixel-farm__bin-button" data-testid="farm-bin-button" onClick={(e) => openFarmBin(e.currentTarget as HTMLElement)}>
+                  {s.farmBinButton}
+                </button>
                 {farmEmpty ? (
                   <p class="pixel-farm__empty" data-testid="farm-empty">
                     {s.farmEmpty}
@@ -2652,27 +2857,45 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                             {plot?.tree != null ? ` · ${s.farmTreeLabel(name, farmFormLabel(s, plot.tree.labelKey, s.roomFallback))}` : ''}
                           </h2>
                           <ul class="pixel-farm__crops">
-                            {(plot?.crops ?? []).map((crop) => (
-                              <li key={crop.id}>
-                                <button
-                                  type="button"
-                                  class="pixel-farm__crop"
-                                  data-testid="farm-crop-item"
-                                  data-task-id={crop.id}
-                                  data-room-id={row.roomId}
-                                  data-form={crop.form}
-                                  data-status={crop.status}
-                                  data-species={crop.species}
-                                  aria-label={s.farmCropAria(name, farmCropFormLabel(crop), farmGoalOf(row.roomId, crop.id))}
-                                  onClick={(e) => openFarmBoard(row.roomId, crop.id, e.currentTarget as HTMLElement)}
-                                >
-                                  <span class="pixel-farm__crop-name">{name}</span>
-                                  <span class="pixel-farm__crop-form">{farmCropFormLabel(crop)}</span>
-                                  <span class="pixel-farm__crop-status">{farmStatusLabel(crop.status)}</span>
-                                  <span class="pixel-farm__crop-goal">{farmGoalOf(row.roomId, crop.id)}</span>
-                                </button>
-                              </li>
-                            ))}
+                            {/* 【适配理由：pixel-town-harvest 隐藏已收获 / 自动入箱的作物，可收获的作物旁多一个独立的收获按钮（按钮不能嵌套，所以一行两个按钮）】 */}
+                            {(plot?.crops ?? []).filter((crop) => farmCropVisible(crop.id)).map((crop) => {
+                              const harvestable = farmCropHarvestable(crop.id)
+                              return (
+                                <li key={crop.id} class="pixel-farm__crop-row">
+                                  <button
+                                    type="button"
+                                    class="pixel-farm__crop"
+                                    data-testid="farm-crop-item"
+                                    data-task-id={crop.id}
+                                    data-room-id={row.roomId}
+                                    data-form={crop.form}
+                                    data-status={crop.status}
+                                    data-species={crop.species}
+                                    data-harvestable={harvestable ? 'true' : 'false'}
+                                    aria-label={s.farmCropAria(name, farmCropFormLabel(crop), farmGoalOf(row.roomId, crop.id))}
+                                    onClick={(e) => openFarmBoard(row.roomId, crop.id, e.currentTarget as HTMLElement)}
+                                  >
+                                    <span class="pixel-farm__crop-name">{name}</span>
+                                    <span class="pixel-farm__crop-form">{farmCropFormLabel(crop)}</span>
+                                    <span class="pixel-farm__crop-status">{farmStatusLabel(crop.status)}</span>
+                                    {harvestable && <span class="pixel-farm__crop-harvestable">{s.farmHarvestable}</span>}
+                                    <span class="pixel-farm__crop-goal">{farmGoalOf(row.roomId, crop.id)}</span>
+                                  </button>
+                                  {harvestable && (
+                                    <button
+                                      type="button"
+                                      class="pixel-farm__harvest"
+                                      data-testid="farm-harvest-btn"
+                                      data-task-id={crop.id}
+                                      aria-label={s.farmHarvestAria(name, s.farmSpecies[crop.species])}
+                                      onClick={() => doFarmHarvest(crop.id)}
+                                    >
+                                      {s.farmHarvestable}
+                                    </button>
+                                  )}
+                                </li>
+                              )
+                            })}
                           </ul>
                         </li>
                       )
@@ -2685,22 +2908,41 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                 <h2>{s.farmGardenLabel}</h2>
                 {farmGarden.length > 0 && (
                   <ul class="pixel-farm__crops">
-                    {farmGarden.map((anchor) => (
-                      <li key={anchor.id}>
-                        <button
-                          type="button"
-                          class="pixel-farm__crop"
-                          data-testid="farm-garden-item"
-                          data-task-id={anchor.crop.id}
-                          data-status={anchor.crop.status}
-                          aria-label={s.farmCropAria(s.farmGardenLabel, farmStatusLabel(anchor.crop.status), farmGoalText(anchor))}
-                          onClick={(e) => openFarmPrivateCard(anchor.crop.id, e.currentTarget as HTMLElement)}
-                        >
-                          <span class="pixel-farm__crop-name">{farmGoalText(anchor)}</span>
-                          <span class="pixel-farm__crop-status">{farmStatusLabel(anchor.crop.status)}</span>
-                        </button>
-                      </li>
-                    ))}
+                    {farmGarden
+                      .filter((anchor) => farmCropVisible(anchor.crop.id))
+                      .map((anchor) => {
+                        const harvestable = farmCropHarvestable(anchor.crop.id)
+                        return (
+                          <li key={anchor.id} class="pixel-farm__crop-row">
+                            <button
+                              type="button"
+                              class="pixel-farm__crop"
+                              data-testid="farm-garden-item"
+                              data-task-id={anchor.crop.id}
+                              data-status={anchor.crop.status}
+                              data-harvestable={harvestable ? 'true' : 'false'}
+                              aria-label={s.farmCropAria(s.farmGardenLabel, farmStatusLabel(anchor.crop.status), farmGoalText(anchor))}
+                              onClick={(e) => openFarmPrivateCard(anchor.crop.id, e.currentTarget as HTMLElement)}
+                            >
+                              <span class="pixel-farm__crop-name">{farmGoalText(anchor)}</span>
+                              <span class="pixel-farm__crop-status">{farmStatusLabel(anchor.crop.status)}</span>
+                              {harvestable && <span class="pixel-farm__crop-harvestable">{s.farmHarvestable}</span>}
+                            </button>
+                            {harvestable && (
+                              <button
+                                type="button"
+                                class="pixel-farm__harvest"
+                                data-testid="farm-harvest-btn"
+                                data-task-id={anchor.crop.id}
+                                aria-label={s.farmHarvestAria(s.farmGardenLabel, s.farmSpecies[anchor.crop.species])}
+                                onClick={() => doFarmHarvest(anchor.crop.id)}
+                              >
+                                {s.farmHarvestable}
+                              </button>
+                            )}
+                          </li>
+                        )
+                      })}
                   </ul>
                 )}
               </section>
@@ -2770,6 +3012,45 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                       {s.farmCloseCard}
                     </button>
                   </div>
+                </div>
+              )}
+              {/* 出货箱面板（pixel-town-harvest）：今天 / 昨天两组按固定种类顺序列出 count>0 的作物计数（data-species / data-count），
+                  空日显示空态；计数只由任务数据推导、不看本机收获标记；不显示金额、货币或其它数值——这是 farm-map 无计数条款的唯一例外；
+                  role dialog 带可读名称，Escape 关闭后焦点回到触发控件 */}
+              {farmBinOpen && farmBin !== null && (
+                <div class="pixel-floating-panel pixel-farm-bin" role="dialog" aria-label={s.farmBinTitle} data-testid="farm-bin-panel" ref={farmBinRef}>
+                  <h2>{s.farmBinTitle}</h2>
+                  <button type="button" class="pixel-farm-bin__close" data-testid="farm-bin-close" onClick={closeFarmBin}>
+                    {s.farmBinClose}
+                  </button>
+                  <h3 data-testid="farm-bin-today">{s.farmBinToday}</h3>
+                  {farmBin.today.length === 0 ? (
+                    <p class="pixel-farm-bin__empty" data-testid="farm-bin-today-empty">
+                      {s.farmBinEmpty}
+                    </p>
+                  ) : (
+                    <ul data-testid="farm-bin-today-list">
+                      {farmBin.today.map((item) => (
+                        <li key={item.species} data-species={item.species} data-count={item.count} data-testid="farm-bin-row">
+                          {s.farmBinRow(s.farmSpecies[item.species], item.count)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <h3 data-testid="farm-bin-yesterday">{s.farmBinYesterday}</h3>
+                  {farmBin.yesterday.length === 0 ? (
+                    <p class="pixel-farm-bin__empty" data-testid="farm-bin-yesterday-empty">
+                      {s.farmBinEmpty}
+                    </p>
+                  ) : (
+                    <ul data-testid="farm-bin-yesterday-list">
+                      {farmBin.yesterday.map((item) => (
+                        <li key={item.species} data-species={item.species} data-count={item.count} data-testid="farm-bin-row">
+                          {s.farmBinRow(s.farmSpecies[item.species], item.count)}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
                 </div>
               )}
             </>
