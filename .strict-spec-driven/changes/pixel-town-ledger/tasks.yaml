@@ -105,7 +105,7 @@ sections:
   Verification:
     final-regression-and-gates:
       text: 最终回归与范围/红线门（t5）：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T5_REGRESSION_EXIT=0`、`T5_ANDROID_ONLY_KNOWN_GAP`、`T5_GUARD_ZERO`、`T5_SCOPE_OK`、`T5_REDLINE_ZERO`、`T5_CLEAN_TREE_OK`；范围白名单：`src/renderer/pixel/{town-ledger(.test)?.ts,PixelShell(.test)?.tsx}`、`src/main/{host-id.ts,pixel-readonly(.test)?.ts,dsbot/connection(.test)?.ts}`、`e2e/{pixel-town-ledger.spec.ts,fake-dsh.ts,pixel-office.spec.ts}`、`testdata/pixel-office/ledger/{cases,expected}.json`、`scripts/pixel-scene(.test)?.mts`、docs 两文件、本变更目录；红线：android、package*、tools、.github/workflows、assets、`src/preload`、`src/main/pixel-channels.ts`、`src/main/pixel-ipc.ts`、`src/main/index.ts`、src/main 其它文件、src/renderer 其它文件、e2e 其它文件、scripts 其它文件、testdata 其它文件、docs 其它文件、live specs/tech/roadmap/lessons 零改动；无未跟踪、树干净。过门后 apply 并提交状态；未 archive/未 push。 门/验证命令指纹：4118 字节、sha16 7a707923c072afbf。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
