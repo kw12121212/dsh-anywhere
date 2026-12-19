@@ -42,7 +42,7 @@ sections:
         echo T2_HARVEST_STORE_OK
     harvest-render-avatar-and-bin:
       text: 农场化身、收获/出货箱 UI、动画与音效（t3）：`draw-farm.ts` 支持可选 avatar（复用 atlas 玩家化身 idle/walk 帧与 Appearance、原调色板不被昼夜压暗，画在作物之上/原格定位）与隐藏 task id 集合（已收获/自动入箱作物不画、土垄与几何保留），更新 `draw-farm.test.ts`；`scene-hit-targets.ts` 农场热区增 `farm-harvest`（可收获作物右下角子热区，id `harvest/<anchor.id>`、action `{type:'farm-harvest',taskId}`）与 `farm-bin`（bin 格，action `{type:'open-farm-bin'}`），过滤隐藏作物，沿用裁剪与 y/x/key 排序，更新 `scene-hit-targets.test.ts`；`sound.ts` 增 `SoundEvent 'harvest'` 与 `SOUND_PATTERNS.harvest`（固定 3 音、与既有 8 事件可区分），更新 `sound.test.ts`（9 事件集合/音序/静音/隐藏）；`i18n.ts` 增 6 种作物名与 harvest/bin 提示/按钮/可读名称/今日昨日/空态/计数行中英文并使用；`pixel.css` 主题变量与可见焦点（收获/出货箱/面板/动画/提示）；`PixelShell.tsx` 按 design 实现：农场化身状态（进入 (1,2) 朝下；方向键/WASD 在可通行格逐格移动、焦点/面板阻塞、不保存不读写 pixel-avatar.json、不动小镇化身）、非聚焦相邻提示（成熟作物/出货箱，Enter 收获/开面板）、加载 `getHarvested` 与乐观 `markHarvested`、收获动作/隐藏/自动入箱、`farm-harvest-hit`/`farm-harvest-btn` 与 `data-harvestable`/「可收获」、`farm-bin-hit`/`farm-bin-button`/`farm-bin-panel`（今天/昨天按种类计数、`data-species`/`data-count`、空态、无金额、Escape 焦点归还）、正常动态效果 DOM `farm-harvest-effect`/`farm-bin-cue` 约 450ms 与减少动态效果/quiet 跳过、`soundRef.play(harvest)`（遵守静音等）、`readOnly` 仍可收获但不调用任何 DS-Bot 写端点、旧 `farm-map-view-isolation` 隔离测试按新 MODIFIED 规范更新（写【适配理由】）；更新 `PixelShell.test.tsx` 并新增全面用例（化身/提示/Enter/点击/动画/音效/本机 API/自动入箱/清除标记恢复/出货箱计数与无金额/English/键盘与焦点/只读宿主/既有 e2e/DOM 适配理由）；不改 `farm-crops`/`RoomObjectsPanel`/功能逻辑。门命令：8 个测试文件全过 + typecheck + build + reachability + i18n 扫描。 门/验证命令指纹：1118 字节、sha16 3ff13a2a864b785a。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
