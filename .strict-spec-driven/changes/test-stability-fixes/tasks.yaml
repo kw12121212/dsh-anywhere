@@ -7,7 +7,7 @@ sections:
   Implementation:
     fix-live-refresh-connect:
       text: 修复实时刷新偶发/真实缺陷（最优先）：在 dev `5f89ff6` 基线收集 `e2e/pixel-chat-live-refresh.spec.ts` 的改前复现证据（既有多轮失败日志，若需再跑循环/确定性探针），定位「首连超时即判不可达并进入重连退避」的根因；若为连接层真实缺陷，只在根因处最小修复（必要时改 `src/main/dsbot/**` 或 `src/main/index.ts`，并补确定性单测/回归测试）；若根因在测试夹具/启动握手，也修根因使启动握手确定、不改产品语义。禁止用加重试、sleep、放宽断言或删用例掩盖。改后单文件至少 5 次连续通过（门槛命令含 connection 单测 + live-refresh e2e ×5），并保留改前/改后日志。 门/验证命令指纹：762 字节、sha16 ee05263e43cf42c0。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
