@@ -4829,6 +4829,8 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     await flush()
     expect(q(host, 'room-objects-panel')).toBeNull()
     expect(q(host, 'farm-view')).not.toBeNull()
+    // 关闭后焦点回到触发的作物（不是 body，也不是已卸载的任务行）：触发元素在打开时同步记下，不被面板里的聚焦覆盖
+    expect(document.activeElement).toBe(all(host, 'farm-crop-item').find((el) => el.dataset.taskId === 't-2'))
   })
 
   it('点私聊菜园的作物打开只读任务卡：标题、状态、原始时间（本地时区）与 Bot 可读名；焦点进卡，Escape 关闭后焦点回触发作物；不写任何端点', async () => {

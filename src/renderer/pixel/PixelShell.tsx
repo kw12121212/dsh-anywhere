@@ -394,8 +394,15 @@ function farmGoalMap(team: { rooms?: unknown } | null): ReadonlyMap<string, stri
 /** 小镇布局还没到（或替身场景没有布局）时农场几何用的空布局：农场只读 rooms 的 roomId。 */
 const FARM_BASE_LAYOUT: { readonly rooms: readonly [] } = { rooms: [] }
 const FARM_EMPTY_CROPS: FarmCrops = { plots: [], garden: [] }
-/** 作物模型还没算出来时取景用的空农场几何。 */
-const FARM_EMPTY_LAYOUT: FarmLayout = buildFarmLayout(FARM_BASE_LAYOUT, FARM_EMPTY_CROPS, [])
+/**
+ * 作物模型还没算出来时取景用的空农场几何：首次用到才算，模块加载时不碰农场几何
+ *（农场相关计算只在农场视图里发生，不进农场的小镇 / 房间渲染与它无关）。
+ */
+let farmEmptyLayout: FarmLayout | null = null
+function farmFallbackLayout(): FarmLayout {
+  farmEmptyLayout ??= buildFarmLayout(FARM_BASE_LAYOUT, FARM_EMPTY_CROPS, [])
+  return farmEmptyLayout
+}
 /** 作物形态的可读名称：labelKey 是 ShellStrings 里的键（farmCrop* / farmTree*），缺键时回退通用占位。 */
 function farmFormLabel(s: ShellStrings, labelKey: string, fallback: string): string {
   const label = (s as unknown as Record<string, unknown>)[labelKey]
@@ -479,6 +486,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // 浮层的焦点契约：打开时记下触发元素并聚焦首个可聚焦元素，关闭后回到触发元素（已卸载或不可见则回对话框按钮或消息区）
   const objectsPanelRef = useRef<HTMLDivElement | null>(null)
   const objectsTriggerRef = useRef<HTMLElement | null>(null)
+  /** 农场里打开群任务面板时同步记下的触发作物（pixel-town-farm-map）：effect 打开面板时优先用它，用完即清。 */
+  const objectsTriggerOverrideRef = useRef<HTMLElement | null | undefined>(undefined)
   const prevObjectsTabRef = useRef<RoomObjectTab | null>(roomObjectTab)
   const roomObjectTabRef = useRef<RoomObjectTab | null>(roomObjectTab)
   roomObjectTabRef.current = roomObjectTab
@@ -761,8 +770,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const farmSignsRef = useRef<HTMLDivElement | null>(null)
   const farmComputedAtRef = useRef<number | null>(null)
   const [farmVisTick, setFarmVisTick] = useState(0)
-  /** 建筑顺序（与 town.ts 的 buildingIndexMap 同一口径）：垄序按它排。 */
-  const farmOrder = useMemo(() => farmBuildingOrder(scene.model), [scene.model])
+  /** 建筑顺序（与 town.ts 的 buildingIndexMap 同一口径）：垄序按它排；算了作物模型才需要，不进农场时不算。 */
+  const farmOrder = useMemo(() => (farmCrops === null ? [] : farmBuildingOrder(scene.model)), [scene.model, farmCrops])
   const farmOrderRef = useRef(farmOrder)
   farmOrderRef.current = farmOrder
   const farmLayout = useMemo(
@@ -792,11 +801,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // 作物模型重算：页面可见时最多每分钟一次（同一注入时钟）。首次进入立即算；分钟内团队数据再变则排到满一分钟时算一次；
   // 隐藏期间不算，恢复可见且已过一分钟时补算一次。算法本身是纯函数（farm-crops.ts），这里只管节流。
   useEffect(() => {
-    if (!farmView || team === null || document.hidden) return
+    if (!farmView || document.hidden) return
     const compute = (): void => {
       const now = daylightNowRef.current()
       farmComputedAtRef.current = now
-      setFarmCrops(buildFarmCrops({ rooms: team.rooms, bots: team.bots, now }))
+      // 没有团队数据（离线 / 未连接）时是空农场：固定景物照画
+      setFarmCrops(team === null ? FARM_EMPTY_CROPS : buildFarmCrops({ rooms: team.rooms, bots: team.bots, now }))
     }
     const last = farmComputedAtRef.current
     if (last === null || daylightNowRef.current() - last >= DAYLIGHT_MINUTE_MS) {
@@ -909,7 +919,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
    *  小镇全景按取景街区取广场 / 街区（街区没有建筑时退回整镇），否则整镇（顶部留一行给建筑上方的「!」）。 */
   const cameraTarget = (state: NavState, current: Scene, layout: FloorLayout): { key: string; rect: FramingRect } => {
     // 农场视图：取景矩形是农场几何的取景框（含 1 格边距），与小镇的取景街区无关
-    if (farmViewRef.current) return { key: 'farm', rect: farmFramingPx(farmLayoutRef.current ?? FARM_EMPTY_LAYOUT) }
+    if (farmViewRef.current) return { key: 'farm', rect: farmFramingPx(farmLayoutRef.current ?? farmFallbackLayout()) }
     // room 级把对话框展开状态并进目标 key：收起/展开即导航目标改变、重新取景（播过渡，减少动态效果或 quiet 直接切）；数据更新 key 不变、不重播
     const dialog = state.level === 'room' && state.roomId !== null ? (dialogCollapsedRef.current ? (dockShownRef.current ? '|dialog-collapsed|dock' : '|dialog-collapsed') : '|dialog-open') : ''
     if (state.level === 'room' && state.roomId !== null) {
@@ -1154,7 +1164,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       el.style.top = `${((room.y + room.height - 2) * 16 - frame.y) * k}px`
     }
   }
-  /** 把垄头群名标签写到已挂载的元素上：横跨垄头木牌那一格居中、底边贴木牌格顶边；只改 left / top。 */
+  /** 把垄头群名标签写到已挂载的元素上：盖在垄头木牌那一格上居中（垄与垄之间没有间隔，放在木牌上方会盖住上一条垄的木牌）；只改 left / top。 */
   const positionFarmSigns = (): void => {
     const layer = farmSignsRef.current
     const frame = cameraRef.current
@@ -1165,7 +1175,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const row = geom.plots.find((plot) => plot.roomId === el.dataset.roomId)
       if (row === undefined) continue
       el.style.left = `${((row.sign.x + 0.5) * TILE_PX - frame.x) * k}px`
-      el.style.top = `${(row.sign.y * TILE_PX - frame.y) * k}px`
+      el.style.top = `${((row.sign.y + 0.5) * TILE_PX - frame.y) * k}px`
     }
   }
   /** 每帧同步叠层：内容签名变了才重建元素，否则只更新位置。 */
@@ -1599,6 +1609,9 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         const layout = townLayoutRef.current
         // 农场视图不依赖小镇布局（替身场景可以没有布局）；小镇全景与建筑内部没有布局就画不了
         if (current === null || (layout === undefined && !farmViewRef.current)) return
+        // 农场视图：作物模型算出来之前不取景也不画——首帧若按空农场占位几何取景，过渡目标就定在了小几何上，
+        // 随后长出来的垄会落在视口外（取景键不变，镜头不再重取景）
+        if (farmViewRef.current && farmCropsRef.current === null) return
         // 取景目标：农场分支不读布局，没有小镇布局时用只含空 rooms 的占位；下方的农场分支返回后 layout 必已定义
         const navLayout = layout ?? (FARM_BASE_LAYOUT as unknown as FloorLayout)
         const state = navRef.current
@@ -1707,7 +1720,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     setFarmView(false)
   }
   /** 点群垄上的作物（热区或列表按钮）：打开该群任务面板的 board 页签并聚焦到这一行。 */
-  const openFarmBoard = (roomId: string, taskId: string): void => {
+  const openFarmBoard = (roomId: string, taskId: string, trigger: HTMLElement | null): void => {
+    // 触发元素在这里同步记下：面板打开后 RoomObjectsPanel 会把焦点落到任务行，
+    // 下方 effect 再读 document.activeElement 记到的就会是那一行（关闭时已卸载，焦点回不到作物）
+    objectsTriggerOverrideRef.current = trigger ?? (document.activeElement as HTMLElement | null)
     setFarmFocusTaskId(taskId)
     setFarmPanelRoomId(roomId)
     setRoomObjectTab('board')
@@ -1746,7 +1762,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (action.type === 'farm-task') {
       // 农场作物：群垄上的打开该群任务面板的 board 页签并聚焦到那一行；私聊菜园的打开只读私聊任务卡
       if (action.roomId === null) openFarmPrivateCard(action.taskId, trigger)
-      else openFarmBoard(action.roomId, action.taskId)
+      else openFarmBoard(action.roomId, action.taskId, trigger)
       return
     }
     if (action.type === 'open-bulletin') {
@@ -2176,7 +2192,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     prevObjectsTabRef.current = roomObjectTab
     if (roomObjectTab !== null) {
       if (prev !== null) return // 面板开着切页签：焦点留在用户点的那一页
-      objectsTriggerRef.current = document.activeElement as HTMLElement | null
+      objectsTriggerRef.current = objectsTriggerOverrideRef.current ?? (document.activeElement as HTMLElement | null)
+      objectsTriggerOverrideRef.current = undefined
       // 农场里带聚焦任务打开群任务面板（pixel-town-farm-map）：焦点由 RoomObjectsPanel 落到那一行，这里不再抢到首个控件
       if (!(farmViewRef.current && farmFocusTaskIdRef.current !== null)) objectsPanelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus()
       return
@@ -2494,8 +2511,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                 ))}
               </div>
             )}
-            {/* 垄头群名标签（pixel-town-farm-map）：每条垄一块，显示群名（缺名用双语占位，不显示原始 id）；随镜头对齐、与画布同坐标投影，
-                只作视觉呈现，不接收指针事件、不进 Tab 顺序，读屏信息由农场 DOM 列表承载 */}
+            {/* 垄头群名标签（pixel-town-farm-map）：每条垄一块，盖在垄头木牌那一格上显示群名（缺名用双语占位，不显示原始 id）；
+                随镜头对齐、与画布同坐标投影，只作视觉呈现，不接收指针事件、不进 Tab 顺序，读屏信息由农场 DOM 列表承载 */}
             {farmView && (
               <div class="pixel-farm__signs" ref={farmSignsRef} aria-hidden="true" data-testid="farm-signs">
                 {farmLayout?.plots.map((row) => (
@@ -2647,7 +2664,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                                   data-status={crop.status}
                                   data-species={crop.species}
                                   aria-label={s.farmCropAria(name, farmCropFormLabel(crop), farmGoalOf(row.roomId, crop.id))}
-                                  onClick={() => openFarmBoard(row.roomId, crop.id)}
+                                  onClick={(e) => openFarmBoard(row.roomId, crop.id, e.currentTarget as HTMLElement)}
                                 >
                                   <span class="pixel-farm__crop-name">{name}</span>
                                   <span class="pixel-farm__crop-form">{farmCropFormLabel(crop)}</span>

@@ -447,7 +447,7 @@ button {
   min-height: 18rem;
 }
 
-/* 垄头群名标签层：位置由重绘回调每帧写 left / top，标签相对锚点居中上对齐经 CSS transform 完成（与建筑招牌同一做法） */
+/* 垄头群名标签层：位置由重绘回调每帧写 left / top（木牌那一格的中心），标签相对锚点居中经 CSS transform 完成 */
 .pixel-farm__signs {
   position: absolute;
   inset: 0;
@@ -457,7 +457,7 @@ button {
 
 .pixel-farm__sign {
   position: absolute;
-  transform: translate(-50%, -100%);
+  transform: translate(-50%, -50%);
   box-sizing: border-box;
   max-width: 14rem;
   padding: 0.1rem 0.3rem;
@@ -581,6 +581,12 @@ button {
 
 .pixel-farm-card__facts dd {
   margin: 0;
+}
+
+/* 任务卡内容短，不做滚动容器：浮层的九宫格边框覆盖层向四周外伸 2px，带 overflow: auto 时右 / 下会多出 2px 可滚动区域而露出滚动条；
+   用复合选择器压过样式表后面 .pixel-floating-panel 的 overflow: auto */
+.pixel-floating-panel.pixel-farm-card {
+  overflow: visible;
 }
 
 .pixel-farm-card__actions {

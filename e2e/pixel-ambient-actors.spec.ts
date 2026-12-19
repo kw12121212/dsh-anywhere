@@ -357,12 +357,13 @@ test.describe('小镇长椅与环境生物（pixel-ambient-actors）', () => {
 
   test('交互 ④：环境生物是纯装饰——全景只有两栋建筑的热区、没有生物热区；列表里键盘进入建筑照常可用', async () => {
     const page = await townOnline(QUIET_TEAM)
-    // 【适配理由：pixel-town-bulletin-board 起小镇全景多一个公告栏热区、pixel-town-calendar 起再 多一个日历牌热区（都画在广场顶行，按空间顺序排在建筑之后）；本条断言的是「没有生物热区」——
-    //   建筑热区仍是两栋，另加公告栏与日历牌各一个，没有任何生物热区】
-    await expect(page.locator('[data-testid="scene-hit-target"]')).toHaveCount(4)
+    // 【适配理由：pixel-town-bulletin-board 起小镇全景多一个公告栏热区、pixel-town-calendar 起再多一个日历牌热区（都画在广场顶行，按空间顺序排在建筑之后），
+    //   pixel-town-farm-map 起再多一个农场路牌热区（画在主路行最东格、排在最下一行）；本条断言的是「没有生物热区」——
+    //   建筑热区仍是两栋，另加公告栏、日历牌与农场路牌各一个，没有任何生物热区】
+    await expect(page.locator('[data-testid="scene-hit-target"]')).toHaveCount(5)
 
     const kinds = await page.locator('[data-testid="scene-hit-target"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-hit-kind') ?? ''))
-    expect(kinds).toEqual(['room', 'room', 'bulletin-board', 'calendar-board'])
+    expect(kinds).toEqual(['room', 'room', 'bulletin-board', 'calendar-board', 'farm-sign'])
     await page.locator('[data-testid="room-cell"]', { hasText: '平台组' }).focus()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')

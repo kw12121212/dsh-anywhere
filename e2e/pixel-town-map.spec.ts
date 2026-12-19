@@ -364,6 +364,12 @@ test.describe('小镇全景（pixel-town-map）', () => {
     // 【适配理由：pixel-town-calendar 起广场顶行最右一格的日历牌也是一个热区，排在公告栏之后、街区跳转之前；再多按一次 Tab 经过它】
     await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="calendar-board"]')).toBeFocused()
     await page.keyboard.press('Tab')
+    // 【适配理由：pixel-town-farm-map 起主路行最东格的农场路牌也是一个热区，排在日历牌之后、街区跳转之前；再多按一次 Tab 经过它】
+    await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="farm-sign"]')).toBeFocused()
+    await page.keyboard.press('Tab')
+    // 【适配理由：pixel-town-farm-map 起小镇全景列表在街区跳转之前多了「进入农场」按钮；再多按一次 Tab 经过它】
+    await expect(page.getByTestId('open-farm')).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(page.getByTestId('block-jump')).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(page.locator('[data-testid="room-cell"]', { hasText: '平台组' })).toBeFocused()
