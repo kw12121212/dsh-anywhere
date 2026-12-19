@@ -426,7 +426,7 @@
 
 本小节随变更 `pixel-town-ledger` 新增（规格 `pixel-office-town-growth` 的 ADD 条款；delta-tech 同步 `pixel-endpoints` 的 `pixel-usage-readonly-source`）。
 
-- **纯逻辑与来源**：账本是渲染层纯逻辑 `src/renderer/pixel/town-ledger.ts`（`computeTownLedger`，注入 now 与时区，无 UI / 文案 / 日志 / 诊断）。来源两路：① `rooms[].tasks` 里 status 为 done 的任务按 id 去重，`updatedAt` 按注入时区折算成本地日；② usage 经既有只读 `pixel:call`（端点 `usage`，请求只带 `{timeZone}`）取每 Bot 的往来日——只计 owner.kind=bot 且 id 非空、kinds 为 chat/group、calls 为正整数的小时，按 hour 前 10 位日期计日并去重；usage 失败、bot/not-found 或畸形传 null 降级为只按完成任务计（交互日 0）。
+- **纯逻辑与来源**：账本是渲染层纯逻辑 `src/renderer/pixel/town-ledger.ts`（`computeTownLedger`，注入时区与任务 updatedAt，无 UI / 文案 / 日志 / 诊断）。来源两路：① `rooms[].tasks` 里 status 为 done 的任务按 id 去重，`updatedAt` 按注入时区折算成本地日；② usage 经既有只读 `pixel:call`（端点 `usage`，请求只带 `{timeZone}`）取每 Bot 的往来日——先按 `dsbot-api/usage-endpoints` 校验 owners / models / kinds / rows 与每行的 hour / owner / model / kind 下标（任一非法即跳过该行；models 缺失或非数组按空处理、全部行跳过），再只计 owner.kind=bot 且 id 非空、kinds 为 chat/group、calls 为正整数的小时，按 hour 前 10 位日期计日并去重；usage 失败、bot/not-found 或畸形传 null 降级为只按完成任务计（交互日 0）。
 - **本机缓存与合并**：按主机缓存已见的完成条目，合并时同 id 以缓存记住的为准，所以远端清理（任务被删或改状态）后仍计入，总数只增不减；删除缓存后重算只会少不会多。输出 `totalCompleted` / `byBot{completed, interactionDays}` / `byDay` 与公式版本 1；缓存版本不符或损坏整体重算（不做局部修复）。
 - **主机隔离**：localStorage 键 `dsh.pixel.townLedger.<hostId>`，hostId 是主进程对 hostKey（协议//主机[:端口]）取的 SHA-256 小写十六进制（`src/main/host-id.ts` 纯逻辑；`ConnectionSnapshot.hostId` 可选字段随既有 `getSnapshot` / `onSnapshot` 携带），不含 URL / 主机 / 端口明文；默认端口、路径与大小写经 hostKey 规范化后同一主机稳定、不同主机不同。preload 仍恰 23 接口、无新 IPC。
 - **缓存内容**：只存 id / botId / roomId / 本地日、版本与计数，不存任务正文（goal / summary / result / title / notes）、cookie 或令牌；键序码点升序，序列化结果未变不重写；存储不可用静默。

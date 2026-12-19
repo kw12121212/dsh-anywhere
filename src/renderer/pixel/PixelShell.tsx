@@ -91,7 +91,7 @@ import {
   type PendingItem
 } from './shell'
 import { blockFraming, buildTownBlocks, plazaFraming, townFraming, workingRoomIds } from './town'
-import { computeTownLedger, isValidHostId, readTownLedgerCache, roomTaskList, writeTownLedgerCache } from './town-ledger'
+import { computeTownLedger, isValidHostId, readTownLedgerCache, roomTaskList, writeTownLedgerCache, type RoomTaskEntry } from './town-ledger'
 import type { Lang } from './status'
 
 export interface ShellProps {
@@ -396,6 +396,11 @@ function farmGoalMap(team: { rooms?: unknown } | null): ReadonlyMap<string, stri
 }
 /** 小镇布局还没到（或替身场景没有布局）时农场几何用的空布局：农场只读 rooms 的 roomId。 */
 const FARM_BASE_LAYOUT: { readonly rooms: readonly [] } = { rooms: [] }
+
+/** 账本任务（pixel-town-ledger）的稳定签名：五字段按固定顺序编码，团队对象换新但内容不变时签名不变。 */
+function ledgerTasksSignatureOf(tasks: readonly RoomTaskEntry[]): string {
+  return tasks.map((task) => JSON.stringify([task.id, task.botId, task.roomId, task.status, task.updatedAt])).join('\n')
+}
 const FARM_EMPTY_CROPS: FarmCrops = { plots: [], garden: [] }
 /**
  * 作物模型还没算出来时取景用的空农场几何：首次用到才算，模块加载时不碰农场几何
@@ -578,6 +583,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const ledgerHostIdRaw = snapshot?.hostId
   const ledgerHostId = online && isValidHostId(ledgerHostIdRaw) ? ledgerHostIdRaw : null
   const ledgerTasks = useMemo(() => roomTaskList(team?.rooms), [team])
+  // 团队对象每次推送都是新引用，账本只在五字段任务签名变化时重算：签名不变就不重读缓存、不重解析 usage 历史。
+  const ledgerTasksSignature = ledgerTasksSignatureOf(ledgerTasks)
+  const ledgerTasksRef = useRef(ledgerTasks)
+  ledgerTasksRef.current = ledgerTasks
   const [ledgerUsage, setLedgerUsage] = useState<{ hostId: string; usage: unknown } | null>(null)
   useEffect(() => {
     if (ledgerHostId === null) return
@@ -604,12 +613,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const storage = window.localStorage
       const cache = readTownLedgerCache(storage, ledgerHostId)
       const usage = ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId ? ledgerUsage.usage : null
-      const { cache: next } = computeTownLedger({ tasks: ledgerTasks, usage, cache, timeZone: buildUsagePayload().timeZone })
+      const { cache: next } = computeTownLedger({ tasks: ledgerTasksRef.current, usage, cache, timeZone: buildUsagePayload().timeZone })
       writeTownLedgerCache(storage, ledgerHostId, next)
     } catch {
       // 账本只是旁路统计：存储不可用或数据畸形都不打扰页面
     }
-  }, [ledgerHostId, ledgerTasks, ledgerUsage])
+  }, [ledgerHostId, ledgerTasksSignature, ledgerUsage])
 
   useEffect(() => {
     let alive = true

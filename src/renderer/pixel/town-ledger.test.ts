@@ -33,7 +33,8 @@ const SH = 'Asia/Shanghai'
 /** 02:00Z = 10:00 Asia/Shanghai of the same day. */
 const at = (day: number, hour = 2): number => Date.UTC(2026, 3, day, hour, 0, 0)
 const done = (id: string, roomId: string, updatedAt: unknown, botId?: string): RoomTaskEntry => ({ id, botId: botId ?? null, roomId, status: 'done', updatedAt })
-const usageOf = (owners: unknown[], kinds: string[], rows: unknown[]): unknown => ({ owners, models: [], kinds, rows, now: '2026-04-15 13', scanning: false })
+const MODEL = { key: 'p/m', model: 'm', name: 'M', provider: 'p' }
+const usageOf = (owners: unknown[], kinds: string[], rows: unknown[], models: unknown[] = [MODEL]): unknown => ({ owners, models, kinds, rows, now: '2026-04-15 13', scanning: false })
 const BOT = { id: 'bot-alice', key: 'bot-alice', kind: 'bot', name: 'Alice' }
 
 function memoryStorage(initial: Record<string, string> = {}): LedgerStorage & { data: Map<string, string>; writes: number } {
@@ -157,13 +158,47 @@ describe('本机成长账本（pixel-town-ledger）', () => {
           ['2026-04-07 18', 0, 0, 0, 1, 0, 0, 1],
           ['2026-04-07 19', 99, 0, 0, 1, 0, 0, 1, 1],
           ['2026-04-07 20', 0, 0, -1, 1, 0, 0, 1, 1],
+          ['2026-04-07 21', 0, 99, 0, 1, 0, 0, 1, 1],
+          ['2026-04-07 22', 0, -1, 0, 1, 0, 0, 1, 1],
+          ['2026-04-07 23', 0, 0.5, 0, 1, 0, 0, 1, 1],
           ['2026/04/07 21', 0, 0, 0, 1, 0, 0, 1, 1],
           ['2026-04-08 08', 0, 0, 0, 1, 0, 0, 1, 1],
+          ['2026-04-09 08', 0, '0', 0, 1, 0, 0, 1, 1],
+          ['2026-04-10 08', 0, null, 0, 1, 0, 0, 1, 1],
           'not-a-row'
         ]
       )
       const { ledger } = computeTownLedger({ tasks: [], usage, cache: null, timeZone: SH })
       expect(ledger).toEqual({ totalCompleted: 0, byBot: { 'bot-alice': { completed: 0, interactionDays: 3 } }, byDay: {} })
+    })
+
+    it('model 下标按 usage-endpoints 校验：越界 / 负数 / 小数 / 非整数 / null 都跳过该行，其它行照常计日', () => {
+      const rows = [
+        ['2026-04-06 10', 0, 0, 0, 1, 0, 0, 1, 1],
+        ['2026-04-06 11', 0, 1, 0, 1, 0, 0, 1, 1],
+        ['2026-04-07 10', 0, -1, 0, 1, 0, 0, 1, 1],
+        ['2026-04-07 11', 0, 1.5, 0, 1, 0, 0, 1, 1],
+        ['2026-04-08 10', 0, '0', 0, 1, 0, 0, 1, 1],
+        ['2026-04-09 10', 0, null, 0, 1, 0, 0, 1, 1]
+      ]
+      // models 只有一项：下标 0 合法，1 越界
+      const { ledger } = computeTownLedger({ tasks: [], usage: usageOf([BOT], ['chat'], rows), cache: null, timeZone: SH })
+      expect(ledger.byBot['bot-alice']).toEqual({ completed: 0, interactionDays: 1 })
+      // models 两项时下标 1 也合法，多出 04-06 一天仍去重为 1 天、04-07 / 04-08 / 04-09 仍全跳过
+      const two = computeTownLedger({ tasks: [], usage: usageOf([BOT], ['chat'], rows, [MODEL, { ...MODEL, key: 'p/m2' }]), cache: null, timeZone: SH })
+      expect(two.ledger.byBot['bot-alice']).toEqual({ completed: 0, interactionDays: 1 })
+    })
+
+    it('models 缺失或非数组按空处理：全部 rows 跳过，只按完成任务计、interactionDays 记 0 且不报错', () => {
+      const tasks = [done('t-1', 'room-1', at(3), 'bot-alice')]
+      const rows = [['2026-04-06 10', 0, 0, 0, 1, 0, 0, 1, 1]]
+      const withoutModel: unknown[] = [usageOf([BOT], ['chat'], rows, [] as unknown[]), { ...(usageOf([BOT], ['chat'], rows) as object), models: 'm' }, { ...(usageOf([BOT], ['chat'], rows) as object), models: null }]
+      const { models: _dropped, ...noModels } = usageOf([BOT], ['chat'], rows) as { models: unknown }
+      withoutModel.push(noModels)
+      for (const usage of withoutModel) {
+        const { ledger } = computeTownLedger({ tasks, usage, cache: null, timeZone: SH })
+        expect(ledger).toEqual({ totalCompleted: 1, byBot: { 'bot-alice': { completed: 1, interactionDays: 0 } }, byDay: { '2026-04-03': 1 } })
+      }
     })
 
     it('usage 缺失或畸形（null、非对象、owners/kinds/rows 非数组）只按完成任务推算、interactionDays 记 0 且不报错', () => {

@@ -18,6 +18,7 @@ const INTERACTION_KINDS = new Set(['chat', 'group'])
 /** The nine-tuple of a usage row: hour, owner index, model index, kind index, input, cacheRead, cacheWrite, output, calls. */
 const USAGE_ROW_LENGTH = 9
 const USAGE_OWNER_INDEX = 1
+const USAGE_MODEL_INDEX = 2
 const USAGE_KIND_INDEX = 3
 const USAGE_CALLS_INDEX = 8
 
@@ -208,17 +209,23 @@ function usageInteractionDays(usage: unknown): UsageRow[] {
   const value = asObject(usage)
   if (value === null) return out
   const owners = value['owners']
+  const models = value['models']
   const kinds = value['kinds']
   const rows = value['rows']
   if (!Array.isArray(owners) || !Array.isArray(kinds) || !Array.isArray(rows)) return out
+  // A missing or non-array `models` counts as empty: every row's model index is then out of range and skipped.
+  const modelCount = Array.isArray(models) ? models.length : 0
   for (const row of rows) {
     if (!Array.isArray(row) || row.length < USAGE_ROW_LENGTH) continue
     const hour = row[0]
     const ownerIdx = row[USAGE_OWNER_INDEX]
+    const modelIdx = row[USAGE_MODEL_INDEX]
     const kindIdx = row[USAGE_KIND_INDEX]
     const calls = row[USAGE_CALLS_INDEX]
     if (typeof hour !== 'string' || !HOUR_KEY.test(hour)) continue
+    // usage-endpoints: hour / owner / model / kind indices must all be valid, otherwise the whole row is skipped.
     if (!isNonNegativeInteger(ownerIdx) || !isNonNegativeInteger(kindIdx)) continue
+    if (!isNonNegativeInteger(modelIdx) || modelIdx >= modelCount) continue
     const owner = asObject(owners[ownerIdx])
     const kind = kinds[kindIdx]
     if (owner === null || owner['kind'] !== 'bot') continue

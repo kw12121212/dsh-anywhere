@@ -987,6 +987,23 @@ describe('成长账本夹具（checkLedgerFixtures：只做结构校验，不重
       const first = value.results[0]
       value.results[0] = { totalCompleted: first.totalCompleted, byBot: first.byBot, byDay: first.byDay, id: first.id }
     }))
-    expect(ledgerViolations(root).some((item) => item.includes('键序不是码点升序'))).toBe(true)
+   expect(ledgerViolations(root).some((item) => item.includes('键序不是码点升序'))).toBe(true)
+ })
+
+  it('usage 对象的 models 必须是数组：缺失或非数组报违例，既有夹具（models 为数组）不报该项', () => {
+    const missing = fixtureRepo((dir) =>
+      editJson(dir, LEDGER_CASES_FILE, (value) => {
+        delete ledgerCase(value, 'usage-days-and-invalid-rows').usage.models
+      })
+    )
+    expect(ledgerViolations(missing).some((item) => item.includes('的 models 必须是数组'))).toBe(true)
+    const wrong = fixtureRepo((dir) =>
+      editJson(dir, LEDGER_CASES_FILE, (value) => {
+        ledgerCase(value, 'usage-days-and-invalid-rows').usage.models = 'm'
+      })
+    )
+    expect(ledgerViolations(wrong).some((item) => item.includes('的 models 必须是数组'))).toBe(true)
+    // 正例：真实夹具的 usage 对象都带 models 数组
+    expect(validate(repoRoot).filter((item) => item.includes('models 必须是数组'))).toEqual([])
   })
 })

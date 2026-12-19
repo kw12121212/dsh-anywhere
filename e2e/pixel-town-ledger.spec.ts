@@ -245,11 +245,12 @@ test('usage 降级（失败 / not-found / 畸形）下账本仍写入只完成�
     const usageBefore = usageCalls().length
     const page = first ? await townOnline(ledgerTeam()) : await relaunchOnline()
     first = false
+    // 先等这一次只读 usage 真正发到 fake（失败路径走完）再读账本，避免先读到任务-only 缓存的时序抖动
+    await expect.poll(() => usageCalls().length).toBeGreaterThan(usageBefore)
     const cache = await waitLedger(page, (c) => c.ledger.totalCompleted === 1)
     // 只记完成任务：交互日为 0，usage 请求确实发过且失败
     expect(cache.ledger.byBot).toEqual({ 'bot-alice': { completed: 1, interactionDays: 0 } })
     expect(cache.ledger.byDay).toEqual({ [TODAY]: 1 })
-    expect(usageCalls().length).toBeGreaterThan(usageBefore)
     const raw = (await ledgerStorage(page))[storageKey()] ?? ''
     for (const forbidden of [SENTINEL, 'goal', 'summary', 'result']) expect(raw).not.toContain(forbidden)
     // 零写端点、零离线队列动作、无 pageerror、页面照常

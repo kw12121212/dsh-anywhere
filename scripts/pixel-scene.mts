@@ -1141,6 +1141,7 @@ function checkLedgerUsage(value: unknown, where: string, violations: string[], c
   }
   coverage.usageObject = true
   const owners = value['owners']
+  const models = value['models']
   const kinds = value['kinds']
   const rows = value['rows']
   if (!Array.isArray(owners)) violations.push(`${where} 的 owners 必须是数组`)
@@ -1153,8 +1154,10 @@ function checkLedgerUsage(value: unknown, where: string, violations: string[], c
       }
       if (isOneOf(owner['kind'], LEDGER_OWNER_KINDS)) coverage.ownerKinds.add(owner['kind'])
       else violations.push(`${at} 的 kind 必须是 ${LEDGER_OWNER_KINDS.join('、')} 之一，实际为 ${JSON.stringify(owner['kind'] ?? null)}`)
-      if (typeof owner['id'] !== 'string') violations.push(`${at} 的 id 必须是字符串（空串表示无 id 的 owner），实际为 ${JSON.stringify(owner['id'])}`)
-    })
+     if (typeof owner['id'] !== 'string') violations.push(`${at} 的 id 必须是字符串（空串表示无 id 的 owner），实际为 ${JSON.stringify(owner['id'])}`)
+   })
+  // usage-endpoints：model 下标须落在 models 范围内，缺失或非数组时账本按空处理（全部行跳过），夹具必须显式给出数组。
+  if (!Array.isArray(models)) violations.push(`${where} 的 models 必须是数组（缺失或非数组时账本按空处理、全部行跳过），实际为 ${JSON.stringify(models ?? null)}`)
   if (!Array.isArray(kinds)) violations.push(`${where} 的 kinds 必须是数组`)
   else
     kinds.forEach((kind, index) => {

@@ -5402,4 +5402,36 @@ describe('Shell > 本机成长账本（pixel-town-ledger）', () => {
       spy.mockRestore()
     }
   })
+
+  it('按五字段任务签名触发：团队对象换新但内容不变时不重读账本缓存、不重解析 usage、不重读 usage；签名变化才重算且仍不重读 usage', async () => {
+    const call = stubCall(async () => ({ ok: true, value: USAGE }))
+    const getSpy = vi.spyOn(localStorage, 'getItem')
+    const ledgerReads = (): number => getSpy.mock.calls.filter((c) => c[0] === KEY_A).length
+    const host = document.createElement('div')
+    document.body.appendChild(host)
+    hosts.push(host)
+    const props = (t: unknown): Record<string, unknown> => ({ team: t, snapshot: snapshotWith(HOST_A) })
+    const rerenderWith = (t: unknown): void => render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={atlas} spec={spec} {...props(t)} />, host)
+    rerenderWith(ledgerTeam())
+    await expect.poll(() => (readCache(KEY_A) as { ledger: { byBot: Record<string, { interactionDays: number }> } } | null)?.['ledger']?.['byBot']?.['bot-alice']?.interactionDays).toBe(3)
+    await flush()
+    const readsAfterSettle = ledgerReads()
+    expect(call).toHaveBeenCalledTimes(1)
+    expect(readsAfterSettle).toBeGreaterThan(0)
+    // 同一内容的 team 新对象（浅拷贝 / 深拷贝）：签名不变 → 不读账本键、不重读 usage
+    rerenderWith({ ...ledgerTeam() })
+    await flush()
+    rerenderWith(JSON.parse(JSON.stringify(ledgerTeam()) as string))
+    await flush()
+    expect(ledgerReads()).toBe(readsAfterSettle)
+    expect(call).toHaveBeenCalledTimes(1)
+    // 签名变化（t-active → done）：重算一次（读账本键）、缓存更新为 2；usage 仍不重读
+    const changed = ledgerTeam() as { rooms: { tasks: Record<string, { status: string }> }[] }
+    ;(changed.rooms[0] as { tasks: Record<string, { status: string }> }).tasks['t-active']!.status = 'done'
+    rerenderWith(changed)
+    await expect.poll(() => (readCache(KEY_A) as { ledger: { totalCompleted: number } } | null)?.['ledger']?.totalCompleted).toBe(2)
+    expect(ledgerReads()).toBeGreaterThan(readsAfterSettle)
+    expect(call).toHaveBeenCalledTimes(1)
+    getSpy.mockRestore()
+  })
 })
