@@ -95,7 +95,7 @@ sections:
         echo T5_ABOUT_TITLE_OK
     fix-office-english-data-names:
       text: t1 修复连带暴露的既有测试缺陷：`e2e/pixel-office.spec.ts` 的「English 模式下骨架的可见文案无中文」用例原本把列表可读名称整串当界面文案；t1 让团队数据在页面就绪时即到达后，`blockListLabel(block)` 模板带出中文团队数据块名（研发/运营）导致断言失败。核实用例注释本就要求只断言界面文案、团队数据不译：保留顶栏/标题无中文与 Town/Needs you 断言，把列表可读名称改为断言英文模板 `^Buildings in `（以及数据块名原样显示/不出现中文模板「的建筑列表」），不改产品 `i18n.ts` 与数据；目标用例连续 3 次 + 整文件 1 次通过。改后按 t6 重跑完整回归。 门/验证命令指纹：952 字节、sha16 c16c4abbd73f2738。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
