@@ -21,7 +21,7 @@ sections:
         echo T1_HARVEST_CORE_OK
     harvest-store-and-preload:
       text: 主进程 host 隔离已收获存储、两条本地 IPC 与 preload 23 键（t2）：新增 `src/main/pixel-harvest.ts`（纯逻辑+fs 注入+Node 实现）与 `pixel-harvest.test.ts`：`userData/pixel-harvest.json` 形状 `{hostKey:{taskId:updatedAt}}`，只存非空≤512 字符 id 与非负有限整数 updatedAt（无任务标题/目标/正文/元数据/cookie/令牌），hostKey（协议//主机:端口）隔离、读改写保留其它主机、0600 临时文件+rename 原子写、缺失/读取失败/JSON 损坏/主机键或值非法按空回退不影响其它主机不阻断启动；读取与标记用注入 now 淘汰 `now-updatedAt>=30*86400000` 记录；`pixel-channels.ts` 新增 `pixel:harvest-get`/`pixel:harvest-mark`；`pixel-ipc.ts` 增可选 deps 与两个 handler（先 guard 来源/参数，再校验 mark 参数恰两键 {id,updatedAt}，非法固定哨兵拒绝）；`src/main/index.ts` 在 wirePixelWindow 用 connection.baseUrl() 的 hostKey 接线并 cleanup 清空（不改连接状态机/端点/离线队列）；`src/preload/pixel.ts` 暴露 `getHarvested()`/`markHarvested({id,updatedAt})`，`env.d.ts` 更新类型；同步 e2e `pixel-about-update.spec.ts` 标题与精确键数组为 23 键（加入 getHarvested、markHarvested，排序正确）；补 `pixel-ipc.test.ts`/`pixel-channels.test.ts` 相关测试（guard/参数/委托调用/非法拒绝且不触发任何 DS-Bot 调用）；确保 delta-tech 与实现一致（不改主标准文件）。门命令：vitest 3 文件全过 + typecheck + grep 23 键/新接口/通道/文件名。 门/验证命令指纹：927 字节、sha16 cfc845ee791f298d。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
