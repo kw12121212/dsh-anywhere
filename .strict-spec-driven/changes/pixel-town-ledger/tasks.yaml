@@ -28,7 +28,7 @@ sections:
         echo T1_LEDGER_CORE_OK
     host-id-snapshot:
       text: '主机不透明 hostId、纯逻辑 host-id 模块与快照字段（t2）：新增纯逻辑 `src/main/host-id.ts`（不 import 任何 node 内置模块，可用标准 URL/TextEncoder）：把 `hostKey(base)` 从 `pixel-readonly.ts` 迁入并导出（保持既有逻辑：只接受 http/https 绝对地址的协议//主机[:端口]，默认端口由 URL 规范化，非法/空返回 null），并实现纯 JS SHA-256 `sha256Hex(text)` 与 `hostId(base)`（对规范 hostKey 取 SHA-256 小写十六进制；非法/空返回 null）；`src/main/pixel-readonly.ts` 从 `./host-id` 复用并转出 `hostKey`，保留 `export function hostId(base)` 包装委托，既有 import 不破；`src/main/dsbot/connection.ts` 改为只从 `../host-id` 导入 `hostId`（不得对 pixel-readonly 有任何 import，含 import type），在 `ConnectionSnapshot` 增可选 `hostId?: string`，`DsbotConnection.snapshot()` 在 `this.base` 有效时带 `hostId: hostId(this.base)`，未配置/非法 base 不含该字段；`getSnapshot` 与 `onSnapshot` 沿用既有连接控制通道自动携带；快照 JSON 不含 host/URL 明文、token 或 cookie。不改 `src/preload/pixel.ts`、`pixel-channels.ts`、`pixel-ipc.ts`、`index.ts`、IPC 白名单或 preload 23 键。更新 `src/main/pixel-readonly.test.ts` 与 `src/main/dsbot/connection.test.ts`：`sha256Hex` 对已知向量（空串、abc、长消息）与 node:crypto 结果一致、`hostId` 对规范化 hostKey 的 SHA-256 与 node:crypto 一致且稳定、默认端口/路径/大小写规范化后一致、不同主机不同、非法返回 null；snapshot 在已配置主机带 hostId、改 base 后用另一新连接验证 hostId 变化、未配置时不带、JSON 串不含主机名/URL/token。门命令：纯模块存在且含 sha256Hex、pixel-readonly 保留 export function hostId、connection 从 ../host-id 导入、两单测 all passed + 三份 typecheck 均通过 + 禁改 preload/channels/ipc/index 相对 dev 为 0。 门/验证命令指纹：879 字节、sha16 b26be76df5ff0fb3。'
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
